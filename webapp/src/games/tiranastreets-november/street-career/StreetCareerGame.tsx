@@ -737,7 +737,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                     route={view.route}
                     large
                     destination={view.destination}
-                    onDestination={storyRouteLocked?undefined:place => runtime.current?.setDestination(place)}
+                    onDestination={storyRouteLocked?undefined:(place,followStopId) => runtime.current?.setDestination(place,followStopId)}
                     routeNotice={view.routeNotice}
                     jobs={storyPreview?[]:campaign.chapters.map(m => ({id:m.id,name:m.title,detail:m.description,available:campaign.available(view.profile,m.id),completed:view.profile.completed.includes(m.id),active:view.state.phase!=='finished'&&m.id===view.state.missionId,point:m.stops[0]}))}
                     onStartJob={start}
