@@ -27,6 +27,7 @@ import { SurfaceImpactMarks } from '../SurfaceImpactMarks';
 import { vehicleDamageAppearance } from './vehicleDamageAppearance.mjs';
 import { MissileVisuals } from '../MissileVisuals';
 import { BuildingAccessVisuals } from './BuildingAccessVisuals';
+import {CivicDroneVisual} from './civicDroneVisual.mjs';
 import {pilotView,angleDifference} from './flightView.mjs';
 /** Unified street campaign presentation: full-body combat, driving and the
  * streamed city share one camera, effects budget and rendering lifecycle. */
@@ -49,6 +50,19 @@ export class StreetRenderer extends CityRenderer {
   private pockets:PocketVisuals;
   private equipmentVisuals:EquipmentVisuals;
   private buildingAccess:BuildingAccessVisuals;
+  private civicDrone?:CivicDroneVisual;
+  showCivicDrone() {
+    const sim = this.simulation;
+    const p = sim?.player;
+    if (!sim || !p || p.carId || p.aircraftId || p.health <= 0) return Promise.resolve(false);
+    const direction = this.camera.getWorldDirection(new T.Vector3()).setY(0);
+    if (direction.lengthSq() < 0.01) return Promise.resolve(false);
+    direction.normalize();
+    const x = p.x + 2.4 * direction.x, z = p.z + 2.4 * direction.z;
+    const y = sim.world.surface(x, z, sim.body.y);
+    this.civicDrone ??= new CivicDroneVisual(this.scene);
+    return this.civicDrone.preview({x,y,z}, Math.atan2(direction.x,direction.z), sim.state);
+  }
   get residentialAssetErrors(){return this.buildingAccess.assetErrors;}
   private wreckAt=-Infinity;
   private wreckMaterials=new Map<T.Mesh,{original:T.Material|T.Material[];copies:T.Material[]}>();
@@ -284,6 +298,7 @@ export class StreetRenderer extends CityRenderer {
   }
   protected override beforeDraw(_state: State | null, _id: string, dt: number) {
     const sim=this.simulation;
+    this.civicDrone?.update(dt,sim?.state);
     if(sim){
       this.buildingAccess.update(sim.state.elapsed,sim,this.quality==='battery'?120:320);
       if(this.effectState!==sim.state){this.combatEffects.reset();this.impactMarks.reset();this.clearWrecks();this.effectState=sim.state;this.cutCount=0;}
@@ -360,6 +375,7 @@ export class StreetRenderer extends CityRenderer {
   }
   override destroy() {
     if (this.disposed) return;
+    this.civicDrone?.dispose();
     this.aliDemiPitches.dispose();
     this.bodyRig.dispose();
     this.buildingAccess.dispose();

@@ -1,4 +1,5 @@
 import {reserveCapacity} from '../shared/ammunition.mjs';
+import {arcadeActionCue} from './arcadeActionCue.mjs';
 import {operationTarget} from './operationRoute.mjs';
 import {StreetRouteRefresh} from './streetRouteRefresh.mjs';
 import {VehicleRadio, type RadioSnapshot} from '../radio/VehicleRadio';
@@ -60,6 +61,7 @@ export type StreetView = {
   objective: ReturnType<StreetSimulation['objective']>;
   settings: StreetSettings;
   metrics: StreetRenderer['metrics'];
+  arcadeCue?: { kind: string; id: number };
 };
 /** Local-only career. The shared engine still owns cars, city AI and settlement;
  * its optional player adapter supplies this mode's full-body 3D rules. */
@@ -67,6 +69,8 @@ export class StreetCareerRuntime {
   private renderPacer = new FramePacer();
   private pausedRenderBudget = new PausedRenderBudget();
   private renderDelta = 0;
+  private arcadeCue?: { kind: string; id: number; until: number };
+  private arcadeCueSequence = 0;
   readonly renderer: StreetRenderer;
   readonly input: StreetInput;
   readonly audio = new CityAudio();
@@ -241,6 +245,7 @@ export class StreetCareerRuntime {
     this.storageOK = campaign.save(this.storage, this.profile);
   }
   private newRun(id: string, difficulty: string, restore = false) {
+    this.arcadeCue=undefined;
     this.state = createState(
       [{ id: 'local', name: 'You' }],
       id,
@@ -453,6 +458,8 @@ export class StreetCareerRuntime {
     for (const event of this.simulation.events) {
       if (event.id <= this.eventAt) continue;
       this.eventAt = event.id;
+      const cue=arcadeActionCue(event,p.weapon,WEAPON_BY_ID.get(event.weapon??p.weapon)?.category);
+      if(cue)this.arcadeCue={kind:cue,id:++this.arcadeCueSequence,until:this.state.elapsed+.44};
       if(event.kind==='arrest-complete'){
         this.profile.economy = this.simulation.economy.snapshot();
         this.profile.worldPickups = capturePickupState(this.simulation);
@@ -575,7 +582,8 @@ export class StreetCareerRuntime {
       body: { ...this.simulation.body },
       objective: this.simulation.objective(),
       settings: { ...this.settings },
-      metrics: { ...this.renderer.metrics }
+      metrics: { ...this.renderer.metrics },
+      arcadeCue: !this.paused&&this.arcadeCue&&this.state.elapsed<this.arcadeCue.until?this.arcadeCue:undefined
     });
   }
   dispose() {

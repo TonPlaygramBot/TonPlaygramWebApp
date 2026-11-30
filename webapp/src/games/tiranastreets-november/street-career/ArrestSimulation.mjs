@@ -17,6 +17,7 @@ export class ArrestSimulation {
   constructor(sim){this.sim=sim;this.van=null;this.path=[];this.pathIndex=0;this.escort=null;}
   get current(){return this.sim.player.arrest||null;}
   get locked(){return !!this.current&&this.current.phase!=='pursuit';}
+  get movementLocked(){return this.locked&&this.current.phase!=='spray';}
   provoke(officer,kind){
     if(!['police','soldier','military'].includes(officer.kind)||officer.health<=0||this.current)return false;
     const p=this.sim.player;
@@ -125,11 +126,16 @@ export class ArrestSimulation {
       if(now-c.started>35&&!sim.state.npcs.some(n=>['police','soldier'].includes(n.kind)&&n.health>0&&distance(n,p)<45&&sim.hooks.life.clear(n,p)))this.release('Ai u largua nga ndjekja');
       return;
     }
+    if(c.phase==='spray'){
+      // Temporary vision effect and committed custody are distinct game states.
+      // Walking and sprinting continue during the visual effect only.
+      if(t>1.2){p.speed=0;p.input=emptyInput();sim.body.interaction='custody';this.phase('down');}
+      return;
+    }
     p.speed=0;p.wanted=Math.max(p.wanted,65);p.input=emptyInput();sim.body.interaction='custody';
     const eye=c.phase==='down'||c.phase==='backup'?.36:c.phase==='transport'?1.05:1.58;
     sim.body.eye+=(eye-sim.body.eye)*(1-Math.exp(-dt*8));
-    if(c.phase==='spray'&&t>1.2)this.phase('down');
-    else if(c.phase==='down'&&t>1.6){if(this.dispatch())this.phase('backup');else this.release('Përforcimet nuk arritën · Je liruar');}
+    if(c.phase==='down'&&t>1.6){if(this.dispatch())this.phase('backup');else this.release('Përforcimet nuk arritën · Je liruar');}
     else if(c.phase==='backup'){
       if(this.drive(dt)&&t>1.5){this.boarding=exitPoint(sim.state,this.van,sim.world);if(!this.boarding){this.release('Rruga e mbyllur · Je liruar');return;}this.backupOfficers();this.phase('escort');}
       else if(t>this.arrivalLimit)this.release('Rruga e bllokuar · Je liruar');
