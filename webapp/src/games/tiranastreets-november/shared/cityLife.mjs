@@ -1,3 +1,4 @@
+import {placeCafeConversation} from './cafeConversations.mjs';
 import {armorCapacity} from './equipment.mjs';
 import {ammunitionQuote, reserveCapacity} from './ammunition.mjs';
 import {WEAPON_STORE_CATALOG} from '../weaponStoreCatalog.mjs';
@@ -125,19 +126,28 @@ export function initCityLife(state, env, mission) {
       pathIndex: 1, panicUntil: 0, downUntil: 0,
     });
   }
-  // Cafe regulars complement the moving crowd with small, readable social
-  // groups. They use the same shared character roster as every other citizen.
-  for (let i = 0; i < 10 && paths.length; i++) {
-    const r = paths[(i * 13 + 5) % paths.length], t = 0.35 + (i % 3) * 0.12;
-    const x = r.a[0] + (r.b[0] - r.a[0]) * t,
-      z = r.a[1] + (r.b[1] - r.a[1]) * t;
-    state.npcs.push({
-      id: `cafe-regular-${i}`, kind: "civilian", role: "cafe-guest",
-      motion: "idle", x, z, heading: Math.atan2(r.b[0] - r.a[0], r.b[1] - r.a[1]) + (i % 2 ? Math.PI : 0),
-      speed: 0, health: 100, weapon: null,
-      path: [{ x, z }, { x: x + 0.01, z }], pathIndex: 1,
-      panicUntil: 0, downUntil: 0,
-    });
+  // Keep the existing ten guest IDs and population budget. Pair up only
+  // where the real walking strip can fit both without lowering path clearance.
+  const cafeSpots=[];
+  const cafeClear=(a,b)=>env.clear(a,b)&&[a,b].every(p=>{
+    const probe={...p};env.collide(probe,.4);
+    return dist(probe,p)<.01;
+  });
+  for(let i=0;i<5 && paths.length;i++){
+    const r=paths[(i*26+5)%paths.length], t=.35+(i%3)*.12;
+    const pair=placeCafeConversation(r,t,i,cafeClear,cafeSpots);
+    if(pair)cafeSpots.push(...pair);
+    for(let j=0;j<2;j++){
+      const index=i*2+j,fallback=paths[(index*13+5)%paths.length], f=.35+(index%3)*.12;
+      const dx=fallback.b[0]-fallback.a[0],dz=fallback.b[1]-fallback.a[1];
+      const {x,z,heading}=pair?.[j]||{x:fallback.a[0]+dx*f,z:fallback.a[1]+dz*f,heading:Math.atan2(dx,dz)+(j?Math.PI:0)};
+      state.npcs.push({
+        id:`cafe-regular-${index}`,kind:"civilian",role:"cafe-guest",motion:"idle",
+        x,z,heading,speed:0,health:100,weapon:null,
+        path:[{x,z},{x:x+.01,z}],pathIndex:1,panicUntil:0,downUntil:0,
+        ...(pair?{cafePair:i,cafeReply:j===1}:{}),
+      });
+    }
   }
   // Ambulance, fire brigade and patrol vehicles share the road graph and can be
   // promoted to incident responders without a second traffic simulation.

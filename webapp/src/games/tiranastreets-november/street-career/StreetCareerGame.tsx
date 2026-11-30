@@ -7,9 +7,10 @@ import {GraphicsControl} from '../GraphicsControl';
 import {MovementStick} from '../MovementStick';
 import {DEFAULT_SETTINGS} from './settings';
 import {CityStatusHud} from './CityStatusHud';
-import {Map as MapIcon, Menu as MenuIcon} from 'lucide-react';
+import {ArrowDown, ArrowUp, Crosshair, Hand, Map as MapIcon, Menu as MenuIcon, RotateCw, Shield, Zap} from 'lucide-react';
 import {OpticalSight} from '../OpticalSight';
 import {touchAction} from '../touchActions';
+import {captureCityPointer} from '../captureCityPointer';
 import {
   useEffect,
   useRef,
@@ -54,6 +55,10 @@ const storage = () => {
   }
 };
 type Panel = 'journal' | 'arsenal' | 'map' | 'economy' | null;
+const actionIcons: Record<string, typeof ArrowUp> = {
+  jump: ArrowUp, crouch: ArrowDown, vault: ArrowUp, interact: Hand,
+  aim: Crosshair, guard: Shield, reload: RotateCw, kick: Zap, holster: Hand
+};
 export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='normal', storyPreview=false }: { onExit: () => void; initialOperation?:string; initialDifficulty?:string; storyPreview?:boolean }) {
   const root = useRef<HTMLDivElement>(null),
     runtime = useRef<StreetCareerRuntime>(),
@@ -64,6 +69,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     [loading, setLoading] = useState('Loading Tirana'),
     [difficulty, setDifficulty] = useState(initialDifficulty);
   const [session, setSession] = useState(0);
+  const [surveyStatus,setSurveyStatus]=useState('');
   const [story,setStory]=useState(()=>storyPreview?readReturnPreview(storage()):readReturnPreview());
   const [storySaved,setStorySaved]=useState(true);
   const [friend,setFriend]=useState(()=>storyPreview?readMissingFriendPreview(storage(),story):null);
@@ -175,19 +181,21 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     if (storyPreview) return;
     if (runtime.current?.start(id, difficulty)) setPanel(null);
   };
-  const pointer = (kind: string) => ({
+  const pointer = (kind: string, enabled = true) => ({
     onPointerDown: (e: PE<HTMLElement>) => {
+      if (!enabled || !view?.ready || view.paused || panel || failure ||
+          (e.pointerType === 'mouse' && e.button !== 0)) return;
       e.preventDefault();
-      if (!view?.ready || view.paused || panel || failure) return;
+      const input = runtime.current?.input;
       if (
-        runtime.current?.input.pointerDown(
+        input?.pointerDown(
           e.pointerId,
           kind,
           e.clientX,
           e.clientY
         )
       )
-        e.currentTarget.setPointerCapture(e.pointerId);
+        captureCityPointer(e.currentTarget,e.pointerId,id=>input.pointerUp(id));
     },
     onPointerMove: (e: PE<HTMLElement>) =>
       runtime.current?.input.pointerMove(e.pointerId, e.clientX, e.clientY),
@@ -204,6 +212,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
   );
   const actionButton = (id: string, slot: string) => {
     const a = view?.actions.find((a) => a.id === id && a.visible);
+    const Icon = actionIcons[id];
     return a ? (
       <button
         key={slot}
@@ -215,7 +224,8 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
         data-enabled={a.enabled}
         {...touchAction(() => { runtime.current?.action(a.id, a.targetId); }, a.enabled)}
       >
-        {a.label}
+        {Icon && <Icon aria-hidden="true" className="tsc-action-icon" />}
+        <span>{a.label}</span>
         {!a.enabled && a.disabledReason && <small>{a.disabledReason}</small>}
       </button>
     ) : null;
@@ -246,6 +256,8 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
       aria-label="Tirana Streets city campaign"
     >
       <div ref={root} className="tsc-world" />
+      {view?.ready&&!view.paused&&!panel&&!failure&&view.arcadeCue&&
+        <span key={view.arcadeCue.id} className={`tsc-arcade-cue tsc-arcade-cue-${view.arcadeCue.kind}`} aria-hidden="true"/>}
       <div
         className="tsc-look"
         aria-label="Drag to look"
@@ -348,6 +360,13 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
             <button aria-label={flying?'Change aircraft camera view':driving?'Change driving camera view':'Change walking camera view'} onClick={()=>runtime.current?.cycleCamera()}>
               CAMERA · {(flying?runtime.current?.simulation.flight.view||'pilot':driving?view.settings.drivingView:view.settings.walkingView).toUpperCase()}
             </button>
+            {!storyPreview&&!driving&&!flying&&!mission&&!view.paused&&view.ready&&!failure&&
+              <button className="tsc-survey-preview" disabled={surveyStatus==='Loading drone'} onClick={async()=>{
+                setSurveyStatus('Loading drone');
+                const played=await runtime.current?.renderer.showCivicDrone();
+                setSurveyStatus(played?'':'Drone unavailable');
+              }}>Survey drone</button>}
+            {surveyStatus&&<small role="status">{surveyStatus}</small>}
           </nav>
           {flying&&aircraft&&runtime.current&&<FlightInstruments aircraft={aircraft} lock={runtime.current.simulation.flight.lock}/>}
           {driving && <RadioControls radio={view.radio} onAction={action=>runtime.current?.radioAction(action)}
@@ -417,9 +436,10 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                     aria-disabled={!primary.enabled}
                     data-action={primary.id}
                     data-enabled={primary.enabled}
-                    {...pointer('fire')}
+                    {...pointer('fire', primary.enabled)}
                   >
-                    {primary.label}
+                    {primary.id==='punch' ? <Hand aria-hidden="true" className="tsc-action-icon"/> : <Crosshair aria-hidden="true" className="tsc-action-icon"/>}
+                    <span>{primary.label}</span>
                     <small>
                       {primary.enabled ? 'hold + drag' : primary.disabledReason}
                     </small>

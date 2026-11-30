@@ -236,7 +236,7 @@ export class StreetSimulation {
       movePlayer(s, p, dt);
       return;
     }
-    if (this.arrest.locked) {p.speed=0;return;}
+    if (this.arrest.movementLocked) {p.speed=0;return;}
     if (p.aircraftId) { this.flight.step(dt); return; }
     if (p.health <= 0 || p.failed || p.finished) {
         this.access.reset();
@@ -255,7 +255,7 @@ export class StreetSimulation {
       b.grounded = true;
       this.event('respawn');
     }
-    if (this.access.step(dt)) return;
+    if (!this.arrest.locked && this.access.step(dt)) return;
     if (p.carId) {
       b.interaction = b.action?.kind === 'exiting' ? 'exiting' : 'driving';
       const car=s.cars.find(c=>c.id===p.carId);
@@ -275,7 +275,7 @@ export class StreetSimulation {
       (k) => this.eventOnce(k),
       (amount) => this.damage(p, amount, p)
     );
-    if (this.intent.fire && !p.weapon) this.startMelee('punch');
+    if (!this.arrest.locked && this.intent.fire && !p.weapon) this.startMelee('punch');
   }
   afterLife(s, dt) {
     this.combat.step(dt);
@@ -677,6 +677,7 @@ export class StreetSimulation {
             ? 'Reloading…'
             : 'Finish the current action'
           : '';
+    const canSprintWhileSprayed = !dead && !this.paused && this.arrest.current?.phase === 'spray';
     const a = (
       id,
       label,
@@ -684,16 +685,19 @@ export class StreetSimulation {
       blocked = '',
       mode = 'tap',
       priority = 10
-    ) => ({
+    ) => {
+      const disabledReason = (id === 'sprint' && canSprintWhileSprayed ? '' : reason) || blocked;
+      return {
       id,
       label,
       visible,
-      enabled: !reason && !blocked,
-      disabledReason: reason || blocked,
+      enabled: !disabledReason,
+      disabledReason,
       targetId: null,
       priority,
       mode
-    });
+      };
+    };
     const list = [];
     if(this.arrest.current?.reason==='unarmed'&&this.arrest.current.phase==='pursuit'){
       list.push(a('surrender','DORËZOHU',!driving,this.arrest.canSurrender()?'':'Afrohu te një polic', 'tap',90));

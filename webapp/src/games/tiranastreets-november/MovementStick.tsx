@@ -1,5 +1,6 @@
 import {useEffect,useRef,type PointerEvent,type ReactNode} from 'react';
 import {screenStick} from './street-career/humanRoster.mjs';
+import {captureCityPointer} from './captureCityPointer';
 
 type Props={
   label:string;className:string;disabled:boolean;deadzone?:number;children?:ReactNode;
@@ -32,10 +33,12 @@ export function MovementStick(props:Props){
   const release=(e:PointerEvent<HTMLDivElement>)=>{if(owner.current===e.pointerId)reset();};
   return <div className={props.className} role="group" aria-label={props.label}
     onPointerDown={e=>{
-      if(latest.current.disabled||owner.current!==null||(e.target as HTMLElement).closest('button'))return;
+      if(latest.current.disabled||owner.current!==null||(e.target as HTMLElement).closest('button')||
+        (e.pointerType==='mouse'&&e.button!==0))return;
       e.preventDefault();
       if(!latest.current.claim(e.pointerId,e.clientX,e.clientY))return;
-      owner.current=e.pointerId;e.currentTarget.setPointerCapture(e.pointerId);drag(e);
+      owner.current=e.pointerId;
+      if(captureCityPointer(e.currentTarget,e.pointerId,reset))drag(e);
     }} onPointerMove={drag} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}>
     <span ref={knob} aria-hidden="true">↑</span>{props.children}
   </div>;

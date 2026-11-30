@@ -90,7 +90,7 @@
 .tsc-custody { position:absolute; inset:0; z-index:3; pointer-events:none; background:radial-gradient(ellipse at center,transparent 25%,#3c241755); display:flex; align-items:center; flex-direction:column; padding:calc(260px + env(safe-area-inset-top,0px)) 12px 0; text-align:center; text-shadow:0 1px 4px #000; }
 .tsc-custody span { font-size:11px; margin-top:6px; }
 .tsc-custody progress { width:145px; height:6px; margin-top:10px; accent-color:#aec7df; }
-.tsc-custody-spray { background:radial-gradient(ellipse at center,#c29c7233,#a64a2855); }
+.tsc-custody-spray { background:radial-gradient(ellipse at center,#221b15df,#090d10f5); }
 .tsc-custody-transport { background:#071119e0; z-index:5; padding-top:40dvh; }
 .tsc.is-left-handed .tsc-stick { left:auto; right:18px; }
 .tsc.is-left-handed .tsc-actions { right:auto; left:14px; }
@@ -132,6 +132,12 @@
 .tsc-slot-vault { grid-area:3/2; }
 .tsc-actions button { background:#15232bd0; border-color:#e3e8de59; box-shadow:0 2px 9px #0002; }
 .tsc-actions .tsc-slot-primary { background:#d8e8bcec; border-color:#f1f6de; }
+.tsc-actions { pointer-events:none; }
+.tsc-actions button { pointer-events:auto; }
+.tsc-actions button:has(.tsc-action-icon) { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; }
+.tsc-action-icon { width:18px; height:18px; flex:none; display:block; margin-inline:auto; }
+.tsc-actions button:has(.tsc-action-icon) small { margin-top:1px; line-height:1; }
+.tsc-actions button[data-enabled=false] small { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 .tsc-context-action { position:absolute; z-index:5; right:14px; bottom:calc(85px + var(--action-size)*3 + env(safe-area-inset-bottom,0px)); width:calc(var(--action-size)*2 + 10px); opacity:var(--control-opacity); }
 .tsc-context-action button { width:100%; min-height:52px; font-size:11px; background:#224450ec; border-color:#a8d2db; padding:8px; }
 .tsc-context-action small { display:block; font-size:9px; margin-top:3px; }
@@ -201,3 +207,22 @@
 /* Use the existing objective slot: no extra layer over the movement or pedal controls. */
 .tsc-training>span:first-child { color:#c1d1c7; font:650 10px/1.3 system-ui,sans-serif; letter-spacing:.08em; }
 .tsc-training>span:last-child { display:block; }
+.tsc-arcade-cue {position:absolute;z-index:2;pointer-events:none;left:50%;top:50%;width:44px;height:44px;border:2px solid #ecedc8;border-radius:50%;opacity:0;transform:translate(-50%,-50%);animation:tsc-arcade-pulse 340ms cubic-bezier(.18,.78,.35,1) both;}
+.tsc-arcade-cue-swipe {border-radius:20%;border-inline-color:transparent;width:34px;}
+.tsc-arcade-cue-impact {width:32px;height:32px;border-color:#ecdbc1;}
+.tsc-arcade-cue-marker {width:30px;height:30px;border-radius:6px;border-style:dashed;border-color:#b8dcbf;}
+.tsc-arcade-cue-spark {border-style:dotted;border-color:#efbe9d;}
+.tsc-arcade-cue-toss {border-radius:50% 54% 51%;border-color:#f3d59b;width:32px;height:40px;}
+.tsc-arcade-cue-ready {border-radius:5px;border-color:#d4ecc3;width:24px;height:24px;}
+.tsc-arcade-cue-focus {border-inline-color:transparent;width:36px;height:36px;}
+.tsc-arcade-cue-scatter {border-style:dashed;width:52px;height:52px;}
+.tsc-arcade-cue-pulse {width:31px;height:31px;}
+@keyframes tsc-arcade-pulse {
+  0% {opacity:0;transform:translate(-50%,-50%) scale(.84);}
+  24% {opacity:.56;}
+  100% {opacity:0;transform:translate(-50%,-50%) scale(1.25);}
+}
+@media(prefers-reduced-motion:reduce){.tsc-arcade-cue{animation:none;opacity:.32;}}
+
+.tsc-tools .tsc-survey-preview { display:block; min-height:44px; margin-top:4px; }
+.tsc-tools small[role="status"] { display:block; font-size:10px; }

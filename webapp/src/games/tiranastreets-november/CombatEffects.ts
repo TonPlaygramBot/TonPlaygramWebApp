@@ -4,6 +4,7 @@ import {CombatTraceMarks} from './CombatTraceMarks';
 import * as T from 'three';
 import {tracerSpan} from './tracerCore.mjs';
 import {roadCrashVisuals} from './roadCrashVisuals.mjs';
+import {arcadeBlastFrame} from './street-career/arcadeActionCue.mjs';
 type Point = {x:number;y:number;z:number};
 type Event = {id:number;kind:string;x:number;y?:number;z:number;toX:number;toY?:number;toZ:number;radius?:number;severity?:number;ejectX?:number;ejectY?:number;ejectZ?:number;weapon?:string;hitKind?:string;nx?:number;ny?:number;nz?:number;floorY?:number};
 type Particle = {p:T.Vector3;v:T.Vector3;age:number;life:number;size:number;spin:number;floor:number;kind:number;trace?:{from:T.Vector3;distance:number};rendered?:boolean;caseLength?:number};
@@ -21,6 +22,16 @@ export class CombatEffects {
   private color=new T.Color();
   private lastEvent=0;
   private emission=0;
+  private readonly blastRingGeometry=new T.RingGeometry(.88,1,24).rotateX(-Math.PI/2);
+  private readonly reducedMotion=typeof window!=='undefined'?window.matchMedia?.('(prefers-reduced-motion: reduce)'):undefined;
+  private readonly blastRings=Array.from({length:3},()=>{
+    const mesh=new T.Mesh(this.blastRingGeometry,new T.MeshBasicMaterial({
+      color:0xffcf96,transparent:true,opacity:0,depthWrite:false,side:T.DoubleSide
+    }));
+    mesh.visible=false;
+    this.group.add(mesh);
+    return {mesh,age:Infinity};
+  });
   private trails=new Map<number,Point>();
   private dustQueue:{at:Point;radius:number;floor:number;delay:number}[]=[];
   private trailDirection=new T.Vector3();
@@ -128,6 +139,10 @@ export class CombatEffects {
     for(const e of events){
       if(e.id<=this.lastEvent)continue;this.lastEvent=e.id;
       const p={x:e.x,y:e.y??floor(e.x,e.z)+1.3,z:e.z};
+      if(['blast','vehicle-explosion','explosion'].includes(e.kind)){
+        const ring=this.blastRings.reduce((a,b)=>a.age>=b.age?a:b);
+        ring.age=0;ring.mesh.position.set(p.x,p.y+.06,p.z);
+      }
       if(e.kind==='shot')this.shot(p,{x:e.toX,y:e.toY??floor(e.toX,e.toZ)+1.2,z:e.toZ},floor(e.x,e.z),e.ejectX!==undefined?{x:e.ejectX,y:e.ejectY!,z:e.ejectZ!}:undefined,e.weapon);
       if(e.kind==='blast'){this.ludoImpact.spawn(p,e.radius||11);this.demolition(p,Math.min(4,e.radius||4),floor(e.x,e.z));}
       if(['vehicle-explosion','explosion'].includes(e.kind))this.explosion(p,e.radius||8,floor(e.x,e.z));
@@ -179,6 +194,12 @@ export class CombatEffects {
     };visit(scene);
   }
   update(dt:number,camera:T.Camera,fires:Point[]=[],missiles:(Point&{id?:number;direction?:Point})[]=[],battery=false) {
+    for(const ring of this.blastRings){
+      ring.age+=Math.max(0,dt);
+      const frame=battery||this.reducedMotion?.matches?null:arcadeBlastFrame(ring.age);
+      ring.mesh.visible=!!frame;
+      if(frame){ring.mesh.scale.setScalar(frame.scale);ring.mesh.material.opacity=frame.opacity;}
+    }
     if(!Number.isFinite(dt)||dt<=0)return;
     for(let i=this.dustQueue.length-1;i>=0;i--){const q=this.dustQueue[i];q.delay-=dt;if(q.delay<=0){if(q.delay> -4.5)this.dust(q.at,q.radius,q.floor);this.dustQueue.splice(i,1);}}
     const ids=new Set<number>();
@@ -246,12 +267,15 @@ export class CombatEffects {
     this.patched.clear();
   }
   reset() {
+    for(const ring of this.blastRings){ring.age=Infinity;ring.mesh.visible=false;}
     this.ludoImpact.reset();
     this.lastEvent=0;this.emission=0;this.trails.clear();this.dustQueue=[];
     this.pools.forEach(p=>{p.free.push(...p.items);p.items.length=0;p.mesh.count=0;});this.bloodMarks.reset();this.cuts.forEach(c=>c.set(0,-10000,0,0));
     this.lightTime=[0,0];this.lights.forEach(l=>l.intensity=0);this.restoreMaterials();
   }
   dispose() {
+    for(const {mesh} of this.blastRings)mesh.material.dispose();
+    this.blastRingGeometry.dispose();
     this.reset();this.ludoImpact.dispose();this.bloodMarks.dispose();this.group.removeFromParent();for(const p of this.pools){p.mesh.geometry.dispose();(p.mesh.material as T.Material).dispose();}
   }
 }

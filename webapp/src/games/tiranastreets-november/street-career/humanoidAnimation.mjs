@@ -3,6 +3,7 @@ import {humanoidBoneGroups,solveHumanoidLimb} from './humanoidRig.mjs';
 import {npcWeaponPose} from '../shared/npcWeaponPose.mjs';
 import {sampleHumanoidMotion} from './humanoidMotions.mjs';
 import {poseHumanoidHandGrip} from './humanoidHands.mjs';
+import {cafeNod} from '../shared/cafeConversations.mjs';
 import {ambientGlance,ambientIdlePhase,plainCivilianIdle} from './ambientIdle.mjs';
 
 const clamp=T.MathUtils.clamp;
@@ -21,7 +22,7 @@ export class HumanoidAnimation {
     this.root=root;this.model=model;this.clips=clips;this.mixer=new T.AnimationMixer(model);
     this.motion='';this.action=undefined;this.gait=0;this.locomotion=locomotionClips(clips);this.running=false;
     this.ambientSeed=ambientSeed>>>0;this.ambientPhase=ambientIdlePhase(ambientSeed);
-    this.glanceYaw=0;this.glanceRotation=new T.Quaternion();
+    this.glanceYaw=0;this.nodPitch=0;this.glanceRotation=new T.Quaternion();
     this.rests=new Map();
     model.traverse(bone=>{if(bone.isBone)this.rests.set(bone,{q:bone.quaternion.clone(),p:bone.position.clone(),s:bone.scale.clone()});});
     root.updateMatrixWorld(true);
@@ -41,8 +42,11 @@ export class HumanoidAnimation {
         }
       }
       const head=bones.get('head');
-      const glanceAxis=head?new T.Vector3(0,1,0).applyQuaternion(head.getWorldQuaternion(new T.Quaternion()).invert()):undefined;
-      return {bones,hips,feet,hands,head,glanceAxis,handTargets:new Map(),footTarget:new T.Vector3(),handTarget:new T.Vector3(),offset:new T.Vector3(),hipTarget:new T.Vector3(),gripJoint:name=>gripJoints.get(name)};
+      const worldToHead=head?.getWorldQuaternion(new T.Quaternion()).invert();
+      const rootRotation=root.getWorldQuaternion(new T.Quaternion());
+      const glanceAxis=worldToHead?new T.Vector3(0,1,0).applyQuaternion(worldToHead):undefined;
+      const nodAxis=worldToHead?new T.Vector3(1,0,0).applyQuaternion(rootRotation).applyQuaternion(worldToHead):undefined;
+      return {bones,hips,feet,hands,head,glanceAxis,nodAxis,handTargets:new Map(),footTarget:new T.Vector3(),handTarget:new T.Vector3(),offset:new T.Vector3(),hipTarget:new T.Vector3(),gripJoint:name=>gripJoints.get(name)};
     });
   }
 
@@ -60,6 +64,7 @@ export class HumanoidAnimation {
     const running=this.running,base=moving?(running?'run':'walk'):'idle';
     const ambient=plainCivilianIdle(n);
     this.glanceYaw=ambient?T.MathUtils.damp(this.glanceYaw,moving?0:ambientGlance(this.ambientSeed,time),10,dt):0;
+    this.nodPitch=ambient&&!moving?T.MathUtils.damp(this.nodPitch,cafeNod(n,time),12,dt):0;
     // Aim, reload and hit are upper-body layers; locomotion continues underneath.
     const clip=!cycle&&!cover&&(this.locomotion[base]||(running?this.locomotion.walk:undefined));
     const motion=clip?clip.name:'procedural';
@@ -91,6 +96,9 @@ export class HumanoidAnimation {
     for(const rig of this.rigs){
       if(rig.head&&Math.abs(this.glanceYaw)>1e-5){
         rig.head.quaternion.multiply(this.glanceRotation.setFromAxisAngle(rig.glanceAxis,this.glanceYaw));
+      }
+      if(rig.head&&Math.abs(this.nodPitch)>1e-5){
+        rig.head.quaternion.multiply(this.glanceRotation.setFromAxisAngle(rig.nodAxis,this.nodPitch));
       }
       if(clip&&rig.hips){
         // Root motion belongs to the simulation, not to an imported walk track.

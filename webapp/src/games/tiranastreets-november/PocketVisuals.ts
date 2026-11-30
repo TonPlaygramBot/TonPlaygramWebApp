@@ -1,10 +1,14 @@
 import * as T from 'three';
+import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {pocketWeapon} from './PocketWeapons';
+import {foodSpin,foodImpact} from './pocketPresentation.mjs';
 import type {StreetSimulation} from './street-career/StreetSimulation.mjs';
 /** Fixed pools for food projectiles, irregular splats and a short spray cone. */
 export class PocketVisuals {
   readonly group=new T.Group();
   private fruit=new Map<string,T.InstancedMesh[]>();
+  private foodRequested=false;
+  private disposed=false;
   private splats:T.InstancedMesh;
   private spray:T.InstancedMesh;
   private dummy=new T.Object3D();private color=new T.Color();private last=0;private state:unknown;
@@ -21,10 +25,47 @@ export class PocketVisuals {
     for(const mesh of [this.splats,this.spray]){mesh.count=0;mesh.frustumCulled=false;this.group.add(mesh);}
     this.group.traverse(o=>{if(o instanceof T.InstancedMesh)o.instanceMatrix.setUsage(T.DynamicDrawUsage);});
   }
+  private requestFoodModels(){
+    if(this.foodRequested)return;
+    this.foodRequested=true;
+    void new GLTFLoader().loadAsync('/assets/tirana-streets/pocket-food.glb').then(({scene})=>{
+      scene.updateMatrixWorld(true);
+      try {
+        if(this.disposed)return;
+        const templates=[['egg',['Egg']],['tomato',['Tomato','TomatoCalyx']]] as const;
+        const parts=templates.map(([,names])=>names.map(name=>scene.getObjectByName(name)));
+        if(parts.some(list=>list.some(o=>!(o instanceof T.Mesh))))return;
+        templates.forEach(([id],index)=>{
+          const replacement=parts[index].map(node=>{
+            const source=node as T.Mesh;
+            const geometry=source.geometry.clone().applyMatrix4(source.matrixWorld);
+            const material=Array.isArray(source.material)?source.material.map(m=>m.clone()):source.material.clone();
+            const mesh=new T.InstancedMesh(geometry,material,16);
+            mesh.count=0;mesh.frustumCulled=false;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+            this.group.add(mesh);return mesh;
+          });
+          for(const mesh of this.fruit.get(id)||[]){
+            mesh.geometry.dispose();mesh.dispose();
+            for(const m of Array.isArray(mesh.material)?mesh.material:[mesh.material])m.dispose();
+            mesh.removeFromParent();
+          }
+          this.fruit.set(id,replacement);
+        });
+      } finally {
+        scene.traverse(node=>{
+          if(node instanceof T.Mesh){
+            node.geometry.dispose();
+            for(const m of Array.isArray(node.material)?node.material:[node.material])m.dispose();
+          }
+        });
+      }
+    }).catch(()=>{/* The local fallback stays playable if the optional asset is missing. */});
+  }
   update(sim:StreetSimulation){
+    if(sim.player.weapon==='egg'||sim.player.weapon==='tomato'||sim.throwables.items.length)this.requestFoodModels();
     if(this.state!==sim.state){this.marks=[];this.last=0;this.state=sim.state;}
     for(const [kind,meshes] of this.fruit){const items=sim.throwables.items.filter((p:any)=>p.kind===kind).slice(0,16);
-      meshes.forEach(mesh=>{mesh.count=items.length;items.forEach((p:any,i:number)=>{this.dummy.position.set(p.x,p.y,p.z);this.dummy.rotation.set(p.age*9,0,p.age*7);this.dummy.scale.setScalar(1);this.dummy.updateMatrix();mesh.setMatrixAt(i,this.dummy.matrix);});mesh.instanceMatrix.needsUpdate=true;});
+      meshes.forEach(mesh=>{mesh.count=items.length;items.forEach((p:any,i:number)=>{const [rx,ry,rz]=foodSpin(p.age,p.id,kind);this.dummy.position.set(p.x,p.y,p.z);this.dummy.rotation.set(rx,ry,rz);this.dummy.scale.setScalar(1);this.dummy.updateMatrix();mesh.setMatrixAt(i,this.dummy.matrix);});mesh.instanceMatrix.needsUpdate=true;});
     }
     for(const e of sim.state.effects){if(e.id<=this.last)continue;this.last=e.id;if(e.kind==='egg-splat'||e.kind==='tomato-splat'){
       const n=sim.state.npcs.find(n=>n.id===e.targetId);
@@ -32,12 +73,12 @@ export class PocketVisuals {
     }}
     this.marks=this.marks.filter(m=>sim.state.elapsed-m.at<5).slice(-24);this.splats.count=0;
     for(const m of this.marks)for(let k=0;k<7;k++){
-      const age=sim.state.elapsed-m.at,fade=Math.min(1,5-age),angle=k*2.399,r=k?.1:0;
+      const tomato=m.kind==='tomato-splat',shape=foodImpact(sim.state.elapsed-m.at,k,tomato);
       const n=m.targetId?sim.state.npcs.find(n=>n.id===m.targetId):undefined;
       this.normal.set(m.nx,m.ny,m.nz).normalize();this.orientation.setFromUnitVectors(this.up,this.normal);
-      this.offset.set(Math.cos(angle)*r,.025,Math.sin(angle)*r).applyQuaternion(this.orientation);
-      this.dummy.position.set(n?n.x+(m.dx||0):m.x,m.y,n?n.z+(m.dz||0):m.z).add(this.offset);this.dummy.quaternion.copy(this.orientation);this.dummy.scale.set(.11*fade,.025*fade,.1*fade);this.dummy.updateMatrix();
-      this.splats.setMatrixAt(this.splats.count,this.dummy.matrix);this.color.set(m.kind==='tomato-splat'?0xc54125:k?0xf2e7cd:0xe6b62d);this.splats.setColorAt(this.splats.count++,this.color);
+      this.offset.set(shape.x,.018,shape.z).applyQuaternion(this.orientation);
+      this.dummy.position.set(n?n.x+(m.dx||0):m.x,m.y,n?n.z+(m.dz||0):m.z).add(this.offset);this.dummy.quaternion.copy(this.orientation);this.dummy.scale.set(shape.size*shape.elongation,shape.size*.2,shape.size);this.dummy.updateMatrix();
+      this.splats.setMatrixAt(this.splats.count,this.dummy.matrix);this.color.set(tomato?(k%2?0xdf492e:0xac3521):k?0xf2e7cd:0xe6b62d);this.splats.setColorAt(this.splats.count++,this.color);
     }
     this.splats.instanceMatrix.needsUpdate=true;if(this.splats.instanceColor)this.splats.instanceColor.needsUpdate=true;
     const c=sim.player.arrest,n=c&&sim.state.npcs.find(n=>n.id===c.officerId);this.spray.count=0;
@@ -47,5 +88,5 @@ export class PocketVisuals {
     }
     this.spray.instanceMatrix.needsUpdate=true;
   }
-  dispose(){const materials=new Set<T.Material>();this.group.traverse(o=>{if(o instanceof T.Mesh){o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])materials.add(m);if(o instanceof T.InstancedMesh)o.dispose();}});materials.forEach(m=>m.dispose());this.group.removeFromParent();this.group.clear();}
+  dispose(){this.disposed=true;const materials=new Set<T.Material>();this.group.traverse(o=>{if(o instanceof T.Mesh){o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])materials.add(m);if(o instanceof T.InstancedMesh)o.dispose();}});materials.forEach(m=>m.dispose());this.group.removeFromParent();this.group.clear();}
 }

@@ -20,6 +20,7 @@ import {solveHumanoidGrip,poseHumanoidFist} from './humanoidHands.mjs';
 import {canonicalHumanoidBone, humanoidBones, headBoneIndices, solveHumanoidLimb, HumanoidLegPose} from './humanoidRig.mjs';
 import {groundMotion,groundCadence,stridePhase,type GroundMotion} from './groundMotion.mjs';
 import {TuriLookImpact,usesTuriLookImpact} from './turiLookImpact.mjs';
+import type {TuriJumpPresentation} from './turiJumpPresentation.mjs';
 const v = new T.Vector3(),
   q = new T.Quaternion();
 /** Rig-specific head masking, without scaling bones or hiding an entire skin.
@@ -134,6 +135,9 @@ export class FirstPersonBody {
   private freeArmClips = new Set<T.AnimationAction>();
   private airBlend = 0;
   private ascentBlend = 0;
+  private turiJump?: TuriJumpPresentation;
+  private turiJumpLoading = false;
+  private turiJumpFeet = new Map<string,T.Vector3>();
   private legTarget = new T.Quaternion();
   private legEuler = new T.Euler();
   private previousYaw?: number;
@@ -163,6 +167,8 @@ export class FirstPersonBody {
     }
     this.release?.();
     this.actor = actor;
+    this.turiJump=undefined;
+    this.turiJumpLoading=false;
     this.bones = humanoidBones(actor.group);
     this.rests.clear();
     actor.group.traverse((o) => {
@@ -173,6 +179,11 @@ export class FirstPersonBody {
     this.legPose = new HumanoidLegPose(actor.group, this.bones);
     this.turiLookImpact = actor.model === 'local-player' && usesTuriLookImpact(actor.group)
       ? new TuriLookImpact(actor.group, this.bones) : undefined;
+    this.turiJumpFeet=new Map();
+    if(this.turiLookImpact)for(const side of ['left','right']){
+      const foot=this.bones.get(side+'foot');
+      if(foot)this.turiJumpFeet.set(side,actor.group.worldToLocal(foot.getWorldPosition(new T.Vector3())));
+    }
     this.hasLocomotion = Object.values(actor.clips || {Walk:actor.walk, Run:actor.run})
       .some(action => action && /walk|run|sprint/i.test(action.getClip().name));
     this.firstPerson = firstPerson;
@@ -423,6 +434,18 @@ export class FirstPersonBody {
       blendLeg('leftleg', .29 + .28 * this.ascentBlend);
       blendLeg('rightleg', .24 + .21 * this.ascentBlend);
     }
+    // The optional authored samples never postpone city startup or replace the
+    // texture/rig. Only third-person Turi uses them; existing poses are fallback.
+    const useAuthoredJump=!!this.turiLookImpact&&!firstPerson&&!car&&!p.aircraftId&&!down&&!seated&&
+      p.health>0&&b.interaction==='free'&&!b.crouched&&!b.action;
+    if(useAuthoredJump&&!this.turiJumpLoading){
+      this.turiJumpLoading=true;
+      const bones=this.bones,feet=this.turiJumpFeet;
+      void import('./turiJumpPresentation.mjs').then(({TuriJumpPresentation})=>{
+        if(!this.dead&&this.actor===actor)this.turiJump=new TuriJumpPresentation(actor.group,bones,feet);
+      }).catch(()=>{/* The existing procedural jump remains available. */});
+    }
+    this.turiJump?.update(useAuthoredJump,b.grounded,b.vy,dt);
     const a = b.action,
       phase = a ? T.MathUtils.clamp((time - a.start) / a.duration, 0, 1) : 0,
       swing = Math.sin(Math.PI * phase);
