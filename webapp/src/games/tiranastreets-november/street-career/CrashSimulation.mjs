@@ -1,3 +1,4 @@
+import {collisionPanelScuff} from './collisionPanelScuffs.mjs';
 import {vehicleSize} from '../shared/trafficSimulation.mjs';
 import {groundHeight} from '../../tirana-east/terrainCore.mjs';
 const mass=c=>{const s=vehicleSize(c);return Math.max(.3,s.length*s.width/8.5);};
@@ -54,7 +55,11 @@ export class CrashSimulation{
     if(!contact.visual||response.closing>=contact.visual+3){
       contact.visual=response.closing;
       const point={x:finite(normal.point?.x,a.x),y:groundHeight(a.x,a.z)+.65,z:finite(normal.point?.z,a.z)};
-      this.sim.combat.emit('crash',point,{radius:Math.min(6,response.closing/5),severity:response.closing});
+      const panelScuffs=[
+        collisionPanelScuff(a,vehicleSize(a),normal,normal.point||b,response.deltaA,point.y-.65),
+        b&&!b.destroyed?collisionPanelScuff(b,vehicleSize(b),{x:-normal.x,z:-normal.z},normal.point||a,response.deltaB,groundHeight(b.x,b.z)):null
+      ].filter(Boolean);
+      this.sim.combat.emit('crash',point,{radius:Math.min(6,response.closing/5),severity:response.closing,panelScuffs});
       this.sim.event('collision',{severity:response.closing});
     }
   }
