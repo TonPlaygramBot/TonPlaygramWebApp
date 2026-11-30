@@ -1,7 +1,7 @@
 import * as T from 'three';
 import type {Effect} from './shared/engine.mjs';
 
-type Surface='wall'|'ground'|'car'|'glass';
+type Surface='wall'|'ground'|'car'|'glass'|'scuff';
 type Mark={position:T.Vector3;normal:T.Vector3;anchor?:T.Object3D;vehicleId?:string;at:number;size:number;surface:Surface;rotation:number};
 type Feedback=(point:T.Vector3,normal:T.Vector3,surface:Surface,floor:number)=>void;
 /** Surface-aligned chips, metallic scuffs and fractured glazing. All marks share
@@ -37,7 +37,16 @@ export class SurfaceImpactMarks {
         float edge=.84+.09*sin(angle*7.);
         float chip=(1.-smoothstep(edge-.2,edge,radius));
         vec3 paint=mix(vec3(.045),vec3(.42,.4,.36),smoothstep(.15,.72,radius));
-        if(vMarkStyle>2.5){
+        if(vMarkStyle>3.5){
+          // Parallel chalk and clearcoat scratches, without a bullet-hole centre.
+          float grain=fract(sin(dot(floor(p*vec2(71.,45.)),vec2(123.7,71.3)))*43758.5);
+          float lane1=(1.-smoothstep(.018,.051,abs(p.y+.15+.016*sin(p.x*26.)+.009*sin(p.x*83.))));
+          float lane2=(1.-smoothstep(.012,.036,abs(p.y-.065+p.x*.07-.022*sin(p.x*17.))));
+          float lane3=(1.-smoothstep(.008,.02,abs(p.y-.21+.008*sin(p.x*49.))));
+          float rub=(1.-smoothstep(.045,.135,abs(p.y+.075+p.x*.08)))*.18;
+          chip=max(rub,max(lane1,max(lane2*.72,lane3*.37)))*(.42+.58*grain)*(1.-smoothstep(.28,.99,abs(p.x)));
+          paint=mix(vec3(.36,.32,.28),vec3(.74,.73,.69),grain);
+        }else if(vMarkStyle>2.5){
           // Thin radial cracks, concentric fractures and a chipped dark centre.
           float spokes=pow(max(0.,1.-abs(sin(angle*5.+sin(radius*17.)*.18))),22.);
           float ring=1.-smoothstep(.014,.043,abs(radius-(.37+.035*sin(angle*8.))));
@@ -53,7 +62,7 @@ export class SurfaceImpactMarks {
         diffuseColor.a*=vMarkAlpha*chip;diffuseColor.rgb*=paint;
         if(diffuseColor.a<.015)discard;`);
     };
-    material.customProgramCacheKey=()=> 'tirana-surface-impact-v3';
+    material.customProgramCacheKey=()=> 'tirana-surface-impact-v4';
     this.mesh=new T.InstancedMesh(new T.PlaneGeometry(1,1),material,capacity);
     this.alpha=new T.InstancedBufferAttribute(new Float32Array(capacity),1);
     this.style=new T.InstancedBufferAttribute(new Float32Array(capacity),1);
@@ -109,9 +118,20 @@ export class SurfaceImpactMarks {
     return closest;
   }
   update(events:Effect[],now:number,vehicle:(id:string)=>T.Object3D|undefined,hiddenVehicleId?:string,viewer?:{x:number;y?:number;z:number},battery=false){
-    let emitted=0,projected=0;
+    let emitted=0,projected=0,scuffs=0;
     for(const event of events){
       if(event.id<=this.lastEvent)continue;this.lastEvent=event.id;
+      if(event.kind==='crash'){
+        for(const cue of event.panelScuffs?.slice(0,2)||[]){
+          if(scuffs>=(battery?2:4)||viewer&&(cue.x-viewer.x)**2+(cue.z-viewer.z)**2>(battery?30:55)**2)continue;
+          if(cue.objectId===hiddenVehicleId||![cue.x,cue.y,cue.z,cue.nx,cue.ny,cue.nz,cue.size].every(Number.isFinite))continue;
+          const anchor=vehicle(cue.objectId);
+          if(!anchor||!this.visible(anchor))continue;
+          scuffs++;
+          this.crashScuff(cue,anchor,now);
+        }
+        continue;
+      }
       if(event.kind!=='hit'||!['wall','ground','car','glass'].includes(event.hitKind||''))continue;
       if(![event.x,event.y,event.z,event.nx,event.ny,event.nz].every(Number.isFinite))continue;
       if(viewer&&(event.x-viewer.x)**2+(event.z-viewer.z)**2>(battery?60:110)**2)continue;
@@ -157,11 +177,36 @@ export class SurfaceImpactMarks {
       const range=battery?50:90;
       if(count>=(battery?Math.ceil(this.capacity*.6):this.capacity)||viewer&&(this.point.x-viewer.x)**2+(this.point.z-viewer.z)**2>range*range)continue;
       this.transform.position.copy(this.point);this.transform.quaternion.setFromUnitVectors(this.forward,this.normal);this.transform.rotateZ(mark.rotation);
-      this.transform.scale.set(mark.size*(mark.surface==='car'?1.65:1),mark.size,mark.size);this.transform.updateMatrix();this.mesh.setMatrixAt(count,this.transform.matrix);
+      this.transform.scale.set(mark.size*(mark.surface==='scuff'?2.8:mark.surface==='car'?1.65:1),mark.size,mark.size);this.transform.updateMatrix();this.mesh.setMatrixAt(count,this.transform.matrix);
       this.alpha.setX(count,Math.max(0,Math.min(1,(90-(now-mark.at))/15)));
-      this.style.setX(count++,mark.surface==='glass'?3:mark.surface==='car'?2:mark.surface==='ground'?1:0);
+      this.style.setX(count++,mark.surface==='scuff'?4:mark.surface==='glass'?3:mark.surface==='car'?2:mark.surface==='ground'?1:0);
     }
     this.mesh.count=count;this.mesh.instanceMatrix.needsUpdate=true;this.alpha.needsUpdate=true;this.style.needsUpdate=true;
+  }
+  private crashScuff(cue:NonNullable<Effect['panelScuffs']>[number],anchor:T.Object3D,now:number){
+    const position=new T.Vector3(cue.x,cue.y,cue.z),normal=new T.Vector3(cue.nx,cue.ny,cue.nz);
+    if(normal.lengthSq()<.1)return;
+    normal.normalize();anchor.updateWorldMatrix(true,true);
+    this.ray.set(position.addScaledVector(normal,.42),normal.clone().negate());this.ray.far=1.45;
+    // Reject a missed hit or non-body surface rather than painting floating marks.
+    const hit=this.ray.intersectObject(anchor,true).find(h=>h.face&&h.object instanceof T.Mesh&&
+      !(h.object instanceof T.SkinnedMesh)&&this.visible(h.object));
+    if(!hit?.face||!(hit.object instanceof T.Mesh))return;
+    const material=Array.isArray(hit.object.material)?hit.object.material[hit.face.materialIndex]:hit.object.material;
+    if(this.glassMaterial(hit.object,hit.face.materialIndex)||!material||material.transparent||
+      /tyre|tire|wheel|rubber|rim|headlight|taillight|tail.light/i.test(hit.object.name+' '+material.name))return;
+    const mesh=hit.object;
+    position.copy(hit.point);
+    normal.copy(hit.face.normal).applyMatrix3(this.normalMatrix.getNormalMatrix(mesh.matrixWorld)).normalize();
+    if(normal.dot(this.ray.ray.direction)>0)normal.negate();
+    if(Math.abs(normal.y)>.6)return;
+    position.addScaledVector(normal,.012);mesh.worldToLocal(position);
+    normal.applyMatrix3(this.normalMatrix.setFromMatrix4(mesh.matrixWorld).transpose()).normalize();
+    const nearby=this.marks.find(mark=>mark.surface==='scuff'&&mark.anchor===mesh&&mark.position.distanceToSquared(position)<.14**2);
+    const size=Math.min(.48,Math.max(.15,cue.size));
+    if(nearby){nearby.at=now;nearby.size=Math.max(nearby.size,size);return;}
+    if(this.marks.length===this.capacity)this.marks.shift();
+    this.marks.push({position,normal,anchor:mesh,vehicleId:cue.objectId,at:now,size,surface:'scuff',rotation:0});
   }
   private attached(object:T.Object3D):boolean{for(let o:T.Object3D|null=object;o;o=o.parent)if(o===this.environment)return true;return false;}
   private visible(object:T.Object3D):boolean{for(let o:T.Object3D|null=object;o;o=o.parent)if(!o.visible)return false;return true;}

@@ -76,7 +76,7 @@ export class StreetCareerRuntime {
   readonly audio = new CityAudio();
   readonly radio: VehicleRadio;
   state = createState([{ id: 'local', name: 'You' }], FREE_ROAM.id, 'solo');
-  simulation = new StreetSimulation(this.state);
+  simulation: StreetSimulation;
   settings: StreetSettings;
   profile: StreetProfile;
   lastResult?:{title:string;message:string};
@@ -142,6 +142,7 @@ export class StreetCareerRuntime {
     private storyPreview = false
   ) {
     this.radio = new VehicleRadio(storage);
+    this.simulation = this.createSimulation();
     this.profile = campaign.load(storage);
     this.settings = loadSettings(storage);
     this.audio.volume = this.settings.volume;
@@ -244,6 +245,10 @@ export class StreetCareerRuntime {
     this.snapshot();
     this.storageOK = campaign.save(this.storage, this.profile);
   }
+  /** Construction and full world resets share the preview activity gate. */
+  private createSimulation() {
+    return new StreetSimulation(this.state,undefined,{civicWalk:!this.storyPreview});
+  }
   private newRun(id: string, difficulty: string, restore = false) {
     this.arcadeCue=undefined;
     this.state = createState(
@@ -257,7 +262,7 @@ export class StreetCareerRuntime {
       this.state.players.local,
       this.profile.active?.checkpoint || this.profile.loadout
     );
-    this.simulation = new StreetSimulation(this.state);
+    this.simulation = this.createSimulation();
     this.simulation.economy.restore(this.profile.economy);
     restorePickupState(this.simulation,this.profile.worldPickups);
     if (restore && this.profile.active) {

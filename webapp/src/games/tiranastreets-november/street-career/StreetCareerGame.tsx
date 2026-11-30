@@ -741,7 +741,9 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                     routeNotice={view.routeNotice}
                     jobs={storyPreview?[]:campaign.chapters.map(m => ({id:m.id,name:m.title,detail:m.description,available:campaign.available(view.profile,m.id),completed:view.profile.completed.includes(m.id),active:view.state.phase!=='finished'&&m.id===view.state.missionId,point:m.stops[0]}))}
                     onStartJob={start}
-                    task={mission ? {name:objective.title,detail:objective.detail,point:target} : undefined}
+                    task={mission
+                      ? {name:objective.title,detail:objective.detail,point:target}
+                      : storyPreview ? undefined : runtime.current?.simulation.civicWalkTask()}
                   />
                 )}
                 {!view.storageOK && (

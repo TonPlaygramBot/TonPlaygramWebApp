@@ -8,6 +8,7 @@ import {NEIGHBOURHOOD} from '../../tirana-neighbourhood/data.mjs';
 import type {State,Point} from '../shared/engine.mjs';
 import {fitView, constrainView, panView, zoomView, screenPoint, inBounds, readFavorites, writeFavorites, MAX_FAVORITES} from './mapCore.mjs';
 import './map.css';
+import {createMapGeometryIndex,featureBounds,mapCellWindow} from './viewportGeometry.mjs';
 import {NavigationGuidance} from './NavigationGuidance';
 import {cityEconomySites} from '../street-career/cityEconomyCatalog.mjs';
 import {nearbyServices,formatRouteDistance} from './navigationGuidance.mjs';
@@ -29,15 +30,22 @@ const ringDirection=(p:number[][],positive:boolean)=>{
  const area=p.reduce((s,a,i)=>{const b=p[(i+1)%p.length];return s+a[0]*b[1]-b[0]*a[1];},0);
  return (area>0)===positive?p:[...p].reverse();
 };
-const Geometry = memo(function Geometry() {
+const createIndex = () => ({
+  building:createMapGeometryIndex(WORLD.buildings,b=>featureBounds(b.p)),
+  road:createMapGeometryIndex(WORLD.roads,r=>featureBounds([r.a,r.b]))
+});
+let geometryIndex: ReturnType<typeof createIndex>|undefined;
+const Geometry = memo(function Geometry({region}:{region:string}) {
+  const cells=useMemo(()=>region.split(',').map(Number) as ReturnType<typeof mapCellWindow>,[region]);
+  const index=geometryIndex??=createIndex();
   const paths=useMemo(()=>({
-    buildings:WORLD.buildings.map(b=>path(ringDirection(b.p,true))+(b.holes??[]).map(h=>path(ringDirection(h,false))).join('')).join(''),
+    buildings:index.building(cells).map(b=>path(ringDirection(b.p,true))+(b.holes??[]).map((h:number[][])=>path(ringDirection(h,false))).join('')).join(''),
     parks:[...WORLD.parks,ALI_DEMI_RECREATION.park].map(path).join(''),
     areas:[...WORLD.areas,ALI_DEMI_RECREATION.skate].map(path).join(''),
     sports:ALI_DEMI_RECREATION.pitches.map(path).join(''),
     water:WORLD.water.filter(p=>Array.isArray(p)).map(p=>path(p as number[][])).join('')+NEIGHBOURHOOD.water.flatMap(w=>w.polygons??[]).map(p=>path(p.outer)+p.holes.map(path).join('')).join(''),
-    roads:WORLD.roads.reduce((out,r)=>{const key=`${r.walk?'walk':'road'}:${r.w}`;out[key]=(out[key]||'')+`M${r.a.join(',')}L${r.b.join(',')}`;return out;},{} as Record<string,string>)
-  }),[]);
+    roads:index.road(cells).reduce((out,r)=>{const key=`${r.walk?'walk':'road'}:${r.w}`;out[key]=(out[key]||'')+`M${r.a.join(',')}L${r.b.join(',')}`;return out;},{} as Record<string,string>)
+  }),[index,cells]);
   return <g aria-hidden="true"><path d={paths.parks} fill="#274b3d" fillRule="evenodd"/><path d={paths.areas} fill="#455351"/><path d={paths.sports} fill="#537950" stroke="#91b684" strokeWidth=".6"/>
     <path d={paths.water} fill="#246c84" fillRule="evenodd"/>
     {WORLD.water.filter(p=>!Array.isArray(p)).map((p:any,i)=><polyline key={i} points={p.line.map((a:number[])=>a.join(',')).join(' ')} fill="none" stroke="#246c84" strokeWidth={p.width}/>)}
@@ -57,8 +65,9 @@ function Markers({player,state,route,scale,destination}:Props & {scale:number}) 
 }
 export function CityMap(props:Props) {
   if(props.large)return <ExplorerMap {...props}/>;
-  const p=props.player,v=p?`${p.x-120} ${p.z-120} 240 240`:'-150 0 300 300';
-  return <div className="ts-minimap"><svg viewBox={v} aria-label="Tirana minimap, north up"><Geometry/><Markers {...props} scale={1}/></svg><span className="ts-north">N</span></div>;
+  const p=props.player, view=p?{x:p.x-120,z:p.z-120,w:240,h:240}:{x:-150,z:0,w:300,h:300};
+  const v=`${view.x} ${view.z} ${view.w} ${view.h}`;
+  return <div className="ts-minimap"><svg viewBox={v} aria-label="Tirana minimap, north up"><Geometry region={mapCellWindow(view).join(',')}/><Markers {...props} scale={1}/></svg><span className="ts-north">N</span></div>;
 }
 function ExplorerMap(props:Props) {
   const {player,destination,onDestination}=props;
@@ -131,7 +140,7 @@ function ExplorerMap(props:Props) {
       <svg ref={svg} viewBox={`${view.x} ${view.z} ${view.w} ${view.h}`} preserveAspectRatio="none" role="application" aria-label="Interactive Tirana map. Drag to pan, pinch or use plus and minus to zoom. Tap to drop a pin." tabIndex={0}
         onPointerDown={down} onPointerMove={move} onPointerUp={e=>up(e)} onPointerCancel={e=>up(e,true)} onLostPointerCapture={e=>up(e,true)}
         onKeyDown={e=>{const delta=60;let next:View|undefined;if(e.key==='+'||e.key==='='){zoom(1.4);e.preventDefault();}else if(e.key==='-'){zoom(1/1.4);e.preventDefault();}else if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){const dx=e.key==='ArrowLeft'?-delta:e.key==='ArrowRight'?delta:0,dy=e.key==='ArrowUp'?-delta:e.key==='ArrowDown'?delta:0;next=panView(view,dx,dy,width,width*view.h/view.w,ATLAS_BOUNDS);change(next);e.preventDefault();}}}>
-        <Geometry/>
+        <Geometry region={mapCellWindow(view).join(',')}/>
         {layer==='satellite'&&!imageryError&&<SatelliteLayer view={view} width={width} onError={()=>setImageryError(true)}/>}
         {MAP_LANDMARKS.map(p=><g key={p.id}><circle cx={p.x} cy={p.z} r={4*scale} fill="#f49268"/>{view.w<1100&&<text x={p.x+8*scale} y={p.z-7*scale} fontSize={11*scale} fill="#fff">{p.name}</text>}</g>)}
         {favorites.filter(p=>inBounds(p,ATLAS_BOUNDS)).map(p=><text key={p.id} x={p.x} y={p.z} textAnchor="middle" fontSize={17*scale} fill="#ffe19b">★</text>)}

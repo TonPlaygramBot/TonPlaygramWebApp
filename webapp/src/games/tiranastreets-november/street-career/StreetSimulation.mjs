@@ -1,3 +1,4 @@
+import {LanaBridgeWalk} from './lanaBridgeWalk.mjs';
 import {BuildingAccessSimulation} from './BuildingAccessSimulation.mjs';
 import {CityEconomySimulation} from './CityEconomySimulation.mjs';
 import {ReneaResponseSimulation} from './ReneaResponseSimulation.mjs';
@@ -64,7 +65,7 @@ export const TUTORIAL = [
 /** Owns player intent, action timelines and adapters into the existing city loop.
  * All timers are simulation seconds; presentation never commits gameplay. */
 export class StreetSimulation {
-  constructor(state, world = new StreetWorld()) {
+  constructor(state, world = new StreetWorld(), {civicWalk=true}={}) {
     this.state = state;
     this.world = world;
     this.body = createBody(state.players.local.heading);
@@ -83,6 +84,7 @@ export class StreetSimulation {
     this.flight = new FlightSimulation(this);
     this.access = new BuildingAccessSimulation(this);
     this.economy = new CityEconomySimulation(this);
+    this.lanaBridgeWalk = civicWalk ? new LanaBridgeWalk() : null;
     this.reneaResponse = new ReneaResponseSimulation(this);
     this.arrest = new ArrestSimulation(this);
     this.throwables = new ThrowableSimulation(this);
@@ -511,6 +513,9 @@ export class StreetSimulation {
     }
     return null;
   }
+  civicWalkTask() {
+    return this.mission.type==='free' ? this.lanaBridgeWalk?.mapTask() : undefined;
+  }
   candidates() {
     if(this.player.aircraftId)return [{id:'interact',label:'EXIT',kind:'air-exit',targetId:this.player.aircraftId,
       visible:true,enabled:this.flight.canExit(),disabledReason:this.flight.canExit()?'':'Land and stop before exiting',priority:100,score:100,mode:'tap'}];
@@ -647,6 +652,12 @@ export class StreetSimulation {
       const inside = dist(p,shop)<4;
       const entrance = {x:shop.x,z:shop.z+(inside?0:3),y:inside?(shop.y??groundHeight(shop.x,shop.z))+.9:groundHeight(shop.x,shop.z+3)+.9};
       add(shop.id || 'arsenal', 'SHOP · WEAPONS & AMMO', entrance, 6, 50, 'arsenal');
+    }
+    // Civic observation never takes priority over a car, store or job.
+    const walkStop=this.mission.type==='free'?this.lanaBridgeWalk?.stop:null;
+    if(walkStop&&!b.aim&&b.grounded&&p.health>0&&!p.arrest&&
+      Math.abs(b.y-walkStop.y)<1.5&&dist(p,walkStop)<3.9){
+      add(walkStop.id,walkStop.label,{...walkStop,y:walkStop.y+1.25},4,30,'civic-lana');
     }
     out.push(...this.economy.candidates());
     return out;
@@ -1184,6 +1195,12 @@ export class StreetSimulation {
       this.body.notice = 'Move closer and try again';
       return;
     }
+    if (live.kind === 'civic-lana') {
+      // A stale or duplicate action cannot advance the next point.
+      const notice=this.lanaBridgeWalk?.visit(live.targetId);
+      if(notice)this.body.notice=notice;
+      return;
+    }
     if (live.kind === 'loot') {
       const l = this.loot.find((l) => l.id === a.targetId);
       if (!l || this.claimed.has(l.id)) return;
@@ -1267,13 +1284,28 @@ export class StreetSimulation {
     }
     if (this.flight.current) return this.flight.objective();
     if (this.mission.id === 'first-shift') {
-      const t = TUTORIAL.find(([id]) => !this.body.tutorial.includes(id));
-      if (t)
-        return {
-          title: t[1],
-          detail: 'First shift · learn as you go',
+      const stop = this.mission.stops[p.index];
+      const atStop = !!stop && dist(p, stop) < 7;
+      // Training is only a hint, never a gate. Prefer the next usable control
+      // over a global checklist that can show walking controls inside a car.
+      if (p.carId) {
+        if (atStop) return {
+          title: Math.abs(p.speed) > .6 ? 'Brake at the stop' : 'Exit and approach the marker',
+          detail: stop.name,
           training: true
         };
+        if (!this.body.tutorial.includes('drive')) return {
+          title: 'Use the pedals and left stick',
+          detail: stop ? `Follow the route to ${stop.name}` : 'Follow the route',
+          training: true
+        };
+      } else if (!atStop && !this.body.tutorial.includes('enter')) {
+        return {
+          title: this.body.tutorial.includes('move') ? 'Find your ride' : 'Move with the left stick',
+          detail: 'Drag to look around · look at a nearby car and tap HYR',
+          training: true
+        };
+      }
     }
     const stop = this.mission.stops[p.index];
     const d = this.job.director;
