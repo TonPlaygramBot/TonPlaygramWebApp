@@ -1,6 +1,6 @@
 import { createReadStream } from 'node:fs';
 import { open, readdir } from 'node:fs/promises';
-import { resolve, relative, join, sep } from 'node:path';
+import { resolve, relative, join, sep, extname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 const MAGIC = 0x46546c67, JSON_CHUNK = 0x4e4f534a;
@@ -26,12 +26,17 @@ export async function readAssetMetrics(path) {
   let bytes,doc;
   try {
     bytes=(await file.stat()).size;
-    const header=await readExactly(file,20);
-    const jsonBytes=header.readUInt32LE(12);
-    if(header.readUInt32LE(0)!==MAGIC||header.readUInt32LE(4)!==2||header.readUInt32LE(8)!==bytes||
-       header.readUInt32LE(16)!==JSON_CHUNK||jsonBytes%4||jsonBytes>Math.min(8*1024*1024,bytes-20))
-      throw new Error('Invalid glTF 2.0 binary header');
-    doc=JSON.parse((await readExactly(file,jsonBytes,20)).toString('utf8'));
+    if(extname(path).toLowerCase()==='.gltf'){
+      if(bytes>8*1024*1024)throw new Error('glTF metadata exceeds 8 MiB');
+      doc=JSON.parse((await readExactly(file,bytes)).toString('utf8'));
+    }else{
+      const header=await readExactly(file,20);
+      const jsonBytes=header.readUInt32LE(12);
+      if(header.readUInt32LE(0)!==MAGIC||header.readUInt32LE(4)!==2||header.readUInt32LE(8)!==bytes||
+         header.readUInt32LE(16)!==JSON_CHUNK||jsonBytes%4||jsonBytes>Math.min(8*1024*1024,bytes-20))
+        throw new Error('Invalid glTF 2.0 binary header');
+      doc=JSON.parse((await readExactly(file,jsonBytes,20)).toString('utf8'));
+    }
     if(doc.asset?.version!=='2.0') throw new Error('Missing glTF 2.0 asset metadata');
   } finally { await file.close(); }
   let triangles=0,primitives=0;
@@ -51,7 +56,7 @@ async function collect(dir) {
   for(const sub of await readdir(dir,{withFileTypes:true})){
     const path=join(dir,sub.name);
     if(sub.isDirectory())out.push(...await collect(path));
-    if(sub.isFile()&&sub.name.toLowerCase().endsWith('.glb'))out.push(path);
+    if(sub.isFile()&&['.glb','.gltf'].includes(extname(sub.name).toLowerCase()))out.push(path);
   }
   return out;
 }

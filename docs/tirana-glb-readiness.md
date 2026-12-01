@@ -9,7 +9,7 @@ node --test webapp/scripts/audit-tirana-glb.test.mjs
 
 An alternate asset root can be supplied as the first argument. The report covers
 selected façade, trees, street fixtures, mobility, environment and neighborhood
-directories. It counts authored GLB triangles and materials, not runtime instances,
+directories. It counts authored GLB and glTF triangles and materials, not runtime instances,
 draw calls, texture memory or FPS. Each row includes a content hash and external
 resource URIs. Keep imports licensed and versioned; a shrinking asset is not proof
 of a visually acceptable replacement. Missing or externally referenced assets

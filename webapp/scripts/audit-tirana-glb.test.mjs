@@ -30,8 +30,10 @@ test('flags incomplete binaries, missing group and budgets without counting a br
     await writeFile(join(street,'a-invalid.glb'),Buffer.from([1,2,3]));
     await writeFile(join(street,'b-oversize.glb'),makeGlb(fixture));
     await writeFile(join(street,'c-ignore.png'),Buffer.from([0]));
+    await writeFile(join(street,'d-embedded.gltf'),JSON.stringify({asset:{version:'2.0'},
+      accessors:[{count:9}],meshes:[{primitives:[{attributes:{POSITION:0}}]}],buffers:[{uri:'data:application/octet-stream;base64,AAAA'}]}));
     const report=await auditCityAssets(root,{groups:['street','forest'],maxBytes:100,maxTriangles:5});
-    assert.deepEqual(report.assets.map(a=>a.flags),[['invalid'],['size','geometry','external-dependencies'],['missing-group']]);
+    assert.deepEqual(report.assets.map(a=>a.flags),[['invalid'],['size','geometry','external-dependencies'],['size'],['missing-group']]);
     await assert.rejects(auditCityAssets(root,{groups:['../forest']}),/Invalid group/);
   } finally { await rm(root,{recursive:true,force:true}); }
 });
