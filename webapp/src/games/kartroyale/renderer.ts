@@ -25,7 +25,6 @@ import { TuriKartDriver } from './TuriKartDriver';
 import { TURI_MODEL_URL } from '../../config/playerCharacter.js';
 import { KartMotion, chassisImpactPose } from './KartMotion';
 import { isolateKartWheelContacts } from './KartContactAnchors';
-import { frameKartCockpit } from './KartCamera';
 import { RacingCockpit } from './RacingCockpit';
 import { createWebGLRenderer } from '../tiranastreets/createWebGLRenderer';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -214,7 +213,6 @@ export class KartRenderer {
   private kartLowModels = new Map<string, T.Group>();
   private cockpitModels = new Map<string,T.Group>();
   private cockpitForward = new T.Vector3();
-  private cockpitWheel = new T.Vector3();
   private kartId = 'apex';
   private flagTexture: T.Texture | null = null;
   private scenery: TiranaScenery | null = null;
@@ -1286,10 +1284,6 @@ export class KartRenderer {
     Object.assign(this.actionInput,{moveX:0,moveZ:0,turn:0,sprint:false,fire:false,jump:false,interact:false,reload:false});
     Object.assign(this.actionPulses,{jump:false,interact:false,reload:false});
   }
-  private frameDriverView(rig: KartRig | undefined, yaw:number, speed:number) {
-    const wheel = rig?.steeringWheel?.getWorldPosition(this.cockpitWheel);
-    frameKartCockpit(this.camera.position,this.lookTarget,wheel,yaw,this.raceFov(speed));
-  }
   private snapCamera() {
     const r = this.racers.find((r) => r.id === this.me);
     if (!r) return;
@@ -1297,7 +1291,7 @@ export class KartRenderer {
     const visual = this.visuals.get(r.id),
       eye = visual && this.rigs.get(visual)?.driverEye,
       cockpit = visual && this.rigs.get(visual)?.cockpit;
-    const rig=visual&&this.rigs.get(visual), human=rig?.driver;
+    const human=visual&&this.rigs.get(visual)?.driver;
     const foot=this.actionCareer?.mode==='onfoot'?this.actionCareer.actor:null;
     if(foot){
       const y=(foot.groundY||0)+(foot.jumpHeight||0);
@@ -1306,7 +1300,7 @@ export class KartRenderer {
       this.lookTarget.set(foot.x+Math.sin(foot.yaw)*10,y+(driver?1.45:1.25),foot.z+Math.cos(foot.yaw)*10);
     } else if(driver&&human instanceof TuriKartDriver){
       human.eye(this.camera.position);
-      this.frameDriverView(rig,r.yaw,r.speed);
+      this.lookTarget.set(this.camera.position.x+Math.sin(r.yaw)*24,this.camera.position.y-.3,this.camera.position.z+Math.cos(r.yaw)*24);
     } else if(driver && cockpit){
       cockpit.eye(this.camera.position);
       this.lookTarget.copy(this.camera.position).addScaledVector(cockpit.forward(this.cockpitForward),24);
@@ -1315,7 +1309,11 @@ export class KartRenderer {
       const socket=this.rigs.get(visual)?.eyeMount;
       if(socket)socket.getWorldPosition(this.camera.position);
       else this.camera.position.copy(eye).applyMatrix4(visual.matrixWorld);
-      this.frameDriverView(rig,r.yaw,r.speed);
+      this.lookTarget.set(
+        this.camera.position.x + Math.sin(r.yaw) * 24,
+        this.camera.position.y - .3,
+        this.camera.position.z + Math.cos(r.yaw) * 24
+      );
     } else {
       this.camera.position.set(
         r.x - Math.sin(r.yaw) * (driver ? 0.1 : 7.8),
@@ -1563,7 +1561,7 @@ export class KartRenderer {
           if(rig?.driver instanceof TuriKartDriver){
             rig.driver.eye(this.camera.position);
             this.camera.position.y+=bob+spring*.02;
-            this.frameDriverView(rig,steerYaw,me.speed);
+            this.lookTarget.set(this.camera.position.x+Math.sin(steerYaw)*24,this.camera.position.y-.3,this.camera.position.z+Math.cos(steerYaw)*24);
             this.camera.near=.025;
           } else if(rig?.cockpit){
             rig.cockpit.eye(this.camera.position);
@@ -1576,7 +1574,11 @@ export class KartRenderer {
             if(socket)socket.getWorldPosition(this.camera.position);
             else this.camera.position.copy(rig.driverEye).applyMatrix4(v.matrixWorld);
             this.camera.position.y += bob + spring * 0.02;
-            this.frameDriverView(rig,steerYaw,me.speed);
+            this.lookTarget.set(
+              this.camera.position.x + Math.sin(steerYaw) * 24,
+              this.camera.position.y - .3,
+              this.camera.position.z + Math.cos(steerYaw) * 24
+            );
             this.camera.near = 0.04;
           } else {
             this.camera.position.set(

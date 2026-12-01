@@ -82,23 +82,21 @@ export function KartControls({hold,release,boost,drifting,driftCharge=0,turbo=0,
       onPointerMove={moveStick} onPointerUp={endStick} onPointerCancel={endStick} onLostPointerCapture={endStick}>
       <span ref={stickKnob} aria-hidden="true">↑</span>
     </div>
+    <button disabled={disabled} className={`kart-brake kart-center-control${active('brake')}`} {...touch('brake',true)} aria-label="Brake; keep held after stopping to reverse">{reversing?'REV':'BRAKE'}</button>
     <div className="kart-right-controls">
       {(warning||tireDamage>0)&&!disabled&&<span className="kart-item-warning" role="status">
         {warning?(warning==='rocket'?'INCOMING ROCKET':'TARGETED BY RIVAL')+' · '+(itemShield>0?'SHIELD ACTIVE':raceItem==='shield'?'USE SHIELD':'MOVE CLEAR'):(raceItem==='tireRepair'?'PUNCTURE · TAP REPAIR':'PUNCTURE · SLOWER')}
       </span>}
-      <div className="kart-ability-controls">
-        <button disabled={disabled||!raceItem||(raceItem==='tireRepair'&&tireDamage<=0)} className="kart-item" data-rocket-lock={lock||undefined} {...touch('useItem',true)} aria-label={itemAction}>
-          <span>{raceItem==='rocket'?'🚀':raceItem==='shield'?'🛡':raceItem==='boost'?'⚡':raceItem==='hazard'?'△':raceItem==='tireRepair'?'✚':'◇'}</span>
-          <b>{itemLabel}</b>
-          {itemShield>0&&<small>SHIELD {Math.ceil(itemShield)}s</small>}
-        </button>
-        <button disabled={disabled} className={`kart-boost${active('boost')}${turbo>0?' is-turbo':''}${energy<1?' is-empty':''}`} {...touch('boost',true)} aria-label={`${label}; hold while accelerating; ${energy}% energy`}>
-          <Zap size={18}/><span aria-live="polite">{label}</span><i style={{width:`${energy}%`}}/>
-          {boostEvent>0&&<em key={boostEvent} className="kart-boost-pickup" aria-hidden="true"/>}
-        </button>
-      </div>
+      <button disabled={disabled||!raceItem||(raceItem==='tireRepair'&&tireDamage<=0)} className="kart-item" data-rocket-lock={lock||undefined} {...touch('useItem',true)} aria-label={itemAction}>
+        <span>{raceItem==='rocket'?'🚀':raceItem==='shield'?'🛡':raceItem==='boost'?'⚡':raceItem==='hazard'?'△':raceItem==='tireRepair'?'✚':'◇'}</span>
+        <b>{itemLabel}</b>
+        {itemShield>0&&<small>SHIELD {Math.ceil(itemShield)}s</small>}
+      </button>
+      <button disabled={disabled} className={`kart-boost${active('boost')}${turbo>0?' is-turbo':''}${energy<1?' is-empty':''}`} {...touch('boost',true)} aria-label={`${label}; hold while accelerating; ${energy}% energy`}>
+        <Zap size={18}/><span aria-live="polite">{label}</span><i style={{width:`${energy}%`}}/>
+        {boostEvent>0&&<em key={boostEvent} className="kart-boost-pickup" aria-hidden="true"/>}
+      </button>
       <div className="kart-pedal-controls">
-        <button disabled={disabled} className={`kart-brake${active('brake')}`} {...touch('brake',true)} aria-label="Brake; keep held after stopping to reverse">{reversing?'REV':'BRAKE'}</button>
         <button disabled={disabled} className={`kart-drift${drifting?' is-active':active('drift')}`} {...touch('drift',true)} data-drift-tier={drifting?tier:undefined} aria-label="Hold drift while steering; release to trigger a charged turbo" aria-describedby={driftStatusId}>
           <span>{drifting?(tier?'RELEASE':'CHARGE'):'DRIFT'}</span>
           {drifting && tier>0 && <small>{tierLabel}</small>}

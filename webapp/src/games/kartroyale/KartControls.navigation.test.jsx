@@ -26,10 +26,14 @@ function evt(el,type,id){
   Object.defineProperties(event,{pointerId:{value:id},pointerType:{value:'touch'}});
   act(()=>el.dispatchEvent(event));
 }
-it('keeps Brake beside Drift in the pedal group, not in a separate center control',()=>{
-  mount();
-  expect([...host.querySelectorAll('.kart-pedal-controls button')].map(b=>b.textContent)).toEqual(['BRAKE','DRIFT','GAS']);
-  expect(host.querySelector('.kart-boost').parentElement.classList).toContain('kart-ability-controls');
+it('keeps the original thumb controls and moves only the center brake',()=>{
+  mount({raceItem:'rocket',raceItemCues:{lock:'ready',incoming:'targeted'}});
+  expect([...host.querySelectorAll('.kart-pedal-controls button')].map(b=>b.textContent)).toEqual(['DRIFT','GAS']);
+  expect(host.querySelector('.kart-brake').parentElement.classList).toContain('kart-controls');
+  expect(host.querySelector('.kart-brake').classList).toContain('kart-center-control');
+  expect(host.querySelector('.kart-boost').parentElement.classList).toContain('kart-right-controls');
+  expect(host.querySelector('.kart-item b').textContent).toBe('FIRE');
+  expect(host.querySelector('.kart-item-warning').textContent).toContain('TARGETED BY RIVAL');
   mount({reversing:true});
   expect(host.querySelector('.kart-brake').textContent).toBe('REV');
 });
