@@ -3,3 +3,4 @@ export type StreetSign={text:string;p:number[];s:number[];bg:string;fg:string;ya
 export type StreetModel={id:string;x:number;z:number;yaw:number;type:string;parts:StreetPart[];signs:StreetSign[]};
 export function buildStreetModel(site:unknown,type:string):StreetModel;
 export function nearbyIndex<T extends {x:number;z:number}>(items:T[],cellSize?:number):(viewer:{x:number;z:number},radius:number,limit:number)=>T[];
+export function districtFrontageStyle(site:unknown):'petro'|'lana'|'blloku'|'myslym'|null;
