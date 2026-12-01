@@ -51,6 +51,14 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
      vec2 metresAA=fwidth(metres);
      vec3 palette; vec2 tile; float stagger;
      if(vCorridorMaterial.x<.5)return vec3(1.0);
+     if(vCorridorMaterial.x>17.5&&vCorridorMaterial.x<18.5){
+      // Pale stone with authored staggered joints. A promenade-wide grid stays
+      // continuous through the streamed segments and fades at distance.
+      vec2 local=mat2(.958,.286,-.286,.958)*(metres-vec2(188.36,137.99));
+      vec2 bond=stoneBond(local,fwidth(local),vec2(.51,.29),.5);
+      vec3 tone=vec3(1.44,1.39,1.30);
+      return tone*(1.0-.31*bond.x+.31*bond.y);
+     }
      if(vCorridorMaterial.x<1.5){palette=vec3(1.72,1.49,1.20);tile=vec2(.94,.65);stagger=.5;}
      else if(vCorridorMaterial.x<2.5){palette=vec3(.70,.93,1.28);tile=vec2(.72,.48);stagger=.0;}
      else if(vCorridorMaterial.x<3.5){palette=vec3(1.33,1.26,1.09);tile=vec2(.48,.28);stagger=.5;}
