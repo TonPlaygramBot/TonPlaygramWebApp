@@ -1,5 +1,5 @@
 import {lazy,Suspense,useCallback,useEffect,useRef,useState} from 'react';
-import {PLAYER_CATALOG,playerAssetFor,selectPlayerAsset,selectedPlayerAsset} from './playerCatalog.mjs';
+import {PLAYER_CATALOG,playerAssetFor,selectPlayerAsset} from './playerCatalog.mjs';
 import type {PreviewState} from './PlayerPreview';
 import {DEFAULT_LOADOUT,STARTING_WEAPON_CHOICES,validStartingLoadout,selectedStartingLoadout,selectStartingLoadout} from './startingLoadout.mjs';
 import {WEAPON_BY_ID} from './shared/weapons.mjs';
@@ -14,7 +14,6 @@ export function PlayerPicker({onStart,onBack}:{onStart:()=>void;onBack:()=>void}
   const [loadout,setLoadout]=useState<string[]>(()=>[...(selectedStartingLoadout()||DEFAULT_LOADOUT)]);
   const [message,setMessage]=useState('');
   const [manifest,setManifest]=useState<Manifest>({players:{}});
-  const [chosen,setChosen]=useState(selectedPlayerAsset()?.id||PLAYER_CATALOG[0].id);
   const [loading,setLoading]=useState(true),[error,setError]=useState(''),[attempt,setAttempt]=useState(0);
   const [preview,setPreview]=useState<PreviewState>({url:'',ready:false,message:''});
   const onPreview=useCallback((state:PreviewState)=>setPreview(state),[]);
@@ -22,35 +21,30 @@ export function PlayerPicker({onStart,onBack}:{onStart:()=>void;onBack:()=>void}
     const abort=new AbortController();let active=true;const timer=setTimeout(()=>abort.abort(),10000);
     setLoading(true);setError('');
     fetch('/assets/tirana-streets/players/manifest.json',{signal:abort.signal})
-      .then(response=>{if(!response.ok)throw Error('The character list could not be loaded.');return response.json();})
+      .then(response=>{if(!response.ok)throw Error('Turi’s asset information could not be loaded.');return response.json();})
       .then(value=>{if(active)setManifest(value);})
-      .catch(()=>{if(active)setError('Could not load the characters. Check your download or connection and retry.');})
+      .catch(()=>{if(active)setError('Could not load Turi. Check your download or connection and retry.');})
       .finally(()=>{clearTimeout(timer);if(active)setLoading(false);});
     return ()=>{active=false;clearTimeout(timer);abort.abort();};
   },[attempt]);
-  const character=PLAYER_CATALOG.find(p=>p.id===chosen)!;
-  const asset=playerAssetFor(chosen,manifest);
+  const character=PLAYER_CATALOG[0];
+  const asset=playerAssetFor(character.id,manifest);
   const ready=!loading&&!error&&asset&&preview.url===asset.url&&preview.ready;
   const toggle=(id:string)=>{setMessage('');if(loadout.includes(id))setLoadout(loadout.filter(w=>w!==id));else if(loadout.length<3)setLoadout([...loadout,id]);else setMessage('Remove one selected weapon to choose another.');};
   const start=()=>{if(!ready||!asset||!validStartingLoadout(loadout))return;selectPlayerAsset(asset);selectStartingLoadout(loadout);onStart();};
-  return <GameModeBoundary onBack={onBack}><main className="tirana-player-picker" aria-label="Choose your Tirana player">
+  return <GameModeBoundary onBack={onBack}><main className="tirana-player-picker" aria-label="Play Tirana Streets as Turi">
     <div ref={scrollArea} className="player-picker-scroll"><div className="player-picker-shell">
       <button className="player-back" onClick={step==='weapons'?()=>setStep('character'):onBack}>← Back</button>
       <p className="player-eyebrow">TIRANA STREETS</p>
-      <h1>{step==='character'?'Choose your player':'Choose three weapons'}</h1>
-      <section hidden={step!=='character'} aria-label="Choose character">
-      <div className="player-options" role="group" aria-label="Available players">
-        {PLAYER_CATALOG.map((p,index)=><button key={p.id} aria-pressed={chosen===p.id} onClick={()=>setChosen(p.id)}>
-          <span className="player-number">0{index+1}</span><span>{p.label}</span>
-        </button>)}
-      </div>
+      <h1>{step==='character'?'Turi':'Choose three weapons'}</h1>
+      <section hidden={step!=='character'} aria-label="Turi preview">
       <div className="player-stage">
         <Suspense fallback={<p role="status">Loading character preview…</p>}>
-          <PlayerPreview key={`${chosen}-${attempt}`} url={loading?null:asset?.url||null} label={character.label} onState={onPreview}/>
+          <PlayerPreview key={`${character.id}-${attempt}`} url={loading?null:asset?.url||null} label={character.label} onState={onPreview}/>
         </Suspense>
         <span className="player-stage-label">{character.label}</span>
       </div>
-      <p className="player-status" role="status">{loading?'Loading characters…':error||(!asset?'This character is missing from the game download.':preview.url===asset.url?preview.message:'Loading preview…')}</p>
+      <p className="player-status" role="status">{loading?'Loading Turi…':error||(!asset?'Turi is missing from the game download.':preview.url===asset.url?preview.message:'Loading preview…')}</p>
       {!loading&&!ready&&<button className="player-retry" onClick={()=>setAttempt(n=>n+1)}>Retry</button>}
       <details className="player-credits"><summary>Character credits</summary>
         <p>{character.source?<a href={character.source} target="_blank" rel="noreferrer">{character.label}</a>:character.label} by {character.author} · {character.licenceUrl?<a href={character.licenceUrl} target="_blank" rel="noreferrer">{character.licence}</a>:character.licence}. {character.changes||'Texture sizes optimized for mobile; body rig adapted for gameplay.'}</p>
