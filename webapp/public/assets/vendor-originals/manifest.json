@@ -752,6 +752,14 @@
       "size": 146708,
       "required": true,
       "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/rooitou_park.png?width=256&height=256",
+      "url": "/assets/vendor-originals/polyhaven/rooitou_park-256.png",
+      "size": 73939,
+      "sha256": "641de58da9f1e3be19b472b1bfc2b5ec24a1d9e9faa4f5ca1bc737a770f2b435",
+      "required": true,
+      "provenance": "Greg Zaal / Poly Haven, Rooitou Park CC0; canonical 256px CDN thumbnail matches existing frozen source checksum https://polyhaven.com/a/rooitou_park"
     }
   ]
 }
