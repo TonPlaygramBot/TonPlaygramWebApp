@@ -1,11 +1,15 @@
 import type { State, Player } from './shared/engine.mjs';
 import { SceneSound } from './SceneSound';
+import {citySpatialGrids} from './shared/trafficSimulation.mjs';
+import {groundHeight} from '../tirana-east/terrainCore.mjs';
+import {cityAmbience,AMBIENCE_INTERVAL,AMBIENCE_TRAFFIC_RADIUS,type AmbientWeather} from './soloCityAmbience.mjs';
 import {cityVehicleVoice} from './cityVehicleAudio.mjs';
 export class CityAudio {
   readonly sound = new SceneSound();
   private seen = 0;
 
   private footstep = 0;
+  private ambienceAt = -Infinity;
   private _enabled = true;
   private _volume = 1;
   get enabled() { return this._enabled; }
@@ -40,8 +44,18 @@ export class CityAudio {
     this.sound.loop('rotor', 25, helicopter * (.085 + Math.sin(state.elapsed * 23) * .02), 320, 'triangle');
     this.sound.loop('turbine', 115 + Math.abs(j?.speed ?? 0) * 2, jet * .075, 1800);
   }
+  updateSoloAmbience(state: State, p: Player, eyeY: number, weather: AmbientWeather) {
+    if (state.elapsed >= this.ambienceAt && state.elapsed - this.ambienceAt < AMBIENCE_INTERVAL) return;
+    this.ambienceAt = state.elapsed;
+    if (!this.enabled || !this.volume) return;
+    const vehicles = citySpatialGrids(state).vehicles.near(p.x, p.z, AMBIENCE_TRAFFIC_RADIUS);
+    const elevation = eyeY - groundHeight(p.x, p.z);
+    const mix = cityAmbience(p, weather, vehicles, p.carId, !!p.aircraftId, elevation);
+    this.sound.ambience('city', mix.cityGain, mix.cityCutoff);
+    this.sound.ambience('river', mix.riverGain, mix.riverCutoff);
+  }
   street(kind: string) { if(['door','punch','kick','land','block','melee-hit','loot','objective'].includes(kind))this.sound.event(kind); }
   cue(success = true) { this.sound.tone(success ? 660 : 220, .25, .12, success ? 990 : 110); }
-  suspend() { this.sound.suspend(); this.footstep = 0; }
+  suspend() { this.sound.suspend(); this.footstep = 0; this.ambienceAt = -Infinity; }
   destroy() { this.sound.dispose(); }
 }
