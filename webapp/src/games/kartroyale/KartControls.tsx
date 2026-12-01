@@ -2,12 +2,13 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { Zap } from 'lucide-react';
 import {DRIFT_TIERS, driftTier} from './arcadeRules.mjs';
 import {steeringStickInput} from './heldRaceInput.mjs';
-type Props = { hold: (id:string,key:string,value:number|boolean)=>void; release:(id:string)=>void; boost:number; drifting?:boolean; driftCharge?:number; turbo?:number; boostEvent?:number; reversing?:boolean; disabled?:boolean; raceItem?:'rocket'|'shield'|'boost'|null; itemShield?:number };
+import type {RaceItemCues, RaceItemKind} from './raceItems.mjs';
+type Props = { hold: (id:string,key:string,value:number|boolean)=>void; release:(id:string)=>void; boost:number; drifting?:boolean; driftCharge?:number; turbo?:number; boostEvent?:number; reversing?:boolean; disabled?:boolean; raceItem?:RaceItemKind|null; itemShield?:number; tireDamage?:number; raceItemCues?:RaceItemCues };
 
 /** Tirana Streets-style analogue steering stick plus independent pedals.
  * Screen movement maps directly to steering: visually left is left and right is
  * right. Sliding the stick visually upward also engages drift. */
-export function KartControls({hold,release,boost,drifting,driftCharge=0,turbo=0,boostEvent=0,reversing=false,disabled=false,raceItem=null,itemShield=0}:Props) {
+export function KartControls({hold,release,boost,drifting,driftCharge=0,turbo=0,boostEvent=0,reversing=false,disabled=false,raceItem=null,itemShield=0,tireDamage=0,raceItemCues}:Props) {
   const driftStatusId = useId();
   const pointers = useRef(new Map<number,{key:string;value:number|boolean;startY:number}>());
   const stickOwner=useRef<number|null>(null),stickKnob=useRef<HTMLSpanElement>(null);
@@ -71,24 +72,33 @@ export function KartControls({hold,release,boost,drifting,driftCharge=0,turbo=0,
   const tier=driftTier(charge);
   const tierLabel=['','MINI','SUPER','ROYAL'][tier];
   const chargePercent=Math.round(Math.min(100,charge/DRIFT_TIERS[DRIFT_TIERS.length-1]*100));
+  const lock=raceItemCues?.lock;
+  const itemLabel=raceItem==='rocket'?(lock==='ready'?'FIRE':lock==='targeting'?'LOCKING':'LOCK'):raceItem==='tireRepair'?'REPAIR':raceItem==='hazard'?'TRAP':raceItem?.toUpperCase()||'PICKUP';
+  const itemAction=raceItem==='rocket'?(lock==='ready'?'Fire locked arcade rocket':lock==='targeting'?'Acquiring target':'Lock arcade rocket on rival ahead'):raceItem==='tireRepair'?'Repair punctured tires':raceItem==='hazard'?'Drop virtual tire trap':raceItem?`Use ${raceItem} pickup`:'Collect a race pickup';
+  const warning=raceItemCues?.incoming;
   return <div className="kart-controls" aria-label="Kart driving controls">
     <div className="kart-steering-stick" role="group" aria-label="Steering joystick; slide up to drift"
       onPointerDown={e=>{if(disabled||stickOwner.current!==null||(e.pointerType==='mouse'&&e.button!==0))return;e.preventDefault();stickOwner.current=e.pointerId;e.currentTarget.setPointerCapture(e.pointerId);moveStick(e);}}
       onPointerMove={moveStick} onPointerUp={endStick} onPointerCancel={endStick} onLostPointerCapture={endStick}>
       <span ref={stickKnob} aria-hidden="true">↑</span>
     </div>
-    <button disabled={disabled} className={`kart-brake kart-center-control${active('brake')}`} {...touch('brake',true)} aria-label="Brake; keep held after stopping to reverse">{reversing?'REV':'BRAKE'}</button>
     <div className="kart-right-controls">
-      <button disabled={disabled||!raceItem} className="kart-item" {...touch('useItem',true)} aria-label={raceItem?`Use ${raceItem} pickup`:'Collect a race pickup'}>
-        <span>{raceItem==='rocket'?'🚀':raceItem==='shield'?'🛡':raceItem==='boost'?'⚡':'◇'}</span>
-        <b>{raceItem?raceItem.toUpperCase():'PICKUP'}</b>
-        {itemShield>0&&<small>SHIELD {Math.ceil(itemShield)}s</small>}
-      </button>
-      <button disabled={disabled} className={`kart-boost${active('boost')}${turbo>0?' is-turbo':''}${energy<1?' is-empty':''}`} {...touch('boost',true)} aria-label={`${label}; hold while accelerating; ${energy}% energy`}>
-        <Zap size={18}/><span aria-live="polite">{label}</span><i style={{width:`${energy}%`}}/>
-        {boostEvent>0&&<em key={boostEvent} className="kart-boost-pickup" aria-hidden="true"/>}
-      </button>
+      {(warning||tireDamage>0)&&!disabled&&<span className="kart-item-warning" role="status">
+        {warning?(warning==='rocket'?'INCOMING ROCKET':'TARGETED BY RIVAL')+' · '+(itemShield>0?'SHIELD ACTIVE':raceItem==='shield'?'USE SHIELD':'MOVE CLEAR'):(raceItem==='tireRepair'?'PUNCTURE · TAP REPAIR':'PUNCTURE · SLOWER')}
+      </span>}
+      <div className="kart-ability-controls">
+        <button disabled={disabled||!raceItem||(raceItem==='tireRepair'&&tireDamage<=0)} className="kart-item" data-rocket-lock={lock||undefined} {...touch('useItem',true)} aria-label={itemAction}>
+          <span>{raceItem==='rocket'?'🚀':raceItem==='shield'?'🛡':raceItem==='boost'?'⚡':raceItem==='hazard'?'△':raceItem==='tireRepair'?'✚':'◇'}</span>
+          <b>{itemLabel}</b>
+          {itemShield>0&&<small>SHIELD {Math.ceil(itemShield)}s</small>}
+        </button>
+        <button disabled={disabled} className={`kart-boost${active('boost')}${turbo>0?' is-turbo':''}${energy<1?' is-empty':''}`} {...touch('boost',true)} aria-label={`${label}; hold while accelerating; ${energy}% energy`}>
+          <Zap size={18}/><span aria-live="polite">{label}</span><i style={{width:`${energy}%`}}/>
+          {boostEvent>0&&<em key={boostEvent} className="kart-boost-pickup" aria-hidden="true"/>}
+        </button>
+      </div>
       <div className="kart-pedal-controls">
+        <button disabled={disabled} className={`kart-brake${active('brake')}`} {...touch('brake',true)} aria-label="Brake; keep held after stopping to reverse">{reversing?'REV':'BRAKE'}</button>
         <button disabled={disabled} className={`kart-drift${drifting?' is-active':active('drift')}`} {...touch('drift',true)} data-drift-tier={drifting?tier:undefined} aria-label="Hold drift while steering; release to trigger a charged turbo" aria-describedby={driftStatusId}>
           <span>{drifting?(tier?'RELEASE':'CHARGE'):'DRIFT'}</span>
           {drifting && tier>0 && <small>{tierLabel}</small>}

@@ -9,6 +9,8 @@ export class KartMotion {
   private rollSpring:Spring={position:0,velocity:0};
   private heightSpring:Spring={position:0,velocity:0};
   private travel=0;
+  steering=0; brake=0; throttle=0;
+  readonly wheelTravel=[0,0,0,0];
   pitch=0; roll=0; height=0; wheelSpin=0; leftSteer=0; rightSteer=0; boost=0;
   update(r:Racer,dt:number,radius=.28,reduced=false) {
     dt=clamp(Number.isFinite(dt)?dt:0,0,.1);
@@ -16,11 +18,18 @@ export class KartMotion {
     const speed=Number.isFinite(r.speed)?r.speed:0;
     this.travel=(this.travel+Math.abs(speed)*dt)%10000;
     this.wheelSpin=(this.wheelSpin+speed*dt/Math.max(.1,radius))%(Math.PI*2);
-    // A visibly stronger rack at parking speeds; taper at race speed keeps
-    // the tyre pose credible without changing server-authoritative handling.
-    const rack=-clamp(r.steering||0,-1,1)*(.56-Math.min(1,Math.abs(speed)/30)*.08);
-    // The inside front wheel turns slightly farther than the outside wheel.
-    this.leftSteer=rack*(rack>0?1.1:.92);this.rightSteer=rack*(rack<0?1.1:.92);
+    // Visual pose only; damp short mobile taps and online snapshot stair-steps.
+    const smooth=1-Math.exp(-dt*16);
+    this.steering+=(clamp(r.steering||0,-1,1)-this.steering)*smooth;
+    this.brake+=(Number(Boolean(r.braking))-this.brake)*smooth;
+    this.throttle+=(clamp(r.throttle||0,0,1)-this.throttle)*smooth;
+    const rack=-this.steering*(.67-Math.min(1,Math.abs(speed)/30)*.16);
+    // Inside wheel takes a tighter path. Both angles derive from the same input as the driver's hands.
+    this.leftSteer=rack*(rack>0?1.12:.90);this.rightSteer=rack*(rack<0?1.12:.90);
+    for(let i=0;i<4;i++){
+      const travel=reduced?0:clamp(r.suspension?.wheels[i]||0,-.14,.14);
+      this.wheelTravel[i]=reduced?0:this.wheelTravel[i]+(travel-this.wheelTravel[i])*smooth;
+    }
     const powered=speed>2 && !r.braking && (r.throttle||0)>.1 &&
       (r.turbo>0 || (r.input?.boost===true && r.boost>1));
     this.boost+=(Number(powered)-this.boost)*(1-Math.exp(-dt*8));
@@ -43,4 +52,10 @@ export class KartMotion {
     this.roll=spring(this.rollSpring,roll);
     this.height=spring(this.heightSpring,height);
   }
+}
+
+/** Damped, short cosmetic chassis rebound; leaves wheel contacts untouched. */
+export function chassisImpactPose(age:number){
+  if(age<0||age>.61)return 0;
+  return Math.sin(age*24)*Math.exp(-age*8);
 }

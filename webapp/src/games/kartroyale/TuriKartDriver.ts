@@ -9,6 +9,7 @@ import {
 import { solveHumanoidGrip } from '../tiranastreets/street-career/humanoidHands.mjs';
 import { driverPose } from './driverPose.mjs';
 import type { Racer } from './simulation.mjs';
+import type { KartMotion } from './KartMotion';
 import { DRIVER_HEIGHT } from './racingDimensions.mjs';
 
 /** Turi's original skin follows the same steering/pedal contacts as the kart.
@@ -106,7 +107,7 @@ export class TuriKartDriver {
       true
     );
   }
-  update(r: Racer, time: number, firstPerson: boolean, reduced = false) {
+  update(r: Racer, time: number, firstPerson: boolean, reduced = false, motion?: KartMotion) {
     // A two-metre kart is fitted from a larger authored GLB. Its seated adult
     // must retain the same stature as the on-foot player instead of inheriting
     // the chassis shrink. Control sockets still use the kart's authored space.
@@ -133,7 +134,7 @@ export class TuriKartDriver {
     const age = Math.max(0, time - this.impactTime),
       impulse = Math.sin(age * 18) * Math.exp(-age * 7);
     const pose = driverPose(
-      r.steering,
+      motion?.steering ?? r.steering,
       r.acceleration,
       r.yawRate,
       r.speed,
@@ -142,8 +143,8 @@ export class TuriKartDriver {
       {
         side: this.impactSide * impulse,
         forward: this.impactForward * impulse,
-        throttle: r.throttle,
-        brake: r.braking ? 1 : 0,
+        throttle: motion?.throttle ?? r.throttle,
+        brake: motion?.brake ?? (r.braking ? 1 : 0),
         landing: r.landingImpact || 0
       }
     );

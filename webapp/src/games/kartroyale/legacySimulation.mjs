@@ -271,13 +271,17 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
       safeSpeed = Math.min(safeSpeed, Math.sqrt(24 ** 2 + 36 * Math.max(0, ahead - 6)));
   }
   safeSpeed=Math.min(safeSpeed,tactics.speedLimit);
-  const braking = blocked || r.speed > safeSpeed || (Math.abs(turn) > .55 && r.speed > 8);
+  const misaligned = Math.abs(turn) > .55 && r.speed > 8;
+  const braking = blocked || misaligned || r.speed > safeSpeed + .55;
+  // Coast before braking on the same speed budget as the rest of the field.
+  // This limits pedal chatter and helps rivals carry pace out of a bend.
+  const accelerating = !braking && r.speed < safeSpeed - .35;
   const recovery=(r.aiStuckTime||0)>3 && time-(r.recoveryAt??-10)>6?aiRecoveryPose(r,n,track,racers):null;
   return {
     useItem: shouldAIUseRaceItem(r, racers, track, time),
     aiLane, aiPassLane:tactics.aiPassLane, aiPassUntil:tactics.aiPassUntil,
     recover:!!recovery, aiRecovery:recovery,
-    throttle: !blocked,
+    throttle: accelerating,
     steer: clamp(-turn * 3.6, -1, 1),
     brake: braking,
     drift: difficulty === 'pro' && !braking && safeSpeed > 28 && (n.width ?? track.width) > 12 &&
@@ -338,7 +342,11 @@ export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivin
   // countersteers. This avoids carrying the previous turn through a correction.
   // Physics and the visible wheels share the rack on the client and server.
   const previousSteering = r.steering || 0;
-  const rackResponse = !steer ? 18 : steer * previousSteering < 0 ? 14 : 8;
+  const correcting = steer * previousSteering < 0;
+  const cruising = clamp((Math.abs(r.speed) - 8) / 24, 0, 1);
+  const rackResponse = r.ai
+    ? (!steer ? 18 : correcting ? 14 : 8)
+    : (!steer ? 24 : correcting ? 20 : 12 - cruising * 4);
   r.steering =
     previousSteering +
     (steer - previousSteering) * (1 - Math.exp(-dt * rackResponse));
@@ -353,7 +361,7 @@ export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivin
     damageFactor = 1,
     // Keep the mobile race readable: trim both cruise and turbo top speeds
     // slightly without changing acceleration, braking, or kart-to-kart balance.
-    max = (boost || r.turbo > 0 ? RACING_PACE.turbo : RACING_PACE.cruise) * kart.speed * factor * damageFactor;
+    max = (boost || r.turbo > 0 ? RACING_PACE.turbo : RACING_PACE.cruise) * kart.speed * factor * damageFactor * ((r.tireDamage || 0) > 0 ? .78 : 1);
   const drag = .9 + .17 * Math.abs(r.speed) + .006 * r.speed * r.speed;
   const drive = (boost || r.turbo > 0 ? 31 : (kart.id === 'oopi' || kart.id === 'aegis' ? 23 : 21)) * kart.speed * factor;
   const acceleration = input.reverse === true ? (r.speed > 0 ? -36 * kart.brake : -7)
@@ -366,12 +374,13 @@ export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivin
   if (input.brake && !input.reverse && Math.sign(r.speed) !== Math.sign(previousSpeed)) r.speed = 0;
   // Nitro is earned primarily by cornering; passive recharge prevents dead ends.
   r.boost = clamp(r.boost + (boost ? -27 : drift ? 16 : 4) * dt, 0, 100);
+  const steeringGain = drift ? 1.42 : r.ai ? 1.28 : 1.28 + .06 * (1 - cruising);
   const turn =
-    (-r.steering * kart.handling * (drift ? 1.42 : 1.28) * clamp(r.speed / 10, -1, 1)) /
-    (1 + Math.max(0, r.speed - 22) * 0.028);
+    (-r.steering * kart.handling * steeringGain * clamp(r.speed / 10, -1, 1)) /
+    (1 + Math.max(0, r.speed - (r.ai || drift ? 22 : 18)) * (r.ai || drift ? .028 : .042));
   r.yawRate =
     (r.yawRate || 0) +
-    (turn - (r.yawRate || 0)) * (1 - Math.exp(-dt * (drift ? 7 : !steer ? 18 : 12)));
+    (turn - (r.yawRate || 0)) * (1 - Math.exp(-dt * (drift ? 7 : !steer ? (r.ai ? 18 : 23) : 12)));
   r.collisionSpin = (r.collisionSpin || 0) * Math.exp(-dt * 5);
   r.yaw += (r.yawRate * grip + r.collisionSpin) * dt;
   // Gentle edge assistance preserves screen-relative steering and never teleports.

@@ -412,7 +412,7 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
               </div>
             )}
             <div id="sc-race-supplies" className="sc-supplies" hidden={!suppliesOpen || paused}>
-              <small>Load an empty pickup slot, then tap USE or E.</small>
+              <small>Load an empty pickup slot. With a rocket, tap LOCK then FIRE when ready (or press E for each step).</small>
               {(['rocket', 'shield'] as const).map((kind) => (
                 <button
                   key={kind}
@@ -433,7 +433,8 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
             disabled={paused}
             boost={hud?.boost || 0}
             raceItem={hud?.raceItem}
-            itemShield={hud?.itemShield}
+            itemShield={hud?.itemShield} tireDamage={hud?.tireDamage}
+            raceItemCues={hud?.raceItemCues}
             reversing={hud?.reversing}
             drifting={hud?.drifting}
             driftCharge={hud?.driftCharge}
