@@ -527,6 +527,13 @@ export class StreetCareerRuntime {
           this.newRun(FREE_ROAM.id,'normal');
           const station=event.station??POLICE_STATION;
           const released=this.state.players.local;released.x=station.x;released.z=station.z;released.weapon='';released.wanted=0;
+          // The frontage normal uses +Z; movement input uses -Z as forward.
+          // Keep the selected precinct's safe outward direction after the cut.
+          if('heading' in station&&typeof station.heading==='number'&&Number.isFinite(station.heading)){
+            const yaw=Math.atan2(-Math.sin(station.heading),-Math.cos(station.heading));
+            released.heading=yaw;this.simulation.body.yaw=yaw;this.renderer.yaw=yaw;
+            this.simulation.body.pitch=0;this.renderer.pitch=0;
+          }
           this.simulation.body.y=this.simulation.world.surface(released.x,released.z)+.08;
           this.simulation.body.combat='unarmed';this.simulation.body.notice=station.name+' · Je liruar';
           this.input.releaseAll();this.persist();
