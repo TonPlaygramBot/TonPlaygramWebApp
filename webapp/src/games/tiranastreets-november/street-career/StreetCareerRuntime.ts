@@ -1,4 +1,4 @@
-import {createCustodyRelease} from './custodyRelease.mjs';
+import {createCustodyRelease,custodyClipAt} from './custodyRelease.mjs';
 import {reserveCapacity} from '../shared/ammunition.mjs';
 import {arcadeActionCue} from './arcadeActionCue.mjs';
 import {operationTarget} from './operationRoute.mjs';
@@ -43,7 +43,7 @@ import {
 } from './campaignCore.mjs';
 export const campaign = createCampaign(MISSIONS, WEAPONS, STARTER_WEAPON);
 export type StreetView = {
-  custodyReleaseId: number | null;
+  custodyRelease: {id:number;src:string} | null;
   economy: CityEconomySimulation;
   radio: RadioSnapshot;
   profile: StreetProfile;
@@ -159,6 +159,7 @@ export class StreetCareerRuntime {
   private storageOK = true;
   private eventAt = 0;
   private resumeAfterCustody = false;
+  private custodyReleaseSrc = '';
   private custodyRelease = createCustodyRelease(
     (callback,ms)=>window.setTimeout(callback,ms),
     timer=>window.clearTimeout(timer),
@@ -473,6 +474,7 @@ export class StreetCareerRuntime {
     }
   }
   action(action: string, targetId?: string | null) {
+    if(this.custodyRelease.id!==null)return false;
     if (this.storyPreview && /^(buy:|equip:)/.test(action)) return false;
     if (this.disposed || !this.ready) return false;
     if (
@@ -530,7 +532,10 @@ export class StreetCareerRuntime {
           this.input.releaseAll();this.persist();
         };
         if(this.storyPreview){release();this.emit();}
-        else if(this.custodyRelease.begin(release))this.pause();
+        else if(this.custodyRelease.begin(release)){
+          this.custodyReleaseSrc=custodyClipAt(this.renderer.atmosphere.current.night);
+          this.pause();
+        }
         return;
       }
       if (event.kind === 'checkpoint') this.persist();
@@ -572,7 +577,7 @@ export class StreetCareerRuntime {
       this.accumulator = budget.remainder;
       for (let step = 0; step < budget.steps && !this.paused; step++)
         this.stepSimulation(budget.step);
-      if (!this.paused && this.state.phase === 'finished') {
+      if (this.custodyRelease.id===null && this.state.phase === 'finished') {
         const complete = campaign.resolve(this.profile, this.state, 'local');
         if (complete) {
           this.profile = complete;
@@ -621,7 +626,7 @@ export class StreetCareerRuntime {
   private emit() {
     const actions=this.simulation.resolve();
     this.publish({
-      custodyReleaseId:this.custodyRelease.id,
+      custodyRelease:this.custodyRelease.id===null?null:{id:this.custodyRelease.id,src:this.custodyReleaseSrc},
       economy: this.simulation.economy,
       radio: this.radio.snapshot(),
       profile: this.profile,

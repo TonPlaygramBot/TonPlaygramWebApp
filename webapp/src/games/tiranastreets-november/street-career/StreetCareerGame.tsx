@@ -775,7 +775,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           <button onClick={onExit}>RETURN TO LOBBY</button>
         </dialog>
       )}
-      {view?.custodyReleaseId!=null&&<CustodyReleaseCutscene key={view.custodyReleaseId} id={view.custodyReleaseId}
+      {view?.custodyRelease&&<CustodyReleaseCutscene key={view.custodyRelease.id} {...view.custodyRelease}
         volume={view.settings.volume} onFinish={id=>runtime.current?.finishCustodyRelease(id)}/>}
     </main>
   );

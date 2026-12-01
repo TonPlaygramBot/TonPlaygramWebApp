@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createCustodyRelease,CUSTODY_LIMIT} from '../webapp/src/games/tiranastreets-november/street-career/custodyRelease.mjs';
+import {createCustodyRelease,CUSTODY_LIMIT,custodyClipAt,CUSTODY_DAY_CLIP,CUSTODY_NIGHT_CLIP} from '../webapp/src/games/tiranastreets-november/street-career/custodyRelease.mjs';
 
 function fixture(){
   const events=[],timers=new Map();let next=0;
@@ -40,4 +40,11 @@ test('clock check catches elapsed timeout even when the browser suspended timers
   gate.begin(()=>releases++);
   now=CUSTODY_LIMIT-1;gate.checkDeadline();assert.equal(releases,0);
   now=CUSTODY_LIMIT;gate.checkDeadline();assert.equal(releases,1);
+});
+
+test('cinematic source matches the rendered atmosphere, including dusk and dawn midpoint',()=>{
+  assert.equal(custodyClipAt(0),CUSTODY_DAY_CLIP);
+  assert.equal(custodyClipAt(.49),CUSTODY_DAY_CLIP);
+  assert.equal(custodyClipAt(.5),CUSTODY_NIGHT_CLIP);
+  assert.equal(custodyClipAt(1),CUSTODY_NIGHT_CLIP);
 });

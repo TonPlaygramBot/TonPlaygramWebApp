@@ -1,7 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
-import {CUSTODY_CLIP} from './custodyRelease.mjs';
 
-export function CustodyReleaseCutscene({id,volume,onFinish}:{id:number;volume:number;onFinish:(id:number)=>void}) {
+export function CustodyReleaseCutscene({id,src,volume,onFinish}:{id:number;src:string;volume:number;onFinish:(id:number)=>void}) {
   const dialog=useRef<HTMLDialogElement>(null),video=useRef<HTMLVideoElement>(null);
   const finish=useRef(onFinish), play=useRef<(gesture:boolean)=>void>(()=>{});
   const [hasPlayed,setHasPlayed]=useState(false),[needsTap,setNeedsTap]=useState(false);
@@ -43,7 +42,7 @@ export function CustodyReleaseCutscene({id,volume,onFinish}:{id:number;volume:nu
   return <dialog ref={dialog} className="tsc-release-film" aria-labelledby="tsc-release-title"
     onCancel={event=>event.preventDefault()}>
     <h2 id="tsc-release-title">Lirimi i Turit</h2>
-    <video ref={video} src={CUSTODY_CLIP} playsInline preload="metadata"
+    <video ref={video} src={src} playsInline preload="metadata"
       disablePictureInPicture disableRemotePlayback aria-label="Skena e lirimit të Turit"
       onContextMenu={event=>event.preventDefault()}
       onPlaying={()=>{setHasPlayed(true);setNeedsTap(false);}}

@@ -1,4 +1,7 @@
-export const CUSTODY_CLIP='/assets/tirana-streets/cinematics/turi-custody-release.mp4';
+export const CUSTODY_NIGHT_CLIP='/assets/tirana-streets/cinematics/turi-custody-release.mp4';
+export const CUSTODY_DAY_CLIP='/assets/tirana-streets/cinematics/turi-custody-release-day.mp4';
+// Match the exact rendered atmosphere's transition from predominantly daylight to night.
+export const custodyClipAt=(night)=>night>=.5?CUSTODY_NIGHT_CLIP:CUSTODY_DAY_CLIP;
 export const CUSTODY_LIMIT=42000;
 
 // IDs are unique for this runtime and never saved. Late video events cannot release a later arrest.
