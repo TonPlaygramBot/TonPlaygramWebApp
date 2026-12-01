@@ -19,7 +19,7 @@ export class LanaBridgeWalk {
     return {
       name:'Shëtitje te Lana',
       detail:point?.detail||'2/2 · Shëtitja përfundoi.',
-      ...(point?{point}:{})
+      ...(point?{point,followStopId:point.id}:{})
     };
   }
   visit(id){

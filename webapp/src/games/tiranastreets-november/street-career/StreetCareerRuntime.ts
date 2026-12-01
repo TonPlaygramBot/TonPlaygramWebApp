@@ -88,14 +88,25 @@ export class StreetCareerRuntime {
   routeNotice = '';
   private mapGraphs = new Map<string, ReturnType<typeof buildMapGraph>>();
   private routeRefresh = new StreetRouteRefresh();
-  setDestination(place: Destination | null) {
+  private followedLanaStopId?:string;
+  setDestination(place: Destination | null, followStopId?:string) {
     this.destination = place;
+    this.followedLanaStopId = followStopId && place?.id === followStopId &&
+      this.simulation.civicWalkTask()?.point?.id === followStopId ? followStopId : undefined;
     this.routeRefresh.clear();
     this.updateNavigation();
     this.routeAt = performance.now();
     this.emit();
   }
   private updateNavigation() {
+    if (this.followedLanaStopId && this.destination?.id === this.followedLanaStopId) {
+      const task = this.simulation.civicWalkTask();
+      if (task?.point?.id !== this.followedLanaStopId) {
+        this.destination = task?.point ? {...task.point,name:task.name} : null;
+        this.followedLanaStopId = task?.point?.id;
+        this.routeRefresh.clear();
+      }
+    }
     const p = this.state.players.local;
     const mission = MISSIONS.find(m => m.id === this.state.missionId);
     const target = this.destination || operationTarget(mission, this.simulation.job.director,
@@ -279,7 +290,7 @@ export class StreetCareerRuntime {
     this.simulation.settings.aimAssist = this.settings.aimAssist;
     this.renderer.simulation = this.simulation;
     this.route = [];
-    this.destination=null;this.routeNotice='';
+    this.destination=null;this.followedLanaStopId=undefined;this.routeNotice='';
     this.renderer.setRoute([]);
     this.renderer.yaw = this.simulation.body.yaw;
     this.renderer.pitch = 0;
@@ -290,7 +301,7 @@ export class StreetCareerRuntime {
   }
   private switchMission(id:string,difficulty='normal') {
     if(!this.simulation.beginMission(id,difficulty))return false;
-    this.route=[];this.destination=null;this.routeNotice='';this.renderer.setRoute([]);
+    this.route=[];this.destination=null;this.followedLanaStopId=undefined;this.routeNotice='';this.renderer.setRoute([]);
     this.routeAt=-Infinity;this.routeRefresh.clear();this.input.releaseAll();this.accumulator=0;
     return true;
   }

@@ -6,6 +6,10 @@ import {runInNewContext} from 'node:vm';
 import * as engine from '../webapp/src/games/tiranastreets-november/shared/engine.mjs';
 import * as simulation from '../webapp/src/games/tiranastreets-november/street-career/StreetSimulation.mjs';
 import {LANA_WALK_STOPS} from '../webapp/src/games/tiranastreets-november/street-career/lanaBridgeWalk.mjs';
+import * as mapCore from '../webapp/src/games/tiranastreets-november/map/mapCore.mjs';
+import * as world from '../webapp/src/games/tiranastreets-november/shared/world.mjs';
+import * as refresh from '../webapp/src/games/tiranastreets-november/street-career/streetRouteRefresh.mjs';
+import * as operation from '../webapp/src/games/tiranastreets-november/street-career/operationRoute.mjs';
 import {BRIDGE} from '../webapp/src/games/tirana-tabakeve/quarterCore.mjs';
 
 const noop=()=>{};
@@ -34,25 +38,30 @@ function loadRuntime(){
     '../radio/VehicleRadio':{VehicleRadio:class{}},
     '../renderSettings':{FramePacer:class{}},
     './pausedRenderBudget.mjs':{PausedRenderBudget:class{}},
-    './streetRouteRefresh.mjs':{StreetRouteRefresh:class{clear(){}}}
+    './streetRouteRefresh.mjs':refresh,
+    './operationRoute.mjs':operation,
+    '../map/mapCore.mjs':mapCore,
+    '../shared/world.mjs':world
   };
   const exports={};
   runInNewContext(js,{
-    exports,require:id=>imports[id]||{},requestAnimationFrame:noop,
+    exports,require:id=>imports[id]||{},requestAnimationFrame:noop,performance,
     document:{addEventListener:noop},window:{addEventListener:noop}
   },{filename:src.pathname});
   const {StreetCareerRuntime}=exports;
   Object.assign(StreetCareerRuntime.prototype,{emit:noop,persist:noop,snapshot:noop,resume:noop});
   return StreetCareerRuntime;
 }
-function atFirstObservation(runtime){
-  const sim=runtime.simulation,point=LANA_WALK_STOPS[0];
+function atObservation(runtime,point){
+  const sim=runtime.simulation;
   const x=point.x-Math.cos(BRIDGE.yaw),z=point.z-Math.sin(BRIDGE.yaw);
   Object.assign(sim.player,{x,z});
   Object.assign(sim.body,{grounded:true,y:sim.world.surface(x,z)+.08,
     yaw:Math.atan2(x-point.x,z-point.z),pitch:0,aim:false});
   return sim.candidates().find(a=>a.kind==='civic-lana');
 }
+
+const atFirstObservation=runtime=>atObservation(runtime,LANA_WALK_STOPS[0]);
 
 test('the actual runtime never enables the Lana prompt on preview mount or full-world replacement',()=>{
   const Runtime=loadRuntime();
@@ -87,4 +96,69 @@ test('normal same-world mode switching hides rather than destroys progress; repl
   normal.state.players.local.health=0;normal.explore();
   assert.notEqual(normal.simulation,current);
   assert.equal(normal.simulation.civicWalkTask()?.point,LANA_WALK_STOPS[0]);
+});
+
+function visit(runtime,point){
+  runtime.simulation.resume();
+  const action=atObservation(runtime,point);
+  Object.assign(runtime.simulation.intent,{yaw:runtime.simulation.body.yaw,pitch:0});
+  assert.equal(action?.targetId,point.id);
+  assert.equal(runtime.simulation.execute('interact',action.targetId),true);
+  for(let i=0;i<30;i++)runtime.simulation.step(1/60);
+  runtime.updateNavigation();
+}
+
+test('a task-owned route advances automatically and clears after the second observation',()=>{
+  const runtime=new (loadRuntime())({},noop);
+  const [first,second]=LANA_WALK_STOPS;
+  const task=runtime.simulation.civicWalkTask();
+  runtime.setDestination({...first},task.followStopId);
+  assert.equal(runtime.destination.id,first.id);
+  visit(runtime,first);
+  assert.equal(runtime.destination.id,second.id);
+  assert.ok(runtime.route.length>1);
+  const end=runtime.route.at(-1);
+  assert.ok(Math.hypot(end.x-second.x,end.z-second.z)<2);
+  visit(runtime,second);
+  assert.equal(runtime.destination,null);
+  assert.equal(runtime.routeNotice,'');
+  assert.equal(runtime.route.length,0);
+});
+
+test('same-ID manual/favorite routes stay put, even after both stops',()=>{
+  const [first,second]=LANA_WALK_STOPS;
+  const store=new Map();
+  const storage={getItem:key=>store.get(key)??null,setItem:(key,value)=>store.set(key,value)};
+  const currentFavorite={...first,name:'Pamja nga ura'};
+  assert.equal(mapCore.writeFavorites(storage,[currentFavorite],world.WORLD),true);
+  const [restoredFavorite]=mapCore.readFavorites(storage,world.WORLD);
+  assert.equal(restoredFavorite.id,first.id);
+  for(const favorite of [currentFavorite,restoredFavorite]){
+    const runtime=new (loadRuntime())({},noop);
+    runtime.setDestination({...first},first.id);
+    runtime.setDestination(favorite);
+    visit(runtime,first);
+    assert.equal(runtime.simulation.civicWalkTask()?.point?.id,second.id);
+    assert.equal(runtime.destination,favorite);
+    visit(runtime,second);
+    assert.equal(runtime.destination,favorite);
+  }
+});
+
+test('clearing a task route or detouring into First Shift never restores it',()=>{
+  const [first,second]=LANA_WALK_STOPS;
+  const runtime=new (loadRuntime())({},noop);
+  runtime.setDestination(first,first.id);
+  runtime.setDestination(null);
+  visit(runtime,first);
+  assert.equal(runtime.destination,null);
+  runtime.setDestination(second,second.id);
+  assert.equal(runtime.switchMission('first-shift'),true);
+  assert.equal(runtime.destination,null);
+  runtime.updateNavigation();
+  assert.equal(runtime.simulation.civicWalkTask(),undefined);
+  runtime.ready=true;runtime.explore();
+  runtime.updateNavigation();
+  assert.equal(runtime.destination,null);
+  assert.equal(runtime.simulation.civicWalkTask()?.point?.id,second.id);
 });
