@@ -1,0 +1,20 @@
+# Tirana municipal map: visual acceptance coverage
+
+Applies to the playable map in Tirana Streets and Tirana Racing. This is a coverage ledger, not a claim that all marked places have been implemented. Compare publicly visible Street View manually; don't capture imagery into the repository or use it to extract positions, road graphs, textures, geometry, or artwork. Use separately licensed geographic data and original or appropriately licensed art. Do not remove existing geometry when a panorama is missing, old, obscured, or ambiguous.
+
+| Corridor | Status | Visual acceptance / next evidence |
+| --- | --- | --- |
+| Zogu i Zi / Sheshi Karl Topia → Rruga e Durrësit → Mine Peza | One viewpoint reviewed, June 2026; shared water garden candidate | Island, visible water jets, greenery, cobbled rim, mixed-height street walls and storefronts. The game uses the independent OSM roundabout arcs plus the [fountain contractor's project](https://www.iknshpk.al/en/surveillance-reconception-fountain-zogu-i-zi-tirana). Confirm approach views and billboards separately. The sculpture is not reproduced; [municipal credit](https://tirana.al/artikull/perurohet-te-zogu-i-zi-vepra-e-artistit-shqiptar-me-fame-boterore-helidon-xhixha). |
+| Petro Nini Luarasi / Mini Bashkia 2 | Partial visual evidence; no new rollout | Confirm the building opposite Big Market, lower Byrektore entry, upper Century 21, KMY / Vjosa, Mota, Lej & Laj, One, Lamçe and Western Union independently. The Byrektore review photo shows stairs from street level; floors, addresses or neighbouring entrances must not be inferred from it. |
+| Pik Loti → Todi Shkurti → water depot | Partial; historical street-level references, not an as-built current survey | One inspected section has low houses, gates, overhead utility lines and tanks with taller blocks beyond. Trace full corridor, separate newer structures from older views, and check missing blocks, shops, trees and bins. |
+| Skënderbej → Unknown Partisan → Pazari i Ri → Castle/theatre | Pending corridor pass | Validate plaza furniture, active entrances, paving, shopfronts and building volumes. |
+| Dëshmorët e Kombit → Pyramid, West / Laguna → ETC and Lana | Pending corridor pass | Validate building fronts, kiosk doors, park and court, bridge public art and lighting, roof lettering, public furniture and Lana banks. |
+| Blloku → Myslym Shyri, former Enver villa area | Pending corridor pass | Check building silhouettes, signs, canopy and main-road storefront rhythm. |
+| Bardhyl → Bërryli → Ali Demi | Pending corridor pass | Validate major blocks, usable park/field, trees, crossroads and railings. |
+| 21 Dhjetori → Kavaja → Delijorgji → Pallati me Shigjeta → Astir | Pending corridor pass | Validate newer building rows and missing trees; preserve road links and storefront clearance. |
+| Komuna e Parisit → Liqeni Artificial / Liqeni i Thatë | Pending corridor pass | Check apartment frontages, park paths, tree lines and waterside transitions. |
+| Kombinat, Laprakë, Kodra e Priftit, and remaining playable districts | Pending broader coverage | Use the game's district bounds to define batches. Do not label a whole district checked based on one representative viewpoint. |
+
+For each batch, record panorama month/year, viewpoints, which details are directly visible, an independent data source for any exact location, and before/after evidence from both real game renderers (same camera position, mobile portrait). Check daytime and nighttime, obstructions or duplicate objects, race clearance, memory and frame pacing. Report streets not checked explicitly; keep historical findings separate from current verified features. Do not treat passing unit tests as a release or a phone review.
+
+Karl Topia focused verification: TypeScript parsing; interior centre built from the complete mapped arcs, rejected incomplete geometry; tested clearance against every at-grade segment in the available world snapshot; checked animation, distance/activity limits, race-ribbon exclusion, and resource disposal using Three.js. Full mobile play-through and visual comparison still pending.
