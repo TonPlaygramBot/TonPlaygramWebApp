@@ -1,3 +1,4 @@
+import {todiWasteRestorations} from './todiWasteRestorations.mjs';
 import {pointInUrbanBounds} from '../tiranastreets/shared/urbanBounds.mjs';
 import * as T from 'three';
 import {CITY_COMPLETION,type Fixture} from './data.mjs';
@@ -32,7 +33,8 @@ export class CityCompletionLayer {
   const trackExclusion=options.track?ribbonExclusion(options.track):()=>false;
   const exclusion=(x:number,z:number,r:number)=>!pointInUrbanBounds({x,z},r)||trackExclusion(x,z,r);
   const controlPoints=controls?.fixtures||[];
-  const fixtures=[...data.fixtures.filter(p=>!controls||p.kind!=='traffic_signals'||!controlPoints.some(s=>
+  const restoredWaste=data===CITY_COMPLETION?todiWasteRestorations(data.fixtures,exclusion):[];
+  const fixtures=[...restoredWaste,...data.fixtures.filter(p=>!controls||p.kind!=='traffic_signals'||!controlPoints.some(s=>
     s.id===p.id||Math.hypot(s.point[0]-p.point[0],s.point[1]-p.point[1])<9)),...controlPoints].filter(p=>!exclusion(p.x,p.z,p.kind==='waste_container'?1.2:.5));
   this.fixtures=nearbyIndex(fixtures);
   this.trees=new MatureTreeLayer(readTree?data.trees.map(readTree):data.trees,options);this.group.add(this.trees.group);
