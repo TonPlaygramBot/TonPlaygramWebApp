@@ -3,8 +3,8 @@
 This offline checklist is for the **entire playable shared map** of Tirana Streets and Tirana Racing, not a claim that the game includes every road inside the municipality. It indexes the repository's existing city data and does not fetch or transform Street View imagery. For out-of-map streets, track those separately as expansion candidates grounded in independently licensed geography.
 
 ```sh
-node scripts/tirana-street-coverage.mjs --summary
-node scripts/tirana-street-coverage.mjs > /tmp/tirana-street-inventory.json
+node scripts/tirana-street-coverage.mjs --summary --spans
+node scripts/tirana-street-coverage.mjs --spans > /tmp/tirana-street-inventory.json
 node scripts/tirana-street-coverage.mjs --ledger=/path/to/reviews.json --summary
 node --test test/tiranaStreetCoverage.test.mjs
 ```
@@ -12,6 +12,10 @@ node --test test/tiranaStreetCoverage.test.mjs
 Each 500 m grid cell groups segments by midpoint (a segment crossing a cell boundary is still counted once). The same endpoint pair in either direction at the same grade is counted once; source record IDs and street labels stay attached. Parallel carriageways, bridges, tunnels and unnamed roads remain separately traceable. The complete segment list has IDs and coordinates only from our existing map. IDs change when the physical geometry or grade changes, so obsolete approvals fail instead of silently transferring to a changed road. Left/right follows the coordinate direction **a → b** of the canonical segment record, not direction of traffic. Never copy the left-side approval to the right.
 
 As an archived-world baseline the script found 99,544 source rows, 99,513 unique geometric segments, 1,529 distinct street labels and 246 occupied grid cells. These are map entities, not that many individual roads and not a visual completion count. Cell totals allow batching without omitting minor unnamed routes. Spot checks are not inserted as completed side records.
+
+## Review spans
+
+Use `--spans` to batch adjacent same-name segments between endpoints or same-grade intersections. Unnamed edges join only when they share the same source way identity. Each span lists all member IDs and their traversal orientation: when `forward` is false, swap displayed left/right relative to the member's canonical orientation. Exact endpoint matches only; short mapped seams are intentionally not guessed. A span is a work unit, not an approval, and each segment still requires its own two-side evidence. The archive produces 46,430 spans, 16,536 of which group multiple segments.
 
 ## One record, one side
 
