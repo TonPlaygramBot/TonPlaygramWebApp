@@ -10,7 +10,7 @@ import {VisibilityIndex,selectVisibilityBands} from './shared/visibilityIndex.mj
 import {cutChannels, surfaceGeometry} from '../tirana-environment/riverGeometry';
 import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {assignBuildingSurfaceGroups} from '../tirana-environment/buildingSurfaceGroups.mjs';
-import {buildingSurfaceUV} from '../tirana-environment/buildingSurfaceUV.mjs';
+import {facadeTextureUV,facadeTextureVariant,type FacadeTextureVariant} from '../tirana-environment/buildingSurfaceUV.mjs';
 import {UrbanRoadCells} from '../tirana-neighbourhood/UrbanRoadCells';
 import {AgedHousingLayer} from '../tirana-city-source/AgedHousingLayer';
 import {AGED_HOUSING_IDS} from '../tirana-city-source/housingRegistry.mjs';
@@ -114,15 +114,15 @@ export class FpsCity {
     parent.add(mesh);
     return mesh;
   }
-  private polygon(points: number[][], height: number, y: number) {
+  private polygon(points: number[][], height: number, y: number, variant?:FacadeTextureVariant|null) {
     const shape = new T.Shape(points.map(p => new T.Vector2(p[0], -p[1])));
     const geo = height ? new T.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false, steps: 1 }) : new T.ShapeGeometry(shape);
     geo.rotateX(-Math.PI / 2);
     geo.translate(0, y, 0);
     const pos = geo.getAttribute('position'), uv = geo.getAttribute('uv'), normal = geo.getAttribute('normal');
     for (let i = 0; i < pos.count; i++) {
-      const [u, v] = buildingSurfaceUV(pos.getX(i), pos.getY(i), pos.getZ(i),
-        normal.getX(i), normal.getY(i), normal.getZ(i), height ? (Math.abs(normal.getY(i)) > .5 ? 4 : 2.2) : 5);
+      const [u, v] = facadeTextureUV(pos.getX(i), pos.getY(i), pos.getZ(i),
+        normal.getX(i), normal.getY(i), normal.getZ(i), height ? (Math.abs(normal.getY(i)) > .5 ? 4 : 2.2) : 5, variant);
       uv.setXY(i, u, v);
     }
     return geo;
@@ -226,13 +226,14 @@ export class FpsCity {
       const cx = b.p.reduce((s, v) => s + v[0], 0) / b.p.length, cz = b.p.reduce((s, v) => s + v[1], 0) / b.p.length;
       const key = `${Math.floor(cx / 140)}:${Math.floor(cz / 140)}:${p.color}`;
       if (!shells.has(key)) shells.set(key, { parts: [], ids:[], material: this.facadeMaterial(p.color), x: cx, z: cz });
-      const shell = this.polygon(b.p, height, 0);
+      const character = cityFacadeCharacter(b);
+      const shell = this.polygon(b.p, height, 0, facadeTextureVariant(b.id,character?.id));
       colorCentralFacade(shell, b, p.color);
       shells.get(key)!.parts.push(shell);
       shells.get(key)!.ids.push(String(b.id));
       if(AGED_HOUSING_IDS.has(String(b.id)))continue;
       this.facadeId=this.realisticFacades.eligibleIds.has(String(b.id))?String(b.id):undefined;
-      const trim = this.material(p.trim), character = cityFacadeCharacter(b);
+      const trim = this.material(p.trim);
       for (let i = 0; i < b.p.length; i++) {
         const a = b.p[i], c = b.p[(i + 1) % b.p.length], dx = c[0] - a[0], dz = c[1] - a[1], length = Math.hypot(dx, dz);
         if (length < 2.5) continue;

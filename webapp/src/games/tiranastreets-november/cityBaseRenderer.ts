@@ -1,3 +1,4 @@
+import {facadeTextureUV,facadeTextureVariant} from '../tirana-environment/buildingSurfaceUV.mjs';
 import {cityFacadeCharacter} from '../tirana-neighbourhood/districtFacadeCharacter.mjs';
 import {windowBayDimensions} from '../tirana-neighbourhood/wallWindows.mjs';
 import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
@@ -387,18 +388,23 @@ export class CityRenderer {
       const pos = geo.getAttribute("position"),
         normal = geo.getAttribute("normal"),
         uv = geo.getAttribute("uv");
-      for (let i = 0; i < pos.count; i++)
-        uv.setXY(
-          i,
-          (Math.abs(normal.getX(i)) > 0.5 ? pos.getZ(i) : pos.getX(i)) / 5,
-          Math.abs(normal.getY(i)) > 0.5 ? pos.getZ(i) / 5 : pos.getY(i) / 5,
-        );
+      const archetype = cityFacadeCharacter(b);
+      const textureVariant = facadeTextureVariant(b.id, archetype?.id);
+      for (let i = 0; i < pos.count; i++) {
+        const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i),nx=normal.getX(i),ny=normal.getY(i),nz=normal.getZ(i);
+        // Address ordinary facades only; preserve existing coordinates for
+        // protected and roof textures, economy entrances and authored trim.
+        const [u,v]=textureVariant&&Math.abs(ny)<=.5
+          ? facadeTextureUV(x,y,z,nx,ny,nz,5,textureVariant)
+          : [(Math.abs(nx)>.5?z:x)/5,Math.abs(ny)>.5?z/5:y/5];
+        uv.setXY(i,u,v);
+      }
       const paletteIndex = Number(b.id) % colors.length;
       colorCentralFacade(geo, b, colors[paletteIndex]);
       buckets.get(key)!.geos[paletteIndex].push(geo);
       if (DETAIL_IDS.has(b.id)) continue;
       if (AGED_HOUSING_IDS.has(String(b.id))) continue;
-      const frontage = cityFacadeCharacter(b);
+      const frontage = archetype;
       if (frontage) {
         // Replace painted-looking continuous ribbons on these walls, using the
         // same existing glass batch. Only two triangles per outward-facing bay.
