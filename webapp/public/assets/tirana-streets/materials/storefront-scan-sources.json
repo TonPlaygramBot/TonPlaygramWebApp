@@ -1,0 +1,30 @@
+{
+  "asset": "Poly Haven: Plastered Wall 02",
+  "source": "https://polyhaven.com/a/plastered_wall_02",
+  "license": "CC0-1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "transforming": "Retain common center crop 768×768 from the original 2048 pixel images, then resize to 256×256 WebP (diff quality 90; normal quality 89; rough quality 90); channel type retained by WebGL color-space usage.",
+  "maps": [
+    {
+      "file": "storefront-plastered-wall-diff.webp",
+      "sourceFile": "plastered_wall_02-diff.jpg",
+      "originalSha256": "caa72056d9157f08912a4c86c844296f93f323f8b30f418895625b052c837d0c",
+      "sha256": "dd94d6e652c5293f1a622215c31a15bf909643388572d2f5197db2acfe80390e",
+      "bytes": 2200
+    },
+    {
+      "file": "storefront-plastered-wall-nor_gl.webp",
+      "sourceFile": "plastered_wall_02-nor_gl.jpg",
+      "originalSha256": "7667573e538a6116892a3139fbecf5acb85728bf10e715111b87080af756cd78",
+      "sha256": "fbd1565c968a35bc501f72ba8be248aefdeb75c233a2e3ea2190f4a8fabba3d9",
+      "bytes": 20426
+    },
+    {
+      "file": "storefront-plastered-wall-rough.webp",
+      "sourceFile": "plastered_wall_02-rough.jpg",
+      "originalSha256": "01b41c22151f7b3d7d6e78720205a6df9b36ed11ae36bbe6ea35994fba0c1d82",
+      "sha256": "5990ab64346b02eab2ab3d2b5d3de8a9dc6f1bf7b05915ef9bef4e226b09e0b6",
+      "bytes": 180
+    }
+  ]
+}

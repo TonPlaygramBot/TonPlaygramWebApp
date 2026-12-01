@@ -16,7 +16,7 @@ import {mappedBusinessFascia,fasciaAtlasLayout} from './mappedBusinessFascia.mjs
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
 type Point={x:number;z:number};
-type Part={shape:string;color:number;p:number[];s:number[];pitch?:number;barberFallback?:boolean};
+type Part={shape:string;color:number;p:number[];s:number[];pitch?:number;surface?:0|1;barberFallback?:boolean};
 type Sign={text:string;p:number[];s:number[];bg:string;fg:string;yaw:number;atlas?:number;brand?:string;caption?:string;plain?:boolean;frontage?:boolean};
 type TradeSign=NonNullable<ReturnType<typeof tradeSignFor>>;
 type Model=Point&{tradeSign?:TradeSign;id:string;yaw:number;type:string;parts:Part[];signs:Sign[]};
@@ -34,6 +34,7 @@ export class StreetLifeLayer {
  private dummy=new T.Object3D();private parent=new T.Object3D();private color=new T.Color();
  private columns=8;private rows=1;
  private brandRequests=new Map<string,()=>void>();private requestedBrands=new Set<string>();
+ private surface?:T.InstancedMesh;private surfaceMap?:T.Texture;private surfacePhoto?:T.Texture[];private surfaceRequested=false;
  private material:T.MeshStandardMaterial;private glassMaterial:T.MeshStandardMaterial;private signMaterial:T.MeshStandardMaterial;
  constructor(data:Data=STREET_LIFE,options:StreetDetailOptions={},private labelsOnly=false,tradesOnly=false){
   this.group.name='Tirana:mapped-storefronts-stops-and-fuel';
@@ -147,17 +148,76 @@ export class StreetLifeLayer {
   this.labels=new T.InstancedMesh(geometry,this.signMaterial,384);this.labels.count=0;this.labels.frustumCulled=false;this.labels.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(this.labels);
   this.near=nearbyIndex(models);this.group.userData={storefronts:stores.length,stops:data.stops.length,fuel:data.fuel.length,authoredEntrances,facadeBillboards:models.filter(m=>m.type==='facade-billboard').map(m=>FACADE_BILLBOARD_PROVENANCE.find(p=>p.id===m.id)),accuracy:'OSM locations and names; original approximate exteriors. Advertising locations authored.'};
  }
+ private requestSurface(){
+  if(this.surfaceRequested)return;this.surfaceRequested=true;
+  const assetRoot='/assets/tirana-streets/materials/';
+  const loader=new T.TextureLoader();
+  loader.load(assetRoot+'storefront-surfaces.svg',map=>{
+   if(this.dead){map.dispose();return;}
+   map.colorSpace=T.SRGBColorSpace;map.anisotropy=2;this.surfaceMap=map;
+   const geo=new T.PlaneGeometry(1,1);
+   geo.setAttribute('instanceSurface',new T.InstancedBufferAttribute(new Float32Array(160),1).setUsage(T.DynamicDrawUsage));
+   const mat=new T.MeshStandardMaterial({map,roughness:.64,metalness:.14});
+   mat.onBeforeCompile=shader=>{
+    shader.vertexShader='attribute float instanceSurface;\n'+shader.vertexShader.replace('#include <uv_vertex>',
+      '#include <uv_vertex>\nvMapUv = vec2(vMapUv.x * .47 + .015 + instanceSurface * .5, vMapUv.y * .92 + .04);');
+    const albedo=this.surfacePhoto?.[0];if(!albedo)return;
+    shader.uniforms.frontageAlbedo={value:albedo};
+    shader.vertexShader='varying vec2 vFrontagePhoto; varying float vFrontageTile;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\nvFrontagePhoto=uv; vFrontageTile=instanceSurface;');
+    shader.fragmentShader='uniform sampler2D frontageAlbedo; varying vec2 vFrontagePhoto; varying float vFrontageTile;\n'+
+      shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+       vec3 scan=texture2D(frontageAlbedo,vFrontagePhoto).rgb;
+       // Photograph is mineral plaster on the plinth. A smaller neutral
+       // contribution gives the painted shutter grain without calling it a metal scan.
+       float plaster=step(.5,vFrontageTile);
+       vec3 tone=mix(vec3(.84)+scan*.24, min(vec3(1.3),scan*1.72),plaster);
+       diffuseColor.rgb*=tone;
+      `).replace('#include <roughnessmap_fragment>',
+       '#include <roughnessmap_fragment>\nroughnessFactor*=mix(.77,1.,step(.5,vFrontageTile));');
+   };
+   mat.customProgramCacheKey=()=>this.surfacePhoto?'tirana-retail-pbr-v1':'tirana-retail-surface-v1';
+   this.surface=new T.InstancedMesh(geo,mat,160);this.surface.count=0;this.surface.frustumCulled=false;
+   this.surface.receiveShadow=true;this.surface.castShadow=false;this.surface.instanceMatrix.setUsage(T.DynamicDrawUsage);
+   this.group.add(this.surface);
+   this.last=-Infinity;
+   // Enable the licensed PBR scan, never partially reusing a mismatched set.
+   void Promise.allSettled(['diff','nor_gl','rough'].map(role=>loader.loadAsync(assetRoot+'storefront-plastered-wall-'+role+'.webp'))).then(results=>{
+    const maps=results.flatMap(result=>result.status==='fulfilled'?[result.value]:[]);
+    if(this.dead||maps.length!==3){maps.forEach(tex=>tex.dispose());return;}
+    const [albedo,normal,roughness]=maps;
+    albedo.colorSpace=T.SRGBColorSpace;
+    maps.forEach(tex=>{tex.anisotropy=2;});
+    this.surfacePhoto=maps;
+    mat.normalMap=normal;mat.roughnessMap=roughness;mat.normalScale.set(.19,.19);
+    mat.needsUpdate=true;
+    this.group.userData.frontageScan='Poly Haven Plastered Wall 02 (CC0)';
+   });
+  },undefined,()=>{if(!this.dead)this.group.userData.surfaceFallback=true;});
+ }
  update(seconds:number,viewer?:Point,battery=false,force=false){
   if(this.dead||!viewer||(!force&&seconds-this.last<.2))return;this.last=seconds;
   const selected=this.near(viewer,battery?100:185,this.labelsOnly?(battery?24:48):(battery?40:96));
   this.tradeSigns?.begin();
   this.meshes.forEach(m=>m.count=0);this.labels.count=0;
+  if(this.surface)this.surface.count=0;
   const uv=this.labels.geometry.getAttribute('instanceAtlas') as T.InstancedBufferAttribute;
   for(const model of selected){
    this.parent.position.set(model.x,groundHeight(model.x,model.z)+.12,model.z);this.parent.rotation.set(0,model.yaw,0);this.parent.updateMatrix();
    const custom=!!(model.tradeSign&&this.tradeSigns?.add(model.tradeSign,this.parent.matrix,Math.hypot(model.x-viewer.x,model.z-viewer.z),battery));
    for(const p of model.parts){
     if(custom&&p.barberFallback)continue;
+    if(p.surface!==undefined){
+     if(Math.hypot(model.x-viewer.x,model.z-viewer.z)>(battery?37:68))continue;
+     if(!this.surface){this.requestSurface();continue;}
+     if(this.surface.count>=(battery?64:160))continue;
+     const n=this.surface.count++;
+     this.dummy.position.fromArray(p.p);this.dummy.scale.fromArray(p.s);this.dummy.rotation.set(0,0,0);this.dummy.updateMatrix();
+     this.surface.setMatrixAt(n,this.dummy.matrix.premultiply(this.parent.matrix));
+     this.surface.setColorAt(n,this.color.setHex(p.color));
+     (this.surface.geometry.getAttribute('instanceSurface') as T.InstancedBufferAttribute).setX(n,p.surface);
+     continue;
+    }
     const mesh=this.meshes.get(p.shape)!;if(mesh.count>=mesh.instanceMatrix.count)continue;
     this.dummy.position.fromArray(p.p);this.dummy.scale.fromArray(p.s);this.dummy.rotation.set(p.pitch||0,0,0);this.dummy.updateMatrix();
     mesh.setMatrixAt(mesh.count,this.dummy.matrix.premultiply(this.parent.matrix));mesh.setColorAt(mesh.count++,this.color.setHex(p.color));
@@ -170,8 +230,11 @@ export class StreetLifeLayer {
    }
   }
   this.tradeSigns?.end();
+  if(this.surface){this.surface.visible=this.surface.count>0;this.surface.instanceMatrix.needsUpdate=true;
+    if(this.surface.instanceColor)this.surface.instanceColor.needsUpdate=true;
+    (this.surface.geometry.getAttribute('instanceSurface') as T.InstancedBufferAttribute).needsUpdate=true;}
   this.meshes.forEach(m=>{m.visible=m.count>0;m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;});this.labels.instanceMatrix.needsUpdate=true;uv.needsUpdate=true;
  }
  retire(){this.dead=true;}
- dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.brandRequests.clear();this.requestedBrands.clear();this.group.removeFromParent();this.tradeSigns?.dispose();this.meshes.forEach(m=>m.geometry.dispose());this.labels.geometry.dispose();this.material.dispose();this.glassMaterial.dispose();this.signMaterial.dispose();this.atlas.dispose();this.group.clear();}
+ dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.brandRequests.clear();this.requestedBrands.clear();this.group.removeFromParent();this.tradeSigns?.dispose();this.meshes.forEach(m=>m.geometry.dispose());this.labels.geometry.dispose();this.material.dispose();this.glassMaterial.dispose();this.signMaterial.dispose();this.atlas.dispose();if(this.surface){this.surface.dispose();this.surface.geometry.dispose();(this.surface.material as T.Material).dispose();}this.surfaceMap?.dispose();this.surfacePhoto?.forEach(tex=>tex.dispose());this.group.clear();}
 }
