@@ -10,8 +10,19 @@ export function windowBayDimensions(width, character=null) {
  return {columns,glassWidth};
 }
 
-export function wallWindowProjection(building, rows, width, character=cityFacadeCharacter(building)) {
- const {columns,glassWidth}=windowBayDimensions(width,character);
+/** Generic regional art must fit the old default number of merged close windows.
+ * Older district-specific profiles keep their existing count and appearance. */
+export function regionalWindowBayDimensions(width,character=null){
+ const variant=windowBayDimensions(width,character);
+ if(character?.halfHeight==null)return variant;
+ const columns=Math.min(variant.columns,windowBayDimensions(width).columns);
+ return {columns,glassWidth:columns?windowGlassWidth(width/columns,character.maxGlass):0};
+}
+export const regionalWindowHeight = (height,character) =>
+ character?.halfHeight==null ? height : Math.min(height,character.halfHeight*2);
+
+export function wallWindowProjection(building, rows, width, character=cityFacadeCharacter(building), regional=false) {
+ const {columns,glassWidth}=(regional?regionalWindowBayDimensions:windowBayDimensions)(width,character);
  if(!columns||!rows.length||building.special) return null;
  const t=building.tags||{};
  if(t.construction||t.historic||t.military||t.amenity||
@@ -20,7 +31,7 @@ export function wallWindowProjection(building, rows, width, character=cityFacade
  const bay = width / columns;
  // Store each fraction in a byte. Derive both from the close glass.
  const widthByte = Math.round(255 * glassWidth / bay);
- const heightByte = Math.round(255 * rows[0].height / spacing);
+ const heightByte = Math.round(255 * (regional?regionalWindowHeight(rows[0].height,character):rows[0].height) / spacing);
  return {columns, first:rows[0].y, spacing, max:rows.length, size:widthByte*256+heightByte};
 }
 export function windowVertex(projected, horizontal, elevation) {
