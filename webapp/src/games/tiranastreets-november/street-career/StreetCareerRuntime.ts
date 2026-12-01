@@ -1,3 +1,4 @@
+import {createCustodyRelease} from './custodyRelease.mjs';
 import {reserveCapacity} from '../shared/ammunition.mjs';
 import {arcadeActionCue} from './arcadeActionCue.mjs';
 import {operationTarget} from './operationRoute.mjs';
@@ -42,6 +43,7 @@ import {
 } from './campaignCore.mjs';
 export const campaign = createCampaign(MISSIONS, WEAPONS, STARTER_WEAPON);
 export type StreetView = {
+  custodyReleaseId: number | null;
   economy: CityEconomySimulation;
   radio: RadioSnapshot;
   profile: StreetProfile;
@@ -156,6 +158,18 @@ export class StreetCareerRuntime {
   private saveAt = 0;
   private storageOK = true;
   private eventAt = 0;
+  private resumeAfterCustody = false;
+  private custodyRelease = createCustodyRelease(
+    (callback,ms)=>window.setTimeout(callback,ms),
+    timer=>window.clearTimeout(timer),
+    resume=>{
+      if(!resume)return;
+      if(document.hidden){this.resumeAfterCustody=true;this.emit();return;}
+      this.resume();
+      if(this.paused)this.emit();
+    }
+  );
+  finishCustodyRelease(id:number) { this.custodyRelease.finish(id); }
   constructor(
     root: HTMLDivElement,
     private publish: (view: StreetView) => void,
@@ -205,6 +219,7 @@ export class StreetCareerRuntime {
     this.simulation.pause();
     window.addEventListener('blur', this.blur);
     window.addEventListener('pagehide', this.blur);
+    window.addEventListener('pageshow', this.returnToCustody);
     document.addEventListener('visibilitychange', this.visibility);
     this.renderer.renderer.domElement.addEventListener(
       'webglcontextlost',
@@ -227,16 +242,31 @@ export class StreetCareerRuntime {
     this.ready = true;
     this.emit();
   }
-  private blur = () => {
+  private blur = (event?:Event) => {
+    if(this.custodyRelease.id!==null){
+      // On navigation save the station release, not the already completed arrest.
+      if(event?.type==='pagehide'&&this.custodyRelease.finish(this.custodyRelease.id,false)){
+        this.resumeAfterCustody=true;
+        this.emit();
+      }
+      return;
+    }
+    if(this.resumeAfterCustody)return;
     this.pause();
     this.openPanel('journal');
   };
   private visibility = () => {
     if (document.hidden) this.blur();
-    else this.pausedRenderBudget.invalidate(performance.now());
+    else this.returnToCustody();
+  };
+  private returnToCustody = () => {
+    this.custodyRelease.checkDeadline();
+    this.pausedRenderBudget.invalidate(performance.now());
+    if(this.resumeAfterCustody&&!document.hidden){this.resumeAfterCustody=false;this.resume();}
   };
   private contextLost = (e: Event) => {
     e.preventDefault();
+    if(this.custodyRelease.id!==null)this.custodyRelease.finish(this.custodyRelease.id,false);
     this.pause();
     this.ready = false;
     this.graphicsError = 'The graphics connection was interrupted. Retry to continue from your saved progress.';
@@ -263,7 +293,7 @@ export class StreetCareerRuntime {
   private persist() {
     // An attempt that has not loaded the playable renderer must not replace
     // a checkpoint. WebGL loss explicitly flushes via pause() before clearing ready.
-    if (!this.ready) return;
+    if (!this.ready || this.custodyRelease.id!==null) return;
     this.snapshot();
     this.storageOK = campaign.save(this.storage, this.profile);
   }
@@ -317,7 +347,7 @@ export class StreetCareerRuntime {
     return true;
   }
   start(id: string, difficulty = 'normal') {
-    if (this.storyPreview) return false;
+    if (this.storyPreview || this.custodyRelease.id!==null) return false;
     if (!this.ready || this.disposed) return false;
     this.snapshot();
     const next = campaign.begin(this.profile, id, difficulty);
@@ -329,7 +359,7 @@ export class StreetCareerRuntime {
     return true;
   }
   retry() {
-    if (this.storyPreview) return false;
+    if (this.storyPreview || this.custodyRelease.id!==null) return false;
     const active = this.profile.active;
     if (!active || !this.ready) return false;
     this.profile.economy = this.simulation.economy.snapshot();
@@ -339,7 +369,7 @@ export class StreetCareerRuntime {
     return true;
   }
   explore() {
-    if (!this.ready) return;
+    if (!this.ready || this.custodyRelease.id!==null) return;
     this.snapshot();
     this.profile = campaign.abandon(this.profile);
     if(this.state.players.local.health<=0 || this.state.players.local.arrest)this.newRun(FREE_ROAM.id,'normal');
@@ -350,7 +380,7 @@ export class StreetCareerRuntime {
     this.resume();
   }
   resume() {
-    if (!this.ready || this.disposed || this.graphicsError || document.hidden || this.state.phase === 'finished') return;
+    if (!this.ready || this.disposed || this.graphicsError || document.hidden || this.custodyRelease.id!==null || this.state.phase === 'finished') return;
     this.paused = false;
     this.input.setEnabled(true);
     this.simulation.resume();
@@ -488,15 +518,20 @@ export class StreetCareerRuntime {
       const cue=arcadeActionCue(event,p.weapon,WEAPON_BY_ID.get(event.weapon??p.weapon)?.category);
       if(cue)this.arcadeCue={kind:cue,id:++this.arcadeCueSequence,until:this.state.elapsed+.44};
       if(event.kind==='arrest-complete'){
-        this.profile.economy = this.simulation.economy.snapshot();
-        this.profile.worldPickups = capturePickupState(this.simulation);
-        this.profile=campaign.saveExplore({...this.profile,active:null},p);
-        this.newRun(FREE_ROAM.id,'normal');
-        const station=event.station??POLICE_STATION;
-        const released=this.state.players.local;released.x=station.x;released.z=station.z;released.weapon='';released.wanted=0;
-        this.simulation.body.y=this.simulation.world.surface(released.x,released.z)+.08;
-        this.simulation.body.combat='unarmed';this.simulation.body.notice=station.name+' · Je liruar';
-        this.input.releaseAll();this.persist();this.emit();return;
+        const release=()=>{
+          this.profile.economy = this.simulation.economy.snapshot();
+          this.profile.worldPickups = capturePickupState(this.simulation);
+          this.profile=campaign.saveExplore({...this.profile,active:null},p);
+          this.newRun(FREE_ROAM.id,'normal');
+          const station=event.station??POLICE_STATION;
+          const released=this.state.players.local;released.x=station.x;released.z=station.z;released.weapon='';released.wanted=0;
+          this.simulation.body.y=this.simulation.world.surface(released.x,released.z)+.08;
+          this.simulation.body.combat='unarmed';this.simulation.body.notice=station.name+' · Je liruar';
+          this.input.releaseAll();this.persist();
+        };
+        if(this.storyPreview){release();this.emit();}
+        else if(this.custodyRelease.begin(release))this.pause();
+        return;
       }
       if (event.kind === 'checkpoint') this.persist();
       if (event.kind === 'enter') {
@@ -537,7 +572,7 @@ export class StreetCareerRuntime {
       this.accumulator = budget.remainder;
       for (let step = 0; step < budget.steps && !this.paused; step++)
         this.stepSimulation(budget.step);
-      if (this.state.phase === 'finished') {
+      if (!this.paused && this.state.phase === 'finished') {
         const complete = campaign.resolve(this.profile, this.state, 'local');
         if (complete) {
           this.profile = complete;
@@ -561,7 +596,7 @@ export class StreetCareerRuntime {
       }
     }
     this.renderDelta = Math.min(.15, this.renderDelta + dt);
-    if (this.ready && !document.hidden && !this.graphicsError) {
+    if (this.ready && this.custodyRelease.id===null && !document.hidden && !this.graphicsError) {
       const canvas = this.renderer.renderer.domElement;
       const fps = this.paused
         ? this.pausedRenderBudget.rate(now, canvas.width, canvas.height)
@@ -586,6 +621,7 @@ export class StreetCareerRuntime {
   private emit() {
     const actions=this.simulation.resolve();
     this.publish({
+      custodyReleaseId:this.custodyRelease.id,
       economy: this.simulation.economy,
       radio: this.radio.snapshot(),
       profile: this.profile,
@@ -617,11 +653,13 @@ export class StreetCareerRuntime {
   }
   dispose() {
     if (this.disposed) return;
+    if(this.custodyRelease.id!==null)this.custodyRelease.finish(this.custodyRelease.id,false);
     this.persist();
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     window.removeEventListener('blur', this.blur);
     window.removeEventListener('pagehide', this.blur);
+    window.removeEventListener('pageshow', this.returnToCustody);
     document.removeEventListener('visibilitychange', this.visibility);
     this.renderer.renderer.domElement.removeEventListener(
       'webglcontextlost',
