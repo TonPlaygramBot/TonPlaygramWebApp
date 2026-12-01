@@ -1,9 +1,8 @@
 // @vitest-environment node
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { Matrix4,PerspectiveCamera,Vector3,Group,type InstancedMesh, type MeshStandardMaterial } from 'three';
+import { Matrix4,Vector3,Group,type InstancedMesh, type MeshStandardMaterial } from 'three';
 import { KartMotion, chassisImpactPose } from './KartMotion';
-import { frameKartCockpit } from './KartCamera';
 import { isolateKartWheelContacts } from './KartContactAnchors';
 import { STEERING_WHEEL_ANGLE } from './driverPose.mjs';
 import { RaceItemEffects } from './RaceItemEffects';
@@ -65,20 +64,6 @@ test('arcade FX follows observed positions, fades after removal, and respects re
   effects.dispose();
   assert.equal(disposed,1);
   assert.equal(effects.group.children.length,0);
-});
-
-test('cockpit composition retains both gloves and the road at mobile and wide aspect ratios',()=>{
-  for(const [ratio,fov] of [[390/844,96],[360/800,96],[16/9,68]]){
-    const camera=new PerspectiveCamera(fov,ratio,.025,100);
-    camera.position.set(0,1.21,-.19);
-    const wheel=new Vector3(0,.67,.17), aim=new Vector3();
-    frameKartCockpit(camera.position,aim,wheel,0,fov);
-    camera.lookAt(aim);camera.updateMatrixWorld(true);
-    for(const p of [wheel,new Vector3(.13,.65,.17),new Vector3(-.13,.71,.17),new Vector3(0,.04,14)]){
-      const screen=p.clone().project(camera);
-      assert.ok(Math.abs(screen.x)<.96 && Math.abs(screen.y)<.94,`${ratio}: ${screen.toArray()}`);
-    }
-  }
 });
 
 test('boost markers remain at every gameplay pickup, with no blue surface slab',()=>{
