@@ -7,6 +7,7 @@ import {RegionalArchitecture} from '../tirana-regional-detail/RegionalArchitectu
 import {HousingDetails} from '../tirana-east/HousingDetails';
 import {EasternDistricts} from '../tirana-east/EasternDistricts';
 import {NEIGHBOURHOOD} from '../tirana-neighbourhood/data.mjs';
+import {withVerifiedNeighbourhoodStorefront} from '../tirana-neighbourhood/verifiedStorefrontAnchors.mjs';
 import {STREET_LIFE} from '../tirana-street-life/registry.mjs';
 import {LOCAL_FUEL} from '../tirana-environment/mappedAmenitiesCore.mjs';
 import {RegionalPanorama} from '../tirana-region/RegionalPanorama';
@@ -75,7 +76,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     super(false);
     this.cullFarTrees=!!options.cullFarTrees;
     this.buildingBrands=new BuildingBrandLayer(options);
-    this.tradeDetails=new StreetLifeLayer({storefronts:NEIGHBOURHOOD.storefronts.filter(s=>['hairdresser','bakery','cafe','fast_food'].includes(s.shop||s.kind)||/barber|berber|hair/i.test(s.name)),stops:[],fuel:[],advertising:[]} as any,options,false,true);
+    this.tradeDetails=new StreetLifeLayer({storefronts:NEIGHBOURHOOD.storefronts.map(withVerifiedNeighbourhoodStorefront).filter(s=>['hairdresser','bakery','cafe','fast_food'].includes(s.shop||s.kind)||/barber|berber|hair/i.test(s.name)),stops:[],fuel:[],advertising:[]} as any,options,false,true);
     this.fuelBrands=new StreetLifeLayer({storefronts:LOCAL_FUEL,stops:[],fuel:[],advertising:[]} as any,options);
     this.attractions=new ParkAttractions(WORLD,options);
     this.urbanLife=new UrbanLifeLayer(options);
