@@ -18,7 +18,7 @@ import { carPoint, vehicleAnchors, steeringWheelContacts, steeringWheelAngle, ST
 import {driverUp,driverDirection} from '../shared/driverView.mjs';
 import {solveHumanoidGrip,poseHumanoidFist} from './humanoidHands.mjs';
 import {canonicalHumanoidBone, humanoidBones, headBoneIndices, solveHumanoidLimb, HumanoidLegPose} from './humanoidRig.mjs';
-import {groundMotion,groundCadence,stridePhase,type GroundMotion} from './groundMotion.mjs';
+import {groundMotion,groundCadence,stridePhase,turiGroundCadence,type GroundMotion} from './groundMotion.mjs';
 import {TuriLookImpact,usesTuriLookImpact} from './turiLookImpact.mjs';
 import type {TuriJumpPresentation} from './turiJumpPresentation.mjs';
 const v = new T.Vector3(),
@@ -373,10 +373,14 @@ export class FirstPersonBody {
     const strideZ=moving&&travelSpeed>.08?(Math.sin(yaw)*b.travelX+Math.cos(yaw)*b.travelZ)/travelSpeed:1;
     for (const action of this.motionActions) {
       if (!action) continue;
-      const name = action.getClip().name;
+      const clip = action.getClip(), name = clip.name;
       const locomotion = /walk|run|sprint/i.test(name);
       const runningClip=/run|sprint/i.test(name);
-      action.setEffectiveTimeScale(moving && locomotion ? (unarmed ? groundCadence(speed,runningClip) :
+      // Reuse the existing Turi rig identity check. Keep other skins, armed
+      // poses, and non-walking interactions on their original cadence path.
+      const authoredCadence=this.turiLookImpact&&measuredGround&&b.interaction==='free'?
+        turiGroundCadence(speed,name,clip.duration):undefined;
+      action.setEffectiveTimeScale(moving && locomotion ? (unarmed ? authoredCadence ?? groundCadence(speed,runningClip) :
         T.MathUtils.clamp(speed / (runningClip ? 5.4 : 1.45), .15, 2.3)) : 1);
     }
     actor.mixer?.update(dt);
