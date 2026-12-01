@@ -2,6 +2,7 @@ import * as T from 'three';
 import type {Track} from './simulation.mjs';
 import {circuitSides} from './trackEdges.mjs';
 import {ROAD_SURFACE_Y} from './roadFeel.mjs';
+import {URBAN_ASPHALT} from '../tirana-environment/urbanDaylight.mjs';
 import {surfaceHeight} from './racingSurface.mjs';
 
 /** The surface used by both the game and portable preview. Every triangle
@@ -10,7 +11,7 @@ export function createRaceSurfaceGeometry(track:Track) {
   const count=track.points.length,sides=circuitSides(track.points,track.width/2);
   const positions:number[]=[],normals:number[]=[],uvs:number[]=[],indices:number[]=[];
   for(let i=0;i<=count;i++)for(const side of ['left','right'] as const){
-    const p=sides[side][i%count];positions.push(p.x,ROAD_SURFACE_Y+surfaceHeight(track,p.x,p.z),p.z);normals.push(0,1,0);uvs.push(p.x/3,p.z/3);
+    const p=sides[side][i%count];positions.push(p.x,ROAD_SURFACE_Y+surfaceHeight(track,p.x,p.z),p.z);normals.push(0,1,0);uvs.push(p.x/URBAN_ASPHALT.repeatMetres,p.z/URBAN_ASPHALT.repeatMetres);
   }
   const triangle=(a:number,b:number,c:number)=>{
     const ax=positions[a*3],az=positions[a*3+2];

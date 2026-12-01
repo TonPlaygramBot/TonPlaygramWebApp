@@ -50,6 +50,7 @@ import type { Room, Session } from './network';
 import './kart-royale.css';
 import './kart-mobile.css';
 import './kart-controls.css';
+import './portraitRaceLayout.css';
 
 function readLocalBattleCareer() {
   try { return readBattleCareer(localStorage); }
@@ -233,7 +234,7 @@ export default function KartRoyale({
       return;
     }
     // A solo challenge never records a career cup, shared time or TPG result.
-    if(r.captainDuel&&!r.online){setSaved(true);return;}
+    if((r.captainDuel||r.nightBoulevard)&&!r.online){setSaved(true);return;}
     if(r.combat){setSaved(true);return;}
     if(r.timeTrial){setSaved(r.ghostSaved!==false);return;}
     if (!sessionRef.current || (!sessionRef.current.tableId && roomRef.current?.raceFormat === 'championship')) {
@@ -634,8 +635,8 @@ export default function KartRoyale({
     setBattleEvent(undefined);
     pendingBattle.current = undefined;
   };
-  const start = (duel=false,battle?:Result['battleCareerMission']) => {
-    if (!loaded || !engine.current || sessionRef.current || ((duel||battle)&&(mode!=='ai'||roomRef.current||busy||!!error))) return;
+  const start = (duel=false,battle?:Result['battleCareerMission'],night=false) => {
+    if (!loaded || !engine.current || sessionRef.current || ((duel||battle||night)&&(mode!=='ai'||roomRef.current||busy||!!error))) return;
     if (battle && ((!firstBattleEvent(battle,FIRST_BATTLE_COURSE_ID)&&!secondBattleEvent(battle,FIRST_BATTLE_COURSE_ID))
       || !TRACKS.some(t=>t.id===FIRST_BATTLE_COURSE_ID))) return;
     if (battle===DRIFT_BATTLE_MISSION_ID && !readLocalBattleCareer().completedMissionIds.includes(FIRST_BATTLE_MISSION_ID)) return;
@@ -656,6 +657,7 @@ export default function KartRoyale({
     if(battle===DRIFT_BATTLE_MISSION_ID)engine.current.startDriftBattleCareer(difficulty);
     else if(battle===FIRST_BATTLE_MISSION_ID)engine.current.startFirstBattleCareer(difficulty);
     else if(duel)engine.current.startCaptainDuel(trackId,difficulty);
+    else if(night)engine.current.startNightBoulevard(difficulty);
     else engine.current.startLocal(trackId,difficulty,false);
   };
   const touch = (key: 'steer'|'drift'|'boost'|'brake'|'reverse'|'recover', value: number|boolean) => {
@@ -1074,7 +1076,7 @@ export default function KartRoyale({
               )}
               {mode !== 'online' ? (
                 <button
-                  className="kr-start"
+                  className="kr-start rr-local-launch"
                   disabled={!loaded || !!error}
                   onClick={()=>start()}
                 >
@@ -1118,6 +1120,11 @@ export default function KartRoyale({
                 <Trophy size={18} aria-hidden="true"/><span><b>ALI DEMI CAPTAIN DUEL</b>
                 <small>1 vs 1 · Selected circuit · No credits or records</small></span><ArrowRight size={17} aria-hidden="true"/>
               </button>}
+              {mode==='ai'&&selectedFormat==='race'&&<button className="kr-secondary kr-captain-launch"
+                disabled={!loaded||!!error||!!room||!!session||busy} onClick={()=>start(false,undefined,true)}>
+                <Flag size={18} aria-hidden="true"/><span><b>LANA · NIGHT RACE</b>
+                <small>VS AI · No entry fee, credits or records</small></span><ArrowRight size={17} aria-hidden="true"/>
+              </button>}
               {mode==='ai'&&selectedFormat==='race'&&firstMission&&TRACKS.some(t=>t.id===FIRST_BATTLE_COURSE_ID)&&
                 <button className="kr-secondary kr-captain-launch kr-battle-launch"
                   disabled={!loaded||!!error||!!room||!!session||busy} onClick={()=>start(false,FIRST_BATTLE_MISSION_ID)}>
@@ -1155,7 +1162,7 @@ export default function KartRoyale({
         </>
       )}
       {screen === 'race' && (
-        <div className="rr-race-ui">
+        <div className={`rr-race-ui${hud?.combat?" rr-race-ui--combat":""}`}>
           <div className="rr-race-top">
             <div className="rr-place"><b>{hud?.position || 1}</b><span>/{hud?.racers.length || (captainDuel?2:6)}<small>{driftEvent?`DRIFT ${hud?.battleDriftPoints??0}/${driftTarget}`:battleEvent?'BATTLE CAREER':captainDuel?'CAPTAIN DUEL':hud?.timeTrial?'TIME TRIAL':'POSITION'}</small></span></div>
             <div className="rr-lap"><span>LAP <b>{hud?.lap || 1}</b> / 3</span><time aria-label="Current lap time">{formatTime(hud?.lapTime || 0)}</time>{!!hud?.bestLap && <small>BEST {formatTime(hud.bestLap)}</small>}</div>
@@ -1164,6 +1171,7 @@ export default function KartRoyale({
           <div className="rr-map"><CircuitMap id={trackId} frame={hud}/></div>
           <button className="rr-camera" aria-label={`Switch to ${cameraMode==='driver'?'chase':'driver'} camera`} onClick={()=>setCameraMode(v=>v==='driver'?'chase':'driver')}><Camera size={18}/></button>
           <button className="rr-recover" aria-label="Recover kart on track" {...touch('recover',true)}><RotateCcw size={18}/></button>
+          {hud?.nightShowdown==='ahead'&&<p className="rr-showdown-call" role="status">FINAL LAP · BOOST GATE AHEAD</p>}
           {(hud?.countdown || 0)>0 && <div className="rr-countdown" role="status"><div className="rr-start-lights" aria-hidden="true">{[3,2,1].map(n=><i key={n} className={hud!.countdown<=n?'on':''}/>)}</div><span>READY TO RACE</span><b>{hud!.countdown}</b><p>Hold GAS to accelerate.<br/>Drag the left joystick to steer; slide it up to drift. Collect rockets, shields and boosts on track.</p></div>}
           {notice && <div className="rr-notice" role="status"><WifiOff size={16}/>{notice}</div>}
           <div className="rr-speed"><b>{hud?.reversing&&<small>R </small>}{Math.round(Math.abs(hud?.speed||0)*3.6)}</b><span>KM/H</span><RaceRevBar frame={hud}/></div>
@@ -1184,7 +1192,7 @@ export default function KartRoyale({
         <div className="kr-results-backdrop">
           <section className="kr-results">
             <div className="kr-eyebrow">
-              <Flag size={16} /> {duelResult?'ALI DEMI CAPTAIN DUEL':result.combat?'COMBAT RACE COMPLETE':result.timeTrial?'TIME TRIAL COMPLETE':'RACE COMPLETE'}
+              <Flag size={16} /> {result.nightBoulevard?'LANA · NIGHT RACE':duelResult?'ALI DEMI CAPTAIN DUEL':result.combat?'COMBAT RACE COMPLETE':result.timeTrial?'TIME TRIAL COMPLETE':'RACE COMPLETE'}
             </div>
             <div className="kr-finish-place">
               {duelOutcome==='tie'?'TIE':result.timeTrial && !session?'TT':finishedMe?.finished || rankedTrial ? String(place).padStart(2, '0') : 'DNF'}
@@ -1207,6 +1215,7 @@ export default function KartRoyale({
               {TRACKS.find((t) => t.id === normalizeTrack(result.trackId))?.name} ·{' '}
               {formatTime(finishedMe?.finishTime || result.elapsed)}
             </p>
+            {result.nightBoulevard&&<p className="kr-notice">Local practice against AI. No credits or records saved.</p>}
             {duelResult&&<p className="kr-notice">Solo practice against {CAPTAIN_NAME}. No credits, stakes or career record.</p>}
             {battleEvent&&<p className="kr-notice" role="status">
               {driftEvent&&`Drift points: ${result.battleDriftPoints??0}/${driftTarget}. `}{battleXp>0?`+${battleXp} Battle XP saved on this device.`:!saved?'Battle XP could not be saved.':currentBattleComplete?'Already completed. Replays do not award extra XP.':driftEvent?`Finish all 3 laps and earn ${driftTarget} drift points at Brryli.`:'Finish in the top three at Brryli to earn Battle XP.'}
@@ -1281,7 +1290,7 @@ export default function KartRoyale({
               </>
             ) : (
               <>
-                <button className="kr-start" onClick={()=>start(!!duelResult,battleEvent)}>
+                <button className="kr-start" onClick={()=>start(!!duelResult,battleEvent,result.nightBoulevard===true)}>
                   <RotateCcw size={20} /> {battleEvent?'RETRY BATTLE':duelResult?'REMATCH CAPTAIN':'RACE AGAIN'} <ArrowRight size={20} />
                 </button>
                 <button className="kr-secondary kr-full" onClick={garage}>

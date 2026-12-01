@@ -19,7 +19,7 @@ export function aiRecoveryPose(r,near,track,racers){
 }
 /** Evaluate both passing lanes before committing. Every rival sees the same
  * pre-step field; no player-distance speed boost or teleporting catch-up. */
-export function planRacecraft(r,near,racers,time){
+export function planRacecraft(r,near,racers,time,defensiveSide=0){
  const room=kartPassingRoom(near.width,r.bodyWidth),s=Math.sin(near.yaw),c=Math.cos(near.yaw);
  const traffic=racers.filter(o=>o!==r&&!o.finished&&!o.retired&&!o.disconnected).map(o=>{
   const dx=o.x-r.x,dz=o.z-r.z;
@@ -65,6 +65,14 @@ export function planRacecraft(r,near,racers,time){
   const choices=[...new Set(candidates)].map(candidate=>({lane:candidate,cost:laneCost(candidate)}))
    .sort((a,b)=>a.cost-b.cost);
   if(commit<=time&&choices[0].cost<18){lane=choices[0].lane;commit=time+1.35;}
+ }
+ // A rival may establish an inside line ahead of a bend when the
+ // trailing kart is still back. Never move across an overlapping/closing
+ // opponent, override a committed pass, or defend against a stopped kart.
+ if(defensiveSide&&room>=1.7&&commit<=time&&
+    traffic.some(o=>o.ahead<-o.gap-2.8&&o.ahead>-9.5&&o.other.speed>5&&Math.abs(o.lane-current)<o.width*1.25)){
+  const inside=defensiveSide*Math.min(room-.2,1.25);
+  if(laneCost(inside)<18)lane=inside;
  }
  let speedLimit=Infinity,blocked=false,boostSafe=true;
  for(const o of traffic){

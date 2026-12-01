@@ -8,11 +8,12 @@ import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {cutChannels,surfaceGeometry} from '../tirana-environment/riverGeometry';
 import {roadRing,splitRoadCells,clipRingToBounds,type Road} from '../tirana-environment/roadSurfaceCore.mjs';
+import {URBAN_ASPHALT} from '../tirana-environment/urbanDaylight.mjs';
 import {cutRoads,prepareRoadSurfaceIndex} from '../tirana-environment/roadSurfaceRegistry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 type Cell={key:string;x:number;z:number;roads:Road[];bounds:number[];root?:T.Group;paving?:T.Mesh;used?:number};
 type District={key:string;roads:Road[];bounds:number[];root?:T.Group;used:number};
-const ASPHALT_REPEAT_METRES=5, PAVEMENT_REPEAT_METRES=3;
+const ASPHALT_REPEAT_METRES=URBAN_ASPHALT.repeatMetres, PAVEMENT_REPEAT_METRES=3;
 const SURFACE_RADIUS=2200, RETAIN_RADIUS=2700, DISTRICT_CACHE=64;
 const SURFACE_FLOATS=3072*3, TRIANGLE_CHUNK_FLOATS=64*9;
 const distanceToBounds=(viewer:{x:number;z:number},b:number[])=>Math.hypot(Math.max(b[0]-viewer.x,0,viewer.x-b[2]),Math.max(b[1]-viewer.z,0,viewer.z-b[3]));
@@ -141,7 +142,7 @@ export class UrbanRoadCells {
  private tick=0;private last=-Infinity;private dead=false;
  private viewer={x:Infinity,z:Infinity};private battery?:boolean;
  private jobs=new CellWorkQueue();
- private asphalt=new T.MeshStandardMaterial({color:0x777b78,roughness:.94});
+ private asphalt=new T.MeshStandardMaterial({color:0x777b78,roughness:URBAN_ASPHALT.roughness,metalness:URBAN_ASPHALT.metalness});
  private pavement=new T.MeshStandardMaterial({color:0xb5afa3,roughness:.92});
  private textures=new Set<T.Texture>();
  constructor(loadTextures=true){
@@ -165,7 +166,7 @@ export class UrbanRoadCells {
   if(loadTextures)for(const [file,key] of [['diff','map'],['nor_gl','normalMap'],['rough','roughnessMap']] as const){
    new T.TextureLoader().load('/assets/tirana-streets/asphalt-'+file+'.jpg',t=>{
     if(this.dead){t.dispose();return;}t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=4;if(key==='map')t.colorSpace=T.SRGBColorSpace;
-    this.textures.add(t);this.asphalt[key]=t;this.asphalt.normalScale.set(.25,.25);this.asphalt.needsUpdate=true;
+    this.textures.add(t);this.asphalt[key]=t;this.asphalt.normalScale.setScalar(URBAN_ASPHALT.normalStrength);this.asphalt.needsUpdate=true;
   });
   }
  }

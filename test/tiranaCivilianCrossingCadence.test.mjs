@@ -45,3 +45,17 @@ test('hold is transient and isolated to the same ordinary walker',()=>{
  assert.equal(sample(cyclist,10,[activeBus]).speed,0);
  assert.equal(sample(cyclist,10.01,[]).anim,'ride');
 });
+
+test('the waiting look turns toward the observed conflict but not parked decor, and does not alter the route',()=>{
+ const from={x:-4,z:0},to={x:5,z:0};
+ const walker=pedestrian('glance');
+ const approachYaw=Math.atan2(walker.x-to.x,walker.z-to.z);
+ const look=sample(walker,1,[activeBus]);
+ assert.equal(look.anim,'idle');
+ assert.ok(look.glance>approachYaw&&look.glance<=approachYaw+.65);
+ assert.deepEqual(walker.path,[from,to]);assert.equal(walker.pathIndex,1);
+ const noHazard=sample(pedestrian('parked'),1,[parked]);assert.equal(noHazard.glance,undefined);assert.equal(noHazard.anim,'walk');
+ const stale=sample(walker,1.05,[clearBus]);assert.equal(stale.glance,undefined);assert.equal(stale.anim,'idle');
+ const cyclist={...pedestrian('cycle-look'),motion:'cycle'};
+ assert.equal(sample(cyclist,1,[activeBus]).glance,undefined);
+});

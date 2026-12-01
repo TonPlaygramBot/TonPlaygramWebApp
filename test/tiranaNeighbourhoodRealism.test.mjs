@@ -60,8 +60,8 @@ test('all mapped neighbourhood business labels fit a mobile texture and bounded 
  globalThis.Image=class {set src(value){}};let layer;
  try{layer=new StreetLifeLayer({storefronts:NEIGHBOURHOOD.storefronts,stops:[],fuel:[],advertising:[]},{},true);
   assert.ok(canvases[0].width<=4096&&canvases[0].height<=4096);assert.ok(canvases[0].height>0);
-  const site=NEIGHBOURHOOD.storefronts[0];layer.update(1,{x:site.x,z:site.z},false,true);
-  const mesh=layer.group.children.find(o=>o.isInstancedMesh);assert.ok(mesh.count>0&&mesh.count<=384);
+  const site=NEIGHBOURHOOD.storefronts.find(s=>Math.hypot(s.x,s.z)<500);layer.update(1,{x:site.x,z:site.z},false,true);
+  const mesh=layer.group.children.find(o=>o.isInstancedMesh&&o.geometry.getAttribute('instanceAtlas'));assert.ok(mesh.count>0&&mesh.count<=384);
   const uv=mesh.geometry.getAttribute('instanceAtlas');for(let i=0;i<mesh.count;i++){assert.ok(uv.getX(i)>=0&&uv.getY(i)>=0);assert.ok(uv.getX(i)+uv.getZ(i)<=1&&uv.getY(i)+uv.getW(i)<=1);}
  }finally{layer?.dispose();globalThis.document=oldDocument;globalThis.Image=oldImage;}
 });

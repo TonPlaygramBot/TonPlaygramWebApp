@@ -533,6 +533,10 @@ export function updateCityLife(state, dt, env, mission) {
       const intent=pedestrianIntent(n,state,nearVehicles,nearbyPeople,env.world,neighbors,players,env.clear);
       n.speed=0;
       if(intent.speed>0)walkTo(intent.goal,intent.speed,.4);
+      else if(Number.isFinite(intent.glance)){
+        const turn=intent.glance-n.heading;
+        n.heading+=Math.atan2(Math.sin(turn),Math.cos(turn))*Math.min(1,npcDt*5);
+      }
       if(separateCrowd(n,neighbors,npcDt))env.collide(n,.4);
       n.anim=intent.anim;
       const car = state.cars.find(

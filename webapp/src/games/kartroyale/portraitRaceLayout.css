@@ -1,0 +1,146 @@
+/* Keep the road and the player's top-half driving sightline clear on touch
+   screens. Use page-safe insets; nothing here changes steering or race rules. */
+@media (max-width: 599px) and (orientation: portrait) {
+  .rr-remake,
+  .street-career {
+    --rr-safe-top: max(7px, env(safe-area-inset-top));
+    --rr-safe-bottom: max(10px, env(safe-area-inset-bottom));
+    --rr-portrait-left: max(10px, env(safe-area-inset-left));
+    --rr-portrait-right: max(10px, env(safe-area-inset-right));
+    --rr-pad-bottom: calc(var(--rr-safe-bottom) + 10px);
+  }
+
+  .rr-remake.kr-lobby { touch-action: pan-y; }
+  .rr-remake .kr-lobby-layout {
+    height: auto;
+    min-height: 0;
+    padding-bottom: calc(78px + var(--rr-safe-bottom));
+    scroll-padding-bottom: calc(70px + var(--rr-safe-bottom));
+  }
+  .rr-remake .rr-showcase { height: clamp(122px, 25vh, 206px); min-height: clamp(122px, 25vh, 206px); }
+  .rr-remake.kr-lobby .kr-canvas { height: clamp(160px, 31vh, 242px); }
+  .rr-remake .kr-track-arrows .kr-icon { width: 44px; min-width: 44px; height: 44px; }
+  .rr-remake .kr-difficulty button { min-height: 44px; }
+  .rr-remake .rr-local-launch {
+    position: fixed;
+    z-index: 9;
+    left: var(--rr-portrait-left);
+    right: var(--rr-portrait-right);
+    bottom: var(--rr-safe-bottom);
+    width: auto;
+    min-height: 49px;
+    margin: 0;
+    box-shadow: 0 3px 0 #416b27, 0 1px 12px 3px #061017b8;
+  }
+
+  .rr-remake .rr-race-top {
+    top: var(--rr-safe-top);
+    left: var(--rr-portrait-left);
+    right: var(--rr-portrait-right);
+    gap: 6px;
+  }
+  .rr-remake .rr-place { gap: 3px; }
+  .rr-remake .rr-place > b { font-size: clamp(30px, 10vw, 42px); }
+  .rr-remake .rr-place > span { font-size: 14px; }
+  .rr-remake .rr-place small { font-size: 8px; letter-spacing: .45px; }
+  .rr-remake .rr-lap { padding: 4px 8px; min-width: 85px; gap: 3px; border-radius: 10px; font-size: 10px; }
+  .rr-remake .rr-lap b { font-size: 16px; }
+  .rr-remake .rr-lap time { font-size: 10px; }
+  .rr-remake .rr-lap small { font-size: 8px; }
+  .rr-remake .rr-map {
+    top: calc(var(--rr-safe-top) + 61px);
+    left: var(--rr-portrait-left);
+    width: 61px;
+    height: 61px;
+    padding: 6px;
+  }
+  .rr-remake .rr-camera, .rr-remake .rr-recover {
+    top: calc(var(--rr-safe-top) + 63px);
+    right: var(--rr-portrait-right);
+  }
+  .rr-remake .rr-recover { top: calc(var(--rr-safe-top) + 112px); }
+  .rr-remake .rr-sector-panel {
+    top: calc(var(--rr-safe-top) + 62px);
+    left: max(79px, calc(env(safe-area-inset-left) + 70px));
+    right: max(65px, calc(env(safe-area-inset-right) + 52px));
+    gap: 3px;
+  }
+  .rr-remake .rr-rival-tower { display: none; }
+  .rr-remake .rr-draft-indicator {
+    top: auto;
+    bottom: calc(var(--rr-pad-bottom) + 111px);
+    left: var(--rr-portrait-left);
+    width: clamp(81px, 26vw, 116px);
+  }
+  .rr-remake .rr-notice { top: calc(var(--rr-safe-top) + 166px); }
+  .rr-remake .rr-countdown > b { font-size: clamp(59px, 17vw, 88px); }
+  .rr-remake .rr-countdown > p { font-size: 12px; }
+
+  .rr-remake .kart-controls, .street-career .kart-controls {
+    bottom: var(--rr-pad-bottom);
+    left: var(--rr-portrait-left);
+    right: var(--rr-portrait-right);
+    grid-template-columns: minmax(90px, 1fr) clamp(48px, 14vw, 58px) minmax(96px, 1fr);
+    gap: 5px;
+  }
+  .rr-remake .kart-steering-stick, .street-career .kart-steering-stick {
+    width: clamp(80px, 26vw, 104px);
+    height: clamp(80px, 26vw, 104px);
+  }
+  .rr-remake .kart-right-controls, .street-career .kart-right-controls {
+    width: clamp(96px, 31vw, 124px);
+    gap: 6px;
+  }
+  .rr-remake .kart-controls .kart-center-control, .street-career .kart-controls .kart-center-control { min-height: 50px; height: 56px; }
+  .rr-remake .kart-pedal-controls button, .street-career .kart-pedal-controls button { height: 64px; min-width: 44px; }
+  .rr-remake .kart-controls .kart-boost, .street-career .kart-controls .kart-boost { height: 44px; }
+  .rr-remake .rr-speed { bottom: calc(var(--rr-pad-bottom) + 72px); }
+  .rr-remake .rr-speed b { font-size: 23px; }
+  .rr-remake .rr-race-ui--combat .rr-speed { bottom: calc(var(--rr-pad-bottom) + 229px); }
+  .rr-remake .rr-combat-hud {
+    top: calc(var(--rr-safe-top) + 61px);
+    left: max(79px, calc(env(safe-area-inset-left) + 70px));
+    right: max(62px, calc(env(safe-area-inset-right) + 52px));
+    font-size: 10px;
+    padding: 5px 7px;
+  }
+  .rr-remake .rr-combat-controls {
+    top: auto;
+    bottom: calc(var(--rr-pad-bottom) + 172px);
+    left: var(--rr-portrait-left);
+    right: var(--rr-portrait-right);
+    width: auto;
+  }
+
+  .street-career .sc-hud {
+    top: var(--rr-safe-top);
+    left: var(--rr-portrait-left);
+    right: var(--rr-portrait-right);
+    gap: 6px;
+  }
+  .street-career .sc-race-actions .sc-icon-button { min-width: 44px; min-height: 44px; }
+  .street-career .sc-supplies { width: min(230px, 100%); max-height: 28vh; overflow-y: auto; }
+  .street-career .sc-supplies button { min-height: 44px; }
+}
+
+.rr-showdown-call {
+  position: absolute;
+  top: max(185px, calc(env(safe-area-inset-top) + 170px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 60vw;
+  margin: 0;
+  padding: 5px 8px;
+  border: 1px solid #f8d68077;
+  border-radius: 8px;
+  background: #23190de6;
+  color: #ffe5a7;
+  text-align: center;
+  font: 800 11px/1.2 system-ui, sans-serif;
+  letter-spacing: .04em;
+  pointer-events: none;
+}
+@media (max-width: 599px) and (orientation: portrait) {
+  .rr-showdown-call { top: calc(var(--rr-safe-top) + 132px); font-size: 9px; }
+}

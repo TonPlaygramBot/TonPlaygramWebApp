@@ -7,6 +7,7 @@ export function marketExterior(ring:number[][]):null|{
  roof:Quad[];
  beams:[V3,V3,number][];
  boxes:[number,V3,V3,number][];
+ produce:[number,V3,V3][];
  floor:[number,Quad][];
 };
 export function nineStoreyBays(edgeLength:number,height:number,ordinal:number):{

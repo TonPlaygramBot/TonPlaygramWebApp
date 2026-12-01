@@ -7,7 +7,8 @@ import {CellWorkQueue} from './cellWorkQueue.mjs';
 import {installFacadePhotomaterials} from './facadePhotomaterials';
 import {appendBuildingShell,shellGeometry} from './buildingShell';
 import {sourceBuildingColour,windowRows} from './buildingAppearance';
-import {windowGlassWidth} from './wallWindows.mjs';
+import {windowBayDimensions} from './wallWindows.mjs';
+import {districtFacadeCharacter} from './districtFacadeCharacter.mjs';
 import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {surfaceGeometry} from '../tirana-environment/riverGeometry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -136,11 +137,12 @@ export class MappedBuildingCells {
      roofs.push(trim);
    }
    if(housingProfile(b)||this.aged&&AGED_HOUSING_IDS.has(String(b.id)))continue;
+   const character=districtFacadeCharacter(original);
    for(const edge of facadeEdges(b.p)){
-    const columns=Math.min(24,Math.floor(edge.length/4));if(!columns)continue;
+    const {columns,glassWidth}=windowBayDimensions(edge.length,character);if(!columns)continue;
     for(const row of windowRows(original))for(let j=0;j<columns;j++){
      const u=(j+.5)*edge.length/columns;
-     const x=edge.a[0]+edge.ux*u+edge.nx*.055,z=edge.a[1]+edge.uz*u+edge.nz*.055,y=base+row.y,halfW=windowGlassWidth(edge.length/columns)/2,halfH=row.height/2;
+     const x=edge.a[0]+edge.ux*u+edge.nx*.055,z=edge.a[1]+edge.uz*u+edge.nz*.055,y=base+row.y,halfW=glassWidth/2,halfH=row.height/2;
      // One buffer for the cell, instead of a geometry and merge per window.
      for(const [sx,sy,tu,tv] of [[-1,1,0,1],[-1,-1,0,0],[1,1,1,1],[-1,-1,0,0],[1,-1,1,0],[1,1,1,1]]){
        windowPositions.push(x+edge.nz*sx*halfW,y+sy*halfH,z-edge.nx*sx*halfW);

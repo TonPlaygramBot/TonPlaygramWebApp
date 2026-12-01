@@ -1,3 +1,5 @@
+import {districtFacadeCharacter} from '../tirana-neighbourhood/districtFacadeCharacter.mjs';
+import {windowBayDimensions} from '../tirana-neighbourhood/wallWindows.mjs';
 import {colorCentralFacade} from '../tirana-neighbourhood/districtFacadeTint';
 import * as T from 'three';
 import {RealisticFacadeLayer,updateFacadeFallback,updateFacadeShell,type FacadeShellRange} from '../tirana-environment/RealisticFacadeLayer';
@@ -230,7 +232,7 @@ export class FpsCity {
       shells.get(key)!.ids.push(String(b.id));
       if(AGED_HOUSING_IDS.has(String(b.id)))continue;
       this.facadeId=this.realisticFacades.eligibleIds.has(String(b.id))?String(b.id):undefined;
-      const trim = this.material(p.trim);
+      const trim = this.material(p.trim), character = districtFacadeCharacter(b);
       for (let i = 0; i < b.p.length; i++) {
         const a = b.p[i], c = b.p[(i + 1) % b.p.length], dx = c[0] - a[0], dz = c[1] - a[1], length = Math.hypot(dx, dz);
         if (length < 2.5) continue;
@@ -246,10 +248,11 @@ export class FpsCity {
             for (let d = 1.2; d < length; d += 2) this.instance(a[0] + ux * d + nx * .2, y, a[1] + uz * d + nz * .2, .09, 1.6, .14, trim, yaw);
             continue;
           }
-          const columns = Math.max(1, Math.floor(length / (p.style === 'bank' ? 4.2 : 3.4)));
+          const bays = character ? windowBayDimensions(length, character) : null;
+          const columns = bays ? bays.columns : Math.max(1, Math.floor(length / (p.style === 'bank' ? 4.2 : 3.4)));
           for (let j = 0; j < columns; j++) {
             const d = (j + .5) * length / columns, x = a[0] + ux * d, z = a[1] + uz * d;
-            const w = Math.min(p.window, length / columns - .7), h = p.style === 'bank' ? 2.7 : 1.55;
+            const w = bays ? bays.glassWidth : Math.min(p.window, length / columns - .7), h = p.style === 'bank' ? 2.7 : 1.55;
             this.instance(x + nx * .08, y, z + nz * .08, w + .25, h + .3, .17, trim, yaw);
             this.instance(x + nx * .18, y, z + nz * .18, w, h, .12, glass, yaw);
             this.instance(x + nx * .28, y - h / 2 - .15, z + nz * .28, w + .4, .12, .52, trim, yaw);

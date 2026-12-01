@@ -60,7 +60,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.civic.errors
   );
   readonly institutions = new InstitutionLayer(undefined, this.civic.errors);
-  readonly buildingBrands = new BuildingBrandLayer();
+  readonly buildingBrands:BuildingBrandLayer;
   readonly streets: StreetDetailLayer;
   readonly ground: GroundDetailLayer;
   readonly attractions:ParkAttractions;
@@ -74,6 +74,7 @@ export class WorldEnhancements extends ExistingEnhancements {
   constructor(options: EnhancementOptions = {}, groundWorld: typeof WORLD = WORLD) {
     super(false);
     this.cullFarTrees=!!options.cullFarTrees;
+    this.buildingBrands=new BuildingBrandLayer(options);
     this.tradeDetails=new StreetLifeLayer({storefronts:NEIGHBOURHOOD.storefronts.filter(s=>['hairdresser','bakery','cafe','fast_food'].includes(s.shop||s.kind)||/barber|berber|hair/i.test(s.name)),stops:[],fuel:[],advertising:[]} as any,options,false,true);
     this.fuelBrands=new StreetLifeLayer({storefronts:LOCAL_FUEL,stops:[],fuel:[],advertising:[]} as any,options);
     this.attractions=new ParkAttractions(WORLD,options);

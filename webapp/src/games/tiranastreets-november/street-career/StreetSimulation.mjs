@@ -1,4 +1,5 @@
 import {LanaBridgeWalk} from './lanaBridgeWalk.mjs';
+import {MarketDelivery} from './marketDelivery.mjs';
 import {BuildingAccessSimulation} from './BuildingAccessSimulation.mjs';
 import {CityEconomySimulation} from './CityEconomySimulation.mjs';
 import {ReneaResponseSimulation} from './ReneaResponseSimulation.mjs';
@@ -85,6 +86,7 @@ export class StreetSimulation {
     this.access = new BuildingAccessSimulation(this);
     this.economy = new CityEconomySimulation(this);
     this.lanaBridgeWalk = civicWalk ? new LanaBridgeWalk() : null;
+    this.marketDelivery = civicWalk ? new MarketDelivery() : null;
     this.reneaResponse = new ReneaResponseSimulation(this);
     this.arrest = new ArrestSimulation(this);
     this.throwables = new ThrowableSimulation(this);
@@ -157,6 +159,11 @@ export class StreetSimulation {
   beginMission(id,difficulty='normal') {
     if(this.player.health<=0 || this.player.arrest || !startSessionMission(this.state,id,difficulty))return false;
     this.mission=MISSIONS.find(m=>m.id===id)||FREE_ROAM;
+    if(this.marketDelivery){
+      this.marketDelivery.leg=null;
+      const car=this.mission.type==='free'&&this.state.cars.find(c=>c.id===this.player.carId);
+      if(car)this.marketDelivery.enter(car);
+    }
     this.placeMissionCrew();
     cancelActions(this.player,this.body);this.approved=-1;
     this.job={parcel:false,vehicleId:this.player.carId||null,defend:0,stage:0,tutorial:[...this.body.tutorial],director:createMissionDirector({lastHealth:this.player.health,lastDamageAt:this.player.lastDamage})};
@@ -516,6 +523,16 @@ export class StreetSimulation {
   civicWalkTask() {
     return this.mission.type==='free' ? this.lanaBridgeWalk?.mapTask() : undefined;
   }
+  marketDeliveryTask() {
+    if(this.mission.type!=='free'||!this.marketDelivery)return undefined;
+    const p=this.player;
+    let nearest=null;
+    if(this.marketDelivery.phase==='park'&&!p.carId){
+      for(const car of this.state.cars)
+        if(!car.driver&&(car.health??140)>0&&(!nearest||dist(p,car)<dist(p,nearest)))nearest=car;
+    }
+    return this.marketDelivery.mapTask(nearest);
+  }
   candidates() {
     if(this.player.aircraftId)return [{id:'interact',label:'EXIT',kind:'air-exit',targetId:this.player.aircraftId,
       visible:true,enabled:this.flight.canExit(),disabledReason:this.flight.canExit()?'':'Land and stop before exiting',priority:100,score:100,mode:'tap'}];
@@ -658,6 +675,13 @@ export class StreetSimulation {
     if(walkStop&&!b.aim&&b.grounded&&p.health>0&&!p.arrest&&
       Math.abs(b.y-walkStop.y)<1.5&&dist(p,walkStop)<3.9){
       add(walkStop.id,walkStop.label,{...walkStop,y:walkStop.y+1.25},4,30,'civic-lana');
+    }
+    const parcelStop=this.mission.type==='free'?this.marketDelivery?.footStop():null;
+    if(parcelStop&&!b.aim&&b.grounded&&p.health>0&&!p.arrest&&dist(p,parcelStop)<3.9){
+      const y=this.world.surface(parcelStop.x,parcelStop.z);
+      if(Math.abs(b.y-y)<1.5)
+        add(parcelStop.id,this.marketDelivery.phase==='pickup'?'MERR POROSINË':'DORËZO POROSINË',
+          {...parcelStop,y:y+1.25},4,29,'civic-market');
     }
     out.push(...this.economy.candidates());
     return out;
@@ -1162,6 +1186,7 @@ export class StreetSimulation {
     b.eye = MOTOR.eye;
     this.job.vehicleId = c.id;
     if (a.occupied) reportCrime(this.state, p, 65);
+    if(this.mission.type==='free')this.marketDelivery?.enter(c);
     this.event('enter', { vehicleId: c.id });
   }
   finishExit(a) {
@@ -1184,6 +1209,8 @@ export class StreetSimulation {
     b.vy = 0;
     b.grounded = true;
     b.interaction = 'free';
+    const parcelNotice=this.mission.type==='free'&&!p.arrest&&p.health>0?this.marketDelivery?.exit(c):null;
+    if(parcelNotice)b.notice=parcelNotice;
     this.event('exit');
   }
   finishInteract(a) {
@@ -1193,6 +1220,11 @@ export class StreetSimulation {
     );
     if (!live) {
       this.body.notice = 'Move closer and try again';
+      return;
+    }
+    if (live.kind === 'civic-market') {
+      const notice=this.marketDelivery?.visit(live.targetId);
+      if(notice)this.body.notice=notice;
       return;
     }
     if (live.kind === 'civic-lana') {

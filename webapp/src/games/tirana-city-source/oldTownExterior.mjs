@@ -17,7 +17,7 @@ export function marketExterior(ring) {
  const basis=[(ring[1][0]-ring[0][0])/width,(ring[1][1]-ring[0][1])/width];
  const axisYaw=-Math.atan2(basis[1],basis[0]);
  const point=(u,v,y)=>{const p=lerp(lerp(ring[0],ring[1],u),lerp(ring[3],ring[2],u),v);return [p[0],y,p[1]];};
- const roof=[],beams=[],boxes=[],floor=[];
+ const roof=[],beams=[],boxes=[],produce=[],floor=[];
  const profile=[[0,4.7],[.265,7.9],[.49,4.85],[.72,7.55],[1,4.65]];
  for(let i=0;i<profile.length-1;i++){
   const [a,ya]=profile[i],[b,yb]=profile[i+1];
@@ -33,13 +33,40 @@ export function marketExterior(ring) {
   const p=point(u===0?.012:u===1?.988:u,v,y/2);
   boxes.push([0x40494b,p,[.19,y,.19],axisYaw]);
  }
- // Representative produce displays, not a survey of individual stall owners.
- // Short ranks leave a broad clear aisle; all are only decorative.
- for(const [rank,u] of [.20,.36,.64,.81].entries())for(const v of [.16,.33,.66,.83]){
-  boxes.push([0x765b43,point(u,v,.375),[1.38,.74,.76],axisYaw]);
-  boxes.push([0x9f7854,point(u,v,.78),[1.53,.12,.93],axisYaw]);
-  for(const [item,o] of [-.016,0,.016].entries())
-   boxes.push([[0xc97748,0x8f9a53,0xc4a24d,0x9c5b46][(rank+item)%4],point(u+o,v,.89),[.32,.12,.53],axisYaw]);
+ // Generic market furniture authored in metres, not surveyed vendors or
+ // product placement. All work stays inside the existing pavilion owner.
+ const wood=0x765b43, crate=0x9f7854, steel=0x40494b;
+ for(const [rank,u] of [.20,.36,.64,.81].entries())for(const [bay,v] of [.16,.33,.66,.83].entries()){
+  const local=(du,dv,y)=>point(u+du/width,v+dv/length,y);
+  const part=(color,du,dv,y,w,h,d)=>boxes.push([color,local(du,dv,y),[w,h,d],axisYaw]);
+  part(wood,0,0,.735,1.48,.098,.82);
+  for(const side of [-1,1])for(const end of [-1,1])part(steel,side*.58,end*.30,.36,.055,.72,.055);
+  part(steel,0,0,.21,1.2,.038,.042);
+  for(const [tray,x] of [-.47,0,.47].entries()){
+   const y=.79,h=.088,w=.43,d=.66,lip=.032;
+   part(wood,x,0,y,w,.035,d);
+   for(const side of [-1,1]){
+    part(crate,x+side*(w-lip)/2,0,y+h/2,lip,h,d);
+    part(crate,x,side*(d-lip)/2,y+h/2,w-2*lip,h,lip);
+   }
+   // Three fruits per crate read as volume from the aisle; restrained hues
+   // are reused across all stalls for four total produce draw batches.
+   for(let item=0;item<3;item++){
+    const seed=rank*61+bay*31+tray*13+item*5;
+    const palette=[0xc97748,0x8f9a53,0xc4a24d,0x9c5b46];
+    const radius=.057+(seed%5)*.004;
+    produce.push([palette[(rank+bay+tray)%palette.length],
+     local(x+((item%2)-.5)*.16+((seed%7)-3)*.006,(Math.floor(item/2)-.5)*.28,.811+radius*.69),
+     [radius,radius*(.76+(seed%4)*.1),radius*(1.1+(seed%3)*.12)]]);
+   }
+  }
+ }
+ // Short housings beneath existing roof framing add another scale cue without
+ // projectors, scene lights or extra per-frame work.
+ for(const [u,peak] of [profile[1],profile[3]])for(const v of [.2,.4,.6,.8]){
+  for(const end of [-.35,.35])boxes.push([steel,point(u,v+end/length,(7.05+peak-.07)/2),[.032,peak-.07-7.05,.032],axisYaw]);
+  boxes.push([steel,point(u,v,6.97),[.14,.16,1.04],axisYaw]);
+  boxes.push([0xc3b8a2,point(u,v,6.878),[.102,.025,.92],axisYaw]);
  }
  // Shared muted terracotta and cream setts, confined to the roof footprint and
  // generated without an image. A narrow seam remains between each tile.
@@ -48,7 +75,7 @@ export function marketExterior(ring) {
   const color=([0xa0907a,0x967863,0xac8d74,0x8a6b57,0xaaa08b])[(u*3+v*7+(u+v)%3)%5];
   floor.push([color,[point(a,c,.083),point(a,d,.083),point(b,d,.083),point(b,c,.083)]]);
  }
- return {roof,beams,boxes,floor};
+ return {roof,beams,boxes,produce,floor};
 }
 
 export function nineStoreyBays(edgeLength,height,ordinal) {

@@ -1,3 +1,6 @@
+import {districtFacadeCharacter} from '../tirana-neighbourhood/districtFacadeCharacter.mjs';
+import {windowBayDimensions} from '../tirana-neighbourhood/wallWindows.mjs';
+import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
 import {colorCentralFacade} from '../tirana-neighbourhood/districtFacadeTint';
 import {StreetBasketVisuals} from './streetBasketVisuals.mjs';
 import {aliDemiFurnitureVisible, buildAliDemiFurniture} from './aliDemiFurniture.mjs';
@@ -21,6 +24,7 @@ import {prepareHumanMaterials} from './street-career/humanMaterials.mjs';
 import {normalizePlayableHuman, humanoidBones, HumanoidLegPose, solveHumanoidLimb, hideAuthoredPlayerWeapon} from './street-career/humanoidRig.mjs';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import {LandscapeVisuals} from './landscapeVisuals';
+import {URBAN_GLAZING} from '../tirana-environment/urbanDaylight.mjs';
 import {CinematicAtmosphere} from '../tirana-environment/CinematicAtmosphere';
 import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {cutChannels,surfaceGeometry} from '../tirana-environment/riverGeometry';
@@ -394,6 +398,34 @@ export class CityRenderer {
       buckets.get(key)!.geos[paletteIndex].push(geo);
       if (DETAIL_IDS.has(b.id)) continue;
       if (AGED_HOUSING_IDS.has(String(b.id))) continue;
+      const frontage = districtFacadeCharacter(b);
+      if (frontage) {
+        // Replace painted-looking continuous ribbons on these walls, using the
+        // same existing glass batch. Only two triangles per outward-facing bay.
+        const pos:number[]=[],normal:number[]=[],uv:number[]=[],index:number[]=[];
+        const halfH=frontage.id==='blloku'?.85:.64;
+        for (const edge of facadeEdges(b.p)) {
+          if (edge.length < 6 || edge.length > 120) continue;
+          const {columns,glassWidth} = windowBayDimensions(edge.length, frontage);
+          const halfW=glassWidth/2;
+          for (let y = 4; y < b.h - 1; y += 3.3) for (let j = 0; j < columns; j++) {
+            const u=(j+.5)*edge.length/columns;
+            const x=edge.a[0]+edge.ux*u+edge.nx*.047,z=edge.a[1]+edge.uz*u+edge.nz*.047;
+            const i=pos.length/3,dx=edge.nz*halfW,dz=-edge.nx*halfW;
+            pos.push(x-dx,y+halfH,z-dz,x-dx,y-halfH,z-dz,x+dx,y+halfH,z+dz,x+dx,y-halfH,z+dz);
+            for(let k=0;k<4;k++)normal.push(edge.nx,0,edge.nz);
+            uv.push(0,1,0,0,1,1,1,0);index.push(i,i+1,i+2,i+1,i+3,i+2);
+          }
+        }
+        if(index.length){
+          const g=new THREE.BufferGeometry().setIndex(index)
+            .setAttribute('position',new THREE.Float32BufferAttribute(pos,3))
+            .setAttribute('normal',new THREE.Float32BufferAttribute(normal,3))
+            .setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+          (dedicated?buckets.get(key)!.windows:windowGeos).push(g);
+        }
+        continue;
+      }
       // Window ribbons follow actual facades; geometry is merged, not thousands of draw calls.
       for (let i = 0; i < b.p.length; i++) {
         const a = b.p[i],
@@ -418,11 +450,11 @@ export class CityRenderer {
         const mesh = this.merged(geos, material, bucket.group);
         if (mesh) mesh.castShadow = true;
       });
-      this.merged(bucket.windows,this.material(0x506971,{metalness:.45,roughness:.27}),bucket.group);
+      this.merged(bucket.windows,this.material(0x506971,URBAN_GLAZING),bucket.group);
     }
     this.merged(
       windowGeos,
-      this.material(0x506971, { metalness: 0.45, roughness: 0.27 }),
+      this.material(0x506971, URBAN_GLAZING),
     );
     this.treePoints = MAPPED_TREES.filter(t=>!MATURE_TREE_IDS.has(t.id));
   }

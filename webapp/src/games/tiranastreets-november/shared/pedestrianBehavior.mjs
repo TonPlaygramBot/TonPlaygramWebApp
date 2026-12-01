@@ -71,12 +71,22 @@ export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors
   ({goal,speed}=crowdSteering(n,goal,speed,neighbors));
   const dx=goal.x-n.x,dz=goal.z-n.z,len=Math.hypot(dx,dz)||1;
   const velocity={x:dx/len*speed,z:dz/len*speed},horizon=Math.min(1.8,len/Math.max(.01,speed));
+  let glance;
   for(const c of nearVehicles){
     // Parked bodies are included in the navigation clearance below; waiting
     // forever for an empty car to move used to strand citizens on the kerb.
     if(parkedVehicleObstacle(c))continue;
     if(sweptVehicleConflict(c,n,velocity,(c.w||1.9)/2+.6,(c.d||(c.model==='tirana-bus'?18:4.5))/2+.8,horizon)){
-      speed=0;n.behavior='yield';break;
+      speed=0;n.behavior='yield';
+      const carDistance=Math.hypot(c.x-n.x,c.z-n.z);
+      if(!panic&&n.kind==='civilian'&&n.motion!=='cycle'&&carDistance>2.5&&carDistance<24){
+        // Readable curbside look without changing path or hands/animation.
+        const walkingYaw=Math.atan2(n.x-goal.x,n.z-goal.z);
+        const delta=Math.atan2(n.x-c.x,n.z-c.z)-walkingYaw;
+        const turn=Math.atan2(Math.sin(delta),Math.cos(delta));
+        glance=walkingYaw+Math.max(-.65,Math.min(.65,turn));
+      }
+      break;
     }
   }
   if(!panic&&n.kind==='civilian'&&n.motion!=='cycle'){
@@ -88,5 +98,5 @@ export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors
       }else if(last!==undefined)crossingConflictAt.delete(n);
     }
   }
-  return {goal,speed,anim:speed===0?'idle':n.motion==='cycle'?'ride':panic?'run':'walk'};
+  return {goal,speed,glance,anim:speed===0?'idle':n.motion==='cycle'?'ride':panic?'run':'walk'};
 }

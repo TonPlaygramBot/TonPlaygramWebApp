@@ -61,6 +61,14 @@ export class ReferenceFacades {
         for(const panel of market.roof)quad(MARKET_GLAZING,panel);
         for(const [c,tile] of market.floor)quad(c,tile);
         for(const [c,p,size,yaw] of market.boxes)box(c,...p,...size,yaw);
+        const fruit=new T.IcosahedronGeometry(1,0);
+        // Smooth the tiny fruit while retaining the existing 20 triangles.
+        const fruitPosition=fruit.getAttribute('position'),fruitNormal=fruit.getAttribute('normal');
+        for(let i=0;i<fruitPosition.count;i++)
+          fruitNormal.setXYZ(i,fruitPosition.getX(i),fruitPosition.getY(i),fruitPosition.getZ(i));
+        try{
+          for(const [c,p,radii] of market.produce)add(c,fruit.clone().scale(...radii).translate(...p));
+        }finally{fruit.dispose();}
         for(const [a,b,w] of market.beams){
           const from=new T.Vector3(...a),to=new T.Vector3(...b),delta=to.clone().sub(from);
           const rotation=new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),delta.clone().normalize());
@@ -249,9 +257,11 @@ export class ReferenceFacades {
         if(color===MARKET_GLAZING){
           // Separate material from generic facade glazing: double-sided panes
           // also read from the real market's sheltered ground-level aisle.
-          material.side=T.DoubleSide;material.roughness=.25;material.metalness=.41;
+          material.side=T.DoubleSide;
+          material.forceSinglePass=true;material.transparent=true;material.opacity=.61;
+          material.depthWrite=false;material.roughness=.42;material.metalness=.04;
         }else if(glass)material.userData.environmentWindow=true;
-        const mesh=new T.Mesh(geometry,material);mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);
+        const mesh=new T.Mesh(geometry,material);mesh.castShadow=color!==MARKET_GLAZING;mesh.receiveShadow=true;group.add(mesh);
       }
       if(profile.style==='parliament'){
         const front=edges.filter(e=>e.length>4).sort((a,b)=>-b.nx*2+Math.log(b.length)+a.nx*2-Math.log(a.length))[0];
