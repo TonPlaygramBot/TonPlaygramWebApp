@@ -33,3 +33,20 @@ export function parkingBays(feature,blocked=()=>false){
  }
  return result;
 }
+
+/** Rank facades by the closest point on each wall, not by its endpoint.
+ * Evaluate the footprint once per refresh, independent of sort comparisons. */
+export function nearestFacadeBuildings(buildings,viewer,radius,limit){
+ const radiusSquared=radius*radius,ranks=[];
+ for(const building of buildings){
+  const ring=building.p;let best=Infinity;
+  for(let i=0;i<ring.length;i++){
+   const a=ring[i],b=ring[(i+1)%ring.length];
+   const dx=b[0]-a[0],dz=b[1]-a[1],x=viewer.x-a[0],z=viewer.z-a[1];
+   const t=Math.max(0,Math.min(1,(x*dx+z*dz)/(dx*dx+dz*dz||1)));
+   best=Math.min(best,(x-t*dx)**2+(z-t*dz)**2);
+  }
+  if(best<radiusSquared)ranks.push({building,best});
+ }
+ return ranks.sort((a,b)=>a.best-b.best).slice(0,limit).map(({building})=>building);
+}

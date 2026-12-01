@@ -5,3 +5,5 @@ export function spatialIndex(items:any[],bounds:(item:any)=>number[],size?:numbe
 export function bounds(p:number[][]):number[];
 export function hash(id:string):number;
 export function parkingBays(feature:any,blocked?:(x:number,z:number)=>boolean):any[];
+
+export function nearestFacadeBuildings<T extends {p:number[][]}>(buildings:T[],viewer:{x:number;z:number},radius:number,limit:number):T[];
