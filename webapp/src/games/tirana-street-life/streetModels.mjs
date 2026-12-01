@@ -1,6 +1,67 @@
 /** Original, metre-sized street furniture. Category styling is approximate;
  * source names/positions do not imply a surveyed shopfront or brand logo. */
 const C={metal:0x333c3d,light:0xd7d8ce,wood:0x805634,glass:0x688186,stone:0xb8b5a8,red:0x852f33};
+
+// Original fixtures, not claims about any one tenant. Keep additions inside the
+// existing storefront insert, including when viewed from the race corridor.
+function commercialDetails(site,use,box){
+ const w=site.width;
+ let hash=2166136261;
+ for(const ch of String(site.id||site.name))hash=Math.imul(hash^ch.codePointAt(0),16777619);
+ const variant=(hash>>>0)%3;
+ const trim=[0x8e857b,0x66706f,0x7a7467][variant];
+ const windowWidth=w*.49,windowX=-w*.17;
+ const shelf=(x,y,width,color=0x68645a)=>box(color,x,y,.199,width,.055,.15);
+ if(['cafe','restaurant','bar','pub','fast_food','ice_cream','food_court'].includes(use)){
+  // Service-counter frontage with inboard trim and a small, unlettered menu.
+  shelf(windowX,.94,windowWidth,0x674f40);
+  box(0x826451,windowX,.65,.205,windowWidth,.46,.083);
+  for(let i=0;i<5;i++)box(0x4e4338,windowX+windowWidth*.18*(i-2),.65,.25,.017,.39,.014);
+  box(0x3b3931,-w*.34,1.94,.247,w*.17,.47,.031);
+  for(let i=0;i<3;i++)box(0xcec4a4,-w*.34,2.07-i*.1,.268,w*.123,.019,.008);
+  box(trim,0,2.7,.311,w-.11,.10,.15);
+ }else if(['bakery','pastry','confectionery','cheese','dairy','deli'].includes(use)){
+  for(const y of [.73,1.01,1.29]){
+   shelf(windowX,y,windowWidth,0x826347);
+   for(let i=0;i<3;i++)box([0xbba06d,0xa87a50,0xd4b581][(i+variant)%3],windowX+(i-1)*windowWidth*.29,y+.091,.205,windowWidth*.19,.123,.085);
+  }
+ }else if(['supermarket','convenience','greengrocer','grocery','marketplace'].includes(use)){
+  // Low color-coded crates set behind the glass, clear of the entrance.
+  for(const side of [-1,1])for(let i=0;i<2;i++){
+   const x=side*w*.34,y=.35+i*.27;
+   box(0x83694b,x,y,.185,w*.18,.22,.13);
+   box(i?0x687b49:0xa27745,x,y+.10,.206,w*.15,.075,.10);
+  }
+ }else if(['phone','mobile_phone','telecommunication','office_telecommunication','electronics','computer','photo','camera','appliance','optician'].includes(use)){
+  for(const y of [.76,1.18]){
+   shelf(windowX,y,windowWidth,0x878c88);
+   for(let i=0;i<3;i++){
+    const x=windowX+windowWidth*.29*(i-1);
+    box(0x313b41,x,y+.092,.203,.107,.171,.031);
+    box([0xb6cec4,0x7896a6,0xd8d5b3][(i+variant)%3],x,y+.105,.221,.078,.102,.006);
+   }
+  }
+ }else if(['pharmacy','chemist','clinic','dentist','doctors','office_government','townhall','bank','office_it','office_notary','office_lawyer','post_office'].includes(use)){
+  for(const y of [.78,.87,.96])box(0xa9b6ae,windowX,y,.282,windowWidth,.023,.012);
+  box(trim,w*.39,1.45,.298,.09,.28,.035);
+ }else if(['car_parts','car_repair','car_rental','motorcycle','motorcycle_repair','tyres','hardware','craft_electronics_repair','shoe_repair','craft_shoemaker','copyshop'].includes(use)){
+  // Rolled-up shutter cassette. Nothing is marked closed or blocks the door.
+  box(0x474b4b,0,2.58,.281,w-.18,.22,.124);
+  for(const x of [-w*.45,w*.45])box(0x646a67,x,1.32,.288,.061,2.25,.065);
+  for(let i=0;i<3;i++)box(trim,0,2.53+i*.047,.348,w-.39,.012,.011);
+ }else{
+  box(trim,0,2.61,.274,w-.24,.126,.096);
+  for(const y of [.67,1.08])shelf(windowX,y,windowWidth,0x696053);
+  for(let i=0;i<4;i++){
+   const y=.78+(i%2)*.41,x=windowX+((i%2)*2-1)*w*.11;
+   box([0x6f7875,0xa69277,0x4f5c64][(i+variant)%3],x,y,.207,w*.105,.20,.066);
+  }
+ }
+ // Stone threshold and seal give the insert depth where it meets paving.
+ box(trim,0,.057,.164,w-.075,.087,.30);
+ for(const x of [-w/2+.065,w/2-.065])box(trim,x,1.48,.286,.10,2.81,.093);
+}
+
 export function buildStreetModel(site,type){
  const parts=[],signs=[];
  const box=(color,x,y,z,w,h,d)=>parts.push({shape:color===C.glass?'glass':'box',color,p:[x,y,z],s:[w,h,d]});
@@ -77,6 +138,10 @@ export function buildStreetModel(site,type){
   box(C.metal,0,1.13,.13,w-.15,.083,.20);
   box(0x45605b,0,h-.18,.112,w,.34,.12);
   sign(site.name,0,h-.18,.175,w-.11,.29,'#38534c','#f3eedb');
+  // Counter trim, shallow menu panel and register behind the window.
+  box(C.light,0,1.205,.131,w-.21,.03,.13);
+  box(0x494439,w*.32,1.51,.115,w*.21,.39,.019);
+  box(0x303535,-w*.21,1.226,.135,.22,.17,.12);
  }else if(type==='storefront'&&site.kind==='car_wash'&&Number.isFinite(site.hostHeight)){
   // A named, footprint-matched wash receives a shallow portal frame, not
   // a shop window or a new building in its driveway.
@@ -87,6 +152,9 @@ export function buildStreetModel(site,type){
   sign(site.name,0,h-.28,.255,w-.11,.37,'#294b50','#f2f3eb');
   Object.assign(signs.at(-1),{caption:'LAVAZH',frontage:true,plain:true});
   box(0xe7dbb4,0,h-.52,.13,w-.42,.035,.055);
+  // Narrow drain cover inset below the portal, not a new wash floor.
+  box(0x3f4948,0,.023,.131,w-.4,.023,.16);
+  for(let i=0;i<7;i++)box(0x717b77,(i-3)*w/8,.039,.131,.025,.012,.123);
  }else if(type==='storefront'||type==='store-detail'){
   const w=site.width,food=['cafe','restaurant','bar','pub','fast_food'].includes(site.kind),mulliri=/mulliri/i.test(site.name),sophie=/sophie/i.test(site.name);
   const use=site.shop||site.kind;
@@ -112,7 +180,7 @@ export function buildStreetModel(site,type){
     if(centerDoor)box(frame,side*(w+doorW)*.25,medical?.78:.49,.288,(w-doorW)*.5-.12,.043,.018);
   }
   if(!centerDoor)box(frame,-w*.17,1.08,.286,w*.55-.10,.03,.012);
-  for(let j=0;j<3;j++){box(C.wood,-w*.32+j*w*.18,.65,.145,w*.13,.06,.15);box(j%2?0xcbb58c:0x597064,-w*.32+j*w*.18,.85,.145,w*.08,.3,.12);}
+  if(!site.shallowMount)for(let j=0;j<3;j++){box(C.wood,-w*.32+j*w*.18,.65,.145,w*.13,.06,.15);box(j%2?0xcbb58c:0x597064,-w*.32+j*w*.18,.85,.145,w*.08,.3,.12);}
   box(0xffe1b0,0,2.72,.17,w-.22,.045,.08);
   box(accent,0,3.21,.11,w+.05,.48,.2);
   sign(site.name,0,3.21,.218,w-.15,.36,mulliri?'#45372f':sophie?'#ded7c7':food?'#303d36':'#536061',mulliri?'#f26558':sophie?'#333735':'#fff6dd');
@@ -148,7 +216,7 @@ export function buildStreetModel(site,type){
    parts.push({shape:'box',color:accent,p:[0,2.78,.65],s:[w-.06,.075,1.05],pitch:.12});
    box(accent,0,2.69,1.15,w-.06,.18,.045);
    for(const x of [-w*.43,w*.43])box(C.metal,x,2.76,.61,.035,.035,1.05);
-  }else{
+  }else if(!site.shallowMount){
    // Stock silhouettes behind the display glass, never invented shop copy.
    for(let i=0;i<4;i++)box(i%2?C.wood:C.light,-w*.39+i*w*.11,.6+(i%2)*.13,.105,w*.07,.38+(i%2)*.25,.06);
   }
@@ -160,6 +228,7 @@ export function buildStreetModel(site,type){
    }
   }
   if(site.shallowMount){
+   if(type==='storefront'&&Number.isFinite(w)&&w>=2.1)commercialDetails(site,use,box);
    // Wide rollout uses shallow inserts rather than pretending to know the
    // footprint of a real awning or blocking already narrow walking routes.
    for(const part of parts){part.p[2]*=.62;part.s[2]*=.62;}

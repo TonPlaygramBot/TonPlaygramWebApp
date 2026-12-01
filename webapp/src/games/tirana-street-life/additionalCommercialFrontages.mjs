@@ -18,16 +18,66 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
   "license": "ODbL-1.0",
   "existingMappedIds": 2579,
   "totals": {
-    "source": 6306,
-    "named": 4883,
-    "existing": 2226,
-    "mounted": 730,
-    "noHost": 973,
-    "noFrontage": 931,
-    "duplicate": 23
+    "source": 7012,
+    "named": 5510,
+    "existing": 2256,
+    "mounted": 989,
+    "noHost": 894,
+    "noFrontage": 1346,
+    "duplicate": 25
   },
-  "coveredGridCells": 66,
+  "recovery": {
+    "addedCategories": 186,
+    "recoveredExistingCategories": 73,
+    "adjacentMount": 80
+  },
+  "coveredGridCells": 73,
   "coverage": {
+    "antiques": {
+      "source": 3,
+      "named": 1,
+      "existing": 0,
+      "mounted": 0,
+      "noHost": 0,
+      "noFrontage": 1,
+      "duplicate": 0
+    },
+    "appliance": {
+      "source": 18,
+      "named": 18,
+      "existing": 0,
+      "mounted": 3,
+      "noHost": 1,
+      "noFrontage": 14,
+      "duplicate": 0
+    },
+    "art": {
+      "source": 2,
+      "named": 2,
+      "existing": 0,
+      "mounted": 1,
+      "noHost": 0,
+      "noFrontage": 1,
+      "duplicate": 0
+    },
+    "arts_centre": {
+      "source": 6,
+      "named": 6,
+      "existing": 0,
+      "mounted": 1,
+      "noHost": 3,
+      "noFrontage": 2,
+      "duplicate": 0
+    },
+    "baby_goods": {
+      "source": 7,
+      "named": 7,
+      "existing": 1,
+      "mounted": 2,
+      "noHost": 1,
+      "noFrontage": 3,
+      "duplicate": 0
+    },
     "bag": {
       "source": 6,
       "named": 3,
@@ -42,8 +92,8 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "named": 284,
       "existing": 219,
       "mounted": 9,
-      "noHost": 50,
-      "noFrontage": 6,
+      "noHost": 47,
+      "noFrontage": 9,
       "duplicate": 0
     },
     "bank": {
@@ -59,18 +109,18 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "source": 386,
       "named": 338,
       "existing": 176,
-      "mounted": 35,
-      "noHost": 111,
-      "noFrontage": 16,
+      "mounted": 50,
+      "noHost": 83,
+      "noFrontage": 29,
       "duplicate": 0
     },
     "beauty": {
       "source": 84,
       "named": 75,
       "existing": 9,
-      "mounted": 19,
-      "noHost": 15,
-      "noFrontage": 32,
+      "mounted": 21,
+      "noHost": 10,
+      "noFrontage": 35,
       "duplicate": 0
     },
     "beverages": {
@@ -87,8 +137,17 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "named": 29,
       "existing": 2,
       "mounted": 7,
-      "noHost": 8,
-      "noFrontage": 12,
+      "noHost": 6,
+      "noFrontage": 14,
+      "duplicate": 0
+    },
+    "bicycle_rental": {
+      "source": 2,
+      "named": 1,
+      "existing": 0,
+      "mounted": 0,
+      "noHost": 1,
+      "noFrontage": 0,
       "duplicate": 0
     },
     "books": {
@@ -104,17 +163,17 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "source": 78,
       "named": 46,
       "existing": 0,
-      "mounted": 21,
-      "noHost": 11,
-      "noFrontage": 14,
+      "mounted": 24,
+      "noHost": 7,
+      "noFrontage": 15,
       "duplicate": 0
     },
     "butcher": {
       "source": 114,
       "named": 43,
       "existing": 31,
-      "mounted": 4,
-      "noHost": 7,
+      "mounted": 5,
+      "noHost": 6,
       "noFrontage": 1,
       "duplicate": 0
     },
@@ -122,9 +181,18 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "source": 620,
       "named": 491,
       "existing": 275,
-      "mounted": 59,
-      "noHost": 131,
-      "noFrontage": 26,
+      "mounted": 70,
+      "noHost": 107,
+      "noFrontage": 39,
+      "duplicate": 0
+    },
+    "camera": {
+      "source": 2,
+      "named": 2,
+      "existing": 1,
+      "mounted": 1,
+      "noHost": 0,
+      "noFrontage": 0,
       "duplicate": 0
     },
     "car": {
@@ -136,13 +204,31 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "noFrontage": 13,
       "duplicate": 0
     },
+    "car_parts": {
+      "source": 33,
+      "named": 29,
+      "existing": 0,
+      "mounted": 4,
+      "noHost": 2,
+      "noFrontage": 23,
+      "duplicate": 0
+    },
+    "car_rental": {
+      "source": 30,
+      "named": 25,
+      "existing": 0,
+      "mounted": 9,
+      "noHost": 5,
+      "noFrontage": 11,
+      "duplicate": 0
+    },
     "car_repair": {
       "source": 99,
       "named": 61,
       "existing": 0,
       "mounted": 8,
-      "noHost": 19,
-      "noFrontage": 34,
+      "noHost": 18,
+      "noFrontage": 35,
       "duplicate": 0
     },
     "car_wash": {
@@ -163,6 +249,15 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "noFrontage": 3,
       "duplicate": 0
     },
+    "chemist": {
+      "source": 39,
+      "named": 36,
+      "existing": 5,
+      "mounted": 11,
+      "noHost": 4,
+      "noFrontage": 16,
+      "duplicate": 0
+    },
     "cinema": {
       "source": 1,
       "named": 1,
@@ -176,8 +271,8 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "source": 81,
       "named": 80,
       "existing": 53,
-      "mounted": 3,
-      "noHost": 3,
+      "mounted": 4,
+      "noHost": 2,
       "noFrontage": 21,
       "duplicate": 0
     },
@@ -185,9 +280,9 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "source": 262,
       "named": 205,
       "existing": 29,
-      "mounted": 65,
-      "noHost": 37,
-      "noFrontage": 74,
+      "mounted": 68,
+      "noHost": 29,
+      "noFrontage": 79,
       "duplicate": 0
     },
     "coffee": {
@@ -195,17 +290,26 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "named": 10,
       "existing": 1,
       "mounted": 1,
+      "noHost": 1,
+      "noFrontage": 6,
+      "duplicate": 1
+    },
+    "community_centre": {
+      "source": 13,
+      "named": 13,
+      "existing": 0,
+      "mounted": 3,
       "noHost": 3,
-      "noFrontage": 5,
+      "noFrontage": 7,
       "duplicate": 0
     },
     "computer": {
       "source": 26,
       "named": 24,
       "existing": 1,
-      "mounted": 7,
-      "noHost": 4,
-      "noFrontage": 12,
+      "mounted": 8,
+      "noHost": 2,
+      "noFrontage": 13,
       "duplicate": 0
     },
     "confectionery": {
@@ -221,9 +325,9 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "source": 192,
       "named": 108,
       "existing": 75,
-      "mounted": 7,
-      "noHost": 20,
-      "noFrontage": 6,
+      "mounted": 9,
+      "noHost": 15,
+      "noFrontage": 9,
       "duplicate": 0
     },
     "copyshop": {
@@ -244,6 +348,96 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "noFrontage": 7,
       "duplicate": 0
     },
+    "coworking_space": {
+      "source": 1,
+      "named": 1,
+      "existing": 0,
+      "mounted": 1,
+      "noHost": 0,
+      "noFrontage": 0,
+      "duplicate": 0
+    },
+    "craft_carpenter": {
+      "source": 4,
+      "named": 1,
+      "existing": 0,
+      "mounted": 0,
+      "noHost": 0,
+      "noFrontage": 1,
+      "duplicate": 0
+    },
+    "craft_electronics_repair": {
+      "source": 7,
+      "named": 4,
+      "existing": 0,
+      "mounted": 4,
+      "noHost": 0,
+      "noFrontage": 0,
+      "duplicate": 0
+    },
+    "craft_key_cutter": {
+      "source": 3,
+      "named": 1,
+      "existing": 0,
+      "mounted": 0,
+      "noHost": 0,
+      "noFrontage": 1,
+      "duplicate": 0
+    },
+    "craft_photographer": {
+      "source": 3,
+      "named": 3,
+      "existing": 0,
+      "mounted": 0,
+      "noHost": 1,
+      "noFrontage": 2,
+      "duplicate": 0
+    },
+    "craft_shoemaker": {
+      "source": 4,
+      "named": 3,
+      "existing": 0,
+      "mounted": 1,
+      "noHost": 1,
+      "noFrontage": 1,
+      "duplicate": 0
+    },
+    "craft_signmaker": {
+      "source": 3,
+      "named": 3,
+      "existing": 0,
+      "mounted": 0,
+      "noHost": 0,
+      "noFrontage": 3,
+      "duplicate": 0
+    },
+    "craft_tailor": {
+      "source": 7,
+      "named": 1,
+      "existing": 0,
+      "mounted": 0,
+      "noHost": 1,
+      "noFrontage": 0,
+      "duplicate": 0
+    },
+    "craft_watchmaker": {
+      "source": 1,
+      "named": 1,
+      "existing": 0,
+      "mounted": 1,
+      "noHost": 0,
+      "noFrontage": 0,
+      "duplicate": 0
+    },
+    "dairy": {
+      "source": 10,
+      "named": 7,
+      "existing": 2,
+      "mounted": 2,
+      "noHost": 1,
+      "noFrontage": 2,
+      "duplicate": 0
+    },
     "deli": {
       "source": 5,
       "named": 5,
@@ -257,9 +451,9 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "source": 94,
       "named": 79,
       "existing": 0,
-      "mounted": 24,
-      "noHost": 15,
-      "noFrontage": 40,
+      "mounted": 25,
+      "noHost": 10,
+      "noFrontage": 44,
       "duplicate": 0
     },
     "department_store": {
@@ -289,6 +483,15 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "noFrontage": 8,
       "duplicate": 0
     },
+    "driving_school": {
+      "source": 31,
+      "named": 30,
+      "existing": 0,
+      "mounted": 8,
+      "noHost": 4,
+      "noFrontage": 18,
+      "duplicate": 0
+    },
     "dry_cleaning": {
       "source": 25,
       "named": 14,
@@ -298,40 +501,94 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "noFrontage": 8,
       "duplicate": 0
     },
+    "electrical": {
+      "source": 16,
+      "named": 13,
+      "existing": 1,
+      "mounted": 3,
+      "noHost": 3,
+      "noFrontage": 6,
+      "duplicate": 0
+    },
     "electronics": {
       "source": 55,
       "named": 51,
       "existing": 1,
-      "mounted": 9,
-      "noHost": 8,
+      "mounted": 10,
+      "noHost": 7,
       "noFrontage": 33,
+      "duplicate": 0
+    },
+    "fashion_accessories": {
+      "source": 9,
+      "named": 8,
+      "existing": 0,
+      "mounted": 3,
+      "noHost": 1,
+      "noFrontage": 4,
       "duplicate": 0
     },
     "fast_food": {
       "source": 171,
       "named": 142,
       "existing": 86,
-      "mounted": 12,
-      "noHost": 32,
-      "noFrontage": 11,
+      "mounted": 15,
+      "noHost": 25,
+      "noFrontage": 15,
       "duplicate": 1
+    },
+    "fitness_centre": {
+      "source": 28,
+      "named": 24,
+      "existing": 0,
+      "mounted": 10,
+      "noHost": 3,
+      "noFrontage": 11,
+      "duplicate": 0
+    },
+    "flooring": {
+      "source": 3,
+      "named": 3,
+      "existing": 0,
+      "mounted": 0,
+      "noHost": 1,
+      "noFrontage": 2,
+      "duplicate": 0
     },
     "florist": {
       "source": 44,
       "named": 32,
       "existing": 4,
       "mounted": 11,
-      "noHost": 3,
-      "noFrontage": 13,
+      "noHost": 2,
+      "noFrontage": 14,
       "duplicate": 1
+    },
+    "food_court": {
+      "source": 1,
+      "named": 1,
+      "existing": 0,
+      "mounted": 1,
+      "noHost": 0,
+      "noFrontage": 0,
+      "duplicate": 0
     },
     "furniture": {
       "source": 50,
       "named": 33,
       "existing": 5,
       "mounted": 2,
-      "noHost": 6,
-      "noFrontage": 20,
+      "noHost": 4,
+      "noFrontage": 22,
+      "duplicate": 0
+    },
+    "garden_centre": {
+      "source": 5,
+      "named": 4,
+      "existing": 0,
+      "mounted": 0,
+      "noHost": 3,
+      "noFrontage": 1,
       "duplicate": 0
     },
     "general": {
@@ -348,16 +605,25 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "named": 15,
       "existing": 6,
       "mounted": 3,
-      "noHost": 3,
-      "noFrontage": 3,
+      "noHost": 2,
+      "noFrontage": 4,
       "duplicate": 0
     },
     "greengrocer": {
       "source": 64,
       "named": 15,
       "existing": 10,
-      "mounted": 0,
-      "noHost": 5,
+      "mounted": 1,
+      "noHost": 3,
+      "noFrontage": 1,
+      "duplicate": 0
+    },
+    "grocery": {
+      "source": 4,
+      "named": 2,
+      "existing": 0,
+      "mounted": 2,
+      "noHost": 0,
       "noFrontage": 0,
       "duplicate": 0
     },
@@ -365,18 +631,18 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "source": 22,
       "named": 19,
       "existing": 0,
-      "mounted": 7,
-      "noHost": 8,
-      "noFrontage": 4,
+      "mounted": 8,
+      "noHost": 5,
+      "noFrontage": 6,
       "duplicate": 0
     },
     "hairdresser": {
       "source": 191,
       "named": 123,
       "existing": 85,
-      "mounted": 8,
-      "noHost": 23,
-      "noFrontage": 7,
+      "mounted": 10,
+      "noHost": 15,
+      "noFrontage": 13,
       "duplicate": 0
     },
     "hardware": {
@@ -392,8 +658,8 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "source": 40,
       "named": 37,
       "existing": 0,
-      "mounted": 9,
-      "noHost": 12,
+      "mounted": 10,
+      "noHost": 11,
       "noFrontage": 16,
       "duplicate": 0
     },
@@ -401,9 +667,18 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "source": 242,
       "named": 237,
       "existing": 206,
-      "mounted": 0,
-      "noHost": 29,
-      "noFrontage": 2,
+      "mounted": 2,
+      "noHost": 25,
+      "noFrontage": 4,
+      "duplicate": 0
+    },
+    "houseware": {
+      "source": 17,
+      "named": 12,
+      "existing": 1,
+      "mounted": 3,
+      "noHost": 1,
+      "noFrontage": 7,
       "duplicate": 0
     },
     "ice_cream": {
@@ -415,12 +690,21 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "noFrontage": 4,
       "duplicate": 0
     },
+    "interior_decoration": {
+      "source": 9,
+      "named": 9,
+      "existing": 2,
+      "mounted": 1,
+      "noHost": 2,
+      "noFrontage": 4,
+      "duplicate": 0
+    },
     "jewelry": {
       "source": 51,
       "named": 42,
       "existing": 11,
-      "mounted": 14,
-      "noHost": 3,
+      "mounted": 15,
+      "noHost": 2,
       "noFrontage": 14,
       "duplicate": 0
     },
@@ -430,6 +714,15 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "existing": 0,
       "mounted": 1,
       "noHost": 13,
+      "noFrontage": 1,
+      "duplicate": 0
+    },
+    "language_school": {
+      "source": 5,
+      "named": 5,
+      "existing": 0,
+      "mounted": 2,
+      "noHost": 2,
       "noFrontage": 1,
       "duplicate": 0
     },
@@ -455,8 +748,8 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "source": 13,
       "named": 13,
       "existing": 0,
-      "mounted": 0,
-      "noHost": 7,
+      "mounted": 1,
+      "noHost": 6,
       "noFrontage": 6,
       "duplicate": 0
     },
@@ -469,13 +762,76 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "noFrontage": 5,
       "duplicate": 0
     },
+    "medical_supply": {
+      "source": 1,
+      "named": 1,
+      "existing": 0,
+      "mounted": 1,
+      "noHost": 0,
+      "noFrontage": 0,
+      "duplicate": 0
+    },
     "mobile_phone": {
       "source": 121,
       "named": 100,
       "existing": 14,
       "mounted": 32,
-      "noHost": 14,
-      "noFrontage": 40,
+      "noHost": 9,
+      "noFrontage": 45,
+      "duplicate": 0
+    },
+    "money_transfer": {
+      "source": 27,
+      "named": 27,
+      "existing": 0,
+      "mounted": 13,
+      "noHost": 3,
+      "noFrontage": 11,
+      "duplicate": 0
+    },
+    "motorcycle": {
+      "source": 10,
+      "named": 9,
+      "existing": 0,
+      "mounted": 1,
+      "noHost": 1,
+      "noFrontage": 7,
+      "duplicate": 0
+    },
+    "motorcycle_rental": {
+      "source": 1,
+      "named": 1,
+      "existing": 0,
+      "mounted": 1,
+      "noHost": 0,
+      "noFrontage": 0,
+      "duplicate": 0
+    },
+    "motorcycle_repair": {
+      "source": 4,
+      "named": 4,
+      "existing": 0,
+      "mounted": 1,
+      "noHost": 2,
+      "noFrontage": 1,
+      "duplicate": 0
+    },
+    "music_school": {
+      "source": 2,
+      "named": 1,
+      "existing": 0,
+      "mounted": 0,
+      "noHost": 0,
+      "noFrontage": 1,
+      "duplicate": 0
+    },
+    "musical_instrument": {
+      "source": 3,
+      "named": 3,
+      "existing": 2,
+      "mounted": 0,
+      "noHost": 0,
+      "noFrontage": 1,
       "duplicate": 0
     },
     "newsagent": {
@@ -487,13 +843,49 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "noFrontage": 0,
       "duplicate": 0
     },
+    "office_accountant": {
+      "source": 5,
+      "named": 5,
+      "existing": 0,
+      "mounted": 1,
+      "noHost": 4,
+      "noFrontage": 0,
+      "duplicate": 0
+    },
+    "office_company": {
+      "source": 65,
+      "named": 64,
+      "existing": 0,
+      "mounted": 15,
+      "noHost": 12,
+      "noFrontage": 37,
+      "duplicate": 0
+    },
+    "office_courier": {
+      "source": 1,
+      "named": 1,
+      "existing": 0,
+      "mounted": 1,
+      "noHost": 0,
+      "noFrontage": 0,
+      "duplicate": 0
+    },
+    "office_energy_supplier": {
+      "source": 21,
+      "named": 21,
+      "existing": 0,
+      "mounted": 7,
+      "noHost": 2,
+      "noFrontage": 12,
+      "duplicate": 0
+    },
     "office_estate_agent": {
       "source": 41,
       "named": 37,
       "existing": 0,
       "mounted": 21,
-      "noHost": 5,
-      "noFrontage": 11,
+      "noHost": 4,
+      "noFrontage": 12,
       "duplicate": 0
     },
     "office_government": {
@@ -505,12 +897,57 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "noFrontage": 96,
       "duplicate": 15
     },
+    "office_graphic_design": {
+      "source": 3,
+      "named": 3,
+      "existing": 0,
+      "mounted": 1,
+      "noHost": 0,
+      "noFrontage": 2,
+      "duplicate": 0
+    },
     "office_insurance": {
       "source": 12,
       "named": 11,
       "existing": 0,
       "mounted": 4,
       "noHost": 1,
+      "noFrontage": 6,
+      "duplicate": 0
+    },
+    "office_it": {
+      "source": 7,
+      "named": 7,
+      "existing": 0,
+      "mounted": 2,
+      "noHost": 0,
+      "noFrontage": 5,
+      "duplicate": 0
+    },
+    "office_lawyer": {
+      "source": 15,
+      "named": 13,
+      "existing": 0,
+      "mounted": 5,
+      "noHost": 3,
+      "noFrontage": 5,
+      "duplicate": 0
+    },
+    "office_logistics": {
+      "source": 3,
+      "named": 3,
+      "existing": 0,
+      "mounted": 0,
+      "noHost": 0,
+      "noFrontage": 3,
+      "duplicate": 0
+    },
+    "office_notary": {
+      "source": 18,
+      "named": 16,
+      "existing": 0,
+      "mounted": 10,
+      "noHost": 0,
       "noFrontage": 6,
       "duplicate": 0
     },
@@ -532,23 +969,50 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "noFrontage": 1,
       "duplicate": 0
     },
+    "office_water_utility": {
+      "source": 22,
+      "named": 22,
+      "existing": 0,
+      "mounted": 7,
+      "noHost": 2,
+      "noFrontage": 13,
+      "duplicate": 0
+    },
     "optician": {
       "source": 37,
       "named": 35,
       "existing": 8,
       "mounted": 7,
-      "noHost": 6,
-      "noFrontage": 14,
+      "noHost": 4,
+      "noFrontage": 16,
+      "duplicate": 0
+    },
+    "paint": {
+      "source": 12,
+      "named": 11,
+      "existing": 1,
+      "mounted": 1,
+      "noHost": 2,
+      "noFrontage": 7,
       "duplicate": 0
     },
     "pastry": {
       "source": 64,
       "named": 60,
       "existing": 6,
-      "mounted": 11,
-      "noHost": 15,
-      "noFrontage": 26,
+      "mounted": 12,
+      "noHost": 13,
+      "noFrontage": 27,
       "duplicate": 2
+    },
+    "perfumery": {
+      "source": 15,
+      "named": 15,
+      "existing": 4,
+      "mounted": 8,
+      "noHost": 0,
+      "noFrontage": 3,
+      "duplicate": 0
     },
     "pet": {
       "source": 11,
@@ -563,18 +1027,36 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "source": 299,
       "named": 185,
       "existing": 103,
-      "mounted": 26,
-      "noHost": 37,
-      "noFrontage": 18,
+      "mounted": 30,
+      "noHost": 30,
+      "noFrontage": 21,
       "duplicate": 1
+    },
+    "photo": {
+      "source": 23,
+      "named": 21,
+      "existing": 2,
+      "mounted": 9,
+      "noHost": 3,
+      "noFrontage": 7,
+      "duplicate": 0
     },
     "post_office": {
       "source": 62,
       "named": 61,
       "existing": 0,
-      "mounted": 22,
-      "noHost": 4,
+      "mounted": 23,
+      "noHost": 2,
       "noFrontage": 35,
+      "duplicate": 1
+    },
+    "pottery": {
+      "source": 1,
+      "named": 1,
+      "existing": 0,
+      "mounted": 0,
+      "noHost": 1,
+      "noFrontage": 0,
       "duplicate": 0
     },
     "pub": {
@@ -590,9 +1072,9 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "source": 517,
       "named": 474,
       "existing": 233,
-      "mounted": 58,
-      "noHost": 136,
-      "noFrontage": 46,
+      "mounted": 69,
+      "noHost": 113,
+      "noFrontage": 58,
       "duplicate": 1
     },
     "seafood": {
@@ -603,6 +1085,24 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "noHost": 12,
       "noFrontage": 9,
       "duplicate": 1
+    },
+    "second_hand": {
+      "source": 6,
+      "named": 4,
+      "existing": 0,
+      "mounted": 0,
+      "noHost": 3,
+      "noFrontage": 1,
+      "duplicate": 0
+    },
+    "shoe_repair": {
+      "source": 7,
+      "named": 3,
+      "existing": 0,
+      "mounted": 2,
+      "noHost": 0,
+      "noFrontage": 1,
+      "duplicate": 0
     },
     "shoes": {
       "source": 58,
@@ -622,6 +1122,24 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "noFrontage": 11,
       "duplicate": 0
     },
+    "sports_centre": {
+      "source": 22,
+      "named": 16,
+      "existing": 0,
+      "mounted": 1,
+      "noHost": 9,
+      "noFrontage": 6,
+      "duplicate": 0
+    },
+    "sports_hall": {
+      "source": 7,
+      "named": 2,
+      "existing": 0,
+      "mounted": 0,
+      "noHost": 0,
+      "noFrontage": 2,
+      "duplicate": 0
+    },
     "stationery": {
       "source": 30,
       "named": 15,
@@ -635,9 +1153,9 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "source": 389,
       "named": 355,
       "existing": 292,
-      "mounted": 30,
-      "noHost": 25,
-      "noFrontage": 8,
+      "mounted": 33,
+      "noHost": 19,
+      "noFrontage": 11,
       "duplicate": 0
     },
     "tailor": {
@@ -647,6 +1165,15 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "mounted": 1,
       "noHost": 3,
       "noFrontage": 3,
+      "duplicate": 0
+    },
+    "telecommunication": {
+      "source": 58,
+      "named": 58,
+      "existing": 5,
+      "mounted": 17,
+      "noHost": 6,
+      "noFrontage": 30,
       "duplicate": 0
     },
     "theatre": {
@@ -663,8 +1190,8 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "named": 28,
       "existing": 1,
       "mounted": 7,
-      "noHost": 8,
-      "noFrontage": 12,
+      "noHost": 6,
+      "noFrontage": 14,
       "duplicate": 0
     },
     "townhall": {
@@ -699,8 +1226,8 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "named": 13,
       "existing": 0,
       "mounted": 1,
-      "noHost": 5,
-      "noFrontage": 7,
+      "noHost": 2,
+      "noFrontage": 10,
       "duplicate": 0
     },
     "variety_store": {
@@ -708,8 +1235,8 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "named": 17,
       "existing": 0,
       "mounted": 7,
-      "noHost": 6,
-      "noFrontage": 4,
+      "noHost": 4,
+      "noFrontage": 6,
       "duplicate": 0
     },
     "veterinary": {
@@ -719,6 +1246,24 @@ export const COMMERCIAL_FRONTAGE_SOURCE={
       "mounted": 0,
       "noHost": 1,
       "noFrontage": 3,
+      "duplicate": 0
+    },
+    "video_games": {
+      "source": 14,
+      "named": 12,
+      "existing": 2,
+      "mounted": 5,
+      "noHost": 0,
+      "noFrontage": 5,
+      "duplicate": 0
+    },
+    "watches": {
+      "source": 7,
+      "named": 7,
+      "existing": 1,
+      "mounted": 0,
+      "noHost": 2,
+      "noFrontage": 4,
       "duplicate": 0
     }
   }

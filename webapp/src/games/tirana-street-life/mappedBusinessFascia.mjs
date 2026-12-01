@@ -19,7 +19,10 @@ const PALETTES={
  clinic:['#e4eae8','#29564e','KLINIKË'],
  exchange:['#2e4650','#f3e5bc','KËMBIM VALUTOR'],
  retail:['#473f3a','#f2e6ce','DYQAN'],
- services:['#384649','#f0ecdd','SHËRBIME']
+ services:['#384649','#f0ecdd','SHËRBIME'],
+ automotive:['#3c474b','#f0e9d9','AUTO'],
+ optical:['#405564','#eff2e5','OPTIKË'],
+ sport:['#344a43','#f7e9cc','SPORT']
 };
 const CATEGORIES=new Map(Object.entries({
  cafe:'cafe',coffee:'cafe',restaurant:'food',fast_food:'food',bar:'bar',pub:'bar',
@@ -33,7 +36,14 @@ const CATEGORIES=new Map(Object.entries({
  bureau_de_change:'exchange',office_telecommunication:'phone',
  clothes:'retail',shoes:'retail',florist:'retail',electronics:'retail',computer:'retail',jewelry:'retail',books:'retail',
  travel_agency:'services',office_travel_agent:'services',office_estate_agent:'services',office_insurance:'services',
- car_repair:'services',laundry:'services',dry_cleaning:'services',beauty:'services'
+ car_repair:'automotive',car_parts:'automotive',car_rental:'automotive',motorcycle:'automotive',motorcycle_repair:'automotive',
+ laundry:'services',dry_cleaning:'services',beauty:'services',chemist:'pharmacy',optician:'optical',
+ perfumery:'retail',houseware:'retail',video_games:'retail',fashion_accessories:'retail',baby_goods:'retail',
+ watches:'retail',paint:'retail',photo:'retail',appliance:'retail',electrical:'retail',
+ grocery:'market',dairy:'market',food_court:'food',money_transfer:'exchange',
+ fitness_centre:'sport',sports_centre:'sport',sports_hall:'sport',
+ craft_tailor:'services',craft_shoemaker:'services',craft_electronics_repair:'services',
+ office_lawyer:'services',office_notary:'services',driving_school:'services'
 }));
 export function mappedBusinessFascia(site,face){
  if(site.visualStyle||site.kind==='fuel-sign'||!face.text||face.caption) return null;
