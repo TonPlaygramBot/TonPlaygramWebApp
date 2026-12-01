@@ -1,28 +1,24 @@
-/** The user's supplied playable characters; assets are validated before selection. */
-export const PLAYER_CATALOG = Object.freeze([
-  { id:'tactical', label:'Tactical Soldier', author:'DanlyVostok',
-    uid:'850593a8c7114c188395ba1849a66eb9',
-    source:'https://sketchfab.com/3d-models/850593a8c7114c188395ba1849a66eb9',
-    licence:'CC BY 4.0', licenceUrl:'https://creativecommons.org/licenses/by/4.0/' },
-  { id:'polish', label:'Polish Soldier', author:'buh',
-    uid:'fb96a663fc4a4246a57ca85de3228c00',
-    source:'https://sketchfab.com/3d-models/fb96a663fc4a4246a57ca85de3228c00',
-    licence:'CC BY 4.0', licenceUrl:'https://creativecommons.org/licenses/by/4.0/' },
+/** Tirana Streets has one playable protagonist; the world cast is separate. */
+export const PLAYER_CATALOG=Object.freeze([
   { id:'turi', label:'Turi', author:'User-supplied Turi workshop',
     licence:'User-supplied asset; no additional licence specified',
     changes:'Original leaner-build model, textures and Idle/Walk/Run clips preserved; gameplay uses the shared rig adapter.' }
 ].map(entry=>Object.freeze(entry)));
-let selected = null;
-export function playerAssetFor(id, manifest) {
-  const entry = manifest?.players?.[id];
-  if(!PLAYER_CATALOG.some(p=>p.id===id) || !entry?.rigValidated ||
-    entry.url!==`/assets/tirana-streets/players/${id}.glb`) return null;
-  return {id, url:entry.url};
+const TURI=Object.freeze({id:'turi',url:'/assets/tirana-streets/players/turi.glb'});
+const legacyIds=new Set(['tactical','polish','agent-47']);
+export function normalizePlayerSelection(id){
+ return id===TURI.id||legacyIds.has(id)?TURI.id:null;
 }
-export function selectPlayerAsset(asset) {
-  if(!asset || !PLAYER_CATALOG.some(p=>p.id===asset.id) || asset.url!==`/assets/tirana-streets/players/${asset.id}.glb`)
-    throw new Error('Choose one of the available players.');
-  selected = Object.freeze({id:asset.id,url:asset.url});
+export function playerAssetFor(id,manifest){
+ if(!normalizePlayerSelection(id))return null;
+ const entry=manifest?.players?.[TURI.id];
+ if(entry?.rigValidated!==true||entry.url!==TURI.url)return null;
+ return TURI;
 }
-export function selectedPlayerAsset(){return selected;}
-export function selectedPlayerUrl(){return selected?.url || null;}
+/** The picker still validates a loaded preview before launch. No old asset can
+ * overwrite the fixed runtime default, including on direct or resumed entry. */
+export function selectPlayerAsset(asset){
+ if(!asset||asset.id!==TURI.id||asset.url!==TURI.url)throw new Error('Turi is the only playable character.');
+}
+export function selectedPlayerAsset(){return TURI;}
+export function selectedPlayerUrl(){return TURI.url;}
