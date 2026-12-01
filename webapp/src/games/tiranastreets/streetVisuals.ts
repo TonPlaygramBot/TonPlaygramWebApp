@@ -4,9 +4,6 @@ import {StreetSignFaces, type StreetSign} from './StreetSignFaces';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import {footprintIndex} from '../tirana-city-source/footprintIndex.mjs';
 import {treeOccupancy} from '../tirana-street-life/canopyCore.mjs';
-import {cutRoads} from '../tirana-environment/roadSurfaceRegistry';
-import {roadRing} from '../tirana-environment/roadSurfaceCore.mjs';
-import {surfaceGeometry} from '../tirana-environment/riverGeometry';
 import { STREET_PROPS } from './shared/streetDressing.mjs';
 import { MAPPED_TREES } from '../tirana-city-source/registry.mjs';
 import {MATURE_TREE_IDS,STREET_LIFE} from '../tirana-street-life/registry.mjs';
@@ -308,17 +305,6 @@ export class StreetVisuals {
     // The baked pavement network predates the extended road map.
     // UrbanRoadCells owns clipped paving in all adapters.
     const paint: T.BufferGeometry[] = [];
-    const castleStone: T.BufferGeometry[] = [];
-    for (const road of WORLD.roads) {
-      const dx = road.b[0] - road.a[0],
-        dz = road.b[1] - road.a[1];
-      const length = Math.hypot(dx, dz);
-      if (length < 1) continue;
-      const yaw = Math.atan2(dx, dz);
-      if (road.walk && /Murat Toptani/.test(road.name)) {
-        const ring=roadRing(road);if(ring)for(const polygon of cutRoads([ring]))castleStone.push(surfaceGeometry(polygon,.112));
-      }
-    }
     for (const s of SIGNALS) {
       const rx = Math.cos(s.yaw),
         rz = -Math.sin(s.yaw),
@@ -360,27 +346,6 @@ export class StreetVisuals {
         polygonOffsetFactor: -2
       })
     );
-    // Cycling is drawn once by StreetDetailLayer from retained OSM evidence.
-    const stone = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 1 });
-    const loader = new T.TextureLoader();
-    for (const [suffix, key] of [
-      ['diff', 'map'],
-      ['nor_gl', 'normalMap'],
-      ['rough', 'roughnessMap']
-    ] as const) {
-      loader.load(
-        `/assets/tirana-streets/materials/plastered_wall_02-${suffix}.jpg`,
-        (texture) => {
-          texture.wrapS = texture.wrapT = T.RepeatWrapping;
-          texture.repeat.set(0.4, 0.4);
-          if (key === 'map') texture.colorSpace = T.SRGBColorSpace;
-          stone[key] = texture;
-          stone.needsUpdate = true;
-          this.textures.push(texture);
-        }
-      );
-    }
-    merge(castleStone, stone);
   }
   update(camera: T.Vector3, time: number, quality: string) {
     const radius = quality === 'battery' ? 160 : 330;
