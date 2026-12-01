@@ -62,6 +62,36 @@ function commercialDetails(site,use,box){
  for(const x of [-w/2+.065,w/2-.065])box(trim,x,1.48,.286,.10,2.81,.093);
 }
 
+// Distinguish connected runs of public street fronts, not random citywide
+// decoration. Assign by the mapped record's street, not by a loose city radius.
+// Design language only: source evidence identifies streets and tenants, not
+// existing hardware, actual entrances, or shop opening hours.
+const DISTRICT_FRONTS = Object.freeze({
+ petro:{frame:0x8d7965, base:0x918779, metal:0x3c413e, transom:2.17, plinth:.21, panels:1},
+ lana:{frame:0x6f7b7b, base:0x989b91, metal:0x404e51, transom:2.42, plinth:.12, panels:1},
+ blloku:{frame:0x68574b, base:0x939185, metal:0x333937, transom:2.23, plinth:.16, panels:1},
+ myslym:{frame:0x777a73, base:0xb0a58e, metal:0x41443f, transom:2.37, plinth:.15, panels:2}
+});
+export function districtFrontageStyle(site){
+ // Generic imported estimates must not be promoted to reviewed doorways.
+ if(site.facadeEntrance||site.visualStyle||site.placementMatch==='estimated-adjacent-footprint'||
+    !site.buildingId||!Number.isFinite(site.width)||site.width<2.5)return null;
+ switch(site.street){
+  case 'Rruga Petro Nini Luarasi':return 'petro';
+  case 'Rruga Myslym Shyri':return 'myslym';
+  case 'Rruga Pjetër Bogdani':
+  case 'Rruga Ismail Qemali':
+  case 'Rruga Ibrahim Rugova':
+   return site.x>=-565&&site.x<=25&&site.z>=600&&site.z<=1050?'blloku':null;
+  case 'Bulevardi Bajram Curri':
+  case 'Rruga Jul Variboba':
+  case 'Rruga Fatmir Haxhiu':
+  case 'Bulevardi Dëshmorët e Kombit':
+   return site.x>=35&&site.x<=620&&site.z>=215&&site.z<=600?'lana':null;
+  default:return null;
+ }
+}
+
 export function buildStreetModel(site,type){
  const parts=[],signs=[];
  const box=(color,x,y,z,w,h,d)=>parts.push({shape:color===C.glass?'glass':'box',color,p:[x,y,z],s:[w,h,d]});
@@ -166,15 +196,30 @@ export function buildStreetModel(site,type){
   // Vary the doorway/window proportions without changing footprint or
   // implying interactive access. Storefronts already own these positions.
   const centerDoor=(medical||grocery||civic)&&w>=3.25,doorX=centerDoor?0:w*.30,doorW=w*(centerDoor?.35:.27);
-  const frame=civic?0x95969a:medical?0xa9bab3:phone?0x8d9ba0:specialty?0xa39480:C.light;
-  box(C.metal,0,1.5,.015,w,2.9,.075);
+  const style=type==='storefront'&&districtFrontageStyle(site);
+  const district=style?DISTRICT_FRONTS[style]:null;
+  const frame=district?.frame??(civic?0x95969a:medical?0xa9bab3:phone?0x8d9ba0:specialty?0xa39480:C.light);
+  box(district?.metal??C.metal,0,1.5,.015,w,2.9,.075);
   if(centerDoor){
    for(const side of [-1,1])box(C.glass,side*(w+doorW)*.25,1.58,.265,(w-doorW)*.5-.12,medical?2.22:2.45,.026);
   }else box(C.glass,-w*.17,1.45,.265,w*.56,2.65,.026);
   box(C.glass,doorX,1.4,.265,doorW,2.6,.026);
   for(const x of [-w/2+.06,doorX-doorW/2,doorX+doorW/2,w/2-.06])box(frame,x,1.5,.302,.062,2.9,.062);
   if(centerDoor)box(frame,0,1.51,.307,.039,2.67,.051);
-  box(frame,0,.095,.126,w,.1,.18);box(C.metal,0,2.92,.13,w,.14,.17);
+  // Replace the generic threshold with a corridor-specific inset masonry base.
+  // In a doorway the existing slim threshold remains; the higher plinth belongs
+  // to the display only, never across the door. Use existing draw batches.
+  box(district?.base??frame,0,.095,.126,w,.1,.18);
+  box(district?.metal??C.metal,0,2.92,.13,w,.14,.17);
+  if(district){
+   const paneWidth=centerDoor?(w-doorW)*.5-.18:w*.55-.1;
+   const panes=centerDoor?[-(w+doorW)*.25,(w+doorW)*.25]:[-w*.17];
+   for(const x of panes){
+    box(district.base,x,.13,.281,paneWidth,district.plinth,.029);
+    box(frame,x,district.transom,.289,paneWidth,.04,.023);
+   }
+   if(district.panels===2&&!centerDoor)box(frame,-w*.17,1.45,.29,.033,2.43,.029);
+  }
   pole(doorX+(centerDoor?doorW*.12:-doorW*.32),1.02,.326,.44,.013,frame);
   for(const side of [-1,1]){
     if(centerDoor)box(frame,side*(w+doorW)*.25,medical?.78:.49,.288,(w-doorW)*.5-.12,.043,.018);
