@@ -1,6 +1,7 @@
 // These are authored visual treatments anchored to exact road names in WORLD,
 // not surveyed material claims. See docs/tirana-corridor-appearance.md.
 import {kodraRoadFinish} from './kodraPriftit.mjs';
+import {isKalajaPromenade,KALAJA_PAVING_ID} from './kalajaPromenade.mjs';
 const keys=new Map([
  ['bulevardi deshmoret e kombit',1],
  ['bulevardi bajram curri',2],['bulevardi gjergj fishta',2],
@@ -26,6 +27,7 @@ export function corridorMaterialId(name){
 
 /** Select source-confirmed surface subtypes without changing road geometry. */
 export function corridorRoadMaterialId(road,sidewalk=false){
+ if(isKalajaPromenade(road))return KALAJA_PAVING_ID;
  const kodra=kodraRoadFinish(road);
  if(kodra)return kodra;
  const family=corridorMaterialId(road?.name);
