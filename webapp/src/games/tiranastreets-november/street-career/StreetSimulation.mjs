@@ -264,7 +264,7 @@ export class StreetSimulation {
       b.grounded = true;
       this.event('respawn');
     }
-    if (!this.arrest.locked && this.access.step(dt)) return;
+    if (!this.arrest.locked && !this.arrest.resisting && this.access.step(dt)) return;
     if (p.carId) {
       b.interaction = b.action?.kind === 'exiting' ? 'exiting' : 'driving';
       const car=s.cars.find(c=>c.id===p.carId);
@@ -712,7 +712,6 @@ export class StreetSimulation {
             ? 'Reloading…'
             : 'Finish the current action'
           : '';
-    const canSprintWhileSprayed = !dead && !this.paused && this.arrest.current?.phase === 'spray';
     const a = (
       id,
       label,
@@ -721,7 +720,7 @@ export class StreetSimulation {
       mode = 'tap',
       priority = 10
     ) => {
-      const disabledReason = (id === 'sprint' && canSprintWhileSprayed ? '' : reason) || blocked;
+      const disabledReason = reason || (this.arrest.resisting && !['sprint','punch','kick'].includes(id) ? 'Përballja po vazhdon' : '') || blocked;
       return {
       id,
       label,
@@ -813,7 +812,7 @@ export class StreetSimulation {
       !descriptor.enabled ||
       (targetId && descriptor.targetId !== targetId)
     ) {
-      this.body.notice =
+      if(!this.arrest.locked&&!this.arrest.resisting)this.body.notice =
         descriptor?.disabledReason || 'Target is no longer available';
       return false;
     }
@@ -936,6 +935,7 @@ export class StreetSimulation {
       b = this.body;
     if (
       this.paused ||
+      this.arrest.locked ||
       (p.weapon && WEAPON_BY_ID.get(p.weapon)?.category !== 'melee') ||
       p.health <= 0 ||
       b.interaction !== 'free' ||
@@ -989,6 +989,7 @@ export class StreetSimulation {
       this.damage(target, a.kind === 'kick' ? 30 : WEAPON_BY_ID.get(p.weapon)?.damage || 16, p);
       reportCrime(this.state, p, target.kind === 'gang' ? 4 : 55);
       this.event('melee-hit');
+      if(!p.weapon||p.weapon==='punch')this.arrest.resistHit(target);
     }
   }
   fireNPC(n,p,scale=1) {

@@ -449,7 +449,7 @@ export class StreetCareerRuntime {
       /^(buy:|equip:)/.test(action) ||
       (this.paused && action === 'holster')
     ) {
-      if (this.simulation.arrest.locked || this.simulation.body.action || this.state.players.local.carId || this.state.players.local.aircraftId)
+      if (this.simulation.arrest.locked || this.simulation.arrest.resisting || this.simulation.body.action || this.state.players.local.carId || this.state.players.local.aircraftId)
         return false;
       const item=action.startsWith('buy:')?action.slice(4):'';
       if(WEAPON_BY_ID.has(item)&&!this.state.players.local.inventory[item])return false;
@@ -492,8 +492,10 @@ export class StreetCareerRuntime {
         this.profile.worldPickups = capturePickupState(this.simulation);
         this.profile=campaign.saveExplore({...this.profile,active:null},p);
         this.newRun(FREE_ROAM.id,'normal');
-        const released=this.state.players.local;released.x=POLICE_STATION.x;released.z=POLICE_STATION.z;released.weapon='';released.wanted=0;
-        this.simulation.body.y=groundHeight(released.x,released.z)+.08;this.simulation.body.notice='Drejtoria e Policisë Tiranë · Je liruar';
+        const station=event.station??POLICE_STATION;
+        const released=this.state.players.local;released.x=station.x;released.z=station.z;released.weapon='';released.wanted=0;
+        this.simulation.body.y=this.simulation.world.surface(released.x,released.z)+.08;
+        this.simulation.body.combat='unarmed';this.simulation.body.notice=station.name+' · Je liruar';
         this.input.releaseAll();this.persist();this.emit();return;
       }
       if (event.kind === 'checkpoint') this.persist();
@@ -507,7 +509,7 @@ export class StreetCareerRuntime {
           1.3,
           this.renderer.pitch + 0.012 * this.settings.shake
         );
-      if (event.kind === 'dead' || event.kind === 'arrest-spray')
+      if (event.kind === 'dead' || event.kind === 'arrest-down')
         this.input.releaseAll();
       if (event.kind === 'arsenal') {
         this.pause();

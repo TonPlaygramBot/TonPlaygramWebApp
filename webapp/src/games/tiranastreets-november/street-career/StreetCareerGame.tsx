@@ -407,7 +407,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
             <i />
           </div>}
           {p.arrest && p.arrest.phase!=='pursuit' && <div className={'tsc-custody tsc-custody-'+p.arrest.phase} role="status">
-            <strong>{view.body.notice}</strong><span>Drejtoria e Policisë Tiranë · pranë Myslym Shyrit</span>
+            <strong>{view.body.notice}</strong><span>{p.arrest.phase==='spray'?'Mund të lëvizësh ose të përdorësh grushtin dhe shkelmin':p.arrest.destination?.name??'Rajoni i zonës'}</span>
             <progress aria-label="Arrest sequence" max="5" value={['spray','down','backup','escort','transport'].indexOf(p.arrest.phase)+1}/>
           </div>}
           {p.arrest?.phase==='pursuit' && p.arrest.reason==='unarmed' && !driving && !flying

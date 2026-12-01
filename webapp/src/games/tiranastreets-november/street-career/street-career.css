@@ -90,7 +90,7 @@
 .tsc-custody { position:absolute; inset:0; z-index:3; pointer-events:none; background:radial-gradient(ellipse at center,transparent 25%,#3c241755); display:flex; align-items:center; flex-direction:column; padding:calc(260px + env(safe-area-inset-top,0px)) 12px 0; text-align:center; text-shadow:0 1px 4px #000; }
 .tsc-custody span { font-size:11px; margin-top:6px; }
 .tsc-custody progress { width:145px; height:6px; margin-top:10px; accent-color:#aec7df; }
-.tsc-custody-spray { background:radial-gradient(ellipse at center,#221b15df,#090d10f5); }
+.tsc-custody-spray { background:radial-gradient(ellipse at center,#3f211831 15%,#2d170f86 58%,#090d10da 100%); }
 .tsc-custody-transport { background:#071119e0; z-index:5; padding-top:40dvh; }
 .tsc.is-left-handed .tsc-stick { left:auto; right:18px; }
 .tsc.is-left-handed .tsc-actions { right:auto; left:14px; }

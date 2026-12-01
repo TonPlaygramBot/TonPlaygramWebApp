@@ -56,7 +56,7 @@ export type Player = Point &
     cash: number;
     wanted: number;
     searching?: boolean;
-    arrest?: {phase:string;at:number;started:number;officerId:string;reason:string};
+    arrest?: {phase:string;at:number;started:number;officerId:string;reason:string;destination?:Point & {name:string;buildingId:string}};
     lastCrime: number;
     lastDamage: number;
     respawnAt: number;
