@@ -1,3 +1,4 @@
+import {buildingAccessSites} from '../shared/buildingAccess.mjs';
 import {WORLD,nearestNode,route,emptyInput} from '../shared/engine.mjs';
 import {CITY_PLACES} from '../../tirana-city-source/registry.mjs';
 import {clearStreetPoint,roadsidePoint} from '../shared/streetSafety.mjs';
@@ -11,6 +12,23 @@ const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const station=WORLD.buildings.find(b=>String(b.id)==='361451879');
 const centre=station?{x:station.p.reduce((n,p)=>n+p[0],0)/station.p.length,z:station.p.reduce((n,p)=>n+p[1],0)/station.p.length}:{x:-320,z:365};
 const entrance=station?.p.flatMap((p,i)=>{const q=station.p[(i+1)%station.p.length];return [p,[(p[0]+q[0])/2,(p[1]+q[1])/2]];}).map(p=>roadsidePoint({x:p[0],z:p[1]},.5,true)).filter(Boolean).sort((a,b)=>distance(a,centre)-distance(b,centre))[0];
+// Use the existing modeled game doorway, not an inferred real-world entrance.
+export function modeledPrecinctRelease(model, isClear=clearStreetPoint) {
+  if(!model)return null;
+  const {x,z,nx,nz}=model;
+  if(![x,z,nx,nz].every(Number.isFinite)||Math.hypot(nx,nz)<.9)return null;
+  // Both the threshold position and one deliberate step out must be off the road
+  // and clear of neighbouring building footprints.
+  const next={x:x+nx,z:z+nz};
+  return isClear({x,z},.7)&&isClear(next,.7)
+    ? {x,z,heading:Math.atan2(nx,nz),placement:'modeled game doorway'} : null;
+}
+let modeledAccess;
+function mainPrecinctRelease(){
+  modeledAccess??=buildingAccessSites(WORLD).find(site=>site.buildingId===POLICE_STATION.buildingId)??false;
+  const result=modeledPrecinctRelease(modeledAccess?modeledAccess.entrance:null);
+  return result?{...POLICE_STATION,...result}:null;
+}
 export const POLICE_STATION=Object.freeze({...(entrance||centre),name:'Drejtoria e Policisë Tiranë',buildingId:'361451879',street:'Rruga Sami Frashëri · pranë Myslym Shyrit'});
 // Use only mapped police buildings already present in the game. Defer verge
 // lookup until a custody event, then reuse the selected walkable release point.
@@ -19,7 +37,11 @@ export function gamePrecinctFor(p){
   const nearest=[...districtPrecincts,{...centre,buildingId:POLICE_STATION.buildingId,name:POLICE_STATION.name}]
     .sort((a,b)=>distance(a,p)-distance(b,p));
   for(const site of nearest){
-    if(site.buildingId===POLICE_STATION.buildingId){if(clearStreetPoint(POLICE_STATION,.7))return POLICE_STATION;continue;}
+    if(site.buildingId===POLICE_STATION.buildingId){
+      const modeled=mainPrecinctRelease();if(modeled)return modeled;
+      if(clearStreetPoint(POLICE_STATION,.7))return POLICE_STATION;
+      continue;
+    }
     const point=roadsidePoint(site,.7,true);
     if(point)return {x:point.x,z:point.z,name:site.name,buildingId:site.buildingId};
   }
