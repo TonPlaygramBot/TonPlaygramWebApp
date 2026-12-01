@@ -6,3 +6,5 @@ export function bounds(ring:number[][]):number[];
 export function splitRoadCells(roads:Road[],size?:number):Map<string,{key:string;x:number;z:number;roads:Road[];bounds:number[]}>;
 
 export function clipRingToBounds(ring:number[][],box:number[]):number[][];
+
+export function generatedPavingRing(road:Road):number[][]|null;

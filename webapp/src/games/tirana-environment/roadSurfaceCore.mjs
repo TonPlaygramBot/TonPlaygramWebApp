@@ -111,3 +111,21 @@ function subtractConvex(subject,mask){
  }
  return outside;
 }
+
+// The explicitly absent left side of this non-elevated approach cannot own a
+// synthetic visual apron; only the separately mapped right side is retained. Do not
+// generalize to other ways, or use this predicate to remove explicit paths.
+const BRRYLI_APRON_IDS=new Set(['23822028:0','23822028:1']);
+export function generatedPavingRing(road){
+ if(road.bridge)return null;
+ if(!road.walk&&String(road.way)==='23822028'&&BRRYLI_APRON_IDS.has(String(road.id))&&
+    road.tags?.['sidewalk:left']==='no'&&road.tags?.['sidewalk:right']==='separate'){
+  const dx=road.b[0]-road.a[0],dz=road.b[1]-road.a[1],length=Math.hypot(dx,dz);
+  if(length<.01||!Number.isFinite(road.w)||road.w<=0)return roadRing(road,road.w+3.8);
+  // Retain the full right-side apron: it may visually connect the separate
+  // footway. Center the narrower donor ring halfway into that right half.
+  const half=(road.w+3.8)/2,ox=-dz/length*half/2,oz=dx/length*half/2;
+  return roadRing({...road,a:[road.a[0]+ox,road.a[1]+oz],b:[road.b[0]+ox,road.b[1]+oz]},half);
+ }
+ return roadRing(road,road.w+(road.walk?0:3.8));
+}
