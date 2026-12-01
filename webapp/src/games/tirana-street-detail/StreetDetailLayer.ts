@@ -40,7 +40,7 @@ export class StreetDetailLayer {
     // The original race ribbon, barrier and start-grid take priority. City props
     // never sit inside that driveable ribbon and do not alter race collision.
     this.posts=details.posts.filter(p=>offTrack(p.x,p.z,1));this.nearPosts=nearbyIndex(this.posts);
-    const colors:Record<string,number>={'crossing-bed':0x813f39,'cycle-bed':0x56634a,'cycle-edge':0xe6e2cc,edge:0xf1efe7,center:0xf1efe7,zebra:0xf4f1e8,stop:0xf4f1e8,bicycle:0xffffff};
+    const colors:Record<string,number>={'crossing-bed':0x813f39,'cycle-bed':0x56634a,'cycle-edge':0xe6e2cc,edge:0xf1efe7,center:0xf1efe7,zebra:0xf4f1e8,'mapped-zebra':0xf4f1e8,stop:0xf4f1e8,bicycle:0xffffff};
     for(const kind of Object.keys(colors)){
       // FPS StreetVisuals owns white crossings; the drive/combat renderer does not.
       // Both city renderers already own their centre dashes.

@@ -1,3 +1,4 @@
+import {mappedBoulevardZebras} from './mappedBoulevardZebras.mjs';
 import {trackSurface} from '../kartroyale/tyreBarrierCore.mjs';
 /** Decoration in the unchanged city metre frame. Dimensions are authored,
  * not surveyed Tirana infrastructure. No road is moved or widened. */
@@ -72,6 +73,9 @@ export function buildRoadDetails(world,{signals=[],river=[],exclude=()=>false,in
     for(let d=-s.width/2+.4;d<s.width/2-.2;d+=.95)add('zebra',s.x+rx*d-ux*2.1,s.z+rz*d-uz*2.1,.48,2.6,s.yaw);
     add('stop',s.x+rx*s.width*.25+ux*.75,s.z+rz*s.width*.25+uz*.75,s.width/2-.3,.28,s.yaw);
   }
+  const boulevardPaint=mappedBoulevardZebras(world.origin,roadNear,blocked,occupied);
+  for(const {kind,x,z,w,d,yaw,evidence} of boulevardPaint)add(kind,x,z,w,d,yaw,{evidence});
+  const paintNearby=gridIndex(decals.filter(p=>p.kind==='mapped-zebra'),p=>[p.x-2.6,p.z-2.6,p.x+2.6,p.z+2.6]);
   // Cell-bounded sampling makes no new connections across road gaps or bridges.
   for(const r of roads){
     const dx=r.b[0]-r.a[0],dz=r.b[1]-r.a[1],length=Math.hypot(dx,dz);
@@ -83,7 +87,7 @@ export function buildRoadDetails(world,{signals=[],river=[],exclude=()=>false,in
       if(blocked(x,z,1)||occupied(x,z))continue;
       if(!r.walk&&r.w>=6){
         for(const side of [-1,1])add('edge',x+rx*side*(r.w/2-.18),z+rz*side*(r.w/2-.18),.11,take,yaw);
-        if(Math.floor(d/4)%2===0)add('center',x,z,.12,take,yaw);
+        if(Math.floor(d/4)%2===0&&!paintNearby(x,z).some(p=>Math.hypot(x-p.x,z-p.z)<2.6))add('center',x,z,.12,take,yaw);
       }
       if(cycle)for(const side of cycle.sides){
         const off=side===0?0:side*(r.w/2-cycle.width/2-.25),cx=x+rx*off,cz=z+rz*off;
