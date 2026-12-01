@@ -104,5 +104,5 @@ test('the mobile game exposes the watercraft map task, steering, brake, and dism
   assert.match(game,/!riding && <WeaponSwitcher/);
   assert.match(game,/label=\{riding \? 'Drejto jet ski/);
   assert.match(runtime,/readStreet\(this.renderer.yaw, this.renderer.pitch, !!p.carId\)/);
-  assert.match(renderer,/this.landscape.setLanaRider\(sim\?\.lanaSki\?\.current\?\?null\)/);
+  assert.match(renderer,/this.landscape.setLanaRider\(craft\?\?null,state\.elapsed\)/);
 });

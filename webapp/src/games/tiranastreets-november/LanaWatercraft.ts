@@ -10,6 +10,7 @@ type Batch={mesh:T.InstancedMesh;restY:number};
 export class LanaWatercraft {
   readonly group=new T.Group();
   active:LanaCraft|null=null;
+  riderTime=0;
   private lastActive:LanaCraft|null=null;
   private readonly anchors=lanaCraftAnchors(WATER_PATHS);
   private readonly dummy=new T.Object3D();
@@ -47,7 +48,7 @@ export class LanaWatercraft {
     this.at=time;this.lastActive=this.active;
     // Every craft uses the same animation matrix across all material batches.
     const matrices=this.anchors.map(({x,z,yaw,phase},index)=>{
-      const step=time*1.12+phase,c=this.active?.dock.index===index?this.active:null;
+      const c=this.active?.dock.index===index?this.active:null,step=(c?this.riderTime:time)*1.12+phase;
       this.dummy.position.set(c?.x??x,this.batches[0].restY+Math.sin(step)*.055,c?.z??z);
       this.dummy.rotation.set(Math.sin(step+.3)*.014+(c?c.speed*.007:0),c?c.heading+Math.PI:yaw,Math.cos(step*.9)*.021+(c?.roll??0),'YXZ');
       this.dummy.updateMatrix();

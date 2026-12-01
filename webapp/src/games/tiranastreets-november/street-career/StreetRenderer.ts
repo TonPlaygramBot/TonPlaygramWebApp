@@ -141,6 +141,7 @@ export class StreetRenderer extends CityRenderer {
       car = state.cars.find((c) => c.id === p.carId);
     if(p.aircraftId){actor.group.visible=false;this.bodyRig.weapon.visible=false;return true;}
     const craft=sim.lanaSki?.current;
+    this.landscape.setLanaRider(craft??null,state.elapsed);
     if(craft){
       this.bodyRig.update(actor,{...p,weapon:''},{...sim.body,yaw:craft.heading,pitch:0},state.elapsed,dt,undefined,false,craft);
       return true;
@@ -313,7 +314,6 @@ export class StreetRenderer extends CityRenderer {
   }
   protected override beforeDraw(_state: State | null, _id: string, dt: number) {
     const sim=this.simulation;
-    this.landscape.setLanaRider(sim?.lanaSki?.current??null);
     this.civicDrone?.update(dt,sim?.state);
     if(sim){
       this.buildingAccess.update(sim.state.elapsed,sim,this.quality==='battery'?120:320);

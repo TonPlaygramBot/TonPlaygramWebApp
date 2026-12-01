@@ -25,7 +25,9 @@ export class LandscapeVisuals {
   readonly lakes: MappedLakes;
   private dead = false;
   private readonly watercraft?:LanaWatercraft;
-  setLanaRider(craft:LanaCraft|null){if(this.watercraft)this.watercraft.active=craft;}
+  setLanaRider(craft:LanaCraft|null,time:number){
+    if(this.watercraft){this.watercraft.active=craft;this.watercraft.riderTime=time;}
+  }
   private time = {value:0};
   private water: T.MeshPhysicalMaterial;
   constructor(loadTextures = true, blocked?: (x:number,z:number,pad:number)=>boolean) {
