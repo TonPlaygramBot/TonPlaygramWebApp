@@ -1,3 +1,7 @@
+import {OutdoorCafeLayer} from './OutdoorCafeLayer';
+import {cafeTerraceSites,sourceTerrace} from './outdoorCafeCore.mjs';
+import {clearStreetPoint} from '../tiranastreets/shared/streetSafety.mjs';
+import {MAPPED_TREES} from '../tirana-city-source/registry.mjs';
 import {TradeSignLayer} from './TradeSignLayer';
 import {tradeSignFor,localFoodSign,floraWallSign} from './tradeSignStyle.mjs';
 import {facadeBillboardModels,FACADE_BILLBOARD_PROVENANCE} from './facadeBillboards.mjs';
@@ -27,6 +31,7 @@ type Data=Pick<StreetLifeData,'storefronts'|'stops'|'fuel'|'advertising'>;
 export class StreetLifeLayer {
  readonly group=new T.Group();
  private tradeSigns?:TradeSignLayer;
+ private outdoorCafes?:OutdoorCafeLayer;
  private disposed=false;private dead=false;private last=-Infinity;
  private near:(p:Point,r:number,n:number)=>Model[];
  private meshes=new Map<string,T.InstancedMesh>();
@@ -44,10 +49,21 @@ export class StreetLifeLayer {
   // Keep the source registry immutable; only the one shared full renderer
   // mounts the reviewed public façade/terrace interpretations.
   const stores=data===STREET_LIFE?boulevardStorefronts(tradesOnly||labelsOnly?data.storefronts:[...data.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES]):data.storefronts;
+  if(!labelsOnly&&!tradesOnly&&data===STREET_LIFE){
+   const terraces=cafeTerraceSites(stores.filter(s=>pointInUrbanBounds(s,4)&&(!blocked||!blocked(s.x,s.z,Math.max(4,s.width)))),{
+    clear:(point,pad)=>pointInUrbanBounds(point,pad)&&clearStreetPoint(point,pad),
+    blocked:blocked??undefined,
+    avoid:(x,z,pad)=>data.stops.some(site=>Math.hypot(x-site.x,z-site.z)<pad+1.3)||
+      MAPPED_TREES.some(tree=>Math.hypot(x-tree.x,z-tree.z)<pad+.45)
+   });
+   this.outdoorCafes=new OutdoorCafeLayer(terraces);
+   this.group.add(this.outdoorCafes.group);
+  }
   for(const [key,type] of [['storefronts','storefront'],['stops','stop'],['fuel','fuel'],['advertising','advertising']] as const)
    for(const s of key==='storefronts'?stores:data[key]){
     if(!pointInUrbanBounds(s,4)||(blocked&&blocked(s.x,s.z,Math.max(4,'width' in s?Number(s.width):0))))continue;
-    const model:Model=buildStreetModel(type==='advertising'?referencedAdvertising(s,data.storefronts):s,tradesOnly&&type==='storefront'?'store-detail':type);
+    const source=type==='storefront'&&this.outdoorCafes&&sourceTerrace(s)?{...s,terrace:false}:s;
+    const model:Model=buildStreetModel(type==='advertising'?referencedAdvertising(s,data.storefronts):source,tradesOnly&&type==='storefront'?'store-detail':type);
     const isEntrance=type==='storefront'&&'facadeEntrance' in s&&s.facadeEntrance===true;
     if(isEntrance)authoredEntrances++;
     if(this.labelsOnly&&!isEntrance){
@@ -150,7 +166,7 @@ export class StreetLifeLayer {
  update(seconds:number,viewer?:Point,battery=false,force=false){
   if(this.dead||!viewer||(!force&&seconds-this.last<.2))return;this.last=seconds;
   const selected=this.near(viewer,battery?100:185,this.labelsOnly?(battery?24:48):(battery?40:96));
-  this.tradeSigns?.begin();
+  this.tradeSigns?.begin();this.outdoorCafes?.update(viewer,battery);
   this.meshes.forEach(m=>m.count=0);this.labels.count=0;
   const uv=this.labels.geometry.getAttribute('instanceAtlas') as T.InstancedBufferAttribute;
   for(const model of selected){
@@ -173,5 +189,5 @@ export class StreetLifeLayer {
   this.meshes.forEach(m=>{m.visible=m.count>0;m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;});this.labels.instanceMatrix.needsUpdate=true;uv.needsUpdate=true;
  }
  retire(){this.dead=true;}
- dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.brandRequests.clear();this.requestedBrands.clear();this.group.removeFromParent();this.tradeSigns?.dispose();this.meshes.forEach(m=>m.geometry.dispose());this.labels.geometry.dispose();this.material.dispose();this.glassMaterial.dispose();this.signMaterial.dispose();this.atlas.dispose();this.group.clear();}
+ dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.brandRequests.clear();this.requestedBrands.clear();this.group.removeFromParent();this.tradeSigns?.dispose();this.outdoorCafes?.dispose();this.meshes.forEach(m=>m.geometry.dispose());this.labels.geometry.dispose();this.material.dispose();this.glassMaterial.dispose();this.signMaterial.dispose();this.atlas.dispose();this.group.clear();}
 }
