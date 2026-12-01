@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {buildReviewSpans} from './tirana-review-spans.mjs';
 
 const SIDES=['left','right'];
 const CHECKS=['carriageway','sidewalk','facades','streetFurniture'];
@@ -63,9 +64,15 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
  const args=process.argv.slice(2);
  const ledger=args.find(a=>a.startsWith('--ledger='))?.slice('--ledger='.length);
  const world=args.find(a=>a.startsWith('--world='))?.slice('--world='.length);
- if(args.some(a=>!['--summary'].includes(a)&&!a.startsWith('--world=')&&!a.startsWith('--ledger=')))throw Error('Use --summary, --ledger=path, or --world=path');
+ if(args.some(a=>!['--summary','--spans'].includes(a)&&!a.startsWith('--world=')&&!a.startsWith('--ledger=')))throw Error('Use --summary, --spans, --ledger=path, or --world=path');
  const {WORLD}=await import(world?pathToFileURL(resolve(world)).href:new URL('../webapp/src/games/tiranastreets/shared/world.mjs',import.meta.url).href);
  const result=auditInventory(WORLD,ledger?JSON.parse(readFileSync(ledger,'utf8')):[]);
+ if(args.includes('--spans')){
+  const spans=buildReviewSpans(result.segments);
+  result.totals.reviewSpans=spans.length;
+  result.totals.multiSegmentSpans=spans.filter(s=>s.members.length>1).length;
+  if(!args.includes('--summary'))result.spans=spans;
+ }
  if(args.includes('--summary'))delete result.segments;
  process.stdout.write(JSON.stringify(result)+'\n');
 }
