@@ -76,11 +76,20 @@ export function buildStreetModel(site,type){
   // Low corner kiosk, dark aluminium, a bright service window and a teal fascia.
   const w=site.width;
   box(0x242728,0,1.38,.045,w,2.70,.10);
-  box(0xdadcd2,0,1.43,.12,w-.43,1.72,.09);
-  box(C.glass,0,1.45,.203,w-.55,1.58,.032);
-  for(const x of [-w*.44,-w*.19,w*.13,w*.44])box(0x272c2c,x,1.45,.233,.055,1.75,.048);
-  box(0xb3b2a8,0,.92,.29,w-.36,.10,.43);
-  for(let i=0;i<5;i++)box(i%2?0xa6d1c2:0xd4ab7f,-1.6+i*.48,1.045,.304,.36,.08,.15);
+  // A clear, low threshold below the framed service entrance. Counter and
+  // menu remain to the side rather than spanning the apparent doorway.
+  const doorX=w*.30,doorW=w*.25,windowCenter=-w*.15,windowWidth=w*.53;
+  box(0xdadcd2,windowCenter,1.24,.12,windowWidth+.16,1.88,.09);
+  box(C.glass,windowCenter,1.57,.203,windowWidth,1.07,.032);
+  box(C.glass,doorX,1.18,.208,doorW,2.17,.032);
+  for(const x of [windowCenter-windowWidth/2,windowCenter+windowWidth/2,doorX-doorW/2,doorX+doorW/2]){
+   box(0x272c2c,x,1.26,.237,.052,2.22,.048);
+  }
+  box(0xb3b2a8,doorX,.045,.202,doorW,.07,.29);
+  box(0xadb1a9,doorX-doorW*.32,1.05,.243,.039,.16,.05);
+  box(0xb3b2a8,windowCenter,.98,.26,windowWidth,.09,.32);
+  box(0x796555,windowCenter,.66,.178,windowWidth,.46,.10);
+  for(let i=0;i<4;i++)box(i%2?0xa6d1c2:0xd4ab7f,windowCenter+(i-1.5)*windowWidth*.21,1.065,.262,.31,.075,.13);
   box(0x285859,0,2.69,.24,w,.56,.21);
   sign('Laguna  ·  PIZZA & ICE CREAM',0,2.69,.351,w-.1,.43,'#285859','#f4f3e9');
  }else if(type==='storefront'&&site.visualStyle==='bar-west-terrace'){
@@ -88,6 +97,14 @@ export function buildStreetModel(site,type){
   // Public exterior only: no new building, interior or invented monument.
   box(0x212b2b,0,2.46,.10,4.6,.47,.11);
   sign('BAR WEST',0,2.46,.167,4.48,.35,'#212b2b','#faf0d9');
+  const panelWidth=Math.min(site.width-.24,4.5);
+  box(0x62695f,0,1.36,.039,panelWidth,2.52,.071);
+  box(C.glass,-.98,1.52,.085,2.18,1.89,.036);
+  box(C.glass,1.14,1.29,.085,1.28,2.31,.036);
+  for(const x of [-2.08,.1,.5,1.79])box(0x303f3c,x,1.41,.126,.054,2.32,.056);
+  box(0xbca989,0,2.14,.21,4.3,.09,.35);
+  box(0x8d7457,-1.02,1.14,.137,1.75,.083,.10);
+  box(0xada79c,1.54,1.08,.144,.045,.14,.027);
   for(const x of [-1.24,1.24]){
    const z=1.88;
    box(0x795641,x,.76,z,.59,.07,.56);pole(x,.08,z,.65,.045);
