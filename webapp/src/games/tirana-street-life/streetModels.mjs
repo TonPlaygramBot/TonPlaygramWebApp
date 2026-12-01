@@ -68,6 +68,15 @@ export function buildStreetModel(site,type){
    box(C.metal,0,site.mountHeight,.76,site.width+.12,site.signHeight+.10,.06);
   }
   sign(site.name,0,site.mountHeight,.8,site.width,site.signHeight,'#ffffff','#202526');
+ }else if(type==='storefront'&&site.kind==='kiosk'&&Number.isFinite(site.hostHeight)){
+  const w=site.width,h=Math.min(2.64,site.hostHeight-.11);
+  box(C.metal,0,h*.49,.027,w,h*.98,.065);
+  box(C.wood,0,.64,.072,w-.17,.93,.05);
+  box(C.glass,0,h*.62,.108,w-.27,.94,.04);
+  for(const side of [-1,1])box(C.light,side*(w/2-.15),h*.62,.139,.047,.97,.035);
+  box(C.metal,0,1.13,.13,w-.15,.083,.20);
+  box(0x45605b,0,h-.18,.112,w,.34,.12);
+  sign(site.name,0,h-.18,.175,w-.11,.29,'#38534c','#f3eedb');
  }else if(type==='storefront'&&site.kind==='car_wash'&&Number.isFinite(site.hostHeight)){
   // A named, footprint-matched wash receives a shallow portal frame, not
   // a shop window or a new building in its driveway.
@@ -81,14 +90,15 @@ export function buildStreetModel(site,type){
  }else if(type==='storefront'||type==='store-detail'){
   const w=site.width,food=['cafe','restaurant','bar','pub','fast_food'].includes(site.kind),mulliri=/mulliri/i.test(site.name),sophie=/sophie/i.test(site.name);
   const use=site.shop||site.kind;
-  const medical=['pharmacy','chemist','optician'].includes(use),grocery=['supermarket','convenience','greengrocer','marketplace'].includes(use);
+  const civic=['bank','bureau_de_change','townhall','office_government','post_office','library','office_insurance'].includes(use);
+  const medical=['pharmacy','chemist','optician','clinic','doctors','dentist','veterinary'].includes(use),grocery=['supermarket','convenience','greengrocer','marketplace'].includes(use);
   const specialty=['clothes','shoes','jewelry','books','gift','florist','bakery','pastry'].includes(use);
   const phone=['mobile_phone','telecommunication'].includes(use);
-  const accent=mulliri?C.red:food?0x4d4d3b:medical?0x607a71:grocery?0x38534c:phone?0x354651:specialty?0x5b493e:0x566365;
+  const accent=mulliri?C.red:food?0x4d4d3b:civic?0x42505c:medical?0x607a71:grocery?0x38534c:phone?0x354651:specialty?0x5b493e:0x566365;
   // Vary the doorway/window proportions without changing footprint or
   // implying interactive access. Storefronts already own these positions.
-  const centerDoor=(medical||grocery)&&w>=3.25,doorX=centerDoor?0:w*.30,doorW=w*(centerDoor?.35:.27);
-  const frame=medical?0xa9bab3:phone?0x8d9ba0:specialty?0xa39480:C.light;
+  const centerDoor=(medical||grocery||civic)&&w>=3.25,doorX=centerDoor?0:w*.30,doorW=w*(centerDoor?.35:.27);
+  const frame=civic?0x95969a:medical?0xa9bab3:phone?0x8d9ba0:specialty?0xa39480:C.light;
   box(C.metal,0,1.5,.015,w,2.9,.075);
   if(centerDoor){
    for(const side of [-1,1])box(C.glass,side*(w+doorW)*.25,1.58,.265,(w-doorW)*.5-.12,medical?2.22:2.45,.026);
@@ -134,7 +144,7 @@ export function buildStreetModel(site,type){
   }
   const tradeEnd=parts.length;
   // Openable awnings on café/bakery models: not a claim about branch fabric.
-  if(food||site.shop==='bakery'||site.kind==='bakery'){
+  if((food||site.shop==='bakery'||site.kind==='bakery')&&!site.shallowMount){
    parts.push({shape:'box',color:accent,p:[0,2.78,.65],s:[w-.06,.075,1.05],pitch:.12});
    box(accent,0,2.69,1.15,w-.06,.18,.045);
    for(const x of [-w*.43,w*.43])box(C.metal,x,2.76,.61,.035,.035,1.05);
@@ -148,6 +158,12 @@ export function buildStreetModel(site,type){
     parts.push({shape:'cylinder',color:C.wood,p:[x,.76,z],s:[.43,.07,.43]});pole(x,.08,z,.66,.045);
     for(const dz of [-.7,.7]){box(C.wood,x,.47,z+dz,.48,.06,.44);box(C.wood,x,.75,z+dz+Math.sign(dz)*.17,.48,.28,.045);for(const sx of [-.19,.19])pole(x+sx,.05,z+dz,.4,.025);}
    }
+  }
+  if(site.shallowMount){
+   // Wide rollout uses shallow inserts rather than pretending to know the
+   // footprint of a real awning or blocking already narrow walking routes.
+   for(const part of parts){part.p[2]*=.62;part.s[2]*=.62;}
+   for(const face of signs)face.p[2]*=.62;
   }
   if(type==='store-detail'){parts.splice(tradeEnd);parts.splice(0,tradeStart);signs.length=0;}
  }else if(type==='stop'){

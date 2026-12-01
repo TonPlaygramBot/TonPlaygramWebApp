@@ -24,3 +24,7 @@ explicitly labeled, estimated visual building part; it is not surveyed OSM data.
 Brand artwork is separately identified in
 `webapp/public/assets/tirana-streets/signs/business-sources.json`; it remains
 brand-owned and is not covered by any CC0 claim for original game assets.
+
+`../tirana-street-life/additionalCommercialFrontages.mjs` and its
+`commercialFrontagesData*.mjs` shards are another derivative of the same
+archived OpenStreetMap data. See `docs/tirana-citywide-business-frontages.md`.

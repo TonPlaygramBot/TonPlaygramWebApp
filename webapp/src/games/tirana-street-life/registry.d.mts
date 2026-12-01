@@ -1,5 +1,5 @@
 export type StreetSite={id:string;x:number;z:number;yaw:number;name:string;street?:string;placementAccuracy:string};
-export type Storefront=StreetSite&{buildingId:string;kind:string;shop:string|null;width:number;terrace:boolean;point:number[]};
+export type Storefront=StreetSite&{buildingId:string;kind:string;shop:string|null;width:number;terrace:boolean;point:number[];shallowMount?:boolean;hostHeight?:number};
 export type BusStop=StreetSite&{shelter:boolean;sourceShelter:boolean;bench:boolean;point:number[]};
 export type FuelSite=StreetSite&{canopy:boolean;width:number;depth:number;ring:number[][]|null;point:number[]};
 export type MatureTree={id:string;x:number;z:number;shape:string;height:number;crown:number;seed:number;zone:string;dimensionsAccuracy:string;speciesAccuracy:string};

@@ -67,9 +67,12 @@ export class StreetLifeLayer {
   // exceeded 4096 pixels vertically and could disappear on mobile GPUs.
   const {columns,rows,cellHeight}=fasciaAtlasLayout(signs.length);
   this.columns=columns;this.rows=rows;
-  const canvas=document.createElement('canvas');canvas.width=this.columns*256;canvas.height=this.rows*cellHeight;
+  // Citywide labels use 192 physical pixels per slot (256 logical units).
+  // This avoids a 4096-wide mobile texture while keeping the existing UV packing.
+  const cellWidth=192;
+  const canvas=document.createElement('canvas');canvas.width=this.columns*cellWidth;canvas.height=this.rows*cellHeight;
   const ctx=canvas.getContext('2d');if(!ctx)throw Error('Street sign canvas unavailable');
-  ctx.scale(1,cellHeight/48);
+  ctx.scale(cellWidth/256,cellHeight/48);
   signs.forEach((s,i)=>{
    const x=(i%this.columns)*256,y=Math.floor(i/this.columns)*48;
    ctx.fillStyle=s.bg;ctx.fillRect(x,y,256,48);ctx.fillStyle=s.fg;
