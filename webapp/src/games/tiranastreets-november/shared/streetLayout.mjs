@@ -252,8 +252,9 @@ for (const signal of SIGNALS) {
 }
 export const signalsNear = (x, z) =>
   signalCells.get(`${Math.floor(x / 32)},${Math.floor(z / 32)}`) || [];
+const signalCycleSecond=(signal,seconds)=>(((seconds+signal.junction*1.7)%32)+32)%32;
 export function signalPhase(signal, seconds) {
-  const t = (((seconds + signal.junction * 1.7) % 32) + 32) % 32;
+  const t = signalCycleSecond(signal,seconds);
   if (t >= 24) return 'red'; // all traffic stops for the pedestrian interval
   const local = signal.axis === 0 ? t : t - 12;
   return local >= 0 && local < 9
@@ -262,8 +263,13 @@ export function signalPhase(signal, seconds) {
       ? 'amber'
       : 'red';
 }
+/** Remaining seconds in this approach's existing amber window; timings unchanged. */
+export function amberSecondsRemaining(signal,seconds) {
+  const local=signalCycleSecond(signal,seconds)-(signal.axis===0?0:12);
+  return local>=9&&local<11?11-local:0;
+}
 export function pedestrianGreen(signal, seconds) {
-  return (((seconds + signal.junction * 1.7) % 32) + 32) % 32 >= 25;
+  return signalCycleSecond(signal,seconds) >= 25;
 }
 export function stopForSignal(vehicle, seconds) {
   const fx = -Math.sin(vehicle.heading),
