@@ -23,3 +23,23 @@ test('an absent, malformed, or obstructed doorway declines without moving the fa
   assert.equal(modeledPrecinctRelease(e,point=>point.x<5),null);
   assert.deepEqual(modeledPrecinctRelease(e,()=>true),{x:4,z:8,heading:Math.PI/2,placement:'modeled game doorway'});
 });
+
+test('three distinct retained district hosts release to bounded frontage, not another station',()=>{
+  const [minX,minZ,maxX,maxZ]=WORLD.bounds;
+  const ids=['465230005','485200655','682555962'];
+  const seen=new Set();
+  for(const id of ids){
+    const host=WORLD.buildings.find(b=>String(b.id)===id);assert.ok(host?.name);
+    const x=host.p.reduce((sum,p)=>sum+p[0],0)/host.p.length,z=host.p.reduce((sum,p)=>sum+p[1],0)/host.p.length;
+    const result=gamePrecinctFor({x,z});
+    assert.equal(result.buildingId,id);
+    assert.equal(result.placement,'authored public frontage proxy');
+    assert.ok(result.x>minX&&result.x<maxX&&result.z>minZ&&result.z<maxZ);
+    assert.ok(Math.hypot(result.x-x,result.z-z)<36);
+    assert.ok(Number.isFinite(result.heading));
+    assert.ok(clearStreetPoint(result,.7));
+    assert.ok(clearStreetPoint({x:result.x+Math.sin(result.heading),z:result.z+Math.cos(result.heading)},.7));
+    seen.add(result.buildingId);
+  }
+  assert.equal(seen.size,3);
+});

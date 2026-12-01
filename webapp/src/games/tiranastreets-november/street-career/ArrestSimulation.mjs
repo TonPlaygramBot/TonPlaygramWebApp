@@ -1,3 +1,4 @@
+import {facadeEdges,segmentDistance} from '../../tirana-city-source/sourceCore.mjs';
 import {buildingAccessSites} from '../shared/buildingAccess.mjs';
 import {WORLD,nearestNode,route,emptyInput} from '../shared/engine.mjs';
 import {CITY_PLACES} from '../../tirana-city-source/registry.mjs';
@@ -33,8 +34,46 @@ export const POLICE_STATION=Object.freeze({...(entrance||centre),name:'Drejtoria
 // Use only mapped police buildings already present in the game. Defer verge
 // lookup until a custody event, then reuse the selected walkable release point.
 const districtPrecincts=CITY_PLACES.sites.filter(s=>s.category==='police'&&s.name&&s.buildingId!==POLICE_STATION.buildingId);
+// The regional world retains named public hosts absent from the central place registry.
+// IDs are OSM building ways, names come from the retained host tags. We do not
+// reproduce any real entrance, interiors, access restrictions or district boundaries.
+const EXTRA_DISTRICT_IDS=new Set(['465230005','485200655','682555962']);
+const regionalPrecincts=WORLD.buildings.flatMap(b=>{
+  if(!EXTRA_DISTRICT_IDS.has(String(b.id))||!b.name||b.p.length<3)return [];
+  const buildingId=String(b.id);
+  return [{buildingId,name:b.name,building:b,
+    x:b.p.reduce((n,p)=>n+p[0],0)/b.p.length,z:b.p.reduce((n,p)=>n+p[1],0)/b.p.length}];
+});
+const normalizeStreet=s=>(s??'').normalize('NFD').replace(/\p{M}/gu,'').trim().toLowerCase().replace(/^rruga\s+/,'');
+const districtReleaseCache = new Map();
+function regionalPrecinctRelease(site){
+  if(districtReleaseCache.has(site.buildingId))return districtReleaseCache.get(site.buildingId);
+  const address=normalizeStreet(site.building.tags?.['addr:street']);
+  const roads=WORLD.roads.filter(r=>!r.bridge&&!r.tunnel&&segmentDistance(site.x,site.z,r.a,r.b)<80);
+  const named=address?roads.filter(r=>normalizeStreet(r.name)===address):[];
+  const roadCandidates=named.length?named:roads;
+  const [minX,minZ,maxX,maxZ]=WORLD.bounds;
+  const choices=facadeEdges(site.building.p).flatMap(edge=>{
+    if(edge.length<3)return [];
+    // Keep the game release just outside the shell, with room to walk away.
+    const draft={x:edge.x+edge.nx*2.8,z:edge.z+edge.nz*2.8,nx:edge.nx,nz:edge.nz};
+    const next={x:draft.x+draft.nx,z:draft.z+draft.nz};
+    if([draft,next].some(q=>q.x<minX+.7||q.x>maxX-.7||q.z<minZ+.7||q.z>maxZ-.7))return [];
+    const release=modeledPrecinctRelease(draft);
+    if(!release)return [];
+    const distanceAt=(x,z)=>Math.min(Infinity,...roadCandidates.map(r=>segmentDistance(x,z,r.a,r.b)));
+    const verge=distanceAt(draft.x,draft.z);
+    const facesPublicStreet=verge<distanceAt(edge.x,edge.z);
+    if(!Number.isFinite(verge)||verge>48)return [];
+    return [{score:verge+(facesPublicStreet?0:15),length:edge.length,release}];
+  }).sort((a,b)=>a.score-b.score||b.length-a.length);
+  const point=choices[0]?.release;
+  const release=point?{...point,name:site.name,buildingId:site.buildingId,placement:'authored public frontage proxy'}:null;
+  districtReleaseCache.set(site.buildingId,release);
+  return release;
+}
 export function gamePrecinctFor(p){
-  const nearest=[...districtPrecincts,{...centre,buildingId:POLICE_STATION.buildingId,name:POLICE_STATION.name}]
+  const nearest=[...districtPrecincts.filter(site=>!EXTRA_DISTRICT_IDS.has(site.buildingId)),...regionalPrecincts,{...centre,buildingId:POLICE_STATION.buildingId,name:POLICE_STATION.name}]
     .sort((a,b)=>distance(a,p)-distance(b,p));
   for(const site of nearest){
     if(site.buildingId===POLICE_STATION.buildingId){
@@ -42,6 +81,7 @@ export function gamePrecinctFor(p){
       if(clearStreetPoint(POLICE_STATION,.7))return POLICE_STATION;
       continue;
     }
+    if(site.building){const regional=regionalPrecinctRelease(site);if(regional)return regional;continue;}
     const point=roadsidePoint(site,.7,true);
     if(point)return {x:point.x,z:point.z,name:site.name,buildingId:site.buildingId};
   }
