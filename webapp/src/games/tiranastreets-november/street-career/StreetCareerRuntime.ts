@@ -144,7 +144,7 @@ export class StreetCareerRuntime {
       this.route = aircraft && !p.aircraftId ? [p, this.simulation.flight.access(aircraft)] : navigation(this.state, 'local');
       this.routeNotice = '';
     }
-    this.renderer.setRoute(this.route);
+    this.renderer.setRoute(this.route,!p.carId&&!p.aircraftId);
   }
   private ownedWeapons = new Set<string>();
   private disposed = false;

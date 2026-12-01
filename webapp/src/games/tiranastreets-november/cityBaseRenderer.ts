@@ -958,8 +958,8 @@ export class CityRenderer {
     this.actors.set(id, actor);
     return actor;
   }
-  setRoute(points: Point[]) {
-    this.routeLine=updateNavigationLine(this.routeLine,points,groundHeight);
+  setRoute(points: Point[],followBridgeDeck=false) {
+    this.routeLine=updateNavigationLine(this.routeLine,points,groundHeight,followBridgeDeck);
     if(this.routeLine&&!this.routeLine.parent)this.scene.add(this.routeLine);
   }
   orbit(dx: number, dy: number) {
