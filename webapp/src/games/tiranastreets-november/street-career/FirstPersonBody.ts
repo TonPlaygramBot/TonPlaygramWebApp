@@ -325,7 +325,7 @@ export class FirstPersonBody {
     root.visible = p.health > 0;
     root.position.set(p.x, b.y, p.z);
     const unarmed=!p.weapon||p.weapon==='punch';
-    const measuredGround=unarmed&&b.grounded&&!car&&b.interaction==='free'&&!b.action;
+    const measuredGround=unarmed&&b.grounded&&!car&&(b.interaction==='free'||p.arrest?.phase==='escort')&&!b.action;
     this.groundPose=groundMotion(this.groundPose,{speed:p.speed,travelX:b.travelX,travelZ:b.travelZ,free:measuredGround,dt});
     const travelYaw=!firstPerson&&this.groundPose.moving
       ? Math.atan2(-b.travelX,-b.travelZ) : b.yaw;
@@ -338,10 +338,7 @@ export class FirstPersonBody {
     const down=p.arrest?.phase==='down'||p.arrest?.phase==='backup',seated=p.arrest?.phase==='transport';
     this.custodyDown+=(Number(down)-this.custodyDown)*(1-Math.exp(-dt*10));
     if(this.custodyDown>.001){
-      root.rotateX(-Math.PI/2*this.custodyDown);
-      root.position.x-=Math.sin(b.yaw)*1.6*this.custodyDown;
-      root.position.z-=Math.cos(b.yaw)*1.6*this.custodyDown;
-      root.position.y+=.22*this.custodyDown;
+      root.rotateX(-.28*this.custodyDown);
     }
     const speed = unarmed ? this.groundPose.speed :
       T.MathUtils.clamp(Number.isFinite(p.speed) ? Math.abs(p.speed) : 0, 0, 12);
@@ -401,11 +398,11 @@ export class FirstPersonBody {
       crouchBlend = T.MathUtils.clamp((1.62-b.eye)/.68, 0, 1);
     const hips = this.bones.get('hips');
     if (hips) {
-      const shift = car || seated ? -.52 : -.52*crouchBlend;
+      const shift = car || seated ? -.52 : -.52*Math.max(crouchBlend,this.custodyDown*.83);
       root.position.y += shift;
     }
-    if (crouchBlend > .001 || car || seated) {
-      const blend=car||seated?1:crouchBlend;
+    if (crouchBlend > .001 || this.custodyDown > .001 || car || seated) {
+      const blend=car||seated?1:Math.max(crouchBlend,this.custodyDown*.83);
       set('leftupleg', (car ? -1.35 : -1.3)*blend);
       set('rightupleg', (car ? -1.35 : -1.3)*blend);
       set('leftleg', (car ? 1.65 : 2.0)*blend);
@@ -515,8 +512,12 @@ export class FirstPersonBody {
       else left = local(-0.06, -0.17 + rise, reach);
     } else if(p.weapon==='punch') {
       left=local(-.18,-.18,.3);r=local(.18,-.18,.3);
+    } else if(p.arrest?.phase==='spray'&&!a) {
+      // Brief eye-cover gesture, leaving punch and kick clips in charge.
+      const flinch=Math.max(0,1-(time-p.arrest.at)/.65);
+      left=local(-.19,-.29+.19*flinch,.32-.10*flinch);r=local(.20,-.29,.31);
     } else if(p.arrest&&p.arrest.phase!=='pursuit') {
-      left=local(-.07,-.28,.35);r=local(.07,-.28,.35);
+      left=local(-.12,-.25,.29);r=local(.12,-.25,.29);
     }
     if (a?.kind === 'entering' || a?.kind === 'interacting') {
       r = local(0.13, -0.22, 0.3 + 0.35 * swing);

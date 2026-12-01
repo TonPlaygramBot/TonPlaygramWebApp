@@ -1,5 +1,6 @@
 import {WORLD,nearestNode,route,emptyInput} from '../shared/engine.mjs';
-import {roadsidePoint} from '../shared/streetSafety.mjs';
+import {CITY_PLACES} from '../../tirana-city-source/registry.mjs';
+import {clearStreetPoint,roadsidePoint} from '../shared/streetSafety.mjs';
 import {groundHeight} from '../../tirana-east/terrainCore.mjs';
 import {exitPoint} from './vehicleCore.mjs';
 import {cancelActions,MOTOR} from './playerCore.mjs';
@@ -11,13 +12,29 @@ const station=WORLD.buildings.find(b=>String(b.id)==='361451879');
 const centre=station?{x:station.p.reduce((n,p)=>n+p[0],0)/station.p.length,z:station.p.reduce((n,p)=>n+p[1],0)/station.p.length}:{x:-320,z:365};
 const entrance=station?.p.flatMap((p,i)=>{const q=station.p[(i+1)%station.p.length];return [p,[(p[0]+q[0])/2,(p[1]+q[1])/2]];}).map(p=>roadsidePoint({x:p[0],z:p[1]},.5,true)).filter(Boolean).sort((a,b)=>distance(a,centre)-distance(b,centre))[0];
 export const POLICE_STATION=Object.freeze({...(entrance||centre),name:'Drejtoria e Policisë Tiranë',buildingId:'361451879',street:'Rruga Sami Frashëri · pranë Myslym Shyrit'});
-const notices={pursuit:'Policia po të ndjek · Ndalo!',spray:'Spërkatje me piper',down:'I ndaluar · Shtrihu',backup:'Përforcimet po vijnë',escort:'Drejt furgonit të policisë',transport:'Drejt Drejtorisë së Policisë Tiranë'};
+// Use only mapped police buildings already present in the game. Defer verge
+// lookup until a custody event, then reuse the selected walkable release point.
+const districtPrecincts=CITY_PLACES.sites.filter(s=>s.category==='police'&&s.name&&s.buildingId!==POLICE_STATION.buildingId);
+export function gamePrecinctFor(p){
+  const nearest=[...districtPrecincts,{...centre,buildingId:POLICE_STATION.buildingId,name:POLICE_STATION.name}]
+    .sort((a,b)=>distance(a,p)-distance(b,p));
+  for(const site of nearest){
+    if(site.buildingId===POLICE_STATION.buildingId){if(clearStreetPoint(POLICE_STATION,.7))return POLICE_STATION;continue;}
+    const point=roadsidePoint(site,.7,true);
+    if(point)return {x:point.x,z:point.z,name:site.name,buildingId:site.buildingId};
+  }
+  const safe=roadsidePoint(p,.7)??roadsidePoint(centre,.7,true);
+  return safe?{x:safe.x,z:safe.z,name:'Rajoni i policisë',buildingId:POLICE_STATION.buildingId}:POLICE_STATION;
+}
+const CUSTODY_LIMIT=24, RESIST_LIMIT=4;
+const notices={pursuit:'Policia po të ndjek · Ndalo!',spray:'Spërkatje me piper',down:'Arrestuar · Qëndro ulur',backup:'Përforcimet po vijnë',escort:'Drejt furgonit të policisë',transport:'Po të çojnë në rajon'};
 /** Fictional non-lethal custody sequence, owned by the fixed simulation clock. */
 export class ArrestSimulation {
   constructor(sim){this.sim=sim;this.van=null;this.path=[];this.pathIndex=0;this.escort=null;}
   get current(){return this.sim.player.arrest||null;}
-  get locked(){return !!this.current&&this.current.phase!=='pursuit';}
-  get movementLocked(){return this.locked&&this.current.phase!=='spray';}
+  get resisting(){return this.current?.phase==='spray';}
+  get locked(){return !!this.current&&!['pursuit','spray'].includes(this.current.phase);}
+  get movementLocked(){return this.locked;}
   provoke(officer,kind){
     if(!['police','soldier','military'].includes(officer.kind)||officer.health<=0||this.current)return false;
     const p=this.sim.player;
@@ -40,8 +57,25 @@ export class ArrestSimulation {
   canSurrender(){return !!this.surrenderOfficer();}
   accept(n,phase){
     const sim=this.sim,c=this.current,p=sim.player;
-    c.officerId=n.id;this.escort=n;cancelActions(p,sim.body);p.weapon='';p.input=emptyInput();
+    c.officerId=n.id;this.escort=n;
+    const sprint=sim.body.sprint;
+    p.weapon='';cancelActions(p,sim.body);
+    if(phase==='spray')sim.body.sprint=sprint;
+    else {p.input=emptyInput();c.destination=gamePrecinctFor(p);c.committedAt=sim.state.elapsed;}
     this.phase(phase);
+  }
+  resistHit(target){
+    if(!this.resisting||target?.id!==this.current.officerId)return false;
+    this.release('U lirove · Lëvizja u rikthye');
+    return true;
+  }
+  complete(){
+    const sim=this.sim,p=sim.player,c=this.current;
+    if(!c||!this.locked)return;
+    const station=c.destination??gamePrecinctFor(p);
+    p.wanted=0;
+    this.release(station.name+' · Je liruar');
+    sim.event('arrest-complete',{station});
   }
   surrender(){
     const n=this.surrenderOfficer();
@@ -102,9 +136,13 @@ export class ArrestSimulation {
   }
   backupOfficers(){
     if(!this.van)return;
+    const occupied=[this.sim.player];
     for(const [i,n] of this.sim.state.npcs.filter(n=>n.unit===this.van.id&&n.health>0).entries()){
-      const side=i%2?1:-1,point=roadsidePoint({x:this.van.x+Math.cos(this.van.heading)*side*2,z:this.van.z-Math.sin(this.van.heading)*side*2},.45,true);
-      if(point)Object.assign(n,point,{heading:this.van.heading,speed:0,motion:'walk',anim:'idle',deployed:true,custody:true});
+      const h=this.van.heading,cos=Math.cos(h),sin=Math.sin(h),side=i%2?1:-1;
+      const point=[2.6,-2.6,4,-4].map(offset=>roadsidePoint({
+        x:this.van.x+cos*side*2.4+sin*offset,z:this.van.z-sin*side*2.4+cos*offset
+      },.45,true)).find(q=>q&&occupied.every(p=>distance(p,q)>1.35));
+      if(point){occupied.push(point);Object.assign(n,point,{heading:this.van.heading,speed:0,motion:'walk',anim:'idle',deployed:true,custody:true});}
     }
   }
 
@@ -121,42 +159,53 @@ export class ArrestSimulation {
   step(dt){
     const sim=this.sim,p=sim.player,c=this.current;if(!c)return;
     const now=sim.state.elapsed,t=now-c.at;
-    if(p.health<=0||p.failed||this.van?.destroyed){this.release('');return;}
+    if(p.health<=0||p.failed){this.release('');return;}
+    // Visual travel is best effort. Committed custody cannot trap controls
+    // forever behind a stalled van, missing route, or blocked doorway.
+    if(this.locked&&(this.van?.destroyed||now-(c.committedAt??c.at)>=CUSTODY_LIMIT)){this.complete();return;}
     if(c.phase==='pursuit'){
       if(now-c.started>35&&!sim.state.npcs.some(n=>['police','soldier'].includes(n.kind)&&n.health>0&&distance(n,p)<45&&sim.hooks.life.clear(n,p)))this.release('Ai u largua nga ndjekja');
       return;
     }
     if(c.phase==='spray'){
-      // Temporary vision effect and committed custody are distinct game states.
-      // Walking and sprinting continue during the visual effect only.
-      if(t>1.2){p.speed=0;p.input=emptyInput();sim.body.interaction='custody';this.phase('down');}
+      const officer=this.escort;
+      if(!officer||officer.health<=0||distance(officer,p)>3.5){this.release('U lirove · Lëvizja u rikthye');return;}
+      if(t>=RESIST_LIMIT&&(!sim.body.action||t>=RESIST_LIMIT+.7))this.accept(officer,'down');
       return;
     }
+    if(['backup','escort','transport'].includes(c.phase)&&!this.van){this.complete();return;}
     p.speed=0;p.wanted=Math.max(p.wanted,65);p.input=emptyInput();sim.body.interaction='custody';
-    const eye=c.phase==='down'||c.phase==='backup'?.36:c.phase==='transport'?1.05:1.58;
+    const eye=c.phase==='down'||c.phase==='backup'?.91:c.phase==='transport'?1.05:1.58;
     sim.body.eye+=(eye-sim.body.eye)*(1-Math.exp(-dt*8));
-    if(c.phase==='down'&&t>1.6){if(this.dispatch())this.phase('backup');else this.release('Përforcimet nuk arritën · Je liruar');}
+    if(c.phase==='down'&&t>1.6){if(this.dispatch())this.phase('backup');else this.complete();}
     else if(c.phase==='backup'){
-      if(this.drive(dt)&&t>1.5){this.boarding=exitPoint(sim.state,this.van,sim.world);if(!this.boarding){this.release('Rruga e mbyllur · Je liruar');return;}this.backupOfficers();this.phase('escort');}
-      else if(t>this.arrivalLimit)this.release('Rruga e bllokuar · Je liruar');
+      if(this.drive(dt)&&t>1.5){this.boarding=exitPoint(sim.state,this.van,sim.world);if(!this.boarding){this.complete();return;}this.backupOfficers();this.phase('escort');}
+      else if(t>this.arrivalLimit)this.complete();
     }else if(c.phase==='escort'&&this.van){
       const van=this.van,target=this.boarding;
       const goal=steerNPC(p,target,(a,b)=>sim.world.clear({...a,y:sim.body.y+1},{...b,y:sim.body.y+1},sim.cars()),now);
       const d=distance(p,goal),step=Math.min(d,dt*1.6),q={x:p.x,y:sim.body.y,z:p.z};
       if(d)sim.world.move(q,(goal.x-p.x)/d*step,(goal.z-p.z)/d*step,sim.body.height,0);
-      p.x=q.x;p.z=q.z;p.speed=step/Math.max(dt,.001);
-      if(this.escort){this.escort.x=p.x+.75;this.escort.z=p.z;this.escort.speed=p.speed;}
+      const vx=(q.x-p.x)/Math.max(dt,.001),vz=(q.z-p.z)/Math.max(dt,.001);
+      p.x=q.x;p.z=q.z;sim.body.y=q.y;p.speed=Math.hypot(vx,vz);
+      sim.body.travelX=vx;sim.body.travelZ=vz;sim.body.gait+=p.speed*dt*2.6;
+      if(this.escort&&p.speed>.1){
+        const x=p.x-vz/p.speed*1.12,z=p.z+vx/p.speed*1.12;
+        if(sim.world.clearance({x,y:q.y,z},MOTOR.standing)&&
+           !sim.state.npcs.some(n=>n!==this.escort&&n.deployed&&distance(n,{x,z})<.95))
+          Object.assign(this.escort,{x,z,speed:p.speed,anim:'walk'});
+      }
       if(distance(p,target)<.65){
-        this.path=trafficLanePoints(route(nearestNode(van.x,van.z),nearestNode(POLICE_STATION.x,POLICE_STATION.z)));this.pathIndex=0;
-        if(!this.path.length){this.release('Rruga e mbyllur · Je liruar');return;}
+        this.path=trafficLanePoints(route(nearestNode(van.x,van.z),nearestNode(c.destination.x,c.destination.z)));this.pathIndex=0;
+        if(!this.path.length){this.complete();return;}
         if(this.escort)Object.assign(this.escort,{unit:van.id,squadId:van.squadId,seat:2,custody:true});
         for(const n of sim.state.npcs.filter(n=>n.unit===van.id))Object.assign(n,{deployed:false,motion:'drive'});
         this.phase('transport');
       }
-      else if(t>45)this.release('Rruga e mbyllur · Je liruar');
+      else if(t>7)this.complete();
     }else if(c.phase==='transport'){
       if(this.van){p.x=this.van.x;p.z=this.van.z;sim.body.y=groundHeight(p.x,p.z)+.45;}
-      if(this.drive(dt)){sim.event('arrest-complete',{x:POLICE_STATION.x,z:POLICE_STATION.z});p.wanted=0;this.release('Drejtoria e Policisë Tiranë');}
+      if(!this.van||this.drive(dt))this.complete();
     }
   }
 }

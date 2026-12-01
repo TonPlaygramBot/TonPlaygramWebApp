@@ -74,6 +74,7 @@ export type StreetEvent = {
   at: number;
   kind: string;
   stage?: number;
+  station?: Point & {name:string;buildingId:string};
   vehicleId?: string;
   targetId?: string;
   weapon?: string;
