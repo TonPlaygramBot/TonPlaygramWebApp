@@ -7,7 +7,7 @@ import {CellWorkQueue} from './cellWorkQueue.mjs';
 import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {cutChannels,surfaceGeometry} from '../tirana-environment/riverGeometry';
-import {roadRing,splitRoadCells,clipRingToBounds,type Road} from '../tirana-environment/roadSurfaceCore.mjs';
+import {roadRing,generatedPavingRing,splitRoadCells,clipRingToBounds,type Road} from '../tirana-environment/roadSurfaceCore.mjs';
 import {URBAN_ASPHALT} from '../tirana-environment/urbanDaylight.mjs';
 import {cutRoads,prepareRoadSurfaceIndex} from '../tirana-environment/roadSurfaceRegistry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -260,7 +260,7 @@ export class UrbanRoadCells {
    prepareRoadSurfaceIndex();
    for(const r of cell.roads){
     // InfrastructureLayer owns elevated bridge sidewalks and pedestrian decks.
-    if(!r.bridge){const ring=roadRing(r,r.w+(r.walk?0:3.8));if(ring)
+    {const ring=generatedPavingRing(r);if(ring)
      for(const polygon of this.clip(ring,cell))for(const dry of cutChannels(polygon[0],polygon.slice(1)))
       for(const cleared of cutRoads(dry)){
        const geometry=drapeGeometry(surfaceGeometry(cleared,.075,PAVEMENT_REPEAT_METRES),PAVEMENT_REPEAT_METRES);
