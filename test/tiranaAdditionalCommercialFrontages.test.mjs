@@ -59,3 +59,23 @@ test('the new named places are mounted once through the shared central renderer 
  assert.match(layer,/tradesOnly\|\|labelsOnly\?data\.storefronts:\[\.\.\.data\.storefronts,\.\.\.ADDITIONAL_COMMERCIAL_FRONTAGES\]/);
  assert.match(layer,/blocked\(s\.x,s\.z,Math\.max\(4,/);
 });
+
+test('area expansion tracks separately named categories and estimated hosts',()=>{
+ const added=sites.filter(s=>s.placementMatch),estimate=added.filter(s=>s.placementMatch==='estimated-adjacent-footprint');
+ assert.equal(sites.length,source.totals.mounted);
+ assert.equal(added.length,source.recovery.addedCategories+source.recovery.recoveredExistingCategories);
+ assert.equal(estimate.length,source.recovery.adjacentMount);
+ assert.ok(added.length>=220&&source.coveredGridCells>=70);
+ assert.ok(added.some(s=>s.kind==='telecommunication'));
+ assert.ok(added.some(s=>s.kind==='car_parts'));
+ assert.ok(added.some(s=>s.kind==='fitness_centre'));
+ const buildings=new Map(WORLD.buildings.map(b=>[String(b.id),b]));
+ for(const s of estimate){
+  assert.match(s.source,/\/node\//);
+  assert.match(s.placementAccuracy,/unverified exterior placement/);
+  const edges=facadeEdges(buildings.get(s.buildingId).p);
+  const nearest=Math.min(...edges.map(e=>segmentDistance(...s.point,e.a,e.b)));
+  const slot=edges.find(e=>segmentDistance(s.x,s.z,e.a,e.b)<.135&&Math.cos(e.yaw-s.yaw)>.999);
+  assert.ok(nearest<=2.801&&slot&&segmentDistance(...s.point,slot.a,slot.b)<=4.501,s.id);
+ }
+});

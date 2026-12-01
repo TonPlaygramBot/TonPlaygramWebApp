@@ -33,6 +33,11 @@ const shopTypes=new Set(('bakery hairdresser barber supermarket convenience mobi
 const amenities=new Set('cafe restaurant fast_food bar pub ice_cream pharmacy bank bureau_de_change townhall clinic doctors dentist veterinary post_office library cinema theatre marketplace car_wash'.split(' '));
 const tourism=new Set(['hotel','hostel','guest_house']);
 const office=new Set(['government','insurance','estate_agent','travel_agent','telecommunication']);
+const extraShop=new Set('telecommunication car_parts photo chemist appliance electrical perfumery houseware interior_decoration video_games paint motorcycle motorcycle_repair fashion_accessories watches dairy baby_goods garden_centre second_hand shoe_repair grocery camera medical_supply musical_instrument flooring art antiques pottery'.split(' '));
+const extraAmenity=new Set('driving_school money_transfer car_rental community_centre arts_centre language_school food_court bicycle_rental motorcycle_rental coworking_space music_school'.split(' '));
+const extraOffice=new Set('company water_utility energy_supplier notary lawyer it architecture accountant logistics courier graphic_design healthcare'.split(' '));
+const extraCraft=new Set('electronics_repair shoemaker signmaker photographer tailor carpenter key_cutter watchmaker'.split(' '));
+const extraLeisure=new Set('fitness_centre sports_centre sports_hall'.split(' '));
 const existing=[...boulevardStorefronts(STREET_LIFE.storefronts),...NEIGHBOURHOOD.storefronts,...BUSINESS_SIGNS];
 const idFrom=s=>s.source?.match(/openstreetmap\.org\/(node|way|relation)\/\d+/)?.[0].split('org/')[1]??s.id?.match(/^(node|way|relation)\/\d+/)?.[0];
 const knownIds=new Set([...existing.map(idFrom),...CITY_PLACES.sites.map(p=>p.sourceId)].filter(Boolean));
@@ -55,10 +60,12 @@ for(const p of existing){
 }
 const aggregate=Object.create(null),sites=[],cells=new Map();
 const canonical=s=>s.normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleLowerCase('sq');
-const records=[];
+const records=[],newCategories=[],held=[];
 for(const e of raw.elements){
  const t=e.tags??{};
- const category=shopTypes.has(t.shop)?t.shop:amenities.has(t.amenity)?t.amenity:tourism.has(t.tourism)?t.tourism:office.has(t.office)?'office_'+t.office:null;
+ const primary=shopTypes.has(t.shop)?t.shop:amenities.has(t.amenity)?t.amenity:tourism.has(t.tourism)?t.tourism:office.has(t.office)?'office_'+t.office:null;
+ const category=primary??(extraShop.has(t.shop)?t.shop:extraAmenity.has(t.amenity)?t.amenity:
+  extraOffice.has(t.office)?'office_'+t.office:extraCraft.has(t.craft)?'craft_'+t.craft:extraLeisure.has(t.leisure)?t.leisure:null);
  if(!category||t.disused==='yes'||t.abandoned==='yes'||t.shop==='vacant')continue;
  let anchor;
  if(e.type==='node'&&Number.isFinite(e.lat)&&Number.isFinite(e.lon))anchor=project(e);
@@ -75,30 +82,52 @@ for(const e of raw.elements){
  const id=e.type+'/'+e.id;
  if(knownIds.has(id)){count.existing++;continue;}
  if(t.location==='underground'||(Number.isFinite(Number(t.level))&&Number(t.level)!==0)){count.noFrontage++;continue;}
- records.push({id,name,anchor,category,host:e.type==='way'?byId.get(String(e.id)):null});
+ (primary?records:newCategories).push({id,name,anchor,category,host:e.type==='way'?byId.get(String(e.id)):null});
 }
 const priority='kiosk car_wash mobile_phone pharmacy bakery hairdresser barber cafe restaurant supermarket convenience bank townhall'.split(' ');
 const rank=k=>priority.includes(k)?priority.indexOf(k):priority.length;
 records.sort((a,b)=>Number(!!b.host)-Number(!!a.host)||rank(a.category)-rank(b.category)||a.id.localeCompare(b.id,'en'));
-for(const p of records){
+const recoverySource={addedCategories:0,recoveredExistingCategories:0,adjacentMount:0};
+const buildingDistance=(p,b)=>facadeEdges(b.p).reduce((d,e)=>Math.min(d,segmentDistance(p[0],p[1],e.a,e.b)),Infinity);
+const normName=s=>canonical(s).normalize('NFD').replace(/\p{Diacritic}/gu,'').replace(/[^a-z0-9]/g,'');
+const priorByName=new Map();
+const mark=s=>{const n=normName(s.name||'');if(n&&Number.isFinite(s.x)&&Number.isFinite(s.z)){if(!priorByName.has(n))priorByName.set(n,[]);priorByName.get(n).push(s);}};
+for(const prior of existing)mark(prior);
+function mount(p,expanding=false){
+ let placementMatch='mapped-building';
  const count=aggregate[p.category];
  const [px,pz]=p.anchor;
- let b=p.host;
+ let b=p.host,ambiguous=false;
  if(!b){
   const containing=hosts(px,pz).filter(c=>inside(px,pz,c.p,c.holes||[]));
+  ambiguous=containing.length>0;
   if(containing.length===1)b=byId.get(String(containing[0].id));
  }
- if(!b){count.noHost++;continue;}
- if(civicHosts.has(String(b.id))&&['office_government','townhall'].includes(p.category)){count.duplicate++;continue;}
+ if(!b&&!ambiguous&&expanding&&p.id.startsWith('node/')&&!['kiosk','car_wash','office_government','townhall','bank'].includes(p.category)){
+  const candidates=hosts(px,pz,4).map(host=>({host,d:buildingDistance(p.anchor,host)})).sort((a,b)=>a.d-b.d);
+  const closest=candidates[0];
+  // Keep uncertainty explicit. Reject road-centre pins, corner ambiguity,
+  // protected premises, and free-standing venue types.
+  if(closest?.d<=2.8&&(candidates[1]?.d??Infinity)>closest.d+1.60&&
+     !indexRoads(px,pz,12).some(r=>!r.walk&&segmentDistance(px,pz,r.a,r.b)<r.w/2+.3)){
+   b=byId.get(String(closest.host.id));
+   if(b)placementMatch='estimated-adjacent-footprint';
+  }
+ }
+ if(!b){if(!expanding){held.push(p);return;}count.noHost++;return;}
+ if(civicHosts.has(String(b.id))&&['office_government','townhall'].includes(p.category)){count.duplicate++;return;}
+ if(expanding&&(priorByName.get(normName(p.name))||[]).some(q=>Math.hypot(q.x-px,q.z-pz)<20)){
+  count.duplicate++;return;
+ }
  const buildingId=String(b.id), previous=reserved.get(buildingId)||[];
- if(previous.some(q=>canonical(q.name)===canonical(p.name))){count.duplicate++;continue;}
+ if(previous.some(q=>canonical(q.name)===canonical(p.name))){count.duplicate++;return;}
  const low=['kiosk','car_wash'].includes(p.category);
- if(b.h<3.45&&!low){count.noFrontage++;continue;}
+ if(b.h<3.45&&!low){count.noFrontage++;return;}
  const maxWidth=p.category==='car_wash'?5.2:p.category==='kiosk'?2.9:4.8;
  const choices=[];
  for(const e of facadeEdges(b.p)){
   const distance=segmentDistance(px,pz,e.a,e.b);
-  if(e.length<2.55||(!p.host&&distance>(p.category==='car_wash'?12:9)))continue;
+  if(e.length<2.55||(!p.host&&distance>(placementMatch==='estimated-adjacent-footprint'?4.5:p.category==='car_wash'?12:9)))continue;
   const centroidU=(px-e.a[0])*e.ux+(pz-e.a[1])*e.uz;
   const intervals=previous.flatMap(q=>{
    const dx=q.x-e.a[0],dz=q.z-e.a[1],normal=dx*e.nx+dz*e.nz;
@@ -133,21 +162,31 @@ for(const p of records){
   }
  }
  const v=choices.sort((a,b)=>a.score-b.score)[0];
- if(!v){count.noFrontage++;continue;}
+ if(!v){if(!expanding){held.push(p);return;}count.noFrontage++;return;}
  const round=x=>+x.toFixed(3);
  const site={id:'commercial-frontage/'+p.id,buildingId,name:p.name,kind:p.category,shop:p.category,
   x:round(v.x),z:round(v.z),yaw:round(v.yaw),width:round(v.width),...(v.street?{street:v.street}:{}),
   point:p.anchor.map(round),hostHeight:b.h,terrace:false,shallowMount:true,source:'https://www.openstreetmap.org/'+p.id,
-  placementAccuracy:'Named OSM business with a unique mapped host; public frontage geometry is an original approximation'};
+  placementAccuracy:placementMatch==='mapped-building'?'Named OSM business with a unique mapped host; public frontage geometry is an original approximation':
+   'Named OSM point within 2.8 m of a uniquely closest host; unverified exterior placement',
+  ...(expanding?{placementMatch}: {})};
  sites.push(site);
+ if(expanding){
+  if(newCategoriesSet.has(p.id))recoverySource.addedCategories++;else recoverySource.recoveredExistingCategories++;
+  if(placementMatch==='estimated-adjacent-footprint')recoverySource.adjacentMount++;
+ }
+ mark(site);
  previous.push(site);reserved.set(buildingId,previous);count.mounted++;
  const key=Math.floor(v.x/500)+','+Math.floor(v.z/500);
  cells.set(key,(cells.get(key)||0)+1);
 }
+const newCategoriesSet=new Set(newCategories.map(p=>p.id));
+for(const p of records)mount(p);
+for(const p of [...held,...newCategories])mount(p,true);
 const output=new URL('../src/games/tirana-street-life/additionalCommercialFrontages.mjs',import.meta.url);
 const sTotals=Object.values(aggregate).reduce((sum,c)=>Object.fromEntries(Object.keys(c).map(k=>[k,(sum[k]||0)+c[k]])),{});
 const metadata={archiveSha256:manifest.sha256,source:'Retained OSM snapshot',attribution:'© OpenStreetMap contributors',license:'ODbL-1.0',
-  existingMappedIds:knownIds.size,totals:sTotals,coveredGridCells:cells.size,coverage:Object.fromEntries(Object.entries(aggregate).sort())};
+  existingMappedIds:knownIds.size,totals:sTotals,recovery:recoverySource,coveredGridCells:cells.size,coverage:Object.fromEntries(Object.entries(aggregate).sort())};
 // Published as small stable shards so data changes are reviewable and no
 // geography is fetched from the game client. Source ID determines shard only.
 const buckets=Array.from({length:12},()=>[]);
