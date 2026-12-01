@@ -256,6 +256,110 @@
       "sha256": "bcedc0d0a86f2e1925bee7242e39baced29a946e72eba3e00c65d4a6eeb51f50",
       "required": true,
       "provenance": "assets/vendor-originals/README.md"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/abandoned_garage.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/abandoned_garage-512.png",
+      "sha256": "b32fa6ce55dc9e2ee8dc14ecfb8b997baec02627115abdebeef0941ec28162a6",
+      "size": 330011,
+      "required": true,
+      "provenance": "Poly Haven https://polyhaven.com/a/abandoned_garage (CC0); original 512px PNG retrieved and reviewed 2026-12-01"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/blocky_photo_studio.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/blocky_photo_studio-512.png",
+      "sha256": "9ae5dcca1c35e647c3719ad76886fec2cc09310d2a168e48b57f6a10d9b627a5",
+      "size": 264621,
+      "required": true,
+      "provenance": "Poly Haven https://polyhaven.com/a/blocky_photo_studio (CC0); original 512px PNG retrieved and reviewed 2026-12-01"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/colorful_studio.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/colorful_studio-512.png",
+      "sha256": "8d6bdfc43fe46ddb72102ade217fe64546b13b7512dffa3e008e9b49bf08a4f1",
+      "size": 238831,
+      "required": true,
+      "provenance": "Poly Haven https://polyhaven.com/a/colorful_studio (CC0); original 512px PNG retrieved and reviewed 2026-12-01"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/cyclorama_hard_light.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/cyclorama_hard_light-512.png",
+      "sha256": "266562d5fbca5d89ea6703bde94331d1be53dcb995c85ee87d9c4bb4bbb6a56a",
+      "size": 207499,
+      "required": true,
+      "provenance": "Poly Haven https://polyhaven.com/a/cyclorama_hard_light (CC0); original 512px PNG retrieved and reviewed 2026-12-01"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/lapa.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/lapa-512.png",
+      "sha256": "1adf9eba218052d513903c888d80c6d40f08c6bd292a442ad93273c42246c344",
+      "size": 294674,
+      "required": true,
+      "provenance": "Poly Haven https://polyhaven.com/a/lapa (CC0); original 512px PNG retrieved and reviewed 2026-12-01"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/industrial_coffee_table.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/industrial_coffee_table-512.png",
+      "sha256": "a3ce5553bed279aee4902a5bb7db1a7d1083f8e449fd2e45d89ebf6d99b01d9e",
+      "size": 283564,
+      "required": true,
+      "provenance": "Poly Haven https://polyhaven.com/a/industrial_coffee_table (CC0); original 512px PNG retrieved and reviewed 2026-12-01"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/mirrored_hall.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/mirrored_hall-512.png",
+      "sha256": "61a55107f6d780cdc3d81c5307914aad99efd40d223f3532fb8773709e0c7c4d",
+      "size": 351877,
+      "required": true,
+      "provenance": "Poly Haven https://polyhaven.com/a/mirrored_hall (CC0); original 512px PNG retrieved and reviewed 2026-12-01"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/painted_wooden_chair_02.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/painted_wooden_chair_02-512.png",
+      "sha256": "44feff0ff7e07da050b609546b6fac30b92c2b55151be2160aece374dda88090",
+      "size": 159694,
+      "required": true,
+      "provenance": "Poly Haven https://polyhaven.com/a/painted_wooden_chair_02 (CC0); original 512px PNG retrieved and reviewed 2026-12-01"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/pine_attic.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/pine_attic-512.png",
+      "sha256": "3d2c2ad9ba266de4c9603ba9bff4d98eabd21133b88982118ab03105af989db9",
+      "size": 329896,
+      "required": true,
+      "provenance": "Poly Haven https://polyhaven.com/a/pine_attic (CC0); original 512px PNG retrieved and reviewed 2026-12-01"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/rathaus.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/rathaus-512.png",
+      "sha256": "6076f87361449d6e927c44fe7e4a78ae3c6c44e718e30c8cc9c42b5847a14b40",
+      "size": 254540,
+      "required": true,
+      "provenance": "Poly Haven https://polyhaven.com/a/rathaus (CC0); original 512px PNG retrieved and reviewed 2026-12-01"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/sepulchral_chapel_rotunda.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/sepulchral_chapel_rotunda-512.png",
+      "sha256": "fd94aadd144181b76e86da6c649bec22c392338022eb6cad9d4a7bd7874994fe",
+      "size": 297195,
+      "required": true,
+      "provenance": "Poly Haven https://polyhaven.com/a/sepulchral_chapel_rotunda (CC0); original 512px PNG retrieved and reviewed 2026-12-01"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/venice_dawn_2.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/venice_dawn_2-512.png",
+      "sha256": "61439e1daf974a82bd66ad20b90acc96a5e5fe051b3b90a998661920b311ef7e",
+      "size": 223944,
+      "required": true,
+      "provenance": "Poly Haven https://polyhaven.com/a/venice_dawn_2 (CC0); original 512px PNG retrieved and reviewed 2026-12-01"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/wood_peeling_paint_weathered.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/wood_peeling_paint_weathered-512.png",
+      "sha256": "dbdf92db7d3c16b3a606f16232d612c839a950e1a6997d14c04135e0c818c82f",
+      "size": 448204,
+      "required": true,
+      "provenance": "Poly Haven https://polyhaven.com/a/wood_peeling_paint_weathered (CC0); original 512px PNG retrieved and reviewed 2026-12-01"
     }
   ]
 }
