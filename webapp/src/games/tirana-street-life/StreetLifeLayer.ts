@@ -1,3 +1,5 @@
+import {TradeSignLayer} from './TradeSignLayer';
+import {tradeSignFor,localFoodSign,floraWallSign} from './tradeSignStyle.mjs';
 import {facadeBillboardModels,FACADE_BILLBOARD_PROVENANCE} from './facadeBillboards.mjs';
 import {ADDITIONAL_COMMERCIAL_FRONTAGES} from './additionalCommercialFrontages.mjs';
 import {WORLD} from '../tiranastreets/shared/world.mjs';
@@ -14,15 +16,17 @@ import {mappedBusinessFascia,fasciaAtlasLayout} from './mappedBusinessFascia.mjs
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
 type Point={x:number;z:number};
-type Part={shape:string;color:number;p:number[];s:number[];pitch?:number};
+type Part={shape:string;color:number;p:number[];s:number[];pitch?:number;barberFallback?:boolean};
 type Sign={text:string;p:number[];s:number[];bg:string;fg:string;yaw:number;atlas?:number;brand?:string;caption?:string;plain?:boolean;frontage?:boolean};
-type Model=Point&{id:string;yaw:number;type:string;parts:Part[];signs:Sign[]};
+type TradeSign=NonNullable<ReturnType<typeof tradeSignFor>>;
+type Model=Point&{tradeSign?:TradeSign;id:string;yaw:number;type:string;parts:Part[];signs:Sign[]};
 type Data=Pick<StreetLifeData,'storefronts'|'stops'|'fuel'|'advertising'>;
 
 /** Three standard geometry draws, one optional parasol batch and a sign-atlas draw. Packaged brand artwork
  * updates the shared atlas asynchronously. Nearest objects win. */
 export class StreetLifeLayer {
  readonly group=new T.Group();
+ private tradeSigns?:TradeSignLayer;
  private disposed=false;private dead=false;private last=-Infinity;
  private near:(p:Point,r:number,n:number)=>Model[];
  private meshes=new Map<string,T.InstancedMesh>();
@@ -35,6 +39,7 @@ export class StreetLifeLayer {
   this.group.name='Tirana:mapped-storefronts-stops-and-fuel';
   const blocked=options.track?ribbonExclusion(options.track):null;
   const models:Model[]=[];
+  if(!labelsOnly&&!tradesOnly&&data===STREET_LIFE){this.tradeSigns=new TradeSignLayer();this.group.add(this.tradeSigns.group);}
   let authoredEntrances=0;
   // Keep the source registry immutable; only the one shared full renderer
   // mounts the reviewed public façade/terrace interpretations.
@@ -42,7 +47,7 @@ export class StreetLifeLayer {
   for(const [key,type] of [['storefronts','storefront'],['stops','stop'],['fuel','fuel'],['advertising','advertising']] as const)
    for(const s of key==='storefronts'?stores:data[key]){
     if(!pointInUrbanBounds(s,4)||(blocked&&blocked(s.x,s.z,Math.max(4,'width' in s?Number(s.width):0))))continue;
-    const model=buildStreetModel(type==='advertising'?referencedAdvertising(s,data.storefronts):s,tradesOnly&&type==='storefront'?'store-detail':type);
+    const model:Model=buildStreetModel(type==='advertising'?referencedAdvertising(s,data.storefronts):s,tradesOnly&&type==='storefront'?'store-detail':type);
     const isEntrance=type==='storefront'&&'facadeEntrance' in s&&s.facadeEntrance===true;
     if(isEntrance)authoredEntrances++;
     if(this.labelsOnly&&!isEntrance){
@@ -51,7 +56,8 @@ export class StreetLifeLayer {
      model.parts=[];
     }
     if(type==='storefront'&&!tradesOnly&&!isEntrance){
-     for(const face of model.signs)Object.assign(face,mappedBusinessFascia(s,face));
+     if(this.tradeSigns)model.tradeSign=tradeSignFor(s,model.signs[0])??undefined;
+     for(const face of model.signs)Object.assign(face,localFoodSign(s,face)??mappedBusinessFascia(s,face));
      const board=storefrontBoard(s);
      if(board){model.parts.push(...board.parts);model.signs.push(...board.signs);}
     }
@@ -61,6 +67,10 @@ export class StreetLifeLayer {
   // Trade-only and labels-only overlays cannot duplicate these boards.
   if(data===STREET_LIFE&&!tradesOnly&&!this.labelsOnly)
    models.push(...facadeBillboardModels(WORLD,data.advertising,blocked).filter(s=>pointInUrbanBounds(s,4)));
+  if(this.tradeSigns&&!stores.some(site=>site.id==='node/2608288886'||site.id==='commercial-frontage/node/2608288886')){
+   const flora=floraWallSign(WORLD);
+   if(flora&&pointInUrbanBounds(flora,4)&&(!blocked||!blocked(flora.x,flora.z,4)))models.push(flora);
+  }
   const signs:Sign[]=[],signIndex=new Map<string,number>();
   for(const sign of models.flatMap(m=>m.signs)){sign.brand=sign.plain?undefined:signReferenceFor(sign.text)?.id;const key=JSON.stringify([sign.text,sign.caption,sign.plain,sign.frontage,sign.bg,sign.fg,Math.round(sign.s[0]/sign.s[1]*10)]);if(!signIndex.has(key)){signIndex.set(key,signs.length);signs.push(sign);}sign.atlas=signIndex.get(key)!;}
   // The full neighbourhood has more than 1,300 unique boards: eight columns
@@ -140,11 +150,14 @@ export class StreetLifeLayer {
  update(seconds:number,viewer?:Point,battery=false,force=false){
   if(this.dead||!viewer||(!force&&seconds-this.last<.2))return;this.last=seconds;
   const selected=this.near(viewer,battery?100:185,this.labelsOnly?(battery?24:48):(battery?40:96));
+  this.tradeSigns?.begin();
   this.meshes.forEach(m=>m.count=0);this.labels.count=0;
   const uv=this.labels.geometry.getAttribute('instanceAtlas') as T.InstancedBufferAttribute;
   for(const model of selected){
    this.parent.position.set(model.x,groundHeight(model.x,model.z)+.12,model.z);this.parent.rotation.set(0,model.yaw,0);this.parent.updateMatrix();
+   const custom=!!(model.tradeSign&&this.tradeSigns?.add(model.tradeSign,this.parent.matrix,Math.hypot(model.x-viewer.x,model.z-viewer.z),battery));
    for(const p of model.parts){
+    if(custom&&p.barberFallback)continue;
     const mesh=this.meshes.get(p.shape)!;if(mesh.count>=mesh.instanceMatrix.count)continue;
     this.dummy.position.fromArray(p.p);this.dummy.scale.fromArray(p.s);this.dummy.rotation.set(p.pitch||0,0,0);this.dummy.updateMatrix();
     mesh.setMatrixAt(mesh.count,this.dummy.matrix.premultiply(this.parent.matrix));mesh.setColorAt(mesh.count++,this.color.setHex(p.color));
@@ -156,8 +169,9 @@ export class StreetLifeLayer {
     this.labels.setMatrixAt(n,this.dummy.matrix.premultiply(this.parent.matrix));uv.setXYZW(n,(a%this.columns+.025)/this.columns,1-(Math.floor(a/this.columns)+.97)/this.rows,.95/this.columns,.94/this.rows);
    }
   }
+  this.tradeSigns?.end();
   this.meshes.forEach(m=>{m.visible=m.count>0;m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;});this.labels.instanceMatrix.needsUpdate=true;uv.needsUpdate=true;
  }
  retire(){this.dead=true;}
- dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.brandRequests.clear();this.requestedBrands.clear();this.group.removeFromParent();this.meshes.forEach(m=>m.geometry.dispose());this.labels.geometry.dispose();this.material.dispose();this.glassMaterial.dispose();this.signMaterial.dispose();this.atlas.dispose();this.group.clear();}
+ dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.brandRequests.clear();this.requestedBrands.clear();this.group.removeFromParent();this.tradeSigns?.dispose();this.meshes.forEach(m=>m.geometry.dispose());this.labels.geometry.dispose();this.material.dispose();this.glassMaterial.dispose();this.signMaterial.dispose();this.atlas.dispose();this.group.clear();}
 }
