@@ -30,4 +30,6 @@ Google Street View is a human-viewed reference only. Do not export tiles, trace 
 - Todi Shkurti: historical footage is useful for house/yard forms but not as-built proof. #26222 covers only source-tagged road-surface patches; it leaves the rest of the corridor open.
 - Petro Nini Luarasi: a review photo helps confirm the lowered bakery doorway, not the neighboring facade locations or the whole street.
 
+- Astir, Rruga Faik Ballanca: July 2026 Google Street View shows a modern commercial frontage and paved pedestrian strip with small trees beside older low-rise buildings and an unpaved/gravel edge. Keep the distinct sides; do not mirror façades, surface, height, or use a single uniform guessed profile. This is one visual reference, not a bilateral runtime pass or confirmation for all of Astir.
+
 Keep the broader corridor notes in `docs/tirana-street-view-coverage.md`; use the segment inventory for complete coverage.
