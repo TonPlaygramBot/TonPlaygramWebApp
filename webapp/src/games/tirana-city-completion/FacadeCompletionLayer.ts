@@ -5,7 +5,7 @@ import {AGED_HOUSING_IDS} from '../tirana-city-source/housingRegistry.mjs';
 import {COMPLETED_BUILDING_IDS} from './buildingRegistry.mjs';
 import {facadeModules} from './facadeCore.mjs';
 import {bakedParts,bakedMaterial} from './bakedGeometry';
-import {bounds,spatialIndex} from './placementCore.mjs';
+import {bounds,spatialIndex,nearestFacadeBuildings} from './placementCore.mjs';
 import {NEIGHBOURHOOD_REFERENCE_PROFILES} from '../tirana-city-source/neighbourhoodProfiles.mjs';
 /** Blender-made surrounds, sills, recessed glazing, balcony rails and AC units
  * on known-height source shells. Nearby buildings share every GPU resource. */
@@ -29,8 +29,7 @@ export class FacadeCompletionLayer {
  }
  update(seconds:number,viewer?:{x:number;z:number},battery=false){
   if(this.dead||!viewer||seconds>=this.last&&seconds-this.last<.3)return;this.last=seconds;
-  const distance=(b:any)=>Math.min(...b.p.map((p:number[])=>Math.hypot(p[0]-viewer.x,p[1]-viewer.z)));
-  const buildings=this.near(viewer.x,viewer.z,battery?75:130).filter((b:any)=>distance(b)<(battery?80:140)).sort((a:any,b:any)=>distance(a)-distance(b)).slice(0,battery?12:32);
+  const buildings=nearestFacadeBuildings(this.near(viewer.x,viewer.z,battery?75:130),viewer,battery?80:140,battery?12:32);
   const modules=[];
   for(const b of buildings){if(!this.cache.has(b.id))this.cache.set(b.id,facadeModules(b,{allowEstimatedHeight:true}));modules.push(...this.cache.get(b.id)!);}
   // Nearest bays win regardless of footprint traversal and tall-building order.
