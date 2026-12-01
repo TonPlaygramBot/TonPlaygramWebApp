@@ -24,6 +24,7 @@ export class MatureTreeLayer {
  private distanceIds?:Set<string>;
  private distanceLayers?:DistantBroadleafLayer[];private distanceReady?:number;private eye=new T.Vector3();
  private imported:ImportedTreeLayer;private importedReady=false;
+ private plane?:ImportedTreeLayer;private planeReady=false;
  private mediumImported:ImportedTreeLayer;
  private mediumReady=false;private mediumUnavailable=false;private mediumIds=new Set<string>();
  private batches:Batch[]=[];private materials:T.Material[]=[];private texture:T.CanvasTexture;
@@ -44,6 +45,11 @@ export class MatureTreeLayer {
   const blocked=options.track?ribbonExclusion(options.track):null;
   const eligible=trees.map(withKavajeCanopy).filter(t=>keepSquareTree(t)&&pointInUrbanBounds(t,Math.max(1,t.crown/2))&&(!blocked||!blocked(t.x,t.z,Math.max(.8,t.crown*.75))));this.near=nearbyIndex(eligible.map(t=>({...t,y:groundHeight(t.x,t.z)+.12})));
   if(options.sourceDistantBroadleaf){
+   if(eligible.some(t=>t.shape==='upright')){
+    this.plane=new ImportedTreeLayer(undefined,'/assets/tirana-streets/city-realism/plane-kiln-lod.glb',['upright']);
+    this.plane.group.name='Tirana:Kiln-plane-upright-3D';
+    this.group.add(this.plane.group);
+   }
    this.distanceLayers=distanceTreeProfiles(eligible);
    for(const layer of this.distanceLayers)this.group.add(layer.mesh);
   }
@@ -84,7 +90,7 @@ export class MatureTreeLayer {
    largeTurn=!this.cameraProjection.equals(camera.projectionMatrix)||(a[8]*b[8]+a[9]*b[9]+a[10]*b[10])<.97;
   }
   const distanceReady=this.distanceLayers?.reduce((mask,layer,i)=>mask|(layer.ready?1<<i:0),0);
-  if(!force&&!largeTurn&&this.distanceReady===distanceReady&&this.importedReady===this.imported.ready&&this.mediumReady===this.mediumImported.ready&&this.mediumUnavailable===this.mediumImported.unavailable&&this.battery===battery&&seconds>=this.last&&(seconds-this.last<.2||Math.hypot(viewer.x-this.viewer.x,viewer.z-this.viewer.z)<12&&!cameraChanged))return;
+  if(!force&&!largeTurn&&this.distanceReady===distanceReady&&this.importedReady===this.imported.ready&&this.planeReady===!!this.plane?.ready&&this.mediumReady===this.mediumImported.ready&&this.mediumUnavailable===this.mediumImported.unavailable&&this.battery===battery&&seconds>=this.last&&(seconds-this.last<.2||Math.hypot(viewer.x-this.viewer.x,viewer.z-this.viewer.z)<12&&!cameraChanged))return;
   if(camera){
    this.cameraMatrix.copy(camera.matrixWorld);this.cameraProjection.copy(camera.projectionMatrix);
    this.projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);this.frustum.setFromProjectionMatrix(this.projection);
@@ -92,16 +98,18 @@ export class MatureTreeLayer {
    if(this.distanceLayers)this.group.worldToLocal(this.eye.setFromMatrixPosition(camera.matrixWorld));
   }
   this.distanceReady=distanceReady;this.distanceLayers?.forEach(layer=>{layer.request();layer.begin();});
-  this.importedReady=this.imported.ready;this.mediumReady=this.mediumImported.ready;this.mediumUnavailable=this.mediumImported.unavailable;this.imported.begin();this.mediumImported.begin();
+  this.importedReady=this.imported.ready;this.mediumReady=this.mediumImported.ready;this.mediumUnavailable=this.mediumImported.unavailable;this.imported.begin();this.mediumImported.begin();this.planeReady=!!this.plane?.ready;this.plane?.begin();
   this.last=seconds;this.viewer={x:viewer.x,z:viewer.z};this.battery=battery;
   const trees=this.near(viewer,2200,6000);let detailed=0,medium=0,culled=0;
   this.batches.forEach(b=>{b.wood.count=0;b.leaves.count=0;});
   // Spend the existing original-model budget on what is visible on the phone.
   // Trees behind the camera must not force visible broadleaf trees to use the
   // generated canopy; cypress/upright profiles keep their existing proportions.
-  const originalIds=new Set<string>(),nextMediumIds=new Set<string>();let bridged=0;
+  const originalIds=new Set<string>(),nextMediumIds=new Set<string>();let bridged=0,planeTrunks=0;
   for(const t of trees){
-   if(Math.hypot(t.x-viewer.x,t.z-viewer.z)>=(battery?75:125)||!['garden','umbrella'].includes(t.shape))continue;
+   const distance=Math.hypot(t.x-viewer.x,t.z-viewer.z);
+   const isPlane=t.shape==='upright'&&!!this.plane;
+   if(isPlane ? distance>=(battery?70:140) : distance>=(battery?75:125)||!['garden','umbrella'].includes(t.shape))continue;
    if(camera){
     this.treeBounds.center.set(t.x,(t.y??.12)+t.height/2,t.z);this.treeBounds.radius=Math.hypot(t.crown,t.height)/2;
     this.treeBounds.applyMatrix4(this.group.matrixWorld);
@@ -110,7 +118,11 @@ export class MatureTreeLayer {
    // One combined budget across LODs, with a 10 m dead band to prevent
    // rapid model swaps when the kart/camera hovers around a threshold.
    if(originalIds.size>=importedTreeBudget(battery))break;
-   const distance=Math.hypot(t.x-viewer.x,t.z-viewer.z);
+   if(isPlane){
+    this.plane?.request();
+    if(this.plane?.add(t,battery)){originalIds.add(t.id);planeTrunks++;}
+    continue;
+   }
    const useMedium=useMediumTree(distance,this.mediumIds.has(t.id),battery);
    const level=selectImportedTree(t,battery,useMedium,this.bridgeCloseTreeDetail,this.imported,this.mediumImported);
    if(level)originalIds.add(t.id);
@@ -132,7 +144,10 @@ export class MatureTreeLayer {
    // Profile-specific cutouts keep mapped sizes and silhouettes. Keep the
    // original models and nearby shadow casters ahead of the far appearance.
    if(camera&&nextDistanceIds){
-    const cardDistance=distanceTreeMinDistance(t.shape,battery,this.distanceIds?.has(t.id));
+    const wasCard=this.distanceIds?.has(t.id);
+    const cardDistance=this.plane&&t.shape==='upright'
+      ? (battery?30:42)+(wasCard===false?6:0)
+      : distanceTreeMinDistance(t.shape,battery,wasCard);
     if(distance>=cardDistance&&this.distanceLayers?.some(layer=>layer.add(t,this.eye))){
      nextDistanceIds.add(t.id);continue;
     }
@@ -150,8 +165,9 @@ export class MatureTreeLayer {
   this.group.userData.sourceDistantBroadleafTrunks=this.distanceLayers?.reduce((count,layer)=>count+layer.mesh.count,0)??0;
   if(this.distanceLayers)this.group.userData.sourceDistantProfiles=Object.fromEntries(
     this.distanceLayers.map(layer=>[layer.profileId,layer.mesh.count]));
-  this.imported.end();this.mediumImported.end();this.mediumIds=nextMediumIds;
+  this.imported.end();this.mediumImported.end();this.plane?.end();this.mediumIds=nextMediumIds;
   this.group.userData.importedTrunks=originalIds.size;
+  this.group.userData.planeProfileTrunks=planeTrunks;
   this.group.userData.mediumImportedTrunks=nextMediumIds.size;
    this.group.userData.bridgedCloseTrunks=bridged;
   this.group.userData.importedRadius=battery?75:125;
@@ -161,7 +177,7 @@ export class MatureTreeLayer {
   }
  }
  retire(){this.dead=true;}
- dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.distanceLayers?.forEach(layer=>layer.dispose());this.imported.dispose();this.mediumImported.dispose();this.mediumIds.clear();this.group.removeFromParent();this.batches.forEach(b=>{b.wood.dispose();b.leaves.dispose();b.wood.geometry.dispose();b.leaves.geometry.dispose();});this.materials.forEach(m=>m.dispose());this.texture.dispose();this.group.clear();}
+ dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.distanceLayers?.forEach(layer=>layer.dispose());this.imported.dispose();this.mediumImported.dispose();this.plane?.dispose();this.mediumIds.clear();this.group.removeFromParent();this.batches.forEach(b=>{b.wood.dispose();b.leaves.dispose();b.wood.geometry.dispose();b.leaves.geometry.dispose();});this.materials.forEach(m=>m.dispose());this.texture.dispose();this.group.clear();}
 }
 
 function treeGeometry(shape:string,detail:boolean){

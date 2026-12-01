@@ -2,10 +2,18 @@ import * as T from 'three';
 import type {ImportedTree} from './ImportedTreeLayer';
 
 const ROOT='/assets/tirana-streets/city-realism/';
-type Profile = {id:string; file:string; shapes:readonly string[]; width:number; height:number; basePad:number; capacity:number};
+type Profile = {id:string; file:string; shapes:readonly string[]; width:number; height:number; basePad:number; capacity:number;atlas?:boolean};
 const BROADLEAF={id:'broadleaf',file:'urban-tree-distance-v1.webp',shapes:['garden','umbrella'],width:219/211,height:198/190,basePad:4/190,capacity:6000};
-const UPRIGHT={id:'upright',file:'plane-tree-distance-v1.webp',shapes:['upright'],width:160/152,height:219/211,basePad:4/211,capacity:6000};
+const UPRIGHT={id:'upright',file:'plane-kiln-distance-atlas.webp',shapes:['upright'],width:1.1,height:1.1,basePad:.05,capacity:6000,atlas:true};
 const COLUMN={id:'column',file:'italian-cypress-mature-distance-v1.webp',shapes:['column'],width:45/37,height:215/207,basePad:4/207,capacity:6000};
+
+/** Signed angle relative to the authored trunk rotation. Atlas rows are
+ * written top-left first, while Three's texture v begins at the bottom. */
+export function planeCardTile(eyeYaw:number,seed:number){
+ const quarter=Math.PI*.5;
+ const frame=((Math.floor((eyeYaw-seed*2.399)/quarter+.5)%4)+4)%4;
+ return {x:(frame%2)*.5,y:frame<2?.5:0,frame};
+}
 
 type SharedTexture = { refs:number; ready:Promise<T.Texture>; texture?:T.Texture };
 const sharedTextures = new Map<string,SharedTexture>();
@@ -56,8 +64,35 @@ export class DistantBroadleafLayer {
  private state:'idle'|'pending'|'ready'|'failed'|'disposed'='idle';
  private dummy=new T.Object3D();
  private color=new T.Color();
+ private tiles?:T.InstancedBufferAttribute;
+ private texturePixels={value:new T.Vector2(256,256)};
  constructor(private load?:()=>Promise<T.Texture>,private profile:Profile=BROADLEAF){
-  this.mesh=new T.InstancedMesh(new T.PlaneGeometry(1,1),this.material,profile.capacity);
+  const geometry=new T.PlaneGeometry(1,1);
+  if(profile.atlas){
+   this.tiles=new T.InstancedBufferAttribute(new Float32Array(profile.capacity*2),2);
+   this.tiles.setUsage(T.DynamicDrawUsage);
+   geometry.setAttribute('treeTile',this.tiles);
+  }
+  this.material.onBeforeCompile=shader=>{
+   shader.uniforms.treeTexturePixels=this.texturePixels;
+   if(profile.atlas)shader.vertexShader=shader.vertexShader
+    .replace('#include <common>','#include <common>\nattribute vec2 treeTile;')
+    .replace('#include <uv_vertex>','#include <uv_vertex>\n#ifdef USE_MAP\n vMapUv=vMapUv*.5+treeTile;\n#endif');
+   shader.fragmentShader=shader.fragmentShader
+    .replace('#include <common>','#include <common>\nuniform vec2 treeTexturePixels;')
+    .replace('#include <alphatest_fragment>',`#ifdef USE_ALPHATEST
+      float foliageCutoff=alphaTest;
+      #ifdef USE_MAP
+        // Sub-pixel baseline shifts from binary alpha to fractional mip
+        // coverage. Preserve fine leaves and trunks instead of thinning them.
+        float texelsPerPixel=max(length(dFdx(vMapUv)*treeTexturePixels),length(dFdy(vMapUv)*treeTexturePixels));
+        foliageCutoff-=.14*smoothstep(1.15,6.,texelsPerPixel);
+      #endif
+      if(diffuseColor.a<foliageCutoff)discard;
+     #endif`);
+  };
+  this.material.customProgramCacheKey=()=>profile.atlas?'tirana-tree-card-4-view-v2':'tirana-tree-card-v2';
+  this.mesh=new T.InstancedMesh(geometry,this.material,profile.capacity);
   this.mesh.name='Tirana:source-'+profile.id+'-distance';
   this.mesh.count=0;this.mesh.frustumCulled=false;
   this.mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -66,7 +101,7 @@ export class DistantBroadleafLayer {
  setSkyLight(environmentIntensity:number){
   const value=Number.isFinite(environmentIntensity)?environmentIntensity:.8;
   const daylight=T.MathUtils.clamp((value-.22)/.58,0,1);
-  this.material.color.setScalar(.43+2.22*daylight);
+  this.material.color.setScalar(this.profile.atlas?.28+1.2*daylight:.43+2.22*daylight);
  }
  get ready(){return this.state==='ready';}
  request(){
@@ -84,6 +119,8 @@ export class DistantBroadleafLayer {
    if(this.state==='disposed')return;
    texture.colorSpace=T.SRGBColorSpace;
    texture.minFilter=T.LinearMipmapLinearFilter;
+   const image=texture.image as {width?:number;height?:number}|undefined;
+   if(image?.width&&image.height)this.texturePixels.value.set(image.width,image.height);
    this.material.map=texture;this.material.needsUpdate=true;this.state='ready';
   }).catch(()=>{
    if(this.state!=='pending')return;
@@ -94,16 +131,27 @@ export class DistantBroadleafLayer {
  add(tree:ImportedTree,eye:{x:number;z:number}){
   if(!this.ready||this.mesh.count>=this.profile.capacity||!this.profile.shapes.includes(tree.shape))return false;
   this.dummy.position.set(tree.x,(tree.y??.12)+tree.height*(this.profile.height/2-this.profile.basePad),tree.z);
-  this.dummy.rotation.y=Math.atan2(eye.x-tree.x,eye.z-tree.z);
+  const yaw=Math.atan2(eye.x-tree.x,eye.z-tree.z);
+  this.dummy.rotation.y=yaw;
   this.dummy.scale.set(tree.crown*this.profile.width,tree.height*this.profile.height,1);
   this.dummy.updateMatrix();
   const i=this.mesh.count++;
+  if(this.tiles){
+    const tile=planeCardTile(yaw,tree.seed);
+    this.tiles.setXY(i,tile.x,tile.y);
+  }
   this.mesh.setMatrixAt(i,this.dummy.matrix);
   this.color.setScalar(.88+((Math.abs(tree.seed)%7)/7)*.12);
   this.mesh.setColorAt(i,this.color);
   return true;
  }
- end(){updateActiveTreeInstances(this.mesh);}
+ end(){
+  updateActiveTreeInstances(this.mesh);
+  if(this.tiles&&this.mesh.count){
+   this.tiles.clearUpdateRanges();this.tiles.addUpdateRange(0,this.mesh.count*2);
+   this.tiles.needsUpdate=true;
+  }
+ }
  dispose(){
   if(this.state==='disposed')return;
   this.state='disposed';this.mesh.removeFromParent();this.mesh.dispose();

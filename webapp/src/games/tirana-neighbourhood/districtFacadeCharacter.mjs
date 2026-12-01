@@ -31,3 +31,23 @@ export function districtFacadeCharacter(b) {
   }
   return null;
 }
+
+// These are modest game art archetypes, not claims about individual elevations.
+// Preserve named buildings, special assets and recorded materials above a generic finish.
+const cityTypes=Object.freeze({
+  apartment: Object.freeze({id:'city-apartment',pitch:3.65,maxGlass:1.42,facade:[1,.986,.963],faceContrast:.057,halfHeight:.71}),
+  retail: Object.freeze({id:'city-retail',pitch:4.35,maxGlass:1.88,facade:[.966,.99,1],faceContrast:.052,halfHeight:.77}),
+  low: Object.freeze({id:'city-low-rise',pitch:3.45,maxGlass:1.30,facade:[1,.979,.951],faceContrast:.048,halfHeight:.60}),
+  neutral: Object.freeze({id:'city-neutral',pitch:3.95,maxGlass:1.46,facade:[.993,1,.98],faceContrast:.050,halfHeight:.67})
+});
+const lowRise=new Set(['house','detached','semidetached_house','terrace']);
+export function cityFacadeCharacter(b){
+  const district=districtFacadeCharacter(b);
+  if(district)return district;
+  if(!Number.isFinite(b.h)||b.h<5.1||!b.p?.length||b.name||b.part||!canStyleBuilding(b))return null;
+  const tag=b.tags?.building||'yes';
+  if(commercial.has(tag))return cityTypes.retail;
+  if(lowRise.has(tag))return cityTypes.low;
+  if(tag==='apartments'||tag==='residential')return cityTypes.apartment;
+  return tag==='yes'?cityTypes.neutral:null;
+}

@@ -1,0 +1,29 @@
+{
+  "source": "https://kilnstudio.tools/gallery/cathedral-square/tree-b/",
+  "editableArchive": "https://assets.kilnstudio.tools/packs/cathedral-square/cs2/editable/tree-b.zip",
+  "editableArchiveSha256": "95e6e2354462d5571014991c8636854f4054e371cd12742353d7cd964f821a73",
+  "authors": [
+    "Kiln Cathedral Square contributors"
+  ],
+  "sourceAttribution": {
+    "model": "claude-opus-5-5",
+    "harness": "claude-code"
+  },
+  "revision": "r_78471e528e4e4a16b11be4fc980db812",
+  "license": "CC0-1.0",
+  "notes": "Unmodified supplied GLB. Publisher CC0 authored content to extent of rights. Publisher third-party notice retained. Visual stand-in for upright profile only; not a species or trunk-location survey.",
+  "mesh": {
+    "file": "plane-kiln-lod.glb",
+    "bytes": 161384,
+    "sha256": "7d7495c1abe482e3e965ea1a8424e111037166c4dfdbe9b652d40dead09e137c",
+    "triangles": 1700,
+    "materials": 2
+  },
+  "derivedAtlas": {
+    "file": "plane-kiln-distance-atlas.webp",
+    "bytes": 110662,
+    "sha256": "e46ab55fe179423138bbb622b5bca7b693ee844a7606e6d7918121ac386fef54",
+    "format": "512x512 lossless alpha WebP; four 256px views in row-major +Z,+X,-Z,-X order",
+    "method": "Three orthographic WebGL bake of the normalized source GLB from y=0.5, 1.1 square span, ACES, neutral hemisphere and warm directional light. Runtime aligns base at mapped trunk origin."
+  }
+}

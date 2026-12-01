@@ -1,3 +1,11 @@
+
+// Only the full mapped facade owns this trim. This is authored architecture,
+// not evidence of the business's materials or opening hours.
+export function retailSurfaceEligible(site,type){
+ return type==='storefront'&&site.buildingId&&site.width>=2.8&&site.width<=12&&
+  !site.facadeEntrance&&!site.visualStyle&&site.placementMatch!=='estimated-adjacent-footprint'&&
+  !['building-sign','fuel-sign','car_wash','kiosk'].includes(site.kind);
+}
 /** Original, metre-sized street furniture. Category styling is approximate;
  * source names/positions do not imply a surveyed shopfront or brand logo. */
 const C={metal:0x333c3d,light:0xd7d8ce,wood:0x805634,glass:0x688186,stone:0xb8b5a8,red:0x852f33};
@@ -216,11 +224,13 @@ export function buildStreetModel(site,type){
   const style=type==='storefront'&&districtFrontageStyle(site);
   const district=style?DISTRICT_FRONTS[style]:null;
   const frame=district?.frame??(civic?0x95969a:medical?0xa9bab3:phone?0x8d9ba0:specialty?0xa39480:C.light);
+  const surface=retailSurfaceEligible(site,type);
   box(district?.metal??C.metal,0,1.5,.015,w,2.9,.075);
   if(centerDoor){
    for(const side of [-1,1])box(C.glass,side*(w+doorW)*.25,1.58,.265,(w-doorW)*.5-.12,medical?2.22:2.45,.026);
   }else box(C.glass,-w*.17,1.45,.265,w*.56,2.65,.026);
-  box(C.glass,doorX,1.4,.265,doorW,2.6,.026);
+  box(C.glass,doorX,1.4,surface?.199:.265,doorW,2.6,.026);
+  if(surface)for(const x of [doorX-doorW/2+.027,doorX+doorW/2-.027])box(0x515554,x,1.42,.235,.037,2.58,.108);
   for(const x of [-w/2+.06,doorX-doorW/2,doorX+doorW/2,w/2-.06])box(frame,x,1.5,.302,.062,2.9,.062);
   if(centerDoor)box(frame,0,1.51,.307,.039,2.67,.051);
   // Replace the generic threshold with a corridor-specific inset masonry base.
@@ -237,13 +247,24 @@ export function buildStreetModel(site,type){
    }
    if(district.panels===2&&!centerDoor)box(frame,-w*.17,1.45,.29,.033,2.43,.029);
   }
-  pole(doorX+(centerDoor?doorW*.12:-doorW*.32),1.02,.326,.44,.013,frame);
+  pole(doorX+(centerDoor?doorW*.12:-doorW*.32),1.02,surface?.25:.326,.44,.013,frame);
+  if(surface){
+   const paneW=centerDoor?(w-doorW)*.5-.17:w*.54-.10;
+   const panes=centerDoor?[-(w+doorW)*.25,(w+doorW)*.25]:[-w*.17];
+   // A partly exposed housing/slat strip over the display, not a closed storefront.
+   // The two appearance-only planes remain inside the old frame depth/width.
+   for(const x of panes){
+    parts.push({shape:'frontage-surface',surface:0,color:0xa7adae,p:[x,2.698,.314],s:[paneW,.20,1]});
+    parts.push({shape:'frontage-surface',surface:1,color:0xd9c9af,p:[x,.162,.261],s:[paneW,.15,1]});
+   }
+  }
   for(const side of [-1,1]){
     if(centerDoor)box(frame,side*(w+doorW)*.25,medical?.78:.49,.288,(w-doorW)*.5-.12,.043,.018);
   }
   if(!centerDoor)box(frame,-w*.17,1.08,.286,w*.55-.10,.03,.012);
   if(!site.shallowMount)for(let j=0;j<3;j++){box(C.wood,-w*.32+j*w*.18,.65,.145,w*.13,.06,.15);box(j%2?0xcbb58c:0x597064,-w*.32+j*w*.18,.85,.145,w*.08,.3,.12);}
   box(0xffe1b0,0,2.72,.17,w-.22,.045,.08);
+  if(surface&&!site.shallowMount&&(food||site.shop==='bakery'||site.kind==='bakery'))parts.at(-1).awningGlow=true;
   box(accent,0,3.21,.11,w+.05,.48,.2);
   sign(site.name,0,3.21,.218,w-.15,.36,mulliri?'#45372f':sophie?'#ded7c7':food?'#303d36':'#536061',mulliri?'#f26558':sophie?'#333735':'#fff6dd');
   const tradeStart=parts.length;

@@ -27,6 +27,7 @@ import {
 } from '../tirana-street-detail/StreetDetailLayer';
 import { STREET_DETAILS } from '../tirana-street-detail/sharedRoadDetails.mjs';
 import { ParkAttractions } from '../tirana-environment/ParkAttractions';
+import {KavajaRackLayer} from '../tirana-environment/KavajaRackLayer';
 import { UrbanLifeLayer } from './UrbanLifeLayer';
 import {StreetLifeLayer} from '../tirana-street-life/StreetLifeLayer';
 import {MatureTreeLayer,type TreeLayerOptions} from '../tirana-street-life/MatureTreeLayer';
@@ -65,6 +66,7 @@ export class WorldEnhancements extends ExistingEnhancements {
   readonly streets: StreetDetailLayer;
   readonly ground: GroundDetailLayer;
   readonly attractions:ParkAttractions;
+  readonly kavajaRacks:KavajaRackLayer;
   readonly urbanLife:UrbanLifeLayer;
   readonly streetLife: StreetLifeLayer;
   readonly matureTrees: MatureTreeLayer;
@@ -91,6 +93,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.neighbourhood=new NeighbourhoodLayer(options);
     this.streetLife=new StreetLifeLayer(undefined,options);
     const matureTrees=options.supplementalTrees?.length ? [...CANOPY_TREES, ...options.supplementalTrees] : CANOPY_TREES;
+    this.kavajaRacks=new KavajaRackLayer(groundWorld,matureTrees,options);
     this.matureTrees=new MatureTreeLayer(options.mapTree?matureTrees.map(options.mapTree):matureTrees,options.matureTreeFoliage?{...options,...options.matureTreeFoliage}:options);
     // Photo-informed full façades now replace these three generic bay kits.
     this.civic.retire();
@@ -109,6 +112,7 @@ export class WorldEnhancements extends ExistingEnhancements {
       this.shopfronts.group,
       this.streets.group,
       this.attractions.group,
+      this.kavajaRacks.group,
       this.urbanLife.group,
       this.streetLife.group,
       this.matureTrees.group,
@@ -150,6 +154,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.streets.update(seconds, viewer, battery);
     this.ground.update(viewer, battery);
     this.attractions.update(seconds, viewer, battery);
+    this.kavajaRacks.update(seconds,viewer,battery);
     this.urbanLife.update(seconds, viewer, battery);
     this.streetLife.update(seconds,viewer,battery);
     this.matureTrees.update(seconds,viewer,battery,false,camera);
@@ -168,6 +173,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.institutions.retire();
     this.buildingBrands.retire();
     this.ground.retire();
+    this.kavajaRacks.retire();
     this.streets.retire();
     this.shopfronts.retire();
     this.urbanLife.retire();
@@ -188,6 +194,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.institutions.dispose();
     this.buildingBrands.dispose();
     this.attractions.dispose();
+    this.kavajaRacks.dispose();
     this.ground.dispose();
     this.streets.dispose();
     this.dimensionalSigns.dispose();

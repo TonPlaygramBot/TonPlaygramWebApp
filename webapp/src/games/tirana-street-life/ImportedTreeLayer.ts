@@ -22,7 +22,8 @@ export class ImportedTreeLayer {
  readonly capacity=8;
  constructor(private loadSource:SourceLoader=async()=>
   (await new GLTFLoader().loadAsync(this.sourcePath)).scene,
-  private sourcePath='/assets/tirana-streets/city-realism/urban-tree.glb'){
+  private sourcePath='/assets/tirana-streets/city-realism/urban-tree.glb',
+  private shapes:readonly string[]=['garden','umbrella']){
   this.group.name='Tirana:imported-close-canopy';
  }
  get ready(){return this.meshes.length>0&&!this.dead;}
@@ -56,8 +57,8 @@ export class ImportedTreeLayer {
  }
  begin(){this.count=0;for(const mesh of this.meshes)mesh.count=0;}
  add(tree:ImportedTree,battery=false){
-  // Open-canopy garden tree is not stretched into upright boulevard trees or cypress columns.
-  if(!this.ready||!['garden','umbrella'].includes(tree.shape)||this.count>=(battery?3:this.capacity))return false;
+  // Keep each normalized model on its designated mapped shape.
+  if(!this.ready||!this.shapes.includes(tree.shape)||this.count>=(battery?3:this.capacity))return false;
   this.dummy.position.set(tree.x,tree.y??.12,tree.z);
   this.dummy.rotation.set(0,tree.seed*2.399,0);
   this.dummy.scale.set(tree.crown,tree.height,tree.crown);this.dummy.updateMatrix();

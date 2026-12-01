@@ -1,0 +1,10 @@
+type Point={x:number;z:number};
+export type RackKind='stands'|'wall_loops';
+export type RackSite=Point&{id:string;yaw:number;kind:RackKind;capacity:number;count:number;spacing:number;halfWidth:number;halfDepth:number;radius:number;source:string};
+export type RackPoint=readonly [string,number,number,RackKind,string];
+export const KAVAJA_RACK_SOURCE:string;
+export const KAVAJA_RACK_POINTS:readonly RackPoint[];
+export const KAVAJA_RACK_SHAPES:Readonly<Record<RackKind,{spacing:number;halfWidth:number;halfDepth:number;maxCount:number}>>;
+export function rackPoint(lat:number,lon:number,origin:readonly number[]):Point;
+export function rackIntersectsSegment(site:RackSite,a:readonly number[],b:readonly number[],margin:number):boolean;
+export function kavajaRackPlacements(world:{origin:readonly number[];roads:readonly {a:number[];b:number[];w:number;name?:string;walk?:boolean;bridge?:boolean;tunnel?:boolean}[];buildings:readonly {p:number[][]}[]},trees:readonly Point[],excluded?:(x:number,z:number,radius:number)=>boolean,points?:readonly RackPoint[]):RackSite[];

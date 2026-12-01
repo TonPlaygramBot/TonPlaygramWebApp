@@ -1,4 +1,4 @@
-import {districtFacadeCharacter} from '../tirana-neighbourhood/districtFacadeCharacter.mjs';
+import {cityFacadeCharacter} from '../tirana-neighbourhood/districtFacadeCharacter.mjs';
 import {windowBayDimensions} from '../tirana-neighbourhood/wallWindows.mjs';
 import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
 import {colorCentralFacade} from '../tirana-neighbourhood/districtFacadeTint';
@@ -398,17 +398,17 @@ export class CityRenderer {
       buckets.get(key)!.geos[paletteIndex].push(geo);
       if (DETAIL_IDS.has(b.id)) continue;
       if (AGED_HOUSING_IDS.has(String(b.id))) continue;
-      const frontage = districtFacadeCharacter(b);
+      const frontage = cityFacadeCharacter(b);
       if (frontage) {
         // Replace painted-looking continuous ribbons on these walls, using the
         // same existing glass batch. Only two triangles per outward-facing bay.
         const pos:number[]=[],normal:number[]=[],uv:number[]=[],index:number[]=[];
-        const halfH=frontage.id==='blloku'?.85:.64;
+        const halfH=frontage.halfHeight??(frontage.id==='blloku'?.85:.64);
         for (const edge of facadeEdges(b.p)) {
           if (edge.length < 6 || edge.length > 120) continue;
           const {columns,glassWidth} = windowBayDimensions(edge.length, frontage);
           const halfW=glassWidth/2;
-          for (let y = 4; y < b.h - 1; y += 3.3) for (let j = 0; j < columns; j++) {
+          for (let y = 4; y < b.h - Math.max(1,halfH+.2); y += 3.3) for (let j = 0; j < columns; j++) {
             const u=(j+.5)*edge.length/columns;
             const x=edge.a[0]+edge.ux*u+edge.nx*.047,z=edge.a[1]+edge.uz*u+edge.nz*.047;
             const i=pos.length/3,dx=edge.nz*halfW,dz=-edge.nx*halfW;

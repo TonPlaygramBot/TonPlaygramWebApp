@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="256" viewBox="0 0 512 256">
+  <defs>
+    <linearGradient id="slat" x2="0" y2="1"><stop stop-color="#293237"/><stop offset=".17" stop-color="#6d7a80"/><stop offset=".36" stop-color="#b3bcc0"/><stop offset=".51" stop-color="#858f93"/><stop offset=".83" stop-color="#566168"/><stop offset="1" stop-color="#343e42"/></linearGradient>
+    <linearGradient id="limestone" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#dbd3c5"/><stop offset=".47" stop-color="#b2aa9c"/><stop offset=".94" stop-color="#a0998c"/><stop offset="1" stop-color="#928b7d"/></linearGradient>
+    <pattern id="shutter" width="16" height="16" patternUnits="userSpaceOnUse"><rect width="16" height="16" fill="url(#slat)"/><path d="M0 14.5h16" stroke="#171f24" stroke-opacity=".58"/><path d="M2 6h10m-7 4h11" stroke="#e2e2dc" stroke-width=".28" stroke-opacity=".36"/></pattern>
+    <pattern id="stone" width="64" height="32" patternUnits="userSpaceOnUse"><rect width="64" height="32" fill="url(#limestone)"/><path d="M0 .5h64m0 31H0M.5 1v30" fill="none" stroke="#eae1d3" stroke-opacity=".62"/><path d="M17 8l3 1m9 5l5 2m8-9l4 1m7 15l2 .5m-43-1l6 1m22-7l3 1m12-4l4 2" fill="none" stroke="#716a5f" stroke-width=".65" opacity=".52"/></pattern>
+  </defs>
+  <rect width="256" height="256" fill="url(#shutter)"/><rect x="256" width="256" height="256" fill="url(#stone)"/>
+</svg>
