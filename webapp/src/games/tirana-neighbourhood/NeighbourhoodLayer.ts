@@ -3,6 +3,7 @@ import {ParkFurniture} from './ParkFurniture';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {NEIGHBOURHOOD} from './data.mjs';
+import {withVerifiedNeighbourhoodStorefront} from './verifiedStorefrontAnchors.mjs';
 import {HEROES,KIT_IDS} from './assets.mjs';
 import {COMPLETED_BUILDINGS,COMPLETED_BUILDING_IDS} from '../tirana-city-completion/buildingRegistry.mjs';
 import {MappedNeighbourhood} from './MappedNeighbourhood';
@@ -33,7 +34,7 @@ export class NeighbourhoodLayer {
   this.mapped=new MappedNeighbourhood(true, options.photoFacades);
   this.group.name='Tirana:Blender-neighbourhood';this.group.userData.assetErrors=[];
   const blocked=options.track?ribbonExclusion(options.track):null;
-  const sites=NEIGHBOURHOOD.storefronts.filter(s=>!blocked||!blocked(s.x,s.z,Math.max(4,s.width)));
+  const sites=NEIGHBOURHOOD.storefronts.map(withVerifiedNeighbourhoodStorefront).filter(s=>!blocked||!blocked(s.x,s.z,Math.max(4,s.width)));
   this.near=nearbyIndex(sites);
   this.labels=new StreetLifeLayer({storefronts:sites,stops:[],fuel:[],advertising:[]},options,true);
   this.group.add(this.mapped.group,this.labels.group,this.parkFurniture.group);
