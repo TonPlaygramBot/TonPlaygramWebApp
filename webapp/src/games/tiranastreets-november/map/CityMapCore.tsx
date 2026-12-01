@@ -8,6 +8,7 @@ import {NEIGHBOURHOOD} from '../../tirana-neighbourhood/data.mjs';
 import type {State,Point} from '../shared/engine.mjs';
 import {fitView, constrainView, panView, zoomView, screenPoint, inBounds, readFavorites, writeFavorites, MAX_FAVORITES} from './mapCore.mjs';
 import './map.css';
+import {TABAKEVE_MAP_PLACE} from './tabakeveNavigation.mjs';
 import {createMapGeometryIndex,featureBounds,mapCellWindow} from './viewportGeometry.mjs';
 import {NavigationGuidance} from './NavigationGuidance';
 import {cityEconomySites} from '../street-career/cityEconomyCatalog.mjs';
@@ -23,7 +24,7 @@ type View = {x:number;z:number;w:number;h:number};
 // The explorer, route targets and playable city share one urban boundary.
 const ATLAS_BOUNDS = WORLD.bounds;
 const ALI_DEMI_RECREATION = aliDemiSurfaces(WORLD.origin);
-const MAP_LANDMARKS = [...WORLD.landmarks, ...aliDemiPlaces(WORLD.origin)];
+const MAP_LANDMARKS = [...WORLD.landmarks, ...aliDemiPlaces(WORLD.origin), TABAKEVE_MAP_PLACE];
 const economyPlaces:Place[]=cityEconomySites(WORLD).map(site=>({id:site.id,name:site.name,x:site.entrance.x,z:site.entrance.z,available:true,category:site.kind==='bank'?'bank':'property'}));
 function storage() { try {return window.localStorage;} catch {return undefined;} }
 const path = (points:number[][]) => points.length ? `M${points.map(p=>p.join(',')).join('L')}Z` : '';
