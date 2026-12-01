@@ -4,7 +4,7 @@ import {CITY_FACADE_HILLSIDE_PLASTER,cityFacadeClass} from './facadePhotomateria
 import {kodraPlasterWall} from './kodraPriftit.mjs';
 import {sourceBuildingColour,windowRows} from './buildingAppearance';
 import {housingProfile} from '../tirana-east/housingCore.mjs';
-import {districtFacadeCharacter} from './districtFacadeCharacter.mjs';
+import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
 import {wallWindowProjection,windowVertex} from './wallWindows.mjs';
 /** Direct footprint walls/roofs: no extrusion objects, window planes or trim boxes. */
 export function appendBuildingShell(b:any,positions:number[],colors:number[],facades?:number[],windows?:number[]){
@@ -16,7 +16,7 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
  const wallColor=sourceBuildingColour(b),roofColor=sourceBuildingColour(b,false);
  const wallFacade=facades ? kodraPlasterWall(b)?CITY_FACADE_HILLSIDE_PLASTER:cityFacadeClass(b.tags) : 0;
  const rows=windows&&!housingProfile(b)?windowRows(b):[];
- const character=rows.length?districtFacadeCharacter(b):null;
+ const character=rows.length?cityFacadeCharacter(b):null;
  const triangle=(a:number[],c:number[],d:number[],shade:number,facade=0,color=roofColor,bays=[0,0,0,0,0,0,0,0,0,0,0,0])=>{
   if(facades)facades.push(facade,facade,facade);
   if(windows)windows.push(...bays);
@@ -32,7 +32,7 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
   const reverse=(area>0)===(index===0);
   for(let i=0;i<ring.length;i++){
    const a=ring[i],c=ring[(i+1)%ring.length],v=[[a[0],low,a[1]],[c[0],low,c[1]],[c[0],high,c[1]],[a[0],high,a[1]]];
-   const span=rows.length?wallWindowProjection(b,rows,Math.hypot(c[0]-a[0],c[1]-a[1]),character):null;
+   const span=rows.length?wallWindowProjection(b,rows,Math.hypot(c[0]-a[0],c[1]-a[1]),character,true):null;
    const uv=span?v.map((point,j)=>windowVertex(span,j===1||j===2?1:0,point[1]-base)):null;
    for(const face of reverse?[[0,2,1],[0,3,2]]:[[0,1,2],[0,2,3]])triangle(v[face[0]],v[face[1]],v[face[2]],.95,wallFacade,wallColor,uv?[...uv[face[0]],...uv[face[1]],...uv[face[2]]]:undefined);
   }
