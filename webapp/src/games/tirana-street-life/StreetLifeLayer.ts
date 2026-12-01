@@ -1,3 +1,6 @@
+import {facadeBillboardModels,FACADE_BILLBOARD_PROVENANCE} from './facadeBillboards.mjs';
+import {ADDITIONAL_COMMERCIAL_FRONTAGES} from './additionalCommercialFrontages.mjs';
+import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {pointInUrbanBounds} from '../tiranastreets/shared/urbanBounds.mjs';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
@@ -32,25 +35,32 @@ export class StreetLifeLayer {
   this.group.name='Tirana:mapped-storefronts-stops-and-fuel';
   const blocked=options.track?ribbonExclusion(options.track):null;
   const models:Model[]=[];
+  let authoredEntrances=0;
   // Keep the source registry immutable; only the one shared full renderer
   // mounts the reviewed public façade/terrace interpretations.
-  const stores=data===STREET_LIFE?boulevardStorefronts(data.storefronts):data.storefronts;
+  const stores=data===STREET_LIFE?boulevardStorefronts(tradesOnly||labelsOnly?data.storefronts:[...data.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES]):data.storefronts;
   for(const [key,type] of [['storefronts','storefront'],['stops','stop'],['fuel','fuel'],['advertising','advertising']] as const)
    for(const s of key==='storefronts'?stores:data[key]){
     if(!pointInUrbanBounds(s,4)||(blocked&&blocked(s.x,s.z,Math.max(4,'width' in s?Number(s.width):0))))continue;
     const model=buildStreetModel(type==='advertising'?referencedAdvertising(s,data.storefronts):s,tradesOnly&&type==='storefront'?'store-detail':type);
-    if(this.labelsOnly){
+    const isEntrance=type==='storefront'&&'facadeEntrance' in s&&s.facadeEntrance===true;
+    if(isEntrance)authoredEntrances++;
+    if(this.labelsOnly&&!isEntrance){
      // The neighbourhood renderer keeps its existing fascia and trade models.
      for(const sign of model.signs)sign.p[2]=Math.max(.238,sign.p[2]);
      model.parts=[];
     }
-    if(type==='storefront'&&!tradesOnly){
+    if(type==='storefront'&&!tradesOnly&&!isEntrance){
      for(const face of model.signs)Object.assign(face,mappedBusinessFascia(s,face));
      const board=storefrontBoard(s);
      if(board){model.parts.push(...board.parts);model.signs.push(...board.signs);}
     }
     models.push(model);
    }
+  // Mount exactly once, through existing atlas and frame batches in both games.
+  // Trade-only and labels-only overlays cannot duplicate these boards.
+  if(data===STREET_LIFE&&!tradesOnly&&!this.labelsOnly)
+   models.push(...facadeBillboardModels(WORLD,data.advertising,blocked).filter(s=>pointInUrbanBounds(s,4)));
   const signs:Sign[]=[],signIndex=new Map<string,number>();
   for(const sign of models.flatMap(m=>m.signs)){sign.brand=sign.plain?undefined:signReferenceFor(sign.text)?.id;const key=JSON.stringify([sign.text,sign.caption,sign.plain,sign.frontage,sign.bg,sign.fg,Math.round(sign.s[0]/sign.s[1]*10)]);if(!signIndex.has(key)){signIndex.set(key,signs.length);signs.push(sign);}sign.atlas=signIndex.get(key)!;}
   // The full neighbourhood has more than 1,300 unique boards: eight columns
@@ -108,9 +118,9 @@ export class StreetLifeLayer {
   this.glassMaterial.userData.environmentLight='business';
   this.glassMaterial.userData.nightIntensity=.42;
   // 96 selected models x a tested maximum of 70 parts, with independent budgets.
-  for(const shape of this.labelsOnly?(models.some(m=>m.parts.length>0)?['box']:[]):['box','glass','cylinder',...(models.some(model=>model.parts.some(p=>p.shape==='cone'))?['cone']:[])]){
+  for(const shape of this.labelsOnly?(authoredEntrances?['box']:models.some(m=>m.parts.length>0)?['box']:[]):['box','glass','cylinder',...(models.some(model=>model.parts.some(p=>p.shape==='cone'))?['cone']:[])]){
    const geo=shape==='cylinder'?new T.CylinderGeometry(1,1,1,8):shape==='cone'?new T.ConeGeometry(1,1,8):new T.BoxGeometry(1,1,1);
-   const mesh=new T.InstancedMesh(geo,shape==='glass'?this.glassMaterial:this.material,this.labelsOnly?48:6720);mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.castShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.meshes.set(shape,mesh);this.group.add(mesh);
+   const mesh=new T.InstancedMesh(geo,shape==='glass'?this.glassMaterial:this.material,this.labelsOnly?(authoredEntrances?48*24:48):6720);mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.castShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.meshes.set(shape,mesh);this.group.add(mesh);
   }
   this.signMaterial=new T.MeshStandardMaterial({map:this.atlas,roughness:.7,emissiveMap:this.atlas,emissive:0xffffff,emissiveIntensity:.18,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
   this.signMaterial.userData.environmentLight='business';
@@ -122,7 +132,7 @@ export class StreetLifeLayer {
   this.signMaterial.customProgramCacheKey=()=> 'tirana-street-atlas-v1';
   const geometry=new T.PlaneGeometry(1,1);geometry.setAttribute('instanceAtlas',new T.InstancedBufferAttribute(new Float32Array(384*4),4).setUsage(T.DynamicDrawUsage));
   this.labels=new T.InstancedMesh(geometry,this.signMaterial,384);this.labels.count=0;this.labels.frustumCulled=false;this.labels.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(this.labels);
-  this.near=nearbyIndex(models);this.group.userData={storefronts:stores.length,stops:data.stops.length,fuel:data.fuel.length,accuracy:'OSM locations and names; original approximate exteriors. Advertising locations authored.'};
+  this.near=nearbyIndex(models);this.group.userData={storefronts:stores.length,stops:data.stops.length,fuel:data.fuel.length,authoredEntrances,facadeBillboards:models.filter(m=>m.type==='facade-billboard').map(m=>FACADE_BILLBOARD_PROVENANCE.find(p=>p.id===m.id)),accuracy:'OSM locations and names; original approximate exteriors. Advertising locations authored.'};
  }
  update(seconds:number,viewer?:Point,battery=false,force=false){
   if(this.dead||!viewer||(!force&&seconds-this.last<.2))return;this.last=seconds;

@@ -1,9 +1,22 @@
 import {BUSINESS_SIGNS} from './businessSignRegistry.mjs';
+import {REFERENCE_BUILDINGS} from './profiles.mjs';
+import {businessFrontageSites} from './businessFrontages.mjs';
 import {StreetLifeLayer} from '../tirana-street-life/StreetLifeLayer';
-/** Bank, hotel and mall identity boards share one bounded instanced atlas draw. */
+import {STREET_LIFE} from '../tirana-street-life/registry.mjs';
+import {NEIGHBOURHOOD} from '../tirana-neighbourhood/data.mjs';
+import {EAST} from '../tirana-east/data.mjs';
+import {WORLD} from '../tiranastreets/shared/world.mjs';
+import {signReferenceFor} from '../tirana-street-life/signReferences.mjs';
+import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
+import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
+const occupied=new Set([...Object.keys(REFERENCE_BUILDINGS),...[...STREET_LIFE.storefronts,...NEIGHBOURHOOD.storefronts,...EAST.storefronts].map(s=>String(s.buildingId))]);
+/** One original lettering atlas; carefully matched storefront overlays reuse
+ * this owner and its distance limit instead of a second set of identity signs. */
 export class BuildingBrandLayer extends StreetLifeLayer {
- constructor(){
-  super({storefronts:BUSINESS_SIGNS,stops:[],fuel:[],advertising:[]} as any,{},true);
+ constructor(options:StreetDetailOptions={}){
+  const blocked=options.track?ribbonExclusion(options.track):undefined;
+  const storefronts=businessFrontageSites(BUSINESS_SIGNS,WORLD,occupied,signReferenceFor,blocked);
+  super({storefronts,stops:[],fuel:[],advertising:[]} as any,{},true);
   this.group.name='Tirana:mapped-business-identities';
  }
 }

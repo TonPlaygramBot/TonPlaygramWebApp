@@ -38,23 +38,70 @@ export function buildStreetModel(site,type){
    pole(x,.03,z,2.29,.03,0xb5a994);
    parts.push({shape:'cone',color:0xddd0ad,p:[x,2.35,z],s:[1.06,.27,1.06]});
   }
+ }else if(type==='storefront'&&site.facadeEntrance){
+  const bank=site.category==='bank',mall=site.category==='mall',w=site.width;
+  const frame=bank?0x586167:mall?0x383c40:0x675647;
+  const pane=bank?0x354c58:mall?0x3b5056:0x444b49,backing=bank?0x263746:mall?0x353836:0x48382d;
+  // Compose shallow slab, sealed glazing, a real-looking pair of doors and
+  // fascia. Nothing protrudes a step onto the pavement, and no extra sign or
+  // surveyed/interactable doorway is implied by the OSM identity.
+  box(frame,0,1.38,.044,w,2.68,.078);
+  box(pane,0,1.4,.099,w-.23,2.38,.028);
+  box(frame,0,.18,.111,w-.16,.14,.045);
+  box(frame,0,2.51,.111,w-.16,.085,.04);
+  const aperture=Math.min(mall?2.85:bank?1.85:2.1,w*.56);
+  for(const x of [-aperture/2,0,aperture/2])box(frame,x,1.39,.121,.052,2.34,.04);
+  for(const x of [-aperture*.12,aperture*.12])box(C.light,x,1.12,.146,.035,.18,.023);
+  if(bank||mall)for(const side of [-1,1]){
+   const x=side*(aperture/2+w/2)/2,gap=w/2-aperture/2;
+   box(bank?0x52616a:0x635a47,x,.69,.113,Math.max(.13,gap-.12),.15,.02);
+   box(pane,x,2.18,.116,Math.max(.13,gap-.13),.3,.024);
+  }
+  if(!bank&&!mall)for(const side of [-1,1])box(0xa19581,side*(w/2-.074),1.41,.121,.095,2.41,.041);
+  const h=site.signHeight;
+  box(backing,0,site.mountHeight,.103,w,h+.09,.13);
+  sign(site.name,0,site.mountHeight,.17,w-.12,h,bank?'#263746':mall?'#353836':'#48382d','#fff6e5');
+  Object.assign(signs.at(-1),{plain:true,frontage:true,caption:bank?'SHËRBIME':mall?'QENDËR TREGTARE':'HOTEL'});
  }else if(type==='storefront'&&['building-sign','fuel-sign'].includes(site.kind)){
   if(site.kind==='fuel-sign'){
    for(const x of [-site.width*.36,site.width*.36])pole(x,.03,.75,site.mountHeight,.055);
    box(C.metal,0,site.mountHeight,.76,site.width+.12,site.signHeight+.10,.06);
   }
   sign(site.name,0,site.mountHeight,.8,site.width,site.signHeight,'#ffffff','#202526');
+ }else if(type==='storefront'&&site.kind==='car_wash'&&Number.isFinite(site.hostHeight)){
+  // A named, footprint-matched wash receives a shallow portal frame, not
+  // a shop window or a new building in its driveway.
+  const w=site.width, h=Math.min(site.hostHeight-.12,3.55);
+  box(C.metal,-w*.47,h*.39,.085,.12,h*.78,.17);
+  box(C.metal,w*.47,h*.39,.085,.12,h*.78,.17);
+  box(0x38575d,0,h-.28,.13,w,.43,.22);
+  sign(site.name,0,h-.28,.255,w-.11,.37,'#294b50','#f2f3eb');
+  Object.assign(signs.at(-1),{caption:'LAVAZH',frontage:true,plain:true});
+  box(0xe7dbb4,0,h-.52,.13,w-.42,.035,.055);
  }else if(type==='storefront'||type==='store-detail'){
   const w=site.width,food=['cafe','restaurant','bar','pub','fast_food'].includes(site.kind),mulliri=/mulliri/i.test(site.name),sophie=/sophie/i.test(site.name);
-  const accent=mulliri?C.red:food?0x4d4d3b:0x566365;
-  // Shallow external bays keep the mapped footprint and entrances intact.
+  const use=site.shop||site.kind;
+  const medical=['pharmacy','chemist','optician'].includes(use),grocery=['supermarket','convenience','greengrocer','marketplace'].includes(use);
+  const specialty=['clothes','shoes','jewelry','books','gift','florist','bakery','pastry'].includes(use);
+  const phone=['mobile_phone','telecommunication'].includes(use);
+  const accent=mulliri?C.red:food?0x4d4d3b:medical?0x607a71:grocery?0x38534c:phone?0x354651:specialty?0x5b493e:0x566365;
+  // Vary the doorway/window proportions without changing footprint or
+  // implying interactive access. Storefronts already own these positions.
+  const centerDoor=(medical||grocery)&&w>=3.25,doorX=centerDoor?0:w*.30,doorW=w*(centerDoor?.35:.27);
+  const frame=medical?0xa9bab3:phone?0x8d9ba0:specialty?0xa39480:C.light;
   box(C.metal,0,1.5,.015,w,2.9,.075);
-  box(C.glass,-w*.17,1.45,.265,w*.56,2.65,.026);
-  box(C.glass,w*.3,1.4,.265,w*.27,2.6,.026);
-  for(const x of [-w/2+.06,w*.14,w/2-.06])box(C.light,x,1.5,.31,.07,2.9,.08);
-  box(C.light,0,.1,.14,w,.13,.23);box(C.metal,0,2.92,.13,w,.14,.17);
-  pole(w*.19,1.02,.34,.56,.016,C.light);
-  box(C.light,0,1.08,.286,w-.18,.035,.012);
+  if(centerDoor){
+   for(const side of [-1,1])box(C.glass,side*(w+doorW)*.25,1.58,.265,(w-doorW)*.5-.12,medical?2.22:2.45,.026);
+  }else box(C.glass,-w*.17,1.45,.265,w*.56,2.65,.026);
+  box(C.glass,doorX,1.4,.265,doorW,2.6,.026);
+  for(const x of [-w/2+.06,doorX-doorW/2,doorX+doorW/2,w/2-.06])box(frame,x,1.5,.302,.062,2.9,.062);
+  if(centerDoor)box(frame,0,1.51,.307,.039,2.67,.051);
+  box(frame,0,.095,.126,w,.1,.18);box(C.metal,0,2.92,.13,w,.14,.17);
+  pole(doorX+(centerDoor?doorW*.12:-doorW*.32),1.02,.326,.44,.013,frame);
+  for(const side of [-1,1]){
+    if(centerDoor)box(frame,side*(w+doorW)*.25,medical?.78:.49,.288,(w-doorW)*.5-.12,.043,.018);
+  }
+  if(!centerDoor)box(frame,-w*.17,1.08,.286,w*.55-.10,.03,.012);
   for(let j=0;j<3;j++){box(C.wood,-w*.32+j*w*.18,.65,.145,w*.13,.06,.15);box(j%2?0xcbb58c:0x597064,-w*.32+j*w*.18,.85,.145,w*.08,.3,.12);}
   box(0xffe1b0,0,2.72,.17,w-.22,.045,.08);
   box(accent,0,3.21,.11,w+.05,.48,.2);
@@ -73,6 +120,14 @@ export function buildStreetModel(site,type){
   if(site.kind==='fast_food'){
    box(0x272e2d,w*.29,1.8,.27,Math.min(.75,w*.23),.90,.09);
    for(let j=0;j<5;j++)box(j%2?0xe2af53:0xd7d8ce,w*.29,2.11-j*.14,.325,Math.min(.58,w*.18),.025,.01);
+  }
+  if(phone){
+   box(C.light,-w*.17,1.04,.158,w*.49,.045,.07);
+   for(let j=0;j<4;j++){
+    const x=-w*.35+j*w*.12;
+    box(0x263238,x,1.17,.174,.095,.17,.035);
+    box(j%2?0x778c99:0x596c7b,x,1.193,.195,.074,.105,.006);
+   }
   }
   if(site.kind==='cafe'){
    for(let j=0;j<3;j++){pole(-.3+j*.3,.78,.23,.12,.05,C.light);box(C.wood,-.3+j*.3,.77,.23,.17,.025,.15);}

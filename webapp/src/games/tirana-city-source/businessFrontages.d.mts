@@ -1,0 +1,1 @@
+export function businessFrontageSites<T>(sites:T[],world:unknown,occupiedIds:ReadonlySet<string>,hasExistingArtwork:(name:string)=>unknown,blocked?:(x:number,z:number,pad:number)=>boolean):(T & {facadeEntrance?:boolean})[];
