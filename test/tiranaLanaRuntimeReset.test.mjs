@@ -162,3 +162,29 @@ test('clearing a task route or detouring into First Shift never restores it',()=
   assert.equal(runtime.destination,null);
   assert.equal(runtime.simulation.civicWalkTask()?.point?.id,second.id);
 });
+
+test('following Market navigates its stages without advancing Lana or overriding manual destination',()=>{
+  const runtime=new (loadRuntime())({},noop), sim=runtime.simulation;
+  const pickup=sim.marketDeliveryTask().point;
+  runtime.setDestination({...pickup},pickup.id);
+  assert.equal(runtime.destination.id,pickup.id);
+  sim.marketDelivery.visit(pickup.id);
+  runtime.updateNavigation();
+  assert.match(runtime.destination.id,/^civic:market:vehicle:/);
+  assert.equal(sim.civicWalkTask().point.id,LANA_WALK_STOPS[0].id);
+  const car=sim.state.cars.find(c=>c.id==='car-local');
+  sim.marketDelivery.enter(car);
+  sim.player.carId=car.id;
+  runtime.updateNavigation();
+  assert.equal(runtime.destination.id,'civic:market:park');
+  assert.deepEqual([...Object.values(runtime.route.at(-1))],[596,95]);
+  sim.marketDelivery.exit({...car,x:596,z:95,speed:0});
+  sim.player.carId=null;
+  runtime.updateNavigation();
+  assert.equal(runtime.destination.id,'civic:market:handoff');
+  const manual={...runtime.destination,name:'Ruajtur'};
+  runtime.setDestination(manual);
+  sim.marketDelivery.visit('civic:market:handoff');
+  runtime.updateNavigation();
+  assert.equal(runtime.destination,manual);
+});

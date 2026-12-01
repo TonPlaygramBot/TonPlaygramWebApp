@@ -1,4 +1,6 @@
+import type {DistrictFacadeCharacter} from './districtFacadeCharacter.mjs';
 export type WindowProjection={columns:number;first:number;spacing:number;max:number;size:number};
-export function windowGlassWidth(bayWidth:number):number;
-export function wallWindowProjection(building:any,rows:readonly {y:number;height:number}[],width:number):WindowProjection|null;
+export function windowGlassWidth(bayWidth:number,maxGlass?:number):number;
+export function windowBayDimensions(width:number,character?:DistrictFacadeCharacter|null):{columns:number;glassWidth:number};
+export function wallWindowProjection(building:any,rows:readonly {y:number;height:number}[],width:number,character?:DistrictFacadeCharacter|null):WindowProjection|null;
 export function windowVertex(projected:WindowProjection|null,horizontal:number,elevation:number):[number,number,number,number];

@@ -88,22 +88,28 @@ export class StreetCareerRuntime {
   routeNotice = '';
   private mapGraphs = new Map<string, ReturnType<typeof buildMapGraph>>();
   private routeRefresh = new StreetRouteRefresh();
-  private followedLanaStopId?:string;
+  private followedStop?:{activity:'lana'|'market';id:string};
   setDestination(place: Destination | null, followStopId?:string) {
     this.destination = place;
-    this.followedLanaStopId = followStopId && place?.id === followStopId &&
-      this.simulation.civicWalkTask()?.point?.id === followStopId ? followStopId : undefined;
+    this.followedStop = undefined;
+    if(followStopId && place?.id===followStopId){
+      if(this.simulation.civicWalkTask()?.point?.id===followStopId)
+        this.followedStop={activity:'lana',id:followStopId};
+      else if(this.simulation.marketDeliveryTask()?.point?.id===followStopId)
+        this.followedStop={activity:'market',id:followStopId};
+    }
     this.routeRefresh.clear();
     this.updateNavigation();
     this.routeAt = performance.now();
     this.emit();
   }
   private updateNavigation() {
-    if (this.followedLanaStopId && this.destination?.id === this.followedLanaStopId) {
-      const task = this.simulation.civicWalkTask();
-      if (task?.point?.id !== this.followedLanaStopId) {
-        this.destination = task?.point ? {...task.point,name:task.name} : null;
-        this.followedLanaStopId = task?.point?.id;
+    const follow=this.followedStop;
+    if(follow&&this.destination?.id===follow.id){
+      const task=follow.activity==='market'?this.simulation.marketDeliveryTask():this.simulation.civicWalkTask();
+      if(task?.point?.id!==follow.id){
+        this.destination=task?.point?{...task.point,name:task.name}:null;
+        this.followedStop=task?.point?{activity:follow.activity,id:task.point.id}:undefined;
         this.routeRefresh.clear();
       }
     }
@@ -125,8 +131,13 @@ export class StreetCareerRuntime {
         this.mapGraphs.set(mode, graph);
       }
       const result = findMapRoute(graph, p, target);
-      this.route = result.points;
-      this.routeNotice = result.message;
+      // The authored pull-off is six metres to the side of the road graph.
+      // Show the verified curb approach only while following the delivery.
+      const parkApproach=mode==='drive'&&follow?.activity==='market'&&
+        this.destination===target&&this.simulation.marketDeliveryTask()?.phase==='park'&&
+        result.reachable&&result.accessDistance<=8;
+      this.route=parkApproach?[...result.points,{x:target.x,z:target.z}]:result.points;
+      this.routeNotice=parkApproach?'Parko anash rrugës te pika e shënuar.':result.message;
     } else {
       this.routeRefresh.clear();
       const aircraft = mission?.aircraft && this.simulation.flight.aircraft.find(a => a.kind === mission.aircraft);
@@ -290,7 +301,7 @@ export class StreetCareerRuntime {
     this.simulation.settings.aimAssist = this.settings.aimAssist;
     this.renderer.simulation = this.simulation;
     this.route = [];
-    this.destination=null;this.followedLanaStopId=undefined;this.routeNotice='';
+    this.destination=null;this.followedStop=undefined;this.routeNotice='';
     this.renderer.setRoute([]);
     this.renderer.yaw = this.simulation.body.yaw;
     this.renderer.pitch = 0;
@@ -301,7 +312,7 @@ export class StreetCareerRuntime {
   }
   private switchMission(id:string,difficulty='normal') {
     if(!this.simulation.beginMission(id,difficulty))return false;
-    this.route=[];this.destination=null;this.followedLanaStopId=undefined;this.routeNotice='';this.renderer.setRoute([]);
+    this.route=[];this.destination=null;this.followedStop=undefined;this.routeNotice='';this.renderer.setRoute([]);
     this.routeAt=-Infinity;this.routeRefresh.clear();this.input.releaseAll();this.accumulator=0;
     return true;
   }

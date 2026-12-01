@@ -13,6 +13,9 @@ import {createRaceCombat,stepRaceCombat,type RaceCombatState,type CombatInput} f
 import {RaceCombatEffects} from './RaceCombatEffects';
 import {createActionCareer,stepActionCareer,actionCameraDistance,type ActionCareerState,type ActionInput} from './actionCareer.mjs';
 import {ActionCareerWorld} from './ActionCareerWorld';
+import {planNightShowdown,createNightShowdown,type NightShowdownStatus} from './nightShowdown.mjs';
+import {createNightBoulevardLayer,createNightShowdownCues} from './NightBoulevardLayer';
+import {NIGHT_BOULEVARD_ID,NIGHT_BOULEVARD_LIGHT,isNightBoulevard} from './nightBoulevard.mjs';
 import {createRacingRoadside} from './RacingRoadside';
 import {STEERING_WHEEL_ANGLE} from './driverPose.mjs';
 import { KartDriver } from './KartDriver';
@@ -45,6 +48,7 @@ import {
   wrapAngle
 } from './simulation.mjs';
 import type { Input, Racer, Track } from './simulation.mjs';
+import {CLEAR_URBAN_DAY, URBAN_DAY_COLORS, URBAN_ASPHALT, urbanDaylight} from '../tirana-environment/urbanDaylight.mjs';
 import { TiranaScenery } from './tiranaScenery';
 import { Supporters } from './supporters';
 import { prepareHuman } from './supporterHuman';
@@ -105,11 +109,15 @@ export interface Frame {
   retired: boolean;
   turbo: number;
   boostEvent: number;
+  nightShowdown?: NightShowdownStatus;
   raceItem?: Racer['raceItem'];
   itemShield?: number;
   slipstream: number;
 }
+const LOCAL_BATTLE_RIVALS = Object.freeze({localBattleRivals:true});
+
 export interface Result {
+  nightBoulevard?: boolean;
   captainDuel?: boolean;
   battleCareerMission?: typeof FIRST_BATTLE_MISSION_ID | typeof DRIFT_BATTLE_MISSION_ID;
   battleDriftPoints?: number;
@@ -222,6 +230,7 @@ export class KartRenderer {
   private skidPrevious = new Map<string, { x: number; z: number }>();
   private transform = new T.Object3D();
   private shadow: T.DirectionalLight;
+  private readonly skyFill = new T.HemisphereLight(0xd7eaff, 0x303923, 2.1);
   private environment: T.WebGLRenderTarget;
   private visuals = new Map<string, T.Group>();
   private track = makeTrack();
@@ -300,7 +309,7 @@ export class KartRenderer {
     room.dispose();
     pmrem.dispose();
     this.scene.environment = this.environment.texture;
-    this.scene.add(new T.HemisphereLight(0xd7eaff, 0x303923, 2.1));
+    this.scene.add(this.skyFill);
     this.shadow = new T.DirectionalLight(0xffefd2, 4);
     this.shadow.castShadow = true;
     this.shadow.shadow.mapSize.set(1024, 1024);
@@ -699,11 +708,18 @@ export class KartRenderer {
     this.effects?.clear();
     this.world.visible = false;
     this.garage.visible = true;
+    this.renderer.toneMappingExposure = 1.3;
+    this.scene.environmentIntensity = 1;
+    this.skyFill.color.set(0xd7eaff);this.skyFill.groundColor.set(0x303923);this.skyFill.intensity=2.1;
+    this.shadow.color.set(0xffefd2);this.shadow.intensity=4;
     this.scene.background = new T.Color('#101619');
     this.scene.fog = new T.Fog('#101619', 13, 55);
     this.shadow.position.set(8, 12, 6);
     this.shadow.target.position.set(0, 0, 0);
   }
+  private nightBoulevard = false;
+  private nightShowdown?:ReturnType<typeof createNightShowdown>;
+  private nightShowdownCues?:T.InstancedMesh;
   private createWorld(track: Track) {
     this.combatEffects?.dispose();this.combatEffects=null;
     this.actionWorld?.dispose();this.actionWorld=null;
@@ -731,7 +747,7 @@ export class KartRenderer {
     const m = new T.Object3D();
     if(!this.freeDriving){
     const geo = createRaceSurfaceGeometry(track);
-    const surface = new T.Mesh(geo, new T.MeshStandardMaterial({color:surfaceColor(track),map:this.roadMaps[0],normalMap:this.roadMaps[1],roughnessMap:this.roadMaps[2],roughness:.96}));
+    const surface = new T.Mesh(geo, new T.MeshStandardMaterial({color:surfaceColor(track),map:this.roadMaps[0],normalMap:this.roadMaps[1],roughnessMap:this.roadMaps[2],roughness:URBAN_ASPHALT.roughness,metalness:URBAN_ASPHALT.metalness,normalScale:new T.Vector2().setScalar(URBAN_ASPHALT.normalStrength)}));
     surface.name = 'Rounded closed-event race surface'; surface.receiveShadow = true;
     this.world.add(surface);
     this.world.add(createRacingRoadside(track));
@@ -843,7 +859,7 @@ export class KartRenderer {
       ),
       lamps = new T.InstancedMesh(
         new T.BoxGeometry(2.6, 0.12, 0.5),
-        new T.MeshBasicMaterial({ color: '#e5f5ec' }),
+        new T.MeshBasicMaterial({ color: this.nightBoulevard ? NIGHT_BOULEVARD_LIGHT.fixture : '#e5f5ec' }),
         24
       );
     for (let i = 0; i < 24; i++) {
@@ -859,8 +875,26 @@ export class KartRenderer {
     }
     this.world.add(posts, lamps);
     }
+    const light=urbanDaylight(CLEAR_URBAN_DAY);
+    this.renderer.toneMappingExposure=light.exposure;this.scene.environmentIntensity=light.environment;
+    this.skyFill.color.set(URBAN_DAY_COLORS.skyFill);this.skyFill.groundColor.set(URBAN_DAY_COLORS.ground);this.skyFill.intensity=light.skyFill;
+    this.shadow.color.set(URBAN_DAY_COLORS.sun);this.shadow.intensity=light.direct;
     this.scene.background = new T.Color(track.sky);
     this.scene.fog = new T.FogExp2('#c5d2cc', .0017);
+    if (this.nightBoulevard) {
+      const n=NIGHT_BOULEVARD_LIGHT;
+      this.renderer.toneMappingExposure=n.exposure;this.scene.environmentIntensity=n.environment;
+      this.skyFill.color.set(n.fill);this.skyFill.groundColor.set(n.ground);this.skyFill.intensity=n.fillIntensity;
+      this.shadow.color.set(n.sun);this.shadow.intensity=n.direct;
+      this.scene.background=new T.Color(n.sky);this.scene.fog=new T.FogExp2(n.fog,.0018);
+      this.world.add(createNightBoulevardLayer(track));
+      const route=planNightShowdown(track);
+      if(route){
+        this.nightShowdown=createNightShowdown(route);
+        this.nightShowdownCues=createNightShowdownCues(track,route);
+        this.world.add(this.nightShowdownCues);
+      }
+    }
     this.camera.far = 2800;
     this.garage.visible = false;
     this.world.visible = true;
@@ -994,10 +1028,11 @@ export class KartRenderer {
       this.visuals.set(r.id, v);
     }
   }
-  startLocal(id: string, difficulty: string, freeRoam=false, timeTrial=false, careerLoadout?: {driver?:string;ammo?:string;shield?:string}, captainDuel=false, battleCareerMission?: Result['battleCareerMission']) {
+  startLocal(id: string, difficulty: string, freeRoam=false, timeTrial=false, careerLoadout?: {driver?:string;ammo?:string;shield?:string}, captainDuel=false, battleCareerMission?: Result['battleCareerMission'], nightBoulevard=false) {
     this.streetDriver = careerLoadout?.driver === "helmet";
     this.streetSupplies = careerLoadout ? careerSupplies(careerLoadout) : null;
     this.resetActionModes();
+    this.nightBoulevard=isNightBoulevard(id,nightBoulevard,freeRoam||timeTrial||!!careerLoadout||captainDuel||!!battleCareerMission);
     this.timeTrial=timeTrial&&!freeRoam;
     this.captainDuel=captainDuel&&!freeRoam&&!this.timeTrial&&!careerLoadout;
     this.battleCareerMission=!freeRoam&&!this.timeTrial&&!careerLoadout&&!this.captainDuel
@@ -1051,6 +1086,9 @@ export class KartRenderer {
     this.clearInput();
     this.snapCamera();
   }
+  startNightBoulevard(difficulty:string){
+    this.startLocal(NIGHT_BOULEVARD_ID,difficulty,false,false,undefined,false,undefined,true);
+  }
   startFirstBattleCareer(difficulty:string){
     this.startLocal(FIRST_BATTLE_COURSE_ID,difficulty,false,false,undefined,false,FIRST_BATTLE_MISSION_ID);
   }
@@ -1090,6 +1128,7 @@ export class KartRenderer {
     }catch(error){this.showGarage();throw error;}
   }
   private resetActionModes(){
+    this.nightBoulevard=false;this.nightShowdown=undefined;this.nightShowdownCues=undefined;
     this.combatEffects?.dispose();this.combatEffects=null;this.combat=null;
     this.actionWorld?.dispose();this.actionWorld=null;this.actionCareer=null;
   }
@@ -1164,6 +1203,7 @@ export class KartRenderer {
   private finish() {
     this.onFinish({
       online:this.network,
+      ...(this.nightBoulevard&&!this.network?{nightBoulevard:true}:{}),
       ...(this.battleCareerMission&&!this.network?{battleCareerMission:this.battleCareerMission}:{}),
       ...(this.captainDuel&&!this.network?{captainDuel:true}:{}),
       battleDriftPoints:this.battleDriftMeter?.points,
@@ -1320,8 +1360,14 @@ export class KartRenderer {
                 this.track,
                 STEP,
                 this.time,
-                this.difficulty
+                this.difficulty,
+                this.battleCareerMission ? LOCAL_BATTLE_RIVALS : undefined
               );
+            if(this.nightShowdown&&!this.network&&me){
+              const boost=this.nightShowdown.step(me);
+              if(boost)me.boost=Math.min(100,me.boost+boost);
+              if(this.nightShowdownCues)this.nightShowdownCues.visible=this.nightShowdown.status==='ahead';
+            }
             this.battleDriftMeter?.step(me);
             if(this.combat&&!this.network){
               stepRaceCombat(this.combat,this.racers,this.track,{...this.input,reload:this.combatInput.reload||this.combatReloadPulse,pulse:this.combatEmpPulse},STEP,this.time);
@@ -1576,6 +1622,7 @@ export class KartRenderer {
             retired: me.retired ?? false,
             turbo: me.turbo,
             boostEvent: me.boostEvent || 0,
+            nightShowdown: this.nightShowdown?.status,
             raceItem: me.raceItem, itemShield: me.itemShield,
             careerSupplies: !this.network&&this.streetSupplies?{...this.streetSupplies}:undefined,
             slipstream: me.slipstream || 0

@@ -1,5 +1,6 @@
 import {roundaboutGap} from './junctionControl.mjs';
 import {scheduledActorStep} from './actorSchedule.mjs';
+import {mappedBusDwell} from './mappedBusDwell.mjs';
 import {BUS_STOPS} from '../../tirana-street-life/transitData.mjs';
 import {bikeFor,BIKE_TYPES} from './bikeCatalog.mjs';
 import {cornerSpeed} from './drivingScale.mjs';
@@ -247,13 +248,7 @@ export function updateTraffic(state,dt,onImpact){
     // high-speed right-angle slides. Long buses need a gentler approach.
     if(d<12)target=Math.min(target,Math.sqrt(2.4*d+4));
     if(car.model==='tirana-bus'){
-      if(state.elapsed>=car.busStopAt&&!car.stopTarget)car.stopTarget=BUS_STOPS.find(s=>Math.hypot(s.x-car.x,s.z-car.z)<18&&Math.abs((s.x-car.x)*Math.cos(car.heading)-(s.z-car.z)*Math.sin(car.heading))<9);
-      if(car.stopTarget){const dx=car.stopTarget.x-car.x,dz=car.stopTarget.z-car.z,ahead=-dx*Math.sin(car.heading)-dz*Math.cos(car.heading);
-        if(ahead>0)target=Math.min(target,Math.sqrt(Math.max(0,ahead-2)*3));
-        if(Math.abs(ahead)<3&&car.speed<.5&&!car.doorsUntil){car.doorsUntil=state.elapsed+5;car.busStopAt=state.elapsed+45;car.stopTarget=null;}
-        else if(ahead<-4){car.stopTarget=null;car.busStopAt=state.elapsed+10;}
-      }
-      if(state.elapsed<(car.doorsUntil||0))target=0;else car.doorsUntil=0;
+      target=Math.min(target,mappedBusDwell(car,lanePoint(e,0),goal,e.w,BUS_STOPS,state.elapsed));
       car.trailerHeading=(car.trailerHeading??car.heading)+turn(car.heading-(car.trailerHeading??car.heading))*Math.min(1,step*Math.max(.35,car.speed/7));
     }
     const before=car.speed||0,deceleration=decision.gap<before*before/6+2?8:3;

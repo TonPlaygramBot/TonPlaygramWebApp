@@ -2,6 +2,7 @@ import { initializeRaceItems, shouldAIUseRaceItem, stepRaceItems } from './raceI
 import {KART_LENGTH, kartBodyWidth, kartPassingRoom} from './racingDimensions.mjs';
 import { stepDrift, stepBoostPads, stepSlipstream } from './arcadeRules.mjs';
 import {KARTS} from './vehicleCatalog.mjs';
+import {localBattleRival,rivalDefensiveSide,rivalAllowsBoost} from './localRaceRivals.mjs';
 import {planRacecraft,aiRecoveryPose} from './racecraft.mjs';
 import {createRaceTelemetry,recordTimingGate,stepRaceTelemetry} from './raceTelemetry.mjs';
 export {KARTS};
@@ -246,12 +247,13 @@ export function createRacer(track, id, name, slot = 0, ai = false) {
   racer.brakeHold=0;racer.reversing=false;
   return racer;
 }
-export function aiInput(r, track, time, difficulty = 'street', racers = []) {
+export function aiInput(r, track, time, difficulty = 'street', racers = [], options) {
   const n = nearestPoint(track, r.x, r.z, r.index);
   const look = clamp(5 + r.speed * 0.34, 6, 17);
   const p = pointAhead(track, n, look);
   const s = Math.sin(r.yaw), c = Math.cos(r.yaw);
-  const tactics=planRacecraft(r,{...n,width:n.width??track.width},racers,time);
+  const role=localBattleRival(r,options?.localBattleRivals);
+  const tactics=planRacecraft(r,{...n,width:n.width??track.width},racers,time,rivalDefensiveSide(role,track,n,r.speed));
   const {lane,blocked}=tactics;
   const aiLane = (r.aiLane ?? n.lane) + (lane - (r.aiLane ?? n.lane)) * .055;
   const turn = wrapAngle(
@@ -284,7 +286,7 @@ export function aiInput(r, track, time, difficulty = 'street', racers = []) {
       !braking && tactics.boostSafe && !(r.turbo > .2) && Math.abs(turn) < 0.11 &&
       safeSpeed > 31 &&
       r.boost > (difficulty === 'pro' ? 12 : 28) &&
-      difficulty !== 'rookie'
+      difficulty !== 'rookie' && rivalAllowsBoost(role,track,n,r)
   };
 }
 // Positive input steers visually RIGHT in a chase camera looking along +Z.
@@ -429,10 +431,10 @@ export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivin
     ? LAPS + 1
     : Math.max(-1, r.lap - 1) + near.index / count;
 }
-export function stepRace(racers, track, dt, time, difficulty = 'street') {
+export function stepRace(racers, track, dt, time, difficulty = 'street', options) {
   const previousPositions = racers.map(r => ({x:r.x,z:r.z}));
   // Decide from one shared frame before any racer advances.
-  const inputs = racers.map(r => r.ai ? aiInput(r, track, time, difficulty, racers) : r.input);
+  const inputs = racers.map(r => r.ai ? aiInput(r, track, time, difficulty, racers, options) : r.input);
   for (let i = 0; i < racers.length; i++) {
     const r = racers[i];
     if (r.ai) r.input = inputs[i];

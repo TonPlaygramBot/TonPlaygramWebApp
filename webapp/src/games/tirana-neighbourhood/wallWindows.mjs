@@ -1,10 +1,17 @@
 // Fallback silhouettes render these approximate bays without adding any meshes.
 // Match the modeled LOD's floor spacing and edge column count; don't imply
 // the number of real windows is known when the map only gives a footprint.
-export const windowGlassWidth = bayWidth => Math.min(1.45, bayWidth - .8);
+import {districtFacadeCharacter} from './districtFacadeCharacter.mjs';
 
-export function wallWindowProjection(building, rows, width) {
- const columns=Math.min(24,Math.floor(width/4));
+export const windowGlassWidth = (bayWidth, maxGlass=1.45) => Math.min(maxGlass, bayWidth - .8);
+export function windowBayDimensions(width, character=null) {
+ const columns=Math.min(24,Math.floor(width/(character?.pitch??4)));
+ const glassWidth=columns?windowGlassWidth(width/columns,character?.maxGlass):0;
+ return {columns,glassWidth};
+}
+
+export function wallWindowProjection(building, rows, width, character=districtFacadeCharacter(building)) {
+ const {columns,glassWidth}=windowBayDimensions(width,character);
  if(!columns||!rows.length||building.special) return null;
  const t=building.tags||{};
  if(t.construction||t.historic||t.military||t.amenity||
@@ -12,7 +19,7 @@ export function wallWindowProjection(building, rows, width) {
  const spacing=rows.length>1?rows[1].y-rows[0].y:Math.max(4, building.h+2);
  const bay = width / columns;
  // Store each fraction in a byte. Derive both from the close glass.
- const widthByte = Math.round(255 * windowGlassWidth(bay) / bay);
+ const widthByte = Math.round(255 * glassWidth / bay);
  const heightByte = Math.round(255 * rows[0].height / spacing);
  return {columns, first:rows[0].y, spacing, max:rows.length, size:widthByte*256+heightByte};
 }

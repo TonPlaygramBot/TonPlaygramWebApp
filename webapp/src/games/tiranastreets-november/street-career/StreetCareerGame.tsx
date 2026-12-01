@@ -206,6 +206,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     onLostPointerCapture: (e: PE<HTMLElement>) =>
       runtime.current?.input.pointerUp(e.pointerId)
   });
+  const marketTask=runtime.current?.simulation.marketDeliveryTask();
   const context = view?.actions.find(a=>a.id==='interact'&&a.visible);
   const primary = view?.actions.find(
     (a) => a.id === 'fire' || a.id === 'punch'
@@ -350,6 +351,11 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                   ...(objective.integrity !== undefined ? [`Condition ${Math.ceil(objective.integrity)}%`] : []),
                   ...(view.state.objectiveRemaining !== undefined && mission.type === 'combat' ? [`${view.state.objectiveRemaining} opponents`] : []),
                   ...(objective.remaining !== undefined ? [`${objective.phase === 'recover' ? 'Recover in' : 'Hold'} ${Math.ceil(objective.remaining)}s`] : [])]}/>
+            </section>}
+            {!mission&&!storyPreview&&!view.paused&&marketTask?.point&&view.destination?.id===marketTask.followStopId&&
+              marketTask.phase!=='pickup'&&<section className="tsc-objective" aria-label="Dërgesë te Lana" role="status">
+              <strong>{marketTask.phase==='park'?(driving?'Parko dhe dil nga makina':'Gjej një makinë'):'Dorëzo porosinë në këmbë'}</strong>
+              <span>{Math.round(Math.hypot(p.x-marketTask.point.x,p.z-marketTask.point.z))} m deri te pika</span>
             </section>}
             {(view.body.notice || view.actions.find(a => a.visible && !a.enabled && a.id === 'interact')?.disabledReason) && <p className="tsc-notice" role="status">
               {view.body.notice || view.actions.find(a => a.id === 'interact')?.disabledReason}
@@ -744,6 +750,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                     task={mission
                       ? {name:objective.title,detail:objective.detail,point:target}
                       : storyPreview ? undefined : runtime.current?.simulation.civicWalkTask()}
+                    extraTasks={!mission&&!storyPreview&&marketTask?[marketTask]:undefined}
                   />
                 )}
                 {!view.storageOK && (

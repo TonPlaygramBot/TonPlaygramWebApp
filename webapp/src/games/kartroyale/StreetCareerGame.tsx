@@ -17,6 +17,7 @@ import { formatTime } from './career';
 import { Package, Pause } from 'lucide-react';
 import './kart-controls.css';
 import './streetCareer.css';
+import './portraitRaceLayout.css';
 const storage = () => {
   try {
     return window.localStorage;

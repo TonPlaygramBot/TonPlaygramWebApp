@@ -79,6 +79,7 @@ export type StreetEvent = {
   weapon?: string;
 };
 export class StreetSimulation {
+  marketDeliveryTask():{name:string;detail:string;point?:Point & {id:string;name:string};followStopId?:string;phase:'pickup'|'park'|'handoff'|'complete'}|undefined;
   civicWalkTask():{name:string;detail:string;point?:Point & {id:string};followStopId?:string}|undefined;
   beginMission(id:string,difficulty?:string):boolean;
   constructor(state: State, world?: import('./spatialCore.mjs').StreetWorld, options?: {civicWalk?:boolean});

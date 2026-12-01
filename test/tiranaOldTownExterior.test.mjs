@@ -14,7 +14,26 @@ test('Pazari double roof and floor fit the retained mapped canopy footprint',()=
  assert.ok(roof.every(([x,y,z])=>x>=441.84&&x<=472.27&&z>=-322.94&&z<=-281.42&&y>4.6));
  assert.equal(data.boxes.filter(p=>p[2][1]>=4.6).length,15);
  assert.ok(data.beams.length<40);
- assert.ok(data.boxes.length*12+data.floor.length*2+data.beams.length*12<2500);
+ assert.equal(data.produce.length,144);
+ const triangles=data.boxes.length*12+data.floor.length*2+data.beams.length*12+data.produce.length*20+data.roof.length*2;
+ assert.ok(triangles<8600);
+ assert.ok(new Set([...data.boxes,...data.floor,...data.produce].map(item=>item[0])).size<=14);
+ const [a,b,,d]=ring;
+ const local=([x,,z])=>{
+  const dx=x-a[0],dz=z-a[1],ux=b[0]-a[0],uz=b[1]-a[1],vx=d[0]-a[0],vz=d[1]-a[1],det=ux*vz-uz*vx;
+  return [(dx*vz-dz*vx)/det,(dz*ux-dx*uz)/det];
+ };
+ // Established inner passage between two sides of the hall is unobstructed.
+ for(const [,p,size] of data.boxes.filter(box=>box[2][1]<1&&box[1][1]<1)){
+  const [u,v]=local(p);
+  assert.ok(u>.15&&u<.86&&v>.13&&v<.87);
+  assert.ok(Math.abs(u-.5)>size[0]/(2*26)+.075);
+ }
+ for(const [,p,radius] of data.produce){
+  const [u,v]=local(p);
+  assert.ok(u>.15&&u<.86&&v>.13&&v<.87&&p[1]>.8&&p[1]<.9);
+  assert.ok(radius.every(n=>n>.04&&n<.12));
+ }
  assert.deepEqual(marketExterior(ring),data);
  assert.equal(marketExterior([[0,0],[26,0],[43,50],[0,39]]),null);
 });

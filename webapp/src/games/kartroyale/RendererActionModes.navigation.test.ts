@@ -202,3 +202,29 @@ it('uses online trial rankings without writing a local ghost and finishes once',
  expect(debriefMarkup).not.toMatch(/ghost/i);
  game.showGarage();expect(game.timeTrial).toBe(false);expect(game.authoritativeResults).toBeNull();
 });
+
+it('opts in only validated local Battle Career races and clears the policy on ordinary starts',async()=>{
+ const sim=await import('./simulation.mjs');
+ const tick=vi.spyOn(sim,'stepRace');
+ const runOne=()=>{game.countdown=0;game.state='racing';advance(.05);};
+ game.startLocal('tirana-brryli','street');
+ runOne();
+ expect(tick.mock.lastCall?.[5]).toBeUndefined();
+ game.startFirstBattleCareer('street');
+ runOne();
+ expect(tick.mock.lastCall?.[5]).toEqual({localBattleRivals:true});
+ game.startDriftBattleCareer('street');
+ runOne();
+ expect(tick.mock.lastCall?.[5]).toEqual({localBattleRivals:true});
+ game.startLocal('tirana-zogu-pare','street',false,false,undefined,false,'ali-demi-01');
+ runOne();
+ expect(tick.mock.lastCall?.[5]).toBeUndefined();
+ game.startCaptainDuel('tirana-brryli','street');
+ runOne();
+ expect(tick.mock.lastCall?.[5]).toBeUndefined();
+ tick.mockClear();
+ game.network=true;
+ runOne();
+ expect(tick).not.toHaveBeenCalled();
+ tick.mockRestore();
+});
