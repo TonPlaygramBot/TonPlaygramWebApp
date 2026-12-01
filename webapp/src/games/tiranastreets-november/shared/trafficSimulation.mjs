@@ -9,7 +9,7 @@ import { WORLD } from './world.mjs';
 import { VEHICLE_COLLECTION, roadVehicleFor } from './vehicleCollection.mjs';
 import { FORCE_VEHICLE_BOUNDS } from './albanianForces.mjs';
 import { CITY_POPULATION } from './cityPopulation.mjs';
-import { signalsNear, signalPhase } from './streetLayout.mjs';
+import { signalsNear, signalPhase, amberSecondsRemaining } from './streetLayout.mjs';
 import {actorVelocity, crossingConflict, followingSpeed} from './trafficAwareness.mjs';
 const turn=a=>Math.atan2(Math.sin(a),Math.cos(a));
 const cellKey=(x,z)=>x>=-32768&&x<32768&&z>=-32768&&z<32768?x*65536+z:`${x},${z}`;
@@ -162,21 +162,34 @@ export function populateTraffic(state,spawn){
   for(let i=0;i<CITY_POPULATION.buses;i++)make(i,true);
   for(let i=0;i<CITY_POPULATION.vehicles-3;i++)make(i,false);
 }
-export function redSignalGap(car,time){
+// The ordinary NPC brakes at 3 m/s². Abruptly clamping its speed at
+// amber is only avoidable if its front can clear before the next red.
+const AMBER_HEADROOM=.30;
+function canClearAmber(speed,frontGap,remaining){
+  if(!Number.isFinite(speed)||speed<2||remaining<=AMBER_HEADROOM)return false;
+  const comfortableStop=speed*.25+speed*speed/6;
+  const secondsToClear=Math.max(0,frontGap+.90)/speed;
+  return comfortableStop>frontGap&&secondsToClear+AMBER_HEADROOM<remaining;
+}
+const usesCivilianAmberPolicy=car=>car.npcDriver===true&&!car.driver&&!car.service&&!car.forceVehicle&&!car.responsePhase&&car.model!=='police';
+export function redSignalGap(car,time,civilianAmber=false){
   const fx=-Math.sin(car.heading),fz=-Math.cos(car.heading),length=vehicleSize(car).length;
   let gap=Infinity;const seen=new Set();
   for(let ahead=0;ahead<=48;ahead+=16)for(const s of signalsNear(car.x+fx*ahead,car.z+fz*ahead)){
-    if(seen.has(s.id))continue;seen.add(s.id);if(signalPhase(s,time)==='green')continue;
+    if(seen.has(s.id))continue;seen.add(s.id);const phase=signalPhase(s,time);if(phase==='green')continue;
     const ux=Math.sin(s.yaw),uz=Math.cos(s.yaw);if(fx*ux+fz*uz>-.72)continue;
     const dx=car.x-s.x,dz=car.z-s.z,forward=dx*ux+dz*uz,lateral=Math.abs(dx*uz-dz*ux);
     // An axle already across the line must clear the intersection.
-    if(forward>length*.5-.3&&lateral<s.width*.5+.3)gap=Math.min(gap,forward-length*.5-.6);
+    if(forward<=length*.5-.3||lateral>=s.width*.5+.3)continue;
+    const frontGap=forward-length*.5-.6;
+    if(civilianAmber&&usesCivilianAmberPolicy(car)&&phase==='amber'&&canClearAmber(car.speed,frontGap,amberSecondsRemaining(s,time)))continue;
+    gap=Math.min(gap,frontGap);
   }
   return gap;
 }
-export function trafficDecision(car,vehicles,pedestrians,time){
+export function trafficDecision(car,vehicles,pedestrians,time,civilianAmber=false){
   const shape=vehicleSize(car),fx=-Math.sin(car.heading),fz=-Math.cos(car.heading);
-  let gap=redSignalGap(car,time),reason=Number.isFinite(gap)?'signal':'',leaderSpeed=0;
+  let gap=redSignalGap(car,time,civilianAmber),reason=Number.isFinite(gap)?'signal':'',leaderSpeed=0;
   const roundabout=roundaboutGap(car,time);if(roundabout<gap){gap=roundabout;reason='traffic-officer';}
   for(const o of vehicles){if(o.id===car.id)continue;const dx=o.x-car.x,dz=o.z-car.z,f=dx*fx+dz*fz,side=Math.abs(dx*fz-dz*fx),other=vehicleSize(o);
     const angle=car.heading-o.heading;
@@ -236,7 +249,7 @@ export function updateTraffic(state,dt,onImpact){
     const desired=Math.atan2(-dx,-dz);
     const refresh=close||!car.awareness||state.elapsed>=car.awarenessAt;
     const nearbyPeople=refresh?people.near(car.x,car.z,50):[];
-    if(refresh){car.awareness=trafficDecision(car,vehicles.near(car.x,car.z,55),nearbyPeople,state.elapsed);car.awarenessAt=state.elapsed+.25;}
+    if(refresh){car.awareness=trafficDecision(car,vehicles.near(car.x,car.z,55),nearbyPeople,state.elapsed,true);car.awarenessAt=state.elapsed+.25;}
     const decision=car.awareness;
     let target=cornerSpeed(turn(desired-car.heading),decision.target),junctionGap=Infinity;
     if(d<16&&g.links[car.next]?.length>2){

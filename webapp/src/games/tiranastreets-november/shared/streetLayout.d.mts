@@ -35,6 +35,7 @@ export function signalPhase(
   s: Signal,
   seconds: number
 ): 'red' | 'amber' | 'green';
+export function amberSecondsRemaining(s: Signal, seconds: number): number;
 export function pedestrianGreen(s: Signal, seconds: number): boolean;
 export function stopForSignal(
   v: Point & { heading: number },
