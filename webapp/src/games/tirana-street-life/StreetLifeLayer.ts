@@ -16,7 +16,7 @@ import {mappedBusinessFascia,fasciaAtlasLayout} from './mappedBusinessFascia.mjs
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
 type Point={x:number;z:number};
-type Part={shape:string;color:number;p:number[];s:number[];pitch?:number;surface?:0|1;barberFallback?:boolean};
+type Part={shape:string;color:number;p:number[];s:number[];pitch?:number;surface?:0|1;awningGlow?:boolean;barberFallback?:boolean};
 type Sign={text:string;p:number[];s:number[];bg:string;fg:string;yaw:number;atlas?:number;brand?:string;caption?:string;plain?:boolean;frontage?:boolean};
 type TradeSign=NonNullable<ReturnType<typeof tradeSignFor>>;
 type Model=Point&{tradeSign?:TradeSign;id:string;yaw:number;type:string;parts:Part[];signs:Sign[]};
@@ -34,6 +34,7 @@ export class StreetLifeLayer {
  private dummy=new T.Object3D();private parent=new T.Object3D();private color=new T.Color();
  private columns=8;private rows=1;
  private brandRequests=new Map<string,()=>void>();private requestedBrands=new Set<string>();
+ private awning?:T.InstancedMesh;
  private surface?:T.InstancedMesh;private surfaceMap?:T.Texture;private surfacePhoto?:T.Texture[];private surfaceRequested=false;
  private material:T.MeshStandardMaterial;private glassMaterial:T.MeshStandardMaterial;private signMaterial:T.MeshStandardMaterial;
  constructor(data:Data=STREET_LIFE,options:StreetDetailOptions={},private labelsOnly=false,tradesOnly=false){
@@ -136,6 +137,17 @@ export class StreetLifeLayer {
    const geo=shape==='cylinder'?new T.CylinderGeometry(1,1,1,8):shape==='cone'?new T.ConeGeometry(1,1,8):new T.BoxGeometry(1,1,1);
    const mesh=new T.InstancedMesh(geo,shape==='glass'?this.glassMaterial:this.material,this.labelsOnly?(authoredEntrances?48*24:48):6720);mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.castShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.meshes.set(shape,mesh);this.group.add(mesh);
   }
+  if(models.some(model=>model.parts.some(p=>p.awningGlow))){
+   // Reuse the original strip dimensions and daylight base; no point/spot light or shadow pass.
+   const material=new T.MeshStandardMaterial({color:0xffffff,roughness:.66,metalness:.15,
+     emissive:0xffe2b4,emissiveIntensity:0});
+   material.userData.environmentLight='business';
+   material.userData.nightIntensity=.78;
+   this.awning=new T.InstancedMesh(new T.BoxGeometry(1,1,1),material,64);
+   this.awning.name='Tirana · close storefront awning strips';
+   this.awning.count=0;this.awning.frustumCulled=false;this.awning.receiveShadow=true;
+   this.awning.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(this.awning);
+  }
   this.signMaterial=new T.MeshStandardMaterial({map:this.atlas,roughness:.7,emissiveMap:this.atlas,emissive:0xffffff,emissiveIntensity:.18,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
   this.signMaterial.userData.environmentLight='business';
   this.signMaterial.userData.nightIntensity=1.4;
@@ -201,6 +213,7 @@ export class StreetLifeLayer {
   this.tradeSigns?.begin();
   this.meshes.forEach(m=>m.count=0);this.labels.count=0;
   if(this.surface)this.surface.count=0;
+  if(this.awning)this.awning.count=0;
   const uv=this.labels.geometry.getAttribute('instanceAtlas') as T.InstancedBufferAttribute;
   for(const model of selected){
    this.parent.position.set(model.x,groundHeight(model.x,model.z)+.12,model.z);this.parent.rotation.set(0,model.yaw,0);this.parent.updateMatrix();
@@ -218,7 +231,9 @@ export class StreetLifeLayer {
      (this.surface.geometry.getAttribute('instanceSurface') as T.InstancedBufferAttribute).setX(n,p.surface);
      continue;
     }
-    const mesh=this.meshes.get(p.shape)!;if(mesh.count>=mesh.instanceMatrix.count)continue;
+    const closeAwning=this.awning&&p.awningGlow&&this.awning.count<(battery?24:64)&&
+      Math.hypot(model.x-viewer.x,model.z-viewer.z)<(battery?34:58);
+    const mesh=closeAwning?this.awning!:this.meshes.get(p.shape)!;if(mesh.count>=mesh.instanceMatrix.count)continue;
     this.dummy.position.fromArray(p.p);this.dummy.scale.fromArray(p.s);this.dummy.rotation.set(p.pitch||0,0,0);this.dummy.updateMatrix();
     mesh.setMatrixAt(mesh.count,this.dummy.matrix.premultiply(this.parent.matrix));mesh.setColorAt(mesh.count++,this.color.setHex(p.color));
    }
@@ -230,11 +245,13 @@ export class StreetLifeLayer {
    }
   }
   this.tradeSigns?.end();
+  if(this.awning){this.awning.visible=this.awning.count>0;this.awning.instanceMatrix.needsUpdate=true;
+    if(this.awning.instanceColor)this.awning.instanceColor.needsUpdate=true;}
   if(this.surface){this.surface.visible=this.surface.count>0;this.surface.instanceMatrix.needsUpdate=true;
     if(this.surface.instanceColor)this.surface.instanceColor.needsUpdate=true;
     (this.surface.geometry.getAttribute('instanceSurface') as T.InstancedBufferAttribute).needsUpdate=true;}
   this.meshes.forEach(m=>{m.visible=m.count>0;m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;});this.labels.instanceMatrix.needsUpdate=true;uv.needsUpdate=true;
  }
  retire(){this.dead=true;}
- dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.brandRequests.clear();this.requestedBrands.clear();this.group.removeFromParent();this.tradeSigns?.dispose();this.meshes.forEach(m=>m.geometry.dispose());this.labels.geometry.dispose();this.material.dispose();this.glassMaterial.dispose();this.signMaterial.dispose();this.atlas.dispose();if(this.surface){this.surface.dispose();this.surface.geometry.dispose();(this.surface.material as T.Material).dispose();}this.surfaceMap?.dispose();this.surfacePhoto?.forEach(tex=>tex.dispose());this.group.clear();}
+ dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.brandRequests.clear();this.requestedBrands.clear();this.group.removeFromParent();this.tradeSigns?.dispose();this.meshes.forEach(m=>m.geometry.dispose());this.labels.geometry.dispose();this.material.dispose();this.glassMaterial.dispose();this.signMaterial.dispose();this.atlas.dispose();if(this.surface){this.surface.dispose();this.surface.geometry.dispose();(this.surface.material as T.Material).dispose();}if(this.awning){this.awning.dispose();this.awning.geometry.dispose();(this.awning.material as T.Material).dispose();}this.surfaceMap?.dispose();this.surfacePhoto?.forEach(tex=>tex.dispose());this.group.clear();}
 }

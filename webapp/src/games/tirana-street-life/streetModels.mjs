@@ -264,6 +264,7 @@ export function buildStreetModel(site,type){
   if(!centerDoor)box(frame,-w*.17,1.08,.286,w*.55-.10,.03,.012);
   if(!site.shallowMount)for(let j=0;j<3;j++){box(C.wood,-w*.32+j*w*.18,.65,.145,w*.13,.06,.15);box(j%2?0xcbb58c:0x597064,-w*.32+j*w*.18,.85,.145,w*.08,.3,.12);}
   box(0xffe1b0,0,2.72,.17,w-.22,.045,.08);
+  if(surface&&!site.shallowMount&&(food||site.shop==='bakery'||site.kind==='bakery'))parts.at(-1).awningGlow=true;
   box(accent,0,3.21,.11,w+.05,.48,.2);
   sign(site.name,0,3.21,.218,w-.15,.36,mulliri?'#45372f':sophie?'#ded7c7':food?'#303d36':'#536061',mulliri?'#f26558':sophie?'#333735':'#fff6dd');
   const tradeStart=parts.length;

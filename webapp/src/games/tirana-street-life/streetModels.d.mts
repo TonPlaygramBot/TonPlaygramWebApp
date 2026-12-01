@@ -1,4 +1,4 @@
-export type StreetPart={shape:string;color:number;p:number[];s:number[];pitch?:number;surface?:0|1};
+export type StreetPart={shape:string;color:number;p:number[];s:number[];pitch?:number;surface?:0|1;awningGlow?:boolean};
 export type StreetSign={text:string;p:number[];s:number[];bg:string;fg:string;yaw:number;atlas?:number};
 export type StreetModel={id:string;x:number;z:number;yaw:number;type:string;parts:StreetPart[];signs:StreetSign[]};
 export function buildStreetModel(site:unknown,type:string):StreetModel;

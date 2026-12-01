@@ -5,3 +5,6 @@
 
 ## PBR scan
 The fallback atlas adds slat/masonry definition. When all three same-origin maps load, the primary plinth finish is enhanced by the checked-in source [Poly Haven Plastered Wall 02](https://polyhaven.com/a/plastered_wall_02) CC0-1.0 photo albedo, normal and roughness. On shutters this scan only supplies decorative grain; no claim of a real shutter scan. No reference images or actual store photos entered the textures. See `storefront-scan-sources.json` for derivation and exact hashes. Three 256×256 WebPs add 22,806 bytes before network overhead, about 1 MiB of GPU RGBA8 with all mipmaps in normal-roughness-albedo maps, no extra draw calls. If a map fails, dispose partial resources and keep the procedural original atlas.
+
+## Evening awning fixtures
+The existing warm-colored strip under eligible mapped cafe/bakery awnings reuses the shared business-hour atmosphere emissive rule. Daylight retains the original non-emissive fixture. One limited nearby batch (64 or 24 on Battery) replaces the same part when within range; ordinary fixtures stay in the previous batch outside the range. No point lights, shadow pass, extra storefront geometry, or change to specialized frontages.

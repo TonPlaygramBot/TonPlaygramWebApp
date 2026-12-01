@@ -37,3 +37,14 @@ test('three derived CC0 maps are bounded and provenance matches packaged bytes',
  }
  assert.ok(total<24_000);
 });
+
+test('only an existing qualifying awning strip receives warm light, without moving the fixture',()=>{
+ const same=buildStreetModel({...row,shallowMount:true},'storefront');
+ const asLamp=buildStreetModel(row,'storefront').parts.filter(p=>p.awningGlow);
+ const strip=buildStreetModel({...row,placementMatch:'estimated-adjacent-footprint'},'storefront').parts.find(p=>p.color===0xffe1b0);
+ assert.equal(asLamp.length,1);
+ assert.deepEqual({...asLamp[0],awningGlow:undefined},{...strip,awningGlow:undefined});
+ assert.ok(!same.parts.some(p=>p.awningGlow));
+ assert.ok(!buildStreetModel({...row,kind:'jewelry'},'storefront').parts.some(p=>p.awningGlow));
+ assert.ok(!buildStreetModel(row,'store-detail').parts.some(p=>p.awningGlow));
+});
