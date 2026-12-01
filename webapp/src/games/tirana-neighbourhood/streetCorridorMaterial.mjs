@@ -1,6 +1,6 @@
 // These are authored visual treatments anchored to exact road names in WORLD,
 // not surveyed material claims. See docs/tirana-corridor-appearance.md.
-import {kodraRoadFinish} from './kodraPriftit.mjs';
+import {kodraRoadFinish,KODRA_COMPACTED} from './kodraPriftit.mjs';
 import {isKalajaPromenade,KALAJA_PAVING_ID} from './kalajaPromenade.mjs';
 const keys=new Map([
  ['bulevardi deshmoret e kombit',1],
@@ -11,6 +11,13 @@ const keys=new Map([
  ['bulevardi zogu i pare',6],['bulevardi i ri',7],['rruga todi shkurti',8],
  ['rruga mine peza',9],['rruga bardhyl',10],['sheshi brryli',11],['ura te brryli',11],
  ['rruga myslym shyri',14],
+]);
+// Exact service ways in the retained ODbL archive; never infer material from
+// the street name alone. Palette IDs reuse the existing shader branches.
+const TODI_SERVICE_FINISHES=new Map([
+ ['467735895',['compacted',KODRA_COMPACTED]],
+ ['1306937792',['compacted',KODRA_COMPACTED]],
+ ['713456858',['concrete',12]],
 ]);
 const bllokuRoutes=new Set(['rruga brigada viii','rruga pjeter bogdani','rruga ismail qemali',
  'rruga abdyl frasheri','rruga andon zako cajupi','rruga sami frasheri','rruga ibrahim rugova']);
@@ -31,6 +38,11 @@ export function corridorRoadMaterialId(road,sidewalk=false){
  const kodra=kodraRoadFinish(road);
  if(kodra)return kodra;
  const family=corridorMaterialId(road?.name);
+ if(family===8&&!sidewalk&&!road.walk&&!road.bridge&&!road.tunnel&&
+   (road.highway??road.tags?.highway)==='service'){
+  const finish=TODI_SERVICE_FINISHES.get(String(road.way));
+  if(finish&&road.tags?.surface===finish[0])return finish[1];
+ }
  if(!family&&typeof road?.name==='string'&&bllokuRoutes.has(cleanName(road.name))&&road.a&&road.b){
   const x=(road.a[0]+road.b[0])*.5,z=(road.a[1]+road.b[1])*.5;
   const [xmin,zmin,xmax,zmax]=BLLOKU_SURFACE_BOUNDS;
