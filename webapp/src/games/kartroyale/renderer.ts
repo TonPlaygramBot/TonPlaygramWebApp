@@ -1,6 +1,8 @@
 import {firstBattleEvent,secondBattleEvent,createBattleDriftMeter,DRIFT_BATTLE_MISSION_ID,FIRST_BATTLE_COURSE_ID,FIRST_BATTLE_MISSION_ID} from './battleCareerClassic.mjs';
 import {careerSupplies,equipCareerSupply} from './streetCareer.mjs';
 import { RaceItemEffects } from './RaceItemEffects';
+import { LudoImpactVisuals } from '../tiranastreets-november/LudoImpactVisuals';
+import { getRaceItemCues, type RaceItemCues } from './raceItems.mjs';
 import { KartExhaust } from './KartExhaust';
 import * as T from 'three';
 import {createCaptainGrid} from './captainDuel.mjs';
@@ -21,7 +23,9 @@ import {STEERING_WHEEL_ANGLE} from './driverPose.mjs';
 import { KartDriver } from './KartDriver';
 import { TuriKartDriver } from './TuriKartDriver';
 import { TURI_MODEL_URL } from '../../config/playerCharacter.js';
-import { KartMotion } from './KartMotion';
+import { KartMotion, chassisImpactPose } from './KartMotion';
+import { isolateKartWheelContacts } from './KartContactAnchors';
+import { frameKartCockpit } from './KartCamera';
 import { RacingCockpit } from './RacingCockpit';
 import { createWebGLRenderer } from '../tiranastreets/createWebGLRenderer';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -112,6 +116,8 @@ export interface Frame {
   nightShowdown?: NightShowdownStatus;
   raceItem?: Racer['raceItem'];
   itemShield?: number;
+  tireDamage?: number;
+  raceItemCues?: RaceItemCues;
   slipstream: number;
 }
 const LOCAL_BATTLE_RIVALS = Object.freeze({localBattleRivals:true});
@@ -187,6 +193,8 @@ interface KartRig {
   kickSize: number;
   driverParts: T.Object3D[];
 }
+export const RACE_GRAPHICS_PAUSED = 'Graphics paused. Restoring the 3D view without restarting the race…';
+
 export class KartRenderer {
   readonly input = neutral();
   readonly combatInput = {reload:false};
@@ -206,6 +214,7 @@ export class KartRenderer {
   private kartLowModels = new Map<string, T.Group>();
   private cockpitModels = new Map<string,T.Group>();
   private cockpitForward = new T.Vector3();
+  private cockpitWheel = new T.Vector3();
   private kartId = 'apex';
   private flagTexture: T.Texture | null = null;
   private scenery: TiranaScenery | null = null;
@@ -277,9 +286,40 @@ export class KartRenderer {
     this.accumulator = 0;
     if (document.hidden) this.clearInput();
   };
+  private graphicsPaused = false;
   private contextLost = (e: Event) => {
     e.preventDefault();
-    this.onError('The 3D view paused. Reload the game to restore graphics.');
+    this.graphicsPaused = true;
+    this.clearInput();
+    this.accumulator = 0;
+    // Detach stale render-target handles before Three switches GPU contexts.
+    this.scene.environment = null;
+    this.environment.dispose();
+    this.shadow.shadow.map?.dispose();
+    this.shadow.shadow.map = null;
+    this.onError(RACE_GRAPHICS_PAUSED);
+  };
+  private contextRestored = () => {
+    if (this.disposed || !this.graphicsPaused) return;
+    // Three reinitializes GPU state; the generated environment contents
+    // are not source textures, so regenerate them after the context returns.
+    const pmrem = new T.PMREMGenerator(this.renderer), room = new RoomEnvironment();
+    try {
+      this.environment = pmrem.fromScene(room, 0.04);
+      this.scene.environment = this.environment.texture;
+    } catch {
+      // Ordinary scene assets may still be available, even if IBL generation
+      // failed. Keep the race and let direct lighting render it.
+      this.scene.environment = null;
+    } finally {
+      room.dispose();
+      pmrem.dispose();
+    }
+    this.fpsAt = this.last = performance.now();
+    this.frames = 0;
+    this.accumulator = 0;
+    this.graphicsPaused = false;
+    this.onError('');
   };
   constructor(
     private host: HTMLElement,
@@ -303,6 +343,7 @@ export class KartRenderer {
       'webglcontextlost',
       this.contextLost
     );
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.contextRestored);
     const pmrem = new T.PMREMGenerator(this.renderer),
       room = new RoomEnvironment();
     this.environment = pmrem.fromScene(room, 0.04);
@@ -516,8 +557,12 @@ export class KartRenderer {
             const finish = new T.MeshPhysicalMaterial();
             T.MeshStandardMaterial.prototype.copy.call(finish, m);
             finish.color.set(COLORS[slot % 6]);
-            finish.clearcoat = 1; finish.clearcoatRoughness = .22;
-            finish.roughness = .32; finish.metalness = .28;
+            // Keep the authored base-color/normal maps and finish. Lower the
+            // clearcoat on race LODs rather than painting the whole kart glossy.
+            finish.clearcoat = low ? .36 : .62;
+            finish.clearcoatRoughness = .27;
+            finish.roughness = Math.max(.30, m.roughness);
+            finish.metalness = Math.min(.38, m.metalness);
             m.dispose(); return finish;
           }
           return m;
@@ -627,6 +672,7 @@ export class KartRenderer {
         model.add(post);
       }
     }
+    if(KART_ASSETS[kartId]) isolateKartWheelContacts(model,rig.body,rig.wheels,rig.front);
     const helmet = low || (slot === 0 && this.streetDriver);
     const driverModel = this.driverModels[helmet ? 1 : 0];
     if (driverModel) {
@@ -833,7 +879,7 @@ export class KartRenderer {
       );
       this.world.add(this.supporters.group);
     }
-    this.itemEffects = new RaceItemEffects();this.world.add(this.itemEffects.group);
+    this.itemEffects = new RaceItemEffects(group=>new LudoImpactVisuals(group,3));this.world.add(this.itemEffects.group);
     this.effects = new RaceEffects(this.camera);
     this.world.add(this.effects.group);
     this.skidMesh = new T.InstancedMesh(
@@ -903,9 +949,9 @@ export class KartRenderer {
     const rig = this.rigs.get(v);
     if (!rig) return;
     const smooth = 1 - Math.exp(-dt * 10);
-    const steer = Number.isFinite(r.steering) ? r.steering : 0;
     const yawRate = r.yawRate || 0;
     rig.motion.update(r,dt,rig.wheelRadius,this.reducedMotion);
+    const steer = rig.motion.steering;
     rig.exhaust?.update(r,dt,this.motionTime,this.reducedMotion);
     rig.spin = rig.motion.wheelSpin;
     for (const wheel of rig.wheels) {
@@ -913,21 +959,21 @@ export class KartRenderer {
       const index = ['fl','fr','rl','rr'].findIndex(suffix => wheel.name.endsWith(suffix));
       if (index >= 0) {
         if (!rig.wheelHeights.has(wheel)) rig.wheelHeights.set(wheel, wheel.position.y);
-        const contact = this.reducedMotion ? 0 : r.suspension?.wheels[index] || 0;
+        const contact = rig.motion.wheelTravel[index];
         wheel.parent?.getWorldScale(this.vector);
         wheel.position.y = rig.wheelHeights.get(wheel)! + contact / Math.max(.01, this.vector.y);
       }
     }
     for (const front of rig.front)
-      front.rotation.y += ((front.name.endsWith('fl') ? rig.motion.leftSteer : rig.motion.rightSteer) - front.rotation.y) * smooth;
+      front.rotation.y = front.name.endsWith('fl') ? rig.motion.leftSteer : rig.motion.rightSteer;
     if (rig.steeringWheel) rig.steeringWheel.rotation.z = steer * STEERING_WHEEL_ANGLE;
-    for(const pedal of rig.pedals)pedal.rotation.x=(pedal.name==='pedal_brake'?Number(r.braking):r.throttle||0)*.23;
+    for(const pedal of rig.pedals)pedal.rotation.x=(pedal.name==='pedal_brake'?rig.motion.brake:rig.motion.throttle)*.23;
     const driver =
       this.cameraMode === 'driver' &&
       r.id === this.me &&
       this.state !== 'garage';
     rig.cockpit?.update(driver,steer,r.speed);
-    rig.driver?.update(r, this.motionTime, driver, this.reducedMotion);
+    rig.driver?.update(r, this.motionTime, driver, this.reducedMotion, rig.motion);
     if(rig.driver)rig.driver.root.visible=!(r.id===this.me&&this.actionCareer?.mode==='onfoot');
     if (rig.aero) rig.aero.rotation.x += ((r.braking ? .35 : r.turbo > 0 ? -.12 : 0) - rig.aero.rotation.x) * smooth;
     for (const light of rig.lights) light.emissiveIntensity = light.name === 'brake_light' ? (r.braking ? 4 : .3) : .8 + (r.throttle || 0) * 1.5 + (r.turbo > 0 ? 2 : 0);
@@ -935,19 +981,19 @@ export class KartRenderer {
     if ((r.impactId || 0) > rig.lastImpact) {
       rig.lastImpact = r.impactId;
       rig.crashAge = 0;
-      rig.kickSize = r.impact;
+      rig.kickSize = T.MathUtils.clamp(r.impact || 0,0,1);
       rig.kickPitch =
         (Math.sin(r.yaw) * r.impactNx + Math.cos(r.yaw) * r.impactNz) *
-        r.impact *
-        0.15;
+        rig.kickSize *
+        .22;
       rig.kickRoll =
         (Math.cos(r.yaw) * r.impactNx - Math.sin(r.yaw) * r.impactNz) *
-        r.impact *
-        0.18;
+        rig.kickSize *
+        .24;
       this.effects?.crash(r);
     }
     rig.crashAge += dt;
-    const spring = this.reducedMotion ? 0 : Math.sin(rig.crashAge * 23) * Math.exp(-rig.crashAge * 7);
+    const spring = this.reducedMotion ? 0 : chassisImpactPose(rig.crashAge);
     const bounce =
       Math.sin(Math.min(Math.PI, rig.crashAge * 16)) *
       Math.exp(-rig.crashAge * 7);
@@ -965,7 +1011,8 @@ export class KartRenderer {
     rig.body.position.y +=
       (!this.reducedMotion && (r.hop || 0) > 0 ? Math.sin((1 - r.hop / .24) * Math.PI) * .18 : 0) +
       (this.reducedMotion ? 0 : bounce * rig.kickSize * 0.1) + rig.motion.height;
-    rig.body.position.x += spring * rig.kickRoll * 0.3;
+    rig.body.position.x += spring * rig.kickRoll * .4;
+    rig.body.position.z += spring * rig.kickPitch * .36;
     rig.smoke.visible = r.health < 25 && !r.retired;
     if (rig.smoke.visible) {
       rig.smoke.position.y = 0.8 + ((this.motionTime * 0.8) % 1.1);
@@ -1239,6 +1286,10 @@ export class KartRenderer {
     Object.assign(this.actionInput,{moveX:0,moveZ:0,turn:0,sprint:false,fire:false,jump:false,interact:false,reload:false});
     Object.assign(this.actionPulses,{jump:false,interact:false,reload:false});
   }
+  private frameDriverView(rig: KartRig | undefined, yaw:number, speed:number) {
+    const wheel = rig?.steeringWheel?.getWorldPosition(this.cockpitWheel);
+    frameKartCockpit(this.camera.position,this.lookTarget,wheel,yaw,this.raceFov(speed));
+  }
   private snapCamera() {
     const r = this.racers.find((r) => r.id === this.me);
     if (!r) return;
@@ -1246,7 +1297,7 @@ export class KartRenderer {
     const visual = this.visuals.get(r.id),
       eye = visual && this.rigs.get(visual)?.driverEye,
       cockpit = visual && this.rigs.get(visual)?.cockpit;
-    const human=visual&&this.rigs.get(visual)?.driver;
+    const rig=visual&&this.rigs.get(visual), human=rig?.driver;
     const foot=this.actionCareer?.mode==='onfoot'?this.actionCareer.actor:null;
     if(foot){
       const y=(foot.groundY||0)+(foot.jumpHeight||0);
@@ -1255,7 +1306,7 @@ export class KartRenderer {
       this.lookTarget.set(foot.x+Math.sin(foot.yaw)*10,y+(driver?1.45:1.25),foot.z+Math.cos(foot.yaw)*10);
     } else if(driver&&human instanceof TuriKartDriver){
       human.eye(this.camera.position);
-      this.lookTarget.set(this.camera.position.x+Math.sin(r.yaw)*24,this.camera.position.y-.3,this.camera.position.z+Math.cos(r.yaw)*24);
+      this.frameDriverView(rig,r.yaw,r.speed);
     } else if(driver && cockpit){
       cockpit.eye(this.camera.position);
       this.lookTarget.copy(this.camera.position).addScaledVector(cockpit.forward(this.cockpitForward),24);
@@ -1264,11 +1315,7 @@ export class KartRenderer {
       const socket=this.rigs.get(visual)?.eyeMount;
       if(socket)socket.getWorldPosition(this.camera.position);
       else this.camera.position.copy(eye).applyMatrix4(visual.matrixWorld);
-      this.lookTarget.set(
-        this.camera.position.x + Math.sin(r.yaw) * 24,
-        this.camera.position.y - .3,
-        this.camera.position.z + Math.cos(r.yaw) * 24
-      );
+      this.frameDriverView(rig,r.yaw,r.speed);
     } else {
       this.camera.position.set(
         r.x - Math.sin(r.yaw) * (driver ? 0.1 : 7.8),
@@ -1305,7 +1352,7 @@ export class KartRenderer {
     this.raf = requestAnimationFrame(this.animate);
     const dt = Math.min((now - this.last) / 1000, 0.1);
     this.last = now;
-    if (document.hidden) return;
+    if (document.hidden || this.graphicsPaused || this.renderer.getContext().isContextLost()) return;
     this.frames++;
     if (now - this.fpsAt >= 1500) {
       this.fps = (this.frames * 1000) / (now - this.fpsAt);
@@ -1516,7 +1563,7 @@ export class KartRenderer {
           if(rig?.driver instanceof TuriKartDriver){
             rig.driver.eye(this.camera.position);
             this.camera.position.y+=bob+spring*.02;
-            this.lookTarget.set(this.camera.position.x+Math.sin(steerYaw)*24,this.camera.position.y-.3,this.camera.position.z+Math.cos(steerYaw)*24);
+            this.frameDriverView(rig,steerYaw,me.speed);
             this.camera.near=.025;
           } else if(rig?.cockpit){
             rig.cockpit.eye(this.camera.position);
@@ -1529,11 +1576,7 @@ export class KartRenderer {
             if(socket)socket.getWorldPosition(this.camera.position);
             else this.camera.position.copy(rig.driverEye).applyMatrix4(v.matrixWorld);
             this.camera.position.y += bob + spring * 0.02;
-            this.lookTarget.set(
-              this.camera.position.x + Math.sin(steerYaw) * 24,
-              this.camera.position.y - .3,
-              this.camera.position.z + Math.cos(steerYaw) * 24
-            );
+            this.frameDriverView(rig,steerYaw,me.speed);
             this.camera.near = 0.04;
           } else {
             this.camera.position.set(
@@ -1623,14 +1666,21 @@ export class KartRenderer {
             turbo: me.turbo,
             boostEvent: me.boostEvent || 0,
             nightShowdown: this.nightShowdown?.status,
-            raceItem: me.raceItem, itemShield: me.itemShield,
+            raceItem: me.raceItem, itemShield: me.itemShield, tireDamage: me.tireDamage,
+            raceItemCues: !this.freeDriving && !this.timeTrial && !this.combat ? getRaceItemCues(me,this.racers,this.time) : undefined,
             careerSupplies: !this.network&&this.streetSupplies?{...this.streetSupplies}:undefined,
             slipstream: me.slipstream || 0
           });
         }
       }
     }
-    this.renderer.render(this.scene, this.camera);
+    try {
+      this.renderer.render(this.scene, this.camera);
+    } catch (error) {
+      // Loss can occur during shader compilation before the DOM event arrives.
+      // Surface real render failures, but let the context event own GPU recovery.
+      if (!this.renderer.getContext().isContextLost()) throw error;
+    }
   };
   private collectTextures(group: T.Object3D) {
     group.traverse((o) => {
@@ -1669,6 +1719,7 @@ export class KartRenderer {
       'webglcontextlost',
       this.contextLost
     );
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.contextRestored);
     this.supporters?.dispose();
     this.itemEffects?.dispose();this.itemEffects=null;
     this.effects?.dispose();

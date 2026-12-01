@@ -27,7 +27,7 @@ import {
 import { createHeldRaceInput } from './heldRaceInput.mjs';
 import { KartControls } from './KartControls';
 import {CombatControls,createHeldActionInput} from './ActionControls';
-import { KartRenderer } from './renderer';
+import { KartRenderer, RACE_GRAPHICS_PAUSED } from './renderer';
 import type { Quality, Frame, Result, CameraMode } from './renderer';
 import {
   COLORS,
@@ -269,7 +269,16 @@ export default function KartRoyale({
 
         },
         (r) => finish.current(r),
-        setError
+        (message) => {
+          if (!active) return;
+          if (message === RACE_GRAPHICS_PAUSED) {
+            heldInput.current.clear();
+            combatHeld.current.clear();
+            audio.current?.silence();
+            if (screenRef.current === 'race' && !sessionRef.current) setModal('pause');
+          }
+          setError(current => !message && current !== RACE_GRAPHICS_PAUSED ? current : message);
+        }
       );
       engine.current = view;
       view
@@ -1182,7 +1191,7 @@ export default function KartRoyale({
               hold={(id,key,value)=>{if(modalRef.current)return;audio.current?.unlock();if(key==='pulse'){if(value===true)engine.current?.queueCombatPulse();return;}if(key==='reload'){combatHeld.current.hold(id,'reload',value);if(value===true)engine.current?.queueCombatReload();}else heldInput.current.hold(id,key,value);if(engine.current){Object.assign(engine.current.input,heldInput.current.read());engine.current.combatInput.reload=combatHeld.current.read().reload;}}}
               release={id=>{heldInput.current.release(id);combatHeld.current.release(id);if(engine.current){Object.assign(engine.current.input,heldInput.current.read());engine.current.combatInput.reload=combatHeld.current.read().reload;}}}/>
           </>}
-          <KartControls raceItem={hud?.raceItem} itemShield={hud?.itemShield} boost={hud?.boost||0} drifting={hud?.drifting} driftCharge={hud?.driftCharge} turbo={hud?.turbo} boostEvent={hud?.boostEvent} reversing={hud?.reversing} disabled={!!modal}
+          <KartControls raceItem={hud?.raceItem} itemShield={hud?.itemShield} tireDamage={hud?.tireDamage} raceItemCues={hud?.raceItemCues} boost={hud?.boost||0} drifting={hud?.drifting} driftCharge={hud?.driftCharge} turbo={hud?.turbo} boostEvent={hud?.boostEvent} reversing={hud?.reversing} disabled={!!modal}
             hold={(id,key,value)=>{audio.current?.unlock();heldInput.current.hold(id,key,value);if(engine.current)Object.assign(engine.current.input,heldInput.current.read());}}
             release={id=>{heldInput.current.release(id);if(engine.current)Object.assign(engine.current.input,heldInput.current.read());}}/>
           <div className="rr-key-hint">{hud?.combat?'F FIRE · Q SHIELD · R RELOAD · E EMP · ↑ GAS · ← → STEER':'↑ GAS · ← → STEER · SPACE DRIFT · SHIFT BOOST · E USE PICKUP · HOLD ↓ BRAKE / REVERSE'}</div>
@@ -1463,12 +1472,12 @@ export default function KartRoyale({
                   <b>04 · Find extra speed.</b>
                   <p>
                     Four sector splits show where you gain time. Recovering invalidates that lap. Follow another kart to charge a slipstream boost. Cross the cyan
-                    boost strips for turbo and extra boost energy. Collect orange rockets, blue shields and green boosts. Hold one pickup at a time; tap its button or press E to use it. Rockets slow rivals without eliminating them; shields last four seconds.
+                    boost strips for turbo and extra boost energy. Collect orange rockets, blue shields and green boosts. Hold one pickup at a time. With a rocket, tap LOCK on a rival ahead, then tap FIRE when ready (or press E for each step). Rivals see the warning before launch and can use a shield. Rockets slow karts without eliminating them. Drop a virtual tire trap with TRAP and clear a puncture with a REPAIR pickup.
                   </p>
                 </div>
                 <p>
                   Keyboard: arrows or A/D to steer, Space to drift, Shift to
-                  boost, E to use your pickup, and hold the down arrow to brake, then reverse after stopping. Tap the reset arrow if you get stuck.
+                  boost, E to use your pickup, and hold the down arrow to brake, then reverse after stopping. Tap Recover for a stuck kart without restarting the race.
                 </p>
               </>
             ) : (
@@ -1492,9 +1501,11 @@ export default function KartRoyale({
         <div className="kr-fatal" role="alert">
           <h2>Let’s get you racing.</h2>
           <p>{error}</p>
-          <button className="kr-start" onClick={() => location.reload()}>
-            Reload game
-          </button>
+          {error !== RACE_GRAPHICS_PAUSED && (
+            <button className="kr-start" onClick={() => location.reload()}>
+              Reload game
+            </button>
+          )}
         </div>
       )}
     </div>

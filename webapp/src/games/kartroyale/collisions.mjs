@@ -1,7 +1,13 @@
-// Equal-mass planar contact response, shared by browser and authoritative server.
+// Planar contact response shared by browser and authoritative server.
+import { KART_LENGTH, KART_WIDTH } from './racingDimensions.mjs';
 // Damage uses closing velocity along the contact normal, never absolute speed.
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 export const KART_RADIUS = 1.05;
+// Modest inertia difference from chassis size; not a hidden racing/AI bonus.
+function inverseContactMass(r) {
+  const footprint = (r.bodyLength || KART_LENGTH) * (r.bodyWidth || KART_WIDTH);
+  return 1 / clamp(footprint / (KART_LENGTH * KART_WIDTH), .85, 1.25);
+}
 // Elliptical plan footprint keeps metre-scale cars from interpenetrating.
 export function footprintRadius(r,nx,nz){
   if(!r.bodyLength||!r.bodyWidth)return KART_RADIUS;
@@ -48,8 +54,9 @@ function impact(r, normalSpeed, nx, nz, material = 'kart', severity = 1) {
     r,
     Math.min(material === 'kart' || material === 'metal' ? 14 : 18, Math.max(0, normalSpeed - 3.5) ** 2 * 0.018 * severity)
   );
-  r.hop = Math.max(r.hop || 0, .12);
   if (normalSpeed > 1.5) {
+    // A light paint rub stays planted; only an energetic impact lifts the body.
+    r.hop = Math.max(r.hop || 0, clamp((normalSpeed - 5) * .009, 0, .12));
     r.impactId = (r.impactId || 0) + 1;
     r.impactMaterial = material;
     r.impact = clamp(normalSpeed / 28, 0.08, 1);
@@ -132,34 +139,36 @@ export function resolveKartContact(a, b) {
     nx = dx / distance;
     nz = dz / distance;
   }
-  const correction = (diameter - distance + 0.002) * 0.5;
-  a.x -= nx * correction;
-  a.z -= nz * correction;
-  b.x += nx * correction;
-  b.z += nz * correction;
+  const inverseA = inverseContactMass(a), inverseB = inverseContactMass(b);
+  const shareA = inverseA / (inverseA + inverseB), shareB = 1 - shareA;
+  const correction = diameter - distance + 0.002;
+  a.x -= nx * correction * shareA;
+  a.z -= nz * correction * shareA;
+  b.x += nx * correction * shareB;
+  b.z += nz * correction * shareB;
   const av = velocity(a),
     bv = velocity(b);
   const closing = (av.x - bv.x) * nx + (av.z - bv.z) * nz;
   if (closing <= 0) return; // Separating overlaps never cause phantom damage.
-  const impulse = closing * 0.57;
+  const impulse = closing * 1.14 / (inverseA + inverseB);
   const tangent = clamp(
-    ((av.x - bv.x) * -nz + (av.z - bv.z) * nx) * 0.1,
+    ((av.x - bv.x) * -nz + (av.z - bv.z) * nx) * .2 / (inverseA + inverseB),
     -impulse * 0.22,
     impulse * 0.22
   );
   const ix = nx * impulse - nz * tangent,
     iz = nz * impulse + nx * tangent;
-  applyVelocity(a, av.x - ix, av.z - iz);
-  applyVelocity(b, bv.x + ix, bv.z + iz);
-  impact(a, closing * 0.65, nx, nz);
-  impact(b, closing * 0.65, -nx, -nz);
-  a.yawRate -= tangent * 0.12;
-  b.yawRate += tangent * 0.12;
+  applyVelocity(a, av.x - ix * inverseA, av.z - iz * inverseA);
+  applyVelocity(b, bv.x + ix * inverseB, bv.z + iz * inverseB);
+  impact(a, closing * 1.3 * shareA, nx, nz);
+  impact(b, closing * 1.3 * shareB, -nx, -nz);
+  a.yawRate -= tangent * .12 * inverseA;
+  b.yawRate += tangent * .12 * inverseB;
   // Off-axis impacts rotate the chassis briefly; tyres then regain their line.
   const sideA = Math.sin(a.yaw) * nz - Math.cos(a.yaw) * nx;
   const sideB = Math.sin(b.yaw) * nz - Math.cos(b.yaw) * nx;
-  a.collisionSpin = clamp((a.collisionSpin || 0) + sideA * closing * .025 - tangent * .12, -.85, .85);
-  b.collisionSpin = clamp((b.collisionSpin || 0) - sideB * closing * .025 + tangent * .12, -.85, .85);
+  a.collisionSpin = clamp((a.collisionSpin || 0) + sideA * closing * .05 * shareA - tangent * .12 * inverseA, -.85, .85);
+  b.collisionSpin = clamp((b.collisionSpin || 0) - sideB * closing * .05 * shareB + tangent * .12 * inverseB, -.85, .85);
   if (a.retired) a.speed = 0;
   if (b.retired) b.speed = 0;
 }

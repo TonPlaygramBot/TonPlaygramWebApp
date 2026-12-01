@@ -17,6 +17,9 @@ export interface Input {
 }
 export interface Racer {
   raceItem?:import('./raceItems.mjs').RaceItemKind|null;
+  tireHazard?:import('./raceItems.mjs').RaceTireHazard|null;
+  tireDamage?:number;
+  itemRocketLock?:import('./raceItems.mjs').RaceItemLock|null;
   itemRocket?:import('./raceItems.mjs').RaceItemRocket|null;
   itemCooldowns?:Record<number,number>;
   itemShield?:number;

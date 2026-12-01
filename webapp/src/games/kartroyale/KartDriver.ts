@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {driverPose,elbowFor,DRIVER_REST,DRIVER_LEGS} from './driverPose.mjs';
 import type {Racer} from './simulation.mjs';
+import type {KartMotion} from './KartMotion';
 type Section={object:T.Object3D;direction:T.Vector3;rotation:T.Quaternion};
 type Vec=[number,number,number];
 /** Animate the existing seated mesh in its authored space. Hands stay on the
@@ -45,7 +46,7 @@ export class KartDriver {
   section.object.position.copy(this.vector).add(this.target).multiplyScalar(.5);
   section.object.quaternion.setFromUnitVectors(section.direction,this.target.sub(this.vector).normalize()).multiply(section.rotation);
  }
- update(r:Racer,time:number,firstPerson:boolean,reduced=false){
+ update(r:Racer,time:number,firstPerson:boolean,reduced=false, motion?:KartMotion){
   const fit=this.root.parent?.getWorldScale(this.scale).y||1;
   this.root.scale.setScalar(1/fit);
   const seatY=.47*(fit-1),seatZ=-.23*(fit-1);
@@ -55,7 +56,7 @@ export class KartDriver {
    this.forward=(Math.sin(r.yaw)*r.impactNx+Math.cos(r.yaw)*r.impactNz)*r.impact*.045;
   }
   const age=Math.max(0,time-this.impactTime),impulse=Math.sin(age*18)*Math.exp(-age*7);
-  const pose=driverPose(r.steering,r.acceleration,r.yawRate,r.speed,time,reduced,{side:this.side*impulse,forward:this.forward*impulse,throttle:r.throttle,brake:r.braking?1:0,landing:r.landingImpact||0});
+  const pose=driverPose(motion?.steering??r.steering,r.acceleration,r.yawRate,r.speed,time,reduced,{side:this.side*impulse,forward:this.forward*impulse,throttle:motion?.throttle??r.throttle,brake:motion?.brake??(r.braking?1:0),landing:r.landingImpact||0});
   // Mobile LOD drivers keep adult limb lengths as well. Only their contact
   // targets follow the fitted kart sockets; heads and torsos never shrink.
   if(fit!==1)for(const [side,arm] of Object.entries(pose.arms)){

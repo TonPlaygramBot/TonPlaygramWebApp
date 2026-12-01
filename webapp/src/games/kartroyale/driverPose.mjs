@@ -4,7 +4,7 @@ const add=(a,b)=>a.map((v,i)=>v+b[i]);
 const sub=(a,b)=>a.map((v,i)=>v-b[i]);
 const scale=(a,s)=>a.map(v=>v*s);
 const dot=(a,b)=>a.reduce((v,n,i)=>v+n*b[i],0);
-export const STEERING_WHEEL_ANGLE=.65;
+export const STEERING_WHEEL_ANGLE=.86;
 export const DRIVER_REST={
  l:{shoulder:[.20,.95,-.32],elbow:[.32,.71,-.07],hand:[.16,.70,.16]},
  r:{shoulder:[-.20,.95,-.32],elbow:[-.32,.71,-.07],hand:[-.16,.70,.16]}
