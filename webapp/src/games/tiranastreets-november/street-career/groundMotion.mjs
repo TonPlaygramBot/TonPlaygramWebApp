@@ -24,3 +24,17 @@ export function stridePhase(time,duration) {
   if(!Number.isFinite(time)||!Number.isFinite(duration)||duration<=0)return 0;
   return ((time/duration)%1+1)%1;
 }
+
+/** Shipped Turi clip contact calibration after the 1.78 m playable normalization. Values
+ * come from the midpoint-rate of both planted ToeBase tracks (see regression).
+ * Respect a cadence ceiling: extra sprint speed may still need longer strides
+ * in a later animation pack, rather than artificially fast footfalls here. */
+const TURI_STRIDES=Object.freeze({
+  Walk:{duration:31/30,contactSpeed:1.4601983,maxCadence:1.86},
+  Run:{duration:19/30,contactSpeed:5.1054057,maxCadence:1.72},
+});
+export function turiGroundCadence(speed,name,duration) {
+  const stride=Object.hasOwn(TURI_STRIDES,name)?TURI_STRIDES[name]:undefined;
+  if(!stride||!Number.isFinite(duration)||Math.abs(duration-stride.duration)>.005)return undefined;
+  return clamp(finite(speed)/stride.contactSpeed,.12,stride.maxCadence);
+}

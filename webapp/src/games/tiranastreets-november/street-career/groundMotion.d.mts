@@ -4,3 +4,4 @@ export function groundMotion(previous:GroundMotion|undefined, sample:{
 }):GroundMotion;
 export function groundCadence(speed:number,runningClip:boolean):number;
 export function stridePhase(time:number,duration:number):number;
+export function turiGroundCadence(speed:number,name:string,duration:number):number|undefined;
