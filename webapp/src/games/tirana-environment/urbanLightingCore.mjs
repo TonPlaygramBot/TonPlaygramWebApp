@@ -51,6 +51,9 @@ export function urbanLightLevel(environment,kind='street') {
   return dark;
 }
 
+// Improve useful reach of the same fixed light pool. Fixture and shadow counts stay unchanged.
+export const URBAN_NIGHT_LAMPS=Object.freeze({streetRange:30,streetIntensity:320,shopRange:12,shopIntensity:46});
+
 // Avoid a bright lamp jumping to a distant fixture when the fixed light pool
 // changes membership. Fixtures outside the useful local range cost no light.
 export function localLampStrength(distance) {

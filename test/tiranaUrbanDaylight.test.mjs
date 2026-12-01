@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
 import {CLEAR_URBAN_DAY,URBAN_ASPHALT,URBAN_GLAZING,urbanDaylight} from '../webapp/src/games/tirana-environment/urbanDaylight.mjs';
+import {URBAN_NIGHT_LAMPS as lamps} from '../webapp/src/games/tirana-environment/urbanLightingCore.mjs';
 import {environmentAt} from '../webapp/src/games/tirana-environment/weatherCore.mjs';
 
 test('clear streets retain directional light; overcast trades direct response for diffuse light',()=>{
@@ -33,3 +34,12 @@ test('city glazing and asphalt are dielectric; the two active routes reuse the c
   assert.match(streets,/new CinematicAtmosphere/);
   assert.match(read('tirana-environment/CinematicAtmosphere.ts'),/urbanDaylight\(p\)/);
 });
+
+ test('night improves fill and local reach without lifting daytime or adding street emitters',()=>{
+  assert.deepEqual(urbanDaylight(CLEAR_URBAN_DAY),{skyFill:1.292,direct:.08+3.12*(1-.1*.82),exposure:.96,environment:.54});
+  const night=urbanDaylight({daylight:0,cloud:.3,golden:0,night:1});
+  assert.ok(night.skyFill>=.70 && night.environment>=.38 && night.direct===.08);
+  assert.ok(lamps.streetRange>24 && lamps.shopRange>9);
+  const setup=readFileSync(new URL('../webapp/src/games/tirana-environment/UrbanLighting.ts',import.meta.url),'utf8');
+  assert.match(setup,/length:8/);assert.match(setup,/length:2/);assert.match(setup,/battery\?2:8/);
+ });

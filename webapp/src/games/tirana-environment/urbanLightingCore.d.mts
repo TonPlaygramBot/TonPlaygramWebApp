@@ -5,3 +5,5 @@ export function largeBuildingAprons(world:{buildings?:Building[]},pad?:number):n
 export function urbanLightLevel(environment:{night?:number;daylight?:number;hour?:number},kind?:string):number;
 
 export function localLampStrength(distance:number):number;
+
+export const URBAN_NIGHT_LAMPS:Readonly<{streetRange:number;streetIntensity:number;shopRange:number;shopIntensity:number}>;

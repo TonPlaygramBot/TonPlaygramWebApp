@@ -30,7 +30,7 @@ export function createNightBoulevardLayer(track:Track) {
     vertexShader:`varying vec2 vUv;
       void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.0);}`,
     fragmentShader:`uniform vec3 glow;varying vec2 vUv;
-      void main(){float r=length(vUv*2.0-1.0);gl_FragColor=vec4(glow,.13*pow(1.0-smoothstep(.05,1.0,r),2.0));
+      void main(){float r=length(vUv*2.0-1.0);gl_FragColor=vec4(glow,.19*pow(1.0-smoothstep(.05,1.0,r),2.0));
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
       }`,
