@@ -190,6 +190,7 @@ export function buildStreetModel(site,type){
    const x=Math.max(.25,w/2-.25);pole(x,1.8,.35,.88,.105,C.light);
    for(let j=0;j<8;j++)box(j%2?0xb3212b:0x285b98,x,1.86+j*.105,.46,.18,.045,.02);
    for(const y of [1.77,2.73])box(C.metal,x,y,.35,.25,.10,.26);
+   for(let i=tradeStart;i<parts.length;i++)parts[i].barberFallback=true;
   }
   if(site.kind==='bakery'||site.shop==='bakery'){
    box(C.wood,0,.70,.15,w*.7,.08,.20);

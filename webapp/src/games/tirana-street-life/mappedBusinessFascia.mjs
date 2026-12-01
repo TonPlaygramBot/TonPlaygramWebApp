@@ -37,7 +37,7 @@ const CATEGORIES=new Map(Object.entries({
  clothes:'retail',shoes:'retail',florist:'retail',electronics:'retail',computer:'retail',jewelry:'retail',books:'retail',
  travel_agency:'services',office_travel_agent:'services',office_estate_agent:'services',office_insurance:'services',
  car_repair:'automotive',car_parts:'automotive',car_rental:'automotive',motorcycle:'automotive',motorcycle_repair:'automotive',
- laundry:'services',dry_cleaning:'services',beauty:'services',chemist:'pharmacy',optician:'optical',
+ laundry:'services',dry_cleaning:'services',beauty:'services',optician:'optical',
  perfumery:'retail',houseware:'retail',video_games:'retail',fashion_accessories:'retail',baby_goods:'retail',
  watches:'retail',paint:'retail',photo:'retail',appliance:'retail',electrical:'retail',
  grocery:'market',dairy:'market',food_court:'food',money_transfer:'exchange',
