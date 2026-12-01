@@ -26,6 +26,7 @@ export class ImportedTreeLayer {
   this.group.name='Tirana:imported-close-canopy';
  }
  get ready(){return this.meshes.length>0&&!this.dead;}
+ get unavailable(){return this.failed;}
  request(){
   if(this.dead||this.pending||this.failed||this.ready)return;
   this.pending=true;

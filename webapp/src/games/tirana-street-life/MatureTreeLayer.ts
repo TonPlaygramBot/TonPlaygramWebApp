@@ -1,6 +1,6 @@
 import {keepSquareTree} from '../tirana-environment/publicRealmCore.mjs';
 import {withKavajeCanopy} from './kavajeCanopy.mjs';
-import {useMediumTree,importedTreeBudget} from './treeLodPolicy.mjs';
+import {useMediumTree,importedTreeBudget,selectImportedTree} from './treeLodPolicy.mjs';
 import {loadCompactTree} from './loadCompactTree';
 import {distanceTreeMinDistance,distanceTreeProfiles,updateActiveTreeInstances,type DistantBroadleafLayer} from './DistantBroadleafLayer';
 import {ImportedTreeLayer} from './ImportedTreeLayer';
@@ -25,7 +25,7 @@ export class MatureTreeLayer {
  private distanceLayers?:DistantBroadleafLayer[];private distanceReady?:number;private eye=new T.Vector3();
  private imported:ImportedTreeLayer;private importedReady=false;
  private mediumImported:ImportedTreeLayer;
- private mediumReady=false;private mediumIds=new Set<string>();
+ private mediumReady=false;private mediumUnavailable=false;private mediumIds=new Set<string>();
  private batches:Batch[]=[];private materials:T.Material[]=[];private texture:T.CanvasTexture;
  private near:(p:{x:number;z:number},r:number,n:number)=>Tree[];
  private dummy=new T.Object3D();private color=new T.Color();
@@ -84,7 +84,7 @@ export class MatureTreeLayer {
    largeTurn=!this.cameraProjection.equals(camera.projectionMatrix)||(a[8]*b[8]+a[9]*b[9]+a[10]*b[10])<.97;
   }
   const distanceReady=this.distanceLayers?.reduce((mask,layer,i)=>mask|(layer.ready?1<<i:0),0);
-  if(!force&&!largeTurn&&this.distanceReady===distanceReady&&this.importedReady===this.imported.ready&&this.mediumReady===this.mediumImported.ready&&this.battery===battery&&seconds>=this.last&&(seconds-this.last<.2||Math.hypot(viewer.x-this.viewer.x,viewer.z-this.viewer.z)<12&&!cameraChanged))return;
+  if(!force&&!largeTurn&&this.distanceReady===distanceReady&&this.importedReady===this.imported.ready&&this.mediumReady===this.mediumImported.ready&&this.mediumUnavailable===this.mediumImported.unavailable&&this.battery===battery&&seconds>=this.last&&(seconds-this.last<.2||Math.hypot(viewer.x-this.viewer.x,viewer.z-this.viewer.z)<12&&!cameraChanged))return;
   if(camera){
    this.cameraMatrix.copy(camera.matrixWorld);this.cameraProjection.copy(camera.projectionMatrix);
    this.projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);this.frustum.setFromProjectionMatrix(this.projection);
@@ -92,7 +92,7 @@ export class MatureTreeLayer {
    if(this.distanceLayers)this.group.worldToLocal(this.eye.setFromMatrixPosition(camera.matrixWorld));
   }
   this.distanceReady=distanceReady;this.distanceLayers?.forEach(layer=>{layer.request();layer.begin();});
-  this.importedReady=this.imported.ready;this.mediumReady=this.mediumImported.ready;this.imported.begin();this.mediumImported.begin();
+  this.importedReady=this.imported.ready;this.mediumReady=this.mediumImported.ready;this.mediumUnavailable=this.mediumImported.unavailable;this.imported.begin();this.mediumImported.begin();
   this.last=seconds;this.viewer={x:viewer.x,z:viewer.z};this.battery=battery;
   const trees=this.near(viewer,2200,6000);let detailed=0,medium=0,culled=0;
   this.batches.forEach(b=>{b.wood.count=0;b.leaves.count=0;});
@@ -112,18 +112,10 @@ export class MatureTreeLayer {
    if(originalIds.size>=importedTreeBudget(battery))break;
    const distance=Math.hypot(t.x-viewer.x,t.z-viewer.z);
    const useMedium=useMediumTree(distance,this.mediumIds.has(t.id),battery);
-   if(useMedium)this.mediumImported.request();
-   if(useMedium&&this.mediumImported.add(t,battery)){
-    originalIds.add(t.id);nextMediumIds.add(t.id);
-   }else{
-    this.imported.request();
-    if(this.imported.add(t,battery))originalIds.add(t.id);
-    // Reuse a medium canopy already in memory. Do not start another download
-    // or mark it as preferred medium: promote immediately when close is ready.
-    else if(this.bridgeCloseTreeDetail&&!useMedium&&!this.imported.ready&&this.mediumImported.add(t,battery)){
-     originalIds.add(t.id);bridged++;
-    }
-   }
+   const level=selectImportedTree(t,battery,useMedium,this.bridgeCloseTreeDetail,this.imported,this.mediumImported);
+   if(level)originalIds.add(t.id);
+   if(level==='medium')nextMediumIds.add(t.id);
+   if(level==='bridge')bridged++;
   }
   const nextDistanceIds=this.distanceLayers?.length?new Set<string>():undefined;
   for(const t of trees){
