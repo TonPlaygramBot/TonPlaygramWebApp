@@ -1,4 +1,4 @@
-import {districtFacadeCharacter} from '../tirana-neighbourhood/districtFacadeCharacter.mjs';
+import {cityFacadeCharacter} from '../tirana-neighbourhood/districtFacadeCharacter.mjs';
 import {windowBayDimensions} from '../tirana-neighbourhood/wallWindows.mjs';
 import {colorCentralFacade} from '../tirana-neighbourhood/districtFacadeTint';
 import * as T from 'three';
@@ -232,7 +232,7 @@ export class FpsCity {
       shells.get(key)!.ids.push(String(b.id));
       if(AGED_HOUSING_IDS.has(String(b.id)))continue;
       this.facadeId=this.realisticFacades.eligibleIds.has(String(b.id))?String(b.id):undefined;
-      const trim = this.material(p.trim), character = districtFacadeCharacter(b);
+      const trim = this.material(p.trim), character = cityFacadeCharacter(b);
       for (let i = 0; i < b.p.length; i++) {
         const a = b.p[i], c = b.p[(i + 1) % b.p.length], dx = c[0] - a[0], dz = c[1] - a[1], length = Math.hypot(dx, dz);
         if (length < 2.5) continue;

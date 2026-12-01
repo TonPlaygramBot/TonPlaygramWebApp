@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {districtFacadeCharacter} from './districtFacadeCharacter.mjs';
+import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
 import {canStyleBuilding,districtFinish} from './districtBuildingPalette.mjs';
 
 /** Central renderer shells already have their own material and texture family.
@@ -11,7 +11,7 @@ export function colorCentralFacade(geo:T.BufferGeometry,b:any,base:number){
  if(finish?.strength){
   const tint=new T.Color(base), hue=new T.Color(finish.color);
   // Preserve base luminance more than hue, avoiding over-darkening PBR plaster.
-  const style=districtFacadeCharacter(b);
+  const style=cityFacadeCharacter(b);
   const mix=.39*finish.strength;
   const intensity=1-.10*finish.strength;
   for(let i=0;i<normal.count;i++){

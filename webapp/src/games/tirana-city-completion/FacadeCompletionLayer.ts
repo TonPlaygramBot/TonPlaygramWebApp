@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {NEIGHBOURHOOD} from '../tirana-neighbourhood/data.mjs';
 import {HERO_IDS} from '../tirana-neighbourhood/assets.mjs';
 import {AGED_HOUSING_IDS} from '../tirana-city-source/housingRegistry.mjs';
@@ -9,27 +10,75 @@ import {bounds,spatialIndex,nearestFacadeBuildings} from './placementCore.mjs';
 import {NEIGHBOURHOOD_REFERENCE_PROFILES} from '../tirana-city-source/neighbourhoodProfiles.mjs';
 /** Blender-made surrounds, sills, recessed glazing, balcony rails and AC units
  * on known-height source shells. Nearby buildings share every GPU resource. */
+const KIT_URL='/assets/tirana-streets/completion/city-completion-kit.glb';
+const MODELS=['window_bay','balcony_bay','air_conditioner','entrance_bay'] as const;
+const capacity=(name:string)=>name==='window_bay'?900:180;
+
+/** Work with the existing Blender export, preserving batched geometry as a
+ * complete default if an Android asset pack or GLB transfer is unavailable. */
 export class FacadeCompletionLayer {
  readonly group=new T.Group();
  private near:ReturnType<typeof spatialIndex>;
  private cache=new Map<string,ReturnType<typeof facadeModules>>();
  private batches=new Map<string,T.InstancedMesh[]>();private materials=new Map<string,T.Material>();
+ private kitRoot:T.Group|null=null;
+ private kitLocals=new Map<T.InstancedMesh,T.Matrix4>();
+ private kitRequested=false;
+ private form=new T.Matrix4();
  private dummy=new T.Object3D();private last=-Infinity;private dead=false;
  constructor(buildings:any[]=NEIGHBOURHOOD.buildings){
   const eligible=buildings.filter(b=>!HERO_IDS.has(b.id)&&!COMPLETED_BUILDING_IDS.has(b.id)&&!AGED_HOUSING_IDS.has(b.id)&&!NEIGHBOURHOOD_REFERENCE_PROFILES[b.id]);
   this.near=spatialIndex(eligible,(b:any)=>bounds(b.p));this.group.name='Tirana:Blender-near-facade-completion';
-  for(const name of ['window_bay','balcony_bay','air_conditioner','entrance_bay']){
-   const capacity=name==='window_bay'?900:180;
+  for(const name of MODELS){
    this.batches.set(name,bakedParts(name).map(p=>{
     if(!this.materials.has(p.material))this.materials.set(p.material,bakedMaterial(p.material));
-    const mesh=new T.InstancedMesh(p.geometry,this.materials.get(p.material)!,capacity);mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.castShadow=false;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(mesh);return mesh;
+    const mesh=new T.InstancedMesh(p.geometry,this.materials.get(p.material)!,capacity(name));mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.castShadow=false;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(mesh);return mesh;
    }));
   }
-  this.group.userData={eligibleBuildings:eligible.length,accuracy:'Source footprints and existing shell heights, including explicit visual height estimates; authored Blender facade modules'};
+  this.group.userData={eligibleBuildings:eligible.length,accuracy:'Source footprints and existing shell heights, including explicit visual height estimates; authored Blender facade modules',source:'baked fallback'};
+ }
+ private releaseKit(root:T.Group){
+  const geometries=new Set<T.BufferGeometry>(),materials=new Set<T.Material>(),textures=new Set<T.Texture>();
+  root.traverse(node=>{if(node instanceof T.Mesh){geometries.add(node.geometry);for(const m of Array.isArray(node.material)?node.material:[node.material])materials.add(m);}});
+  for(const m of materials)for(const v of Object.values(m))if(v instanceof T.Texture)textures.add(v);
+  geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());textures.forEach(t=>t.dispose());
+ }
+ private requestKit(){
+  if(this.kitRequested)return;
+  this.kitRequested=true;
+  void new GLTFLoader().loadAsync(KIT_URL).then(({scene})=>{
+   if(this.dead){this.releaseKit(scene);return;}
+   scene.updateMatrixWorld(true);
+   const parts=new Map(MODELS.map(n=>[n,[] as T.Mesh[]]));
+   scene.traverse(node=>{
+    if(!(node instanceof T.Mesh))return;
+    const model=MODELS.find(n=>node.name.startsWith(n+'__'));
+    if(model)parts.get(model)!.push(node);
+   });
+   // Swap the entire loaded kit, never half a facade or a different geometry budget.
+   if(MODELS.some(n=>!parts.get(n)!.length||parts.get(n)!.length!==this.batches.get(n)!.length||
+     parts.get(n)!.some(m=>!m.geometry.getAttribute('position')?.count||m.matrixWorld.elements.some(v=>!Number.isFinite(v))))){
+    this.releaseKit(scene);throw Error('Incomplete facade kit; keeping baked geometry');
+   }
+   this.batches.forEach(meshes=>meshes.forEach(m=>{m.removeFromParent();m.dispose();m.geometry.dispose();}));
+   this.materials.forEach(m=>m.dispose());this.materials.clear();
+   this.kitRoot=scene;
+   for(const name of MODELS){
+    this.batches.set(name,parts.get(name)!.map(node=>{
+     const mesh=new T.InstancedMesh(node.geometry,node.material,capacity(name));
+     mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.castShadow=false;
+     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(mesh);
+     this.kitLocals.set(mesh,node.matrixWorld.clone());return mesh;
+    }));
+   }
+   this.group.userData.source='Blender glTF kit';
+   this.last=-Infinity;
+  }).catch(error=>{if(!this.dead)this.group.userData.assetError=String(error);});
  }
  update(seconds:number,viewer?:{x:number;z:number},battery=false){
   if(this.dead||!viewer||seconds>=this.last&&seconds-this.last<.3)return;this.last=seconds;
   const buildings=nearestFacadeBuildings(this.near(viewer.x,viewer.z,battery?75:130),viewer,battery?80:140,battery?12:32);
+  if(buildings.length)this.requestKit();
   const modules=[];
   for(const b of buildings){if(!this.cache.has(b.id))this.cache.set(b.id,facadeModules(b,{allowEstimatedHeight:true}));modules.push(...this.cache.get(b.id)!);}
   // Nearest bays win regardless of footprint traversal and tall-building order.
@@ -37,12 +86,12 @@ export class FacadeCompletionLayer {
   this.batches.forEach(meshes=>meshes.forEach(m=>m.count=0));
   for(const p of modules){const batch=this.batches.get(p.model)!;if(!batch.length)continue;
    const capacity=Math.min(batch[0].instanceMatrix.count,battery?(p.model==='window_bay'?320:50):Infinity);if(batch[0].count>=capacity)continue;
-   this.dummy.position.set(p.x,p.y,p.z);this.dummy.rotation.set(0,p.yaw,0);this.dummy.updateMatrix();for(const mesh of batch)mesh.setMatrixAt(mesh.count++,this.dummy.matrix);
+   this.dummy.position.set(p.x,p.y,p.z);this.dummy.rotation.set(0,p.yaw,0);this.dummy.scale.set(p.model==='window_bay'?(p.scaleX??1):1,1,1);this.dummy.updateMatrix();for(const mesh of batch){const local=this.kitLocals.get(mesh);mesh.setMatrixAt(mesh.count++,local?this.form.multiplyMatrices(this.dummy.matrix,local):this.dummy.matrix);}
   }
   this.batches.forEach(meshes=>meshes.forEach(m=>{m.visible=m.count>0;m.instanceMatrix.needsUpdate=true;}));
   const keep=new Set(buildings.map((b:any)=>b.id));for(const id of this.cache.keys())if(this.cache.size>64&&!keep.has(id))this.cache.delete(id);
   this.group.userData.visibleBuildings=buildings.length;
  }
  retire(){this.dead=true;}
- dispose(){if(this.dead&&this.batches.size===0)return;this.dead=true;this.group.removeFromParent();this.batches.forEach(ms=>ms.forEach(m=>m.geometry.dispose()));this.materials.forEach(m=>m.dispose());this.batches.clear();this.cache.clear();this.group.clear();}
+ dispose(){if(this.dead&&this.batches.size===0)return;this.dead=true;this.group.removeFromParent();this.batches.forEach(ms=>ms.forEach(m=>{m.dispose();if(!this.kitRoot)m.geometry.dispose();}));if(this.kitRoot)this.releaseKit(this.kitRoot);this.kitRoot=null;this.kitLocals.clear();this.materials.forEach(m=>m.dispose());this.batches.clear();this.cache.clear();this.group.clear();}
 }

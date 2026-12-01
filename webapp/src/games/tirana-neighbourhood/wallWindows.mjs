@@ -1,7 +1,7 @@
 // Fallback silhouettes render these approximate bays without adding any meshes.
 // Match the modeled LOD's floor spacing and edge column count; don't imply
 // the number of real windows is known when the map only gives a footprint.
-import {districtFacadeCharacter} from './districtFacadeCharacter.mjs';
+import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
 
 export const windowGlassWidth = (bayWidth, maxGlass=1.45) => Math.min(maxGlass, bayWidth - .8);
 export function windowBayDimensions(width, character=null) {
@@ -10,7 +10,7 @@ export function windowBayDimensions(width, character=null) {
  return {columns,glassWidth};
 }
 
-export function wallWindowProjection(building, rows, width, character=districtFacadeCharacter(building)) {
+export function wallWindowProjection(building, rows, width, character=cityFacadeCharacter(building)) {
  const {columns,glassWidth}=windowBayDimensions(width,character);
  if(!columns||!rows.length||building.special) return null;
  const t=building.tags||{};
