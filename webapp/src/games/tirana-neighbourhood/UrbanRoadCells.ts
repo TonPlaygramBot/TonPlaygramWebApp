@@ -155,6 +155,7 @@ export class UrbanRoadCells {
  private textures=new Set<T.Texture>();
  constructor(loadTextures=true){
   this.materials=new EnvironmentMaterials(loadTextures);this.materials.apply(this.pavement,'concrete_pavement');this.asphalt.userData.environmentSurface=true;
+  this.asphalt.userData.environmentRoad=true;this.asphalt.normalScale.setScalar(URBAN_ASPHALT.normalStrength);
   applyStreetWeathering(this.asphalt,.31);applyStreetWeathering(this.pavement,.22,true);
   this.cells=splitRoadCells(WORLD.roads);this.group.name='Tirana:streamed-road-cells';
   // Index source records only. Tessellating every road in the region here used
@@ -174,7 +175,7 @@ export class UrbanRoadCells {
   if(loadTextures)for(const [file,key] of [['diff','map'],['nor_gl','normalMap'],['rough','roughnessMap']] as const){
    new T.TextureLoader().load('/assets/tirana-streets/asphalt-'+file+'.jpg',t=>{
     if(this.dead){t.dispose();return;}t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=4;if(key==='map')t.colorSpace=T.SRGBColorSpace;
-    this.textures.add(t);this.asphalt[key]=t;this.asphalt.normalScale.setScalar(URBAN_ASPHALT.normalStrength);this.asphalt.needsUpdate=true;
+    this.textures.add(t);this.asphalt[key]=t;this.asphalt.needsUpdate=true;
   });
   }
  }

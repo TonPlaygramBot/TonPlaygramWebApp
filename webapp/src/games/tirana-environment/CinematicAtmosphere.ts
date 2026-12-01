@@ -1,6 +1,7 @@
 import {EnvironmentMaterialRegistry} from './EnvironmentMaterialRegistry';
 import {shadowAnchor} from './shadowAnchor';
 import {RainPuddles} from './RainPuddles';
+import {streetTwilight,wetStreetPresentation} from './wetStreetPresentation.mjs';
 import * as T from 'three';
 import {URBAN_DAY_COLORS,urbanDaylight} from './urbanDaylight.mjs';
 import {urbanLightLevel} from './urbanLightingCore.mjs';
@@ -19,7 +20,7 @@ export class CinematicAtmosphere {
   private ownSun=false;private ownHemisphere=false;
   private sky:T.Mesh<T.SphereGeometry,T.ShaderMaterial>;
   private rain:T.LineSegments<T.BufferGeometry,T.ShaderMaterial>;
-  private surfaces=new Map<T.MeshStandardMaterial,{roughness:number;color:T.Color;emissive:T.Color;intensity:number;window:boolean}>();
+  private surfaces=new Map<T.MeshStandardMaterial,{roughness:number;color:T.Color;emissive:T.Color;intensity:number;window:boolean;road:boolean;normal:T.Vector2}>();
   private registry:EnvironmentMaterialRegistry;
   private surfaceAt=-Infinity;private shadowAt=-Infinity;private dead=false;
   private top=new T.Color();private horizon=new T.Color();private temp=new T.Color();
@@ -31,7 +32,8 @@ export class CinematicAtmosphere {
       if(m.userData.environmentWindow)applyWindowLighting(m);
       if(m.userData.environmentSurface||m.userData.environmentWindow)this.surfaces.set(m,{
         roughness:m.roughness,color:m.color.clone(),emissive:m.emissive.clone(),
-        intensity:m.emissiveIntensity,window:!!m.userData.environmentWindow
+        intensity:m.emissiveIntensity,window:!!m.userData.environmentWindow,
+        road:!!m.userData.environmentRoad,normal:m.normalScale.clone()
       });
     });
     this.sun=scene.children.find(o=>o instanceof T.DirectionalLight) as T.DirectionalLight;
@@ -44,9 +46,9 @@ export class CinematicAtmosphere {
     this.sun.shadow.autoUpdate=false;
     this.sky=new T.Mesh(new T.SphereGeometry(1,24,12),new T.ShaderMaterial({
       side:T.BackSide,depthWrite:false,depthTest:false,
-      uniforms:{top:{value:this.top},horizon:{value:this.horizon},cloud:{value:0},night:{value:0},time:{value:0},sunDirection:{value:this.direction}},
+      uniforms:{top:{value:this.top},horizon:{value:this.horizon},cloud:{value:0},night:{value:0},twilight:{value:0},time:{value:0},sunDirection:{value:this.direction}},
       vertexShader:'varying vec3 ray;void main(){ray=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader:`varying vec3 ray;uniform vec3 top,horizon,sunDirection;uniform float cloud,night,time;
+      fragmentShader:`varying vec3 ray;uniform vec3 top,horizon,sunDirection;uniform float cloud,night,twilight,time;
         float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
         float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
         void main(){vec3 d=normalize(ray);float h=max(d.y,0.);vec3 color=mix(horizon,top,smoothstep(-.06,.8,d.y));
@@ -55,7 +57,10 @@ export class CinematicAtmosphere {
           float cover=smoothstep(.88-cloud*.68,1.04-cloud*.62,n)*smoothstep(0.,.16,d.y);
           vec3 cloudColor=mix(vec3(.88,.9,.88),vec3(.045,.065,.10),night);
           color=mix(color,cloudColor,cover*(.7+cloud*.2));
-          float disk=smoothstep(.99945,.9998,dot(d,normalize(sunDirection)));
+          float sunFacing=max(0.,dot(d,normalize(sunDirection)));
+          float lowScatter=pow(sunFacing,9.)*(1.-smoothstep(.01,.32,abs(d.y)));
+          color+=vec3(.65,.235,.062)*lowScatter*.46*twilight;
+          float disk=smoothstep(.99945,.9998,sunFacing);
           color+=vec3(1.,.72,.38)*disk*(1.-cloud*.93)*(1.-night);
           gl_FragColor=vec4(color,1.);
           #include <tonemapping_fragment>
@@ -82,22 +87,26 @@ export class CinematicAtmosphere {
     if(this.dead)return;
     const p=this.current=environmentAt(this.seed,seconds);
     this.group.userData.environment=p;
-    this.top.set('#739db7').lerp(this.temp.set('#526875'),p.cloud*.55).lerp(this.temp.set('#0c182c'),p.night);
-    this.horizon.set('#ced5cf').lerp(this.temp.set('#d0a47d'),p.golden*(1-p.cloud*.75)).lerp(this.temp.set('#85969c'),p.cloud*.55).lerp(this.temp.set('#253449'),p.night);
+    const twilight=streetTwilight(p);
+    this.top.set('#739db7').lerp(this.temp.set('#526875'),p.cloud*.55)
+      .lerp(this.temp.set('#0c182c'),p.night).lerp(this.temp.set('#375477'),twilight.blue*.23);
+    this.horizon.set('#ced5cf').lerp(this.temp.set('#85969c'),p.cloud*.55)
+      .lerp(this.temp.set('#253449'),p.night).lerp(this.temp.set('#d7a078'),twilight.warm*.66);
     const angle=(p.hour-6)/24*Math.PI*2;
     this.direction.set(Math.cos(angle),p.sunHeight,Math.sin(angle)*.65).normalize();
     this.sky.position.copy(camera.position);this.sky.scale.setScalar(camera.far*.8);
-    const u=this.sky.material.uniforms;u.cloud.value=p.cloud;u.night.value=p.night;u.time.value=seconds;
+    const u=this.sky.material.uniforms;u.cloud.value=p.cloud;u.night.value=p.night;u.twilight.value=twilight.warm;u.time.value=seconds;
     const fog=this.scene.fog as T.FogExp2;fog.color.copy(this.horizon);fog.density=p.fog*(.85+p.night*.2)*Math.max(.09,1-Math.max(0,camera.position.y-100)/650);
     const light=urbanDaylight(p);
     this.hemisphere.color.copy(this.top).lerp(this.temp.set(URBAN_DAY_COLORS.skyFill),.66);
     this.hemisphere.groundColor.set(URBAN_DAY_COLORS.ground).lerp(this.temp.set('#293240'),p.night);
     this.hemisphere.intensity=light.skyFill;
-    this.sun.color.set(URBAN_DAY_COLORS.sun).lerp(this.temp.set('#ffd097'),p.golden).lerp(this.temp.set('#91afe0'),p.night);
+    this.sun.color.set(URBAN_DAY_COLORS.sun).lerp(this.temp.set('#ffca90'),twilight.warm).lerp(this.temp.set('#91afe0'),p.night);
     this.sun.intensity=light.direct;
     this.renderer.toneMappingExposure=light.exposure;
     this.scene.environmentIntensity=light.environment;
-    this.puddles.update(seconds,camera.position,p.wetness,p.rain,battery);
+    const wet=wetStreetPresentation(p.rain,p.wetness);
+    this.puddles.update(seconds,camera.position,p.wetness,p.rain,battery,wet);
     this.rain.visible=p.rain>.015;this.rain.position.set(camera.position.x,camera.position.y-8,camera.position.z);
     this.rain.geometry.setDrawRange(0,battery?360:1440);this.rain.material.uniforms.time.value=seconds;this.rain.material.uniforms.opacity.value=p.rain*.36;this.rain.material.uniforms.wind.value.set(p.windX,p.windZ);
     // The light frustum follows the current level (street or roof), preserving
@@ -119,7 +128,7 @@ export class CinematicAtmosphere {
     for(const [m,dry] of this.surfaces)if(!this.registry.materials.has(m)){
       // Pooled district materials can return later; keep their original dry
       // values instead of recording an already wet/darkened base on re-entry.
-      m.roughness=dry.roughness;m.color.copy(dry.color);m.emissive.copy(dry.emissive);m.emissiveIntensity=dry.intensity;
+      m.roughness=dry.roughness;m.color.copy(dry.color);m.emissive.copy(dry.emissive);m.emissiveIntensity=dry.intensity;if(dry.road)m.normalScale.copy(dry.normal);
       this.surfaces.delete(m);
     }
     for(const light of this.registry.lights){
@@ -133,12 +142,18 @@ export class CinematicAtmosphere {
     }
     for(const [m,dry] of this.surfaces){
       if(dry.window){m.emissive.set('#ffe3b0');m.emissiveIntensity=urbanLightLevel(p,'apartment')*1.15;}
-      else{m.roughness=dry.roughness*(1-p.wetness*.65);m.color.copy(dry.color).multiplyScalar(1-p.wetness*.19);}
+      else if(dry.road){
+        // Neutral dielectric asphalt reflects the real warm street lamps.
+        // Never paint blue tint or add a projected colour rectangle to the road.
+        m.roughness=dry.roughness*wet.roughnessScale;
+        m.color.copy(dry.color).multiplyScalar(wet.asphaltValue);
+        m.normalScale.copy(dry.normal).multiplyScalar(wet.normalScale);
+      }else{m.roughness=dry.roughness*(1-p.wetness*.65);m.color.copy(dry.color).multiplyScalar(1-p.wetness*.19);}
     }
   }
   dispose(){
     if(this.dead)return;this.dead=true;
-    for(const [m,dry] of this.surfaces){m.roughness=dry.roughness;m.color.copy(dry.color);m.emissive.copy(dry.emissive);m.emissiveIntensity=dry.intensity;}this.surfaces.clear();
+    for(const [m,dry] of this.surfaces){m.roughness=dry.roughness;m.color.copy(dry.color);m.emissive.copy(dry.emissive);m.emissiveIntensity=dry.intensity;if(dry.road)m.normalScale.copy(dry.normal);}this.surfaces.clear();
     this.puddles.dispose();
     this.sky.geometry.dispose();this.sky.material.dispose();this.rain.geometry.dispose();this.rain.material.dispose();
     this.registry.dispose();this.group.removeFromParent();this.group.clear();
