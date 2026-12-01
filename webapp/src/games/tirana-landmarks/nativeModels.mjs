@@ -132,6 +132,44 @@ function mosque(b,detail){
     }
   }
 }
+/** Ground-level programme boxes read as small buildings, not glazed decals.
+ * Three existing project-referenced volumes; facade division is illustrative. */
+function pyramidGroundPavilion(b,detail,x,z,w,h,d,material,yaw,style){
+  const y=.11,left=-w/2,right=w/2,back=-d/2,front=d/2;
+  const point=(u,v,q)=>add(turn([u,v,q],yaw),[x,y,z]);
+  const face=(m,l,low,r,high,q)=>b.quad(m,point(r,low,q),point(r,high,q),point(l,high,q),point(l,low,q));
+  const solid=(...points)=>b.quad(material,...points.map(p=>point(...p)));
+  solid([right,0,back],[right,h,back],[right,h,front],[right,0,front]);
+  solid([left,0,front],[left,h,front],[left,h,back],[left,0,back]);
+  solid([left,h,back],[left,h,front],[right,h,front],[right,h,back]);
+  solid([left,0,front],[left,0,back],[right,0,back],[right,0,front]);
+  solid([left,0,back],[left,h,back],[right,h,back],[right,0,back]);
+
+  // Preserve the original envelope; different fronts read as individual
+  // public-use rooms rather than clones. The glazed surfaces sit in recesses.
+  const [l,r,sill,header,door]=style==='recessed-entry'?[-.24,.35,.02,.79,1]
+    :style==='ribbon'?[-.36,.36,.31,.74,0]:[-.36,.32,.015,.80,-1];
+  const a=l*w,c=r*w,low=sill*h,high=header*h,depth=front-.12;
+  face(material,left,0,a,h,front);face(material,c,0,right,h,front);
+  face(material,a,0,c,low,front);face(material,a,high,c,h,front);
+  face('glass',a,low,c,high,depth);
+  // Return edges stay in both LODs so there is no sky hole at oblique angles.
+  solid([a,low,depth],[a,high,depth],[a,high,front],[a,low,front]);
+  solid([c,low,front],[c,high,front],[c,high,depth],[c,low,depth]);
+  solid([a,low,front],[c,low,front],[c,low,depth],[a,low,depth]);
+  solid([a,high,depth],[c,high,depth],[c,high,front],[a,high,front]);
+  if(detail){
+    const step=(c-a)/(style==='ribbon'?4:3),trim=depth+.012;
+    for(let u=a+step;u<c-.05;u+=step)face(material,u-.025,low,u+.025,high,trim);
+    if(door){
+      const u=door<0?a:c-step;
+      const head=low+Math.min(high-low-.35,2.12);
+      face(material,u,head,u+step,head+.055,trim);
+      const pull=door<0?u+step-.18:u+.18;
+      face(material,pull-.025,low+.93,pull+.025,low+1.22,trim+.01);
+    }else face(material,a,low+.07,c,low+.12,trim);
+  }
+}
 function pyramid(b,detail){
   b.frustum('pale',58,58,.18,18,14,14);
   for(let side=0;side<4;side++)for(const sign of [-1,1]){
@@ -158,11 +196,11 @@ function pyramid(b,detail){
   }
   // Cool shaded glass inside the upper deck replaces the blank roof top.
   b.box('glass',5.1,.09,4.1,0,18.86,1.2);
+  pyramidGroundPavilion(b,detail,-22,30,6.8,4.8,6.2,'coral',.08,'park-front');
+  pyramidGroundPavilion(b,detail,22,30,6.8,4.6,6.2,'blue',-.08,'recessed-entry');
+  pyramidGroundPavilion(b,detail,-30,-18,6.4,4.2,5.7,'gold',-.12,'ribbon');
   // Keep the broad crown/silhouette in both LODs. Frames are near-only.
   for(const [x,y,z,w,h,d,m,yaw] of [
-    [-22,.11,30,6.8,4.8,6.2,'coral',.08],
-    [22,.11,30,6.8,4.6,6.2,'blue',-.08],
-    [-30,.11,-18,6.4,4.2,5.7,'gold',-.12],
     [-5,18.80,-3.4,5.6,4.1,5.1,'coral',.06],
     [4.1,18.80,-4.7,4.7,3.4,4.5,'blue',.08],
     [7.5,15.80,8.5,5.2,4.0,4.6,'gold',.06]

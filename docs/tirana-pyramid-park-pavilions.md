@@ -1,0 +1,11 @@
+# Piramida park pavilions
+
+This update only restyles the three ground-level volumes already represented in the shared landmark mesh. The existing illustrative geometry is not a plan-derived, surveyed inventory of every park kiosk. The original local positions, sizes, rotations, roof boxes, slopes, steps, road coverage, collision/entry, and mall gameplay remain unchanged. No operator names are assigned to individual units, no signage inferred from commercial leasing, and no source imagery or artwork is embedded.
+
+| Evidence | What it supports |
+| --- | --- |
+| [MVRDV realised-project gallery, exterior photograph credited to Ossip van Duivenbode](https://www.mvrdv.com/projects/312/the-pyramid-of-tirana?photo=20023) and [MVRDV inauguration announcement, 17 October 2023](https://www.mvrdv.com/news/4449/the-people-reclaim-the-monument-mvrdvs-pyramid-of-tirana-inaugurated) | The retention of the concrete shell and the built ensemble of distinct colour-box rooms in and around Piramida; use it as a massing reference, not a texture or current tenant directory. |
+| [AADF completed-project record](https://www.aadf.org/project/tumo-tirana-and-the-pyramid-of-tirana/) | Confirms that the transformation was completed in 2023. Does not attribute particular occupancies to these three game volumes. |
+| [Piramida Center fourth-phase leasing call, December 2023](https://piramida.edu.al/wp-content/uploads/2023/12/27-12-2023-Call-for-Expression-by-Piramida-Center_Fourth-Phase.pdf#page=5) and [operator's rental display](https://piramida.edu.al/rent-pyramid/) | Establish the ground-level boxes as separately programmed spaces rather than three identical street kiosks. Leasing categories are not evidence of installed signs or tenancy. |
+
+The fronts now have separate entrance/window compositions and recessed glazing instead of identical surface-mounted rectangles. Mullions and small door/sill accents are illustrative and close-only; aperture sizes and solid outlines agree across LODs. Existing material batch count stays five, and model triangles are 4,242 near and 1,218 far (previously 4,350 and 1,206). Those are generated mesh counts, not hardware frame measurements. In-game visual comparison, source-based fit of additional volumes, and new on-location photos remain pending.
