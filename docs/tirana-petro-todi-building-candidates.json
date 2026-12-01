@@ -1,0 +1,253 @@
+{
+  "counts": {
+    "below_review_area": 63,
+    "candidate": 22,
+    "in_scope": 334,
+    "near_circulation": 27,
+    "near_existing_building": 222
+  },
+  "candidates": [
+    {
+      "id": "1cd2bfaf5046574b",
+      "reviewCenter": [
+        41.3261322,
+        19.8374841
+      ],
+      "areaM2": 320.89,
+      "sourceHeightM": null,
+      "sourceConfidence": null,
+      "status": "needs_current_structure_and_height_verification"
+    },
+    {
+      "id": "7ef20d0152679437",
+      "reviewCenter": [
+        41.3249975,
+        19.8367705
+      ],
+      "areaM2": 311.5,
+      "sourceHeightM": null,
+      "sourceConfidence": null,
+      "status": "needs_current_structure_and_height_verification"
+    },
+    {
+      "id": "2b71eb7be0a4f8f0",
+      "reviewCenter": [
+        41.3247854,
+        19.836301
+      ],
+      "areaM2": 257.32,
+      "sourceHeightM": null,
+      "sourceConfidence": null,
+      "status": "needs_current_structure_and_height_verification"
+    },
+    {
+      "id": "ec15124b5d6a18ad",
+      "reviewCenter": [
+        41.3260466,
+        19.837261
+      ],
+      "areaM2": 255.09,
+      "sourceHeightM": null,
+      "sourceConfidence": null,
+      "status": "needs_current_structure_and_height_verification"
+    },
+    {
+      "id": "681cbdb69a4000a5",
+      "reviewCenter": [
+        41.3248737,
+        19.8365331
+      ],
+      "areaM2": 215.29,
+      "sourceHeightM": null,
+      "sourceConfidence": null,
+      "status": "needs_current_structure_and_height_verification"
+    },
+    {
+      "id": "ff9bf52df66a4ec5",
+      "reviewCenter": [
+        41.3255088,
+        19.834022
+      ],
+      "areaM2": 192.78,
+      "sourceHeightM": null,
+      "sourceConfidence": null,
+      "status": "needs_current_structure_and_height_verification"
+    },
+    {
+      "id": "65a43f3a3ad1f3ed",
+      "reviewCenter": [
+        41.3256769,
+        19.8364448
+      ],
+      "areaM2": 186.76,
+      "sourceHeightM": null,
+      "sourceConfidence": null,
+      "status": "needs_current_structure_and_height_verification"
+    },
+    {
+      "id": "f62d50d73ea19c3e",
+      "reviewCenter": [
+        41.3247394,
+        19.8318545
+      ],
+      "areaM2": 179.63,
+      "sourceHeightM": null,
+      "sourceConfidence": null,
+      "status": "needs_current_structure_and_height_verification"
+    },
+    {
+      "id": "dc3b325e10f1c3cd",
+      "reviewCenter": [
+        41.3257533,
+        19.8391597
+      ],
+      "areaM2": 175.2,
+      "sourceHeightM": null,
+      "sourceConfidence": null,
+      "status": "needs_current_structure_and_height_verification"
+    },
+    {
+      "id": "fce2323bcba69693",
+      "reviewCenter": [
+        41.3252577,
+        19.8377847
+      ],
+      "areaM2": 158.13,
+      "sourceHeightM": null,
+      "sourceConfidence": null,
+      "status": "needs_current_structure_and_height_verification"
+    },
+    {
+      "id": "2277bc817f5f731a",
+      "reviewCenter": [
+        41.325404,
+        19.8375286
+      ],
+      "areaM2": 120.75,
+      "sourceHeightM": null,
+      "sourceConfidence": null,
+      "status": "needs_current_structure_and_height_verification"
+    },
+    {
+      "id": "00614086d21e7019",
+      "reviewCenter": [
+        41.3261842,
+        19.8377816
+      ],
+      "areaM2": 120.47,
+      "sourceHeightM": null,
+      "sourceConfidence": null,
+      "status": "needs_current_structure_and_height_verification"
+    },
+    {
+      "id": "c09be479889d85e4",
+      "reviewCenter": [
+        41.3262661,
+        19.8386527
+      ],
+      "areaM2": 113.23,
+      "sourceHeightM": null,
+      "sourceConfidence": null,
+      "status": "needs_current_structure_and_height_verification"
+    },
+    {
+      "id": "7d0276b74ca25d47",
+      "reviewCenter": [
+        41.3259825,
+        19.8308557
+      ],
+      "areaM2": 110.9,
+      "sourceHeightM": null,
+      "sourceConfidence": null,
+      "status": "needs_current_structure_and_height_verification"
+    },
+    {
+      "id": "345ad54ab40a2312",
+      "reviewCenter": [
+        41.3262326,
+        19.8384826
+      ],
+      "areaM2": 109.72,
+      "sourceHeightM": null,
+      "sourceConfidence": null,
+      "status": "needs_current_structure_and_height_verification"
+    },
+    {
+      "id": "ce31b11d1594829e",
+      "reviewCenter": [
+        41.3255934,
+        19.8360461
+      ],
+      "areaM2": 104.74,
+      "sourceHeightM": null,
+      "sourceConfidence": null,
+      "status": "needs_current_structure_and_height_verification"
+    },
+    {
+      "id": "c6b6f42b95a9bcc1",
+      "reviewCenter": [
+        41.3254486,
+        19.8348684
+      ],
+      "areaM2": 99.51,
+      "sourceHeightM": null,
+      "sourceConfidence": null,
+      "status": "needs_current_structure_and_height_verification"
+    },
+    {
+      "id": "c37dfc8917e2aeb1",
+      "reviewCenter": [
+        41.3262544,
+        19.8379209
+      ],
+      "areaM2": 97.45,
+      "sourceHeightM": null,
+      "sourceConfidence": null,
+      "status": "needs_current_structure_and_height_verification"
+    },
+    {
+      "id": "40316df46afc54db",
+      "reviewCenter": [
+        41.3259879,
+        19.8383965
+      ],
+      "areaM2": 92.09,
+      "sourceHeightM": null,
+      "sourceConfidence": null,
+      "status": "needs_current_structure_and_height_verification"
+    },
+    {
+      "id": "9bbf0e8325d2fa35",
+      "reviewCenter": [
+        41.326111,
+        19.8360289
+      ],
+      "areaM2": 80.81,
+      "sourceHeightM": null,
+      "sourceConfidence": null,
+      "status": "needs_current_structure_and_height_verification"
+    },
+    {
+      "id": "9c98f461e8e8f9a1",
+      "reviewCenter": [
+        41.324252,
+        19.8386141
+      ],
+      "areaM2": 80.57,
+      "sourceHeightM": null,
+      "sourceConfidence": null,
+      "status": "needs_current_structure_and_height_verification"
+    },
+    {
+      "id": "52c0dbb532602539",
+      "reviewCenter": [
+        41.3261989,
+        19.8326726
+      ],
+      "areaM2": 64.38,
+      "sourceHeightM": null,
+      "sourceConfidence": null,
+      "status": "needs_current_structure_and_height_verification"
+    }
+  ]
+}
