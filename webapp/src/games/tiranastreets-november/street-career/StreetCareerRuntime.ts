@@ -117,7 +117,11 @@ export class StreetCareerRuntime {
     const mission = MISSIONS.find(m => m.id === this.state.missionId);
     const target = this.destination || operationTarget(mission, this.simulation.job.director,
       this.state.objectiveRemaining ?? mission?.enemies ?? 0);
-    if (this.destination && p.aircraftId) {
+    if(this.simulation.lanaSki?.current){
+      this.routeRefresh.clear();
+      this.route=[]; // Ground navigation ribbons are not projected onto the water.
+      this.routeNotice='Ndiq Lanën deri te jet ski-të e ankoruara për të zbritur.';
+    } else if (this.destination && p.aircraftId) {
       // Flight follows the current position rather than a mapped road graph.
       this.routeRefresh.clear();
       this.route = [p, this.destination];
@@ -449,7 +453,7 @@ export class StreetCareerRuntime {
       /^(buy:|equip:)/.test(action) ||
       (this.paused && action === 'holster')
     ) {
-      if (this.simulation.arrest.locked || this.simulation.arrest.resisting || this.simulation.body.action || this.state.players.local.carId || this.state.players.local.aircraftId)
+      if (this.simulation.lanaSki?.current || this.simulation.arrest.locked || this.simulation.arrest.resisting || this.simulation.body.action || this.state.players.local.carId || this.state.players.local.aircraftId)
         return false;
       const item=action.startsWith('buy:')?action.slice(4):'';
       if(WEAPON_BY_ID.has(item)&&!this.state.players.local.inventory[item])return false;
@@ -466,10 +470,17 @@ export class StreetCareerRuntime {
     if(action==='camera'){this.cycleCamera();return true;}
     if(action==='flight-lock'){const result=this.simulation.flight.toggleLock();this.emit();return result;}
     if(action==='radio-next'||action==='radio-previous'||action==='radio-toggle'){this.radioAction(action.slice(6));return true;}
+    const priorCraft=this.simulation.lanaSki?.current;
     const result = this.simulation.execute(
       action === 'vehicle' ? 'interact' : action,
       targetId
     );
+    if(result&&priorCraft!==this.simulation.lanaSki?.current){
+      this.input.releaseAll();
+      this.renderer.yaw=this.simulation.lanaSki?.current?.heading??this.simulation.body.yaw;
+      this.renderer.pitch=0;
+      this.routeAt=-Infinity;this.updateNavigation();
+    }
     this.emit();
     return result;
   }
@@ -594,7 +605,7 @@ export class StreetCareerRuntime {
       paused: this.paused,
       ready: this.ready,
       graphicsError: this.graphicsError,
-      route: this.route,
+      route: this.simulation.lanaSki?.current?this.simulation.lanaSki.returnRoute():this.route,
       destination: this.destination,
       routeNotice: this.routeNotice,
       fps: this.renderer.observedFps,

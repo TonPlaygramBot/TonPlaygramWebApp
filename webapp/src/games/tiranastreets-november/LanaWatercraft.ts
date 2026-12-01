@@ -1,4 +1,5 @@
 import * as T from 'three';
+import type {LanaCraft} from './street-career/lanaJetSki.mjs';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {WATER_PATHS} from '../tirana-environment/riverGeometry';
@@ -8,20 +9,26 @@ const ASSET='/assets/tirana-streets/environment/lana-watercraft.glb';
 type Batch={mesh:T.InstancedMesh;restY:number};
 export class LanaWatercraft {
   readonly group=new T.Group();
+  active:LanaCraft|null=null;
+  private lastActive:LanaCraft|null=null;
   private readonly anchors=lanaCraftAnchors(WATER_PATHS);
   private readonly dummy=new T.Object3D();
+  private readonly emergencyHull=new T.Mesh(new T.CapsuleGeometry(.42,2.45,4,8).rotateX(Math.PI/2).scale(1,.58,1),
+    new T.MeshBasicMaterial({color:0x1c7294}));
   private source?:T.Group;
   private batches:Batch[]=[];
   private dead=false;
   private requested=false;
   private at=-Infinity;
-  constructor(){this.group.name='Solo: moored Lana watercraft';}
+  constructor(){
+    this.group.name='Solo: Lana watercraft';this.emergencyHull.visible=false;this.group.add(this.emergencyHull);
+  }
   update(viewer:{x:number;z:number},time:number,battery:boolean){
     if(this.dead||!this.anchors.length)return;
     const p=this.anchors[1],d2=(viewer.x-p.x)**2+(viewer.z-p.z)**2;
-    const visible=d2<LANA_CRAFT_DRAW_RADIUS**2;
+    const visible=!!this.active||d2<LANA_CRAFT_DRAW_RADIUS**2;
     this.group.visible=visible;
-    if(!this.requested&&d2<LANA_CRAFT_LOAD_RADIUS**2){
+    if(!this.requested&&(this.active||d2<LANA_CRAFT_LOAD_RADIUS**2)){
       this.requested=true;
       void new GLTFLoader().loadAsync(ASSET).then(g=>{
         if(this.dead){disposeCraft(g.scene);return;}
@@ -30,14 +37,19 @@ export class LanaWatercraft {
         catch(error){this.clearBatches();disposeCraft(g.scene);this.source=undefined;console.warn('Lana watercraft unavailable',error);}
       },()=>{/* A missing optional asset must never interrupt play. */});
     }
+    this.emergencyHull.visible=!!this.active&&!this.batches.length;
+    if(this.emergencyHull.visible&&this.active){
+      this.emergencyHull.position.set(this.active.x,LANA_SOLO_WATER_LEVEL+.11,this.active.z);
+      this.emergencyHull.rotation.set(0,this.active.heading+Math.PI,this.active.roll);
+    }
     if(!visible||!this.batches.length)return;
-    if(time>=this.at&&time-this.at<(battery?.15:.08))return;
-    this.at=time;
+    if(this.active===this.lastActive&&time>=this.at&&time-this.at<(this.active?0:battery?.15:.08))return;
+    this.at=time;this.lastActive=this.active;
     // Every craft uses the same animation matrix across all material batches.
-    const matrices=this.anchors.map(({x,z,yaw,phase})=>{
-      const step=time*1.12+phase;
-      this.dummy.position.set(x,this.batches[0].restY+Math.sin(step)*.055,z);
-      this.dummy.rotation.set(Math.sin(step+.3)*.014,yaw,Math.cos(step*.9)*.021,'YXZ');
+    const matrices=this.anchors.map(({x,z,yaw,phase},index)=>{
+      const step=time*1.12+phase,c=this.active?.dock.index===index?this.active:null;
+      this.dummy.position.set(c?.x??x,this.batches[0].restY+Math.sin(step)*.055,c?.z??z);
+      this.dummy.rotation.set(Math.sin(step+.3)*.014+(c?c.speed*.007:0),c?c.heading+Math.PI:yaw,Math.cos(step*.9)*.021+(c?.roll??0),'YXZ');
       this.dummy.updateMatrix();
       return this.dummy.matrix.clone();
     });
@@ -74,7 +86,7 @@ export class LanaWatercraft {
     this.at=-Infinity;
   }
   private clearBatches(){this.batches.forEach(({mesh})=>{mesh.geometry.dispose();mesh.dispose();mesh.removeFromParent();});this.batches=[];}
-  dispose(){if(this.dead)return;this.dead=true;this.clearBatches();if(this.source)disposeCraft(this.source);this.source=undefined;this.group.removeFromParent();}
+  dispose(){if(this.dead)return;this.dead=true;this.emergencyHull.geometry.dispose();this.emergencyHull.material.dispose();this.clearBatches();if(this.source)disposeCraft(this.source);this.source=undefined;this.group.removeFromParent();}
 }
 function disposeCraft(source:T.Object3D){
   const geometries=new Set<T.BufferGeometry>(),materials=new Set<T.Material>(),textures=new Set<T.Texture>();

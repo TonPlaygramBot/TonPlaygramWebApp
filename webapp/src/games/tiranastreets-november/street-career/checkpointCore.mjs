@@ -125,12 +125,14 @@ export function captureCheckpoint(sim) {
   if (p.health <= 0 || p.failed || p.finished || sim.state.phase !== 'active')
     return null;
   const car = sim.state.cars.find((c) => c.id === p.carId);
+  // Watercraft is session-only; a save resumes on the dry bank, never in the channel.
+  const landing=sim.lanaSki?.landing();
   return {
     version: 2,
     index: p.index,
     elapsed: sim.state.elapsed,
     missionStartedAt:sim.state.missionStartedAt || 0,
-    player: JSON.parse(JSON.stringify(p)),
+    player: JSON.parse(JSON.stringify(landing?{...p,x:landing.x,z:landing.z,heading:landing.heading,speed:0}:p)),
     car: car ? { ...car } : null,
     aircraft: sim.flight?.current ? {...sim.flight.current} : null,
     job: { ...sim.job, tutorial:[...sim.job.tutorial], director:createMissionDirector(sim.job.director) },

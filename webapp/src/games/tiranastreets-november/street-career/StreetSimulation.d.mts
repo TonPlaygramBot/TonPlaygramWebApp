@@ -80,6 +80,8 @@ export type StreetEvent = {
   weapon?: string;
 };
 export class StreetSimulation {
+  lanaSki: import('./lanaJetSki.mjs').LanaJetSki|null;
+  lanaSkiMapTask():{name:string;detail:string;point:Point & {id:string;name:string};followStopId:string}|undefined;
   marketDeliveryTask():{name:string;detail:string;point?:Point & {id:string;name:string};followStopId?:string;phase:'pickup'|'park'|'handoff'|'complete'}|undefined;
   civicWalkTask():{name:string;detail:string;point?:Point & {id:string};followStopId?:string}|undefined;
   beginMission(id:string,difficulty?:string):boolean;
