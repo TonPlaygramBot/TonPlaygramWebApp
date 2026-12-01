@@ -1,3 +1,4 @@
+import {LanaJetSki,LANA_JET_SKI_DOCKS} from './lanaJetSki.mjs';
 import {LanaBridgeWalk} from './lanaBridgeWalk.mjs';
 import {MarketDelivery} from './marketDelivery.mjs';
 import {BuildingAccessSimulation} from './BuildingAccessSimulation.mjs';
@@ -85,6 +86,7 @@ export class StreetSimulation {
     this.flight = new FlightSimulation(this);
     this.access = new BuildingAccessSimulation(this);
     this.economy = new CityEconomySimulation(this);
+    this.lanaSki = civicWalk ? new LanaJetSki(this) : null;
     this.lanaBridgeWalk = civicWalk ? new LanaBridgeWalk() : null;
     this.marketDelivery = civicWalk ? new MarketDelivery() : null;
     this.reneaResponse = new ReneaResponseSimulation(this);
@@ -158,6 +160,7 @@ export class StreetSimulation {
   }
   beginMission(id,difficulty='normal') {
     if(this.player.health<=0 || this.player.arrest || !startSessionMission(this.state,id,difficulty))return false;
+    this.lanaSki?.returnToBank();
     this.mission=MISSIONS.find(m=>m.id===id)||FREE_ROAM;
     if(this.marketDelivery){
       this.marketDelivery.leg=null;
@@ -235,6 +238,7 @@ export class StreetSimulation {
     if (this.paused) return;
     control(this.state, 'local', {
       ...this.intent,
+      fire: !this.lanaSki?.current&&this.intent.fire,
       seq: this.player.input.seq + 1
     });
     advanceState(this.state, dt, this.hooks);
@@ -246,6 +250,10 @@ export class StreetSimulation {
       return;
     }
     if (this.arrest.movementLocked) {p.speed=0;return;}
+    if(this.lanaSki?.current){
+      if(p.health<=0||p.failed||p.finished)this.lanaSki.returnToBank();
+      else {this.lanaSki.step(dt);return;}
+    }
     if (p.aircraftId) { this.flight.step(dt); return; }
     if (p.health <= 0 || p.failed || p.finished) {
         this.access.reset();
@@ -293,7 +301,7 @@ export class StreetSimulation {
     this.arrest.step(dt);
     this.economy.step(dt);
     this.reneaResponse.step(dt);
-    if(this.arrest.locked)return;
+    if(this.arrest.locked){this.lanaSki?.returnToBank();return;}
     const p = this.player,
       b = this.body;
     if (p.health <= 0 || p.failed) return;
@@ -533,7 +541,18 @@ export class StreetSimulation {
     }
     return this.marketDelivery.mapTask(nearest);
   }
+  lanaSkiMapTask() {
+    const dock=LANA_JET_SKI_DOCKS[1];
+    return this.lanaSki&&this.mission.type==='free'&&dock?{name:'Jet ski në Lanë',
+      detail:'Ndiq pikën në breg, hip në jet ski dhe kthehu këtu për të zbritur.',
+      point:{id:dock.id,x:dock.x,z:dock.z,name:'Jet ski në Lanë'},followStopId:dock.id}:undefined;
+  }
   candidates() {
+    if(this.lanaSki?.current){
+      const reason=this.lanaSki.exitReason();
+      return [{id:'interact',label:'ZBRIT NGA JET SKI',kind:'lana-ski-exit',targetId:this.lanaSki.current.dock.id,
+        visible:true,enabled:!reason,disabledReason:reason,priority:100,score:100,mode:'tap'}];
+    }
     if(this.player.aircraftId)return [{id:'interact',label:'EXIT',kind:'air-exit',targetId:this.player.aircraftId,
       visible:true,enabled:this.flight.canExit(),disabledReason:this.flight.canExit()?'':'Land and stop before exiting',priority:100,score:100,mode:'tap'}];
     const p = this.player,
@@ -683,6 +702,12 @@ export class StreetSimulation {
         add(parcelStop.id,this.marketDelivery.phase==='pickup'?'MERR POROSINË':'DORËZO POROSINË',
           {...parcelStop,y:y+1.25},4,29,'civic-market');
     }
+    if(this.lanaSki&&!b.aim&&this.mission.type==='free')for(const dock of LANA_JET_SKI_DOCKS){
+      if(this.lanaSki.boardable(dock))out.push({
+        id:'interact',label:'HIP NË JET SKI',kind:'lana-ski-board',targetId:dock.id,
+        visible:true,enabled:true,disabledReason:'',priority:55,score:55-dist(p,dock),mode:'tap'
+      });
+    }
     out.push(...this.economy.candidates());
     return out;
   }
@@ -697,7 +722,7 @@ export class StreetSimulation {
   resolve() {
     const p = this.player,
       b = this.body,
-      driving = !!p.carId || !!p.aircraftId,
+      driving = !!p.carId || !!p.aircraftId || !!this.lanaSki?.current,
       dead = p.health <= 0 || p.failed || p.finished,
       busy =
         this.arrest.locked || !!b.action ||
@@ -795,7 +820,7 @@ export class StreetSimulation {
       if (vault)
         list.push(a('vault', 'VAULT', true, !b.grounded ? 'Land first' : ''));
     }
-    list.push(...this.access.actions().map(action=>({...action,enabled:!reason,disabledReason:reason})));
+    if(!this.lanaSki?.current)list.push(...this.access.actions().map(action=>({...action,enabled:!reason,disabledReason:reason})));
     const focus = this.focus();
     if (focus)
       list.push({
@@ -824,6 +849,8 @@ export class StreetSimulation {
     if(id==='surrender')return this.arrest.surrender();
     if (descriptor.kind === 'economy') return this.economy.execute(descriptor);
     if (descriptor.kind?.startsWith('access-')) return this.access.execute(descriptor);
+    if (descriptor.kind === 'lana-ski-board') return this.lanaSki?.board(descriptor.targetId)??false;
+    if (descriptor.kind === 'lana-ski-exit') return this.lanaSki?.exit()??false;
     if (descriptor.kind === 'aircraft') return this.flight.board(descriptor.targetId);
     if (descriptor.kind === 'air-exit') return this.flight.exit();
     if (id === 'jump') {

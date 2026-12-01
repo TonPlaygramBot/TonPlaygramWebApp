@@ -1,6 +1,7 @@
 import {URBAN_DATUM_BOUNDS} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type {LanaCraft} from './street-career/lanaJetSki.mjs';
 import {LanaWatercraft} from './LanaWatercraft';
 import {LANA_SOLO_WATER_LEVEL} from './lanaWatercraftLayout.mjs';
 import {WORLD} from './shared/world.mjs';
@@ -24,6 +25,9 @@ export class LandscapeVisuals {
   readonly lakes: MappedLakes;
   private dead = false;
   private readonly watercraft?:LanaWatercraft;
+  setLanaRider(craft:LanaCraft|null,time:number){
+    if(this.watercraft){this.watercraft.active=craft;this.watercraft.riderTime=time;}
+  }
   private time = {value:0};
   private water: T.MeshPhysicalMaterial;
   constructor(loadTextures = true, blocked?: (x:number,z:number,pad:number)=>boolean) {

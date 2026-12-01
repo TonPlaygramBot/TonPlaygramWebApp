@@ -1,3 +1,4 @@
+import {LANA_SKI_Y,type LanaCraft} from './lanaJetSki.mjs';
 import {pocketWeapon,isPocketWeapon} from '../PocketWeapons';
 import { weaponPose, weaponAnchors, weaponHandFrame } from './weaponPose.mjs';
 import * as T from 'three';
@@ -315,7 +316,8 @@ export class FirstPersonBody {
     time: number,
     dt: number,
     car?: Car,
-    firstPerson = true
+    firstPerson = true,
+    craft?:LanaCraft
   ) {
     this.bind(actor, firstPerson);
     // Resuming a backgrounded tab should not fast-forward a stride or a blend.
@@ -419,7 +421,7 @@ export class FirstPersonBody {
     }
     // This is only a visual blend; the fixed-step body still owns takeoff,
     // trajectory and landing. Ease into the tuck and out to the sampled stride.
-    const airborne = !car && !seated && !down && !b.grounded;
+    const airborne = !craft && !car && !seated && !down && !b.grounded;
     this.airBlend = T.MathUtils.damp(this.airBlend, Number(airborne), airborne ? 28 : 14, dt);
     this.ascentBlend = T.MathUtils.damp(this.ascentBlend, Number(airborne && b.vy > 0), 16, dt);
     if (!car && !seated && !down && this.airBlend > .002) {
@@ -447,6 +449,12 @@ export class FirstPersonBody {
       }).catch(()=>{/* The existing procedural jump remains available. */});
     }
     this.turiJump?.update(useAuthoredJump,b.grounded,b.vy,dt);
+    if(craft){
+      set('leftupleg',-.83,0,.22);set('rightupleg',-.83,0,-.22);
+      set('leftleg',1.2);set('rightleg',1.2);
+      set('spine',-.17);set('spine1',-.09);
+      this.weapon.visible=false;
+    }
     const a = b.action,
       phase = a ? T.MathUtils.clamp((time - a.start) / a.duration, 0, 1) : 0,
       swing = Math.sin(Math.PI * phase);
@@ -578,6 +586,21 @@ export class FirstPersonBody {
       left = local(-.26,-.55,.06);
       if(a?.kind==='punch')r=local(.12,-.2,.3+.42*swing);
     }
+    if(craft){
+      // Position the actual rig pelvis on the shared GLB's saddle. Source
+      // anchors come from the hull/seat/grip POSITION accessors, not guessed hand heights.
+      const bob=Math.sin(time*1.12+craft.dock.index*2.1)*.055;
+      const mount=(lateral:number,height:number,ahead:number)=>new T.Vector3(craft.x,LANA_SKI_Y+bob+height,craft.z)
+        .addScaledVector(right,lateral).addScaledVector(new T.Vector3(forward.x,0,forward.z),ahead);
+      const seat=mount(0,.565,-.39);
+      root.position.copy(seat);root.lookAt(seat.clone().add(new T.Vector3(forward.x,0,forward.z)));
+      root.rotateZ(craft.roll*.76);
+      if(hips){root.updateWorldMatrix(true,true);root.position.sub(hips.getWorldPosition(new T.Vector3()).sub(seat));}
+      armPose(root,this.bones,'left',mount(-.42,.185,-.29),true);
+      armPose(root,this.bones,'right',mount(.42,.185,-.29),true);
+      left=mount(-.35,.764,.402);
+      r=mount(.35,.764,.402);
+    }
     const configForGrip=WEAPON_BY_ID.get(p.weapon);
     if (!authoredArms) for(const side of ['left','right'] as const){
       const target=side==='left'?left:r;
@@ -589,6 +612,8 @@ export class FirstPersonBody {
         const normalPoint=carPoint(car,{x:inward.x,y:inward.y,z:inward.z});
         const normal=new T.Vector3(normalPoint.x-origin.x,normalPoint.y-origin.y,normalPoint.z-origin.z);
         solved=solveHumanoidGrip(root,this.bones,side,target,along,normal,.9);
+      }else if(craft){
+        solved=solveHumanoidGrip(root,this.bones,side,target,new T.Vector3(forward.x,0,forward.z),new T.Vector3(side==='left'?1:-1,0,0).applyAxisAngle(new T.Vector3(0,1,0),b.yaw),.75);
       }else if(armed&&!(reload&&side==='left')&&!(configForGrip?.category==='melee'&&side==='left')){
         const frame=weaponHandFrame(p.weapon,side);
         const along=new T.Vector3(frame.along.x,frame.along.y,frame.along.z).normalize().applyQuaternion(weaponRotation);

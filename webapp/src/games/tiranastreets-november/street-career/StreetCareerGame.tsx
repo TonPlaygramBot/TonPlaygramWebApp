@@ -207,6 +207,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
       runtime.current?.input.pointerUp(e.pointerId)
   });
   const marketTask=runtime.current?.simulation.marketDeliveryTask();
+  const skiTask=runtime.current?.simulation.lanaSkiMapTask();
   const context = view?.actions.find(a=>a.id==='interact'&&a.visible);
   const primary = view?.actions.find(
     (a) => a.id === 'fire' || a.id === 'punch'
@@ -236,6 +237,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     flying = !!p?.aircraftId,
     aircraft = flying ? (p?.aircraftId === view?.state.jet?.id ? view?.state.jet : view?.state.helicopters?.find(a=>a.id===p?.aircraftId)) : undefined,
     driving = !!p?.carId,
+    riding = !!runtime.current?.simulation.lanaSki?.current,
     mission = campaign.chapters.find((m) => m.id === view?.state.missionId),
     target = operationTarget(mission, runtime.current?.simulation.job.director, view?.state.objectiveRemaining ?? mission?.enemies ?? 0) || mission?.stops[p?.index || 0];
   const objective = view && firstShiftPrompt({
@@ -361,12 +363,12 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
               {view.body.notice || view.actions.find(a => a.id === 'interact')?.disabledReason}
             </p>}
           </div>
-          {driving && <output className="tsc-speedometer" aria-label="Vehicle speed"><strong>{Math.round(Math.abs(p.speed)*3.6)}</strong><span>km/h</span><small>{p.speed<-.5?'R':Math.abs(p.speed)<.5?'N':'D'}</small></output>}
+          {(driving||riding) && <output className="tsc-speedometer" aria-label="Vehicle speed"><strong>{Math.round(Math.abs(p.speed)*3.6)}</strong><span>km/h</span><small>{p.speed<-.5?'R':Math.abs(p.speed)<.5?'N':'D'}</small></output>}
           <nav className="tsc-tools" aria-label="Camera controls">
-            <button aria-label={flying?'Change aircraft camera view':driving?'Change driving camera view':'Change walking camera view'} onClick={()=>runtime.current?.cycleCamera()}>
+            {!riding&&<button aria-label={flying?'Change aircraft camera view':driving?'Change driving camera view':'Change walking camera view'} onClick={()=>runtime.current?.cycleCamera()}>
               CAMERA · {(flying?runtime.current?.simulation.flight.view||'pilot':driving?view.settings.drivingView:view.settings.walkingView).toUpperCase()}
-            </button>
-            {!storyPreview&&!driving&&!flying&&!mission&&!view.paused&&view.ready&&!failure&&
+            </button>}
+            {!storyPreview&&!driving&&!flying&&!riding&&!mission&&!view.paused&&view.ready&&!failure&&
               <button className="tsc-survey-preview" disabled={surveyStatus==='Loading drone'} onClick={async()=>{
                 setSurveyStatus('Loading drone');
                 const played=await runtime.current?.renderer.showCivicDrone();
@@ -377,8 +379,8 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           {flying&&aircraft&&runtime.current&&<FlightInstruments aircraft={aircraft} lock={runtime.current.simulation.flight.lock}/>}
           {driving && <RadioControls radio={view.radio} onAction={action=>runtime.current?.radioAction(action)}
             onVolume={value=>runtime.current?.setRadioVolume(value)}/>}
-          {!driving&&!flying&&<AccessEquipmentControls actions={view.actions} onAction={id=>{runtime.current?.action(id);}}/>}
-          {!driving && !flying && <WeaponSwitcher
+          {!driving&&!flying&&!riding&&<AccessEquipmentControls actions={view.actions} onAction={id=>{runtime.current?.action(id);}}/>}
+          {!driving && !flying && !riding && <WeaponSwitcher
             selected={p.weapon || ''}
             disabled={p.health <= 0 || p.finished || p.failed || !!p.arrest && p.arrest.phase!=='pursuit'}
             weapons={[{id:'',label:'No weapon',icon:'✋'},...Object.entries(p.inventory).flatMap(([id, ammo]) => {
@@ -389,23 +391,23 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
             onSelect={id => runtime.current?.action(`equip:${id}`) ?? false}
           />}
           <MovementStick className="tsc-stick"
-            label={flying ? 'Aircraft steering and throttle' : driving ? 'Steer left or right' : 'Movement joystick'}
+            label={riding ? 'Drejto jet ski: përpara ose mbrapa me levën' : flying ? 'Aircraft steering and throttle' : driving ? 'Steer left or right' : 'Movement joystick'}
             disabled={view.paused || !view.ready || !!failure}
             deadzone={view.settings.joystickDeadzone}
             claim={(id,x,y)=>runtime.current?.input.pointerDown(id,'move',x,y) ?? false}
             release={id=>runtime.current?.input.pointerUp(id)}
             move={(x,y)=>{if(runtime.current){runtime.current.input.touch.x=x;runtime.current.input.touch.y=y;}}}>
-            {!driving && !flying && <button className="ts-joystick-sprint" aria-label="Toggle sprint" aria-pressed={view.body.sprint}
+            {!driving && !flying && !riding && <button className="ts-joystick-sprint" aria-label="Toggle sprint" aria-pressed={view.body.sprint}
               {...touchAction(()=>{runtime.current?.action('sprint');})}>SPRINT {view.body.sprint?'ON':'OFF'}</button>}
             {flying&&<small className="tsc-flight-stick-hint">STEER · {aircraft?.kind==='jet'?'THROTTLE':'FORWARD / BACK'}</small>}
           </MovementStick>
-          {view.body.aim && !view.body.action && view.body.wall>=.8 && !driving && !flying && equipmentZoom(p)>1 ? <OpticalSight zoom={equipmentZoom(p)}/> : <div
+          {!riding&&(view.body.aim && !view.body.action && view.body.wall>=.8 && !driving && !flying && equipmentZoom(p)>1 ? <OpticalSight zoom={equipmentZoom(p)}/> : <div
             className={'tsc-reticle' + (view.body.aim ? ' is-aim' : '')}
             aria-label="Aim reticle"
           >
             <i />
             <i />
-          </div>}
+          </div>)}
           {p.arrest && p.arrest.phase!=='pursuit' && <div className={'tsc-custody tsc-custody-'+p.arrest.phase} role="status">
             <strong>{view.body.notice}</strong><span>{p.arrest.phase==='spray'?'Mund të lëvizësh ose të përdorësh grushtin dhe shkelmin':p.arrest.destination?.name??'Rajoni i zonës'}</span>
             <progress aria-label="Arrest sequence" max="5" value={['spray','down','backup','escort','transport'].indexOf(p.arrest.phase)+1}/>
@@ -413,8 +415,8 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           {p.arrest?.phase==='pursuit' && p.arrest.reason==='unarmed' && !driving && !flying
             ? <div className="tsc-context-action">{actionButton('surrender','context')}</div>
             : context && <div className="tsc-context-action">{actionButton('interact','context')}</div>}
-          <div className="tsc-actions" aria-label={driving?'Driving pedals':flying?'Flight controls':'Combat and movement controls'}>
-            {flying ? (
+          <div className="tsc-actions" aria-label={riding?'Kontrollet e jet ski':driving?'Driving pedals':flying?'Flight controls':'Combat and movement controls'}>
+            {riding ? <button className="tsc-slot-jump" {...pointer('brake')}>FRENO</button> : flying ? (
               aircraft&&runtime.current&&<FlightControls aircraft={aircraft} lock={runtime.current.simulation.flight.lock}
                 held={pointer} onAssist={action=>runtime.current?.simulation.flight.assist(action)}
                 onLock={()=>runtime.current?.action('flight-lock')}/>
@@ -750,7 +752,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                     task={mission
                       ? {name:objective.title,detail:objective.detail,point:target}
                       : storyPreview ? undefined : runtime.current?.simulation.civicWalkTask()}
-                    extraTasks={!mission&&!storyPreview&&marketTask?[marketTask]:undefined}
+                    extraTasks={!mission&&!storyPreview?[marketTask,skiTask].filter((v):v is NonNullable<typeof v>=>!!v):undefined}
                   />
                 )}
                 {!view.storageOK && (

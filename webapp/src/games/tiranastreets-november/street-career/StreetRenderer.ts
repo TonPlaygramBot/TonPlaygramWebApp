@@ -1,3 +1,4 @@
+import {LANA_SKI_Y} from './lanaJetSki.mjs';
 import { GameplayFrameStats } from './gameplayFrameStats.mjs';
 import {AliDemiPitchLayer} from './AliDemiPitchLayer';
 import {WORLD} from '../shared/world.mjs';
@@ -139,6 +140,12 @@ export class StreetRenderer extends CityRenderer {
     const p = state.players[id],
       car = state.cars.find((c) => c.id === p.carId);
     if(p.aircraftId){actor.group.visible=false;this.bodyRig.weapon.visible=false;return true;}
+    const craft=sim.lanaSki?.current;
+    this.landscape.setLanaRider(craft??null,state.elapsed);
+    if(craft){
+      this.bodyRig.update(actor,{...p,weapon:''},{...sim.body,yaw:craft.heading,pitch:0},state.elapsed,dt,undefined,false,craft);
+      return true;
+    }
     this.bodyRig.update(actor, p, sim.body, state.elapsed, dt, car, car ? this.vehicleView === 'cockpit' : this.eyeView || this.cameraInsidePlayer);
     return true;
   }
@@ -151,9 +158,18 @@ export class StreetRenderer extends CityRenderer {
     this.camera.up.set(0,1,0);
     const previousNear = this.camera.near;
     this.camera.near=car&&this.vehicleView==='cockpit'?.035:.15;
-    const aircraft=sim.flight.current;
+    const aircraft=sim.flight.current,craft=sim.lanaSki?.current;
     this.airMobility.pilotAircraftId=aircraft&&sim.flight.view==='pilot'?aircraft.id:null;
-    if(aircraft){
+    if(craft){
+      this.flightHeading=undefined;this.flightId=undefined;
+      this.yaw=craft.heading;
+      this.followCamera.update(this.camera,{
+        key:'lana-ski',anchor:{x:craft.x,y:LANA_SKI_Y+1.65,z:craft.z},
+        yaw:craft.heading,pitch:-.24,lookPitch:-.12,distance:6.8,dt,
+        cast:(origin,direction,length)=>sim.world.cast(origin,direction,length,[]).distance,
+        ground:groundHeight
+      });
+    } else if(aircraft){
       this.followCamera.reset();
       if(this.flightId!==aircraft.id){this.yaw=aircraft.heading;this.pitch=0;}
       else if(this.flightHeading!==undefined)this.yaw+=angleDifference(aircraft.heading,this.flightHeading);
@@ -217,7 +233,7 @@ export class StreetRenderer extends CityRenderer {
         }
       }
     }
-    if(!car&&!aircraft)this.bodyRig.setEyeView(this.eyeView||this.cameraInsidePlayer);
+    if(!car&&!aircraft&&!craft)this.bodyRig.setEyeView(this.eyeView||this.cameraInsidePlayer);
     const d = car?driverDirection(car,this.yaw,this.pitch):direction3(this.yaw, this.pitch);
     if(car&&this.vehicleView==='cockpit'){const up=driverUp(car);this.camera.up.set(up.x,up.y,up.z);}
     if(car&&this.vehicleView==='cockpit')this.camera.lookAt(
