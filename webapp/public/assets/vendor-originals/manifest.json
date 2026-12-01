@@ -360,6 +360,398 @@
       "size": 448204,
       "required": true,
       "provenance": "Poly Haven https://polyhaven.com/a/wood_peeling_paint_weathered (CC0); original 512px PNG retrieved and reviewed 2026-12-01"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/abandoned_hall_01.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/abandoned_hall_01-512.png",
+      "sha256": "03091fbe30528ce04bda755abbf863d9779b262db72e066354546ba697b3c738",
+      "size": 222682,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/autumn_park.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/autumn_park-512.png",
+      "sha256": "3d5a3d1ada3972681f72ada3fd5326ad4c30833f448926794e58bc9e82f8fc12",
+      "size": 266333,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/chinese_tea_table.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/chinese_tea_table-512.png",
+      "sha256": "05d5d3b3a79a95e93ca8e871440e9a1c26f4fcccddf3182bf16a92d8c9cf35a3",
+      "size": 169069,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/church_meeting_room.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/church_meeting_room-512.png",
+      "sha256": "21474046c7aab9c0df091ff4ce0406941844d77e768b85ee295c6e55db48a724",
+      "size": 356292,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/cinema_lobby.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/cinema_lobby-512.png",
+      "sha256": "4c4aff3c6644f1f0c3f6ae15809d63840781afc5a6d0a3e185dec9f9c3179b8b",
+      "size": 280716,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/coffee_table_round_01.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/coffee_table_round_01-512.png",
+      "sha256": "d39f8d3ec41091690eb48784c05c65b397ff32e097fa69b37182f0d3e86e8759",
+      "size": 143809,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/country_club.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/country_club-512.png",
+      "sha256": "4b2d16ce83c9d4796b8a6659ce6f5fc73f5095463bc4787a9af12d31badb21fa",
+      "size": 367622,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/countrytrax_midday.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/countrytrax_midday-512.png",
+      "sha256": "f10cbc3d12bec1307fcf58b6347d67300b4cbb7ffd0ca4c4d44ca90ce13f4d52",
+      "size": 293112,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/crossfit_gym.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/crossfit_gym-512.png",
+      "sha256": "defb2627c871f14d2e9dcbf556e49e11b621dad8dc2418de496d724586e531ef",
+      "size": 352222,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/dancing_hall.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/dancing_hall-512.png",
+      "sha256": "b08e0e022814c5c1fa0e59d17785c500e8d29538078513d4299127442d1c4b61",
+      "size": 335646,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/dark_wood.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/dark_wood-512.png",
+      "sha256": "1c0350259ae35530bd76d8d53e38d564afcfea4dbd71637e76258b315cbf9114",
+      "size": 326209,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/dining_chair_02.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/dining_chair_02-512.png",
+      "sha256": "3c9c5d7ec73bc65e578a68a8a60b2c21341f5db37d6771af220f41c17cbb6eee",
+      "size": 120193,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/gallinera_chair.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/gallinera_chair-512.png",
+      "sha256": "5cd331d771152173b0777fa68361f4a192fa714e975ec659dc8def21c5f2b066",
+      "size": 191230,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/gothic_coffee_table.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/gothic_coffee_table-512.png",
+      "sha256": "3bc6ea3e148ac435d262ae4484ff2098beb3fbe68f3f83935ce71bd4b44e74b2",
+      "size": 164671,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/medieval_cafe.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/medieval_cafe-512.png",
+      "sha256": "f7a2badb142f4ed53d7c9d630771da86423b25be34101c4ae09bb1e19775d79e",
+      "size": 342989,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/mid_century_lounge_chair.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/mid_century_lounge_chair-512.png",
+      "sha256": "1429fbad01ab30d8de64caa945a5c4f172ae0f11a4aae2f93fd0ea67ec5c19f1",
+      "size": 276475,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/modern_arm_chair_01.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/modern_arm_chair_01-512.png",
+      "sha256": "ddc3a1a8a47ed4076f202b917070e4f3229bed2736d7f6820ea59653c941bdb8",
+      "size": 198488,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/modern_coffee_table_01.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/modern_coffee_table_01-512.png",
+      "sha256": "8e32e716d4ed1fa7766ce8ca8bf7823a729eba93b3895042826d52915714036d",
+      "size": 128612,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/modern_coffee_table_02.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/modern_coffee_table_02-512.png",
+      "sha256": "962e1cc5ca96591b0a9920848a28f34acc3f2eda77d8b69d81b204edf2c7406f",
+      "size": 213410,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/music_hall_02.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/music_hall_02-512.png",
+      "sha256": "3c0788054dee9663e32ed783c7b44d0d3da46a91b4bbcefa4ef97d7e8afd71c6",
+      "size": 270552,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/neon_photostudio.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/neon_photostudio-512.png",
+      "sha256": "cac2742943a990e32d0887ad6f8895d165785f4945aa81c5e1e1905ee6fc15e7",
+      "size": 298715,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/newman_lobby.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/newman_lobby-512.png",
+      "sha256": "ba193f8b5b701e384b731199a7358eb98ee8c216df289a9185a71feeebba02fa",
+      "size": 330960,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/oak_veneer_01.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/oak_veneer_01-512.png",
+      "sha256": "8dd35dbb58bf204181d8399e632cd32b83d93b2741f8e1a17bb257f7fe8baace",
+      "size": 326747,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/old_hall.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/old_hall-512.png",
+      "sha256": "2695f75152343098514c3a76fa8c8c78f6f8401641abbd311a9923615b7a31b3",
+      "size": 296478,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/painted_wooden_chair_01.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/painted_wooden_chair_01-512.png",
+      "sha256": "a6928d4b44959b7dba9817e9158dfdb5d407e903b0aea97dd297e5b8af9016f7",
+      "size": 104313,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/piazza_san_marco.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/piazza_san_marco-512.png",
+      "sha256": "ad45f8cbb088ccd42904eec686c4075093845c32d0833c1f59a3675cc9a4091c",
+      "size": 245053,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/plastic_monobloc_chair_01.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/plastic_monobloc_chair_01-512.png",
+      "sha256": "c8b77b1cf2bb527933ac40ad332f586136f0f1a75b58a299d616f51a1e0e0b14",
+      "size": 153937,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/poly_haven_studio.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/poly_haven_studio-512.png",
+      "sha256": "42e6fad2279e1718e84d73dd4be7844619228cd30e4387d9ac7ce24269d356f5",
+      "size": 332690,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/rooitou_park.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/rooitou_park-512.png",
+      "sha256": "ac3c9b0087160fa935ad20ffef7368c09405adacf0b3703a4fdc8151a250ab1c",
+      "size": 256239,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/rosewood_veneer1.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/rosewood_veneer1-512.png",
+      "sha256": "6b44f8f2ac271efb2c084684e351f4b98b53343f5d92f9289782efb1055c82b9",
+      "size": 382448,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/rostock_arches.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/rostock_arches-512.png",
+      "sha256": "10cebcfbb7f682157b678331dfb40839b3324057729ab2068dc9f47097ad297d",
+      "size": 300492,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/rotes_rathaus.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/rotes_rathaus-512.png",
+      "sha256": "260309cec91bde4c5fe9862cac23bf22d36ba3c48684454578ba4b392633edb9",
+      "size": 257966,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/round_wooden_table_02.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/round_wooden_table_02-512.png",
+      "sha256": "93dd4555dc80bb645ed392443f820e18d1834ac21f4a94dd76ff928136cb794d",
+      "size": 188524,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/side_table_tall_01.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/side_table_tall_01-512.png",
+      "sha256": "5c36e51caeb55554381fb1cf68ddb862f7d5c67ce6b9bd12a271d74f1c375e6b",
+      "size": 99038,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/squash_court.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/squash_court-512.png",
+      "sha256": "6723da7a8c4a236a08e19d5db6daffccc01ecdef0714fda42a3de6bad7868e9a",
+      "size": 298319,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/st_peters_square_night.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/st_peters_square_night-512.png",
+      "sha256": "9bfd68cb7b17c916c854fdaf3e770adb0d4fb0988fed8860c1d7c29cbfcf7f10",
+      "size": 333219,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/suburban_garden.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/suburban_garden-512.png",
+      "sha256": "75157487e575755f07729c1dc63dda270963152c1d9288084712cc7d58d2f882",
+      "size": 312232,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/vestibule.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/vestibule-512.png",
+      "sha256": "cc4b2b78506d442c22cdbf0289ec0056a62d65089eb3ad6704a7494d0fb077d0",
+      "size": 346241,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/vignaioli_night.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/vignaioli_night-512.png",
+      "sha256": "c6da3a1ec1d47116dfdc9ec5698f5c6c1fb4298b1440bc931e4c8a9be3c46b59",
+      "size": 277365,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/warm_bar.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/warm_bar-512.png",
+      "sha256": "c6434d9a864a326cd540262793b22303a6dd21bdde8c2e02bca082ff18a1a833",
+      "size": 362525,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/wheelchair_01.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/wheelchair_01-512.png",
+      "sha256": "f91b2a742aba27e987179b532466fa76e536411d074f40d4893481b0185483fb",
+      "size": 236889,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/winter_evening.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/winter_evening-512.png",
+      "sha256": "b40b3071a6a9109e91f8b6279bd511d7c87755fdc1f76dc59f6269e42993efdb",
+      "size": 240364,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/wood_table_001.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/wood_table_001-512.png",
+      "sha256": "b7a1bf6ef6325f3009d7ff478eb05c2572644aef76c15b5315faa7679401eef6",
+      "size": 366362,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/zwinger_night.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/zwinger_night-512.png",
+      "sha256": "a04b68ef39cc5ca2c45d5034b0a99d221be663f01883360bc51e6e0af57cd216",
+      "size": 224427,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/ArmChair_01.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/ArmChair_01-512.png",
+      "sha256": "34209094f12137e7203ead85961e3556b8b19863359354f8f5fbf1db3147dfe9",
+      "size": 242829,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/BarberShopChair_01.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/BarberShopChair_01-512.png",
+      "sha256": "9ce5aa198980fdf8066e53cfa6691ea7d16a6f18d8918f293b3d7cf48458c845",
+      "size": 219317,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/CoffeeTable_01.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/CoffeeTable_01-512.png",
+      "sha256": "c86aa294347103f6095515bfba48a8d0ce19890ba4437e5e83d9ee83fb18aba1",
+      "size": 186122,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/GreenChair_01.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/GreenChair_01-512.png",
+      "sha256": "524465f5fa6b83e3ada32609984b914e5947576f3b5206e518c41143cf22c177",
+      "size": 175340,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
+    },
+    {
+      "sourceUrl": "https://cdn.polyhaven.com/asset_img/thumbs/SchoolChair_01.png?width=512&height=512",
+      "url": "/assets/vendor-originals/polyhaven/SchoolChair_01-512.png",
+      "sha256": "e8ed68270e61e6e493764299e1a21b1a635887f0eadbf06aec7667b66eb25565",
+      "size": 146708,
+      "required": true,
+      "provenance": "Poly Haven official CDN 512px PNG, decoded and checked 2026-12-01; https://polyhaven.com/license (CC0)"
     }
   ]
 }
