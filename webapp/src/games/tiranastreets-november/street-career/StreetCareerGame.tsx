@@ -1,3 +1,4 @@
+import {CustodyReleaseCutscene} from './CustodyReleaseCutscene';
 import {equipmentZoom,armorCapacity} from '../shared/equipment.mjs';
 import {operationTarget} from './operationRoute.mjs';
 import {RadioControls} from '../radio/RadioControls';
@@ -776,6 +777,8 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           <button onClick={onExit}>RETURN TO LOBBY</button>
         </dialog>
       )}
+      {view?.custodyRelease&&<CustodyReleaseCutscene key={view.custodyRelease.id} {...view.custodyRelease}
+        volume={view.settings.volume} onFinish={id=>runtime.current?.finishCustodyRelease(id)}/>}
     </main>
   );
 }
