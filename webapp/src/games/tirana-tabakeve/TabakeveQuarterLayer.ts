@@ -5,6 +5,7 @@ import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {QUARTER} from './quarterData.mjs';
 import {petroNiniFrontages} from './petroNiniFrontages.mjs';
 import {petroMarketRow,type MarketBay} from './petroMarketRow.mjs';
+import {todiSparFrontages} from './todiSparFrontages.mjs';
 import {petroTodiBlockFacades,petroTodiBlockParts} from './petroTodiBlocks.mjs';
 import {NEIGHBOURHOOD} from '../tirana-neighbourhood/data.mjs';
 import {BRIDGE,BRIDGE_CURB,bridgeDeckHeight,bridgeDeckSections,quarterFacadeParts} from './quarterCore.mjs';
@@ -18,9 +19,10 @@ const TREATMENT_IDS=new Set(PETRO_TODI.map(b=>b.id));
 export class TabakeveQuarterLayer {
  readonly group=new T.Group();
  readonly bridge=new T.Group();
+ readonly ownsTodiSpar:boolean;
  private masonry?: ReturnType<typeof mountTabakeveMasonry>;
  private batches=new Map<string,T.InstancedMesh>();
- private signs=new T.Group();private materials:T.Material[]=[];private textures:T.Texture[]=[];
+ private signs=new T.Group();private todiSigns=new T.Group();private materials:T.Material[]=[];private textures:T.Texture[]=[];
  private near=nearbyIndex(QUARTER.buildings);
  private cache=new Map<string,ReturnType<typeof quarterFacadeParts>>();
  private last=-Infinity;private dead=false;private disposed=false;
@@ -41,8 +43,10 @@ export class TabakeveQuarterLayer {
   if(!(primary&&reviewed.length===6&&this.buildMarketRow(reviewed))){
    if(frontages)this.buildPetroFrontages(frontages);else this.buildSigns();
   }
-  this.group.add(this.bridge,this.signs);
-  for(const sign of this.signs.children){
+  const todi=todiSparFrontages(NEIGHBOURHOOD);
+  this.ownsTodiSpar=this.buildMarketRow(todi,this.todiSigns)&&todi.some(b=>b.style==='spar');
+  this.group.add(this.bridge,this.signs,this.todiSigns);
+  for(const sign of [...this.signs.children,...this.todiSigns.children]){
    const p=sign.position;
    if(this.blocked?.(p.x,p.z,Math.max(4,Number(sign.userData.width)||0)))sign.visible=false;
   }
@@ -50,7 +54,8 @@ export class TabakeveQuarterLayer {
    this.shutterCassettes=createQuarterCassetteSample();this.group.add(this.shutterCassettes.group);
   }
  }
- private buildMarketRow(bays:MarketBay[]){
+ private buildMarketRow(bays:(MarketBay&{style?:string;furniture?:boolean})[],target=this.signs){
+  if(!bays.length)return false;
   const canvas=document.createElement('canvas');canvas.width=512;canvas.height=512;
   const ctx=canvas.getContext('2d');if(!ctx)return false;
   const hex=(value:number)=>'#'+value.toString(16).padStart(6,'0');
@@ -82,7 +87,21 @@ export class TabakeveQuarterLayer {
    }
    for(const x of [-width/2+.04,-width/6,width/6,width/2-.04])
     box(x,base+glazing/2,.088,.08,glazing,.08,0xb5a894);
-   if(base>.5){
+   if(bay.style==='spar'){
+    for(let step=0;step<4;step++){
+     const ht=.105*(step+1);
+     box(.15,ht/2,.88-step*.2,width*.78,ht,.21,step%2?0xc7b398:0xe4d1b3);
+    }
+    box(0,top+.12,.13,width+.1,.09,.27,0xcb4a46);
+    // Local blue-glazed shopfront bay under the retained apartment facade.
+    for(let row=0;row<4;row++){
+     const yy=top+.5+row*.68;
+     for(let col=0;col<4;col++)box((col-1.5)*width/4,yy,.205,width/4-.035,.655,.067,
+      (row+col)%3===0?0x476780:0x345371);
+     box(0,yy-.337,.24,width,.035,.045,0xb1b6b2);
+    }
+    for(let col=0;col<=4;col++)box((col-2)*width/4,top+1.51,.242,.042,2.76,.047,0xb1b6b2);
+   }else if(!bay.style&&base>.5){
     // Compact visual treads only: don't turn the public pavement into a collision obstacle.
     const bottom=base>1?.58:.10,count=base>1?5:4;
     for(let step=0;step<count;step++){
@@ -94,9 +113,27 @@ export class TabakeveQuarterLayer {
     if(base>1){
      for(const x of [-width*.49,-width*.03])box(x,.43,.43,.085,.86,.87,0xa4a298);
     }
-   }else{
+   }else if(!bay.style){
     box(0,base+.035,.14,width,.07,.20,0x959084);
     for(const x of [-width/2+.055,width/2-.055])box(x,base+height*.49,.19,.11,height*.98,.38,0xb5a894);
+   }
+   if(bay.style==='electric'){
+    box(0,2.55,.21,width,.09,.43,0x253f65);
+    for(const [j,color] of [0x344786,0x497a9a,0x326e4d,0xbc7135].entries()){
+     const coil=new T.TorusGeometry(.16,.036,4,10).rotateX(-Math.PI/2+.14);
+     parts.push(paint(coil.translate((j-1.5)*.37,.17-bay.y,.34+(j%2)*.13),color));
+    }
+   }
+   if(bay.furniture){
+    // Compact bistro set with chairs parallel to the wall, not in the walking line.
+    box(0,.72,.82,.52,.06,.5,0x99785a);
+    box(0,.365,.82,.06,.70,.06,0x3e3e37);
+    box(0,.035,.82,.32,.05,.32,0x47463f);
+    for(const side of [-1,1]){
+     box(side*.57,.45,.82,.35,.05,.38,0x8d6b4d);
+     box(side*.73,.69,.82,.035,.41,.38,0x8d6b4d);
+     for(const x of [-.13,.13])for(const z of [.69,.95])box(side*.57+x,.22,z,.03,.43,.03,0x44433d);
+    }
    }
    const y=i*80;
    ctx.fillStyle=hex(bay.fascia);ctx.fillRect(0,y,512,80);
@@ -105,14 +142,14 @@ export class TabakeveQuarterLayer {
    const lowShared=bay.name==='BYREKTORE'||bay.name==='SWISS ECO CLEANING';
    const labelWidth=lowShared?width*.62:width-.09;
    const labelX=lowShared?width*.17:0;
-   const labelY=top-(base>.5?.43:.17);
+   const labelY=top-(!bay.style&&base>.5?.43:.17);
    const geo=new T.PlaneGeometry(labelWidth,.30),uv=geo.getAttribute('uv');
    for(let j=0;j<uv.count;j++)uv.setY(j,1-(y+78-76*uv.getY(j))/512);
    const board=new T.Mesh(geo,signMaterial);
    board.position.set(labelX,labelY-bay.y,.157);
    box(labelX,labelY,.10,labelWidth+.06,.35,.085,bay.fascia);
    const trim=mergeGeometries(parts)!;parts.forEach(g=>g.dispose());
-   group.add(new T.Mesh(trim,structureMaterial),board);this.signs.add(group);
+   group.add(new T.Mesh(trim,structureMaterial),board);target.add(group);
   });
   texture.needsUpdate=true;
   return true;
@@ -261,6 +298,7 @@ export class TabakeveQuarterLayer {
   // Single shared owner; never request the photo when the track excludes the bridge.
   if(this.bridge.visible&&!this.masonry)this.masonry=mountTabakeveMasonry(this.bridge);
   this.signs.visible=Math.hypot(viewer.x-936,viewer.z-237)<(battery?140:320);
+  this.todiSigns.visible=Math.hypot(viewer.x-1197,viewer.z-211)<(battery?140:320);
   const nearby=this.near(viewer,battery?90:170,battery?14:36),parts=[];
   for(const b of nearby){if(TREATMENT_IDS.has(b.id))continue;if(!this.cache.has(b.id))this.cache.set(b.id,quarterFacadeParts(b));parts.push(...this.cache.get(b.id)!);}
   for(const b of PETRO_TODI)if(Math.hypot(viewer.x-b.x,viewer.z-b.z)<(battery?100:180))parts.push(...b.parts.filter(p=>!this.blocked?.(p.x,p.z,Math.max(2,p.w/2))));

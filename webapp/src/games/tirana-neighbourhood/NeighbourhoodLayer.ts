@@ -29,12 +29,12 @@ export class NeighbourhoodLayer {
  private pending=new Set<string>();
  private geometries=new Set<T.BufferGeometry>();private materials=new Set<T.Material>();private textures=new Map<string,T.Texture>();
  private last=-Infinity;private dead=false;private disposed=false;private dummy=new T.Object3D();
- constructor(options:StreetDetailOptions & {photoFacades?: boolean}={}){
+ constructor(options:StreetDetailOptions & {photoFacades?: boolean;todiSparOwned?: boolean}={}){
   this.parkFurniture=new ParkFurniture(options);
   this.mapped=new MappedNeighbourhood(true, options.photoFacades);
   this.group.name='Tirana:Blender-neighbourhood';this.group.userData.assetErrors=[];
   const blocked=options.track?ribbonExclusion(options.track):null;
-  const sites=NEIGHBOURHOOD.storefronts.map(withVerifiedNeighbourhoodStorefront).filter(s=>!blocked||!blocked(s.x,s.z,Math.max(4,s.width)));
+  const sites=NEIGHBOURHOOD.storefronts.filter(s=>!options.todiSparOwned||s.id!=='node/6824084783').map(withVerifiedNeighbourhoodStorefront).filter(s=>!blocked||!blocked(s.x,s.z,Math.max(4,s.width)));
   this.near=nearbyIndex(sites);
   this.labels=new StreetLifeLayer({storefronts:sites,stops:[],fuel:[],advertising:[]},options,true);
   this.group.add(this.mapped.group,this.labels.group,this.parkFurniture.group);

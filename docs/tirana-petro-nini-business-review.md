@@ -34,3 +34,24 @@ no third-party images, building heights, navigation, or collision changed. The
 shallow details do not create a playable underground shop. The other businesses
 are not silently transferred onto this shell: hold Optika Lindi and Tobacco for
 more precise bay verification; KMY, Vjosa, Lamçe and existing map anchors unchanged.
+
+## Draft: storefronts at the SPAR end of Todi Shkurti
+July 2026 Street View panorama `-eOGb7ScSXKLXOiilOV5lg` at no. 6 shows
+SPAR's red fascia, raised beige stair and blue upper glazing, nearby coils and
+a blue canopy at an equipment shop, plus two Pizza Romea signs and the vertical
+Energy Gym sign above. [SPAR's branch list confirms M40](https://www.nes.spar.al/al/lajme/407-fushate-promocionale-cdo-te-merkure-10-ulje-per-produktet-e-linjes-spar).
+[Pizza Romea independently lists Todi Shkurti](https://fastlygo.al/partner/pizza-romea-tr).
+The scene models four street-facing businesses on retained OSM outlines.
+One compact pizza table and two chairs are added at the owner's request, not
+claimed as visible in the dated image. They are screened for carriageway,
+footpath and racing clearance. The equipment shop label is descriptive;
+the visible inventory does not confirm a gas supplier.
+
+[Bar Britaniku](https://www.openstreetmap.org/node/6824084784) and the historically
+listed [Fitness Britaniku](https://www.yellowpagesalbania.com/palestra-dhe-fitnes/britaniku-fitness/tirane/59726.html)
+are not assumed to be this Energy Gym entrance. Multiple lavazhe are listed in
+the Todi Shkurti area, and the specific one before SPAR is unresolved. Hold that
+installation, gas shops, the exact UKT-facing parking extent, and terrace
+layout at Bar Britaniku pending site-level identification.
+
+Existing OSM leads for the remaining west segment: [UKT node 11612207703](https://www.openstreetmap.org/node/11612207703) on Petro Nini Luarasi and [unnamed car wash node 11784708214](https://www.openstreetmap.org/node/11784708214) before the SPAR intersection. Neither identifies exact driveway limits or a current trading name. The underground entrances mapped elsewhere are not evidence for the open parking area opposite UKT.
