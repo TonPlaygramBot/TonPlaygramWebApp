@@ -62,7 +62,7 @@ export class HumanoidAnimation {
     // Hysteresis avoids rapid walk/run restarts near the transition speed.
     this.running=moving&&(n.anim==='run'||speed>(this.running?2.6:3.2));
     const running=this.running,base=moving?(running?'run':'walk'):'idle';
-    const ambient=plainCivilianIdle(n);
+    const ambient=plainCivilianIdle(n,time);
     this.glanceYaw=ambient?T.MathUtils.damp(this.glanceYaw,moving?0:ambientGlance(this.ambientSeed,time),10,dt):0;
     this.nodPitch=ambient&&!moving?T.MathUtils.damp(this.nodPitch,cafeNod(n,time),12,dt):0;
     // Aim, reload and hit are upper-body layers; locomotion continues underneath.
