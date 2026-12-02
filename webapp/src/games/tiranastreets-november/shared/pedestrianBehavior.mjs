@@ -8,6 +8,29 @@ const junctions=new WeakMap();
 // Keep this per-instance and transient: no new fields in saves or snapshots.
 const crossingConflictAt=new WeakMap();
 const CLEAR_INTERVAL=.24;
+// Transient visual/pacing state, never serialized with the crowd.
+const civilianReaction=new WeakMap();
+const STARTLE_INTERVAL=.18, RECOVERY_INTERVAL=.65;
+function civilianReactionPhase(n,time,panic){
+  if(n.kind!=='civilian'||n.motion==='cycle'||n.motion==='drive'||!Number.isFinite(time)){
+    civilianReaction.delete(n);return null;
+  }
+  let r=civilianReaction.get(n);
+  if(!r||time<r.at){
+    civilianReaction.delete(n);r=undefined;
+  }
+  if(panic){
+    if(!r)r={startleUntil:time+STARTLE_INTERVAL,recoverUntil:0,active:true,at:time};
+    r.at=time;r.active=true;r.recoverUntil=0;
+    civilianReaction.set(n,r);
+    return time<r.startleUntil?'startled':null;
+  }
+  if(!r)return null;
+  r.at=time;
+  if(r.active){r.active=false;r.recoverUntil=time+RECOVERY_INTERVAL;}
+  if(time<r.recoverUntil)return 'recover';
+  civilianReaction.delete(n);return null;
+}
 function walkJunctions(world){
   if(junctions.has(world))return junctions.get(world);
   const map=new Map(),key=p=>`${Math.round(p[0])}:${Math.round(p[1])}`;
@@ -28,7 +51,6 @@ export function rememberPedestrianThreat(n,source,time,duration=10){
 export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors=crowdNeighbors(n,nearPeople),players=Object.values(state.players),canSee=()=>true){
   const time=state.elapsed;
   if(!n.path?.length)return {goal:n,speed:0,anim:'idle'};
-  if(n.role==='cafe-guest'&&time>=n.panicUntil)return {goal:n,speed:0,anim:'idle'};
   let danger,nearest=42;
   for(const p of players)if(p.health>0&&time-p.lastCrime<10){
     const d=distance(n,p);if(d<nearest&&canSee(n,p)){nearest=d;danger=p;}
@@ -39,6 +61,18 @@ export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors
   if(!danger&&n.fleeMemory?.until>time)danger=n.fleeMemory;
   if(n.fleeMemory&&n.fleeMemory.until<=time)delete n.fleeMemory;
   const panic=time<n.panicUntil&&danger;
+  const reaction=civilianReactionPhase(n,time,panic);
+  if(reaction){
+    n.behavior=reaction;
+    if(reaction==='startled')n.restUntil=0;
+    // Stand on the current path until the brief reaction completes. Do not
+    // change position, add a route or approve any crossing during this phase.
+    return {goal:n,speed:0,anim:'idle'};
+  }
+  if(n.role==='cafe-guest'&&time>=n.panicUntil){
+    if(n.behavior==='recover')n.behavior='rest';
+    return {goal:n,speed:0,anim:'idle'};
+  }
   let goal=n.path[n.pathIndex]||n.path[0];
   if(panic){
     // Finish the current walking segment before considering the next one.
