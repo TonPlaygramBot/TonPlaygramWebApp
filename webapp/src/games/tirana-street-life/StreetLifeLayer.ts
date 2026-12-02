@@ -14,6 +14,7 @@ import {signReferenceFor,referencedAdvertising,SIGN_REFERENCES} from './signRefe
 import {loadBrandArtwork} from './brandArtworkCache';
 import {STREET_LIFE,type StreetLifeData} from './registry.mjs';
 import {buildStreetModel,nearbyIndex} from './streetModels.mjs';
+import {reviewedPetroFrontage} from './reviewedPetroFrontage.mjs';
 import {boulevardStorefronts} from './boulevardBusinesses.mjs';
 import {storefrontBoard} from './verifiedStorefrontBoards.mjs';
 import {mappedBusinessFascia,fasciaAtlasLayout} from './mappedBusinessFascia.mjs';
@@ -50,7 +51,8 @@ export class StreetLifeLayer {
   let authoredEntrances=0;
   // Keep the source registry immutable; only the one shared full renderer
   // mounts the reviewed public façade/terrace interpretations.
-  const stores=data===STREET_LIFE?boulevardStorefronts(tradesOnly||labelsOnly?data.storefronts:[...data.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES]):data.storefronts;
+  const baseStores=data===STREET_LIFE?boulevardStorefronts(tradesOnly||labelsOnly?data.storefronts:[...data.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES]):data.storefronts;
+  const stores=data===STREET_LIFE&&!labelsOnly&&!tradesOnly?[...baseStores,...reviewedPetroFrontage(WORLD,baseStores)]:baseStores;
   if(!labelsOnly&&!tradesOnly&&data===STREET_LIFE){
    const terraces=cafeTerraceSites(stores.filter(s=>pointInUrbanBounds(s,4)&&(!blocked||!blocked(s.x,s.z,Math.max(4,s.width)))),{
     clear:(point,pad)=>pointInUrbanBounds(point,pad)&&clearStreetPoint(point,pad),
