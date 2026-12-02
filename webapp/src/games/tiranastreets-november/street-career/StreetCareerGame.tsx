@@ -26,6 +26,7 @@ import {
 import { CityMap } from '../map/MapPanel';
 import { NavigationGuidance } from '../map/NavigationGuidance';
 import { StreetArsenal } from './StreetArsenal';
+import {isHiddenDroneOffering} from './droneOffering';
 import { PropertyBankPanel } from './PropertyBankPanel';
 import {WeaponSwitcher} from '../WeaponSwitcher';
 import {FrameRateControl} from '../FrameRateControl';
@@ -69,7 +70,6 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     [loading, setLoading] = useState('Loading Tirana'),
     [difficulty, setDifficulty] = useState(initialDifficulty);
   const [session, setSession] = useState(0);
-  const [surveyStatus,setSurveyStatus]=useState('');
   const [story,setStory]=useState(()=>storyPreview?readReturnPreview(storage()):readReturnPreview());
   const [storySaved,setStorySaved]=useState(true);
   const [friend,setFriend]=useState(()=>storyPreview?readMissingFriendPreview(storage(),story):null);
@@ -368,13 +368,6 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
             {!riding&&<button aria-label={flying?'Change aircraft camera view':driving?'Change driving camera view':'Change walking camera view'} onClick={()=>runtime.current?.cycleCamera()}>
               CAMERA · {(flying?runtime.current?.simulation.flight.view||'pilot':driving?view.settings.drivingView:view.settings.walkingView).toUpperCase()}
             </button>}
-            {!storyPreview&&!driving&&!flying&&!riding&&!mission&&!view.paused&&view.ready&&!failure&&
-              <button className="tsc-survey-preview" disabled={surveyStatus==='Loading drone'} onClick={async()=>{
-                setSurveyStatus('Loading drone');
-                const played=await runtime.current?.renderer.showCivicDrone();
-                setSurveyStatus(played?'':'Drone unavailable');
-              }}>Survey drone</button>}
-            {surveyStatus&&<small role="status">{surveyStatus}</small>}
           </nav>
           {flying&&aircraft&&runtime.current&&<FlightInstruments aircraft={aircraft} lock={runtime.current.simulation.flight.lock}/>}
           {driving && <RadioControls radio={view.radio} onAction={action=>runtime.current?.radioAction(action)}
@@ -385,7 +378,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
             disabled={p.health <= 0 || p.finished || p.failed || !!p.arrest && p.arrest.phase!=='pursuit'}
             weapons={[{id:'',label:'No weapon',icon:'✋'},...Object.entries(p.inventory).flatMap(([id, ammo]) => {
               const w = WEAPON_BY_ID.get(id);
-              return w && w.category!=='equipment' ? [{id, label: w.label, icon:({punch:'✊',egg:'🥚',tomato:'🍅'} as Record<string,string>)[id], category:w.category, thumbnail: `/assets/tirana-streets/weapon-thumbnails/${id}.webp`,
+              return w && w.category!=='equipment' && !isHiddenDroneOffering(id) ? [{id, label: w.label, icon:({punch:'✊',egg:'🥚',tomato:'🍅'} as Record<string,string>)[id], category:w.category, thumbnail: `/assets/tirana-streets/weapon-thumbnails/${id}.webp`,
                 ammo: w.category === 'melee' ? undefined : ammo.ammo, reserve: ammo.reserve}] : [];
             })]}
             onSelect={id => runtime.current?.action(`equip:${id}`) ?? false}
