@@ -17,6 +17,17 @@ export function sampleJumpFoot(phase,progress,side,out) {
   return true;
 }
 
+/** Blend an authored landing onto the already sampled running gait.
+ * At running speed a stationary source stance must not pin the feet to
+ * avatar space while the simulation carries the avatar forwards. */
+export function landingFootTarget(rest, gait, offset, speed, out) {
+  const followGait=smooth(((Number.isFinite(speed)?speed:0)-.65)/2.15);
+  return out.copy(rest).add(offset).lerp(gait,followGait).setY(
+    Math.max(rest.y-.015,MathUtils.lerp(rest.y+offset.y,
+      gait.y + MathUtils.clamp(offset.y*.16,-.045,.045),followGait))
+  );
+}
+
 /** Takes the existing grounded state as truth, never writes to the simulation. */
 export class JumpPresentationClock {
   constructor(){this.reset();}
@@ -44,7 +55,7 @@ export class TuriJumpPresentation {
     root.updateMatrixWorld(true);
     for(const [side,foot] of restFeet){this.goals.set(side,foot.clone());this.blended.set(side,new Vector3());}
   }
-  update(enabled,grounded,vy,dt){
+  update(enabled,grounded,vy,dt,groundSpeed=0){
     if(!enabled){this.clock.reset();for(const value of this.blended.values())value.set(0,0,0);return;}
     const motion=this.clock.update(grounded,vy,dt);
     if(!motion){for(const value of this.blended.values())value.set(0,0,0);return;}
@@ -54,8 +65,11 @@ export class TuriJumpPresentation {
       this.root.worldToLocal(foot.getWorldPosition(this.pos));
       if(!sampleJumpFoot(motion.kind,motion.time,side,this.offset))continue;
       const offset=this.blended.get(side).lerp(this.offset,1-Math.exp(-dt*15));
-      this.target.copy(rest).add(offset);
-      if(grounded)this.target.y=Math.max(this.target.y,rest.y-.015);
+      if(motion.kind==='land') {
+        landingFootTarget(rest,this.pos,offset,groundSpeed,this.target);
+      } else {
+        this.target.copy(rest).add(offset);
+      }
       this.pos.lerp(this.target,motion.weight);
       solveHumanoidLimb(this.root,this.bones,side,this.root.localToWorld(this.pos),true);
     }
