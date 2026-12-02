@@ -1,3 +1,4 @@
+import {mottaGardenModels} from './mottaGarden.mjs';
 import {OutdoorCafeLayer} from './OutdoorCafeLayer';
 import {cafeTerraceSites,sourceTerrace} from './outdoorCafeCore.mjs';
 import {clearStreetPoint} from '../tiranastreets/shared/streetSafety.mjs';
@@ -54,12 +55,13 @@ export class StreetLifeLayer {
   const baseStores=data===STREET_LIFE?boulevardStorefronts(tradesOnly||labelsOnly?data.storefronts:[...data.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES]):data.storefronts;
   const stores=data===STREET_LIFE&&!labelsOnly&&!tradesOnly?[...baseStores,...reviewedPetroFrontage(WORLD,baseStores)]:baseStores;
   if(!labelsOnly&&!tradesOnly&&data===STREET_LIFE){
+   const clearCafe=(point:Point,pad:number)=>pointInUrbanBounds(point,pad)&&clearStreetPoint(point,pad);
+   const avoidCafe=(x:number,z:number,pad:number)=>data.stops.some(site=>Math.hypot(x-site.x,z-site.z)<pad+1.3)||MAPPED_TREES.some(tree=>Math.hypot(x-tree.x,z-tree.z)<pad+.45);
    const terraces=cafeTerraceSites(stores.filter(s=>pointInUrbanBounds(s,4)&&(!blocked||!blocked(s.x,s.z,Math.max(4,s.width)))),{
-    clear:(point,pad)=>pointInUrbanBounds(point,pad)&&clearStreetPoint(point,pad),
-    blocked:blocked??undefined,
-    avoid:(x,z,pad)=>data.stops.some(site=>Math.hypot(x-site.x,z-site.z)<pad+1.3)||
-      MAPPED_TREES.some(tree=>Math.hypot(x-tree.x,z-tree.z)<pad+.45)
+    clear:clearCafe,blocked:blocked??undefined,avoid:avoidCafe
    });
+   models.push(...mottaGardenModels(WORLD,{clear:clearCafe,blocked:blocked??undefined,
+    avoid:(x,z,pad)=>avoidCafe(x,z,pad)||terraces.some(t=>Math.hypot(x-t.x,z-t.z)<pad+t.radius)}));
    this.outdoorCafes=new OutdoorCafeLayer(terraces);
    this.group.add(this.outdoorCafes.group);
   }

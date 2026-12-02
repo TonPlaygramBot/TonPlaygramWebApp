@@ -44,6 +44,25 @@ export function petroTodiBlockParts(block) {
   return result;
  }
  const floor=h/levels;
+ if(id==='620369881'&&levels===9&&e.length>=8){
+  // July street reference distinguishes ochre-faced enclosed balconies and
+  // pale window frames from the flat commercial level. Retained host/width
+  // and floor count drive the game mesh; all trim dimensions are original art.
+  const width=Math.min(2.8,e.length*.27), pale=0xdedbd0;
+  for(let i=2;i<levels;i++){
+   const y=i*floor;
+   for(const u of [.23,.72].map(f=>e.length*f)){
+    box(u,y+.18,width,.28,.12,0xcbb173,.18);
+    box(u,y+.64,width,.63,.075,0xbca46d,.166);
+    const pane=i%3===0?0x758b9a:0x506b7b;
+    box(u,y+1.37,width, .86,.055,pane,.178);
+    for(const dx of [-width*.48,0,width*.48]) box(u+dx,y+1.37,.06,.88,.045,pale,.212);
+    box(u,y+1.81,width,.055,.045,pale,.207);
+   }
+  }
+  box(e.length/2,h-.38,e.length-.34,.26,.17,trim,.12);
+  return result;
+ }
  // Base glass remains in the existing facade layer. These lightweight bands
  // and panels are external architectural trim, not another shell or collider.
  for(let i=1;i<levels;i++){

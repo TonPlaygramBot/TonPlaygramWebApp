@@ -45,7 +45,7 @@ function hasPatchedPart(layer:TabakeveQuarterLayer,part:{x:number;y:number;z:num
 }
 
 it('streams actual frontage instances at Todi in both profiles, rejects race intersections, and drops them out of range',()=>{
- for(const b of blocks.filter((b:any)=>['736721581','682723386','548100908','548010392','548611500'].includes(b.id))){
+ for(const b of blocks.filter((b:any)=>['620369881','736721581','682723386','548100908','548010392','548611500'].includes(b.id))){
   const p=petroTodiBlockParts(b)[0];
   const viewer={x:p.x+b.edge.nx*20,z:p.z+b.edge.nz*20};
   const street=new TabakeveQuarterLayer({profile:'street'});
