@@ -4,6 +4,7 @@ import * as T from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {QUARTER} from './quarterData.mjs';
 import {petroNiniFrontages} from './petroNiniFrontages.mjs';
+import {petroMarketRow,type MarketBay} from './petroMarketRow.mjs';
 import {petroTodiBlockFacades,petroTodiBlockParts} from './petroTodiBlocks.mjs';
 import {NEIGHBOURHOOD} from '../tirana-neighbourhood/data.mjs';
 import {BRIDGE,BRIDGE_CURB,bridgeDeckHeight,bridgeDeckSections,quarterFacadeParts} from './quarterCore.mjs';
@@ -35,7 +36,12 @@ export class TabakeveQuarterLayer {
    const mesh=new T.InstancedMesh(geometry,material,capacity);mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.batches.set(key,mesh);this.group.add(mesh);
   }
   this.buildBridge();const frontages=petroNiniFrontages();
-  if(frontages)this.buildPetroFrontages(frontages);else this.buildSigns();this.group.add(this.bridge,this.signs);
+  const reviewed=petroMarketRow(NEIGHBOURHOOD);
+  const primary=frontages?.bakery.releasedPose&&frontages.office.releasedPose;
+  if(!(primary&&reviewed.length===6&&this.buildMarketRow(reviewed))){
+   if(frontages)this.buildPetroFrontages(frontages);else this.buildSigns();
+  }
+  this.group.add(this.bridge,this.signs);
   for(const sign of this.signs.children){
    const p=sign.position;
    if(this.blocked?.(p.x,p.z,Math.max(4,Number(sign.userData.width)||0)))sign.visible=false;
@@ -43,6 +49,73 @@ export class TabakeveQuarterLayer {
   if(options.stableParkSurfaces&&options.profile==='street'&&!options.track){
    this.shutterCassettes=createQuarterCassetteSample();this.group.add(this.shutterCassettes.group);
   }
+ }
+ private buildMarketRow(bays:MarketBay[]){
+  const canvas=document.createElement('canvas');canvas.width=512;canvas.height=512;
+  const ctx=canvas.getContext('2d');if(!ctx)return false;
+  const hex=(value:number)=>'#'+value.toString(16).padStart(6,'0');
+  const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=4;
+  const signMaterial=new T.MeshStandardMaterial({map:texture,roughness:.74});
+  const structureMaterial=new T.MeshStandardMaterial({vertexColors:true,roughness:.87});
+  this.textures.push(texture);this.materials.push(signMaterial,structureMaterial);
+  const paint=(geo:T.BufferGeometry,color:number)=>{
+   const c=new T.Color(color),rgb=new Float32Array(geo.getAttribute('position').count*3);
+   for(let i=0;i<rgb.length;i+=3){rgb[i]=c.r;rgb[i+1]=c.g;rgb[i+2]=c.b;}
+   geo.setAttribute('color',new T.BufferAttribute(rgb,3));return geo;
+  };
+  bays.forEach((bay,i)=>{
+   const {base,height,width}=bay;
+   const group=new T.Group();group.name=bay.name;
+   group.userData={...bay,visualOnly:true};group.position.set(bay.x,bay.y,bay.z);
+   group.rotation.y=bay.yaw;
+   const parts:T.BufferGeometry[]=[];
+   const box=(x:number,y:number,z:number,w:number,h:number,d:number,color:number)=>{
+    parts.push(paint(new T.BoxGeometry(w,h,d).translate(x,y-bay.y,z),color));
+   };
+   const top=base+height;
+   const glazing=height-.38;
+   box(0,base+glazing/2,.025,width,glazing,.045,0x293939);
+   for(let panel=0;panel<3;panel++){
+    const x=(panel-1)*width/3;
+    box(x,base+glazing*.49,.059,width/3-.08,glazing*.87,.022,panel===1?0x425358:0x596b6a);
+    box(x,base+glazing*.32,.071,width/3-.12,.035,.019,0x929d93);
+   }
+   for(const x of [-width/2+.04,-width/6,width/6,width/2-.04])
+    box(x,base+glazing/2,.088,.08,glazing,.08,0xb5a894);
+   if(base>.5){
+    // Compact visual treads only: don't turn the public pavement into a collision obstacle.
+    const bottom=base>1?.58:.10,count=base>1?5:4;
+    for(let step=0;step<count;step++){
+     const h=(base-bottom)*(step+1)/count;
+     const treadTop=bottom+h;
+     const foot=base>1?.51:0;
+     box(-width*.26,(treadTop+foot)/2,.95-step*.18,width*.42,treadTop-foot,.19,step%2?0x8c8d89:0xa5a29b);
+    }
+    if(base>1){
+     for(const x of [-width*.49,-width*.03])box(x,.43,.43,.085,.86,.87,0xa4a298);
+    }
+   }else{
+    box(0,base+.035,.14,width,.07,.20,0x959084);
+    for(const x of [-width/2+.055,width/2-.055])box(x,base+height*.49,.19,.11,height*.98,.38,0xb5a894);
+   }
+   const y=i*80;
+   ctx.fillStyle=hex(bay.fascia);ctx.fillRect(0,y,512,80);
+   ctx.fillStyle=hex(bay.lettering);ctx.textAlign='center';ctx.textBaseline='middle';
+   ctx.font='bold 42px system-ui,sans-serif';ctx.fillText(bay.name,256,y+40,465);
+   const lowShared=bay.name==='BYREKTORE'||bay.name==='SWISS ECO CLEANING';
+   const labelWidth=lowShared?width*.62:width-.09;
+   const labelX=lowShared?width*.17:0;
+   const labelY=top-(base>.5?.43:.17);
+   const geo=new T.PlaneGeometry(labelWidth,.30),uv=geo.getAttribute('uv');
+   for(let j=0;j<uv.count;j++)uv.setY(j,1-(y+78-76*uv.getY(j))/512);
+   const board=new T.Mesh(geo,signMaterial);
+   board.position.set(labelX,labelY-bay.y,.157);
+   box(labelX,labelY,.10,labelWidth+.06,.35,.085,bay.fascia);
+   const trim=mergeGeometries(parts)!;parts.forEach(g=>g.dispose());
+   group.add(new T.Mesh(trim,structureMaterial),board);this.signs.add(group);
+  });
+  texture.needsUpdate=true;
+  return true;
  }
  private buildPetroFrontages(layout:NonNullable<ReturnType<typeof petroNiniFrontages>>){
   const canvas=document.createElement('canvas');canvas.width=512;canvas.height=512;

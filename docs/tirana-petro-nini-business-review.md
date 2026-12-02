@@ -14,3 +14,23 @@ The city has two active renderers sharing the street-life façade layer. This pa
 
 ## Cafés across the whole city
 Retained source inventory includes 153 café POIs: 40 with seating tagged yes, five with a specific outdoor-setting tag, two explicitly no, and 106 unrecorded. This is not a census or date-of-visit verification. Existing placement makes 28 decorative locations with clearance across the broader hospitality categories (10 base records classed café), before scene/racing culling. Motta is the only additional reviewed café at this stage. For each next venue use a dated view to separate a yard or café-run terrace from the free public passage, then record uncovered seating, umbrellas or awning only when visible. Hold obscured locations and keep current bespoke arrangements intact. No Google image or geometry embedded. The existing 9-storey Dalip Zavalani/Petro Nini wing (620369881) uses original ochre balcony relief and blue-gray window panels above the shops. The 3-storey commercial podium and exact footprint, height, collision, steps and tenant anchors are unchanged. Tests exercise both worlds, mounting and race exclusion. Gameplay and handset not verified.
+
+## Draft: six storefronts opposite Big Market
+The July 2026 view (panorama uKcsbWqavYxNprwlY2SG9Q, facing the opposite block)
+shows the low Celular.al bay, elevated Century 21 West and Akuarel glazing,
+and the Western Union sign above the recessed Swiss Eco Cleaning bay.
+Celular.al’s [branch page](https://www.celular.al/kontakt/), [Century 21's office
+page](https://www.century21albania.com/en/office/century%2021%20west.html) and
+[Akuarel's location](https://akuarel-shine-digital.lovable.app/) support the identities.
+[Gjirafa's historical Byrektore photo](https://stgres.gjirafa.biz/byrektore-77)
+shows a recessed glazed bakery with stairs and a simple painted fascia. The
+current bakery sign is not legible in the July panorama; the stacked placement
+follows the local report and is approximate, not a confirmation of current signage.
+
+Replaces the old bakery/office visual stack behind the roadside building with six
+narrow, individually modeled bays on two retained walls of shell 651919189.
+Order and level are represented in original geometry with legible text-only signs;
+no third-party images, building heights, navigation, or collision changed. The
+shallow details do not create a playable underground shop. The other businesses
+are not silently transferred onto this shell: hold Optika Lindi and Tobacco for
+more precise bay verification; KMY, Vjosa, Lamçe and existing map anchors unchanged.
