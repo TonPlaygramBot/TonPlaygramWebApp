@@ -4,8 +4,8 @@ import {WORLD as shared} from '../webapp/src/games/tiranastreets/shared/world.mj
 import {WORLD as standalone} from '../webapp/src/games/tiranastreets-november/shared/world.mjs';
 import {ROOF_CORROBORATED_BUILDINGS as infill} from '../webapp/src/games/tirana-city-source/roofCorroboratedBuildings.mjs';
 
-test('both world variants receive the same 15 actual exterior shells, once each',()=>{
- assert.equal(infill.length,15);
+test('both world variants receive the same 50 actual exterior shells, once each',()=>{
+ assert.equal(infill.length,50);
  assert.equal(new Set(infill.map(b=>b.id)).size,infill.length);
  assert.equal(new Set(infill.map(b=>b.sourceFootprint)).size,infill.length);
  for (const world of [shared,standalone]){
@@ -14,8 +14,8 @@ test('both world variants receive the same 15 actual exterior shells, once each'
    assert(!ids.has(b.id));ids.add(b.id);found++;
   }
   const picked=new Set(infill.map(b=>b.id));
-  assert.equal(world.buildings.filter(b=>picked.has(String(b.id))).length,15);
-  assert.equal(found,15);
+  assert.equal(world.buildings.filter(b=>picked.has(String(b.id))).length,50);
+  assert.equal(found,50);
  }
 });
 
