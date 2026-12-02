@@ -27,3 +27,44 @@ businesses from an obscured view. Reviewers work in separate branches by corrido
 After implementing an approved edit, inspect both game renderers and record
 side-by-side runtime evidence. The generated queue intentionally never sets a
 verified label or changes a game asset.
+
+## Dated visual evidence, by side
+
+Each lane export has one top-level `evidenceSchema`. Keep observations in a separate
+ledger associated with the lane's `assignmentId`, keyed by `segmentId` and
+`side` (relative to the exported direction from `a` to `b`). Supply one
+state for each of: trees, façades, traffic lights, railings, shutters,
+verandas/awnings, signs (street, traffic or business) and other visible details.
+Record the dated panorama's ID and capture date (YYYY-MM, or YYYY-MM-DD when
+known). For scenes requiring more than one panorama, start with the best
+representative panorama per side and list additional dated references in notes;
+never treat a spot observation as evidence across a whole segment.
+
+```json
+{
+  "segmentId": "<exported segment ID>",
+  "side": "left",
+  "source": {"captureDate": "2026-07", "panoramaId": "<panorama ID>"},
+  "checks": {
+    "trees": "observed-match", "facades": "difference",
+    "trafficLights": "not-visible", "railings": "observed-match",
+    "shutters": "not-visible", "verandas": "not-visible",
+    "signs": "not-visible", "other": "no-reliable-coverage"
+  },
+  "note": "Describe how the façade differs and identify the frontage."
+}
+```
+
+- `observed-match`: visible in dated imagery and agrees with the observed game view.
+- `difference`: a visible mismatch; describe it and identify the affected part.
+- `not-visible`: a dated panorama exists, but the detail cannot be seen. Do not infer absence.
+- `no-reliable-coverage`: the detail has no trustworthy reference. If all
+  categories have this state and no applicable panorama exists, omit `source`
+  or set it to null. Describe stale/excluded references in the note as useful.
+
+`summarizeTiranaLaneEvidence(dispatch, records)` rejects duplicate/out-of-lane
+entries and tallies recorded/unrecorded sides plus category observations by
+state. These are observations, not current-source certification, completed
+coverage, runtime passes or fixes; the queue's runtime and coverage totals are
+unchanged. Keep dated imagery observations separate from game-renderer test
+evidence and independent positional/geometry proof.
