@@ -1,0 +1,9 @@
+# Petro Nini–Todi: visual evidence review (2026-12-01)
+
+The [ASIG 2026 satellite orthophoto](https://geoportal.asig.gov.al/geonetwork/srv/api/records/88e20038-8763-4bb1-9118-afa411fbdeb2) was opened at all 22 independent Microsoft candidate centers. The agency's metadata dates its imagery collection from 2026-05-09 through 2026-10-05; the individual local acquisition date is not established. Its published RGB service provided 0.661 m/pixel imagery at the requested level. Only viewed it for review; no image, tracing, facade or new footprint from this service is included.
+
+- **Seven first to verify from street level:** `1cd2bfaf5046574b`, `7ef20d0152679437`, `2b71eb7be0a4f8f0`, `ec15124b5d6a18ad`, `65a43f3a3ad1f3ed`, `dc3b325e10f1c3cd`, `2277bc817f5f731a`. A distinct roof is visible around each independent center. This is evidence of a roof, not confirmation of a freestanding building, exact extent, number of floors, or facade.
+- **Three withheld:** `9bbf0e8325d2fa35`, `9c98f461e8e8f9a1`, `52c0dbb532602539`. Paving, vegetation or the road edge dominate around the centers, and no clear matching roof is discernible. This is not definitive proof of absence.
+- **Twelve ambiguous:** remaining queue entries, mostly obscured by nearby structures, shade or vegetation, or potentially adjoining roofs. Do not use the comparison to create standalone buildings at uncertain sites.
+
+A July 2026 Google Street View sample labelled **24 Rruga Hekuran Mara** shows a walled residential frontage, tiled roofs and brickwork in the area of the second lead; the available angle does not reliably identify the matching structure or show all storeys. No floor count or exact model approved on that evidence. There are no runtime changes. Require a dated matching viewpoint or independent measured height, establish a separate structure before creating a mesh, and check clearance and WebGL in both games before any rollout.
