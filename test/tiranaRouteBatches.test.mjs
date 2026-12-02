@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {buildTiranaRouteBatches as plan} from '../scripts/tirana-route-batches.mjs';
+import {buildTiranaRouteBatches as plan,selectTiranaReviewLane} from '../scripts/tirana-route-batches.mjs';
 const road=(name,a,b,id,extra={})=>({name,a,b,id,...extra});
 const world=roads=>({origin:[41.3275,19.8188],roads});
 const primary=road('Rruga e Kavajës',[0,0],[10,0],'1:0');
@@ -34,4 +34,25 @@ test('different grade separated at coincident geometry and mismatched origin rej
  assert.equal(p.totals.both,0);
  assert.throws(()=>plan(world([]),{origin:[0,0],roads:[]}),/origins/);
  assert.throws(()=>runs([[],[]],0),/batch count/);
+});
+
+test('every segment is dispatched exactly once, with stable numbered lane IDs',()=>{
+ const worldInputs=[[primary,unnamed],[other,primary,next]];
+ const p=runs(worldInputs);
+ const lanes=[1,2,3].map(id=>selectTiranaReviewLane(p,id,p.planId));
+ assert.match(p.planId,/^[a-f0-9]{64}$/);
+ assert.deepEqual(lanes.map(x=>x.lane.assignmentId),[1,2,3].map(id=>p.planId+':'+id));
+ assert.equal(new Set(lanes.flatMap(x=>items({batches:[x.lane]}).map(s=>s.id))).size,4);
+ assert.equal(lanes.reduce((n,x)=>n+x.lane.segments,0),4);
+ assert.equal(lanes.reduce((n,x)=>n+x.lane.unnamed,0),1);
+ assert.deepEqual(lanes.map(x=>x.lane),p.batches);
+ assert.equal(p.planId,runs(worldInputs.map(a=>[...a].reverse())).planId);
+});
+test('rejects mismatched snapshots and invalid lane IDs',()=>{
+ const p=runs([[primary],[other]]);
+ assert.notEqual(p.planId,runs([[primary],[other]],4).planId);
+ assert.notEqual(p.planId,runs([[primary],[{...other,id:'new'}]]).planId);
+ assert.notEqual(p.planId,runs([[primary,other],[]]).planId);
+ assert.throws(()=>selectTiranaReviewLane(p,1,'f'.repeat(64)),/snapshot/);
+ for(const id of [0,4,1.5])assert.throws(()=>selectTiranaReviewLane(p,id),/lane must be/);
 });
