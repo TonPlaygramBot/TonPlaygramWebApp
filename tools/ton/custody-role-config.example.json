@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "purpose": "review-only",
+  "network": "ton-mainnet",
+  "tokenMaster": null,
+  "treasury": {
+    "address": null,
+    "custody": "offline-multisig",
+    "threshold": null,
+    "ownerCount": null
+  },
+  "presaleReceipt": {
+    "address": null
+  },
+  "presaleFulfillment": {
+    "address": null,
+    "caps": {
+      "maxPerOperationUnits": null,
+      "maxPerWindowUnits": null,
+      "windowSeconds": null
+    }
+  },
+  "retiredAddresses": [],
+  "airdrop": {
+    "address": null,
+    "maxFundingUnits": null,
+    "budgets": {
+      "tasksEarn": {
+        "allocationUnits": null,
+        "caps": {
+          "maxPerOperationUnits": null,
+          "maxPerWindowUnits": null,
+          "windowSeconds": null
+        }
+      },
+      "campaignAirdrop": {
+        "allocationUnits": null,
+        "caps": {
+          "maxPerOperationUnits": null,
+          "maxPerWindowUnits": null,
+          "windowSeconds": null
+        }
+      }
+    }
+  },
+  "dev": {
+    "address": null,
+    "allocationUnits": null
+  }
+}
