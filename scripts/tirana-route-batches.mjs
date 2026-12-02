@@ -1,4 +1,5 @@
 /** Plan human street-level comparisons across both game worlds. No imagery fetching. */
+import {createHash} from 'node:crypto';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {auditInventory} from './tirana-street-coverage.mjs';
@@ -6,6 +7,7 @@ import {auditInventory} from './tirana-street-coverage.mjs';
 const cmp=(a,b)=>a<b?-1:a>b?1:0;
 const clean=x=>x.normalize('NFC').trim().toLocaleLowerCase('sq');
 const MATCH='both';
+const dispatchSchema=1;
 
 export function buildTiranaRouteBatches(streets,racing,{count=24}={}){
  if(!Number.isInteger(count)||count<1||count>100)throw Error('batch count must be 1–100');
@@ -67,18 +69,51 @@ export function buildTiranaRouteBatches(streets,racing,{count=24}={}){
   target.routes.push(route);target.segments+=route.segments.length;target.meters+=route.meters;
   if(route.names.length)target.named++;else target.unnamed++;
  }
- return {origins:streets.origin,totals:{...totals,routeGroups:planar.length,
+ // Verify both disjoint ownership and completeness against the actual source union.
+ const assigned=new Set();
+ for(const batch of batches){
+  for(const route of batch.routes){
+   for(const segment of route.segments){
+    if(!bySegment.has(segment.id)||assigned.has(segment.id))throw Error('Invalid segment assignment: '+segment.id);
+    assigned.add(segment.id);
+   }
+  }
+ }
+ if(assigned.size!==bySegment.size)throw Error('Unassigned source segments in dispatch');
+ // Hash the entire snapshot, including scope and source IDs, so lanes from
+ // different snapshots/counts cannot silently be coordinated together.
+ const planId=createHash('sha256').update(JSON.stringify([dispatchSchema,streets.origin,batches])).digest('hex');
+ for(const batch of batches)batch.assignmentId=planId+':'+batch.id;
+ return {dispatchSchema,planId,origins:streets.origin,totals:{...totals,routeGroups:planar.length,
    namedGroups:planar.filter(g=>g.names.length).length,
    distinctLabels:new Set(planar.flatMap(g=>g.names.map(clean))).size},batches};
 }
+export function selectTiranaReviewLane(plan,id,expectedPlanId){
+ if(expectedPlanId!==undefined&&plan.planId!==expectedPlanId)throw Error('Dispatch snapshot differs from expected plan');
+ if(!Number.isInteger(id)||id<1||id>plan.batches.length)throw Error('lane must be 1–'+plan.batches.length);
+ return {dispatchSchema:plan.dispatchSchema,planId:plan.planId,origins:plan.origins,lane:plan.batches[id-1]};
+}
+
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
  const args=process.argv.slice(2);
- if(args.some(a=>a!=='--summary'&&!/^--batches=\d+$/.test(a)))throw Error('Use --summary or --batches=N');
+ const allowed=/^--(?:summary|batches=\d+|lane=\d+|expect-plan=[a-f0-9]{64})$/;
+ const options=new Set(args.map(a=>a.split('=')[0]));
+ if(args.some(a=>!allowed.test(a))||options.size!==args.length||
+    (options.has('--summary')&&options.has('--lane'))||
+    (options.has('--expect-plan')&&!options.has('--lane'))){
+  throw Error('Use --batches=N with --summary or --lane=N [--expect-plan=SHA256]');
+ }
  const [{WORLD:streets},{WORLD:racing}]=await Promise.all([
   import('../webapp/src/games/tiranastreets-november/shared/world.mjs'),
   import('../webapp/src/games/tiranastreets/shared/world.mjs')
  ]);
  const plan=buildTiranaRouteBatches(streets,racing,{count:Number(args.find(a=>a.startsWith('--batches='))?.split('=')[1]??24)});
- if(args.includes('--summary'))plan.batches=plan.batches.map(({routes,...rest})=>rest);
- process.stdout.write(JSON.stringify(plan)+'\n');
+ if(options.has('--lane')){
+  const id=Number(args.find(a=>a.startsWith('--lane=')).slice('--lane='.length));
+  const expected=args.find(a=>a.startsWith('--expect-plan='))?.slice('--expect-plan='.length);
+  process.stdout.write(JSON.stringify(selectTiranaReviewLane(plan,id,expected))+'\n');
+ }else{
+  if(args.includes('--summary'))plan.batches=plan.batches.map(({routes,...rest})=>rest);
+  process.stdout.write(JSON.stringify(plan)+'\n');
+ }
 }
