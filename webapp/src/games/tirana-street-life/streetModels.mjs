@@ -117,7 +117,7 @@ export function buildStreetModel(site,type){
   box(C.glass,0,1.39,.095,w-.16,2.22,.025);
   for(const x of [-.48,-.24,0,.24,.48])box(0xaaa6ad,x*w,1.39,.118,.036,2.24,.035);
   box(0x472b76,0,2.78,.092,w,.47,.15);
-  sign('One',-.14*w,2.79,.170,1.24,.34,'#472b76','#ffffff');
+  sign('One',-.10*w,2.67,.255,1.65,.31,'#472b76','#ffffff');
   signs.at(-1).plain=true;
  }else if(type==='storefront'&&site.visualStyle==='laguna-kiosk'){
   // Low corner kiosk, dark aluminium, a bright service window and a teal fascia.

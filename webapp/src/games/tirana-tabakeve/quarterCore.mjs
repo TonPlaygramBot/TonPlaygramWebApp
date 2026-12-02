@@ -1,3 +1,4 @@
+import {isReviewedOneWall} from '../tirana-street-life/reviewedPetroFrontage.mjs';
 import {facadeEdges,segmentDistance} from '../tirana-city-source/sourceCore.mjs';
 import {inside,hash} from '../tirana-city-completion/placementCore.mjs';
 export const QUARTER_BOUNDS=Object.freeze([535,-155,1700,625]);
@@ -84,7 +85,7 @@ export function quarterFacadeParts(b){
  const parts=[],school=/school|kindergarten|college/.test(b.kind),palette=[0xd8c9ad,0xe4dbbd,0xcf846d,0xb7c6bb,0xc5b6a2],trim=school?0xe5dfcc:palette[b.seed%palette.length];
  const wall=(e,u,y,w,h,d,color,offset=.13)=>parts.push({...wallPoint(e,u,offset),y,w,h,d,color,yaw:Math.atan2(e.nx,e.nz),model:'box',buildingId:b.id});
  for(const [index,e] of b.edges.entries()){
-  wall(e,e.length/2,b.h-.23,e.length,.27,.28,trim);
+  if(!isReviewedOneWall(b.id,e))wall(e,e.length/2,b.h-.23,e.length,.27,.28,trim);
   wall(e,e.length/2,.45,e.length,.7,.1,0x99968b,.075);
   // Short corner bands avoid covering the source window rhythm.
   for(const u of [.13,e.length-.13])wall(e,u,b.h/2,.22,Math.max(.4,b.h-.45),.15,trim,.09);
