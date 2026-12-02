@@ -18,7 +18,7 @@ afterEach(()=>vi.restoreAllMocks());
 
 it('keeps one world footprint per mapped ID with a defined visual-shell route',()=>{
  expect(blocks.map((b:any)=>[b.id,b.levels])).toEqual([
-  ['620369881',9],['736721581',10],['682723386',11],['548100908',9],
+  ['620369881',9],['736721581',10],['682723386',11],['548100908',9],['548010392',2],['548611500',2],
  ]);
  for(const b of blocks){
   const worldRows=WORLD.buildings.filter((w:any)=>String(w.id)===b.id);
@@ -45,7 +45,7 @@ function hasPatchedPart(layer:TabakeveQuarterLayer,part:{x:number;y:number;z:num
 }
 
 it('streams actual frontage instances at Todi in both profiles, rejects race intersections, and drops them out of range',()=>{
- for(const b of blocks.filter((b:any)=>['736721581','682723386','548100908'].includes(b.id))){
+ for(const b of blocks.filter((b:any)=>['736721581','682723386','548100908','548010392','548611500'].includes(b.id))){
   const p=petroTodiBlockParts(b)[0];
   const viewer={x:p.x+b.edge.nx*20,z:p.z+b.edge.nz*20};
   const street=new TabakeveQuarterLayer({profile:'street'});
