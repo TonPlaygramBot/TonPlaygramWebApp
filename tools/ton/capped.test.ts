@@ -82,16 +82,21 @@ test('maximum Coins amount and unauthorized admin/metadata updates cannot bypass
   assert((await minter.getAdminAddress()).equals(admin.address));
   assert((await minter.getContent()).equals(content));
 });
-test('KNOWN LAUNCH BLOCKER: malformed mint delivery bounces but reported supply remains inflated', async () => {
-  const {chain, minter, admin} = await setup();
-  // Valid opcode/query/amount passes minter parsing, but missing addresses makes
-  // the destination wallet reject the body. Characterize, do not endorse, this bug.
-  const malformed = beginCell().storeUint(0x178d4519,32).storeUint(7,64).storeCoins(25n).endCell();
-  const body = beginCell().storeUint(21,32).storeUint(7,64).storeAddress(admin.address).storeCoins(toNano('0.1')).storeRef(malformed).endCell();
+test('incomplete mint body stops at the master before dispatch or supply change', async () => {
+  const {minter, admin} = await setup();
+  const incomplete = beginCell().storeUint(0x178d4519,32).storeUint(7,64).storeCoins(25n).endCell();
+  const body = beginCell().storeUint(21,32).storeUint(7,64).storeAddress(admin.address).storeCoins(toNano('0.1')).storeRef(incomplete).endCell();
   const result = await admin.send({to:minter.address,value:toNano('0.2'),body});
-  const wallet = chain.openContract(JettonWallet.createFromAddress(await minter.getWalletAddress(admin.address)));
-  assertRejected(result, wallet.address, 9); // cell underflow in wallet parsing
-  assert(result.transactions.some(tx => tx.inMessage?.info.type === 'internal' && tx.inMessage.info.bounced && tx.inMessage.info.dest.equals(minter.address)));
-  assert.equal(await wallet.getJettonBalance(), 0n);
-  assert.equal(await minter.getTotalSupply(), 25n); // BUG: not a valid production invariant
+  assertRejected(result, minter.address, 77);
+  const recipientWallet = await minter.getWalletAddress(admin.address);
+  assert(!result.transactions.some(tx => tx.inMessage?.info.type === 'internal' && tx.inMessage.info.dest.equals(recipientWallet)));
+  assert.equal(await minter.getTotalSupply(), 0n);
+});
+test('small attached amount and unsupported forwarding are rejected before mint', async () => {
+  const {minter, admin} = await setup();
+  assertRejected(await minter.sendMint(admin.getSender(), admin.address, 10n, 0n, toNano('0.01')), minter.address, 79);
+  assertRejected(await minter.sendMint(admin.getSender(), admin.address, 10n, toNano('0.001'), toNano('0.1')), minter.address, 77);
+  assert.equal(await minter.getTotalSupply(), 0n);
+  await minter.sendMint(admin.getSender(), admin.address, 10n, 0n, toNano('0.1'));
+  assert.equal(await minter.getTotalSupply(), 10n);
 });
