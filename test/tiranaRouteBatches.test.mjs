@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {buildTiranaRouteBatches as plan,selectTiranaReviewLane} from '../scripts/tirana-route-batches.mjs';
+import {buildTiranaRouteBatches as plan,selectTiranaReviewLane,summarizeTiranaLaneEvidence} from '../scripts/tirana-route-batches.mjs';
 const road=(name,a,b,id,extra={})=>({name,a,b,id,...extra});
 const world=roads=>({origin:[41.3275,19.8188],roads});
 const primary=road('Rruga e Kavajës',[0,0],[10,0],'1:0');
@@ -55,4 +55,27 @@ test('rejects mismatched snapshots and invalid lane IDs',()=>{
  assert.notEqual(p.planId,runs([[primary,other],[]]).planId);
  assert.throws(()=>selectTiranaReviewLane(p,1,'f'.repeat(64)),/snapshot/);
  for(const id of [0,4,1.5])assert.throws(()=>selectTiranaReviewLane(p,id),/lane must be/);
+});
+
+test('side evidence checks ownership, source metadata and verification counts independently',()=>{
+ const p=runs([[primary],[primary]],1);
+ const dispatch=selectTiranaReviewLane(p,1,p.planId);
+ const checks=Object.fromEntries(dispatch.evidenceSchema.categories.map(k=>[k,'no-reliable-coverage']));
+ assert.equal(Object.keys(checks).length,8);
+ const [segment]=items(p);
+ const left={segmentId:segment.id,side:'left',checks:{...checks,trees:'observed-match',facades:'difference',signs:'not-visible'},source:{captureDate:'2026-07',panoramaId:'demo'},note:'Façade color differs.'};
+ const right={segmentId:segment.id,side:'right',checks};
+ assert.deepEqual(summarizeTiranaLaneEvidence(dispatch,[left,right]),{
+  recordedSides:2,unrecordedSides:0,categoriesByState:{'observed-match':1,'difference':1,'not-visible':1,'no-reliable-coverage':13}
+ });
+ assert.equal(summarizeTiranaLaneEvidence(dispatch,[]).unrecordedSides,2);
+ assert.throws(()=>summarizeTiranaLaneEvidence(dispatch,[left,left]),/Duplicate/);
+ assert.throws(()=>summarizeTiranaLaneEvidence(dispatch,[{...left,segmentId:'other'}]),/outside lane/);
+ assert.throws(()=>summarizeTiranaLaneEvidence(dispatch,[{...left,source:null}]),/capture date/);
+ assert.throws(()=>summarizeTiranaLaneEvidence(dispatch,[{...left,source:{...left.source,captureDate:'2026-02-30'}}]),/capture date/);
+ assert.throws(()=>summarizeTiranaLaneEvidence(dispatch,[{...left,note:' '}]),/Describe/);
+ assert.throws(()=>summarizeTiranaLaneEvidence(dispatch,[{...left,checks:{trees:'observed-match'}}]),/one evidence state/);
+ assert.equal(p.totals.visualVerified,0);
+ assert.equal(p.totals.runtimeVerified,0);
+ assert.equal(segment.runtime,'pending');
 });
