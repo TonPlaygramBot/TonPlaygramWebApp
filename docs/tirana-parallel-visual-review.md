@@ -2,9 +2,17 @@
 Run on the exact TonPlayGram source before creating render changes:
 ```sh
 node scripts/tirana-route-batches.mjs --summary --batches=24
-node scripts/tirana-route-batches.mjs --batches=24 > /tmp/tirana-review-packets.json
+node scripts/tirana-route-batches.mjs --batches=24 --lane=1 --expect-plan="$PLAN_ID" > /tmp/tirana-review-lane-01.json
 node --test test/tiranaRouteBatches.test.mjs test/tiranaStreetCoverage.test.mjs
 ```
+Set `PLAN_ID` to the `planId` from the summary. Dispatch one numbered lane per
+active reviewer and do not assign a second reviewer the same `assignmentId`.
+Retain that ID in handoff notes; hand lanes off only once their reviewer finishes
+or returns the assignment. Queue the remaining lanes rather than presenting them as
+active. Do not combine lane files from different `planId` values; regenerate from
+the same revision and lane count, or reconcile a changed plan explicitly before
+redispatching. These IDs isolate work in a frozen snapshot, not a live job lock.
+
 The offline pass only assigns work. It uses the two actual game-world road inputs,
 canonicalizes direction, groups street labels (including aliases on identical
 geometry), and retains source IDs and both-world or one-world membership. Unnamed
