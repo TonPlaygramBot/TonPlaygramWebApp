@@ -4,8 +4,8 @@ import {WORLD as shared} from '../webapp/src/games/tiranastreets/shared/world.mj
 import {WORLD as standalone} from '../webapp/src/games/tiranastreets-november/shared/world.mjs';
 import {ROOF_CORROBORATED_BUILDINGS as infill} from '../webapp/src/games/tirana-city-source/roofCorroboratedBuildings.mjs';
 
-test('both world variants receive the same 50 actual exterior shells, once each',()=>{
- assert.equal(infill.length,50);
+test('both world variants receive the same 82 actual exterior shells, once each',()=>{
+ assert.equal(infill.length,82);
  assert.equal(new Set(infill.map(b=>b.id)).size,infill.length);
  assert.equal(new Set(infill.map(b=>b.sourceFootprint)).size,infill.length);
  for (const world of [shared,standalone]){
@@ -14,8 +14,8 @@ test('both world variants receive the same 50 actual exterior shells, once each'
    assert(!ids.has(b.id));ids.add(b.id);found++;
   }
   const picked=new Set(infill.map(b=>b.id));
-  assert.equal(world.buildings.filter(b=>picked.has(String(b.id))).length,50);
-  assert.equal(found,50);
+  assert.equal(world.buildings.filter(b=>picked.has(String(b.id))).length,82);
+  assert.equal(found,82);
  }
 });
 
@@ -35,5 +35,6 @@ test('new records are bounded numeric renderer inputs with estimates marked and 
   const [x,z]=b.p[0];sectors.add((x<0?0:1)+(z<0?0:2));
  }
  assert.equal(sectors.size,4);
+ assert.equal(infill.filter(b=>b.zone==='citywide-third-pass').length,32);
  assert.equal(infill.filter(b=>b.zone==='Petro Nini–Todi').length,3);
 });

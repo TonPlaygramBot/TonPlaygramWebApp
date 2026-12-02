@@ -9,3 +9,7 @@ Compared exact world inputs before and after, and confirmed only the 15 building
 ## Second tranche
 
 48 more outer contours were checked against the same ASIG layer across 12 review cells (three per quadrant). 35 clearly comparable roofs were accepted; 13 ambiguous or poorly aligned checks were withheld. The set is now 50 exterior shells total. Same source/review usage and low-rise estimates as above. Both variants are identical for these entries. Before/after exports confirm exactly 35 additions with unchanged roads and previous building records; two Node cases and polygon separation checks passed. Keep separate from the first production rollout until it has reached a verified terminal state.
+
+## Third tranche
+
+Re-scan against the live 50-shell map found 9,177 remaining footprint review leads across the 247-cell active map (triage only, not a confirmed missing-building count). Inspected 55 shortlisted low-rise candidates from 12 500 m cells against ASIG 2026 imagery, including both densest cells (7, -2) and (4, 6). Accepted 32 roofs and withheld 23 unclear or misaligned candidates. Existing buildings have 3.5 m minimum clearance; road and path buffer uses the larger of 8 m or half-width plus 5 m; protected park, water and plaza polygons are excluded. This adds external massing only. Aerial views do not verify facades or heights; approximate 3.2 m height is unchanged from the first tranches. No ASIG tiles are included.
