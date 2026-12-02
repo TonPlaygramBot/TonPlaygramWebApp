@@ -11,7 +11,7 @@ test('locally authored facade trim attaches to six retained OSM footprints', () 
   assert.equal(b.levels,expected[b.id]);
   assert.equal(b.h,NEIGHBOURHOOD.buildings.find(s=>s.id===b.id).h);
   const parts=petroTodiBlockParts(b);
-  assert.equal(parts.length,b.lowRise?3:(b.levels-1)*3+1);
+  assert.equal(parts.length,b.id==='620369881'?99:b.lowRise?3:(b.levels-1)*3+1);
   for(const p of parts){
    const e=b.edge,dx=p.x-e.a[0],dz=p.z-e.a[1],along=dx*e.ux+dz*e.uz,offset=dx*e.nx+dz*e.nz;
    assert.ok(along-p.w/2>0&&along+p.w/2<e.length);
@@ -41,4 +41,20 @@ test('low-rise additions stay on current mapped shells and never claim the ambig
   assert.ok(petroTodiBlockParts(b).every(p=>p.d<=.12));
  }
  assert.ok(!petroTodiBlockFacades(buildings).some(b=>b.id==='548608756'));
+});
+
+test('Petro Nini upper balcony relief avoids the commercial podium and preserves both world heights',async()=>{
+ const {WORLD:street}=await import('../webapp/src/games/tiranastreets-november/shared/world.mjs');
+ const {WORLD:racing}=await import('../webapp/src/games/tiranastreets/shared/world.mjs');
+ for(const w of [street,racing]){
+  const wing=w.buildings.filter(b=>b.id==='620369881');
+  assert.equal(wing.length,1);
+  assert.equal(wing[0].tags['building:levels'],'9');
+  const podium=w.buildings.filter(b=>b.id==='620371610');
+  assert.equal(podium.length,1);
+  assert.equal(podium[0].tags['building:levels'],'3');
+  const block=petroTodiBlockFacades(wing)[0],mesh=petroTodiBlockParts(block);
+  assert.ok(mesh.length>90&&mesh.every(p=>p.y-p.h/2>6));
+  assert.ok(mesh.some(p=>p.color===0x506b7b)&&mesh.some(p=>p.color===0xcbb173));
+ }
 });

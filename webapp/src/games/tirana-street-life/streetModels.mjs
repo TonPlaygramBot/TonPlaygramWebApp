@@ -110,7 +110,16 @@ export function buildStreetModel(site,type){
   for(let i=0;i<3;i++)box(C.wood,x,.74+i*.13,z-.065,width,.085,.055);
   for(const side of [-1,1]){pole(x+side*width*.36,.05,z+.18,.4,.045);pole(x+side*width*.36,.1,z-.06,.99,.035);}
  };
- if(type==='storefront'&&site.visualStyle==='laguna-kiosk'){
+ if(type==='storefront'&&site.visualStyle==='petro-one-reviewed'){
+  // Photo-informed glass and a plum fascia only; no awning, interior or sidewalk props.
+  const w=site.width;
+  box(0x252229,0,1.3,.043,w,2.54,.08);
+  box(C.glass,0,1.39,.095,w-.16,2.22,.025);
+  for(const x of [-.48,-.24,0,.24,.48])box(0xaaa6ad,x*w,1.39,.118,.036,2.24,.035);
+  box(0x472b76,0,2.78,.092,w,.47,.15);
+  sign('One',-.10*w,2.67,.255,1.65,.31,'#472b76','#ffffff');
+  signs.at(-1).plain=true;
+ }else if(type==='storefront'&&site.visualStyle==='laguna-kiosk'){
   // Low corner kiosk, dark aluminium, a bright service window and a teal fascia.
   const w=site.width;
   box(0x242728,0,1.38,.045,w,2.70,.10);
