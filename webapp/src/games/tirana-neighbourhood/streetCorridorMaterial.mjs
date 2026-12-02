@@ -37,6 +37,12 @@ export function corridorRoadMaterialId(road,sidewalk=false){
  if(isKalajaPromenade(road))return KALAJA_PAVING_ID;
  const kodra=kodraRoadFinish(road);
  if(kodra)return kodra;
+ // Laprakë: use the authored warm stone finish on the mapped north path only.
+ // OSM way/458174363 has a 2023-11-02 surface check; Sep 2025 Street View
+ // is a visual colour reference only, not the source of path geometry.
+ if(sidewalk&&road?.walk===true&&!road.bridge&&!road.tunnel&&
+   String(road.way)==='458174363'&&road.id==='458174363:15'&&
+   road.tags?.surface==='paving_stones'&&road.tags?.['footway:surface']==='paving_stones')return 8;
  const family=corridorMaterialId(road?.name);
  if(family===8&&!sidewalk&&!road.walk&&!road.bridge&&!road.tunnel&&
    (road.highway??road.tags?.highway)==='service'){
