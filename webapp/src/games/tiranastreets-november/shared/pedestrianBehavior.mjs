@@ -8,6 +8,49 @@ const junctions=new WeakMap();
 // Keep this per-instance and transient: no new fields in saves or snapshots.
 const crossingConflictAt=new WeakMap();
 const CLEAR_INTERVAL=.24;
+// Transient visual/pacing state, never serialized with the crowd.
+const civilianReaction=new WeakMap();
+const STARTLE_INTERVAL=.18, RECOVERY_INTERVAL=.65;
+const cafeExitChecked=new WeakSet();
+function linkedCafeExit(n,world,danger,canSee){
+  // Café seeds are stationary two-point stubs. Escape only on a walk strip
+  // that actually contains the actor, never toward the next road by proximity.
+  let best,bestSide=Infinity;
+  const currentDistance=distance(n,danger);
+  for(const r of world.roads){
+    if(!r.walk||r.bridge||!(r.w>=1.8))continue;
+    const [ax,az]=r.a,[bx,bz]=r.b,dx=bx-ax,dz=bz-az,length2=dx*dx+dz*dz;
+    if(!(length2>1))continue;
+    const t=((n.x-ax)*dx+(n.z-az)*dz)/length2;
+    if(!(t>=0&&t<=1))continue;
+    const side=Math.hypot(n.x-ax-t*dx,n.z-az-t*dz);
+    if(side>Math.min(1.3,r.w/2-.25)||side>bestSide)continue;
+    const ends=[{x:ax,z:az},{x:bx,z:bz}].sort((a,b)=>distance(b,danger)-distance(a,danger));
+    const exit=ends.find(p=>distance(n,p)>1&&distance(p,danger)>currentDistance+.55&&canSee(n,p));
+    if(exit){best=exit;bestSide=side;}
+  }
+  return best;
+}
+function civilianReactionPhase(n,time,panic){
+  if(n.kind!=='civilian'||n.motion==='cycle'||n.motion==='drive'||!Number.isFinite(time)){
+    civilianReaction.delete(n);return null;
+  }
+  let r=civilianReaction.get(n);
+  if(!r||time<r.at){
+    civilianReaction.delete(n);r=undefined;
+  }
+  if(panic){
+    if(!r)r={startleUntil:time+STARTLE_INTERVAL,recoverUntil:0,active:true,at:time};
+    r.at=time;r.active=true;r.recoverUntil=0;
+    civilianReaction.set(n,r);
+    return time<r.startleUntil?'startled':null;
+  }
+  if(!r)return null;
+  r.at=time;
+  if(r.active){r.active=false;r.recoverUntil=time+RECOVERY_INTERVAL;}
+  if(time<r.recoverUntil)return 'recover';
+  civilianReaction.delete(n);return null;
+}
 function walkJunctions(world){
   if(junctions.has(world))return junctions.get(world);
   const map=new Map(),key=p=>`${Math.round(p[0])}:${Math.round(p[1])}`;
@@ -28,7 +71,6 @@ export function rememberPedestrianThreat(n,source,time,duration=10){
 export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors=crowdNeighbors(n,nearPeople),players=Object.values(state.players),canSee=()=>true){
   const time=state.elapsed;
   if(!n.path?.length)return {goal:n,speed:0,anim:'idle'};
-  if(n.role==='cafe-guest'&&time>=n.panicUntil)return {goal:n,speed:0,anim:'idle'};
   let danger,nearest=42;
   for(const p of players)if(p.health>0&&time-p.lastCrime<10){
     const d=distance(n,p);if(d<nearest&&canSee(n,p)){nearest=d;danger=p;}
@@ -39,8 +81,32 @@ export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors
   if(!danger&&n.fleeMemory?.until>time)danger=n.fleeMemory;
   if(n.fleeMemory&&n.fleeMemory.until<=time)delete n.fleeMemory;
   const panic=time<n.panicUntil&&danger;
+  const reaction=civilianReactionPhase(n,time,panic);
+  if(!panic)cafeExitChecked.delete(n);
+  if(reaction){
+    n.behavior=reaction;
+    if(reaction==='startled')n.restUntil=0;
+    // Stand on the current path until the brief reaction completes. Do not
+    // change position, add a route or approve any crossing during this phase.
+    return {goal:n,speed:0,anim:'idle'};
+  }
+  if(n.role==='cafe-guest'&&time>=n.panicUntil){
+    if(n.behavior==='recover')n.behavior='rest';
+    return {goal:n,speed:0,anim:'idle'};
+  }
   let goal=n.path[n.pathIndex]||n.path[0];
   if(panic){
+    if(n.role==='cafe-guest'&&n.path.length===2&&distance(n.path[0],n.path[1])<.05){
+      // Probe just once per alert. An isolated guest waits, then recovers.
+      if(!cafeExitChecked.has(n)){
+        cafeExitChecked.add(n);
+        const exit=linkedCafeExit(n,world,danger,canSee);
+        if(exit){n.path=[{x:n.x,z:n.z},exit];n.pathIndex=1;goal=exit;}
+      }
+      if(distance(n.path[0],n.path[1])<.05){
+        n.behavior='shelter';return {goal:n,speed:0,anim:'idle'};
+      }
+    }
     // Finish the current walking segment before considering the next one.
     // Selecting a neighbor of its endpoint early cuts diagonally across corners.
     goal=n.path.reduce((best,p)=>distance(p,danger)>distance(best,danger)?p:best,goal);

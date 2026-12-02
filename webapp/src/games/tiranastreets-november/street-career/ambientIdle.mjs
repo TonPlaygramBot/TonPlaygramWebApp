@@ -4,8 +4,10 @@ export function ambientIdlePhase(seed) {
   return (seed >>> 0) / 0x100000000;
 }
 
-export function plainCivilianIdle(n) {
+export function plainCivilianIdle(n,time) {
   return n.kind === 'civilian' && n.health > 0 && !n.weapon &&
+    n.behavior !== 'startled' && n.behavior !== 'recover' && n.behavior !== 'flee' && n.behavior !== 'shelter' &&
+    !(Number.isFinite(time) && n.behavior === 'yield' && time < n.panicUntil) &&
     (n.motion === 'walk' || n.motion === 'idle' || n.motion === 'play') &&
     (!n.anim || n.anim === 'idle' || n.anim === 'walk');
 }
