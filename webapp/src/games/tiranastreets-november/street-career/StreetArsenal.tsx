@@ -5,6 +5,7 @@ import {nearestShop} from '../shared/cityPopulation.mjs';
 import {WEAPONS,WEAPON_BY_ID} from '../shared/weapons.mjs';
 import {wantedStars} from '../shared/cityLife.mjs';
 import {WEAPON_STORE_CATALOG} from '../weaponStoreCatalog.mjs';
+import {isHiddenDroneOffering} from './droneOffering';
 import {loadPlatformTpgBalance,PlatformBalanceChanged,loadWeaponStoreAccount,purchaseWeapon,type WeaponStoreAccount} from '../weaponStoreApi';
 import type {State,Player} from '../shared/engine.mjs';
 import {UPLOADED_WEAPONS} from '../shared/uploadedWeapons.mjs';
@@ -47,17 +48,17 @@ export function StreetArsenal({player:p,state,onAction,onOwned}:{player:Player;s
   catch(e){if(mounted.current){setMessage((e as Error).message);const current=(e as {account?:WeaponStoreAccount}).account;if(current){setAccount(current);grant.current(current.ownedWeaponIds);}else if((e as {code?:string}).code==='ALREADY_OWNED')void refresh();}}
   finally{locked.current=false;if(mounted.current)setBusy('');}
  }
- const catalog=new Map(WEAPON_STORE_CATALOG.map(w=>[w.weaponId,w]));
+ const catalog=new Map(WEAPON_STORE_CATALOG.filter(w=>!isHiddenDroneOffering(w.weaponId)).map(w=>[w.weaponId,w]));
  return <section>
   <p>{near?`${shop.name} · Shop from the open entrance`:'Choose a pistol marker on the city map, then walk to its open entrance.'}</p>
   <p><strong>{platform.balance===null?'—':platform.balance.toLocaleString()} TPG</strong> · TonPlayGram wallet <span role="status">{platform.message}</span> <button onClick={()=>void refreshPlatform()}>REFRESH WALLET BALANCE</button></p>
   <p>{account&&<><strong>{account.balanceTPG.toLocaleString()} TPG</strong> available to spend here · </>}<strong>${p.cash}</strong> street cash for ammunition, healing and armor.</p>
   <p role="status">{message}</p>{p.shopMessage&&<p role="status">{p.shopMessage}</p>}
-  {equipped&&p.inventory[p.weapon]&&!['melee','equipment'].includes(equipped.category)&&<p><button disabled={!canBuy||!quick.rounds||p.cash<quick.price} onClick={()=>onAction(`buy:ammo:max:${p.weapon}`)}>FILL {equipped.label.toUpperCase()} · +{quick.rounds} · ${quick.price}</button></p>}
+  {equipped&&!isHiddenDroneOffering(equipped.id)&&p.inventory[p.weapon]&&!['melee','equipment'].includes(equipped.category)&&<p><button disabled={!canBuy||!quick.rounds||p.cash<quick.price} onClick={()=>onAction(`buy:ammo:max:${p.weapon}`)}>FILL {equipped.label.toUpperCase()} · +{quick.rounds} · ${quick.price}</button></p>}
   <p>Firearm reserves hold up to 40 magazines; explosives hold 16. Hidden ammunition stashes refill matching weapons without switching your loadout.</p>{account&&<button disabled={!!busy} onClick={()=>void refresh()}>REFRESH SHOP BALANCE</button>}
   {!near&&<p>Owned weapons can be equipped anywhere.</p>}{wantedStars(p.wanted)>0&&<p>Lose your wanted stars before shopping.</p>}
-  <label>Category <select value={filter} onChange={e=>setFilter(e.target.value)}>{['all',...new Set(WEAPONS.map(w=>w.category))].map(c=><option key={c} value={c}>{c}</option>)}</select></label>
-  <div className="tsc-chapters">{WEAPONS.filter(w=>w.id!=='fpsGunAttack'&&(p.inventory[w.id]||catalog.has(w.id))&&(filter==='all'||w.category===filter)).map(w=>{
+  <label>Category <select value={filter} onChange={e=>setFilter(e.target.value)}>{['all',...new Set(WEAPONS.filter(w=>!isHiddenDroneOffering(w.id)).map(w=>w.category))].map(c=><option key={c} value={c}>{c}</option>)}</select></label>
+  <div className="tsc-chapters">{WEAPONS.filter(w=>!isHiddenDroneOffering(w.id)&&w.id!=='fpsGunAttack'&&(p.inventory[w.id]||catalog.has(w.id))&&(filter==='all'||w.category===filter)).map(w=>{
    const own=p.inventory[w.id],item=catalog.get(w.id);
    return <div key={w.id} className="tsc-weapon">{UPLOADED_WEAPONS.some(item=>item.id===w.id)&&<img width="128" height="72" src={`/assets/tirana-streets/weapon-thumbnails/${w.id}.webp`} alt="" loading="lazy"/>}<strong>{w.label}</strong><p>{w.category}{own&&!['melee','equipment'].includes(w.category)?` · ${own.ammo} loaded · ${own.reserve}/${reserveCapacity(w)} reserve`:''}</p>
     {w.id==='c4Charge'&&<p>Aim at a nearby surface, place with FIRE, then use DETONATE.</p>}{w.id==='shahedDrone'&&<p>Aim before launching. Up to two drones can fly at once.</p>}{w.id==='scope4x'&&<p>Automatically adds 4× aim zoom to owned rifles, SMGs and marksman weapons.</p>}{w.id==='armorCarrier'&&<p>Raises body armor capacity to 150. Refill plates with street cash below.</p>}
