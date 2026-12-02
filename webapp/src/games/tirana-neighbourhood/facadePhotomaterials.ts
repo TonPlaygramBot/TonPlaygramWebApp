@@ -3,6 +3,7 @@ import * as T from 'three';
 export const CITY_FACADE_ATLAS = '/assets/tirana-streets/environment/civilian-wall-atlas-v1.webp';
 // Location-constrained architectural treatment; shares the existing plaster atlas slot.
 export const CITY_FACADE_HILLSIDE_PLASTER = 7;
+export const CITY_FACADE_TODI_STUCCO = 8;
 
 type Tags = Record<string, string | undefined>;
 const homes = new Set(['apartments', 'residential', 'house', 'detached', 'terrace', 'semidetached_house']);
@@ -23,6 +24,16 @@ export function cityFacadeClass(tags: Tags = {}): number {
   return homes.has(type) ? 4 : shops.has(type) ? 5 : type === 'yes' ? 6 : 0;
 }
 
+// Authored proxy for the pale, aged stucco visible on this block. A local
+// exterior style, not a measurement or an OSM building:material assertion.
+const TODI_STUCCO_WAYS=new Set(['548010392','548611500']);
+export function cityBuildingFacadeClass(building:{id?:string|number;tags?:Tags}):number{
+ const tags=building.tags??{},base=cityFacadeClass(tags);
+ return base===6&&TODI_STUCCO_WAYS.has(String(building.id))&&
+   tags['addr:street']==='Rruga Todi Shkurti'&&tags['building:levels']==='2'
+   ? CITY_FACADE_TODI_STUCCO : base;
+}
+
 /** The window fallback is immediate and independent of texture availability.
  * When loaded, the existing licensed atlas adds surface detail to the same draw. */
 export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
@@ -32,7 +43,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   const atlasReady = {value: 0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-bays-v4';
+  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-bays-v5';
   material.onBeforeCompile = (shader, renderer) => {
     oldCompile.call(material, shader, renderer);
     shader.uniforms.cityFacadeAtlas = atlas;
@@ -52,12 +63,12 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
           vec2 tile = 1.0 - abs(mod(vCityFacade.xy * repeat, 2.0)-1.0);
           vec2 atlasUv = .5 * slot + (24.0 + tile * 208.0) / 512.0;
           vec3 photo = texture2D(cityFacadeAtlas, atlasUv).rgb;
-          float strength = c > 6.5 ? .43 : c > 5.5 ? .22 : c > 3.5 ? .30 : .56;
+          float strength = c > 7.5 ? .54 : c > 6.5 ? .43 : c > 5.5 ? .22 : c > 3.5 ? .30 : .56;
           diffuseColor.rgb *= mix(vec3(1.), min(photo * 2.15, vec3(1.30)), strength);
         }
         // Low plaster skirt: ground-floor depth cue follows the existing
         // wall projection only. Roof, silhouette, road and windows stay put.
-        if(vCityFacade.z > 6.5)
+        if(vCityFacade.z > 6.5 && vCityFacade.z < 7.5)
           diffuseColor.rgb *= mix(vec3(.82,.79,.74),vec3(1.),smoothstep(.07,.21,vCityFacade.y));
         // Window lines soften before they become smaller than a pixel.
         vec2 aa = max(fwidth(vCityWindow.xy), vec2(.003));

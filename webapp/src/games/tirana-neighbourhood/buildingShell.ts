@@ -1,6 +1,6 @@
 import {buildingGround} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
-import {CITY_FACADE_HILLSIDE_PLASTER,cityFacadeClass} from './facadePhotomaterials';
+import {CITY_FACADE_HILLSIDE_PLASTER,cityBuildingFacadeClass} from './facadePhotomaterials';
 import {kodraPlasterWall} from './kodraPriftit.mjs';
 import {sourceBuildingColour,windowRows} from './buildingAppearance';
 import {housingProfile} from '../tirana-east/housingCore.mjs';
@@ -14,7 +14,7 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
  const points=[...outer,...holes.flat()];
  const base=buildingGround(b),low=base+(b.minHeight||0),high=base+Math.max((b.minHeight||0)+.1,b.h);
  const wallColor=sourceBuildingColour(b),roofColor=sourceBuildingColour(b,false);
- const wallFacade=facades ? kodraPlasterWall(b)?CITY_FACADE_HILLSIDE_PLASTER:cityFacadeClass(b.tags) : 0;
+ const wallFacade=facades ? kodraPlasterWall(b)?CITY_FACADE_HILLSIDE_PLASTER:cityBuildingFacadeClass(b) : 0;
  const rows=windows&&!housingProfile(b)?windowRows(b):[];
  const character=rows.length?cityFacadeCharacter(b):null;
  const triangle=(a:number[],c:number[],d:number[],shade:number,facade=0,color=roofColor,bays=[0,0,0,0,0,0,0,0,0,0,0,0])=>{
