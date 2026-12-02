@@ -1,6 +1,6 @@
 import {describe,expect,it,vi} from 'vitest';
 import * as T from 'three';
-import {cityFacadeClass,installFacadePhotomaterials} from './facadePhotomaterials';
+import {CITY_FACADE_TODI_STUCCO,cityBuildingFacadeClass,cityFacadeClass,installFacadePhotomaterials} from './facadePhotomaterials';
 import {appendBuildingShell,shellGeometry} from './buildingShell';
 import {NEIGHBOURHOOD} from './data.mjs';
 import {HERO_IDS} from './assets.mjs';
@@ -28,6 +28,19 @@ describe('shared civilian photomaterials',()=>{
   expect(g.getAttribute('cityFacadeClass').array).toBeInstanceOf(Uint8Array);
   expect(g.getAttribute('cityFacadeClass').count).toBe(g.getAttribute('position').count);
   expect([...new Set(f)]).toEqual([0,4]);
+ });
+ it('uses the existing pale stucco atlas only on reviewed Todi shells',()=>{
+  const mapped=NEIGHBOURHOOD.buildings.filter(b=>cityBuildingFacadeClass(b)===CITY_FACADE_TODI_STUCCO);
+  expect(mapped.map(b=>b.id).sort()).toEqual(['548010392','548611500']);
+  for(const b of mapped){
+   const a:number[]=[],p:number[]=[],c:number[]=[],v:number[]=[],f:number[]=[];
+   appendBuildingShell(b,a,c);
+   appendBuildingShell(b,p,v,f);
+   expect(p).toEqual(a);expect(v).toEqual(c);
+   expect([...new Set(f)].sort()).toEqual([0,CITY_FACADE_TODI_STUCCO]);
+   expect(cityBuildingFacadeClass({...b,tags:{...b.tags,'building:material':'brick'}})).toBe(1);
+   expect(cityBuildingFacadeClass({...b,tags:{...b.tags,'addr:street':'Different street'}})).toBe(6);
+  }
  });
  it('fails closed and releases a late texture exactly once',async()=>{
   const material=new T.MeshStandardMaterial(),initial=material.onBeforeCompile;
