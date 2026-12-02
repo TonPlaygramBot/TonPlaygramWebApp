@@ -63,3 +63,20 @@ it('mounts both detailed meshes, not the simple sign fallback, for valid split r
   }finally{layer.dispose();}
  }finally{Object.assign(QUARTER,{shops,storefronts});}
 });
+
+it('mounts six distinct reviewed bays on the street-facing building, only once each',()=>{
+ vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockImplementation(
+  (()=>new Proxy({}, {get:(o,key)=>Reflect.has(o,key)?Reflect.get(o,key):()=>{}})) as typeof HTMLCanvasElement.prototype.getContext);
+ for(const profile of ['street','fps'] as const){
+  const layer=new TabakeveQuarterLayer({profile});
+  try{
+   for(const name of ['BYREKTORE','CENTURY 21 WEST','Celular.al','AKUAREL','WESTERN UNION','SWISS ECO CLEANING']){
+    const found:Array<import('three').Object3D>=[];
+    layer.group.traverse(o=>{if(o.name===name)found.push(o);});
+    expect(found).toHaveLength(1);
+    expect(found[0].userData).toMatchObject({buildingId:'651919189',visualOnly:true,approximate:true});
+    expect(found[0].children).toHaveLength(2);
+   }
+  }finally{layer.dispose();}
+ }
+});

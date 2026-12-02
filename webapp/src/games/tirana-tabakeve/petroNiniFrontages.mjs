@@ -17,7 +17,7 @@ const pose=({buildingId,x,y,z,yaw,width})=>[buildingId,x,y,z,yaw,width];
 function ownUnit(site,elevation) {
   const released=RELEASED[site.id];
   const retainReleased=pose(site).every((field,i)=>field===released.authored[i]);
-  return {...site,...(retainReleased?released.rendered:{}),elevation,approximate:true};
+  return {...site,...(retainReleased?released.rendered:{}),elevation,releasedPose:retainReleased,approximate:true};
 }
 
 /** Stable business identities are independent. An evidence-backed authored

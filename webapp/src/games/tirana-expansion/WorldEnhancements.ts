@@ -94,7 +94,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.group.add(this.tabakeve.group,this.monuments.group,this.junctionDetails.group);
     this.publicWaterPoints=new PublicWaterPointLayer(options.track?ribbonExclusion(options.track):undefined);
     this.group.add(this.cityCompletion.group,this.facadeCompletion.group,this.publicWaterPoints.group);
-    this.neighbourhood=new NeighbourhoodLayer(options);
+    this.neighbourhood=new NeighbourhoodLayer({...options,todiSparOwned:this.tabakeve.ownsTodiSpar});
     this.streetLife=new StreetLifeLayer(undefined,options);
     const matureTrees=options.supplementalTrees?.length ? [...CANOPY_TREES, ...options.supplementalTrees] : CANOPY_TREES;
     this.kavajaRacks=new KavajaRackLayer(groundWorld,matureTrees,options);
