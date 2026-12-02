@@ -31,6 +31,33 @@ int provide_address_gas_consumption() asm "10000000 PUSHINT";
     );
 }
 
+;; Narrow opt-in mint format: one standard workchain-0 recipient; no owner
+;; notification, attached forward amount or opaque payload during issuance.
+;; This preflight prevents malformed messages from reaching the wallet. It is
+;; not general bounce reconciliation and does not prove future fee adequacy.
+() check_mint_address(slice a) impure inline {
+    throw_unless(78, (a.slice_bits() == 267) & (a.preload_uint(3) == 4));
+    force_chain(a);
+}
+
+(int) check_mint_transfer(cell master_msg) impure inline {
+    slice body = master_msg.begin_parse();
+    throw_unless(77, (body.slice_bits() >= 109) & (body.slice_refs() == 0));
+    throw_unless(77, body~load_uint(32) == op::internal_transfer());
+    body~skip_bits(64);
+    int amount = body~load_coins();
+    slice from_address = body~load_msg_addr();
+    throw_unless(77, from_address.preload_uint(2) == 0);
+    slice response_address = body~load_msg_addr();
+    if (response_address.preload_uint(2) != 0) {
+        check_mint_address(response_address);
+    }
+    throw_unless(77, body~load_coins() == 0);
+    throw_unless(77, body.slice_bits() == 1);
+    throw_unless(77, body~load_uint(1) == 0);
+    return amount;
+}
+
 () mint_tokens(slice to_address, cell jetton_wallet_code, int amount, cell master_msg) impure {
     cell state_init = calculate_jetton_wallet_state_init(to_address, my_address(), jetton_wallet_code);
     slice to_wallet_address = calculate_jetton_wallet_address(state_init);
@@ -71,10 +98,10 @@ int provide_address_gas_consumption() asm "10000000 PUSHINT";
         slice to_address = in_msg_body~load_msg_addr();
         int amount = in_msg_body~load_coins();
         cell master_msg = in_msg_body~load_ref();
-        slice master_msg_cs = master_msg.begin_parse();
-        throw_unless(77, master_msg_cs~load_uint(32) == op::internal_transfer());
-        master_msg_cs~skip_bits(64); ;; query_id
-        int jetton_amount = master_msg_cs~load_coins();
+        check_mint_address(to_address);
+        int jetton_amount = check_mint_transfer(master_msg);
+        ;; Narrow static floor for these paired code versions, not a launch fee quote.
+        throw_unless(79, (amount >= 40000000) & (msg_value >= amount + 15000000));
         throw_unless(76, (jetton_amount > 0) & (total_supply + jetton_amount <= max_supply()));
         mint_tokens(to_address, jetton_wallet_code, amount, master_msg);
         save_data(total_supply + jetton_amount, admin_address, content, jetton_wallet_code);
