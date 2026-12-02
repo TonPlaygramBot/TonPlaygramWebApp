@@ -8,6 +8,46 @@ const cmp=(a,b)=>a<b?-1:a>b?1:0;
 const clean=x=>x.normalize('NFC').trim().toLocaleLowerCase('sq');
 const MATCH='both';
 const dispatchSchema=1;
+const categories=Object.freeze(['trees','facades','trafficLights','railings','shutters','verandas','signs','other']);
+const states=Object.freeze(['observed-match','difference','not-visible','no-reliable-coverage']);
+const sides=Object.freeze(['left','right']);
+const evidenceSchema=Object.freeze({version:1,categories,states,sides,
+ source:{fields:['captureDate','panoramaId'],dateFormat:'YYYY-MM or YYYY-MM-DD',
+ requiredWhen:['observed-match','difference','not-visible']}});
+
+const validCaptureDate=value=>{
+ if(typeof value!=='string'||!/^\d{4}-(0[1-9]|1[0-2])(-[0-3]\d)?$/.test(value))return false;
+ const iso=value.length===7?value+'-01':value;
+ const date=new Date(iso);
+ return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===iso;
+};
+
+export function summarizeTiranaLaneEvidence(dispatch,records){
+ const assigned=new Set(dispatch.lane.routes.flatMap(route=>route.segments.map(s=>s.id)));
+ const seen=new Set();
+ const categoriesByState=Object.fromEntries(states.map(state=>[state,0]));
+ for(const record of records){
+  const {segmentId,side,source,checks}=record;
+  if(!assigned.has(segmentId)||!sides.includes(side))throw Error('Evidence outside lane or invalid side');
+  const key=segmentId+':'+side;
+  if(seen.has(key))throw Error('Duplicate evidence for '+key);
+  seen.add(key);
+  if(!checks||Object.keys(checks).length!==categories.length||
+      !categories.every(category=>Object.hasOwn(checks,category)&&states.includes(checks[category]))){
+   throw Error('Expected one evidence state per category for '+key);
+  }
+  const checkedStates=categories.map(category=>checks[category]);
+  if((source!=null||checkedStates.some(state=>state!=='no-reliable-coverage'))&&
+      (!validCaptureDate(source?.captureDate)||typeof source?.panoramaId!=='string'||!source.panoramaId.trim())){
+   throw Error('Evidence requires capture date and panorama ID for '+key);
+  }
+  if(checkedStates.includes('difference')&&(typeof record.note!=='string'||!record.note.trim())){
+   throw Error('Describe observed differences for '+key);
+  }
+  for(const state of checkedStates)categoriesByState[state]++;
+ }
+ return {recordedSides:seen.size,unrecordedSides:assigned.size*2-seen.size,categoriesByState};
+}
 
 export function buildTiranaRouteBatches(streets,racing,{count=24}={}){
  if(!Number.isInteger(count)||count<1||count>100)throw Error('batch count must be 1–100');
@@ -84,14 +124,14 @@ export function buildTiranaRouteBatches(streets,racing,{count=24}={}){
  // different snapshots/counts cannot silently be coordinated together.
  const planId=createHash('sha256').update(JSON.stringify([dispatchSchema,streets.origin,batches])).digest('hex');
  for(const batch of batches)batch.assignmentId=planId+':'+batch.id;
- return {dispatchSchema,planId,origins:streets.origin,totals:{...totals,routeGroups:planar.length,
+ return {dispatchSchema,evidenceSchema,planId,origins:streets.origin,totals:{...totals,routeGroups:planar.length,
    namedGroups:planar.filter(g=>g.names.length).length,
    distinctLabels:new Set(planar.flatMap(g=>g.names.map(clean))).size},batches};
 }
 export function selectTiranaReviewLane(plan,id,expectedPlanId){
  if(expectedPlanId!==undefined&&plan.planId!==expectedPlanId)throw Error('Dispatch snapshot differs from expected plan');
  if(!Number.isInteger(id)||id<1||id>plan.batches.length)throw Error('lane must be 1–'+plan.batches.length);
- return {dispatchSchema:plan.dispatchSchema,planId:plan.planId,origins:plan.origins,lane:plan.batches[id-1]};
+ return {dispatchSchema:plan.dispatchSchema,evidenceSchema:plan.evidenceSchema,planId:plan.planId,origins:plan.origins,lane:plan.batches[id-1]};
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
