@@ -448,7 +448,9 @@ export class FirstPersonBody {
         if(!this.dead&&this.actor===actor)this.turiJump=new TuriJumpPresentation(actor.group,bones,feet);
       }).catch(()=>{/* The existing procedural jump remains available. */});
     }
-    this.turiJump?.update(useAuthoredJump,b.grounded,b.vy,dt);
+    // Use measured ground motion rather than requested input; a blocked or
+    // stopped landing still uses the full authored stationary pose.
+    this.turiJump?.update(useAuthoredJump,b.grounded,b.vy,dt,this.groundPose.speed);
     if(craft){
       set('leftupleg',-.83,0,.22);set('rightupleg',-.83,0,-.22);
       set('leftleg',1.2);set('rightleg',1.2);
