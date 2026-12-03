@@ -17,7 +17,7 @@ import {
 import { direction3 } from './spatialCore.mjs';
 import { carPoint, vehicleAnchors, steeringWheelContacts, steeringWheelAngle, STEERING_WHEEL_AXIS } from './vehicleCore.mjs';
 import {driverUp,driverDirection} from '../shared/driverView.mjs';
-import {solveHumanoidGrip,poseHumanoidFist,calibrateHumanoidFist} from './humanoidHands.mjs';
+import {solveHumanoidGrip,poseHumanoidFist,calibrateHumanoidFist,turiFistWeight,mapTuriHandAnatomy} from './humanoidHands.mjs';
 import {canonicalHumanoidBone, humanoidBones, headBoneIndices, solveHumanoidLimb, HumanoidLegPose} from './humanoidRig.mjs';
 import {groundMotion,groundCadence,stridePhase,turiGroundCadence,type GroundMotion} from './groundMotion.mjs';
 import {TuriLookImpact,usesTuriLookImpact} from './turiLookImpact.mjs';
@@ -171,7 +171,9 @@ export class FirstPersonBody {
     this.actor = actor;
     this.turiJump=undefined;
     this.turiJumpLoading=false;
-    this.bones = humanoidBones(actor.group);
+    const useTuriRig=actor.model === 'local-player' && usesTuriLookImpact(actor.group);
+    const rigBones=humanoidBones(actor.group);
+    this.bones = useTuriRig ? mapTuriHandAnatomy(rigBones) : rigBones;
     this.rests.clear();
     actor.group.traverse((o) => {
       if (o instanceof T.Bone) {
@@ -179,7 +181,7 @@ export class FirstPersonBody {
       }
     });
     this.legPose = new HumanoidLegPose(actor.group, this.bones);
-    this.turiLookImpact = actor.model === 'local-player' && usesTuriLookImpact(actor.group)
+    this.turiLookImpact = useTuriRig
       ? new TuriLookImpact(actor.group, this.bones) : undefined;
     this.turiJumpFeet=new Map();
     if(this.turiLookImpact)for(const side of ['left','right'] as const){
@@ -609,7 +611,13 @@ export class FirstPersonBody {
       left=mount(-.35,.764,.402);
       r=mount(.35,.764,.402);
     }
+
     const configForGrip=WEAPON_BY_ID.get(p.weapon);
+    const fistAmount=!car&&!armed
+      ? this.turiLookImpact
+        ? turiFistWeight(b.guard,a?.kind==='punch'?phase:null,p.weapon==='punch')
+        : Number(b.guard||a?.kind==='punch'||p.weapon==='punch')
+      : 0;
     if (!authoredArms) for(const side of ['left','right'] as const){
       const target=side==='left'?left:r;
       let solved=false;
@@ -630,7 +638,7 @@ export class FirstPersonBody {
       }
       if(!solved){
         armPose(root,this.bones,side,target);
-        if(!car&&!armed&&(b.guard||a?.kind==='punch'||p.weapon==='punch'))poseHumanoidFist(root,this.bones,side,1);
+        if(fistAmount>0)poseHumanoidFist(root,this.bones,side,fistAmount);
       }
     }
     // Finger joints for gripping hands are posed in measured anatomical space.
