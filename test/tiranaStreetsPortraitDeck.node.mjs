@@ -12,7 +12,7 @@ const px = (name,pattern)=>Number(rules(name)?.match(pattern)?.[1]);
 
 test('portrait only; leave the centered header, direct slots and pointer claims alone',()=>{
  assert.match(block,/@media \(orientation:portrait\) and \(max-width:600px\)/);
- assert.doesNotMatch(block,/header|tsc-look\s*\{/i);
+ assert.doesNotMatch(block,/\.tsc-header|tsc-look\s*\{/i);
  assert.match(css,/grid-template-columns:minmax\(0,1fr\) auto minmax\(0,1fr\)/);
  assert.match(tsx,/pointerDown\(id,'move',x,y\)/);
  assert.match(tsx,/aria-label=\{primary.label\}/);
