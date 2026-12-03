@@ -1,0 +1,243 @@
+street	side	axis	priority	highway	sourceSegmentsAcrossStreet	playableSegmentsAcrossStreet	sourceNamed	basePhysical	baseLabelOnly	baseRegistryOnly	draftNamed	draftPlain	unresolved	streetViewObserved	visualEvidence
+Bulevardi Bajram Curri	left	eastbound	true	footway,living_street,primary,service	218	218	2	1	1	0	0	0	1	0	needs dated side imagery
+Bulevardi Bajram Curri	right	eastbound	true	footway,living_street,primary,service	218	218	83	47	7	9	10	17	26	0	needs dated side imagery
+Bulevardi Dëshmorët e Kombit	left	northbound	true	pedestrian,secondary,tertiary	68	68	3	1	2	0	0	0	2	0	needs dated side imagery
+Bulevardi Dëshmorët e Kombit	right	northbound	true	pedestrian,secondary,tertiary	68	68	0	0	0	1	0	0	0	0	needs dated side imagery
+Bulevardi Gjergj Fishta	left	eastbound	true	footway,living_street,primary,service	112	112	31	20	0	5	4	6	8	0	needs dated side imagery
+Bulevardi Gjergj Fishta	right	eastbound	true	footway,living_street,primary,service	112	112	11	11	0	0	0	0	0	0	needs dated side imagery
+Bulevardi i Ri	left	northbound	true	secondary	50	50	1	0	0	0	0	0	1	0	needs dated side imagery
+Bulevardi i Ri	right	northbound	true	secondary	50	50	0	0	0	0	0	0	0	0	needs dated side imagery
+Bulevardi Migjeni	left	eastbound	false	secondary	70	70	6	3	2	0	0	0	3	0	needs dated side imagery
+Bulevardi Migjeni	right	eastbound	false	secondary	70	70	10	5	3	1	0	0	5	0	needs dated side imagery
+Bulevardi Zhan d'Ark	left	eastbound	false	primary	119	119	46	14	1	1	11	1	21	0	needs dated side imagery
+Bulevardi Zhan d'Ark	right	eastbound	false	primary	119	119	0	0	0	0	0	0	0	0	needs dated side imagery
+Bulevardi Zogu i Parë	left	northbound	true	secondary	30	30	19	12	6	2	0	1	7	0	needs dated side imagery
+Bulevardi Zogu i Parë	right	northbound	true	secondary	30	30	19	12	4	1	0	2	7	0	needs dated side imagery
+Rruga 28 Nëntori	left	eastbound	false	secondary	6	23	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga 28 Nëntori	right	eastbound	false	secondary	6	23	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga 29 Nëntori	left	eastbound	false	primary	47	54	2	0	0	0	2	2	0	0	needs dated side imagery
+Rruga 29 Nëntori	right	eastbound	false	primary	47	54	2	0	1	0	1	0	2	0	needs dated side imagery
+Rruga 3 Dhëshmorët	left	northbound	false	secondary	40	40	1	0	0	0	0	1	1	0	needs dated side imagery
+Rruga 3 Dhëshmorët	right	northbound	false	secondary	40	40	2	1	0	0	0	0	1	0	needs dated side imagery
+Rruga 5 Maji	left	eastbound	true	footway,residential,secondary,service	120	120	8	3	0	0	1	1	4	0	needs dated side imagery
+Rruga 5 Maji	right	eastbound	true	footway,residential,secondary,service	120	120	4	2	0	0	1	2	1	0	needs dated side imagery
+Rruga 7 Nëntori	left	northbound	false	secondary	23	23	1	1	0	0	0	3	0	0	needs dated side imagery
+Rruga 7 Nëntori	right	northbound	false	secondary	23	23	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Abdi Toptani	left	eastbound	false	secondary	12	12	1	0	1	0	0	0	1	0	needs dated side imagery
+Rruga Abdi Toptani	right	eastbound	false	secondary	12	12	3	1	0	2	0	0	2	0	needs dated side imagery
+Rruga Abdyl Frashëri	left	eastbound	true	residential,secondary	36	36	24	22	2	4	0	1	2	0	needs dated side imagery
+Rruga Abdyl Frashëri	right	eastbound	true	residential,secondary	36	36	11	10	1	1	0	4	1	0	needs dated side imagery
+Rruga Abedin D. Çiçi	left	northbound	false	secondary	16	31	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Abedin D. Çiçi	right	northbound	false	secondary	16	31	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Agush Gjergjevica	left	eastbound	false	secondary	57	57	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Agush Gjergjevica	right	eastbound	false	secondary	57	57	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Aleksandër Moisiu	left	eastbound	false	secondary	76	84	10	4	3	1	2	0	4	0	needs dated side imagery
+Rruga Aleksandër Moisiu	right	eastbound	false	secondary	76	84	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Ali Demi	left	eastbound	true	secondary	109	109	23	7	4	0	2	2	14	0	needs dated side imagery
+Rruga Ali Demi	right	eastbound	true	secondary	109	109	22	5	5	0	5	5	12	0	needs dated side imagery
+Rruga Ali Shefqeti	left	eastbound	false	secondary	48	48	3	1	0	0	1	0	1	0	needs dated side imagery
+Rruga Ali Shefqeti	right	eastbound	false	secondary	48	48	3	0	0	0	1	0	2	0	needs dated side imagery
+Rruga Arkitekt Kasemi	left	northbound	false	primary	31	31	20	7	1	0	4	6	9	0	needs dated side imagery
+Rruga Arkitekt Kasemi	right	northbound	false	primary	31	31	16	3	0	1	1	3	12	0	needs dated side imagery
+Rruga Artan Boriçi	left	eastbound	false	secondary	61	61	8	1	0	0	3	1	4	0	needs dated side imagery
+Rruga Artan Boriçi	right	eastbound	false	secondary	61	61	6	1	0	0	4	2	1	0	needs dated side imagery
+Rruga Asim Vokshi	left	eastbound	false	primary	80	87	22	14	7	2	1	0	7	0	needs dated side imagery
+Rruga Asim Vokshi	right	eastbound	false	primary	80	87	10	7	1	0	0	2	3	0	needs dated side imagery
+Rruga Azem Galica	left	eastbound	false	secondary	297	324	24	4	1	0	5	6	15	0	needs dated side imagery
+Rruga Azem Galica	right	eastbound	false	secondary	297	324	24	7	1	0	3	1	14	0	needs dated side imagery
+Rruga Bardhyl	left	northbound	true	primary	64	64	42	13	1	2	8	3	21	0	needs dated side imagery
+Rruga Bardhyl	right	northbound	true	primary	64	64	26	3	2	0	2	1	21	0	needs dated side imagery
+Rruga Bill Klinton	left	northbound	false	secondary	2	42	1	0	0	0	1	0	0	0	needs dated side imagery
+Rruga Bill Klinton	right	northbound	false	secondary	2	42	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Dedë Gjo Luli	left	northbound	false	secondary	19	19	5	5	0	3	0	2	0	0	needs dated side imagery
+Rruga Dedë Gjo Luli	right	northbound	false	secondary	19	19	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Dëshmorët e 4 Shkurtit	left	northbound	false	secondary	41	41	18	16	1	6	0	1	2	0	needs dated side imagery
+Rruga Dëshmorët e 4 Shkurtit	right	northbound	false	secondary	41	41	1	0	0	0	0	0	1	0	needs dated side imagery
+Rruga Diga e Liqenit	left	northbound	true	residential	19	19	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Diga e Liqenit	right	northbound	true	residential	19	19	1	0	0	0	0	0	1	0	needs dated side imagery
+Rruga Dine Hoxha	left	northbound	false	secondary	60	60	2	1	0	0	1	0	0	0	needs dated side imagery
+Rruga Dine Hoxha	right	northbound	false	secondary	60	60	4	0	0	0	0	0	4	0	needs dated side imagery
+Rruga Don Bosko	left	northbound	false	secondary	58	130	13	11	0	1	1	2	1	0	needs dated side imagery
+Rruga Don Bosko	right	northbound	false	secondary	58	130	22	13	3	1	3	5	6	0	needs dated side imagery
+Rruga Dr. Shefqet Ndroqi	left	northbound	false	secondary	112	163	1	1	0	0	0	2	0	0	needs dated side imagery
+Rruga Dr. Shefqet Ndroqi	right	northbound	false	secondary	112	163	8	3	1	0	3	2	2	0	needs dated side imagery
+Rruga Dritan Hoxha	left	eastbound	true	living_street,primary,residential,service	134	134	15	3	3	0	2	4	10	0	needs dated side imagery
+Rruga Dritan Hoxha	right	eastbound	true	living_street,primary,residential,service	134	134	18	4	4	1	1	2	13	0	needs dated side imagery
+Rruga e Dibrës	left	northbound	true	living_street,pedestrian,primary,residential,secondary,service	211	211	98	26	7	2	22	7	50	0	needs dated side imagery
+Rruga e Dibrës	right	northbound	true	living_street,pedestrian,primary,residential,secondary,service	211	211	68	25	7	2	16	7	27	0	needs dated side imagery
+Rruga e Durrësit	left	eastbound	true	footway,living_street,residential,secondary,service	82	82	21	12	2	3	1	1	8	0	needs dated side imagery
+Rruga e Durrësit	right	eastbound	true	footway,living_street,residential,secondary,service	82	82	35	17	7	0	0	0	18	0	needs dated side imagery
+Rruga e Elbasanit	left	northbound	true	primary	319	319	40	30	5	3	2	6	8	0	needs dated side imagery
+Rruga e Elbasanit	right	northbound	true	primary	319	319	51	27	6	6	6	3	18	0	needs dated side imagery
+Rruga e Kavajës	left	eastbound	true	living_street,primary,residential,secondary,service	228	230	133	77	11	2	14	7	42	0	needs dated side imagery
+Rruga e Kavajës	right	eastbound	true	living_street,primary,residential,secondary,service	228	230	79	26	6	1	10	5	43	0	needs dated side imagery
+Rruga e Shëngjergjt	left	eastbound	false	secondary	18	18	2	1	0	0	1	0	0	0	needs dated side imagery
+Rruga e Shëngjergjt	right	eastbound	false	secondary	18	18	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga e Shkodrës	left	northbound	false	primary	74	74	4	0	0	0	2	1	2	0	needs dated side imagery
+Rruga e Shkodrës	right	northbound	false	primary	74	74	1	0	0	0	0	0	1	0	needs dated side imagery
+Rruga Elez Isufi	left	eastbound	false	secondary	22	30	9	7	0	0	1	1	1	0	needs dated side imagery
+Rruga Elez Isufi	right	eastbound	false	secondary	22	30	3	2	0	0	0	0	1	0	needs dated side imagery
+Rruga Faik Ballanca	left	eastbound	true	residential	14	14	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Faik Ballanca	right	eastbound	true	residential	14	14	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Faik Kulla	left	eastbound	false	secondary	9	12	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Faik Kulla	right	eastbound	false	secondary	9	12	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Fatos Xhani	left	eastbound	false	secondary	12	12	9	6	1	1	1	0	2	0	needs dated side imagery
+Rruga Fatos Xhani	right	eastbound	false	secondary	12	12	3	3	0	0	0	0	0	0	needs dated side imagery
+Rruga Ferit Xhajko	left	eastbound	false	primary	96	115	10	3	3	0	1	1	6	0	needs dated side imagery
+Rruga Ferit Xhajko	right	eastbound	false	primary	96	115	5	1	0	0	3	7	1	0	needs dated side imagery
+Rruga Frang Bardhi	left	eastbound	false	secondary	79	100	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Frang Bardhi	right	eastbound	false	secondary	79	100	7	0	2	0	3	0	4	0	needs dated side imagery
+Rruga Gani Toptani	left	eastbound	false	secondary	31	31	2	0	0	0	0	0	2	0	needs dated side imagery
+Rruga Gani Toptani	right	eastbound	false	secondary	31	31	8	2	0	0	4	0	2	0	needs dated side imagery
+Rruga Gjergj Bubani	left	northbound	false	secondary	32	40	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Gjergj Bubani	right	northbound	false	secondary	32	40	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Gjon Buzuku	left	northbound	true	residential	27	27	3	2	0	0	1	0	0	0	needs dated side imagery
+Rruga Gjon Buzuku	right	northbound	true	residential	27	27	2	2	0	0	0	0	0	0	needs dated side imagery
+Rruga Hoxha Tahsim	left	northbound	true	residential,service	14	14	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Hoxha Tahsim	right	northbound	true	residential,service	14	14	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Hoxha Tahsin	left	eastbound	false	primary,secondary	41	41	12	2	2	0	0	2	10	0	needs dated side imagery
+Rruga Hoxha Tahsin	right	eastbound	false	primary,secondary	41	41	34	9	1	0	10	0	15	0	needs dated side imagery
+Rruga Ibrahim Pashë Bushatlliu	left	eastbound	false	secondary	33	62	2	0	0	0	1	0	1	0	needs dated side imagery
+Rruga Ibrahim Pashë Bushatlliu	right	eastbound	false	secondary	33	62	6	2	1	0	1	1	3	0	needs dated side imagery
+Rruga Ibrahim Rugova	left	northbound	true	residential,secondary,tertiary	71	71	31	26	3	2	0	0	5	0	needs dated side imagery
+Rruga Ibrahim Rugova	right	northbound	true	residential,secondary,tertiary	71	71	12	7	0	1	0	0	5	0	needs dated side imagery
+Rruga Ismail Ndroqi	left	northbound	false	secondary	6	6	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Ismail Ndroqi	right	northbound	false	secondary	6	6	9	4	0	1	0	0	5	0	needs dated side imagery
+Rruga Ismail Qemali	left	northbound	true	residential,tertiary	94	94	15	12	2	2	0	0	3	0	needs dated side imagery
+Rruga Ismail Qemali	right	northbound	true	residential,tertiary	94	94	17	7	5	2	1	0	9	0	needs dated side imagery
+Rruga Isuf Elezi	left	northbound	false	primary,secondary	30	50	5	1	3	0	0	0	4	0	needs dated side imagery
+Rruga Isuf Elezi	right	northbound	false	primary,secondary	30	50	4	1	1	0	2	1	1	0	needs dated side imagery
+Rruga Jahja Ballhysa	left	northbound	false	secondary	40	49	1	1	0	0	0	0	0	0	needs dated side imagery
+Rruga Jahja Ballhysa	right	northbound	false	secondary	40	49	1	0	0	0	1	0	0	0	needs dated side imagery
+Rruga Jul Variboba	left	eastbound	true	residential	13	13	4	1	2	0	0	0	3	0	needs dated side imagery
+Rruga Jul Variboba	right	eastbound	true	residential	13	13	1	0	0	2	0	0	1	0	needs dated side imagery
+Rruga Karapici	left	northbound	false	secondary	47	47	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Karapici	right	northbound	false	secondary	47	47	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Kasem Qafëzezi	left	northbound	false	secondary	23	23	1	0	0	0	0	6	1	0	needs dated side imagery
+Rruga Kasem Qafëzezi	right	northbound	false	secondary	23	23	5	1	1	0	0	0	4	0	needs dated side imagery
+Rruga Kasem Shima	left	northbound	false	secondary	7	25	2	0	0	0	1	0	1	0	needs dated side imagery
+Rruga Kasem Shima	right	northbound	false	secondary	7	25	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Kastriot Feska	left	northbound	false	primary	4	13	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Kastriot Feska	right	northbound	false	primary	4	13	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Kastriotet	left	northbound	false	primary	91	121	7	2	1	1	1	0	4	0	needs dated side imagery
+Rruga Kastriotet	right	northbound	false	primary	91	121	4	0	0	1	0	1	4	0	needs dated side imagery
+Rruga Kodra e Diellit	left	eastbound	false	secondary	6	83	1	1	0	0	0	0	0	0	needs dated side imagery
+Rruga Kodra e Diellit	right	eastbound	false	secondary	6	83	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Komuna e Parisit	left	northbound	true	living_street,residential,service	52	52	29	22	1	4	0	0	7	0	needs dated side imagery
+Rruga Komuna e Parisit	right	northbound	true	living_street,residential,service	52	52	13	8	1	2	0	0	5	0	needs dated side imagery
+Rruga Konferenca e Pezës	left	eastbound	false	primary	77	77	1	0	0	0	1	1	0	0	needs dated side imagery
+Rruga Konferenca e Pezës	right	eastbound	false	primary	77	77	2	0	1	0	0	1	2	0	needs dated side imagery
+Rruga Kont Leopold Bertold	left	northbound	false	secondary	24	24	5	3	0	1	0	0	2	0	needs dated side imagery
+Rruga Kont Leopold Bertold	right	northbound	false	secondary	24	24	4	2	0	1	1	0	1	0	needs dated side imagery
+Rruga Kristo Luarasi	left	northbound	false	secondary	26	26	1	1	0	0	0	0	0	0	needs dated side imagery
+Rruga Kristo Luarasi	right	northbound	false	secondary	26	26	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Liqeni i Thatë	left	eastbound	true	tertiary	77	77	0	0	0	0	0	1	0	0	needs dated side imagery
+Rruga Liqeni i Thatë	right	eastbound	true	tertiary	77	77	13	11	1	0	1	0	2	0	needs dated side imagery
+Rruga Llazi Miho	left	eastbound	false	primary	94	94	5	2	1	2	1	0	2	0	needs dated side imagery
+Rruga Llazi Miho	right	eastbound	false	primary	94	94	3	0	1	0	1	0	3	0	needs dated side imagery
+Rruga Lord Bajroni	left	northbound	false	primary,secondary	28	28	8	1	2	0	1	3	7	0	needs dated side imagery
+Rruga Lord Bajroni	right	northbound	false	primary,secondary	28	28	5	3	0	0	1	0	1	0	needs dated side imagery
+Rruga Luigj Gurakuqi	left	eastbound	true	pedestrian,residential,secondary	23	23	20	16	2	1	0	1	4	0	needs dated side imagery
+Rruga Luigj Gurakuqi	right	eastbound	true	pedestrian,residential,secondary	23	23	16	11	1	2	0	0	5	0	needs dated side imagery
+Rruga Mihal Durri	left	northbound	false	secondary	1	1	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Mihal Durri	right	northbound	false	secondary	1	1	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Mihal Grameno	left	eastbound	true	residential,service,tertiary	232	232	3	2	1	0	0	1	1	0	needs dated side imagery
+Rruga Mihal Grameno	right	eastbound	true	residential,service,tertiary	232	232	3	3	0	2	0	0	0	0	needs dated side imagery
+Rruga Mine Peza	left	eastbound	true	residential,secondary	49	49	20	12	2	3	1	3	7	0	needs dated side imagery
+Rruga Mine Peza	right	eastbound	true	residential,secondary	49	49	37	19	1	6	3	2	15	0	needs dated side imagery
+Rruga Muhamet Gjollesha	left	northbound	true	living_street,primary,service	156	156	38	16	4	1	7	2	15	0	needs dated side imagery
+Rruga Muhamet Gjollesha	right	northbound	true	living_street,primary,service	156	156	32	22	0	0	2	6	8	0	needs dated side imagery
+Rruga Muharrem Butka	left	eastbound	false	secondary	32	32	2	0	0	0	1	0	1	0	needs dated side imagery
+Rruga Muharrem Butka	right	eastbound	false	secondary	32	32	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Muharrem Çauhshi	left	eastbound	false	secondary	40	40	4	1	0	0	1	0	2	0	needs dated side imagery
+Rruga Muharrem Çauhshi	right	eastbound	false	secondary	40	40	1	1	0	0	0	0	0	0	needs dated side imagery
+Rruga Muhedin Llagani	left	northbound	false	primary	2	2	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Muhedin Llagani	right	northbound	false	primary	2	2	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Murat Toptani	left	northbound	true	pedestrian,residential	5	5	2	1	1	0	0	0	1	0	needs dated side imagery
+Rruga Murat Toptani	right	northbound	true	pedestrian,residential	5	5	2	0	0	0	0	0	2	0	needs dated side imagery
+Rruga Myhedin Llagami	left	northbound	false	secondary	20	20	2	0	0	0	2	1	0	0	needs dated side imagery
+Rruga Myhedin Llagami	right	northbound	false	secondary	20	20	2	1	0	0	0	0	1	0	needs dated side imagery
+Rruga Myslym Keta	left	northbound	false	primary	75	100	14	5	0	1	1	2	8	0	needs dated side imagery
+Rruga Myslym Keta	right	northbound	false	primary	75	100	1	0	0	1	0	0	1	0	needs dated side imagery
+Rruga Myslym Shyri	left	eastbound	true	footway,living_street,secondary,service,steps,tertiary	132	132	50	28	1	3	2	2	20	0	needs dated side imagery
+Rruga Myslym Shyri	right	eastbound	true	footway,living_street,secondary,service,steps,tertiary	132	132	89	65	2	1	4	5	20	0	needs dated side imagery
+Rruga Nazmi Rushiti	left	northbound	false	primary	4	33	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Nazmi Rushiti	right	northbound	false	primary	4	33	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Njazi Meka	left	northbound	false	secondary	70	110	6	3	1	0	1	3	3	0	needs dated side imagery
+Rruga Njazi Meka	right	northbound	false	secondary	70	110	3	0	0	0	0	0	3	0	needs dated side imagery
+Rruga Pasho Hysa	left	northbound	false	secondary	64	81	1	1	0	0	0	0	0	0	needs dated side imagery
+Rruga Pasho Hysa	right	northbound	false	secondary	64	81	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Pavaresia	left	eastbound	false	secondary	45	84	3	1	1	0	0	0	2	0	needs dated side imagery
+Rruga Pavaresia	right	eastbound	false	secondary	45	84	1	0	0	0	2	0	0	0	needs dated side imagery
+Rruga Petrit Radovicka	left	eastbound	false	secondary	47	63	3	0	1	0	0	1	3	0	needs dated side imagery
+Rruga Petrit Radovicka	right	eastbound	false	secondary	47	63	2	0	0	0	0	0	2	0	needs dated side imagery
+Rruga Petro Nini Luarasi	left	eastbound	true	residential,tertiary	97	97	10	3	1	1	2	0	5	0	needs dated side imagery
+Rruga Petro Nini Luarasi	right	eastbound	true	residential,tertiary	97	97	20	11	1	0	2	2	7	0	needs dated side imagery
+Rruga Pjetër Bogdani	left	eastbound	true	residential	22	22	19	12	1	1	0	0	7	0	needs dated side imagery
+Rruga Pjetër Bogdani	right	eastbound	true	residential	22	22	18	17	0	2	0	0	1	0	needs dated side imagery
+Rruga Pjetër Budi	left	eastbound	false	secondary	89	333	1	0	0	0	0	0	1	0	needs dated side imagery
+Rruga Pjetër Budi	right	eastbound	false	secondary	89	333	2	2	0	0	0	0	0	0	needs dated side imagery
+Rruga Prishtina	left	eastbound	false	secondary	72	72	1	0	0	2	0	0	1	0	needs dated side imagery
+Rruga Prishtina	right	eastbound	false	secondary	72	72	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Qemal Stafa	left	eastbound	true	living_street,residential	102	102	33	18	1	0	0	0	15	0	needs dated side imagery
+Rruga Qemal Stafa	right	eastbound	true	living_street,residential	102	102	26	11	3	1	0	0	15	0	needs dated side imagery
+Rruga Reshit Petrela	left	eastbound	false	primary	28	39	6	3	0	0	0	0	3	0	needs dated side imagery
+Rruga Reshit Petrela	right	eastbound	false	primary	28	39	17	15	0	0	1	0	1	0	needs dated side imagery
+Rruga Riglata	left	eastbound	false	secondary	8	25	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Riglata	right	eastbound	false	secondary	8	25	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Sadik Petrela	left	eastbound	false	secondary	64	84	10	3	0	0	0	0	7	0	needs dated side imagery
+Rruga Sadik Petrela	right	eastbound	false	secondary	64	84	5	1	0	0	0	1	4	0	needs dated side imagery
+Rruga Saimir Duçkollari	left	eastbound	false	secondary	22	22	1	1	0	0	0	0	0	0	needs dated side imagery
+Rruga Saimir Duçkollari	right	eastbound	false	secondary	22	22	3	0	1	0	0	0	3	0	needs dated side imagery
+Rruga Sami Frashëri	left	northbound	false	secondary	46	70	37	27	2	2	1	0	9	0	needs dated side imagery
+Rruga Sami Frashëri	right	northbound	false	secondary	46	70	16	15	1	1	0	0	1	0	needs dated side imagery
+Rruga Selim Brahja	left	northbound	false	primary	70	179	1	0	0	0	0	1	1	0	needs dated side imagery
+Rruga Selim Brahja	right	northbound	false	primary	70	179	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Shkelqim Fusha	left	eastbound	false	secondary	21	21	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Shkelqim Fusha	right	eastbound	false	secondary	21	21	12	5	3	2	1	1	6	0	needs dated side imagery
+Rruga Siri Kodra	left	northbound	true	residential,secondary,service,tertiary	111	111	14	3	4	0	1	2	10	0	needs dated side imagery
+Rruga Siri Kodra	right	northbound	true	residential,secondary,service,tertiary	111	111	11	2	0	0	0	1	9	0	needs dated side imagery
+Rruga Sokrat Miho	left	eastbound	false	secondary	46	46	8	5	1	0	0	1	3	0	needs dated side imagery
+Rruga Sokrat Miho	right	eastbound	false	secondary	46	46	10	9	0	0	0	1	1	0	needs dated side imagery
+Rruga Sotir Caci	left	eastbound	false	secondary	82	82	6	4	0	0	1	2	1	0	needs dated side imagery
+Rruga Sotir Caci	right	eastbound	false	secondary	82	82	9	5	0	0	4	2	0	0	needs dated side imagery
+Rruga Sulejman Delvina	left	eastbound	false	primary,secondary	71	83	17	8	1	0	3	2	6	0	needs dated side imagery
+Rruga Sulejman Delvina	right	eastbound	false	primary,secondary	71	83	24	19	1	1	3	1	2	0	needs dated side imagery
+Rruga Tefta Tashko Koço	left	eastbound	true	residential	35	35	12	6	1	0	0	0	6	0	needs dated side imagery
+Rruga Tefta Tashko Koço	right	eastbound	true	residential	35	35	11	10	0	1	0	0	1	0	needs dated side imagery
+Rruga Teodor Keko	left	northbound	true	secondary,secondary_link	149	149	26	14	7	5	1	3	11	0	needs dated side imagery
+Rruga Teodor Keko	right	northbound	true	secondary,secondary_link	149	149	10	0	0	0	3	0	8	0	needs dated side imagery
+Rruga Todi Shkurti	left	eastbound	true	living_street,residential,service,tertiary	138	138	4	2	0	0	1	0	1	0	needs dated side imagery
+Rruga Todi Shkurti	right	eastbound	true	living_street,residential,service,tertiary	138	138	10	8	0	0	0	0	2	0	needs dated side imagery
+Rruga Tom Plezha	left	eastbound	false	secondary	23	23	1	1	0	0	0	0	0	0	needs dated side imagery
+Rruga Tom Plezha	right	eastbound	false	secondary	23	23	3	1	0	0	1	1	1	0	needs dated side imagery
+Rruga Tre Dëshmorët	left	eastbound	false	secondary	82	82	6	4	1	1	1	0	1	0	needs dated side imagery
+Rruga Tre Dëshmorët	right	eastbound	false	secondary	82	82	5	3	0	0	1	1	1	0	needs dated side imagery
+Rruga Urani Pano	left	eastbound	false	secondary	12	12	4	4	0	8	0	1	0	0	needs dated side imagery
+Rruga Urani Pano	right	eastbound	false	secondary	12	12	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Vangjel Noti	left	northbound	true	residential,secondary,service	130	130	3	2	0	0	0	1	1	0	needs dated side imagery
+Rruga Vangjel Noti	right	northbound	true	residential,secondary,service	130	130	1	0	0	0	0	0	1	0	needs dated side imagery
+Rruga Vath Koreshi	left	northbound	true	residential	10	10	2	2	0	0	0	0	0	0	needs dated side imagery
+Rruga Vath Koreshi	right	northbound	true	residential	10	10	1	1	0	0	0	0	0	0	needs dated side imagery
+Rruga Xhanfize Keko	left	eastbound	false	secondary	112	112	42	13	1	0	4	3	25	0	needs dated side imagery
+Rruga Xhanfize Keko	right	eastbound	false	secondary	112	112	46	21	2	0	13	3	12	0	needs dated side imagery
+Rruga Xhemal Allal	left	northbound	false	secondary	2	2	0	0	0	0	0	0	0	0	needs dated side imagery
+Rruga Xhemal Allal	right	northbound	false	secondary	2	2	3	0	0	0	1	0	2	0	needs dated side imagery
+Rruga Xhorxh W. Bush	left	northbound	false	secondary	56	56	2	0	0	0	0	0	2	0	needs dated side imagery
+Rruga Xhorxh W. Bush	right	northbound	false	secondary	56	56	19	14	4	1	0	0	5	0	needs dated side imagery
+Sheshi Brryli	left	eastbound	true	pedestrian	19	19	2	1	1	0	0	0	1	0	needs dated side imagery
+Sheshi Brryli	right	eastbound	true	pedestrian	19	19	0	0	0	0	0	0	0	0	needs dated side imagery
+Sheshi Ferenc Nopçka	left	northbound	false	primary,secondary	28	32	1	0	0	0	0	0	1	0	needs dated side imagery
+Sheshi Ferenc Nopçka	right	northbound	false	primary,secondary	28	32	2	1	1	0	0	1	1	0	needs dated side imagery
+Sheshi Floran Kondi	left	eastbound	false	secondary	9	21	0	0	0	0	0	0	0	0	needs dated side imagery
+Sheshi Floran Kondi	right	eastbound	false	secondary	9	21	0	0	0	0	0	0	0	0	needs dated side imagery
+Sheshi Karl Topia	left	eastbound	true	primary,residential	51	51	2	2	0	0	0	0	0	0	needs dated side imagery
+Sheshi Karl Topia	right	eastbound	true	primary,residential	51	51	0	0	0	0	0	0	0	0	needs dated side imagery
+Sheshi Shiqponja	left	eastbound	false	primary,secondary	4	4	0	0	0	0	0	0	0	0	needs dated side imagery
+Sheshi Shiqponja	right	eastbound	false	primary,secondary	4	4	0	0	0	0	0	0	0	0	needs dated side imagery
+Sheshi Skënderbej	left	northbound	false	secondary	12	30	0	0	0	0	0	0	0	0	needs dated side imagery
+Sheshi Skënderbej	right	northbound	false	secondary	12	30	0	0	0	0	0	0	0	0	needs dated side imagery
+Unaza e Madhe e Tiranës	left	eastbound	false	trunk	845	845	0	0	0	0	0	0	0	0	needs dated side imagery
+Unaza e Madhe e Tiranës	right	eastbound	false	trunk	845	845	0	0	0	0	0	0	0	0	needs dated side imagery
+Ura te Brryli	left	northbound	false	primary	8	8	0	0	0	0	0	0	0	0	needs dated side imagery
+Ura te Brryli	right	northbound	false	primary	8	8	0	0	0	0	0	0	0	0	needs dated side imagery
