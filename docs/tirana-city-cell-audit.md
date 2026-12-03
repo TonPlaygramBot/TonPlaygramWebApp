@@ -17,3 +17,11 @@ Potential inputs: refreshed OpenStreetMap, Microsoft Global ML Building Footprin
 
 ## Reproduced baseline at b346b19 / bf63481
 923 populated cells; 34,028 building records; 28,699 documented height placeholders; 99,544 raw road segments (12,003 major-class). Six focused tests pass. This is baseline inventory, not a fresh census. In a separate controlled replay of 82 already documented roofs, withholding those records brought up 73 isolated candidates and 9 overlap reviews; with all 82 in the map none were reported as missing. Genuine external comparison and real visual checks remain pending.
+
+## Evidence-ranked updates across the game map
+For a newer snapshot use the entire in-game extent (not the administrative municipality), and preserve each source's coverage and capture date. A source can optionally supply numeric `heightMetres` or integer `buildingLevels` for the same documented building ID. Never transform source storeys into measured metres. Do not copy heights across neighboring building IDs or assume a one-storey placeholder is correct.
+
+- **Footprint candidates:** no nearby game envelope enters review; an overlapping envelope without a stable ID remains ambiguous. Multiple game records sharing the same ID remain ambiguous rather than silently selecting one.
+- **Existing outlines:** sample both boundaries for a documented same-ID match, including interior edge sample points, and compare area. Within 1 m sample deviation and 12% area delta is labeled compatible for screening, not proof of geometric or visual truth. Distinct, displaced and invalid geometry enter outline review.
+- **Heights:** assess only compatible, unique linked footprints. Distinguish numeric source heights requiring review, source storeys, agreement and no independent height evidence. The queue never writes geometry or treats a source tag as surveyed.
+- Sort cell packets by missing candidates first, then outline reviews and source-backed height reviews, then major-road exposure. Once confirmed in licensed data and on the ground, apply each reviewed batch to both games, preserve circulation/clearance, and record what is still uncertain. Facades and local street objects are verified separately in images or field observations and are never inferred from an outline.
