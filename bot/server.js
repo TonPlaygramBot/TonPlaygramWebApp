@@ -994,7 +994,9 @@ function getAvailableTable(
         (alreadySeated || existing.players.length < existing.maxPlayers) &&
         isMatchMetaCompatible(existing.meta, normalizedMeta, gameType);
       if (canJoinForced) return existing;
-      if (isHostedTable) return null;
+      // Pool reads may carry an invite or reconnect ID. An incompatible
+      // request must never replace an existing table at that ID.
+      if (isHostedTable || gameType === 'poolroyale') return null;
     }
 
     if (isHostedTable) {
