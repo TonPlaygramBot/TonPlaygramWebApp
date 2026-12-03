@@ -80,3 +80,12 @@ Initial planar screen against all 99,544 game street/path records and 8,392 rend
 - Road overlap hold: 1576304104, 1583953607, 1583953610.
 - Additional road/path proximity within 2 m: 1572445871, 1572445872, 1568394095, 1576298697, 1572368037, 1576298698, 1576299933, 1576453676, 1583953606.
 - No candidate within 2 m of a current Racing ribbon or the map border. This is a horizontal screen, not a game/collision pass; all 48 with no street proximity flag still need independent dated roof confirmation and spot checks in both renderers. Never add all remaining candidates simply because this screen did not flag them.
+
+
+## Resolution log: December 3, 2026
+
+[City infill #26258](https://github.com/TonPlaygramBot/TonPlaygramWebApp/pull/26258) incorporated 14 candidates from cell `1:11` in both worlds. [Roof review and provenance](tirana-south-roof-check.md) identifies the sources and the seven rows held. The 14 are exterior volumes using an explicit default height; confirmed façades, storeys, entrances and gameplay rendering are separate. Do not use this log as deployment verification.
+
+Of 60 original candidates, 14 have been incorporated, seven were visually reviewed but held, and 39 have not completed visual review. Among the 39, three overlap road geometry and seven more sit within 2 m of a road/path; these ten remain held pending better alignment or source evidence. The remaining 29 have no flags in the initial planar screen but still need independent visual corroboration. The initial comparison is not a census of all missing buildings. Keep this footprint queue separate from the 219 same-ID outline reviews, the height work, and frontage/street-object QA.
+
+[Skyline correction #26257](https://github.com/TonPlaygramBot/TonPlaygramWebApp/pull/26257) implements two source-backed heights in both worlds, keeping Downtown One's architect-published 140 m. These are height overrides on existing objects, not three new buildings.
