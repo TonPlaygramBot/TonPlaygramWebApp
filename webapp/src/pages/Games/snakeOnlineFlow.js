@@ -20,7 +20,8 @@ export async function runSnakeOnlineFlow({
   onGameStart
 }) {
   const capacity = table?.capacity || Number(table?.id?.split('-')[1]) || 4;
-  const setCleanup = (cleanup) => {
+  const setCleanup = (updater) => {
+    const cleanup = updater();
     refs.cleanupRef.current = async ({ keepError = false } = {}) => {
       cleanup?.({ keepError });
       state.setIsSearching(false);
