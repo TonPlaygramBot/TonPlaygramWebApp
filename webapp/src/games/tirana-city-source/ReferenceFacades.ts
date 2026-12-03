@@ -1,3 +1,4 @@
+import {shallvaretFacadeDetails} from './ShallvaretFacadeDetails';
 import {vila31Details} from './Vila31Details';
 import {westernFacadeDetails} from './WesternFacadeDetails';
 import {BlenderMosque} from './BlenderMosque';
@@ -102,6 +103,7 @@ export class ReferenceFacades {
       if(profile.style==='laguna-kiosk')for(const e of edges)
         wall(e,profile.trim,e.length/2,shellHeight-.085,e.length+.04,.17,.15,.09);
       for(const e of detailed||profile.style==='laguna-kiosk'||market?[]:edges){
+        if(profile.style==='shallvaret-east'&&shallvaretFacadeDetails(e,height,add,wall))continue;
         if(profile.style==='nine-storey-dibra'){
           wall(e,profile.trim,e.length/2,height-.16,e.length,.29,.29);
           wall(e,0x92816b,e.length/2,.38,e.length,.72,.13);
