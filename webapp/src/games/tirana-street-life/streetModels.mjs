@@ -140,7 +140,7 @@ export function buildStreetModel(site,type){
   box(0x285859,0,2.69,.24,w,.56,.21);
   sign('Laguna  ·  PIZZA & ICE CREAM',0,2.69,.351,w-.1,.43,'#285859','#f4f3e9');
  }else if(type==='storefront'&&site.visualStyle==='bar-west-terrace'){
-  // Reference shows cream parasols, dark seats and rustic small tables.
+  // West's terrace photo: cream canopies on white poles, dark chairs, wood tables and pale planters.
   // Public exterior only: no new building, interior or invented monument.
   box(0x212b2b,0,2.46,.10,4.6,.47,.11);
   sign('BAR WEST',0,2.46,.167,4.48,.35,'#212b2b','#faf0d9');
@@ -160,8 +160,18 @@ export function buildStreetModel(site,type){
     box(0x2b3232,x,.73,zz+side*.16,.45,.29,.035);
     for(const dx of [-.17,.17])pole(x+dx,.05,zz,.41,.025);
    }
-   pole(x,.03,z,2.29,.03,0xb5a994);
-   parts.push({shape:'cone',color:0xddd0ad,p:[x,2.35,z],s:[1.06,.27,1.06]});
+   box(0xd9d7cd,x,.055,z,.36,.11,.36);
+   pole(x,.11,z,2.18,.026,0xe4e0d7);
+   parts.push({shape:'cone',color:0xe7dac1,p:[x,2.35,z],s:[1.28,.19,1.17]});
+   // Keep shallow planters to the outer bays, preserving the center entrance.
+   const planterX=Math.sign(x)*1.99, planterZ=1.61;
+   box(0xe0dfd6,planterX,.135,planterZ,.39,.27,.66);
+   box(0x9e9a8b,planterX,.278,planterZ,.414,.034,.694);
+   box(0x564737,planterX,.30,planterZ,.32,.024,.59);
+   for(const dz of [-.20,0,.20]){
+    box(dz===0?0x535f3b:0x626e49,planterX,.36,planterZ+dz,.23,.13,.18);
+    box(0xe8e6df,planterX+Math.sign(x)*.195,.14,planterZ+dz,.018,.18,.023);
+   }
   }
  }else if(type==='storefront'&&site.facadeEntrance){
   const bank=site.category==='bank',mall=site.category==='mall',w=site.width;
