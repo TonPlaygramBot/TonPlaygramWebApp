@@ -287,6 +287,7 @@ export async function runSnookerRoyalOnlineFlow({
   let sessionActive = true;
   let reconnectRecoveryInFlight = false;
   let completedTableId = '';
+  let unresolvedAfterDisconnect = false;
   const clearedCleanup = () => {};
 
   let accountId;
@@ -421,7 +422,7 @@ export async function runSnookerRoyalOnlineFlow({
     socketInstance.off('gameStarted', handleGameStart);
     socketInstance.off('disconnect', handleSocketDisconnect);
     socketInstance.off('connect', handleSocketReconnect);
-    if (!preserveSeat && pendingTableRef.current && account) {
+    if (!preserveSeat && !unresolvedAfterDisconnect && pendingTableRef.current && account) {
       socketInstance.emit('leaveLobby', {
         tpcAccountNumber: account,
         tpcAccountId: account,
@@ -439,12 +440,18 @@ export async function runSnookerRoyalOnlineFlow({
     setSpinningPlayer('');
     setIsSearching(false);
     if (!keepError) setMatchingError('');
-    if (sessionDebit) {
+    if (sessionDebit && !unresolvedAfterDisconnect) {
       await refundStake(refundReason || 'manual_cleanup', { account });
     }
   }
 
   const triggerTimeoutRefund = (reason, message, extra = {}) => {
+    if (unresolvedAfterDisconnect) {
+      setMatchStatus('Waiting to restore your online seat…');
+      setMatchingError('Could not verify the match status. Reconnect to resume.');
+      logSupportError(message, null, { reason, ...extra });
+      return;
+    }
     setMatchStatus('');
     setMatchingError(message);
     cleanupLobby({ account: accountId, refundReason: reason, keepError: true });
@@ -618,6 +625,8 @@ export async function runSnookerRoyalOnlineFlow({
           handleGameStart(res.gameStart);
           return;
         }
+        unresolvedAfterDisconnect = false;
+        setMatchingError('');
         socketInstance.emit('confirmReady', {
           tpcAccountNumber: accountId,
           tpcAccountId: accountId,
@@ -630,10 +639,13 @@ export async function runSnookerRoyalOnlineFlow({
 
   function handleSocketDisconnect() {
     if (!sessionActive) return;
+    unresolvedAfterDisconnect = true;
+    seatRequestGeneration += 1;
     clearTimeoutSafely(seatTimeoutRef);
-    // Retain the original match deadline across transport changes. If
-    // disconnected before seating, start a bounded recovery window now.
-    if (!matchTimeoutRef.current) startMatchTimeout(pendingTableRef.current);
+    // A transport drop is not proof that an acknowledged table did not
+    // start while this client was offline. Do not refund on that ambiguity;
+    // restore the authoritative seat and replay its start state on reconnect.
+    clearTimeoutSafely(matchTimeoutRef);
     setIsSearching(true);
     setMatchStatus('Connection interrupted. Restoring your seat…');
   }
@@ -651,20 +663,20 @@ export async function runSnookerRoyalOnlineFlow({
       );
       if (!sessionActive) return;
       if (!registered) {
-        triggerTimeoutRefund(
-          'socket_reconnect_registration_failed',
-          'Unable to restore your online seat.',
-          { accountId, tableId: acknowledgedTableId }
-        );
+        setMatchStatus('Waiting to restore your online seat…');
+        setMatchingError('Could not verify the match status. Reconnect to resume.');
+        logSupportError('Snooker seat status unresolved after reconnect', null, {
+          accountId, tableId: acknowledgedTableId
+        });
         return;
       }
       seatAttempts = 0;
       seatTimeoutRef.current = setTimeout(() => {
-        triggerTimeoutRefund(
-          'seat_reconnect_timeout',
-          'Timed out while restoring the online arena.',
-          { accountId, tableId: acknowledgedTableId }
-        );
+        setMatchStatus('Waiting to restore your online seat…');
+        setMatchingError('Could not verify the match status. Reconnect to resume.');
+        logSupportError('Snooker seat acknowledgement missing after reconnect', null, {
+          accountId, tableId: acknowledgedTableId
+        });
       }, seatTimeoutMs);
       seatPlayer(acknowledgedTableId);
     } finally {
