@@ -225,7 +225,7 @@ export class SceneSound {
     }
     const now = c.currentTime;
     loop.filter.frequency.setTargetAtTime(clamp(cutoff, 100, 2500), now, .23);
-    loop.gain.gain.setTargetAtTime(clamp(volume, 0, .10), now, .23);
+    loop.gain.gain.setTargetAtTime(clamp(volume * (loop.recorded ? 1.7 : 1), 0, loop.recorded ? .13 : .10), now, .23);
   }
   silenceLoops() { const now = this.context?.currentTime ?? 0; this.loops.forEach(l => { l.gain.gain.cancelScheduledValues(now); l.gain.gain.setValueAtTime(0, now); }); }
   private stopVoices() { for (const v of [...this.voices]) { try { v.source.stop(); } catch {} v.clean(); } }
