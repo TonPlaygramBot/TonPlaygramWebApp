@@ -1,0 +1,49 @@
+// Lightweight original visual geometry. All colors and shelf stock are fictional.
+export function kioskPilotArt(){
+ const out=[];
+ const add=(color,x,y,z,w,h,d,part='kiosk',layer='solid',rx=0)=>out.push({color,x,y,z,w,h,d,part,layer,rx});
+ const blue=0x4a97ac,edge=0x6cb5c3,metal=0x283438,pale=0xb7c4c3,pane=0x35484b;
+ add(metal,0,.055,0,2.4,.11,1.50);
+ add(blue,0,1.1,-.719,2.38,1.98,.077);
+ for(const x of [-1.155,1.155])add(blue,x,1.1,0,.08,1.98,1.40);
+ add(blue,0,.44,.715,2.3,.66,.08);
+ add(metal,0,1.67,.63,2.1,1.28,.04);
+ add(pane,0,1.55,.674,2.07,.95,.02);
+ for(const x of [-1.03,0,1.03])add(edge,x,1.60,.713,.05,1.20,.06);
+ add(edge,0,2.09,.721,2.23,.116,.08);
+ add(pale,0,1.044,.79,2.19,.055,.225);
+ add(0x889a9d,0,2.23,-.16,2.82,.13,1.54);
+ add(0xbbd8dc,0,2.21,.73,2.88,.07,.51,'kiosk','solid',.14);
+ add(edge,0,2.163,.983,2.88,.067,.024);
+ add(0xe5f8ed,0,2.135,.78,1.92,.018,.05,'kiosk','light');
+ // Compact dark-shell glass-front chiller. Back and shelves are visible;
+ // glazing is a separate low-alpha batch; stock stays behind the door.
+ const cool=(color,x,y,z,w,h,d,layer='solid')=>add(color,x,y,z,w,h,d,'cooler',layer);
+ const frame=0x39464b,casework=0x526770,liner=0x52616b;
+ cool(metal,0,.058,0,.64,.116,.61);
+ cool(casework,0,.175,0,.63,.17,.61);
+ for(let i=0;i<5;i++)cool(metal,0,.119+i*.022,.311,.44,.010,.014);
+ cool(liner,0,.99,-.294,.61,1.48,.036);
+ for(const x of [-.301,.301]){
+  cool(casework,x,1.00,0,.037,1.58,.603);
+  cool(frame,x,1.00,.305,.044,1.58,.034);
+ }
+ cool(casework,0,1.81,0,.64,.12,.62);
+ cool(0xaad0d0,0,1.789,.315,.56,.056,.015);
+ cool(frame,0,1.712,.315,.61,.052,.034);
+ cool(frame,0,.266,.315,.61,.04,.026);
+ cool(0x92a5a4,.242,1.009,.348,.034,.285,.047);
+ cool(0xb2dfeb,0,.99,.325,.56,1.42,.002,'glass');
+ cool(0xe4f5f6,-.263,.995,.242,.018,1.377,.014,'light');
+ for(let shelf=0;shelf<4;shelf++){
+  const y=.32+shelf*.34;
+  cool(0x748792,0,y,.012,.562,.025,.515);
+  for(let j=0;j<5;j++){
+   const x=-.181+j*.090,can=(j+shelf)%3===0,h=can?.105:.167,color=[0x518b78,0xb06450,0x648bb2,0xbc9d51,0xa59a81][(shelf*3+j)%5];
+   cool(color,x,y+.015+h/2,.105,can?.066:.061,h,.062);
+   cool(0xc7c6ad,x,y+.033+h*.38,.138,.057,.028,.006);
+   if(!can)cool(color,x,y+h+.031,.105,.030,.031,.041);
+  }
+ }
+ return out;
+}

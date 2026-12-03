@@ -1,5 +1,6 @@
 import {BoulevardPlanterLayer} from '../tirana-environment/BoulevardPlanterLayer';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
+import {StreetKioskPilotLayer} from '../tirana-city-source/StreetKioskPilotLayer';
 import {PublicWaterPointLayer} from '../tirana-environment/PublicWaterPointLayer';
 import { CANOPY_TREES, type CanopyTree } from '../tirana-street-life/canopyRegistry.mjs';
 import {UrbanMonumentLayer} from '../tirana-landmarks/UrbanMonumentLayer';
@@ -77,6 +78,7 @@ export class WorldEnhancements extends ExistingEnhancements {
   readonly neighbourhood: NeighbourhoodLayer;
   readonly cityCompletion: CityCompletionLayer;
   readonly publicWaterPoints: PublicWaterPointLayer;
+  readonly streetKioskPilot:StreetKioskPilotLayer;
   readonly facadeCompletion: FacadeCompletionLayer;
   readonly tabakeve: TabakeveQuarterLayer;
   constructor(options: EnhancementOptions = {}, groundWorld: typeof WORLD = WORLD) {
@@ -95,8 +97,10 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.tabakeve=new TabakeveQuarterLayer(options);
     this.junctionDetails=new UrbanJunctionDetails(options.track);
     this.group.add(this.tabakeve.group,this.monuments.group,this.junctionDetails.group);
-    this.publicWaterPoints=new PublicWaterPointLayer(options.track?ribbonExclusion(options.track):undefined);
-    this.group.add(this.cityCompletion.group,this.facadeCompletion.group,this.publicWaterPoints.group);
+    const raceRibbon=options.track?ribbonExclusion(options.track):undefined;
+    this.publicWaterPoints=new PublicWaterPointLayer(raceRibbon);
+    this.streetKioskPilot=new StreetKioskPilotLayer(groundWorld,NEIGHBOURHOOD.places,raceRibbon);
+    this.group.add(this.cityCompletion.group,this.facadeCompletion.group,this.publicWaterPoints.group,this.streetKioskPilot.group);
     this.neighbourhood=new NeighbourhoodLayer({...options,todiSparOwned:this.tabakeve.ownsTodiSpar});
     this.streetLife=new StreetLifeLayer(undefined,options);
     const matureTrees=options.supplementalTrees?.length ? [...CANOPY_TREES, ...options.supplementalTrees] : CANOPY_TREES;
@@ -165,6 +169,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.attractions.update(seconds, viewer, battery);
     this.kavajaRacks.update(seconds,viewer,battery);this.publicWaterPoints.update(seconds,viewer,battery);
     this.urbanLife.update(seconds, viewer, battery);
+    this.streetKioskPilot.update(viewer,battery);
     this.streetLife.update(seconds,viewer,battery);
     this.matureTrees.update(seconds,viewer,battery,false,camera);
     this.neighbourhood.update(seconds,viewer,battery);
@@ -204,7 +209,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.institutions.dispose();
     this.buildingBrands.dispose();
     this.attractions.dispose();
-    this.kavajaRacks.dispose();this.publicWaterPoints.dispose();
+    this.kavajaRacks.dispose();this.publicWaterPoints.dispose();this.streetKioskPilot.dispose();
     this.ground.dispose();
     this.streets.dispose();
     this.boulevardPlanters.dispose();
