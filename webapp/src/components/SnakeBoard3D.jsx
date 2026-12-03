@@ -5174,6 +5174,7 @@ export default function SnakeBoard3D({
   onCameraTiltChange,
   onDiceTap,
   onDiceReadySeatChange,
+  onGraphicsReadyChange,
   soundEnabled = true
 }) {
   const [graphicsError, setGraphicsError] = useState(null);
@@ -5192,6 +5193,8 @@ export default function SnakeBoard3D({
   playersRef.current = players;
   const seatCallbackRef = useRef(null);
   const diceAnchorCallbackRef = useRef(null);
+  const graphicsReadyCallbackRef = useRef(onGraphicsReadyChange);
+  graphicsReadyCallbackRef.current = onGraphicsReadyChange;
   const diceReadySeatRef = useRef(undefined);
   const diceReadySeatCallbackRef = useRef(onDiceReadySeatChange);
   diceReadySeatCallbackRef.current = onDiceReadySeatChange;
@@ -5297,6 +5300,9 @@ export default function SnakeBoard3D({
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
       setGraphicsError(null);
     } catch {
+      graphicsReadyCallbackRef.current?.(false);
+      diceReadySeatRef.current = null;
+      diceReadySeatCallbackRef.current?.(null);
       setGraphicsError('The 3D board could not start. Enable WebGL, then try again.');
       return;
     }
@@ -5322,6 +5328,9 @@ export default function SnakeBoard3D({
     const onContextLost = (event) => {
       event.preventDefault();
       renderer.setAnimationLoop(null);
+      graphicsReadyCallbackRef.current?.(false);
+      diceReadySeatRef.current = null;
+      diceReadySeatCallbackRef.current?.(null);
       setGraphicsError('The 3D view was interrupted. Restore it to continue your match.');
     };
     const onContextRestored = () => setGraphicsRevision((revision) => revision + 1);
@@ -5803,6 +5812,7 @@ export default function SnakeBoard3D({
 
     const resizeObserver = new ResizeObserver(() => arena.fit());
     resizeObserver.observe(mount);
+    graphicsReadyCallbackRef.current?.(true);
 
     return () => {
       resizeObserver.disconnect();

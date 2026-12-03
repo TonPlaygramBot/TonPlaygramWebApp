@@ -133,7 +133,7 @@ it('keeps every catalog fallback clear of real reserve tokens and other parked w
 it('preserves production die world geometry and table landing height after shrinking the board', () => {
   const { board, root, anchors, table } = fixture(4);
   const die = createSnakeDie(); root.add(die);
-  const originalBoardScale = D.boardScale / 0.9;
+  const originalBoardScale = 3.22 * 0.72 * 0.374;
   const originalWorldSize = 0.054 * originalBoardScale;
   expect(D.diceSize * D.boardScale).toBeCloseTo(originalWorldSize, 12);
   expect(die.userData.gripHalfExtent * D.boardScale).toBeCloseTo(originalWorldSize / 2, 12);

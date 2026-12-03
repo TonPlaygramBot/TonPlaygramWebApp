@@ -8,7 +8,7 @@ import { LUDO_DICE_PRESENTATION_MS, LUDO_DICE_TIMING } from '../../utils/ludoDic
 import { setGameMuted } from '../../utils/sound.js';
 import { SNAKE_FINAL_TILE as FINAL_TILE } from '../../../../lib/snakeRules.js';
 
-const testState = vi.hoisted(() => ({ handlers: new Map(), events: [], board: null, deposits: [], boardPositions: [] }));
+const testState = vi.hoisted(() => ({ handlers: new Map(), events: [], board: null, deposits: [], boardPositions: [], automaticDiceHandoff: true }));
 vi.mock('../../utils/socket.js', () => ({ socket: {
   on: (name, handler) => { if (!testState.handlers.has(name)) testState.handlers.set(name, new Set()); testState.handlers.get(name).add(handler); },
   off: (name, handler) => testState.handlers.get(name)?.delete(handler),
@@ -25,6 +25,11 @@ vi.mock('../../components/SnakeBoard3D.jsx', () => ({ default: (props) => {
   testState.board = props;
   testState.boardPositions.push(props.players.map(player => player.position));
   React.useEffect(() => { if (props.slide) props.onSlideComplete(props.slide.id); }, [props.slide]);
+  const seat = props.players[props.currentTurn]?.seatIndex;
+  const ready = props.rollingIndex == null && !props.gameOver && Number.isInteger(seat);
+  React.useEffect(() => {
+    if (testState.automaticDiceHandoff) props.onDiceReadySeatChange?.(ready ? seat : null);
+  }, [ready, seat, props.onDiceReadySeatChange]);
   return <div data-testid="board" />;
 } }));
 vi.mock('../../utils/coinConfetti', () => ({ default() {} }));
@@ -40,7 +45,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('Audio', class { volume = 1; currentTime = 0; play() { return Promise.resolve(); } pause() {} removeAttribute() {} addEventListener() {} removeEventListener() {} });
   localStorage.clear(); testState.handlers.clear(); testState.events = [];
-  testState.deposits = []; testState.boardPositions = [];
+  testState.deposits = []; testState.boardPositions = []; testState.automaticDiceHandoff = true;
   setGameMuted(false);
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
 });
@@ -361,4 +366,19 @@ it('uses the Ludo sound checkbox semantics while preserving the Snake match', as
   await act(async()=>sound.click());
   expect(testState.board.soundEnabled).toBe(true);
   expect(testState.board.players.map(player => player.position)).toEqual(positions);
+});
+
+it('blocks both roll controls until the result has reached the current visual seat', async () => {
+  testState.automaticDiceHandoff = false;
+  await mountPractice();
+  const roll = host.querySelector('.snake-roll-button');
+  expect(roll.disabled).toBe(true);
+  await act(async () => testState.board.onDiceReadySeatChange(1));
+  expect(roll.disabled).toBe(true);
+  await act(async () => testState.board.onDiceTap());
+  expect(testState.board.diceEvent).toBeFalsy();
+  await act(async () => testState.board.onDiceReadySeatChange(0));
+  expect(roll.disabled).toBe(false);
+  await act(async () => testState.board.onDiceReadySeatChange(null));
+  expect(roll.disabled).toBe(true);
 });

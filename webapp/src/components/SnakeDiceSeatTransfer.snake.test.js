@@ -70,7 +70,7 @@ describe('Snake dice presentation at the rolling seat', () => {
       const world = board.root.localToWorld(local.clone());
       const towardsSeat = board.seatAnchors[seat].position.clone();
       expect(world.setY(0).dot(towardsSeat)).toBeGreaterThan(0.4);
-      expect(die.quaternion).toEqual(face);
+      expect(die.quaternion.toArray()).toEqual(face.toArray());
       expect(state.lastSeatIndex).toBe(seat);
       expect(state.seatTransfer).toBeNull();
     }
