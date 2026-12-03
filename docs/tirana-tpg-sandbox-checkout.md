@@ -12,6 +12,8 @@ This draft introduces the first-party code path for two existing permanent virtu
 
 A sandbox-only client helper proves persistence before send, cross-tab serialization with an injected Web Locks implementation, exact retry after an ambiguous reply, and fail-closed account changes. The live Arsenal does not import it. The browser tests use a synthetic adapter and are not production transactions or authenticated browser tests.
 
+The sandbox quote names the authenticated account scope. A detached, in-memory permanent-entitlement projection requires a matching account and current session epoch. Its only overlay items come from the shared three-SKU sandbox allowlist; it never grants rounds or writes the local inventory/save. Recompute after campaign checkpoint application, and invalidate on sign-in change. A clean browser re-reads the signed server quote. Tests exercise the real campaign loadout/checkpoint operations with a synthetic store and world fixture. No production runtime uses the projection.
+
 ## Mandatory before production activation
 
 1. Harden or migrate all legacy writers to a single authoritative ledger contract. The Store applies in-memory grants before the same Mongoose save, but uses stale-read-sensitive absolute balance updates without a conditional funds check or idempotency. Wallet send/deposit use mixed writes and account balance/info reads may persist deferred reconciliation. They must use shared concurrency rules before these checkout paths can be enabled. No rollout is safe solely from proving this one endpoint atomic. Verify the concurrent cart, refund, balance-read, and wallet writer paths against a synthetic replica-set environment without real accounts.
