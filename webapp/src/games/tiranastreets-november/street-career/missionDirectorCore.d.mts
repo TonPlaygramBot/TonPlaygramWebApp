@@ -4,3 +4,5 @@ export function createMissionDirector(raw?:Partial<MissionDirector>):MissionDire
 export function extractionSeconds(mission:{id:string}):number;
 export function updateMissionDirector(director:MissionDirector,mission:{id:string;type:string;approach?:{x:number;z:number}},frame:MissionFrame,seconds:number):MissionDirector;
 export function missionGrade(director:MissionDirector,elapsed:number,limit:number):'gold'|'silver'|'bronze';
+
+export function operationEscapeSeconds(mission: {escapeHold?:number}):number;

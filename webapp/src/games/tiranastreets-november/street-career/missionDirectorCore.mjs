@@ -22,6 +22,9 @@ export function createMissionDirector(raw) {
   };
 }
 export function extractionSeconds(mission) { return Number.isFinite(mission.extractionHold) ? Math.max(3,Math.min(12,mission.extractionHold)) : mission.id === 'boulevard-defense' ? 12 : 3; }
+export function operationEscapeSeconds(mission) {
+  return Number.isFinite(mission.escapeHold) ? Math.max(3, Math.min(12, mission.escapeHold)) : 3;
+}
 export function updateMissionDirector(director, mission, frame, seconds) {
   if (!Number.isFinite(seconds) || seconds <= 0 || frame.paused || director.failure) return director;
   const dt = Math.min(seconds, .1);
@@ -54,7 +57,7 @@ export function updateMissionDirector(director, mission, frame, seconds) {
       }
     } else if (director.operationStage === 'escape') {
       const safe = frame.remaining === 0 && frame.driving && frame.distance < 17 && Math.abs(frame.speed) < .6 && frame.wanted === 0 && !frame.firing && !hurt;
-      director.hold = safe ? Math.min(3, director.hold + dt) : 0;
+      director.hold = safe ? Math.min(operationEscapeSeconds(mission), director.hold + dt) : 0;
     } else director.hold = 0;
   } else if (mission.type === 'combat') {
     const secure = frame.remaining === 0 && frame.distance < 18 && frame.onFoot === true && frame.grounded === true && !frame.driving && Math.abs(frame.speed) < 1.2;
