@@ -2,6 +2,8 @@ import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
 
 /** These are original façade-mounted interpretations, not ads sampled from
  * photographs or records of a current campaign. Sources only guide context. */
+const JULY_PANORAMA = 'https://www.google.com/maps/@41.3328235,19.8048778,99a,75y,173.34h,107.43t/data=!3m7!1e1!3m5!1s3ny9v8d_o1oTvYFxI-D2Ew!2e0!6shttps:%2F%2Fstreetviewpixels-pa.clients6.google.com%2Fv1%2Fthumbnail%3Fcb_client%3Dmaps_sv.tactile%26w%3D900%26h%3D600%26pitch%3D-17.428914310835523%26panoid%3D3ny9v8d_o1oTvYFxI-D2Ew%26yaw%3D173.34365872867903!7i16384!8i8192';
+
 const BOARD_SITES = [
   {
     id:'facade-board:zogu-i-zi', building:'396414040',
@@ -18,6 +20,21 @@ const BOARD_SITES = [
     reference:'https://tirana.al/pika-interesi/etc-galeria',
     secondaryReference:'https://edilal.com/en/portfolio-item/european-trade-center-etc/',
     accuracy:'Municipal name and location; original site panel on an estimated street-facing bay, not an advertisement by a current tenant.'
+  },
+  {
+    id:'facade-board:ring-zogu-ledwall', building:'449527787',
+    edge:[[-1272.88,-578.89],[-1330.66,-604.46]],along:.23,width:15.6,height:7.3,y:14.05,standoff:.46,
+    text:'TIRANA NË AKSION',caption:'ZOGU I ZI',bg:'#14263c',fg:'#f2e9d4',
+    reference:JULY_PANORAMA,
+    secondaryReference:'https://ring.al/ledwall/',
+    accuracy:'July 2026 panorama confirms horizontal LED wall on the roundabout side of Ring Center. Width, elevation and offset are estimates fitted to the game host. Original artwork.'
+  },
+  {
+    id:'facade-board:ring-neighbour-wrap', building:'576628688',
+    edge:[[-1288.83,-608.11],[-1280.52,-626.13]],width:16.5,height:35,y:25,standoff:.36,
+    text:'NË BREGDET',caption:'NGA TIRANA NË DET',bg:'#125482',fg:'#f5ecd9',
+    reference:JULY_PANORAMA,
+    accuracy:'July 2026 panorama confirms a tall banner on the adjacent apartment end wall, not a roof billboard. Width and elevation are estimates fitted to the game host. Original artwork.'
   }
 ];
 export const FACADE_BILLBOARD_PROVENANCE=Object.freeze(BOARD_SITES.map(({id,building,reference,secondaryReference,accuracy})=>Object.freeze({id,building,reference,secondaryReference,accuracy})));
@@ -31,11 +48,16 @@ export function facadeBillboardModels(world,existing=[],blocked=null){
   const [a,bPoint]=site.edge;
   const edge=facadeEdges(b.p).find(e=>near(e.a,a)&&near(e.b,bPoint)||near(e.a,bPoint)&&near(e.b,a));
   if(!edge||edge.length<site.width+.8)continue;
-  const x=(edge.a[0]+edge.b[0])/2,z=(edge.a[1]+edge.b[1])/2;
+  const forward=near(edge.a,a);
+  const t=site.along===undefined?.5:(forward?site.along:1-site.along);
+  const clearance=(site.width/2+.4)/edge.length;
+  if(t<clearance||t>1-clearance)continue;
+  const x=edge.a[0]+(edge.b[0]-edge.a[0])*t,z=edge.a[1]+(edge.b[1]-edge.a[1])*t;
   if(existing.some(o=>o.id===site.id||Math.hypot(x-o.x,z-o.z)<Math.max(Number(o.width)||0,12)))continue;
   if(blocked?.(x,z,site.width/2+.25))continue;
-  const plate={shape:'box',color:0x3b4140,p:[0,site.y,.072],s:[site.width,site.height,.172]};
-  const signs=[{text:site.text,caption:site.caption,p:[0,site.y,.162],s:[site.width-.14,site.height-.14,1],
+  const depth=site.standoff ?? .072;
+  const plate={shape:'box',color:0x3b4140,p:[0,site.y,depth],s:[site.width,site.height,.172]};
+  const signs=[{text:site.text,caption:site.caption,p:[0,site.y,depth+.09],s:[site.width-.14,site.height-.14,1],
     bg:site.bg,fg:site.fg,yaw:0,plain:true,frontage:true}];
   result.push({id:site.id,x,z,yaw:Math.atan2(edge.nx,edge.nz),type:'facade-billboard',parts:[plate],signs});
  }
