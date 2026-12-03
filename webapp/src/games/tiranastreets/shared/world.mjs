@@ -11,6 +11,7 @@ import {extendNeighbourhood} from '../../tirana-neighbourhood/worldExtension.mjs
 import {OBSERVED_HEIGHTS} from '../../tirana-city-source/neighbourhoodProfiles.mjs';
 import {VERIFIED_LANDMARK_HEIGHTS} from '../../tirana-city-source/verifiedLandmarkHeights.mjs';
 import {EAST} from '../../tirana-east/data.mjs';
+import {OSM_SOUTH_NEIGHBOUR_ROOF_INFILL} from '../../tirana-city-source/osmSouthNeighbourRoofInfill.mjs';
 export const WORLD=extendNeighbourhood(extendNeighbourhood(CENTRAL_WORLD,NEIGHBOURHOOD),EAST);
 WORLD.graph=urbanTrafficGraph(WORLD.graph);
 // Keep rendering and collision on the same visual height; preserve raw source
@@ -21,3 +22,5 @@ WORLD.buildings.push(...BUSINESS_BUILDING_PARTS, ...ROOF_CORROBORATED_BUILDINGS,
 
 // The map uses the same retained square anchors as the static sculptures.
 WORLD.landmarks=[...WORLD.landmarks,...URBAN_MONUMENTS.map(({id,name,x,z})=>({id,name,x,z}))];
+
+WORLD.buildings.push(...OSM_SOUTH_NEIGHBOUR_ROOF_INFILL);
