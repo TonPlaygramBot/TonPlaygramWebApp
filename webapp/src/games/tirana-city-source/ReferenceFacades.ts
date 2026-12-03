@@ -80,7 +80,7 @@ export class ReferenceFacades {
       const wall=(e:FacadeEdge,color:number,u:number,y:number,w:number,h:number,d:number,offset=.04)=>{
         // Thin cladding and window fronts need two triangles, not six hidden
         // box faces. Projecting balconies/fins retain their solid geometry.
-        if(profile.site&&d<=.2){
+        if((profile.site||profile.style==='culture')&&d<=.2){
           add(color,new T.PlaneGeometry(w,h).rotateY(Math.atan2(e.nx,e.nz)).translate(e.a[0]+e.ux*u+e.nx*(offset+d/2),y,e.a[1]+e.uz*u+e.nz*(offset+d/2)));
           return;
         }
@@ -183,11 +183,30 @@ export class ReferenceFacades {
           continue;
         }
         if(profile.style==='culture'&&e.nx<-.7&&e.length>30){
-          const count=Math.max(2,Math.round(e.length/5));
+          // Two-storey public portico: separate bays, tall ground glass and
+          // the stone spandrel. Keep the colonnade on this retained OSM edge.
+          const count=Math.max(2,Math.round(e.length/5)),pitch=e.length/count;
+          const glass=0x425864,bronze=0x635747;
           wall(e,0x927c70,e.length/2,height*.46,e.length,height*.84,.08,.09);
-          for(let i=0;i<=count;i++)wall(e,profile.trim,i*e.length/count,height*.48,.55,height*.9,.6,.8);
+          wall(e,profile.trim,e.length/2,.20,e.length,.40,.40,.25);
+          wall(e,profile.trim,e.length/2,height*.43,e.length,.56,.18,.16);
           wall(e,profile.trim,e.length/2,height-.7,e.length,1.4,1.7,.7);
-          for(const y of [height*.22,height*.68])wall(e,0x57716b,e.length/2,y,e.length-.7,1.6,.12,.15);
+          for(let i=0;i<count;i++){
+            const u=(i+.5)*pitch,w=pitch-.85;
+            wall(e,glass,u,height*.20,w,height*.33,.08,.17);
+            wall(e,glass,u,height*.62,w,height*.21,.08,.17);
+            for(const d of [-.25,0,.25]){
+              wall(e,bronze,u+d*w,height*.20,.055,height*.33,.055,.24);
+              wall(e,bronze,u+d*w,height*.62,.045,height*.21,.055,.24);
+            }
+            wall(e,bronze,u,height*.28,w,.055,.055,.24);
+            wall(e,profile.trim,u,height*.512,w+.12,.18,.22,.18);
+          }
+          for(let i=0;i<=count;i++){
+            const u=Math.max(.44,Math.min(e.length-.44,i*pitch));
+            wall(e,profile.trim,u,height*.464,.70,height*.928,.76,.8);
+            wall(e,profile.trim,u,.30,.86,.28,.94,.8);
+          }
           continue;
         }
         const count=Math.max(1,Math.round(e.length/(profile.style==='police'?3.1:3.8)));
