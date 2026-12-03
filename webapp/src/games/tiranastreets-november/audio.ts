@@ -5,10 +5,12 @@ import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import {cityAmbience,AMBIENCE_INTERVAL,AMBIENCE_TRAFFIC_RADIUS,type AmbientWeather} from './soloCityAmbience.mjs';
 import {cityVehicleVoice, cityVehicleMix, closestAudibleResponse} from './cityVehicleAudio.mjs';
 import { streetStep } from './streetFoley.mjs';
-import { onCarriageway } from './shared/streetLayout.mjs';
+import {hasRecordedDoor, recordedVehicleTransition} from './recordedStreetAudio.mjs';
+import { pavementHeight } from './shared/streetLayout.mjs';
 export class CityAudio {
   readonly sound = new SceneSound();
   private seen = 0;
+  private carDoor: { id: string; combustion: boolean } | null | undefined;
 
   private footstep = 0;
   private rain = 0;
@@ -24,6 +26,11 @@ export class CityAudio {
   update(speed: number, inCar: boolean) { this.sound.loop('car', 28 + Math.abs(speed) * 3, inCar ? .035 + Math.min(.08, Math.abs(speed) * .001) : 0, 240); }
   updateSoloVehicle(car: State['cars'][number] | undefined) {
     const {hz,gain,cutoff,kind}=cityVehicleVoice(car);
+    const occupant = car && hasRecordedDoor(kind) ? { id:car.id, combustion:kind === 'combustion' } : null;
+    const cue = recordedVehicleTransition(this.carDoor, occupant);
+    this.carDoor = occupant;
+    if (cue.close) this.sound.foley('door-close',undefined,.68);
+    if (cue.ignition) this.sound.foley('ignition',undefined,.38);
     const mix = cityVehicleMix(car, kind, this.rain);
     this.sound.loop('car',hz,gain,cutoff,mix.wave);
     this.sound.loop('car-body',hz*.51,gain*mix.body,Math.min(185,cutoff),'triangle');
@@ -40,7 +47,7 @@ export class CityAudio {
     }
     const onFoot = !p.carId && !p.aircraftId && p.health > 0;
     const step = streetStep(this.footstep, p.speed, dt, {
-      grounded, onFoot, paved: onFoot && grounded && onCarriageway(p.x,p.z,1.45), rain: this.rain
+      grounded, onFoot, paved: onFoot && grounded && pavementHeight(p.x,p.z) > .08, rain: this.rain
     });
     this.footstep = step.next;
     if (step.key) this.sound.foley(step.key, undefined, step.gain);
