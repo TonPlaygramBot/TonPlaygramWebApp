@@ -53,14 +53,10 @@ import {
 import type { Input, Racer, Track } from './simulation.mjs';
 import {CLEAR_URBAN_DAY, URBAN_DAY_COLORS, URBAN_ASPHALT, urbanDaylight} from '../tirana-environment/urbanDaylight.mjs';
 import { TiranaScenery } from './tiranaScenery';
-import { Supporters } from './supporters';
-import { prepareHuman } from './supporterHuman';
 import { RaceEffects } from './raceEffects';
 import { createRaceSurfaceGeometry } from './RaceSurface';
 import { createBoostPadLayer } from './BoostPadLayer';
 import { createRoadBumpLayer } from './RoadBumpLayer';
-import { createTyreBarrierLayer } from './TyreBarrierLayer';
-import { courseClearance } from './raceCourse.mjs';
 import { createKerbLayer } from './KerbLayer';
 import { createJumpRampLayer } from './JumpRampLayer';
 import { surfaceHeight, surfaceColor } from './racingSurface.mjs';
@@ -214,10 +210,7 @@ export class KartRenderer {
   private cockpitModels = new Map<string,T.Group>();
   private cockpitForward = new T.Vector3();
   private kartId = 'apex';
-  private flagTexture: T.Texture | null = null;
   private scenery: TiranaScenery | null = null;
-  private supporters: Supporters | null = null;
-  private humanTemplates: T.Group[] = [];
   private driverModels: T.Group[] = [];
   private streetDriver = false;
   private streetSupplies: {rocket:number;shield:number}|null = null;
@@ -423,13 +416,10 @@ export class KartRenderer {
     const results = await Promise.allSettled([
       loader.loadAsync(vehicleAssetUrl('apex')),
       loader.loadAsync(vehicleAssetUrl('apex', true)),
-      textures.loadAsync('/assets/kart-royale/albania.svg'),
       textures.loadAsync('/assets/kart-royale/asphalt-diff.jpg'),
       textures.loadAsync('/assets/kart-royale/asphalt-nor_gl.jpg'),
       textures.loadAsync('/assets/kart-royale/asphalt-rough.jpg'),
       ...KARTS.slice(1).map((k) => loader.loadAsync(vehicleAssetUrl(k.id))),
-      loader.loadAsync('/assets/table-tennis/athlete-male.glb'),
-      loader.loadAsync('/assets/table-tennis/athlete-female.glb'),
       ...KARTS.filter((k) => k.id !== 'apex').map((k) =>
         loader.loadAsync(vehicleAssetUrl(k.id, true))
       ),
@@ -470,12 +460,9 @@ export class KartRenderer {
     ).value.scene;
     prepareVehicleAsset(this.full, 'apex');
     prepareVehicleAsset(this.low, 'apex', this.full.userData.vehicleFit);
-    this.flagTexture = (results[2] as PromiseFulfilledResult<T.Texture>).value;
-    this.flagTexture.colorSpace = T.SRGBColorSpace;
-    this.textures.add(this.flagTexture);
     KARTS.slice(1).forEach((k, i) => {
       const scene = (
-        results[i + 6] as PromiseFulfilledResult<
+        results[i + 5] as PromiseFulfilledResult<
           import('three/examples/jsm/loaders/GLTFLoader.js').GLTF
         >
       ).value.scene;
@@ -484,20 +471,9 @@ export class KartRenderer {
       this.kartModels.set(k.id, scene);
       this.collectTextures(scene);
     });
-    this.humanTemplates = results
-      .slice(5 + KARTS.length, 7 + KARTS.length)
-      .map((result, i) => {
-        const source = (
-          result as PromiseFulfilledResult<
-            import('three/examples/jsm/loaders/GLTFLoader.js').GLTF
-          >
-        ).value.scene;
-        this.collectTextures(source);
-        return prepareHuman(source, i === 1);
-      });
     KARTS.filter((k) => k.id !== 'apex').forEach((k, i) => {
       const scene = (
-        results[7 + KARTS.length + i] as PromiseFulfilledResult<
+        results[4 + KARTS.length + i] as PromiseFulfilledResult<
           import('three/examples/jsm/loaders/GLTFLoader.js').GLTF
         >
       ).value.scene;
@@ -516,7 +492,7 @@ export class KartRenderer {
     this.driverModels = results.slice(-2).map(r => (r as PromiseFulfilledResult<import('three/examples/jsm/loaders/GLTFLoader.js').GLTF>).value.scene);
     this.driverModels.forEach(model => this.collectTextures(model));
     this.roadMaps = results
-      .slice(3, 6)
+      .slice(2, 5)
       .map((r) => (r as PromiseFulfilledResult<T.Texture>).value);
     this.roadMaps.forEach((texture, i) => {
       texture.wrapS = texture.wrapT = T.RepeatWrapping;
@@ -775,8 +751,6 @@ export class KartRenderer {
     this.visuals.clear();
     this.scenery?.dispose();
     this.scenery = null;
-    this.supporters?.dispose();
-    this.supporters = null;
     this.itemEffects?.dispose();this.itemEffects=null;
     this.effects?.dispose();
     this.effects = null;
@@ -795,7 +769,9 @@ export class KartRenderer {
     surface.name = 'Rounded closed-event race surface'; surface.receiveShadow = true;
     this.world.add(surface);
     this.world.add(createRacingRoadside(track));
-    this.world.add(createKerbLayer(track), createTyreBarrierLayer(track, (x,z)=>courseClearance(track,x,z)));
+    // TiranaCityScene already renders the city's mapped and bridge railings.
+    // Keep the city layout instead of adding unverified rails at every race edge.
+    this.world.add(createKerbLayer(track));
     const start = track.points[0],
       startWidth = start.width ?? track.width,
       checker = new T.InstancedMesh(
@@ -869,14 +845,6 @@ export class KartRenderer {
     this.world.add(createBoostPadLayer(track),createRoadBumpLayer(track),createJumpRampLayer(track));
     this.scenery = new TiranaScenery(track,!!this.freeDriving);
     this.world.add(this.scenery.group);
-    if (this.flagTexture && !this.freeDriving && !track.terrainMode) {
-      this.supporters = new Supporters(
-        track,
-        this.flagTexture,
-        this.humanTemplates
-      );
-      this.world.add(this.supporters.group);
-    }
     this.itemEffects = new RaceItemEffects(group=>new LudoImpactVisuals(group,3));this.world.add(this.itemEffects.group);
     this.effects = new RaceEffects(this.camera);
     this.world.add(this.effects.group);
@@ -1525,7 +1493,6 @@ export class KartRenderer {
           this.actionWorld?.setFirstPerson(!!foot&&this.cameraMode==='driver');
           this.actionWorld?.update(this.actionCareer,me,running?dt:0);
         }
-        this.supporters?.update(this.motionTime, me, this.quality === 'performance');
         if (now - this.skidAt > 65) {
           this.skidAt = now;
           this.updateSkids();
@@ -1722,13 +1689,11 @@ export class KartRenderer {
       this.contextLost
     );
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.contextRestored);
-    this.supporters?.dispose();
     this.itemEffects?.dispose();this.itemEffects=null;
     this.effects?.dispose();
     this.scenery?.dispose();
     this.release(this.scene, true);
     this.driverModels.forEach((model) => this.release(model, true));
-    this.humanTemplates.forEach((model) => this.release(model, true));
     if (this.full) this.release(this.full, true);
     if (this.low) this.release(this.low, true);
     this.cockpitModels.forEach((model) => this.release(model, true));
