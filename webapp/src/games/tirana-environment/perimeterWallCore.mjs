@@ -19,37 +19,77 @@ export function wallWorldMask(world){
   const buildings=spatialIndex(world.buildings.filter(b=>b.p?.length>=3),b=>bounds(b.p));
   const water=spatialIndex(world.water.filter(w=>w.line?.length>1),w=>bounds(w.line));
   const waterAreas=spatialIndex(world.water.filter(w=>Array.isArray(w)&&w.length>=3),bounds);
-  const clear=(a,b,depth)=>{
+  const prepare=(a,b,depth)=>{
     const p=midpoint(a,b), reach=Math.hypot(a[0]-b[0],a[1]-b[1])/2, pad=depth/2+.16;
-    const hits=(shape,holes=[])=>[a,p,b].some(q=>inside(...q,shape,holes))||
-      [shape,...holes].some(r=>r.some((v,i)=>wallSegmentDistance(a,b,v,r[(i+1)%r.length])<pad));
-    if(roads(...p,reach+pad).some(r=>{
-      const hasWalk=(!r.walk&&!r.cycle&&r.w>=4&&r.tags?.sidewalk!=='no');
-      return wallSegmentDistance(a,b,r.a,r.b)<r.w/2+pad+(hasWalk?1.6:.35);
-    }))return false;
-    if(buildings(...p,reach+pad).some(b=>hits(b.p,b.holes||[])))return false;
-    if(waterAreas(...p,reach+pad).some(w=>hits(w)))return false;
-    return !water(...p,reach+pad+25).some(w=>w.line.slice(1).some((v,i)=>
-      wallSegmentDistance(a,b,w.line[i],v)<(w.width||4)/2+pad));
+    const [x,z]=p;
+    let roadSet, buildingSet, areaSet, waterSet;
+    const roadRadius=r=>r.w/2+pad+((!r.walk&&!r.cycle&&r.w>=4&&r.tags?.sidewalk!=='no')?1.6:.35);
+    const check=(a,b)=>{
+      const p=midpoint(a,b);
+      const hits=(shape,holes=[])=>[a,p,b].some(q=>inside(...q,shape,holes))||
+        [shape,...holes].some(r=>r.some((v,i)=>wallSegmentDistance(a,b,v,r[(i+1)%r.length])<pad));
+      if((roadSet??=roads(x,z,reach+pad)).some(r=>wallSegmentDistance(a,b,r.a,r.b)<roadRadius(r)))return false;
+      if((buildingSet??=buildings(x,z,reach+pad)).some(b=>hits(b.p,b.holes||[])))return false;
+      if((areaSet??=waterAreas(x,z,reach+pad)).some(w=>hits(w)))return false;
+      return !(waterSet??=water(x,z,reach+pad+25)).some(w=>w.line.slice(1).some((v,i)=>
+        wallSegmentDistance(a,b,w.line[i],v)<(w.width||4)/2+pad));
+    };
+    // A road segment and its clearance radius form a convex capsule.
+    // Two endpoints in the same capsule prove the complete source row is blocked.
+    check.fullyBlocked=(a,b)=>(roadSet??=roads(x,z,reach+pad)).some(r=>{
+      const r0=roadRadius(r);
+      return distance(a,r.a,r.b)<r0&&distance(b,r.a,r.b)<r0;
+    });
+    return check;
   };
+  const clear=(a,b,depth)=>prepare(a,b,depth)(a,b);
+  clear.prepare=prepare;
   cached.set(world,clear);return clear;
 }
-export function buildWallCells(rows,world,excluded){
+// Recover the safe portions of mapped rows that touch a clearance boundary.
+function splitClearRow(a,b,clear){
+  if(clear(a,b))return [[a,b]];
+  if(clear.fullyBlocked(a,b))return [];
+  const dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
+  const bins=Math.ceil(len/.4);
+  const at=t=>[a[0]+dx*t,a[1]+dz*t];
+  const output=[];
+  let first=-1;
+  for(let i=0;i<=bins;i++){
+    const safe=i<bins&&clear(at(i/bins),at((i+1)/bins));
+    if(safe){if(first<0)first=i;continue;}
+    if(first<0)continue;
+    const low=first/bins+(first===0?0:.15/len);
+    const high=i/bins-(i===bins?0:.15/len);
+    first=-1;
+    if((high-low)*len<1.2)continue;
+    const p=at(low),q=at(high);
+    // Test the complete remaining segment, not just the sampled subintervals.
+    if(clear(p,q))output.push([p,q]);
+  }
+  return output;
+}
+export function buildWallCells(rows,world,excluded,{preclipped=false}={}){
   const clear=wallWorldMask(world),cells=new Map(),seenEdges=new Set();
-  for(const [id,,ax,az,bx,bz,height,depth,style] of rows){
-    const a=[ax,az],b=[bx,bz],p=midpoint(a,b),len=Math.hypot(bx-ax,bz-az);
-    if(![ax,az,bx,bz,height,depth].every(Number.isFinite)||len<.34||len>8.02||
-       !clear(a,b,depth))continue;
-    // A continuous wall must not straddle any racing ribbon or its closing edge.
-    const tests=Math.max(1,Math.ceil(len/.8));
-    if(excluded&&Array.from({length:tests+1},(_,i)=>i/tests).some(t=>
-      excluded(ax+(bx-ax)*t,az+(bz-az)*t,depth/2+.42)))continue;
-    const edge=[a.join(','),b.join(',')].sort().join(';');
-    if(seenEdges.has(edge))continue;
-    seenEdges.add(edge);
-    const cx=Math.floor(p[0]/WALL_CELL),cz=Math.floor(p[1]/WALL_CELL),key=cx+':'+cz;
-    if(!cells.has(key))cells.set(key,[]);
-    cells.get(key).push({id,a,b,x:p[0],z:p[1],len,height,depth,style});
+  for(const [id,edgeIndex,ax,az,bx,bz,height,depth,style,surveyedHeight] of rows){
+    const sourceA=[ax,az],sourceB=[bx,bz],sourceLen=Math.hypot(bx-ax,bz-az);
+    if(![ax,az,bx,bz,height,depth].every(Number.isFinite)||depth<=0||height<=0||sourceLen<.34||sourceLen>8.02)continue;
+    const extDepth=depth+.055; // Include the widest part of the visible coping.
+    const check=clear.prepare(sourceA,sourceB,extDepth);
+    const pieces=preclipped?(check(sourceA,sourceB)?[[sourceA,sourceB]]:[]):splitClearRow(sourceA,sourceB,check);
+    for(const [a,b] of pieces){
+      const p=midpoint(a,b),dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
+      // Retain the closed race-ribbon exclusion after world clipping.
+      const tests=Math.max(1,Math.ceil(len/.8));
+      if(excluded&&Array.from({length:tests+1},(_,i)=>i/tests).some(t=>
+        excluded(a[0]+dx*t,a[1]+dz*t,extDepth/2+.42)))continue;
+      const edge=[a.map(v=>v.toFixed(6)).join(','),b.map(v=>v.toFixed(6)).join(',')].sort().join(';');
+      if(seenEdges.has(edge))continue;
+      seenEdges.add(edge);
+      const cx=Math.floor(p[0]/WALL_CELL),cz=Math.floor(p[1]/WALL_CELL),key=cx+':'+cz;
+      if(!cells.has(key))cells.set(key,[]);
+      cells.get(key).push({id,edgeIndex,a,b,x:p[0],z:p[1],len,height,depth,style,surveyedHeight});
+    }
   }
   return cells;
 }

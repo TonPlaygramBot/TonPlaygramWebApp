@@ -3,7 +3,7 @@ import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import type {WORLD} from '../tiranastreets/shared/world.mjs';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
-import {WALL_PANELS} from './mappedPerimeterWallData.mjs';
+import {CLIPPED_WALL_PANELS} from './clippedPerimeterWallData.mjs';
 import {buildWallCells,wallVisibleKeys,WALL_CELL,type WallPanel} from './perimeterWallCore.mjs';
 
 const colors={masonry:0xbdad99,concrete:0xbcb9ad,stone:0x999286};
@@ -21,7 +21,7 @@ export class MappedPerimeterWalls {
   private retired=false;
 
   constructor(world:Pick<typeof WORLD,'roads'|'buildings'|'water'>, options:StreetDetailOptions={}){
-    this.cells=buildWallCells(WALL_PANELS,world,options.track?ribbonExclusion(options.track):undefined);
+    this.cells=buildWallCells(CLIPPED_WALL_PANELS,world,options.track?ribbonExclusion(options.track):undefined,{preclipped:true});
     this.group.name='Tirana:mapped-residential-perimeter-walls';
   }
 
