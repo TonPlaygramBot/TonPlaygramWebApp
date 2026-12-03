@@ -44,12 +44,6 @@ async function ensureSocketReady(
   if (!socketInstance) return false;
   if (socketInstance.connected) return true;
 
-  try {
-    socketInstance.connect?.();
-  } catch {
-    return false;
-  }
-
   return await new Promise((resolve) => {
     let settled = false;
     let timer;
@@ -80,6 +74,12 @@ async function ensureSocketReady(
     socketInstance.once?.('connect', onConnect);
     socketInstance.once?.('connect_error', onConnectError);
     socketInstance.once?.('error', onConnectError);
+    try {
+      socketInstance.connect?.();
+    } catch (error) {
+      lastError = error;
+      finish(false);
+    }
   });
 }
 
@@ -247,13 +247,19 @@ export async function runSnookerRoyalOnlineFlow({
   setMatching(true);
   setIsSearching(true);
 
+  let sessionDebit = null;
   const refundStake = async (reason, extra = {}) => {
-    if (!stakeDebitRef?.current) return false;
+    const debit = sessionDebit;
+    if (!debit) return false;
+    // Claim this session's refund before awaiting the network. Another cancel
+    // or timeout must never issue a second credit for the same debit.
+    sessionDebit = null;
+    if (stakeDebitRef.current === debit) stakeDebitRef.current = null;
     const {
       telegramId: debitedTelegram,
       accountId: debitedAccount,
       amount
-    } = stakeDebitRef.current;
+    } = debit;
     try {
       await addTransactionFn(debitedTelegram, amount, 'stake_refund', {
         game: 'snookerroyale-online',
@@ -266,8 +272,6 @@ export async function runSnookerRoyalOnlineFlow({
     } catch (error) {
       logSupportError('Stake refund failed', error, { reason, extra });
       return false;
-    } finally {
-      stakeDebitRef.current = null;
     }
   };
 
@@ -282,12 +286,18 @@ export async function runSnookerRoyalOnlineFlow({
   // restore its authoritative seat after reconnecting.
   let sessionActive = true;
   let reconnectRecoveryInFlight = false;
+  let completedTableId = '';
+  let unresolvedAfterDisconnect = false;
+  const clearedCleanup = () => {};
 
   let accountId;
+  cleanupRef.current = cleanupLobby;
   try {
     accountId = await ensureAccountIdFn();
+    if (!sessionActive) return { success: false };
     accountIdRef.current = accountId;
   } catch (error) {
+    if (!sessionActive) return { success: false };
     setMatchingError('Unable to verify your TPG account. Please retry.');
     setMatchStatus('');
     setMatching(false);
@@ -298,6 +308,7 @@ export async function runSnookerRoyalOnlineFlow({
 
   try {
     const balRes = await getAccountBalanceFn(accountId);
+    if (!sessionActive) return { success: false };
     const balance = balRes?.balance || 0;
     if (balance < stake.amount) {
       setMatchingError('Insufficient balance for this stake.');
@@ -307,6 +318,7 @@ export async function runSnookerRoyalOnlineFlow({
       return { success: false };
     }
   } catch (error) {
+    if (!sessionActive) return { success: false };
     setMatchingError('Could not check your balance. Please try again.');
     setMatchStatus('');
     setMatching(false);
@@ -325,8 +337,14 @@ export async function runSnookerRoyalOnlineFlow({
       players: 2,
       accountId
     });
-    stakeDebitRef.current = { telegramId, accountId, amount: stake.amount };
+    sessionDebit = { telegramId, accountId, amount: stake.amount };
+    if (!sessionActive) {
+      await refundStake('manual_cleanup', { account: accountId });
+      return { success: false };
+    }
+    stakeDebitRef.current = sessionDebit;
   } catch (error) {
+    if (!sessionActive) return { success: false };
     setMatchingError('Unable to reserve your stake. Please retry.');
     setMatchStatus('');
     setMatching(false);
@@ -342,14 +360,10 @@ export async function runSnookerRoyalOnlineFlow({
     socketInstance,
     socketConnectTimeoutMs
   );
+  if (!sessionActive) return { success: false };
   if (!socketReady) {
-    setMatchStatus('');
-    setMatchingError(
-      'Unable to reach the online arena. We refunded your stake.'
-    );
-    await refundStake('socket_registration_failed', { accountId });
-    setMatching(false);
-    setIsSearching(false);
+    setMatchingError('Unable to reach the online arena. Please retry.');
+    await cleanupLobby({ account: accountId, refundReason: 'socket_registration_failed', keepError: true });
     return { success: false };
   }
 
@@ -358,14 +372,10 @@ export async function runSnookerRoyalOnlineFlow({
     accountId,
     registerTimeoutMs
   );
+  if (!sessionActive) return { success: false };
   if (!socketRegistered) {
-    setMatchStatus('');
-    setMatchingError(
-      'Unable to sync your online session. We refunded your stake.'
-    );
-    await refundStake('socket_register_ack_failed', { accountId });
-    setMatching(false);
-    setIsSearching(false);
+    setMatchingError('Unable to sync your online session. Please retry.');
+    await cleanupLobby({ account: accountId, refundReason: 'socket_register_ack_failed', keepError: true });
     return { success: false };
   }
 
@@ -404,13 +414,15 @@ export async function runSnookerRoyalOnlineFlow({
     refundReason,
     keepError
   } = {}) {
+    if (!sessionActive) return;
     sessionActive = false;
+    if (!skipRefReset && cleanupRef.current === cleanupLobby) cleanupRef.current = clearedCleanup;
     socketInstance.off('lobbyUpdate', handleLobbyUpdate);
     socketInstance.off('gameStart', handleGameStart);
     socketInstance.off('gameStarted', handleGameStart);
     socketInstance.off('disconnect', handleSocketDisconnect);
     socketInstance.off('connect', handleSocketReconnect);
-    if (!preserveSeat && pendingTableRef.current && account) {
+    if (!preserveSeat && !unresolvedAfterDisconnect && pendingTableRef.current && account) {
       socketInstance.emit('leaveLobby', {
         tpcAccountNumber: account,
         tpcAccountId: account,
@@ -428,13 +440,18 @@ export async function runSnookerRoyalOnlineFlow({
     setSpinningPlayer('');
     setIsSearching(false);
     if (!keepError) setMatchingError('');
-    if (refundReason || stakeDebitRef?.current) {
+    if (sessionDebit && !unresolvedAfterDisconnect) {
       await refundStake(refundReason || 'manual_cleanup', { account });
     }
-    if (!skipRefReset) cleanupRef.current = () => {};
   }
 
   const triggerTimeoutRefund = (reason, message, extra = {}) => {
+    if (unresolvedAfterDisconnect) {
+      setMatchStatus('Waiting to restore your online seat…');
+      setMatchingError('Could not verify the match status. Reconnect to resume.');
+      logSupportError(message, null, { reason, ...extra });
+      return;
+    }
     setMatchStatus('');
     setMatchingError(message);
     cleanupLobby({ account: accountId, refundReason: reason, keepError: true });
@@ -447,12 +464,14 @@ export async function runSnookerRoyalOnlineFlow({
     currentTurn,
     meta
   } = {}) {
-    if (!startedId || startedId !== pendingTableRef.current) return;
+    if (!sessionActive || !startedId || startedId !== pendingTableRef.current) return;
     const roster =
       Array.isArray(joined) && joined.length > 0
         ? joined
         : matchPlayersRef.current;
-    stakeDebitRef.current = null;
+    completedTableId = startedId;
+    if (stakeDebitRef.current === sessionDebit) stakeDebitRef.current = null;
+    sessionDebit = null;
     clearTimers();
     cleanupLobby({
       account: accountId,
@@ -469,12 +488,10 @@ export async function runSnookerRoyalOnlineFlow({
     });
   }
 
-  cleanupRef.current = cleanupLobby;
-
   seatTimeoutRef.current = setTimeout(() => {
     triggerTimeoutRefund(
       'seat_ack_timeout',
-      'Timed out while joining the online arena. We refunded your stake.',
+      'Timed out while joining the online arena.',
       { accountId }
     );
   }, seatTimeoutMs);
@@ -490,7 +507,7 @@ export async function runSnookerRoyalOnlineFlow({
     matchTimeoutRef.current = setTimeout(() => {
       triggerTimeoutRefund(
         'matchmaking_timeout',
-        'Matchmaking timed out. We refunded your stake.',
+        'Matchmaking timed out.',
         {
           accountId,
           tableId
@@ -535,9 +552,19 @@ export async function runSnookerRoyalOnlineFlow({
         ready: true
       },
       (res) => {
-        if (!sessionActive || requestGeneration !== seatRequestGeneration) {
+        if (!sessionActive) {
+          // A confirmation can arrive after Cancel. Release that particular
+          // seat, except when gameplay already took ownership of it.
+          if (cleanupRef.current === clearedCleanup && res?.success && res.tableId && res.tableId !== completedTableId && !res.started) {
+            socketInstance.emit('leaveLobby', {
+              tpcAccountNumber: accountId,
+              tpcAccountId: accountId,
+              tableId: res.tableId
+            });
+          }
           return;
         }
+        if (requestGeneration !== seatRequestGeneration) return;
         clearTimeoutSafely(seatTimeoutRef);
         setIsSearching(false);
         if (!res?.success || !res.tableId) {
@@ -557,10 +584,11 @@ export async function runSnookerRoyalOnlineFlow({
                   socketConnectTimeoutMs,
                   registerTimeoutMs
                 });
+                if (!sessionActive) return;
                 if (!recovered) {
                   triggerTimeoutRefund(
                     'socket_registration_failed',
-                    'Unable to sync your online session. We refunded your stake.',
+                    'Unable to sync your online session.',
                     { response: res, accountId, seatAttempts }
                   );
                   return;
@@ -597,6 +625,8 @@ export async function runSnookerRoyalOnlineFlow({
           handleGameStart(res.gameStart);
           return;
         }
+        unresolvedAfterDisconnect = false;
+        setMatchingError('');
         socketInstance.emit('confirmReady', {
           tpcAccountNumber: accountId,
           tpcAccountId: accountId,
@@ -609,7 +639,12 @@ export async function runSnookerRoyalOnlineFlow({
 
   function handleSocketDisconnect() {
     if (!sessionActive) return;
+    unresolvedAfterDisconnect = true;
+    seatRequestGeneration += 1;
     clearTimeoutSafely(seatTimeoutRef);
+    // A transport drop is not proof that an acknowledged table did not
+    // start while this client was offline. Do not refund on that ambiguity;
+    // restore the authoritative seat and replay its start state on reconnect.
     clearTimeoutSafely(matchTimeoutRef);
     setIsSearching(true);
     setMatchStatus('Connection interrupted. Restoring your seat…');
@@ -628,20 +663,20 @@ export async function runSnookerRoyalOnlineFlow({
       );
       if (!sessionActive) return;
       if (!registered) {
-        triggerTimeoutRefund(
-          'socket_reconnect_registration_failed',
-          'Unable to restore your online seat. We refunded your stake.',
-          { accountId, tableId: acknowledgedTableId }
-        );
+        setMatchStatus('Waiting to restore your online seat…');
+        setMatchingError('Could not verify the match status. Reconnect to resume.');
+        logSupportError('Snooker seat status unresolved after reconnect', null, {
+          accountId, tableId: acknowledgedTableId
+        });
         return;
       }
       seatAttempts = 0;
       seatTimeoutRef.current = setTimeout(() => {
-        triggerTimeoutRefund(
-          'seat_reconnect_timeout',
-          'Timed out while restoring the online arena. We refunded your stake.',
-          { accountId, tableId: acknowledgedTableId }
-        );
+        setMatchStatus('Waiting to restore your online seat…');
+        setMatchingError('Could not verify the match status. Reconnect to resume.');
+        logSupportError('Snooker seat acknowledgement missing after reconnect', null, {
+          accountId, tableId: acknowledgedTableId
+        });
       }, seatTimeoutMs);
       seatPlayer(acknowledgedTableId);
     } finally {
