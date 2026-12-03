@@ -8,7 +8,7 @@ const configEnv={NODE_ENV:'test', TIRANA_TPG_SANDBOX_ENABLED:'true'};
 
 test('synthetic Tirana checkout survives database races and a real disconnect/reconnect', {skip:!enabled,timeout:60_000}, async t=>{
  const [{default:User},{verifiedSelfBalanceFilter},{resolveAccountBalance},
-  {checkoutTiranaStore,tiranaStoreSandboxEnabled},{applyTiranaStoreDebit},
+  {checkoutTiranaStore,tiranaStoreSandboxEnabled,quoteTiranaStore},{applyTiranaStoreDebit},
   {commitStoreAmmo,readStoreAmmo,SANDBOX_AMMO},{applyTiranaAmmoChange}] = await Promise.all([
    import('../bot/models/User.js'), import('../bot/utils/selfBalanceIdentity.js'), import('../bot/utils/userUtils.js'),
    import('../bot/utils/tiranaStoreCheckout.js'),import('../bot/utils/tiranaStoreMongo.js'),
@@ -34,16 +34,17 @@ test('synthetic Tirana checkout survives database races and a real disconnect/re
  await User.init();
  const a={telegramId:81001,accountId:'tpg-synthetic-telegram',balance:40},
   b={googleId:'tpg-synthetic-google',accountId:'tpg-synthetic-google',balance:40},
-  c={telegramId:81003,accountId:'tpg-synthetic-race',balance:SANDBOX_AMMO.priceTPG};
- await User.create([a,b,c]);
- const catalogue=new Map([['synthetic-portable',{entitlementId:'synthetic-item',priceTPG:12,type:'virtual-item'}]]);
+  c={telegramId:81003,accountId:'tpg-synthetic-race',balance:SANDBOX_AMMO.priceTPG},
+  d={telegramId:81004,accountId:'tpg-synthetic-quote-recovery',balance:40};
+ await User.create([a,b,c,d]);
+ const catalogue=new Map([['synthetic-portable',{sku:'synthetic-portable',entitlementId:'synthetic-item',priceTPG:12,type:'virtual-item'}]]);
  const forClaims=(claims)=>{
   const owner=verifiedSelfBalanceFilter(claims);
   assert.ok(owner);
   const load=()=>User.findOne(owner).lean();
   const io={load,resolveBalance:resolveAccountBalance,atomicApply:change=>applyTiranaAmmoChange(User,owner,change),
    atomicDebit:change=>applyTiranaStoreDebit(User,owner,change),catalog:catalogue};
-  return {io,load,view:()=>readStoreAmmo(load),gear:n=>checkoutTiranaStore({...io,sku:'synthetic-portable',expectedPriceTPG:12,requestId:id(n)}),
+  return {io,load,quote:()=>quoteTiranaStore(io),view:()=>readStoreAmmo(load),gear:(n,expectedPriceTPG=12)=>checkoutTiranaStore({...io,sku:'synthetic-portable',expectedPriceTPG,requestId:id(n)}),
    pack:n=>commitStoreAmmo({...io,action:'purchase',sku:SANDBOX_AMMO.sku,requestId:id(n)}),
    use:n=>commitStoreAmmo({...io,action:'consume',requestId:id(n)})};
  };
@@ -103,5 +104,40 @@ test('synthetic Tirana checkout survives database races and a real disconnect/re
   assert.equal(last.filter(x=>x.status===200).length,1);
   assert.equal(last.filter(x=>x.body.error==='out_of_ammo').length,2);
   const s=await race.load();assert.equal(s.balance,0);assert.equal(s.transactions.length,1);assert.equal(s.tiranaAmmoReserve,0);
+ });
+ await t.test('a real committed gear receipt survives a changed quote, reconnect, and a read on another session',async()=>{
+  let device=forClaims({telegramId:d.telegramId});
+  const initial=await device.quote();
+  assert.equal(initial.body.accountScope,d.accountId);
+  assert.equal(initial.body.owned.length,0);
+  assert.equal((await device.gear(80,11)).body.error,'checkout_price_changed');
+  let stored=await device.load();
+  assert.equal(stored.balance,40);assert.equal(stored.transactions.length,0);
+  const write=device.io.atomicDebit;
+  device.io.atomicDebit=async change=>{
+   const committed=await write(change);
+   assert.ok(committed);
+   throw new Error('gear success response lost after Mongo commit');
+  };
+  await assert.rejects(device.gear(80),/response lost/);
+  await db.close();
+  await connect();
+  device=forClaims({telegramId:d.telegramId});
+  const item=catalogue.get('synthetic-portable');
+  catalogue.set(item.sku,{...item,priceTPG:15});
+  try{
+   assert.equal((await device.gear(80,15)).body.error,'request_conflict');
+   const replay=await device.gear(80);
+   assert.equal(replay.body.replayed,true);assert.equal(replay.body.receipt.priceTPG,12);
+   const restored=await forClaims({telegramId:d.telegramId}).quote();
+   assert.equal(restored.body.accountScope,d.accountId);
+   assert.deepEqual(restored.body.owned,['synthetic-portable']);
+   assert.equal(restored.body.items[0].priceTPG,15);
+   stored=await device.load();
+   assert.equal(stored.balance,28);assert.equal(stored.transactions.length,1);
+   assert.equal(stored.tiranaStoreEntitlements.length,1);
+   const different=await forClaims({googleId:b.googleId}).quote();
+   assert.equal(different.body.accountScope,b.accountId);assert.deepEqual(different.body.owned,[]);
+  } finally {catalogue.set(item.sku,item);}
  });
 });
