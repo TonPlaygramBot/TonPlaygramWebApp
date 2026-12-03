@@ -73,8 +73,8 @@ export default function TableTennisRoyalLobby() {
           setMatchStatus: setStatus,
           setMatchError: setError,
           setMatchPlayers: setPlayers,
-          setCleanup: (fn) => {
-            cleanup.current = fn;
+          setCleanup: (updater) => {
+            cleanup.current = updater();
           }
         },
         onMatched: ({ tableId, meta }) => {

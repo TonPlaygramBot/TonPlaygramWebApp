@@ -71,7 +71,7 @@ export default function FourInRowRoyalLobby() {
         setMatchStatus,
         setMatchError,
         setMatchPlayers,
-        setCleanup: (cleanup) => { cleanupRef.current = cleanup; }
+        setCleanup: (updater) => { cleanupRef.current = updater(); }
       },
       deps: { ensureAccountId, getAccountBalance, getTelegramId, socket },
       onMatched: ({ tableId, accountId }) => navigateToGame({ tableId, accountId })
