@@ -45,3 +45,44 @@ export function municipalKioskParts({closed=false}={}){
  box(bare,.86,1.005,-.935,.055,.045,.025);
  return out;
 }
+
+// Original station-side ticket-booth study. +Z is the display side;
+// the short +X face has the separate service panel (not a world bearing).
+// Dimensions are design choices, never extracted or surveyed.
+export function charcoalFareKioskParts({closed=false}={}){
+ const frame=0x303638,panel=0x4d5457,roof=0x393e3e,recess=0x202a2b,
+  window=0x35504c,trim=0x7a7d79,shutter=0x67665d;
+ const result=[];
+ const box=(color,x,y,z,w,h,d,emit=false)=>result.push({color,x,y,z,w,h,d,emit});
+ // Flush dark base, sill and painted folded sheet-metal casing.
+ box(frame,0,.054,0,2.50,.108,1.64);
+ box(panel,0,1.19,-.773,2.45,2.17,.075);
+ box(panel,-1.197,1.19,0,.075,2.17,1.48);
+ for(const z of [-.61,.61])box(frame,1.197,1.18,z,.077,2.14,.26);
+ box(panel,1.197,.53,0,.08,.85,.96);
+ box(frame,1.197,2.10,0,.084,.26,.96);
+ // Broad, flat overhang with dark recessed underside and fine edge trim.
+ box(roof,0,2.39,0,3.10,.208,2.24);
+ box(frame,0,2.269,0,2.62,.055,1.75);
+ box(panel,0,2.397,1.124,3.10,.046,.016);
+ box(panel,-1.552,2.397,0,.016,.046,2.24);
+ // Front display has an inset bezel and blank glazing, not a copied advert.
+ box(frame,0,1.21,.777,2.45,2.16,.08);
+ box(recess,.20,1.30,.825,1.68,1.64,.036);
+ box(window,.20,1.30,.852,1.56,1.51,.020);
+ box(panel,-.925,1.20,.834,.41,2.05,.027);
+ box(trim,.20,.505,.874,1.58,.028,.019);
+ // Side service reveal, separate from the display casing.
+ box(recess,1.23,1.47,0,.043,1.018,.945);
+ box(trim,1.262,1.004,0,.18,.055,.97);
+ if(closed){
+  box(shutter,1.259,1.47,0,.035,.915,.856);
+  for(let i=0;i<11;i++)box(frame,1.284,1.058+i*.079,0,.022,.012,.86);
+ }else{
+  box(window,1.259,1.53,0,.02,.79,.828);
+  box(shutter,1.274,1.855,0,.03,.15,.856);
+  for(let i=0;i<3;i++)box(frame,1.297,1.805+i*.045,0,.019,.010,.86);
+  box(0xffe8bf,1.245,1.966,0,.043,.022,.69,true);
+ }
+ return result;
+}

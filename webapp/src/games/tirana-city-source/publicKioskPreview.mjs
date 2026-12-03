@@ -1,14 +1,15 @@
 import * as T from 'three';
-import {municipalKioskParts} from './publicKioskKit.mjs';
+import {municipalKioskParts,charcoalFareKioskParts} from './publicKioskKit.mjs';
 
 // Preview-only artifact. Runtime placement, occlusion/collision ownership,
 // and verified variants belong to the later approved-site integration.
 export function createMunicipalKioskPreview(options){
+ const parts=options?.variant==='charcoal-fare'?charcoalFareKioskParts(options):municipalKioskParts(options);
  const root=new T.Group();
  root.name='Tirana municipal kiosk prototype';
  const geometry=new T.BoxGeometry(1,1,1);
  const objects=new Map();
- for(const p of municipalKioskParts(options)){
+ for(const p of parts){
   const key=p.emit?'led':'physical';
   let bucket=objects.get(key);
   if(!bucket)objects.set(key,bucket=[]);
