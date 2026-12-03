@@ -237,5 +237,3 @@
 }
 @media(prefers-reduced-motion:reduce){.tsc-arcade-cue{animation:none;opacity:.32;}}
 
-.tsc-tools .tsc-survey-preview { display:block; min-height:44px; margin-top:4px; }
-.tsc-tools small[role="status"] { display:block; font-size:10px; }
