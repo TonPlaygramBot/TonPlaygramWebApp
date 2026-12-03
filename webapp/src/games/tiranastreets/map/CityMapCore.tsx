@@ -2,6 +2,7 @@ import {EAST} from '../../tirana-east/data.mjs';
 import {memo, useEffect, useMemo, useRef, useState} from 'react';
 import type {PointerEvent as PE} from 'react';
 import {WORLD} from '../shared/world.mjs';
+import {TOPTANI_PARKING_ID,toptaniParkingPlace} from '../../tirana-city-source/toptaniParking.mjs';
 import {NEIGHBOURHOOD} from '../../tirana-neighbourhood/data.mjs';
 import type {State,Point} from '../shared/engine.mjs';
 import {fitView, constrainView, panView, zoomView, screenPoint, inBounds, readFavorites, writeFavorites, MAX_FAVORITES} from './mapCore.mjs';
@@ -18,6 +19,7 @@ type Props = {jobs?:MapJob[];onStartJob?:(id:string)=>void;task?:{name:string;de
 type View = {x:number;z:number;w:number;h:number};
 // The explorer, route targets and playable city share one urban boundary.
 const ATLAS_BOUNDS = WORLD.bounds;
+const TOPTANI_PARKING = toptaniParkingPlace(WORLD);
 const economyPlaces:Place[]=cityEconomySites(WORLD).map(site=>({id:site.id,name:site.name,x:site.entrance.x,z:site.entrance.z,available:true,category:site.kind==='bank'?'bank':'property'}));
 function storage() { try {return window.localStorage;} catch {return undefined;} }
 const path = (points:number[][]) => points.length ? `M${points.map(p=>p.join(',')).join('L')}Z` : '';
@@ -40,7 +42,9 @@ const Geometry = memo(function Geometry() {
     {Object.entries(paths.roads).map(([key,d])=><path key={key} d={d} fill="none" stroke={key.startsWith('walk')?'#78958a':'#bbc3b5'} strokeWidth={Number(key.split(':')[1])} strokeLinecap="round"/>)}</g>;
 });
 function Markers({player,state,route,scale,destination}:Props & {scale:number}) {
-  return <g>{economyPlaces.map(place=><g key={place.id} transform={`translate(${place.x} ${place.z}) scale(${scale})`}><rect x="-9" y="-9" width="18" height="18" rx="4" fill={place.category==='bank'?'#f3c86c':'#b9b8ff'} stroke="#142a30" strokeWidth="1.5"/><text y="4" textAnchor="middle" fill="#142a30" fontSize="12" fontWeight="bold">{place.category==='bank'?'B':'H'}</text><title>{place.name}</title></g>)}{[...(state?.helicopters||[state?.helicopter]),state?.jet].filter(Boolean).map(a=>a&&<g key={a.id} transform={`translate(${a.kind==='helicopter'&&!a.pilot?a.stairX:a.x} ${a.kind==='helicopter'&&!a.pilot?a.stairZ:a.z}) scale(${scale})`}><circle r="9" fill="#97dce4" stroke="#142a30" strokeWidth="2"/><text y="4" textAnchor="middle" fill="#142a30" fontSize="12" fontWeight="bold">{a.kind==='jet'?'J':'H'}</text><title>{a.kind==='jet'?'Fighter jet':'Helicopter access'}</title></g>)}{route.length>1&&<polyline points={route.map(p=>`${p.x},${p.z}`).join(' ')} fill="none" stroke="#d8fa69" strokeWidth={3*scale} strokeLinejoin="round"/>}
+  return <g>{TOPTANI_PARKING&&<g transform={`translate(${TOPTANI_PARKING.x} ${TOPTANI_PARKING.z}) scale(${scale})`} aria-label={TOPTANI_PARKING.name}>
+    <rect x="-8" y="-8" width="16" height="16" rx="3" fill="#3283bd" stroke="#e1f1fd" strokeWidth="1.2"/><text y="4" textAnchor="middle" fill="white" fontSize="11" fontWeight="bold">P</text><title>{TOPTANI_PARKING.name}</title>
+  </g>}{economyPlaces.map(place=><g key={place.id} transform={`translate(${place.x} ${place.z}) scale(${scale})`}><rect x="-9" y="-9" width="18" height="18" rx="4" fill={place.category==='bank'?'#f3c86c':'#b9b8ff'} stroke="#142a30" strokeWidth="1.5"/><text y="4" textAnchor="middle" fill="#142a30" fontSize="12" fontWeight="bold">{place.category==='bank'?'B':'H'}</text><title>{place.name}</title></g>)}{[...(state?.helicopters||[state?.helicopter]),state?.jet].filter(Boolean).map(a=>a&&<g key={a.id} transform={`translate(${a.kind==='helicopter'&&!a.pilot?a.stairX:a.x} ${a.kind==='helicopter'&&!a.pilot?a.stairZ:a.z}) scale(${scale})`}><circle r="9" fill="#97dce4" stroke="#142a30" strokeWidth="2"/><text y="4" textAnchor="middle" fill="#142a30" fontSize="12" fontWeight="bold">{a.kind==='jet'?'J':'H'}</text><title>{a.kind==='jet'?'Fighter jet':'Helicopter access'}</title></g>)}{route.length>1&&<polyline points={route.map(p=>`${p.x},${p.z}`).join(' ')} fill="none" stroke="#d8fa69" strokeWidth={3*scale} strokeLinejoin="round"/>}
     {state?.cars.filter(c=>!c.driver).map(c=><rect key={c.id} x={c.x-3*scale} y={c.z-5*scale} width={6*scale} height={10*scale} fill="#80cad6"/>)}
     {state&&Object.values(state.players).map(p=><circle key={p.id} cx={p.x} cy={p.z} r={4*scale} fill="#f49268"/>)}
     {state&&<>{(state.shops||[state.shop]).map(s=><g key={s.id||s.name} transform={`translate(${s.x} ${s.z}) scale(${scale})`} aria-label={`Weapons · ${s.name}`}><circle r="11" fill="#d8fa69" stroke="#142a30" strokeWidth="1.5"/><path d="M-7 -5H7V-1H1L-1 1L-2 7H-6L-4 0H-7Z M0 0V3H3V0" fill="#142a30" stroke="#142a30" strokeWidth="1"/><title>WEAPONS · {s.name}</title></g>)}{state.traffic.filter(c=>c.model==='tirana-bus').map(c=><rect key={c.id} x={c.x-3*scale} y={c.z-6*scale} width={6*scale} height={12*scale} fill="#64cc8a"><title>{c.routeName}</title></rect>)}
@@ -75,6 +79,7 @@ function ExplorerMap(props:Props) {
   },[]);
   const basePlaces=useMemo<Place[]>(()=>{
     const list:Place[]=WORLD.landmarks.map(p=>({...p}));
+    if(TOPTANI_PARKING)list.unshift(TOPTANI_PARKING);
     for(const ref of [...NEIGHBOURHOOD.districts,...EAST.districts].filter((p:any)=>/^(Kinostudio|Ali Demi|Kombinat|Lapraka|Sauk|Astir|Shkozë|Fresku)$/.test(p.name)))list.push({id:ref.id,name:ref.name,x:ref.point[0],z:ref.point[1],available:true});
     for(const site of civicSites(WORLD))if(!list.some(p=>p.name===site.name))list.push({id:site.id,name:site.name,x:site.x,z:site.z});
     for(const b of WORLD.buildings)if(b.name?.trim()&&!list.some(p=>p.name===b.name))list.push({id:`building:${b.id}`,name:b.name,x:b.p.reduce((s,p)=>s+p[0],0)/b.p.length,z:b.p.reduce((s,p)=>s+p[1],0)/b.p.length});
@@ -145,7 +150,8 @@ function ExplorerMap(props:Props) {
     {tab==='tasks'&&<div className="ts-map-jobs" role="tabpanel" aria-label="Tasks">{props.task?<article><strong>{props.task.name}</strong><p>{props.task.detail}</p><button disabled={!props.task.point} onClick={()=>props.task?.point&&select({...props.task.point,name:props.task.name})}>Show task</button></article>:<p>No active task. Choose a job to get started.</p>}</div>}
     {selected&&<section className="ts-map-selection" aria-label="Selected place">
       <input value={selected.name} maxLength={80} aria-label="Place name" onChange={e=>setSelected({...selected,name:e.target.value})}/>
-      <div><button disabled={!onDestination||!selected.name.trim()||selected.available===false||!player} onClick={()=>onDestination?.(selected)}>Set destination</button><button disabled={!selected.name.trim()} onClick={save}>★ Save favourite</button></div>
+      <div><button disabled={!onDestination||!selected.name.trim()||selected.available===false||selected.id===TOPTANI_PARKING_ID||!player} onClick={()=>onDestination?.(selected)}>Set destination</button><button disabled={!selected.name.trim()} onClick={save}>★ Save favourite</button></div>
+      {selected.id===TOPTANI_PARKING_ID&&<small>Parkim nëntokësor. Pika tregon qendrën Toptani, jo hyrjen për makina.</small>}
       {selected.available===false&&<small>This place is outside the current playable district. You can save it, but directions are unavailable.</small>}
       <small>{unproject(WORLD.origin,selected).latitude.toFixed(7)}° N · {unproject(WORLD.origin,selected).longitude.toFixed(7)}° E</small>
       <div className="ts-map-references"><a href={referenceLinks(WORLD.origin,selected).satellite} target="_blank" rel="noopener noreferrer">Satellite reference ↗</a><a href={referenceLinks(WORLD.origin,selected).streetView} target="_blank" rel="noopener noreferrer">Street View ↗</a><a href={referenceLinks(WORLD.origin,selected).openMap} target="_blank" rel="noopener noreferrer">OSM ↗</a></div>
