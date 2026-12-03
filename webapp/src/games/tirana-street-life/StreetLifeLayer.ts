@@ -1,3 +1,4 @@
+import {reviewedMyslymModels} from './reviewedMyslymFronts.mjs';
 import {ARTERIAL_FRONTAGES} from './arterialFrontageData.mjs';
 import {arterialFrontageModel} from './arterialFrontageModel.mjs';
 import {regionalMarketFrontage} from '../tirana-neighbourhood/marketFrontages.mjs';
@@ -95,6 +96,9 @@ export class StreetLifeLayer {
    }
   // Mount exactly once, through existing atlas and frame batches in both games.
   // Trade-only and labels-only overlays cannot duplicate these boards.
+  const reviewedFronts=data===STREET_LIFE&&!tradesOnly&&!this.labelsOnly
+   ?reviewedMyslymModels(WORLD,[...stores,...ARTERIAL_FRONTAGES],blocked).filter(s=>pointInUrbanBounds(s,4)):[];
+  models.push(...reviewedFronts);
   if(data===STREET_LIFE&&!tradesOnly&&!this.labelsOnly)
    models.push(...facadeBillboardModels(WORLD,data.advertising,blocked).filter(s=>pointInUrbanBounds(s,4)));
   if(this.tradeSigns&&!stores.some(site=>site.id==='node/2608288886'||site.id==='commercial-frontage/node/2608288886')){
@@ -193,7 +197,7 @@ export class StreetLifeLayer {
   const geometry=new T.PlaneGeometry(1,1);geometry.setAttribute('instanceAtlas',new T.InstancedBufferAttribute(new Float32Array(384*4),4).setUsage(T.DynamicDrawUsage));
   this.labels=new T.InstancedMesh(geometry,this.signMaterial,384);this.labels.count=0;this.labels.frustumCulled=false;this.labels.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(this.labels);
   this.near=nearbyIndex(models);if(arterial.length)this.nearArterial=nearbyIndex(arterial);
-  this.group.userData={arterialFrontages:arterial.length,storefronts:stores.length,stops:data.stops.length,fuel:data.fuel.length,authoredEntrances,regionalMarketCount,facadeBillboards:models.filter(m=>m.type==='facade-billboard').map(m=>FACADE_BILLBOARD_PROVENANCE.find(p=>p.id===m.id)),accuracy:'OSM locations and names; original approximate exteriors. Advertising locations authored.'};
+  this.group.userData={arterialFrontages:arterial.length,reviewedFrontages:reviewedFronts.length,storefronts:stores.length,stops:data.stops.length,fuel:data.fuel.length,authoredEntrances,regionalMarketCount,facadeBillboards:models.filter(m=>m.type==='facade-billboard').map(m=>FACADE_BILLBOARD_PROVENANCE.find(p=>p.id===m.id)),accuracy:'OSM locations and names; original approximate exteriors. Advertising locations authored.'};
  }
  private requestSurface(){
   if(this.surfaceRequested)return;this.surfaceRequested=true;
