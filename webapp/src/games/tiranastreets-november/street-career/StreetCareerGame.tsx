@@ -386,7 +386,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           {!driving&&!flying&&!riding&&<AccessEquipmentControls actions={view.actions} onAction={id=>{runtime.current?.action(id);}}/>}
           {!driving && !flying && !riding && <WeaponSwitcher
             selected={p.weapon || ''}
-            disabled={p.health <= 0 || p.finished || p.failed || !!p.arrest && p.arrest.phase!=='pursuit'}
+            disabled={!view.ready || view.paused || !!panel || !!failure || storyPreview || p.health <= 0 || p.finished || p.failed || !!p.arrest && p.arrest.phase!=='pursuit'}
             weapons={[{id:'',label:'No weapon',icon:'✋'},...Object.entries(p.inventory).flatMap(([id, ammo]) => {
               const w = WEAPON_BY_ID.get(id);
               return w && w.category!=='equipment' ? [{id, label: w.label, icon:({punch:'✊',egg:'🥚',tomato:'🍅'} as Record<string,string>)[id], category:w.category, thumbnail: `/assets/tirana-streets/weapon-thumbnails/${id}.webp`,
