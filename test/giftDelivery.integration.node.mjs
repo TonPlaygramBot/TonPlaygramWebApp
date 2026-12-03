@@ -75,3 +75,23 @@ test('absent legacy arrays initialize, corrupt arrays fail closed',async()=>{
   await User.collection.updateOne({accountId:'bob'},{$unset:{transactions:'',gifts:''}});await send(request());assert.equal((await User.findOne({accountId:'bob'})).gifts.length,1);
   await User.collection.updateOne({accountId:'bob'},{$set:{gifts:null}});await assert.rejects(send(request()),e=>e.code==='ACCOUNT_HISTORY_INVALID');assert.equal((await User.findOne({accountId:'alice'})).balance,800);
 });
+
+test('quick purchase rejects a changed displayed price before debit and rejection replays', async () => {
+  const input=request({expectedPrice:199});
+  const receipt=await send(input);
+  assert.equal(receipt.code,'GIFT_PRICE_CHANGED');
+  assert.deepEqual(await send(input),receipt);
+  assert.equal((await User.findOne({accountId:'alice'})).balance,1000);
+  assert.equal((await User.findOne({accountId:'bob'})).gifts.length,0);
+});
+
+test('quick disable refuses new purchase but lets one already delivered reconcile',async()=>{
+  const input=request({expectedPrice:200});
+  const receipts=await Promise.all(Array.from({length:6},()=>send(input)));
+  assert.ok(receipts.every(r=>r.balance===800 && r.requestId===input.requestId));
+  assert.equal((await send(input,{allowNew:false})).requestId,input.requestId);
+  await assert.rejects(send({...input,expectedPrice:199}),e=>e.code==='REQUEST_CONFLICT');
+  assert.equal((await send(request({expectedPrice:200}),{allowNew:false})).code,'QUICK_GIFT_DISABLED');
+  assert.equal((await User.findOne({accountId:'alice'})).balance,800);
+  assert.equal((await User.findOne({accountId:'bob'})).gifts.length,1);
+});
