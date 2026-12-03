@@ -1,7 +1,7 @@
 import {lazy,Suspense,useCallback,useEffect,useRef,useState} from 'react';
 import {PLAYER_CATALOG,playerAssetFor,selectPlayerAsset} from './playerCatalog.mjs';
 import type {PreviewState} from './PlayerPreview';
-import {DEFAULT_LOADOUT,STARTING_WEAPON_CHOICES,validStartingLoadout,selectedStartingLoadout,selectStartingLoadout} from './startingLoadout.mjs';
+import {DEFAULT_LOADOUT,STARTING_WEAPON_CHOICES,validStartingLoadout,selectedStartingLoadout,selectStartingLoadout,sharesStartingWeaponFamily} from './startingLoadout.mjs';
 import {WEAPON_BY_ID} from './shared/weapons.mjs';
 import {GameModeBoundary} from '../shared/GameModeBoundary';
 import './player-picker.css';
@@ -30,7 +30,13 @@ export function PlayerPicker({onStart,onBack}:{onStart:()=>void;onBack:()=>void}
   const character=PLAYER_CATALOG[0];
   const asset=playerAssetFor(character.id,manifest);
   const ready=!loading&&!error&&asset&&preview.url===asset.url&&preview.ready;
-  const toggle=(id:string)=>{setMessage('');if(loadout.includes(id))setLoadout(loadout.filter(w=>w!==id));else if(loadout.length<3)setLoadout([...loadout,id]);else setMessage('Remove one selected weapon to choose another.');};
+  const toggle=(id:string)=>{
+    setMessage('');
+    if(loadout.includes(id))setLoadout(loadout.filter(w=>w!==id));
+    else if(loadout.some(w=>sharesStartingWeaponFamily(w,id)))setLoadout(loadout.map(w=>sharesStartingWeaponFamily(w,id)?id:w));
+    else if(loadout.length<3)setLoadout([...loadout,id]);
+    else setMessage('Remove one selected weapon to choose another.');
+  };
   const start=()=>{if(!ready||!asset||!validStartingLoadout(loadout))return;selectPlayerAsset(asset);selectStartingLoadout(loadout);onStart();};
   return <GameModeBoundary onBack={onBack}><main className="tirana-player-picker" aria-label="Play Tirana Streets as Turi">
     <div ref={scrollArea} className="player-picker-scroll"><div className="player-picker-shell">
