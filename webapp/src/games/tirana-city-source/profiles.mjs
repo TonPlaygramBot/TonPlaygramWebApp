@@ -7,6 +7,12 @@ import {VILA_31_PROFILE,VILA_31_WAY} from './vila31Profile.mjs';
 export const REFERENCE_BUILDINGS = Object.freeze({
   ...LANDMARK_PROFILES,
   ...NEIGHBOURHOOD_REFERENCE_PROFILES,
+  '405309558':{name:'Pallatet e Shallvareve',style:'shallvaret-east',category:'residential',
+    site:'shallvaret',streetLifeCompatible:true,color:0xb09a84,trim:0xc5b8a2,
+    floor:3,window:1.1,photo:null,date:'June 2026 Street View Cw_X4AnYt3EjyumEFlwrTA',
+    source:'https://openmuseum.al/blloku-i-pallateve-shallvaret/',
+    credit:'Visual reference only; no photographs redistributed.',
+    features:'Original interpretation of warm stucco, arched upper-window trim and varied shallow balconies on the photographed eastern run only. Ground-floor signs, entrance positions, bay spacing and heights are not surveyed.'},
   ...Object.fromEntries(NINE_STOREY_IDS.map((id,i)=>[id,{
     name:`Nëntë katëshi nr. ${i+1}`,style:'nine-storey-dibra',category:'residential',streetLifeCompatible:true,site:'nine-storey-dibra',
     color:[0xd2b997,0xd6c1a3,0xcbb69a,0xd8c7aa][i],trim:0xe2d6bb,floor:3.2,window:1.35,photo:null,
