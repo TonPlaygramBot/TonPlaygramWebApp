@@ -89,3 +89,10 @@ Initial planar screen against all 99,544 game street/path records and 8,392 rend
 Of 60 original candidates, 14 have been incorporated, seven were visually reviewed but held, and 39 have not completed visual review. Among the 39, three overlap road geometry and seven more sit within 2 m of a road/path; these ten remain held pending better alignment or source evidence. The remaining 29 have no flags in the initial planar screen but still need independent visual corroboration. The initial comparison is not a census of all missing buildings. Keep this footprint queue separate from the 219 same-ID outline reviews, the height work, and frontage/street-object QA.
 
 [Skyline correction #26257](https://github.com/TonPlaygramBot/TonPlaygramWebApp/pull/26257) implements two source-backed heights in both worlds, keeping Downtown One's architect-published 140 m. These are height overrides on existing objects, not three new buildings.
+
+
+### Follow-on visual review: six candidates in five cells (December 3)
+
+The [ASIG 2026 aerial imagery](https://geoportal.asig.gov.al/geonetwork/srv/api/records/88e20038-8763-4bb1-9118-afa411fbdeb2) supports roofs near two reported mapped centers: 1568006554 (RGB tile 9/32047/33112) and 1576453334 (9/32041/33127). Pending exact boundary alignment and current source tags, not additions. No height can be established from this review.
+
+Hold 1568006555 (obscured/adjacent roof, checked neighboring eastern tile), 1576298693 (roof-edge association uncertain), 1564440176 (trees and pale ground even after checking southern tile), and 1576354362 (unclear yard/ground, also checked northern tile). An inconclusive roof does not establish absence. Official OSM geometry requests did not return during this pass. No imagery copied/reused and no candidate published in this follow-on. The 39 not completed above now break down into six with this provisional visual record and 33 without this follow-on check.
