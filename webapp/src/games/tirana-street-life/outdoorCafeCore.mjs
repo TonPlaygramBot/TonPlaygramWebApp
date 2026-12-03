@@ -1,7 +1,18 @@
+const MON_CHERI_ABDYL = Object.freeze({
+ color:0x582537,maxWidth:3.35,projection:.88,
+ source:'Google Street View, Sep 2025, V8ux7YNqH1DNBxHgCZz6Sg'
+});
+/** A dated facade-mounted cover, not a license to infer tables or a permit. */
+export function reviewedCafeAwning(site){
+ return site?.id==='node/5723184088'&&String(site.buildingId)==='400647847'&&
+   site.street==='Rruga Abdyl Frashëri'&&site.kind==='cafe'&&!site.shallowMount&&!site.visualStyle
+   ? MON_CHERI_ABDYL : null;
+}
+
 const TABLE_SCALE=.56, RADIUS=1.05;
 // All placement decisions are visual and local to the shared city.
 export function sourceTerrace(site){
- return Boolean(site?.terrace===true&&!site.visualStyle&&site.buildingId&&
+ return Boolean(site?.terrace===true&&!site.visualStyle&&!reviewedCafeAwning(site)&&site.buildingId&&
    Number.isFinite(site.yaw)&&Number.isFinite(site.width)&&site.width>=3&&
    ['cafe','restaurant','bar','pub','fast_food'].includes(site.kind));
 }

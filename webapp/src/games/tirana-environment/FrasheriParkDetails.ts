@@ -37,7 +37,14 @@ function buildCourt(root:T.Group,s:FrasheriFeature){
   const a=Math.PI*i/14,b=Math.PI*(i+1)/14;
   rod(paint,new T.Vector3(Math.cos(a)*2.9,.124,z0+Math.sin(a)*2.9),new T.Vector3(Math.cos(b)*2.9,.124,z0+Math.sin(b)*2.9),.017);
  }
- box(support,0,1.43,z0,.115,2.67,.12);
+ // October 2020 site photo shows blue surfacing and a white portable
+ // braced support resting on a broad weighted base. No temporary fence.
+ box(support,0,.225,z0+.53,.99,.26,1.01);
+ for(const x of [-.35,.35]){
+  box(support,x,1.42,z0+.05,.09,2.44,.09);
+  rod(support,new T.Vector3(x,.36,z0+.96),new T.Vector3(x,2.60,z0+.10),.046);
+ }
+ box(support,0,2.60,z0+.13,.82,.10,.12);
  box(support,0,2.61,z0+.23,.115,.10,.56);
  box(board,0,2.74,z0+.39,1.13,.66,.052);
  box(support,0,2.74,z0+.42,.43,.03,.025);
@@ -48,7 +55,7 @@ function buildCourt(root:T.Group,s:FrasheriFeature){
   const a=i*Math.PI*2/9,b=a+.30;
   rod(net,new T.Vector3(Math.cos(a)*r,ringY,ringZ+Math.sin(a)*r),new T.Vector3(Math.cos(b)*.10,ringY-.25,ringZ+Math.sin(b)*.10),.009);
  }
- bearing(root,surface,0x566f6d);bearing(root,paint,0xe0d9b7);bearing(root,support,0x354b4e,.29);
+ bearing(root,surface,0x454b82);bearing(root,paint,0xebe7e1);bearing(root,support,0xf0eee5,.14);
  bearing(root,board,0xe7e3cf);bearing(root,rim,0xb4593f,.16);bearing(root,net,0xe7d9b6);
 }
 function buildPlayground(root:T.Group,s:FrasheriFeature){
@@ -78,7 +85,7 @@ export class FrasheriParkDetails{
  private readonly mounted=new Map<string,T.Group>();
  constructor(world:typeof WORLD,options:StreetDetailOptions={}){
   this.group.name='Tirana:Frashëri family park';
-  this.group.userData={references:FRASHERI_REFERENCES,accuracy:'Mapped park; equipment, court dimensions and positions are authored approximations.'};
+  this.group.userData={references:FRASHERI_REFERENCES,accuracy:'Mapped park; court finish and support type reference 2020 site photography; dimensions and positions are authored approximations.'};
   this.features=frasheriParkFeatures(MAPPED_PARKS,world,CANOPY_TREES,options.track?ribbonExclusion(options.track):undefined);
  }
  update(viewer:{x:number;z:number},battery=false){
