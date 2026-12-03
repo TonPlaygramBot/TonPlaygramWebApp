@@ -203,7 +203,7 @@ export default function LudoBattleRoyalLobby() {
           setMatchStatus,
           setMatchError,
           setMatchPlayers,
-          setCleanup: (cleanup) => { cleanupRef.current = cleanup; }
+          setCleanup: (updater) => { cleanupRef.current = updater(); }
         },
         onMatched: (match) => {
           try {
