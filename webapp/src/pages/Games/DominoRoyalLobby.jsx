@@ -11,12 +11,12 @@ import {
   getTelegramPhotoUrl,
   getTelegramUsername
 } from '../../utils/telegram.js';
-import { getAccountBalance, addTransaction } from '../../utils/api.js';
+import { addTransaction } from '../../utils/api.js';
 import { loadAvatar } from '../../utils/avatarUtils.js';
 import OptionIcon from '../../components/OptionIcon.jsx';
 import { getLobbyIcon } from '../../config/gameAssets.js';
 import GameLobbyHeader from '../../components/GameLobbyHeader.jsx';
-import { socket } from '../../utils/socket.js';
+import { runSimpleOnlineFlow } from '../../utils/simpleOnlineFlow.js';
 import { getOnlineReadiness } from '../../config/onlineContract.js';
 
 const DEV_ACCOUNT = import.meta.env.VITE_DEV_ACCOUNT_ID;
@@ -24,6 +24,7 @@ const DEV_ACCOUNT_1 = import.meta.env.VITE_DEV_ACCOUNT_ID_1;
 const DEV_ACCOUNT_2 = import.meta.env.VITE_DEV_ACCOUNT_ID_2;
 const FRAME_RATE_STORAGE_KEY = 'dominoRoyalFrameRate';
 const DEFAULT_FRAME_RATE_ID = 'fhd60';
+const ONLINE_TOKEN = 'TPG';
 
 const DOMINO_PLAYER_FLAG_KEY = 'dominoRoyalPlayerFlag';
 const DOMINO_AI_FLAG_KEY = 'dominoRoyalAiFlag';
@@ -52,7 +53,7 @@ export default function DominoRoyalLobby() {
   const navigate = useNavigate();
   useTelegramBackButton();
 
-  const [stake, setStake] = useState({ token: 'TPC', amount: 100 });
+  const [stake, setStake] = useState({ token: ONLINE_TOKEN, amount: 100 });
   const [mode, setMode] = useState('local');
   const [avatar, setAvatar] = useState('');
   const [playerCount, setPlayerCount] = useState(4);
@@ -64,11 +65,10 @@ export default function DominoRoyalLobby() {
   const [flagsManuallySelected, setFlagsManuallySelected] = useState(false);
   const [dominoPlayerFlag, setDominoPlayerFlag] = useState(null);
   const [dominoAiFlag, setDominoAiFlag] = useState(null);
-  const [queuedTableId, setQueuedTableId] = useState('');
+  const [matching, setMatching] = useState(false);
   const [queueStatus, setQueueStatus] = useState('');
   const [queueError, setQueueError] = useState('');
-  const queuedTableIdRef = useRef('');
-  const onlineStakeDebitedRef = useRef(false);
+  const matchmakingCleanupRef = useRef(null);
   const startBet = stake.amount / 100;
   const readiness = getOnlineReadiness('domino-royal');
 
@@ -180,142 +180,72 @@ export default function DominoRoyalLobby() {
     navigate(`/games/domino-royal?${params.toString()}`);
   };
 
-  const startGame = async (flagOverride = flags) => {
-    let tgId;
-    let accountId;
-    try {
-      accountId = await ensureAccountId();
-      tgId = getTelegramId();
-      if (mode !== 'local') {
-        const balRes = await getAccountBalance(accountId);
-        if ((balRes.balance || 0) < stake.amount) {
-          alert('Insufficient balance');
-          return;
-        }
-      }
-    } catch {}
+  useEffect(() => () => matchmakingCleanupRef.current?.(), []);
 
-    if (mode === 'online' && accountId) {
-      setQueueError('');
-      setQueueStatus('Connecting to Domino Royal lobby…');
-      onlineStakeDebitedRef.current = false;
-      socket.emit('register', { playerId: accountId });
-      socket.emit(
-        'seatTable',
-        {
-          accountId,
-          gameType: 'domino-royal',
-          stake: Number(stake.amount) || 0,
-          maxPlayers: totalPlayers,
-          playerName: getTelegramUsername() || 'Player',
-          avatar,
-          mode: 'online',
-          token: stake.token,
+  const startGame = async (flagOverride = flags) => {
+    if (mode === 'online') {
+      if (matchmakingCleanupRef.current) return;
+      await runSimpleOnlineFlow({
+        gameType: 'domino-royal',
+        stake,
+        maxPlayers: totalPlayers,
+        playerName: getTelegramUsername() || 'Player',
+        avatar,
+        matchMeta: {
           variant: gameType,
-          targetPoints: gameType === 'points' ? Number(targetPoints) : 0,
-          matchMeta: {
-            mode: 'online',
-            variant: gameType,
-            targetPoints: gameType === 'points' ? String(targetPoints) : '',
-            token: stake.token
+          ...(gameType === 'points' ? { targetPoints: String(targetPoints) } : {})
+        },
+        state: {
+          setMatching: (value) => {
+            if (!value) matchmakingCleanupRef.current = null;
+            setMatching(value);
+          },
+          setMatchStatus: setQueueStatus,
+          setMatchError: setQueueError,
+          setCleanup: (updater) => {
+            matchmakingCleanupRef.current = updater();
           }
         },
-        (res = {}) => {
-          if (!res.success || !res.tableId) {
-            const message = `Unable to join Domino online table (${res.error || 'try_again'}).`;
-            setQueueError(message);
-            setQueueStatus('');
+        onMatched: ({ accountId, tableId, players, meta }) => {
+          const roster = Array.isArray(players) ? players : [];
+          const seat = roster.find((player) => String(player?.id) === accountId);
+          if (!seat) {
+            setQueueError('Your seat could not be verified. Please try again.');
             return;
           }
-          queuedTableIdRef.current = res.tableId;
-          setQueuedTableId(res.tableId);
-          const seated = Array.isArray(res.players) ? res.players.length : 1;
-          setQueueStatus(`Table ${res.tableId.slice(0, 8)} • ${seated}/${totalPlayers} players ready`);
-          socket.emit('confirmReady', { accountId, tableId: res.tableId });
+          // The shared flow delivers gameStart (including reconnect replay)
+          // only once. Keep Domino's existing debit-at-start behavior.
+          const tgId = getTelegramId();
+          const amount = Number(stake.amount || 0);
+          if (amount > 0) {
+            addTransaction(tgId, -amount, 'stake', {
+              game: 'domino',
+              accountId,
+              tableId
+            }).catch(() => {});
+          }
+          try {
+            window.sessionStorage?.setItem(
+              'dominoRoyalOnlineMatch',
+              JSON.stringify({ tableId, accountId, players: roster, meta: meta || {}, startedAt: Date.now() })
+            );
+          } catch {}
+          launchGame({ flagOverride, accountId, tgId, tableId, amount });
         }
-      );
+      });
       return;
     }
 
-    const effectiveFlags =
-      mode === 'local' && !flagsManuallySelected
-        ? buildAutoFlags(flagPickerCount)
-        : flagOverride;
-    if (mode === 'local' && !flagsManuallySelected) {
-      setFlags(effectiveFlags);
-    }
+    let accountId;
+    let tgId;
+    try {
+      accountId = await ensureAccountId();
+      tgId = getTelegramId();
+    } catch {}
+    const effectiveFlags = flagsManuallySelected ? flagOverride : buildAutoFlags(flagPickerCount);
+    if (!flagsManuallySelected) setFlags(effectiveFlags);
     launchGame({ flagOverride: effectiveFlags, accountId, tgId });
   };
-
-  useEffect(() => {
-    if (mode !== 'online') return undefined;
-
-    const handleLobbyUpdate = ({ tableId, players: lobbyPlayers = [], ready = [] } = {}) => {
-      if (!tableId || tableId !== queuedTableIdRef.current) return;
-      setQueueStatus(
-        `Table ${String(tableId).slice(0, 8)} • ${lobbyPlayers.length}/${totalPlayers} players connected • ${ready.length}/${totalPlayers} ready`
-      );
-    };
-
-    const handleGameStart = ({ tableId, players, stake: onlineStake, meta }) => {
-      if (!tableId || tableId !== queuedTableIdRef.current) return;
-      const accountId = ensureAccountId().catch(() => '');
-      Promise.resolve(accountId).then((resolvedAccountId) => {
-        const seat = Array.isArray(players)
-          ? players.find(
-              (player) =>
-                String(player?.id || '') === String(resolvedAccountId || '')
-            )
-          : null;
-        const token = stake.token || onlineStake?.token || 'TPC';
-        const amount = Number(onlineStake?.amount || stake.amount || 0);
-        if (!onlineStakeDebitedRef.current && amount > 0) {
-          onlineStakeDebitedRef.current = true;
-          addTransaction(getTelegramId(), -amount, 'stake', {
-            game: 'domino',
-            accountId: resolvedAccountId,
-            tableId
-          }).catch(() => {});
-        }
-        try {
-          window.sessionStorage?.setItem(
-            'dominoRoyalOnlineMatch',
-            JSON.stringify({
-              tableId,
-              accountId: resolvedAccountId,
-              players: Array.isArray(players) ? players : [],
-              meta: meta || {},
-              startedAt: Date.now()
-            })
-          );
-        } catch {}
-        queuedTableIdRef.current = '';
-        setQueuedTableId('');
-        setQueueStatus('Starting online match…');
-        launchGame({
-          accountId: resolvedAccountId,
-          tgId: getTelegramId(),
-          tableId,
-          token,
-          amount,
-          flagOverride: flags
-        });
-        if (seat?.avatar && !avatar) setAvatar(seat.avatar);
-      });
-    };
-
-    socket.on('lobbyUpdate', handleLobbyUpdate);
-    socket.on('gameStart', handleGameStart);
-    return () => {
-      socket.off('lobbyUpdate', handleLobbyUpdate);
-      socket.off('gameStart', handleGameStart);
-      if (queuedTableIdRef.current) {
-        ensureAccountId()
-          .then((accountId) => socket.emit('leaveLobby', { accountId, tableId: queuedTableIdRef.current }))
-          .catch(() => {});
-      }
-    };
-  }, [mode, stake.token, stake.amount, totalPlayers, avatar, flags, gameType, targetPoints]);
 
   return (
     <div className="relative min-h-screen bg-[#070b16] text-text">
@@ -407,20 +337,20 @@ export default function DominoRoyalLobby() {
               <div>
                 <h3 className="font-semibold text-white">Stake</h3>
                 <p className="text-xs text-white/60">
-                  Lock your entry with TPC.
+                  Lock your entry with TPG.
                 </p>
               </div>
             </div>
             <div className="mt-3">
               <RoomSelector
                 selected={stake}
-                onSelect={setStake}
-                tokens={['TPC']}
+                onSelect={(value) => { if (!matching) setStake(value); }}
+                tokens={[ONLINE_TOKEN]}
               />
             </div>
             <p className="text-center text-white/60 text-xs">
-              Start bet: {startBet.toLocaleString('en-US')} TPC • Pot max:{' '}
-              {stake.amount.toLocaleString('en-US')} TPC
+              Start bet: {startBet.toLocaleString('en-US')} TPG • Pot max:{' '}
+              {stake.amount.toLocaleString('en-US')} TPG
             </p>
           </div>
         )}
@@ -457,7 +387,11 @@ export default function DominoRoyalLobby() {
                 <div key={id} className="relative">
                   <button
                     type="button"
-                    onClick={() => !isDisabled && setMode(id)}
+                    onClick={() => {
+                      if (isDisabled || active) return;
+                      matchmakingCleanupRef.current?.();
+                      setMode(id);
+                    }}
                     className={`lobby-option-card ${
                       active
                         ? 'lobby-option-card-active'
@@ -508,6 +442,7 @@ export default function DominoRoyalLobby() {
                   key={id}
                   type="button"
                   onClick={() => setGameType(id)}
+                  disabled={matching}
                   className={`lobby-option-card ${
                     active
                       ? 'lobby-option-card-active'
@@ -539,6 +474,7 @@ export default function DominoRoyalLobby() {
                   key={pts}
                   type="button"
                   onClick={() => setTargetPoints(pts)}
+                  disabled={matching}
                   className={`lobby-option-card ${
                     targetPoints === pts
                       ? 'lobby-option-card-active'
@@ -579,6 +515,7 @@ export default function DominoRoyalLobby() {
                   key={value}
                   type="button"
                   onClick={() => setPlayerCount(value)}
+                  disabled={matching}
                   className={`lobby-option-card ${
                     playerCount === value
                       ? 'lobby-option-card-active'
@@ -612,12 +549,22 @@ export default function DominoRoyalLobby() {
         )}
 
         <button
-          onClick={startGame}
-          disabled={(mode === 'local' && flags.length !== flagPickerCount) || Boolean(queuedTableId)}
+          onClick={() => startGame()}
+          disabled={(mode === 'local' && flags.length !== flagPickerCount) || matching}
           className="w-full rounded-2xl bg-primary px-4 py-3 text-base font-semibold text-background shadow-[0_16px_30px_rgba(14,165,233,0.35)] transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {mode === 'online' && queuedTableId ? 'WAITING FOR PLAYERS…' : 'START'}
+          {mode === 'online' && matching ? 'WAITING FOR PLAYERS…' : 'START'}
         </button>
+
+        {matching && (
+          <button
+            type="button"
+            onClick={() => matchmakingCleanupRef.current?.()}
+            className="w-full rounded-xl border border-white/15 px-4 py-2 text-sm text-white"
+          >
+            Cancel matchmaking
+          </button>
+        )}
 
         <FlagPickerModal
           open={showFlagPicker}
