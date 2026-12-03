@@ -13,9 +13,6 @@ import {
 } from '../../components/SeatedGameHud';
 import { resolveSnakeRoll, SNAKE_FINAL_TILE } from "../../../../lib/snakeRules.js";
 import SnakeBoard3D from "../../components/SnakeBoard3D.jsx";
-import {
-  chatBeep
-} from "../../assets/coreSoundData.js";
 import { AVATARS } from "../../components/AvatarPickerModal.jsx";
 import { FLAG_EMOJIS } from "../../utils/flagEmojis.js";
 import { getAvatarUrl, saveAvatar, loadAvatar, avatarToName } from "../../utils/avatarUtils.js";
@@ -98,7 +95,6 @@ async function awardDevShare(total) {
 import { socket } from "../../utils/socket.js";
 import ConfirmPopup from "../../components/ConfirmPopup.jsx";
 import PlayerPopup from "../../components/PlayerPopup.jsx";
-import QuickMessagePopup from "../../components/QuickMessagePopup.jsx";
 import GiftPopup from "../../components/GiftPopup.jsx";
 import { giftSounds } from "../../utils/giftSounds.js";
 import { moveSeq, flashHighlight, applyEffect as applyEffectHelper } from "../../utils/moveHelpers.js";
@@ -1348,9 +1344,7 @@ export default function SnakeAndLadder() {
   );
   const [tableId, setTableId] = useState('snake-4');
   const [playerPopup, setPlayerPopup] = useState(null);
-  const [showChat, setShowChat] = useState(false);
   const [showGift, setShowGift] = useState(false);
-  const [chatBubbles, setChatBubbles] = useState([]);
   const [showWatchWelcome, setShowWatchWelcome] = useState(false);
 
   const diceRollerDivRef = useRef(null);
@@ -3440,7 +3434,7 @@ export default function SnakeAndLadder() {
         </SeatedGameMenu>
         <SeatedGameActions overhead={cameraViewMode === '2d'}
           onCamera={() => setCameraViewMode(mode => mode === '3d' ? '2d' : '3d')}
-          onChat={() => setShowChat(true)} onGift={() => setShowGift(true)}
+          onGift={() => setShowGift(true)}
           onWeapon={watchOnly || gameOver ? undefined : () => setShowWeaponSwapMenu(open => !open)}
           weaponOpen={showWeaponSwapMenu}
         />
@@ -3499,12 +3493,6 @@ export default function SnakeAndLadder() {
             </div>
           </div>
         ) : null}
-      {chatBubbles.map((b) => (
-        <div key={b.id} className="chat-bubble">
-          <span>{b.text}</span>
-          <img src={b.photoUrl} className="w-5 h-5 rounded-full" />
-        </div>
-      ))}
       <div className="pointer-events-auto">
         <PlayerPopup
           open={!!playerPopup}
@@ -3513,23 +3501,6 @@ export default function SnakeAndLadder() {
         />
       </div>
       <div className="pointer-events-auto">
-        <QuickMessagePopup
-          open={showChat}
-          onClose={() => setShowChat(false)}
-          onSend={(text) => {
-          const id = Date.now();
-          setChatBubbles((b) => [...b, { id, text, photoUrl }]);
-          if (!muted) {
-            const a = new Audio(chatBeep);
-            a.volume = getGameVolume();
-            a.play().catch(() => {});
-          }
-          scheduleTimeout(
-            () => setChatBubbles((b) => b.filter((bb) => bb.id !== id)),
-            3000,
-          );
-        }}
-        />
       </div>
       <div className="pointer-events-auto">
         {(() => {
@@ -3871,7 +3842,7 @@ export default function SnakeAndLadder() {
             open={showWatchWelcome}
             onClose={() => setShowWatchWelcome(false)}
             title="Watching Game"
-            info="You're watching this match. Support your player by sending NFT GIFs and chat messages. Watching is free, but each chat costs 10 TPG."
+            info="You're watching this match. Support your player by sending NFT GIFs. Watching is free."
           />
         </div>
       )}

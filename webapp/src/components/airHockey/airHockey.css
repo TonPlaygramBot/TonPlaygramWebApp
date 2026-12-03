@@ -11,7 +11,7 @@
 .ah-player-score { font-size: 24px; line-height: 1; font-weight: 750; font-variant-numeric: tabular-nums; }
 .ah-match-target { text-align: center; color: #aabacb; font-size: 10px; line-height: 1.5; text-transform: uppercase; letter-spacing: .08em; }
 .ah-match-target strong { display: block; color: #e3f4ff; font-size: 12px; letter-spacing: .02em; }
-.ah-controls { position: absolute; z-index: 40; bottom: max(12px, env(safe-area-inset-bottom)); left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); max-width: 440px; margin: 0 auto; gap: 3px; padding: 6px; border-radius: 22px; border: 1px solid #b9e7ff26; background: rgba(8, 16, 28, .94); box-shadow: 0 8px 36px #0008; backdrop-filter: blur(18px); }
+.ah-controls { position: absolute; z-index: 40; bottom: max(12px, env(safe-area-inset-bottom)); left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: 440px; margin: 0 auto; gap: 3px; padding: 6px; border-radius: 22px; border: 1px solid #b9e7ff26; background: rgba(8, 16, 28, .94); box-shadow: 0 8px 36px #0008; backdrop-filter: blur(18px); }
 .ah-controls button { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 5px; min-width: 0; min-height: 54px; border: 0; border-radius: 15px; background: transparent; color: #bfcede; font-size: 11px; line-height: 1.2; font-weight: 600; touch-action: manipulation; }
 .ah-controls button[aria-pressed="true"] { color: #91f3f4; background: #3dcbd014; }
 .ah-controls svg { width: 21px; height: 21px; stroke-width: 1.8; }

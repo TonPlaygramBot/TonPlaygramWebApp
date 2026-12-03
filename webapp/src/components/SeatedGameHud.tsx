@@ -147,10 +147,9 @@ function SoundIcon({ muted }: { muted?: boolean }) {
   );
 }
 
-export function SeatedGameActions({ overhead, onCamera, onChat, onGift, onWeapon, weaponOpen }: {
+export function SeatedGameActions({ overhead, onCamera, onGift, onWeapon, weaponOpen }: {
   overhead: boolean;
   onCamera: () => void;
-  onChat: () => void;
   onGift: () => void;
   onWeapon?: (event: MouseEvent<HTMLButtonElement>) => void;
   weaponOpen?: boolean;
@@ -164,19 +163,15 @@ export function SeatedGameActions({ overhead, onCamera, onChat, onGift, onWeapon
         </button>
       )}
       <BottomLeftIcons className="absolute right-4 top-[5.2rem] z-20 pointer-events-auto"
-        showInfo={false} showChat={false} showGift={false} order={['mute']}
+        showInfo={false} showGift={false} order={['mute']}
         buttonClassName={roundButton} iconClassName="h-5 w-5" labelClassName="sr-only"
         muteIconOn={<SoundIcon muted />} muteIconOff={<SoundIcon />} />
       <BottomLeftIcons className="absolute right-4 top-[8.7rem] z-20 pointer-events-auto"
-        showInfo={false} showChat={false} showGift={false} showMute={false} showCamera2d
+        showInfo={false} showGift={false} showMute={false} showCamera2d
         camera2dActive={overhead} onCamera2d={onCamera} order={['camera2d']}
         buttonClassName={roundButton} iconClassName="h-5 w-5" labelClassName="sr-only" />
-      <BottomLeftIcons className="absolute bottom-14 left-3 z-20 pointer-events-auto"
-        onChat={onChat} showInfo={false} showGift={false} showMute={false} chatIcon="💬"
-        buttonClassName={socialButton} iconClassName="text-[1.35rem] leading-none"
-        labelClassName="text-[0.6rem] font-extrabold uppercase tracking-[0.08em] leading-none" />
       <BottomLeftIcons className="absolute bottom-14 right-3 z-20 pointer-events-auto"
-        onGift={onGift} showInfo={false} showChat={false} showMute={false} order={['gift']}
+        onGift={onGift} showInfo={false} showMute={false} order={['gift']}
         buttonClassName={socialButton} iconClassName="text-[1.35rem] leading-none"
         labelClassName="text-[0.6rem] font-extrabold uppercase tracking-[0.08em] leading-none" />
     </>

@@ -40,7 +40,9 @@ it('acceptance is explicit and opening an accepted invitation navigates to its l
   props.snapshot.invitations=[invitation];await render();await click('ACCEPT');expect(props.request).toHaveBeenCalledWith('game-invite-response',{id:'invite-1',accept:true});expect(props.onLaunch).not.toHaveBeenCalled();
   props.snapshot={...props.snapshot,invitations:[{...invitation,status:'accepted'}]};await render();await click('MEET IN LOBBY');expect(props.onLaunch).toHaveBeenCalledWith('/games/poolroyale/lobby');
 });
-it('sends chat text and clears it only after server acknowledgement',async()=>{
-  props.tab='chat';await render();const input=host.querySelector('input');await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Hello Tirana');input.dispatchEvent(new Event('input',{bubbles:true}));});
-  await act(async()=>host.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));expect(props.request).toHaveBeenCalledWith('chat',{text:'Hello Tirana'});expect(input.value).toBe('');
+it('shows people, invitations and calls, but no text-chat tab',async()=>{
+  await render();
+  const labels=[...host.querySelectorAll('nav[aria-label="City social tabs"] button')].map(button=>button.textContent);
+  expect(labels).toEqual(['PEOPLE','LIVE','INVITES']);
+  expect(host.querySelector('[aria-label="Chat message"]')).toBeNull();
 });

@@ -1,15 +1,13 @@
 import { useState, useEffect } from 'react';
-import { AiOutlineInfoCircle, AiOutlineMessage } from 'react-icons/ai';
+import { AiOutlineInfoCircle } from 'react-icons/ai';
 import { isGameMuted, toggleGameMuted } from '../utils/sound.js';
 export default function BottomLeftIcons({
   onInfo,
-  onChat,
   onGift,
   onCamera2d,
   style,
   className = 'fixed left-1 bottom-4 flex flex-col items-center space-y-2 z-20',
   showInfo = true,
-  showChat = true,
   showGift = true,
   showMute = true,
   showCamera2d = false,
@@ -17,14 +15,13 @@ export default function BottomLeftIcons({
   buttonClassName = 'p-1 flex flex-col items-center',
   iconClassName = 'text-xl',
   labelClassName = 'text-xs',
-  chatIcon,
   giftIcon,
   infoIcon,
   muteIconOn,
   muteIconOff,
   cameraIcon,
   cameraLabel = '2D',
-  order = ['chat', 'gift', 'info', 'mute'],
+  order = ['gift', 'info', 'mute'],
   actionOffsets = {},
   extraActions = []
 }) {
@@ -42,18 +39,6 @@ export default function BottomLeftIcons({
   };
 
   const actions = {
-    chat: showChat && onChat
-      ? (
-          <button type="button" onClick={onChat} className={buttonClassName}>
-            {chatIcon ? (
-              <span className={iconClassName}>{chatIcon}</span>
-            ) : (
-              <AiOutlineMessage className={iconClassName} />
-            )}
-            <span className={labelClassName}>Chat</span>
-          </button>
-        )
-      : null,
     gift: showGift && onGift
       ? (
           <button type="button" onClick={onGift} className={buttonClassName}>

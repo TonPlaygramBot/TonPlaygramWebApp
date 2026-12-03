@@ -47,7 +47,6 @@ import {
 } from '../../config/poolRoyaleTableModels.js';
 import { resolveTableSize as resolveSnookerTableSize } from '../../config/snookerClubTables.js';
 import { isGameMuted, getGameVolume } from '../../utils/sound.js';
-import { chatBeep } from '../../assets/coreSoundData.js';
 import {
   buildCommentaryLine,
   POOL_ROYALE_SPEAKERS
@@ -62,7 +61,6 @@ import {
 import BottomLeftIcons from '../../components/BottomLeftIcons.jsx';
 import PoolLiveAvatar from '../../components/PoolLiveAvatar.jsx';
 import InfoPopup from '../../components/InfoPopup.jsx';
-import QuickMessagePopup from '../../components/QuickMessagePopup.jsx';
 import GiftPopup from '../../components/GiftPopup.jsx';
 import { giftSounds } from '../../utils/giftSounds.js';
 import { NFT_GIFTS } from '../../utils/nftGifts.js';
@@ -6024,7 +6022,7 @@ const RAIL_OVERHEAD_AIM_ZOOM = 1; // no extra zoom while tracking; rotate/look d
 const RAIL_OVERHEAD_AIM_PHI_LIFT = 0.014; // keep rail-overhead aim view marginally more downward while preserving depth
 const RAIL_OVERHEAD_REPLAY_FOV = STANDING_VIEW_FOV + 6; // widen rail-overhead lens a bit more so both bottom pockets stay visible on portrait screens
 const ENABLE_SHOT_REPLAY = true;
-const PORTRAIT_TOP_ACTION_BAR_DROP_REM = 1.05; // move portrait gift/chat/menu controls a bit lower from the top edge
+const PORTRAIT_TOP_ACTION_BAR_DROP_REM = 1.05; // move portrait gift/menu controls a bit lower from the top edge
 const BACKSPIN_DIRECTION_PREVIEW = 1; // show draw/backswing direction on cue-ball follow line
 const AIM_SPIN_PREVIEW_SIDE = 1;
 const AIM_SPIN_PREVIEW_FORWARD = 0.18;
@@ -15893,9 +15891,7 @@ function PoolRoyaleGame({
   }, [activeBroadcastSystem]);
   const [configOpen, setConfigOpen] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
-  const [showChat, setShowChat] = useState(false);
   const [showGift, setShowGift] = useState(false);
-  const [chatBubbles, setChatBubbles] = useState([]);
   const configPanelRef = useRef(null);
   const configButtonRef = useRef(null);
   const accountIdRef = useRef(accountId || '');
@@ -33863,7 +33859,7 @@ const shotPowerRef = useRef(0);
 
   return (
     <div className="w-full h-[100vh] bg-black text-white overflow-hidden select-none"
-      data-live-video-blocking={configOpen || showChat || showGift || callPocketOpen || Boolean(hud.over) ? 'true' : 'false'}>
+      data-live-video-blocking={configOpen || showGift || callPocketOpen || Boolean(hud.over) ? 'true' : 'false'}>
       {/* Canvas host now stretches full width so table reaches the slider */}
       <div ref={mountRef} className="absolute inset-0" />
       {callPocketOpen && !replayActive && !hud.over && renderMatchRules(false)}
@@ -35267,7 +35263,6 @@ const shotPowerRef = useRef(0);
         <div className="pointer-events-auto">
           <BottomLeftIcons
             onInfo={() => setShowInfo(true)}
-            onChat={() => setShowChat(true)}
             onGift={() => setShowGift(true)}
             className="fixed left-0 z-50 flex flex-col gap-2.5 -translate-x-2"
             style={{
@@ -35283,16 +35278,14 @@ const shotPowerRef = useRef(0);
             buttonClassName="pointer-events-auto flex h-[3.15rem] w-[3.15rem] flex-col items-center justify-center gap-1 rounded-[14px] border-none bg-transparent p-0 text-white shadow-none"
             iconClassName="text-[1.1rem] leading-none"
             labelClassName="text-[0.6rem] font-extrabold uppercase tracking-[0.08em]"
-            chatIcon="💬"
             giftIcon="🎁"
             infoIcon="ℹ️"
             muteIconOn="🔇"
             muteIconOff="🔊"
             actionOffsets={{
-              chat: 10,
               gift: 6
             }}
-            order={isPortrait ? ['gift', 'chat'] : ['chat', 'gift']}
+            order={['gift']}
             showInfo={false}
             showMute={false}
           />
@@ -35325,7 +35318,7 @@ const shotPowerRef = useRef(0);
           >
             <span aria-hidden="true">☰</span>
           </button>
-          {isFreePractice ? (
+          {isFreePractice && (
             <button
               type="button"
               onClick={handlePracticeRestart}
@@ -35334,15 +35327,6 @@ const shotPowerRef = useRef(0);
               title="Restart practice"
             >
               <span aria-hidden="true">↻</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setShowChat(true)}
-              className="pointer-events-auto flex h-[3.15rem] w-[3.15rem] items-center justify-center rounded-[14px] border-none bg-transparent p-0 text-[1.5rem] text-white shadow-none"
-              aria-label="Open chat"
-            >
-              <span aria-hidden="true">💬</span>
             </button>
           )}
         </div>
@@ -35482,12 +35466,6 @@ const shotPowerRef = useRef(0);
         </div>
       )}
 
-      {!isFreePractice && chatBubbles.map((bubble) => (
-        <div key={bubble.id} className="chat-bubble pool-royale-chat-bubble">
-          <span>{bubble.text}</span>
-          <img src={bubble.photoUrl} alt="avatar" className="w-5 h-5 rounded-full" />
-        </div>
-      ))}
       <div className="pointer-events-auto">
         <InfoPopup
           open={showInfo}
@@ -35496,41 +35474,6 @@ const shotPowerRef = useRef(0);
           info={infoText}
         />
       </div>
-      {!isFreePractice && (
-        <div className="pointer-events-auto">
-          <QuickMessagePopup
-            open={showChat}
-            onClose={() => setShowChat(false)}
-            title="Quick Chat"
-          headerClassName={chatGiftHeaderClass}
-          titleClassName={chatGiftTitleClass}
-          closeButtonClassName={chatGiftCloseButtonClass}
-          showCloseButton
-          overlayClassName={chatGiftOverlayClass}
-          panelClassName={chatGiftPanelClass}
-          messageGridClassName="grid grid-cols-2 gap-[0.45rem] max-h-48 overflow-y-auto"
-          messageButtonClassName={chatGiftOptionClass}
-          messageButtonActiveClassName={chatGiftOptionActiveClass}
-          sendButtonClassName={chatGiftActionButtonClass}
-          onSend={(text) => {
-            const id = Date.now();
-            setChatBubbles((bubbles) => [
-              ...bubbles,
-              { id, text, photoUrl: resolvedPlayerAvatar || '/assets/icons/profile.svg' }
-            ]);
-            if (!muteRef.current) {
-              const audio = new Audio(chatBeep);
-              audio.volume = getGameVolume();
-              audio.play().catch(() => {});
-            }
-            setTimeout(
-              () => setChatBubbles((bubbles) => bubbles.filter((bubble) => bubble.id !== id)),
-              4500
-            );
-          }}
-          />
-        </div>
-      )}
       {!isFreePractice && (
         <div className="pointer-events-auto">
           <GiftPopup

@@ -108,10 +108,8 @@ import {
 } from '../../utils/snookerRoyalTrainingProgress.js';
 import { applyRendererSRGB, applySRGBColorSpace } from '../../utils/colorSpace.js';
 import BottomLeftIcons from '../../components/BottomLeftIcons.jsx';
-import QuickMessagePopup from '../../components/QuickMessagePopup.jsx';
 import GiftPopup from '../../components/GiftPopup.jsx';
 import InfoPopup from '../../components/InfoPopup.jsx';
-import { chatBeep } from '../../assets/coreSoundData.js';
 import {
   spinFromScreenPoint,
   MAX_CUE_TIP_OFFSET_RATIO,
@@ -14458,9 +14456,7 @@ const shotPowerRef = useRef(0);
   const cueImpactCameraRef = useRef(null);
   const [player, setPlayer] = useState({ name: '', avatar: '' });
   const [showInfo, setShowInfo] = useState(false);
-  const [showChat, setShowChat] = useState(false);
   const [showGift, setShowGift] = useState(false);
-  const [chatBubbles, setChatBubbles] = useState([]);
   const [muted, setMuted] = useState(isGameMuted());
   const [opponentAccountId, setOpponentAccountId] = useState('');
   const playerInfoRef = useRef(player);
@@ -29359,7 +29355,6 @@ const shotPowerRef = useRef(0);
         <div className="pointer-events-auto">
           <BottomLeftIcons
             onInfo={() => setShowInfo(true)}
-            onChat={() => setShowChat(true)}
             onGift={() => setShowGift(true)}
             className="fixed left-0 z-50 flex flex-col gap-2.5 -translate-x-2"
             style={{
@@ -29375,7 +29370,6 @@ const shotPowerRef = useRef(0);
             buttonClassName="pointer-events-auto flex h-[3.15rem] w-[3.15rem] flex-col items-center justify-center gap-1 rounded-[14px] border-none bg-transparent p-0 text-white shadow-none"
             iconClassName="text-[1.1rem] leading-none"
             labelClassName="text-[0.6rem] font-extrabold uppercase tracking-[0.08em]"
-            chatIcon="💬"
             giftIcon="🎁"
             infoIcon="ℹ️"
             muteIconOn="🔇"
@@ -29568,44 +29562,7 @@ const shotPowerRef = useRef(0);
       )}
 
 
-      {chatBubbles.map((bubble) => (
-        <div key={bubble.id} className="chat-bubble">
-          <span>{bubble.text}</span>
-          <img src={bubble.photoUrl} alt="avatar" className="w-5 h-5 rounded-full" />
-        </div>
-      ))}
 
-      <QuickMessagePopup
-        open={showChat}
-        onClose={() => setShowChat(false)}
-        title="Quick Chat"
-        headerClassName={chatGiftHeaderClass}
-        titleClassName={chatGiftTitleClass}
-        closeButtonClassName={chatGiftCloseButtonClass}
-        showCloseButton
-        overlayClassName={chatGiftOverlayClass}
-        panelClassName={chatGiftPanelClass}
-        messageGridClassName="grid grid-cols-2 gap-[0.45rem] max-h-48 overflow-y-auto"
-        messageButtonClassName={chatGiftOptionClass}
-        messageButtonActiveClassName={chatGiftOptionActiveClass}
-        sendButtonClassName={chatGiftActionButtonClass}
-        onSend={(text) => {
-          const id = Date.now();
-          setChatBubbles((bubbles) => [
-            ...bubbles,
-            { id, text, photoUrl: resolvedPlayerAvatar || '/assets/icons/profile.svg' }
-          ]);
-          if (!muted) {
-            const audio = new Audio(chatBeep);
-            audio.volume = getGameVolume();
-            audio.play().catch(() => {});
-          }
-          setTimeout(
-            () => setChatBubbles((bubbles) => bubbles.filter((bubble) => bubble.id !== id)),
-            3000
-          );
-        }}
-      />
       <GiftPopup
         open={showGift}
         onClose={() => setShowGift(false)}

@@ -32,7 +32,7 @@ import {
   getTelegramUsername,
   getTelegramPhotoUrl
 } from '../../utils/telegram.js';
-import { bombSound, chatBeep, timerBeep } from '../../assets/coreSoundData.js';
+import { bombSound, timerBeep } from '../../assets/coreSoundData.js';
 import { getGameVolume, isGameMuted } from '../../utils/sound.js';
 import {
   buildChessCommentaryLine,
@@ -77,7 +77,6 @@ import AvatarTimer from '../../components/AvatarTimer.jsx';
 import BottomLeftIcons from '../../components/BottomLeftIcons.jsx';
 import GiftPopup from '../../components/GiftPopup.jsx';
 import InfoPopup from '../../components/InfoPopup.jsx';
-import QuickMessagePopup from '../../components/QuickMessagePopup.jsx';
 import { socket } from '../../utils/socket.js';
 import {
   findExactUkrainianDroneRotor,
@@ -8160,9 +8159,7 @@ function Chess3D({
   const [viewMode, setViewMode] = useState('2d');
   const [canReplay, setCanReplay] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
-  const [showChat, setShowChat] = useState(false);
   const [showGift, setShowGift] = useState(false);
-  const [chatBubbles, setChatBubbles] = useState([]);
   const [ui, setUi] = useState({
     turnWhite: true,
     status: 'White to move',
@@ -15846,7 +15843,6 @@ function Chess3D({
           <div className="pointer-events-auto flex flex-col items-end gap-3">
             <BottomLeftIcons
               showInfo={false}
-              showChat={false}
               showGift={false}
               className="flex flex-col"
               buttonClassName="icon-only-button pointer-events-auto flex h-10 w-10 items-center justify-center text-white/90 transition-opacity duration-200 hover:text-white focus:outline-none"
@@ -16256,7 +16252,6 @@ function Chess3D({
           <BottomLeftIcons
             onGift={() => setShowGift(true)}
             showInfo={false}
-            showChat={false}
             showMute={false}
             className="fixed right-3 bottom-[calc(env(safe-area-inset-bottom,0px)+2.15rem)] z-50 flex flex-col gap-4"
             buttonClassName="icon-only-button pointer-events-auto flex h-11 w-11 items-center justify-center text-white/90 transition-opacity duration-200 hover:text-white focus:outline-none"
@@ -16264,18 +16259,6 @@ function Chess3D({
             labelClassName="sr-only"
             giftIcon="🎁"
             order={['gift']}
-          />
-          <BottomLeftIcons
-            onChat={() => setShowChat(true)}
-            showInfo={false}
-            showGift={false}
-            showMute={false}
-            className="fixed left-3 bottom-[calc(env(safe-area-inset-bottom,0px)+2.15rem)] z-50 flex flex-col"
-            buttonClassName="icon-only-button pointer-events-auto flex h-11 w-11 items-center justify-center text-white/90 transition-opacity duration-200 hover:text-white focus:outline-none"
-            iconClassName="text-[1.65rem] leading-none"
-            labelClassName="sr-only"
-            chatIcon="💬"
-            order={['chat']}
           />
         </div>
         <div className="absolute inset-0 z-10 pointer-events-none">
@@ -16364,12 +16347,6 @@ function Chess3D({
           </div>
         )}
       </div>
-      {chatBubbles.map((bubble) => (
-        <div key={bubble.id} className="chat-bubble chess-battle-chat-bubble">
-          <span>{bubble.text}</span>
-          <img src={bubble.photoUrl} alt="avatar" className="w-5 h-5 rounded-full" />
-        </div>
-      ))}
       <div className="pointer-events-auto">
         <InfoPopup
           open={showInfo}
@@ -16379,37 +16356,6 @@ function Chess3D({
         />
       </div>
       <div className="pointer-events-auto">
-        <QuickMessagePopup
-          open={showChat}
-          onClose={() => setShowChat(false)}
-          title="Quick Chat"
-          headerClassName={chatGiftHeaderClass}
-          titleClassName={chatGiftTitleClass}
-          closeButtonClassName={chatGiftCloseButtonClass}
-          showCloseButton
-          overlayClassName={chatGiftOverlayClass}
-          panelClassName={chatGiftPanelClass}
-          messageGridClassName="grid grid-cols-2 gap-[0.45rem] max-h-48 overflow-y-auto"
-          messageButtonClassName={chatGiftOptionClass}
-          messageButtonActiveClassName={chatGiftOptionActiveClass}
-          sendButtonClassName={chatGiftActionButtonClass}
-          onSend={(text) => {
-            const id = Date.now();
-            setChatBubbles((bubbles) => [
-              ...bubbles,
-              { id, text, photoUrl: playerPhotoUrl }
-            ]);
-            if (effectiveSoundEnabled) {
-              const audio = new Audio(chatBeep);
-              audio.volume = getGameVolume();
-              audio.play().catch(() => {});
-            }
-            setTimeout(
-              () => setChatBubbles((bubbles) => bubbles.filter((bubble) => bubble.id !== id)),
-              3000
-            );
-          }}
-        />
       </div>
       <div className="pointer-events-auto">
         <GiftPopup

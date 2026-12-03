@@ -50,7 +50,6 @@ import {
 } from '../../components/SeatedGameHud';
 import GiftPopup from '../../components/GiftPopup.jsx';
 import InfoPopup from '../../components/InfoPopup.jsx';
-import QuickMessagePopup from '../../components/QuickMessagePopup.jsx';
 import {
   createMurlanStyleTable,
   applyTableMaterials
@@ -66,7 +65,6 @@ import {
 } from '../../utils/telegram.js';
 import coinConfetti from '../../utils/coinConfetti';
 import {
-  chatBeep,
   bombSound,
   cheerSound
 } from '../../assets/coreSoundData.js';
@@ -7250,10 +7248,8 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
   const [configOpen, setConfigOpen] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(() => !isGameMuted());
   const [showInfo, setShowInfo] = useState(false);
-  const [showChat, setShowChat] = useState(false);
   const [showGift, setShowGift] = useState(false);
   const [isCamera2d, setIsCamera2d] = useState(false);
-  const [chatBubbles, setChatBubbles] = useState([]);
   const settingsRef = useRef({ soundEnabled: true });
   useEffect(() => {
     const handler = () => setSoundEnabled(!isGameMuted());
@@ -13214,7 +13210,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
               </div>
         </SeatedGameMenu>
         <SeatedGameActions overhead={isCamera2d} onCamera={handleToggleCamera2d}
-          onChat={() => setShowChat(true)} onGift={() => setShowGift(true)}
+          onGift={() => setShowGift(true)}
           onWeapon={(event) => {
             const rect = event.currentTarget.getBoundingClientRect();
             openWeaponSwapPopup(rect.left + rect.width * 0.5, rect.top - 10);
@@ -13223,12 +13219,6 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         />
         <SeatedGameAvatars players={players} anchors={seatAnchorMap} localIndex={0} turn={ui.turn} />
       </div>
-      {chatBubbles.map((bubble) => (
-        <div key={bubble.id} className="chat-bubble">
-          <span>{bubble.text}</span>
-          <img src={bubble.photoUrl} alt="avatar" className="w-5 h-5 rounded-full" />
-        </div>
-      ))}
       <div className="pointer-events-auto">
         <InfoPopup
           open={showInfo}
@@ -13238,23 +13228,6 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         />
       </div>
       <div className="pointer-events-auto">
-        <QuickMessagePopup
-          open={showChat}
-          onClose={() => setShowChat(false)}
-          onSend={(text) => {
-            const id = Date.now();
-            setChatBubbles((bubbles) => [...bubbles, { id, text, photoUrl: userPhotoUrl }]);
-            if (soundEnabled) {
-              const audio = new Audio(chatBeep);
-              audio.volume = getGameVolume();
-              audio.play().catch(() => {});
-            }
-            setTimeout(
-              () => setChatBubbles((bubbles) => bubbles.filter((bubble) => bubble.id !== id)),
-              3000,
-            );
-          }}
-        />
       </div>
       <div className="pointer-events-auto">
         <GiftPopup
