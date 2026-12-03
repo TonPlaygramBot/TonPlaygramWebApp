@@ -2491,5 +2491,129 @@ export const ROOF_CORROBORATED_BUILDINGS = [
     "sourceFootprint": "17d41af9b07a3213",
     "source": "Microsoft Global ML Building Footprints; rooftop presence visually checked with ASIG 2026",
     "zone": "citywide-third-pass"
+  },
+  {
+    "id": "41368849894568",
+    "p": [
+      [
+        -4632.08,
+        -3346.15
+      ],
+      [
+        -4627.22,
+        -3341.18
+      ],
+      [
+        -4627.27,
+        -3341.13
+      ],
+      [
+        -4619.65,
+        -3333.33
+      ],
+      [
+        -4612.42,
+        -3340.38
+      ],
+      [
+        -4624.91,
+        -3353.16
+      ]
+    ],
+    "h": 3.2,
+    "name": "",
+    "special": "",
+    "heightSource": "visual_estimate",
+    "heightBasis": "Low-rise visual proxy; storeys and height not surveyed",
+    "sourceFootprint": "4b3ba217fd6d881b",
+    "source": "Microsoft Global ML Building Footprints; rooftop presence visually checked with ASIG 2026",
+    "zone": "citywide-block-fill-pass-4"
+  },
+  {
+    "id": "60029683324592",
+    "p": [
+      [
+        -4641.98,
+        -3292.84
+      ],
+      [
+        -4633.9,
+        -3282.32
+      ],
+      [
+        -4624.59,
+        -3289.46
+      ],
+      [
+        -4632.67,
+        -3299.99
+      ]
+    ],
+    "h": 3.2,
+    "name": "",
+    "special": "",
+    "heightSource": "visual_estimate",
+    "heightBasis": "Low-rise visual proxy; storeys and height not surveyed",
+    "sourceFootprint": "fbfd6c252f350224",
+    "source": "Microsoft Global ML Building Footprints; rooftop presence visually checked with ASIG 2026",
+    "zone": "citywide-block-fill-pass-4"
+  },
+  {
+    "id": "31324872942345",
+    "p": [
+      [
+        910.79,
+        3066.55
+      ],
+      [
+        903.49,
+        3079.46
+      ],
+      [
+        915.89,
+        3086.48
+      ],
+      [
+        923.19,
+        3073.56
+      ]
+    ],
+    "h": 3.2,
+    "name": "",
+    "special": "",
+    "heightSource": "visual_estimate",
+    "heightBasis": "Low-rise visual proxy; storeys and height not surveyed",
+    "sourceFootprint": "75b0e0aec5c85aa0",
+    "source": "Microsoft Global ML Building Footprints; rooftop presence visually checked with ASIG 2026",
+    "zone": "citywide-block-fill-pass-4"
+  },
+  {
+    "id": "121757325674606",
+    "p": [
+      [
+        880.93,
+        3049.0
+      ],
+      [
+        879.44,
+        3059.24
+      ],
+      [
+        897.88,
+        3061.94
+      ],
+      [
+        899.37,
+        3051.7
+      ]
+    ],
+    "h": 3.2,
+    "name": "",
+    "special": "",
+    "heightSource": "visual_estimate",
+    "heightBasis": "Low-rise visual proxy; storeys and height not surveyed",
+    "sourceFootprint": "2369f44e3db6a95d",
+    "source": "Microsoft Global ML Building Footprints; rooftop presence visually checked with ASIG 2026",
+    "zone": "citywide-block-fill-pass-4"
   }
 ];
