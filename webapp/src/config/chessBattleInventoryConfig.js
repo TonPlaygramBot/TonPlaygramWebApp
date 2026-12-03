@@ -814,7 +814,7 @@ export const CHESS_BATTLE_ROYAL_DEFAULT_UNLOCKS = Object.freeze({
 });
 
 export const CHESS_BATTLE_ROYAL_DEFAULT_LOADOUT = Object.freeze(
-  CHESS_BATTLE_DEFAULT_LOADOUT.map((item) => {
+  CHESS_BATTLE_DEFAULT_LOADOUT.filter((item) => item.type !== 'captureAnimation').map((item) => {
     if (item.type !== 'tables') return item;
     return {
       ...item,
@@ -826,6 +826,7 @@ export const CHESS_BATTLE_ROYAL_DEFAULT_LOADOUT = Object.freeze(
 
 export const CHESS_BATTLE_ROYAL_STORE_ITEMS = Object.freeze(
   CHESS_BATTLE_STORE_ITEMS.filter(
-    (item) => item.type !== 'tables' || !CHESS_BATTLE_REMOVED_TABLE_IDS.has(item.optionId)
+    (item) => item.type !== 'captureAnimation' &&
+      (item.type !== 'tables' || !CHESS_BATTLE_REMOVED_TABLE_IDS.has(item.optionId))
   )
 );
