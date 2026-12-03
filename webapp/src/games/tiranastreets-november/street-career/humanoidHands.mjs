@@ -71,7 +71,10 @@ export function solveHumanoidGrip(root,bones,side,target,along,normal,curl=1) {
  s.toAlong.copy(along).normalize();s.toNormal.copy(normal).addScaledVector(s.toAlong,-normal.dot(s.toAlong)).normalize();
  s.toAcross.crossVectors(s.toAlong,s.toNormal).normalize();
  if([s.along,s.across,s.toAlong,s.toNormal].some(v=>!Number.isFinite(v.lengthSq())||v.lengthSq()<.5))return false;
- s.source.makeBasis(s.across,s.along,s.normal);s.desired.makeBasis(s.toAcross,s.toAlong,s.toNormal);
+ const handed=fistNormalCache.get(wrist)?.handedness ?? 1;
+ if(handed<0)s.toAcross.negate();
+ s.source.makeBasis(s.across,s.along,s.normal);
+ s.desired.makeBasis(s.toAcross,s.toAlong,s.axis.copy(s.toNormal).multiplyScalar(handed));
  s.delta.setFromRotationMatrix(s.desired.multiply(s.source.invert()));
  wrist.getWorldQuaternion(s.world).premultiply(s.delta);
  wrist.parent.getWorldQuaternion(s.parent);
@@ -129,7 +132,19 @@ export function calibrateHumanoidFist(bones,side){
  }
  if(measured<3||Math.abs(votes)<3)return false;
  wrist.getWorldQuaternion(s.world);
- fistNormalCache.set(wrist,s.normal.clone().multiplyScalar(Math.sign(votes)).applyQuaternion(s.world.invert()));
+ 
+ const inward=s.normal.clone().multiplyScalar(Math.sign(votes));
+ const inverseWrist=s.world.clone().invert();
+ const directions=new Map();
+ for(const finger of fistFingerNames){
+  const base=bones.get(side+'hand'+finger+'1'),next=bones.get(side+'hand'+finger+'2');
+  if(!base||next?.parent!==base)continue;
+  const ahead=next.getWorldPosition(s.forward).sub(base.getWorldPosition(s.spare)).normalize();
+  const axis=new T.Vector3().crossVectors(ahead,inward).normalize();
+  if(axis.lengthSq()>.5)directions.set(finger,axis.applyQuaternion(inverseWrist));
+ }
+ if(directions.size!==4)return false;
+ fistNormalCache.set(wrist,{directions,handedness:Math.sign(votes)});
  return true;
 }
 
@@ -147,17 +162,68 @@ export function poseHumanoidFist(root,bones,side,amount=1){
  }
  const strength=T.MathUtils.clamp(Number.isFinite(amount)?amount:0,0,1);
  if(!strength)return;
- s.normal.copy(inward).applyQuaternion(wrist.getWorldQuaternion(s.world));
+
+ wrist.getWorldQuaternion(s.world);
+
+ // Thumb opposition follows the palm, unlike the four finger hinge axes.
+ const thumbBase=bones.get(side+'handthumb1'),thumbMid=bones.get(side+'handthumb2');
+ const ringBase=bones.get(side+'handring1');
+ const thumbAxis=s.toNormal.set(0,0,0);
+ if(thumbBase&&thumbMid&&ringBase){
+  const thumbLine=thumbMid.getWorldPosition(s.forward).sub(thumbBase.getWorldPosition(s.spare)).normalize();
+  const toward=ringBase.getWorldPosition(s.target).sub(thumbBase.getWorldPosition(s.spare)).normalize();
+  thumbAxis.crossVectors(thumbLine,toward).normalize();
+ }
  for(const [finger,bends] of Object.entries(fistBends))for(let segment=1;segment<=3;segment++){
   const joint=bones.get(side+'hand'+finger+segment);
   const child=bones.get(side+'hand'+finger+(segment+1));
   if(!joint?.parent||child?.parent!==joint)continue;
-  child.getWorldPosition(s.forward).sub(joint.getWorldPosition(s.spare)).normalize();
-  s.axis.crossVectors(s.forward,s.normal).normalize();
+
+  if(finger==='thumb')s.axis.copy(thumbAxis);
+  else s.axis.copy(inward.directions.get(finger)).applyQuaternion(s.world);
   if(s.axis.lengthSq()<.5)continue;
+  // Use the measured hinge for the whole finger. Re-deriving it from the
+  // already-curled distal phalanx could flip its sign and straighten a digit.
   s.turn.setFromAxisAngle(s.axis,bends[segment-1]*strength);
   joint.parent.getWorldQuaternion(s.parent);
   joint.quaternion.premultiply(s.q.copy(s.parent).invert().multiply(s.turn).multiply(s.parent)).normalize();
   joint.updateWorldMatrix(false,true);
  }
+}
+
+export function mapTuriHandAnatomy(bones) {
+ const result=new Map(bones), origin=new T.Vector3(),axis=new T.Vector3(),point=new T.Vector3();
+ for(const side of ['left','right']){
+  const at=name=>bones.get(side+'hand'+name);
+  const wrist=at(''),middle=at('middle1');
+  const thumb=Array.from({length:4},(_,i)=>at('thumb'+(i+1)));
+  const index=Array.from({length:4},(_,i)=>at('index'+(i+1)));
+  if(!wrist||!middle||thumb.some((bone,i)=>!bone||bone.parent!==(i?thumb[i-1]:wrist))||
+    index.some((bone,i)=>!bone||bone.parent!==(i?index[i-1]:wrist)))continue;
+  wrist.getWorldPosition(origin);
+  middle.getWorldPosition(axis).sub(origin);
+  const palmLength=axis.length();
+  if(palmLength<1e-6)continue;
+  axis.divideScalar(palmLength);
+  const offset=bone=>bone.getWorldPosition(point).sub(origin).dot(axis)/palmLength;
+  // This Turi export used opposite anatomical names for the short proximal
+  // thumb and long row-of-knuckles index. Require measured separation and
+  // both full, linked chains before overlaying names; never rename glTF nodes.
+  if(offset(thumb[0])<.7||offset(index[0])>.6||offset(thumb[0])-offset(index[0])<.27)continue;
+  for(let i=0;i<4;i++){
+   result.set(side+'handthumb'+(i+1),index[i]);
+   result.set(side+'handindex'+(i+1),thumb[i]);
+  }
+ }
+ return result;
+}
+
+/** A selected unarmed slot is relaxed; guard and the contact beat need distinct closure. */
+export function turiFistWeight(guard,punchPhase,selected) {
+ if(guard)return .72;
+ const rest=selected?.26:0;
+ if(!Number.isFinite(punchPhase))return rest;
+ const phase=T.MathUtils.clamp(punchPhase,0,1);
+ const beat=T.MathUtils.smoothstep(phase,0,.16)*(1-T.MathUtils.smoothstep(phase,.63,1));
+ return T.MathUtils.lerp(rest,1,beat);
 }
