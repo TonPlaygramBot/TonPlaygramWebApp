@@ -20,3 +20,28 @@ export function cityVehicleVoice(car){
   }
   return {kind,hz,gain,cutoff};
 }
+
+/** Bounded rolling layer for tires, with a quieter pedal-bike profile. */
+export function cityVehicleMix(car, kind, rain = 0) {
+  const speed = kind === 'off' ? 0 : Math.min(55, Number.isFinite(car?.speed) ? Math.abs(car.speed) : 0);
+  const wet = Number.isFinite(rain) ? Math.max(0, Math.min(1, rain)) : 0;
+  const motor = kind === 'combustion' || kind === 'motorbike';
+  const wave = kind === 'electric' ? 'sine' : kind === 'motorbike' ? 'triangle' : 'sawtooth';
+  return {
+    wave,
+    body: motor ? (kind === 'motorbike' ? .25 : .40) : 0,
+    rollGain: Math.min(kind === 'pedal' ? .025 : .075, Math.max(0, speed - .55)
+      * (kind === 'pedal' ? .0015 : .00245) * (1 + wet * .47)),
+    rollCutoff: 310 + speed * 12 + wet * 520
+  };
+}
+
+export function closestAudibleResponse(point, units, maxDistance = 130) {
+  let nearest = null, best = maxDistance;
+  for (const unit of units) {
+    if (!(unit.responding || unit.responsePhase === 'responding') || unit.burning || unit.destroyed || unit.health === 0) continue;
+    const distance = Math.hypot(point.x - unit.x, point.z - unit.z);
+    if (distance < best) { nearest = unit; best = distance; }
+  }
+  return nearest ? { unit: nearest, distance: best } : null;
+}

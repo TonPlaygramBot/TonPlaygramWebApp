@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {cityVehicleVoice} from './cityVehicleAudio.mjs';
+import {cityVehicleVoice,cityVehicleMix,closestAudibleResponse} from './cityVehicleAudio.mjs';
 
 test('combustion keeps its existing voice at idle, forward and reverse',()=>{
   for(const speed of [-12,0,12,40]){
@@ -24,4 +24,31 @@ test('electric voice is silent at rest and quieter while driving',()=>{
 test('engine is silent when the vehicle is left or disabled',()=>{
   for(const car of [undefined,{speed:35,destroyed:true},{speed:35,burning:true}])assert.equal(cityVehicleVoice(car).gain,0);
   assert.ok(Number.isFinite(cityVehicleVoice({speed:NaN}).hz));
+});
+
+test('rolling starts from movement, wet roads brighten it and bike travel stays quieter',()=>{
+  assert.equal(cityVehicleMix({speed:0},'combustion').rollGain,0);
+  assert.equal(cityVehicleMix({speed:80},'off').rollGain,0);
+  const dry=cityVehicleMix({speed:12},'combustion');
+  const wet=cityVehicleMix({speed:-12},'combustion',.9);
+  assert.ok(cityVehicleMix({speed:12},'pedal').rollGain<dry.rollGain);
+  assert.ok(wet.rollGain>dry.rollGain && wet.rollCutoff>dry.rollCutoff);
+  assert.equal(cityVehicleMix({speed:12},'electric').wave,'sine');
+  assert.equal(cityVehicleMix({speed:12},'motorbike').wave,'triangle');
+  assert.equal(cityVehicleMix({speed:12},'electric').body,0);
+  assert.ok(dry.body>0);
+});
+
+test('ambient patrols stay quiet; only the nearest active response is audible',()=>{
+  const units=[
+    {x:1,z:0,responding:false},
+    {x:8,z:0,responding:true,burning:true},
+    {x:9,z:0,responsePhase:'responding',health:0},
+    {x:26,z:20,responding:true},
+    {x:20,z:0,responsePhase:'responding'},
+    {x:140,z:0,responding:true}
+  ];
+  const p={x:0,z:0};
+  assert.deepEqual(closestAudibleResponse(p,units),{unit:units[4],distance:20});
+  assert.equal(closestAudibleResponse(p,units,15),null);
 });

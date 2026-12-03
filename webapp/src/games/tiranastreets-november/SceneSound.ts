@@ -1,7 +1,9 @@
 export type SoundPoint = { x: number; y?: number; z: number };
 import {LUDO_CAPTURE_MISSILE_LAUNCH_SOUND_URL,LUDO_CAPTURE_MISSILE_IMPACT_SOUND_URL} from '../../utils/ludoSfx.js';
+import {AMBIENCE_SAMPLE_RATE,FOLEY_SAMPLE_RATE,FOLEY_VARIANTS,streetFoleyKey,synthesizeFoley,synthesizeStreetBed} from './streetFoley.mjs';
+type BedName = 'city' | 'river' | 'rolling';
 type Voice = { source: AudioScheduledSourceNode; nodes: AudioNode[]; clean: () => void };
-type Loop = { source: OscillatorNode; gain: GainNode; filter: BiquadFilterNode };
+type Loop = { source: OscillatorNode; gain: GainNode; filter: BiquadFilterNode; pan: StereoPannerNode };
 type Ambience = { source: AudioBufferSourceNode; gain: GainNode; filter: BiquadFilterNode };
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 /** Shared Ludo missile samples and local synthesis on one bounded spatial bus. */
@@ -13,7 +15,7 @@ export class SceneSound {
   private noise: AudioBuffer | null = null;
   private voices = new Set<Voice>();
   private loops = new Map<string, Loop>();
-  private ambienceLoops = new Map<'city' | 'river', Ambience>();
+  private ambienceLoops = new Map<BedName, Ambience>();
   private listener: SoundPoint = { x: 0, y: 0, z: 0 };
   private yaw = 0;
   private gain = 1;
@@ -22,6 +24,8 @@ export class SceneSound {
   private sampleAbort = new AbortController();
   private samples = new Map<string, AudioBuffer>();
   private sampleBytes = new Map(['launch','impact'].map((key,index)=>[key,fetch([LUDO_CAPTURE_MISSILE_LAUNCH_SOUND_URL,LUDO_CAPTURE_MISSILE_IMPACT_SOUND_URL][index],{signal:this.sampleAbort.signal}).then(r=>r.ok?r.arrayBuffer():null).catch(()=>null)]));
+  private foleyBuffers = new Map<string, AudioBuffer>();
+  private foleySequence = new Map<string, number>();
   get activeVoices() { return this.voices.size; }
   async unlock() {
     if (this.disposed) return;
@@ -85,17 +89,55 @@ export class SceneSound {
   }
   burst(duration: number, frequency: number, volume: number, type: BiquadFilterType = 'lowpass', at?: SoundPoint) { this.play(duration, frequency, volume, at, false, frequency, type); }
   tone(frequency: number, duration: number, volume: number, end = frequency, at?: SoundPoint) { this.play(duration, frequency, volume, at, true, end); }
-  private sample(key:string,at?:SoundPoint) {
-    const c=this.context,buffer=this.samples.get(key),space=this.spatial(at);
-    if(!c||!this.master||!buffer||this.paused||this.disposed||!this.gain||c.state!=='running'||!space.gain||this.voices.size>=this.maxVoices)return false;
-    const source=c.createBufferSource(),gain=c.createGain(),pan=c.createStereoPanner();source.buffer=buffer;gain.gain.value=space.gain;pan.pan.value=space.pan;
-    source.connect(gain).connect(pan).connect(this.master);
-    const voice:Voice={source,nodes:[source,gain,pan],clean:()=>{}};
-    voice.clean=()=>{if(!this.voices.delete(voice))return;voice.nodes.forEach(n=>n.disconnect());};source.onended=voice.clean;this.voices.add(voice);source.start(c.currentTime+space.delay);return true;
+  private playBuffer(buffer: AudioBuffer, at?: SoundPoint, level = 1, cutoff = 18000) {
+    const c = this.context, space = this.spatial(at);
+    if (!c || !this.master || this.paused || this.disposed || !this.gain ||
+      c.state !== 'running' || !space.gain || this.voices.size >= this.maxVoices) return false;
+    const source = c.createBufferSource(), gain = c.createGain(), pan = c.createStereoPanner(), filter = c.createBiquadFilter();
+    source.buffer = buffer;
+    gain.gain.value = level * space.gain;
+    pan.pan.value = space.pan;
+    filter.type = 'lowpass';
+    filter.frequency.value = Math.min(cutoff, c.sampleRate / 2);
+    source.connect(filter).connect(gain).connect(pan).connect(this.master);
+    const voice: Voice = {source,nodes:[source,filter,gain,pan],clean:()=>{}};
+    voice.clean=()=>{if(!this.voices.delete(voice))return;voice.nodes.forEach(n=>n.disconnect());};
+    source.onended = voice.clean;
+    this.voices.add(voice);
+    source.start(c.currentTime + space.delay);
+    return true;
   }
-  event(kind: string, at?: SoundPoint) {
+  private sample(key: string, at?: SoundPoint) {
+    const buffer = this.samples.get(key);
+    return buffer ? this.playBuffer(buffer,at) : false;
+  }
+  foley(key: string, at?: SoundPoint, level = .75) {
+    const c = this.context, space = this.spatial(at);
+    if (!c || this.paused || this.disposed || !this.gain || c.state !== 'running' ||
+      !space.gain || this.voices.size >= this.maxVoices) return;
+    const take = this.foleySequence.get(key) || 0;
+    const id = key + ':' + take;
+    let buffer = this.foleyBuffers.get(id);
+    if (!buffer) {
+      const pcm = synthesizeFoley(key, take);
+      if (!pcm) return;
+      buffer = c.createBuffer(1, pcm.length, FOLEY_SAMPLE_RATE);
+      buffer.copyToChannel(pcm, 0);
+      this.foleyBuffers.set(id, buffer);
+    }
+    // The body outlasts close high-frequency detail at a distance.
+    const cutoff = at ? 900 + 11000 * Math.pow(space.gain, 1.45) : 13500;
+    if (this.playBuffer(buffer, at, level, cutoff))
+      this.foleySequence.set(key, (take + 1) % FOLEY_VARIANTS);
+  }
+  event(kind: string, at?: SoundPoint & {severity?: number}) {
     if(kind==='pepper-spray'){this.burst(.85,1600,.14,'bandpass',at);return;}
-    if(kind==='egg-splat'||kind==='tomato-splat'){this.burst(.12,420,.12,'lowpass',at);return;}
+    const foley = streetFoleyKey(kind, at?.severity);
+    if (foley) {
+      const severity = Number.isFinite(at?.severity) ? clamp(at!.severity!,0,40) : 19;
+      this.foley(foley, at, kind === 'crash' ? .42 + .5 * severity / 40 : kind === 'step' ? .48 : .72);
+      return;
+    }
     if (kind === 'shot') { this.burst(.12, 2200, .33, 'lowpass', at); this.tone(135, .12, .2, 42, at); }
     else if (kind === 'missile' || kind === 'launch') { if(!this.sample('launch',at)){this.burst(.7, 1100, .45, 'bandpass', at); this.tone(160, .32, .2, 55, at);} }
     else if (['blast', 'explosion', 'vehicle-explosion'].includes(kind)) {
@@ -105,35 +147,39 @@ export class SceneSound {
     } else if (kind === 'fracture') { this.burst(.55, 1900, .33, 'bandpass', at); this.play(1.25, 450, .3, at, false, 450, 'lowpass', .12); }
     else if (kind === 'ignite' || kind === 'fire') this.burst(.7, 700, .19, 'lowpass', at);
     else if (kind === 'reload') { this.burst(.09, 3200, .15, 'highpass', at); this.play(.09, 2400, .12, at, false, 2400, 'highpass', .2); }
-    else if (kind === 'step') this.burst(.09, 480, .075);
-    else if (['hit', 'punch', 'kick', 'block', 'melee-hit', 'land', 'door'].includes(kind)) this.burst(.13, kind === 'door' ? 450 : 850, .15, 'lowpass', at);
     else if (['purchase', 'loot', 'objective'].includes(kind)) this.tone(660, .22, .1, 990);
   }
-  loop(name: string, frequency: number, volume: number, cutoff = 500, type: OscillatorType = 'sawtooth') {
+  loop(name: string, frequency: number, volume: number, cutoff = 500, type: OscillatorType = 'sawtooth', pan = 0) {
     const c = this.context;
     if (!c || !this.master || this.paused || this.disposed) return;
     let loop = this.loops.get(name);
     if (!loop) {
       if (volume <= 0 || this.loops.size >= 6) return;
-      loop = { source: c.createOscillator(), gain: c.createGain(), filter: c.createBiquadFilter() };
+      loop = { source: c.createOscillator(), gain: c.createGain(), filter: c.createBiquadFilter(), pan: c.createStereoPanner() };
       loop.source.type = type; loop.gain.gain.value = 0; loop.filter.type = 'lowpass';
-      loop.source.connect(loop.filter).connect(loop.gain).connect(this.master); loop.source.start(); this.loops.set(name, loop);
+      loop.source.connect(loop.filter).connect(loop.gain).connect(loop.pan).connect(this.master); loop.source.start(); this.loops.set(name, loop);
     }
     const now = c.currentTime;
+    if (loop.source.type !== type) loop.source.type = type;
+    loop.pan.pan.setTargetAtTime(clamp(pan, -1, 1), now, .08);
     loop.source.frequency.setTargetAtTime(Math.max(12, frequency), now, .12);
     loop.filter.frequency.setTargetAtTime(cutoff, now, .12);
     loop.gain.gain.setTargetAtTime(clamp(volume, 0, .2), now, .12);
   }
-  /** Two reusable noise buses; never borrow slots from mission or engine voices. */
-  ambience(name: 'city' | 'river', volume: number, cutoff: number) {
+  /** Three bounded, reusable environment buses, separate from transient voices. */
+  ambience(name: BedName, volume: number, cutoff: number) {
     const c = this.context;
     if (!c || !this.master || !this.noise || this.paused || this.disposed || !this.gain || c.state !== 'running') return;
     let loop = this.ambienceLoops.get(name);
     if (!loop) {
       if (volume <= 0) return;
       loop = { source: c.createBufferSource(), gain: c.createGain(), filter: c.createBiquadFilter() };
-      loop.source.buffer = this.noise; loop.source.loop = true;
-      loop.filter.type = name === 'river' ? 'bandpass' : 'lowpass';
+      const pcm = synthesizeStreetBed(name);
+      if (!pcm) return;
+      const buffer = c.createBuffer(1, pcm.length, AMBIENCE_SAMPLE_RATE);
+      buffer.copyToChannel(pcm, 0);
+      loop.source.buffer = buffer; loop.source.loop = true;
+      loop.filter.type = 'lowpass';
       loop.gain.gain.value = 0;
       loop.source.connect(loop.filter).connect(loop.gain).connect(this.master);
       loop.source.start(c.currentTime, name === 'river' ? .71 : 0);
@@ -154,8 +200,8 @@ export class SceneSound {
   dispose() {
     if (this.disposed) return;
     this.suspend(); this.disposed = true;
-    this.sampleAbort.abort();this.samples.clear();this.sampleBytes.clear();
-    this.loops.forEach(l => { l.source.stop(); l.source.disconnect(); l.filter.disconnect(); l.gain.disconnect(); });
+    this.sampleAbort.abort();this.samples.clear();this.sampleBytes.clear();this.foleyBuffers.clear();this.foleySequence.clear();
+    this.loops.forEach(l => { l.source.stop(); l.source.disconnect(); l.filter.disconnect(); l.gain.disconnect(); l.pan.disconnect(); });
     this.ambienceLoops.forEach(l => { l.source.stop(); l.source.disconnect(); l.filter.disconnect(); l.gain.disconnect(); });
     this.ambienceLoops.clear();
     this.loops.clear(); this.master?.disconnect(); this.compressor?.disconnect();

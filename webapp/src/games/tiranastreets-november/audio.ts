@@ -3,12 +3,15 @@ import { SceneSound } from './SceneSound';
 import {citySpatialGrids} from './shared/trafficSimulation.mjs';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import {cityAmbience,AMBIENCE_INTERVAL,AMBIENCE_TRAFFIC_RADIUS,type AmbientWeather} from './soloCityAmbience.mjs';
-import {cityVehicleVoice} from './cityVehicleAudio.mjs';
+import {cityVehicleVoice, cityVehicleMix, closestAudibleResponse} from './cityVehicleAudio.mjs';
+import { streetStep } from './streetFoley.mjs';
+import { onCarriageway } from './shared/streetLayout.mjs';
 export class CityAudio {
   readonly sound = new SceneSound();
   private seen = 0;
 
   private footstep = 0;
+  private rain = 0;
   private ambienceAt = -Infinity;
   private _enabled = true;
   private _volume = 1;
@@ -20,8 +23,11 @@ export class CityAudio {
   async unlock() { await this.sound.unlock(); this.sync(); }
   update(speed: number, inCar: boolean) { this.sound.loop('car', 28 + Math.abs(speed) * 3, inCar ? .035 + Math.min(.08, Math.abs(speed) * .001) : 0, 240); }
   updateSoloVehicle(car: State['cars'][number] | undefined) {
-    const {hz,gain,cutoff}=cityVehicleVoice(car);
-    this.sound.loop('car',hz,gain,cutoff);
+    const {hz,gain,cutoff,kind}=cityVehicleVoice(car);
+    const mix = cityVehicleMix(car, kind, this.rain);
+    this.sound.loop('car',hz,gain,cutoff,mix.wave);
+    this.sound.loop('car-body',hz*.51,gain*mix.body,Math.min(185,cutoff),'triangle');
+    this.sound.ambience('rolling',mix.rollGain,mix.rollCutoff);
   }
   city(state: State, p: Player, dt: number, cameraYaw = p.heading, grounded = true, eyeY = 0) {
     if (state.effectSeq < this.seen) { this.seen = 0; this.footstep = 0; }
@@ -32,12 +38,17 @@ export class CityAudio {
       if ((event.kind === 'reload' || event.kind === 'purchase') && event.owner !== p.id) continue;
       this.sound.event(event.kind, event);
     }
-    if (Math.abs(p.speed) > .4 && !p.carId && !p.aircraftId && p.health > 0 && grounded) {
-      this.footstep += dt;
-      if (this.footstep > (Math.abs(p.speed) > 5 ? .25 : .4)) { this.footstep = 0; this.sound.event('step'); }
-    } else this.footstep = 0;
-    const distance = state.units.reduce((best, u) => Math.min(best, Math.hypot(p.x - u.x, p.z - u.z)), Infinity);
-    this.sound.loop('siren', 630 + Math.sin(state.elapsed * 7) * 190, distance < 130 ? .03 / (1 + distance * .035) : 0, 1600, 'sine');
+    const onFoot = !p.carId && !p.aircraftId && p.health > 0;
+    const step = streetStep(this.footstep, p.speed, dt, {
+      grounded, onFoot, paved: onFoot && grounded && onCarriageway(p.x,p.z,1.45), rain: this.rain
+    });
+    this.footstep = step.next;
+    if (step.key) this.sound.foley(step.key, undefined, step.gain);
+    const response = closestAudibleResponse(p, state.units);
+    const siren = response ? this.sound.spatial(response.unit) : null;
+    const cabin = p.carId ? .60 : 1;
+    this.sound.loop('siren', 650 + Math.sin(state.elapsed * 5.5) * 175,
+      siren ? .044 * siren.gain * cabin : 0, p.carId ? 1050 : 1860, 'sine', siren?.pan);
     const h = state.helicopters?.find(a=>a.pilot)||state.helicopter, j = state.jet;
     const helicopter = h && h.pilot && (h.health ?? 1) > 0 ? this.sound.spatial(h).gain : 0;
     const jet = j && j.pilot && (j.health ?? 1) > 0 ? this.sound.spatial(j).gain : 0;
@@ -47,6 +58,7 @@ export class CityAudio {
   updateSoloAmbience(state: State, p: Player, eyeY: number, weather: AmbientWeather) {
     if (state.elapsed >= this.ambienceAt && state.elapsed - this.ambienceAt < AMBIENCE_INTERVAL) return;
     this.ambienceAt = state.elapsed;
+    this.rain = Number.isFinite(weather.rain) ? Math.min(1,Math.max(0,weather.rain)) : 0;
     if (!this.enabled || !this.volume) return;
     const vehicles = citySpatialGrids(state).vehicles.near(p.x, p.z, AMBIENCE_TRAFFIC_RADIUS);
     const elevation = eyeY - groundHeight(p.x, p.z);
