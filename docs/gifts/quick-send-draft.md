@@ -1,0 +1,7 @@
+# In-game quick gift send (unreleased)
+Stacked on the atomic receipt draft #26099. **Do not merge or deploy this stack as-is.** No production account, gift, balance, flag or provider was touched.
+
+- An available recipient must appear on the card action together with the exact catalog amount. Multiple recipients require a deliberate selection. Looking at a gift and Store browsing are not purchase actions.
+- The quick button appears only after a no-cache capability read of the separate route. The server requires explicit `GIFT_IN_GAME_QUICK_SEND=true`, with external minting unconfigured, to accept new quick purchases. The browser sends exclusively to the quick route; it never falls back or retries a charge automatically. If the server disables quick send, existing committed requests are still replayable.
+- The amount on the client is consent, not pricing authority. An outdated amount creates a terminal rejection before any debit; the user sees the rejection and the quick controls hide until refresh. An unknown outcome keeps the request ID, route, price and recipient in session storage for an explicit same-request retry. The existing server transaction updates the balance and recipient inventory and writes the receipt.
+- Rebase #26099 onto current main and verify its pending rollout, external-provider, session/cross-device and legacy balance-writer gates. Retest the current catalog, signed auth, managed MongoDB topology, and portrait touch, receipts, and no stale tooltip/overlap before any release.

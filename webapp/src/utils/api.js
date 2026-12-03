@@ -685,15 +685,25 @@ export function sendMessage(fromId, toId, text, attachment) {
   return post('/api/social/send-message', { fromId, toId, text });
 }
 
-export async function sendGift(fromId, toId, gift, requestId) {
+export async function getQuickGiftCheckoutCapability() {
+  try {
+    const res = await fetch(API_BASE_URL + '/api/account/gift/quick', {
+      method: 'GET', headers: buildHeaders(), cache: 'no-store'
+    });
+    return res.ok && (await res.json())?.capability === 'atomic-gift-quick-v1';
+  } catch { return false; }
+}
+
+export async function sendGift(fromId, toId, gift, requestId, expectedPrice, quick = false) {
   // A stable request key supports explicit recovery; never retry a charge automatically.
-  const result = await post('/api/account/gift', {
+  const result = await post(quick ? '/api/account/gift/quick' : '/api/account/gift', {
     fromAccount: fromId,
     toAccount: toId,
     gift,
-    requestId
+    requestId,
+    expectedPrice
   }, undefined, { retries: 0, preserveErrorDetails: true });
-  if (result?.error) return { ...result, error: `${result.error} Retry the same gift request to check its outcome safely.` };
+  if (result?.error && result.requestStatus !== 'rejected') return { ...result, error: `${result.error} Retry the same gift request to check its outcome safely.` };
   return result;
 }
 
