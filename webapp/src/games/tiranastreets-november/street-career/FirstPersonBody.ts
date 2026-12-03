@@ -21,6 +21,7 @@ import {solveHumanoidGrip,poseHumanoidFist,calibrateHumanoidFist} from './humano
 import {canonicalHumanoidBone, humanoidBones, headBoneIndices, solveHumanoidLimb, HumanoidLegPose} from './humanoidRig.mjs';
 import {groundMotion,groundCadence,stridePhase,turiGroundCadence,type GroundMotion} from './groundMotion.mjs';
 import {TuriLookImpact,usesTuriLookImpact} from './turiLookImpact.mjs';
+import {sampleTuriPunch} from './turiMeleePresentation.mjs';
 import type {TuriJumpPresentation} from './turiJumpPresentation.mjs';
 const v = new T.Vector3(),
   q = new T.Quaternion();
@@ -523,6 +524,12 @@ export class FirstPersonBody {
       const reach = 0.32 + 0.39 * accent;
       if (a.hand) r = local(0.06, -0.17 + rise, reach);
       else left = local(-0.06, -0.17 + rise, reach);
+      const punch=typeof a.active==='number'&&this.turiLookImpact&&!car&&!craft&&b.grounded&&!b.crouched&&b.interaction==='free'
+        ? sampleTuriPunch(phase, a.active/a.duration, !!a.hand) : null;
+      if(punch) {
+        left.lerp(local(...punch.left),punch.weight);
+        r.lerp(local(...punch.right),punch.weight);
+      }
     } else if(p.weapon==='punch') {
       left=local(-.18,-.18,.3);r=local(.18,-.18,.3);
     } else if(p.arrest?.phase==='spray'&&!a) {
