@@ -60,7 +60,7 @@ it('keeps local rolling locked until the die lands and the entry hop finishes', 
   await act(async () => { roll().click(); roll().click(); });
   expect(roll().disabled).toBe(true);
   expect(testState.board.diceEvent.values).toEqual([6]);
-  expect(testState.board.diceEvent.receiverSeatIndex).toBe(0);
+  expect(testState.board.diceEvent.seatIndex).toBe(0);
   await act(async () => vi.advanceTimersByTimeAsync(LUDO_DICE_TIMING.release));
   expect(testState.board.players[0].position).toBe(0);
   expect(testState.board.diceEvent.phase).toBe('start');
@@ -81,7 +81,7 @@ it('animates a server roll and ladder before applying the final snapshot', async
   await emit('snakeState', state);
   await emit('diceRolled', {playerId:'p1',dice:[2],value:2,nextPlayerId:'p2'});
   expect(testState.board.players.map(p => p.seatIndex).sort()).toEqual([0, 1]);
-  expect(testState.board.diceEvent.receiverSeatIndex).toBe(testState.board.players[1].seatIndex);
+  expect(testState.board.diceEvent.seatIndex).toBe(testState.board.players[0].seatIndex);
   await emit('movePlayer', {playerId:'p1',from:1,to:3});
   await emit('snakeOrLadder', {playerId:'p1',from:3,to:8});
   await emit('turnChanged', {playerId:'p2'});
@@ -381,4 +381,24 @@ it('blocks both roll controls until the result has reached the current visual se
   expect(roll.disabled).toBe(false);
   await act(async () => testState.board.onDiceReadySeatChange(null));
   expect(roll.disabled).toBe(true);
+});
+
+it('keeps an authoritative online next turn locked during the visual seat handoff', async () => {
+  testState.automaticDiceHandoff = false;
+  window.history.replaceState({}, '', '/games/snake?table=snake-2&capacity=2');
+  await act(async () => root.render(<BrowserRouter><SnakeAndLadder /></BrowserRouter>));
+  const state = { roomId: 'snake-2', status: 'playing', currentPlayerId: 'p2', maxPlayers: 2,
+    snakes: {}, ladders: {}, diceCells: {}, players: [{playerId:'p1',name:'You',position:1},{playerId:'p2',name:'Opponent',position:5}] };
+  await emit('snakeState', state);
+  const [mySeat, otherSeat] = testState.board.players.map(p => p.seatIndex);
+  await act(async () => testState.board.onDiceReadySeatChange(otherSeat));
+  await emit('turnChanged', {playerId:'p1'});
+  expect(testState.board.currentTurn).toBe(0);
+  expect(host.querySelector('.snake-roll-button').disabled).toBe(true);
+  await act(async () => testState.board.onDiceTap());
+  expect(testState.events.some(([event]) => event === 'rollDice')).toBe(false);
+  await act(async () => testState.board.onDiceReadySeatChange(mySeat));
+  expect(host.querySelector('.snake-roll-button').disabled).toBe(false);
+  await act(async () => host.querySelector('.snake-roll-button').click());
+  expect(testState.events.filter(([event]) => event === 'rollDice')).toHaveLength(1);
 });
