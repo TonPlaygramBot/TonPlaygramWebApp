@@ -1,6 +1,7 @@
 import {get} from '../../utils/api.js';
 
 export class PlatformBalanceChanged extends Error {}
+export class PlatformBalanceAccountMismatch extends Error {}
 const accountSession = () => [
   window.localStorage.getItem('accountId'),
   window.localStorage.getItem('googleId'),
@@ -12,6 +13,7 @@ export async function loadPlatformTpgBalance(): Promise<number> {
   const session = accountSession();
   const response = await get('/api/account/self-tpg-balance');
   if (session !== accountSession()) throw new PlatformBalanceChanged();
+  if (response?.error === 'account_mismatch') throw new PlatformBalanceAccountMismatch();
   const balance = response?.balance;
   if (response?.error || typeof balance !== 'number' || !Number.isFinite(balance) || balance < 0) {
     throw new Error('TonPlayGram balance is unavailable. Sign in again or open Wallet.');
