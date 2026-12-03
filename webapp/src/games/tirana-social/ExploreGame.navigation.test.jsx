@@ -56,3 +56,10 @@ it('radio is user controlled, pauses for calls and is disposed when leaving',asy
   mocks.media.local={};await render();expect(radio.setContext).toHaveBeenLastCalledWith(false);expect(host.textContent).toContain('Radio pauses during your call');
   await act(async()=>root.unmount());expect(radio.dispose).toHaveBeenCalledOnce();root=createRoot(host);
 });
+
+it('keeps the People and call controls without an in-game text-chat shortcut',async()=>{
+  await render();
+  expect(button('PEOPLE')).toBeTruthy();
+  expect(button('VOICE / VIDEO')).toBeTruthy();
+  expect([...host.querySelectorAll('button')].some(b=>/CHAT/i.test(b.textContent))).toBe(false);
+});

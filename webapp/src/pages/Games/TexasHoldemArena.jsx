@@ -40,7 +40,6 @@ import { TEXAS_DEFAULT_HDRI_ID, TEXAS_HDRI_OPTIONS, TEXAS_TABLE_FINISH_OPTIONS }
 import { resolveTexasHoldemHdriUrl } from '../../utils/texasHoldemHdriPreload.js';
 import GiftPopup from '../../components/GiftPopup.jsx';
 import InfoPopup from '../../components/InfoPopup.jsx';
-import QuickMessagePopup from '../../components/QuickMessagePopup.jsx';
 import { refreshSocketAuthIdentity, socket } from '../../utils/socket.js';
 import { addTransaction, getAccountBalance } from '../../utils/api.js';
 import { getTelegramId } from '../../utils/telegram.js';
@@ -3218,7 +3217,6 @@ function TexasHoldemArena({ search }) {
     minRaise: 0
   });
   const [showInfo, setShowInfo] = useState(false);
-  const [showChat, setShowChat] = useState(false);
   const [showGift, setShowGift] = useState(false);
   const [showTopUp, setShowTopUp] = useState(false);
   const [topUpAmount, setTopUpAmount] = useState(100);
@@ -3254,7 +3252,6 @@ function TexasHoldemArena({ search }) {
       // ignore beep failures on locked audio contexts
     }
   }, []);
-  const [chatBubbles, setChatBubbles] = useState([]);
   const [muted, setMuted] = useState(isGameMuted());
   const [chipSelection, setChipSelection] = useState([]);
   const [sliderValue, setSliderValue] = useState(0);
@@ -6662,21 +6659,10 @@ function TexasHoldemArena({ search }) {
         </div>
       )}
       <div className="pointer-events-auto">
-        <BottomLeftIcons
-          onChat={() => setShowChat(true)}
-          showInfo={false}
-          showGift={false}
-          showMute={false}
-          className="fixed left-[0.2rem] bottom-[calc(env(safe-area-inset-bottom,0px)+5.3rem)] landscape:bottom-[calc(env(safe-area-inset-bottom,0px)+5.3rem)] flex flex-col gap-2.5 z-20"
-          buttonClassName="flex h-[3.15rem] w-[3.15rem] flex-col items-center justify-center gap-1 rounded-[14px] border border-white/20 bg-transparent p-0 text-white shadow-[0_6px_12px_rgba(0,0,0,0.25)]"
-          iconClassName="text-lg leading-none"
-          labelClassName="text-[0.6rem] font-extrabold uppercase tracking-[0.08em]"
-        />
 
         <BottomLeftIcons
           onGift={() => setShowGift(true)}
           showInfo={false}
-          showChat={false}
           showMute={false}
           order={['gift']}
           className="fixed right-[0.45rem] bottom-[calc(env(safe-area-inset-bottom,0px)+5.3rem)] landscape:left-auto landscape:right-[0.45rem] landscape:bottom-[calc(env(safe-area-inset-bottom,0px)+5.3rem)] flex flex-col gap-2.5 z-20"
@@ -6687,7 +6673,6 @@ function TexasHoldemArena({ search }) {
 
         <BottomLeftIcons
           showInfo={false}
-          showChat={false}
           showGift={false}
           order={['mute']}
           className="fixed left-[0.2rem] bottom-[calc(env(safe-area-inset-bottom,0px)+1.6rem)] landscape:left-[0.2rem] landscape:right-auto landscape:top-auto landscape:bottom-[calc(env(safe-area-inset-bottom,0px)+1.6rem)] flex flex-col gap-2.5 z-20"
@@ -6733,12 +6718,6 @@ function TexasHoldemArena({ search }) {
           </button>
         </div>
       )}
-      {chatBubbles.map((bubble) => (
-        <div key={bubble.id} className="chat-bubble texas-holdem-chat-bubble">
-          <span>{bubble.text}</span>
-          <img src={bubble.photoUrl} alt="avatar" className="w-5 h-5 rounded-full" />
-        </div>
-      ))}
       <div className="pointer-events-auto">
         <InfoPopup
           open={showInfo}
@@ -6748,21 +6727,6 @@ function TexasHoldemArena({ search }) {
         />
       </div>
       <div className="pointer-events-auto">
-        <QuickMessagePopup
-          open={showChat}
-          onClose={() => setShowChat(false)}
-          onSend={(text) => {
-            const id = Date.now();
-            setChatBubbles((bubbles) => [...bubbles, { id, text, photoUrl: chatAvatar }]);
-            if (!muted) {
-              playChatBeep();
-            }
-            setTimeout(
-              () => setChatBubbles((bubbles) => bubbles.filter((bubble) => bubble.id !== id)),
-              3000
-            );
-          }}
-        />
       </div>
       <div className="pointer-events-auto">
         <GiftPopup

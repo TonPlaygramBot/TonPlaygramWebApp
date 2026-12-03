@@ -17,7 +17,6 @@ import { POOL_ROYALE_CLOTH_VARIANTS } from '../../config/poolRoyaleClothPresets.
 import { WOOD_FINISH_PRESETS, applyWoodTextures } from '../../utils/woodMaterials.js';
 import { getTelegramUsername, getTelegramPhotoUrl, getTelegramId } from '../../utils/telegram.js';
 import BottomLeftIcons from '../../components/BottomLeftIcons.jsx';
-import QuickMessagePopup from '../../components/QuickMessagePopup.jsx';
 import GiftPopup from '../../components/GiftPopup.jsx';
 import { getBallMaterial as getBilliardBallMaterial } from '../../utils/ballMaterialFactory.js';
 import {
@@ -1868,9 +1867,7 @@ export default function SnookerChampionProvided({ gameTitle = 'Snooker Champion'
   const [replayActive, setReplayActive] = useState(false);
   const [replaySkipAll, setReplaySkipAll] = useState(false);
   const [configOpen, setConfigOpen] = useState(false);
-  const [showChat, setShowChat] = useState(false);
   const [showGift, setShowGift] = useState(false);
-  const [lastQuickMessage, setLastQuickMessage] = useState('');
   const [frameRateId, setFrameRateId] = useState(() => loadStoredOption('graphics', 'qhd90', FRAME_RATE_OPTIONS.map((item) => item.id)));
   const [cameraMode, setCameraMode] = useState(() => loadStoredOption('cameraMode', 'tv-broadcast', CAMERA_MODE_OPTIONS.map((item) => item.id)));
   const [broadcastSystemId, setBroadcastSystemId] = useState(() => loadStoredOption('broadcastSystem', 'pocket-cuts', BROADCAST_SYSTEM_OPTIONS.map((item) => item.id)));
@@ -2453,19 +2450,17 @@ export default function SnookerChampionProvided({ gameTitle = 'Snooker Champion'
       </div>
       <div className="pointer-events-none fixed inset-0 font-sans">
         <BottomLeftIcons
-          onChat={() => setShowChat(true)}
           onGift={() => setShowGift(true)}
           className="fixed left-0 z-50 flex flex-col gap-2.5 -translate-x-2"
           style={{ bottom: `${POOL_ROYALE_HUD_DESKTOP.sideControlsBottom + sharedHudLiftPx}px` }}
           buttonClassName="pointer-events-auto flex h-[3.15rem] w-[3.15rem] flex-col items-center justify-center gap-1 rounded-[14px] border-none bg-transparent p-0 text-white shadow-none"
           iconClassName="text-[1.1rem] leading-none"
           labelClassName="text-[0.6rem] font-extrabold uppercase tracking-[0.08em]"
-          chatIcon="💬"
           giftIcon="🎁"
           showInfo={false}
           showMute={false}
-          order={isPortraitHud ? ['gift', 'chat'] : ['chat', 'gift']}
-          actionOffsets={{ chat: 10, gift: 6 }}
+          order={['gift']}
+          actionOffsets={{  gift: 6 }}
         />
 
         <div
@@ -2772,26 +2767,6 @@ export default function SnookerChampionProvided({ gameTitle = 'Snooker Champion'
             />
           </div>
         </div>
-        {lastQuickMessage ? (
-          <div className="pointer-events-none absolute left-1/2 top-24 z-40 -translate-x-1/2 rounded-full border border-white/15 bg-black/70 px-4 py-2 text-sm font-semibold text-white shadow-xl backdrop-blur">
-            {lastQuickMessage}
-          </div>
-        ) : null}
-        <QuickMessagePopup
-          open={showChat}
-          onClose={() => setShowChat(false)}
-          onSend={(message) => {
-            setLastQuickMessage(message);
-            window.setTimeout(() => setLastQuickMessage(''), 2400);
-          }}
-          title="Quick chat"
-          showCloseButton
-          panelClassName="w-72 rounded-3xl border border-emerald-400/40 bg-slate-950/95 p-4 text-white shadow-2xl backdrop-blur"
-          messageGridClassName="grid max-h-48 grid-cols-2 gap-2 overflow-y-auto"
-          messageButtonClassName="rounded-2xl border border-white/15 bg-white/10 px-2 py-1 text-xs text-white/85"
-          messageButtonActiveClassName="border-emerald-300 bg-emerald-300/90 text-black"
-          sendButtonClassName="mt-3 w-full rounded-full bg-emerald-300 px-3 py-2 text-sm font-black uppercase tracking-[0.2em] text-black"
-        />
         <GiftPopup
           open={showGift}
           onClose={() => setShowGift(false)}

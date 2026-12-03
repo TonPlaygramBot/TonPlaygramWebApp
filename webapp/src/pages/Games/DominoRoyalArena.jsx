@@ -2,10 +2,10 @@ import { useEffect } from 'react';
 
 import { DOMINO_ROYAL_INLINE_STYLE } from './dominoRoyalTemplate.js';
 import { socket } from '../../utils/socket.js';
+import { APP_BUILD } from '../../config/buildInfo.js';
 
 const INLINE_STYLE_ID = 'domino-royal-inline-style';
 const GAME_SCRIPT_SELECTOR = 'script[data-domino-royal-script="true"]';
-const DOMINO_ROYAL_SCRIPT_VERSION = '2026-11-13-v69';
 
 export default function DominoRoyalArena() {
   useEffect(() => {
@@ -38,7 +38,7 @@ export default function DominoRoyalArena() {
     const normalizedBasePath = basePath.endsWith('/') ? basePath : `${basePath}/`;
     const script = document.createElement('script');
     script.type = 'module';
-    script.src = `${normalizedBasePath}domino-royal-game.js?v=${DOMINO_ROYAL_SCRIPT_VERSION}`;
+    script.src = `${normalizedBasePath}domino-royal-game.js?v=${encodeURIComponent(APP_BUILD)}`;
     script.dataset.dominoRoyalScript = 'true';
     script.onload = () => {
       if (statusNode) {
@@ -143,9 +143,6 @@ export default function DominoRoyalArena() {
         }
         #quickActions .quick-action[data-action="gift"] {
           right: calc(0.75rem + env(safe-area-inset-right, 0px)) !important;
-        }
-        #quickActions .quick-action[data-action="chat"] {
-          left: calc(0.75rem + env(safe-area-inset-left, 0px)) !important;
         }
         #status {
           display: block !important;
@@ -279,10 +276,6 @@ export default function DominoRoyalArena() {
           <span className="icon" aria-hidden="true">🎁</span>
           <span>Gift</span>
         </button>
-        <button className="quick-action" type="button" data-action="chat">
-          <span className="icon" aria-hidden="true">💬</span>
-          <span>Chat</span>
-        </button>
       </div>
       <div id="rules">
         <div className="card">
@@ -299,16 +292,6 @@ export default function DominoRoyalArena() {
           <div className="row">
             <button id="closeRules">Close</button>
           </div>
-        </div>
-      </div>
-      <div id="chatModal" className="modal-overlay" aria-hidden="true">
-        <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="chatTitle">
-          <div className="modal-header">
-            <h3 id="chatTitle">Quick Chat</h3>
-            <button className="modal-close" id="chatClose" type="button" aria-label="Close chat">✕</button>
-          </div>
-          <div className="quick-messages" id="chatMessages" />
-          <button className="modal-primary" id="chatSend" type="button">Send</button>
         </div>
       </div>
       <div id="giftModal" className="modal-overlay" aria-hidden="true">

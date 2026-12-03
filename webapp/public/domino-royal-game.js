@@ -6328,7 +6328,7 @@ function pickSelfVideoCandidate() {
     if (!video || !video.isConnected) return false;
     if (!video.muted && !video.defaultMuted) return false;
     if (!(video.autoplay || video.playsInline)) return false;
-    if (video.closest?.('#configPanel, #chatModal, #giftModal, #rules')) return false;
+    if (video.closest?.('#configPanel, #giftModal, #rules')) return false;
     return true;
   });
   if (!videoCandidate) return null;
@@ -9144,10 +9144,6 @@ const viewToggle = document.getElementById('viewToggle');
 const panelRules = document.getElementById('rules');
 const closeRules = document.getElementById('closeRules');
 const quickActions = document.getElementById('quickActions');
-const chatModal = document.getElementById('chatModal');
-const chatMessagesEl = document.getElementById('chatMessages');
-const chatSend = document.getElementById('chatSend');
-const chatClose = document.getElementById('chatClose');
 const giftModal = document.getElementById('giftModal');
 const giftPlayersEl = document.getElementById('giftPlayers');
 const giftTiersEl = document.getElementById('giftTiers');
@@ -11442,23 +11438,7 @@ function cpuPlay() {
   }
 }
 
-/* ---------- Quick actions: chat, gift ---------- */
-const QUICK_MESSAGES = [
-  'Nice bro 😀',
-  'Well done 👍',
-  "You're lucky 🍀",
-  'No way 😲',
-  'Damn it 😡',
-  'Love it ❤️',
-  'Good job 👏',
-  'So close 😬',
-  'Amazing move 😎',
-  'Too hard 😖',
-  'Yay! 🎉',
-  'This is fun 🤩',
-  "I'm lost 🤯",
-  'Great comeback 🏆'
-];
+/* ---------- Quick actions: gift ---------- */
 const NFT_GIFTS = [
   { id: 'fireworks', name: 'Fireworks', icon: '🎆', price: 200, tier: 1 },
   { id: 'laugh_bomb', name: 'Laugh Bomb', icon: '😂', price: 300, tier: 1 },
@@ -11516,8 +11496,6 @@ const GIFT_SOUNDS = {
   royal_crown: '/assets/sounds/king-conversation-48272.mp3',
   alien_visit: '/assets/sounds/ufo-sound-effect-240256.mp3'
 };
-const CHAT_BEEP_URL = '/assets/sounds/080998_bullet-hit-39870.mp3';
-let activeChatMessage = QUICK_MESSAGES[0];
 let selectedGift = NFT_GIFTS[0];
 let selectedGiftTarget = 0;
 
@@ -11583,28 +11561,6 @@ function createAvatarNode(source) {
   span.className = 'avatar';
   span.textContent = source || DEFAULT_AVATAR_EMOJI;
   return span;
-}
-
-function showChatBubble(text, seatIndex = human) {
-  const bubble = document.createElement('div');
-  bubble.className = 'chat-bubble';
-  const avatars = buildSeatAvatarSources(N);
-  bubble.appendChild(createAvatarNode(avatars[seatIndex]));
-  const label = document.createElement('span');
-  label.textContent = text;
-  bubble.appendChild(label);
-  document.body.appendChild(bubble);
-  const badge = seatBadges[seatIndex];
-  if (badge) {
-    const rect = badge.getBoundingClientRect();
-    bubble.style.left = `${rect.left + rect.width / 2}px`;
-    bubble.style.top = `${rect.top - 12}px`;
-    bubble.style.transform = 'translate(-50%, -100%)';
-  } else {
-    bubble.style.left = '1rem';
-    bubble.style.bottom = '5.5rem';
-  }
-  setTimeout(() => bubble.remove(), 3000);
 }
 
 
@@ -11737,24 +11693,6 @@ function animateGift(fromIndex, toIndex, gift) {
   animation.onfinish = () => icon.remove();
 }
 
-function populateChatMessages() {
-  if (!chatMessagesEl) return;
-  chatMessagesEl.replaceChildren();
-  QUICK_MESSAGES.forEach((message) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = message;
-    if (message === activeChatMessage) {
-      button.classList.add('active');
-    }
-    button.addEventListener('click', () => {
-      activeChatMessage = message;
-      populateChatMessages();
-    });
-    chatMessagesEl.appendChild(button);
-  });
-}
-
 function populateGiftPlayers() {
   if (!giftPlayersEl) return;
   giftPlayersEl.replaceChildren();
@@ -11823,11 +11761,6 @@ function updateGiftCost() {
   }
 }
 
-function openChatModal() {
-  populateChatMessages();
-  toggleModal(chatModal, true);
-}
-
 function openGiftModal() {
   populateGiftPlayers();
   populateGiftTiers();
@@ -11858,9 +11791,7 @@ if (quickActions) {
     const button = event.target.closest('button[data-action]');
     if (!button) return;
     const action = button.dataset.action;
-    if (action === 'chat') {
-      openChatModal();
-    } else if (action === 'gift') {
+    if (action === 'gift') {
       openGiftModal();
     }
   });
@@ -11868,21 +11799,6 @@ if (quickActions) {
 if (muteButton) {
   muteButton.addEventListener('click', () => {
     setFeedbackSettings({ sound: !feedbackSettings.sound });
-  });
-}
-if (chatModal) {
-  chatModal.addEventListener('click', (event) => {
-    if (event.target === chatModal) toggleModal(chatModal, false);
-  });
-}
-if (chatClose) {
-  chatClose.addEventListener('click', () => toggleModal(chatModal, false));
-}
-if (chatSend) {
-  chatSend.addEventListener('click', () => {
-    toggleModal(chatModal, false);
-    showChatBubble(activeChatMessage, human);
-    playEffectSound(CHAT_BEEP_URL, { maxDuration: 1200 });
   });
 }
 if (giftModal) {

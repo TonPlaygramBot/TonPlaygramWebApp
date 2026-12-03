@@ -5,7 +5,7 @@ import {ExploreCallDock} from './ExploreCallDock';
 import {EXPLORE_CHARACTERS,saveExploreCharacter} from './socialCore.mjs';
 import type {ExploreRequest,ExploreSnapshot,GameInvitation,Member} from './types';
 import type {useExploreMedia} from './useExploreMedia';
-export type SocialTab='people'|'chat'|'live'|'invites';
+export type SocialTab='people'|'live'|'invites';
 type Media=ReturnType<typeof useExploreMedia>;
 
 export function ExploreSocialPanel({snapshot,request,media,tab,onTab,onClose,onLaunch}:{
@@ -13,10 +13,10 @@ export function ExploreSocialPanel({snapshot,request,media,tab,onTab,onClose,onL
   onTab:(tab:SocialTab)=>void;onClose:()=>void;onLaunch:(path:string)=>void;
 }) {
   const me=snapshot?.members.find(member=>member.id===snapshot.playerId);
-  const [text,setText]=useState(''),[notice,setNotice]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+  const [notice,setNotice]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const [friends,setFriends]=useState<any[]>([]),[friendRequests,setFriendRequests]=useState<any[]>([]),[sent,setSent]=useState<Set<string>>(()=>new Set());
   const [gameId,setGameId]=useState(MALL_GAMES[0]?.slug||''),[recipient,setRecipient]=useState('');
-  const version=useRef(0),log=useRef<HTMLDivElement>(null);
+  const version=useRef(0);
   const mine=me?.socialId||'';
   const peers=(snapshot?.members||[]).filter(member=>member.id!==snapshot?.playerId);
   const incoming=friendRequests.filter(item=>String(item.toId??item.to)===mine);
@@ -33,7 +33,6 @@ export function ExploreSocialPanel({snapshot,request,media,tab,onTab,onClose,onL
     refresh();socket.on('friendRequest',refresh);socket.on('friendRequestAccepted',refresh);
     return()=>{version.current++;socket.off('friendRequest',refresh);socket.off('friendRequestAccepted',refresh);};
   },[mine]);
-  useEffect(()=>{if(tab==='chat'&&log.current)log.current.scrollTop=log.current.scrollHeight;},[snapshot?.messages.length,tab]);
   async function run(action:()=>Promise<unknown>){if(busy)return;setBusy(true);setError('');try{await action();}catch(e){setError(e instanceof Error?e.message:'Action failed');}finally{setBusy(false);}}
   const isFriend=(member:Member)=>friends.some(friend=>String(friend.socialId??friend.telegramId??friend.accountId)===member.socialId);
   const isSent=(member:Member)=>sent.has(member.id)||friendRequests.some(item=>String(item.fromId??item.from)===mine&&String(item.toId??item.to)===member.socialId);
@@ -46,7 +45,7 @@ export function ExploreSocialPanel({snapshot,request,media,tab,onTab,onClose,onL
   }
   return <section className="te-panel te-social-panel" aria-label="Social controls">
     <div className="te-social-heading"><div><small>TIRANA · LIVE CITY</small><h1>Meet. Explore. Play.</h1></div><button onClick={onClose} aria-label="Close social controls">✕</button></div>
-    <nav className="te-social-tabs" aria-label="City social tabs">{(['people','chat','live','invites'] as SocialTab[]).map(value=><button key={value} aria-pressed={value===tab} onClick={()=>onTab(value)}>{value.toUpperCase()}{value==='invites'&&invitations.some(i=>i.to===snapshot?.playerId&&i.status==='pending')?' •':''}</button>)}</nav>
+    <nav className="te-social-tabs" aria-label="City social tabs">{(['people','live','invites'] as SocialTab[]).map(value=><button key={value} aria-pressed={value===tab} onClick={()=>onTab(value)}>{value.toUpperCase()}{value==='invites'&&invitations.some(i=>i.to===snapshot?.playerId&&i.status==='pending')?' •':''}</button>)}</nav>
     {error&&<p role="alert" className="te-inline-error">{error}</p>}{notice&&<p role="status">{notice}</p>}
     {tab==='people'&&<>
       <p>Meet the people in this city instance. Friends stay connected through your TonPlayGram account.</p>
@@ -61,7 +60,6 @@ export function ExploreSocialPanel({snapshot,request,media,tab,onTab,onClose,onL
       <button disabled={busy} onClick={()=>void run(refreshFriends)}>REFRESH FRIENDS</button>
       <label>Your character<select value={me?.appearance||'turi'} disabled={busy||!me} onChange={event=>{const appearance=event.target.value;void run(async()=>{await request('appearance',{appearance});try{saveExploreCharacter(localStorage,appearance);}catch{}});}}>{EXPLORE_CHARACTERS.map(character=><option key={character.id} value={character.id}>{character.label}</option>)}</select></label>
     </>}
-    {tab==='chat'&&<><p>Room chat is shared with the people listed in this instance.</p><div className="te-chat" role="log" aria-live="polite" ref={log}>{snapshot?.messages.length?snapshot.messages.map(message=><p key={message.id}><b>{message.name}: </b>{message.text}</p>):<p>Say hello to the city.</p>}</div><form onSubmit={event=>{event.preventDefault();void run(async()=>{await request('chat',{text});setText('');});}}><input value={text} onChange={event=>setText(event.target.value)} maxLength={280} placeholder="Message this room" aria-label="Chat message"/><button disabled={busy||!snapshot||!text.trim()}>SEND</button></form></>}
     {tab==='live'&&<><div className="te-live"><b>{media.local?'LIVE WITH THIS ROOM':'CAMERA & MICROPHONE OFF'}</b><p>{media.local?'Only people who join the call can hear and see you. Leaving or hiding the page stops capture.':'Join voice or video to speak while exploring. Camera and microphone start only when you choose.'}</p>{media.error&&<p role="alert">{media.error}</p>}
       {media.local?<><button disabled={media.changing} onClick={()=>void media.mute()}>{me?.media.microphone?'MUTE MIC':'UNMUTE MIC'}</button>{media.local.getVideoTracks().length>0?<button disabled={media.changing} onClick={()=>void media.toggleCamera()}>{me?.media.camera?'CAMERA OFF':'CAMERA ON'}</button>:<button disabled={media.starting} onClick={()=>void media.start(true)}>SWITCH TO VIDEO</button>}<button onClick={()=>void media.stop()}>END CALL</button></>:<><button disabled={media.starting||!snapshot} onClick={()=>void media.start(false)}>JOIN VOICE</button><button disabled={media.starting||!snapshot} onClick={()=>void media.start(true)}>JOIN VIDEO</button></>}
       </div><ExploreCallDock members={snapshot?.members||[]} playerId={snapshot?.playerId||''} local={media.local} remote={media.remote} expanded/><p>Video tiles remain visible while you walk or drive. Your city movement pauses while this panel is open.</p></>}

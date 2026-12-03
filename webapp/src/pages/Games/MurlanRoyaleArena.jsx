@@ -24,7 +24,7 @@ import { CARD_THEMES } from '../../utils/cards3d.js';
 import { makeTonplaygramCardBackTexture } from '../../utils/cards3d.js';
 import { createCardGeometry } from '../../utils/cards3d.js';
 import { refreshSocketAuthIdentity, socket } from '../../utils/socket.js';
-import { chatBeep, bombSound } from '../../assets/coreSoundData.js';
+import { bombSound } from '../../assets/coreSoundData.js';
 import {
   getMurlanInventory,
   isMurlanOptionUnlocked,
@@ -43,7 +43,6 @@ import { FLAG_EMOJIS } from '../../utils/flagEmojis.js';
 import AvatarTimer from '../../components/AvatarTimer.jsx';
 import BottomLeftIcons from '../../components/BottomLeftIcons.jsx';
 import InfoPopup from '../../components/InfoPopup.jsx';
-import QuickMessagePopup from '../../components/QuickMessagePopup.jsx';
 import GiftPopup from '../../components/GiftPopup.jsx';
 import { MURLAN_OUTFIT_THEMES as OUTFIT_THEMES } from '../../config/murlanThemes.js';
 import {
@@ -3704,9 +3703,7 @@ export default function MurlanRoyaleArena({ search }) {
   const [seatAnchors, setSeatAnchors] = useState([]);
   const [discardHudAnchor, setDiscardHudAnchor] = useState(null);
   const [showInfo, setShowInfo] = useState(false);
-  const [showChat, setShowChat] = useState(false);
   const [showGift, setShowGift] = useState(false);
-  const [chatBubbles, setChatBubbles] = useState([]);
   const [passBubbles, setPassBubbles] = useState([]);
   const [muted, setMuted] = useState(isGameMuted());
   const [commentaryPresetId, setCommentaryPresetId] = useState(() => {
@@ -7107,26 +7104,14 @@ export default function MurlanRoyaleArena({ search }) {
             className="fixed right-4 top-[4.9rem] z-20"
             buttonClassName="flex flex-col items-center bg-transparent p-1 text-white hover:bg-transparent focus-visible:ring-2 focus-visible:ring-sky-300"
             order={['mute']}
-            showChat={false}
             showGift={false}
             showInfo={false}
-          />
-          <BottomLeftIcons
-            className="fixed left-4 bottom-[4.8rem] z-20"
-            buttonClassName="flex flex-col items-center bg-transparent p-1 text-white hover:bg-transparent focus-visible:ring-2 focus-visible:ring-sky-300"
-            iconClassName="text-2xl"
-            order={['chat']}
-            showGift={false}
-            showInfo={false}
-            showMute={false}
-            onChat={() => setShowChat(true)}
           />
           <BottomLeftIcons
             className="fixed right-4 bottom-[4.8rem] z-20"
             buttonClassName="flex flex-col items-center bg-transparent p-1 text-white hover:bg-transparent focus-visible:ring-2 focus-visible:ring-sky-300"
             iconClassName="text-2xl"
             order={['gift']}
-            showChat={false}
             showInfo={false}
             showMute={false}
             onGift={() => setShowGift(true)}
@@ -7195,30 +7180,7 @@ export default function MurlanRoyaleArena({ search }) {
           </div>
         </div>
       ) : null}
-      {chatBubbles.map((bubble) => (
-        <div key={bubble.id} className="chat-bubble">
-          <span>{bubble.text}</span>
-          <img src={bubble.photoUrl} alt="avatar" className="w-5 h-5 rounded-full" />
-        </div>
-      ))}
       <div className="pointer-events-auto">
-        <QuickMessagePopup
-          open={showChat}
-          onClose={() => setShowChat(false)}
-          onSend={(text) => {
-            const id = Date.now();
-            setChatBubbles((bubbles) => [...bubbles, { id, text, photoUrl: humanAvatarUrl }]);
-            if (!muted) {
-              const audio = new Audio(chatBeep);
-              audio.volume = getGameVolume();
-              audio.play().catch(() => {});
-            }
-            setTimeout(
-              () => setChatBubbles((bubbles) => bubbles.filter((bubble) => bubble.id !== id)),
-              3000,
-            );
-          }}
-        />
       </div>
       <div className="pointer-events-auto">
         <GiftPopup

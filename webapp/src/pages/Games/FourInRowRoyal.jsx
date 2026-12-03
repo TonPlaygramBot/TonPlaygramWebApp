@@ -47,7 +47,6 @@ import {
 import BottomLeftIcons from '../../components/BottomLeftIcons.jsx';
 import FourInRowFallback from '../../components/FourInRowFallback';
 import GiftPopup from '../../components/GiftPopup.jsx';
-import QuickMessagePopup from '../../components/QuickMessagePopup.jsx';
 import {
   fourInRowAccountId,
   getFourInRowInventory
@@ -843,9 +842,7 @@ export default function FourInRowRoyal() {
   const [showWinnerActions, setShowWinnerActions] = useState(false);
   const [winningCells, setWinningCells] = useState([]);
   const [hoverCol, setHoverCol] = useState(null);
-  const [showChat, setShowChat] = useState(false);
   const [showGift, setShowGift] = useState(false);
-  const [chatBubbles, setChatBubbles] = useState([]);
 
   useEffect(() => {
     if (!onlineMode) return undefined;
@@ -2348,7 +2345,6 @@ export default function FourInRowRoyal() {
           <div className="pointer-events-auto flex flex-col items-end gap-3">
             <BottomLeftIcons
               showInfo={false}
-              showChat={false}
               showGift={false}
               className="flex flex-col"
               buttonClassName="icon-only-button pointer-events-auto flex h-10 w-10 items-center justify-center text-white/90"
@@ -2551,7 +2547,6 @@ export default function FourInRowRoyal() {
       <BottomLeftIcons
         onGift={() => setShowGift(true)}
         showInfo={false}
-        showChat={false}
         showMute={false}
         className="fixed right-3 bottom-28 z-50 flex flex-col gap-4"
         buttonClassName="icon-only-button pointer-events-auto flex h-11 w-11 items-center justify-center text-white/90"
@@ -2560,45 +2555,7 @@ export default function FourInRowRoyal() {
         giftIcon="🎁"
         order={['gift']}
       />
-      <BottomLeftIcons
-        onChat={() => setShowChat(true)}
-        showInfo={false}
-        showGift={false}
-        showMute={false}
-        className="fixed left-3 bottom-28 z-50 flex flex-col"
-        buttonClassName="icon-only-button pointer-events-auto flex h-11 w-11 items-center justify-center text-white/90"
-        iconClassName="text-[1.65rem] leading-none"
-        labelClassName="sr-only"
-        chatIcon="💬"
-        order={['chat']}
-      />
 
-      <QuickMessagePopup
-        open={showChat}
-        onClose={() => setShowChat(false)}
-        title="Quick Chat"
-        onSend={(text) => {
-          const id = Date.now();
-          setChatBubbles((b) => [
-            ...b,
-            { id, text, photoUrl: avatar || '/assets/icons/profile.svg' }
-          ]);
-          setTimeout(
-            () => setChatBubbles((b) => b.filter((x) => x.id !== id)),
-            3000
-          );
-        }}
-      />
-      {chatBubbles.map((bubble) => (
-        <div key={bubble.id} className="chat-bubble chess-battle-chat-bubble">
-          <span>{bubble.text}</span>
-          <img
-            src={bubble.photoUrl}
-            alt="avatar"
-            className="w-5 h-5 rounded-full"
-          />
-        </div>
-      ))}
       <GiftPopup
         open={showGift}
         onClose={() => setShowGift(false)}

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, Camera, Gift, Grid2X2, MessageCircle, SlidersHorizontal, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Camera, Gift, Grid2X2, SlidersHorizontal, Volume2, VolumeX, X } from 'lucide-react';
 import './airHockey.css';
 
 type ControlsProps = {
@@ -12,7 +12,6 @@ type ControlsProps = {
   onView: () => void;
   onMute: () => void;
   onSettings: () => void;
-  onChat: () => void;
   onGift: () => void;
   onLift: (direction: number) => void;
 };
@@ -22,7 +21,6 @@ export function AirHockeyControls(props: ControlsProps) {
     { id: 'settings', label: 'Settings', icon: SlidersHorizontal, action: props.onSettings, pressed: props.settingsOpen },
     { id: 'sound', label: props.muted ? 'Unmute' : 'Sound', icon: props.muted ? VolumeX : Volume2, action: props.onMute, pressed: !props.muted },
     { id: 'view', label: props.topView ? '3D view' : 'Top view', icon: props.topView ? Camera : Grid2X2, action: props.onView, pressed: props.topView },
-    { id: 'chat', label: 'Chat', icon: MessageCircle, action: props.onChat },
     { id: 'gift', label: 'Gift', icon: Gift, action: props.onGift }
   ];
   return <>

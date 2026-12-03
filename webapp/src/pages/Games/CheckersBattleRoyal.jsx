@@ -3917,7 +3917,6 @@ export default function CheckersBattleRoyal() {
           <BottomLeftIcons
             onGift={() => setShowGift(true)}
             showInfo={false}
-            showChat={false}
             showMute={false}
             className="fixed right-3 bottom-28 z-50 flex flex-col gap-4"
             buttonClassName="icon-only-button pointer-events-auto flex h-11 w-11 items-center justify-center text-white/90"

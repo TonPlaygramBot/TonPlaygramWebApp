@@ -2,9 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three';
 import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
-import { bombSound, chatBeep } from '../assets/coreSoundData.js';
+import { bombSound } from '../assets/coreSoundData.js';
 import GiftPopup from './GiftPopup.jsx';
-import QuickMessagePopup from './QuickMessagePopup.jsx';
 import { giftSounds } from '../utils/giftSounds.js';
 import LiveVideoChatPanel from './LiveVideoChatPanel.jsx';
 import useLiveVideoChat from '../hooks/useLiveVideoChat.js';
@@ -364,10 +363,8 @@ export default function AirHockey3D({
   const [tableReady, setTableReady] = useState(false);
   const [tableError, setTableError] = useState('');
   const [isTopDownView, setIsTopDownView] = useState(false);
-  const [showChat, setShowChat] = useState(false);
   const [showGift, setShowGift] = useState(false);
   const [cameraLiftUi, setCameraLiftUi] = useState(DEFAULT_CAMERA_LIFT);
-  const [chatBubbles, setChatBubbles] = useState([]);
   const [liveMode, setLiveMode] = useState(false);
   const [showLivePanel, setShowLivePanel] = useState(false);
   const [muted, setMuted] = useState(isGameMuted());
@@ -1883,7 +1880,7 @@ export default function AirHockey3D({
         onView={() => setIsTopDownView((prev) => !prev)}
         onMute={() => { toggleGameMuted(); setMuted(isGameMuted()); }}
         onSettings={() => setShowCustomizer((prev) => !prev)}
-        onChat={() => setShowChat(true)} onGift={() => setShowGift(true)}
+        onGift={() => setShowGift(true)}
         onLift={(direction) => {
           const nextLift = clamp(cameraLiftUi + direction * CAMERA_LIFT_STEP, CAMERA_LIFT_MIN, CAMERA_LIFT_MAX);
           setCameraLiftUi(nextLift);
@@ -2016,30 +2013,7 @@ export default function AirHockey3D({
           </div>
         </div>
       )}
-      {chatBubbles.map((bubble) => (
-        <div key={bubble.id} className="chat-bubble">
-          <span>{bubble.text}</span>
-          <img src={bubble.photoUrl} alt="avatar" className="w-5 h-5 rounded-full" />
-        </div>
-      ))}
       <div className="pointer-events-auto">
-        <QuickMessagePopup
-          open={showChat}
-          onClose={() => setShowChat(false)}
-          onSend={(text) => {
-            const id = Date.now();
-            setChatBubbles((bubbles) => [...bubbles, { id, text, photoUrl: chatAvatar }]);
-            if (!muted) {
-              const audio = new Audio(chatBeep);
-              audio.volume = getGameVolume();
-              audio.play().catch(() => {});
-            }
-            setTimeout(
-              () => setChatBubbles((bubbles) => bubbles.filter((bubble) => bubble.id !== id)),
-              3000
-            );
-          }}
-        />
       </div>
       <LiveVideoChatPanel
         open={showLivePanel && liveMode}
