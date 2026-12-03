@@ -16,7 +16,7 @@ export async function quoteTiranaStore({catalog, load, resolveBalance}) {
  const account = await load();
  if (!account || account.isBanned) return failure(404,'account_unavailable');
  const balance = resolveBalance(account);
- return {status:200,body:{balance, spendable: Number.isFinite(account.balance) && account.balance === balance && account.tiranaStreetsInventory == null ? balance : null,
+ return {status:200,body:{accountScope:account.accountId, balance, spendable: Number.isFinite(account.balance) && account.balance === balance && account.tiranaStreetsInventory == null ? balance : null,
    items:[...catalog.values()],
    owned: (account.tiranaStoreEntitlements ?? []).map(receipt=>receipt.sku)}};
 }
