@@ -3,6 +3,21 @@
 // the number of real windows is known when the map only gives a footprint.
 import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
 
+// Building parts without a parent type are common on stepped apartment blocks.
+const residential = new Set(['residential','apartments','house','detached','terrace','semidetached_house','villa','dormitory']);
+const commercial = new Set(['retail','commercial','office','hotel']);
+export function civilianBuildingType(tags={}) {
+ if(tags.building) return tags.building;
+ const part=tags['building:part'];
+ if(residential.has(part)||commercial.has(part)) return part;
+ return part==='yes'&&Number(tags['building:levels'])>=2?'yes':'';
+}
+export function hasCivilianWindowBays(tags={}) {
+ const type=civilianBuildingType(tags);
+ return !(tags.construction||tags.historic||tags.military||tags.amenity)
+   && (type==='yes'||residential.has(type)||commercial.has(type));
+}
+
 export const windowGlassWidth = (bayWidth, maxGlass=1.45) => Math.min(maxGlass, bayWidth - .8);
 export function windowBayDimensions(width, character=null) {
  const columns=Math.min(24,Math.floor(width/(character?.pitch??4)));
@@ -22,11 +37,16 @@ export const regionalWindowHeight = (height,character) =>
  character?.halfHeight==null ? height : Math.min(height,character.halfHeight*2);
 
 export function wallWindowProjection(building, rows, width, character=cityFacadeCharacter(building), regional=false) {
- const {columns,glassWidth}=(regional?regionalWindowBayDimensions:windowBayDimensions)(width,character);
- if(!columns||!rows.length||building.special) return null;
- const t=building.tags||{};
- if(t.construction||t.historic||t.military||t.amenity||
-   !['yes','residential','apartments','house','detached','terrace','semidetached_house','retail','commercial','office'].includes(t.building))return null;
+ if(!rows.length||building.special||!hasCivilianWindowBays(building.tags)) return null;
+ const {columns:normalColumns,glassWidth:normalGlassWidth}=(regional?regionalWindowBayDimensions:windowBayDimensions)(width,character);
+ const type=civilianBuildingType(building.tags);
+ // Preserve existing modeled windows. Narrow faces get one painted bay only:
+ // no extra mesh, no thin corner strips, and no inferred storefront windows.
+ const narrow=regional&&!normalColumns&&width>=2.6&&
+   (residential.has(type)||(type==='yes'&&building.h-(building.minHeight||0)>=6));
+ const columns=narrow?1:normalColumns;
+ const glassWidth=narrow?windowGlassWidth(width,Math.min(1.08,character?.maxGlass??1.08)):normalGlassWidth;
+ if(!columns) return null;
  const spacing=rows.length>1?rows[1].y-rows[0].y:Math.max(4, building.h+2);
  const bay = width / columns;
  // Store each fraction in a byte. Derive both from the close glass.

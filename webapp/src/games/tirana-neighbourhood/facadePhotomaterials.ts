@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {civilianBuildingType} from './wallWindows.mjs';
 
 export const CITY_FACADE_ATLAS = '/assets/tirana-streets/environment/civilian-wall-atlas-v1.webp';
 // Location-constrained architectural treatment; shares the existing plaster atlas slot.
@@ -6,13 +7,13 @@ export const CITY_FACADE_HILLSIDE_PLASTER = 7;
 export const CITY_FACADE_TODI_STUCCO = 8;
 
 type Tags = Record<string, string | undefined>;
-const homes = new Set(['apartments', 'residential', 'house', 'detached', 'terrace', 'semidetached_house']);
-const shops = new Set(['retail', 'commercial', 'office']);
+const homes = new Set(['apartments', 'residential', 'house', 'detached', 'terrace', 'semidetached_house', 'villa', 'dormitory']);
+const shops = new Set(['retail', 'commercial', 'office', 'hotel']);
 const nonFinished = new Set(['construction', 'ruins', 'roof', 'shed', 'garage', 'greenhouse']);
 /** IDs are rendering classes, not survey claims. 1–3 are specified materials;
  * 4–6 are representative residential, retail or generic civilian finishes. */
 export function cityFacadeClass(tags: Tags = {}): number {
-  const type = tags.building || '';
+  const type = civilianBuildingType(tags);
   if (nonFinished.has(type) || tags.construction || tags.historic || tags.amenity || tags.military) return 0;
   switch (tags['building:material']) {
     case 'brick': return 1;
@@ -43,7 +44,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   const atlasReady = {value: 0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-bays-v5';
+  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-bays-v6';
   material.onBeforeCompile = (shader, renderer) => {
     oldCompile.call(material, shader, renderer);
     shader.uniforms.cityFacadeAtlas = atlas;
@@ -77,7 +78,14 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
           vec2 d = abs(cell - .5);
           vec2 edgeAA = min(aa, max(vCityWindowSize * .5, vec2(.0001)));
           vec2 aperture = 1. - smoothstep(vCityWindowSize-edgeAA,vCityWindowSize+edgeAA,d);
-          float coverage = aperture.x * aperture.y * (1. - smoothstep(.08,.32,max(aa.x,aa.y)));
+          float detail = 1. - smoothstep(.08,.32,max(aa.x,aa.y));
+          float coverage = aperture.x * aperture.y * detail;
+          // A shallow perimeter reveal keeps fallback bays legible without
+          // another texture read; disappear before aliasing at distance.
+          vec2 halfFrame = vCityWindowSize + min(vCityWindowSize * .18, vec2(.025));
+          vec2 surround = 1. - smoothstep(halfFrame-edgeAA,halfFrame+edgeAA,d);
+          float reveal = max(0.,surround.x * surround.y * detail - coverage);
+          diffuseColor.rgb *= 1. - .24 * reveal;
           float topGlint = .84 + .16*smoothstep(.44,.67,cell.y);
           vec3 glazing = diffuseColor.rgb*vec3(.30,.41,.48)*topGlint + vec3(.022,.038,.050);
           diffuseColor.rgb = mix(diffuseColor.rgb, glazing, coverage*.82);
