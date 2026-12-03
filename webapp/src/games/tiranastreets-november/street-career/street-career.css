@@ -239,3 +239,75 @@
 
 .tsc-tools .tsc-survey-preview { display:block; min-height:44px; margin-top:4px; }
 .tsc-tools small[role="status"] { display:block; font-size:10px; }
+
+/* Portrait thumb deck. Inherit the player's button-size setting; do not
+   change pointer capture, weapon selection or the header's centerline. */
+@media (orientation:portrait) and (max-width:600px) {
+  .tsc {
+    --tsc-deck-inset:max(14px,env(safe-area-inset-left,0px),env(safe-area-inset-right,0px));
+    --tsc-deck-bottom:calc(12px + env(safe-area-inset-bottom,0px));
+    --tsc-deck-gap:10px;
+    --tsc-stick-size:clamp(96px,28vw,116px);
+    --tsc-foot-base:calc(var(--tsc-deck-bottom) + 58px);
+    --tsc-foot-height:calc(3 * var(--action-size) + 2 * var(--tsc-deck-gap));
+    --tsc-drive-base:calc(var(--tsc-deck-bottom) + 44px);
+  }
+  .tsc .ts-weapon-quickhud,.tsc.is-left-handed .ts-weapon-quickhud {
+    bottom:var(--tsc-deck-bottom);
+  }
+  .tsc .ts-weapon-quickhud .ts-weapon-picker {
+    bottom:calc(var(--tsc-deck-bottom) + 58px);
+    max-height:min(520px,calc(100dvh - var(--tsc-deck-bottom) - 74px - env(safe-area-inset-top,0px)));
+  }
+  .tsc:has(.ts-weapon-quickhud)>footer { bottom:calc(var(--tsc-deck-bottom) + 50px); }
+  .tsc .tsc-stick {
+    left:var(--tsc-deck-inset); width:var(--tsc-stick-size); height:var(--tsc-stick-size);
+  }
+  .tsc .tsc-actions,.tsc .tsc-context-action,.tsc .tsc-access-tools {
+    right:var(--tsc-deck-inset); width:calc(2 * var(--action-size) + var(--tsc-deck-gap));
+  }
+  .tsc.is-left-handed .tsc-stick { left:auto; right:var(--tsc-deck-inset); }
+  .tsc.is-left-handed .tsc-actions,.tsc.is-left-handed .tsc-context-action,.tsc.is-left-handed .tsc-access-tools {
+    left:var(--tsc-deck-inset); right:auto;
+  }
+  .tsc .tsc-actions { gap:var(--tsc-deck-gap); }
+  .tsc .tsc-actions button,.tsc .tsc-access-tools button,.tsc .tsc-tools button {
+    min-height:48px; min-width:48px;
+  }
+  /* The rail appears only on foot. Its 48px row is separated from the
+     clusters by 10px; the empty center still receives drag-to-look. */
+  .tsc:has(.ts-weapon-quickhud) .tsc-stick,.tsc:has(.ts-weapon-quickhud) .tsc-actions {
+    bottom:var(--tsc-foot-base);
+  }
+  .tsc:has(.ts-weapon-quickhud) .tsc-slot-primary { grid-area:3/2; box-shadow:0 0 0 3px #d5ebac22; }
+  .tsc:has(.ts-weapon-quickhud) .tsc-slot-jump { grid-area:2/2; }
+  .tsc:has(.ts-weapon-quickhud) .tsc-slot-vault { grid-area:2/1; }
+  .tsc.is-left-handed:has(.ts-weapon-quickhud) .tsc-actions { direction:rtl; }
+  .tsc.is-left-handed:has(.ts-weapon-quickhud) .tsc-actions button { direction:ltr; }
+  .tsc:has(.ts-weapon-quickhud) .ts-joystick-sprint {
+    position:absolute; top:auto; bottom:calc(100% + 8px);
+    left:50%; right:auto; transform:translateX(-50%); margin:0; min-height:48px;
+    width:100%; padding:4px 6px; font-size:11px; white-space:nowrap;
+  }
+  .tsc .tsc-tools {
+    left:var(--tsc-deck-inset); max-width:var(--tsc-stick-size);
+    pointer-events:none;
+  }
+  .tsc .tsc-tools>button { pointer-events:auto; }
+  .tsc.is-left-handed .tsc-tools { left:auto; right:var(--tsc-deck-inset); }
+  .tsc:has(.ts-weapon-quickhud) .tsc-tools {
+    bottom:calc(var(--tsc-foot-base) + var(--tsc-stick-size) + 64px);
+  }
+  .tsc:has(.ts-weapon-quickhud) .tsc-context-action {
+    bottom:calc(var(--tsc-foot-base) + var(--tsc-foot-height) + 10px);
+  }
+  .tsc:has(.ts-weapon-quickhud) .tsc-context-action button {
+    min-height:52px; max-height:74px; overflow:hidden;
+  }
+  .tsc:has(.ts-weapon-quickhud) .tsc-access-tools {
+    bottom:calc(var(--tsc-foot-base) + var(--tsc-foot-height) + 94px);
+  }
+  .tsc.is-driving .tsc-stick,.tsc.is-driving .tsc-actions,.tsc.is-flying .tsc-stick,.tsc.is-flying .tsc-actions {
+    bottom:var(--tsc-drive-base);
+  }
+}
