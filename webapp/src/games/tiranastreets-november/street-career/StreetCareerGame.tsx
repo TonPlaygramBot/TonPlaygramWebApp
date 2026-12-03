@@ -70,7 +70,6 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     [loading, setLoading] = useState('Loading Tirana'),
     [difficulty, setDifficulty] = useState(initialDifficulty);
   const [session, setSession] = useState(0);
-  const [surveyStatus,setSurveyStatus]=useState('');
   const [story,setStory]=useState(()=>storyPreview?readReturnPreview(storage()):readReturnPreview());
   const [storySaved,setStorySaved]=useState(true);
   const [friend,setFriend]=useState(()=>storyPreview?readMissingFriendPreview(storage(),story):null);
@@ -372,13 +371,6 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
             {!riding&&<button aria-label={flying?'Change aircraft camera view':driving?'Change driving camera view':'Change walking camera view'} onClick={()=>runtime.current?.cycleCamera()}>
               CAMERA · {(flying?runtime.current?.simulation.flight.view||'pilot':driving?view.settings.drivingView:view.settings.walkingView).toUpperCase()}
             </button>}
-            {!storyPreview&&!driving&&!flying&&!riding&&!mission&&!view.paused&&view.ready&&!failure&&
-              <button className="tsc-survey-preview" disabled={surveyStatus==='Loading drone'} onClick={async()=>{
-                setSurveyStatus('Loading drone');
-                const played=await runtime.current?.renderer.showCivicDrone();
-                setSurveyStatus(played?'':'Drone unavailable');
-              }}>Survey drone</button>}
-            {surveyStatus&&<small role="status">{surveyStatus}</small>}
           </nav>
           {flying&&aircraft&&runtime.current&&<FlightInstruments aircraft={aircraft} lock={runtime.current.simulation.flight.lock}/>}
           {driving && <RadioControls radio={view.radio} onAction={action=>runtime.current?.radioAction(action)}
