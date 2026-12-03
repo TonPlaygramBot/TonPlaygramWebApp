@@ -1,12 +1,13 @@
 export type SoundPoint = { x: number; y?: number; z: number };
 import {LUDO_CAPTURE_MISSILE_LAUNCH_SOUND_URL,LUDO_CAPTURE_MISSILE_IMPACT_SOUND_URL} from '../../utils/ludoSfx.js';
+import {STREET_AUDIO_FILES, recordedStreetClip} from './recordedStreetAudio.mjs';
 import {AMBIENCE_SAMPLE_RATE,FOLEY_SAMPLE_RATE,FOLEY_VARIANTS,streetFoleyKey,synthesizeFoley,synthesizeStreetBed} from './streetFoley.mjs';
 type BedName = 'city' | 'river' | 'rolling';
 type Voice = { source: AudioScheduledSourceNode; nodes: AudioNode[]; clean: () => void };
 type Loop = { source: OscillatorNode; gain: GainNode; filter: BiquadFilterNode; pan: StereoPannerNode };
-type Ambience = { source: AudioBufferSourceNode; gain: GainNode; filter: BiquadFilterNode };
+type Ambience = { source: AudioBufferSourceNode; gain: GainNode; filter: BiquadFilterNode; recorded: boolean };
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-/** Shared Ludo missile samples and local synthesis on one bounded spatial bus. */
+/** Game-owned audio, shipped CC0 recordings, and decoded-file fallbacks on one bounded bus. */
 export class SceneSound {
   readonly maxVoices = 24;
   private context: AudioContext | null = null;
@@ -16,6 +17,8 @@ export class SceneSound {
   private voices = new Set<Voice>();
   private loops = new Map<string, Loop>();
   private ambienceLoops = new Map<BedName, Ambience>();
+  private fadingAmbience = new Set<Ambience>();
+  private recordings = new Map<string, AudioBuffer>();
   private listener: SoundPoint = { x: 0, y: 0, z: 0 };
   private yaw = 0;
   private gain = 1;
@@ -41,10 +44,22 @@ export class SceneSound {
       const data = this.noise.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
       for(const [key,request] of this.sampleBytes)void request.then(bytes=>bytes?c.decodeAudioData(bytes):null).then(buffer=>{if(buffer&&!this.disposed)this.samples.set(key,buffer);}).catch(()=>{});
+      void this.loadRecordings(c);
     }
     this.paused = false;
     await this.context.resume();
     if (!this.paused && !this.disposed) this.setVolume(this.gain);
+  }
+  // Browser decodes only after a user gesture. Never delay unlock on network or a codec.
+  private async loadRecordings(context: AudioContext) {
+    await Promise.all(Object.entries(STREET_AUDIO_FILES).map(async ([key,url]) => {
+      try {
+        const response = await fetch(url, { signal: this.sampleAbort.signal });
+        if (!response.ok) return;
+        const buffer = await context.decodeAudioData(await response.arrayBuffer());
+        if (!this.disposed && context === this.context) this.recordings.set(key, buffer);
+      } catch { /* use existing synthesised fallback; no third-party runtime request */ }
+    }));
   }
   setVolume(value: number) {
     this.gain = Number.isFinite(value) ? clamp(value, 0, 1) : 0;
@@ -89,7 +104,7 @@ export class SceneSound {
   }
   burst(duration: number, frequency: number, volume: number, type: BiquadFilterType = 'lowpass', at?: SoundPoint) { this.play(duration, frequency, volume, at, false, frequency, type); }
   tone(frequency: number, duration: number, volume: number, end = frequency, at?: SoundPoint) { this.play(duration, frequency, volume, at, true, end); }
-  private playBuffer(buffer: AudioBuffer, at?: SoundPoint, level = 1, cutoff = 18000) {
+  private playBuffer(buffer: AudioBuffer, at?: SoundPoint, level = 1, cutoff = 18000, slice?: { start: number; duration: number }) {
     const c = this.context, space = this.spatial(at);
     if (!c || !this.master || this.paused || this.disposed || !this.gain ||
       c.state !== 'running' || !space.gain || this.voices.size >= this.maxVoices) return false;
@@ -104,7 +119,9 @@ export class SceneSound {
     voice.clean=()=>{if(!this.voices.delete(voice))return;voice.nodes.forEach(n=>n.disconnect());};
     source.onended = voice.clean;
     this.voices.add(voice);
-    source.start(c.currentTime + space.delay);
+    const when = c.currentTime + space.delay;
+    if (slice) source.start(when, slice.start, slice.duration);
+    else source.start(when);
     return true;
   }
   private sample(key: string, at?: SoundPoint) {
@@ -116,23 +133,28 @@ export class SceneSound {
     if (!c || this.paused || this.disposed || !this.gain || c.state !== 'running' ||
       !space.gain || this.voices.size >= this.maxVoices) return;
     const take = this.foleySequence.get(key) || 0;
-    const id = key + ':' + take;
+    const clip = recordedStreetClip(key, take);
+    const recorded = clip && this.recordings.get(clip.bank);
+    const cutoff = at ? 900 + 11000 * Math.pow(space.gain, 1.45) : 13500;
+    if (recorded && clip && clip.start + clip.duration <= recorded.duration + .001 &&
+      this.playBuffer(recorded, at, level * clip.gain, Math.min(clip.cutoff ?? cutoff, cutoff), clip)) {
+      this.foleySequence.set(key, take + 1);
+      return;
+    }
+    const id = key + ':' + (take % FOLEY_VARIANTS);
     let buffer = this.foleyBuffers.get(id);
     if (!buffer) {
-      const pcm = synthesizeFoley(key, take);
+      const pcm = synthesizeFoley(key === 'door-close' ? 'door' : key, take);
       if (!pcm) return;
       buffer = c.createBuffer(1, pcm.length, FOLEY_SAMPLE_RATE);
       buffer.copyToChannel(pcm, 0);
       this.foleyBuffers.set(id, buffer);
     }
-    // The body outlasts close high-frequency detail at a distance.
-    const cutoff = at ? 900 + 11000 * Math.pow(space.gain, 1.45) : 13500;
-    if (this.playBuffer(buffer, at, level, cutoff))
-      this.foleySequence.set(key, (take + 1) % FOLEY_VARIANTS);
+    if (this.playBuffer(buffer, at, level, cutoff)) this.foleySequence.set(key, take + 1);
   }
   event(kind: string, at?: SoundPoint & {severity?: number}) {
     if(kind==='pepper-spray'){this.burst(.85,1600,.14,'bandpass',at);return;}
-    const foley = streetFoleyKey(kind, at?.severity);
+    const foley = kind === 'door-close' || kind === 'ignition' ? kind : streetFoleyKey(kind, at?.severity);
     if (foley) {
       const severity = Number.isFinite(at?.severity) ? clamp(at!.severity!,0,40) : 19;
       this.foley(foley, at, kind === 'crash' ? .42 + .5 * severity / 40 : kind === 'step' ? .48 : .72);
@@ -170,14 +192,30 @@ export class SceneSound {
   ambience(name: BedName, volume: number, cutoff: number) {
     const c = this.context;
     if (!c || !this.master || !this.noise || this.paused || this.disposed || !this.gain || c.state !== 'running') return;
+    const decoded = name === 'city' ? this.recordings.get('traffic') : undefined;
     let loop = this.ambienceLoops.get(name);
+    if (loop && decoded && !loop.recorded && volume > 0) {
+      const oldLoop = loop, now = c.currentTime;
+      this.fadingAmbience.add(oldLoop);
+      oldLoop.gain.gain.setTargetAtTime(0, now, .05);
+      oldLoop.source.onended = () => {
+        this.fadingAmbience.delete(oldLoop);
+        oldLoop.source.disconnect(); oldLoop.gain.disconnect(); oldLoop.filter.disconnect();
+      };
+      oldLoop.source.stop(now + .23);
+      this.ambienceLoops.delete(name);
+      loop = undefined;
+    }
     if (!loop) {
       if (volume <= 0) return;
-      loop = { source: c.createBufferSource(), gain: c.createGain(), filter: c.createBiquadFilter() };
-      const pcm = synthesizeStreetBed(name);
-      if (!pcm) return;
-      const buffer = c.createBuffer(1, pcm.length, AMBIENCE_SAMPLE_RATE);
-      buffer.copyToChannel(pcm, 0);
+      loop = { source: c.createBufferSource(), gain: c.createGain(), filter: c.createBiquadFilter(), recorded: !!decoded };
+      let buffer = decoded;
+      if (!buffer) {
+        const pcm = synthesizeStreetBed(name);
+        if (!pcm) return;
+        buffer = c.createBuffer(1, pcm.length, AMBIENCE_SAMPLE_RATE);
+        buffer.copyToChannel(pcm, 0);
+      }
       loop.source.buffer = buffer; loop.source.loop = true;
       loop.filter.type = 'lowpass';
       loop.gain.gain.value = 0;
@@ -200,10 +238,12 @@ export class SceneSound {
   dispose() {
     if (this.disposed) return;
     this.suspend(); this.disposed = true;
-    this.sampleAbort.abort();this.samples.clear();this.sampleBytes.clear();this.foleyBuffers.clear();this.foleySequence.clear();
+    this.sampleAbort.abort();this.recordings.clear();this.samples.clear();this.sampleBytes.clear();this.foleyBuffers.clear();this.foleySequence.clear();
     this.loops.forEach(l => { l.source.stop(); l.source.disconnect(); l.filter.disconnect(); l.gain.disconnect(); l.pan.disconnect(); });
     this.ambienceLoops.forEach(l => { l.source.stop(); l.source.disconnect(); l.filter.disconnect(); l.gain.disconnect(); });
     this.ambienceLoops.clear();
+    this.fadingAmbience.forEach(l => { l.source.onended=null; try{l.source.stop();}catch{} l.source.disconnect(); l.filter.disconnect(); l.gain.disconnect(); });
+    this.fadingAmbience.clear();
     this.loops.clear(); this.master?.disconnect(); this.compressor?.disconnect();
     void this.context?.close().catch(() => {}); this.context = null; this.master = null; this.noise = null;
   }
