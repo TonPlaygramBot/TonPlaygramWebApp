@@ -166,3 +166,27 @@ export function reviewTonCustodyRoles(input) {
     deliveryEnabled: false
   });
 }
+
+/** Validate public signer selection only; does not create or inspect a wallet. */
+export function reviewTreasurySigners(input) {
+  const cfg = object(input, 'treasurySetup', ['schemaVersion', 'purpose', 'network', 'threshold', 'signers']);
+  if (cfg.schemaVersion !== 1 || cfg.purpose !== REVIEW_PURPOSE || cfg.network !== TON_NETWORK) {
+    fail('treasurySetup', 'requires version 1, review-only and ton-mainnet');
+  }
+  if (cfg.threshold !== 2 || !Array.isArray(cfg.signers) || cfg.signers.length !== 3) {
+    fail('treasurySetup', 'requires exactly three signers and two approvals');
+  }
+  const slots = Object.getOwnPropertyDescriptors(cfg.signers);
+  if (Reflect.ownKeys(slots).length !== 4) fail('treasurySetup.signers', 'unexpected signer field');
+  const ordered = ['0','1','2'].map(i => {
+    const d = slots[i];
+    if (!d || !own(d, 'value')) fail('treasurySetup.signers', 'expected three plain addresses');
+    return canonicalAddress(d.value, 'treasurySetup.signers[' + i + ']');
+  });
+  if (new Set(ordered).size !== 3) fail('treasurySetup.signers', 'duplicate TON accounts');
+  return Object.freeze({
+    schemaVersion: 1, purpose: REVIEW_PURPOSE, network: TON_NETWORK,
+    threshold: 2, signers: Object.freeze(ordered),
+    deploymentEnabled: false, mintEnabled: false, spendingEnabled: false
+  });
+}
