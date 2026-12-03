@@ -97,15 +97,23 @@ test('two cancels and a late seat acknowledgement leave once and refund once', a
   assert.deepEqual(f.ledger, [-100, 100]);
 });
 
-test('an unrecovered transport has a bounded timeout and refunds once', async () => {
+test('an unrecovered transport cannot infer that the match did not start and cannot refund', async () => {
   const f = setup({}, { matchmaking: 20 });
   await f.run();
   f.socket.ackSeat({ success: true, tableId: 'snookerroyale-2-room' });
   f.socket.connected = false;
   f.socket.server('disconnect');
   await new Promise((done) => setTimeout(done, 55));
-  assert.deepEqual(f.ledger, [-100, 100]);
-  assert.equal(f.state.Matching, false);
+  assert.deepEqual(f.ledger, [-100]);
+  assert.equal(f.state.Matching, true);
+  f.socket.connected = true;
+  f.socket.server('connect');
+  await new Promise((done) => setImmediate(done));
+  const tableId = 'snookerroyale-2-room';
+  const lastSeat = f.socket.sent.findLast(([event]) => event === 'seatTable');
+  lastSeat[2]({ success: true, tableId, started: true, gameStart: { tableId, players: [{ id: 'qa-a' }, { id: 'qa-b' }] } });
+  assert.equal(f.starts.length, 1);
+  assert.deepEqual(f.ledger, [-100]);
 });
 
 test('started acknowledgement and legacy broadcasts navigate once without refund or leave', async () => {
