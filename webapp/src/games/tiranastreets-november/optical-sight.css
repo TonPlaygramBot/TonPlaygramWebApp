@@ -5,3 +5,4 @@
 .optical-sight-lens i{height:1px;left:0;right:0;top:50%}
 .optical-sight-lens b{width:1px;top:0;bottom:0;left:50%}
 .optical-sight>span{position:absolute;top:calc(50% + min(40vw,34vh) + 8px);color:white;font-size:12px}
+.optical-sight--binoculars .optical-sight-lens{border-radius:44% 44% 46% 46% / 48% 48% 52% 52%}

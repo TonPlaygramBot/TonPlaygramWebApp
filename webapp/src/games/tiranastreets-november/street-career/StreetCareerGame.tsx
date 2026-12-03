@@ -1,4 +1,5 @@
-import {equipmentZoom,armorCapacity} from '../shared/equipment.mjs';
+import {armorCapacity} from '../shared/equipment.mjs';
+import {streetOpticalView} from './streetOpticalView.mjs';
 import {operationTarget} from './operationRoute.mjs';
 import {RadioControls} from '../radio/RadioControls';
 import {firstShiftPrompt} from './firstShiftPrompt.mjs';
@@ -240,6 +241,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     riding = !!runtime.current?.simulation.lanaSki?.current,
     mission = campaign.chapters.find((m) => m.id === view?.state.missionId),
     target = operationTarget(mission, runtime.current?.simulation.job.director, view?.state.objectiveRemaining ?? mission?.enemies ?? 0) || mission?.stops[p?.index || 0];
+  const sight = streetOpticalView(p,view?.body,runtime.current?.simulation.access,driving||flying||riding);
   const objective = view && firstShiftPrompt({
     missionId: mission?.id,
     finished: view.state.phase === 'finished',
@@ -401,7 +403,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
               {...touchAction(()=>{runtime.current?.action('sprint');})}>SPRINT {view.body.sprint?'ON':'OFF'}</button>}
             {flying&&<small className="tsc-flight-stick-hint">STEER · {aircraft?.kind==='jet'?'THROTTLE':'FORWARD / BACK'}</small>}
           </MovementStick>
-          {!riding&&(view.body.aim && !view.body.action && view.body.wall>=.8 && !driving && !flying && equipmentZoom(p)>1 ? <OpticalSight zoom={equipmentZoom(p)}/> : <div
+          {!riding&&(sight.hideHeldProp ? <OpticalSight zoom={sight.zoom} mode={sight.mode==='binoculars'?'binoculars':'scope'}/> : <div
             className={'tsc-reticle' + (view.body.aim ? ' is-aim' : '')}
             aria-label="Aim reticle"
           >

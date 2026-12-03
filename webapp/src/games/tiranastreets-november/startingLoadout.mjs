@@ -1,8 +1,17 @@
 import {WEAPON_BY_ID, STARTER_WEAPON} from './shared/weapons.mjs';
 import {UPLOADED_WEAPONS} from './shared/uploadedWeapons.mjs';
 
+// Existing portable Ludo variants whose Streets definitions, locally shipped
+// thumbnails and model mappings have already been authored. This is only a
+// solo starting-kit choice; paid/store ownership is not granted.
+export const LUDO_STARTING_VARIANTS = Object.freeze([
+  'polyPistol01Attack', 'polyRevolver01Attack', 'polyRevolver02Attack',
+  'polySmg01Attack', 'polyAssaultRifle01Attack',
+  'polyShotgun01Attack', 'polyShotgun02Attack', 'polyShotgun03Attack',
+  'polySawedOff01Attack'
+]);
 export const STARTING_WEAPON_CHOICES = Object.freeze([
-  ...UPLOADED_WEAPONS.map(w=>w.id), 'ak47VolleyAttack', 'uziSprayAttack', 'mosinMarksmanAttack'
+  ...UPLOADED_WEAPONS.map(w=>w.id), 'ak47VolleyAttack', 'uziSprayAttack', 'mosinMarksmanAttack', ...LUDO_STARTING_VARIANTS
 ]);
 export const DEFAULT_LOADOUT = Object.freeze(['adaptiveCombatRifleAttack','vityazAttack','makarovAttack']);
 const allowed = new Set(STARTING_WEAPON_CHOICES);
