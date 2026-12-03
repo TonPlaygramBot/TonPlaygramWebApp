@@ -6,6 +6,8 @@ import {
   CHESS_BATTLE_WEAPON_OPTIONS,
   CHESS_BATTLE_OPTION_LABELS,
   CHESS_BATTLE_ROYAL_STORE_ITEMS,
+  CHESS_BATTLE_ROYAL_DEFAULT_LOADOUT,
+  CHESS_BATTLE_STORE_ITEMS,
   CHESS_BATTLE_TABLE_OPTIONS,
   CHESS_TABLE_FINISH_OPTIONS
 } from '../webapp/src/config/chessBattleInventoryConfig.js';
@@ -36,53 +38,16 @@ describe('chess battle inventory config', () => {
     expect([...finishIds, ...storeFinishIds].some((id) => String(id).startsWith('carbonFiber'))).toBe(false);
   });
 
-  test('offers exactly the four requested Chess Battle Royal weapons', () => {
+  test('retires Chess weapon products and loadout without touching shared products or inventory', () => {
     const labelsById = Object.fromEntries(CAPTURE_ANIMATION_OPTIONS.map((option) => [option.id, option.label]));
     expect(labelsById.droneAttack).toBe('Shahad Drone');
-    expect(labelsById.ukrainianDroneAttack).toBe('Ukrainian Drone');
     expect(CHESS_BATTLE_OPTION_LABELS.captureAnimation.ukrainianDroneAttack).toBe('Ukrainian Drone');
-    expect(CHESS_BATTLE_DEFAULT_UNLOCKS.captureAnimation).toContain('ukrainianDroneAttack');
-    expect(CHESS_BATTLE_ROYAL_DEFAULT_UNLOCKS.captureAnimation).toContain('ukrainianDroneAttack');
-
-    expect(CHESS_BATTLE_WEAPON_IDS).toEqual([
-      'droneAttack',
-      'ukrainianDroneAttack',
-      'fpsGunAttack',
-      'missileJavelin'
-    ]);
     expect(CHESS_BATTLE_WEAPON_OPTIONS.map((option) => option.id)).toEqual(CHESS_BATTLE_WEAPON_IDS);
     expect(CHESS_BATTLE_DEFAULT_UNLOCKS.captureAnimation).toEqual(CHESS_BATTLE_WEAPON_IDS);
-
-    const storeDroneIds = new Set(
-      CHESS_BATTLE_ROYAL_STORE_ITEMS.filter((item) => item.type === 'captureAnimation').map((item) => item.optionId)
-    );
-    expect(storeDroneIds.has('droneAttack')).toBe(true);
-    expect(storeDroneIds.has('ukrainianDroneAttack')).toBe(true);
-    expect(
-      CHESS_BATTLE_ROYAL_STORE_ITEMS
-        .filter((item) => item.type === 'captureAnimation')
-        .every((item) => CHESS_BATTLE_WEAPON_IDS.includes(item.optionId))
-    ).toBe(true);
-  });
-
-  test('keeps the lowered short missile and both inventory drones on the same low flight lane', async () => {
-    const source = await readFile('webapp/src/pages/Games/ChessBattleRoyal.jsx', 'utf8');
-
-    expect(source).toContain(
-      'const CAPTURE_LOW_ATTACK_FLIGHT_ALTITUDE = CAPTURE_DRONE_REFERENCE_BOARD_ALTITUDE * 1.25;'
-    );
-    expect(source).toContain(
-      'const CAPTURE_SHAHAD_DRONE_STRIKE_ALTITUDE = CAPTURE_LOW_ATTACK_FLIGHT_ALTITUDE;'
-    );
-    expect(source).toContain(
-      'const CAPTURE_UKRAINIAN_DRONE_CRUISE_HEIGHT = CAPTURE_LOW_ATTACK_FLIGHT_ALTITUDE;'
-    );
-    expect(source).toContain(
-      'const CAPTURE_SHORT_MISSILE_STRIKE_ALTITUDE = CAPTURE_LOW_ATTACK_FLIGHT_ALTITUDE;'
-    );
-    expect(source).toContain('strikeAltitude: CAPTURE_SHORT_MISSILE_STRIKE_ALTITUDE');
-    expect(source).toContain('strikeAltitude: CAPTURE_SHAHAD_DRONE_STRIKE_ALTITUDE');
-    expect(source).toContain('cruiseHeight: CAPTURE_UKRAINIAN_DRONE_CRUISE_HEIGHT');
+    expect(CHESS_BATTLE_ROYAL_DEFAULT_UNLOCKS.captureAnimation).toEqual(CHESS_BATTLE_WEAPON_IDS);
+    expect(CHESS_BATTLE_STORE_ITEMS.some((item) => item.type === 'captureAnimation')).toBe(true);
+    expect(CHESS_BATTLE_ROYAL_STORE_ITEMS.some((item) => item.type === 'captureAnimation')).toBe(false);
+    expect(CHESS_BATTLE_ROYAL_DEFAULT_LOADOUT.some((item) => item.type === 'captureAnimation')).toBe(false);
   });
 
   test('makes Turi free while preserving Current Avatar and the 5 WebGL store humans', () => {
