@@ -1,6 +1,7 @@
 // A presentation-only cue from already accepted, fictional game actions.
 // No new movement, equipment mechanics, trajectory, or target data.
 export function arcadeActionCue(event, equipped, category) {
+  if(event?.kind==='mission-flash')return 'ring';
   if(event?.kind==='punch'&&equipped==='combatKnife')return 'swipe';
   if(event?.kind==='kick'||event?.kind==='punch'&&(!equipped||equipped==='punch'))return 'impact';
   if(event?.kind==='fire'&&event.weapon==='c4Charge')return 'marker';

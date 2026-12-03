@@ -84,7 +84,9 @@ export type Mission = {
   soloOnly?:boolean;
   combatZone?:Point & {name:string};
   extractionHold?:number;
+  escapeHold?:number;
   approach?:Point & {name:string};
+  intel?: {label:string;item:string;cue?:string;alarmDamage?:number;alarmHold?:number};
   aircraft?: 'helicopter' | 'jet';
   stops: (Point & { name: string })[];
 };

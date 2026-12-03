@@ -7,6 +7,7 @@ export function createMissionDirector(raw) {
     hold: bounded(raw?.hold, 0, 12),
     extracting: raw?.extracting === true,
     operationStage: ['secure', 'escape'].includes(raw?.operationStage) ? raw.operationStage : 'approach',
+    alarmRaised: raw?.operationStage === 'escape' && raw?.alarmRaised === true,
     integrity: bounded(raw?.integrity, 100, 100),
     damageTaken: bounded(raw?.damageTaken, 0, 10000),
     vehicleDamage: bounded(raw?.vehicleDamage, 0, 10000),
@@ -22,6 +23,19 @@ export function createMissionDirector(raw) {
   };
 }
 export function extractionSeconds(mission) { return Number.isFinite(mission.extractionHold) ? Math.max(3,Math.min(12,mission.extractionHold)) : mission.id === 'boulevard-defense' ? 12 : 3; }
+export function operationEscapeSeconds(mission, director) {
+  const seconds = director?.alarmRaised && Number.isFinite(mission.intel?.alarmHold)
+    ? mission.intel.alarmHold : mission.escapeHold;
+  return Number.isFinite(seconds) ? Math.max(3, Math.min(12, seconds)) : 3;
+}
+export function recoverOperationIntel(mission, director) {
+  if (!mission.approach || director.operationStage !== 'secure') return false;
+  director.alarmRaised = Number.isFinite(mission.intel?.alarmDamage) &&
+    director.damageTaken >= mission.intel.alarmDamage;
+  director.operationStage = 'escape';
+  director.hold = 0;
+  return true;
+}
 export function updateMissionDirector(director, mission, frame, seconds) {
   if (!Number.isFinite(seconds) || seconds <= 0 || frame.paused || director.failure) return director;
   const dt = Math.min(seconds, .1);
@@ -54,7 +68,7 @@ export function updateMissionDirector(director, mission, frame, seconds) {
       }
     } else if (director.operationStage === 'escape') {
       const safe = frame.remaining === 0 && frame.driving && frame.distance < 17 && Math.abs(frame.speed) < .6 && frame.wanted === 0 && !frame.firing && !hurt;
-      director.hold = safe ? Math.min(3, director.hold + dt) : 0;
+      director.hold = safe ? Math.min(operationEscapeSeconds(mission, director), director.hold + dt) : 0;
     } else director.hold = 0;
   } else if (mission.type === 'combat') {
     const secure = frame.remaining === 0 && frame.distance < 18 && frame.onFoot === true && frame.grounded === true && !frame.driving && Math.abs(frame.speed) < 1.2;

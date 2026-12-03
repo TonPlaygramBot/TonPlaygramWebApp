@@ -1,3 +1,4 @@
+import {ACTION_CHAPTER_IDS} from './actionChapters.mjs';
 import {OPERATION_IDS} from '../shared/streetOperations.mjs';
 import {normalizeCheckpoint,normalizePickupState} from './checkpointCore.mjs';
 import {normalizeCityEconomy} from './CityEconomySimulation.mjs';
@@ -9,7 +10,7 @@ export const STREET_SAVE_KEY = 'tirana-streets:street-career:v1';
 export const CHAPTER_IDS = Object.freeze([
   'first-shift', 'lana-run', 'after-hours', 'express', 'capital-circuit',
   'city-lights', 'rinia-rescue', 'boulevard-defense', 'five-star-escape',
-  'air-rescue', 'sky-patrol', ...OPERATION_IDS
+  'air-rescue', 'sky-patrol', ...OPERATION_IDS, ...ACTION_CHAPTER_IDS
 ]);
 // Contacts unlock independent story strands. Existing completed chapters remain valid.
 export const MISSION_REQUIREMENTS = Object.freeze({
@@ -17,7 +18,8 @@ export const MISSION_REQUIREMENTS = Object.freeze({
   'rinia-rescue': ['first-shift'], 'air-rescue': ['first-shift'],
   'after-hours': ['lana-run'], 'capital-circuit': ['lana-run', 'express'],
   'city-lights': ['after-hours'], 'boulevard-defense': ['rinia-rescue'],
-  'five-star-escape': ['city-lights', 'boulevard-defense'], 'sky-patrol': ['air-rescue']
+  'five-star-escape': ['city-lights', 'boulevard-defense'], 'sky-patrol': ['air-rescue'],
+  'echo-vault': ['rinia-rescue'], 'relay-delivery': ['echo-vault'], 'silent-beacon': ['relay-delivery']
 });
 const number = (n, fallback, max) => Number.isFinite(n) ? Math.max(0, Math.min(max, n)) : fallback;
 const plain = o => !!o && typeof o === 'object' && !Array.isArray(o);
