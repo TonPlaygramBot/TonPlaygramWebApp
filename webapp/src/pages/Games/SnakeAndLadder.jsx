@@ -44,10 +44,6 @@ import {
   SNAKE_PAWN_HEAD_OPTIONS,
   SNAKE_TOKEN_COLOR_OPTIONS
 } from "../../config/snakeInventoryConfig.js";
-import {
-  SNAKE_PLAYABLE_CAPTURE_WEAPON_OPTIONS,
-  resolveSnakeCaptureWeaponId
-} from "../../config/snakeWeaponCatalog.js";
 // Developer accounts that receive shares of each pot
 const DEV_ACCOUNT = import.meta.env.VITE_DEV_ACCOUNT_ID;
 const DEV_ACCOUNT_1 = import.meta.env.VITE_DEV_ACCOUNT_ID_1;
@@ -726,20 +722,6 @@ const TOKEN_SHAPE_OPTIONS = Object.freeze([
   { id: 'queen', label: 'Queen', pieceType: 'queen', source: 'ludoBattleRoyal' },
   { id: 'king', label: 'King', pieceType: 'king', source: 'ludoBattleRoyal' }
 ]);
-const CAPTURE_WEAPON_OPTIONS = Object.freeze(
-  SNAKE_PLAYABLE_CAPTURE_WEAPON_OPTIONS.map((option) => ({
-    id: option.id,
-    label: option.label,
-    thumbnail: option.thumbnail
-  }))
-);
-
-const resolveCaptureWeaponOptionById = (weaponId) => {
-  const resolvedId = resolveSnakeCaptureWeaponId(weaponId);
-  if (!resolvedId) return null;
-  return CAPTURE_WEAPON_OPTIONS.find((option) => option.id === resolvedId) || null;
-};
-
 const SNAKE_SKIN_OPTIONS = Object.freeze([
   {
     id: 'emeraldScales',
@@ -777,7 +759,6 @@ const SNAKE_CUSTOMIZATION_SECTIONS = [
   { key: 'boardPalette', label: 'Board Palette', options: BOARD_PALETTE_OPTIONS },
   { key: 'diceTheme', label: 'Dice Finish', options: DICE_THEME_OPTIONS },
   { key: 'tokenShape', label: 'Token Shape', options: TOKEN_SHAPE_OPTIONS },
-  { key: 'captureWeapon', label: 'Capture Weapon', options: CAPTURE_WEAPON_OPTIONS },
   { key: 'headStyle', label: 'Pawn Heads', options: PAWN_HEAD_PRESET_OPTIONS },
   { key: 'tableFinish', label: 'Table Finish', options: TABLE_FINISH_OPTIONS },
   { key: 'tables', label: 'Table Models', options: TABLE_THEME_OPTIONS },
@@ -846,7 +827,6 @@ const DEFAULT_APPEARANCE = Object.freeze({
   boardPalette: 0,
   diceTheme: 0,
   tokenShape: 0,
-  captureWeapon: 0,
   headStyle: 0,
   tableFinish: 0,
   tables: 0,
@@ -865,7 +845,6 @@ function normalizeAppearance(value = {}) {
     ['boardPalette', BOARD_PALETTE_OPTIONS.length],
     ['diceTheme', DICE_THEME_OPTIONS.length],
     ['tokenShape', TOKEN_SHAPE_OPTIONS.length],
-    ['captureWeapon', CAPTURE_WEAPON_OPTIONS.length],
     ['headStyle', PAWN_HEAD_PRESET_OPTIONS.length],
     ['tableFinish', TABLE_FINISH_OPTIONS.length],
     ['tables', TABLE_THEME_OPTIONS.length],
@@ -890,7 +869,6 @@ function resolveAppearance(appearance) {
   const dice = DICE_THEME_OPTIONS[normalized.diceTheme] ?? DICE_THEME_OPTIONS[0];
   const token = TOKEN_FINISH_OPTIONS[0];
   const tokenShape = TOKEN_SHAPE_OPTIONS[normalized.tokenShape] ?? TOKEN_SHAPE_OPTIONS[0];
-  const captureWeapon = CAPTURE_WEAPON_OPTIONS[normalized.captureWeapon] ?? CAPTURE_WEAPON_OPTIONS[0];
   const pawnHead = PAWN_HEAD_PRESET_OPTIONS[normalized.headStyle] ?? PAWN_HEAD_PRESET_OPTIONS[0];
   const tableFinish = TABLE_FINISH_OPTIONS[normalized.tableFinish] ?? TABLE_FINISH_OPTIONS[0];
   const snakeSkin = SNAKE_SKIN_OPTIONS[0];
@@ -911,7 +889,6 @@ function resolveAppearance(appearance) {
     dice: { ...dice },
     token: { ...token },
     tokenShape,
-    captureWeapon,
     pawnHead,
     tableFinish,
     snakeSkin: { ...snakeSkin },
@@ -1210,7 +1187,6 @@ export default function SnakeAndLadder() {
   const [ai, setAi] = useState(0);
   const [aiPositions, setAiPositions] = useState([]);
   const [aiTokenShapes, setAiTokenShapes] = useState([]);
-  const [aiWeaponLoadout, setAiWeaponLoadout] = useState([]);
   const [playerColors, setPlayerColors] = useState([]);
   const [, setRollColor] = useState('#fff');
   const [currentTurn, setCurrentTurn] = useState(0); // 0 = player
@@ -1225,9 +1201,7 @@ export default function SnakeAndLadder() {
   const [playerAutoRolling, setPlayerAutoRolling] = useState(false);
   const [timeLeft, setTimeLeft] = useState(TURN_TIME);
   const [aiAvatars, setAiAvatars] = useState([]);
-  const [burning, setBurning] = useState([]); // indices of tokens burning
   const [refreshTick, setRefreshTick] = useState(0);
-  const [showWeaponSwapMenu, setShowWeaponSwapMenu] = useState(false);
   const [rollCooldown, setRollCooldown] = useState(0);
   const [moving, setMoving] = useState(false);
   const [pendingExtraRoll, setPendingExtraRoll] = useState(false);
@@ -1239,25 +1213,6 @@ export default function SnakeAndLadder() {
   const normalizedAppearance = useMemo(() => normalizeAppearance(appearance), [appearance]);
   const appearanceKey = useMemo(() => buildAppearanceKey(appearance), [appearance]);
   const resolvedAppearance = useMemo(() => resolveAppearance(appearance), [appearance]);
-  const ownedCaptureWeapons = useMemo(() => {
-    const inventoryWeaponIds = Array.isArray(snakeInventory?.captureWeapon)
-      ? snakeInventory.captureWeapon
-      : [];
-    const resolvedInventoryWeapons = inventoryWeaponIds
-      .map((weaponId) => resolveCaptureWeaponOptionById(weaponId))
-      .filter(Boolean);
-    const unlockedCatalogWeapons = CAPTURE_WEAPON_OPTIONS.filter((option) =>
-      isSnakeOptionUnlocked('captureWeapon', option.id, snakeInventory)
-    );
-    const merged = new Map();
-    [...resolvedInventoryWeapons, ...unlockedCatalogWeapons].forEach((weapon) => {
-      merged.set(weapon.id, weapon);
-    });
-    if (!merged.size && CAPTURE_WEAPON_OPTIONS[0]) {
-      merged.set(CAPTURE_WEAPON_OPTIONS[0].id, CAPTURE_WEAPON_OPTIONS[0]);
-    }
-    return Array.from(merged.values());
-  }, [snakeInventory]);
   const activeFrameRateOption = useMemo(
     () => FRAME_RATE_OPTIONS.find((option) => option.id === frameRateId) ?? DEFAULT_FRAME_RATE_OPTION,
     [frameRateId]
@@ -1366,7 +1321,6 @@ export default function SnakeAndLadder() {
       scheduledRef.current.forEach(clearTimeout);
       scheduledRef.current.clear();
       slideStateRef.current = null;
-      captureFxStateRef.current = null;
     };
   }, []);
   const activeDiceBoardRollRef = useRef(null);
@@ -1375,20 +1329,6 @@ export default function SnakeAndLadder() {
   const [slideAnimation, setSlideAnimation] = useState(null);
   const diceRollIdRef = useRef(0);
   const [diceBoardEvent, setDiceBoardEvent] = useState(null);
-  const captureFxStateRef = useRef(null);
-  const captureFxIdRef = useRef(0);
-  const [captureEvent, setCaptureEvent] = useState(null);
-  useEffect(() => {
-    if (isMultiplayer) {
-      setAiWeaponLoadout([]);
-      return;
-    }
-    const next = Array.from({ length: Math.max(0, ai) }, (_, i) => {
-      const randomIndex = Math.floor(Math.random() * CAPTURE_WEAPON_OPTIONS.length);
-      return CAPTURE_WEAPON_OPTIONS[randomIndex]?.id || CAPTURE_WEAPON_OPTIONS[i % CAPTURE_WEAPON_OPTIONS.length]?.id;
-    });
-    setAiWeaponLoadout(next);
-  }, [ai, isMultiplayer]);
 
 
 
@@ -1441,40 +1381,6 @@ export default function SnakeAndLadder() {
     return Array(Math.max(1, fallbackCount || 1)).fill(1);
   }, []);
 
-  const startCaptureAnimation = useCallback(
-    ({ attackerIndex, fromCell, targetCell, victimIndices = [], weaponType, onComplete }) => {
-      if (!victimIndices.length || targetCell <= 0) {
-        if (typeof onComplete === 'function') onComplete();
-        return false;
-      }
-      if (captureFxStateRef.current) {
-        if (typeof onComplete === 'function') onComplete();
-        return false;
-      }
-      captureFxIdRef.current += 1;
-      const payload = {
-        id: captureFxIdRef.current,
-        attackerIndex,
-        fromCell,
-        targetCell,
-        weaponType,
-        victimIndices,
-        onComplete
-      };
-      captureFxStateRef.current = payload;
-      setCaptureEvent(payload);
-      return true;
-    },
-    []
-  );
-
-  const handleCaptureAnimationComplete = useCallback((id) => {
-    const current = captureFxStateRef.current;
-    if (!current || current.id !== id) return;
-    captureFxStateRef.current = null;
-    setCaptureEvent(null);
-    current.onComplete?.();
-  }, []);
 
 
   // Preload token and avatar images so board icons and AI photos display
@@ -1533,8 +1439,7 @@ export default function SnakeAndLadder() {
     return aiAvatars[idx - 1] || '';
   };
 
-  const capturePieces = (cell, mover, options = {}) => {
-    const { attackerFrom = cell } = options;
+  const capturePieces = (cell, mover) => {
     const victims = [];
     if (mover !== 0 && pos === cell) victims.push(0);
     aiPositions.forEach((p, i) => {
@@ -1542,43 +1447,11 @@ export default function SnakeAndLadder() {
       if (idx !== mover && p === cell) victims.push(idx);
     });
     if (victims.length && cell > 0) {
-      const selectedWeapon = resolvedAppearance?.captureWeapon?.id || 'drone';
-      const aiWeapon = aiWeaponLoadout[mover - 1];
-      const weaponType = mover === 0 ? selectedWeapon : (aiWeapon || selectedWeapon || 'drone');
-      setBurning((b) => [...new Set([...b, ...victims])]);
-      const settleCapture = () => {
-        if (!muted) {
-          bombSoundRef.current.currentTime = 0;
-          bombSoundRef.current.play().catch(() => {});
-        }
-        if (cell <= 4 && !muted) {
-          scheduleTimeout(() => {
-            hahaSoundRef.current.currentTime = 0;
-            hahaSoundRef.current.play().catch(() => {});
-            scheduleTimeout(() => {
-              hahaSoundRef.current.pause();
-            }, 6000);
-          }, 300);
-        }
-        victims.forEach((idx) => {
-          if (idx === 0) setPos(0);
-          else setAiPositions((arr) => {
-            const copy = [...arr];
-            copy[idx - 1] = 0;
-            return copy;
-          });
-        });
-        setBurning((b) => b.filter((v) => !victims.includes(v)));
-      };
-      const started = startCaptureAnimation({
-        attackerIndex: mover,
-        fromCell: attackerFrom,
-        targetCell: cell,
-        weaponType,
-        victimIndices: victims,
-        onComplete: settleCapture
-      });
-      if (!started) settleCapture();
+      // Capturing is a board rule, not an animation completion side effect.
+      if (victims.includes(0)) setPos(0);
+      setAiPositions((positions) =>
+        positions.map((position, index) => victims.includes(index + 1) ? 0 : position)
+      );
     }
     return victims;
   };
@@ -1951,23 +1824,12 @@ export default function SnakeAndLadder() {
       };
       if (!requestSlideAnimation({ playerIndex, from, to, type, onComplete: finish })) finish();
     });
-    const onReset = async ({ playerId }) => {
-      const idx = playersRef.current.findIndex((pl) => pl.id === playerId);
-      if (idx === -1) return;
-      setBurning((b) => [...b, idx]);
-      if (!muted) {
-        bombSoundRef.current.currentTime = 0;
-        bombSoundRef.current.play().catch(() => {});
-        hahaSoundRef.current.currentTime = 0;
-        hahaSoundRef.current.play().catch(() => {});
-      }
-      await waitForPresentation(700);
-      if (!mountedRef.current) return;
-      {
-        setBurning((b) => b.filter((v) => v !== idx));
-        updateMpPlayers((p) => p.map((pl) => (pl.id === playerId ? { ...pl, position: 0 } : pl)));
-        if (playerId === myAccountId) setPos(0);
-      }
+    const onReset = ({ playerId }) => {
+      if (!playersRef.current.some((player) => player.id === playerId)) return;
+      updateMpPlayers((players) =>
+        players.map((player) => player.id === playerId ? { ...player, position: 0 } : player)
+      );
+      if (playerId === myAccountId) setPos(0);
     };
     const resolveTurnIndex = ({ playerId, seatIndex, currentTurn: currentTurnPayload }) => {
       const players = playersRef.current;
@@ -2566,7 +2428,7 @@ export default function SnakeAndLadder() {
         setTrail([]);
         setTokenType(type);
         scheduleTimeout(() => setHighlight(null), 2300);
-        const victims = capturePieces(finalPos, 0, { attackerFrom: current });
+        const victims = capturePieces(finalPos, 0);
         if (victims.length) {
           playGameHaptic('capture');
           const victimLabel = getPlayerName(victims[0]);
@@ -2758,7 +2620,7 @@ export default function SnakeAndLadder() {
       setAiPositions([...positions]);
       setHighlight({ cell: finalPos, type, color: playerColors[index] });
       setTrail([]);
-      const victims = capturePieces(finalPos, index, { attackerFrom: current });
+      const victims = capturePieces(finalPos, index);
       if (victims.length) {
         const victimLabel = getPlayerName(victims[0]);
       }
@@ -2970,10 +2832,6 @@ export default function SnakeAndLadder() {
 
   const playerHeadPreset = resolvedAppearance?.pawnHead?.preset ?? null;
   const playerHeadPresetId = resolvedAppearance?.pawnHead?.id ?? 'current';
-  const selectedCaptureWeaponId =
-    resolvedAppearance?.captureWeapon?.id && isSnakeOptionUnlocked('captureWeapon', resolvedAppearance.captureWeapon.id, snakeInventory)
-      ? resolvedAppearance.captureWeapon.id
-      : 'drone';
 
   const [seatPositions, setSeatPositions] = useState([]);
   const seatAnchors = useMemo(() => new Map(seatPositions.map(anchor => [anchor.index, anchor])), [seatPositions]);
@@ -2984,8 +2842,7 @@ export default function SnakeAndLadder() {
         photoUrl: p.photoUrl || '/assets/icons/profile.svg',
         type: 'normal',
         color: playerColors[i] || '#fff',
-        seatIndex: seatAssignments.get(i),
-        weaponType: CAPTURE_WEAPON_OPTIONS[(i + 1) % CAPTURE_WEAPON_OPTIONS.length]?.id || 'drone'
+        seatIndex: seatAssignments.get(i)
       }))
     : [
         {
@@ -2994,7 +2851,6 @@ export default function SnakeAndLadder() {
           type: tokenType,
           color: playerColors[0],
           seatIndex: 0,
-          weaponType: selectedCaptureWeaponId,
           tokenShape: resolvedAppearance?.tokenShape,
           headPreset: playerHeadPreset,
           headPresetId: playerHeadPresetId
@@ -3005,7 +2861,6 @@ export default function SnakeAndLadder() {
           type: 'normal',
           color: playerColors[i + 1],
           seatIndex: i + 1,
-          weaponType: aiWeaponLoadout[i] || CAPTURE_WEAPON_OPTIONS[(i + 1) % CAPTURE_WEAPON_OPTIONS.length]?.id || 'drone',
           tokenShape: aiTokenShapes[i] || TOKEN_SHAPE_OPTIONS[i % TOKEN_SHAPE_OPTIONS.length],
           headPreset: null,
           headPresetId: 'current'
@@ -3287,12 +3142,9 @@ export default function SnakeAndLadder() {
           tokenType={tokenType}
           rollingIndex={rollingIndex}
           currentTurn={currentTurn}
-          burning={burning}
           slide={slideAnimation}
           onSlideComplete={handleSlideComplete}
           diceEvent={diceBoardEvent}
-          captureEvent={captureEvent}
-          onCaptureAnimationComplete={handleCaptureAnimationComplete}
           appearance={resolvedAppearance}
           appearanceKey={appearanceKey}
           frameRate={frameRateValue}
@@ -3302,13 +3154,11 @@ export default function SnakeAndLadder() {
           onCameraTiltChange={setCamera2dTilt}
           onSeatPositionsChange={setSeatPositions}
           onDiceTap={handleRollButtonClick}
-          soundEnabled={!muted}
         />
       </div>
       <div className="absolute inset-0 pointer-events-none">
         <SeatedGameMenu open={showConfig} title="Table Setup" onClose={() => setShowConfig(false)}
         onOpen={() => {
-          setShowWeaponSwapMenu(false);
           setShowConfig(true);
         }}>
               <div className="mt-4 flex-1 space-y-3 touch-pan-y overscroll-contain">
@@ -3435,8 +3285,6 @@ export default function SnakeAndLadder() {
         <SeatedGameActions overhead={cameraViewMode === '2d'}
           onCamera={() => setCameraViewMode(mode => mode === '3d' ? '2d' : '3d')}
           onGift={() => setShowGift(true)}
-          onWeapon={watchOnly || gameOver ? undefined : () => setShowWeaponSwapMenu(open => !open)}
-          weaponOpen={showWeaponSwapMenu}
         />
         <SeatedGameAvatars
           players={players.map((player, index) => {
@@ -3453,46 +3301,6 @@ export default function SnakeAndLadder() {
       </div>
 
       <div className="relative z-10 flex flex-col justify-end items-center w-full h-full p-4 pb-32 space-y-4 pointer-events-none">
-        {showWeaponSwapMenu ? (
-          <div
-            className="pointer-events-auto absolute z-30 right-3 rounded-2xl border border-white/15 bg-slate-900/95 p-2 shadow-2xl backdrop-blur-md"
-            style={{
-              bottom: 'calc(env(safe-area-inset-bottom, 0px) + 10.75rem)',
-              maxWidth: '18rem',
-              width: 'min(72vw, 18rem)'
-            }}
-          >
-            <div className="px-2 pb-2 text-[10px] font-bold uppercase tracking-[0.16em] text-yellow-200/90">
-              Weapon Swap
-            </div>
-            <div className="max-h-64 space-y-1 overflow-y-auto pr-1">
-              {ownedCaptureWeapons.map((weapon) => {
-                const active = resolvedAppearance?.captureWeapon?.id === weapon.id;
-                return (
-                  <button
-                    key={`swap-${weapon.id}`}
-                    type="button"
-                    onClick={() => {
-                      const idx = CAPTURE_WEAPON_OPTIONS.findIndex((option) => option.id === weapon.id);
-                      if (idx >= 0) {
-                        setAppearance((prev) => normalizeAppearance({ ...prev, captureWeapon: idx }));
-                      }
-                      setShowWeaponSwapMenu(false);
-                    }}
-                    className={`flex w-full items-center gap-2 rounded-xl border px-2 py-2 text-left text-[11px] font-semibold ${
-                      active
-                        ? 'border-yellow-300/70 bg-yellow-400/90 text-slate-950'
-                        : 'border-white/15 bg-white/5 text-slate-100 hover:bg-white/10'
-                    }`}
-                  >
-                    <img src={weapon.thumbnail} alt={weapon.label} className="h-8 w-8 rounded-md border border-white/20 object-cover" />
-                    <span className="truncate">{weapon.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ) : null}
       <div className="pointer-events-auto">
         <PlayerPopup
           open={!!playerPopup}

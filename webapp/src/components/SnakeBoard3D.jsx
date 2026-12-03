@@ -15,7 +15,6 @@ import { HUMAN_CHARACTER_OPTIONS } from '../config/ludoBattleOptions.js';
 import { createRestoredSeatedHumanActor, loadSeatedHumanTemplate } from '../pages/Games/shared/seatedHumanActors.js';
 import { parkSnakeWeapons, snakeParkingBounds } from '../utils/snakeWeaponParking';
 import { prepareSnakeFirearm, snakeWeaponProfile } from '../utils/snakeWeaponGrip';
-import { createSnakeFirearmAnimation } from '../utils/snakeFirearmAnimation';
 import { FIREARM_CAPTURE_ANIMATION_IDS } from '../utils/ludoFirearmPresentation';
 import { createSnakeCameraDirector } from '../utils/snakeCameraDirector';
 import { createSnakeDiceVisibility } from '../utils/snakeDiceVisibility';
@@ -50,8 +49,6 @@ import {
   DEFAULT_TABLE_CUSTOMIZATION
 } from '../utils/tableCustomizationOptions.js';
 import { applyRendererSRGB, applySRGBColorSpace } from '../utils/colorSpace.js';
-import { getGameVolume } from '../utils/sound.js';
-import { playLudoCaptureWeaponSfx } from '../utils/ludoSfx.js';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const clamp01 = (v) => clamp(v, 0, 1);
 const smootherstep01 = (v) => {
@@ -3650,7 +3647,6 @@ function updateTokens(
   indexToPosition,
   serpentineIndexToXZ,
   {
-    burning = [],
     rollingIndex = null,
     currentTurn = null,
     baseLevelTop = 0,
@@ -3870,10 +3866,7 @@ function updateTokens(
 
     let emissiveHex = 0x000000;
     let emissiveIntensity = 0.2;
-    if (burning.includes(index)) {
-      emissiveHex = 0x7f1d1d;
-      emissiveIntensity = 0.65;
-    } else if (index === rollingIndex) {
+    if (index === rollingIndex) {
       emissiveHex = 0x0ea5e9;
       emissiveIntensity = 0.45;
     } else if (index === currentTurn) {
@@ -5090,12 +5083,9 @@ export default function SnakeBoard3D({
   tokenType,
   rollingIndex,
   currentTurn,
-  burning = [],
   slide,
   onSlideComplete,
   diceEvent,
-  captureEvent,
-  onCaptureAnimationComplete,
   onSeatPositionsChange,
   onDiceAnchorChange,
   appearance = {},
@@ -5105,8 +5095,7 @@ export default function SnakeBoard3D({
   camera2dTilt = 0.2,
   cameraResetKey = 0,
   onCameraTiltChange,
-  onDiceTap,
-  soundEnabled = true
+  onDiceTap
 }) {
   const [graphicsError, setGraphicsError] = useState(null);
   const [graphicsRevision, setGraphicsRevision] = useState(0);
@@ -5131,14 +5120,11 @@ export default function SnakeBoard3D({
   const fixedSeatCameraPositionRef = useRef(null);
   const headLookRef = useRef({ yaw: 0, pitch: 0 });
   const manualCameraActiveRef = useRef(false);
-  const soundEnabledRef = useRef(soundEnabled);
-  soundEnabledRef.current = soundEnabled;
   const currentTurnRef = useRef(currentTurn);
   const diceEventRef = useRef(diceEvent);
   const frameClockRef = useRef(createSnakeFrameClock());
   const frameRateRef = useRef(Math.max(30, frameRate || 90));
   const cameraViewModeRef = useRef(cameraViewMode);
-  const captureFxIdRef = useRef(null);
   const [tokenPrototypeVersion, setTokenPrototypeVersion] = useState(0);
   const fallbackAppearanceKey = useMemo(() => JSON.stringify(appearance ?? {}), [appearance]);
   const keyForEffect = `${appearanceKey ?? fallbackAppearanceKey}:${graphicsRevision}`;
@@ -5240,7 +5226,6 @@ export default function SnakeBoard3D({
     renderer.domElement.style.touchAction = 'none';
     mount.appendChild(renderer.domElement);
     rendererRef.current = renderer;
-    void primeCaptureVehicleTextureSets(renderer).catch(() => {});
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#030712');
 
@@ -5260,7 +5245,6 @@ export default function SnakeBoard3D({
     });
 
     diceStateRef.current = { currentId: null, initialized: false };
-    captureFxIdRef.current = null;
     const arena = buildArena(
       scene,
       renderer,
@@ -5278,36 +5262,17 @@ export default function SnakeBoard3D({
       arena.updateCameraTarget,
       appearanceMemo
     );
-    const weaponDisplayGroup = new THREE.Group();
-    weaponDisplayGroup.name = 'seatWeaponDisplayGroup';
-    weaponDisplayGroup.userData.byPlayer = new Map();
-    arena.boardGroup.add(weaponDisplayGroup);
     boardRef.current = {
       ...board,
       scene,
       boardLookTarget: arena.boardLookTarget,
       controls: arena.controls,
       seatAnchors: arena.seatAnchors ?? [],
-      weaponAnchors: arena.weaponAnchors ?? [],
       seatedActors: arena.seatedActors,
       getSeatHuman: index => arena.seatedActors.get(index)?.interaction,
       startCameraState: arena.startCameraState ?? null,
-      get tableInfo() { return arena.tableInfo ?? null; },
-      weaponDisplayGroup
+      get tableInfo() { return arena.tableInfo ?? null; }
     };
-    arena.boardGroup.userData.onTableChanged = () => updateSeatWeaponDisplays(boardRef.current, playersRef.current);
-    const captureVehicles = {
-      fighter: createCaptureVehicleRig('fighter'),
-      helicopter: createCaptureVehicleRig('helicopter'),
-      drone: createCaptureVehicleRig('drone'),
-      ukrainianDrone: createCaptureVehicleRig('ukrainianDrone'),
-      supportTruck: createCaptureVehicleRig('supportTruck'),
-      javelin: createCaptureVehicleRig('javelin')
-    };
-    const captureExplosion = createCaptureExplosionRig();
-    Object.values(captureVehicles).forEach((vehicle) => scene.add(vehicle.root));
-    scene.add(captureExplosion.root);
-    boardRef.current.captureFx = { vehicles: captureVehicles, explosion: captureExplosion };
     fixedSeatCameraPositionRef.current = arena.startCameraState?.position?.clone?.() ?? null;
     boardRef.current.cameraHomeTarget = arena.boardLookTarget.clone();
     boardRef.current.cameraDirector = createSnakeCameraDirector(cameraRef.current, arena.controls.target);
@@ -5568,20 +5533,6 @@ export default function SnakeBoard3D({
         }
       }
       const board = boardRef.current;
-      if (board?.weaponDisplayGroup) {
-        board.weaponDisplayGroup.children.forEach((holder) => {
-          const rigRoot = holder?.children?.[0];
-          if (!rigRoot) return;
-          spinCaptureRotors(
-            {
-              rotorNodes: rigRoot.userData?.rotorNodes || [],
-              topRotor: rigRoot.userData?.topRotor || null,
-              tailRotor: rigRoot.userData?.tailRotor || null
-            },
-            deltaSeconds
-          );
-        });
-      }
       let hasDiceCenter = false;
       if (board?.diceSet?.length) {
         DICE_CENTER_VECTOR.set(0, 0, 0);
@@ -5875,7 +5826,6 @@ export default function SnakeBoard3D({
     if (!boardRef.current) return;
     const board = boardRef.current;
     updateTokens(board.boardTokensGroup, board.reserveTokensGroup, players, board.indexToPosition, board.serpentineIndexToXZ, {
-      burning,
       rollingIndex,
       currentTurn,
       baseLevelTop: board.baseLevelTop,
@@ -5887,11 +5837,9 @@ export default function SnakeBoard3D({
       boardRoot: board.root,
       tableInfo: board.tableInfo
     });
-    updateSeatWeaponDisplays(board, players);
 
   }, [
     players,
-    burning,
     rollingIndex,
     currentTurn,
     tokenType,
@@ -6103,7 +6051,7 @@ export default function SnakeBoard3D({
           values: diceEvent.values || [],
           rollId: diceEvent.id,
           actor: board.seatedActors.get(seatIndex),
-          visibility: createSnakeDiceVisibility(cameraRef.current, active, [board.weaponDisplayGroup].filter(Boolean))
+          visibility: createSnakeDiceVisibility(cameraRef.current, active, [])
         });
         if (rollAnimation) animationsRef.current.push(rollAnimation);
       }
@@ -6153,394 +6101,6 @@ export default function SnakeBoard3D({
       };
     }
   }, [diceEvent, keyForEffect, activePlayerCount, currentTurn, players]);
-
-  useEffect(() => {
-    if (!captureEvent || !boardRef.current) return;
-    if (captureFxIdRef.current === captureEvent.id) return;
-    captureFxIdRef.current = captureEvent.id;
-    const board = boardRef.current;
-    const sfxWeaponId = resolveSnakeCaptureWeaponSfxId(captureEvent.weaponType || 'missileJavelin');
-    const playCaptureSfx = (stage, multiplier = 1) => {
-      playLudoCaptureWeaponSfx(sfxWeaponId, stage, {
-        volume: getGameVolume() * multiplier,
-        muted: !soundEnabledRef.current
-      });
-    };
-    const completeCaptureAnimation = (hold = 450) => {
-      board.cameraDirector?.finish(`capture:${captureEvent.id}`, performance.now(), hold);
-      playCaptureSfx('loopStop');
-      onCaptureAnimationComplete?.(captureEvent.id);
-    };
-    const firearmId = resolveSnakeFirearmAnimationId(captureEvent.weaponType);
-    if (firearmId) {
-      const tokens = [...board.boardTokensGroup.children, ...board.reserveTokensGroup.children];
-      const attacker = tokens.find(token => token.userData?.playerIndex === captureEvent.attackerIndex);
-      if (!attacker) { completeCaptureAnimation(); return; }
-      const victims = tokens.filter(token => captureEvent.victimIndices?.includes(token.userData?.playerIndex));
-      const parkedWeapon = findCaptureSeatWeapon(board, captureEvent.attackerIndex, players);
-      const origin = (parkedWeapon || attacker).getWorldPosition(new THREE.Vector3());
-      const destination = board.boardTokensGroup.localToWorld(
-        (board.indexToPosition.get(captureEvent.targetCell) || board.serpentineIndexToXZ(captureEvent.targetCell)).clone()
-      );
-      const impact = destination.clone().add(new THREE.Vector3(0, TOKEN_HEIGHT * BOARD_SCALE * 0.6, 0));
-      const start = attacker.getWorldPosition(new THREE.Vector3());
-      const startedAt = performance.now();
-      const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      const motion = createSnakeFirearmAnimation({
-        scene: board.scene, weaponId: firearmId,
-        parkedWeapon, origin, target: impact, victims, startedAt, reducedMotion,
-        human: board.getSeatHuman(players[captureEvent.attackerIndex]?.seatIndex ?? captureEvent.attackerIndex),
-        onShot: () => playCaptureSfx('shot'), onImpact: () => playCaptureSfx('impact')
-      });
-      attacker.userData.isSliding = true;
-      const shotId = `capture:${captureEvent.id}`;
-      board.startCameraShot?.({ id: shotId, priority: 3, points: () => [motion.focus], cameraPose: motion.cameraPose, overview: motion.overview });
-      let completed = false;
-      const dispose = () => { motion.dispose(); attacker.userData.isSliding = false; };
-      animationsRef.current.push({
-        type: 'firearmCapture', dispose,
-        update: (now) => {
-          if (completed) return true;
-          if (!motion.update(now)) return false;
-          const advance = Math.min(1, (now - startedAt - motion.duration) / CAPTURE_TOKEN_ADVANCE_MS);
-          const position = start.clone().lerp(destination, easeInOut(advance));
-          if (!reducedMotion) position.y += Math.sin(advance * Math.PI) * TOKEN_HEIGHT * 1.2;
-          attacker.position.copy(attacker.parent.worldToLocal(position.clone()));
-          motion.focus.copy(position);
-          if (advance < 1) return false;
-          completed = true; dispose(); completeCaptureAnimation(0); return true;
-        }
-      });
-      return;
-    }
-    const vehicleKind = normalizeSnakeCaptureWeaponKind(captureEvent.weaponType || 'fighter');
-    const vehicleMap = board.captureFx?.vehicles || {};
-    const primaryVehicle = vehicleMap[vehicleKind] || vehicleMap.fighter || Object.values(vehicleMap)[0];
-    const missileProjectile = vehicleMap.javelin || vehicleMap.fighter || Object.values(vehicleMap)[0];
-    const explosion = board.captureFx?.explosion;
-    if (!primaryVehicle || !missileProjectile || !explosion) {
-      completeCaptureAnimation();
-      return;
-    }
-    const attacker =
-      board.boardTokensGroup?.children?.find((child) => child.userData?.playerIndex === captureEvent.attackerIndex) ||
-      board.reserveTokensGroup?.children?.find((child) => child.userData?.playerIndex === captureEvent.attackerIndex);
-    if (!attacker) {
-      completeCaptureAnimation();
-      return;
-    }
-    const startPos = attacker.getWorldPosition(new THREE.Vector3());
-    const targetPos = board.boardTokensGroup.localToWorld(
-      (board.indexToPosition.get(captureEvent.targetCell) || board.serpentineIndexToXZ(captureEvent.targetCell)).clone()
-    );
-    const parkedHolder =
-      findCaptureSeatWeapon(board, captureEvent.attackerIndex, players);
-    const parkedPos = parkedHolder ? parkedHolder.getWorldPosition(new THREE.Vector3()) : null;
-    const launchOrigin = parkedPos || startPos;
-    const launch = launchOrigin.clone().add(new THREE.Vector3(0, TOKEN_HEIGHT * 1.6, 0));
-    const captureTuning =
-      LUDO_CAPTURE_ATTACK_TUNING_BY_WEAPON[vehicleKind] || LUDO_CAPTURE_ATTACK_TUNING_BY_WEAPON.javelin;
-    const centerStage = launch
-      .clone()
-      .lerp(board.boardLookTarget, captureTuning.inward)
-      .setY(launch.y + CAPTURE_CENTER_STAGE_LIFT * captureTuning.height);
-    const impact = targetPos.clone().add(new THREE.Vector3(0, TOKEN_HEIGHT * 1.2, 0));
-    const impactTop = impact.clone().add(new THREE.Vector3(0, CAPTURE_VERTICAL_STRIKE_LIFT, 0));
-    const parkedTop = launch.clone().add(new THREE.Vector3(0, TOKEN_HEIGHT * 0.4, 0));
-    const attackerHolder =
-      findCaptureSeatWeapon(board, captureEvent.attackerIndex, players);
-    if (attackerHolder) attackerHolder.visible = false;
-
-    attacker.position.copy(attacker.parent.worldToLocal(startPos.clone()));
-    attacker.userData.isSliding = true;
-    Object.values(vehicleMap).forEach((vehicle) => {
-      if (vehicle?.root) vehicle.root.visible = false;
-    });
-    primaryVehicle.root.visible = true;
-    missileProjectile.root.visible = false;
-    explosion.root.visible = false;
-    const bbox = new THREE.Box3().setFromObject(attacker);
-    const tokenHeight = Math.max(TOKEN_HEIGHT * 5, bbox.max.y - bbox.min.y);
-    const isUkrainianDroneAircraft = vehicleKind === 'ukrainianDrone';
-    if (isUkrainianDroneAircraft) {
-      primaryVehicle.root.scale.setScalar(tokenHeight * 0.82);
-    } else {
-      primaryVehicle.root.scale.set(tokenHeight, tokenHeight * 0.38, tokenHeight * 0.38);
-    }
-    missileProjectile.root.scale.set(
-      isUkrainianDroneAircraft ? tokenHeight * 0.42 : tokenHeight * 0.85,
-      isUkrainianDroneAircraft ? tokenHeight * 0.12 : tokenHeight * 0.22,
-      isUkrainianDroneAircraft ? tokenHeight * 0.12 : tokenHeight * 0.22
-    );
-    missileProjectile.trail?.forEach((puff) => {
-      puff.visible = !isUkrainianDroneAircraft;
-    });
-    playCaptureSfx('loopStart');
-    playCaptureSfx('launch');
-
-    const startTime = performance.now();
-    const stageFlightDuration = CAPTURE_MISSILE_FLIGHT_MS / Math.max(0.58, captureTuning.speed || 1);
-    const impactDuration = CAPTURE_EXPLOSION_MS;
-    const advanceDuration = CAPTURE_TOKEN_ADVANCE_MS;
-    const isDroneLikeAircraft = vehicleKind === 'drone' || isUkrainianDroneAircraft || vehicleKind === 'fighter' || vehicleKind === 'helicopter';
-    const isReturningAircraft = vehicleKind === 'fighter' || vehicleKind === 'helicopter' || isUkrainianDroneAircraft;
-    const volleyCount = vehicleKind === 'supportTruck' ? 1 : (isReturningAircraft ? 1 : CAPTURE_MULTI_SHOT_COUNT);
-    const perMissileFlight = CAPTURE_MISSILE_FLIGHT_MS;
-    const perMissileGap = 120;
-    const volleyDuration = volleyCount * perMissileFlight + Math.max(0, volleyCount - 1) * perMissileGap;
-    const droneAttackDuration = Math.round(CAPTURE_MISSILE_FLIGHT_MS * 1.45);
-    const droneLaunchProgress = 0.68;
-    const aircraftLaunchDuration = Math.round(droneAttackDuration * droneLaunchProgress);
-    const returnDuration = CAPTURE_RETURN_MS;
-    let aircraftMissileLaunchStartedAt = null;
-    let aircraftMissileLaunchFrom = null;
-    let impactSfxPlayed = false;
-    const playImpactSfxOnce = () => {
-      if (impactSfxPlayed) return;
-      impactSfxPlayed = true;
-      playCaptureSfx('impact');
-    };
-    const captureFocus = launch.clone();
-    const advanceFocus = new THREE.Vector3();
-    board.startCameraShot?.({
-      id: `capture:${captureEvent.id}`, priority: 3,
-      points: () => [captureFocus, impact, attacker.getWorldPosition(advanceFocus)],
-      overview: () => [launch, centerStage, impactTop, impact, targetPos,
-        centerStage.clone().add(new THREE.Vector3(0, TOKEN_HEIGHT * 4 * captureTuning.height, 0))]
-    });
-    const carrierPathAt = (uRaw) => {
-      const u = clamp01(uRaw);
-      const carrierControl = launch.clone().lerp(centerStage, 0.5);
-      carrierControl.y += (vehicleKind === 'helicopter' ? TOKEN_HEIGHT * 3.6 : TOKEN_HEIGHT * 2.7) * captureTuning.height;
-      return quadraticBezier(launch, carrierControl, centerStage, u);
-    };
-    const droneStrikePathAt = (uRaw) => {
-      const u = clamp01(uRaw);
-      if (u <= 0.68) {
-        const local = clamp01(u / 0.68);
-        const strikeControl = centerStage.clone().lerp(impactTop, 0.55).add(new THREE.Vector3(0, TOKEN_HEIGHT * 1.4 * captureTuning.height, 0));
-        return quadraticBezier(centerStage, strikeControl, impactTop, local);
-      }
-      const local = clamp01((u - 0.68) / 0.32);
-      return impactTop.clone().lerp(impact, easeInOut(local));
-    };
-    const missilePathAt = (uRaw, fromPos) => {
-      const u = clamp01(uRaw);
-      if (u <= 0.55) {
-        const local = clamp01(u / 0.55);
-        const control = fromPos.clone().lerp(centerStage, 0.5).add(new THREE.Vector3(0, TOKEN_HEIGHT * 1.2 * captureTuning.height, 0));
-        return quadraticBezier(fromPos, control, centerStage, local);
-      }
-      if (u <= 0.82) {
-        const local = clamp01((u - 0.55) / 0.27);
-        const control = centerStage.clone().lerp(impactTop, 0.5).add(new THREE.Vector3(0, TOKEN_HEIGHT * 1.6 * captureTuning.height, 0));
-        return quadraticBezier(centerStage, control, impactTop, local);
-      }
-      const local = clamp01((u - 0.82) / 0.18);
-      return impactTop.clone().lerp(impact, easeInOut(local));
-    };
-    const returnPathAt = (uRaw) => {
-      const u = clamp01(uRaw);
-      const control = centerStage.clone().lerp(parkedTop, 0.5).add(new THREE.Vector3(0, TOKEN_HEIGHT * 1.2, 0));
-      return quadraticBezier(centerStage, control, parkedTop, u);
-    };
-
-    animationsRef.current.push({
-      update: (now) => {
-        const elapsed = now - startTime;
-        const setCameraTrack = (focus) => {
-          if (focus) captureFocus.copy(focus);
-        };
-
-        if (elapsed <= stageFlightDuration) {
-          const rawU = easeInOut(clamp01(elapsed / stageFlightDuration));
-          const u = remapTakeoffLandingProgress(rawU, captureTuning.takeoff, captureTuning.landing);
-          const nextU = clamp01(u + 0.03);
-          const pos = carrierPathAt(u);
-          const next = carrierPathAt(nextU);
-          const dir = next.clone().sub(pos).normalize();
-          primaryVehicle.root.visible = vehicleKind !== 'supportTruck';
-          primaryVehicle.root.position.copy(pos);
-          primaryVehicle.root.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir);
-          spinCaptureRotors(primaryVehicle, 1 / 60);
-          primaryVehicle.trail.forEach((puff, i) => {
-            puff.position.set(-0.38 - i * 0.12, Math.sin(now * 0.01 * 8 + i) * 0.015, 0);
-            const s = 0.8 + i * 0.16 + ((now * 0.0018 + i * 0.2) % 1) * 0.5;
-            puff.scale.setScalar(s);
-            puff.material.opacity = 0.24 - i * 0.035;
-          });
-          setCameraTrack(primaryVehicle.root.position);
-          updateCaptureExplosionRig(explosion, -1);
-          return false;
-        }
-        const attackElapsed = elapsed - stageFlightDuration;
-        if (vehicleKind === 'drone' && attackElapsed <= droneAttackDuration) {
-          const rawU = easeInOut(clamp01(attackElapsed / droneAttackDuration));
-          const u = remapTakeoffLandingProgress(rawU, captureTuning.takeoff, captureTuning.landing);
-          const nextU = clamp01(u + 0.02);
-          const pos = droneStrikePathAt(u);
-          const next = droneStrikePathAt(nextU);
-          const dir = next.clone().sub(pos).normalize();
-          primaryVehicle.root.visible = true;
-          primaryVehicle.root.position.copy(pos);
-          primaryVehicle.root.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir);
-          spinCaptureRotors(primaryVehicle, 1 / 60);
-          setCameraTrack(primaryVehicle.root.position);
-          updateCaptureExplosionRig(explosion, -1);
-          return false;
-        }
-        if (isReturningAircraft && attackElapsed <= aircraftLaunchDuration) {
-          const rawU = easeInOut(clamp01(attackElapsed / aircraftLaunchDuration));
-          const u = remapTakeoffLandingProgress(rawU, captureTuning.takeoff, captureTuning.landing) * droneLaunchProgress;
-          const nextU = clamp01(u + 0.02);
-          const pos = droneStrikePathAt(u);
-          const next = droneStrikePathAt(nextU);
-          const dir = next.clone().sub(pos).normalize();
-          primaryVehicle.root.visible = true;
-          primaryVehicle.root.position.copy(pos);
-          primaryVehicle.root.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir);
-          spinCaptureRotors(primaryVehicle, 1 / 60);
-          if (!aircraftMissileLaunchFrom || attackElapsed >= aircraftLaunchDuration - 20) {
-            aircraftMissileLaunchFrom = pos.clone();
-          }
-          setCameraTrack(primaryVehicle.root.position);
-          updateCaptureExplosionRig(explosion, -1);
-          return false;
-        }
-        if (isReturningAircraft && aircraftMissileLaunchStartedAt == null) {
-          aircraftMissileLaunchStartedAt = attackElapsed;
-          aircraftMissileLaunchFrom ||= droneStrikePathAt(droneLaunchProgress);
-        }
-        if (isReturningAircraft && aircraftMissileLaunchStartedAt != null) {
-          const missileElapsed = attackElapsed - aircraftMissileLaunchStartedAt;
-          if (missileElapsed <= perMissileFlight) {
-            const rawU = easeInOut(clamp01(missileElapsed / perMissileFlight));
-            const u = remapTakeoffLandingProgress(rawU, captureTuning.takeoff, captureTuning.landing);
-            const from = aircraftMissileLaunchFrom || centerStage;
-            const ukrainianDropTop = new THREE.Vector3(impact.x, Math.max(from.y - TOKEN_HEIGHT * 0.4, impact.y + CAPTURE_VERTICAL_STRIKE_LIFT * 0.68), impact.z);
-            const pos = isUkrainianDroneAircraft
-              ? ukrainianDropTop.clone().lerp(impact, easeInOut(u))
-              : missilePathAt(u, from);
-            const next = isUkrainianDroneAircraft
-              ? ukrainianDropTop.clone().lerp(impact, easeInOut(clamp01(u + 0.02)))
-              : missilePathAt(clamp01(u + 0.02), from);
-            const dir = next.clone().sub(pos).normalize();
-            missileProjectile.root.visible = true;
-            missileProjectile.root.position.copy(pos);
-            missileProjectile.root.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir);
-          } else {
-            missileProjectile.root.visible = false;
-          }
-          const returnElapsed = attackElapsed - aircraftMissileLaunchStartedAt;
-          if (returnElapsed <= returnDuration) {
-            const returnT = easeInOut(clamp01(returnElapsed / returnDuration));
-            const pos = returnPathAt(returnT);
-            primaryVehicle.root.visible = true;
-            primaryVehicle.root.position.copy(pos);
-            setCameraTrack(missileProjectile.root.visible ? missileProjectile.root.position : pos);
-            updateCaptureExplosionRig(explosion, -1);
-            return false;
-          }
-          primaryVehicle.root.visible = false;
-          const impactElapsed = Math.max(0, missileElapsed - perMissileFlight);
-          if (impactElapsed <= impactDuration) {
-            playImpactSfxOnce();
-            explosion.root.position.copy(impact);
-            updateCaptureExplosionRig(explosion, impactElapsed / 1000);
-            setCameraTrack(impact);
-            return false;
-          }
-          updateCaptureExplosionRig(explosion, -1);
-          const advanceElapsed = impactElapsed - impactDuration;
-          const t = clamp01(advanceElapsed / advanceDuration);
-          const lift = TOKEN_HEIGHT * 1.2;
-          const arc = Math.sin(t * Math.PI) * lift;
-          const nextPos = startPos.clone().lerp(targetPos, easeInOut(t));
-          nextPos.y += arc;
-          attacker.position.copy(attacker.parent.worldToLocal(nextPos.clone()));
-          setCameraTrack(nextPos);
-          if (t >= 1) {
-            attacker.userData.isSliding = false;
-            attacker.position.copy(attacker.parent.worldToLocal(targetPos.clone()));
-            primaryVehicle.root.visible = false;
-            missileProjectile.root.visible = false;
-            if (attackerHolder) attackerHolder.visible = true;
-            completeCaptureAnimation();
-            return true;
-          }
-          return false;
-        }
-        if (attackElapsed <= volleyDuration && !isDroneLikeAircraft) {
-          const cycleDuration = perMissileFlight + perMissileGap;
-          const cycleIndex = Math.min(volleyCount - 1, Math.floor(attackElapsed / cycleDuration));
-          const cycleElapsed = attackElapsed - cycleIndex * cycleDuration;
-          const missileActive = cycleElapsed <= perMissileFlight;
-          if (vehicleKind === 'supportTruck') {
-            primaryVehicle.root.visible = false;
-          } else {
-            primaryVehicle.root.visible = true;
-            primaryVehicle.root.position.copy(centerStage);
-            spinCaptureRotors(primaryVehicle, 1 / 60);
-          }
-          if (missileActive) {
-            const rawU = easeInOut(clamp01(cycleElapsed / perMissileFlight));
-            const u = remapTakeoffLandingProgress(rawU, captureTuning.takeoff, captureTuning.landing);
-            const from = vehicleKind === 'supportTruck' ? parkedTop : centerStage;
-            const pos = missilePathAt(u, from);
-            const next = missilePathAt(clamp01(u + 0.02), from);
-            const dir = next.clone().sub(pos).normalize();
-            missileProjectile.root.visible = true;
-            missileProjectile.root.position.copy(pos);
-            missileProjectile.root.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir);
-            setCameraTrack(missileProjectile.root.position);
-          } else {
-            missileProjectile.root.visible = false;
-            setCameraTrack(vehicleKind === 'supportTruck' ? parkedTop : centerStage);
-          }
-          updateCaptureExplosionRig(explosion, -1);
-          return false;
-        }
-        missileProjectile.root.visible = false;
-        const impactElapsed = attackElapsed - (vehicleKind === 'drone' ? droneAttackDuration : volleyDuration);
-        if (impactElapsed <= impactDuration) {
-          playImpactSfxOnce();
-          explosion.root.position.copy(impact);
-          updateCaptureExplosionRig(explosion, impactElapsed / 1000);
-          setCameraTrack(impact);
-          return false;
-        }
-        updateCaptureExplosionRig(explosion, -1);
-        const advanceElapsed = impactElapsed - impactDuration;
-        const returnElapsed = Math.max(0, advanceElapsed - advanceDuration);
-        if (returnElapsed <= returnDuration && vehicleKind !== 'supportTruck') {
-          const returnT = easeInOut(clamp01(returnElapsed / returnDuration));
-          const pos = returnPathAt(returnT);
-          primaryVehicle.root.visible = true;
-          primaryVehicle.root.position.copy(pos);
-          setCameraTrack(pos);
-        } else {
-          primaryVehicle.root.visible = false;
-        }
-        const t = clamp01(advanceElapsed / advanceDuration);
-        const lift = TOKEN_HEIGHT * 1.2;
-        const arc = Math.sin(t * Math.PI) * lift;
-        const nextPos = startPos.clone().lerp(targetPos, easeInOut(t));
-        nextPos.y += arc;
-        attacker.position.copy(attacker.parent.worldToLocal(nextPos.clone()));
-        setCameraTrack(nextPos);
-        if (t >= 1) {
-          attacker.userData.isSliding = false;
-          attacker.position.copy(attacker.parent.worldToLocal(targetPos.clone()));
-          primaryVehicle.root.visible = false;
-          missileProjectile.root.visible = false;
-          if (attackerHolder) attackerHolder.visible = true;
-          completeCaptureAnimation();
-          return true;
-        }
-        return false;
-      }
-    });
-  }, [captureEvent, onCaptureAnimationComplete, soundEnabled, keyForEffect, activePlayerCount]);
 
   useEffect(() => {
     const handle = () => fitRef.current();
