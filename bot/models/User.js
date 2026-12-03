@@ -166,6 +166,21 @@ const userSchema = new mongoose.Schema({
     default: undefined
   },
 
+  // Synthetic-session paid reserve and replay receipts, not the local game save.
+  tiranaAmmoReserve: { type: Number, min: 0, max: 240, default: undefined },
+  tiranaAmmoReceipts: {
+    type: [new mongoose.Schema({
+      requestId: { type: String, required: true },
+      action: { type: String, enum: ['purchase','consume'], required: true },
+      sku: String,
+      delta: { type: Number, required: true },
+      date: { type: Date, required: true },
+      transactionId: String,
+      charge: Number
+    }, { _id: false })],
+    default: undefined
+  },
+
   // Historical purchases from the retired game remain stored with the account.
   tiranaStreetsInventory: { type: Object, default: undefined },
 
