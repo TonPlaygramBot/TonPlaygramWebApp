@@ -466,11 +466,13 @@ test('runPoolRoyaleOnlineFlow restores the same seat after a mobile reconnect', 
   assert.equal(mockSocket.registerRequests.length, 2);
   assert.equal(mockSocket.seatRequests.length, 2);
   assert.equal(mockSocket.seatRequests[1].payload.tableId, 'tbl-mobile');
+  assert.equal(mockSocket.seatRequests[1].payload.poolSeatRecovery, true);
   assert.equal(addCalls.length, 1, 'reconnect must not debit the stake twice');
 
   mockSocket.seatRequests[1].cb({
     success: true,
     tableId: 'tbl-mobile',
+    started: false,
     players: [{ id: 'acct-mobile' }, { id: 'acct-opponent' }],
     ready: ['acct-mobile', 'acct-opponent']
   });
@@ -782,7 +784,7 @@ test('Pool quick match waits past the server rate limit and both players enter o
   assert.deepEqual(debits.map((call) => call[1]), [-100, -100]);
 });
 
-test('Pool seat retry expires if the second acknowledgement is lost', async () => {
+test('Pool keeps the stake pending if the second seat acknowledgement is lost', async () => {
   const client = new MockSocket();
   const refs = createRefs();
   const state = createState();
@@ -806,8 +808,67 @@ test('Pool seat retry expires if the second acknowledgement is lost', async () =
   client.seatRequests[0].cb({ success: false, error: 'rate_limited' });
   await delay(800);
   assert.equal(client.seatRequests.length, 2);
-  assert.equal(state.snapshot.matching, false);
-  assert.match(state.snapshot.matchingError, /Timed out/);
-  assert.deepEqual(amounts, [-100, 100]);
+  assert.equal(state.snapshot.matching, true);
+  assert.match(state.snapshot.matchingError, /has not been refunded/);
+  assert.deepEqual(amounts, [-100]);
   assert.equal(refs.seatTimeoutRef.current, null);
+  await refs.cleanupRef.current();
+  assert.deepEqual(amounts, [-100], 'manual cleanup cannot refund an unresolved seat');
+});
+
+
+test('Pool does not refund an uncertain reconnect and replays the same started match once', async () => {
+  const client = new MockSocket();
+  const refs = createRefs();
+  const state = createState();
+  const amounts = [];
+  const starts = [];
+  const input = {
+    stake: { token: 'TPG', amount: 100 },
+    variant: 'uk',
+    mode: 'online',
+    deps: {
+      ensureAccountId: async () => 'recovery-account',
+      getAccountBalance: async () => ({ balance: 100 }),
+      getTelegramId: () => 'tg',
+      addTransaction: async (_, amount) => amounts.push(amount),
+      socket: client
+    },
+    state,
+    refs,
+    timeouts: { seat: 30, matchmaking: 60, register: 4 },
+    onGameStart: (payload) => starts.push(payload)
+  };
+  await runPoolRoyaleOnlineFlow(input);
+  client.seatRequests[0].cb({ success: true, tableId: 'pool-original', started: false });
+  client.connected = false;
+  client.emit('disconnect');
+  const emit = client.emit.bind(client);
+  client.emit = (event, payload, cb) => event === 'register'
+    ? cb({ success: false })
+    : emit(event, payload, cb);
+  client.connected = true;
+  client.emit('connect');
+  await delay(540);
+  assert.match(state.snapshot.matchingError, /has not been refunded/);
+  assert.deepEqual(amounts, [-100]);
+  assert.equal(client.seatRequests.length, 1);
+
+  client.emit = emit;
+  client.connected = false;
+  client.emit('disconnect');
+  client.connected = true;
+  client.emit('connect');
+  await delay(50);
+  assert.equal(client.seatRequests[1].payload.poolSeatRecovery, true);
+  assert.equal(client.seatRequests[1].payload.tableId, 'pool-original');
+  assert.deepEqual(amounts, [-100], 'lost recovery ACK is still not proof of cancellation');
+
+  const gameStart = { tableId: 'pool-original', players: [{ id: 'recovery-account' }, { id: 'other' }] };
+  client.seatRequests[1].cb({ success: true, tableId: 'pool-original', started: true, gameStart });
+  client.emit('gameStarted', gameStart);
+  await delay(70);
+  assert.equal(starts.length, 1);
+  assert.deepEqual(amounts, [-100]);
+  assert.equal(refs.stakeDebitRef.current, null);
 });

@@ -1259,7 +1259,8 @@ async function seatTableSocket(
   playerAvatar,
   preferredSide,
   matchMeta = {},
-  forcedTableId = null
+  forcedTableId = null,
+  { poolSeatRecovery = false } = {}
 ) {
   if (!accountId) return null;
   console.log(
@@ -1268,6 +1269,14 @@ async function seatTableSocket(
   // Remove disconnected/expired seats before choosing an open table so a
   // quick-match request always searches the current queue state.
   cleanupSeats();
+  if (poolSeatRecovery) {
+    const priorTable = forcedTableId && tableMap.get(forcedTableId);
+    if (
+      gameType !== 'poolroyale' ||
+      priorTable?.gameType !== 'poolroyale' ||
+      !priorTable.players.some(player => String(player.id) === String(accountId))
+    ) return null;
+  }
   const table = getAvailableTable(
     gameType,
     stake,
@@ -2534,6 +2543,9 @@ io.on('connection', (socket) => {
         if (!socket.connected) return;
       }
 
+      if (payload.poolSeatRecovery === true && !tableId) {
+        return cb && cb({ success: false, error: 'table_join_failed' });
+      }
       let table;
       if (tableId) {
         table = await seatTableSocket(
@@ -2546,7 +2558,8 @@ io.on('connection', (socket) => {
           avatar,
           resolvedPreferredSide,
           safeMeta,
-          tableId
+          tableId,
+          { poolSeatRecovery: payload.poolSeatRecovery === true }
         );
       } else {
         table = await seatTableSocket(
