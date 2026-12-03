@@ -37,3 +37,15 @@ test('planning is deterministic and never mutates or moves a rival',()=>{
  assert.deepEqual(planRacecraft(me,near,field,3),planRacecraft(me,near,field,3));
  assert.deepEqual(me,racer('me')); assert.deepEqual(leader,racer('leader',0,12,12));
 });
+
+test('waits alongside an overlapping rival before returning to the preferred lane',()=>{
+ const me={...racer('me',-2,0,22),aiLane:2,aiPassUntil:1};
+ const alongside=racer('alongside',.4,0,22);
+ assert.equal(planRacecraft(me,{...near,lane:2},[me,alongside],1).lane,2);
+});
+test('checks rear traffic before returning to its preferred lane',()=>{
+ const me={...racer('me',-2,0,22),aiLane:2,aiPassUntil:1};
+ const rear=racer('fastRear',.4,-8,35);
+ assert.equal(planRacecraft(me,{...near,lane:2},[me,rear],1).lane,2);
+ assert.equal(planRacecraft(me,{...near,lane:2},[me],1).lane,-.65);
+});

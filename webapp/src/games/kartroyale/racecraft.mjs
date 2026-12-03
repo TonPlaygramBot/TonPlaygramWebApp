@@ -74,6 +74,9 @@ export function planRacecraft(r,near,racers,time,defensiveSide=0){
   const inside=defensiveSide*Math.min(room-.2,1.25);
   if(laneCost(inside)<18)lane=inside;
  }
+ // The return to a preferred lane must follow the same swept path checks
+ // as a pass. Hold station alongside a rival until the path opens.
+ if(commit<=time&&Math.abs(lane-current)>.15&&laneCost(lane)>=80)lane=current;
  let speedLimit=Infinity,blocked=false,boostSafe=true;
  for(const o of traffic){
   if(o.ahead<=0||Math.min(Math.abs(o.lane-current),Math.abs(o.predictedLane-current))>=o.width)continue;
