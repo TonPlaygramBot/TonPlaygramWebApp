@@ -5,11 +5,13 @@ import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import {cityAmbience,AMBIENCE_INTERVAL,AMBIENCE_TRAFFIC_RADIUS,type AmbientWeather} from './soloCityAmbience.mjs';
 import {cityVehicleVoice, cityVehicleMix, closestAudibleResponse} from './cityVehicleAudio.mjs';
 import { streetStep } from './streetFoley.mjs';
+import {localCityCue, recordedMotorMix, uniqueCityCue} from './cityMixAudio.mjs';
 import {hasRecordedDoor, recordedVehicleTransition} from './recordedStreetAudio.mjs';
 import { pavementHeight } from './shared/streetLayout.mjs';
 export class CityAudio {
   readonly sound = new SceneSound();
   private seen = 0;
+  private lastReloadCue: number | undefined;
   private carDoor: { id: string; combustion: boolean } | null | undefined;
 
   private footstep = 0;
@@ -32,8 +34,10 @@ export class CityAudio {
     if (cue.close) this.sound.foley('door-close',undefined,.68);
     if (cue.ignition) this.sound.foley('ignition',undefined,.38);
     const mix = cityVehicleMix(car, kind, this.rain);
-    this.sound.loop('car',hz,gain,cutoff,mix.wave);
-    this.sound.loop('car-body',hz*.51,gain*mix.body,Math.min(185,cutoff),'triangle');
+    if(!this.sound.recordedMotor(kind === 'combustion' ? recordedMotorMix(car) : null)){
+      this.sound.loop('car',hz,gain,cutoff,mix.wave);
+      this.sound.loop('car-body',hz*.51,gain*mix.body,Math.min(185,cutoff),'triangle');
+    }
     this.sound.ambience('rolling',mix.rollGain,mix.rollCutoff);
   }
   city(state: State, p: Player, dt: number, cameraYaw = p.heading, grounded = true, eyeY = 0) {
@@ -73,8 +77,23 @@ export class CityAudio {
     this.sound.ambience('city', mix.cityGain, mix.cityCutoff);
     this.sound.ambience('river', mix.riverGain, mix.riverCutoff);
   }
-  street(kind: string) { if(['door','punch','kick','land','block','melee-hit','loot','objective'].includes(kind))this.sound.event(kind); }
+  street(kind: string, now: number) {
+    const action=localCityCue(kind);
+    if(action){
+      if(kind==='reload-complete'){
+        if(!uniqueCityCue(this.lastReloadCue,now))return;
+        this.lastReloadCue=now;
+      }
+      if(!this.sound.playAction(action.cue,action.level)){
+        if(kind==='reload-complete')this.sound.tone(185,.09,.09,120);
+        else this.sound.burst(.2,1300,.08,'lowpass');
+      }
+      return;
+    }
+    if(kind==='parachute-land')kind='land';
+    if(['door','punch','kick','land','block','melee-hit','loot','objective'].includes(kind))this.sound.event(kind);
+  }
   cue(success = true) { this.sound.tone(success ? 660 : 220, .25, .12, success ? 990 : 110); }
-  suspend() { this.sound.suspend(); this.footstep = 0; this.ambienceAt = -Infinity; }
+  suspend() { this.lastReloadCue=undefined; this.sound.suspend(); this.footstep = 0; this.ambienceAt = -Infinity; }
   destroy() { this.sound.dispose(); }
 }

@@ -10,17 +10,31 @@ export const LUDO_STARTING_VARIANTS = Object.freeze([
   'polyShotgun01Attack', 'polyShotgun02Attack', 'polyShotgun03Attack',
   'polySawedOff01Attack'
 ]);
+// These legacy Ludo labels are already backed by equivalent Streets props
+// and simulation entries. Keep equivalent choices in the same starter slot
+// family so alternate names do not multiply slots/ammo at setup.
+export const LUDO_STARTING_EQUIVALENTS = Object.freeze({
+  assaultRifleAttack: 'ak47VolleyAttack',
+  compactCarbineAttack: 'ak47VolleyAttack',
+  smgBurstAttack: 'uziSprayAttack',
+  sniperShotAttack: 'mosinMarksmanAttack',
+  marksmanDmrAttack: 'mosinMarksmanAttack'
+});
+const startingFamily = id => Object.hasOwn(LUDO_STARTING_EQUIVALENTS,id)
+  ? LUDO_STARTING_EQUIVALENTS[id] : id;
+export const sharesStartingWeaponFamily = (a,b) => startingFamily(a)===startingFamily(b);
 export const STARTING_WEAPON_CHOICES = Object.freeze([
-  ...UPLOADED_WEAPONS.map(w=>w.id), 'ak47VolleyAttack', 'uziSprayAttack', 'mosinMarksmanAttack', ...LUDO_STARTING_VARIANTS
+  ...UPLOADED_WEAPONS.map(w=>w.id), 'ak47VolleyAttack', 'uziSprayAttack', 'mosinMarksmanAttack', ...LUDO_STARTING_VARIANTS,
+  ...Object.keys(LUDO_STARTING_EQUIVALENTS)
 ]);
 export const DEFAULT_LOADOUT = Object.freeze(['adaptiveCombatRifleAttack','vityazAttack','makarovAttack']);
 const allowed = new Set(STARTING_WEAPON_CHOICES);
 let selected = null;
 export function validStartingLoadout(ids) {
-  return Array.isArray(ids) && ids.length===3 && new Set(ids).size===3 && ids.every(id=>allowed.has(id));
+  return Array.isArray(ids) && ids.length===3 && ids.every(id=>allowed.has(id)) && new Set(ids.map(startingFamily)).size===3;
 }
 export function selectStartingLoadout(ids) {
-  if(!validStartingLoadout(ids)) throw Error('Choose exactly three different weapons.');
+  if(!validStartingLoadout(ids)) throw Error('Choose exactly three weapons from different starting-kit families.');
   selected=Object.freeze([...ids]);
 }
 export function selectedStartingLoadout() { return selected; }

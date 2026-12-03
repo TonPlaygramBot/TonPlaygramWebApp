@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as T from 'three';
 import {humanoidBones} from './humanoidRig.mjs';
-import {calibrateHumanoidFist,poseHumanoidFist} from './humanoidHands.mjs';
+import {calibrateHumanoidFist,poseHumanoidFist,mapTuriHandAnatomy,turiFistWeight,solveHumanoidGrip,humanoidPalmPoint} from './humanoidHands.mjs';
 
 const fingers=['index','middle','ring','pinky'];
 function turiBind(){
@@ -30,10 +30,21 @@ function turiBind(){
 }
 
 for(const side of ['left','right'])test('original Turi '+side+' finger chains close into the palm on a rotated wrist',()=>{
- const {root,bones}=turiBind();
+ const {root,bones:raw}=turiBind();
+ const bones=mapTuriHandAnatomy(raw);
  const joint=n=>bones.get(side+'hand'+n);
  const point=n=>joint(n).getWorldPosition(new T.Vector3());
  const wrist=joint('');
+ assert.equal(joint(''),raw.get(side+'hand'));
+ for(let k=1;k<=4;k++){
+  assert.equal(joint('thumb'+k),raw.get(side+'handindex'+k));
+  assert.equal(joint('index'+k),raw.get(side+'handthumb'+k));
+  assert.match(joint('index'+k).name,/Thumb/);
+  assert.match(joint('thumb'+k).name,/Index/);
+ }
+ const unaffected=mapTuriHandAnatomy(bones);
+ assert.equal(unaffected.get(side+'handthumb1'),joint('thumb1'));
+ assert.equal(unaffected.get(side+'handindex1'),joint('index1'));
  for(const finger of ['thumb',...fingers]){
   for(let k=1;k<=3;k++)assert.equal(joint(finger+(k+1)).parent,joint(finger+k),finger+' joint '+k);
  }
@@ -57,4 +68,27 @@ for(const side of ['left','right'])test('original Turi '+side+' finger chains cl
   }
  }
  assert.ok(wrist.quaternion.equals(wristStart),'finger posing must not rotate the wrist');
+});
+
+test('selected unarmed idle, guard, contact and recovery use separate closure',()=>{
+ assert.equal(turiFistWeight(false,null,false),0);
+ assert.equal(turiFistWeight(false,null,true),.26);
+ assert.equal(turiFistWeight(true,null,true),.72);
+ assert.equal(turiFistWeight(false,.38,true),1);
+ assert.equal(turiFistWeight(false,1,true),.26);
+ assert.ok(turiFistWeight(false,.9,true)<.6);
+});
+
+for(const side of ['left','right'])test('Turi '+side+' palm faces its contact normal on a fictional handle',()=>{
+ const {root,bones:raw}=turiBind();
+ const bones=mapTuriHandAnatomy(raw);
+ assert.ok(calibrateHumanoidFist(bones,side));
+ const target=humanoidPalmPoint(bones,side);
+ const out=side==='left'?-1:1;
+ const desired=new T.Vector3(out,0,0);
+ assert.ok(solveHumanoidGrip(root,bones,side,target,new T.Vector3(0,1,0),desired,.9));
+ const p=s=>bones.get(side+'hand'+s).getWorldPosition(new T.Vector3());
+ const along=p('middle1').sub(p('')).normalize();
+ const normal=p('index1').sub(p('pinky1')).cross(along).normalize().multiplyScalar(out);
+ assert.ok(normal.dot(desired)>.99,'mirrored anatomical palm faces away from its contact');
 });
