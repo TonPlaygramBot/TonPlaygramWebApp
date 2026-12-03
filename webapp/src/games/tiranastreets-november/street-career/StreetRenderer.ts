@@ -4,6 +4,7 @@ import {AliDemiPitchLayer} from './AliDemiPitchLayer';
 import {WORLD} from '../shared/world.mjs';
 import {EquipmentVisuals} from './EquipmentVisuals';
 import {equipmentZoom} from '../shared/equipment.mjs';
+import {streetOpticalView} from './streetOpticalView.mjs';
 import {traceShot} from './shotCore.mjs';
 import {WEAPON_BY_ID} from '../shared/weapons.mjs';
 import {FollowCamera, type DrivingView} from './FollowCamera';
@@ -147,6 +148,8 @@ export class StreetRenderer extends CityRenderer {
       return true;
     }
     this.bodyRig.update(actor, p, sim.body, state.elapsed, dt, car, car ? this.vehicleView === 'cockpit' : this.eyeView || this.cameraInsidePlayer);
+    const sight=streetOpticalView(p,sim.body,sim.access,!!car);
+    if(sight.hideHeldProp||sim.access.parachute.open)this.bodyRig.weapon.visible=false;
     return true;
   }
   protected override presentFirstPerson(state: State, id: string, dt: number) {
@@ -241,10 +244,9 @@ export class StreetRenderer extends CityRenderer {
       this.camera.position.y + d.y,
       this.camera.position.z + d.z
     );
-    const binoculars=sim.access.binoculars&&!car&&!aircraft;
-    if(binoculars||sim.access.parachute.open)this.bodyRig.weapon.visible=false;
-    const zoom=binoculars?5:b.aim&&!b.action&&b.wall>=.8?equipmentZoom(p):1;
-    const baseFov=this.settings.fov-(b.aim&&zoom===1?17:0)+(car&&this.vehicleView!=='cockpit'?Math.min(5,Math.abs(car.speed)*.14):0);
+    const sight=streetOpticalView(p,b,sim.access,!!(car||aircraft||craft));
+    const zoom=sight.zoom;
+    const baseFov=this.settings.fov-(sight.mode==='iron'?17:0)+(car&&this.vehicleView!=='cockpit'?Math.min(5,Math.abs(car.speed)*.14):0);
     const fov=aircraft&&sim.flight.view==='pilot'?pilotView(aircraft,this.yaw,this.pitch,this.camera.aspect).fov:car&&this.vehicleView==='cockpit'?driverFov(this.camera.aspect):2*Math.atan(Math.tan(baseFov*Math.PI/360)/zoom)*180/Math.PI;
     const previousFov = this.camera.fov;
     this.camera.fov = Math.abs(fov - previousFov) < .01 ? fov : T.MathUtils.lerp(

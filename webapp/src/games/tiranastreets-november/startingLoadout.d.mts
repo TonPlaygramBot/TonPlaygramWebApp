@@ -1,3 +1,4 @@
+export const LUDO_STARTING_VARIANTS: readonly string[];
 export const STARTING_WEAPON_CHOICES:readonly string[];
 export const DEFAULT_LOADOUT:readonly string[];
 export function validStartingLoadout(ids:unknown):ids is readonly string[];

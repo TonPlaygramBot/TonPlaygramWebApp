@@ -28,6 +28,9 @@ export const WEAPON_CALIBRATIONS = Object.freeze({
   "polyShotgun02Attack.glb": {"base":[0,-1.5707963267948966,0],"forward":[0,0,1],"up":[0,1,0]},
   "polyShotgun03Attack.glb": {"base":[0,-1.5707963267948966,0],"forward":[0,0,1],"up":[0,1,0]},
   "polySmg01Attack.glb": {"base":[0,-1.5707963267948966,0],"forward":[0,0,1],"up":[0,1,0]},
+  /* Axes of the original local Quaternius game meshes, not world coordinates. */
+  "q-pistol.glb": {"base":[0,0,0],"forward":[1,0,0],"up":[0,1,0]},
+  "q-shotgun.glb": {"base":[0,0,0],"forward":[0,0,-1],"up":[0,1,0]},
   "q-rifle.glb": {"base":[0,0,0],"forward":[0,0,-1],"up":[0,1,0]},
   "q-smg.glb": {"base":[0,0,0],"forward":[0,0,-1],"up":[0,1,0]},
   "launcher.glb": {"base":[0,0,0],"forward":[0,0,-1],"up":[0,1,0]},
