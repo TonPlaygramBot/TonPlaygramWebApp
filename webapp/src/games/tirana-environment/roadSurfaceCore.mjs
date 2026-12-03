@@ -118,6 +118,10 @@ function subtractConvex(subject,mask){
 const BRRYLI_APRON_IDS=new Set(['23822028:0','23822028:1']);
 export function generatedPavingRing(road){
  if(road.bridge)return null;
+ // Exact Elbasanit ways with the retained ODbL sidewalk=no tag (Sauk).
+ // Keep separate mapped footways and every existing carriageway unchanged.
+ if(!road.walk&&road.name==='Rruga e Elbasanit'&&road.tags?.sidewalk==='no'&&
+    (String(road.way)==='624942332'||String(road.way)==='624942344'))return null;
  if(!road.walk&&String(road.way)==='23822028'&&BRRYLI_APRON_IDS.has(String(road.id))&&
     road.tags?.['sidewalk:left']==='no'&&road.tags?.['sidewalk:right']==='separate'){
   const dx=road.b[0]-road.a[0],dz=road.b[1]-road.a[1],length=Math.hypot(dx,dz);
