@@ -11,3 +11,12 @@ export function verifiedSelfBalanceFilter(claims) {
   }
   return null;
 }
+
+/** The browser account ID may veto a read, but it cannot authorize or select one. */
+export function selfBalanceMatchesSelectedAccount(user, selectedAccountId) {
+  if (!user) return false;
+  if (selectedAccountId == null || selectedAccountId === '') return true;
+  return typeof selectedAccountId === 'string' &&
+    selectedAccountId.length <= 255 &&
+    selectedAccountId === user.accountId;
+}

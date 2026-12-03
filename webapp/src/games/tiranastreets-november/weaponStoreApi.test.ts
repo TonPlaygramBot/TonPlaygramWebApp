@@ -1,7 +1,7 @@
 import {beforeEach,describe,expect,it,vi} from 'vitest';
 vi.mock('../../utils/api.js',()=>({get:vi.fn()}));
 import {get} from '../../utils/api.js';
-import {loadPlatformTpgBalance,PlatformBalanceChanged,loadWeaponStoreAccount,purchaseWeapon} from './weaponStoreApi';
+import {loadPlatformTpgBalance,PlatformBalanceChanged,PlatformBalanceAccountMismatch,loadWeaponStoreAccount,purchaseWeapon} from './weaponStoreApi';
 describe('Tirana Streets shared wallet visibility',()=>{
  let account:string|null;
  beforeEach(()=>{
@@ -19,6 +19,10 @@ describe('Tirana Streets shared wallet visibility',()=>{
   expect(get).toHaveBeenCalledWith('/api/account/self-tpg-balance');
   account='test-account';vi.mocked(get).mockResolvedValue({error:'forbidden',balance:5});
   await expect(loadPlatformTpgBalance()).rejects.toThrow('unavailable');
+ });
+ it('distinguishes the wrong signed-in account from an authoritative zero',async()=>{
+  vi.mocked(get).mockResolvedValue({error:'account_mismatch',balance:0});
+  await expect(loadPlatformTpgBalance()).rejects.toBeInstanceOf(PlatformBalanceAccountMismatch);
  });
  it('does not show an old balance after account change',async()=>{
   vi.mocked(get).mockImplementation(async()=>{account='new-account';return {balance:50};});

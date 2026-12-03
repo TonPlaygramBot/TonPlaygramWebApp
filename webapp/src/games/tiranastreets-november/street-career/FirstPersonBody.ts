@@ -17,10 +17,11 @@ import {
 import { direction3 } from './spatialCore.mjs';
 import { carPoint, vehicleAnchors, steeringWheelContacts, steeringWheelAngle, STEERING_WHEEL_AXIS } from './vehicleCore.mjs';
 import {driverUp,driverDirection} from '../shared/driverView.mjs';
-import {solveHumanoidGrip,poseHumanoidFist} from './humanoidHands.mjs';
+import {solveHumanoidGrip,poseHumanoidFist,calibrateHumanoidFist} from './humanoidHands.mjs';
 import {canonicalHumanoidBone, humanoidBones, headBoneIndices, solveHumanoidLimb, HumanoidLegPose} from './humanoidRig.mjs';
 import {groundMotion,groundCadence,stridePhase,turiGroundCadence,type GroundMotion} from './groundMotion.mjs';
 import {TuriLookImpact,usesTuriLookImpact} from './turiLookImpact.mjs';
+import {sampleTuriPunch} from './turiMeleePresentation.mjs';
 import type {TuriJumpPresentation} from './turiJumpPresentation.mjs';
 const v = new T.Vector3(),
   q = new T.Quaternion();
@@ -181,7 +182,8 @@ export class FirstPersonBody {
     this.turiLookImpact = actor.model === 'local-player' && usesTuriLookImpact(actor.group)
       ? new TuriLookImpact(actor.group, this.bones) : undefined;
     this.turiJumpFeet=new Map();
-    if(this.turiLookImpact)for(const side of ['left','right']){
+    if(this.turiLookImpact)for(const side of ['left','right'] as const){
+      calibrateHumanoidFist(this.bones,side);
       const foot=this.bones.get(side+'foot');
       if(foot)this.turiJumpFeet.set(side,actor.group.worldToLocal(foot.getWorldPosition(new T.Vector3())));
     }
@@ -522,6 +524,12 @@ export class FirstPersonBody {
       const reach = 0.32 + 0.39 * accent;
       if (a.hand) r = local(0.06, -0.17 + rise, reach);
       else left = local(-0.06, -0.17 + rise, reach);
+      const punch=typeof a.active==='number'&&this.turiLookImpact&&!car&&!craft&&b.grounded&&!b.crouched&&b.interaction==='free'
+        ? sampleTuriPunch(phase, a.active/a.duration, !!a.hand) : null;
+      if(punch) {
+        left.lerp(local(...punch.left),punch.weight);
+        r.lerp(local(...punch.right),punch.weight);
+      }
     } else if(p.weapon==='punch') {
       left=local(-.18,-.18,.3);r=local(.18,-.18,.3);
     } else if(p.arrest?.phase==='spray'&&!a) {

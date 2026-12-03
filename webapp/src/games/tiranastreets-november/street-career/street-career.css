@@ -178,7 +178,20 @@
 /* The solo HUD contains only local player information; controls keep their
    existing hit targets and the scenery does not need a blur compositor layer. */
 .tsc { --hud-top:calc(115px + env(safe-area-inset-top,0px)); }
-.tsc-header { padding-inline:max(12px,env(safe-area-inset-left,0px)) max(12px,env(safe-area-inset-right,0px)); }
+.tsc > .tsc-header {
+  /* Equal side columns and symmetric safe-area padding keep the controls on the screen centerline. */
+  display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
+  padding-inline:max(8px,env(safe-area-inset-left,0px),env(safe-area-inset-right,0px));
+  pointer-events:none;
+}
+.tsc > .tsc-header > strong, .tsc > .tsc-header > strong > small {
+  overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+}
+.tsc-header-actions { grid-column:2; display:flex; align-items:center; gap:6px; }
+.tsc > .tsc-header .tsc-header-actions > button {
+  display:inline-flex; align-items:center; justify-content:center; gap:5px;
+  min-height:48px; min-width:48px; white-space:nowrap; pointer-events:auto;
+}
 .tsc-header button { display:inline-flex; gap:6px; align-items:center; justify-content:center; backdrop-filter:none; }
 .tsc-city-status {
   position:absolute; z-index:2; top:calc(65px + env(safe-area-inset-top,0px));
