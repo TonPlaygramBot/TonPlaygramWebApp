@@ -1,7 +1,6 @@
 import { currencyLabel } from '../../utils/currencyDisplay.js';
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import coinConfetti from "../../utils/coinConfetti";
-import { snakeDiceReceiver } from '../../utils/snakeDiceReceiver';
 import { LUDO_DICE_PRESENTATION_MS, LUDO_DICE_TIMING } from '../../utils/ludoDiceMotion';
 import { SNAKE_DICE_READ_MS } from '../../utils/snakeDiceInteraction';
 import { createSnakePresentationQueue } from '../../utils/snakePresentationQueue.js';
@@ -1222,6 +1221,12 @@ export default function SnakeAndLadder() {
   const [aiRollTrigger, setAiRollTrigger] = useState(0);
   const [rollingIndex, setRollingIndex] = useState(null);
   const [playerRollTrigger, setPlayerRollTrigger] = useState(0);
+  const [diceReadySeat, setDiceReadySeat] = useState(null);
+  const diceReadySeatRef = useRef(null);
+  const handleDiceReadySeatChange = useCallback((seat) => {
+    diceReadySeatRef.current = seat;
+    setDiceReadySeat(seat);
+  }, []);
   const [playerAutoRolling, setPlayerAutoRolling] = useState(false);
   const [timeLeft, setTimeLeft] = useState(TURN_TIME);
   const [aiAvatars, setAiAvatars] = useState([]);
@@ -1420,8 +1425,6 @@ export default function SnakeAndLadder() {
     current.onComplete?.();
   }, []);
 
-  const diceReceiverBoardRef = useRef({ snakes, ladders, diceCells });
-  diceReceiverBoardRef.current = { snakes, ladders, diceCells };
 
   const startDiceBoardAnimation = useCallback((phase) => {
     setDiceBoardEvent(phase);
@@ -2030,7 +2033,7 @@ export default function SnakeAndLadder() {
         unseatTable(myAccountId, tableId).catch(() => {});
       }
     };
-    const onRolled = async ({ value, dice, playerId, accountId: rollerAccountId, nextPlayerId }) => {
+    const onRolled = async ({ value, dice, playerId, accountId: rollerAccountId }) => {
       const serverValues = normalizeAuthoritativeDiceValues(dice ?? value, 1);
       if (!serverValues.length) return;
       const rollerIndex = resolveTurnIndex({ playerId: playerId ?? rollerAccountId });
@@ -2043,13 +2046,7 @@ export default function SnakeAndLadder() {
       activeDiceBoardRollRef.current = { id: rollId, seatIndex, phase: 'start' };
       const assignments = computeSeatAssignments(playersRef.current, myAccountId);
       const visualSeat = assignments.get(seatIndex) ?? seatIndex;
-      const announcedReceiver = playersRef.current.findIndex(p => String(p.id) === String(nextPlayerId));
-      const receiver = announcedReceiver >= 0 ? announcedReceiver : snakeDiceReceiver({
-        roller: seatIndex, positions: playersRef.current.map(p => p.position || 0), values: serverValues,
-        ...diceReceiverBoardRef.current, online: true
-      });
-      const receiverSeatIndex = assignments.get(receiver) ?? receiver;
-      startDiceBoardAnimation({ id: rollId, phase: 'start', count: 1, values: serverValues, seatIndex: visualSeat, receiverSeatIndex });
+      startDiceBoardAnimation({ id: rollId, phase: 'start', count: 1, values: serverValues, seatIndex: visualSeat });
       scheduleTimeout(() => playDiceRollSound(`online:${rollId}`), LUDO_DICE_TIMING.release);
       await waitForPresentation(LUDO_DICE_PRESENTATION_MS);
       if (!mountedRef.current) return;
@@ -2901,7 +2898,7 @@ export default function SnakeAndLadder() {
         aiRollTimeRef.current = Date.now() + AI_ROLL_DELAY_MS;
         if (aiRollTimeoutRef.current) clearInterval(aiRollTimeoutRef.current);
         aiRollTimeoutRef.current = setInterval(() => {
-          if (Date.now() >= aiRollTimeRef.current) {
+          if (Date.now() >= aiRollTimeRef.current && diceReadySeatRef.current === currentTurn) {
             clearInterval(aiRollTimeoutRef.current);
             triggerAIRoll(currentTurn);
           }
@@ -2935,7 +2932,7 @@ export default function SnakeAndLadder() {
         timerSoundRef.current.currentTime = 0;
         if (!isGameMuted()) timerSoundRef.current.play().catch(() => {});
       }
-      if (next <= 0) {
+      if (next <= 0 && (isMultiplayer || diceReadySeatRef.current === currentTurn)) {
         timerSoundRef.current?.pause();
         clearInterval(timerRef.current);
         if (!isMultiplayer) {
@@ -3023,8 +3020,11 @@ export default function SnakeAndLadder() {
     ? true
     : hasLocalExtraRoll || rollCooldown === 0;
   const movementBlocksRoll = moving || rollingIndex != null;
+  const myDiceSeat = myPlayerIndex == null ? null : players[myPlayerIndex]?.seatIndex;
   const canRoll =
     isMyTurnForRoll &&
+    myDiceSeat != null &&
+    diceReadySeat === myDiceSeat &&
     !movementBlocksRoll &&
     !setupPhase &&
     (!isMultiplayer || !connectionLost) &&
@@ -3048,7 +3048,7 @@ export default function SnakeAndLadder() {
 
 
   const handleRollButtonClick = useCallback(() => {
-    if (!canRoll || rollRequestRef.current) return;
+    if (!canRoll || diceReadySeatRef.current !== myDiceSeat || rollRequestRef.current) return;
     playGameHaptic('press');
     if (isMultiplayer) {
       rollRequestRef.current = true;
@@ -3065,7 +3065,7 @@ export default function SnakeAndLadder() {
         }
       }, 8000);
     } else diceRollerDivRef.current?.click();
-  }, [canRoll, isMultiplayer, myPlayerIndex, scheduleTimeout, tableId, accountId]);
+  }, [canRoll, isMultiplayer, myDiceSeat, myPlayerIndex, scheduleTimeout, tableId, accountId]);
 
   const renderPreview = (key, option) => {
     switch (key) {
@@ -3287,6 +3287,7 @@ export default function SnakeAndLadder() {
           tokenType={tokenType}
           rollingIndex={rollingIndex}
           currentTurn={currentTurn}
+          gameOver={gameOver}
           burning={burning}
           slide={slideAnimation}
           onSlideComplete={handleSlideComplete}
@@ -3302,6 +3303,7 @@ export default function SnakeAndLadder() {
           onCameraTiltChange={setCamera2dTilt}
           onSeatPositionsChange={setSeatPositions}
           onDiceTap={handleRollButtonClick}
+          onDiceReadySeatChange={handleDiceReadySeatChange}
           soundEnabled={!muted}
         />
       </div>
@@ -3669,7 +3671,6 @@ export default function SnakeAndLadder() {
                 phase: 'start',
                 values,
                 count: values.length,
-                receiverSeatIndex: snakeDiceReceiver({ roller: aiRollingIndex ?? 0, positions: [pos, ...aiPositions], values, snakes, ladders, diceCells }),
                 seatIndex: aiRollingIndex ?? 0
               });
               setPendingExtraRoll(false);
