@@ -1,3 +1,4 @@
+import {BoulevardPlanterLayer} from '../tirana-environment/BoulevardPlanterLayer';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import {PublicWaterPointLayer} from '../tirana-environment/PublicWaterPointLayer';
 import { CANOPY_TREES, type CanopyTree } from '../tirana-street-life/canopyRegistry.mjs';
@@ -66,6 +67,7 @@ export class WorldEnhancements extends ExistingEnhancements {
   readonly institutions = new InstitutionLayer(undefined, this.civic.errors);
   readonly buildingBrands:BuildingBrandLayer;
   readonly streets: StreetDetailLayer;
+  readonly boulevardPlanters:BoulevardPlanterLayer;
   readonly ground: GroundDetailLayer;
   readonly attractions:ParkAttractions;
   readonly kavajaRacks:KavajaRackLayer;
@@ -85,6 +87,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.fuelBrands=new StreetLifeLayer({storefronts:LOCAL_FUEL,stops:[],fuel:[],advertising:[]} as any,options);
     this.attractions=new ParkAttractions(WORLD,options);
     this.urbanLife=new UrbanLifeLayer(options);
+    this.boulevardPlanters=new BoulevardPlanterLayer(groundWorld,options);
     this.dajti.retire();this.dajti.group.visible=false;
     this.group.add(this.dimensionalSigns.group,this.regionalArchitecture.group,this.housing.group,this.eastern.group);
     this.cityCompletion=new CityCompletionLayer(options, undefined, options.soloSignals, options.mapTree);
@@ -115,6 +118,7 @@ export class WorldEnhancements extends ExistingEnhancements {
       this.buildingBrands.group,
       this.shopfronts.group,
       this.streets.group,
+      this.boulevardPlanters.group,
       this.attractions.group,
       this.kavajaRacks.group,
       this.urbanLife.group,
@@ -156,6 +160,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.dimensionalSigns.update(seconds,viewer,battery);
     this.shopfronts.update(seconds, viewer, battery);
     this.streets.update(seconds, viewer, battery);
+    this.boulevardPlanters.update(viewer,battery);
     this.ground.update(viewer, battery);
     this.attractions.update(seconds, viewer, battery);
     this.kavajaRacks.update(seconds,viewer,battery);this.publicWaterPoints.update(seconds,viewer,battery);
@@ -179,6 +184,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.ground.retire();
     this.kavajaRacks.retire();this.publicWaterPoints.retire();
     this.streets.retire();
+    this.boulevardPlanters.retire();
     this.shopfronts.retire();
     this.urbanLife.retire();
     this.streetLife.retire();
@@ -201,6 +207,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.kavajaRacks.dispose();this.publicWaterPoints.dispose();
     this.ground.dispose();
     this.streets.dispose();
+    this.boulevardPlanters.dispose();
     this.dimensionalSigns.dispose();
     this.shopfronts.dispose();
     this.urbanLife.dispose();
