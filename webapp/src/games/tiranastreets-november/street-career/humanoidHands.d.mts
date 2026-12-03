@@ -7,3 +7,5 @@ export function solveHumanoidGrip(root:Object3D,bones:Map<string,Bone>,side:'lef
 
 export function poseHumanoidFist(root:Object3D,bones:Map<string,Bone>,side:'left'|'right',amount?:number):void;
 export function curlHumanoidFingers(root:Object3D,bones:Map<string,Bone>,side:'left'|'right',normal:Vector3,curl?:number):void;
+
+export function calibrateHumanoidFist(bones:Map<string,Bone>,side:'left'|'right'):boolean;

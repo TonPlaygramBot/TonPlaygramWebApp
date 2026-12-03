@@ -17,7 +17,7 @@ import {
 import { direction3 } from './spatialCore.mjs';
 import { carPoint, vehicleAnchors, steeringWheelContacts, steeringWheelAngle, STEERING_WHEEL_AXIS } from './vehicleCore.mjs';
 import {driverUp,driverDirection} from '../shared/driverView.mjs';
-import {solveHumanoidGrip,poseHumanoidFist} from './humanoidHands.mjs';
+import {solveHumanoidGrip,poseHumanoidFist,calibrateHumanoidFist} from './humanoidHands.mjs';
 import {canonicalHumanoidBone, humanoidBones, headBoneIndices, solveHumanoidLimb, HumanoidLegPose} from './humanoidRig.mjs';
 import {groundMotion,groundCadence,stridePhase,turiGroundCadence,type GroundMotion} from './groundMotion.mjs';
 import {TuriLookImpact,usesTuriLookImpact} from './turiLookImpact.mjs';
@@ -181,7 +181,8 @@ export class FirstPersonBody {
     this.turiLookImpact = actor.model === 'local-player' && usesTuriLookImpact(actor.group)
       ? new TuriLookImpact(actor.group, this.bones) : undefined;
     this.turiJumpFeet=new Map();
-    if(this.turiLookImpact)for(const side of ['left','right']){
+    if(this.turiLookImpact)for(const side of ['left','right'] as const){
+      calibrateHumanoidFist(this.bones,side);
       const foot=this.bones.get(side+'foot');
       if(foot)this.turiJumpFeet.set(side,actor.group.worldToLocal(foot.getWorldPosition(new T.Vector3())));
     }
