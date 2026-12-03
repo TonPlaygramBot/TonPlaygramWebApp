@@ -1,3 +1,4 @@
+import {reviewedCafeAwning} from './outdoorCafeCore.mjs';
 
 // Only the full mapped facade owns this trim. This is authored architecture,
 // not evidence of the business's materials or opening hours.
@@ -306,9 +307,17 @@ export function buildStreetModel(site,type){
   const tradeEnd=parts.length;
   // Openable awnings on café/bakery models: not a claim about branch fabric.
   if((food||site.shop==='bakery'||site.kind==='bakery')&&!site.shallowMount){
+   const reviewed=type==='storefront'?reviewedCafeAwning(site):null;
+   if(reviewed){
+    const width=Math.min(w-.06,reviewed.maxWidth),depth=reviewed.projection;
+    parts.push({shape:'box',color:reviewed.color,p:[0,2.78,.13+depth*.5],s:[width,.075,depth],pitch:.12});
+    box(reviewed.color,0,2.68,.13+depth,width,.16,.045);
+    for(const x of [-width*.42,width*.42])box(C.metal,x,2.76,.13+depth*.5,.035,.035,depth);
+   }else{
    parts.push({shape:'box',color:accent,p:[0,2.78,.65],s:[w-.06,.075,1.05],pitch:.12});
    box(accent,0,2.69,1.15,w-.06,.18,.045);
    for(const x of [-w*.43,w*.43])box(C.metal,x,2.76,.61,.035,.035,1.05);
+   }
   }else if(!site.shallowMount){
    // Stock silhouettes behind the display glass, never invented shop copy.
    for(let i=0;i<4;i++)box(i%2?C.wood:C.light,-w*.39+i*w*.11,.6+(i%2)*.13,.105,w*.07,.38+(i%2)*.25,.06);
