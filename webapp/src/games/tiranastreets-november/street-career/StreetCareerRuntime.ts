@@ -530,7 +530,7 @@ export class StreetCareerRuntime {
         this.pause();
         this.openPanel('economy');
       }
-      this.audio.street(event.kind);
+      this.audio.street(event.kind,event.at);
     }
   }
   private loop = (now: number) => {
