@@ -21,3 +21,21 @@ gate nodes, and 61 with explicitly non-house use. Just two gate nodes were
 near tagged houses and free of detected parking-aisle conflicts. Neither
 had a mapped topologically connected driveway. They are review candidates,
 not evidence of two verified private enclosures. No game runtime changes.
+
+
+## Manual public-view spot checks
+
+- **Rruga Halim Xhelo**: intended local camera unavailable. Viewer snapped to
+  a September 2020 image over 800 metres away, unusable for this wall. The
+  map also shows this candidate as a short pedestrian gateway; its short
+  mapped line cannot justify a solid wall. **No reliable coverage.**
+- **Rruga Shemsi Haka / Dali Ndreu**: June 2026 panorama
+  `KDl3UCK88PjZTX5-TFhS1g`, about 15 metres southwest of the mapped candidate,
+  shows street-facing tan masonry, a narrow foot passage and a small gray
+  gate deeper in. The view did not identify the exact gate as the mapped one
+  or link the wall unambiguously to a private house. **Inconclusive.**
+- **Rruga Vedat Kokona**: not a qualifying candidate. The gate joins a mapped
+  paved service way tagged `service=parking_aisle`, not a confirmed house
+  driveway. Nothing was placed.
+
+Verified private-house properties and production changes remain zero.
