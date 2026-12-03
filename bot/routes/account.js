@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import User from '../models/User.js';
 import authenticate from '../middleware/auth.js';
-import { verifiedSelfBalanceFilter } from '../utils/selfBalanceIdentity.js';
+import { selfBalanceMatchesSelectedAccount, verifiedSelfBalanceFilter } from '../utils/selfBalanceIdentity.js';
 import { optionalAuthenticate } from '../middleware/auth.js';
 import { verifyRequestedIdentity, identityOwnsUser, sendIdentityError } from '../middleware/accountIdentity.js';
 import {
@@ -173,8 +173,13 @@ router.get('/self-tpg-balance', async (req, res, next) => {
   const filter = verifiedSelfBalanceFilter(claims);
   if (!filter) return sendIdentityError(res);
   try {
-    const user = await User.findOne(filter).select('balance transactions.amount').lean();
+    const user = await User.findOne(filter).select('accountId balance transactions.amount').lean();
     if (!user) return res.status(404).json({ error: 'account_not_found' });
+    // Never select a user with the client hint. Reject if the signed-in account
+    // differs from the account that the player thinks is open in TonPlayGram.
+    if (!selfBalanceMatchesSelectedAccount(user, req.get('x-tpc-account-id'))) {
+      return res.status(409).json({ error: 'account_mismatch' });
+    }
     return res.json({ balance: resolveAccountBalance(user) });
   } catch (error) { return next(error); }
 });
