@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import RoomSelector from '../../components/RoomSelector.jsx';
 import FlagPickerModal from '../../components/FlagPickerModal.jsx';
 import GameLobbyHeader from '../../components/GameLobbyHeader.jsx';
 import OptionIcon from '../../components/OptionIcon.jsx';
@@ -13,7 +12,6 @@ import {
 } from '../../utils/telegram.js';
 import { loadAvatar } from '../../utils/avatarUtils.js';
 import { FLAG_EMOJIS } from '../../utils/flagEmojis.js';
-import { runSimpleOnlineFlow } from '../../utils/simpleOnlineFlow.js';
 
 const PLAYER_FLAG_STORAGE_KEY = 'shootingRangePlayerFlag';
 const AI_FLAG_STORAGE_KEY = 'shootingRangeAiFlag';
@@ -38,18 +36,13 @@ export default function ShootingRangeLobby() {
   const { search } = useLocation();
   useTelegramBackButton();
 
-  const [mode, setMode] = useState('ai');
   const [players, setPlayers] = useState(4);
-  const [stake, setStake] = useState({ token: 'TPG', amount: 100 });
   const [distance, setDistance] = useState('standard');
   const [avatar, setAvatar] = useState('');
   const [playerFlagIndex, setPlayerFlagIndex] = useState(null);
   const [aiFlagIndex, setAiFlagIndex] = useState(null);
   const [showFlagPicker, setShowFlagPicker] = useState(false);
   const [showAiFlagPicker, setShowAiFlagPicker] = useState(false);
-  const [matching, setMatching] = useState(false);
-  const [matchStatus, setMatchStatus] = useState('');
-  const [matchError, setMatchError] = useState('');
 
   const selectedFlag =
     playerFlagIndex != null ? FLAG_EMOJIS[playerFlagIndex] : '';
@@ -81,9 +74,10 @@ export default function ShootingRangeLobby() {
     } catch {}
   }, []);
 
-  const launchGame = ({ tableId = '', accountId = '' } = {}) => {
+  const launchGame = () => {
     const params = new URLSearchParams(search);
-    params.set('mode', mode);
+    params.set('mode', 'ai');
+    for (const key of ['tableId', 'table', 'accountId', 'token', 'amount']) params.delete(key);
     params.set('players', String(players));
     params.set('distance', distance);
     if (avatar) params.set('avatar', avatar);
@@ -91,31 +85,10 @@ export default function ShootingRangeLobby() {
     if (selectedAiFlag) params.set('aiFlag', selectedAiFlag);
     const name = getTelegramFirstName();
     if (name) params.set('name', name);
-    if (tableId) params.set('tableId', tableId);
-    if (accountId) params.set('accountId', accountId);
-    if (mode === 'online') {
-      params.set('token', stake.token);
-      params.set('amount', String(stake.amount));
-    }
     navigate(`/games/shootingrange?${params.toString()}`);
   };
 
   const startGame = async () => {
-    if (mode === 'online') {
-      await runSimpleOnlineFlow({
-        gameType: 'shootingrange',
-        stake,
-        maxPlayers: players,
-        avatar,
-        playerName: getTelegramFirstName() || 'Player',
-        matchMeta: { flag: selectedFlag, aiFlag: selectedAiFlag },
-        state: { setMatching, setMatchStatus, setMatchError },
-        onMatched: ({ accountId, tableId }) =>
-          launchGame({ accountId, tableId })
-      });
-      return;
-    }
-
     try {
       await ensureAccountId();
       getTelegramId();
@@ -198,7 +171,7 @@ export default function ShootingRangeLobby() {
           <div className="flex items-center justify-between">
             <h3 className="font-semibold text-white">Match Mode</h3>
             <span className="text-[11px] uppercase tracking-[0.3em] text-white/40">
-              Free or stake
+              Free practice
             </span>
           </div>
           <div className="grid grid-cols-2 gap-3">
@@ -212,16 +185,17 @@ export default function ShootingRangeLobby() {
               {
                 id: 'online',
                 label: 'Online',
-                desc: 'TPG staking queue',
+                desc: 'Not available yet',
                 icon: '⚔️'
               }
             ].map(({ id, label, desc, icon }) => {
-              const active = mode === id;
+              const active = id === 'ai';
               return (
                 <button
                   key={id}
                   type="button"
-                  onClick={() => setMode(id)}
+                  disabled={!active}
+                  aria-pressed={active}
                   className={`lobby-option-card ${active ? 'lobby-option-card-active' : 'lobby-option-card-inactive'}`}
                 >
                   <div className="lobby-option-thumb bg-gradient-to-br from-emerald-400/30 via-sky-400/20 to-transparent">
@@ -304,7 +278,7 @@ export default function ShootingRangeLobby() {
                 <div className="text-center">
                   <p className="lobby-option-label">{count} Players</p>
                   <p className="lobby-option-subtitle">
-                    {mode === 'ai' ? 'You + AI' : 'Online table'}
+                    You + AI
                   </p>
                 </div>
               </button>
@@ -312,56 +286,17 @@ export default function ShootingRangeLobby() {
           </div>
         </div>
 
-        {mode === 'online' ? (
-          <div className="space-y-2 rounded-2xl border border-white/10 bg-white/5 p-4 shadow">
-            <div className="flex items-center gap-3">
-              <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-cyan-400/40 to-blue-500/40 p-[1px]">
-                <div className="flex h-full w-full items-center justify-center rounded-[18px] bg-[#0b1220] text-xl">
-                  💎
-                </div>
-              </div>
-              <div>
-                <h3 className="font-semibold text-white">Stake</h3>
-                <p className="text-xs text-white/60">
-                  Online Shooting Range uses the same TPG staking flow as other
-                  games.
-                </p>
-              </div>
-            </div>
-            <div className="mt-3">
-              <RoomSelector
-                selected={stake}
-                onSelect={setStake}
-                tokens={['TPG']}
-              />
-            </div>
-          </div>
-        ) : (
-          <div className="rounded-2xl border border-white/10 bg-white/5 p-4 text-sm text-white/70">
-            Vs AI is free. Pick 2-4 total players and the remaining seats are
-            filled by competitive AI shooters.
-          </div>
-        )}
-
-        {(matchStatus || matchError) && (
-          <div className="rounded-xl border border-white/10 bg-white/5 p-3 text-center text-sm text-white/70">
-            <span className={matchError ? 'text-red-400' : ''}>
-              {matchError || matchStatus}
-            </span>
-          </div>
-        )}
+        <div className="rounded-2xl border border-white/10 bg-white/5 p-4 text-sm text-white/70">
+          Vs AI is free. Pick 2-4 total players and the remaining seats are
+          filled by competitive AI shooters.
+        </div>
 
         <button
           type="button"
           onClick={startGame}
-          disabled={matching}
-          className="w-full rounded-2xl bg-primary px-4 py-3 text-base font-semibold text-background shadow-[0_16px_30px_rgba(14,165,233,0.35)] transition hover:bg-primary-hover disabled:opacity-60"
+          className="w-full rounded-2xl bg-primary px-4 py-3 text-base font-semibold text-background shadow-[0_16px_30px_rgba(14,165,233,0.35)] transition hover:bg-primary-hover"
         >
-          {matching
-            ? 'MATCHING…'
-            : mode === 'online'
-              ? 'START ONLINE'
-              : 'START FREE VS AI'}
+          START FREE VS AI
         </button>
 
         <FlagPickerModal
