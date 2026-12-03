@@ -1418,8 +1418,7 @@ export default function KartRoyale({
                     >
                       Rob Tuytel / Poly Haven
                     </a>
-                    . Karts and asphalt: CC0. Supporters reuse the male and
-                    female Quaternius characters from Table Tennis Royal (CC0).
+                    . Karts and asphalt: CC0.
                     Your driver is Turi, using the original user-supplied Tirana Streets character. Adapted for TonPlaygram. Tirana geography:{' '}
                     <a
                       href="https://www.openstreetmap.org/copyright"
