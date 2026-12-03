@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {ParkFurniture} from './ParkFurniture';
+import {OldTownPublicRealmLayer} from './OldTownPublicRealmLayer';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {NEIGHBOURHOOD} from './data.mjs';
@@ -22,6 +23,7 @@ export class NeighbourhoodLayer {
  readonly group=new T.Group();
  readonly mapped:MappedNeighbourhood;
  private parkFurniture:ParkFurniture;
+ private oldTown:OldTownPublicRealmLayer;
  private labels:StreetLifeLayer;
  private loader=new GLTFLoader();
  private near:(p:{x:number;z:number},r:number,n:number)=>Site[];
@@ -32,13 +34,14 @@ export class NeighbourhoodLayer {
  private last=-Infinity;private dead=false;private disposed=false;private dummy=new T.Object3D();
  constructor(options:StreetDetailOptions & {photoFacades?: boolean;todiSparOwned?: boolean}={}){
   this.parkFurniture=new ParkFurniture(options);
+  this.oldTown=new OldTownPublicRealmLayer(options);
   this.mapped=new MappedNeighbourhood(true, options.photoFacades);
   this.group.name='Tirana:Blender-neighbourhood';this.group.userData.assetErrors=[];
   const blocked=options.track?ribbonExclusion(options.track):null;
   const sites=NEIGHBOURHOOD.storefronts.filter(s=>!options.todiSparOwned||s.id!=='node/6824084783').map(withVerifiedNeighbourhoodStorefront).filter(s=>!blocked||!blocked(s.x,s.z,Math.max(4,s.width)));
   this.near=nearbyIndex(sites);
   this.labels=new StreetLifeLayer({storefronts:sites,stops:[],fuel:[],advertising:[]},options,true,false,MARKET_FRONTAGE_WIDTHS);
-  this.group.add(this.mapped.group,this.labels.group,this.parkFurniture.group);
+  this.group.add(this.mapped.group,this.labels.group,this.parkFurniture.group,this.oldTown.group);
  }
  private own(root:T.Object3D){
   root.traverse(o=>{if(!(o instanceof T.Mesh))return;o.castShadow=true;o.receiveShadow=true;this.geometries.add(o.geometry);
@@ -89,6 +92,7 @@ export class NeighbourhoodLayer {
   this.mapped.update(viewer,battery);
   if(seconds>=this.last&&seconds-this.last<.2)return;this.last=seconds;
   this.parkFurniture.update(viewer,battery);
+  this.oldTown.update(viewer,battery);
   for(const hero of ALL_HEROES){const b=NEIGHBOURHOOD.buildings.find(b=>b.id===hero.id);if(!b)continue;const p=b.p[0];
    if(Math.hypot(p[0]-viewer.x,p[1]-viewer.z)<(hero.asset==='grand'?(battery?200:350):COMPLETED_BUILDING_IDS.has(hero.id)?(battery?120:240):1000))this.request(hero.asset,hero);
   }
@@ -103,7 +107,7 @@ export class NeighbourhoodLayer {
   this.kits.forEach(meshes=>meshes.forEach(mesh=>mesh.instanceMatrix.needsUpdate=true));
   this.labels.update(seconds,viewer,battery,true);
  }
- retire(){this.dead=true;this.labels.retire();}
- dispose(){if(this.disposed)return;this.disposed=true;this.retire();this.labels.dispose();this.mapped.dispose();this.parkFurniture.dispose();this.geometries.forEach(g=>g.dispose());this.materials.forEach(m=>m.dispose());new Set(this.textures.values()).forEach(t=>t.dispose());this.group.clear();this.group.removeFromParent();}
+ retire(){this.dead=true;this.labels.retire();this.oldTown.retire();}
+ dispose(){if(this.disposed)return;this.disposed=true;this.retire();this.labels.dispose();this.mapped.dispose();this.parkFurniture.dispose();this.oldTown.dispose();this.geometries.forEach(g=>g.dispose());this.materials.forEach(m=>m.dispose());new Set(this.textures.values()).forEach(t=>t.dispose());this.group.clear();this.group.removeFromParent();}
 }
 function disposeLoaded(root:T.Object3D){const textures=new Set<T.Texture>();root.traverse(o=>{if(!(o instanceof T.Mesh))return;o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material]){for(const v of Object.values(m))if(v instanceof T.Texture)textures.add(v);m.dispose();}});textures.forEach(t=>t.dispose());}
