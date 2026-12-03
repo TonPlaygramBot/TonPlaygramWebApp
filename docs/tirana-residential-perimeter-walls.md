@@ -28,7 +28,32 @@ Tirana or all existing house perimeters.
 Gate and entrance markers leave a gap, including when a gate lies directly on
 the mapped alignment. The shared runtime masks roads, known road approaches,
 pedestrian and bicycle paths, solid footprints, water, and the closed race
-ribbon. Masked panels are omitted, not repositioned. The layer batches
+ribbon. Unsafe spans are omitted, not repositioned. The layer batches
 body and coping into one mesh per active cell, limits new cells per frame,
 and releases distant instance data. It changes neither physics nor pathing.
 No Street View imagery, cadastral lines or private residence details were used.
+
+## Clearance shortlist follow-up
+
+Regenerate after source or world geometry changes:
+
+```sh
+python webapp/scripts/build-tirana-perimeter-walls.py
+node webapp/scripts/compile-tirana-wall-clearance.mjs
+node --test test/tiranaMappedPerimeterWalls.test.mjs
+```
+
+The shortlist retains safe sections of known OSM lines intersecting the edge
+of a clearance mask. It does not extend source lines. A clipped end retreats
+another 15 cm, short scraps under 1.2 m are skipped, and every retained
+piece is checked as a continuous segment with the full coping width. The
+generated shortlist is rechecked against the scene's current world and
+Racing ribbon before rendering; it never tries to recover extra lines at
+runtime. No new collision or simulated closed gates are added.
+
+Against the exact shared city at `d97b1ff`, the previous whole-row rejection
+retained 301 pieces from 47 mapped ways in 80 streaming cells (about 2.09 km).
+The new shortlist preserves 390 pieces from 57 mapped ways in 96 cells
+(about 2.49 km), before Racing's actual circuit exclusion. These are measured
+coverage of a limited licensed source archive and not a citywide census or
+a visual verification of private properties or gate designs.
