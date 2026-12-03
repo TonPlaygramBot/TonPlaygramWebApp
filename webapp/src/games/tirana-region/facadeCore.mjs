@@ -1,3 +1,4 @@
+import {ARTERIAL_FRONTAGE_HOSTS} from '../tirana-street-life/arterialFrontageData.mjs';
 /** Original, decorative facade kit. Placement uses existing footprints. */
 export const AD_BRANDS=Object.freeze([
   {id:'lana',title:'KAFE LANA',line:'Kafe e mirë. Çdo ditë.',accent:'#b96537',background:'#1e332e',product:'coffee'},
@@ -14,7 +15,7 @@ export function facadeSites(world,excluded=new Set()){
   const result=[];
   for(const b of world.buildings||[]){
     // Leave named landmarks and authored replacement buildings unchanged.
-    if(excluded.has(String(b.id))||b.name?.trim()||!Array.isArray(b.p)||b.p.length<3||b.p.some(p=>!validPoint(p)))continue;
+    if((excluded.has(String(b.id))||ARTERIAL_FRONTAGE_HOSTS.has(String(b.id)))||b.name?.trim()||!Array.isArray(b.p)||b.p.length<3||b.p.some(p=>!validPoint(p)))continue;
     const p=b.p,area=p.reduce((a,v,i)=>{const q=p[(i+1)%p.length];return a+v[0]*q[1]-q[0]*v[1];},0);if(Math.abs(area)<1)continue;
     const h=Number(b.h);if(!Number.isFinite(h)||h<6)continue;
     let best;

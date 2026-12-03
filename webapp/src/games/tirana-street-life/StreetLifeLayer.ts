@@ -1,7 +1,9 @@
+import {ARTERIAL_FRONTAGES} from './arterialFrontageData.mjs';
+import {arterialFrontageModel} from './arterialFrontageModel.mjs';
 import {regionalMarketFrontage} from '../tirana-neighbourhood/marketFrontages.mjs';
 import {mottaGardenModels} from './mottaGarden.mjs';
 import {OutdoorCafeLayer} from './OutdoorCafeLayer';
-import {cafeTerraceSites,sourceTerrace} from './outdoorCafeCore.mjs';
+import {cafeTerraceSites,reviewedCafeAwning,sourceTerrace} from './outdoorCafeCore.mjs';
 import {clearStreetPoint} from '../tiranastreets/shared/streetSafety.mjs';
 import {MAPPED_TREES} from '../tirana-city-source/registry.mjs';
 import {TradeSignLayer} from './TradeSignLayer';
@@ -37,6 +39,7 @@ export class StreetLifeLayer {
  private outdoorCafes?:OutdoorCafeLayer;
  private disposed=false;private dead=false;private last=-Infinity;
  private near:(p:Point,r:number,n:number)=>Model[];
+ private nearArterial?:(p:Point,r:number,n:number)=>Model[];
  private meshes=new Map<string,T.InstancedMesh>();
  private labels:T.InstancedMesh;private atlas:T.CanvasTexture;
  private dummy=new T.Object3D();private parent=new T.Object3D();private color=new T.Color();
@@ -73,7 +76,7 @@ export class StreetLifeLayer {
     if(regionalMarketWidth){
      models.push(regionalMarketFrontage(s,regionalMarketWidth));regionalMarketCount++;continue;
     }
-    const source=type==='storefront'&&this.outdoorCafes&&sourceTerrace(s)?{...s,terrace:false}:s;
+    const source=type==='storefront'&&this.outdoorCafes&&(sourceTerrace(s)||reviewedCafeAwning(s))?{...s,terrace:false}:s;
     const model:Model=buildStreetModel(type==='advertising'?referencedAdvertising(s,data.storefronts):source,tradesOnly&&type==='storefront'?'store-detail':type);
     const isEntrance=type==='storefront'&&'facadeEntrance' in s&&s.facadeEntrance===true;
     if(isEntrance)authoredEntrances++;
@@ -98,8 +101,13 @@ export class StreetLifeLayer {
    const flora=floraWallSign(WORLD);
    if(flora&&pointInUrbanBounds(flora,4)&&(!blocked||!blocked(flora.x,flora.z,4)))models.push(flora);
   }
+  // These verified-host slots use the same batches, but a small independent
+  // nearby allowance means a busy junction cannot hide original stores.
+  const arterial=(data===STREET_LIFE&&!tradesOnly&&!this.labelsOnly?ARTERIAL_FRONTAGES:[])
+   .filter(s=>pointInUrbanBounds(s,4)&&(!blocked||!blocked(s.x,s.z,Math.max(4,s.width))))
+   .map(arterialFrontageModel);
   const signs:Sign[]=[],signIndex=new Map<string,number>();
-  for(const sign of models.flatMap(m=>m.signs)){sign.brand=sign.plain?undefined:signReferenceFor(sign.text)?.id;const key=JSON.stringify([sign.text,sign.caption,sign.plain,sign.frontage,sign.bg,sign.fg,Math.round(sign.s[0]/sign.s[1]*10)]);if(!signIndex.has(key)){signIndex.set(key,signs.length);signs.push(sign);}sign.atlas=signIndex.get(key)!;}
+  for(const sign of [...models,...arterial].flatMap(m=>m.signs)){sign.brand=sign.plain?undefined:signReferenceFor(sign.text)?.id;const key=JSON.stringify([sign.text,sign.caption,sign.plain,sign.frontage,sign.bg,sign.fg,Math.round(sign.s[0]/sign.s[1]*10)]);if(!signIndex.has(key)){signIndex.set(key,signs.length);signs.push(sign);}sign.atlas=signIndex.get(key)!;}
   // The full neighbourhood has more than 1,300 unique boards: eight columns
   // exceeded 4096 pixels vertically and could disappear on mobile GPUs.
   const {columns,rows,cellHeight}=fasciaAtlasLayout(signs.length);
@@ -157,10 +165,11 @@ export class StreetLifeLayer {
   this.glassMaterial=new T.MeshStandardMaterial({color:0xffffff,roughness:.12,metalness:.18,transparent:true,opacity:.43,depthWrite:false});
   this.glassMaterial.userData.environmentLight='business';
   this.glassMaterial.userData.nightIntensity=.42;
-  // 96 selected models x a tested maximum of 70 parts, with independent budgets.
+  // Existing budgets plus up to 12 verified-source fronts x 24 boxes.
+  const boxExtra=arterial.length?12*24:0;
   for(const shape of this.labelsOnly?(authoredEntrances?['box']:models.some(m=>m.parts.length>0)?['box']:[]):['box','glass','cylinder',...(models.some(model=>model.parts.some(p=>p.shape==='cone'))?['cone']:[])]){
    const geo=shape==='cylinder'?new T.CylinderGeometry(1,1,1,8):shape==='cone'?new T.ConeGeometry(1,1,8):new T.BoxGeometry(1,1,1);
-   const mesh=new T.InstancedMesh(geo,shape==='glass'?this.glassMaterial:this.material,this.labelsOnly?(authoredEntrances||regionalMarketCount?48*24:48):6720);mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.castShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.meshes.set(shape,mesh);this.group.add(mesh);
+   const mesh=new T.InstancedMesh(geo,shape==='glass'?this.glassMaterial:this.material,this.labelsOnly?(authoredEntrances||regionalMarketCount?48*24:48):6720+(shape==='box'?boxExtra:0));mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.castShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.meshes.set(shape,mesh);this.group.add(mesh);
   }
   if(models.some(model=>model.parts.some(p=>p.awningGlow))){
    // Reuse the original strip dimensions and daylight base; no point/spot light or shadow pass.
@@ -183,7 +192,8 @@ export class StreetLifeLayer {
   this.signMaterial.customProgramCacheKey=()=> 'tirana-street-atlas-v1';
   const geometry=new T.PlaneGeometry(1,1);geometry.setAttribute('instanceAtlas',new T.InstancedBufferAttribute(new Float32Array(384*4),4).setUsage(T.DynamicDrawUsage));
   this.labels=new T.InstancedMesh(geometry,this.signMaterial,384);this.labels.count=0;this.labels.frustumCulled=false;this.labels.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(this.labels);
-  this.near=nearbyIndex(models);this.group.userData={storefronts:stores.length,stops:data.stops.length,fuel:data.fuel.length,authoredEntrances,regionalMarketCount,facadeBillboards:models.filter(m=>m.type==='facade-billboard').map(m=>FACADE_BILLBOARD_PROVENANCE.find(p=>p.id===m.id)),accuracy:'OSM locations and names; original approximate exteriors. Advertising locations authored.'};
+  this.near=nearbyIndex(models);if(arterial.length)this.nearArterial=nearbyIndex(arterial);
+  this.group.userData={arterialFrontages:arterial.length,storefronts:stores.length,stops:data.stops.length,fuel:data.fuel.length,authoredEntrances,regionalMarketCount,facadeBillboards:models.filter(m=>m.type==='facade-billboard').map(m=>FACADE_BILLBOARD_PROVENANCE.find(p=>p.id===m.id)),accuracy:'OSM locations and names; original approximate exteriors. Advertising locations authored.'};
  }
  private requestSurface(){
   if(this.surfaceRequested)return;this.surfaceRequested=true;
@@ -235,6 +245,7 @@ export class StreetLifeLayer {
  update(seconds:number,viewer?:Point,battery=false,force=false){
   if(this.dead||!viewer||(!force&&seconds-this.last<.2))return;this.last=seconds;
   const selected=this.near(viewer,battery?100:185,this.labelsOnly?(battery?24:48):(battery?40:96));
+   if(this.nearArterial)selected.push(...this.nearArterial(viewer,battery?76:145,battery?4:12));
   this.tradeSigns?.begin();this.outdoorCafes?.update(viewer,battery);
   this.meshes.forEach(m=>m.count=0);this.labels.count=0;
   if(this.surface)this.surface.count=0;

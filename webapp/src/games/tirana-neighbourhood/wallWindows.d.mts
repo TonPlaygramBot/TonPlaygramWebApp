@@ -7,3 +7,6 @@ export function windowVertex(projected:WindowProjection|null,horizontal:number,e
 
 export function regionalWindowBayDimensions(width:number,character?:DistrictFacadeCharacter|null):{columns:number;glassWidth:number};
 export function regionalWindowHeight(height:number,character?:DistrictFacadeCharacter|null):number;
+
+export function civilianBuildingType(tags?:Record<string,string|undefined>):string;
+export function hasCivilianWindowBays(tags?:Record<string,string|undefined>):boolean;
