@@ -5,7 +5,7 @@ import {BuildingAccessSimulation} from './BuildingAccessSimulation.mjs';
 import {CityEconomySimulation} from './CityEconomySimulation.mjs';
 import {ReneaResponseSimulation} from './ReneaResponseSimulation.mjs';
 import {ArrestSimulation} from './ArrestSimulation.mjs';
-import {createMissionDirector, extractionSeconds, operationEscapeSeconds, updateMissionDirector} from './missionDirectorCore.mjs';
+import {createMissionDirector, extractionSeconds, operationEscapeSeconds, recoverOperationIntel, updateMissionDirector} from './missionDirectorCore.mjs';
 import {operationTarget} from './operationRoute.mjs';
 import {npcWeaponPose} from '../shared/npcWeaponPose.mjs';
 import {rememberPedestrianThreat} from '../shared/pedestrianBehavior.mjs';
@@ -1275,10 +1275,9 @@ export class StreetSimulation {
           this.body.notice = `Clear the crew, then recover the ${this.mission.intel?.item || 'dispatch'} on foot.`;
           return;
         }
-        this.job.director.operationStage = 'escape';
-        this.job.director.hold = 0;
+        if (!recoverOperationIntel(this.mission, this.job.director)) return;
         this.body.notice = this.mission.intel
-          ? `Recovered: ${this.mission.intel.item}. Enter a car and follow the route to the safe point.`
+          ? `Recovered: ${this.mission.intel.item}. ${this.job.director.alarmRaised ? 'Alarm active: extraction takes longer. ' : ''}Enter a car and follow the route to the safe point.`
           : 'Dispatch recovered. Enter a car and follow the route to the safe point.';
         if (this.mission.intel?.cue) this.event(this.mission.intel.cue);
         this.event('checkpoint', {stage: 'escape'});
@@ -1313,7 +1312,7 @@ export class StreetSimulation {
   canAdvance(p, m) {
     if(p.arrest)return false;
     if (m.approach)
-      return this.job.director.operationStage === 'escape' && !!p.carId && this.job.director.hold >= operationEscapeSeconds(m) - 1e-7;
+      return this.job.director.operationStage === 'escape' && !!p.carId && this.job.director.hold >= operationEscapeSeconds(m, this.job.director) - 1e-7;
     if (m.type === 'flight') {
       const a = this.flight.current;
       if (!a || a.kind !== m.aircraft) return false;
@@ -1387,10 +1386,11 @@ export class StreetSimulation {
         detail: remaining > 0 ? `${remaining} opponents remaining` : `Approach the marker on foot and tap ${this.mission.intel?.label || 'RECOVER DISPATCH'}.`,
         training:false,phase:'secure',progress:(1 + 1 - remaining / this.mission.enemies)/3,stage:2,stages:3
       };
+      const escapeSeconds = operationEscapeSeconds(this.mission, d);
       return {
         title:p.wanted > 0 ? 'Break contact and reach the safe point' : p.carId ? `Drive to ${target.name}` : 'Find a getaway car',
-        detail: `Follow the road route. Lose any pursuit, then park inside the final marker for ${operationEscapeSeconds(this.mission)} seconds.`,
-        training:false,phase:'escape',progress:(2+d.hold/operationEscapeSeconds(this.mission))/3,remaining:Math.max(0,operationEscapeSeconds(this.mission)-d.hold),stage:3,stages:3,
+        detail: `${d.alarmRaised ? 'Alarm active · ' : ''}Follow the route, lose any pursuit and park inside the marker for ${escapeSeconds} seconds.`,
+        training:false,phase:'escape',progress:(2+d.hold/escapeSeconds)/3,remaining:Math.max(0,escapeSeconds-d.hold),stage:3,stages:3,
         optionalObjective:'Clean operation: take no more than 20 damage'
       };
     }

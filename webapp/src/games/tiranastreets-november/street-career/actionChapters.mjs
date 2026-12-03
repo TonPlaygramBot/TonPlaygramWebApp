@@ -8,7 +8,7 @@ export const ACTION_CHAPTERS = Object.freeze([
     approachPoint: [-60.62, 430, 'Studio staging point'],
     encounterPoint: [85.38, 678.17, 'Echo set'],
     stopPoints: [[-262.46, 887.09, 'Studio safe point']],
-    intel: Object.freeze({ label: 'TAKE THE CORE', item: 'decoy core', cue: 'mission-flash' })
+    intel: Object.freeze({ label: 'TAKE THE CORE', item: 'decoy core', cue: 'mission-flash', alarmDamage: 20, alarmHold: 7 })
   }),
   Object.freeze({
     id: 'relay-delivery', title: 'Relay under pressure', district: 'QENDËR → ALI DEMI',

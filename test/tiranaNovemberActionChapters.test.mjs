@@ -7,6 +7,7 @@ import { StreetSimulation } from '../webapp/src/games/tiranastreets-november/str
 import { StreetWorld } from '../webapp/src/games/tiranastreets-november/street-career/spatialCore.mjs';
 import { arcadeActionCue } from '../webapp/src/games/tiranastreets-november/street-career/arcadeActionCue.mjs';
 import { groundHeight } from '../webapp/src/games/tirana-east/terrainCore.mjs';
+import { captureCheckpoint, restoreCheckpoint } from '../webapp/src/games/tiranastreets-november/street-career/checkpointCore.mjs';
 
 const campaign = createCampaign(MISSIONS, WEAPONS, STARTER_WEAPON);
 const profile = () => ({ ...campaign.fresh(), completed: ['first-shift', 'rinia-rescue'], best: { 'first-shift': 18 } });
@@ -60,6 +61,7 @@ test('Echo Vault actual simulation gates pickup and escape, plays one fictional 
   assert.equal(sim.execute('interact','objective:0'),true);
   tick(sim,40);
   assert.equal(sim.job.director.operationStage,'escape');
+  assert.equal(sim.job.director.alarmRaised,false);
   assert.equal(sim.execute('interact','objective:0'),false,'a stale interaction cannot collect again');
   const flashes=sim.events.filter(e=>e.kind==='mission-flash');
   assert.equal(flashes.length,1);
@@ -100,4 +102,33 @@ test('Silent Beacon requires five continuous seconds for extraction',()=>{
   assert.ok(sim.job.director.hold>=3);
   tick(sim,125);
   assert.equal(sim.player.finished,true);
+});
+
+test('Echo alarm changes extraction to seven seconds and resumes from a checkpoint without a second reward',()=>{
+  const sim=makeSimulation('echo-vault'), m=sim.mission;
+  sim.job.director.operationStage='secure';
+  onFoot(sim,m.combatZone);
+  sim.state.objectiveRemaining=0;
+  sim.job.director.damageTaken=20;
+  sim.finishInteract({targetId:'objective:0'});
+  assert.equal(sim.job.director.alarmRaised,true);
+  assert.match(sim.objective().detail,/Alarm active.*7 seconds/);
+
+  const first=campaign.begin(profile(),m.id);
+  first.active.phase=captureCheckpoint(sim);
+  const checkpoint=campaign.normalize(JSON.parse(JSON.stringify(first))).active.phase;
+  assert.equal(checkpoint.job.director.alarmRaised,true);
+  assert.ok(restoreCheckpoint(sim,checkpoint,campaign.apply));
+  assert.equal(sim.events.filter(e=>e.kind==='mission-flash').length,1);
+
+  park(sim,m.stops[0]); tick(sim,180);
+  assert.equal(sim.player.finished,false,'normal extraction window cannot end alarm branch');
+  tick(sim,250);
+  assert.equal(sim.player.finished,true);
+  const completed=campaign.resolve(first,sim.state,'local');
+  assert.equal(completed.loadout.cash,sim.player.cash+m.reward);
+  const replay={...sim.state,players:{local:{...sim.player,cash:completed.loadout.cash}}};
+  const repeat=campaign.resolve(campaign.begin(completed,m.id),replay,'local');
+  assert.equal(repeat.loadout.cash,completed.loadout.cash);
+  assert.equal(repeat.records[m.id].runs,2);
 });
