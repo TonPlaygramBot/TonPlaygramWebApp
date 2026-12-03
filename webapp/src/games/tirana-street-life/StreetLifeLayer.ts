@@ -1,7 +1,7 @@
 import {regionalMarketFrontage} from '../tirana-neighbourhood/marketFrontages.mjs';
 import {mottaGardenModels} from './mottaGarden.mjs';
 import {OutdoorCafeLayer} from './OutdoorCafeLayer';
-import {cafeTerraceSites,sourceTerrace} from './outdoorCafeCore.mjs';
+import {cafeTerraceSites,reviewedCafeAwning,sourceTerrace} from './outdoorCafeCore.mjs';
 import {clearStreetPoint} from '../tiranastreets/shared/streetSafety.mjs';
 import {MAPPED_TREES} from '../tirana-city-source/registry.mjs';
 import {TradeSignLayer} from './TradeSignLayer';
@@ -73,7 +73,7 @@ export class StreetLifeLayer {
     if(regionalMarketWidth){
      models.push(regionalMarketFrontage(s,regionalMarketWidth));regionalMarketCount++;continue;
     }
-    const source=type==='storefront'&&this.outdoorCafes&&sourceTerrace(s)?{...s,terrace:false}:s;
+    const source=type==='storefront'&&this.outdoorCafes&&(sourceTerrace(s)||reviewedCafeAwning(s))?{...s,terrace:false}:s;
     const model:Model=buildStreetModel(type==='advertising'?referencedAdvertising(s,data.storefronts):source,tradesOnly&&type==='storefront'?'store-detail':type);
     const isEntrance=type==='storefront'&&'facadeEntrance' in s&&s.facadeEntrance===true;
     if(isEntrance)authoredEntrances++;

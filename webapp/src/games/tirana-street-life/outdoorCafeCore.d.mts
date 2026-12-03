@@ -6,3 +6,5 @@ export function cafeTerraceSites(stores:unknown[],rules:{
  blocked?:(x:number,z:number,pad:number)=>boolean;
  avoid?:(x:number,z:number,pad:number)=>boolean;
 }):CafeTerraceSite[];
+
+export function reviewedCafeAwning(site:unknown):Readonly<{color:number;maxWidth:number;projection:number;source:string}>|null;
