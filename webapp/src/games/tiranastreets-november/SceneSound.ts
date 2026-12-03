@@ -1,5 +1,6 @@
 export type SoundPoint = { x: number; y?: number; z: number };
 import {LUDO_CAPTURE_MISSILE_LAUNCH_SOUND_URL,LUDO_CAPTURE_MISSILE_IMPACT_SOUND_URL} from '../../utils/ludoSfx.js';
+import {CITY_MIX_AUDIO_FILES, cityMixClip, worldCityCue, type MotorMix} from './cityMixAudio.mjs';
 import {STREET_AUDIO_FILES, recordedStreetClip} from './recordedStreetAudio.mjs';
 import {AMBIENCE_SAMPLE_RATE,FOLEY_SAMPLE_RATE,FOLEY_VARIANTS,streetFoleyKey,synthesizeFoley,synthesizeStreetBed} from './streetFoley.mjs';
 type BedName = 'city' | 'river' | 'rolling';
@@ -17,6 +18,7 @@ export class SceneSound {
   private voices = new Set<Voice>();
   private loops = new Map<string, Loop>();
   private ambienceLoops = new Map<BedName, Ambience>();
+  private motorLoops: Ambience[] = [];
   private fadingAmbience = new Set<Ambience>();
   private recordings = new Map<string, AudioBuffer>();
   private listener: SoundPoint = { x: 0, y: 0, z: 0 };
@@ -52,7 +54,7 @@ export class SceneSound {
   }
   // Browser decodes only after a user gesture. Never delay unlock on network or a codec.
   private async loadRecordings(context: AudioContext) {
-    await Promise.all(Object.entries(STREET_AUDIO_FILES).map(async ([key,url]) => {
+    await Promise.all(Object.entries({...STREET_AUDIO_FILES, ...CITY_MIX_AUDIO_FILES}).map(async ([key,url]) => {
       try {
         const response = await fetch(url, { signal: this.sampleAbort.signal });
         if (!response.ok) return;
@@ -152,7 +154,20 @@ export class SceneSound {
     }
     if (this.playBuffer(buffer, at, level, cutoff)) this.foleySequence.set(key, take + 1);
   }
-  event(kind: string, at?: SoundPoint & {severity?: number}) {
+  playAction(cue: string, level: number, at?: SoundPoint) {
+    const buffer = this.recordings.get('game-cues');
+    const key = 'action-bank:' + cue, take = this.foleySequence.get(key) || 0;
+    const slice = cityMixClip(cue,take);
+    if (!buffer || !slice || slice.start + slice.duration > buffer.duration + .001) return false;
+    const cutoff = at ? 1350 + 11000 * Math.pow(this.spatial(at).gain,1.3) : 13000;
+    if (!this.playBuffer(buffer,at,level,cutoff,slice)) return false;
+    this.foleySequence.set(key, take+1);
+    return true;
+  }
+  event(kind: string, at?: SoundPoint & {severity?: number; hitKind?: string}) {
+    const action = worldCityCue(kind,at?.hitKind);
+    if (action && this.playAction(action.cue,action.level,at)) return;
+    if (kind === 'vehicle-disabled') { this.foley('crash-light',at,.33); return; }
     if(kind==='pepper-spray'){this.burst(.85,1600,.14,'bandpass',at);return;}
     const foley = kind === 'door-close' || kind === 'ignition' ? kind : streetFoleyKey(kind, at?.severity);
     if (foley) {
@@ -176,7 +191,7 @@ export class SceneSound {
     if (!c || !this.master || this.paused || this.disposed) return;
     let loop = this.loops.get(name);
     if (!loop) {
-      if (volume <= 0 || this.loops.size >= 6) return;
+      if (volume <= 0 || this.loops.size + this.motorLoops.length >= 6) return;
       loop = { source: c.createOscillator(), gain: c.createGain(), filter: c.createBiquadFilter(), pan: c.createStereoPanner() };
       loop.source.type = type; loop.gain.gain.value = 0; loop.filter.type = 'lowpass';
       loop.source.connect(loop.filter).connect(loop.gain).connect(loop.pan).connect(this.master); loop.source.start(); this.loops.set(name, loop);
@@ -188,6 +203,63 @@ export class SceneSound {
     loop.filter.frequency.setTargetAtTime(cutoff, now, .12);
     loop.gain.gain.setTargetAtTime(clamp(volume, 0, .2), now, .12);
   }
+  private retireLayer(layer: Ambience, now: number) {
+    // A rapid series of state flips cannot leave unbounded retiring voices.
+    if(this.fadingAmbience.size >= 4) {
+      const oldest=this.fadingAmbience.values().next().value;
+      if(oldest){
+        this.fadingAmbience.delete(oldest);
+        oldest.source.onended=null;
+        try { oldest.source.stop(); } catch { /* already ended */ }
+        oldest.source.disconnect(); oldest.gain.disconnect(); oldest.filter.disconnect();
+      }
+    }
+    this.fadingAmbience.add(layer);
+    layer.gain.gain.setTargetAtTime(0,now,.025);
+    layer.source.onended = () => {
+      this.fadingAmbience.delete(layer);
+      layer.source.disconnect(); layer.gain.disconnect(); layer.filter.disconnect();
+    };
+    layer.source.stop(now+.12);
+  }
+  private discardOscillator(key: string) {
+    const l=this.loops.get(key);
+    if(!l) return;
+    this.loops.delete(key);
+    l.source.stop(); l.source.disconnect(); l.filter.disconnect(); l.gain.disconnect(); l.pan.disconnect();
+  }
+  /** Reuses the two motor voice slots. Invalid or missing assets retain existing synthesis. */
+  recordedMotor(mix: MotorMix | null) {
+    const c=this.context;
+    if (!c || !this.master || this.paused || this.disposed || c.state!=='running') return false;
+    if (!mix) {
+      for(const layer of this.motorLoops) this.retireLayer(layer,c.currentTime);
+      this.motorLoops=[];
+      return false;
+    }
+    if (!this.motorLoops.length) {
+      const idle=this.recordings.get('motor-idle'), drive=this.recordings.get('motor-drive');
+      if (!idle || !drive || idle.duration < .20 || drive.duration < .20) return false;
+      const previous = Number(this.loops.has('car'))+Number(this.loops.has('car-body'));
+      if (this.loops.size-previous >= 5) return false;
+      this.discardOscillator('car'); this.discardOscillator('car-body');
+      for(const buffer of [idle,drive]) {
+        const source=c.createBufferSource(), gain=c.createGain(), filter=c.createBiquadFilter();
+        source.buffer=buffer;source.loop=true;gain.gain.value=0;filter.type='lowpass';
+        source.connect(filter).connect(gain).connect(this.master);
+        source.start(c.currentTime);
+        this.motorLoops.push({source,gain,filter,recorded:true});
+      }
+    }
+    const now=c.currentTime, params=[mix.idle,mix.drive];
+    this.motorLoops.forEach(({source,gain,filter},i)=>{
+      const p=params[i];
+      source.playbackRate.setTargetAtTime(clamp(p.rate,.70,1.45),now,.13);
+      gain.gain.setTargetAtTime(clamp(p.gain,0,.20),now,.13);
+      filter.frequency.setTargetAtTime(clamp(p.cutoff,380,2000),now,.13);
+    });
+    return true;
+  }
   /** Three bounded, reusable environment buses, separate from transient voices. */
   ambience(name: BedName, volume: number, cutoff: number) {
     const c = this.context;
@@ -196,13 +268,7 @@ export class SceneSound {
     let loop = this.ambienceLoops.get(name);
     if (loop && decoded && !loop.recorded && volume > 0) {
       const oldLoop = loop, now = c.currentTime;
-      this.fadingAmbience.add(oldLoop);
-      oldLoop.gain.gain.setTargetAtTime(0, now, .05);
-      oldLoop.source.onended = () => {
-        this.fadingAmbience.delete(oldLoop);
-        oldLoop.source.disconnect(); oldLoop.gain.disconnect(); oldLoop.filter.disconnect();
-      };
-      oldLoop.source.stop(now + .23);
+      this.retireLayer(oldLoop,now);
       this.ambienceLoops.delete(name);
       loop = undefined;
     }
@@ -232,6 +298,7 @@ export class SceneSound {
   suspend() {
     if(this.paused)return;
     this.paused = true; this.stopVoices(); this.silenceLoops(); this.ambienceLoops.forEach(l=>{const now=this.context?.currentTime??0;l.gain.gain.cancelScheduledValues(now);l.gain.gain.setValueAtTime(0,now);});
+    this.motorLoops.forEach(l=>{const now=this.context?.currentTime??0;l.gain.gain.cancelScheduledValues(now);l.gain.gain.setValueAtTime(0,now);});
     this.setVolume(this.gain);
     void this.context?.suspend().catch(() => {});
   }
@@ -242,6 +309,8 @@ export class SceneSound {
     this.loops.forEach(l => { l.source.stop(); l.source.disconnect(); l.filter.disconnect(); l.gain.disconnect(); l.pan.disconnect(); });
     this.ambienceLoops.forEach(l => { l.source.stop(); l.source.disconnect(); l.filter.disconnect(); l.gain.disconnect(); });
     this.ambienceLoops.clear();
+    this.motorLoops.forEach(l => { l.source.stop(); l.source.disconnect(); l.filter.disconnect(); l.gain.disconnect(); });
+    this.motorLoops=[];
     this.fadingAmbience.forEach(l => { l.source.onended=null; try{l.source.stop();}catch{} l.source.disconnect(); l.filter.disconnect(); l.gain.disconnect(); });
     this.fadingAmbience.clear();
     this.loops.clear(); this.master?.disconnect(); this.compressor?.disconnect();
