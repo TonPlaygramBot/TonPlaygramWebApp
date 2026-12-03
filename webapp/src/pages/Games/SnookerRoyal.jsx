@@ -135,7 +135,8 @@ import {
 import { resolvePocketMouthAimPoint } from './poolRoyalePocketAim.js';
 import SnookerShotCoach from './SnookerShotCoach.jsx';
 import SnookerMatchHud from './SnookerMatchHud.tsx';
-import { poolRoyalHudLayout, POOL_SPIN_DIAMETER_PX } from './poolRoyalHudLayout.js';
+import { poolRoyalHudLayout, POOL_SPIN_DIAMETER_PX, poolRoyalUiScale, poolRoyalSpinHudBottom } from './poolRoyalHudLayout.js';
+import { poolCueGuideResponse } from './poolRoyaleGuideResponse.js';
 import { clipGuideTravel } from './shared/billiardsGuideGeometry.js';
 import { inspectSnookerDirectContact, isSnookerObstructed } from '../../utils/snookerVisibility.js';
 import { resolveSnookerImpactAudio } from './snookerImpactAudio.js';
@@ -5260,7 +5261,6 @@ const STANDING_VIEW_AIM_LINE_LERP = 0.2; // aiming line interpolation factor whi
 const RAIL_OVERHEAD_AIM_ZOOM = 0.94; // gently pull the rail overhead view closer for middle-pocket aims
 const RAIL_OVERHEAD_AIM_PHI_LIFT = 0.014; // match Pool Royale rail-overhead aim tilt
 const RAIL_OVERHEAD_REPLAY_FOV = STANDING_VIEW_FOV + 6; // widen rail-overhead lens so both near short-rail pockets stay in frame on portrait
-const BACKSPIN_DIRECTION_PREVIEW = 1; // show draw/backswing direction on cue-ball follow line
 const AIM_SPIN_PREVIEW_SIDE = 1;
 const AIM_SPIN_PREVIEW_FORWARD = 0.18;
 const POCKET_VIEW_SMOOTH_TIME = 0.08; // seconds to ease pocket camera transitions
@@ -6612,28 +6612,22 @@ function buildSwerveAimLinePoints(
   return points;
 }
 
-function resolveCueFollowGuideDir2D(cueDir, aimDir, physicsSpin = null) {
-  const aim = aimDir?.clone?.() ?? new THREE.Vector2(0, 1);
-  if (aim.lengthSq() < 1e-8) aim.set(0, 1);
-  else aim.normalize();
-
-  const spinY = physicsSpin?.y ?? 0;
-  const hasSpinDrivenCueFollow = Math.abs(spinY) > 1e-4;
-  const followDir =
-    cueDir?.clone?.() ??
-    (hasSpinDrivenCueFollow && spinY < 0 ? aim.clone().negate() : aim.clone());
-  if (followDir.lengthSq() < 1e-8) followDir.copy(aim);
-  else followDir.normalize();
-
-  const backSpinWeight = Math.max(0, -spinY);
-  if (backSpinWeight > 1e-8) {
-    followDir.lerp(
-      aim.clone().negate(),
-      Math.min(1, backSpinWeight * BACKSPIN_DIRECTION_PREVIEW)
-    );
-    if (followDir.lengthSq() > 1e-8) followDir.normalize();
-  }
-  return followDir;
+function resolveCueFollowGuide(cueDir, aimDir, targetDir, spin, powerStrength, ballImpact) {
+  // Use Pool's equal-mass follow/draw preview without importing Pool's table geometry.
+  const alignment = targetDir ? THREE.MathUtils.clamp(Math.abs(aimDir.dot(targetDir)), 0, 1) : 0;
+  const transfer = powerStrength > 1e-5
+    ? Math.sqrt(Math.max(1 - alignment * alignment, 0))
+    : (cueDir ? 1 : 0);
+  const response = poolCueGuideResponse({
+    incoming: aimDir, tangent: cueDir, transfer,
+    spinY: normalizeSpinInput(spin).y, ballImpact
+  });
+  return {
+    direction: new THREE.Vector3(response.direction.x, 0, response.direction.y),
+    length: response.strength > 1e-5 ? BALL_R * (5 + 23 * Math.max(0, powerStrength)) * response.strength : 0,
+    backwards: response.direction.x * aimDir.x + response.direction.y * aimDir.y < 0,
+    power: powerStrength * transfer
+  };
 }
 
 // calculate impact point and post-collision direction for aiming guide
@@ -12800,9 +12794,8 @@ function SnookerRoyalGame({
   }, []);
   const chalkMeshesRef = useRef([]);
   const chalkAreaRef = useRef(null);
-  const [uiScale, setUiScale] = useState(() =>
-    detectCoarsePointer() ? TOUCH_UI_SCALE : POINTER_UI_SCALE
-  );
+  const [coarsePointer, setCoarsePointer] = useState(detectCoarsePointer);
+  const uiScale = coarsePointer ? TOUCH_UI_SCALE : POINTER_UI_SCALE;
   const chromeUiLiftPx = useMemo(() => {
     if (typeof window === 'undefined') return 0;
     const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
@@ -12842,7 +12835,7 @@ function SnookerRoyalGame({
       return undefined;
     }
     const updateScale = () => {
-      setUiScale(detectCoarsePointer() ? TOUCH_UI_SCALE : POINTER_UI_SCALE);
+      setCoarsePointer(detectCoarsePointer());
       setIsPortrait(window.innerHeight >= window.innerWidth);
     };
     updateScale();
@@ -23221,15 +23214,6 @@ const shotPowerRef = useRef(0);
           const liftAngle = resolveUserCueLift();
           const liftStrength = normalizeCueLift(liftAngle);
           const physicsSpin = mapSpinForPhysics(appliedSpin);
-          if (shotPrediction) {
-            const guideCueDir = resolveCueFollowGuideDir2D(
-              shotPrediction.cueDir,
-              aimDir,
-              physicsSpin
-            );
-            shotPrediction.cueLineDir =
-              guideCueDir.lengthSq() > 1e-8 ? guideCueDir : null;
-          }
           const ranges = spinRangeRef.current || {};
           let shotImpactApplied = false;
           const applyCueBallImpact = () => {
@@ -26096,25 +26080,15 @@ const shotPowerRef = useRef(0);
           } else {
             aimFocusRef.current = null;
           }
-          const hasSpinDrivenCueFollow = Math.abs(physicsSpin.y || 0) > 1e-4;
-          const cueFollowDir2D = resolveCueFollowGuideDir2D(
-            cueDir,
-            guideAimDir2D,
-            physicsSpin
+          const cueFollow = resolveCueFollowGuide(
+            cueDir, guideAimDir2D, targetDir, physicsSpin, powerStrength, Boolean(targetBall)
           );
-          const cueFollowDirSpinAdjusted = new THREE.Vector3(
-            cueFollowDir2D.x,
-            0,
-            cueFollowDir2D.y
-          );
-          const spinVerticalInfluence = (physicsSpin.y || 0) * 0.68;
-          const cueFollowLength =
-            BALL_R * (12 + powerStrength * 18) * (1 + spinVerticalInfluence * 0.4);
-          const followEnd = guideEndAtTableEdge(end, cueFollowDirSpinAdjusted, cueFollowLength, balls, ['cue', targetBall?.id].filter((id) => id != null));
+          const followEnd = guideEndAtTableEdge(end, cueFollow.direction, cueFollow.length, balls, ['cue', targetBall?.id].filter((id) => id != null));
           cueAfterGeom.setFromPoints([end, followEnd]);
-          cueAfter.visible = Boolean(cueDir || hasSpinDrivenCueFollow) && end.distanceToSquared(followEnd) > 1e-8;
-          cueAfter.material.color.setHex(0x7ce7ff);
-          cueAfter.material.opacity = 0.35 + 0.35 * powerStrength;
+          cueAfterGeom.computeBoundingSphere();
+          cueAfter.visible = cueFollow.length > 1e-5 && end.distanceToSquared(followEnd) > 1e-8;
+          cueAfter.material.color.setHex(cueFollow.backwards ? 0xff3b3b : 0x7ce7ff);
+          cueAfter.material.opacity = 0.35 + 0.35 * cueFollow.power;
           cueAfter.computeLineDistances();
           if (impactRingEnabled && targetBall) {
             impactRing.visible = true;
@@ -26331,25 +26305,15 @@ const shotPowerRef = useRef(0);
             end.clone().add(perp.clone().multiplyScalar(-AIM_TICK_HALF_LENGTH))
           ]);
           tick.visible = true;
-          const hasSpinDrivenCueFollow = Math.abs(remotePhysicsSpin.y || 0) > 1e-4;
-          const cueFollowDir2D = resolveCueFollowGuideDir2D(
-            cueDir,
-            guideAimDir2D,
-            remotePhysicsSpin
+          const cueFollow = resolveCueFollowGuide(
+            cueDir, guideAimDir2D, targetDir, remotePhysicsSpin, powerStrength, Boolean(targetBall)
           );
-          const cueFollowDirSpinAdjusted = new THREE.Vector3(
-            cueFollowDir2D.x,
-            0,
-            cueFollowDir2D.y
-          );
-          const spinVerticalInfluence = (remotePhysicsSpin.y || 0) * 0.68;
-          const cueFollowLength =
-            BALL_R * (12 + powerStrength * 18) * (1 + spinVerticalInfluence * 0.4);
-          const followEnd = guideEndAtTableEdge(end, cueFollowDirSpinAdjusted, cueFollowLength, balls, ['cue', targetBall?.id].filter((id) => id != null));
+          const followEnd = guideEndAtTableEdge(end, cueFollow.direction, cueFollow.length, balls, ['cue', targetBall?.id].filter((id) => id != null));
           cueAfterGeom.setFromPoints([end, followEnd]);
-          cueAfter.visible = Boolean(cueDir || hasSpinDrivenCueFollow) && end.distanceToSquared(followEnd) > 1e-8;
-          cueAfter.material.color.setHex(0x7ce7ff);
-          cueAfter.material.opacity = 0.35 + 0.35 * powerStrength;
+          cueAfterGeom.computeBoundingSphere();
+          cueAfter.visible = cueFollow.length > 1e-5 && end.distanceToSquared(followEnd) > 1e-8;
+          cueAfter.material.color.setHex(cueFollow.backwards ? 0xff3b3b : 0x7ce7ff);
+          cueAfter.material.opacity = 0.35 + 0.35 * cueFollow.power;
           cueAfter.computeLineDistances();
           impactRing.visible = false;
           const backInfo = calcTarget(
@@ -28275,8 +28239,13 @@ const shotPowerRef = useRef(0);
       : null;
   const controlLayout = poolRoyalHudLayout({ uiScale, portrait: isPortrait,
     bottom: 12 + chromeUiLiftPx + sharedHudLiftPx + spinControllerLiftPx - sharedBottomControlsDropPx });
-  const matchPromptBottom = controlLayout.avatars.bottom +
-    Math.max(96, POOL_SPIN_DIAMETER_PX * uiScale * 0.88 + 12);
+  const spinUiScale = poolRoyalUiScale(coarsePointer, activeFrameRateOption?.fps);
+  const spinControlStyle = poolRoyalHudLayout({ uiScale: spinUiScale, portrait: isPortrait,
+    bottom: poolRoyalSpinHudBottom(portraitViewport, chromeUiLiftPx) }).spin;
+  const matchPromptBottom = Math.max(
+    controlLayout.avatars.bottom + Math.max(96, POOL_SPIN_DIAMETER_PX * uiScale * 0.88 + 12),
+    spinControlStyle.bottom + POOL_SPIN_DIAMETER_PX * spinUiScale * 0.88 + 12
+  );
   const bottomHudVisible = hud.turn != null && !hud.over && !shotActive && !replayActive;
   const bottomHudScale = isPortrait ? uiScale * 1.08 : uiScale * 1.12;
   const avatarSizeClass = isPortrait ? 'h-[2.9rem] w-[2.9rem]' : 'h-[3.7rem] w-[3.7rem]';
@@ -29570,8 +29539,8 @@ const shotPowerRef = useRef(0);
       {showSpinController && !replayActive && (
         <div
           ref={spinBoxRef}
-          className={`absolute ${showPlayerControls ? '' : 'pointer-events-none'}`}
-          style={controlLayout.spin}
+          className={`absolute z-40 ${showPlayerControls ? '' : 'pointer-events-none'}`}
+          style={spinControlStyle}
         >
           <div
             id="spinBox"

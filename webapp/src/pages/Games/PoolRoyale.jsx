@@ -9,7 +9,7 @@ import React, {
 } from 'react';
 import * as THREE from 'three';
 import { royalCameraBlendFromDrag, captureRoyalPlayerView } from './shared/royalCameraControls.ts';
-import { poolRoyalHudLayout, POOL_SPIN_DIAMETER_PX, POOL_AVATAR_SIZE_PX } from './poolRoyalHudLayout.js';
+import { poolRoyalHudLayout, POOL_SPIN_DIAMETER_PX, POOL_AVATAR_SIZE_PX, poolRoyalUiScale, poolRoyalSpinHudBottom } from './poolRoyalHudLayout.js';
 import { PoolRoyalPocketLights } from './shared/poolRoyalPocketLights.ts';
 import { createShowoodTableGeometry, closestPointOnPoolCushion, raycastPoolCushions, projectPoolBallFromCushions, groundShowoodTableLegs } from './shared/poolRoyaleShowoodGeometry.js';
 import polygonClipping from 'polygon-clipping';
@@ -1201,8 +1201,6 @@ const SIZE_REDUCTION = 0.7;
 const GLOBAL_SIZE_FACTOR = 0.85 * SIZE_REDUCTION;
 const TABLE_DISPLAY_SCALE = 0.89; // make the table read a bit larger in portrait while preserving proportions
 const WORLD_SCALE = 0.85 * GLOBAL_SIZE_FACTOR * 0.7 * TABLE_DISPLAY_SCALE;
-const TOUCH_UI_SCALE = SIZE_REDUCTION;
-const POINTER_UI_SCALE = 1;
 const CUE_STYLE_STORAGE_KEY = 'tonplayCueStyleIndex';
 const TABLE_FINISH_STORAGE_KEY = 'poolRoyaleTableFinish';
 const CLOTH_COLOR_STORAGE_KEY = 'poolRoyaleClothColor';
@@ -3788,12 +3786,6 @@ const resolveGraphicsResolutionTier = (fps) => {
     GRAPHICS_RESOLUTION_BY_FPS.find((tier) => safeFps >= tier.minFps) ??
     GRAPHICS_RESOLUTION_BY_FPS[GRAPHICS_RESOLUTION_BY_FPS.length - 1]
   );
-};
-const resolveGraphicsUiScaleFactor = (fps) => {
-  const safeFps = Number.isFinite(fps) ? fps : 60;
-  if (safeFps >= 120) return 1.08;
-  if (safeFps >= 90) return 1.04;
-  return 1;
 };
 let runtimeTextureProfile = Object.freeze({
   textureSize: resolveGraphicsResolutionTier(90).textureSize,
@@ -14999,10 +14991,6 @@ function PoolRoyaleGame({
     () => resolveGraphicsResolutionTier(activeFrameRateOption?.fps),
     [activeFrameRateOption]
   );
-  const graphicsUiScaleFactor = useMemo(
-    () => resolveGraphicsUiScaleFactor(activeFrameRateOption?.fps),
-    [activeFrameRateOption]
-  );
   const autoHdriResolutionFromGraphics = useMemo(() => {
     return activeGraphicsResolutionTier?.key ?? resolveHdriResolutionForTable(responsiveTableSize);
   }, [activeGraphicsResolutionTier, responsiveTableSize]);
@@ -15959,10 +15947,8 @@ function PoolRoyaleGame({
   }, []);
   const chalkMeshesRef = useRef([]);
   const chalkAreaRef = useRef(null);
-  const [uiScale, setUiScale] = useState(() => {
-    const baseScale = detectCoarsePointer() ? TOUCH_UI_SCALE : POINTER_UI_SCALE;
-    return baseScale * graphicsUiScaleFactor;
-  });
+  const spinUiFps = activeFrameRateOption?.fps;
+  const [uiScale, setUiScale] = useState(() => poolRoyalUiScale(detectCoarsePointer(), spinUiFps));
   const chromeUiLiftPx = useMemo(() => {
     if (typeof window === 'undefined') return 0;
     const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
@@ -15986,7 +15972,6 @@ function PoolRoyaleGame({
   const sideControlsBottomPx =
     SPIN_CONTROL_DIAMETER_PX + 2 + chromeUiLiftPx + sharedHudLiftPx + spinControllerLiftPx - viewButtonsOffsetPx;
   const rightControlsLiftPx = 2;
-  const sharedBottomControlsDropPx = 8;
   const [isPortrait, setIsPortrait] = useState(
     () => (typeof window === 'undefined' ? true : window.innerHeight >= window.innerWidth)
   );
@@ -16002,8 +15987,7 @@ function PoolRoyaleGame({
       return undefined;
     }
     const updateScale = () => {
-      const baseScale = detectCoarsePointer() ? TOUCH_UI_SCALE : POINTER_UI_SCALE;
-      setUiScale(baseScale * graphicsUiScaleFactor);
+      setUiScale(poolRoyalUiScale(detectCoarsePointer(), spinUiFps));
       setIsPortrait(window.innerHeight >= window.innerWidth);
     };
     updateScale();
@@ -16030,7 +16014,7 @@ function PoolRoyaleGame({
         coarseQuery.removeListener(updateScale);
       }
     };
-  }, [graphicsUiScaleFactor]);
+  }, [spinUiFps]);
 
   useEffect(() => {
     lookModeRef.current = isLookMode;
@@ -33791,7 +33775,7 @@ const shotPowerRef = useRef(0);
     hud.turn != null && !hud.over && (isOnlineMatch || !replayActive);
   const hideAvatarHudForShot = !isOnlineMatch && (pocketCameraActive || replayActive);
   const controlLayout = poolRoyalHudLayout({ uiScale, portrait: isPortrait,
-    bottom: 12 + chromeUiLiftPx + sharedHudLiftPx + spinControllerLiftPx - sharedBottomControlsDropPx });
+    bottom: poolRoyalSpinHudBottom(portraitViewport, chromeUiLiftPx) });
   const avatarStyle = { width: POOL_AVATAR_SIZE_PX, height: POOL_AVATAR_SIZE_PX };
   const avatarSizeClass = 'h-10 w-10';
   const nameWidthClass = usePortraitHudLayout ? 'max-w-[10.5rem]' : 'max-w-[13rem]';
