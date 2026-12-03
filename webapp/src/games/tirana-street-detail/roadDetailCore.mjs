@@ -115,9 +115,39 @@ export function buildRoadDetails(world,{signals=[],river=[],exclude=()=>false,in
 }
 /** Stable grid broad phase, bounded to existing occupied cells. */
 export function createPostCollider(posts){
-  const cells=new Map();for(const p of posts){const key=`${Math.floor(p.x/8)},${Math.floor(p.z/8)}`;if(!cells.has(key))cells.set(key,[]);cells.get(key).push({...p});}
-  return (body,radius)=>{if(!body||![body.x,body.z,radius].every(finite)||radius<=0||radius>4)return false;let hit=false;
-    const x0=Math.floor((body.x-radius-POST_RADIUS)/8),x1=Math.floor((body.x+radius+POST_RADIUS)/8),z0=Math.floor((body.z-radius-POST_RADIUS)/8),z1=Math.floor((body.z+radius+POST_RADIUS)/8);
-    for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++)for(const p of cells.get(`${x},${z}`)||[]){const dx=body.x-p.x,dz=body.z-p.z,d=Math.hypot(dx,dz),limit=radius+p.radius;if(d>=limit)continue;body.x=p.x+(d>1e-8?dx/d:1)*(limit+.001);body.z=p.z+(d>1e-8?dz/d:0)*(limit+.001);hit=true;}return hit;
+  // Numeric buckets avoid building a string for each candidate cell on every
+  // fixed step. Preserve the original X/Z and insertion order of resolution.
+  const columns=new Map();
+  for(const p of posts){
+    const x=Math.floor(p.x/8),z=Math.floor(p.z/8);
+    let column=columns.get(x);
+    if(!column){column=new Map();columns.set(x,column);}
+    let bucket=column.get(z);
+    if(!bucket){bucket=[];column.set(z,bucket);}
+    bucket.push({...p});
+  }
+  return (body,radius)=>{
+    if(!body||!finite(body.x)||!finite(body.z)||!finite(radius)||radius<=0||radius>4)return false;
+    let hit=false;
+    const x0=Math.floor((body.x-radius-POST_RADIUS)/8),x1=Math.floor((body.x+radius+POST_RADIUS)/8);
+    const z0=Math.floor((body.z-radius-POST_RADIUS)/8),z1=Math.floor((body.z+radius+POST_RADIUS)/8);
+    for(let x=x0;x<=x1;x++){
+      const column=columns.get(x);
+      if(!column)continue;
+      for(let z=z0;z<=z1;z++){
+        const bucket=column.get(z);
+        if(!bucket)continue;
+        for(const p of bucket){
+          const dx=body.x-p.x,dz=body.z-p.z,limit=radius+p.radius;
+          if(Math.abs(dx)>limit||Math.abs(dz)>limit)continue;
+          const d=Math.hypot(dx,dz);
+          if(d>=limit)continue;
+          body.x=p.x+(d>1e-8?dx/d:1)*(limit+.001);
+          body.z=p.z+(d>1e-8?dz/d:0)*(limit+.001);
+          hit=true;
+        }
+      }
+    }
+    return hit;
   };
 }
