@@ -269,8 +269,10 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
       />
       <header className="tsc-header">
         <strong>TIRANA STREETS<small>{storyPreview?'STORY PREVIEW':mission?.operation?'CITY OPERATION':'CITY CAMPAIGN'}</small></strong>
-        <button className="tsc-map-button" aria-label="Open city map" onClick={() => open('map')}><MapIcon size={16} aria-hidden="true"/><span>MAP</span></button>
-        <button className="tsc-menu-button" onClick={() => open('journal')}><MenuIcon size={16} aria-hidden="true"/><span>MENU</span></button>
+        <nav className="tsc-header-actions" aria-label="City controls">
+          <button type="button" className="tsc-map-button" aria-label="Open city map" onClick={() => open('map')}><MapIcon size={16} aria-hidden="true"/><span>MAP</span></button>
+          <button type="button" className="tsc-menu-button" onClick={() => open('journal')}><MenuIcon size={16} aria-hidden="true"/><span>MENU</span></button>
+        </nav>
       </header>
       {failure && (
         <div className="tsc-error" role="alert">
