@@ -305,7 +305,32 @@
   .tsc:has(.ts-weapon-quickhud) .tsc-access-tools {
     bottom:calc(var(--tsc-foot-base) + var(--tsc-foot-height) + 94px);
   }
+  /* Keep the radio above both thumb sides even with large touch targets. */
+  .tsc.is-driving {
+    --tsc-drive-context-bottom:calc(80px + var(--action-size) * 2 + env(safe-area-inset-bottom,0px));
+    --tsc-drive-context-min:52px;
+  }
+  .tsc.is-driving .tsc-context-action { bottom:var(--tsc-drive-context-bottom); }
+  .tsc.is-driving .tsc-context-action button { min-height:var(--tsc-drive-context-min); }
+  .tsc.is-driving .ts-radio {
+    --tsc-radio-floor:274px;
+    bottom:max(
+      calc(var(--tsc-radio-floor) + env(safe-area-inset-bottom,0px)),
+      calc(266px + env(safe-area-inset-bottom,0px))
+    );
+  }
+  .tsc.is-driving:has(.tsc-context-action button) .ts-radio {
+    bottom:max(
+      calc(var(--tsc-radio-floor) + env(safe-area-inset-bottom,0px)),
+      calc(266px + env(safe-area-inset-bottom,0px)),
+      calc(var(--tsc-drive-context-bottom) + var(--tsc-drive-context-min) + 8px)
+    );
+  }
   .tsc.is-driving .tsc-stick,.tsc.is-driving .tsc-actions,.tsc.is-flying .tsc-stick,.tsc.is-flying .tsc-actions {
     bottom:var(--tsc-drive-base);
   }
+}
+
+@media (orientation:portrait) and (max-width:600px) and (max-height:650px) {
+  .tsc.is-driving .ts-radio { --tsc-radio-floor:254px; }
 }
