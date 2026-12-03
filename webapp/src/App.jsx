@@ -346,7 +346,7 @@ export default function App() {
                       <div className="p-4 text-center">Loading 4 in a Row…</div>
                     }
                   >
-                    <GameLiveAvatarOverlay gameSlug="fourinrowroyale">
+                    <GameLiveAvatarOverlay gameSlug="fourinrowroyale" onlineOnly>
                       <FourInRowRoyal />
                     </GameLiveAvatarOverlay>
                   </Suspense>

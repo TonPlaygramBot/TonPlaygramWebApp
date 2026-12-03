@@ -833,6 +833,11 @@ export default function FourInRowRoyal() {
   const [movePending, setMovePending] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState(onlineMode ? 'Connecting to the table…' : '');
   const [rendererUnavailable, setRendererUnavailable] = useState(false);
+  const [syncedCallMatch, setSyncedCallMatch] = useState(null);
+  const callReady = Boolean(
+    onlineMode && onlineTableId && accountId &&
+    syncedCallMatch?.tableId === onlineTableId && syncedCallMatch?.accountId === accountId
+  );
   const setPresentationBusy = (busy) => {
     presentationBusyRef.current = busy;
     setIsAnimating(busy);
@@ -852,11 +857,14 @@ export default function FourInRowRoyal() {
     }
     let active = true;
     onlineRevisionRef.current = -1;
+    setSyncedCallMatch(null);
     const handleState = (state = {}) => {
       if (!active || state.tableId !== onlineTableId) return;
       const mapped = mapFourInRowSnapshot(state, accountId);
       if (!mapped || mapped.revision < onlineRevisionRef.current) return;
       setConnectionStatus('');
+      setSyncedCallMatch((previous) => previous?.tableId === onlineTableId && previous?.accountId === accountId
+        ? previous : { tableId: onlineTableId, accountId });
       movePendingRef.current = false;
       setMovePending(false);
       if (mapped.revision === onlineRevisionRef.current) return;
@@ -892,7 +900,10 @@ export default function FourInRowRoyal() {
       });
     };
     const handleDisconnect = () => {
-      if (active) setConnectionStatus('Connection lost — reconnecting…');
+      if (active) {
+        setSyncedCallMatch(null);
+        setConnectionStatus('Connection lost — reconnecting…');
+      }
     };
     socket.on('fourInRowState', handleState);
     socket.on('connect', restoreSession);
@@ -2319,7 +2330,8 @@ export default function FourInRowRoyal() {
   ];
 
   return (
-    <div className="four-in-row-game relative bg-[#070b16] text-white" data-human-status={humanStatus}>
+    <div className="four-in-row-game relative bg-[#070b16] text-white" data-human-status={humanStatus}
+      data-live-video-blocking={configOpen || showGift || (winner && showWinnerActions) ? 'true' : undefined}>
       <div ref={mountRef} className="absolute inset-0" />
       {rendererUnavailable && (
         <FourInRowFallback board={board} winningCells={winningCells} dropCell={dropCell} isAnimating={isAnimating} />
@@ -2413,10 +2425,14 @@ export default function FourInRowRoyal() {
         <div className="four-brand"><span className="four-brand-mark" aria-hidden="true">④</span><div><h1>4 in a row</h1><span>ROYAL TABLE · {cols} × {rows}</span></div></div>
         <div className="four-players">
           <div className={`four-player ${turn === 'player' && !winner ? 'is-turn' : ''}`} data-self-player="true">
-            <span className="four-player-avatar"><img src={avatar || '/assets/icons/profile.svg'} alt={username} /><span className="four-chip-dot player" /></span><div><strong>{username}</strong><span>{reserveCount(board, 'player')} chips left</span></div><span className="four-player-tag">YOU</span>
+            <span className="four-player-avatar"><img data-fourinrow-live-avatar={callReady ? 'self' : undefined} src={avatar || '/assets/icons/profile.svg'} alt={username} /><span className="four-chip-dot player" /></span><div><strong>{username}</strong><span>{reserveCount(board, 'player')} chips left</span></div><span className="four-player-tag">YOU</span>
           </div>
           <div className={`four-player ${turn === 'ai' && !winner ? 'is-turn' : ''}`}>
-            <span className="four-chip-dot rival" /><div><strong>{onlineMode ? 'Online rival' : 'AI rival'}</strong><span>{reserveCount(board, 'ai')} chips left</span></div>
+            {onlineMode && <span className="four-player-avatar">
+              <img data-fourinrow-live-avatar={callReady ? 'opponent' : undefined} src="/assets/icons/profile.svg" alt="" />
+              <span className="four-chip-dot rival" />
+            </span>}
+            {!onlineMode && <span className="four-chip-dot rival" />}<div><strong>{onlineMode ? 'Online rival' : 'AI rival'}</strong><span>{reserveCount(board, 'ai')} chips left</span></div>
           </div>
         </div>
       </header>
