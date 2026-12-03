@@ -31,7 +31,7 @@ const create=(balance=30)=>{
    catalog:new Map([['portable-item',{entitlementId:'synthetic-portable',priceTPG:12,type:'virtual-item'}]])};
   return { io, view:()=>readStoreAmmo(io.load), buy:n=>commitStoreAmmo({...io,action:'purchase',requestId:id(n),sku:SANDBOX_AMMO.sku}),
    consume:n=>commitStoreAmmo({...io,action:'consume',requestId:id(n)}),
-   gear:n=>checkoutTiranaStore({...io,sku:'portable-item',requestId:id(n)}) };
+   gear:n=>checkoutTiranaStore({...io,sku:'portable-item',expectedPriceTPG:12,requestId:id(n)}) };
  };
  return {setup,account};
 };
