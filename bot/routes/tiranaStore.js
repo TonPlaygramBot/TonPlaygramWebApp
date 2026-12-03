@@ -6,11 +6,13 @@ import { resolveAccountBalance } from '../utils/userUtils.js';
 import { WEAPON_STORE_CATALOG } from '../../webapp/src/games/tiranastreets-november/weaponStoreCatalog.mjs';
 import { checkoutTiranaStore, quoteTiranaStore, tiranaStoreSandboxEnabled } from '../utils/tiranaStoreCheckout.js';
 import { applyTiranaStoreDebit } from '../utils/tiranaStoreMongo.js';
+import { commitStoreAmmo, readStoreAmmo } from '../utils/tiranaStoreAmmo.js';
+import { applyTiranaAmmoChange } from '../utils/tiranaStoreAmmoMongo.js';
 
-const sandboxEquipment = new Set(['armorCarrier','scope4x']);
+const sandboxPortableGear = new Set(['armorCarrier','scope4x','sigsauerTacticalAttack']);
 const serverCatalog = new Map(WEAPON_STORE_CATALOG
- .filter(item=>item.available && item.category==='equipment' && sandboxEquipment.has(item.weaponId))
- .map(item=>[item.id,Object.freeze({sku:item.id,entitlementId:item.weaponId,label:item.displayName,priceTPG:item.priceTPG})]));
+ .filter(item=>item.available && sandboxPortableGear.has(item.weaponId) && ['equipment','sidearm'].includes(item.category))
+ .map(item=>[item.id,Object.freeze({sku:item.id,entitlementId:item.weaponId,label:item.displayName,type:item.category==='equipment'?'equipment':'virtual-item',priceTPG:item.priceTPG})]));
 const router = Router();
 
 router.use(async (req,res,next)=>{
@@ -25,10 +27,11 @@ router.use(async (req,res,next)=>{
  req.tiranaStoreContext={
   load:async()=>{
    const account=await User.findOne(filter)
-     .select('accountId balance isBanned transactions.amount tiranaStreetsInventory tiranaStoreEntitlements').lean();
+     .select('accountId balance isBanned transactions.amount tiranaStreetsInventory tiranaStoreEntitlements tiranaAmmoReserve tiranaAmmoReceipts').lean();
    return account && (!hint||hint===account.accountId) ? account : null;
   },
-  atomicDebit:(change)=>applyTiranaStoreDebit(User,filter,change)
+  atomicDebit:(change)=>applyTiranaStoreDebit(User,filter,change),
+  atomicApply:(change)=>applyTiranaAmmoChange(User,filter,change)
  };
  return next();
 });
@@ -49,6 +52,22 @@ router.post('/purchase',async (req,res,next)=>{
    sku:body.sku,requestId:body.requestId,resolveBalance:resolveAccountBalance});
   return res.status(result.status).json(result.body);
  } catch (error) { return next(error); }
+});
+
+router.get('/ammo',async(req,res,next)=>{
+ try {const result=await readStoreAmmo(req.tiranaStoreContext.load);return res.status(result.status).json(result.body);}
+ catch(error){return next(error);}
+});
+router.post('/ammo',async(req,res,next)=>{
+ const body=req.body;
+ const expected=body?.action==='purchase'?'action,requestId,sku':'action,requestId';
+ if (!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).sort().join(',')!==expected)
+  return res.status(400).json({error:'invalid_ammo_request'});
+ try {
+  const result=await commitStoreAmmo({...req.tiranaStoreContext,resolveBalance:resolveAccountBalance,
+    action:body.action,requestId:body.requestId,sku:body.sku});
+  return res.status(result.status).json(result.body);
+ } catch(error){return next(error);}
 });
 
 export default router;
