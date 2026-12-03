@@ -19,7 +19,7 @@ const fixture=(balance=20,overrides={})=>{
    return structuredClone(stored);
   }
  };
- return { io, read:()=>structuredClone(stored), buy:(sku,requestId=key)=>checkoutTiranaStore({...io,sku,requestId}) };
+ return { io, read:()=>structuredClone(stored), buy:(sku,requestId=key,expectedPriceTPG=io.catalog.get(sku)?.priceTPG ?? 1)=>checkoutTiranaStore({...io,sku,requestId,expectedPriceTPG}) };
 };
 
 test('synthetic gate cannot enable production, unknown or external databases',()=>{
@@ -110,4 +110,21 @@ test('competing different SKUs cannot overspend the same synthetic wallet',async
  assert.equal(f.read().transactions.length,1);
  assert.equal(f.read().tiranaStoreEntitlements.length,1);
  assert.ok(f.read().balance>=0);
+});
+
+test('a changed quote cannot debit, but an exact retry replays a paid receipt after a price change',async()=>{
+ const f=fixture();
+ f.io.catalog=new Map(catalog);
+ f.io.catalog.set('gear-a',{...catalog.get('gear-a'),priceTPG:9});
+ assert.equal((await f.buy('gear-a',key,7)).body.error,'checkout_price_changed');
+ assert.equal((await f.buy('gear-a',key,0)).body.error,'invalid_checkout');
+ assert.equal(f.read().balance,20);
+ assert.equal(f.read().transactions.length,0);
+ assert.equal((await f.buy('gear-a',key,9)).status,200);
+ f.io.catalog.delete('gear-a');
+ const replay=await f.buy('gear-a',key,9);
+ assert.equal(replay.body.replayed,true);
+ assert.equal((await f.buy('gear-a',key,7)).body.error,'request_conflict');
+ assert.equal(f.read().balance,11);
+ assert.equal(f.read().transactions.length,1);
 });

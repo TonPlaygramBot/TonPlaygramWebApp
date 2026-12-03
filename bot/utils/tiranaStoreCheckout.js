@@ -21,8 +21,8 @@ export async function quoteTiranaStore({catalog, load, resolveBalance}) {
    owned: (account.tiranaStoreEntitlements ?? []).map(receipt=>receipt.sku)}};
 }
 
-export async function checkoutTiranaStore({catalog, load, atomicDebit, resolveBalance, sku, requestId, clock = () => new Date()}) {
- if (typeof sku !== 'string' || typeof requestId !== 'string' || !KEY.test(requestId))
+export async function checkoutTiranaStore({catalog, load, atomicDebit, resolveBalance, sku, requestId, expectedPriceTPG, clock = () => new Date()}) {
+ if (typeof sku !== 'string' || typeof requestId !== 'string' || !KEY.test(requestId) || !Number.isSafeInteger(expectedPriceTPG) || expectedPriceTPG <= 0)
    return failure(400, 'invalid_checkout');
  const normalizedId = requestId.toLowerCase();
  for (let i = 0; i < MAX_TRIES; i++) {
@@ -31,12 +31,13 @@ export async function checkoutTiranaStore({catalog, load, atomicDebit, resolveBa
    const receipts = account.tiranaStoreEntitlements ?? [];
    const old = receipts.find(item => item.requestId === normalizedId);
    if (old) {
-     if (old.sku !== sku) return failure(409, 'request_conflict');
+     if (old.sku !== sku || old.priceTPG !== expectedPriceTPG) return failure(409, 'request_conflict');
      return {status:200,body:{receipt:old,balance:account.balance,replayed:true}};
    }
    const item = catalog.get(sku);
    if (!item || !Number.isSafeInteger(item.priceTPG) || item.priceTPG <= 0)
      return failure(404, 'item_unavailable');
+   if (item.priceTPG !== expectedPriceTPG) return failure(409, 'checkout_price_changed');
    if (receipts.some(x => x.sku === sku)) return failure(409, 'already_owned');
    // Do not bill for gear whose legacy ownership has not been migrated.
    if (account.tiranaStreetsInventory != null) return failure(409, 'ownership_review_required');

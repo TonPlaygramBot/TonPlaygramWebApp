@@ -43,7 +43,7 @@ test('synthetic Tirana checkout survives database races and a real disconnect/re
   const load=()=>User.findOne(owner).lean();
   const io={load,resolveBalance:resolveAccountBalance,atomicApply:change=>applyTiranaAmmoChange(User,owner,change),
    atomicDebit:change=>applyTiranaStoreDebit(User,owner,change),catalog:catalogue};
-  return {io,load,view:()=>readStoreAmmo(load),gear:n=>checkoutTiranaStore({...io,sku:'synthetic-portable',requestId:id(n)}),
+  return {io,load,view:()=>readStoreAmmo(load),gear:n=>checkoutTiranaStore({...io,sku:'synthetic-portable',expectedPriceTPG:12,requestId:id(n)}),
    pack:n=>commitStoreAmmo({...io,action:'purchase',sku:SANDBOX_AMMO.sku,requestId:id(n)}),
    use:n=>commitStoreAmmo({...io,action:'consume',requestId:id(n)})};
  };

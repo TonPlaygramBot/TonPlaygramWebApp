@@ -45,11 +45,11 @@ router.get('/',async (req,res,next)=>{
 
 router.post('/purchase',async (req,res,next)=>{
  const body=req.body;
- if (!body || Array.isArray(body) || typeof body!=='object' || Object.keys(body).sort().join(',')!=='requestId,sku')
+ if (!body || Array.isArray(body) || typeof body!=='object' || Object.keys(body).sort().join(',')!=='expectedPriceTPG,requestId,sku')
   return res.status(400).json({error:'invalid_checkout'});
  try {
   const result=await checkoutTiranaStore({...req.tiranaStoreContext,catalog:serverCatalog,
-   sku:body.sku,requestId:body.requestId,resolveBalance:resolveAccountBalance});
+   sku:body.sku,requestId:body.requestId,expectedPriceTPG:body.expectedPriceTPG,resolveBalance:resolveAccountBalance});
   return res.status(result.status).json(result.body);
  } catch (error) { return next(error); }
 });
