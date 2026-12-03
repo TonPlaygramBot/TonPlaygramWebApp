@@ -167,14 +167,14 @@ it('reaches the production parking slots without moving or resizing the gun befo
   } finally { loading.mockRestore(); }
 });
 
-it.each([2, 3, 4])('lands for the next of %i seated players without torso lean or a handoff slide', count => {
+it.each([2, 3, 4])('lands by each of %i rollers without torso lean, then permits the next seated player to pick it up', count => {
   const yaws = count === 2 ? [0, Math.PI] : Array.from({ length: count }, (_, i) => i * Math.PI / 2);
   const seats = yaws.map(fixture);
   for (let roller = 0; roller < count; roller++) {
     const source = seats[roller], receiver = seats[(roller + count - 1) % count];
     const die = new THREE.Object3D(); source.boardRoot.add(die); die.position.copy(source.pickup);
-    const destinationWorld = receiver.boardRoot.localToWorld(receiver.pickup.clone());
-    const destination = source.boardRoot.worldToLocal(destinationWorld.clone());
+    const destination = source.pickup.clone();
+    const destinationWorld = source.boardRoot.localToWorld(destination.clone());
     const motion = createSnakeDiceInteraction(die, destination, { human: source.human, startedAt: 0 });
     const spine = source.human.actor.getObjectByName('Spine')!, hips = source.human.actor.getObjectByName('Hips')!;
     const spineQ = spine.quaternion.clone(), hipsPosition = hips.position.clone();
@@ -195,13 +195,16 @@ it.each([2, 3, 4])('lands for the next of %i seated players without torso lean o
     fresh.update(SNAKE_DICE_PRESENTATION_MS);
     expect(worldPoint(die).distanceTo(destinationWorld)).toBeLessThan(1e-9);
     fresh.dispose();
-    const pickup = createSnakeDiceInteraction(die, source.pickup, { human: receiver.human, startedAt: 3000 });
+    const nextPickupWorld = receiver.boardRoot.localToWorld(receiver.pickup.clone());
+    const nextPickup = source.boardRoot.worldToLocal(nextPickupWorld.clone());
+    die.position.copy(nextPickup); // The board passes the read result before the next grab.
+    const pickup = createSnakeDiceInteraction(die, nextPickup, { human: receiver.human, startedAt: 3000 });
     const receiverSpine = receiver.human.actor.getObjectByName('Spine')!, q = receiverSpine.quaternion.clone();
     for (let time = 3000; time <= 3640; time += 10) {
       pickup.update(time);
       expect(receiverSpine.quaternion.angleTo(q)).toBeLessThan(1e-7);
-      expect(worldPoint(die).distanceTo(destinationWorld)).toBeLessThan(0.003);
-      if (time >= 3480) expect(worldPoint(receiver.human.arms.right.palm).distanceTo(destinationWorld)).toBeLessThan(0.003);
+      expect(worldPoint(die).distanceTo(nextPickupWorld)).toBeLessThan(0.003);
+      if (time >= 3480) expect(worldPoint(receiver.human.arms.right.palm).distanceTo(nextPickupWorld)).toBeLessThan(0.003);
     }
     pickup.dispose();
   }
@@ -274,7 +277,7 @@ it.each([
   die.userData.setValue = (value: number) => die.quaternion.copy(getDiceOrientationQuaternion(value));
   boardRoot.add(die);
   die.position.copy(pickup);
-  const landing = pickup.clone().setZ(-pickup.z);
+  const landing = pickup.clone();
   const startedAt = performance.now();
   const motion = createSnakeDiceRollAnimation([die], {
     actor: entry, basePositions: [landing], values: [6], rollId: 1,
