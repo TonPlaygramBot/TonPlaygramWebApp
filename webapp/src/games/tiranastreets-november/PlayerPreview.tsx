@@ -5,11 +5,15 @@ import {loadPlayerModelBytes,discardPlayerModelBytes} from './playerModelBytes.m
 import {prepareHumanMaterials} from './street-career/humanMaterials.mjs';
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
 import {normalizePlayableHuman} from './street-career/humanoidRig.mjs';
+import {prepareTuriWardrobe,type TuriOutfit} from './turiWardrobe.mjs';
 import {disposeWeaponResources} from './weaponModelResources';
 export type PreviewState = {url:string;ready:boolean;message:string};
 /** One model and one WebGL context at a time, released before the game mounts. */
-export function PlayerPreview({url,label,onState}:{url:string|null;label:string;onState:(state:PreviewState)=>void}) {
+export function PlayerPreview({url,label,outfit='original',onState}:{url:string|null;label:string;outfit?:TuriOutfit;onState:(state:PreviewState)=>void}) {
   const host=useRef<HTMLDivElement>(null);
+  const outfitRef=useRef(outfit);
+  const wardrobe=useRef<ReturnType<typeof prepareTuriWardrobe>|undefined>(undefined);
+  useEffect(()=>{outfitRef.current=outfit;wardrobe.current?.set(outfit);},[outfit]);
   useEffect(()=>{
     if(!host.current||!url)return;
     const root=host.current,abort=new AbortController();
@@ -45,6 +49,7 @@ export function PlayerPreview({url,label,onState}:{url:string|null;label:string;
         if(closed){disposeWeaponResources([gltf.scene]);return;}
         try{model=normalizePlayableHuman(gltf.scene);}catch(error){disposeWeaponResources([gltf.scene]);throw error;}
         releaseMaterials=prepareHumanMaterials(model,{maxAnisotropy:renderer!.capabilities.getMaxAnisotropy()});
+        wardrobe.current=prepareTuriWardrobe(model,outfitRef.current);
         scene.add(model);
         const idle=gltf.animations.find(clip=>/idle/i.test(clip.name));
         if(idle){mixer=new T.AnimationMixer(model);mixer.clipAction(idle).play();}
@@ -52,7 +57,7 @@ export function PlayerPreview({url,label,onState}:{url:string|null;label:string;
       })().catch(error=>report(false,abort.signal.aborted?'The character download took too long. Tap Retry.':String(error?.message||error))).finally(()=>clearTimeout(timer));
     }catch{report(false,'WebGL is unavailable. Enable hardware graphics, then retry.');}
     return ()=>{
-      closed=true;clearTimeout(timer);abort.abort();cancelAnimationFrame(frame);observer?.disconnect();controls?.dispose();
+      closed=true;wardrobe.current=undefined;clearTimeout(timer);abort.abort();cancelAnimationFrame(frame);observer?.disconnect();controls?.dispose();
       mixer?.stopAllAction();if(model)mixer?.uncacheRoot(model);releaseMaterials?.();disposeWeaponResources([scene]);loader.dispose();
       renderer?.domElement.removeEventListener('webglcontextlost',lost);renderer?.dispose();renderer?.forceContextLoss();renderer?.domElement.remove();
     };

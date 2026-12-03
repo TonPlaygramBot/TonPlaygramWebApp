@@ -31,6 +31,7 @@ export class CityStores {
    const distance=Math.hypot(p.x-s.x,p.z-s.z);
    room.position.set(s.x,room.userData.baseY,s.z);room.visible=distance<200;
    if(distance<55)this.template.updateDisplays(room);
+   else this.template.setShowcaseDetail(room,false);
   }
  }
  dispose(){this.group.traverse(o=>{if(o instanceof T.InstancedMesh)o.dispose();});this.group.removeFromParent();this.group.clear();this.shops.clear();this.template.dispose();this.accessGeometry.dispose();this.signTexture.dispose();this.signMaterial.dispose();this.signGeometry.dispose();}

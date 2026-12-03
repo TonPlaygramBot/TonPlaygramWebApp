@@ -101,12 +101,63 @@ export function curlHumanoidFingers(root,bones,side,normal,curl=1){
   joint.updateWorldMatrix(false,true);
  }
 }
+const fistNormalCache = new WeakMap();
+const fistFingerNames = ['index','middle','ring','pinky'];
+const fistBends = {thumb:[.10,.16,.12],index:[.34,.43,.28],middle:[.35,.47,.29],ring:[.35,.47,.3],pinky:[.32,.44,.29]};
+
+// A handed pair produces opposite cross-product signs. Measure the true
+// flexion direction from the original bind-pose PIP -> terminal-tip chords;
+// capture it in wrist-local space, before an animation or IK changes the pose.
+export function calibrateHumanoidFist(bones,side){
+ const wrist=bones.get(side+'hand'),middle=bones.get(side+'handmiddle1'),index=bones.get(side+'handindex1'),little=bones.get(side+'handpinky1');
+ if(!wrist||!middle||!index||!little)return false;
+ const s=gripScratch(wrist);
+ middle.getWorldPosition(s.along).sub(wrist.getWorldPosition(s.origin)).normalize();
+ index.getWorldPosition(s.across).sub(little.getWorldPosition(s.spare));
+ s.across.addScaledVector(s.along,-s.across.dot(s.along)).normalize();
+ s.normal.crossVectors(s.across,s.along).normalize();
+ if(s.normal.lengthSq()<.5)return false;
+ let votes=0,measured=0;
+ for(const finger of fistFingerNames){
+  const root=bones.get(side+'hand'+finger+'1'),pip=bones.get(side+'hand'+finger+'2');
+  const dip=bones.get(side+'hand'+finger+'3'),tip=bones.get(side+'hand'+finger+'4');
+  if(!root||!pip||!dip||!tip||pip.parent!==root||dip.parent!==pip||tip.parent!==dip)continue;
+  tip.getWorldPosition(s.forward).sub(pip.getWorldPosition(s.spare));
+  const length=s.forward.length(), signal=s.forward.dot(s.normal);
+  if(length<1e-8||Math.abs(signal)<length*.06)continue;
+  votes+=Math.sign(signal);measured++;
+ }
+ if(measured<3||Math.abs(votes)<3)return false;
+ wrist.getWorldQuaternion(s.world);
+ fistNormalCache.set(wrist,s.normal.clone().multiplyScalar(Math.sign(votes)).applyQuaternion(s.world.invert()));
+ return true;
+}
+
 export function poseHumanoidFist(root,bones,side,amount=1){
  const wrist=bones.get(side+'hand'),middle=bones.get(side+'handmiddle1'),index=bones.get(side+'handindex1'),little=bones.get(side+'handpinky1');
  if(!wrist||!middle||!index||!little)return;
  const s=gripScratch(root);
- middle.getWorldPosition(s.along).sub(wrist.getWorldPosition(s.origin)).normalize();
- index.getWorldPosition(s.across).sub(little.getWorldPosition(s.spare)).normalize();
- s.normal.crossVectors(s.across,s.along).normalize();
- curlHumanoidFingers(root,bones,side,s.normal,amount);
+ const inward=fistNormalCache.get(wrist);
+ if(!inward){
+  middle.getWorldPosition(s.along).sub(wrist.getWorldPosition(s.origin)).normalize();
+  index.getWorldPosition(s.across).sub(little.getWorldPosition(s.spare)).normalize();
+  s.normal.crossVectors(s.across,s.along).normalize();
+  curlHumanoidFingers(root,bones,side,s.normal,amount);
+  return;
+ }
+ const strength=T.MathUtils.clamp(Number.isFinite(amount)?amount:0,0,1);
+ if(!strength)return;
+ s.normal.copy(inward).applyQuaternion(wrist.getWorldQuaternion(s.world));
+ for(const [finger,bends] of Object.entries(fistBends))for(let segment=1;segment<=3;segment++){
+  const joint=bones.get(side+'hand'+finger+segment);
+  const child=bones.get(side+'hand'+finger+(segment+1));
+  if(!joint?.parent||child?.parent!==joint)continue;
+  child.getWorldPosition(s.forward).sub(joint.getWorldPosition(s.spare)).normalize();
+  s.axis.crossVectors(s.forward,s.normal).normalize();
+  if(s.axis.lengthSq()<.5)continue;
+  s.turn.setFromAxisAngle(s.axis,bends[segment-1]*strength);
+  joint.parent.getWorldQuaternion(s.parent);
+  joint.quaternion.premultiply(s.q.copy(s.parent).invert().multiply(s.turn).multiply(s.parent)).normalize();
+  joint.updateWorldMatrix(false,true);
+ }
 }

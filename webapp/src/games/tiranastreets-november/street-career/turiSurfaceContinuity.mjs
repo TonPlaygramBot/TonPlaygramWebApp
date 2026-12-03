@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {TURI_COLLAR_PATCH} from './turiCollarPatch.mjs';
 
 const HEAD_MATERIAL = 'Turi multi-view head';
 const keyFor = (p, i) => `${Math.round(p.getX(i) * 1e5)},${Math.round(p.getY(i) * 1e5)},${Math.round(p.getZ(i) * 1e5)}`;
@@ -100,12 +101,63 @@ export function repairTuriAtlasPixels(geometry, pixels, width, height, seams = t
   return result;
 }
 
+const BODY_MATERIAL = 'model';
+const BODY_VERTEX_COUNT = 46515;
+const BODY_INDEX_COUNT = 244644;
+const BODY_ATLAS_SIZE = 2048;
+const SAMPLE_SIZE = 9;
+const JPEG_TOLERANCE = 4;
+
+/** The correction is calibrated on the original body atlas only. Confirm
+ * existing source colours first: other characters, resized atlases and
+ * unknown Turi revisions retain exactly their own textures. */
+export function applyTuriCollarPatch(pixels, width, height) {
+  if(width!==BODY_ATLAS_SIZE||height!==BODY_ATLAS_SIZE||pixels.length!==width*height*4)return 0;
+  const patch=atob(TURI_COLLAR_PATCH), targets=[];
+  for(let j=0;j<patch.length;j+=SAMPLE_SIZE){
+    const offset=4*(patch.charCodeAt(j)|(patch.charCodeAt(j+1)<<8)|(patch.charCodeAt(j+2)<<16));
+    if(offset<0||offset+3>=pixels.length||pixels[offset+3]!==255||
+      [0,1,2].some(c=>Math.abs(pixels[offset+c]-patch.charCodeAt(j+3+c))>JPEG_TOLERANCE))continue;
+    targets.push([j,offset]);
+  }
+  if(targets.length<.98*patch.length/SAMPLE_SIZE)return 0;
+  for(const [j,i] of targets){
+    for(let c=0;c<3;c++)pixels[i+c]+=patch.charCodeAt(j+6+c)-patch.charCodeAt(j+3+c);
+  }
+  return targets.length;
+}
+
+function prepareTuriCollar(mesh, canvasFactory){
+  const geometry=mesh.geometry, texture=mesh.material.map, image=texture?.image;
+  if(!canvasFactory||geometry.getAttribute('position')?.count!==BODY_VERTEX_COUNT||
+    geometry.getIndex()?.count!==BODY_INDEX_COUNT||image?.width!==BODY_ATLAS_SIZE||image.height!==BODY_ATLAS_SIZE)return;
+  try{
+    const canvas=canvasFactory();canvas.width=image.width;canvas.height=image.height;
+    const context=canvas.getContext('2d',{willReadFrequently:true});if(!context)return;
+    context.drawImage(image,0,0);
+    const data=context.getImageData(0,0,canvas.width,canvas.height);
+    const changed=applyTuriCollarPatch(data.data,canvas.width,canvas.height);
+    if(!changed)return;
+    context.putImageData(data,0,0);
+    // Already an owned texture view; preserve UV transform and PBR settings.
+    texture.source=new T.Source(canvas);
+    texture.userData.turiCollarTexels=changed;
+    texture.needsUpdate=true;
+  }catch{
+    // If texture pixels cannot be read, retain the unmodified authored map.
+  }
+}
+
 /** Turi-only preparation, called once before skeleton cloning. Shared source
  * geometry and source images remain immutable; disposal restores live clones. */
 export function prepareTuriSurfaceContinuity(root) {
   const owned = [], canvasFactory = typeof document === 'undefined' ? null : () => document.createElement('canvas');
+  let hasTuriHead=false;
+  const bodyMeshes=[];
   root.traverse(mesh => {
+    if(mesh.isMesh&&mesh.material?.name===BODY_MATERIAL)bodyMeshes.push(mesh);
     if (!mesh.isMesh || Array.isArray(mesh.material) || mesh.material?.name !== HEAD_MATERIAL) return;
+    hasTuriHead=true;
     const source = mesh.geometry, seams = turiSurfaceSeams(source);
     if (!seams.groups.length) return;
     const geometry = source.clone(), normal = geometry.getAttribute('normal');
@@ -134,6 +186,7 @@ export function prepareTuriSurfaceContinuity(root) {
       // character loading. The shipped embedded GLB images are same-origin.
     }
   });
+  if(hasTuriHead)for(const mesh of bodyMeshes)prepareTuriCollar(mesh,canvasFactory);
   return instances => {
     const originals = new Map(owned.map(item => [item.geometry, item.source]));
     for (const {mesh, source, geometry} of owned) if (mesh.geometry === geometry) mesh.geometry = source;
