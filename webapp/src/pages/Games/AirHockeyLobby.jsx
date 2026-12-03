@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import RoomSelector from '../../components/RoomSelector.jsx';
 import FlagPickerModal from '../../components/FlagPickerModal.jsx';
@@ -39,6 +39,8 @@ export default function AirHockeyLobby() {
   const [matching, setMatching] = useState(false);
   const [matchStatus, setMatchStatus] = useState('');
   const [matchError, setMatchError] = useState('');
+  const matchmakingCleanupRef = useRef(null);
+  useEffect(() => () => matchmakingCleanupRef.current?.(), []);
 
   const selectedFlag = playerFlagIndex != null ? FLAG_EMOJIS[playerFlagIndex] : '';
   const selectedAiFlag = aiFlagIndex != null ? FLAG_EMOJIS[aiFlagIndex] : '';
@@ -71,6 +73,7 @@ export default function AirHockeyLobby() {
   }, []);
 
   const startGame = async () => {
+    if (matching) return;
     const shouldStake = playType !== 'training' && mode === 'online';
     if (shouldStake) {
       await runSimpleOnlineFlow({
@@ -83,7 +86,10 @@ export default function AirHockeyLobby() {
           winScore: goal,
           arena: playType
         },
-        state: { setMatching, setMatchStatus, setMatchError },
+        state: {
+          setMatching, setMatchStatus, setMatchError,
+          setCleanup: (updater) => { matchmakingCleanupRef.current = updater(); }
+        },
         deps: { ensureAccountId, getAccountBalance, addTransaction, getTelegramId, socket },
         onMatched: ({ accountId, tableId, players: matchedPlayers = [] }) => {
           const params = new URLSearchParams(search);
@@ -405,7 +411,18 @@ export default function AirHockeyLobby() {
           </div>
         )}
 
+        {matching && (
+          <button
+            type="button"
+            onClick={() => matchmakingCleanupRef.current?.()}
+            className="w-full rounded-xl border border-white/10 px-3 py-2 text-sm text-white/80"
+          >
+            Cancel matchmaking
+          </button>
+        )}
         <button
+          type="button"
+          disabled={matching}
           onClick={startGame}
           className="w-full rounded-2xl bg-primary px-4 py-3 text-base font-semibold text-background shadow-[0_16px_30px_rgba(14,165,233,0.35)] transition hover:bg-primary-hover"
         >
