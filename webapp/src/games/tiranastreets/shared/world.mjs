@@ -1,3 +1,4 @@
+import {OSM_NORTH_WEST_ROOF_INFILL} from '../../tirana-city-source/osmNorthWestRoofInfill.mjs';
 import {OSM_SOUTH_ROOF_INFILL} from '../../tirana-city-source/osmSouthRoofInfill.mjs';
 import {ROOF_CORROBORATED_BUILDINGS} from '../../tirana-city-source/roofCorroboratedBuildings.mjs';
 import {URBAN_MONUMENTS} from '../../tirana-landmarks/urbanMonuments.mjs';
@@ -17,7 +18,7 @@ WORLD.graph=urbanTrafficGraph(WORLD.graph);
 // provenance instead of changing or inventing an OSM measured-height tag.
 WORLD.buildings=WORLD.buildings.map(b=>{const observed=VERIFIED_LANDMARK_HEIGHTS[b.id]||OBSERVED_HEIGHTS[b.id]||ROOFTOP_HEIGHT_ESTIMATES[b.id];return observed?{...b,h:observed.height,originalHeight:b.h,heightBasis:observed.basis,visualHeightSource:observed.source}:b;});
 
-WORLD.buildings.push(...BUSINESS_BUILDING_PARTS, ...ROOF_CORROBORATED_BUILDINGS, ...OSM_SOUTH_ROOF_INFILL);
+WORLD.buildings.push(...BUSINESS_BUILDING_PARTS, ...ROOF_CORROBORATED_BUILDINGS, ...OSM_SOUTH_ROOF_INFILL, ...OSM_NORTH_WEST_ROOF_INFILL);
 
 // The map uses the same retained square anchors as the static sculptures.
 WORLD.landmarks=[...WORLD.landmarks,...URBAN_MONUMENTS.map(({id,name,x,z})=>({id,name,x,z}))];
