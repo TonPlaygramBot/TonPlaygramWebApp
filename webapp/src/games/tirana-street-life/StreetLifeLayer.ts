@@ -1,3 +1,4 @@
+import {regionalMarketFrontage} from '../tirana-neighbourhood/marketFrontages.mjs';
 import {mottaGardenModels} from './mottaGarden.mjs';
 import {OutdoorCafeLayer} from './OutdoorCafeLayer';
 import {cafeTerraceSites,sourceTerrace} from './outdoorCafeCore.mjs';
@@ -44,12 +45,12 @@ export class StreetLifeLayer {
  private awning?:T.InstancedMesh;
  private surface?:T.InstancedMesh;private surfaceMap?:T.Texture;private surfacePhoto?:T.Texture[];private surfaceRequested=false;
  private material:T.MeshStandardMaterial;private glassMaterial:T.MeshStandardMaterial;private signMaterial:T.MeshStandardMaterial;
- constructor(data:Data=STREET_LIFE,options:StreetDetailOptions={},private labelsOnly=false,tradesOnly=false){
+ constructor(data:Data=STREET_LIFE,options:StreetDetailOptions={},private labelsOnly=false,tradesOnly=false,regionalMarkets?:ReadonlyMap<string,number>){
   this.group.name='Tirana:mapped-storefronts-stops-and-fuel';
   const blocked=options.track?ribbonExclusion(options.track):null;
   const models:Model[]=[];
   if(!labelsOnly&&!tradesOnly&&data===STREET_LIFE){this.tradeSigns=new TradeSignLayer();this.group.add(this.tradeSigns.group);}
-  let authoredEntrances=0;
+  let authoredEntrances=0,regionalMarketCount=0;
   // Keep the source registry immutable; only the one shared full renderer
   // mounts the reviewed public façade/terrace interpretations.
   const baseStores=data===STREET_LIFE?boulevardStorefronts(tradesOnly||labelsOnly?data.storefronts:[...data.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES]):data.storefronts;
@@ -68,6 +69,10 @@ export class StreetLifeLayer {
   for(const [key,type] of [['storefronts','storefront'],['stops','stop'],['fuel','fuel'],['advertising','advertising']] as const)
    for(const s of key==='storefronts'?stores:data[key]){
     if(!pointInUrbanBounds(s,4)||(blocked&&blocked(s.x,s.z,Math.max(4,'width' in s?Number(s.width):0))))continue;
+    const regionalMarketWidth=this.labelsOnly&&type==='storefront'?regionalMarkets?.get(s.id):undefined;
+    if(regionalMarketWidth){
+     models.push(regionalMarketFrontage(s,regionalMarketWidth));regionalMarketCount++;continue;
+    }
     const source=type==='storefront'&&this.outdoorCafes&&sourceTerrace(s)?{...s,terrace:false}:s;
     const model:Model=buildStreetModel(type==='advertising'?referencedAdvertising(s,data.storefronts):source,tradesOnly&&type==='storefront'?'store-detail':type);
     const isEntrance=type==='storefront'&&'facadeEntrance' in s&&s.facadeEntrance===true;
@@ -155,7 +160,7 @@ export class StreetLifeLayer {
   // 96 selected models x a tested maximum of 70 parts, with independent budgets.
   for(const shape of this.labelsOnly?(authoredEntrances?['box']:models.some(m=>m.parts.length>0)?['box']:[]):['box','glass','cylinder',...(models.some(model=>model.parts.some(p=>p.shape==='cone'))?['cone']:[])]){
    const geo=shape==='cylinder'?new T.CylinderGeometry(1,1,1,8):shape==='cone'?new T.ConeGeometry(1,1,8):new T.BoxGeometry(1,1,1);
-   const mesh=new T.InstancedMesh(geo,shape==='glass'?this.glassMaterial:this.material,this.labelsOnly?(authoredEntrances?48*24:48):6720);mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.castShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.meshes.set(shape,mesh);this.group.add(mesh);
+   const mesh=new T.InstancedMesh(geo,shape==='glass'?this.glassMaterial:this.material,this.labelsOnly?(authoredEntrances||regionalMarketCount?48*24:48):6720);mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.castShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.meshes.set(shape,mesh);this.group.add(mesh);
   }
   if(models.some(model=>model.parts.some(p=>p.awningGlow))){
    // Reuse the original strip dimensions and daylight base; no point/spot light or shadow pass.
@@ -178,7 +183,7 @@ export class StreetLifeLayer {
   this.signMaterial.customProgramCacheKey=()=> 'tirana-street-atlas-v1';
   const geometry=new T.PlaneGeometry(1,1);geometry.setAttribute('instanceAtlas',new T.InstancedBufferAttribute(new Float32Array(384*4),4).setUsage(T.DynamicDrawUsage));
   this.labels=new T.InstancedMesh(geometry,this.signMaterial,384);this.labels.count=0;this.labels.frustumCulled=false;this.labels.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(this.labels);
-  this.near=nearbyIndex(models);this.group.userData={storefronts:stores.length,stops:data.stops.length,fuel:data.fuel.length,authoredEntrances,facadeBillboards:models.filter(m=>m.type==='facade-billboard').map(m=>FACADE_BILLBOARD_PROVENANCE.find(p=>p.id===m.id)),accuracy:'OSM locations and names; original approximate exteriors. Advertising locations authored.'};
+  this.near=nearbyIndex(models);this.group.userData={storefronts:stores.length,stops:data.stops.length,fuel:data.fuel.length,authoredEntrances,regionalMarketCount,facadeBillboards:models.filter(m=>m.type==='facade-billboard').map(m=>FACADE_BILLBOARD_PROVENANCE.find(p=>p.id===m.id)),accuracy:'OSM locations and names; original approximate exteriors. Advertising locations authored.'};
  }
  private requestSurface(){
   if(this.surfaceRequested)return;this.surfaceRequested=true;
