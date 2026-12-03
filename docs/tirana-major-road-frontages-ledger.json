@@ -1,0 +1,28 @@
+{
+  "baseCommit": "99250f3f90351cf81a7842584bd17100cc093a2f",
+  "comparisonPr": 26296,
+  "comparisonDraftCommit": "86936db74f74cb76730de9995df6c6ed9adffad9",
+  "coverageSource": "Retained OSM September 12 2026",
+  "archiveSha256": "dca70c5d585b90c6c042b033bb4bfb001da8b297d7767b2cd927bb1875611602",
+  "scope": {
+    "namedStreetCount": 121,
+    "streetSides": 242,
+    "sourceSegments": 8060,
+    "unresolvedPriorityNames": []
+  },
+  "totals": {
+    "sourceNamed": 2426,
+    "basePhysical": 1216,
+    "baseLabelOnly": 213,
+    "baseRegistryOnly": 137,
+    "draftNamed": 269,
+    "draftPlain": 216,
+    "unresolved": 949,
+    "streetViewObserved": 0
+  },
+  "unassigned": {
+    "sourceNamed": 2544,
+    "runtimeExisting": 1654,
+    "draft": 87
+  }
+}
