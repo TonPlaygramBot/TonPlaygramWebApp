@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {fitShopShowcase,SHOP_SHOWCASE_DETAIL,SHOP_SHOWCASE_FALLBACK_PREFIX,SHOP_SHOWCASE_URL} from './shopShowcase';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { SPAWN } from './shared/engine.mjs';
 import { WEAPON_STORE_CATALOG } from './weaponStoreCatalog.mjs';
@@ -15,6 +16,8 @@ export class WeaponStoreInterior {
   private readonly materials: T.Material[] = [];
   private displayModels = new Map<string,T.Group>();
   private requested = false;
+  private caseSource?:T.Group;
+  private caseDetail?:T.Group;
   private readonly caseWood = new T.MeshStandardMaterial({color:0xb9a28a,roughness:.73});
   private readonly caseTextures = new Set<T.Texture>();
   private dead = false;
@@ -60,7 +63,7 @@ export class WeaponStoreInterior {
       if(!geometry)return;
       this.geometries.push(geometry);
       const mesh=new T.Mesh(geometry,material);
-      mesh.name=name;mesh.castShadow=!transparent;mesh.receiveShadow=true;
+      mesh.name=SHOP_SHOWCASE_FALLBACK_PREFIX+name;mesh.castShadow=!transparent;mesh.receiveShadow=true;
       this.group.add(mesh);
     };
     const frame=this.material(0x343b3c,.42,.63);
@@ -76,16 +79,16 @@ export class WeaponStoreInterior {
       for(const z of [-7.378,-8.422])frames.push([.045,.42,.05,x,.85,z]);
       frames.push([.042,.035,1.07,x,1.054,-7.9]);
     }
-    batch('Shop showcase: brushed metal frame',frames,frame);
-    batch('Shop showcase: timber cabinet',[
+    batch('brushed metal frame',frames,frame);
+    batch('timber cabinet',[
       [7.92,.33,1.00,0,.48,-7.9],
       ...[-2.98,-.99,.99,2.98].map(x=>[1.90,.30,.028,x,.48,-7.393] as const)
     ],this.caseWood);
-    batch('Shop showcase: fabric inserts',
+    batch('fabric inserts',
       [-1.34,0,1.34].map(x=>[1.25,.018,.88,x,.687,-7.9] as const),felt);
     // Single-sided shading on each pane avoids the costly double-sided
     // transparent pass; walls, floor and the open entrance are unchanged.
-    batch('Shop showcase: glass',[
+    batch('glass',[
       [7.88,.35,.008,0,.855,-7.367],[7.88,.35,.008,0,.855,-8.433],
       [.008,.35,1.00,-3.95,.855,-7.9],[.008,.35,1.00,3.95,.855,-7.9],
       [7.88,.008,1.00,0,1.037,-7.9],
@@ -111,11 +114,35 @@ export class WeaponStoreInterior {
   setBatteryMode(enabled:boolean) { this.group.traverse(o => { if (o instanceof T.Light) o.visible = !enabled; }); }
   updateDisplays(room:T.Group=this.group) {
     if(this.dead)return;
-    if(!this.requested){this.requested=true;this.loadCaseMaterial();void this.loadDisplays();}
+    if(!this.requested){this.requested=true;this.loadCaseMaterial();void this.loadCaseModel();void this.loadDisplays();}
+    this.setShowcaseDetail(room,true);
     for(const [id,model] of this.displayModels){
       const display=room.getObjectByName(`display:${id}`);
       if(!display||display.userData.installed)continue;
       display.clear();display.add(model.clone(true));display.userData.installed=true;
+    }
+  }
+  setShowcaseDetail(room:T.Group,near:boolean) {
+    let model=room.getObjectByName(SHOP_SHOWCASE_DETAIL);
+    if(near&&this.caseDetail&&!model){
+      model=this.caseDetail.clone(true);
+      room.add(model);
+    }
+    const active=near&&!!model;
+    if(room.userData.shopShowcaseDetail===active)return;
+    room.userData.shopShowcaseDetail=active;
+    if(model)model.visible=active;
+    for(const mesh of room.children)if(mesh.name.startsWith(SHOP_SHOWCASE_FALLBACK_PREFIX))mesh.visible=!active;
+  }
+  private async loadCaseModel() {
+    try{
+      const {scene}=await new GLTFLoader().loadAsync(SHOP_SHOWCASE_URL);
+      if(this.dead){disposeWeaponResources([scene]);return;}
+      const detailed=fitShopShowcase(scene);
+      if(!detailed){disposeWeaponResources([scene]);return;}
+      this.caseSource=scene;this.caseDetail=detailed;
+    } catch {
+      // The original fixture remains visible if a model asset cannot load.
     }
   }
   private async loadDisplays() {
@@ -135,5 +162,5 @@ export class WeaponStoreInterior {
       }catch(error){console.warn('Weapon store display unavailable',w.id,error);}
     }
   }
-  dispose() { this.dead=true;this.group.removeFromParent();disposeWeaponResources([...this.displayModels.values()]);this.displayModels.clear();this.caseTextures.forEach(t=>t.dispose());this.caseTextures.clear();this.geometries.forEach(g=>g.dispose()); this.materials.forEach(m=>m.dispose()); }
+  dispose() { this.dead=true;this.group.removeFromParent();disposeWeaponResources([...this.displayModels.values()]);this.displayModels.clear();this.caseDetail?.traverse(o=>{if(o instanceof T.InstancedMesh)o.dispose();});if(this.caseSource)disposeWeaponResources([this.caseSource]);this.caseDetail=undefined;this.caseSource=undefined;this.caseTextures.forEach(t=>t.dispose());this.caseTextures.clear();this.geometries.forEach(g=>g.dispose()); this.materials.forEach(m=>m.dispose()); }
 }
