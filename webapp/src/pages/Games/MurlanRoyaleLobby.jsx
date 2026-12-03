@@ -100,8 +100,8 @@ export default function MurlanRoyaleLobby() {
           setMatchStatus,
           setMatchError,
           setMatchPlayers,
-          setCleanup: (cleanup) => {
-            matchmakingCleanupRef.current = cleanup;
+          setCleanup: (updater) => {
+            matchmakingCleanupRef.current = updater();
           }
         },
         deps: {
