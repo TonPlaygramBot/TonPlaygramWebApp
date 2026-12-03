@@ -59,6 +59,8 @@ test('synthetic Tirana checkout survives database races and a real disconnect/re
   const s=await player.load();
   assert.equal(s.balance,40-12-SANDBOX_AMMO.priceTPG);
   assert.equal(s.transactions.length,2);
+  assert.equal(JSON.parse(s.transactions[0].items[0]).optionId,'synthetic-item');
+  assert.equal(JSON.parse(s.transactions[1].items[0]).optionId,SANDBOX_AMMO.sku);
   assert.equal(s.tiranaAmmoReserve,SANDBOX_AMMO.rounds);
   assert.equal(s.tiranaStoreEntitlements[0].transactionId,s.transactions[0].transactionId);
   assert.equal(s.tiranaAmmoReceipts[0].transactionId,s.transactions[1].transactionId);
