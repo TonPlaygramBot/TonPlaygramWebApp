@@ -157,18 +157,6 @@ export const SNAKE_OPTION_LABELS = Object.freeze({
 });
 
 export const SNAKE_STORE_ITEMS = [
-  ...SNAKE_CAPTURE_WEAPON_OPTIONS.filter((option, idx) => idx > 0).map((option, idx) => ({
-    id: `capture-${option.id}`,
-    type: 'captureWeapon',
-    optionId: option.id,
-    name: option.label,
-    price: 390 + idx * 30,
-    description: 'Weapon set for Snake & Ladder capture animations with dedicated GLTF/GLB fallback chain.',
-    thumbnail:
-      option.thumbnail ||
-      SNAKE_THEME_THUMBNAILS.captureWeapon.fighter ||
-      SNAKE_THEME_THUMBNAILS.captureWeapon.drone
-  })),
   {
     id: 'arena-crystalLagoon',
     type: 'arenaTheme',
@@ -372,11 +360,6 @@ export const SNAKE_DEFAULT_LOADOUT = [
     type: 'tokenShape',
     optionId: SNAKE_TOKEN_SHAPE_OPTIONS[0].id,
     label: SNAKE_TOKEN_SHAPE_OPTIONS[0].label
-  },
-  {
-    type: 'captureWeapon',
-    optionId: SNAKE_CAPTURE_WEAPON_OPTIONS[0].id,
-    label: SNAKE_CAPTURE_WEAPON_OPTIONS[0].label
   },
   { type: 'tables', optionId: MURLAN_TABLE_THEMES[0].id, label: MURLAN_TABLE_THEMES[0].label },
   { type: 'stools', optionId: MURLAN_STOOL_THEMES[0].id, label: MURLAN_STOOL_THEMES[0].label },
