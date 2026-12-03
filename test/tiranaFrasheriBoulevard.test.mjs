@@ -38,7 +38,13 @@ test('West retains its podium and terrace identity and gains an original ground-
  const model=buildStreetModel(west,'storefront');
  assert.equal(model.signs[0].text,'BAR WEST');
  assert.equal(model.parts.filter(p=>p.shape==='glass').length,2);
- assert.equal(model.parts.filter(p=>p.shape==='cone').length,2);
+ const canopies=model.parts.filter(p=>p.shape==='cone');
+ assert.equal(canopies.length,2);
+ assert.ok(canopies.every(p=>p.color===0xe7dac1&&p.s[1]<.20));
+ const planters=model.parts.filter(p=>p.color===0xe0dfd6);
+ assert.equal(planters.length,2);
+ assert.ok(planters.every(p=>Math.abs(p.p[0])-p.s[0]/2>1.5&&Math.abs(p.p[0])+p.s[0]/2<west.width/2));
+ assert.ok(planters.every(p=>p.p[2]-p.s[2]/2>0.9&&p.p[2]+p.s[2]/2<2.1));
  assert.equal(boulevardStorefronts(storefronts).filter(s=>s.id===BAR_WEST_ID).length,1);
 });
 
