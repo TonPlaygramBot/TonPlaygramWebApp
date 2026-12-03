@@ -1,5 +1,6 @@
 import {lazy,Suspense,useCallback,useEffect,useRef,useState} from 'react';
 import {PLAYER_CATALOG,playerAssetFor,selectPlayerAsset} from './playerCatalog.mjs';
+import {TURI_OUTFITS,selectedTuriOutfit,selectTuriOutfit,type TuriOutfit} from './turiWardrobe.mjs';
 import type {PreviewState} from './PlayerPreview';
 import {DEFAULT_LOADOUT,STARTING_WEAPON_CHOICES,validStartingLoadout,selectedStartingLoadout,selectStartingLoadout} from './startingLoadout.mjs';
 import {WEAPON_BY_ID} from './shared/weapons.mjs';
@@ -12,6 +13,7 @@ export function PlayerPicker({onStart,onBack}:{onStart:()=>void;onBack:()=>void}
   const scrollArea=useRef<HTMLDivElement>(null);
   useEffect(()=>{if(scrollArea.current)scrollArea.current.scrollTop=0;},[step]);
   const [loadout,setLoadout]=useState<string[]>(()=>[...(selectedStartingLoadout()||DEFAULT_LOADOUT)]);
+  const [outfit,setOutfit]=useState<TuriOutfit>(selectedTuriOutfit);
   const [message,setMessage]=useState('');
   const [manifest,setManifest]=useState<Manifest>({players:{}});
   const [loading,setLoading]=useState(true),[error,setError]=useState(''),[attempt,setAttempt]=useState(0);
@@ -40,12 +42,22 @@ export function PlayerPicker({onStart,onBack}:{onStart:()=>void;onBack:()=>void}
       <section hidden={step!=='character'} aria-label="Turi preview">
       <div className="player-stage">
         <Suspense fallback={<p role="status">Loading character preview…</p>}>
-          <PlayerPreview key={`${character.id}-${attempt}`} url={loading?null:asset?.url||null} label={character.label} onState={onPreview}/>
+          <PlayerPreview key={`${character.id}-${attempt}`} url={loading?null:asset?.url||null} label={character.label} outfit={outfit} onState={onPreview}/>
         </Suspense>
         <span className="player-stage-label">{character.label}</span>
       </div>
       <p className="player-status" role="status">{loading?'Loading Turi…':error||(!asset?'Turi is missing from the game download.':preview.url===asset.url?preview.message:'Loading preview…')}</p>
       {!loading&&!ready&&<button className="player-retry" onClick={()=>setAttempt(n=>n+1)}>Retry</button>}
+      <section className="turi-wardrobe" aria-labelledby="turi-wardrobe-title">
+        <h2 id="turi-wardrobe-title">Turi’s outfit</h2>
+        <div className="turi-wardrobe-options">
+          {TURI_OUTFITS.map(choice=><button key={choice.id} type="button" aria-pressed={choice.id===outfit}
+            onClick={()=>setOutfit(selectTuriOutfit(choice.id))}>
+            <span aria-hidden="true" style={{background:`linear-gradient(155deg,${choice.topSwatch} 49%,${choice.bottomSwatch} 50%)`}} />
+            {choice.label}
+          </button>)}
+        </div>
+      </section>
       <details className="player-credits"><summary>Character credits</summary>
         <p>{character.source?<a href={character.source} target="_blank" rel="noreferrer">{character.label}</a>:character.label} by {character.author} · {character.licenceUrl?<a href={character.licenceUrl} target="_blank" rel="noreferrer">{character.licence}</a>:character.licence}. {character.changes||'Texture sizes optimized for mobile; body rig adapted for gameplay.'}</p>
       </details>

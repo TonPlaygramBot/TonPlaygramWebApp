@@ -10,3 +10,11 @@
 /* Scroll the preview/loadout separately so the main action is never below the fold. */
 .player-picker-scroll{min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 18px max(16px,env(safe-area-inset-left))}
 .player-picker-footer{border-top:1px solid #344d5b;padding:10px max(16px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:#0d171e}
+
+.tirana-player-picker .turi-wardrobe{margin:1rem 0}
+.tirana-player-picker .turi-wardrobe h2{font-size:1rem;margin:0 0 .45rem;color:#f7fbfd}
+.tirana-player-picker .turi-wardrobe-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.375rem}
+.tirana-player-picker .turi-wardrobe-options button{display:flex;align-items:center;gap:.4rem;text-align:left;min-width:0;min-height:44px;padding:.35rem .5rem;border:1px solid #647985;border-radius:.42rem;color:#f7fbfd;background:#182735;font:inherit;font-size:.79rem;line-height:1.15}
+.tirana-player-picker .turi-wardrobe-options button[aria-pressed=true]{border-color:#83ebdf;background:#24474c}
+.tirana-player-picker .turi-wardrobe-options button:focus-visible{outline:2px solid #c8fffa;outline-offset:2px}
+.tirana-player-picker .turi-wardrobe-options button span{flex:none;width:1rem;height:1rem;border-radius:50%;border:1px solid #a9bbc5}
