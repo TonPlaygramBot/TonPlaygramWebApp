@@ -116,10 +116,20 @@ function subtractConvex(subject,mask){
 // synthetic visual apron; only the separately mapped right side is retained. Do not
 // generalize to other ways, or use this predicate to remove explicit paths.
 const BRRYLI_APRON_IDS=new Set(['23822028:0','23822028:1']);
+const BARDHYL_DIVIDER_IDS=new Map([
+ ['725991927:0','725991927'], ['725991927:1','725991927'], ['725443508:2','725443508'],
+]);
 export function generatedPavingRing(road){
  if(road.bridge)return null;
- if(!road.walk&&String(road.way)==='23822028'&&BRRYLI_APRON_IDS.has(String(road.id))&&
-    road.tags?.['sidewalk:left']==='no'&&road.tags?.['sidewalk:right']==='separate'){
+ const way=String(road.way),id=String(road.id);
+ const rightShoreWalk=way==='23822028'&&BRRYLI_APRON_IDS.has(id)&&
+   road.tags?.['sidewalk:left']==='no'&&road.tags?.['sidewalk:right']==='separate';
+ // Opposed mapped one-way carriageways with the divider on their left.
+ // Keep the storefront-side apron and separately owned paths untouched.
+ const bardhylOuterWalk=BARDHYL_DIVIDER_IDS.get(id)===way&&road.oneway===true&&
+   road.name==='Rruga Bardhyl'&&!road.tunnel&&Number(road.layer??0)===0&&
+   road.tags?.sidewalk==='right'&&road.tags?.['sidewalk:right:surface']==='paving_stones';
+ if(!road.walk&&(rightShoreWalk||bardhylOuterWalk)){
   const dx=road.b[0]-road.a[0],dz=road.b[1]-road.a[1],length=Math.hypot(dx,dz);
   if(length<.01||!Number.isFinite(road.w)||road.w<=0)return roadRing(road,road.w+3.8);
   // Retain the full right-side apron: it may visually connect the separate
