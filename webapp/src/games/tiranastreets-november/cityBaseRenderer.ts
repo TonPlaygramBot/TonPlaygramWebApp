@@ -19,6 +19,7 @@ import {createGramenoMemorial} from './GramenoMemorial';
 import {prepareModelWheels,prepareLegacyWheels,collectRollingWheels,rollWheels,type RollingWheel} from './rollingWheels';
 import {prepareVehicleMaterials} from './vehicleMaterials';
 import {selectedPlayerUrl} from './playerCatalog.mjs';
+import {prepareTuriWardrobe,selectedTuriOutfit} from './turiWardrobe.mjs';
 import {HumanModelLoader} from './HumanModelLoader';
 import {loadPlayerModelBytes,discardPlayerModelBytes} from './playerModelBytes.mjs';
 import {prepareHumanMaterials} from './street-career/humanMaterials.mjs';
@@ -818,6 +819,7 @@ export class CityRenderer {
           });
           if(!isHuman)prepareCityAssetTextures(wrapper,this.renderer.capabilities.getMaxAnisotropy());
           if(isHuman)this.humanMaterialReleases.push(prepareHumanMaterials(wrapper,{maxAnisotropy:this.renderer.capabilities.getMaxAnisotropy()}));
+          if(name==='local-player')prepareTuriWardrobe(wrapper,selectedTuriOutfit());
           this.models.set(name, wrapper);
           if (name === "character") this.animations = gltf.animations;
           if(name==='local-player')this.playerAnimations=gltf.animations;
