@@ -1,3 +1,5 @@
+export const LUDO_STARTING_EQUIVALENTS: Readonly<Record<string,string>>;
+export function sharesStartingWeaponFamily(a:string,b:string):boolean;
 export const LUDO_STARTING_VARIANTS: readonly string[];
 export const STARTING_WEAPON_CHOICES:readonly string[];
 export const DEFAULT_LOADOUT:readonly string[];
