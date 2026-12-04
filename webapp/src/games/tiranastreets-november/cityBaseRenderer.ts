@@ -65,6 +65,7 @@ import { ReferenceFacades } from '../tirana-city-source/ReferenceFacades';
 import { REFERENCE_BUILDINGS } from '../tirana-city-source/profiles.mjs';
 import { LANDMARK_REPLACED_IDS } from '../tirana-city-source/landmarkCatalog.mjs';
 import { MAPPED_TREES } from '../tirana-city-source/registry.mjs';
+import {keepSquareTree} from '../tirana-environment/publicRealmCore.mjs';
 import {MATURE_TREE_IDS,FUEL_CANOPY_IDS} from '../tirana-street-life/registry.mjs';
 
 const ASSETS = "/assets/tirana-streets/";
@@ -463,7 +464,7 @@ export class CityRenderer {
       windowGeos,
       this.material(0x506971, URBAN_GLAZING),
     );
-    this.treePoints = MAPPED_TREES.filter(t=>!MATURE_TREE_IDS.has(t.id));
+    this.treePoints = MAPPED_TREES.filter(t=>!MATURE_TREE_IDS.has(t.id)&&keepSquareTree(t));
   }
   private streetLabel(text: string, parent: THREE.Object3D) {
     const canvas = document.createElement("canvas");
