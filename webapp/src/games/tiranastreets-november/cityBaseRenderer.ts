@@ -1294,8 +1294,8 @@ export class CityRenderer {
       this.camera.updateProjectionMatrix();
     }
     this.facades?.update(target, dt, this.quality === "battery", this.camera);
-    this.landscape.update(target,this.clock,this.quality === "battery");
     this.atmosphere.update(this.clock,this.camera,this.quality === "battery");
+    this.landscape.update(target,this.clock,this.quality === "battery",this.atmosphere.current);
     for (const label of this.landmarkText)
       label.visible = label.position.distanceTo(this.camera.position) < 300;
     this.beacon.visible =
