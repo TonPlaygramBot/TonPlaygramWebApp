@@ -85,17 +85,10 @@ router.post('/balance', authenticate, async (req, res) => {
     return res.status(400).json({ error: 'accountId or telegramId required' });
   }
 
-  const balance = resolveAccountBalance(user);
-  if (user.balance !== balance) {
-    user.balance = balance;
-    try {
-      await user.save();
-    } catch (err) {
-      console.error('Failed to update balance:', err.message);
-    }
-  }
-
-  res.json({ balance });
+  // A balance lookup must not persist a resolved value from its snapshot.
+  // A credit or debit may have committed after the read. Keep the same
+  // displayed balance; reconciliation belongs to the wallet write path.
+  res.json({ balance: resolveAccountBalance(user) });
 
 });
 

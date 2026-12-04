@@ -31,6 +31,17 @@ test('HTTP payout requests return explicit retirement, never mutate or attempt r
  assert.equal(sent.status,200);assert.equal((await sent.json()).balance,50);
  assert.equal(sender.balance,50);assert.equal(receiver.balance,25);
  assert.equal(sender.transactions[0].type,'send');assert.equal(receiver.transactions[0].type,'receive');
+ // A legacy difference between the stored and visible balance must not
+ // turn viewing Wallet into a balance write.
+ let saves=0;
+ globalThis.walletTransferFixture={
+  model:{findOne:async()=>({accountId:'sender',googleId:'google-sender',balance:20,async save(){saves++}})},
+  resolveBalance:()=>30
+ };
+ const viewing=await fetch(`${base}/api/wallet/balance`,{method:'POST',headers:{'content-type':'application/json','x-google-id':'google-sender'},body:JSON.stringify({accountId:'sender'})});
+ assert.equal(viewing.status,200);
+ assert.deepEqual(await viewing.json(),{balance:30});
+ assert.equal(saves,0);
  delete globalThis.walletTransferFixture;
 
 });
