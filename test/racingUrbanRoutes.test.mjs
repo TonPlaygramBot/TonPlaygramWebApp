@@ -73,11 +73,26 @@ test('the twenty selectable laps are meaningfully distinct',()=>{
   assert.ok(shared/Math.min(length(a),length(b))<=.7,TRACKS[i].id+' substantially repeats '+TRACKS[j].id);
  }
 });
+const extendedCourses = new Map([
+ ['tirana-myslym-shyri', 1253],
+ ['tirana-riza-abazi', 1697],
+ ['tirana-marie-kraja', 973],
+ ['tirana-vangjel-noti', 2289],
+]);
+test('only the four extended routes advance layout version and each gains real distance',()=>{
+ const extended = URBAN_RACE_ROUTES.filter(route=>route.mapVersion!==URBAN_ROUTE_LAYOUT_VERSION);
+ assert.deepEqual(extended.map(route=>route.id).sort(),[...extendedCourses.keys()].sort());
+ for(const route of extended){
+  assert.equal(route.mapVersion,'tirana-urban-routes-v3',route.id);
+  assert.ok(route.length>=extendedCourses.get(route.id)*1.075,route.id+' insufficient extension');
+ }
+});
+
 test('new road ribbons retain actual asphalt and building clearance, with collision-free twelve-kart grids',()=>{
  for(const route of URBAN_RACE_ROUTES){
   const track=makeTrack(route.id),surface=courseRoadSurface(route.points,route.points.map((p,i)=>roads.get(key(p,route.points[(i+1)%route.points.length])).w));
   assert.equal(track.passingAudit.unresolved.length,0,route.id);
-  assert.equal(track.mapVersion,URBAN_ROUTE_LAYOUT_VERSION);
+  assert.equal(track.mapVersion,route.mapVersion,route.id);
   assert.ok(track.startGrid.turn<.15&&track.startGrid.minimumWidth>=5.85,route.id+' unsuitable grid');
   const sides=circuitSides(track.points,track.width/2);
   for(const p of track.points){assert.ok(p.width>=5.7-1e-6,route.id+' bottleneck');assert.ok(buildingClearance(p.x,p.z)>p.width/2+1,route.id+' building');}

@@ -30,10 +30,12 @@ const DEFINITIONS = [
     "id": "tirana-myslym-shyri",
     "name": "Myslym Shyri · Sami Frashëri",
     "faces": [
-      "85769e2d3219a835",
-      "137717508db2e2d4"
+      "137717508db2e2d4",
+      "324585db548fec10",
+      "85769e2d3219a835"
     ],
-    "originalLength": 1154.65
+    "originalLength": 1154.65,
+    "layoutVersion": "tirana-urban-routes-v3"
   },
   {
     "id": "tirana-sulejman-delvina",
@@ -75,10 +77,13 @@ const DEFINITIONS = [
     "id": "tirana-riza-abazi",
     "name": "Bulevardi Migjeni · Yzberisht",
     "faces": [
-      "d717cd959268b57d",
-      "0560f8bd4c2af841"
+      "0560f8bd4c2af841",
+      "10002068db9402c2",
+      "b5978d6829837a3c",
+      "d717cd959268b57d"
     ],
-    "originalLength": 647.07
+    "originalLength": 647.07,
+    "layoutVersion": "tirana-urban-routes-v3"
   },
   {
     "id": "tirana-sadik-petrela",
@@ -93,9 +98,11 @@ const DEFINITIONS = [
     "id": "tirana-marie-kraja",
     "name": "Bulevardi i Ri · Veri",
     "faces": [
-      "6f085356c171f323"
+      "6f085356c171f323",
+      "82955c1c7105ed56"
     ],
-    "originalLength": 1054.18
+    "originalLength": 1054.18,
+    "layoutVersion": "tirana-urban-routes-v3"
   },
   {
     "id": "tirana-nesheraku",
@@ -181,11 +188,13 @@ const DEFINITIONS = [
     "id": "tirana-vangjel-noti",
     "name": "Dritan Hoxha · Zogu i Zi",
     "faces": [
+      "161e16f48f006494",
+      "5d705c61f861e7c2",
       "66e5e991cd93ece6",
-      "7559756822dd71c3",
-      "5d705c61f861e7c2"
+      "7559756822dd71c3"
     ],
-    "originalLength": 820.55
+    "originalLength": 820.55,
+    "layoutVersion": "tirana-urban-routes-v3"
   },
   {
     "id": "tirana-don-bosko",
@@ -252,7 +261,7 @@ for(const definition of DEFINITIONS){
   const source=points.map((p,i)=>sourceByEdge.get(edgeKey(p,points[(i+1)%points.length])));
   const routeStats=urbanRouteStatistics(source);
   if(routeStats.mainRoadShare<.75||routeStats.longestNamedArterial<240)throw Error('Major roads need to dominate '+definition.id);
-  const route={id:definition.id,name:definition.name,points,streets:[...new Set(edges.map(e=>e.name).filter(Boolean))].sort(),length,originalLength:definition.originalLength,routeClass:'main-roads',mapVersion:URBAN_ROUTE_LAYOUT_VERSION,routeStats};
+  const route={id:definition.id,name:definition.name,points,streets:[...new Set(edges.map(e=>e.name).filter(Boolean))].sort(),length,originalLength:definition.originalLength,routeClass:'main-roads',mapVersion:definition.layoutVersion??URBAN_ROUTE_LAYOUT_VERSION,routeStats};
   const catalog=buildRaceCatalog({TRACKS:[route],CUPS:[],normalizeTrack:id=>id},[],[route]);
   const track=catalog.makeTrack(route.id);
   const overlap=parallelRoadOverlap(points,edges.map(e=>e.width));
