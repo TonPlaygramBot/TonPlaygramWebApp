@@ -153,6 +153,19 @@ const userSchema = new mongoose.Schema({
   // Persist Air Hockey unlocks server-side for cross-device sync
   airHockeyInventory: { type: Object, default: undefined },
 
+  // Confirmed single-account receipts; never hydrated from a gameplay save.
+  tiranaStoreEntitlements: {
+    type: [new mongoose.Schema({
+      requestId: { type: String, required: true },
+      sku: { type: String, required: true },
+      entitlementId: { type: String, required: true },
+      priceTPG: { type: Number, required: true },
+      transactionId: { type: String, required: true },
+      date: { type: Date, required: true }
+    }, { _id: false })],
+    default: undefined
+  },
+
   // Historical purchases from the retired game remain stored with the account.
   tiranaStreetsInventory: { type: Object, default: undefined },
 

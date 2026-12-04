@@ -11,7 +11,10 @@ import { POOL_ROYALE_DEFAULT_UNLOCKS } from '../../webapp/src/config/poolRoyaleI
 import { SNOOKER_ROYALE_DEFAULT_UNLOCKS } from '../../webapp/src/config/snookerRoyalInventoryConfig.js';
 import { AIR_HOCKEY_DEFAULT_UNLOCKS } from '../../webapp/src/config/airHockeyInventoryConfig.js';
 
+import tiranaStore from './tiranaStore.js';
+
 const router = Router();
+router.use('/tirana-streets',tiranaStore);
 
 
 export const BUNDLES = {};
