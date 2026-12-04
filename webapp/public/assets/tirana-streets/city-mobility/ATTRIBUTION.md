@@ -41,3 +41,10 @@ Official references reviewed for identity and city context:
 - Conad Albania: https://www.conad.al/
 
 Police dispatch timing, traffic-controller phases, parking bays and pedestrian routines are fictional game rules. They do not describe operational police procedures or surveyed traffic timings.
+
+## Detailed street mobility models
+
+- **City bicycle**, Innerscene Corp, CC0 1.0: https://www.innerscene.com/tools/library/3d-parts/city-bicycle-58a2a324 (source SHA-256 `991f3defc3827f30b0521df257b33f243bf86398f26691a46733e9ef54b1b74a`).
+- **Road motorcycle**, Innerscene Corp, CC0 1.0: https://www.innerscene.com/tools/library/3d-parts/road-motorcycle-f2519759 (source SHA-256 `99a43f29580c3ec2c797131b372f67b9be877010d383e2baf5358106e1913ed9`).
+
+Downloaded 2026-12-04. Derivatives keep the source materials and triangles, merge pieces by material within each moving assembly, and put wheel pivots at the hubs. The motorcycle footprint was normalized to the existing 1.98 m game envelope. The original assets remain available for low graphics and load failures. No third-party model is downloaded by the game at runtime.
