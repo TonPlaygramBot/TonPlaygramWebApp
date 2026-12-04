@@ -1,0 +1,29 @@
+{
+  "file": "civilian-facade-response-v1.webp",
+  "width": 512,
+  "height": 256,
+  "channels": "OpenGL normal X, normal Y, roughness",
+  "attribution": [
+    {
+      "slot": 0,
+      "source": "https://polyhaven.com/a/plastered_wall_02",
+      "license": "CC0-1.0",
+      "inputs": {
+        "materials/plastered_wall_02-nor_gl.jpg": "7667573e538a6116892a3139fbecf5acb85728bf10e715111b87080af756cd78",
+        "materials/plastered_wall_02-rough.jpg": "01b41c22151f7b3d7d6e78720205a6df9b36ed11ae36bbe6ea35994fba0c1d82"
+      }
+    },
+    {
+      "slot": 1,
+      "source": "https://polyhaven.com/a/rough_concrete",
+      "license": "CC0-1.0",
+      "inputs": {
+        "environment/rough_concrete-nor_gl.jpg": "b4fdcb2a5611e1d2fe9bedb11ccdcc2d309645d6ada06296fc3934a33662ae0c",
+        "environment/rough_concrete-rough.jpg": "7822db12ecd62be1d2761190d46878e1afff91bff8e322bdd07c5ed0d264cc61"
+      }
+    }
+  ],
+  "license": "CC0-1.0",
+  "sha256": "b30a0c64efb1bfe857ae1bdb803c52bfc51ce330f2a3bc98e3ebf79b191e9bd4",
+  "bytes": 189526
+}

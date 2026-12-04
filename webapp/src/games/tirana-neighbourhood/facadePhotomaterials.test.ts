@@ -53,6 +53,26 @@ describe('shared civilian photomaterials',()=>{
   waiting.dispose();give!(t);expect(await waiting.ready).toBe(false);
   waiting.dispose();expect(close).toHaveBeenCalledTimes(1);expect(material.onBeforeCompile).toBe(initial);
  });
+ it('loads the packed facade response as linear data and disposes it once',async()=>{
+  const material=new T.MeshStandardMaterial(), response=new T.Texture();
+  response.colorSpace=T.SRGBColorSpace;
+  const disposed=vi.spyOn(response,'dispose');
+  const photo=new T.Texture();
+  const l=installFacadePhotomaterials(material,async()=>photo,true,async()=>response);
+  expect(await l.ready).toBe(true);
+  expect(await l.readyResponse).toBe(true);
+  expect(response.colorSpace).toBe(T.NoColorSpace);
+  expect(photo.colorSpace).toBe(T.SRGBColorSpace);
+  l.dispose();l.dispose();expect(disposed).toHaveBeenCalledTimes(1);
+ });
+ it('does not discard the licensed color layer when the optional response fails',async()=>{
+  const material=new T.MeshStandardMaterial();
+  const l=installFacadePhotomaterials(material,async()=>new T.Texture(),true,
+    async()=>{throw Error('optional response unavailable');});
+  expect(await l.ready).toBe(true);
+  expect(await l.readyResponse).toBe(false);
+  l.dispose();
+ });
  it('covers thousands of mapped buildings across districts without fabricating exact matches',()=>{
   const eligible=NEIGHBOURHOOD.buildings.filter(b=>!HERO_IDS.has(b.id)&&!COMPLETED_BUILDING_IDS.has(b.id)&& !NEIGHBOURHOOD_REFERENCE_PROFILES[b.id]);
   const classes=new Array(7).fill(0), cells=new Set<string>();
