@@ -1,8 +1,11 @@
 import { rayBox, pointAlong } from './spatialCore.mjs';
+import { mappedTrunkCover } from './mappedTrunkCover.mjs';
 import { groundHeight } from '../../tirana-east/terrainCore.mjs';
 /** Shared player/NPC cover and body hit test. Distances are metres. */
 export function traceShot(world,from,direction,range,cars,actors){
   let hit=world.cast(from,direction,range,cars),target=null;
+  const trunk=(world.trunkCover||mappedTrunkCover)(from,direction,hit.distance);
+  if(trunk&&trunk.distance<hit.distance)hit={...trunk,point:pointAlong(from,direction,trunk.distance),kind:'tree'};
   for(const actor of actors){
     if(actor.health<=0||actor.kind==='dealer'||actor.motion==='drive')continue;
     const y=actor.y??groundHeight(actor.x,actor.z)+.08;
