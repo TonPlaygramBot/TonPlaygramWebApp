@@ -18,6 +18,7 @@ import { direction3 } from './spatialCore.mjs';
 import { carPoint, vehicleAnchors, steeringWheelContacts, steeringWheelAngle, STEERING_WHEEL_AXIS } from './vehicleCore.mjs';
 import {driverUp,driverDirection} from '../shared/driverView.mjs';
 import {solveHumanoidGrip,poseHumanoidFist,calibrateHumanoidFist,turiFistWeight,mapTuriHandAnatomy} from './humanoidHands.mjs';
+import {resolveTuriBodyRig} from './turiBodyRig.mjs';
 import {canonicalHumanoidBone, humanoidBones, headBoneIndices, solveHumanoidLimb, HumanoidLegPose} from './humanoidRig.mjs';
 import {groundMotion,groundCadence,stridePhase,turiGroundCadence,type GroundMotion} from './groundMotion.mjs';
 import {TuriLookImpact,usesTuriLookImpact} from './turiLookImpact.mjs';
@@ -172,8 +173,12 @@ export class FirstPersonBody {
     this.turiJump=undefined;
     this.turiJumpLoading=false;
     const useTuriRig=actor.model === 'local-player' && usesTuriLookImpact(actor.group);
-    const rigBones=humanoidBones(actor.group);
-    this.bones = useTuriRig ? mapTuriHandAnatomy(rigBones) : rigBones;
+    const turiBones=useTuriRig ? resolveTuriBodyRig(actor.group) : undefined;
+    if (turiBones) this.bones = turiBones;
+    else {
+      const fallback=humanoidBones(actor.group);
+      this.bones = useTuriRig ? mapTuriHandAnatomy(fallback) : fallback;
+    }
     this.rests.clear();
     actor.group.traverse((o) => {
       if (o instanceof T.Bone) {
@@ -181,7 +186,7 @@ export class FirstPersonBody {
       }
     });
     this.legPose = new HumanoidLegPose(actor.group, this.bones);
-    this.turiLookImpact = useTuriRig
+    this.turiLookImpact = turiBones
       ? new TuriLookImpact(actor.group, this.bones) : undefined;
     this.turiJumpFeet=new Map();
     if(this.turiLookImpact)for(const side of ['left','right'] as const){
@@ -442,8 +447,8 @@ export class FirstPersonBody {
       blendLeg('rightleg', .24 + .21 * this.ascentBlend);
     }
     // The optional authored samples never postpone city startup or replace the
-    // texture/rig. Only third-person Turi uses them; existing poses are fallback.
-    const useAuthoredJump=!!this.turiLookImpact&&!firstPerson&&!car&&!p.aircraftId&&!down&&!seated&&
+    // texture/rig. In first person, affect only the unarmed lower-body pose.
+    const useAuthoredJump=!!this.turiLookImpact&&(!firstPerson||unarmed)&&!craft&&!car&&!p.aircraftId&&!down&&!seated&&
       p.health>0&&b.interaction==='free'&&!b.crouched&&!b.action;
     if(useAuthoredJump&&!this.turiJumpLoading){
       this.turiJumpLoading=true;
