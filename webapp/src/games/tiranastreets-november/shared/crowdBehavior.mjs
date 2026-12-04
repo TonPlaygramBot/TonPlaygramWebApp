@@ -1,6 +1,26 @@
 // Local steering only: routes remain on authored sidewalks and actors retain
 // their identity. A fixed neighbor budget bounds work in crowded intersections.
 const NEIGHBOR_LIMIT = 12;
+const PASS_HORIZON = .9;
+const PASS_CLEARANCE = .7;
+
+// Original relative-motion test, inspired by the look-ahead steering pattern
+// in Yuka (MIT): https://mugen87.github.io/yuka/ . No Yuka code is bundled.
+function approachingWalker(other, x, z, ux, uz, speed) {
+  const forward=x*ux+z*uz;
+  if(forward<-.1)return false;
+  const otherSpeed=Number.isFinite(other.heading)&&Number.isFinite(other.speed)
+    ? Math.max(0,other.speed):0;
+  // Engine headings use negative X/Z when projected into the walking plane.
+  const heading=otherSpeed>0?other.heading:0;
+  const rx=-Math.sin(heading)*otherSpeed-ux*speed;
+  const rz=-Math.cos(heading)*otherSpeed-uz*speed;
+  const relativeSq=rx*rx+rz*rz, closing=-(x*rx+z*rz);
+  if (closing<=0 || relativeSq<1e-6)
+    return forward<.55 && x*x+z*z<PASS_CLEARANCE**2;
+  const closestTime=Math.min(PASS_HORIZON,closing/relativeSq);
+  return (x+rx*closestTime)**2+(z+rz*closestTime)**2<PASS_CLEARANCE**2;
+}
 const active = n => n.health > 0 && n.motion !== 'drive' && !n.carId && !n.aircraftId;
 
 export function crowdNeighbors(actor, people, radius = 2.4) {
@@ -29,8 +49,7 @@ export function crowdSteering(actor, goal, speed, neighbors) {
   let blocked = false, pressure = 0;
   for (const { actor: other, distanceSq } of neighbors) {
     const x = other.x - actor.x, z = other.z - actor.z;
-    const forward = x * ux + z * uz, lateral = Math.abs(x * uz - z * ux);
-    if (forward > -.1 && forward < 1.8 && lateral < .7) blocked = true;
+    if (!blocked && approachingWalker(other, x, z, ux, uz, speed)) blocked = true;
     if (distanceSq < 1.8 ** 2) pressure++;
   }
   if (!blocked) return { goal, speed: Math.min(speed, pressure > 5 ? 1.1 : speed) };
