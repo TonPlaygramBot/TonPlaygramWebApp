@@ -40,7 +40,7 @@ export async function commitStoreAmmo({load,resolveBalance,atomicApply,requestId
   const transactionId=purchase?'tirana-ammo:'+createHash('sha256').update(JSON.stringify([account.accountId,key])).digest('hex'):undefined;
   const receipt={requestId:key,action,delta,date,...(purchase?{sku,transactionId,charge}:{})};
   const transaction=purchase?{transactionId,amount:-charge,type:'storefront',token:'TPG',status:'delivered',date,
-    detail:'Tirana Streets synthetic ammo pack',game:'tiranastreets',items:[{slug:'tiranastreets',type:'sandbox-ammo',optionId:sku,price:charge}]}:null;
+    detail:'Tirana Streets synthetic ammo pack',game:'tiranastreets'}:null;
   const committed=await atomicApply({account,priorReserve:reserve,priorReceiptCount:receipts.length,receipt,transaction});
   if (committed) return {status:200,body:{receipt,reserve:committed.tiranaAmmoReserve,balance:committed.balance,replayed:false}};
  }

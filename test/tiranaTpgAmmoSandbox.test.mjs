@@ -42,7 +42,9 @@ test('signed inventory tracks a gear receipt and ammo pack against the same wall
  const gear=await a.gear(1),ammo=await a.buy(2);
  assert.equal(gear.status,200);assert.equal(ammo.status,200);
  const s=d.account('player-a');assert.equal(s.balance,30-12-SANDBOX_AMMO.priceTPG);
- assert.equal(s.transactions[0].items[0].type,'virtual-item');
+ assert.equal(s.transactions[0].game,'tiranastreets');
+ assert.equal(s.transactions[0].items,undefined);
+ assert.equal(s.transactions[1].items,undefined);
  assert.equal(s.transactions[1].transactionId,ammo.body.receipt.transactionId);
  assert.equal(s.tiranaStoreEntitlements[0].transactionId,gear.body.receipt.transactionId);
  assert.equal(s.tiranaAmmoReserve,SANDBOX_AMMO.rounds);

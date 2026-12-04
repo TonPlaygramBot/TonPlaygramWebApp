@@ -16,3 +16,8 @@ This draft introduces the first-party code path for two existing permanent virtu
 2. Validate versioned paid SKU eligibility against free loadouts and historical inventory; import valid historical owned items explicitly without charging.
 3. Add an authenticated purchase UI that persists a pending request ID across reconnect/reload, never generates a new retry ID for an ambiguous response, and grants only a confirmed signed receipt. Restore real authoritative entitlements on a second device before enabling the checkout.
 4. Bind the demonstrated durable ammo reserve to authoritative gameplay consumption and cross-device reconnection. Applying a receipt to the client-only solo state still risks lost or duplicate delivery: route tests prove a wallet credit and signed reserve consumption, not that live game firing uses that reserve. Local street-cash ammo is unchanged. Replace bounded synthetic receipts with a production retention and audit plan before rollout.
+
+
+### MongoDB 7.0.48 / Mongoose 7.8.12 compatibility
+
+The live-compatible model's inline `transactions.items` resolves to an array of strings under Mongoose. Tirana sandbox checkout keeps structured values in its existing equipment/ammunition receipts, joined by transactionId; its wallet transaction carries the game, amount and description without a nested `items` array. This avoids globally changing existing ledger data. Exact original integration assertions pass locally on MongoDB 7.0.48 after the two payload changes. The sandbox remains disabled in production. The cross-device gameplay, shared wallet migration and production prices are not covered.

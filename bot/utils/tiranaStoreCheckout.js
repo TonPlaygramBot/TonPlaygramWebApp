@@ -55,7 +55,7 @@ export async function checkoutTiranaStore({catalog, load, atomicDebit, resolveBa
    const updated = await atomicDebit({account,receipt,transaction:{
      transactionId:id, amount:-item.priceTPG, type:'storefront', token:'TPG',
      status:'delivered', date, detail:'Tirana Streets equipment purchase',
-     game:'tiranastreets', items:[{slug:'tiranastreets',type:item.type ?? 'equipment',optionId:item.entitlementId,price:item.priceTPG}]
+     game:'tiranastreets'
    }});
    if (updated) return {status:200,body:{receipt,balance:updated.balance,replayed:false}};
  }
