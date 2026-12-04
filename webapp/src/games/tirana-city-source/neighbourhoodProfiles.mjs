@@ -15,4 +15,6 @@ export const NEIGHBOURHOOD_REFERENCE_PROFILES={
  '885643065':{...book,name:'Book Building · godina pranë Kullës së Sahatit',style:'book-arches'},
  '885643063':{...book,name:'Book Building · podiumi',style:'book-wing'}
 };
-export const OBSERVED_HEIGHTS={...BUSINESS_OBSERVED_HEIGHTS,...CITY_BUSINESS_OBSERVED_HEIGHTS,'731114346':{height:10.8,basis:'Three levels visible in Studioarch4 exterior; 3.6 m per level estimated, not surveyed',source:'https://studioarch4.com/portfolio_page/servete-maci-school/'}};
+export const OBSERVED_HEIGHTS={...BUSINESS_OBSERVED_HEIGHTS,...CITY_BUSINESS_OBSERVED_HEIGHTS,
+ '415633438':{height:16,basis:'June 2026 street views: ground-floor retail and four main residential tiers; 16 m is a main-shell estimate, not a survey. Local roof enclosures excluded.',source:'https://www.google.com/maps/@?api=1&map_action=pano&pano=LtAVfSmwniL9-HIX_QxPdA&heading=211&pitch=25'},
+ '731114346':{height:10.8,basis:'Three levels visible in Studioarch4 exterior; 3.6 m per level estimated, not surveyed',source:'https://studioarch4.com/portfolio_page/servete-maci-school/'}};
