@@ -1,3 +1,4 @@
+import {LOCAL_RACING_DIFFICULTY} from './localRacingPolicy';
 import {useEffect,useRef,useState} from 'react';
 import {KartControls} from './KartControls';
 import {ActionControls,createHeldActionInput,type ActionKey} from './ActionControls';
@@ -105,7 +106,7 @@ export function RacingCareerGame({onExit}:{onExit:()=>void}){
    active.current=selection;finished.current=false;actionMode.current=mission?'driving':null;
    if(mission)engine.current.startActionCareer(mission.id,mission.track);
    else if(job)engine.current.startCityJob(job.id,job.track);
-   else engine.current.startLocal(config.track,'difficulty' in config?config.difficulty:'street');
+   else engine.current.startLocal(config.track,LOCAL_RACING_DIFFICULTY);
    setRacing(true);
   }catch(e){finished.current=true;setRacing(false);audio.current?.silence();setError(e instanceof Error?e.message:'Session could not start.');}
  }

@@ -1,3 +1,4 @@
+import {LOCAL_RACING_DIFFICULTY} from './localRacingPolicy';
 import React, { useEffect, useRef, useState } from 'react';
 import { KartRenderer, type Frame, type Result } from './renderer';
 import { KartAudio } from './audio';
@@ -216,7 +217,7 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
       audio.current?.unlock();
       engine.current!.startStreetCareer(
         id,
-        stage.difficulty,
+        LOCAL_RACING_DIFFICULTY,
         profileRef.current.loadout
       );
       setRacing(true);

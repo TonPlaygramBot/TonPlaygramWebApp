@@ -207,8 +207,9 @@ it('rotates offline race styles and preserves the validated Battle Career policy
  const sim=await import('./simulation.mjs');
  const tick=vi.spyOn(sim,'stepRace');
  const runOne=()=>{game.countdown=0;game.state='racing';advance(.05);};
- game.startLocal('tirana-brryli','street');
+ game.startLocal('tirana-brryli','rookie'); // old local caller cannot choose difficulty
  runOne();
+ expect(tick.mock.lastCall?.[4]).toBe('pro');
  expect(tick.mock.lastCall?.[5]).toEqual({localTrackRivals:true});
  game.startFirstBattleCareer('street');
  runOne();

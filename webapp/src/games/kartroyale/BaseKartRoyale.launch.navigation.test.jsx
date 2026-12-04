@@ -28,10 +28,12 @@ it('opens the real garage, prepares only the shown circuit and starts an AI race
   expect(new Set(harness.makeTrack.mock.calls.map(([id])=>id))).toEqual(new Set([firstTrack]));
   expect(host.textContent).not.toContain('FREE ROAM');
   expect(host.querySelector('#kr-roam-start')).toBeNull();
+  expect(host.querySelector('.kr-difficulty')).toBeNull();
+  expect(host.textContent).not.toContain('AI LEVEL');
   const launch=host.querySelector('button.kr-start');
   expect(launch).toBeTruthy();expect(launch.disabled).toBe(false);
   await act(async()=>launch.click());
-  expect(harness.game.startLocal).toHaveBeenCalledWith(firstTrack,'rookie',false);
+  expect(harness.game.startLocal).toHaveBeenCalledWith(firstTrack,'pro',false);
  }finally{await act(async()=>root.unmount());host.remove();}
  expect(harness.game.destroy).toHaveBeenCalledOnce();
 });
@@ -64,7 +66,7 @@ it('offers only normal racing under AI and multiplayer with no retired entrypoin
   expect(host.querySelector('.kr-cups')).toBeNull();
   for(const label of ['Career', 'Combat race', 'Time trial', 'CITY JOBS & ACTION MISSIONS'])expect(host.textContent).not.toContain(label);
   await act(async()=>host.querySelector('.kr-start').click());
-  expect(harness.game.startLocal).toHaveBeenCalledWith(firstTrack,'rookie',false);
+  expect(harness.game.startLocal).toHaveBeenCalledWith(firstTrack,'pro',false);
   expect(harness.game.startCombatRace).not.toHaveBeenCalled();
  }finally{await act(async()=>root.unmount());host.remove();}
 });
@@ -126,14 +128,14 @@ it('launches and rematches an opt-in Captain duel without overwriting existing p
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
  try{
   await act(async()=>root.render(<BaseKartRoyale/>));
-  await clickText(host,'street');
+  expect(host.querySelector('.kr-difficulty')).toBeNull();
   const route=host.querySelector('.kr-track-selector h3').textContent;
   const snapshot=()=>({...localStorage});
   const before=snapshot();
   const duel=host.querySelector('.kr-captain-launch');
   expect(duel).not.toBeNull();expect(duel.disabled).toBe(false);
   await act(async()=>duel.click());
-  expect(harness.game.startCaptainDuel).toHaveBeenCalledWith(firstTrack,'street');
+  expect(harness.game.startCaptainDuel).toHaveBeenCalledWith(firstTrack,'pro');
   expect(host.querySelector('.rr-place small').textContent).toBe('CAPTAIN DUEL');
   expect(host.querySelector('.rr-place span').textContent).toContain('/2');
   await act(async()=>harness.game.onFinish({
@@ -146,7 +148,7 @@ it('launches and rematches an opt-in Captain duel without overwriting existing p
   expect(snapshot()).toEqual(before);
   await clickText(host,'REMATCH CAPTAIN');
   expect(harness.game.startCaptainDuel).toHaveBeenCalledTimes(2);
-  expect(harness.game.startCaptainDuel).toHaveBeenLastCalledWith(firstTrack,'street');
+  expect(harness.game.startCaptainDuel).toHaveBeenLastCalledWith(firstTrack,'pro');
   expect(sessionStorage.length).toBe(0);
  }finally{await act(async()=>root.unmount());host.remove();}
 });
@@ -175,7 +177,7 @@ it('opens only the fixed Brryli Battle event and awards local XP once without al
   await act(async()=>root.render(<BaseKartRoyale/>));
   const before={...localStorage};
   await act(async()=>host.querySelector('.kr-battle-launch').click());
-  expect(harness.game.startFirstBattleCareer).toHaveBeenCalledWith('rookie');
+  expect(harness.game.startFirstBattleCareer).toHaveBeenCalledWith('pro');
   expect(harness.game.startLocal).not.toHaveBeenCalled();
   expect(host.querySelector('.rr-place small').textContent).toBe('BATTLE CAREER');
   await act(async()=>harness.game.onFinish({...result,trackId:firstTrack}));
@@ -209,7 +211,7 @@ it('locks Kthesa te ura until Vija e parë, persists drift XP once, and replays 
   const drift=host.querySelector('.kr-battle-drift-launch');
   expect(drift.disabled).toBe(false);
   await act(async()=>drift.click());
-  expect(harness.game.startDriftBattleCareer).toHaveBeenCalledWith('rookie');
+  expect(harness.game.startDriftBattleCareer).toHaveBeenCalledWith('pro');
   expect(host.querySelector('.rr-place small').textContent).toContain('DRIFT 0/200');
   const result={battleCareerMission:'ali-demi-02',battleDriftPoints:240,online:false,elapsed:157,trackId:'tirana-brryli',playerId:'you',
     racers:[{id:'you',name:'You',finished:true,finishTime:156.9,lap:4,lapTimes:[54,52,50.9]}]};

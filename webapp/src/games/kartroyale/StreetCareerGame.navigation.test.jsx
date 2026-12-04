@@ -71,7 +71,7 @@ it('persists driver selection and passes it to local career start', async () => 
   await act(async () => button('RACE').click());
   expect(harness.game.startStreetCareer).toHaveBeenCalledWith(
     TRACKS[0].id,
-    'rookie',
+    'pro',
     expect.objectContaining({ driver: 'helmet' })
   );
 });
