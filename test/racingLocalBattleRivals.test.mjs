@@ -13,7 +13,7 @@ const place=(index,slot=1,speed=16)=>{
 const relative=(r,n,meters,speed,lane=0)=>({...r,id:'you',ai:false,x:r.x+Math.sin(n.yaw)*meters-Math.cos(n.yaw)*lane,z:r.z+Math.cos(n.yaw)*meters+Math.sin(n.yaw)*lane,speed});
 
 test('an opted-in inside rival changes lane in the correct direction before a real Brryli bend',()=>{
- const [r,n]=place(50),behind=relative(r,n,-8,15);
+ const [r,n]=place(81),behind=relative(r,n,-8,15);
  const normal=aiInput(r,track,1,'street',[r,behind]),opted=aiInput(r,track,1,'street',[r,behind],policy);
  const side=rivalDefensiveSide('inside',track,n,r.speed);
  assert.equal(side,1);

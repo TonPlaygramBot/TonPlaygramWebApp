@@ -6,14 +6,15 @@ const MAX = 192;
 /** One bounded GPU batch for drift sparks, turbo trails and bumper feedback. */
 export class RaceEffects {
   readonly group = new T.Group();
-  private smoke = new TyreSmoke();
+  private smoke: TyreSmoke;
   private sparks = new T.InstancedMesh(new T.SphereGeometry(1,5,4), new T.MeshBasicMaterial({toneMapped:false}), MAX);
   private transform = new T.Object3D();
   private colors = ['#c9f3ff','#38d8ff','#ffbe43','#d575ff'].map(c=>new T.Color(c));
   private clock = 0;
   private materialColors = {tree:new T.Color('#94704b'),wood:new T.Color('#b89160'),concrete:new T.Color('#c8c8bd'),metal:new T.Color('#ffd985'),water:new T.Color('#9ee3ef'),kart:new T.Color('#ffbe43')};
   private impacts = new Map<string,{x:number;y:number;z:number;nx:number;nz:number;strength:number;age:number;material:keyof RaceEffects['materialColors']}>();
-  constructor(_camera: T.PerspectiveCamera) {
+  constructor(_camera: T.PerspectiveCamera, reducedMotion = false) {
+    this.smoke = new TyreSmoke(reducedMotion);
     this.sparks.count=0;this.sparks.frustumCulled=false;this.sparks.instanceMatrix.setUsage(T.DynamicDrawUsage);
     this.group.add(this.smoke.mesh,this.sparks);
   }
