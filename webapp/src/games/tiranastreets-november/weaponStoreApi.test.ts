@@ -12,11 +12,11 @@ describe('Tirana Streets shared wallet visibility',()=>{
   vi.mocked(get).mockResolvedValueOnce({balance:4200.5}).mockResolvedValueOnce({balance:0});
   await expect(loadPlatformTpgBalance()).resolves.toBe(4200.5);
   await expect(loadPlatformTpgBalance()).resolves.toBe(0);
-  expect(get).toHaveBeenCalledWith('/api/account/self-tpg-balance');
+  expect(get).toHaveBeenCalledWith('/api/store/tirana-streets/balance');
  });
  it('does not fabricate balance on missing account or API failure',async()=>{
   account=null;vi.mocked(get).mockResolvedValueOnce({error:'reauthentication_required'});await expect(loadPlatformTpgBalance()).rejects.toThrow('Sign in');
-  expect(get).toHaveBeenCalledWith('/api/account/self-tpg-balance');
+  expect(get).toHaveBeenCalledWith('/api/store/tirana-streets/balance');
   account='test-account';vi.mocked(get).mockResolvedValue({error:'forbidden',balance:5});
   await expect(loadPlatformTpgBalance()).rejects.toThrow('unavailable');
  });

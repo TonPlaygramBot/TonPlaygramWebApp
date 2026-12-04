@@ -11,7 +11,7 @@ const accountSession = () => [
 /** Display only, using the signed Telegram/Google session on the server. */
 export async function loadPlatformTpgBalance(): Promise<number> {
   const session = accountSession();
-  const response = await get('/api/account/self-tpg-balance');
+  const response = await get('/api/store/tirana-streets/balance');
   if (session !== accountSession()) throw new PlatformBalanceChanged();
   if (response?.error === 'account_mismatch') throw new PlatformBalanceAccountMismatch();
   const balance = response?.balance;
