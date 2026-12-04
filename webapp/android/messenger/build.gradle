@@ -1,0 +1,70 @@
+import groovy.json.JsonSlurper
+
+apply plugin: 'com.android.application'
+
+def messengerPackage = 'com.tonplaygram.messenger'
+def firebaseFile = file('google-services.json')
+
+android {
+    namespace messengerPackage
+    compileSdk rootProject.ext.compileSdkVersion
+
+    defaultConfig {
+        applicationId messengerPackage
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 1
+        versionName '0.1.0'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/messengerAssets')
+}
+
+dependencies {
+    implementation "androidx.appcompat:appcompat:${rootProject.ext.androidxAppCompatVersion}"
+    implementation project(':capacitor-android')
+    implementation project(':capacitor-app')
+    implementation project(':capacitor-device')
+    implementation project(':capacitor-preferences')
+    implementation project(':capacitor-push-notifications')
+}
+
+if (firebaseFile.isFile()) {
+    def config = new JsonSlurper().parse(firebaseFile)
+    if (!config.client?.any { it.client_info?.android_client_info?.package_name == messengerPackage }) {
+        throw new GradleException("Firebase Android configuration must contain ${messengerPackage}")
+    }
+    apply plugin: 'com.google.gms.google-services'
+}
+
+def prepareMessengerAssets = tasks.register('prepareMessengerAssets', Exec) {
+    def webRoot = rootProject.projectDir.parentFile
+    def dist = new File(webRoot, 'dist')
+    def output = layout.buildDirectory.dir('generated/messengerAssets')
+    inputs.dir dist
+    inputs.file new File(webRoot, 'scripts/prepare-android-messenger.mjs')
+    outputs.dir output
+    doFirst { project.delete(output.get().asFile) }
+    workingDir webRoot
+    commandLine 'node', 'scripts/prepare-android-messenger.mjs', dist, output.get().asFile
+}
+
+tasks.named('preBuild').configure {
+    dependsOn prepareMessengerAssets
+    doFirst {
+        if (!firebaseFile.isFile()) {
+            throw new GradleException("Provide a Messenger-specific google-services.json in android/messenger before building.")
+        }
+    }
+}
+
+// Do not emit a release artifact under the main app's signing identity.
+androidComponents {
+    beforeVariants(selector().withBuildType('release')) { variant ->
+        variant.enable = false
+    }
+}
