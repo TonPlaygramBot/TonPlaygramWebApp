@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { mountWelcomeCampaign } from './welcomeCampaignRoutes.js';
 
 import User from '../models/User.js';
 
@@ -9,6 +10,7 @@ import bot from '../bot.js';
 import { sendTPCNotification } from '../utils/notifications.js';
 
 const router = Router();
+mountWelcomeCampaign(router);
 
 // ✅ Admin-only middleware
 

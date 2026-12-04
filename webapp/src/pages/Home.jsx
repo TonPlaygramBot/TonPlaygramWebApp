@@ -4,7 +4,7 @@ import ProjectAchievementsCard from '../components/ProjectAchievementsCard.jsx';
 import PwaDownloadFrame from '../components/PwaDownloadFrame.jsx';
 import ThemePicker from '../components/ThemePicker.jsx';
 import HomeIntroduction from '../components/HomeIntroduction.jsx';
-import WelcomeAirdropPreview from '../components/WelcomeAirdropPreview.jsx';
+import WelcomeAirdrop from '../components/WelcomeAirdrop.jsx';
 import HomePresaleStatus from '../components/HomePresaleStatus.jsx';
 import PlatformHelpAgentCard from '../components/PlatformHelpAgentCard.jsx';
 
@@ -178,7 +178,7 @@ export default function Home() {
       <ThemePicker />
       <HomeIntroduction />
       <HomePresaleStatus />
-      <WelcomeAirdropPreview compact />
+      <WelcomeAirdrop compact />
       <div className="flex flex-col items-center">
         {photoUrl && (
           <div className="relative">
