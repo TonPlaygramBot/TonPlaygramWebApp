@@ -5,7 +5,7 @@ export function buildPeopleDirectoryFilter(value, auth, friends = []) {
   const literal = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
   const accounts = new Set(['', String(auth.accountId)]);
   const telegramIds = new Set(auth.telegramId == null ? [] : [auth.telegramId]);
-  for (const id of friends) {
+  for (const id of Array.isArray(friends) ? friends : []) {
     if (typeof id !== 'string' && typeof id !== 'number') continue;
     accounts.add(String(id));
     if (/^[1-9]\d*$/.test(String(id)) && Number.isSafeInteger(Number(id))) telegramIds.add(Number(id));

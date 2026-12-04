@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import User from '../models/User.js';
 import FriendRequest from '../models/FriendRequest.js';
 import Post from '../models/Post.js';
@@ -67,7 +68,22 @@ function findSocialUser(identity, selection = '') {
   return selection ? query.select(selection) : query;
 }
 
-router.post('/search', async (req, res) => {
+// Limit authenticated directory queries by account across its devices; the
+// legacy search endpoint keeps its existing client contract and limits.
+const directoryLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 20,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => `social-directory:${req.auth.accountId}`,
+  handler: (_req, res) => res.status(429).json({ error: 'Too many searches. Please wait a moment and try again.' })
+});
+
+router.post('/search', (req, res, next) => {
+  if (req.body?.directory !== true) return next();
+  if (!req.auth?.socialVerified || !req.auth.accountId) return res.status(401).json({ error: 'reauthentication_required' });
+  return directoryLimiter(req, res, next);
+}, async (req, res) => {
   const { query, telegramId, directory } = req.body || {};
   if (directory === true) {
     const filter = buildPeopleDirectoryFilter(query, req.auth, req.socialUser?.friends);
