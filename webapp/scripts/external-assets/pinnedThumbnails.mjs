@@ -1,9 +1,9 @@
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 
-// Byte-identical Poly Haven CC0 previews recovered from the successful 4c84862
-// build. The source lock, canonical URLs and manifest validation stay unchanged.
-const NAMES=new Set(['cinema_lobby', 'country_club', 'countrytrax_midday', 'crossfit_gym', 'faux_fur_geometric', 'gingham_check', 'medieval_cafe', 'music_hall_02', 'old_hall', 'rathaus', 'rostock_arches', 'side_table_01', 'venice_dawn_2', 'voortrekker_interior', 'zwinger_night']);
+// Byte-identical Poly Haven CC0 previews recovered from successful production
+// builds. The source lock, canonical URLs and manifest validation stay unchanged.
+const NAMES=new Set(['cinema_lobby', 'colorful_studio', 'country_club', 'countrytrax_midday', 'crossfit_gym', 'faux_fur_geometric', 'gingham_check', 'medieval_cafe', 'music_hall_02', 'old_hall', 'pine_attic', 'poly_haven_studio', 'rathaus', 'rostock_arches', 'side_table_01', 'venice_dawn_2', 'voortrekker_interior', 'winter_evening', 'zwinger_night']);
 const PREFIX='https://cdn.polyhaven.com/asset_img/thumbs/';
 const QUERY='.png?width=256&height=256';
 export async function readPinnedThumbnail(sourceUrl, expectedSha256, read=readFile){
