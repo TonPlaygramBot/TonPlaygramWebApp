@@ -1,12 +1,12 @@
 import { FORCE_VEHICLE_BOUNDS,FORCE_ASSET_BY_ID } from './albanianForces.mjs';
 import {scheduledActorStep} from './actorSchedule.mjs';
 import { forceWeaponFor } from './uploadedWeapons.mjs';
+import {responseStars as stars,trackSpecialAlert,readySpecialAlert,seriousGameAlert} from './specialResponseGate.mjs';
 import { TrafficGrid, trafficDecision, trafficLanePoints } from './trafficSimulation.mjs';
 import {pursuitGoal} from './forceTactics.mjs';
 
 const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
 const level = role => ({patrol:1,shqiponja:2,fnsh:3,renea:4,army:5}[role] || 1);
-const stars = p => Math.min(5,Math.ceil((p?.wanted || 0)/100));
 const available = u => !u.destroyed && !u.burning && u.driver==='npc' && ['patrol','standby'].includes(u.duty);
 export const POLICE_RESPONSE_DELAY = 3.5;
 const patrolNeighborhoods=new WeakMap();
@@ -115,13 +115,15 @@ export function dispatchPolice(state,env) {
     .sort((a,b)=>stars(b)-stars(a)||a.id.localeCompare(b.id));
   const live=new Set(targets.map(p=>p.id));
   for(const id of Object.keys(state.dispatchQueue))if(!live.has(id))delete state.dispatchQueue[id];
-  for(const u of state.units)if(u.target&&!live.has(u.target)){
+  for(const u of state.units)if(u.target&&(!live.has(u.target)||level(u.role)>=4&&!seriousGameAlert(state.players[u.target]))){
     u.target=null;u.duty='returning';u.responding=false;u.path=[];u.pathIndex=0;u.nextRoute=0;
   }
   for(const p of targets){
     const q=state.dispatchQueue[p.id]??={at:state.elapsed+POLICE_RESPONSE_DELAY};
+    q.specialSince=trackSpecialAlert(q.specialSince,p,state.elapsed);
     if(state.elapsed<q.at)continue;
-    const assigned=state.units.filter(u=>u.target===p.id&&!u.destroyed),wanted=stars(p);
+    const seenStars=stars(p),wanted=readySpecialAlert(q.specialSince,state.elapsed,'ground')?seenStars:Math.min(3,seenStars);
+    const assigned=state.units.filter(u=>u.target===p.id&&!u.destroyed);
     if(assigned.length>=Math.min(6,wanted+1))continue;
     // Higher alert requests specialists while retaining the original patrol.
     const needSpecialist=wanted>1&&!assigned.some(u=>level(u.role)===wanted);

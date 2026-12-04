@@ -1,4 +1,5 @@
 import {groundHeight} from '../../tirana-east/terrainCore.mjs';
+import {trackSpecialAlert,readySpecialAlert,seriousGameAlert} from '../shared/specialResponseGate.mjs';
 import {forceWeaponFor} from '../shared/uploadedWeapons.mjs';
 
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -6,7 +7,7 @@ export const RENEA_RESPONSE = Object.freeze({stars:4,arrivalSpeed:52,approachDis
 /** Bounded, fictional encounter reinforcement. One visible aircraft brings one
  * squad to a checked open location; there is no offscreen troop teleport. */
 export class ReneaResponseSimulation {
-  constructor(sim){this.sim=sim;this.aircraft=null;this.phase='idle';this.crew=[];this.cooldown=0;this.serial=0;this.nextSearch=0;}
+  constructor(sim){this.sim=sim;this.aircraft=null;this.phase='idle';this.crew=[];this.cooldown=0;this.serial=0;this.nextSearch=0;this.specialSince=null;}
   landingSite(target){
     const {world}=this.sim;
     for(const radius of [28,40,55])for(let i=0;i<12;i++){
@@ -62,14 +63,15 @@ export class ReneaResponseSimulation {
       if(n.y<=floor+.001){n.airDeploying=false;delete n.y;n.anim=n.health>0?'idle':'down';}
     }
     if(!this.aircraft){
-      if(p.health<=0||p.arrest||this.sim.arrest?.locked||Math.ceil((p.wanted||0)/100)<RENEA_RESPONSE.stars||now<this.cooldown||now<this.nextSearch)return;
+      this.specialSince=trackSpecialAlert(this.specialSince,this.sim.arrest?.locked?null:p,now);
+      if(!readySpecialAlert(this.specialSince,now,'air')||now<this.cooldown||now<this.nextSearch)return;
       // Keep one local squad. A remote squad beyond the visual/engagement
       // region may be retired for a new incident elsewhere after the cooldown.
       if(this.crew.some(n=>n.health>0&&distance(n,p)<260))return;
       this.nextSearch=now+2;this.serial++;this.dispatch(p);return;
     }
     const a=this.aircraft;
-    if(p.health<=0||p.arrest||this.sim.arrest?.locked||p.wanted<=0){this.phase='depart';a.speed=0;}
+    if(!seriousGameAlert(p)||this.sim.arrest?.locked){this.phase='depart';a.speed=0;this.specialSince=null;}
     if(this.phase==='approach'){
       const d=distance(a,this.site),travel=Math.min(d,dt*RENEA_RESPONSE.arrivalSpeed);
       if(d>.01){a.x+=(this.site.x-a.x)/d*travel;a.z+=(this.site.z-a.z)/d*travel;}
