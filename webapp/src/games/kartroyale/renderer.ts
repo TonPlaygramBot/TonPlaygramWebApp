@@ -843,7 +843,7 @@ export class KartRenderer {
     this.world.add(arch);
     }
     this.world.add(createBoostPadLayer(track),createRoadBumpLayer(track),createJumpRampLayer(track));
-    this.scenery = new TiranaScenery(track,!!this.freeDriving);
+    this.scenery = new TiranaScenery(track,!!this.freeDriving,this.nightBoulevard);
     this.world.add(this.scenery.group);
     this.itemEffects = new RaceItemEffects(group=>new LudoImpactVisuals(group,3));this.world.add(this.itemEffects.group);
     this.effects = new RaceEffects(this.camera);

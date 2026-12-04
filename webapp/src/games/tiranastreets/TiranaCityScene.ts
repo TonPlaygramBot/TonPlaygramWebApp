@@ -12,6 +12,8 @@ import type { StreetDetailOptions } from '../tirana-street-detail/StreetDetailLa
 import { WorldEnhancements } from '../tirana-expansion/WorldEnhancements';
 import {ROCK_REPLACEMENT_IDS} from '../tirana-landmarks/skanderbegBuilding.mjs';
 
+const RACING_EVENING = Object.freeze({hour:21,night:1,daylight:0});
+
 /** Static Tirana, in WORLD metres. Both games instantiate this exact assembly.
  * Game actors, race markers, cameras and collision rules belong to the host. */
 export class TiranaCityScene {
@@ -20,13 +22,17 @@ export class TiranaCityScene {
   readonly enhancements: WorldEnhancements;
   readonly details: UrbanDetailLayer;
   private disposed = false;
-  constructor(loadAssets = true, track?: StreetDetailOptions['track'], racingFoliage = false) {
+  constructor(loadAssets = true, track?: StreetDetailOptions['track'], racingFoliage = false, private readonly racingNight = false) {
     this.enhancements = new WorldEnhancements({ profile: 'fps', track,
       ...(racingFoliage ? { matureTreeFoliage: {
         cullFarTrees:true, bridgeCloseTreeDetail:true, compactTreeTransfer:true, sourceDistantBroadleaf:true,
       } } : {}),
     });
     this.city = new FpsCity(loadAssets, track ? ribbonExclusion(track) : undefined);
+    if(this.racingNight){
+      this.city.setNightWindows();
+      this.enhancements.setNightRetail();
+    }
     this.city.landmarks.setRacingVisibility(Boolean(track));
     const excluded = new Set([...nativeReplacementIds(WORLD), ...Object.keys(BUILDING_PROFILES), ...INSTITUTION_BUILDING_IDS, ...FUEL_CANOPY_IDS, ...ROCK_REPLACEMENT_IDS]);
     this.details = new UrbanDetailLayer(WORLD, excluded, { roofsOnly: true });
@@ -39,7 +45,7 @@ export class TiranaCityScene {
     if (this.disposed) return;
     battery = camera?.userData.battery ?? battery;
     beginCityFrame(camera?.userData.targetFps ?? 60);
-    this.city.update(viewer, seconds, battery, camera);
+    this.city.update(viewer, seconds, battery, camera, this.racingNight ? RACING_EVENING : undefined);
     this.enhancements.update(seconds, camera, viewer, battery);
     this.details.update(viewer, battery);
   }

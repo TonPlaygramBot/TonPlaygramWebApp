@@ -2,6 +2,7 @@ import {cityFacadeCharacter} from '../tirana-neighbourhood/districtFacadeCharact
 import {windowBayDimensions} from '../tirana-neighbourhood/wallWindows.mjs';
 import {colorCentralFacade} from '../tirana-neighbourhood/districtFacadeTint';
 import * as T from 'three';
+import {applyWindowLighting} from '../tirana-environment/windowLighting';
 import {RealisticFacadeLayer,updateFacadeFallback,updateFacadeShell,type FacadeShellRange} from '../tirana-environment/RealisticFacadeLayer';
 import {CITY_RADIUS} from './renderSettings';
 import {SkanderbegBuildingLayer} from '../tirana-landmarks/SkanderbegBuildingLayer';
@@ -328,7 +329,15 @@ export class FpsCity {
     this.group.add(this.streets.group);
     // Shared streamed pavements remain the sole surface owner.
   }
-  update(camera: T.Vector3, time: number, battery: boolean, viewCamera?: T.PerspectiveCamera) {
+  setNightWindows() {
+    for(const material of this.materials.values()){
+      if(!(material instanceof T.MeshStandardMaterial)||!material.userData.environmentWindow)continue;
+      applyWindowLighting(material);
+      material.emissive.set('#ffe3b0');
+      material.emissiveIntensity=1.15;
+    }
+  }
+  update(camera: T.Vector3, time: number, battery: boolean, viewCamera?: T.PerspectiveCamera, lighting?: {hour:number;night:number;daylight:number}) {
     this.realisticFacades.update(camera,battery);
     if(viewCamera)viewCamera.getWorldDirection(this.cellDirection);
     const viewChanged=!!viewCamera&&(this.cellDirection.distanceToSquared(this.lastCellDirection)>.0025||
@@ -376,7 +385,7 @@ export class FpsCity {
       this.group.userData.detailRadius=bands[bands.length-1].radius;
     }
     this.streets?.update(camera, time, battery ? 'battery' : 'high');
-    this.landscape?.update(camera, time, battery);
+    this.landscape?.update(camera, time, battery, lighting);
     this.landmarks.setBatteryMode(battery);
     this.skanderbegBuilding.update(camera,battery);
     this.referenceFacades.update(camera, battery);
