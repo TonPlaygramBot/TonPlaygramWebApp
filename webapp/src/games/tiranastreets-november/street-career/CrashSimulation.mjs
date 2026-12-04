@@ -1,3 +1,4 @@
+import {cityPropImpact} from './cityPropImpact.mjs';
 import {collisionPanelScuff} from './collisionPanelScuffs.mjs';
 import {vehicleSize} from '../shared/trafficSimulation.mjs';
 import {groundHeight} from '../../tirana-east/terrainCore.mjs';
@@ -13,12 +14,13 @@ export function crashResponse(a,b,normal){
   const ma=mass(a),mb=b&&!b.destroyed?mass(b):Infinity;
   if(!Number.isFinite(ma)||ma<=0||mb!==Infinity&&(!Number.isFinite(mb)||mb<=0))return null;
   const restitution=b?.destroyed?.02:b?.08:normal.kind==='bank'?0:.04;
+  const prop=b?null:cityPropImpact(normal.kind);
   const impulse=closing*(1+restitution)/(1/ma+1/mb);
   const deltaA=impulse/ma,deltaB=Number.isFinite(mb)?impulse/mb:0;
   // Speed is m/s. Parking bumps and glancing scrapes stay cosmetic; mechanical
   // failure requires a severe change in velocity, not the closing speed alone.
   const damage=delta=>Math.min(150,Math.max(0,delta-5.5)**2*.2);
-  return {closing,deltaA,deltaB,damageA:damage(deltaA),damageB:damage(deltaB),
+  return {closing,deltaA,deltaB,damageA:damage(deltaA)*(prop?.bodyDamage??1),damageB:damage(deltaB),prop,
     a:{x:av.x+deltaA*nx,z:av.z+deltaA*nz},b:{x:bv.x-deltaB*nx,z:bv.z-deltaB*nz}};
 }
 export class CrashSimulation{
@@ -45,7 +47,7 @@ export class CrashSimulation{
     const occupants=[a,b].map(car=>car?this.sim.state.players[car.driver]:null);
     for(const [car,delta,damage,occupant]of [[a,response.deltaA,response.damageA,occupants[0]],[b,response.deltaB,response.damageB,occupants[1]]])if(car&&!car.destroyed){
       const before=contact.peaks.get(car.id)||{damage:0,injury:0};
-      const injury=occupant?Math.min(60,Math.max(0,(delta-10)*2)):0;
+      const injury=occupant?Math.min(60,Math.max(0,(delta-10)*2))*(response.prop?.occupantSeverity??1):0;
       const extra=Math.max(0,damage-before.damage),extraInjury=Math.max(0,injury-before.injury);
       contact.peaks.set(car.id,{damage:Math.max(damage,before.damage),injury:Math.max(injury,before.injury)});
       car.crashUntil=now+Math.min(.6,delta*.035);
@@ -59,7 +61,7 @@ export class CrashSimulation{
         collisionPanelScuff(a,vehicleSize(a),normal,normal.point||b,response.deltaA,point.y-.65),
         b&&!b.destroyed?collisionPanelScuff(b,vehicleSize(b),{x:-normal.x,z:-normal.z},normal.point||a,response.deltaB,groundHeight(b.x,b.z)):null
       ].filter(Boolean);
-      this.sim.combat.emit('crash',point,{radius:Math.min(6,response.closing/5),severity:response.closing,panelScuffs});
+      this.sim.combat.emit('crash',point,{radius:Math.min(6,response.closing/5),severity:response.closing,panelScuffs,propKind:response.prop?normal.kind:undefined});
       this.sim.event('collision',{severity:response.closing});
     }
   }
