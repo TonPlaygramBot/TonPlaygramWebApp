@@ -12,8 +12,8 @@ export default function WelcomeAirdropPreview({ compact=false }) {
         <nav className="hub-jump-links" aria-label="Welcome Bonus details"><Link to="/earn#airdrop">See campaign details</Link></nav>
       ):(
         <>
-          <p>The planned WebApp campaign has a 5,000 TPG signup bonus, 5,000 TPG for completing the Earn Tour, and a 5,000 TPG inviter bonus after the invited friend finishes the tour.</p>
-          <p>This preview does not register you, award TPG or take payment. No TON wallet connection is needed to read it.</p>
+          <p>Get 5,000 TPG when you sign up. Get another 5,000 TPG when one friend signs up through your invite link. Sending an invite alone doesn’t earn a bonus.</p>
+          <p>Rewards are in-app TPG.</p>
           <nav className="hub-jump-links" aria-label="Explore Earn"><a href="#tasks">Explore Tasks</a><a href="#mining">Explore Mining</a></nav>
         </>
       )}
