@@ -42,7 +42,7 @@ export function createInstitutionGuards(world,env,sites=CITY_PLACES.sites) {
     const key=site.name?.trim()||site.buildingId;if(seen.has(key))continue;
     if(site.buildingId==='256162012'){
       const cordon=createParliamentCordon(site,env.collide,nearbyRoads,guards);
-      if(cordon.length){guards.push(...cordon);seen.add(key);continue;}
+      if(cordon.length){guards.push(...cordon.map(guard=>({...guard,forceCharacter:'fnsh_officer'})));seen.add(key);continue;}
     }
     const edge=frontage(site,world.roads,CITY_SOURCE.entrances);if(!edge)continue;
     const candidates=[edge,...facadeEdges(site.footprint||[]).filter(e=>e.length>2).sort((a,b)=>b.length-a.length)];
@@ -60,10 +60,11 @@ export function createInstitutionGuards(world,env,sites=CITY_PLACES.sites) {
         post=clear;postEdge=e;break search;
       }
       if(!post)continue;
-      const forceCharacter=tier===3&&i>=2?'shqiponja_officer':'patrol_officer';
+      const weaponProfile=tier===3&&i>=2?'shqiponja_officer':'patrol_officer';
+      const forceCharacter='fnsh_officer';
       guards.push({...post,id:`institution-${site.buildingId}-${i}`,kind:'police',role:'institution-guard',
         institution:site.buildingId,securityTier:tier,guardPost:{...post,heading:Math.atan2(-postEdge.nx,-postEdge.nz)},
-        forceCharacter,weapon:forceWeaponFor(forceCharacter,i),motion:'idle',anim:'idle',heading:Math.atan2(-postEdge.nx,-postEdge.nz),
+        forceCharacter,weapon:forceWeaponFor(weaponProfile,i),motion:'idle',anim:'idle',heading:Math.atan2(-postEdge.nx,-postEdge.nz),
         speed:0,health:100,nextShot:0,downUntil:0,panicUntil:0});
     }
     if(guards.some(n=>n.institution===site.buildingId))seen.add(key);
