@@ -30,7 +30,7 @@ export class UrbanLighting {
  constructor(blocked?: (x:number,z:number,pad:number)=>boolean){
   if(blocked)this.near=nearbyIndex(LAMPS.filter(p=>!blocked(p.x,p.z,.15)));
   this.group.name='Tirana:street-and-business-lighting';
-  this.group.userData={lampCount:LAMPS.length,placement:'Authored on mapped roads',maxLocalLights:10};
+  this.group.userData={lampCount:LAMPS.length,placement:'Map nodes first; estimated road lighting retained where not mapped',maxLocalLights:10};
   this.bulb.userData.environmentLight='street';this.bulb.userData.nightIntensity=3.2;
   this.shafts.name='Tapered street lamp poles';this.poles.name='Street lamp arms and housings';this.bulbs.name='Street lamp luminaires';
   for(const m of [this.shafts,this.poles,this.bulbs,this.crownShafts,this.crownArms,this.crownHeads,this.crownBulbs]){m.count=0;m.frustumCulled=false;m.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(m);}
@@ -61,10 +61,11 @@ export class UrbanLighting {
     }
     continue;
    }
-   box(this.shafts,p.x,base+3.23,p.z,.17,6.4,.17,0);
-   box(this.poles,p.x+nx*.7,base+6.36,p.z+nz*.7,1.5,.085,.085,p.yaw);
-   box(this.poles,p.x+nx*1.35,base+6.30,p.z+nz*1.35,.62,.12,.28,p.yaw);
-   box(this.bulbs,p.x+nx*1.35,base+6.23,p.z+nz*1.35,.51,.018,.22,p.yaw);
+   const h=p.height||6.4;
+   box(this.shafts,p.x,base+h/2+.03,p.z,.17,h,.17,0);
+   box(this.poles,p.x+nx*.7,base+h-.04,p.z+nz*.7,1.5,.085,.085,p.yaw);
+   box(this.poles,p.x+nx*1.35,base+h-.10,p.z+nz*1.35,.62,.12,.28,p.yaw);
+   box(this.bulbs,p.x+nx*1.35,base+h-.17,p.z+nz*1.35,.51,.018,.22,p.yaw);
   }
   for(const mesh of [this.shafts,this.poles,this.bulbs,this.crownShafts,this.crownArms,this.crownHeads,this.crownBulbs])mesh.instanceMatrix.needsUpdate=true;this.shafts.castShadow=!battery;
   this.lights.forEach((light,i)=>{
@@ -74,7 +75,7 @@ export class UrbanLighting {
    if(p){
     const crown=p.style==='lana-boulevard-crown';
     const reach=crown?0:1.35;
-    light.position.set(p.x+Math.cos(p.yaw)*reach,groundHeight(p.x,p.z)+(crown?p.height:6.05),p.z-Math.sin(p.yaw)*reach);
+    light.position.set(p.x+Math.cos(p.yaw)*reach,groundHeight(p.x,p.z)+(crown?p.height:(p.height||6.4)-.35),p.z-Math.sin(p.yaw)*reach);
    }
   });
   const shops=this.shops(viewer,35,battery?1:2);
