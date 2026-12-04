@@ -23,7 +23,7 @@ import {
   updateAirMobility
 } from './airMobility.mjs';
 import { difficultyOf } from './weapons.mjs';
-import { populateTraffic, updateTraffic, vehicleSeparation, vehicleSize } from './trafficSimulation.mjs';
+import { populateTraffic, updateTraffic, applyVehicleIncursion, vehicleSeparation, vehicleSize } from './trafficSimulation.mjs';
 import { initCityPopulation, shopObstacles, shopObstaclesNear } from './cityPopulation.mjs';
 import {updateEmergencyResponse} from './emergencyResponse.mjs';
 import {footprintIndex} from '../../tirana-city-source/footprintIndex.mjs';
@@ -889,9 +889,15 @@ export function stepState(state, dt = STEP, systems) {
       ? FREE_ROAM
       : MISSIONS.find((m) => m.id === state.missionId);
   updateAirMobility(state, dt);
-  for (const p of Object.values(state.players)) (systems?.movePlayer || movePlayer)(state, p, dt);
+  const life=systems?.life?{...lifeEnvironment,...systems.life}:lifeEnvironment;
+  const onRoadImpact=(npc,damage,vehicle)=>harm(state,npc,damage,vehicle,life);
+  for (const p of Object.values(state.players)){
+    const car=p.carId&&state.cars.find(c=>c.id===p.carId),from=car&&{x:car.x,z:car.z};
+    (systems?.movePlayer || movePlayer)(state,p,dt);
+    if(car&&from&&p.carId===car.id)applyVehicleIncursion(state,car,from,dt,onRoadImpact);
+  }
   updateEmergencyResponse(state,dt,lifeEnvironment);
-  updateTraffic(state, dt, (npc, damage, car) => harm(state, npc, damage, car, systems?.life ? {...lifeEnvironment,...systems.life} : lifeEnvironment));
+  updateTraffic(state,dt,onRoadImpact);
   updateCityLife(state, dt, systems?.life ? {...lifeEnvironment, ...systems.life} : lifeEnvironment, mission);
   systems?.afterLife?.(state, dt);
   const rival = state.rival;
