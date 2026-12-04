@@ -38,7 +38,7 @@ test('city glazing and asphalt are dielectric; the two active routes reuse the c
  test('night improves fill and local reach without lifting daytime or adding street emitters',()=>{
   assert.deepEqual(urbanDaylight(CLEAR_URBAN_DAY),{skyFill:1.292,direct:.08+3.12*(1-.1*.82),exposure:.96,environment:.54});
   const night=urbanDaylight({daylight:0,cloud:.3,golden:0,night:1});
-  assert.ok(night.skyFill>=.70 && night.environment>=.38 && night.direct===.08);
+  assert.ok(night.skyFill>=.86 && night.environment>=.38 && night.direct===.08);
   assert.ok(lamps.streetRange>24 && lamps.shopRange>9);
   const setup=readFileSync(new URL('../webapp/src/games/tirana-environment/UrbanLighting.ts',import.meta.url),'utf8');
   assert.match(setup,/length:8/);assert.match(setup,/length:2/);assert.match(setup,/battery\?2:8/);

@@ -73,8 +73,8 @@ export class LandscapeVisuals {
     if(!geometry)throw Error(`Cannot build ${name}`);
     const mesh=new T.Mesh(geometry,material);mesh.name=name;mesh.receiveShadow=true;this.group.add(mesh);
   }
-  update(viewer:{x:number;z:number},seconds:number,battery:boolean){
-    if(this.dead)return;this.time.value=seconds;this.lakes.update(viewer,seconds,battery);this.infrastructure.update(viewer,seconds,battery);this.lighting.update(viewer,seconds,battery);this.aprons.update(viewer,seconds,battery);this.watercraft?.update(viewer,seconds,battery);
+  update(viewer:{x:number;z:number},seconds:number,battery:boolean,environment?:{night?:number;daylight?:number;hour?:number}){
+    if(this.dead)return;this.time.value=seconds;this.lakes.update(viewer,seconds,battery);this.infrastructure.update(viewer,seconds,battery);this.lighting.update(viewer,seconds,battery,environment);this.aprons.update(viewer,seconds,battery);this.watercraft?.update(viewer,seconds,battery);
   }
   dispose(){
     if(this.dead)return;this.dead=true;
