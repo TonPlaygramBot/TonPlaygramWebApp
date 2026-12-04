@@ -1,0 +1,42 @@
+name: Tirana TPG isolated Mongo integration
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/tirana-tpg-mongo-integration.yml
+      - bot/models/User.js
+      - bot/utils/tiranaStore*.js
+      - test/tiranaTpg*Mongo*.mjs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  local-mongo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      mongo:
+        image: mongo:7.0.48-jammy
+        ports:
+          - 27018:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'if (!db.adminCommand({ping:1}).ok) quit(1)'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install the existing service lockfile
+        run: npm ci --prefix bot --ignore-scripts
+      - name: Exercise actual Mongo writes in a fresh loopback-only synthetic database
+        env:
+          NODE_ENV: test
+          RUN_TIRANA_MONGO_INTEGRATION: '1'
+        run: node --test test/tiranaTpgMongo.integration.mjs
