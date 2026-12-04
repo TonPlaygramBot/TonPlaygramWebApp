@@ -22,6 +22,7 @@ import {resolveTuriBodyRig} from './turiBodyRig.mjs';
 import {canonicalHumanoidBone, humanoidBones, headBoneIndices, solveHumanoidLimb, HumanoidLegPose} from './humanoidRig.mjs';
 import {groundMotion,groundCadence,stridePhase,turiGroundCadence,type GroundMotion} from './groundMotion.mjs';
 import {TuriLookImpact,usesTuriLookImpact} from './turiLookImpact.mjs';
+import {TuriVaultPresentation} from './turiVaultPresentation.mjs';
 import {sampleTuriPunch} from './turiMeleePresentation.mjs';
 import type {TuriJumpPresentation} from './turiJumpPresentation.mjs';
 const v = new T.Vector3(),
@@ -138,6 +139,7 @@ export class FirstPersonBody {
   private freeArmClips = new Set<T.AnimationAction>();
   private airBlend = 0;
   private ascentBlend = 0;
+  private turiVault?: TuriVaultPresentation;
   private turiJump?: TuriJumpPresentation;
   private turiJumpLoading = false;
   private turiJumpFeet = new Map<string,T.Vector3>();
@@ -188,6 +190,7 @@ export class FirstPersonBody {
     this.legPose = new HumanoidLegPose(actor.group, this.bones);
     this.turiLookImpact = turiBones
       ? new TuriLookImpact(actor.group, this.bones) : undefined;
+    this.turiVault=turiBones ? new TuriVaultPresentation(actor.group,turiBones) : undefined;
     this.turiJumpFeet=new Map();
     if(this.turiLookImpact)for(const side of ['left','right'] as const){
       calibrateHumanoidFist(this.bones,side);
@@ -650,6 +653,8 @@ export class FirstPersonBody {
     // Keep the relaxed reload hand open instead of leaving a clenched fist.
     if(reload&&!car)for(const [name,bone] of this.bones)
       if(/^lefthand(index|middle|ring|pinky|thumb)/.test(name))bone.quaternion.copy(this.rests.get(bone)!);
+    if(unarmed&&!car&&!craft&&!p.aircraftId&&!down&&!seated&&p.health>0)
+      this.turiVault?.update(a,time);
     this.turiLookImpact?.update({
       enabled: !firstPerson && !car && !p.aircraftId && p.health > 0 && !down && !seated &&
         !b.aim && (!a || (unarmed && a.kind === 'punch')) && !b.guard &&
