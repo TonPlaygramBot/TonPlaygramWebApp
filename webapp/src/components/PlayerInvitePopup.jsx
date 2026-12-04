@@ -31,6 +31,7 @@ export default function PlayerInvitePopup({
   onClose,
   onlineStatus,
   friendship = 'none',
+  friendRequestError,
   onAddFriend,
   onCall,
   profileOnly = false,
@@ -229,13 +230,27 @@ export default function PlayerInvitePopup({
             onSelect={onStakeChange}
             tokens={['TPG']}
           />}
+          <p role="status" className="text-center text-sm text-white">
+            {friendship === 'pending' ? 'Friend request sent. Waiting for acceptance.'
+              : friendship === 'incoming' ? 'This player sent you a request. Open Messages to respond.' : ''}
+          </p>
+          {friendRequestError && <p role="alert" className="text-center text-sm text-red-200">{friendRequestError}</p>}
           <div className="flex justify-center gap-2">
             {friendship === 'friend' ? <>
               <button onClick={() => onCall?.('voice')} className="px-3 py-2 bg-emerald-600 rounded text-white" aria-label={`Voice call ${name}`}><FaPhone /></button>
               <button onClick={() => onCall?.('video')} className="px-3 py-2 bg-cyan-600 rounded text-white" aria-label={`Video call ${name}`}><FaVideo /></button>
             </> : (
-              <button onClick={onAddFriend} disabled={friendship === 'pending'} className="inline-flex items-center gap-1 px-2 py-1 bg-cyan-700 rounded text-white text-sm disabled:opacity-60">
-                <FaUserPlus /> {friendship === 'pending' ? 'Request sent' : 'Add friend'}
+              <button
+                onClick={onAddFriend}
+                disabled={['pending', 'incoming', 'sending', 'unavailable'].includes(friendship)}
+                className="inline-flex items-center gap-1 px-2 py-1 bg-cyan-700 rounded text-white text-sm disabled:opacity-60"
+              >
+                <FaUserPlus aria-hidden="true" /> {{
+                  pending: 'Request sent',
+                  sending: 'Sending…',
+                  incoming: 'Request received',
+                  unavailable: 'Friend request unavailable',
+                }[friendship] || 'Add friend'}
               </button>
             )}
             {!profileOnly && <button

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FaCircle, FaDesktop, FaTimes, FaTv } from 'react-icons/fa';
 import LoginOptions from './LoginOptions.jsx';
 import { getTelegramId, getTelegramPhotoUrl, getPlayerId } from '../utils/telegram.js';
@@ -11,6 +11,7 @@ import {
   getWatchCount,
   pingOnline,
   listFriends,
+  listFriendRequests,
   sendFriendRequest,
 } from '../utils/api.js';
 import { getAvatarUrl, saveAvatar, loadAvatar } from '../utils/avatarUtils.js';
@@ -65,7 +66,41 @@ export default function LeaderboardCard() {
   const [groupPopup, setGroupPopup] = useState(false);
   const [watchFrame, setWatchFrame] = useState(null);
   const [friendIds, setFriendIds] = useState(new Set());
-  const [pendingFriendIds, setPendingFriendIds] = useState(new Set());
+  const [friendRequests, setFriendRequests] = useState([]);
+  const [friendActions, setFriendActions] = useState({});
+  const friendSends = useRef(new Map());
+  const friendId = inviteTarget?.telegramId ?? inviteTarget?.socialId;
+  const actionKey = JSON.stringify([String(telegramId), String(friendId ?? '')]);
+  const friendAction = friendActions[actionKey];
+  const outgoing = (request) => String(request.fromId ?? request.from) === String(telegramId) &&
+    String(request.toId ?? request.to) === String(friendId);
+  const incoming = (request) => String(request.toId ?? request.to) === String(telegramId) &&
+    String(request.fromId ?? request.from) === String(friendId);
+  const friendship = !friendId || String(friendId) === String(telegramId) ? 'unavailable'
+    : friendIds.has(String(friendId)) ? 'friend'
+    : friendAction?.status === 'pending' || friendRequests.some(outgoing) ? 'pending'
+    : friendRequests.some(incoming) ? 'incoming'
+    : friendAction?.status === 'sending' ? 'sending' : 'none';
+
+  async function addLeaderboardFriend() {
+    if (friendship !== 'none' || friendSends.current.has(actionKey)) return;
+    friendSends.current.set(actionKey, 'sending');
+    setFriendActions((current) => ({ ...current, [actionKey]: { status: 'sending' } }));
+    try {
+      const result = await sendFriendRequest(telegramId, friendId);
+      if (!result || result.success === false || result.ok === false) {
+        throw new Error(result?.message || result?.error || 'The server did not confirm the request.');
+      }
+      friendSends.current.set(actionKey, 'pending');
+      setFriendActions((current) => ({ ...current, [actionKey]: { status: 'pending' } }));
+    } catch (error) {
+      friendSends.current.delete(actionKey);
+      setFriendActions((current) => ({
+        ...current,
+        [actionKey]: { status: 'error', message: error?.message || 'Failed to send friend request' },
+      }));
+    }
+  }
 
   const openWatchFrame = (tableId) => {
     if (!tableId) return;
@@ -79,9 +114,29 @@ export default function LeaderboardCard() {
 
   useEffect(() => {
     if (!telegramId) return;
-    listFriends(telegramId).then((friends) => {
-      setFriendIds(new Set((friends || []).map((friend) => String(friend.telegramId))));
-    }).catch(() => {});
+    let active = true;
+    let revision = 0;
+    const refresh = () => {
+      const request = ++revision;
+      listFriends(telegramId).then((friends) => {
+        if (active && revision === request && Array.isArray(friends)) {
+          setFriendIds(new Set(friends.map((friend) => String(friend.socialId ?? friend.telegramId))));
+        }
+      }).catch(() => {});
+      listFriendRequests(telegramId).then((requests) => {
+        if (active && revision === request && Array.isArray(requests)) {
+          setFriendRequests(requests.filter((item) => !item.status || item.status === 'pending'));
+        }
+      }).catch(() => {});
+    };
+    refresh();
+    socket.on('friendRequest', refresh);
+    socket.on('friendRequestAccepted', refresh);
+    return () => {
+      active = false;
+      socket.off('friendRequest', refresh);
+      socket.off('friendRequestAccepted', refresh);
+    };
   }, [telegramId]);
 
   useEffect(() => {
@@ -529,18 +584,9 @@ export default function LeaderboardCard() {
         onlineStatus={inviteTarget ? onlineUsers[String(inviteTarget.accountId)] : 'offline'}
         stake={stake}
         onStakeChange={setStake}
-        friendship={inviteTarget && friendIds.has(String(inviteTarget.telegramId)) ? 'friend' : inviteTarget && pendingFriendIds.has(String(inviteTarget.telegramId)) ? 'pending' : 'none'}
-        onAddFriend={async () => {
-          if (!inviteTarget?.telegramId) return;
-          try {
-            await sendFriendRequest(telegramId, inviteTarget.telegramId);
-            setPendingFriendIds((current) =>
-              new Set(current).add(String(inviteTarget.telegramId))
-            );
-          } catch (error) {
-            alert(error?.message || 'Failed to send friend request');
-          }
-        }}
+        friendship={friendship}
+        friendRequestError={friendship === 'none' ? friendAction?.message : undefined}
+        onAddFriend={addLeaderboardFriend}
         onCall={(type) => {
           if (!inviteTarget) return;
           if (!socket.connected) socket.connect();
