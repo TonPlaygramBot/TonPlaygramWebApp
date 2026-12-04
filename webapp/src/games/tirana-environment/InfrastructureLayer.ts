@@ -1,3 +1,4 @@
+import {SeliteStreetRailing} from './SeliteStreetRailing';
 import {bridgeRailSections} from './infrastructureCore.mjs';
 import * as T from 'three';
 import {clearRoadSegment} from '../tiranastreets/shared/streetSafety.mjs';
@@ -25,14 +26,17 @@ export class InfrastructureLayer {
   private dummy=new T.Object3D();
   private cells:Cell[]=[];
   private rails:T.InstancedMesh;
+  private seliteRail:SeliteStreetRailing;
   private railGeometry:T.BufferGeometry;
   private mappedGuards:T.InstancedMesh;
   private guardGeometry:T.BufferGeometry;
   private guardSteel=new T.MeshStandardMaterial({color:0x8a9292,metalness:.55,roughness:.47});
   private dead=false;private last=-Infinity;private tick=0;
   private railBins=new Map<string,RailPiece[]>();
-  constructor(loadAssets=true, private blocked?: (x:number,z:number,pad:number)=>boolean){
+  constructor(loadAssets=true, private blocked?: (x:number,z:number,pad:number)=>boolean, railWorld:typeof WORLD=WORLD){
     this.group.name='Tirana:mapped-bridges-and-roadside-ironwork';
+    this.seliteRail=new SeliteStreetRailing(railWorld,blocked);
+    this.group.add(this.seliteRail.group);
     this.surfaces=new EnvironmentMaterials(loadAssets);
     this.concrete=this.surfaces.create('rough_concrete',0xb7b9b0);
     this.paving=this.surfaces.create('concrete_pavement');
@@ -112,6 +116,7 @@ export class InfrastructureLayer {
   }
   update(viewer:{x:number;z:number},seconds:number,battery=false){
     if(this.dead||seconds>=this.last&&seconds-this.last<.25)return;this.last=seconds;this.tick++;
+    this.seliteRail.update(viewer,battery);
     const distance=(c:Cell)=>Math.hypot(c.x-viewer.x,c.z-viewer.z);
     const selected=this.cells.filter(c=>distance(c)<(battery?650:1100)).sort((a,b)=>distance(a)-distance(b)).slice(0,battery?18:36),keep=new Set(selected);let budget=3;
     for(const c of selected){if(!c.object&&budget-->0){c.object=this.build(c);this.group.add(c.object);}c.used=this.tick;}
@@ -129,5 +134,5 @@ export class InfrastructureLayer {
     for(const target of [this.rails,this.mappedGuards]){target.instanceMatrix.needsUpdate=true;target.castShadow=!battery;}
   }
   private release(cell:Cell){cell.object?.traverse(o=>{if(o instanceof T.InstancedMesh)o.dispose();});cell.object?.removeFromParent();cell.object?.clear();cell.object=undefined;}
-  dispose(){if(this.dead)return;this.dead=true;this.cells.forEach(c=>this.release(c));this.rails.dispose();this.mappedGuards.dispose();this.guardGeometry.dispose();this.guardSteel.dispose();this.group.clear();this.group.removeFromParent();this.railGeometry.dispose();this.unit.dispose();this.steel.dispose();this.reflectors.dispose();this.surfaces.dispose();this.cells=[];this.railBins.clear();}
+  dispose(){if(this.dead)return;this.dead=true;this.seliteRail.dispose();this.cells.forEach(c=>this.release(c));this.rails.dispose();this.mappedGuards.dispose();this.guardGeometry.dispose();this.guardSteel.dispose();this.group.clear();this.group.removeFromParent();this.railGeometry.dispose();this.unit.dispose();this.steel.dispose();this.reflectors.dispose();this.surfaces.dispose();this.cells=[];this.railBins.clear();}
 }
