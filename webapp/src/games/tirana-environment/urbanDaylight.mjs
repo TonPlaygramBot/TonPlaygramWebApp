@@ -8,7 +8,7 @@ export const URBAN_GLAZING = Object.freeze({roughness:.37,metalness:0});
 export function urbanDaylight({daylight,cloud,golden,night}) {
   daylight=unit(daylight);cloud=unit(cloud);golden=unit(golden);night=unit(night);
   return {
-    skyFill:.42+night*.30+daylight*(.82+cloud*.52),
+    skyFill:.42+night*.46+daylight*(.82+cloud*.52),
     direct:.08+daylight*3.12*(1-cloud*.82),
     exposure:.96+golden*.07+night*.14,
     environment:.23+daylight*.31+night*.16

@@ -1,6 +1,29 @@
 import {insideRing} from './surfaceCore.mjs';
 
-// Authored spacing on recorded road segments; not a surveyed lamp inventory.
+// The municipality identifies these corridors as LED-served. This validates
+// the presence of lighting, not exact pole spacing or the luminaire model.
+// Tirana Ecën, p.29: https://tirana.al/uploads/2024/4/20240417132657_2024-04-tirana-ecen-walking-tirana-policy_compressed.pdf#page=29
+const municipalLedRoads = new Set(['hoxha tahsin','hoxha tahsim','bardhyl','luigj gurakuqi']);
+function isConfirmedLitRoad(r) {
+  const lit=r.lit??r.tags?.lit;
+  if(lit===false||lit==='no')return false;
+  if(lit===true||lit==='yes'||lit==='24/7')return true;
+  const name=(r.name??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase().replace(/^rruga\s+/, '');
+  return municipalLedRoads.has(name);
+}
+
+// BBB2021 2023-05-31 (Wikimedia, visual reference only). The radial crown is
+// specific to the immediately photographed Lana crossing, not all of Tirana.
+export function tiranaLampStyle(name,x,z,origin) {
+  if(!Array.isArray(origin)||origin.length!==2||!origin.every(Number.isFinite))return 'street-arm';
+  const road=typeof name==='string'?name.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase():'';
+  if(!road.includes('deshmoret e kombit'))return 'street-arm';
+  const [lat,lon]=origin;
+  const cx=(19.819561-lon)*111320*Math.cos(lat*Math.PI/180),cz=(lat-41.322815)*111320;
+  return Math.hypot(x-cx,z-cz)<=65?'lana-boulevard-crown':'street-arm';
+}
+
+// Estimated spacing on recorded public carriageways, not a surveyed inventory.
 export function streetLampPlacements(world) {
   const size=80,bins=new Map(),occupied=new Map(),out=[];
   const key=(x,z)=>`${Math.floor(x/size)}:${Math.floor(z/size)}`;
@@ -11,20 +34,36 @@ export function streetLampPlacements(world) {
         const k=`${x}:${z}`;if(!bins.has(k))bins.set(k,[]);bins.get(k).push(b);
       }
   }
-  for(const r of world.roads||[]){
-    if(r.walk||r.tunnel||r.w<5)continue;
-    const dx=r.b[0]-r.a[0],dz=r.b[1]-r.a[1],len=Math.hypot(dx,dz);if(len<24)continue;
-    const yaw=Math.atan2(dx,dz),nx=dz/len,nz=-dx/len;
-    for(let d=14,i=0;d<len-7;d+=26,i++){
-      const side=i%2?-1:1,x=r.a[0]+dx*d/len+nx*side*(r.w/2+1.45),z=r.a[1]+dz*d/len+nz*side*(r.w/2+1.45);
-      if((bins.get(key(x,z))||[]).some(b=>insideRing([x,z],b.p)))continue;
+  const acceptable=r=> !r.walk&&!r.cycle&&!r.tunnel&&!['no','private'].includes(r.access)&&
+    (r.lit??r.tags?.lit)!=='no'&&(r.lit??r.tags?.lit)!==false;
+  const add=(r,dx,dz,len,d,side,spacing)=>{
+      const yaw=Math.atan2(dx,dz),nx=dz/len,nz=-dx/len;
+      const x=r.a[0]+dx*d/len+nx*side*(r.w/2+1.45),z=r.a[1]+dz*d/len+nz*side*(r.w/2+1.45);
+      if((bins.get(key(x,z))||[]).some(b=>insideRing([x,z],b.p)))return false;
       let close=false;
       for(let gx=Math.floor(x/size)-1;gx<=Math.floor(x/size)+1;gx++)for(let gz=Math.floor(z/size)-1;gz<=Math.floor(z/size)+1;gz++)
-        if((occupied.get(`${gx}:${gz}`)||[]).some(p=>Math.hypot(p.x-x,p.z-z)<23))close=true;
-      if(close)continue;
-      const p={x,z,yaw:yaw+(side>0?Math.PI:0),height:6.4,road:r.name||''};
+        if((occupied.get(`${gx}:${gz}`)||[]).some(p=>Math.hypot(p.x-x,p.z-z)<spacing))close=true;
+      if(close)return false;
+      const style=tiranaLampStyle(r.name,x,z,world.origin);
+      const p={x,z,yaw:yaw+(side>0?Math.PI:0),height:style==='lana-boulevard-crown'?9.4:6.4,road:r.name||'',style};
       const k=key(x,z);if(!occupied.has(k))occupied.set(k,[]);occupied.get(k).push(p);out.push(p);
-    }
+      return true;
+  };
+  const roads=world.roads||[];
+  // Keep all pre-existing long-segment placements ahead of the infill.
+  for(const r of roads){
+    if(!acceptable(r)||r.w<5)continue;
+    const dx=r.b[0]-r.a[0],dz=r.b[1]-r.a[1],len=Math.hypot(dx,dz);
+    if(len<24)continue;
+    for(let d=14,i=0;d<len-7;d+=26,i++)add(r,dx,dz,len,d,i%2?-1:1,23);
+  }
+  // Imported streets split at driveways and joins can have no long segment.
+  // Infill those gaps only where street illumination itself is documented.
+  for(const r of roads){
+    if(!acceptable(r)||r.w<4||r.bridge||r.layer||!isConfirmedLitRoad(r))continue;
+    const dx=r.b[0]-r.a[0],dz=r.b[1]-r.a[1],len=Math.hypot(dx,dz);
+    if(len<5||len>=24)continue;
+    if(!add(r,dx,dz,len,len/2,1,23))add(r,dx,dz,len,len/2,-1,23);
   }
   return out;
 }

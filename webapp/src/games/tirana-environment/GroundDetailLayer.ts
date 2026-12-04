@@ -3,6 +3,7 @@ import {CHANNEL_RINGS} from './riverGeometry';
 import polygonClipping from 'polygon-clipping';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {clipParkSurfaces} from './parkClip.mjs';
+import {SKENDERBEJ_GREEN_RINGS} from './skenderbejGardenData.mjs';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {insideRing,seededParkPoints,roadCorridor,PAVING_REFERENCES} from './surfaceCore.mjs';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
@@ -51,6 +52,29 @@ export class GroundDetailLayer {
     const square=world.landmarks?.find((p:any)=>p.id==='square');
     // Change only mapped pedestrian areas containing the documented square anchor.
     if(square&&!options.track){const area=(world.areas||[]).filter((p:number[][])=>insideRing([square.x,square.z],p));const canvas=document.createElement('canvas');canvas.width=canvas.height=2048;const c=canvas.getContext('2d')!;c.fillStyle='#817b70';c.fillRect(0,0,2048,2048);const palette=['#b5aa98','#a69a88','#c5baaa','#d6c9b8','#94877b','#b6a093'];let seed=34;for(let y=0;y<16;y++)for(let x=0;x<16;x++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;c.fillStyle=palette[seed%palette.length];c.fillRect(x*128+2,y*128+2,124,124);}const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;tex.wrapS=tex.wrapT=T.RepeatWrapping;this.textures.add(tex);const material=new T.MeshStandardMaterial({map:tex,roughness:.82,polygonOffset:true,polygonOffsetFactor:-2});add(area.map((p:number[][])=>[p]),.072,material);}
+    // The large OSM plaza polygon intentionally intersects these separately
+    // mapped planting islands. Don't subtract the plaza from this local pass.
+    if(square&&world.origin?.[0]===41.3275&&world.origin?.[1]===19.8188){
+      const inPatch=(p:number[][])=>p.some(([x,z])=>x>=-52&&x<=42&&z>=-44&&z<=70)||
+        (Math.min(...p.map(v=>v[0]))<=42&&Math.max(...p.map(v=>v[0]))>=-52&&
+         Math.min(...p.map(v=>v[1]))<=70&&Math.max(...p.map(v=>v[1]))>=-44);
+      const ordinaryCuts=[...waterCuts,...(world.buildings||[]).map((b:any)=>b.p),...(world.roads||[])
+        .filter((r:any)=>!r.tunnel&&!r.bridge&&!r.layer&&inPatch([r.a,r.b]))
+        .map((r:any)=>roadCorridor(r,r.walk?.2:1)).filter(Boolean)].filter(inPatch);
+      const racingCuts=options.track?options.track.points.map((p:any,i:number)=>roadCorridor(
+        {a:[p.x,p.z],b:[options.track!.points[(i+1)%options.track!.points.length].x,options.track!.points[(i+1)%options.track!.points.length].z],w:options.track!.width},1)).filter(Boolean):[];
+      const result=clipParkSurfaces(SKENDERBEJ_GREEN_RINGS.map(([,ring])=>ring),[...ordinaryCuts,...racingCuts]);
+      for(const failure of result.failures)errors.push('Skenderbej planted island skipped: '+failure.index);
+      const parts=result.polygons.map(p=>make(p,.112));
+      const geo=parts.length?mergeGeometries(parts):null;
+      for(const part of parts)part.dispose();
+      if(geo){
+        const mesh=new T.Mesh(geo,grass);
+        mesh.name='Tirana:Skenderbej-mapped-green-islands';
+        mesh.receiveShadow=true;
+        this.group.add(mesh);
+      }
+    }
     // Racing scenery previously used one primitive tree per park. Use the already
     // shipped glTF tree for bounded infill, never within roads, paving or buildings.
     if(options.profile==='racing'){const points=seededParkPoints(parks,{spacing:15,limit:100,excluded:(x:number,z:number)=>trackBlocked(x,z,3)});
