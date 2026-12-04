@@ -11,8 +11,8 @@ export class TiranaScenery {
   readonly group: T.Group;
   private viewer = new T.Vector3();
   private guide: T.Group;
-  constructor(private track: Track,private freeRoam=false) {
-    this.shared = new TiranaCityScene(true, freeRoam?undefined:track, true);
+  constructor(private track: Track,private freeRoam=false,nightBoulevard=false) {
+    this.shared = new TiranaCityScene(true, freeRoam?undefined:track, true,nightBoulevard);
     this.group = this.shared.group;
     this.guide = freeRoam?new T.Group():new TurnGuideLayer(track).group;
     this.group.add(this.guide);
