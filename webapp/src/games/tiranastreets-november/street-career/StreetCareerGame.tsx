@@ -371,6 +371,8 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
             {!riding&&<button aria-label={flying?'Change aircraft camera view':driving?'Change driving camera view':'Change walking camera view'} onClick={()=>runtime.current?.cycleCamera()}>
               CAMERA · {(flying?runtime.current?.simulation.flight.view||'pilot':driving?view.settings.drivingView:view.settings.walkingView).toUpperCase()}
             </button>}
+            {!driving&&!flying&&!riding&&['sniperShotAttack','awpSniperAttack','dragunovAttack'].includes(p.weapon)&&
+              <button type="button" aria-label="Replay the last game shot" onClick={()=>runtime.current?.renderer.replayLastShot()}>REPLAY</button>}
           </nav>
           {flying&&aircraft&&runtime.current&&<FlightInstruments aircraft={aircraft} lock={runtime.current.simulation.flight.lock}/>}
           {driving && <RadioControls radio={view.radio} onAction={action=>runtime.current?.radioAction(action)}

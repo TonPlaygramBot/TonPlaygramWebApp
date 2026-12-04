@@ -4,6 +4,7 @@ import {AliDemiPitchLayer} from './AliDemiPitchLayer';
 import {WORLD} from '../shared/world.mjs';
 import {EquipmentVisuals} from './EquipmentVisuals';
 import {equipmentZoom} from '../shared/equipment.mjs';
+import {latestArcadeReplay,arcadeReplayFrame} from './arcadeShotReplay.mjs';
 import {streetOpticalView} from './streetOpticalView.mjs';
 import {traceShot} from './shotCore.mjs';
 import {WEAPON_BY_ID} from '../shared/weapons.mjs';
@@ -36,6 +37,15 @@ export class StreetRenderer extends CityRenderer {
   vehicleView:DrivingView='chase';
   private followCamera = new FollowCamera();
   private cameraInsidePlayer = false;
+  private readonly replayMarker=new T.Mesh(new T.OctahedronGeometry(.055,0),new T.MeshBasicMaterial({color:0xffd884}));
+  private replay?:{clip:NonNullable<ReturnType<typeof latestArcadeReplay>>;started:number;state:State;lastDamage:number};
+  replayLastShot(){
+    const sim=this.simulation,p=sim?.player;
+    if(!sim||!p||p.carId||p.aircraftId||sim.lanaSki?.current||p.health<=0)return;
+    const clip=latestArcadeReplay(sim.state.effects,p.id,sim.state.elapsed);
+    if(clip)this.replay={clip,started:performance.now(),state:sim.state,lastDamage:p.lastDamage};
+  }
+
   private get eyeView() { return !['shoulder','wide'].includes(this.settings.walkingView) || !!this.simulation?.body.aim || !!this.simulation?.access?.binoculars; }
   protected override get cockpitCamera(){return this.vehicleView==='cockpit';}
   private flightHeading?:number;
@@ -102,7 +112,7 @@ export class StreetRenderer extends CityRenderer {
     this.airMobility.authoritativeMissiles = true;
     this.camera.near = 0.035;
     this.setFirstPerson(true);
-    this.scene.add(this.humans.group);
+    this.replayMarker.visible=false;this.scene.add(this.replayMarker,this.humans.group);
     this.details = this.cityDetails;
     this.details.bindBuildings(this.scene, [
       this.nativeLandmarks.group,
@@ -144,6 +154,20 @@ export class StreetRenderer extends CityRenderer {
     const p = state.players[id],
       b = sim.body,
       car = state.cars.find((c) => c.id === p.carId);
+    if(this.replay){
+      const r=this.replay,frame=state===r.state&&p.health>0&&p.lastDamage===r.lastDamage&&
+        !car&&!p.aircraftId&&!sim.lanaSki?.current?arcadeReplayFrame(r.clip,performance.now()-r.started):null;
+      if(frame){
+        const {eye,target}=frame;
+        this.replayMarker.position.set(target.x,target.y,target.z);this.replayMarker.visible=true;
+        this.camera.up.set(0,1,0);
+        this.camera.position.set(eye.x,Math.max(eye.y,groundHeight(eye.x,eye.z)+.25),eye.z);
+        this.camera.lookAt(target.x,target.y,target.z);
+        this.camera.near=.10;this.camera.fov=50;this.camera.updateProjectionMatrix();
+        return true;
+      }
+      this.replay=undefined;
+    }
     this.camera.up.set(0,1,0);
     const previousNear = this.camera.near;
     this.camera.near=car&&this.vehicleView==='cockpit'?.035:.15;
@@ -326,6 +350,7 @@ export class StreetRenderer extends CityRenderer {
   }
   override render(state: State | null, id: string, dt: number, lobby: boolean) {
     if (this.disposed) return;
+    this.replayMarker.visible=false;
     this.airMobility.pilotAircraftId=this.simulation?.flight.view==='pilot'?this.simulation.flight.current?.id??null:null;
     beginCityFrame(this.targetFps);
     const p = state?.players[id];
@@ -377,6 +402,7 @@ export class StreetRenderer extends CityRenderer {
     }
   }
   override destroy() {
+    this.replayMarker.removeFromParent();this.replayMarker.geometry.dispose();this.replayMarker.material.dispose();
     if (this.disposed) return;
     this.aliDemiPitches.dispose();
     this.bodyRig.dispose();

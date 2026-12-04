@@ -9,6 +9,6 @@ export function streetOpticalView(player,body,access,inVehicle=false) {
     player.health<=0||access?.parachute?.open)return normal;
   if(access?.binoculars)return binoculars;
   if(!player.weapon||player.weapon==='punch'||!body.aim||body.action||!(body.wall>=.8))return normal;
-  const zoom=equipmentZoom(player);
+  const zoom=player.weapon==='sniperShotAttack'?Math.max(4,equipmentZoom(player)):equipmentZoom(player);
   return zoom>1?{mode:'scope',zoom,hideHeldProp:true}:iron;
 }

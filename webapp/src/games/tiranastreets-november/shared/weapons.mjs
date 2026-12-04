@@ -445,13 +445,13 @@ export const WEAPONS = Object.freeze([
 ].map(w=>Object.freeze({...w,model: ['fpsGunAttack','glockSidearmAttack','uziSprayAttack','ak47VolleyAttack','krsvBurstAttack','smithSidearmAttack','mosinMarksmanAttack'].includes(w.id)?w.id:w.model})));
 export const WEAPON_BY_ID = new Map(WEAPONS.map(w => [w.id, w]));
 export const STARTER_WEAPON = "ak47VolleyAttack";
-export const STARTER_WEAPONS = Object.freeze([STARTER_WEAPON, 'combatKnife', 'punch', 'egg', 'tomato']);
+export const STARTER_WEAPONS = Object.freeze([STARTER_WEAPON, 'combatKnife', 'punch', 'egg', 'tomato', 'polyMolotov01Attack']);
 /** Idempotent migration: preserve existing equipment and ammunition. */
 export function ensureStarterWeapons(player) {
   player.inventory ||= {};
   for (const id of STARTER_WEAPONS) {
     // A chosen three-firearm kit already satisfies the starter migration.
-    if(id===STARTER_WEAPON&&!player.inventory.fpsGunAttack&&Object.keys(player.inventory).filter(key=>!['melee','throwable','equipment'].includes(WEAPON_BY_ID.get(key)?.category)&&WEAPON_BY_ID.has(key)).length>=3)continue;
+    if(id===STARTER_WEAPON&&!player.inventory.fpsGunAttack&&Object.keys(player.inventory).filter(key=>key!=='polyMolotov01Attack'&&!['melee','throwable','equipment'].includes(WEAPON_BY_ID.get(key)?.category)&&WEAPON_BY_ID.has(key)).length>=3)continue;
     const w = WEAPON_BY_ID.get(id);
     player.inventory[id] ||= {ammo:w.magazine,reserve:w.category==='melee'?0:w.magazine*3};
   }
