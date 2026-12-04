@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rmdir, stat, statfs, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { readPinnedThumbnail } from './pinnedThumbnails.mjs';
 import { extractModuleDependencySpecifiers } from './source-inventory.mjs';
 
 const NETWORK_URL = /^https?:\/\//i;
@@ -438,7 +439,10 @@ export async function vendorInventory(inventory, options) {
         downloaded = { bytes, contentType: '', sourceSha256: local.sha256, resolvedUrl: sourceUrl };
       } else {
         await ensureFreeSpace();
-        downloaded = await fetchAsset(sourceUrl, { ...fetchOptions, expectedSha256: sourcePins[sourceUrl] || old?.sourceSha256 });
+        const expectedSha256 = sourcePins[sourceUrl] || old?.sourceSha256;
+        if (options.frozenLockfile && !updateLock) downloaded = await readPinnedThumbnail(sourceUrl, expectedSha256);
+        if (downloaded) validatePayload(downloaded.bytes, sourceUrl, downloaded.contentType);
+        else downloaded = await fetchAsset(sourceUrl, { ...fetchOptions, expectedSha256 });
       }
       const record = {
         sourceUrl, url, size: downloaded.bytes.length, sha256: sha256(downloaded.bytes),
