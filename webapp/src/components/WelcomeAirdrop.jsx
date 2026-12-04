@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ArrowRight, Gift, Users } from 'lucide-react';
 import { get, post } from '../utils/api.js';
+import WelcomeAirdropPreview from './WelcomeAirdropPreview.jsx';
 
 const path = '/api/airdrop/welcome';
 const format = n => new Intl.NumberFormat().format(n);
@@ -46,7 +47,8 @@ export default function WelcomeAirdrop({ compact=false }) {
       return()=>cancelAnimationFrame(frame);
     }
   },[compact,info,location.hash]);
-  if(!info?.redeemable||(compact&&!info.active))return null;
+  if(!info?.redeemable)return <WelcomeAirdropPreview compact={compact} />;
+  if(compact&&!info.active)return null;
   const claim=async(stage='signup')=>{
     setBusy(true);setNote('');
     try{
