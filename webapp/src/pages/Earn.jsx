@@ -11,7 +11,7 @@ export default function Earn() {
         <h1>Earn</h1>
         <p>Mine TPG and complete rewarding tasks from one organised place.</p>
         <nav className="hub-jump-links" aria-label="Earn sections">
-          <a href="#airdrop">Welcome Airdrop</a>
+          <a href="#airdrop">Welcome Bonus</a>
           <a href="#mining"><Pickaxe size={16} /> Mining</a>
           <a href="#tasks"><ListChecks size={16} /> Tasks</a>
         </nav>
