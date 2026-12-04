@@ -284,16 +284,8 @@ export class CityRenderer {
     const grass=this.surfaceMaterials.create('grass_path_2',0xb2bc9e,true),stone=this.surfaceMaterials.create('concrete_pavement');
     for(const [polygons,y,material] of [[WORLD.parks,.04,grass],[WORLD.areas,.06,stone]] as const)
       for(const p of polygons)for(const rings of cutChannels(p)){const mesh=new THREE.Mesh(surfaceGeometry(rings,y),material);mesh.receiveShadow=true;this.scene.add(mesh);}
-    const paving = this.material(0xb8aea0),
-      asphalt = this.material(0x555d5c),
-      foot = this.material(0xc3b9a1),
-      white = this.material(0xe9e3c7);
-    this.surfaceMaterials.apply(paving,'concrete_pavement');
-    this.surfaceMaterials.apply(foot,'concrete_pavement');asphalt.userData.environmentSurface=true;
-    const roadGeo: THREE.BufferGeometry[] = [],
-      walkGeo: THREE.BufferGeometry[] = [],
-      sideGeo: THREE.BufferGeometry[] = [],
-      paintGeo: THREE.BufferGeometry[] = [];
+    const white = this.material(0xe9e3c7);
+    const paintGeo: THREE.BufferGeometry[] = [];
     for (const r of WORLD.roads) {
       if(r.neighbourhood || r.tunnel)continue;
       const len = Math.hypot(r.a[0] - r.b[0], r.a[1] - r.b[1]);
@@ -309,40 +301,7 @@ export class CityRenderer {
           }
       }
     }
-    this.merged(sideGeo, paving);
-    this.merged(roadGeo, asphalt);
-    this.merged(walkGeo, foot);
     this.merged(paintGeo, white);
-    const loader = new THREE.TextureLoader();
-    // Local PBR road textures are shared by all road segments; no runtime asset CDN.
-    loader.load(ASSETS + "asphalt-diff.jpg", (t) => {
-      if (this.disposed) {
-        t.dispose();
-        return;
-      }
-      t.colorSpace = THREE.SRGBColorSpace;
-      t.wrapS = t.wrapT = THREE.RepeatWrapping;
-      t.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
-      asphalt.map = t;
-      asphalt.color.set(0xa6a6a6);
-      asphalt.needsUpdate = true;
-      this.worldTextures.add(t);
-    });
-    for (const [file, key] of [
-      ["asphalt-nor_gl.jpg", "normalMap"],
-      ["asphalt-rough.jpg", "roughnessMap"],
-    ] as const)
-      loader.load(ASSETS + file, (t) => {
-        if (this.disposed) {
-          t.dispose();
-          return;
-        }
-        t.wrapS = t.wrapT = THREE.RepeatWrapping;
-        asphalt[key] = t;
-        asphalt.normalScale.set(0.3, 0.3);
-        asphalt.needsUpdate = true;
-        this.worldTextures.add(t);
-      });
     for(const water of WORLD.water)if(Array.isArray(water))this.polygon(water,0,0x507f83,.075);
     // Source DEM mountains are owned by WorldEnhancements.
   }
