@@ -4,10 +4,10 @@ import { eligibleWelcomeAccount,welcomeCampaign,welcomeInvite,WELCOME_DEADLINE }
 const start=Date.parse('2026-12-04T09:00:00Z');
 const end=Date.parse(WELCOME_DEADLINE);
 const setup={TPG_WELCOME_ENABLED:'true',TPG_WELCOME_STARTS_AT:new Date(start).toISOString(),
- TPG_WELCOME_REWARD:'100',TPG_WELCOME_REFERRAL:'25',TPG_WELCOME_CAP:'250'};
+ TPG_WELCOME_CAP:'30000'};
 const user=(createdAt,value={})=>({createdAt:new Date(createdAt),...value});
-test('nothing runs without both reward values, active window and sufficient budget',()=>{
- for(const mutation of [{TPG_WELCOME_ENABLED:'false'},{TPG_WELCOME_REFERRAL:'NaN'},{TPG_WELCOME_REWARD:'-1'},{TPG_WELCOME_CAP:'124'},{TPG_WELCOME_STARTS_AT:''}]){
+test('nothing runs without the active window and sufficient budget',()=>{
+ for(const mutation of [{TPG_WELCOME_ENABLED:'false'},{TPG_WELCOME_CAP:'NaN'},{TPG_WELCOME_CAP:'14999'},{TPG_WELCOME_STARTS_AT:''}]){
   assert.equal(welcomeCampaign({...setup,...mutation},start+1).redeemable,false);
  }
  assert.equal(welcomeCampaign(setup,start-1).active,false);

@@ -10,6 +10,8 @@ const campaignMessage = {
   not_eligible: 'This account was not created during the welcome period.',
   invalid_invite: 'This invitation is not valid for this account.',
   campaign_budget_reached: 'The campaign’s reward pool is exhausted.',
+  verified_task_required: 'Complete a task that TonPlayGram can verify, then try again.',
+  link_telegram: 'Link Telegram to complete a verified task.',
   campaign_closed: 'Reward claims are not available.',
 };
 
@@ -29,7 +31,8 @@ export default function WelcomeAirdrop({ compact=false }) {
     const read=()=>get(path+'/self').then(value=>{if(!cancelled)setAccount(value);});
     void read();
     window.addEventListener('focus',read);
-    return()=>{cancelled=true;window.removeEventListener('focus',read);};
+    window.addEventListener('welcomeAirdropUpdated',read);
+    return()=>{cancelled=true;window.removeEventListener('focus',read);window.removeEventListener('welcomeAirdropUpdated',read);};
   },[compact,info]);
   useEffect(()=>{setOmitInvite(false);setNote('');},[invite]);
   useEffect(()=>{
@@ -39,13 +42,14 @@ export default function WelcomeAirdrop({ compact=false }) {
     }
   },[compact,info,location.hash]);
   if(!info?.redeemable||(compact&&!info.active))return null;
-  const claim=async()=>{
+  const claim=async(stage='signup')=>{
     setBusy(true);setNote('');
     try{
-      const result=await post(path+'/claim',{invite:omitInvite?undefined:invite||undefined});
+      const result=await post(path+'/claim',{stage,invite:stage==='signup'&&!omitInvite?invite||undefined:undefined});
       if(result.status==='claimed'){
-        setAccount(previous=>({...previous,claimed:true}));
-        setNote(result.referralApplied?'Welcome TPG credited. Your inviter also earned a bonus.':'Welcome TPG credited to your TonPlayGram account.');
+        const updated=await get(path+'/self');
+        setAccount(updated);
+        setNote(stage==='first_task'?'First-task TPG credited.':'Signup TPG credited. Complete a verified task to earn the next reward.');
       }else setNote(campaignMessage[result.error]||'Could not finish this claim. Please try again.');
     }finally{setBusy(false);}
   };
@@ -59,7 +63,7 @@ export default function WelcomeAirdrop({ compact=false }) {
   if(compact)return (
     <section className="hub-section app-theme-panel" aria-label="Welcome airdrop">
       <div className="hub-section-title"><Gift /><div><h2>Welcome Airdrop</h2>
-        <p>{format(info.welcome)} TPG for new accounts. Invite a friend before 22 December.</p></div></div>
+        <p>{format(info.signup+info.task)} TPG for new accounts. Invite a friend before 22 December.</p></div></div>
       <Link className="hub-jump-links" to="/earn#airdrop">See rewards <ArrowRight size={16}/></Link>
     </section>
   );
@@ -67,7 +71,7 @@ export default function WelcomeAirdrop({ compact=false }) {
     <section id="airdrop" className="hub-section" style={{scrollMarginTop:'5rem'}}>
       <div className="hub-section-title"><Gift/><div><h2>Welcome Airdrop</h2>
         <p>{info.active?'Join by the end of 21 December, Tirana time.':'New registrations are closed.'}</p></div></div>
-      <p>Eligible new accounts receive {format(info.welcome)} TPG once. Get {format(info.referral)} TPG per eligible friend who claims through your invite.</p>
+      <p>Eligible new accounts receive {format(info.signup)} TPG at signup and {format(info.task)} TPG after their first verified task. Earn {format(info.referral)} TPG and boost your mining rate when a friend who joined through your invite completes that verified step.</p>
       <p>Rewards are credited in TonPlayGram, not sent to a blockchain wallet.</p>
       <ol>
         <li><a href="#tasks">Start with Tasks</a> to find your first quest and check available rewards.</li>
@@ -76,10 +80,14 @@ export default function WelcomeAirdrop({ compact=false }) {
       </ol>
       {!account&&<p>Checking your account…</p>}
       {account?.error&&<p>{campaignMessage[account.error]||'Account status is temporarily unavailable.'}</p>}
-      {account?.claimed&&<p>Your welcome reward has already been credited.</p>}
-      {account?.eligible&&!account.claimed&&(
+      {account?.signupPaid&&<p>Signup bonus credited.</p>}
+      {account?.taskPaid&&<p>First verified task bonus credited.</p>}
+      {account?.eligible&&account?.signupPaid&&!account?.taskPaid&&(account.needsTelegram?
+        <p>Link Telegram from your account to access verified tasks.</p>:
+        <button type="button" disabled={busy} onClick={()=>claim('first_task')}>Check verified task bonus</button>)}
+      {account?.eligible&&!account.signupPaid&&(
         <div className="hub-jump-links">
-          <button type="button" disabled={busy} onClick={claim}>{busy?'Checking…':'Claim welcome TPG'}</button>
+          <button type="button" disabled={busy} onClick={()=>claim('signup')}>{busy?'Checking…':'Retry signup bonus'}</button>
           {invite&&!omitInvite&&<button type="button" disabled={busy} onClick={()=>setOmitInvite(true)}>Continue without invite</button>}
         </div>
       )}
