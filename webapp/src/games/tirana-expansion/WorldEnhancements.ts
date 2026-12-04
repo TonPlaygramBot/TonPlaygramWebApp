@@ -140,6 +140,8 @@ export class WorldEnhancements extends ExistingEnhancements {
   bindBuildings(root: T.Object3D, excluded: readonly T.Object3D[] = []) {
     this.streets.bindBuildings(root, [this.group, ...excluded]);
   }
+  setNightRetail(){ this.streetLife.setNightRetail(); }
+
   override update(
     seconds: number,
     camera?: T.PerspectiveCamera,

@@ -246,6 +246,15 @@ export class StreetLifeLayer {
    });
   },undefined,()=>{if(!this.dead)this.group.userData.surfaceFallback=true;});
  }
+ setNightRetail(){
+  // Racing Night Boulevard has no CinematicAtmosphere material registry.
+  // Apply its early-evening look once on the track-owned scenery instance.
+  this.signMaterial.emissiveIntensity=this.signMaterial.userData.nightIntensity;
+  this.glassMaterial.emissive.set('#ffe2b4');
+  this.glassMaterial.emissiveIntensity=this.glassMaterial.userData.nightIntensity;
+  const awning=this.awning?.material;
+  if(awning instanceof T.MeshStandardMaterial)awning.emissiveIntensity=awning.userData.nightIntensity;
+ }
  update(seconds:number,viewer?:Point,battery=false,force=false){
   if(this.dead||!viewer||(!force&&seconds-this.last<.2))return;this.last=seconds;
   const selected=this.near(viewer,battery?100:185,this.labelsOnly?(battery?24:48):(battery?40:96));
