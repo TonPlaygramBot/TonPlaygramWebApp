@@ -634,8 +634,8 @@ export function linkGoogleAccount(data) {
   return post('/api/profile/link-google', data);
 }
 
-export function searchUsers(query) {
-  return post('/api/social/search', { query });
+export function searchUsers(query, { directory = false } = {}) {
+  return post('/api/social/search', directory ? { query, directory: true } : { query });
 }
 
 export function sendFriendRequest(fromId, toId) {

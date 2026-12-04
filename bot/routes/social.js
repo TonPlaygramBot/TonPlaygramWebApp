@@ -5,6 +5,7 @@ import Post from '../models/Post.js';
 import bot from '../bot.js';
 import socialAuthenticate from '../middleware/socialAuth.js';
 import socialMessages from './socialMessages.js';
+import { buildPeopleDirectoryFilter, projectDirectoryPerson } from './socialPeopleDirectory.js';
 import { sendPushNotifications } from '../services/pushNotificationService.js';
 
 const router = Router();
@@ -67,7 +68,22 @@ function findSocialUser(identity, selection = '') {
 }
 
 router.post('/search', async (req, res) => {
-  const { query, telegramId } = req.body;
+  const { query, telegramId, directory } = req.body || {};
+  if (directory === true) {
+    const filter = buildPeopleDirectoryFilter(query, req.auth, req.socialUser?.friends);
+    if (!filter) return res.status(400).json({ error: 'Enter 2 to 80 characters to search.' });
+    try {
+      const people = await User.find(filter)
+        .select('telegramId accountId firstName lastName nickname -_id')
+        .limit(20)
+        .maxTimeMS(2000)
+        .lean();
+      return res.json(people.map(projectDirectoryPerson).filter(person => person.socialId));
+    } catch (error) {
+      console.error('Messenger directory search failed:', error.name);
+      return res.status(503).json({ error: 'Search is temporarily unavailable. Please try again.' });
+    }
+  }
   if (!query) return res.json([]);
   if (typeof query !== 'string' || query.length > 80) return res.status(400).json({ error: 'invalid search query' });
   if (telegramId && !requireMatchingTelegram(req, res, telegramId)) return;

@@ -7,7 +7,7 @@ import { clearLocalCalls, listLocalCalls, recordLocalCall } from '../utils/socia
 const mocks = vi.hoisted(() => ({
   initialize: vi.fn(), prepare: vi.fn(), load: vi.fn(), send: vi.fn(), decrypt: vi.fn(), remove: vi.fn(), clear: vi.fn(),
   release: vi.fn(), accept: vi.fn(), reset: vi.fn(), listeners: new Map(),
-  friends: vi.fn(), requests: vi.fn(), read: vi.fn(), emit: vi.fn()
+  friends: vi.fn(), requests: vi.fn(), read: vi.fn(), emit: vi.fn(), searchPeople: vi.fn(), sendRequest: vi.fn()
 }));
 vi.mock('../hooks/useTelegramBackButton.js', () => ({ default: () => {} }));
 vi.mock('../components/LeaderboardCard.jsx', () => ({ default: () => <div>Leaderboard</div> }));
@@ -15,7 +15,8 @@ vi.mock('../components/LinkGoogleButton.jsx', () => ({ default: () => <button>Si
 vi.mock('../utils/telegram.js', () => ({ getPlayerId: () => 'self', getTelegramId: () => 1 }));
 vi.mock('../utils/api.js', () => ({
   listFriends: (...args) => mocks.friends(...args), listFriendRequests: (...args) => mocks.requests(...args),
-  markInboxRead: (...args) => mocks.read(...args), acceptFriendRequest: vi.fn(), rejectFriendRequest: vi.fn()
+  markInboxRead: (...args) => mocks.read(...args), searchUsers: (...args) => mocks.searchPeople(...args),
+  sendFriendRequest: (...args) => mocks.sendRequest(...args), acceptFriendRequest: vi.fn(), rejectFriendRequest: vi.fn()
 }));
 vi.mock('../utils/socket.js', () => ({ socket: {
   connected: true, connect: vi.fn(), emit: (...args) => mocks.emit(...args),
@@ -69,6 +70,49 @@ describe('Social Hub privacy and conversation controls', () => {
     await click(button('Calls'));
     expect(container.textContent).toContain('No call activity');
     expect(container.querySelectorAll('.hub-call')).toHaveLength(0);
+  });
+
+  it('finds new accounts from Messenger, hides self and friends, and confirms only an acknowledged request', async () => {
+    mocks.searchPeople.mockResolvedValue([
+      { socialId: 'self', nickname: 'My account' },
+      { socialId: '2', nickname: 'Existing friend' },
+      { socialId: 'new-account', nickname: 'New player' }
+    ]);
+    const send = deferred();
+    mocks.sendRequest.mockReturnValueOnce(send.promise);
+    await render(); await click(byLabel('Find new people'));
+    const dialog = container.querySelector('[role="dialog"]');
+    expect(dialog.textContent).toContain('Find new people');
+    await type(byLabel('Player name or nickname'), '  New  ');
+    await click(button('Search people'));
+    expect(mocks.searchPeople).toHaveBeenCalledWith('New', { directory: true });
+    expect(dialog.textContent).toContain('New player');
+    expect(dialog.textContent).not.toMatch(/My account|Existing friend/);
+    await click(button('Add friend'));
+    expect(button('Sending…').disabled).toBe(true);
+    expect(mocks.sendRequest).toHaveBeenCalledExactlyOnceWith(1, 'new-account');
+    expect(dialog.textContent).not.toContain('Request sent');
+    await act(async () => send.resolve({ to: 'new-account', status: 'pending' }));
+    expect(button('Request sent').disabled).toBe(true);
+    expect(dialog.textContent).toContain('Friend request sent to New player.');
+  });
+
+  it('ignores stale directory results and leaves a failed send retryable', async () => {
+    const old = deferred();
+    mocks.searchPeople.mockReturnValueOnce(old.promise).mockResolvedValueOnce([{ socialId: 'other-new', nickname: 'Fresh player' }]);
+    mocks.sendRequest.mockRejectedValueOnce(new Error('Network unavailable')).mockResolvedValueOnce({ status: 'pending', to: 'other-new' });
+    await render(); await click(byLabel('Find new people'));
+    await type(byLabel('Player name or nickname'), 'Old'); await click(button('Search people'));
+    await type(byLabel('Player name or nickname'), 'Fresh'); await click(button('Search people'));
+    await act(async () => old.resolve([{ socialId: 'old-person', nickname: 'Stale player' }]));
+    const dialog = container.querySelector('[role="dialog"]');
+    expect(dialog.textContent).toContain('Fresh player');
+    expect(dialog.textContent).not.toContain('Stale player');
+    await click(button('Add friend'));
+    expect(dialog.textContent).toContain('Network unavailable');
+    expect(button('Add friend').disabled).toBe(false);
+    await click(button('Add friend'));
+    expect(button('Request sent').disabled).toBe(true);
   });
 
   it('sends through encryption with chosen timer and no plaintext path', async () => {
