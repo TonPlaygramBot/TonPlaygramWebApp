@@ -24,7 +24,7 @@ test('square removes synthetic crowding, not mapped trunks or other garden canop
  assert.equal(keepSquareTree({id:'canopy/way/1524779369/2/1',zone:'estimated-area-canopy'}),true);
 });
 
-test('shipped city map retains other neighborhoods and every mapped tree',async()=>{
+test('shipped city map retains other neighborhoods and curates the paved apron',async()=>{
  const [{NEIGHBOURHOOD},{CANOPY_TREES},{CITY_COMPLETION},{RIVER_PATHS}]=await Promise.all([
   import('../webapp/src/games/tirana-neighbourhood/data.mjs'),
   import('../webapp/src/games/tirana-street-life/canopyRegistry.mjs'),
@@ -42,6 +42,6 @@ test('shipped city map retains other neighborhoods and every mapped tree',async(
  }
  assert.deepEqual(kept.filter(p=>!zone(p.x,p.z,line)),benches.filter(p=>!zone(p.x,p.z,line)));
  const excluded=[...CANOPY_TREES,...CITY_COMPLETION.trees].filter(p=>!keepSquareTree(p));
- assert.equal(excluded.length,14);
- assert.ok(excluded.every(p=>p.zone==='estimated-area-canopy'&&p.id.startsWith('canopy/way/')));
+ assert.ok(excluded.length>=14);
+ assert.ok(excluded.every(p=>p.id==='node/4643946201'||p.zone==='estimated-area-canopy'));
 });

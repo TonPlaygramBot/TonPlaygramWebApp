@@ -1,3 +1,5 @@
+import {insideRing} from './surfaceCore.mjs';
+import {SKENDERBEJ_GREEN_RINGS} from './skenderbejGardenData.mjs';
 // Local presentation only. Keep mapped trees and the square's surrounding gardens.
 // The architect documents the open central paving and planted perimeter:
 // https://51n4e.com/projects/skanderbeg-square/
@@ -5,7 +7,15 @@ const squareGardens = new Set([
   '624093777','624093780','624093782','624093787','624093788',
   '624093792','624093795','624093803','624093804'
 ]);
+// One archived trunk sits on unbroken paving in this visual corridor;
+// its source record remains intact. All positions inside mapped beds/pits win.
+const cityHallApron=[[8,-37],[35,-34],[35,35],[12,38]];
+const offBedMapped=new Set(['node/4643946201']);
 export function keepSquareTree(tree) {
+  if(Number.isFinite(tree.x)&&Number.isFinite(tree.z)&&tree.x>=8&&tree.x<=35&&tree.z>=-37&&tree.z<=38&&
+     insideRing([tree.x,tree.z],cityHallApron)&&
+     (tree.zone==='estimated-area-canopy'||offBedMapped.has(tree.id))&&
+     !SKENDERBEJ_GREEN_RINGS.some(([,ring])=>insideRing([tree.x,tree.z],ring)))return false;
   if (tree.zone !== 'estimated-area-canopy') return true;
   const area = /^canopy\/way\/(\d+)\//.exec(tree.id)?.[1];
   return !squareGardens.has(area);
