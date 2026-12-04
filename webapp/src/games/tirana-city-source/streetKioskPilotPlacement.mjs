@@ -5,6 +5,11 @@ const PILOT=Object.freeze({
  source:'https://www.openstreetmap.org/node/11137311492',
  visual:'sLzBjK7_vxdYBScEqnP3yw'
 });
+const MYSLYM_SHYRI=Object.freeze({
+ id:'node/4538197459',x:-1038.24,z:416.80,yaw:.12,
+ source:'https://www.openstreetmap.org/node/4538197459',
+ visual:'n6CLcUaJ2VJuPrF67ULsYg'
+});
 const COOLER=Object.freeze({x:-1.79,z:.12,radius:.50});
 const SIZES=Object.freeze({kioskRadius:Math.hypot(1.45,1.05),walkGap:1.8,roadGap:.55});
 function localPoint(site,x,z){
@@ -32,7 +37,7 @@ function touchesPolygon(q,r,ring){
  if(x+r<left||x-r>right||z+r<bottom||z-r>top)return false;
  return inside(x,z,ring)||ring.some((a,i)=>segDistance(x,z,a,ring[(i+1)%ring.length])<r);
 }
-function clearance(q,radius,world,exclude){
+function clearance(q,radius,world,exclude,walkGap){
  if(exclude(q.x,q.z,radius))return null;
  let street=Infinity,walk=Infinity;
  for(const r of world.roads){
@@ -43,20 +48,24 @@ function clearance(q,radius,world,exclude){
   const edge=segDistance(q.x,q.z,a,b)-w/2-radius;
   if(r.walk||r.cycle)walk=Math.min(walk,edge);else street=Math.min(street,edge);
  }
- if(street<SIZES.roadGap||walk<SIZES.walkGap||!Number.isFinite(walk))return null;
+ if(street<SIZES.roadGap||walk<walkGap||!Number.isFinite(walk))return null;
  if(world.buildings.some(b=>touchesPolygon(q,radius+.35,b.p)))return null;
  if((world.waterAreas??[]).some(a=>(a.polygons??[]).some(p=>touchesPolygon(q,radius+.35,p.outer))))return null;
  return {street,walk};
 }
-export function selectStreetKioskPilot(world,places,exclude=()=>false){
+// Preserve the first pilot's margins; use the stricter passage for new sites.
+export function selectStreetKioskPilot(world,places,exclude=()=>false,variant='nena-tereza'){
+ if(variant!=='nena-tereza'&&variant!=='myslym-shyri')return null;
+ const pilot=variant==='myslym-shyri'?MYSLYM_SHYRI:PILOT;
+ const walkGap=variant==='myslym-shyri'?2.35:SIZES.walkGap;
  if(!Array.isArray(world?.roads)||!Array.isArray(world?.buildings)||!Array.isArray(places))return null;
- const record=places.find(p=>p.id===PILOT.id&&p.tags?.shop==='kiosk');
+ const record=places.find(p=>p.id===pilot.id&&p.tags?.shop==='kiosk');
  const pin=record?.point??record?.p;
- if(!pin||!pin.every(Number.isFinite)||Math.hypot(pin[0]-PILOT.x,pin[1]-PILOT.z)>.40)return null;
- const cabinet=localPoint(PILOT,COOLER.x,COOLER.z);
- const kioskClearance=clearance(PILOT,SIZES.kioskRadius,world,exclude);
- const coolerClearance=clearance(cabinet,COOLER.radius,world,exclude);
+ if(!pin||!pin.every(Number.isFinite)||Math.hypot(pin[0]-pilot.x,pin[1]-pilot.z)>.40)return null;
+ const cabinet=localPoint(pilot,COOLER.x,COOLER.z);
+ const kioskClearance=clearance(pilot,SIZES.kioskRadius,world,exclude,walkGap);
+ const coolerClearance=clearance(cabinet,COOLER.radius,world,exclude,walkGap);
  if(!kioskClearance||!coolerClearance)return null;
- return {...PILOT,radii:[SIZES.kioskRadius,COOLER.radius],cabinet,kioskClearance,coolerClearance,
+ return {...pilot,radii:[SIZES.kioskRadius,COOLER.radius],cabinet,kioskClearance,coolerClearance,
   accuracy:'Mapped kiosk pin and visually corroborated type; pose, size and drinks cooler are estimated'};
 }

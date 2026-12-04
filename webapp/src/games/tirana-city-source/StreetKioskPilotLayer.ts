@@ -9,15 +9,15 @@ export class StreetKioskPilotLayer {
  private geometry?:T.BoxGeometry;
  private meshes:T.InstancedMesh[]=[];
  private readonly site:ReturnType<typeof selectStreetKioskPilot>;
- constructor(world:Parameters<typeof selectStreetKioskPilot>[0],places:Parameters<typeof selectStreetKioskPilot>[1],exclude?:(x:number,z:number,pad:number)=>boolean){
-  this.site=selectStreetKioskPilot(world,places,exclude);
-  this.group.name='Tirana: Sheshi Nënë Tereza kiosk pilot';
+ constructor(world:Parameters<typeof selectStreetKioskPilot>[0],places:Parameters<typeof selectStreetKioskPilot>[1],exclude?:(x:number,z:number,pad:number)=>boolean,variant:'nena-tereza'|'myslym-shyri'='nena-tereza'){
+  this.site=selectStreetKioskPilot(world,places,exclude,variant);
+  this.group.name=variant==='myslym-shyri'?'Tirana: Myslym Shyri kiosk':'Tirana: Sheshi Nënë Tereza kiosk pilot';
   this.group.visible=false;
   if(!this.site)return;
   const {x,z,yaw,cabinet,id,accuracy}=this.site;
   this.group.userData={id,accuracy};
   this.geometry=new T.BoxGeometry(1,1,1);
-  const d=new T.Object3D(),tint=new T.Color(),c=Math.cos(yaw),s=Math.sin(yaw),art=kioskPilotArt();
+  const d=new T.Object3D(),tint=new T.Color(),c=Math.cos(yaw),s=Math.sin(yaw),art=kioskPilotArt(variant);
   const y=groundHeight(x,z)+.075,cy=groundHeight(cabinet.x,cabinet.z)+.075;
   for(const key of ['solid','glass','light']){
    const parts=art.filter(p=>p.layer===key);

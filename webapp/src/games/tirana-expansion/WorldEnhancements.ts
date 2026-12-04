@@ -79,6 +79,7 @@ export class WorldEnhancements extends ExistingEnhancements {
   readonly cityCompletion: CityCompletionLayer;
   readonly publicWaterPoints: PublicWaterPointLayer;
   readonly streetKioskPilot:StreetKioskPilotLayer;
+  readonly myslymKiosk:StreetKioskPilotLayer;
   readonly facadeCompletion: FacadeCompletionLayer;
   readonly tabakeve: TabakeveQuarterLayer;
   constructor(options: EnhancementOptions = {}, groundWorld: typeof WORLD = WORLD) {
@@ -100,7 +101,8 @@ export class WorldEnhancements extends ExistingEnhancements {
     const raceRibbon=options.track?ribbonExclusion(options.track):undefined;
     this.publicWaterPoints=new PublicWaterPointLayer(raceRibbon);
     this.streetKioskPilot=new StreetKioskPilotLayer(groundWorld,NEIGHBOURHOOD.places,raceRibbon);
-    this.group.add(this.cityCompletion.group,this.facadeCompletion.group,this.publicWaterPoints.group,this.streetKioskPilot.group);
+    this.myslymKiosk=new StreetKioskPilotLayer(groundWorld,NEIGHBOURHOOD.places,raceRibbon,'myslym-shyri');
+    this.group.add(this.cityCompletion.group,this.facadeCompletion.group,this.publicWaterPoints.group,this.streetKioskPilot.group,this.myslymKiosk.group);
     this.neighbourhood=new NeighbourhoodLayer({...options,todiSparOwned:this.tabakeve.ownsTodiSpar});
     this.streetLife=new StreetLifeLayer(undefined,options);
     const matureTrees=options.supplementalTrees?.length ? [...CANOPY_TREES, ...options.supplementalTrees] : CANOPY_TREES;
@@ -170,6 +172,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.kavajaRacks.update(seconds,viewer,battery);this.publicWaterPoints.update(seconds,viewer,battery);
     this.urbanLife.update(seconds, viewer, battery);
     this.streetKioskPilot.update(viewer,battery);
+    this.myslymKiosk.update(viewer,battery);
     this.streetLife.update(seconds,viewer,battery);
     this.matureTrees.update(seconds,viewer,battery,false,camera);
     this.neighbourhood.update(seconds,viewer,battery);
@@ -209,7 +212,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.institutions.dispose();
     this.buildingBrands.dispose();
     this.attractions.dispose();
-    this.kavajaRacks.dispose();this.publicWaterPoints.dispose();this.streetKioskPilot.dispose();
+    this.kavajaRacks.dispose();this.publicWaterPoints.dispose();this.streetKioskPilot.dispose();this.myslymKiosk.dispose();
     this.ground.dispose();
     this.streets.dispose();
     this.boulevardPlanters.dispose();
