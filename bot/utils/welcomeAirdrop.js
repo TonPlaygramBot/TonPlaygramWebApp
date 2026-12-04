@@ -29,14 +29,14 @@ export function welcomeInvite(raw) {
   return raw;
 }
 
-export function verifiedWelcomeTaskQuery(user, now){
-  if(!Number.isSafeInteger(user?.telegramId)||user.telegramId<=0)return null;
-  return {telegramId:user.telegramId,verificationStatus:'verified',verificationMethod:'platform_api',
-    completedAt:{$gte:new Date(user.createdAt.getTime()),$lte:new Date(now)},
-    taskId:{$in:[/^react_tg_post/, 'engage_tweet']}};
+// First-party onboarding exercise, not proof of a unique person. Never
+// read external engagement or accept a completed/verified flag from a client.
+export function validEarnTourAnswers(answers){
+  return Array.isArray(answers)&&answers.length===3&&
+    answers[0]==='tasks'&&answers[1]==='mining'&&answers[2]==='after_verified_task';
 }
 
-export async function awardWelcome({userId,invite,stage='signup',User,Task,ledger,clock=Date.now,config=welcomeCampaign}) {
+export async function awardWelcome({userId,invite,stage='signup',answers,User,ledger,clock=Date.now,config=welcomeCampaign}) {
   if(stage!=='signup'&&stage!=='first_task')throw resultError(400,'bad_stage');
   const key=WELCOME_CAMPAIGN+':'+String(userId);
   const verifiedInvite=stage==='signup'?welcomeInvite(invite):'';
@@ -75,22 +75,14 @@ export async function awardWelcome({userId,invite,stage='signup',User,Task,ledge
       }
       if(!receipt)throw resultError(409,'signup_reward_required');
       if(receipt.taskPaid)return describe(receipt);
-      const query=verifiedWelcomeTaskQuery(user,now);
-      if(!query)throw resultError(409,'link_telegram');
-      const proof=await Task.findOne(query).select('_id').session(session).lean();
-      if(!proof)throw resultError(409,'verified_task_required');
+      if(!validEarnTourAnswers(answers))throw resultError(400,'earn_tour_incomplete');
       const inviter=receipt.inviterId?await User.findById(receipt.inviterId).select('isBanned').session(session).lean():null;
       const referralPaid=Boolean(inviter&&!inviter.isBanned);
       const paid=await ledger.updateOne({_id:key,taskPaid:false},
-        {$set:{taskPaid:true,referralPaid,proofTaskId:proof._id,taskPaidAt:new Date(now)}},{session});
+        {$set:{taskPaid:true,referralPaid,completedMilestone:'earn_tour_v1',taskPaidAt:new Date(now)}},{session});
       if(paid.modifiedCount!==1)throw resultError(503,'campaign_try_again');
       await credit(user._id,receipt.task,'welcome_first_task');
-      if(referralPaid){
-        await credit(inviter._id,receipt.referral,'welcome_referral');
-        await User.updateOne({_id:inviter._id,isBanned:{$ne:true}},[{$set:{
-          bonusMiningRate:{$min:[{$add:[{$ifNull:['$bonusMiningRate',0]},0.1]},2]}
-        }}],{session});
-      }
+      if(referralPaid)await credit(inviter._id,receipt.referral,'welcome_referral');
       return describe({...receipt,taskPaid:true,referralPaid});
     },{readConcern:{level:'snapshot'},writeConcern:{w:'majority'},readPreference:'primary'});
   }catch(e){

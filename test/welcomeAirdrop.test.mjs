@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { eligibleWelcomeAccount,welcomeCampaign,welcomeInvite,WELCOME_DEADLINE } from '../bot/utils/welcomeAirdrop.js';
+import { eligibleWelcomeAccount,validEarnTourAnswers,welcomeCampaign,welcomeInvite,WELCOME_DEADLINE } from '../bot/utils/welcomeAirdrop.js';
 const start=Date.parse('2026-12-04T09:00:00Z');
 const end=Date.parse(WELCOME_DEADLINE);
 const setup={TPG_WELCOME_ENABLED:'true',TPG_WELCOME_STARTS_AT:new Date(start).toISOString(),
@@ -27,4 +27,11 @@ test('new accounts before midnight can still claim after cutoff; future and bann
 test('inviter input is optional, length and character bounded',()=>{
  assert.equal(welcomeInvite(undefined),'');assert.equal(welcomeInvite('link_123'),'link_123');
  for(const code of [{},123,'abc?x=1','a'.repeat(101)])assert.throws(()=>welcomeInvite(code),{code:'invalid_invite'});
+});
+
+test('the first-party exercise rejects bypass flags, extra and incorrect answers',()=>{
+  assert.equal(validEarnTourAnswers({verified:true}),false);
+  assert.equal(validEarnTourAnswers(['tasks','mining','after_signup']),false);
+  assert.equal(validEarnTourAnswers(['tasks','mining','after_verified_task','extra']),false);
+  assert.equal(validEarnTourAnswers(['tasks','mining','after_verified_task']),true);
 });

@@ -33,14 +33,11 @@ export default function useWelcomeAirdrop(){
             attemptedAuth=auth; // Earn offers an explicit no-invite fallback.
           }
         }
-        if(!cancelled&&state.signupPaid&&state.taskReady&&!state.taskPaid){
-          const result=await post(endpoint+'/claim',{stage:'first_task'});
-          if(result.status==='claimed'){changed=true;completedAuth=auth;}
-        }else if(state.taskPaid){completedAuth=auth;}
+        if(state.signupPaid){completedAuth=auth;}
         if(!cancelled&&changed)window.dispatchEvent(new Event('welcomeAirdropUpdated'));
       }finally{running=false;}
     };
-    const events=['focus','telegramAuthUpdated','social-auth-changed','welcomeTaskCompleted'];
+    const events=['focus','telegramAuthUpdated','social-auth-changed'];
     for(const name of events)window.addEventListener(name,sync);
     const timers=[100,2000,8000].map(ms=>setTimeout(sync,ms));
     return()=>{cancelled=true;for(const t of timers)clearTimeout(t);for(const name of events)window.removeEventListener(name,sync);};

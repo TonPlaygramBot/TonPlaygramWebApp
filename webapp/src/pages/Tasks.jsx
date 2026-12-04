@@ -159,7 +159,6 @@ export default function Tasks() {
       alert(result.error);
       return;
     }
-    if(result.verificationStatus==='verified')window.dispatchEvent(new Event('welcomeTaskCompleted'));
     load();
   };
 

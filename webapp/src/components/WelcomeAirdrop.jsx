@@ -10,15 +10,20 @@ const campaignMessage = {
   not_eligible: 'This account was not created during the welcome period.',
   invalid_invite: 'This invitation is not valid for this account.',
   campaign_budget_reached: 'The campaign’s reward pool is exhausted.',
-  verified_task_required: 'Complete a task that TonPlayGram can verify, then try again.',
-  link_telegram: 'Link Telegram to complete a verified task.',
+  earn_tour_incomplete: 'One or more answers are incorrect. Review the Earn guide and try again.',
   campaign_closed: 'Reward claims are not available.',
 };
 
+const EARN_TOUR=[
+  {question:'Where do you find quests?',choices:[['wallet','Wallet'],['tasks','Tasks'],['settings','Settings']]},
+  {question:'Where do you start a mining cycle?',choices:[['mining','Mining'],['tasks','Tasks'],['games','Games']]},
+  {question:'When does your inviter earn their campaign bonus?',choices:[['after_link','When you open the invite'],['after_signup','When you sign up'],['after_verified_task','After you finish the Earn Tour']]}
+];
 export default function WelcomeAirdrop({ compact=false }) {
   const location=useLocation();
   const invite=new URLSearchParams(location.search).get('invite')||'';
   const [info,setInfo]=useState(null), [account,setAccount]=useState(null);
+  const [answers,setAnswers]=useState(['','','']);
   const [busy,setBusy]=useState(false), [note,setNote]=useState(''), [omitInvite,setOmitInvite]=useState(false);
   useEffect(()=>{
     let cancelled=false;
@@ -45,11 +50,11 @@ export default function WelcomeAirdrop({ compact=false }) {
   const claim=async(stage='signup')=>{
     setBusy(true);setNote('');
     try{
-      const result=await post(path+'/claim',{stage,invite:stage==='signup'&&!omitInvite?invite||undefined:undefined});
+      const result=await post(path+'/claim',{stage,invite:stage==='signup'&&!omitInvite?invite||undefined:undefined,answers:stage==='first_task'?answers:undefined});
       if(result.status==='claimed'){
         const updated=await get(path+'/self');
         setAccount(updated);
-        setNote(stage==='first_task'?'First-task TPG credited.':'Signup TPG credited. Complete a verified task to earn the next reward.');
+        setNote(stage==='first_task'?'First-task TPG credited.':'Signup TPG credited. Complete the Earn Tour to earn the next reward.');
       }else setNote(campaignMessage[result.error]||'Could not finish this claim. Please try again.');
     }finally{setBusy(false);}
   };
@@ -71,7 +76,7 @@ export default function WelcomeAirdrop({ compact=false }) {
     <section id="airdrop" className="hub-section" style={{scrollMarginTop:'5rem'}}>
       <div className="hub-section-title"><Gift/><div><h2>Welcome Airdrop</h2>
         <p>{info.active?'Join by the end of 21 December, Tirana time.':'New registrations are closed.'}</p></div></div>
-      <p>Eligible new accounts receive {format(info.signup)} TPG at signup and {format(info.task)} TPG after their first verified task. Earn {format(info.referral)} TPG and boost your mining rate when a friend who joined through your invite completes that verified step.</p>
+      <p>Eligible new accounts receive {format(info.signup)} TPG at signup and {format(info.task)} TPG after completing the Earn Tour. Earn {format(info.referral)} TPG when a friend who joined through your invite finishes the Earn Tour.</p>
       <p>Rewards are credited in TonPlayGram, not sent to a blockchain wallet.</p>
       <ol>
         <li><a href="#tasks">Start with Tasks</a> to find your first quest and check available rewards.</li>
@@ -81,17 +86,32 @@ export default function WelcomeAirdrop({ compact=false }) {
       {!account&&<p>Checking your account…</p>}
       {account?.error&&<p>{campaignMessage[account.error]||'Account status is temporarily unavailable.'}</p>}
       {account?.signupPaid&&<p>Signup bonus credited.</p>}
-      {account?.taskPaid&&<p>First verified task bonus credited.</p>}
-      {account?.eligible&&account?.signupPaid&&!account?.taskPaid&&(account.needsTelegram?
-        <p>Link Telegram from your account to access verified tasks.</p>:
-        <button type="button" disabled={busy} onClick={()=>claim('first_task')}>Check verified task bonus</button>)}
+      {account?.taskPaid&&<p>Earn Tour bonus credited.</p>}
+      {account?.eligible&&account.signupPaid&&!account.taskPaid&&(
+        <form onSubmit={event=>{event.preventDefault();if(!busy)void claim('first_task');}}>
+          <h3>Earn Tour</h3>
+          {EARN_TOUR.map(({question,choices},index)=>(
+            <label key={question} style={{display:'grid',gap:'.25rem',marginBlock:'.55rem'}}>
+              {question}
+              <select required value={answers[index]} disabled={busy} onChange={event=>{
+                const answer=event.target.value;
+                setAnswers(current=>current.map((value,i)=>i===index?answer:value));
+              }}>
+                <option value="">Choose an answer</option>
+                {choices.map(([value,label])=><option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+          ))}
+          <button type="submit" disabled={busy||answers.some(answer=>!answer)}>{busy?'Checking…':'Complete Earn Tour'}</button>
+        </form>
+      )}
       {account?.eligible&&!account.signupPaid&&(
         <div className="hub-jump-links">
           <button type="button" disabled={busy} onClick={()=>claim('signup')}>{busy?'Checking…':'Retry signup bonus'}</button>
           {invite&&!omitInvite&&<button type="button" disabled={busy} onClick={()=>setOmitInvite(true)}>Continue without invite</button>}
         </div>
       )}
-      {account?.redeemable&&!account.eligible&&!account.claimed&&<p>Your account is outside the welcome period.</p>}
+      {account?.redeemable&&!account.eligible&&!account.signupPaid&&<p>Your account is outside the welcome period.</p>}
       {info.active&&account?.inviteCode&&<button type="button" onClick={copy}><Users size={16}/> Copy invite link</button>}
       {note&&<p role="status" style={{overflowWrap:'anywhere'}}>{note}</p>}
     </section>
