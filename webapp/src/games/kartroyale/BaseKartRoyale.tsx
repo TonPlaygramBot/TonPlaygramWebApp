@@ -1,3 +1,4 @@
+import {LOCAL_RACING_DIFFICULTY} from './localRacingPolicy';
 import React, { useEffect, useRef, useState } from 'react';
 import type { Socket } from 'socket.io-client';
 import {
@@ -138,7 +139,6 @@ export default function KartRoyale({
     [raceFormat] = useState<RaceFormat>('race'),
     [onlineEntry, setOnlineEntry] = useState<'free'|'tpg'>(renderOnlineLobby ? 'tpg' : 'free'),
     [trackId, setTrackId] = useState(TRACKS[0].id),
-    [difficulty, setDifficulty] = useState('rookie'),
     [paint, setPaint] = useState(0),
     [kartId, setKartId] = useState(() => {
       try {
@@ -663,11 +663,11 @@ export default function KartRoyale({
     setBattlePassed(false);
     pendingBattle.current = battle;
     setScreen('race');
-    if(battle===DRIFT_BATTLE_MISSION_ID)engine.current.startDriftBattleCareer(difficulty);
-    else if(battle===FIRST_BATTLE_MISSION_ID)engine.current.startFirstBattleCareer(difficulty);
-    else if(duel)engine.current.startCaptainDuel(trackId,difficulty);
-    else if(night)engine.current.startNightBoulevard(difficulty);
-    else engine.current.startLocal(trackId,difficulty,false);
+    if(battle===DRIFT_BATTLE_MISSION_ID)engine.current.startDriftBattleCareer(LOCAL_RACING_DIFFICULTY);
+    else if(battle===FIRST_BATTLE_MISSION_ID)engine.current.startFirstBattleCareer(LOCAL_RACING_DIFFICULTY);
+    else if(duel)engine.current.startCaptainDuel(trackId,LOCAL_RACING_DIFFICULTY);
+    else if(night)engine.current.startNightBoulevard(LOCAL_RACING_DIFFICULTY);
+    else engine.current.startLocal(trackId,LOCAL_RACING_DIFFICULTY,false);
   };
   const touch = (key: 'steer'|'drift'|'boost'|'brake'|'reverse'|'recover', value: number|boolean) => {
     const release = (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -884,21 +884,6 @@ export default function KartRoyale({
                       ))}
                     </div>
                   </div>
-                  {selectedFormat!=='trial'&&<div className="kr-difficulty">
-                    <span className="kr-label">AI LEVEL</span>
-                    <div>
-                      {['rookie', 'street', 'pro'].map((d) => (
-                        <button
-                          className={d === difficulty ? 'active' : ''}
-                          aria-pressed={d === difficulty}
-                          key={d}
-                          onClick={() => setDifficulty(d)}
-                        >
-                          {d}
-                        </button>
-                      ))}
-                    </div>
-                  </div>}
                 </div>
               )}
               {mode === 'online' && (

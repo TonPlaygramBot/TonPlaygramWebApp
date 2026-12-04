@@ -1,3 +1,4 @@
+import {LOCAL_RACING_DIFFICULTY} from './localRacingPolicy';
 import {firstBattleEvent,secondBattleEvent,createBattleDriftMeter,DRIFT_BATTLE_MISSION_ID,FIRST_BATTLE_COURSE_ID,FIRST_BATTLE_MISSION_ID} from './battleCareerClassic.mjs';
 import {careerSupplies,equipCareerSupply} from './streetCareer.mjs';
 import { RaceItemEffects } from './RaceItemEffects';
@@ -254,7 +255,7 @@ export class KartRenderer {
   private actionCareer:ActionCareerState|null=null;
   private actionWorld:ActionCareerWorld|null=null;
   private me = 'you';
-  private difficulty = 'street';
+  private readonly difficulty = LOCAL_RACING_DIFFICULTY;
   private time = 0;
   private countdown = 3;
   private paused = false;
@@ -1042,7 +1043,7 @@ export class KartRenderer {
       this.visuals.set(r.id, v);
     }
   }
-  startLocal(id: string, difficulty: string, freeRoam=false, timeTrial=false, careerLoadout?: {driver?:string;ammo?:string;shield?:string}, captainDuel=false, battleCareerMission?: Result['battleCareerMission'], nightBoulevard=false) {
+  startLocal(id: string, _difficulty: string, freeRoam=false, timeTrial=false, careerLoadout?: {driver?:string;ammo?:string;shield?:string}, captainDuel=false, battleCareerMission?: Result['battleCareerMission'], nightBoulevard=false) {
     this.streetDriver = careerLoadout?.driver === "helmet";
     this.streetSupplies = careerLoadout ? careerSupplies(careerLoadout) : null;
     this.resetActionModes();
@@ -1056,7 +1057,6 @@ export class KartRenderer {
     this.track = freeRoam?{...makeTrack(id),terrainMode:'regional'}:makeTrack(id);
     this.battleDriftMeter=this.battleCareerMission===DRIFT_BATTLE_MISSION_ID?createBattleDriftMeter(this.track):undefined;
     this.freeDriving=freeRoam?freeRoamWorld():null;
-    this.difficulty = difficulty;
     this.me = 'you';
     this.network = false;
     this.authoritativeResults = null;
@@ -1121,7 +1121,7 @@ export class KartRenderer {
   }
   startCityJob(id:string,trackId:string){
     const job=createCityJob(id,makeTrack(trackId));
-    this.startLocal(trackId,'street',true);
+    this.startLocal(trackId,LOCAL_RACING_DIFFICULTY,true);
     this.cityJob=job;this.jobGuide=new CityJobGuide();this.world.add(this.jobGuide.group);
   }
   startCombatRace(trackId:string,difficulty:string){
@@ -1132,7 +1132,7 @@ export class KartRenderer {
   }
   startActionCareer(id:string,trackId:string){
     if(!this.driverModels[0])throw new Error('Turi could not load. Reload before starting a mission.');
-    this.startLocal(trackId,'street',true);
+    this.startLocal(trackId,LOCAL_RACING_DIFFICULTY,true);
     try{
       const player=this.racers.find(r=>r.id===this.me)!;
       this.actionCareer=createActionCareer(id,this.track,player,this.freeDriving!);
