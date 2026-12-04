@@ -16,13 +16,13 @@ export function recoverRegionalMarketFrontages(world,sites,owned=[]){
  const nearbyRoads=spatialIndex(world.roads.filter(r=>!r.bridge&&!r.tunnel&&Number.isFinite(r.w)),r=>bounds([r.a,r.b]),48);
  const existing=new Set(owned.map(sourceKey));
  const neighbors=spatialIndex(owned.filter(o=>Number.isFinite(o.x)&&Number.isFinite(o.z)),o=>[o.x,o.z,o.x,o.z],32);
- const recovered=new Map(),usedHosts=new Set();
+ const recovered=new Map(),acceptedByHost=new Map();
  for(const s of sites){
   const category=s.shop||s.kind,key=nameKey(s.name);
   if(!marketKinds.has(category)||!key||/^(supermarket|market|convenience|greengrocer|dyqan)$/.test(key)
       ||existing.has(sourceKey(s))||!/^https:\/\/www\.openstreetmap\.org\/(node|way|relation)\/\d+$/.test(s.source||''))continue;
   const b=byId.get(String(s.buildingId));
-  if(!b||b.h<3.05||b.special||b.parentBuildingId||reservedKinds.has(b.tags?.building)||usedHosts.has(String(b.id)))continue;
+  if(!b||b.h<3.05||b.special||b.parentBuildingId||reservedKinds.has(b.tags?.building))continue;
   if(!Number.isFinite(s.width)||!Number.isFinite(s.yaw)||!pointInUrbanBounds(s,4))continue;
   if(neighbors(s.x,s.z,9).some(o=>Math.hypot(s.x-o.x,s.z-o.z)<Math.max(2.6,Math.min(8.8,(Number(o.width)||4)/2+2.55))))continue;
   const width=Math.min(4.6,s.width),edge=facadeEdges(b.p).find(e=>{
@@ -43,8 +43,13 @@ export function recoverRegionalMarketFrontages(world,sites,owned=[]){
     other.some(o=>o!==b&&inside(x,z,o.p,o.holes||[]));
   });
   if(clashes)continue;
+  const hostKey=String(b.id),sameHost=acceptedByHost.get(hostKey)||[];
+  // Two real tenants can share a long block. Reject aliases and require
+  // non-overlapping frontage spans, even if two pins are mapped inside it.
+  if(sameHost.some(p=>p.name===key||Math.hypot(p.x-s.x,p.z-s.z)<(p.width+width)/2+.7))continue;
   recovered.set(s.id,width);
-  usedHosts.add(String(b.id));
+  sameHost.push({x:s.x,z:s.z,width,name:key});
+  acceptedByHost.set(hostKey,sameHost);
  }
  return recovered;
 }

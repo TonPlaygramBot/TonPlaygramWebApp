@@ -10,16 +10,21 @@ import {pointInUrbanBounds} from '../webapp/src/games/tiranastreets/shared/urban
 test('regional market storefront recovery round-trips the pinned coverage without runtime geometry indexing',()=>{
  const {selected,counts,gridCells}=buildRegionalMarketFrontageInventory();
  assert.deepEqual(MARKET_FRONTAGE_WIDTHS,selected);
- assert.equal(selected.size,281);
- assert.deepEqual(counts,{convenience:52,supermarket:221,greengrocer:8});
- assert.equal(gridCells,106);
- const hosts=new Set();
+ assert.equal(selected.size,294);
+ assert.deepEqual(counts,{convenience:54,supermarket:232,greengrocer:8});
+ assert.equal(gridCells,107);
+ const hosts=new Map();
  for(const s of NEIGHBOURHOOD.storefronts.filter(s=>selected.has(s.id))){
-  assert.ok(!hosts.has(s.buildingId));hosts.add(s.buildingId);
+  const previous=hosts.get(s.buildingId)||[];
+  for(const p of previous){
+   assert.notEqual(s.name.trim().toLowerCase(),p.name.trim().toLowerCase());
+   assert.ok(Math.hypot(s.x-p.x,s.z-p.z)>=(selected.get(s.id)+selected.get(p.id))/2+.7);
+  }
+  hosts.set(s.buildingId,[...previous,s]);
   assert.ok(pointInUrbanBounds(s,4));
   assert.match(s.source,/^https:\/\/www\.openstreetmap\.org\/(node|way|relation)\/\d+$/);
  }
- assert.equal(hosts.size,selected.size);
+ assert.equal(hosts.size,281);
 });
 
 test('rejects a carriageway, an unnamed venue, and a mapped owner rather than guessing',()=>{
@@ -32,6 +37,14 @@ test('rejects a carriageway, an unnamed venue, and a mapped owner rather than gu
  assert.equal(recoverRegionalMarketFrontages({buildings:[building],roads:[road]},[{...site,name:'Market'}]).size,0);
  assert.equal(recoverRegionalMarketFrontages({buildings:[building],roads:[road]},[site],[{id:'other',source}]).size,0);
  assert.equal(recoverRegionalMarketFrontages({buildings:[{...building,tags:{building:'construction'}}],roads:[road]},[site]).size,0);
+});
+
+test('separate tenants on a long exterior keep both bays; near duplicates and aliases are rejected',()=>{
+ const host={id:'block',p:[[-15,0],[15,0],[15,6],[-15,6]],h:7};
+ const road={a:[-20,12],b:[20,12],w:7};
+ const market=(i,x,name)=>({id:'node/'+i,source:'https://www.openstreetmap.org/node/'+i,name,kind:'supermarket',x,z:6.1,width:4.6,yaw:0,buildingId:host.id});
+ const stores=[market(1,-8,'Rinia Market'),market(2,0,'Drita Market'),market(3,.5,'Too Close'),market(4,8,'Rinia Market')];
+ assert.deepEqual([...recoverRegionalMarketFrontages({buildings:[host],roads:[road]},stores).keys()],['node/1','node/2']);
 });
 
 test('market variation is boxed within shallow original geometry with a single name plate',()=>{
