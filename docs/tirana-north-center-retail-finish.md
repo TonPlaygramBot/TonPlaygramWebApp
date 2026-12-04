@@ -1,0 +1,11 @@
+# North-center retail finish handoff
+
+This applies a reversible streetscape styling pass to three already mapped café façades, not to building topology, cameras, controls, lighting or gameplay. The origin, mounting, signs count and collision footprint are unchanged; the original fascia artwork is restyled in plain text, and two trim elements fit inside the previous sign's depth. No commercial logo or reference image has been imported. Source identity is distinct from art: OpenStreetMap's existing attributed dataset (ODbL-1.0) supplies the tenant/frontage estimate and host; the merchant/Tirana tourism pages are identity corroboration, **not** as-built verification. Mon Chéri's source corroborates the business in Tirana; the game's original street placement comes from OSM and existing board registry, not that tourism page.
+
+- `node/4437922190`, Mulliri Vjeter, Rruga e Kavajës: [merchant branches](https://mullirivjeter.al/en/coffee-shops/).
+- `node/6841226808`, Sophie, Rruga e Kavajës: [merchant contact](https://www.sophiecaffe.com/kontakt/).
+- `node/2609894078`, Mon Cheri, Rruga e Durrësit: [Visit Tirana](https://www.visit-tirana.com/sq/locations/mon-cheri-kafeja-popullore-ne-tirane/).
+
+Integration intentionally belongs to the shared renderer owner. In `StreetLifeLayer.ts`, import `applyNorthCenterRetailFinish` and call it on the already clipped common `storefront` model just before `models.push(model)`, on the full `data===STREET_LIFE&&!tradesOnly&&!labelsOnly` representation; do not wire label-only or regional trade layers. Apply after the optional projecting board has been built, because this only identifies/changes the original forward-mounted panel. Keep the old source site when calling the helper.
+
+Run `node webapp/scripts/check-tirana-north-center-retail.mjs`. Exact current source model checks validated three applied finishes, negative control fixtures and depth within the old assembly; shared renderer integration, in-game images and mobile performance remain to be validated. Recheck merchant locations before adding any other fronts. Pilot.al was not included: its own page gives a possible upper-floor office address and does not prove the ground-floor frontage.
