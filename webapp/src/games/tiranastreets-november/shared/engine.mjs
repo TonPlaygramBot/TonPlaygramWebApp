@@ -3,6 +3,7 @@ import {urbanMonumentSolids} from '../../tirana-landmarks/urbanMonuments.mjs';
 import {STREET_OPERATIONS} from './streetOperations.mjs';
 import {initPoliceDispatch} from './policeDispatch.mjs';
 import {nearbyVehicleContacts,vehiclePolygonContact,slideVehicle} from './vehicleContacts.mjs';
+import {cityCrashObstaclesNear} from './mappedCityCrashObstacles.mjs';
 import {driveVehicle} from './vehicleDynamics.mjs';
 import {importedFleet,IMPORTED_PLACEMENT_ORIGIN} from '../../blackwater-november/shared/importedPlacements.mjs';
 import {VEHICLE_COLLECTION} from './vehicleCollection.mjs';
@@ -551,7 +552,7 @@ export function collide(entity, radius, buildings = true) {
 /** Query the full vehicle footprint, not just the grid cell under its center. */
 export function collideVehicle(car) {
   const shape=vehicleSize(car),radius=Math.hypot(shape.length,shape.width)/2;
-  const polygons=new Set(shopObstaclesNear(car.x,car.z));
+  const polygons=new Set([...shopObstaclesNear(car.x,car.z),...cityCrashObstaclesNear(WORLD,car.x,car.z,radius)]);
   for(let x=Math.floor((car.x-radius)/40);x<=Math.floor((car.x+radius)/40);x++)
     for(let z=Math.floor((car.z-radius)/40);z<=Math.floor((car.z+radius)/40);z++)
       for(const building of cells.get(`${x},${z}`)||[])polygons.add(building);
