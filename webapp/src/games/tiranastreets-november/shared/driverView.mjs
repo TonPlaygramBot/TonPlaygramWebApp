@@ -1,4 +1,3 @@
-import {supportNormalAt} from '../../tirana-east/vehicleSupport.mjs';
 import {groundHeight} from '../../tirana-east/terrainCore.mjs';
 import {roadVehicleFor} from './vehicleCollection.mjs';
 import {FORCE_VEHICLE_BOUNDS,forceVehicleFor} from './albanianForces.mjs';
@@ -46,9 +45,10 @@ export function driverWheel(car){
 /** Same sampled support plane as the exterior. The eye and dashboard must tilt
  * together on hills; otherwise even a correct seat socket leaves the cabin. */
 function onSupport(v,car,sample){
-  const normal=supportNormalAt(car.x,car.z,sample);
-  if(!normal)return v;
-  const {x,y,z}=normal;
+  if(sample(car.x,car.z)<=0)return v;
+  const nx=(sample(car.x-2,car.z)-sample(car.x+2,car.z))/4;
+  const nz=(sample(car.x,car.z-2)-sample(car.x,car.z+2))/4;
+  const length=Math.hypot(nx,1,nz),x=nx/length,y=1/length,z=nz/length;
   const cross={x:x*v.y,y:-x*v.x-z*v.z,z:z*v.y};
   return {x:v.x+cross.x+x*cross.y/(1+y),y:v.y+cross.y+(-x*cross.x-z*cross.z)/(1+y),z:v.z+cross.z+z*cross.y/(1+y)};
 }
