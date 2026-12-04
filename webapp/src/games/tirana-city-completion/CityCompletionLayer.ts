@@ -1,4 +1,4 @@
-import {LitterBinDetail} from './LitterBinDetail';
+import {LitterBinDetail,DUMPSTER_DETAIL} from './LitterBinDetail';
 import {todiWasteRestorations} from './todiWasteRestorations.mjs';
 import {pointInUrbanBounds} from '../tiranastreets/shared/urbanBounds.mjs';
 import * as T from 'three';
@@ -22,6 +22,7 @@ export class CityCompletionLayer {
  readonly group=new T.Group();
  readonly trees:MatureTreeLayer;
  private readonly litterDetail=new LitterBinDetail();
+ private readonly dumpsterDetail=new LitterBinDetail(DUMPSTER_DETAIL);
  private batches=new Map<string,Batch>();private materials=new Map<string,T.Material>();
  private last=-Infinity;private dead=false;private disposed=false;private dummy=new T.Object3D();
  private signs:T.InstancedMesh;private signTexture:T.CanvasTexture;private glyphs=new Map<string,number>();
@@ -32,7 +33,7 @@ export class CityCompletionLayer {
  private selected:Fixture[]=[];private rows=1;private color=new T.Color();
  constructor(options:TreeLayerOptions={},data=CITY_COMPLETION,private readonly controls?:SoloSignalPresentation, readTree?:(tree:CanopyTree)=>CanopyTree){
   this.group.name='Tirana:mapped-city-completion';
-  this.group.add(this.litterDetail.group);
+  this.group.add(this.litterDetail.group,this.dumpsterDetail.group);
   const trackExclusion=options.track?ribbonExclusion(options.track):()=>false;
   const exclusion=(x:number,z:number,r:number)=>!pointInUrbanBounds({x,z},r)||trackExclusion(x,z,r);
   const controlPoints=controls?.fixtures||[];
@@ -92,7 +93,7 @@ export class CityCompletionLayer {
   const mounted=new Set<string>();
   for(const [name,b] of this.batches){
    const points=b.near(viewer,radius,battery?Math.min(b.capacity,40):b.capacity);let n=0;
-   const upgraded=name==='litter_bin'?this.litterDetail.update(points,viewer,battery):null;
+   const upgraded=name==='litter_bin'?this.litterDetail.update(points,viewer,battery):name==='waste_container'?this.dumpsterDetail.update(points,viewer,battery):null;
    for(const p of points){if(upgraded?.has(p)){mounted.add((p as Fixture).id);continue;}const scale=p.scale||1,m=this.matrix(p.x,p.y??.065,p.z,p.yaw||0,scale,scale,scale);for(const mesh of b.meshes)mesh.setMatrixAt(n,m);if(name!=='shrub')mounted.add((p as Fixture).id);n++;}
    for(const mesh of b.meshes){mesh.count=n;mesh.visible=n>0;mesh.castShadow=!battery&&name!=='shrub';mesh.instanceMatrix.needsUpdate=true;}
   }
@@ -126,7 +127,7 @@ export class CityCompletionLayer {
   this.group.userData.visible={fixtures:this.selected.length,bays:this.white.count/4,arrows:this.arrows.count};
  }
  retire(){this.dead=true;this.trees.retire();}
- dispose(){if(this.disposed)return;this.disposed=true;this.retire();this.trees.dispose();this.litterDetail.dispose();for(const b of this.batches.values())for(const m of b.meshes)m.geometry.dispose();this.materials.forEach(m=>m.dispose());for(const m of [this.signs,this.lenses,this.white,this.arrows]){m.geometry.dispose();(m.material as T.Material).dispose();}this.signTexture.dispose();this.arrowTexture.dispose();this.group.clear();this.group.removeFromParent();}
+ dispose(){if(this.disposed)return;this.disposed=true;this.retire();this.trees.dispose();this.litterDetail.dispose();this.dumpsterDetail.dispose();for(const b of this.batches.values())for(const m of b.meshes)m.geometry.dispose();this.materials.forEach(m=>m.dispose());for(const m of [this.signs,this.lenses,this.white,this.arrows]){m.geometry.dispose();(m.material as T.Material).dispose();}this.signTexture.dispose();this.arrowTexture.dispose();this.group.clear();this.group.removeFromParent();}
 }
 function drawSign(c:CanvasRenderingContext2D,kind:string,text:string){
  c.textAlign='center';c.textBaseline='middle';c.lineJoin='round';
