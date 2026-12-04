@@ -1,3 +1,4 @@
+import {vehicleRoadUserImpact,applyRoadUserContact,roadUserImpactPose} from './roadUserImpact.mjs';
 import {roundaboutGap} from './junctionControl.mjs';
 import {scheduledActorStep} from './actorSchedule.mjs';
 import {mappedBusDwell} from './mappedBusDwell.mjs';
@@ -211,6 +212,24 @@ export function trafficDecision(car,vehicles,pedestrians,time,civilianAmber=fals
   return {gap,reason,target:followingSpeed(car.cruise,car.speed,gap,leaderSpeed)};
 }
 /** Staggered 20 Hz nearby / 5 Hz distant traffic. All actors persist. */
+export function applyVehicleIncursion(state,car,from,dt,onImpact,grids=citySpatialGrids(state)){
+ if(!car||!from||Math.hypot(car.x-from.x,car.z-from.z)<.025)return;
+ const shape=vehicleSize(car),r=Math.hypot(shape.length,shape.width)+6;
+ const targets=[...grids.people.near(car.x,car.z,r),
+   ...grids.vehicles.near(car.x,car.z,r).filter(v=>v.npcDriver&&bikeFor(v))];
+ let closest=null,subject=null;
+ for(const n of targets){
+  const hit=vehicleRoadUserImpact(car,from,n,shape,dt,state.elapsed);
+  if(hit&&(!closest||hit.t<closest.t)){closest=hit;subject=n;}
+ }
+ if(!closest)return;
+ applyRoadUserContact(subject,closest);
+ const loss=closest.slowdown;
+ car.speed*=loss;car.vx=(car.vx||0)*loss;car.vz=(car.vz||0)*loss;
+ if(subject.npcDriver){
+  if(closest.strong){subject.speed=0;subject.vx=0;subject.vz=0;}
+ }else if(closest.damage>0)onImpact(subject,closest.damage,car);
+}
 export function updateTraffic(state,dt,onImpact){
   const {vehicles,people}=citySpatialGrids(state),g=roadGraph();
   const viewers=Object.values(state.players);
@@ -220,6 +239,7 @@ export function updateTraffic(state,dt,onImpact){
     const close=!viewers.length||viewers.some(p=>(p.x-car.x)**2+(p.z-car.z)**2<320**2);
     const step=scheduledActorStep(car,state.elapsed,dt,close?.05:.2);
     if(!step)continue;
+    if(car.roadImpact?.strong&&roadUserImpactPose(car.roadImpact,state.elapsed)){car.speed=car.vx=car.vz=0;car.braking=true;continue;}
     if(car.destroyed||car.burning){car.speed=car.vx=car.vz=car.yawRate=car.steering=car.steerAngle=0;continue;}
     if(state.elapsed<(car.impactUntil||0)){
       car.x+=(car.vx||0)*step;car.z+=(car.vz||0)*step;
@@ -276,10 +296,6 @@ export function updateTraffic(state,dt,onImpact){
     updateTrafficPose(car,desired,move,step);
     decision.gap-=move;
     car.x+=dx/d*move;car.z+=dz/d*move;car.vx=(car.x-oldX)/step;car.vz=(car.z-oldZ)/step;
-    if(car.speed>2)for(const n of nearbyPeople){
-      if(n.health<=0||n.carId||n.aircraftId||n.motion==='drive'||state.elapsed-(n.trafficHitAt??-10)<2)continue;
-      const fx=-Math.sin(car.heading),fz=-Math.cos(car.heading),nx=n.x-car.x,nz=n.z-car.z,shape=vehicleSize(car);
-      if(Math.abs(nx*fx+nz*fz)<shape.length*.5+.35&&Math.abs(nx*fz-nz*fx)<shape.width*.5+.25){n.trafficHitAt=state.elapsed;onImpact(n,Math.min(100,car.speed*7),car);car.speed*=.55;}
-    }
+    if(close)applyVehicleIncursion(state,car,{x:oldX,z:oldZ},step,onImpact,{vehicles,people});
   }
 }

@@ -1,3 +1,4 @@
+import {roadUserImpactPose} from '../shared/roadUserImpact.mjs';
 import {HumanModelLoader} from '../HumanModelLoader';
 import {groundHeight} from '../../tirana-east/terrainCore.mjs';
 import * as T from 'three';
@@ -166,7 +167,8 @@ export class SharedHumans {
       // A teleport/resume is placement, never a half-second sprint animation.
       const measured=n.health<=0?0:discontinuity?Math.min(10,Math.abs(n.speed||0)):elapsed>0?Math.min(10,Math.hypot(a.root.position.x-previousX,a.root.position.z-previousZ)/elapsed):a.gaitSpeed;
       a.gaitSpeed+=(measured-a.gaitSpeed)*(discontinuity?1:1-Math.exp(-elapsed*18));a.placed=true;
-      const height=(n.y??groundHeight(a.root.position.x,a.root.position.z))+(n.motion==='cycle'?-.18:n.anim==='cover'||n.anim==='crouch'?-.24:.06);
+      const impact=roadUserImpactPose(n.roadImpact,time);
+      const height=(n.y??groundHeight(a.root.position.x,a.root.position.z))+(n.motion==='cycle'?-.18:n.anim==='cover'||n.anim==='crouch'?-.24:.06)-(impact?.lower||0);
       a.root.position.y+=(height-a.root.position.y)*(discontinuity?1:1-Math.exp(-elapsed*18));
       if(n.health<=0)a.deathAt??=time;else a.deathAt=undefined;
       const fall=a.deathAt===undefined?0:Math.min(1,(time-a.deathAt)/.6);
@@ -181,7 +183,8 @@ export class SharedHumans {
       // Keep motion and interactions immediate near the player; sample distant
       // skeletons less often while preserving every original mesh and texture.
       if(n.health>0&&(first||onScreen&&(distance<35||a.poseTime>=(distance<90?.05:.1)))){this.pose(a,n,time,a.poseTime);a.poseTime=0;}
-      if(n.anim==='hit')a.root.rotation.z=Math.sin((time-(n.hitUntil||time)+.38)*18)*.13;
+      if(impact&&n.health>0)a.root.rotation.z=impact.roll;
+      else if(n.anim==='hit')a.root.rotation.z=Math.sin((time-(n.hitUntil||time)+.38)*18)*.13;
       if(first||onScreen)this.held.pose(`shared-${n.id}`,a.root,n,time);
 
     }

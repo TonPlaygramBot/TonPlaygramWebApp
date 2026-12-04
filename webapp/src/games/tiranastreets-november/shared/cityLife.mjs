@@ -2,6 +2,7 @@ import {placeCafeConversation} from './cafeConversations.mjs';
 import {armorCapacity} from './equipment.mjs';
 import {ammunitionQuote, reserveCapacity} from './ammunition.mjs';
 import {WEAPON_STORE_CATALOG} from '../weaponStoreCatalog.mjs';
+import {roadUserImpactPose} from './roadUserImpact.mjs';
 import {createInstitutionGuards} from './institutionGuards.mjs';
 import {scheduledActorStep} from './actorSchedule.mjs';
 import {createTrafficOfficers,directTraffic} from './junctionControl.mjs';
