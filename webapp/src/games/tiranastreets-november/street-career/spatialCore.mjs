@@ -1,3 +1,5 @@
+import {resolveNativeLandmarks} from '../../tirana-landmarks/nativeLocations.mjs';
+import {pyramidSouthStairHeight,isWalkablePyramidTread} from '../../tirana-landmarks/pyramidPublicStair.mjs';
 import {groundHeight,buildingGround,terrainRay} from '../../tirana-east/terrainCore.mjs';
 import { detailPostObstacles } from '../../tirana-street-detail/sharedRoadDetails.mjs';
 import {shopObstacles} from '../shared/cityPopulation.mjs';
@@ -59,6 +61,8 @@ const edgeHasMaterial=(b,a,c,q)=>{
  const dx=c[0]-a[0],dz=c[1]-a[1],l=Math.hypot(dx,dz)||1,nx=-dz/l*.004,nz=dx/l*.004;
  return solidAt(b,q[0]+nx,q[1]+nz)||solidAt(b,q[0]-nx,q[1]-nz);
 };
+let pyramidAnchor;
+const publicPyramid = () => (pyramidAnchor??=resolveNativeLandmarks(WORLD).landmarks.find(item=>item.id==='pyramid'));
 export class StreetWorld {
   constructor(
     solids = accessCollisionSolids([
@@ -81,6 +85,7 @@ export class StreetWorld {
     this.cells = new Map();
     this.fractures = [];
     this.legacyBounds = legacyBounds;
+    this.pyramid=legacyBounds&&solids.some(s=>String(s.id)==='174510408')?publicPyramid():undefined;
     this.solids = solids.map((b) => ({
       ...b,
       minY: (b.minY ?? b.minHeight ?? 0)+(b.baseY??buildingGround(b)),
@@ -120,9 +125,11 @@ export class StreetWorld {
   }
   surface(x, z, below = Infinity) {
     let y = groundHeight(x,z)+0.08;
+    const stair=pyramidSouthStairHeight(this.pyramid,x,z);
+    if(stair!==undefined&&stair<=below)y=Math.max(y,stair);
     const bridge=tabakeveBridgeHeight(x,z);if(bridge!==undefined&&bridge<=below)y=Math.max(y,bridge);
     for (const b of this.nearby(x, z)) {
-      if (b.h > below) continue;
+      if (b.h > below || (stair!==undefined&&String(b.id)==='174510408')) continue;
       let support = solidAt(b, x, z);
       if (!support)
         for (const ring of [b.p, ...(b.holes || [])])
@@ -134,8 +141,10 @@ export class StreetWorld {
     }
     return y;
   }
-  clearance(p, height, radius = 0.34) {
+  clearance(p, height, radius = 0.34, allowPyramid = true) {
+    const stair=allowPyramid?pyramidSouthStairHeight(this.pyramid,p.x,p.z):undefined;
     for (const b of this.nearby(p.x, p.z)) {
+      if(String(b.id)==='174510408'&&isWalkablePyramidTread(stair,p.y,.015))continue;
       if (p.y + height <= b.minY + 0.001 || p.y >= b.h - 0.001) continue;
       if(this.broken(b,p.x,p.y+radius,p.z,radius)&&this.broken(b,p.x,p.y+height-radius,p.z,radius))continue;
       if (solidAt(b, p.x, p.z)) return false;
@@ -158,16 +167,18 @@ export class StreetWorld {
       ]) {
         const q = { x: p.x + x, z: p.z + z, y: p.y };
         const bridge=tabakeveBridgeHeight(q.x,q.z);
-        const floor=Math.max(groundHeight(q.x,q.z)+.08,bridge!==undefined&&bridge<=p.y+Math.max(step,.14)?bridge:-Infinity);
+        const stair=pyramidSouthStairHeight(this.pyramid,q.x,q.z);
+        const onPublicStair=stair!==undefined&&step>0&&isWalkablePyramidTread(stair,p.y,step);
+        const floor=Math.max(groundHeight(q.x,q.z)+.08,bridge!==undefined&&bridge<=p.y+Math.max(step,.14)?bridge:-Infinity,onPublicStair?stair:-Infinity);
         if(floor>p.y){if(floor-p.y>Math.max(step,.14)){hit=true;continue;}q.y=floor;}
         else if(step>0&&p.y-floor<.3)q.y=floor;
         if(tabakeveCurbBlocks(p,q,height)){hit=true;continue;}
-        if (!this.clearance(q, height)) {
+        if (!this.clearance(q, height,.34,step>0)) {
           const top = this.surface(q.x, q.z, p.y + step);
           if (
             top >= p.y &&
             top - p.y <= step &&
-            this.clearance({ ...q, y: top }, height)
+            this.clearance({ ...q, y: top }, height,.34,step>0)
           )
             q.y = top;
           else {
@@ -185,7 +196,7 @@ export class StreetWorld {
       const q = { x: p.x, z: p.z };
       const bridge=tabakeveBridgeHeight(p.x,p.z),onBridge=bridge!==undefined&&p.y>=bridge-.16;
       if (
-        !onBridge && collide(q, 0.34) &&
+        !onBridge && !(step>0&&isWalkablePyramidTread(pyramidSouthStairHeight(this.pyramid,p.x,p.z),p.y,.015)) && collide(q, 0.34) &&
         !this.nearby(p.x, p.z).some((b) => solidAt(b, p.x, p.z))
       ) {
         p.x = q.x;

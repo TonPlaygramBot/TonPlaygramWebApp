@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {landmarkNearDistance} from './landmarkVisibility.mjs';
 import {buildNativeModel, MATERIALS} from './nativeModels.mjs';
+import {pyramidRoofSign,PYRAMID_TPG_ICON,PYRAMID_TPG_RANGE} from './PyramidRoofSign';
 import type {NativeLandmark} from './nativeLocations.mjs';
 
 /** Synchronous, self-contained meshes: no download, decoder, credential or load
@@ -11,7 +12,8 @@ export class NativeLandmarkLayer {
   private disposed = false;
   private racing = false;
   private battery = false;
-  constructor(readonly locations: readonly NativeLandmark[]) {
+  private roofIcon?:THREE.Texture;
+  constructor(readonly locations: readonly NativeLandmark[], showPyramidBrand=false) {
     this.group.name = 'Tirana:original-landmark-recreations';
     this.group.userData.provenance = 'Original approximate meshes; not Google Earth scans';
     const materials = new Map<string, THREE.MeshStandardMaterial>();
@@ -38,13 +40,21 @@ export class NativeLandmarkLayer {
           mesh.receiveShadow = true;
           group.add(mesh);
         }
-        // The virtual mall remains a gameplay/UI destination. Its oversized
-        // rooftop advertisement is not part of the real Tirana silhouette.
         lod.addLevel(group, detail === 'near' ? 0 : landmarkNearDistance(l.id), .12);
       }
       // Tall silhouettes survive farther than small monuments. LOD updates are
       // performed by THREE.WebGLRenderer for the active game camera.
       lod.addLevel(new THREE.Group(), 2400, .08);
+      if(l.id==='pyramid'&&showPyramidBrand){
+        // Independent visibility keeps the same sign across near/far building geometry.
+        const sign=new THREE.LOD();sign.name='Pyramid rooftop icon distance';
+        const icon=new THREE.TextureLoader().load(PYRAMID_TPG_ICON,undefined,undefined,()=>{sign.visible=false;});
+        icon.colorSpace=THREE.SRGBColorSpace;
+        this.roofIcon=icon;
+        sign.addLevel(pyramidRoofSign(icon),0);
+        sign.addLevel(new THREE.Group(),PYRAMID_TPG_RANGE,.08);
+        lod.add(sign);
+      }
       this.group.add(lod);
       this.lods.push(lod);
     }
@@ -71,6 +81,7 @@ export class NativeLandmarkLayer {
     });
     geos.forEach(g => g.dispose());
     materials.forEach(m => m.dispose());
+    this.roofIcon?.dispose();
     this.group.clear();
   }
 }
