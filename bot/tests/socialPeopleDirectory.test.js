@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildPeopleDirectoryFilter, projectDirectoryPerson } from '../routes/socialPeopleDirectory.js';
+import { buildPeopleDirectoryFilter, projectDirectoryPerson, userIdentity, userIdentityFilter } from '../routes/socialPeopleDirectory.js';
 
 test('only a verified account can search; input is bounded and treated literally', () => {
   const auth = { socialVerified: true, accountId: 'verified', telegramId: 7 };
@@ -18,5 +18,10 @@ test('only a verified account can search; input is bounded and treated literally
 test('projects only display fields and one privacy-safe routing ID for Google and Telegram', () => {
   const base = { _id: 'mongo-id', firstName: 'Arta', nickname: 'ace', accountId: 'public-social-account', googleId: 'private', email: 'private', friends: ['private'], photo: 'unused' };
   assert.deepEqual(projectDirectoryPerson(base), { socialId: 'public-social-account', firstName: 'Arta', lastName: '', nickname: 'ace' });
-  assert.equal(projectDirectoryPerson({ ...base, telegramId: 9 }).socialId, '9');
+  for (const person of [base, { ...base, telegramId: 9 }]) {
+    assert.equal(projectDirectoryPerson(person).socialId, 'public-social-account');
+    assert.deepEqual(userIdentityFilter(projectDirectoryPerson(person).socialId), { $or: [{ accountId: 'public-social-account' }] });
+  }
+  assert.equal(userIdentity(base), 'public-social-account');
+  assert.equal(userIdentity({ ...base, telegramId: 9 }), 9);
 });

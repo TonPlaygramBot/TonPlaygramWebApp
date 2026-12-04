@@ -92,7 +92,7 @@ describe('Social Hub privacy and conversation controls', () => {
     expect(button('Sending…').disabled).toBe(true);
     expect(mocks.sendRequest).toHaveBeenCalledExactlyOnceWith(1, 'new-account');
     expect(dialog.textContent).not.toContain('Request sent');
-    await act(async () => send.resolve({ to: 'new-account', status: 'pending' }));
+    await act(async () => send.resolve({ _id: 'receipt-telegram', to: 949, status: 'pending' }));
     expect(button('Request sent').disabled).toBe(true);
     expect(dialog.textContent).toContain('Friend request sent to New player.');
   });
@@ -100,7 +100,7 @@ describe('Social Hub privacy and conversation controls', () => {
   it('ignores stale directory results and leaves a failed send retryable', async () => {
     const old = deferred();
     mocks.searchPeople.mockReturnValueOnce(old.promise).mockResolvedValueOnce([{ socialId: 'other-new', nickname: 'Fresh player' }]);
-    mocks.sendRequest.mockRejectedValueOnce(new Error('Network unavailable')).mockResolvedValueOnce({ status: 'pending', to: 'other-new' });
+    mocks.sendRequest.mockRejectedValueOnce(new Error('Network unavailable')).mockResolvedValueOnce({ _id: 'receipt-google', status: 'pending', to: 'other-new' });
     await render(); await click(byLabel('Find new people'));
     await type(byLabel('Player name or nickname'), 'Old'); await click(button('Search people'));
     await type(byLabel('Player name or nickname'), 'Fresh'); await click(button('Search people'));

@@ -6,7 +6,7 @@ import Post from '../models/Post.js';
 import bot from '../bot.js';
 import socialAuthenticate from '../middleware/socialAuth.js';
 import socialMessages from './socialMessages.js';
-import { buildPeopleDirectoryFilter, projectDirectoryPerson } from './socialPeopleDirectory.js';
+import { buildPeopleDirectoryFilter, projectDirectoryPerson, userIdentity, userIdentityFilter } from './socialPeopleDirectory.js';
 import { sendPushNotifications } from '../services/pushNotificationService.js';
 
 const router = Router();
@@ -50,19 +50,6 @@ async function requireRequestRecipient(req, res, identity) {
   return false;
 }
 
-function userIdentity(user) {
-  return user?.telegramId ?? user?.accountId;
-}
-
-function userIdentityFilter(identity) {
-  const value = String(identity ?? '');
-  const numeric = Number(value);
-  return { $or: [
-    { accountId: value },
-    ...(Number.isFinite(numeric) ? [{ telegramId: numeric }] : [])
-  ] };
-}
-
 function findSocialUser(identity, selection = '') {
   const query = User.findOne(userIdentityFilter(identity));
   return selection ? query.select(selection) : query;
@@ -90,7 +77,7 @@ router.post('/search', (req, res, next) => {
     if (!filter) return res.status(400).json({ error: 'Enter 2 to 80 characters to search.' });
     try {
       const people = await User.find(filter)
-        .select('telegramId accountId firstName lastName nickname -_id')
+        .select('accountId firstName lastName nickname -_id')
         .limit(20)
         .maxTimeMS(2000)
         .lean();

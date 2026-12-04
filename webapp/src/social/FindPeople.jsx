@@ -52,7 +52,11 @@ export default function FindPeople({ socialId, accountId, friends, requests, onR
     setNotice('');
     try {
       const response = await sendFriendRequest(socialId, id);
-      if (response?.status !== 'pending' || String(response?.to) !== id) throw new Error('The server did not confirm the request. Please try again.');
+      // A linked Telegram account may be stored under a numeric participant ID.
+      // Discovery only exposes the opaque account ID used in the request.
+      if (response?.status !== 'pending' || typeof response?._id !== 'string' || !response._id) {
+        throw new Error('The server did not confirm the request. Please try again.');
+      }
       setPending(current => ({ ...current, [id]: 'sent' }));
       setNotice(`Friend request sent to ${nameOf(person)}.`);
       onRequestSent?.();

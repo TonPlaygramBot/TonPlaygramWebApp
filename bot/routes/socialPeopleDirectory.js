@@ -20,9 +20,22 @@ export function buildPeopleDirectoryFilter(value, auth, friends = []) {
 
 export function projectDirectoryPerson(user) {
   return {
-    socialId: String(user.telegramId ?? user.accountId ?? ''),
+    socialId: String(user.accountId ?? ''),
     firstName: user.firstName || '',
     lastName: user.lastName || '',
     nickname: user.nickname || ''
   };
+}
+
+export function userIdentity(user) {
+  return user?.telegramId ?? user?.accountId;
+}
+
+export function userIdentityFilter(identity) {
+  const value = String(identity ?? '');
+  const numeric = Number(value);
+  return { $or: [
+    { accountId: value },
+    ...(Number.isFinite(numeric) ? [{ telegramId: numeric }] : [])
+  ] };
 }
