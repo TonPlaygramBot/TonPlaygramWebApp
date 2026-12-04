@@ -1,4 +1,5 @@
 import { Coins, ListChecks, Pickaxe } from 'lucide-react';
+import WelcomeAirdropPreview from '../components/WelcomeAirdropPreview.jsx';
 import Mining from './Mining.jsx';
 import Tasks from './Tasks.jsx';
 
@@ -10,10 +11,12 @@ export default function Earn() {
         <h1>Earn</h1>
         <p>Mine TPG and complete rewarding tasks from one organised place.</p>
         <nav className="hub-jump-links" aria-label="Earn sections">
+          <a href="#airdrop">Welcome Airdrop</a>
           <a href="#mining"><Pickaxe size={16} /> Mining</a>
           <a href="#tasks"><ListChecks size={16} /> Tasks</a>
         </nav>
       </header>
+      <WelcomeAirdropPreview />
       <section id="mining" className="hub-section">
         <div className="hub-section-title"><Pickaxe /><div><h2>Mining</h2><p>Start cycles, boost earnings and review rewards.</p></div></div>
         <Mining />
