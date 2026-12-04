@@ -2,7 +2,10 @@ import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 
 export const LITTER_BIN_URL='/assets/tirana-streets/city-realism/litter-bin-detail.glb';
-const CAPACITY=24,RADIUS2=48**2;
+export const DUMPSTER_BIN_URL='/assets/tirana-streets/city-realism/dumpster-detail.glb';
+type BinDetailOptions={url:string;name:string;capacity:number;radius:number;envelope?:readonly [number,number,number]};
+const SMALL:BinDetailOptions={url:LITTER_BIN_URL,name:'Tirana:mapped-litter-bins-detail',capacity:24,radius:48};
+export const DUMPSTER_DETAIL:BinDetailOptions={url:DUMPSTER_BIN_URL,name:'Tirana:mapped-waste-containers-detail',capacity:16,radius:42,envelope:[1.56,1.285,.99]};
 type BinPoint={x:number;z:number;y?:number;yaw?:number;scale?:number};
 export class LitterBinDetail {
  readonly group=new T.Group();
@@ -10,16 +13,38 @@ export class LitterBinDetail {
  private meshes:T.InstancedMesh[]=[];
  private source?:T.Group;
  private dummy=new T.Object3D();
- constructor(){this.group.name='Tirana:mapped-litter-bins-detail';}
+ constructor(private readonly options:BinDetailOptions=SMALL){this.group.name=options.name;}
  private async load(){
   this.state='pending';
   try{
-   const {scene}=await new GLTFLoader().loadAsync(LITTER_BIN_URL);
+   const {scene}=await new GLTFLoader().loadAsync(this.options.url);
    if(this.retired()){release(scene);return;}
    this.source=scene;scene.updateMatrixWorld(true);
+   const normalization=new T.Matrix4();
+   if(this.options.envelope){
+    const box=new T.Box3().setFromObject(scene),size=box.getSize(new T.Vector3()),center=box.getCenter(new T.Vector3());
+    if(![size.x,size.y,size.z].every(v=>Number.isFinite(v)&&v>.01))throw Error('Invalid container bounds');
+    const [w,h,d]=this.options.envelope;
+    normalization.makeScale(w/size.x,h/size.y,d/size.z)
+      .multiply(new T.Matrix4().makeTranslation(-center.x,-box.min.y,-center.z))
+      .premultiply(new T.Matrix4().makeTranslation(0,.015,0));
+   }
    scene.traverse(o=>{
     if(!(o instanceof T.Mesh))return;
-    const mesh=new T.InstancedMesh(o.geometry.clone().applyMatrix4(o.matrixWorld),o.material,CAPACITY);
+    const geometry=o.geometry.clone();
+    // Copy quantized channels to floats before baking world-space vertices:
+    // writing metre coordinates into normalized integer channels clips them.
+    for(const name of ['position','normal']){
+     const source=geometry.getAttribute(name);
+     if(!source||source.array instanceof Float32Array)continue;
+     const data=new Float32Array(source.count*3);
+     for(let i=0;i<source.count;i++){
+      data[i*3]=source.getX(i);data[i*3+1]=source.getY(i);data[i*3+2]=source.getZ(i);
+     }
+     geometry.setAttribute(name,new T.BufferAttribute(data,3));
+    }
+    geometry.applyMatrix4(normalization.clone().multiply(o.matrixWorld));
+    const mesh=new T.InstancedMesh(geometry,o.material,this.options.capacity);
     mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.meshes.push(mesh);this.group.add(mesh);
    });
@@ -29,7 +54,7 @@ export class LitterBinDetail {
  private retired(){return this.state==='disposed';}
  update<P extends BinPoint>(points:readonly P[],viewer:{x:number;z:number},battery:boolean){
   if(this.retired())return new Set<P>();
-  const close=battery?[]:points.filter(p=>(p.x-viewer.x)**2+(p.z-viewer.z)**2<RADIUS2).slice(0,CAPACITY);
+  const close=battery?[]:points.filter(p=>(p.x-viewer.x)**2+(p.z-viewer.z)**2<this.options.radius**2).slice(0,this.options.capacity);
   if(close.length&&this.state==='idle')void this.load();
   const detailed=new Set<P>(this.state==='ready'?close:[]);
   for(const mesh of this.meshes){mesh.count=detailed.size;mesh.castShadow=!battery;mesh.visible=mesh.count>0;}
