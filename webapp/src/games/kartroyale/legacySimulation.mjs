@@ -2,7 +2,7 @@ import { initializeRaceItems, shouldAIUseRaceItem, stepRaceItems } from './raceI
 import {KART_LENGTH, kartBodyWidth, kartPassingRoom} from './racingDimensions.mjs';
 import { stepDrift, stepBoostPads, stepSlipstream } from './arcadeRules.mjs';
 import {KARTS} from './vehicleCatalog.mjs';
-import {localBattleRival,rivalDefensiveSide,rivalAllowsBoost} from './localRaceRivals.mjs';
+import {localBattleRival,localTrackRival,rivalDefensiveSide,rivalAllowsBoost} from './localRaceRivals.mjs';
 import {planRacecraft,aiRecoveryPose} from './racecraft.mjs';
 import {createRaceTelemetry,recordTimingGate,stepRaceTelemetry} from './raceTelemetry.mjs';
 export {KARTS};
@@ -252,7 +252,8 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
   const look = clamp(5 + r.speed * 0.34, 6, 17);
   const p = pointAhead(track, n, look);
   const s = Math.sin(r.yaw), c = Math.cos(r.yaw);
-  const role=localBattleRival(r,options?.localBattleRivals);
+  const role=options?.localTrackRivals===true&&!options?.localBattleRivals
+    ? localTrackRival(r,track.id) : localBattleRival(r,options?.localBattleRivals);
   const tactics=planRacecraft(r,{...n,width:n.width??track.width},racers,time,rivalDefensiveSide(role,track,n,r.speed));
   const {lane,blocked}=tactics;
   const aiLane = (r.aiLane ?? n.lane) + (lane - (r.aiLane ?? n.lane)) * .055;

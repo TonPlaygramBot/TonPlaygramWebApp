@@ -1,6 +1,6 @@
 import {pointAhead} from './circuitMetrics.mjs';
 
-// Deliberately only a local Battle Career choice. These profiles do not
+// Opt-in local races only. These profiles do not
 // alter the speed envelope, item inventory, physics or racer save records.
 const roles=Object.freeze(['inside','sprinter','patient','inside','sprinter']);
 export function localBattleRival(racer,enabled){
@@ -25,4 +25,11 @@ export function rivalAllowsBoost(role,track,near,racer){
  const allowance=role==='sprinter'?.12:role==='inside'?.09:.06;
  return Math.abs(angle(half,near.yaw))<allowance&&Math.abs(angle(end,half))<allowance&&
    (role!=='patient'||racer.speed>18);
+}
+
+export function localTrackRival(racer,trackId){
+ if(!localBattleRival(racer,true)||typeof trackId!=='string'||!trackId)return undefined;
+ let hash=2166136261;
+ for(let i=0;i<trackId.length;i++)hash=Math.imul(hash^trackId.charCodeAt(i),16777619)>>>0;
+ return roles[(racer.slot-1+hash%roles.length)%roles.length];
 }

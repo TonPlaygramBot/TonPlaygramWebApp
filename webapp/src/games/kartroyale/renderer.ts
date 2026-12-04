@@ -116,6 +116,7 @@ export interface Frame {
   slipstream: number;
 }
 const LOCAL_BATTLE_RIVALS = Object.freeze({localBattleRivals:true});
+const LOCAL_TRACK_RIVALS = Object.freeze({localTrackRivals:true});
 
 export interface Result {
   nightBoulevard?: boolean;
@@ -846,7 +847,7 @@ export class KartRenderer {
     this.scenery = new TiranaScenery(track,!!this.freeDriving,this.nightBoulevard);
     this.world.add(this.scenery.group);
     this.itemEffects = new RaceItemEffects(group=>new LudoImpactVisuals(group,3));this.world.add(this.itemEffects.group);
-    this.effects = new RaceEffects(this.camera);
+    this.effects = new RaceEffects(this.camera,this.reducedMotion);
     this.world.add(this.effects.group);
     this.skidMesh = new T.InstancedMesh(
       new T.PlaneGeometry(0.16, 1).rotateX(-Math.PI / 2),
@@ -1374,7 +1375,9 @@ export class KartRenderer {
                 STEP,
                 this.time,
                 this.difficulty,
-                this.battleCareerMission ? LOCAL_BATTLE_RIVALS : undefined
+                this.battleCareerMission ? LOCAL_BATTLE_RIVALS
+                  : !this.timeTrial&&!this.captainDuel&&!this.streetSupplies&&!this.combat&&!this.actionCareer
+                    ? LOCAL_TRACK_RIVALS : undefined
               );
             if(this.nightShowdown&&!this.network&&me){
               const boost=this.nightShowdown.step(me);

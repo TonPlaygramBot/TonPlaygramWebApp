@@ -1,10 +1,21 @@
 import type {Frame,Result} from './renderer';
 import {formatTime} from './career';
 import './raceTelemetry.css';
+import {racePhaseCue, type RacePhase} from './racePhaseCue.mjs';
+
+const phaseLabels: Record<RacePhase, string> = {
+  launch:'OPENING LAP · FIND YOUR LINE',
+  middle:'LAP 2 · BUILD YOUR PACE',
+  final:'FINAL LAP · EVERY CORNER COUNTS',
+  draft:'IN THE SLIPSTREAM · SET UP A PASS',
+  pack:'WHEEL TO WHEEL',
+  defend:'RIVAL RIGHT BEHIND',
+  chase:'RIVAL WITHIN REACH',
+};
 
 export function RaceTelemetryHud({frame}:{frame:Frame|null}){
   if(!frame||frame.countdown||frame.freeRoam)return null;
-  const timing=frame.telemetry,delta=frame.splitDelta;
+  const timing=frame.telemetry,delta=frame.splitDelta,phase=racePhaseCue(frame);
   return <div className="rr-telemetry" aria-label="Race telemetry">
     <div className="rr-sector-panel">
       <div className="rr-sector-strip" aria-label={`${timing?.sectors.length||0} of 4 timing sectors complete`}>
@@ -12,7 +23,8 @@ export function RaceTelemetryHud({frame}:{frame:Frame|null}){
       </div>
       {timing?.valid===false?<strong className="rr-invalid">RECOVERY · LAP INVALID</strong>:
         delta!==undefined&&delta!==null?<strong className={delta<=0?'rr-faster':'rr-slower'}>{delta>0?'+':''}{delta.toFixed(2)}s <small>AT LAST SPLIT</small></strong>:
-        <small>{frame.timeTrial?'SET YOUR BEST LAP':frame.lap===3?'FINAL LAP':'CHASE THE PODIUM'}</small>}
+        <small>{phase?phaseLabels[phase]:frame.timeTrial?'SET YOUR BEST LAP':frame.lap===3?'FINAL LAP':'CHASE THE PODIUM'}</small>}
+      {phase&&delta!==undefined&&delta!==null&&<small>{phaseLabels[phase]}</small>}
       {frame.timeTrial&&<small>{frame.online?'Fastest valid lap wins this session':frame.personalBest?`PERSONAL BEST ${formatTime(frame.personalBest)}`:'Your first valid lap creates a ghost'}</small>}
       {!frame.online&&frame.ghostSaved===false&&<small role="status">Ghost kept for this session; device save unavailable</small>}
     </div>

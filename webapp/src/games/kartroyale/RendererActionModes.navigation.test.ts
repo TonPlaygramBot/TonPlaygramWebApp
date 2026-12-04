@@ -25,7 +25,7 @@ vi.mock('three',async()=>{
 });
 vi.mock('../tiranastreets/createWebGLRenderer',()=>({createWebGLRenderer:()=>({
  domElement:document.createElement('canvas'),shadowMap:{},capabilities:{getMaxAnisotropy:()=>8},
- info:{render:{calls:0}},setPixelRatio:vi.fn(),setSize:vi.fn(),render:vi.fn(),dispose:vi.fn()
+ getContext:()=>({isContextLost:()=>false}),info:{render:{calls:0}},setPixelRatio:vi.fn(),setSize:vi.fn(),render:vi.fn(),dispose:vi.fn()
 })}));
 vi.mock('./tiranaScenery',()=>({TiranaScenery:class {}}));
 vi.mock('./freeRoam',()=>({freeRoamWorld:()=>({
@@ -203,13 +203,13 @@ it('uses online trial rankings without writing a local ghost and finishes once',
  game.showGarage();expect(game.timeTrial).toBe(false);expect(game.authoritativeResults).toBeNull();
 });
 
-it('opts in only validated local Battle Career races and clears the policy on ordinary starts',async()=>{
+it('rotates offline race styles and preserves the validated Battle Career policy',async()=>{
  const sim=await import('./simulation.mjs');
  const tick=vi.spyOn(sim,'stepRace');
  const runOne=()=>{game.countdown=0;game.state='racing';advance(.05);};
  game.startLocal('tirana-brryli','street');
  runOne();
- expect(tick.mock.lastCall?.[5]).toBeUndefined();
+ expect(tick.mock.lastCall?.[5]).toEqual({localTrackRivals:true});
  game.startFirstBattleCareer('street');
  runOne();
  expect(tick.mock.lastCall?.[5]).toEqual({localBattleRivals:true});
@@ -217,6 +217,15 @@ it('opts in only validated local Battle Career races and clears the policy on or
  runOne();
  expect(tick.mock.lastCall?.[5]).toEqual({localBattleRivals:true});
  game.startLocal('tirana-zogu-pare','street',false,false,undefined,false,'ali-demi-01');
+ runOne();
+ expect(tick.mock.lastCall?.[5]).toEqual({localTrackRivals:true});
+ game.startNightBoulevard('street');
+ runOne();
+ expect(tick.mock.lastCall?.[5]).toEqual({localTrackRivals:true});
+ game.startLocal('tirana-brryli','street',false,true);
+ runOne();
+ expect(tick.mock.lastCall?.[5]).toBeUndefined();
+ game.startCombatRace('tirana-brryli','street');
  runOne();
  expect(tick.mock.lastCall?.[5]).toBeUndefined();
  game.startCaptainDuel('tirana-brryli','street');

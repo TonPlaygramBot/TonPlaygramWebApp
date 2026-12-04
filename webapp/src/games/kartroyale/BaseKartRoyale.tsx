@@ -1132,7 +1132,7 @@ export default function KartRoyale({
               {mode==='ai'&&selectedFormat==='race'&&<button className="kr-secondary kr-captain-launch"
                 disabled={!loaded||!!error||!!room||!!session||busy} onClick={()=>start(false,undefined,true)}>
                 <Flag size={18} aria-hidden="true"/><span><b>LANA · NIGHT RACE</b>
-                <small>VS AI · No entry fee, credits or records</small></span><ArrowRight size={17} aria-hidden="true"/>
+                <small>5 rivals, 3 driving styles · No fees or records</small></span><ArrowRight size={17} aria-hidden="true"/>
               </button>}
               {mode==='ai'&&selectedFormat==='race'&&firstMission&&TRACKS.some(t=>t.id===FIRST_BATTLE_COURSE_ID)&&
                 <button className="kr-secondary kr-captain-launch kr-battle-launch"
@@ -1224,7 +1224,7 @@ export default function KartRoyale({
               {TRACKS.find((t) => t.id === normalizeTrack(result.trackId))?.name} ·{' '}
               {formatTime(finishedMe?.finishTime || result.elapsed)}
             </p>
-            {result.nightBoulevard&&<p className="kr-notice">Local practice against AI. No credits or records saved.</p>}
+            {result.nightBoulevard&&<p className="kr-notice">Watch for rivals taking the inside or saving boost for the straight. No credits or records saved.</p>}
             {duelResult&&<p className="kr-notice">Solo practice against {CAPTAIN_NAME}. No credits, stakes or career record.</p>}
             {battleEvent&&<p className="kr-notice" role="status">
               {driftEvent&&`Drift points: ${result.battleDriftPoints??0}/${driftTarget}. `}{battleXp>0?`+${battleXp} Battle XP saved on this device.`:!saved?'Battle XP could not be saved.':currentBattleComplete?'Already completed. Replays do not award extra XP.':driftEvent?`Finish all 3 laps and earn ${driftTarget} drift points at Brryli.`:'Finish in the top three at Brryli to earn Battle XP.'}

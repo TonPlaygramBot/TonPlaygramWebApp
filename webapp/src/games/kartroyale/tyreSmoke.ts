@@ -1,5 +1,6 @@
 import * as T from 'three';
 import type { Racer } from './simulation.mjs';
+import {landingPuffCount,landingPuffPose} from './landingTyreVfx.mjs';
 const COUNT = 192;
 /** One GPU draw, bounded storage, no meshes or textures allocated per frame. */
 export class TyreSmoke {
@@ -11,6 +12,8 @@ export class TyreSmoke {
   private exhaust = new Float32Array(COUNT);
   private cursor = 0;
   private clock = 0;
+  private airborne = new Set<string>();
+  private landing = new Uint8Array(COUNT);
   private credits = new Map<string, number>();
   private geometry = new T.BufferGeometry();
   private material = new T.ShaderMaterial({
@@ -27,7 +30,7 @@ export class TyreSmoke {
       gl_FragColor=vec4(mix(vec3(.72,.74,.75),vec3(.46,.57,.64),e),a*edge*edge*wisps);}`
   });
   readonly mesh: T.Points;
-  constructor() {
+  constructor(private reducedMotion = false) {
     this.geometry.setAttribute('exhaust', new T.BufferAttribute(this.exhaust, 1).setUsage(T.DynamicDrawUsage));
     this.geometry.setAttribute(
       'position',
@@ -51,7 +54,19 @@ export class TyreSmoke {
     const present = new Set(racers.map((r) => r.id));
     for (const id of this.credits.keys())
       if (!present.has(id)) this.credits.delete(id);
+    for (const id of this.airborne)
+      if (!present.has(id)) this.airborne.delete(id);
     for (const r of racers) {
+      const count = landingPuffCount(this.airborne.has(r.id), r, this.reducedMotion);
+      if (r.airborne === true) this.airborne.add(r.id);
+      else this.airborne.delete(r.id);
+      for (let j = 0; j < count; j++) {
+        const i = this.cursor++ % COUNT, k = i * 3;
+        const [x,y,z,vx,vy,vz] = landingPuffPose(r,j);
+        this.positions[k]=x; this.positions[k+1]=y; this.positions[k+2]=z;
+        this.velocity[k]=vx; this.velocity[k+1]=vy; this.velocity[k+2]=vz;
+        this.exhaust[i]=0; this.landing[i]=1; this.age[i]=0;
+      }
       const boosting = r.speed > 3 && !r.braking && (r.boosting === true ||
         (r.throttle > .1 && (r.turbo > 0 || r.input?.boost && r.boost > 1)));
       const smoking =
@@ -74,6 +89,7 @@ export class TyreSmoke {
         const electric = ['photon', 'vortex', 'aegis'].includes(r.kartId);
         const exhaust = boosting && !r.drifting && !electric;
         this.exhaust[i] = Number(exhaust);
+        this.landing[i] = 0;
         this.positions[k] = r.x + c * (exhaust ? .36 : side * .80) - s * (exhaust ? 1.28 : .78);
         this.positions[k + 1] = (r.groundY||0)+(r.jumpHeight||0)+(exhaust ? .53 : .15) + (r.suspension?.height || 0);
         this.positions[k + 2] = r.z - s * (exhaust ? .36 : side * .80) - c * (exhaust ? 1.28 : .78);
@@ -88,9 +104,9 @@ export class TyreSmoke {
       this.age[i] += dt;
       const age = this.age[i],
         k = i * 3;
-      this.alpha[i] =
-        age < 1.35 ? Math.min(1, age * 12) * (1 - age / 1.35) * .48 : 0;
-      this.size[i] = 0.22 + Math.min(age, 1.35) * 0.75;
+      const isLanding=this.landing[i]===1, life=isLanding ? .48 : 1.35;
+      this.alpha[i] = age < life ? Math.min(1, age * (isLanding ? 24 : 12)) * (1 - age / life) * (isLanding ? .60 : .48) : 0;
+      this.size[i] = isLanding ? .18 + Math.min(age,life)*1.1 : .22 + Math.min(age,life)*.75;
       if (this.alpha[i] > 0)
         for (let j = 0; j < 3; j++)
           this.positions[k + j] += this.velocity[k + j] * dt;
@@ -103,6 +119,7 @@ export class TyreSmoke {
     this.alpha.fill(0);
     this.geometry.attributes.opacity.needsUpdate = true;
     this.credits.clear();
+    this.airborne.clear();
   }
   dispose() {
     this.mesh.removeFromParent();
