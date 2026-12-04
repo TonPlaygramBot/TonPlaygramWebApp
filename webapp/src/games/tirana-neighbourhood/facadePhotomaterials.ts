@@ -44,7 +44,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   const atlasReady = {value: 0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-bays-v6';
+  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-bays-v7';
   material.onBeforeCompile = (shader, renderer) => {
     oldCompile.call(material, shader, renderer);
     shader.uniforms.cityFacadeAtlas = atlas;
@@ -80,15 +80,27 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
           vec2 aperture = 1. - smoothstep(vCityWindowSize-edgeAA,vCityWindowSize+edgeAA,d);
           float detail = 1. - smoothstep(.08,.32,max(aa.x,aa.y));
           float coverage = aperture.x * aperture.y * detail;
-          // A shallow perimeter reveal keeps fallback bays legible without
-          // another texture read; disappear before aliasing at distance.
-          vec2 halfFrame = vCityWindowSize + min(vCityWindowSize * .18, vec2(.025));
-          vec2 surround = 1. - smoothstep(halfFrame-edgeAA,halfFrame+edgeAA,d);
-          float reveal = max(0.,surround.x * surround.y * detail - coverage);
-          diffuseColor.rgb *= 1. - .24 * reveal;
-          float topGlint = .84 + .16*smoothstep(.44,.67,cell.y);
-          vec3 glazing = diffuseColor.rgb*vec3(.30,.41,.48)*topGlint + vec3(.022,.038,.050);
-          diffuseColor.rgb = mix(diffuseColor.rgb, glazing, coverage*.82);
+          // Original, metric facade art. At distance the bay collapses into
+          // a single aperture; sill, jambs and reflections fade before they shimmer.
+          float closeDetail = 1. - smoothstep(.027,.115,max(aa.x,aa.y));
+          vec2 frameWidth = min(vCityWindowSize * vec2(.16,.12), vec2(.024,.023));
+          vec2 revealSize = vCityWindowSize + frameWidth;
+          vec2 surround = 1. - smoothstep(revealSize-edgeAA,revealSize+edgeAA,d);
+          float reveal = max(0.,surround.x*surround.y*detail-coverage);
+          diffuseColor.rgb *= 1. - reveal*mix(.24,.37,closeDetail);
+          vec2 insideSize = vCityWindowSize - frameWidth;
+          vec2 insideGlass = 1. - smoothstep(insideSize-edgeAA,insideSize+edgeAA,d);
+          float frame = max(0.,coverage - insideGlass.x*insideGlass.y*detail)*closeDetail;
+          float relativeY = clamp((cell.y-.5)/max(.001,vCityWindowSize.y)*.5+.5,0.,1.);
+          // Subtle daylight gradient, no emissive glass or baked image of a place.
+          vec3 reflection = mix(vec3(.011,.018,.022),vec3(.047,.068,.083),smoothstep(.30,.94,relativeY));
+          vec3 legacyGlass = diffuseColor.rgb*vec3(.30,.41,.48)*(.84+.16*smoothstep(.44,.67,cell.y)) + vec3(.022,.038,.050);
+          vec3 nearGlass = diffuseColor.rgb*vec3(.21,.29,.34)+reflection;
+          diffuseColor.rgb = mix(diffuseColor.rgb,mix(legacyGlass,nearGlass,closeDetail),coverage*.88);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.19,.18,.16),frame*.57);
+          float sillY = .5-vCityWindowSize.y;
+          float sill = 1.-smoothstep(edgeAA.y,edgeAA.y+.018,abs(cell.y-sillY+.021));
+          diffuseColor.rgb *= 1. + .11*closeDetail*sill*surround.x;
         }
       `);
   };
