@@ -1,3 +1,4 @@
+import {PYRAMID_SOUTH_STAIR,pyramidStairTread} from './pyramidPublicStair.mjs';
 import {skanderbeg} from './skanderbegModel.mjs';
 /** Original game meshes, not Google/Sketchfab extracts. All lengths are metres.
  * Tessellation is dependency-free so the exact runtime vertices can be tested
@@ -185,6 +186,22 @@ function pyramid(b,detail){
     if(side===2){
       const slope=(x,y,z)=>turn([x,y,z],yaw);
       b.quad('pale',slope(-1.9,.30,29.2),slope(1.9,.30,29.2),slope(1.9,18.30,7.1),slope(-1.9,18.30,7.1));
+      continue;
+    }
+    if(side===0){
+      // Near the player emit two exposed faces per tread. The concrete shell
+      // already closes the hidden bottom; the distant silhouette can use one slope.
+      const {halfWidth,steps,foot,landing,low,high}=PYRAMID_SOUTH_STAIR;
+      if(!detail)b.quad('pale',[-halfWidth,high,landing],[-halfWidth,low,foot],
+        [halfWidth,low,foot],[halfWidth,high,landing]);
+      else for(let i=0;i<steps;i++){
+        const tread=pyramidStairTread(i),near=tread.z+tread.run/2,far=tread.z-tread.run/2;
+        const lower=i?pyramidStairTread(i-1).y:0;
+        b.quad('pale',[-halfWidth,tread.y,far],[-halfWidth,tread.y,near],
+          [halfWidth,tread.y,near],[halfWidth,tread.y,far]);
+        b.quad('pale',[halfWidth,lower,near],[halfWidth,tread.y,near],
+          [-halfWidth,tread.y,near],[-halfWidth,lower,near]);
+      }
       continue;
     }
     const steps=detail?46:12;

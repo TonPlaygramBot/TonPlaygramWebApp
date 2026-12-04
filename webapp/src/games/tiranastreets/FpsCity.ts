@@ -42,7 +42,7 @@ export const CITY_DETAIL_VISIBILITY = {
  * Tirana WORLD metres; the FPS adapter translates this group exactly once. */
 export class FpsCity {
   readonly group = new T.Group();
-  readonly landmarks = new NativeLandmarkLayer(resolveNativeLandmarks(WORLD).landmarks);
+  readonly landmarks: NativeLandmarkLayer;
   readonly skanderbegBuilding: SkanderbegBuildingLayer;
   readonly referenceFacades = new ReferenceFacades();
   readonly agedHousing: AgedHousingLayer;
@@ -78,6 +78,7 @@ export class FpsCity {
   readonly ready: Promise<void>;
 
   constructor(private loadAssets = true, private raceClearance?: (x:number,z:number,pad:number)=>boolean) {
+    this.landmarks = new NativeLandmarkLayer(resolveNativeLandmarks(WORLD).landmarks,loadAssets);
     this.skanderbegBuilding = new SkanderbegBuildingLayer(loadAssets);
     this.agedHousing = new AgedHousingLayer(undefined, loadAssets);
     this.urbanRoads=new UrbanRoadCells(loadAssets);this.group.add(this.urbanRoads.group);

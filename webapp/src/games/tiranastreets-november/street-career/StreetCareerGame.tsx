@@ -1,3 +1,6 @@
+import {canEnterPyramidHall} from '../../tirana-landmarks/pyramidPublicStair.mjs';
+import {resolveNativeLandmarks} from '../../tirana-landmarks/nativeLocations.mjs';
+import {WORLD} from '../shared/world.mjs';
 import {armorCapacity} from '../shared/equipment.mjs';
 import {streetOpticalView} from './streetOpticalView.mjs';
 import {operationTarget} from './operationRoute.mjs';
@@ -13,7 +16,7 @@ import {OpticalSight} from '../OpticalSight';
 import {touchAction} from '../touchActions';
 import {captureCityPointer} from '../captureCityPointer';
 import {
-  useEffect,
+  lazy, Suspense, useEffect,
   useRef,
   useState,
   type PointerEvent as PE,
@@ -46,6 +49,9 @@ const previewCourierStops = MISSIONS.find(m=>m.id==='first-shift')?.stops ?? [];
 const returnStops = previewCourierStops.slice(1,3);
 const friendStop = previewCourierStops[0] ?? null;
 const phoneStop = returnStops[0] ?? null;
+const PyramidMall=lazy(()=>import('../../tirana-mall/PyramidGamingMall').then(m=>({default:m.PyramidGamingMall})));
+const publicPyramid=()=>resolveNativeLandmarks(WORLD).landmarks.find(l=>l.id==='pyramid');
+let hallAnchor:ReturnType<typeof publicPyramid>;
 import '../city.css';
 import './street-career.css';
 const storage = () => {
@@ -64,6 +70,14 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
   const root = useRef<HTMLDivElement>(null),
     runtime = useRef<StreetCareerRuntime>(),
     modal = useRef<HTMLDialogElement>(null);
+  const mallDialog=useRef<HTMLDialogElement>(null);
+  const [showPyramidMall,setShowPyramidMall]=useState(false);
+  useEffect(()=>{
+    const d=mallDialog.current;
+    if(!showPyramidMall||!d)return;
+    d.showModal();
+    return ()=>d.close();
+  },[showPyramidMall]);
   const [view, setView] = useState<StreetView | null>(null),
     [panel, setPanel] = useState<Panel>(null),
     [error, setError] = useState(''),
@@ -116,6 +130,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     setError('');
     setView(null);
     setPanel(null);
+    setShowPyramidMall(false);
     setLoading('Loading Tirana');
     let g: StreetCareerRuntime | undefined,
       cancelled = false;
@@ -240,6 +255,9 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     riding = !!runtime.current?.simulation.lanaSki?.current,
     mission = campaign.chapters.find((m) => m.id === view?.state.missionId),
     target = operationTarget(mission, runtime.current?.simulation.job.director, view?.state.objectiveRemaining ?? mission?.enemies ?? 0) || mission?.stops[p?.index || 0];
+  const hallAvailable=!!view?.ready&&!view.paused&&!panel&&!failure&&!mission&&!storyPreview&&!riding&&
+    canEnterPyramidHall(hallAnchor??=publicPyramid(),p,view.body);
+  const leavePyramidHall=()=>{setShowPyramidMall(false);if(!panel)resume();};
   const sight = streetOpticalView(p,view?.body,runtime.current?.simulation.access,driving||flying||riding);
   const objective = view && firstShiftPrompt({
     missionId: mission?.id,
@@ -372,6 +390,9 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
               CAMERA · {(flying?runtime.current?.simulation.flight.view||'pilot':driving?view.settings.drivingView:view.settings.walkingView).toUpperCase()}
             </button>}
           </nav>
+          {hallAvailable&&<button className="tsc-pyramid-enter" onClick={()=>{
+            runtime.current?.pause();reset();setShowPyramidMall(true);
+          }}>HYR NË PIRAMIDË</button>}
           {flying&&aircraft&&runtime.current&&<FlightInstruments aircraft={aircraft} lock={runtime.current.simulation.flight.lock}/>}
           {driving && <RadioControls radio={view.radio} onAction={action=>runtime.current?.radioAction(action)}
             onVolume={value=>runtime.current?.setRadioVolume(value)}/>}
@@ -772,6 +793,11 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           <button onClick={onExit}>RETURN TO LOBBY</button>
         </dialog>
       )}
+      {showPyramidMall&&<dialog ref={mallDialog} className="tsc-pyramid-dialog" aria-label="Brenda Piramidës" onCancel={e=>{e.preventDefault();leavePyramidHall();}}>
+        <Suspense fallback={<button onClick={leavePyramidHall}>KTHEHU NË QYTET</button>}>
+          <PyramidMall onClose={leavePyramidHall} onLaunch={route=>{if(route.startsWith('/')&&!route.startsWith('//'))window.location.assign(route);}}/>
+        </Suspense>
+      </dialog>}
     </main>
   );
 }
