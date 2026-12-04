@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {civilianBuildingType} from './wallWindows.mjs';
 
+export const CITY_FACADE_RESPONSE = '/assets/tirana-streets/environment/civilian-facade-response-v1.webp';
 export const CITY_FACADE_ATLAS = '/assets/tirana-streets/environment/civilian-wall-atlas-v1.webp';
 // Location-constrained architectural treatment; shares the existing plaster atlas slot.
 export const CITY_FACADE_HILLSIDE_PLASTER = 7;
@@ -37,25 +38,51 @@ export function cityBuildingFacadeClass(building:{id?:string|number;tags?:Tags})
 
 /** The window fallback is immediate and independent of texture availability.
  * When loaded, the existing licensed atlas adds surface detail to the same draw. */
+const defaultTextureLoader = (url:string) => new T.TextureLoader().loadAsync(url);
 export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
-  load: (url: string) => Promise<T.Texture> = url => new T.TextureLoader().loadAsync(url), loadTextures = true) {
+  load?: (url: string) => Promise<T.Texture>, loadTextures = true,
+  loadResponse: ((url: string) => Promise<T.Texture>) | undefined = load ? undefined : defaultTextureLoader) {
+  const loadPhotograph=load ?? defaultTextureLoader;
   let dead = false;
   const atlas = {value: null as T.Texture | null};
   const atlasReady = {value: 0};
+  const responseAtlas = {value: null as T.Texture | null};
+  const responseReady = {value: 0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-bays-v6';
+  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v2';
   material.onBeforeCompile = (shader, renderer) => {
     oldCompile.call(material, shader, renderer);
     shader.uniforms.cityFacadeAtlas = atlas;
     shader.uniforms.cityFacadeAtlasReady = atlasReady;
+    shader.uniforms.cityFacadeResponse = responseAtlas;
+    shader.uniforms.cityFacadeResponseReady = responseReady;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float cityFacadeClass;\nattribute vec4 cityWindow;\nvarying vec3 vCityFacade;\nvarying vec3 vCityWindow;\nvarying vec2 vCityWindowSize;')
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvCityFacade = vec3(uv, cityFacadeClass);\nvCityWindow = cityWindow.xyz * vec3(24.,128.,128.) - vec3(0.,2.,0.);\nfloat baySize = floor(cityWindow.w * 65535. + .5);\nvCityWindowSize = vec2(floor(baySize / 256.), mod(baySize, 256.)) / 510.;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D cityFacadeAtlas;\nuniform float cityFacadeAtlasReady;\nvarying vec3 vCityFacade;\nvarying vec3 vCityWindow;\nvarying vec2 vCityWindowSize;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D cityFacadeAtlas;\nuniform float cityFacadeAtlasReady;\nuniform sampler2D cityFacadeResponse;\nuniform float cityFacadeResponseReady;\nvarying vec3 vCityFacade;\nvarying vec3 vCityWindow;\nvarying vec2 vCityWindowSize;')
       .replace('#include <map_fragment>', `
         #include <map_fragment>
+        // Physical microdetail is independent of the photographic tint atlas.
+        // Exclude protected/unclassified surfaces and brick (different source).
+        float responseWeight = vCityFacade.z > 1.5
+          ? cityFacadeResponseReady * (1.0 - smoothstep(30.0, 130.0, length(vViewPosition)))
+          : 0.0;
+        float concreteResponse = (vCityFacade.z > 2.5 && vCityFacade.z < 3.5) ||
+          (vCityFacade.z > 4.5 && vCityFacade.z < 5.5) ? 1.0 : 0.0;
+        vec2 detailUv = vCityFacade.xy * mix(2.08, 1.55, concreteResponse);
+        vec3 responseTexel = vec3(.5,.5,.86);
+        vec2 detailMirror = mod(detailUv, 2.0);
+        vec2 detailFlip = vec2(1.0) - 2.0 * step(vec2(1.0), detailMirror);
+        vec2 scaleAtlas = 239.0 / vec2(512.0,256.0) * detailFlip;
+        vec2 atlasDx = dFdx(detailUv)*scaleAtlas, atlasDy = dFdy(detailUv)*scaleAtlas;
+        if (responseWeight > 0.0) {
+          vec2 mirroredTile = 1.0 - abs(detailMirror - 1.0);
+          vec2 uvAtlas = vec2(.5 * concreteResponse, 0.0) +
+            (vec2(8.5) + mirroredTile * 239.0) / vec2(512.0,256.0);
+          responseTexel = textureGrad(cityFacadeResponse, uvAtlas, atlasDx, atlasDy).rgb;
+        }
         if (vCityFacade.z > 0.5 && cityFacadeAtlasReady > 0.5) {
           float c = vCityFacade.z;
           vec2 slot = c < 1.5 ? vec2(0.,1.) : c < 2.5 || c > 5.5 ? vec2(1.,1.) :
@@ -80,20 +107,50 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
           vec2 aperture = 1. - smoothstep(vCityWindowSize-edgeAA,vCityWindowSize+edgeAA,d);
           float detail = 1. - smoothstep(.08,.32,max(aa.x,aa.y));
           float coverage = aperture.x * aperture.y * detail;
-          // A shallow perimeter reveal keeps fallback bays legible without
-          // another texture read; disappear before aliasing at distance.
-          vec2 halfFrame = vCityWindowSize + min(vCityWindowSize * .18, vec2(.025));
-          vec2 surround = 1. - smoothstep(halfFrame-edgeAA,halfFrame+edgeAA,d);
-          float reveal = max(0.,surround.x * surround.y * detail - coverage);
-          diffuseColor.rgb *= 1. - .24 * reveal;
-          float topGlint = .84 + .16*smoothstep(.44,.67,cell.y);
-          vec3 glazing = diffuseColor.rgb*vec3(.30,.41,.48)*topGlint + vec3(.022,.038,.050);
-          diffuseColor.rgb = mix(diffuseColor.rgb, glazing, coverage*.82);
+          responseWeight *= 1.0-coverage;
+          // Original, metric facade art. At distance the bay collapses into
+          // a single aperture; sill, jambs and reflections fade before they shimmer.
+          float closeDetail = (1. - smoothstep(.027,.115,max(aa.x,aa.y))) * (1.0 - smoothstep(30.0,130.0,length(vViewPosition)));
+          vec2 frameWidth = min(vCityWindowSize * vec2(.16,.12), vec2(.024,.023));
+          vec2 revealSize = vCityWindowSize + frameWidth;
+          vec2 surround = 1. - smoothstep(revealSize-edgeAA,revealSize+edgeAA,d);
+          float reveal = max(0.,surround.x*surround.y*detail-coverage);
+          diffuseColor.rgb *= 1. - reveal*mix(.24,.37,closeDetail);
+          vec2 insideSize = vCityWindowSize - frameWidth;
+          vec2 insideGlass = 1. - smoothstep(insideSize-edgeAA,insideSize+edgeAA,d);
+          float frame = max(0.,coverage - insideGlass.x*insideGlass.y*detail)*closeDetail;
+          float relativeY = clamp((cell.y-.5)/max(.001,vCityWindowSize.y)*.5+.5,0.,1.);
+          // Subtle daylight gradient, no emissive glass or baked image of a place.
+          vec3 reflection = mix(vec3(.011,.018,.022),vec3(.047,.068,.083),smoothstep(.30,.94,relativeY));
+          vec3 legacyGlass = diffuseColor.rgb*vec3(.30,.41,.48)*(.84+.16*smoothstep(.44,.67,cell.y)) + vec3(.022,.038,.050);
+          vec3 nearGlass = diffuseColor.rgb*vec3(.21,.29,.34)+reflection;
+          diffuseColor.rgb = mix(diffuseColor.rgb,mix(legacyGlass,nearGlass,closeDetail),coverage*(.82+.06*closeDetail));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.19,.18,.16),frame*.57);
+          float sillY = .5-vCityWindowSize.y;
+          float sill = 1.-smoothstep(edgeAA.y,edgeAA.y+.018,abs(cell.y-sillY+.021));
+          diffuseColor.rgb *= 1. + .11*closeDetail*sill*surround.x;
+        }
+      `)
+      .replace('#include <roughnessmap_fragment>', `
+        #include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, clamp(responseTexel.b, .59, 1.0), responseWeight * .45);
+      `)
+      .replace('#include <normal_fragment_maps>', `
+        #include <normal_fragment_maps>
+        vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition);
+        vec2 uvDx = dFdx(detailUv), uvDy = dFdy(detailUv);
+        if (responseWeight > 0.0) {
+          vec3 q1Perp = cross(q1, normal), q0Perp = cross(normal, q0);
+          vec3 u = q1Perp * uvDx.x + q0Perp * uvDy.x;
+          vec3 v = q1Perp * uvDx.y + q0Perp * uvDy.y;
+          float basis = max(dot(u,u), dot(v,v));
+          vec2 tilt = (responseTexel.rg * 2.0 - 1.0) * detailFlip * responseWeight * .44;
+          if (basis > 0.000000001) normal = normalize(normal + (u * tilt.x + v * tilt.y) * inversesqrt(basis));
         }
       `);
   };
   material.needsUpdate = true;
-  const ready = loadTextures ? load(CITY_FACADE_ATLAS).then(texture => {
+  const ready = loadTextures ? loadPhotograph(CITY_FACADE_ATLAS).then(texture => {
     if (dead) { texture.dispose(); return false; }
     atlas.value = texture;
     texture.colorSpace = T.SRGBColorSpace;
@@ -103,12 +160,24 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
     atlasReady.value = 1;
     return true;
   }, () => false) : Promise.resolve(false);
-  return { ready, dispose() {
+  // Existing callers that inject a test loader can test both textures via an
+  // explicit fourth argument; they do not implicitly get an extra pending job.
+  const readyResponse = loadTextures && loadResponse ? loadResponse(CITY_FACADE_RESPONSE).then(texture => {
+    if (dead) { texture.dispose(); return false; }
+    texture.colorSpace = T.NoColorSpace;
+    texture.minFilter = T.LinearMipmapLinearFilter; texture.magFilter = T.LinearFilter;
+    texture.anisotropy = 2;
+    responseAtlas.value = texture;
+    responseReady.value = 1;
+    return true;
+  }, () => false) : Promise.resolve(false);
+  return { ready, readyResponse, dispose() {
     if (dead) return;
     dead = true;
     material.onBeforeCompile = oldCompile;
     material.customProgramCacheKey = oldKey;
     material.needsUpdate = true;
     atlas.value?.dispose(); atlas.value = null; atlasReady.value = 0;
+    responseAtlas.value?.dispose(); responseAtlas.value = null; responseReady.value = 0;
   }};
 }

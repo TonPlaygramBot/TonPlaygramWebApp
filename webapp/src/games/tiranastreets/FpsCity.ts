@@ -90,7 +90,7 @@ export class FpsCity {
     const facadeExcluded=new Set([...resolveNativeLandmarks(WORLD).landmarks.map(l=>String(l.buildingId)),...ROCK_REPLACEMENT_IDS,...Object.keys(REFERENCE_BUILDINGS),...LANDMARK_REPLACED_IDS,...FUEL_CANOPY_IDS,...AGED_HOUSING_IDS]);
     this.realisticFacades=new RealisticFacadeLayer(WORLD,facadeExcluded,loadAssets,this.raceClearance);
     this.group.add(this.realisticFacades.group);
-    this.surfaces(loadAssets);
+    this.surfaces();
     this.buildings();
     this.square();
     this.flush();
@@ -162,14 +162,12 @@ export class FpsCity {
     }
     this.batches.clear();
   }
-  private surfaces(loadAssets: boolean) {
+  private surfaces() {
     const areaMaterial=this.surfaceMaterials.create('concrete_pavement');
     const parkMaterial=this.surfaceMaterials.create('grass_path_2',0xb2bc9e,true);
     for (const p of WORLD.areas) for(const rings of cutChannels(p)) this.mesh(surfaceGeometry(rings,.045),areaMaterial);
     for (const p of WORLD.parks) for(const rings of cutChannels(p)) this.mesh(surfaceGeometry(rings,.05),parkMaterial);
-    const asphalt = this.material(0x999999), paving = this.material(0xffffff), paint = this.material(0xe5e2d4);
-    this.surfaceMaterials.apply(paving,'concrete_pavement');asphalt.userData.environmentSurface=true;
-    const roads: T.BufferGeometry[] = [], walks: T.BufferGeometry[] = [], shoulders: T.BufferGeometry[] = [], markings: T.BufferGeometry[] = [];
+    const paint = this.material(0xe5e2d4), markings: T.BufferGeometry[] = [];
     for (const r of WORLD.roads) {
       if(r.neighbourhood || r.tunnel)continue;
       const dx = r.b[0] - r.a[0], dz = r.b[1] - r.a[1], length = Math.hypot(dx, dz);
@@ -185,17 +183,7 @@ export class FpsCity {
       }
     }
     this.group.add(this.fallbackPavements);
-    this.merge(shoulders, paving, this.fallbackPavements);
-    this.merge(roads, asphalt); this.merge(walks, paving); this.merge(markings, paint);
-    if (loadAssets) for (const [file, key] of [['asphalt-diff.jpg', 'map'], ['asphalt-nor_gl.jpg', 'normalMap'], ['asphalt-rough.jpg', 'roughnessMap']] as const) {
-      new T.TextureLoader().load(BASE + file, t => {
-        if (this.disposed) { t.dispose(); return; }
-        t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 4;
-        if (key === 'map') t.colorSpace = T.SRGBColorSpace;
-        asphalt[key] = t; asphalt.normalScale.set(.3, .3); asphalt.needsUpdate = true;
-        this.textures.add(t);
-      }, undefined, () => { this.group.userData.assetErrors.push(file); });
-    }
+    this.merge(markings, paint);
     // Small ornamental pools remain at their original datum. Landscape owns all waterways.
     for(const water of WORLD.water) if(Array.isArray(water)) this.mesh(this.polygon(water,0,.075),this.material(0x557a70));
 
