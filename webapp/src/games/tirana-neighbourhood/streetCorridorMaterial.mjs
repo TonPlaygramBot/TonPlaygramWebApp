@@ -2,6 +2,8 @@
 // not surveyed material claims. See docs/tirana-corridor-appearance.md.
 import {kodraRoadFinish,KODRA_COMPACTED} from './kodraPriftit.mjs';
 import {isKalajaPromenade,KALAJA_PAVING_ID} from './kalajaPromenade.mjs';
+import {nwCorridorGroundMaterialId} from './nwCorridorGroundMaterial.mjs';
+import {southWestRoadFinish} from './southWestRoadFinish.mjs';
 const keys=new Map([
  ['bulevardi deshmoret e kombit',1],
  ['bulevardi bajram curri',2],['bulevardi gjergj fishta',2],
@@ -33,7 +35,7 @@ export function corridorMaterialId(name){
 }
 
 /** Select source-confirmed surface subtypes without changing road geometry. */
-export function corridorRoadMaterialId(road,sidewalk=false){
+export function baseCorridorRoadMaterialId(road,sidewalk=false){
  if(isKalajaPromenade(road))return KALAJA_PAVING_ID;
  const kodra=kodraRoadFinish(road);
  if(kodra)return kodra;
@@ -54,4 +56,16 @@ export function corridorRoadMaterialId(road,sidewalk=false){
  // The named Brryli approaches remain an asphalt treatment, not another deck.
  if(family===11&&road.bridge)return 13;
  return family;
+}
+
+/** Preserve the authored selectors as authority; source-tagged western art
+ * fills empty ground-carriageway slots only, with no surface physics changes. */
+export function corridorRoadMaterialId(road,sidewalk=false){
+ const existing=baseCorridorRoadMaterialId(road,sidewalk);
+ if(existing||sidewalk)return existing;
+ const flagged=v=>v!=null&&![false,0,'0','no',''].includes(v);
+ if(['bridge','tunnel','layer','covered','ford','walk','cycle'].some(k=>flagged(road?.[k])||flagged(road?.tags?.[k])))return 0;
+ if([road?.access,road?.tags?.access,road?.motorVehicle,road?.tags?.motor_vehicle]
+  .some(v=>v!=null&&!['yes','designated','permissive'].includes(v)))return 0;
+ return nwCorridorGroundMaterialId(road)||southWestRoadFinish(road);
 }
