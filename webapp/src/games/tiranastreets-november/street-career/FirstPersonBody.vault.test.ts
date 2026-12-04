@@ -1,0 +1,30 @@
+import {readFile} from 'node:fs/promises';
+import {expect,test} from 'vitest';
+import * as T from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {FirstPersonBody} from './FirstPersonBody';
+import {resolveTuriBodyRig} from './turiBodyRig.mjs';
+import {createBody} from './playerCore.mjs';
+import type {Actor} from '../cityBaseRenderer';
+import type {Player} from '../shared/engine.mjs';
+
+test.each([false,true])('original Turi plays the animated vault and releases pose, firstPerson=%s',async firstPerson=>{
+  globalThis.self??=globalThis;
+  globalThis.createImageBitmap??=async()=>({width:1,height:1,close(){}} as ImageBitmap);
+  const b=await readFile(new URL('../../../../public/assets/tirana-streets/players/turi.glb',import.meta.url));
+  const {scene:group,animations}=await new GLTFLoader().parseAsync(b.buffer.slice(b.byteOffset,b.byteOffset+b.length),'');
+  const mixer=new T.AnimationMixer(group);
+  const clips=Object.fromEntries(animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
+  const actor={group,model:'local-player',mixer,clips,idle:clips.Idle,walk:clips.Walk,run:clips.Run} as Actor;
+  const player={x:0,z:0,speed:0,health:100,weapon:'',nextShot:0} as Player;
+  const body=createBody(), rig=new FirstPersonBody(new T.Scene());
+  const right=resolveTuriBodyRig(group)!.get('righthand')!;
+  body.interaction='interacting';body.action={kind:'vault',start:10,duration:.5};
+  rig.update(actor,player,body,10.25,0,undefined,firstPerson);
+  const pose=right.getWorldPosition(new T.Vector3());
+  body.interaction='free';body.action=null;
+  rig.update(actor,player,body,10.5,0,undefined,firstPerson);
+  expect(pose.distanceTo(right.getWorldPosition(new T.Vector3()))).toBeGreaterThan(.1);
+  expect(player).toEqual({x:0,z:0,speed:0,health:100,weapon:'',nextShot:0});
+  rig.dispose();
+});
