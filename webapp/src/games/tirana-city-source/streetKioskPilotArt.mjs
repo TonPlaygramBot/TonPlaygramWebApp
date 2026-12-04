@@ -1,21 +1,26 @@
 // Lightweight original visual geometry. All colors and shelf stock are fictional.
-export function kioskPilotArt(){
+export function kioskPilotArt(variant='nena-tereza'){
+ const closed=variant==='myslym-shyri';
  const out=[];
  const add=(color,x,y,z,w,h,d,part='kiosk',layer='solid',rx=0)=>out.push({color,x,y,z,w,h,d,part,layer,rx});
- const blue=0x4a97ac,edge=0x6cb5c3,metal=0x283438,pale=0xb7c4c3,pane=0x35484b;
+ const blue=closed?0x397287:0x4a97ac,edge=closed?0x498eac:0x6cb5c3,metal=0x283438,pale=0xb7c4c3,pane=0x35484b;
  add(metal,0,.055,0,2.4,.11,1.50);
  add(blue,0,1.1,-.719,2.38,1.98,.077);
  for(const x of [-1.155,1.155])add(blue,x,1.1,0,.08,1.98,1.40);
  add(blue,0,.44,.715,2.3,.66,.08);
  add(metal,0,1.67,.63,2.1,1.28,.04);
- add(pane,0,1.55,.674,2.07,.95,.02);
+ if(closed){
+  add(0xa8afb1,0,1.56,.693,2.04,1.00,.030);
+  for(let i=0;i<14;i++)add(0x7d898c,0,1.105+i*.070,.713,2.03,.012,.015);
+  add(metal,0,1.123,.720,1.98,.035,.022);
+ }else add(pane,0,1.55,.674,2.07,.95,.02);
  for(const x of [-1.03,0,1.03])add(edge,x,1.60,.713,.05,1.20,.06);
  add(edge,0,2.09,.721,2.23,.116,.08);
  add(pale,0,1.044,.79,2.19,.055,.225);
  add(0x889a9d,0,2.23,-.16,2.82,.13,1.54);
  add(0xbbd8dc,0,2.21,.73,2.88,.07,.51,'kiosk','solid',.14);
  add(edge,0,2.163,.983,2.88,.067,.024);
- add(0xe5f8ed,0,2.135,.78,1.92,.018,.05,'kiosk','light');
+ if(!closed)add(0xe5f8ed,0,2.135,.78,1.92,.018,.05,'kiosk','light');
  // Compact dark-shell glass-front chiller. Back and shelves are visible;
  // glazing is a separate low-alpha batch; stock stays behind the door.
  const cool=(color,x,y,z,w,h,d,layer='solid')=>add(color,x,y,z,w,h,d,'cooler',layer);
