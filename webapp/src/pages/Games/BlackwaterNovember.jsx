@@ -29,7 +29,7 @@ export default function BlackwaterNovember() {
   }, [playerReady, online, storyPreview]);
   if (online) {
     return <main><p role="status">Online matches are unavailable in this restored version.</p>
-      <Link to="/games/tiranastreets/lobby">Return to Tirana Streets lobby</Link>
+      <Link to="/games/tiranastreets/lobby">Return to Tirana 27 lobby</Link>
     </main>;
   }
   if (!playerReady) return <PlayerPicker onStart={() => setPlayerReady(true)} onBack={onExit} />;
