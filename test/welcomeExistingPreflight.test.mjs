@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { parseWelcomePreflightOptions, readExistingWelcomePreflight } from '../bot/utils/welcomeExistingPreflight.js';
+import { WELCOME_BONUS_ID, verifiedWelcomeSignupKey } from '../bot/utils/welcomeBonusSettlement.js';
+
+const require = createRequire(new URL('../bot/package.json', import.meta.url));
+const now = Date.parse('2026-12-05T10:32:00Z');
+const start = '2026-12-01T00:00:00Z';
+const startsAt = Date.parse(start);
+
+test('operator inputs require a UTC campaign start, explicit cap and a hard scan bound', () => {
+  const env = { WELCOME_BONUS_STARTS_AT:start, WELCOME_PREFLIGHT_CAP_TPG:'100000' };
+  assert.deepEqual(parseWelcomePreflightOptions(env,now), { startsAt,now,cap:100000,maxRows:2000 });
+  assert.throws(()=>parseWelcomePreflightOptions({...env,WELCOME_PREFLIGHT_CAP_TPG:'4.5'}, now));
+  assert.throws(()=>parseWelcomePreflightOptions({...env,WELCOME_PREFLIGHT_MAX_ROWS:'10001'}, now));
+  assert.throws(()=>parseWelcomePreflightOptions({...env,WELCOME_BONUS_STARTS_AT:'2026-12-22T00:00:00Z'}, now));
+});
+
+test('snapshot preflight counts unpaid, legacy, complete, invalid and partial cohorts without writes', {
+  skip: !process.env.WELCOME_TEST_MONGOD
+},async () => {
+  const { MongoMemoryReplSet } = require('mongodb-memory-server');
+  const { MongoClient } = createRequire(require.resolve('mongodb-memory-server-core'))('mongodb');
+  const repl = await MongoMemoryReplSet.create({
+    binary:{systemBinary:process.env.WELCOME_TEST_MONGOD},
+    instanceOpts:[{args:['--nounixsocket']}],
+    replSet:{count:1,ip:'127.0.0.1',storageEngine:'wiredTiger'}
+  });
+  const client = new MongoClient(repl.getUri(),{monitorCommands:true});
+  try {
+    await client.connect();
+    const db = client.db('welcome_aggregate_fixture'), users = db.collection('users');
+    const txOld = {status:'delivered', token:'TPG', category:'welcome_signup', amount:5000, detail:WELCOME_BONUS_ID};
+    const row = (n, overrides={}) => ({
+      _id:n, accountId:'fixture-user-'+n, walletAddress:'fixture-wallet-'+n, telegramId:n+100,
+      createdAt:new Date(startsAt-5000), balance:12, ...overrides
+    });
+    await users.insertMany([
+      row(1), row(2), row(3), row(4,{transactions:[txOld]}), row(5,{balance:'needs-review'}),
+      row(6,{walletAddress:''}), row(7,{isBanned:true}), row(8), row(9,{createdAt:new Date(startsAt+5000)})
+    ]);
+    await db.collection('welcome_bonus_verified_signups').insertOne({_id:verifiedWelcomeSignupKey(8),completedAt:new Date(startsAt+6000)});
+    await db.collection('welcome_bonus_receipts_v2').insertMany([
+      {_id:`${WELCOME_BONUS_ID}:base:2`},{_id:`${WELCOME_BONUS_ID}:budget:pool`,spent:15000}
+    ]);
+    await db.collection('welcome_campaign_ledger').insertOne({_id:`${WELCOME_BONUS_ID}:3`,signup:5000});
+    const observed = [];
+    client.on('commandStarted',event=>observed.push(event.commandName));
+    const run = async (overrides={}) => {
+      const session = client.startSession({snapshot:true});
+      try {
+        return await readExistingWelcomePreflight({db,session,startsAt,now,cap:100000,maxRows:10,pageSize:2,...overrides});
+      } finally { await session.endSession(); }
+    };
+    const full=await run();
+    assert.deepEqual(full, { campaign:WELCOME_BONUS_ID,asOf:new Date(now).toISOString(),scanComplete:true,
+      scanned:8,eligible:1,alreadyCredited:3,balanceReview:1,excluded:3,existingBaseTPG:5000,
+      capTPG:100000,remainingTPG:85000,budgetCheck:'covers_existing_only',
+      scope:'existing accounts only; excludes future signup or referral liability',activation:false });
+    assert.equal((await run({cap:19000})).budgetCheck,'insufficient_for_existing');
+    assert.equal((await run({cap:14000})).budgetCheck,'budget_overrun');
+    const limited=await run({maxRows:1});
+    assert.equal(limited.scanComplete,false);
+    assert.equal(limited.budgetCheck,'partial_scan');
+    assert.equal(limited.scanned,1);
+    assert.ok(!JSON.stringify(full).includes('fixture-user'));
+    assert.ok(observed.includes('find'));
+    assert.ok(observed.every(command=>['find','endSessions'].includes(command)),JSON.stringify(observed));
+  } finally {
+    await client.close();
+    await repl.stop();
+  }
+});

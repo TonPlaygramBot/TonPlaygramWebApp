@@ -8,6 +8,7 @@
     "check:video-tools": "ffmpeg -version && ffprobe -version",
     "build:matchmaking": "npm --prefix ../chess-multiplayer-server ci --include=dev && npm --prefix ../chess-multiplayer-server run build",
     "start": "node server.js",
+    "welcome:preview-existing": "node scripts/welcome-preview-existing.js",
     "receipt:preview": "node scripts/generate-receipt-preview.js",
     "test": "node --test tests/*.test.js"
   },
