@@ -61,11 +61,23 @@ import { createRoadBumpLayer } from './RoadBumpLayer';
 import { createKerbLayer } from './KerbLayer';
 import { createJumpRampLayer } from './JumpRampLayer';
 import { surfaceHeight, surfaceColor } from './racingSurface.mjs';
+import { createOpenSprintDriver } from './openSprintDrive.mjs';
+import { openSprintChoice } from './openSprintPresentation.mjs';
 import { freeRoamWorld } from './freeRoam.mjs';
 import type { DrivingWorld } from './freeRoamCore.mjs';
 export type CameraMode = 'driver' | 'chase';
 export type Quality = 'auto' | 'high' | 'performance';
+export type OpenSprintId='direct'|'alternate';
+export interface OpenSprintStatus {
+  route:OpenSprintId;
+  current:number;
+  total:number;
+  target:{x:number;z:number}|null;
+}
+type OpenDriver=ReturnType<typeof createOpenSprintDriver>;
+type OpenCourse=Parameters<typeof createOpenSprintDriver>[0];
 export interface Frame {
+  openSprint?:OpenSprintStatus;
   careerSupplies?: {rocket:number;shield:number};
   online?:boolean;
   playerId?:string;
@@ -120,6 +132,7 @@ const LOCAL_BATTLE_RIVALS = Object.freeze({localBattleRivals:true});
 const LOCAL_TRACK_RIVALS = Object.freeze({localTrackRivals:true});
 
 export interface Result {
+  openSprint?:OpenSprintStatus;
   nightBoulevard?: boolean;
   captainDuel?: boolean;
   battleCareerMission?: typeof FIRST_BATTLE_MISSION_ID | typeof DRIFT_BATTLE_MISSION_ID;
@@ -739,6 +752,27 @@ export class KartRenderer {
     this.shadow.position.set(8, 12, 6);
     this.shadow.target.position.set(0, 0, 0);
   }
+  private openSprint?:{route:OpenSprintId;driver:OpenDriver;marker?:T.Group;markedGate?:number};
+  private updateSprintMarker(me:Racer){
+    const sprint=this.openSprint;
+    if(!sprint?.marker)return;
+    const next=sprint.driver.timing.nextGate,gate=sprint.driver.gates[next],marker=sprint.marker;
+    marker.visible=!!gate&&Math.hypot(me.x-gate.x,me.z-gate.z)<120;
+    if(!marker.visible||!gate||sprint.markedGate===next)return;
+    sprint.markedGate=next;
+    marker.position.set(gate.x,surfaceHeight(this.track,gate.x,gate.z),gate.z);
+    marker.rotation.y=Math.atan2(gate.dx,gate.dz);
+    // A visual guide only: no collision object, modified road or camera.
+    const [left,right,beam]=marker.children;
+    left.position.x=-gate.halfWidth;right.position.x=gate.halfWidth;
+    beam.scale.x=gate.halfWidth*2;
+  }
+  private sprintStatus():OpenSprintStatus|undefined{
+    if(!this.openSprint)return;
+    const {route,driver}=this.openSprint;
+    const current=driver.timing.nextGate,gate=driver.gates[current];
+    return {route,current,total:driver.gates.length,target:gate?{x:gate.x,z:gate.z}:null};
+  }
   private nightBoulevard = false;
   private nightShowdown?:ReturnType<typeof createNightShowdown>;
   private nightShowdownCues?:T.InstancedMesh;
@@ -844,7 +878,7 @@ export class KartRenderer {
     }
     this.world.add(arch);
     }
-    this.world.add(createBoostPadLayer(track),createRoadBumpLayer(track),createJumpRampLayer(track));
+    if(!this.openSprint)this.world.add(createBoostPadLayer(track),createRoadBumpLayer(track),createJumpRampLayer(track));
     this.scenery = new TiranaScenery(track,!!this.freeDriving,this.nightBoulevard);
     this.world.add(this.scenery.group);
     this.itemEffects = new RaceItemEffects(group=>new LudoImpactVisuals(group,3));this.world.add(this.itemEffects.group);
@@ -1100,6 +1134,45 @@ export class KartRenderer {
     this.clearInput();
     this.snapCamera();
   }
+  startOpenSprint(route:OpenSprintId,course:OpenCourse){
+    const choice=openSprintChoice(route);
+    if(!choice)throw new Error('Unknown city sprint route.');
+    const collisions=freeRoamWorld();
+    const driver=createOpenSprintDriver(course,collisions,{
+      id:'you',name:'You',terrainMode:'regional'
+    });
+    let distance=0;
+    const samples=course.path.map((edge:{length:number})=>{
+      const point=driver.sampler.sample(distance);distance+=edge.length;return point;
+    });
+    samples.push(driver.sampler.sample(driver.sampler.length));
+    this.resetActionModes();
+    this.battleCareerMission=undefined;this.battleDriftMeter=undefined;this.captainDuel=false;
+    this.timeTrial=false;this.ghostRecorder=null;this.cityJob=null;
+    this.streetDriver=false;this.streetSupplies=null;
+    this.openSprint={route,driver};
+    this.freeDriving=collisions;
+    const appearance=makeTrack();
+    this.track={...appearance,id:'ali-demi-astir-'+route,name:'Ali Demi → Astir',
+      points:samples,width:course.minWidth,length:driver.sampler.length,terrainMode:'regional'};
+    const r=driver.racer;
+    r.color=this.color;equipKart(r,this.kartId);
+    r.groundY=surfaceHeight(this.track,r.x,r.z);r.jumpY=r.groundY;
+    this.racers=[r];this.me=r.id;this.network=false;this.authoritativeResults=null;
+    this.time=0;this.countdown=3;this.accumulator=0;this.paused=false;
+    this.createWorld(this.track);this.addRacers();
+    const marker=new T.Group();
+    const material=new T.MeshBasicMaterial({color:0xffd564});
+    const post=new T.BoxGeometry(.12,2.4,.12);
+    const span=new T.BoxGeometry(1,.12,.12);
+    for(let i=0;i<2;i++){
+      const mesh=new T.Mesh(post,material);mesh.position.y=1.2;marker.add(mesh);
+    }
+    const beam=new T.Mesh(span,material);beam.position.y=2.4;marker.add(beam);
+    marker.name='Next solo sprint checkpoint';marker.visible=false;
+    this.world.add(marker);this.openSprint.marker=marker;
+    this.state='countdown';this.clearInput();this.snapCamera();
+  }
   startNightBoulevard(difficulty:string){
     this.startLocal(NIGHT_BOULEVARD_ID,difficulty,false,false,undefined,false,undefined,true);
   }
@@ -1142,6 +1215,7 @@ export class KartRenderer {
     }catch(error){this.showGarage();throw error;}
   }
   private resetActionModes(){
+    this.openSprint=undefined;
     this.nightBoulevard=false;this.nightShowdown=undefined;this.nightShowdownCues=undefined;
     this.combatEffects?.dispose();this.combatEffects=null;this.combat=null;
     this.actionWorld?.dispose();this.actionWorld=null;this.actionCareer=null;
@@ -1216,6 +1290,7 @@ export class KartRenderer {
   }
   private finish() {
     this.onFinish({
+      openSprint:this.sprintStatus(),
       online:this.network,
       ...(this.nightBoulevard&&!this.network?{nightBoulevard:true}:{}),
       ...(this.battleCareerMission&&!this.network?{battleCareerMission:this.battleCareerMission}:{}),
@@ -1361,7 +1436,12 @@ export class KartRenderer {
             this.time += STEP;
             const me = this.racers.find((r) => r.id === this.me);
             if (me) me.input = this.input;
-            if(this.actionCareer?.mode==='onfoot'){
+            if(this.openSprint){
+              const state=this.openSprint.driver.step(this.input,STEP);
+              if(state.finished||me?.retired||this.time>=RACE_LIMIT){
+                this.state='finished';this.clearInput();this.accumulator=0;this.finish();break;
+              }
+            } else if(this.actionCareer?.mode==='onfoot'){
               // The parked kart remains exactly where it was left. Foot motion
               // owns a separate collider and cannot advance lap/vehicle state.
             } else if(this.freeDriving){
@@ -1467,6 +1547,7 @@ export class KartRenderer {
       }
       const me = this.racers.find((r) => r.id === this.me);
       if (me) {
+        this.updateSprintMarker(me);
         if(this.ghostVisual){
           const pose=me.lap>0&&!me.finished?sampleGhost(this.ghostRecorder?.reference||null,this.time-me.lapStartedAt):null;
           this.ghostVisual.visible=!!pose;
@@ -1597,6 +1678,7 @@ export class KartRenderer {
         if (now - this.uiAt > 90) {
           this.uiAt = now;
           this.onFrame({
+            openSprint:this.sprintStatus(),
             online:this.network,
             playerId:this.me,timeTrial:this.timeTrial,
             telemetry:me.telemetry?{...me.telemetry,sectors:[...me.telemetry.sectors]}:undefined,
