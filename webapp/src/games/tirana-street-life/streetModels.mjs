@@ -79,7 +79,10 @@ const DISTRICT_FRONTS = Object.freeze({
  petro:{frame:0x8d7965, base:0x918779, metal:0x3c413e, transom:2.17, plinth:.21, panels:1},
  lana:{frame:0x6f7b7b, base:0x989b91, metal:0x404e51, transom:2.42, plinth:.12, panels:1},
  blloku:{frame:0x68574b, base:0x939185, metal:0x333937, transom:2.23, plinth:.16, panels:1},
- myslym:{frame:0x777a73, base:0xb0a58e, metal:0x41443f, transom:2.37, plinth:.15, panels:2}
+ myslym:{frame:0x777a73, base:0xb0a58e, metal:0x41443f, transom:2.37, plinth:.15, panels:2},
+ westCorridor:{frame:0x65706a,base:0xa89d8e,metal:0x3e4947,transom:2.31,plinth:.17,panels:2},
+ northCorridor:{frame:0x77796f,base:0xafa99b,metal:0x484b45,transom:2.26,plinth:.19,panels:1},
+ eastCorridor:{frame:0x7f736a,base:0xae9b87,metal:0x4c4841,transom:2.34,plinth:.16,panels:2}
 });
 export function districtFrontageStyle(site){
  // Generic imported estimates must not be promoted to reviewed doorways.
@@ -88,6 +91,14 @@ export function districtFrontageStyle(site){
  switch(site.street){
   case 'Rruga Petro Nini Luarasi':return 'petro';
   case 'Rruga Myslym Shyri':return 'myslym';
+  case 'Rruga e Durrësit':
+  case 'Rruga e Kavajës':return 'westCorridor';
+  case 'Bulevardi Zogu i Parë':
+  case 'Rruga Mine Peza':
+  case 'Rruga Bardhyl':return 'northCorridor';
+  case 'Rruga e Elbasanit':
+  case 'Rruga Ali Demi':
+  case 'Rruga Todi Shkurti':return 'eastCorridor';
   case 'Rruga Pjetër Bogdani':
   case 'Rruga Ismail Qemali':
   case 'Rruga Ibrahim Rugova':
