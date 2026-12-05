@@ -48,3 +48,17 @@ test('Vjosa remains below the exterior approach and fits the separately mapped p
  assert.equal(petroVjosaBay({...NEIGHBOURHOOD,storefronts:[]}),null);
  assert.equal(petroVjosaBay({...NEIGHBOURHOOD,roads:[]}),null);
 });
+
+test('Byrektore uses the same relative recess and tread levels as Vjosa without moving neighboring bays',()=>{
+ const bays=petroMarketRow(NEIGHBOURHOOD);
+ const byrek=bays.find(b=>b.name==='BYREKTORE'),vjosa=petroVjosaBay(NEIGHBOURHOOD);
+ const byrekStairs=petroMarketSteps(byrek),vjosaStairs=petroMarketSteps(vjosa);
+ const profile=steps=>steps.map(({top,z,depth,direction})=>({top,z,depth,direction}));
+ assert.equal(byrek.base,vjosa.base);
+ assert.deepEqual(profile(byrekStairs),profile(vjosaStairs));
+ assert.equal(bays.find(b=>b.name==='SWISS ECO CLEANING').base,.20);
+ assert.equal(bays.find(b=>b.name==='Celular.al').base,.22);
+ const raised=petroMarketSteps(bays.find(b=>b.name==='CENTURY 21 WEST'))[0];
+ const lower=byrekStairs[0];
+ assert.ok(raised.x+raised.w/2<lower.x-lower.w/2);
+});
