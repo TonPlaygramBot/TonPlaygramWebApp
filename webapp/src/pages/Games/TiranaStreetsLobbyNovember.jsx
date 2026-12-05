@@ -4,6 +4,8 @@ import {Link,useNavigate} from 'react-router-dom';
 import '../../games/tirana-street-detail/lobby.css';
 import {canWarmCareer} from '../../games/blackwater-november/careerWarmupPolicy.mjs';
 import {loadStreetCareer} from '../../games/blackwater-november/streetCareerEntry';
+import {ROYALE_VS_AI_URL,royaleVsAiEnabled} from '../../games/tiranastreets-november/battle-royale/royaleBetaEntry.mjs';
+const royaleVsAi = royaleVsAiEnabled(import.meta.env);
 export default function TiranaStreetsLobby(){
   const navigate=useNavigate();
   const [playerReady,setPlayerReady]=useState(false);
@@ -37,6 +39,12 @@ export default function TiranaStreetsLobby(){
         <div className="tsl-feature-grid"><span><strong>DRIVE</strong>Street races & pursuits</span><span><strong>EXPLORE</strong>Urban neighborhoods & rooftops</span><span><strong>OPERATE</strong>Combat, loot & extraction</span></div>
         <small>Campaign progress saves on this device.</small>
       </article>
+      {royaleVsAi&&<article className="tsl-card">
+        <span className="tsl-tag">SOLO · VS AI</span>
+        <h2>Battle Royale</h2>
+        <p>Drop into Tirana with up to 29 computer opponents. The last player standing wins.</p>
+        <Link className="tsl-launch" to={ROYALE_VS_AI_URL}>PLAY VS AI</Link>
+      </article>}
     </section>
     <p className="tsl-online-note" role="status">Online matches are unavailable in this restored version.</p>
   </main>;

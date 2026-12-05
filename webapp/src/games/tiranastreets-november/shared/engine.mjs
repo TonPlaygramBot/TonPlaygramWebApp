@@ -1,3 +1,4 @@
+import {makeRoyaleCityKarts} from '../battle-royale/royaleCityKarts.mjs';
 import {parliamentGardenSolids} from '../../tirana-street-life/parliamentGarden.mjs';
 import {urbanMonumentSolids} from '../../tirana-landmarks/urbanMonuments.mjs';
 import {STREET_OPERATIONS} from './streetOperations.mjs';
@@ -670,12 +671,24 @@ export function createState(
     collide(car, 1.35);
     state.cars.push(car);
   }
-  // Racing Royal karts belong on their circuit, not in Tirana's road fleet.
+  // Racing Royal karts are excluded from the ordinary city fleet.
   // All ten originals are enterable parked cars in checked city locations.
   for (const placement of COLLECTION_PLACEMENTS) {
     const car=vehicle(placement.id,placement.x,placement.z,placement.heading,'sedan');
     car.collectionVehicle=placement.collectionVehicle;car.npcDriver=true;
     state.cars.push(car);
+  }
+  if(mode==='royale-local-3d'){
+    state.cars.push(...makeRoyaleCityKarts(state.cars,{
+      isClear:car=>collideVehicle({...car}).length===0,separation:vehicleSeparation
+    }));
+    for(const car of state.cars){car.npcDriver=false;car.driver=null;car.speed=0;}
+    Object.assign(state,{npcs:[],units:[],effects:[],effectSeq:0,helicopters:[],jet:null});
+    initCityPopulation(state,lifeEnvironment);
+    state.shops=[];
+    state.shop=null;
+    state.message='Drop into the city';
+    return state;
   }
   populateTraffic(state, SPAWN);
   state.rival=createMissionRival(mission,SPAWN,[...state.cars,...state.traffic]);
@@ -888,11 +901,13 @@ export function stepState(state, dt = STEP, systems) {
     state.missionId === FREE_ROAM.id
       ? FREE_ROAM
       : MISSIONS.find((m) => m.id === state.missionId);
-  updateAirMobility(state, dt);
+  if(state.mode!=='royale-local-3d')updateAirMobility(state, dt);
   for (const p of Object.values(state.players)) (systems?.movePlayer || movePlayer)(state, p, dt);
-  updateEmergencyResponse(state,dt,lifeEnvironment);
-  updateTraffic(state, dt, (npc, damage, car) => harm(state, npc, damage, car, systems?.life ? {...lifeEnvironment,...systems.life} : lifeEnvironment));
-  updateCityLife(state, dt, systems?.life ? {...lifeEnvironment, ...systems.life} : lifeEnvironment, mission);
+  if(state.mode!=='royale-local-3d'){
+   updateEmergencyResponse(state,dt,lifeEnvironment);
+   updateTraffic(state, dt, (npc, damage, car) => harm(state, npc, damage, car, systems?.life ? {...lifeEnvironment,...systems.life} : lifeEnvironment));
+   updateCityLife(state, dt, systems?.life ? {...lifeEnvironment, ...systems.life} : lifeEnvironment, mission);
+  }
   systems?.afterLife?.(state, dt);
   const rival = state.rival;
   if (rival && state.elapsed > rival.delay) {
