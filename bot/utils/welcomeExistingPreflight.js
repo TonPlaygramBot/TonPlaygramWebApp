@@ -107,11 +107,13 @@ export async function readExistingWelcomePreflight({
   }
   const existingBaseTPG = totals.eligible*BASE_TPG;
   const remainingTPG = Number.isSafeInteger(budget?.spent) && budget.spent >= 0 ? Math.max(0,cap-budget.spent) : null;
+  const existingBaseTPGIncludingBalanceReview = (totals.eligible+totals.balanceReview)*BASE_TPG;
   const budgetCheck = !scanComplete ? 'partial_scan' : remainingTPG == null ? 'budget_uninitialized_or_invalid' :
-    budget.spent > cap ? 'budget_overrun' : remainingTPG < existingBaseTPG ? 'insufficient_for_existing' : 'covers_existing_only';
+    budget.spent > cap ? 'budget_overrun' : remainingTPG < existingBaseTPG ? 'insufficient_for_existing' :
+    totals.balanceReview ? 'balance_review_required' : 'covers_existing_only';
   return {
     campaign:WELCOME_BONUS_ID, asOf:new Date(now).toISOString(), scanComplete, ...totals,
-    existingBaseTPG, capTPG:cap, remainingTPG, budgetCheck,
+    existingBaseTPG, existingBaseTPGIncludingBalanceReview, capTPG:cap, remainingTPG, budgetCheck,
     scope:'existing accounts only; excludes future signup or referral liability',
     activation:false
   };
