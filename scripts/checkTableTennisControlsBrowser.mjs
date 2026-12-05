@@ -13,7 +13,7 @@ import TableTennisGame from './Game';
 import { previewServices } from './career';
 import './game.css';
 const services=previewServices();
-const launch={mode:'ai', arena:'dancingHall',character:'athlete-male',difficulty:1,format:'quick'};
+const launch={mode:'ai', arena:'dancingHall',character:'athlete-male',format:'quick'};
 Math.random=()=>0.2;
 createRoot(document.getElementById('root')!).render(
   <TableTennisGame services={services} launch={launch} onLobby={()=>{document.body.dataset.lobby='returned'}} />

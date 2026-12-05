@@ -110,7 +110,11 @@ test('fixed step simulation is deterministic across frame partitions', () => {
   for (let i = 0; i < 360; i++) advance(b, 1 / 120);
   assert.deepEqual(a, b);
 });
-test('AI matches finish with rallies across all difficulty and match length choices', () => {
+test('the default exhibition opponent is Pro', () => {
+  assert.equal(createMatch().config.difficulty, 2);
+});
+
+test('AI matches finish with rallies across legacy levels and match lengths', () => {
   for (const difficulty of [0, 1, 2])
     for (const gamesToWin of [1, 2, 3]) {
       const s = createMatch({ seed: 41, difficulty, gamesToWin });

@@ -449,36 +449,6 @@
   min-height: 35px;
   min-width: 35px;
 }
-.tt-game .tt-career-stats {
-  display: flex;
-  gap: 6px;
-  justify-content: space-between;
-  font-size: 11px;
-  color: #d5ff89;
-  padding: 10px 0;
-}
-.tt-game .tt-tour {
-  list-style: none;
-  padding: 0;
-  margin: 10px 0;
-}
-.tt-game .tt-tour li {
-  display: grid;
-  grid-template-columns: 30px 1fr auto;
-  align-items: center;
-  gap: 6px;
-  border-bottom: 1px solid #a8c5ba20;
-  padding: 12px 5px;
-  color: #abc5bb;
-  font-size: 12px;
-}
-.tt-game .tt-tour li[data-active='true'] {
-  color: #d5ff89;
-  background: #d5ff8910;
-}
-.tt-game .tt-tour small {
-  font-size: 10px;
-}
 .tt-game .tt-training {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -641,16 +611,18 @@
   height: 100%;
   background: #d5ff89;
 }
-.tt-game .tt-match-mission {
-  position: absolute;
-  bottom: 100px;
-  left: 12px;
-  right: 12px;
-  text-align: center;
-  font-size: 12px;
-  pointer-events: none;
-  color: #e7ffd7;
-  text-shadow: 0 1px 4px #000;
+.tt-game .tt-drill-score {
+  display: grid;
+  gap: 4px;
+  padding: 10px 14px;
+}
+.tt-game .tt-drill-score span {
+  color: #d5ff89;
+  font-variant-numeric: tabular-nums;
+}
+.tt-game .tt-drill-score small {
+  color: #e1ebe5;
+  line-height: 1.35;
 }
 .tt-game .tt-career-panel {
   background: linear-gradient(155deg, #14283bf7, #091c2cfa);
@@ -660,48 +632,6 @@
 .tt-game .tt-career-panel h2 {
   font-size: 32px;
   margin-bottom: 12px;
-}
-.tt-game .tt-next-match {
-  padding: 18px;
-  background: #254753;
-  border-radius: 16px;
-  margin: 16px 0;
-}
-.tt-game .tt-next-match h3 {
-  font-size: 26px;
-  margin: 5px 0 10px;
-}
-.tt-game .tt-next-match p,
-.tt-game .tt-mission-card p {
-  font-size: 14px;
-  line-height: 1.5;
-}
-.tt-game .tt-mission-card {
-  padding: 16px;
-  border: 1px solid #a9cbff40;
-  border-radius: 12px;
-}
-.tt-game .tt-mission-card b {
-  display: block;
-  font-size: 16px;
-  margin-bottom: 8px;
-}
-.tt-game .tt-mission-card p {
-  margin-bottom: 0;
-  color: #c5d9e7;
-}
-.tt-game .tt-career-stats {
-  flex-wrap: wrap;
-  font-size: 14px;
-  gap: 10px;
-}
-.tt-game .tt-career-panel .tt-tour li {
-  grid-template-columns: 24px minmax(0, 1fr) auto;
-  font-size: 14px;
-  gap: 8px;
-}
-.tt-game .tt-career-panel .tt-tour small {
-  font-size: 12px;
 }
 .tt-game .tt-career-panel .tt-training {
   grid-template-columns: 1fr;
@@ -732,4 +662,24 @@
   .tt-game .tt-touch-help {
     transition: none;
   }
+}
+
+.tt-game .racket-career label {
+  display: grid;
+  gap: 0.4rem;
+  margin: 1rem 0;
+  font-size: 0.86rem;
+}
+.tt-game .racket-career select {
+  width: 100%;
+  min-height: 44px;
+  color: white;
+  background: #13252e;
+  border: 1px solid #52656d;
+  border-radius: 8px;
+  padding: 0.55rem;
+}
+.tt-game .racket-career .tt-primary {
+  width: 100%;
+  margin: 0.75rem 0;
 }

@@ -1,7 +1,10 @@
 import {
   BALL_RADIUS,
   GRAVITY,
+  HALF_WIDTH,
+  HALF_LENGTH,
   REVIEW_SECONDS,
+  courtPlacement,
   groundTime,
   lineCall,
   reviewActive,
@@ -10,6 +13,7 @@ import {
 } from './court.js';
 import { aiSpeed, predictIntercept, planAiShot } from './ai.js';
 import { advanceBall, ballAtRest } from './physics.js';
+import { hitsDrillTarget, type ArcadeDrill } from '../racketDrills.js';
 export {
   BALL_RADIUS,
   GRAVITY,
@@ -34,6 +38,8 @@ export type Input = {
   assist: boolean;
   /** Unit direction on the court, projected from the finger vector. Null = soft/legacy aimed shot. */
   direction?: { x: number; z: number } | null;
+  /** A tap on the far court selects the first-bounce location in court metres. */
+  placement?: { x: number; z: number } | null;
   depth?: number;
 };
 export type Score = {
@@ -75,6 +81,7 @@ export type MatchConfig = {
 };
 export type MatchState = {
   config: MatchConfig;
+  drill?: { task: ArcadeDrill; score: number; attemptsUsed: number };
   time: number;
   phase: Phase;
   phaseAt: number;
@@ -197,7 +204,10 @@ export function awardPoint(
   }
   return { winner: null, game: true, set: false };
 }
-export function createMatch(config: Partial<MatchConfig> = {}): MatchState {
+export function createMatch(
+  config: Partial<MatchConfig> = {},
+  task?: ArcadeDrill
+): MatchState {
   const c: MatchConfig = {
     ai: true,
     difficulty: 2,
@@ -208,7 +218,9 @@ export function createMatch(config: Partial<MatchConfig> = {}): MatchState {
     seed: 42117,
     ...config
   };
-  c.difficulty = clamp(Math.floor(c.difficulty) || 0, 0, 2);
+  c.difficulty = Number.isFinite(c.difficulty)
+    ? clamp(Math.floor(c.difficulty), 0, 2)
+    : 2;
   const state: MatchState = {
     config: c,
     time: 0,
@@ -256,6 +268,7 @@ export function createMatch(config: Partial<MatchConfig> = {}): MatchState {
     closeCall: null,
     review: null
   };
+  if (task) state.drill = { task, score: 0, attemptsUsed: 0 };
   setupServe(state);
   return state;
 }
@@ -268,9 +281,15 @@ function emit(s: MatchState, type: Event['type'], seat: Seat, label: string) {
   if (s.events.length > 8) s.events.shift();
 }
 function setupServe(s: MatchState) {
+  const attempt = s.drill?.attemptsUsed;
+  if (s.drill) {
+    const playerServes =
+      s.drill.task.kind === 'score' && s.drill.attemptsUsed % 2 === 0;
+    s.score.server = playerServes ? 0 : 1;
+  }
   const seat = s.score.server,
     sign = side(seat),
-    deuce = (s.score.points[0] + s.score.points[1]) % 2 === 0;
+    deuce = (attempt ?? s.score.points[0] + s.score.points[1]) % 2 === 0;
   s.phase = 'serve';
   s.phaseAt = s.time;
   s.rally = 0;
@@ -318,8 +337,37 @@ function startReview(s: MatchState) {
     p.queuedInput = null;
   });
 }
+function finishDrillAttempt(s: MatchState, success: boolean, message: string) {
+  const drill = s.drill!;
+  drill.attemptsUsed++;
+  if (success) drill.score++;
+  s.bestRally = Math.max(s.bestRally, s.rally);
+  s.pointCount++;
+  s.lastPoint = success ? 0 : 1;
+  s.fault = 0;
+  s.closeCall = null;
+  const passed = drill.score >= drill.task.goal;
+  const done = passed || drill.attemptsUsed >= drill.task.attempts;
+  s.phase = done ? 'over' : 'point';
+  s.winner = done ? (passed ? 0 : 1) : null;
+  s.phaseAt = s.time;
+  s.message = message;
+  emit(s, done ? 'win' : 'point', s.lastPoint, message);
+}
 function finishPoint(s: MatchState, win: Seat, reason: string) {
   if (s.phase === 'point' || s.phase === 'over') return;
+  if (s.drill) {
+    const pointDrill = s.drill.task.kind === 'score';
+    const message = pointDrill
+      ? win === 0
+        ? 'Point won'
+        : 'Point lost'
+      : s.ball.last === 1
+        ? 'Missed return'
+        : reason;
+    finishDrillAttempt(s, pointDrill && win === 0, message);
+    return;
+  }
   s.lastPoint = win;
   s.bestRally = Math.max(s.bestRally, s.rally);
   s.pointCount++;
@@ -351,6 +399,13 @@ function finishPoint(s: MatchState, win: Seat, reason: string) {
   emit(s, result.winner !== null ? 'win' : 'point', win, s.message);
 }
 function fault(s: MatchState, reason: string) {
+  if (s.drill && s.drill.task.kind !== 'score') {
+    // A bad feed is replayed without consuming the player's attempt.
+    s.phase = 'fault';
+    s.phaseAt = s.time;
+    s.message = 'Feed out · replay';
+    return;
+  }
   s.fault++;
   if (s.fault >= 2) {
     finishPoint(s, opponent(s.score.server), 'Double fault');
@@ -389,12 +444,18 @@ function trajectory(s: MatchState, seat: Seat, input: Input, isServe: boolean) {
   // Legacy/button shots retain placement. Human finger shots have no random aim error.
   if (ai && !isServe)
     x += (random(s) - 0.5) * [0.65, 0.28, 0.09][s.config.difficulty];
-  let dx = x - b.x,
-    dz = z - b.z;
-  const length = Math.hypot(dx, dz);
+  const placement = input.placement;
+  let dx = (placement?.x ?? x) - b.x,
+    dz = (placement?.z ?? z) - b.z;
+  let length = Math.hypot(dx, dz);
   const direction = input.direction;
-  if (direction && Math.hypot(direction.x, direction.z) > 0.5) {
-    // Never snap a sideways or backwards gesture to a different heading.
+  if (!placement && direction && Math.hypot(direction.x, direction.z) > 0.5) {
+    // Power sets the landing depth. A cross-court stroke travels farther
+    // along its heading to reach the same depth as a straight stroke.
+    if (direction.z * dz > 0) {
+      const maxAcross = Math.abs(b.x) + HALF_WIDTH + 1;
+      length = Math.min(dz / direction.z, Math.hypot(dz, maxAcross));
+    }
     dx = direction.x * length;
     dz = direction.z * length;
   }
@@ -470,6 +531,9 @@ export function setInput(s: MatchState, seat: Seat, input: Input) {
         ? null
         : clamp(Number(input.moveZ) || 0, 1.8, 13.3) * side(seat),
     aim: clamp(Number(input.aim) || 0, -1, 1),
+    placement: input.placement
+      ? courtPlacement(input.placement.x, input.placement.z, seat)
+      : null,
     power: clamp(Number.isFinite(input.power) ? input.power : 0.1, 0.1, 1),
     direction:
       rawDirection && norm > 0.001
@@ -508,6 +572,7 @@ function movePlayers(s: MatchState, dt: number) {
       sign = side(seat),
       incoming = s.ball.last !== seat && s.phase === 'rally';
     const ai = seat === 1 && s.config.ai;
+    if (ai && incoming && s.drill && s.drill.task.kind !== 'score') continue;
     const assisted = ai || inp.assist;
     if (s.phase !== 'rally' && (seat === s.score.server || assisted)) continue;
     let speed = ai
@@ -620,7 +685,32 @@ export function stepMatch(s: MatchState, dt = 1 / 120) {
           b.serve,
           b.serverX ?? s.players[b.last].x
         );
-        if (call.close && !b.netTouch)
+        const drill = s.drill;
+        if (
+          call.in &&
+          drill &&
+          drill.task.kind !== 'score' &&
+          b.last === 0 &&
+          !b.serve
+        ) {
+          if (drill.task.kind === 'target') {
+            const hit = hitsDrillTarget(
+              drill.task,
+              drill.score,
+              impact.x / HALF_WIDTH,
+              -impact.z / HALF_LENGTH
+            );
+            finishDrillAttempt(
+              s,
+              hit,
+              hit ? 'Target hit' : 'Outside the target'
+            );
+          } else {
+            finishDrillAttempt(s, true, 'Return in');
+          }
+          return false;
+        }
+        if (call.close && !b.netTouch && !drill)
           s.closeCall = {
             call,
             impact,

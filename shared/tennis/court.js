@@ -9,6 +9,17 @@ export const GRAVITY = 14;
 export const BALL_RADIUS = 0.12;
 export const CONTACT_RADIUS = 0.0335;
 export const REVIEW_SECONDS = 4.4;
+/** Return a playable tap location on the receiving half, clear of the net. */
+export function courtPlacement(x, z, hitter) {
+    const depth = hitter === 0 ? -z : z;
+    return Number.isFinite(x) &&
+        Number.isFinite(z) &&
+        Math.abs(x) <= HALF_WIDTH &&
+        depth >= 0.75 &&
+        depth <= HALF_LENGTH
+        ? { x, z }
+        : null;
+}
 /** Circle/rectangle contact, including corners. Any contact with a line is in. */
 export function lineCall(x, z, hitter, serve = false, serverX = 0) {
     const sign = hitter === 0 ? 1 : -1;

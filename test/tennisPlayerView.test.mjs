@@ -15,7 +15,7 @@ import { planAiShot } from '../shared/tennis/ai.js';
 const bundle = await build({
   stdin: {
     contents:
-      "export { CAMERA_VIEWS, playerCamera, fingerDirection } from './camera'; export * as THREE from 'three';",
+      "export { CAMERA_VIEWS, playerCamera, fingerDirection, tapPlacement } from './camera'; export * as THREE from 'three';",
     resolveDir: fileURLToPath(
       new URL('../webapp/src/games/tennis', import.meta.url)
     )
@@ -25,10 +25,41 @@ const bundle = await build({
   format: 'esm',
   write: false
 });
-const { CAMERA_VIEWS, playerCamera, fingerDirection, THREE } = await import(
-  'data:text/javascript;base64,' +
-    Buffer.from(bundle.outputFiles[0].text).toString('base64')
-);
+const { CAMERA_VIEWS, playerCamera, fingerDirection, tapPlacement, THREE } =
+  await import(
+    'data:text/javascript;base64,' +
+      Buffer.from(bundle.outputFiles[0].text).toString('base64')
+  );
+
+test('tapping a visible court target selects its location in every camera and seat', () => {
+  for (const seat of [0, 1]) {
+    for (const view of Object.keys(CAMERA_VIEWS)) {
+      const camera = new THREE.PerspectiveCamera(64, 390 / 700, 0.1, 160);
+      playerCamera(camera, seat, { x: 1.4, z: side(seat) * 12 }, 10, view);
+      for (const [x, depth, height] of [
+        [-2, 4, 0],
+        [2.8, 9, 0.052],
+        [6, 4, 0],
+        [0, -2, 0]
+      ]) {
+        const z = -side(seat) * depth;
+        const screen = new THREE.Vector3(x, height, z).project(camera);
+        const selected = tapPlacement(
+          camera,
+          seat,
+          (screen.x + 1) / 2,
+          (1 - screen.y) / 2,
+          height
+        );
+        if (x > 4.115 || depth < 0) assert.equal(selected, null);
+        else {
+          assert.ok(Math.abs(selected.x - x) < 1e-8);
+          assert.ok(Math.abs(selected.z - z) < 1e-8);
+        }
+      }
+    }
+  }
+});
 
 test('close player camera keeps both seats visible on narrow and tall phones', () => {
   for (const width of [320, 390, 480])
@@ -175,8 +206,9 @@ test('queued direction and power survive later input; slow touches produce much 
     }
 });
 
-test('Pro chooses open court, lobs a net player and drops against a deep defender', () => {
-  const s = createMatch({ difficulty: 2 });
+test('the default Pro opponent attacks open court, lobs a net player and drops against a deep defender', () => {
+  const s = createMatch();
+  assert.equal(s.config.difficulty, 2);
   s.players[1] = { ...s.players[1], x: 0, z: -7 };
   s.ball.x = 0;
   s.ball.z = -7;

@@ -5,6 +5,8 @@ import { dressAthlete, poseAthlete, disposeAthlete } from './athlete';
 import { buildStadium, courtTexture } from './stadium';
 import {
   BALL_RADIUS,
+  HALF_WIDTH,
+  HALF_LENGTH,
   MatchState,
   Seat,
   Surface,
@@ -13,7 +15,8 @@ import {
   CONTACT_RADIUS
 } from './engine';
 import { reviewBall, CENTRE_LINE_HALF } from '../../../../shared/tennis/court';
-import { playerCamera, fingerDirection, type CameraView } from './camera';
+import { playerCamera, fingerDirection, tapPlacement, type CameraView } from './camera';
+import { drillTarget } from './career';
 
 export const decode = (data: string) =>
   Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
@@ -60,6 +63,10 @@ export class TennisRenderer {
       depthWrite: false
     })
   );
+  target = new THREE.Mesh(
+    new THREE.CircleGeometry(1, 48),
+    new THREE.MeshBasicMaterial({ color: 0xffb52e, transparent: true, opacity: 0.52, depthWrite: false })
+  );
   disposed = false;
   loadError = '';
   reviewing = false;
@@ -104,7 +111,7 @@ export class TennisRenderer {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.setAttribute(
       'aria-label',
-      'Tennis court. Swipe faster for more power and release to hit.'
+      'Tennis court. Tap the far court to place a shot, or swipe for power.'
     );
     this.renderer.domElement.style.cssText =
       'display:block;width:100%;height:100%;touch-action:none';
@@ -115,6 +122,15 @@ export class TennisRenderer {
     this.serviceBox.rotation.x = -Math.PI / 2;
     this.serviceBox.visible = false;
     this.root.add(this.serviceBox);
+    this.target.rotation.x = -Math.PI / 2;
+    this.target.visible = false;
+    const rim = new THREE.Mesh(
+      new THREE.RingGeometry(0.91, 1, 48),
+      new THREE.MeshBasicMaterial({ color: 0xffedba })
+    );
+    rim.position.z = 0.005;
+    this.target.add(rim);
+    this.root.add(this.target);
     this.reviewMark.rotation.x = -Math.PI / 2;
     this.reviewMark.renderOrder = 10;
     this.reviewMark.visible = false;
@@ -312,6 +328,18 @@ export class TennisRenderer {
     return fingerDirection(this.camera, { x: p.x, y: 1.2, z }, dx, dy);
   }
 
+  placementAt(clientX: number, clientY: number) {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    return tapPlacement(
+      this.camera,
+      this.seat,
+      (clientX - rect.left) / rect.width,
+      (clientY - rect.top) / rect.height,
+      this.target.visible ? this.target.position.y : 0
+    );
+  }
+
   setSurface(surface: Surface) {
     if (this.surface === surface) return;
     this.surface = surface;
@@ -457,6 +485,13 @@ export class TennisRenderer {
         0.043,
         -side(s.score.server) * 3.2
       );
+    }
+    const drill = s.drill;
+    this.target.visible = drill?.task.kind === 'target' && s.phase !== 'over' && !review;
+    if (this.target.visible && drill) {
+      const zone = drillTarget(drill.task, drill.score);
+      this.target.position.set(zone.x * HALF_WIDTH, 0.052, -zone.depth * HALF_LENGTH);
+      this.target.scale.set(zone.radiusX * HALF_WIDTH, zone.radiusDepth * HALF_LENGTH, 1);
     }
     this.stadium.group.visible = !review;
     if (review) {

@@ -5,10 +5,12 @@ import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { loadCharacter } from './assetLoader';
 import { buildArena } from './arena';
 import { CHARACTERS } from './options';
-import { MatchState, Seat, side, clamp } from './engine';
+import { MatchState, Seat, side, clamp, HALF_LENGTH, HALF_WIDTH } from './engine';
+import { drillTarget } from './career';
 import {
   SCENE_SCALE,
   tableCamera,
+  tableTapPoint,
   tableFingerDirection,
   tableFingerOffset
 } from './camera';
@@ -121,11 +123,11 @@ export class TableTennisRenderer {
     this.shadow.rotation.x = -Math.PI / 2;
     this.stage.add(this.shadow);
     this.target = new THREE.Mesh(
-      new THREE.RingGeometry(0.09, 0.105, 32),
+      new THREE.RingGeometry(0.86, 1, 48),
       new THREE.MeshBasicMaterial({
         color: '#c9ff74',
         transparent: true,
-        opacity: 0.55,
+        opacity: 0.95,
         side: THREE.DoubleSide,
         depthWrite: false
       })
@@ -428,12 +430,24 @@ export class TableTennisRenderer {
     this.shadow.visible =
       Math.abs(s.ball.x) < 0.76 && Math.abs(s.ball.z) < 1.37;
     this.shadow.scale.setScalar(clamp(1 + (s.ball.y - 0.78), 1, 2));
-    this.target.position.set(
-      s.inputs[seat].aim * 0.53,
-      0.765,
-      -side(seat, s) * 1.03
+    const practice = s.practice;
+    this.target.visible = Boolean(
+      playing && practice?.drill.kind === 'target' && s.phase !== 'over'
     );
-    this.target.visible = false;
+    if (this.target.visible && practice) {
+      const zone = drillTarget(practice.drill, practice.score);
+      const end = side(seat, s);
+      this.target.position.set(
+        zone.x * HALF_WIDTH * end,
+        0.765,
+        -zone.depth * HALF_LENGTH * end
+      );
+      this.target.scale.set(
+        zone.radiusX * HALF_WIDTH,
+        zone.radiusDepth * HALF_LENGTH,
+        1
+      );
+    }
     this.actors.forEach((a, n) => {
       a.root.visible = true;
       for (const part of a.parts) {
@@ -484,6 +498,18 @@ export class TableTennisRenderer {
   }
   shotDirection(dx: number, dy: number, s: MatchState) {
     return tableFingerDirection(this.camera, this.stage, s.ball, dx, dy);
+  }
+  tapPoint(clientX: number, clientY: number) {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    return tableTapPoint(
+      this.camera,
+      this.stage,
+      new THREE.Vector2(
+        (2 * (clientX - rect.left)) / rect.width - 1,
+        1 - (2 * (clientY - rect.top)) / rect.height
+      )
+    );
   }
   moveOffset(s: MatchState, seat: Seat, dx: number, dy: number) {
     return tableFingerOffset(

@@ -45,13 +45,19 @@ export function courtCue(
 ): string {
   if (reviewActive(state)) return 'Line review · play resumes automatically';
   if (state.phase === 'over') return '';
-  if (state.phase === 'point') return 'Reset and get ready for the next point';
+  if (state.phase === 'point')
+    return state.drill ? 'Get ready for the next attempt' : 'Reset and get ready for the next point';
   if (state.phase === 'fault')
     return state.fault
       ? state.score.server === own
         ? 'Reset for your second serve'
         : 'Opponent prepares a second serve'
       : 'Let · replay the serve';
+  if (
+    state.drill?.task.kind === 'target' &&
+    state.players[own].queued <= state.time &&
+    (state.phase === 'toss' || (state.phase === 'rally' && state.ball.last !== own))
+  ) return 'Tap the ring to place your return';
   if (state.phase === 'toss')
     return state.score.server === own
       ? 'Serve queued · watch the ball'
@@ -60,7 +66,7 @@ export function courtCue(
         : 'Swipe to queue your return';
   if (state.phase === 'serve')
     return state.score.server === own
-      ? 'Tap to serve softly · swipe to the opposite service box'
+      ? 'Tap to serve into the diagonal box · swipe for pace'
       : 'Watch the serve · swipe as the ball approaches';
   if (state.players[own].queued > state.time)
     return 'Shot queued · ready at your racket';
@@ -68,7 +74,7 @@ export function courtCue(
     return assist
       ? 'Recovering · watch your opponent'
       : 'Drag to recover into position';
-  return 'Ball incoming · swipe toward the open court';
+  return 'Ball incoming · tap the far court or swipe to return';
 }
 
 export type MatchStats = {

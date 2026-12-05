@@ -45,7 +45,6 @@ export default function TableTennisRoyal() {
       character: choices.characters.some((c) => c.id === requestedCharacter)
         ? requestedCharacter
         : 'turi',
-      difficulty: Math.max(0, Math.min(2, Number(p.get('difficulty')) || 0)),
       format: ['quick', 'set', 'full'].includes(p.get('format'))
         ? p.get('format')
         : 'quick',

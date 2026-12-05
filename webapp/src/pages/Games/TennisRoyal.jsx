@@ -16,9 +16,6 @@ export default function TennisRoyal() {
       surface: ['hard', 'clay', 'grass'].includes(p.get('surface'))
         ? p.get('surface')
         : 'hard',
-      difficulty: ['0', '1', '2'].includes(p.get('difficulty'))
-        ? Number(p.get('difficulty'))
-        : 2,
       format: ['quick', 'set', 'full'].includes(p.get('format'))
         ? p.get('format')
         : 'quick',

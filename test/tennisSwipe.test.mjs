@@ -15,6 +15,7 @@ import {
   advance,
   side
 } from '../shared/tennis/engine.js';
+import { advanceBall } from '../shared/tennis/physics.js';
 
 function swipe(duration, width = 390, samples = 12, delay = 0) {
   const gesture = beginSwipe(width * 0.2, width, 0, width);
@@ -63,6 +64,20 @@ test('jitter, duplicate timestamps, and out-of-order input stay finite and bound
   assert.ok(readSwipe(gesture).power <= 1);
 });
 
+test('release jitter and a pause can soften a placed stroke without resetting its aim', () => {
+  const gesture = beginSwipe(200, 400, 0, 390);
+  sampleSwipe(gesture, 201, 401, 10);
+  assert.equal(readSwipe(gesture).dx, 0);
+  assert.equal(readSwipe(gesture).dy, 0);
+  sampleSwipe(gesture, 260, 300, 90);
+  const stroke = readSwipe(gesture);
+  assert.ok(stroke.power > TAP_POWER);
+  sampleSwipe(gesture, 261, 301, 290);
+  const released = readSwipe(gesture);
+  assert.equal(released.power, TAP_POWER);
+  assert.ok(stroke.dx * released.dx + stroke.dy * released.dy > 0.999);
+});
+
 test('up/down strokes and left/right aiming follow the screen for both seats', () => {
   const up = beginSwipe(200, 450, 0, 390);
   sampleSwipe(up, 200, 300, 80);
@@ -80,7 +95,7 @@ test('up/down strokes and left/right aiming follow the screen for both seats', (
   }
 });
 
-function hit(power, shot, seat = 0, serve = false) {
+function hit(power, shot, seat = 0, serve = false, aimInput = {}) {
   const state = createMatch({ ai: false, seed: 423 });
   if (serve && seat === 1) {
     state.score.server = 1;
@@ -109,7 +124,8 @@ function hit(power, shot, seat = 0, serve = false) {
     assist: false,
     swing: 1,
     power,
-    shot
+    shot,
+    ...aimInput
   });
   for (
     let i = 0;
@@ -121,6 +137,52 @@ function hit(power, shot, seat = 0, serve = false) {
   assert.ok(state.events.some((e) => e.type === 'hit' || e.type === 'serve'));
   return state;
 }
+
+function firstBounce(state) {
+  let impact;
+  for (let i = 0; i < 600 && !impact; i++) {
+    advanceBall(state.ball, 1 / 120, state.config.surface, {
+      bounce: (point) => {
+        impact = point;
+        return false;
+      }
+    });
+  }
+  assert.ok(impact, 'the shot bounces within five seconds');
+  return impact;
+}
+
+test('a forward swipe reaches the selected depth at each in-court angle on either end', () => {
+  for (const seat of [0, 1]) {
+    for (const slope of [-0.19, 0, 0.19]) {
+      const power = 0.81;
+      const s = hit(power, 'flat', seat, false, {
+        direction: { x: slope, z: -side(seat) }
+      });
+      const contact = { x: s.ball.x, z: s.ball.z };
+      const impact = firstBounce(s);
+      const depth = 1.8 + power * 8.4;
+      assert.ok(Math.abs(impact.z + side(seat) * depth) < 1e-8);
+      const aimedX = contact.x + slope * Math.abs(impact.z - contact.z);
+      assert.ok(Math.abs(impact.x - aimedX) < 1e-8);
+    }
+  }
+});
+
+test('a queued tap lands at the selected service or rally target for either seat', () => {
+  for (const seat of [0, 1]) {
+    for (const serve of [true, false]) {
+      const placement = {
+        x: -side(seat) * 2.4,
+        z: -side(seat) * (serve ? 4.8 : 8.3)
+      };
+      const s = hit(TAP_POWER, 'flat', seat, serve, { placement });
+      const impact = firstBounce(s);
+      assert.ok(Math.abs(impact.x - placement.x) < 1e-8);
+      assert.ok(Math.abs(impact.z - placement.z) < 1e-8);
+    }
+  }
+});
 
 test('faster swipes increase actual ball pace for every stroke and both serving seats', () => {
   for (const seat of [0, 1])

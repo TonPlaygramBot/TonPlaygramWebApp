@@ -106,9 +106,9 @@ export function createAppTableTennisServices(
   return {
     online: true,
     career: () => careerAction('get'),
-    startCareer: () => careerAction('start'),
-    finishCareer: (id, won, rally) =>
-      careerAction('finish', { id, won, rally }),
+    startCareer: (taskIndex) => careerAction('start', { taskIndex }),
+    finishCareer: (id, score, attemptsUsed, bestRally) =>
+      careerAction('finish', { id, score, attemptsUsed, bestRally }),
     upgrade: (stat) => careerAction('upgrade', { stat }),
     createRoom: async () => {
       throw Error('Find an opponent in the Table Tennis Royal lobby.');
