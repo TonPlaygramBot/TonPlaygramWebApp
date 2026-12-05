@@ -26,8 +26,12 @@ export class FacadeCompletionLayer {
  private kitRequested=false;
  private form=new T.Matrix4();
  private dummy=new T.Object3D();private last=-Infinity;private dead=false;
- constructor(buildings:any[]=NEIGHBOURHOOD.buildings){
-  const eligible=buildings.filter(b=>!HERO_IDS.has(b.id)&&!COMPLETED_BUILDING_IDS.has(b.id)&&!AGED_HOUSING_IDS.has(b.id)&&!NEIGHBOURHOOD_REFERENCE_PROFILES[b.id]);
+ constructor(buildings:any[]=NEIGHBOURHOOD.buildings,activeBuildings?:readonly any[]){
+  // World overlays can replace a fallback height without replacing its source
+  // polygon. Read those resolved heights, but do not mount new feature IDs.
+  const resolved=new Map<string,number>();
+  for(const b of activeBuildings??[])if(b.originalHeight!=null&&b.originalHeight!==b.h)resolved.set(String(b.id),b.h);
+  const eligible=buildings.filter(b=>!HERO_IDS.has(b.id)&&!COMPLETED_BUILDING_IDS.has(b.id)&&!AGED_HOUSING_IDS.has(b.id)&&!NEIGHBOURHOOD_REFERENCE_PROFILES[b.id]).map(b=>resolved.has(String(b.id))?{...b,h:resolved.get(String(b.id))}:b);
   this.near=spatialIndex(eligible,(b:any)=>bounds(b.p));this.group.name='Tirana:Blender-near-facade-completion';
   for(const name of MODELS){
    this.batches.set(name,bakedParts(name).map(p=>{
@@ -86,7 +90,7 @@ export class FacadeCompletionLayer {
   this.batches.forEach(meshes=>meshes.forEach(m=>m.count=0));
   for(const p of modules){const batch=this.batches.get(p.model)!;if(!batch.length)continue;
    const capacity=Math.min(batch[0].instanceMatrix.count,battery?(p.model==='window_bay'?320:50):Infinity);if(batch[0].count>=capacity)continue;
-   this.dummy.position.set(p.x,p.y,p.z);this.dummy.rotation.set(0,p.yaw,0);this.dummy.scale.set(p.model==='window_bay'?(p.scaleX??1):1,1,1);this.dummy.updateMatrix();for(const mesh of batch){const local=this.kitLocals.get(mesh);mesh.setMatrixAt(mesh.count++,local?this.form.multiplyMatrices(this.dummy.matrix,local):this.dummy.matrix);}
+   this.dummy.position.set(p.x,p.y,p.z);this.dummy.rotation.set(0,p.yaw,0);this.dummy.scale.set(p.model==='window_bay'?(p.scaleX??1):1,p.model==='window_bay'?(p.scaleY??1):1,1);this.dummy.updateMatrix();for(const mesh of batch){const local=this.kitLocals.get(mesh);mesh.setMatrixAt(mesh.count++,local?this.form.multiplyMatrices(this.dummy.matrix,local):this.dummy.matrix);}
   }
   this.batches.forEach(meshes=>meshes.forEach(m=>{m.visible=m.count>0;m.instanceMatrix.needsUpdate=true;}));
   const keep=new Set(buildings.map((b:any)=>b.id));for(const id of this.cache.keys())if(this.cache.size>64&&!keep.has(id))this.cache.delete(id);

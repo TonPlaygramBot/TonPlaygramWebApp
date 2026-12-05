@@ -97,7 +97,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.dajti.retire();this.dajti.group.visible=false;
     this.group.add(this.dimensionalSigns.group,this.regionalArchitecture.group,this.housing.group,this.eastern.group);
     this.cityCompletion=new CityCompletionLayer(options, undefined, options.soloSignals, options.mapTree);
-    this.facadeCompletion=new FacadeCompletionLayer();
+    this.facadeCompletion=new FacadeCompletionLayer(undefined,groundWorld.buildings);
     this.tabakeve=new TabakeveQuarterLayer(options);
     this.junctionDetails=new UrbanJunctionDetails(options.track);
     this.group.add(this.tabakeve.group,this.monuments.group,this.junctionDetails.group);
