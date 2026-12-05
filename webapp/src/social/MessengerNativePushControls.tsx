@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { PushNotifications } from '@capacitor/push-notifications';
@@ -12,7 +12,9 @@ const Journal = registerPlugin<any>('MessengerPushJournal');
 export default function MessengerNativePushControls({ onSignedOut }: { onSignedOut: () => void }) {
   const [provider, setProvider] = useState<Awaited<ReturnType<typeof makeMessengerNativePushProvider>>>(null);
   const [busy, setBusy] = useState(false);
+  const pendingAction = useRef(false);
   const [status, setStatus] = useState('');
+  const [locallySignedOut, setLocallySignedOut] = useState(false);
   useEffect(() => {
     if (import.meta.env.VITE_MESSENGER_NATIVE_PUSH_PREVIEW !== 'true') return;
     let active = true;
@@ -28,7 +30,8 @@ export default function MessengerNativePushControls({ onSignedOut }: { onSignedO
 
   if (!provider) return null;
   async function optIn() {
-    if (!provider || busy) return;
+    if (!provider || pendingAction.current) return;
+    pendingAction.current = true;
     setBusy(true);
     try {
       const result = await provider.enable();
@@ -37,32 +40,39 @@ export default function MessengerNativePushControls({ onSignedOut }: { onSignedO
         'A signed session and notification permission are required.');
     } catch {
       setStatus('Couldn’t confirm notification registration. Please try again.');
-    } finally { setBusy(false); }
+    } finally { pendingAction.current = false; setBusy(false); }
   }
 
   async function signOut() {
-    if (!provider || busy) return;
+    if (!provider || pendingAction.current) return;
+    pendingAction.current = true;
     setBusy(true);
-    const result = await provider.beforeSignOut().catch(() => ({state:'cleanup_pending'}));
-    // The provider only exists inside the standalone Android app. Do not
-    // clear games/PWA state, or the encrypted unresolved-push journal.
+    // The provider captures the outgoing signed credentials before waiting on
+    // network/native cleanup. Local conversations and calls must hide now,
+    // even if the backend or Android Keystore is slow or offline.
+    const cleanup = provider.beforeSignOut().catch(() => ({state:'cleanup_pending'}));
+    socket.disconnect();
     clearGoogleProfile();
     try {
       for(const key of ['accountId','telegramId','telegramUsername','telegramFirstName',
         'telegramLastName','telegramUserData','walletAddress']) localStorage.removeItem(key);
     } catch {
-      // Still close local UI and transport if this origin cannot persist.
-    } finally {
-      socket.disconnect();
-      onSignedOut();
+      // The current Messenger UI and socket are signed out regardless.
     }
+    onSignedOut();
+    setLocallySignedOut(true);
+    setStatus('Signed out. Finishing notification cleanup…');
+    const result = await cleanup;
     setStatus(result.state === 'disabled' ? 'Signed out. Notifications are off.' :
       'Signed out. Previous notification cleanup is still pending.');
+    pendingAction.current = false;
     setBusy(false);
   }
   return <div aria-label="Messenger account actions">
-    <button type="button" disabled={busy} onClick={optIn}>Enable Messenger notifications</button>
-    <button type="button" disabled={busy} onClick={signOut}>Sign out of Messenger</button>
+    {!locallySignedOut && <>
+      <button type="button" disabled={busy} onClick={optIn}>Enable Messenger notifications</button>
+      <button type="button" disabled={busy} onClick={signOut}>Sign out of Messenger</button>
+    </>}
     {status && <p role="status">{status}</p>}
   </div>;
 }
