@@ -5,7 +5,6 @@ import { socket } from '../../utils/socket.js';
 import { APP_BUILD } from '../../config/buildInfo.js';
 
 const INLINE_STYLE_ID = 'domino-royal-inline-style';
-const GAME_SCRIPT_SELECTOR = 'script[data-domino-royal-script="true"]';
 
 export default function DominoRoyalArena() {
   useEffect(() => {
@@ -27,36 +26,30 @@ export default function DominoRoyalArena() {
       document.head.appendChild(styleTag);
     }
 
-    const existingScript = document.querySelector(GAME_SCRIPT_SELECTOR);
-    if (existingScript) {
-      existingScript.remove();
-    }
-
-    window.__DOMINO_ROYAL_ENABLE_SEATED_HUMANS = false;
-    window.__DOMINO_ROYAL_SOCKET__ = socket;
+    let active = true;
+    let stopGame;
     const basePath = import.meta.env.BASE_URL || '/';
     const normalizedBasePath = basePath.endsWith('/') ? basePath : `${basePath}/`;
-    const script = document.createElement('script');
-    script.type = 'module';
-    script.src = `${normalizedBasePath}domino-royal-game.js?v=${encodeURIComponent(APP_BUILD)}`;
-    script.dataset.dominoRoyalScript = 'true';
-    script.onload = () => {
-      if (statusNode) {
-        statusNode.textContent = 'Ready';
-      }
-    };
-    script.onerror = () => {
-      if (statusNode) {
-        statusNode.textContent = 'Game failed to load. Please refresh and try again.';
-      }
-    };
-    document.body.appendChild(script);
+    const runtimeUrl = `${normalizedBasePath}domino-royal-game.js?v=${encodeURIComponent(APP_BUILD)}`;
+
+    import(/* @vite-ignore */ runtimeUrl)
+      .then(({ startDominoRoyal }) => {
+        if (!active || !appRoot) return;
+        window.__DOMINO_ROYAL_ENABLE_SEATED_HUMANS = false;
+        window.__DOMINO_ROYAL_SOCKET__ = socket;
+        stopGame = startDominoRoyal();
+        // Keep any status the game already set for its opening animation or turn.
+        if (statusNode?.textContent === 'Loading Domino Royal…') statusNode.textContent = 'Ready';
+      })
+      .catch((error) => {
+        if (!active) return;
+        console.error('Domino Royal could not start', error);
+        if (statusNode) statusNode.textContent = 'Game failed to load. Please refresh and try again.';
+      });
 
     return () => {
-      if (typeof window.__dominoRoyalCleanup === 'function') {
-        window.__dominoRoyalCleanup('react-unmount');
-      }
-      script.remove();
+      active = false;
+      stopGame?.('react-unmount');
       delete window.__DOMINO_ROYAL_ENABLE_SEATED_HUMANS;
       delete window.__DOMINO_ROYAL_SOCKET__;
       if (appRoot) {
