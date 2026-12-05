@@ -28,7 +28,7 @@ export function chooseRoyaleGoal(bot,profile,arena,pickups,others,index){
 export class RoyaleMatch3D{
  constructor(sim,anchor,{seatCount=30,avatars=[]}={}){
   this.sim=sim;this.center={x:anchor.x,z:anchor.z};this.avatars=avatars;
-  this.time=0;this.acc=0;this.result=null;this.bots=[];this.armed=true;
+  this.time=0;this.acc=0;this.result=null;this.winnerId=null;this.bots=[];
   const n=Math.min(29,Math.max(0,(Number.isFinite(seatCount)?Math.trunc(seatCount):30)-1));
   for(let i=0;i<n;i++){
    let point;
@@ -53,6 +53,7 @@ export class RoyaleMatch3D{
   const radius=Math.max(12,115-Math.max(0,this.time-18)*1.55),arena={center,radius};
   // Only the existing isolated preview's entities participate.
   const actors=[...bots,p];const floor=sim.world;
+  const tags=new Map();
   for(let i=0;i<bots.length;i++){
    const b=bots[i],profile=profiles[i%profiles.length];
    if(b.health<=0){b.speed=0;continue;}
@@ -65,7 +66,7 @@ export class RoyaleMatch3D{
    }else if(type==='contest'&&d<9&&this.time>=b.nextTag&&point.health>0&&
        (point!==p||sim.body.grounded)&&floor.clear({...b,y:b.y+1.1},{x:point.x,z:point.z,y:(point===p?sim.body.y:point.y)+1.1},sim.cars())){
     // Abstract arcade scoring only; not ammunition or real-world ballistics.
-    b.nextTag=this.time+profile.delay;point.health=Math.max(0,point.health-9);
+    b.nextTag=this.time+profile.delay;tags.set(point,(tags.get(point)||0)+9);
    }else if(d<1.9){
     b.speed=0;b.motion='idle';b.turn=(b.turn+1)%16;
    }else if(type!=='contest'||d>5){
@@ -82,11 +83,16 @@ export class RoyaleMatch3D{
     }
    }
   }
-  for(const actor of actors)if(actor.health>0&&gap(actor,center)>radius)actor.health=Math.max(0,actor.health-18*elapsed);
+  for(const actor of actors)if(actor.health>0){
+   const zoneLoss=gap(actor,center)>radius?18*elapsed:0;
+   actor.health=Math.max(0,actor.health-(tags.get(actor)||0)-zoneLoss);
+  }
   const living=actors.filter(a=>a.health>0);
-  if(p.health<=0||living.length<=1){
-   this.result=(!living.length?'Draw':living[0]===p?'You win':'Round over');
+  if(living.length<=1){
+   const winner=living[0];
+   this.winnerId=winner?.id??null;
+   this.result=!winner?'Draw':winner===p?'You win':`AI player ${winner.id.split('-').at(-1)} wins`;
   }else if(this.time>=135){this.result='Time limit · draw';}
  }
- snapshot(){return {remaining:this.bots.filter(b=>b.health>0).length+Number(this.sim.player.health>0),result:this.result,elapsed:this.time};}
+ snapshot(){return {remaining:this.bots.filter(b=>b.health>0).length+Number(this.sim.player.health>0),result:this.result,winnerId:this.winnerId,playerEliminated:this.sim.player.health<=0,elapsed:this.time};}
 }
