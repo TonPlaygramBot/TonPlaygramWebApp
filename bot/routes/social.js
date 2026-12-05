@@ -1,10 +1,12 @@
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import User from '../models/User.js';
 import FriendRequest from '../models/FriendRequest.js';
 import Post from '../models/Post.js';
 import bot from '../bot.js';
 import socialAuthenticate from '../middleware/socialAuth.js';
 import socialMessages from './socialMessages.js';
+import { buildPeopleDirectoryFilter, projectDirectoryPerson, userIdentity, userIdentityFilter } from './socialPeopleDirectory.js';
 import { sendPushNotifications } from '../services/pushNotificationService.js';
 
 const router = Router();
@@ -48,26 +50,43 @@ async function requireRequestRecipient(req, res, identity) {
   return false;
 }
 
-function userIdentity(user) {
-  return user?.telegramId ?? user?.accountId;
-}
-
-function userIdentityFilter(identity) {
-  const value = String(identity ?? '');
-  const numeric = Number(value);
-  return { $or: [
-    { accountId: value },
-    ...(Number.isFinite(numeric) ? [{ telegramId: numeric }] : [])
-  ] };
-}
-
 function findSocialUser(identity, selection = '') {
   const query = User.findOne(userIdentityFilter(identity));
   return selection ? query.select(selection) : query;
 }
 
-router.post('/search', async (req, res) => {
-  const { query, telegramId } = req.body;
+// Limit authenticated directory queries by account across its devices; the
+// legacy search endpoint keeps its existing client contract and limits.
+const directoryLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 20,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => `social-directory:${req.auth.accountId}`,
+  handler: (_req, res) => res.status(429).json({ error: 'Too many searches. Please wait a moment and try again.' })
+});
+
+router.post('/search', (req, res, next) => {
+  if (req.body?.directory !== true) return next();
+  if (!req.auth?.socialVerified || !req.auth.accountId) return res.status(401).json({ error: 'reauthentication_required' });
+  return directoryLimiter(req, res, next);
+}, async (req, res) => {
+  const { query, telegramId, directory } = req.body || {};
+  if (directory === true) {
+    const filter = buildPeopleDirectoryFilter(query, req.auth, req.socialUser?.friends);
+    if (!filter) return res.status(400).json({ error: 'Enter 2 to 80 characters to search.' });
+    try {
+      const people = await User.find(filter)
+        .select('accountId firstName lastName nickname -_id')
+        .limit(20)
+        .maxTimeMS(2000)
+        .lean();
+      return res.json(people.map(projectDirectoryPerson).filter(person => person.socialId));
+    } catch (error) {
+      console.error('Messenger directory search failed:', error.name);
+      return res.status(503).json({ error: 'Search is temporarily unavailable. Please try again.' });
+    }
+  }
   if (!query) return res.json([]);
   if (typeof query !== 'string' || query.length > 80) return res.status(400).json({ error: 'invalid search query' });
   if (telegramId && !requireMatchingTelegram(req, res, telegramId)) return;
