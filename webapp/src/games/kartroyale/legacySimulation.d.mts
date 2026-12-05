@@ -179,7 +179,8 @@ export function createRacer(
   id: string,
   name: string,
   slot?: number,
-  ai?: boolean
+  ai?: boolean,
+  startPose?: {x:number;z:number;yaw:number;index:number} | null
 ): Racer;
 type RacePolicy = Readonly<{localBattleRivals?:boolean;localTrackRivals?:boolean}>;
 export function aiInput(r: Racer, t: Track, time: number, d?: string, racers?: Racer[], options?:RacePolicy): Input;

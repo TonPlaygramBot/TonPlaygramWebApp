@@ -23,7 +23,9 @@ export function stepDrift(r, input, dt) {
   return active;
 }
 const pads = new WeakMap();
+const NO_PADS=Object.freeze([]);
 export function boostPads(track) {
+  if(track.topology==='open')return NO_PADS;
   if (pads.has(track)) return pads.get(track);
   const result = [];
   const sections = clamp(Math.ceil(track.length / 85), 12, 36);
