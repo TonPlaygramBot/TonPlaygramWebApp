@@ -9,7 +9,10 @@ import {housingProfile} from '../tirana-east/housingCore.mjs';
  * count and intervals are a rendering approximation, not window surveying. */
 export function mappedApartmentWindowRows(b) {
  const tags=b.tags||{},id=String(b.id);
- if(!['apartments','residential'].includes(tags.building)||b.special||
+ // Existing five-level Shyqyri Ishmi residential block near Unit 2. OSM
+ // records the five floors even though its building type is generic.
+ const petroNorthHousing=id==='443995063'&&tags.building==='yes'&&tags['building:levels']==='5';
+ if((!petroNorthHousing&&!['apartments','residential'].includes(tags.building))||b.special||
     tags.amenity||tags.historic||tags.military||tags.construction||
     !Number.isFinite(b.h)||HERO_IDS.has(id)||COMPLETED_BUILDING_IDS.has(id)||AGED_HOUSING_IDS.has(id)||
     DEDICATED_ACCESS_BUILDING_IDS.has(id)||NEIGHBOURHOOD_REFERENCE_PROFILES[id]||housingProfile(b))return null;
