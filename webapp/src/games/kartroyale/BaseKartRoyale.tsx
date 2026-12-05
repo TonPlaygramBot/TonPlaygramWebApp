@@ -176,6 +176,16 @@ export default function KartRoyale({
         return false;
       }
     }),
+    [raceVolume, setRaceVolume] = useState(() => {
+      try {
+        const raw = localStorage.getItem('racingRoyal.volume');
+        if (raw === null || raw.trim() === '') return 1;
+        const value = Number(raw);
+        return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 1;
+      } catch {
+        return 1;
+      }
+    }),
     [quality, setQuality] = useState<Quality>('auto'),
     [modal, setModal] = useState<'settings' | 'help' | 'pause' | null>(null);
   const [room, setRoom] = useState<Room | null>(null),
@@ -330,6 +340,12 @@ export default function KartRoyale({
       localStorage.setItem('racingRoyal.muted', String(muted));
     } catch {}
   }, [muted]);
+  useEffect(() => {
+    audio.current?.setVolume(raceVolume);
+    try {
+      localStorage.setItem('racingRoyal.volume', String(raceVolume));
+    } catch {}
+  }, [raceVolume]);
   useEffect(() => {
     const mapping: Record<string, [string, number | boolean]> = {
       ArrowRight:['steer',1],d:['steer',1],ArrowLeft:['steer',-1],a:['steer',-1],
@@ -1369,6 +1385,18 @@ export default function KartRoyale({
                     </>
                   )}
                 </button>
+                <label className="kr-setting">
+                  <span>Race volume <output>{Math.round(raceVolume * 100)}%</output></span>
+                  <input
+                    aria-label="Race volume"
+                    type="range"
+                    min="0"
+                    max="1"
+                    step=".05"
+                    value={raceVolume}
+                    onChange={e => setRaceVolume(Number(e.currentTarget.value))}
+                  />
+                </label>
                 <p>
                   Adaptive graphics adjusts resolution during a race to keep
                   controls responsive.

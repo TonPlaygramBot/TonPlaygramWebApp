@@ -33,6 +33,8 @@ export class KartAudio {
   private lastActionShot = 0;
   private lastFootstep = 0;
   muted = false;
+  private volume = 1;
+  private masterLevel() { return this.muted ? 0 : this.volume * 0.45; }
   unlock() {
     if (!this.context)
       try {
@@ -42,7 +44,7 @@ export class KartAudio {
             .webkitAudioContext;
         const c = (this.context = new Constructor());
         const master = (this.master = c.createGain());
-        master.gain.value = this.muted ? 0 : 0.45;
+        master.gain.value = this.masterLevel();
         const limiter=c.createDynamicsCompressor();
         limiter.threshold.value=-16;limiter.knee.value=18;limiter.ratio.value=5;
         master.connect(limiter);limiter.connect(c.destination);
@@ -105,9 +107,17 @@ export class KartAudio {
   }
   setMuted(m: boolean) {
     this.muted = m;
+    this.applyMasterLevel();
+  }
+  setVolume(level: number) {
+    if (!Number.isFinite(level)) return;
+    this.volume = Math.max(0, Math.min(1, level));
+    this.applyMasterLevel();
+  }
+  private applyMasterLevel() {
     if (this.context && this.master)
       this.master.gain.setTargetAtTime(
-        m ? 0 : 0.45,
+        this.masterLevel(),
         this.context.currentTime,
         0.025
       );
