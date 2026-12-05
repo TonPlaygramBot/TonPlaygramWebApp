@@ -41,3 +41,25 @@ test('blocked opponents do not fake movement and invalid spawns cannot award a w
  const noSpawns=new RoyaleMatch3D({...sim,world:{...world(),clearance(){return false;}}},anchor);
  assert.equal(noSpawns.snapshot().result,'No valid opponent spawn points');
 });
+
+test('Turi elimination is immediate but AI settle the remaining match and determine one last survivor',()=>{
+ const player={...anchor,id:'local',health:0};
+ const sim={world:world(),state:{npcs:[],pickups:[]},player,body:{grounded:true,y:.08},cars:()=>[]};
+ const m=new RoyaleMatch3D(sim,anchor,{seatCount:3});
+ let [a,b]=sim.state.npcs;
+ Object.assign(a,{x:1,z:0,health:20,weapon:'virtual-tag'});
+ Object.assign(b,{x:3,z:0,health:9,weapon:'virtual-tag'});
+ assert.equal(m.snapshot().playerEliminated,true);
+ assert.equal(m.snapshot().result,null);
+ for(let i=0;i<4;i++)m.step(.05);
+ assert.equal(m.snapshot().remaining,1);
+ assert.equal(m.snapshot().winnerId,a.id);
+ assert.match(m.snapshot().result,/AI player 1 wins/);
+ const n=new RoyaleMatch3D(sim,anchor,{seatCount:3});
+ [a,b]=sim.state.npcs;
+ Object.assign(a,{x:1,z:0,health:9,weapon:'virtual-tag'});
+ Object.assign(b,{x:3,z:0,health:9,weapon:'virtual-tag'});
+ for(let i=0;i<4;i++)n.step(.05);
+ assert.equal(n.snapshot().winnerId,null);
+ assert.equal(n.snapshot().result,'Draw');
+});
