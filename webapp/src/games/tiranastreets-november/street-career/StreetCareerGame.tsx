@@ -28,7 +28,7 @@ import { CityMap } from '../map/MapPanel';
 import { NavigationGuidance } from '../map/NavigationGuidance';
 import { StreetArsenal } from './StreetArsenal';
 import { PropertyBankPanel } from './PropertyBankPanel';
-import {WeaponSwitcher} from '../WeaponSwitcher';
+import {CarriedWeaponHud} from '../CarriedWeaponHud';
 import {FrameRateControl} from '../FrameRateControl';
 import { difficultyOf, WEAPON_BY_ID } from '../shared/weapons.mjs';
 import { wantedStars } from '../shared/cityLife.mjs';
@@ -376,15 +376,16 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           {driving && <RadioControls radio={view.radio} onAction={action=>runtime.current?.radioAction(action)}
             onVolume={value=>runtime.current?.setRadioVolume(value)}/>}
           {!driving&&!flying&&!riding&&<AccessEquipmentControls actions={view.actions} onAction={id=>{runtime.current?.action(id);}}/>}
-          {!driving && !flying && !riding && <WeaponSwitcher
-            selected={p.weapon || ''}
+          {!driving && !flying && !riding && <CarriedWeaponHud
+            slots={p.carriedSlots || []} active={p.weapon || ''}
             disabled={!view.ready || view.paused || !!panel || !!failure || storyPreview || p.health <= 0 || p.finished || p.failed || !!p.arrest && p.arrest.phase!=='pursuit'}
-            weapons={[{id:'',label:'No weapon',icon:'✋'},...Object.entries(p.inventory).flatMap(([id, ammo]) => {
+            items={Object.entries(p.inventory).flatMap(([id, ammo]) => {
               const w = WEAPON_BY_ID.get(id);
-              return w && w.category!=='equipment' ? [{id, label: w.label, icon:({punch:'✊',egg:'🥚',tomato:'🍅'} as Record<string,string>)[id], category:w.category, thumbnail: `/assets/tirana-streets/weapon-thumbnails/${id}.webp`,
+              return w && id!=='fpsGunAttack' && w.category!=='equipment' ? [{id, label: w.label, icon:({punch:'✊',egg:'🥚',tomato:'🍅'} as Record<string,string>)[id], category:w.category, thumbnail: `/assets/tirana-streets/weapon-thumbnails/${id}.webp`,
                 ammo: w.category === 'melee' ? undefined : ammo.ammo, reserve: ammo.reserve}] : [];
-            })]}
+            })}
             onSelect={id => runtime.current?.action(`equip:${id}`) ?? false}
+            onAssign={(index,id)=>runtime.current?.carryWeapon(index,id)??false}
           />}
           <MovementStick className="tsc-stick"
             label={riding ? 'Drejto jet ski: përpara ose mbrapa me levën' : flying ? 'Aircraft steering and throttle' : driving ? 'Steer left or right' : 'Movement joystick'}

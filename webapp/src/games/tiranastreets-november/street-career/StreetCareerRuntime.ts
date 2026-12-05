@@ -1,3 +1,4 @@
+import {assignCarriedSlot,carryEligible,canSelectCarriedItem} from '../shared/carriedLoadout.mjs';
 import {reserveCapacity} from '../shared/ammunition.mjs';
 import {arcadeActionCue} from './arcadeActionCue.mjs';
 import {operationTarget} from './operationRoute.mjs';
@@ -16,7 +17,7 @@ import {
 } from '../shared/engine.mjs';
 import { WEAPONS, WEAPON_BY_ID, STARTER_WEAPON, ensureStarterWeapons } from '../shared/weapons.mjs';
 import {loadWeaponStoreAccount} from '../weaponStoreApi';
-import {applyStartingLoadout,selectedStartingLoadout} from '../startingLoadout.mjs';
+import {applyStartingLoadout,selectedStartingLoadout,DEFAULT_LOADOUT} from '../startingLoadout.mjs';
 import { collideDetailPosts } from '../../tirana-street-detail/sharedRoadDetails.mjs';
 import { CityAudio } from '../audio';
 import { StreetRenderer } from './StreetRenderer';
@@ -37,6 +38,7 @@ import {buildMapGraph,findMapRoute} from '../map/mapCore.mjs';
 type Destination = Point & {name:string;id?:string;available?:boolean};
 import {
   createCampaign,
+  STREET_SAVE_KEY,
   type StreetProfile,
   type StoragePort
 } from './campaignCore.mjs';
@@ -193,10 +195,12 @@ export class StreetCareerRuntime {
     this.input.setEnabled(false);
     campaign.apply(this.state.players.local, this.profile.loadout);
     ensureStarterWeapons(this.state.players.local);
-    applyStartingLoadout(this.state.players.local,undefined,!this.profile.active&&this.profile.completed.length===0&&Object.keys(this.profile.loadout.inventory).every(id=>id===STARTER_WEAPON||id==='combatKnife'));
-    this.profile.loadout.inventory={...this.state.players.local.inventory};
-    this.profile.loadout.weapon=this.state.players.local.weapon;
-    this.simulation.body.combat = 'ready';
+    let savedCareer=true;
+    try{savedCareer=!!storage?.getItem(STREET_SAVE_KEY);}catch{/* preserve uncertain saves */}
+    const freshKit=!savedCareer&&!this.storyPreview&&!this.profile.active&&!this.profile.explore&&!this.profile.completed.length;
+    if(freshKit)applyStartingLoadout(this.state.players.local,selectedStartingLoadout()||DEFAULT_LOADOUT,true);
+    this.profile.loadout=campaign.saveExplore(this.profile,this.state.players.local).loadout;
+    this.simulation.body.combat = this.state.players.local.weapon?'ready':'unarmed';
     if (this.profile.active && !this.storyPreview)
       this.newRun(this.profile.active.id, this.profile.active.difficulty, true);
     else {
@@ -297,7 +301,6 @@ export class StreetCareerRuntime {
       rollbackPickupState(this.simulation,restored ? phase : this.profile.active.worldPickups);
     }
     this.grantWeapons([...this.ownedWeapons]);
-    applyStartingLoadout(this.state.players.local);
     if (!restore) {
       ensureStarterWeapons(this.state.players.local);
       this.simulation.body.combat = this.state.players.local.weapon ? 'ready' : 'unarmed';
@@ -446,6 +449,14 @@ export class StreetCareerRuntime {
       this.setSettings({walkingView:modes[(modes.indexOf(this.settings.walkingView)+1)%modes.length]});
     }
   }
+  carryWeapon(index:number,id:string) {
+    const p=this.state.players.local;
+    if(this.storyPreview||this.disposed||!this.ready||this.paused||p.health<=0||p.finished||p.failed||
+       this.simulation.lanaSki?.current||this.simulation.arrest.locked||this.simulation.arrest.resisting||
+       this.simulation.body.action||p.carId||p.aircraftId)return false;
+    if(!assignCarriedSlot(p,index,id,WEAPON_BY_ID))return false;
+    return this.action(`equip:${id}`);
+  }
   action(action: string, targetId?: string | null) {
     if (this.storyPreview && /^(buy:|equip:)/.test(action)) return false;
     if (this.disposed || !this.ready) return false;
@@ -455,6 +466,19 @@ export class StreetCareerRuntime {
     ) {
       if (this.simulation.lanaSki?.current || this.simulation.arrest.locked || this.simulation.arrest.resisting || this.simulation.body.action || this.state.players.local.carId || this.state.players.local.aircraftId)
         return false;
+      const p=this.state.players.local;
+      if(p.health<=0||p.finished||p.failed)return false;
+      if(action.startsWith('equip:')){
+        const id=action.slice(6);
+        // The arsenal may select owned gear outside the quick rail. This
+        // deliberately replaces one slot, never creates a fourth carry item.
+        if(id&&!carryEligible(id,p.inventory,WEAPON_BY_ID))return false;
+        if(id&&!canSelectCarriedItem(p,id,WEAPON_BY_ID)){
+          const slots=p.carriedSlots||[];
+          const empty=slots.indexOf(null), selected=slots.indexOf(p.weapon);
+          if(!assignCarriedSlot(p,empty>=0?empty:selected>=0?selected:slots.length-1,id,WEAPON_BY_ID))return false;
+        }
+      }
       const item=action.startsWith('buy:')?action.slice(4):'';
       if(WEAPON_BY_ID.has(item)&&!this.state.players.local.inventory[item])return false;
       interact(this.state, 'local', action);

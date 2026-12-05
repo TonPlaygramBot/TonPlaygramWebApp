@@ -1,3 +1,4 @@
+import {reserveCapacity} from './shared/ammunition.mjs';
 import {WEAPON_BY_ID, STARTER_WEAPON} from './shared/weapons.mjs';
 import {UPLOADED_WEAPONS} from './shared/uploadedWeapons.mjs';
 
@@ -44,8 +45,13 @@ export function applyStartingLoadout(player, ids=selected, fresh=false) {
   if(!validStartingLoadout(ids))return false;
   player.inventory ||= {};
   if(fresh && !ids.includes(STARTER_WEAPON))delete player.inventory[STARTER_WEAPON];
-  for(const id of ids){const w=WEAPON_BY_ID.get(id);player.inventory[id] ||= {ammo:w.magazine,reserve:w.magazine*3};}
-  player.weapon=ids[0];
+  for(const id of ids){
+    const w=WEAPON_BY_ID.get(id);
+    if(fresh||!player.inventory[id])player.inventory[id]={ammo:w.magazine,reserve:Math.min(reserveCapacity(w),w.magazine*(fresh?5:3))};
+  }
+  if(fresh||!Array.isArray(player.carriedSlots)){
+    player.carriedSlots=[...ids];player.weapon=ids[0];player.holsteredWeapon=ids[0];
+  }
   player.reloadAt=0;
   return true;
 }
