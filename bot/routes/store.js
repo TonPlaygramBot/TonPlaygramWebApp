@@ -2,7 +2,7 @@ import { Router } from 'express';
 import authenticate from '../middleware/auth.js';
 import selfTpgBalance from '../middleware/selfTpgBalance.js';
 import User from '../models/User.js';
-import { ensureTransactionArray, resolveAccountBalance } from '../utils/userUtils.js';
+import { buildStorefrontWalletUpdate,commitExistingStorefront } from '../utils/storefrontWalletCommit.js';
 import {
   findMemoryUser,
   saveMemoryUser,
@@ -95,10 +95,6 @@ export function applyStoreItemDelivery(user, items = []) {
   };
 }
 
-function resolveUserBalance(user) {
-  return resolveAccountBalance(user);
-}
-
 function isPrivileged(req) {
   return req.auth?.apiToken === true;
 }
@@ -115,10 +111,7 @@ function canAccessUser(req, user) {
 async function handleTpcPurchase(req, res) {
   const { accountId, bundle, txHash } = req.body;
   const useMemoryStore = shouldUseMemoryUserStore();
-  const findUser = async (query) =>
-    useMemoryStore ? findMemoryUser(query) : User.findOne(query);
-  const persistUser = async (user) =>
-    useMemoryStore ? saveMemoryUser(user) : user.save();
+  const load = () => useMemoryStore ? findMemoryUser({accountId}) : User.findOne({accountId}).lean();
 
   if (!accountId) {
     return res.status(400).json({ error: 'accountId required' });
@@ -138,12 +131,6 @@ async function handleTpcPurchase(req, res) {
     return res.status(400).json({ error: 'items bundle required' });
   }
 
-  const user = await findUser({ accountId });
-  if (!user) return res.status(404).json({ error: 'account not found' });
-  if (!canAccessUser(req, user)) {
-    return res.status(403).json({ error: 'forbidden' });
-  }
-
   const rawItems = bundle.items.filter(Boolean);
   if (!rawItems.length) {
     return res.status(400).json({ error: 'items required' });
@@ -161,39 +148,27 @@ async function handleTpcPurchase(req, res) {
     return res.status(400).json({ error: 'invalid bundle total' });
   }
 
-  ensureTransactionArray(user);
-  const balance = resolveUserBalance(user);
-  if (balance < totalPrice) {
-    return res.status(400).json({ error: 'insufficient balance' });
+  try {
+    const result=await commitExistingStorefront({load,canAccess:(user)=>canAccessUser(req,user),
+      deliver:applyStoreItemDelivery,items,totalPrice,
+      commit:async change=>{
+        if(useMemoryStore){
+          const {row,staged,receipt,next}=change;
+          // The test-only in-memory store has no async write between check and save.
+          if(findMemoryUser({accountId})!==row)return false;
+          saveMemoryUser({...staged,balance:next,transactions:[...(row.transactions??[]),receipt]});
+          return true;
+        }
+        const {filter,update}=buildStorefrontWalletUpdate(change);
+        const result=await User.updateOne(filter,update,{runValidators:true});
+        return result.modifiedCount===1;
+      }});
+    return res.status(result.status).json(result.body);
+  } catch(error) {
+    // A connection failure can contain an ambiguous write outcome; never retry it.
+    console.error('Storefront checkout could not confirm a result:',error.name);
+    return res.status(503).json({error:'checkout_not_confirmed'});
   }
-
-  const txDate = new Date();
-
-  const delivery = applyStoreItemDelivery(user, items);
-
-  user.transactions.push({
-    amount: -totalPrice,
-    type: 'storefront',
-    token: 'TPG',
-    status: 'delivered',
-    date: txDate,
-    detail: 'Storefront purchase',
-    items: items.map((item) => JSON.stringify(item))
-  });
-  user.balance = balance - totalPrice;
-  await persistUser(user);
-
-  return res.json({
-    balance: user.balance,
-    date: txDate,
-    paymentToken: 'TPG',
-    delivery: {
-      pool: delivery.pool.length,
-      snooker: delivery.snooker.length,
-      airHockey: delivery.airHockey.length,
-      unsupported: delivery.unsupported.length
-    }
-  });
 }
 
 // Signed-in player’s existing TonPlayGram balance. No checkout is enabled here.

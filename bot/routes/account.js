@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import User from '../models/User.js';
 import authenticate from '../middleware/auth.js';
 import selfTpgBalance from '../middleware/selfTpgBalance.js';
+import {accountBalanceRepairFilter,resolveAccountReadSnapshot} from '../utils/accountBalanceRepair.js';
 import { optionalAuthenticate } from '../middleware/auth.js';
 import { verifyRequestedIdentity, identityOwnsUser, sendIdentityError } from '../middleware/accountIdentity.js';
 import {
@@ -23,6 +24,7 @@ import { mintGiftNFT } from '../utils/nftService.js';
 import { generateWalletAddress } from '../utils/wallet.js';
 import { fetchTelegramInfo } from '../utils/telegram.js';
 import { applyStoreItemDelivery } from './store.js';
+import { buildStorefrontWalletUpdate,commitExistingStorefront } from '../utils/storefrontWalletCommit.js';
 import { POOL_ROYALE_STORE_ITEMS } from '../../webapp/src/config/poolRoyaleInventoryConfig.js';
 import { SNOOKER_ROYALE_STORE_ITEMS } from '../../webapp/src/config/snookerRoyalInventoryConfig.js';
 
@@ -165,25 +167,27 @@ router.post('/create', optionalAuthenticate, async (req, res) => {
 // Backwards-compatible signed balance API; the game Store uses the same handler.
 router.get('/self-tpg-balance', selfTpgBalance);
 
+// Compatibility readers may repair a provably stale low balance, never save
+// a whole snapshot after a second wallet writer has committed.
+async function readAccountBalance(user,req) {
+ return resolveAccountReadSnapshot({
+  initial:user,resolveBalance:resolveAccountBalance,canRead:(value)=>value.accountId===user.accountId&&canAccessUser(req,value),
+  reload:()=>User.findById(user._id),
+  atomicRepair:(value,observed,balance)=>User.updateOne(accountBalanceRepairFilter(value,observed,balance),{$set:{balance}}),
+  onError:error=>console.error('Failed to reconcile account balance:',error.message)
+ });
+}
+
 router.post('/balance', authenticate, async (req, res) => {
   const { accountId } = req.body;
   if (!accountId) return res.status(400).json({ error: 'accountId required' });
 
   const user = await User.findOne({ accountId });
   if (!user) return res.status(404).json({ error: 'account not found' });
-  if (!canAccessUser(req, user)) {
-    return res.status(403).json({ error: 'forbidden' });
-  }
-  const balance = resolveAccountBalance(user);
-  if (user.balance !== balance) {
-    user.balance = balance;
-    try {
-      await user.save();
-    } catch (err) {
-      console.error('Failed to update balance:', err.message);
-    }
-  }
-  res.json({ balance });
+  if (!canAccessUser(req, user)) return res.status(403).json({ error: 'forbidden' });
+  const view=await readAccountBalance(user,req);
+  if (!view) return res.status(403).json({ error: 'forbidden' });
+  res.json({ balance:view.balance });
 });
 
 // Get full account info including gifts and transactions
@@ -193,33 +197,22 @@ router.post('/info', authenticate, async (req, res) => {
 
   const user = await User.findOne({ accountId });
   if (!user) return res.status(404).json({ error: 'account not found' });
-  if (!canAccessUser(req, user)) {
-    return res.status(403).json({ error: 'forbidden' });
-  }
-
-  ensureTransactionArray(user);
-  if (!Array.isArray(user.gifts)) user.gifts = [];
-
-  const balance = resolveAccountBalance(user);
-  if (user.balance !== balance) {
-    user.balance = balance;
-    try {
-      await user.save();
-    } catch (err) {
-      console.error('Failed to update balance:', err.message);
-    }
-  }
+  if (!canAccessUser(req, user)) return res.status(403).json({ error: 'forbidden' });
+  const view=await readAccountBalance(user,req);
+  if (!view) return res.status(403).json({ error: 'forbidden' });
+  const profile=view.user;
+  ensureTransactionArray(profile);
 
   res.json({
-    accountId: user.accountId,
-    telegramId: user.telegramId,
-    nickname: user.nickname,
-    firstName: user.firstName,
-    lastName: user.lastName,
-    photo: user.photo,
-    balance: user.balance,
-    gifts: user.gifts,
-    transactions: user.transactions
+    accountId: profile.accountId,
+    telegramId: profile.telegramId,
+    nickname: profile.nickname,
+    firstName: profile.firstName,
+    lastName: profile.lastName,
+    photo: profile.photo,
+    balance: view.balance,
+    gifts: Array.isArray(profile.gifts) ? profile.gifts : [],
+    transactions: profile.transactions
   });
 });
 
@@ -490,12 +483,6 @@ router.post('/store-purchase', authenticate, async (req, res) => {
     return res.status(400).json({ error: 'items bundle required' });
   }
 
-  const sender = await User.findOne({ accountId: purchaserAccountId });
-  if (!sender) return res.status(404).json({ error: 'account not found' });
-  if (!canAccessUser(req, sender)) {
-    return res.status(403).json({ error: 'forbidden' });
-  }
-
   const rawItems = bundle.items.filter(Boolean);
   if (!rawItems.length) {
     return res.status(400).json({ error: 'items required' });
@@ -513,57 +500,33 @@ router.post('/store-purchase', authenticate, async (req, res) => {
     return res.status(400).json({ error: 'invalid bundle total' });
   }
 
-  if (sender.balance < totalPrice) {
-    return res.status(400).json({ error: 'insufficient balance' });
-  }
-
-  ensureTransactionArray(sender);
-
-  const txDate = new Date();
-
-  const delivery = applyStoreItemDelivery(sender, items);
-
-  sender.balance -= totalPrice;
-  sender.transactions.push({
-    amount: -totalPrice,
-    type: 'storefront',
-    token: 'TPG',
-    status: 'delivered',
-    date: txDate,
-    detail: 'Store purchase',
-    items: items.map((item) => JSON.stringify(item))
-  });
-
-  await sender.save();
-
-  if (sender.telegramId) {
-    const preview = resolveStoreItemPreview(items);
-    const itemCount = items.length;
-    const itemLabel =
-      itemCount > 1
-        ? `${preview.label} +${itemCount - 1} more`
-        : preview.label;
-
-    sendStorePurchaseNotification(bot, sender.telegramId, {
-      totalPrice,
-      date: txDate,
-      thumbnail: preview.thumbnail,
-      itemLabel
-    }).catch((err) => {
-      console.error('Failed to send Telegram store receipt:', err.message);
+  let result;
+  try {
+    result=await commitExistingStorefront({
+      mode:'account-legacy',items,totalPrice,deliver:applyStoreItemDelivery,
+      load:()=>User.findOne({accountId:purchaserAccountId}).lean(),
+      canAccess:(user)=>canAccessUser(req,user),
+      commit:async change=>{
+        const {filter,update}=buildStorefrontWalletUpdate(change);
+        return User.findOneAndUpdate(filter,update,
+          {new:true,runValidators:true,projection:{transactions:{$slice:-1}}}).lean();
+      }
     });
+  } catch(error) {
+    console.error('Store purchase could not confirm a result:',error.name);
+    return res.status(503).json({error:'checkout_not_confirmed'});
   }
 
-  return res.json({
-    balance: sender.balance,
-    transaction: sender.transactions[sender.transactions.length - 1],
-    paymentToken: 'TPG',
-    delivery: {
-      pool: delivery.pool.length,
-      snooker: delivery.snooker.length,
-      unsupported: delivery.unsupported.length
-    }
-  });
+  if (result.status===200&&result.telegramId) {
+    const preview=resolveStoreItemPreview(items);
+    const itemCount=items.length;
+    const itemLabel=itemCount>1?`${preview.label} +${itemCount-1} more`:preview.label;
+    sendStorePurchaseNotification(bot,result.telegramId,{
+      totalPrice,date:result.date,thumbnail:preview.thumbnail,itemLabel
+    }).catch(err=>console.error('Failed to send Telegram store receipt:',err.message));
+  }
+
+  return res.status(result.status).json(result.body);
 });
 
 // Convert received gifts to TPG
