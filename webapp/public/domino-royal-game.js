@@ -10,6 +10,10 @@ import { MeshoptDecoder } from '/vendor/three/examples/jsm/libs/meshopt_decoder.
 import { clone as cloneSkeleton } from '/vendor/three/examples/jsm/utils/SkeletonUtils.js';
 import './flag-emojis.js';
 
+// Keep one game instance per mount even when the browser caches this module.
+export function startDominoRoyal() {
+const instanceListeners = new AbortController();
+const listenerSignal = instanceListeners.signal;
 const urlParams = new URLSearchParams(window.location.search);
 const DOMINO_ONLINE_MODE = (urlParams.get('mode') || '').toLowerCase() === 'online';
 const DOMINO_ONLINE_TABLE_ID = urlParams.get('tableId') || urlParams.get('table') || '';
@@ -614,13 +618,6 @@ function unlockInteractiveAudio() {
   ensureAudioContext();
 }
 
-['pointerdown', 'touchstart', 'keydown'].forEach((eventName) => {
-  window.addEventListener(eventName, unlockInteractiveAudio, {
-    once: true,
-    passive: true
-  });
-});
-
 function isSoundEnabled() {
   return !!feedbackSettings.sound;
 }
@@ -892,6 +889,13 @@ try {
   }
   throw error;
 }
+['pointerdown', 'touchstart', 'keydown'].forEach((eventName) => {
+  window.addEventListener(eventName, unlockInteractiveAudio, {
+    once: true,
+    passive: true,
+    signal: listenerSignal
+  });
+});
 const prefersUhd = urlParams.get('uhd') === '1';
 renderer.shadowMap.enabled = !IS_TELEGRAM_RUNTIME;
 renderer.shadowMap.autoUpdate = true;
@@ -7413,7 +7417,7 @@ window.addEventListener('dominoRoyalInventoryUpdate', (event) => {
     appearance = sanitizeAppearance(appearance, dominoInventory);
     applyAppearanceChange({ refresh: true });
   }
-});
+}, { signal: listenerSignal });
 
 function createOptionPreview(key, option) {
   const swatch = document.createElement('div');
@@ -7822,7 +7826,7 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') {
     closeConfigPanel();
   }
-});
+}, { signal: listenerSignal });
 
 if (typeof MutationObserver !== 'undefined') {
   selfVideoObserver = new MutationObserver(() => {
@@ -12077,6 +12081,11 @@ function detachRuntimeListeners() {
 function shutdownDominoRoyal(reason = 'unknown') {
   if (isGameShuttingDown) return;
   isGameShuttingDown = true;
+  instanceListeners.abort();
+  clearContextLossTimer();
+  clearTimeout(cpuMoveTimeout);
+  clearTimeout(pendingTurnAdvanceTimeout);
+  audioCtx?.close?.()?.catch(() => {});
   try {
     if (typeof animationFrameId === 'number') {
       cancelAnimationFrame(animationFrameId);
@@ -12107,7 +12116,6 @@ function shutdownDominoRoyal(reason = 'unknown') {
   }
 }
 
-window.__dominoRoyalCleanup = shutdownDominoRoyal;
 
 function tick(now) {
   if (isGameShuttingDown) return;
@@ -12210,4 +12218,7 @@ if (shouldRunHallwayEntry) {
   startHallwayEntry();
 } else {
   positionCameraForViewport({ force: true });
+}
+
+return shutdownDominoRoyal;
 }
