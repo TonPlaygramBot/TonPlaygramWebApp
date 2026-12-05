@@ -1,3 +1,5 @@
+import {mountPikLotiFacade} from './pikLotiFacade';
+import {PIK_LOTI_ID} from './pikLotiVolume.mjs';
 import {mountLamceFrontage} from './lamceFrontage';
 import {BIG_LONDON_BUILDING,mountBigLondonFacade} from './bigLondonFacade';
 import {mountTabakeveMasonry} from './tabakeveMasonry';
@@ -29,6 +31,7 @@ export class TabakeveQuarterLayer {
  private batches=new Map<string,T.InstancedMesh>();
  private bigLondon?:T.Group;
  private lamce?:T.Group;
+ private pikLoti?:T.Group;
  private signs=new T.Group();private todiSigns=new T.Group();private materials:T.Material[]=[];private textures:T.Texture[]=[];
  private near=nearbyIndex(QUARTER.buildings);
  private cache=new Map<string,ReturnType<typeof quarterFacadeParts>>();
@@ -44,6 +47,8 @@ export class TabakeveQuarterLayer {
   for(const [key,geometry,capacity] of [['box',new T.BoxGeometry(1,1,1),2400],['tank',new T.CylinderGeometry(.5,.5,1,10),96]] as const){
    const mesh=new T.InstancedMesh(geometry,material,capacity);mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.batches.set(key,mesh);this.group.add(mesh);
   }
+  this.pikLoti=mountPikLotiFacade(NEIGHBOURHOOD.buildings,this.blocked??undefined,this.materials,this.textures)??undefined;
+  if(this.pikLoti){this.pikLoti.visible=false;this.group.add(this.pikLoti);}
   this.buildBridge();const frontages=petroNiniFrontages();
   const reviewed=petroMarketRow(NEIGHBOURHOOD);
   const vjosa=petroVjosaBay(NEIGHBOURHOOD);
@@ -332,9 +337,10 @@ export class TabakeveQuarterLayer {
   // Single shared owner; never request the photo when the track excludes the bridge.
   if(this.bridge.visible&&!this.masonry)this.masonry=mountTabakeveMasonry(this.bridge);
   this.signs.visible=Math.hypot(viewer.x-936,viewer.z-237)<(battery?140:320);
+  if(this.pikLoti)this.pikLoti.visible=Math.hypot(viewer.x-this.pikLoti.position.x,viewer.z-this.pikLoti.position.z)<(battery?110:190);
   this.todiSigns.visible=Math.hypot(viewer.x-1197,viewer.z-211)<(battery?140:320);
   const nearby=this.near(viewer,battery?90:170,battery?14:36),parts=[];
-  for(const b of nearby){if(TREATMENT_IDS.has(b.id)||(this.bigLondon&&b.id===BIG_LONDON_BUILDING)||(this.lamce&&b.id==='443994764'))continue;if(!this.cache.has(b.id))this.cache.set(b.id,quarterFacadeParts(b));parts.push(...this.cache.get(b.id)!);}
+  for(const b of nearby){if((this.pikLoti&&b.id===PIK_LOTI_ID)||TREATMENT_IDS.has(b.id)||(this.bigLondon&&b.id===BIG_LONDON_BUILDING)||(this.lamce&&b.id==='443994764'))continue;if(!this.cache.has(b.id))this.cache.set(b.id,quarterFacadeParts(b));parts.push(...this.cache.get(b.id)!);}
   for(const b of PETRO_TODI)if(Math.hypot(viewer.x-b.x,viewer.z-b.z)<(battery?100:180))parts.push(...b.parts.filter(p=>!this.blocked?.(p.x,p.z,Math.max(2,p.w/2))));
   parts.sort((a,b)=>Math.hypot(a.x-viewer.x,a.z-viewer.z)-Math.hypot(b.x-viewer.x,b.z-viewer.z));
   this.batches.forEach(mesh=>mesh.count=0);
