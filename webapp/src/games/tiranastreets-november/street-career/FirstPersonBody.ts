@@ -699,7 +699,6 @@ export class FirstPersonBody {
       time < p.nextShot &&
       time >= p.nextShot - (config?.interval || 0.1) &&
       time < p.nextShot - (config?.interval || 0.1) + 0.05;
-    if (firstPerson && b.aim && pose.anchors.zoom>1 && !reload && wall===0) this.weapon.visible=false;
     this.gait = b.gait;
   }
   syncLoot(

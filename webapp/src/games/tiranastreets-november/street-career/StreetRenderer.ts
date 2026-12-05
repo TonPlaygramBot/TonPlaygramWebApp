@@ -3,7 +3,6 @@ import { GameplayFrameStats } from './gameplayFrameStats.mjs';
 import {AliDemiPitchLayer} from './AliDemiPitchLayer';
 import {WORLD} from '../shared/world.mjs';
 import {EquipmentVisuals} from './EquipmentVisuals';
-import {equipmentZoom} from '../shared/equipment.mjs';
 import {streetOpticalView} from './streetOpticalView.mjs';
 import {traceShot} from './shotCore.mjs';
 import {WEAPON_BY_ID} from '../shared/weapons.mjs';
@@ -111,8 +110,9 @@ export class StreetRenderer extends CityRenderer {
     ]);
   }
   override orbit(dx: number, dy: number) {
-    const b = this.simulation?.body,
-      scale = this.settings.sensitivity * (b?.aim ? this.settings.aimSensitivity / equipmentZoom(this.simulation?.player || {}) : 1);
+    const sim=this.simulation;
+    const view=streetOpticalView(sim?.player,sim?.body,sim?.access,!!sim?.lanaSki?.current);
+    const scale=this.settings.sensitivity*(view.mode==='none'?1:this.settings.aimSensitivity/view.zoom);
     // Preserve the Career sensitivity while sharing the manual-look timeout.
     super.orbit(dx*scale*2/3,dy*scale);
   }
@@ -133,8 +133,8 @@ export class StreetRenderer extends CityRenderer {
       this.bodyRig.update(actor,{...p,weapon:''},{...sim.body,yaw:craft.heading,pitch:0},state.elapsed,dt,undefined,false,craft);
       return true;
     }
-    this.bodyRig.update(actor, p, sim.body, state.elapsed, dt, car, car ? this.vehicleView === 'cockpit' : this.eyeView || this.cameraInsidePlayer);
     const sight=streetOpticalView(p,sim.body,sim.access,!!car);
+    this.bodyRig.update(actor, p, sim.body, state.elapsed, dt, car, car ? this.vehicleView === 'cockpit' : this.eyeView || this.cameraInsidePlayer || sight.hideHeldProp);
     if(sight.hideHeldProp||sim.access.parachute.open)this.bodyRig.weapon.visible=false;
     return true;
   }
@@ -148,6 +148,7 @@ export class StreetRenderer extends CityRenderer {
     const previousNear = this.camera.near;
     this.camera.near=car&&this.vehicleView==='cockpit'?.035:.15;
     const aircraft=sim.flight.current,craft=sim.lanaSki?.current;
+    const sight=streetOpticalView(p,b,sim.access,!!(car||aircraft||craft));
     this.airMobility.pilotAircraftId=aircraft&&sim.flight.view==='pilot'?aircraft.id:null;
     if(craft){
       this.flightHeading=undefined;this.flightId=undefined;
@@ -197,7 +198,7 @@ export class StreetRenderer extends CityRenderer {
       }
     } else {
       this.flightHeading = undefined;this.flightId=undefined;
-      if(this.eyeView){
+      if(this.eyeView||sight.hideHeldProp){
         this.followCamera?.reset();
         this.cameraInsidePlayer=false;
         this.camera.position.set(p.x, b.y + b.eye, p.z);
@@ -222,7 +223,7 @@ export class StreetRenderer extends CityRenderer {
         }
       }
     }
-    if(!car&&!aircraft&&!craft)this.bodyRig.setEyeView(this.eyeView||this.cameraInsidePlayer);
+    if(!car&&!aircraft&&!craft)this.bodyRig.setEyeView(this.eyeView||this.cameraInsidePlayer||sight.hideHeldProp);
     const d = car?driverDirection(car,this.yaw,this.pitch):direction3(this.yaw, this.pitch);
     if(car&&this.vehicleView==='cockpit'){const up=driverUp(car);this.camera.up.set(up.x,up.y,up.z);}
     if(car&&this.vehicleView==='cockpit')this.camera.lookAt(
@@ -230,7 +231,6 @@ export class StreetRenderer extends CityRenderer {
       this.camera.position.y + d.y,
       this.camera.position.z + d.z
     );
-    const sight=streetOpticalView(p,b,sim.access,!!(car||aircraft||craft));
     const zoom=sight.zoom;
     const baseFov=this.settings.fov-(sight.mode==='iron'?17:0)+(car&&this.vehicleView!=='cockpit'?Math.min(5,Math.abs(car.speed)*.14):0);
     const fov=aircraft&&sim.flight.view==='pilot'?pilotView(aircraft,this.yaw,this.pitch,this.camera.aspect).fov:car&&this.vehicleView==='cockpit'?driverFov(this.camera.aspect):2*Math.atan(Math.tan(baseFov*Math.PI/360)/zoom)*180/Math.PI;
