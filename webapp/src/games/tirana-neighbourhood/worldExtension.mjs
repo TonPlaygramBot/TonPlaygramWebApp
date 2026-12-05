@@ -1,3 +1,4 @@
+import {applyReviewedJordanApartments} from './reviewedJordanApartments.mjs';
 /** Keep the original centre byte-for-byte. Attach source segments only where a
  * complete duplicated road segment proves the shared endpoint correspondence.
  * Never join coincident crossings or nearby endpoints by distance. */
@@ -33,11 +34,12 @@ export function extendNeighbourhood(core,region){
  const connected=new Set([0]),queue=[0];for(let i=0;i<queue.length;i++)for(const n of adj[queue[i]])if(!connected.has(n)){connected.add(n);queue.push(n);}
  const remap=new Map([...connected].sort((a,b)=>a-b).map((id,i)=>[id,i]));
  const newRoads=region.roads.filter(r=>!coreRoads.has(segmentKey(r)));
- return {...core,bounds:region.bounds,roads:[...core.roads,...newRoads],buildings:[...core.buildings,...region.buildings],
+ const buildings=applyReviewedJordanApartments(region.buildings);
+ return {...core,bounds:region.bounds,roads:[...core.roads,...newRoads],buildings:[...core.buildings,...buildings],
   water:[...(core.water??[]),...(region.water??[]).filter(w=>w.line)],
   waterAreas:[...(core.waterAreas??[]),...(region.water??[]).filter(w=>w.polygons)],
   sourceNodeAliases:{...(core.sourceNodeAliases||{}),...sourceNodeAliases},
   graph:{nodes:[...remap.keys()].map(i=>nodes[i]),edges:edges.filter(([a,b])=>remap.has(a)&&remap.has(b)).map(([a,b])=>[remap.get(a),remap.get(b)]),directions:directions.filter((_,i)=>remap.has(edges[i][0])&&remap.has(edges[i][1]))},
-  regionalSource:region.source,regionalCoverage:{sourceRoads:region.roads.length,addedRoads:newRoads.length,addedBuildings:region.buildings.length,provenSeamNodes:proven.size},
+  regionalSource:region.source,regionalCoverage:{sourceRoads:region.roads.length,addedRoads:newRoads.length,addedBuildings:buildings.length,provenSeamNodes:proven.size},
   attribution:core.attribution,source:core.source,sourceSha256:core.sourceSha256};
 }
