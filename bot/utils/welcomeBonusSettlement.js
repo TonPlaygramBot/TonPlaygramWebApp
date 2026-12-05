@@ -80,7 +80,7 @@ export function createWelcomeBonusSettlement({client,db,startsAt,cap,clock=Date.
       {$match:{_id:user._id}},
       {$project:{rows:{$filter:{
         input:{$cond:[{$isArray:'$transactions'},'$transactions',[]]},
-        as:'row', cond:{$eq:['$row.transactionId',id]}, limit:2
+        as:'row', cond:{$eq:['$$row.transactionId',id]}, limit:2
       }}}}
     ],{session}).toArray();
     const rows = wallet?.rows;
