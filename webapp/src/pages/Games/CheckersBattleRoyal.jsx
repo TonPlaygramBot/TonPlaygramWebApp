@@ -32,6 +32,7 @@ import {
 } from '../../utils/murlanTable.js';
 import { TABLE_CLOTH_OPTIONS } from '../../utils/tableCustomizationOptions.js';
 import AvatarTimer from '../../components/AvatarTimer.jsx';
+import CheckersFlatBoard from '../../components/CheckersFlatBoard.jsx';
 import BottomLeftIcons from '../../components/BottomLeftIcons.jsx';
 import GiftPopup from '../../components/GiftPopup.jsx';
 import {
@@ -1606,6 +1607,8 @@ export default function CheckersBattleRoyal() {
   const [canReplay, setCanReplay] = useState(false);
   const [isAnimating, setIsAnimating] = useState(false);
   const [arenaError, setArenaError] = useState(null);
+  const [, refreshFlatBoard] = useState(0);
+  const flatBoardActive = Boolean(arenaError) && mode !== 'online';
   const [gameOver, setGameOver] = useState(null);
   gameOverRef.current = gameOver;
   const [capturedBySide, setCapturedBySide] = useState({
@@ -2277,6 +2280,175 @@ export default function CheckersBattleRoyal() {
     []
   );
 
+  const applyMove = useCallback((r, c) => {
+    if (gameOverRef.current || rulesStateRef.current.winner || rulesStateRef.current.draw || pendingMoveRef.current ||
+        replayControllerRef.current.isActive() || activeAnimationsRef.current.some((anim) => anim.type === 'move')) return;
+    const isOnlineGame = onlineRef.current.enabled;
+    if (isOnlineGame && !onlineRef.current.synced) return;
+    const activeTurn = turnRef.current;
+    if (
+      !canControlCheckersTurn({
+        isOnlineGame,
+        activeTurn,
+        playerSide: onlineRef.current.side
+      })
+    ) {
+      setStatus('Waiting for opponent move…');
+      return;
+    }
+    const board = boardRef.current;
+    const selected = selectedRef.current;
+    const sideMoves = getMovesForSide(board, activeTurn, rulesStateRef.current.requiredFrom);
+    if (!sideMoves.length) {
+      const winnerSide = activeTurn === HUMAN_SIDE ? AI_SIDE : HUMAN_SIDE;
+      setStatus(
+        `${activeTurn === HUMAN_SIDE ? 'You' : 'AI'} has no legal moves. ${winnerSide === HUMAN_SIDE ? 'You' : 'AI'} win.`
+      );
+      setGameOver(winnerSide);
+      return;
+    }
+
+    const piece = board[r][c];
+    if (piece && piece.side === activeTurn) {
+      const forcedCaptures = sideMoves.filter((move) => move.capture);
+      if (
+        forcedCaptures.length &&
+        !forcedCaptures.some((move) => move.from.r === r && move.from.c === c)
+      ) {
+        setStatus(
+          'Capture is mandatory. Choose a highlighted capturing piece.'
+        );
+        return;
+      }
+      selectedRef.current = { r, c };
+      renderHighlights();
+      return;
+    }
+    if (!selected) return;
+    const forcedCaptures = sideMoves.filter((move) => move.capture);
+    const legalMoves = forcedCaptures.length
+      ? forcedCaptures.filter(
+          (move) => move.from.r === selected.r && move.from.c === selected.c
+        )
+      : sideMoves.filter(
+          (move) => move.from.r === selected.r && move.from.c === selected.c
+        );
+    const move = legalMoves.find((m) => m.r === r && m.c === c);
+    if (!move) return;
+    if (isOnlineGame && onlineRef.current.tableId) {
+      const clientMoveId = `${onlineRef.current.accountId || 'guest'}-${Date.now()}-${Math.random()
+        .toString(36)
+        .slice(2, 8)}`;
+      pendingMoveRef.current = clientMoveId;
+      window.clearTimeout(pendingMoveTimerRef.current);
+      pendingMoveTimerRef.current = window.setTimeout(() => {
+        if (pendingMoveRef.current !== clientMoveId) return;
+        onlineRef.current.synced = false;
+        setStatus('Waiting for confirmation. Refreshing the board…');
+        socket.emit('checkersSyncRequest', { tableId: onlineRef.current.tableId });
+      }, 8000);
+      socket.emit('checkersMove', {
+        tableId: onlineRef.current.tableId,
+        move: {
+          from: { ...selected },
+          to: { r, c },
+          clientMoveId
+        }
+      });
+      selectedRef.current = null;
+      renderHighlights();
+      setStatus('Move submitted…');
+      return;
+    }
+
+    const beforeBoard = copyBoard(board);
+    const applied = applyMoveToBoard(board, {
+      from: { ...selected },
+      ...move
+    }, { ...rulesStateRef.current, trackDraws: true, turn: activeTurn });
+    if (!applied) return;
+    rulesStateRef.current = applied;
+    const movedPieceBefore = beforeBoard[selected.r]?.[selected.c];
+    if (movedPieceBefore?.side) {
+      queueMoveAnimationRef.current({
+        from: { ...selected },
+        to: { r, c },
+        side: movedPieceBefore.side,
+        king: movedPieceBefore.king,
+        capture: Array.isArray(move.capture)
+      });
+    }
+
+    if (Array.isArray(move.capture)) {
+      const [captureR, captureC] = move.capture;
+      const capturedPiece = beforeBoard[captureR]?.[captureC];
+      if (capturedPiece?.side) {
+        setCapturedBySide((prev) => ({
+          ...prev,
+          [activeTurn]: [...prev[activeTurn], capturedPiece]
+        }));
+      }
+    }
+
+    boardRef.current = applied.board;
+    const moveAudio = move.capture
+      ? captureSoundRef.current
+      : moveSoundRef.current;
+    if (moveAudio) moveAudio.currentTime = 0;
+    moveAudio?.play().catch(() => {});
+    renderPiecesRef.current();
+
+    if (move.capture && applied.chainCaptures.length) {
+      selectedRef.current = { r, c };
+      replayStateRef.current = {
+        beforeBoard,
+        afterBoard: copyBoard(applied.board),
+        beforeTurn: activeTurn,
+        afterTurn: activeTurn
+      };
+      setCanReplay(true);
+      setStatus(
+        activeTurn === HUMAN_SIDE
+          ? 'Chain capture required. Continue capturing.'
+          : 'Chain capture required. Continue capturing.'
+      );
+      renderHighlights();
+      return;
+    }
+
+    selectedRef.current = null;
+    const nextTurn = activeTurn === HUMAN_SIDE ? AI_SIDE : HUMAN_SIDE;
+    replayStateRef.current = {
+      beforeBoard,
+      afterBoard: copyBoard(applied.board),
+      beforeTurn: activeTurn,
+      afterTurn: nextTurn
+    };
+    setCanReplay(true);
+    if (applied.draw) {
+      setGameOver('draw');
+      setTurn(nextTurn);
+      setStatus(applied.reason === 'threefold_repetition' ? 'Draw by threefold repetition.' : 'Draw: 40 moves each without progress.');
+    } else if (applied.winner) {
+      const winnerSide = activeTurn;
+      setGameOver(winnerSide);
+      setTurn(nextTurn);
+      setStatus(
+        `${nextTurn === HUMAN_SIDE ? 'You' : 'AI'} has no legal moves. ${winnerSide === HUMAN_SIDE ? 'You' : 'AI'} win!`
+      );
+    } else {
+      setTurn(nextTurn);
+      setStatus(
+        nextTurn === HUMAN_SIDE
+          ? 'Your turn. Forced captures are enabled.'
+          : isOnlineGame
+          ? 'Opponent is thinking…'
+          : 'AI is thinking…'
+      );
+    }
+    renderHighlights();
+  }, [renderHighlights]);
+
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
@@ -2293,9 +2465,13 @@ export default function CheckersBattleRoyal() {
     } catch {
       sceneRef.current = null;
       setArenaError('The 3D board could not start. Try reloading the game.');
+      if (!onlineRef.current.enabled) {
+        setStatus('Tap a piece, then a highlighted square. Captures are compulsory.');
+      }
       return;
     }
     rendererRef.current = renderer;
+    setArenaError(null);
     const applyRendererQualityProfile = () => {
       const dpr = window.devicePixelRatio || 1;
       const renderScale = Math.max(0.8, graphicsProfile?.renderScale || 1);
@@ -2391,175 +2567,6 @@ export default function CheckersBattleRoyal() {
     const pickTiles = [];
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
-
-    const applyMove = (r, c) => {
-      if (gameOverRef.current || rulesStateRef.current.winner || rulesStateRef.current.draw || pendingMoveRef.current ||
-          replayControllerRef.current.isActive() || activeAnimationsRef.current.some((anim) => anim.type === 'move')) return;
-      const isOnlineGame = onlineRef.current.enabled;
-      if (isOnlineGame && !onlineRef.current.synced) return;
-      const activeTurn = turnRef.current;
-      if (
-        !canControlCheckersTurn({
-          isOnlineGame,
-          activeTurn,
-          playerSide: onlineRef.current.side
-        })
-      ) {
-        setStatus('Waiting for opponent move…');
-        return;
-      }
-      const board = boardRef.current;
-      const selected = selectedRef.current;
-      const sideMoves = getMovesForSide(board, activeTurn, rulesStateRef.current.requiredFrom);
-      if (!sideMoves.length) {
-        const winnerSide = activeTurn === HUMAN_SIDE ? AI_SIDE : HUMAN_SIDE;
-        setStatus(
-          `${activeTurn === HUMAN_SIDE ? 'You' : 'AI'} has no legal moves. ${winnerSide === HUMAN_SIDE ? 'You' : 'AI'} win.`
-        );
-        setGameOver(winnerSide);
-        return;
-      }
-
-      const piece = board[r][c];
-      if (piece && piece.side === activeTurn) {
-        const forcedCaptures = sideMoves.filter((move) => move.capture);
-        if (
-          forcedCaptures.length &&
-          !forcedCaptures.some((move) => move.from.r === r && move.from.c === c)
-        ) {
-          setStatus(
-            'Capture is mandatory. Choose a highlighted capturing piece.'
-          );
-          return;
-        }
-        selectedRef.current = { r, c };
-        renderHighlights();
-        return;
-      }
-      if (!selected) return;
-      const forcedCaptures = sideMoves.filter((move) => move.capture);
-      const legalMoves = forcedCaptures.length
-        ? forcedCaptures.filter(
-            (move) => move.from.r === selected.r && move.from.c === selected.c
-          )
-        : sideMoves.filter(
-            (move) => move.from.r === selected.r && move.from.c === selected.c
-          );
-      const move = legalMoves.find((m) => m.r === r && m.c === c);
-      if (!move) return;
-      if (isOnlineGame && onlineRef.current.tableId) {
-        const clientMoveId = `${onlineRef.current.accountId || 'guest'}-${Date.now()}-${Math.random()
-          .toString(36)
-          .slice(2, 8)}`;
-        pendingMoveRef.current = clientMoveId;
-        window.clearTimeout(pendingMoveTimerRef.current);
-        pendingMoveTimerRef.current = window.setTimeout(() => {
-          if (pendingMoveRef.current !== clientMoveId) return;
-          onlineRef.current.synced = false;
-          setStatus('Waiting for confirmation. Refreshing the board…');
-          socket.emit('checkersSyncRequest', { tableId: onlineRef.current.tableId });
-        }, 8000);
-        socket.emit('checkersMove', {
-          tableId: onlineRef.current.tableId,
-          move: {
-            from: { ...selected },
-            to: { r, c },
-            clientMoveId
-          }
-        });
-        selectedRef.current = null;
-        renderHighlights();
-        setStatus('Move submitted…');
-        return;
-      }
-
-      const beforeBoard = copyBoard(board);
-      const applied = applyMoveToBoard(board, {
-        from: { ...selected },
-        ...move
-      }, { ...rulesStateRef.current, trackDraws: true, turn: activeTurn });
-      if (!applied) return;
-      rulesStateRef.current = applied;
-      const movedPieceBefore = beforeBoard[selected.r]?.[selected.c];
-      if (movedPieceBefore?.side) {
-        queueMoveAnimationRef.current({
-          from: { ...selected },
-          to: { r, c },
-          side: movedPieceBefore.side,
-          king: movedPieceBefore.king,
-          capture: Array.isArray(move.capture)
-        });
-      }
-
-      if (Array.isArray(move.capture)) {
-        const [captureR, captureC] = move.capture;
-        const capturedPiece = beforeBoard[captureR]?.[captureC];
-        if (capturedPiece?.side) {
-          setCapturedBySide((prev) => ({
-            ...prev,
-            [activeTurn]: [...prev[activeTurn], capturedPiece]
-          }));
-        }
-      }
-
-      boardRef.current = applied.board;
-      const moveAudio = move.capture
-        ? captureSoundRef.current
-        : moveSoundRef.current;
-      if (moveAudio) moveAudio.currentTime = 0;
-      moveAudio?.play().catch(() => {});
-      renderPiecesRef.current();
-
-      if (move.capture && applied.chainCaptures.length) {
-        selectedRef.current = { r, c };
-        replayStateRef.current = {
-          beforeBoard,
-          afterBoard: copyBoard(applied.board),
-          beforeTurn: activeTurn,
-          afterTurn: activeTurn
-        };
-        setCanReplay(true);
-        setStatus(
-          activeTurn === HUMAN_SIDE
-            ? 'Chain capture required. Continue capturing.'
-            : 'Chain capture required. Continue capturing.'
-        );
-        renderHighlights();
-        return;
-      }
-
-      selectedRef.current = null;
-      const nextTurn = activeTurn === HUMAN_SIDE ? AI_SIDE : HUMAN_SIDE;
-      replayStateRef.current = {
-        beforeBoard,
-        afterBoard: copyBoard(applied.board),
-        beforeTurn: activeTurn,
-        afterTurn: nextTurn
-      };
-      setCanReplay(true);
-      if (applied.draw) {
-        setGameOver('draw');
-        setTurn(nextTurn);
-        setStatus(applied.reason === 'threefold_repetition' ? 'Draw by threefold repetition.' : 'Draw: 40 moves each without progress.');
-      } else if (applied.winner) {
-        const winnerSide = activeTurn;
-        setGameOver(winnerSide);
-        setTurn(nextTurn);
-        setStatus(
-          `${nextTurn === HUMAN_SIDE ? 'You' : 'AI'} has no legal moves. ${winnerSide === HUMAN_SIDE ? 'You' : 'AI'} win!`
-        );
-      } else {
-        setTurn(nextTurn);
-        setStatus(
-          nextTurn === HUMAN_SIDE
-            ? 'Your turn. Forced captures are enabled.'
-            : isOnlineGame
-            ? 'Opponent is thinking…'
-            : 'AI is thinking…'
-        );
-      }
-      renderHighlights();
-    };
 
     const resolveBoardCellFromEvent = (event, isTouchPointer) => {
       const rect = renderer.domElement.getBoundingClientRect();
@@ -2985,7 +2992,7 @@ export default function CheckersBattleRoyal() {
       cameraRef.current = null;
       controlsRef.current = null;
     };
-  }, [graphicsProfile, rebuildChairs]);
+  }, [applyMove, graphicsProfile, rebuildChairs]);
 
   useEffect(() => {
     const isOnlineGame = mode === 'online';
@@ -3214,7 +3221,7 @@ export default function CheckersBattleRoyal() {
 
   useEffect(() => {
     if (onlineRef.current.enabled) return;
-    if (turn !== AI_SIDE || aiBusyRef.current || gameOver || arenaError || isAnimating) return;
+    if (turn !== AI_SIDE || aiBusyRef.current || gameOver || isAnimating) return;
     aiBusyRef.current = true;
     setStatus('AI is thinking…');
     const timer = window.setTimeout(() => {
@@ -3345,7 +3352,7 @@ export default function CheckersBattleRoyal() {
       window.clearTimeout(timer);
       aiBusyRef.current = false;
     };
-  }, [turn, renderHighlights, gameOver, arenaError, isAnimating]);
+  }, [turn, renderHighlights, gameOver, isAnimating]);
 
   useEffect(() => {
     const scene = sceneRef.current;
@@ -3632,7 +3639,15 @@ export default function CheckersBattleRoyal() {
         <span className="font-semibold">{gameOver ? 'Match complete' : turn === playerSide ? 'Your turn' : mode === 'online' ? 'Opponent’s turn' : 'AI’s turn'}</span>
         <span className="mx-2 text-white/40">·</span>{status}
       </div>
-      {arenaError && (
+      {flatBoardActive && (
+        <CheckersFlatBoard
+          board={boardRef.current} selected={selectedRef.current}
+          legalMoves={turn === HUMAN_SIDE && !gameOver ? getMovesForSide(boardRef.current, turn, rulesStateRef.current.requiredFrom) : []}
+          onSquare={(r, c) => { applyMove(r, c); refreshFlatBoard(value => value + 1); }}
+          onReload={() => window.location.reload()}
+        />
+      )}
+      {arenaError && !flatBoardActive && (
         <div role="alert" className="absolute inset-0 z-50 flex items-center justify-center bg-slate-950/95 p-6">
           <div className="max-w-xs text-center">
             <p>{arenaError}</p>
@@ -3662,7 +3677,7 @@ export default function CheckersBattleRoyal() {
               onClick={replayLastMove}
               aria-label="Replay last move"
               title="Replay last move"
-              disabled={!canReplay || isAnimating || turn !== playerSide || Boolean(rulesStateRef.current.requiredFrom)}
+              disabled={flatBoardActive || !canReplay || isAnimating || turn !== playerSide || Boolean(rulesStateRef.current.requiredFrom)}
               className={`icon-only-button flex h-11 w-11 items-center justify-center text-[1.4rem] ${canReplay ? 'text-white/90' : 'text-white/40'}`}
             >
               ↺
@@ -3670,6 +3685,7 @@ export default function CheckersBattleRoyal() {
             <button
               type="button"
               aria-label={viewMode === '3d' ? 'Switch to top-down view' : 'Switch to 3D view'}
+              disabled={flatBoardActive}
               onClick={() =>
                 setViewMode((mode) => (mode === '3d' ? '2d' : '3d'))
               }
