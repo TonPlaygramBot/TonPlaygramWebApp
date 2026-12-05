@@ -11,10 +11,13 @@ export function mountPikLotiFacade(buildings:Building[],offTrack:((x:number,z:nu
  const node=new T.Group();node.name='Hotel Pik Loti — reviewed exterior';node.userData={source:PIK_LOTI_PHOTO,approximate:true};
  node.position.set(x,buildingGround(host),z);node.rotation.y=-Math.atan2(b[1]-a[1],b[0]-a[0]);
  const parts:T.BufferGeometry[]=[];
- function box(x:number,y:number,z:number,w:number,h:number,d:number,hex:number,pitch=0){
-  const g=new T.BoxGeometry(w,h,d).rotateX(pitch).translate(x,y,z),c=new T.Color(hex);const rgb=new Float32Array(g.getAttribute('position').count*3);
+ function append(g:T.BufferGeometry,hex:number){
+  const c=new T.Color(hex),rgb=new Float32Array(g.getAttribute('position').count*3);
   for(let i=0;i<rgb.length;i+=3){rgb[i]=c.r;rgb[i+1]=c.g;rgb[i+2]=c.b;}
   g.setAttribute('color',new T.BufferAttribute(rgb,3));parts.push(g);
+ }
+ function box(x:number,y:number,z:number,w:number,h:number,d:number,hex:number,pitch=0){
+  append(new T.BoxGeometry(w,h,d).rotateX(pitch).translate(x,y,z),hex);
  }
  const stone=0x525b60,trim=0xc1c1b6;
  box(0,1.62,.045,width,3.18,.11,stone);
@@ -24,6 +27,26 @@ export function mountPikLotiFacade(buildings:Building[],offTrack:((x:number,z:nu
   const x=(i-1.1)*1.13;
   box(x,1.61,.119,1.02,1.95,.045,i===3?0x696255:0x3d5354);
   box(x-.545,1.61,.15,.045,1.97,.035,trim);
+ }
+ // Public street image: a narrow independent entrance, pale transom grid,
+ // two globe sconces, planter row below the display. Keep details wall-mounted.
+ box(-2.52,.29,.17,1.31,.27,.065,0x4b4442);
+ for(const x of [-3.18,-1.85])box(x,1.42,.18,.058,2.42,.058,trim);
+ for(const y of [.40,2.59])box(-2.52,y,.176,1.31,.05,.055,trim);
+ box(-2.05,1.11,.213,.058,.20,.064,0xaca99b);
+ box(-.32,2.76,.119,5.12,.46,.045,0x536667);
+ for(const x of [-2.86,-1.65,-.45,.75,1.95])box(x,2.76,.164,.055,.45,.05,trim);
+ for(const y of [2.51,2.99])box(-.32,y,.167,5.12,.064,.057,trim);
+ for(const x of [-3.36,2.63]){
+  box(x,2.47,.14,.20,.20,.09,0x42464a);
+  append(new T.SphereGeometry(.108,8,5).translate(x,2.47,.234),0xe1dece);
+ }
+ box(.48,.69,.18,3.81,.10,.28,0xa8a397);
+ for(let i=0;i<4;i++){
+  const x=-.96+i*.91;
+  box(x,.83,.222,.48,.17,.23,0x9a5946);
+  box(x,.92,.219,.50,.05,.25,0xb57258);
+  for(let j=0;j<3;j++)append(new T.IcosahedronGeometry(.10,0).scale(.9,1,.70).translate(x+(j-1)*.13,.984+(j%2)*.035,.218),j%2?0x587445:0x4b633d);
  }
  for(const [i,y] of [4.85,7.8,10.93].entries()){
   const ww=width+(i===2?.47:0),glaze=i===2?2.1:2.51;
