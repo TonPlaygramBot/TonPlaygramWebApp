@@ -1,0 +1,1 @@
+export function gorenjeBalconyParts(building:{id:string|number;sourceBuildingId?:string},edge:{nz:number;length:number},rows:ReadonlyArray<{y:number;height:number}>):{u:number;y:number;z:number;w:number;h:number;d:number;color:number}[];
