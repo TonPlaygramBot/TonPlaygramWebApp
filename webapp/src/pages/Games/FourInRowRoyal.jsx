@@ -54,6 +54,7 @@ import {
 import { applyRendererSRGB, applySRGBColorSpace } from '../../utils/colorSpace.js';
 import { socket } from '../../utils/socket.js';
 import { getGameVolume, isGameMuted } from '../../utils/sound.js';
+import { runFourInRowAudio } from '../../utils/fourInRowAudio.mjs';
 import { createBoard, cloneBoard, isFull, getDropRow, getWinningCells, chooseAiMove, mapFourInRowSnapshot } from '../../utils/fourInRowGame.js';
 import { consumeFourInRowFrame, getFourInRowDropDuration } from '../../utils/fourInRowMotion';
 
@@ -968,51 +969,49 @@ export default function FourInRowRoyal() {
   ) => {
     if (isGameMuted() || getGameVolume() <= 0) return;
     gain *= getGameVolume();
-    const ACtx = window.AudioContext || window.webkitAudioContext;
-    if (!ACtx) return;
-    if (!audioCtxRef.current) audioCtxRef.current = new ACtx();
-    const ctx = audioCtxRef.current;
-    if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
-    const osc = ctx.createOscillator();
-    const amp = ctx.createGain();
-    osc.frequency.value = frequency;
-    osc.type = type;
-    amp.gain.value = gain;
-    osc.connect(amp);
-    amp.connect(ctx.destination);
-    const now = ctx.currentTime;
-    amp.gain.setValueAtTime(gain, now);
-    amp.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-    osc.start(now);
-    osc.stop(now + duration);
+    runFourInRowAudio(audioCtxRef, (ctx) => {
+      const osc = ctx.createOscillator();
+      const amp = ctx.createGain();
+      osc.frequency.value = frequency;
+      osc.type = type;
+      amp.gain.value = gain;
+      osc.connect(amp);
+      amp.connect(ctx.destination);
+      const now = ctx.currentTime;
+      amp.gain.setValueAtTime(gain, now);
+      amp.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+      osc.start(now);
+      osc.stop(now + duration);
+    });
   };
 
   const playNoiseHit = (duration = 0.07, gain = 0.012) => {
-    const ctx = audioCtxRef.current;
-    if (!ctx || isGameMuted() || getGameVolume() <= 0) return;
+    if (isGameMuted() || getGameVolume() <= 0) return;
     gain *= getGameVolume();
-    const bufferSize = Math.max(1, Math.floor(ctx.sampleRate * duration));
-    const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const channel = noiseBuffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i += 1) {
-      channel[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize);
-    }
-    const source = ctx.createBufferSource();
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.value = 980;
-    filter.Q.value = 0.75;
-    const amp = ctx.createGain();
-    amp.gain.value = gain;
-    source.buffer = noiseBuffer;
-    source.connect(filter);
-    filter.connect(amp);
-    amp.connect(ctx.destination);
-    const now = ctx.currentTime;
-    amp.gain.setValueAtTime(gain, now);
-    amp.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-    source.start(now);
-    source.stop(now + duration);
+    runFourInRowAudio(audioCtxRef, (ctx) => {
+      const bufferSize = Math.max(1, Math.floor(ctx.sampleRate * duration));
+      const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const channel = noiseBuffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i += 1) {
+        channel[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize);
+      }
+      const source = ctx.createBufferSource();
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 980;
+      filter.Q.value = 0.75;
+      const amp = ctx.createGain();
+      amp.gain.value = gain;
+      source.buffer = noiseBuffer;
+      source.connect(filter);
+      filter.connect(amp);
+      amp.connect(ctx.destination);
+      const now = ctx.currentTime;
+      amp.gain.setValueAtTime(gain, now);
+      amp.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+      source.start(now);
+      source.stop(now + duration);
+    }, { allowCreate: false });
   };
 
   const playChipDropFx = (token) => {
@@ -1916,6 +1915,7 @@ export default function FourInRowRoyal() {
     setHoverCol(col);
     if (onlineMode) {
       if (!socket.connected || onlineRevisionRef.current < 0) return;
+      if (!isGameMuted() && getGameVolume() > 0) runFourInRowAudio(audioCtxRef);
       movePendingRef.current = true;
       setMovePending(true);
       vibrate(14);
@@ -1931,6 +1931,7 @@ export default function FourInRowRoyal() {
       });
       return;
     }
+    if (!isGameMuted() && getGameVolume() > 0) runFourInRowAudio(audioCtxRef);
     playColumn(col, 'player');
   };
 
