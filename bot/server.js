@@ -40,6 +40,7 @@ import { queueDueSocialPosts } from './services/socialPublishing.js';
 import { sendPushNotifications } from './services/pushNotificationService.js';
 import broadcastRoutes from './routes/broadcast.js';
 import storeRoutes from './routes/store.js';
+import {createGameplayBetaFinanceGate} from './utils/gameplayBetaFinancePolicy.js';
 import adsRoutes from './routes/ads.js';
 import influencerRoutes from './routes/influencer.js';
 import onlineRoutes from './routes/online.js';
@@ -356,6 +357,7 @@ const apiLimiter = rateLimit({
   }
 });
 app.use('/api', apiLimiter);
+app.use(createGameplayBetaFinanceGate());
 app.use('/api/mining', miningRoutes);
 app.use('/api/tasks', tasksRoutes);
 app.use('/api/watch', watchRoutes);
