@@ -24,6 +24,7 @@ import { mintGiftNFT } from '../utils/nftService.js';
 import { generateWalletAddress } from '../utils/wallet.js';
 import { fetchTelegramInfo } from '../utils/telegram.js';
 import { applyStoreItemDelivery } from './store.js';
+import { commitAccountTransfer, validWalletTransferRequest } from '../utils/accountTransferCommit.js';
 import { buildStorefrontWalletUpdate,commitExistingStorefront } from '../utils/storefrontWalletCommit.js';
 import { POOL_ROYALE_STORE_ITEMS } from '../../webapp/src/config/poolRoyaleInventoryConfig.js';
 import { SNOOKER_ROYALE_STORE_ITEMS } from '../../webapp/src/config/snookerRoyalInventoryConfig.js';
@@ -218,149 +219,35 @@ router.post('/info', authenticate, async (req, res) => {
 
 // Send TPG between accounts
 router.post('/send', authenticate, async (req, res) => {
-  const { fromAccount, toAccount, amount, note } = req.body;
-  if (!fromAccount || !toAccount || typeof amount !== 'number') {
-    return res
-      .status(400)
-      .json({ error: 'fromAccount, toAccount and amount required' });
+  const { fromAccount, toAccount, amount, note, requestId } = req.body;
+  if (typeof fromAccount !== 'string' || !fromAccount || fromAccount.length > 128 ||
+      typeof toAccount !== 'string' || !toAccount || toAccount.length > 128 || !Number.isFinite(amount)) {
+    return res.status(400).json({ error: 'fromAccount, toAccount and amount required' });
   }
-  if (amount <= 0)
-    return res.status(400).json({ error: 'amount must be positive' });
+  if (amount <= 0) return res.status(400).json({ error: 'amount must be positive' });
+  if (!validWalletTransferRequest(requestId)) return res.status(400).json({ error: 'invalid_transfer_request_id' });
 
-  const sender = await User.findOne({ accountId: fromAccount });
-  if (!sender) return res.status(404).json({ error: 'sender not found' });
-  if (!canAccessUser(req, sender)) {
-    return res.status(403).json({ error: 'forbidden' });
-  }
-  const feeSender = Math.round(amount * 0.02);
-  const feeReceiver = Math.round(amount * 0.01);
-  if (sender.balance < amount + feeSender) {
-    return res.status(400).json({ error: 'insufficient balance' });
-  }
+  let claims;
+  try { claims = await verifyRequestedIdentity(req); }
+  catch (error) { return sendIdentityError(res, error); }
 
-  async function getDev(id) {
-    if (!id) return null;
-    let u = await User.findOne({ accountId: id });
-    if (!u) u = new User({ accountId: id });
-    return u;
-  }
-
-  const devMainId =
-    process.env.DEV_ACCOUNT_ID || process.env.VITE_DEV_ACCOUNT_ID;
-  const dev1Id =
-    process.env.DEV_ACCOUNT_ID_1 || process.env.VITE_DEV_ACCOUNT_ID_1;
-  const dev2Id =
-    process.env.DEV_ACCOUNT_ID_2 || process.env.VITE_DEV_ACCOUNT_ID_2;
-
-  const [foundReceiver, devMain, dev1, dev2] = await Promise.all([
-    User.findOne({ accountId: toAccount }),
-    getDev(devMainId),
-    getDev(dev1Id),
-    getDev(dev2Id)
-  ]);
-  const receiver = foundReceiver || new User({ accountId: toAccount });
-
-  ensureTransactionArray(sender);
-  ensureTransactionArray(receiver);
-  if (devMain) ensureTransactionArray(devMain);
-  if (dev1) ensureTransactionArray(dev1);
-  if (dev2) ensureTransactionArray(dev2);
-
-  const txDate = new Date();
-  sender.balance -= amount + feeSender;
-  receiver.balance = (receiver.balance || 0) + amount - feeReceiver;
-  if (dev1) {
-    dev1.balance = (dev1.balance || 0) + feeReceiver;
-  } else if (devMain) {
-    devMain.balance = (devMain.balance || 0) + feeReceiver;
-  }
-  if (dev2) {
-    dev2.balance = (dev2.balance || 0) + feeSender;
-  } else if (devMain) {
-    devMain.balance = (devMain.balance || 0) + feeSender;
-  }
-
+  const devMain = process.env.DEV_ACCOUNT_ID || process.env.VITE_DEV_ACCOUNT_ID;
+  const dev1 = process.env.DEV_ACCOUNT_ID_1 || process.env.VITE_DEV_ACCOUNT_ID_1;
+  const dev2 = process.env.DEV_ACCOUNT_ID_2 || process.env.VITE_DEV_ACCOUNT_ID_2;
   const safeNote = typeof note === 'string' ? note.slice(0, 150) : undefined;
-  const senderTx = {
-    amount: -(amount + feeSender),
-    type: 'send',
-    token: 'TPG',
-    status: 'delivered',
-    date: txDate,
-    toAccount: toAccount,
-    toName: receiver.nickname || receiver.firstName || '',
-    ...(safeNote ? { detail: safeNote } : {})
-  };
-  const receiverTx = {
-    amount: amount - feeReceiver,
-    type: 'receive',
-    token: 'TPG',
-    status: 'delivered',
-    date: txDate,
-    fromAccount: fromAccount,
-    fromName: sender.nickname || sender.firstName || '',
-    ...(safeNote ? { detail: safeNote } : {})
-  };
-  const devTxs = [];
-  if (dev1 || devMain) {
-    const target = dev1 ? dev1Id : devMainId;
-    devTxs.push({
-      amount: feeReceiver,
-      type: 'fee',
-      token: 'TPG',
-      status: 'delivered',
-      date: txDate,
-      fromAccount: fromAccount,
-      toAccount: target
-    });
-  }
-  if (dev2 || devMain) {
-    const target = dev2 ? dev2Id : devMainId;
-    devTxs.push({
-      amount: feeSender,
-      type: 'fee',
-      token: 'TPG',
-      status: 'delivered',
-      date: txDate,
-      fromAccount: fromAccount,
-      toAccount: target
-    });
-  }
-  sender.transactions.push(senderTx);
-  receiver.transactions.push(receiverTx);
-  for (const tx of devTxs) {
-    if (dev1 && tx.toAccount === dev1Id) dev1.transactions.push(tx);
-    else if (dev2 && tx.toAccount === dev2Id) dev2.transactions.push(tx);
-    else if (devMain && tx.toAccount === devMainId)
-      devMain.transactions.push(tx);
-  }
-
-  await Promise.all([
-    sender.save(),
-    receiver.save(),
-    devMain ? devMain.save() : Promise.resolve(),
-    dev1 ? dev1.save() : Promise.resolve(),
-    dev2 ? dev2.save() : Promise.resolve()
-  ]);
-
-  const devIds = [
-    process.env.DEV_ACCOUNT_ID || process.env.VITE_DEV_ACCOUNT_ID,
-    process.env.DEV_ACCOUNT_ID_1 || process.env.VITE_DEV_ACCOUNT_ID_1,
-    process.env.DEV_ACCOUNT_ID_2 || process.env.VITE_DEV_ACCOUNT_ID_2
-  ].filter(Boolean);
-
-  res.json({ balance: sender.balance, transaction: senderTx });
-
-  if (receiver.telegramId && !devIds.includes(toAccount)) {
-    sendTransferNotification(
-      bot,
-      receiver.telegramId,
-      fromAccount,
-      amount,
-      safeNote
-    ).catch((err) => {
-      console.error('Failed to send Telegram notification:', err.message);
-    });
+  try {
+    const result = await commitAccountTransfer({ User, fromAccount, toAccount, amount, requestId, safeNote,
+      feeTargets: { receiver: dev1 || devMain, sender: dev2 || devMain },
+      ownsSender: sender => identityOwnsUser(claims, sender) });
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    res.json({ balance: result.balance, transaction: result.transaction });
+    if (!result.replay && result.receiverTelegramId && ![devMain, dev1, dev2].includes(toAccount)) {
+      sendTransferNotification(bot, result.receiverTelegramId, fromAccount, amount, safeNote)
+        .catch(err => console.error('Failed to send Telegram notification:', err.message));
+    }
+  } catch (error) {
+    console.error('Failed to send account transfer:', error.message);
+    return res.status(500).json({ error: 'Failed to send TPG' });
   }
 });
 

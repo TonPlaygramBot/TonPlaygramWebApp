@@ -1,3 +1,4 @@
+import { pendingAccountTransfer, clearAccountTransfer } from './accountTransferPending.mjs';
 import { getNativeBridgeHeaders } from './nativeBridge';
 import { loadGoogleCredential } from './google.js';
 
@@ -144,8 +145,6 @@ export async function post(path, body, token) {
       method: 'POST',
       headers,
       body: JSON.stringify(body)
-    // A transfer can commit even when the response is interrupted. Unlike
-    // ordinary requests, do not replay it automatically after a network error.
     }, path === '/api/wallet/send' ? 0 : 3);
   } catch (err) {
     return { error: 'Network request failed' };
@@ -850,10 +849,21 @@ export function deleteAccount(accountId) {
   return post('/api/profile/delete', { accountId, confirmation: 'DELETE' });
 }
 
-export function sendAccountTpc(fromAccount, toAccount, amount, note) {
+export async function sendAccountTpc(fromAccount, toAccount, amount, note) {
   const body = { fromAccount, toAccount, amount };
-  if (note) body.note = note;
-  return post('/api/account/send', body);
+  if (note) body.note = note.slice(0, 150);
+  let pending;
+  try {
+    pending = await pendingAccountTransfer(window.localStorage, window.crypto, body);
+  } catch {
+    return { error: 'Cannot safely track this transfer. Enable site storage and try again.' };
+  }
+  const result = await post('/api/account/send', { ...body, requestId: pending.requestId });
+  if (!result?.error && result?.transaction?.type === 'send' && result.transaction.transactionId) {
+    try { clearAccountTransfer(window.localStorage, pending); } catch { /* Keep the old key if storage is unavailable. */ }
+    return result;
+  }
+  return result?.error ? result : { error: 'Transfer status is not confirmed. Retry the same details or check Wallet history.' };
 }
 
 export function getAccountTransactions(accountId) {

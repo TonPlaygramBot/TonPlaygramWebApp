@@ -77,6 +77,7 @@ export default function Wallet({ hideClaim = false, accountIdOverride = '' }) {
   const [devShare, setDevShare] = useState(0);
   const [feeShare, setFeeShare] = useState(0);
   const [sending, setSending] = useState(false);
+  const transferInProgress = useRef(false);
   const [receipt, setReceipt] = useState(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -206,15 +207,16 @@ export default function Wallet({ hideClaim = false, accountIdOverride = '' }) {
   const handleSend = async () => {
     const to = receiver.trim();
     const amt = Number(amount);
-    if (!to || !amt) return;
+    if (!to || !amt || transferInProgress.current) return;
+    transferInProgress.current = true;
     setConfirmOpen(false);
     setSending(true);
     try {
-    const res = await sendAccountTpc(accountId, to, amt, note.trim());
+      const res = await sendAccountTpc(accountId, to, amt, note.trim());
       if (res?.error) {
-        if (res.error === 'unauthorized' || res.error === 'forbidden') {
+        if (['unauthorized', 'forbidden', 'reauthentication_required', 'identity_mismatch'].includes(res.error)) {
           setErrorMsg(
-            'Authorization failed. Make sure you opened this page from Telegram and that your bot token is correct.'
+            'Sign in again with Telegram or Google and retry the same transfer details.'
           );
         } else {
           setErrorMsg(res.error);
@@ -241,6 +243,7 @@ export default function Wallet({ hideClaim = false, accountIdOverride = '' }) {
       console.error('Send failed', err);
       setErrorMsg('Failed to send TPG');
     } finally {
+      transferInProgress.current = false;
       setSending(false);
     }
   };
