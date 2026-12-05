@@ -7,7 +7,7 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
  const root=useRef<HTMLDivElement>(null),runtime=useRef<StreetCareerRuntime|null>(null);
  const [view,setView]=useState<StreetView|null>(null),[error,setError]=useState('');
  const [message,setMessage]=useState('Loading the Tirana 27 3D map'),[pad,setPad]=useState(0);
- const [started,setStarted]=useState(false);
+ const [started,setStarted]=useState(false),[round,setRound]=useState(0);
  useEffect(()=>{
   let dead=false,g:StreetCareerRuntime|undefined;
   if(!root.current)return;
@@ -17,7 +17,7 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
    void g.load(progress=>{if(!dead)setMessage(progress);}).catch(e=>{if(!dead)setError(String(e));});
   }catch(e){setError(String(e));}
   return ()=>{dead=true;g?.dispose();runtime.current=null;};
- },[]);
+ },[round]);
  const drop=()=>{
   const g=runtime.current;if(!g?.ready)return;
   const car=g.state.cars[pad];if(!car)return;
@@ -45,6 +45,8 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
   onPointerCancel:(e:React.PointerEvent<HTMLButtonElement>)=>runtime.current?.input.pointerUp(e.pointerId),
   onLostPointerCapture:(e:React.PointerEvent<HTMLButtonElement>)=>runtime.current?.input.pointerUp(e.pointerId),
  });
+ const restart=()=>{setView(null);setError('');setMessage('Loading the Tirana 27 3D map');setStarted(false);setPad(0);setRound(n=>n+1);};
+ const gameOver=!!(view?.royale?.playerEliminated||view?.royale?.result);
  const car=view?.state.players.local.carId;
  const interact=view?.actions.find(a=>a.id==='interact'&&a.visible&&a.enabled&&['vehicle','exit','loot'].includes(a.kind||''));
  return <main className="tsc" aria-label="Tirana 27 · Battle Royale 3D development preview">
@@ -60,8 +62,9 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
    </select><button type="button" onClick={drop}>Drop into Tirana</button>
   </section>}
   {view?.royale&&<p className="tsc-notice" role="status">{view.royale.result||view.royale.remaining+' remaining'}</p>}
-  {started&&view?.paused&&!view.royale?.result&&<div className="tsc-loading"><button type="button" onClick={()=>runtime.current?.resume()}>Resume</button></div>}
-  {started&&view?.ready&&!view.paused&&<>
+  {started&&view?.paused&&!gameOver&&<div className="tsc-loading"><button type="button" onClick={()=>runtime.current?.resume()}>Resume</button></div>}
+  {gameOver&&<section className="tsc-overview" role="status"><h2>{view?.royale?.playerEliminated?'Game Over':view?.royale?.result}</h2><button type="button" onClick={restart}>New match</button></section>}
+  {started&&view?.ready&&!view.paused&&!gameOver&&<>
    <div className="tsc-look" onPointerDown={e=>{
     if(runtime.current?.input.pointerDown(e.pointerId,'look',e.clientX,e.clientY))e.currentTarget.setPointerCapture(e.pointerId);
    }} onPointerMove={e=>runtime.current?.input.pointerMove(e.pointerId,e.clientX,e.clientY)}
