@@ -2,6 +2,7 @@ import * as T from 'three';
 import {cutChannels,surfaceGeometry} from '../tirana-environment/riverGeometry';
 import {MappedBuildingCells} from './MappedBuildingCells';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import {petroGorenjeUpperParts} from '../tirana-tabakeve/petroGorenjeUpperParts.mjs';
 import {NEIGHBOURHOOD} from './data.mjs';
 import {HERO_IDS} from './assets.mjs';
 import {COMPLETED_BUILDING_IDS} from '../tirana-city-completion/buildingRegistry.mjs';
@@ -26,7 +27,8 @@ export class MappedNeighbourhood {
   const glass=new T.MeshStandardMaterial({color:0x365761,roughness:.3,metalness:.3});
   glass.userData.environmentWindow=true;
   this.materials.push(this.wall,glass);
-  this.buildingCells=new MappedBuildingCells(NEIGHBOURHOOD.buildings.filter(b=>!HERO_IDS.has(b.id)&&!COMPLETED_BUILDING_IDS.has(b.id)&&!NEIGHBOURHOOD_REFERENCE_PROFILES[b.id]),this.wall,glass,agedHousing,true,photoFacades);
+  const mapped=NEIGHBOURHOOD.buildings.filter(b=>!HERO_IDS.has(b.id)&&!COMPLETED_BUILDING_IDS.has(b.id)&&!NEIGHBOURHOOD_REFERENCE_PROFILES[b.id]);
+  this.buildingCells=new MappedBuildingCells([...mapped,...petroGorenjeUpperParts(NEIGHBOURHOOD.buildings)],this.wall,glass,agedHousing,true,photoFacades);
   this.group.add(this.buildingCells.group);
   for(const b of NEIGHBOURHOOD.buildings.filter(b=>HERO_IDS.has(b.id)||COMPLETED_BUILDING_IDS.has(b.id))){
    const fallback=this.buildingCells.build([b]);
