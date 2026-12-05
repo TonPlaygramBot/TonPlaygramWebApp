@@ -1,0 +1,49 @@
+import * as T from 'three';
+import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import {buildingGround} from '../tirana-east/terrainCore.mjs';
+export const LAMCE_ID='node/11769866127';
+const HOST='443994764';
+type Building={id:string;p:number[][];h:number};
+type Shop={id:string;buildingId:string;x:number;z:number;yaw:number};
+// Original simplified models. Dated view validates the visible bakery awning,
+// green exterior steps and blue kiosk in this order, not exact dimensions,
+// kiosk brand or walkability. No imagery is included in the application.
+export function mountLamceFrontage(buildings:Building[],shops:Shop[],blocked:((x:number,z:number,r:number)=>boolean)|undefined,materials:T.Material[],textures:T.Texture[]){
+ const b=buildings.find(b=>b.id===HOST),s=shops.find(s=>s.id===LAMCE_ID&&s.buildingId===HOST);
+ if(!b||!s||![s.x,s.z,s.yaw].every(Number.isFinite)||blocked?.(s.x+2,s.z+1.2,6.2))return null;
+ const g=new T.Group();g.name='Lamçe / kioska pranë shkallëve';g.position.set(s.x,buildingGround(b),s.z);g.rotation.y=s.yaw;
+ const parts:T.BufferGeometry[]=[];
+ function box(x:number,y:number,z:number,w:number,h:number,d:number,hex:number,angle=0){
+  const a=new T.BoxGeometry(w,h,d).rotateX(angle).translate(x,y,z),c=new T.Color(hex);
+  const rgb=new Float32Array(a.getAttribute('position').count*3);
+  for(let i=0;i<rgb.length;i+=3){rgb[i]=c.r;rgb[i+1]=c.g;rgb[i+2]=c.b;}
+  a.setAttribute('color',new T.BufferAttribute(rgb,3));parts.push(a);
+ }
+ box(0,1.37,.021,4.55,2.65,.042,0x96826f);
+ for(let i=0;i<3;i++)box((i-1)*1.38,1.41,.057,1.29,2.11,.035,i===1?0x495b52:0x677569);
+ for(const x of [-2.25,-.71,.71,2.25])box(x,1.42,.083,.10,2.38,.068,0xb4a996);
+ box(0,2.83,.45,4.65,.15,.94,0xb8a08c,.13);
+ box(0,2.72,.91,4.65,.18,.028,0xb09781);
+ box(2.97,.095,1.80,.92,.19,.31,0x52705f);
+ for(let i=1;i<8;i++)box(2.97,.106*(i+1)/2,1.79-i*.20,.92,.106*(i+1),.21,i%2?0x385c48:0x43634e);
+ for(const x of [2.48,3.46]){
+  for(const [y,z] of [[.45,1.86],[1.20,.32]])box(x,y,z,.038,.80,.039,0xd4d2c8);
+  box(x,1.22,1.05,.043,.045,1.72,0xd4d2c8,.43);
+ }
+ const k=4.74,kz=1.19,blue=0x3a5262;
+ box(k,1.15,kz,2.10,2.3,1.70,blue);
+ box(k,2.31,kz,2.24,.11,1.85,0x3e4e53);
+ for(let i=0;i<3;i++)box(k+(i-1)*.61,1.47,kz+.858,.56,1.20,.025,i===1?0x59716f:0x536567);
+ box(k,.43,kz+.861,1.95,.54,.025,0x6a7272);
+ box(k,1.30,kz+.890,2.0,.05,.065,0x6d7778);
+ const geometry=mergeGeometries(parts);parts.forEach(p=>p.dispose());if(!geometry)return null;
+ const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.85});materials.push(material);g.add(new T.Mesh(geometry,material));
+ const canvas=document.createElement('canvas');canvas.width=256;canvas.height=40;const ctx=canvas.getContext('2d');
+ if(ctx){
+  ctx.fillStyle='#ab927e';ctx.fillRect(0,0,256,40);ctx.fillStyle='#e8dfd5';ctx.font='bold 24px sans-serif';ctx.textAlign='center';ctx.fillText('FURRË BUKË LAMÇE',128,28,232);
+  const t=new T.CanvasTexture(canvas);t.colorSpace=T.SRGBColorSpace;textures.push(t);
+  const m=new T.MeshStandardMaterial({map:t,roughness:.85});materials.push(m);
+  const sign=new T.Mesh(new T.PlaneGeometry(4.3,.28),m);sign.position.set(0,2.79,.922);g.add(sign);
+ }
+ return g;
+}
