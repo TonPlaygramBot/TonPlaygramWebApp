@@ -72,7 +72,25 @@ export function createWelcomeBonusSettlement({client,db,startsAt,cap,clock=Date.
     const valid = receipt.kind === kind && validReason &&
       receipt.recipient?._bsontype === 'ObjectId' && String(receipt.recipient) === String(user._id) &&
       receipt.amount === (kind === 'base' ? BASE_TPG : FRIEND_TPG) && paidAt >= startsAt && paidAt <= now;
-    return valid ? 'already_credited' : 'receipt_review_required';
+    if (!valid) return 'receipt_review_required';
+
+    // Read only the scoped wallet history rows, from the same transaction.
+    // Two results prove a duplicate; don't load or return the full history.
+    const [wallet] = await users.aggregate([
+      {$match:{_id:user._id}},
+      {$project:{rows:{$filter:{
+        input:{$cond:[{$isArray:'$transactions'},'$transactions',[]]},
+        as:'row', cond:{$eq:['$row.transactionId',id]}, limit:2
+      }}}}
+    ],{session}).toArray();
+    const rows = wallet?.rows;
+    if (!Array.isArray(rows) || rows.length !== 1) return 'receipt_review_required';
+    const [row] = rows;
+    const category = kind === 'base' ? 'welcome_signup' : 'welcome_referral';
+    return row.type === 'airdrop' && row.token === 'TPG' && row.status === 'delivered' &&
+      row.category === category && row.detail === WELCOME_BONUS_ID &&
+      row.amount === receipt.amount && timestamp(row.date) === paidAt
+      ? 'already_credited' : 'receipt_review_required';
   }
 
   async function credit(user, kind, reason, now, session, receiptState) {

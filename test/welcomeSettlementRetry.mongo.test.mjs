@@ -51,7 +51,7 @@ test('concurrent settlement retries remain read-only for previously paid and inc
       {_id:key('budget','pool'),spent:BASE_TPG+FRIEND_TPG},
       receipt('base',paid,BASE_TPG,'verified_signup'),
       receipt('friend',inviter,FRIEND_TPG,'referred_verified_signup'),
-      {...receipt('friend',badInviter,FRIEND_TPG,'referred_verified_signup'), recipient:inviter}
+      receipt('friend',badInviter,FRIEND_TPG,'referred_verified_signup')
     ]);
     const snapshot = async () => [
       await users.find({}).sort({_id:1}).toArray(),

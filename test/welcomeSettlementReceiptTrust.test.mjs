@@ -12,7 +12,12 @@ const base = {kind:'base',recipient:signupId,amount:BASE_TPG,reason:'verified_si
 const friend = {kind:'friend',recipient:inviterId,amount:FRIEND_TPG,reason:'referred_verified_signup',creditedAt:new Date(now)};
 const signup={_id:verifiedWelcomeSignupKey(signupId),provider:'telegram',completedAt:new Date(now-100),inviterId};
 
-function fixture({baseReceipt,friendReceipt}) {
+const mate = (kind,identifier,receipt) => ({
+  transactionId:key(kind,identifier),type:'airdrop',token:'TPG',status:'delivered',
+  category:kind==='base'?'welcome_signup':'welcome_referral',detail:WELCOME_BONUS_ID,
+  amount:receipt.amount,date:receipt.creditedAt
+});
+function fixture({baseReceipt,friendReceipt,baseRows=[mate('base',signupId,base)],friendRows=[mate('friend',inviterId,friend)]}) {
   const calls=[];
   const db={collection:name=>({
     findOne:async query=>{
@@ -22,6 +27,9 @@ function fixture({baseReceipt,friendReceipt}) {
       if(name==='welcome_bonus_receipts_v2') return query._id===key('base',signupId) ? baseReceipt : friendReceipt;
       throw new Error('unexpected read');
     },
+    aggregate(pipeline) { return { toArray:async()=>[
+      {rows:String(pipeline[0].$match._id)===String(signupId)?baseRows:friendRows}
+    ] }; },
     updateOne(){throw new Error('unexpected write');},insertOne(){throw new Error('unexpected write');}
   })};
   const client={startSession:()=>({withTransaction:fn=>fn(),endSession(){}})};
@@ -45,4 +53,15 @@ test('malformed friend receipt blocks a previously unpaid base before any write'
 test('both canonical receipts are no-op retries',async()=>{
   const f=fixture({baseReceipt:base,friendReceipt:friend});
   assert.deepEqual(await f.settle(),{base:'already_credited',friend:'already_credited'});
+});
+
+test('a missing, duplicated or discrepant wallet mate pauses the complete attempt',async()=>{
+  const good = mate('base',signupId,base);
+  for (const baseRows of [[],[good,good],[{...good,status:'failed'}],
+      [{...good,date:new Date(now+1)}],[{...good,amount:-1}]]) {
+    const f=fixture({baseReceipt:base,friendReceipt:friend,baseRows});
+    assert.deepEqual(await f.settle(),{base:'receipt_review_required',friend:'not_eligible'});
+  }
+  const f=fixture({baseReceipt:base,friendReceipt:friend,friendRows:[]});
+  assert.deepEqual(await f.settle(),{base:'blocked_by_receipt_review',friend:'receipt_review_required'});
 });
