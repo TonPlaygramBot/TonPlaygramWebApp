@@ -3,6 +3,7 @@ import {regionalWindowBayDimensions,regionalWindowHeight,windowBayDimensions,win
 import {mappedApartmentWindowRows} from '../tirana-neighbourhood/mappedApartmentWindowRows.mjs';
 import {buildingGround} from '../tirana-east/terrainCore.mjs';
 import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
+import {allowsFacadeAirConditioner} from '../tirana-city-source/shopfrontClimate.mjs';
 import {hash} from './placementCore.mjs';
 const LOW_HOMES=new Set(['house','detached','semidetached_house','villa','terrace']);
 function lowHomeGroundBays(b){
@@ -41,7 +42,7 @@ export function facadeModules(b,{allowEstimatedHeight=false}={}){
    const base={x,z,y,yaw:Math.atan2(e.nx,e.nz),buildingId:b.id};
    modules.push({...base,model:'window_bay',scaleX,scaleY:apartmentRows?regionalWindowHeight(row.height,style)/1.51:1});
    if(residential&&e.length>11&&j%3===1&&(seed+i)%3!==0)modules.push({...base,model:'balcony_bay'});
-   else if(residential&&(j+floor+seed)%5===0)modules.push({...base,x:x+e.ux*1.22,z:z+e.uz*1.22,y:y-.25,model:'air_conditioner'});
+   else if(residential&&(j+floor+seed)%5===0&&allowsFacadeAirConditioner(b,row.y-.60))modules.push({...base,x:x+e.ux*1.22,z:z+e.uz*1.22,y:y-.25,model:'air_conditioner'});
   }
   // The existing ground-height shells previously had no window tier at all.
   // Fit the existing modeled window module inside a single visible storey.

@@ -1,3 +1,5 @@
+import {mountLamceFrontage} from './lamceFrontage';
+import {BIG_LONDON_BUILDING,mountBigLondonFacade} from './bigLondonFacade';
 import {mountTabakeveMasonry} from './tabakeveMasonry';
 import {createQuarterCassetteSample} from './shutterCassetteSample';
 import * as T from 'three';
@@ -20,8 +22,12 @@ export class TabakeveQuarterLayer {
  readonly group=new T.Group();
  readonly bridge=new T.Group();
  readonly ownsTodiSpar:boolean;
+ get ownsLamce(){return this.lamce!==undefined;}
+ get ownsBigLondon(){return this.bigLondon!==undefined;}
  private masonry?: ReturnType<typeof mountTabakeveMasonry>;
  private batches=new Map<string,T.InstancedMesh>();
+ private bigLondon?:T.Group;
+ private lamce?:T.Group;
  private signs=new T.Group();private todiSigns=new T.Group();private materials:T.Material[]=[];private textures:T.Texture[]=[];
  private near=nearbyIndex(QUARTER.buildings);
  private cache=new Map<string,ReturnType<typeof quarterFacadeParts>>();
@@ -45,7 +51,10 @@ export class TabakeveQuarterLayer {
   }
   const todi=todiSparFrontages(NEIGHBOURHOOD);
   this.ownsTodiSpar=this.buildMarketRow(todi,this.todiSigns)&&todi.some(b=>b.style==='spar');
-  this.group.add(this.bridge,this.signs,this.todiSigns);
+  this.bigLondon=mountBigLondonFacade(NEIGHBOURHOOD.buildings,QUARTER.storefronts,this.blocked??undefined,this.materials,this.textures)??undefined;
+  this.lamce=mountLamceFrontage(NEIGHBOURHOOD.buildings,QUARTER.storefronts,this.blocked??undefined,this.materials,this.textures)??undefined;
+  if(this.lamce)this.signs.add(this.lamce);
+  this.group.add(this.bridge,this.signs,this.todiSigns);if(this.bigLondon)this.signs.add(this.bigLondon);
   for(const sign of [...this.signs.children,...this.todiSigns.children]){
    const p=sign.position;
    if(this.blocked?.(p.x,p.z,Math.max(4,Number(sign.userData.width)||0)))sign.visible=false;
@@ -311,7 +320,7 @@ export class TabakeveQuarterLayer {
   this.signs.visible=Math.hypot(viewer.x-936,viewer.z-237)<(battery?140:320);
   this.todiSigns.visible=Math.hypot(viewer.x-1197,viewer.z-211)<(battery?140:320);
   const nearby=this.near(viewer,battery?90:170,battery?14:36),parts=[];
-  for(const b of nearby){if(TREATMENT_IDS.has(b.id))continue;if(!this.cache.has(b.id))this.cache.set(b.id,quarterFacadeParts(b));parts.push(...this.cache.get(b.id)!);}
+  for(const b of nearby){if(TREATMENT_IDS.has(b.id)||(this.bigLondon&&b.id===BIG_LONDON_BUILDING)||(this.lamce&&b.id==='443994764'))continue;if(!this.cache.has(b.id))this.cache.set(b.id,quarterFacadeParts(b));parts.push(...this.cache.get(b.id)!);}
   for(const b of PETRO_TODI)if(Math.hypot(viewer.x-b.x,viewer.z-b.z)<(battery?100:180))parts.push(...b.parts.filter(p=>!this.blocked?.(p.x,p.z,Math.max(2,p.w/2))));
   parts.sort((a,b)=>Math.hypot(a.x-viewer.x,a.z-viewer.z)-Math.hypot(b.x-viewer.x,b.z-viewer.z));
   this.batches.forEach(mesh=>mesh.count=0);
