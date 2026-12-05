@@ -42,7 +42,8 @@ describe('standalone call-card staging lifecycle', () => {
     host = document.createElement('div');
     document.body.append(host);
     root = createRoot(host);
-    invite = { roomId: 'fixture-room', state: 'ringing', expiresAt: Date.now() + 25_000 };
+    const serverNow = Date.now();
+    invite = { roomId: 'fixture-room', state: 'ringing', serverNow, expiresAt: serverNow + 25_000 };
     state.emitted.length = 0;
     state.update.mockClear();
     act(() => root.render(React.createElement(SocialCallController)));
@@ -88,7 +89,7 @@ describe('standalone call-card staging lifecycle', () => {
     tapAccept();
     fire('friendCall:accepted', { roomId: invite.roomId });
     expect(card()).not.toBeNull();
-    act(() => state.ack(null, { success: true }));
+    act(() => state.ack(null, { success: true, call: { ...invite, state: 'accepted' } }));
     expect(card()).toBeNull();
     expect(host.textContent).toContain('Active call');
   });
@@ -100,6 +101,38 @@ describe('standalone call-card staging lifecycle', () => {
     push();
     act(() => state.detail(null, { success: true, call: { ...invite, state: 'accepted' } }));
     expect(card()).toBeNull();
+  });
+  it('uses the authenticated server duration even with a skewed or adjusted device wall clock', () => {
+    invite.expiresAt = invite.serverNow + 60_000;
+    vi.setSystemTime(Date.now() - 70_000);
+    show();
+    expect(card()).not.toBeNull();
+    act(() => vi.advanceTimersByTime(30_000));
+    vi.setSystemTime(Date.now() + 360_000);
+    act(() => vi.advanceTimersByTime(29_999));
+    expect(card()).not.toBeNull();
+    act(() => vi.advanceTimersByTime(1));
+    expect(card()).toBeNull();
+  });
+  it('hides the expired prompt but honors an already-pending signed accept ACK', () => {
+    invite.expiresAt = invite.serverNow + 100;
+    show();
+    tapAccept();
+    act(() => vi.advanceTimersByTime(100));
+    expect(card()).toBeNull();
+    fire('friendCall:accepted', { roomId: invite.roomId });
+    act(() => state.ack(null, { success: true, call: { ...invite, state: 'accepted' } }));
+    expect(host.textContent).toContain('Active call');
+  });
+  it('does not honor a pending ACK after termination, or display invalid server time', () => {
+    fire('friendCall:incoming', { ...invite, serverNow: NaN });
+    expect(card()).toBeNull();
+    show();
+    tapAccept();
+    fire('friendCall:ended', { roomId: invite.roomId, reason: 'ended' });
+    act(() => state.ack(null, { success: true, call: { ...invite, state: 'accepted' } }));
+    expect(card()).toBeNull();
+    expect(host.textContent).not.toContain('Active call');
   });
   it('keeps the legacy card behavior when the staging flag is unset', () => {
     vi.stubEnv('VITE_MESSENGER_CALL_STAGING', '');

@@ -1,19 +1,21 @@
-// Standalone call cards are a view of the signed server room, never a new invitation.
+// Start from the server's clock difference, then age the receipt only with
+// a monotonic clock. Device wall-clock skew must not affect ring eligibility.
 const MAX_RINGING_MS = 60_000;
 const MAX_RECENT_ROOMS = 128;
 
-export function createStandaloneRingingWindow({ now = Date.now } = {}) {
+export function createStandaloneRingingWindow({ now = () => performance.now() } = {}) {
   const closed = new Map();
-  const remainingMs = (call) => {
-    if (!call?.roomId || !Number.isSafeInteger(call.expiresAt)) return 0;
-    const remaining = call.expiresAt - now();
-    return remaining > 0 && remaining <= MAX_RINGING_MS ? remaining : 0;
-  };
   return {
-    remainingMs,
-    canShow(call) {
-      for (const [roomId, until] of closed) if (until <= now()) closed.delete(roomId);
-      return call?.state === 'ringing' && remainingMs(call) > 0 && !closed.has(call.roomId);
+    deadlineFor(call) {
+      const receiptTime = now();
+      for (const [roomId, until] of closed) if (until <= receiptTime) closed.delete(roomId);
+      if (call?.state !== 'ringing' || !call.roomId || closed.has(call.roomId) ||
+          !Number.isSafeInteger(call.expiresAt) || !Number.isSafeInteger(call.serverNow)) return null;
+      const duration = call.expiresAt - call.serverNow;
+      return duration > 0 && duration <= MAX_RINGING_MS ? receiptTime + duration : null;
+    },
+    remainingMs(deadline) {
+      return Number.isFinite(deadline) ? Math.max(0, deadline - now()) : 0;
     },
     close(roomId) {
       if (!roomId) return;

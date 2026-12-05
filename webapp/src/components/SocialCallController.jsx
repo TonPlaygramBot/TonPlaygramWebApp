@@ -15,12 +15,14 @@ export default function SocialCallController() {
   const activeRef = useRef(null);
   const pendingAnswer = useRef(null);
   const incomingTimer = useRef(null);
+  const incomingDeadline = useRef(null);
   const ringing = useRef(null);
   if (!ringing.current) ringing.current = createStandaloneRingingWindow();
   const stageLifecycle = import.meta.env.VITE_MESSENGER_CALL_STAGING === 'true';
   function clearIncoming() {
     clearTimeout(incomingTimer.current);
     pendingAnswer.current = null;
+    incomingDeadline.current = null;
     incomingRef.current = null;
     setIncoming(null);
     setAnswering(false);
@@ -30,19 +32,28 @@ export default function SocialCallController() {
     const expire = () => {
       const call = incomingRef.current;
       if (!call || !stageLifecycle) return;
-      const remaining = ringing.current.remainingMs(call);
+      const remaining = ringing.current.remainingMs(incomingDeadline.current);
       if (remaining > 0) {
         clearTimeout(incomingTimer.current);
         incomingTimer.current = setTimeout(expire, remaining);
         return;
       }
       ringing.current.close(call.roomId);
+      if (pendingAnswer.current === call.roomId) {
+        // The UX deadline hides the card, but cannot override a pending server ACK.
+        setIncoming(null);
+        return;
+      }
       updateLocalCall(getPlayerId(), call.roomId, 'expired');
       clearIncoming();
     };
     const received = (call) => {
       if (!call?.roomId || activeRef.current || incomingRef.current) return;
-      if (stageLifecycle && !ringing.current.canShow(call)) return;
+      if (stageLifecycle) {
+        const deadline = ringing.current.deadlineFor(call);
+        if (deadline === null) return;
+        incomingDeadline.current = deadline;
+      }
       incomingRef.current = call;
       setIncoming(call);
       if (stageLifecycle) expire();
@@ -111,7 +122,7 @@ export default function SocialCallController() {
   function answer() {
     const call = incomingRef.current;
     if (!call || answering || pendingAnswer.current) return;
-    if (stageLifecycle && !ringing.current.canShow(call)) {
+    if (stageLifecycle && !ringing.current.remainingMs(incomingDeadline.current)) {
       updateLocalCall(getPlayerId(), call.roomId, 'expired');
       clearIncoming();
       return;
@@ -119,9 +130,14 @@ export default function SocialCallController() {
     pendingAnswer.current = call.roomId;
     setAnswering(true);
     socket.timeout(10000).emit('friendCall:accept', call, (error, result) => {
-      if (incomingRef.current?.roomId !== call.roomId) return;
+      if (incomingRef.current !== call) return;
       setAnswering(false);
-      if (error || !result?.success) {
+      const signedSuccess = result?.success && (!stageLifecycle ||
+        (result.call?.roomId === call.roomId && result.call.state === 'accepted'));
+      if (error || !signedSuccess) {
+        if (stageLifecycle && !ringing.current.remainingMs(incomingDeadline.current)) {
+          updateLocalCall(getPlayerId(), call.roomId, 'expired');
+        }
         setNotice(result?.error || 'This call is no longer available.');
       } else {
         const next = { ...call, name: call.fromName, photo: call.fromPhoto };
