@@ -1,3 +1,4 @@
+import {JORDAN_EXISTING_ID,JORDAN_NEW_ID} from './reviewedJordanApartments.mjs';
 import {GORENJE_UPPER_ID} from '../tirana-tabakeve/petroGorenjeUpperParts.mjs';
 import {HERO_IDS} from './assets.mjs';
 import {COMPLETED_BUILDING_IDS} from '../tirana-city-completion/buildingRegistry.mjs';
@@ -17,7 +18,9 @@ export function mappedApartmentWindowRows(b) {
     !Number.isFinite(b.h)||HERO_IDS.has(id)||COMPLETED_BUILDING_IDS.has(id)||AGED_HOUSING_IDS.has(id)||
     DEDICATED_ACCESS_BUILDING_IDS.has(id)||NEIGHBOURHOOD_REFERENCE_PROFILES[id]||housingProfile(b))return null;
  const authoredGorenje=id===GORENJE_UPPER_ID&&b.sourceBuildingId==='1227869699';
- const levels=Number(authoredGorenje?b.visualLevels:tags['building:levels']),minimum=Number(authoredGorenje?b.visualMinLevel:tags['building:min_level']||0);
+ const authoredJordan=(id===JORDAN_EXISTING_ID||id===JORDAN_NEW_ID)&&b.heightSource==='visual-estimate'&&b.sourceId===id;
+ const authored=authoredGorenje||authoredJordan;
+ const levels=Number(authored?b.visualLevels:tags['building:levels']),minimum=Number(authored?b.visualMinLevel:tags['building:min_level']||0);
  const low=Math.max(0,b.minHeight||0),top=b.h-Math.max(0,Number(b.roofHeight)||0);
  const count=levels-minimum,storey=(top-low)/count;
  if(!Number.isInteger(levels)||!Number.isInteger(minimum)||minimum<0||
