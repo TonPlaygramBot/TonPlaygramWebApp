@@ -190,40 +190,86 @@ async function sendSocialFriendRequest(req, res) {
     ...(sockets?.get(String(directory ? normalizedToId : toId)) || []),
     ...(recipient?.accountId ? sockets?.get(String(recipient.accountId)) || [] : [])
   ]);
+  // Directory contacts use only the existing signed social registry; never
+  // route a private request to a legacy identity-registration socket.
+  if (privateRequest) {
+    try {
+      req.app.get('emitSocialEvent')?.([String(recipient.accountId)],'friendRequest',{
+        requestId:String(reqDoc._id),status:reqDoc.status
+      });
+    } catch { /* Persisted inbox receipt remains authoritative. */ }
+    return res.json(privateReceipt(reqDoc));
+  }
   for (const socketId of targets) {
     io?.to(socketId).emit('friendRequest', {
       requestId: String(reqDoc._id),
-      ...(privateRequest ? {fromName:sender?.nickname || 'Player'} : {
-        fromTelegramId:Number(fromId), fromAccountId:sender?.accountId,
-        fromName:sender?.nickname || `${sender?.firstName || ''} ${sender?.lastName || ''}`.trim() || String(fromId),
-        fromPhoto:sender?.photo || ''
-      })
+      fromTelegramId:Number(fromId), fromAccountId:sender?.accountId,
+      fromName:sender?.nickname || `${sender?.firstName || ''} ${sender?.lastName || ''}`.trim() || String(fromId),
+      fromPhoto:sender?.photo || ''
     });
   }
   try {
     if (recipient.telegramId) await bot.telegram.sendMessage(
       String(recipient.telegramId),
-      privateRequest ? 'You have a new Messenger friend request.' : `You have a new friend request from ${fromId}`
+      `You have a new friend request from ${fromId}`
     );
   } catch (err) {
     console.error('Failed to send Telegram notification:', err.message);
   }
   sendPushNotifications(
     recipient.pushTokens || [],
-    { title: 'New friend request', body: `${sender?.nickname || (!privateRequest && sender?.firstName) || 'A player'} wants to add you as a friend.` },
+    { title: 'New friend request', body: `${sender?.nickname || sender?.firstName || 'A player'} wants to add you as a friend.` },
     { type: 'friendRequest', requestId: String(reqDoc._id) }
   ).catch((err) => console.error('Failed to send friend request push:', err.message));
-  if (privateRequest) return res.json(privateReceipt(reqDoc));
   res.json(reqDoc);
 }
 router.post('/request', sendSocialFriendRequest);
 router.post('/directory-request', requireDirectoryEnabled, directoryMutationLimiter, sendSocialFriendRequest);
+
+async function acceptPrivateDirectoryRequest(req,res,request) {
+  try {
+    const result=await User.db.transaction(async session=>{
+      const owner={_id:request._id,directoryOnly:true,directoryRecipient:req.socialUser._id};
+      const pending=await FriendRequest.findOne(owner).session(session);
+      if (!pending) throw new Error('request_unavailable');
+      if (pending.status !== 'pending') return {receipt:privateReceipt(pending)};
+      const sender=await User.findOne({_id:pending.directorySender,isBanned:{$ne:true}})
+        .select('accountId telegramId').session(session).lean();
+      const recipient=await User.findOne({_id:pending.directoryRecipient,isBanned:{$ne:true}})
+        .select('accountId telegramId').session(session).lean();
+      // A renamed or relinked participant needs a fresh invitation. Never
+      // resolve a private request by a legacy numeric/text alias.
+      if (!sender?.accountId || !recipient?.accountId || String(sender._id)===String(recipient._id) ||
+          userIdentity(sender)!==pending.from || userIdentity(recipient)!==pending.to) {
+        throw new Error('request_unavailable');
+      }
+      const accepted=await FriendRequest.findOneAndUpdate({...owner,status:'pending'},{$set:{status:'accepted'}},
+        {session,new:true});
+      if (!accepted) throw new Error('request_unavailable');
+      const a=await User.updateOne({_id:sender._id,isBanned:{$ne:true}},{$addToSet:{friends:userIdentity(recipient)}},{session});
+      const b=await User.updateOne({_id:recipient._id,isBanned:{$ne:true}},{$addToSet:{friends:userIdentity(sender)}},{session});
+      if (a.matchedCount !== 1 || b.matchedCount !== 1) throw new Error('request_unavailable');
+      return {receipt:privateReceipt(accepted),senderAccountId:String(sender.accountId)};
+    });
+    if (result.senderAccountId) {
+      try {
+        req.app.get('emitSocialEvent')?.([result.senderAccountId],'friendRequestAccepted',{
+          requestId:result.receipt._id,status:'accepted'
+        });
+      } catch { /* A notification failure does not undo the friendship. */ }
+    }
+    return res.json(result.receipt);
+  } catch (error) {
+    return res.status(error?.message==='request_unavailable'?409:503).json({error:'request_unavailable'});
+  }
+}
 
 router.post('/accept', async (req, res) => {
   const { requestId } = req.body;
   const fr = await FriendRequest.findById(requestId);
   if (!fr) return res.status(404).json({ error: 'request not found' });
   if (!(await ownsRequestRecipient(req,res,fr))) return;
+  if (fr.directoryOnly) return acceptPrivateDirectoryRequest(req,res,fr);
   if (fr.status !== 'pending') return res.json(fr.directoryOnly ? privateReceipt(fr) : fr);
   fr.status = 'accepted';
   await fr.save();
@@ -270,6 +316,12 @@ router.post('/reject', async (req, res) => {
   const fr = await FriendRequest.findById(requestId);
   if (!fr) return res.status(404).json({ error: 'request not found' });
   if (!(await ownsRequestRecipient(req,res,fr))) return;
+  if (fr.directoryOnly) {
+    const owner={_id:fr._id,directoryOnly:true,directoryRecipient:req.socialUser._id};
+    const rejected=await FriendRequest.findOneAndUpdate({...owner,status:'pending'},{$set:{status:'rejected'}},{new:true});
+    const latest=rejected ?? await FriendRequest.findOne(owner);
+    return latest ? res.json(privateReceipt(latest)) : res.status(404).json({error:'request_unavailable'});
+  }
   if (fr.status === 'pending') {
     fr.status = 'rejected';
     await fr.save();

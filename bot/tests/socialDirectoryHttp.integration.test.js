@@ -1,13 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createHmac } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import * as nodeModule from 'node:module';
-import { createServer } from 'node:net';
-import { setTimeout as wait } from 'node:timers/promises';
 import { test } from 'node:test';
 import express from 'express';
 import mongoose from 'mongoose';
@@ -27,33 +21,16 @@ function sign(telegramId) {
   return params.toString();
 }
 
-async function localPort() {
-  const s = createServer();
-  s.listen(0, '127.0.0.1');
-  await once(s, 'listening');
-  const { port } = s.address();
-  await new Promise((resolve, reject) => s.close(error => error ? reject(error) : resolve()));
-  return port;
-}
-
 test('signed Messenger directory through exact router and disposable Mongo', {
   skip: !MONGOD && 'set SOCIAL_TEST_MONGOD to a local MongoDB binary',
   timeout: 30000
 }, async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'social-directory-http-'));
-  const port = await localPort();
-  const child = spawn(MONGOD, [
-    '--nounixsocket', '--dbpath', dir, '--bind_ip', '127.0.0.1', '--port', String(port),
-    '--logpath', join(dir, 'mongod.log')
-  ], { stdio: 'ignore' });
-  const childExit = once(child, 'close');
-  // Capture early executable errors so readiness attempts cannot hang.
-  childExit.catch(() => {});
-  t.after(async () => {
-    await mongoose.disconnect();
-    child.kill('SIGTERM');
-    try { await childExit; } finally { await rm(dir, { recursive: true, force: true }); }
+  const {MongoMemoryReplSet}=await import('mongodb-memory-server');
+  const repl=await MongoMemoryReplSet.create({
+    binary:{systemBinary:MONGOD},instanceOpts:[{args:['--nounixsocket']}],
+    replSet:{count:1,ip:'127.0.0.1',storageEngine:'wiredTiger'}
   });
+  t.after(async ()=>{await mongoose.disconnect();await repl.stop();});
   process.env.BOT_TOKEN = botToken;
   process.env.MESSENGER_DISCOVERY_ENABLED = 'true';
   delete process.env.GOOGLE_CLIENT_ID;
@@ -81,20 +58,7 @@ test('signed Messenger directory through exact router and disposable Mongo', {
   const { default: router } = await import('../routes/social.js');
   const { default: User } = await import('../models/User.js');
   const { default: FriendRequest } = await import('../models/FriendRequest.js');
-  let dbError;
-  for (let i = 0; i < 20; i += 1) {
-    try {
-      await mongoose.connect(`mongodb://127.0.0.1:${port}/directory_fixture`, {
-        serverSelectionTimeoutMS: 350
-      });
-      dbError = null;
-      break;
-    } catch (error) {
-      dbError = error;
-      await wait(100);
-    }
-  }
-  if (dbError) throw dbError;
+  await mongoose.connect(repl.getUri(),{dbName:'directory_fixture'});
   await Promise.all([User.init(), FriendRequest.init()]);
   const handle = n => 'd_'+n.toString(36).padStart(32,'0');
   await User.collection.insertMany([
@@ -105,10 +69,13 @@ test('signed Messenger directory through exact router and disposable Mongo', {
     { accountId: 'blocked-fixture', telegramId: 90004, nickname: 'Nora banned', messengerDirectoryHandle:handle(5), isBanned: true },
     { telegramId: 90005, nickname: 'Nora no identifier' },
     { accountId: 'nora-google', googleId: 'oidc-fixture', googleEmail: 'fixture@example.invalid', walletAddress: 'fixture-wallet', balance: 91, firstName: 'Nora', lastName: 'Google fixture', photo: 'private-photo-fixture',nickname:'Nora chosen',messengerDirectoryHandle:handle(6) },
+    {accountId:'90002',nickname:'Colliding wallet text',firstName:'Colliding Provider'},
     { accountId: 'punctuation-fixture', nickname: 'Nora.* exact',messengerDirectoryHandle:handle(7) },
     ...Array.from({ length: 25 }, (_, i) => ({ accountId: `cap-fixture-${i}`, nickname: 'Page Cap', messengerDirectoryHandle:handle(100+i), referralCode: `cap-${i}` }))
   ].map((u, i) => ({ referralCode: `fixture-${i}`, ...u })));
   const app = express();
+  const events=[];
+  app.set('emitSocialEvent',(owners,event,metadata)=>events.push({owners,event,metadata}));
   app.use(express.json());
   app.use('/api/social', router);
   const server = app.listen(0, '127.0.0.1');
@@ -175,6 +142,42 @@ test('signed Messenger directory through exact router and disposable Mongo', {
     const next=(await search('Separate account',sign(90003))).body[0]?.directoryHandle;
     assert.match(next,/^d_[A-Za-z0-9_-]{32}$/);
     assert.notEqual(first,next);
+  });
+  await t.test('signed recipient acceptance settles both friends atomically and routes redacted events', async () => {
+    const sender=sign(90001),recipient=sign(90002);
+    const handle=await User.collection.findOne({telegramId:90002});
+    const request=await post('directory-request',{directoryHandle:handle.messengerDirectoryHandle},sender);
+    assert.equal(request.status,200);
+    assert.deepEqual(events.at(-1),{
+      owners:['second-device-owner'],event:'friendRequest',
+      metadata:{requestId:request.body._id,status:'pending'}
+    });
+    assert.equal((await post('accept',{requestId:request.body._id},sign(90003))).status,403);
+    const updateOne=User.updateOne;
+    User.updateOne=function(filter,update,options){
+      if (String(filter._id)===String(handle._id) && options?.session && update.$addToSet?.friends) {
+        return Promise.resolve({matchedCount:0});
+      }
+      return updateOne.call(this,filter,update,options);
+    };
+    try {
+      assert.equal((await post('accept',{requestId:request.body._id},recipient)).status,409);
+      assert.equal((await FriendRequest.findById(request.body._id)).status,'pending');
+      assert.ok(!(await User.collection.findOne({telegramId:90001})).friends.includes(90002));
+    } finally {User.updateOne=updateOne;}
+    const accepted=await post('accept',{requestId:request.body._id},recipient);
+    assert.equal(accepted.status,200);
+    assert.deepEqual(accepted.body,{_id:request.body._id,status:'accepted'});
+    assert.deepEqual(events.at(-1),{
+      owners:['sender-fixture'],event:'friendRequestAccepted',
+      metadata:{requestId:request.body._id,status:'accepted'}
+    });
+    assert.equal((await User.collection.findOne({accountId:'90002'})).friends,undefined);
+    assert.ok((await User.collection.findOne({telegramId:90001})).friends.includes(90002));
+    assert.ok((await User.collection.findOne({telegramId:90002})).friends.includes(90001));
+    const count=events.length;
+    assert.equal((await post('accept',{requestId:request.body._id},recipient)).status,200);
+    assert.equal(events.length,count);
   });
   await t.test('shares limiter by verified account without penalizing a different account', async () => {
     for (let i = 0; i < 16; i++) assert.equal((await search('No match', caller)).status, 200);
