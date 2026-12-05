@@ -25,9 +25,10 @@ export function lejLajFrontage(world,blocked){
  if(blocked?.(x,z,WIDTH)) return null;
  const nearby=world.roads.filter(r=>segmentDistance(x,z,r.a,r.b)<12);
  if(!nearby.some(r=>r.way===ROAD&&!r.walk&&segmentDistance(x,z,r.a,r.b)<5)) return null;
- for(const u of [-WIDTH/2,0,WIDTH/2]){
-  const a=x+edge.ux*u+edge.nx*.20,b=z+edge.uz*u+edge.nz*.20;
-  if(nearby.some(r=>segmentDistance(a,b,r.a,r.b)<(r.w??2.4)/2+.06)) return null;
+ // Include the canopy's full half-width (including end caps) and depth.
+ for(const u of [-(WIDTH+.04)/2,0,(WIDTH+.04)/2]){
+  const a=x+edge.ux*u+edge.nx*.19,b=z+edge.uz*u+edge.nz*.19;
+  if(nearby.some(r=>segmentDistance(a,b,r.a,r.b)<(r.w??2.4)/2+.07)) return null;
  }
  return {name:'LEJ & LAJ',x,z,y:1.5,yaw:edge.yaw,width:WIDTH,base:.12,height:2.76,
   fascia:0x252522,lettering:0xe6c57f,elevation:'street',buildingId:HOST,approximate:true,style:'lej'};

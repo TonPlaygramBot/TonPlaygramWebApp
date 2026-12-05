@@ -115,7 +115,7 @@ export class TabakeveQuarterLayer {
     box(x,base+glazing/2,.088,.08,glazing,.08,lej?0x252623:vjosa?0x262725:0xb5a894);
    if(lej){
     box(0,base+.08,.117,width,.16,.14,0x292b28);
-    box(0,top+.035,.12,width+.04,.09,.26,0x222422);
+    box(0,top+.035,.11,width+.04,.09,.16,0x222422);
     for(const x of [-width/3,0,width/3])box(x,top-.43,.11,.58,.025,.038,0x9a8961);
    }
    if(bay.style==='spar'){
