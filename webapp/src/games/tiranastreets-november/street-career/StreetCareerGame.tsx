@@ -25,7 +25,7 @@ import {
   type StreetView
 } from './StreetCareerRuntime';
 import { CityMap } from '../map/MapPanel';
-import { NavigationGuidance } from '../map/NavigationGuidance';
+import { NavigationGuidance } from '../map/NavigationGuidanceView';
 import { StreetArsenal } from './StreetArsenal';
 import { PropertyBankPanel } from './PropertyBankPanel';
 import {WeaponSwitcher} from '../WeaponSwitcher';
@@ -34,7 +34,7 @@ import { difficultyOf, WEAPON_BY_ID } from '../shared/weapons.mjs';
 import { wantedStars } from '../shared/cityLife.mjs';
 import { MISSION_REQUIREMENTS } from './campaignCore.mjs';
 import {missionElapsed} from '../shared/engine.mjs';
-import {LegacyStoryHistory} from './LegacyStoryHistory';
+import {LegacyStoryHistory} from './LegacyStoryHistoryView';
 import {loadLegacyStoryHistory} from './legacyStoryHistory.mjs';
 import {AccessEquipmentControls} from './AccessEquipmentControls';
 import {FlightControls,FlightInstruments} from './FlightControls';
