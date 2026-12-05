@@ -1,3 +1,4 @@
+import {LAMCE_ID} from '../tirana-tabakeve/lamceFrontage';
 import {MappedPerimeterWalls} from '../tirana-environment/MappedPerimeterWalls';
 import {BoulevardPlanterLayer} from '../tirana-environment/BoulevardPlanterLayer';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
@@ -53,7 +54,7 @@ export class WorldEnhancements extends ExistingEnhancements {
   private readonly cullFarTrees:boolean;
   readonly monuments=new UrbanMonumentLayer();
   readonly junctionDetails:UrbanJunctionDetails;
-  readonly dimensionalSigns=new DimensionalSigns();
+  readonly dimensionalSigns:DimensionalSigns;
   readonly regionalArchitecture=new RegionalArchitecture();
   readonly housing=new HousingDetails();
   readonly eastern=new EasternDistricts();
@@ -86,15 +87,17 @@ export class WorldEnhancements extends ExistingEnhancements {
   readonly tabakeve: TabakeveQuarterLayer;
   constructor(options: EnhancementOptions = {}, groundWorld: typeof WORLD = WORLD) {
     super(false);
+    this.tabakeve=new TabakeveQuarterLayer(options);
     this.cullFarTrees=!!options.cullFarTrees;
     this.buildingBrands=new BuildingBrandLayer(options);
-    this.tradeDetails=new StreetLifeLayer({storefronts:NEIGHBOURHOOD.storefronts.map(withVerifiedNeighbourhoodStorefront).filter(s=>['hairdresser','bakery','cafe','fast_food'].includes(s.shop||s.kind)||/barber|berber|hair/i.test(s.name)),stops:[],fuel:[],advertising:[]} as any,options,false,true);
+    this.tradeDetails=new StreetLifeLayer({storefronts:NEIGHBOURHOOD.storefronts.map(withVerifiedNeighbourhoodStorefront).filter(s=>!this.tabakeve.ownsLamce||s.id!==LAMCE_ID).filter(s=>['hairdresser','bakery','cafe','fast_food'].includes(s.shop||s.kind)||/barber|berber|hair/i.test(s.name)),stops:[],fuel:[],advertising:[]} as any,options,false,true);
     this.fuelBrands=new StreetLifeLayer({storefronts:LOCAL_FUEL,stops:[],fuel:[],advertising:[]} as any,options);
     this.attractions=new ParkAttractions(WORLD,options);
     this.urbanLife=new UrbanLifeLayer(options);
     this.boulevardPlanters=new BoulevardPlanterLayer(groundWorld,options);
     this.perimeterWalls=new MappedPerimeterWalls(groundWorld,options);
     this.dajti.retire();this.dajti.group.visible=false;
+    this.dimensionalSigns=new DimensionalSigns(this.tabakeve.ownsBigLondon);
     this.group.add(this.dimensionalSigns.group,this.regionalArchitecture.group,this.housing.group,this.eastern.group);
     this.cityCompletion=new CityCompletionLayer(options, undefined, options.soloSignals, options.mapTree);
     this.facadeCompletion=new FacadeCompletionLayer(undefined,groundWorld.buildings);
@@ -106,7 +109,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.streetKioskPilot=new StreetKioskPilotLayer(groundWorld,NEIGHBOURHOOD.places,raceRibbon);
     this.myslymKiosk=new StreetKioskPilotLayer(groundWorld,NEIGHBOURHOOD.places,raceRibbon,'myslym-shyri');
     this.group.add(this.cityCompletion.group,this.facadeCompletion.group,this.publicWaterPoints.group,this.streetKioskPilot.group,this.myslymKiosk.group);
-    this.neighbourhood=new NeighbourhoodLayer({...options,todiSparOwned:this.tabakeve.ownsTodiSpar});
+    this.neighbourhood=new NeighbourhoodLayer({...options,todiSparOwned:this.tabakeve.ownsTodiSpar,bigLondonOwned:this.tabakeve.ownsBigLondon,lamceOwned:this.tabakeve.ownsLamce});
     this.streetLife=new StreetLifeLayer(undefined,options);
     const matureTrees=options.supplementalTrees?.length ? [...CANOPY_TREES, ...options.supplementalTrees] : CANOPY_TREES;
     this.kavajaRacks=new KavajaRackLayer(groundWorld,matureTrees,options);
