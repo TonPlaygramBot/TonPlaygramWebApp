@@ -23,15 +23,16 @@ export async function loadPlatformTpgBalance(): Promise<number> {
 }
 
 export type WeaponStoreAccount = {
-  session:string; balanceTPG:number|null;
+  session:string; accountId:string; balanceTPG:number|null;
   items:{sku:string;entitlementId:string;priceTPG:number}[];ownedWeaponIds:string[];
 };
+export function readWeaponStoreSession(){const value=accountSession();return value==='||'?'':value;}
 export const sandboxCheckoutEnabled = import.meta.env.VITE_TIRANA_TPG_SANDBOX_CHECKOUT === 'true';
 
 function checkout(){
   if (!sandboxCheckoutEnabled) throw new Error('TPG purchases are unavailable.');
   return createTiranaVirtualCheckout({
-    get,post,sessionId:()=>{const value=accountSession();return value==='||'?'':value;},
+    get,post,sessionId:readWeaponStoreSession,
     storage:window.localStorage,uuid:()=>window.crypto.randomUUID()
   });
 }

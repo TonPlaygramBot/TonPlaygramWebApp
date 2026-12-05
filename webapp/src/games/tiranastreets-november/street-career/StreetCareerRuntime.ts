@@ -15,8 +15,7 @@ import {
   type Point
 } from '../shared/engine.mjs';
 import { WEAPONS, WEAPON_BY_ID, STARTER_WEAPON, ensureStarterWeapons } from '../shared/weapons.mjs';
-import {loadWeaponStoreAccount} from '../weaponStoreApi';
-import {applyStartingLoadout,selectedStartingLoadout} from '../startingLoadout.mjs';
+import {applyStartingLoadout} from '../startingLoadout.mjs';
 import { collideDetailPosts } from '../../tirana-street-detail/sharedRoadDetails.mjs';
 import { CityAudio } from '../audio';
 import { StreetRenderer } from './StreetRenderer';
@@ -218,12 +217,6 @@ export class StreetCareerRuntime {
     this.raf = requestAnimationFrame(this.loop);
   }
   async load(progress: (message: string) => void) {
-    if (!this.storyPreview) void loadWeaponStoreAccount().then(a=>{
-      const chosen=selectedStartingLoadout();
-      // The account API includes the legacy free AK for everyone. Do not turn
-      // a new three-gun kit into four; an AK already carried in a save survives.
-      this.grantWeapons(a.ownedWeaponIds.filter(id=>id!==STARTER_WEAPON||!chosen||chosen.includes(id)||!!this.state.players.local.inventory[id]));
-    }).catch(()=>{});
     await Promise.all([this.renderer.load(progress),this.renderer.bodyRig.prepare(this.state.players.local.weapon)]);
     if (this.disposed || this.graphicsError) return;
     if (this.renderer.bodyRig.errors.length)
