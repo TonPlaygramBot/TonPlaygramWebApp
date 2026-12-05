@@ -34,8 +34,9 @@ test('synthetic Tirana checkout survives database races and a real disconnect/re
  await User.init();
  const a={telegramId:81001,accountId:'tpg-synthetic-telegram',balance:40},
   b={googleId:'tpg-synthetic-google',accountId:'tpg-synthetic-google',balance:40},
-  c={telegramId:81003,accountId:'tpg-synthetic-race',balance:SANDBOX_AMMO.priceTPG};
- await User.create([a,b,c]);
+  c={telegramId:81003,accountId:'tpg-synthetic-race',balance:SANDBOX_AMMO.priceTPG},
+  d={telegramId:81004,accountId:'tpg-synthetic-cross-kind',balance:40};
+ await User.create([a,b,c,d]);
  const catalogue=new Map([['synthetic-portable',{entitlementId:'synthetic-item',priceTPG:12,type:'virtual-item'}]]);
  const forClaims=(claims)=>{
   const owner=verifiedSelfBalanceFilter(claims);
@@ -94,6 +95,18 @@ test('synthetic Tirana checkout survives database races and a real disconnect/re
   assert.equal(s.balance,40-12-2*SANDBOX_AMMO.priceTPG);
   assert.equal(s.transactions.length,3);
   assert.equal(s.tiranaAmmoReserve,2*SANDBOX_AMMO.rounds);
+ });
+ await t.test('parallel gear and ammo cannot claim the same checkout request ID',async()=>{
+  const cross=forClaims({telegramId:d.telegramId});
+  const [gear,pack]=await Promise.all([cross.gear(70),cross.pack(70)]);
+  assert.equal([gear,pack].filter(r=>r.status===200).length,1);
+  assert.equal([gear,pack].filter(r=>r.body.error==='request_conflict').length,1);
+  const snapshot=await cross.load();
+  assert.equal(snapshot.transactions.length,1);
+  assert.equal(snapshot.balance,40-(gear.status===200?12:SANDBOX_AMMO.priceTPG));
+  assert.equal(snapshot.tiranaStoreEntitlements.length+snapshot.tiranaAmmoReceipts.length,1);
+  const replay=gear.status===200?await cross.gear(70):await cross.pack(70);
+  assert.equal(replay.body.replayed,true);
  });
  await t.test('stale conflicting requests cannot overspend or consume the same last unit',async()=>{
   const race=forClaims({telegramId:c.telegramId});

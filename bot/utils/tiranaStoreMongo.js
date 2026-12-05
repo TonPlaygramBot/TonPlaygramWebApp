@@ -8,6 +8,7 @@ export function applyTiranaStoreDebit(User, ownershipFilter, {account,receipt,tr
     tiranaStreetsInventory:null,
     'tiranaStoreEntitlements.sku':{$ne:receipt.sku},
     'tiranaStoreEntitlements.requestId':{$ne:receipt.requestId},
+    'tiranaAmmoReceipts.requestId':{$ne:receipt.requestId},
     'transactions.transactionId':{$ne:transaction.transactionId}
  }, {
     $inc:{balance:-receipt.priceTPG},

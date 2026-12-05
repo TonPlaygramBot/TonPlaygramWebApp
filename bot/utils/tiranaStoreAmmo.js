@@ -24,6 +24,9 @@ export async function commitStoreAmmo({load,resolveBalance,atomicApply,requestId
   const reserve=readReserve(account),receipts=account.tiranaAmmoReceipts??[];
   if (!Number.isSafeInteger(reserve)||reserve<0||reserve>SANDBOX_AMMO.capacity||!Array.isArray(receipts))
    return fail(409,'ammo_reconciliation_required');
+  const gearReceipts=account.tiranaStoreEntitlements??[];
+  if (!Array.isArray(gearReceipts)) return fail(409,'wallet_reconciliation_required');
+  if (gearReceipts.some(receipt=>receipt.requestId===key)) return fail(409,'request_conflict');
   const old=receipts.find(r=>r.requestId===key);
   if (old) {
    if (old.action!==action||old.sku!==sku) return fail(409,'request_conflict');

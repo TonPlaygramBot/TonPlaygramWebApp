@@ -1,6 +1,7 @@
 /** Single-document compare-and-write; a confirmed ammo pack cannot debit without its reserve. */
 export function applyTiranaAmmoChange(User, identity, {account,priorReserve,priorReceiptCount,receipt,transaction}) {
  const where={...identity,accountId:account.accountId,isBanned:{$ne:true},
+   'tiranaStoreEntitlements.requestId':{$ne:receipt.requestId},
    'tiranaAmmoReceipts.requestId':{$ne:receipt.requestId},
    $expr:{$eq:[{$size:{$ifNull:['$tiranaAmmoReceipts',[]]}},priorReceiptCount]}};
  if (Object.hasOwn(account,'tiranaAmmoReserve')) where.tiranaAmmoReserve=priorReserve;
