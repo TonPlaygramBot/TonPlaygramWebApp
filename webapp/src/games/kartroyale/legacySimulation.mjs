@@ -183,10 +183,10 @@ export function nearestPoint(track, x, z, hint) {
   if(local&&best.distance>track.width*1.5)return nearestPoint(track,x,z);
   return best;
 }
-export function createRacer(track, id, name, slot = 0, ai = false) {
-  const p = sampleCircuitDistance(track, -18 - Math.floor(slot / 2) * 9),
+export function createRacer(track, id, name, slot = 0, ai = false, startPose = null) {
+  const p = startPose ?? sampleCircuitDistance(track, -18 - Math.floor(slot / 2) * 9),
     index = p.index,
-    lane = (slot % 2 ? 1 : -1) * Math.min(1.65, (track.points[index].width ?? track.width) / 4);
+    lane = startPose ? 0 : (slot % 2 ? 1 : -1) * Math.min(1.65, (track.points[index].width ?? track.width) / 4);
   const kart = KARTS[slot % KARTS.length];
   const racer = {
     id,
@@ -213,7 +213,7 @@ export function createRacer(track, id, name, slot = 0, ai = false) {
     nextGate: 0,
     gates: 0,
     index,
-    progress: (index - track.points.length) / track.points.length,
+    progress: startPose ? 0 : (index - track.points.length) / track.points.length,
     finished: false,
     finishTime: 0,
     collision: 0,
