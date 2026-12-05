@@ -76,8 +76,15 @@ try {
     hasTouch: true,
     isMobile: true
   });
-  await page.clock.install();
-  await page.clock.pauseAt(Date.now());
+  const snapshotSession = await page.context().newCDPSession(page);
+  // Capture the current compositor frame while the simulation clock is paused.
+  async function capture(name) {
+    const { data } = await snapshotSession.send('Page.captureScreenshot', { format: 'png' });
+    await writeFile(path.join(output, name), Buffer.from(data, 'base64'));
+  }
+  const clockStart = new Date('2025-01-01T00:00:00Z');
+  await page.clock.install({ time: clockStart });
+  await page.clock.pauseAt(new Date(clockStart.getTime() + 60_000));
   const errors = [],
     warnings = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -266,7 +273,7 @@ try {
     assert.equal(toss.view, view);
     assert.equal(toss.avatar, view !== 'eyes');
     cameras[view] = toss.camera;
-    await page.screenshot({ path: path.join(output, `${view}.png`) });
+    await capture(`${view}.png`);
     await sendTouch('touchMove', 194, 440);
     await page.clock.runFor(32);
     await sendTouch('touchEnd');
@@ -342,7 +349,7 @@ try {
   });
   await page.clock.runFor(112);
   assert.ok((await read()).state.review);
-  await page.screenshot({ path: path.join(output, 'review.png') });
+  await capture('review.png');
   const point = (await read()).state.pointCount;
   await page.clock.runFor(5400);
   assert.equal((await read()).state.phase, 'serve');
@@ -382,7 +389,7 @@ try {
       rematch: 'passed'
     })
   );
-  await page.screenshot({ path: path.join(output, 'game.png') });
+  await capture('game.png');
   console.log(
     JSON.stringify({
       browser: browser.version(),
