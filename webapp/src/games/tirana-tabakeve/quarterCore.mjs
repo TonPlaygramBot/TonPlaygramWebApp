@@ -1,3 +1,4 @@
+import {isLejLajWall} from './lejLajFrontage.mjs';
 import {isReviewedOneWall} from '../tirana-street-life/reviewedPetroFrontage.mjs';
 import {facadeEdges,segmentDistance} from '../tirana-city-source/sourceCore.mjs';
 import {inside,hash} from '../tirana-city-completion/placementCore.mjs';
@@ -81,10 +82,12 @@ export function roofAnchor(building){
 }
 /** Supplemental architectural details only: the mapped shell, its existing
  * windows, public identity and collision footprint keep their original owner. */
-export function quarterFacadeParts(b){
+export function quarterFacadeParts(b,ownsLejLaj=false){
  const parts=[],school=/school|kindergarten|college/.test(b.kind),palette=[0xd8c9ad,0xe4dbbd,0xcf846d,0xb7c6bb,0xc5b6a2],trim=school?0xe5dfcc:palette[b.seed%palette.length];
  const wall=(e,u,y,w,h,d,color,offset=.13)=>parts.push({...wallPoint(e,u,offset),y,w,h,d,color,yaw:Math.atan2(e.nx,e.nz),model:'box',buildingId:b.id});
  for(const [index,e] of b.edges.entries()){
+  if(ownsLejLaj&&isLejLajWall(b.id,e))continue; // Do not draw masonry through the new glazing and canopy.
+
   if(!isReviewedOneWall(b.id,e))wall(e,e.length/2,b.h-.23,e.length,.27,.28,trim);
   wall(e,e.length/2,.45,e.length,.7,.1,0x99968b,.075);
   // Short corner bands avoid covering the source window rhythm.

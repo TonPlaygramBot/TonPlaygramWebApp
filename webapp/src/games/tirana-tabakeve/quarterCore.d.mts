@@ -13,4 +13,4 @@ export function selectQuarterBuildings(world:any,excluded?:Set<string>,instituti
 export function generateQuarterTrees(roads:any[],paths:any[],existing:any[],safe:(x:number,z:number)=>boolean):any[];
 export function wallPoint(edge:any,u:number,offset?:number):{x:number;z:number};
 export function roofAnchor(b:any):{x:number;z:number}|null;
-export function quarterFacadeParts(b:any):{x:number;z:number;y:number;w:number;h:number;d:number;color:number;yaw:number;model:string;buildingId:string}[];
+export function quarterFacadeParts(b:any,ownsLejLaj?:boolean):{x:number;z:number;y:number;w:number;h:number;d:number;color:number;yaw:number;model:string;buildingId:string}[];
