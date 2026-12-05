@@ -1,6 +1,12 @@
 import { BASE_TPG, DEADLINE, WELCOME_BONUS_ID, classifyBaseEligibility, verifiedWelcomeSignupKey } from './welcomeBonusSettlement.js';
 
 const baseKey = id => `${WELCOME_BONUS_ID}:base:${String(id)}`;
+const canonicalBaseReceipt = (receipt, id, startsAt, now) => {
+  const creditedAt = receipt.creditedAt instanceof Date ? receipt.creditedAt.getTime() : NaN;
+  return receipt.kind === 'base' && receipt.recipient?._bsontype === 'ObjectId' &&
+    String(receipt.recipient) === String(id) && receipt.amount === BASE_TPG &&
+    creditedAt >= startsAt && creditedAt <= now;
+};
 const oldKey = id => `${WELCOME_BONUS_ID}:${String(id)}`;
 const baseTxn = {
   detail:WELCOME_BONUS_ID, category:'welcome_signup', token:'TPG', status:'delivered', amount:BASE_TPG
@@ -65,9 +71,9 @@ export async function readExistingWelcomePreflight({
   const signups = db.collection('welcome_bonus_verified_signups');
   const receipts = db.collection('welcome_bonus_receipts_v2');
   const legacy = db.collection('welcome_campaign_ledger');
-  const totals = { scanned:0, eligible:0, alreadyCredited:0, balanceReview:0, excluded:0 };
+  const totals = { scanned:0, eligible:0, alreadyCredited:0, balanceReview:0, receiptReview:0, excluded:0 };
   const baseFilter = { createdAt:{ $lt:new Date(startsAt) } };
-  let after, budget, scanComplete=false, noncanonicalAccountIds=false;
+  let after, budget, confirmedScopedReceipts=0, scanComplete=false, noncanonicalAccountIds=false;
   try {
     // Mongo range predicates type-bracket _id. A mixed-type cohort could silently
     // become a smaller 'complete' scan, and campaign keys stringify identities.
@@ -86,16 +92,24 @@ export async function readExistingWelcomePreflight({
       // Serialize reads in one session. Never classify a partially joined page.
       const proofKeys = await read(opts => signups.find({ _id:{ $in:ids.map(verifiedWelcomeSignupKey) } },
         { ...opts, projection:{completedAt:1} }).toArray());
-      const receiptKeys = new Set((await read(opts => receipts.find({ _id:{ $in:ids.map(baseKey) } },
-        { ...opts, projection:{_id:1} }).toArray())).map(entry => entry._id));
+      const receiptByKey = new Map((await read(opts => receipts.find({ _id:{ $in:ids.map(baseKey) } },
+        { ...opts, projection:{_id:1,kind:1,recipient:1,amount:1,creditedAt:1} }).toArray())).map(entry => [entry._id,entry]));
       const oldKeys = new Set((await read(opts => legacy.find({ _id:{ $in:ids.map(oldKey) }, signup:BASE_TPG },
         { ...opts, projection:{_id:1} }).toArray())).map(entry => entry._id));
       const proofByKey = new Map(proofKeys.map(proof => [proof._id,proof]));
       for (const row of rows) {
         totals.scanned++;
-        if (classifyBaseEligibility(row,proofByKey.get(verifiedWelcomeSignupKey(row._id)),startsAt,now) !== 'existing') {
+        const receipt=receiptByKey.get(baseKey(row._id));
+        const validReceipt=receipt && canonicalBaseReceipt(receipt,row._id,startsAt,now);
+        // Count even excluded recipients for the conservative lower bound: ban or
+        // identity changes cannot undo a previously confirmed debit to the pool.
+        if (validReceipt) confirmedScopedReceipts++;
+        if (receipt && !validReceipt) {
+          // A receipt-shaped key alone cannot establish either paid or unpaid.
+          totals.receiptReview++;
+        } else if (classifyBaseEligibility(row,proofByKey.get(verifiedWelcomeSignupKey(row._id)),startsAt,now) !== 'existing') {
           totals.excluded++;
-        } else if (receiptKeys.has(baseKey(row._id)) || oldKeys.has(oldKey(row._id)) || row.transactions?.length) {
+        } else if (validReceipt || oldKeys.has(oldKey(row._id)) || row.transactions?.length) {
           totals.alreadyCredited++;
         } else if (!Number.isSafeInteger(row.balance) || row.balance > Number.MAX_SAFE_INTEGER-BASE_TPG) {
           totals.balanceReview++;
@@ -113,15 +127,18 @@ export async function readExistingWelcomePreflight({
   const existingBaseTPG = totals.eligible*BASE_TPG;
   const remainingTPG = Number.isSafeInteger(budget?.spent) && budget.spent >= 0 ? Math.max(0,cap-budget.spent) : null;
   const existingBaseTPGIncludingBalanceReview = (totals.eligible+totals.balanceReview)*BASE_TPG;
-  const budgetCheck = noncanonicalAccountIds ? 'noncanonical_account_ids' : !scanComplete ? 'partial_scan' : remainingTPG == null ? 'budget_uninitialized_or_invalid' :
+  const budgetUnderstatesReceipts = remainingTPG != null && budget.spent < confirmedScopedReceipts*BASE_TPG;
+  const publishAmounts = scanComplete && !totals.receiptReview && !budgetUnderstatesReceipts;
+  const budgetCheck = noncanonicalAccountIds ? 'noncanonical_account_ids' : !scanComplete ? 'partial_scan' :
+    totals.receiptReview ? 'receipt_review_required' : budgetUnderstatesReceipts ? 'budget_below_receipt_floor' : remainingTPG == null ? 'budget_uninitialized_or_invalid' :
     budget.spent > cap ? 'budget_overrun' : remainingTPG < existingBaseTPG ? 'insufficient_for_existing' :
     totals.balanceReview ? 'balance_review_required' : 'covers_existing_only';
   return {
     campaign:WELCOME_BONUS_ID, asOf:new Date(now).toISOString(),
     cohortCreatedBefore:new Date(startsAt).toISOString(), scanLimit:maxRows, scanComplete, ...totals,
-    existingBaseTPG:scanComplete ? existingBaseTPG : null,
-    existingBaseTPGIncludingBalanceReview:scanComplete ? existingBaseTPGIncludingBalanceReview : null,
-    capTPG:cap, remainingTPG:scanComplete ? remainingTPG : null, budgetCheck,
+    existingBaseTPG:publishAmounts ? existingBaseTPG : null,
+    existingBaseTPGIncludingBalanceReview:publishAmounts ? existingBaseTPGIncludingBalanceReview : null,
+    capTPG:cap, remainingTPG:publishAmounts ? remainingTPG : null, budgetCheck,
     scope:'existing accounts only; excludes future signup or referral liability',
     activation:false
   };
