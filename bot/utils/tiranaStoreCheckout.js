@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import {makeTiranaWalletStoreReceipt} from './tiranaStoreReceipt.js';
 
 const KEY = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const MAX_TRIES = 4;
@@ -64,11 +65,9 @@ export async function checkoutTiranaStore({catalog, load, atomicDebit, resolveBa
       priceTPG:item.priceTPG, transactionId:id, date};
    // One conditional single-document wallet update must commit both entries or neither.
    // Any thrown/ambiguous database outcome is reported as a failed response, not a grant.
-   const updated = await atomicDebit({account,receipt,transaction:{
-     transactionId:id, amount:-item.priceTPG, type:'storefront', token:'TPG',
-     status:'delivered', date, detail:'Tirana Streets equipment purchase',
-     game:'tiranastreets'
-   }});
+   const updated = await atomicDebit({account,receipt,transaction:makeTiranaWalletStoreReceipt({
+     transactionId:id,date,priceTPG:item.priceTPG,type:item.type??'virtual-item',optionId:item.entitlementId
+   })});
    if (updated) return {status:200,body:{receipt,balance:updated.balance,replayed:false}};
  }
  return failure(409, 'checkout_retry_same_request');

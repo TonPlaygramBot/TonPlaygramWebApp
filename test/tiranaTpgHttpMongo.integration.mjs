@@ -4,6 +4,7 @@ import {createRequire} from 'node:module';
 import {once} from 'node:events';
 import test from 'node:test';
 import {mountTiranaSandboxCheckout} from '../bot/utils/mountTiranaSandboxCheckout.js';
+import {mergeStoreTransactions} from '../webapp/src/utils/storeTransactions.js';
 import {createTiranaVirtualCheckout} from '../webapp/src/games/tiranastreets-november/weaponStoreCheckout.mjs';
 
 const enabled=process.env.RUN_TIRANA_MONGO_INTEGRATION==='1';
@@ -109,6 +110,14 @@ test('actual signed Express purchase, persisted debit and ownership restoration 
  assert.equal(row.balance,buyer.balance-offer.priceTPG);
  assert.equal(row.transactions.length,1);
  assert.equal(row.tiranaStoreEntitlements.length,1);
+ const history=mergeStoreTransactions(row.transactions,buyer.accountId);
+ assert.equal(history.length,1);
+ assert.equal(history[0].type,'store');
+ assert.equal(history[0].game,undefined);
+ assert.equal(history[0].detail,'Tirana Streets Store purchase');
+ assert.deepEqual(JSON.parse(history[0].items[0]),{
+  slug:'tiranastreets',type:offer.type,optionId:offer.entitlementId,price:offer.priceTPG
+ });
  assert.equal(row.transactions[0].amount,-offer.priceTPG);
  assert.equal(row.transactions[0].transactionId,row.tiranaStoreEntitlements[0].transactionId);
  assert.equal(row.tiranaStoreEntitlements[0].entitlementId,offer.entitlementId);
