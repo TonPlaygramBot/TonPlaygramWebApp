@@ -900,7 +900,7 @@ export default function AirHockey3D({
     if (!host) return;
 
     audioRef.current.hit = new Audio('/assets/sounds/football-game-sound-effects-359284.mp3');
-    audioRef.current.goal = new Audio('/assets/sounds/a-football-hits-the-net-goal-313216.mp3');
+    audioRef.current.goal = new Audio('/assets/sounds/goal%20net.mp3');
     audioRef.current.whistle = new Audio('/assets/sounds/metal-whistle-6121.mp3');
     audioRef.current.post = new Audio('/assets/sounds/frying-pan-over-the-head-89303.mp3');
 
