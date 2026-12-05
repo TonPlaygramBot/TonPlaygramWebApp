@@ -24,16 +24,25 @@ router.use(async (req,res,next)=>{
  const filter=verifiedSelfBalanceFilter(claims);
  if (!filter) return sendIdentityError(res);
  const hint=req.get('x-tpc-account-id');
- req.tiranaStoreContext={
-  load:async()=>{
-   const account=await User.findOne(filter)
-     .select('accountId balance isBanned transactions.amount tiranaStreetsInventory tiranaStoreEntitlements tiranaAmmoReserve tiranaAmmoReceipts').lean();
-   return account && (!hint||hint===account.accountId) ? account : null;
-  },
+ const readAccount=()=>User.findOne(filter)
+   .select('accountId balance isBanned transactions.amount tiranaStreetsInventory tiranaStoreEntitlements tiranaAmmoReserve tiranaAmmoReceipts').lean();
+ try {
+  // Select by verified claims only. An account hint can veto, never select.
+  const initial=await readAccount();
+  if (!initial||initial.isBanned) return res.status(404).json({error:'account_unavailable'});
+  if (hint&&hint!==initial.accountId) return res.status(409).json({error:'account_mismatch'});
+  let first=initial;
+  req.tiranaStoreContext={
+   load:async()=>{
+    const account=first??await readAccount();
+    first=null;
+    return account?.accountId===initial.accountId ? account : null;
+   },
   atomicDebit:(change)=>applyTiranaStoreDebit(User,filter,change),
   atomicApply:(change)=>applyTiranaAmmoChange(User,filter,change)
- };
- return next();
+  };
+  return next();
+ } catch(error) { return next(error); }
 });
 
 router.get('/',async (req,res,next)=>{

@@ -29,6 +29,10 @@ export async function checkoutTiranaStore({catalog, load, atomicDebit, resolveBa
    const account = await load();
    if (!account || account.isBanned) return failure(404, 'account_unavailable');
    const receipts = account.tiranaStoreEntitlements ?? [];
+   const ammoReceipts = account.tiranaAmmoReceipts ?? [];
+   if (!Array.isArray(receipts) || !Array.isArray(ammoReceipts))
+     return failure(409, 'wallet_reconciliation_required');
+   if (ammoReceipts.some(receipt => receipt.requestId === normalizedId)) return failure(409,'request_conflict');
    const old = receipts.find(item => item.requestId === normalizedId);
    if (old) {
      if (old.sku !== sku) return failure(409, 'request_conflict');
