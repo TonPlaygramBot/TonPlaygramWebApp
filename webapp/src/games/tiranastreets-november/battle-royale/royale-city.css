@@ -1,0 +1,10 @@
+.tsc-royale-status {
+  position:absolute; z-index:3;
+  top:calc(60px + env(safe-area-inset-top, 0px)); left:50%; transform:translateX(-50%);
+  display:flex; align-items:center; gap:12px; padding:7px 12px;
+  border:1px solid #bdd7b140; border-radius:10px;
+  background:#15232be8; color:#f2f7e9; font-size:12px; white-space:nowrap; pointer-events:none;
+}
+.tsc-royale-status label {display:flex; align-items:center; gap:5px}
+.tsc-royale-status meter {width:48px; height:9px; accent-color:#d8e8bc}
+.tsc-royale .tsc-actions button:disabled {opacity:.45}

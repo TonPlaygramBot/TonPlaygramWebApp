@@ -30,7 +30,7 @@ import {
   interact
 } from '../shared/engine.mjs';
 import { WEAPON_BY_ID } from '../shared/weapons.mjs';
-import { harm, reportCrime } from '../shared/cityLife.mjs';
+import { completePlayerReload, harm, reportCrime } from '../shared/cityLife.mjs';
 import { StreetWorld, direction3 } from './spatialCore.mjs';
 import { createBody, stepMotor, cancelActions, jumpBlockedReason, MOTOR } from './playerCore.mjs';
 import {
@@ -299,7 +299,15 @@ export class StreetSimulation {
     this.combat.step(dt);
     this.throwables.step(dt);
     this.equipment.step(dt);
-    if(s.mode!=='royale-local-3d'){
+    if(s.mode==='royale-local-3d'){
+      // The city lifecycle is off in this mode, so drive only match equipment.
+      s.effects=s.effects.filter(e=>s.elapsed-e.at<.7);
+      const p=this.player;
+      if(p.health>0 && !p.failed && !p.finished){
+        completePlayerReload(p,s.elapsed);
+        if(this.intent.fire && this.body.grounded && !p.aircraftId)this.fire();
+      }
+    }else{
       this.arrest.step(dt);
       this.economy.step(dt);
       this.reneaResponse.step(dt);

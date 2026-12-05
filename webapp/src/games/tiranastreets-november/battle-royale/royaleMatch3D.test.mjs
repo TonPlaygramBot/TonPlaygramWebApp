@@ -63,3 +63,41 @@ test('Turi elimination is immediate but AI settle the remaining match and determ
  assert.equal(n.snapshot().winnerId,null);
  assert.equal(n.snapshot().result,'Draw');
 });
+
+test('entire squad adopts a valid fallback game item in a dry drop zone',()=>{
+ const sim={world:world(),state:{npcs:[],pickups:[]},player:{...anchor,id:'local',health:100},body:{grounded:true,y:.08},cars:()=>[]};
+ const match=new RoyaleMatch3D(sim,anchor);
+ for(let i=0;i<56;i++)match.step(.05);
+ assert.ok(match.bots.every(bot=>!bot.weapon));
+ for(let i=0;i<112;i++)match.step(.05);
+ assert.ok(match.bots.every(bot=>bot.weapon==='polyPistol01Attack'));
+ assert.ok(match.bots.some(bot=>bot.goal.type==='contest'));
+ assert.ok(match.bots.every(bot=>[bot.x,bot.y,bot.z,bot.speed].every(Number.isFinite)));
+});
+
+test('blocked direct path and first side try the other side within the same tick',()=>{
+ const sim={world:{...world(),clear(){return false;},move(q,dx,dz){if(dz<-.15){q.x+=dx;q.z+=dz;}}},state:{npcs:[],pickups:[]},player:{x:0,z:0,id:'local',health:100},body:{grounded:true,y:.08},cars:()=>[]};
+ const match=new RoyaleMatch3D(sim,anchor,{seatCount:2}), bot=match.bots[0];
+ Object.assign(bot,{x:-5,z:0,weapon:'virtual-tag'});
+ for(let i=0;i<3;i++)match.step(.05);
+ assert.ok(bot.z<-.15);
+ assert.equal(sim.player.health,100);
+});
+
+test('aim reacts first, tagged health requires a clear game path and avoids stacked instant losses',()=>{
+ let canSee=false;
+ const sim={world:{...world(),clear(_,target){return canSee&&target.x===0;}},state:{npcs:[],pickups:[]},player:{...anchor,id:'local',health:100},body:{grounded:true,y:.08},cars:()=>[]};
+ const match=new RoyaleMatch3D(sim,anchor,{seatCount:6});
+ match.bots.forEach((b,i)=>Object.assign(b,{x:4,z:i*.08,weapon:'virtual-tag',contestId:null}));
+ // Closest actors remain valid opponents, but should not apply a score through an obstruction.
+ for(let i=0;i<4;i++)match.step(.05);
+ assert.equal(sim.player.health,100);
+ // Put bots along different compass headings; Turi is nearest for each contestant.
+ match.bots.forEach((b,i)=>{const a=i*2*Math.PI/match.bots.length;Object.assign(b,{x:4*Math.cos(a),z:4*Math.sin(a),contestId:null,nextTag:0});});
+ canSee=true;
+ for(let i=0;i<3;i++)match.step(.05);
+ assert.equal(sim.player.health,100);
+ assert.ok(match.bots.every(b=>b.anim==='aim'));
+ for(let i=0;i<12;i++)match.step(.05);
+ assert.ok(sim.player.health<100&&sim.player.health>=46);
+});
