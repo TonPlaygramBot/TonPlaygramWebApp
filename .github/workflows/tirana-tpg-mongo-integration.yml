@@ -6,6 +6,9 @@ on:
       - .github/workflows/tirana-tpg-mongo-integration.yml
       - bot/models/User.js
       - bot/utils/tiranaStore*.js
+      - bot/utils/mountTiranaSandboxCheckout.js
+      - bot/routes/tiranaStore.js
+      - webapp/src/games/tiranastreets-november/weaponStoreCheckout.mjs
       - test/tiranaTpg*Mongo*.mjs
   workflow_dispatch:
 
@@ -39,4 +42,4 @@ jobs:
         env:
           NODE_ENV: test
           RUN_TIRANA_MONGO_INTEGRATION: '1'
-        run: node --test test/tiranaTpgMongo.integration.mjs
+        run: node --test test/tiranaTpgMongo.integration.mjs test/tiranaTpgHttpMongo.integration.mjs
