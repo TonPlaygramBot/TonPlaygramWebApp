@@ -3802,7 +3802,9 @@ io.on('connection', (socket) => {
       emitSocialEvent([target.accountId], 'friendCall:incoming', call);
       sendPushNotifications(target.pushTokens || [], {
         title: `Incoming ${call.type} call`, body: 'A friend is calling you. Open TonPlaygram to answer.'
-      }, { type: 'friendCall', roomId: call.roomId }).catch(() => {});
+      }, { type: 'friendCall', roomId: call.roomId, expiresAt: call.expiresAt }, {
+        isRinging: () => privateCalls.get(call.roomId)?.state === 'ringing'
+      }).catch(() => {});
       if (target.telegramId) bot.telegram.sendMessage(String(target.telegramId),
         'Incoming private call. Open TonPlaygram to answer.'
       ).catch(() => {});
