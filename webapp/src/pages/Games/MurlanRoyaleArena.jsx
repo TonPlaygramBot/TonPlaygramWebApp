@@ -5767,7 +5767,7 @@ export default function MurlanRoyaleArena({ search }) {
       if (cardSound) {
         try {
           cardSound.currentTime = 0;
-          void cardSound.play();
+          void cardSound.play()?.catch(() => {});
         } catch (error) {
           // ignore playback errors (autoplay restrictions)
         }
@@ -5791,7 +5791,7 @@ export default function MurlanRoyaleArena({ search }) {
       if (turnSound) {
         try {
           turnSound.currentTime = 0;
-          void turnSound.play();
+          void turnSound.play()?.catch(() => {});
         } catch (error) {
           // ignore playback errors
         }
