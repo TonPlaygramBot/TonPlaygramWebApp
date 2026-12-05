@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import {makeTiranaWalletStoreReceipt} from './tiranaStoreReceipt.js';
 
 const REQUEST = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 export const SANDBOX_AMMO = Object.freeze({sku:'synthetic-training-ammo',rounds:8,priceTPG:7,capacity:240});
@@ -42,8 +43,9 @@ export async function commitStoreAmmo({load,resolveBalance,atomicApply,requestId
   const date=clock();
   const transactionId=purchase?'tirana-ammo:'+createHash('sha256').update(JSON.stringify([account.accountId,key])).digest('hex'):undefined;
   const receipt={requestId:key,action,delta,date,...(purchase?{sku,transactionId,charge}:{})};
-  const transaction=purchase?{transactionId,amount:-charge,type:'storefront',token:'TPG',status:'delivered',date,
-    detail:'Tirana Streets synthetic ammo pack',game:'tiranastreets'}:null;
+  const transaction=purchase?makeTiranaWalletStoreReceipt({
+   transactionId,date,priceTPG:charge,type:'sandbox-ammo',optionId:SANDBOX_AMMO.sku,syntheticReserve:true
+  }):null;
   const committed=await atomicApply({account,priorReserve:reserve,priorReceiptCount:receipts.length,receipt,transaction});
   if (committed) return {status:200,body:{receipt,reserve:committed.tiranaAmmoReserve,balance:committed.balance,replayed:false}};
  }

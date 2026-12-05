@@ -65,8 +65,10 @@ test('synthetic Tirana checkout survives database races and a real disconnect/re
   assert.equal(s.tiranaAmmoReceipts[0].transactionId,s.transactions[1].transactionId);
   assert.equal(s.transactions[0].amount,-s.tiranaStoreEntitlements[0].priceTPG);
   assert.equal(s.transactions[1].amount,-s.tiranaAmmoReceipts[0].charge);
-  assert.equal(s.transactions[0].game,'tiranastreets');
-  assert.equal(s.transactions[1].game,'tiranastreets');
+  assert.equal(s.transactions[0].game,undefined);
+  assert.equal(s.transactions[1].game,undefined);
+  assert.deepEqual(JSON.parse(s.transactions[0].items[0]),{slug:'tiranastreets',type:'virtual-item',optionId:'synthetic-item',price:12});
+  assert.deepEqual(JSON.parse(s.transactions[1].items[0]),{slug:'tiranastreets',type:'sandbox-ammo',optionId:SANDBOX_AMMO.sku,price:SANDBOX_AMMO.priceTPG});
  });
  await t.test('signed Google and Telegram claims isolate reserves and receipt ids',async()=>{
   const other=forClaims({googleId:b.googleId});
