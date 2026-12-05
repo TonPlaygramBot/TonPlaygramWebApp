@@ -21,6 +21,7 @@ import { AIR_HOCKEY_CUSTOMIZATION } from '../config/airHockeyInventoryConfig.js'
 import { AIR_HOCKEY_DIMENSIONS, SOURCE_FIELD, loadAirHockeyModel, fitAirHockeyPiece, disposeAirHockeyModel } from './airHockey/model';
 import { AirHockeyControls, AirHockeySettingsSheet } from './airHockey/AirHockeyControls';
 import { resolveAirHockeyRails } from './airHockey/collisions';
+import { createAirHockeyTableSounds } from './airHockey/tableSounds.mjs';
 import {
   airHockeyAccountId,
   getAirHockeyInventory,
@@ -418,6 +419,7 @@ export default function AirHockey3D({
     post: null
   });
   const audioStartedRef = useRef(false);
+  const tableSoundsRef = useRef(null);
   const hahaSoundRef = useRef(null);
   const bombSoundRef = useRef(null);
   const scoreRef = useRef({ left: 0, right: 0 });
@@ -870,6 +872,7 @@ export default function AirHockey3D({
   useEffect(() => {
     const handleMute = () => {
       if (!isGameMuted()) return;
+      tableSoundsRef.current?.stop();
       const synth = getSpeechSynthesis();
       synth?.cancel();
       commentaryQueueRef.current = [];
@@ -939,42 +942,19 @@ export default function AirHockey3D({
       });
     };
 
-    const playWhistle = () => {
-      if (isGameMuted()) return;
-      const whistle = audioRef.current.whistle;
-      if (!whistle || !audioStartedRef.current) return;
-      whistle.volume = getGameVolume();
-      whistle.currentTime = 0;
-      whistle.play().catch(() => {});
-      setTimeout(() => {
-        whistle.pause();
-        whistle.currentTime = 0;
-      }, 2000);
-    };
-
-    const playHit = () => {
-      if (isGameMuted()) return;
-      const hit = audioRef.current.hit;
-      if (!hit || !audioStartedRef.current) return;
-      hit.volume = getGameVolume();
-      hit.currentTime = 0;
-      hit.play().catch(() => {});
-      setTimeout(() => {
-        hit.pause();
-      }, 700);
-    };
+    const tableSounds = createAirHockeyTableSounds({
+      readClip: (id) => audioRef.current[id],
+      isMuted: isGameMuted,
+      isReady: () => audioStartedRef.current,
+      getVolume: getGameVolume
+    });
+    tableSoundsRef.current = tableSounds;
+    const playWhistle = () => tableSounds.play('whistle');
+    const playHit = () => tableSounds.play('hit');
 
     const playPost = () => {
-      if (isGameMuted()) return;
-      const post = audioRef.current.post;
-      if (!post || !audioStartedRef.current) return;
-      post.volume = Math.min(1, getGameVolume() * 0.7);
-      post.currentTime = 0.15;
-      post.play().catch(() => {});
-      setTimeout(() => {
-        post.pause();
-        post.currentTime = 0.15;
-      }, 1000);
+      tableSounds.play('post');
+      // Keep visual feedback even while the sound is off or awaiting a gesture.
       setPostPopup(true);
       clearTimeout(postTimeoutRef.current);
       postTimeoutRef.current = setTimeout(() => setPostPopup(false), 900);
@@ -991,18 +971,7 @@ export default function AirHockey3D({
       });
     };
 
-    const playGoal = () => {
-      if (isGameMuted()) return;
-      const goal = audioRef.current.goal;
-      if (!goal || !audioStartedRef.current) return;
-      goal.volume = getGameVolume();
-      goal.currentTime = 0;
-      goal.play().catch(() => {});
-      setTimeout(() => {
-        goal.pause();
-        goal.currentTime = 0;
-      }, 2000);
-    };
+    const playGoal = () => tableSounds.play('goal');
 
     const recordGoal = (playerScored) => {
       const prevLeft = scoreRef.current.left;
@@ -1571,6 +1540,8 @@ export default function AirHockey3D({
     window.addEventListener('resize', onResize);
 
     return () => {
+      tableSounds.stop();
+      if (tableSoundsRef.current === tableSounds) tableSoundsRef.current = null;
       modelDisposed = true;
       if (loadedModel) disposeAirHockeyModel(loadedModel);
       playerMaterial.dispose();
