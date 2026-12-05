@@ -29,7 +29,7 @@ import {LandscapeVisuals} from './landscapeVisuals';
 import {URBAN_GLAZING} from '../tirana-environment/urbanDaylight.mjs';
 import {CinematicAtmosphere} from '../tirana-environment/CinematicAtmosphere';
 import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
-import {cutChannels,surfaceGeometry} from '../tirana-environment/riverGeometry';
+import {groundCoverGeometry} from '../tirana-environment/groundCoverGeometry';
 import {createWebGLRenderer} from './createWebGLRenderer';
 import {CollectionVehicleVisuals} from './CollectionVehicleVisuals';
 import {UrbanRoadCells} from '../tirana-neighbourhood/UrbanRoadCells';
@@ -282,8 +282,12 @@ export class CityRenderer {
   }
   private buildStreets() {
     const grass=this.surfaceMaterials.create('grass_path_2',0xb2bc9e,true),stone=this.surfaceMaterials.create('concrete_pavement');
-    for(const [polygons,y,material] of [[WORLD.parks,.04,grass],[WORLD.areas,.06,stone]] as const)
-      for(const p of polygons)for(const rings of cutChannels(p)){const mesh=new THREE.Mesh(surfaceGeometry(rings,y),material);mesh.receiveShadow=true;this.scene.add(mesh);}
+    for (const [polygons,kind,material] of [[WORLD.parks,'grass',grass],[WORLD.areas,'plaza',stone]] as const)
+      for (const p of polygons) {
+        const geometry=groundCoverGeometry(p,kind);
+        if(!geometry)continue;
+        const mesh=new THREE.Mesh(geometry,material);mesh.receiveShadow=true;this.scene.add(mesh);
+      }
     const white = this.material(0xe9e3c7);
     const paintGeo: THREE.BufferGeometry[] = [];
     for (const r of WORLD.roads) {

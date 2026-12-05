@@ -12,11 +12,13 @@ export function roadRing(road, width = road.w, extension = .06) {
 
 /** Index the complete carriageway, including neighbouring cells and bridges.
  * Walkways and building aprons subtract this same mask. No map points move. */
-export function roadSurfaceIndex(roads, size = 64) {
+export function roadSurfaceIndex(roads, size = 64, {groundOnly=false, includePaving=false} = {}) {
   const bins = new Map();
   for (const road of roads) {
-    if (road.walk || road.tunnel) continue;
-    const ring = roadRing(road, road.w + .04, .1);
+    if (road.tunnel || ((groundOnly || includePaving) && road.bridge)) continue;
+    const pavement = includePaving ? generatedPavingRing(road) : null;
+    if (road.walk && !pavement) continue;
+    const ring = pavement || roadRing(road, road.w + .04, .1);
     if (!ring) continue;
     const item = {ring:snapRing(ring), bounds: bounds(ring)};
     const [x0,z0,x1,z1] = item.bounds;

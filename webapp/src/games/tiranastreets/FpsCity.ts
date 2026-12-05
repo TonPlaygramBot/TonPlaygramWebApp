@@ -8,7 +8,7 @@ import {CITY_RADIUS} from './renderSettings';
 import {SkanderbegBuildingLayer} from '../tirana-landmarks/SkanderbegBuildingLayer';
 import {ROCK_REPLACEMENT_IDS} from '../tirana-landmarks/skanderbegBuilding.mjs';
 import {VisibilityIndex,selectVisibilityBands} from './shared/visibilityIndex.mjs';
-import {cutChannels, surfaceGeometry} from '../tirana-environment/riverGeometry';
+import {groundCoverGeometry} from '../tirana-environment/groundCoverGeometry';
 import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {assignBuildingSurfaceGroups} from '../tirana-environment/buildingSurfaceGroups.mjs';
 import {facadeTextureUV,facadeTextureVariant,type FacadeTextureVariant} from '../tirana-environment/buildingSurfaceUV.mjs';
@@ -166,8 +166,12 @@ export class FpsCity {
   private surfaces() {
     const areaMaterial=this.surfaceMaterials.create('concrete_pavement');
     const parkMaterial=this.surfaceMaterials.create('grass_path_2',0xb2bc9e,true);
-    for (const p of WORLD.areas) for(const rings of cutChannels(p)) this.mesh(surfaceGeometry(rings,.045),areaMaterial);
-    for (const p of WORLD.parks) for(const rings of cutChannels(p)) this.mesh(surfaceGeometry(rings,.05),parkMaterial);
+    for (const [polygons,kind,material] of [[WORLD.areas,'plaza',areaMaterial],[WORLD.parks,'grass',parkMaterial]] as const) {
+      for (const p of polygons) {
+        const geometry=groundCoverGeometry(p,kind);
+        if(geometry) this.mesh(geometry,material);
+      }
+    }
     const paint = this.material(0xe5e2d4), markings: T.BufferGeometry[] = [];
     for (const r of WORLD.roads) {
       if(r.neighbourhood || r.tunnel)continue;
