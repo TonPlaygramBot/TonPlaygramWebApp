@@ -135,7 +135,7 @@ export type State = {
   jet?: Aircraft;
   lifeVersion:number;
   difficulty: string;
-  shop: Shop;
+  shop: Shop | null;
   shops?:Shop[];
   pickups?:Pickup[];
   populationVersion?:number;
