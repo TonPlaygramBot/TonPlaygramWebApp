@@ -157,14 +157,16 @@ async function ensureSocketRegisteredWithRetry(
   socketInstance,
   accountId,
   timeoutMs = DEFAULT_REGISTER_TIMEOUT_MS,
-  maxAttempts = DEFAULT_REGISTER_ATTEMPTS
+  maxAttempts = DEFAULT_REGISTER_ATTEMPTS,
+  isCurrent = () => true
 ) {
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+  for (let attempt = 1; attempt <= maxAttempts && isCurrent(); attempt += 1) {
     const registered = await ensureSocketRegistered(
       socketInstance,
       accountId,
       timeoutMs
     );
+    if (!isCurrent()) return false;
     if (registered) return true;
     if (attempt < maxAttempts) {
       await new Promise((resolve) => setTimeout(resolve, 250));
@@ -285,7 +287,8 @@ export async function runPoolRoyaleOnlineFlow({
   // transport while an app is backgrounded, so keep the session alive and
   // restore its authoritative seat after reconnecting.
   let sessionActive = true;
-  let reconnectRecoveryInFlight = false;
+  let reconnectGeneration = 0;
+  let reconnectRecoveryGeneration = -1;
   let seatOutcomeUnresolved = false;
 
   const waitForSeatConfirmation = () => {
@@ -638,6 +641,7 @@ export async function runPoolRoyaleOnlineFlow({
   function handleSocketDisconnect() {
     if (!sessionActive) return;
     ++seatRequestGeneration;
+    ++reconnectGeneration;
     seatOutcomeUnresolved ||= Boolean(pendingTableRef.current);
     clearTimeoutSafely(seatTimeoutRef);
     clearTimeoutSafely(matchTimeoutRef);
@@ -648,25 +652,33 @@ export async function runPoolRoyaleOnlineFlow({
   }
 
   async function handleSocketReconnect() {
-    if (!sessionActive || reconnectRecoveryInFlight) return;
-    reconnectRecoveryInFlight = true;
+    const generation = reconnectGeneration;
+    if (!sessionActive || reconnectRecoveryGeneration === generation) return;
+    reconnectRecoveryGeneration = generation;
+    // A later mobile transport can reconnect while this register ACK is still
+    // pending. Only the latest connected generation may retry, speak for the
+    // seat, or clear its recovery marker.
+    const isCurrent = () => sessionActive && socketInstance.connected &&
+      reconnectGeneration === generation;
     const acknowledgedTableId = pendingTableRef.current;
     try {
       setMatchStatus('Connection restored. Syncing your seat…');
       const registered = await ensureSocketRegisteredWithRetry(
         socketInstance,
         accountId,
-        registerTimeoutMs
+        registerTimeoutMs,
+        DEFAULT_REGISTER_ATTEMPTS,
+        isCurrent
       );
-      if (!sessionActive) return;
-      if (!registered || !socketInstance.connected || (seatOutcomeUnresolved && !acknowledgedTableId)) {
+      if (!isCurrent()) return;
+      if (!registered || (seatOutcomeUnresolved && !acknowledgedTableId)) {
         waitForSeatConfirmation();
         return;
       }
       seatAttempts = 0;
       seatPlayer(acknowledgedTableId);
     } finally {
-      reconnectRecoveryInFlight = false;
+      if (reconnectRecoveryGeneration === generation) reconnectRecoveryGeneration = -1;
     }
   }
 
