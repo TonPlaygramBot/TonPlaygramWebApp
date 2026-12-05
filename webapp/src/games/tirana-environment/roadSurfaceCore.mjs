@@ -16,18 +16,25 @@ export function roadSurfaceIndex(roads, size = 64, {groundOnly=false, includePav
   const bins = new Map();
   for (const road of roads) {
     if (road.tunnel || ((groundOnly || includePaving) && road.bridge)) continue;
-    const pavement = includePaving ? generatedPavingRing(road) : null;
-    if (road.walk && !pavement) continue;
-    const ring = pavement || roadRing(road, road.w + .04, .1);
-    if (!ring) continue;
-    const item = {ring:snapRing(ring), bounds: bounds(ring)};
-    const [x0,z0,x1,z1] = item.bounds;
-    for (let x=Math.floor(x0/size);x<=Math.floor(x1/size);x++)
-      for (let z=Math.floor(z0/size);z<=Math.floor(z1/size);z++) {
-        const key=`${x}:${z}`;
-        if (!bins.has(key)) bins.set(key, []);
-        bins.get(key).push(item);
-      }
+    const pavement = includePaving ? generatedPavingRing(road, .1) : null;
+    const carriageway = !road.walk && (!pavement || !coversCarriageway(road,pavement))
+      ? roadRing(road, road.w + .04, .1) : null;
+    // An asymmetric paving apron can end at the centreline. It supplements
+    // the carriageway mask; it must never replace it.
+    // The ordinary paving rectangle already covers the carriageway. Keep a
+    // single cut for that case so the city-wide index stays small.
+    const cuts = [carriageway, pavement];
+    for (const ring of cuts) {
+      if (!ring) continue;
+      const item = {ring:snapRing(ring), bounds: bounds(ring)};
+      const [x0,z0,x1,z1] = item.bounds;
+      for (let x=Math.floor(x0/size);x<=Math.floor(x1/size);x++)
+        for (let z=Math.floor(z0/size);z<=Math.floor(z1/size);z++) {
+          const key=`${x}:${z}`;
+          if (!bins.has(key)) bins.set(key, []);
+          bins.get(key).push(item);
+        }
+    }
   }
   return polygon => {
     if (!polygon?.length) return [];
@@ -53,6 +60,16 @@ export function roadSurfaceIndex(roads, size = 64, {groundOnly=false, includePav
       return result;
     }
   };
+}
+
+// Generated paving runs parallel to the carriageway, with matching end
+// extensions. Test the lateral clearance on both edges before reusing it.
+function coversCarriageway(road, paving) {
+  const [ax,az]=road.a, dx=road.b[0]-ax, dz=road.b[1]-az;
+  const lateral=(road.w+.04)*Math.hypot(dx,dz)/2 - 1e-7;
+  const left=dx*(paving[0][1]-az)-dz*(paving[0][0]-ax);
+  const right=dx*(paving[3][1]-az)-dz*(paving[3][0]-ax);
+  return left>=lateral && right<=-lateral;
 }
 
 export function bounds(ring) {
@@ -123,7 +140,7 @@ function isShallvaretFrontage(road){
   (road.name==='Rruga Dëshmorët e 4 Shkurtit'||road.name==='Rruga Ibrahim Rugova')&&
   [road.a,road.b].every(([x,z])=>x>=-158.66&&x<=-111.67&&z>=211.69&&z<=433.92);
 }
-export function generatedPavingRing(road){
+export function generatedPavingRing(road, extension = .06){
  if(road.bridge)return null;
  // Tirana Municipality documents a 2.5 m sidewalk, without widening the
  // carriageway, between Myslym Shyri and the Lana bridge at Shallvaret:
@@ -135,7 +152,7 @@ export function generatedPavingRing(road){
   const dx=road.b[0]-road.a[0],dz=road.b[1]-road.a[1],length=Math.hypot(dx,dz);
   if(length>=.01&&Math.abs(dz)>Math.abs(dx)&&Number.isFinite(road.w)&&road.w>0){
    const sign=Math.sign(dz),ox=-dz/length*sign*.3,oz=dx/length*sign*.3;
-   return roadRing({...road,a:[road.a[0]+ox,road.a[1]+oz],b:[road.b[0]+ox,road.b[1]+oz]},road.w+4.4);
+   return roadRing({...road,a:[road.a[0]+ox,road.a[1]+oz],b:[road.b[0]+ox,road.b[1]+oz]},road.w+4.4, extension);
   }
  }
  // Exact Elbasanit ways with the retained ODbL sidewalk=no tag (Sauk).
@@ -145,11 +162,11 @@ export function generatedPavingRing(road){
  if(!road.walk&&String(road.way)==='23822028'&&BRRYLI_APRON_IDS.has(String(road.id))&&
     road.tags?.['sidewalk:left']==='no'&&road.tags?.['sidewalk:right']==='separate'){
   const dx=road.b[0]-road.a[0],dz=road.b[1]-road.a[1],length=Math.hypot(dx,dz);
-  if(length<.01||!Number.isFinite(road.w)||road.w<=0)return roadRing(road,road.w+3.8);
+  if(length<.01||!Number.isFinite(road.w)||road.w<=0)return roadRing(road,road.w+3.8, extension);
   // Retain the full right-side apron: it may visually connect the separate
   // footway. Center the narrower donor ring halfway into that right half.
   const half=(road.w+3.8)/2,ox=-dz/length*half/2,oz=dx/length*half/2;
-  return roadRing({...road,a:[road.a[0]+ox,road.a[1]+oz],b:[road.b[0]+ox,road.b[1]+oz]},half);
+  return roadRing({...road,a:[road.a[0]+ox,road.a[1]+oz],b:[road.b[0]+ox,road.b[1]+oz]},half, extension);
  }
- return roadRing(road,road.w+(road.walk?0:3.8));
+ return roadRing(road,road.w+(road.walk?0:3.8), extension);
 }
