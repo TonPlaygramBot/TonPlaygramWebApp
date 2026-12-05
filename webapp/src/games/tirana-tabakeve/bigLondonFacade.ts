@@ -11,6 +11,7 @@ export function mountBigLondonFacade(buildings:Host[],storefronts:Shop[],blocked
  const shop=storefronts.find(s=>s.id===BIG_LONDON_TENANT&&s.buildingId===BIG_LONDON_BUILDING);
  if(!host||!shop||!(Number.isFinite(shop.x)&&Number.isFinite(shop.z)&&Number.isFinite(shop.yaw))||blocked?.(shop.x,shop.z,6))return null;
  const node=new T.Group();node.name='Big London / Dhoma Britanike';
+ node.userData={source:'https://www.google.com/maps/@?api=1&map_action=pano&pano=CIHM0ogKEICAgIDj9oG-UA&heading=10&pitch=8',visualOnly:true};
  const ny=Math.sin(shop.yaw),nz=Math.cos(shop.yaw);
  // Existing shop anchor projects 0.22m in front of the mapped wall. Locate
  // the trim directly there without changing sidewalk, roads, or shop pose.
@@ -30,6 +31,22 @@ export function mountBigLondonFacade(buildings:Host[],storefronts:Shop[],blocked
  box(-1.95,1.96,.167,7.30,.23,.05,0x354d70);
  box(3.72,1.45,.14,3.52,2.32,.06,0x283a42);
  for(const x of [-5.8,-3.17,-.36,2.02,3.68,5.80])box(x,1.52,.18,.12,2.44,.11,0xbab7ae);
+ // Distinct tall white shop window wraps and silver mullions flank the
+ // recessed entry in the dated photo. Retain existing authored outline.
+ for(const x of [-5.60,-3.22,-.82,1.60])box(x,1.44,.202,.061,1.91,.043,0xc0c4bd);
+ for(const x of [2.10,3.77,5.34])box(x,1.45,.201,.075,2.29,.06,0xb9b9ad);
+ box(3.72,2.28,.209,3.28,.061,.06,0xc7c3b8);
+ box(3.72,.33,.210,3.28,.075,.055,0xc1bdb2);
+ for(const x of [3.62,3.90])box(x,1.31,.245,.052,.27,.068,0xb3b2a7);
+ box(3.72,2.44,.163,3.28,.37,.06,0x546467);
+ // Low gray roof edge rail and brick courses: original color geometry.
+ for(let i=0;i<28;i++){
+  const x=-5.47+.405*i;
+  box(x,.18,.117,.37,.017,.025,0x92756a);
+  if(x<1.6)box(x+.12,.31,.115,.37,.017,.025,0xa38271);
+ }
+ for(const y of [5.61,5.82])box(0,y,.115,11.56,.039,.057,0xa9aaa1);
+ for(let i=0;i<21;i++)box(-5.70+.57*i,5.715,.12,.023,.222,.031,0xa6a8a0);
  for(let n=0;n<7;n++){
   const x=(n-3)*1.54;
   box(x,4.37,.111,1.45,1.92,.050,n%3===0?0x637d8b:0x6f8288);
