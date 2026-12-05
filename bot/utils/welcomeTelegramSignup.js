@@ -1,4 +1,5 @@
 import { verifyTelegramInitData } from '../middleware/auth.js';
+import { resolveWelcomeTelegramInviter } from './welcomeTelegramInvite.js';
 import { completeWelcomeAccount, DEADLINE, verifiedWelcomeSignupKey } from './welcomeBonusSettlement.js';
 
 const START_CODE = /^(?:welcome_)([A-Za-z0-9_\-]{1,56})$/;
@@ -23,8 +24,7 @@ export async function recordWelcomeTelegramSignup({db,session,account,initData,b
   if (!signed || !account?._id || !completeWelcomeAccount(account) ||
       signed.telegramId !== account.telegramId || account.createdAt.getTime() > now) return 'not_verified';
 
-  const inviter = signed.referralCode ? await db.collection('users').findOne({referralCode:signed.referralCode},
-    {session,projection:{_id:1,accountId:1,walletAddress:1,telegramId:1,googleId:1,createdAt:1,isBanned:1,isSystem:1}}) : null;
+  const inviter = await resolveWelcomeTelegramInviter({db,session,code:signed.referralCode,now});
   const inviterId = completeWelcomeAccount(inviter) && String(inviter._id) !== String(account._id) &&
     inviter.createdAt.getTime() < now ? inviter._id : null;
   const result = await db.collection('welcome_bonus_verified_signups').updateOne(
