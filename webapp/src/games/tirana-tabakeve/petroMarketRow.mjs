@@ -39,3 +39,21 @@ export function petroMarketRow(world) {
    elevation:base>1?'upper':base>.5?'raised':'basement',buildingId:HOST,approximate:true}];
  });
 }
+
+// Independent, approximate tread profiles near the retained wall. The lower
+// entry is recessed relative to the local visual apron, not below the game
+// terrain; this art does not register a walkable stair/door or cut the street.
+export function petroMarketSteps(bay){
+ if(String(bay?.buildingId)!==HOST)return [];
+ const lower=bay.elevation==='basement',upper=bay.elevation==='upper'||bay.elevation==='raised';
+ if(!lower&&!upper)return [];
+ const w=Math.min(1.28,bay.width*.40),x=(lower?.24:-.24)*bay.width;
+ const accessible=bay.name==='AKUAREL'&&upper;
+ const inner=accessible?.40:0,outer=accessible?.98:.91;
+ const start=lower?bay.base:accessible?.08:.05,end=lower?.64:bay.base;
+ const rise=end-start,count=Math.max(3,Math.ceil(rise/.20)),run=(outer-inner)/count;
+ return Array.from({length:count},(_,i)=>{
+  const top=start+rise*(i+1)/count;
+  return {x,z:lower?inner+run*(i+.5):outer-run*(i+.5),w,depth:run+.008,top,direction:lower?'down':'up'};
+ });
+}

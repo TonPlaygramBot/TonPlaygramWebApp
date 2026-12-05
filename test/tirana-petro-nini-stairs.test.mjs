@@ -1,0 +1,35 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {NEIGHBOURHOOD} from '../webapp/src/games/tirana-neighbourhood/data.mjs';
+import {petroMarketRow,petroMarketSteps} from '../webapp/src/games/tirana-tabakeve/petroMarketRow.mjs';
+import {mappedApartmentWindowRows} from '../webapp/src/games/tirana-neighbourhood/mappedApartmentWindowRows.mjs';
+
+test('six known shop bays keep shallow separate descending and ascending stair runs',()=>{
+ const bays=petroMarketRow(NEIGHBOURHOOD);
+ assert.equal(bays.length,6);
+ const counts={up:0,down:0};
+ for(const bay of bays){
+  const stairs=petroMarketSteps(bay);
+  assert.ok(stairs.length>=3);
+  const dir=stairs[0].direction;
+  counts[dir]++;
+  for(const s of stairs){
+   assert.ok(s.z+s.depth/2<1.03);
+   assert.ok(Math.abs(s.x)+s.w/2<bay.width/2);
+  }
+  assert.ok(stairs.every((s,i)=>i===0||s.top>stairs[i-1].top));
+  assert.ok(stairs.every((s,i)=>i===0||(dir==='down'?s.z>stairs[i-1].z:s.z<stairs[i-1].z)));
+  assert.equal(stairs.at(-1).top,dir==='down'?.64:bay.base);
+ }
+ assert.deepEqual(counts,{up:3,down:3});
+ assert.deepEqual(petroMarketSteps({...bays[0],buildingId:'736721581'}),[]);
+});
+test('five mapped residential tiers on Shyqyri Ishmi render without revising OSM fields',()=>{
+ const b=NEIGHBOURHOOD.buildings.find(x=>x.id==='443995063');
+ assert.equal(b.h,16);
+ assert.equal(b.tags.building,'yes');
+ const rows=mappedApartmentWindowRows(b);
+ assert.equal(rows.length,5);
+ assert.ok(rows.every(({y,height})=>y-height/2>=0&&y+height/2<b.h));
+ assert.equal(mappedApartmentWindowRows({...b,id:'443995064'}),null);
+});
