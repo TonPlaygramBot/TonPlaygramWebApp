@@ -19,23 +19,9 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
   return ()=>{dead=true;g?.dispose();runtime.current=null;};
  },[round]);
  const drop=()=>{
-  const g=runtime.current;if(!g?.ready)return;
-  const car=g.state.cars[pad];if(!car)return;
-  const sim=g.simulation;
-  const offsets=[[5,0],[-5,0],[0,5],[0,-5],[7,0],[-7,0],[0,7],[0,-7]];
-  const target=offsets.map(([dx,dz])=>{
-   const x=car.x+dx,z=car.z+dz;
-   return {x,z,y:sim.world.surface(x,z,2)+.08};
-  }).find(q=>sim.world.clearance(q,1.8,.34));
-  if(!target){setError('No clear landing at this drop point. Choose another.');return;}
-  setError('');
-  const player=g.state.players.local;
-  player.x=target.x;player.z=target.z;player.speed=0;
-  sim.body.y=target.y+19;sim.body.grounded=false;sim.body.vx=sim.body.vz=sim.body.vy=0;
-  sim.access.parachute={packed:true,open:false};
-  sim.access.execute({id:'parachute'});
-  g.queueRoyaleDrop(target);
-  setStarted(true);g.resume();
+  const g=runtime.current,car=g?.state.cars[pad];if(!g?.ready||!car)return;
+  if(!g.beginRoyaleInsertion(car)){setError('No clear landing at this drop point. Choose another.');return;}
+  setError('');setStarted(true);
  };
  const press=(a:'gas'|'brake'|'reverse'|'fire')=>({
   onPointerDown:(e:React.PointerEvent<HTMLButtonElement>)=>{
@@ -57,13 +43,19 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
   {view?.ready&&!started&&<section className="tsc-overview">
    <h2>Pick a drop point</h2>
    <p>Development-only 3D match against computer entrants. No matchmaking or rewards.</p>
-   <select aria-label="Drop point" value={pad} onChange={e=>setPad(Number(e.target.value))}>
+   <select style={{pointerEvents:'auto'}} aria-label="Drop point" value={pad} onChange={e=>setPad(Number(e.target.value))}>
     {view.state.cars.slice(0,4).map((c,i)=><option value={i} key={c.id}>Drop point {i+1}</option>)}
-   </select><button type="button" onClick={drop}>Drop into Tirana</button>
+   </select><button type="button" style={{pointerEvents:'auto'}} onClick={drop}>Board plane</button>
   </section>}
   {view?.royale&&<p className="tsc-notice" role="status">{view.royale.result||view.royale.remaining+' remaining'}</p>}
-  {started&&view?.paused&&!gameOver&&<div className="tsc-loading"><button type="button" onClick={()=>runtime.current?.resume()}>Resume</button></div>}
-  {gameOver&&<section className="tsc-overview" role="status"><h2>{view?.royale?.playerEliminated?'Game Over':view?.royale?.result}</h2><button type="button" onClick={restart}>New match</button></section>}
+  {started&&view?.insertion&&<section className="tsc-overview">
+   <h2>Flight over Tirana</h2>
+   <p role="status">{view.insertion.canJump?'Drop point reached. Auto-drop shortly.':'Approaching your drop point…'}</p>
+   <progress aria-label="Flight progress" value={view.insertion.progress} max={1}/>
+   <button type="button" style={{pointerEvents:'auto'}} disabled={!view.insertion.canJump} onClick={()=>runtime.current?.jumpRoyaleInsertion()}>Jump</button>
+  </section>}
+  {started&&view?.paused&&!view.insertion&&!gameOver&&<div className="tsc-loading"><button type="button" onClick={()=>runtime.current?.resume()}>Resume</button></div>}
+  {gameOver&&<section className="tsc-overview" role="status"><h2>{view?.royale?.playerEliminated?'Game Over':view?.royale?.result}</h2><button type="button" style={{pointerEvents:'auto'}} onClick={restart}>New match</button></section>}
   {started&&view?.ready&&!view.paused&&!gameOver&&<>
    <div className="tsc-look" onPointerDown={e=>{
     if(runtime.current?.input.pointerDown(e.pointerId,'look',e.clientX,e.clientY))e.currentTarget.setPointerCapture(e.pointerId);
