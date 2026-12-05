@@ -8,7 +8,8 @@ import { getAccountBalance, addTransaction } from '../../utils/api.js';
 import { socket, refreshSocketAuthIdentity } from '../../utils/socket.js';
 
 const DEFAULT_SEAT_TIMEOUT_MS = 12000;
-const DEFAULT_MATCH_TIMEOUT_MS = 30000;
+const DEFAULT_MATCH_TIMEOUT_MS = 120000;
+const SEAT_RETRY_DELAY_MS = 700;
 const DEFAULT_SOCKET_CONNECT_TIMEOUT_MS = 15000;
 const DEFAULT_REGISTER_TIMEOUT_MS = 6000;
 const DEFAULT_SOCKET_READY_ATTEMPTS = 3;
@@ -44,12 +45,6 @@ async function ensureSocketReady(
   if (!socketInstance) return false;
   if (socketInstance.connected) return true;
 
-  try {
-    socketInstance.connect?.();
-  } catch {
-    return false;
-  }
-
   return await new Promise((resolve) => {
     let settled = false;
     let timer;
@@ -80,14 +75,20 @@ async function ensureSocketReady(
     socketInstance.once?.('connect', onConnect);
     socketInstance.once?.('connect_error', onConnectError);
     socketInstance.once?.('error', onConnectError);
+    try {
+      socketInstance.connect?.();
+      if (socketInstance.connected) finish(true);
+    } catch {
+      finish(false);
+    }
   });
 }
 
-function setSocketIdentity(socketInstance, accountId) {
+function setSocketIdentity(socketInstance, accountId, { reconnect = false } = {}) {
   if (!socketInstance || !accountId) return;
   try {
     if (socketInstance === socket) {
-      refreshSocketAuthIdentity({ accountId: String(accountId) });
+      refreshSocketAuthIdentity({ accountId: String(accountId) }, { reconnect });
       return;
     }
     const existingAuth =
@@ -178,7 +179,7 @@ async function recoverSocketIdentity({
   socketConnectTimeoutMs,
   registerTimeoutMs
 }) {
-  setSocketIdentity(socketInstance, accountId);
+  setSocketIdentity(socketInstance, accountId, { reconnect: true });
   const ready = await ensureSocketReady(socketInstance, socketConnectTimeoutMs);
   if (!ready) return false;
   return ensureSocketRegistered(socketInstance, accountId, registerTimeoutMs);
@@ -240,6 +241,10 @@ export async function runPoolRoyaleOnlineFlow({
       ? tableSize.trim()
       : undefined;
 
+  if (stakeDebitRef?.current) {
+    setMatchingError('Your previous online seat still needs confirmation.');
+    return { success: false };
+  }
   const telegramId = getTelegramIdFn?.();
 
   setMatchingError('');
@@ -254,6 +259,7 @@ export async function runPoolRoyaleOnlineFlow({
       accountId: debitedAccount,
       amount
     } = stakeDebitRef.current;
+    stakeDebitRef.current = null;
     try {
       await addTransactionFn(debitedTelegram, amount, 'stake_refund', {
         game: 'poolroyale-online',
@@ -266,8 +272,6 @@ export async function runPoolRoyaleOnlineFlow({
     } catch (error) {
       logSupportError('Stake refund failed', error, { reason, extra });
       return false;
-    } finally {
-      stakeDebitRef.current = null;
     }
   };
 
@@ -282,6 +286,14 @@ export async function runPoolRoyaleOnlineFlow({
   // restore its authoritative seat after reconnecting.
   let sessionActive = true;
   let reconnectRecoveryInFlight = false;
+  let seatOutcomeUnresolved = false;
+
+  const waitForSeatConfirmation = () => {
+    clearTimers();
+    setIsSearching(false);
+    setMatchStatus('Waiting for the server to confirm your previous online seat.');
+    setMatchingError('Your stake has not been refunded. The match may already have started.');
+  };
 
   let accountId;
   try {
@@ -315,10 +327,6 @@ export async function runPoolRoyaleOnlineFlow({
     return { success: false };
   }
 
-  // Some mobile sessions can initialize socket auth before accountId is available.
-  // Ensure the current accountId is attached to the next handshake attempt.
-  setSocketIdentity(socketInstance, accountId);
-
   try {
     await addTransactionFn(telegramId, -stake.amount, 'stake', {
       game: 'poolroyale-online',
@@ -338,6 +346,7 @@ export async function runPoolRoyaleOnlineFlow({
     return { success: false };
   }
 
+  setSocketIdentity(socketInstance, accountId, { reconnect: true });
   const socketReady = await ensureSocketReadyWithRetry(
     socketInstance,
     socketConnectTimeoutMs
@@ -404,13 +413,14 @@ export async function runPoolRoyaleOnlineFlow({
     refundReason,
     keepError
   } = {}) {
+    const unresolved = seatOutcomeUnresolved && !preserveSeat;
     sessionActive = false;
     socketInstance.off('lobbyUpdate', handleLobbyUpdate);
     socketInstance.off('gameStart', handleGameStart);
     socketInstance.off('gameStarted', handleGameStart);
     socketInstance.off('disconnect', handleSocketDisconnect);
     socketInstance.off('connect', handleSocketReconnect);
-    if (!preserveSeat && pendingTableRef.current && account) {
+    if (!preserveSeat && !unresolved && pendingTableRef.current && account) {
       socketInstance.emit('leaveLobby', {
         tpcAccountNumber: account,
         tpcAccountId: account,
@@ -428,13 +438,17 @@ export async function runPoolRoyaleOnlineFlow({
     setSpinningPlayer('');
     setIsSearching(false);
     if (!keepError) setMatchingError('');
-    if (refundReason || stakeDebitRef?.current) {
+    if (!unresolved && (refundReason || stakeDebitRef?.current)) {
       await refundStake(refundReason || 'manual_cleanup', { account });
     }
     if (!skipRefReset) cleanupRef.current = () => {};
   }
 
   const triggerTimeoutRefund = (reason, message, extra = {}) => {
+    if (seatOutcomeUnresolved) {
+      waitForSeatConfirmation();
+      return;
+    }
     setMatchStatus('');
     setMatchingError(message);
     cleanupLobby({ account: accountId, refundReason: reason, keepError: true });
@@ -447,7 +461,8 @@ export async function runPoolRoyaleOnlineFlow({
     currentTurn,
     meta
   } = {}) {
-    if (!startedId || startedId !== pendingTableRef.current) return;
+    if (!sessionActive || !startedId || startedId !== pendingTableRef.current) return;
+    seatOutcomeUnresolved = false;
     const roster =
       Array.isArray(joined) && joined.length > 0
         ? joined
@@ -470,14 +485,6 @@ export async function runPoolRoyaleOnlineFlow({
   }
 
   cleanupRef.current = cleanupLobby;
-
-  seatTimeoutRef.current = setTimeout(() => {
-    triggerTimeoutRefund(
-      'seat_ack_timeout',
-      'Timed out while joining the online arena. We refunded your stake.',
-      { accountId }
-    );
-  }, seatTimeoutMs);
 
   socketInstance.on('lobbyUpdate', handleLobbyUpdate);
   socketInstance.on('gameStart', handleGameStart);
@@ -506,6 +513,10 @@ export async function runPoolRoyaleOnlineFlow({
     if (!sessionActive || !socketInstance.connected) return;
     seatAttempts += 1;
     const requestGeneration = ++seatRequestGeneration;
+    const priorSeatUnresolved = seatOutcomeUnresolved;
+    seatOutcomeUnresolved = true;
+    clearTimeoutSafely(seatTimeoutRef);
+    seatTimeoutRef.current = setTimeout(waitForSeatConfirmation, seatTimeoutMs);
     socketInstance.emit(
       'seatTable',
       {
@@ -516,10 +527,10 @@ export async function runPoolRoyaleOnlineFlow({
         token: stake.token,
         gameType: 'poolroyale',
         maxPlayers: 2,
-        // Prefer the table already acknowledged by the server when restoring
-        // a dropped mobile transport. If that table expired, the server safely
-        // falls back to the compatible quick-match queue.
+        // An acknowledged seat may already be playing. A recovery lookup
+        // must not create a new table using a stale quick-match or invite ID.
         tableId: recoveryTableId || requestedTableId,
+        ...(recoveryTableId ? { poolSeatRecovery: true } : {}),
         mode,
         variant,
         ballSet,
@@ -541,6 +552,12 @@ export async function runPoolRoyaleOnlineFlow({
         clearTimeoutSafely(seatTimeoutRef);
         setIsSearching(false);
         if (!res?.success || !res.tableId) {
+          // A rejection answers only this request, never a prior seat.
+          seatOutcomeUnresolved = priorSeatUnresolved || res?.success !== false;
+          if (seatOutcomeUnresolved) {
+            waitForSeatConfirmation();
+            return;
+          }
           const isRegistrationError =
             res?.error === 'register_required' ||
             res?.error === 'identity_mismatch';
@@ -568,9 +585,10 @@ export async function runPoolRoyaleOnlineFlow({
               } else {
                 setMatchStatus('Retrying online seat…');
               }
+              if (!sessionActive || requestGeneration !== seatRequestGeneration) return;
               seatTimeoutRef.current = setTimeout(() => {
-                seatPlayer();
-              }, 400);
+                seatPlayer(recoveryTableId);
+              }, SEAT_RETRY_DELAY_MS);
             };
             retrySeat();
             return;
@@ -583,6 +601,16 @@ export async function runPoolRoyaleOnlineFlow({
           return;
         }
         pendingTableRef.current = res.tableId;
+        if (typeof res.started !== 'boolean' && recoveryTableId) {
+          waitForSeatConfirmation();
+          return;
+        }
+        if (res.started && res.gameStart?.tableId !== res.tableId) {
+          waitForSeatConfirmation();
+          return;
+        }
+        seatOutcomeUnresolved = false;
+        setMatchingError('');
         setMatchStatus('Waiting for another player…');
         const playersList = Array.isArray(res.players)
           ? res.players.filter(Boolean)
@@ -609,8 +637,12 @@ export async function runPoolRoyaleOnlineFlow({
 
   function handleSocketDisconnect() {
     if (!sessionActive) return;
+    ++seatRequestGeneration;
+    seatOutcomeUnresolved ||= Boolean(pendingTableRef.current);
     clearTimeoutSafely(seatTimeoutRef);
     clearTimeoutSafely(matchTimeoutRef);
+    // Do not refund just because the connection went offline. The other
+    // seat may already have started this match; reconcile after reconnect.
     setIsSearching(true);
     setMatchStatus('Connection interrupted. Restoring your seat…');
   }
@@ -618,7 +650,7 @@ export async function runPoolRoyaleOnlineFlow({
   async function handleSocketReconnect() {
     if (!sessionActive || reconnectRecoveryInFlight) return;
     reconnectRecoveryInFlight = true;
-    const acknowledgedTableId = pendingTableRef.current || requestedTableId;
+    const acknowledgedTableId = pendingTableRef.current;
     try {
       setMatchStatus('Connection restored. Syncing your seat…');
       const registered = await ensureSocketRegisteredWithRetry(
@@ -627,22 +659,11 @@ export async function runPoolRoyaleOnlineFlow({
         registerTimeoutMs
       );
       if (!sessionActive) return;
-      if (!registered) {
-        triggerTimeoutRefund(
-          'socket_reconnect_registration_failed',
-          'Unable to restore your online seat. We refunded your stake.',
-          { accountId, tableId: acknowledgedTableId }
-        );
+      if (!registered || !socketInstance.connected || (seatOutcomeUnresolved && !acknowledgedTableId)) {
+        waitForSeatConfirmation();
         return;
       }
       seatAttempts = 0;
-      seatTimeoutRef.current = setTimeout(() => {
-        triggerTimeoutRefund(
-          'seat_reconnect_timeout',
-          'Timed out while restoring the online arena. We refunded your stake.',
-          { accountId, tableId: acknowledgedTableId }
-        );
-      }, seatTimeoutMs);
       seatPlayer(acknowledgedTableId);
     } finally {
       reconnectRecoveryInFlight = false;
