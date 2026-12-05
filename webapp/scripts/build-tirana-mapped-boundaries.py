@@ -9,6 +9,7 @@ import math
 import pathlib
 import sys
 
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 _S = importlib.util.spec_from_file_location('walls', pathlib.Path(__file__).with_name('build-tirana-perimeter-walls.py'))
 W = importlib.util.module_from_spec(_S)
@@ -74,7 +75,27 @@ def strip_style(t):
         return 'concrete'
     return None if t.get('material')=='wood' else 'masonry'
 
-def prepare(raw,digest,already_mapped=()):
+def inside(q, polygon):
+    x,z=q
+    hit=False
+    for (ax,az),(bx,bz) in zip(polygon,polygon[1:]):
+        if (az>z)!=(bz>z) and x<(bx-ax)*(z-az)/(bz-az)+ax:
+            hit=not hit
+    return hit
+
+def strictly_inside_strip(a,b,area):
+    ring,edges = area
+    if not (inside(a,ring) and inside(b,ring)):
+        return False
+    def cross(p,q,r): return (q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0])
+    for c,d in edges:
+        if min(a[0],b[0])>max(c[0],d[0]) or min(a[1],b[1])>max(c[1],d[1]) or max(a[0],b[0])<min(c[0],d[0]) or max(a[1],b[1])<min(c[1],d[1]):
+            continue
+        if cross(a,b,c)*cross(a,b,d)<=0 and cross(c,d,a)*cross(c,d,b)<=0:
+            return False
+    return True
+
+def prepare(raw,digest,already_mapped=(),*,residential_areas_only=False):
     elements=raw.get('elements',())
     nodes={e['id']:e for e in elements if e['type']=='node'}
     ways={e['id']:e for e in elements if e['type']=='way'}
@@ -95,7 +116,7 @@ def prepare(raw,digest,already_mapped=()):
             [point(m['ref'])] if m['type']=='node' and m['ref'] in nodes else
             way_points(ways[m['ref']]) if m['type']=='way' and m['ref'] in ways else [])]
     sensitive_bins=collections.defaultdict(list)
-    homes,parks,opening_bins=map(lambda _:collections.defaultdict(list),range(3))
+    homes,parks,opening_bins,residential_areas=map(lambda _:collections.defaultdict(list),range(4))
     for e in elements:
         t=e.get('tags',{})
         if sensitive(t):
@@ -118,6 +139,14 @@ def prepare(raw,digest,already_mapped=()):
         if t.get('barrier') in W.OPENINGS:
             for q in (pts[0],pts[-1]):
                 opening_bins[next(W.grid_bins(q,q))].append((q,1.4))
+        if (residential_areas_only and t.get('landuse')=='residential' and t.get('access') not in RESTRICTED
+                and len(ns)>=4 and ns[0]==ns[-1] and len(set(ns[:-1]))==len(ns)-1):
+            a=(min(p[0] for p in pts),min(p[1] for p in pts))
+            b=(max(p[0] for p in pts),max(p[1] for p in pts))
+            if max(b[0]-a[0],b[1]-a[1])<=900:
+                span=(pts,list(zip(pts,pts[1:])))
+                for cell in W.grid_bins(a,b):
+                    residential_areas[cell].append(span)
         idx,reach=(homes,HOME_CONTEXT) if t.get('building') in W.HOME else (parks,PARK_CONTEXT) if t.get('leisure')=='park' and t.get('access') not in RESTRICTED and len(ns)>=4 and ns[0]==ns[-1] else (None,0)
         if idx is not None:
             for a,b in zip(pts,pts[1:]):
@@ -195,12 +224,16 @@ def prepare(raw,digest,already_mapped=()):
                     centre=W.at(p,q,.5); cell=next(W.grid_bins(centre,centre))
                     in_home=any(W.distance(centre,m,n)<=HOME_CONTEXT for m,n in homes.get(cell,()))
                     in_park=any(W.distance(centre,m,n)<=PARK_CONTEXT for m,n in parks.get(cell,()))
-                    if not in_home and not in_park:
+                    in_residential_area=(residential_areas_only and not in_home and not in_park
+                        and any(strictly_inside_strip(p,q,area) for area in residential_areas.get(cell,())))
+                    if residential_areas_only and not in_residential_area:
+                        continue
+                    if not in_home and not in_park and not in_residential_area:
                         omitted_segments['no positive ordinary context']+=1
                         continue
                     has_ordinary=True
                     supported[kind].add(id)
-                    output_context['residential' if in_home else 'public park edge']+=1
+                    output_context['mapped residential landuse' if in_residential_area else 'residential' if in_home else 'public park edge']+=1
                     out.append([id,i,*[round(v,4) for v in (*p,*q)],height or h0,depth,style,height is not None])
         if before==len(out):
             omissions[kind]['no positive non-sensitive span' if has_non_sensitive and not has_ordinary else 'no eligible non-sensitive span']+=1
@@ -229,11 +262,13 @@ def read_pin(source):
     return json.loads(gzip.decompress(encoded))
 
 if __name__=='__main__':
-    if len(sys.argv)!=2:
-        raise SystemExit('Usage: python webapp/scripts/build-tirana-mapped-boundaries.py INTERMEDIATE.json')
+    supplement='--residential-areas-only' in sys.argv[1:]
+    args=[a for a in sys.argv[1:] if a!='--residential-areas-only']
+    if len(args)!=1:
+        raise SystemExit('Usage: python webapp/scripts/build-tirana-mapped-boundaries.py [--residential-areas-only] INTERMEDIATE.json')
     raw=read_pin(ROOT/'assets-source/tirana-urban')
     # Keep all original wall source ways separate; no copy of an existing draft row.
     prior,_=W.build(raw,PIN)
-    compiled=prepare(raw,PIN,{row[0] for row in prior})
-    pathlib.Path(sys.argv[1]).write_text(json.dumps(compiled,separators=(',',':'))+'\n')
+    compiled=prepare(raw,PIN,{row[0] for row in prior},residential_areas_only=supplement)
+    pathlib.Path(args[0]).write_text(json.dumps(compiled,separators=(',',':'))+'\n')
     print(json.dumps(compiled['provenance'],ensure_ascii=False))

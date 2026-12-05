@@ -5,6 +5,7 @@ import {WORLD as STREETS} from '../src/games/tiranastreets-november/shared/world
 import {WORLD as RACING} from '../src/games/kartroyale/racingWorld.mjs';
 import {TRACKS,makeTrack} from '../src/games/kartroyale/simulation.mjs';
 import {ribbonExclusion} from '../src/games/tirana-street-detail/roadDetailCore.mjs';
+import {ORDINARY_BOUNDARY_PANELS} from '../src/games/tirana-environment/mappedOrdinaryBoundaryData.mjs';
 import {CLIPPED_WALL_PANELS as ESTABLISHED} from '../src/games/tirana-environment/clippedPerimeterWallData.mjs';
 import {buildWallCells,wallWorldMask,wallSegmentDistance,WALL_CELL} from '../src/games/tirana-environment/perimeterWallCore.mjs';
 
@@ -96,11 +97,17 @@ export function compile(input,{streets=STREETS,racing=RACING,tracks=TRACKS.map((
   streamCells:new Set(rows.map(r=>key({x:(r[2]+r[4])/2,z:(r[3]+r[5])/2}))).size}};
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
- if(process.argv.length!==3&&process.argv.length!==4)throw new Error('Usage: node webapp/scripts/compile-tirana-mapped-boundaries.mjs INTERMEDIATE.json [OUTPUT.mjs]');
- const target=process.argv[3]||fileURLToPath(new URL('../src/games/tirana-environment/mappedOrdinaryBoundaryData.mjs',import.meta.url));
- const {rows,stats}=compile(JSON.parse(readFileSync(process.argv[2],'utf8')));
+ const supplement=process.argv.slice(2).includes('--residential-areas-only');
+ const args=process.argv.slice(2).filter(a=>a!=='--residential-areas-only');
+ if(args.length!==1&&args.length!==2)throw new Error('Usage: node webapp/scripts/compile-tirana-mapped-boundaries.mjs [--residential-areas-only] INTERMEDIATE.json [OUTPUT.mjs]');
+ const name=supplement?'mappedResidentialAreaBoundaryData.mjs':'mappedOrdinaryBoundaryData.mjs';
+ const target=args[1]||fileURLToPath(new URL('../src/games/tirana-environment/'+name,import.meta.url));
+ const input=JSON.parse(readFileSync(args[0],'utf8'));
+ if(supplement!==Object.hasOwn(input.provenance.contexts,'mapped residential landuse')&&input.rows.length)throw new Error('Boundary batch does not match the selected source mode');
+ const {rows,stats}=compile(input,supplement?{established:[...ESTABLISHED,...ORDINARY_BOUNDARY_PANELS]}:{});
+ const prefix=supplement?'RESIDENTIAL_AREA_BOUNDARY':'ORDINARY_BOUNDARY';
  writeFileSync(target,'// Pinned source: © OpenStreetMap contributors, ODbL 1.0. Do not edit generated rows.\n'+
-  'export const ORDINARY_BOUNDARY_SOURCE='+JSON.stringify(stats)+';\n'+
-  'export const ORDINARY_BOUNDARY_PANELS=[\n'+rows.map(r=>JSON.stringify(r)+',').join('\n')+'\n];\n');
+  'export const '+prefix+'_SOURCE='+JSON.stringify(stats)+';\n'+
+  'export const '+prefix+'_PANELS=[\n'+rows.map(r=>JSON.stringify(r)+',').join('\n')+'\n];\n');
  console.log(JSON.stringify(stats));
 }

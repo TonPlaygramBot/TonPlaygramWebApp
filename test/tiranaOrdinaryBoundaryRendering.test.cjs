@@ -14,7 +14,7 @@ test('ordinary wall and fence cells stream both map variants with separate mater
   import('../webapp/src/games/kartroyale/racingWorld.mjs'),import('../webapp/src/games/kartroyale/simulation.mjs')]);
  for(const [name,world] of [['streets',streets],['racing',racing]]){
   const layer=new MappedPerimeterWalls(world,name==='racing'?{track:makeTrack(TRACKS[0].id)}:{});
-  assert.equal([...layer.cells.values()].flat().length,904);
+  assert.equal([...layer.cells.values()].flat().length,978);
   const seen=new Set();
   for(const [key,panels] of layer.cells){
    const p=panels.find(r=>r.style==='metal-rail'||r.style==='wire-mesh'||r.style==='wood-rail');
@@ -32,5 +32,40 @@ test('ordinary wall and fence cells stream both map variants with separate mater
   assert.ok(seen.size>=2);
   layer.update({x:50000,z:50000},true);assert.equal(layer.group.children.length,0);
   layer.dispose();layer.dispose();
+ }
+});
+
+
+test('each new source panel has visible cell geometry in both maps',async()=>{
+ const esbuild=web('esbuild');
+ const fixture=await esbuild.build({entryPoints:[path.resolve(__dirname,'../webapp/src/games/tirana-environment/MappedPerimeterWalls.ts')],
+  platform:'node',format:'esm',bundle:true,write:false,logLevel:'silent'});
+ const {MappedPerimeterWalls}=await import('data:text/javascript;base64,'+Buffer.from(fixture.outputFiles[0].text).toString('base64'));
+ const [{WORLD:streets},{WORLD:racing},{TRACKS,makeTrack},{RESIDENTIAL_AREA_BOUNDARY_PANELS:additions}]=await Promise.all([
+  import('../webapp/src/games/tiranastreets-november/shared/world.mjs'),
+  import('../webapp/src/games/kartroyale/racingWorld.mjs'),import('../webapp/src/games/kartroyale/simulation.mjs'),
+  import('../webapp/src/games/tirana-environment/mappedResidentialAreaBoundaryData.mjs')]);
+ const edgeKey=(id,a,b)=>[id,...a,...b].join(':');
+ const expected=new Set(additions.map(([id,_edge,ax,az,bx,bz])=>edgeKey(id,[ax,az],[bx,bz])));
+ assert.equal(expected.size,74);
+ for(const [name,world] of [['streets',streets],['racing',racing]]){
+  const layer=new MappedPerimeterWalls(world,name==='racing'?{track:makeTrack(TRACKS[0].id)}:{});
+  const seen=new Set();
+  for(const [key,panels] of layer.cells){
+   const supplement=panels.filter(p=>expected.has(edgeKey(p.id,p.a,p.b)));
+   if(!supplement.length)continue;
+   const pivot=supplement[0];
+   for(let n=0;n<6;n++)layer.update({x:pivot.x,z:pivot.z},true);
+   const cell=layer.group.getObjectByName(key);
+   assert.ok(cell?.visible);
+   for(const p of supplement){
+    const fence=p.style==='wire-mesh'||p.style==='metal-rail'||p.style==='wood-rail';
+    assert.ok(cell.children.some(mesh=>mesh.visible&&mesh.isInstancedMesh&&mesh.count>0&&
+      (fence?mesh.name.startsWith(p.style):mesh.name==='')));
+    seen.add(edgeKey(p.id,p.a,p.b));
+   }
+  }
+  assert.deepEqual(seen,expected);
+  layer.dispose();
  }
 });
