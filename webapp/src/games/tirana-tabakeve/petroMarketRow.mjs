@@ -4,6 +4,8 @@ const HOST='651919189';
 export const PETRO_VJOSA_ID='node/12412793811';
 const VJOSA_EDGE=[[926.57,218.42],[947.65,212.63]];
 const RECESSED_APRON=.64;
+// Art datum relative to each bay's approach; no measured pavement elevations.
+const MATCHED_RECESSED_THRESHOLD=.22;
 const EAST=[[902.51,224.17],[914.88,223.64]];
 const WEST=[[892.98,226.22],[902.51,224.17]];
 const same=(a,b)=>a[0]===b[0]&&a[1]===b[1];
@@ -23,7 +25,7 @@ export function petroMarketRow(world) {
  const roads=world.roads.filter(r=>r.way==='174365983'&&!r.walk);
  const rows=[
   [east,.81,2.55,.22,1.40,'Celular.al',0x264957,0xe9f3f4],
-  [east,.49,3.12,.20,1.23,'BYREKTORE',0xb4a99a,0x203e48],
+  [east,.49,3.12,MATCHED_RECESSED_THRESHOLD,1.23,'BYREKTORE',0xb4a99a,0x203e48],
   [east,.49,3.30,1.45,1.70,'CENTURY 21 WEST',0x292725,0xf1e6c7],
   [east,.17,2.66,.72,2.25,'AKUAREL',0x585150,0xf0e7db],
   [west,.69,3.12,1.45,1.64,'WESTERN UNION',0x292928,0xffda50],
@@ -54,7 +56,7 @@ export function petroVjosaBay(world) {
  if(!e||e.nz>-.9)return null;
  const [px,pz]=tenant.point;
  const u=(px-e.a[0])*e.ux+(pz-e.a[1])*e.uz;
- const width=4.2,base=.22,height=2.08;
+ const width=4.2,base=MATCHED_RECESSED_THRESHOLD,height=2.08;
  if(u<width||u>e.length-width||segmentDistance(px,pz,e.a,e.b)>3)return null;
  const x=e.a[0]+e.ux*u+e.nx*.04,z=e.a[1]+e.uz*u+e.nz*.04;
  const roads=world.roads.filter(r=>r.way==='174365983'&&!r.walk);
