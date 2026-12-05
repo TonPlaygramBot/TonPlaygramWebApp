@@ -26,10 +26,10 @@ const gamesCatalog = [
       'Enter your racing lobby for TPG matchmaking, private races, free AI races and a local circuit career with earned loadouts.'
   },
   {
-    name: 'Tirana Streets',
+    name: 'Tirana 27',
     route: '/games/tiranastreets/lobby',
     slug: 'tiranastreets',
-    image: '/assets/tirana-city-game/cover.svg',
+    image: '/assets/tirana-city-game/tirana-27-cover.svg',
     badge: 'Beta',
     multiplayer: false,
     offlinePack: false,

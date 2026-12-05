@@ -25,8 +25,8 @@ export default function TiranaStreetsLobby(){
   return <main className="tsl-root">
     <section className="tsl-careers">
       <Link className="tsl-back" to="/games">← Games</Link>
-      <p className="tsl-eyebrow">TIRANA STREETS</p>
-      <h1>One city. Your story.</h1>
+      <p className="tsl-eyebrow">ONE CITY. YOUR STORY.</p>
+      <h1>Tirana 27</h1>
       <button className="tsl-back" onClick={()=>setPlayerReady(false)}>Change player</button>
       <article className="tsl-card tsl-featured tsl-unified">
         <span className="tsl-tag">OPEN CITY · DRIVING · COMBAT · EXTRACTION</span>
