@@ -1,4 +1,5 @@
 import {RoyaleMatch3D} from '../battle-royale/royaleMatch3D.mjs';
+import {createRoyaleInsertion,sampleRoyaleInsertion,advanceRoyaleInsertion,releaseRoyaleInsertion,type RoyaleInsertion} from '../battle-royale/royaleInsertion.mjs';
 import {ROYALE_HUMANS} from '../battle-royale/royaleHumanRoster.mjs';
 import {assignCarriedSlot,carryEligible,canSelectCarriedItem} from '../shared/carriedLoadout.mjs';
 import {reserveCapacity} from '../shared/ammunition.mjs';
@@ -51,8 +52,6 @@ export type StreetView = {
   profile: StreetProfile;
   lastResult?:{title:string;message:string};
   state: State;
-  private royaleMatch?:RoyaleMatch3D;
-  private royaleAnchor?:Point;
   paused: boolean;
   ready: boolean;
   graphicsError: string;
@@ -67,12 +66,16 @@ export type StreetView = {
   objective: ReturnType<StreetSimulation['objective']>;
   settings: StreetSettings;
   metrics: StreetRenderer['metrics'];
+  insertion?: {progress:number;canJump:boolean};
   royale?: {remaining:number;result:string|null;winnerId:string|null;playerEliminated:boolean;elapsed:number};
   arcadeCue?: { kind: string; id: number };
 };
 /** Local-only career. The shared engine still owns cars, city AI and settlement;
  * its optional player adapter supplies this mode's full-body 3D rules. */
 export class StreetCareerRuntime {
+  private royaleMatch?:RoyaleMatch3D;
+  private royaleAnchor?:Point;
+  private royaleInsertion?:RoyaleInsertion;
   private renderPacer = new FramePacer();
   private pausedRenderBudget = new PausedRenderBudget();
   private renderDelta = 0;
@@ -366,9 +369,25 @@ export class StreetCareerRuntime {
     this.persist();
     this.resume();
   }
-  queueRoyaleDrop(anchor:Point){if(this.royalePreview&&!this.royaleMatch)this.royaleAnchor={...anchor};}
+  beginRoyaleInsertion(anchor:Point){
+    if(!this.royalePreview||!this.ready||this.disposed||this.royaleMatch||this.royaleInsertion||this.royaleAnchor)return false;
+    const route=createRoyaleInsertion(anchor,this.simulation.world);if(!route)return false;
+    this.royaleInsertion=route;
+    Object.assign(this.simulation.player,{x:route.target.x,z:route.target.z});
+    this.simulation.body.y=route.target.y;
+    this.renderer.royaleInsertion=sampleRoyaleInsertion(route);
+    this.emit();return true;
+  }
+  jumpRoyaleInsertion(){
+    const route=this.royaleInsertion;
+    if(!route||!this.ready||this.disposed||document.hidden||this.graphicsError)return false;
+    if(!releaseRoyaleInsertion(route,this.simulation))return false;
+    this.royaleAnchor={x:route.target.x,z:route.target.z};
+    this.royaleInsertion=undefined;this.renderer.royaleInsertion=undefined;
+    this.resume();return true;
+  }
   resume() {
-    if (!this.ready || this.disposed || this.graphicsError || document.hidden || this.state.phase === 'finished'||this.royaleMatch?.snapshot().result) return;
+    if (this.royaleInsertion || !this.ready || this.disposed || this.graphicsError || document.hidden || this.state.phase === 'finished'||this.royaleMatch?.snapshot().result) return;
     this.paused = false;
     this.input.setEnabled(true);
     this.simulation.resume();
@@ -614,10 +633,15 @@ export class StreetCareerRuntime {
         this.routeAt = now;
       }
     }
+    if(this.royaleInsertion&&this.ready&&!document.hidden&&!this.graphicsError){
+      const shot=advanceRoyaleInsertion(this.royaleInsertion,dt);
+      this.renderer.royaleInsertion=shot;
+      if(shot.autoJump)this.jumpRoyaleInsertion();
+    }
     this.renderDelta = Math.min(.15, this.renderDelta + dt);
     if (this.ready && !document.hidden && !this.graphicsError) {
       const canvas = this.renderer.renderer.domElement;
-      const fps = this.paused
+      const fps = this.paused&&!this.royaleInsertion
         ? this.pausedRenderBudget.rate(now, canvas.width, canvas.height)
         : this.settings.targetFps;
       if (this.renderPacer.shouldRender(now, fps)) {
@@ -647,6 +671,7 @@ export class StreetCareerRuntime {
       state: this.state,
       paused: this.paused,
       ready: this.ready,
+      insertion:this.royaleInsertion?sampleRoyaleInsertion(this.royaleInsertion):undefined,
       royale:this.royaleMatch?.snapshot(),
       graphicsError: this.graphicsError,
       route: this.simulation.lanaSki?.current?this.simulation.lanaSki.returnRoute():this.route,
