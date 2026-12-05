@@ -1,0 +1,91 @@
+import { BASE_TPG, DEADLINE, WELCOME_BONUS_ID, classifyBaseEligibility, verifiedWelcomeSignupKey } from './welcomeBonusSettlement.js';
+
+const baseKey = id => `${WELCOME_BONUS_ID}:base:${String(id)}`;
+const oldKey = id => `${WELCOME_BONUS_ID}:${String(id)}`;
+const baseTxn = {
+  detail:WELCOME_BONUS_ID, category:'welcome_signup', token:'TPG', status:'delivered', amount:BASE_TPG
+};
+const fields = {
+  _id:1, accountId:1, walletAddress:1, createdAt:1, telegramId:1, googleId:1, isBanned:1, isSystem:1,
+  balance:1, transactions:{ $elemMatch:baseTxn }
+};
+
+export function parseWelcomePreflightOptions(env = process.env, now = Date.now()) {
+  const raw = env.WELCOME_BONUS_STARTS_AT;
+  if (typeof raw !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(raw)) {
+    throw new Error('provide WELCOME_BONUS_STARTS_AT in UTC');
+  }
+  const startsAt = Date.parse(raw);
+  if (!Number.isSafeInteger(startsAt) || startsAt > now || startsAt >= DEADLINE ||
+      new Date(startsAt).toISOString().replace('.000Z','Z') !== raw) throw new Error('invalid campaign start');
+  const parseCount = (rawValue, label, min, max) => {
+    if (typeof rawValue !== 'string' || !/^\d+$/.test(rawValue)) throw new Error(`provide ${label}`);
+    const value = Number(rawValue);
+    if (!Number.isSafeInteger(value) || value < min || value > max) throw new Error(`invalid ${label}`);
+    return value;
+  };
+  return {
+    startsAt, now, cap:parseCount(env.WELCOME_PREFLIGHT_CAP_TPG,'WELCOME_PREFLIGHT_CAP_TPG',BASE_TPG,Number.MAX_SAFE_INTEGER),
+    maxRows:parseCount(env.WELCOME_PREFLIGHT_MAX_ROWS ?? '2000','WELCOME_PREFLIGHT_MAX_ROWS',1,10000)
+  };
+}
+
+/** Aggregate-only read path. Run in one Mongo snapshot with read-only credentials. */
+export async function readExistingWelcomePreflight({
+  db, session, startsAt, now, cap, maxRows, pageSize = 250, maxDurationMs = 25000, clock = Date.now
+}) {
+  if (!session || !Number.isSafeInteger(startsAt) || !Number.isSafeInteger(now) || startsAt > now || startsAt >= DEADLINE ||
+      !Number.isSafeInteger(cap) || cap < BASE_TPG || !Number.isSafeInteger(maxRows) || maxRows < 1 || maxRows > 10000 ||
+      !Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 500) throw new Error('invalid preflight inputs');
+  const opts = { session, maxTimeMS:5000 };
+  const stopAt = clock()+maxDurationMs;
+  const users = db.collection('users');
+  const signups = db.collection('welcome_bonus_verified_signups');
+  const receipts = db.collection('welcome_bonus_receipts_v2');
+  const legacy = db.collection('welcome_campaign_ledger');
+  const budget = await receipts.findOne({ _id:`${WELCOME_BONUS_ID}:budget:pool` },{ ...opts, projection:{spent:1} });
+  const totals = { scanned:0, eligible:0, alreadyCredited:0, balanceReview:0, excluded:0 };
+  const baseFilter = { createdAt:{ $lt:new Date(startsAt) } };
+  let after, scanComplete=false;
+  while (totals.scanned < maxRows && clock() < stopAt) {
+    const limit = Math.min(pageSize, maxRows-totals.scanned);
+    const filter = after === undefined ? baseFilter : { ...baseFilter, _id:{ $gt:after } };
+    const batch = await users.find(filter,{ ...opts, projection:fields }).sort({_id:1}).limit(limit+1).toArray();
+    const rows = batch.slice(0,limit);
+    scanComplete = batch.length <= limit;
+    if (!rows.length) break;
+    const ids = rows.map(row => row._id);
+    // Serialize reads in one session; Mongo sessions are not parallel-safe.
+    const proofKeys = await signups.find({ _id:{ $in:ids.map(verifiedWelcomeSignupKey) } },
+      { ...opts, projection:{completedAt:1} }).toArray();
+    const receiptKeys = new Set((await receipts.find({ _id:{ $in:ids.map(baseKey) } },
+      { ...opts, projection:{_id:1} }).toArray()).map(entry => entry._id));
+    const oldKeys = new Set((await legacy.find({ _id:{ $in:ids.map(oldKey) }, signup:BASE_TPG },
+      { ...opts, projection:{_id:1} }).toArray()).map(entry => entry._id));
+    const proofByKey = new Map(proofKeys.map(proof => [proof._id,proof]));
+    for (const row of rows) {
+      totals.scanned++;
+      if (classifyBaseEligibility(row,proofByKey.get(verifiedWelcomeSignupKey(row._id)),startsAt,now) !== 'existing') {
+        totals.excluded++;
+      } else if (receiptKeys.has(baseKey(row._id)) || oldKeys.has(oldKey(row._id)) || row.transactions?.length) {
+        totals.alreadyCredited++;
+      } else if (!Number.isSafeInteger(row.balance) || row.balance > Number.MAX_SAFE_INTEGER-BASE_TPG) {
+        totals.balanceReview++;
+      } else {
+        totals.eligible++;
+      }
+    }
+    if (scanComplete) break;
+    after = rows.at(-1)._id;
+  }
+  const existingBaseTPG = totals.eligible*BASE_TPG;
+  const remainingTPG = Number.isSafeInteger(budget?.spent) && budget.spent >= 0 ? Math.max(0,cap-budget.spent) : null;
+  const budgetCheck = !scanComplete ? 'partial_scan' : remainingTPG == null ? 'budget_uninitialized_or_invalid' :
+    budget.spent > cap ? 'budget_overrun' : remainingTPG < existingBaseTPG ? 'insufficient_for_existing' : 'covers_existing_only';
+  return {
+    campaign:WELCOME_BONUS_ID, asOf:new Date(now).toISOString(), scanComplete, ...totals,
+    existingBaseTPG, capTPG:cap, remainingTPG, budgetCheck,
+    scope:'existing accounts only; excludes future signup or referral liability',
+    activation:false
+  };
+}
