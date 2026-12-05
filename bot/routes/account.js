@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import User from '../models/User.js';
 import authenticate from '../middleware/auth.js';
 import selfTpgBalance from '../middleware/selfTpgBalance.js';
+import { createWalletHistoryHandler } from '../utils/walletHistoryHandler.js';
 import { optionalAuthenticate } from '../middleware/auth.js';
 import { verifyRequestedIdentity, identityOwnsUser, sendIdentityError } from '../middleware/accountIdentity.js';
 import {
@@ -696,18 +697,13 @@ router.post('/convert-gifts', authenticate, async (req, res) => {
   }
 });
 
-// List transactions by account id
-router.post('/transactions', authenticate, async (req, res) => {
-  const { accountId } = req.body;
-  if (!accountId) return res.status(400).json({ error: 'accountId required' });
-  const user = await User.findOne({ accountId });
-  if (!user) return res.status(404).json({ error: 'account not found' });
-  if (!canAccessUser(req, user)) {
-    return res.status(403).json({ error: 'forbidden' });
-  }
-  ensureTransactionArray(user);
-  res.json({ transactions: user.transactions });
-});
+// Private Wallet history uses the same signed browser identity as balance reads.
+router.post('/transactions', createWalletHistoryHandler({
+  verifyRequestedIdentity,
+  sendIdentityError,
+  ensureTransactionArray,
+  readHistory: filter => User.findOne(filter).select('transactions').lean()
+}));
 
 // List all public game-related transactions
 router.get('/transactions/public', async (req, res) => {
