@@ -1,0 +1,9 @@
+# Welcome Bonus signed Telegram invite preview
+
+The Home card links to Earn → Welcome Bonus. Earn can show a link-generation control only when the build flag `VITE_WELCOME_TELEGRAM_INVITE_PREVIEW=true` is set. The page still states that rewards are not open. Clicking creates and copies a link only; there is no messaging or payout.
+
+The signed profile's `POST /api/account/welcome-telegram-invite` has no accepted account selector in the body. It uses a server-scoped HMAC to issue an opaque link and records an immutable server-owner mapping. Telegram Main Mini App launch passes the value as the signed `start_param`; the proof producer ignores ordinary public referral codes and GET parameters, then checks that the mapped issuer remains eligible. See [Telegram Main Mini App direct links](https://core.telegram.org/bots/webapps#launching-the-main-mini-app).
+
+Keep server flags off unless running isolated staging. Set `WELCOME_TELEGRAM_INVITES_ENABLED=true`, `WELCOME_TELEGRAM_SIGNUP_PROOF_ENABLED=true`, reviewed UTC `WELCOME_BONUS_STARTS_AT`, verified bot credentials and a managed 32-byte canonical base64url `WELCOME_TELEGRAM_INVITE_KEY` only in staging. Never put this key in the web build. Provision the Mongo collections/indexes and enforce issuance abuse limits before production. Older display links are not eligible invitations for this campaign.
+
+To test the complete path privately, sign in as a complete existing account, generate the campaign link in Earn, launch with a distinct verified fresh Telegram account in a second client, and verify exactly one internal proof with the expected inviter. Verify that links from a banned account do not grant referral attribution, and test issue/redeem after cutoff. Use fixtures or staging only. Existing and pre-created accounts, Google signup, live cohort/budget, and shared wallet writer safety are separate release gates. No credit endpoint or automatic settlement is enabled.

@@ -3,6 +3,8 @@ import { v4 as uuidv4 } from 'uuid';
 import User from '../models/User.js';
 import authenticate from '../middleware/auth.js';
 import selfTpgBalance from '../middleware/selfTpgBalance.js';
+import socialAuthenticate from '../middleware/socialAuth.js';
+import { inviteIssuanceKey, issueWelcomeTelegramInvite } from '../utils/welcomeTelegramInvite.js';
 import { optionalAuthenticate } from '../middleware/auth.js';
 import { verifyRequestedIdentity, identityOwnsUser, sendIdentityError } from '../middleware/accountIdentity.js';
 import {
@@ -174,6 +176,23 @@ router.post('/create', optionalAuthenticate, async (req, res) => {
     if (error?.code === 11000) return res.status(409).json({ error: 'identity_already_linked' });
     console.error('Failed to create account:', error.message);
     res.status(500).json({ error: 'failed to create account' });
+  }
+});
+
+router.post('/welcome-telegram-invite', (req, res, next) => {
+  if (!inviteIssuanceKey()) return res.status(404).json({ error: 'welcome_invites_unavailable' });
+  return socialAuthenticate(req, res, next);
+}, async (req, res) => {
+  try {
+    const key = inviteIssuanceKey();
+    if (!key || !User.db.db) return res.status(404).json({ error: 'welcome_invites_unavailable' });
+    const inviteUrl = await issueWelcomeTelegramInvite({
+      db:User.db.db, issuerId:req.socialUser._id, accountId:req.auth.accountId, key
+    });
+    if (!inviteUrl) return res.status(403).json({ error: 'welcome_invite_account_incomplete' });
+    return res.json({ inviteUrl });
+  } catch {
+    return res.status(503).json({ error: 'welcome_invite_unavailable' });
   }
 });
 
