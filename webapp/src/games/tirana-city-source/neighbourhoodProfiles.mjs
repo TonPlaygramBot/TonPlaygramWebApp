@@ -16,5 +16,6 @@ export const NEIGHBOURHOOD_REFERENCE_PROFILES={
  '885643063':{...book,name:'Book Building · podiumi',style:'book-wing'}
 };
 export const OBSERVED_HEIGHTS={...BUSINESS_OBSERVED_HEIGHTS,...CITY_BUSINESS_OBSERVED_HEIGHTS,
+ '651919189':{height:22.4,basis:'The dated Vjosa street panorama shows occupied apartment tiers above the raised retail front. A conservative 22.4 m main-shell estimate replaces the 3.2 m fallback; not surveyed and localized roof setbacks are not modeled.',source:'https://www.google.com/maps/@?api=1&map_action=pano&pano=CIHM0ogKEICAgIDjgfSYeQ&heading=171&pitch=31'},
  '415633438':{height:16,basis:'June 2026 street views show ground-floor retail and four main residential tiers. The 16 m main-shell height is an estimate; inset roof enclosures are excluded.',source:'https://www.google.com/maps/@?api=1&map_action=pano&pano=LtAVfSmwniL9-HIX_QxPdA&heading=211&pitch=25'},
  '731114346':{height:10.8,basis:'Three levels visible in Studioarch4 exterior; 3.6 m per level estimated, not surveyed',source:'https://studioarch4.com/portfolio_page/servete-maci-school/'}};
