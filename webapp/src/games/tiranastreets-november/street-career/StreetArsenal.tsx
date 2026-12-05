@@ -9,7 +9,7 @@ import {loadPlatformTpgBalance,PlatformBalanceChanged,PlatformBalanceAccountMism
 import type {State,Player} from '../shared/engine.mjs';
 import {UPLOADED_WEAPONS} from '../shared/uploadedWeapons.mjs';
 
-export function StreetArsenal({player:p,state,onAction,onOwned}:{player:Player;state:State;onAction:(a:string)=>boolean|undefined;onOwned:(ids:string[])=>void}) {
+export function StreetArsenal({player:p,state,onAction,onOwned,shopAccountId}:{player:Player;state:State;onAction:(a:string)=>boolean|undefined;onOwned:(ids:string[],accountId:string)=>void;shopAccountId?:string|null}) {
  const [filter,setFilter]=useState('all'),[actionMessage,setActionMessage]=useState('');
  const [platform,setPlatform]=useState<{balance:number|null;message:string}>({balance:null,message:''});
  const [checkout,setCheckout]=useState<WeaponStoreAccount|null>(null);
@@ -17,17 +17,17 @@ export function StreetArsenal({player:p,state,onAction,onOwned}:{player:Player;s
  const checkoutEpoch=useRef(0),purchaseBusy=useRef(false),grant=useRef(onOwned);
  grant.current=onOwned;
  const refreshCheckout=useCallback(async()=>{
-  if(!sandboxCheckoutEnabled)return;
+  if(!sandboxCheckoutEnabled||!shopAccountId)return;
   const epoch=++checkoutEpoch.current;
   setCheckout(null);
   try{
    const quote=await loadWeaponStoreAccount();
-   if(epoch!==checkoutEpoch.current)return;
-   setCheckout(quote);grant.current(quote.ownedWeaponIds);setCheckoutMessage('');
+   if(epoch!==checkoutEpoch.current||quote.accountId!==shopAccountId)return;
+   setCheckout(quote);grant.current(quote.ownedWeaponIds,quote.accountId);setCheckoutMessage('');
   }catch(error){
    if(epoch===checkoutEpoch.current)setCheckoutMessage((error as Error).message);
   }
- },[]);
+ },[shopAccountId]);
  const balanceRequest=useRef(0);
  const refreshPlatform=useCallback(async()=>{
   const seq=++balanceRequest.current;
@@ -72,7 +72,8 @@ export function StreetArsenal({player:p,state,onAction,onOwned}:{player:Player;s
   try{
    const account=await purchaseWeapon(checkout,sku);
    if(epoch!==checkoutEpoch.current)return;
-   grant.current(account.ownedWeaponIds);setCheckout(account);
+   if(account.accountId!==shopAccountId)return;
+   grant.current(account.ownedWeaponIds,account.accountId);setCheckout(account);
    setCheckoutMessage('Virtual equipment saved to your test account.');
   }catch(error){
    if(epoch===checkoutEpoch.current)setCheckoutMessage((error as Error).message);
@@ -83,7 +84,7 @@ export function StreetArsenal({player:p,state,onAction,onOwned}:{player:Player;s
   <p>{near?`${shop.name} · Shop from the open entrance`:'Choose a pistol marker on the city map, then walk to its open entrance.'}</p>
   <p><strong>{platform.balance===null?'—':platform.balance.toLocaleString()} TPG</strong> · TonPlayGram wallet (view only) <span role="status">{platform.message}</span> <button onClick={()=>void refreshPlatform()}>REFRESH WALLET BALANCE</button> <a href="/wallet">OPEN WALLET</a></p>
   <p><strong>${Number.isFinite(p.cash)?cashAvailable.toLocaleString():'—'}</strong> street cash · Ammunition, healing and armor use street cash, not TPG.</p>
-  {sandboxCheckoutEnabled?<p>Test checkout only. {checkout?.balanceTPG!=null?checkout.balanceTPG.toLocaleString()+' TPG available.':''} <button disabled={busy} onClick={()=>void refreshCheckout()}>REFRESH SHOP</button> <span role="status">{checkoutMessage}</span></p>:<p>TPG equipment purchases are unavailable in this shop. You can equip owned items or find equipment in the city.</p>}
+  {sandboxCheckoutEnabled&&shopAccountId?<p>Test checkout only. {checkout?.balanceTPG!=null?checkout.balanceTPG.toLocaleString()+' TPG available.':''} <button disabled={busy} onClick={()=>void refreshCheckout()}>REFRESH SHOP</button> <span role="status">{checkoutMessage}</span></p>:<p>TPG equipment purchases are unavailable in this shop. You can equip owned items or find equipment in the city.</p>}
   {ammoShopMessage&&<p>{ammoShopMessage}</p>}
   {(actionMessage||p.shopMessage)&&<p role="status">{actionMessage||p.shopMessage}</p>}
   {equipped&&p.inventory[p.weapon]&&!['melee','equipment'].includes(equipped.category)&&<p><button disabled={!canBuy||!quick.rounds||cashAvailable<quick.price} onClick={()=>restock(`buy:ammo:max:${p.weapon}`)}>FILL {equipped.label.toUpperCase()} · +{quick.rounds} · ${quick.price}</button></p>}

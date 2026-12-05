@@ -1,3 +1,4 @@
+import {validSandboxShopAccount} from './street-career/sandboxCareerStorage.mjs';
 const CHECKOUT='/api/store/tirana-streets/checkout';
 const SKU=/^tirana-[A-Za-z0-9_-]{1,64}$/;
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -12,12 +13,12 @@ export function createTiranaVirtualCheckout({get,post,sessionId,storage,uuid}){
   if(!session)throw new Error('Sign in to the TonPlayGram account before opening checkout.');
   const reply=await get(CHECKOUT);
   ensureSession(session);
-  if(reply?.error||!Array.isArray(reply?.items)||!Array.isArray(reply?.owned)||
+  if(reply?.error||!validSandboxShopAccount(reply?.accountId)||!Array.isArray(reply?.items)||!Array.isArray(reply?.owned)||
     !(reply.spendable===null||(Number.isFinite(reply.spendable)&&reply.spendable>=0)))throw new Error('TPG checkout is unavailable.');
   const items=reply.items.filter(item=>typeof item?.sku==='string'&&SKU.test(item.sku)&&
     typeof item.entitlementId==='string'&&Number.isSafeInteger(item.priceTPG)&&item.priceTPG>0);
   const owned=new Set(reply.owned);
-  return {session,balanceTPG:reply.spendable,items,ownedWeaponIds:items.filter(item=>owned.has(item.sku)).map(item=>item.entitlementId)};
+  return {session,accountId:reply.accountId,balanceTPG:reply.spendable,items,ownedWeaponIds:items.filter(item=>owned.has(item.sku)).map(item=>item.entitlementId)};
  }
  async function buy(account,sku){
   const session=account.session;
@@ -50,7 +51,7 @@ export function createTiranaVirtualCheckout({get,post,sessionId,storage,uuid}){
   // Restore from signed server-owned gear; never equate a network reply or a local save with delivery.
   const refreshed=await quote();
   ensureSession(session);
-  if(!refreshed.ownedWeaponIds.includes(item.entitlementId))
+  if(refreshed.accountId!==account.accountId||!refreshed.ownedWeaponIds.includes(item.entitlementId))
    throw new Error('Purchase not confirmed. Retry the same purchase.');
   try{storage.removeItem(key)}catch{ /* replay remains idempotent */ }
   return refreshed;

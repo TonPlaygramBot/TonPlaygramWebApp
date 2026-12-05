@@ -26,6 +26,8 @@ import {
 import { CityMap } from '../map/MapPanel';
 import { NavigationGuidance } from '../map/NavigationGuidance';
 import { StreetArsenal } from './StreetArsenal';
+import {scopeSandboxCareerStorage} from './sandboxCareerStorage.mjs';
+import {loadWeaponStoreAccount,readWeaponStoreSession,sandboxCheckoutEnabled,type WeaponStoreAccount} from '../weaponStoreApi';
 import { PropertyBankPanel } from './PropertyBankPanel';
 import {WeaponSwitcher} from '../WeaponSwitcher';
 import {FrameRateControl} from '../FrameRateControl';
@@ -69,6 +71,30 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     [loading, setLoading] = useState('Loading Tirana'),
     [difficulty, setDifficulty] = useState(initialDifficulty);
   const [session, setSession] = useState(0);
+  const [shopAccountId,setShopAccountId]=useState<string|null>(null);
+  const verifiedShopScope=useRef<string|null>(null);
+  useEffect(()=>{
+    if(!sandboxCheckoutEnabled||storyPreview)return;
+    let knownSession=readWeaponStoreSession();
+    const switchScope=()=>{
+      knownSession=readWeaponStoreSession();
+      verifiedShopScope.current=null;
+      setShopAccountId(null);setView(null);setPanel(null);
+      setSession(value=>value+1);
+    };
+    const onStorage=(event:StorageEvent)=>{
+      if(!event.key||['accountId','googleId','googleIdToken','googleProfile','telegramId'].includes(event.key))switchScope();
+    };
+    const onFocus=()=>{if(knownSession!==readWeaponStoreSession())switchScope();};
+    window.addEventListener('accountUpdated',switchScope);
+    window.addEventListener('storage',onStorage);
+    window.addEventListener('focus',onFocus);
+    return()=>{
+      window.removeEventListener('accountUpdated',switchScope);
+      window.removeEventListener('storage',onStorage);
+      window.removeEventListener('focus',onFocus);
+    };
+  },[storyPreview]);
   const [surveyStatus,setSurveyStatus]=useState('');
   const [story,setStory]=useState(()=>storyPreview?readReturnPreview(storage()):readReturnPreview());
   const [storySaved,setStorySaved]=useState(true);
@@ -119,20 +145,31 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     setLoading('Loading Tirana');
     let g: StreetCareerRuntime | undefined,
       cancelled = false;
-    try {
+    const boot=async()=>{
+     let quote:WeaponStoreAccount|undefined;
+     if(sandboxCheckoutEnabled&&!storyPreview){
+      try{quote=await loadWeaponStoreAccount();}catch{ /* free guest play still available */ }
+     }
+     if(cancelled)return;
+     verifiedShopScope.current=quote?.accountId??null;
+     setShopAccountId(verifiedShopScope.current);
+     try {
       if (root.current) {
+        const scopedStorage=sandboxCheckoutEnabled&&!storyPreview
+          ? scopeSandboxCareerStorage(storage(),quote?.accountId??null):storage();
         g = new StreetCareerRuntime(
           root.current,
           (v) => {
             if (!cancelled) setView({ ...v });
           },
-          storyPreview?returnWorldStorage(storage()):storage(),
+          storyPreview?returnWorldStorage(storage()):scopedStorage,
           (p) => {
             if (!cancelled) setPanel(storyPreview?'journal':p);
           },
           storyPreview
         );
         runtime.current = g;
+        if(quote)g.grantWeapons(quote.ownedWeaponIds);
         void g
           .load((m) => {
             if (!cancelled) setLoading(m);
@@ -147,13 +184,16 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
             if (!cancelled) setError(String(e));
           });
       }
-    } catch (e) {
-      setError(String(e));
-    }
+     } catch (e) {
+      if(!cancelled)setError(String(e));
+     }
+    };
+    void boot();
     return () => {
       cancelled = true;
       g?.dispose();
-      runtime.current = undefined;
+      if(runtime.current===g)runtime.current=undefined;
+      verifiedShopScope.current=null;
     };
   }, [session,initialOperation,initialDifficulty,storyPreview]);
   useEffect(() => {
@@ -732,7 +772,10 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                     player={p}
                     state={view.state}
                     onAction={(a) => runtime.current?.action(a)}
-                    onOwned={(ids) => runtime.current?.grantWeapons(ids)}
+                    shopAccountId={shopAccountId}
+                    onOwned={(ids,accountId) => {
+                      if(accountId===verifiedShopScope.current)runtime.current?.grantWeapons(ids);
+                    }}
                   />
                 ) : !storyPreview && panel === 'economy' ? (
                   <PropertyBankPanel economy={view.economy}

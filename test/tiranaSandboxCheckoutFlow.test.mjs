@@ -8,7 +8,7 @@ function flow(){
  const pending=new Map(), ledger=[];let session='signed-fixture-a',loseReply=true,balance=5000,used=[];
  const client=createTiranaVirtualCheckout({
   sessionId:()=>session,uuid,storage:{getItem:key=>pending.get(key),setItem:(k,v)=>pending.set(k,v),removeItem:k=>pending.delete(k)},
-  get:async()=>({spendable:balance,items:[item],owned:ledger.length?[sku]:[]}),
+  get:async()=>({accountId:session,spendable:balance,items:[item],owned:ledger.length?[sku]:[]}),
   post:async (_path,body)=>{
    used.push(body);
    const result=await checkoutTiranaStore({...body,catalog:new Map([[sku,item]]),
