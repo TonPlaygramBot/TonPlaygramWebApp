@@ -7,6 +7,7 @@ import {CellWorkQueue} from './cellWorkQueue.mjs';
 import {installFacadePhotomaterials} from './facadePhotomaterials';
 import {appendBuildingShell,shellGeometry} from './buildingShell';
 import {sourceBuildingColour,windowRows} from './buildingAppearance';
+import {gorenjeBalconyParts} from './gorenjeBalconyParts.mjs';
 import {regionalWindowBayDimensions,regionalWindowHeight} from './wallWindows.mjs';
 import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
 import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
@@ -25,6 +26,7 @@ const distanceToBounds=(viewer:{x:number;z:number},b:number[])=>Math.hypot(Math.
  * must not allocate/triangulate the whole region before the first frame. */
 export class MappedBuildingCells {
  readonly group=new T.Group();
+ private balconyMaterial=new T.MeshStandardMaterial({vertexColors:true,roughness:.82});
  private buckets:Bucket[]=[];
  private dedicatedRoots:T.Group[]=[];
  private frame=0;
@@ -111,7 +113,7 @@ export class MappedBuildingCells {
  }
  private releaseDistrict(d:District){if(d.root)this.release(d.root);d.root=undefined;d.ready=false;this.districtCache.delete(d);}
  build(buildings:any[],detailOnly=false){
-  const group=new T.Group(),shells:T.BufferGeometry[]=[],windows:T.BufferGeometry[]=[],roofs:T.BufferGeometry[]=[];
+  const group=new T.Group(),shells:T.BufferGeometry[]=[],windows:T.BufferGeometry[]=[],roofs:T.BufferGeometry[]=[],balconyTrim:T.BufferGeometry[]=[];
   const windowPositions:number[]=[],windowNormals:number[]=[],windowUvs:number[]=[];
   for(const original of buildings){
    const base=buildingGround(original),b={...original,h:original.h+base,minHeight:(original.minHeight||0)+base};
@@ -146,9 +148,18 @@ export class MappedBuildingCells {
    }
    if(housingProfile(b)||this.aged&&AGED_HOUSING_IDS.has(String(b.id)))continue;
    const character=cityFacadeCharacter(original);
+   const storeys=windowRows(original);
    for(const edge of facadeEdges(b.p)){
+    for(const part of gorenjeBalconyParts(original,edge,storeys)){
+     const box=new T.BoxGeometry(part.w,part.h,part.d);
+     const trim=box.toNonIndexed();box.dispose();
+     trim.rotateY(edge.yaw).translate(edge.a[0]+edge.ux*part.u+edge.nx*part.z,base+part.y,edge.a[1]+edge.uz*part.u+edge.nz*part.z);
+     const color=new T.Color(part.color),rgb=new Float32Array(trim.getAttribute('position').count*3);
+     for(let i=0;i<rgb.length;i+=3){rgb[i]=color.r;rgb[i+1]=color.g;rgb[i+2]=color.b;}
+     trim.setAttribute('color',new T.BufferAttribute(rgb,3));balconyTrim.push(trim);
+    }
     const {columns,glassWidth}=regionalWindowBayDimensions(edge.length,character);if(!columns)continue;
-    for(const row of windowRows(original))for(let j=0;j<columns;j++){
+    for(const row of storeys)for(let j=0;j<columns;j++){
      const u=(j+.5)*edge.length/columns;
      const x=edge.a[0]+edge.ux*u+edge.nx*.055,z=edge.a[1]+edge.uz*u+edge.nz*.055,y=base+row.y,halfW=glassWidth/2,halfH=regionalWindowHeight(row.height,character)/2;
      // One buffer for the cell, instead of a geometry and merge per window.
@@ -164,6 +175,10 @@ export class MappedBuildingCells {
    if(!parts.length)continue;const geo=mergeGeometries(parts,false);parts.forEach(g=>g.dispose());
    if(!geo)throw Error('Mapped building cell merge failed');
    const mesh=new T.Mesh(geo,material);mesh.castShadow=!detail;mesh.receiveShadow=true;mesh.userData.windows=detail;group.add(mesh);
+  }
+  if(balconyTrim.length){
+   const geo=mergeGeometries(balconyTrim,false)!;balconyTrim.forEach(part=>part.dispose());
+   const mesh=new T.Mesh(geo,this.balconyMaterial);mesh.receiveShadow=true;mesh.name='Petro Nini street balconies';group.add(mesh);
   }
   return group;
  }
@@ -215,5 +230,5 @@ export class MappedBuildingCells {
    ready:loadedDistricts===this.selectedDistricts.size,radius:SHELL_RADIUS};
  }
  private release(root:T.Group){root.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});root.clear();root.removeFromParent();}
- dispose(){if(this.dead)return;this.dead=true;this.facadeAtlas?.dispose();this.districtJobs.dispose();this.jobs.dispose();this.finish.dispose();for(const d of this.districtCache)this.releaseDistrict(d);this.districts=[];this.selectedDistricts.clear();for(const b of this.buckets)if(b.root)this.release(b.root);this.buckets=[];for(const root of this.dedicatedRoots)this.release(root);this.dedicatedRoots=[];this.group.removeFromParent();}
+ dispose(){if(this.dead)return;this.dead=true;this.facadeAtlas?.dispose();this.balconyMaterial.dispose();this.districtJobs.dispose();this.jobs.dispose();this.finish.dispose();for(const d of this.districtCache)this.releaseDistrict(d);this.districts=[];this.selectedDistricts.clear();for(const b of this.buckets)if(b.root)this.release(b.root);this.buckets=[];for(const root of this.dedicatedRoots)this.release(root);this.dedicatedRoots=[];this.group.removeFromParent();}
 }
