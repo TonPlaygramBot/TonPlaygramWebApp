@@ -54,3 +54,36 @@ test('sandbox actual controls enter, choose, jump, land, tag, win, reset and lea
  assert.equal(doc.querySelector('button'),null);
  dom.window.close();
 });
+
+test('parked cars stay still until a landed player drives, then park again on exit and reset',()=>{
+ const dom=fixture();
+ const doc=dom.window.document;
+ const run=new Set();
+ const clock={setInterval(fn){run.add(fn);return fn;},clearInterval(fn){run.delete(fn);}};
+ const pulse=(n)=>{for(let i=0;i<n;i++)for(const fn of [...run])fn();};
+ const lab=startRoyaleLab(doc,'?preview=1',{seatCount:30,clock,canDrive:(_car,next)=>next.x<4});
+ const button=name=>[...doc.querySelectorAll('button')].find(b=>b.textContent===name);
+ button('Enter round').click();
+ const starting=lab.snapshot();
+ assert.deepEqual(starting.cityActivity,{civilians:false,police:false,ambientTraffic:false,parkedVehicles:true});
+ assert.ok(starting.cars.every(c=>c.driver===null));
+ assert.equal(button('Enter car').disabled,true);
+ button('Jump').click();pulse(5);
+ assert.deepEqual(lab.snapshot().cars,starting.cars);
+ button('Enter car').click();
+ const car=lab.snapshot().cars.find(c=>c.driver==='player');
+ assert.ok(car);
+ button('East').click();
+ assert.deepEqual(lab.snapshot().cars.find(c=>c.id===car.id),car,'blocked drive');
+ button('West').click();
+ const moved=lab.snapshot().cars.find(c=>c.id===car.id);
+ assert.equal(moved.x,car.x-.75);
+ assert.deepEqual(lab.snapshot().cars.filter(c=>c.id!==car.id),starting.cars.filter(c=>c.id!==car.id));
+ button('Exit car').click();pulse(2);
+ assert.deepEqual(lab.snapshot().cars.find(c=>c.id===car.id),{...moved,driver:null});
+ button('Leave round').click();
+ assert.equal(run.size,0);
+ button('New round').click();
+ assert.deepEqual(lab.snapshot().cars,starting.cars);
+ lab.dispose();dom.window.close();
+});
