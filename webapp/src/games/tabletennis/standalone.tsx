@@ -8,7 +8,6 @@ const launch = {
   mode: 'ai',
   arena: 'dancingHall',
   character: 'turi',
-  difficulty: 2,
   format: 'quick'
 };
 if (root)

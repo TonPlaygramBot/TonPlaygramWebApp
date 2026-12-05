@@ -5,14 +5,14 @@ const gamesCatalog = [
     slug: 'tabletennisroyal',
     image: '/assets/icons/table-tennis-royal.svg',
     description:
-      'Human players, spin rallies, a career tour and TPG online matches.'
+      'Spin rallies, arcade training drills and TPG online matches.'
   },
   {
     name: 'Tennis Royal',
     route: '/games/tennisroyal/lobby',
     slug: 'tennisroyal',
     image: '/assets/icons/tennis-royal.svg',
-    description: '3D tennis, career tournaments and same-stake online matches.'
+    description: '3D tennis, arcade training drills and same-stake online matches.'
   },
   {
     name: 'Tirana Racing Streets',

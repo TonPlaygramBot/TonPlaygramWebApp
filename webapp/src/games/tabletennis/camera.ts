@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { fingerDirection } from '../tennis/camera';
+import { TABLE_HEIGHT } from './engine';
 
 export const SCENE_SCALE = { playerHeight: 1.75 };
 export function tableCamera(
@@ -42,6 +43,22 @@ export function tableFingerDirection(
   );
   const norm = Math.hypot(local.x, local.z);
   return { x: local.x / norm, z: local.z / norm };
+}
+/** Intersect the screen tap with the table plane in the current player's view. */
+export function tableTapPoint(
+  camera: THREE.PerspectiveCamera,
+  stage: THREE.Group,
+  screen: THREE.Vector2
+) {
+  stage.updateWorldMatrix(true, false);
+  const raycaster = new THREE.Raycaster();
+  raycaster.setFromCamera(screen, camera);
+  const ray = raycaster.ray.applyMatrix4(stage.matrixWorld.clone().invert());
+  const point = ray.intersectPlane(
+    new THREE.Plane(new THREE.Vector3(0, 1, 0), -TABLE_HEIGHT),
+    new THREE.Vector3()
+  );
+  return point ? { x: point.x, z: point.z } : null;
 }
 /** Pixel-to-floor displacement in the actual displayed camera, for dragging the player. */
 export function tableFingerOffset(

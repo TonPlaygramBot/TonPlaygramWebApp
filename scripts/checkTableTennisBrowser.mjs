@@ -36,7 +36,7 @@ await build({
           { filter: /\/games\/tabletennis\/Game\.tsx$/ },
           async ({ path }) => {
             const source = await readFile(path, 'utf8'),
-              marker = '  const currentTour = TOUR[career.tour],';
+              marker = '  const r = score,';
             assert.ok(
               source.includes(marker),
               'Update the fixture insertion point after refactoring Game'
@@ -109,6 +109,12 @@ try {
     isMobile: true
   });
   const cdp = await page.context().newCDPSession(page);
+  // Playwright's screenshot helper waits for animation frames. Capture the
+  // current compositor frame directly while the simulation clock is paused.
+  const capture = async (name) => {
+    const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' });
+    await writeFile(path.join(output, name), Buffer.from(data, 'base64'));
+  };
   const twoTouch = async (distance = 0) => {
     const fingers = [
       { id: 10, x: 12, y: 680 },
@@ -153,8 +159,9 @@ try {
     )
       errors.push(e.text());
   });
-  await page.clock.install();
-  await page.clock.pauseAt(Date.now());
+  const clockStart = new Date('2025-01-01T00:00:00Z');
+  await page.clock.install({ time: clockStart });
+  await page.clock.pauseAt(new Date(clockStart.getTime() + 60_000));
   await page.route('http://table-tennis.test/**', async (route) => {
     const p = new URL(route.request().url()).pathname;
     try {
@@ -202,10 +209,9 @@ try {
     await page.evaluate(() => __ttProbe.read().distinctArms.every(Boolean)),
     'Both anatomical arms have separate complete chains'
   );
-  assert.ok(
-    await page.evaluate(() => __ttProbe.read().hairFollows.every((n) => n > 0)),
-    'Separate hair skeletons follow body animation'
-  );
+  const [localFollowers, opponentFollowers] = await page.evaluate(() => __ttProbe.read().hairFollows);
+  assert.equal(localFollowers, 0, 'Turi uses a single shared skeleton');
+  assert.ok(opponentFollowers > 0, 'The opponent’s separate hair skeletons follow body animation');
   assert.equal(
     await page.evaluate(() => __ttProbe.read().floorOrRail),
     true,
@@ -258,7 +264,7 @@ try {
       1,
       'Visible pause control stays available in player view'
     );
-    await page.screenshot({ path: path.join(output, `portrait-${width}.png`) });
+    await capture(`portrait-${width}.png`);
     assert.equal(
       await page.evaluate(
         () => document.documentElement.scrollWidth > innerWidth
@@ -302,7 +308,7 @@ try {
   });
   await page.mouse.move(100, 680);
   await page.mouse.down();
-  for (let n = 1; n <= 4; n++) {
+  for (let n = 1; n <= 5; n++) {
     await page.mouse.move(100 + n * 10, 680);
     await page.clock.runFor(16);
   }
@@ -380,7 +386,7 @@ try {
     'Two-finger tap opens settings'
   );
   assert.equal(
-    await page.locator('.tt-game button:visible').count(),
+    await page.getByRole('dialog').getByRole('button').count(),
     2,
     'Resume and exit controls in the pause menu'
   );
@@ -412,14 +418,15 @@ try {
     s.phaseAt = 4;
     Object.assign(s.players[0], {
       swingAt: 5,
-      hitX: -0.2,
+      // Forehand follow-through rotates both the arm and the torso.
+      hitX: 0.35,
       hitY: 1.05,
       hitZ: 1.2
     });
     Object.assign(s.ball, {
       serve: false,
       last: 0,
-      x: -0.2,
+      x: 0.35,
       y: 1.05,
       z: 1.2,
       vx: 0,
@@ -430,7 +437,7 @@ try {
   });
   await page.clock.runFor(32);
   const prep = await page.evaluate(() => __ttProbe.read());
-  await page.screenshot({ path: path.join(output, 'stroke-contact.png') });
+  await capture('stroke-contact.png');
   await page.clock.runFor(160);
   const follow = await page.evaluate(() => __ttProbe.read());
   assert.ok(
@@ -445,7 +452,7 @@ try {
     follow.held.every((d) => Math.abs(d - 0.115) < 0.001),
     'Paddles stay in the hands'
   );
-  await page.screenshot({ path: path.join(output, 'stroke-follow.png') });
+  await capture('stroke-follow.png');
   const bounces = [];
   for (const kind of ['legal', 'out', 'second', 'side'])
     for (const seat of [0, 1]) {
@@ -498,7 +505,7 @@ try {
       );
     await page.keyboard.press('Escape');
     await page.clock.runFor(120);
-    await page.screenshot({ path: path.join(output, `arena-${arena}.png`) });
+    await capture(`arena-${arena}.png`);
   }
   await load();
   const oldCharacter = await page.evaluate(
@@ -514,7 +521,7 @@ try {
   );
   await page.keyboard.press('Escape');
   await page.clock.runFor(120);
-  await page.screenshot({ path: path.join(output, 'chess-human.png') });
+  await capture('chess-human.png');
   await page.evaluate(() => {
     const s = __ttProbe.fresh({ ai: false, gamesToWin: 1 });
     s.phase = 'rally';

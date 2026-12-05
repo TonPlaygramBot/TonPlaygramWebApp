@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { side, type Seat } from './engine';
+import { courtPlacement } from '../../../../shared/tennis/court';
 
 export const CAMERA_VIEWS = {
   close: 'Close',
@@ -7,6 +8,20 @@ export const CAMERA_VIEWS = {
   wide: 'Wide'
 } as const;
 export type CameraView = keyof typeof CAMERA_VIEWS;
+
+export function tapPlacement(
+  camera: THREE.PerspectiveCamera,
+  seat: Seat,
+  u: number,
+  v: number,
+  height = 0
+) {
+  const raycaster = new THREE.Raycaster();
+  raycaster.setFromCamera(new THREE.Vector2(2 * u - 1, 1 - 2 * v), camera);
+  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -height);
+  const point = raycaster.ray.intersectPlane(plane, new THREE.Vector3());
+  return point && courtPlacement(point.x, point.z, seat);
+}
 
 /** All views face the opposite baseline from the local player's end. */
 export function playerCamera(

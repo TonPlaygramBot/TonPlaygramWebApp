@@ -12,8 +12,8 @@ import { loadAvatar } from '../../utils/avatarUtils.js';
 import { socket } from '../../utils/socket.js';
 
 const modes = [
-  ['ai', 'Vs AI', 'Free exhibition'],
-  ['career', 'Career', 'Five tournament tour'],
+  ['ai', 'Vs AI', 'Pro exhibition'],
+  ['career', 'Career', 'Arcade training circuit'],
   ['online', 'Online', 'Same-stake opponent']
 ];
 const surfaces = [
@@ -34,7 +34,6 @@ export default function TennisRoyalLobby() {
   const [mode, setMode] = useState('ai'),
     [surface, setSurface] = useState('hard'),
     [format, setFormat] = useState('set'),
-    [difficulty, setDifficulty] = useState(2),
     [stake, setStake] = useState({ token: 'TPG', amount: 100 });
   const [matching, setMatching] = useState(false),
     [status, setStatus] = useState(''),
@@ -56,7 +55,7 @@ export default function TennisRoyalLobby() {
     try {
       if (mode !== 'online') {
         navigate(
-          `/games/tennisroyal?${new URLSearchParams({ mode, surface, format, difficulty: String(difficulty) })}`
+          `/games/tennisroyal?${new URLSearchParams({ mode, surface, format })}`
         );
         return;
       }
@@ -135,25 +134,10 @@ export default function TennisRoyalLobby() {
             </p>
           </section>
         )}
-        {mode === 'ai' && (
-          <section className="space-y-3 rounded-2xl border border-white/10 bg-white/5 p-4">
-            <h3 className="font-semibold">AI level</h3>
-            {choices(
-              [
-                [0, 'Club'],
-                [1, 'Tour'],
-                [2, 'Pro']
-              ],
-              difficulty,
-              setDifficulty
-            )}
-          </section>
-        )}
         {mode === 'career' && (
           <section className="rounded-2xl border border-white/10 bg-white/5 p-4 text-sm text-white/70">
-            Play quarter-finals, semi-finals and finals across five tournaments.
-            Train speed, power and reach. Career progress saves to your TPC
-            account; solo play has no stake.
+            Hit marked targets, return incoming shots and win points against Pro.
+            Clear drills to unlock the next stop and earn skill points for upgrades.
           </section>
         )}
         {mode === 'online' && (
@@ -215,7 +199,7 @@ export default function TennisRoyalLobby() {
           </button>
         )}
         <p className="text-center text-xs text-white/50">
-          Touch and drag the court to move · release to hit · swipe for spin
+          Tap the far court to place a shot · swipe for pace and direction
         </p>
       </div>
     </main>

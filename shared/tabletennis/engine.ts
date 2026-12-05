@@ -15,6 +15,7 @@ import {
   type Score
 } from './rules.js';
 import { advanceBall, ballAtRest, gravity, type Contact } from './physics.js';
+import { hitsDrillTarget, type ArcadeDrill } from '../racketDrills.js';
 export * from './rules.js';
 export type Shot = 'drive' | 'topspin' | 'backspin' | 'smash';
 export type Input = {
@@ -28,6 +29,8 @@ export type Input = {
   autoHit: boolean;
   /** Unit heading projected from the actual finger vector, in court coordinates. */
   direction?: { x: number; z: number } | null;
+  /** Landing point selected by tapping the opponent's playing surface. */
+  target?: { x: number; z: number } | null;
 };
 export type MatchConfig = {
   ai: boolean;
@@ -39,6 +42,7 @@ export type MatchConfig = {
 };
 export type MatchState = {
   config: MatchConfig;
+  practice?: { drill: ArcadeDrill; score: number; attemptsUsed: number };
   phase: 'serve' | 'toss' | 'rally' | 'point' | 'over';
   time: number;
   remainder: number;
@@ -100,12 +104,16 @@ export const neutralInput = (): Input => ({
   swing: 0,
   assist: true,
   autoHit: true,
-  direction: null
+  direction: null,
+  target: null
 });
-export function createMatch(config: Partial<MatchConfig> = {}): MatchState {
+export function createMatch(
+  config: Partial<MatchConfig> = {},
+  drill?: ArcadeDrill
+): MatchState {
   const c: MatchConfig = {
     ai: true,
-    difficulty: 1,
+    difficulty: 2,
     gamesToWin: 2,
     upgrades: [0, 0, 0],
     seed: 41237,
@@ -114,13 +122,14 @@ export function createMatch(config: Partial<MatchConfig> = {}): MatchState {
   };
   c.gamesToWin = [1, 2, 3].includes(c.gamesToWin) ? c.gamesToWin : 2;
   c.difficulty = clamp(
-    Number.isFinite(c.difficulty) ? Math.floor(c.difficulty) : 1,
+    Number.isFinite(c.difficulty) ? Math.floor(c.difficulty) : 2,
     0,
     2
   );
   c.firstServer = c.firstServer === 1 ? 1 : 0;
   const s: MatchState = {
     config: c,
+    ...(drill && { practice: { drill, score: 0, attemptsUsed: 0 } }),
     phase: 'serve',
     time: 0,
     remainder: 0,
@@ -169,6 +178,7 @@ export function createMatch(config: Partial<MatchConfig> = {}): MatchState {
     gamePlayTime: 0,
     receiverReturns: 0
   };
+  if (drill) s.inputs[0].autoHit = false;
   resetPoint(s);
   return s;
 }
@@ -196,6 +206,7 @@ export function setInput(s: MatchState, seat: Seat, p: Partial<Input>) {
       ? p.swing!
       : old.swing;
   const raw = p.direction === undefined ? old.direction : p.direction;
+  const target = p.target === undefined ? old.target : p.target;
   const norm =
     raw && Number.isFinite(raw.x) && Number.isFinite(raw.z)
       ? Math.hypot(raw.x, raw.z)
@@ -226,6 +237,18 @@ export function setInput(s: MatchState, seat: Seat, p: Partial<Input>) {
     swing,
     assist: typeof p.assist === 'boolean' ? p.assist : old.assist,
     autoHit: typeof p.autoHit === 'boolean' ? p.autoHit : old.autoHit,
+    target:
+      target &&
+      Number.isFinite(target.x) &&
+      Math.abs(target.x) <= HALF_WIDTH &&
+      Number.isFinite(target.z) &&
+      Math.abs(target.z) <= HALF_LENGTH &&
+      target.z * side(seat, s) < 0
+        ? {
+            x: target.x,
+            z: -side(seat, s) * Math.max(BALL_RADIUS, Math.abs(target.z))
+          }
+        : null,
     direction:
       raw && norm > 0.001 && Number.isFinite(norm)
         ? { x: raw.x / norm, z: raw.z / norm }
@@ -239,19 +262,52 @@ export function setInput(s: MatchState, seat: Seat, p: Partial<Input>) {
     }
   }
 }
-function point(s: MatchState, winner: Seat, label: string) {
-  if (s.phase === 'over' || s.phase === 'point') return;
-  const previousGames = s.score.history.length;
-  const over = awardPoint(s.score, winner, s.config.gamesToWin);
-  if (previousGames !== s.score.history.length) s.gamePlayTime = 0;
-  s.phase = over ? 'over' : 'point';
+function endPoint(
+  s: MatchState,
+  lastPoint: Seat,
+  winner: Seat | null,
+  label: string
+) {
+  s.phase = winner === null ? 'point' : 'over';
   s.phaseAt = s.time;
   s.message = label;
   s.pointCount++;
-  s.winner = over ? winner : null;
-  s.lastPoint = winner;
+  s.lastPoint = lastPoint;
+  s.winner = winner;
   clearSwings(s);
-  event(s, over ? 'win' : 'point', winner, label);
+  event(s, winner === null ? 'point' : 'win', winner ?? lastPoint, label);
+}
+function finishTrial(s: MatchState, success: boolean, label: string) {
+  const practice = s.practice!;
+  practice.attemptsUsed++;
+  if (success) practice.score++;
+  const won = practice.score >= practice.drill.goal;
+  const winner = won
+    ? 0
+    : practice.attemptsUsed >= practice.drill.attempts
+      ? 1
+      : null;
+  endPoint(s, success ? 0 : 1, winner, label);
+}
+function point(s: MatchState, winner: Seat, label: string) {
+  if (s.phase === 'over' || s.phase === 'point') return;
+  if (s.practice) {
+    if (
+      s.practice.drill.kind === 'defend' &&
+      s.ball.serve &&
+      s.ball.last === 1 &&
+      winner === 0
+    ) {
+      letPoint(s, 'Feed missed · replay');
+      return;
+    }
+    finishTrial(s, s.practice.drill.kind === 'score' && winner === 0, label);
+    return;
+  }
+  const previousGames = s.score.history.length;
+  const over = awardPoint(s.score, winner, s.config.gamesToWin);
+  if (previousGames !== s.score.history.length) s.gamePlayTime = 0;
+  endPoint(s, winner, over ? winner : null, label);
 }
 function letPoint(s: MatchState, label: string) {
   s.phase = 'point';
@@ -262,6 +318,23 @@ function letPoint(s: MatchState, label: string) {
   event(s, 'let', s.score.server, label);
 }
 function resetPoint(s: MatchState) {
+  const practice = s.practice;
+  if (practice) {
+    if (practice.drill.kind === 'defend') {
+      s.score.server = 1;
+      const lane = [0, -1, 1][practice.attemptsUsed % 3];
+      s.inputs[1].target = {
+        x: lane * (0.26 + 0.06 * practice.drill.tour),
+        z: 0.78 + 0.08 * practice.drill.tour
+      };
+      s.players[1].x = 0;
+    } else {
+      s.score.server =
+        practice.drill.kind === 'score' && practice.attemptsUsed % 2 === 1
+          ? 1
+          : 0;
+    }
+  }
   if (s.endsSwapped !== s.score.endsSwapped) {
     s.endsSwapped = s.score.endsSwapped;
     s.players.forEach((p) => {
@@ -337,14 +410,40 @@ function serve(s: MatchState) {
     b = s.ball,
     i = s.serveInput || s.inputs[seat],
     sign = side(seat, s);
-  const heading = i.direction || { x: i.aim * 0.16, z: -sign };
+  const target = i.target;
+  const heading = target
+    ? { x: target.x - b.x, z: target.z - b.z }
+    : i.direction || { x: i.aim * 0.16, z: -sign };
   const norm = Math.hypot(heading.x, heading.z),
     pace = 2.4 + clamp(i.power, 0.1, 1) * 2.8;
   b.vx = (heading.x / norm) * pace;
   b.vz = (heading.z / norm) * pace;
   const forwardPace = -b.vz * sign;
   let flight = 0.34;
-  if (forwardPace > 0.5) {
+  if (target) {
+    // Solve the two parabolic arcs for a legal first bounce and a second
+    // bounce at the tap. Grip and restitution act at the first bounce.
+    const end = b.z * sign,
+      depth = Math.abs(target.z),
+      total = end + depth;
+    const rebound = TABLE_RESTITUTION * TABLE_GRIP;
+    const height = b.y - TABLE_HEIGHT - BALL_RADIUS;
+    const clearance = NET_HEIGHT + 0.035;
+    const k = (rebound * height) / (TABLE_GRIP ** 2 * clearance);
+    const sum = total + k * depth;
+    const root = Math.sqrt(
+      Math.max(0, sum ** 2 - 4 * (1 + rebound) * k * depth * end)
+    );
+    const long = (sum + root) / (2 * (1 + rebound));
+    const first = long < end - 0.12 ? long : (sum - root) / (2 * (1 + rebound));
+    // Net height above the playing surface fixes the post-bounce forward speed.
+    const forward =
+      Math.sqrt((GRAVITY * (end - first) * depth) / (2 * clearance)) /
+      TABLE_GRIP;
+    b.vx = ((target.x - b.x) * forward) / total;
+    b.vz = -sign * forward;
+    flight = first / forward;
+  } else if (forwardPace > 0.5) {
     // Solve both bounces together, while preserving the swipe heading and pace.
     const end = b.z * sign,
       depth = 0.4 + i.power * 0.72;
@@ -385,12 +484,19 @@ function shot(s: MatchState, seat: Seat) {
   );
   const depth =
     i.shot === 'backspin' ? 0.35 + power * 0.45 : 0.45 + power * 0.65;
-  const x = i.aim * (i.shot === 'smash' ? 0.65 : 0.61) + (ai ? s.aiError : 0),
-    z = -side(seat, s) * depth;
-  const length = Math.hypot(x - b.x, z - b.z),
-    heading = i.direction;
-  const dx = heading ? heading.x * length : x - b.x,
-    dz = heading ? heading.z * length : z - b.z;
+  const x =
+    i.target?.x ??
+    i.aim * (i.shot === 'smash' ? 0.65 : 0.61) + (ai ? s.aiError : 0);
+  const z = i.target?.z ?? -side(seat, s) * depth;
+  const heading = i.target ? null : i.direction;
+  // Intersect the swipe ray with the chosen depth. A shallow sideways swipe
+  // can still miss, but cannot create an unbounded trajectory.
+  const distance = heading
+    ? Math.abs(z - b.z) / Math.max(0.5, Math.abs(heading.z))
+    : 0;
+  const dx = heading ? heading.x * distance : x - b.x;
+  const dz = heading ? heading.z * distance : z - b.z;
+  const length = Math.hypot(dx, dz);
   const pace =
     (i.shot === 'backspin' ? 2.5 : 3) + power * (i.shot === 'smash' ? 9 : 7);
   b.spin = i.shot === 'topspin' ? 0.85 : i.shot === 'backspin' ? -0.75 : 0;
@@ -465,6 +571,23 @@ function contact(s: MatchState, c: Contact) {
         ++s.receiverReturns >= 13
       ) {
         point(s, b.last, 'Expedite · 13 returns');
+        return;
+      }
+    }
+    if (b.bounces === 1 && b.last === 0 && landed === 1 && s.practice) {
+      const { drill, score } = s.practice;
+      if (drill.kind === 'target') {
+        const hit = hitsDrillTarget(
+          drill,
+          score,
+          (c.x * side(0, s)) / HALF_WIDTH,
+          Math.abs(c.z) / HALF_LENGTH
+        );
+        finishTrial(s, hit, hit ? 'Target hit' : 'Outside the target');
+        return;
+      }
+      if (drill.kind === 'defend' && !b.serve) {
+        finishTrial(s, true, 'Return landed');
         return;
       }
     }

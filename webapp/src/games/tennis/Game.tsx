@@ -1,4 +1,5 @@
 'use client';
+import { ArcadeCareer } from '../ArcadeCareer';
 import React, { useEffect, useRef, useState } from 'react';
 import { Button } from './Button';
 import { TennisRenderer } from './render';
@@ -23,6 +24,7 @@ import {
   advance,
   canQueueSwing,
   createMatch,
+  HALF_WIDTH,
   neutralInput,
   pointLabels,
   reviewActive,
@@ -37,6 +39,8 @@ import {
 import {
   Career,
   freshCareer,
+  careerDrill,
+  type ArcadeDrill,
   GameServices,
   matchConfig,
   normalizeCareer,
@@ -55,7 +59,6 @@ export default function TennisGame({
   launch?: {
     mode: string;
     surface: Surface;
-    difficulty: number;
     format: string;
     tableId?: string;
   };
@@ -93,7 +96,6 @@ export default function TennisGame({
     [cameraView, setCameraView] = useState<CameraView>('close'),
     [strokeMenu, setStrokeMenu] = useState(false),
     [confirmExit, setConfirmExit] = useState(false),
-    [difficulty, setDifficulty] = useState(launch?.difficulty ?? 2),
     [surface, setSurface] = useState<Surface>(launch?.surface ?? 'hard'),
     [format, setFormat] = useState(launch?.format ?? 'quick'),
     [shot, setShot] = useState<Shot>('flat'),
@@ -104,7 +106,7 @@ export default function TennisGame({
     [room, setRoom] = useState<RoomSnapshot | null>(null),
     [code, setCode] = useState(''),
     [onlineStatus, setOnlineStatus] = useState(''),
-    [resultSaved, setResultSaved] = useState(false);
+    [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
   const launched = useRef(false);
   useEffect(() => {
     if (!ready || !launch || launched.current) return;
@@ -343,29 +345,28 @@ export default function TennisGame({
       clearTimeout(timer);
     };
   }, [room?.code, services]);
-  useEffect(() => {
-    if (
-      hud.phase !== 'over' ||
-      modeRef.current !== 'career' ||
-      !careerId.current ||
-      settledId.current === careerId.current
-    )
-      return;
+  const saveDrillResult = async () => {
+    const { drill, phase, bestRally } = frame.current;
     const id = careerId.current;
+    if (!drill || phase !== 'over' || !id || settledId.current === id) return;
     settledId.current = id;
-    services
-      .finishCareer(id, hud.winner === 0, hud.bestRally)
-      .then((c) => {
-        setCareer(normalizeCareer(c));
-        setResultSaved(true);
-      })
-      .catch(() => {
+    setSaveState('saving');
+    try {
+      const saved = await services.finishCareer(id, drill.score, drill.attemptsUsed, bestRally);
+      if (careerId.current === id) {
+        setCareer(normalizeCareer(saved));
+        setSaveState('saved');
+      }
+    } catch {
+      if (careerId.current === id) {
         settledId.current = '';
-        setError(
-          'Career result could not save. Tap Retry save before leaving.'
-        );
-      });
-  }, [hud.phase, hud.eventId, services]);
+        setSaveState('failed');
+      }
+    }
+  };
+  useEffect(() => {
+    if (hud.phase === 'over') void saveDrillResult();
+  }, [hud.phase, services]);
   const unlock = () => {
     audio.current?.unlock().catch(() => {});
   };
@@ -386,24 +387,28 @@ export default function TennisGame({
     setPaused(false);
     setError('');
     setNotice('');
-    setResultSaved(false);
+    setSaveState('idle');
     if (audio.current) audio.current.lastEvent = 0;
   };
-  const start = async (mode: string) => {
+  const start = async (mode: string, taskIndex?: number) => {
     if (!ready || busy) return;
     unlock();
     setBusy(true);
     try {
       let c = career;
+      let task: ArcadeDrill | undefined;
       reset();
       modeRef.current = mode;
       if (mode === 'career') {
-        const result = await services.startCareer();
+        const result = await services.startCareer(taskIndex);
         careerId.current = result.id;
         c = normalizeCareer(result.career);
+        task = careerDrill(c, result.taskIndex);
         setCareer(c);
       } else careerId.current = '';
-      frame.current = createMatch(matchConfig(mode, c, difficulty, surface));
+      const config = matchConfig(mode, c, surface);
+      if (task) config.surface = TOUR[task.tour].surface;
+      frame.current = createMatch(config, task);
       running.current = true;
       roomRef.current = null;
       setRoom(null);
@@ -415,7 +420,9 @@ export default function TennisGame({
       setBusy(false);
     }
   };
+  const awaitingSave = !!hud.drill && hud.phase === 'over' && (saveState === 'idle' || saveState === 'saving');
   const exit = async () => {
+    if (awaitingSave) return;
     if (roomRef.current)
       await services.leaveRoom(roomRef.current.code).catch(() => {});
     roomRef.current = null;
@@ -428,7 +435,7 @@ export default function TennisGame({
     updateHud();
   };
   const pause = () => {
-    if (roomRef.current) return;
+    if (roomRef.current || frame.current.phase === 'over') return;
     const next = !pausedRef.current;
     pausedRef.current = next;
     setPaused(next);
@@ -514,14 +521,10 @@ export default function TennisGame({
   };
   const scores = pointLabels(hud.score),
     op = own === 0 ? 1 : 0,
-    opponentName =
-      modeRef.current === 'career'
-        ? TOUR[Math.min(career.tour, TOUR.length - 1)].opponents[
-            Math.min(career.round, 2)
-          ]
-        : room
-          ? room.players?.[op]?.name || 'Online player'
-          : ['Club AI', 'Tour AI', 'Pro AI'][difficulty];
+    opponentName = room ? room.players?.[op]?.name || 'Online player' : 'Pro AI';
+  const drill = hud.drill;
+  const drillUnit = drill?.task.kind === 'target' ? 'Targets hit'
+    : drill?.task.kind === 'defend' ? 'Returns in' : 'Points won';
   const canHit = () =>
     screen === 'match' &&
     !pausedRef.current &&
@@ -531,6 +534,7 @@ export default function TennisGame({
   // Equivalent to a centre tap on the court, without requiring a gesture.
   const quickHit = () => {
     if (pointer.current !== null || !canHit()) return;
+    input.current.placement = null;
     input.current.direction =
       renderer.current?.shotDirection(0, 0, frame.current) ?? null;
     chooseAim(0);
@@ -539,17 +543,19 @@ export default function TennisGame({
   };
   const canQuickHit = !paused && !confirmExit &&
     (!room || room.joined) && canQueueSwing(hud, own);
-  const tour = TOUR[career.tour];
   const finishCourtTouch = (e: React.PointerEvent<HTMLDivElement>) => {
     touches.current.delete(e.pointerId);
     if (pointer.current !== e.pointerId || !gesture.current) return;
     sampleSwipe(gesture.current, e.clientX, e.clientY, e.timeStamp);
     const { power, dx, dy } = readSwipe(gesture.current);
     if (canHit()) {
+      const placement = dx === 0 && dy === 0
+        ? renderer.current?.placementAt(e.clientX, e.clientY) ?? null
+        : null;
+      input.current.placement = placement;
       input.current.direction =
         renderer.current?.shotDirection(dx, dy, frame.current) ?? null;
-      // A tap has no heading: softly return towards centre (diagonal on serve).
-      chooseAim(dx);
+      chooseAim(placement ? placement.x * side(own) / HALF_WIDTH : dx);
       unlock();
       release(power);
     } else {
@@ -725,7 +731,7 @@ export default function TennisGame({
             variant="ghost"
             className="tr-icon"
             aria-label={screen === 'match' ? 'Pause match' : 'How to play'}
-            disabled={screen === 'match' && !!room}
+            disabled={screen === 'match' && (!!room || hud.phase === 'over')}
             onClick={() => (screen === 'match' ? pause() : setScreen('help'))}
           >
             {screen === 'match' ? 'Ⅱ' : '?'}
@@ -734,56 +740,63 @@ export default function TennisGame({
       </header>
       {screen === 'match' && (
         <>
-          <div className="tr-scoreboard">
-            <div className="tr-match-label">
-              {room
-                ? 'ONLINE'
-                : modeRef.current === 'career'
-                  ? tour.name
-                  : 'EXHIBITION'}
-              <span>
-                {hud.config.surface.toUpperCase()} ·{' '}
-                {hud.score.tie
-                  ? 'TIE-BREAK'
-                  : hud.config.gamesToWin === 1
-                    ? '1 GAME'
-                    : hud.config.setsToWin === 2
-                      ? 'BEST OF 3 SETS'
-                      : 'SHORT SET'}
-              </span>
+          {drill ? (
+            <div className="tr-scoreboard tr-drill-board" aria-label="Training progress">
+              <div className="tr-match-label">
+                <b>{drill.task.name}</b>
+                <span>{drillUnit} · {drill.score}/{drill.task.goal}</span>
+              </div>
+              <p>{drill.task.detail}</p>
+              <small>Attempts used · {drill.attemptsUsed}/{drill.task.attempts}</small>
             </div>
-            <div className="tr-score-head" aria-hidden="true">
-              <span>PLAYER</span>
-              <span>SETS</span>
-              <span>GAMES</span>
-              <span>PTS</span>
+          ) : (
+            <div className="tr-scoreboard">
+              <div className="tr-match-label">
+                {room ? 'ONLINE' : 'EXHIBITION'}
+                <span>
+                  {hud.config.surface.toUpperCase()} ·{' '}
+                  {hud.score.tie
+                    ? 'TIE-BREAK'
+                    : hud.config.gamesToWin === 1
+                      ? '1 GAME'
+                      : hud.config.setsToWin === 2
+                        ? 'BEST OF 3 SETS'
+                        : 'SHORT SET'}
+                </span>
+              </div>
+              <div className="tr-score-head" aria-hidden="true">
+                <span>PLAYER</span>
+                <span>SETS</span>
+                <span>GAMES</span>
+                <span>PTS</span>
+              </div>
+              <div className="tr-score-row">
+                <span className="tr-player-name">
+                  <i className="tr-player-dot" />
+                  <span className="tr-name-text">You</span>{' '}
+                  {hud.score.server === own && (
+                    <small aria-label="Serving">●</small>
+                  )}
+                </span>
+                <span className="tr-set-score">{hud.score.sets[own]}</span>
+                <span className="tr-games-score">{hud.score.games[own]}</span>
+                <b>{scores[own]}</b>
+              </div>
+              <div className="tr-score-row tr-opponent">
+                <span className="tr-player-name">
+                  <i className="tr-player-dot" />
+                  <span className="tr-name-text">{opponentName}</span>
+                  {hud.score.server === op && (
+                    <small aria-label="Serving">●</small>
+                  )}
+                </span>
+                <span className="tr-set-score">{hud.score.sets[op]}</span>
+                <span className="tr-games-score">{hud.score.games[op]}</span>
+                <b>{scores[op]}</b>
+              </div>
             </div>
-            <div className="tr-score-row">
-              <span className="tr-player-name">
-                <i className="tr-player-dot" />
-                <span className="tr-name-text">You</span>{' '}
-                {hud.score.server === own && (
-                  <small aria-label="Serving">●</small>
-                )}
-              </span>
-              <span className="tr-set-score">{hud.score.sets[own]}</span>
-              <span className="tr-games-score">{hud.score.games[own]}</span>
-              <b>{scores[own]}</b>
-            </div>
-            <div className="tr-score-row tr-opponent">
-              <span className="tr-player-name">
-                <i className="tr-player-dot" />
-                <span className="tr-name-text">{opponentName}</span>
-                {hud.score.server === op && (
-                  <small aria-label="Serving">●</small>
-                )}
-              </span>
-              <span className="tr-set-score">{hud.score.sets[op]}</span>
-              <span className="tr-games-score">{hud.score.games[op]}</span>
-              <b>{scores[op]}</b>
-            </div>
-          </div>
-          {scoreMoment(hud, own) &&
+          )}
+          {!drill && scoreMoment(hud, own) &&
             !reviewActive(hud) &&
             (hud.phase === 'serve' ||
               hud.phase === 'rally' ||
@@ -799,7 +812,9 @@ export default function TennisGame({
             </div>
           )}
           <div className="tr-call" role="status" hidden={reviewActive(hud)}>
-            {hud.phase === 'serve'
+            {drill && (hud.phase === 'point' || hud.phase === 'fault')
+              ? hud.message
+              : hud.phase === 'serve'
               ? hud.score.server === own
                 ? hud.fault
                   ? 'Second serve'
@@ -881,7 +896,7 @@ export default function TennisGame({
               <i style={{ width: `${charge * 100}%` }} />
             </div>
             <p className="tr-control-note">
-              {assist ? 'Auto movement' : 'Drag to move'} · swipe to aim & hit
+              {assist ? 'Auto movement' : 'Drag to move'} · tap to place or swipe to hit
             </p>
           </div>
           {reviewActive(hud) && hud.review && (
@@ -913,7 +928,7 @@ export default function TennisGame({
               <Button className="tr-mode" onClick={() => setScreen('career')}>
                 <span>✦</span>
                 <b>Career</b>
-                <small>Your rise to No. 1</small>
+                <small>Targets, returns & points</small>
               </Button>
               <Button
                 className="tr-mode"
@@ -925,18 +940,6 @@ export default function TennisGame({
               </Button>
             </div>
             <div className="tr-options">
-              <label>
-                Opponent
-                <select
-                  aria-label="AI difficulty"
-                  value={difficulty}
-                  onChange={(e) => setDifficulty(Number(e.target.value))}
-                >
-                  <option value={0}>Club</option>
-                  <option value={1}>Tour</option>
-                  <option value={2}>Pro</option>
-                </select>
-              </label>
               <label>
                 Court
                 <select
@@ -983,54 +986,13 @@ export default function TennisGame({
           >
             ← Court
           </Button>
-          <span className="tr-eyebrow">CAREER TOUR</span>
-          <h2>{career.completed ? 'World champion.' : tour.name}</h2>
-          <p>
-            {career.completed
-              ? 'Every trophy earned. Your circuit is complete.'
-              : `${tour.place} · ${tour.surface} court · ${['Quarter-final', 'Semi-final', 'Final'][career.round]}`}
-          </p>
-          <div className="tr-career-stats">
-            <div>
-              <b>{career.wins}</b>
-              <span>Wins</span>
-            </div>
-            <div>
-              <b>{career.losses}</b>
-              <span>Losses</span>
-            </div>
-            <div>
-              <b>{career.credits}</b>
-              <span>Skill points</span>
-            </div>
-          </div>
-          <div className="tr-tour-list">
-            {TOUR.map((t, i) => (
-              <div
-                className={`tr-tour ${i === career.tour ? 'current' : ''}`}
-                key={t.name}
-              >
-                <span>
-                  {i < career.tour || career.completed
-                    ? '✓'
-                    : String(i + 1).padStart(2, '0')}
-                </span>
-                <div>
-                  <b>{t.name}</b>
-                  <small>
-                    {t.place} · {t.surface}
-                  </small>
-                </div>
-                <span>
-                  {i < career.tour || career.completed
-                    ? 'WON'
-                    : i === career.tour
-                      ? 'NEXT'
-                      : 'LOCKED'}
-                </span>
-              </div>
-            ))}
-          </div>
+          <ArcadeCareer
+            career={career}
+            stops={TOUR}
+            theme="tr"
+            disabled={busy || !ready}
+            onPlay={index => start('career', index)}
+          />
           <div className="tr-training">
             <h3>
               Train your player <small>2 points per upgrade</small>
@@ -1051,16 +1013,6 @@ export default function TennisGame({
               </Button>
             ))}
           </div>
-          {!career.completed && (
-            <Button
-              className="tr-primary"
-              disabled={busy || !ready}
-              onClick={() => start('career')}
-            >
-              PLAY {['QUARTER-FINAL', 'SEMI-FINAL', 'FINAL'][career.round]}
-              <span>↗</span>
-            </Button>
-          )}
           {inline && (
             <small className="tr-save-note">
               Preview career lasts for this session. The full game saves
@@ -1149,16 +1101,16 @@ export default function TennisGame({
             <li>
               <b>Serve</b>
               <p>
-                Tap for a soft diagonal serve, or swipe toward the opposite
-                service box. Faster finger movement gives the ball more speed;
-                holding still does not build power.
+                Tap a spot inside the opposite service box to place a soft
+                serve there, or swipe toward it for more pace.
               </p>
             </li>
             <li>
               <b>Return</b>
               <p>
-                Your player moves to intercept the ball. Tap for a soft return
-                or swipe toward the open court. You can queue the return during
+                Your player moves to intercept the ball. Tap the far court to
+                choose where your return lands, or swipe toward open space.
+                You can queue the return during
                 the opponent’s toss. Your shot plays when the ball is in reach
                 after the first legal bounce.
               </p>
@@ -1310,10 +1262,11 @@ export default function TennisGame({
       {hud.phase === 'over' && !reviewActive(hud) && screen === 'match' && (
         <div className="tr-modal">
           <div className="tr-modal-card">
-            <span className="tr-eyebrow">GAME. SET. MATCH.</span>
+            <span className="tr-eyebrow">{drill ? drill.task.name : 'GAME. SET. MATCH.'}</span>
             <div className="tr-trophy">{hud.winner === own ? '✦' : '◉'}</div>
             <h2>
-              {room && hud.winner === null
+              {drill ? (hud.winner === 0 ? 'Task complete.' : 'Try again.')
+                : room && hud.winner === null
                 ? 'Match closed.'
                 : hud.winner === own
                   ? 'You win.'
@@ -1329,8 +1282,9 @@ export default function TennisGame({
               </p>
             )}
             <p>
-              {hud.score.history.map((s) => `${s[own]}–${s[op]}`).join(' · ')} ·
-              Best rally: {hud.bestRally} shots
+              {drill ? `${drillUnit} · ${drill.score}/${drill.task.goal}` : (
+                <>{hud.score.history.map((s) => `${s[own]}–${s[op]}`).join(' · ')} · Best rally: {hud.bestRally} shots</>
+              )}
             </p>
             <div
               className="tr-result-stats"
@@ -1339,8 +1293,8 @@ export default function TennisGame({
               }
             >
               <div>
-                <b>{stats.current.points[own]}</b>
-                <span>Points won</span>
+                <b>{drill ? drill.attemptsUsed : stats.current.points[own]}</b>
+                <span>{drill ? 'Attempts used' : 'Points won'}</span>
               </div>
               <div>
                 <b>{stats.current.shots[own]}</b>
@@ -1356,16 +1310,16 @@ export default function TennisGame({
                 Shot and point stats since joining
               </small>
             )}
-            {modeRef.current === 'career' && (
-              <p>
-                {resultSaved
-                  ? hud.winner === 0
-                    ? 'Career progress saved. Next round unlocked.'
-                    : 'Result saved. Train and try again.'
-                  : 'Saving career result…'}
+            {drill && (
+              <p role="status">
+                {saveState === 'saved' ? 'Training result saved.' :
+                  saveState === 'failed' ? 'Could not save your result.' : 'Saving training result…'}
               </p>
             )}
-            <Button className="tr-primary" onClick={exit}>
+            {drill && saveState === 'failed' && (
+              <Button className="tr-secondary" onClick={saveDrillResult}>Retry save</Button>
+            )}
+            <Button className="tr-primary" disabled={awaitingSave} onClick={exit}>
               {modeRef.current === 'career'
                 ? 'BACK TO CAREER'
                 : 'BACK TO COURT'}
@@ -1432,27 +1386,6 @@ export default function TennisGame({
       {(error || notice) && (
         <div className="tr-toast" role={error ? 'alert' : 'status'}>
           {error || notice}
-          {error.includes('Retry save') && (
-            <Button
-              onClick={async () => {
-                try {
-                  setCareer(
-                    await services.finishCareer(
-                      careerId.current,
-                      hud.winner === 0,
-                      hud.bestRally
-                    )
-                  );
-                  setResultSaved(true);
-                  setError('');
-                } catch {
-                  setError('Could not save yet. Retry save.');
-                }
-              }}
-            >
-              Retry save
-            </Button>
-          )}
           <button
             aria-label="Dismiss message"
             onClick={() => {

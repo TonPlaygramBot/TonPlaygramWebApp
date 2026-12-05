@@ -325,58 +325,6 @@
   line-height: 1.5;
   color: #9ebbb6;
 }
-.tr-game .tr-career-stats {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  padding: 15px 0;
-  border-top: 1px solid #ffffff12;
-  border-bottom: 1px solid #ffffff12;
-  margin: 10px 0;
-}
-.tr-game .tr-career-stats div {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.tr-game .tr-career-stats b {
-  font-size: 27px;
-  color: #f4f6e8;
-}
-.tr-game .tr-career-stats span {
-  font-size: 11px;
-  color: #8eadab;
-}
-.tr-game .tr-tour {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 0;
-  border-bottom: 1px solid #ffffff0c;
-  opacity: 0.5;
-}
-.tr-game .tr-tour.current {
-  opacity: 1;
-}
-.tr-game .tr-tour > span:first-child {
-  font-family: 'Barlow Condensed', sans-serif;
-  font-size: 24px;
-  color: #dfff4f;
-  width: 25px;
-}
-.tr-game .tr-tour > div {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  flex: 1;
-}
-.tr-game .tr-tour b {
-  font-size: 13px;
-}
-.tr-game .tr-tour > span:last-child {
-  font-size: 8px;
-  letter-spacing: 1px;
-  color: #a5c29d;
-}
 .tr-game .tr-training {
   margin: 20px 0;
 }
@@ -1177,7 +1125,7 @@
 }
 .tr-game .tr-options {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 .tr-game .tr-options label {
@@ -1360,3 +1308,35 @@
 .tr-game .tr-quick-hit:disabled { opacity: .5; }
 .tr-game .tr-quick-hit:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .tr-game .tr-touch-state .tr-power-value small { display: block; font-size: .78em; }
+
+.tr-game .tr-drill-board p {
+  margin: 7px 10px 4px;
+  color: #edf4e6;
+  font-size: 13px;
+}
+.tr-game .tr-drill-board small {
+  display: block;
+  margin: 0 10px 8px;
+  color: #bdd1cb;
+  font-size: 12px;
+}
+
+.tr-game .racket-career label {
+  display: grid;
+  gap: 0.4rem;
+  margin: 1rem 0;
+  font-size: 0.86rem;
+}
+.tr-game .racket-career select {
+  width: 100%;
+  min-height: 44px;
+  color: white;
+  background: #13252e;
+  border: 1px solid #52656d;
+  border-radius: 8px;
+  padding: 0.55rem;
+}
+.tr-game .racket-career .tr-primary {
+  width: 100%;
+  margin: 0.75rem 0;
+}

@@ -163,6 +163,61 @@ test('return pace grows with swipe power for every stroke and preserves the supp
       assert.ok(speeds[2] > speeds[1], JSON.stringify({ shot, speeds }));
     }
 });
+test('placed serves and returns bounce at the tapped spot from either end', () => {
+  for (const seat of [0, 1])
+    for (const swapped of [false, true])
+      for (const serve of [true, false])
+        for (const x of [-0.72, 0.2, 0.72])
+          for (const depth of [0.025, 0.42, 0.85, 1.35]) {
+            const s = createMatch({ ai: false, firstServer: seat });
+            s.endsSwapped = s.score.endsSwapped = swapped;
+            const sign = side(seat, s);
+            s.players.forEach((p, n) => {
+              p.x = -0.16;
+              p.z = side(n, s) * 1.7;
+            });
+            s.ball.z = sign * 1.58;
+            if (!serve) {
+              s.phase = 'rally';
+              Object.assign(s.ball, {
+                last: 1 - seat,
+                serve: false,
+                x: -0.16,
+                z: sign * 1.22,
+                y: 0.98,
+                bounces: 1
+              });
+            }
+            const target = { x, z: -sign * depth };
+            setInput(s, seat, { swing: 1, power: 0.1, target, autoHit: false });
+            for (let frame = 0; frame < 200 && !s.rally; frame++)
+              advance(s, 1 / 240);
+            assert.equal(s.rally, 1);
+            const contacts = [];
+            for (
+              let frame = 0;
+              frame < 1500 && contacts.length < (serve ? 2 : 1);
+              frame++
+            )
+              advanceBall(s.ball, 1 / 240, (c) => contacts.push(c));
+            assert.ok(contacts.every((c) => c.kind === 'table'));
+            if (serve) assert.ok(contacts[0].z * sign > 0);
+            const landing = contacts.at(-1);
+            assert.ok(Math.hypot(landing.x - x, landing.z - target.z) < 0.001);
+          }
+});
+test('diagonal swipes at equal power reach the same depth from an off-center contact', () => {
+  for (const slope of [-0.2, 0, 0.25]) {
+    const s = rally({ last: 1, x: 0.1, z: 1.16, y: 1.05, bounces: 1 });
+    setInput(s, 0, { swing: 1, power: 0.5, direction: { x: slope, z: -1 } });
+    advance(s, 1 / 240);
+    const contacts = [];
+    for (let frame = 0; frame < 240 && !contacts.length; frame++)
+      advanceBall(s.ball, 1 / 240, (c) => contacts.push(c));
+    assert.equal(contacts[0].kind, 'table');
+    assert.ok(Math.abs(contacts[0].z + 0.775) < 0.001);
+  }
+});
 test('same-distance fast flick is stronger; a hold adds no power and does not reuse stale motion', () => {
   function swipe(ms) {
     const s = beginSwipe(0, 0, 0, 390);

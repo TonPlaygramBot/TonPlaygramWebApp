@@ -11,6 +11,7 @@ import {
 } from '../bot/utils/memoryUserStore.js';
 import { validateSeatTableRequest } from '../bot/config/onlineGamePolicy.js';
 import { updateTennisCareer } from '../bot/services/tennisCareer.js';
+import { careerDrill } from '../shared/tennis/career.js';
 import {
   createMatch,
   advance,
@@ -232,34 +233,64 @@ test('Cancellation while the stake transaction runs refunds both accounts', asyn
   assert.equal(funds('cancel-b'), 1000);
   service.close();
 });
-test('Career persists by account, rejects replay and awards only skill points', async () => {
+test('Career unlocks tasks once, allows practice replays and awards only skill points', async () => {
   user('career');
-  const start = await updateTennisCareer('career', 'start');
-  const result = await updateTennisCareer('career', 'finish', {
-    id: start.id,
-    won: true,
-    rally: 8
-  });
-  assert.equal(result.wins, 1);
-  assert.equal(
-    (
-      await updateTennisCareer('career', 'finish', {
-        id: start.id,
-        won: true,
-        rally: 8
-      })
-    ).wins,
-    1
-  );
-  assert.equal((await updateTennisCareer('career', 'get')).wins, 1);
   await assert.rejects(
-    updateTennisCareer('other', 'finish', {
-      id: start.id,
-      won: true,
-      rally: 8
-    }),
+    updateTennisCareer('career', 'start', { taskIndex: 1 }),
+    /task_locked/
+  );
+  const start = await updateTennisCareer('career', 'start');
+  assert.equal(start.taskIndex, 0);
+  const { goal, attempts } = careerDrill(start.career, start.taskIndex);
+  const report = {
+    id: start.id,
+    score: goal,
+    attemptsUsed: goal,
+    bestRally: 1
+  };
+  await assert.rejects(
+    updateTennisCareer('other', 'finish', report),
     /not_active/
   );
+  for (const invalid of [
+    { id: start.id, won: true, rally: 8 },
+    { ...report, score: goal + 1 },
+    { ...report, attemptsUsed: goal - 1 },
+    { ...report, attemptsUsed: attempts + 1 },
+    { ...report, score: 0, attemptsUsed: 1 }
+  ])
+    await assert.rejects(
+      updateTennisCareer('career', 'finish', invalid),
+      /invalid_result/
+    );
+
+  const failed = await updateTennisCareer('career', 'finish', {
+    ...report,
+    score: 0,
+    attemptsUsed: attempts
+  });
+  assert.equal(failed.wins, 0);
+  const retry = await updateTennisCareer('career', 'start');
+  assert.equal(retry.taskIndex, 0);
+  const completed = { ...report, id: retry.id };
+  const result = await updateTennisCareer('career', 'finish', completed);
+  assert.equal(result.wins, 1);
+  assert.equal(result.round, 1);
+  assert.equal(result.losses, 1);
+  assert.deepEqual(
+    await updateTennisCareer('career', 'finish', completed),
+    result
+  );
+
+  const replay = await updateTennisCareer('career', 'start', { taskIndex: 0 });
+  assert.equal(replay.taskIndex, 0);
+  assert.deepEqual(
+    await updateTennisCareer('career', 'finish', { ...report, id: replay.id }),
+    result
+  );
+  const next = await updateTennisCareer('career', 'start');
+  assert.equal(next.taskIndex, 1);
+  assert.deepEqual(await updateTennisCareer('career', 'get'), result);
   assert.equal(
     (await updateTennisCareer('career', 'upgrade', { stat: 0 })).upgrades[0],
     1

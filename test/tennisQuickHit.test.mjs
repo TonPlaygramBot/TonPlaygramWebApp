@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { createMatch, canQueueSwing } from '../shared/tennis/engine.js';
 import { TAP_POWER } from '../shared/tennis/swipe.js';
 const src = fs.readFileSync(new URL('../webapp/src/games/tennis/Game.tsx',import.meta.url),'utf8');
-const body = src.slice(src.indexOf('  const canHit ='),src.indexOf('  const tour = TOUR[career.tour];'));
+const body = src.slice(src.indexOf('  const canHit ='),src.indexOf('  const finishCourtTouch ='));
 
 function setup({ phase, server=0, paused=false, confirmExit=false, online=null, active=null, own=0 }) {
   const match=createMatch();

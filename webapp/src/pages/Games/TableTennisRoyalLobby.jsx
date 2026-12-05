@@ -14,8 +14,8 @@ import { loadAvatar } from '../../utils/avatarUtils.js';
 import { socket } from '../../utils/socket.js';
 
 const modes = [
-  ['ai', 'Vs AI', 'Free exhibition'],
-  ['career', 'Career', 'Five tournament tour'],
+  ['ai', 'Vs AI', 'Pro exhibition'],
+  ['career', 'Career', 'Arcade training circuit'],
   ['online', 'Online', 'Same-stake opponent']
 ];
 const arenas = ARENAS.map((a) => [a.id, a.name]);
@@ -33,7 +33,6 @@ export default function TableTennisRoyalLobby() {
     [arena, setSurface] = useState('dancingHall'),
     [character, setCharacter] = useState('turi'),
     [format, setFormat] = useState('set'),
-    [difficulty, setDifficulty] = useState(1),
     [stake, setStake] = useState({ token: 'TPG', amount: 100 });
   const [matching, setMatching] = useState(false),
     [status, setStatus] = useState(''),
@@ -55,7 +54,7 @@ export default function TableTennisRoyalLobby() {
     try {
       if (mode !== 'online') {
         navigate(
-          `/games/tabletennisroyal?${new URLSearchParams({ mode, arena, format, character, difficulty: String(difficulty) })}`
+          `/games/tabletennisroyal?${new URLSearchParams({ mode, arena, format, character })}`
         );
         return;
       }
@@ -151,25 +150,10 @@ export default function TableTennisRoyalLobby() {
             </p>
           </section>
         )}
-        {mode === 'ai' && (
-          <section className="space-y-3 rounded-2xl border border-white/10 bg-white/5 p-4">
-            <h3 className="font-semibold">AI level</h3>
-            {choices(
-              [
-                [0, 'Club'],
-                [1, 'Tour'],
-                [2, 'Pro']
-              ],
-              difficulty,
-              setDifficulty
-            )}
-          </section>
-        )}
         {mode === 'career' && (
           <section className="rounded-2xl border border-white/10 bg-white/5 p-4 text-sm text-white/70">
-            Play quarter-finals, semi-finals and finals across five tournaments.
-            Train footwork, power and reach. Career progress saves to your TonPlayGram
-            account; solo play has no stake.
+            Hit marked targets, return incoming shots and win points against Pro.
+            Clear drills to unlock the next stop and earn skill points for upgrades.
           </section>
         )}
         {mode === 'online' && (
@@ -231,7 +215,7 @@ export default function TableTennisRoyalLobby() {
           </button>
         )}
         <p className="text-center text-xs text-white/50">
-          Tap for a soft shot · swipe toward your target · use two fingers for
+          Tap the far side to place a shot · swipe for pace · use two fingers for
           backspin · turn on automatic hitting in settings
         </p>
       </div>

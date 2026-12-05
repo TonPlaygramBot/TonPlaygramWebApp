@@ -1,8 +1,15 @@
 import { clamp, side, type Seat, type Shot } from './engine.js';
 
 type Sample = { x: number; y: number; time: number };
-export type Swipe = { width: number; start: Sample; samples: Sample[] };
+export type Swipe = {
+  width: number;
+  start: Sample;
+  samples: Sample[];
+  aimOrigin: { x: number; y: number };
+};
 const WINDOW_MS = 120;
+const AIM_SPAN = 0.1;
+const TAP_SLOP = 0.008;
 export const TAP_POWER = 0.1;
 
 export function beginSwipe(
@@ -12,7 +19,12 @@ export function beginSwipe(
   width: number
 ): Swipe {
   const start = { x, y, time };
-  return { width: Math.max(1, width), start, samples: [start] };
+  return {
+    width: Math.max(1, width),
+    start,
+    samples: [start],
+    aimOrigin: { x, y }
+  };
 }
 
 export function sampleSwipe(swipe: Swipe, x: number, y: number, time: number) {
@@ -20,6 +32,16 @@ export function sampleSwipe(swipe: Swipe, x: number, y: number, time: number) {
   const samples = swipe.samples;
   const last = samples[samples.length - 1];
   if (time < last.time) return;
+  // Measure heading over the last finger-width of travel. A pause before
+  // lifting can soften the shot without erasing the direction of the stroke.
+  const dx = x - swipe.aimOrigin.x,
+    dy = y - swipe.aimOrigin.y;
+  const distance = Math.hypot(dx, dy),
+    span = swipe.width * AIM_SPAN;
+  if (distance > span) {
+    swipe.aimOrigin.x = x - (dx * span) / distance;
+    swipe.aimOrigin.y = y - (dy * span) / distance;
+  }
   if (time === last.time) samples[samples.length - 1] = { x, y, time };
   else samples.push({ x, y, time });
   // Retain one point before the window so sparse pointer events interpolate.
@@ -54,18 +76,19 @@ export function readSwipe(
   }
   const distance = Math.hypot(last.x - start.x, last.y - start.y) / swipe.width;
   const speed =
-    distance < 0.008 ? 0 : (distance * 1000) / Math.max(16, now - from);
+    distance < TAP_SLOP ? 0 : (distance * 1000) / Math.max(16, now - from);
   const power =
     TAP_POWER +
     (1 - TAP_POWER) * Math.pow(clamp((speed - 0.25) / 3.75, 0, 1), 0.8);
-  const dx = last.x - start.x,
-    dy = last.y - start.y;
+  const dx = last.x - swipe.aimOrigin.x,
+    dy = last.y - swipe.aimOrigin.y;
   const length = Math.hypot(dx, dy);
+  const aimed = length > swipe.width * TAP_SLOP;
   return {
     speed,
     power,
-    dx: speed ? dx / length : 0,
-    dy: speed ? dy / length : 0
+    dx: aimed ? dx / length : 0,
+    dy: aimed ? dy / length : 0
   };
 }
 

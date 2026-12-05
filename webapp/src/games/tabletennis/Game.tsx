@@ -1,3 +1,4 @@
+import { ArcadeCareer } from '../ArcadeCareer';
 import React, { useEffect, useRef, useState } from 'react';
 import { TableTennisRenderer } from './render';
 import { TableTennisAudio } from './audio';
@@ -17,9 +18,9 @@ import {
   RoomSnapshot,
   freshCareer,
   normalizeCareer,
-  TOUR,
-  careerRound,
-  rallyGoal
+  type ArcadeDrill,
+  careerDrill,
+  TOUR
 } from './career';
 import { CHARACTERS, ARENAS, type AppearanceChoices } from './options';
 import { TAP_POWER } from '../../../../shared/tabletennis/swipe';
@@ -28,11 +29,15 @@ import {
   BroadcastScoreboard,
   type PlayerIdentity
 } from './BroadcastScoreboard';
+const drillUnits = {
+  target: 'targets hit',
+  defend: 'returns landed',
+  score: 'points won'
+};
 export type Launch = {
   mode: string;
   arena: string;
   format: string;
-  difficulty: number;
   character: string;
   tableId?: string;
 };
@@ -63,8 +68,7 @@ export default function TableTennisGame({
     room = useRef<RoomSnapshot | null>(null),
     modeRef = useRef('ai'),
     careerId = useRef(''),
-    matchCareer = useRef<Career>(freshCareer()),
-    saved = useRef(false),
+    saveStarted = useRef(false),
     syncing = useRef(false),
     epoch = useRef(0);
   const [view, setView] = useState('home'),
@@ -72,7 +76,6 @@ export default function TableTennisGame({
     [career, setCareer] = useState<Career>(freshCareer()),
     [arena, setArena] = useState(launch?.arena || 'dancingHall'),
     [character, setCharacter] = useState(launch?.character || 'turi'),
-    [difficulty, setDifficulty] = useState(launch?.difficulty ?? 1),
     [format, setFormat] = useState(launch?.format || 'quick');
   const [error, setError] = useState(''),
     [notice, setNotice] = useState(''),
@@ -86,7 +89,9 @@ export default function TableTennisGame({
     [trail, setTrail] = useState<{ x: number; y: number }[]>([]),
     [feedbackUntil, setFeedbackUntil] = useState(0),
     [network, setNetwork] = useState(''),
-    [careerSaved, setCareerSaved] = useState(false),
+    [saveStatus, setSaveStatus] = useState<
+      'idle' | 'saving' | 'saved' | 'error'
+    >('idle'),
     [help, setHelp] = useState(false),
     [graphics, setGraphics] = useState(true);
   const active = useRef(false),
@@ -104,6 +109,7 @@ export default function TableTennisGame({
     canPlay: boolean;
   } | null>(null);
   const previousPhase = useRef(frame.current.phase);
+  const waitingForSave = saveStatus === 'idle' || saveStatus === 'saving';
   function releaseCapture(id: number) {
     const element = captured.current.get(id);
     captured.current.delete(id);
@@ -144,24 +150,38 @@ export default function TableTennisGame({
     setPaused(true);
   }
   async function saveCareer() {
-    if (saved.current || !careerId.current) return;
-    saved.current = true;
+    const { practice, bestRally } = frame.current;
+    if (
+      saveStarted.current ||
+      !careerId.current ||
+      !practice ||
+      frame.current.phase !== 'over'
+    )
+      return;
+    const generation = epoch.current;
+    saveStarted.current = true;
+    setSaveStatus('saving');
     try {
       const c = await services.finishCareer(
         careerId.current,
-        frame.current.winner === 0,
-        frame.current.bestRally
+        practice.score,
+        practice.attemptsUsed,
+        bestRally
       );
-      if (mounted.current) {
+      if (mounted.current && generation === epoch.current) {
         setCareer(normalizeCareer(c));
-        setCareerSaved(true);
+        setSaveStatus('saved');
       }
     } catch {
-      if (mounted.current)
-        setError('Result not saved. Retry save: tap the screen.');
+      if (mounted.current && generation === epoch.current)
+        setSaveStatus('error');
     }
   }
-  async function start(mode = 'ai') {
+  function retrySave() {
+    saveStarted.current = false;
+    void saveCareer();
+  }
+  async function start(mode = 'ai', taskIndex?: number) {
     if (busy) return;
     audio.current?.unlock();
     setBusy(true);
@@ -173,29 +193,22 @@ export default function TableTennisGame({
     try {
       let config = {
         ai: true,
-        difficulty,
         gamesToWin: format === 'quick' ? 1 : format === 'full' ? 3 : 2,
         upgrades: [0, 0, 0],
         firstServer: (inline || Math.random() < 0.5 ? 0 : 1) as Seat,
         seed: Date.now() >>> 0
       };
-      let startingPoints: number[] | null = null;
+      let drill: ArcadeDrill | undefined;
       if (mode === 'career') {
-        const r = await services.startCareer();
+        const r = await services.startCareer(taskIndex);
         if (generation !== epoch.current) return;
         careerId.current = r.id;
         r.career = normalizeCareer(r.career);
         setCareer(r.career);
-        matchCareer.current = r.career;
-        const tour = TOUR[r.career.tour];
-        const round = careerRound(r.career);
-        startingPoints = round.points;
-        setArena(tour.arena);
+        drill = careerDrill(r.career, r.taskIndex);
+        setArena(TOUR[drill.tour].arena);
         config = {
           ...config,
-          difficulty: tour.difficulty,
-          gamesToWin: round.gamesToWin,
-          firstServer: 0,
           upgrades: r.career.upgrades
         };
       } else careerId.current = '';
@@ -210,12 +223,10 @@ export default function TableTennisGame({
         setNetwork(r.joined ? 'Connected' : 'Waiting for opponent');
       } else {
         room.current = null;
-        frame.current = createMatch(config);
-        if (startingPoints)
-          frame.current.score.points = [...startingPoints] as [number, number];
+        frame.current = createMatch(config, drill);
       }
-      saved.current = false;
-      setCareerSaved(false);
+      saveStarted.current = false;
+      setSaveStatus('idle');
       modeRef.current = mode;
       lastEvent.current = 0;
       input.current = {
@@ -223,7 +234,7 @@ export default function TableTennisGame({
         shot,
         aim: 0,
         power,
-        autoHit: auto
+        autoHit: !drill && auto
       };
       active.current = true;
       setScore({ ...frame.current });
@@ -235,6 +246,12 @@ export default function TableTennisGame({
     }
   }
   function exit() {
+    if (
+      frame.current.practice &&
+      frame.current.phase === 'over' &&
+      waitingForSave
+    )
+      return;
     cancelGesture();
     epoch.current++;
     active.current = false;
@@ -252,6 +269,7 @@ export default function TableTennisGame({
     if (!canSwing()) return;
     audio.current?.unlock();
     input.current.direction = null;
+    input.current.target = null;
     input.current.power = TAP_POWER;
     input.current.shot = 'drive';
     setShot('drive');
@@ -288,6 +306,7 @@ export default function TableTennisGame({
         ) {
           cancelGesture();
           input.current.direction = null;
+          input.current.target = null;
         }
         previousPhase.current = frame.current.phase;
         if (room.current) {
@@ -344,7 +363,7 @@ export default function TableTennisGame({
         if (
           frame.current.phase === 'over' &&
           modeRef.current === 'career' &&
-          !saved.current
+          !saveStarted.current
         )
           void saveCareer();
       }
@@ -432,7 +451,7 @@ export default function TableTennisGame({
       setBusy(false);
     }
   };
-  function finishTouch(stroke: TouchResult, canPlay: boolean) {
+  function finishTouch(stroke: TouchResult, gesture: typeof drag.current) {
     if (paused) {
       if (
         stroke.fingers === 2 &&
@@ -444,10 +463,8 @@ export default function TableTennisGame({
       return;
     }
     if (frame.current.phase === 'over') {
-      if (error.includes('Retry save')) {
-        saved.current = false;
-        setError('');
-        void saveCareer();
+      if (saveStatus === 'error') {
+        retrySave();
         return;
       }
       if (stroke.kind === 'menu' || modeRef.current !== 'ai') exit();
@@ -458,7 +475,7 @@ export default function TableTennisGame({
       pause();
       return;
     }
-    if (!canPlay || !canSwing()) return;
+    if (!gesture?.canPlay || !canSwing()) return;
     const selected = touchShot(
       stroke,
       frame.current.phase === 'rally' && frame.current.ball.y > 1.12
@@ -466,6 +483,10 @@ export default function TableTennisGame({
     audio.current?.play('swish', stroke.power);
     input.current.power = stroke.power;
     input.current.shot = selected;
+    input.current.target =
+      stroke.kind === 'tap'
+        ? (renderer.current?.tapPoint(gesture.x, gesture.y) ?? null)
+        : null;
     input.current.direction =
       renderer.current?.shotDirection(stroke.dx, stroke.dy, frame.current) ??
       null;
@@ -561,7 +582,7 @@ export default function TableTennisGame({
     }
   };
   const pointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    const canPlay = drag.current?.canPlay ?? false;
+    const gesture = drag.current;
     const stroke = touches.current.up(
       e.pointerId,
       e.clientX,
@@ -571,7 +592,7 @@ export default function TableTennisGame({
     releaseCapture(e.pointerId);
     if (!touches.current.fingers.size) {
       cancelGesture();
-      if (stroke) finishTouch(stroke, canPlay);
+      if (stroke) finishTouch(stroke, gesture);
     }
   };
   const keyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -595,8 +616,7 @@ export default function TableTennisGame({
       else hit();
     }
   };
-  const currentTour = TOUR[career.tour],
-    r = score,
+  const r = score,
     other = 1 - seat,
     online = modeRef.current === 'online' && view === 'match';
   return (
@@ -672,7 +692,7 @@ export default function TableTennisGame({
                 disabled={busy}
                 onClick={openCareer}
               >
-                Career tour
+                Arcade career
               </button>
               <button
                 className="tt-secondary"
@@ -719,35 +739,32 @@ export default function TableTennisGame({
               />
             </svg>
           )}
-          <BroadcastScoreboard
-            state={r}
-            seat={seat}
-            label={
-              online
-                ? 'TPG MATCH'
-                : modeRef.current === 'career'
-                  ? 'ROYAL TOUR'
-                  : 'EXHIBITION'
-            }
-            players={
-              online
-                ? [
-                    room.current?.players?.[0] || { name: 'Player 1' },
-                    room.current?.players?.[1] || { name: 'Player 2' }
-                  ]
-                : [
-                    profile,
-                    {
-                      name:
-                        modeRef.current === 'career'
-                          ? TOUR[matchCareer.current.tour].opponents[
-                              Math.min(2, matchCareer.current.round)
-                            ]
-                          : ['Club AI', 'Tour AI', 'Pro AI'][difficulty]
-                    }
-                  ]
-            }
-          />
+          {r.practice ? (
+            <div className="tt-broadcast tt-drill-score" aria-live="polite">
+              <strong>{r.practice.drill.name}</strong>
+              <span>
+                {r.practice.score} / {r.practice.drill.goal}{' '}
+                {drillUnits[r.practice.drill.kind]}
+                {' · Attempts left: '}
+                {r.practice.drill.attempts - r.practice.attemptsUsed}
+              </span>
+              <small>{r.practice.drill.detail}</small>
+            </div>
+          ) : (
+            <BroadcastScoreboard
+              state={r}
+              seat={seat}
+              label={online ? 'TPG MATCH' : 'EXHIBITION'}
+              players={
+                online
+                  ? [
+                      room.current?.players?.[0] || { name: 'Player 1' },
+                      room.current?.players?.[1] || { name: 'Player 2' }
+                    ]
+                  : [profile, { name: 'Pro AI' }]
+              }
+            />
+          )}
           <div className="tt-call" role="status">
             {r.phase === 'serve'
               ? r.score.server === seat
@@ -761,7 +778,7 @@ export default function TableTennisGame({
             className="tt-touch-help"
             data-visible={r.time < 8 || paused}
           >
-            Swipe toward your target · faster = harder · tap = soft
+            Tap a spot on the far half to place the ball · swipe for power
           </p>
           {(touchActive || r.time < feedbackUntil) &&
             !paused &&
@@ -773,13 +790,6 @@ export default function TableTennisGame({
                 </span>
               </output>
             )}
-          {modeRef.current === 'career' && (
-            <div className="tt-match-mission">
-              {careerRound(matchCareer.current).name} · Rally challenge{' '}
-              {Math.min(r.bestRally, rallyGoal(matchCareer.current.tour))}/
-              {rallyGoal(matchCareer.current.tour)}
-            </div>
-          )}
           {online && <span className="tt-connection">{network}</span>}
         </>
       )}
@@ -814,17 +824,6 @@ export default function TableTennisGame({
             </select>
           </label>
           <label>
-            AI level
-            <select
-              value={difficulty}
-              onChange={(e) => setDifficulty(+e.target.value)}
-            >
-              <option value="0">Club</option>
-              <option value="1">Tour</option>
-              <option value="2">Pro</option>
-            </select>
-          </label>
-          <label>
             Match length
             <select value={format} onChange={(e) => setFormat(e.target.value)}>
               <option value="quick">One game to 11</option>
@@ -845,53 +844,13 @@ export default function TableTennisGame({
           >
             ← Lobby
           </button>
-          <span className="tt-eyebrow">THE ROYAL TOUR</span>
-          <h2>{career.completed ? 'Champion.' : currentTour.name}</h2>
-          <p>
-            {career.completed
-              ? 'You won all five events.'
-              : `${currentTour.place} · ${careerRound(career).name} vs ${currentTour.opponents[Math.min(2, career.round)]}`}
-          </p>
-          <div className="tt-career-stats">
-            <span>{career.wins} wins</span>
-            <span>{career.losses} losses</span>
-            <span>{career.credits} skill points</span>
-          </div>
-          {!career.completed && (
-            <div className="tt-next-match">
-              <span className="tt-eyebrow">ROUND {career.round + 1} / 3</span>
-              <h3>{careerRound(career).name}</h3>
-              <p>{careerRound(career).detail}</p>
-              <button
-                className="tt-primary"
-                disabled={busy || !graphics}
-                onClick={() => start('career')}
-              >
-                PLAY {careerRound(career).name.toUpperCase()} <span>↗</span>
-              </button>
-            </div>
-          )}
-          <div className="tt-mission-card">
-            <span className="tt-eyebrow">SIDE MISSION · +1 SKILL POINT</span>
-            <b>
-              {career.medals.includes(`rally-${career.tour}`)
-                ? '✓ Rally medal earned'
-                : `Build a ${rallyGoal(career.tour)}-shot rally`}
-            </b>
-            <p>
-              Keep the ball in play during any match at this event. Earn the
-              medal once, even if you lose.
-            </p>
-          </div>
-          <ol className="tt-tour">
-            {TOUR.map((t, i) => (
-              <li key={t.name} data-active={career.tour === i}>
-                <span>{i < career.tour || career.completed ? '✓' : i + 1}</span>
-                <b>{t.name}</b>
-                <small>{t.place}</small>
-              </li>
-            ))}
-          </ol>
+          <ArcadeCareer
+            career={career}
+            stops={TOUR}
+            theme="tt"
+            disabled={busy || !graphics}
+            onPlay={(index) => start('career', index)}
+          />
           <div className="tt-training">
             {['Footwork', 'Power', 'Reach'].map((n, i) => (
               <button
@@ -974,7 +933,8 @@ export default function TableTennisGame({
             <span className="tt-eyebrow">YOUR FIRST RALLY</span>
             <h2>Serve. Aim. Spin.</h2>
             <p>
-              Tap the table for a soft shot. Swipe faster for more power. The
+              Tap a spot on the far half to place the ball there. Tap elsewhere
+              for a soft shot down the middle. Swipe faster for more power. The
               ball follows the direction of your finger on the screen, including
               diagonals.
             </p>
@@ -1003,7 +963,9 @@ export default function TableTennisGame({
       {paused && (
         <div className="tt-modal">
           <div role="dialog" aria-labelledby="tt-pause-title">
-            <h2 id="tt-pause-title">{online ? 'Leave this match?' : 'Take a breather.'}</h2>
+            <h2 id="tt-pause-title">
+              {online ? 'Leave this match?' : 'Take a breather.'}
+            </h2>
             {!online && (
               <div className="tt-pause-appearance">
                 <label>
@@ -1077,17 +1039,19 @@ export default function TableTennisGame({
                 />{' '}
                 Sound
               </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={auto}
-                  onChange={(e) => {
-                    setAuto(e.target.checked);
-                    input.current.autoHit = e.target.checked;
-                  }}
-                />{' '}
-                Automatic hitting
-              </label>
+              {!r.practice && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={auto}
+                    onChange={(e) => {
+                      setAuto(e.target.checked);
+                      input.current.autoHit = e.target.checked;
+                    }}
+                  />{' '}
+                  Automatic hitting
+                </label>
+              )}
             </div>
             <p className="tt-gesture-guide">
               One-finger swipe: drive or topspin.
@@ -1114,18 +1078,35 @@ export default function TableTennisGame({
       {view === 'match' && r.phase === 'over' && !paused && (
         <div className="tt-modal">
           <div>
-            <span className="tt-eyebrow">MATCH COMPLETE</span>
+            <span className="tt-eyebrow">
+              {r.practice ? r.practice.drill.name : 'MATCH COMPLETE'}
+            </span>
             <h2>
-              {r.winner === seat
-                ? 'You win.'
-                : r.winner === null
-                  ? 'Match refunded.'
-                  : 'Next rally. Next chance.'}
+              {r.practice
+                ? r.winner === 0
+                  ? 'Task cleared.'
+                  : 'Try this task again.'
+                : r.winner === seat
+                  ? 'You win.'
+                  : r.winner === null
+                    ? 'Match refunded.'
+                    : 'Next rally. Next chance.'}
             </h2>
-            <p>
-              {r.score.history.map((p) => `${p[seat]}–${p[other]}`).join(' · ')}{' '}
-              · Best rally {r.bestRally}
-            </p>
+            {r.practice ? (
+              <p>
+                {r.practice.score} of {r.practice.drill.goal}{' '}
+                {drillUnits[r.practice.drill.kind]}
+                {' · Attempts used: '}
+                {r.practice.attemptsUsed}
+              </p>
+            ) : (
+              <p>
+                {r.score.history
+                  .map((p) => `${p[seat]}–${p[other]}`)
+                  .join(' · ')}{' '}
+                · Best rally {r.bestRally}
+              </p>
+            )}
             {online && (
               <p>
                 {room.current?.settlement?.status === 'finished'
@@ -1135,16 +1116,31 @@ export default function TableTennisGame({
                     : 'TPG settlement pending.'}
               </p>
             )}
-            {modeRef.current === 'career' && (
-              <p>{careerSaved ? 'Career saved.' : 'Saving career result…'}</p>
-            )}
-            <p className="tt-touch-return">
-              {error.includes('Retry save')
-                ? 'Tap to retry saving this result'
-                : online || modeRef.current === 'career'
+            {r.practice ? (
+              <>
+                {saveStatus === 'error' && (
+                  <>
+                    <p role="alert">Your result could not be saved.</p>
+                    <button className="tt-primary" onClick={retrySave}>
+                      Retry save
+                    </button>
+                  </>
+                )}
+                <button
+                  className="tt-secondary"
+                  disabled={waitingForSave}
+                  onClick={exit}
+                >
+                  {waitingForSave ? 'Saving career result…' : 'Back to tasks'}
+                </button>
+              </>
+            ) : (
+              <p className="tt-touch-return">
+                {online
                   ? 'Tap to return to the lobby'
                   : 'Tap to play again · two-finger tap for the lobby'}
-            </p>
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -1156,17 +1152,6 @@ export default function TableTennisGame({
       {(error || notice) && (
         <div className="tt-toast" role={error ? 'alert' : 'status'}>
           <span>{error || notice}</span>
-          {view !== 'match' && error.includes('Retry save') && (
-            <button
-              onClick={() => {
-                saved.current = false;
-                setError('');
-                void saveCareer();
-              }}
-            >
-              Retry save
-            </button>
-          )}
           {view !== 'match' && (
             <button
               aria-label="Dismiss message"
