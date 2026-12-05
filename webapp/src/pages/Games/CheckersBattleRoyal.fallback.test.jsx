@@ -20,12 +20,26 @@ vi.mock('../../utils/telegram.js', () => ({
 vi.mock('../../hooks/useTelegramBackButton.js', () => ({ default: () => {} }));
 
 import CheckersBattleRoyal from './CheckersBattleRoyal.jsx';
+import {isGameMuted, getGameVolume, setGameMuted, setGameVolume} from '../../utils/sound.js';
 
-let host, root;
+let host, root, audio;
+const oldMute = isGameMuted();
+const oldVolume = getGameVolume();
 const nativeActEnvironment = globalThis.IS_REACT_ACT_ENVIRONMENT;
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers();
+  setGameMuted(false);
+  setGameVolume(1);
+  audio = [];
+  vi.stubGlobal('Audio', class {
+    constructor(src) {
+      this.src = src;
+      this.play = vi.fn(async () => {});
+      this.pause = vi.fn();
+      audio.push(this);
+    }
+  });
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -34,6 +48,9 @@ afterEach(async () => {
   await act(() => root.unmount());
   host.remove();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
+  setGameMuted(oldMute);
+  setGameVolume(oldVolume);
   globalThis.IS_REACT_ACT_ENVIRONMENT = nativeActEnvironment;
 });
 async function mount(search = '?mode=ai') {
@@ -67,4 +84,23 @@ it('keeps the existing online graphics-error screen and never offers offline mov
   await mount('?mode=online&tableId=test&accountId=qa');
   expect(host.querySelector('table[aria-label="Checkers board"]')).toBeNull();
   expect(host.querySelector('[role="alert"]').textContent).toContain('The 3D board could not start');
+});
+
+it('shares move audio with the fallback and honors menu mute and live volume', async () => {
+  await mount();
+  const board = host.querySelector('table[aria-label="Checkers board"]');
+  await act(() => setGameVolume(.35));
+  await act(() => board.querySelector('button[aria-label="A3 light checker"]').click());
+  await act(() => board.querySelector('button[aria-label="B4 empty, legal destination"]').click());
+  const move = audio.find(clip => clip.src.includes('domino-pieces'));
+  expect(move.volume).toBe(.35);
+  expect(move.play).toHaveBeenCalledTimes(1);
+
+  await act(() => host.querySelector('button[aria-controls="checkers-settings"]').click());
+  await act(() => host.querySelector('button[aria-label="Mute game audio"]').click());
+  expect(host.querySelector('button[aria-label="Unmute game audio"]').getAttribute('aria-pressed')).toBe('true');
+  expect(move.volume).toBe(0);
+  expect(move.pause).toHaveBeenCalled();
+  await act(async () => vi.advanceTimersByTimeAsync(1051));
+  expect(move.play).toHaveBeenCalledTimes(1);
 });

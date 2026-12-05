@@ -50,7 +50,7 @@ import {
 import { MURLAN_TABLE_FINISHES } from '../../config/murlanTableFinishes.js';
 import { bombSound } from '../../assets/coreSoundData.js';
 import coinConfetti from '../../utils/coinConfetti';
-import { getGameVolume } from '../../utils/sound.js';
+import { getGameVolume, isGameMuted } from '../../utils/sound.js';
 import { giftSounds } from '../../utils/giftSounds.js';
 import {
   chessBattleAccountId,
@@ -1557,6 +1557,40 @@ export default function CheckersBattleRoyal() {
   const highlightGroupRef = useRef(null);
   const moveSoundRef = useRef(null);
   const captureSoundRef = useRef(null);
+  const playMoveSound = useCallback((capture) => {
+    const volume = getGameVolume();
+    if (isGameMuted() || volume <= 0 || typeof Audio !== 'function') return;
+    const ref = capture ? captureSoundRef : moveSoundRef;
+    try {
+      const audio = ref.current ?? (ref.current = new Audio(capture ? bombSound : MOVE_SOUND_URL));
+      audio.volume = volume * (capture ? CAPTURE_SOUND_VOLUME_MULTIPLIER : 1);
+      audio.currentTime = 0;
+      void audio.play().catch(() => {});
+    } catch {
+      // Audio accessibility or browser gesture rules must not stop a turn.
+    }
+  }, []);
+  useEffect(() => {
+    const sync = () => {
+      const volume = isGameMuted() ? 0 : getGameVolume();
+      for (const [audio, scale] of [[moveSoundRef.current, 1], [captureSoundRef.current, CAPTURE_SOUND_VOLUME_MULTIPLIER]]) {
+        if (!audio) continue;
+        audio.volume = volume * scale;
+        if (volume === 0) audio.pause();
+      }
+    };
+    window.addEventListener('gameMuteChanged', sync);
+    window.addEventListener('gameVolumeChanged', sync);
+    return () => {
+      window.removeEventListener('gameMuteChanged', sync);
+      window.removeEventListener('gameVolumeChanged', sync);
+      for (const ref of [moveSoundRef, captureSoundRef]) {
+        ref.current?.pause();
+        ref.current = null;
+      }
+    };
+  }, []);
+
   const pointerDownRef = useRef(null);
   const pendingMoveRef = useRef(null);
   const lastAppliedMoveSeqRef = useRef(-1);
@@ -2391,11 +2425,7 @@ export default function CheckersBattleRoyal() {
     }
 
     boardRef.current = applied.board;
-    const moveAudio = move.capture
-      ? captureSoundRef.current
-      : moveSoundRef.current;
-    if (moveAudio) moveAudio.currentTime = 0;
-    moveAudio?.play().catch(() => {});
+    playMoveSound(!!move.capture);
     renderPiecesRef.current();
 
     if (move.capture && applied.chainCaptures.length) {
@@ -2447,7 +2477,7 @@ export default function CheckersBattleRoyal() {
       );
     }
     renderHighlights();
-  }, [renderHighlights]);
+  }, [playMoveSound, renderHighlights]);
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -2555,14 +2585,6 @@ export default function CheckersBattleRoyal() {
     const highlightGroup = new THREE.Group();
     highlightGroupRef.current = highlightGroup;
     scene.add(highlightGroup);
-
-    moveSoundRef.current = new Audio(MOVE_SOUND_URL);
-    moveSoundRef.current.volume = getGameVolume();
-    captureSoundRef.current = new Audio(bombSound);
-    captureSoundRef.current.volume = Math.max(
-      0,
-      Math.min(1, getGameVolume() * CAPTURE_SOUND_VOLUME_MULTIPLIER)
-    );
 
     const pickTiles = [];
     const raycaster = new THREE.Raycaster();
@@ -2983,10 +3005,6 @@ export default function CheckersBattleRoyal() {
       highlightGroupRef.current?.clear?.();
       renderer.dispose();
       rendererRef.current = null;
-      moveSoundRef.current?.pause();
-      moveSoundRef.current = null;
-      captureSoundRef.current?.pause();
-      captureSoundRef.current = null;
       if (mount.contains(renderer.domElement))
         mount.removeChild(renderer.domElement);
       cameraRef.current = null;
@@ -3264,11 +3282,7 @@ export default function CheckersBattleRoyal() {
         }
       }
       boardRef.current = applied.board;
-      const moveAudio = chosen.capture
-        ? captureSoundRef.current
-        : moveSoundRef.current;
-      if (moveAudio) moveAudio.currentTime = 0;
-      moveAudio?.play().catch(() => {});
+      playMoveSound(!!chosen.capture);
       renderPiecesRef.current();
 
       if (chosen.capture && applied.chainCaptures.length) {
@@ -3352,7 +3366,7 @@ export default function CheckersBattleRoyal() {
       window.clearTimeout(timer);
       aiBusyRef.current = false;
     };
-  }, [turn, renderHighlights, gameOver, isAnimating]);
+  }, [turn, playMoveSound, renderHighlights, gameOver, isAnimating]);
 
   useEffect(() => {
     const scene = sceneRef.current;
@@ -3699,6 +3713,13 @@ export default function CheckersBattleRoyal() {
               <div className="mb-2 text-xs font-semibold uppercase tracking-[0.22em] text-white/80">
                 Checkers Battle Royal
               </div>
+              <BottomLeftIcons
+                showGift={false}
+                showInfo={false}
+                order={['mute']}
+                className="mb-3"
+                buttonClassName="min-h-11 w-full rounded-xl border border-white/20 px-3 text-sm font-semibold text-white"
+              />
               <div className="mb-3 rounded-xl border border-white/15 p-3">
                 <label htmlFor="checkers-human-character" className="mb-2 block font-semibold">Human character</label>
                 <select id="checkers-human-character" value={appearance.humanCharacter} disabled={isAnimating} onChange={(event) => setAppearance((previous) => ({ ...previous, humanCharacter: event.target.value }))} className="min-h-11 w-full rounded-lg border border-white/20 bg-slate-900 px-3 text-sm text-white">
