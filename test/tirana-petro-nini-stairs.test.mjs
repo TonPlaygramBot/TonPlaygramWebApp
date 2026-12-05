@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {NEIGHBOURHOOD} from '../webapp/src/games/tirana-neighbourhood/data.mjs';
-import {petroMarketRow,petroMarketSteps} from '../webapp/src/games/tirana-tabakeve/petroMarketRow.mjs';
+import {petroMarketRow,petroMarketSteps,petroVjosaBay,PETRO_VJOSA_ID} from '../webapp/src/games/tirana-tabakeve/petroMarketRow.mjs';
 import {mappedApartmentWindowRows} from '../webapp/src/games/tirana-neighbourhood/mappedApartmentWindowRows.mjs';
 
 test('six known shop bays keep shallow separate descending and ascending stair runs',()=>{
@@ -32,4 +32,33 @@ test('five mapped residential tiers on Shyqyri Ishmi render without revising OSM
  assert.equal(rows.length,5);
  assert.ok(rows.every(({y,height})=>y-height/2>=0&&y+height/2<b.h));
  assert.equal(mappedApartmentWindowRows({...b,id:'443995064'}),null);
+});
+
+test('Vjosa remains below the exterior approach and fits the separately mapped public bay',()=>{
+ const bay=petroVjosaBay(NEIGHBOURHOOD);
+ assert.equal(bay.sourceId,PETRO_VJOSA_ID);
+ assert.equal(bay.buildingId,'651919189');
+ assert.equal(bay.elevation,'basement');
+ assert.equal(bay.base,.22);
+ const stairs=petroMarketSteps(bay);
+ assert.ok(stairs.every(s=>s.direction==='down'&&s.x===0&&s.z+s.depth/2<1.03));
+ assert.equal(stairs.at(-1).top,.64);
+ assert.ok(stairs.at(-1).top-bay.base>=.4);
+ assert.ok(petroMarketRow(NEIGHBOURHOOD).filter(b=>b.elevation==='basement').every(b=>b.base>=.20&&b.base<.64));
+ assert.equal(petroVjosaBay({...NEIGHBOURHOOD,storefronts:[]}),null);
+ assert.equal(petroVjosaBay({...NEIGHBOURHOOD,roads:[]}),null);
+});
+
+test('Byrektore uses the same relative recess and tread levels as Vjosa without moving neighboring bays',()=>{
+ const bays=petroMarketRow(NEIGHBOURHOOD);
+ const byrek=bays.find(b=>b.name==='BYREKTORE'),vjosa=petroVjosaBay(NEIGHBOURHOOD);
+ const byrekStairs=petroMarketSteps(byrek),vjosaStairs=petroMarketSteps(vjosa);
+ const profile=steps=>steps.map(({top,z,depth,direction})=>({top,z,depth,direction}));
+ assert.equal(byrek.base,vjosa.base);
+ assert.deepEqual(profile(byrekStairs),profile(vjosaStairs));
+ assert.equal(bays.find(b=>b.name==='SWISS ECO CLEANING').base,.20);
+ assert.equal(bays.find(b=>b.name==='Celular.al').base,.22);
+ const raised=petroMarketSteps(bays.find(b=>b.name==='CENTURY 21 WEST'))[0];
+ const lower=byrekStairs[0];
+ assert.ok(raised.x+raised.w/2<lower.x-lower.w/2);
 });

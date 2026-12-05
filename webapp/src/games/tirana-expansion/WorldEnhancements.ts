@@ -109,7 +109,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.streetKioskPilot=new StreetKioskPilotLayer(groundWorld,NEIGHBOURHOOD.places,raceRibbon);
     this.myslymKiosk=new StreetKioskPilotLayer(groundWorld,NEIGHBOURHOOD.places,raceRibbon,'myslym-shyri');
     this.group.add(this.cityCompletion.group,this.facadeCompletion.group,this.publicWaterPoints.group,this.streetKioskPilot.group,this.myslymKiosk.group);
-    this.neighbourhood=new NeighbourhoodLayer({...options,todiSparOwned:this.tabakeve.ownsTodiSpar,bigLondonOwned:this.tabakeve.ownsBigLondon,lamceOwned:this.tabakeve.ownsLamce});
+    this.neighbourhood=new NeighbourhoodLayer({...options,todiSparOwned:this.tabakeve.ownsTodiSpar,bigLondonOwned:this.tabakeve.ownsBigLondon,lamceOwned:this.tabakeve.ownsLamce,vjosaOwned:this.tabakeve.ownsVjosa});
     this.streetLife=new StreetLifeLayer(undefined,options);
     const matureTrees=options.supplementalTrees?.length ? [...CANOPY_TREES, ...options.supplementalTrees] : CANOPY_TREES;
     this.kavajaRacks=new KavajaRackLayer(groundWorld,matureTrees,options);

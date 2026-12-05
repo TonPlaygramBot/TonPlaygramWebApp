@@ -6,7 +6,7 @@ import * as T from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {QUARTER} from './quarterData.mjs';
 import {petroNiniFrontages} from './petroNiniFrontages.mjs';
-import {petroMarketRow,petroMarketSteps,type MarketBay} from './petroMarketRow.mjs';
+import {petroMarketRow,petroMarketSteps,petroVjosaBay,PETRO_VJOSA_ID,type MarketBay} from './petroMarketRow.mjs';
 import {todiSparFrontages} from './todiSparFrontages.mjs';
 import {petroTodiBlockFacades,petroTodiBlockParts} from './petroTodiBlocks.mjs';
 import {NEIGHBOURHOOD} from '../tirana-neighbourhood/data.mjs';
@@ -22,6 +22,7 @@ export class TabakeveQuarterLayer {
  readonly group=new T.Group();
  readonly bridge=new T.Group();
  readonly ownsTodiSpar:boolean;
+ readonly ownsVjosa:boolean;
  get ownsLamce(){return this.lamce!==undefined;}
  get ownsBigLondon(){return this.bigLondon!==undefined;}
  private masonry?: ReturnType<typeof mountTabakeveMasonry>;
@@ -45,10 +46,14 @@ export class TabakeveQuarterLayer {
   }
   this.buildBridge();const frontages=petroNiniFrontages();
   const reviewed=petroMarketRow(NEIGHBOURHOOD);
+  const vjosa=petroVjosaBay(NEIGHBOURHOOD);
+  const clearVjosa=vjosa&&!this.blocked?.(vjosa.x,vjosa.z,Math.max(4,vjosa.width))?vjosa:null;
   const primary=frontages?.bakery.releasedPose&&frontages.office.releasedPose;
-  if(!(primary&&reviewed.length===6&&this.buildMarketRow(reviewed))){
+  const renderedRow=primary&&reviewed.length===6&&this.buildMarketRow(clearVjosa?[...reviewed,clearVjosa]:reviewed);
+  if(!renderedRow){
    if(frontages)this.buildPetroFrontages(frontages);else this.buildSigns();
   }
+  this.ownsVjosa=!!(clearVjosa&&(renderedRow||this.buildMarketRow([clearVjosa])));
   const todi=todiSparFrontages(NEIGHBOURHOOD);
   this.ownsTodiSpar=this.buildMarketRow(todi,this.todiSigns)&&todi.some(b=>b.style==='spar');
   this.bigLondon=mountBigLondonFacade(NEIGHBOURHOOD.buildings,QUARTER.storefronts,this.blocked??undefined,this.materials,this.textures)??undefined;
@@ -67,6 +72,7 @@ export class TabakeveQuarterLayer {
   if(!bays.length)return false;
   const canvas=document.createElement('canvas');canvas.width=512;canvas.height=512;
   const ctx=canvas.getContext('2d');if(!ctx)return false;
+  const slot=Math.min(80,Math.floor(512/bays.length));
   const hex=(value:number)=>'#'+value.toString(16).padStart(6,'0');
   const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=4;
   const signMaterial=new T.MeshStandardMaterial({map:texture,roughness:.74});
@@ -86,16 +92,17 @@ export class TabakeveQuarterLayer {
    const box=(x:number,y:number,z:number,w:number,h:number,d:number,color:number)=>{
     parts.push(paint(new T.BoxGeometry(w,h,d).translate(x,y-bay.y,z),color));
    };
+   const vjosa=bay.sourceId===PETRO_VJOSA_ID;
    const top=base+height;
    const glazing=height-.38;
-   box(0,base+glazing/2,.025,width,glazing,.045,0x293939);
+   box(0,base+glazing/2,.025,width,glazing,.045,vjosa?0x1d201d:0x293939);
    for(let panel=0;panel<3;panel++){
     const x=(panel-1)*width/3;
-    box(x,base+glazing*.49,.059,width/3-.08,glazing*.87,.022,panel===1?0x425358:0x596b6a);
+    box(x,base+glazing*.49,.059,width/3-.08,glazing*.87,.022,vjosa?(panel===1?0x837b57:0x675f43):(panel===1?0x425358:0x596b6a));
     box(x,base+glazing*.32,.071,width/3-.12,.035,.019,0x929d93);
    }
    for(const x of [-width/2+.04,-width/6,width/6,width/2-.04])
-    box(x,base+glazing/2,.088,.08,glazing,.08,0xb5a894);
+    box(x,base+glazing/2,.088,.08,glazing,.08,vjosa?0x262725:0xb5a894);
    if(bay.style==='spar'){
     for(let step=0;step<4;step++){
      const ht=.105*(step+1);
@@ -130,6 +137,9 @@ export class TabakeveQuarterLayer {
       parts.push(paint(rail,0x595952));
      }
      if(down){
+      // Both matched entries use the same recessed landing surface, aligned
+      // with their own stair flight (Byrektore keeps the adjacent upper access clear).
+      if(vjosa||bay.name==='BYREKTORE')box(s.x,base-.035,.14,s.w,.07,.22,0x73716b);
       box(s.x,terminal-.035,.95,s.w,.07,.074,0xbcb2a2);
       for(const side of [-1,1])box(s.x+side*(s.w/2+.06),.14,.43,.065,.28,.79,0x817a6c);
      }else{
@@ -155,16 +165,20 @@ export class TabakeveQuarterLayer {
      for(const x of [-.13,.13])for(const z of [.69,.95])box(side*.57+x,.22,z,.03,.43,.03,0x44433d);
     }
    }
-   const y=i*80;
-   ctx.fillStyle=hex(bay.fascia);ctx.fillRect(0,y,512,80);
+   if(vjosa){
+    // Contrast makes the lower entry legible without raising it to the apron.
+    for(const side of [-1,1])box(side*(width*.5-.145),base+glazing*.50,.19,.29,glazing,.34,0x2e2b28);
+   }
+   const y=i*slot;
+   ctx.fillStyle=hex(bay.fascia);ctx.fillRect(0,y,512,slot);
    ctx.fillStyle=hex(bay.lettering);ctx.textAlign='center';ctx.textBaseline='middle';
-   ctx.font='bold 42px system-ui,sans-serif';ctx.fillText(bay.name,256,y+40,465);
+   ctx.font='bold 42px system-ui,sans-serif';ctx.fillText(bay.name,256,y+slot/2,465);
    const lowShared=bay.name==='BYREKTORE'||bay.name==='SWISS ECO CLEANING';
    const labelWidth=lowShared?width*.62:width-.09;
    const labelX=lowShared?width*.17:0;
    const labelY=top-(!bay.style&&base>.5?.43:.17);
    const geo=new T.PlaneGeometry(labelWidth,.30),uv=geo.getAttribute('uv');
-   for(let j=0;j<uv.count;j++)uv.setY(j,1-(y+78-76*uv.getY(j))/512);
+   for(let j=0;j<uv.count;j++)uv.setY(j,1-(y+slot-2-(slot-4)*uv.getY(j))/512);
    const board=new T.Mesh(geo,signMaterial);
    board.position.set(labelX,labelY-bay.y,.157);
    box(labelX,labelY,.10,labelWidth+.06,.35,.085,bay.fascia);

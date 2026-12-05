@@ -1,3 +1,4 @@
+export const PETRO_GAP_UPPER_ID:string;
 export const GORENJE_UPPER_ID:string;
 type Host={id:string|number;p:ReadonlyArray<ReadonlyArray<number>>;h:number;tags?:Record<string,string>;source?:string};
 type RaisedPart={

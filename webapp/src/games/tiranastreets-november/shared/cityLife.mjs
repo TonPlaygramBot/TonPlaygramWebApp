@@ -175,6 +175,7 @@ export function initCityLife(state, env, mission) {
     }
 }
 export function reportCrime(state, p, amount) {
+  if(state.mode==='royale-local-3d')return;
   const previous = wantedStars(p.wanted);
   p.wanted = bounded(p.wanted + amount, 0, 500);
   p.lastCrime = state.elapsed;
