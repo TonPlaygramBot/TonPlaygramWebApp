@@ -41,6 +41,7 @@ import { sendPushNotifications } from './services/pushNotificationService.js';
 import broadcastRoutes from './routes/broadcast.js';
 import storeRoutes from './routes/store.js';
 import {createGameplayBetaFinanceGate} from './utils/gameplayBetaFinancePolicy.js';
+import {gameplayBetaLocalOnlyRealtime,denyGameplayBetaRealtimeHttp} from './utils/gameplayBetaRealtimePolicy.js';
 import adsRoutes from './routes/ads.js';
 import influencerRoutes from './routes/influencer.js';
 import onlineRoutes from './routes/online.js';
@@ -228,12 +229,14 @@ const corsOptions = {
 };
 app.use(cors(corsOptions));
 const httpServer = http.createServer(app);
-const chessGateway = await createChessGateway({
+const betaRealtime = gameplayBetaLocalOnlyRealtime();
+const chessGateway = betaRealtime.localOnly ? null : await createChessGateway({
   accountApiUrl: `http://127.0.0.1:${PORT}`,
   allowOrigin: (origin) => !origin || isAllowedCorsOrigin(origin)
 });
-app.use('/colyseus', chessGateway.handleRequest);
+app.use('/colyseus', chessGateway?.handleRequest ?? denyGameplayBetaRealtimeHttp);
 const io = initSocket(httpServer, {
+  ...betaRealtime.socketOptions,
   cors: {
     origin: resolveCorsOrigin,
     methods: ['GET', 'POST']
@@ -245,7 +248,7 @@ const io = initSocket(httpServer, {
   pingTimeout: 60000
 });
 httpServer.on('upgrade', (req, socket, head) => {
-  if (chessGateway.handleUpgrade(req, socket, head)) return;
+  if (chessGateway?.handleUpgrade(req, socket, head)) return;
   if (!req.url?.startsWith('/socket.io/')) socket.destroy();
 });
 io.use((socket, next) => {
