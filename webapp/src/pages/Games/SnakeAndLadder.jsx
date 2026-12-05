@@ -3147,6 +3147,7 @@ export default function SnakeAndLadder() {
           pot={pot}
           snakes={snakes}
           ladders={ladders}
+          diceCells={diceCells}
           snakeOffsets={snakeOffsets}
           ladderOffsets={ladderOffsets}
           offsetPopup={offsetPopup}
