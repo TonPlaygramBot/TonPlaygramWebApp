@@ -35,14 +35,14 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
  const gameOver=!!(view?.royale?.playerEliminated||view?.royale?.result);
  const car=view?.state.players.local.carId;
  const interact=view?.actions.find(a=>a.id==='interact'&&a.visible&&a.enabled&&['vehicle','exit','loot'].includes(a.kind||''));
- return <main className="tsc" aria-label="Tirana 27 · Battle Royale 3D development preview">
+ return <main className="tsc" aria-label="Tirana 27 · Battle Royale VS AI">
   <div ref={root} className="tsc-world"/>
-  <header className="tsc-header"><strong>TIRANA 27 <small>BATTLE ROYALE · 3D PREVIEW</small></strong><button type="button" onClick={onExit}>Leave preview</button></header>
+  <header className="tsc-header"><strong>TIRANA 27 <small>BATTLE ROYALE · VS AI</small></strong><button type="button" onClick={onExit}>Leave match</button></header>
   {!view?.ready&&!error&&<div className="tsc-loading" role="status">{message}…</div>}
   {error&&<div className="tsc-error" role="alert">{error}</div>}
   {view?.ready&&!started&&<section className="tsc-overview">
    <h2>Pick a drop point</h2>
-   <p>Development-only 3D match against computer entrants. No matchmaking or rewards.</p>
+   <p>Solo match against computer opponents. No matchmaking or rewards.</p>
    <select style={{pointerEvents:'auto'}} aria-label="Drop point" value={pad} onChange={e=>setPad(Number(e.target.value))}>
     {view.state.cars.slice(0,4).map((c,i)=><option value={i} key={c.id}>Drop point {i+1}</option>)}
    </select><button type="button" style={{pointerEvents:'auto'}} onClick={drop}>Board plane</button>
