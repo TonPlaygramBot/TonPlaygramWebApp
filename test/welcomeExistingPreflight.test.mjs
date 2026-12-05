@@ -55,9 +55,10 @@ test('snapshot preflight counts unpaid, legacy, complete, invalid and partial co
     };
     const full=await run();
     assert.deepEqual(full, { campaign:WELCOME_BONUS_ID,asOf:new Date(now).toISOString(),scanComplete:true,
-      scanned:8,eligible:1,alreadyCredited:3,balanceReview:1,excluded:3,existingBaseTPG:5000,
-      capTPG:100000,remainingTPG:85000,budgetCheck:'covers_existing_only',
+      scanned:8,eligible:1,alreadyCredited:3,balanceReview:1,excluded:3,existingBaseTPG:5000,existingBaseTPGIncludingBalanceReview:10000,
+      capTPG:100000,remainingTPG:85000,budgetCheck:'balance_review_required',
       scope:'existing accounts only; excludes future signup or referral liability',activation:false });
+    assert.equal((await run({cap:22000})).budgetCheck,'balance_review_required');
     assert.equal((await run({cap:19000})).budgetCheck,'insufficient_for_existing');
     assert.equal((await run({cap:14000})).budgetCheck,'budget_overrun');
     const limited=await run({maxRows:1});
