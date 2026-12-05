@@ -257,7 +257,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           '--control-opacity': view?.settings.opacity || 0.85
         } as CSSProperties
       }
-      aria-label="Tirana Streets city campaign"
+      aria-label="Tirana 27 city campaign"
     >
       <div ref={root} className="tsc-world" />
       {view?.ready&&!view.paused&&!panel&&!failure&&view.arcadeCue&&
@@ -269,7 +269,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
         onContextMenu={(e) => e.preventDefault()}
       />
       <header className="tsc-header">
-        <strong>TIRANA STREETS<small>{storyPreview?'STORY PREVIEW':mission?.operation?'CITY OPERATION':'CITY CAMPAIGN'}</small></strong>
+        <strong>TIRANA 27<small>{storyPreview?'STORY PREVIEW':mission?.operation?'CITY OPERATION':'CITY CAMPAIGN'}</small></strong>
         <nav className="tsc-header-actions" aria-label="City controls">
           <button type="button" className="tsc-map-button" aria-label="Open city map" onClick={() => open('map')}><MapIcon size={16} aria-hidden="true"/><span>MAP</span></button>
           <button type="button" className="tsc-menu-button" onClick={() => open('journal')}><MenuIcon size={16} aria-hidden="true"/><span>MENU</span></button>
