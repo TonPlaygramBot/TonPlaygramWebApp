@@ -5,6 +5,7 @@ import Post from '../models/Post.js';
 import bot from '../bot.js';
 import socialAuthenticate from '../middleware/socialAuth.js';
 import socialMessages from './socialMessages.js';
+import { friendRequestParticipantFilter, resolveRequestParticipants } from './friendRequestParticipants.js';
 import { sendPushNotifications } from '../services/pushNotificationService.js';
 
 const router = Router();
@@ -208,7 +209,8 @@ router.post('/requests', async (req, res) => {
   const { telegramId } = req.body;
   if (!telegramId) return res.status(400).json({ error: 'telegramId required' });
   if (!requireMatchingTelegram(req, res, telegramId)) return;
-  const currentUser = await findSocialUser(telegramId, 'telegramId accountId');
+  // Use only the signed account selected by social middleware for the inbox.
+  const currentUser = req.socialUser;
   if (!currentUser) return res.json([]);
   const normalizedId = userIdentity(currentUser);
   const requests = await FriendRequest.find({
@@ -217,16 +219,13 @@ router.post('/requests', async (req, res) => {
   })
     .sort({ createdAt: -1 })
     .lean();
-  const participantIds = [
-    ...new Set(requests.flatMap((request) => [request.from, request.to]))
-  ];
-  const users = await User.find({ $or: [{ telegramId: { $in: participantIds } }, { accountId: { $in: participantIds.map(String) } }] })
+  const users = await User.find(friendRequestParticipantFilter(requests))
     .select('telegramId accountId firstName lastName nickname photo')
     .lean();
-  const userById = new Map(users.flatMap((user) => [user.telegramId != null ? [String(user.telegramId), user] : null, user.accountId ? [String(user.accountId), user] : null].filter(Boolean)));
+  const participantFor = resolveRequestParticipants(users);
   const response = requests.map((request) => {
-    const fromUser = userById.get(String(request.from));
-    const toUser = userById.get(String(request.to));
+    const fromUser = participantFor(request.from);
+    const toUser = participantFor(request.to);
     const displayName = (user) =>
       user?.nickname ||
       `${user?.firstName || ''} ${user?.lastName || ''}`.trim() ||
