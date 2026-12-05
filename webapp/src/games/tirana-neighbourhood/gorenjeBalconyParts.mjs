@@ -1,7 +1,8 @@
+import {GORENJE_UPPER_ID,PETRO_GAP_UPPER_ID} from '../tirana-tabakeve/petroGorenjeUpperParts.mjs';
 // Street-facing balcony rhythm observed in the public panorama. These are
 // authored visual dimensions. Keep this separate from terrain and collision.
 export function gorenjeBalconyParts(building, edge, rows) {
- if (String(building.id)!=='98227869699'||building.sourceBuildingId!=='1227869699'||
+ if (![GORENJE_UPPER_ID,PETRO_GAP_UPPER_ID].includes(String(building.id))||building.sourceBuildingId!=='1227869699'||
      edge.nz>-.9||edge.length<9||!rows.length) return [];
  const parts=[];
  const w=Math.min(3.05,edge.length*.24);

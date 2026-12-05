@@ -232,12 +232,14 @@ export class LivingVisuals {
   }
   update(state: State, target: Player | undefined) {
     if (this.disposed) return;
-    this.shop.position.set(state.shop.x, 0, state.shop.z);
-    this.shop.visible=!state.shops?.length;
+    // Local Royale intentionally has no dealer. Keep ordinary Career rendering
+    // without dereferencing the absent shop or leaking a stale label.
+    const shop = state.shop;
+    this.shop.visible = !!shop && !state.shops?.length;
+    if (shop) this.shop.position.set(shop.x, 0, shop.z);
     if (this.dealerLabel)
-      this.dealerLabel.visible =
-        !target ||
-        Math.hypot(target.x - state.shop.x, target.z - state.shop.z) < 110;
+      this.dealerLabel.visible = !!shop &&
+        (!target || Math.hypot(target.x - shop.x, target.z - shop.z) < 110);
     const attr = this.tracers.geometry.getAttribute(
       "position",
     ) as THREE.BufferAttribute;

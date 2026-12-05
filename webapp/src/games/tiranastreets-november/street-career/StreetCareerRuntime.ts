@@ -1,3 +1,6 @@
+import {RoyaleMatch3D} from '../battle-royale/royaleMatch3D.mjs';
+import {createRoyaleInsertion,sampleRoyaleInsertion,advanceRoyaleInsertion,releaseRoyaleInsertion,type RoyaleInsertion} from '../battle-royale/royaleInsertion.mjs';
+import {ROYALE_HUMANS} from '../battle-royale/royaleHumanRoster.mjs';
 import {assignCarriedSlot,carryEligible,canSelectCarriedItem} from '../shared/carriedLoadout.mjs';
 import {reserveCapacity} from '../shared/ammunition.mjs';
 import {arcadeActionCue} from './arcadeActionCue.mjs';
@@ -63,11 +66,16 @@ export type StreetView = {
   objective: ReturnType<StreetSimulation['objective']>;
   settings: StreetSettings;
   metrics: StreetRenderer['metrics'];
+  insertion?: {progress:number;canJump:boolean};
+  royale?: {remaining:number;result:string|null;winnerId:string|null;playerEliminated:boolean;elapsed:number};
   arcadeCue?: { kind: string; id: number };
 };
 /** Local-only career. The shared engine still owns cars, city AI and settlement;
  * its optional player adapter supplies this mode's full-body 3D rules. */
 export class StreetCareerRuntime {
+  private royaleMatch?:RoyaleMatch3D;
+  private royaleAnchor?:Point;
+  private royaleInsertion?:RoyaleInsertion;
   private renderPacer = new FramePacer();
   private pausedRenderBudget = new PausedRenderBudget();
   private renderDelta = 0;
@@ -77,7 +85,7 @@ export class StreetCareerRuntime {
   readonly input: StreetInput;
   readonly audio = new CityAudio();
   readonly radio: VehicleRadio;
-  state = createState([{ id: 'local', name: 'You' }], FREE_ROAM.id, 'solo');
+  state: State;
   simulation: StreetSimulation;
   settings: StreetSettings;
   profile: StreetProfile;
@@ -167,11 +175,14 @@ export class StreetCareerRuntime {
     private publish: (view: StreetView) => void,
     private storage?: StoragePort,
     private openPanel: (panel: 'journal' | 'arsenal' | 'economy') => void = () => {},
-    private storyPreview = false
+    private storyPreview = false,
+    private royalePreview = false
   ) {
-    this.radio = new VehicleRadio(storage);
+    this.state=createState([{id:'local',name:'You'}],FREE_ROAM.id,royalePreview?'royale-local-3d':'solo');
+    if(royalePreview){ this.state.players.local.inventory={}; this.state.players.local.weapon=''; }
+    this.radio = new VehicleRadio(royalePreview?undefined:storage);
     this.simulation = this.createSimulation();
-    this.profile = campaign.load(storage);
+    this.profile = royalePreview?campaign.fresh():campaign.load(storage);
     this.settings = loadSettings(storage);
     this.audio.volume = this.settings.volume;
     this.audio.enabled = this.settings.volume > 0;
@@ -193,11 +204,13 @@ export class StreetCareerRuntime {
       (dx, dy) => this.renderer.orbit(dx, dy)
     );
     this.input.setEnabled(false);
-    campaign.apply(this.state.players.local, this.profile.loadout);
-    ensureStarterWeapons(this.state.players.local);
+    if(!royalePreview){
+      campaign.apply(this.state.players.local, this.profile.loadout);
+      ensureStarterWeapons(this.state.players.local);
+    }
     let savedCareer=true;
     try{savedCareer=!!storage?.getItem(STREET_SAVE_KEY);}catch{/* preserve uncertain saves */}
-    const freshKit=!savedCareer&&!this.storyPreview&&!this.profile.active&&!this.profile.explore&&!this.profile.completed.length;
+    const freshKit=!royalePreview&&!savedCareer&&!this.storyPreview&&!this.profile.active&&!this.profile.explore&&!this.profile.completed.length;
     if(freshKit)applyStartingLoadout(this.state.players.local,selectedStartingLoadout()||DEFAULT_LOADOUT,true);
     this.profile.loadout=campaign.saveExplore(this.profile,this.state.players.local).loadout;
     this.simulation.body.combat = this.state.players.local.weapon?'ready':'unarmed';
@@ -222,13 +235,13 @@ export class StreetCareerRuntime {
     this.raf = requestAnimationFrame(this.loop);
   }
   async load(progress: (message: string) => void) {
-    if (!this.storyPreview) void loadWeaponStoreAccount().then(a=>{
+    if (!this.storyPreview&&!this.royalePreview) void loadWeaponStoreAccount().then(a=>{
       const chosen=selectedStartingLoadout();
       // The account API includes the legacy free AK for everyone. Do not turn
       // a new three-gun kit into four; an AK already carried in a save survives.
       this.grantWeapons(a.ownedWeaponIds.filter(id=>id!==STARTER_WEAPON||!chosen||chosen.includes(id)||!!this.state.players.local.inventory[id]));
     }).catch(()=>{});
-    await Promise.all([this.renderer.load(progress),this.renderer.bodyRig.prepare(this.state.players.local.weapon)]);
+    await Promise.all([this.renderer.load(progress), ...(!this.royalePreview?[this.renderer.bodyRig.prepare(this.state.players.local.weapon)]:[])]);
     if (this.disposed || this.graphicsError) return;
     if (this.renderer.bodyRig.errors.length)
       throw Error('Your weapon could not load. Reload to retry.');
@@ -271,13 +284,13 @@ export class StreetCareerRuntime {
   private persist() {
     // An attempt that has not loaded the playable renderer must not replace
     // a checkpoint. WebGL loss explicitly flushes via pause() before clearing ready.
-    if (!this.ready) return;
+    if (!this.ready||this.royalePreview) return;
     this.snapshot();
     this.storageOK = campaign.save(this.storage, this.profile);
   }
   /** Construction and full world resets share the preview activity gate. */
   private createSimulation() {
-    return new StreetSimulation(this.state,undefined,{civicWalk:!this.storyPreview});
+    return new StreetSimulation(this.state,undefined,{civicWalk:!this.storyPreview&&!this.royalePreview});
   }
   private newRun(id: string, difficulty: string, restore = false) {
     this.arcadeCue=undefined;
@@ -356,8 +369,25 @@ export class StreetCareerRuntime {
     this.persist();
     this.resume();
   }
+  beginRoyaleInsertion(anchor:Point){
+    if(!this.royalePreview||!this.ready||this.disposed||this.royaleMatch||this.royaleInsertion||this.royaleAnchor)return false;
+    const route=createRoyaleInsertion(anchor,this.simulation.world);if(!route)return false;
+    this.royaleInsertion=route;
+    Object.assign(this.simulation.player,{x:route.target.x,z:route.target.z});
+    this.simulation.body.y=route.target.y;
+    this.renderer.royaleInsertion=sampleRoyaleInsertion(route);
+    this.emit();return true;
+  }
+  jumpRoyaleInsertion(){
+    const route=this.royaleInsertion;
+    if(!route||!this.ready||this.disposed||document.hidden||this.graphicsError)return false;
+    if(!releaseRoyaleInsertion(route,this.simulation))return false;
+    this.royaleAnchor={x:route.target.x,z:route.target.z};
+    this.royaleInsertion=undefined;this.renderer.royaleInsertion=undefined;
+    this.resume();return true;
+  }
   resume() {
-    if (!this.ready || this.disposed || this.graphicsError || document.hidden || this.state.phase === 'finished') return;
+    if (this.royaleInsertion || !this.ready || this.disposed || this.graphicsError || document.hidden || this.state.phase === 'finished'||this.royaleMatch?.snapshot().result) return;
     this.paused = false;
     this.input.setEnabled(true);
     this.simulation.resume();
@@ -511,6 +541,13 @@ export class StreetCareerRuntime {
   private stepSimulation(dt: number) {
     const p = this.state.players.local;
     this.simulation.step(dt);
+    if(this.royalePreview){
+      if(!this.royaleMatch&&this.royaleAnchor&&this.simulation.body.grounded&&!this.simulation.access.parachute.open){
+        this.royaleMatch=new RoyaleMatch3D(this.simulation,this.royaleAnchor,{avatars:ROYALE_HUMANS.map(a=>a.id)});
+      }
+      this.royaleMatch?.step(dt);
+      if(this.royaleMatch?.snapshot().result){this.pause();return;}
+    }
     const car = p.carId
       ? this.state.cars.find((c) => c.id === p.carId)
       : undefined;
@@ -572,7 +609,7 @@ export class StreetCareerRuntime {
       this.accumulator = budget.remainder;
       for (let step = 0; step < budget.steps && !this.paused; step++)
         this.stepSimulation(budget.step);
-      if (this.state.phase === 'finished') {
+      if (this.state.phase === 'finished'&&!this.royalePreview) {
         const complete = campaign.resolve(this.profile, this.state, 'local');
         if (complete) {
           this.profile = complete;
@@ -596,10 +633,15 @@ export class StreetCareerRuntime {
         this.routeAt = now;
       }
     }
+    if(this.royaleInsertion&&this.ready&&!document.hidden&&!this.graphicsError){
+      const shot=advanceRoyaleInsertion(this.royaleInsertion,dt);
+      this.renderer.royaleInsertion=shot;
+      if(shot.autoJump)this.jumpRoyaleInsertion();
+    }
     this.renderDelta = Math.min(.15, this.renderDelta + dt);
     if (this.ready && !document.hidden && !this.graphicsError) {
       const canvas = this.renderer.renderer.domElement;
-      const fps = this.paused
+      const fps = this.paused&&!this.royaleInsertion
         ? this.pausedRenderBudget.rate(now, canvas.width, canvas.height)
         : this.settings.targetFps;
       if (this.renderPacer.shouldRender(now, fps)) {
@@ -629,6 +671,8 @@ export class StreetCareerRuntime {
       state: this.state,
       paused: this.paused,
       ready: this.ready,
+      insertion:this.royaleInsertion?sampleRoyaleInsertion(this.royaleInsertion):undefined,
+      royale:this.royaleMatch?.snapshot(),
       graphicsError: this.graphicsError,
       route: this.simulation.lanaSki?.current?this.simulation.lanaSki.returnRoute():this.route,
       destination: this.destination,

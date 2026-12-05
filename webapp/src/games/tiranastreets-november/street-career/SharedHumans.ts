@@ -5,6 +5,7 @@ import type {GLTF} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {clone} from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {LivingVisuals} from '../livingVisuals';
 import type {NPC, Point} from '../shared/engine.mjs';
+import {ROYALE_HUMANS} from '../battle-royale/royaleHumanRoster.mjs';
 import {nearbyHumans, actorRole, stableActorHash, type HumanAsset} from './humanRoster.mjs';
 
 import {chooseSharedHuman, type SharedAsset} from './sharedCastCore.mjs';
@@ -139,7 +140,8 @@ export class SharedHumans {
     for(const [id] of this.actors)if(!keep.has(id))this.remove(id);
     for(const n of selected){
       const role=actorRole(n.kind);
-      let asset=n.kind==='civilian'||n.kind==='dealer'||n.kind==='gang'
+      const royale=n.kind==='royale-opponent';
+      let asset=royale?(ROYALE_HUMANS.find(a=>a.id===n.avatarId)??ROYALE_HUMANS[stableActorHash(n.id)%ROYALE_HUMANS.length]):n.kind==='civilian'||n.kind==='dealer'||n.kind==='gang'
         ? this.cast.find(a=>a.id===`tirana-citizen-${stableActorHash(n.id)%8}`)||chooseSharedHuman(n,available)
         : chooseSharedHuman(n,available);
       this.request(asset);
@@ -147,9 +149,10 @@ export class SharedHumans {
       // Keep a loaded actor during a slow request, but allow the requested
       // original to replace a temporary fallback as soon as it is available.
       if(!this.sources.has(asset.url)){
-        const fallback=shown&&shown.role===role?this.cast.find(a=>a.id===shown.asset):undefined;
+        const pool=royale?ROYALE_HUMANS:this.cast;
+        const fallback=shown&&shown.role===role?pool.find(a=>a.id===shown.asset):undefined;
         if(fallback)asset=fallback;
-        else if(this.failed.has(asset.url))asset=this.cast.find(a=>a.url.startsWith('/')&&a.roles.includes(role)&&this.sources.has(a.url))||asset;
+        else if(this.failed.has(asset.url))asset=pool.find(a=>a.url.startsWith('/')&&a.roles.includes(role)&&this.sources.has(a.url))||asset;
       }
       const source=this.sources.get(asset.url);if(!source)continue;
       let a=this.actors.get(n.id);if(a&&(a.asset!==asset.id||a.role!==actorRole(n.kind))){this.remove(n.id);a=undefined;}
