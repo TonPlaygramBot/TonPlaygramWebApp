@@ -21,6 +21,7 @@ export class TabakeveQuarterLayer {
  readonly group=new T.Group();
  readonly bridge=new T.Group();
  readonly ownsTodiSpar:boolean;
+ get ownsBigLondon(){return this.bigLondon!==undefined;}
  private masonry?: ReturnType<typeof mountTabakeveMasonry>;
  private batches=new Map<string,T.InstancedMesh>();
  private bigLondon?:T.Group;
