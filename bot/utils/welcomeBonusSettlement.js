@@ -29,6 +29,19 @@ const completedBetween = (event,start,now) => {
   return time >= start && time < DEADLINE && time <= now;
 };
 
+/** Canonical server proof must be linked to this account and its first provisioning.
+ * Incomplete event rows go to review, never through the existing-user fallback. */
+export function isCanonicalWelcomeSignup(user, event) {
+  if (!user || !event || user._id?._bsontype !== 'ObjectId' ||
+      event._id !== verifiedWelcomeSignupKey(user._id)) return false;
+  const createdAt = timestamp(user.createdAt), completedAt = timestamp(event.completedAt);
+  if (!Number.isFinite(createdAt) || !Number.isFinite(completedAt) || completedAt < createdAt) return false;
+  if (event.inviterId != null && event.inviterId?._bsontype !== 'ObjectId') return false;
+  if (event.provider === 'telegram') return Number.isSafeInteger(user.telegramId) && user.telegramId > 0;
+  if (event.provider === 'google') return typeof user.googleId === 'string' && Boolean(user.googleId.trim());
+  return false;
+}
+
 export function classifyBaseEligibility(user, event, startsAt, now) {
   if (!validWindow(startsAt,now) || !completeWelcomeAccount(user) || timestamp(user.createdAt) > now) return null;
   if (completedBetween(event,startsAt,now)) return 'verified_signup';
@@ -76,6 +89,9 @@ export function createWelcomeBonusSettlement({client,db,startsAt,cap,clock=Date.
         if(!validWindow(startsAt,now)) return {base:'not_eligible',friend:'not_eligible'};
         const user=await users.findOne({_id:userId},{session,projection:accountFields});
         const event=await signups.findOne({_id:key(userId,'signup')},{session});
+        if (event && !isCanonicalWelcomeSignup(user,event)) {
+          return {base:'proof_review_required',friend:'not_eligible'};
+        }
         const reason=classifyBaseEligibility(user,event,startsAt,now);
         if(!reason) return {base:'not_eligible',friend:'not_eligible'};
         const base=await credit(user,'base',reason,now,session);
