@@ -137,6 +137,9 @@ export class TabakeveQuarterLayer {
       parts.push(paint(rail,0x595952));
      }
      if(down){
+      // Both matched entries use the same recessed landing surface, aligned
+      // with their own stair flight (Byrektore keeps the adjacent upper access clear).
+      if(vjosa||bay.name==='BYREKTORE')box(s.x,base-.035,.14,s.w,.07,.22,0x73716b);
       box(s.x,terminal-.035,.95,s.w,.07,.074,0xbcb2a2);
       for(const side of [-1,1])box(s.x+side*(s.w/2+.06),.14,.43,.065,.28,.79,0x817a6c);
      }else{
@@ -165,7 +168,6 @@ export class TabakeveQuarterLayer {
    if(vjosa){
     // Contrast makes the lower entry legible without raising it to the apron.
     for(const side of [-1,1])box(side*(width*.5-.145),base+glazing*.50,.19,.29,glazing,.34,0x2e2b28);
-    box(0,base+.035,.14,width*.70,.07,.22,0x73716b);
    }
    const y=i*slot;
    ctx.fillStyle=hex(bay.fascia);ctx.fillRect(0,y,512,slot);
