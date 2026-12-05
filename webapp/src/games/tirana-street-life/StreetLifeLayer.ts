@@ -2,6 +2,7 @@ import {reviewedMyslymModels} from './reviewedMyslymFronts.mjs';
 import {ARTERIAL_FRONTAGES} from './arterialFrontageData.mjs';
 import {arterialFrontageModel} from './arterialFrontageModel.mjs';
 import {regionalMarketFrontage} from '../tirana-neighbourhood/marketFrontages.mjs';
+import {artistiTerraceModel,isArtistiTerraceSite} from './artistiTerrace.mjs';
 import {mottaGardenModels} from './mottaGarden.mjs';
 import {OutdoorCafeLayer} from './OutdoorCafeLayer';
 import {cafeTerraceSites,reviewedCafeAwning,sourceTerrace} from './outdoorCafeCore.mjs';
@@ -62,9 +63,16 @@ export class StreetLifeLayer {
   if(!labelsOnly&&!tradesOnly&&data===STREET_LIFE){
    const clearCafe=(point:Point,pad:number)=>pointInUrbanBounds(point,pad)&&clearStreetPoint(point,pad);
    const avoidCafe=(x:number,z:number,pad:number)=>data.stops.some(site=>Math.hypot(x-site.x,z-site.z)<pad+1.3)||MAPPED_TREES.some(tree=>Math.hypot(x-tree.x,z-tree.z)<pad+.45);
-   const terraces=cafeTerraceSites(stores.filter(s=>pointInUrbanBounds(s,4)&&(!blocked||!blocked(s.x,s.z,Math.max(4,s.width)))),{
+   const candidates=stores.filter(s=>pointInUrbanBounds(s,4)&&(!blocked||!blocked(s.x,s.z,Math.max(4,s.width))));
+   const artisti=candidates.find(isArtistiTerraceSite);
+   const generic=(useArtisti:boolean)=>cafeTerraceSites(useArtisti?candidates.filter(s=>s!==artisti):candidates,{
     clear:clearCafe,blocked:blocked??undefined,avoid:avoidCafe
    });
+   let terraces=generic(Boolean(artisti));
+   const authored=artistiTerraceModel(WORLD,artisti,{clear:clearCafe,blocked:blocked??undefined,
+    avoid:(x,z,pad)=>avoidCafe(x,z,pad)||terraces.some(t=>Math.hypot(x-t.x,z-t.z)<pad+t.radius)});
+   if(authored)models.push(authored);
+   else if(artisti)terraces=generic(false);
    models.push(...mottaGardenModels(WORLD,{clear:clearCafe,blocked:blocked??undefined,
     avoid:(x,z,pad)=>avoidCafe(x,z,pad)||terraces.some(t=>Math.hypot(x-t.x,z-t.z)<pad+t.radius)}));
    this.outdoorCafes=new OutdoorCafeLayer(terraces);
