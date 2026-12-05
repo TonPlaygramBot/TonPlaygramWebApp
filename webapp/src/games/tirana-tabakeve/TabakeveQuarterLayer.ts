@@ -1,3 +1,4 @@
+import {lejLajFrontage} from './lejLajFrontage.mjs';
 import {mountPikLotiFacade} from './pikLotiFacade';
 import {PIK_LOTI_ID} from './pikLotiVolume.mjs';
 import {mountLamceFrontage} from './lamceFrontage';
@@ -24,6 +25,7 @@ export class TabakeveQuarterLayer {
  readonly group=new T.Group();
  readonly bridge=new T.Group();
  readonly ownsTodiSpar:boolean;
+ readonly ownsLejLaj:boolean;
  readonly ownsVjosa:boolean;
  get ownsLamce(){return this.lamce!==undefined;}
  get ownsBigLondon(){return this.bigLondon!==undefined;}
@@ -61,6 +63,8 @@ export class TabakeveQuarterLayer {
   this.ownsVjosa=!!(clearVjosa&&(renderedRow||this.buildMarketRow([clearVjosa])));
   const todi=todiSparFrontages(NEIGHBOURHOOD);
   this.ownsTodiSpar=this.buildMarketRow(todi,this.todiSigns)&&todi.some(b=>b.style==='spar');
+  const lej=lejLajFrontage(NEIGHBOURHOOD,this.blocked??undefined);
+  this.ownsLejLaj=!!lej&&this.buildMarketRow([lej]);
   this.bigLondon=mountBigLondonFacade(NEIGHBOURHOOD.buildings,QUARTER.storefronts,this.blocked??undefined,this.materials,this.textures)??undefined;
   this.lamce=mountLamceFrontage(NEIGHBOURHOOD.buildings,QUARTER.storefronts,this.blocked??undefined,this.materials,this.textures)??undefined;
   if(this.lamce)this.signs.add(this.lamce);
@@ -98,16 +102,22 @@ export class TabakeveQuarterLayer {
     parts.push(paint(new T.BoxGeometry(w,h,d).translate(x,y-bay.y,z),color));
    };
    const vjosa=bay.sourceId===PETRO_VJOSA_ID;
+   const lej=bay.style==='lej';
    const top=base+height;
    const glazing=height-.38;
-   box(0,base+glazing/2,.025,width,glazing,.045,vjosa?0x1d201d:0x293939);
+   box(0,base+glazing/2,.025,width,glazing,.045,lej?0x202522:vjosa?0x1d201d:0x293939);
    for(let panel=0;panel<3;panel++){
     const x=(panel-1)*width/3;
-    box(x,base+glazing*.49,.059,width/3-.08,glazing*.87,.022,vjosa?(panel===1?0x837b57:0x675f43):(panel===1?0x425358:0x596b6a));
-    box(x,base+glazing*.32,.071,width/3-.12,.035,.019,0x929d93);
+    box(x,base+glazing*.49,.059,width/3-.08,glazing*.87,.022,lej?(panel===1?0x46514a:0x39433e):vjosa?(panel===1?0x837b57:0x675f43):(panel===1?0x425358:0x596b6a));
+    box(x,base+glazing*(lej ? .51 : .32),lej ? .128 : .071,width/3-.12,lej ? .065 : .035,.019,lej?0x353735:0x929d93);
    }
    for(const x of [-width/2+.04,-width/6,width/6,width/2-.04])
-    box(x,base+glazing/2,.088,.08,glazing,.08,vjosa?0x262725:0xb5a894);
+    box(x,base+glazing/2,.088,.08,glazing,.08,lej?0x252623:vjosa?0x262725:0xb5a894);
+   if(lej){
+    box(0,base+.08,.117,width,.16,.14,0x292b28);
+    box(0,top+.035,.12,width+.04,.09,.26,0x222422);
+    for(const x of [-width/3,0,width/3])box(x,top-.43,.11,.58,.025,.038,0x9a8961);
+   }
    if(bay.style==='spar'){
     for(let step=0;step<4;step++){
      const ht=.105*(step+1);
@@ -179,8 +189,8 @@ export class TabakeveQuarterLayer {
    ctx.fillStyle=hex(bay.lettering);ctx.textAlign='center';ctx.textBaseline='middle';
    ctx.font='bold 42px system-ui,sans-serif';ctx.fillText(bay.name,256,y+slot/2,465);
    const lowShared=bay.name==='BYREKTORE'||bay.name==='SWISS ECO CLEANING';
-   const labelWidth=lowShared?width*.62:width-.09;
-   const labelX=lowShared?width*.17:0;
+   const labelWidth=lej?width*.57:lowShared?width*.62:width-.09;
+   const labelX=lej?-width*.14:lowShared?width*.17:0;
    const labelY=top-(!bay.style&&base>.5?.43:.17);
    const geo=new T.PlaneGeometry(labelWidth,.30),uv=geo.getAttribute('uv');
    for(let j=0;j<uv.count;j++)uv.setY(j,1-(y+slot-2-(slot-4)*uv.getY(j))/512);
@@ -340,7 +350,7 @@ export class TabakeveQuarterLayer {
   if(this.pikLoti)this.pikLoti.visible=Math.hypot(viewer.x-this.pikLoti.position.x,viewer.z-this.pikLoti.position.z)<(battery?110:190);
   this.todiSigns.visible=Math.hypot(viewer.x-1197,viewer.z-211)<(battery?140:320);
   const nearby=this.near(viewer,battery?90:170,battery?14:36),parts=[];
-  for(const b of nearby){if((this.pikLoti&&b.id===PIK_LOTI_ID)||TREATMENT_IDS.has(b.id)||(this.bigLondon&&b.id===BIG_LONDON_BUILDING)||(this.lamce&&b.id==='443994764'))continue;if(!this.cache.has(b.id))this.cache.set(b.id,quarterFacadeParts(b));parts.push(...this.cache.get(b.id)!);}
+  for(const b of nearby){if((this.pikLoti&&b.id===PIK_LOTI_ID)||TREATMENT_IDS.has(b.id)||(this.bigLondon&&b.id===BIG_LONDON_BUILDING)||(this.lamce&&b.id==='443994764'))continue;if(!this.cache.has(b.id))this.cache.set(b.id,quarterFacadeParts(b,this.ownsLejLaj));parts.push(...this.cache.get(b.id)!);}
   for(const b of PETRO_TODI)if(Math.hypot(viewer.x-b.x,viewer.z-b.z)<(battery?100:180))parts.push(...b.parts.filter(p=>!this.blocked?.(p.x,p.z,Math.max(2,p.w/2))));
   parts.sort((a,b)=>Math.hypot(a.x-viewer.x,a.z-viewer.z)-Math.hypot(b.x-viewer.x,b.z-viewer.z));
   this.batches.forEach(mesh=>mesh.count=0);

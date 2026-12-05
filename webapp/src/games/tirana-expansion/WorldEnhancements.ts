@@ -1,3 +1,4 @@
+import {LEJ_LAJ_ID} from '../tirana-tabakeve/lejLajFrontage.mjs';
 import {LAMCE_ID} from '../tirana-tabakeve/lamceFrontage';
 import {MappedPerimeterWalls} from '../tirana-environment/MappedPerimeterWalls';
 import {BoulevardPlanterLayer} from '../tirana-environment/BoulevardPlanterLayer';
@@ -90,7 +91,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.tabakeve=new TabakeveQuarterLayer(options);
     this.cullFarTrees=!!options.cullFarTrees;
     this.buildingBrands=new BuildingBrandLayer(options);
-    this.tradeDetails=new StreetLifeLayer({storefronts:NEIGHBOURHOOD.storefronts.map(withVerifiedNeighbourhoodStorefront).filter(s=>!this.tabakeve.ownsLamce||s.id!==LAMCE_ID).filter(s=>['hairdresser','bakery','cafe','fast_food'].includes(s.shop||s.kind)||/barber|berber|hair/i.test(s.name)),stops:[],fuel:[],advertising:[]} as any,options,false,true);
+    this.tradeDetails=new StreetLifeLayer({storefronts:NEIGHBOURHOOD.storefronts.map(withVerifiedNeighbourhoodStorefront).filter(s=>(!this.tabakeve.ownsLamce||s.id!==LAMCE_ID)&&(!this.tabakeve.ownsLejLaj||s.id!==LEJ_LAJ_ID)).filter(s=>['hairdresser','bakery','cafe','fast_food'].includes(s.shop||s.kind)||/barber|berber|hair/i.test(s.name)),stops:[],fuel:[],advertising:[]} as any,options,false,true);
     this.fuelBrands=new StreetLifeLayer({storefronts:LOCAL_FUEL,stops:[],fuel:[],advertising:[]} as any,options);
     this.attractions=new ParkAttractions(WORLD,options);
     this.urbanLife=new UrbanLifeLayer(options);
@@ -109,7 +110,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.streetKioskPilot=new StreetKioskPilotLayer(groundWorld,NEIGHBOURHOOD.places,raceRibbon);
     this.myslymKiosk=new StreetKioskPilotLayer(groundWorld,NEIGHBOURHOOD.places,raceRibbon,'myslym-shyri');
     this.group.add(this.cityCompletion.group,this.facadeCompletion.group,this.publicWaterPoints.group,this.streetKioskPilot.group,this.myslymKiosk.group);
-    this.neighbourhood=new NeighbourhoodLayer({...options,todiSparOwned:this.tabakeve.ownsTodiSpar,bigLondonOwned:this.tabakeve.ownsBigLondon,lamceOwned:this.tabakeve.ownsLamce,vjosaOwned:this.tabakeve.ownsVjosa});
+    this.neighbourhood=new NeighbourhoodLayer({...options,todiSparOwned:this.tabakeve.ownsTodiSpar,lejLajOwned:this.tabakeve.ownsLejLaj,bigLondonOwned:this.tabakeve.ownsBigLondon,lamceOwned:this.tabakeve.ownsLamce,vjosaOwned:this.tabakeve.ownsVjosa});
     this.streetLife=new StreetLifeLayer(undefined,options);
     const matureTrees=options.supplementalTrees?.length ? [...CANOPY_TREES, ...options.supplementalTrees] : CANOPY_TREES;
     this.kavajaRacks=new KavajaRackLayer(groundWorld,matureTrees,options);
