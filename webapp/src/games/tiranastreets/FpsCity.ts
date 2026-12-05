@@ -13,6 +13,7 @@ import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {assignBuildingSurfaceGroups} from '../tirana-environment/buildingSurfaceGroups.mjs';
 import {facadeTextureUV,facadeTextureVariant,type FacadeTextureVariant} from '../tirana-environment/buildingSurfaceUV.mjs';
 import {UrbanRoadCells} from '../tirana-neighbourhood/UrbanRoadCells';
+import {allowsFacadeAirConditioner} from '../tirana-city-source/shopfrontClimate.mjs';
 import {AgedHousingLayer} from '../tirana-city-source/AgedHousingLayer';
 import {AGED_HOUSING_IDS} from '../tirana-city-source/housingRegistry.mjs';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
@@ -255,7 +256,8 @@ export class FpsCity {
               this.instance(x + nx * .55, y - .94, z + nz * .55, w + .6, .13, 1, trim, yaw);
               this.instance(x + nx, y - .45, z + nz, w + .6, .045, .045, dark, yaw);
               for (let k = -2; k <= 2; k++) this.instance(x + nx + ux * k * .3, y - .65, z + nz + uz * k * .3, .04, .52, .04, dark, yaw);
-              this.instance(x + ux * 1.1 + nx * .35, y - .4, z + uz * 1.1 + nz * .35, .62, .48, .5, shutters, yaw);
+              if(allowsFacadeAirConditioner(b,y-.64,height>8&&length>9?3.2:0))
+                this.instance(x + ux * 1.1 + nx * .35, y - .4, z + uz * 1.1 + nz * .35, .62, .48, .5, shutters, yaw);
             }
           }
         }
