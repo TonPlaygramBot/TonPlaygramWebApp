@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowDownUp, ArrowLeft, ArrowRight, Check, ChevronDown, Gamepad2, Grid2X2, Loader2, Minus, Plus, RefreshCw, Search, ShoppingBag, SlidersHorizontal, Sparkles, Wallet, X, Box } from 'lucide-react';
-import StoreArtwork from './StoreArtwork';
+import StoreArtwork from './StoreArtworkView';
 import { filterItems, itemDescription, itemInfo, money, totalPrice, uniqueCart, type StoreItem } from './storeModel';
 import { itemPalette, sourceImages } from './storeArtwork';
 import type { StoreGame } from './storeCatalog';

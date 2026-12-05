@@ -7,7 +7,7 @@ import {NEIGHBOURHOOD} from '../../tirana-neighbourhood/data.mjs';
 import type {State,Point} from '../shared/engine.mjs';
 import {fitView, constrainView, panView, zoomView, screenPoint, inBounds, readFavorites, writeFavorites, MAX_FAVORITES} from './mapCore.mjs';
 import './map.css';
-import {NavigationGuidance} from './NavigationGuidance';
+import {NavigationGuidance} from './NavigationGuidanceView';
 import {cityEconomySites} from '../street-career/cityEconomyCatalog.mjs';
 import {nearbyServices,formatRouteDistance} from './navigationGuidance.mjs';
 import {SatelliteLayer, SatelliteCredit} from './SatelliteLayer';

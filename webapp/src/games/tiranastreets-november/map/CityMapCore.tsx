@@ -11,7 +11,7 @@ import {fitView, constrainView, panView, zoomView, screenPoint, inBounds, readFa
 import './map.css';
 import {TABAKEVE_MAP_PLACE} from './tabakeveNavigation.mjs';
 import {createMapGeometryIndex,featureBounds,mapCellWindow} from './viewportGeometry.mjs';
-import {NavigationGuidance} from './NavigationGuidance';
+import {NavigationGuidance} from './NavigationGuidanceView';
 import {cityEconomySites} from '../street-career/cityEconomyCatalog.mjs';
 import {nearbyServices,formatRouteDistance} from './navigationGuidance.mjs';
 import {SatelliteLayer, SatelliteCredit} from './SatelliteLayer';
