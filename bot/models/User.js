@@ -89,6 +89,7 @@ const userSchema = new mongoose.Schema({
   balance: { type: Number, default: 0 },
 
   nickname: { type: String, default: '' },
+  messengerDirectoryHandle: { type: String, select: false },
 
   firstName: { type: String, default: '' },
 
@@ -160,6 +161,7 @@ const userSchema = new mongoose.Schema({
 
 // Index commonly queried fields
 userSchema.index({ nickname: 1 });
+userSchema.index({ messengerDirectoryHandle: 1 }, { unique: true, sparse: true });
 // Enforce uniqueness of telegramId only when the field exists
 userSchema.index({ telegramId: 1 }, { unique: true, sparse: true });
 // Enforce uniqueness of googleId only when the field exists
