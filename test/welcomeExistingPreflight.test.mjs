@@ -43,7 +43,7 @@ test('snapshot preflight counts unpaid, legacy, complete, invalid and partial co
     ]);
     await db.collection('welcome_bonus_verified_signups').insertOne({_id:verifiedWelcomeSignupKey(id(8)),completedAt:new Date(startsAt+6000)});
     await db.collection('welcome_bonus_receipts_v2').insertMany([
-      {_id:`${WELCOME_BONUS_ID}:base:${id(2)}`},{_id:`${WELCOME_BONUS_ID}:budget:pool`,spent:15000}
+      {_id:`${WELCOME_BONUS_ID}:base:${id(2)}`,kind:'base',recipient:id(2),amount:5000,creditedAt:new Date(startsAt+1)},{_id:`${WELCOME_BONUS_ID}:budget:pool`,spent:15000}
     ]);
     await db.collection('welcome_campaign_ledger').insertOne({_id:`${WELCOME_BONUS_ID}:${id(3)}`,signup:5000});
     const observed = [];
@@ -56,7 +56,7 @@ test('snapshot preflight counts unpaid, legacy, complete, invalid and partial co
     };
     const full=await run();
     assert.deepEqual(full, { campaign:WELCOME_BONUS_ID,asOf:new Date(now).toISOString(),cohortCreatedBefore:new Date(startsAt).toISOString(),scanLimit:10,scanComplete:true,
-      scanned:8,eligible:1,alreadyCredited:3,balanceReview:1,excluded:3,existingBaseTPG:5000,existingBaseTPGIncludingBalanceReview:10000,
+      scanned:8,eligible:1,alreadyCredited:3,balanceReview:1,receiptReview:0,excluded:3,existingBaseTPG:5000,existingBaseTPGIncludingBalanceReview:10000,
       capTPG:100000,remainingTPG:85000,budgetCheck:'balance_review_required',
       scope:'existing accounts only; excludes future signup or referral liability',activation:false });
     assert.equal((await run({cap:22000})).budgetCheck,'balance_review_required');
@@ -85,6 +85,41 @@ test('snapshot preflight counts unpaid, legacy, complete, invalid and partial co
     assert.ok(!JSON.stringify(full).includes('fixture-user'));
     assert.ok(observed.includes('find'));
     assert.ok(observed.every(command=>['find','endSessions'].includes(command)),JSON.stringify(observed));
+
+    const receiptId = `${WELCOME_BONUS_ID}:base:${id(2)}`;
+    const poolId = `${WELCOME_BONUS_ID}:budget:pool`;
+    const receipts = db.collection('welcome_bonus_receipts_v2');
+    const assertUnpublished = (result, check) => {
+      assert.equal(result.scanComplete,true);
+      assert.equal(result.budgetCheck,check);
+      assert.equal(result.existingBaseTPG,null);
+      assert.equal(result.existingBaseTPGIncludingBalanceReview,null);
+      assert.equal(result.remainingTPG,null);
+      assert.equal(result.activation,false);
+      assert.ok(observed.includes('find'));
+      assert.ok(observed.every(command=>['find','endSessions'].includes(command)),JSON.stringify(observed));
+    };
+    // A wrong recipient under the expected key does not count as paid or unpaid.
+    await receipts.updateOne({_id:receiptId},{ $set:{recipient:id(1)} });
+    observed.length=0;
+    const badReceipt = await run();
+    assertUnpublished(badReceipt,'receipt_review_required');
+    assert.equal(badReceipt.receiptReview,1);
+    assert.equal(badReceipt.alreadyCredited,2);
+    assert.equal(badReceipt.eligible,1);
+    await receipts.updateOne({_id:receiptId},{ $set:{recipient:id(2)} });
+
+    // Verified in-scope debits alone can contradict the reported pool spend.
+    await receipts.updateOne({_id:poolId},{ $set:{spent:4999} });
+    observed.length=0;
+    assertUnpublished(await run(),'budget_below_receipt_floor');
+    await receipts.updateOne({_id:poolId},{ $set:{spent:9999} });
+    const bannedReceiptId = `${WELCOME_BONUS_ID}:base:${id(7)}`;
+    await receipts.insertOne({_id:bannedReceiptId,kind:'base',recipient:id(7),amount:5000,creditedAt:new Date(startsAt+1)});
+    observed.length=0;
+    assertUnpublished(await run(),'budget_below_receipt_floor');
+    await receipts.deleteOne({_id:bannedReceiptId});
+    await receipts.updateOne({_id:poolId},{ $set:{spent:15000} });
 
     // A noncanonical ID after the cohort cutoff is out of scope; a pre-start
     // noncanonical ID makes pagination and historical credit joins unsafe.
