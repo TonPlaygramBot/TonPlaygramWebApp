@@ -55,7 +55,7 @@ test('snapshot preflight counts unpaid, legacy, complete, invalid and partial co
       } finally { await session.endSession(); }
     };
     const full=await run();
-    assert.deepEqual(full, { campaign:WELCOME_BONUS_ID,asOf:new Date(now).toISOString(),scanComplete:true,
+    assert.deepEqual(full, { campaign:WELCOME_BONUS_ID,asOf:new Date(now).toISOString(),cohortCreatedBefore:new Date(startsAt).toISOString(),scanLimit:10,scanComplete:true,
       scanned:8,eligible:1,alreadyCredited:3,balanceReview:1,excluded:3,existingBaseTPG:5000,existingBaseTPGIncludingBalanceReview:10000,
       capTPG:100000,remainingTPG:85000,budgetCheck:'balance_review_required',
       scope:'existing accounts only; excludes future signup or referral liability',activation:false });
@@ -66,6 +66,9 @@ test('snapshot preflight counts unpaid, legacy, complete, invalid and partial co
     assert.equal(limited.scanComplete,false);
     assert.equal(limited.budgetCheck,'partial_scan');
     assert.equal(limited.scanned,1);
+    assert.equal(limited.existingBaseTPG,null);
+    assert.equal(limited.existingBaseTPGIncludingBalanceReview,null);
+    assert.equal(limited.remainingTPG,null);
     // A snapshot timeout after the user page but before its receipt join
     // must not declare that page complete or count its rows as unpaid.
     const fakeTime = [0,0,0,0,0,0,0,10];
@@ -102,4 +105,42 @@ test('snapshot preflight counts unpaid, legacy, complete, invalid and partial co
     await client.close();
     await repl.stop();
   }
+});
+
+test('incomplete snapshot retains its input bounds without publishing spendable amounts', async () => {
+  const row = {_id:'fixture-object-id', accountId:'private-fixture-account', walletAddress:'private-fixture-wallet',
+    telegramId:42, createdAt:new Date(startsAt-1), balance:12};
+  const rows = [row, {...row,_id:'next-page-id'}];
+  const db = { collection(name) { return {
+    async findOne() {
+      return name === 'welcome_bonus_receipts_v2' ? {spent:12} : null;
+    },
+    find() { return {
+      sort() { return this; },
+      limit() { return this; },
+      async toArray() { return name === 'users' ? rows : []; }
+    }; }
+  }; } };
+  const opts = {db,session:{snapshotEnabled:true},startsAt,now,cap:100000,maxRows:1};
+  const partial = await readExistingWelcomePreflight(opts);
+  assert.equal(partial.cohortCreatedBefore, new Date(startsAt).toISOString());
+  assert.equal(partial.scanLimit, 1);
+  assert.equal(partial.scanned, 1);
+  assert.equal(partial.eligible, 1);
+  assert.equal(partial.scanComplete, false);
+  assert.equal(partial.budgetCheck, 'partial_scan');
+  assert.equal(partial.existingBaseTPG, null);
+  assert.equal(partial.existingBaseTPGIncludingBalanceReview, null);
+  assert.equal(partial.remainingTPG, null);
+  assert.equal(partial.capTPG, opts.cap);
+  assert.equal(partial.activation, false);
+  assert.doesNotMatch(JSON.stringify(partial), /private-fixture|fixture-object-id/);
+
+  rows.pop();
+  const complete = await readExistingWelcomePreflight(opts);
+  assert.equal(complete.scanComplete, true);
+  assert.equal(complete.budgetCheck, 'covers_existing_only');
+  assert.equal(complete.existingBaseTPG, complete.existingBaseTPGIncludingBalanceReview);
+  assert.equal(complete.remainingTPG, opts.cap - 12);
+  assert.equal(complete.activation, false);
 });

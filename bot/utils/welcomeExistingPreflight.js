@@ -117,8 +117,11 @@ export async function readExistingWelcomePreflight({
     budget.spent > cap ? 'budget_overrun' : remainingTPG < existingBaseTPG ? 'insufficient_for_existing' :
     totals.balanceReview ? 'balance_review_required' : 'covers_existing_only';
   return {
-    campaign:WELCOME_BONUS_ID, asOf:new Date(now).toISOString(), scanComplete, ...totals,
-    existingBaseTPG, existingBaseTPGIncludingBalanceReview, capTPG:cap, remainingTPG, budgetCheck,
+    campaign:WELCOME_BONUS_ID, asOf:new Date(now).toISOString(),
+    cohortCreatedBefore:new Date(startsAt).toISOString(), scanLimit:maxRows, scanComplete, ...totals,
+    existingBaseTPG:scanComplete ? existingBaseTPG : null,
+    existingBaseTPGIncludingBalanceReview:scanComplete ? existingBaseTPGIncludingBalanceReview : null,
+    capTPG:cap, remainingTPG:scanComplete ? remainingTPG : null, budgetCheck,
     scope:'existing accounts only; excludes future signup or referral liability',
     activation:false
   };
