@@ -5,5 +5,5 @@ export function chooseRoyaleGoal(bot:{id:string;x:number;z:number;weapon?:string
 export class RoyaleMatch3D{
  constructor(sim:StreetSimulation,anchor:{x:number;z:number},options?:{seatCount?:number;avatars?:readonly string[]});
  step(dt:number):void;
- snapshot():{remaining:number;result:string|null;elapsed:number};
+ snapshot():{remaining:number;result:string|null;winnerId:string|null;playerEliminated:boolean;elapsed:number};
 }
