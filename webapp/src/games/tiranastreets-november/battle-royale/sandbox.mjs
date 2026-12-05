@@ -1,0 +1,109 @@
+import {newRound, selectDropPad, jump, stepRound, settleEntrants, abortRound, botIntent} from './roundCore.mjs';
+
+// A debug arena. These are original game positions, not Tirana addresses.
+export const DEBUG_PADS=Object.freeze([
+  Object.freeze({id:'studio',label:'Studio Yard',x:2,y:0,z:3}),
+  Object.freeze({id:'arcade',label:'Arcade Plaza',x:6,y:0,z:3}),
+  Object.freeze({id:'station',label:'Sky Station',x:4,y:0,z:7})
+]);
+function node(doc,tag,text='') {
+  const el=doc.createElement(tag);
+  el.textContent=text;
+  return el;
+}
+
+export function mountRoyaleSandbox(root,{preview=false,seatCount=30,seed=0,
+  pads=DEBUG_PADS,resolvePad=pad=>pad,clock=globalThis}={}) {
+  if (preview!==true) throw new Error('This local debug entry is preview-only');
+  const doc=root.ownerDocument;
+  const run=()=>newRound({seatCount,pads,resolvePad,seed});
+  let round, pendingTag=false, ticksSinceLanding=0, timer, disposed=false;
+  const title=node(doc,'h1','Tirana 27 · VS AI lab');
+  const warning=node(doc,'p','Isolated 2D preview. No online play, career progress or rewards.');
+  const status=node(doc,'p');status.setAttribute('role','status');
+  const roster=node(doc,'ul');roster.setAttribute('aria-label','Round entrants');
+  const choose=node(doc,'select');choose.setAttribute('aria-label','Drop pad');
+  const arena=node(doc,'ul');arena.setAttribute('aria-label','Arena map');
+  const start=node(doc,'button','Enter round');start.type='button';
+  const drop=node(doc,'button','Jump');drop.type='button';
+  const tag=node(doc,'button','Arcade tag');tag.type='button';
+  const exit=node(doc,'button','Leave round');exit.type='button';
+  root.replaceChildren(title,warning,status,start,choose,drop,tag,exit,arena,roster);
+
+  function render() {
+    const p=round?.entrants[0];
+    const playing=round?.status==='running';
+    start.hidden=playing;
+    start.textContent=round?'New round':'Enter round';
+    exit.hidden=!playing;
+    tag.hidden=!playing||p.status!=='landed';
+    tag.disabled=tag.hidden||pendingTag;
+    choose.hidden=drop.hidden=!playing||p.status!=='aboard';
+    if (!round) {
+      status.textContent='Ready. Up to 30 local entrants.';
+      return;
+    }
+    if (round.status==='finished')
+      status.textContent=round.result.type==='draw'?'Draw':round.result.winnerId==='player'?'You win!':`${round.result.winnerId} wins.`;
+    else if (round.status==='aborted') status.textContent='Round left.';
+    else status.textContent=`You: ${p.status}. Entrants left: ${round.entrants.filter(e=>e.status!=='out').length}.`;
+    roster.replaceChildren(...round.entrants.map(e=>node(doc,'li',`${e.id}: ${e.status}`)));
+    arena.replaceChildren(...round.pads.map(pad=>node(doc,'li',
+      `${pad.label}: ${round.entrants.filter(e=>e.padId===pad.id&&e.status==='landed').length} landed`)));
+  }
+
+  // The lab's virtual tags abstract the outcome rather than modeling physical
+  // damage or movement. Real game-world interactions are a future adapter.
+  function tick() {
+    if (disposed||round?.status!=='running') return;
+    round=stepRound(round,1);
+    const player=round.entrants[0];
+    if (player.status==='landed'||player.status==='out') ticksSinceLanding++;
+    const bots=round.entrants.filter(e=>botIntent(round,e.id)!==null);
+    if (pendingTag&&player.status==='landed') {
+      const other=bots.find(e=>e.padId===player.padId)||bots[0];
+      if (other) round=settleEntrants(round,[other.id]);
+    } else if (ticksSinceLanding>2&&bots.length>=2) {
+      // Distinct profile decisions affect the lab's movement priority without
+      // permitting immediate elimination of the human upon landing.
+      const wandering=bots.find(e=>botIntent(round,e.id)==='explore');
+      round=settleEntrants(round,[(wandering??bots[0]).id]);
+    } else if (ticksSinceLanding>=50 && bots.length===1 && player.status==='landed') {
+      round=settleEntrants(round,[player.id]);
+    }
+    pendingTag=false;
+    render();
+    if (round.status!=='running') stop();
+  }
+  function stop() {
+    if (timer!==undefined) clock.clearInterval(timer);
+    timer=undefined;
+  }
+  function onStart() {
+    stop();
+    round=run();
+    ticksSinceLanding=0;
+    pendingTag=false;
+    choose.replaceChildren(...round.pads.map(pad=>{
+      const o=node(doc,'option',pad.label);o.value=pad.id;return o;
+    }));
+    choose.value=round.entrants[0].padId;
+    timer=clock.setInterval(tick,350);
+    render();
+  }
+  const onChoose=()=>{round=selectDropPad(round,choose.value);render();};
+  const onDrop=()=>{round=jump(round);render();};
+  const onTag=()=>{pendingTag=true;render();};
+  const onExit=()=>{round=abortRound(round);stop();render();};
+  const bindings=[[start,'click',onStart],[choose,'change',onChoose],[drop,'click',onDrop],
+    [tag,'click',onTag],[exit,'click',onExit]];
+  for(const [el,type,fn] of bindings) el.addEventListener(type,fn);
+  render();
+  return {snapshot:()=>round?structuredClone(round):null,dispose(){
+    if(disposed)return;
+    disposed=true;
+    stop();
+    for(const [el,type,fn] of bindings) el.removeEventListener(type,fn);
+    root.replaceChildren();
+  }};
+}

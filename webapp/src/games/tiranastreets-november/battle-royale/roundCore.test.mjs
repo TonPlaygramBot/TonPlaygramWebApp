@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {newRound,selectDropPad,jump,stepRound,settleEntrants,abortRound,botIntent} from './roundCore.mjs';
+const pads=['studio','arena','depot'].map((id,i)=>({id,label:`Fictional ${id}`,i}));
+const resolvePad=pad=>({x:pad.i*10,y:2,z:5});
+const create=(seatCount,seed=13)=>newRound({pads,resolvePad,seatCount,seed});
+test('30 deterministic seats, independent pad choices, simulated landing and one winner',()=>{
+ const fresh=create(30);
+ assert.deepEqual(fresh,create(30));
+ assert.equal(new Set(fresh.entrants.map(e=>e.avatar)).size,5);
+ const selected=selectDropPad(fresh,'depot');
+ const air=jump(selected);
+ assert.equal(air.entrants[0].padId,'depot');
+ assert.equal(air.entrants[0].status,'descending');
+ assert.equal(jump(air),air);
+ assert.equal(settleEntrants(air,['player']),air);
+ assert.equal(fresh.entrants[0].status,'aboard');
+ const ground=stepRound(air,20);
+ assert.deepEqual(ground,Array.from({length:20}).reduce(r=>stepRound(r,1),air));
+ const finished=settleEntrants(ground,ground.entrants.slice(1).map(e=>e.id));
+ assert.deepEqual(finished.result,{type:'winner',winnerId:'player'});
+ assert.equal(settleEntrants(finished,['player']),finished);
+ assert.equal(create(30).result,null);
+});
+test('simultaneous last entrants draw; airborne last survivor wins only after landing',()=>{
+ const fresh=create(2);
+ const ground=stepRound(fresh,20);
+ assert.deepEqual(settleEntrants(ground,['player','bot-1','bot-1']).result,{type:'draw',winnerId:null});
+ const mid=stepRound(fresh,10);
+ const onlyPlayer=settleEntrants(mid,['bot-1']);
+ assert.equal(onlyPlayer.result,null);
+ assert.deepEqual(stepRound(onlyPlayer,10).result,{type:'winner',winnerId:'player'});
+ assert.equal(settleEntrants(ground,['missing']),ground);
+});
+test('rejects invalid seat counts and unavailable ground; abort does not continue',()=>{
+ assert.throws(()=>create(31),RangeError);
+ assert.throws(()=>create(1),RangeError);
+ assert.throws(()=>newRound({pads,resolvePad:()=>({x:NaN,y:0,z:0})}),RangeError);
+ const r=abortRound(create(30));
+ assert.deepEqual(r.result,{type:'abort',winnerId:null});
+ assert.equal(stepRound(r,100),r);
+ assert.equal(jump(r),r);
+});
+test('bot roles choose distinct abstract goals without affecting world or player',()=>{
+ const r=stepRound(create(6),20);
+ assert.equal(botIntent(r,'bot-1',{pickupAvailable:true}),'explore');
+ assert.equal(botIntent(r,'bot-2',{pickupAvailable:true}),'collect');
+ assert.equal(botIntent(r,'bot-3'),'regroup');
+ assert.equal(botIntent(r,'bot-2',{inPlayArea:false,pickupAvailable:true}),'return-to-play-area');
+ assert.equal(botIntent(r,'player'),null);
+});
