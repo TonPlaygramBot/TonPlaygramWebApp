@@ -47,7 +47,7 @@ export class CityAudio {
       if (event.id <= this.seen) continue;
       this.seen = event.id;
       if ((event.kind === 'reload' || event.kind === 'purchase') && event.owner !== p.id) continue;
-      this.sound.event(event.kind, event);
+      this.sound.event(event.kind, event, event.owner === p.id);
     }
     const onFoot = !p.carId && !p.aircraftId && p.health > 0;
     const step = streetStep(this.footstep, p.speed, dt, {

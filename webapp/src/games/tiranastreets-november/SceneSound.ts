@@ -1,6 +1,7 @@
 export type SoundPoint = { x: number; y?: number; z: number };
 import {LUDO_CAPTURE_MISSILE_LAUNCH_SOUND_URL,LUDO_CAPTURE_MISSILE_IMPACT_SOUND_URL} from '../../utils/ludoSfx.js';
 import {CITY_MIX_AUDIO_FILES, cityMixClip, worldCityCue, type MotorMix} from './cityMixAudio.mjs';
+import {gameAudioLayers, type GameAudioLayer} from './gameAudioLayers.mjs';
 import {STREET_AUDIO_FILES, recordedStreetClip} from './recordedStreetAudio.mjs';
 import {AMBIENCE_SAMPLE_RATE,FOLEY_SAMPLE_RATE,FOLEY_VARIANTS,streetFoleyKey,synthesizeFoley,synthesizeStreetBed} from './streetFoley.mjs';
 type BedName = 'city' | 'river' | 'rolling';
@@ -106,12 +107,13 @@ export class SceneSound {
   }
   burst(duration: number, frequency: number, volume: number, type: BiquadFilterType = 'lowpass', at?: SoundPoint) { this.play(duration, frequency, volume, at, false, frequency, type); }
   tone(frequency: number, duration: number, volume: number, end = frequency, at?: SoundPoint) { this.play(duration, frequency, volume, at, true, end); }
-  private playBuffer(buffer: AudioBuffer, at?: SoundPoint, level = 1, cutoff = 18000, slice?: { start: number; duration: number }) {
+  private playBuffer(buffer: AudioBuffer, at?: SoundPoint, level = 1, cutoff = 18000, slice?: { start: number; duration: number }, offset = 0, rate = 1) {
     const c = this.context, space = this.spatial(at);
     if (!c || !this.master || this.paused || this.disposed || !this.gain ||
       c.state !== 'running' || !space.gain || this.voices.size >= this.maxVoices) return false;
     const source = c.createBufferSource(), gain = c.createGain(), pan = c.createStereoPanner(), filter = c.createBiquadFilter();
     source.buffer = buffer;
+    source.playbackRate.value = rate;
     gain.gain.value = level * space.gain;
     pan.pan.value = space.pan;
     filter.type = 'lowpass';
@@ -121,7 +123,7 @@ export class SceneSound {
     voice.clean=()=>{if(!this.voices.delete(voice))return;voice.nodes.forEach(n=>n.disconnect());};
     source.onended = voice.clean;
     this.voices.add(voice);
-    const when = c.currentTime + space.delay;
+    const when = c.currentTime + space.delay + offset;
     if (slice) source.start(when, slice.start, slice.duration);
     else source.start(when);
     return true;
@@ -154,17 +156,29 @@ export class SceneSound {
     }
     if (this.playBuffer(buffer, at, level, cutoff)) this.foleySequence.set(key, take + 1);
   }
-  playAction(cue: string, level: number, at?: SoundPoint) {
+  playAction(cue: string, level: number, at?: SoundPoint, layer?: GameAudioLayer) {
     const buffer = this.recordings.get('game-cues');
     const key = 'action-bank:' + cue, take = this.foleySequence.get(key) || 0;
     const slice = cityMixClip(cue,take);
     if (!buffer || !slice || slice.start + slice.duration > buffer.duration + .001) return false;
     const cutoff = at ? 1350 + 11000 * Math.pow(this.spatial(at).gain,1.3) : 13000;
-    if (!this.playBuffer(buffer,at,level,cutoff,slice)) return false;
+    const clip = layer?.duration ? {...slice, duration: Math.min(slice.duration, layer.duration)} : slice;
+    if (!this.playBuffer(buffer,at,level,Math.min(cutoff,layer?.cutoff ?? cutoff),clip,layer?.offset,layer?.rate)) return false;
     this.foleySequence.set(key, take+1);
     return true;
   }
-  event(kind: string, at?: SoundPoint & {severity?: number; hitKind?: string}) {
+  private lastMetalFoley = -Infinity;
+  event(kind: string, at?: SoundPoint & {severity?: number; hitKind?: string}, ownAction = false) {
+    const now = this.context?.currentTime ?? 0;
+    const nearMetal = ownAction && now - this.lastMetalFoley >= .12;
+    const mix = gameAudioLayers(kind, at?.hitKind, nearMetal);
+    const primary = mix[0];
+    if (primary && this.playAction(primary.cue,primary.level,at,primary)) {
+      for (const layer of mix.slice(1)) {
+        if (this.playAction(layer.cue,layer.level,at,layer) && kind === 'shot') this.lastMetalFoley = now;
+      }
+      return;
+    }
     const action = worldCityCue(kind,at?.hitKind);
     if (action && this.playAction(action.cue,action.level,at)) return;
     if (kind === 'vehicle-disabled') { this.foley('crash-light',at,.33); return; }
