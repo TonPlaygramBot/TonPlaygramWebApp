@@ -677,6 +677,15 @@ export function createState(
     car.collectionVehicle=placement.collectionVehicle;car.npcDriver=true;
     state.cars.push(car);
   }
+  if(mode==='royale-local-3d'){
+    for(const car of state.cars){car.npcDriver=false;car.driver=null;car.speed=0;}
+    Object.assign(state,{npcs:[],units:[],effects:[],effectSeq:0,helicopters:[],jet:null});
+    initCityPopulation(state,lifeEnvironment);
+    state.shops=[];
+    state.shop=null;
+    state.message='Drop into the city';
+    return state;
+  }
   populateTraffic(state, SPAWN);
   state.rival=createMissionRival(mission,SPAWN,[...state.cars,...state.traffic]);
   initCityLife(state, lifeEnvironment, mission);
@@ -888,11 +897,13 @@ export function stepState(state, dt = STEP, systems) {
     state.missionId === FREE_ROAM.id
       ? FREE_ROAM
       : MISSIONS.find((m) => m.id === state.missionId);
-  updateAirMobility(state, dt);
+  if(state.mode!=='royale-local-3d')updateAirMobility(state, dt);
   for (const p of Object.values(state.players)) (systems?.movePlayer || movePlayer)(state, p, dt);
-  updateEmergencyResponse(state,dt,lifeEnvironment);
-  updateTraffic(state, dt, (npc, damage, car) => harm(state, npc, damage, car, systems?.life ? {...lifeEnvironment,...systems.life} : lifeEnvironment));
-  updateCityLife(state, dt, systems?.life ? {...lifeEnvironment, ...systems.life} : lifeEnvironment, mission);
+  if(state.mode!=='royale-local-3d'){
+   updateEmergencyResponse(state,dt,lifeEnvironment);
+   updateTraffic(state, dt, (npc, damage, car) => harm(state, npc, damage, car, systems?.life ? {...lifeEnvironment,...systems.life} : lifeEnvironment));
+   updateCityLife(state, dt, systems?.life ? {...lifeEnvironment, ...systems.life} : lifeEnvironment, mission);
+  }
   systems?.afterLife?.(state, dt);
   const rival = state.rival;
   if (rival && state.elapsed > rival.delay) {
