@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
 // Ephemeral signaling metadata only. No audio, video, SDP or ICE is persisted.
-export function createPrivateCallStore({ now = Date.now, uuid = randomUUID, onEnd = () => {}, ringingMs = 60000, maxCallMs = 4 * 60 * 60 * 1000 } = {}) {
+export function createPrivateCallStore({ now = Date.now, uuid = randomUUID, onEnd = () => {}, ringingMs = 60000, maxCallMs = 4 * 60 * 60 * 1000, bindRecipientSocket = false } = {}) {
   const calls = new Map();
   const byAccount = new Map();
+  const recipientSocketOwners = new WeakMap();
   function close(roomId, reason = 'ended') {
     const call = calls.get(String(roomId));
     if (!call) return false;
@@ -39,29 +40,45 @@ export function createPrivateCallStore({ now = Date.now, uuid = randomUUID, onEn
     byAccount.set(toAccountId, call.roomId);
     return { ...call };
   }
-  function accept(roomId, accountId) {
+  function acceptFromSocket(roomId, accountId, socketId) {
     const call = get(roomId);
     if (!call || call.toAccountId !== String(accountId)) return null;
-    if (call.state !== 'accepted') {
+    if (bindRecipientSocket &&
+        (typeof socketId !== 'string' || !socketId || (call.state === 'accepted' && recipientSocketOwners.get(call) !== socketId))) return null;
+    const changed = call.state !== 'accepted';
+    if (changed) {
+      if (bindRecipientSocket) recipientSocketOwners.set(call, socketId);
       call.state = 'accepted';
       call.expiresAt = now() + maxCallMs;
     }
-    return { ...call };
+    return { call: { ...call }, changed };
   }
-  function canJoin(roomId, accountId) {
+  function accept(roomId, accountId) {
+    return acceptFromSocket(roomId, accountId)?.call ?? null;
+  }
+  function canJoin(roomId, accountId, socketId) {
     const call = get(roomId);
-    return !!call && (call.fromAccountId === String(accountId) || (call.toAccountId === String(accountId) && call.state === 'accepted'));
+    return !!call && (call.fromAccountId === String(accountId) ||
+      (call.toAccountId === String(accountId) && call.state === 'accepted' &&
+        (!bindRecipientSocket || recipientSocketOwners.get(call) === socketId)));
   }
-  function end(roomId, accountId, reason = 'ended') {
+  function end(roomId, accountId, reason = 'ended', socketId) {
     const call = get(roomId);
     if (!call || ![call.fromAccountId, call.toAccountId].includes(String(accountId))) return false;
     if (reason === 'declined' && call.toAccountId !== String(accountId)) return false;
+    if (bindRecipientSocket && call.toAccountId === String(accountId) && call.state === 'accepted' &&
+        (reason === 'declined' || recipientSocketOwners.get(call) !== socketId)) return false;
     return close(roomId, reason);
+  }
+  function endForRecipientSocket(accountId, socketId, reason = 'disconnected') {
+    if (!bindRecipientSocket) return false;
+    const call = get(byAccount.get(String(accountId)));
+    return !!call && call.toAccountId === String(accountId) && recipientSocketOwners.get(call) === socketId && close(call.roomId, reason);
   }
   function endForAccount(accountId, reason = 'disconnected') {
     const roomId = byAccount.get(String(accountId));
     if (roomId) close(roomId, reason);
   }
   function sweep() { for (const id of calls.keys()) get(id); }
-  return { create, get, accept, canJoin, end, endForAccount, sweep, size: () => calls.size };
+  return { create, get, accept, acceptFromSocket, canJoin, end, endForRecipientSocket, endForAccount, sweep, size: () => calls.size };
 }
