@@ -67,7 +67,7 @@ export type StreetView = {
   objective: ReturnType<StreetSimulation['objective']>;
   settings: StreetSettings;
   metrics: StreetRenderer['metrics'];
-  royale?: {remaining:number;result:string|null;elapsed:number};
+  royale?: {remaining:number;result:string|null;winnerId:string|null;playerEliminated:boolean;elapsed:number};
   arcadeCue?: { kind: string; id: number };
 };
 /** Local-only career. The shared engine still owns cars, city AI and settlement;
