@@ -1,3 +1,4 @@
+import {mappedApartmentWindowRows} from './mappedApartmentWindowRows.mjs';
 import {canStyleBuilding,districtFinish} from './districtBuildingPalette.mjs';
 import {housingProfile} from '../tirana-east/housingCore.mjs';
 import * as T from 'three';
@@ -22,6 +23,7 @@ export function firstWindowHeight(b:any){
 }
 /** Mapped storey counts determine spacing; terrain elevation never eats floors. */
 export function windowRows(b:any){
+ const apartmentRows=mappedApartmentWindowRows(b);if(apartmentRows)return apartmentRows;
  const low=Math.max(0,b.minHeight||0),height=b.h-low;
  const levels=Number(b.tags?.['building:levels']),minimum=Number(b.tags?.['building:min_level']||0);
  const count=Number.isInteger(levels)&&levels>minimum&&levels<=100?levels-minimum:0;
