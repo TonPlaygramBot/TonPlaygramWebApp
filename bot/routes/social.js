@@ -239,7 +239,14 @@ router.post('/requests', async (req, res) => {
   const participantIds = [
     ...new Set(requests.flatMap((request) => [request.from, request.to]))
   ];
-  const users = await User.find({ $or: [{ telegramId: { $in: participantIds } }, { accountId: { $in: participantIds.map(String) } }] })
+  // Request participants can use an opaque account ID. Mongoose casts
+  // every value in a Number-field $in, even if the accountId clause could
+  // match the same user, so only put valid Telegram IDs in that branch.
+  const accountIds = participantIds.filter(id => typeof id === 'string' || typeof id === 'number').map(String);
+  const numericIds = accountIds
+    .filter(id => /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id)))
+    .map(Number);
+  const users = await User.find({ $or: [{ telegramId: { $in: numericIds } }, { accountId: { $in: accountIds } }] })
     .select('telegramId accountId firstName lastName nickname photo')
     .lean();
   const userById = new Map(users.flatMap((user) => [user.telegramId != null ? [String(user.telegramId), user] : null, user.accountId ? [String(user.accountId), user] : null].filter(Boolean)));

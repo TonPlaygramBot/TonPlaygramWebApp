@@ -140,11 +140,18 @@ test('signed Messenger directory through exact router and disposable Mongo', {
     assert.equal((await search('A', caller)).status, 400);
     assert.equal((await search('Page Cap', caller)).body.length, 20);
   });
-  await t.test('opaque Google-only result can receive an authenticated request', async () => {
+  await t.test('opaque Google-only result can receive an authenticated request and reload it', async () => {
     const sent = await post('request', { fromId: 'sender-fixture', toId: 'nora-google' }, caller);
     assert.equal(sent.status, 200);
     assert.equal(sent.body.status, 'pending');
     assert.equal(await FriendRequest.countDocuments({ from: 90001, to: 'nora-google', status: 'pending' }), 1);
+    const reloaded = await post('requests', { telegramId: 90001 }, caller);
+    assert.equal(reloaded.status, 200);
+    assert.equal(reloaded.body.length, 1);
+    assert.equal(reloaded.body[0].fromAccountId, 'sender-fixture');
+    assert.equal(reloaded.body[0].toAccountId, 'nora-google');
+    assert.equal(reloaded.body[0].toName, 'Nora Google fixture');
+    assert.equal(reloaded.body[0].status, 'pending');
   });
   await t.test('shares limiter by verified account without penalizing a different account', async () => {
     for (let i = 0; i < 16; i++) assert.equal((await search('No match', caller)).status, 200);
