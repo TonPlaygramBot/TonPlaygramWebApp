@@ -190,6 +190,17 @@ export class TabakeveQuarterLayer {
     }
    }
    if(vjosa){
+    // Frame the photographed dark glazed storefront at its recessed datum.
+    // All details stay on the existing wall/threshold; no interior is opened.
+    box(0,base+.09,.128,width-.48,.14,.11,0x3f4039);
+    box(0,base+glazing-.12,.131,width-.48,.10,.095,0x302d27);
+    box(0,base+glazing*.47,.122,.036,glazing*.89,.065,0x39382f);
+    box(0,base+glazing*.74,.152,width-.52,.041,.055,0x3b3a2e);
+    for(const x of [-.085,.085])
+     box(x,base+.82,.19,.018,.175,.044,0x998b6b);
+    // Lower glass is shaded; retain the original amber/olive upper panes.
+    for(const x of [-width*.30,width*.30])
+     box(x,base+.31,.101,width*.24,.28,.021,0x524b38);
     // Contrast makes the lower entry legible without raising it to the apron.
     for(const side of [-1,1])box(side*(width*.5-.145),base+glazing*.50,.19,.29,glazing,.34,0x2e2b28);
    }
