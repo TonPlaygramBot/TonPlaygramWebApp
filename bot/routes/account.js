@@ -23,6 +23,7 @@ import { mintGiftNFT } from '../utils/nftService.js';
 import { generateWalletAddress } from '../utils/wallet.js';
 import { fetchTelegramInfo } from '../utils/telegram.js';
 import { applyStoreItemDelivery } from './store.js';
+import { buildStorefrontWalletUpdate,commitExistingStorefront } from '../utils/storefrontWalletCommit.js';
 import { POOL_ROYALE_STORE_ITEMS } from '../../webapp/src/config/poolRoyaleInventoryConfig.js';
 import { SNOOKER_ROYALE_STORE_ITEMS } from '../../webapp/src/config/snookerRoyalInventoryConfig.js';
 
@@ -490,12 +491,6 @@ router.post('/store-purchase', authenticate, async (req, res) => {
     return res.status(400).json({ error: 'items bundle required' });
   }
 
-  const sender = await User.findOne({ accountId: purchaserAccountId });
-  if (!sender) return res.status(404).json({ error: 'account not found' });
-  if (!canAccessUser(req, sender)) {
-    return res.status(403).json({ error: 'forbidden' });
-  }
-
   const rawItems = bundle.items.filter(Boolean);
   if (!rawItems.length) {
     return res.status(400).json({ error: 'items required' });
@@ -513,57 +508,33 @@ router.post('/store-purchase', authenticate, async (req, res) => {
     return res.status(400).json({ error: 'invalid bundle total' });
   }
 
-  if (sender.balance < totalPrice) {
-    return res.status(400).json({ error: 'insufficient balance' });
-  }
-
-  ensureTransactionArray(sender);
-
-  const txDate = new Date();
-
-  const delivery = applyStoreItemDelivery(sender, items);
-
-  sender.balance -= totalPrice;
-  sender.transactions.push({
-    amount: -totalPrice,
-    type: 'storefront',
-    token: 'TPG',
-    status: 'delivered',
-    date: txDate,
-    detail: 'Store purchase',
-    items: items.map((item) => JSON.stringify(item))
-  });
-
-  await sender.save();
-
-  if (sender.telegramId) {
-    const preview = resolveStoreItemPreview(items);
-    const itemCount = items.length;
-    const itemLabel =
-      itemCount > 1
-        ? `${preview.label} +${itemCount - 1} more`
-        : preview.label;
-
-    sendStorePurchaseNotification(bot, sender.telegramId, {
-      totalPrice,
-      date: txDate,
-      thumbnail: preview.thumbnail,
-      itemLabel
-    }).catch((err) => {
-      console.error('Failed to send Telegram store receipt:', err.message);
+  let result;
+  try {
+    result=await commitExistingStorefront({
+      mode:'account-legacy',items,totalPrice,deliver:applyStoreItemDelivery,
+      load:()=>User.findOne({accountId:purchaserAccountId}).lean(),
+      canAccess:(user)=>canAccessUser(req,user),
+      commit:async change=>{
+        const {filter,update}=buildStorefrontWalletUpdate(change);
+        return User.findOneAndUpdate(filter,update,
+          {new:true,runValidators:true,projection:{transactions:{$slice:-1}}}).lean();
+      }
     });
+  } catch(error) {
+    console.error('Store purchase could not confirm a result:',error.name);
+    return res.status(503).json({error:'checkout_not_confirmed'});
   }
 
-  return res.json({
-    balance: sender.balance,
-    transaction: sender.transactions[sender.transactions.length - 1],
-    paymentToken: 'TPG',
-    delivery: {
-      pool: delivery.pool.length,
-      snooker: delivery.snooker.length,
-      unsupported: delivery.unsupported.length
-    }
-  });
+  if (result.status===200&&result.telegramId) {
+    const preview=resolveStoreItemPreview(items);
+    const itemCount=items.length;
+    const itemLabel=itemCount>1?`${preview.label} +${itemCount-1} more`:preview.label;
+    sendStorePurchaseNotification(bot,result.telegramId,{
+      totalPrice,date:result.date,thumbnail:preview.thumbnail,itemLabel
+    }).catch(err=>console.error('Failed to send Telegram store receipt:',err.message));
+  }
+
+  return res.status(result.status).json(result.body);
 });
 
 // Convert received gifts to TPG
