@@ -318,9 +318,9 @@ const CHECKERS_TABLE_BASE_FLOOR_Y = -CHAIR_GROUND_SINK - CHAIR_GROUNDING_EPSILON
 const SHADOW_CATCHER_SIZE = CHECKERS_ROOM_HALF_SPAN * 2.9;
 const SHADOW_CATCHER_OPACITY = 0.26;
 const SHADOW_CATCHER_ELEVATION = 0.004;
-function playCheckersFeedback(audio) {
+function playCheckersFeedback(audio, volumeMultiplier = 1) {
   if (!audio || isGameMuted()) return;
-  audio.volume = getGameVolume();
+  audio.volume = Math.max(0, Math.min(1, getGameVolume() * volumeMultiplier));
   audio.currentTime = 0;
   audio.play()?.catch(() => {});
 }
@@ -2513,7 +2513,7 @@ export default function CheckersBattleRoyal() {
       const moveAudio = move.capture
         ? captureSoundRef.current
         : moveSoundRef.current;
-      playCheckersFeedback(moveAudio);
+      playCheckersFeedback(moveAudio, move.capture ? CAPTURE_SOUND_VOLUME_MULTIPLIER : 1);
       renderPiecesRef.current();
 
       if (move.capture && applied.chainCaptures.length) {
@@ -3266,7 +3266,7 @@ export default function CheckersBattleRoyal() {
       const moveAudio = chosen.capture
         ? captureSoundRef.current
         : moveSoundRef.current;
-      playCheckersFeedback(moveAudio);
+      playCheckersFeedback(moveAudio, chosen.capture ? CAPTURE_SOUND_VOLUME_MULTIPLIER : 1);
       renderPiecesRef.current();
 
       if (chosen.capture && applied.chainCaptures.length) {
