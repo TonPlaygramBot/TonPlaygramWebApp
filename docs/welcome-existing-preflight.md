@@ -2,7 +2,7 @@
 
 Use only against a staging database or approved replica with a dedicated Mongo user having read permissions only. The command runs a snapshot and outputs aggregate counts only. It is not called on boot or by a public endpoint, cannot credit balances, and does not mark the campaign live.
 
-Set `WELCOME_PREFLIGHT_READONLY_MONGO_URI` and `WELCOME_PREFLIGHT_DB` through the private operator environment; do not paste the URI into chat or a command argument. Supply the reviewed UTC `WELCOME_BONUS_STARTS_AT` and full integer `WELCOME_PREFLIGHT_CAP_TPG`; the optional `WELCOME_PREFLIGHT_MAX_ROWS` defaults to 2,000 and stops at 10,000. Run `npm --prefix bot run welcome:preview-existing`.
+Set `WELCOME_PREFLIGHT_READONLY_MONGO_URI` and `WELCOME_PREFLIGHT_DB` through the private operator environment; do not paste the URI into chat or a command argument. Supply the reviewed UTC `WELCOME_BONUS_STARTS_AT` and full integer `WELCOME_PREFLIGHT_CAP_TPG`; the optional `WELCOME_PREFLIGHT_MAX_ROWS` defaults to 2,000 and stops at 10,000. Run `npm --prefix bot run welcome:preview-existing`. One snapshot is required; each database command gets at most five seconds of server execution and no more than the remaining 25-second scan budget. Incomplete pages are discarded. Network or driver delays can still cause the command to return later.
 
 - `scanned`: pre-start rows inspected in the snapshot; `excluded` includes incomplete, banned/system and signup-proof rows.
 - `eligible`: complete, previously unpaid pre-start accounts with a valid balance. `alreadyCredited` recognizes campaign receipts and older exact ledger entries; `balanceReview` covers balances that must not be credited as-is.

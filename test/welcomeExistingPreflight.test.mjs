@@ -64,6 +64,19 @@ test('snapshot preflight counts unpaid, legacy, complete, invalid and partial co
     assert.equal(limited.scanComplete,false);
     assert.equal(limited.budgetCheck,'partial_scan');
     assert.equal(limited.scanned,1);
+    // A snapshot timeout after the user page but before its receipt join
+    // must not declare that page complete or count its rows as unpaid.
+    const fakeTime = [0,0,0,0,0,10];
+    const timed=await run({maxDurationMs:10,clock:()=>fakeTime.shift()??10});
+    assert.equal(timed.scanComplete,false);
+    assert.equal(timed.budgetCheck,'partial_scan');
+    assert.equal(timed.scanned,0);
+    assert.equal(timed.eligible,0);
+    const nonSnapshot = client.startSession();
+    try {
+      await assert.rejects(readExistingWelcomePreflight({ db,session:nonSnapshot,startsAt,now,cap:100000,maxRows:10 }),
+        /invalid preflight inputs/);
+    } finally { await nonSnapshot.endSession(); }
     assert.ok(!JSON.stringify(full).includes('fixture-user'));
     assert.ok(observed.includes('find'));
     assert.ok(observed.every(command=>['find','endSessions'].includes(command)),JSON.stringify(observed));

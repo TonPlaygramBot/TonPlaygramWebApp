@@ -5,6 +5,9 @@ const oldKey = id => `${WELCOME_BONUS_ID}:${String(id)}`;
 const baseTxn = {
   detail:WELCOME_BONUS_ID, category:'welcome_signup', token:'TPG', status:'delivered', amount:BASE_TPG
 };
+const MAX_DURATION_MS = 25000;
+const QUERY_MAX_MS = 5000;
+const SCAN_DEADLINE = Symbol('welcomeScanDeadline');
 const fields = {
   _id:1, accountId:1, walletAddress:1, createdAt:1, telegramId:1, googleId:1, isBanned:1, isSystem:1,
   balance:1, transactions:{ $elemMatch:baseTxn }
@@ -32,51 +35,75 @@ export function parseWelcomePreflightOptions(env = process.env, now = Date.now()
 
 /** Aggregate-only read path. Run in one Mongo snapshot with read-only credentials. */
 export async function readExistingWelcomePreflight({
-  db, session, startsAt, now, cap, maxRows, pageSize = 250, maxDurationMs = 25000, clock = Date.now
+  db, session, startsAt, now, cap, maxRows, pageSize = 250, maxDurationMs = MAX_DURATION_MS, clock = () => performance.now()
 }) {
-  if (!session || !Number.isSafeInteger(startsAt) || !Number.isSafeInteger(now) || startsAt > now || startsAt >= DEADLINE ||
+  if (session?.snapshotEnabled !== true || session.hasEnded || !Number.isSafeInteger(startsAt) || !Number.isSafeInteger(now) || startsAt > now || startsAt >= DEADLINE ||
       !Number.isSafeInteger(cap) || cap < BASE_TPG || !Number.isSafeInteger(maxRows) || maxRows < 1 || maxRows > 10000 ||
-      !Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 500) throw new Error('invalid preflight inputs');
-  const opts = { session, maxTimeMS:5000 };
-  const stopAt = clock()+maxDurationMs;
+      !Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 500 || !Number.isSafeInteger(maxDurationMs) ||
+      maxDurationMs < 1 || maxDurationMs > MAX_DURATION_MS || typeof clock !== 'function') throw new Error('invalid preflight inputs');
+  const startedAt = clock();
+  if (!Number.isFinite(startedAt)) throw new Error('invalid preflight clock');
+  const stopAt = startedAt+maxDurationMs;
+  const remaining = () => {
+    const at=clock();
+    if (!Number.isFinite(at) || at<startedAt) throw new Error('invalid preflight clock');
+    return stopAt-at;
+  };
+  const read = async (operation) => {
+    const left = Math.floor(remaining());
+    if (left < 1) throw SCAN_DEADLINE;
+    try {
+      const result=await operation({session,maxTimeMS:Math.min(QUERY_MAX_MS,left)});
+      if (remaining() <= 0) throw SCAN_DEADLINE;
+      return result;
+    } catch (error) {
+      if (error?.code === 50 && (left <= QUERY_MAX_MS || remaining() <= 0)) throw SCAN_DEADLINE;
+      throw error;
+    }
+  };
   const users = db.collection('users');
   const signups = db.collection('welcome_bonus_verified_signups');
   const receipts = db.collection('welcome_bonus_receipts_v2');
   const legacy = db.collection('welcome_campaign_ledger');
-  const budget = await receipts.findOne({ _id:`${WELCOME_BONUS_ID}:budget:pool` },{ ...opts, projection:{spent:1} });
   const totals = { scanned:0, eligible:0, alreadyCredited:0, balanceReview:0, excluded:0 };
   const baseFilter = { createdAt:{ $lt:new Date(startsAt) } };
-  let after, scanComplete=false;
-  while (totals.scanned < maxRows && clock() < stopAt) {
-    const limit = Math.min(pageSize, maxRows-totals.scanned);
-    const filter = after === undefined ? baseFilter : { ...baseFilter, _id:{ $gt:after } };
-    const batch = await users.find(filter,{ ...opts, projection:fields }).sort({_id:1}).limit(limit+1).toArray();
-    const rows = batch.slice(0,limit);
-    scanComplete = batch.length <= limit;
-    if (!rows.length) break;
-    const ids = rows.map(row => row._id);
-    // Serialize reads in one session; Mongo sessions are not parallel-safe.
-    const proofKeys = await signups.find({ _id:{ $in:ids.map(verifiedWelcomeSignupKey) } },
-      { ...opts, projection:{completedAt:1} }).toArray();
-    const receiptKeys = new Set((await receipts.find({ _id:{ $in:ids.map(baseKey) } },
-      { ...opts, projection:{_id:1} }).toArray()).map(entry => entry._id));
-    const oldKeys = new Set((await legacy.find({ _id:{ $in:ids.map(oldKey) }, signup:BASE_TPG },
-      { ...opts, projection:{_id:1} }).toArray()).map(entry => entry._id));
-    const proofByKey = new Map(proofKeys.map(proof => [proof._id,proof]));
-    for (const row of rows) {
-      totals.scanned++;
-      if (classifyBaseEligibility(row,proofByKey.get(verifiedWelcomeSignupKey(row._id)),startsAt,now) !== 'existing') {
-        totals.excluded++;
-      } else if (receiptKeys.has(baseKey(row._id)) || oldKeys.has(oldKey(row._id)) || row.transactions?.length) {
-        totals.alreadyCredited++;
-      } else if (!Number.isSafeInteger(row.balance) || row.balance > Number.MAX_SAFE_INTEGER-BASE_TPG) {
-        totals.balanceReview++;
-      } else {
-        totals.eligible++;
+  let after, budget, scanComplete=false;
+  try {
+    budget = await read(opts => receipts.findOne(
+      { _id:`${WELCOME_BONUS_ID}:budget:pool` },{ ...opts, projection:{spent:1} }));
+    while (totals.scanned < maxRows) {
+      const limit = Math.min(pageSize, maxRows-totals.scanned);
+      const filter = after === undefined ? baseFilter : { ...baseFilter, _id:{ $gt:after } };
+      const batch = await read(opts => users.find(filter,{ ...opts, projection:fields }).sort({_id:1}).limit(limit+1).toArray());
+      const rows = batch.slice(0,limit);
+      if (!rows.length) { scanComplete=true; break; }
+      const ids = rows.map(row => row._id);
+      // Serialize reads in one session. Never classify a partially joined page.
+      const proofKeys = await read(opts => signups.find({ _id:{ $in:ids.map(verifiedWelcomeSignupKey) } },
+        { ...opts, projection:{completedAt:1} }).toArray());
+      const receiptKeys = new Set((await read(opts => receipts.find({ _id:{ $in:ids.map(baseKey) } },
+        { ...opts, projection:{_id:1} }).toArray())).map(entry => entry._id));
+      const oldKeys = new Set((await read(opts => legacy.find({ _id:{ $in:ids.map(oldKey) }, signup:BASE_TPG },
+        { ...opts, projection:{_id:1} }).toArray())).map(entry => entry._id));
+      const proofByKey = new Map(proofKeys.map(proof => [proof._id,proof]));
+      for (const row of rows) {
+        totals.scanned++;
+        if (classifyBaseEligibility(row,proofByKey.get(verifiedWelcomeSignupKey(row._id)),startsAt,now) !== 'existing') {
+          totals.excluded++;
+        } else if (receiptKeys.has(baseKey(row._id)) || oldKeys.has(oldKey(row._id)) || row.transactions?.length) {
+          totals.alreadyCredited++;
+        } else if (!Number.isSafeInteger(row.balance) || row.balance > Number.MAX_SAFE_INTEGER-BASE_TPG) {
+          totals.balanceReview++;
+        } else {
+          totals.eligible++;
+        }
       }
+      after = rows.at(-1)._id;
+      scanComplete = batch.length <= limit;
+      if (scanComplete) break;
     }
-    if (scanComplete) break;
-    after = rows.at(-1)._id;
+  } catch (error) {
+    if (error !== SCAN_DEADLINE) throw error;
   }
   const existingBaseTPG = totals.eligible*BASE_TPG;
   const remainingTPG = Number.isSafeInteger(budget?.spent) && budget.spent >= 0 ? Math.max(0,cap-budget.spent) : null;
