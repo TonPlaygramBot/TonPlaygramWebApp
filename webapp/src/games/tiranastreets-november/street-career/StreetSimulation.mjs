@@ -67,7 +67,7 @@ export const TUTORIAL = [
 /** Owns player intent, action timelines and adapters into the existing city loop.
  * All timers are simulation seconds; presentation never commits gameplay. */
 export class StreetSimulation {
-  constructor(state, world = new StreetWorld(), {civicWalk=true}={}) {
+  constructor(state, world = new StreetWorld(undefined,true,state.mode), {civicWalk=true}={}) {
     this.state = state;
     this.world = world;
     this.body = createBody(state.players.local.heading);

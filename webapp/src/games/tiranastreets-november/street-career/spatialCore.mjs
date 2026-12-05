@@ -3,6 +3,7 @@ import {groundHeight,buildingGround,terrainRay} from '../../tirana-east/terrainC
 import { detailPostObstacles } from '../../tirana-street-detail/sharedRoadDetails.mjs';
 import {shopObstacles} from '../shared/cityPopulation.mjs';
 import {vehicleSize} from '../shared/trafficSimulation.mjs';
+import {buildRoyaleRoofStairs} from './royaleRoofStairs.mjs';
 import {accessCollisionSolids} from '../shared/buildingAccess.mjs';
 import {tabakeveBridgeHeight,tabakeveCurbBlocks} from '../../tirana-tabakeve/quarterCore.mjs';
 /** Headless 3D queries over the SAME city footprints as the shared simulation.
@@ -60,9 +61,16 @@ const edgeHasMaterial=(b,a,c,q)=>{
  const dx=c[0]-a[0],dz=c[1]-a[1],l=Math.hypot(dx,dz)||1,nx=-dz/l*.004,nz=dx/l*.004;
  return solidAt(b,q[0]+nx,q[1]+nz)||solidAt(b,q[0]-nx,q[1]-nz);
 };
+const NO_ROYALE_STAIRS = Object.freeze([]);
+let cachedRoyaleStairs;
 export class StreetWorld {
   constructor(
-    solids = accessCollisionSolids([
+    solids,
+    legacyBounds = true,
+    mode
+  ) {
+    const usingStandardWorld = solids === undefined;
+    solids ??= accessCollisionSolids([
       ...collisionSolids,
       ...shopObstacles(),
       ...detailPostObstacles().map((p, i) => ({
@@ -76,13 +84,20 @@ export class StreetWorld {
           [p.x - p.w / 2, p.z + p.d / 2]
         ]
       }))
-    ]),
-    legacyBounds = true
-  ) {
+    ]);
     this.cells = new Map();
     this.fractures = [];
     this.legacyBounds = legacyBounds;
-    this.solids = solids.map((b) => ({
+    this.solids = [];
+    for (const b of solids) this.indexSolid(b);
+    this.royaleRoofStairs = usingStandardWorld && mode === 'royale-local-3d'
+      ? (cachedRoyaleStairs ??= Object.freeze(buildRoyaleRoofStairs(WORLD,this,{ground:groundHeight,inside:insidePolygon})))
+      : NO_ROYALE_STAIRS;
+    for (const route of this.royaleRoofStairs)
+      for (const tread of route.solids) this.indexSolid(tread);
+  }
+  indexSolid(b) {
+    const solid = {
       ...b,
       minY: (b.minY ?? b.minHeight ?? 0)+(b.baseY??buildingGround(b)),
       h:b.h+(b.baseY??buildingGround(b)),
@@ -90,21 +105,22 @@ export class StreetWorld {
       maxX: Math.max(...b.p.map((p) => p[0])),
       minZ: Math.min(...b.p.map((p) => p[1])),
       maxZ: Math.max(...b.p.map((p) => p[1]))
-    }));
-    for (const b of this.solids)
-      for (
-        let x = Math.floor((b.minX - 1) / 40);
-        x <= Math.floor((b.maxX + 1) / 40);
+    };
+    this.solids.push(solid);
+    const {minX,maxX,minZ,maxZ}=solid;
+    for (
+        let x = Math.floor((minX - 1) / 40);
+        x <= Math.floor((maxX + 1) / 40);
         x++
       )
         for (
-          let z = Math.floor((b.minZ - 1) / 40);
-          z <= Math.floor((b.maxZ + 1) / 40);
+          let z = Math.floor((minZ - 1) / 40);
+          z <= Math.floor((maxZ + 1) / 40);
           z++
         ) {
           const key = x + ',' + z;
           if (!this.cells.has(key)) this.cells.set(key, []);
-          this.cells.get(key).push(b);
+          this.cells.get(key).push(solid);
         }
   }
   nearby(x, z) {
