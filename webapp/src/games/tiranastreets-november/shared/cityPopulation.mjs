@@ -1,3 +1,4 @@
+import {pickCarriedItem,equipCarriedItem} from './carriedLoadout.mjs';
 import { groundHeight } from '../../tirana-east/terrainCore.mjs';
 import { WORLD } from './world.mjs';
 import { WEAPONS, WEAPON_BY_ID } from './weapons.mjs';
@@ -116,6 +117,12 @@ export function collectWeapon(state,p,id){
   // stashes above never switch weapons or cancel an in-progress reload.
   if(inv){inv.reserve=Math.min(reserveCapacity(w),inv.reserve+available);}
   else p.inventory[item.weapon]={ammo:Math.min(w.magazine,available),reserve:Math.min(reserveCapacity(w),Math.max(0,available-w.magazine))};
-  item.collected=true;item.collectedBy=p.id;p.weapon=item.weapon;p.reloadAt=0;p.nextShot=0;p.shopMessage=`${w.label} picked up`;
+  item.collected=true;item.collectedBy=p.id;
+  if(Array.isArray(p.carriedSlots)){
+    if(pickCarriedItem(p,item.weapon,WEAPON_BY_ID)){
+      equipCarriedItem(p,item.weapon,WEAPON_BY_ID);p.nextShot=0;
+    }else{p.shopMessage=`${w.label} stored in inventory; all three carry slots are filled.`;return true;}
+  }else{p.weapon=item.weapon;p.reloadAt=0;p.nextShot=0;}
+  p.shopMessage=`${w.label} picked up`;
   return true;
 }

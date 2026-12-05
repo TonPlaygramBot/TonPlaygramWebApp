@@ -63,6 +63,8 @@ export type Player = Point &
     nextShot: number;
     reloadAt: number;
     weapon: string;
+    carriedSlots?: (string | null)[];
+    holsteredWeapon?: string;
     inventory: Record<string, { ammo: number; reserve: number }>;
     kills: number;
     shopMessage: string;

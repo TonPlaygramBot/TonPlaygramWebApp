@@ -1264,8 +1264,10 @@ export class StreetSimulation {
     if (live.kind === 'loot') {
       const l = this.loot.find((l) => l.id === a.targetId);
       if (!l || this.claimed.has(l.id)) return;
+      const priorWeapon=this.player.weapon,priorReload=this.player.reloadAt;
       if(!collectWeapon(this.state,this.player,l.id)){this.body.notice=this.player.shopMessage;return;}
-      if(l.kind !== 'ammo')this.body.combat = 'ready';
+      if(l.kind !== 'ammo'&&(this.player.weapon!==priorWeapon||this.player.reloadAt!==priorReload))
+        this.body.combat=this.player.weapon?'ready':'unarmed';
       if(l.collected)this.claimed.add(l.id);
       this.body.notice=this.player.shopMessage;
       this.event('loot', { targetId: l.id });

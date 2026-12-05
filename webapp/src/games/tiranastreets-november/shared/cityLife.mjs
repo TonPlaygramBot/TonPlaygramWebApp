@@ -1,3 +1,4 @@
+import {equipCarriedItem,holsterCarriedItem} from './carriedLoadout.mjs';
 import {placeCafeConversation} from './cafeConversations.mjs';
 import {armorCapacity} from './equipment.mjs';
 import {ammunitionQuote, reserveCapacity} from './ammunition.mjs';
@@ -206,6 +207,7 @@ export function lifeAction(state, p, action) {
     return true;
   }
   if (action === "holster") {
+    if(Array.isArray(p.carriedSlots)){holsterCarriedItem(p,WEAPON_BY_ID);return true;}
     if(p.weapon){p.holsteredWeapon=p.weapon;p.weapon='';}
     else p.weapon=p.inventory[p.holsteredWeapon]&&WEAPON_BY_ID.get(p.holsteredWeapon)?.category!=='equipment'?p.holsteredWeapon:Object.keys(p.inventory).find(id=>WEAPON_BY_ID.get(id)?.category!=='equipment')||'';
     p.reloadAt = 0;
@@ -213,6 +215,7 @@ export function lifeAction(state, p, action) {
   }
   if (action.startsWith("equip:")) {
     const id = action.slice(6);
+    if(Array.isArray(p.carriedSlots)){equipCarriedItem(p,id,WEAPON_BY_ID);return true;}
     if(!id){p.weapon='';p.reloadAt=0;return true;}
     if (p.inventory[id] && WEAPON_BY_ID.has(id) && WEAPON_BY_ID.get(id).category!=='equipment') {
       p.weapon = id;

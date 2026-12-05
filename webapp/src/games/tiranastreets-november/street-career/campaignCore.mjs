@@ -1,3 +1,4 @@
+import {normalizeCarriedSlots} from '../shared/carriedLoadout.mjs';
 import {ACTION_CHAPTER_IDS} from './actionChapters.mjs';
 import {OPERATION_IDS} from '../shared/streetOperations.mjs';
 import {normalizeCheckpoint,normalizePickupState} from './checkpointCore.mjs';
@@ -44,8 +45,11 @@ export function createCampaign(missions, weapons, starter) {
       inventory[starter] = {ammo: w.magazine, reserve: w.magazine * 3};
     }
     if(arsenal.has(starter)&&arsenal.has('combatKnife'))ensureStarterWeapons({inventory});
-    return {cash: Math.floor(number(raw?.cash, 750, 10000000)), inventory,
-      weapon: raw?.weapon === '' ? '' : raw?.weapon === 'fpsGunAttack' ? starter : Object.hasOwn(inventory, raw?.weapon) && arsenal.get(raw.weapon)?.category!=='equipment' ? raw.weapon : Object.hasOwn(inventory,starter) ? starter : Object.keys(inventory).find(id=>arsenal.get(id)?.category!=='equipment') || ''};
+    const preferred = raw?.weapon === '' ? '' : raw?.weapon === 'fpsGunAttack' ? starter : Object.hasOwn(inventory, raw?.weapon) && arsenal.get(raw.weapon)?.category!=='equipment' ? raw.weapon : Object.hasOwn(inventory,starter) ? starter : Object.keys(inventory).find(id=>arsenal.get(id)?.category!=='equipment') || '';
+    const carriedSlots=normalizeCarriedSlots(raw?.carriedSlots,inventory,arsenal,preferred);
+    const weapon=carriedSlots.includes(preferred)?preferred:'';
+    const holsteredWeapon=carriedSlots.includes(raw?.holsteredWeapon)?raw.holsteredWeapon:weapon;
+    return {cash: Math.floor(number(raw?.cash, 750, 10000000)), inventory, weapon, holsteredWeapon, carriedSlots};
   }
   function fresh() { return {version: 1, completed: [], best: {}, records: {}, loadout: loadout(null), active: null, explore:null, economy:normalizeCityEconomy(null),worldPickups:normalizePickupState(null)}; }
   function normalize(raw) {
@@ -115,6 +119,7 @@ export function createCampaign(missions, weapons, starter) {
   function apply(player, raw) {
     const l = loadout(raw);
     player.cash = l.cash; player.weapon = l.weapon; player.inventory = l.inventory;
+    player.carriedSlots = l.carriedSlots; player.holsteredWeapon = l.holsteredWeapon;
     player.reloadAt = 0; player.nextShot = 0;
   }
   function load(storage) {
