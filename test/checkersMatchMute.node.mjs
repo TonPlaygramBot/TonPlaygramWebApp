@@ -27,7 +27,7 @@ test('Checkers skips muted sounds and uses current volume on the next move', () 
   assert.equal(audio.currentTime, 0);
   assert.equal(audio.volume, 0.6);
   volume = 0.25;
-  play(audio);
+  play(audio, 0.72);
   assert.equal(plays, 2);
-  assert.equal(audio.volume, 0.25);
+  assert.equal(audio.volume, 0.18);
 });
