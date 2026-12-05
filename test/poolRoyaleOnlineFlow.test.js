@@ -872,3 +872,57 @@ test('Pool does not refund an uncertain reconnect and replays the same started m
   assert.deepEqual(amounts, [-100]);
   assert.equal(refs.stakeDebitRef.current, null);
 });
+
+
+test('a second mobile reconnect supersedes an unfinished register acknowledgement', async () => {
+  class DelayedReconnectSocket extends MockSocket {
+    registerReplies = [];
+    deferRegister = false;
+    emit(event, payload, cb) {
+      if (event === 'register' && this.deferRegister) {
+        this.registerRequests.push(payload);
+        this.registerReplies.push(cb);
+        return true;
+      }
+      return super.emit(event, payload, cb);
+    }
+  }
+  const socket = new DelayedReconnectSocket();
+  const refs = createRefs();
+  const debits = [], started = [];
+  const state = createState();
+  await runPoolRoyaleOnlineFlow({
+    stake: { token: 'TPG', amount: 100 }, variant: 'uk', playType: 'regular', mode: 'online',
+    deps: { ensureAccountId: async () => 'acct-flap', getAccountBalance: async () => ({balance: 200}),
+      getTelegramId: () => 'tg-flap', addTransaction: async (...args) => { debits.push(args); }, socket },
+    state, refs, onGameStart: packet => started.push(packet),
+    timeouts: { seat: 600, matchmaking: 1200, register: 600 }
+  });
+  const tableId = 'tbl-flap';
+  const roster = [{id:'acct-flap'},{id:'acct-other'}];
+  socket.seatRequests[0].cb({success:true, tableId, started:false, players:[roster[0]]});
+  socket.deferRegister = true;
+  for (let index = 0; index < 2; index++) {
+    socket.connected = false;
+    socket.emit('disconnect', 'transport close');
+    socket.connect();
+  }
+  try {
+    assert.equal(socket.registerReplies.length, 2, 'new transport must register even while old ACK is pending');
+    socket.registerReplies[1]({success:true});
+    await delay(0);
+    socket.registerReplies[0]({success:true});
+    await delay(0);
+    assert.equal(socket.seatRequests.length, 2, 'only the current transport may restore the seat');
+    assert.equal(socket.seatRequests[1].payload.tableId, tableId);
+    assert.equal(socket.seatRequests[1].payload.poolSeatRecovery, true);
+    socket.seatRequests[1].cb({success:true, tableId, started:true, players:roster,
+      gameStart:{tableId, players:roster, currentTurn:'acct-other'}});
+    assert.equal(started.length, 1);
+    assert.equal(debits.length, 1);
+    assert.equal(socket.leaveRequests.length, 0);
+  } finally {
+    socket.registerReplies.forEach(reply => reply({success:false}));
+    await refs.cleanupRef.current?.({preserveSeat:true});
+  }
+});
