@@ -11,7 +11,8 @@ export function mountPikLotiFacade(buildings:Building[],offTrack:((x:number,z:nu
  const node=new T.Group();node.name='Hotel Pik Loti — reviewed exterior';node.userData={source:PIK_LOTI_PHOTO,approximate:true};
  node.position.set(x,buildingGround(host),z);node.rotation.y=-Math.atan2(b[1]-a[1],b[0]-a[0]);
  const parts:T.BufferGeometry[]=[];
- function append(g:T.BufferGeometry,hex:number){
+ function append(input:T.BufferGeometry,hex:number){
+  const g=input.index?input.toNonIndexed():input;if(g!==input)input.dispose();
   const c=new T.Color(hex),rgb=new Float32Array(g.getAttribute('position').count*3);
   for(let i=0;i<rgb.length;i+=3){rgb[i]=c.r;rgb[i+1]=c.g;rgb[i+2]=c.b;}
   g.setAttribute('color',new T.BufferAttribute(rgb,3));parts.push(g);
