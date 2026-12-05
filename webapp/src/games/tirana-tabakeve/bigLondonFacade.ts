@@ -6,7 +6,7 @@ export const BIG_LONDON_BUILDING='443994901';
 export const BIG_LONDON_TENANT='node/11386381423';
 type Host={id:string;p:number[][];h:number;minHeight?:number;holes?:number[][][]};
 type Shop={id:string;buildingId:string;x:number;z:number;yaw:number};
-export function mountBigLondonFacade(buildings:Host[],storefronts:Shop[],blocked?:(x:number,z:number,r:number)=>boolean){
+export function mountBigLondonFacade(buildings:Host[],storefronts:Shop[],blocked:((x:number,z:number,r:number)=>boolean)|undefined,materials:T.Material[],textures:T.Texture[]){
  const host=buildings.find(b=>b.id===BIG_LONDON_BUILDING);
  const shop=storefronts.find(s=>s.id===BIG_LONDON_TENANT&&s.buildingId===BIG_LONDON_BUILDING);
  if(!host||!shop||!(Number.isFinite(shop.x)&&Number.isFinite(shop.z)&&Number.isFinite(shop.yaw))||blocked?.(shop.x,shop.z,6))return null;
@@ -39,7 +39,7 @@ export function mountBigLondonFacade(buildings:Host[],storefronts:Shop[],blocked
  box(0,5.47,.15,w,.11,.19,0xb2aaa1);
  box(0,3.22,.30,w,.13,.55,0xc7b7a2);
  const mesh=new T.Mesh(mergeGeometries(geometry),new T.MeshStandardMaterial({vertexColors:true,roughness:.78}));
- geometry.forEach(g=>g.dispose());mesh.receiveShadow=true;node.add(mesh);
+ geometry.forEach(g=>g.dispose());materials.push(mesh.material);mesh.receiveShadow=true;node.add(mesh);
  const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=128;
  const ctx=canvas.getContext('2d');
  if(ctx){
@@ -47,7 +47,7 @@ export function mountBigLondonFacade(buildings:Host[],storefronts:Shop[],blocked
   ctx.font='bold 54px sans-serif';ctx.fillStyle='#415b6d';ctx.fillText('DHOMA BRITANIKE',26,78,625);
   ctx.fillStyle='#aa282e';ctx.fillText('BIG',677,80);ctx.fillStyle='#304a75';ctx.font='bold 40px sans-serif';ctx.fillText('MARKET',781,80);
   const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;
-  const material=new T.MeshStandardMaterial({map:tex,roughness:.81,emissive:0x45484b,emissiveIntensity:.25,emissiveMap:tex});
+  const material=new T.MeshStandardMaterial({map:tex,roughness:.81,emissive:0x45484b,emissiveIntensity:.25,emissiveMap:tex});materials.push(material);textures.push(tex);
   const sign=(x:number,y:number,width:number,start:number,end:number,m:T.Material)=>{
    const p=new T.PlaneGeometry(width,.35),uv=p.getAttribute('uv');
    for(let i=0;i<uv.count;i++)uv.setX(i,start+(end-start)*uv.getX(i));
