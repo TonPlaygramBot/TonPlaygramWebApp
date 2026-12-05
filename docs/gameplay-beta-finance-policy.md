@@ -19,3 +19,23 @@ Mounted at app root after the API limiter but before the reviewed handlers. A de
 Under the same explicit opt-in flag, this staging beta is **local-only**: Engine.IO declines both websocket and polling handshakes; the Colyseus chess gateway is not started and its HTTP prefix responds unavailable. This intentionally disables online matches and socket-based social features in that isolated deployment. The existing Four in a Row AI branch navigates directly to a local board and does not start its online join or sync effect; in-browser staging play remains to be checked. See [Socket.IO handshake option](https://socket.io/docs/v4/server-options/#allowrequest).
 
 This matrix is deliberately narrow. It does **not** cover separately hosted realtime services, bot commands/webhook, jobs, active game settlement, cross-service DB clients, mining/rewards/check-in/tasks, all admin state changes, or any other legacy money writer. It does not verify that a guest can complete an actual staged match or that main-app signed login avoids the guarded compatibility endpoints. Before a public beta, review each of those areas, explicitly gate any remaining financial actions, and run actual HTTP and gameplay staging smoke. Only serve guest/free-play modes whose settlement behavior is verified. Presale/Welcome and scoped Tirana storefront remain off unless independently cleared; this guard never activates them.
+
+
+## API-hosted background isolation
+
+The same staging switch skips the actual periodic refund/recovery callbacks for legacy Bowling, Kart and Blackwater reservations. It also detaches Telegram bot launch and webhook registration from this API instance. These skips are **not safe substitutes for resource isolation**: stage must use a separate disposable database and no production credentials or external workers, and no live pending reservation should depend on it for recovery. Do not configure the flag on the live environment. The normal/default instance still launches the configured bot and runs existing recovery.
+
+## Whole catalogue track
+
+The catalogue stays unchanged (15 current entries). Treat these as a staged smoke matrix, not as a claim that they are all account-free, installed, or playable in that environment.
+
+| Source entry | What to prove in the actual staged build |
+|---|---|
+| 4 in a Row, Tennis, Table Tennis, Air Hockey | Existing AI lobby branches start a complete local round without sockets, purchase or settlement. |
+| Chess, Checkers | Local AI defaults; verify opening, a game action, end/reset without invoking stake routes. |
+| Ludo, Murlan, Domino, Texas Hold'em | Existing local lobby branches; verify free/local selection and no stake or settlement activity. |
+| Pool, Snooker | Validate local practice versus AI separately; online tournament routes are not in the local beta. |
+| Kart Racing, Tirana Streets | Actual game UI and local-mode entry; verify progression, resume and no shared wallet write. Racing and Streets share the city scene but use different game flows. |
+| Snake and Ladder | Follow the catalog path to local board; verify roll, turn handoff and restart without multiplayer/wallet. |
+
+Online, social, purchase, stakes and token-related features stay on the separate full-platform track, not removed from the catalogue or globally declared ready. Readable sign-in/account flow, messaging and device/performance QA remain separate launch responsibilities.

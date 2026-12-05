@@ -42,6 +42,7 @@ import broadcastRoutes from './routes/broadcast.js';
 import storeRoutes from './routes/store.js';
 import {createGameplayBetaFinanceGate} from './utils/gameplayBetaFinancePolicy.js';
 import {gameplayBetaLocalOnlyRealtime,denyGameplayBetaRealtimeHttp} from './utils/gameplayBetaRealtimePolicy.js';
+import {gameplayBetaAllowsBackgroundWrites} from './utils/gameplayBetaBackgroundPolicy.js';
 import adsRoutes from './routes/ads.js';
 import influencerRoutes from './routes/influencer.js';
 import onlineRoutes from './routes/online.js';
@@ -230,6 +231,7 @@ const corsOptions = {
 app.use(cors(corsOptions));
 const httpServer = http.createServer(app);
 const betaRealtime = gameplayBetaLocalOnlyRealtime();
+const backgroundWritesAllowed = gameplayBetaAllowsBackgroundWrites();
 const chessGateway = betaRealtime.localOnly ? null : await createChessGateway({
   accountApiUrl: `http://127.0.0.1:${PORT}`,
   allowOrigin: (origin) => !origin || isAllowedCorsOrigin(origin)
@@ -304,12 +306,14 @@ const kartRoyale = attachKartRoyale(io, {
 // Recovery only: refund expired reservations from retired games. No new matches.
 const blackwaterStake = createBlackwaterStakeService();
 const bowlingStake = createBowlingStakeService();
-// Expired persisted reservations are refunded even after a process restart.
-setInterval(() => {
-  bowlingStake.recoverExpired().catch((error) => console.error('Bowling recovery:', error.message));
-  kartStake.recoverExpired().catch((error) => console.error('Kart recovery:', error.message));
-  blackwaterStake.recoverExpired().catch((error) => console.error('Blackwater recovery:', error.message));
-}, 60_000).unref();
+// Recovery refunds persisted reservations. Never run it on a local-only beta instance.
+if (backgroundWritesAllowed) {
+  setInterval(() => {
+    bowlingStake.recoverExpired().catch((error) => console.error('Bowling recovery:', error.message));
+    kartStake.recoverExpired().catch((error) => console.error('Kart recovery:', error.message));
+    blackwaterStake.recoverExpired().catch((error) => console.error('Blackwater recovery:', error.message));
+  }, 60_000).unref();
+}
 
 // Expose socket.io instance and userSockets map for routes
 app.set('io', io);
@@ -521,7 +525,7 @@ function sendIndex(res, pathname = '/') {
 }
 
 const telegramBotEnabled =
-  process.env.SKIP_BOT_LAUNCH !== '1' && isTelegramBotEnabled();
+  backgroundWritesAllowed && process.env.SKIP_BOT_LAUNCH !== '1' && isTelegramBotEnabled();
 const telegramWebhook = telegramBotEnabled ? getTelegramWebhookConfig() : null;
 if (telegramWebhook) {
   app.post(telegramWebhook.path, bot.webhookCallback(telegramWebhook.path));
@@ -547,6 +551,7 @@ function launchBotWithDelay() {
 }
 
 if (telegramBotEnabled) launchBotWithDelay();
+else if (!backgroundWritesAllowed) console.log('Skipping Telegram bot launch and stake recovery in local-only gameplay beta');
 else if (process.env.SKIP_BOT_LAUNCH === '1') console.log('Skipping Telegram bot launch');
 else console.log('Skipping Telegram bot launch in pull-request preview');
 
