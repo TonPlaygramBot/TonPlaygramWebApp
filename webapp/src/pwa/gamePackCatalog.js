@@ -16,10 +16,14 @@ export const FALLBACK_GAME_PACK_CATALOG = Object.freeze({
       schemaVersion: 1, id: definition.id, version: 'fallback-2',
       dependencies: definition.dependencies || [],
       assets: (definition.files || []).map(file => `/${file}`),
-      assetSources: ['/pwa/offline-assets.json', '/pwa/gltf-assets.json'].map(url => ({
-        url, includePrefixes: (definition.roots || []).map(root => `/${root}/`),
-        excludePrefixes: (definition.excludeRoots || []).map(root => `/${root}/`)
-      }))
+      // Exact-file packs have no roots. Never scan a global inventory for them.
+      assetSources: definition.roots?.length
+        ? ['/pwa/offline-assets.json', '/pwa/gltf-assets.json'].map(url => ({
+            url, includePrefixes: definition.roots.map(root => `/${root}/`),
+            excludePrefixes: (definition.excludeRoots || []).map(root => `/${root}/`),
+            excludeFiles: (definition.excludeFiles || []).map(file => `/${file}`)
+          }))
+        : []
     }
   }))
 });
@@ -55,7 +59,10 @@ const normalizeAsset = value => {
   };
 };
 
-const prefixMatches = (url, prefixes = []) => !prefixes.length || prefixes.some(prefix => url.startsWith(prefix));
+const scopedPrefixes = input => Array.isArray(input)
+  ? input.filter(prefix => typeof prefix === 'string' && /^\/[^/]+(?:\/[^/]+)*\/$/.test(prefix)
+      && !prefix.split('/').some(part => part === '.' || part === '..'))
+  : [];
 const prefixExcluded = (url, prefixes = []) => prefixes.some(prefix => url.startsWith(prefix));
 
 async function fetchJsonWithMetadataCache(url, networkFetch) {
@@ -155,6 +162,10 @@ export async function resolveGamePackAssets(manifest, { fetchImpl } = {}) {
   if (networkFetch) {
     for (const assetSource of manifest.assetSources || []) {
       if (!assetSource?.url) continue;
+      const includePrefixes = scopedPrefixes(assetSource.includePrefixes);
+      // Older/malformed persisted manifests must not opt into the entire catalog.
+      if (!includePrefixes.length) continue;
+      const excludedFiles = new Set(Array.isArray(assetSource.excludeFiles) ? assetSource.excludeFiles : []);
       try {
         const sourceAssets = await fetchJsonWithMetadataCache(assetSource.url, networkFetch);
         if (!Array.isArray(sourceAssets)) continue;
@@ -162,8 +173,8 @@ export async function resolveGamePackAssets(manifest, { fetchImpl } = {}) {
         for (const candidate of sourceAssets) {
           const asset = normalizeAsset(candidate);
           if (!asset) continue;
-          if (!prefixMatches(asset.url, assetSource.includePrefixes || [])) continue;
-          if (prefixExcluded(asset.url, assetSource.excludePrefixes || [])) continue;
+          if (!includePrefixes.some(prefix => asset.url.startsWith(prefix))) continue;
+          if (excludedFiles.has(asset.url) || prefixExcluded(asset.url, assetSource.excludePrefixes || [])) continue;
           if (!assets.has(asset.url)) assets.set(asset.url, asset);
         }
       } catch (error) {
