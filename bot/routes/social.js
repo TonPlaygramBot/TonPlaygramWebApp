@@ -7,8 +7,19 @@ import socialAuthenticate from '../middleware/socialAuth.js';
 import socialMessages from './socialMessages.js';
 import { sendPushNotifications } from '../services/pushNotificationService.js';
 
+import MessengerPushDevice from '../models/MessengerPushDevice.js';
+import { createMessengerPushDeviceHandlers } from './messengerPushDeviceHandlers.js';
+
 const router = Router();
 router.use(socialAuthenticate);
+const messengerPushDevices = createMessengerPushDeviceHandlers({devices:MessengerPushDevice});
+router.get('/push/messenger/session', (req,res) => {
+  if (process.env.MESSENGER_PUSH_BINDING_ENABLED !== 'true') return res.status(404).json({error:'not_found'});
+  if (req.auth?.socialVerified !== true || !req.socialUser?.accountId) return res.status(401).json({error:'reauthentication_required'});
+  return res.json({accountId:String(req.socialUser.accountId)});
+});
+router.post('/push/messenger/bind', messengerPushDevices.bind);
+router.post('/push/messenger/revoke', messengerPushDevices.revoke);
 router.use(socialMessages);
 
 function authCanUseIdentity(auth, identity) {

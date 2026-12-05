@@ -12,6 +12,7 @@ import com.getcapacitor.BridgeActivity;
 public final class MessengerActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle state) {
+        registerPlugin(MessengerPushJournalPlugin.class);
         super.onCreate(state);
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         NotificationManager manager = getSystemService(NotificationManager.class);
