@@ -76,6 +76,7 @@ import GiftPopup from '../../components/GiftPopup.jsx';
 import InfoPopup from '../../components/InfoPopup.jsx';
 import { socket } from '../../utils/socket.js';
 import { giftSounds } from '../../utils/giftSounds.js';
+import { createChessGiftAudio } from '../../games/chess/chessGiftAudio.mjs';
 
 /**
  * CHESS 3D — Procedural, Modern Look (no external models)
@@ -6407,6 +6408,7 @@ function Chess3D({
   const mateSoundRef = useRef(null);
   const laughSoundRef = useRef(null);
   const audioStopTimeoutsRef = useRef(new Map());
+  const chessGiftAudio = useMemo(() => createChessGiftAudio(), []);
   const lastBeepRef = useRef({ white: null, black: null });
   const controlsRef = useRef(null);
   const fitRef = useRef(() => {});
@@ -7510,14 +7512,18 @@ function Chess3D({
       }
     }
     if (!effectiveSoundEnabled) {
+      chessGiftAudio.stopAll();
       audioStopTimeoutsRef.current.forEach((timeoutId) => clearTimeout(timeoutId));
       audioStopTimeoutsRef.current.clear();
     }
-  }, [effectiveSoundEnabled]);
+  }, [effectiveSoundEnabled, chessGiftAudio]);
+
+  useEffect(() => () => chessGiftAudio.stopAll(), [chessGiftAudio]);
 
   useEffect(() => {
     const handleVolumeChange = () => {
       const volume = getGameVolume();
+      chessGiftAudio.setVolume(volume);
       if (timerSoundRef.current) {
         timerSoundRef.current.volume = settingsRef.current.soundEnabled ? volume : 0;
       }
@@ -7538,7 +7544,7 @@ function Chess3D({
     return () => {
       window.removeEventListener('gameVolumeChanged', handleVolumeChange);
     };
-  }, []);
+  }, [chessGiftAudio]);
 
   useEffect(() => {
     const apply = arenaRef.current?.applySideColorHex;
@@ -11257,38 +11263,7 @@ function Chess3D({
             icon.style.zIndex = '9999';
             document.body.appendChild(icon);
             const giftSound = giftSounds[gift.id];
-            if (giftSound && effectiveSoundEnabled) {
-              const audio = new Audio(giftSound);
-              audio.volume = getGameVolume();
-              if (gift.id === 'coffee_boost') {
-                audio.currentTime = 4;
-                audio.play().catch(() => {});
-                setTimeout(() => {
-                  audio.pause();
-                }, 4000);
-              } else if (gift.id === 'magic_trick') {
-                audio.play().catch(() => {});
-                setTimeout(() => {
-                  audio.pause();
-                }, 4000);
-              } else if (gift.id === 'fireworks') {
-                audio.play().catch(() => {});
-                setTimeout(() => {
-                  audio.pause();
-                }, 6000);
-              } else if (gift.id === 'surprise_box') {
-                audio.play().catch(() => {});
-                setTimeout(() => {
-                  audio.pause();
-                }, 5000);
-              } else if (gift.id === 'bullseye') {
-                setTimeout(() => {
-                  audio.play().catch(() => {});
-                }, 2500);
-              } else {
-                audio.play().catch(() => {});
-              }
-            }
+            if (effectiveSoundEnabled) chessGiftAudio.play(gift.id, giftSound, getGameVolume());
             const animation = icon.animate(
               [
                 { transform: `translate(${s.left + s.width / 2}px, ${s.top + s.height / 2}px) scale(1)` },

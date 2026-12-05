@@ -93,6 +93,7 @@ import ConfirmPopup from "../../components/ConfirmPopup.jsx";
 import PlayerPopup from "../../components/PlayerPopup.jsx";
 import GiftPopup from "../../components/GiftPopup.jsx";
 import { giftSounds } from "../../utils/giftSounds.js";
+import { createSnakeGiftAudio } from '../../games/snake/snakeGiftAudio.mjs';
 import { moveSeq, flashHighlight, applyEffect as applyEffectHelper } from "../../utils/moveHelpers.js";
 import { getSnakeInventory, isSnakeOptionUnlocked, snakeAccountId } from "../../utils/snakeInventory.js";
 import { playLudoDiceRollSfx, playLudoTokenStepSfx } from "../../utils/ludoSfx.js";
@@ -1038,6 +1039,9 @@ export default function SnakeAndLadder() {
   const [showQuitInfo, setShowQuitInfo] = useState(false);
   useTelegramBackButton(() => setShowLobbyConfirm(true));
   const navigate = useNavigate();
+  const snakeGiftAudio = useMemo(() => createSnakeGiftAudio({
+    isMuted: isGameMuted, getVolume: getGameVolume,
+  }), []);
 
   const [accountId, setAccountId] = useState(() => getPlayerId());
   const resolvedAccountId = useMemo(() => snakeAccountId(accountId), [accountId]);
@@ -1068,14 +1072,22 @@ export default function SnakeAndLadder() {
   }, [resolvedAccountId]);
 
   useEffect(() => {
-    const handler = () => setMuted(isGameMuted());
+    const handler = () => {
+      const nextMuted = isGameMuted();
+      if (nextMuted) snakeGiftAudio.stopAll();
+      setMuted(nextMuted);
+    };
     window.addEventListener('gameMuteChanged', handler);
-    return () => window.removeEventListener('gameMuteChanged', handler);
-  }, []);
+    return () => {
+      window.removeEventListener('gameMuteChanged', handler);
+      snakeGiftAudio.stopAll();
+    };
+  }, [snakeGiftAudio]);
 
   useEffect(() => {
     const handler = () => {
       const vol = getGameVolume();
+      snakeGiftAudio.syncVolume();
       [
         moveSoundRef,
         snakeSoundRef,
@@ -1095,7 +1107,7 @@ export default function SnakeAndLadder() {
     };
     window.addEventListener('gameVolumeChanged', handler);
     return () => window.removeEventListener('gameVolumeChanged', handler);
-  }, []);
+  }, [snakeGiftAudio]);
 
   useEffect(() => {
     const id = accountId || getPlayerId();
@@ -3346,59 +3358,7 @@ export default function SnakeAndLadder() {
                 icon.style.transform = `translate(${s.left + s.width / 2}px, ${s.top + s.height / 2}px) scale(1)`;
                 icon.style.zIndex = '9999';
                 document.body.appendChild(icon);
-                const giftSound = giftSounds[gift.id];
-                if (gift.id === 'laugh_bomb' && !muted) {
-                  bombSoundRef.current.currentTime = 0;
-                  bombSoundRef.current.play().catch(() => {});
-                  hahaSoundRef.current.currentTime = 0;
-                  hahaSoundRef.current.play().catch(() => {});
-                  scheduleTimeout(() => {
-                    hahaSoundRef.current.pause();
-                  }, 5000);
-                } else if (gift.id === 'coffee_boost' && !muted) {
-                  const a = new Audio(giftSound);
-                  a.volume = getGameVolume();
-                  a.currentTime = 4;
-                  a.play().catch(() => {});
-                  scheduleTimeout(() => {
-                    a.pause();
-                  }, 4000);
-                } else if (gift.id === 'baby_chick' && !muted) {
-                  const a = new Audio(giftSound);
-                  a.volume = getGameVolume();
-                  a.play().catch(() => {});
-                } else if (gift.id === 'magic_trick' && !muted) {
-                  const a = new Audio(giftSound);
-                  a.volume = getGameVolume();
-                  a.play().catch(() => {});
-                  scheduleTimeout(() => {
-                    a.pause();
-                  }, 4000);
-                } else if (gift.id === 'fireworks' && !muted) {
-                  const a = new Audio(giftSound);
-                  a.volume = getGameVolume();
-                  a.play().catch(() => {});
-                  scheduleTimeout(() => {
-                    a.pause();
-                  }, 6000);
-                } else if (gift.id === 'surprise_box' && !muted) {
-                  const a = new Audio(giftSound);
-                  a.volume = getGameVolume();
-                  a.play().catch(() => {});
-                  scheduleTimeout(() => {
-                    a.pause();
-                  }, 5000);
-                } else if (gift.id === 'bullseye' && !muted) {
-                  const a = new Audio(giftSound);
-                  a.volume = getGameVolume();
-                  scheduleTimeout(() => {
-                    a.play().catch(() => {});
-                  }, 2500);
-                } else if (giftSound) {
-                  const a = new Audio(giftSound);
-                  a.volume = getGameVolume();
-                  a.play().catch(() => {});
-                }
+                snakeGiftAudio.play(gift.id, giftSounds[gift.id], SNAKE_SFX.bomb);
                 const animation = icon.animate(
                   [
                     { transform: `translate(${s.left + s.width / 2}px, ${s.top + s.height / 2}px) scale(1)` },
