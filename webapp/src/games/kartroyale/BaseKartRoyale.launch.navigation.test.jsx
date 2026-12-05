@@ -1,7 +1,7 @@
 import React,{act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {expect,it,vi} from 'vitest';
-const harness=vi.hoisted(()=>({makeTrack:vi.fn(),game:null}));
+const harness=vi.hoisted(()=>({makeTrack:vi.fn(),volume:vi.fn(),game:null}));
 vi.mock('./simulation.mjs',async importOriginal=>{
  const actual=await importOriginal();harness.makeTrack.mockImplementation(actual.makeTrack);
  return {...actual,makeTrack:harness.makeTrack};
@@ -11,7 +11,7 @@ vi.mock('./renderer',()=>({KartRenderer:class{
  load=vi.fn(async()=>{});setColor=vi.fn();setKart=vi.fn();setQuality=vi.fn();setCameraMode=vi.fn();
  networkInput=vi.fn(()=>this.input);networkState=vi.fn();showGarage=vi.fn();startLocal=vi.fn();startCaptainDuel=vi.fn();startFirstBattleCareer=vi.fn();startDriftBattleCareer=vi.fn();startCombatRace=vi.fn();queueCombatReload=vi.fn();queueCombatPulse=vi.fn();pause=vi.fn();clearInput=vi.fn(()=>{this.input={};this.combatInput={reload:false};});destroy=vi.fn();
 }}));
-vi.mock('./audio',()=>({KartAudio:class{unlock(){}update(){}silence(){}beep(){}destroy(){}setMuted(){}}}));
+vi.mock('./audio',()=>({KartAudio:class{unlock(){}update(){}silence(){}beep(){}destroy(){}setMuted(){}setVolume(v){harness.volume(v)}}}));
 import BaseKartRoyale from './BaseKartRoyale';
 import {TRACKS} from './simulation.mjs';
 const firstTrack=TRACKS[0].id;
@@ -36,6 +36,18 @@ it('opens the real garage, prepares only the shown circuit and starts an AI race
   expect(harness.game.startLocal).toHaveBeenCalledWith(firstTrack,'pro',false);
  }finally{await act(async()=>root.unmount());host.remove();}
  expect(harness.game.destroy).toHaveBeenCalledOnce();
+});
+
+it('applies the saved audio level and exposes it in garage settings',async()=>{
+ localStorage.setItem('racingRoyal.volume','0.4');
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ try{
+  await act(async()=>root.render(<BaseKartRoyale/>));
+  expect(harness.volume).toHaveBeenLastCalledWith(0.4);
+  await act(async()=>host.querySelector('[aria-label="Game settings"]').click());
+  expect(host.querySelector('input[aria-label="Race volume"]').value).toBe('0.4');
+  expect(host.querySelector('input[aria-label="Race volume"]').parentElement.textContent).toContain('40%');
+ }finally{await act(async()=>root.unmount());host.remove();localStorage.removeItem('racingRoyal.volume');}
 });
 
 async function clickText(host,text) {
