@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import User from '../models/User.js';
 import authenticate from '../middleware/auth.js';
 import selfTpgBalance from '../middleware/selfTpgBalance.js';
+import {accountBalanceRepairFilter,resolveAccountReadSnapshot} from '../utils/accountBalanceRepair.js';
 import { optionalAuthenticate } from '../middleware/auth.js';
 import { verifyRequestedIdentity, identityOwnsUser, sendIdentityError } from '../middleware/accountIdentity.js';
 import {
@@ -165,25 +166,27 @@ router.post('/create', optionalAuthenticate, async (req, res) => {
 // Backwards-compatible signed balance API; the game Store uses the same handler.
 router.get('/self-tpg-balance', selfTpgBalance);
 
+// Compatibility readers may repair a provably stale low balance, never save
+// a whole snapshot after a second wallet writer has committed.
+async function readAccountBalance(user,req) {
+ return resolveAccountReadSnapshot({
+  initial:user,resolveBalance:resolveAccountBalance,canRead:(value)=>value.accountId===user.accountId&&canAccessUser(req,value),
+  reload:()=>User.findById(user._id),
+  atomicRepair:(value,observed,balance)=>User.updateOne(accountBalanceRepairFilter(value,observed,balance),{$set:{balance}}),
+  onError:error=>console.error('Failed to reconcile account balance:',error.message)
+ });
+}
+
 router.post('/balance', authenticate, async (req, res) => {
   const { accountId } = req.body;
   if (!accountId) return res.status(400).json({ error: 'accountId required' });
 
   const user = await User.findOne({ accountId });
   if (!user) return res.status(404).json({ error: 'account not found' });
-  if (!canAccessUser(req, user)) {
-    return res.status(403).json({ error: 'forbidden' });
-  }
-  const balance = resolveAccountBalance(user);
-  if (user.balance !== balance) {
-    user.balance = balance;
-    try {
-      await user.save();
-    } catch (err) {
-      console.error('Failed to update balance:', err.message);
-    }
-  }
-  res.json({ balance });
+  if (!canAccessUser(req, user)) return res.status(403).json({ error: 'forbidden' });
+  const view=await readAccountBalance(user,req);
+  if (!view) return res.status(403).json({ error: 'forbidden' });
+  res.json({ balance:view.balance });
 });
 
 // Get full account info including gifts and transactions
@@ -193,33 +196,22 @@ router.post('/info', authenticate, async (req, res) => {
 
   const user = await User.findOne({ accountId });
   if (!user) return res.status(404).json({ error: 'account not found' });
-  if (!canAccessUser(req, user)) {
-    return res.status(403).json({ error: 'forbidden' });
-  }
-
-  ensureTransactionArray(user);
-  if (!Array.isArray(user.gifts)) user.gifts = [];
-
-  const balance = resolveAccountBalance(user);
-  if (user.balance !== balance) {
-    user.balance = balance;
-    try {
-      await user.save();
-    } catch (err) {
-      console.error('Failed to update balance:', err.message);
-    }
-  }
+  if (!canAccessUser(req, user)) return res.status(403).json({ error: 'forbidden' });
+  const view=await readAccountBalance(user,req);
+  if (!view) return res.status(403).json({ error: 'forbidden' });
+  const profile=view.user;
+  ensureTransactionArray(profile);
 
   res.json({
-    accountId: user.accountId,
-    telegramId: user.telegramId,
-    nickname: user.nickname,
-    firstName: user.firstName,
-    lastName: user.lastName,
-    photo: user.photo,
-    balance: user.balance,
-    gifts: user.gifts,
-    transactions: user.transactions
+    accountId: profile.accountId,
+    telegramId: profile.telegramId,
+    nickname: profile.nickname,
+    firstName: profile.firstName,
+    lastName: profile.lastName,
+    photo: profile.photo,
+    balance: view.balance,
+    gifts: Array.isArray(profile.gifts) ? profile.gifts : [],
+    transactions: profile.transactions
   });
 });
 
