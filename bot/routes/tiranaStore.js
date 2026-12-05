@@ -9,10 +9,9 @@ import { applyTiranaStoreDebit } from '../utils/tiranaStoreMongo.js';
 import { commitStoreAmmo, readStoreAmmo } from '../utils/tiranaStoreAmmo.js';
 import { applyTiranaAmmoChange } from '../utils/tiranaStoreAmmoMongo.js';
 
-const sandboxPortableGear = new Set(['armorCarrier','scope4x','sigsauerTacticalAttack']);
-const serverCatalog = new Map(WEAPON_STORE_CATALOG
- .filter(item=>item.available && sandboxPortableGear.has(item.weaponId) && ['equipment','sidearm'].includes(item.category))
- .map(item=>[item.id,Object.freeze({sku:item.id,entitlementId:item.weaponId,label:item.displayName,type:item.category==='equipment'?'equipment':'virtual-item',priceTPG:item.priceTPG})]));
+import { buildSandboxTiranaGearCatalog } from '../utils/tiranaStoreSandboxCatalog.js';
+
+const serverCatalog = buildSandboxTiranaGearCatalog(WEAPON_STORE_CATALOG);
 const router = Router();
 
 router.use(async (req,res,next)=>{
