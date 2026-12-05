@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { createBoard } from '../../utils/fourInRowGame.js';
+import { getGameVolume, isGameMuted, setGameMuted, setGameVolume } from '../../utils/sound.js';
 
 vi.hoisted(() => { vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null); });
 const transport = vi.hoisted(() => ({ listeners: new Map(), sent: [], connected: true, snapshot: null, moveAck: null }));
@@ -62,6 +63,66 @@ it('stays playable without WebGL, locks rapid taps, and waits for both drops', a
   expect(button(0).disabled).toBe(true);
   await advance(700);
   expect(button(0).disabled).toBe(false);
+});
+
+it.each(['denied', 'normal', 'muted'])('returns the turn when audio is %s', async (audioMode) => {
+  let inGesture = false;
+  const constructed = [], resumed = [];
+  const start = vi.fn();
+  const parameter = () => ({ value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} });
+  const node = () => ({
+    connect() {}, start, stop() {}, frequency: parameter(), gain: parameter(), Q: parameter()
+  });
+  class FakeAudioContext {
+    constructor() {
+      constructed.push(inGesture);
+      if (audioMode === 'denied') throw new Error('Audio hardware denied');
+      this.state = 'suspended';
+      this.destination = {};
+      this.currentTime = 0;
+      this.sampleRate = 22050;
+    }
+    resume() {
+      resumed.push(inGesture);
+      this.state = 'running';
+      return Promise.resolve();
+    }
+    close() { return Promise.resolve(); }
+    createOscillator() { return node(); }
+    createGain() { return node(); }
+    createBiquadFilter() { return node(); }
+    createBufferSource() { return node(); }
+    createBuffer(_, size) { return { getChannelData: () => new Float32Array(size) }; }
+  }
+  const previousMuted = isGameMuted(), previousVolume = getGameVolume();
+  vi.stubGlobal('AudioContext', FakeAudioContext);
+  try {
+    setGameMuted(audioMode === 'muted');
+    setGameVolume(0.7);
+    await mount();
+    await act(() => {
+      inGesture = true;
+      button(3).click();
+      inGesture = false;
+    });
+    expect(button(3).disabled).toBe(true);
+    for (const delay of [700, 420, 700, 650]) await advance(delay);
+    expect(count('your red chip')).toBe(1);
+    expect(count('rival blue chip')).toBe(1);
+    expect(button(3).disabled).toBe(false);
+    if (audioMode === 'normal') {
+      expect(constructed).toEqual([true]);
+      expect(resumed).toEqual([true]);
+      expect(start).toHaveBeenCalled();
+    } else {
+      expect(start).not.toHaveBeenCalled();
+      if (audioMode === 'muted') expect(constructed).toHaveLength(0);
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    setGameMuted(previousMuted);
+    setGameVolume(previousVolume);
+  }
 });
 
 it('completes an AI match, shows its result after landing, and resets for a fresh round', async () => {
