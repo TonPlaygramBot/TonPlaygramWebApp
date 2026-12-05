@@ -123,6 +123,11 @@ export class TabakeveQuarterLayer {
      const ht=.105*(step+1);
      box(.15,ht/2,.88-step*.2,width*.78,ht,.21,step%2?0xc7b398:0xe4d1b3);
     }
+    // Bridge the measured gap between the highest 0.42 m tread and
+    // the authored door's 0.43 m sill. The original outer step is unchanged.
+    box(.15,base-.033,.106,width*.78,.066,.25,0xcbb79a);
+    box(.15,base+.007,.055,width*.78,.020,.032,0xaf9c82);
+    box(.15,base-.016,.216,width*.78,.030,.033,0xa99374);
     box(0,top+.12,.13,width+.1,.09,.27,0xcb4a46);
     // Local blue-glazed shopfront bay under the retained apartment facade.
     for(let row=0;row<4;row++){
@@ -132,6 +137,10 @@ export class TabakeveQuarterLayer {
      box(0,yy-.337,.24,width,.035,.045,0xb1b6b2);
     }
     for(let col=0;col<=4;col++)box((col-2)*width/4,top+1.51,.242,.042,2.76,.047,0xb1b6b2);
+    // Cap and perpendicular returns seat the front-mounted glass grid at
+    // the original wall, rather than leaving its shallow layer free-edged.
+    for(const x of [-width/2,width/2])box(x,top+1.51,.097,.052,2.76,.209,0x9fa6a4);
+    box(0,top+2.89,.110,width+.053,.042,.217,0xa9adaa);
    }else if(!bay.style){
     const steps=petroMarketSteps(bay);
     for(const [i,s] of steps.entries()){
