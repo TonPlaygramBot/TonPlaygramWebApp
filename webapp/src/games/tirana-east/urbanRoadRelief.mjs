@@ -12,7 +12,7 @@ export function isRoadReliefCandidate(road){
  // Decks, ramps with known layering and tunnels must await a separate
  // road-elevation model. There is no visual or physics fallback conversion.
  return !!road&&point(road.a)&&point(road.b)&&within(road.a)&&within(road.b)&&Number.isFinite(road.w)&&road.w>0&&road.w<=80&&
-  !['bridge','tunnel','layer','covered','ford','walk','cycle'].some(k=>flagged(road[k]??road.tags?.[k]))&&
+  !['bridge','tunnel','layer','covered','ford','walk','cycle'].some(k=>flagged(road[k])||flagged(road.tags?.[k]))&&
   !['private','no'].includes(road.access)&&!['private','no'].includes(road.motorVehicle);
 }
 function clipDiagonal(ring,limit,sign){
