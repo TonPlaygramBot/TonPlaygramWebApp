@@ -34,9 +34,10 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
   sim.body.y=target.y+19;sim.body.grounded=false;sim.body.vx=sim.body.vz=sim.body.vy=0;
   sim.access.parachute={packed:true,open:false};
   sim.access.execute({id:'parachute'});
+  g.queueRoyaleDrop(target);
   setStarted(true);g.resume();
  };
- const press=(a:'gas'|'brake'|'reverse')=>({
+ const press=(a:'gas'|'brake'|'reverse'|'fire')=>({
   onPointerDown:(e:React.PointerEvent<HTMLButtonElement>)=>{
    if(runtime.current?.input.pointerDown(e.pointerId,a,e.clientX,e.clientY))e.currentTarget.setPointerCapture(e.pointerId);
   },
@@ -53,12 +54,13 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
   {error&&<div className="tsc-error" role="alert">{error}</div>}
   {view?.ready&&!started&&<section className="tsc-overview">
    <h2>Pick a drop point</h2>
-   <p>Development-only 3D drop and vehicle check. No matchmaking, opponents or rewards.</p>
+   <p>Development-only 3D match against computer entrants. No matchmaking or rewards.</p>
    <select aria-label="Drop point" value={pad} onChange={e=>setPad(Number(e.target.value))}>
     {view.state.cars.slice(0,4).map((c,i)=><option value={i} key={c.id}>Drop point {i+1}</option>)}
    </select><button type="button" onClick={drop}>Drop into Tirana</button>
   </section>}
-  {started&&view?.paused&&<div className="tsc-loading"><button type="button" onClick={()=>runtime.current?.resume()}>Resume</button></div>}
+  {view?.royale&&<p className="tsc-notice" role="status">{view.royale.result||view.royale.remaining+' remaining'}</p>}
+  {started&&view?.paused&&!view.royale?.result&&<div className="tsc-loading"><button type="button" onClick={()=>runtime.current?.resume()}>Resume</button></div>}
   {started&&view?.ready&&!view.paused&&<>
    <div className="tsc-look" onPointerDown={e=>{
     if(runtime.current?.input.pointerDown(e.pointerId,'look',e.clientX,e.clientY))e.currentTarget.setPointerCapture(e.pointerId);
@@ -70,6 +72,7 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
     release={id=>runtime.current?.input.pointerUp(id)}
     move={(x,y)=>{if(runtime.current){runtime.current.input.touch.x=x;runtime.current.input.touch.y=y;}}}/>
    {interact&&<div className="tsc-context-action"><button type="button" onClick={()=>runtime.current?.action('interact',interact.targetId)}>{interact.label}</button></div>}
+   {!car&&view.royale&&<div className="tsc-actions"><button className="tsc-slot-primary" {...press('fire')}>Play action</button></div>}
    {car&&<div className="tsc-actions"><button className="tsc-slot-primary" {...press('gas')}>Gas</button><button className="tsc-slot-jump" {...press('brake')}>Brake</button></div>}
   </>}
  </main>;

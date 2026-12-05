@@ -1,3 +1,5 @@
+import {RoyaleMatch3D} from '../battle-royale/royaleMatch3D.mjs';
+import {ROYALE_HUMANS} from '../battle-royale/royaleHumanRoster.mjs';
 import {assignCarriedSlot,carryEligible,canSelectCarriedItem} from '../shared/carriedLoadout.mjs';
 import {reserveCapacity} from '../shared/ammunition.mjs';
 import {arcadeActionCue} from './arcadeActionCue.mjs';
@@ -49,6 +51,8 @@ export type StreetView = {
   profile: StreetProfile;
   lastResult?:{title:string;message:string};
   state: State;
+  private royaleMatch?:RoyaleMatch3D;
+  private royaleAnchor?:Point;
   paused: boolean;
   ready: boolean;
   graphicsError: string;
@@ -63,6 +67,7 @@ export type StreetView = {
   objective: ReturnType<StreetSimulation['objective']>;
   settings: StreetSettings;
   metrics: StreetRenderer['metrics'];
+  royale?: {remaining:number;result:string|null;elapsed:number};
   arcadeCue?: { kind: string; id: number };
 };
 /** Local-only career. The shared engine still owns cars, city AI and settlement;
@@ -361,8 +366,9 @@ export class StreetCareerRuntime {
     this.persist();
     this.resume();
   }
+  queueRoyaleDrop(anchor:Point){if(this.royalePreview&&!this.royaleMatch)this.royaleAnchor={...anchor};}
   resume() {
-    if (!this.ready || this.disposed || this.graphicsError || document.hidden || this.state.phase === 'finished') return;
+    if (!this.ready || this.disposed || this.graphicsError || document.hidden || this.state.phase === 'finished'||this.royaleMatch?.snapshot().result) return;
     this.paused = false;
     this.input.setEnabled(true);
     this.simulation.resume();
@@ -516,6 +522,13 @@ export class StreetCareerRuntime {
   private stepSimulation(dt: number) {
     const p = this.state.players.local;
     this.simulation.step(dt);
+    if(this.royalePreview){
+      if(!this.royaleMatch&&this.royaleAnchor&&this.simulation.body.grounded&&!this.simulation.access.parachute.open){
+        this.royaleMatch=new RoyaleMatch3D(this.simulation,this.royaleAnchor,{avatars:ROYALE_HUMANS.map(a=>a.id)});
+      }
+      this.royaleMatch?.step(dt);
+      if(this.royaleMatch?.snapshot().result){this.pause();return;}
+    }
     const car = p.carId
       ? this.state.cars.find((c) => c.id === p.carId)
       : undefined;
@@ -634,6 +647,7 @@ export class StreetCareerRuntime {
       state: this.state,
       paused: this.paused,
       ready: this.ready,
+      royale:this.royaleMatch?.snapshot(),
       graphicsError: this.graphicsError,
       route: this.simulation.lanaSki?.current?this.simulation.lanaSki.returnRoute():this.route,
       destination: this.destination,
