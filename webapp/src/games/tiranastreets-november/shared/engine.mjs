@@ -1,3 +1,4 @@
+import {applyRoyaleStarter} from '../battle-royale/royaleStarter.mjs';
 import {makeRoyaleCityKarts} from '../battle-royale/royaleCityKarts.mjs';
 import {parliamentGardenSolids} from '../../tirana-street-life/parliamentGarden.mjs';
 import {urbanMonumentSolids} from '../../tirana-landmarks/urbanMonuments.mjs';
@@ -679,6 +680,7 @@ export function createState(
     state.cars.push(car);
   }
   if(mode==='royale-local-3d'){
+    for(const player of Object.values(state.players))applyRoyaleStarter(player);
     state.cars.push(...makeRoyaleCityKarts(state.cars,{
       isClear:car=>collideVehicle({...car}).length===0,separation:vehicleSeparation
     }));

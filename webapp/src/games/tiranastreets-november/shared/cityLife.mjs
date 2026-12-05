@@ -425,6 +425,16 @@ function fire(state, p, env) {
     if (n.kind === "civilian" && dist(p, n) < 55)
       rememberPedestrianThreat(n,p,state.elapsed);
 }
+/** Shared by city and isolated Royale; police/traffic updates are not required. */
+export function completePlayerReload(p, now) {
+  if (!p.reloadAt || now < p.reloadAt) return;
+  const w=WEAPON_BY_ID.get(p.weapon),inv=p.inventory[p.weapon];
+  if(w&&inv){
+    const n=Math.max(0,Math.min(w.magazine-inv.ammo,inv.reserve));
+    inv.ammo+=n;inv.reserve-=n;
+  }
+  p.reloadAt=0;
+}
 export function updateCityLife(state, dt, env, mission) {
   if(state.pickups)state.pickups=state.pickups.filter(l=>!l.expiresAt||l.expiresAt>state.elapsed);
   // Retain a short, bounded event window so polling clients receive audiovisual events.
@@ -447,16 +457,7 @@ export function updateCityLife(state, dt, env, mission) {
       continue;
     }
     if (p.finished || p.failed) continue;
-    if (p.reloadAt && state.elapsed >= p.reloadAt) {
-      const w = WEAPON_BY_ID.get(p.weapon),
-        inv = p.inventory[p.weapon];
-      if (w && inv) {
-        const n = Math.min(w.magazine - inv.ammo, inv.reserve);
-        inv.ammo += n;
-        inv.reserve -= n;
-      }
-      p.reloadAt = 0;
-    }
+    completePlayerReload(p,state.elapsed);
     if (!p.aircraftId && state.elapsed - p.inputAt < 0.45 && p.input.fire) (env.firePlayer || fire)(state, p, env);
     if (state.elapsed - p.lastDamage > 18 && p.health < 100)
       p.health = Math.min(100, p.health + dt * 1.5);

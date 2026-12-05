@@ -1,3 +1,4 @@
+import {RoyaleGrenades} from '../battle-royale/royaleStarter.mjs';
 import {RoyaleMatch3D} from '../battle-royale/royaleMatch3D.mjs';
 import {createRoyaleInsertion,sampleRoyaleInsertion,advanceRoyaleInsertion,releaseRoyaleInsertion,type RoyaleInsertion} from '../battle-royale/royaleInsertion.mjs';
 import {ROYALE_HUMANS} from '../battle-royale/royaleHumanRoster.mjs';
@@ -68,11 +69,13 @@ export type StreetView = {
   metrics: StreetRenderer['metrics'];
   insertion?: {progress:number;canJump:boolean};
   royale?: {remaining:number;result:string|null;winnerId:string|null;playerEliminated:boolean;elapsed:number};
+  royaleGrenades?: {remaining:number;enabled:boolean};
   arcadeCue?: { kind: string; id: number };
 };
 /** Local-only career. The shared engine still owns cars, city AI and settlement;
  * its optional player adapter supplies this mode's full-body 3D rules. */
 export class StreetCareerRuntime {
+  private readonly royaleGrenades = new RoyaleGrenades();
   private royaleMatch?:RoyaleMatch3D;
   private royaleAnchor?:Point;
   private royaleInsertion?:RoyaleInsertion;
@@ -179,7 +182,6 @@ export class StreetCareerRuntime {
     private royalePreview = false
   ) {
     this.state=createState([{id:'local',name:'You'}],FREE_ROAM.id,royalePreview?'royale-local-3d':'solo');
-    if(royalePreview){ this.state.players.local.inventory={}; this.state.players.local.weapon=''; }
     this.radio = new VehicleRadio(royalePreview?undefined:storage);
     this.simulation = this.createSimulation();
     this.profile = royalePreview?campaign.fresh():campaign.load(storage);
@@ -241,7 +243,7 @@ export class StreetCareerRuntime {
       // a new three-gun kit into four; an AK already carried in a save survives.
       this.grantWeapons(a.ownedWeaponIds.filter(id=>id!==STARTER_WEAPON||!chosen||chosen.includes(id)||!!this.state.players.local.inventory[id]));
     }).catch(()=>{});
-    await Promise.all([this.renderer.load(progress), ...(!this.royalePreview?[this.renderer.bodyRig.prepare(this.state.players.local.weapon)]:[])]);
+    await Promise.all([this.renderer.load(progress), this.renderer.bodyRig.prepare(this.state.players.local.weapon)]);
     if (this.disposed || this.graphicsError) return;
     if (this.renderer.bodyRig.errors.length)
       throw Error('Your weapon could not load. Reload to retry.');
@@ -490,6 +492,12 @@ export class StreetCareerRuntime {
   action(action: string, targetId?: string | null) {
     if (this.storyPreview && /^(buy:|equip:)/.test(action)) return false;
     if (this.disposed || !this.ready) return false;
+    if(action==='royale-grenade'){
+      if(!this.royaleMatch||this.royaleMatch.snapshot().result||this.paused)return false;
+      const accepted=this.royaleGrenades.use(this.simulation);
+      if(accepted)this.emit();
+      return accepted;
+    }
     if (
       /^(buy:|equip:)/.test(action) ||
       (this.paused && action === 'holster')
@@ -545,6 +553,7 @@ export class StreetCareerRuntime {
       if(!this.royaleMatch&&this.royaleAnchor&&this.simulation.body.grounded&&!this.simulation.access.parachute.open){
         this.royaleMatch=new RoyaleMatch3D(this.simulation,this.royaleAnchor,{avatars:ROYALE_HUMANS.map(a=>a.id)});
       }
+      if(this.royaleMatch)this.royaleGrenades.step(this.simulation);
       this.royaleMatch?.step(dt);
       if(this.royaleMatch?.snapshot().result){this.pause();return;}
     }
@@ -673,6 +682,8 @@ export class StreetCareerRuntime {
       ready: this.ready,
       insertion:this.royaleInsertion?sampleRoyaleInsertion(this.royaleInsertion):undefined,
       royale:this.royaleMatch?.snapshot(),
+      royaleGrenades:this.royaleMatch?{remaining:this.royaleGrenades.remaining,
+        enabled:!this.paused&&!this.royaleMatch.snapshot().result&&this.royaleGrenades.canUse(this.simulation)}:undefined,
       graphicsError: this.graphicsError,
       route: this.simulation.lanaSki?.current?this.simulation.lanaSki.returnRoute():this.route,
       destination: this.destination,
