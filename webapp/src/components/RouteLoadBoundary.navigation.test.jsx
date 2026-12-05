@@ -20,11 +20,13 @@ afterEach(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = nativeActEnvironment;
 });
 
-it('replaces a rejected lazy-module blank page with user-controlled recovery', async () => {
+it.each([
+  'Failed to fetch dynamically imported module: /assets/old-game.js',
+  'Unable to preload CSS for /assets/old-game.css'
+])('recovers from a lazy route dependency failure: %s', async (message) => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   const onReload = vi.fn();
-  const FailedGame = React.lazy(() => Promise.reject(new TypeError(
-    'Failed to fetch dynamically imported module: /assets/old-game.js')));
+  const FailedGame = React.lazy(() => Promise.reject(new TypeError(message)));
   await act(async () => root.render(
     <MemoryRouter initialEntries={['/games/demo']}>
       <RouteLoadBoundary onReload={onReload}>
@@ -39,7 +41,7 @@ it('replaces a rejected lazy-module blank page with user-controlled recovery', a
   ));
   expect(host.querySelector('[role="alert"]').textContent).toContain('could not load');
   expect(host.textContent).toContain('A required file could not load.');
-  expect(host.textContent).not.toContain('/assets/old-game.js');
+  expect(host.textContent).not.toContain('/assets/old-game.');
   expect(onReload).not.toHaveBeenCalled();
   await act(() => host.querySelector('button').click());
   expect(onReload).toHaveBeenCalledTimes(1);

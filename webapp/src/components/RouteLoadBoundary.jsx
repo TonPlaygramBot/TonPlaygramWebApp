@@ -4,7 +4,7 @@ import { Link, useLocation } from 'react-router-dom';
 function isModuleLoadFailure(error) {
   const message = String(error?.message || '');
   return error?.name === 'ChunkLoadError' ||
-    /failed to fetch dynamically imported module|loading chunk [\w-]+ failed|importing a module script failed|error loading dynamically imported module/i.test(message);
+    /failed to fetch dynamically imported module|loading chunk [\w-]+ failed|importing a module script failed|error loading dynamically imported module|unable to preload CSS/i.test(message);
 }
 
 class ScreenBoundary extends React.Component {
