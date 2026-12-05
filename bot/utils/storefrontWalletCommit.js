@@ -6,7 +6,9 @@ const snapshotNumber=value=>value??null;
 /** A Storefront candidate is derived from one snapshot. Instead of saving the
  * snapshot, commit only its debit, receipt and three established inventory
  * fields. Drift produces a new calculation, never replay after an exception. */
-export async function commitExistingStorefront({load,canAccess,deliver,commit,items,totalPrice,clock=()=>new Date()}) {
+export async function commitExistingStorefront({load,canAccess,deliver,commit,items,totalPrice,mode='shared',clock=()=>new Date()}) {
+ if(!['shared','account-legacy'].includes(mode))throw new Error('invalid_storefront_wallet_mode');
+ const legacy=mode==='account-legacy';
  if(!Number.isFinite(totalPrice)||totalPrice<0)return fail(400,'invalid bundle total');
  const date=clock();
  for(let attempt=0;attempt<4;attempt++){
@@ -18,17 +20,22 @@ export async function commitExistingStorefront({load,canAccess,deliver,commit,it
   const currentLedger=sum(row.transactions??[]);
   const stored=Number(row.balance??0);
   if(!Number.isFinite(currentLedger)||!Number.isFinite(stored))return fail(409,'wallet_reconciliation_required');
-  const balance=Math.max(stored,currentLedger);
+  const balance=legacy?stored:Math.max(stored,currentLedger);
   if(balance<totalPrice)return fail(400,'insufficient balance');
   const staged={...row};
   const delivery=deliver(staged,items);
   const receipt={amount:-totalPrice,type:'storefront',token:'TPG',status:'delivered',date,
-   detail:'Storefront purchase',items:items.map(item=>JSON.stringify(item))};
+   detail:legacy?'Store purchase':'Storefront purchase',items:items.map(item=>JSON.stringify(item))};
   const next=balance-totalPrice;
-  if(await commit({row,staged,receipt,next,currentLedger}))return {status:200,body:{
-   balance:next,date,paymentToken:'TPG',delivery:{pool:delivery.pool.length,snooker:delivery.snooker.length,
-    airHockey:delivery.airHockey.length,unsupported:delivery.unsupported.length}
-  }};
+  const committed=await commit({row,staged,receipt,next,currentLedger});
+  if(committed){
+   const counts={pool:delivery.pool.length,snooker:delivery.snooker.length,unsupported:delivery.unsupported.length};
+   if(legacy)return {status:200,telegramId:row.telegramId,date,body:{
+    balance:next,transaction:committed.transactions?.at(-1)??receipt,paymentToken:'TPG',delivery:counts
+   }};
+   return {status:200,body:{balance:next,date,paymentToken:'TPG',
+    delivery:{...counts,airHockey:delivery.airHockey.length}}};
+  }
  }
  return fail(409,'wallet_busy_retry');
 }
