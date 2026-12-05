@@ -228,11 +228,14 @@ router.post('/directory-request', requireDirectoryEnabled, directoryMutationLimi
 
 async function acceptPrivateDirectoryRequest(req,res,request) {
   try {
-    const result=await User.db.transaction(async session=>{
+    // MongoDB driver 5 returns the commit response rather than the callback value.
+    let result;
+    await User.db.transaction(async session=>{
+      result=undefined;
       const owner={_id:request._id,directoryOnly:true,directoryRecipient:req.socialUser._id};
       const pending=await FriendRequest.findOne(owner).session(session);
       if (!pending) throw new Error('request_unavailable');
-      if (pending.status !== 'pending') return {receipt:privateReceipt(pending)};
+      if (pending.status !== 'pending') { result={receipt:privateReceipt(pending)}; return; }
       const sender=await User.findOne({_id:pending.directorySender,isBanned:{$ne:true}})
         .select('accountId telegramId').session(session).lean();
       const recipient=await User.findOne({_id:pending.directoryRecipient,isBanned:{$ne:true}})
@@ -249,8 +252,9 @@ async function acceptPrivateDirectoryRequest(req,res,request) {
       const a=await User.updateOne({_id:sender._id,isBanned:{$ne:true}},{$addToSet:{friends:userIdentity(recipient)}},{session});
       const b=await User.updateOne({_id:recipient._id,isBanned:{$ne:true}},{$addToSet:{friends:userIdentity(sender)}},{session});
       if (a.matchedCount !== 1 || b.matchedCount !== 1) throw new Error('request_unavailable');
-      return {receipt:privateReceipt(accepted),senderAccountId:String(sender.accountId)};
+      result={receipt:privateReceipt(accepted),senderAccountId:String(sender.accountId)};
     });
+    if (!result?.receipt) throw new Error('empty_transaction_result');
     if (result.senderAccountId) {
       try {
         req.app.get('emitSocialEvent')?.([result.senderAccountId],'friendRequestAccepted',{
