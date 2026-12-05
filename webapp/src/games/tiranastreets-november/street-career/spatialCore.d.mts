@@ -1,6 +1,8 @@
 import type { Point, Car } from '../shared/engine.mjs';
+import type { RoyaleRoofRoute } from './royaleRoofStairs.mjs';
 export type Vec3 = Point & { y: number };
 export class StreetWorld {
+  readonly royaleRoofStairs:readonly RoyaleRoofRoute[];
   fractures:(Vec3&{objectId:string;radius:number})[];
   fracture(objectId:string,point:Vec3,radius:number):(Vec3&{objectId:string;radius:number})|null;
   constructor(
@@ -13,7 +15,8 @@ export class StreetWorld {
       baseY?: number;
       holes?: number[][][];
     }[],
-    legacyBounds?: boolean
+    legacyBounds?: boolean,
+    mode?: string
   );
   surface(x: number, z: number, below?: number): number;
   clearance(p: Vec3, height: number, radius?: number): boolean;

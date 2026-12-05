@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildingAccessSites, stairTreads, siteVolumes, CAFE_REVOLUTION_SECONDS, type AccessSite } from '../shared/buildingAccess.mjs';
+import type { RoyaleRoofRoute } from './royaleRoofStairs.mjs';
 import type { StreetSimulation } from './StreetSimulation.mjs';
 import {createResidentialBuildingForSite,setResidentialDoorOpen,releaseResidentialBuilding} from './residentialAssets';
 
@@ -20,6 +21,41 @@ export class BuildingAccessVisuals {
  private scene:T.Scene;
  private sim?:StreetSimulation;
  private disposed=false;
+ private royaleRoutes?:readonly RoyaleRoofRoute[];
+ private royaleStairGroups:T.Group[]=[];
+ private showRoyaleStairs(sim:StreetSimulation){
+  const routes=sim.world.royaleRoofStairs;
+  if(this.royaleRoutes!==routes){
+   for(const g of this.royaleStairGroups){
+    g.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});g.removeFromParent();
+   }
+   this.royaleRoutes=routes;
+   this.royaleStairGroups=routes.map(route=>{
+    const group=new T.Group();group.name=route.id;this.group.add(group);
+    const {box,add,flush}=this.batch(group);
+    const top=route.treads.at(-1)!;
+    for(const [i,t] of route.treads.entries()){
+     const yaw=Math.atan2(-t.uz,t.ux);
+     box(t===top?0x56646a:0x677175,t.x,t.y-t.h/2,t.z,t.w,t.h,t.d,yaw);
+     if(i%5!==0 && t!==top)continue;
+     for(const side of [-1,1])box(0xd0aa51,t.x+t.ux*.97*side,t.y+.39,t.z+t.uz*.97*side,.065,.8,.065);
+    }
+    const first=route.treads[0];
+    for(const side of [-1,1]){
+     const a=new T.Vector3(first.x+first.ux*.97*side,first.y+.77,first.z+first.uz*.97*side);
+     const b=new T.Vector3(top.x+top.ux*.97*side,top.y+.77,top.z+top.uz*.97*side);
+     const axis=new T.Vector3().subVectors(b,a),mid=a.clone().lerp(b,.5);
+     const q=new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),axis.clone().normalize());
+     add(0xd0aa51,new T.BoxGeometry(.065,axis.length(),.065).applyQuaternion(q).translate(mid.x,mid.y,mid.z));
+    }
+    flush();return group;
+   });
+  }
+  this.royaleStairGroups.forEach((g,i)=>{
+   const p=routes[i].start;
+   g.visible=Math.hypot(p.x-sim.player.x,p.z-sim.player.z)<165;
+  });
+ }
  private residenceGroup=new T.Group();
  private residenceModels=new Map<string,{site:AccessSite;model:T.Group}>();
  private requestedResidences=new Set<string>();
@@ -208,6 +244,7 @@ export class BuildingAccessVisuals {
   for(const platform of this.rotors)platform.rotation.y=-time*2*Math.PI/CAFE_REVOLUTION_SECONDS;
   if(time-this.lastBind>3){this.lastBind=time;this.hideReplacedShells();this.bindBuildingCutouts();}
   if(!sim)return;
+  this.showRoyaleStairs(sim);
   this.residenceViewer.x=sim.player.x;this.residenceViewer.z=sim.player.z;
   this.updateResidenceVisibility(residenceRadius);
   if(this.pendingResidences.size<2){

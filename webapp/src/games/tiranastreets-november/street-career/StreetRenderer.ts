@@ -1,3 +1,4 @@
+import type {RoyaleInsertionSample} from '../battle-royale/royaleInsertion.mjs';
 import {LANA_SKI_Y} from './lanaJetSki.mjs';
 import { GameplayFrameStats } from './gameplayFrameStats.mjs';
 import {AliDemiPitchLayer} from './AliDemiPitchLayer';
@@ -38,6 +39,7 @@ export class StreetRenderer extends CityRenderer {
   private cameraInsidePlayer = false;
   private get eyeView() { return !['shoulder','wide'].includes(this.settings.walkingView) || !!this.simulation?.body.aim || !!this.simulation?.access?.binoculars; }
   protected override get cockpitCamera(){return this.vehicleView==='cockpit';}
+  royaleInsertion?:RoyaleInsertionSample;
   private flightHeading?:number;
   private flightId?:string;
   readonly humans = new SharedHumans();
@@ -126,7 +128,7 @@ export class StreetRenderer extends CityRenderer {
     if (!sim) return false;
     const p = state.players[id],
       car = state.cars.find((c) => c.id === p.carId);
-    if(p.aircraftId){actor.group.visible=false;this.bodyRig.weapon.visible=false;return true;}
+    if(this.royaleInsertion||p.aircraftId){actor.group.visible=false;this.bodyRig.weapon.visible=false;return true;}
     const craft=sim.lanaSki?.current;
     this.landscape.setLanaRider(craft??null,state.elapsed);
     if(craft){
@@ -139,6 +141,14 @@ export class StreetRenderer extends CityRenderer {
     return true;
   }
   protected override presentFirstPerson(state: State, id: string, dt: number) {
+    if(this.royaleInsertion){
+      const s=this.royaleInsertion;
+      this.camera.up.set(0,1,0);
+      this.camera.position.set(s.x-s.fx*27-s.fz*12,s.y+8,s.z-s.fz*27+s.fx*12);
+      this.camera.lookAt(s.x+s.fx*8,s.y-4,s.z+s.fz*8);
+      if(this.camera.fov!==this.settings.fov||this.camera.near!==.15){this.camera.fov=this.settings.fov;this.camera.near=.15;this.camera.updateProjectionMatrix();}
+      return true;
+    }
     const sim = this.simulation;
     if (!sim) return false;
     const p = state.players[id],
@@ -351,9 +361,14 @@ export class StreetRenderer extends CityRenderer {
     // Filter once for all fleet renderers. The simulation keeps the entire
     // population; this 500 m radius exceeds every fleet's visual/prefetch range.
     const traffic=state&&p?state.traffic.filter(c=>(c.x-p.x)**2+(c.z-p.z)**2<500**2):state?.traffic;
+    // The existing scene aircraft is reused as visual-only. It is deliberately
+    // absent from simulation state, so it cannot be flown, damaged or targeted.
+    const shot=this.royaleInsertion;
+    const jet=shot?{id:'royale-insertion-visual',kind:'jet' as const,x:shot.x,y:shot.y,z:shot.z,
+      heading:shot.heading,speed:0,airborne:true,pilot:null,roofY:0,stairX:0,stairZ:0,nextMissile:0}:state?.jet;
     super.render(
       state
-        ? { ...state, traffic:traffic!, npcs: forces }
+        ? { ...state, traffic:traffic!, npcs: forces,jet }
         : null,
       id,
       dt,

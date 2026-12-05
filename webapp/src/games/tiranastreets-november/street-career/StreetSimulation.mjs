@@ -67,7 +67,7 @@ export const TUTORIAL = [
 /** Owns player intent, action timelines and adapters into the existing city loop.
  * All timers are simulation seconds; presentation never commits gameplay. */
 export class StreetSimulation {
-  constructor(state, world = new StreetWorld(), {civicWalk=true}={}) {
+  constructor(state, world = new StreetWorld(undefined,true,state.mode), {civicWalk=true}={}) {
     this.state = state;
     this.world = world;
     this.body = createBody(state.players.local.heading);
@@ -84,6 +84,7 @@ export class StreetSimulation {
     this.combat = new CombatSimulation(this);
     this.crashes = new CrashSimulation(this);
     this.flight = new FlightSimulation(this);
+    if(state.mode==='royale-local-3d')this.flight.aircraft=[];
     this.access = new BuildingAccessSimulation(this);
     this.economy = new CityEconomySimulation(this);
     this.lanaSki = civicWalk ? new LanaJetSki(this) : null;
@@ -298,9 +299,11 @@ export class StreetSimulation {
     this.combat.step(dt);
     this.throwables.step(dt);
     this.equipment.step(dt);
-    this.arrest.step(dt);
-    this.economy.step(dt);
-    this.reneaResponse.step(dt);
+    if(s.mode!=='royale-local-3d'){
+      this.arrest.step(dt);
+      this.economy.step(dt);
+      this.reneaResponse.step(dt);
+    }
     if(this.arrest.locked){this.lanaSki?.returnToBank();return;}
     const p = this.player,
       b = this.body;

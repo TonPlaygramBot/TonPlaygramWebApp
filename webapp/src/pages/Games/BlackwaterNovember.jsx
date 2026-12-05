@@ -12,6 +12,7 @@ import { useEffect, useState } from 'react';
 import { warmSoloCity } from '../../games/tiranastreets-november/soloCityWarmup.mjs';
 
 const StreetCareer = lazy(loadStreetCareer);
+const RoyaleCity=import.meta.env.DEV?lazy(()=>import('../../games/tiranastreets-november/battle-royale/RoyaleCityPreview')):null;
 
 export default function BlackwaterNovember() {
   const { search } = useLocation();
@@ -20,19 +21,24 @@ export default function BlackwaterNovember() {
   const onExit = () => navigate('/games/tiranastreets/lobby');
   const { operation, difficulty } = unifiedEntry(search);
   const storyPreview = storyReturnEnabled(search);
-  const online = new URLSearchParams(search).get('mode') === 'online';
+  const mode=new URLSearchParams(search).get('mode');
+  const online=mode==='online';
+  const royale=!!RoyaleCity&&mode==='royale-local-3d';
   useEffect(() => {
-    if (!playerReady || online || storyPreview) return;
+    if (!playerReady || online || storyPreview || royale) return;
     const controller = new AbortController();
     void warmSoloCity({signal: controller.signal, connection: navigator.connection});
     return () => controller.abort();
-  }, [playerReady, online, storyPreview]);
+  }, [playerReady, online, storyPreview,royale]);
   if (online) {
     return <main><p role="status">Online matches are unavailable in this restored version.</p>
       <Link to="/games/tiranastreets/lobby">Return to Tirana 27 lobby</Link>
     </main>;
   }
   if (!playerReady) return <PlayerPicker onStart={() => setPlayerReady(true)} onBack={onExit} />;
+  if(royale&&RoyaleCity)return <GameModeBoundary onBack={onExit}>
+    <Suspense fallback={<TiranaLoading onBack={onExit}/>}><RoyaleCity onExit={onExit}/></Suspense>
+  </GameModeBoundary>;
   const game = <GameModeBoundary onBack={onExit}><Suspense fallback={<TiranaLoading onBack={onExit} />}>
     <StreetCareer key={storyPreview?'ch01-return-preview':operation ?? 'city'} onExit={onExit} initialOperation={operation} initialDifficulty={difficulty} storyPreview={storyPreview} />
   </Suspense></GameModeBoundary>;
