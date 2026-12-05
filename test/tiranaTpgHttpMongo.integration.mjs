@@ -87,6 +87,10 @@ test('actual signed Express purchase, persisted debit and ownership restoration 
  assert.equal(quote.accountId,buyer.accountId);
  assert.equal(quote.balanceTPG,buyer.balance);
  assert.deepEqual(quote.ownedWeaponIds,[]);
+ const virtualMolotov=quote.items.filter(x=>x.entitlementId==='polyMolotov01Attack');
+ assert.equal(virtualMolotov.length,1);
+ assert.equal(virtualMolotov[0].priceTPG,100);
+ assert.equal(virtualMolotov[0].delivery,'one_time_unlock');
  const offer=quote.items.find(x=>x.entitlementId==='scope4x');
  assert.ok(offer,'the established server catalogue must provide the fixture gear SKU');
  loseReplyOnce=true;
