@@ -1,7 +1,14 @@
 /** Responsive synthesized foley. No streamed music or audio asset downloads. */
 export class TableTennisAudio {
   ctx: AudioContext | null = null;
-  enabled = true;
+  private audible = true;
+  private output: GainNode | null = null;
+
+  get enabled() { return this.audible; }
+  set enabled(value: boolean) {
+    this.audible = value;
+    if (this.output) this.output.gain.value = value ? 1 : 0;
+  }
   private noise: AudioBuffer | null = null;
   unlock() {
     if (!this.ctx) {
@@ -9,13 +16,18 @@ export class TableTennisAudio {
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext })
           .webkitAudioContext;
-      if (C) this.ctx = new C();
+      if (C) {
+        this.ctx = new C();
+        this.output = this.ctx.createGain();
+        this.output.gain.value = this.enabled ? 1 : 0;
+        this.output.connect(this.ctx.destination);
+      }
     }
     void this.ctx?.resume().catch(() => {});
   }
   play(type: string, intensity = 0.5, pan = 0) {
     const c = this.ctx;
-    if (!c || !this.enabled || c.state !== 'running') return;
+    if (!c || !this.output || !this.enabled || c.state !== 'running') return;
     if (
       !['hit', 'bounce', 'serve', 'net', 'point', 'win', 'swish'].includes(type)
     )
@@ -25,7 +37,7 @@ export class TableTennisAudio {
     const stereo = c.createStereoPanner();
     stereo.pan.value = Math.max(-0.8, Math.min(0.8, pan));
     volume.connect(stereo);
-    stereo.connect(c.destination);
+    stereo.connect(this.output);
     const power = Math.max(0.1, Math.min(1, intensity));
     const duration =
       type === 'win'
@@ -96,6 +108,8 @@ export class TableTennisAudio {
   }
   dispose() {
     void this.ctx?.close().catch(() => {});
+    this.output?.disconnect();
+    this.output = null;
     this.ctx = null;
     this.noise = null;
   }
