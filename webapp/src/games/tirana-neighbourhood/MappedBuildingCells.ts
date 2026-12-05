@@ -40,11 +40,11 @@ export class MappedBuildingCells {
  constructor(buildings:any[],private wall:T.MeshStandardMaterial,private glass:T.MeshStandardMaterial,private aged:boolean,loadTextures=true,private photoFacades=true){
   if(photoFacades)this.facadeAtlas=installFacadePhotomaterials(this.wall,undefined,loadTextures);
   this.finish=new EnvironmentMaterials(loadTextures);this.roof=this.finish.create('rough_concrete',0xa5a396);
-  // These two observed residential shells are owned by mapped cells, not the
+  // These observed residential shells are owned by mapped cells, not the
   // base renderer. Resolve before bucketing so silhouettes and close details
   // use the same source height as collision, without changing other buildings.
   buildings=buildings.map(b=>{
-   const observed=b.id==='651919189'||b.id==='415633438'?OBSERVED_HEIGHTS[b.id]:undefined;
+   const observed=b.id==='651919189'||b.id==='415633438'||b.id==='1210708943'?OBSERVED_HEIGHTS[b.id]:undefined;
    const estimate=observed??ROOFTOP_HEIGHT_ESTIMATES[b.id as keyof typeof ROOFTOP_HEIGHT_ESTIMATES];
    return estimate?{...b,h:estimate.height,visualHeightSource:estimate.source,heightBasis:estimate.basis}:b;
   });
