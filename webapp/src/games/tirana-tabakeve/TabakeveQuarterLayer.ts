@@ -4,7 +4,7 @@ import * as T from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {QUARTER} from './quarterData.mjs';
 import {petroNiniFrontages} from './petroNiniFrontages.mjs';
-import {petroMarketRow,type MarketBay} from './petroMarketRow.mjs';
+import {petroMarketRow,petroMarketSteps,type MarketBay} from './petroMarketRow.mjs';
 import {todiSparFrontages} from './todiSparFrontages.mjs';
 import {petroTodiBlockFacades,petroTodiBlockParts} from './petroTodiBlocks.mjs';
 import {NEIGHBOURHOOD} from '../tirana-neighbourhood/data.mjs';
@@ -101,21 +101,32 @@ export class TabakeveQuarterLayer {
      box(0,yy-.337,.24,width,.035,.045,0xb1b6b2);
     }
     for(let col=0;col<=4;col++)box((col-2)*width/4,top+1.51,.242,.042,2.76,.047,0xb1b6b2);
-   }else if(!bay.style&&base>.5){
-    // Compact visual treads only: don't turn the public pavement into a collision obstacle.
-    const bottom=base>1?.58:.10,count=base>1?5:4;
-    for(let step=0;step<count;step++){
-     const h=(base-bottom)*(step+1)/count;
-     const treadTop=bottom+h;
-     const foot=base>1?.51:0;
-     box(-width*.26,(treadTop+foot)/2,.95-step*.18,width*.42,treadTop-foot,.19,step%2?0x8c8d89:0xa5a29b);
-    }
-    if(base>1){
-     for(const x of [-width*.49,-width*.03])box(x,.43,.43,.085,.86,.87,0xa4a298);
-    }
    }else if(!bay.style){
-    box(0,base+.035,.14,width,.07,.20,0x959084);
-    for(const x of [-width/2+.055,width/2-.055])box(x,base+height*.49,.19,.11,height*.98,.38,0xb5a894);
+    const steps=petroMarketSteps(bay);
+    for(const [i,s] of steps.entries()){
+     box(s.x,s.top/2,s.z,s.w,s.top,s.depth,i%2?0x827e75:0xa5a096);
+     box(s.x,s.top-.012,s.z+(s.direction==='down'?-.056:.056),s.w,.024,.031,0xc5bdad);
+    }
+    const down=bay.elevation==='basement', terminal=down?.64:base;
+    if(steps.length){
+     const s=steps[0];
+     // Separate shallow stair flights at opposite sides of stacked shop bays.
+     // Treads only: the ground/collision datum is unchanged in both games.
+     const last=steps[steps.length-1],dy=last.top-s.top,dz=last.z-s.z;
+     for(const side of [-1,1]){
+      const x=s.x+side*(s.w/2+.025);
+      for(const at of [s,last])box(x,at.top+.30,at.z,.035,.60,.038,0x565850);
+      const rail=new T.BoxGeometry(.038,.042,Math.hypot(dy,dz)).rotateX(-Math.atan(dy/dz))
+       .translate(x,(s.top+last.top)/2+.57-bay.y,(s.z+last.z)/2);
+      parts.push(paint(rail,0x595952));
+     }
+     if(down){
+      box(s.x,terminal-.035,.95,s.w,.07,.074,0xbcb2a2);
+      for(const side of [-1,1])box(s.x+side*(s.w/2+.06),.14,.43,.065,.28,.79,0x817a6c);
+     }else{
+      box(s.x,base-.035,.043,s.w,.07,.075,0xa39b8b);
+     }
+    }
    }
    if(bay.style==='electric'){
     box(0,2.55,.21,width,.09,.43,0x253f65);
