@@ -9,6 +9,8 @@ import { socket, refreshSocketAuthIdentity } from '../../utils/socket.js';
 
 const DEFAULT_SEAT_TIMEOUT_MS = 12000;
 const DEFAULT_MATCH_TIMEOUT_MS = 30000;
+// The seat endpoint defaults to a 500 ms cooldown. Match Murlan's retry window.
+const SEAT_RETRY_DELAY_MS = 700;
 const DEFAULT_SOCKET_CONNECT_TIMEOUT_MS = 15000;
 const DEFAULT_REGISTER_TIMEOUT_MS = 6000;
 const DEFAULT_SOCKET_READY_ATTEMPTS = 3;
@@ -557,6 +559,7 @@ export async function runPoolRoyaleOnlineFlow({
                   socketConnectTimeoutMs,
                   registerTimeoutMs
                 });
+                if (!sessionActive || requestGeneration !== seatRequestGeneration) return;
                 if (!recovered) {
                   triggerTimeoutRefund(
                     'socket_registration_failed',
@@ -569,8 +572,8 @@ export async function runPoolRoyaleOnlineFlow({
                 setMatchStatus('Retrying online seat…');
               }
               seatTimeoutRef.current = setTimeout(() => {
-                seatPlayer();
-              }, 400);
+                seatPlayer(recoveryTableId);
+              }, SEAT_RETRY_DELAY_MS);
             };
             retrySeat();
             return;
