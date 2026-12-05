@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+const arena = readFileSync(new URL('../webapp/src/pages/Games/MurlanRoyaleArena.jsx', import.meta.url), 'utf8');
+const start = arena.lastIndexOf('  useEffect(() => {', arena.indexOf('    const prev = audioStateRef.current;'));
+const end = arena.indexOf('  }, [gameState, muted]);', start) + '  }, [gameState, muted]);'.length;
+const effect = arena.slice(start, end);
+test('Murlan ignores rejected card and turn playback without suppressing updates or muted state', async () => {
+  assert.ok(effect.includes('hasNewTableCards'));
+  const events = [];
+  const media = (name) => ({ currentTime: 10, play() {
+    events.push(name);
+    return Promise.reject(new Error('simulated browser audio denial'));
+  } });
+  const sounds = { current: { card: media('card'), turn: media('turn') } };
+  const state = { tableCards: [{ id: '3S' }], activePlayer: 1, status: 'PLAYING', players: [{}, { isHuman: true }] };
+  const run = new Function('useEffect', 'audioStateRef', 'gameState', 'muted', 'soundsRef', effect);
+  const prev = () => ({ current: { initialized: true, tableIds: [], activePlayer: 0 } });
+  const audioStateRef = prev();
+  run((fn) => fn(), audioStateRef, state, false, sounds);
+  await new Promise(setImmediate);
+  assert.deepEqual(events, ['card', 'turn']);
+  assert.equal(audioStateRef.current.activePlayer, 1);
+  assert.deepEqual(audioStateRef.current.tableIds, ['3S']);
+  const mutedState = prev();
+  run((fn) => fn(), mutedState, state, true, sounds);
+  await new Promise(setImmediate);
+  assert.deepEqual(events, ['card', 'turn']);
+  assert.equal(mutedState.current.activePlayer, 1);
+});
