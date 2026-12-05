@@ -1,3 +1,4 @@
+import {petroRaisedLandingHeight} from '../../tirana-tabakeve/petroRaisedLanding.mjs';
 import {groundHeight,buildingGround,terrainRay} from '../../tirana-east/terrainCore.mjs';
 import { detailPostObstacles } from '../../tirana-street-detail/sharedRoadDetails.mjs';
 import {shopObstacles} from '../shared/cityPopulation.mjs';
@@ -120,6 +121,8 @@ export class StreetWorld {
   }
   surface(x, z, below = Infinity) {
     let y = groundHeight(x,z)+0.08;
+    const landing=petroRaisedLandingHeight(x,z,y);
+    if(landing!==undefined&&landing<=below)y=Math.max(y,landing);
     const bridge=tabakeveBridgeHeight(x,z);if(bridge!==undefined&&bridge<=below)y=Math.max(y,bridge);
     for (const b of this.nearby(x, z)) {
       if (b.h > below) continue;
@@ -158,7 +161,9 @@ export class StreetWorld {
       ]) {
         const q = { x: p.x + x, z: p.z + z, y: p.y };
         const bridge=tabakeveBridgeHeight(q.x,q.z);
-        const floor=Math.max(groundHeight(q.x,q.z)+.08,bridge!==undefined&&bridge<=p.y+Math.max(step,.14)?bridge:-Infinity);
+        const ground=groundHeight(q.x,q.z)+.08;
+        const landing=step>0?petroRaisedLandingHeight(q.x,q.z,ground):undefined;
+        const floor=Math.max(ground,landing??-Infinity,bridge!==undefined&&bridge<=p.y+Math.max(step,.14)?bridge:-Infinity);
         if(floor>p.y){if(floor-p.y>Math.max(step,.14)){hit=true;continue;}q.y=floor;}
         else if(step>0&&p.y-floor<.3)q.y=floor;
         if(tabakeveCurbBlocks(p,q,height)){hit=true;continue;}
