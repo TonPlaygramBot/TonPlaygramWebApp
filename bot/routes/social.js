@@ -7,8 +7,14 @@ import socialAuthenticate from '../middleware/socialAuth.js';
 import socialMessages from './socialMessages.js';
 import { sendPushNotifications } from '../services/pushNotificationService.js';
 
+import MessengerPushDevice from '../models/MessengerPushDevice.js';
+import { createMessengerPushDeviceHandlers } from './messengerPushDeviceHandlers.js';
+
 const router = Router();
 router.use(socialAuthenticate);
+const messengerPushDevices = createMessengerPushDeviceHandlers({ devices: MessengerPushDevice });
+router.post('/push/messenger/bind', messengerPushDevices.bind);
+router.post('/push/messenger/revoke', messengerPushDevices.revoke);
 router.use(socialMessages);
 
 function authCanUseIdentity(auth, identity) {
