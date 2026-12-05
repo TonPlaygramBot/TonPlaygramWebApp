@@ -1,3 +1,4 @@
+import {petroGorenjeUpperParts} from '../../tirana-tabakeve/petroGorenjeUpperParts.mjs';
 import {OSM_NORTH_WEST_ROOF_INFILL} from '../../tirana-city-source/osmNorthWestRoofInfill.mjs';
 import {OSM_SOUTH_ROOF_INFILL} from '../../tirana-city-source/osmSouthRoofInfill.mjs';
 import {ROOF_CORROBORATED_BUILDINGS} from '../../tirana-city-source/roofCorroboratedBuildings.mjs';
@@ -25,3 +26,6 @@ WORLD.buildings.push(...BUSINESS_BUILDING_PARTS, ...ROOF_CORROBORATED_BUILDINGS,
 WORLD.landmarks=[...WORLD.landmarks,...URBAN_MONUMENTS.map(({id,name,x,z})=>({id,name,x,z}))];
 
 WORLD.buildings.push(...OSM_SOUTH_NEIGHBOUR_ROOF_INFILL);
+
+// Raised apartment volume only; retain the original ground-level shell.
+WORLD.buildings.push(...petroGorenjeUpperParts(WORLD.buildings));
