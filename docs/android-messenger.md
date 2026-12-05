@@ -1,0 +1,17 @@
+# TonPlayGram Messenger Android pilot
+
+This opt-in, debug-only module hosts the existing Social web entry inside Capacitor. It uses **com.tonplaygram.messenger**, its own app data, a different launcher, and no app-link claims. It does not change the existing TonPlayGram application ID, Android task names, app data, signing configuration or web PWA. The asset preparation copies only the verified Social dependency graph from the existing production web build, with no games or main app shell, and runs it at the local HTTPS WebView origin.
+
+## Build privately
+
+1. Use the project's normal Android SDK/Java setup and install the pinned dependencies. Generate shared Capacitor Android plugin metadata with `cd webapp && npx cap sync android` after building the web app as usual. Then run `node webapp/scripts/verify-social-app-build.mjs webapp/dist` from the repository root.
+2. Register the exact new Android application ID in the Firebase project whose authenticated sender delivers Messenger events. Place its own Firebase config at `webapp/android/messenger/google-services.json` (ignored by Git). Do not copy the main app's signing credentials or change its Firebase package registration.
+3. Run `cd webapp/android && ./gradlew -PincludeMessenger=true :messenger:assembleDebug`. No Messenger release APK/AAB is enabled. Module staging tests: `node --test webapp/scripts/prepare-android-messenger.test.mjs`.
+
+## What works by design, what must still be verified
+
+The native app creates a general notification channel and the existing backend's `incoming_calls` channel at first launch. The latter requests high importance, the Android system ringtone and vibration; Android settings, Do Not Disturb and permissions remain authoritative. It is a notification sound, **not** a continuous incoming-call service or a guarantee about delivery delay. The Social entry mounts the shared Capacitor push hook (a no-op on ordinary browsers). That hook sends tokens through the existing authenticated API; it does not share the full app's local sign-in/session automatically. The standalone UI still needs a validated signed login/return flow (its profile link currently targets the main app). Register or refresh the token only after a signed session is established, and implement server-side unbinding at logout before enabling production delivery.
+
+Before calling this installable or production-ready, verify a fresh standalone login, server-authenticated FCM token registration, message delivery, voice/video invite taps, call cancellation/expiry, logout/account switching, and duplicate events on Android 13+ with the app foregrounded, backgrounded, the screen locked, and after a normal process exit. Force-stopped apps and revoked permission are OS constraints. The current backend uses the legacy Google FCM send path and does not establish a dedicated Android message/CallStyle data contract here; validate or migrate that transport separately. Test timely call ringing with two real devices and a real Firebase project; no full-screen intent is requested in this pilot. Production additionally needs its own release signing arrangement and distribution approval.
+
+References: [Firebase message receipt](https://firebase.google.com/docs/cloud-messaging/android/receive-messages), [Android notification channels](https://developer.android.com/develop/ui/views/notifications/channels), [Android CallStyle](https://developer.android.com/develop/ui/views/notifications/call-style).
