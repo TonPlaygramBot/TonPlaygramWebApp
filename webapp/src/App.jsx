@@ -24,6 +24,7 @@ import SocialPostDetails from './pages/SocialPostDetails.jsx';
 import LegalPage from './pages/LegalPage.jsx';
 import DeleteAccount from './pages/DeleteAccount.jsx';
 import Layout from './components/Layout.jsx';
+import RouteLoadBoundary from './components/RouteLoadBoundary.jsx';
 import BackNavigationProvider from './components/BackNavigationProvider.jsx';
 import TonConnectSync from './components/TonConnectSync.jsx';
 import GameLiveAvatarOverlay from './components/GameLiveAvatarOverlay.jsx';
@@ -201,6 +202,7 @@ export default function App() {
       >
         <TonConnectSync />
         <Layout>
+          <RouteLoadBoundary>
           <Suspense
             fallback={
               <div className="p-4 text-center">Loading TonPlaygram…</div>
@@ -496,6 +498,7 @@ export default function App() {
               />
             </Routes>
           </Suspense>
+          </RouteLoadBoundary>
         </Layout>
       </TonConnectUIProvider>
       </BackNavigationProvider>
