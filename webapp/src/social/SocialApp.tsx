@@ -1,11 +1,15 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
+import { App } from '@capacitor/app';
+import { PushNotifications } from '@capacitor/push-notifications';
 import { TonConnectUIProvider } from '@tonconnect/ui-react';
 import { ArrowUpRight, Download, MessageCircle, UserRound } from 'lucide-react';
 import BackNavigationProvider from '../components/BackNavigationProvider.jsx';
 import useTelegramAuth from '../hooks/useTelegramAuth.js';
 import { SOCIAL_APP_BASE } from '../../../shared/socialApp.js';
 import SocialInstallPage from './SocialInstallPage';
+import { subscribeMessengerCallPush } from './messengerCallPushRelay.mjs';
 import MessengerNativePushControls from './MessengerNativePushControls';
 import SocialCallController from '../components/SocialCallController.jsx';
 import './social-app.css';
@@ -15,6 +19,18 @@ const LegalPage = lazy(() => import('../pages/LegalPage.jsx'));
 
 function SocialAccountAuth() {
   useTelegramAuth();
+  return null;
+}
+
+function MessengerNativeCallEvents() {
+  useEffect(() => {
+    const relay = subscribeMessengerCallPush({
+      enabled:import.meta.env.VITE_MESSENGER_NATIVE_PUSH_PREVIEW === 'true',
+      capacitor:Capacitor, app:App, push:PushNotifications,
+      dispatch:detail => window.dispatchEvent(new CustomEvent('friend-call:incoming-push', {detail}))
+    });
+    return () => { void relay.stop(); };
+  }, []);
   return null;
 }
 
@@ -28,7 +44,7 @@ export function SocialShell() {
     return () => { window.removeEventListener('online', refresh); window.removeEventListener('offline', refresh); };
   }, []);
   return <div className="social-app-shell">
-    {!signedOut && <><SocialAccountAuth /><SocialCallController /></>}
+    {!signedOut && <><SocialAccountAuth /><SocialCallController /><MessengerNativeCallEvents /></>}
     <header className="social-app-header">
       <Link to="/hub" className="social-brand" aria-label="TonPlayGram Social hub"><img src="/social-app/icon.svg" alt="" /><span><small>TONPLAYGRAM</small><strong>Social</strong></span></Link>
       <div><Link to="/install" aria-label="Install TonPlayGram Social"><Download size={19} /><span>Get app</span></Link><a href="/" aria-label="Open main TonPlayGram app"><ArrowUpRight size={21} /></a></div>
