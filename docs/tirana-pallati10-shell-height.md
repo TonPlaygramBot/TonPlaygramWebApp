@@ -1,0 +1,5 @@
+# Pallati 10: shared height correction only
+
+The mapped Pallati 10 shell ([OSM way 415633438](https://www.openstreetmap.org/way/415633438)) already exists but had a 3.2 m missing-height fallback. The [mapped Wow Juice frontage](https://www.openstreetmap.org/node/9951308543) distinguishes its ground-floor retail wing. June 2026 public street views ([front](https://www.google.com/maps/@?api=1&map_action=pano&pano=mnlc03NVoxis7lPqmlMvCA&heading=168&pitch=34), [offset](https://www.google.com/maps/@?api=1&map_action=pano&pano=LtAVfSmwniL9-HIX_QxPdA&heading=211&pitch=25)) show ground retail and four main upper bands. The 16 m height is an estimate, not surveyed; the small inset roof enclosures are not applied to the whole footprint.
+
+Both games use the same corrected shell height. This change does not replace the footprint, add another shell, change frontage geometry, or add newly verified window tiers. The visuals are reference only and there are no copied media or textures in this patch. Base geography: OpenStreetMap contributors / ODbL.
