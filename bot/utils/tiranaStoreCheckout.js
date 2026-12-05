@@ -2,6 +2,12 @@ import { createHash } from 'node:crypto';
 
 const KEY = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const MAX_TRIES = 4;
+export const TIRANA_WALLET_ECONOMY = Object.freeze({
+ currency:'TPG', settlement:'webapp_in_app', gear:'available',
+ ammo:'awaiting_server_sku_and_consumption', healing:'awaiting_server_sku', armor:'awaiting_server_sku',
+ missionRewards:'awaiting_verified_events'
+});
+
 const failure = (status, error) => ({status, body:{error}});
 
 export function tiranaStoreSandboxEnabled(env = process.env, mongo = {}) {
@@ -16,7 +22,7 @@ export async function quoteTiranaStore({catalog, load, resolveBalance}) {
  const account = await load();
  if (!account || account.isBanned) return failure(404,'account_unavailable');
  const balance = resolveBalance(account);
- return {status:200,body:{accountId:account.accountId,balance, spendable: Number.isFinite(account.balance) && account.balance === balance && account.tiranaStreetsInventory == null ? balance : null,
+ return {status:200,body:{accountId:account.accountId,economy:TIRANA_WALLET_ECONOMY,balance, spendable: Number.isFinite(account.balance) && account.balance === balance && account.tiranaStreetsInventory == null ? balance : null,
    items:[...catalog.values()],
    owned: (account.tiranaStoreEntitlements ?? []).map(receipt=>receipt.sku)}};
 }

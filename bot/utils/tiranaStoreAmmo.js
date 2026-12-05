@@ -11,7 +11,7 @@ export async function readStoreAmmo(load) {
  if (!account || account.isBanned) return fail(404,'account_unavailable');
  const reserve=readReserve(account);
  if (!Number.isSafeInteger(reserve) || reserve<0 || reserve>SANDBOX_AMMO.capacity) return fail(409,'ammo_reconciliation_required');
- return {status:200,body:{reserve,capacity:SANDBOX_AMMO.capacity,pack:SANDBOX_AMMO}};
+ return {status:200,body:{purpose:'synthetic_reserve_test_only',usableInGameplay:false,reserve,capacity:SANDBOX_AMMO.capacity,pack:SANDBOX_AMMO}};
 }
 
 export async function commitStoreAmmo({load,resolveBalance,atomicApply,requestId,action,sku,clock=()=>new Date()}) {
