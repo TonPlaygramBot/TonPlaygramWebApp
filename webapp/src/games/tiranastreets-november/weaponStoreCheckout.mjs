@@ -1,3 +1,4 @@
+import {isSignedShopEconomy} from './street-career/virtualWalletPolicy.mjs';
 import {validSandboxShopAccount} from './street-career/sandboxCareerStorage.mjs';
 const CHECKOUT='/api/store/tirana-streets/checkout';
 const SKU=/^tirana-[A-Za-z0-9_-]{1,64}$/;
@@ -13,7 +14,7 @@ export function createTiranaVirtualCheckout({get,post,sessionId,storage,uuid}){
   if(!session)throw new Error('Sign in to the TonPlayGram account before opening checkout.');
   const reply=await get(CHECKOUT);
   ensureSession(session);
-  if(reply?.error||!validSandboxShopAccount(reply?.accountId)||!Array.isArray(reply?.items)||!Array.isArray(reply?.owned)||
+  if(reply?.error||!isSignedShopEconomy(reply?.economy)||!validSandboxShopAccount(reply?.accountId)||!Array.isArray(reply?.items)||!Array.isArray(reply?.owned)||
     !(reply.spendable===null||(Number.isFinite(reply.spendable)&&reply.spendable>=0)))throw new Error('TPG checkout is unavailable.');
   const items=reply.items.filter(item=>typeof item?.sku==='string'&&SKU.test(item.sku)&&
     typeof item.entitlementId==='string'&&Number.isSafeInteger(item.priceTPG)&&item.priceTPG>0);

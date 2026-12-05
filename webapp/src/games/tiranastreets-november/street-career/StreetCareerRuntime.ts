@@ -16,6 +16,8 @@ import {
 } from '../shared/engine.mjs';
 import { WEAPONS, WEAPON_BY_ID, STARTER_WEAPON, ensureStarterWeapons } from '../shared/weapons.mjs';
 import {applyStartingLoadout} from '../startingLoadout.mjs';
+import {sandboxCheckoutEnabled} from '../weaponStoreApi';
+import {allowsLocalArsenalSpend} from './virtualWalletPolicy.mjs';
 import { collideDetailPosts } from '../../tirana-street-detail/sharedRoadDetails.mjs';
 import { CityAudio } from '../audio';
 import { StreetRenderer } from './StreetRenderer';
@@ -440,6 +442,7 @@ export class StreetCareerRuntime {
     }
   }
   action(action: string, targetId?: string | null) {
+    if (!allowsLocalArsenalSpend(action,sandboxCheckoutEnabled)) return false;
     if (this.storyPreview && /^(buy:|equip:)/.test(action)) return false;
     if (this.disposed || !this.ready) return false;
     if (

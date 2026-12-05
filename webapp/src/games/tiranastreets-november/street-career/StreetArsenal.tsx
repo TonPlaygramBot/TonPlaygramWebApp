@@ -54,12 +54,13 @@ export function StreetArsenal({player:p,state,onAction,onOwned,shopAccountId}:{p
  const canBuy=near&&!p.aircraftId&&!p.arrest&&p.health>0&&!p.finished&&!p.failed&&wantedStars(p.wanted)===0;
  const armorMax=armorCapacity(p),armorPrice=armorMax>100?270:180;
  const equipped=WEAPON_BY_ID.get(p.weapon),quick=ammunitionQuote(equipped,p.inventory[p.weapon],'max');
+ const legacyCashShop = !sandboxCheckoutEnabled;
  const cashAvailable = Number.isFinite(p.cash) ? p.cash : 0;
  function restock(action:string){
   if(onAction(action)===true)setActionMessage('');
   else setActionMessage('Ammunition was not purchased. Stand near the shop entrance on foot and try again once the current action finishes.');
  }
- const ammoShopMessage = !near?'Walk to a shop entrance on foot to buy ammunition.':
+ const ammoShopMessage = !legacyCashShop?'TPG ammunition is not yet available. No balance will be charged.': !near?'Walk to a shop entrance on foot to buy ammunition.':
   wantedStars(p.wanted)>0?'Lose your wanted stars before shopping.':
   !canBuy?'Ammunition purchases are unavailable in the current state.':
   !equipped||!p.inventory[p.weapon]||equipped.category==='melee'||equipped.category==='equipment'?'Equip an owned weapon that uses ammunition, or find it in the list below.':
@@ -83,23 +84,23 @@ export function StreetArsenal({player:p,state,onAction,onOwned,shopAccountId}:{p
  return <section>
   <p>{near?`${shop.name} · Shop from the open entrance`:'Choose a pistol marker on the city map, then walk to its open entrance.'}</p>
   <p><strong>{platform.balance===null?'—':platform.balance.toLocaleString()} TPG</strong> · TonPlayGram wallet (view only) <span role="status">{platform.message}</span> <button onClick={()=>void refreshPlatform()}>REFRESH WALLET BALANCE</button> <a href="/wallet">OPEN WALLET</a></p>
-  <p><strong>${Number.isFinite(p.cash)?cashAvailable.toLocaleString():'—'}</strong> street cash · Ammunition, healing and armor use street cash, not TPG.</p>
+  {legacyCashShop?<p><strong>${Number.isFinite(p.cash)?cashAvailable.toLocaleString():'—'}</strong> street cash · Ammunition, healing and armor use street cash, not TPG.</p>:<p>Ammo, healing and armor cannot be purchased in this wallet test. Existing practice progress is kept separately and cannot be converted to TPG.</p>}
   {sandboxCheckoutEnabled&&shopAccountId?<p>Test checkout only. {checkout?.balanceTPG!=null?checkout.balanceTPG.toLocaleString()+' TPG available.':''} <button disabled={busy} onClick={()=>void refreshCheckout()}>REFRESH SHOP</button> <span role="status">{checkoutMessage}</span></p>:<p>TPG equipment purchases are unavailable in this shop. You can equip owned items or find equipment in the city.</p>}
   {ammoShopMessage&&<p>{ammoShopMessage}</p>}
   {(actionMessage||p.shopMessage)&&<p role="status">{actionMessage||p.shopMessage}</p>}
-  {equipped&&p.inventory[p.weapon]&&!['melee','equipment'].includes(equipped.category)&&<p><button disabled={!canBuy||!quick.rounds||cashAvailable<quick.price} onClick={()=>restock(`buy:ammo:max:${p.weapon}`)}>FILL {equipped.label.toUpperCase()} · +{quick.rounds} · ${quick.price}</button></p>}
+  {legacyCashShop&&equipped&&p.inventory[p.weapon]&&!['melee','equipment'].includes(equipped.category)&&<p><button disabled={!canBuy||!quick.rounds||cashAvailable<quick.price} onClick={()=>restock(`buy:ammo:max:${p.weapon}`)}>FILL {equipped.label.toUpperCase()} · +{quick.rounds} · ${quick.price}</button></p>}
   <p>Firearm reserves hold up to 40 magazines; explosives hold 16. Hidden ammunition stashes refill matching weapons without switching your loadout.</p>
   {!near&&<p>Owned weapons can be equipped anywhere.</p>}
   <label>Category <select value={filter} onChange={e=>setFilter(e.target.value)}>{['all',...new Set(WEAPONS.map(w=>w.category))].map(c=><option key={c} value={c}>{c}</option>)}</select></label>
   <div className="tsc-chapters">{WEAPONS.filter(w=>w.id!=='fpsGunAttack'&&(p.inventory[w.id]||catalog.has(w.id))&&(filter==='all'||w.category===filter)).map(w=>{
    const own=p.inventory[w.id],item=catalog.get(w.id),offer=checkout?.items.find(entry=>entry.entitlementId===w.id);
    return <div key={w.id} className="tsc-weapon">{UPLOADED_WEAPONS.some(item=>item.id===w.id)&&<img width="128" height="72" src={`/assets/tirana-streets/weapon-thumbnails/${w.id}.webp`} alt="" loading="lazy"/>}<strong>{w.label}</strong><p>{w.category}{own&&!['melee','equipment'].includes(w.category)?` · ${own.ammo} loaded · ${own.reserve}/${reserveCapacity(w)} reserve`:''}</p>
-    {w.id==='c4Charge'&&<p>Aim at a nearby surface, place with FIRE, then use DETONATE.</p>}{w.id==='shahedDrone'&&<p>Aim before launching. Up to two drones can fly at once.</p>}{w.id==='scope4x'&&<p>Automatically adds 4× aim zoom to owned rifles, SMGs and marksman weapons.</p>}{w.id==='armorCarrier'&&<p>Raises body armor capacity to 150. Refill plates with street cash below.</p>}
-    {own&&w.category==='equipment'?<strong>OWNED · ACTIVE</strong>:own?<><button disabled={p.weapon===w.id||p.finished||p.failed} onClick={()=>onAction(`equip:${w.id}`)}>{p.weapon===w.id?'EQUIPPED':'EQUIP'}</button>{!['melee','equipment'].includes(w.category)&&(['mag','box','max'] as const).map(amount=>{const q=ammunitionQuote(w,own,amount);return <button key={amount} disabled={!canBuy||!q.rounds||cashAvailable<q.price} onClick={()=>restock(`buy:ammo:${amount}:${w.id}`)}>{amount==='mag'?'1 MAG':amount==='box'?'3 MAGS':'FILL'} · +{q.rounds} · ${q.price}</button>;})}</>:
+    {w.id==='c4Charge'&&<p>Aim at a nearby surface, place with FIRE, then use DETONATE.</p>}{w.id==='shahedDrone'&&<p>Aim before launching. Up to two drones can fly at once.</p>}{w.id==='scope4x'&&<p>Automatically adds 4× aim zoom to owned rifles, SMGs and marksman weapons.</p>}{w.id==='armorCarrier'&&<p>Raises body armor capacity to 150.</p>}
+    {own&&w.category==='equipment'?<strong>OWNED · ACTIVE</strong>:own?<><button disabled={p.weapon===w.id||p.finished||p.failed} onClick={()=>onAction(`equip:${w.id}`)}>{p.weapon===w.id?'EQUIPPED':'EQUIP'}</button>{legacyCashShop&&!['melee','equipment'].includes(w.category)&&(['mag','box','max'] as const).map(amount=>{const q=ammunitionQuote(w,own,amount);return <button key={amount} disabled={!canBuy||!q.rounds||cashAvailable<q.price} onClick={()=>restock(`buy:ammo:${amount}:${w.id}`)}>{amount==='mag'?'1 MAG':amount==='box'?'3 MAGS':'FILL'} · +{q.rounds} · ${q.price}</button>;})}</>:
      offer?<button disabled={busy||!canBuy||checkout?.balanceTPG==null||checkout.balanceTPG<offer.priceTPG} onClick={()=>void buy(offer.sku)}>BUY · {offer.priceTPG.toLocaleString()} TPG</button>:item&&<span>TPG purchase unavailable</span>}
    </div>;
   })}</div>
-  <p><button disabled={!canBuy||p.health>=100||cashAvailable<90} onClick={()=>onAction('buy:medkit')}>HEAL $90</button> <button disabled={!canBuy||p.armor>=armorMax||cashAvailable<armorPrice} onClick={()=>onAction('buy:armor')}>ARMOR {p.armor}/{armorMax} · ${armorPrice}</button></p>
+  {legacyCashShop&&<p><button disabled={!canBuy||p.health>=100||cashAvailable<90} onClick={()=>onAction('buy:medkit')}>HEAL $90</button> <button disabled={!canBuy||p.armor>=armorMax||cashAvailable<armorPrice} onClick={()=>onAction('buy:armor')}>ARMOR {p.armor}/{armorMax} · ${armorPrice}</button></p>}
   <button onClick={()=>onAction('equip:')}>WALK UNARMED</button>
   <button onClick={()=>onAction('holster')}>{p.weapon?`HOLSTER ${WEAPON_BY_ID.get(p.weapon)?.label||'WEAPON'}`:'DRAW WEAPON'}</button>
  </section>;

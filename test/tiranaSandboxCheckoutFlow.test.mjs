@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createTiranaVirtualCheckout} from '../webapp/src/games/tiranastreets-november/weaponStoreCheckout.mjs';
-import {checkoutTiranaStore} from '../bot/utils/tiranaStoreCheckout.js';
+import {checkoutTiranaStore,TIRANA_WALLET_ECONOMY} from '../bot/utils/tiranaStoreCheckout.js';
 const sku='tirana-scope4x', item={sku,entitlementId:'scope4x',priceTPG:1800};
 const uuid=()=> '00000000-0000-4000-8000-000000001002';
 function flow(){
  const pending=new Map(), ledger=[];let session='signed-fixture-a',loseReply=true,balance=5000,used=[];
  const client=createTiranaVirtualCheckout({
   sessionId:()=>session,uuid,storage:{getItem:key=>pending.get(key),setItem:(k,v)=>pending.set(k,v),removeItem:k=>pending.delete(k)},
-  get:async()=>({accountId:session,spendable:balance,items:[item],owned:ledger.length?[sku]:[]}),
+  get:async()=>({accountId:session,economy:TIRANA_WALLET_ECONOMY,spendable:balance,items:[item],owned:ledger.length?[sku]:[]}),
   post:async (_path,body)=>{
    used.push(body);
    const result=await checkoutTiranaStore({...body,catalog:new Map([[sku,item]]),
