@@ -1,4 +1,5 @@
 import {newRound, selectDropPad, jump, stepRound, settleEntrants, abortRound, botIntent} from './roundCore.mjs';
+import {ROYALE_CITY_ACTIVITY, spawnParkedVehicles, enterRoyaleVehicle, driveRoyaleVehicle, exitRoyaleVehicle} from './sandboxVehicles.mjs';
 
 // A debug arena. These are original game positions, not Tirana addresses.
 export const DEBUG_PADS=Object.freeze([
@@ -13,13 +14,13 @@ function node(doc,tag,text='') {
 }
 
 export function mountRoyaleSandbox(root,{preview=false,seatCount=30,seed=0,
-  pads=DEBUG_PADS,resolvePad=pad=>pad,clock=globalThis}={}) {
+  pads=DEBUG_PADS,resolvePad=pad=>pad,clock=globalThis,canDrive=(_car,p)=>p.x>=0&&p.x<=10&&p.z>=0&&p.z<=10}={}) {
   if (preview!==true) throw new Error('This local debug entry is preview-only');
   const doc=root.ownerDocument;
   const run=()=>newRound({seatCount,pads,resolvePad,seed});
-  let round, pendingTag=false, ticksSinceLanding=0, timer, disposed=false;
+  let cars=[], position=null, round, pendingTag=false, ticksSinceLanding=0, timer, disposed=false;
   const title=node(doc,'h1','Tirana 27 · VS AI lab');
-  const warning=node(doc,'p','Isolated 2D preview. No online play, career progress or rewards.');
+  const warning=node(doc,'p','Isolated 2D preview. No civilians, police, traffic, online play or rewards.');
   const status=node(doc,'p');status.setAttribute('role','status');
   const roster=node(doc,'ul');roster.setAttribute('aria-label','Round entrants');
   const choose=node(doc,'select');choose.setAttribute('aria-label','Drop pad');
@@ -28,7 +29,17 @@ export function mountRoyaleSandbox(root,{preview=false,seatCount=30,seed=0,
   const drop=node(doc,'button','Jump');drop.type='button';
   const tag=node(doc,'button','Arcade tag');tag.type='button';
   const exit=node(doc,'button','Leave round');exit.type='button';
-  root.replaceChildren(title,warning,status,start,choose,drop,tag,exit,arena,roster);
+  const vehiclePanel=node(doc,'section');vehiclePanel.setAttribute('aria-label','Parked vehicles');
+  const carStatus=node(doc,'p');carStatus.setAttribute('aria-live','polite');
+  const enter=node(doc,'button','Enter car');enter.type='button';
+  const dismount=node(doc,'button','Exit car');dismount.type='button';
+  const directions=[['North',0,-1],['West',-1,0],['South',0,1],['East',1,0]].map(([label,dx,dz])=>{
+    const control=node(doc,'button',label);control.type='button';return {control,dx,dz};
+  });
+  vehiclePanel.append(carStatus,enter,dismount,...directions.map(d=>d.control));
+  root.replaceChildren(title,warning,status,start,choose,drop,tag,vehiclePanel,exit,arena,roster);
+  const occupied=()=>cars.find(c=>c.driver==='player');
+  const nearby=()=>position&&cars.find(c=>!c.driver&&Math.hypot(c.x-position.x,c.z-position.z)<=2);
 
   function render() {
     const p=round?.entrants[0];
@@ -39,6 +50,13 @@ export function mountRoyaleSandbox(root,{preview=false,seatCount=30,seed=0,
     tag.hidden=!playing||p.status!=='landed';
     tag.disabled=tag.hidden||pendingTag;
     choose.hidden=drop.hidden=!playing||p.status!=='aboard';
+    vehiclePanel.hidden=!playing||p.status!=='landed';
+    const car=occupied();
+    enter.disabled=!playing||p?.status!=='landed'||!!car||!nearby();
+    dismount.hidden=!car;
+    for(const {control} of directions)control.hidden=!car;
+    carStatus.textContent=car?`Driving · ${car.x.toFixed(2)}, ${car.z.toFixed(2)}`:
+      `${cars.filter(c=>!c.driver).length} parked cars · no traffic`;
     if (!round) {
       status.textContent='Ready. Up to 30 local entrants.';
       return;
@@ -58,6 +76,7 @@ export function mountRoyaleSandbox(root,{preview=false,seatCount=30,seed=0,
     if (disposed||round?.status!=='running') return;
     round=stepRound(round,1);
     const player=round.entrants[0];
+    if(player.status==='landed'&&!position){const pad=round.pads.find(x=>x.id===player.padId);position={x:pad.x,z:pad.z};}
     if (player.status==='landed'||player.status==='out') ticksSinceLanding++;
     const bots=round.entrants.filter(e=>botIntent(round,e.id)!==null);
     if (pendingTag&&player.status==='landed') {
@@ -71,6 +90,7 @@ export function mountRoyaleSandbox(root,{preview=false,seatCount=30,seed=0,
     } else if (ticksSinceLanding>=50 && bots.length===1 && player.status==='landed') {
       round=settleEntrants(round,[player.id]);
     }
+    if(round.status!=='running'||player.status==='out')cars=exitRoyaleVehicle(cars,player.id);
     pendingTag=false;
     render();
     if (round.status!=='running') stop();
@@ -82,6 +102,7 @@ export function mountRoyaleSandbox(root,{preview=false,seatCount=30,seed=0,
   function onStart() {
     stop();
     round=run();
+    position=null;cars=spawnParkedVehicles(round.pads);
     ticksSinceLanding=0;
     pendingTag=false;
     choose.replaceChildren(...round.pads.map(pad=>{
@@ -94,12 +115,18 @@ export function mountRoyaleSandbox(root,{preview=false,seatCount=30,seed=0,
   const onChoose=()=>{round=selectDropPad(round,choose.value);render();};
   const onDrop=()=>{round=jump(round);render();};
   const onTag=()=>{pendingTag=true;render();};
-  const onExit=()=>{round=abortRound(round);stop();render();};
+  const onExit=()=>{round=abortRound(round);cars=exitRoyaleVehicle(cars,'player');stop();render();};
   const bindings=[[start,'click',onStart],[choose,'change',onChoose],[drop,'click',onDrop],
-    [tag,'click',onTag],[exit,'click',onExit]];
+    [tag,'click',onTag],[exit,'click',onExit],
+    [enter,'click',()=>{if(round?.status==='running')cars=enterRoyaleVehicle(cars,nearby()?.id,round.entrants[0],position);render();}],
+    [dismount,'click',()=>{const car=occupied();if(car){position={x:car.x,z:car.z};cars=exitRoyaleVehicle(cars,'player');}render();}],
+    ...directions.map(({control,dx,dz})=>[control,'click',()=>{
+      if(round?.status==='running')cars=driveRoyaleVehicle(cars,round.entrants[0],dx,dz,canDrive);
+      render();
+    }])];
   for(const [el,type,fn] of bindings) el.addEventListener(type,fn);
   render();
-  return {snapshot:()=>round?structuredClone(round):null,dispose(){
+  return {snapshot:()=>round?structuredClone({...round,cityActivity:ROYALE_CITY_ACTIVITY,cars}):null,dispose(){
     if(disposed)return;
     disposed=true;
     stop();
