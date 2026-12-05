@@ -922,10 +922,11 @@ async function resolvePolyHavenHdriUrl(config = {}) {
   }
 }
 
-async function loadPolyHavenHdriEnvironment(renderer, config = {}) {
-  if (!renderer) return null;
+async function loadPolyHavenHdriEnvironment(renderer, config = {}, isCurrent = () => true) {
+  if (!renderer || !isCurrent()) return null;
   const HDRI_LOAD_TIMEOUT_MS = 30000;
   const resolveFallback = async () => {
+    if (!isCurrent()) return null;
     try {
       const pmrem = new THREE.PMREMGenerator(renderer);
       pmrem.compileEquirectangularShader();
@@ -985,8 +986,9 @@ async function loadPolyHavenHdriEnvironment(renderer, config = {}) {
         url,
         (texture) => {
           clearTimeout(timeoutId);
-          if (settled) {
+          if (settled || !isCurrent()) {
             texture.dispose?.();
+            finish(null);
             return;
           }
           const pmrem = new THREE.PMREMGenerator(renderer);
@@ -1014,7 +1016,9 @@ async function loadPolyHavenHdriEnvironment(renderer, config = {}) {
   };
 
   for (const forcedResolution of resolutionAttempts) {
+    if (!isCurrent()) return null;
     const resolvedUrl = await resolvePolyHavenHdriUrl({ ...config, forceResolution: forcedResolution });
+    if (!isCurrent()) return null;
     const candidateUrls = buildResolutionCandidates(forcedResolution, resolvedUrl);
     let loaded = null;
     for (const url of candidateUrls) {
@@ -1022,6 +1026,7 @@ async function loadPolyHavenHdriEnvironment(renderer, config = {}) {
       attemptedUrls.add(url);
       loaded = await loadFromUrl(url);
       if (loaded?.envMap) return loaded;
+      if (!isCurrent()) return null;
     }
     console.warn('Failed to load Poly Haven HDRI at requested resolution', {
       assetId: config?.assetId,
@@ -1030,7 +1035,9 @@ async function loadPolyHavenHdriEnvironment(renderer, config = {}) {
     });
   }
 
+  if (!isCurrent()) return null;
   const fallbackUrl = await resolvePolyHavenHdriUrl(config);
+  if (!isCurrent()) return null;
   if (fallbackUrl && !attemptedUrls.has(fallbackUrl)) {
     const loadedFallback = await loadFromUrl(fallbackUrl);
     if (loadedFallback?.envMap) return loadedFallback;
@@ -4412,6 +4419,7 @@ export default function MurlanRoyaleArena({ search }) {
   const audioStateRef = useRef({ tableIds: [], activePlayer: null, status: null, initialized: false });
   const prevStateRef = useRef(null);
   const tableBuildTokenRef = useRef(0);
+  const environmentLoadTokenRef = useRef(0);
   const characterActionRef = useRef({ lastActionId: 0 });
   const cameraDefaultTargetRef = useRef(new THREE.Vector3(0, TABLE_HEIGHT, 0));
   const cameraLookBasisRef = useRef({
@@ -5290,14 +5298,22 @@ export default function MurlanRoyaleArena({ search }) {
       if (!three.renderer || !three.scene) return;
       const activeVariant = variantConfig || hdriVariantRef.current || DEFAULT_HDRI_VARIANT;
       if (!activeVariant) return;
+      // A slow download must never touch a renderer after its arena was replaced.
+      const token = ++environmentLoadTokenRef.current;
+      const isCurrent = () => threeStateRef.current === three && environmentLoadTokenRef.current === token;
       const resolution = resolvedHdriResolution || DEFAULT_HDRI_RESOLUTIONS[0];
       const preferredResolutions = buildHdriResolutionChain(resolution, activeHdriPolicy);
       const envResult = await loadPolyHavenHdriEnvironment(three.renderer, {
         ...activeVariant,
         preferredResolutions,
         fallbackResolution: activeHdriPolicy?.fallbackResolution ?? preferredResolutions[1] ?? resolution
-      });
-      if (!envResult?.envMap || !three.scene) return;
+      }, isCurrent);
+      if (!envResult?.envMap) return;
+      if (!isCurrent()) {
+        envResult.backgroundMap?.dispose?.();
+        if (envResult.envMap !== envResult.backgroundMap) envResult.envMap.dispose?.();
+        return;
+      }
       const prevDispose = disposeEnvironmentRef.current;
       const prevTexture = envTextureRef.current;
       const prevBackground = three.environmentTexture || null;
@@ -6577,6 +6593,7 @@ export default function MurlanRoyaleArena({ search }) {
 
     return () => {
       disposed = true;
+      ++environmentLoadTokenRef.current;
       const store = threeStateRef.current;
       if (frameId) {
         cancelAnimationFrame(frameId);
