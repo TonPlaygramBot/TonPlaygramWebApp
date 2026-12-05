@@ -1,11 +1,12 @@
 import {NEIGHBOURHOOD} from '../tirana-neighbourhood/data.mjs';
 import {STREET_LIFE} from '../tirana-street-life/registry.mjs';
+import {BUSINESS_SITES} from './businessSites.mjs';
 import {QUARTER} from '../tirana-tabakeve/quarterData.mjs';
 
 // Existing owners of rendered shopfronts; compare building IDs, not nearby
 // coordinates that can belong to a different building across the street.
 const storefronts=new Set();
-for(const rows of [NEIGHBOURHOOD.storefronts,STREET_LIFE.storefronts,QUARTER.storefronts])
+for(const rows of [NEIGHBOURHOOD.storefronts,STREET_LIFE.storefronts,QUARTER.storefronts,BUSINESS_SITES.sites])
  for(const row of rows)if(row.buildingId!=null)storefronts.add(String(row.buildingId));
 const commercialTop=new Map([
  ['651919189',3.2], // Existing stacked Vjosa row, Petro Nini
@@ -19,7 +20,7 @@ const commercialTop=new Map([
 export function allowsFacadeAirConditioner(building,bottomY,renderedRetailTop=0){
  const id=String(building.id);
  const tags=building.tags||{};
- const groundRetail=storefronts.has(id)||!!tags.shop||['retail','commercial','supermarket','kiosk'].includes(tags.building);
+ const groundRetail=storefronts.has(id)||(!!tags.shop&&tags.shop!=='no'&&tags.shop!=='vacant')||['retail','commercial','supermarket','kiosk','hotel'].includes(tags.building);
  const top=Math.max(groundRetail?3.2:0,commercialTop.get(id)??0,renderedRetailTop);
  return !top||bottomY>=top;
 }
