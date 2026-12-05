@@ -67,11 +67,16 @@ export async function readExistingWelcomePreflight({
   const legacy = db.collection('welcome_campaign_ledger');
   const totals = { scanned:0, eligible:0, alreadyCredited:0, balanceReview:0, excluded:0 };
   const baseFilter = { createdAt:{ $lt:new Date(startsAt) } };
-  let after, budget, scanComplete=false;
+  let after, budget, scanComplete=false, noncanonicalAccountIds=false;
   try {
-    budget = await read(opts => receipts.findOne(
+    // Mongo range predicates type-bracket _id. A mixed-type cohort could silently
+    // become a smaller 'complete' scan, and campaign keys stringify identities.
+    // Confirm the schema's ObjectId invariant in this same bounded snapshot.
+    noncanonicalAccountIds = Boolean(await read(opts => users.findOne(
+      { ...baseFilter, _id:{ $not:{ $type:'objectId' } } },{ ...opts, projection:{_id:1} })));
+    if (!noncanonicalAccountIds) budget = await read(opts => receipts.findOne(
       { _id:`${WELCOME_BONUS_ID}:budget:pool` },{ ...opts, projection:{spent:1} }));
-    while (totals.scanned < maxRows) {
+    while (!noncanonicalAccountIds && totals.scanned < maxRows) {
       const limit = Math.min(pageSize, maxRows-totals.scanned);
       const filter = after === undefined ? baseFilter : { ...baseFilter, _id:{ $gt:after } };
       const batch = await read(opts => users.find(filter,{ ...opts, projection:fields }).sort({_id:1}).limit(limit+1).toArray());
@@ -108,7 +113,7 @@ export async function readExistingWelcomePreflight({
   const existingBaseTPG = totals.eligible*BASE_TPG;
   const remainingTPG = Number.isSafeInteger(budget?.spent) && budget.spent >= 0 ? Math.max(0,cap-budget.spent) : null;
   const existingBaseTPGIncludingBalanceReview = (totals.eligible+totals.balanceReview)*BASE_TPG;
-  const budgetCheck = !scanComplete ? 'partial_scan' : remainingTPG == null ? 'budget_uninitialized_or_invalid' :
+  const budgetCheck = noncanonicalAccountIds ? 'noncanonical_account_ids' : !scanComplete ? 'partial_scan' : remainingTPG == null ? 'budget_uninitialized_or_invalid' :
     budget.spent > cap ? 'budget_overrun' : remainingTPG < existingBaseTPG ? 'insufficient_for_existing' :
     totals.balanceReview ? 'balance_review_required' : 'covers_existing_only';
   return {

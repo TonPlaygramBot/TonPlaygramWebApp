@@ -21,7 +21,7 @@ test('snapshot preflight counts unpaid, legacy, complete, invalid and partial co
   skip: !process.env.WELCOME_TEST_MONGOD
 },async () => {
   const { MongoMemoryReplSet } = require('mongodb-memory-server');
-  const { MongoClient } = createRequire(require.resolve('mongodb-memory-server-core'))('mongodb');
+  const { MongoClient, ObjectId } = createRequire(require.resolve('mongodb-memory-server-core'))('mongodb');
   const repl = await MongoMemoryReplSet.create({
     binary:{systemBinary:process.env.WELCOME_TEST_MONGOD},
     instanceOpts:[{args:['--nounixsocket']}],
@@ -32,19 +32,20 @@ test('snapshot preflight counts unpaid, legacy, complete, invalid and partial co
     await client.connect();
     const db = client.db('welcome_aggregate_fixture'), users = db.collection('users');
     const txOld = {status:'delivered', token:'TPG', category:'welcome_signup', amount:5000, detail:WELCOME_BONUS_ID};
+    const id = n => new ObjectId(n.toString(16).padStart(24,'0'));
     const row = (n, overrides={}) => ({
-      _id:n, accountId:'fixture-user-'+n, walletAddress:'fixture-wallet-'+n, telegramId:n+100,
+      _id:id(n), accountId:'fixture-user-'+n, walletAddress:'fixture-wallet-'+n, telegramId:n+100,
       createdAt:new Date(startsAt-5000), balance:12, ...overrides
     });
     await users.insertMany([
       row(1), row(2), row(3), row(4,{transactions:[txOld]}), row(5,{balance:'needs-review'}),
       row(6,{walletAddress:''}), row(7,{isBanned:true}), row(8), row(9,{createdAt:new Date(startsAt+5000)})
     ]);
-    await db.collection('welcome_bonus_verified_signups').insertOne({_id:verifiedWelcomeSignupKey(8),completedAt:new Date(startsAt+6000)});
+    await db.collection('welcome_bonus_verified_signups').insertOne({_id:verifiedWelcomeSignupKey(id(8)),completedAt:new Date(startsAt+6000)});
     await db.collection('welcome_bonus_receipts_v2').insertMany([
-      {_id:`${WELCOME_BONUS_ID}:base:2`},{_id:`${WELCOME_BONUS_ID}:budget:pool`,spent:15000}
+      {_id:`${WELCOME_BONUS_ID}:base:${id(2)}`},{_id:`${WELCOME_BONUS_ID}:budget:pool`,spent:15000}
     ]);
-    await db.collection('welcome_campaign_ledger').insertOne({_id:`${WELCOME_BONUS_ID}:3`,signup:5000});
+    await db.collection('welcome_campaign_ledger').insertOne({_id:`${WELCOME_BONUS_ID}:${id(3)}`,signup:5000});
     const observed = [];
     client.on('commandStarted',event=>observed.push(event.commandName));
     const run = async (overrides={}) => {
@@ -67,7 +68,7 @@ test('snapshot preflight counts unpaid, legacy, complete, invalid and partial co
     assert.equal(limited.scanned,1);
     // A snapshot timeout after the user page but before its receipt join
     // must not declare that page complete or count its rows as unpaid.
-    const fakeTime = [0,0,0,0,0,10];
+    const fakeTime = [0,0,0,0,0,0,0,10];
     const timed=await run({maxDurationMs:10,clock:()=>fakeTime.shift()??10});
     assert.equal(timed.scanComplete,false);
     assert.equal(timed.budgetCheck,'partial_scan');
@@ -81,6 +82,22 @@ test('snapshot preflight counts unpaid, legacy, complete, invalid and partial co
     assert.ok(!JSON.stringify(full).includes('fixture-user'));
     assert.ok(observed.includes('find'));
     assert.ok(observed.every(command=>['find','endSessions'].includes(command)),JSON.stringify(observed));
+
+    // A noncanonical ID after the cohort cutoff is out of scope; a pre-start
+    // noncanonical ID makes pagination and historical credit joins unsafe.
+    await users.insertOne(row(10,{_id:'after-cutoff',createdAt:new Date(startsAt+1)}));
+    observed.length=0;
+    assert.equal((await run()).budgetCheck,'balance_review_required');
+    assert.ok(observed.every(command=>['find','endSessions'].includes(command)),JSON.stringify(observed));
+    await users.insertOne(row(11,{_id:11}));
+    observed.length=0;
+    const mixed=await run({pageSize:1});
+    assert.equal(mixed.budgetCheck,'noncanonical_account_ids');
+    assert.equal(mixed.scanComplete,false);
+    assert.equal(mixed.scanned,0);
+    assert.equal(mixed.remainingTPG,null);
+    assert.equal(mixed.activation,false);
+    assert.deepEqual(observed.filter(command=>command!=='endSessions'),['find']);
   } finally {
     await client.close();
     await repl.stop();
