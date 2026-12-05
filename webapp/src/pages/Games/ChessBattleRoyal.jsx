@@ -5237,7 +5237,8 @@ async function resolveBeautifulGameAssets(targetBoardSize) {
 
   if (boardAssets) return boardAssets;
 
-  throw new Error('Chess Battle Royal: failed to load ABeautifulGame assets');
+  // Keep the board playable when neither hosted model can be loaded.
+  return buildBeautifulGameFallback(targetBoardSize);
 }
 
 async function resolveBeautifulGameTouchAssets(targetBoardSize) {
