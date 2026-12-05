@@ -1,3 +1,4 @@
+import {applyReviewedJordanApartments} from './reviewedJordanApartments.mjs';
 import * as T from 'three';
 import {cutChannels,surfaceGeometry} from '../tirana-environment/riverGeometry';
 import {MappedBuildingCells} from './MappedBuildingCells';
@@ -27,7 +28,7 @@ export class MappedNeighbourhood {
   const glass=new T.MeshStandardMaterial({color:0x365761,roughness:.3,metalness:.3});
   glass.userData.environmentWindow=true;
   this.materials.push(this.wall,glass);
-  const mapped=NEIGHBOURHOOD.buildings.filter(b=>!HERO_IDS.has(b.id)&&!COMPLETED_BUILDING_IDS.has(b.id)&&!NEIGHBOURHOOD_REFERENCE_PROFILES[b.id]);
+  const mapped=applyReviewedJordanApartments(NEIGHBOURHOOD.buildings).filter(b=>!HERO_IDS.has(b.id)&&!COMPLETED_BUILDING_IDS.has(b.id)&&!NEIGHBOURHOOD_REFERENCE_PROFILES[b.id]);
   this.buildingCells=new MappedBuildingCells([...mapped,...petroGorenjeUpperParts(NEIGHBOURHOOD.buildings)],this.wall,glass,agedHousing,true,photoFacades);
   this.group.add(this.buildingCells.group);
   for(const b of NEIGHBOURHOOD.buildings.filter(b=>HERO_IDS.has(b.id)||COMPLETED_BUILDING_IDS.has(b.id))){
