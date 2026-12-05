@@ -60,9 +60,24 @@ export function createWelcomeBonusSettlement({client,db,startsAt,cap,clock=Date.
     signups=db.collection('welcome_bonus_verified_signups'), legacy=db.collection('welcome_campaign_ledger');
   const budgetKey=key('pool','budget');
 
-  async function credit(user, kind, reason, now, session) {
+  async function receiptStatus(user, kind, now, session) {
+    const id = key(user._id,kind);
+    const receipt = await receipts.findOne({_id:id},{session,
+      projection:{kind:1,recipient:1,reason:1,amount:1,creditedAt:1}});
+    if (!receipt) return 'missing';
+    const paidAt = timestamp(receipt.creditedAt);
+    const validReason = kind === 'base'
+      ? ['verified_signup','existing'].includes(receipt.reason)
+      : receipt.reason === 'referred_verified_signup';
+    const valid = receipt.kind === kind && validReason &&
+      receipt.recipient?._bsontype === 'ObjectId' && String(receipt.recipient) === String(user._id) &&
+      receipt.amount === (kind === 'base' ? BASE_TPG : FRIEND_TPG) && paidAt >= startsAt && paidAt <= now;
+    return valid ? 'already_credited' : 'receipt_review_required';
+  }
+
+  async function credit(user, kind, reason, now, session, receiptState) {
     const receiptKey=key(user._id,kind), amount=kind === 'base' ? BASE_TPG : FRIEND_TPG;
-    if (await receipts.findOne({_id:receiptKey},{session,projection:{_id:1}})) return 'already_credited';
+    if (receiptState === 'already_credited') return 'already_credited';
     if (await users.findOne(oldBonus(user._id,kind),{session,projection:{_id:1}})) return 'already_credited';
     if (kind==='base' && await legacy.findOne({_id:WELCOME_BONUS_ID+':'+String(user._id),signup:BASE_TPG},{session,projection:{_id:1}})) return 'already_credited';
     if (!Number.isSafeInteger(user.balance) || user.balance > Number.MAX_SAFE_INTEGER-amount) throw new Error('invalid_account_balance');
@@ -94,13 +109,22 @@ export function createWelcomeBonusSettlement({client,db,startsAt,cap,clock=Date.
         }
         const reason=classifyBaseEligibility(user,event,startsAt,now);
         if(!reason) return {base:'not_eligible',friend:'not_eligible'};
-        const base=await credit(user,'base',reason,now,session);
-        if(base==='budget_reached'||reason!=='verified_signup'||!event.inviterId||String(event.inviterId)===String(user._id))
-          return {base,friend:'not_eligible'};
-        const inviter=await users.findOne({_id:event.inviterId},{session,projection:accountFields});
-        if(!completeWelcomeAccount(inviter)||timestamp(inviter.createdAt)>=timestamp(event.completedAt))
-          return {base,friend:'not_eligible'};
-        const friend=await credit(inviter,'friend','referred_verified_signup',now,session);
+        const baseStatus = await receiptStatus(user,'base',now,session);
+        if (baseStatus === 'receipt_review_required') return {base:baseStatus,friend:'not_eligible'};
+        let inviter = null, friendStatus;
+        if (reason === 'verified_signup' && event.inviterId && String(event.inviterId) !== String(user._id)) {
+          inviter = await users.findOne({_id:event.inviterId},{session,projection:accountFields});
+          if (!completeWelcomeAccount(inviter) || timestamp(inviter.createdAt) >= timestamp(event.completedAt)) inviter = null;
+          if (inviter) {
+            friendStatus = await receiptStatus(inviter,'friend',now,session);
+            if (friendStatus === 'receipt_review_required') {
+              return {base:'blocked_by_receipt_review',friend:friendStatus};
+            }
+          }
+        }
+        const base=await credit(user,'base',reason,now,session,baseStatus);
+        if(base==='budget_reached'||!inviter) return {base,friend:'not_eligible'};
+        const friend=await credit(inviter,'friend','referred_verified_signup',now,session,friendStatus);
         return {base,friend};
       },txOptions);
     } finally {
