@@ -15,6 +15,8 @@ import {
 } from '../utils/userUtils.js';
 
 import authenticate from '../middleware/auth.js';
+import { verifyRequestedIdentity, identityOwnsUser, sendIdentityError } from '../middleware/accountIdentity.js';
+import { commitWalletTransfer } from '../utils/walletTransferCommit.js';
 import { blockExternalValueInMobileStore } from '../config/mobileStorePolicy.js';
 
 
@@ -199,7 +201,7 @@ router.post('/send', authenticate, async (req, res) => {
   const senderFilter = fromAccountId ? { accountId: fromAccountId } : { telegramId: fromId };
   const receiverFilter = toAccountId ? { accountId: toAccountId } : { telegramId: toId };
 
-  if ((!fromId && !fromAccountId) || (!toId && !toAccountId) || typeof amount !== 'number') {
+  if ((!fromId && !fromAccountId) || (!toId && !toAccountId) || !Number.isFinite(amount)) {
 
     return res.status(400).json({ error: 'fromId, toId and amount required' });
 
@@ -210,80 +212,22 @@ router.post('/send', authenticate, async (req, res) => {
     return res.status(400).json({ error: 'amount must be positive' });
 
   }
-  const sender = await User.findOne(senderFilter);
-  if (!sender || !canAccessUser(req, sender)) {
-    return res.status(403).json({ error: "forbidden" });
-  }
-
-  ensureTransactionArray(sender);
-
-  const senderBalance = calculateBalance(sender);
-  sender.balance = senderBalance;
-
-  if (senderBalance < amount) {
-    return res.status(400).json({ error: 'insufficient balance' });
-  }
-
-  let receiver = await User.findOne(receiverFilter);
-
-  if (receiver) {
-
-    ensureTransactionArray(receiver);
-
+  let claims;
+  try {
+    claims = await verifyRequestedIdentity(req);
+  } catch (err) {
+    return sendIdentityError(res, err);
   }
 
   const txDate = new Date();
-
+  const safeNote = typeof note === 'string' ? note.slice(0, 150) : undefined;
   try {
-
-    receiver = await User.findOneAndUpdate(
-
-      receiverFilter,
-
-      {
-        $inc: { balance: amount },
-        $setOnInsert: { referralCode: String(toAccountId || toId) }
-      },
-
-      { upsert: true, new: true, setDefaultsOnInsert: true }
-
-    );
-
-    ensureTransactionArray(receiver);
-
-    sender.balance -= amount;
-
-    const safeNote = typeof note === 'string' ? note.slice(0, 150) : undefined;
-
-    const senderTx = {
-      amount: -amount,
-      type: 'send',
-      token: 'TPG',
-      status: 'delivered',
-      date: txDate,
-      toAccount: String(receiver.accountId || toAccountId || toId),
-      toName: receiver.nickname || receiver.firstName || '',
-      ...(safeNote ? { detail: safeNote } : {})
-    };
-
-    const receiverTx = {
-      amount,
-      type: 'receive',
-      token: 'TPG',
-      status: 'delivered',
-      date: txDate,
-      fromAccount: String(sender.accountId || fromAccountId || fromId),
-      fromName: sender.nickname || sender.firstName || '',
-      ...(safeNote ? { detail: safeNote } : {})
-    };
-
-    sender.transactions.push(senderTx);
-
-    receiver.transactions.push(receiverTx);
-
-    await sender.save();
-
-    await receiver.save();
+    const result = await commitWalletTransfer({ User, senderFilter, receiverFilter,
+      ownsSender: sender => identityOwnsUser(claims, sender),
+      calculateBalance, amount, safeNote, txDate,
+      senderHint: fromAccountId || fromId, receiverHint: toAccountId || toId });
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    const { sender, receiver, balance, senderTx } = result;
 
     const senderName =
       sender.nickname || sender.firstName || String(sender.accountId || fromAccountId || fromId);
@@ -314,44 +258,11 @@ router.post('/send', authenticate, async (req, res) => {
       }
     }
 
-    return res.json({ balance: sender.balance, transaction: senderTx });
+    return res.json({ balance, transaction: senderTx });
 
   } catch (err) {
 
     console.error('Failed to complete TPG transfer:', err.message);
-
-    const failedTx = {
-
-      amount: -amount,
-
-      type: 'send',
-
-      status: 'failed',
-
-      date: txDate
-
-    };
-
-    sender.balance += amount;
-
-    sender.transactions.push(failedTx);
-
-    await sender.save().catch((e) =>
-
-      console.error('Failed to log failed transaction:', e.message)
-
-    );
-
-    // Attempt to revert receiver balance in case it was credited
-
-    await User.updateOne(
-
-      receiverFilter,
-
-      { $inc: { balance: -amount } }
-
-    ).catch(() => {});
-
     res.status(500).json({ error: 'Failed to send TPG' });
 
   }

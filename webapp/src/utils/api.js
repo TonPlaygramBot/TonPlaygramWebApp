@@ -144,7 +144,9 @@ export async function post(path, body, token) {
       method: 'POST',
       headers,
       body: JSON.stringify(body)
-    });
+    // A transfer can commit even when the response is interrupted. Unlike
+    // ordinary requests, do not replay it automatically after a network error.
+    }, path === '/api/wallet/send' ? 0 : 3);
   } catch (err) {
     return { error: 'Network request failed' };
   }
