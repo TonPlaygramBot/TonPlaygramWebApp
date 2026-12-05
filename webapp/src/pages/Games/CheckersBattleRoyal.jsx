@@ -49,7 +49,7 @@ import {
 import { MURLAN_TABLE_FINISHES } from '../../config/murlanTableFinishes.js';
 import { bombSound } from '../../assets/coreSoundData.js';
 import coinConfetti from '../../utils/coinConfetti';
-import { getGameVolume } from '../../utils/sound.js';
+import { getGameVolume, isGameMuted } from '../../utils/sound.js';
 import { giftSounds } from '../../utils/giftSounds.js';
 import {
   chessBattleAccountId,
@@ -318,6 +318,13 @@ const CHECKERS_TABLE_BASE_FLOOR_Y = -CHAIR_GROUND_SINK - CHAIR_GROUNDING_EPSILON
 const SHADOW_CATCHER_SIZE = CHECKERS_ROOM_HALF_SPAN * 2.9;
 const SHADOW_CATCHER_OPACITY = 0.26;
 const SHADOW_CATCHER_ELEVATION = 0.004;
+function playCheckersFeedback(audio) {
+  if (!audio || isGameMuted()) return;
+  audio.volume = getGameVolume();
+  audio.currentTime = 0;
+  audio.play()?.catch(() => {});
+}
+
 const MOVE_SOUND_URL = '/assets/sounds/domino-pieces-1-32112 (mp3cut.net).mp3';
 const CAPTURE_SOUND_VOLUME_MULTIPLIER = 0.72;
 const MOUSE_PICK_RADIUS_IN_TILES = 0.58;
@@ -2506,8 +2513,7 @@ export default function CheckersBattleRoyal() {
       const moveAudio = move.capture
         ? captureSoundRef.current
         : moveSoundRef.current;
-      if (moveAudio) moveAudio.currentTime = 0;
-      moveAudio?.play().catch(() => {});
+      playCheckersFeedback(moveAudio);
       renderPiecesRef.current();
 
       if (move.capture && applied.chainCaptures.length) {
@@ -3260,8 +3266,7 @@ export default function CheckersBattleRoyal() {
       const moveAudio = chosen.capture
         ? captureSoundRef.current
         : moveSoundRef.current;
-      if (moveAudio) moveAudio.currentTime = 0;
-      moveAudio?.play().catch(() => {});
+      playCheckersFeedback(moveAudio);
       renderPiecesRef.current();
 
       if (chosen.capture && applied.chainCaptures.length) {
@@ -3917,13 +3922,12 @@ export default function CheckersBattleRoyal() {
           <BottomLeftIcons
             onGift={() => setShowGift(true)}
             showInfo={false}
-            showMute={false}
             className="fixed right-3 bottom-28 z-50 flex flex-col gap-4"
             buttonClassName="icon-only-button pointer-events-auto flex h-11 w-11 items-center justify-center text-white/90"
             iconClassName="text-[1.65rem] leading-none"
             labelClassName="sr-only"
             giftIcon="🎁"
-            order={['gift']}
+            order={['mute', 'gift']}
           />
         </div>
 
@@ -4002,10 +4006,8 @@ export default function CheckersBattleRoyal() {
           onClose={() => setShowGift(false)}
           onGiftSent={({ gift }) => {
             const giftSound = giftSounds[gift.id];
-            if (!giftSound) return;
-            const audio = new Audio(giftSound);
-            audio.volume = getGameVolume();
-            audio.play().catch(() => {});
+            if (!giftSound || isGameMuted()) return;
+            playCheckersFeedback(new Audio(giftSound));
           }}
         />
       </div>
