@@ -93,6 +93,7 @@ export type Mission = {
   stops: (Point & { name: string })[];
 };
 export type NPC = Point & {
+  avatarId?:string;
   defenseAttackerId?:string|null;defenseUntil?:number;defenseStartedAt?:number;nextCounterAt?:number;punchedAt?:number;
   bikeType?:string;role?:string;behavior?:string;
   firedAt?:number; reloadUntil?:number; rounds?:number; aimPitch?:number; aimSince?:number; splatteredUntil?:number; splatter?:string;
