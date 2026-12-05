@@ -40,10 +40,10 @@ export function PlayerPicker({onStart,onBack}:{onStart:()=>void;onBack:()=>void}
     else setMessage('Remove one selected weapon to choose another.');
   };
   const start=()=>{if(!ready||!asset||!validStartingLoadout(loadout))return;selectPlayerAsset(asset);selectStartingLoadout(loadout);onStart();};
-  return <GameModeBoundary onBack={onBack}><main className="tirana-player-picker" aria-label="Play Tirana Streets as Turi">
+  return <GameModeBoundary onBack={onBack}><main className="tirana-player-picker" aria-label="Play Tirana 27 as Turi">
     <div ref={scrollArea} className="player-picker-scroll"><div className="player-picker-shell">
       <button className="player-back" onClick={step==='weapons'?()=>setStep('character'):onBack}>← Back</button>
-      <p className="player-eyebrow">TIRANA STREETS</p>
+      <p className="player-eyebrow">TIRANA 27</p>
       <h1>{step==='character'?'Turi':'Choose three weapons'}</h1>
       <section hidden={step!=='character'} aria-label="Turi preview">
       <div className="player-stage">
