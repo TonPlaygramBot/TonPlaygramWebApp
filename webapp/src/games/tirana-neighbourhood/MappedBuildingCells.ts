@@ -13,6 +13,7 @@ import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {surfaceGeometry} from '../tirana-environment/riverGeometry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
+import {OBSERVED_HEIGHTS} from '../tirana-city-source/neighbourhoodProfiles.mjs';
 import {AGED_HOUSING_IDS} from '../tirana-city-source/housingRegistry.mjs';
 type Bucket={x:number;z:number;buildings:any[];root?:T.Group;detail?:T.Group;used:number};
 type Footprint={building:any;bounds:number[]};
@@ -37,7 +38,14 @@ export class MappedBuildingCells {
  constructor(buildings:any[],private wall:T.MeshStandardMaterial,private glass:T.MeshStandardMaterial,private aged:boolean,loadTextures=true,private photoFacades=true){
   if(photoFacades)this.facadeAtlas=installFacadePhotomaterials(this.wall,undefined,loadTextures);
   this.finish=new EnvironmentMaterials(loadTextures);this.roof=this.finish.create('rough_concrete',0xa5a396);
-  buildings=buildings.map(b=>{const estimate=ROOFTOP_HEIGHT_ESTIMATES[b.id as keyof typeof ROOFTOP_HEIGHT_ESTIMATES];return estimate?{...b,h:estimate.height,visualHeightSource:estimate.source,heightBasis:estimate.basis}:b;});
+  // These two observed residential shells are owned by mapped cells, not the
+  // base renderer. Resolve before bucketing so silhouettes and close details
+  // use the same source height as collision, without changing other buildings.
+  buildings=buildings.map(b=>{
+   const observed=b.id==='651919189'||b.id==='415633438'?OBSERVED_HEIGHTS[b.id]:undefined;
+   const estimate=observed??ROOFTOP_HEIGHT_ESTIMATES[b.id as keyof typeof ROOFTOP_HEIGHT_ESTIMATES];
+   return estimate?{...b,h:estimate.height,visualHeightSource:estimate.source,heightBasis:estimate.basis}:b;
+  });
   const mapped=buildings.filter(b=>!DEDICATED_ACCESS_BUILDING_IDS.has(String(b.id)));
   for(const b of buildings)if(DEDICATED_ACCESS_BUILDING_IDS.has(String(b.id))){const accessShell=this.build([b]);accessShell.userData.osmWay=String(b.id);accessShell.name='Accessible mapped shell: '+b.id;this.dedicatedRoots.push(accessShell);this.group.add(accessShell);}
   const map=new Map<string,Bucket>();
