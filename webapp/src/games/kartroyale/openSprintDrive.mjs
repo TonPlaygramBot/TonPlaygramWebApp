@@ -34,13 +34,13 @@ export function createOpenSprintSampler(course) {
 
 /** Solo simulation adapter. The normal city collision world remains authoritative
  * for contacts; the separate open timing state is authoritative for this event. */
-export function createOpenSprintDriver(course, drivingWorld, {id='local',name='Player',gateSpacing=175}={}) {
+export function createOpenSprintDriver(course, drivingWorld, {id='local',name='Player',gateSpacing=175,terrainMode}={}) {
   if(typeof drivingWorld?.move!=='function'||typeof drivingWorld?.recover!=='function')throw Error('Open sprint requires city collisions');
   const sampler=createOpenSprintSampler(course);
   const gates=openSprintGates(course,gateSpacing);
   const start=sampler.sample(0);
   const track={
-    topology:'open',
+    topology:'open',terrainMode,
     // No loop-specific road props. City rendering owns scenery for this event.
     width:course.minWidth??start.width,
     length:sampler.length,

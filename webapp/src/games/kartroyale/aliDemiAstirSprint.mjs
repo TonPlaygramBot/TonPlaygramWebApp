@@ -30,3 +30,10 @@ export function buildAliDemiAstirSprint(){
   title:'Ali Demi → Astir',routes,
  };
 }
+
+let validated;
+/** Reuse the pinned route calculation between garage and rematches. */
+export function loadAliDemiAstirSprint(){
+  if(validated===undefined)validated=buildAliDemiAstirSprint();
+  return validated;
+}
