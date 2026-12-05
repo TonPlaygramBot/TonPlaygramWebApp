@@ -2,6 +2,7 @@ import * as T from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {facadeEdges} from './sourceCore.mjs';
 import {AGED_HOUSING} from './housingRegistry.mjs';
+import {allowsFacadeAirConditioner} from './shopfrontClimate.mjs';
 import {housingSeed} from './housingCore.mjs';
 import {ECONOMY_RESIDENCE_IDS} from '../tiranastreets/street-career/cityEconomyDefinitions.mjs';
 
@@ -71,8 +72,8 @@ export class AgedHousingLayer {
         wall(1,u,y,w+.22,1.8,.09,.10);wall(2,u,y,w,1.56,.05,.18);
         wall(1,u,y,.065,1.56,.05,.23);wall(1,u,y-.91,w+.42,.12,.42,.22);
         group.userData.windows++;
-        // 95% coverage, deterministic across reloads and renderers.
-        if((seed+edgeIndex*7+row*11+j)%20!==0){
+        // Deterministic coverage on residential levels, never retail tiers.
+        if((seed+edgeIndex*7+row*11+j)%20!==0&&allowsFacadeAirConditioner(b,y-.93)){
           const acU=Math.min(e.length-.5,u+w/2+.47),acY=y-.6;
           wall(1,acU,acY,.72,.48,.38,.29);
           const x=e.a[0]+e.ux*acU+e.nx*.5,z=e.a[1]+e.uz*acU+e.nz*.5;
