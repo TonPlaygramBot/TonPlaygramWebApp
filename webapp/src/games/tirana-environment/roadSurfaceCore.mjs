@@ -17,17 +17,20 @@ export function roadSurfaceIndex(roads, size = 64, {groundOnly=false, includePav
   for (const road of roads) {
     if (road.tunnel || ((groundOnly || includePaving) && road.bridge)) continue;
     const pavement = includePaving ? generatedPavingRing(road) : null;
-    if (road.walk && !pavement) continue;
-    const ring = pavement || roadRing(road, road.w + .04, .1);
-    if (!ring) continue;
-    const item = {ring:snapRing(ring), bounds: bounds(ring)};
-    const [x0,z0,x1,z1] = item.bounds;
-    for (let x=Math.floor(x0/size);x<=Math.floor(x1/size);x++)
-      for (let z=Math.floor(z0/size);z<=Math.floor(z1/size);z++) {
-        const key=`${x}:${z}`;
-        if (!bins.has(key)) bins.set(key, []);
-        bins.get(key).push(item);
-      }
+    const carriageway = road.walk ? null : roadRing(road, road.w + .04, .1);
+    // An asymmetric paving apron can end at the centreline. It supplements
+    // the carriageway mask; it must never replace it.
+    for (const ring of [carriageway, pavement]) {
+      if (!ring) continue;
+      const item = {ring:snapRing(ring), bounds: bounds(ring)};
+      const [x0,z0,x1,z1] = item.bounds;
+      for (let x=Math.floor(x0/size);x<=Math.floor(x1/size);x++)
+        for (let z=Math.floor(z0/size);z<=Math.floor(z1/size);z++) {
+          const key=`${x}:${z}`;
+          if (!bins.has(key)) bins.set(key, []);
+          bins.get(key).push(item);
+        }
+    }
   }
   return polygon => {
     if (!polygon?.length) return [];

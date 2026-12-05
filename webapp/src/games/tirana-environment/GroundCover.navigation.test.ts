@@ -21,6 +21,18 @@ it('distinguishes carriageway, paving, and elevated bridges without moving a roa
  expect(JSON.stringify(roads)).toBe(before);
 });
 
+it('clears both Brryli carriageway halves with a one-sided sidewalk',()=>{
+ const road={a:[0,-10],b:[0,10],w:8,id:'23822028:0',way:'23822028',
+  tags:{'sidewalk:left':'no','sidewalk:right':'separate'}};
+ const mask=roadSurfaceIndex([road],64,{groundOnly:true,includePaving:true});
+ const outer=rect(-9,-8,9,8);
+ for(const outline of [[outer],[outer,rect(7,2,8,3).reverse()]]){
+  const grass=mask(outline);
+  for(const x of [-5,-2,2,3.9])expect(has(grass,x,0)).toBe(false);
+  for(const x of [-7,5])expect(has(grass,x,0)).toBe(true);
+ }
+});
+
 it('grounds the rendered surface on actual eastern relief and keeps the X/Z outline',()=>{
  const outline=rect(6500,-4100,6520,-4080);
  const geometry=groundCoverGeometry(outline,'grass')!;
