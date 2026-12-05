@@ -1,3 +1,4 @@
+import SnakeBoard2D from './SnakeBoard2D.jsx';
 import { colorChessTokenMaterial, loadChessBattleRoyalTokenPieces } from '../utils/ludoChessPieces.ts';
 import { resolveLudoDiceCameraTarget, LUDO_CAMERA_PRESENTATION } from '../utils/ludoCameraPresentation';
 import { ludoParkedWeaponLength } from '../utils/ludoParkedWeaponScale.js';
@@ -5076,6 +5077,7 @@ export default function SnakeBoard3D({
   pot,
   snakes,
   ladders,
+  diceCells,
   snakeOffsets,
   ladderOffsets,
   offsetPopup,
@@ -6112,11 +6114,9 @@ export default function SnakeBoard3D({
     <div className="relative w-full h-full" data-snake-board-root>
       <div ref={mountRef} className="w-full h-full" />
       {graphicsError && (
-        <div role="alert" className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-4 bg-slate-950/95 p-6 text-center text-white">
-          <p>{graphicsError}</p>
-          <button type="button" className="min-h-12 rounded-xl bg-amber-300 px-6 py-3 font-semibold text-slate-950"
-            onClick={() => setGraphicsRevision((revision) => revision + 1)}>Restore 3D view</button>
-        </div>
+        <SnakeBoard2D players={players} snakes={snakes} ladders={ladders} diceCells={diceCells}
+          diceEvent={diceEvent} slide={slide} currentTurn={currentTurn} onSlideComplete={onSlideComplete}
+          onRestore={() => setGraphicsRevision((revision) => revision + 1)} />
       )}
       {celebrate && (
         <div className="absolute inset-0 pointer-events-none flex items-center justify-center text-6xl animate-pulse">
