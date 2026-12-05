@@ -1,3 +1,4 @@
+import {makeRoyaleCityKarts} from '../battle-royale/royaleCityKarts.mjs';
 import {parliamentGardenSolids} from '../../tirana-street-life/parliamentGarden.mjs';
 import {urbanMonumentSolids} from '../../tirana-landmarks/urbanMonuments.mjs';
 import {STREET_OPERATIONS} from './streetOperations.mjs';
@@ -670,7 +671,7 @@ export function createState(
     collide(car, 1.35);
     state.cars.push(car);
   }
-  // Racing Royal karts belong on their circuit, not in Tirana's road fleet.
+  // Racing Royal karts are excluded from the ordinary city fleet.
   // All ten originals are enterable parked cars in checked city locations.
   for (const placement of COLLECTION_PLACEMENTS) {
     const car=vehicle(placement.id,placement.x,placement.z,placement.heading,'sedan');
@@ -678,6 +679,9 @@ export function createState(
     state.cars.push(car);
   }
   if(mode==='royale-local-3d'){
+    state.cars.push(...makeRoyaleCityKarts(state.cars,{
+      isClear:car=>collideVehicle({...car}).length===0,separation:vehicleSeparation
+    }));
     for(const car of state.cars){car.npcDriver=false;car.driver=null;car.speed=0;}
     Object.assign(state,{npcs:[],units:[],effects:[],effectSeq:0,helicopters:[],jet:null});
     initCityPopulation(state,lifeEnvironment);
