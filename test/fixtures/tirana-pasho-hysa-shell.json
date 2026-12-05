@@ -1,0 +1,28 @@
+{
+  "id": "6206147953715",
+  "p": [
+    [
+      2407.6498209073607,
+      -59.26004910242824
+    ],
+    [
+      2399.0160202580514,
+      -49.12790766974666
+    ],
+    [
+      2411.616341571013,
+      -38.39106651464192
+    ],
+    [
+      2420.2501422200257,
+      -48.5232229458137
+    ]
+  ],
+  "h": 11.8,
+  "residentialType": "villa",
+  "heightSource": "observed_estimate",
+  "geometryLicense": "CDLA-Permissive-2.0",
+  "geometrySource": "https://bfppub.z5.web.core.windows.net/2026-11-12/global-buildings.geojsonl/RegionName=Albania/quadkey=120233322/part-00196-4b4e6876-7466-49a9-940f-834dab87ccde.c000.csv.gz",
+  "visualSource": "https://www.google.com/maps/@?api=1&map_action=pano&pano=R4bYiICaNiBgoc2FC-rmEA&heading=212",
+  "visualDate": "2026-06"
+}
