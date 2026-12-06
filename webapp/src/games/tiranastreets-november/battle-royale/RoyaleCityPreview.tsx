@@ -5,6 +5,7 @@ import {royaleRecap} from './royaleRecap.mjs';
 import {royaleWeatherForRound} from './royaleWeather.mjs';
 import RoyaleWeeklyChallenges from './RoyaleWeeklyChallenges';
 import {RoyaleMiniMap} from './RoyaleMiniMap';
+import {RoyaleVitals} from './RoyaleVitals';
 import {CarriedWeaponHud} from '../CarriedWeaponHud';
 import {WEAPON_BY_ID} from '../shared/weapons.mjs';
 import {touchAction} from '../touchActions';
@@ -155,7 +156,7 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
    {view.royale.mode==='duo'&&<span className="tsc-royale-ally" aria-label="AI teammate health">
     {view.royale.ally&&view.royale.ally.health>0?`ALLY · ${Math.ceil(view.royale.ally.health)} HP`:'ALLY ELIMINATED'}
    </span>}
-   <label>HP {Math.ceil(player?.health??0)} <meter min={0} max={100} value={player?.health??0}/></label>
+   <RoyaleVitals key={round} health={player?.health} armor={player?.armor} active={activeMatch}/>
   </div>}
   {activeMatch&&view?.royale?.allyCue&&<button type="button" className="tsc-royale-buddy-cue"
     disabled={!view.royale.allyCue.canCall} onClick={()=>runtime.current?.action('royale-cue-ally')}>
