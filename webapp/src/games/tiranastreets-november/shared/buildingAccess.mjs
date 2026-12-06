@@ -1,3 +1,4 @@
+import {PLAYABLE_FOYERS} from '../../tirana-neighbourhood/playableFoyers.mjs';
 import { BUILDING_PROFILES } from './architecture.mjs';
 import { WORLD } from './world.mjs';
 import { roofClearance, rooftopHelicopterSites, ROOFTOP_POOLS } from './rooftops.mjs';
@@ -41,25 +42,35 @@ function entryFor(b,c,world){
 export function buildingAccessSites(world=WORLD) {
  if(cache.has(world))return cache.get(world);
  const economy=new Map([...ECONOMY_BANKS,...ECONOMY_PROPERTIES].map(s=>[s.buildingId,s]));
- const ids=new Set([SKY_TOWER_ID,...PUBLIC_INTERIORS,...ROOFTOP_POOLS.map(p=>p.buildingId),...rooftopHelicopterSites(world,2).map(s=>String(s.buildingId)),...economy.keys()]);
+ const ids=new Set([SKY_TOWER_ID,...PUBLIC_INTERIORS,...ROOFTOP_POOLS.map(p=>p.buildingId),...rooftopHelicopterSites(world,2).map(s=>String(s.buildingId)),...economy.keys(),...PLAYABLE_FOYERS.keys()]);
  const sites=[];
  for(const id of ids){
   const building=world.buildings.find(b=>String(b.id)===id);if(!building)continue;
+  const foyer=PLAYABLE_FOYERS.get(id);
+  if(foyer&&(!building.neighbourhood||building.part||building.holes?.length||building.h<3.1))continue;
   const center=centreInside(building);if(!center||center.clearance<3.2)continue;
   const entrance=entryFor(building,center,world);if(!entrance)continue;
   const ground=buildingGround(building),isCafe=id===SKY_TOWER_ID,listing=economy.get(id);
   const visualHeight=building.visualHeightSource?building.h:BUILDING_PROFILES[id]?.height??building.h;
   const roofY=ground+visualHeight-(isCafe?6:0);
-  const half=Math.min(5.2,center.clearance*.66), room=rect(center.x,center.z,half*2,half*2);
+  const half=Math.min(5.2,center.clearance*.66), floorRoom=rect(center.x,center.z,half*2,half*2);
   const doorPoints=[-1,1].map(s=>[entrance.x+entrance.ux*s*1.2,entrance.z+entrance.uz*s*1.2]);
-  const lobby=hull([...room,...doorPoints]);
-  const stairs=PUBLIC_INTERIORS.includes(id)&&half>=3.5&&building.h>=6;
-  const site={id:'access:'+id,buildingId:id,name:listing?.name||building.name||'Tarracë publike',building,center,half,ground,roofY,
+  const lobby=hull([...floorRoom,...doorPoints]);
+  const straight=foyer?.stairs==='straight-north'||foyer?.stairs==='straight-south';
+  // Short shells get an original straight run and a narrow stairwell opening.
+  // Wider lobby bounds stay as low-floor geometry, never an open full roof.
+  const room=straight?rect(center.x-.42,center.z,2.8,2*(half-.69)):floorRoom;
+  const stairs=straight?half>=4.6&&visualHeight>=3.15&&visualHeight<=3.45:
+   (PUBLIC_INTERIORS.includes(id)||foyer?.stairs===true)&&half>=3.5&&building.h>=6;
+  if(foyer?.stairs&&!stairs)continue;
+  if(foyer&&Math.abs(ground-groundHeight(entrance.x,entrance.z))>.35)continue;
+  const site={id:'access:'+id,buildingId:id,name:foyer?.label||listing?.name||building.name||'Tarracë publike',building,center,half,ground,roofY,
     entrance:{...entrance,y:groundHeight(entrance.x,entrance.z)+.08},lobby,room,
-    kind:listing?.kind|| (isCafe?'cafe':ROOFTOP_POOLS.some(p=>p.buildingId===id)?'pool':stairs?'institution':'roof'),
+    kind:foyer?'public-foyer':listing?.kind|| (isCafe?'cafe':ROOFTOP_POOLS.some(p=>p.buildingId===id)?'pool':stairs?'institution':'roof'),
     economyId:listing?.id,
-    stairs,travel:stairs?'stairs':'elevator',interiorY:ground+.08,
-    roof:{x:center.x+(isCafe?0:-half+.8),z:center.z+half-.8,y:roofY},
+    stairs,travel:straight?foyer.stairs:stairs?'stairs':foyer?'lobby':'elevator',interiorY:ground+.08,
+    roof:straight?{x:center.x-.42,z:center.z+(foyer.stairs==='straight-north'?-1:1)*(half+.46),y:roofY}:
+     {x:center.x+(isCafe?0:-half+.8),z:center.z+half-.8,y:roofY},
     lobbyPoint:{x:center.x+half-.9,z:center.z+half-.9,y:ground+.08},
     equipment:{x:center.x+half+.85,z:center.z,y:roofY+.25},
     // Fictional room, deliberately separate from the real venue's floor plan.
@@ -76,6 +87,16 @@ export function siteVolumes(site){
 }
 export function stairTreads(site){
  if(!site.stairs)return [];
+ if(site.travel==='straight-north'||site.travel==='straight-south'){
+  const total=site.roofY-site.interiorY,n=Math.ceil(total/.176),run=2*(site.half-1.16);
+  const sign=site.travel==='straight-north'?-1:1,x=site.center.x-.42,depth=run/n;
+  const steps=Array.from({length:n},(_,i)=>({id:`${site.id}:stair:0:${i}`,x,
+   z:site.center.z+sign*(-run/2+(i+.5)*depth),y:site.interiorY+total*(i+1)/n,
+   w:1.82,d:depth+.025,h:.13,landing:false}));
+  steps.push({id:`${site.id}:straight-top`,x,z:site.center.z+sign*(site.half-.46),
+   y:site.roofY,w:2.24,d:1.50,h:.15,landing:true});
+  return steps;
+ }
  const total=site.roofY-site.interiorY,flights=Math.max(2,Math.ceil(total/1.6));
  const rise=total/flights,steps=9,run=3.8,depth=run/steps,result=[];
  for(let f=0;f<flights;f++){
@@ -106,6 +127,12 @@ export function accessCollisionSolids(solids,sites=buildingAccessSites()){
   const add=(id,x,z,y,w,d,h)=>out.push({id,baseY:0,minY:y-h,h:y,p:rect(x,z,w,d)});
   add(site.id+':lobby-floor',site.center.x,site.center.z,site.interiorY,site.half*2,site.half*2,.08);
   for(const t of stairTreads(site))add(t.id,t.x,t.z,t.y,t.w,t.d,t.h);
+  if(site.travel==='straight-north'||site.travel==='straight-south'){
+   // Keep the access end open; the other three sides protect the narrow roof opening.
+   const [[x0,z0],[x1],,[,z1]]=site.room,y=site.roofY+.96,back=site.travel==='straight-north'?z1:z0;
+   for(const [i,x] of [x0,x1].entries())add(`${site.id}:rim:${i}`,x,(z0+z1)/2,y,.07,z1-z0,.96);
+   add(`${site.id}:rim:back`,(x0+x1)/2,back,y,x1-x0,.07,.96);
+  }
   if(site.kind==='cafe'){
    const r=11.25,p=Array.from({length:40},(_,i)=>[site.center.x+Math.cos(i*Math.PI/20)*r,site.center.z+Math.sin(i*Math.PI/20)*r]);
    out.push({id:site.id+':cafe-floor',baseY:0,minY:site.roofY-.3,h:site.roofY,p});
