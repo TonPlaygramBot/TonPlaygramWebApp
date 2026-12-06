@@ -178,6 +178,17 @@ export class TabakeveQuarterLayer {
      parts.push(paint(coil.translate((j-1.5)*.37,.17-bay.y,.34+(j%2)*.13),color));
     }
    }
+   // Pizza Romea is confirmed at this address. This wall-mounted display is
+   // original ambient art; leave the separately clearance-checked seating alone.
+   if(bay.style==='pizza'&&bay.name==='PIZZA ROMEA'&&String(bay.buildingId)==='682723386'){
+    box(0,base+.17,.11,width-.17,.22,.084,0x55463b);
+    box(0,base+glazing-.16,.130,width-.16,.06,.070,0x6b5442);
+    for(const x of [-.102,.102])box(x,base+.93,.176,.041,.24,.055,0xb8a17d);
+    box(-width*.29,base+1.25,.144,.39,.50,.065,0x222824);
+    box(-width*.29,base+1.25,.180,.33,.44,.014,0xeee1c0);
+    for(let i=0;i<4;i++)box(-width*.29-.02,base+1.10+i*.075,.191,.18+(i%2)*.05,.011,.008,0x9a7c5a);
+    box(width*.28,base+.55,.145,width*.27,.07,.123,0x91694b);
+   }
    if(bay.furniture){
     // Compact bistro set with chairs parallel to the wall, not in the walking line.
     box(0,.72,.82,.52,.06,.5,0x99785a);
