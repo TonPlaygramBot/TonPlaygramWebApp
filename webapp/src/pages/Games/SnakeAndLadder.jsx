@@ -1490,7 +1490,9 @@ export default function SnakeAndLadder() {
   const prevTimeLeftRef = useRef(TURN_TIME);
 
   const playDiceRollSound = useCallback((eventKey = '') => {
-    if (muted) return;
+    // The release sound is scheduled; use the current preference when it fires.
+    const soundMuted = isGameMuted();
+    if (soundMuted) return;
     const now = Date.now();
     if (eventKey && lastDiceRollSfxKeyRef.current === eventKey && now - lastDiceRollSfxAtRef.current < 500) {
       return;
@@ -1500,9 +1502,9 @@ export default function SnakeAndLadder() {
     lastDiceRollSfxKeyRef.current = eventKey;
     playLudoDiceRollSfx({
       volume: getGameVolume(),
-      muted
+      muted: soundMuted
     });
-  }, [muted]);
+  }, []);
 
   const getPreviousTurn = useCallback(
     (turn) => {
