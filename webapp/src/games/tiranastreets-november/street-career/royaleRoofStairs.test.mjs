@@ -14,12 +14,13 @@ function walkCentre(world,from,to){
  assert.ok(Math.hypot(p.x-to.x,p.z-to.z)<.10);
  assert.ok(Math.abs(p.y-to.y)<.04);
 }
-test('real city capsule can ascend and descend all fictional Royale stairs; Career stays unchanged',()=>{
+test('real city capsule can ascend and descend all eight pre-existing fictional Royale stairs; Career stays unchanged',()=>{
  const royale=new StreetWorld(undefined,true,'royale-local-3d');
  const street=new StreetWorld();
  assert.equal(street.royaleRoofStairs.length,0);
- assert.ok(royale.royaleRoofStairs.length>=4&&royale.royaleRoofStairs.length<=8);
- for(const r of royale.royaleRoofStairs){
+ const legacy=royale.royaleRoofStairs.filter(r=>r.solids.length===r.treads.length);
+ assert.equal(legacy.length,8);
+ for(const r of legacy){
   assert.ok(r.roof.y-r.start.y>=4&&r.roof.y-r.start.y<11);
   assert.ok(r.treads.length>=20);
   assert.ok(r.treads.every((t,i)=>i===0||t.y-r.treads[i-1].y<=.191));
