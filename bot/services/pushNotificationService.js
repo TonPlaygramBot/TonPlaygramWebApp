@@ -111,7 +111,7 @@ export function createPushDispatcher({
         data: { type: 'friendCall', roomId: data.roomId, expiresAt: String(data.expiresAt) },
         android: {
           priority: 'HIGH', ttl: seconds + 's',
-          notification: { sound: 'default', channel_id: 'incoming_calls' }
+          notification: { sound: 'default', channel_id: 'incoming_calls', tag: `tpg-messenger-call:${data.roomId}` }
         }
       } }),
       signal: AbortSignal.timeout(Math.min(5000, remaining))
