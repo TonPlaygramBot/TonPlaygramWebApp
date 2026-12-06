@@ -5,6 +5,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { prepareVehicleAsset } from './vehicleAssetAdapter';
+import { applyRacingKartFinish } from './kartSurfaceFinish.mjs';
 import { vehicleAssetUrl, KART_ASSETS } from './vehicleAssetConfig.mjs';
 import { TyreSmoke } from './tyreSmoke';
 import type { Racer } from './simulation.mjs';
@@ -124,7 +125,7 @@ function Fleet() {
       try {
         let asset = models.get(next);
         if (!asset) {
-          asset = prepareVehicleAsset(await load(next), next);
+          asset = applyRacingKartFinish(prepareVehicleAsset(await load(next), next));
           if (!alive) {
             dispose(asset);
             return;

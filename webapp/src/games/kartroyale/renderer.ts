@@ -35,6 +35,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { isMilitaryVehicle } from './militaryVehicleCatalog.mjs';
 import { KART_ASSETS, vehicleAssetUrl, cockpitStyle, COCKPIT_URL } from './vehicleAssetConfig.mjs';
 import { prepareVehicleAsset } from './vehicleAssetAdapter';
+import { applyRacingKartFinish } from './kartSurfaceFinish.mjs';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   STEP,
@@ -473,8 +474,8 @@ export class KartRenderer {
         import('three/examples/jsm/loaders/GLTFLoader.js').GLTF
       >
     ).value.scene;
-    prepareVehicleAsset(this.full, 'apex');
-    prepareVehicleAsset(this.low, 'apex', this.full.userData.vehicleFit);
+    applyRacingKartFinish(prepareVehicleAsset(this.full, 'apex'));
+    applyRacingKartFinish(prepareVehicleAsset(this.low, 'apex', this.full.userData.vehicleFit), true);
     KARTS.slice(1).forEach((k, i) => {
       const scene = (
         results[i + 5] as PromiseFulfilledResult<
@@ -482,7 +483,7 @@ export class KartRenderer {
         >
       ).value.scene;
       // One adapter owns fitting, seat mounts and wheel radii for imported cars.
-      prepareVehicleAsset(scene, k.id);
+      applyRacingKartFinish(prepareVehicleAsset(scene, k.id));
       this.kartModels.set(k.id, scene);
       this.collectTextures(scene);
     });
@@ -492,11 +493,11 @@ export class KartRenderer {
           import('three/examples/jsm/loaders/GLTFLoader.js').GLTF
         >
       ).value.scene;
-      prepareVehicleAsset(
+      applyRacingKartFinish(prepareVehicleAsset(
         scene,
         k.id,
         this.kartModels.get(k.id)!.userData.vehicleFit
-      );
+      ), true);
       this.kartLowModels.set(k.id, scene);
       this.collectTextures(scene);
     });
