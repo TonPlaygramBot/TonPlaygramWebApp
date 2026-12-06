@@ -1,6 +1,7 @@
 import {RoyaleGrenades} from '../battle-royale/royaleStarter.mjs';
+import {RoyaleReplay} from '../battle-royale/royaleReplay.mjs';
 import {RoyaleMatch3D} from '../battle-royale/royaleMatch3D.mjs';
-import {createRoyaleInsertion,sampleRoyaleInsertion,advanceRoyaleInsertion,releaseRoyaleInsertion,type RoyaleInsertion} from '../battle-royale/royaleInsertion.mjs';
+import {createRoyaleInsertion,sampleRoyaleInsertion,advanceRoyaleInsertion,releaseRoyaleInsertion,type RoyaleInsertion,type RoyaleInsertionSample} from '../battle-royale/royaleInsertion.mjs';
 import {ROYALE_HUMANS} from '../battle-royale/royaleHumanRoster.mjs';
 import {assignCarriedSlot,carryEligible,canSelectCarriedItem} from '../shared/carriedLoadout.mjs';
 import {reserveCapacity} from '../shared/ammunition.mjs';
@@ -17,7 +18,8 @@ import {
   FREE_ROAM,
   interact,
   type State,
-  type Point
+  type Point,
+  type NPC
 } from '../shared/engine.mjs';
 import { WEAPONS, WEAPON_BY_ID, STARTER_WEAPON, ensureStarterWeapons } from '../shared/weapons.mjs';
 import {loadWeaponStoreAccount} from '../weaponStoreApi';
@@ -67,14 +69,17 @@ export type StreetView = {
   objective: ReturnType<StreetSimulation['objective']>;
   settings: StreetSettings;
   metrics: StreetRenderer['metrics'];
-  insertion?: {progress:number;canJump:boolean};
+  insertion?: RoyaleInsertionSample;
+  royaleGlide?: {altitude:number};
   royale?: {remaining:number;result:string|null;winnerId:string|null;playerEliminated:boolean;elapsed:number};
+  royaleReplay?: {impact:boolean};
   royaleGrenades?: {remaining:number;enabled:boolean};
   arcadeCue?: { kind: string; id: number };
 };
 /** Local-only career. The shared engine still owns cars, city AI and settlement;
  * its optional player adapter supplies this mode's full-body 3D rules. */
 export class StreetCareerRuntime {
+  private readonly royaleReplay=new RoyaleReplay();
   private readonly royaleGrenades = new RoyaleGrenades();
   private royaleMatch?:RoyaleMatch3D;
   private royaleAnchor?:Point;
@@ -371,25 +376,28 @@ export class StreetCareerRuntime {
     this.persist();
     this.resume();
   }
-  beginRoyaleInsertion(anchor:Point){
+  beginRoyaleInsertion(){
     if(!this.royalePreview||!this.ready||this.disposed||this.royaleMatch||this.royaleInsertion||this.royaleAnchor)return false;
-    const route=createRoyaleInsertion(anchor,this.simulation.world);if(!route)return false;
+    const route=createRoyaleInsertion(this.simulation.world);if(!route)return false;
     this.royaleInsertion=route;
-    Object.assign(this.simulation.player,{x:route.target.x,z:route.target.z});
-    this.simulation.body.y=route.target.y;
-    this.renderer.royaleInsertion=sampleRoyaleInsertion(route);
+    const shot=sampleRoyaleInsertion(route);
+    Object.assign(this.simulation.player,{x:shot.x,z:shot.z});
+    this.simulation.body.y=shot.y;
+    this.renderer.royaleInsertion=shot;
     this.emit();return true;
   }
   jumpRoyaleInsertion(){
     const route=this.royaleInsertion;
     if(!route||!this.ready||this.disposed||document.hidden||this.graphicsError)return false;
     if(!releaseRoyaleInsertion(route,this.simulation))return false;
-    this.royaleAnchor={x:route.target.x,z:route.target.z};
+    this.royaleAnchor={x:this.simulation.player.x,z:this.simulation.player.z};
+    this.renderer.yaw=this.simulation.body.yaw;
+    this.renderer.pitch=-.22;
     this.royaleInsertion=undefined;this.renderer.royaleInsertion=undefined;
     this.resume();return true;
   }
   resume() {
-    if (this.royaleInsertion || !this.ready || this.disposed || this.graphicsError || document.hidden || this.state.phase === 'finished'||this.royaleMatch?.snapshot().result) return;
+    if (this.royaleInsertion || !this.ready || this.disposed || this.graphicsError || document.hidden || this.state.phase === 'finished'||this.royaleMatch?.snapshot().result||this.royaleMatch?.snapshot().playerEliminated) return;
     this.paused = false;
     this.input.setEnabled(true);
     this.simulation.resume();
@@ -546,16 +554,30 @@ export class StreetCareerRuntime {
     this.emit();
     return result;
   }
+  stopRoyaleReplay() {
+    if(!this.royaleReplay.frame())return;
+    this.royaleReplay.stop();
+    this.renderer.royaleReplay=undefined;
+    this.pausedRenderBudget.invalidate(performance.now());
+    this.emit();
+  }
   private stepSimulation(dt: number) {
     const p = this.state.players.local;
     this.simulation.step(dt);
     if(this.royalePreview){
       if(!this.royaleMatch&&this.royaleAnchor&&this.simulation.body.grounded&&!this.simulation.access.parachute.open){
-        this.royaleMatch=new RoyaleMatch3D(this.simulation,this.royaleAnchor,{avatars:ROYALE_HUMANS.map(a=>a.id)});
+        this.royaleMatch=new RoyaleMatch3D(this.simulation,{x:p.x,z:p.z},{avatars:ROYALE_HUMANS.map(a=>a.id)});
+        this.royaleMatch.onPlayerEliminatedBy=(bot:NPC)=>{
+          this.royaleReplay.start(this.state.elapsed,{x:p.x,y:this.simulation.body.y,z:p.z},bot);
+          this.renderer.royaleReplay=this.royaleReplay.frame();
+        };
       }
-      if(this.royaleMatch)this.royaleGrenades.step(this.simulation);
-      this.royaleMatch?.step(dt);
-      if(this.royaleMatch?.snapshot().result){this.pause();return;}
+      if(this.royaleMatch){
+        this.royaleReplay.capture(this.state.elapsed,{x:p.x,y:this.simulation.body.y,z:p.z},this.state.npcs);
+        this.royaleGrenades.step(this.simulation);
+        this.royaleMatch.step(dt);
+        if(p.health<=0||this.royaleMatch.snapshot().result){this.pause();return;}
+      }
     }
     const car = p.carId
       ? this.state.cars.find((c) => c.id === p.carId)
@@ -645,12 +667,23 @@ export class StreetCareerRuntime {
     if(this.royaleInsertion&&this.ready&&!document.hidden&&!this.graphicsError){
       const shot=advanceRoyaleInsertion(this.royaleInsertion,dt);
       this.renderer.royaleInsertion=shot;
+      // Keep nearby scene content loaded under the aircraft, without running the motor.
+      Object.assign(p,{x:shot.x,z:shot.z});
+      this.simulation.body.y=shot.y;
       if(shot.autoJump)this.jumpRoyaleInsertion();
+    }
+    if(this.renderer.royaleReplay&&this.ready&&!document.hidden&&!this.graphicsError){
+      this.royaleReplay.step(dt);
+      this.renderer.royaleReplay=this.royaleReplay.frame();
+      if(!this.renderer.royaleReplay){
+        this.pausedRenderBudget.invalidate(now);
+        this.emit();
+      }
     }
     this.renderDelta = Math.min(.15, this.renderDelta + dt);
     if (this.ready && !document.hidden && !this.graphicsError) {
       const canvas = this.renderer.renderer.domElement;
-      const fps = this.paused&&!this.royaleInsertion
+      const fps = this.paused&&!this.royaleInsertion&&!this.renderer.royaleReplay
         ? this.pausedRenderBudget.rate(now, canvas.width, canvas.height)
         : this.settings.targetFps;
       if (this.renderPacer.shouldRender(now, fps)) {
@@ -681,7 +714,10 @@ export class StreetCareerRuntime {
       paused: this.paused,
       ready: this.ready,
       insertion:this.royaleInsertion?sampleRoyaleInsertion(this.royaleInsertion):undefined,
+      royaleGlide:this.royalePreview&&this.simulation.access.parachute.royale&&this.simulation.access.parachute.open
+        ?{altitude:Math.max(0,Math.round(this.simulation.body.y-this.simulation.world.surface(this.simulation.player.x,this.simulation.player.z,this.simulation.body.y)))}:undefined,
       royale:this.royaleMatch?.snapshot(),
+      royaleReplay:this.renderer.royaleReplay?{impact:this.renderer.royaleReplay.impact}:undefined,
       royaleGrenades:this.royaleMatch?{remaining:this.royaleGrenades.remaining,
         enabled:!this.paused&&!this.royaleMatch.snapshot().result&&this.royaleGrenades.canUse(this.simulation)}:undefined,
       graphicsError: this.graphicsError,

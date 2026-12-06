@@ -1,4 +1,6 @@
 import * as T from 'three';
+import {RoyaleParachuteVisuals} from '../battle-royale/RoyaleParachuteVisuals';
+import {isRoyaleCanopy} from '../battle-royale/royaleParachutePose.mjs';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildingAccessSites, stairTreads, siteVolumes, CAFE_REVOLUTION_SECONDS, type AccessSite } from '../shared/buildingAccess.mjs';
 import type { RoyaleRoofRoute } from './royaleRoofStairs.mjs';
@@ -16,6 +18,7 @@ export class BuildingAccessVisuals {
  private cutMeshes=new WeakSet<T.Mesh>();
  private cabin=new T.Group();
  private canopy=new T.Group();
+ private royaleCanopy?:RoyaleParachuteVisuals;
  private lastBind=-Infinity;
  private textures:T.Texture[]=[];
  private scene:T.Scene;
@@ -259,11 +262,21 @@ export class BuildingAccessVisuals {
    setResidentialDoorOpen(model,nearby||inside||sim.access.travel?.siteId===site.id);
   }
   this.cabin.visible=!!sim.access.travel;if(this.cabin.visible)this.cabin.position.set(sim.player.x,sim.body.y,sim.player.z);
-  this.canopy.visible=sim.access.parachute.open;if(this.canopy.visible){this.canopy.position.set(sim.player.x,sim.body.y,sim.player.z);this.canopy.rotation.y=sim.body.yaw;}
+  const parachute=sim.access.parachute as {open:boolean;steer?:number;brake?:number};
+  if(sim.state.mode==='royale-local-3d'&&!this.royaleCanopy){
+   this.royaleCanopy=new RoyaleParachuteVisuals(this.group);
+   this.royaleCanopy.preload();
+  }
+  const showRoyale=isRoyaleCanopy(sim.state.mode,parachute.open);
+  const modelReady=this.royaleCanopy?.update(showRoyale?{x:sim.player.x,y:sim.body.y,z:sim.player.z,yaw:sim.body.yaw,
+    steer:parachute.steer,brake:parachute.brake}:undefined,time)??false;
+  this.canopy.visible=parachute.open&&!modelReady;
+  if(this.canopy.visible){this.canopy.position.set(sim.player.x,sim.body.y,sim.player.z);this.canopy.rotation.y=sim.body.yaw;}
   for(const [id,kit]of this.equipment){kit.children.forEach(o=>{if(o instanceof T.Mesh)o.scale.setScalar(sim.access.collected.has(id)?.65:1);});}
  }
  dispose(){
   this.disposed=true;
+  this.royaleCanopy?.dispose();
   for(const {mesh,original,copies}of this.cutMaterials){mesh.material=original;copies.forEach(m=>m.dispose());}this.cutMaterials=[];
   for(const [object,saved]of this.hiddenResidenceShells)object.visible=saved.visible;this.hiddenResidenceShells.clear();
   for(const {model}of this.residenceModels.values())releaseResidentialBuilding(model);
