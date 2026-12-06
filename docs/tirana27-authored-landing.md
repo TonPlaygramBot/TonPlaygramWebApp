@@ -1,0 +1,7 @@
+# Tirana 27: collision-synchronized landing and crouched idle
+
+Imported two additional Quaternius Universal Animation Library Standard CC0 1.0 clips, `Jump_Land` and `Crouch_Idle_Loop`, from the same verified original author's archive listed in the companion clip provenance. The extractor stores upper-body rotation deltas only, and its default still reproduces the earlier sidearm clip data. No new texture, source mesh, or download at runtime.
+
+Local Battle Royale: Turi uses the existing authored foot air/jump/landing sequence in first person as well as third person. The two new upper-body accents do not change the motor, player position, stance geometry, flight or camera. Landing waits for the existing motor contact or a real parachute-touchdown edge; short stair steps, initial placement, canceled actions and rematches do not fake a landing. Crouched idle animates Turi and the City Operator rival when stationary. Parked vehicles, movement and all existing other modes are outside the new layer.
+
+Motion expansion: the [verified UAL2 Standard](https://opengameart.org/content/universal-animation-library-2) `NinjaJump_Start` and `NinjaJump_Idle_Loop` upper-body samples layer only when takeoff follows actual horizontal movement; ordinary standing jumps, step-offs and parachuting stay on their present path. The two existing Jump and Crouch actions are exposed on the previously unused mobile slots, without changing physics. Held prop pose follows the measured stride before the hand solver; fully aimed sights remain still.

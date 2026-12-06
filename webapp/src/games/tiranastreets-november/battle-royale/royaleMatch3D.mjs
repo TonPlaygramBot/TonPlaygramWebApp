@@ -418,6 +418,7 @@ export class RoyaleMatch3D{
     const facingError=Math.abs(Math.atan2(Math.sin(facing-b.heading),Math.cos(facing-b.heading)));
     if(!recovering&&this.time>=Math.max(b.nextTag,b.aimReadyAt)&&facingError<.42&&(point!==p||this.playerTagTimes.length<MAX_TURI_TAGS_PER_WINDOW)){
      // Virtual score only; no ballistic or human damage simulation.
+     if(Number.isFinite(sim.state.elapsed))b.royaleVisualSettleAt=sim.state.elapsed;
      b.nextTag=this.time+profile.delay;
      b.recoverUntil=this.time+.30+(i%4)*.055;
      if(point===p){this.playerTagTimes.push(this.time);playerTagSources.push(b);}

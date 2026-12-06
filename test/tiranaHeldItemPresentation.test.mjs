@@ -123,3 +123,53 @@ test('bounded support fit reduces gaps in actual game view poses without stretch
   assert.ok(fitWorst<=previousWorst*.60, [previousWorst,fitWorst]);
   assert.ok(rightWorst<1e-8);
 });
+
+test('local Royale walking and sprinting carry the visible model with the authored steps on Turi’s rig', async t=>{
+  const {advanceRoyaleAuthoredGait}=await import('../webapp/src/games/tiranastreets-november/street-career/royaleAuthoredGait.mjs');
+  const {advanceRoyaleHeldStride}=await import('../webapp/src/games/tiranastreets-november/street-career/royaleHeldMotion.mjs');
+  const {root,bones}=turiBindRig(), rest=new Map([...bones.values()].map(b=>[b,b.quaternion.clone()]));
+  const vec=({x,y,z})=>new Vector3(x,y,z);
+  let maxContact=0,maxJump=0,maxDisplacement=0;
+  for(const {id} of [...WEAPON_BY_ID.values()].filter(w=>['rifle','marksman','smg','sidearm','shotgun'].includes(w.category))){
+    let gait, prior;
+    const offset=new Vector3(),avatar={x:0,z:0,weapon:id};
+    const body={y:0,eye:1.6,yaw:0,pitch:0,aim:false,wall:1};
+    let walkPeak=0, sprintPeak=0, stopDistance=0;
+    for(let frame=0;frame<210;frame++){
+      const speed=frame<70?2:frame<140?10:0;
+      gait=advanceRoyaleAuthoredGait(gait,speed,false,speed>8.25,1/60);
+      const weight=advanceRoyaleHeldStride(offset,gait,1/60,0,true);
+      const displacement=offset.length()*weight;
+      if(frame<70)walkPeak=Math.max(displacement,walkPeak);
+      else if(frame<140)sprintPeak=Math.max(displacement,sprintPeak);
+      if(frame===160)stopDistance=displacement;
+      maxDisplacement=Math.max(displacement,maxDisplacement);
+      const pose=weaponPose(avatar,body), a=pose.anchors;
+      const rotation=new Quaternion().setFromEuler(new Euler(-pose.pitch,Math.PI,0,'YXZ'));
+      const origin=vec(pose.origin).addScaledVector(offset.clone().multiply(new Vector3(1,1,-1)),weight);
+      for(const [bone,q] of rest)bone.quaternion.copy(q);
+      root.rotation.y=Math.PI;root.updateMatrixWorld(true);
+      for(const side of ['right','left']){
+        const f=weaponHandFrame(id,side), socket=side==='right'?a.rightGrip:a.leftSupport;
+        const target=cosmeticSocket(socket,rotation,origin,new Vector3());
+        assert.ok(solveHumanoidGrip(root,bones,side,target,vec(f.along).applyQuaternion(rotation),
+          vec(f.normal).applyQuaternion(rotation),f.curl),id);
+        const palm=humanoidPalmPoint(bones,side,new Vector3());
+        assert.ok(palm.toArray().every(Number.isFinite),id);
+        if(side==='right'){
+          assert.ok(seatCosmeticProp(origin,socket,rotation,palm,new Vector3()),id);
+          maxContact=Math.max(maxContact,cosmeticSocket(socket,rotation,origin,new Vector3()).distanceTo(palm));
+        }
+      }
+      if(prior)maxJump=Math.max(maxJump,origin.distanceTo(prior));
+      prior=origin;
+    }
+    assert.ok(walkPeak>.006 && sprintPeak>walkPeak && sprintPeak<.045,[id,walkPeak,sprintPeak]);
+    assert.ok(stopDistance<.001,stopDistance);
+    assert.equal(advanceRoyaleHeldStride(offset,gait,1/60,1,true),0,'full aim leaves sight alignment unchanged');
+    assert.equal(advanceRoyaleHeldStride(offset,gait,1/60,0,false,true),0,'blocked contexts do not apply stride');
+    assert.equal(offset.length(),0);
+  }
+  t.diagnostic(JSON.stringify({maxContact,maxJump,maxDisplacement}));
+  assert.ok(maxContact<1e-8 && maxJump<.018,[maxContact,maxJump]);
+});
