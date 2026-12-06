@@ -3,6 +3,7 @@ import {pocketWeapon,isPocketWeapon} from '../PocketWeapons';
 import { weaponPose, weaponAnchors, weaponHandFrame } from './weaponPose.mjs';
 import {applyRoyaleAuthoredMotion} from './royaleAuthoredMotion.mjs';
 import {royaleHeldMotion} from './royaleHeldMotion.mjs';
+import {sampleRoyalePickup} from './royalePickupMotion.mjs';
 import { cosmeticSocket, seatCosmeticProp, supportHandRelease } from './heldItemPresentation.mjs';
 import * as T from 'three';
 import {royaleParachuteGrip} from '../battle-royale/royaleParachutePose.mjs';
@@ -333,7 +334,8 @@ export class FirstPersonBody {
     firstPerson = true,
     craft?:LanaCraft,
     glide?:{steer?:number;brake?:number},
-    royale=false
+    royale=false,
+    pickupAt?:number
   ) {
     this.bind(actor, firstPerson);
     // Resuming a backgrounded tab should not fast-forward a stride or a blend.
@@ -676,11 +678,19 @@ export class FirstPersonBody {
         ? turiFistWeight(b.guard,a?.kind==='punch'?phase:null,p.weapon==='punch')
         : Number(b.guard||a?.kind==='punch'||p.weapon==='punch')
       : 0;
-    if (!authoredArms) for(const side of ['right','left'] as const){
+    const pickup=sampleRoyalePickup(time,pickupAt,
+      royale&&p.health>0&&b.grounded&&b.interaction==='free'&&!car&&!craft&&!glide&&!a&&!b.aim&&!b.guard&&b.recoil<.02&&wall===0,
+      p.speed);
+    if (!authoredArms||pickup) for(const side of ['right','left'] as const){
+      if(authoredArms&&side==='right')continue;
       const target=side==='left'?left:r;
       if(solveProp && side==='left' && !meleeProp && !pocketThrow){
         cosmeticSocket(pose.anchors.leftSupport,weaponRotation,weaponOrigin,target);
         if(releaseSupport>0)target.lerp(local(-.19,-.45,.25),releaseSupport);
+      }
+      if(pickup&&side==='left'){
+        target.addScaledVector(right,pickup.x).addScaledVector(v.set(forward.x,forward.y,forward.z),pickup.z);
+        target.y+=pickup.y;
       }
       let solved=false;
       if(car){
@@ -704,7 +714,7 @@ export class FirstPersonBody {
               meters:Math.min(.25,pose.anchors.length*.28)*(1-releaseSupport) }
           : undefined;
         solved=solveHumanoidGrip(root,this.bones,side,target,along,normal,
-          frame.curl*(solveProp&&side==='left'?1-releaseSupport:1),visualReach);
+          frame.curl*(side==='left'?1-Math.max(solveProp?releaseSupport:0,pickup?.release??0):1),visualReach);
         if(solveProp&&solved&&side==='right'){
           humanoidPalmPoint(this.bones,side,this.contactPalm);
           seatCosmeticProp(weaponOrigin,rightAnchor,weaponRotation,this.contactPalm,this.contactScratch);

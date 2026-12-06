@@ -109,6 +109,11 @@ export class StreetRenderer extends CityRenderer {
     g.visible=!this.royaleReplay;
   }
 
+  private readonly royalePickupTimes=new WeakMap<State,number>();
+  noteRoyalePickup(state:State, at:number){
+    if(state.mode==='royale-local-3d'&&Number.isFinite(at))this.royalePickupTimes.set(state,at);
+  }
+
   vehicleView:DrivingView='chase';
   private followCamera = new FollowCamera();
   royaleReplay?: import('../battle-royale/royaleReplay.mjs').RoyaleReplayFrame;
@@ -221,7 +226,7 @@ export class StreetRenderer extends CityRenderer {
     const chute=sim.access.parachute as {open:boolean;steer?:number;brake?:number};
     const glide=isRoyaleCanopy(state.mode,chute.open);
     this.bodyRig.update(actor, p, sim.body, state.elapsed, dt, car,
-      car ? this.vehicleView==='cockpit' : !glide&&(this.eyeView||this.cameraInsidePlayer),undefined,glide?chute:undefined,state.mode==='royale-local-3d');
+      car ? this.vehicleView==='cockpit' : !glide&&(this.eyeView||this.cameraInsidePlayer),undefined,glide?chute:undefined,state.mode==='royale-local-3d',this.royalePickupTimes.get(state));
     const sight=streetOpticalView(p,sim.body,sim.access,!!car);
     if(sight.hideHeldProp||sim.access.parachute.open)this.bodyRig.weapon.visible=false;
     return true;
