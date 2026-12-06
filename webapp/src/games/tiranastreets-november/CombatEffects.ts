@@ -4,10 +4,13 @@ import {CombatTraceMarks} from './CombatTraceMarks';
 import * as T from 'three';
 import {tracerSpan} from './tracerCore.mjs';
 import {roadCrashVisuals} from './roadCrashVisuals.mjs';
+import {plumeOpacity,plumeScale,thermalMix,softPlumeMask} from './blastPlumeVisuals.mjs';
 import {arcadeBlastFrame} from './street-career/arcadeActionCue.mjs';
+const flashPalette=[new T.Color(0xfff2d1),new T.Color(0xffaa4a),new T.Color(0xb23c18)] as const;
+const billboardNormal=new T.Vector3(0,0,1);
 type Point = {x:number;y:number;z:number};
 type Event = {id:number;kind:string;x:number;y?:number;z:number;toX:number;toY?:number;toZ:number;radius?:number;severity?:number;ejectX?:number;ejectY?:number;ejectZ?:number;weapon?:string;hitKind?:string;nx?:number;ny?:number;nz?:number;floorY?:number};
-type Particle = {p:T.Vector3;v:T.Vector3;age:number;life:number;size:number;spin:number;floor:number;kind:number;trace?:{from:T.Vector3;distance:number};rendered?:boolean;caseLength?:number};
+type Particle = {p:T.Vector3;v:T.Vector3;age:number;life:number;size:number;spin:number;floor:number;kind:number;plume:0|1|2|3;trace?:{from:T.Vector3;distance:number};rendered?:boolean;caseLength?:number};
 type Pool = {mesh:T.InstancedMesh;alpha:T.InstancedBufferAttribute;items:Particle[];free:Particle[];capacity:number};
 
 /** Bounded instanced particles and ground traces. Simulation owns damage;
@@ -45,6 +48,7 @@ export class CombatEffects {
     for(let kind=0;kind<8;kind++) {
       const capacity=kind===7?72:kind===1?120:kind===2?160:kind===3?80:kind===4?48:64;
       const billboard=kind<2||kind===5||kind===6;
+      const mask=kind===1||kind===5?softPlumeMask:'float r=length(vUv-.5)*2.; diffuseColor.a*=(1.-smoothstep(.25,1.,r));';
       const geometry=kind===7?new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute([-.5,-.4,0,.5,-.2,0,-.1,.6,0],3)):billboard?new T.PlaneGeometry(1,1):kind===3||kind===4?new T.CylinderGeometry(.5,.5,1,10).rotateX(Math.PI/2):new T.BoxGeometry(1,1,1);
       if(kind===7)geometry.computeVertexNormals();
       const material=kind===2||kind===3||kind===7 ? new T.MeshStandardMaterial({roughness:kind===7?.12:kind===3?.3:.95,metalness:kind===3?.75:0,transparent:true,depthWrite:kind!==7,side:kind===7?T.DoubleSide:T.FrontSide})
@@ -55,7 +59,7 @@ export class CombatEffects {
         shader.fragmentShader='varying float vParticleAlpha;\n'+shader.fragmentShader;
         shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
           diffuseColor.a *= vParticleAlpha;
-          ${billboard?'float r=length(vUv-.5)*2.; diffuseColor.a*=(1.-smoothstep(.25,1.,r)); if(diffuseColor.a<.015)discard;':''}`);
+          ${billboard?mask+' if(diffuseColor.a<.015)discard;':''}`);
       };
       // Billboard smoke and flame use UVs even without a texture map.
       if(billboard)material.defines={USE_UV:''};
@@ -64,14 +68,14 @@ export class CombatEffects {
       const alpha=new T.InstancedBufferAttribute(new Float32Array(capacity),1);
       geometry.setAttribute('particleAlpha',alpha);mesh.count=0;mesh.frustumCulled=false;
       mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);mesh.renderOrder=kind<2?8:3;
-      const free=Array.from({length:capacity},():Particle=>({p:new T.Vector3(),v:new T.Vector3(),age:0,life:1,size:0,spin:0,floor:0,kind}));
+      const free=Array.from({length:capacity},():Particle=>({p:new T.Vector3(),v:new T.Vector3(),age:0,life:1,size:0,spin:0,floor:0,kind,plume:0}));
       this.group.add(mesh);this.pools.push({mesh,alpha,items:[],free,capacity});
     }
     this.group.add(this.bloodMarks.mesh);this.lights.forEach(l=>this.group.add(l));
   }
-  private particle(kind:number,at:Point,v:Point,life:number,size:number,floor=0) {
+  private particle(kind:number,at:Point,v:Point,life:number,size:number,floor=0,plume:Particle['plume']=0) {
     const pool=this.pools[kind],p=pool.free.pop()??pool.items.shift()!;
-    p.p.set(at.x,at.y,at.z);p.v.set(v.x,v.y,v.z);p.age=0;p.life=life;p.size=size;p.spin=Math.random()*Math.PI*2;p.floor=floor;p.rendered=false;p.caseLength=undefined;
+    p.p.set(at.x,at.y,at.z);p.v.set(v.x,v.y,v.z);p.age=0;p.life=life;p.size=size;p.spin=Math.random()*Math.PI*2;p.floor=floor;p.plume=plume;p.rendered=false;p.caseLength=undefined;
     pool.items.push(p);
   }
   setBloodEnabled(enabled:boolean){
@@ -115,18 +119,18 @@ export class CombatEffects {
       const angle=Math.random()*Math.PI*2,up=Math.random(),speed=2+Math.random()*radius;
       const v={x:Math.cos(angle)*speed,y:up*speed+2,z:Math.sin(angle)*speed};
       this.particle(2,at,v,2+Math.random()*3,.1+Math.random()*.32,floor);
-      if(i<16)this.particle(0,at,{x:v.x*.4,y:v.y*.35,z:v.z*.4},.3+Math.random()*.5,1+Math.random()*2,floor);
-      if(i<18)this.particle(1,at,{x:v.x*.15,y:1+up*3,z:v.z*.15},2+Math.random()*4,1+Math.random()*2,floor);
+      if(i<16)this.particle(0,at,{x:v.x*.4,y:v.y*.35,z:v.z*.4},.3+Math.random()*.5,1+Math.random()*2,floor,1);
+      if(i<18)this.particle(1,at,{x:v.x*.15,y:1+up*3,z:v.z*.15},2+Math.random()*4,1+Math.random()*2,floor,2);
     }
     if(this.dustQueue.length>=12)this.dustQueue.shift();
     this.dustQueue.push({at:{...at},radius,floor,delay:.14});
     const slot=this.lightTime[0]<=this.lightTime[1]?0:1;
     this.lights[slot].position.set(at.x,at.y+1,at.z);this.lightTime[slot]=.3;
   }
-  private dust(at:Point,radius:number,floor:number) {
+  private dust(at:Point,radius:number,floor:number,blast=false) {
     for(let i=0;i<16;i++){
       const a=i*Math.PI*2/16, speed=1+Math.random()*Math.min(radius,9);
-      this.particle(5,{x:at.x,y:floor+.2,z:at.z},{x:Math.cos(a)*speed,y:.25+Math.random()*.4,z:Math.sin(a)*speed},2.5+Math.random()*2,.8+Math.random(),floor);
+      this.particle(5,{x:at.x,y:floor+.2,z:at.z},{x:Math.cos(a)*speed,y:.25+Math.random()*.4,z:Math.sin(a)*speed},2.5+Math.random()*2,.8+Math.random(),floor,blast?3:0);
     }
   }
   demolition(at:Point,radius=4,floor=0) {
@@ -201,7 +205,7 @@ export class CombatEffects {
       if(frame){ring.mesh.scale.setScalar(frame.scale);ring.mesh.material.opacity=frame.opacity;}
     }
     if(!Number.isFinite(dt)||dt<=0)return;
-    for(let i=this.dustQueue.length-1;i>=0;i--){const q=this.dustQueue[i];q.delay-=dt;if(q.delay<=0){if(q.delay> -4.5)this.dust(q.at,q.radius,q.floor);this.dustQueue.splice(i,1);}}
+    for(let i=this.dustQueue.length-1;i>=0;i--){const q=this.dustQueue[i];q.delay-=dt;if(q.delay<=0){if(q.delay> -4.5)this.dust(q.at,q.radius,q.floor,true);this.dustQueue.splice(i,1);}}
     const ids=new Set<number>();
     for(const [index,missile]of missiles.slice(0,8).entries()){
       const d=missile.direction??{x:0,y:0,z:0};
@@ -243,7 +247,13 @@ export class CombatEffects {
         if(p.p.distanceToSquared(camera.position)>range*range)continue;
         this.transform.position.copy(p.p);
         this.transform.quaternion.copy(camera.quaternion);
-        if(k<2||k===5)this.transform.scale.setScalar(p.size*(1+t*(k===0?1.3:2.5)));
+        if(p.plume){
+          const size=p.size*plumeScale(p.plume,t);
+          // Rotate the asymmetric mask in the plane of the camera. No change to
+          // particle locations, pool budgets or game-side blast behavior.
+          if(p.plume!==1)this.transform.rotateOnAxis(billboardNormal,p.spin+p.age*.22);
+          this.transform.scale.set(size*(p.plume===3?1.15:1),size*(p.plume===3?.62:1),size);
+        }else if(k<2||k===5)this.transform.scale.setScalar(p.size*(1+t*(k===0?1.3:2.5)));
         else if(k===6)this.transform.scale.set(p.size,p.size*1.5,1);
         else if(k===4){
           const span=tracerSpan(p.trace!.distance,Math.max(p.age,Math.min(dt,p.life,1/60)));this.trailDirection.copy(p.v).normalize();
@@ -254,7 +264,11 @@ export class CombatEffects {
         else{this.transform.rotation.set(p.spin,p.spin*.7,p.spin*.3);this.transform.scale.set(p.size,p.size,k===3?p.caseLength??p.size*2.8:k===7?p.size*.6:p.size);}
         this.transform.updateMatrix();pool.mesh.setMatrixAt(count,this.transform.matrix);
         this.color.set(k===0?(t<.25?0xffedbc:t<.65?0xffa336:0xb13912):k===1?0x555559:k===2?0x82796b:k===3?0xc5a34a:k===5?0xa79a84:k===6?0x741e1b:k===7?0xc3e6ee:0xffd794);
-        pool.mesh.setColorAt(count,this.color);pool.alpha.setX(count,k===4?Math.max(.3,1-t):(1-t)*(k===1||k===5?.45:k===7?.78:1));count++;
+        if(p.plume===1){
+          const stop=t<.34?0:1;
+          this.color.copy(flashPalette[stop]).lerp(flashPalette[stop+1],thermalMix(t));
+        }
+        pool.mesh.setColorAt(count,this.color);pool.alpha.setX(count,p.plume?plumeOpacity(p.plume,p.age,p.life):k===4?Math.max(.3,1-t):(1-t)*(k===1||k===5?.45:k===7?.78:1));count++;
       }
       pool.mesh.count=count;
       pool.mesh.instanceMatrix.needsUpdate=true;if(pool.mesh.instanceColor)pool.mesh.instanceColor.needsUpdate=true;pool.alpha.needsUpdate=true;
