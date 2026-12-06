@@ -2,7 +2,7 @@ import { initializeRaceItems, shouldAIUseRaceItem, stepRaceItems } from './raceI
 import {KART_LENGTH, kartBodyWidth, kartPassingRoom} from './racingDimensions.mjs';
 import { stepDrift, stepBoostPads, stepSlipstream } from './arcadeRules.mjs';
 import {KARTS,defaultKartForSlot} from './vehicleCatalog.mjs';
-import {localBattleRival,localTrackRival,rivalDefensiveSide,rivalAllowsBoost} from './localRaceRivals.mjs';
+import {localBattleRival,localTrackRival,rivalDefensiveSide,rivalAllowsBoost,rivalMayStartPass,rivalCornerCorrection} from './localRaceRivals.mjs';
 import {planRacecraft,aiRecoveryPose} from './racecraft.mjs';
 import {createRaceTelemetry,recordTimingGate,stepRaceTelemetry} from './raceTelemetry.mjs';
 export {KARTS};
@@ -254,7 +254,9 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
   const s = Math.sin(r.yaw), c = Math.cos(r.yaw);
   const role=options?.localTrackRivals===true&&!options?.localBattleRivals
     ? localTrackRival(r,track.id) : localBattleRival(r,options?.localBattleRivals);
-  const tactics=planRacecraft(r,{...n,width:n.width??track.width},racers,time,rivalDefensiveSide(role,track,n,r.speed));
+  const localCircuit=options?.localTrackRivals===true&&!options?.localBattleRivals;
+  const tactics=planRacecraft(r,{...n,width:n.width??track.width},racers,time,rivalDefensiveSide(role,track,n,r.speed),
+    !localCircuit||rivalMayStartPass(role,track,n,r.speed));
   const {lane,blocked}=tactics;
   const aiLane = (r.aiLane ?? n.lane) + (lane - (r.aiLane ?? n.lane)) * .055;
   const turn = wrapAngle(
@@ -271,9 +273,10 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
     if (ahead > 0 && ahead < 45 && Math.abs(dx * c - dz * s) < bump.width / 2)
       safeSpeed = Math.min(safeSpeed, Math.sqrt(24 ** 2 + 36 * Math.max(0, ahead - 6)));
   }
+  const cornerCorrection=localCircuit&&rivalCornerCorrection(role,r,time,turn,safeSpeed,tactics.blocked);
   safeSpeed=Math.min(safeSpeed,tactics.speedLimit);
   const misaligned = Math.abs(turn) > .55 && r.speed > 8;
-  const braking = blocked || misaligned || r.speed > safeSpeed + .55;
+  const braking = blocked || misaligned || cornerCorrection || r.speed > safeSpeed + .55;
   // Coast before braking on the same speed budget as the rest of the field.
   // This limits pedal chatter and helps rivals carry pace out of a bend.
   const accelerating = !braking && r.speed < safeSpeed - .35;
@@ -283,7 +286,7 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
     aiLane, aiPassLane:tactics.aiPassLane, aiPassUntil:tactics.aiPassUntil,
     recover:!!recovery, aiRecovery:recovery,
     throttle: accelerating,
-    steer: clamp(-turn * 3.6, -1, 1),
+    steer: clamp(-turn * (cornerCorrection?2.75:3.6), -1, 1),
     brake: braking,
     drift: difficulty === 'pro' && !braking && safeSpeed > 28 && (n.width ?? track.width) > 12 &&
       r.speed > 12 && r.speed < 27 && Math.abs(turn) > .06 && Math.abs(turn) < .16,
@@ -296,7 +299,7 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
 }
 // Positive input steers visually RIGHT in a chase camera looking along +Z.
 // Both clients and server use this fixed-step simulation; scores are never accepted.
-export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivingWorld = null) {
+export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivingWorld = null, localSteeringPolish = false) {
   if (r.finished || r.retired || r.disconnected) return;
   if (!Number.isFinite(dt) || dt <= 0) return;
   dt = Math.min(dt, STEP * 3);
@@ -347,7 +350,9 @@ export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivin
   const cruising = clamp((Math.abs(r.speed) - 8) / 24, 0, 1);
   const rackResponse = r.ai
     ? (!steer ? 18 : correcting ? 14 : 8)
-    : (!steer ? 24 : correcting ? 20 : 12 - cruising * 4);
+    : localSteeringPolish
+      ? (!steer ? 29 : correcting ? 27 : 17 - cruising * 6)
+      : (!steer ? 24 : correcting ? 20 : 12 - cruising * 4);
   r.steering =
     previousSteering +
     (steer - previousSteering) * (1 - Math.exp(-dt * rackResponse));
@@ -381,11 +386,12 @@ export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivin
     (1 + Math.max(0, r.speed - (r.ai || drift ? 22 : 18)) * (r.ai || drift ? .028 : .042));
   // Resist winding up the full ground steering rate in the air; otherwise
   // grip returns before the stored yaw can settle and snaps on first contact.
-  const turnTarget = turn * (r.airborne ? .40 : 1);
+  const steadyTurn=localSteeringPolish&&!r.ai&&!drift?1-.12*cruising:1;
+  const turnTarget = turn * (r.airborne ? .40 : 1) * steadyTurn;
   r.yawRate =
     (r.yawRate || 0) +
     (turnTarget - (r.yawRate || 0)) * (1 - Math.exp(-dt * (r.airborne ? 15 : drift ? 7 : !steer ? (r.ai ? 18 : 23) : 12)));
-  r.collisionSpin = (r.collisionSpin || 0) * Math.exp(-dt * 5);
+  r.collisionSpin = (r.collisionSpin || 0) * Math.exp(-dt * (localSteeringPolish?9:5));
   r.yaw += (r.yawRate * grip + r.collisionSpin) * dt;
   // Gentle edge assistance preserves screen-relative steering and never teleports.
   // Only turn toward the route when moving forward into its outside edge.
@@ -404,8 +410,8 @@ export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivin
   r.z += Math.cos(r.velocityYaw) * r.speed * dt;
   const near = drivingWorld ? null : nearestPoint(track, r.x, r.z, r.index);
   r.collision = Math.max(0, r.collision - dt);
-  if(drivingWorld)drivingWorld.move(r,previousX,previousZ,dt);
-  else resolveWallContact(r, near, near.width ?? track.width, dt);
+  if(drivingWorld)drivingWorld.move(r,previousX,previousZ,dt,localSteeringPolish);
+  else resolveWallContact(r, near, near.width ?? track.width, dt, true, localSteeringPolish);
   if (r.retired) return;
   if(drivingWorld&&(r.waterRecovery||0)>0){
     resetJump(r,track);resetSuspension(r);r.lap=0;r.gates=0;r.progress=0;return;
@@ -445,6 +451,7 @@ export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivin
     : Math.max(-1, r.lap - 1) + near.index / count;
 }
 export function stepRace(racers, track, dt, time, difficulty = 'street', options) {
+  const localSteeringPolish=options?.localSteeringPolish===true;
   const previousPositions = racers.map(r => ({x:r.x,z:r.z}));
   // Decide from one shared frame before any racer advances.
   const inputs = racers.map(r => r.ai ? aiInput(r, track, time, difficulty, racers, options) : r.input);
@@ -457,7 +464,9 @@ export function stepRace(racers, track, dt, time, difficulty = 'street', options
       track,
       dt,
       time,
-      difficulty
+      difficulty,
+      null,
+      localSteeringPolish
     );
   }
   stepRaceItems(racers, track, dt, time, previousPositions);
@@ -467,11 +476,11 @@ export function stepRace(racers, track, dt, time, difficulty = 'street', options
   for (let pass = 0; pass < 2; pass++) {
     for (let i = 0; i < racers.length; i++)
       for (let j = i + 1; j < racers.length; j++)
-        resolveKartContact(racers[i], racers[j]);
+        resolveKartContact(racers[i], racers[j], localSteeringPolish);
     for (const r of racers)
       if (!r.retired && !r.finished && !r.disconnected) {
         const near = nearestPoint(track, r.x, r.z, r.index);
-        resolveWallContact(r, near, near.width ?? track.width, dt, false);
+        resolveWallContact(r, near, near.width ?? track.width, dt, false, localSteeringPolish);
       }
   }
 }

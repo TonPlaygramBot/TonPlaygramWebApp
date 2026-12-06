@@ -182,7 +182,7 @@ export function createRacer(
   ai?: boolean,
   startPose?: {x:number;z:number;yaw:number;index:number} | null
 ): Racer;
-type RacePolicy = Readonly<{localBattleRivals?:boolean;localTrackRivals?:boolean}>;
+type RacePolicy = Readonly<{localBattleRivals?:boolean;localTrackRivals?:boolean;localSteeringPolish?:boolean}>;
 export function aiInput(r: Racer, t: Track, time: number, d?: string, racers?: Racer[], options?:RacePolicy): Input;
 export function stepRacer(
   r: Racer,
@@ -191,7 +191,8 @@ export function stepRacer(
   dt: number,
   time: number,
   d?: string,
-  drivingWorld?:import('./freeRoamCore.mjs').DrivingWorld
+  drivingWorld?:import('./freeRoamCore.mjs').DrivingWorld | null,
+  localSteeringPolish?:boolean
 ): void;
 export function stepRace(
   r: Racer[],

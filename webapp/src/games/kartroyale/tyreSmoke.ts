@@ -1,5 +1,6 @@
 import * as T from 'three';
 import type { Racer } from './simulation.mjs';
+import {racingRearWheelContacts} from './raceWetContact.mjs';
 import {landingPuffCount,landingPuffPose} from './landingTyreVfx.mjs';
 const COUNT = 192;
 type SmokeKind = 0 | 1 | 2; // contact haze, hot exhaust, damaged engine
@@ -34,6 +35,8 @@ export class TyreSmoke {
   private airborne = new Set<string>();
   private landing = new Uint8Array(COUNT);
   private credits = new Map<string, number>();
+  private wetCredits = new Map<string,[number,number]>();
+  private wetTyres = new Map<string,number>();
   private geometry = new T.BufferGeometry();
   private material = new T.ShaderMaterial({
     transparent: true,
@@ -47,6 +50,10 @@ export class TyreSmoke {
     fragmentShader: `varying float a; varying float e; varying float noiseSeed;
       void main(){if(a<=0.)discard; vec2 p=gl_PointCoord*2.-1.;
       float t=noiseSeed*6.283;vec2 q=vec2(cos(t)*p.x-sin(t)*p.y,sin(t)*p.x+cos(t)*p.y);
+      if(e>2.5){
+       float edge=1.-smoothstep(.05,1.,length(q*vec2(.66,1.5)));
+       gl_FragColor=vec4(vec3(.84,.84,.81),a*edge*edge);return;
+      }
       float wisps=.83+.11*sin(q.x*14.+q.y*8.+t)+.06*sin(q.y*17.-q.x*12.+t*2.);
       float edge=1.-smoothstep(.08,1.,length(q*vec2(1.,1.12))+.14*(1.-wisps));
       vec3 color=e>1.5?vec3(.25,.27,.28):e>.5?vec3(.51,.59,.63):vec3(.72,.73,.73);
@@ -71,12 +78,15 @@ export class TyreSmoke {
     this.mesh = new T.Points(this.geometry, this.material);
     this.mesh.frustumCulled = false;
   }
-  update(dt: number, racers: Racer[]) {
+  update(dt: number, racers: Racer[], wetSurface?:(x:number,z:number)=>number) {
     if (!(dt > 0)) return;
     dt = Math.min(dt, 0.1);
     const present = new Set(racers.map((r) => r.id));
     for (const id of this.credits.keys())
       if (!present.has(id)) this.credits.delete(id);
+    for(const id of this.wetCredits.keys())if(!wetSurface||!present.has(id)){
+      this.wetCredits.delete(id);this.wetTyres.delete(id);
+    }
     for (const id of this.airborne)
       if (!present.has(id)) this.airborne.delete(id);
     for (const r of racers) {
@@ -90,7 +100,38 @@ export class TyreSmoke {
         this.velocity[k]=vx; this.velocity[k+1]=vy; this.velocity[k+2]=vz;
         this.kind[i]=0; this.landing[i]=1; this.age[i]=0;
       }
-      const cue=kartSmokeCue(r,this.reducedMotion);
+      let wet=0;
+      const wheels=wetSurface&&racingRearWheelContacts(r);
+      if(wetSurface&&wheels){
+        let amounts=this.wetCredits.get(r.id);
+        if(!amounts){amounts=[0,0];this.wetCredits.set(r.id,amounts);}
+        const old=this.wetTyres.get(r.id)||0,sin=Math.sin(r.yaw),cos=Math.cos(r.yaw);
+        const speed=Math.abs(r.speed),travel=r.speed>=0?1:-1;
+        for(let j=0;j<wheels.length;j++){
+          const {x,z,side}=wheels[j],depth=wetSurface(x,z);
+          if(!(depth>.39)){amounts[j]=0;continue;}
+          const bit=1<<j;
+          wet|=bit;
+          const entersDeep=(old&bit)===0&&depth>.61;
+          const credit=amounts[j]+dt*(5+Math.min(20,speed*.49))*depth*(this.reducedMotion?.32:1);
+          const shots=Math.min(this.reducedMotion?1:3,Math.floor(credit));
+          amounts[j]=credit-Math.floor(credit);
+          for(let q=0;q<Math.max(shots,entersDeep&&!this.reducedMotion?2:0);q++){
+            const i=this.cursor++%COUNT,k=i*3,seed=this.seeds[i];
+            this.kind[i]=3;this.landing[i]=0;this.age[i]=0;
+            this.positions[k]=x;this.positions[k+1]=finite(r.groundY)+.09;this.positions[k+2]=z;
+            const outside=side*(.55+speed*.04+seed*.7),behind=travel*(.45+speed*.08);
+            this.velocity[k]=cos*outside-sin*behind;
+            this.velocity[k+1]=.85+speed*.024+seed*.6;
+            this.velocity[k+2]=-sin*outside-cos*behind;
+          }
+        }
+        this.wetTyres.set(r.id,wet);
+      }else if(this.wetCredits.has(r.id)){
+        this.wetCredits.delete(r.id);this.wetTyres.delete(r.id);
+      }
+      const normalCue=kartSmokeCue(r,this.reducedMotion);
+      const cue=wet&&normalCue?.kind===0?null:normalCue;
       let credit=cue?(this.credits.get(r.id)||0)+dt*cue.rate:0;
       while(cue&&credit>=1){
         credit--;
@@ -117,9 +158,11 @@ export class TyreSmoke {
       this.age[i] += dt;
       const age = this.age[i],
         k = i * 3;
-      const isLanding=this.landing[i]===1, damage=this.kind[i]===2, life=isLanding?.48:damage?1.42:.92+this.seeds[i]*.30;
-      this.alpha[i]=age<life?Math.min(1,age*(isLanding?24:12))*(1-age/life)*(isLanding?.60:damage?.49:.36):0;
-      this.size[i]=(isLanding?.18:damage?.20:.15)+Math.min(age,life)*(isLanding?1.1:damage?.64:.77);
+      const isLanding=this.landing[i]===1, damage=this.kind[i]===2, spray=this.kind[i]===3;
+      const life=spray?.28+this.seeds[i]*.12:isLanding?.48:damage?1.42:.92+this.seeds[i]*.30;
+      this.alpha[i]=age<life?Math.min(1,age*(spray?40:isLanding?24:12))*(1-age/life)*(spray?.64:isLanding?.60:damage?.49:.36):0;
+      this.size[i]=(spray?.06:isLanding?.18:damage?.20:.15)+Math.min(age,life)*(spray?.39:isLanding?1.1:damage?.64:.77);
+      if(spray&&age<life)this.velocity[k+1]-=6.3*dt;
       if (this.alpha[i] > 0)
         for (let j = 0; j < 3; j++)
           this.positions[k + j] += this.velocity[k + j] * dt;
@@ -131,7 +174,7 @@ export class TyreSmoke {
     this.age.fill(10);
     this.alpha.fill(0);
     this.geometry.attributes.opacity.needsUpdate = true;
-    this.credits.clear();
+    this.credits.clear();this.wetCredits.clear();this.wetTyres.clear();
     this.airborne.clear();
   }
   dispose() {

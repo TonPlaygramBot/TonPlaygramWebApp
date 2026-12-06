@@ -19,7 +19,7 @@ export function aiRecoveryPose(r,near,track,racers){
 }
 /** Evaluate both passing lanes before committing. Every rival sees the same
  * pre-step field; no player-distance speed boost or teleporting catch-up. */
-export function planRacecraft(r,near,racers,time,defensiveSide=0){
+export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=true){
  const room=kartPassingRoom(near.width,r.bodyWidth),s=Math.sin(near.yaw),c=Math.cos(near.yaw);
  const traffic=racers.filter(o=>o!==r&&!o.finished&&!o.retired&&!o.disconnected).map(o=>{
   const dx=o.x-r.x,dz=o.z-r.z;
@@ -64,7 +64,7 @@ export function planRacecraft(r,near,racers,time,defensiveSide=0){
   const candidates=[clamp(leader.lane-clearance,-room,room),clamp(leader.lane+clearance,-room,room),-room,room,0];
   const choices=[...new Set(candidates)].map(candidate=>({lane:candidate,cost:laneCost(candidate)}))
    .sort((a,b)=>a.cost-b.cost);
-  if(commit<=time&&choices[0].cost<18){lane=choices[0].lane;commit=time+1.35;}
+  if(allowNewPass&&commit<=time&&choices[0].cost<18){lane=choices[0].lane;commit=time+1.35;}
  }
  // A rival may establish an inside line ahead of a bend when the
  // trailing kart is still back. Never move across an overlapping/closing

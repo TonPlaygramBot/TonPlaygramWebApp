@@ -26,9 +26,9 @@ export class RaceEffects {
     // Emit from the bumper's contact point, not underneath the driver's seat.
     this.impacts.set(racer.id,{x:racer.x+nx*radius,y:(racer.groundY||0)+(racer.jumpHeight||0),z:racer.z+nz*radius,nx,nz,strength:racer.impact,age:0,material:racer.impactMaterial||'kart'});
   }
-  update(dt:number,racers:Racer[],_visuals:Map<string,T.Group>,_me:string,_driver:boolean){
+  update(dt:number,racers:Racer[],_visuals:Map<string,T.Group>,_me:string,_driver:boolean,wetSurface?:(x:number,z:number)=>number){
     if(dt<=0)return;
-    this.clock+=dt;this.smoke.update(dt,racers);
+    this.clock+=dt;this.smoke.update(dt,racers,wetSurface);
     let n=0;
     const put=(x:number,y:number,z:number,size:number,color:T.Color)=>{
       if(n>=MAX)return;

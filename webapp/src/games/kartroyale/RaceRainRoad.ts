@@ -1,3 +1,4 @@
+import {RACING_PUDDLE_HASH,RACING_PUDDLE_MASK,racingPuddleWater} from './raceWetContact.mjs';
 import type { MeshStandardMaterial } from 'three';
 
 /** Wet film and shallow puddles on the actual racing road, not floating
@@ -6,17 +7,13 @@ import type { MeshStandardMaterial } from 'three';
 export function attachRaceRainRoad(material:MeshStandardMaterial) {
  const clock={value:0};
  const phase={
-  tint:'#abb8bf',
-  fog:'#9facb4'
+  tint:'#afb3b2',
+  fog:'#a5abaa'
  };
  const common=`
 varying vec2 rrWetRoadPoint;
 uniform float rrWetRoadTime;
-float rrWetHash(vec2 p) {
- p=fract(p*vec2(.1031,.11369));
- p+=dot(p,p.yx+19.19);
- return fract((p.x+p.y)*p.x);
-}
+${RACING_PUDDLE_HASH}
 `;
  material.onBeforeCompile=shader=>{
   shader.uniforms.rrWetRoadTime=clock;
@@ -25,22 +22,11 @@ float rrWetHash(vec2 p) {
    '#include <begin_vertex>\nrrWetRoadPoint=position.xz;');
   shader.fragmentShader=common+shader.fragmentShader.replace('#include <color_fragment>',`
 #include <color_fragment>
-vec2 rrCellSpace=rrWetRoadPoint/4.0;
-vec2 rrCell=floor(rrCellSpace);
-vec2 rrPatch=fract(rrCellSpace)-.5;
-float rrSeed=rrWetHash(rrCell);
-vec2 rrCenter=vec2(rrWetHash(rrCell+6.7),rrWetHash(rrCell-3.9))*.22-.11;
-vec2 rrOffset=rrPatch-rrCenter;
-vec2 rrTurn=vec2(cos(rrSeed*6.283),sin(rrSeed*6.283));
-vec2 rrShape=vec2(dot(rrOffset,rrTurn),dot(rrOffset,vec2(-rrTurn.y,rrTurn.x)));
-rrShape*=vec2(1.0,1.56+rrSeed*.74);
-float rrRadius=length(rrShape);
-float rrEdge=.155 + rrSeed*.077
-  + .019*sin(rrShape.x*30.0+rrSeed*11.2)*sin(rrShape.y*24.0)
-  + .013*sin(rrShape.y*37.0+rrSeed*4.0);
-float rrWater=(1.0-smoothstep(rrEdge-.023,rrEdge+.025,rrRadius))
- * step(.35,rrSeed);
-diffuseColor.rgb *= mix(vec3(.73,.76,.78),vec3(.49,.55,.58),rrWater);
+${RACING_PUDDLE_MASK}
+// Keep diffuse asphalt near-neutral; actual sky and lamp light supplies colour.
+float rrAsphaltLuma=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+diffuseColor.rgb=mix(diffuseColor.rgb,vec3(rrAsphaltLuma),mix(.55,.87,rrWater))
+ * mix(.76,.55,rrWater);
 `).replace('#include <roughnessmap_fragment>',`
 #include <roughnessmap_fragment>
 roughnessFactor=mix(max(.19,roughnessFactor*.60),.125+rrSeed*.055,rrWater);
@@ -57,10 +43,10 @@ vec3 rrWaterNormal=normalize(mat3(viewMatrix)*vec3(rrTilt.x,1.,rrTilt.y));
 normal=normalize(mix(normal,rrWaterNormal,rrWater*.88));
 `);
  };
- material.customProgramCacheKey=()=> 'racing-asphalt-rain-v1';
+ material.customProgramCacheKey=()=> 'racing-asphalt-rain-v2';
  material.needsUpdate=true;
  return {
-  phase,
+  phase, sampleWater:racingPuddleWater,
   update(seconds:number,animate:boolean) {
    clock.value=animate&&Number.isFinite(seconds)?seconds:0;
   }
