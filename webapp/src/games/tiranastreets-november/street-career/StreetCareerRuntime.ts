@@ -72,6 +72,7 @@ export type StreetView = {
   insertion?: RoyaleInsertionSample;
   royaleGlide?: {altitude:number};
   royale?: {remaining:number;result:string|null;winnerId:string|null;playerEliminated:boolean;elapsed:number};
+  royaleZone?: {x:number;z:number;radius:number};
   royaleReplay?: {impact:boolean};
   royaleGrenades?: {remaining:number;enabled:boolean};
   arcadeCue?: { kind: string; id: number };
@@ -730,6 +731,7 @@ export class StreetCareerRuntime {
       royaleGlide:this.royalePreview&&this.simulation.access.parachute.royale&&this.simulation.access.parachute.open
         ?{altitude:Math.max(0,Math.round(this.simulation.body.y-this.simulation.world.surface(this.simulation.player.x,this.simulation.player.z,this.simulation.body.y)))}:undefined,
       royale:this.royaleMatch?.snapshot(),
+      royaleZone:this.royaleMatch?.zone(),
       royaleReplay:this.renderer.royaleReplay?{impact:this.renderer.royaleReplay.impact}:undefined,
       royaleGrenades:this.royaleMatch?{remaining:this.royaleGrenades.remaining,
         enabled:!this.paused&&!this.royaleMatch.snapshot().result&&this.royaleGrenades.canUse(this.simulation)}:undefined,

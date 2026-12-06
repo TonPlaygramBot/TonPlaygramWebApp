@@ -74,3 +74,15 @@
 
 .tsc-royale-flight .tsc-royale-flight-buttons { display:grid; gap:4px; }
 .tsc-royale-flight .tsc-royale-flight-buttons button:nth-child(2) { background:#253b44; color:#f2f7e9; }
+
+.tsc-royale-minimap {
+ position:absolute; z-index:3; pointer-events:none; user-select:none;
+ top:calc(94px + env(safe-area-inset-top,0px));
+ right:calc(9px + env(safe-area-inset-right,0px));
+ width:clamp(66px,25vw,124px); overflow:hidden;
+ border:1px solid #b3f4cd87; border-radius:9px; background:#13272ce8;
+ color:#e0ffed; text-align:center;
+}
+.tsc-royale-minimap svg { display:block; width:100%; height:auto; overflow:hidden; }
+.tsc-royale-minimap span {display:block; padding:2px; font-size:clamp(7px,2vw,9px); font-weight:700; letter-spacing:.015em;}
+.tsc-royale-minimap.is-outside {border-color:#ffbc72;color:#ffcd98;}
