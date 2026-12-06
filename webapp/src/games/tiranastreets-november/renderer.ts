@@ -47,7 +47,7 @@ export class CityRenderer extends BaseCityRenderer {
     this.scene.add(this.nativeLandmarks.group);
     this.scene.userData.tiranaLandmarks={issues,...replacement};
     this.airMobility=new AirMobilityVisuals(this.scene);
-    this.weaponStore=new WeaponStoreInterior();
+    this.weaponStore=new WeaponStoreInterior(cartoonCity);
     this.scene.add(this.buses.group,this.cityStores.group);
     const recreation = aliDemiSurfaces(WORLD.origin);
     this.cityDetails=attachEnhancements(this.scene,undefined,{stableParkSurfaces:true, supplementalTrees:SOLO_STREET_TREE_INFILL, photoFacades:!cartoonCity, cartoonCity,cullFarTrees:true,bridgeCloseTreeDetail:!cartoonCity,compactTreeTransfer:!cartoonCity,sourceDistantBroadleaf:!cartoonCity,

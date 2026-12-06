@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {proceduralMarket} from '../tirana-regional-detail/cartoonDetailGeometry';
 import {EAST} from './data.mjs';
 import {NEIGHBOURHOOD} from '../tirana-neighbourhood/data.mjs';
 import {MappedBuildingCells} from '../tirana-neighbourhood/MappedBuildingCells';
@@ -10,8 +11,8 @@ export class EasternDistricts {
  readonly group=new T.Group();private walls=new T.MeshStandardMaterial({vertexColors:true,roughness:.85});private glass=new T.MeshStandardMaterial({color:0x3e6470,roughness:.3});
  private buildings:MappedBuildingCells;private signs:StreetLifeLayer;private stalls:Record<string,T.InstancedMesh>={};private material=new T.MeshStandardMaterial({vertexColors:true,roughness:.7});private last=-Infinity;
  private shops=[...NEIGHBOURHOOD.storefronts,...EAST.storefronts].filter((s:any)=>['supermarket','greengrocer','convenience','marketplace'].includes(s.shop||s.kind));
- constructor(){this.group.name='Tirana:eastern-neighbourhoods-and-fresh-markets';this.buildings=new MappedBuildingCells(EAST.buildings,this.walls,this.glass,false);this.signs=new StreetLifeLayer({storefronts:EAST.storefronts,stops:[],fuel:[],advertising:[]} as any,{},true);this.group.add(this.buildings.group,this.signs.group);
-  for(const kind of ['produce','supermarket']){const m=new T.InstancedMesh(modelGeometry(kind),this.material,48);m.count=0;m.frustumCulled=false;m.receiveShadow=true;this.stalls[kind]=m;this.group.add(m);}
+ constructor(cartoon=false){this.group.name='Tirana:eastern-neighbourhoods-and-fresh-markets';if(cartoon){this.glass.color.setHex(0x467caa);this.glass.roughness=.70;}this.buildings=new MappedBuildingCells(EAST.buildings,this.walls,this.glass,false,!cartoon,!cartoon,cartoon);this.signs=new StreetLifeLayer({storefronts:EAST.storefronts,stops:[],fuel:[],advertising:[]} as any,{cartoonCity:cartoon},true);this.group.add(this.buildings.group,this.signs.group);
+  for(const kind of ['produce','supermarket']){const m=new T.InstancedMesh(cartoon?proceduralMarket(kind==='produce'):modelGeometry(kind),this.material,48);m.count=0;m.frustumCulled=false;m.receiveShadow=true;this.stalls[kind]=m;this.group.add(m);}
  }
  update(seconds:number,viewer?:{x:number;z:number},battery=false){if(!viewer)return;this.buildings.update(viewer,battery);this.signs.update(seconds,viewer,battery);if(seconds>=this.last&&seconds-this.last<.25)return;this.last=seconds;
   for(const m of Object.values(this.stalls))m.count=0;const dummy=new T.Object3D();

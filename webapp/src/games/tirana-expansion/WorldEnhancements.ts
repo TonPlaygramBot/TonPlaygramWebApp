@@ -56,9 +56,9 @@ export class WorldEnhancements extends ExistingEnhancements {
   readonly monuments=new UrbanMonumentLayer();
   readonly junctionDetails:UrbanJunctionDetails;
   readonly dimensionalSigns:DimensionalSigns;
-  readonly regionalArchitecture=new RegionalArchitecture();
+  readonly regionalArchitecture:RegionalArchitecture;
   readonly housing=new HousingDetails();
-  readonly eastern=new EasternDistricts();
+  readonly eastern:EasternDistricts;
   readonly tradeDetails:StreetLifeLayer;
   readonly fuelBrands:StreetLifeLayer;
   readonly panorama = new RegionalPanorama();
@@ -88,6 +88,8 @@ export class WorldEnhancements extends ExistingEnhancements {
   readonly tabakeve: TabakeveQuarterLayer;
   constructor(options: EnhancementOptions = {}, groundWorld: typeof WORLD = WORLD) {
     super(false);
+    this.regionalArchitecture=new RegionalArchitecture(undefined,undefined,!!options.cartoonCity);
+    this.eastern=new EasternDistricts(!!options.cartoonCity);
     this.tabakeve=new TabakeveQuarterLayer(options);
     this.cullFarTrees=!!options.cullFarTrees;
     this.buildingBrands=new BuildingBrandLayer(options);
