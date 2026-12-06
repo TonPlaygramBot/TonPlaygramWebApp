@@ -13,3 +13,10 @@ export const KARTS = [
   { id: 'aegis', name: 'Aegis XR', detail: 'Electric endurance · Fast launch', speed: 1.04, handling: 1.08, brake: 1.18, shield: 0, ammunition: 0 },
   ...FUTURE_KART_CONCEPTS
 ];
+
+// Adding player choices must not change seeded AI identities or stat defaults.
+const stockKartRoster=KARTS.slice(0,8);
+export function defaultKartForSlot(slot=0){
+  const index=Number.isFinite(slot)?Math.max(0,Math.floor(slot)):0;
+  return stockKartRoster[index % stockKartRoster.length];
+}

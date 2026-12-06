@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import * as T from '../webapp/node_modules/three/build/three.module.js';
 import {FUTURE_KART_CONCEPTS} from '../webapp/src/games/kartroyale/futureKartConcepts.mjs';
-import {KARTS} from '../webapp/src/games/kartroyale/vehicleCatalog.mjs';
+import {KARTS,defaultKartForSlot} from '../webapp/src/games/kartroyale/vehicleCatalog.mjs';
 import {buildFutureKart} from '../webapp/src/games/kartroyale/futureKartModel.mjs';
 import {KART_LENGTH,KART_WIDTH} from '../webapp/src/games/kartroyale/racingDimensions.mjs';
 
@@ -11,6 +11,7 @@ const added=['razor-01','ion-02','trail-03','aero-04','drift-05','forge-06'];
 test('six chosen concepts join the original eight without weapons or unlocks',()=>{
  assert.deepEqual(KARTS.map(k=>k.id),[...originals,...added]);
  assert.ok(FUTURE_KART_CONCEPTS.every(k=>!k.shield&&!k.ammunition&&k.speed<=1.10&&k.handling<=1.23));
+  for(let slot=0;slot<24;slot++)assert.equal(defaultKartForSlot(slot).id,originals[slot%8]);
 });
 function rig(model){
  const entries={};

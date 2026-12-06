@@ -35,6 +35,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { isMilitaryVehicle } from './militaryVehicleCatalog.mjs';
 import { KART_ASSETS, cockpitStyle, COCKPIT_URL } from './vehicleAssetConfig.mjs';
 import { loadRacingKartScene } from './loadRacingKartAsset';
+import { defaultKartForSlot } from './vehicleCatalog.mjs';
 import { prepareVehicleAsset } from './vehicleAssetAdapter';
 import { applyRacingKartFinish } from './kartSurfaceFinish.mjs';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -436,9 +437,9 @@ export class KartRenderer {
       textures.loadAsync('/assets/kart-royale/asphalt-diff.jpg'),
       textures.loadAsync('/assets/kart-royale/asphalt-nor_gl.jpg'),
       textures.loadAsync('/assets/kart-royale/asphalt-rough.jpg'),
-      ...KARTS.slice(1).map((k) => loadRacingKartScene(loader,k.id)),
+      ...KARTS.slice(1).map((k) => loadRacingKartScene(loader,k.id,false,true)),
       ...KARTS.filter((k) => k.id !== 'apex').map((k) =>
-        loadRacingKartScene(loader,k.id,true)
+        loadRacingKartScene(loader,k.id,true,true)
       ),
       ...cockpitStyles.map(style => loader.loadAsync(COCKPIT_URL + style + '.glb')),
       loader.loadAsync(TURI_MODEL_URL),
@@ -1065,7 +1066,7 @@ export class KartRenderer {
         r.slot,
         r.id !== this.me,
         r.kartId ||
-          (r.id === this.me ? this.kartId : KARTS[r.slot % KARTS.length].id)
+          (r.id === this.me ? this.kartId : defaultKartForSlot(r.slot).id)
       );
       v.traverse((o) => {
         if (o instanceof T.Mesh && (o.material as T.Material).name === 'paint')

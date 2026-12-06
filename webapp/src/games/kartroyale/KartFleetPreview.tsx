@@ -6,21 +6,10 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { prepareVehicleAsset } from './vehicleAssetAdapter';
 import { applyRacingKartFinish } from './kartSurfaceFinish.mjs';
-import { KART_ASSETS } from './vehicleAssetConfig.mjs';
+import { KARTS } from './vehicleCatalog.mjs';
 import { loadRacingKartScene } from './loadRacingKartAsset';
 import { TyreSmoke } from './tyreSmoke';
 import type { Racer } from './simulation.mjs';
-const names = [
-  'Apex Sprint',
-  'Eagle Shifter',
-  'Illyrian Drift',
-  'Besa Endurance',
-  'Dajti Cross',
-  'Photon GT',
-  'Vortex R',
-  'Aegis XR'
-];
-const ids = Object.keys(KART_ASSETS);
 const modes = ['Inspect', 'Drive', 'Reverse', 'Drift', 'Crash', 'Rollover'];
 declare global {
   interface Window {
@@ -256,9 +245,9 @@ function Fleet() {
             fontSize: 16
           }}
         >
-          {ids.map((key, i) => (
-            <option key={key} value={key}>
-              {names[i]}
+          {KARTS.map(kart => (
+            <option key={kart.id} value={kart.id}>
+              {kart.name}
             </option>
           ))}
         </select>
