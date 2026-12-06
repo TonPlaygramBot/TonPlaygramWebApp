@@ -1,6 +1,7 @@
 import {LANA_SKI_Y,type LanaCraft} from './lanaJetSki.mjs';
 import {pocketWeapon,isPocketWeapon} from '../PocketWeapons';
 import { weaponPose, weaponAnchors, weaponHandFrame } from './weaponPose.mjs';
+import { cosmeticSocket, seatCosmeticProp, supportHandRelease } from './heldItemPresentation.mjs';
 import * as T from 'three';
 import {royaleParachuteGrip} from '../battle-royale/royaleParachutePose.mjs';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -18,7 +19,7 @@ import {
 import { direction3 } from './spatialCore.mjs';
 import { carPoint, vehicleAnchors, steeringWheelContacts, steeringWheelAngle, STEERING_WHEEL_AXIS } from './vehicleCore.mjs';
 import {driverUp,driverDirection} from '../shared/driverView.mjs';
-import {solveHumanoidGrip,poseHumanoidFist,calibrateHumanoidFist,turiFistWeight,mapTuriHandAnatomy} from './humanoidHands.mjs';
+import {solveHumanoidGrip,humanoidPalmPoint,poseHumanoidFist,calibrateHumanoidFist,turiFistWeight,mapTuriHandAnatomy} from './humanoidHands.mjs';
 import {canonicalHumanoidBone, humanoidBones, headBoneIndices, solveHumanoidLimb, HumanoidLegPose} from './humanoidRig.mjs';
 import {groundMotion,groundCadence,stridePhase,turiGroundCadence,type GroundMotion} from './groundMotion.mjs';
 import {TuriLookImpact,usesTuriLookImpact} from './turiLookImpact.mjs';
@@ -114,6 +115,8 @@ export class FirstPersonBody {
   private actor?: Actor;
   private bones = new Map<string, T.Bone>();
   private rests = new Map<T.Bone, T.Quaternion>();
+  private readonly contactPalm = new T.Vector3();
+  private readonly contactScratch = new T.Vector3();
   private legPose?: HumanoidLegPose;
   private turiLookImpact?: TuriLookImpact;
   private hasLocomotion = false;
@@ -516,6 +519,11 @@ export class FirstPersonBody {
       armed = !!p.weapon && p.weapon !== 'punch';
     let left = local(-0.22, -0.28, 0.31),
       r = local(0.22, -0.28, 0.31);
+    const config = WEAPON_BY_ID.get(p.weapon);
+    const pocketThrow = isPocketWeapon(p.weapon) && config?.category === 'throwable';
+    const meleeProp = armed && config?.category === 'melee';
+    const fitHands = armed && !!config && config.category !== 'drone' && config.category !== 'explosive' && config.category !== 'equipment';
+    const releaseSupport = reload ? supportHandRelease(phase) : 0;
     if (armed) {
       const offset = b.aim ? 0 : 0.15,
         low =
@@ -572,14 +580,13 @@ export class FirstPersonBody {
       r.set(contact.right.x,contact.right.y,contact.right.z);
     } else root.up.set(0,1,0);
     const weaponRotation = new T.Quaternion().setFromEuler(new T.Euler(
-      -pose.pitch + (reload ? swing * .6 : 0), b.yaw + Math.PI,
-      reload ? swing * .25 : 0, 'YXZ'));
+      -pose.pitch + (reload ? swing * .6 : 0) + (meleeProp ? (a?.kind === 'punch' ? -.75 * swing : .2) : 0),
+      b.yaw + Math.PI, reload ? swing * .25 : 0, 'YXZ'));
     const weaponOrigin = new T.Vector3(pose.origin.x, pose.origin.y - (reload ? swing * .18 : 0), pose.origin.z)
       .addScaledVector(v.set(forward.x,forward.y,forward.z),-b.recoil);
     if (armed && !car) {
-      const socket = (point: {x:number;y:number;z:number}) => new T.Vector3(point.x, point.y, point.z).applyQuaternion(weaponRotation).add(weaponOrigin);
-      r = socket(pose.anchors.rightGrip);
-      if (!reload) left = socket(pose.anchors.leftSupport);
+      cosmeticSocket(pose.anchors.rightGrip, weaponRotation, weaponOrigin, r);
+      if (!reload) cosmeticSocket(pose.anchors.leftSupport, weaponRotation, weaponOrigin, left);
     }
     // With hands free, the supplied idle/walk/run clips already have a natural
     // arm swing. Do not force their wrists into a fixed camera-space stance,
@@ -602,9 +609,17 @@ export class FirstPersonBody {
       set(side + 'forearm', 0);
       set(side + 'hand', 0);
     }
-    if (WEAPON_BY_ID.get(p.weapon)?.category === 'melee' && p.weapon !== 'punch') {
+    const solveProp = fitHands && !car && !craft && !glide && !p.aircraftId;
+    const rightAnchor = pocketThrow ? {x:0,y:0,z:0} : pose.anchors.rightGrip;
+    if(solveProp && meleeProp) {
       left = local(-.26,-.55,.06);
       if(a?.kind==='punch')r=local(.12,-.2,.3+.42*swing);
+      weaponOrigin.copy(r).sub(this.contactScratch.set(rightAnchor.x,rightAnchor.y,rightAnchor.z).applyQuaternion(weaponRotation));
+    }else if(solveProp && pocketThrow){
+      const t=T.MathUtils.clamp(1-(p.nextShot-time)/(config?.interval||1),0,1);
+      r=local(.19,-.3,.28+Math.sin(t*Math.PI)*.3);
+      left=local(-.22,-.43,.29);
+      weaponOrigin.copy(r);
     }
     if(craft){
       // Position the actual rig pelvis on the shared GLB's saddle. Source
@@ -631,14 +646,18 @@ export class FirstPersonBody {
       };
       left=target('left');r=target('right');
     }
-    const configForGrip=WEAPON_BY_ID.get(p.weapon);
+
     const fistAmount=!car&&!armed
       ? this.turiLookImpact
         ? turiFistWeight(b.guard,a?.kind==='punch'?phase:null,p.weapon==='punch')
         : Number(b.guard||a?.kind==='punch'||p.weapon==='punch')
       : 0;
-    if (!authoredArms) for(const side of ['left','right'] as const){
+    if (!authoredArms) for(const side of ['right','left'] as const){
       const target=side==='left'?left:r;
+      if(solveProp && side==='left' && !meleeProp && !pocketThrow){
+        cosmeticSocket(pose.anchors.leftSupport,weaponRotation,weaponOrigin,target);
+        if(releaseSupport>0)target.lerp(local(-.19,-.45,.25),releaseSupport);
+      }
       let solved=false;
       if(car){
         const origin=carPoint(car,{x:0,y:0,z:0}),forwardPoint=carPoint(car,{x:0,y:0,z:-1});
@@ -652,11 +671,16 @@ export class FirstPersonBody {
       }else if(glide){
         solved=solveHumanoidGrip(root,this.bones,side,target,new T.Vector3(0,1,0),
           new T.Vector3(-Math.sin(b.yaw),0,-Math.cos(b.yaw)),.90);
-      }else if(armed&&!(reload&&side==='left')&&!(configForGrip?.category==='melee'&&side==='left')){
+      }else if(solveProp ? side==='right'||(!meleeProp&&!pocketThrow) : armed&&!(reload&&side==='left')&&!(meleeProp&&side==='left')){
         const frame=weaponHandFrame(p.weapon,side);
         const along=new T.Vector3(frame.along.x,frame.along.y,frame.along.z).normalize().applyQuaternion(weaponRotation);
         const normal=new T.Vector3(frame.normal.x,frame.normal.y,frame.normal.z).applyQuaternion(weaponRotation);
-        solved=solveHumanoidGrip(root,this.bones,side,target,along,normal,frame.curl);
+        solved=solveHumanoidGrip(root,this.bones,side,target,along,normal,
+          frame.curl*(solveProp&&side==='left'?1-releaseSupport:1));
+        if(solveProp&&solved&&side==='right'){
+          humanoidPalmPoint(this.bones,side,this.contactPalm);
+          seatCosmeticProp(weaponOrigin,rightAnchor,weaponRotation,this.contactPalm,this.contactScratch);
+        }
       }
       if(!solved){
         armPose(root,this.bones,side,target);
@@ -665,7 +689,7 @@ export class FirstPersonBody {
     }
     // Finger joints for gripping hands are posed in measured anatomical space.
     // Keep the relaxed reload hand open instead of leaving a clenched fist.
-    if(reload&&!car&&!glide)for(const [name,bone] of this.bones)
+    if(reload&&!solveProp&&!car&&!glide)for(const [name,bone] of this.bones)
       if(/^lefthand(index|middle|ring|pinky|thumb)/.test(name))bone.quaternion.copy(this.rests.get(bone)!);
     this.turiLookImpact?.update({
       enabled: !firstPerson && !car && !p.aircraftId && p.health > 0 && !down && !seated &&
@@ -679,7 +703,6 @@ export class FirstPersonBody {
       gesture: a?.kind === 'punch' ? { right: !!a.hand, phase } : undefined,
       dt
     });
-    const config = WEAPON_BY_ID.get(p.weapon);
     if (config) void this.loadWeapon(p.weapon, config.model,true);
     if (
       (this.equipped !== p.weapon && this.models.has(p.weapon)) ||
@@ -694,22 +717,9 @@ export class FirstPersonBody {
     this.weapon.visible =
       armed && !car && this.models.has(p.weapon) && p.health > 0;
     this.weapon.position.copy(weaponOrigin);
-    this.weapon.rotation.set(
-      -pose.pitch + (reload ? swing * 0.6 : 0),
-      b.yaw + Math.PI,
-      reload ? swing * 0.25 : 0,
-      'YXZ'
-    );
+    this.weapon.quaternion.copy(weaponRotation);
     if(isPocketWeapon(p.weapon)){
-      const throwing=config?.category==='throwable';
-      const t=throwing?Math.max(0,Math.min(1,1-(p.nextShot-time)/(config?.interval||1))):1;
-      if(throwing){r=local(.19,-.3,.28+Math.sin(t*Math.PI)*.3);armPose(root,this.bones,'right',r);this.weapon.position.copy(r);}
-      this.weapon.visible=throwing&&!car&&p.health>0;
-    }
-    if (config?.category === 'melee') {
-      this.weapon.rotation.x += a?.kind === 'punch' ? -.75 * swing : .2;
-      const grip = pose.anchors.rightGrip;
-      this.weapon.position.copy(r).sub(new T.Vector3(grip.x,grip.y,grip.z).applyQuaternion(this.weapon.quaternion));
+      this.weapon.visible=pocketThrow&&!car&&p.health>0;
     }
     this.muzzle.position.set(
       pose.anchors.muzzle.x,
