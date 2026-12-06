@@ -53,3 +53,24 @@
 }
 .tsc-royale-loadout button {color:#102623;background:#d8e8bc;font-weight:700;}
 .tsc-royale-loadout button:disabled {opacity:.55;}
+
+.tsc-royale-flight { display:grid; grid-template-columns:minmax(0,1fr) auto; }
+.tsc-drop-planner {
+ grid-column:1/-1; width:min(100%,210px); justify-self:center; display:block;
+ aspect-ratio:100/72; height:auto; pointer-events:auto; touch-action:manipulation;
+ background:#23383f; border:1px solid #a6c4cf60; border-radius:7px; cursor:crosshair;
+}
+.tsc-chute-hands {
+ position:absolute; z-index:6; bottom:calc(34px + env(safe-area-inset-bottom,0px));
+ left:0; right:0; display:flex; justify-content:space-between; padding-inline:18px;
+ pointer-events:none;
+}
+.tsc-chute-hands button {
+ min-width:84px; min-height:64px; touch-action:none; pointer-events:auto;
+ padding:8px; color:#f2f7e9; background:#15232be8; border:1px solid #bdd7b180;
+ border-radius:12px; font:inherit; font-weight:700; user-select:none;
+}
+.tsc-chute-hands button:active { background:#d8e8bc; color:#102623; }
+
+.tsc-royale-flight .tsc-royale-flight-buttons { display:grid; gap:4px; }
+.tsc-royale-flight .tsc-royale-flight-buttons button:nth-child(2) { background:#253b44; color:#f2f7e9; }

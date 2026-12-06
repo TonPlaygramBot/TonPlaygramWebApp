@@ -67,10 +67,12 @@ export class RoyaleParachuteVisuals {
   const steer=Math.max(-1,Math.min(1,glide.steer||0)),brake=Math.max(0,Math.min(1,glide.brake||0));
   const age=Math.max(0,time-this.openedAt);
   const unfold=T.MathUtils.smoothstep(age,0,.64);
-  const drift=Math.sin(time*2.1)*.035;
-  this.wing.position.set(drift,3.35+unfold*1.03,-.36-brake*.17);
-  this.wing.rotation.set(-.1-brake*.12,steer*.045,-steer*.24+Math.sin(time*2.3)*.028);
-  this.wing.scale.set(.28+.72*unfold,.62+.38*unfold,.44+.56*unfold);
+  const settle=Math.sin(age*12)*Math.exp(-age*4);
+  const drift=Math.sin(time*2.1)*.035+steer*.21;
+  const billow=Math.sin(time*4.8)*.007+settle*.032;
+  this.wing.position.set(drift,3.35+unfold*1.03+settle*.16,-.36-brake*.17);
+  this.wing.rotation.set(-.1-brake*.12+settle*.11,steer*.045,-steer*.24+Math.sin(time*2.3)*.028+settle*.046);
+  this.wing.scale.set(.28+.72*unfold,.62+.38*unfold+billow,.44+.56*unfold);
   this.wing.updateMatrix();
   for (let s=0;s<2;s++){
    const side=SIDES[s],sign=s===0?-1:1,grip=royaleParachuteGrip(side,steer,brake);

@@ -1,7 +1,7 @@
 import {applyRoyaleStarter,RoyaleGrenades} from '../battle-royale/royaleStarter.mjs';
 import {RoyaleReplay} from '../battle-royale/royaleReplay.mjs';
 import {RoyaleMatch3D} from '../battle-royale/royaleMatch3D.mjs';
-import {createRoyaleInsertion,sampleRoyaleInsertion,advanceRoyaleInsertion,releaseRoyaleInsertion,type RoyaleInsertion,type RoyaleInsertionSample} from '../battle-royale/royaleInsertion.mjs';
+import {createRoyaleInsertion,sampleRoyaleInsertion,advanceRoyaleInsertion,releaseRoyaleInsertion,selectRoyaleDropTarget,type RoyaleInsertion,type RoyaleInsertionSample} from '../battle-royale/royaleInsertion.mjs';
 import {ROYALE_HUMANS} from '../battle-royale/royaleHumanRoster.mjs';
 import {assignCarriedSlot,carryEligible,canSelectCarriedItem} from '../shared/carriedLoadout.mjs';
 import {reserveCapacity} from '../shared/ammunition.mjs';
@@ -388,6 +388,15 @@ export class StreetCareerRuntime {
     this.renderer.royaleInsertion=shot;
     this.emit();return true;
   }
+  selectRoyaleDropTarget(u:number,v:number){
+    if(!this.royaleInsertion||!selectRoyaleDropTarget(this.royaleInsertion,u,v))return false;
+    this.emit();return true;
+  }
+  clearRoyaleDropTarget(){
+    if(!this.royaleInsertion)return;
+    delete this.royaleInsertion.target;delete this.royaleInsertion.releaseAt;
+    this.emit();
+  }
   jumpRoyaleInsertion(){
     const route=this.royaleInsertion;
     if(!route||!this.ready||this.disposed||document.hidden||this.graphicsError)return false;
@@ -568,6 +577,7 @@ export class StreetCareerRuntime {
     this.simulation.step(dt);
     if(this.royalePreview){
       if(!this.royaleMatch&&this.royaleAnchor&&this.simulation.body.grounded&&!this.simulation.access.parachute.open){
+        this.input.releaseChute();
         this.royaleMatch=new RoyaleMatch3D(this.simulation,{x:p.x,z:p.z},{avatars:ROYALE_HUMANS.map(a=>a.id)});
         this.royaleMatch.onPlayerEliminatedBy=(bot:NPC)=>{
           this.royaleReplay.start(this.state.elapsed,{x:p.x,y:this.simulation.body.y,z:p.z},bot);
@@ -636,7 +646,8 @@ export class StreetCareerRuntime {
     const p = this.state.players.local;
     if (!this.paused && this.ready) {
       this.simulation.setIntent(
-        this.input.readStreet(this.renderer.yaw, this.renderer.pitch, !!p.carId)
+        this.input.readStreet(this.renderer.yaw, this.renderer.pitch, !!p.carId,
+          this.royalePreview&&this.simulation.access.parachute.royale===true&&this.simulation.access.parachute.open)
       );
       const budget = fixedStepBudget(this.accumulator, dt);
       this.accumulator = budget.remainder;
