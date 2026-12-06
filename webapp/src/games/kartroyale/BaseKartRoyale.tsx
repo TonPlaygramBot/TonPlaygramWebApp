@@ -1,3 +1,4 @@
+import { raceWeatherFromSearch, type RaceWeather } from './raceRainProfile.mjs';
 import {LOCAL_RACING_DIFFICULTY} from './localRacingPolicy';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Socket } from 'socket.io-client';
@@ -198,6 +199,13 @@ export default function KartRoyale({
     }),
     [quality, setQuality] = useState<Quality>('auto'),
     [modal, setModal] = useState<'settings' | 'help' | 'pause' | null>(null);
+  const [roadWeather, setRoadWeather] = useState<RaceWeather>(() => {
+    try {
+      if(new URLSearchParams(window.location.search).has('weather'))
+        return raceWeatherFromSearch(window.location.search);
+      return localStorage.getItem('racingRoyal.roadWeather')==='rain'?'rain':'dry';
+    } catch { return 'dry'; }
+  });
   const [room, setRoom] = useState<Room | null>(null),
     [session, setSession] = useState<Session | null>(null),
     [code, setCode] = useState(''),
@@ -338,6 +346,10 @@ export default function KartRoyale({
   useEffect(() => {
     engine.current?.setQuality(quality);
   }, [quality]);
+  useEffect(() => {
+    engine.current?.setRoadWeather(roadWeather);
+    try { localStorage.setItem('racingRoyal.roadWeather',roadWeather); } catch {}
+  }, [roadWeather, loaded]);
   useEffect(() => {
     engine.current?.setCameraMode(cameraMode);
     try {
@@ -1413,6 +1425,13 @@ export default function KartRoyale({
                     <option value="auto">Adaptive</option>
                     <option value="high">High resolution</option>
                     <option value="performance">Performance</option>
+                  </select>
+                </label>
+                <label className="kr-setting">
+                  <span>Weather (solo asphalt)</span>
+                  <select value={roadWeather} onChange={e=>setRoadWeather(e.target.value==='rain'?'rain':'dry')}>
+                    <option value="dry">Dry</option>
+                    <option value="rain">Rain</option>
                   </select>
                 </label>
                 <button

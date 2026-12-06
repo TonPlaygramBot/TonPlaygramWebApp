@@ -74,7 +74,8 @@ export function roadHeight(bumps, x, z) {
     const along = dx * Math.sin(b.yaw) + dz * Math.cos(b.yaw);
     const across = Math.abs(dx * Math.cos(b.yaw) - dz * Math.sin(b.yaw));
     if (Math.abs(along) >= b.length / 2 || across >= b.width / 2) continue;
-    const edge = clamp((b.width / 2 - across) / .35, 0, 1);
+    const shoulder = clamp((b.width / 2 - across) / .48, 0, 1);
+    const edge = shoulder * shoulder * (3 - 2 * shoulder);
     height = Math.max(height, b.height * Math.cos(along / b.length * Math.PI) ** 2 * edge);
   }
   return height;
@@ -90,6 +91,7 @@ export function resetSuspension(r) {
  * simulation clock. Fast humps unload the tyres briefly without random flips. */
 export function stepSuspension(r, track, dt) {
   if (!r.suspension) resetSuspension(r);
+  if (!Number.isFinite(dt) || dt <= 0) return;
   const state = r.suspension, bumps = roadBumps(track);
   const s = Math.sin(r.yaw), c = Math.cos(r.yaw);
   const wheelbase = (r.bodyLength || 2.7) * .67;
@@ -107,7 +109,7 @@ export function stepSuspension(r, track, dt) {
   const bumpRate = Math.abs(average - previous) / dt;
   r.bumpImpact = Math.max((r.bumpImpact || 0) * Math.exp(-dt * 8), clamp(bumpRate * .16, 0, 1));
   const heavy = ['oopi', 'aegis'].includes(r.kartId);
-  const spring = heavy ? 125 : 165, damping = heavy ? 17 : 21;
+  const spring = heavy ? 125 : 165, damping = heavy ? 19 : 23;
   const pitch = clamp(((rl + rr) - (fl + fr)) / (2 * wheelbase) - (r.acceleration || 0) * .0026, -.4, .4);
   const roll = clamp(((fl + rl) - (fr + rr)) / (2 * trackWidth) + (r.yawRate || 0) * r.speed * .0025, -.35, .35);
   const steps = Math.ceil(dt * 120), step = dt / steps;

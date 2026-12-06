@@ -379,9 +379,12 @@ export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivin
   const turn =
     (-r.steering * kart.handling * steeringGain * clamp(r.speed / 10, -1, 1)) /
     (1 + Math.max(0, r.speed - (r.ai || drift ? 22 : 18)) * (r.ai || drift ? .028 : .042));
+  // Resist winding up the full ground steering rate in the air; otherwise
+  // grip returns before the stored yaw can settle and snaps on first contact.
+  const turnTarget = turn * (r.airborne ? .40 : 1);
   r.yawRate =
     (r.yawRate || 0) +
-    (turn - (r.yawRate || 0)) * (1 - Math.exp(-dt * (drift ? 7 : !steer ? (r.ai ? 18 : 23) : 12)));
+    (turnTarget - (r.yawRate || 0)) * (1 - Math.exp(-dt * (r.airborne ? 15 : drift ? 7 : !steer ? (r.ai ? 18 : 23) : 12)));
   r.collisionSpin = (r.collisionSpin || 0) * Math.exp(-dt * 5);
   r.yaw += (r.yawRate * grip + r.collisionSpin) * dt;
   // Gentle edge assistance preserves screen-relative steering and never teleports.

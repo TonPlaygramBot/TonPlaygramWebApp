@@ -24,7 +24,7 @@ import {STEERING_WHEEL_ANGLE} from './driverPose.mjs';
 import { KartDriver } from './KartDriver';
 import { TuriKartDriver } from './TuriKartDriver';
 import { TURI_MODEL_URL } from '../../config/playerCharacter.js';
-import { KartMotion, chassisImpactPose } from './KartMotion';
+import { KartMotion, chassisImpactPose, chassisImpactTravel } from './KartMotion';
 import { isolateKartWheelContacts } from './KartContactAnchors';
 import { RacingCockpit } from './RacingCockpit';
 import { createWebGLRenderer } from '../tiranastreets/createWebGLRenderer';
@@ -54,6 +54,8 @@ import {
 } from './simulation.mjs';
 import type { Input, Racer, Track } from './simulation.mjs';
 import {CLEAR_URBAN_DAY, URBAN_DAY_COLORS, URBAN_ASPHALT, urbanDaylight} from '../tirana-environment/urbanDaylight.mjs';
+import {attachRaceRainRoad} from './RaceRainRoad';
+import {raceWeatherFromSearch,useRainRoad,type RaceWeather} from './raceRainProfile.mjs';
 import { TiranaScenery } from './tiranaScenery';
 import { RaceEffects } from './raceEffects';
 import { createRaceSurfaceGeometry } from './RaceSurface';
@@ -192,7 +194,6 @@ interface KartRig {
   driver?: KartDriver | TuriKartDriver;
   aero?: T.Object3D;
   lights: T.MeshStandardMaterial[];
-  smoke: T.Mesh;
   exhaust?: KartExhaust;
   chassisScale: T.Vector3;
   bodyPosition: T.Vector3;
@@ -590,26 +591,13 @@ export class KartRenderer {
       kickSize: 0,
       driverParts: [],
       aero: model.getObjectByName('aero_wing'),
-      lights: [],
-      smoke: new T.Mesh(
-        new T.IcosahedronGeometry(0.24, 1),
-        new T.MeshBasicMaterial({
-          color: '#545a59',
-          transparent: true,
-          opacity: 0.3,
-          depthWrite: false
-        })
-      )
+      lights: []
     };
     rig.exhaust = new KartExhaust();
     model.add(rig.exhaust.root);
-    rig.smoke.geometry.userData.kartOwned = true;
     rig.chassisScale.copy(rig.body.scale);
     rig.bodyPosition.copy(rig.body.position);
     rig.bodyRotation.copy(rig.body.rotation);
-    rig.smoke.position.set(0.45, 0.8, -0.8);
-    rig.smoke.visible = false;
-    model.add(rig.smoke);
     model.traverse((o) => {
       if (/^(character|body_suit|body_visor)$/.test(o.name)) o.visible = false;
       if (o instanceof T.Mesh) for (const material of Array.isArray(o.material) ? o.material : [o.material]) {
@@ -774,10 +762,15 @@ export class KartRenderer {
     const current=driver.timing.nextGate,gate=driver.gates[current];
     return {route,current,total:driver.gates.length,target:gate?{x:gate.x,z:gate.z}:null};
   }
+  private roadWeather:RaceWeather=raceWeatherFromSearch(typeof location==='undefined'?'':location.search);
+  private wetRoad?:ReturnType<typeof attachRaceRainRoad>;
+  /** Select the visual weather for the next eligible local race. */
+  setRoadWeather(weather:RaceWeather){this.roadWeather=weather==='rain'?'rain':'dry';}
   private nightBoulevard = false;
   private nightShowdown?:ReturnType<typeof createNightShowdown>;
   private nightShowdownCues?:T.InstancedMesh;
   private createWorld(track: Track) {
+    this.wetRoad=undefined;
     this.combatEffects?.dispose();this.combatEffects=null;
     this.actionWorld?.dispose();this.actionWorld=null;
     if(this.ghostVisual){this.world.remove(this.ghostVisual);this.release(this.ghostVisual,false);this.ghostVisual=null;}
@@ -804,6 +797,8 @@ export class KartRenderer {
     const geo = createRaceSurfaceGeometry(track);
     const surface = new T.Mesh(geo, new T.MeshStandardMaterial({color:surfaceColor(track),map:this.roadMaps[0],normalMap:this.roadMaps[1],roughnessMap:this.roadMaps[2],roughness:URBAN_ASPHALT.roughness,metalness:URBAN_ASPHALT.metalness,normalScale:new T.Vector2().setScalar(URBAN_ASPHALT.normalStrength)}));
     surface.name = 'Rounded closed-event race surface'; surface.receiveShadow = true;
+    if(useRainRoad(this.roadWeather,{network:this.network,freeDriving:!!this.freeDriving,surface:track.surface}))
+      this.wetRoad=attachRaceRainRoad(surface.material);
     this.world.add(surface);
     this.world.add(createRacingRoadside(track));
     // TiranaCityScene already renders the city's mapped and bridge railings.
@@ -944,6 +939,11 @@ export class KartRenderer {
         this.world.add(this.nightShowdownCues);
       }
     }
+    if(this.wetRoad&&!this.nightBoulevard){
+      this.skyFill.intensity*=1.15;this.shadow.intensity*=.57;
+      this.scene.background=new T.Color(this.wetRoad.phase.tint);
+      this.scene.fog=new T.FogExp2(this.wetRoad.phase.fog,.0019);
+    }
     this.camera.far = 2800;
     this.garage.visible = false;
     this.world.visible = true;
@@ -958,8 +958,8 @@ export class KartRenderer {
     rig.exhaust?.update(r,dt,this.motionTime,this.reducedMotion);
     rig.spin = rig.motion.wheelSpin;
     for (const wheel of rig.wheels) {
-      wheel.rotation.x = rig.spin;
       const index = ['fl','fr','rl','rr'].findIndex(suffix => wheel.name.endsWith(suffix));
+      wheel.rotation.x = index < 0 ? rig.spin : rig.motion.wheelAngles[index];
       if (index >= 0) {
         if (!rig.wheelHeights.has(wheel)) rig.wheelHeights.set(wheel, wheel.position.y);
         const contact = rig.motion.wheelTravel[index];
@@ -997,9 +997,7 @@ export class KartRenderer {
     }
     rig.crashAge += dt;
     const spring = this.reducedMotion ? 0 : chassisImpactPose(rig.crashAge);
-    const bounce =
-      Math.sin(Math.min(Math.PI, rig.crashAge * 16)) *
-      Math.exp(-rig.crashAge * 7);
+    const compression = this.reducedMotion ? 0 : chassisImpactTravel(rig.crashAge);
     rig.body.rotation.z =
       rig.bodyRotation.z +
       (r.rollAngle || 0) +
@@ -1013,14 +1011,9 @@ export class KartRenderer {
     rig.body.position.copy(rig.bodyPosition);
     rig.body.position.y +=
       (!this.reducedMotion && (r.hop || 0) > 0 ? Math.sin((1 - r.hop / .24) * Math.PI) * .18 : 0) +
-      (this.reducedMotion ? 0 : bounce * rig.kickSize * 0.1) + rig.motion.height;
+      compression * rig.kickSize + rig.motion.height;
     rig.body.position.x += spring * rig.kickRoll * .4;
     rig.body.position.z += spring * rig.kickPitch * .36;
-    rig.smoke.visible = r.health < 25 && !r.retired;
-    if (rig.smoke.visible) {
-      rig.smoke.position.y = 0.8 + ((this.motionTime * 0.8) % 1.1);
-      rig.smoke.scale.setScalar(1 + ((this.motionTime * 0.8) % 1.1) * 1.5);
-    }
     const nose=rig.nose;
     if(nose){nose.rotation.y=(r.damageSide||0)*.0008;nose.scale.z=1-Math.min(.05,(r.damageFront||0)*.001);}
 
@@ -1426,6 +1419,7 @@ export class KartRenderer {
       this.camera.updateProjectionMatrix();
     } else {
       if (!this.paused && this.state !== 'finished') this.motionTime += dt;
+      this.wetRoad?.update(this.motionTime,!this.reducedMotion&&this.quality!=='performance');
       if (!this.paused) {
         if (this.state === 'countdown' && !this.network) {
           this.countdown -= dt;
