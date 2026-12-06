@@ -20,12 +20,12 @@ test('transport completes a smooth closed 3D route and never advances with inval
  const route=createRoyaleInsertion(flat),start=sampleRoyaleInsertion(route);
  const elevated=createRoyaleInsertion({...flat,surface:(_,__,limit)=>limit===undefined?200:18});
  assert.ok(elevated.y>=222);
- assert.equal(start.canJump,false);assert.equal(start.secondsLeft,52);
+ assert.equal(start.canJump,false);assert.equal(start.secondsLeft,34);
  for(const v of [NaN,Infinity,-1,0])advanceRoyaleInsertion(route,v);
  assert.equal(route.elapsed,0);
  advanceRoyaleInsertion(route,1000);assert.ok(route.elapsed<1);
  const quadrants=new Set();
- for(let i=0;i<54*60;i++){
+ for(let i=0;i<(ROYALE_ORBIT.seconds+2)*60;i++){
   const s=advanceRoyaleInsertion(route,1/60);
   quadrants.add([Math.sign(s.x-ROYALE_ORBIT.x),Math.sign(s.z-ROYALE_ORBIT.z)].join(','));
   assert.ok(Math.abs(Math.hypot(s.fx,s.fz)-1)<1e-8);
@@ -37,6 +37,8 @@ test('transport completes a smooth closed 3D route and never advances with inval
 test('chosen window drops at the aircraft, not a pre-selected site; attempts are one-shot',()=>{
  const a=createRoyaleInsertion(flat),b=createRoyaleInsertion(flat),p=sim(),q=sim();
  assert.equal(releaseRoyaleInsertion(a,p),false);assert.equal(p.access.calls,0);
+ const early=createRoyaleInsertion(flat);
+ assert.equal(tick(early,1).canJump,true,'first jump is available within one second');
  const first=tick(a,5),later=tick(b,25);
  assert.equal(first.canJump,true);assert.equal(later.canJump,true);
  assert.equal(releaseRoyaleInsertion(a,p),true);assert.equal(releaseRoyaleInsertion(a,p),false);
@@ -88,7 +90,7 @@ test('chosen pin waits for a reachable window, releases at live plane and guides
  assert.equal(sampleRoyaleInsertion(route).inRange,false);
  assert.equal(releaseRoyaleInsertion(route,s),false);
  let shot=sampleRoyaleInsertion(route);
- for(let i=0;i<60*52&&!shot.autoJump;i++)shot=advanceRoyaleInsertion(route,1/60);
+ for(let i=0;i<60*ROYALE_ORBIT.seconds&&!shot.autoJump;i++)shot=advanceRoyaleInsertion(route,1/60);
  assert.ok(shot.autoJump&&shot.inRange&&shot.secondsLeft>0);
  assert.ok(releaseRoyaleInsertion(route,s));
  assert.deepEqual([s.player.x,s.player.z,s.body.y],[shot.x,shot.z,shot.y-3]);
@@ -105,10 +107,10 @@ test('chosen pin waits for a reachable window, releases at live plane and guides
 
 test('passing the target rejects a late pin without resetting the flight or losing an earlier choice',()=>{
  const route=createRoyaleInsertion(flat);
- tick(route,45);
+ tick(route,29.5);
  assert.equal(selectRoyaleDropTarget(route,.12,.5),false);
  assert.equal(route.target,undefined);
- assert.ok(route.elapsed>44.99);
+ assert.ok(route.elapsed>29.49);
  assert.equal(selectRoyaleDropTarget(route,.8,.28),true);
  const accepted=route.target;
  assert.equal(selectRoyaleDropTarget(route,.12,.5),false);
@@ -164,7 +166,7 @@ test('mapped city insertion touches down on stable roofs without legacy street s
   const u=.5+(x-ROYALE_ORBIT.x)/(2*ROYALE_ORBIT.rx),v=.5+(z-ROYALE_ORBIT.z)/(2*ROYALE_ORBIT.rz);
   const route=createRoyaleInsertion(world);
   if(!route||!selectRoyaleDropTarget(route,u,v)||!route.target.roof)continue;
-  for(let i=0;i<60*52;i++)if(advanceRoyaleInsertion(route,1/60).autoJump)break;
+  for(let i=0;i<60*ROYALE_ORBIT.seconds;i++)if(advanceRoyaleInsertion(route,1/60).autoJump)break;
   const s=sim();
   assert.ok(releaseRoyaleInsertion(route,s),id);
   let landed=false;

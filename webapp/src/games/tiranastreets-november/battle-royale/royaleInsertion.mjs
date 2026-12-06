@@ -1,7 +1,7 @@
 // A visual-only transport on a bounded, authored orbit around central Tirana.
 // It never joins the vehicle fleet; the player is released into the same 3D world.
-export const ROYALE_ORBIT=Object.freeze({x:-17,z:-78,rx:285,rz:238,seconds:52});
-const START=-.72,OPEN=1.25,HEIGHT=123,DELTA_LIMIT=.15,MARGIN=22;
+export const ROYALE_ORBIT=Object.freeze({x:-17,z:-78,rx:285,rz:238,seconds:34});
+const START=-.72,OPEN=.9,HEIGHT=123,DELTA_LIMIT=.15,MARGIN=22;
 const finite=Number.isFinite;
 const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
 const ROOF_SAMPLE=.52, ROOF_LEVEL_TOLERANCE=.07, MIN_ROOF_RISE=3.6;

@@ -4,6 +4,7 @@ import { ROYALE_ORBIT } from '../battle-royale/royaleInsertion.mjs';
 const STEP_LIMIT=.19, WIDTH=2.1, MAX_LOCAL_ROUTES=48, LEGACY_ROUTES=8;
 const GRID_SPACING=62;
 const STAIR_RADIUS=455;
+const EXTRA_ROUTES=26, EXTRA_SPACING=26, EXTRA_RADIUS=540;
 const RAIL_OFFSET=.97, RAIL_H=.79, RAIL_W=.065;
 const length=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 const dot=(x,z,nx,nz)=>x*nx+z*nz;
@@ -27,9 +28,16 @@ export function buildRoyaleRoofStairs(world,space,{ground,inside}){
  const options={ground,inside,atRoad,legacy:false};
  const local=routesFor(world,space,{...options,previous,sideRun:true});
  const outlying=routesFor(world,space,{...options,previous:[...previous,...local]});
- return [...local,...outlying,...previous];
+ const existing=[...local,...outlying,...previous];
+ // Keep the original access points, then fill gaps rather than adding duplicate
+ // staircases to already climbable roofs. Prefer entrances inside the flight area.
+ const extraSide=routesFor(world,space,{...options,previous:existing,sideRun:true,extraLimit:18});
+ const extraStraight=routesFor(world,space,{
+  ...options,previous:[...existing,...extraSide],extraLimit:EXTRA_ROUTES-extraSide.length
+ });
+ return [...existing,...extraSide,...extraStraight];
 }
-function routesFor(world,space,{ground,inside,atRoad,legacy,previous=[],sideRun=false}){
+function routesFor(world,space,{ground,inside,atRoad,legacy,previous=[],sideRun=false,extraLimit=0}){
  const routes=[], used=new Set(), candidates=[];
  const tracked=new Set(previous.map(r=>r.buildingId));
  const minHeight=legacy?4.5:3.1;
@@ -39,14 +47,17 @@ function routesFor(world,space,{ground,inside,atRoad,legacy,previous=[],sideRun=
   const x=b.p.reduce((s,p)=>s+p[0],0)/b.p.length,z=b.p.reduce((s,p)=>s+p[1],0)/b.p.length;
   const dx=x-ROYALE_ORBIT.x,dz=z-ROYALE_ORBIT.z;
   const d=Math.hypot(dx,dz);
-  if(!legacy&&d>STAIR_RADIUS)continue;
+  if(!legacy&&d>(extraLimit?EXTRA_RADIUS:STAIR_RADIUS))continue;
+  if(extraLimit&&previous.some(r=>Math.hypot(x-r.roof.x,z-r.roof.z)<19))continue;
+  const insideFlight=Math.hypot(dx/ROYALE_ORBIT.rx,dz/ROYALE_ORBIT.rz)<=.93;
+  const spacing=extraLimit?EXTRA_SPACING:GRID_SPACING;
   // Cover the drop area before the outer city. The tile key avoids concentrating
   // several prefabs on adjoining structures before other districts get a route.
-  candidates.push({b,d,bucket:legacy?Math.floor(x/200)+','+Math.floor(z/200):Math.floor(dx/GRID_SPACING)+','+Math.floor(dz/GRID_SPACING)});
+  candidates.push({b,d,insideFlight,bucket:legacy?Math.floor(x/200)+','+Math.floor(z/200):Math.floor(dx/spacing)+','+Math.floor(dz/spacing)});
  }
- if(!legacy)candidates.sort((a,b)=>a.d-b.d||String(a.b.id).localeCompare(String(b.b.id),'en'));
+ if(!legacy)candidates.sort((a,b)=>(extraLimit?Number(b.insideFlight)-Number(a.insideFlight):0)||a.d-b.d||String(a.b.id).localeCompare(String(b.b.id),'en'));
  for(const {b,bucket} of candidates){
-  if(routes.length>=(legacy?LEGACY_ROUTES:MAX_LOCAL_ROUTES))break;
+  if(routes.length>=(legacy?LEGACY_ROUTES:(extraLimit||MAX_LOCAL_ROUTES)))break;
   if(used.has(bucket))continue;
   const edges=b.p.map((a,i)=>[a,b.p[(i+1)%b.p.length]]).filter(([a,d])=>length(a,d)>4.2).sort(([a,b],[c,d])=>length(c,d)-length(a,b));
   if(sideRun){

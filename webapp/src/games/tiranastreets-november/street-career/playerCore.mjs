@@ -21,6 +21,9 @@ export const MOTOR = Object.freeze({
   recovery: 26,
   kickCost: 20
 });
+// Local Battle Royale only: quicker foot controls without changing jump,
+// stairs, crouch clearance, collision or saved settings.
+export const ROYALE_FOOT_MOTION=Object.freeze({run:7.3,sprint:11.4,crouch:2.2,accel:38,brake:44});
 const approach = (a, b, d) => (a < b ? Math.min(b, a + d) : Math.max(b, a - d));
 // Only the tail of a descent may queue a jump. Ground/coyote presses still
 // take precedence; rising or distant airborne presses cannot become jumps.
@@ -117,7 +120,8 @@ export function stepMotor(state, p, b, intent, dt, world, emit, damage) {
     !b.aim &&
     !b.guard &&
     b.stamina > 1;
-  const speed = b.crouched ? MOTOR.crouch : sprint ? MOTOR.sprint : MOTOR.run;
+  const motion=state.mode==='royale-local-3d'?ROYALE_FOOT_MOTION:MOTOR;
+  const speed = b.crouched ? motion.crouch : sprint ? motion.sprint : motion.run;
   const vx =
       ((Math.cos(b.yaw) * intent.x - Math.sin(b.yaw) * intent.y) * speed) / l,
     vz =
@@ -127,7 +131,7 @@ export function stepMotor(state, p, b, intent, dt, world, emit, damage) {
   const dx = vx - b.vx,
     dz = vz - b.vz,
     delta = Math.hypot(dx, dz),
-    maxDelta = (m ? MOTOR.accel : MOTOR.brake) * dt;
+    maxDelta = (m ? motion.accel : motion.brake) * dt;
   if (delta <= maxDelta) {
     b.vx = vx;
     b.vz = vz;

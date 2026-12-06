@@ -13,11 +13,11 @@ const nearDrop = (roof) => Math.hypot(
 ) <= .93;
 
 test('fictional exterior stairs add flat-roof routes within the selectable Battle Royale drop area', () => {
-  assert.ok(routes.length >= 33, 'retain and expand the eight originals');
-  assert.ok(routes.length <= 104, 'bounded geometry budget');
+  assert.ok(routes.length >= 70, 'retain the 51 previous routes and fill city gaps');
+  assert.ok(routes.length <= 80, 'bounded geometry budget');
   assert.equal(new Set(routes.map(route => route.buildingId)).size, routes.length);
   const inner = routes.filter(route => nearDrop(route.roof));
-  assert.ok(inner.length >= 2, 'original eight had no exits in the selectable area');
+  assert.ok(inner.length >= 6, 'roof exits extend beyond the previous five in the selectable area');
   assert.ok(inner.some(route => route.sideRun), 'compact rear/side run fits the dense center');
   const reachable = inner.filter(({ roof }) => {
     const insertion = createRoyaleInsertion(world);
@@ -25,7 +25,7 @@ test('fictional exterior stairs add flat-roof routes within the selectable Battl
       .5 + (roof.x - ROYALE_ORBIT.x) / (2 * ROYALE_ORBIT.rx),
       .5 + (roof.z - ROYALE_ORBIT.z) / (2 * ROYALE_ORBIT.rz));
   });
-  assert.ok(reachable.length >= 2, 'flight accepts actual mapped stair rooftops as reachable drop pins');
+  assert.ok(reachable.length >= 6, 'flight accepts actual mapped stair rooftops as reachable drop pins');
   assert.equal(new StreetWorld(undefined, true, 'street-career').royaleRoofStairs.length, 0);
 });
 

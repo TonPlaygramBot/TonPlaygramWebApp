@@ -99,3 +99,41 @@ test('mounts separate recoveries only on wide supported rooftop landings, never 
  cache.step(60,ring,roads,roofWorld,terrain,p);
  assert.equal(cache.view(60,p,{y:.08,grounded:true}).kind,'standard');
 });
+
+test('circulating drops alternate carrier, announce each type, and keep different eligible locations',()=>{
+ const supply=new RoyaleSupplySequence(),player={x:0,z:0,health:20,armor:0,inventory:{},weapon:'test',reloadAt:6,carriedSlots:['test']};
+ const body={y:.08,grounded:true},sites=[];
+ for(const [at,carrier,cache] of [[24,'plane','medical'],[42,'helicopter','medical'],[60,'plane','gear'],[80,'helicopter','gear']]){
+  supply.step(at,zone,roads,world,terrain,player);
+  const s=supply.view(at,player,body);
+  assert.equal(s.status,'incoming');assert.equal(s.carrier,carrier);assert.equal(s.cache,cache);
+  assert.equal(s.flyby,0);assert.equal(s.canClaim,false);
+  assert.ok(sites.every(p=>Math.hypot(p.x-s.x,p.z-s.z)>=11));
+  sites.push(s);
+  supply.step(at+2,zone,roads,world,terrain,player);
+  assert.ok(supply.view(at+2,player,body).flyby>0);
+  supply.step(at+4,zone,roads,world,terrain,player);
+  Object.assign(player,{x:s.x,z:s.z});
+  assert.equal(supply.view(at+4,player,body).flyby,undefined);
+  assert.equal(supply.claim(player,body),true);
+  assert.equal(supply.claim(player,body),false);
+ }
+ assert.equal(Object.keys(player.inventory).length,2);
+ assert.deepEqual([player.weapon,player.reloadAt,player.carriedSlots],['test',6,['test']]);
+});
+
+test('missed windows are not queued, blocked overhead never spawns, and gear is claimable at full health',()=>{
+ const p={x:0,z:0,health:100,armor:100,inventory:{}}, body={y:.08,grounded:true};
+ const sequence=new RoyaleSupplySequence();
+ sequence.step(61,zone,roads,world,terrain,p);
+ assert.equal(sequence.view(61,p,body).kind,'standard');
+ const s=sequence.view(61,p,body);
+ const covered=new RoyaleSupply();
+ covered.step(60,zone,roads,{...world,surface:(_x,_z,y)=>y>2?8:.08},terrain,p);
+ assert.equal(covered.view(60,p,body),undefined);
+ sequence.step(65,zone,roads,world,terrain,p);
+ Object.assign(p,{x:s.x,z:s.z});
+ assert.equal(sequence.view(65,p,body).canClaim,true);
+ assert.equal(sequence.claim(p,body),true);
+ assert.equal(Object.keys(p.inventory).length,1);
+});
