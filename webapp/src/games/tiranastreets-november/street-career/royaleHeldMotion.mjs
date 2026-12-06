@@ -26,3 +26,18 @@ export function royaleNPCDisplayPose(npc,motion){
  left.y-=motion.reload*.07;
  return {origin,pitch,length:anchors.length,left,right:at(anchors.rightGrip)};
 }
+
+// Cosmetic carriage follows the same authored step phase as the feet, while
+// the camera, aim ray, item state and projectile geometry stay unchanged.
+const strideGain={crouch:.42,walk:.56,jog:.82,sprint:1};
+export function advanceRoyaleHeldStride(out,gait,dt,aim,eligible,reset=false){
+ const phase=Number.isFinite(gait?.phase)?gait.phase*2*Math.PI:0;
+ const gain=gait?(gait.from?lerp(strideGain[gait.from],strideGain[gait.kind],gait.mix):strideGain[gait.kind]):0;
+ const w=eligible?clamp(gait?.weight,0,1)*gain:0;
+ const blend=reset?1:1-Math.exp(-clamp(dt,0,.1)*24);
+ out.x=lerp(out.x,Math.sin(phase)*.019*w,blend);
+ out.y=lerp(out.y,-(.35+.65*Math.cos(phase*2))*.020*w,blend);
+ out.z=lerp(out.z,-(.5+.5*Math.sin(phase*2))*.031*w,blend);
+ // Sight alignment is never swayed once the aim transition reaches its target.
+ return eligible?(1-clamp(aim,0,1))**2:0;
+}

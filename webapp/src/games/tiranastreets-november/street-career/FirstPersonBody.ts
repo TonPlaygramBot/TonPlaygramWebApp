@@ -2,9 +2,9 @@ import {LANA_SKI_Y,type LanaCraft} from './lanaJetSki.mjs';
 import {pocketWeapon,isPocketWeapon} from '../PocketWeapons';
 import { weaponPose, weaponAnchors, weaponHandFrame } from './weaponPose.mjs';
 import {advanceRoyaleAuthoredGait,sampleRoyaleAuthoredFoot,type RoyaleAuthoredGait} from './royaleAuthoredGait.mjs';
-import {applyRoyaleAuthoredMotion,applyRoyaleTraversalAccent,royaleCrouchPhase} from './royaleAuthoredMotion.mjs';
-import {RoyaleLandingCue} from './royaleLandingCue.mjs';
-import {royaleHeldMotion} from './royaleHeldMotion.mjs';
+import {applyRoyaleAuthoredMotion,applyRoyaleTraversalAccent,applyRoyaleAthleticAccent,royaleCrouchPhase} from './royaleAuthoredMotion.mjs';
+import {RoyaleLandingCue,RoyaleAthleticCue} from './royaleLandingCue.mjs';
+import {advanceRoyaleHeldStride,royaleHeldMotion} from './royaleHeldMotion.mjs';
 import {sampleRoyalePickup} from './royalePickupMotion.mjs';
 import { cosmeticSocket, seatCosmeticProp, supportHandRelease } from './heldItemPresentation.mjs';
 import * as T from 'three';
@@ -28,6 +28,7 @@ import {solveHumanoidGrip,humanoidPalmPoint,poseHumanoidFist,calibrateHumanoidFi
 import {canonicalHumanoidBone, humanoidBones, headBoneIndices, solveHumanoidLimb, HumanoidLegPose} from './humanoidRig.mjs';
 import {groundMotion,groundCadence,stridePhase,turiGroundCadence,type GroundMotion} from './groundMotion.mjs';
 import {TuriLookImpact,usesTuriLookImpact} from './turiLookImpact.mjs';
+import {TuriVaultPresentation} from './turiVaultPresentation.mjs';
 import {sampleTuriPunch} from './turiMeleePresentation.mjs';
 import type {TuriJumpPresentation} from './turiJumpPresentation.mjs';
 const v = new T.Vector3(),
@@ -120,11 +121,13 @@ export class FirstPersonBody {
   private actor?: Actor;
   private bones = new Map<string, T.Bone>();
   private rests = new Map<T.Bone, T.Quaternion>();
+  private readonly heldStride = new T.Vector3();
   private readonly contactPalm = new T.Vector3();
   private readonly contactScratch = new T.Vector3();
   private readonly supportInward = new T.Vector3();
   private legPose?: HumanoidLegPose;
   private turiLookImpact?: TuriLookImpact;
+  private turiVault?: TuriVaultPresentation;
   private hasLocomotion = false;
   private release?: () => void;
   private aborts = new Set<AbortController>();
@@ -156,6 +159,7 @@ export class FirstPersonBody {
   private royaleHeldId?:string;
   private royaleAim=0;
   private royaleLanding=new RoyaleLandingCue();
+  private royaleAthletic=new RoyaleAthleticCue();
   private royaleGait?:RoyaleAuthoredGait;
   private royaleFootOffset=new T.Vector3();
   private royaleFootTarget=new T.Vector3();
@@ -187,6 +191,7 @@ export class FirstPersonBody {
     this.actor = actor;
     this.royaleHeldId=undefined;
     this.royaleLanding.reset();
+    this.royaleAthletic.reset();
     this.royaleGait=undefined;
     this.turiJump=undefined;
     this.turiJumpLoading=false;
@@ -202,6 +207,7 @@ export class FirstPersonBody {
     this.legPose = new HumanoidLegPose(actor.group, this.bones);
     this.turiLookImpact = useTuriRig
       ? new TuriLookImpact(actor.group, this.bones) : undefined;
+    this.turiVault=useTuriRig ? new TuriVaultPresentation(actor.group,this.bones) : undefined;
     this.turiJumpFeet=new Map();
     if(this.turiLookImpact)for(const side of ['left','right'] as const){
       calibrateHumanoidFist(this.bones,side);
@@ -217,6 +223,7 @@ export class FirstPersonBody {
     this.running = false;
     this.moving = false;
     this.groundPose = undefined;
+    this.heldStride.set(0,0,0);
     this.previousYaw = undefined;
     this.airBlend = this.ascentBlend = 0;
     // Remove horizontal root translation from private clips; physics owns all movement.
@@ -494,6 +501,12 @@ export class FirstPersonBody {
     this.turiJump?.update(useAuthoredJump,b.grounded,b.vy,dt);
     const traversal=royale&&!!this.turiLookImpact&&!car&&!craft&&!down&&!seated&&p.health>0&&(!!glide||b.interaction==='free')&&!b.action;
     const landing=this.royaleLanding.sample({enabled:traversal,time,dt,grounded:b.grounded,gliding:!!glide,landUntil:b.landUntil});
+    const athletic=this.royaleAthletic.sample({enabled:traversal,time,grounded:b.grounded,
+      gliding:!!glide,vy:b.vy,travelSpeed});
+    if(athletic){
+      applyRoyaleAthleticAccent(root,this.bones,'takeoff',athletic.takeoff,athletic.takeoffWeight);
+      applyRoyaleAthleticAccent(root,this.bones,'air',athletic.air,athletic.airWeight);
+    }
     if(landing)applyRoyaleTraversalAccent(root,this.bones,'land',landing.phase,landing.weight);
     else if(traversal&&crouch&&b.grounded&&travelSpeed<.22)
       applyRoyaleTraversalAccent(root,this.bones,'crouch',royaleCrouchPhase(time),crouchBlend);
@@ -641,6 +654,14 @@ export class FirstPersonBody {
     }
     const weaponOrigin = new T.Vector3(propOrigin.x, propOrigin.y - (reload ? (viewBlend?.lower??swing*.18) : 0), propOrigin.z)
       .addScaledVector(v.set(forward.x,forward.y,forward.z),-b.recoil);
+    const heldStrideWeight=advanceRoyaleHeldStride(this.heldStride,this.royaleGait,dt,viewBlend?.aim,
+      !!viewBlend&&b.grounded&&b.interaction==='free'&&!craft&&!p.aircraftId&&!a&&!b.guard&&p.health>0,
+      !viewBlend||!b.grounded||!!a);
+    if(heldStrideWeight>0){
+      weaponOrigin.addScaledVector(right,this.heldStride.x*heldStrideWeight);
+      weaponOrigin.y+=this.heldStride.y*heldStrideWeight;
+      weaponOrigin.addScaledVector(v.set(forward.x,forward.y,forward.z),this.heldStride.z*heldStrideWeight);
+    }
     if (armed && !car) {
       cosmeticSocket(pose.anchors.rightGrip, weaponRotation, weaponOrigin, r);
       if (!reload) cosmeticSocket(pose.anchors.leftSupport, weaponRotation, weaponOrigin, left);
@@ -760,6 +781,8 @@ export class FirstPersonBody {
     // Keep the relaxed reload hand open instead of leaving a clenched fist.
     if(reload&&!solveProp&&!car&&!glide)for(const [name,bone] of this.bones)
       if(/^lefthand(index|middle|ring|pinky|thumb)/.test(name))bone.quaternion.copy(this.rests.get(bone)!);
+    if(royale&&a?.kind==='vault'&&!car&&!craft&&!glide&&!p.aircraftId&&!down&&!seated&&p.health>0)
+      this.turiVault?.update(a,time,unarmed);
     this.turiLookImpact?.update({
       enabled: !firstPerson && !car && !p.aircraftId && p.health > 0 && !down && !seated &&
         !b.aim && (!a || (unarmed && a.kind === 'punch')) && !b.guard &&

@@ -139,3 +139,16 @@
     --tsc-foot-base:calc(var(--tsc-deck-bottom) + 74px);
   }
 }
+
+/* Nearby pickup and traversal can both be offered. A second vertical row
+   would move the upper button into the supply rail on short portrait screens. */
+.tsc-royale .tsc-context-action:has(> button + button) {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:4px;
+}
+.tsc-royale .tsc-context-action:has(> button + button) button {
+  min-width:0;
+  padding-inline:4px;
+  overflow-wrap:anywhere;
+}

@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {Bone,Group,Matrix4} from '../webapp/node_modules/three/build/three.module.js';
-import {RoyaleLandingCue} from '../webapp/src/games/tiranastreets-november/street-career/royaleLandingCue.mjs';
-import {applyRoyaleTraversalAccent,royaleCrouchPhase} from '../webapp/src/games/tiranastreets-november/street-career/royaleAuthoredMotion.mjs';
+import {RoyaleLandingCue,RoyaleAthleticCue} from '../webapp/src/games/tiranastreets-november/street-career/royaleLandingCue.mjs';
+import {applyRoyaleTraversalAccent,applyRoyaleAthleticAccent,royaleCrouchPhase} from '../webapp/src/games/tiranastreets-november/street-career/royaleAuthoredMotion.mjs';
 import {humanoidBones} from '../webapp/src/games/tiranastreets-november/street-career/humanoidRig.mjs';
 import {QUATERNIUS_ROYALE_TRAVERSAL as clips} from '../webapp/src/games/tiranastreets-november/street-career/royaleTraversalClipData.mjs';
 import {createBody,stepMotor} from '../webapp/src/games/tiranastreets-november/street-career/playerCore.mjs';
@@ -73,5 +73,27 @@ test('verified authored landing and crouched idle move the original rigs without
    assert.ok([...snapshot].some(([bone,{q}])=>bone.quaternion.angleTo(q)>.003),kind);
    assert.ok([...snapshot].every(([bone,{q,p,s}])=>bone.quaternion.angleTo(q)<.181&&bone.position.equals(p)&&bone.scale.equals(s)),kind);
   }
+ }
+});
+
+test('athletic jump layer uses pre-jump walking or running, never stationary, ledge or parachute',()=>{
+ const observe=(cue,time,grounded,travelSpeed=0,vy=5,gliding=false)=>cue.sample({enabled:true,time,grounded,travelSpeed,vy,gliding});
+ const moving=new RoyaleAthleticCue(),stationary=new RoyaleAthleticCue(),drop=new RoyaleAthleticCue();
+ observe(moving,0,true,6.2);observe(stationary,0,true,0);observe(drop,0,true,6.2);
+ assert.ok(observe(moving,.05,false));
+ assert.equal(observe(stationary,.05,false),undefined);
+ assert.equal(observe(drop,.05,false,5,-3),undefined);
+ assert.ok(observe(moving,.13,false).takeoffWeight>.6);
+ assert.ok(observe(moving,.35,false).airWeight>.6);
+ assert.equal(observe(moving,.4,false,9,4,true),undefined);
+ assert.equal(observe(moving,.55,true),undefined);
+});
+test('athletic takeoff and air clips visibly move the original Turi upper body, not the root',()=>{
+ for(const kind of ['takeoff','air']){
+  const {root,bones}=original('players/turi.glb');
+  const before=new Map([...bones.values()].map(b=>[b,b.quaternion.clone().normalize()]));
+  assert.ok(applyRoyaleAthleticAccent(root,bones,kind,.62,1)>=3);
+  assert.ok([...before].some(([b,q])=>b.quaternion.angleTo(q)>.003),kind);
+  assert.deepEqual(root.position.toArray(),[0,0,0]);
  }
 });

@@ -120,6 +120,7 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
  const onFoot=!!(view?.royale&&player&&!car);
  const action=(id:string)=>view?.actions.find(a=>a.id===id&&a.visible);
  const primary=action(player?.weapon?'fire':'punch'), reload=action('reload');
+ const jump=action('jump'),crouch=action('crouch');
  const interact=view?.actions.find(a=>a.id==='interact'&&a.visible&&a.enabled&&['vehicle','exit','loot'].includes(a.kind||''));
  return <main className={`tsc tsc-royale ${car?'is-driving':'is-on-foot'}${view?.settings.leftHanded?' is-left-handed':''}`} style={{'--action-size':`${view?.settings.buttonSize??54}px`,'--control-opacity':view?.settings.opacity??.85} as CSSProperties}
   aria-label="Tirana 27 · Battle Royale VS AI">
@@ -232,7 +233,10 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
     claim={(id,x,y)=>runtime.current?.input.pointerDown(id,'move',x,y)??false}
     release={id=>runtime.current?.input.pointerUp(id)}
     move={(x,y)=>{if(runtime.current){runtime.current.input.touch.x=x;runtime.current.input.touch.y=y;}}}/>}
-   {interact&&<div className="tsc-context-action"><button type="button" onClick={()=>runtime.current?.action('interact',interact.targetId)}>{interact.label}</button></div>}
+   {(interact||onFoot&&action('vault')?.enabled)&&<div className="tsc-context-action">
+    {interact&&<button type="button" onClick={()=>runtime.current?.action('interact',interact.targetId)}>{interact.label}</button>}
+    {onFoot&&action('vault')?.enabled&&<button type="button" onClick={()=>runtime.current?.action('vault')}>VAULT</button>}
+   </div>}
    {onFoot&&player&&<>
     <CarriedWeaponHud slots={player.carriedSlots||[]} active={player.weapon||''}
       items={Object.entries(player.inventory).flatMap(([id,ammo])=>{
@@ -244,6 +248,10 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
       onAssign={(index,id)=>runtime.current?.carryWeapon(index,id)??false}/>
     {player.weapon&&<div className={'tsc-reticle'+(view.body.aim?' is-aim':'')} aria-hidden="true"><i/><i/></div>}
     <div className="tsc-actions" aria-label="Battle Royale controls">
+      {jump&&<button type="button" className="tsc-slot-jump" disabled={!jump.enabled}
+        {...touchAction(()=>runtime.current?.action('jump'),jump.enabled)}>{jump.label}</button>}
+      {crouch&&<button type="button" className="tsc-slot-crouch" disabled={!crouch.enabled} aria-pressed={view.body.crouched}
+        {...touchAction(()=>runtime.current?.action('crouch'),crouch.enabled)}>{crouch.label}</button>}
       <button type="button" className="tsc-slot-aim" aria-pressed={view.body.aim}
         disabled={!action('aim')?.enabled} {...touchAction(()=>runtime.current?.action('aim'),!!action('aim')?.enabled)}>AIM</button>
       <button type="button" className="tsc-slot-secondary" disabled={!reload?.enabled}

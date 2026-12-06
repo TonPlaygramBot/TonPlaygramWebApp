@@ -1,4 +1,5 @@
 import {Quaternion} from 'three';
+import {QUATERNIUS_ROYALE_ATHLETIC as athletic} from './royaleAthleticClipData.mjs';
 import {QUATERNIUS_ROYALE_TRAVERSAL as traversal} from './royaleTraversalClipData.mjs';
 import {QUATERNIUS_ROYALE_CLIPS as clips} from './royaleAuthoredClipData.mjs';
 
@@ -52,7 +53,13 @@ export function royaleCrouchPhase(time){
  const seconds=traversal.crouch.duration;return ((time%seconds)+seconds)%seconds/seconds;
 }
 export function applyRoyaleTraversalAccent(root,bones,kind,progress,weight){
- const clip=traversal[kind],use=unit(weight);
+ return applyTrackAccent(root,bones,traversal[kind],progress,weight);
+}
+export function applyRoyaleAthleticAccent(root,bones,kind,progress,weight){
+ return applyTrackAccent(root,bones,athletic[kind],progress,weight);
+}
+function applyTrackAccent(root,bones,clip,progress,weight){
+ const use=unit(weight);
  if(!clip||!use)return 0;
  const t=unit(progress)*clip.duration;
  root.getWorldQuaternion(worldRoot).invert();
