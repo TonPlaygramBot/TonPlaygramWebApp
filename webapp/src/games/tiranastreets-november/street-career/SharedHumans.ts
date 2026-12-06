@@ -13,7 +13,9 @@ import {SHARED_GAME_CAST} from './SharedGameCast';
 import {HumanoidAnimation} from './humanoidAnimation.mjs';
 import {humanoidBones} from './humanoidRig.mjs';
 import {prepareHumanMaterials} from './humanMaterials.mjs';
+import {buildCartoonHuman} from './cartoonHuman.mjs';
 
+type HumanSource=Pick<GLTF,'scene'|'animations'>;
 type Actor={root:T.Group;model:T.Object3D;asset:string;role:string;animation:HumanoidAnimation;gaitSpeed:number;poseTime:number;placed:boolean;shadow:boolean;deathAt?:number;label:T.Sprite};
 function disposeResources(root:T.Object3D) {
   const geometries=new Set<T.BufferGeometry>(),materials=new Set<T.Material>(),textures=new Set<T.Texture>(),skeletons=new Set<T.Skeleton>();
@@ -24,7 +26,7 @@ function disposeResources(root:T.Object3D) {
  * Skeletons are private; original PBR geometry/textures are shared per source. */
 export class SharedHumans {
   readonly group=new T.Group(); readonly errors:string[]=[];
-  private sources=new Map<string,GLTF>(); private requested=new Set<string>();
+  private sources=new Map<string,HumanSource>(); private requested=new Set<string>();
   private sourceMaterials=new Map<string,()=>void>();
   private failed=new Set<string>();
   private actors=new Map<string,Actor>(); private queue:SharedAsset[]=[];private loading=0;
@@ -33,11 +35,11 @@ export class SharedHumans {
   private signs=new Map<string,T.SpriteMaterial>();
   private loader=new HumanModelLoader();
   private maxAnisotropy=4;
-  configure(renderer:T.WebGLRenderer){this.loader.configure(renderer);this.maxAnisotropy=renderer.capabilities.getMaxAnisotropy();}
+  configure(renderer:T.WebGLRenderer){if(!this.cartoon)this.loader.configure(renderer);this.maxAnisotropy=renderer.capabilities.getMaxAnisotropy();}
   private frustum=new T.Frustum();
   private projection=new T.Matrix4();
   private bounds=new T.Sphere(new T.Vector3(),2.4);
-  constructor(private cast:readonly SharedAsset[]=SHARED_GAME_CAST){
+  constructor(private cast:readonly SharedAsset[]=SHARED_GAME_CAST,private cartoon=false){
     this.group.name='Tirana:shared-games-human-NPCs';
     // The selected player and starting weapon own the entry bandwidth. NPCs
     // request their original models on the first playable frame below.
@@ -47,7 +49,7 @@ export class SharedHumans {
     for(const id of priority){const asset=this.cast.find(a=>a.id===id&&a.url.startsWith('/'));if(asset)this.request(asset);}
   }
   retryFailed(){
-    if(this.dead)return;
+    if(this.dead||this.cartoon)return;
     // Only failed requests may lose their deduplication entry. Queued and
     // in-flight models remain owned by the existing request.
     for(const url of this.failed)this.requested.delete(url);
@@ -106,7 +108,7 @@ export class SharedHumans {
     const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;
     material=new T.SpriteMaterial({map:texture,depthTest:true,transparent:true});this.signs.set(text,material);return material;
   }
-  private create(n:NPC,asset:HumanAsset,g:GLTF){
+  private create(n:NPC,asset:HumanAsset,g:HumanSource){
     const model=clone(g.scene),root=new T.Group(),role=actorRole(n.kind);
     const facing=new T.Group();facing.add(model);facing.updateMatrixWorld(true);
     const bones=humanoidBones(model),left=bones.get('leftarm'),right=bones.get('rightarm');
@@ -117,7 +119,7 @@ export class SharedHumans {
     // Keep the imported scene transform intact; animation may target it.
     const normalizer=new T.Group();normalizer.add(facing);normalizer.scale.setScalar(scale);
     normalizer.position.set(-center.x*scale,-box.min.y*scale,-center.z*scale);
-    root.name=`shared-npc:${n.id}`;root.userData={sourceId:asset.sourceId,modelURL:asset.url,role,rigPoseOwner:'shared-human'};root.add(normalizer);
+    root.name=`shared-npc:${n.id}`;root.userData={sourceId:this.cartoon?'procedural-cartoon':asset.sourceId,modelURL:this.cartoon?undefined:asset.url,role,rigPoseOwner:'shared-human'};root.add(normalizer);
     if(asset.id.startsWith('tirana-citizen-')){const h=stableActorHash(n.id);root.scale.setScalar(.94+(h%7)*.019);}
     model.traverse(o=>{if(o instanceof T.Mesh){o.castShadow=true;o.receiveShadow=true;}});
     const label=new T.Sprite(this.sign(role==='police'?'POLICE':role==='soldier'?'MILITARY':role==='dealer'?'ARBEN':asset.label.toUpperCase()));
@@ -144,17 +146,20 @@ export class SharedHumans {
       let asset=royale?(ROYALE_HUMANS.find(a=>a.id===n.avatarId)??ROYALE_HUMANS[stableActorHash(n.id)%ROYALE_HUMANS.length]):n.kind==='civilian'||n.kind==='dealer'||n.kind==='gang'
         ? this.cast.find(a=>a.id===`tirana-citizen-${stableActorHash(n.id)%8}`)||chooseSharedHuman(n,available)
         : chooseSharedHuman(n,available);
-      this.request(asset);
+      const cartoonKey=`cartoon:${role}:${asset.id}`;
+      if(this.cartoon){
+        if(!this.sources.has(cartoonKey))this.sources.set(cartoonKey,{scene:buildCartoonHuman(asset.id,role),animations:[]});
+      }else this.request(asset);
       const shown=this.actors.get(n.id);
       // Keep a loaded actor during a slow request, but allow the requested
       // original to replace a temporary fallback as soon as it is available.
-      if(!this.sources.has(asset.url)){
+      if(!this.cartoon&&!this.sources.has(asset.url)){
         const pool=royale?ROYALE_HUMANS:this.cast;
         const fallback=shown&&shown.role===role?pool.find(a=>a.id===shown.asset):undefined;
         if(fallback)asset=fallback;
         else if(this.failed.has(asset.url))asset=pool.find(a=>a.url.startsWith('/')&&a.roles.includes(role)&&this.sources.has(a.url))||asset;
       }
-      const source=this.sources.get(asset.url);if(!source)continue;
+      const source=this.sources.get(this.cartoon?cartoonKey:asset.url);if(!source)continue;
       let a=this.actors.get(n.id);if(a&&(a.asset!==asset.id||a.role!==actorRole(n.kind))){this.remove(n.id);a=undefined;}
       a ||= this.create(n,asset,source);
       const first=!a.placed,distance=Math.hypot(n.x-viewer.x,n.z-viewer.z);
@@ -190,7 +195,7 @@ export class SharedHumans {
     }
     // Queue fallback sources after the visible cast, never during construction
     // while the player's own model and city are still loading.
-    if(!this.started){this.started=true;this.primeLocalHumans();}
+    if(!this.cartoon&&!this.started){this.started=true;this.primeLocalHumans();}
   }
   private remove(id:string){
     const a=this.actors.get(id);if(!a)return;
