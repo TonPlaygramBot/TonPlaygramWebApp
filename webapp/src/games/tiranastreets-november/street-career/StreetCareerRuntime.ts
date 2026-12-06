@@ -76,6 +76,7 @@ export type StreetView = {
   royaleGlide?: {altitude:number};
   royale?: ReturnType<RoyaleMatch3D['snapshot']>;
   royaleZone?: {x:number;z:number;radius:number;anchorX?:number;anchorZ?:number};
+  royaleZoneBrief?: ReturnType<RoyaleMatch3D["zoneBrief"]>;
   royaleSupply?:RoyaleSupplyView;
   royaleReplay?: {impact:boolean};
   royaleCanReplay?: boolean;
@@ -276,7 +277,7 @@ export class StreetCareerRuntime {
     e.preventDefault();
     this.pause();
     this.ready = false;
-    this.graphicsError = 'The graphics connection was interrupted. Retry to continue from your saved progress.';
+    this.graphicsError = this.royalePreview?'The graphics connection was interrupted. Return to loadout to start a fresh match.':'The graphics connection was interrupted. Retry to continue from your saved progress.';
     this.emit();
   };
   private snapshot() {
@@ -710,7 +711,7 @@ export class StreetCareerRuntime {
         this.audio.updateSoloAmbience(this.state, p, this.simulation.body.y, this.renderer.atmosphere.current);
         this.audio.city(this.state, p, dt, this.renderer.yaw, this.simulation.body.grounded, this.simulation.body.y);
       }
-      if (now - this.routeAt > 750) {
+      if (!this.royalePreview && now - this.routeAt > 750) {
         this.updateNavigation();
         this.routeAt = now;
       }
@@ -756,6 +757,7 @@ export class StreetCareerRuntime {
   };
   private emit() {
     const actions=this.simulation.resolve();
+    const match=this.royaleMatch,royale=match?.snapshot();
     this.publish({
       economy: this.simulation.economy,
       radio: this.radio.snapshot(),
@@ -768,13 +770,14 @@ export class StreetCareerRuntime {
       insertion:this.royaleInsertion?sampleRoyaleInsertion(this.royaleInsertion):undefined,
       royaleGlide:this.royalePreview&&this.simulation.access.parachute.royale&&this.simulation.access.parachute.open
         ?{altitude:Math.max(0,Math.round(this.simulation.body.y-this.simulation.world.surface(this.simulation.player.x,this.simulation.player.z,this.simulation.body.y)))}:undefined,
-      royale:this.royaleMatch?.snapshot(),
-      royaleZone:this.royaleMatch?.zone(),
-      royaleSupply:this.royaleMatch?this.royaleSupply.view(this.royaleMatch.snapshot().elapsed,this.simulation.player,this.simulation.body):undefined,
+      royale,
+      royaleZone:match?.zone(),
+      royaleZoneBrief:match?.zoneBrief(),
+      royaleSupply:royale?this.royaleSupply.view(royale.elapsed,this.simulation.player,this.simulation.body):undefined,
       royaleReplay:this.renderer.royaleReplay?{impact:this.renderer.royaleReplay.impact}:undefined,
       royaleCanReplay:this.royaleReplay.canReplay(),
-      royaleGrenades:this.royaleMatch?{remaining:this.royaleGrenades.remaining,
-        enabled:!this.paused&&!this.royaleMatch.snapshot().result&&this.royaleGrenades.canUse(this.simulation)}:undefined,
+      royaleGrenades:royale?{remaining:this.royaleGrenades.remaining,
+        enabled:!this.paused&&!royale.result&&this.royaleGrenades.canUse(this.simulation)}:undefined,
       graphicsError: this.graphicsError,
       route: this.simulation.lanaSki?.current?this.simulation.lanaSki.returnRoute():this.route,
       destination: this.destination,

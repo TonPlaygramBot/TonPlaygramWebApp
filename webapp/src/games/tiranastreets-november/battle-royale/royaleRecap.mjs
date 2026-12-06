@@ -7,6 +7,7 @@ export function royaleRecap(round){
  const seconds=Number.isFinite(round.elapsed)?Math.max(0,Math.floor(round.elapsed)):0;
  return {
   title:winnerId==='local'?'Victory':playerEliminated?'Eliminated':result||'Match complete',
+  cause:playerEliminated?(round.playerExit==='zone'?'Caught outside the safe zone':round.playerExit==='rival'?'Eliminated by a rival':null):null,
   placement,
   survivors:playerEliminated?survivors:null,
   time:Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')

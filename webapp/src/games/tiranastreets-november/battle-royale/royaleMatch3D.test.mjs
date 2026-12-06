@@ -340,7 +340,7 @@ test('final ring varies by run and remains nested while minimap anchor stays fix
   assert.ok(Math.hypot(old.x-now.x,old.z-now.z)+now.radius<=old.radius+1e-8);
   assert.deepEqual([now.anchorX,now.anchorZ],[site.x,site.z]);
  }
- assert.equal(a.zone().radius,12);
+ assert.equal(a.zone().radius,5);
  assert.notDeepEqual(a.zone(),b.zone());
 });
 
@@ -552,4 +552,34 @@ test('rivals can contest within the opening five seconds but Turi retains touchd
  assert.ok(a.health<100||b.health<100);
  assert.equal(sim.player.health,100);
  assert.equal(match.bots.every(bot=>bot.goal.point.id!=='local'),true);
+});
+
+test('final ring warns before a bounded second close on certified ground',()=>{
+ const sim={world:world(),state:{npcs:[],pickups:[]},player:{...anchor,id:'local',health:100},
+  body:{grounded:true,y:.08},cars:()=>[]};
+ const match=new RoyaleMatch3D(sim,anchor,{zoneSeed:27});
+ assert.deepEqual([match.zoneBrief().phase,match.zoneBrief().seconds],['waiting',23]);
+ match.time=34;
+ assert.equal(match.zoneBrief().phase,'closing');
+ match.time=108;
+ assert.deepEqual([match.zoneBrief().phase,match.zoneBrief().seconds],['showdown-wait',2]);
+ const final=match.zoneBrief().final;
+ Object.assign(sim.player,{x:final.x+8,z:final.z});
+ sim.player.health=1;
+ assert.equal(match.zoneBrief().outside,false);
+ match.time=123;
+ assert.equal(match.zone().radius,5.5);
+ assert.equal(match.zoneBrief().outside,true);
+ match.step(.07);match.step(.07);
+ assert.equal(match.snapshot().playerExit,'zone');
+ assert.equal(sim.player.health,0);
+ assert.equal(match.zoneBrief().final.radius,5);
+});
+test('uncertified finale never presents or applies a second close',()=>{
+ const sim={world:{...world(),move(){return true;}},state:{npcs:[],pickups:[]},
+  player:{...anchor,id:'local',health:100},body:{grounded:true,y:.08},cars:()=>[]};
+ const match=new RoyaleMatch3D(sim,anchor,{zoneSeed:27});
+ match.time=124;
+ assert.equal(match.zone().radius,36);
+ assert.equal(match.zoneBrief().phase,'final');
 });
