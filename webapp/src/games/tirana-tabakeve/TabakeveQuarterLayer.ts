@@ -173,6 +173,19 @@ export class TabakeveQuarterLayer {
    }
    if(bay.style==='electric'){
     box(0,2.55,.21,width,.09,.43,0x253f65);
+    // Original trade display for the existing electric-market frontage.
+    // It is not a claim about a named tenant or exact stock in the shop.
+    for(const side of [-1,1]){
+     const x=side*width*.32;
+     box(x,base+1.19,.094,width*.28,.73,.042,0x343b3c);
+     box(x,base+.82,.124,width*.29,.045,.10,0x556065);
+     for(let j=0;j<3;j++){
+      const u=x+(j-1)*.16;
+      box(u,base+1.30,.134,.107,.233,.046,side===1?0x9da29a:0xccc0a8);
+      box(u,base+1.04,.129,.090,.084,.051,side===1?0x80785f:0xc1b7a3);
+     }
+    }
+    for(const x of [-.12,.12])box(x,base+1.08,.151,.023,.248,.044,0xadb2a9);
     for(const [j,color] of [0x344786,0x497a9a,0x326e4d,0xbc7135].entries()){
      const coil=new T.TorusGeometry(.16,.036,4,10).rotateX(-Math.PI/2+.14);
      parts.push(paint(coil.translate((j-1.5)*.37,.17-bay.y,.34+(j%2)*.13),color));
