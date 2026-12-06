@@ -6,6 +6,7 @@ import {touchAction} from '../touchActions';
 import {MovementStick} from '../MovementStick';
 import '../street-career/street-career.css';
 import './royale-city.css';
+import './royale-replay.css';
 
 export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
  const root=useRef<HTMLDivElement>(null),runtime=useRef<StreetCareerRuntime|null>(null);
@@ -67,7 +68,12 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
    <button type="button" style={{pointerEvents:'auto'}} disabled={!view.insertion.canJump} onClick={()=>runtime.current?.jumpRoyaleInsertion()}>Jump</button>
   </section>}
   {started&&view?.paused&&!view.insertion&&!gameOver&&<div className="tsc-loading"><button type="button" onClick={()=>runtime.current?.resume()}>Resume</button></div>}
-  {gameOver&&<section className="tsc-overview" role="status"><h2>{view?.royale?.playerEliminated?'Game Over':view?.royale?.result}</h2><button type="button" style={{pointerEvents:'auto'}} onClick={restart}>New match</button></section>}
+  {gameOver&&view?.royaleReplay&&<div className="tsc-royale-replay" aria-label="Elimination replay">
+   <p role="status">REPLAY · OPPONENT VIEW</p>
+   {view.royaleReplay.impact&&<i className="tsc-royale-replay-impact" aria-hidden="true"/>}
+   <button type="button" onClick={()=>runtime.current?.stopRoyaleReplay()}>Skip replay</button>
+  </div>}
+  {gameOver&&!view?.royaleReplay&&<section className="tsc-overview" role="status"><h2>{view?.royale?.playerEliminated?'Game Over':view?.royale?.result}</h2><button type="button" style={{pointerEvents:'auto'}} onClick={restart}>New match</button></section>}
   {started&&view?.ready&&!view.paused&&!gameOver&&<>
    <div className="tsc-look" onPointerDown={e=>{
     if(runtime.current?.input.pointerDown(e.pointerId,'look',e.clientX,e.clientY))e.currentTarget.setPointerCapture(e.pointerId);
