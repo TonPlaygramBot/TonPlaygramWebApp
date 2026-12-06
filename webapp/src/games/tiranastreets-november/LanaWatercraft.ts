@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {cartoonLanaCraft} from './cartoonTransport';
 import type {LanaCraft} from './street-career/lanaJetSki.mjs';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -21,8 +22,14 @@ export class LanaWatercraft {
   private dead=false;
   private requested=false;
   private at=-Infinity;
-  constructor(){
+  constructor(cartoonCity=false){
     this.group.name='Solo: Lana watercraft';this.emergencyHull.visible=false;this.group.add(this.emergencyHull);
+    if(cartoonCity){
+      this.requested=true;
+      const source=cartoonLanaCraft();
+      try{this.install(source,false);this.source=source;}
+      catch(error){this.clearBatches();disposeCraft(source);console.warn('Illustrated Lana watercraft unavailable',error);}
+    }
   }
   update(viewer:{x:number;z:number},time:number,battery:boolean){
     if(this.dead||!this.anchors.length)return;
@@ -59,8 +66,8 @@ export class LanaWatercraft {
       mesh.count=this.anchors.length;mesh.instanceMatrix.needsUpdate=true;
     });
   }
-  private install(source:T.Group){
-    source.rotation.y=-Math.PI/2;
+  private install(source:T.Group,rotateImported=true){
+    if(rotateImported)source.rotation.y=-Math.PI/2;
     source.updateMatrixWorld(true);
     const hull=new T.Box3().setFromObject(source);
     if(hull.isEmpty()||hull.max.y-hull.min.y<.5)throw Error('Invalid watercraft asset');

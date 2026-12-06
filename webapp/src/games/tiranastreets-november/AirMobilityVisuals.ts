@@ -1,3 +1,4 @@
+import {cartoonCivilHelicopter} from './cartoonTransport';
 import {RooftopVisuals} from './RooftopVisuals';
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -44,11 +45,12 @@ export class AirMobilityVisuals {
   private missiles: { x:number;y:number;z:number; born:number; from:THREE.Vector3; to:THREE.Vector3; direction:THREE.Vector3 }[] = [];
   private elapsed = 0;
   private rooftops:RooftopVisuals;
+  private civilianTemplate?:THREE.Group;
   private extraHelicopters=new Map<string,{root:THREE.Group;rotors:THREE.Object3D[];paint:THREE.Material[]}>();
   private pads=new Map<string,THREE.Group>();
   private seen = new Set<number>();
 
-  constructor(private scene: THREE.Scene) {
+  constructor(private scene: THREE.Scene,private cartoonCity=false) {
     scene.add(this.group);this.rooftops=new RooftopVisuals(scene);
     this.missileVisuals = new MissileVisuals(this.group);
     this.blur.rotation.x = -Math.PI/2; this.blur.position.y = 1.35;
@@ -186,7 +188,14 @@ export class AirMobilityVisuals {
       }
       if(a.id===h?.id)continue;
       let entry=this.extraHelicopters.get(a.id);
-      if(!entry){const root=this.helicopter.clone(true),rotors:THREE.Object3D[]=[];root.traverse(o=>{if(o.name==='rotor-pivot')rotors.push(o);});entry={root,rotors,paint:a.civilian?this.paintCommercialHelicopter(root):[]};this.extraHelicopters.set(a.id,entry);this.group.add(root);}
+      if(!entry){
+        const illustrated=this.cartoonCity&&a.civilian===true;
+        const template=illustrated?(this.civilianTemplate??=cartoonCivilHelicopter()):this.helicopter;
+        const root=template.clone(true),rotors:THREE.Object3D[]=[];
+        root.traverse(o=>{if(o.name==='rotor-pivot')rotors.push(o);});
+        entry={root,rotors,paint:a.civilian&&!illustrated?this.paintCommercialHelicopter(root):[]};
+        this.extraHelicopters.set(a.id,entry);this.group.add(root);
+      }
       entry.root.visible=(a.health??1)>0&&a.id!==this.pilotAircraftId;entry.root.position.set(a.x,a.y,a.z);entry.root.rotation.set(a.pitch||0,a.heading,a.roll||0,'YXZ');
       if(a.pilot)for(const rotor of entry.rotors)rotor.rotateOnAxis(new THREE.Vector3().fromArray(rotor.userData.spinAxis||[0,1,0]),dt*34);
     }
@@ -233,6 +242,8 @@ export class AirMobilityVisuals {
     this.disposed=true;this.rooftops.dispose();
     this.clearExtraHelicopters();
     this.missileVisuals.dispose();
+    if(this.civilianTemplate)this.release(this.civilianTemplate);
+    this.civilianTemplate=undefined;
     this.release(this.group);
     this.group.removeFromParent();
   }

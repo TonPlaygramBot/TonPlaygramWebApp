@@ -46,7 +46,7 @@ export class CityRenderer extends BaseCityRenderer {
     this.nativeLandmarks=new NativeLandmarkLayer(landmarks);
     this.scene.add(this.nativeLandmarks.group);
     this.scene.userData.tiranaLandmarks={issues,...replacement};
-    this.airMobility=new AirMobilityVisuals(this.scene);
+    this.airMobility=new AirMobilityVisuals(this.scene,cartoonCity);
     this.weaponStore=new WeaponStoreInterior();
     this.scene.add(this.buses.group,this.cityStores.group);
     const recreation = aliDemiSurfaces(WORLD.origin);
