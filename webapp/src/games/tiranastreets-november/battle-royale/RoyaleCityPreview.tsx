@@ -1,4 +1,4 @@
-import {useEffect,useMemo,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef,useState,type CSSProperties} from 'react';
 import {StreetCareerRuntime,type StreetView} from '../street-career/StreetCareerRuntime';
 import {ROYALE_DEFAULT_LOADOUT,ROYALE_LOADOUT_CHOICES,canPickRoyaleItem,validRoyaleLoadout} from './royaleStarter.mjs';
 import {royaleRecap} from './royaleRecap.mjs';
@@ -11,6 +11,7 @@ import {touchAction} from '../touchActions';
 import {WORLD} from '../shared/world.mjs';
 import {ROYALE_ORBIT} from './royaleInsertion.mjs';
 import {MovementStick} from '../MovementStick';
+import {captureCityPointer} from '../captureCityPointer';
 import '../street-career/street-career.css';
 import './royale-city.css';
 import './royale-replay.css';
@@ -71,14 +72,19 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
  },[queuedKit,view?.ready,started,error,matchMode]);
  const pick=(index:number,id:string)=>setLoadout(current=>canPickRoyaleItem(current,index,id)
    ?current.map((item,slot)=>slot===index?id:item):current);
- const press=(a:'gas'|'brake'|'reverse'|'fire'|'chute-left'|'chute-right')=>({
-  onPointerDown:(e:React.PointerEvent<HTMLButtonElement>)=>{
-   if(runtime.current?.input.pointerDown(e.pointerId,a,e.clientX,e.clientY))e.currentTarget.setPointerCapture(e.pointerId);
+ const press=(a:'gas'|'brake'|'reverse'|'fire'|'chute-left'|'chute-right'|'look')=>({
+  onPointerDown:(e:React.PointerEvent<HTMLElement>)=>{
+   if(e.pointerType==='mouse'&&e.button!==0)return;
+   const input=runtime.current?.input;
+   if(input?.pointerDown(e.pointerId,a,e.clientX,e.clientY)){
+    e.preventDefault();
+    captureCityPointer(e.currentTarget,e.pointerId,id=>input.pointerUp(id));
+   }
   },
-  onPointerMove:(e:React.PointerEvent<HTMLButtonElement>)=>runtime.current?.input.pointerMove(e.pointerId,e.clientX,e.clientY),
-  onPointerUp:(e:React.PointerEvent<HTMLButtonElement>)=>runtime.current?.input.pointerUp(e.pointerId),
-  onPointerCancel:(e:React.PointerEvent<HTMLButtonElement>)=>runtime.current?.input.pointerUp(e.pointerId),
-  onLostPointerCapture:(e:React.PointerEvent<HTMLButtonElement>)=>runtime.current?.input.pointerUp(e.pointerId),
+  onPointerMove:(e:React.PointerEvent<HTMLElement>)=>runtime.current?.input.pointerMove(e.pointerId,e.clientX,e.clientY),
+  onPointerUp:(e:React.PointerEvent<HTMLElement>)=>runtime.current?.input.pointerUp(e.pointerId),
+  onPointerCancel:(e:React.PointerEvent<HTMLElement>)=>runtime.current?.input.pointerUp(e.pointerId),
+  onLostPointerCapture:(e:React.PointerEvent<HTMLElement>)=>runtime.current?.input.pointerUp(e.pointerId),
  });
  const restart=(quick=false)=>{
   starting.current=false;replayUsed.current=false;setRecapReplayAvailable(false);
@@ -113,7 +119,8 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
  const action=(id:string)=>view?.actions.find(a=>a.id===id&&a.visible);
  const primary=action(player?.weapon?'fire':'punch'), reload=action('reload');
  const interact=view?.actions.find(a=>a.id==='interact'&&a.visible&&a.enabled&&['vehicle','exit','loot'].includes(a.kind||''));
- return <main className={`tsc tsc-royale ${car?'is-driving':'is-on-foot'}${view?.settings.leftHanded?' is-left-handed':''}`} aria-label="Tirana 27 · Battle Royale VS AI">
+ return <main className={`tsc tsc-royale ${car?'is-driving':'is-on-foot'}${view?.settings.leftHanded?' is-left-handed':''}`} style={{'--action-size':`${view?.settings.buttonSize??54}px`,'--control-opacity':view?.settings.opacity??.85} as CSSProperties}
+  aria-label="Tirana 27 · Battle Royale VS AI">
   <div ref={root} className="tsc-world"/>
   <header className="tsc-header"><strong>TIRANA 27 <small>{`BATTLE ROYALE · ${matchMode.toUpperCase()} VS AI${view?.royaleWeather?` · ${view.royaleWeather.toUpperCase()}`:''}`}</small></strong><button type="button" onClick={onExit}>Leave match</button></header>
   {!view?.ready&&!error&&<div className="tsc-loading" role="status">{message}…</div>}
@@ -210,15 +217,11 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
    </div>
   </section>}
   {started&&view?.ready&&!view.paused&&!gameOver&&<>
-   <div className="tsc-look" onPointerDown={e=>{
-    if(runtime.current?.input.pointerDown(e.pointerId,'look',e.clientX,e.clientY))e.currentTarget.setPointerCapture(e.pointerId);
-   }} onPointerMove={e=>runtime.current?.input.pointerMove(e.pointerId,e.clientX,e.clientY)}
-      onPointerUp={e=>runtime.current?.input.pointerUp(e.pointerId)}
-      onPointerCancel={e=>runtime.current?.input.pointerUp(e.pointerId)}/>
+   <div className="tsc-look" aria-label="Drag to look" {...press('look')} onContextMenu={e=>e.preventDefault()}/>
    {view.royaleGlide?<div className="tsc-chute-hands" aria-label="Parachute steering">
     <button type="button" aria-label="Hold left parachute control" {...press('chute-left')}>LEFT</button>
     <button type="button" aria-label="Hold right parachute control" {...press('chute-right')}>RIGHT</button>
-   </div>:<MovementStick className="tsc-stick" label="Move or steer" disabled={false}
+   </div>:<MovementStick className="tsc-stick" label="Move or steer" disabled={false} deadzone={view.settings.joystickDeadzone}
     claim={(id,x,y)=>runtime.current?.input.pointerDown(id,'move',x,y)??false}
     release={id=>runtime.current?.input.pointerUp(id)}
     move={(x,y)=>{if(runtime.current){runtime.current.input.touch.x=x;runtime.current.input.touch.y=y;}}}/>}

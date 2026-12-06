@@ -130,3 +130,10 @@
 }
 .tsc-royale-buddy-cue:disabled {opacity:.58}
 .tsc-royale-supply.is-bonus :is(span,button) {border-color:#73dcb0;color:#c9ffe8}
+
+/* Keep the current thumb layout, but clear the two-line carried-gear rail. */
+@media (orientation:portrait) and (max-width:600px) {
+  .tsc.tsc-royale:has(.ts-weapon-quickhud) {
+    --tsc-foot-base:calc(var(--tsc-deck-bottom) + 74px);
+  }
+}
