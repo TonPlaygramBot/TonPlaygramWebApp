@@ -23,6 +23,9 @@ const OPENING_EXPLORE_SECONDS=3.2;
 const INITIAL_ZONE_WAIT=23;
 const ZONE_SHRINK_PER_SECOND=1.55;
 const FINAL_RADIUS=12;
+const SHOWDOWN_AT=110,SHOWDOWN_RATE=.5,SHOWDOWN_RADIUS=5;
+const hasShowdown=final=>final.radius===FINAL_RADIUS;
+const showdownShrink=(final,time)=>hasShowdown(final)?Math.min(final.radius-SHOWDOWN_RADIUS,Math.max(0,time-SHOWDOWN_AT)*SHOWDOWN_RATE):0;
 const UNCERTIFIED_FINAL_RADIUS=36;
 const FINAL_SCAN_BANDS=[28,46,56,18];
 
@@ -64,7 +67,7 @@ function zoneProgress(anchor,final,time){
  const maxShrink=OPENING_RADIUS-final.radius;
  const shrink=Math.min(maxShrink,Math.max(0,time-INITIAL_ZONE_WAIT)*ZONE_SHRINK_PER_SECOND);
  const progress=shrink/maxShrink;
- return {x:anchor.x+(final.x-anchor.x)*progress,z:anchor.z+(final.z-anchor.z)*progress,radius:OPENING_RADIUS-shrink,
+ return {x:anchor.x+(final.x-anchor.x)*progress,z:anchor.z+(final.z-anchor.z)*progress,radius:OPENING_RADIUS-shrink-showdownShrink(final,time),
   anchorX:anchor.x,anchorZ:anchor.z};
 }
 const playerArmor=p=>Number.isFinite(p.armor)?Math.max(0,Math.min(100,p.armor)):0;
@@ -293,7 +296,7 @@ export class RoyaleMatch3D{
  constructor(sim,anchor,{seatCount=30,avatars=[],openingSeconds=DEFAULT_OPENING_SECONDS,zoneSeed,mode='solo'}={}){
   this.sim=sim;this.mode=mode==='duo'?'duo':'solo';this.ally=null;this.center={x:anchor.x,z:anchor.z};this.avatars=avatars;
   this.finale=planFinale(sim.world,this.center,Number.isFinite(zoneSeed)?zoneSeed:Math.floor(Math.random()*0x100000000));
-  this.time=0;this.acc=0;this.result=null;this.winnerId=null;this.bots=[];this.playerTagTimes=[];this.allyCueUntil=0;this.allyCueReadyAt=0;
+  this.time=0;this.acc=0;this.result=null;this.winnerId=null;this.playerExit=null;this.bots=[];this.playerTagTimes=[];this.allyCueUntil=0;this.allyCueReadyAt=0;
   const opening=Number.isFinite(openingSeconds)?Math.min(12,Math.max(0,openingSeconds)):DEFAULT_OPENING_SECONDS;
   const n=Math.min(29,Math.max(0,(Number.isFinite(seatCount)?Math.trunc(seatCount):30)-1));
   // At most 30 entrants in either mode. Reserve one existing seat for the
@@ -326,7 +329,8 @@ export class RoyaleMatch3D{
   this.acc+=Math.min(.10,dt);
   if(this.acc<.12)return;
   const elapsed=this.acc;this.acc=0;this.time+=elapsed;
-  const {x,z,radius}=this.zone(),center={x,z},arena={center,radius,shrinkSpeed:this.time>=INITIAL_ZONE_WAIT&&radius>this.finale.radius?ZONE_SHRINK_PER_SECOND:0};
+  const {x,z,radius}=this.zone(),center={x,z},arena={center,radius,shrinkSpeed:this.time>=INITIAL_ZONE_WAIT&&radius>this.finale.radius?ZONE_SHRINK_PER_SECOND:
+   hasShowdown(this.finale)&&this.time>=SHOWDOWN_AT&&radius>SHOWDOWN_RADIUS?SHOWDOWN_RATE:0};
   if(gap(p,center)>radius-6)this.allyCueUntil=0;
   // Only the existing isolated preview's entities participate.
   const actors=[...bots,p],rivals=this.ally?bots.filter(b=>b!==this.ally):bots;const floor=sim.world;
@@ -463,7 +467,9 @@ export class RoyaleMatch3D{
    const tagLoss=tags.get(actor)||0;
    const absorbed=actor===p?Math.min(armor,tagLoss):0;
    if(absorbed>0)p.armor=armor-absorbed;
-   actor.health=Math.max(0,actor.health-tagLoss+absorbed-zoneLoss);
+   const nextHealth=Math.max(0,actor.health-tagLoss+absorbed-zoneLoss);
+   if(actor===p&&nextHealth<=0)this.playerExit=tagLoss-absorbed>=actor.health?'rival':zoneLoss>0?'zone':null;
+   actor.health=nextHealth;
   }
   const living=actors.filter(a=>a.health>0);
   if(this.mode==='duo'&&p.health<=0){
@@ -492,10 +498,23 @@ export class RoyaleMatch3D{
   return {canCall:available&&cooldown===0,active:available&&this.time<this.allyCueUntil,cooldown};
  }
  zone(){return zoneProgress(this.center,this.finale,this.time);}
+ zoneBrief(){
+  const current=this.zone();
+  const stop=INITIAL_ZONE_WAIT+(OPENING_RADIUS-this.finale.radius)/ZONE_SHRINK_PER_SECOND;
+  const showdown=hasShowdown(this.finale);
+  const phase=this.time<INITIAL_ZONE_WAIT?'waiting':this.time<stop?'closing':
+   !showdown?'final':this.time<SHOWDOWN_AT?'showdown-wait':'showdown';
+  const showdownEnd=SHOWDOWN_AT+(FINAL_RADIUS-SHOWDOWN_RADIUS)/SHOWDOWN_RATE;
+  const next=phase==='waiting'?INITIAL_ZONE_WAIT:phase==='closing'?stop:
+   phase==='showdown-wait'?SHOWDOWN_AT:phase==='showdown'?showdownEnd:this.time;
+  return {phase,seconds:Math.max(0,Math.ceil(next-this.time)),
+   final:{...this.finale,...(phase.startsWith('showdown')?{radius:SHOWDOWN_RADIUS}:{})},
+   outside:gap(this.sim.player,current)>current.radius};
+ }
  snapshot(){
   const p=this.sim.player,ally=this.ally,opponentsRemaining=this.bots.filter(b=>b!==ally&&b.health>0).length;
   return {mode:this.mode,remaining:opponentsRemaining+Number(p.health>0)+Number(!!ally&&ally.health>0),
    opponentsRemaining,ally:ally?{id:ally.id,health:ally.health,x:ally.x,z:ally.z}:null,allyCue:this.allyCueState(),
-   result:this.result,winnerId:this.winnerId,playerEliminated:p.health<=0,elapsed:this.time};
+   result:this.result,winnerId:this.winnerId,playerEliminated:p.health<=0,playerExit:this.playerExit,elapsed:this.time};
  }
 }

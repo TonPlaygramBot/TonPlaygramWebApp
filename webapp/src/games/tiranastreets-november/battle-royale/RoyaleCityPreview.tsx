@@ -115,6 +115,8 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
   runtime.current?.replayRoyaleElimination();
  };
  const player=view?.state.players.local,car=player?.carId;
+ const graphicsError=view?.graphicsError;
+ const activeMatch=started&&!!view?.royale&&!gameOver&&!view?.paused&&!view?.royaleReplay&&!graphicsError;
  const onFoot=!!(view?.royale&&player&&!car);
  const action=(id:string)=>view?.actions.find(a=>a.id===id&&a.visible);
  const primary=action(player?.weapon?'fire':'punch'), reload=action('reload');
@@ -123,9 +125,12 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
   aria-label="Tirana 27 · Battle Royale VS AI">
   <div ref={root} className="tsc-world"/>
   <header className="tsc-header"><strong>TIRANA 27 <small>{`BATTLE ROYALE · ${matchMode.toUpperCase()} VS AI${view?.royaleWeather?` · ${view.royaleWeather.toUpperCase()}`:''}`}</small></strong><button type="button" onClick={onExit}>Leave match</button></header>
-  {!view?.ready&&!error&&<div className="tsc-loading" role="status">{message}…</div>}
-  {error&&<div className="tsc-error" role="alert">{error} <button type="button" onClick={()=>restart()}>Return to loadout</button></div>}
-  {!started&&!queuedKit&&view?.ready&&!error&&<section className="tsc-royale-loadout" aria-labelledby="royale-loadout-title">
+  {!view?.ready&&!error&&!graphicsError&&<div className="tsc-loading" role="status">{message}…</div>}
+  {(error||graphicsError)&&<div className="tsc-error" role="alert">
+   {graphicsError||error}
+   <button type="button" onClick={()=>restart()}>Return to loadout</button>
+  </div>}
+  {!started&&!queuedKit&&view?.ready&&!error&&!graphicsError&&<section className="tsc-royale-loadout" aria-labelledby="royale-loadout-title">
    <h1 id="royale-loadout-title">Choose your loadout</h1>
    <p>Three different items. Three grenades are included. This kit is free for this match.</p>
    {loadout.map((id,slot)=><label key={slot}>Slot {slot+1}
@@ -145,24 +150,25 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
    <button type="button" onClick={start} disabled={!validRoyaleLoadout(loadout)}>Start match</button>
 
   </section>}
-  {view?.royale&&!gameOver&&<div className="tsc-royale-status">
+  {view?.royale&&!gameOver&&!graphicsError&&<div className="tsc-royale-status">
    <span role="status">{view.royale.mode==='duo'?`${view.royale.opponentsRemaining} rivals left`:`${view.royale.remaining} remaining`}</span>
    {view.royale.mode==='duo'&&<span className="tsc-royale-ally" aria-label="AI teammate health">
     {view.royale.ally&&view.royale.ally.health>0?`ALLY · ${Math.ceil(view.royale.ally.health)} HP`:'ALLY ELIMINATED'}
    </span>}
    <label>HP {Math.ceil(player?.health??0)} <meter min={0} max={100} value={player?.health??0}/></label>
   </div>}
-  {started&&view?.royale&&view.royaleZone&&player&&!gameOver&&!view.paused&&!view.royaleReplay&&
-   <RoyaleMiniMap zone={view.royaleZone} player={player} roads={WORLD.roads} supply={view.royaleSupply} ally={view.royale.ally}/>}
-  {started&&view?.royale?.allyCue&&!gameOver&&!view.paused&&!view.royaleReplay&&<button type="button" className="tsc-royale-buddy-cue"
+  {activeMatch&&view?.royale?.allyCue&&<button type="button" className="tsc-royale-buddy-cue"
     disabled={!view.royale.allyCue.canCall} onClick={()=>runtime.current?.action('royale-cue-ally')}>
     {view.royale.allyCue.active?'ALLY FOLLOWING':view.royale.allyCue.cooldown>0?`COME HERE · ${Math.ceil(view.royale.allyCue.cooldown)}s`:'COME HERE'}
   </button>}
-  {started&&view?.royaleSupply&&!gameOver&&!view.paused&&!view.royaleReplay&&<div className={`tsc-royale-supply ${view.royaleSupply.kind==='bonus'?'is-bonus':''}`}>
+  {activeMatch&&view?.royaleZone&&player&&<aside className="tsc-royale-info-rail" aria-label="Zone and supplies">
+   <RoyaleMiniMap zone={view.royaleZone} brief={view.royaleZoneBrief} player={player} roads={WORLD.roads} supply={view.royaleSupply} ally={view.royale?.ally}/>
+  {view?.royaleSupply&&<div className={`tsc-royale-supply ${view.royaleSupply.kind==='bonus'?'is-bonus':''}`}>
    {view.royaleSupply.canClaim?<button type="button" onClick={()=>runtime.current?.action('royale-supply')}>{view.royaleSupply.kind==='roof'?'OPEN ROOFTOP MEDKIT':view.royaleSupply.cache==='gear'?'OPEN GEAR + MEDS':'OPEN MEDICAL SUPPLY'}</button>:
     view.royaleSupply.kind==='roof'?<span>ROOFTOP MEDKIT</span>:<span role="status">{view.royaleSupply.status==='incoming'?(view.royaleSupply.carrier==='helicopter'?'HELICOPTER SUPPLY INCOMING':'PLANE SUPPLY INCOMING'):(view.royaleSupply.cache==='gear'?'GEAR + MEDS AVAILABLE':'MEDICAL SUPPLY AVAILABLE')} · {view.royaleSupply.seconds}s</span>}
   </div>}
-  {started&&view?.insertion&&<section className="tsc-royale-flight" aria-label="Flight over central Tirana">
+  </aside>}
+  {started&&!graphicsError&&view?.insertion&&<section className="tsc-royale-flight" aria-label="Flight over central Tirana">
    <div><strong>Flight over Tirana</strong><small>Choose where to jump · {view.insertion.secondsLeft}s</small>
     <progress aria-label="Flight progress" value={view.insertion.progress} max={1}/>
     <small role="status">{dropNotice||'Tap the planner to place a landing pin'}</small>
@@ -193,19 +199,20 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
       :<circle cx={100*pin[0]} cy={72*pin[1]} r="4" fill="#fbac5c" stroke="#fff" />)}
    </svg>
   </section>}
-  {view?.royaleGlide&&!view.paused&&<aside className="tsc-royale-glide" aria-label="Parachute controls">
+  {view?.royaleGlide&&!view.paused&&!graphicsError&&<aside className="tsc-royale-glide" aria-label="Parachute controls">
    <strong>{view.royaleGlide.altitude} m</strong> · One hand steers · Hold both to slow down
   </aside>}
-  {started&&view?.paused&&!view.insertion&&!gameOver&&<div className="tsc-loading"><button type="button" onClick={()=>runtime.current?.resume()}>Resume</button></div>}
-  {gameOver&&view?.royaleReplay&&<div className="tsc-royale-replay" aria-label="Elimination replay">
+  {started&&view?.paused&&!view.insertion&&!gameOver&&!graphicsError&&<div className="tsc-loading"><button type="button" onClick={()=>runtime.current?.resume()}>Resume</button></div>}
+  {gameOver&&!graphicsError&&view?.royaleReplay&&<div className="tsc-royale-replay" aria-label="Elimination replay">
    <p role="status">REPLAY · OPPONENT VIEW</p>
    {view.royaleReplay.impact&&<i className="tsc-royale-replay-impact" aria-hidden="true"/>}
    <button type="button" onClick={()=>runtime.current?.stopRoyaleReplay()}>Skip replay</button>
   </div>}
-  {recap&&<section className="tsc-royale-recap" aria-labelledby="royale-recap-title">
+  {recap&&!graphicsError&&<section className="tsc-royale-recap" aria-labelledby="royale-recap-title">
    <div className="tsc-recap-card">
     <p>ROUND RECAP · {matchMode.toUpperCase()} VS AI</p>
     <h2 ref={recapTitle} tabIndex={-1} id="royale-recap-title">{recap.title}</h2>
+    {recap.cause&&<p className="tsc-recap-cause">{recap.cause}</p>}
     <dl>
      <div><dt>Placement</dt><dd>{recap.placement===null?'—':`#${recap.placement}`}</dd></div>
      <div><dt>Time</dt><dd>{recap.time}</dd></div>
@@ -216,7 +223,7 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
     {recapReplayAvailable&&<button type="button" onClick={playRecapReplay}>Watch replay again</button>}
    </div>
   </section>}
-  {started&&view?.ready&&!view.paused&&!gameOver&&<>
+  {started&&view?.ready&&!view.paused&&!gameOver&&!graphicsError&&<>
    <div className="tsc-look" aria-label="Drag to look" {...press('look')} onContextMenu={e=>e.preventDefault()}/>
    {view.royaleGlide?<div className="tsc-chute-hands" aria-label="Parachute steering">
     <button type="button" aria-label="Hold left parachute control" {...press('chute-left')}>LEFT</button>

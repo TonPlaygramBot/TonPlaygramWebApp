@@ -35,6 +35,6 @@ test('minimap zone reads the live match center and shrinks without falling below
  game.time=38;
  assert.equal(game.zone().radius,91.75);
  game.time=200;
- assert.equal(game.zone().radius,12);
+ assert.equal(game.zone().radius,5);
  assert.equal(start.radius,115);
 });
