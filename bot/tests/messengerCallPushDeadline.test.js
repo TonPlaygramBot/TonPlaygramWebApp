@@ -36,6 +36,7 @@ test('at 35s the room has 25s remaining, with absolute expiry and minimal metada
   const envelope = JSON.parse(f.captured[0].options.body).message;
   assert.equal(envelope.android.ttl, '25s');
   assert.equal(envelope.android.notification.channel_id, 'incoming_calls');
+  assert.equal(envelope.android.notification.tag, 'tpg-messenger-call:' + f.data.roomId);
   assert.deepEqual(envelope.data, { type: 'friendCall', roomId: f.data.roomId, expiresAt: String(f.data.expiresAt) });
 });
 

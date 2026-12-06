@@ -1,6 +1,11 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { TonConnectUIProvider } from '@tonconnect/ui-react';
+import { Capacitor } from '@capacitor/core';
+import { App } from '@capacitor/app';
+import { PushNotifications } from '@capacitor/push-notifications';
+import { socket } from '../utils/socket.js';
+import { subscribeMessengerTrayCleanup } from './messengerTrayCleanup.mjs';
 import { ArrowUpRight, Download, MessageCircle, UserRound } from 'lucide-react';
 import BackNavigationProvider from '../components/BackNavigationProvider.jsx';
 import useTelegramAuth from '../hooks/useTelegramAuth.js';
@@ -14,6 +19,10 @@ const LegalPage = lazy(() => import('../pages/LegalPage.jsx'));
 
 export function SocialShell() {
   const location = useLocation();
+  useEffect(() => subscribeMessengerTrayCleanup({
+    enabled: import.meta.env.VITE_MESSENGER_TRAY_CLEANUP_STAGING === 'true',
+    capacitor: Capacitor, app: App, push: PushNotifications, socket
+  }), []);
   const [online, setOnline] = useState(() => navigator.onLine);
   useEffect(() => {
     const refresh = () => setOnline(navigator.onLine);
