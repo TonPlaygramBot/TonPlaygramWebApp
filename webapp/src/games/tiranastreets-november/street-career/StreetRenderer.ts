@@ -1,3 +1,4 @@
+import {isRoyaleCanopy,royaleParachuteCameraRadius} from '../battle-royale/royaleParachutePose.mjs';
 import type {RoyaleInsertionSample} from '../battle-royale/royaleInsertion.mjs';
 import {LANA_SKI_Y} from './lanaJetSki.mjs';
 import { GameplayFrameStats } from './gameplayFrameStats.mjs';
@@ -135,7 +136,10 @@ export class StreetRenderer extends CityRenderer {
       this.bodyRig.update(actor,{...p,weapon:''},{...sim.body,yaw:craft.heading,pitch:0},state.elapsed,dt,undefined,false,craft);
       return true;
     }
-    this.bodyRig.update(actor, p, sim.body, state.elapsed, dt, car, car ? this.vehicleView === 'cockpit' : this.eyeView || this.cameraInsidePlayer);
+    const chute=sim.access.parachute as {open:boolean;steer?:number;brake?:number};
+    const glide=isRoyaleCanopy(state.mode,chute.open);
+    this.bodyRig.update(actor, p, sim.body, state.elapsed, dt, car,
+      car ? this.vehicleView==='cockpit' : !glide&&(this.eyeView||this.cameraInsidePlayer),undefined,glide?chute:undefined);
     const sight=streetOpticalView(p,sim.body,sim.access,!!car);
     if(sight.hideHeldProp||sim.access.parachute.open)this.bodyRig.weapon.visible=false;
     return true;
@@ -158,6 +162,7 @@ export class StreetRenderer extends CityRenderer {
     const previousNear = this.camera.near;
     this.camera.near=car&&this.vehicleView==='cockpit'?.035:.15;
     const aircraft=sim.flight.current,craft=sim.lanaSki?.current;
+    const glide=isRoyaleCanopy(state.mode,sim.access.parachute.open);
     this.airMobility.pilotAircraftId=aircraft&&sim.flight.view==='pilot'?aircraft.id:null;
     if(craft){
       this.flightHeading=undefined;this.flightId=undefined;
@@ -187,6 +192,19 @@ export class StreetRenderer extends CityRenderer {
         this.camera.position.set(aircraft.x-d.x*follow,aircraft.y+5-d.y*follow,aircraft.z-d.z*follow);
         this.camera.lookAt(aircraft.x+d.x*40,aircraft.y+d.y*40,aircraft.z+d.z*40);
       }
+    } else if(glide) {
+      // A short, collision-aware aerial camera; the saved foot/driving view
+      // resumes automatically on touchdown. Frame the full wing in portrait.
+      this.flightHeading=undefined;this.flightId=undefined;this.cameraInsidePlayer=false;
+      const focus={x:p.x,y:b.y+2.45,z:p.z};
+      const look=T.MathUtils.clamp(this.pitch,-.23,.20);
+      const target={x:p.x-Math.sin(this.yaw)*1.9,y:focus.y+look*5,z:p.z-Math.cos(this.yaw)*1.9};
+      this.followCamera.update(this.camera,{
+        key:'royale-glide',anchor:focus,yaw:this.yaw,pitch:-.15,aimTarget:target,
+        distance:royaleParachuteCameraRadius(this.camera.aspect,this.settings.fov),dt,
+        cast:(origin,direction,distance)=>sim.world.cast(origin,direction,distance,[]).distance,
+        ground:(x,z)=>sim.world.surface(x,z,b.y)
+      });
     } else if (car) {
       this.flightHeading=undefined;this.flightId=undefined;
       if(this.vehicleView==='cockpit'){
@@ -232,7 +250,7 @@ export class StreetRenderer extends CityRenderer {
         }
       }
     }
-    if(!car&&!aircraft&&!craft)this.bodyRig.setEyeView(this.eyeView||this.cameraInsidePlayer);
+    if(!car&&!aircraft&&!craft)this.bodyRig.setEyeView(!glide&&(this.eyeView||this.cameraInsidePlayer));
     const d = car?driverDirection(car,this.yaw,this.pitch):direction3(this.yaw, this.pitch);
     if(car&&this.vehicleView==='cockpit'){const up=driverUp(car);this.camera.up.set(up.x,up.y,up.z);}
     if(car&&this.vehicleView==='cockpit')this.camera.lookAt(

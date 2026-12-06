@@ -2,6 +2,7 @@ import {LANA_SKI_Y,type LanaCraft} from './lanaJetSki.mjs';
 import {pocketWeapon,isPocketWeapon} from '../PocketWeapons';
 import { weaponPose, weaponAnchors, weaponHandFrame } from './weaponPose.mjs';
 import * as T from 'three';
+import {royaleParachuteGrip} from '../battle-royale/royaleParachutePose.mjs';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Actor } from '../cityBaseRenderer';
 import type { Player, Car } from '../shared/engine.mjs';
@@ -321,7 +322,8 @@ export class FirstPersonBody {
     dt: number,
     car?: Car,
     firstPerson = true,
-    craft?:LanaCraft
+    craft?:LanaCraft,
+    glide?:{steer?:number;brake?:number}
   ) {
     this.bind(actor, firstPerson);
     // Resuming a backgrounded tab should not fast-forward a stride or a blend.
@@ -459,6 +461,14 @@ export class FirstPersonBody {
       set('spine',-.17);set('spine1',-.09);
       this.weapon.visible=false;
     }
+    if(glide){
+      const ease=T.MathUtils.clamp(this.airBlend,.35,1);
+      set('leftupleg',-.38*ease,0,.09);
+      set('rightupleg',-.38*ease,0,-.09);
+      set('leftleg',.58*ease);
+      set('rightleg',.58*ease);
+      set('spine',-.085);
+    }
     const a = b.action,
       phase = a ? T.MathUtils.clamp((time - a.start) / a.duration, 0, 1) : 0,
       swing = Math.sin(Math.PI * phase);
@@ -574,7 +584,7 @@ export class FirstPersonBody {
     // With hands free, the supplied idle/walk/run clips already have a natural
     // arm swing. Do not force their wrists into a fixed camera-space stance,
     // which crosses them into the torso while the body turns toward travel.
-    const freeArms = !p.weapon && !car && !b.guard && !a && (!p.arrest || p.arrest.phase === 'pursuit') && !b.crouched;
+    const freeArms = !glide && !p.weapon && !car && !b.guard && !a && (!p.arrest || p.arrest.phase === 'pursuit') && !b.crouched;
     const authoredArms = freeArms && !!this.activeMotion && this.freeArmClips.has(this.activeMotion);
     if (freeArms && !authoredArms) {
       // For a static skin, use the avatar's body-facing basis, independently
@@ -612,6 +622,15 @@ export class FirstPersonBody {
       r=mount(.35,.764,.402);
     }
 
+    if(glide){
+      // Use the same local handle centres as the live line/loop meshes.
+      const target=(side:'left'|'right')=>{
+        const {x,y,z}=royaleParachuteGrip(side,glide.steer,glide.brake);
+        return new T.Vector3(p.x+x*Math.cos(b.yaw)+z*Math.sin(b.yaw),b.y+y,
+          p.z-x*Math.sin(b.yaw)+z*Math.cos(b.yaw));
+      };
+      left=target('left');r=target('right');
+    }
     const configForGrip=WEAPON_BY_ID.get(p.weapon);
     const fistAmount=!car&&!armed
       ? this.turiLookImpact
@@ -630,6 +649,9 @@ export class FirstPersonBody {
         solved=solveHumanoidGrip(root,this.bones,side,target,along,normal,.9);
       }else if(craft){
         solved=solveHumanoidGrip(root,this.bones,side,target,new T.Vector3(forward.x,0,forward.z),new T.Vector3(side==='left'?1:-1,0,0).applyAxisAngle(new T.Vector3(0,1,0),b.yaw),.75);
+      }else if(glide){
+        solved=solveHumanoidGrip(root,this.bones,side,target,new T.Vector3(0,1,0),
+          new T.Vector3(-Math.sin(b.yaw),0,-Math.cos(b.yaw)),.90);
       }else if(armed&&!(reload&&side==='left')&&!(configForGrip?.category==='melee'&&side==='left')){
         const frame=weaponHandFrame(p.weapon,side);
         const along=new T.Vector3(frame.along.x,frame.along.y,frame.along.z).normalize().applyQuaternion(weaponRotation);
@@ -643,7 +665,7 @@ export class FirstPersonBody {
     }
     // Finger joints for gripping hands are posed in measured anatomical space.
     // Keep the relaxed reload hand open instead of leaving a clenched fist.
-    if(reload&&!car)for(const [name,bone] of this.bones)
+    if(reload&&!car&&!glide)for(const [name,bone] of this.bones)
       if(/^lefthand(index|middle|ring|pinky|thumb)/.test(name))bone.quaternion.copy(this.rests.get(bone)!);
     this.turiLookImpact?.update({
       enabled: !firstPerson && !car && !p.aircraftId && p.health > 0 && !down && !seated &&
