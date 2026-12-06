@@ -4,6 +4,16 @@ export const ROYALE_ORBIT=Object.freeze({x:-17,z:-78,rx:285,rz:238,seconds:52});
 const START=-.72,OPEN=1.25,HEIGHT=123,DELTA_LIMIT=.15,MARGIN=22;
 const finite=Number.isFinite;
 const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
+const ROOF_SAMPLE=.52, ROOF_LEVEL_TOLERANCE=.07, MIN_ROOF_RISE=3.6;
+const roofSamples=[[0,0],[ROOF_SAMPLE,0],[-ROOF_SAMPLE,0],[0,ROOF_SAMPLE],[0,-ROOF_SAMPLE],
+ [.37,.37],[-.37,.37],[.37,-.37],[-.37,-.37]];
+/** Evaluate a stable standing point without moving the player or inventing support. */
+function stableRoof(world,x,z,y,height=1.8){
+ const ground=world.surface(x,z,-1e6);
+ if(!finite(ground)||y-ground<MIN_ROOF_RISE)return false;
+ return roofSamples.every(([dx,dz])=>Math.abs(world.surface(x+dx,z+dz)-y)<=ROOF_LEVEL_TOLERANCE)&&
+   world.clearance({x,z,y:y+.025},height,.36);
+}
 const course=(t)=>{
  const a=START+t*2*Math.PI;
  return {x:ROYALE_ORBIT.x+ROYALE_ORBIT.rx*Math.cos(a),
@@ -21,6 +31,11 @@ export function selectRoyaleDropTarget(route,u,v){
  if(!target)return false;
  const y=route.world.surface(target.x,target.z);
  if(!finite(y)||!route.world.clearance({...target,y:y+.05},1.8,.34))return false;
+ const ground=route.world.surface(target.x,target.z,-1e6);
+ // A rooftop must support the whole player. Reject narrow parapets and crowded peaks,
+ // rather than growing their collision footprint or snapping to another location.
+ const roof=y-ground>=MIN_ROOF_RISE;
+ if(roof&&!stableRoof(route.world,target.x,target.z,y))return false;
  // Only accept a pin with an actual reachable door window still ahead.
  let best=Infinity,releaseAt=null;
  for(let t=Math.max(OPEN,route.elapsed);t<=ROYALE_ORBIT.seconds;t+=.2){
@@ -29,7 +44,7 @@ export function selectRoyaleDropTarget(route,u,v){
   if(dist<best&&launchAt(route.world,at)&&canGlideTo(at,{...target,y})&&hasGlideCorridor(route.world,at,{...target,y})){best=dist;releaseAt=t;}
  }
  if(releaseAt===null)return false;
- route.target={...target,y};route.releaseAt=releaseAt;
+ route.target={...target,y,...(roof?{roof:true}:{})};route.releaseAt=releaseAt;
  return true;
 }
 function canGlideTo(at,target){
@@ -108,8 +123,11 @@ export function stepRoyaleGlide(p,b,chute,intent,world,height,dt){
  const amount=1-Math.exp(-dt*7);
  let turn=raw(intent.x);
  const pitch=raw(intent.y);
+ // Turning or diving takes control for the rest of the drop. Letting go must not
+ // silently steer the player off a roof they deliberately approached.
+ if(Math.abs(turn)>.12||pitch>.12)delete chute.target;
  const target=chute.target;
- const auto=target&&Math.abs(turn)<.04&&Math.abs(pitch)<.04;
+ const auto=target&&Math.abs(turn)<.04;
  const meters=target?Math.hypot(target.x-p.x,target.z-p.z):Infinity;
  if(auto&&meters>.05){
   const desired=Math.atan2(p.x-target.x,p.z-target.z);
@@ -121,18 +139,32 @@ export function stepRoyaleGlide(p,b,chute,intent,world,height,dt){
  const heading=b.yaw-chute.steer*(1.05+.48*chute.brake)*dt;
  // direction3 uses negative sin/cos, so right input decreases game yaw.
  b.yaw=Math.atan2(Math.sin(heading),Math.cos(heading));p.heading=b.yaw;
- const glide=auto?Math.min(9,meters*1.8):9+Math.max(0,pitch)*3.2-chute.brake*4.7;
+ // Holding both chute handles gives enough braking control for a short roof.
+ const glide=auto?Math.min(9,meters*1.8)*(1-.4*chute.brake):9+Math.max(0,pitch)*3.2-chute.brake*7.1;
  const vx=auto?(target.x-p.x)*glide/Math.max(.01,meters):-Math.sin(b.yaw)*glide;
  const vz=auto?(target.z-p.z)*glide/Math.max(.01,meters):-Math.cos(b.yaw)*glide;
  b.vx+=(vx-b.vx)*amount;b.vz+=(vz-b.vz)*amount;
- const q={x:p.x,y:b.y,z:p.z};
- world.move(q,b.vx*dt,b.vz*dt,height,0);
- p.x=q.x;p.z=q.z;p.speed=glide;
  const sink=-4.8-Math.max(0,pitch)*1.9+chute.brake*1.5;
  b.vy+=(sink-b.vy)*amount;
- const floor=world.surface(p.x,p.z,b.y+.02);
- b.y+=b.vy*dt;b.grounded=false;b.locomotion='fall';
- if(b.y>floor)return false;
- b.y=floor;b.vx=b.vy=b.vz=0;b.grounded=true;chute.open=false;p.speed=0;
- return true;
+ // Sweep forward AND down in capsule-sized increments. Checking only the
+ // frame's final X/Z misses a roof crossed just before its opposite lip.
+ const dx=b.vx*dt,dz=b.vz*dt,dy=b.vy*dt;
+ const steps=Math.max(1,Math.ceil(Math.max(Math.hypot(dx,dz),Math.abs(dy))/.12));
+ const q={x:p.x,y:b.y,z:p.z};
+ b.grounded=false;b.locomotion='fall';p.speed=glide;
+ for(let i=0;i<steps;i++){
+  world.move(q,dx/steps,dz/steps,height,0,true);
+  const floor=world.surface(q.x,q.z,q.y+.02);
+  const nextY=q.y+dy/steps;
+  if(nextY<=floor&&world.clearance({x:q.x,z:q.z,y:floor+.01},height,.34)){
+   Object.assign(p,{x:q.x,z:q.z,speed:0});
+   Object.assign(b,{y:floor,vx:0,vy:0,vz:0,grounded:true});
+   chute.open=false;
+   return true;
+  }
+  q.y=nextY;
+ }
+ Object.assign(p,{x:q.x,z:q.z});
+ b.y=q.y;
+ return false;
 }
