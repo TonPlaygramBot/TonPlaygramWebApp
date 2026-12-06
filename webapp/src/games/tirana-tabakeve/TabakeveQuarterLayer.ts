@@ -193,10 +193,10 @@ export class TabakeveQuarterLayer {
    // art, not an assertion about the precise floor or gym interior.
    if(bay.style==='gym'&&bay.name==='ENERGYM'&&String(bay.buildingId)==='682723386'){
     box(0,base+.18,.097,width-.11,.23,.048,0x363a39);
-    box(0,base+glazing-.15,.122,width-.11,.075,.068,0x282f2f);
+    box(0,base+glazing-.15,.108,width-.11,.075,.064,0x282f2f);
     for(const x of [-width*.46,width*.46])
-     box(x,base+glazing*.51,.126,.051,glazing-.12,.049,0x363b3b);
-    box(0,base+glazing*.71,.133,width-.12,.034,.051,0xb07158);
+     box(x,base+glazing*.51,.109,.051,glazing-.12,.049,0x363b3b);
+    box(0,base+glazing*.71,.111,width-.12,.034,.051,0xb07158);
    }
    if(bay.furniture){
     // Compact bistro set with chairs parallel to the wall, not in the walking line.
