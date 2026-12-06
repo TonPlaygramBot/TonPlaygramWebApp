@@ -5,6 +5,7 @@ import * as T from '../webapp/node_modules/three/build/three.module.js';
 import {GLTFLoader} from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
 import {applyRacingKartFinish} from '../webapp/src/games/kartroyale/kartSurfaceFinish.mjs';
 import {KARTS} from '../webapp/src/games/kartroyale/vehicleCatalog.mjs';
+import {FUTURE_KART_BY_ID} from '../webapp/src/games/kartroyale/futureKartConcepts.mjs';
 
 const nodes=['body','wheel_fl','wheel_fr','wheel_rl','wheel_rr','steer_fl','steer_fr',
   'driver_eye','driver_mount','steering_wheel','pedal_brake','pedal_throttle','exhaust_mount'];
@@ -16,7 +17,7 @@ function inspect(root){
  return {min:b.min.toArray(),max:b.max.toArray(),draws,triangles,
   pivots:nodes.map(n=>{const part=root.getObjectByName(n);assert.ok(part,n);return [part.position.toArray(),part.quaternion.toArray()];})};
 }
-const roster=KARTS.map(k=>k.id);
+const roster=KARTS.filter(k=>!FUTURE_KART_BY_ID.has(k.id)).map(k=>k.id);
 for(const id of roster)for(const low of [false,true]){
  test(`${id} ${low?'distance':'close'} finish preserves the race rig and draw budget`,async()=>{
   const data=await readFile(new URL(`../webapp/public/assets/kart-royale/karts/${id}${low?'-lod':''}.glb`,import.meta.url));

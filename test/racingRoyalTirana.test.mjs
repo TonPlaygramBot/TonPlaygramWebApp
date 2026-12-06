@@ -184,8 +184,8 @@ test('swept food collisions catch fast crossing karts instead of tunnelling', ()
     )
   );
 });
-test('eight unique kart types are selectable and stale IDs cannot bypass validation', () => {
-  assert.equal(simulation.KARTS.length, 8);
+test('fourteen unique kart types are selectable and stale IDs cannot bypass validation', () => {
+  assert.equal(simulation.KARTS.length, 14);
   assert.equal(
     new Set(simulation.KARTS.map((k) => k.id)).size,
     simulation.KARTS.length

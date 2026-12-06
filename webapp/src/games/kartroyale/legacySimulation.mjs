@@ -1,7 +1,7 @@
 import { initializeRaceItems, shouldAIUseRaceItem, stepRaceItems } from './raceItems.mjs';
 import {KART_LENGTH, kartBodyWidth, kartPassingRoom} from './racingDimensions.mjs';
 import { stepDrift, stepBoostPads, stepSlipstream } from './arcadeRules.mjs';
-import {KARTS} from './vehicleCatalog.mjs';
+import {KARTS,defaultKartForSlot} from './vehicleCatalog.mjs';
 import {localBattleRival,localTrackRival,rivalDefensiveSide,rivalAllowsBoost} from './localRaceRivals.mjs';
 import {planRacecraft,aiRecoveryPose} from './racecraft.mjs';
 import {createRaceTelemetry,recordTimingGate,stepRaceTelemetry} from './raceTelemetry.mjs';
@@ -187,7 +187,7 @@ export function createRacer(track, id, name, slot = 0, ai = false, startPose = n
   const p = startPose ?? sampleCircuitDistance(track, -18 - Math.floor(slot / 2) * 9),
     index = p.index,
     lane = startPose ? 0 : (slot % 2 ? 1 : -1) * Math.min(1.65, (track.points[index].width ?? track.width) / 4);
-  const kart = KARTS[slot % KARTS.length];
+  const kart = defaultKartForSlot(slot);
   const racer = {
     id,
     name: String(name).slice(0, 18),
