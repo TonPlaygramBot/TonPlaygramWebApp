@@ -97,7 +97,9 @@ test('aim reacts first, tagged health requires a clear game path and avoids stac
  canSee=true;
  for(let i=0;i<3;i++)match.step(.05);
  assert.equal(sim.player.health,100);
- assert.ok(match.bots.every(b=>b.anim==='aim'));
+ // A staggered local scan is allowed before the preparation pose.
+ for(let i=0;i<9;i++)match.step(.05);
+ assert.ok(match.bots.some(b=>b.anim==='aim'));
  for(let i=0;i<12;i++)match.step(.05);
  assert.ok(sim.player.health<100&&sim.player.health>=46);
 });
@@ -489,4 +491,50 @@ test('blocked Come here makes no fake motion and a dead ally cannot be called',(
  ally.health=0;
  assert.equal(match.cueAlly(),false);
  assert.equal(match.snapshot().allyCue.active,false);
+});
+
+test('only two entrants pursue distant Turi; nearby rival rounds can still finish',()=>{
+ const sim={world:world(),state:{npcs:[],pickups:[]},player:{...anchor,id:'local',health:100},
+  body:{grounded:true,y:.08},cars:()=>[]};
+ const match=new RoyaleMatch3D(sim,anchor,{seatCount:7,openingSeconds:0,zoneSeed:17});
+ const positions=[[10,0],[-10,0],[1,18],[-1,18],[1,-18],[-1,-18]];
+ match.bots.forEach((b,i)=>Object.assign(b,{x:positions[i][0],z:positions[i][1],weapon:'arcade-item'}));
+ for(let i=0;i<3;i++)match.step(.05);
+ const seekers=match.bots.filter(b=>b.goal.type==='search'&&b.goal.point.id==='local');
+ assert.equal(seekers.length,2);
+ assert.ok(match.bots.some(b=>b.goal.point.id?.startsWith('royale-player-')));
+ assert.equal(sim.player.health,100);
+});
+
+test('obstructed player is never chased on first sight; a seen point stays fixed and expires',()=>{
+ let clear=false;
+ const sim={world:{...world(),clear(){return clear;}},state:{npcs:[],pickups:[]},player:{...anchor,id:'local',health:100},
+  body:{grounded:true,y:.08},cars:()=>[]};
+ const match=new RoyaleMatch3D(sim,anchor,{seatCount:2,openingSeconds:0,zoneSeed:17}),bot=match.bots[0];
+ Object.assign(bot,{x:13,z:0,weapon:'arcade-item'});
+ const tick=()=>{for(let i=0;i<3;i++)match.step(.05);};
+ tick();
+ assert.equal(bot.goal.type,'roam');
+ clear=true;
+ while(bot.goal.type==='roam'&&match.time<1)tick();
+ assert.equal(bot.goal.type,'search');
+ assert.equal(bot.goal.point.x,0);
+ clear=false;sim.player.x=-4;
+ tick();
+ assert.equal(bot.goal.type,'search');
+ assert.equal(bot.goal.point.x,0);
+ while(match.time<2.4)tick();
+ assert.equal(bot.observed,null);
+ assert.equal(bot.goal.type,'roam');
+ assert.equal(sim.player.health,100);
+});
+
+test('ground entrants ignore a visible rooftop player on a different floor',()=>{
+ const sim={world:world(),state:{npcs:[],pickups:[]},player:{...anchor,id:'local',health:100},
+  body:{grounded:true,y:12},cars:()=>[]};
+ const match=new RoyaleMatch3D(sim,anchor,{seatCount:2,openingSeconds:0,zoneSeed:17}),bot=match.bots[0];
+ Object.assign(bot,{x:5,z:0,weapon:'arcade-item'});
+ for(let i=0;i<36;i++)match.step(.05);
+ assert.equal(bot.goal.type,'roam');
+ assert.equal(sim.player.health,100);
 });
