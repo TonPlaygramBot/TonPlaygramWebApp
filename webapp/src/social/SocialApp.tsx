@@ -4,6 +4,7 @@ import { TonConnectUIProvider } from '@tonconnect/ui-react';
 import { ArrowUpRight, Download, MessageCircle, UserRound } from 'lucide-react';
 import BackNavigationProvider from '../components/BackNavigationProvider.jsx';
 import useTelegramAuth from '../hooks/useTelegramAuth.js';
+import useNativePushNotifications from '../hooks/useNativePushNotifications.js';
 import { SOCIAL_APP_BASE } from '../../../shared/socialApp.js';
 import SocialInstallPage from './SocialInstallPage';
 import SocialCallController from '../components/SocialCallController.jsx';
@@ -51,6 +52,7 @@ export function SocialShell() {
 
 export default function SocialApp() {
   useTelegramAuth();
+  useNativePushNotifications();
   return <BrowserRouter basename={SOCIAL_APP_BASE}><BackNavigationProvider>
     <TonConnectUIProvider manifestUrl={`${import.meta.env.VITE_PUBLIC_APP_URL || window.location.origin}/tonconnect-manifest.json`}>
       <SocialShell />
