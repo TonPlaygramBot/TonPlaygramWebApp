@@ -147,6 +147,7 @@ export class BuildingAccessVisuals {
   const treads=stairTreads(site);
   for(const t of treads)box(t.landing?0x929b92:0xb4b9ae,t.x,t.y-t.h/2,t.z,t.w,t.h,t.d);
   const foyer=site.kind==='public-foyer';
+  const straight=site.travel==='straight-north'||site.travel==='straight-south';
   if(foyer){root.visible=false;this.foyers.push({site,root});}
   if(foyer&&site.stairs){
    // Each run shares the actual top heights of its tread geometry.
@@ -154,17 +155,30 @@ export class BuildingAccessVisuals {
    for(const t of treads){if(t.landing)continue;const key=t.id.slice(0,t.id.lastIndexOf(':'));if(!flights.has(key))flights.set(key,[]);flights.get(key)!.push(t);}
    for(const run of flights.values()){
     const a=run[0],b=run.at(-1)!;
-    const x=a.x+Math.sign(a.x-site.center.x)*(a.w/2-.045);
     const dy=b.y-a.y,dz=b.z-a.z;
-    for(const t of [a,run[Math.floor(run.length/2)],b])box(0x30393c,x,t.y+.47,t.z,.045,.94,.045);
-    add(0x30393c,new T.BoxGeometry(.055,.055,Math.hypot(dy,dz)+.12)
-     .rotateX(-Math.atan2(dy,Math.abs(dz))*Math.sign(dz)).translate(x,(a.y+b.y)/2+.951,(a.z+b.z)/2));
+    for(const side of straight?[-1,1]:[Math.sign(a.x-site.center.x)]){
+     const x=a.x+side*(a.w/2-.045);
+     const posts=straight?[a,run[Math.floor(run.length/3)],run[Math.floor(2*run.length/3)],b]:[a,run[Math.floor(run.length/2)],b];
+     for(const t of posts)box(0x30393c,x,t.y+.47,t.z,.045,.94,.045);
+     add(0x30393c,new T.BoxGeometry(.055,.055,Math.hypot(dy,dz)+.12)
+      .rotateX(-Math.atan2(dy,Math.abs(dz))*Math.sign(dz)).translate(x,(a.y+b.y)/2+.951,(a.z+b.z)/2));
+    }
    }
   }
   // Both stair runs remain visible; a slim centre rail helps read the turn.
+  if(straight){
+   const [[x0,z0],[x1],,[,z1]]=site.room,y=site.roofY,back=site.travel==='straight-north'?z1:z0;
+   for(const x of [x0,x1]){
+    for(const h of [.45,.93])box(0x30393c,x,y+h,(z0+z1)/2,.055,.055,z1-z0);
+    for(let i=0;i<=6;i++)box(0x30393c,x,y+.47,z0+(z1-z0)*i/6,.049,.94,.049);
+   }
+   for(const h of [.45,.93])box(0x30393c,(x0+x1)/2,y+h,back,x1-x0,.055,.055);
+   box(0x30393c,(x0+x1)/2,y+.47,back,.049,.94,.049);
+  }
   if(site.stairs){
-   box(0x30393c,site.center.x,site.ground+(site.roofY-site.ground)/2,site.center.z,.07,site.roofY-site.ground,3.5);
-   this.label('SHKALLË → TARRACA',root,site.center.x,floor+2.55,site.center.z+3.2,3.7,foyer);
+   if(!straight)box(0x30393c,site.center.x,site.ground+(site.roofY-site.ground)/2,site.center.z,.07,site.roofY-site.ground,3.5);
+   const entry=treads[0];
+   this.label('SHKALLË → TARRACA',root,straight?entry.x:site.center.x,floor+2.55,straight?entry.z:site.center.z+3.2,straight?2:3.7,foyer);
   }else if(!site.economyId&&!foyer){
    const x=site.center.x-site.half+1,z=site.lobbyPoint.z;
    box(0x30393c,x,floor+1.3,z-.85,2.1,2.6,.15);box(0x8b9a9d,x,floor+1.25,z-.75,1.85,2.45,.06);

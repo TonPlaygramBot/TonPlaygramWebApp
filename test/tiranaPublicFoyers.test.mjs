@@ -40,8 +40,8 @@ test('each public foyer can actually be entered and exited via the free door int
  }
 });
 
-test('standing player capsules can walk every tread, landing and upper terrace on both stair buildings',()=>{
- const stairs=sites.filter(site=>site.stairs);
+test('standing player capsules can walk every tread, landing and upper terrace on both original switchback buildings',()=>{
+ const stairs=sites.filter(site=>site.travel==='stairs');
  assert.equal(stairs.length,2);
  for(const site of stairs){
   const treads=stairTreads(site),position={...site.lobbyPoint},top=treads.at(-3);
@@ -54,5 +54,31 @@ test('standing player capsules can walk every tread, landing and upper terrace o
   }
   assert.ok(Math.abs(position.y-site.roofY)<.03,site.id);
   assert.ok(world.clearance(position,height),site.id);
+ }
+});
+
+test('three straight routes are walkable, have guarded narrow roof openings and retain their surrounding roofs',()=>{
+ const straight=sites.filter(site=>site.travel.startsWith('straight-'));
+ assert.equal(sites.filter(site=>site.stairs).length,5);
+ assert.equal(straight.length,3);
+ assert.equal(new Set(straight.map(site=>site.travel)).size,2,'covers both stair directions');
+ for(const site of straight){
+  const steps=stairTreads(site),first=steps[0],position={...site.lobbyPoint};
+  const north=site.travel==='straight-north',sign=north?-1:1;
+  const approach={x:position.x,z:first.z-sign*.4};
+  for(const point of [approach,...steps,site.roof]){
+   world.move(position,point.x-position.x,point.z-position.z,height,.28);
+   assert.ok(Math.hypot(position.x-point.x,position.z-point.z)<.25,point.id||site.id);
+   if(point.y!==undefined)assert.ok(Math.abs(position.y-point.y)<.32,point.id||site.id);
+  }
+  assert.ok(Math.abs(position.y-site.roofY)<.03,site.id);
+  assert.ok(world.clearance(position,height),site.id);
+  const [[left,z0],[right],,[,z1]]=site.room;
+  assert.ok(right-left<3,'only the small stairwell is opened');
+  for(const x of [left,right])
+   assert.equal(world.clearance({x,y:site.roofY,z:site.center.z},height),false,'physical side guardrail');
+  assert.equal(world.clearance({x:first.x,y:site.roofY,z:north?z1:z0},height),false,'physical rear guardrail');
+  assert.ok(world.clearance({x:right+.45,y:site.roofY,z:site.center.z},height),'adjacent roof is usable');
+  assert.ok(Math.abs(world.surface(right+.45,site.center.z,site.roofY+.02)-site.roofY)<.03,'adjacent roof remains solid');
  }
 });
