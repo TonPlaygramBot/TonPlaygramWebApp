@@ -1,5 +1,6 @@
 // Palette variants of the original clothing only: no character, skeleton,
 // face map or asset downloads are changed.
+import {readRoyaleWeekly, WEEKLY_TURI_PALETTE} from './battle-royale/royaleWeekly.mjs';
 export const TURI_OUTFITS = Object.freeze([
   ['original', 'Original', '#202227', '#1f2125', [0,0,0], [0,0,0]],
   ['navy', 'Midnight navy', '#33496b', '#262c37', [.035,.115,.26], [.025,.044,.075]],
@@ -8,13 +9,20 @@ export const TURI_OUTFITS = Object.freeze([
 ].map(([id,label,topSwatch,bottomSwatch,top,bottom]) =>
   Object.freeze({id,label,topSwatch,bottomSwatch,top:Object.freeze(top),bottom:Object.freeze(bottom)})));
 export const TURI_OUTFIT_KEY = 'tonplaygram.tirana-streets.turi-outfit.v1';
-const selected = new Map(TURI_OUTFITS.map(outfit => [outfit.id,outfit]));
+export const TURI_WEEKLY_OUTFIT=Object.freeze({id:WEEKLY_TURI_PALETTE,label:'Ember terracotta',
+  topSwatch:'#8d5645',bottomSwatch:'#373140',top:Object.freeze([.29,.12,.067]),bottom:Object.freeze([.073,.048,.088])});
+const earnedChoices=Object.freeze([...TURI_OUTFITS,TURI_WEEKLY_OUTFIT]);
+export function availableTuriOutfits(){
+  return readRoyaleWeekly().unlocked?earnedChoices:TURI_OUTFITS;
+}
+const selected = new Map(earnedChoices.map(outfit => [outfit.id,outfit]));
 let sessionOutfit;
 export function normalizeTuriOutfit(value) {
-  return typeof value === 'string' && selected.has(value) ? value : 'original';
+  return typeof value === 'string' && selected.has(value)
+    && (value !== WEEKLY_TURI_PALETTE || readRoyaleWeekly().unlocked) ? value : 'original';
 }
 export function selectedTuriOutfit() {
-  if (sessionOutfit !== undefined) return sessionOutfit;
+  if (sessionOutfit !== undefined) return normalizeTuriOutfit(sessionOutfit);
   try { return normalizeTuriOutfit(globalThis.localStorage?.getItem(TURI_OUTFIT_KEY)); }
   catch { return 'original'; }
 }

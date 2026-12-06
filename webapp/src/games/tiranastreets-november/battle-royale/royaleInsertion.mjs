@@ -81,12 +81,39 @@ export function advanceRoyaleInsertion(route,dt){
 export function releaseRoyaleInsertion(route,sim){
  const shot=sampleRoyaleInsertion(route);
  if(route.released||(!shot.canJump&&!shot.autoJump)||sim.player.carId||sim.player.aircraftId)return false;
- const p=sim.player,b=sim.body,access=sim.access;
  const at=launchAt(route.world,{x:shot.x,y:shot.y-3,z:shot.z})??(shot.autoJump?route.fallback:null);
  if(!at)return false;
  const target=route.target&&canGlideTo(at,route.target)&&hasGlideCorridor(route.world,at,route.target)?route.target:undefined;
  if(route.target&&!target&&shot.progress<1)return false;
  const yaw=target?Math.atan2(at.x-target.x,at.z-target.z):Math.atan2(at.x-ROYALE_ORBIT.x,at.z-ROYALE_ORBIT.z);
+ if(!deployRoyaleGlide(sim,at,yaw,target))return false;
+ route.released=true;
+ return true;
+}
+/** Short, fictional landing drill from a checked corridor in the same city world. */
+export function beginRoyalePractice(world,sim){
+ if(sim.player.carId||sim.player.aircraftId)return null;
+ for(let i=0;i<32;i++){
+  const angle=i*2.39996,r=i===0?0:18+i*2.7;
+  const x=ROYALE_ORBIT.x+Math.cos(angle)*r,z=ROYALE_ORBIT.z+Math.sin(angle)*r;
+  const y=world.surface(x,z);
+  if(!finite(y)||!world.clearance({x,y:y+.05,z},1.8,.34))continue;
+  if([[4,0],[-4,0],[0,4],[0,-4]].some(([dx,dz])=>{
+   const h=world.surface(x+dx,z+dz);
+   return !finite(h)||Math.abs(h-y)>.75||!world.clearance({x:x+dx,y:h+.05,z:z+dz},1.8,.34);
+  }))continue;
+  const target={x,y,z};
+  for(const a of [0,Math.PI/2,Math.PI,-Math.PI/2]){
+   const at=launchAt(world,{x:x+Math.sin(a)*53,y:y+33,z:z+Math.cos(a)*53});
+   if(!at||!hasGlideCorridor(world,at,target))continue;
+   // No landing-pin assistance here; the small offset invites manual correction.
+   return deployRoyaleGlide(sim,at,a+.12,undefined)?target:null;
+  }
+ }
+ return null;
+}
+function deployRoyaleGlide(sim,at,yaw,target){
+ const p=sim.player,b=sim.body,access=sim.access;
  const before={x:p.x,z:p.z,speed:p.speed,heading:p.heading,y:b.y,yaw:b.yaw,
    grounded:b.grounded,vx:b.vx,vz:b.vz,vy:b.vy,parachute:access.parachute};
  Object.assign(p,{x:at.x,z:at.z,speed:9,heading:yaw});
@@ -99,7 +126,6 @@ export function releaseRoyaleInsertion(route,sim){
   return false;
  }
  Object.assign(access.parachute,{royale:true,steer:0,brake:0,target});
- route.released=true;
  return true;
 }
 /** Arcade glide physics, opt-in for Royale only. Camera look does not alter glide direction. */

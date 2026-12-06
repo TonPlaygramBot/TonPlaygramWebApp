@@ -1,0 +1,19 @@
+.tsc-royale-weekly {
+  margin-block: .45rem;
+  padding: .55rem .65rem;
+  text-align: left;
+  color: #eee7e2;
+  background: #201e24;
+  border: 1px solid #6b544c;
+  border-radius: .6rem;
+}
+.tsc-royale-weekly summary { cursor: pointer; min-height: 2.25rem; line-height: 2.25rem; font-weight: 700; }
+.tsc-royale-weekly summary small { float: inline-end; color: #efa889; font-variant-numeric: tabular-nums; }
+.tsc-royale-weekly ul { margin: .25rem 0; padding: 0; list-style: none; }
+.tsc-royale-weekly li { display: flex; justify-content: space-between; gap: .4rem; padding: .25rem 0; font-size: .78rem; }
+.tsc-weekly-time { margin: .25rem 0 .55rem; color: #d8c3ba; font-size: .72rem; }
+.tsc-weekly-reward { display: flex; align-items: center; gap: .5rem; font-size: .8rem; }
+.tsc-weekly-reward small { display: block; color: #d8c3ba; }
+.tsc-weekly-swatches { display: flex; flex: 0 0 auto; gap: .15rem; }
+.tsc-weekly-swatches i { width: .85rem; height: 1.6rem; border: 1px solid #baa19a; border-radius: .2rem; }
+.tsc-weekly-reward button { margin-inline-start: auto; min-height: 44px; }

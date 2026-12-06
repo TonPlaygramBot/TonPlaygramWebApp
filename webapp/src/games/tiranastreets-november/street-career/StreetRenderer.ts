@@ -1,3 +1,4 @@
+import {royaleWeatherForRound,withRoyaleWeather,type RoyaleWeatherCondition} from '../battle-royale/royaleWeather.mjs';
 import {isRoyaleCanopy,royaleParachuteCameraRadius} from '../battle-royale/royaleParachutePose.mjs';
 import type {RoyaleInsertionSample} from '../battle-royale/royaleInsertion.mjs';
 import {LANA_SKI_Y} from './lanaJetSki.mjs';
@@ -36,6 +37,14 @@ import {pilotView,angleDifference} from './flightView.mjs';
 /** Unified street campaign presentation: full-body combat, driving and the
  * streamed city share one camera, effects budget and rendering lifecycle. */
 export class StreetRenderer extends CityRenderer {
+  private royaleWeather?:RoyaleWeatherCondition;
+  get royaleWeatherName(){return this.royaleWeather?.name;}
+  setRoyaleWeather(round:number|undefined){
+    const choice=royaleWeatherForRound(round);
+    if(choice===this.royaleWeather)return;
+    this.royaleWeather=choice;
+    this.atmosphere.setPresentation(choice?ambient=>withRoyaleWeather(ambient,choice):undefined);
+  }
   private royaleSupplyModel?:T.Group;
   private royaleSupplyReady=false;
   setRoyaleSupply(view:RoyaleSupplyView|undefined){
@@ -396,6 +405,7 @@ export class StreetRenderer extends CityRenderer {
     }
   }
   override render(state: State | null, id: string, dt: number, lobby: boolean) {
+    if(this.royaleWeather&&state?.mode&&state.mode!=='royale-local-3d')this.setRoyaleWeather(undefined);
     if(this.royaleSupplyModel)this.royaleSupplyModel.visible=this.royaleSupplyReady&&!this.royaleReplay&&!lobby;
     if (this.disposed) return;
     this.airMobility.pilotAircraftId=this.simulation?.flight.view==='pilot'?this.simulation.flight.current?.id??null:null;

@@ -15,6 +15,7 @@ export class CinematicAtmosphere {
   readonly seed:number;
   readonly puddles=new RainPuddles();
   current:ReturnType<typeof environmentAt>;
+  private presentation?: (base:ReturnType<typeof environmentAt>)=>ReturnType<typeof environmentAt>;
   private sun:T.DirectionalLight;
   private hemisphere:T.HemisphereLight;
   private ownSun=false;private ownHemisphere=false;
@@ -83,9 +84,14 @@ export class CinematicAtmosphere {
     this.group.name='Tirana:cinematic-weather-and-time';this.group.add(this.sky,this.rain,this.puddles.group);scene.add(this.group);
     scene.fog=new T.FogExp2(0xb9c4c5,.0006);
   }
+  /** Optional visual profile for an individual game mode, not a shared setting. */
+  setPresentation(presentation?: (base:ReturnType<typeof environmentAt>)=>ReturnType<typeof environmentAt>){
+    this.presentation=presentation;this.surfaceAt=-Infinity;this.shadowAt=-Infinity;
+  }
   update(seconds:number,camera:T.PerspectiveCamera,battery=false){
     if(this.dead)return;
-    const p=this.current=environmentAt(this.seed,seconds);
+    const base=environmentAt(this.seed,seconds);
+    const p=this.current=this.presentation?.(base)??base;
     this.group.userData.environment=p;
     const twilight=streetTwilight(p);
     this.top.set('#739db7').lerp(this.temp.set('#526875'),p.cloud*.55)

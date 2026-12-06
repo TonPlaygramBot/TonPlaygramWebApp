@@ -12,4 +12,5 @@ export function createRoyaleInsertion(world:World):RoyaleInsertion|null;
 export function sampleRoyaleInsertion(route:RoyaleInsertion):RoyaleInsertionSample;
 export function advanceRoyaleInsertion(route:RoyaleInsertion,dt:number):RoyaleInsertionSample;
 export function releaseRoyaleInsertion(route:RoyaleInsertion,sim:{player:Player;body:Body;access:{parachute:Chute;execute(action:{id:string}):boolean}}):boolean;
+export function beginRoyalePractice(world:World,sim:{player:Player;body:Body;access:{parachute:Chute;execute(action:{id:string}):boolean}}):XYZ|null;
 export function stepRoyaleGlide(p:Player,b:Body,chute:Chute,intent:{x:number;y:number},world:World&{move(p:XYZ,dx:number,dz:number,height:number,step?:number):boolean},height:number,dt:number):boolean;
