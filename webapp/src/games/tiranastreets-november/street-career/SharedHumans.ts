@@ -11,11 +11,13 @@ import {nearbyHumans, actorRole, stableActorHash, type HumanAsset} from './human
 
 import {chooseSharedHuman, type SharedAsset} from './sharedCastCore.mjs';
 import {SHARED_GAME_CAST} from './SharedGameCast';
+import {royaleHeldMotion,royaleNPCDisplayPose,type HeldDisplayPose} from './royaleHeldMotion.mjs';
+import {WEAPON_BY_ID} from '../shared/weapons.mjs';
 import {HumanoidAnimation} from './humanoidAnimation.mjs';
 import {humanoidBones} from './humanoidRig.mjs';
 import {prepareHumanMaterials} from './humanMaterials.mjs';
 
-type Actor={root:T.Group;model:T.Object3D;asset:string;role:string;animation:HumanoidAnimation;gaitSpeed:number;royaleCrouch:number;royaleStanceOffset:number;weightTransfer:{pitch:number;roll:number};poseTime:number;placed:boolean;shadow:boolean;deathAt?:number;label:T.Sprite};
+type Actor={root:T.Group;model:T.Object3D;asset:string;role:string;animation:HumanoidAnimation;gaitSpeed:number;royaleCrouch:number;royaleStanceOffset:number;weightTransfer:{pitch:number;roll:number};poseTime:number;heldAim?:number;heldId?:string;placed:boolean;shadow:boolean;deathAt?:number;label:T.Sprite};
 function disposeResources(root:T.Object3D) {
   const geometries=new Set<T.BufferGeometry>(),materials=new Set<T.Material>(),textures=new Set<T.Texture>(),skeletons=new Set<T.Skeleton>();
   root.traverse(o=>{if(o instanceof T.SkinnedMesh)skeletons.add(o.skeleton);if(o instanceof T.Mesh||o instanceof T.Sprite){if(o instanceof T.Mesh)geometries.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:[o.material]){materials.add(m);for(const t of Object.values(m))if(t instanceof T.Texture)textures.add(t);}}});
@@ -132,8 +134,8 @@ export class SharedHumans {
     const actor:Actor={root,model,asset:asset.id,role,animation:new HumanoidAnimation(root,model,g.animations,stableActorHash(n.id)),gaitSpeed:0,royaleCrouch:0,royaleStanceOffset:.06,weightTransfer:{pitch:0,roll:0},poseTime:0,placed:false,shadow:true,label};
     this.actors.set(n.id,actor);this.group.add(root);return actor;
   }
-  private pose(a:Actor,n:NPC,time:number,dt:number){
-    a.animation.update(n,time,dt,a.gaitSpeed,n.kind==='royale-opponent'?a.royaleCrouch:undefined);
+  private pose(a:Actor,n:NPC,time:number,dt:number,held?:HeldDisplayPose){
+    a.animation.update(n,time,dt,a.gaitSpeed,n.kind==='royale-opponent'?a.royaleCrouch:undefined,held);
   }
   update(npcs:readonly NPC[],viewer:Point,time:number,dt:number,battery=false,camera?:T.Camera){
     if(this.dead)return;const selected=nearbyHumans(npcs,viewer,battery),available=typeof navigator!=='undefined'&&navigator.onLine===false?this.cast.filter(a=>a.url.startsWith('/')):this.cast,keep=new Set(selected.map(n=>n.id));
@@ -201,9 +203,23 @@ export class SharedHumans {
       a.poseTime=discontinuity?Math.min(elapsed,1/30):Math.min(.5,a.poseTime+elapsed);
       // Keep motion and interactions immediate near the player; sample distant
       // skeletons less often while preserving every original mesh and texture.
-      if(n.health>0&&(first||onScreen&&(distance<35||royale&&a.royaleCrouch>0&&a.royaleCrouch<1||a.poseTime>=(distance<90?.05:.1)))){this.pose(a,n,time,a.poseTime);a.poseTime=0;}
       if(n.anim==='hit')a.root.rotation.z=Math.sin((time-(n.hitUntil||time)+.38)*18)*.13;
-      if(first||onScreen)this.held.pose(`shared-${n.id}`,a.root,n,time);
+      const shouldPose=n.health>0&&(first||onScreen&&(distance<35||royale&&a.royaleCrouch>0&&a.royaleCrouch<1||a.poseTime>=(distance<90?.05:.1)));
+      if(shouldPose){
+        let held:HeldDisplayPose|undefined;
+        if(royale&&n.weapon){
+          const age=time-(n.royaleVisualSettleAt??-100),phase=age>=0&&age<.32?age/.32:undefined;
+          const motion=royaleHeldMotion(n.weapon,a.heldAim??0,n.anim==='aim',phase,a.poseTime,discontinuity||a.heldId!==n.weapon);
+          a.heldAim=motion.aim;a.heldId=n.weapon;
+          held=royaleNPCDisplayPose(n,motion);
+          if(n.avatarId==='royale-operator'&&WEAPON_BY_ID.get(n.weapon)?.category==='sidearm'){
+            held.authored={time,aim:motion.aim,reloadPhase:phase,
+              weight:phase!==undefined?.45:a.gaitSpeed>.7?.24:1};
+          }
+        }
+        this.pose(a,n,time,a.poseTime,held);a.poseTime=0;
+        this.held.pose(`shared-${n.id}`,a.root,n,time,held);
+      }else if(first||onScreen&&(!royale||n.health<=0))this.held.pose(`shared-${n.id}`,a.root,n,time);
 
     }
     // Queue fallback sources after the visible cast, never during construction

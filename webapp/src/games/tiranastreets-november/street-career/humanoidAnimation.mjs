@@ -1,6 +1,8 @@
 import * as T from 'three';
 import {ROYALE_CROUCH_DEPTH,ROYALE_CROUCH_SNAP} from '../battle-royale/royaleGroundMotion.mjs';
 import {humanoidBoneGroups,solveHumanoidLimb} from './humanoidRig.mjs';
+import {advanceRoyaleAuthoredGait,sampleRoyaleAuthoredFoot} from './royaleAuthoredGait.mjs';
+import {applyRoyaleAuthoredMotion,applyRoyaleTraversalAccent,royaleCrouchPhase} from './royaleAuthoredMotion.mjs';
 import {npcWeaponPose} from '../shared/npcWeaponPose.mjs';
 import {sampleHumanoidMotion} from './humanoidMotions.mjs';
 import {poseHumanoidHandGrip} from './humanoidHands.mjs';
@@ -22,6 +24,7 @@ export class HumanoidAnimation {
   constructor(root,model,clips=[],ambientSeed=0) {
     this.root=root;this.model=model;this.clips=clips;this.mixer=new T.AnimationMixer(model);
     this.motion='';this.action=undefined;this.gait=0;this.locomotion=locomotionClips(clips);this.running=false;
+    this.royaleGait=undefined;
     this.ambientSeed=ambientSeed>>>0;this.ambientPhase=ambientIdlePhase(ambientSeed);
     this.glanceYaw=0;this.nodPitch=0;this.glanceRotation=new T.Quaternion();
     this.rests=new Map();
@@ -53,7 +56,7 @@ export class HumanoidAnimation {
 
   reset(){for(const [bone,rest] of this.rests){bone.quaternion.copy(rest.q);bone.position.copy(rest.p);bone.scale.copy(rest.s);}}
 
-  update(n,time,dt,speed=Math.abs(n.speed||0),royaleCrouch) {
+  update(n,time,dt,speed=Math.abs(n.speed||0),royaleCrouch,heldDisplayPose) {
     // Animation LOD accumulates elapsed render time; clipping a 10 Hz update to
     // 100 ms loses every fractional frame and makes distant people slow down.
     // Keep the full accumulated step (the host resets its clock after pauses).
@@ -63,6 +66,8 @@ export class HumanoidAnimation {
     const cover=royaleCrouch===undefined?legacyCover:royaleCrouch>=ROYALE_CROUCH_SNAP;
     // Hysteresis avoids rapid walk/run restarts near the transition speed.
     this.running=moving&&(n.anim==='run'||speed>(this.running?2.6:3.2));
+    this.royaleGait=advanceRoyaleAuthoredGait(this.royaleGait,speed,cover,speed>4.5,dt,
+      royaleCrouch!==undefined&&n.avatarId==='royale-operator'&&n.health>0&&moving);
     const running=this.running,base=moving?(running?'run':'walk'):'idle';
     const ambient=plainCivilianIdle(n);
     this.glanceYaw=ambient?T.MathUtils.damp(this.glanceYaw,moving?0:ambientGlance(this.ambientSeed,time),10,dt):0;
@@ -95,8 +100,11 @@ export class HumanoidAnimation {
     const upright=running?(speed>4.8?'sprint':'jog'):moving?'walk':'idle';
     const low=moving?'crouch':'cover',authored=cover?low:upright,phase=this.gait/(Math.PI*2);
     const recoil=clamp(1-(time-(n.firedAt??-10))/.18,0,1),reload=n.anim==='reload';
-    const grips=n.weapon?npcWeaponPose(n):undefined;
+    const grips=n.weapon?(heldDisplayPose??npcWeaponPose(n)):undefined;
     for(const rig of this.rigs){
+      if(heldDisplayPose?.authored)applyRoyaleAuthoredMotion(this.root,rig.bones,heldDisplayPose.authored);
+      if(royaleCrouch!==undefined&&n.avatarId==='royale-operator'&&cover&&!moving&&n.health>0)
+        applyRoyaleTraversalAccent(this.root,rig.bones,'crouch',royaleCrouchPhase(time),royaleCrouch);
       if(rig.head&&Math.abs(this.glanceYaw)>1e-5){
         rig.head.quaternion.multiply(this.glanceRotation.setFromAxisAngle(rig.glanceAxis,this.glanceYaw));
       }
@@ -109,10 +117,11 @@ export class HumanoidAnimation {
         at.x=rig.hips.x;at.z=rig.hips.z;
         hips.position.copy(hips.parent.worldToLocal(this.root.localToWorld(at)));
       }
-      if(!clip)for(const side of ['left','right']){
+      if(!clip||this.royaleGait)for(const side of ['left','right']){
         const rest=rig.feet.get(side);if(!rest)continue;
-        const foot=rig.footTarget.copy(rest),offset=rig.offset;
-        if(cycle){const pedal=this.gait+(side==='left'?0:Math.PI);foot.y+=.42+Math.cos(pedal)*.12;foot.z+=.25+Math.sin(pedal)*.14;}
+        const foot=rig.footTarget.copy(rest),offset=rig.offset,animatedFoot=clip?rig.bones.get(side+'foot'):undefined;
+        if(animatedFoot)this.root.worldToLocal(animatedFoot.getWorldPosition(foot));
+        else if(cycle){const pedal=this.gait+(side==='left'?0:Math.PI);foot.y+=.42+Math.cos(pedal)*.12;foot.z+=.25+Math.sin(pedal)*.14;}
         else if(moving||cover){
           offset.set(0,0,0);
           if(royaleCrouch!==undefined&&cover){
@@ -125,6 +134,11 @@ export class HumanoidAnimation {
           foot.x+=offset.x*.35;foot.y+=Math.max(0,offset.y)*.8;foot.z+=offset.z*(running?.65:.85);
         }
         if(cover)foot.y+=ROYALE_CROUCH_DEPTH*(royaleCrouch??1);
+        if(this.royaleGait){
+          const layered=sampleRoyaleAuthoredFoot(this.royaleGait,side,0,1,rig.stanceOffset).add(rest);
+          if(cover)layered.y+=ROYALE_CROUCH_DEPTH*(royaleCrouch??1);
+          foot.lerp(layered,.7*this.royaleGait.weight);
+        }
         solveHumanoidLimb(this.root,rig.bones,side,this.root.localToWorld(foot),true);
       }
       // Native walk clips retain their authored arm swing unless a deliberate

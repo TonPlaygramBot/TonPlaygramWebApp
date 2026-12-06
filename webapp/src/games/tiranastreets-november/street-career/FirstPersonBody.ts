@@ -1,6 +1,11 @@
 import {LANA_SKI_Y,type LanaCraft} from './lanaJetSki.mjs';
 import {pocketWeapon,isPocketWeapon} from '../PocketWeapons';
 import { weaponPose, weaponAnchors, weaponHandFrame } from './weaponPose.mjs';
+import {advanceRoyaleAuthoredGait,sampleRoyaleAuthoredFoot,type RoyaleAuthoredGait} from './royaleAuthoredGait.mjs';
+import {applyRoyaleAuthoredMotion,applyRoyaleTraversalAccent,applyRoyaleAthleticAccent,royaleCrouchPhase} from './royaleAuthoredMotion.mjs';
+import {RoyaleLandingCue,RoyaleAthleticCue} from './royaleLandingCue.mjs';
+import {advanceRoyaleHeldStride,royaleHeldMotion} from './royaleHeldMotion.mjs';
+import {sampleRoyalePickup} from './royalePickupMotion.mjs';
 import { cosmeticSocket, seatCosmeticProp, supportHandRelease } from './heldItemPresentation.mjs';
 import * as T from 'three';
 import {royaleParachuteGrip} from '../battle-royale/royaleParachutePose.mjs';
@@ -23,6 +28,7 @@ import {solveHumanoidGrip,humanoidPalmPoint,poseHumanoidFist,calibrateHumanoidFi
 import {canonicalHumanoidBone, humanoidBones, headBoneIndices, solveHumanoidLimb, HumanoidLegPose} from './humanoidRig.mjs';
 import {groundMotion,groundCadence,stridePhase,turiGroundCadence,type GroundMotion} from './groundMotion.mjs';
 import {TuriLookImpact,usesTuriLookImpact} from './turiLookImpact.mjs';
+import {TuriVaultPresentation} from './turiVaultPresentation.mjs';
 import {sampleTuriPunch} from './turiMeleePresentation.mjs';
 import type {TuriJumpPresentation} from './turiJumpPresentation.mjs';
 const v = new T.Vector3(),
@@ -115,11 +121,13 @@ export class FirstPersonBody {
   private actor?: Actor;
   private bones = new Map<string, T.Bone>();
   private rests = new Map<T.Bone, T.Quaternion>();
+  private readonly heldStride = new T.Vector3();
   private readonly contactPalm = new T.Vector3();
   private readonly contactScratch = new T.Vector3();
   private readonly supportInward = new T.Vector3();
   private legPose?: HumanoidLegPose;
   private turiLookImpact?: TuriLookImpact;
+  private turiVault?: TuriVaultPresentation;
   private hasLocomotion = false;
   private release?: () => void;
   private aborts = new Set<AbortController>();
@@ -148,6 +156,13 @@ export class FirstPersonBody {
   private legTarget = new T.Quaternion();
   private legEuler = new T.Euler();
   private previousYaw?: number;
+  private royaleHeldId?:string;
+  private royaleAim=0;
+  private royaleLanding=new RoyaleLandingCue();
+  private royaleAthletic=new RoyaleAthleticCue();
+  private royaleGait?:RoyaleAuthoredGait;
+  private royaleFootOffset=new T.Vector3();
+  private royaleFootTarget=new T.Vector3();
   private muzzle = new T.Mesh(
     new T.ConeGeometry(0.035, 0.12, 6),
     new T.MeshBasicMaterial({ color: 0xffe5a6 })
@@ -174,6 +189,10 @@ export class FirstPersonBody {
     }
     this.release?.();
     this.actor = actor;
+    this.royaleHeldId=undefined;
+    this.royaleLanding.reset();
+    this.royaleAthletic.reset();
+    this.royaleGait=undefined;
     this.turiJump=undefined;
     this.turiJumpLoading=false;
     const useTuriRig=actor.model === 'local-player' && usesTuriLookImpact(actor.group);
@@ -188,6 +207,7 @@ export class FirstPersonBody {
     this.legPose = new HumanoidLegPose(actor.group, this.bones);
     this.turiLookImpact = useTuriRig
       ? new TuriLookImpact(actor.group, this.bones) : undefined;
+    this.turiVault=useTuriRig ? new TuriVaultPresentation(actor.group,this.bones) : undefined;
     this.turiJumpFeet=new Map();
     if(this.turiLookImpact)for(const side of ['left','right'] as const){
       calibrateHumanoidFist(this.bones,side);
@@ -203,6 +223,7 @@ export class FirstPersonBody {
     this.running = false;
     this.moving = false;
     this.groundPose = undefined;
+    this.heldStride.set(0,0,0);
     this.previousYaw = undefined;
     this.airBlend = this.ascentBlend = 0;
     // Remove horizontal root translation from private clips; physics owns all movement.
@@ -327,7 +348,9 @@ export class FirstPersonBody {
     car?: Car,
     firstPerson = true,
     craft?:LanaCraft,
-    glide?:{steer?:number;brake?:number}
+    glide?:{steer?:number;brake?:number},
+    royale=false,
+    pickupAt?:number
   ) {
     this.bind(actor, firstPerson);
     // Resuming a backgrounded tab should not fast-forward a stride or a blend.
@@ -431,6 +454,23 @@ export class FirstPersonBody {
     }
     // This is only a visual blend; the fixed-step body still owns takeoff,
     // trajectory and landing. Ease into the tuck and out to the sampled stride.
+    // Original CC0 foot paths blend over the current stance. The measured
+    // collision displacement, not speed requested by input, drives cadence.
+    this.royaleGait=advanceRoyaleAuthoredGait(this.royaleGait,travelSpeed,crouch,travelSpeed>8.25,dt,
+      royale&&!!this.turiLookImpact&&!car&&!craft&&!glide&&!seated&&!down&&b.grounded&&
+      b.interaction==='free'&&!b.action&&p.health>0);
+    if(this.royaleGait)for(const side of ['left','right'] as const){
+      const rest=this.turiJumpFeet.get(side),bone=this.bones.get(side+'foot');
+      if(!rest||!bone)continue;
+      const offset=sampleRoyaleAuthoredFoot(this.royaleGait,side,strideX,strideZ,this.royaleFootOffset);
+      const target=this.royaleFootTarget.copy(rest).add(offset);
+      target.x=rest.x>0?Math.max(.04,target.x):Math.min(-.04,target.x);
+      target.y+=.52*crouchBlend;
+      offset.copy(bone.getWorldPosition(offset));
+      this.royaleFootTarget.copy(root.localToWorld(target));
+      offset.lerp(this.royaleFootTarget,this.royaleGait.weight*(crouch?.82:.66));
+      solveHumanoidLimb(root,this.bones,side,offset,true);
+    }
     const airborne = !craft && !car && !seated && !down && !b.grounded;
     this.airBlend = T.MathUtils.damp(this.airBlend, Number(airborne), airborne ? 28 : 14, dt);
     this.ascentBlend = T.MathUtils.damp(this.ascentBlend, Number(airborne && b.vy > 0), 16, dt);
@@ -449,7 +489,7 @@ export class FirstPersonBody {
     }
     // The optional authored samples never postpone city startup or replace the
     // texture/rig. Only third-person Turi uses them; existing poses are fallback.
-    const useAuthoredJump=!!this.turiLookImpact&&!firstPerson&&!car&&!p.aircraftId&&!down&&!seated&&
+    const useAuthoredJump=!!this.turiLookImpact&&(!firstPerson||royale)&&!glide&&!car&&!p.aircraftId&&!down&&!seated&&
       p.health>0&&b.interaction==='free'&&!b.crouched&&!b.action;
     if(useAuthoredJump&&!this.turiJumpLoading){
       this.turiJumpLoading=true;
@@ -459,6 +499,18 @@ export class FirstPersonBody {
       }).catch(()=>{/* The existing procedural jump remains available. */});
     }
     this.turiJump?.update(useAuthoredJump,b.grounded,b.vy,dt);
+    const traversal=royale&&!!this.turiLookImpact&&!car&&!craft&&!down&&!seated&&p.health>0&&(!!glide||b.interaction==='free')&&!b.action;
+    const landing=this.royaleLanding.sample({enabled:traversal,time,dt,grounded:b.grounded,gliding:!!glide,landUntil:b.landUntil});
+    const athletic=this.royaleAthletic.sample({enabled:traversal,time,grounded:b.grounded,
+      gliding:!!glide,vy:b.vy,travelSpeed});
+    if(athletic){
+      applyRoyaleAthleticAccent(root,this.bones,'takeoff',athletic.takeoff,athletic.takeoffWeight);
+      applyRoyaleAthleticAccent(root,this.bones,'air',athletic.air,athletic.airWeight);
+    }
+    if(landing)applyRoyaleTraversalAccent(root,this.bones,'land',landing.phase,landing.weight);
+    else if(traversal&&crouch&&b.grounded&&travelSpeed<.22)
+      applyRoyaleTraversalAccent(root,this.bones,'crouch',royaleCrouchPhase(time),crouchBlend);
+
     if(craft){
       set('leftupleg',-.83,0,.22);set('rightupleg',-.83,0,-.22);
       set('leftleg',1.2);set('rightleg',1.2);
@@ -524,7 +576,16 @@ export class FirstPersonBody {
     const pocketThrow = isPocketWeapon(p.weapon) && config?.category === 'throwable';
     const meleeProp = armed && config?.category === 'melee';
     const fitHands = armed && !!config && config.category !== 'drone' && config.category !== 'explosive' && config.category !== 'equipment';
-    const releaseSupport = reload ? supportHandRelease(phase) : 0;
+    const viewBlend=royale&&firstPerson&&!car&&!glide&&armed&&['sidearm','rifle','shotgun','smg','marksman'].includes(config?.category??'')
+      ? royaleHeldMotion(p.weapon,this.royaleAim,b.aim,reload?phase:undefined,dt,this.royaleHeldId!==p.weapon)
+      : undefined;
+    this.royaleHeldId=viewBlend?p.weapon:undefined;
+    this.royaleAim=viewBlend?.aim??0;
+    const releaseSupport = reload ? (viewBlend?.reload??supportHandRelease(phase)) : 0;
+    if(viewBlend&&config?.category==='sidearm'&&b.interaction==='free'&&p.health>0){
+      applyRoyaleAuthoredMotion(root,this.bones,{time,aim:viewBlend.aim,
+        reloadPhase:reload?phase:undefined,weight:moving&&!reload?.24:1});
+    }
     if (armed) {
       const offset = b.aim ? 0 : 0.15,
         low =
@@ -581,10 +642,26 @@ export class FirstPersonBody {
       r.set(contact.right.x,contact.right.y,contact.right.z);
     } else root.up.set(0,1,0);
     const weaponRotation = new T.Quaternion().setFromEuler(new T.Euler(
-      -pose.pitch + (reload ? swing * .6 : 0) + (meleeProp ? (a?.kind === 'punch' ? -.75 * swing : .2) : 0),
-      b.yaw + Math.PI, reload ? swing * .25 : 0, 'YXZ'));
-    const weaponOrigin = new T.Vector3(pose.origin.x, pose.origin.y - (reload ? swing * .18 : 0), pose.origin.z)
+      -pose.pitch + (reload ? (viewBlend?.pitch??swing*.6) : 0) + (meleeProp ? (a?.kind === 'punch' ? -.75 * swing : .2) : 0),
+      b.yaw + Math.PI, reload ? (viewBlend?.roll??swing*.25) : 0, 'YXZ'));
+    const propOrigin=pose.origin;
+    if(viewBlend&&viewBlend.aim!==Number(b.aim)){
+      const other=weaponPose(p,{...b,aim:!b.aim}).origin;
+      const w=b.aim?1-viewBlend.aim:viewBlend.aim;
+      propOrigin.x=T.MathUtils.lerp(propOrigin.x,other.x,w);
+      propOrigin.y=T.MathUtils.lerp(propOrigin.y,other.y,w);
+      propOrigin.z=T.MathUtils.lerp(propOrigin.z,other.z,w);
+    }
+    const weaponOrigin = new T.Vector3(propOrigin.x, propOrigin.y - (reload ? (viewBlend?.lower??swing*.18) : 0), propOrigin.z)
       .addScaledVector(v.set(forward.x,forward.y,forward.z),-b.recoil);
+    const heldStrideWeight=advanceRoyaleHeldStride(this.heldStride,this.royaleGait,dt,viewBlend?.aim,
+      !!viewBlend&&b.grounded&&b.interaction==='free'&&!craft&&!p.aircraftId&&!a&&!b.guard&&p.health>0,
+      !viewBlend||!b.grounded||!!a);
+    if(heldStrideWeight>0){
+      weaponOrigin.addScaledVector(right,this.heldStride.x*heldStrideWeight);
+      weaponOrigin.y+=this.heldStride.y*heldStrideWeight;
+      weaponOrigin.addScaledVector(v.set(forward.x,forward.y,forward.z),this.heldStride.z*heldStrideWeight);
+    }
     if (armed && !car) {
       cosmeticSocket(pose.anchors.rightGrip, weaponRotation, weaponOrigin, r);
       if (!reload) cosmeticSocket(pose.anchors.leftSupport, weaponRotation, weaponOrigin, left);
@@ -653,11 +730,19 @@ export class FirstPersonBody {
         ? turiFistWeight(b.guard,a?.kind==='punch'?phase:null,p.weapon==='punch')
         : Number(b.guard||a?.kind==='punch'||p.weapon==='punch')
       : 0;
-    if (!authoredArms) for(const side of ['right','left'] as const){
+    const pickup=sampleRoyalePickup(time,pickupAt,
+      royale&&p.health>0&&b.grounded&&b.interaction==='free'&&!car&&!craft&&!glide&&!a&&!b.aim&&!b.guard&&b.recoil<.02&&wall===0,
+      p.speed);
+    if (!authoredArms||pickup) for(const side of ['right','left'] as const){
+      if(authoredArms&&side==='right')continue;
       const target=side==='left'?left:r;
       if(solveProp && side==='left' && !meleeProp && !pocketThrow){
         cosmeticSocket(pose.anchors.leftSupport,weaponRotation,weaponOrigin,target);
         if(releaseSupport>0)target.lerp(local(-.19,-.45,.25),releaseSupport);
+      }
+      if(pickup&&side==='left'){
+        target.addScaledVector(right,pickup.x).addScaledVector(v.set(forward.x,forward.y,forward.z),pickup.z);
+        target.y+=pickup.y;
       }
       let solved=false;
       if(car){
@@ -681,7 +766,7 @@ export class FirstPersonBody {
               meters:Math.min(.25,pose.anchors.length*.28)*(1-releaseSupport) }
           : undefined;
         solved=solveHumanoidGrip(root,this.bones,side,target,along,normal,
-          frame.curl*(solveProp&&side==='left'?1-releaseSupport:1),visualReach);
+          frame.curl*(side==='left'?1-Math.max(solveProp?releaseSupport:0,pickup?.release??0):1),visualReach);
         if(solveProp&&solved&&side==='right'){
           humanoidPalmPoint(this.bones,side,this.contactPalm);
           seatCosmeticProp(weaponOrigin,rightAnchor,weaponRotation,this.contactPalm,this.contactScratch);
@@ -696,6 +781,8 @@ export class FirstPersonBody {
     // Keep the relaxed reload hand open instead of leaving a clenched fist.
     if(reload&&!solveProp&&!car&&!glide)for(const [name,bone] of this.bones)
       if(/^lefthand(index|middle|ring|pinky|thumb)/.test(name))bone.quaternion.copy(this.rests.get(bone)!);
+    if(royale&&a?.kind==='vault'&&!car&&!craft&&!glide&&!p.aircraftId&&!down&&!seated&&p.health>0)
+      this.turiVault?.update(a,time,unarmed);
     this.turiLookImpact?.update({
       enabled: !firstPerson && !car && !p.aircraftId && p.health > 0 && !down && !seated &&
         !b.aim && (!a || (unarmed && a.kind === 'punch')) && !b.guard &&
