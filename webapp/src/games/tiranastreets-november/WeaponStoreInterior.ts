@@ -21,12 +21,13 @@ export class WeaponStoreInterior {
   private readonly caseWood = new T.MeshStandardMaterial({color:0xb9a28a,roughness:.73});
   private readonly caseTextures = new Set<T.Texture>();
   private dead = false;
-  constructor() {
+  constructor(private readonly cartoon=false) {
+    if(cartoon){this.caseWood.color.setHex(0xdf9c78);this.caseWood.roughness=.87;}
     this.materials.push(this.caseWood);
     this.group.name = 'TonPlaygramWeaponStore';
     this.group.position.set(SPAWN.x + 12, 0, SPAWN.z + 2);
     const dark = this.material(0x172126);
-    const lime = this.material(0xc8f25b, .45, .05), wall = this.material(0xd6d0bf);
+    const lime = this.material(cartoon?0xffd66d:0xc8f25b, .45, .05), wall = this.material(cartoon?0xffdeb1:0xd6d0bf);
     const box = (w:number,h:number,d:number,x:number,y:number,z:number,m:T.Material) => {
       const geometry = new T.BoxGeometry(w,h,d); this.geometries.push(geometry);
       const mesh = new T.Mesh(geometry,m); mesh.position.set(x,y,z); mesh.castShadow = mesh.receiveShadow = true;
@@ -66,7 +67,7 @@ export class WeaponStoreInterior {
       mesh.name=SHOP_SHOWCASE_FALLBACK_PREFIX+name;mesh.castShadow=!transparent;mesh.receiveShadow=true;
       this.group.add(mesh);
     };
-    const frame=this.material(0x343b3c,.42,.63);
+    const frame=this.material(this.cartoon?0x50668f:0x343b3c,this.cartoon?.78:.42,this.cartoon?0:.63);
     const felt=this.material(0x25312f,.97);
     const glaze=new T.MeshStandardMaterial({color:0xc0dde0,roughness:.18,
       metalness:.04,transparent:true,opacity:.24,depthWrite:false});
@@ -114,7 +115,7 @@ export class WeaponStoreInterior {
   setBatteryMode(enabled:boolean) { this.group.traverse(o => { if (o instanceof T.Light) o.visible = !enabled; }); }
   updateDisplays(room:T.Group=this.group) {
     if(this.dead)return;
-    if(!this.requested){this.requested=true;this.loadCaseMaterial();void this.loadCaseModel();void this.loadDisplays();}
+    if(!this.requested){this.requested=true;if(!this.cartoon){this.loadCaseMaterial();void this.loadCaseModel();}void this.loadDisplays();}
     this.setShowcaseDetail(room,true);
     for(const [id,model] of this.displayModels){
       const display=room.getObjectByName(`display:${id}`);

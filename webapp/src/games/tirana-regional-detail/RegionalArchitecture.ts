@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {proceduralRegionalKit} from './cartoonDetailGeometry';
 import { WORLD } from '../tiranastreets/shared/world.mjs';
 import { NEIGHBOURHOOD } from '../tirana-neighbourhood/data.mjs';
 import { HERO_IDS } from '../tirana-neighbourhood/assets.mjs';
@@ -20,8 +21,8 @@ export class RegionalArchitecture {
   private near:(p:{x:number;z:number},radius:number,count:number)=>{x:number;z:number;b:any}[];
   private pending=false;private dead=false;private last=-Infinity;private retryAt=0;
   private loadKit:()=>Promise<{KIT:Kit}>;
-  constructor(buildings:any[]=WORLD.buildings,loadKit=()=>import('./kitData')){
-    this.loadKit=loadKit;this.group.name='Tirana:regional-Blender-details';this.group.userData.assetErrors=[];
+  constructor(buildings:any[]=WORLD.buildings,loadKit=()=>import('./kitData'),private readonly cartoon=false){
+    this.loadKit=loadKit;this.group.name=cartoon?'Tirana:regional-cartoon-details':'Tirana:regional-Blender-details';this.group.userData.assetErrors=[];
     const skip=new Set([...HERO_IDS,...COMPLETED_BUILDING_IDS,...AGED_HOUSING.map(b=>b.id)]);
     const sites=buildings.filter(b=>!skip.has(b.id)&&!b.part&&b.h>2&&b.p?.length>=3).map(b=>{
       const x=b.p.reduce((s:number,p:number[])=>s+p[0]/b.p.length,0),z=b.p.reduce((s:number,p:number[])=>s+p[1]/b.p.length,0);
@@ -32,11 +33,17 @@ export class RegionalArchitecture {
   private async load(seconds:number){
     if(this.pending||this.meshes.size||this.dead||seconds<this.retryAt)return;this.pending=true;
     try{
-      const {KIT}=await this.loadKit();if(this.dead)return;
-      for(const [name,data]of Object.entries(KIT)){
-        const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute(data.positions,3));geometry.setAttribute('normal',new T.Float32BufferAttribute(data.normals,3));geometry.setAttribute('color',new T.Float32BufferAttribute(data.colors,3));
-        const mesh=new T.InstancedMesh(geometry,this.material,CAPS[name]||24);mesh.count=0;mesh.frustumCulled=false;mesh.castShadow=true;mesh.receiveShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
-        this.meshes.set(name,{mesh,triangles:data.triangles});this.group.add(mesh);
+      const mount=(name:string,geometry:T.BufferGeometry,triangles:number)=>{
+        const mesh=new T.InstancedMesh(geometry,this.material,CAPS[name]||24);mesh.count=0;mesh.frustumCulled=false;mesh.castShadow=!this.cartoon;mesh.receiveShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+        this.meshes.set(name,{mesh,triangles});this.group.add(mesh);
+      };
+      if(this.cartoon)for(const [name,geometry]of Object.entries(proceduralRegionalKit()))mount(name,geometry,geometry.getAttribute('position').count/3);
+      else{
+        const {KIT}=await this.loadKit();if(this.dead)return;
+        for(const [name,data]of Object.entries(KIT)){
+          const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute(data.positions,3));geometry.setAttribute('normal',new T.Float32BufferAttribute(data.normals,3));geometry.setAttribute('color',new T.Float32BufferAttribute(data.colors,3));
+          mount(name,geometry,data.triangles);
+        }
       }
       this.last=-Infinity;
     }catch(error){this.retryAt=seconds+10;this.group.userData.assetErrors=[String(error)];}finally{this.pending=false;}
