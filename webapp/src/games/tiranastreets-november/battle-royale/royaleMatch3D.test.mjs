@@ -51,7 +51,7 @@ test('Turi elimination is immediate but AI settle the remaining match and determ
  Object.assign(b,{x:3,z:0,health:9,weapon:'virtual-tag'});
  assert.equal(m.snapshot().playerEliminated,true);
  assert.equal(m.snapshot().result,null);
- for(let i=0;i<4;i++)m.step(.05);
+ for(let i=0;i<22;i++)m.step(.05);
  assert.equal(m.snapshot().remaining,1);
  assert.equal(m.snapshot().winnerId,a.id);
  assert.match(m.snapshot().result,/AI player 1 wins/);
@@ -59,7 +59,7 @@ test('Turi elimination is immediate but AI settle the remaining match and determ
  [a,b]=sim.state.npcs;
  Object.assign(a,{x:1,z:0,health:9,weapon:'virtual-tag'});
  Object.assign(b,{x:3,z:0,health:9,weapon:'virtual-tag'});
- for(let i=0;i<4;i++)n.step(.05);
+ for(let i=0;i<22;i++)n.step(.05);
  assert.equal(n.snapshot().winnerId,null);
  assert.equal(n.snapshot().result,'Draw');
 });
@@ -100,4 +100,64 @@ test('aim reacts first, tagged health requires a clear game path and avoids stac
  assert.ok(match.bots.every(b=>b.anim==='aim'));
  for(let i=0;i<12;i++)match.step(.05);
  assert.ok(sim.player.health<100&&sim.player.health>=46);
+});
+
+
+test('visible opponents telegraph before scoring again after a broken line of sight',()=>{
+ let visible=true;
+ const sim={world:{...world(),clear(){return visible;}},state:{npcs:[],pickups:[]},
+  player:{...anchor,id:'local',health:100},body:{grounded:true,y:.08},cars:()=>[]};
+ const match=new RoyaleMatch3D(sim,anchor,{seatCount:2}),bot=match.bots[0];
+ Object.assign(bot,{x:0,z:-4,heading:0,weapon:'arcade-item'});
+ for(let i=0;i<6;i++)match.step(.05);
+ assert.equal(sim.player.health,100);
+ assert.equal(bot.anim,'aim');
+ visible=false;
+ for(let i=0;i<3;i++)match.step(.05);
+ assert.equal(bot.aimTarget,null);
+ visible=true;
+ for(let i=0;i<6;i++)match.step(.05);
+ assert.equal(sim.player.health,100);
+ for(let i=0;i<9;i++)match.step(.05);
+ assert.equal(sim.player.health,91);
+});
+
+test('wounded virtual contestant moves to an occluded clear position and holds briefly',()=>{
+ let samples=0;
+ const sim={world:{...world(),clear(from,to){samples++;return Math.abs(from.x)<1.5&&to.z===0;}},
+  state:{npcs:[],pickups:[]},player:{...anchor,id:'local',health:100},body:{grounded:true,y:.08},cars:()=>[]};
+ const match=new RoyaleMatch3D(sim,anchor,{seatCount:2}),bot=match.bots[0];
+ Object.assign(bot,{x:0,z:-4,heading:0,weapon:'arcade-item'});
+ for(let i=0;i<3;i++)match.step(.05);
+ bot.health=38;
+ for(let i=0;i<3;i++)match.step(.05);
+ assert.equal(bot.goal.type,'retreat');
+ assert.equal(bot.anim,'run');
+ assert.ok(Math.abs(bot.goal.point.x)>1.5);
+ assert.ok(samples<=5);
+ for(let i=0;i<17;i++)match.step(.05);
+ assert.equal(bot.goal.type,'retreat');
+ assert.ok(Math.abs(bot.x)>1.5);
+ assert.equal(sim.player.health,100);
+});
+
+test('only a decisive accepted opponent score emits replay attribution; callback is before health change',()=>{
+ const fixture=(health,x)=>({world:world(),state:{npcs:[],pickups:[]},player:{x,z:0,id:'local',health},
+  body:{grounded:true,y:.08},cars:()=>[]});
+ const sim=fixture(18,0),match=new RoyaleMatch3D(sim,anchor,{seatCount:3});
+ const [a,b]=match.bots;
+ Object.assign(a,{x:-4,z:0,heading:Math.PI/2,weapon:'arcade-item'});
+ Object.assign(b,{x:4,z:0,heading:-Math.PI/2,weapon:'arcade-item'});
+ const attributions=[];
+ match.onPlayerEliminatedBy=bot=>attributions.push([bot.id,sim.player.health]);
+ for(let i=0;i<18;i++)match.step(.05);
+ assert.equal(sim.player.health,0);
+ // Opponents first reach the scoring window at the same tick.
+ assert.deepEqual(attributions,[[b.id,18]]);
+ for(let i=0;i<10;i++)match.step(.05);
+ assert.equal(attributions.length,1);
+ const zoneOnly=fixture(1,120),outside=new RoyaleMatch3D(zoneOnly,anchor,{seatCount:2});
+ outside.onPlayerEliminatedBy=()=>assert.fail('zone losses must not emit replay attribution');
+ for(let i=0;i<3;i++)outside.step(.05);
+ assert.equal(zoneOnly.player.health,0);
 });
