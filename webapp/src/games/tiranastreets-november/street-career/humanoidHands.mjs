@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {solveHumanoidLimb} from './humanoidRig.mjs';
+import {fitCosmeticSupportSocket} from './heldItemPresentation.mjs';
 const handSpace={origin:new T.Vector3(),along:new T.Vector3(),across:new T.Vector3(),normal:new T.Vector3(),spare:new T.Vector3(),
  facing:new T.Quaternion(),pitch:new T.Quaternion(),xAxis:new T.Vector3(1,0,0),toAlong:new T.Vector3(),toNormal:new T.Vector3(),toAcross:new T.Vector3(),
  source:new T.Matrix4(),desired:new T.Matrix4(),delta:new T.Quaternion(),parent:new T.Quaternion(),q:new T.Quaternion(),
@@ -41,7 +42,7 @@ export function poseHumanoidHandGrip(root,get,remember,side,pitch,amount){
 const contactScratch = new WeakMap();
 function gripScratch(root) {
  let s=contactScratch.get(root);
- if(!s){s={origin:new T.Vector3(),along:new T.Vector3(),across:new T.Vector3(),normal:new T.Vector3(),spare:new T.Vector3(),palm:new T.Vector3(),offset:new T.Vector3(),target:new T.Vector3(),toAlong:new T.Vector3(),toNormal:new T.Vector3(),toAcross:new T.Vector3(),source:new T.Matrix4(),desired:new T.Matrix4(),delta:new T.Quaternion(),world:new T.Quaternion(),parent:new T.Quaternion(),forward:new T.Vector3(),axis:new T.Vector3(),turn:new T.Quaternion(),q:new T.Quaternion()};contactScratch.set(root,s);}
+ if(!s){s={origin:new T.Vector3(),along:new T.Vector3(),across:new T.Vector3(),normal:new T.Vector3(),spare:new T.Vector3(),palm:new T.Vector3(),offset:new T.Vector3(),target:new T.Vector3(),shoulder:new T.Vector3(),elbow:new T.Vector3(),toAlong:new T.Vector3(),toNormal:new T.Vector3(),toAcross:new T.Vector3(),source:new T.Matrix4(),desired:new T.Matrix4(),delta:new T.Quaternion(),world:new T.Quaternion(),parent:new T.Quaternion(),forward:new T.Vector3(),axis:new T.Vector3(),turn:new T.Quaternion(),q:new T.Quaternion()};contactScratch.set(root,s);}
  return s;
 }
 /** Mid-palm contact, measured from the authored metacarpals instead of treating
@@ -59,7 +60,7 @@ export function humanoidPalmPoint(bones,side,out=new T.Vector3()) {
 /** Fix palm contact to an object in WORLD space. Desired finger/palm axes are
  * measured independently from bone rolls, then the wrist target compensates
  * for the palm offset. IK can rotate the forearm without twisting the grip. */
-export function solveHumanoidGrip(root,bones,side,target,along,normal,curl=1) {
+export function solveHumanoidGrip(root,bones,side,target,along,normal,curl=1,visualReach) {
  const wrist=bones.get(side+'hand'),middle=bones.get(side+'handmiddle1'),index=bones.get(side+'handindex1'),little=bones.get(side+'handpinky1');
  if(!wrist?.parent||!middle||!index||!little)return false;
  const s=gripScratch(root);
@@ -81,6 +82,14 @@ export function solveHumanoidGrip(root,bones,side,target,along,normal,curl=1) {
  wrist.quaternion.copy(s.parent.invert().multiply(s.world));wrist.updateWorldMatrix(false,true);
  humanoidPalmPoint(bones,side,s.palm);wrist.getWorldPosition(s.origin);
  s.offset.copy(s.palm).sub(s.origin);s.target.copy(target).sub(s.offset);
+ if(visualReach){
+  const shoulder=bones.get(side+'arm'),elbow=bones.get(side+'forearm');
+  if(shoulder&&elbow){
+   shoulder.getWorldPosition(s.shoulder);elbow.getWorldPosition(s.elbow);
+   const reach=(s.shoulder.distanceTo(s.elbow)+s.elbow.distanceTo(s.origin))*.997;
+   fitCosmeticSupportSocket(s.target,s.shoulder,visualReach.inward,reach,visualReach.meters,s.spare);
+  }
+ }
  if(!solveHumanoidLimb(root,bones,side,s.target))return false;
  wrist.parent.getWorldQuaternion(s.parent);
  wrist.quaternion.copy(s.parent.invert().multiply(s.world));wrist.updateWorldMatrix(false,true);
