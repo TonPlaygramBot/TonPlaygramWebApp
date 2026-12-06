@@ -161,9 +161,8 @@ export class TabakeveQuarterLayer {
       parts.push(paint(rail,0x595952));
      }
      if(down){
-      // Both matched entries use the same recessed landing surface, aligned
-      // with their own stair flight (Byrektore keeps the adjacent upper access clear).
-      if(vjosa||bay.name==='BYREKTORE')box(s.x,base-.035,.14,s.w,.07,.22,0x73716b);
+      // Preserve the Vjosa recessed landing; Byrektore has no visible lower flight.
+      if(vjosa)box(s.x,base-.035,.14,s.w,.07,.22,0x73716b);
       box(s.x,terminal-.035,.95,s.w,.07,.074,0xbcb2a2);
       for(const side of [-1,1])box(s.x+side*(s.w/2+.06),.14,.43,.065,.28,.79,0x817a6c);
      }else{
@@ -280,8 +279,7 @@ export class TabakeveQuarterLayer {
    ctx.font=`${weight} ${size}px system-ui,sans-serif`;ctx.fillText(text,x,y,455);
   };
   const fill=(c:string,x:number,y:number,w:number,h:number)=>{ctx.fillStyle=c;ctx.fillRect(x,y,w,h);};
-  // Authored sign, glazing and below-grade visual reveal. No street mesh,
-  // traversable stair or doorway collision changes in this art pass.
+  // Authored sign and glazing. The fallback also conceals the lower access.
   fill('#d3bc9d',0,0,512,256);fill('#5f4734',15,14,482,225);
   fill('#453024',29,29,454,44);
   ink('BYREKTORE',256,51,'#fff4d6',750,42);
@@ -289,11 +287,9 @@ export class TabakeveQuarterLayer {
   fill('#4a574e',42,94,172,130);fill('#9caca1',56,104,151,39);
   fill('#ac7147',42,186,172,37);
   fill('#252b29',248,88,205,147);
-  for(let i=0;i<5;i++) {
-   const y=143+i*18,x=312-i*13,w=81+i*26;
-   fill(i%2?'#9b886e':'#7e6a55',x,y,w,15);
-   fill('#cbb89b',x,y,w,2);
-  }
+  fill('#45504b',268,99,166,126);
+  fill('#85958a',281,111,138,34);
+  fill('#303a36',348,101,6,122);
   fill('#cabeaa',0,256,512,256);fill('#242729',15,278,482,217);
   fill('#343b3c',30,294,138,125);fill('#4d5756',187,294,138,125);fill('#343b3c',345,294,137,125);
   fill('#242729',30,426,452,56);
