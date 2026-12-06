@@ -117,6 +117,7 @@ export class FirstPersonBody {
   private rests = new Map<T.Bone, T.Quaternion>();
   private readonly contactPalm = new T.Vector3();
   private readonly contactScratch = new T.Vector3();
+  private readonly supportInward = new T.Vector3();
   private legPose?: HumanoidLegPose;
   private turiLookImpact?: TuriLookImpact;
   private hasLocomotion = false;
@@ -675,8 +676,12 @@ export class FirstPersonBody {
         const frame=weaponHandFrame(p.weapon,side);
         const along=new T.Vector3(frame.along.x,frame.along.y,frame.along.z).normalize().applyQuaternion(weaponRotation);
         const normal=new T.Vector3(frame.normal.x,frame.normal.y,frame.normal.z).applyQuaternion(weaponRotation);
+        const visualReach=solveProp&&side==='left'&&config?.category!=='sidearm'
+          ? { inward:this.supportInward.set(0,0,-1).applyQuaternion(weaponRotation),
+              meters:Math.min(.25,pose.anchors.length*.28)*(1-releaseSupport) }
+          : undefined;
         solved=solveHumanoidGrip(root,this.bones,side,target,along,normal,
-          frame.curl*(solveProp&&side==='left'?1-releaseSupport:1));
+          frame.curl*(solveProp&&side==='left'?1-releaseSupport:1),visualReach);
         if(solveProp&&solved&&side==='right'){
           humanoidPalmPoint(this.bones,side,this.contactPalm);
           seatCosmeticProp(weaponOrigin,rightAnchor,weaponRotation,this.contactPalm,this.contactScratch);

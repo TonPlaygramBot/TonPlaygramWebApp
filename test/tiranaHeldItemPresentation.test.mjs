@@ -3,7 +3,7 @@ import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import {Bone, Euler, Group, Matrix4, Quaternion, Vector3} from '../webapp/node_modules/three/build/three.module.js';
 import {WEAPON_BY_ID} from '../webapp/src/games/tiranastreets-november/shared/weapons.mjs';
-import {weaponAnchors, weaponHandFrame} from '../webapp/src/games/tiranastreets-november/street-career/weaponPose.mjs';
+import {weaponAnchors, weaponHandFrame, weaponPose} from '../webapp/src/games/tiranastreets-november/street-career/weaponPose.mjs';
 import {humanoidBones} from '../webapp/src/games/tiranastreets-november/street-career/humanoidRig.mjs';
 import {calibrateHumanoidFist, humanoidPalmPoint, mapTuriHandAnatomy, solveHumanoidGrip} from '../webapp/src/games/tiranastreets-november/street-career/humanoidHands.mjs';
 import {cosmeticSocket, seatCosmeticProp, supportHandRelease} from '../webapp/src/games/tiranastreets-november/street-career/heldItemPresentation.mjs';
@@ -79,4 +79,47 @@ test('Turi original GLB presents a finite hand pose across the supported prop ca
       }
     }
   }
+});
+
+test('bounded support fit reduces gaps in actual game view poses without stretching the rig',t=>{
+  const {root,bones}=turiBindRig(), rest=new Map([...bones.values()].map(b=>[b,b.quaternion.clone()]));
+  const basis=({x,y,z})=>new Vector3(x,y,z);
+  const items=[...WEAPON_BY_ID.values()].filter(w=>['rifle','marksman','smg','sidearm','shotgun','launcher'].includes(w.category));
+  for(const side of ['left','right'])assert.ok(calibrateHumanoidFist(bones,side));
+  let total=0, previousLoose=0, fitLoose=0, previousWorst=0, fitWorst=0, rightWorst=0;
+  for(const w of items)for(const aim of [true,false])for(const pitch of [-.7,0,.7])for(const wall of [.2,1]){
+    total++;
+    const situation={y:0,eye:1.6,yaw:0,pitch,aim,wall};
+    const pose=weaponPose({x:0,z:0,weapon:w.id},situation),a=pose.anchors;
+    const q=new Quaternion().setFromEuler(new Euler(-pose.pitch,Math.PI,0,'YXZ'));
+    const limit=w.category==='sidearm'?0:Math.min(.25,a.length*.28);
+    const inward=new Vector3(0,0,-1).applyQuaternion(q);
+    for(const fitted of [false,true]){
+      for(const [bone,quat] of rest)bone.quaternion.copy(quat);
+      root.rotation.y=Math.PI;root.updateMatrixWorld(true);
+      const origin=basis(pose.origin);
+      for(const side of ['right','left']){
+        const f=weaponHandFrame(w.id,side), s=side==='right'?a.rightGrip:a.leftSupport;
+        const target=cosmeticSocket(s,q,origin,new Vector3());
+        const useRail=side==='left'&&fitted&&limit>0;
+        assert.ok(solveHumanoidGrip(root,bones,side,target,basis(f.along).applyQuaternion(q),
+          basis(f.normal).applyQuaternion(q),f.curl,useRail?{inward,meters:limit}:undefined));
+        const palm=humanoidPalmPoint(bones,side,new Vector3());
+        if(side==='right'){
+          assert.ok(seatCosmeticProp(origin,s,q,palm,new Vector3()));
+          rightWorst=Math.max(rightWorst,cosmeticSocket(s,q,origin,new Vector3()).distanceTo(palm));
+        }else{
+          if(useRail)target.addScaledVector(inward,Math.max(0,Math.min(limit,palm.clone().sub(target).dot(inward))));
+          const gap=target.distanceTo(palm);
+          if(fitted){fitLoose+=Number(gap>.025);fitWorst=Math.max(fitWorst,gap);}
+          else{previousLoose+=Number(gap>.025);previousWorst=Math.max(previousWorst,gap);}
+        }
+      }
+    }
+  }
+  t.diagnostic(JSON.stringify({total,previousLoose,fitLoose,previousWorst,fitWorst,rightWorst}));
+  assert.ok(total>=450&&previousLoose>0);
+  assert.ok(fitLoose<=previousLoose*.30, [previousLoose,fitLoose]);
+  assert.ok(fitWorst<=previousWorst*.60, [previousWorst,fitWorst]);
+  assert.ok(rightWorst<1e-8);
 });
