@@ -21,6 +21,7 @@ import {prepareModelWheels,prepareLegacyWheels,collectRollingWheels,rollWheels,t
 import {prepareVehicleMaterials} from './vehicleMaterials';
 import {selectedPlayerUrl} from './playerCatalog.mjs';
 import {prepareTuriWardrobe,selectedTuriOutfit} from './turiWardrobe.mjs';
+import {buildCartoonHuman} from './street-career/cartoonHuman.mjs';
 import {HumanModelLoader} from './HumanModelLoader';
 import {loadPlayerModelBytes,discardPlayerModelBytes} from './playerModelBytes.mjs';
 import {prepareHumanMaterials} from './street-career/humanMaterials.mjs';
@@ -706,11 +707,11 @@ export class CityRenderer {
     this.beacon.visible = false;
   }
   async prepareActors(state:State,viewer:{x:number;z:number}) {
-    this.forces.update(state,viewer,state.elapsed,0,this.quality==='battery');
+    this.forces.update(this.cartoonCity?{...state,npcs:[]}:state,viewer,state.elapsed,0,this.quality==='battery');
     this.collectionFleet.update([...state.cars,...state.traffic].filter(c=>Math.hypot(c.x-viewer.x,c.z-viewer.z)<70),viewer,0);
     await Promise.all([this.forces.whenIdle(),this.collectionFleet.whenIdle()]);
     if(this.disposed)return;
-    this.forces.update(state,viewer,state.elapsed,0,this.quality==='battery');
+    this.forces.update(this.cartoonCity?{...state,npcs:[]}:state,viewer,state.elapsed,0,this.quality==='battery');
     this.collectionFleet.update([...state.cars,...state.traffic],viewer,0);
   }
   async load(onProgress?: (message: string) => void) {
@@ -723,7 +724,8 @@ export class CityRenderer {
     let unattachedCity: THREE.Group | undefined;
     const vehicleSources = new Map<string, ReturnType<GLTFLoader['loadAsync']>>();
     try {
-      const chosen=selectedPlayerUrl();this.playerModel=chosen?'local-player':'character';
+      const chosen=this.cartoonCity?undefined:selectedPlayerUrl();
+      this.playerModel=chosen||this.cartoonCity?'local-player':'character';
       const files = [
         "character",
         "sedan",
@@ -735,6 +737,12 @@ export class CityRenderer {
         "military-suv",
       ];
       const loadModel = async (name: string) => {
+        if(this.cartoonCity&&(name==='character'||name==='local-player')){
+          const turi=name==='local-player';
+          if(!this.models.has(name))this.models.set(name,buildCartoonHuman(name,'civilian',turi,turi?selectedTuriOutfit():undefined));
+          if(turi)onProgress?.('Your cartoon character is ready');
+          return;
+        }
           const roadModel = CIVILIAN_VEHICLE_MODELS[name];
           const file = roadModel ? 'vehicle-collection/' + roadModel :
             name === "character"
@@ -808,7 +816,9 @@ export class CityRenderer {
       };
       // Only the player blocks entry. Nearby road vehicles stream in two lanes
       // after the core city is ready; a missing optional vehicle cannot fail play.
-      const character = loadModel(chosen?'local-player':'character');
+      const character = this.cartoonCity
+        ? Promise.all([loadModel('local-player'),loadModel('character')])
+        : loadModel(chosen?'local-player':'character');
       pending.push(character);
       if (this.disposed) return;
       if(!this.cartoonCity){

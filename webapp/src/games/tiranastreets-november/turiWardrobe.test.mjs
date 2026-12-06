@@ -77,7 +77,10 @@ test('lobby selector and playable render template share the outfit without modif
   const file = name => readFileSync(new URL(name,import.meta.url),'utf8');
   assert.match(file('./PlayerPicker.tsx'),/outfit=\{outfit\}.*onState=\{onPreview\}/);
   assert.match(file('./PlayerPicker.tsx'),/selectStartingLoadout\(loadout\)/);
-  assert.match(file('./PlayerPreview.tsx'),/wardrobe\.current\?\.set\(outfit\)/);
+  assert.match(file('./PlayerPreview.tsx'),/swapOutfit\.current\?\.\(outfit\)/);
+  assert.doesNotMatch(file('./PlayerPreview.tsx'),/loadPlayerModelBytes|GLTFLoader/);
+  assert.match(file('./PlayerPreview.tsx'),/buildCartoonHuman\('local-player','civilian',true,choice\)/);
+  assert.match(file('./cityBaseRenderer.ts'),/buildCartoonHuman\(name,'civilian',turi,turi\?selectedTuriOutfit\(\)/);
   assert.match(file('./PlayerPreview.tsx'),/\},\[url,label,onState\]\)/);
   assert.match(file('./cityBaseRenderer.ts'),/name===.local-player.\)prepareTuriWardrobe\(wrapper,selectedTuriOutfit\(\)\)/);
 });

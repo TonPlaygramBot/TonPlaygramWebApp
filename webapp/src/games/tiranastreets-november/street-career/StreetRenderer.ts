@@ -80,7 +80,7 @@ export class StreetRenderer extends CityRenderer {
   royaleInsertion?:RoyaleInsertionSample;
   private flightHeading?:number;
   private flightId?:string;
-  readonly humans = new SharedHumans();
+  readonly humans = new SharedHumans(undefined,true);
   private readonly aliDemiPitches: AliDemiPitchLayer;
   readonly bodyRig: FirstPersonBody;
   readonly combatEffects: CombatEffects;
@@ -419,7 +419,7 @@ export class StreetRenderer extends CityRenderer {
     // Classify once. SharedHumans selects its own nearest civilian budget;
     // selecting it again for a force-only render list did duplicate sorting.
     const civilians:State['npcs']=[],forces:State['npcs']=[];
-    if(state)for(const npc of state.npcs)(forceCharacterFor(npc)?forces:civilians).push(npc);
+    if(state)for(const npc of state.npcs)(!this.cartoonCity&&forceCharacterFor(npc)?forces:civilians).push(npc);
     if (state && p)
       this.humans.update(
         civilians,
