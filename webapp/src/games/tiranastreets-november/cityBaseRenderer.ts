@@ -8,6 +8,9 @@ import {aliDemiFurnitureVisible, buildAliDemiFurniture} from './aliDemiFurniture
 import { addClockPortalPhoto } from './clockPortalPhoto';
 import { loadSoloFacadeTextures } from './soloFacadeTextures';
 import {cartoonFurniture, CARTOON_WALLS} from './cartoonCity';
+import {cartoonGroundVehicle, cartoonVehicleProfile} from './cartoonGroundVehicle';
+import {vehicleSize} from './shared/trafficSimulation.mjs';
+import {bikeFor} from './shared/bikeCatalog.mjs';
 import {LocalShadowBudget} from './LocalShadowBudget';
 import {updateNavigationLine,navigationLineEnd} from './NavigationLine';
 import {renderPixelRatio} from './renderSettings';
@@ -706,12 +709,12 @@ export class CityRenderer {
     this.beacon.visible = false;
   }
   async prepareActors(state:State,viewer:{x:number;z:number}) {
-    this.forces.update(state,viewer,state.elapsed,0,this.quality==='battery');
-    this.collectionFleet.update([...state.cars,...state.traffic].filter(c=>Math.hypot(c.x-viewer.x,c.z-viewer.z)<70),viewer,0);
-    await Promise.all([this.forces.whenIdle(),this.collectionFleet.whenIdle()]);
+    this.forces.update(state,viewer,state.elapsed,0,this.quality==='battery',!this.cartoonCity);
+    if(!this.cartoonCity)this.collectionFleet.update([...state.cars,...state.traffic].filter(c=>Math.hypot(c.x-viewer.x,c.z-viewer.z)<70),viewer,0);
+    await Promise.all([this.forces.whenIdle(),this.cartoonCity?undefined:this.collectionFleet.whenIdle()]);
     if(this.disposed)return;
-    this.forces.update(state,viewer,state.elapsed,0,this.quality==='battery');
-    this.collectionFleet.update([...state.cars,...state.traffic],viewer,0);
+    this.forces.update(state,viewer,state.elapsed,0,this.quality==='battery',!this.cartoonCity);
+    if(!this.cartoonCity)this.collectionFleet.update([...state.cars,...state.traffic],viewer,0);
   }
   async load(onProgress?: (message: string) => void) {
     const loader = new CityAssetLoader();loader.configure(this.renderer);
@@ -879,7 +882,7 @@ export class CityRenderer {
 
       this.ready = true;
       onProgress?.("City ready");
-      const queue = files.filter(name => chosen || name !== 'character');
+      const queue = files.filter(name => this.cartoonCity ? chosen&&name==='character' : chosen||name!=='character');
       const stream = async () => {
         while (!this.disposed && queue.length) {
           const name = queue.shift()!;
@@ -944,6 +947,11 @@ export class CityRenderer {
     this.scene.add(group);
     this.actors.set(id, actor);
     return actor;
+  }
+  private cartoonRoadActor(car:Parameters<typeof cartoonVehicleProfile>[0],size:Parameters<typeof cartoonVehicleProfile>[1],id:string){
+    const profile=cartoonVehicleProfile(car,size);
+    if(!this.models.has(profile.key))this.models.set(profile.key,cartoonGroundVehicle(profile));
+    return this.actor(profile.key,id);
   }
   setRoute(points: Point[],followBridgeDeck=false) {
     this.routeLine=updateNavigationLine(this.routeLine,points,groundHeight,followBridgeDeck);
@@ -1032,11 +1040,13 @@ export class CityRenderer {
     }else this.lastDriven=undefined;
     if (this.ready && state) {
       const active = new Set<string>();
-      if(!this.bikeFleet.group.parent)this.scene.add(this.bikeFleet.group);
-      this.bikeFleet.update([...state.cars,...state.traffic,...state.npcs.filter(n=>n.motion==='cycle'&&n.health>0)],p||SPAWN,dt,this.quality==='battery');
-      this.collectionFleet.update([...state.cars,...state.traffic],p||SPAWN,dt,p?.carId);
-      this.racingFleet.update(state.cars.filter(c=>c.racingAsset),p||SPAWN,this.quality==="battery");
-      this.forces.update(state, p || SPAWN, state.elapsed, dt, this.quality === "battery");
+      if(!this.cartoonCity){
+        if(!this.bikeFleet.group.parent)this.scene.add(this.bikeFleet.group);
+        this.bikeFleet.update([...state.cars,...state.traffic,...state.npcs.filter(n=>n.motion==='cycle'&&n.health>0)],p||SPAWN,dt,this.quality==='battery');
+        this.collectionFleet.update([...state.cars,...state.traffic],p||SPAWN,dt,p?.carId);
+        this.racingFleet.update(state.cars.filter(c=>c.racingAsset),p||SPAWN,this.quality==="battery");
+      }
+      this.forces.update(state,p||SPAWN,state.elapsed,dt,this.quality==="battery",!this.cartoonCity);
       for (const npc of state.npcs) {
         const key = `npc-${npc.id}`, root = this.forces.getRoot(key);
         if (root) {
@@ -1050,10 +1060,16 @@ export class CityRenderer {
         ...state.units,
         ...(state.rival ? [state.rival] : []),
       ]) {
-        if(car.model==='tirana-bus' || this.bikeFleet.owns(car) || this.collectionFleet.owns(car) || this.forces.ownsVehicle(car))continue;
+        if(!this.cartoonCity&&(car.model==='tirana-bus'||this.bikeFleet.owns(car)||this.collectionFleet.owns(car)||this.forces.ownsVehicle(car)))continue;
         if(p && Math.hypot(car.x-p.x,car.z-p.z)>(this.quality==='battery'?140:260))continue;
-        const detail = car.model;
-        const a = this.actor(detail, car.id);
+        const a=this.cartoonCity?this.cartoonRoadActor(car,vehicleSize(car),car.id):this.actor(car.model,car.id);
+        if(this.cartoonCity&&car.model==='tirana-bus'){
+          const joint=a.group.getObjectByName('cartoon-bus-joint');
+          if(joint){
+            const relative=(car.trailerHeading??car.heading)-car.heading;
+            joint.rotation.y=THREE.MathUtils.clamp(Math.atan2(Math.sin(relative),Math.cos(relative)),-.5,.5);
+          }
+        }
         active.add(car.id);
         a.group.visible = !this.forces.has(car.id) && !this.racingFleet.has(car.id) && (
           !p ||
@@ -1172,7 +1188,16 @@ export class CityRenderer {
           dog.mixer?.update(dt * 1.6);
         }
         if (n.motion === "cycle" && n.health > 0) {
-          this.seated(a.group, state.elapsed, true);
+          this.seated(a.group,state.elapsed,true);
+          if(this.cartoonCity){
+            const bikeId='cycle-'+n.id, spec=bikeFor(n);
+            const bike=this.cartoonRoadActor({bikeType:spec?.id??'city-bicycle'},spec??{length:1.8,width:.62},bikeId);
+            active.add(bikeId);bike.group.visible=true;
+            bike.group.position.set(a.group.position.x,groundHeight(n.x,n.z)+.03,a.group.position.z);
+            bike.group.rotation.y=a.group.rotation.y;
+            alignVehicle(bike.group,n.heading+Math.PI);
+            rollWheels(bike.wheels,n.speed,dt);
+          }
         }
       }
       // Visible drivers give nearby moving traffic a human occupant.
@@ -1315,7 +1340,7 @@ export class CityRenderer {
     const exterior=drivenCar
       ? this.collectionFleet.getRoot(drivenCar.id)||this.forces.getRoot(drivenCar.id)||this.racingFleet.getRoot(drivenCar.id)||this.actors.get(drivenCar.id)?.group : undefined;
     const cockpit=this.cockpitCamera&&!lobby&&drivenCar;
-    this.driverInterior.update(cockpit?drivenCar:undefined,undefined,exterior);
+    this.driverInterior.update(cockpit?drivenCar:undefined,undefined,this.cartoonCity?undefined:exterior);
     const visible=exterior?.visible;
     if(exterior&&cockpit)exterior.visible=false;
     try{this.renderer.render(this.scene, this.camera);}

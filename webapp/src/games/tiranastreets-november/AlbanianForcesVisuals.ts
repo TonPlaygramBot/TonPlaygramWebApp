@@ -133,7 +133,7 @@ export class AlbanianForcesVisuals {
     return actor;
   }
 
-  update(state: ForceFrame, viewer: Point, time: number, dt: number, battery = false) {
+  update(state: ForceFrame, viewer: Point, time: number, dt: number, battery = false,includeVehicles=true) {
     if (this.dead) return;
     this.frame++;
     const resumed=!Number.isFinite(dt)||dt>.25;
@@ -141,7 +141,7 @@ export class AlbanianForcesVisuals {
     dt=Number.isFinite(dt)?Math.max(0,Math.min(dt,.1)):0;
     const distance = (e: Point) => Math.hypot(e.x - viewer.x, e.z - viewer.z);
     const vehicles: Candidate[] = [];
-    for (const car of [...state.cars, ...state.traffic, ...state.units]) {
+    if(includeVehicles)for (const car of [...state.cars, ...state.traffic, ...state.units]) {
       const asset = forceVehicleFor(car), d = distance(car);
       if (asset && d < (battery ? 180 : 350)) vehicles.push({
         key: car.id, asset, entity: car, distance: d,
