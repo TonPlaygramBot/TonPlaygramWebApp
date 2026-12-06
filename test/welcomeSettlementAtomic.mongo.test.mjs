@@ -9,7 +9,7 @@ const require = createRequire(new URL('../bot/package.json', import.meta.url));
 test('isolated Welcome Bonus settlement rolls back a late failure and retries once', {
   skip: !process.env.WELCOME_TEST_MONGOD,
   timeout: 30000
-}, async () => {
+}, async t => {
   const { MongoMemoryReplSet } = require('mongodb-memory-server');
   const { MongoClient, ObjectId } = createRequire(require.resolve('mongodb-memory-server-core'))('mongodb');
   const repl = await MongoMemoryReplSet.create({
@@ -89,6 +89,54 @@ test('isolated Welcome Bonus settlement rolls back a late failure and retries on
     assert.deepEqual(after.receipts.filter(row=>row._id.endsWith(':budget:pool')).map(row=>row.spent),
       [BASE_TPG+FRIEND_TPG]);
     assert.equal(after.receipts.length,3);
+
+    await t.test('pre-campaign accounts receive at most one base and neither legacy nor unsigned new users are reclassified', async () => {
+      const existingDb = client.db('welcome_settlement_existing_fixture');
+      const existingUsers = existingDb.collection('users');
+      const oldMarkerLedger = existingDb.collection('welcome_campaign_ledger');
+      const existingProofs = existingDb.collection('welcome_bonus_verified_signups');
+      const existingReceipts = existingDb.collection('welcome_bonus_receipts_v2');
+      const [unpaid,legacy,newUnsigned,priorVerified] = Array.from({length:4},()=>new ObjectId());
+      await existingUsers.insertMany([
+        {...account(unpaid,2),createdAt:new Date(startsAt-100)},
+        {...account(legacy,3),createdAt:new Date(startsAt-100)},
+        {...account(newUnsigned,4),createdAt:new Date(startsAt)},
+        {...account(priorVerified,5),createdAt:new Date(startsAt-100)}
+      ]);
+      await oldMarkerLedger.insertOne({_id:WELCOME_BONUS_ID+':'+String(legacy),signup:BASE_TPG});
+      await existingProofs.insertOne({_id:verifiedWelcomeSignupKey(priorVerified),provider:'telegram',
+        completedAt:new Date(startsAt-50),inviterId:unpaid});
+      const proofBefore=await existingProofs.findOne({});
+      const existingWorker=createWelcomeBonusSettlement({...settings,db:existingDb});
+      await existingWorker.initializeBudget();
+      const [first,duplicate,oldMarker,unverified,proofOutside] = await Promise.all([
+        existingWorker.settleAccount(unpaid),existingWorker.settleAccount(unpaid),
+        existingWorker.settleAccount(legacy),existingWorker.settleAccount(newUnsigned),
+        existingWorker.settleAccount(priorVerified)
+      ]);
+      assert.deepEqual([first.base,duplicate.base].sort(),['already_credited','credited']);
+      for (const result of [first,duplicate,oldMarker,unverified,proofOutside]) {
+        assert.equal(result.friend,'not_eligible');
+      }
+      assert.equal(oldMarker.base,'already_credited');
+      assert.equal(unverified.base,'not_eligible');
+      assert.equal(proofOutside.base,'not_eligible');
+      const receiptId=[WELCOME_BONUS_ID,'base',String(unpaid)].join(':');
+      const receipt=await existingReceipts.findOne({_id:receiptId});
+      assert.equal(receipt.reason,'existing');
+      const booked=await existingUsers.findOne({_id:unpaid});
+      assert.equal(booked.balance,3+BASE_TPG);
+      assert.equal(booked.transactions.length,2);
+      assert.equal(booked.transactions[1].transactionId,receiptId);
+      const unaffected=await existingUsers.find({_id:{$in:[legacy,newUnsigned,priorVerified]}}).toArray();
+      assert.equal(unaffected.length,3);
+      assert.ok(unaffected.every(row=>row.balance===3 && row.transactions.length===1));
+      assert.deepEqual(await existingProofs.findOne({}),proofBefore);
+      assert.equal(await existingReceipts.countDocuments({kind:'friend'}),0);
+      assert.equal(await existingReceipts.countDocuments({kind:'base'}),1);
+      assert.equal((await existingReceipts.findOne({_id:WELCOME_BONUS_ID+':budget:pool'})).spent,BASE_TPG);
+    });
+
   } finally {
     await client.close();
     await repl.stop();
