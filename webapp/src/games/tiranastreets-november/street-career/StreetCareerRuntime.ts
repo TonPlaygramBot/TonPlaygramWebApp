@@ -532,6 +532,7 @@ export class StreetCareerRuntime {
     if(action==='royale-supply'){
       if(!this.royaleMatch||this.royaleMatch.snapshot().result||this.paused)return false;
       if(!this.royaleSupply.claim(this.simulation.player,this.simulation.body))return false;
+      this.renderer.noteRoyalePickup(this.state,this.state.elapsed);
       this.renderer.setRoyaleSupply(undefined);this.emit();return true;
     }
     if(action==='royale-grenade'){
@@ -639,6 +640,7 @@ export class StreetCareerRuntime {
     for (const event of this.simulation.events) {
       if (event.id <= this.eventAt) continue;
       this.eventAt = event.id;
+      if(event.kind==='loot')this.renderer.noteRoyalePickup(this.state,event.at);
       const cue=arcadeActionCue(event,p.weapon,WEAPON_BY_ID.get(event.weapon??p.weapon)?.category);
       if(cue)this.arcadeCue={kind:cue,id:++this.arcadeCueSequence,until:this.state.elapsed+.44};
       if(event.kind==='arrest-complete'){

@@ -1,8 +1,10 @@
 import {LANA_SKI_Y,type LanaCraft} from './lanaJetSki.mjs';
 import {pocketWeapon,isPocketWeapon} from '../PocketWeapons';
 import { weaponPose, weaponAnchors, weaponHandFrame } from './weaponPose.mjs';
+import {advanceRoyaleAuthoredGait,sampleRoyaleAuthoredFoot,type RoyaleAuthoredGait} from './royaleAuthoredGait.mjs';
 import {applyRoyaleAuthoredMotion} from './royaleAuthoredMotion.mjs';
 import {royaleHeldMotion} from './royaleHeldMotion.mjs';
+import {sampleRoyalePickup} from './royalePickupMotion.mjs';
 import { cosmeticSocket, seatCosmeticProp, supportHandRelease } from './heldItemPresentation.mjs';
 import * as T from 'three';
 import {royaleParachuteGrip} from '../battle-royale/royaleParachutePose.mjs';
@@ -152,6 +154,9 @@ export class FirstPersonBody {
   private previousYaw?: number;
   private royaleHeldId?:string;
   private royaleAim=0;
+  private royaleGait?:RoyaleAuthoredGait;
+  private royaleFootOffset=new T.Vector3();
+  private royaleFootTarget=new T.Vector3();
   private muzzle = new T.Mesh(
     new T.ConeGeometry(0.035, 0.12, 6),
     new T.MeshBasicMaterial({ color: 0xffe5a6 })
@@ -179,6 +184,7 @@ export class FirstPersonBody {
     this.release?.();
     this.actor = actor;
     this.royaleHeldId=undefined;
+    this.royaleGait=undefined;
     this.turiJump=undefined;
     this.turiJumpLoading=false;
     const useTuriRig=actor.model === 'local-player' && usesTuriLookImpact(actor.group);
@@ -333,7 +339,8 @@ export class FirstPersonBody {
     firstPerson = true,
     craft?:LanaCraft,
     glide?:{steer?:number;brake?:number},
-    royale=false
+    royale=false,
+    pickupAt?:number
   ) {
     this.bind(actor, firstPerson);
     // Resuming a backgrounded tab should not fast-forward a stride or a blend.
@@ -437,6 +444,23 @@ export class FirstPersonBody {
     }
     // This is only a visual blend; the fixed-step body still owns takeoff,
     // trajectory and landing. Ease into the tuck and out to the sampled stride.
+    // Original CC0 foot paths blend over the current stance. The measured
+    // collision displacement, not speed requested by input, drives cadence.
+    this.royaleGait=advanceRoyaleAuthoredGait(this.royaleGait,travelSpeed,crouch,travelSpeed>8.25,dt,
+      royale&&!!this.turiLookImpact&&!car&&!craft&&!glide&&!seated&&!down&&b.grounded&&
+      b.interaction==='free'&&!b.action&&p.health>0);
+    if(this.royaleGait)for(const side of ['left','right'] as const){
+      const rest=this.turiJumpFeet.get(side),bone=this.bones.get(side+'foot');
+      if(!rest||!bone)continue;
+      const offset=sampleRoyaleAuthoredFoot(this.royaleGait,side,strideX,strideZ,this.royaleFootOffset);
+      const target=this.royaleFootTarget.copy(rest).add(offset);
+      target.x=rest.x>0?Math.max(.04,target.x):Math.min(-.04,target.x);
+      target.y+=.52*crouchBlend;
+      offset.copy(bone.getWorldPosition(offset));
+      this.royaleFootTarget.copy(root.localToWorld(target));
+      offset.lerp(this.royaleFootTarget,this.royaleGait.weight*(crouch?.82:.66));
+      solveHumanoidLimb(root,this.bones,side,offset,true);
+    }
     const airborne = !craft && !car && !seated && !down && !b.grounded;
     this.airBlend = T.MathUtils.damp(this.airBlend, Number(airborne), airborne ? 28 : 14, dt);
     this.ascentBlend = T.MathUtils.damp(this.ascentBlend, Number(airborne && b.vy > 0), 16, dt);
@@ -676,11 +700,19 @@ export class FirstPersonBody {
         ? turiFistWeight(b.guard,a?.kind==='punch'?phase:null,p.weapon==='punch')
         : Number(b.guard||a?.kind==='punch'||p.weapon==='punch')
       : 0;
-    if (!authoredArms) for(const side of ['right','left'] as const){
+    const pickup=sampleRoyalePickup(time,pickupAt,
+      royale&&p.health>0&&b.grounded&&b.interaction==='free'&&!car&&!craft&&!glide&&!a&&!b.aim&&!b.guard&&b.recoil<.02&&wall===0,
+      p.speed);
+    if (!authoredArms||pickup) for(const side of ['right','left'] as const){
+      if(authoredArms&&side==='right')continue;
       const target=side==='left'?left:r;
       if(solveProp && side==='left' && !meleeProp && !pocketThrow){
         cosmeticSocket(pose.anchors.leftSupport,weaponRotation,weaponOrigin,target);
         if(releaseSupport>0)target.lerp(local(-.19,-.45,.25),releaseSupport);
+      }
+      if(pickup&&side==='left'){
+        target.addScaledVector(right,pickup.x).addScaledVector(v.set(forward.x,forward.y,forward.z),pickup.z);
+        target.y+=pickup.y;
       }
       let solved=false;
       if(car){
@@ -704,7 +736,7 @@ export class FirstPersonBody {
               meters:Math.min(.25,pose.anchors.length*.28)*(1-releaseSupport) }
           : undefined;
         solved=solveHumanoidGrip(root,this.bones,side,target,along,normal,
-          frame.curl*(solveProp&&side==='left'?1-releaseSupport:1),visualReach);
+          frame.curl*(side==='left'?1-Math.max(solveProp?releaseSupport:0,pickup?.release??0):1),visualReach);
         if(solveProp&&solved&&side==='right'){
           humanoidPalmPoint(this.bones,side,this.contactPalm);
           seatCosmeticProp(weaponOrigin,rightAnchor,weaponRotation,this.contactPalm,this.contactScratch);

@@ -1,0 +1,3 @@
+# Local Tirana 27: authored gait
+
+Four play-ready [Quaternius UAL Standard](https://quaternius.com/packs/universalanimationlibrary.html) clips (CC0 1.0): Walk_Loop, Crouch_Fwd_Loop, Jog_Fwd_Loop, Sprint_Loop. Import only sampled foot paths, no actor mesh, root motion, extra requests or camera tracks. The extractor pins the same GLB used for the upper-body pass. Runtime blends over Turi and City Operator's original lower-body poses; cadence and direction follow displacement the existing collision solver allowed. No locomotion, physics, gameplay or camera changes. Other modes and avatar types are not replaced.
