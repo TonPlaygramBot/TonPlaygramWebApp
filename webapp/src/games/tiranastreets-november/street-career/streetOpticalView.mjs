@@ -12,3 +12,9 @@ export function streetOpticalView(player,body,access,inVehicle=false) {
   const zoom=equipmentZoom(player);
   return zoom>1?{mode:'scope',zoom,hideHeldProp:true}:iron;
 }
+
+// Keep zoom targets and sensitivity intact; shorten only the local Royale
+// presentation blend on foot, for both pressing and releasing Aim.
+export function streetOpticalBlend(dt,quick=false){
+  return dt>0&&Number.isFinite(dt)?1-Math.exp(-dt*(quick?26:12)):1;
+}

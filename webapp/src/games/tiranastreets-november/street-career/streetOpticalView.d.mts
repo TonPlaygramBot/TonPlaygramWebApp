@@ -4,3 +4,5 @@ export function streetOpticalView(
   access?: {binoculars?:boolean;parachute?:{open?:boolean}}|null,
   inVehicle?:boolean
 ): Readonly<{mode:'none'|'iron'|'scope'|'binoculars';zoom:number;hideHeldProp:boolean}>;
+
+export function streetOpticalBlend(dt:number,quick?:boolean):number;

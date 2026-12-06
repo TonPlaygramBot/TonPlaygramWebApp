@@ -7,7 +7,7 @@ import {AliDemiPitchLayer} from './AliDemiPitchLayer';
 import {WORLD} from '../shared/world.mjs';
 import {EquipmentVisuals} from './EquipmentVisuals';
 import {equipmentZoom} from '../shared/equipment.mjs';
-import {streetOpticalView} from './streetOpticalView.mjs';
+import {streetOpticalBlend,streetOpticalView} from './streetOpticalView.mjs';
 import {traceShot} from './shotCore.mjs';
 import {WEAPON_BY_ID} from '../shared/weapons.mjs';
 import {FollowCamera, type DrivingView} from './FollowCamera';
@@ -63,11 +63,49 @@ export class StreetRenderer extends CityRenderer {
       }
       const halo=new T.Mesh(new T.RingGeometry(.78,.84,20),new T.MeshBasicMaterial({color:0xffbb4c,side:T.DoubleSide,depthWrite:false,transparent:true,opacity:.78}));
       halo.rotation.x=-Math.PI/2;halo.position.y=.028;halo.name='supply-ground-ring';g.add(halo);
+      // Small stylized cargo silhouettes; no separate simulation or assets.
+      for(const kind of ['plane','helicopter'] as const){
+        const model=new T.Group();model.name=kind;
+        const fuselage=new T.MeshStandardMaterial({color:0xb5c4bd,roughness:.81});
+        const accent=new T.MeshStandardMaterial({color:0x2e7b82,roughness:.72});
+        const part=(x:number,y:number,z:number,w:number,h:number,d:number,mat:T.Material)=>{
+          const mesh=new T.Mesh(new T.BoxGeometry(w,h,d),mat);
+          mesh.position.set(x,y,z);model.add(mesh);return mesh;
+        };
+        part(0,0,0,1.25,1.12,kind==='plane'?6.3:3.4,fuselage);
+        part(0,.14,-1.25,1.20,.65,.8,accent);
+        part(0,.8,2.4,.16,1.3,1.28,fuselage);
+        if(kind==='plane'){
+          part(0,-.2,-.3,8.7,.18,1.65,fuselage);
+          part(0,.2,2.31,3.2,.14,.9,accent);
+        }else{
+          part(0,.1,2,.26,.28,2.65,fuselage);
+          for(const x of [-.62,.62])part(x,-.8,0,.17,.15,2.4,accent);
+          const rotor=new T.Group();rotor.name='rotor';rotor.position.y=.9;
+          for(const dims of [[5.8,.08,.19],[.19,.08,5.8]]){
+            const blade=new T.Mesh(new T.BoxGeometry(dims[0],dims[1],dims[2]),accent);
+            rotor.add(blade);
+          }
+          model.add(rotor);
+        }
+        g.add(model);
+      }
       this.royaleSupplyModel=g;this.scene.add(g);
     }
     const g=this.royaleSupplyModel;
     g.position.set(view.x,view.y+view.elevation,view.z);
     g.getObjectByName('supply-ground-ring')!.visible=view.status==='ready';
+    for(const kind of ['plane','helicopter'] as const){
+      const carrier=g.getObjectByName(kind)!;
+      carrier.visible=view.carrier===kind&&view.flyby!==undefined;
+      if(!carrier.visible)continue;
+      const progress=view.flyby??0;
+      const across=(progress-.14)*(kind==='plane'?64:44);
+      carrier.position.set(kind==='plane'?0:across,18-view.elevation,kind==='plane'?across:0);
+      carrier.rotation.y=kind==='plane'?Math.PI:-Math.PI/2;
+      const rotor=carrier.getObjectByName('rotor');
+      if(rotor)rotor.rotation.y=progress*34;
+    }
     g.visible=!this.royaleReplay;
   }
 
@@ -318,7 +356,7 @@ export class StreetRenderer extends CityRenderer {
     this.camera.fov = Math.abs(fov - previousFov) < .01 ? fov : T.MathUtils.lerp(
       previousFov,
       fov,
-      dt ? 1-Math.exp(-dt * 12) : 1
+      streetOpticalBlend(dt,state.mode==='royale-local-3d'&&!car&&!aircraft&&!craft&&!glide)
     );
     // The base renderer applies aspect changes on resize. A steady view
     // need not rebuild its projection matrix every rendered frame.

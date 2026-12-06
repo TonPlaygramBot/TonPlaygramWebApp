@@ -1,9 +1,29 @@
+import {reserveCapacity} from '../shared/ammunition.mjs';
+import {WEAPON_BY_ID} from '../shared/weapons.mjs';
 // Local arcade reward only. The handoff neither changes saves nor credits currency.
 const KINDS=Object.freeze({
- standard:Object.freeze({name:'standard',at:60,arrival:3.2,lifetime:16,health:30,armor:24}),
- bonus:Object.freeze({name:'bonus',at:42,arrival:2.6,lifetime:10,health:20,armor:18})
+ standard:Object.freeze({name:'standard',at:60,arrival:3.2,lifetime:16,health:30,armor:24,carrier:'plane',cache:'gear'}),
+ bonus:Object.freeze({name:'bonus',at:42,arrival:2.6,lifetime:10,health:20,armor:18,carrier:'helicopter',cache:'medical'}),
+ opening:Object.freeze({name:'bonus',at:24,arrival:2.8,lifetime:13,health:24,armor:12,carrier:'plane',cache:'medical'}),
+ finale:Object.freeze({name:'standard',at:80,arrival:2.8,lifetime:9,health:22,armor:16,carrier:'helicopter',cache:'gear'})
 });
 const finite=Number.isFinite;
+const SUPPLY_GEAR=['polyPistol01Attack','polySmg01Attack','polyShotgun01Attack'];
+function gearGrant(player){
+ const inventory=player.inventory;
+ if(!inventory)return null;
+ for(const id of SUPPLY_GEAR){
+  const gear=WEAPON_BY_ID.get(id);
+  if(gear&&!Object.hasOwn(inventory,id))return {id,ammo:gear.magazine,reserve:gear.magazine*2};
+ }
+ for(const id of [player.weapon,...SUPPLY_GEAR]){
+  if(!id||!Object.hasOwn(inventory,id))continue;
+  const gear=WEAPON_BY_ID.get(id),slot=inventory[id],capacity=reserveCapacity(gear);
+  if(capacity&&slot&&finite(slot.reserve)&&slot.reserve<capacity)
+   return {id,reserve:Math.min(capacity,slot.reserve+gear.magazine*2)};
+ }
+ return null;
+}
 const groundPos=(world,terrain,x,z)=>{
  const base=terrain(x,z);
  if(!finite(base))return null;
@@ -16,8 +36,8 @@ const groundPos=(world,terrain,x,z)=>{
 };
 export class RoyaleSupply {
  site=null; tried=false; status='idle';
- constructor(kind='standard'){this.kind=kind==='bonus'?KINDS.bonus:KINDS.standard;}
- step(time,zone,roads,world,terrain,player){
+ constructor(kind='standard'){this.kind=Object.hasOwn(KINDS,kind)?KINDS[kind]:KINDS.standard;}
+ step(time,zone,roads,world,terrain,player,previous=[]){
   if(this.site&&this.status!=='claimed'&&this.status!=='expired'){
    if(time>=this.site.at+this.kind.arrival+this.kind.lifetime||Math.hypot(this.site.x-zone.x,this.site.z-zone.z)>zone.radius-2)this.status='expired';
    else this.status=time>=this.site.at+this.kind.arrival?'ready':'incoming';
@@ -25,6 +45,7 @@ export class RoyaleSupply {
   if(this.tried||time<this.kind.at||zone.radius<18)return;
   // Evaluate the city roads once at expiry-free activation, not in the frame loop.
   this.tried=true;
+  if(time>=this.kind.at+2)return;
   const preferred=zone.radius*(this.kind.name==='bonus'?.49:.33),candidates=[];
   for(const {a,b,w,tunnel,walk,bridge,layer} of roads){
    if(w<4||tunnel||bridge||walk||layer>0)continue;
@@ -54,7 +75,10 @@ export class RoyaleSupply {
   }
   court.sort((a,b)=>a.score-b.score);
   for(const {x,z} of [...candidates.slice(0,96),...court]){
+   if(previous.some(p=>Math.hypot(x-p.x,z-p.z)<11))continue;
    const pos=groundPos(world,terrain,x,z);if(!pos)continue;
+   // Reject decks and roofs above the open ground beneath a falling prop.
+   if(Math.abs(world.surface(x,z,pos.y+14)-pos.y)>.65)continue;
    const neighbor=[[-1.5,0],[1.5,0],[0,-1.5],[0,1.5]].filter(([dx,dz])=>{
     const next=groundPos(world,terrain,x+dx,z+dz);
     return next&&Math.abs(next.y-pos.y)<.55&&world.clear(
@@ -71,7 +95,13 @@ export class RoyaleSupply {
  }
  claim(player,body){
   if(!this.canClaim(player,body))return false;
-  if(player.health>=100&&(player.armor||0)>=100)return false;
+  const grant=this.kind.cache==='gear'?gearGrant(player):null;
+  if(player.health>=100&&(player.armor||0)>=100&&!grant)return false;
+  if(grant){
+   const {id,ammo,reserve}=grant;
+   if(ammo!==undefined)player.inventory[id]={ammo,reserve};
+   else player.inventory[id].reserve=reserve;
+  }
   player.health=Math.min(100,player.health+this.kind.health);
   player.armor=Math.min(100,Math.max(0,player.armor||0)+this.kind.armor);
   this.status='claimed';return true;
@@ -80,7 +110,10 @@ export class RoyaleSupply {
   if(!this.site||this.status==='expired'||this.status==='claimed')return undefined;
   return {...this.site,kind:this.kind.name,status:this.status,seconds:this.status==='incoming'?Math.max(0,Math.ceil(this.site.at+this.kind.arrival-time)):Math.max(0,Math.ceil(this.site.at+this.kind.arrival+this.kind.lifetime-time)),
    elevation:this.status==='incoming'?Math.max(0,13*(1-(time-this.site.at)/this.kind.arrival)):0,
-   canClaim:this.canClaim(player,body)&&(player.health<100||(player.armor||0)<100)};
+   cache:this.kind.cache,carrier:this.kind.carrier,
+   flyby:this.status==='incoming'?Math.min(1,Math.max(0,(time-this.site.at)/this.kind.arrival)):undefined,
+   canClaim:this.canClaim(player,body)&&(player.health<100||(player.armor||0)<100||
+    (this.kind.cache==='gear'&&!!gearGrant(player)))};
  }
 }
 
@@ -141,12 +174,27 @@ export class RoyaleRoofRecovery {
  }
 }
 
-/** Distinct time windows; neither cache can be claimed or respawn after closing. */
+/** Bounded, distinct time windows; landed caches never respawn. */
 export class RoyaleSupplySequence {
- #regular=new RoyaleSupply();
- #bonus=new RoyaleSupply('bonus');
+ #air=['opening','bonus','standard','finale'].map(kind=>new RoyaleSupply(kind));
+ #landed=[];
  #roof=new RoyaleRoofRecovery();
- step(...args){this.#regular.step(...args);this.#bonus.step(...args);this.#roof.step(args[1],args[3],args[4]);}
- claim(player,body){return this.#roof.claim(player,body)||this.#bonus.claim(player,body)||this.#regular.claim(player,body);}
- view(time,player,body){return this.#roof.view(player,body)??this.#regular.view(time,player,body)??this.#bonus.view(time,player,body);}
+ step(...args){
+  for(const drop of this.#air){
+   const before=drop.site;
+   drop.step(...args,this.#landed);
+   if(!before&&drop.site)this.#landed.push(drop.site);
+  }
+  this.#roof.step(args[1],args[3],args[4]);
+ }
+ claim(player,body){return this.#roof.claim(player,body)||this.#air.some(drop=>drop.claim(player,body));}
+ view(time,player,body){
+  const roof=this.#roof.view(player,body);
+  if(roof?.canClaim)return roof;
+  for(const drop of this.#air){
+   const view=drop.view(time,player,body);
+   if(view)return view;
+  }
+  return roof;
+ }
 }

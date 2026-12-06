@@ -5,7 +5,7 @@ import type {GLTF} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {clone} from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {LivingVisuals} from '../livingVisuals';
 import type {NPC, Point} from '../shared/engine.mjs';
-import {ROYALE_CROUCH_DEPTH,stepRoyaleGroundMotion} from '../battle-royale/royaleGroundMotion.mjs';
+import {ROYALE_CROUCH_DEPTH,stepRoyaleGroundMotion,stepRoyaleWeightTransfer} from '../battle-royale/royaleGroundMotion.mjs';
 import {ROYALE_HUMANS} from '../battle-royale/royaleHumanRoster.mjs';
 import {nearbyHumans, actorRole, stableActorHash, type HumanAsset} from './humanRoster.mjs';
 
@@ -15,7 +15,7 @@ import {HumanoidAnimation} from './humanoidAnimation.mjs';
 import {humanoidBones} from './humanoidRig.mjs';
 import {prepareHumanMaterials} from './humanMaterials.mjs';
 
-type Actor={root:T.Group;model:T.Object3D;asset:string;role:string;animation:HumanoidAnimation;gaitSpeed:number;royaleCrouch:number;royaleStanceOffset:number;poseTime:number;placed:boolean;shadow:boolean;deathAt?:number;label:T.Sprite};
+type Actor={root:T.Group;model:T.Object3D;asset:string;role:string;animation:HumanoidAnimation;gaitSpeed:number;royaleCrouch:number;royaleStanceOffset:number;weightTransfer:{pitch:number;roll:number};poseTime:number;placed:boolean;shadow:boolean;deathAt?:number;label:T.Sprite};
 function disposeResources(root:T.Object3D) {
   const geometries=new Set<T.BufferGeometry>(),materials=new Set<T.Material>(),textures=new Set<T.Texture>(),skeletons=new Set<T.Skeleton>();
   root.traverse(o=>{if(o instanceof T.SkinnedMesh)skeletons.add(o.skeleton);if(o instanceof T.Mesh||o instanceof T.Sprite){if(o instanceof T.Mesh)geometries.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:[o.material]){materials.add(m);for(const t of Object.values(m))if(t instanceof T.Texture)textures.add(t);}}});
@@ -129,7 +129,7 @@ export class SharedHumans {
       const band=new T.Mesh(new T.BoxGeometry(.12,.11,.04),new T.MeshStandardMaterial({color,roughness:.8}));
       band.name='role-armband';band.position.set(.28,1.24,.03);root.add(band);
     }
-    const actor:Actor={root,model,asset:asset.id,role,animation:new HumanoidAnimation(root,model,g.animations,stableActorHash(n.id)),gaitSpeed:0,royaleCrouch:0,royaleStanceOffset:.06,poseTime:0,placed:false,shadow:true,label};
+    const actor:Actor={root,model,asset:asset.id,role,animation:new HumanoidAnimation(root,model,g.animations,stableActorHash(n.id)),gaitSpeed:0,royaleCrouch:0,royaleStanceOffset:.06,weightTransfer:{pitch:0,roll:0},poseTime:0,placed:false,shadow:true,label};
     this.actors.set(n.id,actor);this.group.add(root);return actor;
   }
   private pose(a:Actor,n:NPC,time:number,dt:number){
@@ -183,7 +183,16 @@ export class SharedHumans {
       if(n.health<=0)a.deathAt??=time;else a.deathAt=undefined;
       const fall=a.deathAt===undefined?0:Math.min(1,(time-a.deathAt)/.6);
       const yaw=first?n.heading+Math.PI:a.root.rotation.y+Math.atan2(Math.sin(n.heading+Math.PI-a.root.rotation.y),Math.cos(n.heading+Math.PI-a.root.rotation.y))*alpha;
-      a.root.rotation.set(-Math.PI/2*fall*fall*(3-2*fall),yaw,0);
+      const movingPose=royale&&n.health>0;
+      if(royale)stepRoyaleWeightTransfer(a.weightTransfer,
+        elapsed>0?(a.root.position.x-previousX)/elapsed:0,
+        elapsed>0?(a.root.position.z-previousZ)/elapsed:0,
+        yaw,elapsed,discontinuity||!movingPose);
+      // Preserve the original death roll, and apply visual momentum only to
+      // local Royale actors. Root Y and the ground/contact simulation are unchanged.
+      const strength=movingPose?1-.68*a.royaleCrouch:0;
+      a.root.rotation.set(-Math.PI/2*fall*fall*(3-2*fall)-strength*a.weightTransfer.pitch,
+        yaw,strength*a.weightTransfer.roll,movingPose?'YXZ':'XYZ');
       a.label.visible=n.kind==='dealer'&&n.health>0&&distance<18;
       this.bounds.center.copy(a.root.position);this.bounds.center.y+=1;
       // The host updates the eye camera later in this frame. Use its previous
