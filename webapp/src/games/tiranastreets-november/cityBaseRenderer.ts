@@ -7,6 +7,10 @@ import {StreetBasketVisuals} from './streetBasketVisuals.mjs';
 import {aliDemiFurnitureVisible, buildAliDemiFurniture} from './aliDemiFurniture.mjs';
 import { addClockPortalPhoto } from './clockPortalPhoto';
 import { loadSoloFacadeTextures } from './soloFacadeTextures';
+import {cartoonFurniture, CARTOON_WALLS} from './cartoonCity';
+import {cartoonGroundVehicle, cartoonVehicleProfile} from './cartoonGroundVehicle';
+import {vehicleSize} from './shared/trafficSimulation.mjs';
+import {bikeFor} from './shared/bikeCatalog.mjs';
 import {LocalShadowBudget} from './LocalShadowBudget';
 import {updateNavigationLine,navigationLineEnd} from './NavigationLine';
 import {renderPixelRatio} from './renderSettings';
@@ -20,6 +24,7 @@ import {prepareModelWheels,prepareLegacyWheels,collectRollingWheels,rollWheels,t
 import {prepareVehicleMaterials} from './vehicleMaterials';
 import {selectedPlayerUrl} from './playerCatalog.mjs';
 import {prepareTuriWardrobe,selectedTuriOutfit} from './turiWardrobe.mjs';
+import {buildCartoonHuman} from './street-career/cartoonHuman.mjs';
 import {HumanModelLoader} from './HumanModelLoader';
 import {loadPlayerModelBytes,discardPlayerModelBytes} from './playerModelBytes.mjs';
 import {prepareHumanMaterials} from './street-career/humanMaterials.mjs';
@@ -111,7 +116,7 @@ export class CityRenderer {
   disposed = false;
   readonly landscape: LandscapeVisuals;
   readonly atmosphere: CinematicAtmosphere;
-  private surfaceMaterials=new EnvironmentMaterials();
+  private readonly surfaceMaterials:EnvironmentMaterials;
   private root: HTMLDivElement;
   private clock = 0;
   private sampleTime = 0;
@@ -133,26 +138,31 @@ export class CityRenderer {
   private shellMaterials: THREE.MeshStandardMaterial[] = [];
   private soloBackgroundMaterials: THREE.MeshStandardMaterial[] = [];
   private facades: CityFacades | null = null;
-  private skanderbegBuilding=new SkanderbegBuildingLayer();
+  private readonly skanderbegBuilding:SkanderbegBuildingLayer;
   private living: LivingVisuals;
   private forces = new AlbanianForcesVisuals();
-  private outdoorEnvironment:OutdoorEnvironment;
+  private outdoorEnvironment?:OutdoorEnvironment;
   private racingFleet = new ImportedAssetVisuals();
   readonly collectionFleet = new CollectionVehicleVisuals();
   readonly driverInterior = new DriverInterior();
- private urbanRoads=new UrbanRoadCells();
+ private readonly urbanRoads:UrbanRoadCells;
   private worldTextures = new Set<THREE.Texture>();
   private manualUntil = 0;
   private lastDriven?:{id:string;heading:number};
   private lastTarget = new THREE.Vector3(SPAWN.x, 0, SPAWN.z);
   private landmarkText: THREE.Sprite[] = [];
-  readonly referenceFacades = new ReferenceFacades();
-  readonly agedHousing = new AgedHousingLayer();
+  readonly referenceFacades:ReferenceFacades;
+  readonly agedHousing:AgedHousingLayer;
   private treePoints: Point[] = [];
   private mappedTreeCells: {group: THREE.Group; x:number; z:number}[] = [];
   readonly bikeFleet=new BikeVisuals();
-  constructor(root: HTMLDivElement) {
+  constructor(root: HTMLDivElement, protected readonly cartoonCity=false) {
     this.root = root;
+    this.skanderbegBuilding=new SkanderbegBuildingLayer(!cartoonCity,cartoonCity);
+    this.referenceFacades=new ReferenceFacades(undefined,undefined,cartoonCity);
+    this.agedHousing=new AgedHousingLayer(undefined,!cartoonCity,cartoonCity);
+    this.surfaceMaterials = new EnvironmentMaterials(!cartoonCity);
+    this.urbanRoads = new UrbanRoadCells(!cartoonCity,cartoonCity);
     this.renderer = createWebGLRenderer();
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -180,10 +190,11 @@ export class CityRenderer {
     this.sunlight.shadow.bias = -0.0007;
     this.sunlight.shadow.normalBias = 0.08;
     this.scene.add(this.sunlight, this.sunlight.target);
-    this.landscape=new LandscapeVisuals();
+    this.landscape=new LandscapeVisuals(true,undefined,cartoonCity);
     this.scene.add(this.landscape.group);
-    this.atmosphere=new CinematicAtmosphere(this.scene,this.renderer);
-    this.outdoorEnvironment=new OutdoorEnvironment(this.scene,this.renderer);
+    this.atmosphere=new CinematicAtmosphere(this.scene,this.renderer,undefined,cartoonCity);
+    if(!cartoonCity)this.outdoorEnvironment=new OutdoorEnvironment(this.scene,this.renderer);
+    this.scene.userData.tiranaArtStyle=cartoonCity?'procedural-cartoon':'original';
     this.forces.configure(this.renderer);
     this.racingFleet.configure(this.renderer);
     this.living = new LivingVisuals();
@@ -281,7 +292,7 @@ export class CityRenderer {
     return mesh;
   }
   private buildStreets() {
-    const grass=this.surfaceMaterials.create('grass_path_2',0xb2bc9e,true),stone=this.surfaceMaterials.create('concrete_pavement');
+    const grass=this.surfaceMaterials.create('grass_path_2',this.cartoonCity?0x78bd68:0xb2bc9e,true),stone=this.surfaceMaterials.create('concrete_pavement',this.cartoonCity?0xead5ad:0xffffff);
     for (const [polygons,kind,material] of [[WORLD.parks,'grass',grass],[WORLD.areas,'plaza',stone]] as const)
       for (const p of polygons) {
         const geometry=groundCoverGeometry(p,kind);
@@ -311,7 +322,7 @@ export class CityRenderer {
   }
 
   private buildBlocks() {
-    const colors = [
+    const colors = this.cartoonCity ? CARTOON_WALLS : [
       0xc9bda7, 0xaebbaf, 0xdfbd9d, 0xe1d2b7, 0x909a96, 0xdab48e, 0xbfa9a6,
       0xcdd3c6,
     ];
@@ -320,6 +331,7 @@ export class CityRenderer {
       { geos: THREE.BufferGeometry[][]; windows: THREE.BufferGeometry[]; group: THREE.Group }
     >();
     const windowGeos: THREE.BufferGeometry[] = [];
+    const texturedDetail=(id:Parameters<typeof DETAIL_IDS.has>[0])=>!this.cartoonCity&&DETAIL_IDS.has(id);
     for (const b of WORLD.buildings) {
       if(b.neighbourhood)continue; // Shared Blender/mapped-neighbourhood layer.
       if (ROCK_REPLACEMENT_IDS.has(String(b.id)) || b.special || REFERENCE_BUILDINGS[b.id] || LANDMARK_REPLACED_IDS.has(String(b.id)) || FUEL_CANOPY_IDS.has(String(b.id))) continue;
@@ -339,8 +351,8 @@ export class CityRenderer {
         b.p.map(
           (p) =>
             new THREE.Vector2(
-              DETAIL_IDS.has(b.id) ? cx + (p[0] - cx) * 0.73 : p[0],
-              -(DETAIL_IDS.has(b.id) ? cz + (p[1] - cz) * 0.73 : p[1]),
+              texturedDetail(b.id) ? cx + (p[0] - cx) * 0.73 : p[0],
+              -(texturedDetail(b.id) ? cz + (p[1] - cz) * 0.73 : p[1]),
             ),
         ),
       );
@@ -365,9 +377,17 @@ export class CityRenderer {
         uv.setXY(i,u,v);
       }
       const paletteIndex = Number(b.id) % colors.length;
-      colorCentralFacade(geo, b, colors[paletteIndex]);
+      if(this.cartoonCity){
+        const tint=new THREE.Color(colors[paletteIndex]);
+        const rgb=new Float32Array(pos.count*3);
+        for(let i=0;i<pos.count;i++){
+          const accent=normal.getY(i)>.5?.8:1;
+          rgb[i*3]=tint.r*accent;rgb[i*3+1]=tint.g*accent;rgb[i*3+2]=tint.b*accent;
+        }
+        geo.setAttribute('color',new THREE.BufferAttribute(rgb,3));
+      }else colorCentralFacade(geo, b, colors[paletteIndex]);
       buckets.get(key)!.geos[paletteIndex].push(geo);
-      if (DETAIL_IDS.has(b.id)) continue;
+      if (texturedDetail(b.id)) continue;
       if (AGED_HOUSING_IDS.has(String(b.id))) continue;
       const frontage = archetype;
       if (frontage) {
@@ -415,17 +435,17 @@ export class CityRenderer {
     }
     for (const [key, bucket] of buckets) {
       bucket.geos.forEach((geos, i) => {
-        const material = this.material(colors[i], {vertexColors: true});
+        const material = this.material(this.cartoonCity?0xffffff:colors[i], {vertexColors: true});
         this.shellMaterials.push(material);
         if (key === "city" && geos.length) this.soloBackgroundMaterials[i] = material;
         const mesh = this.merged(geos, material, bucket.group);
         if (mesh) mesh.castShadow = true;
       });
-      this.merged(bucket.windows,this.material(0x506971,URBAN_GLAZING),bucket.group);
+      this.merged(bucket.windows,this.material(this.cartoonCity?0x376786:0x506971,URBAN_GLAZING),bucket.group);
     }
     this.merged(
       windowGeos,
-      this.material(0x506971, URBAN_GLAZING),
+      this.material(this.cartoonCity?0x376786:0x506971, URBAN_GLAZING),
     );
     this.treePoints = MAPPED_TREES.filter(t=>!MATURE_TREE_IDS.has(t.id)&&keepSquareTree(t));
   }
@@ -452,13 +472,13 @@ export class CityRenderer {
     parent.add(sign);
   }
   private async loadStreetFurniture(loader: GLTFLoader) {
-    const gltf = await loader.loadAsync(ASSETS + "street-furniture.glb");
-    const template = (name: string) => gltf.scene.getObjectByName(name);
+    const source=this.cartoonCity?cartoonFurniture():(await loader.loadAsync(ASSETS + "street-furniture.glb")).scene;
+    const template = (name: string) => source.getObjectByName(name);
     const place = (name: string, x: number, z: number, yaw = 0, scale = 1) => {
       const source = template(name);
       if (!source) return;
       const item = source.clone(true);
-      item.position.set(x, 0.12, z);
+      item.position.set(x,this.cartoonCity?groundHeight(x,z)+.12:.12,z);
       item.rotation.y = yaw;
       item.scale.setScalar(scale);
       item.traverse((o) => {
@@ -470,11 +490,11 @@ export class CityRenderer {
       this.scene.add(item);
       return item;
     };
-    if (this.disposed) { this.disposeObject(gltf.scene); return; }
-    prepareCityAssetTextures(gltf.scene,this.renderer.capabilities.getMaxAnisotropy());
+    if (this.disposed) { this.disposeObject(source); return; }
+    if(!this.cartoonCity)prepareCityAssetTextures(source,this.renderer.capabilities.getMaxAnisotropy());
     if (this.usesAliDemiFurniture) {
-      this.aliDemiFurniture = buildAliDemiFurniture(gltf.scene);
-      this.streetBaskets = new StreetBasketVisuals(gltf.scene);
+      this.aliDemiFurniture = buildAliDemiFurniture(source);
+      this.streetBaskets = new StreetBasketVisuals(source);
       this.scene.add(this.aliDemiFurniture,this.streetBaskets.group);
     }
     const tree = template("tree");
@@ -494,7 +514,7 @@ export class CityRenderer {
           if (!(o instanceof THREE.Mesh)) return;
           const mesh = new THREE.InstancedMesh(o.geometry, o.material, points.length);
           points.forEach((point, i) => {
-            const matrix = new THREE.Matrix4().makeTranslation(point.x, .12, point.z).multiply(o.matrixWorld);
+            const matrix = new THREE.Matrix4().makeTranslation(point.x,this.cartoonCity?groundHeight(point.x,point.z)+.12:.12,point.z).multiply(o.matrixWorld);
             mesh.setMatrixAt(i, matrix);
           });
           mesh.computeBoundingSphere(); mesh.receiveShadow = true; group.add(mesh);
@@ -518,7 +538,7 @@ export class CityRenderer {
     });
     // Pavement tiles had fixed world-X offsets and crossed angled roads.
     // The shared clipped road cells now own every sidewalk.
-    gltf.scene.visible=false;this.scene.add(gltf.scene);
+    source.visible=false;this.scene.add(source);
 
   }
   private label(text: string, x: number, y: number, z: number) {
@@ -693,12 +713,13 @@ export class CityRenderer {
     this.beacon.visible = false;
   }
   async prepareActors(state:State,viewer:{x:number;z:number}) {
-    this.forces.update(state,viewer,state.elapsed,0,this.quality==='battery');
-    this.collectionFleet.update([...state.cars,...state.traffic].filter(c=>Math.hypot(c.x-viewer.x,c.z-viewer.z)<70),viewer,0);
-    await Promise.all([this.forces.whenIdle(),this.collectionFleet.whenIdle()]);
+    const forceState=this.cartoonCity?{...state,npcs:[]}:state;
+    this.forces.update(forceState,viewer,state.elapsed,0,this.quality==='battery',!this.cartoonCity);
+    if(!this.cartoonCity)this.collectionFleet.update([...state.cars,...state.traffic].filter(c=>Math.hypot(c.x-viewer.x,c.z-viewer.z)<70),viewer,0);
+    await Promise.all([this.forces.whenIdle(),this.cartoonCity?undefined:this.collectionFleet.whenIdle()]);
     if(this.disposed)return;
-    this.forces.update(state,viewer,state.elapsed,0,this.quality==='battery');
-    this.collectionFleet.update([...state.cars,...state.traffic],viewer,0);
+    this.forces.update(forceState,viewer,state.elapsed,0,this.quality==='battery',!this.cartoonCity);
+    if(!this.cartoonCity)this.collectionFleet.update([...state.cars,...state.traffic],viewer,0);
   }
   async load(onProgress?: (message: string) => void) {
     const loader = new CityAssetLoader();loader.configure(this.renderer);
@@ -710,7 +731,8 @@ export class CityRenderer {
     let unattachedCity: THREE.Group | undefined;
     const vehicleSources = new Map<string, ReturnType<GLTFLoader['loadAsync']>>();
     try {
-      const chosen=selectedPlayerUrl();this.playerModel=chosen?'local-player':'character';
+      const chosen=this.cartoonCity?undefined:selectedPlayerUrl();
+      this.playerModel=chosen||this.cartoonCity?'local-player':'character';
       const files = [
         "character",
         "sedan",
@@ -722,6 +744,12 @@ export class CityRenderer {
         "military-suv",
       ];
       const loadModel = async (name: string) => {
+        if(this.cartoonCity&&(name==='character'||name==='local-player')){
+          const turi=name==='local-player';
+          if(!this.models.has(name))this.models.set(name,buildCartoonHuman(name,'civilian',turi,turi?selectedTuriOutfit():undefined));
+          if(turi)onProgress?.('Your cartoon character is ready');
+          return;
+        }
           const roadModel = CIVILIAN_VEHICLE_MODELS[name];
           const file = roadModel ? 'vehicle-collection/' + roadModel :
             name === "character"
@@ -795,9 +823,12 @@ export class CityRenderer {
       };
       // Only the player blocks entry. Nearby road vehicles stream in two lanes
       // after the core city is ready; a missing optional vehicle cannot fail play.
-      const character = loadModel(chosen?'local-player':'character');
+      const character = this.cartoonCity
+        ? Promise.all([loadModel('local-player'),loadModel('character')])
+        : loadModel(chosen?'local-player':'character');
       pending.push(character);
       if (this.disposed) return;
+      if(!this.cartoonCity){
       onProgress?.("Adding textured city facades");
       const cityLoad = loader.loadAsync(ASSETS + "city.glb").then(city=>{unattachedCity=city.scene;return city;});
       pending.push(cityLoad);
@@ -855,7 +886,8 @@ export class CityRenderer {
       this.scene.add(city.scene);
       unattachedCity=undefined;
 
-      onProgress?.("Placing GLTF pavements, trees and traffic signs");
+      }
+      onProgress?.(this.cartoonCity?'Placing cartoon trees and street furniture':'Placing GLTF pavements, trees and traffic signs');
       const furniture = this.loadStreetFurniture(loader).catch(error => {
         if (!this.disposed) console.warn('Street furniture unavailable', error);
       });
@@ -864,7 +896,7 @@ export class CityRenderer {
 
       this.ready = true;
       onProgress?.("City ready");
-      const queue = files.filter(name => chosen || name !== 'character');
+      const queue = files.filter(name => this.cartoonCity ? chosen&&name==='character' : chosen||name!=='character');
       const stream = async () => {
         while (!this.disposed && queue.length) {
           const name = queue.shift()!;
@@ -929,6 +961,11 @@ export class CityRenderer {
     this.scene.add(group);
     this.actors.set(id, actor);
     return actor;
+  }
+  private cartoonRoadActor(car:Parameters<typeof cartoonVehicleProfile>[0],size:Parameters<typeof cartoonVehicleProfile>[1],id:string){
+    const profile=cartoonVehicleProfile(car,size);
+    if(!this.models.has(profile.key))this.models.set(profile.key,cartoonGroundVehicle(profile));
+    return this.actor(profile.key,id);
   }
   setRoute(points: Point[],followBridgeDeck=false) {
     this.routeLine=updateNavigationLine(this.routeLine,points,groundHeight,followBridgeDeck);
@@ -1017,11 +1054,13 @@ export class CityRenderer {
     }else this.lastDriven=undefined;
     if (this.ready && state) {
       const active = new Set<string>();
-      if(!this.bikeFleet.group.parent)this.scene.add(this.bikeFleet.group);
-      this.bikeFleet.update([...state.cars,...state.traffic,...state.npcs.filter(n=>n.motion==='cycle'&&n.health>0)],p||SPAWN,dt,this.quality==='battery');
-      this.collectionFleet.update([...state.cars,...state.traffic],p||SPAWN,dt,p?.carId);
-      this.racingFleet.update(state.cars.filter(c=>c.racingAsset),p||SPAWN,this.quality==="battery");
-      this.forces.update(state, p || SPAWN, state.elapsed, dt, this.quality === "battery");
+      if(!this.cartoonCity){
+        if(!this.bikeFleet.group.parent)this.scene.add(this.bikeFleet.group);
+        this.bikeFleet.update([...state.cars,...state.traffic,...state.npcs.filter(n=>n.motion==='cycle'&&n.health>0)],p||SPAWN,dt,this.quality==='battery');
+        this.collectionFleet.update([...state.cars,...state.traffic],p||SPAWN,dt,p?.carId);
+        this.racingFleet.update(state.cars.filter(c=>c.racingAsset),p||SPAWN,this.quality==="battery");
+      }
+      this.forces.update(state,p||SPAWN,state.elapsed,dt,this.quality==="battery",!this.cartoonCity);
       for (const npc of state.npcs) {
         const key = `npc-${npc.id}`, root = this.forces.getRoot(key);
         if (root) {
@@ -1035,10 +1074,16 @@ export class CityRenderer {
         ...state.units,
         ...(state.rival ? [state.rival] : []),
       ]) {
-        if(car.model==='tirana-bus' || this.bikeFleet.owns(car) || this.collectionFleet.owns(car) || this.forces.ownsVehicle(car))continue;
+        if(!this.cartoonCity&&(car.model==='tirana-bus'||this.bikeFleet.owns(car)||this.collectionFleet.owns(car)||this.forces.ownsVehicle(car)))continue;
         if(p && Math.hypot(car.x-p.x,car.z-p.z)>(this.quality==='battery'?140:260))continue;
-        const detail = car.model;
-        const a = this.actor(detail, car.id);
+        const a=this.cartoonCity?this.cartoonRoadActor(car,vehicleSize(car),car.id):this.actor(car.model,car.id);
+        if(this.cartoonCity&&car.model==='tirana-bus'){
+          const joint=a.group.getObjectByName('cartoon-bus-joint');
+          if(joint){
+            const relative=(car.trailerHeading??car.heading)-car.heading;
+            joint.rotation.y=THREE.MathUtils.clamp(Math.atan2(Math.sin(relative),Math.cos(relative)),-.5,.5);
+          }
+        }
         active.add(car.id);
         a.group.visible = !this.forces.has(car.id) && !this.racingFleet.has(car.id) && (
           !p ||
@@ -1157,7 +1202,16 @@ export class CityRenderer {
           dog.mixer?.update(dt * 1.6);
         }
         if (n.motion === "cycle" && n.health > 0) {
-          this.seated(a.group, state.elapsed, true);
+          this.seated(a.group,state.elapsed,true);
+          if(this.cartoonCity){
+            const bikeId='cycle-'+n.id, spec=bikeFor(n);
+            const bike=this.cartoonRoadActor({bikeType:spec?.id??'city-bicycle'},spec??{length:1.8,width:.62},bikeId);
+            active.add(bikeId);bike.group.visible=true;
+            bike.group.position.set(a.group.position.x,groundHeight(n.x,n.z)+.03,a.group.position.z);
+            bike.group.rotation.y=a.group.rotation.y;
+            alignVehicle(bike.group,n.heading+Math.PI);
+            rollWheels(bike.wheels,n.speed,dt);
+          }
         }
       }
       // Visible drivers give nearby moving traffic a human occupant.
@@ -1300,7 +1354,7 @@ export class CityRenderer {
     const exterior=drivenCar
       ? this.collectionFleet.getRoot(drivenCar.id)||this.forces.getRoot(drivenCar.id)||this.racingFleet.getRoot(drivenCar.id)||this.actors.get(drivenCar.id)?.group : undefined;
     const cockpit=this.cockpitCamera&&!lobby&&drivenCar;
-    this.driverInterior.update(cockpit?drivenCar:undefined,undefined,exterior);
+    this.driverInterior.update(cockpit?drivenCar:undefined,undefined,this.cartoonCity?undefined:exterior);
     const visible=exterior?.visible;
     if(exterior&&cockpit)exterior.visible=false;
     try{this.renderer.render(this.scene, this.camera);}
@@ -1398,7 +1452,7 @@ export class CityRenderer {
     this.agedHousing.dispose();
     this.living.dispose();
     this.forces.dispose();
-    this.outdoorEnvironment.dispose();
+    this.outdoorEnvironment?.dispose();
     this.racingFleet.dispose();
     this.collectionFleet.dispose();
     this.driverInterior.dispose();this.urbanRoads.dispose();

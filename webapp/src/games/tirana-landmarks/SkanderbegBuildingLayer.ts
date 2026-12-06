@@ -1,4 +1,6 @@
 import * as T from 'three';
+import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import collisionBands from './skanderbeg-building-collision.mjs';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {disposeWeaponResources} from '../tiranastreets/weaponModelResources';
@@ -8,12 +10,36 @@ import {resolveSkanderbegBuilding, SKANDERBEG_BUILDING} from './skanderbegBuildi
 
 const BASE = '/assets/tirana-streets/skanderbeg-building/';
 
+function proceduralRock() {
+  // Extrude the very footprints used by the game-world collision. The crown,
+  // terraces, open balcony rings and all 25 floor elevations stay aligned.
+  const pieces:T.BufferGeometry[][]=[[],[],[]];
+  for (const band of collisionBands) {
+    const ring=(points:number[][])=>points.map(([x,z])=>new T.Vector2(x,-z));
+    const shape=new T.Shape(ring(band.p));
+    for(const hole of band.holes??[])shape.holes.push(new T.Path(ring(hole)));
+    const kind=band.part.startsWith('core')?0:band.part.startsWith('slab')?1:2;
+    pieces[kind].push(new T.ExtrudeGeometry(shape,{depth:band.h-band.minY,bevelEnabled:false})
+      .rotateX(-Math.PI/2).translate(0,band.minY,0));
+  }
+  const group=new T.Group();
+  pieces.forEach((part,i)=>{
+    const geometry=mergeGeometries(part);
+    part.forEach(g=>g.dispose());
+    if(!geometry)return;
+    const material=new T.MeshStandardMaterial({color:[0x557ca0,0xffdfb1,0xd7918b][i],roughness:.85,metalness:0,flatShading:true});
+    material.userData.environmentWindow=i===0;
+    const mesh=new T.Mesh(geometry,material);mesh.receiveShadow=true;group.add(mesh);
+  });
+  return group;
+}
+
 /** A complete Blender silhouette is immediate. Near glass, balcony fittings,
  * planting and surface maps stream independently of gameplay startup. */
 export class SkanderbegBuildingLayer {
   readonly group = new T.Group();
   readonly ready: Promise<void> = Promise.resolve();
-  private readonly far = blenderGroup(distantGeometry);
+  private readonly far:T.Group;
   private near?: T.Group;
   private pending = false;
   private disposed = false;
@@ -21,14 +47,15 @@ export class SkanderbegBuildingLayer {
   private textureGeneration = 0;
   private readonly textures = new Set<T.Texture>();
 
-  constructor(private readonly loadAssets = true) {
+  constructor(private readonly loadAssets = true,private readonly cartoon=false) {
+    this.far=cartoon?proceduralRock():blenderGroup(distantGeometry);
     this.group.name = 'Tirana Skanderbeg Building';
     const placement = resolveSkanderbegBuilding(WORLD);
     if (!placement) { this.group.visible = false; return; }
     this.group.position.set(placement.x, placement.groundY, placement.z);
     this.group.rotation.y = placement.yaw;
     this.group.userData = {...placement, assetErrors: [] as string[]};
-    this.far.name = 'Skanderbeg Building · Blender distant silhouette';
+    this.far.name = cartoon?'Skanderbeg Building · procedural terraces':'Skanderbeg Building · Blender distant silhouette';
     this.far.traverse(o => {
       if (!(o instanceof T.Mesh)) return;
       o.castShadow = false;
@@ -47,7 +74,7 @@ export class SkanderbegBuildingLayer {
     const close = distance < nearDistance * (this.near?.visible ? 1.12 : 1);
     this.far.visible = !close || !this.near;
     if (this.near) this.near.visible = close;
-    if (!this.loadAssets || !close || this.near || this.pending || performance.now() < this.retryAt) return;
+    if (this.cartoon || !this.loadAssets || !close || this.near || this.pending || performance.now() < this.retryAt) return;
     this.pending = true;
     void new GLTFLoader().loadAsync(BASE+'skanderbeg-building-near.glb').then(({scene}) => {
       if (this.disposed) { disposeWeaponResources([scene]); return; }

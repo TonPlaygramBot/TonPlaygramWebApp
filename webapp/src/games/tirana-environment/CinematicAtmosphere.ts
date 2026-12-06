@@ -27,7 +27,7 @@ export class CinematicAtmosphere {
   private top=new T.Color();private horizon=new T.Color();private temp=new T.Color();
   private direction=new T.Vector3();
   private shadowDirection=new T.Vector3();
-  constructor(private scene:T.Scene,private renderer:T.WebGLRenderer,seed=environmentSeed()){
+  constructor(private scene:T.Scene,private renderer:T.WebGLRenderer,seed=environmentSeed(),private readonly cartoonCity=false){
     this.seed=seed;this.current=environmentAt(seed);
     this.registry=new EnvironmentMaterialRegistry(scene,m=>{
       if(m.userData.environmentWindow)applyWindowLighting(m);
@@ -47,15 +47,16 @@ export class CinematicAtmosphere {
     this.sun.shadow.autoUpdate=false;
     this.sky=new T.Mesh(new T.SphereGeometry(1,24,12),new T.ShaderMaterial({
       side:T.BackSide,depthWrite:false,depthTest:false,
-      uniforms:{top:{value:this.top},horizon:{value:this.horizon},cloud:{value:0},night:{value:0},twilight:{value:0},time:{value:0},sunDirection:{value:this.direction}},
+      uniforms:{top:{value:this.top},horizon:{value:this.horizon},cloud:{value:0},night:{value:0},twilight:{value:0},time:{value:0},sunDirection:{value:this.direction},cartoon:{value:cartoonCity?1:0}},
       vertexShader:'varying vec3 ray;void main(){ray=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader:`varying vec3 ray;uniform vec3 top,horizon,sunDirection;uniform float cloud,night,twilight,time;
+      fragmentShader:`varying vec3 ray;uniform vec3 top,horizon,sunDirection;uniform float cloud,night,twilight,time,cartoon;
         float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
         float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
         void main(){vec3 d=normalize(ray);float h=max(d.y,0.);vec3 color=mix(horizon,top,smoothstep(-.06,.8,d.y));
           vec2 p=d.xz/(.22+h)*2.8+vec2(time*.003,time*.001);
           float n=noise(p)*.6+noise(p*2.1)*.27+noise(p*4.3)*.13;
           float cover=smoothstep(.88-cloud*.68,1.04-cloud*.62,n)*smoothstep(0.,.16,d.y);
+          if(cartoon>.5)cover=pow(cover,.54)*.96;
           vec3 cloudColor=mix(vec3(.88,.9,.88),vec3(.045,.065,.10),night);
           color=mix(color,cloudColor,cover*(.7+cloud*.2));
           float sunFacing=max(0.,dot(d,normalize(sunDirection)));
@@ -94,9 +95,9 @@ export class CinematicAtmosphere {
     const p=this.current=this.presentation?.(base)??base;
     this.group.userData.environment=p;
     const twilight=streetTwilight(p);
-    this.top.set('#739db7').lerp(this.temp.set('#526875'),p.cloud*.55)
+    this.top.set(this.cartoonCity?'#8bc4db':'#739db7').lerp(this.temp.set(this.cartoonCity?'#6d82b6':'#526875'),p.cloud*.55)
       .lerp(this.temp.set('#0c182c'),p.night).lerp(this.temp.set('#375477'),twilight.blue*.23);
-    this.horizon.set('#ced5cf').lerp(this.temp.set('#85969c'),p.cloud*.55)
+    this.horizon.set(this.cartoonCity?'#f0ebcf':'#ced5cf').lerp(this.temp.set(this.cartoonCity?'#b1c6df':'#85969c'),p.cloud*.55)
       .lerp(this.temp.set('#253449'),p.night).lerp(this.temp.set('#d7a078'),twilight.warm*.66);
     const angle=(p.hour-6)/24*Math.PI*2;
     this.direction.set(Math.cos(angle),p.sunHeight,Math.sin(angle)*.65).normalize();
@@ -106,9 +107,9 @@ export class CinematicAtmosphere {
     const light=urbanDaylight(p);
     this.hemisphere.color.copy(this.top).lerp(this.temp.set(URBAN_DAY_COLORS.skyFill),.66);
     this.hemisphere.groundColor.set(URBAN_DAY_COLORS.ground).lerp(this.temp.set('#293240'),p.night);
-    this.hemisphere.intensity=light.skyFill;
-    this.sun.color.set(URBAN_DAY_COLORS.sun).lerp(this.temp.set('#ffca90'),twilight.warm).lerp(this.temp.set('#91afe0'),p.night);
-    this.sun.intensity=light.direct;
+    this.hemisphere.intensity=this.cartoonCity?light.skyFill*(1+p.daylight*.23):light.skyFill;
+    this.sun.color.set(this.cartoonCity?'#fff0cd':URBAN_DAY_COLORS.sun).lerp(this.temp.set('#ffca90'),twilight.warm).lerp(this.temp.set('#91afe0'),p.night);
+    this.sun.intensity=this.cartoonCity?light.direct*.77:light.direct;
     this.renderer.toneMappingExposure=light.exposure;
     this.scene.environmentIntensity=light.environment;
     const wet=wetStreetPresentation(p.rain,p.wetness);

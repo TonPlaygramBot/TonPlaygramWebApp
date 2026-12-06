@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {cartoonCanopy} from '../cartoonTransport';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {royaleParachuteGrip} from './royaleParachutePose.mjs';
 
@@ -32,7 +33,7 @@ export class RoyaleParachuteVisuals {
  private loaded=false;
  private openedAt:number|null=null;
 
- constructor(parent:T.Object3D){
+ constructor(parent:T.Object3D,private cartoonCity=false){
   const geometry=new T.TorusGeometry(.053,.014,5,12);
   const material=new T.MeshStandardMaterial({color:0xf7a655,roughness:.79,emissive:0xa94f19,emissiveIntensity:.21});
   this.toggles=SIDES.map(()=>new T.Mesh(geometry,material));
@@ -45,6 +46,7 @@ export class RoyaleParachuteVisuals {
 
  preload(){
   if(this.fetch||this.loaded||this.disposed)return;
+  if(this.cartoonCity){this.wing.add(cartoonCanopy());this.loaded=true;return;}
   const abort=new AbortController();this.fetch=abort;
   const timer=setTimeout(()=>abort.abort(),9000);
   void fetch(CANOPY_URL,{signal:abort.signal}).then(response=>{

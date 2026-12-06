@@ -5,6 +5,7 @@ import {RadioControls} from '../radio/RadioControls';
 import {firstShiftPrompt} from './firstShiftPrompt.mjs';
 import {MissionReadout} from '../MissionReadout';
 import {GraphicsControl} from '../GraphicsControl';
+import {CartoonGradeControl,useComicColour} from '../CartoonGradeControl';
 import {MovementStick} from '../MovementStick';
 import {DEFAULT_SETTINGS} from './settings';
 import {CityStatusHud} from './CityStatusHud';
@@ -70,6 +71,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     [loading, setLoading] = useState('Loading Tirana'),
     [difficulty, setDifficulty] = useState(initialDifficulty);
   const [session, setSession] = useState(0);
+  const [comicColour,setComicColour]=useComicColour();
   const [story,setStory]=useState(()=>storyPreview?readReturnPreview(storage()):readReturnPreview());
   const [storySaved,setStorySaved]=useState(true);
   const [friend,setFriend]=useState(()=>storyPreview?readMissingFriendPreview(storage(),story):null);
@@ -257,6 +259,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           '--control-opacity': view?.settings.opacity || 0.85
         } as CSSProperties
       }
+      data-comic-colour={comicColour?'on':undefined}
       aria-label="Tirana 27 city campaign"
     >
       <div ref={root} className="tsc-world" />
@@ -412,7 +415,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           {p.arrest?.phase==='pursuit' && p.arrest.reason==='unarmed' && !driving && !flying
             ? <div className="tsc-context-action">{actionButton('surrender','context')}</div>
             : context && <div className="tsc-context-action">{actionButton('interact','context')}</div>}
-          <div className="tsc-actions" aria-label={riding?'Kontrollet e jet ski':driving?'Driving pedals':flying?'Flight controls':'Combat and movement controls'}>
+          <div className={'tsc-actions'+(!riding&&!driving&&!flying?' tsc-fps-deck':'')} aria-label={riding?'Kontrollet e jet ski':driving?'Driving pedals':flying?'Flight controls':'Combat and movement controls'}>
             {riding ? <button className="tsc-slot-jump" {...pointer('brake')}>FRENO</button> : flying ? (
               aircraft&&runtime.current&&<FlightControls aircraft={aircraft} lock={runtime.current.simulation.flight.lock}
                 held={pointer} onAssist={action=>runtime.current?.simulation.flight.assist(action)}
@@ -530,6 +533,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                       <h3>Graphics & performance</h3>
                       <FrameRateControl value={view.settings.targetFps} onChange={targetFps => runtime.current?.setSettings({targetFps})}/>
                       <GraphicsControl value={view.settings.quality} resolved={runtime.current?.renderer.quality} onChange={quality=>runtime.current?.setSettings({quality})} />
+                      <CartoonGradeControl enabled={comicColour} onToggle={setComicColour}/>
                       <p>{view.fps} FPS · {view.metrics.p95} ms frame time (95th percentile)</p>
                       <label>Blood traces <input type="checkbox" checked={view.settings.bloodEffects} onChange={e=>runtime.current?.setSettings({bloodEffects:e.target.checked})}/></label>
                       <label>Show performance <input type="checkbox" checked={view.settings.showPerformance} onChange={e=>runtime.current?.setSettings({showPerformance:e.target.checked})}/></label>
@@ -656,7 +660,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                       <label>Control layout <select aria-label="Control layout" value={view.settings.leftHanded?'left':'standard'} onChange={e=>runtime.current?.setSettings({leftHanded:e.target.value==='left'})}>
                         <option value="standard">Move left · Actions right</option><option value="left">Move right · Actions left</option>
                       </select></label>
-                      <button onClick={()=>runtime.current?.setSettings({...DEFAULT_SETTINGS})}>Reset settings</button>
+                      <button onClick={()=>{runtime.current?.setSettings({...DEFAULT_SETTINGS});setComicColour(false);}}>Reset settings</button>
                       {(
                         [
                           'fov',

@@ -50,11 +50,11 @@ export class StreetLifeLayer {
  private awning?:T.InstancedMesh;
  private surface?:T.InstancedMesh;private surfaceMap?:T.Texture;private surfacePhoto?:T.Texture[];private surfaceRequested=false;
  private material:T.MeshStandardMaterial;private glassMaterial:T.MeshStandardMaterial;private signMaterial:T.MeshStandardMaterial;
- constructor(data:Data=STREET_LIFE,options:StreetDetailOptions={},private labelsOnly=false,tradesOnly=false,regionalMarkets?:ReadonlyMap<string,number>){
+ constructor(data:Data=STREET_LIFE,private readonly options:StreetDetailOptions & {cartoonCity?:boolean}={},private labelsOnly=false,tradesOnly=false,regionalMarkets?:ReadonlyMap<string,number>){
   this.group.name='Tirana:mapped-storefronts-stops-and-fuel';
   const blocked=options.track?ribbonExclusion(options.track):null;
   const models:Model[]=[];
-  if(!labelsOnly&&!tradesOnly&&data===STREET_LIFE){this.tradeSigns=new TradeSignLayer();this.group.add(this.tradeSigns.group);}
+  if(!options.cartoonCity&&!labelsOnly&&!tradesOnly&&data===STREET_LIFE){this.tradeSigns=new TradeSignLayer();this.group.add(this.tradeSigns.group);}
   let authoredEntrances=0,regionalMarketCount=0;
   // Keep the source registry immutable; only the one shared full renderer
   // mounts the reviewed public façade/terrace interpretations.
@@ -155,7 +155,7 @@ export class StreetLifeLayer {
   });
   this.atlas=new T.CanvasTexture(canvas);this.atlas.colorSpace=T.SRGBColorSpace;this.atlas.anisotropy=2;
   const usedBrands=new Set(signs.map(s=>s.brand).filter(Boolean));
-  for(const reference of SIGN_REFERENCES.filter(r=>usedBrands.has(r.id))){
+  if(!options.cartoonCity)for(const reference of SIGN_REFERENCES.filter(r=>usedBrands.has(r.id))){
    this.brandRequests.set(reference.id,()=>{void loadBrandArtwork(reference.logo).then(image=>{
     if(this.dead||!image)return;
     signs.forEach((sign,i)=>{
@@ -278,6 +278,7 @@ export class StreetLifeLayer {
    for(const p of model.parts){
     if(custom&&p.barberFallback)continue;
     if(p.surface!==undefined){
+     if(this.options.cartoonCity)continue;
      if(Math.hypot(model.x-viewer.x,model.z-viewer.z)>(battery?37:68))continue;
      if(!this.surface){this.requestSurface();continue;}
      if(this.surface.count>=(battery?64:160))continue;

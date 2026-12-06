@@ -6,20 +6,21 @@ import {mosqueShell} from './MosqueShell';
 /** Complete exterior masses are immediate; Blender detail is optional to entry.
  * Failed downloads retain the shell and retry without suspending the game. */
 export class BlenderMosque {
-  private root=new T.Group();private far=mosqueShell();private near?:T.Group;
+  private root=new T.Group();private far:T.Group;private near?:T.Group;
   private pending=false;private dead=false;private retryAt=0;
   private farPending=false;private farReady=false;private farRetryAt=0;
-  constructor(host:T.Group,polygon:number[][]){
+  constructor(host:T.Group,polygon:number[][],private readonly cartoon=false){
+    this.far=mosqueShell(cartoon);
     const yaw=Math.atan2(-.8,-.6),c=Math.cos(yaw),s=Math.sin(yaw);
     const xs=polygon.map(p=>p[0]*c-p[1]*s),zs=polygon.map(p=>p[0]*s+p[1]*c);
     const x=(Math.min(...xs)+Math.max(...xs))/2,z=(Math.min(...zs)+Math.max(...zs))/2;
     this.root.position.set(x*c+z*s,.06,-x*s+z*c);this.root.rotation.y=yaw;
-    this.root.name='Blender Namazgah exterior';this.root.add(this.far);host.add(this.root);
-    host.userData.asset='landmark-rebuild/namazgah-near.glb';
+    this.root.name=cartoon?'Procedural Namazgah exterior':'Blender Namazgah exterior';this.root.add(this.far);host.add(this.root);
+    if(!cartoon)host.userData.asset='landmark-rebuild/namazgah-near.glb';
     host.userData.geometryAccuracy='Public photo interpretation; 35 m dome and 50 m minarets, other dimensions unsurveyed';
   }
   update(viewer:{x:number;z:number},battery=false){
-    if(this.dead)return;
+    if(this.dead||this.cartoon)return;
     const distance=Math.hypot(viewer.x-this.root.position.x,viewer.z-this.root.position.z);
     if(distance<2400&&!this.farReady&&!this.farPending&&performance.now()>=this.farRetryAt){
       this.farPending=true;

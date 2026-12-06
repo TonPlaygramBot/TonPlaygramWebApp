@@ -35,22 +35,23 @@ export class CityRenderer extends BaseCityRenderer {
   readonly nativeLandmarks: NativeLandmarkLayer;
   readonly airMobility: AirMobilityVisuals;
   readonly weaponStore: WeaponStoreInterior;
-  readonly buses=new BusVisuals();
+  readonly buses?:BusVisuals;
   readonly cityStores=new CityStores();
-  constructor(root:HTMLDivElement) {
-    super(root);
+  constructor(root:HTMLDivElement,cartoonCity=false) {
+    super(root,cartoonCity);
     this.imported.configure(this.renderer);
     this.scene.add(this.imported.group);
     const {landmarks,issues}=resolveNativeLandmarks(WORLD);
     const replacement=replaceLegacyCityLandmarks(this.scene,landmarks,'tiranastreets');
-    this.nativeLandmarks=new NativeLandmarkLayer(landmarks);
+    this.nativeLandmarks=new NativeLandmarkLayer(landmarks,cartoonCity);
     this.scene.add(this.nativeLandmarks.group);
     this.scene.userData.tiranaLandmarks={issues,...replacement};
-    this.airMobility=new AirMobilityVisuals(this.scene);
-    this.weaponStore=new WeaponStoreInterior();
-    this.scene.add(this.buses.group,this.cityStores.group);
+    this.airMobility=new AirMobilityVisuals(this.scene,cartoonCity);
+    this.weaponStore=new WeaponStoreInterior(cartoonCity);
+    if(!cartoonCity){this.buses=new BusVisuals();this.scene.add(this.buses.group);}
+    this.scene.add(this.cityStores.group);
     const recreation = aliDemiSurfaces(WORLD.origin);
-    this.cityDetails=attachEnhancements(this.scene,undefined,{stableParkSurfaces:true, supplementalTrees:SOLO_STREET_TREE_INFILL, photoFacades:true, cullFarTrees:true,bridgeCloseTreeDetail:true,compactTreeTransfer:true,sourceDistantBroadleaf:true,
+    this.cityDetails=attachEnhancements(this.scene,undefined,{stableParkSurfaces:true, supplementalTrees:SOLO_STREET_TREE_INFILL, photoFacades:!cartoonCity, cartoonCity,cullFarTrees:true,bridgeCloseTreeDetail:!cartoonCity,compactTreeTransfer:!cartoonCity,sourceDistantBroadleaf:!cartoonCity,
       soloSignals:{fixtures:SOLO_SIGNAL_FIXTURES,phaseAt:phaseForSoloSignal},mapTree:withVerifiedTreeMetadata},{
       ...WORLD, parks:[...WORLD.parks, recreation.park],
       areas:[...WORLD.areas, recreation.skate, ...recreation.pitches]
@@ -59,7 +60,7 @@ export class CityRenderer extends BaseCityRenderer {
   }
   override render(state:State|null,playerId:string,dt:number,lobby:boolean) {
     if(this.ownDetailUpdate)beginCityFrame(this.targetFps);
-    if(state){const viewer=state.players[playerId];if(viewer){this.buses.update(state,viewer,dt,this.quality==='battery',this.cockpitCamera&&!lobby?viewer.carId:undefined);this.cityStores.update(state,viewer);}}
+    if(state){const viewer=state.players[playerId];if(viewer){this.buses?.update(state,viewer,dt,this.quality==='battery',this.cockpitCamera&&!lobby?viewer.carId:undefined);this.cityStores.update(state,viewer);}}
     if(this.ownDetailUpdate)this.cityDetails.update(state?.elapsed||0,this.camera,state?.players[playerId],this.quality==='battery');
     if(this.detailQuality!==this.quality){this.detailQuality=this.quality;
       this.nativeLandmarks.setBatteryMode(this.quality==='battery');
@@ -82,7 +83,7 @@ export class CityRenderer extends BaseCityRenderer {
     this.imported.dispose();
     this.airMobility.dispose();
     this.weaponStore.dispose();
-    this.buses.dispose();this.cityStores.dispose();
+    this.buses?.dispose();this.cityStores.dispose();
     this.nativeLandmarks.dispose();
     super.destroy();
   }
