@@ -32,3 +32,9 @@ test('can repeat the recorded elimination once, but cannot replay a missing even
  assert.equal(replay.replayOnce(),false);
  assert.equal(replay.start(15,player,bot),false);
 });
+
+test('Duo recap counts only opponents and does not claim a Solo placement on defeat',()=>{
+ const result=royaleRecap({mode:'duo',winnerId:null,playerEliminated:true,result:null,remaining:9,opponentsRemaining:8,elapsed:58});
+ assert.equal(result.survivors,8);assert.equal(result.placement,null);
+ assert.equal(royaleRecap({mode:'duo',winnerId:'local',playerEliminated:false,result:'You win',remaining:2,opponentsRemaining:0,elapsed:80}).placement,1);
+});

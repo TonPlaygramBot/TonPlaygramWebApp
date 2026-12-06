@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {ROYALE_ORBIT,royaleDropPoint,selectRoyaleDropTarget,createRoyaleInsertion,sampleRoyaleInsertion,advanceRoyaleInsertion,releaseRoyaleInsertion,beginRoyalePractice,stepRoyaleGlide} from '../webapp/src/games/tiranastreets-november/battle-royale/royaleInsertion.mjs';
+import {ROYALE_ORBIT,royaleDropPoint,selectRoyaleDropTarget,createRoyaleInsertion,sampleRoyaleInsertion,advanceRoyaleInsertion,releaseRoyaleInsertion,stepRoyaleGlide} from '../webapp/src/games/tiranastreets-november/battle-royale/royaleInsertion.mjs';
 
 const flat={surface:()=>0,clearance:()=>true,move(q,dx,dz){q.x+=dx;q.z+=dz;return true;}};
 function tick(route,t){for(let i=0;i<Math.ceil(t*60);i++)advanceRoyaleInsertion(route,1/60);return sampleRoyaleInsertion(route);}
@@ -113,37 +113,4 @@ test('passing the target rejects a late pin without resetting the flight or losi
  const accepted=route.target;
  assert.equal(selectRoyaleDropTarget(route,.12,.5),false);
  assert.equal(route.target,accepted);
-});
-
-test('practice uses a short unassisted glide and ordinary city surface landing',()=>{
- const s=sim();
- const target=beginRoyalePractice(flat,s);
- assert.ok(target);
- assert.equal(s.body.y-target.y,33);
- assert.equal(Math.hypot(s.player.x-target.x,s.player.z-target.z),53);
- assert.equal(s.access.parachute.target,undefined);
- assert.ok(s.access.parachute.open&&s.access.parachute.royale);
- let ticks=0;
- for(;ticks<600&&s.access.parachute.open;ticks++)stepRoyaleGlide(s.player,s.body,s.access.parachute,{x:0,y:0},flat,1.8,1/60);
- assert.ok(ticks>120&&ticks<540,'short autonomous descent');
- assert.equal(s.body.grounded,true);
- assert.equal(s.body.y,target.y);
- assert.ok(Math.hypot(s.player.x-target.x,s.player.z-target.z)>5,'unassisted approach requires steering/braking for accuracy');
-});
-
-test('practice rejects inaccessible candidates and rolls back failed deployment without changing inventory',()=>{
- const s=sim(false);
- s.player.inventory={practiceDummy:3};
- const before=structuredClone({body:s.body,player:s.player,parachute:s.access.parachute});
- assert.equal(beginRoyalePractice({...flat,clearance:()=>false},s),null);assert.equal(s.access.calls,0);
- assert.equal(beginRoyalePractice(flat,s),null);assert.equal(s.access.calls,1);
- assert.deepEqual({body:s.body,player:s.player,parachute:s.access.parachute},before);
-});
-
-test('correcting and braking can reach the five metre practice target',()=>{
- const s=sim(),target=beginRoyalePractice(flat,s);
- for(let i=0;i<540&&s.access.parachute.open;i++)
-  stepRoyaleGlide(s.player,s.body,s.access.parachute,{x:i<7?1:0,y:i>=30&&i<330?-1:0},flat,1.8,1/60);
- assert.equal(s.body.grounded,true);
- assert.ok(Math.hypot(s.player.x-target.x,s.player.z-target.z)<5);
 });

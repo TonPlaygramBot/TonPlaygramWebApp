@@ -28,7 +28,7 @@ export default function RoyaleWeeklyChallenges({onEquip}:{onEquip?:(outfit:TuriO
  return <details className="tsc-royale-weekly">
   <summary><span>Weekly challenges</span><small>{progress.unlocked?'Palette unlocked':`${Number(progress.rounds===WEEKLY_ROUNDS)+Number(progress.placed)} / 2`}</small></summary>
   <ul>
-   <li><span>Finish {WEEKLY_ROUNDS} Vs AI matches</span><strong>{progress.rounds}/{WEEKLY_ROUNDS}</strong></li>
+   <li><span>Finish {WEEKLY_ROUNDS} Solo Vs AI matches</span><strong>{progress.rounds}/{WEEKLY_ROUNDS}</strong></li>
    <li><span>Reach top {WEEKLY_PLACEMENT} and survive {WEEKLY_SKILL_SECONDS}s</span><strong>{Number(progress.placed)}/1</strong></li>
   </ul>
   <p className="tsc-weekly-time">Resets {reset} at 00:00 UTC · This device only</p>

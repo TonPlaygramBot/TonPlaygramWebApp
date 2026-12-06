@@ -33,6 +33,7 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
  const [view,setView]=useState<StreetView|null>(null),[error,setError]=useState('');
  const [dropNotice,setDropNotice]=useState('');
  const [message,setMessage]=useState('Loading the Tirana 27 3D map');
+ const [matchMode,setMatchMode]=useState<'solo'|'duo'>('solo');
  const [started,setStarted]=useState(false),[round,setRound]=useState(0);
  const nextWeatherRound=useRef(0);
  const starting=useRef(false),recapTitle=useRef<HTMLHeadingElement>(null);
@@ -54,25 +55,20 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
   const g=runtime.current;
   if(starting.current||!view?.ready||started||error||!g||!validRoyaleLoadout(loadout))return;
   starting.current=true;
-  if(!g.beginRoyaleInsertion(loadout,nextWeatherRound.current)){starting.current=false;setError('The flight could not start. Restart the match to try again.');return;}
+  if(!g.beginRoyaleInsertion(loadout,nextWeatherRound.current,matchMode)){starting.current=false;setError('The flight could not start. Restart the match to try again.');return;}
   nextWeatherRound.current++;setStarted(true);
  };
  useEffect(()=>{
   const g=runtime.current;
   if(!queuedKit||!view?.ready||started||starting.current||error||!g)return;
   starting.current=true;
-  if(!g.beginRoyaleInsertion(queuedKit,nextWeatherRound.current)){
+  if(!g.beginRoyaleInsertion(queuedKit,nextWeatherRound.current,matchMode)){
    starting.current=false;setQueuedKit(null);
    setError('The flight could not start. Return to loadout to try again.');
    return;
   }
   nextWeatherRound.current++;setStarted(true);setQueuedKit(null);
- },[queuedKit,view?.ready,started,error]);
- const startPractice=()=>{
-  if(!view?.ready||starting.current&&!view?.royalePractice?.landed||!runtime.current)return;
-  if(!runtime.current.beginRoyalePractice()){setError('No safe practice route could load. Return to loadout to try again.');return;}
-  starting.current=true;setStarted(true);
- };
+ },[queuedKit,view?.ready,started,error,matchMode]);
  const pick=(index:number,id:string)=>setLoadout(current=>canPickRoyaleItem(current,index,id)
    ?current.map((item,slot)=>slot===index?id:item):current);
  const press=(a:'gas'|'brake'|'reverse'|'fire'|'chute-left'|'chute-right')=>({
@@ -100,7 +96,6 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
  const plane=flight?dropUv(flight.x,flight.z):[.5,.5];
  const pin=flight?.target?dropUv(flight.target.x,flight.target.z):null;
  const gameOver=!!(view?.royale?.playerEliminated||view?.royale?.result);
- const practice=view?.royalePractice;
  const showRecap=gameOver&&!view?.royaleReplay;
  const recap=showRecap?royaleRecap(view?.royale):null;
  useEffect(()=>{if(showRecap)recapTitle.current?.focus();},[showRecap]);
@@ -119,7 +114,7 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
  const interact=view?.actions.find(a=>a.id==='interact'&&a.visible&&a.enabled&&['vehicle','exit','loot'].includes(a.kind||''));
  return <main className={`tsc tsc-royale ${car?'is-driving':'is-on-foot'}${view?.settings.leftHanded?' is-left-handed':''}`} aria-label="Tirana 27 · Battle Royale VS AI">
   <div ref={root} className="tsc-world"/>
-  <header className="tsc-header"><strong>TIRANA 27 <small>{practice?'LANDING PRACTICE':`BATTLE ROYALE · VS AI${view?.royaleWeather?` · ${view.royaleWeather.toUpperCase()}`:''}`}</small></strong><button type="button" onClick={onExit}>Leave match</button></header>
+  <header className="tsc-header"><strong>TIRANA 27 <small>{`BATTLE ROYALE · ${matchMode.toUpperCase()} VS AI${view?.royaleWeather?` · ${view.royaleWeather.toUpperCase()}`:''}`}</small></strong><button type="button" onClick={onExit}>Leave match</button></header>
   {!view?.ready&&!error&&<div className="tsc-loading" role="status">{message}…</div>}
   {error&&<div className="tsc-error" role="alert">{error} <button type="button" onClick={()=>restart()}>Return to loadout</button></div>}
   {!started&&!queuedKit&&view?.ready&&!error&&<section className="tsc-royale-loadout" aria-labelledby="royale-loadout-title">
@@ -132,16 +127,25 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
     </select>
    </label>)}
    <RoyaleWeeklyChallenges onEquip={()=>restart()}/>
+   <fieldset className="tsc-royale-team-select">
+    <legend>Local match type</legend>
+    <label><input type="radio" name="royale-local-mode" checked={matchMode==='solo'} onChange={()=>setMatchMode('solo')}/> Solo Vs AI</label>
+    <label><input type="radio" name="royale-local-mode" checked={matchMode==='duo'} onChange={()=>setMatchMode('duo')}/> Duo Vs AI</label>
+    <small>{matchMode==='duo'?'One AI teammate and 28 rivals':'Turi alone against 29 rivals'}</small>
+   </fieldset>
    <small>Next conditions: {royaleWeatherForRound(nextWeatherRound.current)?.name}</small>
    <button type="button" onClick={start} disabled={!validRoyaleLoadout(loadout)}>Start match</button>
-   <button type="button" className="tsc-practice-entry" onClick={startPractice}>Practice parachute landing</button>
+
   </section>}
   {view?.royale&&!gameOver&&<div className="tsc-royale-status">
-   <span role="status">{view.royale.remaining} remaining</span>
+   <span role="status">{view.royale.mode==='duo'?`${view.royale.opponentsRemaining} rivals left`:`${view.royale.remaining} remaining`}</span>
+   {view.royale.mode==='duo'&&<span className="tsc-royale-ally" aria-label="AI teammate health">
+    {view.royale.ally&&view.royale.ally.health>0?`ALLY · ${Math.ceil(view.royale.ally.health)} HP`:'ALLY ELIMINATED'}
+   </span>}
    <label>HP {Math.ceil(player?.health??0)} <meter min={0} max={100} value={player?.health??0}/></label>
   </div>}
   {started&&view?.royale&&view.royaleZone&&player&&!gameOver&&!view.paused&&!view.royaleReplay&&
-   <RoyaleMiniMap zone={view.royaleZone} player={player} roads={WORLD.roads} supply={view.royaleSupply}/>}
+   <RoyaleMiniMap zone={view.royaleZone} player={player} roads={WORLD.roads} supply={view.royaleSupply} ally={view.royale.ally}/>}
   {started&&view?.royaleSupply&&!gameOver&&!view.paused&&!view.royaleReplay&&<div className="tsc-royale-supply">
    {view.royaleSupply.canClaim?<button type="button" onClick={()=>runtime.current?.action('royale-supply')}>OPEN SUPPLY · HP + SHIELD</button>:
     <span role="status">{view.royaleSupply.status==='incoming'?'SUPPLY INCOMING':'SUPPLY AVAILABLE'} · {view.royaleSupply.seconds}s</span>}
@@ -175,27 +179,10 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
     {pin&&<circle cx={100*pin[0]} cy={72*pin[1]} r="4" fill="#fbac5c" stroke="#fff" />}
    </svg>
   </section>}
-  {view?.royaleGlide&&!view.paused&&!practice&&<aside className="tsc-royale-glide" aria-label="Parachute controls">
+  {view?.royaleGlide&&!view.paused&&<aside className="tsc-royale-glide" aria-label="Parachute controls">
    <strong>{view.royaleGlide.altitude} m</strong> · One hand steers · Both slow down · Steering can change your landing
   </aside>}
-  {practice&&!practice.landed&&!view?.paused&&<aside className="tsc-royale-glide" aria-label="Parachute practice guidance">
-   <strong>LANDING PRACTICE</strong>
-   <div className="tsc-practice-guidance">
-    <span style={{transform:`rotate(${practice.angle}deg)`}} aria-hidden="true">↑</span>
-    <span>{practice.distance} m to target · {view?.royaleGlide?.altitude??0} m high</span>
-   </div>
-   <small>Hold both controls to slow down · Target: within 5 m</small>
-  </aside>}
-  {practice?.landed&&<section className="tsc-royale-recap" aria-labelledby="royale-practice-title">
-   <div className="tsc-recap-card">
-    <p>LANDING PRACTICE · SOLO</p>
-    <h2 id="royale-practice-title">{practice.onTarget?'On target':'Landing complete'}</h2>
-    <p role="status">{practice.distance} m from the target{!practice.onTarget&&practice.distance<=5?' · different level':''}</p>
-    <button type="button" className="tsc-recap-primary" onClick={startPractice}>Practice again</button>
-    <button type="button" onClick={()=>restart()}>Return to loadout</button>
-   </div>
-  </section>}
-  {started&&view?.paused&&!view.insertion&&!gameOver&&!practice?.landed&&<div className="tsc-loading"><button type="button" onClick={()=>runtime.current?.resume()}>Resume</button></div>}
+  {started&&view?.paused&&!view.insertion&&!gameOver&&<div className="tsc-loading"><button type="button" onClick={()=>runtime.current?.resume()}>Resume</button></div>}
   {gameOver&&view?.royaleReplay&&<div className="tsc-royale-replay" aria-label="Elimination replay">
    <p role="status">REPLAY · OPPONENT VIEW</p>
    {view.royaleReplay.impact&&<i className="tsc-royale-replay-impact" aria-hidden="true"/>}
@@ -203,7 +190,7 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
   </div>}
   {recap&&<section className="tsc-royale-recap" aria-labelledby="royale-recap-title">
    <div className="tsc-recap-card">
-    <p>ROUND RECAP · VS AI</p>
+    <p>ROUND RECAP · {matchMode.toUpperCase()} VS AI</p>
     <h2 ref={recapTitle} tabIndex={-1} id="royale-recap-title">{recap.title}</h2>
     <dl>
      <div><dt>Placement</dt><dd>{recap.placement===null?'—':`#${recap.placement}`}</dd></div>

@@ -380,3 +380,61 @@ test('player armor absorbs accepted scores, not ring loss, and replay names the 
  assert.ok(far.player.health<10);
  assert.equal(far.player.armor,99);
 });
+
+const duoFixture=(seatCount=30)=>{
+ const sim={world:world(),state:{npcs:[],pickups:[],traffic:[],units:[]},player:{...anchor,id:'local',health:100},
+  body:{grounded:true,y:.08},cars:()=>[]};
+ return {sim,match:new RoyaleMatch3D(sim,anchor,{mode:'duo',seatCount,openingSeconds:0,zoneSeed:17,
+  avatars:ROYALE_HUMANS.map(a=>a.id)})};
+};
+test('Duo gives one nearby distinct teammate and 28 rivals; solo remains one plus 29',()=>{
+ const {match,sim}=duoFixture();
+ const snap=match.snapshot();
+ assert.equal(snap.mode,'duo');
+ assert.equal(snap.remaining,30);
+ assert.equal(snap.opponentsRemaining,28);
+ assert.equal(snap.ally.id,'royale-duo-ally');
+ assert.ok(Math.hypot(snap.ally.x,snap.ally.z)<16);
+ assert.equal(match.bots.filter(n=>n.role==='duo-ally').length,1);
+ assert.equal(new Set(match.bots.map(n=>n.id)).size,29);
+ assert.ok(match.bots.slice(1).every(n=>Math.hypot(n.x,n.z)>20));
+ assert.deepEqual([sim.state.traffic,sim.state.units],[[],[]]);
+ const solo=new RoyaleMatch3D(sim,anchor,{zoneSeed:17});
+ assert.deepEqual([solo.snapshot().mode,solo.snapshot().ally,solo.snapshot().opponentsRemaining],['solo',null,29]);
+});
+
+test('the ally follows with a gap, cannot score on Turi and can score against a rival',()=>{
+ const {sim,match}=duoFixture(3),[ally,rival]=match.bots;
+ Object.assign(ally,{x:12,z:0,heading:Math.PI,weapon:'virtual-token'});
+ Object.assign(rival,{x:42,z:42});
+ for(let i=0;i<48;i++)match.step(.05);
+ assert.ok(ally.x<10&&ally.x>2);
+ assert.equal(sim.player.health,100);
+ assert.equal(ally.goal.type,'buddy');
+ Object.assign(ally,{x:0,z:-3,heading:0,nextTag:0,recoverUntil:0});
+ Object.assign(rival,{x:0,z:3,health:30,nextTag:99});
+ for(let i=0;i<24;i++)match.step(.05);
+ assert.equal(sim.player.health,100);
+ assert.ok(rival.health<30);
+ assert.equal(ally.contestId,rival.id);
+});
+
+test('with no rivals left both living teammates win, but a living ally cannot win after Turi loses',()=>{
+ const first=duoFixture(3),[ally,rival]=first.match.bots;
+ rival.health=0;
+ for(let i=0;i<3;i++)first.match.step(.05);
+ assert.equal(first.match.snapshot().remaining,2);
+ assert.equal(first.match.snapshot().result,'You win');
+ assert.equal(first.match.snapshot().winnerId,'local');
+ assert.equal(ally.health,100);
+ const second=duoFixture(3),[otherAlly]=second.match.bots;
+ second.sim.player.health=0;
+ second.match.step(.05);
+ assert.equal(second.match.snapshot().result,'You were eliminated');
+ assert.equal(second.match.snapshot().winnerId,null);
+ assert.equal(otherAlly.health,100);
+ assert.equal(second.match.snapshot().elapsed,0);
+ const restart=new RoyaleMatch3D(second.sim,anchor,{mode:'solo',zoneSeed:17});
+ assert.equal(restart.snapshot().ally,null);
+ assert.ok(second.sim.state.npcs.every(n=>n.role==='contestant'));
+});

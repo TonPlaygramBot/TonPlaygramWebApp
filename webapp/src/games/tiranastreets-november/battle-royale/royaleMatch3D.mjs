@@ -140,6 +140,35 @@ function moveToward(floor,bot,point,stride,now){
  return straight;
 }
 export const ROYALE_ACTOR_KIND='royale-opponent';
+export const ROYALE_DUO_ALLY_ID='royale-duo-ally';
+const DUO_PROFILE=Object.freeze({id:'buddy',pace:3.85,scan:29,engage:17,delay:1.65,zoneLead:2.4,patrol:.3});
+function duoNearbyPoint(world,anchor){
+ for(const radius of [7,11,15])for(let sector=0;sector<8;sector++){
+  const angle=(sector+.5)*Math.PI/4,x=anchor.x+Math.cos(angle)*radius,z=anchor.z+Math.sin(angle)*radius;
+  const y=world.surface(x,z,-Infinity);
+  if(!Number.isFinite(y))continue;
+  const q={x,z,y:y+.08};
+  if(!world.clearance(q,1.78,.36))continue;
+  const stationary={...q};
+  if(!world.move(stationary,0,0,1.78,.28)&&gap(q,stationary)<.08)return q;
+ }
+ return null;
+}
+function buddyGoal(ally,player,arena,world){
+ // The ally follows the local avatar when idle, but keeps personal space and
+ // avoids trying to match the avatar's roof/vehicle height.
+ if(gap(player,arena.center)>arena.radius-6)return null;
+ const separation=gap(ally,player);
+ if(separation<5)return {type:'buddy',point:{x:ally.x,z:ally.z}};
+ const angle=Math.atan2(ally.z-player.z,ally.x-player.x)+(ally.buddyTurn??0)*.69;
+ const x=player.x+Math.cos(angle)*4,z=player.z+Math.sin(angle)*4;
+ if(Math.hypot(x-arena.center.x,z-arena.center.z)>arena.radius-2)return null;
+ const y=world.surface(x,z,-Infinity);
+ if(!Number.isFinite(y)||!world.clearance({x,z,y:y+.08},1.78,.36))
+  return {type:'buddy',point:{x:ally.x,z:ally.z}};
+ return {type:'buddy',point:{x,z}};
+}
+
 // Rules use only the virtual arena and item state. Reserve at most one item per
 // contestant, favouring an existing reachable choice over tiny distance changes.
 function pickupOwners(bots,pickups,arena){
@@ -198,31 +227,44 @@ export function chooseRoyaleGoal(bot,profile,arena,pickups,others,index,owners){
  return {type:'roam',point:{x:arena.center.x+Math.cos(angle)*range,z:arena.center.z+Math.sin(angle)*range}};
 }
 export class RoyaleMatch3D{
- constructor(sim,anchor,{seatCount=30,avatars=[],openingSeconds=DEFAULT_OPENING_SECONDS,zoneSeed}={}){
-  this.sim=sim;this.center={x:anchor.x,z:anchor.z};this.avatars=avatars;
+ constructor(sim,anchor,{seatCount=30,avatars=[],openingSeconds=DEFAULT_OPENING_SECONDS,zoneSeed,mode='solo'}={}){
+  this.sim=sim;this.mode=mode==='duo'?'duo':'solo';this.ally=null;this.center={x:anchor.x,z:anchor.z};this.avatars=avatars;
   this.finale=planFinale(sim.world,this.center,Number.isFinite(zoneSeed)?zoneSeed:Math.floor(Math.random()*0x100000000));
   this.time=0;this.acc=0;this.result=null;this.winnerId=null;this.bots=[];this.playerTagTimes=[];
   const opening=Number.isFinite(openingSeconds)?Math.min(12,Math.max(0,openingSeconds)):DEFAULT_OPENING_SECONDS;
   const n=Math.min(29,Math.max(0,(Number.isFinite(seatCount)?Math.trunc(seatCount):30)-1));
+  // At most 30 entrants in either mode. Reserve one existing seat for the
+  // companion even if the dropsite's immediate terrain needs a wider fallback.
+  const includeAlly=this.mode==='duo'&&n>=2;
   for(let i=0;i<n;i++){
-   const point=findStartPoint(sim.world,anchor,this.bots,i);
+   const ally=includeAlly&&!this.ally;
+   const point=(ally?duoNearbyPoint(sim.world,anchor):null)??findStartPoint(sim.world,anchor,this.bots,i);
    if(!point)continue;
-   this.bots.push({...point,id:'royale-player-'+(i+1),kind:ROYALE_ACTOR_KIND,role:'contestant',avatarId:avatars.length?avatars[this.bots.length%avatars.length]:undefined,
+   const bot={...point,id:ally?ROYALE_DUO_ALLY_ID:'royale-player-'+(i+1),kind:ROYALE_ACTOR_KIND,
+    role:ally?'duo-ally':'contestant',avatarId:avatars.length?avatars[this.bots.length%avatars.length]:undefined,
     motion:'idle',heading:0,speed:0,health:100,weapon:null,downUntil:0,turn:0,nextTag:0,goal:null,side:i%2,
-    start:point,openingUntil:opening>0?opening+(i%5)*1.2:0});
+    start:point,openingUntil:opening>0?opening+(i%5)*1.2:0};
+   this.bots.push(bot);
+   if(ally)this.ally=bot;
   }
   sim.state.npcs=this.bots;
-  if(!this.bots.length)this.result='No valid opponent spawn points';
+  if(!this.bots.some(b=>b!==this.ally)||this.mode==='duo'&&!this.ally)this.result='No valid opponent spawn points';
  }
  step(dt){
   const {sim,bots}=this,p=sim.player;
   if(this.result||!p||!Number.isFinite(dt)||dt<=0)return;
+  if(this.mode==='duo'&&p.health<=0){
+   const survivors=bots.filter(b=>b.health>0);
+   this.winnerId=survivors.length===1&&survivors[0]!==this.ally?survivors[0].id:null;
+   this.result='You were eliminated';
+   return;
+  }
   this.acc+=Math.min(.10,dt);
   if(this.acc<.12)return;
   const elapsed=this.acc;this.acc=0;this.time+=elapsed;
   const {x,z,radius}=this.zone(),center={x,z},arena={center,radius,shrinkSpeed:this.time>=INITIAL_ZONE_WAIT&&radius>this.finale.radius?ZONE_SHRINK_PER_SECOND:0};
   // Only the existing isolated preview's entities participate.
-  const actors=[...bots,p];const floor=sim.world;
+  const actors=[...bots,p],rivals=this.ally?bots.filter(b=>b!==this.ally):bots;const floor=sim.world;
   for(const b of bots){
    if(this.time>=(b.retryPickupAt??0))b.skipPickup=null;
    if(this.time>=(b.retryContestAt??0))b.skipContest=null;
@@ -234,7 +276,7 @@ export class RoyaleMatch3D{
   while(this.playerTagTimes.length&&this.time-this.playerTagTimes[0]>=PLAYER_RECOVERY_WINDOW)this.playerTagTimes.shift();
   const playerTagSources=[];
   for(let i=0;i<bots.length;i++){
-   const b=bots[i],profile=profiles[i%profiles.length];
+   const b=bots[i],isAlly=b===this.ally,profile=isAlly?DUO_PROFILE:profiles[i%profiles.length];
    if(b.health<=0){b.speed=0;continue;}
    b.speed=0;b.motion='idle';b.anim='idle';
    // The city was built for exploration: some drop pockets have no nearby
@@ -243,7 +285,8 @@ export class RoyaleMatch3D{
    // The 3D round starts at touchdown: hold off the immediate chase. Each
    // entrant explores its own spawn area, with a staggered end to this phase.
    const opening=this.time<b.openingUntil;
-   let goal=chooseRoyaleGoal(b,profile,arena,pickups,opening?[]:actors,i,owners);
+   let goal=chooseRoyaleGoal(b,profile,arena,pickups,opening?[]:isAlly?rivals:actors,i,owners);
+   if(isAlly&&goal.type==='roam'&&p.health>0)goal=buddyGoal(b,p,arena,floor)??goal;
    if(opening&&goal.type==='roam'){
     const angle=i*2.399963+b.turn*.94;
     goal={type:'roam',point:{x:b.start.x+Math.cos(angle)*6,z:b.start.z+Math.sin(angle)*6}};
@@ -267,7 +310,7 @@ export class RoyaleMatch3D{
    const {point,type}=goal,d=gap(b,point);
    const nextOpponent=type==='contest'?point.id:null;
    b.contestId=nextOpponent;
-   const inRange=type==='contest'&&d<TAG_RANGE&&point.health>0&&(point!==p||sim.body.grounded);
+   const inRange=type==='contest'&&(!isAlly||point!==p)&&d<TAG_RANGE&&point.health>0&&(point!==p||sim.body.grounded);
    const visible=inRange&&floor.clear(raised(b),raised(point,point===p?sim.body.y:point.y),cars??=sim.cars());
    const recovering=this.time<(b.recoverUntil??0);
    if(!visible||recovering)b.aimTarget=null;
@@ -316,6 +359,7 @@ export class RoyaleMatch3D{
      if(type==='pickup'){b.skipPickup=point.id;b.retryPickupAt=this.time+4;}
      else if(type==='contest'){b.skipContest=point.id;b.retryContestAt=this.time+2.2;}
      else if(type==='roam')b.turn=(b.turn+1)%16;
+     else if(type==='buddy')b.buddyTurn=((b.buddyTurn??0)+1)%9;
      else if(type==='retreat')b.retreat=null;
      else {b.zoneRepath=((b.zoneRepath??0)+1)%6;b.side=1-(b.side??0);}
      b.blocked=0;b.detour=0;
@@ -336,12 +380,24 @@ export class RoyaleMatch3D{
    actor.health=Math.max(0,actor.health-tagLoss+absorbed-zoneLoss);
   }
   const living=actors.filter(a=>a.health>0);
-  if(living.length<=1){
+  if(this.mode==='duo'&&p.health<=0){
+   // Continue no further after local elimination, even if the ally survives.
+   const lastRival=living.length===1&&living[0]!==this.ally?living[0]:null;
+   this.winnerId=lastRival?.id??null;
+   this.result='You were eliminated';
+  }else if(this.mode==='duo'&&!rivals.some(r=>r.health>0)){
+   this.winnerId=p.id;this.result='You win';
+  }else if(living.length<=1){
    const winner=living[0];
    this.winnerId=winner?.id??null;
    this.result=!winner?'Draw':winner===p?'You win':`AI player ${winner.id.split('-').at(-1)} wins`;
   }else if(this.time>=135){this.result='Time limit · draw';}
  }
  zone(){return zoneProgress(this.center,this.finale,this.time);}
- snapshot(){return {remaining:this.bots.filter(b=>b.health>0).length+Number(this.sim.player.health>0),result:this.result,winnerId:this.winnerId,playerEliminated:this.sim.player.health<=0,elapsed:this.time};}
+ snapshot(){
+  const p=this.sim.player,ally=this.ally,opponentsRemaining=this.bots.filter(b=>b!==ally&&b.health>0).length;
+  return {mode:this.mode,remaining:opponentsRemaining+Number(p.health>0)+Number(!!ally&&ally.health>0),
+   opponentsRemaining,ally:ally?{id:ally.id,health:ally.health,x:ally.x,z:ally.z}:null,
+   result:this.result,winnerId:this.winnerId,playerEliminated:p.health<=0,elapsed:this.time};
+ }
 }
