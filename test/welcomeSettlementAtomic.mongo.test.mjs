@@ -182,6 +182,43 @@ test('isolated Welcome Bonus settlement rolls back a late failure and retries on
       assert.deepEqual(await cappedProofs.find({}).sort({_id:1}).toArray(),proofsBefore);
     });
 
+
+    await t.test('current policy settles the base but records no inviter reward when the cap fits only the base', async () => {
+      const limitedDb=client.db('welcome_settlement_base_only_fixture');
+      const limitedUsers=limitedDb.collection('users');
+      const limitedProofs=limitedDb.collection('welcome_bonus_verified_signups');
+      const limitedReceipts=limitedDb.collection('welcome_bonus_receipts_v2');
+      const [newId,inviterId]=[new ObjectId(),new ObjectId()];
+      await limitedUsers.insertMany([account(newId,0),account(inviterId,1)]);
+      await limitedProofs.insertOne({_id:verifiedWelcomeSignupKey(newId),provider:'telegram',
+        completedAt:new Date(now-10),inviterId});
+      const proofBefore=await limitedProofs.findOne({});
+      const inviterBefore=await limitedUsers.findOne({_id:inviterId});
+      const limitedWorker=createWelcomeBonusSettlement({...settings,db:limitedDb,cap:BASE_TPG});
+      await limitedWorker.initializeBudget();
+
+      assert.deepEqual(await limitedWorker.settleAccount(newId),{base:'credited',friend:'budget_reached'});
+      const firstSnapshot={
+        newcomer:await limitedUsers.findOne({_id:newId}),
+        inviter:await limitedUsers.findOne({_id:inviterId}),
+        receipts:await limitedReceipts.find({}).sort({_id:1}).toArray()
+      };
+      assert.equal(firstSnapshot.newcomer.balance,3+BASE_TPG);
+      assert.equal(firstSnapshot.newcomer.transactions.length,2);
+      assert.deepEqual(firstSnapshot.inviter,inviterBefore);
+      assert.deepEqual(await limitedProofs.findOne({}),proofBefore);
+      const base=firstSnapshot.receipts.find(row=>row.kind==='base');
+      const budget=firstSnapshot.receipts.find(row=>row._id===WELCOME_BONUS_ID+':budget:pool');
+      assert.equal(firstSnapshot.receipts.length,2);
+      assert.equal(firstSnapshot.newcomer.transactions[1].transactionId,base._id);
+      assert.equal(budget.spent,BASE_TPG);
+
+      assert.deepEqual(await limitedWorker.settleAccount(newId),{base:'already_credited',friend:'budget_reached'});
+      assert.deepEqual(await limitedUsers.findOne({_id:newId}),firstSnapshot.newcomer);
+      assert.deepEqual(await limitedUsers.findOne({_id:inviterId}),firstSnapshot.inviter);
+      assert.deepEqual(await limitedReceipts.find({}).sort({_id:1}).toArray(),firstSnapshot.receipts);
+    });
+
   } finally {
     await client.close();
     await repl.stop();
