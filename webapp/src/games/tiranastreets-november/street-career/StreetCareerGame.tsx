@@ -412,7 +412,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           {p.arrest?.phase==='pursuit' && p.arrest.reason==='unarmed' && !driving && !flying
             ? <div className="tsc-context-action">{actionButton('surrender','context')}</div>
             : context && <div className="tsc-context-action">{actionButton('interact','context')}</div>}
-          <div className="tsc-actions" aria-label={riding?'Kontrollet e jet ski':driving?'Driving pedals':flying?'Flight controls':'Combat and movement controls'}>
+          <div className={'tsc-actions'+(!riding&&!driving&&!flying?' tsc-fps-deck':'')} aria-label={riding?'Kontrollet e jet ski':driving?'Driving pedals':flying?'Flight controls':'Combat and movement controls'}>
             {riding ? <button className="tsc-slot-jump" {...pointer('brake')}>FRENO</button> : flying ? (
               aircraft&&runtime.current&&<FlightControls aircraft={aircraft} lock={runtime.current.simulation.flight.lock}
                 held={pointer} onAssist={action=>runtime.current?.simulation.flight.assist(action)}
