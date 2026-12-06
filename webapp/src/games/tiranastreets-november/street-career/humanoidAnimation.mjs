@@ -2,7 +2,7 @@ import * as T from 'three';
 import {ROYALE_CROUCH_DEPTH,ROYALE_CROUCH_SNAP} from '../battle-royale/royaleGroundMotion.mjs';
 import {humanoidBoneGroups,solveHumanoidLimb} from './humanoidRig.mjs';
 import {advanceRoyaleAuthoredGait,sampleRoyaleAuthoredFoot} from './royaleAuthoredGait.mjs';
-import {applyRoyaleAuthoredMotion} from './royaleAuthoredMotion.mjs';
+import {applyRoyaleAuthoredMotion,applyRoyaleTraversalAccent,royaleCrouchPhase} from './royaleAuthoredMotion.mjs';
 import {npcWeaponPose} from '../shared/npcWeaponPose.mjs';
 import {sampleHumanoidMotion} from './humanoidMotions.mjs';
 import {poseHumanoidHandGrip} from './humanoidHands.mjs';
@@ -103,6 +103,8 @@ export class HumanoidAnimation {
     const grips=n.weapon?(heldDisplayPose??npcWeaponPose(n)):undefined;
     for(const rig of this.rigs){
       if(heldDisplayPose?.authored)applyRoyaleAuthoredMotion(this.root,rig.bones,heldDisplayPose.authored);
+      if(royaleCrouch!==undefined&&n.avatarId==='royale-operator'&&cover&&!moving&&n.health>0)
+        applyRoyaleTraversalAccent(this.root,rig.bones,'crouch',royaleCrouchPhase(time),royaleCrouch);
       if(rig.head&&Math.abs(this.glanceYaw)>1e-5){
         rig.head.quaternion.multiply(this.glanceRotation.setFromAxisAngle(rig.glanceAxis,this.glanceYaw));
       }

@@ -2,7 +2,8 @@ import {LANA_SKI_Y,type LanaCraft} from './lanaJetSki.mjs';
 import {pocketWeapon,isPocketWeapon} from '../PocketWeapons';
 import { weaponPose, weaponAnchors, weaponHandFrame } from './weaponPose.mjs';
 import {advanceRoyaleAuthoredGait,sampleRoyaleAuthoredFoot,type RoyaleAuthoredGait} from './royaleAuthoredGait.mjs';
-import {applyRoyaleAuthoredMotion} from './royaleAuthoredMotion.mjs';
+import {applyRoyaleAuthoredMotion,applyRoyaleTraversalAccent,royaleCrouchPhase} from './royaleAuthoredMotion.mjs';
+import {RoyaleLandingCue} from './royaleLandingCue.mjs';
 import {royaleHeldMotion} from './royaleHeldMotion.mjs';
 import {sampleRoyalePickup} from './royalePickupMotion.mjs';
 import { cosmeticSocket, seatCosmeticProp, supportHandRelease } from './heldItemPresentation.mjs';
@@ -154,6 +155,7 @@ export class FirstPersonBody {
   private previousYaw?: number;
   private royaleHeldId?:string;
   private royaleAim=0;
+  private royaleLanding=new RoyaleLandingCue();
   private royaleGait?:RoyaleAuthoredGait;
   private royaleFootOffset=new T.Vector3();
   private royaleFootTarget=new T.Vector3();
@@ -184,6 +186,7 @@ export class FirstPersonBody {
     this.release?.();
     this.actor = actor;
     this.royaleHeldId=undefined;
+    this.royaleLanding.reset();
     this.royaleGait=undefined;
     this.turiJump=undefined;
     this.turiJumpLoading=false;
@@ -479,7 +482,7 @@ export class FirstPersonBody {
     }
     // The optional authored samples never postpone city startup or replace the
     // texture/rig. Only third-person Turi uses them; existing poses are fallback.
-    const useAuthoredJump=!!this.turiLookImpact&&!firstPerson&&!car&&!p.aircraftId&&!down&&!seated&&
+    const useAuthoredJump=!!this.turiLookImpact&&(!firstPerson||royale)&&!glide&&!car&&!p.aircraftId&&!down&&!seated&&
       p.health>0&&b.interaction==='free'&&!b.crouched&&!b.action;
     if(useAuthoredJump&&!this.turiJumpLoading){
       this.turiJumpLoading=true;
@@ -489,6 +492,12 @@ export class FirstPersonBody {
       }).catch(()=>{/* The existing procedural jump remains available. */});
     }
     this.turiJump?.update(useAuthoredJump,b.grounded,b.vy,dt);
+    const traversal=royale&&!!this.turiLookImpact&&!car&&!craft&&!down&&!seated&&p.health>0&&(!!glide||b.interaction==='free')&&!b.action;
+    const landing=this.royaleLanding.sample({enabled:traversal,time,dt,grounded:b.grounded,gliding:!!glide,landUntil:b.landUntil});
+    if(landing)applyRoyaleTraversalAccent(root,this.bones,'land',landing.phase,landing.weight);
+    else if(traversal&&crouch&&b.grounded&&travelSpeed<.22)
+      applyRoyaleTraversalAccent(root,this.bones,'crouch',royaleCrouchPhase(time),crouchBlend);
+
     if(craft){
       set('leftupleg',-.83,0,.22);set('rightupleg',-.83,0,-.22);
       set('leftleg',1.2);set('rightleg',1.2);

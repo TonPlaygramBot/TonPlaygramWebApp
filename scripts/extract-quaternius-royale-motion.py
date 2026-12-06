@@ -5,6 +5,7 @@ import hashlib, json, math, struct, sys
 from pathlib import Path
 
 source=Path(sys.argv[1]).read_bytes()
+traversal="--traversal" in sys.argv[2:]
 assert source[:4]==b'glTF'
 size,tag=struct.unpack_from('<II',source,12)
 assert tag==0x4e4f534a
@@ -13,7 +14,7 @@ binary_at=28+size
 nodes=g['nodes']
 parents={child:idx for idx,n in enumerate(nodes) for child in n.get('children',[])}
 allow={'DEF-spine.002':'spine1','DEF-spine.003':'spine2','DEF-shoulder.L':'leftshoulder','DEF-shoulder.R':'rightshoulder','DEF-upper_arm.L':'leftarm','DEF-upper_arm.R':'rightarm'}
-selected={'Pistol_Idle_Loop':'idle','Pistol_Aim_Neutral':'aim','Pistol_Reload':'reload'}
+selected={'Jump_Land':'land','Crouch_Idle_Loop':'crouch'} if traversal else {'Pistol_Idle_Loop':'idle','Pistol_Aim_Neutral':'aim','Pistol_Reload':'reload'}
 
 def mul(a,b):
     x,y,z,w=a; X,Y,Z,W=b
@@ -56,11 +57,11 @@ for clip in g['animations']:
         qs=read(s['output'],4)
         # Source local delta -> source rig frame, then apply to target rig frame at runtime.
         basis=qnorm(bind(k))
-        relative=[qnorm(mul(mul(basis,mul(inv(qnorm(idle_start[k] if clip["name"]=="Pistol_Aim_Neutral" else qs[0])),qnorm(q))),inv(basis))) for q in qs]
+        relative=[qnorm(mul(mul(basis,mul(inv(qnorm(idle_start[k] if clip["name"]=="Pistol_Aim_Neutral" else qs[-1] if clip["name"]=="Jump_Land" else qs[0])),qnorm(q))),inv(basis))) for q in qs]
         tracks[key]=[[round(v,6) for v in t],[[(round(v,6) or 0) for v in q] for q in relative]]
     assert set(tracks)==set(allow.values())
     out[selected[clip['name']]]={'source':clip['name'],'duration':max(t[0][-1] for t in tracks.values()),'tracks':tracks}
 assert set(out)==set(selected.values())
 print('// Quaternius Universal Animation Library Standard (CC0 1.0). Extracted skeletal rotation deltas only.')
 print('export const QUATERNIUS_ROYALE_SOURCE_SHA256 = '+json.dumps(hashlib.sha256(source).hexdigest())+';')
-print('export const QUATERNIUS_ROYALE_CLIPS = '+json.dumps(out,separators=(',',':'))+';')
+print(('export const QUATERNIUS_ROYALE_TRAVERSAL = ' if traversal else 'export const QUATERNIUS_ROYALE_CLIPS = ')+json.dumps(out,separators=(',',':'))+';')

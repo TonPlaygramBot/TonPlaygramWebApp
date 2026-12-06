@@ -1,4 +1,5 @@
 import {Quaternion} from 'three';
+import {QUATERNIUS_ROYALE_TRAVERSAL as traversal} from './royaleTraversalClipData.mjs';
 import {QUATERNIUS_ROYALE_CLIPS as clips} from './royaleAuthoredClipData.mjs';
 
 // City Operator uses named torso, chest and dotted shoulders. Keep these
@@ -44,4 +45,28 @@ export function applyRoyaleAuthoredMotion(root,bones,{time,aim,reloadPhase,weigh
   joints++;
  }
  return joints;
+}
+
+export function royaleCrouchPhase(time){
+ if(!Number.isFinite(time))return 0;
+ const seconds=traversal.crouch.duration;return ((time%seconds)+seconds)%seconds/seconds;
+}
+export function applyRoyaleTraversalAccent(root,bones,kind,progress,weight){
+ const clip=traversal[kind],use=unit(weight);
+ if(!clip||!use)return 0;
+ const t=unit(progress)*clip.duration;
+ root.getWorldQuaternion(worldRoot).invert();
+ let count=0;
+ for(const id of keys){
+  const track=clip.tracks[id],bone=bones.get(id)??bones.get(alternate[id]);
+  if(!track||!bone)continue;
+  sample(track,t,sampleA);delta.copy(identity).slerp(sampleA,.58*use);
+  const angle=identity.angleTo(delta);
+  if(angle>.18)delta.slerp(identity,1-.18/angle);
+  bone.getWorldQuaternion(basis).premultiply(worldRoot);
+  inverse.copy(basis).invert();
+  bone.quaternion.multiply(delta.premultiply(inverse).multiply(basis)).normalize();
+  count++;
+ }
+ return count;
 }
