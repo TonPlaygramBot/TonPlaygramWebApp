@@ -578,6 +578,7 @@ function setFeedbackSettings(next, { refreshUi = true } = {}) {
     ...next
   });
   persistFeedbackSettings(feedbackSettings);
+  if (!feedbackSettings.sound) stopGameplayCues();
   if (typeof updateQuickActionMute === 'function') {
     updateQuickActionMute();
   }
@@ -659,6 +660,19 @@ function triggerHaptics(kind) {
 
 /* ---------- Audio (SFX) ---------- */
 let audioCtx = null;
+const activeGameplayCues = new Set();
+
+function trackGameplayCue(source) {
+  activeGameplayCues.add(source);
+  source.addEventListener('ended', () => activeGameplayCues.delete(source), { once: true });
+}
+
+function stopGameplayCues() {
+  for (const source of activeGameplayCues) {
+    try { source.stop(); } catch {}
+  }
+  activeGameplayCues.clear();
+}
 
 function ensureAudioContext() {
   const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
@@ -702,6 +716,7 @@ function playBuffer(buffer, { gain = 0.5, playbackRate = 1 } = {}) {
   g.gain.value = gain * gainMultiplier;
   src.connect(g).connect(ctx.destination);
   src.start();
+  trackGameplayCue(src);
 }
 
 function playGlide({
@@ -725,6 +740,7 @@ function playGlide({
   g.gain.exponentialRampToValueAtTime(0.001, now + duration);
   osc.connect(g).connect(ctx.destination);
   osc.start(now);
+  trackGameplayCue(osc);
   osc.stop(now + duration + 0.05);
 }
 
@@ -744,6 +760,7 @@ function playChimeSequence(notes, { gain = 0.32, type = 'triangle' } = {}) {
     g.gain.exponentialRampToValueAtTime(0.0001, now + time + length);
     osc.connect(g).connect(ctx.destination);
     osc.start(now + time);
+    trackGameplayCue(osc);
     osc.stop(now + time + length + 0.05);
   });
 }
@@ -12085,6 +12102,7 @@ function shutdownDominoRoyal(reason = 'unknown') {
   clearContextLossTimer();
   clearTimeout(cpuMoveTimeout);
   clearTimeout(pendingTurnAdvanceTimeout);
+  stopGameplayCues();
   audioCtx?.close?.()?.catch(() => {});
   try {
     if (typeof animationFrameId === 'number') {
