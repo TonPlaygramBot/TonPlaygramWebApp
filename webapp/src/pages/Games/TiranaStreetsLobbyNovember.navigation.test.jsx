@@ -1,0 +1,86 @@
+// @vitest-environment jsdom
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { MemoryRouter, useLocation } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../../games/tiranastreets-november/PlayerPicker', () => ({
+  PlayerPicker: ({onStart}) => <button type="button" onClick={onStart}>Start as Turi</button>,
+}));
+vi.mock('../../games/blackwater-november/streetCareerEntry', () => ({
+  loadStreetCareer: vi.fn(() => Promise.resolve()),
+}));
+vi.mock('../../games/blackwater-november/careerWarmupPolicy.mjs', () => ({
+  canWarmCareer: () => false,
+}));
+
+let container, root;
+beforeEach(() => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  vi.unstubAllEnvs();
+  vi.resetModules();
+});
+
+function LocationProof() {
+  const {pathname, search} = useLocation();
+  return <output>{pathname}{search}</output>;
+}
+
+async function showMenu() {
+  const {default: Lobby} = await import('./TiranaStreetsLobbyNovember.jsx');
+  act(() => root.render(<MemoryRouter initialEntries={['/games/tiranastreets/lobby']}>
+    <Lobby/><LocationProof/>
+  </MemoryRouter>));
+}
+const button = label => [...container.querySelectorAll('button')].find(b => b.textContent === label);
+const link = label => [...container.querySelectorAll('a')].find(a => a.textContent === label);
+function click(target) {
+  act(() => target.dispatchEvent(new MouseEvent('click', {bubbles:true, cancelable:true, button:0})));
+}
+
+describe('Tirana 27 lobby', () => {
+  it('shows two mode cards, and enters Career without a cinematic route', async () => {
+    await showMenu();
+    expect([...container.querySelectorAll('h2')].map(x=>x.textContent)).toEqual(['Career','Battle Royale']);
+    expect(container.querySelector('video, a[href*="storyPreview"]')).toBeNull();
+    click(link('Play / Continue Career'));
+    expect(container.querySelector('output').textContent).toBe('/games/tiranastreets?mode=ai&activity=street-career');
+  });
+
+  it('discloses VS AI and non-clickable Online, then navigates to the existing 3D VS AI route', async () => {
+    await showMenu();
+    const toggle = button('Choose Battle Royale Mode');
+    const panel = document.getElementById(toggle.getAttribute('aria-controls'));
+    expect(panel.hidden).toBe(true);
+    click(toggle);
+    expect(panel.hidden).toBe(false);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(button('Online · Unavailable').disabled).toBe(true);
+    expect(container.querySelector('a[href*="mode=online"]')).toBeNull();
+    click(link('VS AI'));
+    expect(container.querySelector('output').textContent).toBe('/games/tiranastreets?mode=royale-local-3d');
+  });
+
+  it('opens with the mode menu and offers Turi customization without blocking navigation', async () => {
+    await showMenu();
+    expect(button('Start as Turi')).toBeUndefined();
+    click(button('Change player'));
+    click(button('Start as Turi'));
+    expect(link('Play / Continue Career')).toBeDefined();
+  });
+
+  it('honors a build where VS AI is explicitly disabled', async () => {
+    vi.stubEnv('VITE_TIRANA_ROYALE_VS_AI', '0');
+    await showMenu();
+    click(button('Choose Battle Royale Mode'));
+    expect(button('VS AI · Unavailable in this build').disabled).toBe(true);
+    expect(link('VS AI')).toBeUndefined();
+  });
+});

@@ -7,3 +7,7 @@
 .tsl-feature-grid strong {display:block;font-size:10px;letter-spacing:.12em;color:#d7e7af;margin-bottom:5px;}
 .tsl-online-note {padding:0 16px;font-size:13px;line-height:1.5;color:#bdcccf;}
 @media(max-width:390px){.tsl-feature-grid {grid-template-columns:1fr;gap:10px;}.tsl-feature-grid strong {display:inline;margin-right:10px;}}
+
+.tsl-choose-royale,.tsl-mode-unavailable{width:100%;cursor:pointer}
+.tsl-mode-unavailable{cursor:not-allowed;color:#a7bdbb;border-color:#53666d;padding:8px}
+.tsl-root button:focus-visible{outline:3px solid #e6cc84;outline-offset:4px}

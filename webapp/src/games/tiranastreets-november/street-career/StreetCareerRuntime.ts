@@ -1,4 +1,4 @@
-import {RoyaleGrenades} from '../battle-royale/royaleStarter.mjs';
+import {applyRoyaleStarter,RoyaleGrenades} from '../battle-royale/royaleStarter.mjs';
 import {RoyaleReplay} from '../battle-royale/royaleReplay.mjs';
 import {RoyaleMatch3D} from '../battle-royale/royaleMatch3D.mjs';
 import {createRoyaleInsertion,sampleRoyaleInsertion,advanceRoyaleInsertion,releaseRoyaleInsertion,type RoyaleInsertion,type RoyaleInsertionSample} from '../battle-royale/royaleInsertion.mjs';
@@ -376,9 +376,11 @@ export class StreetCareerRuntime {
     this.persist();
     this.resume();
   }
-  beginRoyaleInsertion(){
+  beginRoyaleInsertion(loadout:readonly string[]){
     if(!this.royalePreview||!this.ready||this.disposed||this.royaleMatch||this.royaleInsertion||this.royaleAnchor)return false;
     const route=createRoyaleInsertion(this.simulation.world);if(!route)return false;
+    if(!applyRoyaleStarter(this.simulation.player,loadout))return false;
+    this.simulation.body.combat='ready';
     this.royaleInsertion=route;
     const shot=sampleRoyaleInsertion(route);
     Object.assign(this.simulation.player,{x:shot.x,z:shot.z});

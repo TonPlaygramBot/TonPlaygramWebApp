@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {StreetCareerRuntime,type StreetView} from '../street-career/StreetCareerRuntime';
+import {ROYALE_DEFAULT_LOADOUT,ROYALE_LOADOUT_CHOICES,canPickRoyaleItem,validRoyaleLoadout} from './royaleStarter.mjs';
 import {CarriedWeaponHud} from '../CarriedWeaponHud';
 import {WEAPON_BY_ID} from '../shared/weapons.mjs';
 import {touchAction} from '../touchActions';
@@ -13,6 +14,8 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
  const [view,setView]=useState<StreetView|null>(null),[error,setError]=useState('');
  const [message,setMessage]=useState('Loading the Tirana 27 3D map');
  const [started,setStarted]=useState(false),[round,setRound]=useState(0);
+ const starting=useRef(false);
+ const [loadout,setLoadout]=useState<string[]>(()=>[...ROYALE_DEFAULT_LOADOUT]);
  useEffect(()=>{
   let dead=false,g:StreetCareerRuntime|undefined;
   if(!root.current)return;
@@ -23,12 +26,15 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
   }catch(e){setError(String(e));}
   return ()=>{dead=true;g?.dispose();runtime.current=null;};
  },[round]);
- useEffect(()=>{
+ const start=()=>{
   const g=runtime.current;
-  if(!view?.ready||started||error||!g)return;
-  if(!g.beginRoyaleInsertion()){setError('The flight could not start. Restart the match to try again.');return;}
+  if(starting.current||!view?.ready||started||error||!g||!validRoyaleLoadout(loadout))return;
+  starting.current=true;
+  if(!g.beginRoyaleInsertion(loadout)){starting.current=false;setError('The flight could not start. Restart the match to try again.');return;}
   setStarted(true);
- },[view?.ready,started,error,round]);
+ };
+ const pick=(index:number,id:string)=>setLoadout(current=>canPickRoyaleItem(current,index,id)
+   ?current.map((item,slot)=>slot===index?id:item):current);
  const press=(a:'gas'|'brake'|'reverse'|'fire')=>({
   onPointerDown:(e:React.PointerEvent<HTMLButtonElement>)=>{
    if(runtime.current?.input.pointerDown(e.pointerId,a,e.clientX,e.clientY))e.currentTarget.setPointerCapture(e.pointerId);
@@ -38,7 +44,7 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
   onPointerCancel:(e:React.PointerEvent<HTMLButtonElement>)=>runtime.current?.input.pointerUp(e.pointerId),
   onLostPointerCapture:(e:React.PointerEvent<HTMLButtonElement>)=>runtime.current?.input.pointerUp(e.pointerId),
  });
- const restart=()=>{setView(null);setError('');setMessage('Loading the Tirana 27 3D map');setStarted(false);setRound(n=>n+1);};
+ const restart=()=>{starting.current=false;setView(null);setError('');setMessage('Loading the Tirana 27 3D map');setStarted(false);setRound(n=>n+1);};
  const gameOver=!!(view?.royale?.playerEliminated||view?.royale?.result);
  const player=view?.state.players.local,car=player?.carId;
  const onFoot=!!(view?.royale&&player&&!car);
@@ -50,6 +56,17 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
   <header className="tsc-header"><strong>TIRANA 27 <small>BATTLE ROYALE · VS AI</small></strong><button type="button" onClick={onExit}>Leave match</button></header>
   {!view?.ready&&!error&&<div className="tsc-loading" role="status">{message}…</div>}
   {error&&<div className="tsc-error" role="alert">{error} <button type="button" onClick={restart}>Retry</button></div>}
+  {!started&&view?.ready&&!error&&<section className="tsc-royale-loadout" aria-labelledby="royale-loadout-title">
+   <h1 id="royale-loadout-title">Choose your loadout</h1>
+   <p>Three different items. Three grenades are included. This kit is free for this match.</p>
+   {loadout.map((id,slot)=><label key={slot}>Slot {slot+1}
+    <select value={id} onChange={event=>pick(slot,event.currentTarget.value)}>
+     {ROYALE_LOADOUT_CHOICES.map(option=><option key={option.id} value={option.id}
+       disabled={!canPickRoyaleItem(loadout,slot,option.id)}>{option.label}</option>)}
+    </select>
+   </label>)}
+   <button type="button" onClick={start} disabled={!validRoyaleLoadout(loadout)}>Start match</button>
+  </section>}
   {view?.royale&&!gameOver&&<div className="tsc-royale-status">
    <span role="status">{view.royale.remaining} remaining</span>
    <label>HP {Math.ceil(player?.health??0)} <meter min={0} max={100} value={player?.health??0}/></label>

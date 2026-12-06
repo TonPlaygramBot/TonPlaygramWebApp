@@ -1,8 +1,25 @@
-import {applyStartingLoadout, DEFAULT_LOADOUT} from '../startingLoadout.mjs';
+import {applyStartingLoadout, DEFAULT_LOADOUT, LUDO_STARTING_EQUIVALENTS, STARTING_WEAPON_CHOICES, validStartingLoadout} from '../startingLoadout.mjs';
 
-export function applyRoyaleStarter(player) {
+import {WEAPON_BY_ID} from '../shared/weapons.mjs';
+
+export const ROYALE_DEFAULT_LOADOUT = DEFAULT_LOADOUT;
+export const ROYALE_LOADOUT_CHOICES = Object.freeze(STARTING_WEAPON_CHOICES
+  .filter(id => !Object.hasOwn(LUDO_STARTING_EQUIVALENTS,id) && WEAPON_BY_ID.has(id))
+  .map(id => Object.freeze({id,label:WEAPON_BY_ID.get(id).label})));
+const allowed = new Set(ROYALE_LOADOUT_CHOICES.map(c=>c.id));
+export const validRoyaleLoadout = ids =>
+  validStartingLoadout(ids) && Array.from(ids).every(id=>allowed.has(id));
+
+export function canPickRoyaleItem(ids,slot,id) {
+  return Number.isInteger(slot) && slot>=0 && slot<3 && validRoyaleLoadout(ids) &&
+    validRoyaleLoadout(ids.map((current,index)=>slot===index?id:current));
+}
+
+/** Local match only; no account inventory, balance, or ownership changes. */
+export function applyRoyaleStarter(player, ids=ROYALE_DEFAULT_LOADOUT) {
+  if(!validRoyaleLoadout(ids))return false;
   player.inventory = {};
-  return applyStartingLoadout(player, DEFAULT_LOADOUT, true);
+  return applyStartingLoadout(player, ids, true);
 }
 
 const TOTAL_CHARGES = 3;

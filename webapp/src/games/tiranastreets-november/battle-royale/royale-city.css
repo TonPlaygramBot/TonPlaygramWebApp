@@ -32,3 +32,24 @@
  padding:6px 10px; border:1px solid #bdd7b140; border-radius:8px;
  color:#f2f7e9; background:#15232be8; text-align:center; font-size:12px;
 }
+
+.tsc-royale-loadout {
+ position:absolute; z-index:5; pointer-events:auto;
+ left:50%; transform:translateX(-50%);
+ bottom:calc(14px + env(safe-area-inset-bottom, 0px));
+ width:min(400px,calc(100% - 28px));
+ max-height:calc(100% - 82px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+ overflow:auto; box-sizing:border-box; padding:14px;
+ border:1px solid #bdd7b180; border-radius:14px;
+ color:#f2f7e9; background:#15232bf5;
+ display:grid; gap:8px;
+}
+.tsc-royale-loadout h1 {margin:0;font-size:1.25rem;}
+.tsc-royale-loadout p {margin:0 0 4px;font-size:.875rem;}
+.tsc-royale-loadout label {display:grid;grid-template-columns:3rem minmax(0,1fr);align-items:center;gap:8px;}
+.tsc-royale-loadout select,.tsc-royale-loadout button {
+ min-height:44px; width:100%; padding:0 8px; border:1px solid #bdd7b180;
+ border-radius:8px; font:inherit; color:#f2f7e9; background:#223640;
+}
+.tsc-royale-loadout button {color:#102623;background:#d8e8bc;font-weight:700;}
+.tsc-royale-loadout button:disabled {opacity:.55;}
