@@ -1,10 +1,9 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-/** Immediate exterior masses from the Blender author's metre dimensions.
- * Windows/ornament arrive separately; a slow download never removes the building. */
-export function mosqueShell() {
-  const stone:T.BufferGeometry[]=[],lead:T.BufferGeometry[]=[];
+/** Original procedural exterior masses, fitted to the existing placement. */
+export function mosqueShell(cartoon=false) {
+  const stone:T.BufferGeometry[]=[],lead:T.BufferGeometry[]=[],trim:T.BufferGeometry[]=[];
   const box=(x:number,y:number,z:number,w:number,h:number,d:number)=>stone.push(new T.BoxGeometry(w,h,d).translate(x,y,z));
   const dome=(x:number,y:number,z:number,r:number,h:number)=>lead.push(new T.SphereGeometry(r,16,8,0,Math.PI*2,0,Math.PI/2).scale(1,h/r,1).translate(x,y,z));
   box(0,.35,0,60,.7,78);box(0,7.4,14,55,13.4,46);box(0,17,14,41,6,36);
@@ -22,8 +21,21 @@ export function mosqueShell() {
     for(const y of [22,31,39.5])stone.push(new T.CylinderGeometry(2.04,1.5,1.2,12).translate(x,y,z));
     lead.push(new T.ConeGeometry(1.1,6.7,12).translate(x,46.65,z));
   }
-  const group=new T.Group();group.name='Namazgah complete startup shell';
-  for(const [parts,color] of [[stone,0xe8e0ca],[lead,0x52636d]] as const){
+  if(cartoon){
+    // Recessed arcade silhouettes and gilded drum band, no external image decals.
+    const arcade=(x:number,z:number,yaw:number)=>{
+      trim.push(new T.PlaneGeometry(2.55,4.2).rotateY(yaw).translate(x,2.8,z));
+      trim.push(new T.CircleGeometry(1.275,12,0,Math.PI).rotateY(yaw).translate(x,4.9,z));
+    };
+    for(const x of [-16,-8,0,8,16])arcade(x,-37.02,Math.PI);
+    for(const x of [-19,-9.5,0,9.5,19])arcade(x,37.02,0);
+    for(const side of [-1,1])for(const z of [-19,-11,-3,5,14,23,31])
+      arcade(side*27.52,z,side*Math.PI/2);
+    lead.push(new T.TorusGeometry(13.31,.10,4,24).rotateX(Math.PI/2).translate(0,24.15,14));
+  }
+  const group=new T.Group();group.name=cartoon?'Namazgah procedural cartoon exterior':'Namazgah complete startup shell';
+  for(const [parts,color] of [[stone,cartoon?0xffe2aa:0xe8e0ca],[lead,cartoon?0x517da7:0x52636d],[trim,0x58688d]] as const){
+    if(!parts.length)continue;
     const geometry=mergeGeometries(parts,false);parts.forEach(g=>g.dispose());
     if(!geometry)throw Error('Cannot build Namazgah startup shell');
     const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial({color,roughness:.8}));mesh.receiveShadow=true;group.add(mesh);

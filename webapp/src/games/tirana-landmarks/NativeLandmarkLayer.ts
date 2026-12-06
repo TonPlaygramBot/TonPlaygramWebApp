@@ -11,7 +11,7 @@ export class NativeLandmarkLayer {
   private disposed = false;
   private racing = false;
   private battery = false;
-  constructor(readonly locations: readonly NativeLandmark[]) {
+  constructor(readonly locations: readonly NativeLandmark[], cartoon=false) {
     this.group.name = 'Tirana:original-landmark-recreations';
     this.group.userData.provenance = 'Original approximate meshes; not Google Earth scans';
     const materials = new Map<string, THREE.MeshStandardMaterial>();
@@ -25,8 +25,11 @@ export class NativeLandmarkLayer {
         const data = buildNativeModel(l.id, detail), group = new THREE.Group();
         group.name = `${l.id}:${detail}`;
         for (const part of data.meshes) {
-          if (!materials.has(part.material)) materials.set(part.material,
-            new THREE.MeshStandardMaterial(MATERIALS[part.material]));
+          if (!materials.has(part.material)) {
+            const material=new THREE.MeshStandardMaterial(MATERIALS[part.material]);
+            if(cartoon){material.color.offsetHSL(.012,.084,.065);material.roughness=.87;material.metalness=0;}
+            materials.set(part.material,material);
+          }
           const geometry = new THREE.BufferGeometry();
           geometry.setAttribute('position', new THREE.Float32BufferAttribute(part.positions, 3));
           geometry.setAttribute('normal', new THREE.Float32BufferAttribute(part.normals, 3));

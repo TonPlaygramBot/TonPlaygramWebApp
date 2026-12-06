@@ -11,6 +11,26 @@ const LIMITS = [1550,1550,1550,28];
 const BATTERY_LIMITS = [580,580,580,8];
 const ASSET = '/assets/tirana-streets/materials/tirana-ground-cover-v1.glb';
 
+function proceduralCover(){
+  const root=new T.Group();
+  const palettes=[0x81b960,0x629d57,0x9bc568,0xc1d57b];
+  for(let type=0;type<NAMES.length;type++){
+    const positions:number[]=[];
+    // Silhouette tuft: only a handful of solid blades with visible front/back faces.
+    for(let n=0;n<(type===3?5:3);n++){
+      const a=n*2.399+type*.48,c=Math.cos(a),s=Math.sin(a);
+      const x=.055*c,z=.055*s,w=type===3?.030:.021,h=(type===3?.29:.15)*(1-.09*n);
+      positions.push(x-s*w,0,z+c*w,x+s*w,0,z-c*w,x+c*.07,h,z+s*.07);
+    }
+    const geometry=new T.BufferGeometry();
+    geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+    geometry.computeVertexNormals();
+    const material=new T.MeshStandardMaterial({color:palettes[type],side:T.DoubleSide,roughness:1,flatShading:true});
+    const mesh=new T.Mesh(geometry,material);mesh.name=NAMES[type];root.add(mesh);
+  }
+  return root;
+}
+
 function random(x: number, z: number, salt: number) {
   let n = Math.imul(x ^ salt, 0x45d9f3b) ^ Math.imul(z, 0x27d4eb2d);
   n = Math.imul(n ^ (n >>> 16), 0x45d9f3b);
@@ -37,7 +57,7 @@ export class ParkGroundCover {
   private lastZ=Infinity;
   private lastBattery?:boolean;
 
-  constructor(private errors: string[], private blocked: (x:number,z:number,pad:number)=>boolean) {
+  constructor(private errors: string[], private blocked: (x:number,z:number,pad:number)=>boolean,private readonly cartoon=false) {
     this.group.name='Tirana:3D park grass and groundcover';
   }
 
@@ -58,19 +78,8 @@ export class ParkGroundCover {
     if(!this.meshes.length){
       if(!this.loading&&this.patches.some(p=>p.minX<=viewer.x+radius&&p.maxX>=viewer.x-radius&&p.minZ<=viewer.z+radius&&p.maxZ>=viewer.z-radius)){
         this.loading=true;
-        new GLTFLoader().load(ASSET, g=>{
-          if(this.retired){this.release(g.scene);return;}
-          const models=NAMES.map(n=>g.scene.getObjectByName(n));
-          if(!models.every(m=>m instanceof T.Mesh)){this.release(g.scene);this.errors.push('Park ground cover: incomplete model pack');return;}
-          this.source=g.scene;
-          this.meshes=models.map((m,i)=>{
-            const model=m as T.Mesh;
-            const mesh=new T.InstancedMesh(model.geometry,model.material,LIMITS[i]);
-            mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
-            mesh.count=0;mesh.receiveShadow=true;this.group.add(mesh);
-            return mesh;
-          });
-        },undefined,()=>{if(!this.retired)this.errors.push('Park ground cover: glTF unavailable');});
+        if(this.cartoon)this.install(proceduralCover());
+        else new GLTFLoader().load(ASSET, g=>this.install(g.scene),undefined,()=>{if(!this.retired)this.errors.push('Park ground cover: glTF unavailable');});
       }
       return;
     }
@@ -104,6 +113,20 @@ export class ParkGroundCover {
       m.count=counts[i];m.visible=!!m.count;m.instanceMatrix.needsUpdate=true;
       if(m.instanceColor)m.instanceColor.needsUpdate=true;
       if(m.count)m.computeBoundingSphere();
+    });
+  }
+
+  private install(source:T.Group){
+    if(this.retired){this.release(source);return;}
+    const models=NAMES.map(n=>source.getObjectByName(n));
+    if(!models.every(m=>m instanceof T.Mesh)){this.release(source);this.errors.push('Park ground cover: incomplete model pack');return;}
+    this.source=source;
+    this.meshes=models.map((entry,i)=>{
+      const model=entry as T.Mesh;
+      const mesh=new T.InstancedMesh(model.geometry,model.material,LIMITS[i]);
+      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      mesh.count=0;mesh.receiveShadow=true;this.group.add(mesh);
+      return mesh;
     });
   }
 
