@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {ROYALE_ORBIT,createRoyaleInsertion,sampleRoyaleInsertion,advanceRoyaleInsertion,releaseRoyaleInsertion,stepRoyaleGlide} from '../webapp/src/games/tiranastreets-november/battle-royale/royaleInsertion.mjs';
+import {ROYALE_ORBIT,royaleDropPoint,selectRoyaleDropTarget,createRoyaleInsertion,sampleRoyaleInsertion,advanceRoyaleInsertion,releaseRoyaleInsertion,stepRoyaleGlide} from '../webapp/src/games/tiranastreets-november/battle-royale/royaleInsertion.mjs';
 
 const flat={surface:()=>0,clearance:()=>true,move(q,dx,dz){q.x+=dx;q.z+=dz;return true;}};
 function tick(route,t){for(let i=0;i<Math.ceil(t*60);i++)advanceRoyaleInsertion(route,1/60);return sampleRoyaleInsertion(route);}
@@ -73,4 +73,44 @@ test('stick heading steers independently of look; pulling back slows and roof su
  for(let i=0;i<200&&brake.chute.open;i++)
   stepRoyaleGlide(brake.p,brake.b,brake.chute,{x:0,y:0},{...flat,surface:()=>12},1.8,1/60);
  assert.deepEqual([brake.b.y,brake.b.grounded,brake.chute.open,brake.p.speed],[12,true,false,0]);
+});
+test('pilot lowers nominal orbit while retaining roof clearance',()=>{
+ assert.equal(createRoyaleInsertion(flat).y,123);
+ const obstacles={...flat,surface:(_x,_z,below)=>below===undefined?160:7};
+ assert.ok(createRoyaleInsertion(obstacles).y>=182);
+});
+
+test('chosen pin waits for a reachable window, releases at live plane and guides without a snap',()=>{
+ const route=createRoyaleInsertion(flat),target=royaleDropPoint(.12,.5),s=sim();
+ assert.ok(target);
+ assert.equal(selectRoyaleDropTarget(route,.99,.99),false);
+ assert.equal(selectRoyaleDropTarget(route,.12,.5),true);
+ assert.equal(sampleRoyaleInsertion(route).inRange,false);
+ assert.equal(releaseRoyaleInsertion(route,s),false);
+ let shot=sampleRoyaleInsertion(route);
+ for(let i=0;i<60*52&&!shot.autoJump;i++)shot=advanceRoyaleInsertion(route,1/60);
+ assert.ok(shot.autoJump&&shot.inRange&&shot.secondsLeft>0);
+ assert.ok(releaseRoyaleInsertion(route,s));
+ assert.deepEqual([s.player.x,s.player.z,s.body.y],[shot.x,shot.z,shot.y-3]);
+ assert.deepEqual(s.access.parachute.target,{...target,y:0});
+ let landed=false;
+ for(let i=0;i<60*36&&!landed;i++){
+  const prev={...s.player};
+  landed=stepRoyaleGlide(s.player,s.body,s.access.parachute,{x:0,y:0},flat,1.8,1/60);
+  assert.ok(Math.hypot(s.player.x-prev.x,s.player.z-prev.z)<.25);
+ }
+ assert.equal(landed,true);
+ assert.ok(Math.hypot(s.player.x-target.x,s.player.z-target.z)<1,JSON.stringify({p:s.player,target,shot}));
+});
+
+test('passing the target rejects a late pin without resetting the flight or losing an earlier choice',()=>{
+ const route=createRoyaleInsertion(flat);
+ tick(route,45);
+ assert.equal(selectRoyaleDropTarget(route,.12,.5),false);
+ assert.equal(route.target,undefined);
+ assert.ok(route.elapsed>44.99);
+ assert.equal(selectRoyaleDropTarget(route,.8,.28),true);
+ const accepted=route.target;
+ assert.equal(selectRoyaleDropTarget(route,.12,.5),false);
+ assert.equal(route.target,accepted);
 });

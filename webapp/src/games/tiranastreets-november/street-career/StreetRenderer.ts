@@ -1,3 +1,4 @@
+import {royaleWeatherForRound,withRoyaleWeather,type RoyaleWeatherCondition} from '../battle-royale/royaleWeather.mjs';
 import {isRoyaleCanopy,royaleParachuteCameraRadius} from '../battle-royale/royaleParachutePose.mjs';
 import type {RoyaleInsertionSample} from '../battle-royale/royaleInsertion.mjs';
 import {LANA_SKI_Y} from './lanaJetSki.mjs';
@@ -16,6 +17,7 @@ import {alignVehicle} from '../../tirana-east/terrainTransforms';
 import {groundHeight} from '../../tirana-east/terrainCore.mjs';
 import { driverEye, driverFov, driverDirection, driverUp } from '../shared/driverView.mjs';
 import * as T from 'three';
+import type {RoyaleSupplyView} from '../battle-royale/royaleSupply.mjs';
 import type { Actor } from '../cityBaseRenderer';
 import { FirstPersonBody } from './FirstPersonBody';
 import type { StreetSimulation } from './StreetSimulation.mjs';
@@ -35,6 +37,40 @@ import {pilotView,angleDifference} from './flightView.mjs';
 /** Unified street campaign presentation: full-body combat, driving and the
  * streamed city share one camera, effects budget and rendering lifecycle. */
 export class StreetRenderer extends CityRenderer {
+  private royaleWeather?:RoyaleWeatherCondition;
+  get royaleWeatherName(){return this.royaleWeather?.name;}
+  setRoyaleWeather(round:number|undefined){
+    const choice=royaleWeatherForRound(round);
+    if(choice===this.royaleWeather)return;
+    this.royaleWeather=choice;
+    this.atmosphere.setPresentation(choice?ambient=>withRoyaleWeather(ambient,choice):undefined);
+  }
+  private royaleSupplyModel?:T.Group;
+  private royaleSupplyReady=false;
+  setRoyaleSupply(view:RoyaleSupplyView|undefined){
+    this.royaleSupplyReady=!!view;
+    if(!view){if(this.royaleSupplyModel)this.royaleSupplyModel.visible=false;return;}
+    if(!this.royaleSupplyModel){
+      const g=new T.Group();
+      const caseMat=new T.MeshStandardMaterial({color:0x203344,roughness:.78,metalness:.16});
+      const bandMat=new T.MeshStandardMaterial({color:0xfcb340,roughness:.54,metalness:.22});
+      const box=(x:number,y:number,z:number,w:number,h:number,d:number,m:T.Material)=>{
+        const mesh=new T.Mesh(new T.BoxGeometry(w,h,d),m);mesh.position.set(x,y,z);g.add(mesh);
+      };
+      box(0,.31,0,1.25,.62,.86,caseMat);box(0,.64,0,1.32,.13,.91,caseMat);
+      for(const x of [-.4,.4]){
+        box(x,.38,0,.105,.75,.94,bandMat);box(x,.59,.47,.19,.12,.08,caseMat);
+      }
+      const halo=new T.Mesh(new T.RingGeometry(.78,.84,20),new T.MeshBasicMaterial({color:0xffbb4c,side:T.DoubleSide,depthWrite:false,transparent:true,opacity:.78}));
+      halo.rotation.x=-Math.PI/2;halo.position.y=.028;halo.name='supply-ground-ring';g.add(halo);
+      this.royaleSupplyModel=g;this.scene.add(g);
+    }
+    const g=this.royaleSupplyModel;
+    g.position.set(view.x,view.y+view.elevation,view.z);
+    g.getObjectByName('supply-ground-ring')!.visible=view.status==='ready';
+    g.visible=!this.royaleReplay;
+  }
+
   vehicleView:DrivingView='chase';
   private followCamera = new FollowCamera();
   royaleReplay?: import('../battle-royale/royaleReplay.mjs').RoyaleReplayFrame;
@@ -369,6 +405,8 @@ export class StreetRenderer extends CityRenderer {
     }
   }
   override render(state: State | null, id: string, dt: number, lobby: boolean) {
+    if(this.royaleWeather&&state?.mode&&state.mode!=='royale-local-3d')this.setRoyaleWeather(undefined);
+    if(this.royaleSupplyModel)this.royaleSupplyModel.visible=this.royaleSupplyReady&&!this.royaleReplay&&!lobby;
     if (this.disposed) return;
     this.airMobility.pilotAircraftId=this.simulation?.flight.view==='pilot'?this.simulation.flight.current?.id??null:null;
     beginCityFrame(this.targetFps);
@@ -434,6 +472,9 @@ export class StreetRenderer extends CityRenderer {
     if (this.disposed) return;
     this.aliDemiPitches.dispose();
     this.bodyRig.dispose();
+    this.royaleSupplyModel?.traverse(o=>{if(o instanceof T.Mesh){o.geometry.dispose();(o.material as T.Material).dispose();}});
+    this.royaleSupplyModel?.removeFromParent();
+    this.royaleSupplyModel=undefined;
     this.buildingAccess.dispose();
     this.clearWrecks();this.impactMarks.dispose();this.combatEffects.dispose();this.missileMeshes.dispose();this.pockets.dispose();this.equipmentVisuals.dispose();
     this.humans.dispose();

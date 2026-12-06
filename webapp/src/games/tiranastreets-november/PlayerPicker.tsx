@@ -1,6 +1,6 @@
 import {lazy,Suspense,useCallback,useEffect,useRef,useState} from 'react';
 import {PLAYER_CATALOG,playerAssetFor,selectPlayerAsset} from './playerCatalog.mjs';
-import {TURI_OUTFITS,selectedTuriOutfit,selectTuriOutfit,type TuriOutfit} from './turiWardrobe.mjs';
+import {availableTuriOutfits,selectedTuriOutfit,selectTuriOutfit,type TuriOutfit} from './turiWardrobe.mjs';
 import type {PreviewState} from './PlayerPreview';
 import {DEFAULT_LOADOUT,STARTING_WEAPON_CHOICES,validStartingLoadout,selectedStartingLoadout,selectStartingLoadout,sharesStartingWeaponFamily} from './startingLoadout.mjs';
 import {WEAPON_BY_ID} from './shared/weapons.mjs';
@@ -57,7 +57,7 @@ export function PlayerPicker({onStart,onBack}:{onStart:()=>void;onBack:()=>void}
       <section className="turi-wardrobe" aria-labelledby="turi-wardrobe-title">
         <h2 id="turi-wardrobe-title">Turi’s outfit</h2>
         <div className="turi-wardrobe-options">
-          {TURI_OUTFITS.map(choice=><button key={choice.id} type="button" aria-pressed={choice.id===outfit}
+          {availableTuriOutfits().map(choice=><button key={choice.id} type="button" aria-pressed={choice.id===outfit}
             onClick={()=>setOutfit(selectTuriOutfit(choice.id))}>
             <span aria-hidden="true" style={{background:`linear-gradient(155deg,${choice.topSwatch} 49%,${choice.bottomSwatch} 50%)`}} />
             {choice.label}

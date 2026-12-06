@@ -437,10 +437,15 @@ export class StreetSimulation {
       this.event('mission-failed');
     }
   }
+  isRoyaleAlly(actor) {
+    return this.state.mode==='royale-local-3d' && actor?.kind==='royale-opponent' && actor.role==='duo-ally';
+  }
   damage(target, amount, attacker) {
+    if(this.isRoyaleAlly(target)&&attacker?.id===this.player.id)return;
     harm(this.state, target, amount, attacker, { ...this.hooks.life });
   }
   guardDamage(target, amount, attacker) {
+    if(this.isRoyaleAlly(target)&&attacker?.id===this.player.id)return 0;
     if(target===this.player&&this.arrest.locked)return 0;
     if (target !== this.player || !this.body.guard || !attacker) return amount;
     const d = direction3(this.body.yaw, 0),
@@ -1005,7 +1010,7 @@ export class StreetSimulation {
     let target = null,
       best = range;
     for (const n of this.state.npcs) {
-      if (n.health <= 0 || n.kind === 'dealer' || n.motion === 'drive')
+      if (n.health <= 0 || n.kind === 'dealer' || this.isRoyaleAlly(n) || n.motion === 'drive')
         continue;
       const v = { x: n.x - p.x, z: n.z - p.z },
         l = Math.hypot(v.x, v.z);
@@ -1097,7 +1102,7 @@ export class StreetSimulation {
       let score = 0.018,
         assist = null;
       for (const n of this.state.npcs) {
-        if (n.health <= 0 || n.kind === 'dealer' || n.motion === 'drive')
+        if (n.health <= 0 || n.kind === 'dealer' || this.isRoyaleAlly(n) || n.motion === 'drive')
           continue;
         const to = { x: n.x, y: (n.y ?? groundHeight(n.x,n.z)+0.08) + 1.2, z: n.z },
           dx = to.x - eye.x,
@@ -1122,7 +1127,9 @@ export class StreetSimulation {
         d = { x: d.x / l, y: d.y / l, z: d.z / l };
       }
     }
-    let {hit,target}=traceShot(this.world,eye,d,max,cars,this.state.npcs);
+    const participants = this.state.mode==='royale-local-3d'
+      ? this.state.npcs.filter(n=>!this.isRoyaleAlly(n)) : this.state.npcs;
+    let {hit,target}=traceShot(this.world,eye,d,max,cars,participants);
     // Camera defines intent; the offset muzzle must ALSO have a clear trajectory.
     const {muzzle,ejection} = weaponPose(p,b);
     const travel={x:muzzle.x-eye.x,y:muzzle.y-eye.y,z:muzzle.z-eye.z};

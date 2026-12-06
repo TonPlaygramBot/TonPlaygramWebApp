@@ -61,7 +61,7 @@ export class StreetInput extends CityInput {
     if (
       !this.active ||
       this.owners.has(id) ||
-      (['look', 'move'].includes(kind) && [...this.owners.values()].some((v) => v.kind === kind))
+      (['look', 'move', 'chute-left', 'chute-right'].includes(kind) && [...this.owners.values()].some((v) => v.kind === kind))
     )
       return false;
     this.owners.set(id, { kind, x, y });
@@ -86,6 +86,9 @@ export class StreetInput extends CityInput {
       this.touch.y = 0;
     }
   }
+  releaseChute() {
+    for(const [id,{kind}] of this.owners)if(kind==='chute-left'||kind==='chute-right')this.pointerUp(id);
+  }
   releaseAll() {
     this.owners?.clear();
     this.clear();
@@ -97,8 +100,15 @@ export class StreetInput extends CityInput {
     this.touch.brake = held.has('brake');
     this.touch.fast = held.has('ascend');
   }
-  readStreet(yaw: number, pitch: number, driving: boolean): StreetIntent {
-    return { ...this.read(yaw, driving), pitch };
+  readStreet(yaw: number, pitch: number, driving: boolean, royaleGliding = false): StreetIntent {
+    const intent=this.read(yaw,driving);
+    if(!royaleGliding)return {...intent,pitch};
+    let left=false,right=false;
+    for(const {kind} of this.owners.values()){
+      if(kind==='chute-left')left=true;
+      if(kind==='chute-right')right=true;
+    }
+    return {...intent,...(left||right?{x:Number(right)-Number(left),y:left&&right?-1:0}:{}),pitch};
   }
   override destroy() {
     window.removeEventListener('keydown', this.extra);
