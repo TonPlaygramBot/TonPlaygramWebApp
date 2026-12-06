@@ -1,6 +1,7 @@
 import {LANA_SKI_Y,type LanaCraft} from './lanaJetSki.mjs';
 import {pocketWeapon,isPocketWeapon} from '../PocketWeapons';
 import { weaponPose, weaponAnchors, weaponHandFrame } from './weaponPose.mjs';
+import {applyRoyaleAuthoredMotion} from './royaleAuthoredMotion.mjs';
 import {royaleHeldMotion} from './royaleHeldMotion.mjs';
 import { cosmeticSocket, seatCosmeticProp, supportHandRelease } from './heldItemPresentation.mjs';
 import * as T from 'three';
@@ -535,6 +536,10 @@ export class FirstPersonBody {
     this.royaleHeldId=viewBlend?p.weapon:undefined;
     this.royaleAim=viewBlend?.aim??0;
     const releaseSupport = reload ? (viewBlend?.reload??supportHandRelease(phase)) : 0;
+    if(viewBlend&&config?.category==='sidearm'&&b.interaction==='free'&&p.health>0){
+      applyRoyaleAuthoredMotion(root,this.bones,{time,aim:viewBlend.aim,
+        reloadPhase:reload?phase:undefined,weight:moving&&!reload?.24:1});
+    }
     if (armed) {
       const offset = b.aim ? 0 : 0.15,
         low =

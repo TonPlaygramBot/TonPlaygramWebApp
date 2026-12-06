@@ -12,6 +12,7 @@ import {nearbyHumans, actorRole, stableActorHash, type HumanAsset} from './human
 import {chooseSharedHuman, type SharedAsset} from './sharedCastCore.mjs';
 import {SHARED_GAME_CAST} from './SharedGameCast';
 import {royaleHeldMotion,royaleNPCDisplayPose,type HeldDisplayPose} from './royaleHeldMotion.mjs';
+import {WEAPON_BY_ID} from '../shared/weapons.mjs';
 import {HumanoidAnimation} from './humanoidAnimation.mjs';
 import {humanoidBones} from './humanoidRig.mjs';
 import {prepareHumanMaterials} from './humanMaterials.mjs';
@@ -211,6 +212,10 @@ export class SharedHumans {
           const motion=royaleHeldMotion(n.weapon,a.heldAim??0,n.anim==='aim',phase,a.poseTime,discontinuity||a.heldId!==n.weapon);
           a.heldAim=motion.aim;a.heldId=n.weapon;
           held=royaleNPCDisplayPose(n,motion);
+          if(n.avatarId==='royale-operator'&&WEAPON_BY_ID.get(n.weapon)?.category==='sidearm'){
+            held.authored={time,aim:motion.aim,reloadPhase:phase,
+              weight:phase!==undefined?.45:a.gaitSpeed>.7?.24:1};
+          }
         }
         this.pose(a,n,time,a.poseTime,held);a.poseTime=0;
         this.held.pose(`shared-${n.id}`,a.root,n,time,held);

@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {ROYALE_CROUCH_DEPTH,ROYALE_CROUCH_SNAP} from '../battle-royale/royaleGroundMotion.mjs';
 import {humanoidBoneGroups,solveHumanoidLimb} from './humanoidRig.mjs';
+import {applyRoyaleAuthoredMotion} from './royaleAuthoredMotion.mjs';
 import {npcWeaponPose} from '../shared/npcWeaponPose.mjs';
 import {sampleHumanoidMotion} from './humanoidMotions.mjs';
 import {poseHumanoidHandGrip} from './humanoidHands.mjs';
@@ -97,6 +98,7 @@ export class HumanoidAnimation {
     const recoil=clamp(1-(time-(n.firedAt??-10))/.18,0,1),reload=n.anim==='reload';
     const grips=n.weapon?(heldDisplayPose??npcWeaponPose(n)):undefined;
     for(const rig of this.rigs){
+      if(heldDisplayPose?.authored)applyRoyaleAuthoredMotion(this.root,rig.bones,heldDisplayPose.authored);
       if(rig.head&&Math.abs(this.glanceYaw)>1e-5){
         rig.head.quaternion.multiply(this.glanceRotation.setFromAxisAngle(rig.glanceAxis,this.glanceYaw));
       }
