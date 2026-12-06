@@ -189,6 +189,15 @@ export class TabakeveQuarterLayer {
     for(let i=0;i<4;i++)box(-width*.29-.02,base+1.10+i*.075,.191,.18+(i%2)*.05,.011,.008,0x9a7c5a);
     box(width*.28,base+.55,.145,width*.27,.07,.123,0x91694b);
    }
+   // Keep the reviewed ENERGYM bay pose. The exterior trim is original game
+   // art, not an assertion about the precise floor or gym interior.
+   if(bay.style==='gym'&&bay.name==='ENERGYM'&&String(bay.buildingId)==='682723386'){
+    box(0,base+.18,.097,width-.11,.23,.048,0x363a39);
+    box(0,base+glazing-.15,.108,width-.11,.075,.064,0x282f2f);
+    for(const x of [-width*.46,width*.46])
+     box(x,base+glazing*.51,.109,.051,glazing-.12,.049,0x363b3b);
+    box(0,base+glazing*.71,.111,width-.12,.034,.051,0xb07158);
+   }
    if(bay.furniture){
     // Compact bistro set with chairs parallel to the wall, not in the walking line.
     box(0,.72,.82,.52,.06,.5,0x99785a);
