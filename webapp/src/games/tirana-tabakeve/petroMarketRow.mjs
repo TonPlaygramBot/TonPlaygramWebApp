@@ -73,6 +73,9 @@ export function petroMarketSteps(bay){
  if(String(bay?.buildingId)!==HOST)return [];
  const lower=bay.elevation==='basement',upper=bay.elevation==='upper'||bay.elevation==='raised';
  if(!lower&&!upper)return [];
+ // This stacked frontage has no visible descending flight from the street.
+ // Leave the upstairs office access and the other recessed businesses alone.
+ if(lower&&bay.name==='BYREKTORE')return [];
  const vjosa=bay.sourceId===PETRO_VJOSA_ID;
  const w=vjosa?bay.width*.70:Math.min(1.28,bay.width*.40),x=vjosa?0:(lower?.24:-.24)*bay.width;
  const accessible=bay.name==='AKUAREL'&&upper;

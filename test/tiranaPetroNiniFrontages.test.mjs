@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {petroNiniFrontages} from '../webapp/src/games/tirana-tabakeve/petroNiniFrontages.mjs';
+import {petroMarketSteps, PETRO_VJOSA_ID} from '../webapp/src/games/tirana-tabakeve/petroMarketRow.mjs';
 import {QUARTER} from '../webapp/src/games/tirana-tabakeve/quarterData.mjs';
 
 test('the mapped bakery bay and Century 21 are vertically aligned',()=>{
@@ -28,4 +29,15 @@ test('KMY and Vjosa retain existing frontage identities rather than adding dupli
  const along=((p.market.x-p.bakery.x)*vx+(p.market.z-p.bakery.z)*vz)/(vx*vx+vz*vz);
  assert.ok(along>0&&along<1);
  assert.equal(petroNiniFrontages({...QUARTER,storefronts:[]}),null);
+});
+
+test('no exterior descending treads at Byrektore, but Century 21 and neighboring flights stay',()=>{
+ const lower={buildingId:'651919189',elevation:'basement',base:.22,width:3.12};
+ assert.deepEqual(petroMarketSteps({...lower,name:'BYREKTORE'}),[]);
+ const office=petroMarketSteps({...lower,name:'CENTURY 21 WEST',elevation:'upper',base:1.45});
+ assert.ok(office.length>=3&&office.every(step=>step.direction==='up'));
+ const restaurant=petroMarketSteps({...lower,name:'RESTORANT VJOSA',sourceId:PETRO_VJOSA_ID});
+ assert.ok(restaurant.length>=3&&restaurant.every(step=>step.direction==='down'));
+ assert.ok(petroMarketSteps({...lower,name:'Celular.al'}).length);
+ assert.ok(petroMarketSteps({...lower,name:'SWISS ECO CLEANING'}).length);
 });
