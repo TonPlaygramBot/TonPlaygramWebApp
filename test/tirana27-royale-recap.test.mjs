@@ -38,3 +38,11 @@ test('Duo recap counts only opponents and does not claim a Solo placement on def
  assert.equal(result.survivors,8);assert.equal(result.placement,null);
  assert.equal(royaleRecap({mode:'duo',winnerId:'local',playerEliminated:false,result:'You win',remaining:2,opponentsRemaining:0,elapsed:80}).placement,1);
 });
+
+test('recap distinguishes the actual final cause from an unknown cause or victory',()=>{
+ const round={winnerId:null,remaining:2,result:null,playerEliminated:true,elapsed:123};
+ assert.equal(royaleRecap({...round,playerExit:'zone'}).cause,'Caught outside the safe zone');
+ assert.equal(royaleRecap({...round,playerExit:'rival'}).cause,'Eliminated by a rival');
+ assert.equal(royaleRecap(round).cause,null);
+ assert.equal(royaleRecap({...round,playerEliminated:false,winnerId:'local',playerExit:'zone'}).cause,null);
+});
