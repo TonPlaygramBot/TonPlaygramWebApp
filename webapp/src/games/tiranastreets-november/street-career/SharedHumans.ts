@@ -5,6 +5,7 @@ import type {GLTF} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {clone} from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {LivingVisuals} from '../livingVisuals';
 import type {NPC, Point} from '../shared/engine.mjs';
+import {ROYALE_CROUCH_DEPTH,stepRoyaleGroundMotion} from '../battle-royale/royaleGroundMotion.mjs';
 import {ROYALE_HUMANS} from '../battle-royale/royaleHumanRoster.mjs';
 import {nearbyHumans, actorRole, stableActorHash, type HumanAsset} from './humanRoster.mjs';
 
@@ -14,7 +15,7 @@ import {HumanoidAnimation} from './humanoidAnimation.mjs';
 import {humanoidBones} from './humanoidRig.mjs';
 import {prepareHumanMaterials} from './humanMaterials.mjs';
 
-type Actor={root:T.Group;model:T.Object3D;asset:string;role:string;animation:HumanoidAnimation;gaitSpeed:number;poseTime:number;placed:boolean;shadow:boolean;deathAt?:number;label:T.Sprite};
+type Actor={root:T.Group;model:T.Object3D;asset:string;role:string;animation:HumanoidAnimation;gaitSpeed:number;royaleCrouch:number;royaleStanceOffset:number;poseTime:number;placed:boolean;shadow:boolean;deathAt?:number;label:T.Sprite};
 function disposeResources(root:T.Object3D) {
   const geometries=new Set<T.BufferGeometry>(),materials=new Set<T.Material>(),textures=new Set<T.Texture>(),skeletons=new Set<T.Skeleton>();
   root.traverse(o=>{if(o instanceof T.SkinnedMesh)skeletons.add(o.skeleton);if(o instanceof T.Mesh||o instanceof T.Sprite){if(o instanceof T.Mesh)geometries.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:[o.material]){materials.add(m);for(const t of Object.values(m))if(t instanceof T.Texture)textures.add(t);}}});
@@ -128,11 +129,11 @@ export class SharedHumans {
       const band=new T.Mesh(new T.BoxGeometry(.12,.11,.04),new T.MeshStandardMaterial({color,roughness:.8}));
       band.name='role-armband';band.position.set(.28,1.24,.03);root.add(band);
     }
-    const actor:Actor={root,model,asset:asset.id,role,animation:new HumanoidAnimation(root,model,g.animations,stableActorHash(n.id)),gaitSpeed:0,poseTime:0,placed:false,shadow:true,label};
+    const actor:Actor={root,model,asset:asset.id,role,animation:new HumanoidAnimation(root,model,g.animations,stableActorHash(n.id)),gaitSpeed:0,royaleCrouch:0,royaleStanceOffset:.06,poseTime:0,placed:false,shadow:true,label};
     this.actors.set(n.id,actor);this.group.add(root);return actor;
   }
   private pose(a:Actor,n:NPC,time:number,dt:number){
-    a.animation.update(n,time,dt,a.gaitSpeed);
+    a.animation.update(n,time,dt,a.gaitSpeed,n.kind==='royale-opponent'?a.royaleCrouch:undefined);
   }
   update(npcs:readonly NPC[],viewer:Point,time:number,dt:number,battery=false,camera?:T.Camera){
     if(this.dead)return;const selected=nearbyHumans(npcs,viewer,battery),available=typeof navigator!=='undefined'&&navigator.onLine===false?this.cast.filter(a=>a.url.startsWith('/')):this.cast,keep=new Set(selected.map(n=>n.id));
@@ -169,8 +170,16 @@ export class SharedHumans {
       // A teleport/resume is placement, never a half-second sprint animation.
       const measured=n.health<=0?0:discontinuity?Math.min(10,Math.abs(n.speed||0)):elapsed>0?Math.min(10,Math.hypot(a.root.position.x-previousX,a.root.position.z-previousZ)/elapsed):a.gaitSpeed;
       a.gaitSpeed+=(measured-a.gaitSpeed)*(discontinuity?1:1-Math.exp(-elapsed*18));a.placed=true;
-      const height=(n.y??groundHeight(a.root.position.x,a.root.position.z))+(n.motion==='cycle'?-.18:n.anim==='cover'||n.anim==='crouch'?-.24:.06);
-      a.root.position.y+=(height-a.root.position.y)*(discontinuity?1:1-Math.exp(-elapsed*18));
+      if(royale)a.royaleCrouch=stepRoyaleGroundMotion(a.royaleCrouch,n.anim,elapsed,discontinuity);
+      const floor=n.y??groundHeight(a.root.position.x,a.root.position.z);
+      const oldOffset=royale?a.royaleStanceOffset:0;
+      const offset=royale ? .06-ROYALE_CROUCH_DEPTH*a.royaleCrouch : n.motion==='cycle'?-.18:n.anim==='cover'||n.anim==='crouch'?-.24:.06;
+      // Smooth terrain/position independently: the stance offset and skeletal
+      // foot compensation must use the same blend weight on this frame.
+      const floorStart=a.root.position.y-oldOffset;
+      const floorTarget=floor+(royale?0:offset);
+      a.root.position.y=floorStart+(floorTarget-floorStart)*(discontinuity?1:1-Math.exp(-elapsed*18))+(royale?offset:0);
+      if(royale)a.royaleStanceOffset=offset;
       if(n.health<=0)a.deathAt??=time;else a.deathAt=undefined;
       const fall=a.deathAt===undefined?0:Math.min(1,(time-a.deathAt)/.6);
       const yaw=first?n.heading+Math.PI:a.root.rotation.y+Math.atan2(Math.sin(n.heading+Math.PI-a.root.rotation.y),Math.cos(n.heading+Math.PI-a.root.rotation.y))*alpha;
@@ -183,7 +192,7 @@ export class SharedHumans {
       a.poseTime=discontinuity?Math.min(elapsed,1/30):Math.min(.5,a.poseTime+elapsed);
       // Keep motion and interactions immediate near the player; sample distant
       // skeletons less often while preserving every original mesh and texture.
-      if(n.health>0&&(first||onScreen&&(distance<35||a.poseTime>=(distance<90?.05:.1)))){this.pose(a,n,time,a.poseTime);a.poseTime=0;}
+      if(n.health>0&&(first||onScreen&&(distance<35||royale&&a.royaleCrouch>0&&a.royaleCrouch<1||a.poseTime>=(distance<90?.05:.1)))){this.pose(a,n,time,a.poseTime);a.poseTime=0;}
       if(n.anim==='hit')a.root.rotation.z=Math.sin((time-(n.hitUntil||time)+.38)*18)*.13;
       if(first||onScreen)this.held.pose(`shared-${n.id}`,a.root,n,time);
 
