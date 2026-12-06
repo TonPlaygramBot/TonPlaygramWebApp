@@ -1222,7 +1222,7 @@ export default function KartRoyale({
               </div>
             </section>
             <div className="kr-garage-bottom">
-              <span>{TRACKS.length} CIRCUITS · EIGHT KARTS. ONE TIRANA.</span>
+              <span>{TRACKS.length} CIRCUITS · {KARTS.length} KARTS. ONE TIRANA.</span>
               <span>EST. TONPLAYGRAM</span>
             </div>
           </main>

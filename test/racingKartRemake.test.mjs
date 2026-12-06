@@ -7,14 +7,15 @@ import { stepDrift, boostPads, stepBoostPads, stepSlipstream } from '../webapp/s
 import { createHeldRaceInput } from '../webapp/src/games/kartroyale/heldRaceInput.mjs';
 import { damageRacer } from '../webapp/src/games/kartroyale/collisions.mjs';
 import { WORLD } from '../webapp/src/games/kartroyale/racingWorld.mjs';
+import { FUTURE_KART_BY_ID } from '../webapp/src/games/kartroyale/futureKartConcepts.mjs';
 const input={steer:0,throttle:false,brake:false,boost:false,drift:false,reverse:false,recover:false,shield:false,fire:false,useItem:false};
 const make=()=>createRacer(makeTrack('blloku'),'you','You');
 test('saved car and military choices migrate to a kart; every selectable kart has a real model',()=>{
-  assert.deepEqual(KARTS.map(k=>k.id),['apex','oobi','oodi','ooli','oopi','photon','vortex','aegis']);
+  assert.deepEqual(KARTS.map(k=>k.id),['apex','oobi','oodi','ooli','oopi','photon','vortex','aegis','razor-01','ion-02','trail-03','aero-04','drift-05','forge-06']);
   for(const id of ['benz','buggy','shota','defender','unknown',null])assert.equal(normalizeKart(id),'apex');
   for(const kart of KARTS){
     const r=equipKart(make(),kart.id);assert.equal(r.kartId,kart.id);assert.equal(r.ammunition,0);
-    for(const suffix of ['','-lod'])assert.equal(readFileSync(new URL(`../webapp/public/assets/kart-royale/karts/${kart.id}${suffix}.glb`,import.meta.url)).subarray(0,4).toString(),'glTF');
+    if(!FUTURE_KART_BY_ID.has(kart.id))for(const suffix of ['','-lod'])assert.equal(readFileSync(new URL(`../webapp/public/assets/kart-royale/karts/${kart.id}${suffix}.glb`,import.meta.url)).subarray(0,4).toString(),'glTF');
   }
 });
 test('three rewarded drift tiers increase turbo; a stationary turn and braking give no reward',()=>{

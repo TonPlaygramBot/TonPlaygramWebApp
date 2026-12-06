@@ -1,4 +1,5 @@
 import {KART_LENGTH} from './racingDimensions.mjs';
+import { FUTURE_KART_CONCEPTS } from './futureKartConcepts.mjs';
 import { COLLECTION_BY_ID } from '../tiranastreets/shared/vehicleCollection.mjs';
 
 export const KART_ASSETS = Object.freeze(
@@ -8,7 +9,8 @@ export const KART_ASSETS = Object.freeze(
       ['oobi', 0.235],
       ['oodi', 0.235],
       ['ooli', 0.235],
-      ['oopi', 0.31], ['photon', .235], ['vortex', .235], ['aegis', .235]
+      ['oopi', 0.31], ['photon', .235], ['vortex', .235], ['aegis', .235],
+      ...FUTURE_KART_CONCEPTS.map(spec=>[spec.id,spec.radius])
     ].map(([file, wheelRadius]) => [
       file,
       { file, wheelRadius, eye: [0, file === 'oopi' ? 1.30 : 1.20, -0.28] }
