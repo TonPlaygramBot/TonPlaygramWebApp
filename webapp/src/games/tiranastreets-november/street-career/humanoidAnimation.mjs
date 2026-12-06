@@ -53,7 +53,7 @@ export class HumanoidAnimation {
 
   reset(){for(const [bone,rest] of this.rests){bone.quaternion.copy(rest.q);bone.position.copy(rest.p);bone.scale.copy(rest.s);}}
 
-  update(n,time,dt,speed=Math.abs(n.speed||0),royaleCrouch) {
+  update(n,time,dt,speed=Math.abs(n.speed||0),royaleCrouch,heldDisplayPose) {
     // Animation LOD accumulates elapsed render time; clipping a 10 Hz update to
     // 100 ms loses every fractional frame and makes distant people slow down.
     // Keep the full accumulated step (the host resets its clock after pauses).
@@ -95,7 +95,7 @@ export class HumanoidAnimation {
     const upright=running?(speed>4.8?'sprint':'jog'):moving?'walk':'idle';
     const low=moving?'crouch':'cover',authored=cover?low:upright,phase=this.gait/(Math.PI*2);
     const recoil=clamp(1-(time-(n.firedAt??-10))/.18,0,1),reload=n.anim==='reload';
-    const grips=n.weapon?npcWeaponPose(n):undefined;
+    const grips=n.weapon?(heldDisplayPose??npcWeaponPose(n)):undefined;
     for(const rig of this.rigs){
       if(rig.head&&Math.abs(this.glanceYaw)>1e-5){
         rig.head.quaternion.multiply(this.glanceRotation.setFromAxisAngle(rig.glanceAxis,this.glanceYaw));

@@ -1,6 +1,7 @@
 import {LANA_SKI_Y,type LanaCraft} from './lanaJetSki.mjs';
 import {pocketWeapon,isPocketWeapon} from '../PocketWeapons';
 import { weaponPose, weaponAnchors, weaponHandFrame } from './weaponPose.mjs';
+import {royaleHeldMotion} from './royaleHeldMotion.mjs';
 import { cosmeticSocket, seatCosmeticProp, supportHandRelease } from './heldItemPresentation.mjs';
 import * as T from 'three';
 import {royaleParachuteGrip} from '../battle-royale/royaleParachutePose.mjs';
@@ -148,6 +149,8 @@ export class FirstPersonBody {
   private legTarget = new T.Quaternion();
   private legEuler = new T.Euler();
   private previousYaw?: number;
+  private royaleHeldId?:string;
+  private royaleAim=0;
   private muzzle = new T.Mesh(
     new T.ConeGeometry(0.035, 0.12, 6),
     new T.MeshBasicMaterial({ color: 0xffe5a6 })
@@ -174,6 +177,7 @@ export class FirstPersonBody {
     }
     this.release?.();
     this.actor = actor;
+    this.royaleHeldId=undefined;
     this.turiJump=undefined;
     this.turiJumpLoading=false;
     const useTuriRig=actor.model === 'local-player' && usesTuriLookImpact(actor.group);
@@ -327,7 +331,8 @@ export class FirstPersonBody {
     car?: Car,
     firstPerson = true,
     craft?:LanaCraft,
-    glide?:{steer?:number;brake?:number}
+    glide?:{steer?:number;brake?:number},
+    royale=false
   ) {
     this.bind(actor, firstPerson);
     // Resuming a backgrounded tab should not fast-forward a stride or a blend.
@@ -524,7 +529,12 @@ export class FirstPersonBody {
     const pocketThrow = isPocketWeapon(p.weapon) && config?.category === 'throwable';
     const meleeProp = armed && config?.category === 'melee';
     const fitHands = armed && !!config && config.category !== 'drone' && config.category !== 'explosive' && config.category !== 'equipment';
-    const releaseSupport = reload ? supportHandRelease(phase) : 0;
+    const viewBlend=royale&&firstPerson&&!car&&!glide&&armed&&['sidearm','rifle','shotgun','smg','marksman'].includes(config?.category??'')
+      ? royaleHeldMotion(p.weapon,this.royaleAim,b.aim,reload?phase:undefined,dt,this.royaleHeldId!==p.weapon)
+      : undefined;
+    this.royaleHeldId=viewBlend?p.weapon:undefined;
+    this.royaleAim=viewBlend?.aim??0;
+    const releaseSupport = reload ? (viewBlend?.reload??supportHandRelease(phase)) : 0;
     if (armed) {
       const offset = b.aim ? 0 : 0.15,
         low =
@@ -581,9 +591,17 @@ export class FirstPersonBody {
       r.set(contact.right.x,contact.right.y,contact.right.z);
     } else root.up.set(0,1,0);
     const weaponRotation = new T.Quaternion().setFromEuler(new T.Euler(
-      -pose.pitch + (reload ? swing * .6 : 0) + (meleeProp ? (a?.kind === 'punch' ? -.75 * swing : .2) : 0),
-      b.yaw + Math.PI, reload ? swing * .25 : 0, 'YXZ'));
-    const weaponOrigin = new T.Vector3(pose.origin.x, pose.origin.y - (reload ? swing * .18 : 0), pose.origin.z)
+      -pose.pitch + (reload ? (viewBlend?.pitch??swing*.6) : 0) + (meleeProp ? (a?.kind === 'punch' ? -.75 * swing : .2) : 0),
+      b.yaw + Math.PI, reload ? (viewBlend?.roll??swing*.25) : 0, 'YXZ'));
+    const propOrigin=pose.origin;
+    if(viewBlend&&viewBlend.aim!==Number(b.aim)){
+      const other=weaponPose(p,{...b,aim:!b.aim}).origin;
+      const w=b.aim?1-viewBlend.aim:viewBlend.aim;
+      propOrigin.x=T.MathUtils.lerp(propOrigin.x,other.x,w);
+      propOrigin.y=T.MathUtils.lerp(propOrigin.y,other.y,w);
+      propOrigin.z=T.MathUtils.lerp(propOrigin.z,other.z,w);
+    }
+    const weaponOrigin = new T.Vector3(propOrigin.x, propOrigin.y - (reload ? (viewBlend?.lower??swing*.18) : 0), propOrigin.z)
       .addScaledVector(v.set(forward.x,forward.y,forward.z),-b.recoil);
     if (armed && !car) {
       cosmeticSocket(pose.anchors.rightGrip, weaponRotation, weaponOrigin, r);

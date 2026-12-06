@@ -221,7 +221,7 @@ export class StreetRenderer extends CityRenderer {
     const chute=sim.access.parachute as {open:boolean;steer?:number;brake?:number};
     const glide=isRoyaleCanopy(state.mode,chute.open);
     this.bodyRig.update(actor, p, sim.body, state.elapsed, dt, car,
-      car ? this.vehicleView==='cockpit' : !glide&&(this.eyeView||this.cameraInsidePlayer),undefined,glide?chute:undefined);
+      car ? this.vehicleView==='cockpit' : !glide&&(this.eyeView||this.cameraInsidePlayer),undefined,glide?chute:undefined,state.mode==='royale-local-3d');
     const sight=streetOpticalView(p,sim.body,sim.access,!!car);
     if(sight.hideHeldProp||sim.access.parachute.open)this.bodyRig.weapon.visible=false;
     return true;

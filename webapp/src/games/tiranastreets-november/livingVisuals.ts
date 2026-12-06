@@ -1,4 +1,5 @@
 import {pocketWeapon} from './PocketWeapons';
+import type {HeldDisplayPose} from './street-career/royaleHeldMotion.mjs';
 import {npcWeaponPose} from './shared/npcWeaponPose.mjs';
 import {IMPORTED_BY_ID} from './shared/importedAssets.mjs';
 import {UPLOADED_WEAPONS} from './shared/uploadedWeapons.mjs';
@@ -192,7 +193,7 @@ export class LivingVisuals {
       this.loading.delete(name);
     }
   }
-  pose(id: string, actor: THREE.Group, entity: Player | NPC, time: number) {
+  pose(id: string, actor: THREE.Group, entity: Player | NPC, time: number, heldDisplayPose?:HeldDisplayPose) {
     if (this.disposed) return;
     const weapon = entity.weapon || "",
       config = WEAPON_BY_ID.get(weapon),
@@ -217,7 +218,7 @@ export class LivingVisuals {
     // Never display yesterday's gun using the newly selected weapon's stats.
     holder.group.visible = !!name && holder.weapon === name && entity.health > 0 && !("motion" in entity && entity.motion === "drive");
     const reload = "reloadAt" in entity && entity.reloadAt > time;
-    const pose=npcWeaponPose({...entity,anim:reload?'reload':'anim' in entity?entity.anim:'aim'});
+    const pose=heldDisplayPose??npcWeaponPose({...entity,anim:reload?'reload':'anim' in entity?entity.anim:'aim'});
     holder.group.scale.setScalar(['punch','egg','tomato','pepper-spray'].includes(name)?1:pose.length);
     holder.group.position.set(pose.origin.x,pose.origin.y,pose.origin.z);
     holder.group.rotation.set(-pose.pitch,0,0);
