@@ -2,6 +2,7 @@ import {CITY_RADIUS, CITY_CACHE, runCityWork} from '../tiranastreets/renderSetti
 import {appendGroundTriangle,drapeGeometry} from '../tirana-east/drapeGeometry';
 import {urbanDistance} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
+import {usesMeasuredPavers} from './urbanPaverSelection.mjs';
 import {corridorRoadMaterialId} from './streetCorridorMaterial.mjs';
 import {CellWorkQueue} from './cellWorkQueue.mjs';
 import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
@@ -151,12 +152,14 @@ export class UrbanRoadCells {
  private viewer={x:Infinity,z:Infinity};private battery?:boolean;
  private jobs=new CellWorkQueue();
  private asphalt=new T.MeshStandardMaterial({color:0x777b78,roughness:URBAN_ASPHALT.roughness,metalness:URBAN_ASPHALT.metalness});
+ private walkPavers:T.MeshStandardMaterial;
  private pavement=new T.MeshStandardMaterial({color:0xb5afa3,roughness:.92});
  private textures=new Set<T.Texture>();
  constructor(loadTextures=true){
   this.materials=new EnvironmentMaterials(loadTextures);this.materials.apply(this.pavement,'concrete_pavement');this.asphalt.userData.environmentSurface=true;
+  this.walkPavers=this.materials.create('polyhaven-pavement04',0xdedbd2);
   this.asphalt.userData.environmentRoad=true;this.asphalt.normalScale.setScalar(URBAN_ASPHALT.normalStrength);
-  applyStreetWeathering(this.asphalt,.31);applyStreetWeathering(this.pavement,.22,true);
+  applyStreetWeathering(this.asphalt,.31);applyStreetWeathering(this.pavement,.22,true);applyStreetWeathering(this.walkPavers,.22,true);
   this.cells=splitRoadCells(WORLD.roads);this.group.name='Tirana:streamed-road-cells';
   // Index source records only. Tessellating every road in the region here used
   // hundreds of MB before the loading UI could paint on a phone.
@@ -179,15 +182,15 @@ export class UrbanRoadCells {
   });
   }
  }
- private surfaceMesh(positions:number[],walk:boolean,styles:number[]){
+ private surfaceMesh(positions:number[],walk:boolean,styles:number[],pavers=false){
   const g=new T.BufferGeometry(),uv=new Float32Array(positions.length/3*2);
-  const metres=walk?PAVEMENT_REPEAT_METRES:ASPHALT_REPEAT_METRES;
+  const metres=pavers?3.1:walk?PAVEMENT_REPEAT_METRES:ASPHALT_REPEAT_METRES;
   for(let i=0;i<positions.length/3;i++){uv[i*2]=positions[i*3]/metres;uv[i*2+1]=positions[i*3+2]/metres;}
   g.setAttribute('corridorMaterial',new T.Uint8BufferAttribute(styles,2));
   g.setAttribute('position',new T.Float32BufferAttribute(positions,3));g.setAttribute('uv',new T.BufferAttribute(uv,2));g.computeVertexNormals();g.computeBoundingSphere();
-  const mesh=new T.Mesh(g,walk?this.pavement:this.asphalt);mesh.receiveShadow=true;return mesh;
+  const mesh=new T.Mesh(g,pavers?this.walkPavers:walk?this.pavement:this.asphalt);mesh.receiveShadow=true;return mesh;
  }
- private *appendSurface(root:T.Group,positions:number[],walk:boolean,a:number[],b:number[],c:number[],offset:number,styles:number[],style:number,lateral?:{x:number;z:number;bias:number}):Generator<void,void>{
+ private *appendSurface(root:T.Group,positions:number[],walk:boolean,a:number[],b:number[],c:number[],offset:number,styles:number[],style:number,lateral?:{x:number;z:number;bias:number},pavers=false):Generator<void,void>{
   const pending=[{a,b,c,depth:0}];
   while(pending.length){
    const triangle=pending.pop()!,{a,b,c,depth}=triangle;
@@ -199,7 +202,7 @@ export class UrbanRoadCells {
     pending.push({a:ab,b:bc,c:ca,depth:depth+1},{a:ca,b:bc,c,depth:depth+1},{a:ab,b,c:bc,depth:depth+1},{a,b:ab,c:ca,depth:depth+1});
     continue;
    }
-   if(positions.length>SURFACE_FLOATS-TRIANGLE_CHUNK_FLOATS){root.add(this.surfaceMesh(positions,walk,styles));positions.length=0;styles.length=0;yield;}
+   if(positions.length>SURFACE_FLOATS-TRIANGLE_CHUNK_FLOATS){root.add(this.surfaceMesh(positions,walk,styles,pavers));positions.length=0;styles.length=0;yield;}
    const before=positions.length/3;appendGroundTriangle(positions,a,b,c,offset,depth);
    for(let j=before;j<positions.length/3;j++){
     const edge=lateral?Math.max(-1,Math.min(1,positions[j*3]*lateral.x+positions[j*3+2]*lateral.z+lateral.bias)):0;
@@ -212,10 +215,10 @@ export class UrbanRoadCells {
   const root=new T.Group();root.name=`Complete road surfaces ${d.key}`;
   try{
    for(let start=0;start<d.roads.length;start+=256){
-    const drive:number[]=[],walk:number[]=[],driveStyles:number[]=[],walkStyles:number[]=[];
+    const drive:number[]=[],walk:number[]=[],driveStyles:number[]=[],walkStyles:number[]=[],pavers:number[]=[],paverStyles:number[]=[];
     for(let index=start;index<Math.min(start+256,d.roads.length);index++){
      const r=d.roads[index],ring=roadRing(r),style=corridorRoadMaterialId(r);
-     if(ring){const positions=r.walk?walk:drive,y=r.bridge?.16:r.walk?.071:.09;
+     if(ring){const authoredPavers=usesMeasuredPavers(r),positions=authoredPavers?pavers:r.walk?walk:drive,y=r.bridge?.16:r.walk?.071:.09;
       let lateral:{x:number;z:number;bias:number}|undefined;
       if(style&&!r.walk&&!r.bridge){
        const dx=r.b[0]-r.a[0],dz=r.b[1]-r.a[1],scale=2/(r.w*Math.hypot(dx,dz));
@@ -223,12 +226,13 @@ export class UrbanRoadCells {
       }
       for(let i=1;i<ring.length-1;i++){
        const [a,b,c]=[ring[0],ring[i],ring[i+1]],face=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])>0?[a,c,b]:[a,b,c];
-       yield* this.appendSurface(root,positions,!!r.walk,face[0],face[1],face[2],y,r.walk?walkStyles:driveStyles,style,lateral);
+       yield* this.appendSurface(root,positions,!!r.walk,face[0],face[1],face[2],y,authoredPavers?paverStyles:r.walk?walkStyles:driveStyles,style,lateral,authoredPavers);
       }
      }
      if((index-start)%8===7)yield;
     }
     if(drive.length){root.add(this.surfaceMesh(drive,false,driveStyles));yield;}if(walk.length){root.add(this.surfaceMesh(walk,true,walkStyles));yield;}
+    if(pavers.length){root.add(this.surfaceMesh(pavers,true,paverStyles,true));yield;}
    }
    d.root=root;root.visible=this.selectedDistricts.has(d);this.group.add(root);this.districtCache.add(d);this.trimDistrictCache();
   }finally{if(d.root!==root)this.releaseDistrictRoot(root);}
