@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Zap } from 'lucide-react';
 import {DRIFT_TIERS, driftTier} from './arcadeRules.mjs';
-import {steeringStickInput} from './heldRaceInput.mjs';
+import {captureKartControl, isKartGestureActive, steeringStickInput} from './heldRaceInput.mjs';
 import type {RaceItemCues, RaceItemKind} from './raceItems.mjs';
 type Props = { hold: (id:string,key:string,value:number|boolean)=>void; release:(id:string)=>void; boost:number; drifting?:boolean; driftCharge?:number; turbo?:number; boostEvent?:number; reversing?:boolean; disabled?:boolean; raceItem?:RaceItemKind|null; itemShield?:number; tireDamage?:number; raceItemCues?:RaceItemCues };
 
@@ -10,14 +10,15 @@ type Props = { hold: (id:string,key:string,value:number|boolean)=>void; release:
  * right. Sliding the stick visually upward also engages drift. */
 export function KartControls({hold,release,boost,drifting,driftCharge=0,turbo=0,boostEvent=0,reversing=false,disabled=false,raceItem=null,itemShield=0,tireDamage=0,raceItemCues}:Props) {
   const driftStatusId = useId();
-  const pointers = useRef(new Map<number,{key:string;value:number|boolean;startY:number}>());
+  const pointers = useRef(new Map<number,{key:string;value:number|boolean;startY:number;gestureActive:boolean}>());
+  const stickDrifting=useRef(false);
   const stickOwner=useRef<number|null>(null),stickKnob=useRef<HTMLSpanElement>(null);
   const callbacks = useRef({hold,release}); callbacks.current = {hold,release};
   const [pressed,setPressed] = useState<string[]>([]);
   const publish = () => setPressed([...pointers.current.values()].map(p=>p.key+':'+p.value));
   const resetStick=()=>{
     if(stickOwner.current!==null){callbacks.current.release(`control:${stickOwner.current}`);callbacks.current.release(`gesture:${stickOwner.current}`);}
-    stickOwner.current=null;if(stickKnob.current)stickKnob.current.style.transform='translate(0px,0px)';
+    stickOwner.current=null;stickDrifting.current=false;if(stickKnob.current)stickKnob.current.style.transform='translate(0px,0px)';
   };
   const finish = (id:number) => {
     callbacks.current.release(`control:${id}`);callbacks.current.release(`gesture:${id}`);
@@ -41,24 +42,34 @@ export function KartControls({hold,release,boost,drifting,driftCharge=0,turbo=0,
     if(disabled||stickOwner.current!==e.pointerId)return;
     const rect=e.currentTarget.getBoundingClientRect(),radius=Math.min(rect.width,rect.height)*.39;
     const dx=e.clientX-rect.left-rect.width/2,dy=e.clientY-rect.top-rect.height/2;
+    if(!(radius>0)||!Number.isFinite(dx)||!Number.isFinite(dy))return;
     const distance=Math.hypot(dx,dy),scale=distance>radius?radius/distance:1;
     const x=dx*scale/radius,y=dy*scale/radius;
     const steer=steeringStickInput(x);
     callbacks.current.hold(`control:${e.pointerId}`,'steer',steer);
-    if(y<-.55)callbacks.current.hold(`gesture:${e.pointerId}`,'drift',true);else callbacks.current.release(`gesture:${e.pointerId}`);
+    const drift=isKartGestureActive(-y,stickDrifting.current,'drift');
+    if(drift!==stickDrifting.current){
+      stickDrifting.current=drift;
+      if(drift)callbacks.current.hold(`gesture:${e.pointerId}`,'drift',true);
+      else callbacks.current.release(`gesture:${e.pointerId}`);
+    }
     if(stickKnob.current)stickKnob.current.style.transform=`translate(${x*radius*.8}px,${y*radius*.8}px)`;
   };
   const endStick=(e:React.PointerEvent<HTMLDivElement>)=>{if(stickOwner.current===e.pointerId)resetStick();};
-  const touch = (key:string,value:number|boolean,gesture?:string) => ({
+  const touch = (key:string,value:number|boolean,gesture?:'boost') => ({
     onPointerDown:(e:React.PointerEvent<HTMLButtonElement>)=>{
       if(disabled || (e.pointerType==='mouse' && e.button!==0))return;
-      e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId);
-      pointers.current.set(e.pointerId,{key,value,startY:e.clientY});
+      e.preventDefault();
+      if(!captureKartControl(e.currentTarget,e.pointerId))return;
+      pointers.current.set(e.pointerId,{key,value,startY:e.clientY,gestureActive:false});
       hold(`control:${e.pointerId}`,key,value);publish();
     },
     onPointerMove:(e:React.PointerEvent<HTMLButtonElement>)=>{
       const p=pointers.current.get(e.pointerId);if(disabled||!p||!gesture)return;
-      if(e.clientY<p.startY-30)hold(`gesture:${e.pointerId}`,gesture,true);
+      const active=isKartGestureActive(p.startY-e.clientY,p.gestureActive,gesture);
+      if(active===p.gestureActive)return;
+      p.gestureActive=active;
+      if(active)hold(`gesture:${e.pointerId}`,gesture,true);
       else release(`gesture:${e.pointerId}`);
     },
     onPointerUp:(e:React.PointerEvent<HTMLButtonElement>)=>finish(e.pointerId),
@@ -78,7 +89,7 @@ export function KartControls({hold,release,boost,drifting,driftCharge=0,turbo=0,
   const warning=raceItemCues?.incoming;
   return <div className="kart-controls" aria-label="Kart driving controls">
     <div className="kart-steering-stick" role="group" aria-label="Steering joystick; slide up to drift"
-      onPointerDown={e=>{if(disabled||stickOwner.current!==null||(e.pointerType==='mouse'&&e.button!==0))return;e.preventDefault();stickOwner.current=e.pointerId;e.currentTarget.setPointerCapture(e.pointerId);moveStick(e);}}
+      onPointerDown={e=>{if(disabled||stickOwner.current!==null||(e.pointerType==='mouse'&&e.button!==0))return;e.preventDefault();if(!captureKartControl(e.currentTarget,e.pointerId))return;stickOwner.current=e.pointerId;moveStick(e);}}
       onPointerMove={moveStick} onPointerUp={endStick} onPointerCancel={endStick} onLostPointerCapture={endStick}>
       <span ref={stickKnob} aria-hidden="true">↑</span>
     </div>

@@ -6,3 +6,5 @@ export function createHeldRaceInput(): {
   clear():void;
   read():Input;
 };
+export function isKartGestureActive(amount:number,wasActive:boolean,kind:'drift'|'boost'):boolean;
+export function captureKartControl(element:Pick<Element,'setPointerCapture'>,pointerId:number):boolean;
