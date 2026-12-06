@@ -1,0 +1,11 @@
+.rr-city-fork {
+ position:absolute;z-index:7;top:calc(env(safe-area-inset-top,0px) + 105px);right:12px;
+ display:grid;gap:3px;max-width:min(55vw,235px);padding:6px 8px;pointer-events:none;
+ border:1px solid #d1eced65;border-radius:9px;background:#142635e8;color:#fff;font-size:11px;
+}
+.rr-city-fork strong{font-size:12px}
+.rr-city-fork span{line-height:1.2}
+.rr-city-fork i{display:inline-block;width:.65em;height:.65em;margin-right:.25em;border-radius:50%;background:#8aebf5}
+.rr-city-fork span:last-child i{background:#ffc56f}
+.rr-branch-replay {position:absolute;z-index:10;top:calc(env(safe-area-inset-top,0px) + 16px);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:9px;background:#13212ce8;color:#fff;font-weight:700;}
+.rr-branch-replay button {min-height:42px;color:#fff;background:#274052;border:1px solid #a7cfde66;border-radius:8px;padding:0 12px;}

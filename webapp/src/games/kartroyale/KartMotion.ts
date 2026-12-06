@@ -2,6 +2,22 @@ import type { Racer } from './simulation.mjs';
 
 type Spring = { position:number; velocity:number };
 const clamp=(n:number,a:number,b:number)=>Math.max(a,Math.min(b,n));
+const number=(value:number|undefined,fallback=0)=>Number.isFinite(value)?value!:fallback;
+/** Signed contact-patch roll. Drives only the rendered axle, not grip or physics. */
+export function kartWheelRate(r:Racer,index:number,steer:number,radius:number){
+  const speed=clamp(number(r.speed),-80,80);
+  const yaw=number(r.yaw), movement=number(r.velocityYaw,yaw), angle=movement-yaw;
+  const track=clamp(number(r.bodyWidth,1.48)*.43,.38,.82);
+  const side=index%2===0?1:-1, front=index<2;
+  const yawRate=clamp(number(r.yawRate),-5,5);
+  const forward=speed*Math.cos(angle)-side*track*yawRate;
+  const lateral=speed*Math.sin(angle)+yawRate*(front?1:-1)*clamp(number(r.bodyLength,2)*.29,.42,.82);
+  const rolling=front?forward*Math.cos(steer)+lateral*Math.sin(steer):forward;
+  const brake=Boolean(r.braking)?clamp((-number(r.acceleration)-4)/22,0,.75):0;
+  const throttle=clamp(number(r.throttle),0,1);
+  const slip=(!front&&!r.braking&&r.drifting&&speed>3)?1+.22*throttle:1;
+  return rolling*(1-brake*(front?.48:1))*slip/Math.max(.1,number(radius,.28));
+}
 /** Smooth the shared contact-patch suspension for rendering. Race physics never
  * depends on render FPS; old snapshots retain the cosmetic fallback. */
 export class KartMotion {
@@ -11,13 +27,16 @@ export class KartMotion {
   private travel=0;
   steering=0; brake=0; throttle=0;
   readonly wheelTravel=[0,0,0,0];
+  readonly wheelAngles=[0,0,0,0];
+  private wheelRates=[0,0,0,0];
+  private initialized=false;
   pitch=0; roll=0; height=0; wheelSpin=0; leftSteer=0; rightSteer=0; boost=0;
   update(r:Racer,dt:number,radius=.28,reduced=false) {
     dt=clamp(Number.isFinite(dt)?dt:0,0,.1);
     if(dt===0)return;
     const speed=Number.isFinite(r.speed)?r.speed:0;
     this.travel=(this.travel+Math.abs(speed)*dt)%10000;
-    this.wheelSpin=(this.wheelSpin+speed*dt/Math.max(.1,radius))%(Math.PI*2);
+
     // Visual pose only; damp short mobile taps and online snapshot stair-steps.
     const smooth=1-Math.exp(-dt*16);
     this.steering+=(clamp(r.steering||0,-1,1)-this.steering)*smooth;
@@ -27,9 +46,22 @@ export class KartMotion {
     // Inside wheel takes a tighter path. Both angles derive from the same input as the driver's hands.
     this.leftSteer=rack*(rack>0?1.12:.90);this.rightSteer=rack*(rack<0?1.12:.90);
     for(let i=0;i<4;i++){
-      const travel=reduced?0:clamp(r.suspension?.wheels[i]||0,-.14,.14);
+      const steer=i===0?this.leftSteer:i===1?this.rightSteer:0;
+      const rolling=kartWheelRate(r,i,steer,radius);
+      const current=reduced?speed/Math.max(.1,number(radius,.28)):this.initialized?this.wheelRates[i]:rolling;
+      // Free wheels coast in flight rather than following instantaneous body
+      // speed. Rear torque is only a little airborne spin, never a speed buff.
+      const aerial=r.airborne===true&&!reduced;
+      const drive=aerial&&i>=2&&!r.braking?this.throttle*24:0;
+      const target=aerial?drive:reduced?speed/Math.max(.1,number(radius,.28)):rolling;
+      const follow=1-Math.exp(-dt*(aerial?(r.braking?5:.85):22));
+      this.wheelRates[i]=current+(target-current)*follow;
+      this.wheelAngles[i]=(this.wheelAngles[i]+this.wheelRates[i]*dt)%(Math.PI*2);
+      const travel=reduced?0:clamp(r.suspension?.wheels?.[i]||0,-.14,.14);
       this.wheelTravel[i]=reduced?0:this.wheelTravel[i]+(travel-this.wheelTravel[i])*smooth;
     }
+    this.initialized=true;
+    this.wheelSpin=this.wheelAngles[0];
     const powered=speed>2 && !r.braking && (r.throttle||0)>.1 &&
       (r.turbo>0 || (r.input?.boost===true && r.boost>1));
     this.boost+=(Number(powered)-this.boost)*(1-Math.exp(-dt*8));
@@ -58,4 +90,10 @@ export class KartMotion {
 export function chassisImpactPose(age:number){
   if(age<0||age>.61)return 0;
   return Math.sin(age*24)*Math.exp(-age*8);
+}
+
+/** Short compression and restrained return after a bumper contact (world metres). */
+export function chassisImpactTravel(age:number){
+  if(!Number.isFinite(age)||age<=0||age>.58)return 0;
+  return -.074*Math.sin(age*19)*Math.exp(-age*8);
 }

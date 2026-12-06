@@ -41,7 +41,7 @@ export function createDrivingWorld(world) {
     const along=((x-road.a[0])*dx+(z-road.a[1])*dz)/length;
     return along>=-.1&&along<=length+.1&&Math.hypot(x-p.x,z-p.z)+footprintRadius(r,dz/length,-dx/length)<=road.w/2+1.2;
   });
-  const contact=(r,o,dt)=>{
+  const contact=(r,o,dt,localSteeringPolish=false)=>{
     if(o.material==='water'&&(onBridge(r)||(r.airborne&&r.jumpHeight>.35)))return;
     if(o.material!=='water'&&(r.jumpHeight||0)>(o.height??Infinity))return;
     let point,distance,within=false;
@@ -63,7 +63,7 @@ export function createDrivingWorld(world) {
     if(distance<.0001){nx=-Math.sin(r.velocityYaw);nz=-Math.cos(r.velocityYaw);}
     const radius=footprintRadius(r,nx,nz)+(o.radius||0);
     if(!within&&distance>=radius)return;
-    resolveObstacleContact(r,nx,nz,within?radius+distance:radius-distance,dt,o.material||'concrete');
+    resolveObstacleContact(r,nx,nz,within?radius+distance:radius-distance,dt,o.material||'concrete',localSteeringPolish);
   };
   const clear=(r,p)=>{
     const probe={...r,x:p.x,z:p.z,yaw:p.yaw,velocityYaw:p.yaw,speed:0,waterRecovery:0,airborne:false,jumpHeight:0,wallContact:false};
@@ -78,13 +78,13 @@ export function createDrivingWorld(world) {
       if(p){r.x=p.x;r.z=p.z;r.yaw=r.velocityYaw=p.yaw;r.roamRecovery={x:p.x,z:p.z,yaw:p.yaw};}
       r.speed=0;r.waterRecovery=0;r.wallContact=false;
     },
-    move(r,oldX,oldZ,dt){
+    move(r,oldX,oldZ,dt,localSteeringPolish=false){
       const dx=r.x-oldX,dz=r.z-oldZ,steps=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.3)),step=dt/steps;
       let mx=dx/steps,mz=dz/steps;
       r.x=oldX;r.z=oldZ;r.wallContact=false;
       for(let i=0;i<steps;i++){
         r.x+=mx;r.z+=mz;
-        for(let pass=0;pass<3;pass++)for(const o of query(solids,r.x,r.z,Math.max(4,r.bodyLength||0)))contact(r,o,step);
+        for(let pass=0;pass<3;pass++)for(const o of query(solids,r.x,r.z,Math.max(4,r.bodyLength||0)))contact(r,o,step,localSteeringPolish);
         const [x0,z0,x1,z1]=world.bounds;
         const x=clamp(r.x,x0+2,x1-2),z=clamp(r.z,z0+2,z1-2);
         if(x!==r.x||z!==r.z){r.x=x;r.z=z;r.speed=0;r.wallContact=true;}

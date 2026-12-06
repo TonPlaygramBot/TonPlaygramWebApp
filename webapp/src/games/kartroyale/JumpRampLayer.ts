@@ -1,6 +1,6 @@
 import * as T from 'three';
 import type {Track} from './simulation.mjs';
-import {jumpRamps} from './jumpRamps.mjs';
+import {jumpRamps,rampDeckHeight} from './jumpRamps.mjs';
 import {surfaceHeight} from './racingSurface.mjs';
 
 /** A sloped deck, solid sides and bright chevrons, batched into one draw. */
@@ -16,16 +16,17 @@ export function createJumpRampLayer(track:Track){
   for(const r of jumpRamps(track)){
     const w=r.width/2,l=r.length/2;
     for(let i=0;i<10;i++){
-      const z=-l+i,y=r.height*i/10,y2=r.height*(i+1)/10;
-      quad(r,[[-w,y,z],[w,y,z],[-w,y2,z+1],[w,y2,z+1]],dark);
+      const segment=r.length/10,z=-l+i*segment,next=z+segment;
+      const y=rampDeckHeight(r,z),y2=rampDeckHeight(r,next);
+      quad(r,[[-w,y,z],[w,y,z],[-w,y2,next],[w,y2,next]],dark);
       for(const side of [-1,1]){
-        quad(r,[[side*w,0,z],[side*w,y,z],[side*w,0,z+1],[side*w,y2,z+1]],i%2?dark:edge);
-        quad(r,[[side*w,y+.01,z],[side*(w-.16),y+.01,z],[side*w,y2+.01,z+1],[side*(w-.16),y2+.01,z+1]],edge);
+        quad(r,[[side*w,0,z],[side*w,y,z],[side*w,0,next],[side*w,y2,next]],i%2?dark:edge);
+        quad(r,[[side*w,y+.01,z],[side*(w-.16),y+.01,z],[side*w,y2+.01,next],[side*(w-.16),y2+.01,next]],edge);
       }
     }
     quad(r,[[-w,0,l],[w,0,l],[-w,r.height,l],[w,r.height,l]],dark);
     for(const z of [-2.8,0,2.8])for(const side of [-1,1]){
-      const x=side*r.width*.32,top=(along:number)=>r.height*(along/r.length+.5)+.02;
+      const x=side*r.width*.32,top=(along:number)=>rampDeckHeight(r,along)+.02;
       quad(r,[[x,top(z-.7),z-.7],[x,top(z-.35),z-.35],[0,top(z+.2),z+.2],[0,top(z+.55),z+.55]],blue);
     }
   }

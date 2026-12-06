@@ -1,7 +1,7 @@
 export const GHOST_VERSION = 1;
-// Keep older, faster handling records intact without using them as targets for
-// the current 33/44 m/s tuning. Increment when shared driving physics changes.
-const HANDLING_REVISION = 2;
+// Keep older handling records intact without using them as targets for
+// the current hump and ramp physics. Increment when shared handling changes.
+const HANDLING_REVISION = 3;
 const MAX_SAMPLES = 16000;
 const finite = n => typeof n === 'number' && Number.isFinite(n);
 // Geometry and handling signatures keep best laps comparable after updates.

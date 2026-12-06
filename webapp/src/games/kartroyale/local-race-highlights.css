@@ -1,0 +1,11 @@
+.kr-local-highlights {min-width:0;padding:10px 12px;border:1px solid #81c4cb66;border-radius:9px;background:#14242bec;color:#e1f0f0;text-align:left;font-size:12px}
+.kr-local-highlights summary,.kr-local-highlight-title {display:flex;justify-content:space-between;gap:8px;align-items:center;font-weight:750}
+.kr-local-highlights summary {cursor:pointer;min-height:40px}
+.kr-local-highlights summary span,.kr-local-highlight-title span {color:#9bcbd0;font-size:11px;text-align:right}
+.kr-local-highlights p {margin:6px 0;line-height:1.45}
+.kr-local-highlights dl {margin:6px 0}
+.kr-local-highlights dl div {display:flex;justify-content:space-between;gap:8px}
+.kr-local-highlights dt,.kr-local-highlights dd {margin:0}
+.kr-local-highlights dd {font-variant-numeric:tabular-nums;font-weight:750;white-space:nowrap}
+.kr-local-highlights .kr-local-replay-button {border:1px solid #9edfe1;border-radius:7px;background:#d4f3e7;color:#112627;min-height:44px;width:100%;font:inherit;font-weight:800;cursor:pointer}
+.kr-local-highlights .kr-local-replay-button:focus-visible,.kr-local-highlights summary:focus-visible {outline:2px solid #fcdf91;outline-offset:2px}
