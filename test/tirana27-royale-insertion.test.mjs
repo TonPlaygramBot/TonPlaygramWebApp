@@ -1,25 +1,11 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {createRoyaleInsertion,sampleRoyaleInsertion,advanceRoyaleInsertion,releaseRoyaleInsertion} from '../webapp/src/games/tiranastreets-november/battle-royale/royaleInsertion.mjs';
+import {ROYALE_ORBIT,createRoyaleInsertion,sampleRoyaleInsertion,advanceRoyaleInsertion,releaseRoyaleInsertion,stepRoyaleGlide} from '../webapp/src/games/tiranastreets-november/battle-royale/royaleInsertion.mjs';
 
-const flat={surface:()=>0,clearance:()=>true,clear:()=>true};
-function finish(route){for(let i=0;i<600;i++)advanceRoyaleInsertion(route,1/60);}
-test('route rejects blocked air columns and starts each site with a clean flight',()=>{
- assert.equal(createRoyaleInsertion({x:0,z:0},{...flat,clear:()=>false}),null);
- const a=createRoyaleInsertion({x:0,z:0},flat),b=createRoyaleInsertion({x:160,z:210},flat);
- const start=sampleRoyaleInsertion(a);
- assert.ok(Math.hypot(start.x-a.launch.x,start.z-a.launch.z)>80);
- assert.equal(start.canJump,false);assert.equal(start.autoJump,false);
- assert.notDeepEqual(a.target,b.target);
- advanceRoyaleInsertion(a,1000);assert.ok(a.elapsed<1);
- finish(a);
- const final=sampleRoyaleInsertion(a);
- assert.deepEqual([final.x,final.z],[a.launch.x,a.launch.z]);
- assert.equal(final.canJump,true);assert.equal(final.autoJump,true);
- assert.equal(sampleRoyaleInsertion(b).progress,0);
-});
-function sim(success){
- const s={player:{x:2,z:7,speed:0},body:{y:0,grounded:true,vx:4,vy:0,vz:2},
+const flat={surface:()=>0,clearance:()=>true,move(q,dx,dz){q.x+=dx;q.z+=dz;return true;}};
+function tick(route,t){for(let i=0;i<Math.ceil(t*60);i++)advanceRoyaleInsertion(route,1/60);return sampleRoyaleInsertion(route);}
+function sim(success=true){
+ const s={player:{x:2,z:7,speed:0,heading:0},body:{y:0,yaw:0,grounded:true,vx:4,vy:0,vz:2},
    access:{parachute:{packed:false,open:false},calls:0,execute(action){
     assert.equal(action.id,'parachute');assert.ok(s.access.parachute.packed&&!s.body.grounded);
     s.access.calls++;
@@ -28,15 +14,63 @@ function sim(success){
    }}};
  return s;
 }
-test('jump starts the existing parachute once and failed release preserves the player',()=>{
- const route=createRoyaleInsertion({x:0,z:0},flat),p=sim(true);
- assert.equal(releaseRoyaleInsertion(route,p),false);assert.equal(p.access.calls,0);
- finish(route);assert.equal(releaseRoyaleInsertion(route,p),true);
- assert.equal(releaseRoyaleInsertion(route,p),false);
- assert.equal(p.access.calls,1);assert.equal(p.access.parachute.open,true);
- assert.deepEqual([p.player.x,p.body.y,p.player.z],[route.launch.x,route.launch.y,route.launch.z]);
- const other=createRoyaleInsertion({x:10,z:10},flat),bad=sim(false);
- finish(other);assert.equal(releaseRoyaleInsertion(other,bad),false);
- assert.deepEqual([bad.player.x,bad.player.z,bad.body.y],[2,7,0]);
- assert.equal(bad.access.parachute.packed,false);assert.equal(other.released,false);
+test('transport completes a smooth closed 3D route and never advances with invalid time',()=>{
+ assert.equal(createRoyaleInsertion({...flat,clearance:()=>false}),null);
+ assert.equal(createRoyaleInsertion({...flat,surface:()=>NaN}),null);
+ const route=createRoyaleInsertion(flat),start=sampleRoyaleInsertion(route);
+ const elevated=createRoyaleInsertion({...flat,surface:(_,__,limit)=>limit===undefined?200:18});
+ assert.ok(elevated.y>=222);
+ assert.equal(start.canJump,false);assert.equal(start.secondsLeft,52);
+ for(const v of [NaN,Infinity,-1,0])advanceRoyaleInsertion(route,v);
+ assert.equal(route.elapsed,0);
+ advanceRoyaleInsertion(route,1000);assert.ok(route.elapsed<1);
+ const quadrants=new Set();
+ for(let i=0;i<54*60;i++){
+  const s=advanceRoyaleInsertion(route,1/60);
+  quadrants.add([Math.sign(s.x-ROYALE_ORBIT.x),Math.sign(s.z-ROYALE_ORBIT.z)].join(','));
+  assert.ok(Math.abs(Math.hypot(s.fx,s.fz)-1)<1e-8);
+ }
+ assert.equal(quadrants.size,4);
+ const end=sampleRoyaleInsertion(route);assert.ok(Math.hypot(end.x-start.x,end.z-start.z)<1e-6);
+ assert.equal(end.autoJump,true);assert.equal(end.secondsLeft,0);
+});
+test('chosen window drops at the aircraft, not a pre-selected site; attempts are one-shot',()=>{
+ const a=createRoyaleInsertion(flat),b=createRoyaleInsertion(flat),p=sim(),q=sim();
+ assert.equal(releaseRoyaleInsertion(a,p),false);assert.equal(p.access.calls,0);
+ const first=tick(a,5),later=tick(b,25);
+ assert.equal(first.canJump,true);assert.equal(later.canJump,true);
+ assert.equal(releaseRoyaleInsertion(a,p),true);assert.equal(releaseRoyaleInsertion(a,p),false);
+ assert.equal(releaseRoyaleInsertion(b,q),true);
+ assert.deepEqual([p.player.x,p.body.y,p.player.z],[first.x,first.y-3,first.z]);
+ assert.deepEqual([q.player.x,q.body.y,q.player.z],[later.x,later.y-3,later.z]);
+ assert.ok(Math.hypot(p.player.x-q.player.x,p.player.z-q.player.z)>100);
+ assert.ok(p.access.parachute.royale&&p.access.parachute.open);
+});
+test('blocked jump, failed canopy activation and last-lap auto release are recoverable',()=>{
+ let blocked=false;const route=createRoyaleInsertion({...flat,clearance:()=>!blocked}),s=sim(false),old=structuredClone({body:s.body,player:s.player,parachute:s.access.parachute});
+ tick(route,6);blocked=true;
+ assert.equal(sampleRoyaleInsertion(route).canJump,false);
+ assert.equal(releaseRoyaleInsertion(route,s),false);assert.equal(s.access.calls,0);
+ blocked=false;
+ assert.equal(releaseRoyaleInsertion(route,s),false);assert.equal(route.released,false);assert.equal(s.access.calls,1);
+ assert.deepEqual({body:s.body,player:s.player,parachute:s.access.parachute},old);
+ tick(route,60);const q=sim();blocked=true;
+ assert.equal(releaseRoyaleInsertion(route,q),true);
+ assert.deepEqual([q.player.x,q.body.y,q.player.z],[route.fallback.x,route.fallback.y,route.fallback.z]);
+});
+test('stick heading steers independently of look; pulling back slows and roof support ends glide',()=>{
+ function glide(x,y,pitch){
+  const p={x:0,z:0,speed:0,heading:0},b={y:18,yaw:0,grounded:false,vx:0,vy:0,vz:-9};
+  const chute={packed:false,open:true,royale:true,steer:0,brake:0};
+  for(let i=0;i<42;i++)assert.equal(stepRoyaleGlide(p,b,chute,{x,y,yaw:pitch},flat,1.8,1/60),false);
+  return {p,b,chute};
+ }
+ const left=glide(-1,0,Math.PI),right=glide(1,0,-Math.PI),brake=glide(0,-1,Math.PI),fast=glide(0,1,Math.PI);
+ assert.ok(left.p.x<0&&right.p.x>0);
+ assert.ok(brake.p.speed<fast.p.speed&&brake.b.vy>fast.b.vy);
+ assert.ok(brake.b.y>fast.b.y&&brake.chute.brake>.9);
+ assert.ok(Math.abs(brake.p.x)<1e-8); // Look directions do not steer.
+ for(let i=0;i<200&&brake.chute.open;i++)
+  stepRoyaleGlide(brake.p,brake.b,brake.chute,{x:0,y:0},{...flat,surface:()=>12},1.8,1/60);
+ assert.deepEqual([brake.b.y,brake.b.grounded,brake.chute.open,brake.p.speed],[12,true,false,0]);
 });

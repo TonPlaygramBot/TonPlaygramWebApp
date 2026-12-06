@@ -6,11 +6,12 @@ import {touchAction} from '../touchActions';
 import {MovementStick} from '../MovementStick';
 import '../street-career/street-career.css';
 import './royale-city.css';
+import './royale-replay.css';
 
 export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
  const root=useRef<HTMLDivElement>(null),runtime=useRef<StreetCareerRuntime|null>(null);
  const [view,setView]=useState<StreetView|null>(null),[error,setError]=useState('');
- const [message,setMessage]=useState('Loading the Tirana 27 3D map'),[pad,setPad]=useState(0);
+ const [message,setMessage]=useState('Loading the Tirana 27 3D map');
  const [started,setStarted]=useState(false),[round,setRound]=useState(0);
  useEffect(()=>{
   let dead=false,g:StreetCareerRuntime|undefined;
@@ -22,12 +23,12 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
   }catch(e){setError(String(e));}
   return ()=>{dead=true;g?.dispose();runtime.current=null;};
  },[round]);
- const drop=()=>{
-  const g=runtime.current,car=g?.state.cars[pad];if(!g?.ready||!car)return;
-  if(!g.beginRoyaleInsertion(car)){setError('No clear landing at this drop point. Choose another.');return;}
-  void g.audio.unlock().catch(()=>{});
-  setError('');setStarted(true);
- };
+ useEffect(()=>{
+  const g=runtime.current;
+  if(!view?.ready||started||error||!g)return;
+  if(!g.beginRoyaleInsertion()){setError('The flight could not start. Restart the match to try again.');return;}
+  setStarted(true);
+ },[view?.ready,started,error,round]);
  const press=(a:'gas'|'brake'|'reverse'|'fire')=>({
   onPointerDown:(e:React.PointerEvent<HTMLButtonElement>)=>{
    if(runtime.current?.input.pointerDown(e.pointerId,a,e.clientX,e.clientY))e.currentTarget.setPointerCapture(e.pointerId);
@@ -37,7 +38,7 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
   onPointerCancel:(e:React.PointerEvent<HTMLButtonElement>)=>runtime.current?.input.pointerUp(e.pointerId),
   onLostPointerCapture:(e:React.PointerEvent<HTMLButtonElement>)=>runtime.current?.input.pointerUp(e.pointerId),
  });
- const restart=()=>{setView(null);setError('');setMessage('Loading the Tirana 27 3D map');setStarted(false);setPad(0);setRound(n=>n+1);};
+ const restart=()=>{setView(null);setError('');setMessage('Loading the Tirana 27 3D map');setStarted(false);setRound(n=>n+1);};
  const gameOver=!!(view?.royale?.playerEliminated||view?.royale?.result);
  const player=view?.state.players.local,car=player?.carId;
  const onFoot=!!(view?.royale&&player&&!car);
@@ -48,33 +49,34 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
   <div ref={root} className="tsc-world"/>
   <header className="tsc-header"><strong>TIRANA 27 <small>BATTLE ROYALE · VS AI</small></strong><button type="button" onClick={onExit}>Leave match</button></header>
   {!view?.ready&&!error&&<div className="tsc-loading" role="status">{message}…</div>}
-  {error&&<div className="tsc-error" role="alert">{error}</div>}
-  {view?.ready&&!started&&<section className="tsc-overview">
-   <h2>Pick a drop point</h2>
-   <p>Solo match against computer opponents. No matchmaking or rewards.</p>
-   <select style={{pointerEvents:'auto'}} aria-label="Drop point" value={pad} onChange={e=>setPad(Number(e.target.value))}>
-    {view.state.cars.slice(0,4).map((c,i)=><option value={i} key={c.id}>Drop point {i+1}</option>)}
-   </select><button type="button" style={{pointerEvents:'auto'}} onClick={drop}>Board plane</button>
-  </section>}
+  {error&&<div className="tsc-error" role="alert">{error} <button type="button" onClick={restart}>Retry</button></div>}
   {view?.royale&&!gameOver&&<div className="tsc-royale-status">
    <span role="status">{view.royale.remaining} remaining</span>
    <label>HP {Math.ceil(player?.health??0)} <meter min={0} max={100} value={player?.health??0}/></label>
   </div>}
-  {started&&view?.insertion&&<section className="tsc-overview">
-   <h2>Flight over Tirana</h2>
-   <p role="status">{view.insertion.canJump?'Drop point reached. Auto-drop shortly.':'Approaching your drop point…'}</p>
-   <progress aria-label="Flight progress" value={view.insertion.progress} max={1}/>
-   <button type="button" style={{pointerEvents:'auto'}} disabled={!view.insertion.canJump} onClick={()=>runtime.current?.jumpRoyaleInsertion()}>Jump</button>
+  {started&&view?.insertion&&<section className="tsc-royale-flight" aria-label="Flight over central Tirana">
+   <div><strong>Flight over Tirana</strong><small>Choose where to jump · {view.insertion.secondsLeft}s</small>
+    <progress aria-label="Flight progress" value={view.insertion.progress} max={1}/>
+   </div>
+   <button type="button" disabled={!view.insertion.canJump} onClick={()=>runtime.current?.jumpRoyaleInsertion()}>Jump</button>
   </section>}
+  {view?.royaleGlide&&!view.paused&&<aside className="tsc-royale-glide" aria-label="Parachute controls">
+   <strong>{view.royaleGlide.altitude} m</strong> · Steer left/right · Pull back to brake
+  </aside>}
   {started&&view?.paused&&!view.insertion&&!gameOver&&<div className="tsc-loading"><button type="button" onClick={()=>runtime.current?.resume()}>Resume</button></div>}
-  {gameOver&&<section className="tsc-overview" role="status"><h2>{view?.royale?.playerEliminated?'Game Over':view?.royale?.result}</h2><button type="button" style={{pointerEvents:'auto'}} onClick={restart}>New match</button></section>}
+  {gameOver&&view?.royaleReplay&&<div className="tsc-royale-replay" aria-label="Elimination replay">
+   <p role="status">REPLAY · OPPONENT VIEW</p>
+   {view.royaleReplay.impact&&<i className="tsc-royale-replay-impact" aria-hidden="true"/>}
+   <button type="button" onClick={()=>runtime.current?.stopRoyaleReplay()}>Skip replay</button>
+  </div>}
+  {gameOver&&!view?.royaleReplay&&<section className="tsc-overview" role="status"><h2>{view?.royale?.playerEliminated?'Game Over':view?.royale?.result}</h2><button type="button" style={{pointerEvents:'auto'}} onClick={restart}>New match</button></section>}
   {started&&view?.ready&&!view.paused&&!gameOver&&<>
    <div className="tsc-look" onPointerDown={e=>{
     if(runtime.current?.input.pointerDown(e.pointerId,'look',e.clientX,e.clientY))e.currentTarget.setPointerCapture(e.pointerId);
    }} onPointerMove={e=>runtime.current?.input.pointerMove(e.pointerId,e.clientX,e.clientY)}
       onPointerUp={e=>runtime.current?.input.pointerUp(e.pointerId)}
       onPointerCancel={e=>runtime.current?.input.pointerUp(e.pointerId)}/>
-   <MovementStick className="tsc-stick" label="Move or steer"
+   <MovementStick className="tsc-stick" label={view.royaleGlide?'Steer the parachute':'Move or steer'} disabled={false}
     claim={(id,x,y)=>runtime.current?.input.pointerDown(id,'move',x,y)??false}
     release={id=>runtime.current?.input.pointerUp(id)}
     move={(x,y)=>{if(runtime.current){runtime.current.input.touch.x=x;runtime.current.input.touch.y=y;}}}/>

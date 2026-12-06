@@ -1,5 +1,6 @@
 import { buildingAccessSites, CAFE_REVOLUTION_SECONDS } from '../shared/buildingAccess.mjs';
 import { cancelActions, MOTOR } from './playerCore.mjs';
+import {stepRoyaleGlide} from '../battle-royale/royaleInsertion.mjs';
 import { direction3 } from './spatialCore.mjs';
 import { groundHeight } from '../../tirana-east/terrainCore.mjs';
 
@@ -85,6 +86,12 @@ export class BuildingAccessSimulation {
   }
   if(this.binoculars&&(Math.hypot(this.sim.intent.x,this.sim.intent.y)>.05||this.sim.intent.fire||!b.grounded))this.binoculars=false;
   if(this.parachute.open){
+   if(this.parachute.royale){
+    if(stepRoyaleGlide(p,b,this.parachute,this.sim.intent,world,MOTOR.standing,dt)){
+     b.groundAt=this.sim.state.elapsed;this.sim.event('parachute-land');
+    }
+    return true;
+   }
    const intent=this.sim.intent,forward=direction3(intent.yaw,0),side={x:Math.cos(intent.yaw),z:-Math.sin(intent.yaw)};
    const forwardSpeed=6+intent.y*3,sideSpeed=intent.x*3;
    const q={x:p.x,y:b.y,z:p.z};
