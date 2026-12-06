@@ -134,7 +134,7 @@ export class CityRenderer {
   private shellMaterials: THREE.MeshStandardMaterial[] = [];
   private soloBackgroundMaterials: THREE.MeshStandardMaterial[] = [];
   private facades: CityFacades | null = null;
-  private skanderbegBuilding=new SkanderbegBuildingLayer();
+  private readonly skanderbegBuilding:SkanderbegBuildingLayer;
   private living: LivingVisuals;
   private forces = new AlbanianForcesVisuals();
   private outdoorEnvironment?:OutdoorEnvironment;
@@ -147,13 +147,16 @@ export class CityRenderer {
   private lastDriven?:{id:string;heading:number};
   private lastTarget = new THREE.Vector3(SPAWN.x, 0, SPAWN.z);
   private landmarkText: THREE.Sprite[] = [];
-  readonly referenceFacades = new ReferenceFacades();
-  readonly agedHousing = new AgedHousingLayer();
+  readonly referenceFacades:ReferenceFacades;
+  readonly agedHousing:AgedHousingLayer;
   private treePoints: Point[] = [];
   private mappedTreeCells: {group: THREE.Group; x:number; z:number}[] = [];
   readonly bikeFleet=new BikeVisuals();
   constructor(root: HTMLDivElement, protected readonly cartoonCity=false) {
     this.root = root;
+    this.skanderbegBuilding=new SkanderbegBuildingLayer(!cartoonCity,cartoonCity);
+    this.referenceFacades=new ReferenceFacades(undefined,undefined,cartoonCity);
+    this.agedHousing=new AgedHousingLayer(undefined,!cartoonCity,cartoonCity);
     this.surfaceMaterials = new EnvironmentMaterials(!cartoonCity);
     this.urbanRoads = new UrbanRoadCells(!cartoonCity,cartoonCity);
     this.renderer = createWebGLRenderer();

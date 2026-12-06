@@ -43,7 +43,7 @@ export class CityRenderer extends BaseCityRenderer {
     this.scene.add(this.imported.group);
     const {landmarks,issues}=resolveNativeLandmarks(WORLD);
     const replacement=replaceLegacyCityLandmarks(this.scene,landmarks,'tiranastreets');
-    this.nativeLandmarks=new NativeLandmarkLayer(landmarks);
+    this.nativeLandmarks=new NativeLandmarkLayer(landmarks,cartoonCity);
     this.scene.add(this.nativeLandmarks.group);
     this.scene.userData.tiranaLandmarks={issues,...replacement};
     this.airMobility=new AirMobilityVisuals(this.scene);

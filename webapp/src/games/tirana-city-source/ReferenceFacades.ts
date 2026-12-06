@@ -28,8 +28,8 @@ export class ReferenceFacades {
   private disposed=false;
   private mosque?:BlenderMosque;
   private parliament?:ParliamentEntrance;
-  constructor(world=WORLD, onlyIds?:ReadonlySet<string>) {
-    this.group.name='Tirana:photo-referenced-institution-facades';
+  constructor(world=WORLD, onlyIds?:ReadonlySet<string>,cartoon=false) {
+    this.group.name=cartoon?'Tirana:cartoon-reference-facades':'Tirana:photo-referenced-institution-facades';
     for(const b of landmarkBuildings(world)){
       // Live game uses the Blender replacement; standalone legacy explorer
       // keeps its selected-site fallback until its own asset finishes loading.
@@ -40,7 +40,7 @@ export class ReferenceFacades {
       group.name=profile.name;group.userData={osmWay:b.id,site:b.site,reference:profile.source,referenceDate:profile.date,
         geometryAccuracy:'Original interpretation on retained footprint; dimensions not surveyed'};
       if(profile.style==='namazgja'){
-        this.mosque=new BlenderMosque(group,b.p);this.group.add(group);
+        this.mosque=new BlenderMosque(group,b.p,cartoon);this.group.add(group);
         this.entries.push({group,x:b.p.reduce((s,p)=>s+p[0],0)/b.p.length,z:b.p.reduce((s,p)=>s+p[1],0)/b.p.length});continue;
       }
       const parts=new Map<number,T.BufferGeometry[]>();
@@ -274,7 +274,7 @@ export class ReferenceFacades {
       for(const [color,geometries] of parts){
         const geometry=mergeGeometries(geometries,false);geometries.forEach(g=>g.dispose());if(!geometry)continue;
         const glass=[MARKET_GLAZING,0x28434a,0x345663,0x354349,0x48605f,0x435c68,0x425864].includes(color);
-        if(!this.materials.has(color))this.materials.set(color,new T.MeshStandardMaterial({color,roughness:glass?.33:.88,metalness:glass?.22:0}));
+        if(!this.materials.has(color))this.materials.set(color,new T.MeshStandardMaterial({color:cartoon?new T.Color(color).offsetHSL(.015,.064,.065):color,roughness:cartoon?.85:glass?.33:.88,metalness:cartoon?0:glass?.22:0}));
         const material=this.materials.get(color)!;
         if(color===MARKET_GLAZING){
           // Separate material from generic facade glazing: double-sided panes

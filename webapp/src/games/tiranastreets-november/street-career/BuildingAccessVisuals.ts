@@ -7,6 +7,13 @@ import type { RoyaleRoofRoute } from './royaleRoofStairs.mjs';
 import type { StreetSimulation } from './StreetSimulation.mjs';
 import {createResidentialBuildingForSite,setResidentialDoorOpen,releaseResidentialBuilding} from './residentialAssets';
 
+const CARTOON_INTERIOR:Partial<Record<number,number>>={
+  0xb5aea0:0xe7bf91, 0xd3ccbe:0xffe3ad, 0x5e675f:0x8c6888,
+  0x30393c:0x29395f, 0x91c3cb:0x95dfec, 0x929b92:0x77a4ba,
+  0xb4b9ae:0x9cc7d5, 0x856a43:0xc07659, 0xd0aa51:0xffce63
+};
+const cartoonInteriorColour=(color:number)=>CARTOON_INTERIOR[color]??color;
+
 /** Authored public interiors. All collision treads and room cutouts use the
  * same manifest as the headless simulation; geometry never commits gameplay. */
 export class BuildingAccessVisuals {
@@ -23,6 +30,7 @@ export class BuildingAccessVisuals {
  private lastBind=-Infinity;
  private textures:T.Texture[]=[];
  private scene:T.Scene;
+ private readonly cartoon:boolean;
  private sim?:StreetSimulation;
  private disposed=false;
  private royaleRoutes?:readonly RoyaleRoofRoute[];
@@ -72,7 +80,7 @@ export class BuildingAccessVisuals {
  get assetErrors(){return [...this.residenceFailures.values()];}
  get loadedResidenceIds(){return [...this.residenceModels.keys()];}
  constructor(scene:T.Scene,sim?:StreetSimulation,readonly sites:AccessSite[]=sim?.access.sites||buildingAccessSites()){
-  this.scene=scene;this.sim=sim;this.group.name='Tirana:playable-building-access';
+  this.scene=scene;this.sim=sim;this.cartoon=scene.userData.tiranaArtStyle==='procedural-cartoon';this.group.name='Tirana:playable-building-access';
   this.residenceGroup.name='Tirana:licensed-playable-residences';scene.add(this.residenceGroup);
   this.group.userData.accuracy='Public building identities; authored game interiors and equipment';
   for(const site of sites)this.buildSite(site);
@@ -113,7 +121,7 @@ export class BuildingAccessVisuals {
   for(const [object,saved]of this.hiddenResidenceShells)object.visible=visible.has(saved.buildingId)?false:saved.visible;
  }
  private material(color:number){
-  if(!this.materials.has(color))this.materials.set(color,new T.MeshStandardMaterial({color,roughness:color===0x91c3cb?.24:.72,metalness:color===0x30393c?.55:.08}));
+  if(!this.materials.has(color))this.materials.set(color,new T.MeshStandardMaterial({color:this.cartoon?cartoonInteriorColour(color):color,roughness:this.cartoon?.82:color===0x91c3cb?.24:.72,metalness:this.cartoon?0:color===0x30393c?.55:.08}));
   return this.materials.get(color)!;
  }
  private batch(parent:T.Group){
@@ -125,7 +133,7 @@ export class BuildingAccessVisuals {
  }
  private label(text:string,parent:T.Group,x:number,y:number,z:number,width=4,small=false){
   const canvas=document.createElement('canvas');canvas.width=small?512:1024;canvas.height=small?96:192;
-  const c=canvas.getContext('2d');if(!c)return;if(small)c.scale(.5,.5);c.fillStyle='#09201fe8';c.fillRect(0,0,1024,192);c.fillStyle='#58ddae';c.fillRect(0,0,1024,9);
+  const c=canvas.getContext('2d');if(!c)return;if(small)c.scale(.5,.5);c.fillStyle=this.cartoon?'#17345af5':'#09201fe8';c.fillRect(0,0,1024,192);c.fillStyle=this.cartoon?'#ffcf64':'#58ddae';c.fillRect(0,0,1024,9);
   c.font='600 50px sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillStyle='#f4f4e8';c.fillText(text,512,100,990);
   const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;this.textures.push(texture);
   const sprite=new T.Sprite(new T.SpriteMaterial({map:texture,depthTest:true}));sprite.position.set(x,y,z);sprite.scale.set(width,width*192/1024,1);parent.add(sprite);
@@ -212,6 +220,14 @@ export class BuildingAccessVisuals {
   this.label(site.kind==='cafe'?'SKY CLUB 360° · ASHENSOR':'HYR · '+site.name,root,e.x,floor+3.65,e.z,5.5,foyer);
   box(0x856a43,site.center.x+site.half-1.15,floor+.48,site.center.z,1.6,.14,2.2);
   box(0x30393c,site.center.x+site.half-1.15,floor+.24,site.center.z,.1,.48,1.8);
+  if(this.cartoon&&site.economyId&&site.kind!=='bank'){
+   // Paint and trim only. Keep the collision-backed doorway entirely open.
+   for(const side of [-1,1]){
+    const x=e.doorX+e.ux*1.54*side,z=e.doorZ+e.uz*1.54*side;
+    box(0x91c3cb,x,floor+1.43,z,.25,2.48,.07,yaw);
+   }
+   box(0xd0aa51,e.doorX+e.nx*.5,floor+3.19,e.doorZ+e.nz*.5,3.26,.085,1.44,yaw);
+  }
   if(site.economyId){
    const bank=site.kind==='bank';
    box(bank?0x243f38:0x473c2d,site.center.x,floor+.52,site.center.z-.85,bank?3.4:1.3,1.04,.65);
@@ -301,7 +317,7 @@ export class BuildingAccessVisuals {
    root.visible=Math.hypot(site.center.x-sim.player.x,site.center.z-sim.player.z)<foyerRadius;
   this.residenceViewer.x=sim.player.x;this.residenceViewer.z=sim.player.z;
   this.updateResidenceVisibility(residenceRadius);
-  if(this.pendingResidences.size<2){
+  if(!this.cartoon&&this.pendingResidences.size<2){
    const next=this.sites.filter(site=>site.economyId&&site.kind!=='bank'&&!this.requestedResidences.has(site.buildingId))
     .map(site=>({site,distance:Math.hypot(site.entrance.x-sim.player.x,site.entrance.z-sim.player.z)}))
     .filter(entry=>entry.distance<700).sort((a,b)=>a.distance-b.distance)[0];

@@ -15,14 +15,14 @@ export class AgedHousingLayer {
   private dead=false;
   private materials:T.MeshStandardMaterial[];
   private textures=new Set<T.Texture>();
-  constructor(private buildings=AGED_HOUSING,loadTextures=true){
+  constructor(private buildings=AGED_HOUSING,loadTextures=true,private readonly cartoon=false){
     this.buildings=buildings.filter(b=>!ECONOMY_RESIDENCE_IDS.has(String(b.id)));
     this.group.name='Tirana:aged-apartment-details';
     this.group.userData={buildings:buildings.length,classification:'Date-tagged or explicitly estimated typology',assetErrors:[]};
     const plaster=new T.MeshStandardMaterial({color:0xffffff,roughness:.96,vertexColors:true});
     // Analytic chipped-plaster / exposed-brick finish layered over the existing
     // CC0 plaster map. This is an authored material, never a site photograph.
-    plaster.onBeforeCompile=shader=>{
+    if(!cartoon)plaster.onBeforeCompile=shader=>{
       shader.vertexShader='varying vec2 housingUV;\n'+shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\nhousingUV=uv;');
       shader.fragmentShader='varying vec2 housingUV;\nfloat housingHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}\nfloat housingNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(housingHash(i),housingHash(i+vec2(1,0)),f.x),mix(housingHash(i+vec2(0,1)),housingHash(i+vec2(1,1)),f.x),f.y);}\n'+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
         vec2 brickUV=housingUV*vec2(12.0,26.0);brickUV.x+=mod(floor(brickUV.y),2.0)*.5;
@@ -37,10 +37,10 @@ export class AgedHousingLayer {
         diffuseColor.rgb=mix(diffuseColor.rgb*(.76+.24*housingNoise(housingUV*8.0)),brick,exposed);
       `);
     };
-    plaster.customProgramCacheKey=()=> 'tirana-aged-plaster-v3';
+    plaster.customProgramCacheKey=()=> cartoon?'tirana-cartoon-plaster-v1':'tirana-aged-plaster-v3';
     this.materials=[plaster,new T.MeshStandardMaterial({color:0xe0dacc,roughness:.88}),new T.MeshStandardMaterial({color:0x314851,roughness:.35,metalness:.15}),new T.MeshStandardMaterial({color:0x9ba2a0,roughness:.55,metalness:.55}),new T.MeshStandardMaterial({color:0x292d2c,roughness:.83})];
     this.materials[2].userData.environmentWindow=true;
-    if(loadTextures)for(const [file,key] of [['plastered_wall_02-diff.jpg','map'],['plastered_wall_02-nor_gl.jpg','normalMap']] as const){
+    if(loadTextures&&!cartoon)for(const [file,key] of [['plastered_wall_02-diff.jpg','map'],['plastered_wall_02-nor_gl.jpg','normalMap']] as const){
       new T.TextureLoader().load('/assets/tirana-streets/materials/'+file,t=>{
         if(this.dead){t.dispose();return;}t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=2;
         if(key==='map')t.colorSpace=T.SRGBColorSpace;
@@ -56,8 +56,8 @@ export class AgedHousingLayer {
     const seed=housingSeed(b.id);
     // Photo-informed faded ochre, cream, rose and grey. Exact facade colours
     // remain estimated unless the mapped building supplies a colour tag.
-    const palette=[0xc5b69e,0xd3c7af,0xc5b5a9,0xbcb8aa,0xd8c3ad,0xd0bbb0];
-    const tint=new T.Color(b.tags?.['building:colour']||palette[seed%palette.length]);
+    const palette=this.cartoon?[0xffcf9e,0xf7d987,0xeaa8a3,0xbad6d8,0xe9ba9f,0xcdb0d2]:[0xc5b69e,0xd3c7af,0xc5b5a9,0xbcb8aa,0xd8c3ad,0xd0bbb0];
+    const tint=new T.Color((!this.cartoon&&b.tags?.['building:colour'])||palette[seed%palette.length]);
     for(const [edgeIndex,e] of facadeEdges(b.p).entries()){
       const yaw=Math.atan2(e.nx,e.nz);
       const wall=(m:number,u:number,y:number,w:number,h:number,d:number,offset:number)=>box(m,e.a[0]+e.ux*u+e.nx*offset,y,e.a[1]+e.uz*u+e.nz*offset,w,h,d,yaw);
