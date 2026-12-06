@@ -2,6 +2,8 @@ import * as T from 'three';
 import {civilianBuildingType} from './wallWindows.mjs';
 
 export const CITY_FACADE_RESPONSE = '/assets/tirana-streets/environment/civilian-facade-response-v1.webp';
+export const MAPPED_FACADE_ALBEDO = '/assets/tirana-streets/environment/osm-facade-polyhaven-albedo-v1.webp';
+export const MAPPED_FACADE_RESPONSE = '/assets/tirana-streets/environment/osm-facade-polyhaven-response-v1.webp';
 export const CITY_FACADE_ATLAS = '/assets/tirana-streets/environment/civilian-wall-atlas-v1.webp';
 // Location-constrained architectural treatment; shares the existing plaster atlas slot.
 export const CITY_FACADE_HILLSIDE_PLASTER = 7;
@@ -41,37 +43,50 @@ export function cityBuildingFacadeClass(building:{id?:string|number;tags?:Tags})
 const defaultTextureLoader = (url:string) => new T.TextureLoader().loadAsync(url);
 export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   load?: (url: string) => Promise<T.Texture>, loadTextures = true,
-  loadResponse: ((url: string) => Promise<T.Texture>) | undefined = load ? undefined : defaultTextureLoader) {
+  loadResponse: ((url: string) => Promise<T.Texture>) | undefined = load ? undefined : defaultTextureLoader,
+  loadMapped: ((url: string) => Promise<T.Texture>) | undefined = load ? undefined : defaultTextureLoader) {
   const loadPhotograph=load ?? defaultTextureLoader;
   let dead = false;
   const atlas = {value: null as T.Texture | null};
   const atlasReady = {value: 0};
   const responseAtlas = {value: null as T.Texture | null};
   const responseReady = {value: 0};
+  const mappedAlbedo = {value: null as T.Texture | null};
+  const mappedResponse = {value: null as T.Texture | null};
+  const mappedReady = {value: 0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v2';
+  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v3';
   material.onBeforeCompile = (shader, renderer) => {
     oldCompile.call(material, shader, renderer);
     shader.uniforms.cityFacadeAtlas = atlas;
     shader.uniforms.cityFacadeAtlasReady = atlasReady;
     shader.uniforms.cityFacadeResponse = responseAtlas;
     shader.uniforms.cityFacadeResponseReady = responseReady;
+    shader.uniforms.mappedFacadeAlbedo = mappedAlbedo;
+    shader.uniforms.mappedFacadeResponse = mappedResponse;
+    shader.uniforms.mappedFacadeReady = mappedReady;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float cityFacadeClass;\nattribute vec4 cityWindow;\nvarying vec3 vCityFacade;\nvarying vec3 vCityWindow;\nvarying vec2 vCityWindowSize;')
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvCityFacade = vec3(uv, cityFacadeClass);\nvCityWindow = cityWindow.xyz * vec3(24.,128.,128.) - vec3(0.,2.,0.);\nfloat baySize = floor(cityWindow.w * 65535. + .5);\nvCityWindowSize = vec2(floor(baySize / 256.), mod(baySize, 256.)) / 510.;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D cityFacadeAtlas;\nuniform float cityFacadeAtlasReady;\nuniform sampler2D cityFacadeResponse;\nuniform float cityFacadeResponseReady;\nvarying vec3 vCityFacade;\nvarying vec3 vCityWindow;\nvarying vec2 vCityWindowSize;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D cityFacadeAtlas;\nuniform float cityFacadeAtlasReady;\nuniform sampler2D cityFacadeResponse;\nuniform float cityFacadeResponseReady;\nuniform sampler2D mappedFacadeAlbedo;\nuniform sampler2D mappedFacadeResponse;\nuniform float mappedFacadeReady;\nvarying vec3 vCityFacade;\nvarying vec3 vCityWindow;\nvarying vec2 vCityWindowSize;')
       .replace('#include <map_fragment>', `
         #include <map_fragment>
         // Physical microdetail is independent of the photographic tint atlas.
-        // Exclude protected/unclassified surfaces and brick (different source).
+        // The import applies only to the explicit brick and concrete classes.
+        bool mappedBrick = vCityFacade.z > .5 && vCityFacade.z < 1.5;
+        bool mappedConcrete = vCityFacade.z > 2.5 && vCityFacade.z < 3.5;
+        bool useMappedFinish = (mappedBrick || mappedConcrete) && mappedFacadeReady > .5;
         float responseWeight = vCityFacade.z > 1.5
           ? cityFacadeResponseReady * (1.0 - smoothstep(30.0, 130.0, length(vViewPosition)))
           : 0.0;
         float concreteResponse = (vCityFacade.z > 2.5 && vCityFacade.z < 3.5) ||
           (vCityFacade.z > 4.5 && vCityFacade.z < 5.5) ? 1.0 : 0.0;
-        vec2 detailUv = vCityFacade.xy * mix(2.08, 1.55, concreteResponse);
+        if (useMappedFinish) responseWeight = 1.0 - smoothstep(30.0, 130.0, length(vViewPosition));
+        // Wall UVs are metres / 4; the source widths are brick 3m, concrete 2.7m.
+        vec2 detailUv = vCityFacade.xy * (useMappedFinish
+          ? (mappedConcrete ? 4.0/2.7 : 4.0/3.0) : mix(2.08, 1.55, concreteResponse));
         vec3 responseTexel = vec3(.5,.5,.86);
         vec2 detailMirror = mod(detailUv, 2.0);
         vec2 detailFlip = vec2(1.0) - 2.0 * step(vec2(1.0), detailMirror);
@@ -79,9 +94,13 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
         vec2 atlasDx = dFdx(detailUv)*scaleAtlas, atlasDy = dFdy(detailUv)*scaleAtlas;
         if (responseWeight > 0.0) {
           vec2 mirroredTile = 1.0 - abs(detailMirror - 1.0);
-          vec2 uvAtlas = vec2(.5 * concreteResponse, 0.0) +
+          vec2 uvAtlas = vec2(.5 * (useMappedFinish ? (mappedConcrete ? 1.0 : 0.0) : concreteResponse), 0.0) +
             (vec2(8.5) + mirroredTile * 239.0) / vec2(512.0,256.0);
-          responseTexel = textureGrad(cityFacadeResponse, uvAtlas, atlasDx, atlasDy).rgb;
+          if (useMappedFinish) {
+            responseTexel = textureGrad(mappedFacadeResponse, uvAtlas, atlasDx, atlasDy).rgb;
+            float lum = textureGrad(mappedFacadeAlbedo, uvAtlas, atlasDx, atlasDy).r;
+            diffuseColor.rgb *= mix(1.0, clamp(lum * 3.0, .55, 1.46), responseWeight * .70);
+          } else responseTexel = textureGrad(cityFacadeResponse, uvAtlas, atlasDx, atlasDy).rgb;
         }
         if (vCityFacade.z > 0.5 && cityFacadeAtlasReady > 0.5) {
           float c = vCityFacade.z;
@@ -92,7 +111,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
           vec2 atlasUv = .5 * slot + (24.0 + tile * 208.0) / 512.0;
           vec3 photo = texture2D(cityFacadeAtlas, atlasUv).rgb;
           float strength = c > 7.5 ? .54 : c > 6.5 ? .43 : c > 5.5 ? .22 : c > 3.5 ? .30 : .56;
-          diffuseColor.rgb *= mix(vec3(1.), min(photo * 2.15, vec3(1.30)), strength);
+          diffuseColor.rgb *= mix(vec3(1.), min(photo * 2.15, vec3(1.30)), strength * (useMappedFinish ? 1.0 - responseWeight : 1.0));
         }
         // Low plaster skirt: ground-floor depth cue follows the existing
         // wall projection only. Roof, silhouette, road and windows stay put.
@@ -171,13 +190,33 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
     responseReady.value = 1;
     return true;
   }, () => false) : Promise.resolve(false);
-  return { ready, readyResponse, dispose() {
+  const readyMapped = loadTextures && loadMapped
+    ? Promise.allSettled([loadMapped(MAPPED_FACADE_ALBEDO), loadMapped(MAPPED_FACADE_RESPONSE)]).then(([color,detail]) => {
+      if (dead || color.status !== 'fulfilled' || detail.status !== 'fulfilled') {
+        if (color.status === 'fulfilled') color.value.dispose();
+        if (detail.status === 'fulfilled') detail.value.dispose();
+        return false;
+      }
+      color.value.colorSpace = T.SRGBColorSpace;
+      detail.value.colorSpace = T.NoColorSpace;
+      for (const t of [color.value, detail.value]) {
+        t.minFilter = T.LinearMipmapLinearFilter; t.magFilter = T.LinearFilter; t.anisotropy = 2;
+      }
+      mappedAlbedo.value = color.value;
+      mappedResponse.value = detail.value;
+      mappedReady.value = 1;
+      return true;
+    }) : Promise.resolve(false);
+  return { ready, readyResponse, readyMapped, dispose() {
     if (dead) return;
     dead = true;
     material.onBeforeCompile = oldCompile;
     material.customProgramCacheKey = oldKey;
     material.needsUpdate = true;
     atlas.value?.dispose(); atlas.value = null; atlasReady.value = 0;
+    mappedReady.value = 0;
+    mappedAlbedo.value?.dispose(); mappedAlbedo.value = null;
+    mappedResponse.value?.dispose(); mappedResponse.value = null;
     responseAtlas.value?.dispose(); responseAtlas.value = null; responseReady.value = 0;
   }};
 }
