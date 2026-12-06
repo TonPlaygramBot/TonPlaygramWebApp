@@ -518,7 +518,7 @@ export default function SnookerRoyalLobby() {
                   <div className={`lobby-option-thumb bg-gradient-to-br ${accent}`}>
                     <div className="lobby-option-thumb-inner">
                       <OptionIcon
-                        src={getLobbyIcon('poolroyale', `mode-${id}`)}
+                        src={getLobbyIcon('snookerroyale', `mode-${id}`)}
                         alt={label}
                         fallback={icon}
                         className="lobby-option-icon"
