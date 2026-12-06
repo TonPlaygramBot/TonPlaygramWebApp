@@ -189,6 +189,22 @@ export class TabakeveQuarterLayer {
      for(const x of [-.13,.13])for(const z of [.69,.95])box(side*.57+x,.22,z,.03,.43,.03,0x44433d);
     }
    }
+   // Celular.al's street bay, independently confirmed at this address.
+   // Original device silhouettes and showroom strips are illustrative, not replicas.
+   if(bay.name==='Celular.al'&&String(bay.buildingId)==='651919189'){
+    for(const side of [-1,1]){
+     const x=side*width/3;
+     box(x,base+.31,.088,width/3-.16,.20,.028,0x343e43);
+     box(x,base+.435,.108,width/3-.20,.028,.035,0xafb0a2);
+     for(let i=0;i<4;i++){
+      const u=x+(i-1.5)*.138;
+      box(u,base+.534,.113,.071,.151,.026,0x1e272c);
+      box(u,base+.536,.130,.057,.126,.011,i%3===0?0x617688:i%3===1?0x546571:0x788e93);
+     }
+    }
+    box(0,base+.42,.125,.033,.32,.055,0x364246);
+    box(0,base+.97,.149,width-.15,.046,.052,0x343d41);
+   }
    if(vjosa){
     // Frame the photographed dark glazed storefront at its recessed datum.
     // All details stay on the existing wall/threshold; no interior is opened.
