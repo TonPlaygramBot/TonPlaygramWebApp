@@ -19,6 +19,7 @@ const SIGHT_MEMORY=1.5;
 const SIGHT_LEVEL_GAP=3.2;
 const OPENING_RADIUS=115;
 const DEFAULT_OPENING_SECONDS=12;
+const OPENING_EXPLORE_SECONDS=3.2;
 const INITIAL_ZONE_WAIT=23;
 const ZONE_SHRINK_PER_SECOND=1.55;
 const FINAL_RADIUS=12;
@@ -305,7 +306,8 @@ export class RoyaleMatch3D{
    const bot={...point,id:ally?ROYALE_DUO_ALLY_ID:'royale-player-'+(i+1),kind:ROYALE_ACTOR_KIND,
     role:ally?'duo-ally':'contestant',avatarId:avatars.length?avatars[this.bots.length%avatars.length]:undefined,
     motion:'idle',heading:0,speed:0,health:100,weapon:null,downUntil:0,turn:0,nextTag:0,goal:null,side:i%2,
-    start:point,openingUntil:opening>0?opening+(i%5)*1.2:0};
+    start:point,openingUntil:opening>0?opening+(i%5)*1.2:0,
+    rivalReadyAt:Math.min(opening,1.65+(i%5)*.30)};
    this.bots.push(bot);
    if(ally)this.ally=bot;
   }
@@ -345,13 +347,15 @@ export class RoyaleMatch3D{
    b.speed=0;b.motion='idle';b.anim='idle';
    // The city was built for exploration: some drop pockets have no nearby
    // pickups. Give stranded entrants a standard game item after a brief search.
-   if(!b.weapon&&this.time>=5+(i%5)*.65+(claimants.has(b.id)?1.25:0)){b.weapon=FALLBACK_ITEM;b.nextTag=this.time+.55;}
+   if(!b.weapon&&this.time>=3.25+(i%5)*.48+(claimants.has(b.id)?1.25:0)){b.weapon=FALLBACK_ITEM;b.nextTag=this.time+.55;}
    // The 3D round starts at touchdown: hold off the immediate chase. Each
    // entrant explores its own spawn area, with a staggered end to this phase.
    const opening=this.time<b.openingUntil;
    let goal=chooseRoyaleGoal(b,profile,arena,pickups,[],i,owners);
-   if(!opening&&goal.type==='roam'&&b.weapon){
-    const seen=awareness(b,profile,arena,isAlly?rivals:actors,p,sim.body,floor,()=>cars??=sim.cars(),this.time,i,playerPursuits.has(b.id));
+   if(this.time>=b.rivalReadyAt&&goal.type==='roam'&&b.weapon){
+    // Let the city come alive before Turi's touchdown protection expires.
+    const nearby=isAlly?rivals:opening?bots:actors;
+    const seen=awareness(b,profile,arena,nearby,p,sim.body,floor,()=>cars??=sim.cars(),this.time,i,playerPursuits.has(b.id));
     if(seen){
      const actor=seen.actor,actorY=actor===p?sim.body.y:actor.y;
      // Use a fresh contact only within the existing arcade scoring range.
@@ -367,7 +371,7 @@ export class RoyaleMatch3D{
     const follow=buddyGoal(b,p,arena,floor);
     if(follow){goal=follow;if(called)b.retreat=null;}
    }
-   if(opening&&goal.type==='roam'){
+   if(opening&&this.time<OPENING_EXPLORE_SECONDS&&goal.type==='roam'){
     const angle=i*2.399963+b.turn*.94;
     goal={type:'roam',point:{x:b.start.x+Math.cos(angle)*6,z:b.start.z+Math.sin(angle)*6}};
    }
@@ -427,7 +431,7 @@ export class RoyaleMatch3D{
     if(b.goalKey!==goalKey){b.goalKey=goalKey;b.blocked=0;b.detour=0;b.escapeUntil=0;}
     const x0=b.x,z0=b.z;
     const running=type==='zone'||type==='retreat'||((type==='contest'||type==='search')&&d>5&&profile.id!=='survivor')||(type==='roam'&&!opening&&profile.id==='sprinter');
-    const stride=Math.min(Math.max(.075,d),profile.pace*elapsed*(running?1.16:type==='roam'?opening?.64:.82:1));
+    const stride=Math.min(Math.max(.075,d),profile.pace*elapsed*(running?1.16:type==='roam'?opening&&this.time<OPENING_EXPLORE_SECONDS?.64:.82:1));
     const q=moveToward(floor,b,point,stride,this.time);
     const moved=called&&type==='buddy'&&gap(q,center)>radius-2?0:gap(q,b);
     const progressed=d-gap(q,point)>stride*.12||this.time<(b.escapeUntil??0)&&moved>stride*.18;

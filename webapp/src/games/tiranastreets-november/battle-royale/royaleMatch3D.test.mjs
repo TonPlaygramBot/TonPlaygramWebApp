@@ -538,3 +538,18 @@ test('ground entrants ignore a visible rooftop player on a different floor',()=>
  assert.equal(bot.goal.type,'roam');
  assert.equal(sim.player.health,100);
 });
+
+test('rivals can contest within the opening five seconds but Turi retains touchdown protection',()=>{
+ const sim={world:world(),state:{npcs:[],pickups:[]},player:{...anchor,id:'local',health:100},
+  body:{grounded:true,y:.08},cars:()=>[]};
+ const match=new RoyaleMatch3D(sim,anchor,{seatCount:3,zoneSeed:17}),[a,b]=match.bots;
+ Object.assign(a,{x:-3,z:0,heading:Math.PI/2,start:{x:-3,z:0}});
+ Object.assign(b,{x:3,z:0,heading:-Math.PI/2,start:{x:3,z:0}});
+ // Isolate opening pacing from long-distance navigation.
+ sim.world.move=()=>false;
+ while(a.health===100&&b.health===100&&match.time<5)match.step(.05);
+ assert.ok(match.time<5,'at least one meaningful rival action happens in the opening five seconds');
+ assert.ok(a.health<100||b.health<100);
+ assert.equal(sim.player.health,100);
+ assert.equal(match.bots.every(bot=>bot.goal.point.id!=='local'),true);
+});
