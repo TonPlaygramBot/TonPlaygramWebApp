@@ -123,8 +123,8 @@ test('visible opponents telegraph before scoring again after a broken line of si
 });
 
 test('wounded virtual contestant moves to an occluded clear position and holds briefly',()=>{
- let samples=0;
- const sim={world:{...world(),clear(from,to){samples++;return Math.abs(from.x)<1.5&&to.z===0;}},
+ let samples=0,open=false;
+ const sim={world:{...world(),clear(from,to){samples++;return open||(Math.abs(from.x)<1.5&&to.z===0);}},
   state:{npcs:[],pickups:[]},player:{...anchor,id:'local',health:100},body:{grounded:true,y:.08},cars:()=>[]};
  const match=new RoyaleMatch3D(sim,anchor,{seatCount:2}),bot=match.bots[0];
  Object.assign(bot,{x:0,z:-4,heading:0,weapon:'arcade-item'});
@@ -138,7 +138,12 @@ test('wounded virtual contestant moves to an occluded clear position and holds b
  for(let i=0;i<17;i++)match.step(.05);
  assert.equal(bot.goal.type,'retreat');
  assert.ok(Math.abs(bot.x)>1.5);
+ assert.equal(bot.anim,'cover');
+ assert.equal(bot.speed,0);
  assert.equal(sim.player.health,100);
+ open=true;
+ for(let i=0;i<3;i++)match.step(.05);
+ assert.equal(bot.anim,'idle','do not present cover when the game sightline reopens');
 });
 
 test('only a decisive accepted opponent score emits replay attribution; callback is before health change',()=>{

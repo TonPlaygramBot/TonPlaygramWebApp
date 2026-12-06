@@ -31,7 +31,7 @@ function retreatPoint(floor,bot,opponent,opponentHeight,arena,cars){
   const q={x:bot.x,z:bot.z,y:bot.y};
   floor.move(q,dx,dz,1.78,.28);
   if(gap(q,bot)<1.7||gap(q,arena.center)>arena.radius-3||!floor.clearance(q,1.78,.36))continue;
-  if(!floor.clear(raised(q),raised(opponent,opponentHeight),cars))return q;
+  if(!floor.clear(raised(q),raised(opponent,opponentHeight),cars))return {...q,coverTargetId:opponent.id};
   if(!repath||gap(opponent,q)>gap(opponent,repath))repath=q;
  }
  return repath;
@@ -157,6 +157,10 @@ export class RoyaleMatch3D{
    }else if(d<(type==='retreat'?.55:1.9)&&type!=='contest'&&type!=='pickup'){
     // Hold the reached game position until the retreat window ends.
     if(type!=='retreat')b.turn=(b.turn+1)%16;
+    else {
+     const opponent=point.coverTargetId?actors.find(actor=>actor.id===point.coverTargetId):null;
+     if(opponent?.health>0&&!floor.clear(raised(b),raised(opponent,opponent===p?sim.body.y:opponent.y),cars??=sim.cars()))b.anim='cover';
+    }
    }else{
     const goalKey=type==='contest'||type==='pickup'?type+':'+point.id:type;
     if(b.goalKey!==goalKey){b.goalKey=goalKey;b.blocked=0;b.detour=0;}
