@@ -166,7 +166,7 @@ export class StreetWorld {
     }
     return true;
   }
-  move(p, dx, dz, height, step = 0.28) {
+  move(p, dx, dz, height, step = 0.28, airborne = false) {
     // Axis slides, with a swept capsule approximated by substeps <= half its radius.
     const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.14));
     let hit = false;
@@ -206,7 +206,7 @@ export class StreetWorld {
       const q = { x: p.x, z: p.z };
       const bridge=tabakeveBridgeHeight(p.x,p.z),onBridge=bridge!==undefined&&p.y>=bridge-.16;
       if (
-        !onBridge && collide(q, 0.34) &&
+        !airborne && !onBridge && collide(q, 0.34) &&
         !this.nearby(p.x, p.z).some((b) => solidAt(b, p.x, p.z))
       ) {
         p.x = q.x;
