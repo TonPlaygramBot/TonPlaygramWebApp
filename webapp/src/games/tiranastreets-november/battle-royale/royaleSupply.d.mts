@@ -3,9 +3,16 @@ type Player={x:number;z:number;health:number;armor?:number;carId?:string|null;ai
 type Body={y:number;grounded:boolean};
 type World={surface:(x:number,z:number,y?:number)=>number;clearance:(p:Point,height:number,radius:number)=>boolean;move:(p:Point,dx:number,dz:number,height:number,step?:number)=>boolean;clear:(a:Point,b:Point,cars:[])=>boolean};
 type Road={a:readonly number[];b:readonly number[];w:number;tunnel?:boolean;walk?:boolean;bridge?:boolean;layer?:number};
-export type RoyaleSupplyView=Point&{status:'incoming'|'ready';seconds:number;elevation:number;canClaim:boolean};
+export type RoyaleSupplyView=Point&{kind:'standard'|'bonus';status:'incoming'|'ready';seconds:number;elevation:number;canClaim:boolean};
 export class RoyaleSupply {
+ constructor(kind?:'standard'|'bonus');
  step(time:number,zone:{x:number;z:number;radius:number},roads:readonly Road[],world:World,terrain:(x:number,z:number)=>number,player:Player):void;
  claim(player:Player,body:Body):boolean;
  view(time:number,player:Player,body:Body):RoyaleSupplyView|undefined;
+}
+
+export class RoyaleSupplySequence {
+ step(...args:Parameters<RoyaleSupply['step']>):void;
+ claim(...args:Parameters<RoyaleSupply['claim']>):boolean;
+ view(...args:Parameters<RoyaleSupply['view']>):ReturnType<RoyaleSupply['view']>;
 }

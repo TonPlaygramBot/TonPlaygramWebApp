@@ -16,6 +16,7 @@ export function RoyaleMiniMap({zone,player,roads,supply,ally}:Props){
  const paths=useMemo(()=>buildRoyaleMiniMapRoads(roads,{x,z}),[roads,x,z]);
  const marker=projectRoyaleMiniMap(player,zone);
  const cache=supply?projectRoyaleMiniMap({...supply,heading:0},zone):undefined;
+ const cacheTint=supply?.kind==='bonus'?'#82f0d6':'#ffc251';
  const teammate=ally&&ally.health>0?projectRoyaleMiniMap({...ally,heading:0},zone):undefined;
  return <aside className={'tsc-royale-minimap'+(marker.outside?' is-outside':'')}
   aria-label={marker.outside?'Mini-map · outside safe zone':'Mini-map · inside safe zone'}>
@@ -25,7 +26,7 @@ export function RoyaleMiniMap({zone,player,roads,supply,ally}:Props){
    <path d={paths.major} stroke="#8ca8a6" strokeWidth="1.3" fill="none"/>
    <circle cx={marker.ringX} cy={marker.ringY} r={marker.radius} fill="#94ddaf14" stroke="#b3f4cd" strokeWidth="1.5"/>
    <path transform={`translate(${marker.ringX-60} ${marker.ringY-60})`} d="M57 60h6m-3-3v6" stroke="#b3f4cd" opacity=".8"/>
-   {cache&&<path transform={`translate(${cache.x} ${cache.y})`} d="M0-5 5 0 0 5-5 0Z" fill={supply?.status==='ready'?'#ffc251':'#27383d'} stroke="#ffc251" strokeWidth="1.4"/>}
+   {cache&&<path transform={`translate(${cache.x} ${cache.y})`} d="M0-5 5 0 0 5-5 0Z" fill={supply?.status==='ready'?cacheTint:'#27383d'} stroke={cacheTint} strokeWidth="1.4"/>}
    {teammate&&<circle cx={teammate.x} cy={teammate.y} r="3.5" fill="#91e7ff" stroke="#153d55" strokeWidth="1"/>}
    <g transform={`translate(${marker.x} ${marker.y}) rotate(${marker.heading})`}>
     <path d="M0-5 4 4 0 2-4 4Z" fill={marker.offMap?'#ffbc72':'#fff'} stroke="#0d2026" strokeWidth="1"/>

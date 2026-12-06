@@ -1,5 +1,8 @@
 // Local arcade reward only. The handoff neither changes saves nor credits currency.
-const DROP_AT=60, ARRIVAL=3.2, LIFETIME=16;
+const KINDS=Object.freeze({
+ standard:Object.freeze({name:'standard',at:60,arrival:3.2,lifetime:16,health:30,armor:24}),
+ bonus:Object.freeze({name:'bonus',at:42,arrival:2.6,lifetime:10,health:20,armor:18})
+});
 const finite=Number.isFinite;
 const groundPos=(world,terrain,x,z)=>{
  const base=terrain(x,z);
@@ -13,15 +16,16 @@ const groundPos=(world,terrain,x,z)=>{
 };
 export class RoyaleSupply {
  site=null; tried=false; status='idle';
+ constructor(kind='standard'){this.kind=kind==='bonus'?KINDS.bonus:KINDS.standard;}
  step(time,zone,roads,world,terrain,player){
   if(this.site&&this.status!=='claimed'&&this.status!=='expired'){
-   if(time>=this.site.at+ARRIVAL+LIFETIME||Math.hypot(this.site.x-zone.x,this.site.z-zone.z)>zone.radius-2)this.status='expired';
-   else this.status=time>=this.site.at+ARRIVAL?'ready':'incoming';
+   if(time>=this.site.at+this.kind.arrival+this.kind.lifetime||Math.hypot(this.site.x-zone.x,this.site.z-zone.z)>zone.radius-2)this.status='expired';
+   else this.status=time>=this.site.at+this.kind.arrival?'ready':'incoming';
   }
-  if(this.tried||time<DROP_AT||zone.radius<18)return;
+  if(this.tried||time<this.kind.at||zone.radius<18)return;
   // Evaluate the city roads once at expiry-free activation, not in the frame loop.
   this.tried=true;
-  const preferred=zone.radius*.33,candidates=[];
+  const preferred=zone.radius*(this.kind.name==='bonus'?.49:.33),candidates=[];
   for(const {a,b,w,tunnel,walk,bridge,layer} of roads){
    if(w<4||tunnel||bridge||walk||layer>0)continue;
    if(Math.min(a[0],b[0])-zone.x>zone.radius||zone.x-Math.max(a[0],b[0])>zone.radius||
@@ -68,14 +72,23 @@ export class RoyaleSupply {
  claim(player,body){
   if(!this.canClaim(player,body))return false;
   if(player.health>=100&&(player.armor||0)>=100)return false;
-  player.health=Math.min(100,player.health+30);
-  player.armor=Math.min(100,Math.max(0,player.armor||0)+24);
+  player.health=Math.min(100,player.health+this.kind.health);
+  player.armor=Math.min(100,Math.max(0,player.armor||0)+this.kind.armor);
   this.status='claimed';return true;
  }
  view(time,player,body){
   if(!this.site||this.status==='expired'||this.status==='claimed')return undefined;
-  return {...this.site,status:this.status,seconds:this.status==='incoming'?Math.max(0,Math.ceil(this.site.at+ARRIVAL-time)):Math.max(0,Math.ceil(this.site.at+ARRIVAL+LIFETIME-time)),
-   elevation:this.status==='incoming'?Math.max(0,13*(1-(time-this.site.at)/ARRIVAL)):0,
+  return {...this.site,kind:this.kind.name,status:this.status,seconds:this.status==='incoming'?Math.max(0,Math.ceil(this.site.at+this.kind.arrival-time)):Math.max(0,Math.ceil(this.site.at+this.kind.arrival+this.kind.lifetime-time)),
+   elevation:this.status==='incoming'?Math.max(0,13*(1-(time-this.site.at)/this.kind.arrival)):0,
    canClaim:this.canClaim(player,body)&&(player.health<100||(player.armor||0)<100)};
  }
+}
+
+/** Distinct time windows; neither cache can be claimed or respawn after closing. */
+export class RoyaleSupplySequence {
+ #regular=new RoyaleSupply();
+ #bonus=new RoyaleSupply('bonus');
+ step(...args){this.#regular.step(...args);this.#bonus.step(...args);}
+ claim(player,body){return this.#bonus.claim(player,body)||this.#regular.claim(player,body);}
+ view(time,player,body){return this.#regular.view(time,player,body)??this.#bonus.view(time,player,body);}
 }

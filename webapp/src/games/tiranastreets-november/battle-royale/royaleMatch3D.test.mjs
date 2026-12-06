@@ -438,3 +438,55 @@ test('with no rivals left both living teammates win, but a living ally cannot wi
  assert.equal(restart.snapshot().ally,null);
  assert.ok(second.sim.state.npcs.every(n=>n.role==='contestant'));
 });
+
+test('Come here briefly prefers buddy movement over contest without a teleport; cooldown is simulation time',()=>{
+ const {sim,match}=duoFixture(3),[ally,rival]=match.bots;
+ Object.assign(ally,{x:10,z:0,heading:0,weapon:'virtual-token'});
+ Object.assign(rival,{x:10,z:4,health:100,nextTag:99});
+ assert.deepEqual(match.snapshot().allyCue,{canCall:true,active:false,cooldown:0});
+ assert.equal(match.cueAlly(),true);
+ assert.equal(match.cueAlly(),false);
+ assert.deepEqual(match.snapshot().allyCue,{canCall:false,active:true,cooldown:7});
+ for(let i=0;i<3;i++)match.step(.05);
+ assert.equal(ally.goal.type,'buddy');
+ assert.ok(ally.x<10&&ally.x>9);
+ assert.equal(sim.player.health,100);
+ while(match.time<3.3)match.step(.05);
+ assert.equal(match.snapshot().allyCue.active,false);
+ assert.equal(match.snapshot().allyCue.canCall,false);
+ while(match.time<7.1)match.step(.05);
+ assert.equal(match.snapshot().allyCue.canCall,true);
+});
+
+test('Come here never overrides ring return, cannot draw the ally outside and is disabled in Solo or after elimination',()=>{
+ const {sim,match}=duoFixture(3),[ally,rival]=match.bots;
+ Object.assign(rival,{x:-30,z:30,nextTag:99});
+ assert.equal(match.cueAlly(),true);
+ Object.assign(ally,{x:117,z:0});
+ for(let i=0;i<3;i++)match.step(.05);
+ assert.equal(ally.goal.type,'zone');
+ sim.player.x=112;
+ for(let i=0;i<3;i++)match.step(.05);
+ assert.equal(match.snapshot().allyCue.active,false);
+ assert.equal(match.cueAlly(),false);
+ sim.player.x=0;
+ assert.equal(match.snapshot().allyCue.active,false,'returning inside does not resume a cancelled cue');
+ sim.player.health=0;
+ assert.equal(match.cueAlly(),false);
+ const solo=new RoyaleMatch3D(sim,anchor);
+ assert.equal(solo.cueAlly(),false);
+ assert.equal(solo.snapshot().allyCue,null);
+});
+
+test('blocked Come here makes no fake motion and a dead ally cannot be called',()=>{
+ const {sim,match}=duoFixture(3),[ally,rival]=match.bots;
+ sim.world.move=()=>true;
+ Object.assign(ally,{x:10,z:0});
+ Object.assign(rival,{x:-30,z:30,nextTag:99});
+ assert.equal(match.cueAlly(),true);
+ for(let i=0;i<30;i++)match.step(.05);
+ assert.deepEqual([ally.x,ally.z,ally.speed],[10,0,0]);
+ ally.health=0;
+ assert.equal(match.cueAlly(),false);
+ assert.equal(match.snapshot().allyCue.active,false);
+});

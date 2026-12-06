@@ -7,6 +7,7 @@ export class RoyaleMatch3D{
  constructor(sim:StreetSimulation,anchor:{x:number;z:number},options?:{seatCount?:number;avatars?:readonly string[];openingSeconds?:number;zoneSeed?:number;mode?:'solo'|'duo'});
  onPlayerEliminatedBy?:(bot:NPC)=>void;
  step(dt:number):void;
+ cueAlly():boolean;
  zone():{x:number;z:number;radius:number;anchorX:number;anchorZ:number};
- snapshot():{mode:'solo'|'duo';ally:{id:string;health:number;x:number;z:number}|null;opponentsRemaining:number;remaining:number;result:string|null;winnerId:string|null;playerEliminated:boolean;elapsed:number};
+ snapshot():{mode:'solo'|'duo';ally:{id:string;health:number;x:number;z:number}|null;allyCue:{canCall:boolean;active:boolean;cooldown:number}|null;opponentsRemaining:number;remaining:number;result:string|null;winnerId:string|null;playerEliminated:boolean;elapsed:number};
 }

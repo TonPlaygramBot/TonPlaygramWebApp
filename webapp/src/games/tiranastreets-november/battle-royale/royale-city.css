@@ -122,3 +122,11 @@
 .tsc-royale-team-select label {display:flex;align-items:center;justify-content:flex-start;gap:5px;min-height:40px;font-size:12px;margin:0;}
 .tsc-royale-team-select small {grid-column:1/-1;}
 .tsc-royale-ally {color:#a4f1bf;font-variant-numeric:tabular-nums;}
+
+.tsc-royale .tsc-royale-buddy-cue {
+ position:absolute;z-index:6;top:calc(98px + env(safe-area-inset-top,0px));left:12px;
+ border:1px solid #8ae8e0;border-radius:9px;background:#142c35eb;color:#ddfff7;
+ padding:0 9px;min-height:42px;font:inherit;font-size:11px;font-weight:800;pointer-events:auto;touch-action:manipulation;
+}
+.tsc-royale-buddy-cue:disabled {opacity:.58}
+.tsc-royale-supply.is-bonus :is(span,button) {border-color:#73dcb0;color:#c9ffe8}

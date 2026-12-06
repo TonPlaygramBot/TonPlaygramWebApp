@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {RoyaleSupply} from '../webapp/src/games/tiranastreets-november/battle-royale/royaleSupply.mjs';
+import {RoyaleSupply,RoyaleSupplySequence} from '../webapp/src/games/tiranastreets-november/battle-royale/royaleSupply.mjs';
 import {projectRoyaleMiniMap} from '../webapp/src/games/tiranastreets-november/battle-royale/royaleMiniMap.mjs';
 
 const zone={x:0,z:0,radius:47},terrain=()=>0;
@@ -41,4 +41,21 @@ test('moving zone does not move the north-up map origin or player marker',()=>{
  const z={...zone,anchorX:0,anchorZ:0},p={x:0,z:0,heading:0};
  const a=projectRoyaleMiniMap(p,z),b=projectRoyaleMiniMap(p,{...z,x:12,z:-6});
  assert.deepEqual([a.x,a.y],[b.x,b.y]);assert.notEqual(a.ringX,b.ringX);assert.notEqual(a.ringY,b.ringY);
+});
+
+test('independent bonus window expires and does not consume the standard one-minute supply',()=>{
+ const supply=new RoyaleSupplySequence(),p={x:0,z:0,health:40,armor:0},body={y:.08,grounded:true};
+ supply.step(41.99,zone,roads,world,terrain,p);
+ assert.equal(supply.view(41.99,p,body),undefined);
+ supply.step(42,zone,roads,world,terrain,p);
+ const bonus=supply.view(42,p,body);
+ assert.equal(bonus.kind,'bonus');assert.equal(bonus.status,'incoming');
+ supply.step(45,zone,roads,world,terrain,p);
+ Object.assign(p,{x:bonus.x,z:bonus.z});assert.equal(supply.claim(p,body),true);
+ assert.deepEqual([p.health,p.armor],[60,18]);
+ assert.equal(supply.claim(p,body),false);
+ supply.step(55,zone,roads,world,terrain,p);
+ assert.equal(supply.view(55,p,body),undefined);
+ supply.step(60,zone,roads,world,terrain,p);
+ assert.equal(supply.view(60,p,body).kind,'standard');
 });

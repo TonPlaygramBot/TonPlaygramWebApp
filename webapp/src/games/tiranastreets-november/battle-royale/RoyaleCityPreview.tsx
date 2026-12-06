@@ -146,9 +146,13 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
   </div>}
   {started&&view?.royale&&view.royaleZone&&player&&!gameOver&&!view.paused&&!view.royaleReplay&&
    <RoyaleMiniMap zone={view.royaleZone} player={player} roads={WORLD.roads} supply={view.royaleSupply} ally={view.royale.ally}/>}
-  {started&&view?.royaleSupply&&!gameOver&&!view.paused&&!view.royaleReplay&&<div className="tsc-royale-supply">
-   {view.royaleSupply.canClaim?<button type="button" onClick={()=>runtime.current?.action('royale-supply')}>OPEN SUPPLY · HP + SHIELD</button>:
-    <span role="status">{view.royaleSupply.status==='incoming'?'SUPPLY INCOMING':'SUPPLY AVAILABLE'} · {view.royaleSupply.seconds}s</span>}
+  {started&&view?.royale?.allyCue&&!gameOver&&!view.paused&&!view.royaleReplay&&<button type="button" className="tsc-royale-buddy-cue"
+    disabled={!view.royale.allyCue.canCall} onClick={()=>runtime.current?.action('royale-cue-ally')}>
+    {view.royale.allyCue.active?'ALLY FOLLOWING':view.royale.allyCue.cooldown>0?`COME HERE · ${Math.ceil(view.royale.allyCue.cooldown)}s`:'COME HERE'}
+  </button>}
+  {started&&view?.royaleSupply&&!gameOver&&!view.paused&&!view.royaleReplay&&<div className={`tsc-royale-supply ${view.royaleSupply.kind==='bonus'?'is-bonus':''}`}>
+   {view.royaleSupply.canClaim?<button type="button" onClick={()=>runtime.current?.action('royale-supply')}>{view.royaleSupply.kind==='bonus'?'OPEN BONUS CACHE':'OPEN SUPPLY · HP + SHIELD'}</button>:
+    <span role="status">{view.royaleSupply.kind==='bonus'?(view.royaleSupply.status==='incoming'?'BONUS INCOMING':'BONUS AVAILABLE'):(view.royaleSupply.status==='incoming'?'SUPPLY INCOMING':'SUPPLY AVAILABLE')} · {view.royaleSupply.seconds}s</span>}
   </div>}
   {started&&view?.insertion&&<section className="tsc-royale-flight" aria-label="Flight over central Tirana">
    <div><strong>Flight over Tirana</strong><small>Choose where to jump · {view.insertion.secondsLeft}s</small>

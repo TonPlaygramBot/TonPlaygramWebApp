@@ -141,6 +141,8 @@ function moveToward(floor,bot,point,stride,now){
 }
 export const ROYALE_ACTOR_KIND='royale-opponent';
 export const ROYALE_DUO_ALLY_ID='royale-duo-ally';
+const DUO_CUE_DURATION=3.2;
+const DUO_CUE_COOLDOWN=7;
 const DUO_PROFILE=Object.freeze({id:'buddy',pace:3.85,scan:29,engage:17,delay:1.65,zoneLead:2.4,patrol:.3});
 function duoNearbyPoint(world,anchor){
  for(const radius of [7,11,15])for(let sector=0;sector<8;sector++){
@@ -230,7 +232,7 @@ export class RoyaleMatch3D{
  constructor(sim,anchor,{seatCount=30,avatars=[],openingSeconds=DEFAULT_OPENING_SECONDS,zoneSeed,mode='solo'}={}){
   this.sim=sim;this.mode=mode==='duo'?'duo':'solo';this.ally=null;this.center={x:anchor.x,z:anchor.z};this.avatars=avatars;
   this.finale=planFinale(sim.world,this.center,Number.isFinite(zoneSeed)?zoneSeed:Math.floor(Math.random()*0x100000000));
-  this.time=0;this.acc=0;this.result=null;this.winnerId=null;this.bots=[];this.playerTagTimes=[];
+  this.time=0;this.acc=0;this.result=null;this.winnerId=null;this.bots=[];this.playerTagTimes=[];this.allyCueUntil=0;this.allyCueReadyAt=0;
   const opening=Number.isFinite(openingSeconds)?Math.min(12,Math.max(0,openingSeconds)):DEFAULT_OPENING_SECONDS;
   const n=Math.min(29,Math.max(0,(Number.isFinite(seatCount)?Math.trunc(seatCount):30)-1));
   // At most 30 entrants in either mode. Reserve one existing seat for the
@@ -263,6 +265,7 @@ export class RoyaleMatch3D{
   if(this.acc<.12)return;
   const elapsed=this.acc;this.acc=0;this.time+=elapsed;
   const {x,z,radius}=this.zone(),center={x,z},arena={center,radius,shrinkSpeed:this.time>=INITIAL_ZONE_WAIT&&radius>this.finale.radius?ZONE_SHRINK_PER_SECOND:0};
+  if(gap(p,center)>radius-6)this.allyCueUntil=0;
   // Only the existing isolated preview's entities participate.
   const actors=[...bots,p],rivals=this.ally?bots.filter(b=>b!==this.ally):bots;const floor=sim.world;
   for(const b of bots){
@@ -286,7 +289,11 @@ export class RoyaleMatch3D{
    // entrant explores its own spawn area, with a staggered end to this phase.
    const opening=this.time<b.openingUntil;
    let goal=chooseRoyaleGoal(b,profile,arena,pickups,opening?[]:isAlly?rivals:actors,i,owners);
-   if(isAlly&&goal.type==='roam'&&p.health>0)goal=buddyGoal(b,p,arena,floor)??goal;
+   const called=isAlly&&p.health>0&&this.time<this.allyCueUntil&&goal.type!=='zone';
+   if(isAlly&&p.health>0&&(goal.type==='roam'||called)){
+    const follow=buddyGoal(b,p,arena,floor);
+    if(follow){goal=follow;if(called)b.retreat=null;}
+   }
    if(opening&&goal.type==='roam'){
     const angle=i*2.399963+b.turn*.94;
     goal={type:'roam',point:{x:b.start.x+Math.cos(angle)*6,z:b.start.z+Math.sin(angle)*6}};
@@ -348,7 +355,8 @@ export class RoyaleMatch3D{
     const x0=b.x,z0=b.z;
     const running=type==='zone'||type==='retreat'||(type==='contest'&&d>5)||(type==='roam'&&!opening&&profile.id==='sprinter');
     const stride=Math.min(Math.max(.075,d),profile.pace*elapsed*(running?1.16:type==='roam'?opening?.64:.82:1));
-    const q=moveToward(floor,b,point,stride,this.time),moved=gap(q,b);
+    const q=moveToward(floor,b,point,stride,this.time);
+    const moved=called&&type==='buddy'&&gap(q,center)>radius-2?0:gap(q,b);
     const progressed=d-gap(q,point)>stride*.12;
     b.blocked=progressed?0:(b.blocked??0)+1;
     if(moved>.015){
@@ -393,11 +401,23 @@ export class RoyaleMatch3D{
    this.result=!winner?'Draw':winner===p?'You win':`AI player ${winner.id.split('-').at(-1)} wins`;
   }else if(this.time>=135){this.result='Time limit · draw';}
  }
+ cueAlly(){
+  if(!this.allyCueState()?.canCall)return false;
+  this.allyCueUntil=this.time+DUO_CUE_DURATION;
+  this.allyCueReadyAt=this.time+DUO_CUE_COOLDOWN;
+  return true;
+ }
+ allyCueState(){
+  if(!this.ally)return null;
+  const p=this.sim.player,ring=this.zone(),cooldown=Math.max(0,this.allyCueReadyAt-this.time);
+  const available=!this.result&&this.ally.health>0&&p.health>0&&gap(p,ring)<=ring.radius-6;
+  return {canCall:available&&cooldown===0,active:available&&this.time<this.allyCueUntil,cooldown};
+ }
  zone(){return zoneProgress(this.center,this.finale,this.time);}
  snapshot(){
   const p=this.sim.player,ally=this.ally,opponentsRemaining=this.bots.filter(b=>b!==ally&&b.health>0).length;
   return {mode:this.mode,remaining:opponentsRemaining+Number(p.health>0)+Number(!!ally&&ally.health>0),
-   opponentsRemaining,ally:ally?{id:ally.id,health:ally.health,x:ally.x,z:ally.z}:null,
+   opponentsRemaining,ally:ally?{id:ally.id,health:ally.health,x:ally.x,z:ally.z}:null,allyCue:this.allyCueState(),
    result:this.result,winnerId:this.winnerId,playerEliminated:p.health<=0,elapsed:this.time};
  }
 }

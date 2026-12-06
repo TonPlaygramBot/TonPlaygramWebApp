@@ -1,6 +1,6 @@
 import {applyRoyaleStarter,RoyaleGrenades} from '../battle-royale/royaleStarter.mjs';
 import {newRoyaleWeeklyRun,settleRoyaleWeekly} from '../battle-royale/royaleWeekly.mjs';
-import {RoyaleSupply,type RoyaleSupplyView} from '../battle-royale/royaleSupply.mjs';
+import {RoyaleSupplySequence,type RoyaleSupplyView} from '../battle-royale/royaleSupply.mjs';
 import {RoyaleReplay} from '../battle-royale/royaleReplay.mjs';
 import {RoyaleMatch3D} from '../battle-royale/royaleMatch3D.mjs';
 import {createRoyaleInsertion,sampleRoyaleInsertion,advanceRoyaleInsertion,releaseRoyaleInsertion,selectRoyaleDropTarget,type RoyaleInsertion,type RoyaleInsertionSample} from '../battle-royale/royaleInsertion.mjs';
@@ -87,7 +87,7 @@ export type StreetView = {
 export class StreetCareerRuntime {
   private royaleQueueMode:'solo'|'duo'='solo';
   private weeklyRoyaleRun?:ReturnType<typeof newRoyaleWeeklyRun>;
-  private readonly royaleSupply=new RoyaleSupply();
+  private readonly royaleSupply=new RoyaleSupplySequence();
   private readonly royaleReplay=new RoyaleReplay();
   private readonly royaleGrenades = new RoyaleGrenades();
   private royaleMatch?:RoyaleMatch3D;
@@ -523,6 +523,11 @@ export class StreetCareerRuntime {
   action(action: string, targetId?: string | null) {
     if (this.storyPreview && /^(buy:|equip:)/.test(action)) return false;
     if (this.disposed || !this.ready) return false;
+    if(action==='royale-cue-ally'){
+      if(!this.royaleMatch||this.paused||this.renderer.royaleReplay)return false;
+      if(!this.royaleMatch.cueAlly())return false;
+      this.emit();return true;
+    }
     if(action==='royale-supply'){
       if(!this.royaleMatch||this.royaleMatch.snapshot().result||this.paused)return false;
       if(!this.royaleSupply.claim(this.simulation.player,this.simulation.body))return false;
