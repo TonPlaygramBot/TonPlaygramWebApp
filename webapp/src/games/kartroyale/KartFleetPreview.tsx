@@ -6,7 +6,8 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { prepareVehicleAsset } from './vehicleAssetAdapter';
 import { applyRacingKartFinish } from './kartSurfaceFinish.mjs';
-import { vehicleAssetUrl, KART_ASSETS } from './vehicleAssetConfig.mjs';
+import { KART_ASSETS } from './vehicleAssetConfig.mjs';
+import { loadRacingKartScene } from './loadRacingKartAsset';
 import { TyreSmoke } from './tyreSmoke';
 import type { Racer } from './simulation.mjs';
 const names = [
@@ -29,7 +30,7 @@ declare global {
 async function load(id: string) {
   const encoded = window.kartPreviewData?.[id];
   if (!encoded)
-    return (await new GLTFLoader().loadAsync(vehicleAssetUrl(id))).scene;
+    return (await loadRacingKartScene(new GLTFLoader(),id)).scene;
   const bytes = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
   const stream = new Blob([bytes])
     .stream()

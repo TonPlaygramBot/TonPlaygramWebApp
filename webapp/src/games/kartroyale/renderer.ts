@@ -33,7 +33,8 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { isMilitaryVehicle } from './militaryVehicleCatalog.mjs';
-import { KART_ASSETS, vehicleAssetUrl, cockpitStyle, COCKPIT_URL } from './vehicleAssetConfig.mjs';
+import { KART_ASSETS, cockpitStyle, COCKPIT_URL } from './vehicleAssetConfig.mjs';
+import { loadRacingKartScene } from './loadRacingKartAsset';
 import { prepareVehicleAsset } from './vehicleAssetAdapter';
 import { applyRacingKartFinish } from './kartSurfaceFinish.mjs';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -430,14 +431,14 @@ export class KartRenderer {
     const textures = new T.TextureLoader();
     const cockpitStyles = ['kart'];
     const results = await Promise.allSettled([
-      loader.loadAsync(vehicleAssetUrl('apex')),
-      loader.loadAsync(vehicleAssetUrl('apex', true)),
+      loadRacingKartScene(loader,'apex'),
+      loadRacingKartScene(loader,'apex',true),
       textures.loadAsync('/assets/kart-royale/asphalt-diff.jpg'),
       textures.loadAsync('/assets/kart-royale/asphalt-nor_gl.jpg'),
       textures.loadAsync('/assets/kart-royale/asphalt-rough.jpg'),
-      ...KARTS.slice(1).map((k) => loader.loadAsync(vehicleAssetUrl(k.id))),
+      ...KARTS.slice(1).map((k) => loadRacingKartScene(loader,k.id)),
       ...KARTS.filter((k) => k.id !== 'apex').map((k) =>
-        loader.loadAsync(vehicleAssetUrl(k.id, true))
+        loadRacingKartScene(loader,k.id,true)
       ),
       ...cockpitStyles.map(style => loader.loadAsync(COCKPIT_URL + style + '.glb')),
       loader.loadAsync(TURI_MODEL_URL),

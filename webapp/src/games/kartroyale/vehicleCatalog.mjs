@@ -1,3 +1,5 @@
+import { FUTURE_KART_CONCEPTS } from './futureKartConcepts.mjs';
+
 /** One kart-only roster, shared by the garage, AI and authoritative server.
  * Old car selections are migrated by normalizeKart; city traffic is independent. */
 export const KARTS = [
@@ -8,5 +10,6 @@ export const KARTS = [
   { id: 'oopi', name: 'Dajti Cross', detail: 'Acceleration · Quick off the grid', speed: 1.03, handling: 1.02, brake: 1.02, shield: 0, ammunition: 0 },
   { id: 'photon', name: 'Photon GT', detail: 'Electric sprint · Responsive acceleration', speed: 1.10, handling: 1.02, brake: 1.02, shield: 0, ammunition: 0 },
   { id: 'vortex', name: 'Vortex R', detail: 'Electric sport · Built for drift', speed: 1.02, handling: 1.23, brake: 1.04, shield: 0, ammunition: 0 },
-  { id: 'aegis', name: 'Aegis XR', detail: 'Electric endurance · Fast launch', speed: 1.04, handling: 1.08, brake: 1.18, shield: 0, ammunition: 0 }
+  { id: 'aegis', name: 'Aegis XR', detail: 'Electric endurance · Fast launch', speed: 1.04, handling: 1.08, brake: 1.18, shield: 0, ammunition: 0 },
+  ...FUTURE_KART_CONCEPTS
 ];
