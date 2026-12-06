@@ -124,7 +124,7 @@ export class StreetRenderer extends CityRenderer {
   metrics = { p95: 0, drawCalls: 0, triangles: 0, geometries: 0, textures: 0 };
   readonly details: ReturnType<typeof attachEnhancements>;
   constructor(root: HTMLDivElement) {
-    super(root);
+    super(root,true);
     this.aliDemiPitches = new AliDemiPitchLayer(this.scene, WORLD.origin);
     this.preserveVehicleInterior = true;
     this.humans.configure(this.renderer);

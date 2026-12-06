@@ -153,10 +153,11 @@ export class UrbanRoadCells {
  private asphalt=new T.MeshStandardMaterial({color:0x777b78,roughness:URBAN_ASPHALT.roughness,metalness:URBAN_ASPHALT.metalness});
  private pavement=new T.MeshStandardMaterial({color:0xb5afa3,roughness:.92});
  private textures=new Set<T.Texture>();
- constructor(loadTextures=true){
+ constructor(loadTextures=true,cartoonCity=false){
+  if(cartoonCity){this.asphalt.color.set(0x59677f);this.asphalt.metalness=0;this.pavement.color.set(0xe4cba5);}
   this.materials=new EnvironmentMaterials(loadTextures);this.materials.apply(this.pavement,'concrete_pavement');this.asphalt.userData.environmentSurface=true;
   this.asphalt.userData.environmentRoad=true;this.asphalt.normalScale.setScalar(URBAN_ASPHALT.normalStrength);
-  applyStreetWeathering(this.asphalt,.31);applyStreetWeathering(this.pavement,.22,true);
+  if(!cartoonCity){applyStreetWeathering(this.asphalt,.31);applyStreetWeathering(this.pavement,.22,true);}
   this.cells=splitRoadCells(WORLD.roads);this.group.name='Tirana:streamed-road-cells';
   // Index source records only. Tessellating every road in the region here used
   // hundreds of MB before the loading UI could paint on a phone.

@@ -12,7 +12,7 @@ import {CANOPY_TREES} from './canopyRegistry.mjs';
 import {nearbyIndex} from './streetModels.mjs';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
-export type TreeLayerOptions=StreetDetailOptions & {cullFarTrees?:boolean; bridgeCloseTreeDetail?:boolean; compactTreeTransfer?:boolean; sourceDistantBroadleaf?:boolean};
+export type TreeLayerOptions=StreetDetailOptions & {cullFarTrees?:boolean; bridgeCloseTreeDetail?:boolean; compactTreeTransfer?:boolean; sourceDistantBroadleaf?:boolean;cartoonCity?:boolean};
 type Tree={y?:number;id:string;x:number;z:number;shape:string;height:number;crown:number;seed:number;zone:string};
 const hash=(n:number)=>{const x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x);};
 type Batch={shape:string;lod:number;wood:T.InstancedMesh;leaves:T.InstancedMesh};
@@ -27,7 +27,8 @@ export class MatureTreeLayer {
  private plane?:ImportedTreeLayer;private planeReady=false;
  private mediumImported:ImportedTreeLayer;
  private mediumReady=false;private mediumUnavailable=false;private mediumIds=new Set<string>();
- private batches:Batch[]=[];private materials:T.Material[]=[];private texture:T.CanvasTexture;
+ private batches:Batch[]=[];private materials:T.Material[]=[];private texture?:T.CanvasTexture;
+ private readonly cartoonCity:boolean;
  private near:(p:{x:number;z:number},r:number,n:number)=>Tree[];
  private dummy=new T.Object3D();private color=new T.Color();
  private viewer={x:Infinity,z:Infinity};private battery?:boolean;
@@ -35,6 +36,7 @@ export class MatureTreeLayer {
  private frustum=new T.Frustum();private projection=new T.Matrix4();private treeBounds=new T.Sphere();
  private cullFarTrees:boolean;private bridgeCloseTreeDetail:boolean;
  constructor(trees:Tree[]=CANOPY_TREES,options:TreeLayerOptions={}){
+  this.cartoonCity=!!options.cartoonCity;
   const makeTree=(path:string)=>new ImportedTreeLayer(
    options.compactTreeTransfer?()=>loadCompactTree(path):undefined,path
   );
@@ -44,7 +46,7 @@ export class MatureTreeLayer {
   this.group.name='Tirana:mature-boulevard-and-square-trees';this.group.add(this.imported.group,this.mediumImported.group);
   const blocked=options.track?ribbonExclusion(options.track):null;
   const eligible=trees.map(withKavajeCanopy).filter(t=>keepSquareTree(t)&&pointInUrbanBounds(t,Math.max(1,t.crown/2))&&(!blocked||!blocked(t.x,t.z,Math.max(.8,t.crown*.75))));this.near=nearbyIndex(eligible.map(t=>({...t,y:groundHeight(t.x,t.z)+.12})));
-  if(options.sourceDistantBroadleaf){
+  if(!this.cartoonCity&&options.sourceDistantBroadleaf){
    if(eligible.some(t=>t.shape==='upright')){
     this.plane=new ImportedTreeLayer(undefined,'/assets/tirana-streets/city-realism/plane-kiln-lod.glb',['upright']);
     this.plane.group.name='Tirana:Kiln-plane-upright-3D';
@@ -56,6 +58,7 @@ export class MatureTreeLayer {
   this.group.userData={mappedTrunks:eligible.filter(t=>t.zone!=='estimated-area-canopy').length,estimatedAreaTrunks:eligible.filter(t=>t.zone==='estimated-area-canopy').length,accuracy:'Mapped trunks, interpolated rows and estimated canopy within mapped green spaces; not satellite verified'};
   // Original clustered leaf cutout. Repeated small cards leave daylight gaps;
   // opacity is tested instead of sorted transparency on mobile.
+  if(!this.cartoonCity){
   const canvas=document.createElement('canvas');canvas.width=128;canvas.height=128;const ctx=canvas.getContext('2d')!;
   for(let i=0;i<48;i++){
    const x=16+hash(i*5+1)*96,y=16+hash(i*5+2)*96;
@@ -63,11 +66,12 @@ export class MatureTreeLayer {
    ctx.beginPath();ctx.ellipse(x,y,4+hash(i+9)*6,2+hash(i+4)*3,hash(i+8)*Math.PI,0,Math.PI*2);ctx.fill();
   }
   this.texture=new T.CanvasTexture(canvas);this.texture.colorSpace=T.SRGBColorSpace;
-  const wood=new T.MeshStandardMaterial({color:0x8b8170,roughness:1});
-  const leafNear=new T.MeshStandardMaterial({map:this.texture,color:0x71815b,roughness:.94,alphaTest:.45,side:T.DoubleSide});
-  const leafFar=new T.MeshStandardMaterial({color:0x526945,roughness:1,flatShading:true});this.materials.push(wood,leafNear,leafFar);
+  }
+  const wood=new T.MeshStandardMaterial({color:this.cartoonCity?0x986e54:0x8b8170,roughness:1});
+  const leafNear=new T.MeshStandardMaterial(this.cartoonCity?{color:0x8ddc73,roughness:1,flatShading:true}:{map:this.texture??null,color:0x71815b,roughness:.94,alphaTest:.45,side:T.DoubleSide});
+  const leafFar=new T.MeshStandardMaterial({color:this.cartoonCity?0x78bd69:0x526945,roughness:1,flatShading:true});this.materials.push(wood,leafNear,leafFar);
   for(const shape of ['upright','umbrella','column','garden'])for(const lod of [0,1,2]){
-   const detail=lod===0,geometry=lod===2?distantTreeGeometry(shape):treeGeometry(shape,detail),capacity=lod===0?64:lod===1?384:6000;
+   const detail=lod===0,geometry=lod===2?distantTreeGeometry(shape):treeGeometry(shape,detail&&!this.cartoonCity),capacity=lod===0?64:lod===1?384:6000;
    const trunk=new T.InstancedMesh(geometry.wood,wood,capacity),leaves=new T.InstancedMesh(geometry.leaves,detail?leafNear:leafFar,capacity);
    for(const mesh of [trunk,leaves]){mesh.count=0;mesh.frustumCulled=false;mesh.castShadow=detail;mesh.receiveShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(mesh);}
    this.batches.push({shape,lod,wood:trunk,leaves});
@@ -106,7 +110,7 @@ export class MatureTreeLayer {
   // Trees behind the camera must not force visible broadleaf trees to use the
   // generated canopy; cypress/upright profiles keep their existing proportions.
   const originalIds=new Set<string>(),nextMediumIds=new Set<string>();let bridged=0,planeTrunks=0;
-  for(const t of trees){
+  if(!this.cartoonCity) for(const t of trees){
    const distance=Math.hypot(t.x-viewer.x,t.z-viewer.z);
    const isPlane=t.shape==='upright'&&!!this.plane;
    if(isPlane ? distance>=(battery?70:140) : distance>=(battery?75:125)||!['garden','umbrella'].includes(t.shape))continue;
@@ -177,7 +181,7 @@ export class MatureTreeLayer {
   }
  }
  retire(){this.dead=true;}
- dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.distanceLayers?.forEach(layer=>layer.dispose());this.imported.dispose();this.mediumImported.dispose();this.plane?.dispose();this.mediumIds.clear();this.group.removeFromParent();this.batches.forEach(b=>{b.wood.dispose();b.leaves.dispose();b.wood.geometry.dispose();b.leaves.geometry.dispose();});this.materials.forEach(m=>m.dispose());this.texture.dispose();this.group.clear();}
+ dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.distanceLayers?.forEach(layer=>layer.dispose());this.imported.dispose();this.mediumImported.dispose();this.plane?.dispose();this.mediumIds.clear();this.group.removeFromParent();this.batches.forEach(b=>{b.wood.dispose();b.leaves.dispose();b.wood.geometry.dispose();b.leaves.geometry.dispose();});this.materials.forEach(m=>m.dispose());this.texture?.dispose();this.group.clear();}
 }
 
 function treeGeometry(shape:string,detail:boolean){

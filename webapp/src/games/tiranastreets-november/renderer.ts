@@ -37,8 +37,8 @@ export class CityRenderer extends BaseCityRenderer {
   readonly weaponStore: WeaponStoreInterior;
   readonly buses=new BusVisuals();
   readonly cityStores=new CityStores();
-  constructor(root:HTMLDivElement) {
-    super(root);
+  constructor(root:HTMLDivElement,cartoonCity=false) {
+    super(root,cartoonCity);
     this.imported.configure(this.renderer);
     this.scene.add(this.imported.group);
     const {landmarks,issues}=resolveNativeLandmarks(WORLD);
@@ -50,7 +50,7 @@ export class CityRenderer extends BaseCityRenderer {
     this.weaponStore=new WeaponStoreInterior();
     this.scene.add(this.buses.group,this.cityStores.group);
     const recreation = aliDemiSurfaces(WORLD.origin);
-    this.cityDetails=attachEnhancements(this.scene,undefined,{stableParkSurfaces:true, supplementalTrees:SOLO_STREET_TREE_INFILL, photoFacades:true, cullFarTrees:true,bridgeCloseTreeDetail:true,compactTreeTransfer:true,sourceDistantBroadleaf:true,
+    this.cityDetails=attachEnhancements(this.scene,undefined,{stableParkSurfaces:true, supplementalTrees:SOLO_STREET_TREE_INFILL, photoFacades:!cartoonCity, cartoonCity,cullFarTrees:true,bridgeCloseTreeDetail:!cartoonCity,compactTreeTransfer:!cartoonCity,sourceDistantBroadleaf:!cartoonCity,
       soloSignals:{fixtures:SOLO_SIGNAL_FIXTURES,phaseAt:phaseForSoloSignal},mapTree:withVerifiedTreeMetadata},{
       ...WORLD, parks:[...WORLD.parks, recreation.park],
       areas:[...WORLD.areas, recreation.skate, ...recreation.pitches]

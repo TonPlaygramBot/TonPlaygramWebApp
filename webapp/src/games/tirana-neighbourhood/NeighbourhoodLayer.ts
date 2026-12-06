@@ -36,15 +36,15 @@ export class NeighbourhoodLayer {
  private pending=new Set<string>();
  private geometries=new Set<T.BufferGeometry>();private materials=new Set<T.Material>();private textures=new Map<string,T.Texture>();
  private last=-Infinity;private dead=false;private disposed=false;private dummy=new T.Object3D();
- constructor(options:StreetDetailOptions & {photoFacades?: boolean;todiSparOwned?: boolean;lejLajOwned?: boolean;bigLondonOwned?: boolean;lamceOwned?: boolean;vjosaOwned?: boolean}={}){
+ constructor(private readonly options:StreetDetailOptions & {photoFacades?: boolean;cartoonCity?:boolean;todiSparOwned?: boolean;lejLajOwned?: boolean;bigLondonOwned?: boolean;lamceOwned?: boolean;vjosaOwned?: boolean}={}){
   this.parkFurniture=new ParkFurniture(options);
   this.oldTown=new OldTownPublicRealmLayer(options);
-  this.mapped=new MappedNeighbourhood(true, options.photoFacades);
+  this.mapped=new MappedNeighbourhood(true,options.photoFacades,options.cartoonCity);
   this.group.name='Tirana:Blender-neighbourhood';this.group.userData.assetErrors=[];
   const blocked=options.track?ribbonExclusion(options.track):null;
   const sites=NEIGHBOURHOOD.storefronts.filter(s=>(!options.lejLajOwned||s.id!==LEJ_LAJ_ID)&&(!options.todiSparOwned||s.id!=='node/6824084783')&&(!options.bigLondonOwned||s.id!==BIG_LONDON_TENANT)&&(!options.lamceOwned||s.id!==LAMCE_ID)&&(!options.vjosaOwned||s.id!==PETRO_VJOSA_ID)).map(withVerifiedNeighbourhoodStorefront).filter(s=>!blocked||!blocked(s.x,s.z,Math.max(4,s.width)));
   this.near=nearbyIndex(sites);
-  this.labels=new StreetLifeLayer({storefronts:sites,stops:[],fuel:[],advertising:[]},options,true,false,MARKET_FRONTAGE_WIDTHS);
+  this.labels=new StreetLifeLayer({storefronts:sites,stops:[],fuel:[],advertising:[]},options,!options.cartoonCity,false,MARKET_FRONTAGE_WIDTHS);
   this.group.add(this.mapped.group,this.labels.group,this.parkFurniture.group,this.oldTown.group);
  }
  private own(root:T.Object3D){
@@ -97,12 +97,12 @@ export class NeighbourhoodLayer {
   if(seconds>=this.last&&seconds-this.last<.2)return;this.last=seconds;
   this.parkFurniture.update(viewer,battery);
   this.oldTown.update(viewer,battery);
-  for(const hero of ALL_HEROES){const b=NEIGHBOURHOOD.buildings.find(b=>b.id===hero.id);if(!b)continue;const p=b.p[0];
+  if(!this.options.cartoonCity)for(const hero of ALL_HEROES){const b=NEIGHBOURHOOD.buildings.find(b=>b.id===hero.id);if(!b)continue;const p=b.p[0];
    if(Math.hypot(p[0]-viewer.x,p[1]-viewer.z)<(hero.asset==='grand'?(battery?200:350):COMPLETED_BUILDING_IDS.has(hero.id)?(battery?120:240):1000))this.request(hero.asset,hero);
   }
   for(const [id,h] of this.heroes){h.object.visible=Math.hypot(h.x-viewer.x,h.z-viewer.z)<(id==='548100908'?(battery?240:420):(battery?720:1100));const fallback=this.mapped.heroFallbacks.get(id);if(fallback)fallback.visible=!h.object.visible;}
   const sites=this.near(viewer,battery?100:185,battery?24:48).filter(s=>!['greengrocer','supermarket','convenience','marketplace'].includes(s.shop||s.kind));
-  for(const site of sites)if(KIT_IDS.includes(site.model))this.request(site.model);
+  for(const site of sites)if(!this.options.cartoonCity&&KIT_IDS.includes(site.model))this.request(site.model);
   this.kits.forEach(meshes=>meshes.forEach(mesh=>mesh.count=0));
   for(const site of sites){const meshes=this.kits.get(site.model);if(!meshes)continue;
    this.dummy.position.set(site.x,.12,site.z);this.dummy.rotation.set(0,site.yaw,0);this.dummy.scale.set(site.width/4,1,1);this.dummy.updateMatrix();

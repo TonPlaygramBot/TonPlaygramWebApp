@@ -6,6 +6,7 @@ import * as T from 'three';
 import {CellWorkQueue} from './cellWorkQueue.mjs';
 import {installFacadePhotomaterials} from './facadePhotomaterials';
 import {appendBuildingShell,shellGeometry} from './buildingShell';
+import {cartoonBuildingColour} from '../tiranastreets-november/cartoonCity';
 import {sourceBuildingColour,windowRows} from './buildingAppearance';
 import {gorenjeBalconyParts} from './gorenjeBalconyParts.mjs';
 import {regionalWindowBayDimensions,regionalWindowHeight} from './wallWindows.mjs';
@@ -37,9 +38,9 @@ export class MappedBuildingCells {
  private finish:EnvironmentMaterials;
  private roof:T.MeshStandardMaterial;
  private facadeAtlas?: ReturnType<typeof installFacadePhotomaterials>;
- constructor(buildings:any[],private wall:T.MeshStandardMaterial,private glass:T.MeshStandardMaterial,private aged:boolean,loadTextures=true,private photoFacades=true){
+ constructor(buildings:any[],private wall:T.MeshStandardMaterial,private glass:T.MeshStandardMaterial,private aged:boolean,loadTextures=true,private photoFacades=true,private cartoonCity=false){
   if(photoFacades)this.facadeAtlas=installFacadePhotomaterials(this.wall,undefined,loadTextures);
-  this.finish=new EnvironmentMaterials(loadTextures);this.roof=this.finish.create('rough_concrete',0xa5a396);
+  this.finish=new EnvironmentMaterials(loadTextures);this.roof=this.finish.create('rough_concrete',cartoonCity?0x958694:0xa5a396);
   // These observed residential shells are owned by mapped cells, not the
   // base renderer. Resolve before bucketing so silhouettes and close details
   // use the same source height as collision, without changing other buildings.
@@ -122,7 +123,7 @@ export class MappedBuildingCells {
    for(const h of b.holes??[])shape.holes.push(new T.Path(h.map((p:number[])=>new T.Vector2(p[0],-p[1]))));
    const geo=new T.ExtrudeGeometry(shape,{depth:Math.max(.1,b.h-(b.minHeight||0)),bevelEnabled:false,steps:1}).rotateX(-Math.PI/2).translate(0,b.minHeight||0,0);
    const pos=geo.getAttribute('position'),normal=geo.getAttribute('normal'),uv=geo.getAttribute('uv');
-   const wallColor=sourceBuildingColour(b),roofColor=sourceBuildingColour(b,false);
+   const wallColor=this.cartoonCity?cartoonBuildingColour(String(b.id)):sourceBuildingColour(b),roofColor=this.cartoonCity?cartoonBuildingColour(String(b.id),true):sourceBuildingColour(b,false);
    const colors=new Float32Array(pos.count*3);
    for(let i=0;i<pos.count;i++){
     uv.setXY(i,(Math.abs(normal.getX(i))>.5?pos.getZ(i):pos.getX(i))/4,Math.abs(normal.getY(i))>.5?pos.getZ(i)/4:pos.getY(i)/4);
