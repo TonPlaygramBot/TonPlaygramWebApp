@@ -1,6 +1,7 @@
 import {royaleWeatherForRound,withRoyaleWeather,type RoyaleWeatherCondition} from '../battle-royale/royaleWeather.mjs';
 import {isRoyaleCanopy,royaleParachuteCameraRadius} from '../battle-royale/royaleParachutePose.mjs';
 import type {RoyaleInsertionSample} from '../battle-royale/royaleInsertion.mjs';
+import {cartoonBoardingPlane} from '../cartoonTransport';
 import {LANA_SKI_Y} from './lanaJetSki.mjs';
 import { GameplayFrameStats } from './gameplayFrameStats.mjs';
 import {AliDemiPitchLayer} from './AliDemiPitchLayer';
@@ -78,6 +79,8 @@ export class StreetRenderer extends CityRenderer {
   private get eyeView() { return !['shoulder','wide'].includes(this.settings.walkingView) || !!this.simulation?.body.aim || !!this.simulation?.access?.binoculars; }
   protected override get cockpitCamera(){return this.vehicleView==='cockpit';}
   royaleInsertion?:RoyaleInsertionSample;
+  private boardingPlane?:T.Group;
+  private boardingPropellers:T.Object3D[]=[];
   private flightHeading?:number;
   private flightId?:string;
   readonly humans = new SharedHumans();
@@ -438,14 +441,23 @@ export class StreetRenderer extends CityRenderer {
     // Filter once for all fleet renderers. The simulation keeps the entire
     // population; this 500 m radius exceeds every fleet's visual/prefetch range.
     const traffic=state&&p?state.traffic.filter(c=>(c.x-p.x)**2+(c.z-p.z)**2<500**2):state?.traffic;
-    // The existing scene aircraft is reused as visual-only. It is deliberately
-    // absent from simulation state, so it cannot be flown, damaged or targeted.
-    const shot=this.royaleInsertion;
-    const jet=shot?{id:'royale-insertion-visual',kind:'jet' as const,x:shot.x,y:shot.y,z:shot.z,
-      heading:shot.heading,speed:0,airborne:true,pilot:null,roofY:0,stairX:0,stairZ:0,nextMissile:0}:state?.jet;
+    // The illustrated transport follows the existing visual route only.
+    // It has its own scene group and never becomes a simulated vehicle.
+    const shot=state?this.royaleInsertion:undefined;
+    if(shot){
+      if(!this.boardingPlane){
+        this.boardingPlane=cartoonBoardingPlane();
+        this.boardingPlane.traverse(part=>{if(part.name==='illustrated-propeller')this.boardingPropellers.push(part);});
+        this.scene.add(this.boardingPlane);
+      }
+      this.boardingPlane.visible=true;
+      this.boardingPlane.position.set(shot.x,shot.y,shot.z);
+      this.boardingPlane.rotation.y=shot.heading;
+      for(const propeller of this.boardingPropellers)propeller.rotation.z+=Math.max(0,dt)*14;
+    }else if(this.boardingPlane)this.boardingPlane.visible=false;
     super.render(
       state
-        ? { ...state, traffic:traffic!, npcs: forces,jet }
+        ? { ...state, traffic:traffic!, npcs: forces }
         : null,
       id,
       dt,

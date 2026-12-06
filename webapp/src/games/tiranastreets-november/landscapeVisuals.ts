@@ -64,7 +64,7 @@ export class LandscapeVisuals {
     this.infrastructure=new InfrastructureLayer(loadTextures&&!cartoonCity,blocked);
     this.lighting=new UrbanLighting(blocked);
     this.group.add(this.infrastructure.group,this.lighting.group);
-    if(loadTextures){this.watercraft=new LanaWatercraft();this.group.add(this.watercraft.group);}
+    if(loadTextures){this.watercraft=new LanaWatercraft(cartoonCity);this.group.add(this.watercraft.group);}
   }
   private addMerged(parts:T.BufferGeometry[],material:T.Material,name:string){
     if(!parts.length)return;
