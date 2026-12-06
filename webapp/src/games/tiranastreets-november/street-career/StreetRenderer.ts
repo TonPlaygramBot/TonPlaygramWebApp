@@ -1,3 +1,4 @@
+import {isFoodToss,type FoodTossCue} from './foodTossPresentation.mjs';
 import {royaleWeatherForRound,withRoyaleWeather,type RoyaleWeatherCondition} from '../battle-royale/royaleWeather.mjs';
 import {isRoyaleCanopy,royaleParachuteCameraRadius} from '../battle-royale/royaleParachutePose.mjs';
 import type {RoyaleInsertionSample} from '../battle-royale/royaleInsertion.mjs';
@@ -109,6 +110,10 @@ export class StreetRenderer extends CityRenderer {
     g.visible=!this.royaleReplay;
   }
 
+  private readonly foodToss=new WeakMap<State,FoodTossCue>();
+  noteFoodToss(state:State, event:FoodTossCue) {
+    if(state.mode!=='royale-local-3d'&&isFoodToss(event))this.foodToss.set(state,event);
+  }
   private readonly royalePickupTimes=new WeakMap<State,number>();
   noteRoyalePickup(state:State, at:number){
     if(state.mode==='royale-local-3d'&&Number.isFinite(at))this.royalePickupTimes.set(state,at);
@@ -226,7 +231,7 @@ export class StreetRenderer extends CityRenderer {
     const chute=sim.access.parachute as {open:boolean;steer?:number;brake?:number};
     const glide=isRoyaleCanopy(state.mode,chute.open);
     this.bodyRig.update(actor, p, sim.body, state.elapsed, dt, car,
-      car ? this.vehicleView==='cockpit' : !glide&&(this.eyeView||this.cameraInsidePlayer),undefined,glide?chute:undefined,state.mode==='royale-local-3d',this.royalePickupTimes.get(state));
+      car ? this.vehicleView==='cockpit' : !glide&&(this.eyeView||this.cameraInsidePlayer),undefined,glide?chute:undefined,state.mode==='royale-local-3d',this.royalePickupTimes.get(state),this.foodToss.get(state));
     const sight=streetOpticalView(p,sim.body,sim.access,!!car);
     if(sight.hideHeldProp||sim.access.parachute.open)this.bodyRig.weapon.visible=false;
     return true;

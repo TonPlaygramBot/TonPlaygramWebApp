@@ -640,6 +640,7 @@ export class StreetCareerRuntime {
     for (const event of this.simulation.events) {
       if (event.id <= this.eventAt) continue;
       this.eventAt = event.id;
+      if(!this.royalePreview&&!this.storyPreview&&event.kind==='throw')this.renderer.noteFoodToss(this.state,event);
       if(event.kind==='loot')this.renderer.noteRoyalePickup(this.state,event.at);
       const cue=arcadeActionCue(event,p.weapon,WEAPON_BY_ID.get(event.weapon??p.weapon)?.category);
       if(cue)this.arcadeCue={kind:cue,id:++this.arcadeCueSequence,until:this.state.elapsed+.44};

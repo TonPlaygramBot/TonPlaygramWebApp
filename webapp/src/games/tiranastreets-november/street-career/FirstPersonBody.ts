@@ -1,3 +1,4 @@
+import {sampleFoodToss,type FoodTossCue} from './foodTossPresentation.mjs';
 import {LANA_SKI_Y,type LanaCraft} from './lanaJetSki.mjs';
 import {pocketWeapon,isPocketWeapon} from '../PocketWeapons';
 import { weaponPose, weaponAnchors, weaponHandFrame } from './weaponPose.mjs';
@@ -350,7 +351,8 @@ export class FirstPersonBody {
     craft?:LanaCraft,
     glide?:{steer?:number;brake?:number},
     royale=false,
-    pickupAt?:number
+    pickupAt?:number,
+    foodToss?:FoodTossCue
   ) {
     this.bind(actor, firstPerson);
     // Resuming a backgrounded tab should not fast-forward a stride or a blend.
@@ -689,13 +691,16 @@ export class FirstPersonBody {
     }
     const solveProp = fitHands && !car && !craft && !glide && !p.aircraftId;
     const rightAnchor = pocketThrow ? {x:0,y:0,z:0} : pose.anchors.rightGrip;
+    const hasFoodToss=pocketThrow&&solveProp&&!royale&&!!this.turiLookImpact&&foodToss?.weapon===p.weapon;
+    const toss=hasFoodToss&&p.health>0&&b.interaction==='free'&&!a?
+      sampleFoodToss(foodToss,time,p.weapon):undefined;
     if(solveProp && meleeProp) {
       left = local(-.26,-.55,.06);
       if(a?.kind==='punch')r=local(.12,-.2,.3+.42*swing);
       weaponOrigin.copy(r).sub(this.contactScratch.set(rightAnchor.x,rightAnchor.y,rightAnchor.z).applyQuaternion(weaponRotation));
     }else if(solveProp && pocketThrow){
-      const t=T.MathUtils.clamp(1-(p.nextShot-time)/(config?.interval||1),0,1);
-      r=local(.19,-.3,.28+Math.sin(t*Math.PI)*.3);
+      const t=hasFoodToss?0:T.MathUtils.clamp(1-(p.nextShot-time)/(config?.interval||1),0,1);
+      r=local(.19+(toss?.x??0),-.30+(toss?.y??0),.28+(toss?.z??Math.sin(t*Math.PI)*.3));
       left=local(-.22,-.43,.29);
       weaponOrigin.copy(r);
     }
@@ -811,7 +816,7 @@ export class FirstPersonBody {
     this.weapon.position.copy(weaponOrigin);
     this.weapon.quaternion.copy(weaponRotation);
     if(isPocketWeapon(p.weapon)){
-      this.weapon.visible=pocketThrow&&!car&&p.health>0;
+      this.weapon.visible=pocketThrow&&!car&&p.health>0&&!toss?.hideHeld;
     }
     this.muzzle.position.set(
       pose.anchors.muzzle.x,
