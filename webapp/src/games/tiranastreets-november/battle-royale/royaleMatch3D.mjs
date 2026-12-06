@@ -17,7 +17,52 @@ const OPENING_RADIUS=115;
 const DEFAULT_OPENING_SECONDS=12;
 const INITIAL_ZONE_WAIT=23;
 const ZONE_SHRINK_PER_SECOND=1.55;
-const zoneRadius=time=>Math.max(12,OPENING_RADIUS-Math.max(0,time-INITIAL_ZONE_WAIT)*ZONE_SHRINK_PER_SECOND);
+const FINAL_RADIUS=12;
+const UNCERTIFIED_FINAL_RADIUS=36;
+const FINAL_SCAN_BANDS=[28,46,56,18];
+
+function finaleWalkable(world,x,z){
+ // Use terrain support, never the top of a solid. The zero move applies the
+ // existing river-bank/map-boundary rules on a copy, not on a contestant.
+ const ground=world.surface(x,z,-Infinity),top=world.surface(x,z);
+ if(!Number.isFinite(ground)||!Number.isFinite(top)||top-ground>.48)return false;
+ const p={x,z,y:ground+.05};
+ if(!world.clearance(p,1.78,.45))return false;
+ const check={...p};
+ if(world.move(check,0,0,1.78,.28)||gap(check,p)>.08)return false;
+ let routes=0;
+ for(const [dx,dz] of [[8,0],[-8,0],[0,8],[0,-8]]){
+  const q={...p};
+  world.move(q,dx,dz,1.78,.28);
+  if(Math.hypot(q.x-x-dx,q.z-z-dz)<.55&&Math.abs(q.y-p.y)<2&&++routes===2)return true;
+ }
+ return false;
+}
+function planFinale(world,anchor,seed){
+ const key=(seed^Math.imul(Math.round(anchor.x),0x21f0aaad)^Math.imul(Math.round(anchor.z),0x735a2d97))>>>0;
+ let state=key;
+ const unit=()=>{
+  state=(Math.imul(state,1664525)+1013904223)>>>0;
+  return state/0x100000000;
+ };
+ const spin=unit()*Math.PI*2,band=Math.floor(unit()*FINAL_SCAN_BANDS.length);
+ for(let trial=0;trial<32;trial++){
+  const angle=spin+trial*2.399963;
+  const r=FINAL_SCAN_BANDS[(band+trial)%FINAL_SCAN_BANDS.length];
+  const x=anchor.x+Math.cos(angle)*r,z=anchor.z+Math.sin(angle)*r;
+  if(finaleWalkable(world,x,z))return {x,z,radius:FINAL_RADIUS};
+ }
+ // An uncertified point is never advertised as a tight playable final ring.
+ return {...anchor,radius:finaleWalkable(world,anchor.x,anchor.z)?FINAL_RADIUS:UNCERTIFIED_FINAL_RADIUS};
+}
+function zoneProgress(anchor,final,time){
+ const maxShrink=OPENING_RADIUS-final.radius;
+ const shrink=Math.min(maxShrink,Math.max(0,time-INITIAL_ZONE_WAIT)*ZONE_SHRINK_PER_SECOND);
+ const progress=shrink/maxShrink;
+ return {x:anchor.x+(final.x-anchor.x)*progress,z:anchor.z+(final.z-anchor.z)*progress,radius:OPENING_RADIUS-shrink,
+  anchorX:anchor.x,anchorZ:anchor.z};
+}
+const playerArmor=p=>Number.isFinite(p.armor)?Math.max(0,Math.min(100,p.armor)):0;
 const START_SECTORS=8;
 const START_BANDS=[36,64,90];
 const START_SECTOR_RETRIES=[0,-1,1,4];
@@ -153,8 +198,9 @@ export function chooseRoyaleGoal(bot,profile,arena,pickups,others,index,owners){
  return {type:'roam',point:{x:arena.center.x+Math.cos(angle)*range,z:arena.center.z+Math.sin(angle)*range}};
 }
 export class RoyaleMatch3D{
- constructor(sim,anchor,{seatCount=30,avatars=[],openingSeconds=DEFAULT_OPENING_SECONDS}={}){
+ constructor(sim,anchor,{seatCount=30,avatars=[],openingSeconds=DEFAULT_OPENING_SECONDS,zoneSeed}={}){
   this.sim=sim;this.center={x:anchor.x,z:anchor.z};this.avatars=avatars;
+  this.finale=planFinale(sim.world,this.center,Number.isFinite(zoneSeed)?zoneSeed:Math.floor(Math.random()*0x100000000));
   this.time=0;this.acc=0;this.result=null;this.winnerId=null;this.bots=[];this.playerTagTimes=[];
   const opening=Number.isFinite(openingSeconds)?Math.min(12,Math.max(0,openingSeconds)):DEFAULT_OPENING_SECONDS;
   const n=Math.min(29,Math.max(0,(Number.isFinite(seatCount)?Math.trunc(seatCount):30)-1));
@@ -169,12 +215,12 @@ export class RoyaleMatch3D{
   if(!this.bots.length)this.result='No valid opponent spawn points';
  }
  step(dt){
-  const {sim,bots,center}=this,p=sim.player;
+  const {sim,bots}=this,p=sim.player;
   if(this.result||!p||!Number.isFinite(dt)||dt<=0)return;
   this.acc+=Math.min(.10,dt);
   if(this.acc<.12)return;
   const elapsed=this.acc;this.acc=0;this.time+=elapsed;
-  const radius=zoneRadius(this.time),arena={center,radius,shrinkSpeed:this.time>=INITIAL_ZONE_WAIT&&radius>12?ZONE_SHRINK_PER_SECOND:0};
+  const {x,z,radius}=this.zone(),center={x,z},arena={center,radius,shrinkSpeed:this.time>=INITIAL_ZONE_WAIT&&radius>this.finale.radius?ZONE_SHRINK_PER_SECOND:0};
   // Only the existing isolated preview's entities participate.
   const actors=[...bots,p];const floor=sim.world;
   for(const b of bots){
@@ -277,12 +323,17 @@ export class RoyaleMatch3D{
    }
   }
   // Expose only a decisive opponent tag, not losses due to the arena or other causes.
-  if(p.health>0&&playerTagSources.length*TAG_POINTS>=p.health){
-   this.onPlayerEliminatedBy?.(playerTagSources[Math.ceil(p.health/TAG_POINTS)-1]);
+  const armor=playerArmor(p);
+  const eliminationPoints=p.health+armor;
+  if(p.health>0&&playerTagSources.length*TAG_POINTS>=eliminationPoints){
+   this.onPlayerEliminatedBy?.(playerTagSources[Math.ceil(eliminationPoints/TAG_POINTS)-1]);
   }
   for(const actor of actors)if(actor.health>0){
    const zoneLoss=gap(actor,center)>radius?18*elapsed:0;
-   actor.health=Math.max(0,actor.health-(tags.get(actor)||0)-zoneLoss);
+   const tagLoss=tags.get(actor)||0;
+   const absorbed=actor===p?Math.min(armor,tagLoss):0;
+   if(absorbed>0)p.armor=armor-absorbed;
+   actor.health=Math.max(0,actor.health-tagLoss+absorbed-zoneLoss);
   }
   const living=actors.filter(a=>a.health>0);
   if(living.length<=1){
@@ -291,6 +342,6 @@ export class RoyaleMatch3D{
    this.result=!winner?'Draw':winner===p?'You win':`AI player ${winner.id.split('-').at(-1)} wins`;
   }else if(this.time>=135){this.result='Time limit · draw';}
  }
- zone(){return {x:this.center.x,z:this.center.z,radius:zoneRadius(this.time)};}
+ zone(){return zoneProgress(this.center,this.finale,this.time);}
  snapshot(){return {remaining:this.bots.filter(b=>b.health>0).length+Number(this.sim.player.health>0),result:this.result,winnerId:this.winnerId,playerEliminated:this.sim.player.health<=0,elapsed:this.time};}
 }

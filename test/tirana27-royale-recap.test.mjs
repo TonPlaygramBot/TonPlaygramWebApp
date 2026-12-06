@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {royaleRecap} from '../webapp/src/games/tiranastreets-november/battle-royale/royaleRecap.mjs';
+import {RoyaleReplay} from '../webapp/src/games/tiranastreets-november/battle-royale/royaleReplay.mjs';
+
+test('recap uses completed match counts without inventing placement on a draw',()=>{
+ const end={winnerId:null,remaining:0,result:'Draw',playerEliminated:true,elapsed:71.7};
+ assert.equal(royaleRecap(end).placement,null);
+ assert.equal(royaleRecap({...end,remaining:9}).placement,10);
+ assert.equal(royaleRecap({...end,winnerId:'local',remaining:1,playerEliminated:false}).placement,1);
+ assert.equal(royaleRecap({...end,remaining:7,playerEliminated:false,result:'Time limit · draw'}).placement,null);
+ assert.equal(royaleRecap(end).time,'1:11');
+ assert.equal(royaleRecap(undefined),null);
+});
+
+test('can repeat the recorded elimination once, but cannot replay a missing event',()=>{
+ const replay=new RoyaleReplay(),player={x:1,y:0,z:1},bot={id:'bot',x:4,y:0,z:7,health:100};
+ assert.equal(replay.canReplay(),false);
+ assert.equal(replay.replayOnce(),false);
+ replay.capture(10,player,[bot]);
+ replay.capture(10.2,{...player,x:2},[bot]);
+ assert.ok(replay.start(10.4,player,bot));
+ const first=replay.frame();
+ assert.equal(replay.replayOnce(),false);
+ replay.stop(); // same API on natural finish or skip
+ assert.equal(replay.canReplay(),true);
+ assert.equal(replay.replayOnce(),true);
+ assert.deepEqual(replay.frame(),first);
+ for(let i=0;i<40;i++)replay.step(.1);
+ assert.equal(replay.frame(),undefined);
+ assert.equal(replay.canReplay(),false);
+ assert.equal(replay.replayOnce(),false);
+ assert.equal(replay.start(15,player,bot),false);
+});

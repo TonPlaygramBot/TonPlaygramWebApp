@@ -13,6 +13,8 @@ const mix=(a,b,k)=>({x:a.x+(b.x-a.x)*k,y:a.y+(b.y-a.y)*k,z:a.z+(b.z-a.z)*k});
 export class RoyaleReplay {
   frames=[];
   clip=null;
+  archive=null;
+  replayed=false;
   elapsed=0;
   capture(time,target,opponents) {
     if(this.clip||!complete(target)||!Number.isFinite(time))return;
@@ -24,12 +26,21 @@ export class RoyaleReplay {
     while(this.frames.length>CAP||this.frames[0].time<time-WINDOW)this.frames.shift();
   }
   start(time,target,opponent) {
-    if(this.clip||!complete(target)||!complete(opponent)||!Number.isFinite(time))return false;
+    if(this.archive||this.clip||!complete(target)||!complete(opponent)||!Number.isFinite(time))return false;
     const firstFrame=this.frames.filter(f=>time-f.time>1e-6&&time-f.time<=WINDOW&&f.bots.has(opponent.id));
     const clip=firstFrame.map(f=>copy(f.time,f.bots.get(opponent.id),f.target));
     clip.push(copy(time,opponent,target,true));
     this.frames.length=0;
     this.clip={samples:clip,opponentId:opponent.id,shotAt:Math.max(LEAD_IN,time-clip[0].time),endTime:time};
+    this.archive=this.clip;
+    this.elapsed=0;
+    return true;
+  }
+  canReplay() {return !this.clip&&!!this.archive&&!this.replayed;}
+  replayOnce() {
+    if(!this.canReplay())return false;
+    this.replayed=true;
+    this.clip=this.archive;
     this.elapsed=0;
     return true;
   }

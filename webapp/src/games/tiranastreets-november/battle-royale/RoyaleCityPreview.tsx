@@ -1,6 +1,7 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {StreetCareerRuntime,type StreetView} from '../street-career/StreetCareerRuntime';
 import {ROYALE_DEFAULT_LOADOUT,ROYALE_LOADOUT_CHOICES,canPickRoyaleItem,validRoyaleLoadout} from './royaleStarter.mjs';
+import {royaleRecap} from './royaleRecap.mjs';
 import {RoyaleMiniMap} from './RoyaleMiniMap';
 import {CarriedWeaponHud} from '../CarriedWeaponHud';
 import {WEAPON_BY_ID} from '../shared/weapons.mjs';
@@ -31,7 +32,10 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
  const [dropNotice,setDropNotice]=useState('');
  const [message,setMessage]=useState('Loading the Tirana 27 3D map');
  const [started,setStarted]=useState(false),[round,setRound]=useState(0);
- const starting=useRef(false);
+ const starting=useRef(false),recapTitle=useRef<HTMLHeadingElement>(null);
+ const replayUsed=useRef(false);
+ const [queuedKit,setQueuedKit]=useState<readonly string[]|null>(null);
+ const [recapReplayAvailable,setRecapReplayAvailable]=useState(false);
  const [loadout,setLoadout]=useState<string[]>(()=>[...ROYALE_DEFAULT_LOADOUT]);
  useEffect(()=>{
   let dead=false,g:StreetCareerRuntime|undefined;
@@ -50,6 +54,17 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
   if(!g.beginRoyaleInsertion(loadout)){starting.current=false;setError('The flight could not start. Restart the match to try again.');return;}
   setStarted(true);
  };
+ useEffect(()=>{
+  const g=runtime.current;
+  if(!queuedKit||!view?.ready||started||starting.current||error||!g)return;
+  starting.current=true;
+  if(!g.beginRoyaleInsertion(queuedKit)){
+   starting.current=false;setQueuedKit(null);
+   setError('The flight could not start. Return to loadout to try again.');
+   return;
+  }
+  setStarted(true);setQueuedKit(null);
+ },[queuedKit,view?.ready,started,error]);
  const pick=(index:number,id:string)=>setLoadout(current=>canPickRoyaleItem(current,index,id)
    ?current.map((item,slot)=>slot===index?id:item):current);
  const press=(a:'gas'|'brake'|'reverse'|'fire'|'chute-left'|'chute-right')=>({
@@ -61,7 +76,12 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
   onPointerCancel:(e:React.PointerEvent<HTMLButtonElement>)=>runtime.current?.input.pointerUp(e.pointerId),
   onLostPointerCapture:(e:React.PointerEvent<HTMLButtonElement>)=>runtime.current?.input.pointerUp(e.pointerId),
  });
- const restart=()=>{starting.current=false;setDropNotice('');setView(null);setError('');setMessage('Loading the Tirana 27 3D map');setStarted(false);setRound(n=>n+1);};
+ const restart=(quick=false)=>{
+  starting.current=false;replayUsed.current=false;setRecapReplayAvailable(false);
+  setQueuedKit(quick&&validRoyaleLoadout(loadout)?[...loadout]:null);
+  setDropNotice('');setView(null);setError('');setMessage('Loading the Tirana 27 3D map');
+  setStarted(false);setRound(n=>n+1);
+ };
  const selectDrop=(u:number,v:number)=>{
   const accepted=runtime.current?.selectRoyaleDropTarget(u,v);
   setDropNotice(accepted?'Landing pin set':'That point is outside the remaining safe drop route');
@@ -72,6 +92,17 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
  const plane=flight?dropUv(flight.x,flight.z):[.5,.5];
  const pin=flight?.target?dropUv(flight.target.x,flight.target.z):null;
  const gameOver=!!(view?.royale?.playerEliminated||view?.royale?.result);
+ const showRecap=gameOver&&!view?.royaleReplay;
+ const recap=showRecap?royaleRecap(view?.royale):null;
+ useEffect(()=>{if(showRecap)recapTitle.current?.focus();},[showRecap]);
+ useEffect(()=>{
+  if(showRecap&&!replayUsed.current)setRecapReplayAvailable(view?.royaleCanReplay===true);
+ },[showRecap,view?.royaleCanReplay]);
+ const playRecapReplay=()=>{
+  if(replayUsed.current||!recapReplayAvailable)return;
+  replayUsed.current=true;setRecapReplayAvailable(false);
+  runtime.current?.replayRoyaleElimination();
+ };
  const player=view?.state.players.local,car=player?.carId;
  const onFoot=!!(view?.royale&&player&&!car);
  const action=(id:string)=>view?.actions.find(a=>a.id===id&&a.visible);
@@ -81,8 +112,8 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
   <div ref={root} className="tsc-world"/>
   <header className="tsc-header"><strong>TIRANA 27 <small>BATTLE ROYALE · VS AI</small></strong><button type="button" onClick={onExit}>Leave match</button></header>
   {!view?.ready&&!error&&<div className="tsc-loading" role="status">{message}…</div>}
-  {error&&<div className="tsc-error" role="alert">{error} <button type="button" onClick={restart}>Retry</button></div>}
-  {!started&&view?.ready&&!error&&<section className="tsc-royale-loadout" aria-labelledby="royale-loadout-title">
+  {error&&<div className="tsc-error" role="alert">{error} <button type="button" onClick={()=>restart()}>Return to loadout</button></div>}
+  {!started&&!queuedKit&&view?.ready&&!error&&<section className="tsc-royale-loadout" aria-labelledby="royale-loadout-title">
    <h1 id="royale-loadout-title">Choose your loadout</h1>
    <p>Three different items. Three grenades are included. This kit is free for this match.</p>
    {loadout.map((id,slot)=><label key={slot}>Slot {slot+1}
@@ -98,7 +129,11 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
    <label>HP {Math.ceil(player?.health??0)} <meter min={0} max={100} value={player?.health??0}/></label>
   </div>}
   {started&&view?.royale&&view.royaleZone&&player&&!gameOver&&!view.paused&&!view.royaleReplay&&
-   <RoyaleMiniMap zone={view.royaleZone} player={player} roads={WORLD.roads}/>}
+   <RoyaleMiniMap zone={view.royaleZone} player={player} roads={WORLD.roads} supply={view.royaleSupply}/>}
+  {started&&view?.royaleSupply&&!gameOver&&!view.paused&&!view.royaleReplay&&<div className="tsc-royale-supply">
+   {view.royaleSupply.canClaim?<button type="button" onClick={()=>runtime.current?.action('royale-supply')}>OPEN SUPPLY · HP + SHIELD</button>:
+    <span role="status">{view.royaleSupply.status==='incoming'?'SUPPLY INCOMING':'SUPPLY AVAILABLE'} · {view.royaleSupply.seconds}s</span>}
+  </div>}
   {started&&view?.insertion&&<section className="tsc-royale-flight" aria-label="Flight over central Tirana">
    <div><strong>Flight over Tirana</strong><small>Choose where to jump · {view.insertion.secondsLeft}s</small>
     <progress aria-label="Flight progress" value={view.insertion.progress} max={1}/>
@@ -137,7 +172,20 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
    {view.royaleReplay.impact&&<i className="tsc-royale-replay-impact" aria-hidden="true"/>}
    <button type="button" onClick={()=>runtime.current?.stopRoyaleReplay()}>Skip replay</button>
   </div>}
-  {gameOver&&!view?.royaleReplay&&<section className="tsc-overview" role="status"><h2>{view?.royale?.playerEliminated?'Game Over':view?.royale?.result}</h2><button type="button" style={{pointerEvents:'auto'}} onClick={restart}>New match</button></section>}
+  {recap&&<section className="tsc-royale-recap" aria-labelledby="royale-recap-title">
+   <div className="tsc-recap-card">
+    <p>ROUND RECAP · VS AI</p>
+    <h2 ref={recapTitle} tabIndex={-1} id="royale-recap-title">{recap.title}</h2>
+    <dl>
+     <div><dt>Placement</dt><dd>{recap.placement===null?'—':`#${recap.placement}`}</dd></div>
+     <div><dt>Time</dt><dd>{recap.time}</dd></div>
+     {recap.survivors!==null&&<div><dt>Opponents left</dt><dd>{recap.survivors}</dd></div>}
+    </dl>
+    <button type="button" className="tsc-recap-primary" onClick={()=>restart(true)}>Play again · same loadout</button>
+    <button type="button" onClick={()=>restart()}>Return to loadout</button>
+    {recapReplayAvailable&&<button type="button" onClick={playRecapReplay}>Watch replay again</button>}
+   </div>
+  </section>}
   {started&&view?.ready&&!view.paused&&!gameOver&&<>
    <div className="tsc-look" onPointerDown={e=>{
     if(runtime.current?.input.pointerDown(e.pointerId,'look',e.clientX,e.clientY))e.currentTarget.setPointerCapture(e.pointerId);

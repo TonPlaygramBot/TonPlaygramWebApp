@@ -1,4 +1,5 @@
 import {applyRoyaleStarter,RoyaleGrenades} from '../battle-royale/royaleStarter.mjs';
+import {RoyaleSupply,type RoyaleSupplyView} from '../battle-royale/royaleSupply.mjs';
 import {RoyaleReplay} from '../battle-royale/royaleReplay.mjs';
 import {RoyaleMatch3D} from '../battle-royale/royaleMatch3D.mjs';
 import {createRoyaleInsertion,sampleRoyaleInsertion,advanceRoyaleInsertion,releaseRoyaleInsertion,selectRoyaleDropTarget,type RoyaleInsertion,type RoyaleInsertionSample} from '../battle-royale/royaleInsertion.mjs';
@@ -72,14 +73,17 @@ export type StreetView = {
   insertion?: RoyaleInsertionSample;
   royaleGlide?: {altitude:number};
   royale?: {remaining:number;result:string|null;winnerId:string|null;playerEliminated:boolean;elapsed:number};
-  royaleZone?: {x:number;z:number;radius:number};
+  royaleZone?: {x:number;z:number;radius:number;anchorX?:number;anchorZ?:number};
+  royaleSupply?:RoyaleSupplyView;
   royaleReplay?: {impact:boolean};
+  royaleCanReplay?: boolean;
   royaleGrenades?: {remaining:number;enabled:boolean};
   arcadeCue?: { kind: string; id: number };
 };
 /** Local-only career. The shared engine still owns cars, city AI and settlement;
  * its optional player adapter supplies this mode's full-body 3D rules. */
 export class StreetCareerRuntime {
+  private readonly royaleSupply=new RoyaleSupply();
   private readonly royaleReplay=new RoyaleReplay();
   private readonly royaleGrenades = new RoyaleGrenades();
   private royaleMatch?:RoyaleMatch3D;
@@ -512,6 +516,11 @@ export class StreetCareerRuntime {
   action(action: string, targetId?: string | null) {
     if (this.storyPreview && /^(buy:|equip:)/.test(action)) return false;
     if (this.disposed || !this.ready) return false;
+    if(action==='royale-supply'){
+      if(!this.royaleMatch||this.royaleMatch.snapshot().result||this.paused)return false;
+      if(!this.royaleSupply.claim(this.simulation.player,this.simulation.body))return false;
+      this.renderer.setRoyaleSupply(undefined);this.emit();return true;
+    }
     if(action==='royale-grenade'){
       if(!this.royaleMatch||this.royaleMatch.snapshot().result||this.paused)return false;
       const accepted=this.royaleGrenades.use(this.simulation);
@@ -566,6 +575,13 @@ export class StreetCareerRuntime {
     this.emit();
     return result;
   }
+  replayRoyaleElimination(){
+    if(!this.royalePreview||!this.paused||!this.ready||this.disposed||document.hidden||this.graphicsError||!this.royaleMatch?.snapshot().playerEliminated)return false;
+    if(!this.royaleReplay.replayOnce())return false;
+    this.renderer.royaleReplay=this.royaleReplay.frame();
+    this.pausedRenderBudget.invalidate(performance.now());
+    this.emit();return true;
+  }
   stopRoyaleReplay() {
     if(!this.royaleReplay.frame())return;
     this.royaleReplay.stop();
@@ -589,6 +605,9 @@ export class StreetCareerRuntime {
         this.royaleReplay.capture(this.state.elapsed,{x:p.x,y:this.simulation.body.y,z:p.z},this.state.npcs);
         this.royaleGrenades.step(this.simulation);
         this.royaleMatch.step(dt);
+        const {elapsed,result}=this.royaleMatch.snapshot();
+        if(!result)this.royaleSupply.step(elapsed,this.royaleMatch.zone(),WORLD.roads,this.simulation.world,groundHeight,p);
+        this.renderer.setRoyaleSupply(result||p.health<=0?undefined:this.royaleSupply.view(elapsed,p,this.simulation.body));
         if(p.health<=0||this.royaleMatch.snapshot().result){this.pause();return;}
       }
     }
@@ -732,7 +751,9 @@ export class StreetCareerRuntime {
         ?{altitude:Math.max(0,Math.round(this.simulation.body.y-this.simulation.world.surface(this.simulation.player.x,this.simulation.player.z,this.simulation.body.y)))}:undefined,
       royale:this.royaleMatch?.snapshot(),
       royaleZone:this.royaleMatch?.zone(),
+      royaleSupply:this.royaleMatch?this.royaleSupply.view(this.royaleMatch.snapshot().elapsed,this.simulation.player,this.simulation.body):undefined,
       royaleReplay:this.renderer.royaleReplay?{impact:this.renderer.royaleReplay.impact}:undefined,
+      royaleCanReplay:this.royaleReplay.canReplay(),
       royaleGrenades:this.royaleMatch?{remaining:this.royaleGrenades.remaining,
         enabled:!this.paused&&!this.royaleMatch.snapshot().result&&this.royaleGrenades.canUse(this.simulation)}:undefined,
       graphicsError: this.graphicsError,

@@ -3,9 +3,9 @@ import type {StreetSimulation} from '../street-career/StreetSimulation.mjs';
 export const ROYALE_ACTOR_KIND:'royale-opponent';
 export function chooseRoyaleGoal(bot:{id:string;x:number;z:number;weapon?:string|null;turn?:number;skipPickup?:string|null;skipContest?:string|null;contestId?:string|null;y?:number;zoneRepath?:number;zoneCommitted?:boolean;side?:number},profile:{pace:number;scan:number;engage:number;delay:number;zoneLead?:number;patrol?:number},arena:{center:{x:number;z:number};radius:number;shrinkSpeed?:number},pickups:readonly {id:string;x:number;z:number;y?:number;kind?:string;collected?:boolean}[],others:readonly (NPC|Player)[],index:number,owners?:ReadonlyMap<string,string>):{type:'zone'|'pickup'|'contest'|'roam';point:{x:number;z:number}};
 export class RoyaleMatch3D{
- constructor(sim:StreetSimulation,anchor:{x:number;z:number},options?:{seatCount?:number;avatars?:readonly string[];openingSeconds?:number});
+ constructor(sim:StreetSimulation,anchor:{x:number;z:number},options?:{seatCount?:number;avatars?:readonly string[];openingSeconds?:number;zoneSeed?:number});
  onPlayerEliminatedBy?:(bot:NPC)=>void;
  step(dt:number):void;
- zone():{x:number;z:number;radius:number};
+ zone():{x:number;z:number;radius:number;anchorX:number;anchorZ:number};
  snapshot():{remaining:number;result:string|null;winnerId:string|null;playerEliminated:boolean;elapsed:number};
 }

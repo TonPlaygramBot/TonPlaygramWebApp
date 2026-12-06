@@ -1,0 +1,11 @@
+type Point={x:number;y:number;z:number};
+type Player={x:number;z:number;health:number;armor?:number;carId?:string|null;aircraftId?:string|null};
+type Body={y:number;grounded:boolean};
+type World={surface:(x:number,z:number,y?:number)=>number;clearance:(p:Point,height:number,radius:number)=>boolean;move:(p:Point,dx:number,dz:number,height:number,step?:number)=>boolean;clear:(a:Point,b:Point,cars:[])=>boolean};
+type Road={a:readonly number[];b:readonly number[];w:number;tunnel?:boolean;walk?:boolean;bridge?:boolean;layer?:number};
+export type RoyaleSupplyView=Point&{status:'incoming'|'ready';seconds:number;elevation:number;canClaim:boolean};
+export class RoyaleSupply {
+ step(time:number,zone:{x:number;z:number;radius:number},roads:readonly Road[],world:World,terrain:(x:number,z:number)=>number,player:Player):void;
+ claim(player:Player,body:Body):boolean;
+ view(time:number,player:Player,body:Body):RoyaleSupplyView|undefined;
+}

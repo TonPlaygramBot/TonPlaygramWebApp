@@ -311,7 +311,7 @@ test('the displayed ring uses the same delayed opening radius as arcade zone los
  const sim={world:world(),state:{npcs:[],pickups:[]},player:{...anchor,id:'local',health:100},
   body:{grounded:true,y:.08},cars:()=>[]};
  const match=new RoyaleMatch3D(sim,anchor);
- assert.deepEqual(match.zone(),{...anchor,radius:115});
+ assert.deepEqual(match.zone(),{...anchor,radius:115,anchorX:anchor.x,anchorZ:anchor.z});
  assert.equal(Math.min(...match.bots.map(b=>b.openingUntil)),12);
  assert.equal(Math.max(...match.bots.map(b=>b.openingUntil)),16.8);
  match.time=23;
@@ -320,4 +320,63 @@ test('the displayed ring uses the same delayed opening radius as arcade zone los
  assert.equal(match.zone().radius,99.5);
  match.time=90;
  assert.equal(match.zone().radius,12);
+});
+
+test('final ring varies by run and remains nested while minimap anchor stays fixed',()=>{
+ const site={x:25,z:-40};
+ const make=zoneSeed=>new RoyaleMatch3D({world:world(),state:{npcs:[],pickups:[]},
+  player:{...site,id:'local',health:100},body:{grounded:true,y:.08},cars:()=>[]},site,{zoneSeed});
+ const a=make(12345),b=make(67890),again=make(12345);
+ a.time=b.time=again.time=23;
+ const initial=a.zone();
+ assert.deepEqual(initial,{...site,anchorX:site.x,anchorZ:site.z,radius:115});
+ for(const seconds of [23.5,34,51,76,90,135]){
+  const old=a.zone();
+  a.time=b.time=again.time=seconds;
+  const now=a.zone();
+  assert.deepEqual(now,again.zone());
+  assert.ok(Math.hypot(old.x-now.x,old.z-now.z)+now.radius<=old.radius+1e-8);
+  assert.deepEqual([now.anchorX,now.anchorZ],[site.x,site.z]);
+ }
+ assert.equal(a.zone().radius,12);
+ assert.notDeepEqual(a.zone(),b.zone());
+});
+
+test('finale rejects roof and water points; an uncertified map keeps a wider ring',()=>{
+ const hazard={
+  ...world(),
+  surface(x,z,below){return x>0&&below===undefined?12:0;},
+  move(q,dx,dz){if(q.z<0){q.z+=.18;return true;}q.x+=dx;q.z+=dz;return false;}
+ };
+ const make=world=>new RoyaleMatch3D({world,state:{npcs:[],pickups:[]},player:{...anchor,id:'local',health:100},
+  body:{grounded:true,y:.08},cars:()=>[]},anchor,{zoneSeed:12345});
+ const valid=make(hazard);valid.time=100;
+ assert.equal(valid.zone().radius,12);
+ assert.ok(valid.zone().x<0&&valid.zone().z>=0);
+ const isolated=make({...world(),move(){return true;}});isolated.time=100;
+ assert.deepEqual(isolated.zone(),{...anchor,anchorX:0,anchorZ:0,radius:36});
+});
+
+test('player armor absorbs accepted scores, not ring loss, and replay names the decisive score after armor',()=>{
+ const make=(x,health,armor)=>({world:world(),state:{npcs:[],pickups:[]},player:{x,z:0,id:'local',health,armor},
+  body:{grounded:true,y:.08},cars:()=>[]});
+ const create=(s,seatCount)=>new RoyaleMatch3D(s,anchor,{seatCount,openingSeconds:0,zoneSeed:7});
+ const ready=(bot,x)=>Object.assign(bot,{x,z:0,heading:x>0?-Math.PI/2:Math.PI/2,weapon:'arcade-item'});
+ const one=make(0,9,12), absorbed=create(one,2);
+ ready(absorbed.bots[0],4);
+ absorbed.onPlayerEliminatedBy=()=>assert.fail('armor should prevent decisive attribution');
+ for(let i=0;i<18;i++)absorbed.step(.05);
+ assert.deepEqual([one.player.health,one.player.armor],[9,3]);
+ const two=make(0,9,6),decisive=create(two,3);
+ const [left,right]=decisive.bots;ready(left,-4);ready(right,4);
+ const attributions=[];
+ decisive.onPlayerEliminatedBy=bot=>attributions.push(bot.id);
+ for(let i=0;i<18;i++)decisive.step(.05);
+ assert.deepEqual([two.player.health,two.player.armor],[0,0]);
+ assert.deepEqual(attributions,[right.id]);
+ const far=make(124,10,99),outside=create(far,2);
+ outside.onPlayerEliminatedBy=()=>assert.fail('outside loss is not an opponent replay');
+ for(let i=0;i<3;i++)outside.step(.05);
+ assert.ok(far.player.health<10);
+ assert.equal(far.player.armor,99);
 });

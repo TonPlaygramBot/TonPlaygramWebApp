@@ -28,10 +28,10 @@ test('Turi marker reads heading and clamps outside the map without hiding zone w
 });
 
 test('minimap zone reads the live match center and shrinks without falling below the floor',()=>{
- const world={surface:()=>0,clearance:()=>true};
+ const world={surface:()=>0,clearance:()=>true,move(p,dx,dz){p.x+=dx;p.z+=dz;return false;}};
  const game=new RoyaleMatch3D({world,player:{x:17,z:-9,health:100},state:{}},{x:17,z:-9});
  const start=game.zone();
- assert.deepEqual(start,{x:17,z:-9,radius:115});
+ assert.deepEqual(start,{x:17,z:-9,radius:115,anchorX:17,anchorZ:-9});
  game.time=38;
  assert.equal(game.zone().radius,91.75);
  game.time=200;

@@ -14,9 +14,11 @@ export function buildRoyaleMiniMapRoads(roads,center){
 }
 export function projectRoyaleMiniMap(player,zone){
  const dx=player.x-zone.x,dz=player.z-zone.z,d=Math.hypot(dx,dz);
- const [x,y]=xy(player.x,player.z,zone);
+ const mapCenter={x:zone.anchorX??zone.x,z:zone.anchorZ??zone.z};
+ const [x,y]=xy(player.x,player.z,mapCenter);
+ const [ringX,ringY]=xy(zone.x,zone.z,mapCenter);
  const edgeLimit=SIZE/2-7;
  const fit=Math.min(1,edgeLimit/Math.max(1,Math.abs(x-CENTER),Math.abs(y-CENTER)));
  return {x:CENTER+(x-CENTER)*fit,y:CENTER+(y-CENTER)*fit,heading:-player.heading*180/Math.PI,
-  radius:zone.radius*SCALE,outside:d>zone.radius,offMap:fit<1};
+  radius:zone.radius*SCALE,ringX,ringY,outside:d>zone.radius,offMap:fit<1};
 }
