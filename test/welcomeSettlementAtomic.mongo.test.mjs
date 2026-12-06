@@ -137,6 +137,51 @@ test('isolated Welcome Bonus settlement rolls back a late failure and retries on
       assert.equal((await existingReceipts.findOne({_id:WELCOME_BONUS_ID+':budget:pool'})).spent,BASE_TPG);
     });
 
+
+    await t.test('competing signup/referral pairs cannot both settle against a cap for one pair', async () => {
+      const cappedDb=client.db('welcome_settlement_cap_fixture');
+      const cappedUsers=cappedDb.collection('users');
+      const cappedProofs=cappedDb.collection('welcome_bonus_verified_signups');
+      const cappedReceipts=cappedDb.collection('welcome_bonus_receipts_v2');
+      const pairs=Array.from({length:2},()=>({newId:new ObjectId(),inviterId:new ObjectId()}));
+      await cappedUsers.insertMany(pairs.flatMap(({newId,inviterId},i)=>[
+        account(newId,i*2),account(inviterId,i*2+1)
+      ]));
+      await cappedProofs.insertMany(pairs.map(({newId,inviterId})=>({
+        _id:verifiedWelcomeSignupKey(newId),provider:'telegram',
+        completedAt:new Date(now-10),inviterId
+      })));
+      const proofsBefore=await cappedProofs.find({}).sort({_id:1}).toArray();
+      const cappedWorker=createWelcomeBonusSettlement({...settings,db:cappedDb,cap:BASE_TPG+FRIEND_TPG});
+      await cappedWorker.initializeBudget();
+
+      const outcomes=await Promise.all(pairs.map(({newId})=>cappedWorker.settleAccount(newId)));
+      const winner=outcomes.findIndex(row=>row.base==='credited');
+      assert.notEqual(winner,-1);
+      const loser=1-winner;
+      assert.deepEqual(outcomes[winner],{base:'credited',friend:'credited'});
+      assert.deepEqual(outcomes[loser],{base:'budget_reached',friend:'not_eligible'});
+      assert.deepEqual(await cappedWorker.settleAccount(pairs[loser].newId),outcomes[loser]);
+
+      const expectedBaseId=[WELCOME_BONUS_ID,'base',String(pairs[winner].newId)].join(':');
+      const expectedFriendId=[WELCOME_BONUS_ID,'friend',String(pairs[winner].inviterId)].join(':');
+      const budgetId=[WELCOME_BONUS_ID,'budget','pool'].join(':');
+      const docs=await cappedReceipts.find({}).toArray();
+      assert.deepEqual(docs.map(row=>row._id).sort(),[expectedBaseId,expectedFriendId,budgetId].sort());
+      assert.equal(docs.find(row=>row._id===budgetId).spent,BASE_TPG+FRIEND_TPG);
+      for(const [index,pair] of pairs.entries()) {
+        for(const [id,expectedReceipt,amount] of [[pair.newId,expectedBaseId,BASE_TPG],
+            [pair.inviterId,expectedFriendId,FRIEND_TPG]]) {
+          const row=await cappedUsers.findOne({_id:id});
+          assert.equal(row.balance,3+(index===winner?amount:0));
+          assert.equal(row.transactions.length,index===winner?2:1);
+          if(index===winner) assert.equal(row.transactions.at(-1).transactionId,expectedReceipt);
+          assert.equal(row.marker,'untouched');
+        }
+      }
+      assert.deepEqual(await cappedProofs.find({}).sort({_id:1}).toArray(),proofsBefore);
+    });
+
   } finally {
     await client.close();
     await repl.stop();
