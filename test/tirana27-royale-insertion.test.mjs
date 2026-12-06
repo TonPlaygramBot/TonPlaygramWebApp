@@ -114,3 +114,75 @@ test('passing the target rejects a late pin without resetting the flight or losi
  assert.equal(selectRoyaleDropTarget(route,.12,.5),false);
  assert.equal(route.target,accepted);
 });
+
+test('turning takes lasting control from a ground pin and two handles flare over a short roof',()=>{
+ const p={x:0,z:0,speed:9,heading:0},b={y:13,yaw:0,grounded:false,vx:0,vy:-4.8,vz:-9};
+ const chute={packed:false,open:true,royale:true,steer:0,brake:0,target:{x:30,y:0,z:30}};
+ const roof={...flat,surface:(x,z,below=Infinity)=>Math.abs(x)<3&&z>=-4&&z<-.35&&below>=12?12:0};
+ assert.equal(stepRoyaleGlide(p,b,chute,{x:.35,y:0},roof,1.8,1/60),false);
+ assert.equal(chute.target,undefined);
+ let landed=false;
+ for(let i=0;i<120&&chute.open;i++)landed=stepRoyaleGlide(p,b,chute,{x:0,y:-1},roof,1.8,1/60);
+ assert.equal(landed,true);assert.equal(b.y,12);
+ assert.ok(p.z>=-4&&p.z<-.35);
+});
+
+test('swept roof contact is detected even when the glide endpoint overshoots the roof',()=>{
+ const p={x:0,z:0,speed:9,heading:0},b={y:10.18,yaw:0,grounded:false,vx:0,vy:-4.8,vz:-9};
+ const chute={packed:false,open:true,royale:true,steer:0,brake:0};
+ const roof={...flat,surface:(_x,z,below=Infinity)=>z>=-.9&&z<-.19&&below>=10?10:0};
+ assert.equal(stepRoyaleGlide(p,b,chute,{x:0,y:0},roof,1.8,.13),true);
+ assert.equal(b.y,10);assert.ok(p.z>=-.9&&p.z<-.19);assert.equal(p.speed,0);
+});
+
+test('roof pin labels only a full-clearance standing surface, never a parapet',()=>{
+ const target=royaleDropPoint(.12,.5);
+ const world={...flat,surface:(x,z,below=Infinity)=>{
+  const r=Math.hypot(x-target.x,z-target.z);
+  return below>=16&&r<.16?16:below>=12&&r<6?12:0;
+ }};
+ const route=createRoyaleInsertion(world);
+ assert.equal(selectRoyaleDropTarget(route,.12,.5),false);
+ assert.equal(route.target,undefined);
+ assert.equal(selectRoyaleDropTarget(route,.124,.5),true);
+ const pin=sampleRoyaleInsertion(route).target;
+ assert.equal(pin.roof,true);assert.equal(pin.y,12);
+});
+
+test('mapped city insertion touches down on stable roofs without legacy street snaps',async()=>{
+ const {StreetWorld}=await import('../webapp/src/games/tiranastreets-november/street-career/spatialCore.mjs');
+ const {WORLD}=await import('../webapp/src/games/tiranastreets-november/shared/engine.mjs');
+ const world=new StreetWorld(undefined,true,'royale-local-3d');
+ // Central-map geometry covers both sides of the flight path and a range of heights.
+ const ids=['236566862','236566880','236566885','386255999','404802164','404972890'];
+ let touchDowns=0;
+ for(const id of ids){
+  const building=WORLD.buildings.find(b=>String(b.id)===id);
+  if(!building)continue;
+  const x=building.p.reduce((n,p)=>n+p[0],0)/building.p.length;
+  const z=building.p.reduce((n,p)=>n+p[1],0)/building.p.length;
+  const u=.5+(x-ROYALE_ORBIT.x)/(2*ROYALE_ORBIT.rx),v=.5+(z-ROYALE_ORBIT.z)/(2*ROYALE_ORBIT.rz);
+  const route=createRoyaleInsertion(world);
+  if(!route||!selectRoyaleDropTarget(route,u,v)||!route.target.roof)continue;
+  for(let i=0;i<60*52;i++)if(advanceRoyaleInsertion(route,1/60).autoJump)break;
+  const s=sim();
+  assert.ok(releaseRoyaleInsertion(route,s),id);
+  let landed=false;
+  for(let i=0;i<60*40&&!landed;i++){
+   const {x:prevX,z:prevZ}=s.player;
+   landed=stepRoyaleGlide(s.player,s.body,s.access.parachute,{x:0,y:0},world,1.8,1/60);
+   assert.ok(Math.hypot(s.player.x-prevX,s.player.z-prevZ)<.20,`Legacy snap at ${id}`);
+  }
+  assert.ok(landed&&s.body.grounded&&!s.access.parachute.open,id);
+  assert.ok(Math.abs(s.body.y-route.target.y)<.001,id);
+  assert.ok(Math.hypot(s.player.x-x,s.player.z-z)<.6,id);
+  assert.ok(world.clearance({x:s.player.x,y:s.body.y+.02,z:s.player.z},1.8,.34),id);
+  const walk={x:s.player.x,y:s.body.y,z:s.player.z};
+  const startX=walk.x;
+  world.move(walk,.38,0,1.8,.28);
+  assert.ok(Math.abs(walk.x-startX-.38)<.01,`Standing roof blocked post-landing movement: ${id}`);
+  assert.ok(Math.abs(world.surface(walk.x,walk.z,walk.y+.28)-walk.y)<.1,id);
+  touchDowns++;
+ }
+ assert.ok(touchDowns>=4,`Only ${touchDowns} mapped roofs passed the landing test`);
+});

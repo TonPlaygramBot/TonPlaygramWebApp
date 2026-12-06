@@ -59,3 +59,43 @@ test('independent bonus window expires and does not consume the standard one-min
  supply.step(60,zone,roads,world,terrain,p);
  assert.equal(supply.view(60,p,body).kind,'standard');
 });
+
+test('mounts separate recoveries only on wide supported rooftop landings, never from street or air',()=>{
+ const routes=[
+  {id:'valid',start:{x:-12,y:0,z:0},roof:{x:0,y:6,z:0}},
+  {id:'narrow',start:{x:-12,y:0,z:30},roof:{x:0,y:6,z:30}},
+  {id:'blocked',start:{x:-12,y:0,z:60},roof:{x:0,y:6,z:60}}
+ ];
+ const roofWorld={...world,royaleRoofStairs:routes,
+  surface:(x,z,below)=>below>=6&&Math.abs(x)<6&&
+   (Math.abs(z)<6||Math.abs(z-30)<.25||Math.abs(z-60)<6)?6:.08,
+  clearance:({z})=>Math.abs(z-60)>6
+ };
+ const cache=new RoyaleSupplySequence(), body={y:6,grounded:true},p={x:2.6,z:0,health:65,armor:94}, ring={x:0,z:0,radius:90};
+ cache.step(1,ring,roads,roofWorld,terrain,p);
+ assert.equal(cache.view(1,p,body).kind,'roof');
+ assert.equal(cache.view(1,p,body).canClaim,true);
+ assert.equal(cache.view(1,{...p,z:30},body),undefined);
+ assert.equal(cache.view(1,{...p,z:60},body),undefined);
+ for(const wrong of [{...body,y:.08},{...body,y:4},{...body,grounded:false}]){
+  assert.equal(cache.view(1,p,wrong),undefined);
+  assert.equal(cache.claim(p,wrong),false);
+ }
+ assert.equal(cache.claim({...p,carId:'x'},body),false);
+ assert.equal(cache.claim({...p,aircraftId:'plane'},body),false);
+ cache.step(2,{...ring,x:200},roads,roofWorld,terrain,p);
+ assert.equal(cache.claim(p,body),false);
+ cache.step(3,ring,roads,roofWorld,terrain,p);
+ assert.equal(cache.claim(p,body),true);
+ assert.deepEqual([p.health,p.armor],[89,100]);
+ assert.equal(cache.claim(p,body),false);
+ assert.equal(cache.view(3,p,body),undefined);
+ const p2={...p,health:60};
+ const other=new RoyaleSupplySequence();other.step(1,ring,roads,roofWorld,terrain,p2);
+ assert.equal(other.view(1,{...p2,x:8},body).canClaim,false);
+ assert.equal(other.view(1,{...p2,health:100},body).canClaim,false);
+ assert.equal(other.claim({...p2,health:100},body),false);
+ assert.equal(other.claim(p2,body),true);
+ cache.step(60,ring,roads,roofWorld,terrain,p);
+ assert.equal(cache.view(60,p,{y:.08,grounded:true}).kind,'standard');
+});

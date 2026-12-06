@@ -84,11 +84,69 @@ export class RoyaleSupply {
  }
 }
 
+/** Arcade recovery cases are attached only to generated, walkable game routes. */
+const CARE_RADIUS=2.4, REVEAL_RADIUS=9, TOP_MARGIN=.3, CAP=40;
+const CARDINAL=[[1,0],[0,1],[-1,0],[0,-1]];
+const FLAT_SAMPLES=[[0,0],[.7,0],[-.7,0],[0,.7],[0,-.7]];
+const within=(p,q,r)=>(p.x-q.x)**2+(p.z-q.z)**2<r*r;
+const supportedRoof=(world,p)=>FLAT_SAMPLES.every(([dx,dz])=>{
+ const x=p.x+dx,z=p.z+dz;
+ return Math.abs(world.surface(x,z,p.y+TOP_MARGIN)-p.y)<.12&&world.clearance({x,y:p.y+.03,z},1.8,.42);
+});
+export class RoyaleRoofRecovery {
+ #sites;
+ #opened=new Set();
+ #zone;
+ #world;
+ step(zone,world,terrain){
+  this.#zone=zone;
+  this.#world=world;
+  if(this.#sites)return;
+  this.#sites=[];
+  const seen=new Set();
+  for(const {id,roof,start} of world.royaleRoofStairs??[]){
+   if(this.#sites.length>=CAP)break;
+   if(!id||seen.has(id)||!roof||!start||![roof.x,roof.y,roof.z,start.x,start.z].every(finite))continue;
+   const dx=roof.x-start.x,dz=roof.z-start.z,d=Math.hypot(dx,dz);
+   const offsets=d>0?[[dx/d,dz/d],...CARDINAL]:CARDINAL;
+   const site=offsets.map(([ux,uz])=>({x:roof.x+ux*2.6,z:roof.z+uz*2.6,y:roof.y,id})).find(p=>
+    p.y>terrain(p.x,p.z)+3.5&&supportedRoof(world,p)&&!this.#sites.some(q=>within(p,q,4)&&Math.abs(p.y-q.y)<1));
+   if(site){this.#sites.push(site);seen.add(id);}
+  }
+ }
+ find(player,body,radius){
+  if(!this.#zone||!body.grounded||player.health<=0||player.carId||player.aircraftId)return undefined;
+  let nearest, distance=radius*radius;
+  for(const p of this.#sites??[]){
+   const d=(p.x-player.x)**2+(p.z-player.z)**2;
+   if(d>=distance||this.#opened.has(p.id)||Math.abs(p.y-body.y)>.6||
+      !within(p,this.#zone,Math.max(0,this.#zone.radius-2)))continue;
+   nearest=p;distance=d;
+  }
+  return nearest;
+ }
+ claim(player,body){
+  if(player.health>=100&&(player.armor||0)>=100)return false;
+  const p=this.find(player,body,CARE_RADIUS);
+  if(!p||!supportedRoof(this.#world,p))return false;
+  player.health=Math.min(100,player.health+24);
+  player.armor=Math.min(100,Math.max(0,player.armor||0)+12);
+  this.#opened.add(p.id);return true;
+ }
+ view(player,body){
+  const p=this.find(player,body,REVEAL_RADIUS);
+  if(!p)return undefined;
+  return {x:p.x,y:p.y,z:p.z,kind:'roof',status:'ready',seconds:0,elevation:0,
+   canClaim:within(p,player,CARE_RADIUS)&&(player.health<100||(player.armor||0)<100)&&supportedRoof(this.#world,p)};
+ }
+}
+
 /** Distinct time windows; neither cache can be claimed or respawn after closing. */
 export class RoyaleSupplySequence {
  #regular=new RoyaleSupply();
  #bonus=new RoyaleSupply('bonus');
- step(...args){this.#regular.step(...args);this.#bonus.step(...args);}
- claim(player,body){return this.#bonus.claim(player,body)||this.#regular.claim(player,body);}
- view(time,player,body){return this.#regular.view(time,player,body)??this.#bonus.view(time,player,body);}
+ #roof=new RoyaleRoofRecovery();
+ step(...args){this.#regular.step(...args);this.#bonus.step(...args);this.#roof.step(args[1],args[3],args[4]);}
+ claim(player,body){return this.#roof.claim(player,body)||this.#bonus.claim(player,body)||this.#regular.claim(player,body);}
+ view(time,player,body){return this.#roof.view(player,body)??this.#regular.view(time,player,body)??this.#bonus.view(time,player,body);}
 }

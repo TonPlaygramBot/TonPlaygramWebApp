@@ -1,5 +1,10 @@
 // Fictional freestanding stairs for unmarked game scenery. Never infer real doors or routes.
-const STEP_LIMIT=.19, WIDTH=2.1, DEPTH=.46, MAX=8;
+import { ROYALE_ORBIT } from '../battle-royale/royaleInsertion.mjs';
+
+const STEP_LIMIT=.19, WIDTH=2.1, MAX_LOCAL_ROUTES=48, LEGACY_ROUTES=8;
+const GRID_SPACING=62;
+const STAIR_RADIUS=455;
+const RAIL_OFFSET=.97, RAIL_H=.79, RAIL_W=.065;
 const length=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 const dot=(x,z,nx,nz)=>x*nx+z*nz;
 const footprint=(p,ux,uz,nx,nz,w,d)=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v])=>[p.x+ux*w*u/2+nx*d*v/2,p.z+uz*w*u/2+nz*d*v/2]);
@@ -18,41 +23,159 @@ export function buildRoyaleRoofStairs(world,space,{ground,inside}){
   }
  }
  const atRoad=p=>cells.get(Math.floor(p.x/40)+','+Math.floor(p.z/40))?.some(r=>roadNear(r,p));
- const routes=[], used=new Set();
+ const previous=routesFor(world,space,{ground,inside,atRoad,legacy:true});
+ const options={ground,inside,atRoad,legacy:false};
+ const local=routesFor(world,space,{...options,previous,sideRun:true});
+ const outlying=routesFor(world,space,{...options,previous:[...previous,...local]});
+ return [...local,...outlying,...previous];
+}
+function routesFor(world,space,{ground,inside,atRoad,legacy,previous=[],sideRun=false}){
+ const routes=[], used=new Set(), candidates=[];
+ const tracked=new Set(previous.map(r=>r.buildingId));
+ const minHeight=legacy?4.5:3.1;
+ const depth=legacy?.46:.29;
  for(const b of world.buildings){
-  if(routes.length>=MAX)break;
-  if(b.name||b.special||b.landmark||b.heightBasis||b.visualHeightSource||(b.roofHeight??0)>.05||b.h<4.5||b.h>10||b.p.length>10)continue;
-  const center={x:b.p.reduce((s,p)=>s+p[0],0)/b.p.length,z:b.p.reduce((s,p)=>s+p[1],0)/b.p.length};
-  const bucket=Math.floor(center.x/200)+','+Math.floor(center.z/200);
+  if(b.name||b.special||b.landmark||b.heightBasis||b.visualHeightSource||(!legacy&&(b.part||b.holes?.length||tracked.has(String(b.id))))||(b.roofHeight??0)>.05||b.h<minHeight||b.h>(sideRun?18:10)||b.p.length>(legacy?10:14))continue;
+  const x=b.p.reduce((s,p)=>s+p[0],0)/b.p.length,z=b.p.reduce((s,p)=>s+p[1],0)/b.p.length;
+  const dx=x-ROYALE_ORBIT.x,dz=z-ROYALE_ORBIT.z;
+  const d=Math.hypot(dx,dz);
+  if(!legacy&&d>STAIR_RADIUS)continue;
+  // Cover the drop area before the outer city. The tile key avoids concentrating
+  // several prefabs on adjoining structures before other districts get a route.
+  candidates.push({b,d,bucket:legacy?Math.floor(x/200)+','+Math.floor(z/200):Math.floor(dx/GRID_SPACING)+','+Math.floor(dz/GRID_SPACING)});
+ }
+ if(!legacy)candidates.sort((a,b)=>a.d-b.d||String(a.b.id).localeCompare(String(b.b.id),'en'));
+ for(const {b,bucket} of candidates){
+  if(routes.length>=(legacy?LEGACY_ROUTES:MAX_LOCAL_ROUTES))break;
   if(used.has(bucket))continue;
   const edges=b.p.map((a,i)=>[a,b.p[(i+1)%b.p.length]]).filter(([a,d])=>length(a,d)>4.2).sort(([a,b],[c,d])=>length(c,d)-length(a,b));
-  for(const [v,w] of edges){
+  if(sideRun){
+   const route=sideRoute(b,edges,space,{ground,inside,atRoad},[...previous,...routes]);
+   if(route){used.add(bucket);routes.push(route);}
+   continue;
+  }
+  search: for(const [v,w] of edges)for(const shift of (legacy?[0]:[0,-.18,.18,-.29,.29])){
    const l=length(v,w),ux=(w[0]-v[0])/l,uz=(w[1]-v[1])/l;
    let nx=-uz,nz=ux;
-   const x=(v[0]+w[0])/2,z=(v[1]+w[1])/2;
+   const x=(v[0]+w[0])/2+ux*l*shift,z=(v[1]+w[1])/2+uz*l*shift;
    if(inside(x+nx*.4,z+nz*.4,b.p)){nx=-nx;nz=-nz;}
    const pos=(d,u=0)=>({x:x+nx*d+ux*u,z:z+nz*d+uz*u});
    if([-.72,0,.72].some(u=>{const p=pos(-1.35,u);return !inside(p.x,p.z,b.p);}))continue;
    const roof=pos(-1.35),y=space.surface(roof.x,roof.z);
-   const edge=pos(.7),base=ground(edge.x,edge.z)+.08, rise=y-base;
-   if(rise<4.5||rise>10.5||!space.clearance({...roof,y},1.78,.37))continue;
-   const n=Math.ceil((rise+.6)/STEP_LIMIT),start=pos(.70+n*DEPTH+.6),startY=ground(start.x,start.z)+.08;
+   if(!legacy&&[-.6,.6].some(u=>{const p=pos(-1.55,u);
+    return !inside(p.x,p.z,b.p)||Math.abs(space.surface(p.x,p.z)-y)>.035;
+   }))continue;
+   const edge=pos(legacy?.7:.6),base=ground(edge.x,edge.z)+.08, rise=y-base;
+   if(rise<minHeight||rise>10.5||!space.clearance({...roof,y},1.78,.37))continue;
+   const n=Math.ceil((rise+(legacy?.6:.38))/STEP_LIMIT),start=pos(.70+n*depth+.6),startY=ground(start.x,start.z)+.08;
    if(Math.abs(startY-base)>.4||(y-startY)/n>STEP_LIMIT)continue;
    const stepRise=(y-startY)/n, treads=[];
    let clear=true;
    for(let i=0;i<n;i++){
-    const p=pos(.70+(n-i)*DEPTH-.24),floor=startY+stepRise*(i+1);
+    const p=pos(.70+(n-i)*depth-(legacy?.24:depth/2)),floor=startY+stepRise*(i+1);
     if(floor<ground(p.x,p.z)||atRoad(p)||[-.65,0,.65].some(u=>{const c=pos(dot(p.x-x,p.z-z,nx,nz),u);return !space.clearance({...c,y:floor},1.78,.34);})){clear=false;break;}
-    treads.push({...p,y:floor,w:WIDTH,d:DEPTH+.025,h:.22,ux,uz,nx,nz});
+    treads.push({...p,y:floor,w:WIDTH,d:depth+.025,h:.22,ux,uz,nx,nz});
    }
    if(!clear||atRoad(start)||!space.clearance({...start,y:startY},1.78,.34))continue;
+   // Reject overlaps near tile boundaries even when both hosts are in different tiles.
+   if(!legacy&&[...previous,...routes].some(route=>Math.hypot(start.x-route.start.x,start.z-route.start.z)<48&&
+    route.treads.some(t=>treads.some(r=>Math.hypot(r.x-t.x,r.z-t.z)<2.9))))continue;
    const land=pos(-.33);
    treads.push({...land,y,w:WIDTH,d:2.57,h:.16,ux,uz,nx,nz});
-   const id='royale-fictional-roof:'+routes.length;
+   const id='royale-fictional-roof:'+b.id;
    if(Math.abs(space.surface(roof.x,roof.z,y+.05)-y)>.001)continue;
-   routes.push({id,start:{...start,y:startY},roof:{...roof,y},treads,solids:treads.map((e,i)=>({id:id+':'+i,baseY:0,minY:e.y-e.h,h:e.y,p:footprint(e,ux,uz,nx,nz,e.w,e.d)}))});
-   used.add(bucket);break;
+   const solids=treads.map((e,i)=>({id:id+':'+i,baseY:0,minY:e.y-e.h,h:e.y,p:footprint(e,ux,uz,nx,nz,e.w,e.d)}));
+   // Local capsule barriers track both rails; ends stay open for entry/exit.
+      if(!legacy)addRails(solids,id,treads);
+   const route={id,buildingId:String(b.id),start:{...start,y:startY},roof:{...roof,y},treads,solids};
+   if(!legacy&&!canWalkRoute(space,route))continue;
+   routes.push(route);
+   used.add(bucket);break search;
   }
  }
  return routes;
+}
+
+function addRails(solids,id,treads){
+ for(const [i,t] of treads.entries())for(const side of [-1,1]){
+  const {ux,uz,nx,nz}=t;
+  const rail={x:t.x+ux*RAIL_OFFSET*side,z:t.z+uz*RAIL_OFFSET*side};
+  solids.push({id:id+':rail:'+i+':'+side,baseY:0,minY:t.y-.03,h:t.y+RAIL_H,p:footprint(rail,ux,uz,nx,nz,RAIL_W,t.d)});
+ }
+}
+
+function sideRoute(b,edges,space,{ground,inside,atRoad},others){
+ // A game-built steel stair runs alongside a blank rear/side wall, then
+ // turns onto a short top platform. The entire ascent stays outside the shell.
+ const depth=.28, outside=1.55, landingInset=1.55;
+ for(const [a,edge] of edges){
+  const l=length(a,edge);
+  if(l<10)continue;
+  for(const sign of [1,-1]){
+   const fx=(edge[0]-a[0])*sign/l,fz=(edge[1]-a[1])*sign/l;
+   const x=(a[0]+edge[0])/2,z=(a[1]+edge[1])/2;
+   let nx=-fz,nz=fx;
+   if(inside(x+nx*.4,z+nz*.4,b.p)){nx=-nx;nz=-nz;}
+   const pos=(u,d)=>({x:x+fx*u+nx*d,z:z+fz*u+nz*d});
+   for(const end of [l*.25,l*.36,l*.42,0]){
+    const roof=pos(end+.4,-landingInset),y=space.surface(roof.x,roof.z);
+    if(![end-.24,end+.4,end+1.02].every(u=>{
+     const p=pos(u,-landingInset);
+     return inside(p.x,p.z,b.p)&&Math.abs(space.surface(p.x,p.z)-y)<.035&&space.clearance({...p,y},1.78,.35);
+    }))continue;
+    const base=pos(end,outside),dy=y-(ground(base.x,base.z)+.08);
+    if(dy<3.1||dy>18.5)continue;
+    const n=Math.ceil((dy+.45)/STEP_LIMIT);
+    const begin=end-n*depth-1.05;
+    if(begin<-.5*l+.6)continue;
+    const start=pos(begin,outside),startY=ground(start.x,start.z)+.08;
+    const rise=(y-startY)/n;
+    if(rise<=0||rise>STEP_LIMIT||Math.abs(n*rise-dy)>.5||atRoad(start)||!space.clearance({...start,y:startY},1.78,.4))continue;
+    const treads=[];
+    for(let i=0;i<n;i++){
+     const u=end-.45-(n-i-.5)*depth,p=pos(u,outside),floor=startY+rise*(i+1);
+     if(floor<ground(p.x,p.z)||atRoad(p)||[outside-.62,outside,outside+.62].some(d=>{
+      const q=pos(u,d);return !space.clearance({...q,y:floor},1.78,.34);
+     }))break;
+     treads.push({...p,y:floor,w:WIDTH,d:depth+.025,h:.18,ux:nx,uz:nz,nx:fx,nz:fz});
+    }
+    if(treads.length!==n||[-1.33,-.7,0,.72,1.48,2.1].some(d=>[-.65,0,.65].some(u=>{
+     const p=pos(end+.4+u,d);return (d>=.72&&atRoad(p))||!space.clearance({...p,y},1.78,.38);
+    })))continue;
+    const landing=pos(end+.4,.34),turn={...pos(end+.4,outside),y};
+    treads.push({...landing,y,w:1.68,d:3.94,h:.16,ux:fx,uz:fz,nx,nz});
+    if(others.some(route=>Math.hypot(start.x-route.start.x,start.z-route.start.z)<48&&
+     route.treads.some(t=>treads.some(r=>Math.hypot(r.x-t.x,r.z-t.z)<2.9))))continue;
+    const id='royale-fictional-roof:'+b.id;
+    const solids=treads.map((t,i)=>({id:id+':'+i,baseY:0,minY:t.y-t.h,h:t.y,p:footprint(t,t.ux,t.uz,t.nx,t.nz,t.w,t.d)}));
+    addRails(solids,id,treads.slice(0,-1));
+    const route={id,buildingId:String(b.id),sideRun:true,start:{...start,y:startY},roof:{...roof,y},treads,solids,turn};
+    if(canWalkRoute(space,route))return route;
+   }
+  }
+ }
+ return null;
+}
+
+// Use the same swept capsule that plays the match. Candidate solids are indexed
+// in a small throwaway overlay: no rejected route ever touches the real world.
+function canWalkRoute(space,route){
+ const preview=Object.assign(Object.create(space),{cells:new Map(),solids:[]});
+ for(const solid of route.solids)preview.indexSolid(solid);
+ preview.nearby=(x,z)=>[...space.nearby(x,z),...(preview.cells.get(Math.floor(x/40)+','+Math.floor(z/40))||[])];
+ const p={...route.start};
+ if(!preview.clearance(p,1.78))return false;
+ const path=route.turn?[...route.treads.slice(0,-1),route.turn,route.treads.at(-1)]:route.treads;
+ for(const target of [...path,route.roof]){
+  preview.move(p,target.x-p.x,target.z-p.z,1.78,.28);
+  if(Math.hypot(p.x-target.x,p.z-target.z)>.24||p.y<target.y-.25||p.y>target.y+.405)return false;
+ }
+ if(Math.abs(p.y-route.roof.y)>.033)return false;
+ for(const target of [...path].reverse().concat(route.start)){
+  preview.move(p,target.x-p.x,target.z-p.z,1.78,.28);
+  const support=preview.surface(p.x,p.z,p.y+.03);
+  if(Math.hypot(p.x-target.x,p.z-target.z)>.24||support<p.y-.64)return false;
+  p.y=support;
+ }
+ return Math.abs(p.y-route.start.y)<.19;
 }

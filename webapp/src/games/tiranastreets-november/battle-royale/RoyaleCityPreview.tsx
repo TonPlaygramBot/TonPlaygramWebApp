@@ -95,6 +95,7 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
  const roads=useMemo(()=>inFlight?cityPlannerRoads():'',[inFlight]);
  const plane=flight?dropUv(flight.x,flight.z):[.5,.5];
  const pin=flight?.target?dropUv(flight.target.x,flight.target.z):null;
+ const roofPin=flight?.target?.roof===true;
  const gameOver=!!(view?.royale?.playerEliminated||view?.royale?.result);
  const showRecap=gameOver&&!view?.royaleReplay;
  const recap=showRecap?royaleRecap(view?.royale):null;
@@ -151,14 +152,14 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
     {view.royale.allyCue.active?'ALLY FOLLOWING':view.royale.allyCue.cooldown>0?`COME HERE · ${Math.ceil(view.royale.allyCue.cooldown)}s`:'COME HERE'}
   </button>}
   {started&&view?.royaleSupply&&!gameOver&&!view.paused&&!view.royaleReplay&&<div className={`tsc-royale-supply ${view.royaleSupply.kind==='bonus'?'is-bonus':''}`}>
-   {view.royaleSupply.canClaim?<button type="button" onClick={()=>runtime.current?.action('royale-supply')}>{view.royaleSupply.kind==='bonus'?'OPEN BONUS CACHE':'OPEN SUPPLY · HP + SHIELD'}</button>:
-    <span role="status">{view.royaleSupply.kind==='bonus'?(view.royaleSupply.status==='incoming'?'BONUS INCOMING':'BONUS AVAILABLE'):(view.royaleSupply.status==='incoming'?'SUPPLY INCOMING':'SUPPLY AVAILABLE')} · {view.royaleSupply.seconds}s</span>}
+   {view.royaleSupply.canClaim?<button type="button" onClick={()=>runtime.current?.action('royale-supply')}>{view.royaleSupply.kind==='roof'?'OPEN ROOFTOP MEDKIT':view.royaleSupply.kind==='bonus'?'OPEN BONUS CACHE':'OPEN SUPPLY · HP + SHIELD'}</button>:
+    view.royaleSupply.kind==='roof'?<span>ROOFTOP MEDKIT</span>:<span role="status">{view.royaleSupply.kind==='bonus'?(view.royaleSupply.status==='incoming'?'BONUS INCOMING':'BONUS AVAILABLE'):(view.royaleSupply.status==='incoming'?'SUPPLY INCOMING':'SUPPLY AVAILABLE')} · {view.royaleSupply.seconds}s</span>}
   </div>}
   {started&&view?.insertion&&<section className="tsc-royale-flight" aria-label="Flight over central Tirana">
    <div><strong>Flight over Tirana</strong><small>Choose where to jump · {view.insertion.secondsLeft}s</small>
     <progress aria-label="Flight progress" value={view.insertion.progress} max={1}/>
     <small role="status">{dropNotice||'Tap the planner to place a landing pin'}</small>
-    {pin&&<small>{view.insertion.inRange?'Pin in range · jump or wait for auto-release':'Waiting for pin to come into range'}</small>}
+    {pin&&<small>{roofPin?'Rooftop pin':'Landing pin'} · {view.insertion.inRange?'In range: jump or wait for auto-release':'Waiting to come into range'}</small>}
    </div>
    <div className="tsc-royale-flight-buttons">
     <button type="button" disabled={!view.insertion.canJump} onClick={()=>{
@@ -180,11 +181,13 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
     <path d={roads} stroke="#7e9ea7" opacity=".62" strokeWidth=".38" fill="none" />
     <text x="2" y="7" fill="#eef5e8" fontSize="4">N ↑</text>
     <circle cx={100*plane[0]} cy={72*plane[1]} r="3" fill="#fff" />
-    {pin&&<circle cx={100*pin[0]} cy={72*pin[1]} r="4" fill="#fbac5c" stroke="#fff" />}
+    {pin&&(roofPin
+      ?<rect x={100*pin[0]-3.5} y={72*pin[1]-3.5} width="7" height="7" rx="1" fill="#8fdbf0" stroke="#fff" />
+      :<circle cx={100*pin[0]} cy={72*pin[1]} r="4" fill="#fbac5c" stroke="#fff" />)}
    </svg>
   </section>}
   {view?.royaleGlide&&!view.paused&&<aside className="tsc-royale-glide" aria-label="Parachute controls">
-   <strong>{view.royaleGlide.altitude} m</strong> · One hand steers · Both slow down · Steering can change your landing
+   <strong>{view.royaleGlide.altitude} m</strong> · One hand steers · Hold both to slow down
   </aside>}
   {started&&view?.paused&&!view.insertion&&!gameOver&&<div className="tsc-loading"><button type="button" onClick={()=>runtime.current?.resume()}>Resume</button></div>}
   {gameOver&&view?.royaleReplay&&<div className="tsc-royale-replay" aria-label="Elimination replay">
