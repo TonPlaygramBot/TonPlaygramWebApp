@@ -12,6 +12,7 @@ import {WORLD} from '../shared/world.mjs';
 import {ROYALE_ORBIT} from './royaleInsertion.mjs';
 import {MovementStick} from '../MovementStick';
 import {captureCityPointer} from '../captureCityPointer';
+import {CartoonGradeControl,useComicColour} from '../CartoonGradeControl';
 import '../street-career/street-career.css';
 import './royale-city.css';
 import './royale-replay.css';
@@ -36,6 +37,7 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
  const [message,setMessage]=useState('Loading the Tirana 27 3D map');
  const [matchMode,setMatchMode]=useState<'solo'|'duo'>('solo');
  const [leftHanded,setLeftHanded]=useState(false);
+ const [comicColour,setComicColour]=useComicColour();
  const [started,setStarted]=useState(false),[round,setRound]=useState(0);
  const nextWeatherRound=useRef(0);
  const starting=useRef(false),recapTitle=useRef<HTMLHeadingElement>(null);
@@ -121,7 +123,7 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
  const touchToggle=(id:string)=>touchAction(()=>runtime.current?.action(id),!!action(id)?.enabled);
  const interact=view?.actions.find(a=>a.id==='interact'&&a.visible&&a.enabled&&['vehicle','exit','loot'].includes(a.kind||''));
  return <main className={`tsc tsc-royale ${car?'is-driving':'is-on-foot'}${leftHanded?' is-left-handed':''}`} style={{'--action-size':`${view?.settings.buttonSize??54}px`,'--control-opacity':view?.settings.opacity??.85} as CSSProperties}
-  aria-label="Tirana 27 · Battle Royale VS AI">
+  data-comic-colour={comicColour?'on':undefined} aria-label="Tirana 27 · Battle Royale VS AI">
   <div ref={root} className="tsc-world"/>
   <header className="tsc-header"><strong>TIRANA 27 <small>{`BATTLE ROYALE · ${matchMode.toUpperCase()} VS AI${view?.royaleWeather?` · ${view.royaleWeather.toUpperCase()}`:''}`}</small></strong><button type="button" onClick={onExit}>Leave match</button></header>
   {!view?.ready&&!error&&<div className="tsc-loading" role="status">{message}…</div>}
@@ -147,6 +149,7 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
      <option value="standard">Standard</option><option value="left">Left-handed</option>
     </select>
    </label>
+   <CartoonGradeControl enabled={comicColour} onToggle={setComicColour}/>
    <small>Next conditions: {royaleWeatherForRound(nextWeatherRound.current)?.name}</small>
    <button type="button" onClick={start} disabled={!validRoyaleLoadout(loadout)}>Start match</button>
 

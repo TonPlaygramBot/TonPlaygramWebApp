@@ -375,3 +375,8 @@
     background:#aecbf7; border:2px solid #e4f0ff; box-shadow:0 3px 0 #263f71;
   }
 }
+
+/* Optional colour grade for the 3D canvas only. Leave UI, HUD, and minimap colours alone. */
+.tsc[data-comic-colour='on'] > .tsc-world > canvas {
+  filter:saturate(1.12) contrast(1.045);
+}
