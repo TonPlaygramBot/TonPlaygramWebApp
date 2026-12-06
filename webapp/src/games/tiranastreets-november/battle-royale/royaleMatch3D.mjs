@@ -1,10 +1,10 @@
 // Rules for computer entrants inside Tirana 27's local 3D arcade match.
 // Uses virtual game distances, the existing character controller and pickup state.
 const profiles=Object.freeze([
- {id:'collector',pace:3.4,scan:52,engage:19,delay:1.35},
- {id:'explorer',pace:3.9,scan:43,engage:22,delay:1.50},
- {id:'sprinter',pace:4.6,scan:34,engage:25,delay:1.20},
- {id:'survivor',pace:3.6,scan:47,engage:18,delay:1.65}
+ {id:'collector',pace:3.4,scan:52,engage:19,delay:1.35,zoneLead:1.8,patrol:.38},
+ {id:'explorer',pace:3.9,scan:43,engage:22,delay:1.50,zoneLead:2.8,patrol:.62},
+ {id:'sprinter',pace:4.6,scan:34,engage:25,delay:1.20,zoneLead:1.0,patrol:.48},
+ {id:'survivor',pace:3.6,scan:47,engage:18,delay:1.65,zoneLead:3.5,patrol:.27}
 ]);
 const gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const FALLBACK_ITEM='polyPistol01Attack';
@@ -60,12 +60,51 @@ function moveToward(floor,bot,point,stride,now){
  return straight;
 }
 export const ROYALE_ACTOR_KIND='royale-opponent';
-export function chooseRoyaleGoal(bot,profile,arena,pickups,others,index){
- if(gap(bot,arena.center)>arena.radius-6)return {type:'zone',point:arena.center};
- let item=null,best=profile.scan;
+// Rules use only the virtual arena and item state. Reserve at most one item per
+// contestant, favouring an existing reachable choice over tiny distance changes.
+function pickupOwners(bots,pickups,arena){
+ const available=pickups.filter(p=>!p.collected&&p.kind!=='ammo'&&gap(p,arena.center)<arena.radius-3);
+ const owners=new Map();
+ const nominees=[];
+ for(let i=0;i<bots.length;i++){
+  const bot=bots[i],profile=profiles[i%profiles.length];
+  if(bot.health<=0||bot.weapon||inZoneTransition(bot,profile,arena))continue;
+  for(const p of available){
+   if(p.id===bot.skipPickup||!samePickupLevel(bot,p))continue;
+   const d=gap(bot,p);
+   if(d<=profile.scan)nominees.push({bot,p,score:d-(bot.goal?.type==='pickup'&&bot.goal.point.id===p.id?2.5:0),i});
+  }
+ }
+ nominees.sort((a,b)=>a.score-b.score||a.i-b.i);
+ const claimed=new Set();
+ for(const {bot,p} of nominees)if(!claimed.has(bot.id)&&!owners.has(p.id)){
+  owners.set(p.id,bot.id);claimed.add(bot.id);
+ }
+ return owners;
+}
+const samePickupLevel=(bot,p)=>!Number.isFinite(bot.y)||!Number.isFinite(p.y)||Math.abs(p.y-bot.y)<=2.6;
+function inZoneTransition(bot,profile,arena){
+ const padding=6+(arena.shrinkSpeed??0)*(profile.zoneLead??0)+(bot.zoneCommitted?3.5:0);
+ return gap(bot,arena.center)>arena.radius-padding;
+}
+function zoneGoal(bot,arena,index){
+ // Project inside the shrinking ring along the entrant's current bearing,
+ // not all the way to the same point in the middle. A stalled route changes
+ // bearing before another attempt, without moving the bot through scenery.
+ const {center,radius}=arena;
+ const direct=Math.atan2(bot.z-center.z,bot.x-center.x);
+ const angle=direct+((index%5)-2)*.11+(bot.zoneRepath??0)*(bot.side===1?-.44:.44);
+ const inner=Math.max(2,radius*.53);
+ return {x:center.x+Math.cos(angle)*inner,z:center.z+Math.sin(angle)*inner};
+}
+export function chooseRoyaleGoal(bot,profile,arena,pickups,others,index,owners){
+ if(inZoneTransition(bot,profile,arena))return {type:'zone',point:zoneGoal(bot,arena,index)};
+ let item=null,best=Infinity;
  if(!bot.weapon)for(const p of pickups){
-  if(p.collected||p.kind==='ammo'||p.id===bot.skipPickup)continue;
-  const d=gap(bot,p);if(d<best&&gap(p,arena.center)<arena.radius-3){best=d;item=p;}
+  if(p.collected||p.kind==='ammo'||p.id===bot.skipPickup||!samePickupLevel(bot,p))continue;
+  if(owners?.has(p.id)&&owners.get(p.id)!==bot.id)continue;
+  const d=gap(bot,p),score=d-(owners?.get(p.id)===bot.id?profile.scan:0);
+  if(d<=profile.scan&&score<best&&gap(p,arena.center)<arena.radius-3){best=score;item=p;}
  }
  if(item)return {type:'pickup',point:item};
  let target=null;best=profile.engage;
@@ -75,7 +114,7 @@ export function chooseRoyaleGoal(bot,profile,arena,pickups,others,index){
   if(d<profile.engage&&score<best&&gap(other,arena.center)<arena.radius){best=score;target=other;}
  }
  if(target&&bot.weapon)return {type:'contest',point:target};
- const angle=index*2.399963+(bot.turn??0)*.78,range=arena.radius*(.28+(index%4)*.13);
+ const angle=index*2.399963+(bot.turn??0)*.78,range=arena.radius*(profile.patrol??(.28+(index%4)*.13));
  return {type:'roam',point:{x:arena.center.x+Math.cos(angle)*range,z:arena.center.z+Math.sin(angle)*range}};
 }
 export class RoyaleMatch3D{
@@ -103,9 +142,15 @@ export class RoyaleMatch3D{
   this.acc+=Math.min(.10,dt);
   if(this.acc<.12)return;
   const elapsed=this.acc;this.acc=0;this.time+=elapsed;
-  const radius=Math.max(12,115-Math.max(0,this.time-18)*1.55),arena={center,radius};
+  const radius=Math.max(12,115-Math.max(0,this.time-18)*1.55),arena={center,radius,shrinkSpeed:this.time>=18&&radius>12?1.55:0};
   // Only the existing isolated preview's entities participate.
   const actors=[...bots,p];const floor=sim.world;
+  for(const b of bots){
+   if(this.time>=(b.retryPickupAt??0))b.skipPickup=null;
+   if(this.time>=(b.retryContestAt??0))b.skipContest=null;
+  }
+  const pickups=sim.state.pickups??[];
+  const owners=pickupOwners(bots,pickups,arena),claimants=new Set(owners.values());
   const tags=new Map();
   let playerTags=0,cars;
   const playerTagSources=[];
@@ -113,12 +158,12 @@ export class RoyaleMatch3D{
    const b=bots[i],profile=profiles[i%profiles.length];
    if(b.health<=0){b.speed=0;continue;}
    b.speed=0;b.motion='idle';b.anim='idle';
-   if(this.time>=(b.retryPickupAt??0))b.skipPickup=null;
-   if(this.time>=(b.retryContestAt??0))b.skipContest=null;
    // The city was built for exploration: some drop pockets have no nearby
    // pickups. Give stranded entrants a standard game item after a brief search.
-   if(!b.weapon&&this.time>=5+(i%5)*.65){b.weapon=FALLBACK_ITEM;b.nextTag=this.time+.55;}
-   let goal=chooseRoyaleGoal(b,profile,arena,sim.state.pickups??[],actors,i);
+   if(!b.weapon&&this.time>=5+(i%5)*.65+(claimants.has(b.id)?1.25:0)){b.weapon=FALLBACK_ITEM;b.nextTag=this.time+.55;}
+   let goal=chooseRoyaleGoal(b,profile,arena,pickups,actors,i,owners);
+   b.zoneCommitted=goal.type==='zone';
+   if(!b.zoneCommitted)b.zoneRepath=0;
    const lostPoints=b.previousHealth!==undefined&&b.health<=b.previousHealth-TAG_POINTS/2;
    b.previousHealth=b.health;
    if(goal.type==='zone'||this.time>=(b.retreatUntil??0))b.retreat=null;
@@ -179,7 +224,7 @@ export class RoyaleMatch3D{
      else if(type==='contest'){b.skipContest=point.id;b.retryContestAt=this.time+2.2;}
      else if(type==='roam')b.turn=(b.turn+1)%16;
      else if(type==='retreat')b.retreat=null;
-     else b.side=1-(b.side??0);
+     else {b.zoneRepath=((b.zoneRepath??0)+1)%6;b.side=1-(b.side??0);}
      b.blocked=0;b.detour=0;
     }
    }

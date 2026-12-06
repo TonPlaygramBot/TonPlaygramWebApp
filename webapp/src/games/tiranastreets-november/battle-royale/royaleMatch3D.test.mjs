@@ -166,3 +166,49 @@ test('only a decisive accepted opponent score emits replay attribution; callback
  for(let i=0;i<3;i++)outside.step(.05);
  assert.equal(zoneOnly.player.health,0);
 });
+
+test('close unarmed entrants do not both chase the same ground pickup or head to an upper floor',()=>{
+ const sim={world:world(),state:{npcs:[],pickups:[
+  {id:'stairs-top',weapon:'upper-token',x:22,z:0,y:7},
+  {id:'left',weapon:'left-token',x:26,z:-1,y:.08},
+  {id:'right',weapon:'right-token',x:26,z:1,y:.08}
+ ]},player:{...anchor,id:'local',health:100},body:{grounded:true,y:.08},cars:()=>[]};
+ const match=new RoyaleMatch3D(sim,anchor,{seatCount:3});
+ const [first,second]=match.bots;
+ Object.assign(first,{x:22,z:-.4});Object.assign(second,{x:22,z:.4});
+ for(let i=0;i<3;i++)match.step(.05);
+ assert.deepEqual([first.goal.point.id,second.goal.point.id],['left','right']);
+ for(let i=0;i<36;i++)match.step(.05);
+ assert.deepEqual([first.weapon,second.weapon],['left-token','right-token']);
+ assert.equal(sim.state.pickups[0].collected,undefined);
+});
+
+test('ring movement anticipates closure and stays spread across different bearings',()=>{
+ const arena={center:anchor,radius:50,shrinkSpeed:1.55};
+ const early={...profile,zoneLead:3.5},late={...profile,zoneLead:0};
+ const bot={id:'a',x:41,z:0,weapon:null};
+ assert.equal(chooseRoyaleGoal(bot,late,arena,[],[],0).type,'roam');
+ const goal=chooseRoyaleGoal(bot,early,arena,[],[],0);
+ assert.equal(goal.type,'zone');
+ assert.ok(Math.hypot(goal.point.x,goal.point.z)<30);
+ const opposite=chooseRoyaleGoal({...bot,x:-41},early,arena,[],[],1);
+ assert.ok(goal.point.x>20&&opposite.point.x< -20);
+ const returnPass=chooseRoyaleGoal({...bot,x:39,zoneCommitted:true},early,arena,[],[],0);
+ assert.equal(returnPass.type,'zone','do not repeatedly switch goals at the ring threshold');
+ const reroute=chooseRoyaleGoal({...bot,zoneRepath:1,side:0},early,arena,[],[],0);
+ assert.notDeepEqual(reroute.point,goal.point);
+});
+
+test('blocked zone movement eventually probes a different inbound bearing without teleporting',()=>{
+ const sim={world:{...world(),move(){}},state:{npcs:[],pickups:[]},
+  player:{...anchor,id:'local',health:100},body:{grounded:true,y:.08},cars:()=>[]};
+ const match=new RoyaleMatch3D(sim,anchor,{seatCount:2});
+ const [bot]=match.bots;
+ Object.assign(bot,{x:110,z:0});
+ for(let i=0;i<3;i++)match.step(.05);
+ const original=bot.goal.point;
+ for(let i=0;i<30;i++)match.step(.05);
+ assert.notDeepEqual(bot.goal.point,original);
+ assert.equal(bot.goal.type,'zone');
+ assert.deepEqual([bot.x,bot.z,bot.speed],[110,0,0]);
+});
