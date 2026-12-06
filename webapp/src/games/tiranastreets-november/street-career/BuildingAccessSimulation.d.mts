@@ -5,7 +5,7 @@ export class BuildingAccessSimulation {
  sites:AccessSite[];
  travel:null|{siteId:string;kind:string;from:AccessPoint;to:AccessPoint;elapsed:number;duration:number};
  binoculars:boolean;
- parachute:{packed:boolean;open:boolean};
+ parachute:{packed:boolean;open:boolean;royale?:boolean;steer?:number;brake?:number};
  collected:Set<string>;
  candidates():StreetAction[];
  actions():StreetAction[];

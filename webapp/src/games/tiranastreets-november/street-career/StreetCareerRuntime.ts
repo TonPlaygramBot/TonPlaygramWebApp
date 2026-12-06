@@ -1,6 +1,6 @@
 import {RoyaleGrenades} from '../battle-royale/royaleStarter.mjs';
 import {RoyaleMatch3D} from '../battle-royale/royaleMatch3D.mjs';
-import {createRoyaleInsertion,sampleRoyaleInsertion,advanceRoyaleInsertion,releaseRoyaleInsertion,type RoyaleInsertion} from '../battle-royale/royaleInsertion.mjs';
+import {createRoyaleInsertion,sampleRoyaleInsertion,advanceRoyaleInsertion,releaseRoyaleInsertion,type RoyaleInsertion,type RoyaleInsertionSample} from '../battle-royale/royaleInsertion.mjs';
 import {ROYALE_HUMANS} from '../battle-royale/royaleHumanRoster.mjs';
 import {assignCarriedSlot,carryEligible,canSelectCarriedItem} from '../shared/carriedLoadout.mjs';
 import {reserveCapacity} from '../shared/ammunition.mjs';
@@ -67,7 +67,8 @@ export type StreetView = {
   objective: ReturnType<StreetSimulation['objective']>;
   settings: StreetSettings;
   metrics: StreetRenderer['metrics'];
-  insertion?: {progress:number;canJump:boolean};
+  insertion?: RoyaleInsertionSample;
+  royaleGlide?: {altitude:number};
   royale?: {remaining:number;result:string|null;winnerId:string|null;playerEliminated:boolean;elapsed:number};
   royaleGrenades?: {remaining:number;enabled:boolean};
   arcadeCue?: { kind: string; id: number };
@@ -371,20 +372,23 @@ export class StreetCareerRuntime {
     this.persist();
     this.resume();
   }
-  beginRoyaleInsertion(anchor:Point){
+  beginRoyaleInsertion(){
     if(!this.royalePreview||!this.ready||this.disposed||this.royaleMatch||this.royaleInsertion||this.royaleAnchor)return false;
-    const route=createRoyaleInsertion(anchor,this.simulation.world);if(!route)return false;
+    const route=createRoyaleInsertion(this.simulation.world);if(!route)return false;
     this.royaleInsertion=route;
-    Object.assign(this.simulation.player,{x:route.target.x,z:route.target.z});
-    this.simulation.body.y=route.target.y;
-    this.renderer.royaleInsertion=sampleRoyaleInsertion(route);
+    const shot=sampleRoyaleInsertion(route);
+    Object.assign(this.simulation.player,{x:shot.x,z:shot.z});
+    this.simulation.body.y=shot.y;
+    this.renderer.royaleInsertion=shot;
     this.emit();return true;
   }
   jumpRoyaleInsertion(){
     const route=this.royaleInsertion;
     if(!route||!this.ready||this.disposed||document.hidden||this.graphicsError)return false;
     if(!releaseRoyaleInsertion(route,this.simulation))return false;
-    this.royaleAnchor={x:route.target.x,z:route.target.z};
+    this.royaleAnchor={x:this.simulation.player.x,z:this.simulation.player.z};
+    this.renderer.yaw=this.simulation.body.yaw;
+    this.renderer.pitch=-.22;
     this.royaleInsertion=undefined;this.renderer.royaleInsertion=undefined;
     this.resume();return true;
   }
@@ -551,7 +555,7 @@ export class StreetCareerRuntime {
     this.simulation.step(dt);
     if(this.royalePreview){
       if(!this.royaleMatch&&this.royaleAnchor&&this.simulation.body.grounded&&!this.simulation.access.parachute.open){
-        this.royaleMatch=new RoyaleMatch3D(this.simulation,this.royaleAnchor,{avatars:ROYALE_HUMANS.map(a=>a.id)});
+        this.royaleMatch=new RoyaleMatch3D(this.simulation,{x:p.x,z:p.z},{avatars:ROYALE_HUMANS.map(a=>a.id)});
       }
       if(this.royaleMatch)this.royaleGrenades.step(this.simulation);
       this.royaleMatch?.step(dt);
@@ -645,6 +649,9 @@ export class StreetCareerRuntime {
     if(this.royaleInsertion&&this.ready&&!document.hidden&&!this.graphicsError){
       const shot=advanceRoyaleInsertion(this.royaleInsertion,dt);
       this.renderer.royaleInsertion=shot;
+      // Keep nearby scene content loaded under the aircraft, without running the motor.
+      Object.assign(p,{x:shot.x,z:shot.z});
+      this.simulation.body.y=shot.y;
       if(shot.autoJump)this.jumpRoyaleInsertion();
     }
     this.renderDelta = Math.min(.15, this.renderDelta + dt);
@@ -681,6 +688,8 @@ export class StreetCareerRuntime {
       paused: this.paused,
       ready: this.ready,
       insertion:this.royaleInsertion?sampleRoyaleInsertion(this.royaleInsertion):undefined,
+      royaleGlide:this.royalePreview&&this.simulation.access.parachute.royale&&this.simulation.access.parachute.open
+        ?{altitude:Math.max(0,Math.round(this.simulation.body.y-this.simulation.world.surface(this.simulation.player.x,this.simulation.player.z,this.simulation.body.y)))}:undefined,
       royale:this.royaleMatch?.snapshot(),
       royaleGrenades:this.royaleMatch?{remaining:this.royaleGrenades.remaining,
         enabled:!this.paused&&!this.royaleMatch.snapshot().result&&this.royaleGrenades.canUse(this.simulation)}:undefined,

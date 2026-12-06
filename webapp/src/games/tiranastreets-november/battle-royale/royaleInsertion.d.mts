@@ -1,7 +1,13 @@
 type XYZ={x:number;y:number;z:number};
-export type RoyaleInsertion={target:XYZ;launch:XYZ;fx:number;fz:number;elapsed:number;released:boolean};
-export type RoyaleInsertionSample=XYZ&{fx:number;fz:number;heading:number;progress:number;canJump:boolean;autoJump:boolean};
-export function createRoyaleInsertion(anchor:{x:number;z:number},world:{surface(x:number,z:number,below?:number):number;clearance(p:XYZ,height:number,radius?:number):boolean;clear(a:XYZ,b:XYZ):boolean}):RoyaleInsertion|null;
+type World={surface(x:number,z:number,below?:number):number;clearance(p:XYZ,height:number,radius?:number):boolean};
+type Player={x:number;z:number;speed:number;heading:number;carId?:string|null;aircraftId?:string|null};
+type Body={y:number;yaw:number;grounded:boolean;vx:number;vy:number;vz:number};
+type Chute={packed:boolean;open:boolean;royale?:boolean;steer?:number;brake?:number};
+export const ROYALE_ORBIT:Readonly<{x:number;z:number;rx:number;rz:number;seconds:number}>;
+export type RoyaleInsertion={world:World;y:number;elapsed:number;released:boolean;fallback:XYZ};
+export type RoyaleInsertionSample=XYZ&{fx:number;fz:number;heading:number;progress:number;secondsLeft:number;canJump:boolean;autoJump:boolean};
+export function createRoyaleInsertion(world:World):RoyaleInsertion|null;
 export function sampleRoyaleInsertion(route:RoyaleInsertion):RoyaleInsertionSample;
 export function advanceRoyaleInsertion(route:RoyaleInsertion,dt:number):RoyaleInsertionSample;
-export function releaseRoyaleInsertion(route:RoyaleInsertion,sim:{player:{x:number;z:number;speed:number;carId?:string|null;aircraftId?:string|null};body:{y:number;grounded:boolean;vx:number;vy:number;vz:number};access:{parachute:{packed:boolean;open:boolean};execute(action:{id:string}):boolean}}):boolean;
+export function releaseRoyaleInsertion(route:RoyaleInsertion,sim:{player:Player;body:Body;access:{parachute:Chute;execute(action:{id:string}):boolean}}):boolean;
+export function stepRoyaleGlide(p:Player,b:Body,chute:Chute,intent:{x:number;y:number},world:World&{move(p:XYZ,dx:number,dz:number,height:number,step?:number):boolean},height:number,dt:number):boolean;
