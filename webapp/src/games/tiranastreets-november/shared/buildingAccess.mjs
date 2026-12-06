@@ -1,3 +1,4 @@
+import {PLAYABLE_FOYERS} from '../../tirana-neighbourhood/playableFoyers.mjs';
 import { BUILDING_PROFILES } from './architecture.mjs';
 import { WORLD } from './world.mjs';
 import { roofClearance, rooftopHelicopterSites, ROOFTOP_POOLS } from './rooftops.mjs';
@@ -41,10 +42,12 @@ function entryFor(b,c,world){
 export function buildingAccessSites(world=WORLD) {
  if(cache.has(world))return cache.get(world);
  const economy=new Map([...ECONOMY_BANKS,...ECONOMY_PROPERTIES].map(s=>[s.buildingId,s]));
- const ids=new Set([SKY_TOWER_ID,...PUBLIC_INTERIORS,...ROOFTOP_POOLS.map(p=>p.buildingId),...rooftopHelicopterSites(world,2).map(s=>String(s.buildingId)),...economy.keys()]);
+ const ids=new Set([SKY_TOWER_ID,...PUBLIC_INTERIORS,...ROOFTOP_POOLS.map(p=>p.buildingId),...rooftopHelicopterSites(world,2).map(s=>String(s.buildingId)),...economy.keys(),...PLAYABLE_FOYERS.keys()]);
  const sites=[];
  for(const id of ids){
   const building=world.buildings.find(b=>String(b.id)===id);if(!building)continue;
+  const foyer=PLAYABLE_FOYERS.get(id);
+  if(foyer&&(!building.neighbourhood||building.part||building.holes?.length||building.h<3.1))continue;
   const center=centreInside(building);if(!center||center.clearance<3.2)continue;
   const entrance=entryFor(building,center,world);if(!entrance)continue;
   const ground=buildingGround(building),isCafe=id===SKY_TOWER_ID,listing=economy.get(id);
@@ -53,12 +56,14 @@ export function buildingAccessSites(world=WORLD) {
   const half=Math.min(5.2,center.clearance*.66), room=rect(center.x,center.z,half*2,half*2);
   const doorPoints=[-1,1].map(s=>[entrance.x+entrance.ux*s*1.2,entrance.z+entrance.uz*s*1.2]);
   const lobby=hull([...room,...doorPoints]);
-  const stairs=PUBLIC_INTERIORS.includes(id)&&half>=3.5&&building.h>=6;
-  const site={id:'access:'+id,buildingId:id,name:listing?.name||building.name||'Tarracë publike',building,center,half,ground,roofY,
+  const stairs=(PUBLIC_INTERIORS.includes(id)||foyer?.stairs===true)&&half>=3.5&&building.h>=6;
+  if(foyer?.stairs&&!stairs)continue;
+  if(foyer&&Math.abs(ground-groundHeight(entrance.x,entrance.z))>.35)continue;
+  const site={id:'access:'+id,buildingId:id,name:foyer?.label||listing?.name||building.name||'Tarracë publike',building,center,half,ground,roofY,
     entrance:{...entrance,y:groundHeight(entrance.x,entrance.z)+.08},lobby,room,
-    kind:listing?.kind|| (isCafe?'cafe':ROOFTOP_POOLS.some(p=>p.buildingId===id)?'pool':stairs?'institution':'roof'),
+    kind:foyer?'public-foyer':listing?.kind|| (isCafe?'cafe':ROOFTOP_POOLS.some(p=>p.buildingId===id)?'pool':stairs?'institution':'roof'),
     economyId:listing?.id,
-    stairs,travel:stairs?'stairs':'elevator',interiorY:ground+.08,
+    stairs,travel:stairs?'stairs':foyer?'lobby':'elevator',interiorY:ground+.08,
     roof:{x:center.x+(isCafe?0:-half+.8),z:center.z+half-.8,y:roofY},
     lobbyPoint:{x:center.x+half-.9,z:center.z+half-.9,y:ground+.08},
     equipment:{x:center.x+half+.85,z:center.z,y:roofY+.25},

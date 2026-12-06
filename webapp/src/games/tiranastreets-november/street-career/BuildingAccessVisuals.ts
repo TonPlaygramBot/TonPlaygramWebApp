@@ -14,6 +14,7 @@ export class BuildingAccessVisuals {
  private materials=new Map<number,T.MeshStandardMaterial>();
  private rotors:T.Group[]=[];
  private equipment=new Map<string,T.Group>();
+ private foyers:{site:AccessSite;root:T.Group}[]=[];
  private cutMaterials:{mesh:T.Mesh;original:T.Material|T.Material[];copies:T.Material[]}[]=[];
  private cutMeshes=new WeakSet<T.Mesh>();
  private cabin=new T.Group();
@@ -122,9 +123,9 @@ export class BuildingAccessVisuals {
   const flush=()=>{for(const [c,gs]of parts){const geo=mergeGeometries(gs,false);gs.forEach(g=>g.dispose());if(geo){const mesh=new T.Mesh(geo,this.material(c));mesh.castShadow=false;mesh.receiveShadow=true;parent.add(mesh);}}};
   return {add,box,flush};
  }
- private label(text:string,parent:T.Group,x:number,y:number,z:number,width=4){
-  const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=192;
-  const c=canvas.getContext('2d');if(!c)return;c.fillStyle='#09201fe8';c.fillRect(0,0,1024,192);c.fillStyle='#58ddae';c.fillRect(0,0,1024,9);
+ private label(text:string,parent:T.Group,x:number,y:number,z:number,width=4,small=false){
+  const canvas=document.createElement('canvas');canvas.width=small?512:1024;canvas.height=small?96:192;
+  const c=canvas.getContext('2d');if(!c)return;if(small)c.scale(.5,.5);c.fillStyle='#09201fe8';c.fillRect(0,0,1024,192);c.fillStyle='#58ddae';c.fillRect(0,0,1024,9);
   c.font='600 50px sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillStyle='#f4f4e8';c.fillText(text,512,100,990);
   const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;this.textures.push(texture);
   const sprite=new T.Sprite(new T.SpriteMaterial({map:texture,depthTest:true}));sprite.position.set(x,y,z);sprite.scale.set(width,width*192/1024,1);parent.add(sprite);
@@ -143,12 +144,28 @@ export class BuildingAccessVisuals {
    box(0xd3ccbe,x,floor+1.6,z,length,3.1,.09,-Math.atan2(b[1]-a[1],b[0]-a[0]));
    box(0x5e675f,x,floor+.25,z,length,.3,.11,-Math.atan2(b[1]-a[1],b[0]-a[0]));
   }
-  for(const t of stairTreads(site))box(t.landing?0x929b92:0xb4b9ae,t.x,t.y-t.h/2,t.z,t.w,t.h,t.d);
+  const treads=stairTreads(site);
+  for(const t of treads)box(t.landing?0x929b92:0xb4b9ae,t.x,t.y-t.h/2,t.z,t.w,t.h,t.d);
+  const foyer=site.kind==='public-foyer';
+  if(foyer){root.visible=false;this.foyers.push({site,root});}
+  if(foyer&&site.stairs){
+   // Each run shares the actual top heights of its tread geometry.
+   const flights:Map<string,typeof treads>=new Map();
+   for(const t of treads){if(t.landing)continue;const key=t.id.slice(0,t.id.lastIndexOf(':'));if(!flights.has(key))flights.set(key,[]);flights.get(key)!.push(t);}
+   for(const run of flights.values()){
+    const a=run[0],b=run.at(-1)!;
+    const x=a.x+Math.sign(a.x-site.center.x)*(a.w/2-.045);
+    const dy=b.y-a.y,dz=b.z-a.z;
+    for(const t of [a,run[Math.floor(run.length/2)],b])box(0x30393c,x,t.y+.47,t.z,.045,.94,.045);
+    add(0x30393c,new T.BoxGeometry(.055,.055,Math.hypot(dy,dz)+.12)
+     .rotateX(-Math.atan2(dy,Math.abs(dz))*Math.sign(dz)).translate(x,(a.y+b.y)/2+.951,(a.z+b.z)/2));
+   }
+  }
   // Both stair runs remain visible; a slim centre rail helps read the turn.
   if(site.stairs){
    box(0x30393c,site.center.x,site.ground+(site.roofY-site.ground)/2,site.center.z,.07,site.roofY-site.ground,3.5);
-   this.label('SHKALLË → TARRACA',root,site.center.x,floor+2.55,site.center.z+3.2,3.7);
-  }else if(!site.economyId){
+   this.label('SHKALLË → TARRACA',root,site.center.x,floor+2.55,site.center.z+3.2,3.7,foyer);
+  }else if(!site.economyId&&!foyer){
    const x=site.center.x-site.half+1,z=site.lobbyPoint.z;
    box(0x30393c,x,floor+1.3,z-.85,2.1,2.6,.15);box(0x8b9a9d,x,floor+1.25,z-.75,1.85,2.45,.06);
    box(0x4fc898,x+1.25,floor+1.25,z-.65,.15,.4,.1);
@@ -161,7 +178,24 @@ export class BuildingAccessVisuals {
   const yaw=Math.atan2(e.nx,e.nz);
   for(const side of [-1,1])box(0x30393c,e.doorX+e.ux*1.35*side,floor+1.5,e.doorZ+e.uz*1.35*side,.12,3,.15,yaw);
   box(0x30393c,e.doorX+e.nx*.5,floor+3.08,e.doorZ+e.nz*.5,3.2,.14,1.4,yaw);
-  this.label(site.kind==='cafe'?'SKY CLUB 360° · ASHENSOR':'HYR · '+site.name,root,e.x,floor+3.65,e.z,5.5);
+  if(foyer){
+   // Inset sidelights and the open doorway frame never obstruct the walking lane.
+   for(const side of [-1,1]){
+    const x=e.doorX+e.ux*1.52*side,z=e.doorZ+e.uz*1.52*side;
+    box(0x65736e,x,floor+1.53,z,.31,1.82,.07,yaw);
+    box(0x91c3cb,x+e.nx*.04,floor+1.53,z+e.nz*.04,.21,1.66,.025,yaw);
+    box(0x30393c,x+e.nx*.056,floor+1.23,z+e.nz*.056,.27,.035,.038,yaw);
+    // Fixed-open game door leaves, tucked into the jambs behind the threshold.
+    const doorX=e.doorX+e.ux*1.20*side-e.nx*.43,doorZ=e.doorZ+e.uz*1.20*side-e.nz*.43;
+    const leafYaw=yaw+side*Math.PI*.46;
+    box(0x596663,doorX,floor+1.18,doorZ,.71,2.32,.075,leafYaw);
+    box(0x91c3cb,doorX,floor+1.59,doorZ,.52,.88,.093,leafYaw);
+    box(0xc0a476,doorX+e.ux*.049*side,floor+1.04,doorZ-e.nz*.21,.081,.049,.11,leafYaw);
+   }
+   box(0x777b73,e.doorX,floor+.045,e.doorZ,2.24,.09,.64,yaw);
+   this.label('DALJE',root,site.lobbyPoint.x,floor+2.18,site.lobbyPoint.z,1.2,true);
+  }
+  this.label(site.kind==='cafe'?'SKY CLUB 360° · ASHENSOR':'HYR · '+site.name,root,e.x,floor+3.65,e.z,5.5,foyer);
   box(0x856a43,site.center.x+site.half-1.15,floor+.48,site.center.z,1.6,.14,2.2);
   box(0x30393c,site.center.x+site.half-1.15,floor+.24,site.center.z,.1,.48,1.8);
   if(site.economyId){
@@ -173,7 +207,7 @@ export class BuildingAccessVisuals {
   }
   flush();
   if(site.kind==='cafe')this.buildCafe(root,site);
-  if(site.economyId)return;
+  if(site.economyId||foyer)return;
   const kit=new T.Group();kit.position.set(site.equipment.x,site.equipment.y,site.equipment.z);root.add(kit);this.equipment.set(site.id,kit);
   const kitBatch=this.batch(kit);
   kitBatch.box(0x293f3b,0,.22,0,.64,.44,.38);kitBatch.box(0xe1b759,0,.25,.2,.17,.38,.03);
@@ -248,6 +282,9 @@ export class BuildingAccessVisuals {
   if(time-this.lastBind>3){this.lastBind=time;this.hideReplacedShells();this.bindBuildingCutouts();}
   if(!sim)return;
   this.showRoyaleStairs(sim);
+  const foyerRadius=residenceRadius<=120?72:135;
+  for(const {site,root} of this.foyers)
+   root.visible=Math.hypot(site.center.x-sim.player.x,site.center.z-sim.player.z)<foyerRadius;
   this.residenceViewer.x=sim.player.x;this.residenceViewer.z=sim.player.z;
   this.updateResidenceVisibility(residenceRadius);
   if(this.pendingResidences.size<2){
