@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {ROYALE_CROUCH_DEPTH,ROYALE_CROUCH_SNAP} from '../battle-royale/royaleGroundMotion.mjs';
 import {humanoidBoneGroups,solveHumanoidLimb} from './humanoidRig.mjs';
 import {npcWeaponPose} from '../shared/npcWeaponPose.mjs';
 import {sampleHumanoidMotion} from './humanoidMotions.mjs';
@@ -46,19 +47,20 @@ export class HumanoidAnimation {
       const rootRotation=root.getWorldQuaternion(new T.Quaternion());
       const glanceAxis=worldToHead?new T.Vector3(0,1,0).applyQuaternion(worldToHead):undefined;
       const nodAxis=worldToHead?new T.Vector3(1,0,0).applyQuaternion(rootRotation).applyQuaternion(worldToHead):undefined;
-      return {bones,hips,feet,hands,head,glanceAxis,nodAxis,handTargets:new Map(),footTarget:new T.Vector3(),handTarget:new T.Vector3(),offset:new T.Vector3(),hipTarget:new T.Vector3(),gripJoint:name=>gripJoints.get(name)};
+      return {bones,hips,feet,hands,head,glanceAxis,nodAxis,handTargets:new Map(),footTarget:new T.Vector3(),stanceOffset:new T.Vector3(),handTarget:new T.Vector3(),offset:new T.Vector3(),hipTarget:new T.Vector3(),gripJoint:name=>gripJoints.get(name)};
     });
   }
 
   reset(){for(const [bone,rest] of this.rests){bone.quaternion.copy(rest.q);bone.position.copy(rest.p);bone.scale.copy(rest.s);}}
 
-  update(n,time,dt,speed=Math.abs(n.speed||0)) {
+  update(n,time,dt,speed=Math.abs(n.speed||0),royaleCrouch) {
     // Animation LOD accumulates elapsed render time; clipping a 10 Hz update to
     // 100 ms loses every fractional frame and makes distant people slow down.
     // Keep the full accumulated step (the host resets its clock after pauses).
     dt=clamp(Number.isFinite(dt)?dt:0,0,.5);
     speed=clamp(Number.isFinite(speed)?speed:0,0,10);
-    const cycle=n.motion==='cycle',cover=n.anim==='cover'||n.anim==='crouch',moving=speed>.12&&!cycle;
+    const cycle=n.motion==='cycle',legacyCover=n.anim==='cover'||n.anim==='crouch',moving=speed>.12&&!cycle;
+    const cover=royaleCrouch===undefined?legacyCover:royaleCrouch>=ROYALE_CROUCH_SNAP;
     // Hysteresis avoids rapid walk/run restarts near the transition speed.
     this.running=moving&&(n.anim==='run'||speed>(this.running?2.6:3.2));
     const running=this.running,base=moving?(running?'run':'walk'):'idle';
@@ -90,7 +92,8 @@ export class HumanoidAnimation {
     }
     this.gait+=dt*(cycle?7:clamp(speed*3.6,0,13));
     const amount=clamp(speed/4,0,1),stride=moving?.12+amount*.25:0;
-    const authored=cover?(moving?'crouch':'cover'):running?(speed>4.8?'sprint':'jog'):moving?'walk':'idle',phase=this.gait/(Math.PI*2);
+    const upright=running?(speed>4.8?'sprint':'jog'):moving?'walk':'idle';
+    const low=moving?'crouch':'cover',authored=cover?low:upright,phase=this.gait/(Math.PI*2);
     const recoil=clamp(1-(time-(n.firedAt??-10))/.18,0,1),reload=n.anim==='reload';
     const grips=n.weapon?npcWeaponPose(n):undefined;
     for(const rig of this.rigs){
@@ -110,11 +113,18 @@ export class HumanoidAnimation {
         const rest=rig.feet.get(side);if(!rest)continue;
         const foot=rig.footTarget.copy(rest),offset=rig.offset;
         if(cycle){const pedal=this.gait+(side==='left'?0:Math.PI);foot.y+=.42+Math.cos(pedal)*.12;foot.z+=.25+Math.sin(pedal)*.14;}
-        else if((moving||cover)&&sampleHumanoidMotion(authored,phase,side+'foot',offset,true)){
+        else if(moving||cover){
+          offset.set(0,0,0);
+          if(royaleCrouch!==undefined&&cover){
+            sampleHumanoidMotion(upright,phase,side+'foot',offset,true);
+            rig.stanceOffset.set(0,0,0);
+            sampleHumanoidMotion(low,phase,side+'foot',rig.stanceOffset,true);
+            offset.lerp(rig.stanceOffset,royaleCrouch);
+          }else sampleHumanoidMotion(authored,phase,side+'foot',offset,true);
           // Scale stride to the target gait, retaining the authored heel lift.
           foot.x+=offset.x*.35;foot.y+=Math.max(0,offset.y)*.8;foot.z+=offset.z*(running?.65:.85);
         }
-        if(cover)foot.y+=.3;
+        if(cover)foot.y+=ROYALE_CROUCH_DEPTH*(royaleCrouch??1);
         solveHumanoidLimb(this.root,rig.bones,side,this.root.localToWorld(foot),true);
       }
       // Native walk clips retain their authored arm swing unless a deliberate
