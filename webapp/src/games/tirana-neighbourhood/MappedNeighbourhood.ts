@@ -23,21 +23,21 @@ export class MappedNeighbourhood {
  private dead=false;
  private materials:T.Material[]=[];
  private wall:T.MeshStandardMaterial;
- constructor(agedHousing=false,photoFacades=true){
+ constructor(agedHousing=false,photoFacades=true,cartoonCity=false){
   this.group.name='Tirana:urban-source-footprints';
   this.wall=new T.MeshStandardMaterial({vertexColors:true,roughness:.86});
-  const glass=new T.MeshStandardMaterial({color:0x365761,roughness:.3,metalness:.3});
+  const glass=new T.MeshStandardMaterial({color:cartoonCity?0x467caa:0x365761,roughness:cartoonCity?.7:.3,metalness:cartoonCity?0:.3});
   glass.userData.environmentWindow=true;
   this.materials.push(this.wall,glass);
   const mapped=NEIGHBOURHOOD.buildings.filter(b=>!HERO_IDS.has(b.id)&&!COMPLETED_BUILDING_IDS.has(b.id)&&!NEIGHBOURHOOD_REFERENCE_PROFILES[b.id]).map(b=>b.id==='443994901'?{...b,h:OBSERVED_HEIGHTS['443994901'].height}:b);
-  this.buildingCells=new MappedBuildingCells([...mapped,...petroGorenjeUpperParts(NEIGHBOURHOOD.buildings),...pikLotiUpperParts(NEIGHBOURHOOD.buildings)],this.wall,glass,agedHousing,true,photoFacades);
+  this.buildingCells=new MappedBuildingCells([...mapped,...petroGorenjeUpperParts(NEIGHBOURHOOD.buildings),...pikLotiUpperParts(NEIGHBOURHOOD.buildings)],this.wall,glass,agedHousing,!cartoonCity,photoFacades,cartoonCity);
   this.group.add(this.buildingCells.group);
   for(const b of NEIGHBOURHOOD.buildings.filter(b=>HERO_IDS.has(b.id)||COMPLETED_BUILDING_IDS.has(b.id))){
    const fallback=this.buildingCells.build([b]);
    this.heroFallbacks.set(b.id,fallback as unknown as T.Mesh);this.group.add(fallback);
   }
   // Texture availability no longer depends on walking close to a hero GLB.
-  for(const [file,key] of [['diff','map'],['nor_gl','normalMap'],['rough','roughnessMap']] as const){
+  if(!cartoonCity)for(const [file,key] of [['diff','map'],['nor_gl','normalMap'],['rough','roughnessMap']] as const){
    new T.TextureLoader().load('/assets/tirana-streets/materials/plastered_wall_02-'+file+'.jpg',texture=>{
     if(this.dead){texture.dispose();return;}texture.wrapS=texture.wrapT=T.RepeatWrapping;texture.anisotropy=4;
     if(key==='map')texture.colorSpace=T.SRGBColorSpace;
@@ -50,7 +50,7 @@ export class MappedNeighbourhood {
   for(const feature of NEIGHBOURHOOD.polygonFeatures){
    const p=feature.p,t=feature.tags;
    if(p.every((v:number[])=>v[0]>=-805&&v[0]<=660&&v[1]>=-380&&v[1]<=1150))continue;
-   const cover=t.man_made==='reservoir_covered',c=cover?0xb0b2a6:t.leisure==='pitch'?0x536f4d:t.amenity==='marketplace'?0xb5aa8d:0x788360;
+   const cover=t.man_made==='reservoir_covered',c=cover?0xb0b2a6:t.leisure==='pitch'?0x536f4d:t.amenity==='marketplace'?0xb5aa8d:cartoonCity?0x98c779:0x788360;
    const shape=new T.Shape(p.map((v:number[])=>new T.Vector2(v[0],-v[1])));
    for(const h of feature.holes??[])shape.holes.push(new T.Path(h.map((v:number[])=>new T.Vector2(v[0],-v[1]))));
    if(!surfaces.has(c))surfaces.set(c,[]);

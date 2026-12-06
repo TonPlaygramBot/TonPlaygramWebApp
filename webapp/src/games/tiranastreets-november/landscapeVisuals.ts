@@ -30,20 +30,20 @@ export class LandscapeVisuals {
   }
   private time = {value:0};
   private water: T.MeshPhysicalMaterial;
-  constructor(loadTextures = true, blocked?: (x:number,z:number,pad:number)=>boolean) {
+  constructor(loadTextures = true, blocked?: (x:number,z:number,pad:number)=>boolean,cartoonCity=false) {
     this.group.name = 'Tirana:recessed-Lana-and-continuous-terrain';
     this.group.userData.waterLevel = LANA_SOLO_WATER_LEVEL;
-    this.materials = new EnvironmentMaterials(loadTextures);
-    const grass=this.materials.create('grass_path_2',0xb2bc9e,true);
-    const concrete=this.materials.create('rough_concrete',0x9c9f95);
+    this.materials = new EnvironmentMaterials(loadTextures&&!cartoonCity);
+    const grass=this.materials.create('grass_path_2',cartoonCity?0x82ba7d:0xb2bc9e,true);
+    const concrete=this.materials.create('rough_concrete',cartoonCity?0xb7d2ce:0x9c9f95);
     const bed=this.materials.create('asphalt_02',0x67665a);
     const [x0,z0,x1,z1]=URBAN_DATUM_BOUNDS;
     this.addMerged(cutChannels([[x0-80,z0-80],[x1+80,z0-80],[x1+80,z1+80],[x0-80,z1+80]])
       .map(p=>surfaceGeometry(p,-.045)),grass,'Terrain with open watercourses');
-    const paving=this.materials.create('concrete_pavement',0xd7d2c6);
+    const paving=this.materials.create('concrete_pavement',cartoonCity?0xe4cba5:0xd7d2c6);
     this.aprons=new PavementAprons(WORLD,paving);this.group.add(this.aprons.group);
     this.water=createRiverWater(this.time);
-    styleRiverLiner(concrete);
+    if(!cartoonCity)styleRiverLiner(concrete);
     const flowOrigins=riverFlowOrigins(WATER_PATHS);
     const surfaces:T.BufferGeometry[]=[],beds:T.BufferGeometry[]=[],slopes:T.BufferGeometry[]=[],banks:T.BufferGeometry[]=[];
     for(const path of WATER_PATHS){
@@ -61,7 +61,7 @@ export class LandscapeVisuals {
     this.addMerged(banks,grass,'Planted river embankments');
     this.addMerged(surfaces,this.water,'Recessed water');
     this.lakes=new MappedLakes(WORLD.waterAreas);this.group.add(this.lakes.group);
-    this.infrastructure=new InfrastructureLayer(loadTextures,blocked);
+    this.infrastructure=new InfrastructureLayer(loadTextures&&!cartoonCity,blocked);
     this.lighting=new UrbanLighting(blocked);
     this.group.add(this.infrastructure.group,this.lighting.group);
     if(loadTextures){this.watercraft=new LanaWatercraft();this.group.add(this.watercraft.group);}
