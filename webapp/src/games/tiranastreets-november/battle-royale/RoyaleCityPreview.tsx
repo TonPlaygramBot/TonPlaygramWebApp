@@ -88,7 +88,18 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
  });
  const restart=(quick=false)=>{
   starting.current=false;replayUsed.current=false;setRecapReplayAvailable(false);
-  setQueuedKit(quick&&validRoyaleLoadout(loadout)?[...loadout]:null);
+  const kit=quick&&validRoyaleLoadout(loadout)?[...loadout]:null;
+  if(kit){
+   const result=runtime.current?.rematchRoyale(kit,nextWeatherRound.current,matchMode);
+   if(result==='started'){
+    starting.current=true;
+    nextWeatherRound.current++;
+    setDropNotice('');setError('');setQueuedKit(null);setStarted(true);
+    return;
+   }
+   if(result==='busy')return;
+  }
+  setQueuedKit(kit);
   setDropNotice('');setView(null);setError('');setMessage('Loading the Tirana 27 3D map');
   setStarted(false);setRound(n=>n+1);
  };

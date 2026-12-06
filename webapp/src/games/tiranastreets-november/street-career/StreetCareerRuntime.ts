@@ -88,9 +88,9 @@ export type StreetView = {
 export class StreetCareerRuntime {
   private royaleQueueMode:'solo'|'duo'='solo';
   private weeklyRoyaleRun?:ReturnType<typeof newRoyaleWeeklyRun>;
-  private readonly royaleSupply=new RoyaleSupplySequence();
-  private readonly royaleReplay=new RoyaleReplay();
-  private readonly royaleGrenades = new RoyaleGrenades();
+  private royaleSupply=new RoyaleSupplySequence();
+  private royaleReplay=new RoyaleReplay();
+  private royaleGrenades = new RoyaleGrenades();
   private royaleMatch?:RoyaleMatch3D;
   private royaleAnchor?:Point;
   private royaleInsertion?:RoyaleInsertion;
@@ -390,6 +390,61 @@ export class StreetCareerRuntime {
     if(!this.royalePreview||!this.ready||this.disposed||this.royaleMatch||this.royaleInsertion||this.royaleAnchor)return false;
     const route=createRoyaleInsertion(this.simulation.world);if(!route)return false;
     if(!applyRoyaleStarter(this.simulation.player,loadout))return false;
+    this.launchRoyale(route,weatherRound,mode);
+    return true;
+  }
+  /**
+   * Keep the already loaded city and avatar resources on an ordinary rematch.
+   * Stage the new round before replacing the previous one. Browser context
+   * problems still take the full recovery path in the view.
+   */
+  rematchRoyale(loadout:readonly string[],weatherRound:number,mode:'solo'|'duo'):'started'|'busy'|'reload' {
+    if(!this.royalePreview||!this.ready||this.disposed||this.graphicsError||
+       this.renderer.renderer.getContext().isContextLost())return 'reload';
+    const finished=this.royaleMatch?.snapshot();
+    if(!this.paused||this.royaleReplay.frame()||!(finished?.result||finished?.playerEliminated))return 'busy';
+    let state:State,sim:StreetSimulation,route:RoyaleInsertion;
+    try {
+      state=createState([{id:'local',name:'You'}],FREE_ROAM.id,'royale-local-3d');
+      sim=new StreetSimulation(state,undefined,{civicWalk:false});
+      const flight=createRoyaleInsertion(sim.world);
+      if(!flight||!applyRoyaleStarter(sim.player,loadout))return 'reload';
+      route=flight;
+    } catch {
+      return 'reload';
+    }
+    // Pause only the new simulation here; old round audio/input were paused
+    // by match settlement. Explicitly clear input for the next round anyway.
+    sim.pause();
+    sim.settings.aimAssist=this.settings.aimAssist;
+    this.input.setEnabled(false);
+    this.input.releaseAll();
+    this.state=state;
+    this.simulation=sim;
+    this.royaleMatch=undefined;
+    this.royaleAnchor=undefined;
+    this.royaleInsertion=undefined;
+    this.royaleReplay=new RoyaleReplay();
+    this.royaleSupply=new RoyaleSupplySequence();
+    this.royaleGrenades=new RoyaleGrenades();
+    this.arcadeCue=undefined;
+    this.eventAt=0;
+    this.accumulator=0;
+    this.last=0;
+    this.renderDelta=0;
+    this.uiAt=0;
+    this.renderer.simulation=sim;
+    this.renderer.royaleReplay=undefined;
+    this.renderer.setRoyaleSupply(undefined);
+    this.renderer.setRoute([]);
+    this.renderer.yaw=sim.body.yaw;
+    this.renderer.pitch=0;
+    this.renderer.suspendGameplayTiming();
+    this.pausedRenderBudget.invalidate(performance.now());
+    this.launchRoyale(route,weatherRound,mode);
+    return 'started';
+  }
+  private launchRoyale(route:RoyaleInsertion,weatherRound:number,mode:'solo'|'duo'){
     this.renderer.setRoyaleWeather(weatherRound);
     this.royaleQueueMode=mode==='duo'?'duo':'solo';
     this.weeklyRoyaleRun=this.royaleQueueMode==='solo'?newRoyaleWeeklyRun('vs-ai'):undefined;
@@ -399,7 +454,7 @@ export class StreetCareerRuntime {
     Object.assign(this.simulation.player,{x:shot.x,z:shot.z});
     this.simulation.body.y=shot.y;
     this.renderer.royaleInsertion=shot;
-    this.emit();return true;
+    this.emit();
   }
   selectRoyaleDropTarget(u:number,v:number){
     if(!this.royaleInsertion||!selectRoyaleDropTarget(this.royaleInsertion,u,v))return false;
