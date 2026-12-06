@@ -29,3 +29,23 @@ export function createHeldRaceInput() {
     }
   };
 }
+
+// After engagement, require a meaningful return toward neutral. A single thumb
+// sample near the activation edge must not release drift and spend its charge.
+export function isKartGestureActive(amount, wasActive, kind) {
+  if (!Number.isFinite(amount)) return false;
+  const engage = kind === 'drift' ? .55 : 30;
+  const disengage = kind === 'drift' ? .45 : 20;
+  return amount > (wasActive ? disengage : engage);
+}
+
+// Detached controls and canceled pointer IDs can throw when taking capture.
+// Do not register an owner unless the browser (or DOM host) accepts capture.
+export function captureKartControl(element, pointerId) {
+  try {
+    element.setPointerCapture(pointerId);
+    return true;
+  } catch {
+    return false;
+  }
+}
