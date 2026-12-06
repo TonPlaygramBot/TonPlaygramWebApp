@@ -36,6 +36,7 @@ import {pilotView,angleDifference} from './flightView.mjs';
 export class StreetRenderer extends CityRenderer {
   vehicleView:DrivingView='chase';
   private followCamera = new FollowCamera();
+  royaleReplay?: import('../battle-royale/royaleReplay.mjs').RoyaleReplayFrame;
   private cameraInsidePlayer = false;
   private get eyeView() { return !['shoulder','wide'].includes(this.settings.walkingView) || !!this.simulation?.body.aim || !!this.simulation?.access?.binoculars; }
   protected override get cockpitCamera(){return this.vehicleView==='cockpit';}
@@ -128,6 +129,13 @@ export class StreetRenderer extends CityRenderer {
     if (!sim) return false;
     const p = state.players[id],
       car = state.cars.find((c) => c.id === p.carId);
+    const replay=this.royaleReplay;
+    if(replay){
+      if(car){actor.group.visible=false;this.bodyRig.weapon.visible=false;return true;}
+      this.bodyRig.update(actor,{...p,weapon:''},{...sim.body,y:replay.target.y},state.elapsed,0,undefined,false);
+      this.bodyRig.weapon.visible=false;
+      return true;
+    }
     if(this.royaleInsertion||p.aircraftId){actor.group.visible=false;this.bodyRig.weapon.visible=false;return true;}
     const craft=sim.lanaSki?.current;
     this.landscape.setLanaRider(craft??null,state.elapsed);
@@ -141,6 +149,14 @@ export class StreetRenderer extends CityRenderer {
     return true;
   }
   protected override presentFirstPerson(state: State, id: string, dt: number) {
+    const replay=this.royaleReplay;
+    if(replay){
+      this.camera.up.set(0,1,0);
+      this.camera.position.set(replay.eye.x,replay.eye.y,replay.eye.z);
+      this.camera.lookAt(replay.look.x,replay.look.y,replay.look.z);
+      if(this.camera.fov!==this.settings.fov||this.camera.near!==.15){this.camera.fov=this.settings.fov;this.camera.near=.15;this.camera.updateProjectionMatrix();}
+      return true;
+    }
     if(this.royaleInsertion){
       const s=this.royaleInsertion;
       this.camera.up.set(0,1,0);
@@ -338,6 +354,11 @@ export class StreetRenderer extends CityRenderer {
     if (this.disposed) return;
     this.airMobility.pilotAircraftId=this.simulation?.flight.view==='pilot'?this.simulation.flight.current?.id??null:null;
     beginCityFrame(this.targetFps);
+    const replay=this.royaleReplay;
+    if(state&&replay&&state.players[id]){
+      state={...state,players:{...state.players,[id]:{...state.players[id],x:replay.target.x,z:replay.target.z}},
+        npcs:state.npcs.filter(npc=>npc.id!==replay.opponentId)};
+    }
     const p = state?.players[id];
     // Classify once. SharedHumans selects its own nearest civilian budget;
     // selecting it again for a force-only render list did duplicate sorting.
