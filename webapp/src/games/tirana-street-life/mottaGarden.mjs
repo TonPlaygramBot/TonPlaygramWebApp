@@ -36,13 +36,14 @@ export function mottaGardenModels(world,{clear,blocked=()=>false,avoid=()=>false
   let end=start;
   while(end+1<OFFSETS.length&&seats.includes(OFFSETS[end+1])&&fits(x+(OFFSETS[end]+OFFSETS[end+1])/2,z,1.18))end++;
   const centre=(a+OFFSETS[end])/2,w=OFFSETS[end]-a+2.1;
-  if(fits(x+a-.86,z+.86,.19)&&fits(x+OFFSETS[end]+.86,z+.86,.19)){
+  const poles=[-1,1].flatMap(sx=>[-1,1].map(sz=>[sx*(w/2-.19),sz*.86]));
+  if(poles.every(([px,pz])=>fits(x+centre+px,z+pz,.19))){
    const shell=[
     {shape:'box',color:0xdfd4b9,p:[0,2.52,0],s:[w,.075,2.08],pitch:.09},
     {shape:'box',color:0xd2c4a6,p:[0,2.31,1.025],s:[w,.22,.044]},
     {shape:'box',color:0x695848,p:[0,2.39,-.94],s:[w,.05,.063]},
    ];
-   for(const sx of [-1,1])for(const sz of [-1,1])shell.push({shape:'cylinder',color:0x574a3b,p:[sx*(w/2-.19),1.19,sz*.86],s:[.045,2.38,.045]});
+   for(const [px,pz] of poles)shell.push({shape:'cylinder',color:0x574a3b,p:[px,1.19,pz],s:[.045,2.38,.045]});
    for(let j=1;j<=end-start;j++)shell.push({shape:'box',color:0xcabd9f,p:[-w/2+j*w/(end-start+1),2.568,0],s:[.021,.015,2.065],pitch:.09});
    rows.push({x:x+centre,z,id:'motta-garden-awning/'+start,yaw:0,type:'cafe-outdoor',parts:shell,signs:[]});
   }
