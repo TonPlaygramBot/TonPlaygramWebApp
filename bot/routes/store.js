@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import authenticate from '../middleware/auth.js';
+import selfTpgBalance from '../middleware/selfTpgBalance.js';
 import User from '../models/User.js';
 import { ensureTransactionArray, resolveAccountBalance } from '../utils/userUtils.js';
 import {
@@ -11,10 +12,9 @@ import { POOL_ROYALE_DEFAULT_UNLOCKS } from '../../webapp/src/config/poolRoyaleI
 import { SNOOKER_ROYALE_DEFAULT_UNLOCKS } from '../../webapp/src/config/snookerRoyalInventoryConfig.js';
 import { AIR_HOCKEY_DEFAULT_UNLOCKS } from '../../webapp/src/config/airHockeyInventoryConfig.js';
 
-import tiranaStore from './tiranaStore.js';
 
 const router = Router();
-router.use('/tirana-streets',tiranaStore);
+router.get('/tirana-streets/balance', selfTpgBalance);
 
 
 export const BUNDLES = {};
