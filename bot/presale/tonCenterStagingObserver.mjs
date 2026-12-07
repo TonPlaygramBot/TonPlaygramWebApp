@@ -45,7 +45,8 @@ export function createTonCenterPresaleObserver({ enabled = false, collectorAddre
   return async ({ transactionHash, expected } = {}) => {
     // expected is server-owned order data, not the submitted receipt body.
     const queryHash = hash(transactionHash), payer = raw(expected?.payerAddress);
-    if (!queryHash || !payer || payer === collector || !/^[a-f0-9]{64}$/.test(expected?.orderReference ?? '') ||
+    if (!queryHash || !payer || payer === collector ||
+        (expected?.collectorAddress !== undefined && raw(expected.collectorAddress) !== collector) || !/^[a-f0-9]{64}$/.test(expected?.orderReference ?? '') ||
         !units(expected?.paymentUnits) || !seq(expected?.opensAt) || !seq(expected?.closesAt) ||
         expected.opensAt >= expected.closesAt) return { status: 'invalid_lookup_or_order' };
     function matches(tx) {

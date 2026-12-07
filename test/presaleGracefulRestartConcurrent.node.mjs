@@ -5,6 +5,7 @@ import { constants } from 'node:fs';
 import { access, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
+import { createPresaleRehearsal } from '../bot/presale/presaleRehearsal.mjs';
 import { TPG_PRESALE_PILOT_TERMS as pilot } from '../bot/presale/presalePilotTerms.mjs';
 import { openIsolatedPresaleOrders as open } from '../bot/presale/isolatedMongoOrders.mjs';
 
@@ -167,7 +168,32 @@ test('concurrent creation and graceful real mongod restart preserve one unverifi
     assert.equal(await pilotDatabase.collection('presale_orders').countDocuments(), pilot.maximumPacks);
     assert.equal(await pilotDatabase.collection('presale_outbox').countDocuments({status:'blocked'}), pilot.maximumPacks);
     assert.equal((await pilotDatabase.collection('presale_meta').findOne({_id:'pilot_capacity'})).reserved, pilot.maximumPacks);
+    const selected = same[0], hash = '8'.repeat(64), payerAddress = '0:'+ '7'.repeat(64);
+    const collectorId = '0:'+ '6'.repeat(64);
+    const bound = { id:selected.paymentPolicyId, purpose:'isolated-presale-evidence', offerVersion:selected.offerVersion,
+      provider:'toncenter-v3', network:'mainnet', assetId:'native-ton', collectorId, payerBindingId:'fixture:pilot-payer',
+      opensAt:100, closesAt:200 };
+    const observer = async ({transactionHash,expected}) => {
+      assert.deepEqual(expected, {payerAddress, collectorAddress:collectorId, orderReference:selected._id,
+        paymentUnits:'5000000000', opensAt:100, closesAt:200});
+      if (transactionHash !== hash) return {status:'payment_not_matched'};
+      return {status:'provider_matched', trust:'toncenter-indexer-not-trustless-proof', provider:bound.provider,
+        network:bound.network, receiptHash:hash, masterchainSeqno:123, orderReference:selected._id,
+        paidUnits:selected.paymentUnits, blockTime:125};
+    };
+    const bind = ledger => createPresaleRehearsal({enabled:true, ledger, observe:observer,
+      async resolveBinding() { return {policy:bound, payerAddress, recipientBindingId:selected.recipientBindingId}; }});
+    const identity = {kind:'authenticated-presale-fixture', buyerId:selected.buyerId};
+    const request = {orderId:selected._id, transactionHash:hash};
+    assert.equal((await bind(pilotLedger)(identity,{...request,transactionHash:'9'.repeat(64)})).status,'payment_unverified');
+    assert.equal(await pilotDatabase.collection('presale_receipts').countDocuments(), 0);
+    assert.deepEqual(await bind(pilotLedger)(identity,request),
+      {status:'fixture_credited',canPay:false,canDeliver:false,units:'10000'});
     const pilotReopened = await open({ ...pilotOptions, pilotMode: true });
+    assert.equal((await bind(pilotReopened)(identity,request)).units,'10000');
+    assert.equal(await pilotDatabase.collection('presale_fixture_wallet_history').countDocuments(), 1);
+    assert.equal((await pilotDatabase.collection('presale_fixture_wallets').findOne({_id:selected.buyerId})).balanceUnits,'10000');
+    assert.equal((await pilotReopened.getOutbox(selected._id)).status,'blocked');
     assert.equal((await pilotReopened.create(pack('one')))._id, same[0]._id);
     await assert.rejects(pilotReopened.create(pack('late')), /pilot sold out/);
   } finally {
