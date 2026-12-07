@@ -116,22 +116,31 @@ export async function claimWelcomeBonus({
         if (!creditedBefore) pending.push({id,kind,amount});
       }
       if (!pending.length) { result = {credited:0,status:'up_to_date'}; return; }
-      const total = pending.reduce((sum,row) => sum+row.amount,0);
-      if (!safePositive(total) || user.balance + total > Number.MAX_SAFE_INTEGER ||
-          total > campaign.cap-campaign.credited)
-        throw failure(409,'welcome_bonus_not_available');
+      // The base bonus is earned before the invite bonus. If only one
+      // milestone fits, commit that milestone rather than blocking both.
+      let total = 0;
+      let payableCount = 0;
+      for (const {amount} of pending) {
+        const next = total + amount;
+        if (!safePositive(next) || next > campaign.cap - campaign.credited ||
+            user.balance + next > Number.MAX_SAFE_INTEGER) break;
+        total = next;
+        payableCount++;
+      }
+      if (!payableCount) throw failure(409,'welcome_bonus_not_available');
+      const payable = pending.slice(0,payableCount);
 
       const reserved = await campaigns.updateOne({_id:campaignId,state:'open',credited:campaign.credited,
         cap:campaign.cap, joinAmount:campaign.joinAmount, inviteAmount:campaign.inviteAmount},
         {$inc:{credited:total}}, {session});
       if (reserved.modifiedCount !== 1) throw failure(409,'welcome_bonus_not_available');
       const posted = await users.updateOne({_id:user._id,...identity,isBanned:{$ne:true},balance:user.balance},
-        {$inc:{balance:total},$push:{transactions:{$each:pending.map(({id,kind,amount}) => ({
+        {$inc:{balance:total},$push:{transactions:{$each:payable.map(({id,kind,amount}) => ({
           transactionId:id,amount,type:'airdrop',category:'welcome_bonus',detail:kind,
           token:'TPG',status:'delivered',date:now
         }))}}}, {session});
       if (posted.modifiedCount !== 1) throw failure(409,'welcome_bonus_ledger_review');
-      await receipts.insertMany(pending.map(({id,kind,amount}) => ({
+      await receipts.insertMany(payable.map(({id,kind,amount}) => ({
         _id:id,campaignId,accountId:user.accountId,kind,amount,date:now
       })),{session});
       result = {credited:total,status:'claimed'};
