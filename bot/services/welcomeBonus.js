@@ -34,6 +34,17 @@ const readyCampaign = (campaign, now) => campaign?.state === 'open' &&
   campaign.startsAt < campaign.endsAt && campaign.endsAt <= campaign.claimEndsAt &&
   now >= campaign.startsAt && now < campaign.claimEndsAt;
 
+// Public campaign terms only. Never return eligibility, account data or cap.
+export async function readWelcomeBonusStatus({db,campaignId,now=new Date()}) {
+  if(!slug(campaignId)||!validDate(now))return {state:'closed'};
+  const campaign=await db.collection('welcome_bonus_campaigns').findOne({_id:campaignId});
+  if(!readyCampaign(campaign,now) || Math.min(campaign.joinAmount,campaign.inviteAmount)>campaign.cap-campaign.credited)
+    return {state:'closed'};
+  return {state:'open',joinAmount:campaign.joinAmount,inviteAmount:campaign.inviteAmount,
+    includeExisting:campaign.includeExisting===true,endsAt:campaign.endsAt.toISOString(),
+    claimEndsAt:campaign.claimEndsAt.toISOString()};
+}
+
 /** Signed user claim. Eligibility is an owner-reviewed server projection, never
  * constructed from a referral claim body or legacy User.createdAt. Each row is
  * keyed by campaign and canonical account. No collection provisioning, UID

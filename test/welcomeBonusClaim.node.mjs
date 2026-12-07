@@ -109,3 +109,23 @@ test('signed Welcome Bonus claim uses one wallet credit per verified milestone i
     await repl.stop();
   }
 });
+
+test('public Welcome Bonus status publishes only approved terms when the campaign is open',async()=>{
+  const {readWelcomeBonusStatus}=await import('../bot/services/welcomeBonus.js');
+  const now=new Date('2026-12-07T09:00:00.000Z');
+  const campaign={
+    _id:'qa',state:'open',termsApproved:true,joinAmount:5000,inviteAmount:7500,
+    cap:50000,credited:0,includeExisting:true,
+    startsAt:new Date('2026-12-07T08:00:00.000Z'),
+    endsAt:new Date('2026-12-22T00:00:00.000Z'),
+    claimEndsAt:new Date('2026-12-29T00:00:00.000Z'),
+    arbitraryPrivate:'never disclosed'
+  };
+  const db={collection:()=>({findOne:async()=>campaign})};
+  const terms=await readWelcomeBonusStatus({db,campaignId:'qa',now});
+  assert.deepEqual(terms,{state:'open',joinAmount:5000,inviteAmount:7500,includeExisting:true,
+    endsAt:campaign.endsAt.toISOString(),claimEndsAt:campaign.claimEndsAt.toISOString()});
+  campaign.credited=49000;
+  assert.deepEqual(await readWelcomeBonusStatus({db,campaignId:'qa',now}),{state:'closed'});
+  assert.deepEqual(await readWelcomeBonusStatus({db,campaignId:null,now}),{state:'closed'});
+});
