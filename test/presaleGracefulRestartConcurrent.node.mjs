@@ -130,6 +130,14 @@ test('concurrent creation and graceful real mongod restart preserve one unverifi
     assert.deepEqual(await reopened.recordObservation(one._id,winner),reconciled[0]);
     assert.deepEqual(await reopened.getOutbox(one._id),blocked);
     await assert.rejects(reopened.reconcileFixtureEvidence(one._id,policy,{...proof,blockTime:126}),/fixture evidence conflict/);
+    const deliveryPolicy = { purpose: 'isolated-webapp-tpg-credit-rehearsal', id: input.deliveryPolicyId };
+    await assert.rejects(reopened.rehearseWebAppCredit(two._id, deliveryPolicy), /matched fixture order/);
+    await assert.rejects(reopened.rehearseWebAppCredit(one._id, {...deliveryPolicy, id:'unbound'}), /matched fixture order/);
+    const payouts = await Promise.all(Array.from({ length: 8 }, () => reopened.rehearseWebAppCredit(one._id, deliveryPolicy)));
+    assert.ok(payouts.every(entry => entry._id === one._id && entry.units === '250' && entry.balanceUnits === '250'));
+    assert.equal(await db.collection('presale_fixture_wallet_history').countDocuments(), 1);
+    assert.equal((await db.collection('presale_fixture_wallets').findOne({ _id: input.buyerId })).balanceUnits, '250');
+    assert.equal((await reopened.getOutbox(one._id)).status, 'blocked');
     await assert.rejects(reopened.claimForDelivery(), /delivery-disabled/);
   } finally {
     try {
