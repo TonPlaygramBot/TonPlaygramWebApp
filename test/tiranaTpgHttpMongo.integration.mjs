@@ -144,4 +144,65 @@ test('actual signed Express purchase, persisted debit and ownership restoration 
  assert.equal(row.transactions[0].transactionId,row.tiranaStoreEntitlements[0].transactionId);
  assert.equal(row.tiranaStoreEntitlements[0].entitlementId,offer.entitlementId);
  assert.equal((await User.findOne({accountId:other.accountId}).lean()).balance,other.balance);
+ await t.test('synthetic reserve purchase is durable, signed and separate from gameplay',async()=>{
+  const checkout='/api/store/tirana-streets/checkout';
+  const ammo=checkout+'/ammo';
+  const getAmmo=(headers=signedHeaders)=>fetch(origin+ammo,{headers});
+  const post=(path,body,headers=signedHeaders)=>fetch(origin+path,{method:'POST',headers:{
+   ...headers,'Content-Type':'application/json'
+  },body:JSON.stringify(body)});
+  assert.equal((await getAmmo({})).status,401);
+  assert.equal((await getAmmo({...signedHeaders,'X-Tpc-Account-Id':other.accountId})).status,409);
+  const empty=await getAmmo();
+  assert.equal(empty.status,200);
+  assert.equal(empty.headers.get('Cache-Control'),'private, no-store');
+  const {pack,capacity,reserve,usableInGameplay,purpose}=await empty.json();
+  assert.equal(reserve,0);
+  assert.equal(usableInGameplay,false);
+  assert.equal(purpose,'synthetic_reserve_test_only');
+  assert.equal(pack.capacity,capacity);
+  const ammoRequest={action:'purchase',sku:pack.sku,requestId:'00000000-0000-4000-8000-000000009013'};
+  const crossRoute=await post(ammo,{...ammoRequest,requestId:retryId});
+  assert.equal(crossRoute.status,409);
+  assert.deepEqual(await crossRoute.json(),{error:'request_conflict'});
+  const emptyUse=await post(ammo,{action:'consume',requestId:'00000000-0000-4000-8000-000000009014'});
+  assert.equal(emptyUse.status,409);
+  assert.deepEqual(await emptyUse.json(),{error:'out_of_ammo'});
+  const writes=await Promise.all(Array.from({length:6},()=>post(ammo,ammoRequest)));
+  for (const reply of writes) assert.equal(reply.status,200);
+  const outcomes=await Promise.all(writes.map(reply=>reply.json()));
+  assert.equal(outcomes.filter(outcome=>!outcome.replayed).length,1);
+  assert.equal(new Set(outcomes.map(outcome=>outcome.receipt.transactionId)).size,1);
+  assert.ok(outcomes.every(outcome=>outcome.reserve===pack.rounds&&outcome.balance===bought.balanceTPG-pack.priceTPG));
+  const gearWithAmmoReference=await post(checkout+'/purchase',{sku:offer.sku,requestId:ammoRequest.requestId});
+  assert.equal(gearWithAmmoReference.status,409);
+  assert.deepEqual(await gearWithAmmoReference.json(),{error:'request_conflict'});
+  await db.close();
+  await connect();
+  const reopenedReserve=await getAmmo();
+  assert.equal(reopenedReserve.status,200);
+  assert.equal((await reopenedReserve.json()).reserve,pack.rounds);
+  const use={action:'consume',requestId:'00000000-0000-4000-8000-000000009014'};
+  const used=await post(ammo,use);
+  assert.equal(used.status,200);
+  assert.equal((await used.json()).reserve,pack.rounds-1);
+  const repeatedUse=await post(ammo,use);
+  assert.equal(repeatedUse.status,200);
+  assert.equal((await repeatedUse.json()).replayed,true);
+  const stored=await User.findOne({accountId:buyer.accountId}).lean();
+  assert.equal(stored.tiranaAmmoReserve,pack.rounds-1);
+  assert.equal(stored.tiranaAmmoReceipts.length,2);
+  assert.equal(stored.transactions.length,2);
+  assert.equal(stored.balance,buyer.balance-offer.priceTPG-pack.priceTPG);
+  const storeHistory=mergeStoreTransactions(stored.transactions,buyer.accountId);
+  assert.equal(storeHistory.length,2);
+  assert.ok(storeHistory.every(receipt=>receipt.type==='store'));
+  assert.equal((await User.findOne({accountId:other.accountId}).lean()).tiranaAmmoReserve,undefined);
+  process.env.TIRANA_TPG_SANDBOX_ENABLED='false';
+  try {
+   assert.equal((await post(ammo,ammoRequest)).status,503);
+   assert.equal((await getAmmo()).status,503);
+   assert.equal((await readBalance()).status,200,'signed balance is available independently of checkout');
+  } finally { process.env.TIRANA_TPG_SANDBOX_ENABLED='true'; }
+ });
 });
