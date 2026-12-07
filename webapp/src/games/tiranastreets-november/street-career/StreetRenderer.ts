@@ -10,6 +10,7 @@ import {equipmentZoom} from '../shared/equipment.mjs';
 import {streetOpticalBlend,streetOpticalView} from './streetOpticalView.mjs';
 import {traceShot} from './shotCore.mjs';
 import {WEAPON_BY_ID} from '../shared/weapons.mjs';
+import {copyIllustratedVehicleMaterial} from '../illustratedVehicleMaterials';
 import {CityIllustratedMaterials} from '../../tirana-environment/CityIllustratedMaterials';
 import {FollowCamera, type DrivingView} from './FollowCamera';
 import {PocketVisuals} from '../PocketVisuals';
@@ -39,6 +40,7 @@ import {pilotView,angleDifference} from './flightView.mjs';
  * streamed city share one camera, effects budget and rendering lifecycle. */
 export class StreetRenderer extends CityRenderer {
   protected override get usesIllustratedEnvironment(){return true;}
+  protected override get usesIllustratedRoadVehicles(){return true;}
   private illustratedCity=new CityIllustratedMaterials();
   private royaleWeather?:RoyaleWeatherCondition;
   get royaleWeatherName(){return this.royaleWeather?.name;}
@@ -156,7 +158,7 @@ export class StreetRenderer extends CityRenderer {
           existing.copies.forEach((copy,i)=>{const original=originals[i];if(copy instanceof T.MeshStandardMaterial&&original instanceof T.MeshStandardMaterial){copy.color.copy(original.color).multiplyScalar(damage.brightness);copy.roughness=Math.max(original.roughness,damage.roughness);copy.metalness=damage.charred?.15:original.metalness;copy.emissive.copy(original.emissive);if(damage.charred)copy.emissive.set(0);}});return;
         }
         const original=o.material,copies=(Array.isArray(original)?original:[original]).map(m=>{
-          const copy=m.clone();if(copy instanceof T.MeshStandardMaterial){copy.color.multiplyScalar(damage.brightness);copy.roughness=Math.max(copy.roughness,damage.roughness);if(damage.charred){copy.metalness=.15;copy.emissive.set(0);}}
+          const copy=m.clone();copyIllustratedVehicleMaterial(m,copy);if(copy instanceof T.MeshStandardMaterial){copy.color.multiplyScalar(damage.brightness);copy.roughness=Math.max(copy.roughness,damage.roughness);if(damage.charred){copy.metalness=.15;copy.emissive.set(0);}}
           return copy;
         });
         this.wreckMaterials.set(o,{original,copies});o.material=Array.isArray(original)?copies:copies[0];
