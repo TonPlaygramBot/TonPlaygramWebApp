@@ -56,10 +56,29 @@ test('actual signed Express purchase, persisted debit and ownership restoration 
  app.disable('x-powered-by');
  app.use(express.json({limit:'4kb'}));
  assert.equal(mountTiranaSandboxCheckout(app),true);
+ const {default:storeRoutes}=await import('../bot/routes/store.js');
+ app.use('/api/store',storeRoutes);
  app.use((_err,_req,res,_next)=>res.status(500).json({error:'checkout_fixture_failed'}));
  server=app.listen(0,'127.0.0.1');
  await once(server,'listening');
  const origin='http://127.0.0.1:'+server.address().port;
+ const signedHeaders={
+  'X-Telegram-Init-Data':signedTelegram(buyer.telegramId),'X-Tpc-Account-Id':buyer.accountId
+ };
+ const readBalance=()=>fetch(origin+'/api/store/tirana-streets/balance',{headers:signedHeaders});
+ assert.notEqual((await fetch(origin+'/api/store/tirana-streets/balance')).status,200);
+ const wrongAccount=await fetch(origin+'/api/store/tirana-streets/balance',{headers:{
+  ...signedHeaders,'X-Tpc-Account-Id':other.accountId
+ }});
+ assert.equal(wrongAccount.status,409);
+ const legacyPurchase=await fetch(origin+'/api/store/tirana-streets/purchase',{
+  method:'POST',headers:{...signedHeaders,'Content-Type':'application/json'},body:'{}'
+ });
+ assert.equal(legacyPurchase.status,404);
+ const startingBalance=await readBalance();
+ assert.equal(startingBalance.status,200);
+ assert.equal(startingBalance.headers.get('Cache-Control'),'private, no-store');
+ assert.deepEqual(await startingBalance.json(),{balance:buyer.balance});
  const retryId='00000000-0000-4000-8000-000000009012';
  let loseReplyOnce=false;
  function clientFor(user,storageMap){
@@ -108,6 +127,9 @@ test('actual signed Express purchase, persisted debit and ownership restoration 
  assert.deepEqual((await clientFor(other,new Map()).quote()).ownedWeaponIds,[]);
  const row=await User.findOne({accountId:buyer.accountId}).lean();
  assert.equal(row.balance,buyer.balance-offer.priceTPG);
+ const paidBalance=await readBalance();
+ assert.equal(paidBalance.status,200);
+ assert.deepEqual(await paidBalance.json(),{balance:buyer.balance-offer.priceTPG});
  assert.equal(row.transactions.length,1);
  assert.equal(row.tiranaStoreEntitlements.length,1);
  const history=mergeStoreTransactions(row.transactions,buyer.accountId);
