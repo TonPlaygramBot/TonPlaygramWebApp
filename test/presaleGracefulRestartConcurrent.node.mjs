@@ -5,6 +5,9 @@ import { constants } from 'node:fs';
 import { access, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
+import { createIsolatedWalletProjection } from '../bot/presale/isolatedWalletProjection.mjs';
+import { createPresaleRehearsal } from '../bot/presale/presaleRehearsal.mjs';
+import { TPG_PRESALE_PILOT_TERMS as pilot } from '../bot/presale/presalePilotTerms.mjs';
 import { openIsolatedPresaleOrders as open } from '../bot/presale/isolatedMongoOrders.mjs';
 
 test('concurrent creation and graceful real mongod restart preserve one unverified receipt and blocked outbox', { timeout: 180_000 }, async () => {
@@ -130,7 +133,94 @@ test('concurrent creation and graceful real mongod restart preserve one unverifi
     assert.deepEqual(await reopened.recordObservation(one._id,winner),reconciled[0]);
     assert.deepEqual(await reopened.getOutbox(one._id),blocked);
     await assert.rejects(reopened.reconcileFixtureEvidence(one._id,policy,{...proof,blockTime:126}),/fixture evidence conflict/);
+    const deliveryPolicy = { purpose: 'isolated-webapp-tpg-credit-rehearsal', id: input.deliveryPolicyId };
+    await assert.rejects(reopened.rehearseWebAppCredit(two._id, deliveryPolicy), /matched fixture order/);
+    await assert.rejects(reopened.rehearseWebAppCredit(one._id, {...deliveryPolicy, id:'unbound'}), /matched fixture order/);
+    const payouts = await Promise.all(Array.from({ length: 8 }, () => reopened.rehearseWebAppCredit(one._id, deliveryPolicy)));
+    assert.ok(payouts.every(entry => entry._id === one._id && entry.units === '250' && entry.balanceUnits === '250'));
+    assert.equal(await db.collection('presale_fixture_wallet_history').countDocuments(), 1);
+    assert.equal((await db.collection('presale_fixture_wallets').findOne({ _id: input.buyerId })).balanceUnits, '250');
+    assert.equal((await reopened.getOutbox(one._id)).status, 'blocked');
     await assert.rejects(reopened.claimForDelivery(), /delivery-disabled/);
+
+    const pilotDbName = 'tpg_presale_isolated_pilot_' + suffix;
+    const pilotOptions = { ...params(), databaseName: pilotDbName };
+    await assert.rejects(open(pilotOptions), /pilot mode is explicit/);
+    const pilotLedger = await open({ ...pilotOptions, pilotMode: true });
+    assert.equal(pilot.cosmeticStatus, 'unassigned');
+    assert.equal(pilot.paymentUnits, '5000000000');
+    assert.equal(pilot.maximumPacks, 5000);
+    const pack = (account, retry = 'same-key') => ({ ...input, buyerId:'fixture:'+account,
+      idempotencyKey:retry, offerVersion:pilot.offerVersion,
+      paymentUnits:pilot.paymentUnits, tokenUnits:pilot.tokenUnits });
+    await assert.rejects(pilotLedger.create({ ...pack('one'), paymentUnits:'1000000000' }), /exact pilot pack/);
+    await assert.rejects(pilotLedger.create({ ...pack('one'), paymentUnits:'4999999999' }), /exact pilot pack/);
+    await assert.rejects(pilotLedger.create({ ...pack('one'), offerVersion:'tpg-pilot-1ton-10000-v1' }), /exact pilot pack/);
+    await assert.rejects(pilotLedger.create({ ...pack('one'), tokenUnits:'10001' }), /exact pilot pack/);
+    const same = await Promise.all(Array.from({ length:8 }, () => pilotLedger.create(pack('one'))));
+    assert.equal(new Set(same.map(p => p._id)).size, 1);
+    await assert.rejects(pilotLedger.create(pack('one','different-key')), /pilot account already reserved/);
+    for (let n = 2; n < pilot.maximumPacks; n++) await pilotLedger.create(pack(String(n)));
+    const last = await Promise.allSettled(Array.from({ length:8 }, (_, i) => pilotLedger.create(pack('last'+i))));
+    assert.equal(last.filter(result=>result.status==='fulfilled').length, 1);
+    assert.ok(last.filter(result=>result.status==='rejected').every(result=>/pilot sold out/.test(result.reason.message)));
+    const pilotDatabase = client.db(pilotDbName);
+    assert.equal(await pilotDatabase.collection('presale_fixture_pilot_reservations').countDocuments(), pilot.maximumPacks);
+    assert.equal(await pilotDatabase.collection('presale_orders').countDocuments(), pilot.maximumPacks);
+    assert.equal(await pilotDatabase.collection('presale_outbox').countDocuments({status:'blocked'}), pilot.maximumPacks);
+    assert.equal((await pilotDatabase.collection('presale_meta').findOne({_id:'pilot_capacity'})).reserved, pilot.maximumPacks);
+    const selected = same[0], hash = '8'.repeat(64), payerAddress = '0:'+ '7'.repeat(64);
+    const collectorId = '0:'+ '6'.repeat(64);
+    const bound = { id:selected.paymentPolicyId, purpose:'isolated-presale-evidence', offerVersion:selected.offerVersion,
+      provider:'toncenter-v3', network:'mainnet', assetId:'native-ton', collectorId, payerBindingId:'fixture:pilot-payer',
+      opensAt:100, closesAt:200 };
+    const observer = async ({transactionHash,expected}) => {
+      assert.deepEqual(expected, {payerAddress, collectorAddress:collectorId, orderReference:selected._id,
+        paymentUnits:'5000000000', opensAt:100, closesAt:200});
+      if (transactionHash !== hash) return {status:'payment_not_matched'};
+      return {status:'provider_matched', trust:'toncenter-indexer-not-trustless-proof', provider:bound.provider,
+        network:bound.network, receiptHash:hash, masterchainSeqno:123, orderReference:selected._id,
+        paidUnits:selected.paymentUnits, blockTime:125};
+    };
+    const bind = ledger => createPresaleRehearsal({enabled:true, ledger, observe:observer,
+      async resolveBinding() { return {policy:bound, payerAddress, recipientBindingId:selected.recipientBindingId}; }});
+    const identity = {kind:'authenticated-presale-fixture', buyerId:selected.buyerId};
+    const request = {orderId:selected._id, transactionHash:hash};
+    assert.equal((await bind(pilotLedger)(identity,{...request,transactionHash:'9'.repeat(64)})).status,'payment_unverified');
+    assert.equal(await pilotDatabase.collection('presale_receipts').countDocuments(), 0);
+    assert.deepEqual(await bind(pilotLedger)(identity,request),
+      {status:'fixture_credited',canPay:false,canDeliver:false,units:'10000'});
+    const pilotReopened = await open({ ...pilotOptions, pilotMode: true });
+    assert.equal((await bind(pilotReopened)(identity,request)).units,'10000');
+    assert.equal(await pilotDatabase.collection('presale_fixture_wallet_history').countDocuments(), 1);
+    assert.equal((await pilotDatabase.collection('presale_fixture_wallets').findOne({_id:selected.buyerId})).balanceUnits,'10000');
+    assert.equal((await pilotReopened.getOutbox(selected._id)).status,'blocked');
+    const { default: mongoose } = await import('mongoose');
+    const { default: AppUser } = await import('../bot/models/User.js');
+    const walletConnection = await mongoose.createConnection(repl.getUri(), {
+      dbName:'tpg_presale_wallet_fixture_'+suffix, serverSelectionTimeoutMS:10000
+    }).asPromise();
+    try {
+      const WalletUser = walletConnection.model('User', AppUser.schema.clone());
+      await WalletUser.init();
+      await WalletUser.create({accountId:selected.buyerId, referralCode:'fixture-buyer', balance:12.25,
+        transactions:[{type:'storefront',token:'TPG',amount:-10,detail:'Earlier purchase'}]});
+      await WalletUser.create({accountId:'fixture:other',referralCode:'fixture-other',balance:41});
+      const config = { User:WalletUser, ledgerDb:walletConnection.getClient().db(pilotDbName),
+        scope:'isolated-presale-user-schema-rehearsal' };
+      assert.throws(() => createIsolatedWalletProjection({...config, scope:'live'}), /disposable loopback/);
+      const project = createIsolatedWalletProjection(config);
+      await assert.rejects(project(selected._id,'fixture:other'), /matched pilot credit required/);
+      const awards=await Promise.all(Array.from({length:8},()=>project(selected._id,selected.buyerId)));
+      assert.equal(awards.filter(x=>x.applied).length,1);
+      const buyer = await WalletUser.findOne({accountId:selected.buyerId}).lean();
+      assert.equal(buyer.balance,10012.25);
+      assert.deepEqual(buyer.transactions.map(tx=>[tx.type,tx.amount,tx.token]),
+        [['storefront',-10,'TPG'],['presale',10000,'TPG']]);
+      assert.equal((await WalletUser.findOne({accountId:'fixture:other'}).lean()).balance,41);
+    } finally { await walletConnection.close(); }
+    assert.equal((await pilotReopened.create(pack('one')))._id, same[0]._id);
+    await assert.rejects(pilotReopened.create(pack('late')), /pilot sold out/);
   } finally {
     try {
       await client?.close();

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Presale rehearsal</title>
+<style>
+body{font:1rem system-ui,sans-serif;margin:1.25rem;background:#12212b;color:#f5f8fb}
+main{max-width:28rem;margin:auto}
+#reference{overflow-wrap:anywhere}
+</style>
+<main>
+<h1>Presale rehearsal</h1>
+<p>No payments are accepted in this rehearsal.</p>
+<p id="status" role="status">Checking existing order…</p>
+<p id="reference"></p>
+</main>
+<script>
+const status = document.querySelector('#status'), reference = document.querySelector('#reference');
+const labels = {
+  fixture_order_recovered: 'Existing order recovered.',
+  fixture_order_created: 'Test order saved.',
+  order_unavailable: 'No order for this account.',
+  wallet_not_verified: 'Wallet could not be verified. No payment is available.',
+  fixture_identity_required: 'Sign in to view your order.',
+};
+async function readOrder(proof) {
+  reference.textContent = '';
+  try {
+    const res = await fetch('/_fixture/presale/order', proof === undefined ? {cache:'no-store'} : {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(proof),
+    });
+    const body = await res.json();
+    status.textContent = labels[body.status] ?? 'Test checkout is unavailable.';
+    if (res.ok && /^[a-f0-9]{64}$/.test(body.orderId ?? '')) reference.textContent = body.orderId;
+  } catch { status.textContent = 'Test checkout is unavailable.'; }
+}
+window.submitFixtureWalletProof = readOrder;
+window.addEventListener('pageshow', () => void readOrder());
+</script>
+</html>
