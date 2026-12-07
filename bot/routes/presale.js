@@ -121,7 +121,7 @@ export function createPresaleRouter({ env = process.env, Users = User, authentic
       ...(req.body.orderId ? {_id:req.body.orderId} : {}),
       buyerAccountId:req.presaleIdentity.accountId,collectorAddress:collector,offerVersion:terms.offerVersion});
     if (!row || !readPresaleOrderQuote(row)) return res.status(404).json({status:'order_unavailable'});
-    const result=row.reconcileReviewAt&&!row.creditedAt ? {status:'payment_lookup_requires_review'} :
+    const result=row.reconcileReviewAt&&!row.creditedAt ? {status:row.latePaymentEvidence?'late_payment_requires_review':'payment_lookup_requires_review'} :
       row.paymentPresentedAt ? await settle({orderId:row._id}) : {status:'awaiting_payment'};
     res.json({status:result.status,orderId:row._id,tokenUnits:row.tokenUnits,paymentUnits:row.paymentUnits,
       paymentPresented:Boolean(row.paymentPresentedAt),paymentAllowed:periodOpen()&&!row.paymentPresentedAt});

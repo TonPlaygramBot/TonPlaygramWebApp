@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { TPG_PRESALE_PILOT_TERMS as terms } from './presalePilotTerms.mjs';
 
-const statusForReview = new Set(['payment_lookup_requires_review','payment_conflict','order_unavailable',
+const statusForReview = new Set(['payment_lookup_requires_review','late_payment_requires_review','payment_conflict','order_unavailable',
   'invalid_lookup','invalid_lookup_or_order']);
 const writeConcern = {w:'majority'};
 const initialDelay = 20_000;

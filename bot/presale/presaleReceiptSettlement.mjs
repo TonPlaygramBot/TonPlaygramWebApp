@@ -1,6 +1,6 @@
 import { createTonCenterPresaleObserver } from './tonCenterStagingObserver.mjs';
 import { createPresaleWalletCredit } from './presaleWalletCredit.mjs';
-import { readPresaleOrderQuote } from './presalePilotTerms.mjs';
+import { readPresaleOrderQuote, presaleReceiptDeadline } from './presalePilotTerms.mjs';
 
 const hash = value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
 const address = value => typeof value === 'string' && /^0:[a-f0-9]{64}$/.test(value);
@@ -32,17 +32,19 @@ export function createPresaleReceiptSettlement({User, activation, collectorAddre
       if (requestedHash !== undefined && row.finalizedReceipt?.transactionHash !== requestedHash) return {status:'payment_conflict'};
       return credit(orderId);
     }
+    const deadline = presaleReceiptDeadline(row);
+    const reviewUntil = deadline+48*60*60;
     const observed = await observe({transactionHash:requestedHash,expected:{payerAddress:row.verifiedPayerAddress,
       collectorAddress,orderReference:orderId,paymentUnits:row.paymentUnits,
-      opensAt:row.opensAt,closesAt:row.closesAt,
+      opensAt:row.opensAt,closesAt:deadline,reviewUntil,
     }});
-    if (observed.status !== 'provider_matched') return {status:observed.status};
+    if (!['provider_matched','provider_matched_late'].includes(observed.status)) return {status:observed.status};
     const transactionHash = observed.receiptHash;
     if (observed.provider !== 'toncenter-v3' || observed.trust !== 'toncenter-indexer-not-trustless-proof' ||
         observed.network !== 'mainnet' || !hash(transactionHash) || (requestedHash !== undefined && requestedHash !== transactionHash) ||
         observed.orderReference !== orderId || observed.paidUnits !== row.paymentUnits ||
         !positive(observed.masterchainSeqno) || !positive(observed.blockTime) ||
-        observed.blockTime < row.opensAt || observed.blockTime >= row.closesAt) return {status:'payment_not_matched'};
+        observed.blockTime < row.opensAt || observed.blockTime >= reviewUntil) return {status:'payment_not_matched'};
 
     // Persist exact receiver evidence before crediting. A retry after process
     // failure can credit from this record without trusting buyer-provided data.
@@ -50,9 +52,19 @@ export function createPresaleReceiptSettlement({User, activation, collectorAddre
       transactionHash,orderReference:orderId,payerAddress:row.verifiedPayerAddress,collectorAddress,
       paymentUnits:row.paymentUnits,masterchainSeqno:observed.masterchainSeqno,
       receivedAt:observed.blockTime,finalized:true,success:true,bounced:false};
+    if (observed.status === 'provider_matched_late' && observed.blockTime >= deadline) {
+      await orders.updateOne({_id:orderId,status:'awaiting_payment',buyerAccountId:row.buyerAccountId,
+        verifiedPayerAddress:row.verifiedPayerAddress,collectorAddress,offerVersion:row.offerVersion,
+        latePaymentEvidence:{$exists:false}},{$set:{latePaymentEvidence:finalizedReceipt,
+        reconcileReviewAt:new Date()}},{writeConcern:{w:'majority'}});
+      return {status:'late_payment_requires_review'};
+    }
+    if (observed.blockTime >= deadline || observed.status !== 'provider_matched') return {status:'payment_not_matched'};
     const write = await orders.updateOne({_id:orderId,status:'awaiting_payment',offerVersion:row.offerVersion,
       buyerAccountId:row.buyerAccountId,verifiedPayerAddress:row.verifiedPayerAddress,collectorAddress,
-      paymentUnits:row.paymentUnits,tokenUnits:row.tokenUnits,opensAt:row.opensAt,closesAt:row.closesAt},
+      paymentUnits:row.paymentUnits,tokenUnits:row.tokenUnits,opensAt:row.opensAt,closesAt:row.closesAt,
+      paymentPresentedAt:row.paymentPresentedAt??{$exists:false},
+      paymentRequestExpiresAt:row.paymentRequestExpiresAt??{$exists:false},latePaymentEvidence:{$exists:false}},
     {$set:{status:'payment_finalized',finalizedReceipt}},{writeConcern:{w:'majority'}});
     if (write.modifiedCount !== 1) {
       const existing = await orders.findOne({_id:orderId});

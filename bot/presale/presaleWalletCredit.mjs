@@ -1,4 +1,4 @@
-import { readPresaleOrderQuote } from './presalePilotTerms.mjs';
+import { readPresaleOrderQuote, presaleReceiptDeadline } from './presalePilotTerms.mjs';
 
 const hash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const account = value => typeof value === 'string' && /^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$/.test(value);
@@ -36,7 +36,7 @@ export function createPresaleWalletCredit({User, activation, collectorAddress} =
               receipt.finalized !== true || receipt.success !== true || receipt.bounced !== false ||
               !Number.isSafeInteger(receipt.masterchainSeqno) || receipt.masterchainSeqno < 1 ||
               !Number.isSafeInteger(receipt.receivedAt) || receipt.receivedAt < order.opensAt ||
-              receipt.receivedAt >= order.closesAt || receipt.payerAddress !== order.verifiedPayerAddress ||
+              receipt.receivedAt >= presaleReceiptDeadline(order) || receipt.payerAddress !== order.verifiedPayerAddress ||
               receipt.collectorAddress !== order.collectorAddress || receipt.paymentUnits !== order.paymentUnits ||
               receipt.orderReference !== orderId || !hash(receipt.transactionHash)) return (outcome = {status:'payment_pending'});
           const keys = ['order:'+orderId, 'ton-mainnet:'+receipt.transactionHash];

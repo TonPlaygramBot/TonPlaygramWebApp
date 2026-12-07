@@ -62,26 +62,29 @@ test('closed default, finalized receiver payment credits actual Wallet only once
       const pending=row(second,users[1].accountId,receiverHash);
       delete pending.finalizedReceipt;
       pending.status='awaiting_payment';
+      pending.paymentPresentedAt=new Date(170_000);
+      pending.paymentRequestExpiresAt=190;
       pending.tokenUnits='2500';
       pending.paymentUnits='1250000000';
       await orders.insertOne(pending);
       const body=beginCell().storeUint(0,32).storeStringTail(second).endCell();
-      let lookups=0, chainAmount='1250000001', masterchain=43, lookupMode='normal';
+      let lookups=0, chainAmount='1250000001', masterchain=43, lookupMode='normal', receivedAt=201;
+      let caseOrder=second, caseHash=receiverHash, caseBody=body;
       const fetchImpl=async(url,opts)=>{
         lookups++;
         assert.equal(url.origin,'https://toncenter.com');
         assert.equal(opts.method,'GET');
         if (url.pathname.endsWith('/masterchainInfo')) return {ok:true,json:async()=>({last:{workchain:-1,seqno:masterchain}})};
         const transaction={
-          account:collector,hash:receiverHash,now:150,mc_block_seqno:44,orig_status:'active',end_status:'active',
+          account:collector,hash:caseHash,now:receivedAt,mc_block_seqno:44,orig_status:'active',end_status:'active',
           description:{type:'ord',aborted:false,destroyed:false,
             credit_ph:{credit:pending.paymentUnits},compute_ph:{skipped:false,success:true,exit_code:0}},
           in_msg:{source:payer,destination:collector,value:chainAmount,bounced:false,hash:'d'.repeat(64),
-            message_content:{body:body.toBoc().toString('base64'),hash:body.hash().toString('base64')}},
+            message_content:{body:caseBody.toBoc().toString('base64'),hash:caseBody.hash().toString('base64')}},
           out_msgs:[],
         };
         if (url.pathname.endsWith('/transactionsByMessage')) {
-          assert.equal(url.searchParams.get('body_hash'),body.hash().toString('hex'));
+          assert.equal(url.searchParams.get('body_hash'),caseBody.hash().toString('hex'));
           assert.equal(url.searchParams.get('direction'),'in');
           assert.equal(url.searchParams.get('opcode'),'0');
           const distractor={...transaction,hash:'e'.repeat(64),in_msg:{...transaction.in_msg,source:'0:'+'3'.repeat(64)}};
@@ -89,7 +92,7 @@ test('closed default, finalized receiver payment credits actual Wallet only once
             lookupMode === 'saturated' ? Array(10).fill(distractor) : [distractor,transaction];
           return {ok:true,json:async()=>({transactions})};
         }
-        assert.equal(url.searchParams.get('hash'),receiverHash);
+        assert.equal(url.searchParams.get('hash'),caseHash);
         return {ok:true,json:async()=>({transactions:[transaction]})};
       };
       const settle=createPresaleReceiptSettlement({User,activation:'authorized-standalone-ton-presale',collectorAddress:collector,Cell,beginCell,fetchImpl});
@@ -119,6 +122,16 @@ test('closed default, finalized receiver payment credits actual Wallet only once
       assert.equal(delivered.balance,2541);
       assert.equal(delivered.transactions.length,1);
       assert.equal(delivered.transactions[0].amount,2500);
+      assert.equal(await locks.countDocuments(),4);
+      caseOrder='9'.repeat(64);caseHash='f'.repeat(64);receivedAt=1091;
+      caseBody=beginCell().storeUint(0,32).storeStringTail(caseOrder).endCell();
+      await orders.insertOne({...pending,_id:caseOrder});
+      const lateResult=await settle({orderId:caseOrder});
+      assert.deepEqual(lateResult,{status:'late_payment_requires_review'});
+      const lateRow=await orders.findOne({_id:caseOrder});
+      assert.equal(lateRow.status,'awaiting_payment');
+      assert.equal(lateRow.latePaymentEvidence.transactionHash,caseHash);
+      assert.equal((await User.findById(users[1]._id).lean()).balance,2541);
       assert.equal(await locks.countDocuments(),4);
     } finally {
       await mongoose.disconnect();

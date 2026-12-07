@@ -30,6 +30,8 @@ const messages={
   existing_order_locked:'An order already exists on this account. Check its status before sending any TON.',
   allocation_unavailable:'No more orders are available.',
   checkout_unavailable:'Checkout is temporarily unavailable. If you already sent TON, do not pay again.',
+  late_payment_requires_review:'Your payment arrived late and needs review. Do not pay again.',
+  payment_lookup_requires_review:'This payment needs review. Do not pay again.',
   provider_unavailable:'Payment verification is temporarily unavailable. Do not pay again.',
 };
 
@@ -63,6 +65,7 @@ export default function HomePresaleStatus() {
       if (controller.signal.aborted || operation.current || !id(result.orderId)) return;
       setOrder(result);
       if (result.status==='credited') setMessage(result.tokenUnits+' TPG credited to your WebApp Wallet.');
+      else if (messages[result.status]) setMessage(messages[result.status]);
     }).catch(()=>{});
     if (open || loadGoogleCredential()) void sync();
     const reset=()=>{challenge.current=null;ton.setConnectRequestParameters(null);setOrder(null);setMessage('');void sync();};

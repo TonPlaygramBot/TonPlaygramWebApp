@@ -24,3 +24,16 @@ export function readPresaleOrderQuote(row) {
   const quote = quotePresaleQuantity(Number(row.tokenUnits));
   return quote && row.paymentUnits === quote.paymentUnits ? quote : null;
 }
+
+// A wallet request issued while the sale is open may arrive on the receiver
+// shard later. This grace accepts existing requests, never opens new sales.
+export function presaleReceiptDeadline(order) {
+  const close = order.closesAt;
+  const showing = order.paymentPresentedAt instanceof Date
+    ? Math.floor(order.paymentPresentedAt.getTime()/1000) : NaN;
+  const expiry = order.paymentRequestExpiresAt;
+  if (!Number.isSafeInteger(showing) || !Number.isSafeInteger(expiry) ||
+      showing < order.opensAt || showing >= close || expiry <= showing ||
+      expiry > close || expiry > showing+120) return close;
+  return Math.max(close, expiry+15*60);
+}

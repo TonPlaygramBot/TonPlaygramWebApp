@@ -50,6 +50,10 @@ export function createTonCenterPresaleObserver({ enabled = false, collectorAddre
         (expected?.collectorAddress !== undefined && raw(expected.collectorAddress) !== collector) || !/^[a-f0-9]{64}$/.test(expected?.orderReference ?? '') ||
         !units(expected?.paymentUnits) || !seq(expected?.opensAt) || !seq(expected?.closesAt) ||
         expected.opensAt >= expected.closesAt) return { status: 'invalid_lookup_or_order' };
+    const reviewUntil = expected.reviewUntil ?? expected.closesAt;
+    if (!seq(reviewUntil) || reviewUntil < expected.closesAt || reviewUntil > expected.closesAt+48*60*60) {
+      return { status: 'invalid_lookup_or_order' };
+    }
     function matches(tx, queryHash) {
       const desc = tx?.description, msg = tx?.in_msg, action = desc?.action;
       return raw(tx?.account) === collector && hash(tx.hash) === queryHash &&
@@ -63,7 +67,7 @@ export function createTonCenterPresaleObserver({ enabled = false, collectorAddre
         raw(msg?.source) === payer && raw(msg?.destination) === collector && msg.bounced === false &&
         msg.init_state == null && msg.value === expected.paymentUnits && !extra(msg.value_extra_currencies) &&
         units(desc.credit_ph?.credit) && !extra(desc.credit_ph.credit_extra_currencies) &&
-        seq(tx.now) && tx.now >= expected.opensAt && tx.now < expected.closesAt &&
+        seq(tx.now) && tx.now >= expected.opensAt && tx.now < reviewUntil &&
         comment(msg) === expected.orderReference;
     }
     try {
@@ -99,7 +103,7 @@ export function createTonCenterPresaleObserver({ enabled = false, collectorAddre
           !hash(tx.in_msg.hash) || hash(atBlock[0].in_msg.hash) !== hash(tx.in_msg.hash)) {
         return { status: 'masterchain_not_confirmed' };
       }
-      return { status: 'provider_matched', trust: 'toncenter-indexer-not-trustless-proof',
+      return { status: tx.now >= expected.closesAt ? 'provider_matched_late' : 'provider_matched', trust: 'toncenter-indexer-not-trustless-proof',
         provider: 'toncenter-v3', network: 'mainnet', receiptHash: queryHash, masterchainSeqno: mc,
         orderReference: expected.orderReference, paidUnits: tx.in_msg.value, blockTime: tx.now };
     } catch { return { status: 'provider_unavailable' }; }
