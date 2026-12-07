@@ -1,9 +1,22 @@
 import { Router } from 'express';
 import User from '../models/User.js';
 import { verifyRequestedIdentity, sendIdentityError } from '../middleware/accountIdentity.js';
-import { claimWelcomeBonus, welcomeBonusCampaignId, welcomeBonusSelector } from '../services/welcomeBonus.js';
+import { claimWelcomeBonus, readWelcomeBonusStatus, welcomeBonusCampaignId, welcomeBonusSelector } from '../services/welcomeBonus.js';
 
 const router = Router();
+router.get('/status', async (_req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  const campaignId=welcomeBonusCampaignId();
+  if(!campaignId)return res.json({state:'closed'});
+  try{
+    if(User.db.readyState!==1)return res.status(503).json({error:'welcome_bonus_unavailable'});
+    return res.json(await readWelcomeBonusStatus({db:User.db.db,campaignId}));
+  }catch(error){
+    console.error('Welcome Bonus status read failed',error?.name||'Error');
+    return res.status(503).json({error:'welcome_bonus_unavailable'});
+  }
+});
+
 // No explicit user ID, grant amount, inviter ID or referral parameter is
 // permitted. Amounts and identity come only from trusted server records.
 router.post('/claim', async (req,res) => {
