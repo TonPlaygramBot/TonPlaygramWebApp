@@ -1,10 +1,9 @@
-import { TPG_PRESALE_PILOT_TERMS as terms } from './presalePilotTerms.mjs';
+import { readPresaleOrderQuote } from './presalePilotTerms.mjs';
 
 const hash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const account = value => typeof value === 'string' && /^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$/.test(value);
 const tonAddress = value => typeof value === 'string' && /^0:[a-f0-9]{64}$/.test(value);
 const txnOptions = { readConcern: {level:'snapshot'}, writeConcern: {w:'majority'}, readPreference:'primary' };
-const amount = Number(terms.tokenUnits);
 const closed = Object.freeze({status:'closed'});
 
 // Not a route. The future authorized service must populate the finalized orders
@@ -25,12 +24,13 @@ export function createPresaleWalletCredit({User, activation, collectorAddress} =
         await session.withTransaction(async () => {
           outcome = undefined;
           const order = await orders.findOne({_id:orderId},{session});
-          if (!order || order.status !== 'payment_finalized' || order.offerVersion !== terms.offerVersion ||
+          const quote = readPresaleOrderQuote(order);
+          if (!quote || order.status !== 'payment_finalized' ||
               !account(order.buyerAccountId) || !tonAddress(order.verifiedPayerAddress) ||
-              order.collectorAddress !== collectorAddress || order.paymentUnits !== terms.paymentUnits ||
-              order.tokenUnits !== terms.tokenUnits ||
+              order.collectorAddress !== collectorAddress ||
               !Number.isSafeInteger(order.opensAt) || !Number.isSafeInteger(order.closesAt) ||
               order.opensAt < 1 || order.opensAt >= order.closesAt) return (outcome = {status:'payment_pending'});
+          const amount = Number(quote.tokenUnits);
           const receipt = order.finalizedReceipt;
           if (receipt?.network !== 'ton-mainnet' || receipt.asset !== 'native-ton' ||
               receipt.finalized !== true || receipt.success !== true || receipt.bounced !== false ||
@@ -76,4 +76,3 @@ export function createPresaleWalletCredit({User, activation, collectorAddress} =
     catch(error) { if (error?.code === 11000) return apply(); throw error; }
   };
 }
-

@@ -62,9 +62,11 @@ test('closed default, finalized receiver payment credits actual Wallet only once
       const pending=row(second,users[1].accountId,receiverHash);
       delete pending.finalizedReceipt;
       pending.status='awaiting_payment';
+      pending.tokenUnits='2500';
+      pending.paymentUnits='1250000000';
       await orders.insertOne(pending);
       const body=beginCell().storeUint(0,32).storeStringTail(second).endCell();
-      let lookups=0, chainAmount='5000000001', masterchain=43, lookupMode='normal';
+      let lookups=0, chainAmount='1250000001', masterchain=43, lookupMode='normal';
       const fetchImpl=async(url,opts)=>{
         lookups++;
         assert.equal(url.origin,'https://toncenter.com');
@@ -73,7 +75,7 @@ test('closed default, finalized receiver payment credits actual Wallet only once
         const transaction={
           account:collector,hash:receiverHash,now:150,mc_block_seqno:44,orig_status:'active',end_status:'active',
           description:{type:'ord',aborted:false,destroyed:false,
-            credit_ph:{credit:terms.paymentUnits},compute_ph:{skipped:false,success:true,exit_code:0}},
+            credit_ph:{credit:pending.paymentUnits},compute_ph:{skipped:false,success:true,exit_code:0}},
           in_msg:{source:payer,destination:collector,value:chainAmount,bounced:false,hash:'d'.repeat(64),
             message_content:{body:body.toBoc().toString('base64'),hash:body.hash().toString('base64')}},
           out_msgs:[],
@@ -94,7 +96,7 @@ test('closed default, finalized receiver payment credits actual Wallet only once
       const request={orderId:second,transactionHash:receiverHash};
       assert.deepEqual(await createPresaleReceiptSettlement()(request),{status:'closed'});
       assert.equal((await settle(request)).status,'payment_not_matched');
-      chainAmount=terms.paymentUnits;
+      chainAmount=pending.paymentUnits;
       assert.equal((await settle(request)).status,'masterchain_not_confirmed');
       assert.equal((await orders.findOne({_id:second})).status,'awaiting_payment');
       assert.equal((await User.findById(users[1]._id).lean()).balance,41);
@@ -114,8 +116,9 @@ test('closed default, finalized receiver payment credits actual Wallet only once
       assert.equal((await settle({...request,transactionHash:'e'.repeat(64)})).status,'payment_conflict');
       assert.equal(lookups,lookupsBeforeRetry);
       const delivered=await User.findById(users[1]._id).lean();
-      assert.equal(delivered.balance,10041);
+      assert.equal(delivered.balance,2541);
       assert.equal(delivered.transactions.length,1);
+      assert.equal(delivered.transactions[0].amount,2500);
       assert.equal(await locks.countDocuments(),4);
     } finally {
       await mongoose.disconnect();

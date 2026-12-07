@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { TPG_PRESALE_PILOT_TERMS as terms } from './presalePilotTerms.mjs';
+import { TPG_PRESALE_PILOT_TERMS as terms, quotePresaleQuantity, readPresaleOrderQuote } from './presalePilotTerms.mjs';
 
 const activationValue = 'authorized-standalone-ton-presale';
 const closed = Object.freeze({ status: 'closed' });
@@ -33,7 +33,7 @@ export async function openPresaleOrders({
   const sessionDigest = key => createHash('sha256').update('tpg-presale-session-v1:' + key).digest('hex');
   const read = row => row.status === 'awaiting_payment' ? {
     status: 'awaiting_payment', orderId: row._id, payerAddress: row.verifiedPayerAddress,
-    collectorAddress, paymentUnits: terms.paymentUnits, tokenUnits: terms.tokenUnits,
+    collectorAddress, paymentUnits: row.paymentUnits, tokenUnits: row.tokenUnits,
     closesAt: row.closesAt,
   } : { status: 'payment_finalized', orderId: row._id };
 
@@ -50,9 +50,11 @@ export async function openPresaleOrders({
       {writeConcern:{w:'majority'}});
       return { status: 'proof_required', payload };
     },
-    async reserve(identity, walletAccount, proof) {
+    async reserve(identity, walletAccount, proof, quantity) {
       if (!scope(identity)) return { status: 'authentication_required' };
       if (!open(Math.floor(now()/1000))) return closed;
+      const quote = quotePresaleQuantity(quantity);
+      if (!quote) return { status: 'invalid_quantity' };
       if (!hex(proof?.payload)) return { status: 'wallet_proof_invalid' };
       let payer;
       try { payer = await verifyPayer(walletAccount, proof, Math.floor(now()/1000)); }
@@ -75,7 +77,7 @@ export async function openPresaleOrders({
           const existing = await orders.findOne({ offerVersion:slotId, buyerAccountId:identity.accountId },{session});
           if (existing) {
             result = existing.verifiedPayerAddress === payer && existing.collectorAddress === collectorAddress &&
-              existing.paymentUnits === terms.paymentUnits && existing.tokenUnits === terms.tokenUnits &&
+              readPresaleOrderQuote(existing) && existing.tokenUnits === quote.tokenUnits &&
               existing.closesAt === closesAt && ['awaiting_payment','payment_finalized'].includes(existing.status)
               ? read(existing) : { status:'existing_order_locked' };
             return;
@@ -86,7 +88,7 @@ export async function openPresaleOrders({
           if (claimed.modifiedCount !== 1) { result = { status: 'allocation_unavailable' }; return; }
           const order = {_id:randomBytes(32).toString('hex'), status:'awaiting_payment', offerVersion:slotId,
             buyerAccountId:identity.accountId, verifiedPayerAddress:payer, collectorAddress,
-            paymentUnits:terms.paymentUnits, tokenUnits:terms.tokenUnits, opensAt:opened, closesAt};
+            ...quote, opensAt:opened, closesAt};
           await orders.insertOne(order,{session});
           result = read(order);
         },txOptions);

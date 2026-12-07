@@ -1,6 +1,6 @@
 import { createTonCenterPresaleObserver } from './tonCenterStagingObserver.mjs';
 import { createPresaleWalletCredit } from './presaleWalletCredit.mjs';
-import { TPG_PRESALE_PILOT_TERMS as terms } from './presalePilotTerms.mjs';
+import { readPresaleOrderQuote } from './presalePilotTerms.mjs';
 
 const hash = value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
 const address = value => typeof value === 'string' && /^0:[a-f0-9]{64}$/.test(value);
@@ -23,9 +23,8 @@ export function createPresaleReceiptSettlement({User, activation, collectorAddre
         (requestedHash === undefined && typeof beginCell !== 'function')) return {status:'invalid_lookup'};
     const row = await orders.findOne({_id:orderId});
     if (!row || !['awaiting_payment','payment_finalized'].includes(row.status) ||
-        row.offerVersion !== terms.offerVersion || !account(row.buyerAccountId) ||
+        !readPresaleOrderQuote(row) || !account(row.buyerAccountId) ||
         row.collectorAddress !== collectorAddress || !address(row.verifiedPayerAddress) ||
-        row.paymentUnits !== terms.paymentUnits || row.tokenUnits !== terms.tokenUnits ||
         !positive(row.opensAt) || !positive(row.closesAt) || row.opensAt >= row.closesAt) {
       return {status:'order_unavailable'};
     }

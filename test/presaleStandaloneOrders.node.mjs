@@ -56,22 +56,25 @@ test('standalone proof reserves the final pack once, only for the linked Wallet'
       cap:terms.maximumPacks,reserved:terms.maximumPacks-1});
     const signed=await service.issue(a);
     const {account,proof}=prove(signed.payload,'linked');
-    assert.equal((await service.reserve(b,account,proof)).status,'wallet_proof_invalid');
-    assert.equal((await service.reserve({...a,sessionKey:b.sessionKey},account,proof)).status,'wallet_proof_invalid');
-    assert.equal((await service.reserve(a,{...account,chain:'-3'},proof)).status,'wallet_proof_invalid');
-    assert.equal((await service.reserve(a,account,{...proof,domain:{value:'not-ours.example',lengthBytes:16}})).status,'wallet_proof_invalid');
+    assert.equal((await service.reserve(b,account,proof,2500)).status,'wallet_proof_invalid');
+    assert.equal((await service.reserve({...a,sessionKey:b.sessionKey},account,proof,2500)).status,'wallet_proof_invalid');
+    assert.equal((await service.reserve(a,{...account,chain:'-3'},proof,2500)).status,'wallet_proof_invalid');
+    assert.equal((await service.reserve(a,account,{...proof,domain:{value:'not-ours.example',lengthBytes:16}},2500)).status,'wallet_proof_invalid');
     const impostor=prove((await service.issue(a)).payload,'second');
-    assert.equal((await service.reserve(a,impostor.account,impostor.proof)).status,'linked_wallet_required');
-    const burst=await Promise.all(Array.from({length:6},()=>service.reserve(a,account,proof)));
+    assert.equal((await service.reserve(a,impostor.account,impostor.proof,2500)).status,'linked_wallet_required');
+    for (const invalid of [0,10001,1.5,'2500',NaN]) {
+      assert.equal((await service.reserve(a,account,proof,invalid)).status,'invalid_quantity');
+    }
+    const burst=await Promise.all(Array.from({length:6},()=>service.reserve(a,account,proof,2500)));
     const success=burst.filter(x=>x.status==='awaiting_payment');
     assert.equal(success.length,1);
     assert.equal(burst.filter(x=>x.status==='wallet_proof_invalid').length,5);
-    assert.equal(success[0].paymentUnits,'5000000000');
-    assert.equal(success[0].tokenUnits,'10000');
+    assert.equal(success[0].paymentUnits,'1250000000');
+    assert.equal(success[0].tokenUnits,'2500');
     const repeat=prove((await service.issue(a)).payload,'linked');
-    assert.deepEqual(await service.reserve(a,repeat.account,repeat.proof),success[0]);
+    assert.deepEqual(await service.reserve(a,repeat.account,repeat.proof,2500),success[0]);
     const last=prove((await service.issue(b)).payload,'second');
-    assert.deepEqual(await service.reserve(b,last.account,last.proof),{status:'allocation_unavailable'});
+    assert.deepEqual(await service.reserve(b,last.account,last.proof,10000),{status:'allocation_unavailable'});
     const row=await db.collection('tpg_presale_checkout_orders').findOne({_id:success[0].orderId});
     assert.equal(row.buyerAccountId,a.accountId);
     assert.equal(row.verifiedPayerAddress,account.address);
