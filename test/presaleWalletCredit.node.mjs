@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import mongoose from 'mongoose';
 import User from '../bot/models/User.js';
+import { createPresaleReceiptSettlement } from '../bot/presale/presaleReceiptSettlement.mjs';
 import { createPresaleWalletCredit } from '../bot/presale/presaleWalletCredit.mjs';
 import { TPG_PRESALE_PILOT_TERMS as terms } from '../bot/presale/presalePilotTerms.mjs';
 
@@ -56,6 +57,50 @@ test('closed default, finalized receiver payment credits actual Wallet only once
       assert.equal(other.balance,41);
       assert.equal(other.transactions.length,0);
       assert.equal(await locks.countDocuments(),2);
+      const {Cell,beginCell}=require(process.env.TPG_TON_CORE_TEST_ENTRY || '@ton/core');
+      const second='8'.repeat(64), receiverHash='c'.repeat(64);
+      const pending=row(second,users[1].accountId,receiverHash);
+      delete pending.finalizedReceipt;
+      pending.status='awaiting_payment';
+      await orders.insertOne(pending);
+      const body=beginCell().storeUint(0,32).storeStringTail(second).endCell();
+      let lookups=0, chainAmount='5000000001', masterchain=43;
+      const fetchImpl=async(url,opts)=>{
+        lookups++;
+        assert.equal(url.origin,'https://toncenter.com');
+        assert.equal(opts.method,'GET');
+        if (url.pathname.endsWith('/masterchainInfo')) return {ok:true,json:async()=>({last:{workchain:-1,seqno:masterchain}})};
+        assert.equal(url.searchParams.get('hash'),receiverHash);
+        return {ok:true,json:async()=>({transactions:[{
+          account:collector,hash:receiverHash,now:150,mc_block_seqno:44,orig_status:'active',end_status:'active',
+          description:{type:'ord',aborted:false,destroyed:false,
+            credit_ph:{credit:terms.paymentUnits},compute_ph:{skipped:false,success:true,exit_code:0}},
+          in_msg:{source:payer,destination:collector,value:chainAmount,bounced:false,hash:'d'.repeat(64),
+            message_content:{body:body.toBoc().toString('base64'),hash:body.hash().toString('base64')}},
+          out_msgs:[],
+        }]})};
+      };
+      const settle=createPresaleReceiptSettlement({User,activation:'authorized-standalone-ton-presale',collectorAddress:collector,Cell,fetchImpl});
+      const request={orderId:second,transactionHash:receiverHash};
+      assert.deepEqual(await createPresaleReceiptSettlement()(request),{status:'closed'});
+      assert.equal((await settle(request)).status,'payment_not_matched');
+      chainAmount=terms.paymentUnits;
+      assert.equal((await settle(request)).status,'masterchain_not_confirmed');
+      assert.equal((await orders.findOne({_id:second})).status,'awaiting_payment');
+      assert.equal((await User.findById(users[1]._id).lean()).balance,41);
+      masterchain=44;
+      const burst=await Promise.all(Array.from({length:6},()=>settle(request)));
+      assert.equal(burst.filter(x=>x.applied===true).length,1);
+      assert.ok(burst.every(x=>x.status==='credited'));
+      assert.equal((await orders.findOne({_id:second})).finalizedReceipt.source,'toncenter-v3-indexer');
+      const lookupsBeforeRetry=lookups;
+      assert.equal((await settle(request)).applied,false);
+      assert.equal((await settle({...request,transactionHash:'e'.repeat(64)})).status,'payment_conflict');
+      assert.equal(lookups,lookupsBeforeRetry);
+      const delivered=await User.findById(users[1]._id).lean();
+      assert.equal(delivered.balance,10041);
+      assert.equal(delivered.transactions.length,1);
+      assert.equal(await locks.countDocuments(),4);
     } finally {
       await mongoose.disconnect();
       await repl.stop({doCleanup:false});
