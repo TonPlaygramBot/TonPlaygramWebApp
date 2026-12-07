@@ -1,4 +1,4 @@
-import {royaleWeatherForRound,withRoyaleWeather,type RoyaleWeatherCondition} from '../battle-royale/royaleWeather.mjs';
+import {royaleWeatherForRound,withRoyaleWeather,royaleAtmospherePalette,type RoyaleWeatherCondition} from '../battle-royale/royaleWeather.mjs';
 import {isRoyaleCanopy,royaleParachuteCameraRadius} from '../battle-royale/royaleParachutePose.mjs';
 import type {RoyaleInsertionSample} from '../battle-royale/royaleInsertion.mjs';
 import {LANA_SKI_Y} from './lanaJetSki.mjs';
@@ -43,7 +43,7 @@ export class StreetRenderer extends CityRenderer {
     const choice=royaleWeatherForRound(round);
     if(choice===this.royaleWeather)return;
     this.royaleWeather=choice;
-    this.atmosphere.setPresentation(choice?ambient=>withRoyaleWeather(ambient,choice):undefined);
+    this.atmosphere.setPresentation(choice?ambient=>withRoyaleWeather(ambient,choice):undefined,royaleAtmospherePalette(choice));
   }
   private royaleSupplyModel?:T.Group;
   private royaleSupplyReady=false;
