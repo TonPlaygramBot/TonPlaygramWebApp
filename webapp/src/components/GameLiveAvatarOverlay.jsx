@@ -113,6 +113,7 @@ const BLOCKING_OVERLAY_SELECTORS = [
   '#rules[style*="display: flex"]',
   '#rules[style*="display:flex"]'
 ];
+const FOUR_IN_ROW_SELF_ANCHOR = '[data-fourinrow-live-avatar="self"]';
 const AVATAR_FRAME_STYLES = Object.freeze({
   boxSizing: 'border-box',
   borderRadius: '999px',
@@ -258,7 +259,7 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
       for (const context of contexts) {
         // Target only the photo: keep the Checkers name and turn ring visible.
         const selectors = isPool ? ['[data-pool-avatar="self"]'] : isFourInRow
-          ? ['[data-fourinrow-live-avatar="self"]'] : isCheckers ? ['[data-self-player="true"] img'] : AVATAR_ANCHOR_SELECTORS;
+          ? [FOUR_IN_ROW_SELF_ANCHOR] : isCheckers ? ['[data-self-player="true"] img'] : AVATAR_ANCHOR_SELECTORS;
         for (const selector of selectors) {
           const nodes = context.doc.querySelectorAll(selector);
           for (const candidate of nodes) {
@@ -290,7 +291,7 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
       const tolerance = isPool ? 0.01 : 1;
       const { rect, node } = findAvatarAnchor();
       if (!rect) {
-        if (isPool) { setAnchorElement(null); setOpponentAnchorElement(null); setOpponentRect(null); }
+        if (isPool || isFourInRow) { setAnchorElement(null); setOpponentAnchorElement(null); setOpponentRect(null); }
         return;
       }
       const avatarDiameter = Math.min(rect.width, rect.height);
@@ -390,6 +391,14 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
     };
 
     const scheduleApply = () => {
+      // Four in a Row removes its marker when the synced match is lost.
+      // Release the call without remounting the board; reconnect requires a new tap.
+      if (isFourInRow && !document.querySelector(FOUR_IN_ROW_SELF_ANCHOR)) {
+        setCallMode(null);
+        setAnchorElement(null);
+        setOpponentAnchorElement(null);
+        setOpponentRect(null);
+      }
       cancelAnimationFrame(frameId);
       frameId = requestAnimationFrame(applyRect);
     };
@@ -577,7 +586,11 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
           type="button"
           aria-label="Turn on live avatar video"
           title="Start video call"
-          onClick={() => setCallMode('video')}
+          onClick={() => {
+            if (isFourInRow && !anchorElement.matches(FOUR_IN_ROW_SELF_ANCHOR)) return;
+            if (isFourInRow && !anchorElement.isConnected) return;
+            setCallMode('video');
+          }}
           className={`fixed ${isFourInRow ? callZClass : 'z-[18]'} rounded-full bg-transparent touch-manipulation`}
           style={{
             top: `${activationRect.top}px`,
@@ -751,3 +764,4 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
     </>
   );
 }
+
