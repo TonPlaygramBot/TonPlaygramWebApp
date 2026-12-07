@@ -14,7 +14,7 @@ const hash = v => {
 
 /** Cell is the trusted Cell export from the server TON SDK, not a client decoder. */
 export function createTonCenterPresaleObserver({ enabled = false, collectorAddress,
-  fetchImpl = globalThis.fetch, Cell, apiKey } = {}) {
+  fetchImpl = globalThis.fetch, Cell, beginCell, apiKey } = {}) {
   const collector = raw(collectorAddress);
   if (enabled !== true) return async () => ({ status: 'closed' });
   if (!collector || typeof fetchImpl !== 'function' || typeof Cell?.fromBoc !== 'function') {
@@ -44,12 +44,13 @@ export function createTonCenterPresaleObserver({ enabled = false, collectorAddre
   }
   return async ({ transactionHash, expected } = {}) => {
     // expected is server-owned order data, not the submitted receipt body.
-    const queryHash = hash(transactionHash), payer = raw(expected?.payerAddress);
-    if (!queryHash || !payer || payer === collector ||
+    const suppliedHash = hash(transactionHash), payer = raw(expected?.payerAddress);
+    const discover = transactionHash === undefined && typeof beginCell === 'function';
+    if ((!discover && !suppliedHash) || !payer || payer === collector ||
         (expected?.collectorAddress !== undefined && raw(expected.collectorAddress) !== collector) || !/^[a-f0-9]{64}$/.test(expected?.orderReference ?? '') ||
         !units(expected?.paymentUnits) || !seq(expected?.opensAt) || !seq(expected?.closesAt) ||
         expected.opensAt >= expected.closesAt) return { status: 'invalid_lookup_or_order' };
-    function matches(tx) {
+    function matches(tx, queryHash) {
       const desc = tx?.description, msg = tx?.in_msg, action = desc?.action;
       return raw(tx?.account) === collector && hash(tx.hash) === queryHash &&
         tx.emulated !== true && desc?.type === 'ord' && desc.aborted === false &&
@@ -66,9 +67,26 @@ export function createTonCenterPresaleObserver({ enabled = false, collectorAddre
         comment(msg) === expected.orderReference;
     }
     try {
+      let queryHash = suppliedHash;
+      if (discover) {
+        // Search by the exact server-owned memo, not the wallet callback or latest transfer.
+        const bodyHash = beginCell().storeUint(0, 32).storeStringTail(expected.orderReference).endCell().hash().toString('hex');
+        const { transactions: rows } = await get('transactionsByMessage', {
+          body_hash: bodyHash, direction: 'in', opcode: 0, limit: 10,
+        });
+        if (!Array.isArray(rows)) return { status: 'provider_unavailable' };
+        if (rows.length >= 10) return { status: 'payment_lookup_requires_review' };
+        const candidates = new Set(rows.flatMap(tx => {
+          const id = hash(tx?.hash);
+          return id && matches(tx, id) ? [id] : [];
+        }));
+        if (candidates.size > 1) return { status: 'payment_lookup_requires_review' };
+        if (!candidates.size) return { status: 'payment_not_matched' };
+        [queryHash] = candidates;
+      }
       const args = { account: collector, hash: queryHash, limit: 2 };
       const first = (await get('transactions', args))?.transactions;
-      if (!Array.isArray(first) || first.length !== 1 || !matches(first[0])) return { status: 'payment_not_matched' };
+      if (!Array.isArray(first) || first.length !== 1 || !matches(first[0], queryHash)) return { status: 'payment_not_matched' };
       const tx = first[0], mc = tx.mc_block_seqno;
       if (!seq(mc)) return { status: 'masterchain_not_confirmed' };
       const [head, included] = await Promise.all([
@@ -76,7 +94,7 @@ export function createTonCenterPresaleObserver({ enabled = false, collectorAddre
       ]);
       const atBlock = included?.transactions;
       if (head?.last?.workchain !== -1 || !seq(head.last.seqno) || head.last.seqno < mc ||
-          !Array.isArray(atBlock) || atBlock.length !== 1 || !matches(atBlock[0]) ||
+          !Array.isArray(atBlock) || atBlock.length !== 1 || !matches(atBlock[0], queryHash) ||
           atBlock[0].mc_block_seqno !== mc || atBlock[0].now !== tx.now ||
           !hash(tx.in_msg.hash) || hash(atBlock[0].in_msg.hash) !== hash(tx.in_msg.hash)) {
         return { status: 'masterchain_not_confirmed' };

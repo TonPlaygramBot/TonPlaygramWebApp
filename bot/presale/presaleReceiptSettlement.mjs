@@ -10,16 +10,17 @@ const closed = Object.freeze({status:'closed'});
 
 // Internal settlement worker only. Mounting a checkout requires a separate
 // trusted signed-buyer order service and explicit launch configuration.
-export function createPresaleReceiptSettlement({User, activation, collectorAddress, Cell, apiKey, fetchImpl} = {}) {
+export function createPresaleReceiptSettlement({User, activation, collectorAddress, Cell, beginCell, apiKey, fetchImpl} = {}) {
   if (activation !== 'authorized-standalone-ton-presale') return async () => closed;
   const db = User?.db?.db;
   if (!db || !address(collectorAddress)) throw new Error('presale settlement requires a configured receiver and Wallet');
   const orders = db.collection('tpg_presale_checkout_orders');
-  const observe = createTonCenterPresaleObserver({enabled:true, collectorAddress, Cell, apiKey, fetchImpl});
+  const observe = createTonCenterPresaleObserver({enabled:true, collectorAddress, Cell, beginCell, apiKey, fetchImpl});
   const credit = createPresaleWalletCredit({User, activation, collectorAddress});
 
-  return async function settle({orderId,transactionHash} = {}) {
-    if (!hash(orderId) || !hash(transactionHash)) return {status:'invalid_lookup'};
+  return async function settle({orderId,transactionHash:requestedHash} = {}) {
+    if (!hash(orderId) || (requestedHash !== undefined && !hash(requestedHash)) ||
+        (requestedHash === undefined && typeof beginCell !== 'function')) return {status:'invalid_lookup'};
     const row = await orders.findOne({_id:orderId});
     if (!row || !['awaiting_payment','payment_finalized'].includes(row.status) ||
         row.offerVersion !== terms.offerVersion || !account(row.buyerAccountId) ||
@@ -29,16 +30,17 @@ export function createPresaleReceiptSettlement({User, activation, collectorAddre
       return {status:'order_unavailable'};
     }
     if (row.status === 'payment_finalized') {
-      if (row.finalizedReceipt?.transactionHash !== transactionHash) return {status:'payment_conflict'};
+      if (requestedHash !== undefined && row.finalizedReceipt?.transactionHash !== requestedHash) return {status:'payment_conflict'};
       return credit(orderId);
     }
-    const observed = await observe({transactionHash,expected:{payerAddress:row.verifiedPayerAddress,
+    const observed = await observe({transactionHash:requestedHash,expected:{payerAddress:row.verifiedPayerAddress,
       collectorAddress,orderReference:orderId,paymentUnits:row.paymentUnits,
       opensAt:row.opensAt,closesAt:row.closesAt,
     }});
     if (observed.status !== 'provider_matched') return {status:observed.status};
+    const transactionHash = observed.receiptHash;
     if (observed.provider !== 'toncenter-v3' || observed.trust !== 'toncenter-indexer-not-trustless-proof' ||
-        observed.network !== 'mainnet' || observed.receiptHash !== transactionHash ||
+        observed.network !== 'mainnet' || !hash(transactionHash) || (requestedHash !== undefined && requestedHash !== transactionHash) ||
         observed.orderReference !== orderId || observed.paidUnits !== row.paymentUnits ||
         !positive(observed.masterchainSeqno) || !positive(observed.blockTime) ||
         observed.blockTime < row.opensAt || observed.blockTime >= row.closesAt) return {status:'payment_not_matched'};

@@ -64,23 +64,33 @@ test('closed default, finalized receiver payment credits actual Wallet only once
       pending.status='awaiting_payment';
       await orders.insertOne(pending);
       const body=beginCell().storeUint(0,32).storeStringTail(second).endCell();
-      let lookups=0, chainAmount='5000000001', masterchain=43;
+      let lookups=0, chainAmount='5000000001', masterchain=43, lookupMode='normal';
       const fetchImpl=async(url,opts)=>{
         lookups++;
         assert.equal(url.origin,'https://toncenter.com');
         assert.equal(opts.method,'GET');
         if (url.pathname.endsWith('/masterchainInfo')) return {ok:true,json:async()=>({last:{workchain:-1,seqno:masterchain}})};
-        assert.equal(url.searchParams.get('hash'),receiverHash);
-        return {ok:true,json:async()=>({transactions:[{
+        const transaction={
           account:collector,hash:receiverHash,now:150,mc_block_seqno:44,orig_status:'active',end_status:'active',
           description:{type:'ord',aborted:false,destroyed:false,
             credit_ph:{credit:terms.paymentUnits},compute_ph:{skipped:false,success:true,exit_code:0}},
           in_msg:{source:payer,destination:collector,value:chainAmount,bounced:false,hash:'d'.repeat(64),
             message_content:{body:body.toBoc().toString('base64'),hash:body.hash().toString('base64')}},
           out_msgs:[],
-        }]})};
+        };
+        if (url.pathname.endsWith('/transactionsByMessage')) {
+          assert.equal(url.searchParams.get('body_hash'),body.hash().toString('hex'));
+          assert.equal(url.searchParams.get('direction'),'in');
+          assert.equal(url.searchParams.get('opcode'),'0');
+          const distractor={...transaction,hash:'e'.repeat(64),in_msg:{...transaction.in_msg,source:'0:'+'3'.repeat(64)}};
+          const transactions=lookupMode === 'ambiguous' ? [transaction,{...transaction,hash:'f'.repeat(64)}] :
+            lookupMode === 'saturated' ? Array(10).fill(distractor) : [distractor,transaction];
+          return {ok:true,json:async()=>({transactions})};
+        }
+        assert.equal(url.searchParams.get('hash'),receiverHash);
+        return {ok:true,json:async()=>({transactions:[transaction]})};
       };
-      const settle=createPresaleReceiptSettlement({User,activation:'authorized-standalone-ton-presale',collectorAddress:collector,Cell,fetchImpl});
+      const settle=createPresaleReceiptSettlement({User,activation:'authorized-standalone-ton-presale',collectorAddress:collector,Cell,beginCell,fetchImpl});
       const request={orderId:second,transactionHash:receiverHash};
       assert.deepEqual(await createPresaleReceiptSettlement()(request),{status:'closed'});
       assert.equal((await settle(request)).status,'payment_not_matched');
@@ -89,12 +99,18 @@ test('closed default, finalized receiver payment credits actual Wallet only once
       assert.equal((await orders.findOne({_id:second})).status,'awaiting_payment');
       assert.equal((await User.findById(users[1]._id).lean()).balance,41);
       masterchain=44;
-      const burst=await Promise.all(Array.from({length:6},()=>settle(request)));
+      const noHash={orderId:second};
+      lookupMode='ambiguous';
+      assert.equal((await settle(noHash)).status,'payment_lookup_requires_review');
+      lookupMode='saturated';
+      assert.equal((await settle(noHash)).status,'payment_lookup_requires_review');
+      lookupMode='normal';
+      const burst=await Promise.all(Array.from({length:6},()=>settle(noHash)));
       assert.equal(burst.filter(x=>x.applied===true).length,1);
       assert.ok(burst.every(x=>x.status==='credited'));
       assert.equal((await orders.findOne({_id:second})).finalizedReceipt.source,'toncenter-v3-indexer');
       const lookupsBeforeRetry=lookups;
-      assert.equal((await settle(request)).applied,false);
+      assert.equal((await settle(noHash)).applied,false);
       assert.equal((await settle({...request,transactionHash:'e'.repeat(64)})).status,'payment_conflict');
       assert.equal(lookups,lookupsBeforeRetry);
       const delivered=await User.findById(users[1]._id).lean();
