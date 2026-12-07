@@ -33,6 +33,7 @@ import accountRoutes from './routes/account.js';
 import profileRoutes from './routes/profile.js';
 import twitterAuthRoutes from './routes/twitterAuth.js';
 import airdropRoutes from './routes/airdrop.js';
+import welcomeBonusRoutes from './routes/welcomeBonus.js';
 import checkinRoutes from './routes/checkin.js';
 import socialRoutes from './routes/social.js';
 import socialAdminRoutes from './routes/socialAdmin.js';
@@ -378,6 +379,7 @@ if (process.env.ENABLE_TWITTER_OAUTH === 'true') {
   app.use('/api/twitter', twitterAuthRoutes);
 }
 app.use('/api/airdrop', airdropRoutes);
+app.use('/api/welcome-bonus', welcomeBonusRoutes);
 app.use('/api/checkin', checkinRoutes);
 app.use('/api/social', socialRoutes);
 app.use('/api/admin/social', socialAdminRoutes);
