@@ -45,6 +45,7 @@ export class StreetRenderer extends CityRenderer {
     const choice=royaleWeatherForRound(round);
     if(choice===this.royaleWeather)return;
     this.royaleWeather=choice;
+    this.cityDetails.matureTrees.setIllustratedCanopies(Boolean(choice));
     if(choice){
       for(const material of this.cityShellMaterials)this.illustratedCity.apply(material,'architecture');
       this.onMappedTreeMaterialsReady();
