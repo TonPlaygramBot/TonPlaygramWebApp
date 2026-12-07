@@ -1,4 +1,5 @@
 import { Heart, Shield } from 'lucide-react';
+import { PlatformTpgReadout } from './PlatformTpgReadout';
 
 type CityStatusHudProps = {
   health: number;
@@ -6,9 +7,10 @@ type CityStatusHudProps = {
   maxArmor: number;
   cash: number;
   pursuit: number;
+  showTpg?: boolean;
 };
 
-export function CityStatusHud({ health, armor, maxArmor, cash, pursuit }: CityStatusHudProps) {
+export function CityStatusHud({ health, armor, maxArmor, cash, pursuit, showTpg = false }: CityStatusHudProps) {
   const life = Math.max(0, Math.min(100, Math.ceil(health)));
   const armorCapacity = Math.max(1, Math.ceil(maxArmor));
   const protection = Math.max(0, Math.min(armorCapacity, Math.ceil(armor)));
@@ -27,8 +29,9 @@ export function CityStatusHud({ health, armor, maxArmor, cash, pursuit }: CitySt
           <span aria-hidden="true">{protection}</span>
         </div>
       </div>
-      <div className="tsc-city-wallet" aria-label="Street cash and pursuit">
-        <strong aria-label={'Street cash: ' + cash.toLocaleString('en-US')}>${cash.toLocaleString('en-US')}</strong>
+      <div className="tsc-city-wallet" aria-label={showTpg?"WebApp TPG, street cash and pursuit":"Street cash and pursuit"}>
+        {showTpg&&<PlatformTpgReadout/>}
+        <strong aria-label={'Street cash: ' + cash.toLocaleString('en-US')}>${cash.toLocaleString('en-US')}{showTpg?' street':''}</strong>
         {stars > 0 && <span className="tsc-pursuit" aria-label={`Pursuit level ${stars} of 5`}>{'★'.repeat(stars)}<i aria-hidden="true">{'☆'.repeat(5-stars)}</i></span>}
       </div>
     </aside>
