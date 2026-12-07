@@ -146,23 +146,27 @@ test('concurrent creation and graceful real mongod restart preserve one unverifi
     await assert.rejects(open(pilotOptions), /pilot mode is explicit/);
     const pilotLedger = await open({ ...pilotOptions, pilotMode: true });
     assert.equal(pilot.cosmeticStatus, 'unassigned');
+    assert.equal(pilot.paymentUnits, '5000000000');
+    assert.equal(pilot.maximumPacks, 5000);
     const pack = (account, retry = 'same-key') => ({ ...input, buyerId:'fixture:'+account,
       idempotencyKey:retry, offerVersion:pilot.offerVersion,
       paymentUnits:pilot.paymentUnits, tokenUnits:pilot.tokenUnits });
-    await assert.rejects(pilotLedger.create({ ...pack('one'), paymentUnits:'999999999' }), /exact pilot pack/);
+    await assert.rejects(pilotLedger.create({ ...pack('one'), paymentUnits:'1000000000' }), /exact pilot pack/);
+    await assert.rejects(pilotLedger.create({ ...pack('one'), paymentUnits:'4999999999' }), /exact pilot pack/);
+    await assert.rejects(pilotLedger.create({ ...pack('one'), offerVersion:'tpg-pilot-1ton-10000-v1' }), /exact pilot pack/);
     await assert.rejects(pilotLedger.create({ ...pack('one'), tokenUnits:'10001' }), /exact pilot pack/);
     const same = await Promise.all(Array.from({ length:8 }, () => pilotLedger.create(pack('one'))));
     assert.equal(new Set(same.map(p => p._id)).size, 1);
     await assert.rejects(pilotLedger.create(pack('one','different-key')), /pilot account already reserved/);
-    for (let n = 2; n < 100; n++) await pilotLedger.create(pack(String(n)));
+    for (let n = 2; n < pilot.maximumPacks; n++) await pilotLedger.create(pack(String(n)));
     const last = await Promise.allSettled(Array.from({ length:8 }, (_, i) => pilotLedger.create(pack('last'+i))));
     assert.equal(last.filter(result=>result.status==='fulfilled').length, 1);
     assert.ok(last.filter(result=>result.status==='rejected').every(result=>/pilot sold out/.test(result.reason.message)));
     const pilotDatabase = client.db(pilotDbName);
-    assert.equal(await pilotDatabase.collection('presale_fixture_pilot_reservations').countDocuments(), 100);
-    assert.equal(await pilotDatabase.collection('presale_orders').countDocuments(), 100);
-    assert.equal(await pilotDatabase.collection('presale_outbox').countDocuments({status:'blocked'}), 100);
-    assert.equal((await pilotDatabase.collection('presale_meta').findOne({_id:'pilot_capacity'})).reserved, 100);
+    assert.equal(await pilotDatabase.collection('presale_fixture_pilot_reservations').countDocuments(), pilot.maximumPacks);
+    assert.equal(await pilotDatabase.collection('presale_orders').countDocuments(), pilot.maximumPacks);
+    assert.equal(await pilotDatabase.collection('presale_outbox').countDocuments({status:'blocked'}), pilot.maximumPacks);
+    assert.equal((await pilotDatabase.collection('presale_meta').findOne({_id:'pilot_capacity'})).reserved, pilot.maximumPacks);
     const pilotReopened = await open({ ...pilotOptions, pilotMode: true });
     assert.equal((await pilotReopened.create(pack('one')))._id, same[0]._id);
     await assert.rejects(pilotReopened.create(pack('late')), /pilot sold out/);
