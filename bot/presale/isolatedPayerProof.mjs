@@ -4,6 +4,10 @@ import { Address, Cell, contractAddress, loadStateInit } from '@ton/core';
 
 const DOMAIN = 'checkout.example.invalid';
 const WALLET_CODE_V4R2 = 'feb5ff6820e2ff0d9483e7e0d62c817d846789fb4ae580c878866d959dabd5c0';
+// Wallet hashes: https://docs.ton.org/contracts/standard/wallets/history
+const WALLET_CODE_V5R1 = '20834b7b72b112147e1b2fb457b84e74d1a30f04f737d4f62a668e9552d2b72f';
+// Fixture accepts the canonical V5R1 workchain 0, subwallet 0 mainnet-style StateInit.
+const V5_DEFAULT_ID = 0x7fffff11;
 const sha = bytes => createHash('sha256').update(bytes).digest();
 const hex = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const fixtureIdentity = identity => identity?.kind === 'authenticated-presale-fixture' &&
@@ -28,12 +32,15 @@ function verifiedAddress(account, proof, now) {
   const slice = cells[0].beginParse();
   const init = loadStateInit(slice);
   slice.endParse();
-  if (init.code?.hash().toString('hex') !== WALLET_CODE_V4R2 || !init.data ||
+  const codeHash = init.code?.hash().toString('hex');
+  if (![WALLET_CODE_V4R2, WALLET_CODE_V5R1].includes(codeHash) || !init.data ||
       init.splitDepth != null || init.special != null || init.libraries?.size ||
       !address.equals(contractAddress(0, init))) return null;
   const data = init.data.beginParse();
+  if (codeHash === WALLET_CODE_V5R1 && !data.loadBit()) return null;
   if (data.loadUint(32) !== 0) return null;
-  data.loadUint(32);
+  const walletId = data.loadUint(32);
+  if (codeHash === WALLET_CODE_V5R1 && walletId !== V5_DEFAULT_ID) return null;
   const key = data.loadBuffer(32);
   if (data.loadBit()) return null;
   data.endParse();

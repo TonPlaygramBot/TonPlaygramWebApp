@@ -21,14 +21,19 @@ process.env.MONGOMS_VERSION='7.0.14';
 const {MongoMemoryReplSet}=load('mongodb-memory-server'), {MongoClient}=load('mongodb');
 // Canonical code cell from ton-org/ton WalletContractV4; expected hash pinned in the verifier.
 const code=Cell.fromBase64((await readFile(new URL('./fixtures/presale-wallet-v4r2.b64',import.meta.url),'utf8')).trim());
+// Published code cell from ton-org/ton WalletContractV5R1, independently hash-checked.
+const v5=Cell.fromBoc(Buffer.from((await readFile(new URL('./fixtures/presale-wallet-v5r1.hex', import.meta.url),'utf8')).trim(),'hex'))[0];
+assert.equal(v5.hash().toString('hex'),'20834b7b72b112147e1b2fb457b84e74d1a30f04f737d4f62a668e9552d2b72f');
 const NOW=Math.floor(Date.now()/1000);
-function prove(nonce,label){
+function prove(nonce,label,{walletCode=code, useV5=false, auth=true, walletId, extensions=false}={}){
  const seed=sha('public composed-presale fixture '+label);
  const k=createPrivateKey({key:Buffer.concat([Buffer.from('302e020100300506032b657004220420','hex'),seed]),format:'der',type:'pkcs8'});
  const pub=createPublicKey(k).export({format:'der',type:'spki'}).subarray(-32);
- const data=beginCell().storeUint(0,32).storeUint(698983191,32).storeBuffer(pub).storeBit(0).endCell();
- const a=contractAddress(0,{code,data});
- const init=beginCell().store(storeStateInit({code,data})).endCell().toBoc().toString('base64');
+ const cfg=beginCell();
+ if (useV5) cfg.storeBit(auth);
+ const data=cfg.storeUint(0,32).storeUint(walletId ?? (useV5 ? 0x7fffff11 : 698983191),32).storeBuffer(pub).storeBit(extensions).endCell();
+ const a=contractAddress(0,{code:walletCode,data});
+ const init=beginCell().store(storeStateInit({code:walletCode,data})).endCell().toBoc().toString('base64');
  const suffix=Buffer.alloc(8);suffix.writeBigUInt64LE(BigInt(NOW));
  const dlen=Buffer.alloc(4);dlen.writeUInt32LE(domain.length);
  const msg=sha(Buffer.concat([Buffer.from('ton-proof-item-v2/'),Buffer.alloc(4),a.hash,dlen,Buffer.from(domain),suffix,Buffer.from(nonce)]));
@@ -71,6 +76,19 @@ test('wallet payer proof is session-bound, expiring and consumed atomically acro
     await client.close();
     const reopened=await openIsolatedPayerProof({...opts,client:otherClient});
     assert.equal(await reopened.bind(buyer,account,proof),null);
+    const challenge=await second.issue(buyer);
+    for (const options of [
+      {walletCode:v5,useV5:true,auth:false},
+      {walletCode:v5,useV5:true,walletId:0x7ffffffd},
+      {walletCode:v5,useV5:true,extensions:true},
+      {walletCode:beginCell().storeBit(1).endCell(),useV5:true},
+    ]) {
+      const candidate=prove(challenge,'w5',options);
+      assert.equal(await second.bind(buyer,candidate.account,candidate.proof),null);
+    }
+    const modern=prove(challenge,'w5',{walletCode:v5,useV5:true});
+    assert.deepEqual(await second.bind(buyer,modern.account,modern.proof),{buyerId:buyer.buyerId,payerAddress:modern.account.address});
+    assert.equal(await second.bind(buyer,modern.account,modern.proof),null);
     const exp=prove(await second.issue(buyer),'expired');
     at+=120_000;
     assert.equal(await second.bind(buyer,exp.account,exp.proof),null);
