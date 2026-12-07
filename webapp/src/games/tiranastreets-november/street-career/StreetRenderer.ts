@@ -10,6 +10,7 @@ import {equipmentZoom} from '../shared/equipment.mjs';
 import {streetOpticalBlend,streetOpticalView} from './streetOpticalView.mjs';
 import {traceShot} from './shotCore.mjs';
 import {WEAPON_BY_ID} from '../shared/weapons.mjs';
+import {CityIllustratedMaterials} from '../../tirana-environment/CityIllustratedMaterials';
 import {FollowCamera, type DrivingView} from './FollowCamera';
 import {PocketVisuals} from '../PocketVisuals';
 import {beginCityFrame} from '../renderSettings';
@@ -37,13 +38,21 @@ import {pilotView,angleDifference} from './flightView.mjs';
 /** Unified street campaign presentation: full-body combat, driving and the
  * streamed city share one camera, effects budget and rendering lifecycle. */
 export class StreetRenderer extends CityRenderer {
+  private illustratedCity=new CityIllustratedMaterials();
   private royaleWeather?:RoyaleWeatherCondition;
   get royaleWeatherName(){return this.royaleWeather?.name;}
   setRoyaleWeather(round:number|undefined){
     const choice=royaleWeatherForRound(round);
     if(choice===this.royaleWeather)return;
     this.royaleWeather=choice;
+    if(choice){
+      for(const material of this.cityShellMaterials)this.illustratedCity.apply(material,'architecture');
+      this.onMappedTreeMaterialsReady();
+    }else this.illustratedCity.restore();
     this.atmosphere.setPresentation(choice?ambient=>withRoyaleWeather(ambient,choice):undefined,royaleAtmospherePalette(choice));
+  }
+  protected override onMappedTreeMaterialsReady(){
+    if(this.royaleWeather)for(const material of this.mappedTreeMaterials)this.illustratedCity.apply(material,'vegetation');
   }
   private royaleSupplyModel?:T.Group;
   private royaleSupplyReady=false;
@@ -512,6 +521,7 @@ export class StreetRenderer extends CityRenderer {
     }
   }
   override destroy() {
+    this.illustratedCity.restore();
     if (this.disposed) return;
     this.aliDemiPitches.dispose();
     this.bodyRig.dispose();

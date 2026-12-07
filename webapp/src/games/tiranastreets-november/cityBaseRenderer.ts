@@ -131,6 +131,9 @@ export class CityRenderer {
   private routeLine: THREE.Line | null = null;
   private beacon = new THREE.Group();
   private shellMaterials: THREE.MeshStandardMaterial[] = [];
+  protected readonly mappedTreeMaterials=new Set<THREE.Material>();
+  protected onMappedTreeMaterialsReady(){}
+  protected get cityShellMaterials(){return this.shellMaterials as readonly THREE.MeshStandardMaterial[];}
   private soloBackgroundMaterials: THREE.MeshStandardMaterial[] = [];
   private facades: CityFacades | null = null;
   private skanderbegBuilding=new SkanderbegBuildingLayer();
@@ -493,6 +496,7 @@ export class CityRenderer {
         tree.traverse(o => {
           if (!(o instanceof THREE.Mesh)) return;
           const mesh = new THREE.InstancedMesh(o.geometry, o.material, points.length);
+          for(const material of Array.isArray(o.material)?o.material:[o.material])this.mappedTreeMaterials.add(material);
           points.forEach((point, i) => {
             const matrix = new THREE.Matrix4().makeTranslation(point.x, .12, point.z).multiply(o.matrixWorld);
             mesh.setMatrixAt(i, matrix);
@@ -503,6 +507,7 @@ export class CityRenderer {
         this.scene.add(group); this.mappedTreeCells.push({group,x,z});
       }
     }
+    this.onMappedTreeMaterialsReady();
     const streets = WORLD.roads.filter((r, i) => !r.walk && r.name && i % 55 === 0);
     streets.forEach((r, i) => {
       const dx = r.b[0] - r.a[0], dz = r.b[1] - r.a[1], d = Math.hypot(dx, dz) || 1;
