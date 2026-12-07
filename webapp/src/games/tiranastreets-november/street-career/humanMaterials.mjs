@@ -1,4 +1,6 @@
 import * as T from 'three';
+import {prepareTuriHeadProportions} from './turiHeadProportions.mjs';
+import {illustrateTuriMaterial} from './illustrateTuriMaterial.mjs';
 import {prepareTuriSurfaceContinuity} from './turiSurfaceContinuity.mjs';
 
 // Match identifiable skin slots only. A soldier's body atlas contains clothing,
@@ -16,10 +18,10 @@ export function isHumanSkinMaterial(material) {
 }
 
 /** Apply once to a loaded human template, before cloning its skeletons.
- * Geometry, authored tangents and source images remain untouched. Copies
+ * Source geometry, authored tangents and source images remain untouched. Copies
  * belong to this preparation, not to any actor; release after removing actors
  * (or supply their containing scene) and before disposing the template. */
-export function prepareHumanMaterials(root, {maxAnisotropy = 4} = {}) {
+export function prepareHumanMaterials(root, {maxAnisotropy = 4, illustratedTuri = false} = {}) {
   const materials = new Map(), textures = new Map(), ownedTextures = new Set(), bindings = [];
   // Use the device capability supplied by the renderer, with a bounded mobile
   // budget. Keep a conservative default for consumers without a renderer.
@@ -66,6 +68,7 @@ export function prepareHumanMaterials(root, {maxAnisotropy = 4} = {}) {
         material.ior = 1.4;
       }
     }
+    if (illustratedTuri) illustrateTuriMaterial(material);
     material.userData.humanSurfacePrepared = true;
     materials.set(source, material);
     return material;
@@ -80,9 +83,11 @@ export function prepareHumanMaterials(root, {maxAnisotropy = 4} = {}) {
     }
   });
   const releaseSurface = prepareTuriSurfaceContinuity(root);
+  const releaseShape = illustratedTuri ? prepareTuriHeadProportions(root) : null;
   return instances => {
     if (released) return;
     released = true;
+    releaseShape?.(instances);
     releaseSurface(instances);
     for (const {mesh, source, prepared} of bindings)
       if (mesh.material === prepared) mesh.material = source;

@@ -8,6 +8,7 @@ import {pointInUrbanBounds} from '../tiranastreets/shared/urbanBounds.mjs';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import {illustratedCrown} from './illustratedCrown';
 import {CANOPY_TREES} from './canopyRegistry.mjs';
 import {nearbyIndex} from './streetModels.mjs';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
@@ -15,7 +16,7 @@ import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLaye
 export type TreeLayerOptions=StreetDetailOptions & {cullFarTrees?:boolean; bridgeCloseTreeDetail?:boolean; compactTreeTransfer?:boolean; sourceDistantBroadleaf?:boolean};
 type Tree={y?:number;id:string;x:number;z:number;shape:string;height:number;crown:number;seed:number;zone:string};
 const hash=(n:number)=>{const x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x);};
-type Batch={shape:string;lod:number;wood:T.InstancedMesh;leaves:T.InstancedMesh};
+type Batch={shape:string;lod:number;wood:T.InstancedMesh;leaves:T.InstancedMesh;originalLeaves:T.BufferGeometry;originalLeafMaterial:T.Material;illustratedLeaves?:T.BufferGeometry};
 
 /** Mapped trunks with separate height/crown scaling: tall street trees do not
  * become oversized spherical bushes. Every replaced source ID has one owner. */
@@ -27,6 +28,7 @@ export class MatureTreeLayer {
  private plane?:ImportedTreeLayer;private planeReady=false;
  private mediumImported:ImportedTreeLayer;
  private mediumReady=false;private mediumUnavailable=false;private mediumIds=new Set<string>();
+ private illustrated=false;private illustratedMaterial?:T.MeshStandardMaterial;
  private batches:Batch[]=[];private materials:T.Material[]=[];private texture:T.CanvasTexture;
  private near:(p:{x:number;z:number},r:number,n:number)=>Tree[];
  private dummy=new T.Object3D();private color=new T.Color();
@@ -70,7 +72,21 @@ export class MatureTreeLayer {
    const detail=lod===0,geometry=lod===2?distantTreeGeometry(shape):treeGeometry(shape,detail),capacity=lod===0?64:lod===1?384:6000;
    const trunk=new T.InstancedMesh(geometry.wood,wood,capacity),leaves=new T.InstancedMesh(geometry.leaves,detail?leafNear:leafFar,capacity);
    for(const mesh of [trunk,leaves]){mesh.count=0;mesh.frustumCulled=false;mesh.castShadow=detail;mesh.receiveShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(mesh);}
-   this.batches.push({shape,lod,wood:trunk,leaves});
+   this.batches.push({shape,lod,wood:trunk,leaves,originalLeaves:geometry.leaves,originalLeafMaterial:detail?leafNear:leafFar});
+  }
+ }
+ setIllustratedCanopies(enabled:boolean){
+  if(this.dead||this.illustrated===enabled)return;
+  this.illustrated=enabled;this.last=-Infinity;
+  if(enabled&&!this.illustratedMaterial){
+   this.illustratedMaterial=new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:.94,flatShading:true});
+   this.materials.push(this.illustratedMaterial);
+  }
+  for(const batch of this.batches){
+   if(batch.lod===2)continue; // Keep the light distant silhouette budget.
+   if(enabled&&!batch.illustratedLeaves)batch.illustratedLeaves=illustratedCrown(batch.shape,batch.lod===0);
+   batch.leaves.geometry=enabled?batch.illustratedLeaves!:batch.originalLeaves;
+   batch.leaves.material=enabled?this.illustratedMaterial!:batch.originalLeafMaterial;
   }
  }
  update(seconds:number,viewer?:{x:number;z:number},battery=false,force=false,camera?:T.Camera){
@@ -106,7 +122,7 @@ export class MatureTreeLayer {
   // Trees behind the camera must not force visible broadleaf trees to use the
   // generated canopy; cypress/upright profiles keep their existing proportions.
   const originalIds=new Set<string>(),nextMediumIds=new Set<string>();let bridged=0,planeTrunks=0;
-  for(const t of trees){
+  if(!this.illustrated)for(const t of trees){
    const distance=Math.hypot(t.x-viewer.x,t.z-viewer.z);
    const isPlane=t.shape==='upright'&&!!this.plane;
    if(isPlane ? distance>=(battery?70:140) : distance>=(battery?75:125)||!['garden','umbrella'].includes(t.shape))continue;
@@ -143,7 +159,7 @@ export class MatureTreeLayer {
    }
    // Profile-specific cutouts keep mapped sizes and silhouettes. Keep the
    // original models and nearby shadow casters ahead of the far appearance.
-   if(camera&&nextDistanceIds){
+   if(camera&&nextDistanceIds&&(!this.illustrated||distance>=(battery?120:240))){
     const wasCard=this.distanceIds?.has(t.id);
     const cardDistance=this.plane&&t.shape==='upright'
       ? (battery?30:42)+(wasCard===false?6:0)
@@ -158,7 +174,8 @@ export class MatureTreeLayer {
    if(b.wood.count>=b.wood.instanceMatrix.count)continue;
    this.dummy.position.set(t.x,t.y??.12,t.z);this.dummy.scale.set(t.crown,t.height,t.crown);this.dummy.rotation.set(0,t.seed*2.399,0);this.dummy.updateMatrix();
    b.wood.setMatrixAt(b.wood.count++,this.dummy.matrix);b.leaves.setMatrixAt(b.leaves.count,this.dummy.matrix);
-   this.color.setHSL(.235+(t.seed%5)*.008,.2+(t.seed%4)*.02,.62+(t.seed%6)*.025);b.leaves.setColorAt(b.leaves.count++,this.color);
+   if(this.illustrated&&lod!==2)this.color.setRGB(.89+.021*(t.seed%5),.92+.015*(t.seed%5),.87+.024*(t.seed%5));
+   else this.color.setHSL(.235+(t.seed%5)*.008,.2+(t.seed%4)*.02,.62+(t.seed%6)*.025);b.leaves.setColorAt(b.leaves.count++,this.color);
   }
   this.distanceIds=nextDistanceIds;
   this.distanceLayers?.forEach(layer=>layer.end());
@@ -177,7 +194,7 @@ export class MatureTreeLayer {
   }
  }
  retire(){this.dead=true;}
- dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.distanceLayers?.forEach(layer=>layer.dispose());this.imported.dispose();this.mediumImported.dispose();this.plane?.dispose();this.mediumIds.clear();this.group.removeFromParent();this.batches.forEach(b=>{b.wood.dispose();b.leaves.dispose();b.wood.geometry.dispose();b.leaves.geometry.dispose();});this.materials.forEach(m=>m.dispose());this.texture.dispose();this.group.clear();}
+ dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.distanceLayers?.forEach(layer=>layer.dispose());this.imported.dispose();this.mediumImported.dispose();this.plane?.dispose();this.mediumIds.clear();this.group.removeFromParent();this.batches.forEach(b=>{b.wood.dispose();b.leaves.dispose();b.wood.geometry.dispose();b.originalLeaves.dispose();b.illustratedLeaves?.dispose();});this.materials.forEach(m=>m.dispose());this.texture.dispose();this.group.clear();}
 }
 
 function treeGeometry(shape:string,detail:boolean){

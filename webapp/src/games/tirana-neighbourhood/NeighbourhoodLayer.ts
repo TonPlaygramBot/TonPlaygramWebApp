@@ -3,6 +3,8 @@ import {PETRO_VJOSA_ID} from '../tirana-tabakeve/petroMarketRow.mjs';
 import {LAMCE_ID} from '../tirana-tabakeve/lamceFrontage';
 import {BIG_LONDON_TENANT} from '../tirana-tabakeve/bigLondonFacade';
 import * as T from 'three';
+import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
+import {restyleArchitectureSurface} from '../tirana-environment/illustratedArchitecture';
 import {ParkFurniture} from './ParkFurniture';
 import {OldTownPublicRealmLayer} from './OldTownPublicRealmLayer';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -26,6 +28,7 @@ type Site=typeof NEIGHBOURHOOD.storefronts[number];
 export class NeighbourhoodLayer {
  readonly group=new T.Group();
  readonly mapped:MappedNeighbourhood;
+ private readonly illustrated?:EnvironmentMaterials;
  private parkFurniture:ParkFurniture;
  private oldTown:OldTownPublicRealmLayer;
  private labels:StreetLifeLayer;
@@ -36,10 +39,11 @@ export class NeighbourhoodLayer {
  private pending=new Set<string>();
  private geometries=new Set<T.BufferGeometry>();private materials=new Set<T.Material>();private textures=new Map<string,T.Texture>();
  private last=-Infinity;private dead=false;private disposed=false;private dummy=new T.Object3D();
- constructor(options:StreetDetailOptions & {photoFacades?: boolean;todiSparOwned?: boolean;lejLajOwned?: boolean;bigLondonOwned?: boolean;lamceOwned?: boolean;vjosaOwned?: boolean}={}){
+ constructor(options:StreetDetailOptions & {photoFacades?: boolean;illustratedEnvironment?:boolean;todiSparOwned?: boolean;lejLajOwned?: boolean;bigLondonOwned?: boolean;lamceOwned?: boolean;vjosaOwned?: boolean}={}){
   this.parkFurniture=new ParkFurniture(options);
   this.oldTown=new OldTownPublicRealmLayer(options);
-  this.mapped=new MappedNeighbourhood(true, options.photoFacades);
+  if(options.illustratedEnvironment)this.illustrated=new EnvironmentMaterials(true,true);
+  this.mapped=new MappedNeighbourhood(true,options.photoFacades,options.illustratedEnvironment);
   this.group.name='Tirana:Blender-neighbourhood';this.group.userData.assetErrors=[];
   const blocked=options.track?ribbonExclusion(options.track):null;
   const sites=NEIGHBOURHOOD.storefronts.filter(s=>(!options.lejLajOwned||s.id!==LEJ_LAJ_ID)&&(!options.todiSparOwned||s.id!=='node/6824084783')&&(!options.bigLondonOwned||s.id!==BIG_LONDON_TENANT)&&(!options.lamceOwned||s.id!==LAMCE_ID)&&(!options.vjosaOwned||s.id!==PETRO_VJOSA_ID)).map(withVerifiedNeighbourhoodStorefront).filter(s=>!blocked||!blocked(s.x,s.z,Math.max(4,s.width)));
@@ -59,6 +63,7 @@ export class NeighbourhoodLayer {
      const id=`${t.name||t.uuid}:${t.colorSpace}:${t.wrapS}:${t.wrapT}`;
      const shared=this.textures.get(id);if(shared&&shared!==t){m[key]=shared;t.dispose();}else this.textures.set(id,t);
     }
+    if(this.illustrated)restyleArchitectureSurface(material,this.illustrated);
     if(material.name==='PolyHaven plaster')this.mapped.setPlaster(material as T.MeshStandardMaterial);
    }
   });
@@ -112,6 +117,6 @@ export class NeighbourhoodLayer {
   this.labels.update(seconds,viewer,battery,true);
  }
  retire(){this.dead=true;this.labels.retire();this.oldTown.retire();}
- dispose(){if(this.disposed)return;this.disposed=true;this.retire();this.labels.dispose();this.mapped.dispose();this.parkFurniture.dispose();this.oldTown.dispose();this.geometries.forEach(g=>g.dispose());this.materials.forEach(m=>m.dispose());new Set(this.textures.values()).forEach(t=>t.dispose());this.group.clear();this.group.removeFromParent();}
+ dispose(){if(this.disposed)return;this.disposed=true;this.retire();this.labels.dispose();this.mapped.dispose();this.parkFurniture.dispose();this.oldTown.dispose();this.geometries.forEach(g=>g.dispose());this.materials.forEach(m=>m.dispose());new Set(this.textures.values()).forEach(t=>t.dispose());this.illustrated?.dispose();this.group.clear();this.group.removeFromParent();}
 }
 function disposeLoaded(root:T.Object3D){const textures=new Set<T.Texture>();root.traverse(o=>{if(!(o instanceof T.Mesh))return;o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material]){for(const v of Object.values(m))if(v instanceof T.Texture)textures.add(v);m.dispose();}});textures.forEach(t=>t.dispose());}

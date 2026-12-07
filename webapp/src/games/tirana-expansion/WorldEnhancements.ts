@@ -49,7 +49,7 @@ export {
 } from './BaseWorldEnhancements';
 /** One shared street-detail integration, using the unchanged city metre frame. */
 type MatureTreeFoliageOptions = Pick<TreeLayerOptions, 'cullFarTrees' | 'bridgeCloseTreeDetail' | 'compactTreeTransfer' | 'sourceDistantBroadleaf'>;
-type EnhancementOptions = TreeLayerOptions & { matureTreeFoliage?: MatureTreeFoliageOptions; supplementalTrees?: readonly CanopyTree[]; photoFacades?: boolean; soloSignals?:SoloSignalPresentation; mapTree?:(tree:CanopyTree)=>CanopyTree };
+type EnhancementOptions = TreeLayerOptions & { matureTreeFoliage?: MatureTreeFoliageOptions; supplementalTrees?: readonly CanopyTree[]; photoFacades?: boolean; illustratedEnvironment?:boolean; soloSignals?:SoloSignalPresentation; mapTree?:(tree:CanopyTree)=>CanopyTree };
 
 export class WorldEnhancements extends ExistingEnhancements {
   private readonly cullFarTrees:boolean;

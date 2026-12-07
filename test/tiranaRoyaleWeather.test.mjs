@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {environmentAt} from '../webapp/src/games/tirana-environment/weatherCore.mjs';
-import {royaleWeatherForRound,withRoyaleWeather} from '../webapp/src/games/tiranastreets-november/battle-royale/royaleWeather.mjs';
+import {royaleWeatherForRound,withRoyaleWeather,royaleAtmospherePalette} from '../webapp/src/games/tiranastreets-november/battle-royale/royaleWeather.mjs';
 
-test('accepted round indexes cycle Night, Fog, Rain without a clock or random input',()=>{
+test('accepted round indexes start clear and keep Night, Fog, and Rain without a clock or random input',()=>{
  assert.deepEqual(Array.from({length:7},(_,i)=>royaleWeatherForRound(i).name),
-  ['Night','Fog','Rain','Night','Fog','Rain','Night']);
+  ['Clear','Night','Fog','Rain','Clear','Night','Fog']);
  for(const bad of [undefined,NaN,Infinity,-1,.5,Number.MAX_SAFE_INTEGER+1,'2'])
   assert.equal(royaleWeatherForRound(bad),undefined);
 });
@@ -17,8 +17,13 @@ test('Career and practice keep the exact unmodified city environment',()=>{
 });
 
 test('visual profile stays fixed across match time and reuses meaningful rain and fog inputs',()=>{
- const distinct=Array.from({length:3},(_,i)=>royaleWeatherForRound(i));
- const [night,fog,rain]=distinct;
+ const distinct=Array.from({length:4},(_,i)=>royaleWeatherForRound(i));
+ const [clear,night,fog,rain]=distinct;
+ assert.ok(clear.rain===0&&clear.night===0&&clear.sunHeight>0.65&&clear.daylight===1);
+ assert.ok(clear.fog<night.fog&&clear.fog<fog.fog&&clear.fog<rain.fog);
+ const palette=royaleAtmospherePalette(clear);
+ assert.ok(Object.isFrozen(palette));
+ for(const other of [undefined,night,fog,rain]) assert.equal(royaleAtmospherePalette(other),undefined);
  assert.ok(night.night>.8&&night.daylight>0&&night.rain===0);
  assert.ok(fog.rain===0&&fog.fog>2.5*rain.fog);
  // In Three's exponential fog model the new Fog stays readable nearby.

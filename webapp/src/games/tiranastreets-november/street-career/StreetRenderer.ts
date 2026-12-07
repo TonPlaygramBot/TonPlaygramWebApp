@@ -1,4 +1,4 @@
-import {royaleWeatherForRound,withRoyaleWeather,type RoyaleWeatherCondition} from '../battle-royale/royaleWeather.mjs';
+import {royaleWeatherForRound,withRoyaleWeather,royaleAtmospherePalette,type RoyaleWeatherCondition} from '../battle-royale/royaleWeather.mjs';
 import {isRoyaleCanopy,royaleParachuteCameraRadius} from '../battle-royale/royaleParachutePose.mjs';
 import type {RoyaleInsertionSample} from '../battle-royale/royaleInsertion.mjs';
 import {LANA_SKI_Y} from './lanaJetSki.mjs';
@@ -10,6 +10,8 @@ import {equipmentZoom} from '../shared/equipment.mjs';
 import {streetOpticalBlend,streetOpticalView} from './streetOpticalView.mjs';
 import {traceShot} from './shotCore.mjs';
 import {WEAPON_BY_ID} from '../shared/weapons.mjs';
+import {copyIllustratedVehicleMaterial} from '../illustratedVehicleMaterials';
+import {CityIllustratedMaterials} from '../../tirana-environment/CityIllustratedMaterials';
 import {FollowCamera, type DrivingView} from './FollowCamera';
 import {PocketVisuals} from '../PocketVisuals';
 import {beginCityFrame} from '../renderSettings';
@@ -37,13 +39,19 @@ import {pilotView,angleDifference} from './flightView.mjs';
 /** Unified street campaign presentation: full-body combat, driving and the
  * streamed city share one camera, effects budget and rendering lifecycle. */
 export class StreetRenderer extends CityRenderer {
+  protected override get usesIllustratedEnvironment(){return true;}
+  protected override get usesIllustratedRoadVehicles(){return true;}
+  private illustratedCity=new CityIllustratedMaterials();
   private royaleWeather?:RoyaleWeatherCondition;
   get royaleWeatherName(){return this.royaleWeather?.name;}
   setRoyaleWeather(round:number|undefined){
     const choice=royaleWeatherForRound(round);
     if(choice===this.royaleWeather)return;
     this.royaleWeather=choice;
-    this.atmosphere.setPresentation(choice?ambient=>withRoyaleWeather(ambient,choice):undefined);
+    this.atmosphere.setPresentation(choice?ambient=>withRoyaleWeather(ambient,choice):undefined,royaleAtmospherePalette(choice));
+  }
+  protected override onMappedTreeMaterialsReady(){
+    if(this.usesIllustratedEnvironment)for(const material of this.mappedTreeMaterials)this.illustratedCity.apply(material,'vegetation');
   }
   private royaleSupplyModel?:T.Group;
   private royaleSupplyReady=false;
@@ -150,7 +158,7 @@ export class StreetRenderer extends CityRenderer {
           existing.copies.forEach((copy,i)=>{const original=originals[i];if(copy instanceof T.MeshStandardMaterial&&original instanceof T.MeshStandardMaterial){copy.color.copy(original.color).multiplyScalar(damage.brightness);copy.roughness=Math.max(original.roughness,damage.roughness);copy.metalness=damage.charred?.15:original.metalness;copy.emissive.copy(original.emissive);if(damage.charred)copy.emissive.set(0);}});return;
         }
         const original=o.material,copies=(Array.isArray(original)?original:[original]).map(m=>{
-          const copy=m.clone();if(copy instanceof T.MeshStandardMaterial){copy.color.multiplyScalar(damage.brightness);copy.roughness=Math.max(copy.roughness,damage.roughness);if(damage.charred){copy.metalness=.15;copy.emissive.set(0);}}
+          const copy=m.clone();copyIllustratedVehicleMaterial(m,copy);if(copy instanceof T.MeshStandardMaterial){copy.color.multiplyScalar(damage.brightness);copy.roughness=Math.max(copy.roughness,damage.roughness);if(damage.charred){copy.metalness=.15;copy.emissive.set(0);}}
           return copy;
         });
         this.wreckMaterials.set(o,{original,copies});o.material=Array.isArray(original)?copies:copies[0];
@@ -168,6 +176,8 @@ export class StreetRenderer extends CityRenderer {
   readonly details: ReturnType<typeof attachEnhancements>;
   constructor(root: HTMLDivElement) {
     super(root);
+    this.cityDetails.matureTrees.setIllustratedCanopies(true);
+    for(const material of this.cityShellMaterials)this.illustratedCity.apply(material,'architecture');
     this.aliDemiPitches = new AliDemiPitchLayer(this.scene, WORLD.origin);
     this.preserveVehicleInterior = true;
     this.humans.configure(this.renderer);
@@ -512,6 +522,7 @@ export class StreetRenderer extends CityRenderer {
     }
   }
   override destroy() {
+    this.illustratedCity.restore();
     if (this.disposed) return;
     this.aliDemiPitches.dispose();
     this.bodyRig.dispose();

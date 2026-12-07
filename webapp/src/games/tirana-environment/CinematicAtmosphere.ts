@@ -8,6 +8,8 @@ import {urbanLightLevel} from './urbanLightingCore.mjs';
 import {applyWindowLighting} from './windowLighting';
 import {environmentAt, environmentRandom, environmentSeed} from './weatherCore.mjs';
 
+type AtmospherePalette=Readonly<{sky:string;horizon:string;skyFill:string;ground:string;sun:string}>;
+
 /** Shared, entirely cosmetic day/weather system. No frame-loop ownership and no
  * gameplay randomness. All clocks, clouds, precipitation and lighting agree. */
 export class CinematicAtmosphere {
@@ -16,6 +18,7 @@ export class CinematicAtmosphere {
   readonly puddles=new RainPuddles();
   current:ReturnType<typeof environmentAt>;
   private presentation?: (base:ReturnType<typeof environmentAt>)=>ReturnType<typeof environmentAt>;
+  private palette?:AtmospherePalette;
   private sun:T.DirectionalLight;
   private hemisphere:T.HemisphereLight;
   private ownSun=false;private ownHemisphere=false;
@@ -85,8 +88,8 @@ export class CinematicAtmosphere {
     scene.fog=new T.FogExp2(0xb9c4c5,.0006);
   }
   /** Optional visual profile for an individual game mode, not a shared setting. */
-  setPresentation(presentation?: (base:ReturnType<typeof environmentAt>)=>ReturnType<typeof environmentAt>){
-    this.presentation=presentation;this.surfaceAt=-Infinity;this.shadowAt=-Infinity;
+  setPresentation(presentation?: (base:ReturnType<typeof environmentAt>)=>ReturnType<typeof environmentAt>,palette?:AtmospherePalette){
+    this.presentation=presentation;this.palette=presentation?palette:undefined;this.surfaceAt=-Infinity;this.shadowAt=-Infinity;
   }
   update(seconds:number,camera:T.PerspectiveCamera,battery=false){
     if(this.dead)return;
@@ -94,9 +97,9 @@ export class CinematicAtmosphere {
     const p=this.current=this.presentation?.(base)??base;
     this.group.userData.environment=p;
     const twilight=streetTwilight(p);
-    this.top.set('#739db7').lerp(this.temp.set('#526875'),p.cloud*.55)
+    this.top.set(this.palette?.sky??'#739db7').lerp(this.temp.set('#526875'),p.cloud*.55)
       .lerp(this.temp.set('#0c182c'),p.night).lerp(this.temp.set('#375477'),twilight.blue*.23);
-    this.horizon.set('#ced5cf').lerp(this.temp.set('#85969c'),p.cloud*.55)
+    this.horizon.set(this.palette?.horizon??'#ced5cf').lerp(this.temp.set('#85969c'),p.cloud*.55)
       .lerp(this.temp.set('#253449'),p.night).lerp(this.temp.set('#d7a078'),twilight.warm*.66);
     const angle=(p.hour-6)/24*Math.PI*2;
     this.direction.set(Math.cos(angle),p.sunHeight,Math.sin(angle)*.65).normalize();
@@ -104,10 +107,10 @@ export class CinematicAtmosphere {
     const u=this.sky.material.uniforms;u.cloud.value=p.cloud;u.night.value=p.night;u.twilight.value=twilight.warm;u.time.value=seconds;
     const fog=this.scene.fog as T.FogExp2;fog.color.copy(this.horizon);fog.density=p.fog*(.85+p.night*.2)*Math.max(.09,1-Math.max(0,camera.position.y-100)/650);
     const light=urbanDaylight(p);
-    this.hemisphere.color.copy(this.top).lerp(this.temp.set(URBAN_DAY_COLORS.skyFill),.66);
-    this.hemisphere.groundColor.set(URBAN_DAY_COLORS.ground).lerp(this.temp.set('#293240'),p.night);
+    this.hemisphere.color.copy(this.top).lerp(this.temp.set(this.palette?.skyFill??URBAN_DAY_COLORS.skyFill),.66);
+    this.hemisphere.groundColor.set(this.palette?.ground??URBAN_DAY_COLORS.ground).lerp(this.temp.set('#293240'),p.night);
     this.hemisphere.intensity=light.skyFill;
-    this.sun.color.set(URBAN_DAY_COLORS.sun).lerp(this.temp.set('#ffca90'),twilight.warm).lerp(this.temp.set('#91afe0'),p.night);
+    this.sun.color.set(this.palette?.sun??URBAN_DAY_COLORS.sun).lerp(this.temp.set('#ffca90'),twilight.warm).lerp(this.temp.set('#91afe0'),p.night);
     this.sun.intensity=light.direct;
     this.renderer.toneMappingExposure=light.exposure;
     this.scene.environmentIntensity=light.environment;

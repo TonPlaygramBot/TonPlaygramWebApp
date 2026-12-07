@@ -1,6 +1,7 @@
 import {pikLotiUpperParts} from '../tirana-tabakeve/pikLotiVolume.mjs';
 import {OBSERVED_HEIGHTS} from '../tirana-city-source/neighbourhoodProfiles.mjs';
 import * as T from 'three';
+import {createIllustratedSurfaceTexture} from '../tirana-environment/illustratedSurface';
 import {cutChannels,surfaceGeometry} from '../tirana-environment/riverGeometry';
 import {MappedBuildingCells} from './MappedBuildingCells';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -23,7 +24,7 @@ export class MappedNeighbourhood {
  private dead=false;
  private materials:T.Material[]=[];
  private wall:T.MeshStandardMaterial;
- constructor(agedHousing=false,photoFacades=true){
+ constructor(agedHousing=false,photoFacades=true,private illustratedEnvironment=false){
   this.group.name='Tirana:urban-source-footprints';
   this.wall=new T.MeshStandardMaterial({vertexColors:true,roughness:.86});
   const glass=new T.MeshStandardMaterial({color:0x365761,roughness:.3,metalness:.3});
@@ -37,7 +38,8 @@ export class MappedNeighbourhood {
    this.heroFallbacks.set(b.id,fallback as unknown as T.Mesh);this.group.add(fallback);
   }
   // Texture availability no longer depends on walking close to a hero GLB.
-  for(const [file,key] of [['diff','map'],['nor_gl','normalMap'],['rough','roughnessMap']] as const){
+  if(this.illustratedEnvironment){const texture=createIllustratedSurfaceTexture('plaster');this.wall.map=texture;this.textures.add(texture);}
+  else for(const [file,key] of [['diff','map'],['nor_gl','normalMap'],['rough','roughnessMap']] as const){
    new T.TextureLoader().load('/assets/tirana-streets/materials/plastered_wall_02-'+file+'.jpg',texture=>{
     if(this.dead){texture.dispose();return;}texture.wrapS=texture.wrapT=T.RepeatWrapping;texture.anisotropy=4;
     if(key==='map')texture.colorSpace=T.SRGBColorSpace;
@@ -61,6 +63,7 @@ export class MappedNeighbourhood {
   for(const water of NEIGHBOURHOOD.water)for(const polygon of water.polygons??[]){const shape=new T.Shape(polygon.outer.map((p:number[])=>new T.Vector2(p[0],-p[1])));for(const hole of polygon.holes)shape.holes.push(new T.Path(hole.map((p:number[])=>new T.Vector2(p[0],-p[1]))));this.group.add(new T.Mesh(new T.ShapeGeometry(shape).rotateX(-Math.PI/2).translate(0,.03,0),waterMaterial));}
  }
  setPlaster(material:T.MeshStandardMaterial){
+  if(this.illustratedEnvironment)return;
   this.wall.map=material.map;this.wall.normalMap=material.normalMap;this.wall.roughnessMap=material.roughnessMap;this.wall.normalScale.copy(material.normalScale);this.wall.needsUpdate=true;
  }
  update(viewer:{x:number;z:number},battery:boolean){this.buildingCells.update(viewer,battery);for(const c of this.cells){const radius=c.detail?(battery?200:340):(battery?720:1100);c.object.visible=(c.x-viewer.x)**2+(c.z-viewer.z)**2<radius*radius;}}

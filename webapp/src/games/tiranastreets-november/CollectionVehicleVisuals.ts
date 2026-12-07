@@ -8,6 +8,7 @@ import {COLLECTION_DRIVER_URL, collectionVehicleFor, type CollectionVehicle} fro
 import {createNpcVehicleDriver} from './NpcVehicleDriver';
 import {clearWeaponInstance, disposeWeaponResources} from './weaponModelResources';
 import {prepareModelWheels,collectRollingWheels,rollWheels,type RollingWheel} from './rollingWheels';
+import {illustrateVehicleMaterials} from './illustratedVehicleMaterials';
 import {prepareVehicleMaterials} from './vehicleMaterials';
 import {loadCityAssetBytes} from './cityAssetBytes.mjs';
 import {FleetSelection} from './shared/fleetSelection.mjs';
@@ -18,7 +19,7 @@ export type CollectionCar = {
 };
 type Actor = {root:T.Group; driver?:T.Group; assetId:string; wheels:RollingWheel[]};
 type Source = {root:T.Group; used:number};
-type Options = {range?:number; maxVisible?:number};
+type Options = {range?:number; maxVisible?:number; illustrated?:boolean};
 
 /** Demand loading and shared caches bound memory on phones. Every visible car
  * uses the approved full mesh/PBR maps, including battery mode: no LOD swaps,
@@ -39,15 +40,17 @@ export class CollectionVehicleVisuals {
   whenIdle(){return this.pending.size?new Promise<void>(resolve=>this.waiters.push(resolve)):Promise.resolve();}
   private settleWaiters(){if(!this.pending.size)for(const resolve of this.waiters.splice(0))resolve();}
 
+  private readonly illustrated:boolean;
   private readonly range:number;
   private readonly maxVisible:number;
   private readonly selection:FleetSelection<CollectionCar>;
   private targetPosition=new T.Vector3();
   constructor(options:Options={}) {
+    this.illustrated=options.illustrated===true;
     this.range=options.range??260;this.maxVisible=options.maxVisible??12;
     this.selection=new FleetSelection({range:this.range,maxVisible:this.maxVisible,eligible:car=>!!collectionVehicleFor(car)});
     this.group.name='Tirana:original-ten-car-collection';
-    this.group.userData.quality='Original GLB geometry and PBR maps; no LOD reduction';
+    this.group.userData.quality=this.illustrated?'Original GLB geometry with illustrated car finish; no LOD reduction':'Original GLB geometry and PBR maps; no LOD reduction';
   }
   owns(car:CollectionCar){const a=collectionVehicleFor(car);return !!a&&!this.errors.has(a.id);}
   has(id:string){return this.actors.has(id);}
@@ -78,6 +81,7 @@ export class CollectionVehicleVisuals {
       else {
         prepareModelWheels(root,id);
         prepareVehicleMaterials(root);
+        if(this.illustrated)illustrateVehicleMaterials(root);
         this.sources.set(id,{root,used:this.frame});
       }
       root=undefined;

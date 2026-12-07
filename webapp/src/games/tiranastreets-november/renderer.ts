@@ -1,3 +1,5 @@
+import {CityIllustratedMaterials} from '../tirana-environment/CityIllustratedMaterials';
+import * as T from 'three';
 import {withVerifiedTreeMetadata} from './shared/verifiedStreetDecor.mjs';
 import {phaseForSoloSignal,SOLO_SIGNAL_FIXTURES} from './shared/streetLayout.mjs';
 import {SOLO_STREET_TREE_INFILL} from './soloStreetTreeInfill';
@@ -28,6 +30,7 @@ const props=importedFleet.filter(v=>v.assetId&&!v.racingAsset&&!WEAPON_BY_ID.has
 export class CityRenderer extends BaseCityRenderer {
   protected override get usesSoloSignalControls(): boolean { return true; }
   protected override get usesAliDemiFurniture(): boolean { return true; }
+  private readonly illustratedLandmarks = new CityIllustratedMaterials();
   private detailQuality?:GraphicsPreset;
   private imported=new ImportedAssetVisuals();
   protected cityDetails:ReturnType<typeof attachEnhancements>;
@@ -45,12 +48,16 @@ export class CityRenderer extends BaseCityRenderer {
     const replacement=replaceLegacyCityLandmarks(this.scene,landmarks,'tiranastreets');
     this.nativeLandmarks=new NativeLandmarkLayer(landmarks);
     this.scene.add(this.nativeLandmarks.group);
+    if(this.usesIllustratedEnvironment)this.nativeLandmarks.group.traverse(node=>{
+      if(!(node instanceof T.Mesh)||/glass|window|text|sign|banner/i.test(node.name))return;
+      for(const m of Array.isArray(node.material)?node.material:[node.material])this.illustratedLandmarks.apply(m,'architecture');
+    });
     this.scene.userData.tiranaLandmarks={issues,...replacement};
     this.airMobility=new AirMobilityVisuals(this.scene);
     this.weaponStore=new WeaponStoreInterior();
     this.scene.add(this.buses.group,this.cityStores.group);
     const recreation = aliDemiSurfaces(WORLD.origin);
-    this.cityDetails=attachEnhancements(this.scene,undefined,{stableParkSurfaces:true, supplementalTrees:SOLO_STREET_TREE_INFILL, photoFacades:true, cullFarTrees:true,bridgeCloseTreeDetail:true,compactTreeTransfer:true,sourceDistantBroadleaf:true,
+    this.cityDetails=attachEnhancements(this.scene,undefined,{stableParkSurfaces:true, supplementalTrees:SOLO_STREET_TREE_INFILL, photoFacades:!this.usesIllustratedEnvironment, illustratedEnvironment:this.usesIllustratedEnvironment, cullFarTrees:true,bridgeCloseTreeDetail:true,compactTreeTransfer:true,sourceDistantBroadleaf:true,
       soloSignals:{fixtures:SOLO_SIGNAL_FIXTURES,phaseAt:phaseForSoloSignal},mapTree:withVerifiedTreeMetadata},{
       ...WORLD, parks:[...WORLD.parks, recreation.park],
       areas:[...WORLD.areas, recreation.skate, ...recreation.pitches]
@@ -83,6 +90,7 @@ export class CityRenderer extends BaseCityRenderer {
     this.airMobility.dispose();
     this.weaponStore.dispose();
     this.buses.dispose();this.cityStores.dispose();
+    this.illustratedLandmarks.restore();
     this.nativeLandmarks.dispose();
     super.destroy();
   }
