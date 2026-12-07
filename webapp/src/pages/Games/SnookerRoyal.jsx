@@ -14257,6 +14257,8 @@ const shotPowerRef = useRef(0);
   }, [applyLightingPreset, lightingId]);
   const [err, setErr] = useState(null);
   const [renderResetKey, setRenderResetKey] = useState(0);
+  const soloGraphicsRecoveryRef = useRef(false);
+  const [soloGraphicsBlocked, setSoloGraphicsBlocked] = useState(false);
   // The controls can become interactive before the async Three.js scene has
   // installed its fire handler. Preserve an early mobile release rather than
   // silently sending it to a placeholder no-op.
@@ -14355,8 +14357,10 @@ const shotPowerRef = useRef(0);
     const performanceDpr =
       highFpsBias < 1 ? cappedDpr * (0.92 + highFpsBias * 0.08) : cappedDpr;
     const resolvedPixelRatio = Math.max(1, performanceDpr);
-    renderer.setPixelRatio(resolvedPixelRatio);
-    renderer.setSize(hostWidth * renderScale, hostHeight * renderScale, false);
+    const recovering = soloGraphicsRecoveryRef.current;
+    const effectiveScale = recovering ? Math.min(1, renderScale) : renderScale;
+    renderer.setPixelRatio(recovering ? 1 : resolvedPixelRatio);
+    renderer.setSize(hostWidth * effectiveScale, hostHeight * effectiveScale, false);
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
   }, []);
@@ -15490,9 +15494,21 @@ const shotPowerRef = useRef(0);
     const cueRackDisposers = [];
     let disposed = false;
     let contextLost = false;
+    const isNoStakeSolo = !isOnlineMatch && playType === 'regular' && stakeAmount === 0;
     const triggerRendererReset = () => {
       if (disposed || contextLost) return;
       contextLost = true;
+      if (isNoStakeSolo) {
+        setShotReady(false);
+        pendingShotPowerRef.current = null;
+        cancelAnimationFrame(rafRef.current);
+        if (soloGraphicsRecoveryRef.current) {
+          setSoloGraphicsBlocked(true);
+          setErr('Graphics stopped again. Retry with reduced graphics when ready.');
+          return;
+        }
+        soloGraphicsRecoveryRef.current = true;
+      }
       setErr('Graphics renderer reset; restoring the table…');
       setRenderResetKey((value) => value + 1);
     };
@@ -15508,10 +15524,11 @@ const shotPowerRef = useRef(0);
       if (!webglSupported) {
         console.warn('WebGL availability check failed; attempting to init renderer anyway.');
       }
+      const recoveringGraphics = soloGraphicsRecoveryRef.current;
       const renderer = new THREE.WebGLRenderer({
-        antialias: true,
+        antialias: !recoveringGraphics,
         alpha: false,
-        powerPreference: 'high-performance'
+        powerPreference: recoveringGraphics ? 'default' : 'high-performance'
       });
       renderer.useLegacyLights = false;
       applyRendererSRGB(renderer);
@@ -22873,6 +22890,7 @@ const shotPowerRef = useRef(0);
 
       // Fire (slider triggers on release)
       const fire = (committedPowerOverride = null) => {
+        if (isNoStakeSolo && contextLost) return false;
         if (table.userData.uploadedTable && table.userData.loadState !== 'ready') return false;
         // The slider resets as soon as the release is committed. Capture the
         // released value instead of relying on powerRef, which can already be
@@ -25205,7 +25223,7 @@ const shotPowerRef = useRef(0);
 
         fireRef.current = fire;
         const enableShots = (ready = true) => {
-          if (fireRef.current !== fire) return;
+          if (fireRef.current !== fire || (isNoStakeSolo && contextLost)) return;
           setTableLoadError(!ready);
           setShotReady(ready);
           if (ready) drainQueuedSnookerShot({ fire, pendingRef: pendingShotPowerRef });
@@ -25776,7 +25794,7 @@ const shotPowerRef = useRef(0);
   let lastLiveSyncSentAt = 0;
   let lastLiveAimSentAt = 0;
   const step = (now) => {
-    if (disposed) return;
+    if (disposed || (isNoStakeSolo && contextLost)) return;
     try {
       const playback = replayPlaybackRef.current;
         if (playback) {
@@ -27658,6 +27676,7 @@ const shotPowerRef = useRef(0);
         ? 'WebGL is not available on this device. Enable hardware acceleration to play.'
         : message;
       setErr(normalized);
+      if (isNoStakeSolo && soloGraphicsRecoveryRef.current) setSoloGraphicsBlocked(true);
     }
   }, [renderResetKey]);
 
@@ -29442,7 +29461,16 @@ const shotPowerRef = useRef(0);
         <div className="pointer-events-none absolute left-1/2 top-4 z-50 -translate-x-1/2 px-4">
           <div className="pointer-events-auto flex max-w-xl items-center gap-2 rounded-2xl border border-red-400/50 bg-red-900/85 px-4 py-3 text-xs font-semibold text-white shadow-[0_16px_34px_rgba(0,0,0,0.5)] backdrop-blur">
             <span className="text-red-200">Init issue:</span>
-            <span className="text-white/90">{String(err)}</span>
+            <span className="text-white/90" role={soloGraphicsBlocked ? 'alert' : undefined}>{String(err)}</span>
+            {soloGraphicsBlocked && (
+              <button type="button" className="min-h-[44px] shrink-0 rounded bg-red-700 px-3"
+                onClick={() => {
+                  setSoloGraphicsBlocked(false);
+                  setRenderResetKey((value) => value + 1);
+                }}>
+                Retry graphics
+              </button>
+            )}
           </div>
         </div>
       )}
