@@ -1,3 +1,6 @@
+import {Matrix3,Vector3} from 'three';
+import {sampleTuriSymmetry} from './turiSymmetryField.mjs';
+
 const HEAD='Turi multi-view head';
 const BEARD='Turi fine beard strands';
 const BODY='model';
@@ -19,7 +22,7 @@ export function prepareTuriHeadProportions(root){
    if(HEAD_COUNTS.has(name)&&position?.count===HEAD_COUNTS.get(name))heads.push(o);
  });
  if(body.length!==1||heads.length!==2||new Set(heads.map(o=>o.material.name)).size!==2)return ()=>{};
- const owned=new Map();
+ const owned=new Map(),warp=new Float64Array(12),normalTransform=new Matrix3(),direction=new Vector3();
  for(const mesh of heads){
   const source=mesh.geometry,base=source.getAttribute('position'),baseNormal=source.getAttribute('normal');
   if(!baseNormal||baseNormal.count!==base.count||source.morphAttributes.position?.length||source.morphAttributes.normal?.length){
@@ -36,12 +39,15 @@ export function prepareTuriHeadProportions(root){
    const sx=1-t*taper,sz=1-.052*t;
    const sy=1-.11*(t+(y-neck)*dt);
    const kx=(x-midX)*(-dt*taper-t*dtaper),kz=(z-midZ)*(-.052*dt);
-   position.setXYZ(i,midX+(x-midX)*sx,y-.11*(y-neck)*t,midZ+(z-midZ)*sz);
+   const px=midX+(x-midX)*sx,py=y-.11*(y-neck)*t,pz=midZ+(z-midZ)*sz;
+   sampleTuriSymmetry(px,py,pz,warp);
+   position.setXYZ(i,px+warp[0],py+warp[1],pz+warp[2]);
    // Inverse transpose of the same local warp, preserving authored seam normals.
    const nx=baseNormal.getX(i)/sx,nz=baseNormal.getZ(i)/sz;
    const ny=(baseNormal.getY(i)-kx*nx-kz*nz)/sy;
-   const norm=Math.hypot(nx,ny,nz)||1;
-   normal.setXYZ(i,nx/norm,ny/norm,nz/norm);
+   normalTransform.set(1+warp[3],warp[6],warp[9],warp[4],1+warp[7],warp[10],warp[5],warp[8],1+warp[11]).invert().transpose();
+   direction.set(nx,ny,nz).applyMatrix3(normalTransform).normalize();
+   normal.setXYZ(i,direction.x,direction.y,direction.z);
   }
   position.needsUpdate=true;normal.needsUpdate=true;
   geometry.computeBoundingBox();geometry.computeBoundingSphere();
