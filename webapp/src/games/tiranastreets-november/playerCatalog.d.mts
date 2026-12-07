@@ -6,3 +6,4 @@ export function playerAssetFor(id:string,manifest?:{players?:Record<string,unkno
 export function selectPlayerAsset(asset:PlayerAsset):void;
 export function selectedPlayerAsset():PlayerAsset;
 export function selectedPlayerUrl():string;
+export const ORIGINAL_TURI_URL:string;

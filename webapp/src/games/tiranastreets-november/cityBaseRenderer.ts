@@ -18,7 +18,7 @@ import {BikeVisuals} from './BikeVisuals';
 import {createGramenoMemorial} from './GramenoMemorial';
 import {prepareModelWheels,prepareLegacyWheels,collectRollingWheels,rollWheels,type RollingWheel} from './rollingWheels';
 import {prepareVehicleMaterials} from './vehicleMaterials';
-import {selectedPlayerUrl} from './playerCatalog.mjs';
+import {ORIGINAL_TURI_URL,selectedPlayerUrl} from './playerCatalog.mjs';
 import {prepareTuriWardrobe,selectedTuriOutfit} from './turiWardrobe.mjs';
 import {HumanModelLoader} from './HumanModelLoader';
 import {loadPlayerModelBytes,discardPlayerModelBytes} from './playerModelBytes.mjs';
@@ -734,7 +734,19 @@ export class CityRenderer {
           let source = vehicleSources.get(url);
           if (!source) {
             source = name === 'local-player'
-              ? loadPlayerModelBytes(url,{signal:playerAbort.signal}).then(bytes=>humanLoader.parseAsync(bytes,new URL('.',new URL(url,window.location.href)).href).catch(error=>{discardPlayerModelBytes(url);throw error;}))
+              ? (async()=>{
+                  const load = (path: string) => loadPlayerModelBytes(path,{signal:playerAbort.signal})
+                    .then(bytes=>humanLoader.parseAsync(bytes,new URL('.',new URL(path,window.location.href)).href));
+                  try { return await load(url); }
+                  catch(error) {
+                    discardPlayerModelBytes(url);
+                    if(playerAbort.signal.aborted||url===ORIGINAL_TURI_URL)throw error;
+                    return load(ORIGINAL_TURI_URL).catch(originalError=>{
+                      discardPlayerModelBytes(ORIGINAL_TURI_URL);
+                      throw originalError;
+                    });
+                  }
+                })()
               : loader.loadAsync(url);
             vehicleSources.set(url, source);
           }

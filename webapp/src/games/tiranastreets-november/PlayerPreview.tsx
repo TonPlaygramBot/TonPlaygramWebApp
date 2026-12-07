@@ -7,7 +7,7 @@ import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
 import {normalizePlayableHuman} from './street-career/humanoidRig.mjs';
 import {prepareTuriWardrobe,type TuriOutfit} from './turiWardrobe.mjs';
 import {disposeWeaponResources} from './weaponModelResources';
-export type PreviewState = {url:string;ready:boolean;message:string};
+export type PreviewState = {url:string;ready:boolean;message:string;assetFailed?:boolean};
 /** One model and one WebGL context at a time, released before the game mounts. */
 export function PlayerPreview({url,label,outfit='original',onState}:{url:string|null;label:string;outfit?:TuriOutfit;onState:(state:PreviewState)=>void}) {
   const host=useRef<HTMLDivElement>(null);
@@ -22,7 +22,7 @@ export function PlayerPreview({url,label,outfit='original',onState}:{url:string|
     const camera=new T.PerspectiveCamera(34,1,.05,30);camera.position.set(0,1.05,3.6);
     const loader=new HumanModelLoader();let releaseMaterials:(()=>void)|undefined;
     const clock=new T.Clock();let controls:OrbitControls|undefined,observer:ResizeObserver|undefined;
-    const report=(ready:boolean,message:string)=>{if(!closed)onState({url,ready,message});};
+    const report=(ready:boolean,message:string,assetFailed=false)=>{if(!closed)onState({url,ready,message,assetFailed});};
     report(false,`Loading ${label}…`);
     const timer=setTimeout(()=>abort.abort(),45000);
     const lost=(event:Event)=>{event.preventDefault();contextLost=true;cancelAnimationFrame(frame);report(false,'3D preview was interrupted. Tap Retry.');};
@@ -54,7 +54,7 @@ export function PlayerPreview({url,label,outfit='original',onState}:{url:string|
         const idle=gltf.animations.find(clip=>/idle/i.test(clip.name));
         if(idle){mixer=new T.AnimationMixer(model);mixer.clipAction(idle).play();}
         if(!contextLost){renderer?.render(scene,camera);report(true,'Drag to rotate · pinch to zoom');}
-      })().catch(error=>report(false,abort.signal.aborted?'The character download took too long. Tap Retry.':String(error?.message||error))).finally(()=>clearTimeout(timer));
+      })().catch(error=>report(false,abort.signal.aborted?'The character download took too long. Tap Retry.':String(error?.message||error),true)).finally(()=>clearTimeout(timer));
     }catch{report(false,'WebGL is unavailable. Enable hardware graphics, then retry.');}
     return ()=>{
       closed=true;wardrobe.current=undefined;clearTimeout(timer);abort.abort();cancelAnimationFrame(frame);observer?.disconnect();controls?.dispose();

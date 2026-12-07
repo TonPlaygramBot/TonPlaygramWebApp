@@ -1,5 +1,5 @@
 import {lazy,Suspense,useCallback,useEffect,useRef,useState} from 'react';
-import {PLAYER_CATALOG,playerAssetFor,selectPlayerAsset} from './playerCatalog.mjs';
+import {ORIGINAL_TURI_URL,PLAYER_CATALOG,playerAssetFor,selectPlayerAsset} from './playerCatalog.mjs';
 import {availableTuriOutfits,selectedTuriOutfit,selectTuriOutfit,type TuriOutfit} from './turiWardrobe.mjs';
 import type {PreviewState} from './PlayerPreview';
 import {DEFAULT_LOADOUT,STARTING_WEAPON_CHOICES,validStartingLoadout,selectedStartingLoadout,selectStartingLoadout,sharesStartingWeaponFamily} from './startingLoadout.mjs';
@@ -18,19 +18,33 @@ export function PlayerPicker({onStart,onBack}:{onStart:()=>void;onBack:()=>void}
   const [manifest,setManifest]=useState<Manifest>({players:{}});
   const [loading,setLoading]=useState(true),[error,setError]=useState(''),[attempt,setAttempt]=useState(0);
   const [preview,setPreview]=useState<PreviewState>({url:'',ready:false,message:''});
-  const onPreview=useCallback((state:PreviewState)=>setPreview(state),[]);
+  const [useOriginal,setUseOriginal]=useState(false);
+  const onPreview=useCallback((state:PreviewState)=>{
+    setPreview(state);
+    if(state.assetFailed&&state.url!==ORIGINAL_TURI_URL)setUseOriginal(true);
+  },[]);
+  const retry=()=>{setUseOriginal(false);setAttempt(n=>n+1);};
   useEffect(()=>{
     const abort=new AbortController();let active=true;const timer=setTimeout(()=>abort.abort(),10000);
     setLoading(true);setError('');
-    fetch('/assets/tirana-streets/players/manifest.json',{signal:abort.signal})
-      .then(response=>{if(!response.ok)throw Error('Turi’s asset information could not be loaded.');return response.json();})
+    const loadManifest=(url:string)=>fetch(url,{signal:abort.signal}).then(response=>{
+      if(!response.ok)throw Error('Turi’s asset information could not be loaded.');
+      return response.json();
+    });
+    // The old global manifest is immutable in returning players' caches.
+    loadManifest('/assets/tirana-streets/players/manifest-tirana27-f529e557.json')
+      .catch(error=>{
+        if(abort.signal.aborted)throw error;
+        return loadManifest('/assets/tirana-streets/players/manifest.json');
+      })
       .then(value=>{if(active)setManifest(value);})
       .catch(()=>{if(active)setError('Could not load Turi. Check your download or connection and retry.');})
       .finally(()=>{clearTimeout(timer);if(active)setLoading(false);});
     return ()=>{active=false;clearTimeout(timer);abort.abort();};
   },[attempt]);
   const character=PLAYER_CATALOG[0];
-  const asset=playerAssetFor(character.id,manifest);
+  const preferred=playerAssetFor(character.id,manifest);
+  const asset=preferred&&useOriginal?{...preferred,url:ORIGINAL_TURI_URL}:preferred;
   const ready=!loading&&!error&&asset&&preview.url===asset.url&&preview.ready;
   const toggle=(id:string)=>{
     setMessage('');
@@ -53,7 +67,7 @@ export function PlayerPicker({onStart,onBack}:{onStart:()=>void;onBack:()=>void}
         <span className="player-stage-label">{character.label}</span>
       </div>
       <p className="player-status" role="status">{loading?'Loading Turi…':error||(!asset?'Turi is missing from the game download.':preview.url===asset.url?preview.message:'Loading preview…')}</p>
-      {!loading&&!ready&&<button className="player-retry" onClick={()=>setAttempt(n=>n+1)}>Retry</button>}
+      {!loading&&!ready&&<button className="player-retry" onClick={retry}>Retry</button>}
       <section className="turi-wardrobe" aria-labelledby="turi-wardrobe-title">
         <h2 id="turi-wardrobe-title">Turi’s outfit</h2>
         <div className="turi-wardrobe-options">
