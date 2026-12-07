@@ -31,6 +31,7 @@ import { SharedHumans } from './SharedHumans';
 import { forceCharacterFor } from '../shared/albanianForces.mjs';
 import { CombatEffects } from '../CombatEffects';
 import { SurfaceImpactMarks } from '../SurfaceImpactMarks';
+import {copyIllustratedVehicleMaterial} from '../illustratedVehicleMaterials';
 import { vehicleDamageAppearance } from './vehicleDamageAppearance.mjs';
 import { MissileVisuals } from '../MissileVisuals';
 import { BuildingAccessVisuals } from './BuildingAccessVisuals';
@@ -38,6 +39,7 @@ import {pilotView,angleDifference} from './flightView.mjs';
 /** Unified street campaign presentation: full-body combat, driving and the
  * streamed city share one camera, effects budget and rendering lifecycle. */
 export class StreetRenderer extends CityRenderer {
+  protected override get usesIllustratedRoadVehicles(){return true;}
   private illustratedCity=new CityIllustratedMaterials();
   private royaleWeather?:RoyaleWeatherCondition;
   get royaleWeatherName(){return this.royaleWeather?.name;}
@@ -160,7 +162,7 @@ export class StreetRenderer extends CityRenderer {
           existing.copies.forEach((copy,i)=>{const original=originals[i];if(copy instanceof T.MeshStandardMaterial&&original instanceof T.MeshStandardMaterial){copy.color.copy(original.color).multiplyScalar(damage.brightness);copy.roughness=Math.max(original.roughness,damage.roughness);copy.metalness=damage.charred?.15:original.metalness;copy.emissive.copy(original.emissive);if(damage.charred)copy.emissive.set(0);}});return;
         }
         const original=o.material,copies=(Array.isArray(original)?original:[original]).map(m=>{
-          const copy=m.clone();if(copy instanceof T.MeshStandardMaterial){copy.color.multiplyScalar(damage.brightness);copy.roughness=Math.max(copy.roughness,damage.roughness);if(damage.charred){copy.metalness=.15;copy.emissive.set(0);}}
+          const copy=m.clone();copyIllustratedVehicleMaterial(m,copy);if(copy instanceof T.MeshStandardMaterial){copy.color.multiplyScalar(damage.brightness);copy.roughness=Math.max(copy.roughness,damage.roughness);if(damage.charred){copy.metalness=.15;copy.emissive.set(0);}}
           return copy;
         });
         this.wreckMaterials.set(o,{original,copies});o.material=Array.isArray(original)?copies:copies[0];

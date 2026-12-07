@@ -17,6 +17,7 @@ import {AutomaticGraphics, DynamicResolution, GRAPHICS_PROFILES, graphicsSetting
 import {BikeVisuals} from './BikeVisuals';
 import {createGramenoMemorial} from './GramenoMemorial';
 import {prepareModelWheels,prepareLegacyWheels,collectRollingWheels,rollWheels,type RollingWheel} from './rollingWheels';
+import {illustrateVehicleMaterials} from './illustratedVehicleMaterials';
 import {prepareVehicleMaterials} from './vehicleMaterials';
 import {selectedPlayerUrl} from './playerCatalog.mjs';
 import {prepareTuriWardrobe,selectedTuriOutfit} from './turiWardrobe.mjs';
@@ -94,6 +95,7 @@ export class CityRenderer {
   pitch = 0.32;
   firstPerson = false;
   protected get cockpitCamera(){return this.firstPerson;}
+  protected get usesIllustratedRoadVehicles(){return false;}
   protected preserveVehicleInterior = false;
   protected get usesSoloSignalControls(): boolean { return false; }
   protected get usesAliDemiFurniture(): boolean { return false; }
@@ -141,7 +143,7 @@ export class CityRenderer {
   private forces = new AlbanianForcesVisuals();
   private outdoorEnvironment:OutdoorEnvironment;
   private racingFleet = new ImportedAssetVisuals();
-  readonly collectionFleet = new CollectionVehicleVisuals();
+  readonly collectionFleet = new CollectionVehicleVisuals({illustrated:this.usesIllustratedRoadVehicles});
   readonly driverInterior = new DriverInterior();
  private urbanRoads=new UrbanRoadCells();
   private worldTextures = new Set<THREE.Texture>();
@@ -752,7 +754,10 @@ export class CityRenderer {
           // Authored +X nose becomes +Z for the existing road-vehicle transform.
           // Preserve native metres, complete geometry and all PBR maps.
           if (roadModel) {prepareModelWheels(gltf.scene,roadModel);gltf.scene.rotation.y = -Math.PI / 2;}
-          if (!isHuman) prepareVehicleMaterials(gltf.scene);
+          if (!isHuman) {
+            prepareVehicleMaterials(gltf.scene);
+            if(this.usesIllustratedRoadVehicles&&name!=="motorbike")illustrateVehicleMaterials(gltf.scene);
+          }
           if (name === "motorbike") gltf.scene.rotation.y = -Math.PI / 2;
           gltf.scene.updateMatrixWorld(true);
           const box = new THREE.Box3().setFromObject(gltf.scene),
