@@ -5,6 +5,7 @@ import { matchPresaleEvidence } from './presaleEvidenceBinding.mjs';
 const key = v => typeof v === 'string' && /^[a-zA-Z0-9:_-]{1,120}$/.test(v);
 const scalarId = v => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
 const observationStates = ['awaiting_verified_payment', 'payment_observed_unverified','fixture_payment_matched_delivery_blocked'];
+const payerWallet = v => typeof v === 'string' && /^0:[a-f0-9]{64}$/.test(v);
 const amount = v => typeof v === 'string' && /^[1-9][0-9]{0,35}$/.test(v) && BigInt(v) < 2n ** 120n;
 const digest = v => createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const options = { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' }, readPreference: 'primary' };
@@ -65,6 +66,12 @@ export async function openIsolatedPresaleOrders({ client, databaseName, purpose,
       const data=Object.fromEntries([...fields,'paymentUnits','tokenUnits'].map(k=>[k,input[k]]));
       if (pilotMode && (data.offerVersion !== pilot.offerVersion || data.paymentUnits !== pilot.paymentUnits ||
           data.tokenUnits !== pilot.tokenUnits)) throw Error('exact pilot pack terms required');
+      if (Object.hasOwn(input, 'fixturePayerAddress')) {
+        if (!pilotMode || !payerWallet(input.fixturePayerAddress) || !data.buyerId.startsWith('fixture:')) {
+          throw Error('invalid fixture payer binding');
+        }
+        data.fixturePayerAddress = input.fixturePayerAddress;
+      }
       const fingerprint=digest(data), id=digest([data.buyerId,data.idempotencyKey]);
       const create=()=>transaction(async session=>{
         const prior=await orders.findOne({_id:id},{session});
@@ -137,6 +144,12 @@ export async function openIsolatedPresaleOrders({ client, databaseName, purpose,
       });
     },
     async get(id){if(!scalarId(id))throw Error('invalid order id');return orders.findOne({_id:id});},
+    async findBoundPilotOrder(buyerId) {
+      if (!pilotMode || typeof buyerId !== 'string' || !/^fixture:[a-z0-9-]{1,48}$/.test(buyerId)) return null;
+      const reservation = await reservations.findOne({ _id: buyerId });
+      if (!scalarId(reservation?.orderId)) return null;
+      return orders.findOne({ _id: reservation.orderId, buyerId, fixturePayerAddress: /^0:[a-f0-9]{64}$/ });
+    },
     async getOutbox(id){if(!scalarId(id))throw Error('invalid order id');return outbox.findOne({_id:id});},
     // This deliberately does not call the WebApp wallet writer. All balances
     // and receipts are synthetic and remain in the disposable database.

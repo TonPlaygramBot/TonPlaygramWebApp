@@ -7,6 +7,9 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {beginCell,Cell,contractAddress,storeStateInit} from '@ton/core';
 import {openIsolatedPayerProof} from '../bot/presale/isolatedPayerProof.mjs';
+import {createIsolatedBoundOrder} from '../bot/presale/isolatedBoundOrder.mjs';
+import {openIsolatedPresaleOrders} from '../bot/presale/isolatedMongoOrders.mjs';
+import {createPresaleRehearsal} from '../bot/presale/presaleRehearsal.mjs';
 import {createHash} from 'node:crypto';
 const domain='checkout.example.invalid', network='fixture-ton';
 const sha=x=>createHash('sha256').update(x).digest();
@@ -89,6 +92,57 @@ test('wallet payer proof is session-bound, expiring and consumed atomically acro
     const modern=prove(challenge,'w5',{walletCode:v5,useV5:true});
     assert.deepEqual(await second.bind(buyer,modern.account,modern.proof),{buyerId:buyer.buyerId,payerAddress:modern.account.address});
     assert.equal(await second.bind(buyer,modern.account,modern.proof),null);
+    const orderDb='tpg_presale_isolated_pilot_bound_'+suffix;
+    const ledgerParams={databaseName:orderDb,purpose:'isolated-presale-preparation',pilotMode:true};
+    const ledger=await openIsolatedPresaleOrders({...ledgerParams,client:otherClient});
+    const createOrders=(orders,proofs)=>createIsolatedBoundOrder({ledger:orders,payerProof:proofs,
+      purpose:'isolated-presale-bound-order',opensAt:NOW*1000-1,closesAt:NOW*1000+60_000,now:()=>at});
+    const flow=createOrders(ledger,second);
+    const restored={...buyer,sessionId:'d'.repeat(64)};
+    assert.deepEqual(await flow.recover(restored),{status:'order_unavailable',canPay:false,canDeliver:false});
+    assert.equal((await flow.reserve(restored,modern)).status,'payer_proof_required');
+    const choices=await Promise.all(['one','two'].map(async label=>prove(await second.issue(buyer),label,{walletCode:v5,useV5:true})));
+    const placed=await Promise.all(choices.map(choice=>flow.reserve(buyer,choice)));
+    assert.equal(placed[0].orderId,placed[1].orderId);
+    assert.match(placed[0].orderId,/^[a-f0-9]{64}$/);
+    assert.ok(placed.every(entry=>!entry.canPay&&!entry.canDeliver));
+    const order=await ledger.get(placed[0].orderId);
+    assert.ok(choices.some(choice=>choice.account.address===order.fixturePayerAddress));
+    const db=otherClient.db(orderDb);
+    assert.equal(await db.collection('presale_fixture_pilot_reservations').countDocuments(),1);
+    assert.equal((await db.collection('presale_meta').findOne({_id:'pilot_capacity'})).reserved,1);
+    const restartedClient=await MongoClient.connect(uri);
+    try {
+      const restarted=await openIsolatedPresaleOrders({...ledgerParams,client:restartedClient});
+      const restoredFlow=createOrders(restarted,second);
+      assert.deepEqual(await restoredFlow.recover(restored),{status:'fixture_order_recovered',orderId:order._id,
+        orderStatus:'awaiting_verified_payment',canPay:false,canDeliver:false});
+      assert.equal((await restoredFlow.recover({...restored,buyerId:'fixture:other'})).status,'order_unavailable');
+      const hash='f'.repeat(64);
+      let lookup=0, payerAddress=choices.find(choice=>choice.account.address!==order.fixturePayerAddress).account.address;
+      const settle=createPresaleRehearsal({enabled:true,ledger:restarted,
+        resolveBinding:async()=>({payerAddress,recipientBindingId:order.recipientBindingId,policy:{
+          purpose:'isolated-presale-evidence',id:order.paymentPolicyId,offerVersion:order.offerVersion,
+          provider:'toncenter-v3',network:'mainnet',assetId:'native-ton',collectorId:'0:'+'4'.repeat(64),
+          payerBindingId:payerAddress,opensAt:NOW-10,closesAt:NOW+10,
+        }}),
+        observe:async ({expected})=>{
+          lookup++;
+          assert.equal(expected.payerAddress,order.fixturePayerAddress);
+          return {status:'provider_matched',trust:'toncenter-indexer-not-trustless-proof',provider:'toncenter-v3',
+            network:'mainnet',receiptHash:hash,orderReference:order._id,paidUnits:'5000000000',blockTime:NOW,masterchainSeqno:1};
+        },
+      });
+      const request={orderId:order._id,transactionHash:hash};
+      assert.equal((await settle(restored,request)).status,'binding_unavailable');
+      assert.equal(lookup,0);
+      payerAddress=order.fixturePayerAddress;
+      assert.equal((await settle(restored,request)).units,'10000');
+      assert.equal((await settle(restored,request)).units,'10000');
+      assert.equal(await db.collection('presale_receipts').countDocuments(),1);
+      assert.equal(await db.collection('presale_fixture_wallet_history').countDocuments(),1);
+      assert.equal((await ledger.getOutbox(order._id)).status,'blocked');
+    } finally { await restartedClient.close(); }
     const exp=prove(await second.issue(buyer),'expired');
     at+=120_000;
     assert.equal(await second.bind(buyer,exp.account,exp.proof),null);

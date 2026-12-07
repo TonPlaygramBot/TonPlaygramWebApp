@@ -23,7 +23,8 @@ export function createPresaleRehearsal({ enabled = false, ledger, observe, resol
     if (!order || order.buyerId !== buyerId || order._id !== orderId) return receipt('order_unavailable');
     const binding = await resolveBinding({ orderId, buyerId });
     const { policy, payerAddress, recipientBindingId } = binding ?? {};
-    if (!address(payerAddress) || recipientBindingId !== order.recipientBindingId ||
+    if (!address(payerAddress) || (order.fixturePayerAddress != null && order.fixturePayerAddress !== payerAddress) ||
+        recipientBindingId !== order.recipientBindingId ||
         policy?.purpose !== 'isolated-presale-evidence' || policy.id !== order.paymentPolicyId ||
         policy.offerVersion !== order.offerVersion || policy.provider !== 'toncenter-v3' ||
         policy.network !== 'mainnet' || policy.assetId !== 'native-ton' || !address(policy.collectorId) ||
