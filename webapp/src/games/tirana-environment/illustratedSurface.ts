@@ -4,6 +4,8 @@ export function illustratedSurfaceFamily(asset:string){
  if(/asphalt/i.test(asset))return 'asphalt';
  if(/grass|soil|ground_cover/i.test(asset))return 'grass';
  if(/brick/i.test(asset))return 'brick';
+ if(/roof|terracotta|clay[_ .-]?tile/i.test(asset))return 'roof';
+ if(/stone[_ .-]?wall|masonry|limestone|sandstone/i.test(asset))return 'wallstone';
  if(/pavement|paving|tile|stone/i.test(asset))return 'paving';
  return 'plaster';
 }
@@ -18,6 +20,15 @@ export function createIllustratedSurfaceTexture(asset:string){
     const row=y>>3,u=range(x+(row%2)*8,16);
     const light=(Math.floor((x+(row%2)*8)/16)*19+row*13)%19;
     rgb=(y%8<1||u<1)?[233,176,119]:[191+light,107+light,66+light];
+  }else if(family==='roof'){
+    const row=y>>3,u=range(x+(row%2)*4,8),rim=y%8;
+    const shade=(Math.floor(range(x+(row%2)*4,64)/8)*11+row*7)%19;
+    rgb=rim===0?[135+shade,58+shade,37+shade]:u===0?[151+shade,68+shade,44+shade]:
+      [183+shade+((3-Math.abs(u-4))*3),86+shade,51+shade];
+  }else if(family==='wallstone'){
+    const row=y>>3,u=range(x+(row%2)*8,16);
+    const shade=(Math.floor(range(x+(row%2)*8,64)/16)*11+row*13)%19;
+    rgb=(y%8<1||u<1)?[175,161,142]:[213+shade,196+shade,170+shade];
   }else if(family==='paving'){
     const row=y>>4,u=range(x+(row%2)*8,16);
     const edge=y%16<1||u<1;

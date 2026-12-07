@@ -25,6 +25,22 @@ export class EnvironmentMaterials {
       const family=illustratedSurfaceFamily(asset),key='illustrated:'+family;
       let texture=this.cache.get(key);
       if(!texture){texture=createIllustratedSurfaceTexture(asset);this.cache.set(key,texture);this.textures.add(texture);}
+      const authored=material.map;
+      if(authored&&!authored.name.startsWith('Tirana illustrated: ')){
+        // The GLB keeps custody of its UV layout, though its photo pixels are gone.
+        const key=JSON.stringify([family,authored.channel,authored.offset.toArray(),authored.repeat.toArray(),
+          authored.center.toArray(),authored.rotation,authored.wrapS,authored.wrapT,authored.flipY,
+          authored.matrixAutoUpdate,authored.matrixAutoUpdate?null:authored.matrix.elements]);
+        let view=this.cache.get(key);
+        if(!view){
+          view=texture.clone();view.channel=authored.channel;
+          view.offset.copy(authored.offset);view.repeat.copy(authored.repeat);view.center.copy(authored.center);
+          view.rotation=authored.rotation;view.wrapS=authored.wrapS;view.wrapT=authored.wrapT;view.flipY=authored.flipY;
+          view.matrixAutoUpdate=authored.matrixAutoUpdate;view.matrix.copy(authored.matrix);view.needsUpdate=true;
+          this.cache.set(key,view);this.textures.add(view);
+        }
+        texture=view;
+      }
       material.map=texture;material.normalMap=null;material.roughnessMap=null;material.aoMap=null;
       material.roughness=.94;material.needsUpdate=true;
       return;
