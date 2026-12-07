@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {createPrivateKey,createPublicKey,sign,randomBytes} from 'node:crypto';
+import {mkdtemp,readFile,realpath,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {beginCell,Cell,contractAddress,storeStateInit} from '@ton/core';
+import {openIsolatedPayerProof} from '../bot/presale/isolatedPayerProof.mjs';
+import {createHash} from 'node:crypto';
+const domain='checkout.example.invalid', network='fixture-ton';
+const sha=x=>createHash('sha256').update(x).digest();
+// Run explicitly with installed Mongo fixture dependencies and an existing 7.0.14 binary.
+const binaryPath=process.env.MONGOMS_SYSTEM_BINARY;
+if (!binaryPath) throw new Error('Set MONGOMS_SYSTEM_BINARY to the local MongoDB 7.0.14 binary');
+const binary=await realpath(binaryPath);
+const load=createRequire(process.env.TPG_PRESALE_TEST_DEPS || import.meta.url);
+process.env.MONGOMS_RUNTIME_DOWNLOAD='false';
+process.env.MONGOMS_SYSTEM_BINARY=binary;
+process.env.MONGOMS_VERSION='7.0.14';
+const {MongoMemoryReplSet}=load('mongodb-memory-server'), {MongoClient}=load('mongodb');
+// Canonical code cell from ton-org/ton WalletContractV4; expected hash pinned in the verifier.
+const code=Cell.fromBase64((await readFile(new URL('./fixtures/presale-wallet-v4r2.b64',import.meta.url),'utf8')).trim());
+const NOW=Math.floor(Date.now()/1000);
+function prove(nonce,label){
+ const seed=sha('public composed-presale fixture '+label);
+ const k=createPrivateKey({key:Buffer.concat([Buffer.from('302e020100300506032b657004220420','hex'),seed]),format:'der',type:'pkcs8'});
+ const pub=createPublicKey(k).export({format:'der',type:'spki'}).subarray(-32);
+ const data=beginCell().storeUint(0,32).storeUint(698983191,32).storeBuffer(pub).storeBit(0).endCell();
+ const a=contractAddress(0,{code,data});
+ const init=beginCell().store(storeStateInit({code,data})).endCell().toBoc().toString('base64');
+ const suffix=Buffer.alloc(8);suffix.writeBigUInt64LE(BigInt(NOW));
+ const dlen=Buffer.alloc(4);dlen.writeUInt32LE(domain.length);
+ const msg=sha(Buffer.concat([Buffer.from('ton-proof-item-v2/'),Buffer.alloc(4),a.hash,dlen,Buffer.from(domain),suffix,Buffer.from(nonce)]));
+ const sig=sign(null,sha(Buffer.concat([Buffer.from('ffff746f6e2d636f6e6e656374','hex'),msg])),k);
+ return {account:{address:a.toRawString(),chain:network,walletStateInit:init}, proof:{timestamp:NOW,domain:{value:domain,lengthBytes:domain.length},payload:nonce,signature:sig.toString('base64')}};
+}
+test('wallet payer proof is session-bound, expiring and consumed atomically across clients', {timeout:120000}, async () => {
+  const suffix=randomBytes(8).toString('hex'), name='tpg_fixture_'+suffix;
+  const path=await mkdtemp(join(await realpath(tmpdir()),'tpg-payer-'));
+  const repl=new MongoMemoryReplSet({binary:{version:'7.0.14',systemBinary:binary},
+    instanceOpts:[{dbPath:path,args:['--nounixsocket']}],
+    replSet:{count:1,name,ip:'127.0.0.1',storageEngine:'wiredTiger'}});
+  let client, otherClient;
+  try {
+    await repl.start();
+    const uri=repl.getUri();
+    client=await MongoClient.connect(uri);
+    otherClient=await MongoClient.connect(uri);
+    const state=(await client.db('admin').command({getCmdLineOpts:1})).parsed;
+    assert.equal(state.storage.dbPath,path);
+    const stat=await client.db('admin').command({serverStatus:1});
+    assert.equal(stat.version,'7.0.14');
+    assert.equal(Number(stat.pid),repl.servers[0].instanceInfo.instance.mongodProcess.pid);
+    let at=NOW*1000;
+    const opts={client,databaseName:'tpg_presale_isolated_payer_'+suffix,purpose:'isolated-presale-payer-proof',now:()=>at};
+    await assert.rejects(openIsolatedPayerProof({...opts,databaseName:'production'}), /disposable/);
+    const first=await openIsolatedPayerProof(opts);
+    const second=await openIsolatedPayerProof({...opts,client:otherClient});
+    const buyer={kind:'authenticated-presale-fixture',buyerId:'fixture:buyer',sessionId:'a'.repeat(64)};
+    const {account,proof}=prove(await first.issue(buyer),'payer');
+    assert.equal(await first.bind({...buyer,buyerId:'fixture:other'},account,proof),null);
+    assert.equal(await first.bind({...buyer,sessionId:'b'.repeat(64)},account,proof),null);
+    assert.equal(await first.bind(buyer,{...account,address:'0:'+'c'.repeat(64)},proof),null);
+    assert.equal(await first.bind(buyer,{...account,publicKey:'c'.repeat(64)},proof),null);
+    assert.equal(await first.bind(buyer,{...account,chain:'-239'},proof),null);
+    assert.equal(await first.bind(buyer,account,{...proof,domain:{...proof.domain,lengthBytes:1}}),null);
+    assert.equal(await first.bind(buyer,account,{...proof,signature:Buffer.alloc(64).toString('base64')}),null);
+    const race=await Promise.all(Array.from({length:8},(_,i)=>(i%2?first:second).bind(buyer,account,proof)));
+    assert.deepEqual(race.filter(Boolean),[{buyerId:buyer.buyerId,payerAddress:account.address}]);
+    await client.close();
+    const reopened=await openIsolatedPayerProof({...opts,client:otherClient});
+    assert.equal(await reopened.bind(buyer,account,proof),null);
+    const exp=prove(await second.issue(buyer),'expired');
+    at+=120_000;
+    assert.equal(await second.bind(buyer,exp.account,exp.proof),null);
+  } finally {
+    await client?.close();
+    await otherClient?.close();
+    await repl.stop({doCleanup:false});
+    await rm(path,{recursive:true,force:true});
+  }
+});
