@@ -5,6 +5,7 @@ import { constants } from 'node:fs';
 import { access, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
+import { TPG_PRESALE_PILOT_TERMS as pilot } from '../bot/presale/presalePilotTerms.mjs';
 import { openIsolatedPresaleOrders as open } from '../bot/presale/isolatedMongoOrders.mjs';
 
 test('concurrent creation and graceful real mongod restart preserve one unverified receipt and blocked outbox', { timeout: 180_000 }, async () => {
@@ -139,6 +140,32 @@ test('concurrent creation and graceful real mongod restart preserve one unverifi
     assert.equal((await db.collection('presale_fixture_wallets').findOne({ _id: input.buyerId })).balanceUnits, '250');
     assert.equal((await reopened.getOutbox(one._id)).status, 'blocked');
     await assert.rejects(reopened.claimForDelivery(), /delivery-disabled/);
+
+    const pilotDbName = 'tpg_presale_isolated_pilot_' + suffix;
+    const pilotOptions = { ...params(), databaseName: pilotDbName };
+    await assert.rejects(open(pilotOptions), /pilot mode is explicit/);
+    const pilotLedger = await open({ ...pilotOptions, pilotMode: true });
+    assert.equal(pilot.cosmeticStatus, 'unassigned');
+    const pack = (account, retry = 'same-key') => ({ ...input, buyerId:'fixture:'+account,
+      idempotencyKey:retry, offerVersion:pilot.offerVersion,
+      paymentUnits:pilot.paymentUnits, tokenUnits:pilot.tokenUnits });
+    await assert.rejects(pilotLedger.create({ ...pack('one'), paymentUnits:'999999999' }), /exact pilot pack/);
+    await assert.rejects(pilotLedger.create({ ...pack('one'), tokenUnits:'10001' }), /exact pilot pack/);
+    const same = await Promise.all(Array.from({ length:8 }, () => pilotLedger.create(pack('one'))));
+    assert.equal(new Set(same.map(p => p._id)).size, 1);
+    await assert.rejects(pilotLedger.create(pack('one','different-key')), /pilot account already reserved/);
+    for (let n = 2; n < 100; n++) await pilotLedger.create(pack(String(n)));
+    const last = await Promise.allSettled(Array.from({ length:8 }, (_, i) => pilotLedger.create(pack('last'+i))));
+    assert.equal(last.filter(result=>result.status==='fulfilled').length, 1);
+    assert.ok(last.filter(result=>result.status==='rejected').every(result=>/pilot sold out/.test(result.reason.message)));
+    const pilotDatabase = client.db(pilotDbName);
+    assert.equal(await pilotDatabase.collection('presale_fixture_pilot_reservations').countDocuments(), 100);
+    assert.equal(await pilotDatabase.collection('presale_orders').countDocuments(), 100);
+    assert.equal(await pilotDatabase.collection('presale_outbox').countDocuments({status:'blocked'}), 100);
+    assert.equal((await pilotDatabase.collection('presale_meta').findOne({_id:'pilot_capacity'})).reserved, 100);
+    const pilotReopened = await open({ ...pilotOptions, pilotMode: true });
+    assert.equal((await pilotReopened.create(pack('one')))._id, same[0]._id);
+    await assert.rejects(pilotReopened.create(pack('late')), /pilot sold out/);
   } finally {
     try {
       await client?.close();
