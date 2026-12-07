@@ -8,6 +8,7 @@ import {advanceRoyaleHeldStride,royaleHeldMotion} from './royaleHeldMotion.mjs';
 import {sampleRoyalePickup} from './royalePickupMotion.mjs';
 import { cosmeticSocket, seatCosmeticProp, supportHandRelease } from './heldItemPresentation.mjs';
 import * as T from 'three';
+import {applyIllustratedInventoryFinish} from './IllustratedInventoryFinish';
 import {royaleParachuteGrip} from '../battle-royale/royaleParachutePose.mjs';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Actor } from '../cityBaseRenderer';
@@ -311,6 +312,7 @@ export class FirstPersonBody {
         }
       });
       if (source !== prepared) releaseBatchedSourceGeometry(source);
+      applyIllustratedInventoryFinish(wrapper);
       this.models.set(id, wrapper);
       this.retryAt.delete(id);this.attempts.delete(id);
       for(let i=this.errors.length-1;i>=0;i--)if(this.errors[i].startsWith(`Held weapon ${id}:`))this.errors.splice(i,1);
