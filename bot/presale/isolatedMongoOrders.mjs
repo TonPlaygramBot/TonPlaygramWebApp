@@ -16,13 +16,17 @@ export async function openIsolatedPresaleOrders({ client, databaseName, purpose 
   if (!hello.setName || !hello.logicalSessionTimeoutMinutes) throw Error('replica set with transactions required');
   const db = client.db(databaseName);
   const names = (await db.listCollections({}, { nameOnly: true }).toArray()).map(x => x.name);
-  const allowed = ['presale_meta','presale_orders','presale_outbox','presale_receipts'];
+  const allowed = ['presale_meta','presale_orders','presale_outbox','presale_receipts','presale_fixture_wallets','presale_fixture_wallet_history'];
   if (names.some(n => !allowed.includes(n))) throw Error('unrelated database refused');
   const meta = db.collection('presale_meta');
   const existing = await meta.findOne({ _id: 'scope' });
   if (names.length && (!existing || existing.purpose !== purpose || existing.version !== 1)) throw Error('unknown database scope');
   await meta.updateOne({ _id: 'scope' }, { $setOnInsert: { purpose, version: 1 } }, { upsert: true, writeConcern: { w: 'majority' } });
   const orders=db.collection('presale_orders'), outbox=db.collection('presale_outbox'), receipts=db.collection('presale_receipts');
+  const fixtureWallets = db.collection('presale_fixture_wallets');
+  const fixtureHistory = db.collection('presale_fixture_wallet_history');
+  await fixtureWallets.createIndex({ buyerId: 1 }, { unique: true });
+  await fixtureHistory.createIndex({ orderId: 1 }, { unique: true });
   await orders.createIndex({ buyerId: 1, idempotencyKey: 1 }, { unique: true });
   await outbox.createIndex({ orderId: 1 }, { unique: true });
   await receipts.createIndex({ network: 1, receiptHash: 1 }, { unique: true });
@@ -102,6 +106,46 @@ export async function openIsolatedPresaleOrders({ client, databaseName, purpose 
     },
     async get(id){if(!scalarId(id))throw Error('invalid order id');return orders.findOne({_id:id});},
     async getOutbox(id){if(!scalarId(id))throw Error('invalid order id');return outbox.findOne({_id:id});},
+    // This deliberately does not call the WebApp wallet writer. All balances
+    // and receipts are synthetic and remain in the disposable database.
+    async rehearseWebAppCredit(orderId, policy) {
+      if (!scalarId(orderId) || policy?.purpose !== 'isolated-webapp-tpg-credit-rehearsal' ||
+          !key(policy.id)) throw Error('fixture wallet rehearsal policy required');
+      const attempt = () => transaction(async session => {
+        const order = await orders.findOne({ _id: orderId }, { session });
+        if (!order || order.status !== 'fixture_payment_matched_delivery_blocked' ||
+            !scalarId(order.fixtureEvidenceKey) || !key(order.buyerId) || !amount(order.tokenUnits) ||
+            order.deliveryPolicyId !== policy.id) throw Error('matched fixture order and policy required');
+        const blocked = await outbox.findOne({ _id: orderId, orderId, status: 'blocked' }, { session });
+        if (!blocked) throw Error('production delivery may not be enabled');
+        const prior = await fixtureHistory.findOne({ orderId }, { session });
+        if (prior) {
+          if (prior.buyerId !== order.buyerId || prior.units !== order.tokenUnits ||
+              prior.evidenceKey !== order.fixtureEvidenceKey) throw Error('fixture receipt conflict');
+          return prior;
+        }
+        const wallet = await fixtureWallets.findOne({ _id: order.buyerId }, { session });
+        if (wallet && (wallet.buyerId !== order.buyerId || !amount(wallet.balanceUnits))) {
+          throw Error('invalid fixture wallet balance');
+        }
+        const balanceUnits = (BigInt(wallet?.balanceUnits ?? '0') + BigInt(order.tokenUnits)).toString();
+        if (!amount(balanceUnits)) throw Error('fixture wallet limit exceeded');
+        if (wallet) {
+          const write = await fixtureWallets.updateOne({ _id: order.buyerId, balanceUnits: wallet.balanceUnits },
+            { $set: { balanceUnits } }, { session });
+          if (write.modifiedCount !== 1) throw Error('fixture wallet changed');
+        } else {
+          await fixtureWallets.insertOne({ _id: order.buyerId, buyerId: order.buyerId, balanceUnits }, { session });
+        }
+        const entry = { _id: orderId, orderId, buyerId: order.buyerId, kind: 'fixture_webapp_tpg_credit',
+          units: order.tokenUnits, balanceUnits, evidenceKey: order.fixtureEvidenceKey };
+        await fixtureHistory.insertOne(entry, { session });
+        return entry;
+      });
+      // A racing first credit can collide with the wallet's unique key.
+      try { return await attempt(); }
+      catch (error) { if (error.code !== 11000) throw error; return attempt(); }
+    },
     async claimForDelivery(){throw Error('delivery-disabled-no-approved-token-or-verifier');}
   };
 }
