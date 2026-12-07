@@ -13,6 +13,7 @@ import {createPresaleRehearsal} from '../bot/presale/presaleRehearsal.mjs';
 import {createHash,createHmac,timingSafeEqual} from 'node:crypto';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
+import {runPresaleBrowser} from './fixtures/runPresaleBrowser.mjs';
 import {createIsolatedPresaleHttp} from '../bot/presale/isolatedPresaleHttp.mjs';
 const domain='checkout.example.invalid', network='fixture-ton';
 const sha=x=>createHash('sha256').update(x).digest();
@@ -155,7 +156,14 @@ test('wallet payer proof is session-bound, expiring and consumed atomically acro
       return {kind:'authenticated-presale-fixture',buyerId:match[1],sessionId:match[2]};
     };
     let handle;
-    const srv=createServer((req,res)=>handle(req,res));
+    const mobileHtml=await readFile(new URL('./fixtures/presale-mobile-rehearsal.html',import.meta.url));
+    const srv=createServer((req,res)=>{
+      if (req.method==='GET' && ['/_fixture/presale/mobile-preview','/_fixture/presale/fake-wallet'].includes(req.url)) {
+        res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});
+        return res.end(req.url.endsWith('mobile-preview') ? mobileHtml : '<title>Fake wallet away page</title>');
+      }
+      return handle(req,res);
+    });
     srv.listen(0,'127.0.0.1');
     await once(srv,'listening');
     const origin='http://127.0.0.1:'+srv.address().port;
@@ -187,6 +195,14 @@ test('wallet payer proof is session-bound, expiring and consumed atomically acro
       const recovered=await send('order',{identity:resumedCookie});
       assert.equal(recovered.value.orderId,placedHttp.value.orderId);
       assert.equal((await send('order',{identity:cookie('fixture:other','9'.repeat(64))})).status,404);
+      if (process.env.TPG_PRESALE_CHROMIUM) {
+        const other=cookie('fixture:other','9'.repeat(64));
+        await runPresaleBrowser({binary:process.env.TPG_PRESALE_CHROMIUM, origin, cookie:sessionCookie,
+          resumed:resumedCookie, other, orderId:placedHttp.value.orderId,
+          inviteProof:{...proofHttp,account:{...proofHttp.account,chain:'-239'}},
+        });
+        console.log('Chromium portrait: recover, wallet-away/return, reload, other account, unsupported wallet, no payment controls passed.');
+      }
       assert.equal(await db.collection('presale_fixture_pilot_reservations').countDocuments(),2);
       assert.equal(await db.collection('presale_receipts').countDocuments(),1);
     } finally {
