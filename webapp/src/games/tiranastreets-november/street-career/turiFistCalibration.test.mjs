@@ -92,3 +92,23 @@ for(const side of ['left','right'])test('Turi '+side+' palm faces its contact no
  const normal=p('index1').sub(p('pinky1')).cross(along).normalize().multiplyScalar(out);
  assert.ok(normal.dot(desired)>.99,'mirrored anatomical palm faces away from its contact');
 });
+
+test('Turi’s local left support pose reduces excessive bend without moving its contact',()=>{
+ const take=(corrected)=>{
+  const {root,bones:raw}=turiBind();
+  const bones=mapTuriHandAnatomy(raw);
+  assert.ok(calibrateHumanoidFist(bones,'left'));
+  const pos=n=>bones.get(n).getWorldPosition(new T.Vector3());
+  const left=pos('leftarm');
+  const target=left.clone().add(new T.Vector3(.14,-.22,.21));
+  const config={inward:new T.Vector3(0,0,-1),meters:.15};
+  assert.ok(solveHumanoidGrip(root,bones,'left',target,new T.Vector3(-1,0,.1),new T.Vector3(0,1,0),.82,config,corrected));
+  const wrist=pos('lefthand'), forearm=wrist.clone().sub(pos('leftforearm')).normalize();
+  const fingers=pos('lefthandmiddle1').sub(wrist).normalize();
+  return {angle:forearm.angleTo(fingers),contact:humanoidPalmPoint(bones,'left')};
+ };
+ const control=take(false), corrected=take(true);
+ assert.ok(corrected.angle<control.angle-.20, `control ${control.angle}; candidate ${corrected.angle}`);
+ assert.ok(corrected.angle<.87, `candidate ${corrected.angle}`);
+ assert.ok(corrected.contact.distanceTo(control.contact)<.0015,`contact moved ${corrected.contact.distanceTo(control.contact)}`);
+});

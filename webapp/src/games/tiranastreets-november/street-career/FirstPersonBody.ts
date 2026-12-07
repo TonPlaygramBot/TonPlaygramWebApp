@@ -766,7 +766,8 @@ export class FirstPersonBody {
               meters:Math.min(.25,pose.anchors.length*.28)*(1-releaseSupport) }
           : undefined;
         solved=solveHumanoidGrip(root,this.bones,side,target,along,normal,
-          frame.curl*(side==='left'?1-Math.max(solveProp?releaseSupport:0,pickup?.release??0):1),visualReach);
+          frame.curl*(side==='left'?1-Math.max(solveProp?releaseSupport:0,pickup?.release??0):1),visualReach,
+          royale&&!!this.turiLookImpact&&!!visualReach&&releaseSupport<.1&&!pickup);
         if(solveProp&&solved&&side==='right'){
           humanoidPalmPoint(this.bones,side,this.contactPalm);
           seatCosmeticProp(weaponOrigin,rightAnchor,weaponRotation,this.contactPalm,this.contactScratch);

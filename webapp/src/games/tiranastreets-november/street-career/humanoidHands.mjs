@@ -42,7 +42,7 @@ export function poseHumanoidHandGrip(root,get,remember,side,pitch,amount){
 const contactScratch = new WeakMap();
 function gripScratch(root) {
  let s=contactScratch.get(root);
- if(!s){s={origin:new T.Vector3(),along:new T.Vector3(),across:new T.Vector3(),normal:new T.Vector3(),spare:new T.Vector3(),palm:new T.Vector3(),offset:new T.Vector3(),target:new T.Vector3(),shoulder:new T.Vector3(),elbow:new T.Vector3(),toAlong:new T.Vector3(),toNormal:new T.Vector3(),toAcross:new T.Vector3(),source:new T.Matrix4(),desired:new T.Matrix4(),delta:new T.Quaternion(),world:new T.Quaternion(),parent:new T.Quaternion(),forward:new T.Vector3(),axis:new T.Vector3(),turn:new T.Quaternion(),q:new T.Quaternion()};contactScratch.set(root,s);}
+ if(!s){s={origin:new T.Vector3(),along:new T.Vector3(),across:new T.Vector3(),normal:new T.Vector3(),spare:new T.Vector3(),palm:new T.Vector3(),offset:new T.Vector3(),target:new T.Vector3(),contact:new T.Vector3(),supportAxis:new T.Vector3(),supportTangent:new T.Vector3(),shoulder:new T.Vector3(),elbow:new T.Vector3(),toAlong:new T.Vector3(),toNormal:new T.Vector3(),toAcross:new T.Vector3(),source:new T.Matrix4(),desired:new T.Matrix4(),delta:new T.Quaternion(),world:new T.Quaternion(),parent:new T.Quaternion(),forward:new T.Vector3(),axis:new T.Vector3(),turn:new T.Quaternion(),q:new T.Quaternion()};contactScratch.set(root,s);}
  return s;
 }
 /** Mid-palm contact, measured from the authored metacarpals instead of treating
@@ -57,10 +57,22 @@ export function humanoidPalmPoint(bones,side,out=new T.Vector3()) {
  return out.lerp(base,.62);
 }
 
+/** Bound a cosmetic wrist bend without flipping the other palm axes.
+ * Inputs are unit vectors in the current, solved arm frame. */
+export function limitSupportPalmSwing(along, forearm, out) {
+ const limit = Math.PI * .25;
+ const dot = T.MathUtils.clamp(along.dot(forearm), -1, 1);
+ if (dot >= Math.cos(limit)) return false;
+ out.copy(along).addScaledVector(forearm,-dot);
+ if (out.lengthSq()<1e-8) return false;
+ out.normalize().multiplyScalar(Math.sin(limit)).addScaledVector(forearm,Math.cos(limit));
+ return true;
+}
+
 /** Fix palm contact to an object in WORLD space. Desired finger/palm axes are
  * measured independently from bone rolls, then the wrist target compensates
  * for the palm offset. IK can rotate the forearm without twisting the grip. */
-export function solveHumanoidGrip(root,bones,side,target,along,normal,curl=1,visualReach) {
+export function solveHumanoidGrip(root,bones,side,target,along,normal,curl=1,visualReach,limitSupportSwing=false) {
  const wrist=bones.get(side+'hand'),middle=bones.get(side+'handmiddle1'),index=bones.get(side+'handindex1'),little=bones.get(side+'handpinky1');
  if(!wrist?.parent||!middle||!index||!little)return false;
  const s=gripScratch(root);
@@ -93,6 +105,26 @@ export function solveHumanoidGrip(root,bones,side,target,along,normal,curl=1,vis
  if(!solveHumanoidLimb(root,bones,side,s.target))return false;
  wrist.parent.getWorldQuaternion(s.parent);
  wrist.quaternion.copy(s.parent.invert().multiply(s.world));wrist.updateWorldMatrix(false,true);
+ if(limitSupportSwing&&side==='left'){
+  const elbow=bones.get(side+'forearm');
+  if(elbow){
+   // Keep the already reachable rendered contact fixed; only the cosmetic
+   // palm orientation and solved elbow change. No prop or gameplay changes.
+   humanoidPalmPoint(bones,side,s.contact);
+   wrist.getWorldPosition(s.origin);
+   s.supportAxis.copy(s.origin).sub(elbow.getWorldPosition(s.elbow)).normalize();
+   if(s.supportAxis.lengthSq()>.5&&limitSupportPalmSwing(s.toAlong,s.supportAxis,s.supportTangent)){
+    s.delta.setFromUnitVectors(s.toAlong,s.supportTangent);
+    s.world.premultiply(s.delta);
+    s.toNormal.applyQuaternion(s.delta);
+    s.offset.copy(s.contact).sub(s.origin).applyQuaternion(s.delta);
+    s.target.copy(s.contact).sub(s.offset);
+    solveHumanoidLimb(root,bones,side,s.target);
+    wrist.parent.getWorldQuaternion(s.parent);
+    wrist.quaternion.copy(s.parent.invert().multiply(s.world));wrist.updateWorldMatrix(false,true);
+   }
+  }
+ }
  curlHumanoidFingers(root,bones,side,s.toNormal,curl);
  return true;
 }
