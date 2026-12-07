@@ -111,7 +111,8 @@ export class CityRenderer {
   disposed = false;
   readonly landscape: LandscapeVisuals;
   readonly atmosphere: CinematicAtmosphere;
-  private surfaceMaterials=new EnvironmentMaterials();
+  protected get usesIllustratedEnvironment(){return false;}
+  private surfaceMaterials=new EnvironmentMaterials(true,this.usesIllustratedEnvironment);
   private root: HTMLDivElement;
   private clock = 0;
   private sampleTime = 0;
@@ -143,7 +144,7 @@ export class CityRenderer {
   private racingFleet = new ImportedAssetVisuals();
   readonly collectionFleet = new CollectionVehicleVisuals();
   readonly driverInterior = new DriverInterior();
- private urbanRoads=new UrbanRoadCells();
+ private urbanRoads=new UrbanRoadCells(true,this.usesIllustratedEnvironment);
   private worldTextures = new Set<THREE.Texture>();
   private manualUntil = 0;
   private lastDriven?:{id:string;heading:number};
@@ -183,7 +184,7 @@ export class CityRenderer {
     this.sunlight.shadow.bias = -0.0007;
     this.sunlight.shadow.normalBias = 0.08;
     this.scene.add(this.sunlight, this.sunlight.target);
-    this.landscape=new LandscapeVisuals();
+    this.landscape=new LandscapeVisuals(true,undefined,this.usesIllustratedEnvironment);
     this.scene.add(this.landscape.group);
     this.atmosphere=new CinematicAtmosphere(this.scene,this.renderer);
     this.outdoorEnvironment=new OutdoorEnvironment(this.scene,this.renderer);
@@ -808,7 +809,7 @@ export class CityRenderer {
       pending.push(cityLoad);
       // Start this small local image batch while the core GLB and character
       // are in flight. Texture staging is optional and never blocks entry.
-      pending.push(loadSoloFacadeTextures({
+      if(!this.usesIllustratedEnvironment)pending.push(loadSoloFacadeTextures({
         materials: this.soloBackgroundMaterials,
         worldTextures: this.worldTextures,
         maxAnisotropy: this.renderer.capabilities.getMaxAnisotropy(),
@@ -835,7 +836,17 @@ export class CityRenderer {
             )
               surfaces.push(m);
       });
-      this.shellMaterials.forEach((material, i) => {
+      if(this.usesIllustratedEnvironment){
+        city.scene.traverse(o=>{
+          if(!(o instanceof THREE.Mesh))return;
+          for(const m of Array.isArray(o.material)?o.material:[o.material]){
+            if(!(m instanceof THREE.MeshStandardMaterial)||m.transparent||!m.map||/glass|window|sign/i.test(m.name))continue;
+            for(const texture of [m.map,m.normalMap,m.roughnessMap,m.aoMap])if(texture)this.worldTextures.add(texture);
+            this.surfaceMaterials.apply(m,m.name);
+          }
+        });
+        this.shellMaterials.forEach(material=>this.surfaceMaterials.apply(material,'facade_plaster'));
+      }else this.shellMaterials.forEach((material, i) => {
         const surface = surfaces[i % surfaces.length];
         if (!surface) return;
         for (const key of ["map", "normalMap", "roughnessMap"] as const) {

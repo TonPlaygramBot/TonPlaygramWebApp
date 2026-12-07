@@ -38,6 +38,7 @@ import {pilotView,angleDifference} from './flightView.mjs';
 /** Unified street campaign presentation: full-body combat, driving and the
  * streamed city share one camera, effects budget and rendering lifecycle. */
 export class StreetRenderer extends CityRenderer {
+  protected override get usesIllustratedEnvironment(){return true;}
   private illustratedCity=new CityIllustratedMaterials();
   private royaleWeather?:RoyaleWeatherCondition;
   get royaleWeatherName(){return this.royaleWeather?.name;}
@@ -45,15 +46,10 @@ export class StreetRenderer extends CityRenderer {
     const choice=royaleWeatherForRound(round);
     if(choice===this.royaleWeather)return;
     this.royaleWeather=choice;
-    this.cityDetails.matureTrees.setIllustratedCanopies(Boolean(choice));
-    if(choice){
-      for(const material of this.cityShellMaterials)this.illustratedCity.apply(material,'architecture');
-      this.onMappedTreeMaterialsReady();
-    }else this.illustratedCity.restore();
     this.atmosphere.setPresentation(choice?ambient=>withRoyaleWeather(ambient,choice):undefined,royaleAtmospherePalette(choice));
   }
   protected override onMappedTreeMaterialsReady(){
-    if(this.royaleWeather)for(const material of this.mappedTreeMaterials)this.illustratedCity.apply(material,'vegetation');
+    if(this.usesIllustratedEnvironment)for(const material of this.mappedTreeMaterials)this.illustratedCity.apply(material,'vegetation');
   }
   private royaleSupplyModel?:T.Group;
   private royaleSupplyReady=false;
@@ -178,6 +174,8 @@ export class StreetRenderer extends CityRenderer {
   readonly details: ReturnType<typeof attachEnhancements>;
   constructor(root: HTMLDivElement) {
     super(root);
+    this.cityDetails.matureTrees.setIllustratedCanopies(true);
+    for(const material of this.cityShellMaterials)this.illustratedCity.apply(material,'architecture');
     this.aliDemiPitches = new AliDemiPitchLayer(this.scene, WORLD.origin);
     this.preserveVehicleInterior = true;
     this.humans.configure(this.renderer);
