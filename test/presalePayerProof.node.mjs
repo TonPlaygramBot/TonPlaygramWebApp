@@ -10,7 +10,10 @@ import {openIsolatedPayerProof} from '../bot/presale/isolatedPayerProof.mjs';
 import {createIsolatedBoundOrder} from '../bot/presale/isolatedBoundOrder.mjs';
 import {openIsolatedPresaleOrders} from '../bot/presale/isolatedMongoOrders.mjs';
 import {createPresaleRehearsal} from '../bot/presale/presaleRehearsal.mjs';
-import {createHash} from 'node:crypto';
+import {createHash,createHmac,timingSafeEqual} from 'node:crypto';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import {createIsolatedPresaleHttp} from '../bot/presale/isolatedPresaleHttp.mjs';
 const domain='checkout.example.invalid', network='fixture-ton';
 const sha=x=>createHash('sha256').update(x).digest();
 // Run explicitly with installed Mongo fixture dependencies and an existing 7.0.14 binary.
@@ -143,6 +146,52 @@ test('wallet payer proof is session-bound, expiring and consumed atomically acro
       assert.equal(await db.collection('presale_fixture_wallet_history').countDocuments(),1);
       assert.equal((await ledger.getOutbox(order._id)).status,'blocked');
     } finally { await restartedClient.close(); }
+    const key=randomBytes(32);
+    const mac=value=>createHmac('sha256',key).update(value).digest();
+    const cookie=(owner, session)=>{const value=owner+':'+session;return 'fixture_session='+value+':'+mac(value).toString('hex');};
+    const getSignedFixtureIdentity=req=>{
+      const match=/^fixture_session=(fixture:[a-z0-9-]+):([a-f0-9]{64}):([a-f0-9]{64})$/.exec(req.headers.cookie ?? '');
+      if(!match || !timingSafeEqual(mac(match[1]+':'+match[2]),Buffer.from(match[3],'hex'))) return null;
+      return {kind:'authenticated-presale-fixture',buyerId:match[1],sessionId:match[2]};
+    };
+    let handle;
+    const srv=createServer((req,res)=>handle(req,res));
+    srv.listen(0,'127.0.0.1');
+    await once(srv,'listening');
+    const origin='http://127.0.0.1:'+srv.address().port;
+    try {
+      handle=createIsolatedPresaleHttp({purpose:'isolated-presale-loopback-http',origin,getSignedFixtureIdentity,
+        orders:flow,payerProof:second});
+      const sessionCookie=cookie('fixture:http-buyer','8'.repeat(64));
+      const resumedCookie=cookie('fixture:http-buyer','9'.repeat(64));
+      const send=async(path,{body,site=origin,identity=sessionCookie,extras={}}={})=>{
+        const res=await fetch(origin+'/_fixture/presale/'+path,{method:body===undefined?'GET':'POST',
+          headers:{cookie:identity,origin:site,...extras,...body===undefined?{}:{'content-type':'application/json'}},
+          ...body===undefined?{}:{body:JSON.stringify(body)}});
+        assert.equal(res.headers.get('cache-control'),'no-store');
+        return {status:res.status,value:await res.json()};
+      };
+      assert.equal((await send('challenge',{body:{},site:'https://foreign.invalid'})).status,403);
+      assert.equal((await send('challenge',{body:{},extras:{'x-forwarded-for':'127.0.0.1'}})).status,403);
+      assert.equal((await send('challenge',{body:{},identity:sessionCookie.slice(0,-1)+'z'})).status,401);
+      assert.equal((await send('order',{identity:resumedCookie})).status,404);
+      const challenge=(await send('challenge',{body:{}})).value.payload;
+      const proofHttp=prove(challenge,'http-w5',{walletCode:v5,useV5:true});
+      assert.equal((await send('order',{body:{...proofHttp,buyerId:'fixture:buyer'}})).status,400);
+      const bad=await send('order',{body:{...proofHttp,account:{...proofHttp.account,chain:'-239'}}});
+      assert.deepEqual(bad,{status:422,value:{status:'wallet_not_verified',canPay:false,canDeliver:false}});
+      const placedHttp=await send('order',{body:proofHttp});
+      assert.equal(placedHttp.status,200);
+      assert.equal(placedHttp.value.canPay,false);
+      assert.equal(placedHttp.value.canDeliver,false);
+      const recovered=await send('order',{identity:resumedCookie});
+      assert.equal(recovered.value.orderId,placedHttp.value.orderId);
+      assert.equal((await send('order',{identity:cookie('fixture:other','9'.repeat(64))})).status,404);
+      assert.equal(await db.collection('presale_fixture_pilot_reservations').countDocuments(),2);
+      assert.equal(await db.collection('presale_receipts').countDocuments(),1);
+    } finally {
+      await new Promise((resolve,reject)=>srv.close(error=>error?reject(error):resolve()));
+    }
     const exp=prove(await second.issue(buyer),'expired');
     at+=120_000;
     assert.equal(await second.bind(buyer,exp.account,exp.proof),null);
