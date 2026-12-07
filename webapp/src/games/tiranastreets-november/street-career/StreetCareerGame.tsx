@@ -286,7 +286,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
       {view?.ready && p && objective && !panel && !failure && (
         <>
           <CityStatusHud health={p.health} armor={p.armor} maxArmor={armorCapacity(p)}
-            cash={p.cash} pursuit={wantedStars(p.wanted)} />
+            cash={p.cash} pursuit={wantedStars(p.wanted)} showTpg={!storyPreview} />
           <div className="tsc-overview">
             <NavigationGuidance route={view.route} player={p} destination={view.destination}
               onClear={storyRouteLocked?undefined:() => runtime.current?.setDestination(null)}/>
