@@ -384,7 +384,7 @@ app.use('/api/social', socialRoutes);
 app.use('/api/admin/social', socialAdminRoutes);
 app.use('/api/broadcast', broadcastRoutes);
 app.use('/api/store', storeRoutes);
-app.use('/api/presale', createPresaleRouter({reportError:()=>console.error('Presale request unavailable')}));
+app.use('/api/presale', createPresaleRouter({startWorker:true,reportError:()=>console.error('Presale request unavailable')}));
 app.use('/api/online', onlineRoutes);
 app.use('/api/matchmaking', matchmakingRoutes);
 app.use('/api/pool-royale', poolRoyaleRoutes);

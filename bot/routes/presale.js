@@ -6,6 +6,7 @@ import User from '../models/User.js';
 import { resolveSocialUser } from '../middleware/socialAuth.js';
 import { openPresaleOrders } from '../presale/presaleOrders.mjs';
 import { createPresaleReceiptSettlement } from '../presale/presaleReceiptSettlement.mjs';
+import { createPresaleReconciler,startPresaleReconciliation } from '../presale/presaleReconciliation.mjs';
 import { createStandaloneTonPayerVerifier, normalizeStandaloneTonWallet } from '../presale/standaloneTonPayer.mjs';
 import { TPG_PRESALE_PILOT_TERMS as terms, readPresaleOrderQuote } from '../presale/presalePilotTerms.mjs';
 
@@ -17,7 +18,7 @@ const now = () => Math.floor(Date.now()/1000);
 
 export function createPresaleRouter({ env = process.env, Users = User, authenticate = resolveSocialUser,
   limiter = rateLimit({ windowMs: 60_000, limit: 18, standardHeaders: 'draft-7', legacyHeaders: false }),
-  epoch = now, providerFetch, reportError = () => {},
+  epoch = now, providerFetch, reportError = () => {}, startWorker = false,
 } = {}) {
   const router = express.Router();
   const active = env.TPG_PRESALE_CHECKOUT === activation;
@@ -25,9 +26,9 @@ export function createPresaleRouter({ env = process.env, Users = User, authentic
   const collector = normalizeStandaloneTonWallet(env.TPG_PRESALE_COLLECTOR);
   const opensAt = Number(env.TPG_PRESALE_OPENS_AT), closesAt = Number(env.TPG_PRESALE_CLOSES_AT);
   const apiKey = env.TPG_PRESALE_TONCENTER_KEY;
-  const configReady = active && collector && typeof apiKey === 'string' && apiKey.length > 0 &&
+  const configReady = active && env.TPG_PRESALE_RECONCILE === 'enabled' && collector && typeof apiKey === 'string' && apiKey.length > 0 &&
     Number.isSafeInteger(opensAt) && Number.isSafeInteger(closesAt) && opensAt > 0 && closesAt > opensAt;
-  const periodOpen = () => epoch() >= opensAt && epoch() < closesAt;
+  const periodOpen = () => env.TPG_PRESALE_PAUSE_SALES !== 'true' && epoch() >= opensAt && epoch() < closesAt;
   const closed = res => res.status(404).json({status:'closed'});
   let servicePromise;
   function services() {
@@ -35,11 +36,19 @@ export function createPresaleRouter({ env = process.env, Users = User, authentic
       const verifyPayer = createStandaloneTonPayerVerifier(origin);
       const orders = await openPresaleOrders({User:Users,activation,collectorAddress:collector,opensAt,closesAt,
         verifyPayer, normalizeWalletAddress:normalizeStandaloneTonWallet,now:()=>epoch()*1000});
-      return {orders, settle:createPresaleReceiptSettlement({User:Users,activation,collectorAddress:collector,
-        Cell,beginCell,apiKey,fetchImpl:providerFetch})};
+      const settle = createPresaleReceiptSettlement({User:Users,activation,collectorAddress:collector,
+        Cell,beginCell,apiKey,fetchImpl:providerFetch});
+      const reconciler = createPresaleReconciler({orders:Users.db.db.collection('tpg_presale_checkout_orders'),
+        collectorAddress:collector,settle,now:()=>epoch()*1000});
+      await reconciler.initialize();
+      return {orders,settle,reconciler};
     })().catch(error => { servicePromise=undefined; throw error; });
     return servicePromise;
   }
+
+  if(configReady&&startWorker) startPresaleReconciliation({
+    load:async()=>Users.db.readyState===1 ? (await services()).reconciler : null,reportError,
+  });
 
   router.use((req,res,next) => {
     res.set('Cache-Control','no-store');
@@ -112,7 +121,8 @@ export function createPresaleRouter({ env = process.env, Users = User, authentic
       ...(req.body.orderId ? {_id:req.body.orderId} : {}),
       buyerAccountId:req.presaleIdentity.accountId,collectorAddress:collector,offerVersion:terms.offerVersion});
     if (!row || !readPresaleOrderQuote(row)) return res.status(404).json({status:'order_unavailable'});
-    const result=row.paymentPresentedAt ? await settle({orderId:row._id}) : {status:'awaiting_payment'};
+    const result=row.reconcileReviewAt&&!row.creditedAt ? {status:'payment_lookup_requires_review'} :
+      row.paymentPresentedAt ? await settle({orderId:row._id}) : {status:'awaiting_payment'};
     res.json({status:result.status,orderId:row._id,tokenUnits:row.tokenUnits,paymentUnits:row.paymentUnits,
       paymentPresented:Boolean(row.paymentPresentedAt),paymentAllowed:periodOpen()&&!row.paymentPresentedAt});
   }));

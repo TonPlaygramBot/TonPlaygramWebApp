@@ -25,7 +25,7 @@ test('Home checkout API stays closed without activation and prevents repeated wa
         }};
     }},
   }};
-  const env={TPG_PRESALE_CHECKOUT:'authorized-standalone-ton-presale',TPG_PRESALE_ORIGIN:origin,
+  const env={TPG_PRESALE_CHECKOUT:'authorized-standalone-ton-presale',TPG_PRESALE_RECONCILE:'enabled',TPG_PRESALE_ORIGIN:origin,
     TPG_PRESALE_COLLECTOR:collector,TPG_PRESALE_TONCENTER_KEY:'only-fixture',
     TPG_PRESALE_OPENS_AT:String(epoch-100),TPG_PRESALE_CLOSES_AT:String(epoch+300)};
   const app=express();app.use(express.json());
