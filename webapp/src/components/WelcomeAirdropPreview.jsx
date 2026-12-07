@@ -11,9 +11,10 @@ export default function WelcomeAirdropPreview({ compact=false }) {
   const [campaign,setCampaign]=useState(undefined);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState('');
+  const [inviteLink,setInviteLink]=useState('');
   const request=useRef(0), locked=useRef(false);
   useEffect(()=>{
-    const accountChanged=()=>{request.current++;locked.current=false;setBusy(false);setMessage('');};
+    const accountChanged=()=>{request.current++;locked.current=false;setBusy(false);setMessage('');setInviteLink('');};
     let active=true;
     void get(path+'/status').then(value=>{if(active)setCampaign(value);},()=>{if(active)setCampaign(null);});
     const storage=e=>{if(!e.key||['accountId','googleId','googleProfile','telegramId'].includes(e.key))accountChanged();};
@@ -47,6 +48,26 @@ export default function WelcomeAirdropPreview({ compact=false }) {
       if(id===request.current){locked.current=false;setBusy(false);}
     }
   }
+  async function invite() {
+    if(!open||!campaign.invitesAvailable||locked.current||compact)return;
+    const id=++request.current;
+    locked.current=true;setBusy(true);setMessage('');
+    try{
+      const response=await post(path+'/invite',{});
+      if(id!==request.current)return;
+      const link=new URL(response?.link);
+      if(link.origin!=='https://t.me'||link.username||link.password||
+        !/^\/[A-Za-z][A-Za-z0-9_]{4,31}$/.test(link.pathname)||
+        !/^welcome_w2_[A-Za-z0-9_-]{32}$/.test(link.searchParams.get('startapp')||''))throw Error('invalid invite');
+      setInviteLink(link.href);
+      try{await navigator.clipboard.writeText(link.href);if(id===request.current)setMessage('Invite link copied.');}
+      catch{if(id===request.current)setMessage('Your invite link is ready to copy.');}
+    }catch{
+      if(id===request.current)setMessage('The invite link isn’t available for this account.');
+    }finally{
+      if(id===request.current){locked.current=false;setBusy(false);}
+    }
+  }
   return (
     <section id={compact?undefined:'airdrop'} className="hub-section app-theme-panel" aria-label="Welcome Bonus">
       <div className="hub-section-title"><Gift size={20} aria-hidden="true" /><div>
@@ -62,6 +83,8 @@ export default function WelcomeAirdropPreview({ compact=false }) {
             <p>Sending an invite alone doesn’t earn a bonus. Final reward amounts will appear when claims open.</p>}
           <p>Rewards are in-app TPG.</p>
           {open&&<button type="button" disabled={busy} onClick={()=>void claim()}>{busy?'Claiming…':'Claim Welcome Bonus'}</button>}
+          {open&&campaign.invitesAvailable&&<button type="button" disabled={busy} onClick={()=>void invite()}>Create invite link</button>}
+          {open&&inviteLink&&<p><label>Welcome Bonus invite link <input type="url" readOnly value={inviteLink} onFocus={event=>event.currentTarget.select()}/></label></p>}
           {message&&<p role="status">{message}</p>}
           <nav className="hub-jump-links" aria-label="Explore Earn"><a href="#tasks">Explore Tasks</a><a href="#mining">Explore Mining</a></nav>
         </>

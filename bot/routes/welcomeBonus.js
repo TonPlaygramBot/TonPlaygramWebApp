@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import User from '../models/User.js';
+import {issueWelcomeTelegramLink,welcomeTelegramConfig,welcomeTelegramInvitesOpen} from '../services/welcomeTelegramEnrollment.js';
 import { verifyRequestedIdentity, sendIdentityError } from '../middleware/accountIdentity.js';
 import { claimWelcomeBonus, readWelcomeBonusStatus, welcomeBonusCampaignId, welcomeBonusSelector } from '../services/welcomeBonus.js';
 
@@ -10,13 +11,33 @@ router.get('/status', async (_req,res)=>{
   if(!campaignId)return res.json({state:'closed'});
   try{
     if(User.db.readyState!==1)return res.status(503).json({error:'welcome_bonus_unavailable'});
-    return res.json(await readWelcomeBonusStatus({db:User.db.db,campaignId}));
+    const terms=await readWelcomeBonusStatus({db:User.db.db,campaignId});
+    if(terms.state==='open')terms.invitesAvailable=await welcomeTelegramInvitesOpen(User.db.db,welcomeTelegramConfig());
+    return res.json(terms);
   }catch(error){
     console.error('Welcome Bonus status read failed',error?.name||'Error');
     return res.status(503).json({error:'welcome_bonus_unavailable'});
   }
 });
 
+router.post('/invite',async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  const config=welcomeTelegramConfig();
+  if(!config||!welcomeBonusCampaignId())return res.status(404).json({error:'welcome_invites_unavailable'});
+  if(req.body&&Object.keys(req.body).length)return res.status(400).json({error:'invite_body_not_allowed'});
+  let claims;
+  try{claims=await verifyRequestedIdentity(req);}catch(error){return sendIdentityError(res,error);}
+  const selector=welcomeBonusSelector(claims);
+  if(!selector)return sendIdentityError(res);
+  try{
+    if(User.db.readyState!==1)return res.status(503).json({error:'welcome_invites_unavailable'});
+    const link=await issueWelcomeTelegramLink({db:User.db.db,config,selector});
+    return link?res.json({link}):res.status(409).json({error:'welcome_invite_eligibility_unverified'});
+  }catch(error){
+    console.error('Welcome Bonus invite failed',error?.name||'Error');
+    return res.status(503).json({error:'welcome_invites_unavailable'});
+  }
+});
 // No explicit user ID, grant amount, inviter ID or referral parameter is
 // permitted. Amounts and identity come only from trusted server records.
 router.post('/claim', async (req,res) => {

@@ -36,3 +36,18 @@ it('does not claim directly from the compact Home card',async()=>{
  expect(host.querySelector('button')).toBeNull();
  expect(host.querySelector('a').getAttribute('href')).toContain('/earn#airdrop');
 });
+
+it('creates the signed invite only on request and clears it on an account change',async()=>{
+ const link='https://t.me/FixtureWelcomeBot?startapp=welcome_w2_'+'x'.repeat(32);
+ get.mockResolvedValueOnce({...open,invitesAvailable:true});
+ post.mockResolvedValueOnce({link});
+ await render();
+ const invite=[...host.querySelectorAll('button')].find(b=>b.textContent==='Create invite link');
+ expect(invite).toBeDefined();
+ expect(post).not.toHaveBeenCalled();
+ await act(async()=>invite.click());
+ expect(post).toHaveBeenCalledWith('/api/welcome-bonus/invite',{});
+ expect(host.querySelector('input').value).toBe(link);
+ await act(async()=>window.dispatchEvent(new Event('accountUpdated')));
+ expect(host.querySelector('input')).toBeNull();
+});

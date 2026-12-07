@@ -40,8 +40,9 @@ test('signed Welcome Bonus claim uses one wallet credit per verified milestone i
     server=app.listen(0,'127.0.0.1');
     await once(server,'listening');
     const endpoint=`http://127.0.0.1:${server.address().port}/api/welcome-bonus/claim`;
-    const signed=(id) => {
+    const signed=(id, start) => {
       const params=new URLSearchParams({auth_date:String(Math.floor(Date.now()/1000)), user:JSON.stringify({id})});
+      if(start)params.set('start_param',start);
       const message=[...params].map(([key,value])=>`${key}=${value}`).sort().join('\n');
       const secret=createHmac('sha256','WebAppData').update(process.env.BOT_TOKEN).digest();
       params.set('hash',createHmac('sha256',secret).update(message).digest('hex'));
@@ -62,9 +63,9 @@ test('signed Welcome Bonus claim uses one wallet credit per verified milestone i
     const member=(accountId,joinedAt,other={})=>({_id:key(accountId),campaignId:campaign._id,accountId,
       signedJoin:true,joinedAt,ledgerResolved:true,joinPreviouslyCredited:false,invitePreviouslyCredited:false,...other});
     await users.insertMany([
-      {accountId:'owner-fixture',telegramId:101,balance:13,transactions:[{amount:13}],isBanned:false},
-      {accountId:'friend-fixture',telegramId:202,balance:0,transactions:[],isBanned:false},
-      {accountId:'extra-fixture',telegramId:303,balance:0,transactions:[],isBanned:false},
+      {accountId:'owner-fixture',referralCode:'101',telegramId:101,balance:13,transactions:[{amount:13}],isBanned:false},
+      {accountId:'friend-fixture',referralCode:'202',telegramId:202,balance:0,transactions:[],isBanned:false},
+      {accountId:'extra-fixture',referralCode:'303',telegramId:303,balance:0,transactions:[],isBanned:false},
     ]);
     await db.collection('welcome_bonus_campaigns').insertOne(campaign);
     await proofs.insertMany([
@@ -101,8 +102,56 @@ test('signed Welcome Bonus claim uses one wallet credit per verified milestone i
       assert.equal((await db.collection('welcome_bonus_campaigns').findOne({_id:campaign._id})).credited,25);
       assert.equal(await receipts.countDocuments(),3);
     });
+    await t.test('signed invite from Earn reaches first Telegram registration, exactly one join and one inviter reward',async()=>{
+      const {default:User}=await import('../bot/models/User.js');
+      const {welcomeTelegramConfig,saveWelcomeTelegramAccount}=await import('../bot/services/welcomeTelegramEnrollment.js');
+      await User.init();
+      process.env.WELCOME_BONUS_CAMPAIGN_ID='welcome-provision-qa';
+      process.env.WELCOME_BONUS_TELEGRAM_SIGNUP_ENABLED='true';
+      process.env.WELCOME_BONUS_TELEGRAM_BOT='FixtureWelcomeBot';
+      process.env.WELCOME_TELEGRAM_INVITE_KEY=Buffer.alloc(32,9).toString('base64url');
+      const campaignId=process.env.WELCOME_BONUS_CAMPAIGN_ID;
+      await db.collection('welcome_bonus_campaigns').insertOne({...campaign,_id:campaignId,cap:100,credited:0});
+      const approvedHistoricalOwner={...member('owner-fixture',new Date(now-2*day)),campaignId,
+        _id:createHash('sha256').update(JSON.stringify([campaignId,'owner-fixture'])).digest('hex')};
+      await proofs.insertOne(approvedHistoricalOwner);
+      assert.deepEqual(await request(owner),{http:200,data:{credited:7,status:'claimed'}});
+      const earnInvite=async(headers)=>fetch(endpoint.replace(/claim$/,'invite'),{method:'POST',headers:{'content-type':'application/json',...headers},body:'{}'});
+      assert.equal((await earnInvite({'x-telegram-id':'101'})).status,401);
+      const invite=await earnInvite(owner);assert.equal(invite.status,200);
+      const {link}=await invite.json();
+      const start=new URL(link).searchParams.get('startapp');
+      assert.match(start,/^welcome_w2_[A-Za-z0-9_-]{32}$/);
+      assert.equal((await (await earnInvite(owner)).json()).link,link);
+      const reserved=signed(404,start), latest=()=>new Date();
+      const create=(input,accountId='new-404')=>saveWelcomeTelegramAccount({db,connection:User.db,
+        config:welcomeTelegramConfig(),telegramId:404,initData:input,now:latest(),
+        makeUser:()=>new User({accountId,telegramId:404,referralCode:'404'})});
+      // Altering a signed deep link does not create a User or eligibility.
+      const tampered=new URLSearchParams(reserved);tampered.set('start_param',start.replace(/.$/,'!'));
+      await assert.rejects(create(tampered.toString()),/not_verified/);
+      assert.equal(await users.countDocuments({telegramId:404}),0);
+      assert.deepEqual(await request(owner),{http:200,data:{credited:0,status:'up_to_date'}});
+      const result=await create(reserved);assert.equal(result.accountId,'new-404');assert.equal(result.$session(),null);
+      assert.equal(await proofs.countDocuments({campaignId,accountId:'new-404',signedJoin:true,attributedInviterAccountId:'owner-fixture'}),1);
+      await assert.rejects(create(reserved,'different-account'),{code:11000});
+      assert.deepEqual(await request(owner),{http:200,data:{credited:11,status:'claimed'}});
+      assert.deepEqual(await request(owner),{http:200,data:{credited:0,status:'up_to_date'}});
+      assert.deepEqual(await request({'x-telegram-init-data':reserved}),{http:200,data:{credited:7,status:'claimed'}});
+      assert.equal(await receipts.countDocuments({campaignId,accountId:'owner-fixture'}),2);
+      assert.deepEqual((await users.findOne({telegramId:101})).transactions.filter(x=>x.category==='welcome_bonus').map(x=>x.amount),[7,11,7,11]);
+      assert.equal(await db.collection('welcome_bonus_telegram_first_joins').countDocuments({campaignId}),1);
+      // Simulated deletion never resets the Telegram identity's campaign receipt.
+      await users.deleteOne({telegramId:404});
+      await create(reserved,'recreated-404');
+      assert.equal(await proofs.countDocuments({campaignId,accountId:'recreated-404'}),0);
+      assert.equal((await request({'x-telegram-init-data':reserved})).http,409);
+    });
   } finally {
     delete process.env.WELCOME_BONUS_CLAIMS_ENABLED;
+    delete process.env.WELCOME_BONUS_TELEGRAM_SIGNUP_ENABLED;
+    delete process.env.WELCOME_BONUS_TELEGRAM_BOT;
+    delete process.env.WELCOME_TELEGRAM_INVITE_KEY;
     server?.closeAllConnections();
     if (server) await new Promise(resolve=>server.close(resolve));
     await mongoose.disconnect();
