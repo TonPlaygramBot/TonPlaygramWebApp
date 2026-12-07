@@ -800,7 +800,8 @@ export default function KartRoyale({
       className={`kr-app rr-remake kr-${screen}`}
       onPointerDownCapture={(e) => {
         audio.current?.unlock();
-        if (screen !== 'lobby' || !loaded || room || busy || modal) return;
+        if (screen !== 'lobby' || !loaded || room || busy || modal || swipeStart.current) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
         if (
           (e.target as HTMLElement).closest(
             'button, a, input, select, textarea, [role="dialog"]'
@@ -816,18 +817,18 @@ export default function KartRoyale({
       }}
       onPointerUp={(e) => {
         const start = swipeStart.current;
-        swipeStart.current = null;
         if (!start || start.pointer !== e.pointerId) return;
+        swipeStart.current = null;
         const dx = e.clientX - start.x,
           dy = e.clientY - start.y;
         if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.3)
           changeVehicle(dx < 0 ? 1 : -1);
       }}
-      onPointerCancel={() => {
-        swipeStart.current = null;
+      onPointerCancel={(e) => {
+        if (swipeStart.current?.pointer === e.pointerId) swipeStart.current = null;
       }}
-      onLostPointerCapture={() => {
-        swipeStart.current = null;
+      onLostPointerCapture={(e) => {
+        if (swipeStart.current?.pointer === e.pointerId) swipeStart.current = null;
       }}
     >
       <div ref={canvas} className="kr-canvas" />
