@@ -1,3 +1,4 @@
+import { TPG_PRESALE_PILOT_TERMS as pilot } from './presalePilotTerms.mjs';
 import { createHash } from 'node:crypto';
 import { matchPresaleEvidence } from './presaleEvidenceBinding.mjs';
 
@@ -10,18 +11,37 @@ const options = { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majori
 /** Isolated durable preparation ONLY. No signer, dispatcher or authoritative payment verifier.
  * Caller owns connection; never pass a production client/database. All outbox rows blocked.
  */
-export async function openIsolatedPresaleOrders({ client, databaseName, purpose }) {
+export async function openIsolatedPresaleOrders({ client, databaseName, purpose, pilotMode = false }) {
   if (purpose !== 'isolated-presale-preparation' || (typeof databaseName !== 'string' || !/^tpg_presale_isolated_[a-z0-9_]+$/.test(databaseName))) throw Error('isolated database required');
+  if (typeof pilotMode !== 'boolean' ||
+      (pilotMode !== /^tpg_presale_isolated_pilot_[a-z0-9_]+$/.test(databaseName))) {
+    throw Error('pilot mode is explicit and requires a dedicated pilot database');
+  }
   const hello = await client.db('admin').command({ hello: 1 });
   if (!hello.setName || !hello.logicalSessionTimeoutMinutes) throw Error('replica set with transactions required');
   const db = client.db(databaseName);
   const names = (await db.listCollections({}, { nameOnly: true }).toArray()).map(x => x.name);
-  const allowed = ['presale_meta','presale_orders','presale_outbox','presale_receipts','presale_fixture_wallets','presale_fixture_wallet_history'];
+  const allowed = ['presale_meta','presale_orders','presale_outbox','presale_receipts','presale_fixture_wallets','presale_fixture_wallet_history','presale_fixture_pilot_reservations'];
   if (names.some(n => !allowed.includes(n))) throw Error('unrelated database refused');
   const meta = db.collection('presale_meta');
   const existing = await meta.findOne({ _id: 'scope' });
   if (names.length && (!existing || existing.purpose !== purpose || existing.version !== 1)) throw Error('unknown database scope');
-  await meta.updateOne({ _id: 'scope' }, { $setOnInsert: { purpose, version: 1 } }, { upsert: true, writeConcern: { w: 'majority' } });
+  try {
+    await meta.updateOne({ _id: 'scope' }, { $setOnInsert: { purpose, version: 1, pilotMode } },
+      { upsert: true, writeConcern: { w: 'majority' } });
+  } catch (error) { if (error.code !== 11000) throw error; }
+  const scope = await meta.findOne({ _id: 'scope' });
+  if (scope?.purpose !== purpose || scope.version !== 1 || (scope.pilotMode ?? false) !== pilotMode) {
+    throw Error('pilot isolation scope mismatch');
+  }
+  const reservations = db.collection('presale_fixture_pilot_reservations');
+  if (pilotMode) {
+    try {
+      await meta.updateOne({ _id: 'pilot_capacity' }, { $setOnInsert: { offerVersion: pilot.offerVersion, reserved: 0 } },
+        { upsert: true, writeConcern: { w: 'majority' } });
+    } catch (error) { if (error.code !== 11000) throw error; }
+    await reservations.createIndex({ orderId: 1 }, { unique: true });
+  }
   const orders=db.collection('presale_orders'), outbox=db.collection('presale_outbox'), receipts=db.collection('presale_receipts');
   const fixtureWallets = db.collection('presale_fixture_wallets');
   const fixtureHistory = db.collection('presale_fixture_wallet_history');
@@ -43,10 +63,22 @@ export async function openIsolatedPresaleOrders({ client, databaseName, purpose 
       const fields=['buyerId','idempotencyKey','offerVersion','recipientBindingId','paymentPolicyId','deliveryPolicyId'];
       if(!input || typeof input !== 'object' || Array.isArray(input) || fields.some(k=>!key(input[k])) || !amount(input.paymentUnits) || !amount(input.tokenUnits)) throw Error('server-owned exact order required');
       const data=Object.fromEntries([...fields,'paymentUnits','tokenUnits'].map(k=>[k,input[k]]));
+      if (pilotMode && (data.offerVersion !== pilot.offerVersion || data.paymentUnits !== pilot.paymentUnits ||
+          data.tokenUnits !== pilot.tokenUnits)) throw Error('exact pilot pack terms required');
       const fingerprint=digest(data), id=digest([data.buyerId,data.idempotencyKey]);
       const create=()=>transaction(async session=>{
         const prior=await orders.findOne({_id:id},{session});
         if(prior){if(prior.fingerprint!==fingerprint)throw Error('idempotency conflict');return prior;}
+        if (pilotMode) {
+          if (await reservations.findOne({ _id: data.buyerId }, { session })) throw Error('pilot account already reserved');
+          const cap = await meta.findOne({ _id: 'pilot_capacity', offerVersion: pilot.offerVersion }, { session });
+          if (!cap || !Number.isSafeInteger(cap.reserved) || cap.reserved < 0) throw Error('pilot capacity state invalid');
+          if (cap.reserved >= pilot.maximumPacks) throw Error('pilot sold out');
+          const bumped = await meta.updateOne({ _id: cap._id, offerVersion: pilot.offerVersion, reserved: cap.reserved },
+            { $inc: { reserved: 1 } }, { session });
+          if (bumped.modifiedCount !== 1) throw Error('pilot capacity changed');
+          await reservations.insertOne({ _id: data.buyerId, orderId: id, offerVersion: pilot.offerVersion }, { session });
+        }
         const row={_id:id,...data,fingerprint,status:'awaiting_verified_payment',revision:0,createdAt:new Date()};
         await orders.insertOne(row,{session});
         await outbox.insertOne({_id:id,orderId:id,status:'blocked',reason:'payment-verifier-and-delivery-policy-not-enabled',createdAt:row.createdAt},{session});
