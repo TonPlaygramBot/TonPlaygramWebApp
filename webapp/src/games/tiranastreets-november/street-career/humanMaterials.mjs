@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {illustrateTuriMaterial} from './illustrateTuriMaterial.mjs';
 import {prepareTuriSurfaceContinuity} from './turiSurfaceContinuity.mjs';
 
 // Match identifiable skin slots only. A soldier's body atlas contains clothing,
@@ -19,7 +20,7 @@ export function isHumanSkinMaterial(material) {
  * Geometry, authored tangents and source images remain untouched. Copies
  * belong to this preparation, not to any actor; release after removing actors
  * (or supply their containing scene) and before disposing the template. */
-export function prepareHumanMaterials(root, {maxAnisotropy = 4} = {}) {
+export function prepareHumanMaterials(root, {maxAnisotropy = 4, illustratedTuri = false} = {}) {
   const materials = new Map(), textures = new Map(), ownedTextures = new Set(), bindings = [];
   // Use the device capability supplied by the renderer, with a bounded mobile
   // budget. Keep a conservative default for consumers without a renderer.
@@ -66,6 +67,7 @@ export function prepareHumanMaterials(root, {maxAnisotropy = 4} = {}) {
         material.ior = 1.4;
       }
     }
+    if (illustratedTuri) illustrateTuriMaterial(material);
     material.userData.humanSurfacePrepared = true;
     materials.set(source, material);
     return material;

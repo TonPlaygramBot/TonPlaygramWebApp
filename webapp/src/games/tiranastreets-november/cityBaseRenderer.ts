@@ -787,7 +787,10 @@ export class CityRenderer {
             }
           });
           if(!isHuman)prepareCityAssetTextures(wrapper,this.renderer.capabilities.getMaxAnisotropy());
-          if(isHuman)this.humanMaterialReleases.push(prepareHumanMaterials(wrapper,{maxAnisotropy:this.renderer.capabilities.getMaxAnisotropy()}));
+          if(isHuman)this.humanMaterialReleases.push(prepareHumanMaterials(wrapper,{
+            maxAnisotropy:this.renderer.capabilities.getMaxAnisotropy(),
+            illustratedTuri:name==='local-player',
+          }));
           if(name==='local-player')prepareTuriWardrobe(wrapper,selectedTuriOutfit());
           this.models.set(name, wrapper);
           if (name === "character") this.animations = gltf.animations;
