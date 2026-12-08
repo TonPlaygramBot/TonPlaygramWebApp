@@ -14363,7 +14363,9 @@ const shotPowerRef = useRef(0);
   useEffect(() => {
     applyRendererQuality();
   }, [applyRendererQuality, frameQualityProfile]);
-  const [timer, setTimer] = useState(60);
+  // Local play must not lose turn time while the graphics are unavailable.
+  const shotClockReady = isOnlineMatch || (shotReady && !err && !tableLoadError);
+  const [timer, setTimer] = useState(shotClockReady ? 60 : null);
   const timerRef = useRef(null);
   const timerWarnedRef = useRef(false);
   const shotClockExpiryPendingRef = useRef(false);
@@ -15393,7 +15395,7 @@ const shotPowerRef = useRef(0);
 
   useEffect(() => {
     const isSoloTraining = isTraining && trainingModeState === 'solo';
-    if (hud.over || frameState.meta?.decidingBlackChoice || isSoloTraining || (careerMatch && hud.turn === 0)) {
+    if (!shotClockReady || hud.over || frameState.meta?.decidingBlackChoice || isSoloTraining || (careerMatch && hud.turn === 0)) {
       setTimer(null);
       return undefined;
     }
@@ -15407,8 +15409,10 @@ const shotPowerRef = useRef(0);
     timerWarnedRef.current = false;
     shotClockExpiryPendingRef.current = false;
     clearInterval(timerRef.current);
+    let clockActive = true;
     timerRef.current = setInterval(() => {
       setTimer((t) => {
+        if (!clockActive || t === null) return t;
         const next = t <= 1 ? 0 : t - 1;
         if (
           !timerWarnedRef.current &&
@@ -15424,7 +15428,9 @@ const shotPowerRef = useRef(0);
           if (playerTurn === 0) {
             if (!shotClockExpiryPendingRef.current) {
               shotClockExpiryPendingRef.current = true;
-              queueMicrotask(commitShotClockExpiry);
+              queueMicrotask(() => {
+                if (clockActive) commitShotClockExpiry();
+              });
             }
           } else if (aiOpponentEnabled) {
             aiShoot.current();
@@ -15434,8 +15440,11 @@ const shotPowerRef = useRef(0);
         return next;
       });
     }, 1000);
-    return () => clearInterval(timerRef.current);
-  }, [aiOpponentEnabled, careerMatch, commitShotClockExpiry, hud.turn, hud.over, frameState.meta?.decidingBlackChoice, playTurnKnock, isTraining, trainingModeState, turnCycle]);
+    return () => {
+      clockActive = false;
+      clearInterval(timerRef.current);
+    };
+  }, [aiOpponentEnabled, careerMatch, commitShotClockExpiry, hud.turn, hud.over, frameState.meta?.decidingBlackChoice, playTurnKnock, isTraining, trainingModeState, shotClockReady, turnCycle]);
 
   useEffect(() => {
     if (hud.over) {
@@ -29392,7 +29401,7 @@ const shotPowerRef = useRef(0);
           inHand={hud.inHand}
           next={hud.next}
           currentBreak={frameState.currentBreak || 0}
-          timer={timer}
+          timer={shotClockReady ? timer : null}
           mode={careerMatch ? careerMatch.competition === 'tournament' ? 'Tournament' : 'Career' : tournamentMode ? 'Tournament' : isOnlineMatch ? 'Online match' : isTraining ? 'Practice' : 'Snooker Royal'}
         />
       )}
