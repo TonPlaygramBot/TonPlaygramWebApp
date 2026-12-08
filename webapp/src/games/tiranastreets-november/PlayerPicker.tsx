@@ -32,7 +32,7 @@ export function PlayerPicker({onStart,onBack}:{onStart:()=>void;onBack:()=>void}
       return response.json();
     });
     // The old global manifest is immutable in returning players' caches.
-    loadManifest('/assets/tirana-streets/players/manifest-tirana27-f529e557.json')
+    loadManifest('/assets/tirana-streets/players/manifest-tirana27-c99d2b79.json')
       .catch(error=>{
         if(abort.signal.aborted)throw error;
         return loadManifest('/assets/tirana-streets/players/manifest.json');

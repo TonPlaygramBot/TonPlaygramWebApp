@@ -5,7 +5,7 @@ export const PLAYER_CATALOG=Object.freeze([
     changes:'Original leaner-build model, textures and Idle/Walk/Run clips preserved; gameplay uses the shared rig adapter.' }
 ].map(entry=>Object.freeze(entry)));
 export const ORIGINAL_TURI_URL='/assets/tirana-streets/players/turi.glb';
-const TURI=Object.freeze({id:'turi',url:'/assets/tirana-streets/players/turi-b-black-f529e557.glb'});
+const TURI=Object.freeze({id:'turi',url:'/assets/tirana-streets/players/turi-b-hija-c99d2b79.glb'});
 const ORIGINAL_TURI=Object.freeze({id:'turi',url:ORIGINAL_TURI_URL});
 const legacyIds=new Set(['tactical','polish','agent-47']);
 export function normalizePlayerSelection(id){
@@ -16,7 +16,7 @@ export function playerAssetFor(id,manifest){
  const entry=manifest?.players?.[TURI.id];
  if(entry?.rigValidated!==true||entry.url!==ORIGINAL_TURI.url)return null;
  const variant=entry.tirana27Appearance;
- return variant?.rigValidated===true&&variant.url===TURI.url&&variant.sha256==='f529e5571bcf3701ab2ba97cb6e68d208c49f7e5acdc45dd9d010405dd66cfdc'?TURI:ORIGINAL_TURI;
+ return variant?.rigValidated===true&&variant.url===TURI.url&&variant.sha256==='c99d2b79bfce81d707e347d39ed71fb143d347acedb1bd714ca0f4a6128870fa'?TURI:ORIGINAL_TURI;
 }
 /** The picker still validates a loaded preview before launch. No old asset can
  * overwrite the fixed runtime default, including on direct or resumed entry. */
