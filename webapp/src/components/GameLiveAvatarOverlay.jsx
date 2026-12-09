@@ -126,6 +126,8 @@ export default function GameLiveAvatarOverlay({ gameSlug, children, onlineOnly =
   const { search } = useLocation();
   const params = useMemo(() => new URLSearchParams(search), [search]);
   const isOnline = params.get('mode') === 'online';
+  if (gameSlug === 'fourinrowroyale' && (!isOnline || !params.get('accountId')?.trim() ||
+      !/^[A-Za-z0-9_-]{1,128}$/.test(params.get('tableId') || ''))) return children;
   const previewOnly = gameSlug === 'poolroyale' && !isOnline;
   // An incomplete online link must never share a default call.
   if (onlineOnly && !previewOnly && (!isOnline || !params.get('tableId')?.trim())) {
@@ -135,7 +137,7 @@ export default function GameLiveAvatarOverlay({ gameSlug, children, onlineOnly =
   // Leaving or changing matches releases media and requires a fresh opt-in.
   return (
     <LiveAvatarSession
-      key={previewOnly ? `pool-preview:${search}` : roomId}
+      key={previewOnly ? `pool-preview:${search}` : gameSlug === 'fourinrowroyale' ? `${roomId}:${params.get('accountId')}` : roomId}
       gameSlug={gameSlug}
       roomId={roomId}
       previewOnly={previewOnly}
@@ -149,7 +151,9 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
   const { search } = useLocation();
   const isCheckers = gameSlug === 'checkersbattleroyal';
   const isPool = gameSlug === 'poolroyale';
-  const compactCall = isCheckers || isPool;
+  const isFourInRow = gameSlug === 'fourinrowroyale';
+  const compactCall = isCheckers || isPool || isFourInRow;
+  const callZClass = isPool || isFourInRow ? 'z-[55]' : 'z-[18]';
   const usesOpponentAvatar = gameSlug === 'domino-royal' || compactCall;
   const [callMode, setCallMode] = useState(null);
   const liveMode = callMode !== null;
@@ -253,7 +257,8 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
       const contexts = getIframeContexts();
       for (const context of contexts) {
         // Target only the photo: keep the Checkers name and turn ring visible.
-        const selectors = isPool ? ['[data-pool-avatar="self"]'] : isCheckers ? ['[data-self-player="true"] img'] : AVATAR_ANCHOR_SELECTORS;
+        const selectors = isPool ? ['[data-pool-avatar="self"]'] : isFourInRow
+          ? ['[data-fourinrow-live-avatar="self"]'] : isCheckers ? ['[data-self-player="true"] img'] : AVATAR_ANCHOR_SELECTORS;
         for (const selector of selectors) {
           const nodes = context.doc.querySelectorAll(selector);
           for (const candidate of nodes) {
@@ -300,7 +305,7 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
         pixel(rect.top - (height - rect.height) / 2),
         0
       );
-      const activationSize = Math.max(pixel(avatarDiameter), 20);
+      const activationSize = Math.max(pixel(avatarDiameter), isFourInRow ? 44 : 20);
       const activationLeft = Math.max(
         pixel(rect.left + rect.width / 2 - activationSize / 2),
         0
@@ -314,7 +319,8 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
         const opponentNodes = [];
         const opponentBoundsList = [];
         for (const context of getIframeContexts()) {
-          const selector = isPool ? '[data-pool-avatar="opponent"]' : isCheckers
+          const selector = isPool ? '[data-pool-avatar="opponent"]' : isFourInRow
+            ? '[data-fourinrow-live-avatar="opponent"]' : isCheckers
             ? '[data-self-player="false"] img'
             : gameSlug === 'domino-royal'
             ? '[data-player-index]:not([data-self-player="true"]) .seat-badge-core'
@@ -428,7 +434,7 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
       window.removeEventListener('orientationchange', scheduleApply);
       window.removeEventListener('scroll', scheduleApply, true);
     };
-  }, [gameSlug, isCheckers, isPool, previewOnly, usesOpponentAvatar, search]);
+  }, [gameSlug, isCheckers, isFourInRow, isPool, previewOnly, usesOpponentAvatar, search]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
@@ -499,6 +505,7 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
     const handleStartEvent = (event) => {
       const eventSlug = event?.detail?.gameSlug;
       if (eventSlug && eventSlug !== gameSlug) return;
+      if (isFourInRow) return; // Only the scoped avatar button may start a call.
       // A second start request must not change capture mode during a call.
       setCallMode((current) => current || 'video');
     };
@@ -506,7 +513,7 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
     return () => {
       window.removeEventListener('tonplaygram:live-avatar:start', handleStartEvent);
     };
-  }, [gameSlug, previewOnly]);
+  }, [gameSlug, isFourInRow, previewOnly]);
 
   const poolAvatarCall = isPool ? {
     previewOnly,
@@ -571,7 +578,7 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
           aria-label="Turn on live avatar video"
           title="Start video call"
           onClick={() => setCallMode('video')}
-          className="fixed z-[18] rounded-full bg-transparent touch-manipulation"
+          className={`fixed ${isFourInRow ? callZClass : 'z-[18]'} rounded-full bg-transparent touch-manipulation`}
           style={{
             top: `${activationRect.top}px`,
             left: `${activationRect.left}px`,
@@ -591,7 +598,7 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
           type="button"
           aria-label={previewOnly ? 'End camera preview' : 'Turn off live avatar video'}
           onClick={() => setCallMode(null)}
-          className={`fixed ${isPool ? "z-[55]" : "z-[18]"} overflow-hidden touch-manipulation`}
+          className={`fixed ${callZClass} overflow-hidden touch-manipulation`}
           style={{
             top: `${overlayRect.top}px`,
             left: `${overlayRect.left}px`,
@@ -625,7 +632,7 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
       ) : null}
       {liveMode && !previewOnly && !audioOnly && usesOpponentAvatar && opponentRect ? (
         <div
-          className={`fixed ${isPool ? "z-[55]" : "z-[18]"} overflow-hidden pointer-events-none`}
+          className={`fixed ${callZClass} overflow-hidden pointer-events-none`}
           style={{
             top: `${opponentRect.top}px`,
             left: `${opponentRect.left}px`,
@@ -670,13 +677,13 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
         : null}
       {liveMode && (!isPool || !previewOnly || liveChat.error) ? (
         <div
-          className={`fixed right-3 ${isPool ? "z-[55]" : "z-[18]"} flex flex-col gap-2 pointer-events-auto ${usesOpponentAvatar ? 'w-auto' : 'w-28'}`}
+          className={`fixed right-3 ${callZClass} flex flex-col gap-2 pointer-events-auto ${usesOpponentAvatar ? 'w-auto' : 'w-28'}`}
           style={{
             top: 'max(4.75rem, env(safe-area-inset-top))',
             ...(isPool ? {
               top: 'auto', bottom: 'max(12px, env(safe-area-inset-bottom))',
               left: '50%', right: 'auto', transform: 'translateX(-50%)'
-            } : isCheckers ? {
+            } : isCheckers || isFourInRow ? {
               top: 'auto',
               right: 'auto',
               left: '12px',

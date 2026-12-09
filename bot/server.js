@@ -2350,6 +2350,22 @@ function normalizeLiveChatRoomId(roomId) {
   return `livechat:${raw}`;
 }
 
+const FOUR_LIVE_CALL_PREFIX = 'live-fourinrowroyale-';
+function canJoinFourInRowLiveCall(socket, rawRoomId, signedAccountId) {
+  const tableId = rawRoomId.slice(FOUR_LIVE_CALL_PREFIX.length);
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(tableId) || !signedAccountId ||
+      String(socket.data?.playerId || '') !== String(signedAccountId)) return false;
+  const table = tableMap.get(tableId);
+  return Boolean(table?.gameType === 'fourinrow' && table.players.length === 2 &&
+    table.players.some((player) => String(player.id) === String(signedAccountId)));
+}
+
+function fourInRowLiveCallMember(socket, rawRoomId) {
+  const session = socket?.data?.socialAuth;
+  return Boolean(session?.expiresAt > Date.now() &&
+    canJoinFourInRowLiveCall(socket, rawRoomId, session.auth?.accountId));
+}
+
 function ensureLiveChatRoom(roomId) {
   if (!liveChatRooms.has(roomId)) {
     liveChatRooms.set(roomId, new Map());
@@ -3668,8 +3684,18 @@ io.on('connection', (socket) => {
     const normalizedRoomId = normalizeLiveChatRoomId(roomId);
     if (!normalizedRoomId) return;
 
+    const rawRoomId = String(roomId).trim();
+    const fourInRowCall = rawRoomId.startsWith(FOUR_LIVE_CALL_PREFIX);
     let privateUser = null;
-    if (String(roomId).trim().startsWith('friend-call-')) {
+    if (fourInRowCall) {
+      try {
+        privateUser = await requireSocialSocket(socket);
+        if (!canJoinFourInRowLiveCall(socket, rawRoomId, privateUser.accountId)) throw new Error('Call unavailable');
+      } catch {
+        socket.emit('liveChat:room-full', { roomId: rawRoomId, message: 'Sign in as a player at this table to start its video call.' });
+        return;
+      }
+    } else if (rawRoomId.startsWith('friend-call-')) {
       try {
         privateUser = await requireSocialSocket(socket);
         if (!privateCalls.canJoin(roomId, privateUser.accountId)) throw new Error('Call unavailable');
@@ -3751,6 +3777,8 @@ io.on('connection', (socket) => {
     const room = liveChatRooms.get(normalizedRoomId);
     if (!room || !room.has(socket.id)) return;
 
+    const rawRoomId = String(roomId).trim();
+    if (rawRoomId.startsWith(FOUR_LIVE_CALL_PREFIX) && !fourInRowLiveCallMember(socket, rawRoomId)) return;
     const existing = room.get(socket.id) || {};
     const nextMediaState = {
       microphone: mediaState?.microphone !== false,
@@ -3773,7 +3801,12 @@ io.on('connection', (socket) => {
     if (!normalizedRoomId || !targetSocketId || !data) return;
     const room = liveChatRooms.get(normalizedRoomId);
     if (!room || !room.has(socket.id) || !room.has(targetSocketId)) return;
-    if (String(roomId).trim().startsWith('friend-call-')) {
+    const rawRoomId = String(roomId).trim();
+    if (rawRoomId.startsWith(FOUR_LIVE_CALL_PREFIX) &&
+        (!fourInRowLiveCallMember(socket, rawRoomId) ||
+         !fourInRowLiveCallMember(io.sockets.sockets.get(targetSocketId), rawRoomId) ||
+         JSON.stringify(data).length > 128000)) return;
+    if (rawRoomId.startsWith('friend-call-')) {
       const auth = socket.data.socialAuth;
       const target = io.sockets.sockets.get(targetSocketId)?.data?.socialAuth;
       if (!(auth?.expiresAt > Date.now()) || !(target?.expiresAt > Date.now()) ||
