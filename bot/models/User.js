@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { v4 as uuidv4 } from 'uuid';
+import { safeAvatarValue } from '../utils/telegramAvatarSafety.js';
 
 const transactionSchema = new mongoose.Schema(
   {
@@ -94,7 +95,7 @@ const userSchema = new mongoose.Schema({
 
   lastName: { type: String, default: '' },
 
-  photo: { type: String, default: '' },
+  photo: { type: String, default: '', get: safeAvatarValue, set: safeAvatarValue },
   photoCustom: { type: Boolean, default: false },
 
   bio: { type: String, default: '' },

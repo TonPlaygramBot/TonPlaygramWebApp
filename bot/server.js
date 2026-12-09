@@ -3,6 +3,7 @@ import { createInitialChessBoard, normalizeChessBoard, chessBoardToFen, validate
 import './loadEnv.js';
 import { validateEnv } from './env.js';
 import express from 'express';
+import { redactTelegramAvatarJson } from './utils/telegramAvatarSafety.js';
 import { webappEntry } from '../shared/socialApp.js';
 import { ALBANIAN_61_ID, arePoolVariantsCompatible, isAlbanian61Variant } from '../webapp/src/config/poolRoyaleVariants.js';
 import cors from 'cors';
@@ -222,6 +223,7 @@ const rateLimitWindowMs =
 // sensitive write routes apply their own validation and throttling.
 const rateLimitMax = Number(process.env.RATE_LIMIT_MAX) || 1000;
 const app = express();
+app.set('json replacer', redactTelegramAvatarJson);
 const corsOptions = {
   origin: resolveCorsOrigin
 };

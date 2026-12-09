@@ -1,21 +1,19 @@
 import User from '../models/User.js';
 import { incrementReferralBonus } from '../utils/userUtils.js';
-import { fetchTelegramInfo } from '../utils/telegram.js';
 
 const WEBAPP_URL = process.env.WEBAPP_BASE_URL || 'https://tonplaygram-bot.onrender.com';
 
 export default function registerStart(bot) {
   bot.start(async (ctx) => {
     const telegramId = ctx.from.id;
-    const info = await fetchTelegramInfo(telegramId);
+    // Telegraf already has the sender's name; no optional network step before entry.
+    const names = {};
+    if (ctx.from.first_name) names.firstName = ctx.from.first_name;
+    if (ctx.from.last_name) names.lastName = ctx.from.last_name;
     const user = await User.findOneAndUpdate(
       { telegramId },
       {
-        $set: {
-          firstName: info.firstName,
-          lastName: info.lastName,
-          photo: info.photoUrl
-        },
+        ...(Object.keys(names).length ? { $set: names } : {}),
         $setOnInsert: { referralCode: telegramId.toString() }
       },
       { upsert: true, new: true, setDefaultsOnInsert: true }

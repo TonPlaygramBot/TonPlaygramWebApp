@@ -1,4 +1,5 @@
 import User from '../models/User.js';
+import { safeAvatarValue } from './telegramAvatarSafety.js';
 
 export function ensureTransactionArray(user) {
   if (!user) return;
@@ -63,7 +64,7 @@ export function sanitizeUser(user) {
     nickname: user.nickname,
     firstName: user.firstName,
     lastName: user.lastName,
-    photo: user.photo,
+    photo: safeAvatarValue(user.photo),
     bio: user.bio,
     balance: user.balance,
     gifts: user.gifts,

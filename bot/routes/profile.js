@@ -104,77 +104,96 @@ router.post('/telegram-info', async (req, res) => {
 });
 
 router.post('/get', async (req, res) => {
-  const { telegramId, accountId } = req.body;
+  const { telegramId: requestedTelegramId, accountId } = req.body ?? {};
+  const validTelegramId = typeof requestedTelegramId === 'number' ||
+    (typeof requestedTelegramId === 'string' && /^[0-9]+$/.test(requestedTelegramId));
+  const telegramId = validTelegramId ? Number(requestedTelegramId) : undefined;
+  if (requestedTelegramId != null && (!Number.isSafeInteger(telegramId) || telegramId <= 0)) {
+    return res.status(400).json({ error: 'invalid telegramId' });
+  }
+  if (accountId != null && (typeof accountId !== 'string' || !accountId ||
+      accountId.trim() !== accountId || accountId.length > 128 || /[\x00-\x1f\x7f]/.test(accountId))) {
+    return res.status(400).json({ error: 'invalid accountId' });
+  }
   if (!telegramId && !accountId) {
     return res.status(400).json({ error: 'telegramId or accountId required' });
   }
 
-  let user = null;
-  if (accountId) user = await User.findOne({ accountId });
-  if (!user && telegramId) user = await User.findOne({ telegramId });
+  try {
+    let user = null;
+    if (accountId) user = await User.findOne({ accountId });
+    if (!user && telegramId) user = await User.findOne({ telegramId });
 
-  let filledFromTelegram = false;
-  if (!user || !user.firstName || !user.lastName || !user.photo) {
-    let info = null;
-    const tgId = telegramId || user?.telegramId;
-    if (tgId) info = await fetchTelegramInfo(tgId);
+    let filledFromTelegram = false;
+    if (!user || !user.firstName || !user.lastName) {
+      let info = null;
+      const tgId = telegramId || user?.telegramId;
+      if (tgId) info = await fetchTelegramInfo(tgId);
 
-    const update = {
-      $setOnInsert: { referralCode: String(tgId || accountId) }
-    };
-    if (info) {
-      update.$set = {
-        firstName: info.firstName,
-        lastName: info.lastName,
-        photo: user?.photoCustom ? user.photo : info.photoUrl
+      const update = {
+        $setOnInsert: { referralCode: String(tgId || accountId) }
       };
-      filledFromTelegram = true;
+      if (info) {
+        update.$set = {};
+        if (!user?.firstName && info.firstName) update.$set.firstName = info.firstName;
+        if (!user?.lastName && info.lastName) update.$set.lastName = info.lastName;
+        filledFromTelegram = Object.keys(update.$set).length > 0;
+        if (!filledFromTelegram) delete update.$set;
+      }
+
+      user = await User.findOneAndUpdate(
+        accountId ? { accountId } : { telegramId: tgId },
+        update,
+        { upsert: true, new: true, setDefaultsOnInsert: true }
+      );
     }
 
-    user = await User.findOneAndUpdate(
-      accountId ? { accountId } : { telegramId: tgId },
-      update,
-      { upsert: true, new: true, setDefaultsOnInsert: true }
-    );
-  }
-
-  if (!user.accountId) {
-    user.accountId = uuidv4();
-  }
-  if (!user.tpcAccountNumber) {
-    user.tpcAccountNumber = String(user.accountId);
-  }
-  await user.save();
-
-
-  ensureTransactionArray(user);
-  if (!Array.isArray(user.gifts)) user.gifts = [];
-  const balance = resolveAccountBalance(user);
-  if (user.balance !== balance) {
-    user.balance = balance;
+    if (!user.accountId) {
+      user.accountId = uuidv4();
+    }
+    if (!user.tpcAccountNumber) {
+      user.tpcAccountNumber = String(user.accountId);
+    }
     await user.save();
+
+
+    ensureTransactionArray(user);
+    if (!Array.isArray(user.gifts)) user.gifts = [];
+    const balance = resolveAccountBalance(user);
+    if (user.balance !== balance) {
+      user.balance = balance;
+      await user.save();
+    }
+
+    const isOwner =
+      req.auth?.telegramId &&
+      user?.telegramId &&
+      req.auth.telegramId === user.telegramId;
+
+    if (isOwner) {
+      return res.json({ ...sanitizeUser(user), filledFromTelegram });
+    }
+
+    return res.json({
+      accountId: user.accountId,
+      tpcAccountNumber: user.tpcAccountNumber || user.accountId,
+      nickname: user.nickname,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      photo: user.photo,
+      bio: user.bio,
+      social: user.social,
+      filledFromTelegram
+    });
+  } catch (error) {
+    const duplicate = error?.code === 11000;
+    // Do not log the exception or request payload: Mongo errors can expose
+    // referral keys, and the client only needs a stable failure code.
+    console.error(duplicate ? '[profile/get] account conflict' : '[profile/get] read failed');
+    return res.status(duplicate ? 409 : 503).json({
+      error: duplicate ? 'profile_conflict' : 'profile_unavailable'
+    });
   }
-
-  const isOwner =
-    req.auth?.telegramId &&
-    user?.telegramId &&
-    req.auth.telegramId === user.telegramId;
-
-  if (isOwner) {
-    return res.json({ ...sanitizeUser(user), filledFromTelegram });
-  }
-
-  return res.json({
-    accountId: user.accountId,
-    tpcAccountNumber: user.tpcAccountNumber || user.accountId,
-    nickname: user.nickname,
-    firstName: user.firstName,
-    lastName: user.lastName,
-    photo: user.photo,
-    bio: user.bio,
-    social: user.social,
-    filledFromTelegram
-  });
 });
 
 router.post('/by-account', async (req, res) => {
