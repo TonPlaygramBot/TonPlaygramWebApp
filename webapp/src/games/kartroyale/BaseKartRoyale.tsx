@@ -385,13 +385,20 @@ export default function KartRoyale({
         e.ctrlKey || e.metaKey || e.altKey
       )
         return;
-      if(formatRef.current==='combat'&&['f','q','r','e'].includes(key)){
+      const combatKey = formatRef.current==='combat' && ['f','q','r','e'].includes(key);
+      // Held inputs already persist until keyup. After pause clears input, a
+      // repeated key must not silently start steering, boosting or firing again.
+      if(e.repeat && (key==='Escape' || combatKey || Object.hasOwn(mapping,key))){
         e.preventDefault();
-        if(key==='e'){if(!e.repeat)engine.current?.queueCombatPulse();}
-        else if(key==='r'){combatHeld.current.hold(`key:${key}`,'reload',true);if(!e.repeat)engine.current?.queueCombatReload();}
+        return;
+      }
+      if(combatKey){
+        e.preventDefault();
+        if(key==='e')engine.current?.queueCombatPulse();
+        else if(key==='r'){combatHeld.current.hold(`key:${key}`,'reload',true);engine.current?.queueCombatReload();}
         else heldInput.current.hold(`key:${key}`,key==='f'?'fire':'shield',true);
         apply();
-      }else if (mapping[key]) {
+      }else if (Object.hasOwn(mapping,key)) {
         e.preventDefault(); heldInput.current.hold(`key:${key}`, ...mapping[key]); apply();
       }
       if (e.key === 'Escape') setModal('pause');
@@ -440,7 +447,7 @@ export default function KartRoyale({
       );
     items()[0]?.focus();
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setModal(null);
+      if (e.key === 'Escape' && !e.repeat) setModal(null);
       if (e.key === 'Tab') {
         const all = items(),
           first = all[0],

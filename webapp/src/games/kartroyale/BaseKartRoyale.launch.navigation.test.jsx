@@ -8,7 +8,7 @@ vi.mock('./simulation.mjs',async importOriginal=>{
 });
 vi.mock('./renderer',()=>({KartRenderer:class{
  constructor(_host,onFrame,onFinish){harness.game=this;this.input={};this.combatInput={reload:false};this.onFrame=onFrame;this.onFinish=onFinish;}
- load=vi.fn(async()=>{});setColor=vi.fn();setKart=vi.fn();setQuality=vi.fn();setCameraMode=vi.fn();
+ load=vi.fn(async()=>{});setColor=vi.fn();setKart=vi.fn();setQuality=vi.fn();setRoadWeather=vi.fn();setCameraMode=vi.fn();
  networkInput=vi.fn(()=>this.input);networkState=vi.fn();showGarage=vi.fn();startLocal=vi.fn();startCaptainDuel=vi.fn();startFirstBattleCareer=vi.fn();startDriftBattleCareer=vi.fn();startCombatRace=vi.fn();queueCombatReload=vi.fn();queueCombatPulse=vi.fn();pause=vi.fn();clearInput=vi.fn(()=>{this.input={};this.combatInput={reload:false};});destroy=vi.fn();
 }}));
 vi.mock('./audio',()=>({KartAudio:class{unlock(){}update(){}silence(){}beep(){}destroy(){}setMuted(){}}}));
@@ -229,4 +229,31 @@ it('locks Kthesa te ura until Vija e parë, persists drift XP once, and replays 
   expect(localStorage.getItem(key)).toBe(battle);
   expect(sessionStorage.length).toBe(0);
  }finally{await act(async()=>root.unmount());host.remove();localStorage.clear();}
+});
+
+
+it('keeps the pause menu open for Escape auto-repeat and requires a fresh driving key after resuming',async()=>{
+ localStorage.clear();const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ const press=async(type,key,repeat=false)=>act(async()=>window.dispatchEvent(new KeyboardEvent(type,{key,repeat,cancelable:true})));
+ try{
+  await act(async()=>root.render(<BaseKartRoyale/>));
+  await act(async()=>host.querySelector('button.kr-start').click());
+  await press('keydown','ArrowRight');
+  expect(harness.game.input.steer).toBe(1);
+  await press('keydown','Escape');
+  expect(host.querySelector('.kr-modal')).not.toBeNull();
+  expect(harness.game.pause).toHaveBeenLastCalledWith(true);
+  expect(harness.game.input.steer??0).toBe(0);
+  await press('keydown','Escape',true);
+  expect(host.querySelector('.kr-modal')).not.toBeNull();
+  await press('keyup','Escape');
+  await press('keydown','Escape');
+  expect(host.querySelector('.kr-modal')).toBeNull();
+  expect(harness.game.pause).toHaveBeenLastCalledWith(false);
+  await press('keydown','ArrowRight',true);
+  expect(harness.game.input.steer??0).toBe(0);
+  await press('keyup','ArrowRight');
+  await press('keydown','ArrowRight');
+  expect(harness.game.input.steer).toBe(1);
+ }finally{await act(async()=>root.unmount());host.remove();}
 });
