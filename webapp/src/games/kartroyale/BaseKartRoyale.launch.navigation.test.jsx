@@ -8,7 +8,7 @@ vi.mock('./simulation.mjs',async importOriginal=>{
 });
 vi.mock('./renderer',()=>({KartRenderer:class{
  constructor(_host,onFrame,onFinish){harness.game=this;this.input={};this.combatInput={reload:false};this.onFrame=onFrame;this.onFinish=onFinish;}
- load=vi.fn(async()=>{});setColor=vi.fn();setKart=vi.fn();setQuality=vi.fn();setCameraMode=vi.fn();
+ load=vi.fn(async()=>{});setColor=vi.fn();setKart=vi.fn();setQuality=vi.fn();setRoadWeather=vi.fn();setCameraMode=vi.fn();
  networkInput=vi.fn(()=>this.input);networkState=vi.fn();showGarage=vi.fn();startLocal=vi.fn();startCaptainDuel=vi.fn();startFirstBattleCareer=vi.fn();startDriftBattleCareer=vi.fn();startCombatRace=vi.fn();queueCombatReload=vi.fn();queueCombatPulse=vi.fn();pause=vi.fn();clearInput=vi.fn(()=>{this.input={};this.combatInput={reload:false};});destroy=vi.fn();
 }}));
 vi.mock('./audio',()=>({KartAudio:class{unlock(){}update(){}silence(){}beep(){}destroy(){}setMuted(){}}}));
@@ -229,4 +229,25 @@ it('locks Kthesa te ura until Vija e parë, persists drift XP once, and replays 
   expect(localStorage.getItem(key)).toBe(battle);
   expect(sessionStorage.length).toBe(0);
  }finally{await act(async()=>root.unmount());host.remove();localStorage.clear();}
+});
+
+it('keeps the kart swipe owned by the first touch until it ends',async()=>{
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ localStorage.clear();
+ try {
+  await act(async()=>root.render(<BaseKartRoyale/>));
+  const garage=host.querySelector('.kr-lobby');
+  const capture=vi.fn();garage.setPointerCapture=capture;
+  const fire=(type,pointerId,clientX)=>garage.dispatchEvent(Object.assign(
+   new MouseEvent(type,{bubbles:true,clientX,clientY:100}),{pointerId,pointerType:'touch'}));
+  const first=host.querySelector('.kr-label').textContent;
+  await act(async()=>{fire('pointerdown',11,180);fire('pointerdown',12,100);fire('pointerup',12,20);});
+  expect(capture.mock.calls).toEqual([[11]]);
+  expect(host.querySelector('.kr-label').textContent).toBe(first);
+  await act(async()=>{fire('pointercancel',12,20);fire('lostpointercapture',12,20);fire('pointerup',11,75);});
+  const next=host.querySelector('.kr-label').textContent;
+  expect(next).not.toBe(first);
+  await act(async()=>{fire('pointerdown',13,170);fire('pointercancel',13,100);fire('pointerup',13,60);});
+  expect(host.querySelector('.kr-label').textContent).toBe(next);
+ }finally{await act(async()=>root.unmount());host.remove();}
 });
