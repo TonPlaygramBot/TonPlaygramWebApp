@@ -7,6 +7,7 @@ import { prepareForceUniform } from '../forceUniformMaterials';
 import { FORCE_ASSET_BY_ID } from '../shared/albanianForces.mjs';
 import { prepareHumanMaterials } from '../street-career/humanMaterials.mjs';
 import { prepareVehicleMaterials } from '../vehicleMaterials';
+import { createShield, shieldPose } from './shield';
 import { clearWeaponInstance as releaseRig, disposeWeaponResources as releaseModels } from '../weaponModelResources';
 
 // Each authored clip exports all 489 channels, including the unchanged bind
@@ -34,6 +35,28 @@ function frame(model: THREE.Group, yaw: number) {
   bounds.getCenter(root.position).negate();
   root.position.y = -bounds.min.y;
   return root;
+}
+
+// The FNSH skin includes forearm and shoulder patches inside the long sleeves.
+// In the bent-arm pose they poke through the fabric. Drop only fully covered
+// triangles on this scene's selected index buffer, leaving hands and neck intact.
+function fitSleeves(model: THREE.Group, lod?: ForceLOD) {
+  const skin = model.getObjectByName('Anatomical_head_and_hands');
+  if (!(skin instanceof THREE.SkinnedMesh)) return;
+  const geometry = lod?.get(skin.geometry) ?? skin.geometry;
+  const position = geometry.getAttribute('position');
+  if (!geometry.index) return;
+  const hidden = new Uint8Array(position.count);
+  for (let i = 0; i < hidden.length; i++) {
+    const x = Math.abs(position.getX(i)), y = position.getY(i), z = position.getZ(i);
+    if ((x > .3 && z < .2) || (x > .11 && y > 1.5 && y < 1.61)) hidden[i] = 1;
+  }
+  const indices = geometry.index.array, visible = [];
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = indices[i], b = indices[i + 1], c = indices[i + 2];
+    if (!(hidden[a] && hidden[b] && hidden[c])) visible.push(a,b,c);
+  }
+  geometry.setIndex(visible);
 }
 
 /** The same uniform, vehicle, rig and compact mesh used by Street Career.
@@ -73,6 +96,7 @@ export async function loadPolice(signal = new AbortController().signal) {
     // A stale or unavailable optional index buffer leaves the original intact.
     lod = await loadForceLOD(person, uniform.id, personBytes, signal).catch(() => undefined);
     signal.throwIfAborted();
+    fitSleeves(person.scene, lod);
     const officerFrame = frame(person.scene, Math.PI);
     releaseMaterials = prepareHumanMaterials(officerFrame);
     const idle = motion(officerFrame, person.animations, 'Idle');
@@ -82,6 +106,8 @@ export async function loadPolice(signal = new AbortController().signal) {
     signal.throwIfAborted();
     prepareVehicleMaterials(vehicle.scene);
     const carFrame = frame(vehicle.scene, Math.PI / 2);
+    const shieldTemplate = createShield();
+    sources.push(shieldTemplate);
 
     function instance(frame: THREE.Group) {
       const group = new THREE.Group();
@@ -98,13 +124,19 @@ export async function loadPolice(signal = new AbortController().signal) {
         const stand = mixer.clipAction(idle).play();
         const step = mixer.clipAction(walk).setEffectiveWeight(0).play();
         mixer.setTime(seed * .37);
+        const shield = shieldTemplate.clone();
+        const pose = shieldPose(group.children[0], shield, seed);
+        group.add(shield);
+        pose.update(0,0,0);
         return {
           group,
-          animate(dt: number, stride: number) {
+          animate(dt: number, stride: number, alert = 0) {
             const weight = THREE.MathUtils.clamp(stride * 3, 0, 1);
             stand.setEffectiveWeight(1 - weight);
             step.setEffectiveWeight(weight).setEffectiveTimeScale(.5 + 1.2 * stride);
+            pose.reset();
             mixer.update(dt);
+            pose.update(dt,stride,alert);
           }
         };
       },
