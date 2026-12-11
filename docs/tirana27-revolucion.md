@@ -1,6 +1,6 @@
 # Tirana 27 · Revolucion
 
-Open **Games → Tirana 27 → Play Revolucion**, or navigate to `/games/tiranastreets?mode=revolucion`. The five-mission campaign is local single-player and always stars Turi. It uses Tirana 27’s Turi model, selected outfit and idle, walk and run animations. The officers and patrol cars use the existing FNSH and patrol hatchback assets. The marchers and reporter share a Quaternius character rig, with animated flags, placards and a press camera.
+Open **Games → Tirana 27 → Play Revolucion**, or navigate to `/games/tiranastreets?mode=revolucion`. Turi stars in five story chapters and one optional bonus mission. All six run locally in single-player mode. It uses Tirana 27’s Turi model, selected outfit and idle, walk and run animations. The officers and patrol cars use the existing FNSH and patrol hatchback assets. The marchers and reporter share a Quaternius character rig, with animated flags, placards and a press camera.
 
 The mode loads the same city renderer, landmarks, roads and world data as Street Career. Each chapter starts at a different point on that map. The playable area follows a short section of the route, with transitions between locations. The city and character rigs stay loaded when you retry or change chapters. Traffic and Career missions stay inactive.
 
@@ -22,9 +22,23 @@ The existing arcade zones show ground ripples, water droplets or drifting mist a
 
 Move with the left stick, WASD or the arrow keys. Hold Sprint or Shift for a burst of speed. The compass points to the current objective. Hold the indicated action button, E or Space in the marked circle. Pause with the pause button, P or Escape. Leaving the tab pauses the mission.
 
+### Bonus · Zëri i rrugës
+
+Select **Bonus** next to mission 05 at any point. Turi has 85 seconds to make five pavement murals on a fictional festival avenue set on the shared boulevard map. The two gate sets represent Parliament and the prime minister’s office. Each has an animated motorcade in a separate lane. The gates, cars and anonymous deputies are fictional, and the event layout does not depict real journeys.
+
+| Stop | What to do inside the marker |
+| --- | --- |
+| Kuvendi | Start the first mural with egg (1) or tomato (2). |
+| Kafeneja | Hold **Listen** or **E** for the residents’ message about fair wages. Add egg. |
+| Restoranti | Listen to the call for affordable meals. Add tomato. |
+| Parku | Listen to the request to preserve the park. Add flour (8). |
+| Kryeministria | Choose egg or tomato. Finish with the white flour stencil. |
+
+The highlighted buttons show the next ingredient. A print counts when it touches its own panel. You can move while the animation finishes. Pause to see the five stops or return to **Story missions**. A bonus run has its own timer and does not change story unlocks or collected prints. Gear, crowd bonuses and arcade zones belong to the five story chapters.
+
 ### Mission gear
 
-Walk over a floating piece of gear to equip it. Each route has five pickups. The red full-face motorbike helmet is near the start, across from the inflatable bat. Pause to check the active bonuses and remaining armor.
+Walk over a floating piece of gear to equip it. Each story chapter has five pickups. The red full-face motorbike helmet is near the start, across from the inflatable bat. Pause to check the active bonuses and remaining armor.
 
 | Pickup | Bonus |
 | --- | --- |
@@ -38,17 +52,17 @@ The HUD marks bonuses supplied by the motorbike helmet with shields. Individual 
 
 ### Crowd cheer
 
-Pick up the red inflatable baseball bat marked **27** near the start of any mission. Press **B** or tap **Cheer** to lead a four-beat chant. Turi and the marchers raise the props together. The fourth beat adds four seconds to the mission clock. Each objective gives you one cheer, and the button becomes available again when you advance. You can keep moving during the chant. Street art and the cheer take turns, and the bat has no combat action.
+Pick up the red inflatable baseball bat marked **27** near the start of any story mission. Press **B** or tap **Cheer** to lead a four-beat chant. Turi and the marchers raise the props together. The fourth beat adds four seconds to the mission clock. Each objective gives you one cheer, and the button becomes available again when you advance. You can keep moving during the chant. Street art and the cheer take turns, and the bat has no combat action.
 
 ### Neon combo
 
 Tap **Laser** or press **6** for a fan of stage lights and three musical stars above Turi. When **Slingshot** lights up, tap it or press **7** before the bar runs out. An elastic ribbon pops the stars in sequence. The third note grants five seconds of free sprint and restores up to ten resolve, once per objective. Replaying the combo still plays the show.
 
-Both buttons work from the start of every mission. Slingshot also plays on its own without a bonus. The Slingshot street print remains a separate sprint collectible. The light show, street art and cheer take turns, and Turi can keep walking. The show has no effect on people, vehicles, drones or street hazards. Reduced motion keeps the stars and lights in place and fades the confetti.
+Both buttons work from the start of every story mission. Slingshot also plays on its own without a bonus. The Slingshot street print remains a separate sprint collectible. The light show, street art and cheer take turns, and Turi can keep walking. The show has no effect on people, vehicles, drones or street hazards. Reduced motion keeps the stars and lights in place and fades the confetti.
 
 ### Street art
 
-Tap a street art icon or press the corresponding number. Each effect is available from the first mission and can be used again once the animation finishes. The gold bar shows the remaining time. These effects play alongside movement and objectives without changing the mission score or dealing damage.
+Tap a street art icon or press the corresponding number. Each effect is available from the first mission and can be used again once the animation finishes. The gold bar shows the remaining time. In story missions, these effects are cosmetic. In the bonus, the three ingredients fill the marked pavement panels.
 
 | Key | Animation |
 | --- | --- |
@@ -57,6 +71,7 @@ Tap a street art icon or press the corresponding number. Each effect is availabl
 | 3 | A paper print reveals a 3D stone sculpture on the pavement. |
 | 4 | A paper print reveals a green glass soda bottle sculpture with a printed flame emblem. |
 | 5 | Turi raises a two-sided Tirana 27 sign overhead. Each of five red fireworks lights another gold star. Reduced motion keeps the camera steady and fades the bursts in place. |
+| 8 | A paper bag marked MIELL leaves a cloud of flour and a white T27 pavement stencil. |
 
 The two sculptures also appear on low plinths as collectibles. Their positions and bonuses are unchanged. The camera briefly moves closer while Turi stands still. Walking, nearby warnings or the reduced motion setting keep the normal gameplay view. Only the paper travels through the air. The sculptures remain on the pavement.
 

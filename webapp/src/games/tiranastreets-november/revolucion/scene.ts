@@ -18,6 +18,8 @@ import { createStreetArt } from './streetArt';
 import { createFireworks } from './fireworks';
 import { createNeonShow } from './neonShow';
 import { neonActive } from './neon.mjs';
+import { createCivicScene } from './civicScene';
+import { civicRadius } from './civicMission.mjs';
 
 type March = ReturnType<typeof begin>;
 const gold = 0xffd351;
@@ -242,6 +244,7 @@ function buildMarch(
   const view = { target: new THREE.Vector3(), elapsed: 0 };
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let time = 0, stage = -1, briefing = true, exhibitView = 0;
+  let avenue: ReturnType<typeof createCivicScene> | undefined;
   type Truck = 'white' | 'black';
   let gallery: Truck | undefined, galleryTime = 0;
   function draw(march: March, dt: number, intro: boolean, previewRows = 0, previewTruck?: Truck) {
@@ -298,6 +301,15 @@ function buildMarch(
     time += dt;
     const tall = camera.aspect < .9;
     const p = march.player, friend = march.companion;
+    const civic = previewRows ? null : march.civic;
+    if (civic && !avenue) {
+      avenue = createCivicScene(crowd);
+      scene.add(avenue.group);
+    }
+    if (avenue) {
+      avenue.group.visible = !!civic;
+      if (civic) avenue.update(civic, march.elapsed, reduceMotion.matches);
+    }
     const speed = Math.hypot(p.vx, p.vz);
     const stride = Math.min(1, speed / 4);
     turi.group.position.set(p.x, 0, p.z);
@@ -315,7 +327,7 @@ function buildMarch(
     turi.wear(march.equipped);
     turi.animate(dt, Math.min(1, speed / 7.6), cheer && showAge < 0, intro, tossAge, cheerAge, showAge, reduceMotion.matches);
     if (tossAge >= 0) scene.worldToLocal(turi.handPosition(palm));
-    art.update(action, palm);
+    art.update(action, palm, reduceMotion.matches, civic?.printAt);
     fireworks.update(showAge, reduceMotion.matches);
     // Without the camera move, frame a smaller display just below the HUD.
     const calm = reduceMotion.matches;
@@ -330,10 +342,10 @@ function buildMarch(
       partner.group.rotation.y = Math.atan2(friend.x - p.x, friend.z - p.z);
       partner.animate(time, friend.moving ? 1 : 0, 0);
     }
-    cars.visible = !!previewRows || p.z < -16;
-    fleet.white.visible = fleet.black.visible = !previewRows;
-    truckShadows.white.visible = truckShadows.black.visible = !previewRows;
-    fleet.update(time, reduceMotion.matches);
+    cars.visible = !civic && (!!previewRows || p.z < -16);
+    fleet.white.visible = fleet.black.visible = !previewRows && !civic;
+    truckShadows.white.visible = truckShadows.black.visible = !previewRows && !civic;
+    if (!civic) fleet.update(time, reduceMotion.matches);
     marchers.forEach(({ group, animate }, i) => {
       const side = i % 2 ? 1 : -1;
       const row = Math.floor(i / 2);
@@ -342,7 +354,7 @@ function buildMarch(
       const z = intro ? -1.4 - row * 1.6 : 1.5 + row * .87;
       const blend = intro || briefing ? 1 : 1 - Math.exp(-dt * 4);
       const lane = p.x + (intro ? -x : x);
-      group.visible &&= Math.abs(lane) < 9.6;
+      group.visible &&= civic ? lane > -4.6 && lane < 3.3 && i < 6 : Math.abs(lane) < 9.6;
       group.position.x += (lane - group.position.x) * blend;
       group.position.z += (p.z + z - group.position.z) * blend;
       keepInLane(group.position, stage);
@@ -352,7 +364,7 @@ function buildMarch(
       const stop = march.chapter.stops[i];
       const rescue = stop?.kind === 'rescue';
       const middle = stop?.kind === 'broadcast' ? 3 : 1;
-      group.visible = !!stop && i >= march.index && (j === middle || (!rescue && (j === 0 || j === 2)));
+      group.visible = !civic && !!stop && i >= march.index && (j === middle || (!rescue && (j === 0 || j === 2)));
       if (!group.visible) return;
       const offset = j === middle ? 0 : j - 1;
       group.position.set(stop.x + offset * 1.7, 0, rescue ? stop.z : stop.z - (offset ? 2.3 : 3.3));
@@ -371,7 +383,8 @@ function buildMarch(
     }
     shadows.count = count;
     shadows.instanceMatrix.needsUpdate = true;
-    drone.visible = breeze.visible = !previewRows;
+    breeze.visible = !previewRows;
+    drone.visible = !previewRows && !civic;
     const overhead = march.hazards.find(h => h.type === 'drone');
     const follow = 1 - Math.exp(-dt * (overhead ? 3 : 1.6));
     drone.position.x += ((overhead?.x ?? 6 * Math.sin(time * .47)) - drone.position.x) * follow;
@@ -387,6 +400,8 @@ function buildMarch(
     beacon.material.color.setHex(tint);
     guide.material.color.setHex(tint);
     destination.visible = !intro && !previewRows;
+    ring.scale.setScalar(civic ? civicRadius : radius);
+    zone.scale.copy(ring.scale);
     destination.position.set(target.x, 0, target.z);
     beacon.visible = !near;
     beacon.position.y = 3.3 + Math.sin(time * 4) * .26;
@@ -401,7 +416,8 @@ function buildMarch(
     // Keep a nearby floating collectible from obscuring the prop in midair.
     const inFlight = THREE.MathUtils.smoothstep(tossAge, .24, .5) *
       (1 - THREE.MathUtils.smoothstep(tossAge, .93, 1.2));
-    displayGear(march, time, reduceMotion.matches, intro || !!previewRows, tall);
+    displayGear(march, time, reduceMotion.matches, intro || !!previewRows || !!civic, tall);
+    if (civic) for (const print of posters) print.visible = false;
     march.pickups.forEach((item, i) => {
       const print = posters[item.type];
       print.visible = !intro && !previewRows && !item.taken;
@@ -465,6 +481,18 @@ function buildMarch(
       const offset = tall ? 0 : -1.38;
       camera.position.set(offset + Math.sin(time * .24) * .45, tall ? 1.85 : 1.45, tall ? 4.8 : 3.65);
       focus.set(offset, tall ? -1.2 : .96, -4);
+    } else if (civic) {
+      // Frame the meetings and the two festival gates on opposite sides of
+      // the avenue. Blend by position so a new objective never cuts the shot.
+      const meetings = THREE.MathUtils.smoothstep(-p.z, 8, 16) *
+        (1 - THREE.MathUtils.smoothstep(-p.z, 49, 58));
+      const offset = THREE.MathUtils.lerp(2.85, -3.12, meetings);
+      const tile = civic.printAt;
+      const printView = tile ? close * (1 - THREE.MathUtils.smoothstep(distance(p, tile), 6.1, 8.1)) : 0;
+      // Look past Turi's shoulder to keep the ink and flour visible on phones.
+      camera.position.set(p.x + printView * 1.8, 4.45 - printView * .46, p.z + (tall ? 9.3 : 7.6) - printView * 3.5);
+      focus.set(p.x + offset * (tall ? 1 : .62) * (1 - printView), 1.48 - printView * .86, p.z - 5 + printView * 2.2);
+      if (tile) focus.x = THREE.MathUtils.lerp(focus.x, tile.x, printView * .8);
     } else {
       const zoom = tall ? 1.17 : 1;
       camera.position.set(p.x * .89 + close * (tall ? .95 : 1.75), (5.5 - sky * 1.7) * zoom - close * 2.55,

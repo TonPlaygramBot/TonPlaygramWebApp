@@ -1,10 +1,10 @@
-// The props are cosmetic. Only campaign time advances their choreography.
-/** @typedef {'egg' | 'tomato' | 'stone' | 'flame' | 'fireworks'} ArtKind */
+// Only campaign time advances the street art choreography.
+/** @typedef {'egg' | 'tomato' | 'stone' | 'flame' | 'fireworks' | 'flour'} ArtKind */
 /** @typedef {{ kind: ArtKind, age: number }} ArtAction */
 /** @typedef {Exclude<ArtKind, 'fireworks'> | 'firework' | 'toss'} ArtCue */
 
 /** @type {readonly ArtKind[]} */
-export const artKinds = ['egg', 'tomato', 'stone', 'flame', 'fireworks'];
+export const artKinds = ['egg', 'tomato', 'stone', 'flame', 'fireworks', 'flour'];
 export const printImage = {
   stone: '/assets/tirana-streets/revolucion/stone-art.png',
   flame: '/assets/tirana-streets/revolucion/glass-art.png'
@@ -30,6 +30,7 @@ export function sculptureScale(age) {
 /** @param {ArtKind} kind */
 export function artDuration(kind) {
   if (isPrint(kind)) return exhibitDuration;
+  if (kind === 'flour') return 2.65;
   return kind === 'fireworks' ? 4.1 : 1.95;
 }
 

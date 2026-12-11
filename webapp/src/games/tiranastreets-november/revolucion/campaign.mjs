@@ -1,4 +1,5 @@
 import { stepArt } from './artActions.mjs';
+import { civicChapter, civicRadius, civicRoute, startCivic, stepCivic } from './civicMission.mjs';
 import { cheerItem, startCheerPickup, stepCheer } from './cheer.mjs';
 import { armorCapacity, blurFactor, gearFor, hasBonus, mistFactor, staggerFactor } from './gear.mjs';
 import { keepInLane } from './streetLayout.mjs';
@@ -110,23 +111,25 @@ export function saveProgress(storage, progress) {
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const radius = 3.1;
-export function begin(stage) {
-  const chapter = chapters[stage];
+export function begin(stage, bonus = false) {
+  if (bonus) stage = civicRoute;
+  const chapter = bonus ? civicChapter : chapters[stage];
   /** @type {Array<{type: keyof typeof effects, x: number, z: number, age: number, hit: boolean}>} */
   const hazards = [];
   /** @type {Array<'objective' | 'rally' | 'pickup' | 'warning' | 'hit' | 'win' | 'lose' | 'cheer' | 'encore' | import('./artActions.mjs').ArtCue | import('./neon.mjs').NeonCue>} */
   const events = [];
   return {
     stage, chapter, index: 0, outcome: '', elapsed: 0, seconds: chapter.seconds,
-    player: { x: 0, z: 0, vx: 0, vz: 0 }, companion: stage === 1 ? { x: 1.5, z: 1, lost: false, moving: false } : null,
+    civic: bonus ? startCivic() : null,
+    player: { x: 0, z: 0, vx: 0, vz: 0 }, companion: !bonus && stage === 1 ? { x: 1.5, z: 1, lost: false, moving: false } : null,
     resolve: 100, stamina: 100, boost: 0, stagger: 0, blur: 0, sprinting: false,
-    gearPickups: gearFor(stage), equipped: { mask: false, goggles: false, helmet: false, vest: false, motorbike: false },
+    gearPickups: bonus ? [] : gearFor(stage), equipped: { mask: false, goggles: false, helmet: false, vest: false, motorbike: false },
     armor: 0, gearNotice: '', gearNoticeTime: 0,
     cheer: startCheerPickup(stage), neon: startNeon(),
     progress: 0, response: false, chanting: false, joined: 0, pulse: 0, prints: 0,
     nextEffect: 4, sequence: 0, hazards, events, notice: '', noticeTime: 0,
     art: /** @type {import('./artActions.mjs').ArtAction | null} */ (null),
-    pickups: [1, -6, 2, -2, 6, -2].map((x, i) => ({
+    pickups: (bonus ? [] : [1, -6, 2, -2, 6, -2]).map((x, i) => ({
       x: stage % 2 ? -x : x, z: -6 - 10 * i, type: (i + stage) % prints.length, taken: false
     }))
   };
@@ -137,7 +140,7 @@ export function goal(state) {
   const friend = state.companion;
   const waiting = friend && (friend.lost || (distance(state.player, stop) <= radius && distance(friend, stop) > 5));
   const target = waiting ? friend : stop;
-  const near = !waiting && distance(state.player, stop) <= radius;
+  const near = !waiting && distance(state.player, stop) <= (state.civic ? civicRadius : radius);
   return { target, stop, near, waiting, label: waiting ? (state.stage === 1 ? 'Regroup with Era' : 'Regroup with the marcher') : stop.label };
 }
 
@@ -194,6 +197,10 @@ function walk(s, input, dt) {
   p.vz += (-input.y * speed - p.vz) * ease;
   p.x += p.vx * dt;
   p.z = clamp(p.z + p.vz * dt, -72, 3);
+  if (s.civic) {
+    p.x = clamp(p.x, -4.6, 3.3);
+    return;
+  }
   keepInLane(p, s.stage);
   if (friend) {
     const gap = distance(p, friend);
@@ -276,8 +283,15 @@ export function step(s, input, dt) {
   for (const field of ['stagger', 'boost', 'blur', 'noticeTime', 'gearNoticeTime', 'pulse']) s[field] = Math.max(0, s[field] - dt);
   if (!s.gearNoticeTime) s.gearNotice = '';
   s.elapsed += dt;
-  s.seconds = Math.max(0, s.seconds - dt);
+  if (!s.civic?.elapsedAtFinish) s.seconds = Math.max(0, s.seconds - dt);
   walk(s, input, dt);
+  if (s.civic) {
+    if (!s.seconds) {
+      s.outcome = 'timeout';
+      notify(s, 'lose');
+    } else stepCivic(s, input, dt, goal(s).near);
+    return;
+  }
   stepCheer(s, input.cheer, dt);
   s.art = stepArt(s.art, s.cheer.age < 0 && !neonActive(s.neon) ? input.art : undefined, dt, s.events);
   stepNeon(s, input.neon, dt);
