@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import {
-  ArrowLeft, ArrowRight, ArrowUp, Check, ChevronRight, Clock3, Eye, Flag, Footprints, Heart,
+  ArrowLeft, ArrowRight, ArrowUp, Check, ChevronRight, Clock3, Droplet, Eye, Flag, Footprints, Heart,
   Lock, MapPin, Megaphone, Pause, Play, RotateCcw, Volume2, VolumeX, Zap
 } from 'lucide-react';
 import { MovementStick } from '../MovementStick';
@@ -17,6 +17,7 @@ import './revolucion.css';
 
 type Phase = 'loading' | 'briefing' | 'preview' | 'playing' | 'paused' | 'result' | 'error';
 type March = ReturnType<typeof begin>;
+const truckNames = { white: 'White tanker', black: 'Black truck' };
 const storage = () => {
   try { return window.localStorage; } catch { return undefined; }
 };
@@ -70,7 +71,9 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const [stage, setStage] = useState(() => Math.min(progress.completed, chapters.length - 1));
   const [attempt, setAttempt] = useState(0);
   const [phase, setPhase] = useState<Phase>('loading');
-  const [previewRows, setPreviewRows] = useState<1 | 2 | 3>(1);
+  const [preview, setPreview] = useState<1 | 2 | 3 | keyof typeof truckNames>(1);
+  const previewRows = phase === 'preview' && typeof preview === 'number' ? preview : undefined;
+  const previewTruck = phase === 'preview' && typeof preview === 'string' ? preview : undefined;
   const [loading, setLoading] = useState('Loading Turi and the Tirana map');
   const [reload, setReload] = useState(0);
   const [muted, setMuted] = useState(false);
@@ -185,7 +188,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       }
       try {
         const frameTime = phase === 'paused' || phase === 'result' ? 0 : dt;
-        street.draw(march, frameTime, phase === 'briefing', phase === 'preview' ? previewRows : undefined);
+        street.draw(march, frameTime, phase === 'briefing', previewRows, previewTruck);
       } catch (error) {
         console.error('Revolucion could not draw the city', error);
         audio.enable(false);
@@ -201,7 +204,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       cancelAnimationFrame(ticket);
       window.removeEventListener('resize', resize);
     };
-  }, [audio, march, phase, playing, previewRows, progress, stage]);
+  }, [audio, march, phase, playing, previewRows, previewTruck, progress, stage]);
 
   useEffect(() => {
     if (phase !== 'preview') return;
@@ -253,14 +256,17 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     onClick={() => { audio.enable(playing && muted); setMuted(!muted); }}>
     {muted ? <VolumeX size={20} /> : <Volume2 size={20} />}
   </button>;
-  const lobby = <button className="rv-back" onClick={onExit}><ArrowLeft size={17} /> Tirana 27 lobby</button>;
+  const lobby = <button className="rv-back" onClick={onExit} aria-label="Tirana 27 lobby">
+    <ArrowLeft size={17} /><span>Tirana 27 lobby</span>
+  </button>;
   const prompt = view.response ? 'Release for the reply' : 'Hold ' + view.action;
   const cheerLabel = view.cheer === 'spent' ? 'Next objective' : view.cheer === 'busy' ? 'After art' : '+' + cheerBonus + 's';
   const collection = prints.filter((_, i) => progress.prints & (1 << i));
 
   return <main className="rv" aria-label="Tirana 27 Revolucion">
-    <div ref={host} className="rv-world" role="img" aria-label={phase === 'preview'
-      ? `FNSH in ${previewRows} ${previewRows === 1 ? 'row' : 'rows'}` : 'Turi and the march in Tirana'} />
+    <div ref={host} className="rv-world" role="img" aria-label={previewTruck
+      ? truckNames[previewTruck] + ' with a rooftop fountain'
+      : previewRows ? `FNSH in ${previewRows} ${previewRows === 1 ? 'row' : 'rows'}` : 'Turi and the march in Tirana'} />
     {phase === 'loading' && <section className="rv-overlay"><div className="rv-panel">
       <div className="rv-kicker">Tirana 27</div>
       <h2>Revolucion</h2>
@@ -271,8 +277,12 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       <div className="rv-top">
         {lobby}
         <button className="rv-back rv-preview-open" aria-label="Preview FNSH"
-          onClick={() => { setPreviewRows(1); setPhase('preview'); }}>
+          onClick={() => { setPreview(1); setPhase('preview'); }}>
           <Eye size={17} /> FNSH
+        </button>
+        <button className="rv-back rv-truck-open" aria-label="Preview water trucks" title="Preview water trucks"
+          onClick={() => { setPreview('white'); setPhase('preview'); }}>
+          <Droplet size={17} /> UJË
         </button>
         {soundButton}
       </div>
@@ -295,21 +305,27 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         {!saved && <p role="status">Saving is unavailable. Progress lasts for this session.</p>}
       </div>
     </section>}
-    {phase === 'preview' && <section className="rv-preview" aria-label="FNSH preview">
+    {phase === 'preview' && <section className={previewTruck ? 'rv-preview rv-truck-preview' : 'rv-preview'}
+      aria-label={previewTruck ? 'Water truck preview' : 'FNSH preview'}>
       <div className="rv-preview-heading">
         <button className="rv-preview-back" aria-label="Back to briefing" title="Back to briefing"
           onClick={() => setPhase('briefing')}><ArrowLeft size={20} /></button>
         <div>
           <div className="rv-kicker"><MapPin size={13} /> {chapter.place}</div>
-          <strong>FNSH · {unitSizes[stage]} officers</strong>
+          <strong>{previewTruck ? 'Water trucks' : `FNSH · ${unitSizes[stage]} officers`}</strong>
         </div>
       </div>
-      <div className="rv-preview-rows" role="group" aria-label="Preview rows">
+      {previewTruck ? <div className="rv-preview-options rv-truck-tabs" role="group" aria-label="Water trucks">
+        {(['white', 'black'] as const).map(color => <button key={color} aria-pressed={color === previewTruck}
+          onClick={() => setPreview(color)}>
+          <i aria-hidden="true" style={{ backgroundColor: color }} />{truckNames[color]}
+        </button>)}
+      </div> : <div className="rv-preview-options rv-preview-rows" role="group" aria-label="Preview rows">
         {([1, 2, 3] as const).map(n => <button key={n} aria-pressed={n === previewRows}
-          onClick={() => setPreviewRows(n)}>
+          onClick={() => setPreview(n)}>
           <i aria-hidden="true" style={{ height: n * 5 }} />{n} {n === 1 ? 'row' : 'rows'}
         </button>)}
-      </div>
+      </div>}
     </section>}
     {playing && <section className="rv-hud">
       <div className="rv-vignette" data-hit={view.hit} data-haze={view.haze} />

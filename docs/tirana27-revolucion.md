@@ -14,6 +14,8 @@ Officers carry curved transparent shields. As Turi, a companion or a marcher app
 
 Each route has a white tanker and a black water-service truck parked along opposite edges. Both are original designs with fictional plates. Turi, companions and followers share a walking boundary around the vehicles, and the camera moves inward to keep Turi visible beside them.
 
+Select **UJË** in the briefing to see either vehicle up close. Each roof fountain flows toward the outer curb. The stream trails off, leaving a splash and fading ripples on the pavement. The animation is decorative and independent of the crowd, objectives and arcade zones. Reduced motion keeps the fountain still. Choose **White tanker** or **Black truck** to switch views, then return with the back arrow or Escape.
+
 The existing arcade zones show ground ripples, water droplets or drifting mist after their warnings. Vehicles and officers do not fire at the crowd. The reduced motion setting keeps the roof lights steady and limits the motion of the surface and mist effects.
 
 ## Play

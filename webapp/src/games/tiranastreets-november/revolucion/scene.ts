@@ -143,8 +143,9 @@ function buildMarch(
 ) {
   const { camera } = city;
   // Mission offsets are in metres relative to the start of each route.
-  const scene = new THREE.Group();
-  city.scene.add(scene);
+  const street = new THREE.Group(), scene = new THREE.Group();
+  city.scene.add(street);
+  street.add(scene);
   scene.add(turi.group);
   const { createPerson } = crowd;
   const fireworks = createFireworks();
@@ -170,7 +171,7 @@ function buildMarch(
   const fleet = createWaterFleet();
   const shadeTemplate = vehicleShadow();
   const truckShadows = { white: shadeTemplate, black: shadeTemplate.clone() };
-  scene.add(fleet.white, fleet.black, truckShadows.white, truckShadows.black);
+  street.add(fleet.white, fleet.black, truckShadows.white, truckShadows.black);
   const unit = createOfficerGroup(scene, police);
   for (const side of [-1, 1]) {
     const car = police.vehicle();
@@ -238,25 +239,58 @@ function buildMarch(
   const view = { target: new THREE.Vector3(), elapsed: 0 };
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let time = 0, stage = -1, briefing = true, exhibitView = 0;
-  function draw(march: March, dt: number, intro: boolean, previewRows = 0) {
+  type Truck = 'white' | 'black';
+  let gallery: Truck | undefined, galleryTime = 0;
+  function draw(march: March, dt: number, intro: boolean, previewRows = 0, previewTruck?: Truck) {
     // The third route starts on the bridge but the last scene is at street level.
     const floor = march.stage === 2 ? -.08 : 0;
-    if (stage !== march.stage) {
+    if (stage !== march.stage || gallery !== previewTruck) {
       stage = march.stage;
+      gallery = previewTruck;
+      galleryTime = 0;
       const route = routeFor(stage);
-      scene.position.set(route.x, route.y, route.z);
-      scene.rotation.y = route.yaw;
+      street.position.set(route.x, route.y, route.z);
+      street.rotation.y = route.yaw;
+      scene.visible = !gallery;
       cars.position.y = floor;
       for (const bay of parkingFor(stage)) {
         const truck = fleet[bay.model];
-        truck.position.set(bay.x, 0, bay.z);
-        truck.rotation.y = bay.yaw;
+        // Centre the selected vehicle on a clear stretch of the same street.
+        if (gallery) truck.position.set(Math.sign(bay.x) * .5, 0, -17);
+        else truck.position.set(bay.x, 0, bay.z);
+        truck.rotation.y = gallery ? Math.PI : bay.yaw;
         const shade = truckShadows[bay.model];
-        shade.position.set(bay.x, .035, bay.z);
-        shade.rotation.y = bay.yaw;
+        truck.visible = shade.visible = !gallery || gallery === bay.model;
+        shade.position.set(truck.position.x, .035, truck.position.z);
+        shade.rotation.y = truck.rotation.y;
         shade.scale.set(1.77, 1, bay.model === 'white' ? 4.05 : 3.85);
       }
-      scene.updateMatrixWorld(true);
+      street.updateMatrixWorld(true);
+    }
+    if (gallery) {
+      galleryTime += dt;
+      fleet.update(galleryTime, reduceMotion.matches);
+      const { x, z } = fleet[gallery].position;
+      const side = Math.sign(x);
+      const sway = reduceMotion.matches ? 0 : Math.sin(galleryTime * .42) * .07;
+      const angle = .54 + sway;
+      // Keep the cab inside narrow screens and the puddle above the vehicle tabs.
+      const freeHeight = Math.max(.45, 1 - 138 / window.innerHeight);
+      const span = Math.max(12.5, 12.5 / camera.aspect, 10.3 / freeHeight);
+      camera.fov = 39;
+      camera.updateProjectionMatrix();
+      focus.set(x + side * .23, gallery === 'white' ? 1.46 : 1.32, z - .36);
+      camera.position.copy(focus);
+      camera.position.x += side * span * Math.sin(angle);
+      camera.position.y += span * .21;
+      camera.position.z += span * Math.cos(angle);
+      camera.position.applyMatrix4(street.matrixWorld);
+      camera.lookAt(focus.applyMatrix4(street.matrixWorld));
+      camera.updateMatrixWorld();
+      view.target.copy(focus);
+      view.elapsed = time + galleryTime;
+      city.render(null, '', dt, false, view);
+      return;
     }
     time += dt;
     const tall = camera.aspect < .9;
@@ -455,7 +489,7 @@ function buildMarch(
   }
 
   function dispose() {
-    scene.removeFromParent();
+    street.removeFromParent();
     for (const model of Object.values(turi.displayModels)) model.removeFromParent();
     turi.dispose();
     police.dispose();
@@ -463,7 +497,7 @@ function buildMarch(
     for (const hazard of hazards) hazard.dispose();
     fleet.dispose();
     crowd.dispose();
-    disposeVisuals(scene);
+    disposeVisuals(street);
     city.destroy();
   }
   return { draw, dispose };
