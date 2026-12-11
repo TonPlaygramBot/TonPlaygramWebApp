@@ -46,9 +46,15 @@ function click(target) {
 }
 
 describe('Tirana 27 lobby', () => {
-  it('shows two mode cards, and enters Career without a cinematic route', async () => {
+  it('opens the new Revolucion campaign from the mode menu', async () => {
     await showMenu();
-    expect([...container.querySelectorAll('h2')].map(x=>x.textContent)).toEqual(['Career','Battle Royale']);
+    expect([...container.querySelectorAll('h2')].map(x=>x.textContent)).toEqual(['Revolucion','Career','Battle Royale']);
+    click(link('Play Revolucion'));
+    expect(container.querySelector('output').textContent).toBe('/games/tiranastreets?mode=revolucion');
+  });
+
+  it('enters Career without a cinematic route', async () => {
+    await showMenu();
     expect(container.querySelector('video, a[href*="storyPreview"]')).toBeNull();
     click(link('Play / Continue Career'));
     expect(container.querySelector('output').textContent).toBe('/games/tiranastreets?mode=ai&activity=street-career');

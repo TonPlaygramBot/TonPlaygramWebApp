@@ -33,9 +33,9 @@ const gamesCatalog = [
     badge: 'Beta',
     multiplayer: false,
     offlinePack: false,
-    modes: ['Local 3D Free Roam'],
+    modes: ['Local 3D Free Roam', 'Revolucion'],
     launchLabel: 'Explore Tirana',
-    description: 'Explore central Tirana in 3D, on foot or in a city car.'
+    description: 'Explore Tirana on foot or by car, or lead Turi’s march in Revolucion.'
   },
   {
     name: "Texas Hold'em",

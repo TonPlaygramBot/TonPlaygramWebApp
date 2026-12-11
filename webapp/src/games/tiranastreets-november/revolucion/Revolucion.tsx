@@ -1,0 +1,282 @@
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import {
+  ArrowLeft, ArrowRight, ArrowUp, Check, ChevronRight, Clock3, Flag, Footprints, Heart,
+  Lock, MapPin, Megaphone, Pause, Play, RotateCcw, Volume2, VolumeX, Zap
+} from 'lucide-react';
+import { MovementStick } from '../MovementStick';
+import { captureCityPointer } from '../captureCityPointer';
+import { begin, chapters, distance, effects, goal, prints, readProgress, saveProgress, step } from './campaign.mjs';
+import { createStreet } from './scene';
+import { MarchAudio } from './sound';
+import './revolucion.css';
+
+type Phase = 'briefing' | 'playing' | 'paused' | 'result' | 'error';
+type March = ReturnType<typeof begin>;
+const storage = () => {
+  try { return window.localStorage; } catch { return undefined; }
+};
+const number = (n: number) => String(n).padStart(2, '0');
+const clock = (n: number) => Math.floor(n / 60) + ':' + number(n % 60);
+const movementKeys = new Set(['KeyA', 'KeyD', 'KeyW', 'KeyS', 'ArrowLeft', 'ArrowRight', 'ArrowUp',
+  'ArrowDown', 'ShiftLeft', 'ShiftRight', 'KeyE', 'Space']);
+
+function hud(s: March) {
+  const { target, label, near, stop } = goal(s);
+  const warning = s.hazards.find(h => h.age < 0);
+  return {
+    label, near, meters: Math.round(distance(s.player, target)),
+    bearing: Math.atan2(target.x - s.player.x, s.player.z - target.z),
+    action: stop.action, response: s.response, index: s.index, percent: s.progress / stop.hold * 100,
+    time: Math.ceil(s.seconds), resolve: s.resolve, stamina: s.stamina, boost: s.boost,
+    message: s.noticeTime > 0 ? s.notice : '', warning: warning ? effects[warning.type].label : '',
+    hit: s.stagger > 0, haze: s.blur > 0, outcome: s.outcome
+  };
+}
+
+function HoldButton({ sprint, touch, label, active }: {
+  sprint?: boolean; touch: (down: boolean) => void; label: string; active?: boolean;
+}) {
+  const pointer = useRef<number | null>(null);
+  const release = (event: PointerEvent<HTMLButtonElement>) => {
+    if (event.pointerId === pointer.current) {
+      pointer.current = null;
+      touch(false);
+    }
+  };
+  return <button className={sprint ? 'rv-sprint' : 'rv-action'} data-ready={active}
+    onPointerDown={e => {
+      if (pointer.current !== null || e.button !== 0) return;
+      e.preventDefault();
+      if (captureCityPointer(e.currentTarget, e.pointerId, () => touch(false))) {
+        pointer.current = e.pointerId;
+        touch(true);
+      }
+    }} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}>
+    {sprint ? <Footprints size={20} /> : <Megaphone size={24} />}
+    <span>{label}</span><kbd>{sprint ? 'Shift' : 'E'}</kbd>
+  </button>;
+}
+
+export default function Revolucion({ onExit }: { onExit: () => void }) {
+  const [progress, setProgress] = useState(() => readProgress(storage()));
+  const [stage, setStage] = useState(() => Math.min(progress.completed, chapters.length - 1));
+  const [attempt, setAttempt] = useState(0);
+  const [phase, setPhase] = useState<Phase>('briefing');
+  const [muted, setMuted] = useState(false);
+  const [saved, setSaved] = useState(true);
+  const audio = useMemo(() => new MarchAudio(), []);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const touch = useRef({ x: 0, y: 0, action: false, sprint: false });
+  const keys = useRef(new Set<string>());
+  const march = useMemo(() => begin(stage), [stage, attempt]);
+  const [view, setView] = useState(() => hud(march));
+  const { chapter } = march;
+  const playing = phase === 'playing', won = view.outcome === 'win';
+  const final = stage === chapters.length - 1;
+  const scene = useRef<ReturnType<typeof createStreet>>();
+
+  useEffect(() => () => audio.dispose(), [audio]);
+  useEffect(() => {
+    const element = canvas.current!;
+    const failed = () => { audio.enable(false); setPhase('error'); };
+    element.addEventListener('webglcontextlost', failed);
+    try {
+      scene.current = createStreet(element, march);
+      setView(hud(march));
+    } catch (error) {
+      console.error('Revolucion scene failed to load', error);
+      failed();
+    }
+    return () => {
+      element.removeEventListener('webglcontextlost', failed);
+      scene.current?.dispose();
+      scene.current = undefined;
+    };
+  }, [march, audio]);
+
+  function start() {
+    audio.enable(!muted);
+    setPhase('playing');
+  }
+
+  function pause() {
+    audio.enable(false);
+    setPhase('paused');
+  }
+
+  function openChapter(index: number) {
+    audio.enable(false);
+    setStage(index);
+    setAttempt(n => n + 1);
+    setPhase('briefing');
+  }
+
+  useEffect(() => {
+    const street = scene.current;
+    if (!street || phase === 'error') return;
+    let ticket = 0, previous = performance.now(), updated = 0;
+    const draw = (now: number) => {
+      const dt = Math.max(0, Math.min((now - previous) / 1000, .15));
+      previous = now;
+      if (playing) {
+        const held = (code: string) => keys.current.has(code);
+        const pad = touch.current;
+        const input = {
+          x: pad.x + Number(held('KeyD') || held('ArrowRight')) - Number(held('KeyA') || held('ArrowLeft')),
+          y: pad.y + Number(held('KeyW') || held('ArrowUp')) - Number(held('KeyS') || held('ArrowDown')),
+          action: pad.action || held('KeyE') || held('Space'),
+          sprint: pad.sprint || held('ShiftLeft') || held('ShiftRight')
+        };
+        // Keep collisions stable on phones where WebGL frames are far apart.
+        for (let left = dt; left > 0; left -= 1 / 60) step(march, input, Math.min(left, 1 / 60));
+        audio.tick(march.elapsed, Math.min(1, stage / 6 + march.index * .13 + (100 - march.resolve) / 250));
+        for (const event of march.events) audio.cue(event);
+        march.events.length = 0;
+        if (now - updated > 55 || march.outcome) {
+          updated = now;
+          setView(hud(march));
+        }
+        if (march.outcome) {
+          if (march.outcome === 'win') {
+            const next = { completed: Math.max(progress.completed, stage + 1), prints: progress.prints | march.prints };
+            setProgress(next);
+            setSaved(saveProgress(storage(), next));
+          }
+          setPhase('result');
+        }
+      }
+      street.draw(dt, phase === 'briefing');
+      if ((playing && !march.outcome) || phase === 'briefing') ticket = requestAnimationFrame(draw);
+    };
+    ticket = requestAnimationFrame(draw);
+    const resize = () => { if (!playing && phase !== 'briefing') street.draw(0, false); };
+    window.addEventListener('resize', resize);
+    return () => {
+      cancelAnimationFrame(ticket);
+      window.removeEventListener('resize', resize);
+    };
+  }, [audio, march, phase, playing, progress, stage]);
+
+  useEffect(() => {
+    if (!playing) return;
+    const down = (e: KeyboardEvent) => {
+      if (e.code === 'Escape' || e.code === 'KeyP') pause();
+      if (!movementKeys.has(e.code)) return;
+      e.preventDefault();
+      keys.current.add(e.code);
+    };
+    const up = (e: KeyboardEvent) => keys.current.delete(e.code);
+    const hidden = () => { if (document.hidden) pause(); };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', pause);
+    document.addEventListener('visibilitychange', hidden);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', pause);
+      document.removeEventListener('visibilitychange', hidden);
+      keys.current.clear();
+      touch.current = { x: 0, y: 0, action: false, sprint: false };
+    };
+  }, [playing]);
+
+  const soundButton = <button className="rv-icon" aria-label={muted ? 'Enable sound' : 'Mute sound'}
+    onClick={() => { audio.enable(playing && muted); setMuted(!muted); }}>
+    {muted ? <VolumeX size={20} /> : <Volume2 size={20} />}
+  </button>;
+  const lobby = <button className="rv-back" onClick={onExit}><ArrowLeft size={17} /> Tirana 27 lobby</button>;
+  const prompt = view.response ? 'Release for the reply' : 'Hold ' + view.action;
+  const collection = prints.filter((_, i) => progress.prints & (1 << i));
+
+  return <main className="rv" aria-label="Tirana 27 Revolucion">
+    <canvas ref={canvas} aria-label="Turi and the march in Tirana" />
+    {phase === 'briefing' && <section className="rv-brief">
+      <div className="rv-top">{lobby}{soundButton}</div>
+      <div className="rv-story">
+        <div className="rv-kicker"><Flag size={15} fill="currentColor" /> Tirana 27 &nbsp; / &nbsp; Fictional campaign</div>
+        <h1>Revolucion</h1>
+        <nav className="rv-chapters" aria-label="Missions">
+          {chapters.map((ch, i) => <button key={ch.title} disabled={i > progress.completed}
+            aria-current={i === stage ? 'step' : undefined} aria-label={'Mission ' + (i + 1) + ' · ' + ch.title}
+            onClick={() => { if (i !== stage) openChapter(i); }}>
+            {number(i + 1)}{i > progress.completed ? <Lock size={12} /> : i < progress.completed && <Check size={14} />}
+          </button>)}
+        </nav>
+        <div className="rv-kicker"><MapPin size={14} /> {chapter.place}</div>
+        <h2>{chapter.title}</h2>
+        <p>{chapter.story}</p>
+        <p className="rv-tip">{chapter.tip}</p>
+        <button className="rv-primary" onClick={start}>{stage < progress.completed ? 'Replay mission' : 'Start mission'} <ArrowRight /></button>
+        <div className="rv-keyboard">WASD / Arrows to move · Shift to sprint · E to interact</div>
+        {!saved && <p role="status">Saving is unavailable. Progress lasts for this session.</p>}
+      </div>
+    </section>}
+    {playing && <section className="rv-hud">
+      <div className="rv-vignette" data-hit={view.hit} data-haze={view.haze} />
+      <div className="rv-dashboard">
+        <div className="rv-goal">
+          <div className="rv-kicker">{number(stage + 1)} / {chapter.place}</div>
+          <strong>{view.label}</strong>
+          <div className="rv-steps">{chapter.stops.map((s, i) => <i key={s.z}>
+            <b style={{ width: (i < view.index ? 100 : i === view.index ? view.percent : 0) + '%' }} />
+          </i>)}</div>
+        </div>
+        <div className="rv-time" data-low={view.time <= 15}><Clock3 size={16} /> {clock(view.time)}</div>
+        {soundButton}
+        <button className="rv-icon" onClick={pause} aria-label="Pause"><Pause size={21} fill="currentColor" /></button>
+      </div>
+      <div className="rv-status">
+        <div><Heart size={15} fill="currentColor" /> Resolve <b>{view.resolve}</b></div>
+        <i><b style={{ width: view.resolve + '%' }} /></i>
+        <i className="rv-stamina"><b style={{ width: view.stamina + '%' }} /></i>
+        {view.boost > 0 && <div><Zap size={14} /> Sprint +{Math.ceil(view.boost)}s</div>}
+      </div>
+      <div className="rv-callouts" aria-live="polite">
+        {view.warning && <span className="rv-warning">{view.warning}</span>}
+        {view.message && <span>{view.message}</span>}
+      </div>
+      <div className="rv-guidance" data-ready={view.near}>
+        {view.near ? <><Megaphone size={17} />{prompt}<kbd>E</kbd></>
+          : <><ArrowUp size={18} style={{transform: 'rotate(' + view.bearing + 'rad)'}} /> {view.meters} m</>}
+      </div>
+      <div className="rv-controls">
+        <MovementStick className="rv-stick" label="Move Turi" disabled={false} deadzone={.08}
+          claim={() => true} release={() => {}} move={(x, y) => { touch.current.x = x; touch.current.y = y; }} />
+        <HoldButton sprint label="Sprint" touch={v => touch.current.sprint = v} />
+        <HoldButton label={view.response ? 'Release' : view.action} active={view.near} touch={v => touch.current.action = v} />
+      </div>
+    </section>}
+    {phase === 'paused' && <section className="rv-overlay">
+      <div className="rv-panel">
+        <div className="rv-kicker">Paused · {chapter.place}</div>
+        <h2>{view.label}</h2><p>{chapter.tip}</p>
+        <p>Stay clear of the red zones. Street prints restore resolve, add time or boost your sprint.</p>
+        <button className="rv-primary" onClick={start}><Play size={18} /> Resume</button>
+        <button className="rv-back" onClick={() => openChapter(stage)}><RotateCcw size={16} /> Restart mission</button>
+        {lobby}
+      </div>
+    </section>}
+    {phase === 'result' && <section className="rv-overlay">
+      <div className="rv-panel">
+        <div className="rv-kicker">{won ? final ? 'Campaign complete' : 'Mission complete' : 'Mission failed'} · {chapter.place}</div>
+        <h2>{won ? final ? 'The PM resigns' : chapter.title : view.outcome === 'timeout' ? 'Time ran out' : 'The crowd dispersed'}</h2>
+        <p>{won ? chapter.report : 'Try again from the start of this mission. Watch for red circles and collect the street prints along the way.'}</p>
+        {won && <>
+          <div className="rv-kicker">Street prints · {collection.length} / {prints.length}</div>
+          <p>{collection.map(p => p.name).join(' · ') || 'Look for the floating posters on the street.'}</p>
+          {!saved && <p role="status">Saving is unavailable. Progress lasts for this session.</p>}
+        </>}
+        <button className="rv-primary" onClick={() => openChapter(won ? final ? 0 : stage + 1 : stage)}>
+          {won ? final ? 'Replay campaign' : 'Next mission' : 'Retry mission'} <ChevronRight />
+        </button>
+        {lobby}
+      </div>
+    </section>}
+    {phase === 'error' && <section className="rv-overlay"><div className="rv-panel" role="alert">
+      <h2>3D view unavailable</h2>
+      <p>Revolucion needs WebGL. Check graphics acceleration or reopen the game in a compatible browser.</p>
+      {lobby}
+    </div></section>}
+  </main>;
+}
