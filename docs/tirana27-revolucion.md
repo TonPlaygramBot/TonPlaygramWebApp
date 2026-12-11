@@ -56,7 +56,7 @@ Tap a street art icon or press the corresponding number. Each effect is availabl
 | 2 | A tomato leaves red pulp and seeds. |
 | 3 | A paper print reveals a 3D stone sculpture on the pavement. |
 | 4 | A paper print reveals a green glass soda bottle sculpture with a printed flame emblem. |
-| 5 | Five overhead firework bursts play in sequence as Turi and the crowd cheer. |
+| 5 | Turi raises a two-sided Tirana 27 sign overhead. Each of five red fireworks lights another gold star. Reduced motion keeps the camera steady and fades the bursts in place. |
 
 The two sculptures also appear on low plinths as collectibles. Their positions and bonuses are unchanged. The camera briefly moves closer while Turi stands still. Walking, nearby warnings or the reduced motion setting keep the normal gameplay view. Only the paper travels through the air. The sculptures remain on the pavement.
 

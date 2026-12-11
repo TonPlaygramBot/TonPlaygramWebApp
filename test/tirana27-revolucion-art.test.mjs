@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { begin, goal, step } from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
-import { paintTime, sculptureScale, stepArt } from '../webapp/src/games/tiranastreets-november/revolucion/artActions.mjs';
+import {
+  artDuration, burstTimes, festivalFrame, paintTime, sculptureScale, stepArt
+} from '../webapp/src/games/tiranastreets-november/revolucion/artActions.mjs';
 
 const idle = { x: 0, y: 0, action: false, sprint: false };
 const dt = 1 / 60;
@@ -53,6 +55,38 @@ test('street sculptures unfold after the print lands, hold still, then shrink aw
     }
     assert.ok(Math.abs(scale(.01) - scale(0)) < .005);
     assert.ok(Math.abs(scale(1) - scale(.99)) < .005);
+  }
+});
+
+test('the raised placard lights one more star at each burst and skips flashes in reduced motion', () => {
+  for (const [i, beat] of burstTimes.entries()) {
+    const raised = { lit: i + 1, glow: 1, lift: 1, reveal: 1 };
+    assert.equal(festivalFrame(beat - .001).lit, i);
+    assert.deepEqual(festivalFrame(beat), raised);
+    assert.deepEqual(festivalFrame(beat, true), { ...raised, glow: 0 });
+    assert.ok(festivalFrame(beat + .25).glow < 1);
+    assert.deepEqual(festivalFrame(beat), raised);
+  }
+});
+
+test('the placard stays raised through the finale, lowers gradually, and resets', () => {
+  const end = artDuration('fireworks');
+  for (const age of [-dt, end, end + dt]) {
+    for (const reduced of [false, true]) {
+      assert.deepEqual(festivalFrame(age, reduced), { lit: 0, glow: 0, lift: 0, reveal: 0 });
+    }
+  }
+  for (let i = 0; i * dt < end; i++) {
+    const age = i * dt;
+    const { lit, glow, lift, reveal } = festivalFrame(age);
+    assert.equal(lit, burstTimes.filter(time => time <= age).length);
+    assert.equal(festivalFrame(age, true).glow, 0);
+    for (const value of [lift, reveal, glow]) assert.ok(value >= 0 && value <= 1);
+    if (age >= burstTimes[0] && age <= burstTimes.at(-1)) assert.equal(lift * reveal, 1);
+    if (age > burstTimes.at(-1)) {
+      const next = festivalFrame(age + dt);
+      for (const drop of [lift - next.lift, reveal - next.reveal]) assert.ok(drop >= 0 && drop < .5);
+    }
   }
 });
 

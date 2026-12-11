@@ -3,11 +3,11 @@ import { artDuration, burstTimes } from './artActions.mjs';
 
 // Local skyline positions, colours and silhouettes for the five beats.
 const blooms = [
-  { at: [-2.8, 8.1, -16], colors: [0xff132b, 0xffb52e], shape: 'peony', count: 74 },
-  { at: [2.9, 8.4, -17], colors: [0x0071ff, 0x32efff], shape: 'ring', count: 60 },
-  { at: [-.3, 9.4, -19], colors: [0x9e22ff, 0xff318c], shape: 'dahlia', count: 87 },
-  { at: [-2.4, 7.7, -17], colors: [0x00a569, 0xffae2c], shape: 'willow', count: 72 },
-  { at: [1.3, 8.6, -16], colors: [0xff1a22, 0xffa823], shape: 'finale', count: 118 }
+  { at: [-2.8, 8.1, -16], colors: [0xff0725, 0xffab32], shape: 'peony', count: 74 },
+  { at: [2.9, 8.4, -17], colors: [0xd60037, 0xff384a], shape: 'ring', count: 60 },
+  { at: [-.3, 9.4, -19], colors: [0xff003c, 0xffbf46], shape: 'dahlia', count: 87 },
+  { at: [-2.4, 7.7, -17], colors: [0xe40a22, 0xff6927], shape: 'willow', count: 72 },
+  { at: [1.3, 8.6, -16], colors: [0xff001c, 0xffc051], shape: 'finale', count: 118 }
 ];
 
 export function createFireworks() {
@@ -32,17 +32,24 @@ export function createFireworks() {
       colors.push(color.r, color.g, color.b, opacity);
     }
 
-    // Smoke drifts behind the light and outlasts each burst.
-    for (let i = 0; i < 19; i++) {
-      const angle = random() * 2 * Math.PI, r = .4 + random() * 2.1;
-      sample(r * Math.cos(angle), r * Math.sin(angle), -.5, 1.35 + random() * .55,
-        i % 3 ? 0x716974 : 0xf3e6d5, angle, -.65 - random(), 0, 0, .075 + random() * .12);
+    // Overlapping puffs trace each bloom outward, then curl up in the breeze.
+    // Draw them first so the sparks stay crisp over the soft red backlight.
+    for (let i = 0; i < 11; i++) {
+      const angle = (i + random() * .6) * 2 * Math.PI / 11;
+      const span = (2.6 + random() * .8) * (shape === 'finale' ? 1.23 : 1);
+      const slope = shape === 'willow' ? .68 * Math.sin(angle) + .35 : Math.sin(angle);
+      for (let j = 0; j < 4; j++) {
+        const r = span * (.1 + j * .26);
+        sample(r * Math.cos(angle), r * slope, -.65, 1.65 + random() * .6,
+          i % 3 ? 0xca1233 : 0x850f31, angle + random(), -.68 - random() * .36 + j * .09,
+          j * .105, 0, .24 + random() * .14);
+      }
     }
     function trail(dx: number, dy: number, dz: number, life: number, tint: number) {
       const phase = random() * Math.PI * 2;
-      const width = (.085 + random() * .055) * (life < 0 ? 1.45 : 1);
-      const length = life < 0 ? .38 : (.25 + random() * .19) * (shape === 'willow' ? 1.6 : 1);
-      const steps = life < 0 ? 18 : 11;
+      const width = .1 + random() * .055;
+      const length = (.3 + random() * .17) * (shape === 'willow' ? 1.5 : 1);
+      const steps = 11;
       for (let j = steps - 1; j >= 0; j--) {
         const fade = 1 - j / steps;
         sample(dx, dy, dz, life, tint, phase, width * (.55 + .45 * fade),
@@ -51,8 +58,6 @@ export function createFireworks() {
       sample(dx, dy, dz, life, tint, phase, width * 1.87, 0, 0, 1);
     }
 
-    // Negative lifetime denotes the curling comet before each beat.
-    trail(x * .32 + .5, 4.7, -1, -.61, accent);
     for (let i = 0; i < count; i++) {
       const angle = (i + random() * .68) * Math.PI * 2 / count;
       const inner = random() < .28;
@@ -65,7 +70,7 @@ export function createFireworks() {
       const dx = Math.cos(angle) * radius, dz = depth * span;
       const dy = shape === 'willow' ? (random() * .9 - .18) * radius : Math.sin(angle) * radius;
       const life = (shape === 'willow' ? 1.17 : .77) + random() * .52;
-      const tint = inner || (shape === 'finale' && random() < .42) ? accent : primary;
+      const tint = (inner && random() < .6) || (shape === 'finale' && i % 11 === 0) ? accent : primary;
       trail(dx, dy, dz, life, tint);
       // Tiny gold flecks separate from the fading tips.
       for (let j = 0; j < 2; j++) {
@@ -84,60 +89,72 @@ export function createFireworks() {
     geometry.setAttribute(name, new THREE.InstancedBufferAttribute(new Float32Array(data), 4));
   }
   geometry.instanceCount = origins.length / 4;
-  const clock = { value: 0 };
+  const grain = new THREE.DataTexture(
+    Uint8Array.from({ length: 64 * 64 }, () => random() * 256), 64, 64, THREE.RedFormat
+  );
+  grain.wrapS = grain.wrapT = THREE.RepeatWrapping;
+  grain.magFilter = THREE.LinearFilter;
+  grain.minFilter = THREE.LinearMipmapLinearFilter;
+  grain.generateMipmaps = true;
+  grain.needsUpdate = true;
+  const clock = { value: 0 }, calm = { value: false };
   const material = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { age: clock, duration: { value: duration } },
+    uniforms: { age: clock, duration: { value: duration }, reduced: calm, grain: { value: grain } },
     vertexShader: `
       uniform float age, duration;
+      uniform bool reduced;
       attribute vec4 origin, ray, spark, tint;
       varying vec4 glow;
       varying vec2 offset;
       varying float halfSpan, shine;
 
       vec3 drift(float t) {
-        if (ray.w < 0.) {
-          float u = t / -ray.w;
-          return (.18 * sin(6.283 * u)) * vec3(1., 0., 0.) - ray.xyz * (1. - u);
-        }
         vec3 arc = ray.xyz * (1. - exp(-2.85 * t));
-        if (spark.y < 0.) return arc + vec3(.79, .42, 0.) * t;
+        if (spark.y < 0.) {
+          float eddy = spark.x + 2. * t;
+          return arc + t * vec3(.77 + .21 * sin(eddy), .48 + .16 * cos(eddy), 0.);
+        }
         arc.y -= t * t * (1.35 + .35 * sin(spark.x));
         arc.x += t * (.37 + .11 * sin(spark.x + 7. * t));
         return arc;
       }
 
       void main() {
-        float elapsed = age - origin.w - min(0., ray.w);
-        float t = elapsed - spark.z, life = abs(ray.w);
-        if (t < 0. || elapsed > life) {
+        float elapsed = age - origin.w;
+        // A fixed, fully opened flower in reduced motion. Only opacity changes.
+        float t = (reduced ? .58 : elapsed) - spark.z;
+        float life = reduced ? 1.65 : ray.w;
+        if (elapsed < 0. || t < 0. || elapsed > life) {
           gl_Position = vec4(2., 2., 2., 1.);
           return;
         }
         bool smoke = spark.y < 0.;
         bool point = spark.w == 0.;
-        float fade = 1. - smoothstep(life * (ray.w < 0. ? .95 : .54), life, elapsed);
-        float twinkle = pow(.5 + .5 * sin((21. + 5. * cos(spark.x)) * t + spark.x), 5.);
-        float flash = 1. - smoothstep(.0, .22, elapsed);
-        vec4 view = modelViewMatrix * vec4(origin.xyz + drift(t), 1.);
+        float fade = 1. - smoothstep(life * .54, life, elapsed);
+        if (reduced) fade *= .78 * smoothstep(0., .52, elapsed);
+        float twinkle = reduced ? .22 : pow(.5 + .5 * sin((17. + 5. * cos(spark.x)) * t + spark.x), 5.);
+        float flash = reduced ? 0. : 1. - smoothstep(.0, .22, elapsed);
+        vec3 center = drift(t);
+        vec4 view = modelViewMatrix * vec4(origin.xyz + center, 1.);
         float width = abs(spark.y);
-        glow = vec4(tint.rgb, tint.a * fade * (1. - smoothstep(duration - .3, duration, age)));
+        glow = vec4(tint.rgb, tint.a * fade * (1. - smoothstep(duration - (reduced ? .65 : .38), duration, age)));
         shine = point ? (.38 + twinkle * 3.) : .035;
         if (smoke) {
-          shine = -1.;
-          width *= .34 + .9 * t;
-          glow.rgb += vec3(1., .62, .26) * flash;
-          glow.a *= smoothstep(0., .17, t);
+          shine = -1. - spark.x - .45 * t;
+          width *= .4 + .91 * t;
+          glow.rgb = mix(tint.rgb * 1.45, vec3(.094, .032, .065), smoothstep(.24, 1.6, t));
+          glow.a *= smoothstep(0., .25, t);
         } else {
           if (point) width *= .72 + .78 * twinkle;
-          glow.rgb = mix(tint.rgb, vec3(1., .29, .035), smoothstep(.71, 1.3, t));
+          glow.rgb = mix(tint.rgb, vec3(.95, .105, .008), smoothstep(.76, 1.45, t));
           glow.a *= .74 + .26 * twinkle;
-          if (ray.w > 0.) shine += flash * .68;
+          shine += flash * .55;
         }
         vec2 delta = vec2(0.);
         if (!point) {
-          vec3 span = drift(max(0., t - spark.w)) - drift(t);
+          vec3 span = drift(max(0., t - spark.w)) - center;
           delta = (modelViewMatrix * vec4(span, 0.)).xy;
         }
         // Stretch the quad between successive samples for a continuous trail.
@@ -149,6 +166,7 @@ export function createFireworks() {
         gl_Position = projectionMatrix * view;
       }`,
     fragmentShader: `
+      uniform sampler2D grain;
       varying vec4 glow;
       varying vec2 offset;
       varying float halfSpan, shine;
@@ -157,14 +175,17 @@ export function createFireworks() {
         float r2 = dot(uv, uv);
         if (r2 > 1.) discard;
         if (shine < 0.) {
-          float wisps = .79 + .13 * sin(12. * offset.x + 3. * sin(8. * offset.y)) + .08 * sin(19. * offset.y);
-          gl_FragColor = vec4(glow.rgb, glow.a * wisps * (1. - smoothstep(.05, 1., r2)));
+          vec2 p = offset * .061 + vec2(shine, .47 * shine);
+          float mist = texture2D(grain, p).r * .62 + texture2D(grain, p * 2.3).r * .26
+            + texture2D(grain, p * 4.9).r * .12;
+          float puff = 1. - smoothstep(.06, .97, r2 + (.5 - mist) * .68);
+          gl_FragColor = vec4(glow.rgb * (.67 + .72 * mist), glow.a * puff * (.4 + mist));
         } else {
           float filament = exp(-9. * r2);
           float halo = exp(-3.2 * r2);
           float glint = max(shine - 1.2, 0.) * exp(-115. * min(uv.x * uv.x, uv.y * uv.y)) * (1. - r2);
           float hot = exp(-62. * r2) * shine + glint * .25;
-          gl_FragColor = vec4(glow.rgb * 1.25 + hot, glow.a * min(1., filament + halo * .46 + glint * .3));
+          gl_FragColor = vec4(glow.rgb * 1.25 + hot * vec3(1., .65, .31), glow.a * min(1., filament + halo * .46 + glint * .3));
         }
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -176,14 +197,16 @@ export function createFireworks() {
   group.visible = false;
   return {
     group,
-    update(age: number) {
+    update(age: number, reduced = false) {
       clock.value = age;
+      calm.value = reduced;
       group.visible = age >= 0 && age < duration;
     },
     dispose() {
       group.removeFromParent();
       geometry.dispose();
       material.dispose();
+      grain.dispose();
     }
   };
 }
