@@ -11,3 +11,22 @@
 .tsl-choose-royale,.tsl-mode-unavailable{width:100%;cursor:pointer}
 .tsl-mode-unavailable{cursor:not-allowed;color:#a7bdbb;border-color:#53666d;padding:8px}
 .tsl-root button:focus-visible{outline:3px solid #e6cc84;outline-offset:4px}
+.tsl-card h2,.tsl-careers h1{font-weight:850}
+.tsl-root button.tsl-back{border:1px solid #647481;background:#111d2a;color:#e3ecea;padding-inline:14px;border-radius:9px;font-size:14px;font-weight:700;text-shadow:none;-webkit-text-stroke:0}
+.tsl-card button.tsl-launch{background:#d6e5b2;color:#1b302a;text-shadow:none;-webkit-text-stroke:0}
+.tsl-card button.tsl-mode-unavailable{background:#13212b;text-shadow:none;-webkit-text-stroke:0}
+.tsl-card p{margin:0 0 16px}
+.tsl-revolucion{
+  grid-column:1/-1;
+  background:linear-gradient(90deg,#180f1b 4%,#25111cf5 42%,#24111a00 88%),
+    url('./revolucion.svg') right center / auto 100% no-repeat,#a42637;
+  border-color:#cd4a50;
+}
+.tsl-revolucion .tsl-tag{font-weight:800;color:#ffc58b;letter-spacing:.16em}
+.tsl-revolucion h2{font-size:clamp(29px,6vw,40px);line-height:1;letter-spacing:-.035em;margin:8px 0}
+.tsl-revolucion p{color:#ffede2;max-width:55%}
+.tsl-revolucion .tsl-launch{background:#ffcc96;color:#321222;width:max-content;padding-inline:22px}
+@media(max-width:550px){
+  .tsl-revolucion{background-size:100% 100%,auto 100%;background-position:center,right -112px bottom}
+  .tsl-revolucion p{max-width:68%;text-shadow:0 1px 4px #190812}
+}

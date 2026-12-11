@@ -1,0 +1,113 @@
+const phrases = {
+  rally: [294, 392, 440],
+  pickup: [880, 1175],
+  objective: [440, 587, 740, 880],
+  warning: [330, 330],
+  hit: [135],
+  win: [294, 440, 587, 740, 880, 1175],
+  lose: [349, 294, 220, 147]
+};
+
+export class MarchAudio {
+  private ctx?: AudioContext;
+  private master?: GainNode;
+  private crowd?: GainNode;
+  private noise?: AudioBuffer;
+  private enabled = false;
+  private nextBeat = 0;
+  private beat = 0;
+
+  // Called from a user gesture. Audio can be unavailable in embedded browsers.
+  enable(on: boolean) {
+    if (!on) {
+      this.enabled = false;
+      if (this.master) this.master.gain.value = 0;
+      void this.ctx?.suspend().catch(() => {});
+      return;
+    }
+    try {
+      if (!this.ctx) {
+        const ctx = this.ctx = new AudioContext();
+        this.master = ctx.createGain();
+        this.master.connect(ctx.destination);
+
+        // A low band of voices behind the drums, using the same noise as the snare.
+        this.noise = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate);
+        const data = this.noise.getChannelData(0);
+        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+        const bed = ctx.createBufferSource();
+        bed.buffer = this.noise;
+        bed.loop = true;
+        const band = ctx.createBiquadFilter();
+        band.type = 'bandpass';
+        band.frequency.value = 460;
+        this.crowd = ctx.createGain();
+        this.crowd.gain.value = 0;
+        bed.connect(band).connect(this.crowd).connect(this.master);
+        bed.start();
+      }
+      this.master!.gain.value = 0.55;
+      this.enabled = true;
+      void this.ctx.resume().catch(() => {});
+    } catch {
+      this.dispose();
+    }
+  }
+
+  private note(at: number, hz: number, length: number, volume: number, endHz = hz) {
+    const ctx = this.ctx!;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0, at);
+    gain.gain.linearRampToValueAtTime(volume, at + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + length);
+    gain.connect(this.master!);
+    let source: AudioScheduledSourceNode;
+    if (hz) {
+      const tone = ctx.createOscillator();
+      tone.type = 'triangle';
+      tone.frequency.setValueAtTime(hz, at);
+      tone.frequency.exponentialRampToValueAtTime(endHz, at + length * 0.45);
+      source = tone;
+    } else {
+      const snare = ctx.createBufferSource();
+      snare.buffer = this.noise!;
+      source = snare;
+    }
+    source.connect(gain);
+    source.start(at);
+    source.stop(at + length);
+  }
+
+  tick(timeSeconds: number, intensity: number) {
+    if (!this.enabled || this.ctx?.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    if (now + 0.06 < this.nextBeat) return;
+    const beat = Math.max(this.nextBeat, now);
+    this.nextBeat = beat + 60 / (90 + intensity * 36);
+    this.crowd!.gain.setTargetAtTime(0.14 + 0.1 * intensity + 0.04 * Math.sin(timeSeconds * 2), beat, 0.22);
+    if (this.beat++ % 2 === 0) this.note(beat, 156, 0.3, 0.36, 58);
+    else this.note(beat, 0, 0.19, 0.14);
+    if (intensity > 0.5) this.note((beat + this.nextBeat) / 2, 0, 0.08, 0.055);
+  }
+
+  cue(name: keyof typeof phrases) {
+    if (!this.enabled || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const ending = name === 'win' || name === 'lose';
+    if (ending) {
+      this.crowd!.gain.cancelScheduledValues(now);
+      this.crowd!.gain.setTargetAtTime(0, now, 0.2);
+    }
+    const step = ending ? 0.19 : name === 'warning' ? 0.15 : 0.09;
+    phrases[name].forEach((hz, i) => {
+      this.note(now + i * step, hz, ending ? 0.65 : 0.28, 0.29, name === 'hit' ? 44 : hz);
+    });
+  }
+
+  dispose() {
+    this.enabled = false;
+    void this.ctx?.close().catch(() => {});
+    this.ctx = this.master = this.noise = this.crowd = undefined;
+    this.nextBeat = this.beat = 0;
+  }
+}

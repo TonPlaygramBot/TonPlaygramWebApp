@@ -14,6 +14,7 @@ import { warmSoloCity } from '../../games/tiranastreets-november/soloCityWarmup.
 import {ROYALE_VS_AI_MODE,royaleVsAiEnabled} from '../../games/tiranastreets-november/battle-royale/royaleBetaEntry.mjs';
 
 const StreetCareer = lazy(loadStreetCareer);
+const Revolucion = lazy(() => import('../../games/tiranastreets-november/revolucion/Revolucion'));
 const RoyaleCity=royaleVsAiEnabled(import.meta.env)?lazy(()=>import('../../games/tiranastreets-november/battle-royale/RoyaleCityPreview')):null;
 
 export default function BlackwaterNovember() {
@@ -25,14 +26,18 @@ export default function BlackwaterNovember() {
   const storyPreview = storyReturnEnabled(search);
   const mode=new URLSearchParams(search).get('mode');
   const online=mode==='online';
+  const revolucion = mode === 'revolucion';
   const wantsRoyale=mode===ROYALE_VS_AI_MODE;
   const royale=!!RoyaleCity&&wantsRoyale;
   useEffect(() => {
-    if (!playerReady || online || storyPreview || wantsRoyale) return;
+    if (!playerReady || online || storyPreview || wantsRoyale || revolucion) return;
     const controller = new AbortController();
     void warmSoloCity({signal: controller.signal, connection: navigator.connection});
     return () => controller.abort();
-  }, [playerReady, online, storyPreview,wantsRoyale]);
+  }, [playerReady, online, storyPreview, wantsRoyale, revolucion]);
+  if (revolucion) return <GameModeBoundary onBack={onExit}>
+    <Suspense fallback={<TiranaLoading onBack={onExit} />}><Revolucion onExit={onExit} /></Suspense>
+  </GameModeBoundary>;
   if (online) {
     return <main><p role="status">Online matches are unavailable in this restored version.</p>
       <Link to="/games/tiranastreets/lobby">Return to Tirana 27 lobby</Link>
