@@ -1,18 +1,21 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import {
-  ArrowLeft, ArrowRight, ArrowUp, Check, ChevronRight, Clock3, Flag, Footprints, Heart,
+  ArrowLeft, ArrowRight, ArrowUp, Check, ChevronRight, Clock3, Eye, Flag, Footprints, Heart,
   Lock, MapPin, Megaphone, Pause, Play, RotateCcw, Volume2, VolumeX, Zap
 } from 'lucide-react';
 import { MovementStick } from '../MovementStick';
 import { captureCityPointer } from '../captureCityPointer';
 import { begin, chapters, distance, effects, goal, prints, readProgress, saveProgress, step } from './campaign.mjs';
+import { unitSizes } from './formation.mjs';
 import { createStreet } from './scene';
 import { MarchAudio } from './sound';
 import { ArtBar } from './ArtBar';
+import { GearBar } from './GearBar';
+import { cheerStatus, cheerBeats, cheerBonus } from './cheer.mjs';
 import { artDuration, artKinds, type ArtKind } from './artActions.mjs';
 import './revolucion.css';
 
-type Phase = 'loading' | 'briefing' | 'playing' | 'paused' | 'result' | 'error';
+type Phase = 'loading' | 'briefing' | 'preview' | 'playing' | 'paused' | 'result' | 'error';
 type March = ReturnType<typeof begin>;
 const storage = () => {
   try { return window.localStorage; } catch { return undefined; }
@@ -31,6 +34,8 @@ function hud(s: March) {
     bearing: Math.atan2(target.x - s.player.x, s.player.z - target.z),
     action: stop.action, response: s.response, index: s.index, percent: s.progress / stop.hold * 100,
     time: Math.ceil(s.seconds), resolve: s.resolve, stamina: s.stamina, boost: s.boost,
+    equipped: { ...s.equipped }, armor: s.armor, gearNotice: s.gearNotice,
+    cheer: cheerStatus(s), beat: cheerBeats.filter(at => s.cheer.age >= at).length,
     message: s.noticeTime > 0 ? s.notice : '', warning: warning ? effects[warning.type].label : '',
     hit: s.stagger > 0, haze: s.blur > 0, outcome: s.outcome
   };
@@ -65,6 +70,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const [stage, setStage] = useState(() => Math.min(progress.completed, chapters.length - 1));
   const [attempt, setAttempt] = useState(0);
   const [phase, setPhase] = useState<Phase>('loading');
+  const [previewRows, setPreviewRows] = useState<1 | 2 | 3>(1);
   const [loading, setLoading] = useState('Loading Turi and the Tirana map');
   const [reload, setReload] = useState(0);
   const [muted, setMuted] = useState(false);
@@ -73,7 +79,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const host = useRef<HTMLDivElement>(null);
   const touch = useRef({ x: 0, y: 0, action: false, sprint: false });
   const keys = useRef(new Set<string>());
-  const artRequest = useRef<ArtKind>();
+  const request = useRef<ArtKind | 'cheer'>();
   const march = useMemo(() => begin(stage), [stage, attempt]);
   const [view, setView] = useState(() => hud(march));
   const { chapter } = march;
@@ -124,6 +130,8 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
 
   function pause() {
     audio.enable(false);
+    request.current = undefined;
+    setView(hud(march));
     setPhase('paused');
   }
 
@@ -149,13 +157,15 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           y: pad.y + Number(held('KeyW') || held('ArrowUp')) - Number(held('KeyS') || held('ArrowDown')),
           action: pad.action || held('KeyE') || held('Space'),
           sprint: pad.sprint || held('ShiftLeft') || held('ShiftRight'),
-          art: artRequest.current
+          art: request.current === 'cheer' ? undefined : request.current,
+          cheer: request.current === 'cheer'
         };
         // Keep collisions stable on phones where WebGL frames are far apart.
         for (let left = dt; left > 0; left -= 1 / 60) {
           step(march, input, Math.min(left, 1 / 60));
           // Only the first simulation step consumes a tap or key press.
-          input.art = artRequest.current = undefined;
+          input.art = request.current = undefined;
+          input.cheer = false;
         }
         audio.tick(march.elapsed, Math.min(1, stage / 6 + march.index * .13 + (100 - march.resolve) / 250));
         for (const event of march.events) audio.cue(event);
@@ -174,32 +184,48 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         }
       }
       try {
-        street.draw(march, dt, phase === 'briefing');
+        const frameTime = phase === 'paused' || phase === 'result' ? 0 : dt;
+        street.draw(march, frameTime, phase === 'briefing', phase === 'preview' ? previewRows : undefined);
       } catch (error) {
         console.error('Revolucion could not draw the city', error);
         audio.enable(false);
         setPhase('error');
         return;
       }
-      if ((playing && !march.outcome) || phase === 'briefing') ticket = requestAnimationFrame(draw);
+      if ((playing && !march.outcome) || phase === 'briefing' || phase === 'preview') ticket = requestAnimationFrame(draw);
     };
     ticket = requestAnimationFrame(draw);
-    const resize = () => { if (!playing && phase !== 'briefing') street.draw(march, 0, false); };
+    const resize = () => { if (phase === 'paused' || phase === 'result') street.draw(march, 0, false); };
     window.addEventListener('resize', resize);
     return () => {
       cancelAnimationFrame(ticket);
       window.removeEventListener('resize', resize);
     };
-  }, [audio, march, phase, playing, progress, stage]);
+  }, [audio, march, phase, playing, previewRows, progress, stage]);
+
+  useEffect(() => {
+    if (phase !== 'preview') return;
+    const back = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setPhase('briefing');
+    };
+    window.addEventListener('keydown', back);
+    return () => window.removeEventListener('keydown', back);
+  }, [phase]);
+
+  function choose(kind: ArtKind | 'cheer') {
+    const status = cheerStatus(march);
+    if (request.current || march.art || status === 'playing' || (kind === 'cheer' && status !== 'ready')) return;
+    request.current = kind;
+  }
 
   useEffect(() => {
     if (!playing) return;
     const down = (e: KeyboardEvent) => {
       if (e.code === 'Escape' || e.code === 'KeyP') pause();
       const digit = /^(?:Digit|Numpad)([1-5])$/.exec(e.code);
-      if (digit && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      if ((digit || e.code === 'KeyB') && !e.ctrlKey && !e.altKey && !e.metaKey) {
         e.preventDefault();
-        if (!e.repeat) artRequest.current = artKinds[Number(digit[1]) - 1];
+        if (!e.repeat) choose(digit ? artKinds[Number(digit[1]) - 1] : 'cheer');
         return;
       }
       if (!movementKeys.has(e.code)) return;
@@ -218,10 +244,10 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       window.removeEventListener('blur', pause);
       document.removeEventListener('visibilitychange', hidden);
       keys.current.clear();
-      artRequest.current = undefined;
+      request.current = undefined;
       touch.current = { x: 0, y: 0, action: false, sprint: false };
     };
-  }, [playing]);
+  }, [playing, march]);
 
   const soundButton = <button className="rv-icon" aria-label={muted ? 'Enable sound' : 'Mute sound'}
     onClick={() => { audio.enable(playing && muted); setMuted(!muted); }}>
@@ -229,10 +255,12 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   </button>;
   const lobby = <button className="rv-back" onClick={onExit}><ArrowLeft size={17} /> Tirana 27 lobby</button>;
   const prompt = view.response ? 'Release for the reply' : 'Hold ' + view.action;
+  const cheerLabel = view.cheer === 'spent' ? 'Next objective' : view.cheer === 'busy' ? 'After art' : '+' + cheerBonus + 's';
   const collection = prints.filter((_, i) => progress.prints & (1 << i));
 
   return <main className="rv" aria-label="Tirana 27 Revolucion">
-    <div ref={host} className="rv-world" role="img" aria-label="Turi and the march in Tirana" />
+    <div ref={host} className="rv-world" role="img" aria-label={phase === 'preview'
+      ? `FNSH in ${previewRows} ${previewRows === 1 ? 'row' : 'rows'}` : 'Turi and the march in Tirana'} />
     {phase === 'loading' && <section className="rv-overlay"><div className="rv-panel">
       <div className="rv-kicker">Tirana 27</div>
       <h2>Revolucion</h2>
@@ -240,7 +268,14 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       {lobby}
     </div></section>}
     {phase === 'briefing' && <section className="rv-brief">
-      <div className="rv-top">{lobby}{soundButton}</div>
+      <div className="rv-top">
+        {lobby}
+        <button className="rv-back rv-preview-open" aria-label="Preview FNSH"
+          onClick={() => { setPreviewRows(1); setPhase('preview'); }}>
+          <Eye size={17} /> FNSH
+        </button>
+        {soundButton}
+      </div>
       <div className="rv-story">
         <div className="rv-kicker"><Flag size={15} fill="currentColor" /> Tirana 27 &nbsp; / &nbsp; Fictional campaign</div>
         <h1>Revolucion</h1>
@@ -254,10 +289,26 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         <div className="rv-kicker"><MapPin size={14} /> {chapter.place}</div>
         <h2>{chapter.title}</h2>
         <p>{chapter.story}</p>
-        <p className="rv-tip">{chapter.tip}</p>
+        <p className="rv-tip">{chapter.tip} Walk over gear to equip it. Pick up the inflatable bat to cheer.</p>
         <button className="rv-primary" onClick={start}>{stage < progress.completed ? 'Replay mission' : 'Start mission'} <ArrowRight /></button>
         <div className="rv-keyboard">WASD / Arrows to move · Shift to sprint · E to interact · 1–5 for street art</div>
         {!saved && <p role="status">Saving is unavailable. Progress lasts for this session.</p>}
+      </div>
+    </section>}
+    {phase === 'preview' && <section className="rv-preview" aria-label="FNSH preview">
+      <div className="rv-preview-heading">
+        <button className="rv-preview-back" aria-label="Back to briefing" title="Back to briefing"
+          onClick={() => setPhase('briefing')}><ArrowLeft size={20} /></button>
+        <div>
+          <div className="rv-kicker"><MapPin size={13} /> {chapter.place}</div>
+          <strong>FNSH · {unitSizes[stage]} officers</strong>
+        </div>
+      </div>
+      <div className="rv-preview-rows" role="group" aria-label="Preview rows">
+        {([1, 2, 3] as const).map(n => <button key={n} aria-pressed={n === previewRows}
+          onClick={() => setPreviewRows(n)}>
+          <i aria-hidden="true" style={{ height: n * 5 }} />{n} {n === 1 ? 'row' : 'rows'}
+        </button>)}
       </div>
     </section>}
     {playing && <section className="rv-hud">
@@ -270,25 +321,39 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
             <b style={{ width: (i < view.index ? 100 : i === view.index ? view.percent : 0) + '%' }} />
           </i>)}</div>
         </div>
-        <div className="rv-time" data-low={view.time <= 15}><Clock3 size={16} /> {clock(view.time)}</div>
-        {soundButton}
-        <button className="rv-icon" onClick={pause} aria-label="Pause"><Pause size={21} fill="currentColor" /></button>
-      </div>
-      <div className="rv-status">
-        <div><Heart size={15} fill="currentColor" /> Resolve <b>{view.resolve}</b></div>
-        <i><b style={{ width: view.resolve + '%' }} /></i>
-        <i className="rv-stamina"><b style={{ width: view.stamina + '%' }} /></i>
-        {view.boost > 0 && <div><Zap size={14} /> Sprint +{Math.ceil(view.boost)}s</div>}
-      </div>
-      <div className="rv-callouts" aria-live="polite">
-        {view.warning && <span className="rv-warning">{view.warning}</span>}
-        {view.message && <span>{view.message}</span>}
+        <div className="rv-tools">
+          <div className="rv-time" data-low={view.time <= 15}><Clock3 size={16} /> {clock(view.time)}</div>
+          {soundButton}
+          <button className="rv-icon" onClick={pause} aria-label="Pause"><Pause size={21} fill="currentColor" /></button>
+          <GearBar equipped={view.equipped} armor={view.armor} />
+        </div>
+        <div className="rv-status">
+          <div><Heart size={15} fill="currentColor" /> Resolve <b>{view.resolve}</b></div>
+          <i><b style={{ width: view.resolve + '%' }} /></i>
+          <i className="rv-stamina"><b style={{ width: view.stamina + '%' }} /></i>
+          {view.boost > 0 && <div><Zap size={14} /> Sprint +{Math.ceil(view.boost)}s</div>}
+        </div>
+        <div className="rv-callouts" aria-live="polite">
+          {view.warning && <span className="rv-warning">{view.warning}</span>}
+          {view.gearNotice ? <span className="rv-equipped">{view.gearNotice}</span> : view.message && <span>{view.message}</span>}
+        </div>
       </div>
       <div className="rv-guidance" data-ready={view.near}>
         {view.near ? <><Megaphone size={17} />{prompt}<kbd>E</kbd></>
           : <><ArrowUp size={18} style={{transform: 'rotate(' + view.bearing + 'rad)'}} /> {view.meters} m</>}
       </div>
-      <ArtBar current={view.art} remaining={view.remaining} choose={kind => { artRequest.current = kind; }} />
+      <fieldset className="rv-art-lock" disabled={view.cheer === 'playing'}>
+        <ArtBar current={view.art} remaining={view.remaining} choose={choose} />
+      </fieldset>
+      {view.cheer !== 'missing' && <button className="rv-cheer" data-status={view.cheer}
+        aria-label={view.cheer === 'playing' ? 'Cheering · beat ' + view.beat + ' of 4' : 'Cheer · ' + cheerLabel}
+        aria-keyshortcuts="B" disabled={view.cheer !== 'ready'} onClick={() => choose('cheer')}>
+        <img src="/assets/tirana-streets/revolucion/cheer-bat.png" alt="" draggable={false} />
+        <kbd>B</kbd>
+        <span>Cheer{view.cheer === 'playing'
+          ? <b>{cheerBeats.map((at, i) => <i key={at} data-lit={i < view.beat} />)}</b>
+          : <small>{cheerLabel}</small>}</span>
+      </button>}
       <div className="rv-controls">
         <MovementStick className="rv-stick" label="Move Turi" disabled={false} deadzone={.08}
           claim={() => true} release={() => {}} move={(x, y) => { touch.current.x = x; touch.current.y = y; }} />
@@ -296,15 +361,21 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         <HoldButton label={view.response ? 'Release' : view.action} active={view.near} touch={v => touch.current.action = v} />
       </div>
     </section>}
-    {phase === 'paused' && <section className="rv-overlay">
-      <div className="rv-panel">
-        <div className="rv-kicker">Paused · {chapter.place}</div>
-        <h2>{view.label}</h2><p>{chapter.tip}</p>
-        <p>Stay clear of the red zones. Street prints restore resolve, add time or boost your sprint.</p>
-        <p>Tap a street art icon or press 1–4 for a pavement splash or print. Press 5 for five rounds of fireworks. These effects are cosmetic.</p>
-        <button className="rv-primary" onClick={start}><Play size={18} /> Resume</button>
-        <button className="rv-back" onClick={() => openChapter(stage)}><RotateCcw size={16} /> Restart mission</button>
-        {lobby}
+    {phase === 'paused' && <section className="rv-overlay rv-paused">
+      <div className="rv-panel rv-pause">
+        <div>
+          <div className="rv-kicker">Paused · {chapter.place}</div>
+          <h2>{view.label}</h2><p>{chapter.tip}</p>
+          <p>Avoid red zones. Street prints grant time, resolve or sprint boosts.</p>
+          <p>Tap icons or press 1–4 for pavement art and 5 for five fireworks bursts. Art is cosmetic.</p>
+          <p>Collect the inflatable bat. Tap Cheer or press B for a four-beat chant and +{cheerBonus}s once per objective.</p>
+        </div>
+        <GearBar equipped={view.equipped} armor={view.armor} detailed />
+        <div className="rv-pause-actions">
+          <button className="rv-primary" onClick={start}><Play size={18} /> Resume</button>
+          <button className="rv-back" onClick={() => openChapter(stage)}><RotateCcw size={16} /> Restart mission</button>
+          {lobby}
+        </div>
       </div>
     </section>}
     {phase === 'result' && <section className="rv-overlay">

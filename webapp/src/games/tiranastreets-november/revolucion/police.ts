@@ -59,6 +59,32 @@ function fitSleeves(model: THREE.Group, lod?: ForceLOD) {
   geometry.setIndex(visible);
 }
 
+function prepareOfficerRig(group: THREE.Group) {
+  let shared: THREE.Skeleton | undefined;
+  group.traverse(mesh => {
+    if (!(mesh instanceof THREE.SkinnedMesh)) return;
+
+    // frame() already measured the local bind pose. Allow for stride and arm
+    // motion without skinning every source vertex again on first visibility.
+    const box = mesh.boundingBox;
+    if (!mesh.boundingSphere && box && !box.isEmpty()) {
+      const sphere = box.getBoundingSphere(new THREE.Sphere());
+      sphere.radius += .75;
+      if (Number.isFinite(sphere.radius)) mesh.boundingSphere = sphere;
+    }
+
+    // SkeletonUtils clones one skeleton per mesh, even when all seven parts
+    // use the same bones. Keep the palette private to this officer.
+    const skin = mesh.skeleton;
+    if (!skin || skin.boneTexture || !skin.bones.length) return;
+    const first = shared ??= skin;
+    if (skin !== first && skin.boneInverses === first.boneInverses &&
+        skin.bones.length === first.bones.length && skin.bones.every((bone, i) => bone === first.bones[i])) {
+      mesh.skeleton = first;
+    }
+  });
+}
+
 /** The same uniform, vehicle, rig and compact mesh used by Street Career.
  * Instances share their source geometry and maps for the whole campaign. */
 export async function loadPolice(signal = new AbortController().signal) {
@@ -119,6 +145,7 @@ export async function loadPolice(signal = new AbortController().signal) {
       officer(seed: number) {
         const group = instance(officerFrame);
         if (lod) applyForceLOD(group, lod, true);
+        prepareOfficerRig(group);
         const mixer = new THREE.AnimationMixer(group);
         instances.set(group, mixer);
         const stand = mixer.clipAction(idle).play();

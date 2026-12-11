@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { gear } from '../webapp/src/games/tiranastreets-november/revolucion/gear.mjs';
 
 const root = new URL('../webapp/public/assets/tirana-streets/revolucion/', import.meta.url);
 const asset = name => readFileSync(new URL(name, root));
@@ -22,9 +23,10 @@ test('the handheld models have the names, real-world scale and UVs used by the r
   }
 });
 
-test('street sculpture artwork uses transparent PNGs with source credits', () => {
+test('street sculptures and wearable gear use transparent PNGs with source credits', () => {
   const credits = asset('CREDITS.md').toString();
-  for (const file of ['glass-art.png', 'stone-art.png']) {
+  const icons = gear.map(({ id }) => 'gear-' + id + '.png');
+  for (const file of ['glass-art.png', 'stone-art.png', 'cheer-bat.png', ...icons]) {
     const png = asset(file);
     assert.equal(png.toString('hex', 0, 8), '89504e470d0a1a0a', file);
     assert.equal(png.toString('ascii', 12, 16), 'IHDR', file);

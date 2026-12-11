@@ -6,6 +6,10 @@ The mode loads the same city renderer, landmarks, roads and world data as Street
 
 ### FNSH and the street
 
+The five chapters feature one group of 15, 16, 17, 18 and 20 officers respectively. They begin in one line, walk into two rows after the first objective and form three rows for the final objective. When the crowd first answers Turi’s final chant, they return to one line. These changes follow story progress and leave Turi’s route clear.
+
+Select **FNSH** on the mission briefing to see that chapter’s group up close. Use the row buttons to preview each transition. Back or Escape returns to the briefing. The preview leaves the mission timer and saved progress untouched.
+
 Officers carry curved transparent shields. As Turi, a companion or a marcher approaches, officers turn toward the nearest person and gradually raise their shields. Their hands follow the grips as they walk. They lower their shields again as the crowd moves away. This reaction has no effect on resolve.
 
 Each route has a white tanker and a black water-service truck parked along opposite edges. Both are original designs with fictional plates. Turi, companions and followers share a walking boundary around the vehicles, and the camera moves inward to keep Turi visible beside them.
@@ -15,6 +19,23 @@ The existing arcade zones show ground ripples, water droplets or drifting mist a
 ## Play
 
 Move with the left stick, WASD or the arrow keys. Hold Sprint or Shift for a burst of speed. The compass points to the current objective. Hold the indicated action button, E or Space in the marked circle. Pause with the pause button, P or Escape. Leaving the tab pauses the mission.
+
+### Mission gear
+
+Walk over a floating piece of gear to equip it. Each route has one of each item. The four bonuses work together for the current attempt. Turi wears the items as he moves, and the HUD marks each collected item. Pause to check the bonuses and remaining armor.
+
+| Pickup | Bonus |
+| --- | --- |
+| Gas mask | Halves the resolve cost of mist and drone zones. |
+| Ski goggles | Cut the duration of screen blur by 70%. |
+| Builder’s helmet | Halves the time Turi staggers. |
+| Bulletproof vest | Adds 30 armor points. Armor absorbs the remaining cost after the mask bonus, then any excess comes out of resolve. |
+
+Goggles and the helmet also shorten an effect already in progress. A spent vest stays visible on Turi with zero armor on the HUD. Restarting or switching missions clears the gear and restores all four pickups. Saved street prints are separate.
+
+### Crowd cheer
+
+Pick up the red inflatable baseball bat marked **27** near the start of any mission. Press **B** or tap **Cheer** to lead a four-beat chant. Turi and the marchers raise the props together. The fourth beat adds four seconds to the mission clock. Each objective gives you one cheer, and the button becomes available again when you advance. You can keep moving during the chant. Street art and the cheer take turns, and the bat has no combat action.
 
 ### Street art
 

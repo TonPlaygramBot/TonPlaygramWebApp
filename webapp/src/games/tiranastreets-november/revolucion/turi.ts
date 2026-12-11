@@ -7,8 +7,53 @@ import { humanoidBones, normalizePlayableHuman, solveHumanoidLimb } from '../str
 import { prepareHumanMaterials } from '../street-career/humanMaterials.mjs';
 import { prepareTuriWardrobe, selectedTuriOutfit } from '../turiWardrobe.mjs';
 import { disposeWeaponResources as disposeModel } from '../weaponModelResources';
+import { createGearModels } from './gearModels';
+import { createCheerBat } from './cheerBat';
+import { cheerDuration, cheerPulse } from './cheer.mjs';
 
-function player(gltf: GLTF) {
+// Fit in normalized bind space, before the first animation sample. attach()
+// preserves the fit across the authored rig's bone rotations and root scale.
+function attachGear(model: THREE.Group, bones: Map<string, THREE.Bone>, original: boolean) {
+  const gear = createGearModels(original);
+  // The pickups have their own transforms. Turi owns the shared materials
+  // and geometry, including the lens texture, for the entire street scene.
+  const displayModels = {
+    mask: gear.mask.clone(), goggles: gear.goggles.clone(),
+    helmet: gear.helmet.clone(), vest: gear.vest.clone()
+  };
+  const head = bones.get('head')!;
+  function fit(item: THREE.Group, bone: THREE.Bone, y: number, z: number) {
+    item.visible = false;
+    item.position.set(0, y, z);
+    model.add(item);
+    bone.attach(item);
+  }
+  // The original GLB has a narrower head and a taller, leaner torso.
+  if (original) {
+    gear.mask.scale.set(.91, .91, 1.04);
+    gear.goggles.scale.set(.91, 1, .93);
+    gear.helmet.scale.set(.92, 1, .94);
+    gear.vest.scale.set(.97, 1.1, .94);
+  } else {
+    gear.mask.scale.set(.94, 1, 1.065);
+    gear.goggles.scale.set(.97, 1, 1.025);
+    gear.vest.scale.y = 1.07;
+  }
+  fit(gear.mask, head, original ? 1.584 : 1.567, .022);
+  fit(gear.goggles, head, original ? 1.658 : 1.648, .006);
+  fit(gear.helmet, head, original ? 1.769 : 1.757, .003);
+  gear.vest.rotation.x = original ? -.11 : -.09;
+  fit(gear.vest, bones.get('spine1')!, original ? 1.306 : 1.278, original ? -.037 : -.012);
+  function wear(equipped: Record<keyof typeof gear, boolean>) {
+    gear.mask.visible = equipped.mask;
+    gear.goggles.visible = equipped.goggles;
+    gear.helmet.visible = equipped.helmet;
+    gear.vest.visible = equipped.vest;
+  }
+  return { wear, displayModels };
+}
+
+function player(gltf: GLTF, original: boolean) {
   const model = normalizePlayableHuman(gltf.scene);
   const group = new THREE.Group();
   // Turi's authored forward is +Z. The outer group follows the march along -Z.
@@ -44,15 +89,20 @@ function player(gltf: GLTF) {
     point.z += z;
     solveHumanoidLimb(model, bones, side, model.localToWorld(point));
   }
+  const inflatable = createCheerBat();
   let lift = 0;
-  function animate(dt: number, stride: number, rally: boolean, briefing = false, tossAge = -1) {
+  function animate(dt: number, stride: number, rally: boolean, briefing = false, tossAge = -1, cheerAge = -1) {
     // Keep both gaits on the same foot when crossing the sprint threshold.
     const moving = THREE.MathUtils.smoothstep(stride, .025, .23);
     const sprint = THREE.MathUtils.smoothstep(stride, .59, .82);
     const cadence = THREE.MathUtils.lerp(.78, 1.95, stride);
-    const toss = THREE.MathUtils.smoothstep(tossAge, 0, .19) * (1 - THREE.MathUtils.smoothstep(tossAge, .56, .96));
-    idle.setEffectiveWeight((1 - moving) * (1 - toss));
-    forward.setEffectiveWeight((1 - moving) * toss);
+    inflatable.visible = cheerAge >= 0 && cheerAge < cheerDuration;
+    const raise = inflatable.visible ? THREE.MathUtils.smoothstep(cheerAge, 0, .21)
+      * (1 - THREE.MathUtils.smoothstep(cheerAge, cheerDuration - .27, cheerDuration)) : 0;
+    const toss = inflatable.visible ? 0 : THREE.MathUtils.smoothstep(tossAge, 0, .19) * (1 - THREE.MathUtils.smoothstep(tossAge, .56, .96));
+    const faceAhead = Math.max(raise, toss);
+    idle.setEffectiveWeight((1 - moving) * (1 - faceAhead));
+    forward.setEffectiveWeight((1 - moving) * faceAhead);
     walk.setEffectiveWeight(moving * (1 - sprint)).setEffectiveTimeScale(cadence * walk.getClip().duration);
     run.setEffectiveWeight(sprint).setEffectiveTimeScale(cadence * run.getClip().duration);
     // Restore the authored pose before each mixer sample, including paused frames.
@@ -71,9 +121,18 @@ function player(gltf: GLTF) {
 
     for (const { bone, base } of upperBody) base.copy(bone.quaternion);
     lift = THREE.MathUtils.damp(lift, rally ? 1 : 0, 12, dt);
-    if (lift > .001) {
-      reach('right', -.24, .46 + .065 * Math.sin(mixer.time * 6), .13);
-      for (const { bone, base } of upperBody) bone.quaternion.slerp(base, 1 - lift);
+    const raised = Math.max(lift, raise);
+    if (raised > .001) {
+      const wave = .46 + .065 * Math.sin(mixer.time * 6);
+      const bounce = .335 + .115 * cheerPulse(cheerAge);
+      reach('right', -.24, THREE.MathUtils.lerp(wave, bounce, raise), .13);
+      for (const { bone, base } of upperBody) bone.quaternion.slerp(base, 1 - raised);
+    }
+    if (inflatable.visible) {
+      // Follow the palm, keeping the print upright as the wrist rolls.
+      model.worldToLocal(handPosition(inflatable.position));
+      inflatable.rotation.z = .095 + .025 * Math.sin(cheerAge * Math.PI * 2);
+      inflatable.scale.setScalar(raise);
     }
     if (toss > 0) {
       // A playful sweep, with a little extra bounce past the .42 s release.
@@ -90,9 +149,11 @@ function player(gltf: GLTF) {
     }
   }
 
-  animate(0, 0, false);
   const release = prepareHumanMaterials(model);
   prepareTuriWardrobe(model, selectedTuriOutfit());
+  const { wear, displayModels } = attachGear(model, bones, original);
+  model.add(inflatable);
+  animate(0, 0, false);
   function dispose() {
     group.removeFromParent();
     mixer.stopAllAction();
@@ -100,7 +161,7 @@ function player(gltf: GLTF) {
     release();
     disposeModel([model]);
   }
-  return { group, animate, handPosition, dispose };
+  return { group, animate, handPosition, wear, displayModels, dispose };
 }
 
 // Same Turi selection, fallback and byte cache as Street Career. Both GLBs embed
@@ -114,7 +175,7 @@ export async function loadTuri(signal?: AbortSignal) {
       const bytes = await loadPlayerModelBytes(url, { signal });
       gltf = await loader.parseAsync(bytes, new URL('.', new URL(url, window.location.href)).href);
       signal?.throwIfAborted();
-      return player(gltf);
+      return player(gltf, url === ORIGINAL_TURI_URL);
     } catch (error) {
       if (gltf) disposeModel([gltf.scene]);
       if (!signal?.aborted) discardPlayerModelBytes(url);

@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import { createWaterFleet } from './waterFleet';
 import { createWeatherEffects } from './weatherEffects';
-import { keepInLane, parkingFor, postDepth, shieldReadiness } from './streetLayout.mjs';
+import { keepInLane, parkingFor } from './streetLayout.mjs';
+import { assemblyZ, vehicleZ } from './formation.mjs';
+import { createOfficerGroup } from './officerGroup';
+import { createGearDisplays } from './gearDisplays';
+import { cheerDuration, cheerPulse } from './cheer.mjs';
 import { CityRenderer } from '../renderer';
 import { environmentAt } from '../../tirana-environment/weatherCore.mjs';
 import { loadCrowd, createDrone } from './cast';
@@ -167,10 +171,10 @@ function buildMarch(
   const shadeTemplate = vehicleShadow();
   const truckShadows = { white: shadeTemplate, black: shadeTemplate.clone() };
   scene.add(fleet.white, fleet.black, truckShadows.white, truckShadows.black);
-  const patrols: (ReturnType<typeof police.officer> & { slot: number; side: number; walking: boolean })[] = [];
+  const unit = createOfficerGroup(scene, police);
   for (const side of [-1, 1]) {
     const car = police.vehicle();
-    car.position.set(side * 6, 0, -76);
+    car.position.set(side * 6, 0, vehicleZ);
     car.rotation.y = Math.PI + side * .25;
     cars.add(car);
     const shade = shadeTemplate.clone();
@@ -178,16 +182,8 @@ function buildMarch(
     shade.position.set(car.position.x, .035, car.position.z);
     shade.scale.set(1.36, 1, 2.55);
     shade.rotation.y = car.rotation.y;
-    for (let i = 0; i < 8; i++) {
-      const officer = police.officer(patrols.length);
-      const walking = i < 5;
-      officer.group.position.x = side * (walking ? 9.75 : .8 + (i - 5) * 1.4);
-      officer.group.rotation.y = Math.PI;
-      scene.add(officer.group);
-      patrols.push({ ...officer, slot: i, side, walking });
-    }
   }
-  const characters = [turi, ...people, ...patrols];
+  const characters = [turi, ...people, ...unit.officers];
   // Soft contact shadows for the mobile renderer, shared by the entire crowd.
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 64;
@@ -229,6 +225,7 @@ function buildMarch(
     return poster(i);
   });
   scene.add(...posters);
+  const displayGear = createGearDisplays(scene, turi.displayModels);
   const breeze = new THREE.InstancedMesh(new THREE.PlaneGeometry(.11, .22),
     new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), 190);
   breeze.frustumCulled = false;
@@ -241,12 +238,15 @@ function buildMarch(
   const view = { target: new THREE.Vector3(), elapsed: 0 };
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let time = 0, stage = -1, briefing = true, exhibitView = 0;
-  function draw(march: March, dt: number, intro: boolean) {
+  function draw(march: March, dt: number, intro: boolean, previewRows = 0) {
+    // The third route starts on the bridge but the last scene is at street level.
+    const floor = march.stage === 2 ? -.08 : 0;
     if (stage !== march.stage) {
       stage = march.stage;
       const route = routeFor(stage);
       scene.position.set(route.x, route.y, route.z);
       scene.rotation.y = route.yaw;
+      cars.position.y = floor;
       for (const bay of parkingFor(stage)) {
         const truck = fleet[bay.model];
         truck.position.set(bay.x, 0, bay.z);
@@ -268,12 +268,14 @@ function buildMarch(
     const tossAge = action && action.kind !== 'fireworks' ? action.age : -1;
     const exhibit = action && isPrint(action.kind) ? action : null;
     const showAge = action?.kind === 'fireworks' ? action.age : -1;
-    const cheer = march.chanting || march.outcome === 'win' || (showAge > .2 && showAge < 3.6);
+    const cheerAge = march.cheer.age;
+    const cheer = cheerAge >= 0 || march.chanting || march.outcome === 'win' || (showAge > .2 && showAge < 3.6);
     const angle = stride > .1 && !(tossAge >= 0 && tossAge < .72) ? Math.atan2(-p.vx, -p.vz) : 0;
     const turn = angle - turi.group.rotation.y;
     if (intro) turi.group.rotation.y = Math.PI - (tall ? .12 : .38);
     else turi.group.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-16 * dt));
-    turi.animate(dt, Math.min(1, speed / 7.6), cheer, intro, tossAge);
+    turi.wear(march.equipped);
+    turi.animate(dt, Math.min(1, speed / 7.6), cheer, intro, tossAge, cheerAge);
     if (tossAge >= 0) scene.worldToLocal(turi.handPosition(palm));
     art.update(action, palm);
     fireworks.update(showAge);
@@ -285,7 +287,9 @@ function buildMarch(
       partner.group.rotation.y = Math.atan2(friend.x - p.x, friend.z - p.z);
       partner.animate(time, friend.moving ? 1 : 0, 0);
     }
-    cars.visible = p.z < -16;
+    cars.visible = !!previewRows || p.z < -16;
+    fleet.white.visible = fleet.black.visible = !previewRows;
+    truckShadows.white.visible = truckShadows.black.visible = !previewRows;
     fleet.update(time, reduceMotion.matches);
     marchers.forEach(({ group, animate }, i) => {
       const side = i % 2 ? 1 : -1;
@@ -299,7 +303,7 @@ function buildMarch(
       group.position.x += (lane - group.position.x) * blend;
       group.position.z += (p.z + z - group.position.z) * blend;
       keepInLane(group.position, stage);
-      animate(time, stride, cheer || intro ? 1 : .16);
+      animate(time, stride, cheer || intro ? 1 : .16, cheerAge);
     });
     bystanders.forEach((row, i) => row.forEach(({ group, animate }, j) => {
       const stop = march.chapter.stops[i];
@@ -312,44 +316,19 @@ function buildMarch(
       if (j === 3) group.rotation.y = Math.PI;
       animate(time, 0, march.index === i ? .9 : .1);
     }));
-    // The same group of officers is reused across all five routes. Look at the
-    // closest visible marcher, including Era and the people at each stop.
-    patrols.forEach(({ group, animate, walking, slot, side }, i) => {
-      const phase = time * .87 + i;
-      const center = walking ? postDepth(stage, side, slot) : -75;
-      const pos = group.position;
-      pos.z = center + (walking ? Math.sin(phase) * 1.45 : 0);
-      const wasVisible = group.visible;
-      group.visible = pos.z < p.z + 5 && Math.hypot(pos.x - p.x, pos.z - p.z) < 34;
-      if (!group.visible) return;
-      let nearest = turi.group.position;
-      let gap = distance(pos, nearest);
-      for (const person of people) {
-        if (!person.group.visible) continue;
-        const d = distance(pos, person.group.position);
-        if (d < gap) {
-          nearest = person.group.position;
-          gap = d;
-        }
-      }
-      const alert = shieldReadiness(gap);
-      // Blend the shortest turn so a changing neighbour never snaps the pose.
-      const baseYaw = walking ? Math.atan2(pos.x, THREE.MathUtils.clamp(pos.z - p.z, -8, 8)) : Math.PI;
-      const delta = Math.atan2(pos.x - nearest.x, pos.z - nearest.z) - baseYaw;
-      const turn = baseYaw + Math.atan2(Math.sin(delta), Math.cos(delta)) * alert - group.rotation.y;
-      const ease = wasVisible && !briefing ? 1 - Math.exp(-6 * dt) : 1;
-      group.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * ease;
-      animate(dt, walking ? Math.abs(Math.cos(phase)) * .32 : 0, alert);
-    });
+    turi.group.visible = !previewRows;
+    if (previewRows) for (const actor of people) actor.group.visible = false;
+    const halfWidth = unit.draw(march, dt, previewRows, people, floor);
     briefing = intro;
     let count = 0;
     for (const { group } of characters) {
       if (!group.visible) continue;
       const { x, z } = group.position;
-      shadows.setMatrixAt(count++, matrix.makeScale(.57, 1, .74).setPosition(x + .05, .03, z + .09));
+      shadows.setMatrixAt(count++, matrix.makeScale(.57, 1, .74).setPosition(x + .05, group.position.y + .03, z + .09));
     }
     shadows.count = count;
     shadows.instanceMatrix.needsUpdate = true;
+    drone.visible = breeze.visible = !previewRows;
     const overhead = march.hazards.find(h => h.type === 'drone');
     const follow = 1 - Math.exp(-dt * (overhead ? 3 : 1.6));
     drone.position.x += ((overhead?.x ?? 6 * Math.sin(time * .47)) - drone.position.x) * follow;
@@ -364,23 +343,25 @@ function buildMarch(
     zone.material.color.setHex(tint);
     beacon.material.color.setHex(tint);
     guide.material.color.setHex(tint);
-    destination.visible = !intro;
+    destination.visible = !intro && !previewRows;
     destination.position.set(target.x, 0, target.z);
     beacon.visible = !near;
     beacon.position.y = 3.3 + Math.sin(time * 4) * .26;
     beacon.rotation.y = time * 2;
-    halo.visible = !intro;
+    halo.visible = !intro && !previewRows;
     halo.position.set(p.x, .055, p.z);
-    guide.visible = !intro && !near;
+    halo.scale.setScalar(.61 + (reduceMotion.matches ? 0 : cheerPulse(cheerAge) * .28));
+    guide.visible = !intro && !previewRows && !near;
     const d = Math.max(.1, distance(p, target));
     guide.position.set(p.x + (target.x - p.x) / d * 2.45, .19, p.z + (target.z - p.z) / d * 2.45);
     guide.rotation.y = Math.atan2(p.x - target.x, p.z - target.z);
     // Keep a nearby floating collectible from obscuring the prop in midair.
     const inFlight = THREE.MathUtils.smoothstep(tossAge, .24, .5) *
       (1 - THREE.MathUtils.smoothstep(tossAge, .93, 1.2));
+    displayGear(march, time, reduceMotion.matches, intro || !!previewRows, tall);
     march.pickups.forEach((item, i) => {
       const print = posters[item.type];
-      print.visible = !intro && !item.taken;
+      print.visible = !intro && !previewRows && !item.taken;
       if (!print.visible) return;
       const behindProp = Math.abs(item.x - p.x - .7) < 1.5 && Math.abs(item.z - p.z + 5) < 4;
       // Keep the two street sculptures grounded. Hide a nearby pickup while
@@ -424,9 +405,20 @@ function buildMarch(
       exhibitView = THREE.MathUtils.damp(exhibitView, targetView, 9, dt);
     }
     const detail = exhibit ? exhibitView * THREE.MathUtils.smoothstep(artDuration(exhibit.kind) - tossAge, 0, .85) : 0;
-    camera.fov = intro ? 49 : (tall ? 65 : 58) + sky * 6 - close * 5 - detail * 10;
+    // Include the first row of marchers while the group celebrates.
+    const chorus = reduceMotion.matches ? 0 : THREE.MathUtils.smoothstep(cheerAge, 0, .5) *
+      (1 - THREE.MathUtils.smoothstep(cheerAge, 1.6, cheerDuration));
+    camera.fov = previewRows ? 39 : intro ? 49 : (tall ? 65 : 58) + sky * 6 - close * 5 - detail * 10 + chorus * 4;
     camera.updateProjectionMatrix();
-    if (intro) {
+    if (previewRows) {
+      // Keep every member in frame, including the expansion between layouts.
+      const fit = halfWidth * 1.16 / (camera.aspect * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+      const span = Math.max(9, fit);
+      const height = span * (tall ? .42 : .36);
+      const sway = reduceMotion.matches ? 0 : Math.sin(time * .32) * .075;
+      camera.position.set(span * sway, height + 1.4, assemblyZ + span);
+      focus.set(0, .86, assemblyZ - .76);
+    } else if (intro) {
       const offset = tall ? 0 : -1.38;
       camera.position.set(offset + Math.sin(time * .24) * .45, tall ? 1.85 : 1.45, tall ? 4.8 : 3.65);
       focus.set(offset, tall ? -1.2 : .96, -4);
@@ -441,7 +433,7 @@ function buildMarch(
         const blend = THREE.MathUtils.smoothstep(past, -1, 4) * (1 - THREE.MathUtils.smoothstep(past, 9, 14));
         camera.position.x -= Math.sign(bay.x) * near * blend * 3.9;
       }
-      focus.set(p.x * .89 + close * .36, 2 + sky * 1.35 - close * .78, p.z - 5 + close * 2.85);
+      focus.set(p.x * .89 + close * .36, 2 + sky * 1.35 - close * .78, p.z - 5 + close * 2.85 + chorus * 3.7);
       if (detail > 0) {
         const { x, y, z } = art.displayPosition;
         const stone = exhibit?.kind === 'stone';
@@ -456,13 +448,15 @@ function buildMarch(
     camera.position.applyMatrix4(scene.matrixWorld);
     camera.lookAt(focus.applyMatrix4(scene.matrixWorld));
     camera.updateMatrixWorld();
-    turi.group.getWorldPosition(view.target);
+    if (previewRows) view.target.copy(focus);
+    else turi.group.getWorldPosition(view.target);
     view.elapsed = time;
     city.render(null, '', dt, false, view);
   }
 
   function dispose() {
     scene.removeFromParent();
+    for (const model of Object.values(turi.displayModels)) model.removeFromParent();
     turi.dispose();
     police.dispose();
     fireworks.dispose();

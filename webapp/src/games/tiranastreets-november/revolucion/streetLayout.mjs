@@ -21,14 +21,6 @@ export function keepInLane(person, stage) {
   person.x = side * Math.min(Math.abs(person.x), edge);
 }
 
-// Allow enough space for the short walking loop even at the ends of each truck.
-export function postDepth(stage, side, index) {
-  const z = -8 - 14 * index;
-  const parked = parkingFor(stage)[side < 0 ? 0 : 1].z;
-  if (Math.abs(z - parked) >= 6) return z;
-  return parked + (z < parked ? -6 : 6);
-}
-
 export function shieldReadiness(distance) {
   const t = Math.max(0, Math.min(1, (6 - distance) / 3.5));
   return t * t * (3 - 2 * t);
