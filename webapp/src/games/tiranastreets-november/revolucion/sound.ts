@@ -8,6 +8,8 @@ const phrases = {
   lose: [349, 294, 220, 147]
 };
 
+type Cue = keyof typeof phrases | 'toss' | 'egg' | 'tomato' | 'stone' | 'flame' | 'firework';
+
 export class MarchAudio {
   private ctx?: AudioContext;
   private master?: GainNode;
@@ -90,9 +92,39 @@ export class MarchAudio {
     if (intensity > 0.5) this.note((beat + this.nextBeat) / 2, 0, 0.08, 0.055);
   }
 
-  cue(name: keyof typeof phrases) {
+  cue(name: Cue) {
     if (!this.enabled || !this.ctx) return;
     const now = this.ctx.currentTime;
+    // Tiny pitch slides and short slices of the drum noise for street art.
+    switch (name) {
+      case 'toss':
+        this.note(now, 310, .18, .12, 790);
+        this.note(now + .025, 0, .12, .045);
+        return;
+      case 'egg':
+      case 'tomato': {
+        const pitch = name === 'egg' ? 530 : 320;
+        this.note(now, 0, .12, .13);
+        this.note(now, pitch, .18, .25, 88);
+        this.note(now + .065, pitch * .7, .14, .14, 135);
+        return;
+      }
+      case 'stone':
+        this.note(now, 0, .09, .1);
+        this.note(now + .055, 0, .17, .075);
+        this.note(now + .06, 1320, .12, .08, 990);
+        return;
+      case 'flame':
+        this.note(now, 170, .32, .2, 490);
+        this.note(now + .045, 0, .36, .085);
+        return;
+      case 'firework':
+        this.note(now, 0, .25, .1);
+        this.note(now, 660, .21, .16, 880);
+        this.note(now + .055, 1175, .28, .12);
+        this.note(now + .12, 1760, .36, .09);
+        return;
+    }
     const ending = name === 'win' || name === 'lose';
     if (ending) {
       this.crowd!.gain.cancelScheduledValues(now);

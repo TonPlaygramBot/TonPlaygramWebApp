@@ -1,3 +1,5 @@
+import { stepArt } from './artActions.mjs';
+
 // Distances are in scene units. The march travels towards negative Z.
 const stop = (x, z, label, action, hold, kind = 'rally') => ({ x, z, label, action, hold, kind });
 
@@ -108,7 +110,7 @@ export function begin(stage) {
   const chapter = chapters[stage];
   /** @type {Array<{type: keyof typeof effects, x: number, z: number, age: number, hit: boolean}>} */
   const hazards = [];
-  /** @type {Array<'objective' | 'rally' | 'pickup' | 'warning' | 'hit' | 'win' | 'lose'>} */
+  /** @type {Array<'objective' | 'rally' | 'pickup' | 'warning' | 'hit' | 'win' | 'lose' | import('./artActions.mjs').ArtCue>} */
   const events = [];
   return {
     stage, chapter, index: 0, outcome: '', elapsed: 0, seconds: chapter.seconds,
@@ -116,6 +118,7 @@ export function begin(stage) {
     resolve: 100, stamina: 100, boost: 0, stagger: 0, blur: 0, sprinting: false,
     progress: 0, response: false, chanting: false, joined: 0, pulse: 0, prints: 0,
     nextEffect: 4, sequence: 0, hazards, events, notice: '', noticeTime: 0,
+    art: /** @type {import('./artActions.mjs').ArtAction | null} */ (null),
     pickups: [1, -6, 2, -2, 6, -2].map((x, i) => ({
       x: stage % 2 ? -x : x, z: -6 - 10 * i, type: (i + stage) % prints.length, taken: false
     }))
@@ -237,6 +240,7 @@ export function step(s, input, dt) {
   if (s.outcome) return;
   for (const field of ['stagger', 'boost', 'blur', 'noticeTime', 'pulse']) s[field] = Math.max(0, s[field] - dt);
   s.elapsed += dt;
+  s.art = stepArt(s.art, input.art, dt, s.events);
   s.seconds = Math.max(0, s.seconds - dt);
   walk(s, input, dt);
   pressure(s, dt);

@@ -256,3 +256,53 @@
 @media (pointer:coarse), (max-width:700px) {
   .rv kbd, .rv-keyboard { display: none; }
 }
+
+.rv-art {
+  position: absolute;
+  right: var(--x);
+  bottom: calc(var(--bottom) + 112px);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.rv-art button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  background: var(--glass);
+  border: 1px solid #fff4da70;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 800;
+  pointer-events: auto;
+}
+.rv-art kbd, .rv-art span {
+  position: absolute;
+  background: var(--ink);
+  padding: 0 3px;
+  line-height: 15px;
+  border-radius: 4px;
+}
+.rv-art kbd { top: -3px; left: -4px; border: none; }
+.rv-art span { bottom: 0; right: -2px; color: var(--gold); }
+.rv-art button:disabled { cursor: default; opacity: .55; }
+.rv-art button[data-active=true], .rv-art button:enabled:hover { opacity: 1; border-color: var(--gold); }
+.rv-art i {
+  position: absolute;
+  height: 3px;
+  bottom: 0;
+  left: 10%;
+  width: 80%;
+  transform-origin: left;
+  background: var(--gold);
+}
+@media (max-height: 540px) {
+  .rv-art { flex-direction: row; bottom: calc(var(--bottom) + 94px); gap: 5px; }
+  .rv-art button { width: 44px; height: 44px; }
+}
+@media (max-height: 540px) and (max-width: 550px) {
+  .rv-art { left: var(--x); right: auto; bottom: calc(var(--bottom) + 106px); }
+  .rv-guidance { bottom: calc(var(--bottom) + 160px); }
+}

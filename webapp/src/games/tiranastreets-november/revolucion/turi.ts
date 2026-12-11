@@ -24,21 +24,39 @@ function player(gltf: GLTF) {
     if (!clip) throw Error(`Missing Turi animation: ${name}`);
     return mixer.clipAction(clip).play();
   });
-  const raisedArm = ['rightarm', 'rightforearm'].map(name => {
+  // Blend out the idle clip's over-the-shoulder glance during a toss. Leave
+  // the walk and run clips ticking so the feet keep their phase.
+  const forward = mixer.clipAction(idle.getClip().clone()).play();
+  forward.time = idle.getClip().duration - .34;
+  forward.paused = true;
+  const upperBody = ['spine1', 'spine2', 'rightarm', 'rightforearm', 'righthand', 'leftarm', 'leftforearm'].map(name => {
     const bone = bones.get(name)!;
-    return { bone, base: bone.quaternion.clone() };
+    return { bone, base: bone.quaternion.clone(), beforeToss: new THREE.Quaternion() };
   });
+  const hand = bones.get('righthand')!;
+  function handPosition(out: THREE.Vector3) {
+    return hand.localToWorld(out.set(0, .082, .022));
+  }
+  function reach(side: 'left' | 'right', x: number, y: number, z: number) {
+    model.worldToLocal(bones.get(side + 'arm')!.getWorldPosition(point));
+    point.x += x;
+    point.y += y;
+    point.z += z;
+    solveHumanoidLimb(model, bones, side, model.localToWorld(point));
+  }
   let lift = 0;
-  function animate(dt: number, stride: number, rally: boolean, briefing = false) {
+  function animate(dt: number, stride: number, rally: boolean, briefing = false, tossAge = -1) {
     // Keep both gaits on the same foot when crossing the sprint threshold.
     const moving = THREE.MathUtils.smoothstep(stride, .025, .23);
     const sprint = THREE.MathUtils.smoothstep(stride, .59, .82);
     const cadence = THREE.MathUtils.lerp(.78, 1.95, stride);
-    idle.setEffectiveWeight(1 - moving);
+    const toss = THREE.MathUtils.smoothstep(tossAge, 0, .19) * (1 - THREE.MathUtils.smoothstep(tossAge, .56, .96));
+    idle.setEffectiveWeight((1 - moving) * (1 - toss));
+    forward.setEffectiveWeight((1 - moving) * toss);
     walk.setEffectiveWeight(moving * (1 - sprint)).setEffectiveTimeScale(cadence * walk.getClip().duration);
     run.setEffectiveWeight(sprint).setEffectiveTimeScale(cadence * run.getClip().duration);
     // Restore the authored pose before each mixer sample, including paused frames.
-    for (const { bone, base } of raisedArm) bone.quaternion.copy(base);
+    for (const { bone, base } of upperBody) bone.quaternion.copy(base);
     // The full idle turns to look behind him. Loop the forward-facing end of
     // the clip for the portrait, then restore the full clip as play begins.
     idle.paused = briefing;
@@ -51,16 +69,24 @@ function player(gltf: GLTF) {
     point.z = origin.z;
     hips.position.copy(hips.parent!.worldToLocal(model.localToWorld(point)));
 
-    for (const { bone, base } of raisedArm) base.copy(bone.quaternion);
+    for (const { bone, base } of upperBody) base.copy(bone.quaternion);
     lift = THREE.MathUtils.damp(lift, rally ? 1 : 0, 12, dt);
     if (lift > .001) {
-      // Follow the shoulder as the idle clip turns Turi's torso.
-      model.worldToLocal(raisedArm[0].bone.getWorldPosition(point));
-      point.x -= .24;
-      point.y += .46 + .065 * Math.sin(mixer.time * 6);
-      point.z += .13;
-      solveHumanoidLimb(model, bones, 'right', model.localToWorld(point));
-      for (const { bone, base } of raisedArm) bone.quaternion.slerp(base, 1 - lift);
+      reach('right', -.24, .46 + .065 * Math.sin(mixer.time * 6), .13);
+      for (const { bone, base } of upperBody) bone.quaternion.slerp(base, 1 - lift);
+    }
+    if (toss > 0) {
+      // A playful sweep, with a little extra bounce past the .42 s release.
+      for (const { bone, beforeToss } of upperBody) beforeToss.copy(bone.quaternion);
+      const sweep = THREE.MathUtils.smoothstep(tossAge, .15, .54);
+      const arc = Math.sin(Math.PI * sweep);
+      const rebound = THREE.MathUtils.smoothstep(tossAge, .42, .59);
+      bones.get('spine1')!.rotateX(.11 - .18 * sweep);
+      bones.get('spine2')!.rotateY(.43 * sweep - .13).rotateZ(.11 * arc);
+      reach('left', .24 + .09 * arc, -.34 + .11 * arc, .14 - .26 * sweep);
+      reach('right', -.14 - .14 * arc, -.35 + .65 * sweep, -.08 + .52 * Math.sin(1.9 * sweep) - .14 * rebound);
+      hand.rotateZ(.22 * arc);
+      for (const { bone, beforeToss } of upperBody) bone.quaternion.slerp(beforeToss, 1 - toss);
     }
   }
 
@@ -74,7 +100,7 @@ function player(gltf: GLTF) {
     release();
     disposeModel([model]);
   }
-  return { group, animate, dispose };
+  return { group, animate, handPosition, dispose };
 }
 
 // Same Turi selection, fallback and byte cache as Street Career. Both GLBs embed

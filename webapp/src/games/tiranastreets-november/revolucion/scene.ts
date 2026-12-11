@@ -6,6 +6,9 @@ import { begin, effects, goal, radius, distance, prints } from './campaign.mjs';
 import { loadTuri } from './turi';
 import { loadPolice } from './police';
 import { routeFor } from './route.mjs';
+import { artDuration } from './artActions.mjs';
+import { createStreetArt } from './streetArt';
+import { createFireworks } from './fireworks';
 
 type March = ReturnType<typeof begin>;
 const gold = 0xffd351;
@@ -121,6 +124,10 @@ function buildMarch(city: CityRenderer, turi: Awaited<ReturnType<typeof loadTuri
   const scene = new THREE.Group();
   city.scene.add(scene);
   scene.add(turi.group);
+  const art = createStreetArt();
+  const fireworks = createFireworks();
+  const palm = new THREE.Vector3();
+  scene.add(art.group, fireworks.group);
   const people: ReturnType<typeof createPerson>[] = [];
   function actor(role: Parameters<typeof createPerson>[0], seed: number) {
     const person = createPerson(role, seed);
@@ -209,13 +216,20 @@ function buildMarch(city: CityRenderer, turi: Awaited<ReturnType<typeof loadTuri
     const p = march.player, friend = march.companion;
     const speed = Math.hypot(p.vx, p.vz);
     const stride = Math.min(1, speed / 4);
-    const cheer = march.chanting || march.outcome === 'win';
     turi.group.position.set(p.x, 0, p.z);
-    const angle = stride > .1 ? Math.atan2(-p.vx, -p.vz) : 0;
+    const action = march.art;
+    const tossAge = action && action.kind !== 'fireworks' ? action.age : -1;
+    const showAge = action?.kind === 'fireworks' ? action.age : -1;
+    const cheer = march.chanting || march.outcome === 'win' || (showAge > .2 && showAge < 3.6);
+    const angle = stride > .1 && !(tossAge >= 0 && tossAge < .72) ? Math.atan2(-p.vx, -p.vz) : 0;
     const turn = angle - turi.group.rotation.y;
     if (intro) turi.group.rotation.y = Math.PI - (tall ? .12 : .38);
     else turi.group.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-16 * dt));
-    turi.animate(dt, Math.min(1, speed / 7.6), cheer, intro);
+    turi.animate(dt, Math.min(1, speed / 7.6), cheer, intro, tossAge);
+    if (tossAge >= 0) scene.worldToLocal(turi.handPosition(palm));
+    art.update(action, palm);
+    fireworks.update(showAge);
+    fireworks.group.position.set(p.x, 1, p.z);
     const partner = partners[stage === 1 ? 0 : 1];
     for (const person of partners) person.group.visible = !!friend && person === partner && !intro;
     if (friend) {
@@ -293,9 +307,14 @@ function buildMarch(city: CityRenderer, turi: Awaited<ReturnType<typeof loadTuri
     const d = Math.max(.1, distance(p, target));
     guide.position.set(p.x + (target.x - p.x) / d * 2.45, .19, p.z + (target.z - p.z) / d * 2.45);
     guide.rotation.y = Math.atan2(p.x - target.x, p.z - target.z);
+    // Keep a nearby floating collectible from obscuring the prop in midair.
+    const inFlight = THREE.MathUtils.smoothstep(tossAge, .24, .5) *
+      (1 - THREE.MathUtils.smoothstep(tossAge, .93, 1.2));
     march.pickups.forEach((item, i) => {
       const print = posters[item.type];
       print.visible = !intro && !item.taken;
+      const behindProp = Math.abs(item.x - p.x - .7) < 1.5 && Math.abs(item.z - p.z + 5) < 4;
+      print.material.opacity = behindProp ? 1 - .9 * inFlight : 1;
       print.position.set(item.x, 1.2 + .16 * Math.sin(time * 3 + i), item.z);
       print.material.rotation = Math.sin(time * 2 + i) * .13;
     });
@@ -308,7 +327,10 @@ function buildMarch(city: CityRenderer, turi: Awaited<ReturnType<typeof loadTuri
     }
     breeze.instanceMatrix.needsUpdate = true;
 
-    camera.fov = intro ? 49 : tall ? 65 : 58;
+    // Keep the upper part of the sky in view throughout all five blooms.
+    const sky = THREE.MathUtils.smoothstep(showAge, 0, .6) *
+      THREE.MathUtils.smoothstep(artDuration('fireworks') - showAge, 0, .65);
+    camera.fov = intro ? 49 : (tall ? 65 : 58) + sky * 6;
     camera.updateProjectionMatrix();
     if (intro) {
       const offset = tall ? 0 : -1.38;
@@ -316,8 +338,8 @@ function buildMarch(city: CityRenderer, turi: Awaited<ReturnType<typeof loadTuri
       focus.set(offset, tall ? -1.2 : .96, -4);
     } else {
       const zoom = tall ? 1.17 : 1;
-      camera.position.set(p.x * .89, 5.5 * zoom, p.z + 7.3 * zoom);
-      focus.set(p.x * .89, 2, p.z - 5);
+      camera.position.set(p.x * .89, 5.5 * zoom, p.z + 7.3 * zoom + sky * 1.05);
+      focus.set(p.x * .89, 2 + sky * 1.35, p.z - 5);
     }
     camera.position.applyMatrix4(scene.matrixWorld);
     camera.lookAt(focus.applyMatrix4(scene.matrixWorld));
@@ -331,6 +353,7 @@ function buildMarch(city: CityRenderer, turi: Awaited<ReturnType<typeof loadTuri
     scene.removeFromParent();
     turi.dispose();
     police.dispose();
+    fireworks.dispose();
     const materials = new Set<THREE.Material>();
     scene.traverse(obj => {
       if (obj instanceof THREE.SkinnedMesh) obj.skeleton.dispose();
