@@ -4,6 +4,14 @@ Open **Games → Tirana 27 → Play Revolucion**, or navigate to `/games/tiranas
 
 The mode loads the same city renderer, landmarks, roads and world data as Street Career. Each chapter starts at a different point on that map. The playable area follows a short section of the route, with transitions between locations. The city and character rigs stay loaded when you retry or change chapters. Traffic and Career missions stay inactive.
 
+### FNSH and the street
+
+Officers carry curved transparent shields. As Turi, a companion or a marcher approaches, officers turn toward the nearest person and gradually raise their shields. Their hands follow the grips as they walk. They lower their shields again as the crowd moves away. This reaction has no effect on resolve.
+
+Each route has a white tanker and a black water-service truck parked along opposite edges. Both are original designs with fictional plates. Turi, companions and followers share a walking boundary around the vehicles, and the camera moves inward to keep Turi visible beside them.
+
+The existing arcade zones show ground ripples, water droplets or drifting mist after their warnings. Vehicles and officers do not fire at the crowd. The reduced motion setting keeps the roof lights steady and limits the motion of the surface and mist effects.
+
 ## Play
 
 Move with the left stick, WASD or the arrow keys. Hold Sprint or Shift for a burst of speed. The compass points to the current objective. Hold the indicated action button, E or Space in the marked circle. Pause with the pause button, P or Escape. Leaving the tab pauses the mission.

@@ -1,4 +1,5 @@
 import { stepArt } from './artActions.mjs';
+import { keepInLane } from './streetLayout.mjs';
 
 // Distances are in scene units. The march travels towards negative Z.
 const stop = (x, z, label, action, hold, kind = 'rally') => ({ x, z, label, action, hold, kind });
@@ -179,8 +180,9 @@ function walk(s, input, dt) {
   const ease = 1 - Math.exp(-dt * (s.stagger ? 4 : 12));
   p.vx += (input.x * speed - p.vx) * ease;
   p.vz += (-input.y * speed - p.vz) * ease;
-  p.x = clamp(p.x + p.vx * dt, -9, 9);
+  p.x += p.vx * dt;
   p.z = clamp(p.z + p.vz * dt, -72, 3);
+  keepInLane(p, s.stage);
   if (friend) {
     const gap = distance(p, friend);
     if (gap > 9) friend.lost = true;
@@ -188,6 +190,7 @@ function walk(s, input, dt) {
     const amount = friend.lost || gap < 1.5 ? 0 : Math.min(gap - 1.5, dt * 4.1) / gap;
     friend.x += (p.x - friend.x) * amount;
     friend.z += (p.z - friend.z) * amount;
+    keepInLane(friend, s.stage);
     friend.moving = amount > 0;
   }
   for (const item of s.pickups) {
