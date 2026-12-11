@@ -98,8 +98,14 @@ test('timeout and dispersal stop play until a fresh start', () => {
   step(s, idle, dt);
   assert.equal(s.outcome, 'timeout');
   const retry = begin(0);
+  // The initial spawn receives cosmetic droplets only. Exercise loss of the
+  // last resolve point on the slick inner marking instead.
+  retry.player.z = -10;
+  retry.resolve = effects.water.damage;
   for (let i = 0; i < retry.chapter.seconds / dt && !retry.outcome; i++) step(retry, idle, dt);
   assert.equal(retry.outcome, 'dispersed');
+  assert.equal(retry.resolve, 0);
+  assert.ok(retry.events.includes('splash'));
   const end = structuredClone(retry);
   step(retry, { ...idle, y: 1 }, dt);
   assert.deepEqual(retry, end);

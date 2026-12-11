@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { driftPeriod, sprayFrame, sprayPoint } from './windSprayPath.mjs';
+import { driftPeriod, sprayHead, sprayPoint } from './windSprayPath.mjs';
 
 // A single draw for three overlapping layers of streaks, wisps and fine spray.
 const waterColor = (blue: boolean) => new THREE.Color(blue ? 0x006c98 : 0xc5d7de);
@@ -36,17 +36,17 @@ function spray(blue: boolean) {
     uniforms: {
       grain: {value: grain}, tint: {value: waterColor(blue)},
       start: {value: start}, end: {value: end}, bow: {value: bow},
-      clock: {value: 0}, head: {value: 0}, tail: {value: 0}, period: {value: driftPeriod}
+      clock: {value: 0}, head: {value: 0}, period: {value: driftPeriod}
     },
     vertexShader: `
-      uniform float clock, head, tail, period;
+      uniform float clock, head, period;
       uniform vec3 start, end, bow;
       attribute vec4 seed;
       varying vec2 point, drift;
       varying float alpha, light;
       void main() {
         float u = fract(seed.x + clock / period);
-        if (u < tail || u > head) {
+        if (u > head) {
           gl_Position = vec4(2., 2., 2., 1.);
           return;
         }
@@ -60,17 +60,17 @@ function spray(blue: boolean) {
         vec2 offset = vec2(cos(angle), sin(angle)) * sqrt(seed.z) * width;
         vec2 size;
         if (seed.w == 0.) {
-          center.yz += offset * .64;
+          center.yx += offset * .64;
           size = vec2(.32 + .44 * seed.z, width * (.35 + .62 * seed.y));
           alpha = .88;
           light = -.38 + .52 * seed.z;
         } else if (seed.w == 1.) {
-          center.yz += offset * 1.06;
+          center.yx += offset * 1.06;
           size = vec2(.36 + .83 * seed.z, width * (1.4 + .92 * seed.y));
           alpha = .31;
           light = .23 + .29 * seed.z;
         } else {
-          center.yz += offset * (1.2 + 1.8 * seed.z);
+          center.yx += offset * (1.2 + 1.8 * seed.z);
           center.y -= u * u * seed.z;
           size = vec2(.017 + .088 * seed.z, .004 + .014 * seed.y);
           alpha = .86;
@@ -118,15 +118,12 @@ export function createWindSpray(truck: THREE.Group, black: boolean) {
   truck.add(mist);
   const uniforms = mist.material.uniforms;
   return {
-    update(time: number, reduced: boolean, pair = false) {
-      // The empty gallery has a shared crosswind. The march keeps both
-      // bands on the far side of the parked vehicles.
+    update(time: number, reduced: boolean, pair: boolean, flowAge: number) {
       mist.scale.x = pair || truck.position.x > 0 ? -1 : 1;
-      const {head, tail} = sprayFrame(time, reduced, black);
-      mist.visible = head > tail;
+      const head = sprayHead(flowAge, reduced);
+      mist.visible = head > 0;
       uniforms.clock.value = reduced ? 0 : time;
       uniforms.head.value = head;
-      uniforms.tail.value = tail;
     },
     dispose() {
       mist.removeFromParent();

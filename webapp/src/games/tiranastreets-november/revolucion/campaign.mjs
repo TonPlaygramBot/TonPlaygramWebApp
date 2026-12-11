@@ -3,6 +3,7 @@ import { civicChapter, civicRadius, civicRoute, startCivic, stepCivic } from './
 import { cheerItem, startCheerPickup, stepCheer } from './cheer.mjs';
 import { armorCapacity, blurFactor, gearFor, hasBonus, mistFactor, staggerFactor } from './gear.mjs';
 import { keepInLane } from './streetLayout.mjs';
+import { createTrucks, flowSeconds, moveTrucks, nextTruck, supplyWave, waterContact } from './waterCycle.mjs';
 import { neonActive, startNeon, stepNeon } from './neon.mjs';
 
 // Distances are in scene units. The march travels towards negative Z.
@@ -84,7 +85,7 @@ export const prints = [
 
 // Abstract area effects. The warning and the collision always share the same footprint.
 export const effects = {
-  water: { label: 'Water cannon wave', color: 0x3dcfff, width: 4.4, depth: 1.5, life: 3, damage: 16 },
+  water: { label: 'Water wave', color: 0x3dcfff, width: 4.4, depth: 1.5, life: flowSeconds, damage: 16 },
   drone: { label: 'Tear gas · Drone', color: 0xc8e1ca, width: 4.2, depth: 4.2, life: 5, damage: 12 },
   mist: { label: 'Tear gas · Street', color: 0xd0c1ff, width: 5.4, depth: 2.8, life: 4, damage: 10 },
   haze: { label: 'Pepper spray haze', color: 0xff7847, width: 3, depth: 3, life: 3, damage: 15 },
@@ -115,7 +116,7 @@ export const slipDuration = 1.65;
 export function begin(stage, bonus = false) {
   if (bonus) stage = civicRoute;
   const chapter = bonus ? civicChapter : chapters[stage];
-  /** @type {Array<{type: keyof typeof effects, x: number, z: number, age: number, hit: boolean}>} */
+  /** @type {Array<{type: keyof typeof effects, x: number, z: number, age: number, hit: boolean, source?: 'white'|'black'}>} */
   const hazards = [];
   /** @type {Array<'objective' | 'rally' | 'pickup' | 'warning' | 'hit' | 'splash' | 'win' | 'lose' | 'cheer' | 'encore' | import('./artActions.mjs').ArtCue | import('./neon.mjs').NeonCue>} */
   const events = [];
@@ -124,6 +125,7 @@ export function begin(stage, bonus = false) {
     civic: bonus ? startCivic() : null,
     player: { x: 0, z: 0, vx: 0, vz: 0 }, companion: !bonus && stage === 1 ? { x: 1.5, z: 1, lost: false, moving: false } : null,
     resolve: 100, stamina: 100, boost: 0, stagger: 0, blur: 0, sprinting: false,
+    trucks: bonus ? [] : createTrucks(stage), previousTruck: '', wet: 0,
     slip: { age: -1, x: 0, z: 0 },
     gearPickups: bonus ? [] : gearFor(stage), equipped: { mask: false, goggles: false, helmet: false, vest: false, motorbike: false },
     armor: 0, gearNotice: '', gearNoticeTime: 0,
@@ -156,19 +158,40 @@ function pressure(s, dt) {
     const list = s.chapter.pressure;
     const type = list[s.sequence++ % list.length];
     const p = s.player;
-    s.hazards.push({
-      type, age: -1.8, hit: false,
-      x: clamp(p.x + p.vx * 1.1, -7, 7),
-      z: type === 'water' ? p.z - 14 : clamp(p.z + p.vz * 1.6, -70, 2)
-    });
     s.nextEffect = s.elapsed + 6.2 - s.stage * .65 - s.index * .25;
-    notify(s, 'warning');
+    if (type === 'water') {
+      const truck = nextTruck(s.trucks, s.previousTruck);
+      if (truck) {
+        s.previousTruck = truck.model;
+        // Fixed street cue. Its position doesn't follow Turi or the crowd.
+        s.hazards.push({ type, source: truck.model, age: -1.8, hit: false, x: 0, z: truck.homeZ });
+        notify(s, 'warning');
+      }
+    } else {
+      s.hazards.push({
+        type, age: -1.8, hit: false,
+        x: clamp(p.x + p.vx * 1.1, -7, 7),
+        z: clamp(p.z + p.vz * 1.6, -70, 2)
+      });
+      notify(s, 'warning');
+    }
   }
   for (const h of s.hazards) {
     const effect = effects[h.type];
     h.age += dt;
+    if (h.type === 'water') {
+      const truck = s.trucks.find(t => t.model === h.source);
+      if (!supplyWave(truck, h.age, dt)) {
+        h.age = effect.life;
+        continue;
+      }
+      if (h.age < 0) continue;
+      h.z += Math.min(h.age, dt) * 6.5;
+      const contact = waterContact(s.player, h, effect);
+      if (contact !== 'dry') s.wet = 3.6;
+      if (contact !== 'slip') continue;
+    }
     if (h.age < 0) continue;
-    if (h.type === 'water') h.z += dt * 6.5;
     if (h.type === 'drone' || h.type === 'mist') h.x += Math.cos(h.age) * dt * .85;
     const dx = (s.player.x - h.x) / effect.width, dz = (s.player.z - h.z) / effect.depth;
     if (h.hit || dx * dx + dz * dz > 1 || s.stagger > 0) continue;
@@ -210,7 +233,7 @@ function walk(s, input, dt) {
     p.x = clamp(p.x, -4.6, 3.3);
     return;
   }
-  keepInLane(p, s.stage);
+  keepInLane(p, s.stage, s.trucks);
   if (friend) {
     const gap = distance(p, friend);
     if (gap > 9) friend.lost = true;
@@ -218,7 +241,7 @@ function walk(s, input, dt) {
     const amount = friend.lost || gap < 1.5 ? 0 : Math.min(gap - 1.5, dt * 4.1) / gap;
     friend.x += (p.x - friend.x) * amount;
     friend.z += (p.z - friend.z) * amount;
-    keepInLane(friend, s.stage);
+    keepInLane(friend, s.stage, s.trucks);
     friend.moving = amount > 0;
   }
   for (const item of s.pickups) {
@@ -293,10 +316,11 @@ export function step(s, input, dt) {
     s.slip.age += dt;
     if (s.slip.age >= slipDuration) s.slip.age = -1;
   }
-  for (const field of ['stagger', 'boost', 'blur', 'noticeTime', 'gearNoticeTime', 'pulse']) s[field] = Math.max(0, s[field] - dt);
+  for (const field of ['stagger', 'boost', 'blur', 'noticeTime', 'gearNoticeTime', 'pulse', 'wet']) s[field] = Math.max(0, s[field] - dt);
   if (!s.gearNoticeTime) s.gearNotice = '';
   s.elapsed += dt;
   if (!s.civic?.elapsedAtFinish) s.seconds = Math.max(0, s.seconds - dt);
+  moveTrucks(s.trucks, dt);
   walk(s, input, dt);
   if (s.civic) {
     if (!s.seconds) {

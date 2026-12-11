@@ -4,6 +4,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { createWindSpray } from './windSpray';
 
+type TankView = { model: 'white' | 'black', state: string, water: number, flowAge: number, z: number, homeZ: number };
+
 const pi = Math.PI, half = pi / 2;
 const rubber = 0x14171c, steel = 0x9daab5, charcoal = 0x242d37, navy = 0x1b3048;
 const ice = 0xf3f8ff, red = 0xee2336, amber = 0xff9b18;
@@ -99,6 +101,9 @@ export function createWaterFleet() {
   });
   const beacons = [0, 1].map(() => new THREE.MeshBasicMaterial({ color: 0x178dff, toneMapped: false }));
   const geometries: THREE.BufferGeometry[] = [];
+  const meters: THREE.Mesh[] = [];
+  const wheelSets: THREE.Mesh[][] = [];
+  const glowBlue = new THREE.MeshBasicMaterial({ color: 0x65eaff, toneMapped: false });
 
   function truck(tanker: boolean) {
     const root = new THREE.Group();
@@ -149,10 +154,14 @@ export function createWaterFleet() {
     // Frame rails, steps, exposed tanks, tyres and machined hub details.
     box(rubber, [0,.69,0], [1.74,.42,end * 2]);
     const axles = tanker ? [-2.21,1.04,2.32] : [-2.09,2.04];
+    const wheels: THREE.Mesh[] = [];
+    wheelSets.push(wheels);
     for (const z of axles) {
+      const wheelParts: THREE.BufferGeometry[] = [];
       disk(charcoal,[0,.465,z],.138,2,[0,0,half],12);
       for (const s of [-1,1]) {
         const axis: Point = [0,0,half];
+        const start = body.length;
         disk(rubber,[s * .973,.465,z],.465,.328,axis);
         part(new THREE.TorusGeometry(.361,.082,6,24),0x222429,[s * 1.078,.465,z],[0,half,0]);
         disk(steel,[s * 1.132,.465,z],.289,.036,axis);
@@ -163,10 +172,18 @@ export function createWaterFleet() {
           const a = i * pi / 4;
           disk(rubber,[s * 1.165,.465 + .19 * Math.cos(a),z + .19 * Math.sin(a)],.039,.012,axis,6);
         }
+        wheelParts.push(...body.splice(start));
         box(charcoal,[s * 1.015,.986,z],[.32,.102,1.16],.045);
         for (const d of [-1,1]) box(charcoal,[s * 1.014,.815,z + .531 * d],[.32,.41,.093],0,[d * .37,0,0]);
         box(rubber,[s * 1.01,.42,z + .595],[.31,.43,.04]);
       }
+      const pair = mergeGeometries(wheelParts)!.translate(0, -.465, -z);
+      for (const g of wheelParts) g.dispose();
+      geometries.push(pair);
+      const wheel = new THREE.Mesh(pair, finish);
+      wheel.position.set(0, .465, z);
+      wheels.push(wheel);
+      root.add(wheel);
     }
     for (const s of [-1,1]) {
       const z = tanker ? -.55 : -.12;
@@ -207,6 +224,14 @@ export function createWaterFleet() {
       box(steel,[s * .78,roof - .136,roofFront - .14],[.018,.018,.013]);
     }
     box(trim,[0,roof + .044,back - .45],[.91,.079,.62],.034);
+    // Fictional roof display. The lit stripe shortens as the tank empties.
+    box(charcoal,[0,roof + .169,-1.98],[.98,.32,.86],.093);
+    box(paint,[0,roof + .37,-2.03],[1.11,.285,.965],.115);
+    box(navy,[0,roof + .373,-2.504],[.938,.17,.055],.026);
+    for (const s of [-1,1]) {
+      box(steel,[s * .465,roof + .22,-1.98],[.083,.332,.54],.03);
+      box(navy,[s * .546,roof + .37,-2.03],[.03,.084,.586],.012);
+    }
     const barZ = roofFront + .34;
     box(rubber,[0,roof + .068,barZ],[1.74,.077,.314],.032);
     box(steel,[0,roof + .167,barZ],[.43,.114,.259]);
@@ -328,6 +353,12 @@ export function createWaterFleet() {
     }
     const center = new THREE.Box3().setFromObject(root).getCenter(new THREE.Vector3());
     for (const mesh of root.children) mesh.position.z -= center.z;
+    const stripe = new THREE.BoxGeometry(.834,.073,.013).translate(.417,0,0);
+    geometries.push(stripe);
+    const meter = new THREE.Mesh(stripe, glowBlue);
+    meter.position.set(-.417,roof + .365,-2.539 - center.z);
+    meters.push(meter);
+    root.add(meter);
     const lenses = [-1, 1].map(side => new THREE.PlaneGeometry(1.32, 1.32).rotateY(pi)
       .translate(side * .805, .973, nose - .187 - center.z));
     const glow = mergeGeometries(lenses)!;
@@ -341,8 +372,16 @@ export function createWaterFleet() {
   const sprays = [createWindSpray(white, false), createWindSpray(black, true)];
   return {
     white, black,
-    update(time: number, reducedMotion: boolean, pair = false) {
-      for (const spray of sprays) spray.update(time, reducedMotion, pair);
+    update(time: number, reducedMotion: boolean, pair: boolean, trucks: readonly TankView[]) {
+      sprays.forEach((spray, i) => {
+        const tank = trucks.find(t => t.model === (i ? 'black' : 'white'));
+        const age = tank?.state === 'flow' && tank.water > 0 ? tank.flowAge : -1;
+        spray.update(time, reducedMotion, pair, age);
+        meters[i].scale.x = tank?.water ?? 0;
+        meters[i].visible = meters[i].scale.x > .001;
+        const roll = !reducedMotion && tank ? (tank.homeZ - tank.z) / .465 : 0;
+        for (const wheel of wheelSets[i]) wheel.rotation.x = roll;
+      });
       for (const surface of surfaces) surface.update(time, reducedMotion);
       const glow = reducedMotion ? 0 : Math.sin(time * 5);
       beacons[0].color.setRGB(.026, .35 + .25 * glow, 1);
@@ -354,7 +393,7 @@ export function createWaterFleet() {
       white.removeFromParent();
       black.removeFromParent();
       for (const g of geometries) g.dispose();
-      for (const m of [finish, decals, headlights, ...beacons]) m.dispose();
+      for (const m of [finish, decals, headlights, glowBlue, ...beacons]) m.dispose();
       map.dispose();
     }
   };

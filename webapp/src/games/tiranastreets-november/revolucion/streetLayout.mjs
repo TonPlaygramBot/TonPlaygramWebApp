@@ -13,10 +13,10 @@ export function parkingFor(stage) {
 
 // Taper the edge before each parked vehicle. A character running along a kerb
 // slides around the rounded corner and can keep moving in either direction.
-export function keepInLane(person, stage) {
+export function keepInLane(person, stage, trucks = parkingFor(stage)) {
   const side = person.x < 0 ? -1 : 1;
-  const truck = parkingFor(stage)[side < 0 ? 0 : 1];
-  const dz = Math.abs(person.z - truck.z);
+  const truck = trucks.find(t => Math.sign(t.x) === side);
+  const dz = !truck || truck.state === 'refill' ? Infinity : Math.abs(person.z - truck.z);
   const edge = Math.min(8.7, 6.05 + Math.max(0, dz - 3.85) * .94);
   person.x = side * Math.min(Math.abs(person.x), edge);
 }

@@ -23,7 +23,7 @@ function equip(...items) {
 
 function contact(s, type) {
   const { x, z } = s.player;
-  s.hazards.push({ type, age: 0, x, z, hit: false });
+  s.hazards.push({ type, age: 0, x, z, hit: false, source: type === 'water' ? s.trucks[0].model : undefined });
   tick(s);
   assert.ok(s.hazards.at(-1).hit, type);
   return s;
