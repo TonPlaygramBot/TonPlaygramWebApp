@@ -6,6 +6,10 @@ The mode loads the same city renderer, landmarks, roads and world data as Street
 
 ### FNSH and the street
 
+The five chapters feature one group of 15, 16, 17, 18 and 20 officers respectively. They begin in one line, walk into two rows after the first objective and form three rows for the final objective. When the crowd first answers Turi’s final chant, they return to one line. These changes follow story progress and leave Turi’s route clear.
+
+Select **FNSH** on the mission briefing to see that chapter’s group up close. Use the row buttons to preview each transition. Back or Escape returns to the briefing. The preview leaves the mission timer and saved progress untouched.
+
 Officers carry curved transparent shields. As Turi, a companion or a marcher approaches, officers turn toward the nearest person and gradually raise their shields. Their hands follow the grips as they walk. They lower their shields again as the crowd moves away. This reaction has no effect on resolve.
 
 Each route has a white tanker and a black water-service truck parked along opposite edges. Both are original designs with fictional plates. Turi, companions and followers share a walking boundary around the vehicles, and the camera moves inward to keep Turi visible beside them.

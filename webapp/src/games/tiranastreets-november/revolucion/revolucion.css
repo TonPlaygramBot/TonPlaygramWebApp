@@ -63,12 +63,64 @@
 .rv .rv-icon { min-width: 44px; padding: 0; }
 .rv-top {
   display: flex;
-  justify-content: space-between;
+  gap: 8px;
   position: absolute;
   top: var(--top);
   left: var(--x);
   right: var(--x);
 }
+.rv-top .rv-back { padding-inline: 10px; }
+.rv-top .rv-preview-open { margin-left: auto; color: var(--gold); }
+.rv-top .rv-preview-open:hover { border-color: var(--gold); }
+.rv-preview {
+  position: absolute;
+  inset: var(--top) var(--x) calc(var(--bottom) + 10px);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.rv-preview-heading, .rv-preview-rows {
+  display: flex;
+  background: var(--glass);
+  border: 1px solid #ffe9d437;
+  border-radius: 12px;
+  box-shadow: 0 4px 16px #22081122;
+}
+.rv-preview-heading { align-self: flex-start; max-width: 100%; line-height: 1.25; }
+.rv-preview-heading > div { padding: 9px 14px 9px 12px; }
+.rv-preview-heading .rv-kicker { font-size: 10px; letter-spacing: .09em; gap: 5px; margin-bottom: 3px; }
+.rv-preview-heading strong { font-weight: 850; }
+.rv-preview .rv-preview-back {
+  display: grid;
+  place-items: center;
+  min-width: 48px;
+  border-right: 1px solid #ffe9d437;
+  border-radius: 12px 0 0 12px;
+}
+.rv-preview-rows {
+  align-self: center;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  width: min(330px, 100%);
+  padding: 4px;
+  gap: 3px;
+}
+.rv-preview-rows button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  font-size: 13px;
+  font-weight: 750;
+  border-radius: 8px;
+}
+.rv-preview-rows i {
+  width: 20px;
+  background: radial-gradient(circle, currentColor 1.3px, transparent 1.6px) 0 0 / 5px 5px;
+}
+.rv-preview button:hover { color: var(--gold); }
+.rv-preview-rows button[aria-pressed=true] { background: var(--gold); color: var(--ink); }
 .rv-brief, .rv-overlay {
   display: flex;
   overflow-y: auto;
@@ -252,6 +304,15 @@
   .rv .rv-primary { margin: 8px 0 0; padding: 9px 15px; min-height: 44px; }
   .rv-guidance { bottom: var(--bottom); }
   .rv-callouts { top: var(--top); left: 51%; right: 18%; }
+}
+@media (max-width:820px) and (max-height:560px) and (orientation:landscape) {
+  .rv-top { display: grid; grid-template-columns: 1fr auto; }
+  .rv-top .rv-back:first-child { grid-column: 1 / -1; }
+  .rv-top .rv-preview-open { margin-left: 0; }
+}
+@media (max-width:340px) {
+  .rv-top { gap: 4px; }
+  .rv-top .rv-back { gap: 5px; padding-inline: 6px; }
 }
 @media (pointer:coarse), (max-width:700px) {
   .rv kbd, .rv-keyboard { display: none; }

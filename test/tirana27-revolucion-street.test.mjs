@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { collide } from '../webapp/src/games/tiranastreets-november/shared/engine.mjs';
 import { begin, chapters, distance, step } from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
 import { routeFor } from '../webapp/src/games/tiranastreets-november/revolucion/route.mjs';
-import { keepInLane, parkingFor, postDepth, shieldReadiness } from '../webapp/src/games/tiranastreets-november/revolucion/streetLayout.mjs';
+import { keepInLane, parkingFor, shieldReadiness } from '../webapp/src/games/tiranastreets-november/revolucion/streetLayout.mjs';
+import { assemblyZ, vehicleZ, createFormation, unitSizes } from '../webapp/src/games/tiranastreets-november/revolucion/formation.mjs';
 
 const halfWidth = 2.55 / 2, halfLength = 7 / 2;
 function transform({ x, z, yaw }, dx, dz) {
@@ -16,7 +17,7 @@ function clearance(truck, point) {
   return Math.hypot(Math.max(0, Math.abs(x) - halfWidth), Math.max(0, Math.abs(z) - halfLength));
 }
 
-test('both parked trucks fit the mapped street and leave room for the walking loops', () => {
+test('both parked trucks fit the mapped street and leave room for the group', () => {
   for (const [stage, chapter] of chapters.entries()) {
     const trucks = parkingFor(stage);
     assert.deepEqual(trucks.map(t => t.model).sort(), ['black', 'white']);
@@ -35,8 +36,23 @@ test('both parked trucks fit the mapped street and leave room for the walking lo
         assert.ok(clearance(truck, edge) >= .45, chapter.place);
       }
       const end = Math.abs(Math.cos(truck.yaw)) * halfLength + Math.abs(Math.sin(truck.yaw)) * halfWidth;
-      for (let i = 0; i < 5; i++) {
-        assert.ok(Math.abs(postDepth(stage, side, i) - truck.z) - 1.45 >= end + .45, chapter.place);
+      assert.ok(truck.z - end > assemblyZ + .45, chapter.place);
+    }
+  }
+});
+
+test('every group stays on the shared map, clear of Turi, objectives and parked cars', () => {
+  for (const [stage, chapter] of chapters.entries()) {
+    const formation = createFormation(unitSizes[stage]);
+    for (const rows of [1, 2, 3]) {
+      for (let i = 0; i < 70; i++) formation.update(rows, .1);
+      for (const member of formation.members) {
+        const z = assemblyZ + member.z;
+        assert.ok(z < -72.8 && z > vehicleZ + 3, chapter.place);
+        assert.equal(collide(transform(routeFor(stage), member.x, z), .45), false, chapter.place);
+        for (const stop of chapter.stops) {
+          assert.ok(distance({ x: member.x, z }, stop) > 4.5, stop.label);
+        }
       }
     }
   }
