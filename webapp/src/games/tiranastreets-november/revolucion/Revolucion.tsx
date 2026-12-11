@@ -393,7 +393,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           <div className="rv-kicker">Paused · {chapter.place}</div>
           <h2>{view.label}</h2><p>{chapter.tip}</p>
           <p>Avoid red zones. Street prints grant time, resolve or sprint boosts.</p>
-          <p>Tap icons or press 1–4 for pavement art and 5 for five fireworks bursts. Art is cosmetic.</p>
+          <p>Press 1–4 for pavement art. Tap the fireworks icon or press 5 to raise Turi’s sign and light up the sky. Art is cosmetic.</p>
           <p>Start Laser (6), then tap Slingshot (7) when it lights up. Pop three stars for +{neonBonus.boost}s sprint and up to +{neonBonus.resolve} resolve once per objective.</p>
           <p>Collect the inflatable bat. Tap Cheer or press B for a four-beat chant and +{cheerBonus}s once per objective.</p>
         </div>

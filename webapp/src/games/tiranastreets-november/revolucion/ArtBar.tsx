@@ -5,7 +5,7 @@ const labels = {
   tomato: 'Toss a tomato',
   stone: 'Reveal a stone sculpture',
   flame: 'Reveal a glass bottle with a flame print',
-  fireworks: 'Play five rounds of fireworks'
+  fireworks: 'Raise the Tirana 27 light sign for five fireworks bursts'
 };
 
 const symbols = {

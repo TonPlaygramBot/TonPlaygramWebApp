@@ -10,6 +10,8 @@ import { disposeWeaponResources as disposeModel } from '../weaponModelResources'
 import { createGearModels } from './gearModels';
 import { createCheerBat } from './cheerBat';
 import { cheerDuration, cheerPulse } from './cheer.mjs';
+import { artDuration, festivalFrame } from './artActions.mjs';
+import { createFestivalSign } from './festivalSign';
 
 // Fit in normalized bind space, before the first animation sample. attach()
 // preserves the fit across the authored rig's bone rotations and root scale.
@@ -95,8 +97,11 @@ function player(gltf: GLTF, original: boolean) {
     solveHumanoidLimb(model, bones, side, model.localToWorld(point));
   }
   const inflatable = createCheerBat();
+  const sign = createFestivalSign();
+  const leftPalm = new THREE.Vector3(), rightPalm = new THREE.Vector3();
+  const across = new THREE.Vector3(), horizontal = new THREE.Vector3(1, 0, 0);
   let lift = 0;
-  function animate(dt: number, stride: number, rally: boolean, briefing = false, tossAge = -1, cheerAge = -1) {
+  function animate(dt: number, stride: number, rally: boolean, briefing = false, tossAge = -1, cheerAge = -1, showAge = -1, reduced = false) {
     // Keep both gaits on the same foot when crossing the sprint threshold.
     const moving = THREE.MathUtils.smoothstep(stride, .025, .23);
     const sprint = THREE.MathUtils.smoothstep(stride, .59, .82);
@@ -105,7 +110,8 @@ function player(gltf: GLTF, original: boolean) {
     const raise = inflatable.visible ? THREE.MathUtils.smoothstep(cheerAge, 0, .21)
       * (1 - THREE.MathUtils.smoothstep(cheerAge, cheerDuration - .27, cheerDuration)) : 0;
     const toss = inflatable.visible ? 0 : THREE.MathUtils.smoothstep(tossAge, 0, .19) * (1 - THREE.MathUtils.smoothstep(tossAge, .56, .96));
-    const faceAhead = Math.max(raise, toss);
+    const pose = THREE.MathUtils.smoothstep(Math.min(showAge, artDuration('fireworks') - showAge), 0, .13);
+    const faceAhead = Math.max(raise, toss, pose);
     idle.setEffectiveWeight((1 - moving) * (1 - faceAhead));
     forward.setEffectiveWeight((1 - moving) * faceAhead);
     walk.setEffectiveWeight(moving * (1 - sprint)).setEffectiveTimeScale(cadence * walk.getClip().duration);
@@ -126,7 +132,7 @@ function player(gltf: GLTF, original: boolean) {
 
     for (const { bone, base } of upperBody) base.copy(bone.quaternion);
     lift = THREE.MathUtils.damp(lift, rally ? 1 : 0, 12, dt);
-    const raised = Math.max(lift, raise);
+    const raised = pose > 0 ? 0 : Math.max(lift, raise);
     if (raised > .001) {
       const wave = .46 + .065 * Math.sin(mixer.time * 6);
       const bounce = .335 + .115 * cheerPulse(cheerAge);
@@ -152,12 +158,36 @@ function player(gltf: GLTF, original: boolean) {
       hand.rotateZ(.22 * arc);
       for (const { bone, beforeToss } of upperBody) bone.quaternion.slerp(beforeToss, 1 - toss);
     }
+    sign.group.visible = false;
+    if (pose > 0) {
+      const panel = festivalFrame(showAge, reduced);
+      const height = -.165 + .57 * panel.lift + .014 * panel.glow;
+      const sway = reduced ? 0 : .018 * Math.sin(showAge * 4) * panel.lift;
+      const depth = .37 - .25 * panel.lift;
+      reach('left', .155, height + sway, depth);
+      reach('right', -.155, height - sway, depth);
+      for (const { bone, base } of upperBody) bone.quaternion.slerp(base, 1 - pose);
+      if (panel.reveal > 0) {
+        // Fit both loops to the animated palms, including the roll of the gait.
+        model.worldToLocal(bones.get('lefthand')!.localToWorld(leftPalm.set(0, .082, .022)));
+        model.worldToLocal(handPosition(rightPalm));
+        across.subVectors(leftPalm, rightPalm);
+        const board = sign.group;
+        board.visible = true;
+        board.scale.set(across.length() / .72, panel.reveal, panel.reveal);
+        board.quaternion.setFromUnitVectors(horizontal, across.normalize());
+        board.rotateX(.18 * panel.lift);
+        board.position.copy(leftPalm).lerp(rightPalm, .5)
+          .add(point.set(0, .24 * panel.reveal, 0).applyQuaternion(board.quaternion));
+        sign.update(panel.lit, panel.glow, reduced);
+      }
+    }
   }
 
   const release = prepareHumanMaterials(model);
   prepareTuriWardrobe(model, selectedTuriOutfit());
   const { wear, displayModels } = attachGear(model, bones, original);
-  model.add(inflatable);
+  model.add(inflatable, sign.group);
   animate(0, 0, false);
   function dispose() {
     group.removeFromParent();

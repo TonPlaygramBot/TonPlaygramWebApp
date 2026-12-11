@@ -33,6 +33,25 @@ export function artDuration(kind) {
   return kind === 'fireworks' ? 4.1 : 1.95;
 }
 
+// The sign and sky share one timeline, even when a frame skips over a beat.
+export function festivalFrame(age, reduced = false) {
+  const left = artDuration('fireworks') - age;
+  if (age < 0 || left <= 0) return { lit: 0, glow: 0, lift: 0, reveal: 0 };
+  const ease = n => {
+    const t = Math.max(0, Math.min(1, n));
+    return t * t * (3 - 2 * t);
+  };
+  const edge = Math.min(age, left);
+  let lit = 0;
+  while (lit < burstTimes.length && age >= burstTimes[lit]) lit++;
+  return {
+    lit,
+    glow: reduced || !lit ? 0 : 1 - ease((age - burstTimes[lit - 1]) / .39),
+    lift: ease((edge - .12) / .49),
+    reveal: ease((edge - .09) / .19)
+  };
+}
+
 /**
  * A request is an edge, never a held button. Keep the same action object until
  * the animation finishes so the renderer can remember its release position.

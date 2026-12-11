@@ -313,11 +313,14 @@ function buildMarch(
     if (intro) turi.group.rotation.y = Math.PI - (tall ? .12 : .38);
     else turi.group.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-16 * dt));
     turi.wear(march.equipped);
-    turi.animate(dt, Math.min(1, speed / 7.6), cheer, intro, tossAge, cheerAge);
+    turi.animate(dt, Math.min(1, speed / 7.6), cheer && showAge < 0, intro, tossAge, cheerAge, showAge, reduceMotion.matches);
     if (tossAge >= 0) scene.worldToLocal(turi.handPosition(palm));
     art.update(action, palm);
-    fireworks.update(showAge);
-    fireworks.group.position.set(p.x, 1, p.z);
+    fireworks.update(showAge, reduceMotion.matches);
+    // Without the camera move, frame a smaller display just below the HUD.
+    const calm = reduceMotion.matches;
+    fireworks.group.scale.setScalar(calm ? .7 : 1);
+    fireworks.group.position.set(p.x, calm ? -.48 : -1.2, p.z - (calm ? 5 : 0));
     neon.group.position.copy(turi.group.position);
     neon.update(march.neon.age, march.neon.slingAge, march.neon.linked, reduceMotion.matches, tall);
     const partner = partners[stage === 1 ? 0 : 1];
@@ -429,8 +432,8 @@ function buildMarch(
     }
     breeze.instanceMatrix.needsUpdate = true;
 
-    // Keep the upper part of the sky in view throughout all five blooms.
-    const sky = THREE.MathUtils.smoothstep(showAge, 0, .6) *
+    // Lower the follow camera to include the sign and the sky together.
+    const sky = reduceMotion.matches ? 0 : THREE.MathUtils.smoothstep(showAge, 0, .6) *
       THREE.MathUtils.smoothstep(artDuration('fireworks') - showAge, 0, .65);
     // Ease into a closer three-quarter view for the small handheld props.
     const close = reduceMotion.matches ? 0 : THREE.MathUtils.smoothstep(tossAge, 0, .52) *
@@ -464,8 +467,8 @@ function buildMarch(
       focus.set(offset, tall ? -1.2 : .96, -4);
     } else {
       const zoom = tall ? 1.17 : 1;
-      camera.position.set(p.x * .89 + close * (tall ? .95 : 1.75), 5.5 * zoom - close * 2.55,
-        p.z + 7.3 * zoom + sky * 1.05 - close * 3.35);
+      camera.position.set(p.x * .89 + close * (tall ? .95 : 1.75), (5.5 - sky * 1.7) * zoom - close * 2.55,
+        p.z + (7.3 - sky * 1.4) * zoom - close * 3.35);
       // Ease the view towards the street centre when a roof would hide Turi.
       for (const bay of parkingFor(stage)) {
         const past = bay.z - p.z;
@@ -473,7 +476,7 @@ function buildMarch(
         const blend = THREE.MathUtils.smoothstep(past, -1, 4) * (1 - THREE.MathUtils.smoothstep(past, 9, 14));
         camera.position.x -= Math.sign(bay.x) * near * blend * 3.9;
       }
-      focus.set(p.x * .89 + close * .36, 2 + sky * 1.35 - close * .78, p.z - 5 + close * 2.85 + chorus * 3.7);
+      focus.set(p.x * .89 + close * .36, 2 - close * .78, p.z - 5 + close * 2.85 + chorus * 3.7);
       if (detail > 0) {
         const { x, y, z } = art.displayPosition;
         const stone = exhibit?.kind === 'stone';
