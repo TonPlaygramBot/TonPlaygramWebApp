@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rmdir, stat, statfs, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { readPinnedThumbnail } from './pinnedThumbnails.mjs';
+import { readPinnedModule } from './pinnedModules.mjs';
 import { extractModuleDependencySpecifiers } from './source-inventory.mjs';
 
 const NETWORK_URL = /^https?:\/\//i;
@@ -392,6 +393,18 @@ export async function vendorInventory(inventory, options) {
   }
   const fetchOptions = { timeoutMs: options.timeoutMs, retries: options.retries, fetchImpl: options.fetchImpl, updateLock, consumeBytes };
 
+  async function fetchFrozenSource(sourceUrl, expectedSha256, acceptNewSource=updateLock) {
+    if (options.frozenLockfile && !acceptNewSource) {
+      const bundled=await readPinnedThumbnail(sourceUrl,expectedSha256) ||
+        await readPinnedModule(sourceUrl,expectedSha256);
+      if (bundled) {
+        validatePayload(bundled.bytes,sourceUrl,bundled.contentType);
+        return bundled;
+      }
+    }
+    return fetchAsset(sourceUrl,{...fetchOptions,expectedSha256,updateLock:acceptNewSource});
+  }
+
   async function acquire(sourceUrl, suppliedBody) {
     sourceUrl = normalizeSourceUrl(sourceUrl);
     if (promises.has(sourceUrl)) return promises.get(sourceUrl);
@@ -440,9 +453,7 @@ export async function vendorInventory(inventory, options) {
       } else {
         await ensureFreeSpace();
         const expectedSha256 = sourcePins[sourceUrl] || old?.sourceSha256;
-        if (options.frozenLockfile && !updateLock) downloaded = await readPinnedThumbnail(sourceUrl, expectedSha256);
-        if (downloaded) validatePayload(downloaded.bytes, sourceUrl, downloaded.contentType);
-        else downloaded = await fetchAsset(sourceUrl, { ...fetchOptions, expectedSha256 });
+        downloaded = await fetchFrozenSource(sourceUrl, expectedSha256);
       }
       const record = {
         sourceUrl, url, size: downloaded.bytes.length, sha256: sha256(downloaded.bytes),
@@ -566,7 +577,7 @@ export async function vendorInventory(inventory, options) {
       // old local URI represented, then rewrite against the current graph.
       if (dependencyReferenceErrors(original, record, urlMap, true).length) {
         await ensureFreeSpace();
-        const refreshed = await fetchAsset(record.sourceUrl, { ...fetchOptions, expectedSha256: record.sourceSha256, updateLock: false });
+        const refreshed = await fetchFrozenSource(record.sourceUrl, record.sourceSha256, false);
         original = refreshed.bytes;
       }
       const bytes = rewriteDependencies(original, record.sourceUrl, record.contentType, urlMap, record.dependencies);
