@@ -1,3 +1,5 @@
+import { neonActive } from './neon.mjs';
+
 export const cheerBeats = [.25, .75, 1.25, 1.75];
 export const cheerDuration = 2.1;
 export const cheerBonus = 4;
@@ -7,11 +9,11 @@ export function startCheerPickup(stage) {
   return { x: stage % 2 ? -1.15 : 1.15, z: -2.35, taken: false, age: -1, usedAt: -1 };
 }
 
-export function cheerStatus({ cheer, index, art }) {
+export function cheerStatus({ cheer, index, art, neon }) {
   if (!cheer.taken) return 'missing';
   if (cheer.age >= 0) return 'playing';
   if (cheer.usedAt === index) return 'spent';
-  return art ? 'busy' : 'ready';
+  return art || neonActive(neon) ? 'busy' : 'ready';
 }
 
 // A common phase keeps the crowd, Turi and the UI on the same beat.

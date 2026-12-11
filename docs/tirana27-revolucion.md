@@ -14,6 +14,8 @@ Officers carry curved transparent shields. As Turi, a companion or a marcher app
 
 Each route has a white tanker and a black water-service truck parked along opposite edges. Both are original designs with fictional plates. Turi, companions and followers share a walking boundary around the vehicles, and the camera moves inward to keep Turi visible beside them.
 
+Select **UJË** in the briefing to see either vehicle up close. Each roof fountain flows toward the outer curb. The stream trails off, leaving a splash and fading ripples on the pavement. The animation is decorative and independent of the crowd, objectives and arcade zones. Reduced motion keeps the fountain still. Choose **White tanker** or **Black truck** to switch views, then return with the back arrow or Escape.
+
 The existing arcade zones show ground ripples, water droplets or drifting mist after their warnings. Vehicles and officers do not fire at the crowd. The reduced motion setting keeps the roof lights steady and limits the motion of the surface and mist effects.
 
 ## Play
@@ -22,7 +24,7 @@ Move with the left stick, WASD or the arrow keys. Hold Sprint or Shift for a bur
 
 ### Mission gear
 
-Walk over a floating piece of gear to equip it. Each route has one of each item. The four bonuses work together for the current attempt. Turi wears the items as he moves, and the HUD marks each collected item. Pause to check the bonuses and remaining armor.
+Walk over a floating piece of gear to equip it. Each route has five pickups. The red full-face motorbike helmet is near the start, across from the inflatable bat. Pause to check the active bonuses and remaining armor.
 
 | Pickup | Bonus |
 | --- | --- |
@@ -30,12 +32,19 @@ Walk over a floating piece of gear to equip it. Each route has one of each item.
 | Ski goggles | Cut the duration of screen blur by 70%. |
 | Builder’s helmet | Halves the time Turi staggers. |
 | Bulletproof vest | Adds 30 armor points. Armor absorbs the remaining cost after the mask bonus, then any excess comes out of resolve. |
+| Motorbike helmet | Gives Turi the gas mask, ski goggles and builder’s helmet bonuses together. The single full-face model covers all three. |
 
-Goggles and the helmet also shorten an effect already in progress. A spent vest stays visible on Turi with zero armor on the HUD. Restarting or switching missions clears the gear and restores all four pickups. Saved street prints are separate.
+The HUD marks bonuses supplied by the motorbike helmet with shields. Individual headgear pickups never double those bonuses or replace the full-face appearance. The first pickup that reduces blur or stagger also shortens that effect if it is already in progress. The vest stays visible even when its armor is spent. Restarting or switching missions clears the gear and restores all five pickups. Saved street prints are separate.
 
 ### Crowd cheer
 
 Pick up the red inflatable baseball bat marked **27** near the start of any mission. Press **B** or tap **Cheer** to lead a four-beat chant. Turi and the marchers raise the props together. The fourth beat adds four seconds to the mission clock. Each objective gives you one cheer, and the button becomes available again when you advance. You can keep moving during the chant. Street art and the cheer take turns, and the bat has no combat action.
+
+### Neon combo
+
+Tap **Laser** or press **6** for a fan of stage lights and three musical stars above Turi. When **Slingshot** lights up, tap it or press **7** before the bar runs out. An elastic ribbon pops the stars in sequence. The third note grants five seconds of free sprint and restores up to ten resolve, once per objective. Replaying the combo still plays the show.
+
+Both buttons work from the start of every mission. Slingshot also plays on its own without a bonus. The Slingshot street print remains a separate sprint collectible. The light show, street art and cheer take turns, and Turi can keep walking. The show has no effect on people, vehicles, drones or street hazards. Reduced motion keeps the stars and lights in place and fades the confetti.
 
 ### Street art
 

@@ -53,7 +53,7 @@ function model(name: string, curveTorso = false) {
     const shape = radius ? new RoundedBoxGeometry(w, h, d, 1, radius) : new THREE.BoxGeometry(w, h, d);
     add(shape, color, x, y, z, yaw, roll);
   }
-  function finish(shine: number, detail?: THREE.Mesh) {
+  function finish(shine: number, ...details: THREE.Mesh[]) {
     const group = new THREE.Group();
     group.name = name;
     const g = mergeGeometries(parts)!;
@@ -63,10 +63,10 @@ function model(name: string, curveTorso = false) {
     const shell = new THREE.Mesh(g, paint);
     shell.name = name + ' · body';
     group.add(shell);
-    if (detail) group.add(detail);
+    for (const detail of details) group.add(detail);
     const pivot = new THREE.Box3().setFromObject(group).getCenter(new THREE.Vector3());
-    for (const mesh of [shell, detail]) {
-      mesh?.geometry.translate(-pivot.x, -pivot.y, -pivot.z).scale(.001, .001, .001);
+    for (const mesh of [shell, ...details]) {
+      mesh.geometry.translate(-pivot.x, -pivot.y, -pivot.z).scale(.001, .001, .001);
     }
     return group;
   }
@@ -224,6 +224,141 @@ function helmetModel() {
   return m.finish(56);
 }
 
+function motorbikeModel() {
+  const m = model('Tirana 27 · racing helmet');
+  // A swept chin, high rear opening and rounded crown. Each section gives
+  // height, transverse and longitudinal radii, forward shift and nape lift.
+  const sections = [
+    [-175, 77, 100, 46, 79], [-170, 87, 110, 42, 79], [-157, 94, 121, 36, 74],
+    [-139, 100, 133, 29, 64], [-110, 107, 144, 18, 53], [-83, 116, 149, 7, 36],
+    [-58, 121, 151, -2, 20], [-24, 125, 152, -7, 8], [12, 126, 153, -10, 0],
+    [49, 125, 149, -12, 0], [78, 120, 143, -12, 0], [104, 111, 132, -12, 0],
+    [128, 97, 114, -11, 0], [147, 80, 93, -11, 0], [162, 56, 65, -10, 0],
+    [172, 29, 34, -10, 0], [175, 0, 0, -10, 0]
+  ];
+  function section(a: number, row: number, offset = 0): Point {
+    const i = Math.min(15, Math.floor(row)), f = row - i;
+    const [y, w, d, z, lift] = sections[i].map((n, k) => THREE.MathUtils.lerp(n, sections[i + 1][k], f));
+    return [(w + offset) * sin(a), y + lift * (.5 - .5 * cos(a)), z + (d + offset) * cos(a)];
+  }
+
+  // Paint continuous stripes and a number panel on the shell. The seam sits
+  // under the left hinge, keeping the artwork intact in the follow camera.
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 512;
+  const c = canvas.getContext('2d')!;
+  c.scale(.5, .5);
+  const dark = '#101323', coral = '#ff360e', amber = '#ff8d17', pearl = '#fff5dc';
+  const finish = c.createLinearGradient(0, 0, 0, 1024);
+  finish.addColorStop(0, '#810617');
+  finish.addColorStop(.32, coral);
+  finish.addColorStop(.76, '#ea160b');
+  finish.addColorStop(1, '#92111c');
+  c.fillStyle = finish;
+  c.fillRect(0, 0, 2048, 1024);
+  function panel(color: string, ...points: number[]) {
+    c.fillStyle = color;
+    c.beginPath();
+    for (let i = 0; i < points.length; i += 2) c.lineTo(points[i], points[i + 1]);
+    c.closePath();
+    c.fill();
+  }
+  for (const center of [512, 1536]) {
+    const rear = center === 1536;
+    c.save();
+    c.translate(center, 0);
+    for (const side of [-1, 1]) {
+      c.save();
+      c.scale(side, 1);
+      panel(dark, -1, 0, 512, 0, 512, 134, 228, 267, 78, rear ? 484 : 333, -1, rear ? 478 : 330);
+      panel(amber, 12, 0, 512, 0, 512, 100, 206, 230, 46, rear ? 370 : 288);
+      panel(pearl, 50, 0, 512, 0, 512, 36, 164, 181);
+      panel(dark, 118, 331, 391, 171, 512, 161, 512, 249, 353, 261);
+      panel(pearl, 160, 351, 417, 249, 512, 249, 512, 265, 418, 265);
+      panel(dark, 0, 865, 221, 727, 69, 726, 439, 534, 512, 525, 512, 925, 0, 977);
+      panel(amber, 66, 882, 371, 665, 256, 688, 454, 572, 512, 557, 512, 670);
+      panel(coral, 190, 848, 512, 684, 512, 762);
+      panel(pearl, 203, 878, 512, 779, 512, 793);
+      for (let j = 0; j < 3; j++) {
+        const x = 217 + j * 45;
+        panel(dark, x, 408, x + 17, 392, x + 85, 284, x + 58, 289);
+      }
+      c.restore();
+    }
+    if (rear) {
+      panel(dark, -229, 362, 229, 362, 158, 606, 0, 683, -158, 606);
+      c.fillStyle = pearl;
+      c.font = 'italic 900 210px sans-serif';
+      c.textAlign = 'center';
+      c.scale(1.22, 1);
+      c.fillText('27', 0, 567, 240);
+      c.scale(1 / 1.22, 1);
+      for (let i = 0; i < 3; i++) {
+        const y = 766 + 46 * i;
+        panel(i === 2 ? pearl : dark, -148, y, 0, y + 49, 148, y, 0, y + 77);
+      }
+    }
+    c.restore();
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  const body = new THREE.Mesh(surface(48, 16, (u, v) => section((2 * u - .5) * PI, 16 * v)),
+    new THREE.MeshPhongMaterial({ map, shininess: 72, specular: 0x575e6d, side: THREE.DoubleSide }));
+  body.name = 'Pearl racing shell';
+
+  // The visor wraps past the temples before tapering into the hinge discs.
+  function visor(border: number, extra: number) {
+    return surface(36, 8, (u, v) => {
+      const x = 2 * u - 1;
+      const a = x * (1.29 + border * .026 - .085 * (2 * v - 1) ** 4);
+      const bottom = 6.08 + 1.26 * x ** 4 - border * .16;
+      const top = 9.84 - .93 * x ** 4 + border * .16;
+      return section(a, THREE.MathUtils.lerp(bottom, top, v), 5 + extra + 6 * sin(v * PI) * cos(a));
+    });
+  }
+  m.add(visor(2, -1), black);
+  m.add(visor(1, 1), steel);
+  const lens = new THREE.Mesh(visor(0, 3), lensFinish());
+  lens.name = 'Panoramic ice mirror';
+  for (const side of [-1, 1]) {
+    const a = side * 1.34;
+    const [x, y, z] = section(a, 8.04, 0);
+    for (const [r, h, tint] of [[25, 0, black], [19, 3, steel], [15, 5, graphite], [7, 6, black]]) {
+      m.add(new THREE.CylinderGeometry(r, r, 5, 20).rotateX(PI / 2), tint,
+        x + h * sin(a), y, z + h * cos(a), a);
+    }
+    m.bar(8, 2, 3, steel, x + 9 * sin(a), y, z + 9 * cos(a), a, .42);
+  }
+  // Rear spoiler, chin louvres and a dark padded opening beneath the shell.
+  m.add(surface(28, 4, (u, v) => {
+    const a = PI + 1.72 * (u - .5), peaking = sin(PI * u);
+    return section(a, 10.1 + .85 * v - .4 * peaking, 2 + 14 * peaking * sin(v * PI));
+  }), black);
+  for (let i = 0; i < 3; i++) {
+    m.add(surface(14, 1, (u, v) => {
+      const x = u * 2 - 1;
+      return section(x * (.42 - .054 * i), 4.86 - i * .48 + v * .29 + .33 * Math.abs(x), 3 + 2 * v);
+    }), black);
+  }
+  m.add(surface(48, 3, (u, v) => {
+    const [x, y, z] = section(2 * PI * u, 0, 3);
+    const f = Math.min(1, v * 3);
+    return [x * (1 - .19 * f), y + v ** 2 * 61, z * (1 - .22 * f)];
+  }), graphite);
+  m.add(surface(48, 1, (u, v) => {
+    const [x, y, z] = section(2 * PI * u, 0, 3);
+    return [x * .81 * v, (y + 61) * v - 42 * (1 - v), z * .78 * v];
+  }), black);
+  m.add(surface(48, 2, (u, v) => section(2 * PI * u, v * .84, 3)), black);
+  m.add(surface(48, 1, (u, v) => section(2 * PI * u, .91 + .11 * v, 2)), steel);
+  const group = m.finish(38, body, lens);
+  const size = new THREE.Box3().setFromObject(group).getSize(new THREE.Vector3());
+  for (const mesh of group.children as THREE.Mesh[]) mesh.geometry.scale(.267 / size.x, .35 / size.y, .33 / size.z);
+  return group;
+}
+
 function vestModel(originalTuri: boolean) {
   const m = model('Tirana 27 · violet vest', true);
   const navy = 0x202d54, fabric = 0x38446d, lavender = 0xc2b0ff;
@@ -297,5 +432,5 @@ function vestModel(originalTuri: boolean) {
 }
 
 export function createGearModels(originalTuri = false): Record<GearId, THREE.Group> {
-  return { mask: maskModel(), goggles: gogglesModel(), helmet: helmetModel(), vest: vestModel(originalTuri) };
+  return { mask: maskModel(), goggles: gogglesModel(), helmet: helmetModel(), motorbike: motorbikeModel(), vest: vestModel(originalTuri) };
 }

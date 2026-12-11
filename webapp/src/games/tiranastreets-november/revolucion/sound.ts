@@ -8,7 +8,9 @@ const phrases = {
   lose: [349, 294, 220, 147]
 };
 
-type Cue = keyof typeof phrases | 'toss' | 'egg' | 'tomato' | 'stone' | 'flame' | 'firework' | 'cheer' | 'encore';
+const starNotes = { star1: 587, star2: 740, star3: 880 };
+type Cue = keyof typeof phrases | 'toss' | 'egg' | 'tomato' | 'stone' | 'flame' | 'firework' | 'cheer' | 'encore'
+  | 'laser' | 'sling' | keyof typeof starNotes | 'neon';
 
 export class MarchAudio {
   private ctx?: AudioContext;
@@ -124,6 +126,31 @@ export class MarchAudio {
     }
     // Tiny pitch slides and short slices of the drum noise for street art.
     switch (name) {
+      case 'laser':
+        this.note(now, 294, .36, .16, 587);
+        this.note(now + .045, 440, .36, .13, 880);
+        this.note(now + .09, 740, .36, .09, 1480);
+        return;
+      case 'sling':
+        this.note(now, 587, .12, .18, 330);
+        this.note(now + .052, 330, .3, .19, 440);
+        this.note(now + .12, 880, .22, .06);
+        return;
+      // The campaign clock triggers each pop as its star lights up.
+      case 'star1':
+      case 'star2':
+      case 'star3': {
+        const hz = starNotes[name];
+        this.note(now, hz, .24, .2);
+        this.note(now, hz * 1.5, .09, .08, hz * 2);
+        return;
+      }
+      case 'neon':
+        this.note(now, starNotes.star3, .38, .22);
+        this.note(now + .055, 1175, .42, .16);
+        this.note(now + .11, 1480, .4, .12);
+        this.note(now + .165, 1760, .36, .08);
+        return;
       case 'cheer':
       case 'encore':
         // Short, layered crowd claps. Each cue is driven by the campaign clock.

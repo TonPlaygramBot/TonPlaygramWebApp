@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { createFountain } from './fountainEffect';
+import { fountainPoint } from './fountain.mjs';
 
 const pi = Math.PI, half = pi / 2;
 const rubber = 0x14171c, steel = 0x9daab5, charcoal = 0x242d37, navy = 0x0d3b88;
@@ -265,17 +267,33 @@ export function createWaterFleet() {
     }
     const center = new THREE.Box3().setFromObject(root).getCenter(new THREE.Vector3());
     for (const mesh of root.children) mesh.position.z -= center.z;
+    // A fixed upward-facing overflow on the tank roof.
+    const lip = fountainPoint(0, 1, !tanker);
+    const base = new THREE.CylinderGeometry(.208, .317, .55, 20);
+    const rim = new THREE.TorusGeometry(.179, .058, 8, 24).rotateX(half).translate(0, .275, 0);
+    const collar = mergeGeometries([base, rim])!;
+    base.dispose();
+    rim.dispose();
+    geometries.push(collar);
+    const fountain = new THREE.Mesh(collar, roofTrim);
+    fountain.position.set(0, lip.y - .275, lip.z);
+    root.add(fountain);
     return root;
   }
+  const roofTrim = new THREE.MeshStandardMaterial({color: 0x5484a4, metalness: .4, roughness: .28});
   const white = truck(true), black = truck(false);
+  const fountains = [createFountain(white, false), createFountain(black, true)];
   return {
     white, black,
     update(time: number, reducedMotion: boolean) {
+      for (const fountain of fountains) fountain.update(time, reducedMotion);
       const glow = reducedMotion ? 0 : Math.sin(time * 5);
       beacons[0].color.setRGB(.026, .35 + .25 * glow, 1);
       beacons[1].color.setRGB(.026, .35 - .25 * glow, 1);
     },
     dispose() {
+      for (const fountain of fountains) fountain.dispose();
+      roofTrim.dispose();
       white.removeFromParent();
       black.removeFromParent();
       for (const g of geometries) g.dispose();
