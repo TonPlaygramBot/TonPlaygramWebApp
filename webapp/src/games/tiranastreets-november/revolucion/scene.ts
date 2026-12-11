@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CityRenderer } from '../renderer';
 import { environmentAt } from '../../tirana-environment/weatherCore.mjs';
-import { createPerson, createDrone } from './cast';
+import { loadCrowd, createDrone } from './cast';
 import { begin, effects, goal, radius, distance, prints } from './campaign.mjs';
 import { loadTuri } from './turi';
 import { loadPolice } from './police';
@@ -98,6 +98,8 @@ export async function createStreet(host: HTMLDivElement, signal: AbortSignal, pr
   signal.addEventListener('abort', destroy, { once: true });
   const player = loadTuri(signal);
   const forces = loadPolice(signal);
+  const citizens = loadCrowd(signal);
+  const art = createStreetArt();
   try {
     city.setQuality('battery');
     // No flying camera here. Fade out beyond the street instead of rendering
@@ -105,12 +107,14 @@ export async function createStreet(host: HTMLDivElement, signal: AbortSignal, pr
     city.camera.far = 260;
     const afternoon = { ...environmentAt(57), fog: .006 };
     city.atmosphere.setPresentation(() => afternoon);
-    const [turi, police] = await Promise.all([player, forces, city.load(progress)]);
+    const [turi, police, crowd] = await Promise.all([player, forces, citizens, city.load(progress), art.ready]);
     signal.throwIfAborted();
-    return buildMarch(city, turi, police);
+    return buildMarch(city, turi, police, crowd, art);
   } catch (error) {
     void player.then(actor => actor.dispose(), () => {});
     void forces.then(actors => actors.dispose(), () => {});
+    void citizens.then(crowd => crowd.dispose(), () => {});
+    void art.ready.finally(() => disposeVisuals(art.group)).catch(() => {});
     destroy();
     throw error;
   } finally {
@@ -118,13 +122,16 @@ export async function createStreet(host: HTMLDivElement, signal: AbortSignal, pr
   }
 }
 
-function buildMarch(city: CityRenderer, turi: Awaited<ReturnType<typeof loadTuri>>, police: Awaited<ReturnType<typeof loadPolice>>) {
+function buildMarch(
+  city: CityRenderer, turi: Awaited<ReturnType<typeof loadTuri>>, police: Awaited<ReturnType<typeof loadPolice>>,
+  crowd: Awaited<ReturnType<typeof loadCrowd>>, art: ReturnType<typeof createStreetArt>
+) {
   const { camera } = city;
   // Mission offsets are in metres relative to the start of each route.
   const scene = new THREE.Group();
   city.scene.add(scene);
   scene.add(turi.group);
-  const art = createStreetArt();
+  const { createPerson } = crowd;
   const fireworks = createFireworks();
   const palm = new THREE.Vector3();
   scene.add(art.group, fireworks.group);
@@ -166,9 +173,19 @@ function buildMarch(city: CityRenderer, turi: Awaited<ReturnType<typeof loadTuri
     }
   }
   const characters = [turi, ...people, ...patrols];
-  const shadows = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2),
+  // Soft contact shadows for the mobile renderer, shared by the entire crowd.
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext('2d')!;
+  const falloff = ctx.createRadialGradient(32,32,2,32,32,32);
+  falloff.addColorStop(0, '#120f14ef');
+  falloff.addColorStop(.44, '#14132485');
+  falloff.addColorStop(1, '#120e1600');
+  ctx.fillStyle = falloff;
+  ctx.fillRect(0, 0, 64, 64);
+  const shadows = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({
-      color: 0x180f29, transparent: true, opacity: .33, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3
+      map: new THREE.CanvasTexture(canvas), transparent: true, opacity: .62, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3
     }), characters.length);
   shadows.frustumCulled = false;
   scene.add(shadows);
@@ -202,6 +219,7 @@ function buildMarch(city: CityRenderer, turi: Awaited<ReturnType<typeof loadTuri
 
   const focus = new THREE.Vector3();
   const view = { target: new THREE.Vector3(), elapsed: 0 };
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let time = 0, stage = -1, briefing = true;
   function draw(march: March, dt: number, intro: boolean) {
     if (stage !== march.stage) {
@@ -278,7 +296,7 @@ function buildMarch(city: CityRenderer, turi: Awaited<ReturnType<typeof loadTuri
     for (const { group } of characters) {
       if (!group.visible) continue;
       const { x, z } = group.position;
-      shadows.setMatrixAt(count++, matrix.makeScale(.48, 1, .71).setPosition(x + .12, .03, z + .15));
+      shadows.setMatrixAt(count++, matrix.makeScale(.57, 1, .74).setPosition(x + .05, .03, z + .09));
     }
     shadows.count = count;
     shadows.instanceMatrix.needsUpdate = true;
@@ -330,7 +348,10 @@ function buildMarch(city: CityRenderer, turi: Awaited<ReturnType<typeof loadTuri
     // Keep the upper part of the sky in view throughout all five blooms.
     const sky = THREE.MathUtils.smoothstep(showAge, 0, .6) *
       THREE.MathUtils.smoothstep(artDuration('fireworks') - showAge, 0, .65);
-    camera.fov = intro ? 49 : (tall ? 65 : 58) + sky * 6;
+    // Ease into a closer three-quarter view for the small handheld props.
+    const close = reduceMotion.matches ? 0 : THREE.MathUtils.smoothstep(tossAge, 0, .52) *
+      THREE.MathUtils.smoothstep(artDuration('egg') - tossAge, 0, .77);
+    camera.fov = intro ? 49 : (tall ? 65 : 58) + sky * 6 - close * 5;
     camera.updateProjectionMatrix();
     if (intro) {
       const offset = tall ? 0 : -1.38;
@@ -338,8 +359,9 @@ function buildMarch(city: CityRenderer, turi: Awaited<ReturnType<typeof loadTuri
       focus.set(offset, tall ? -1.2 : .96, -4);
     } else {
       const zoom = tall ? 1.17 : 1;
-      camera.position.set(p.x * .89, 5.5 * zoom, p.z + 7.3 * zoom + sky * 1.05);
-      focus.set(p.x * .89, 2 + sky * 1.35, p.z - 5);
+      camera.position.set(p.x * .89 + close * (tall ? .95 : 1.75), 5.5 * zoom - close * 2.55,
+        p.z + 7.3 * zoom + sky * 1.05 - close * 3.35);
+      focus.set(p.x * .89 + close * .36, 2 + sky * 1.35 - close * .78, p.z - 5 + close * 2.85);
     }
     camera.position.applyMatrix4(scene.matrixWorld);
     camera.lookAt(focus.applyMatrix4(scene.matrixWorld));
@@ -354,20 +376,27 @@ function buildMarch(city: CityRenderer, turi: Awaited<ReturnType<typeof loadTuri
     turi.dispose();
     police.dispose();
     fireworks.dispose();
-    const materials = new Set<THREE.Material>();
-    scene.traverse(obj => {
-      if (obj instanceof THREE.SkinnedMesh) obj.skeleton.dispose();
-      if (obj instanceof THREE.InstancedMesh) obj.dispose();
-      if (obj instanceof THREE.Mesh || obj instanceof THREE.Sprite) {
-        obj.geometry.dispose();
-        for (const mat of [obj.material].flat()) materials.add(mat);
-      }
-    });
-    for (const material of materials) {
-      if ('map' in material && material.map instanceof THREE.Texture) material.map.dispose();
-      material.dispose();
-    }
+    crowd.dispose();
+    disposeVisuals(scene);
     city.destroy();
   }
   return { draw, dispose };
+}
+
+function disposeVisuals(root: THREE.Object3D) {
+  const materials = new Set<THREE.Material>();
+  const maps = new Set<THREE.Texture>();
+  root.traverse(obj => {
+    if (obj instanceof THREE.SkinnedMesh) obj.skeleton.dispose();
+    if (obj instanceof THREE.InstancedMesh) obj.dispose();
+    if (obj instanceof THREE.Mesh || obj instanceof THREE.Sprite) {
+      obj.geometry.dispose();
+      for (const mat of [obj.material].flat()) materials.add(mat);
+    }
+  });
+  for (const material of materials) {
+    for (const value of Object.values(material)) if (value instanceof THREE.Texture) maps.add(value);
+    material.dispose();
+  }
+  maps.forEach(map => map.dispose());
 }
