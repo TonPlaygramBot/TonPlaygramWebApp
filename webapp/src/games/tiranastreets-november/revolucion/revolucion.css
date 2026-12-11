@@ -235,7 +235,10 @@
   border-radius: 7px;
 }
 .rv-gear-icon img { width: 100%; height: 100%; object-fit: contain; }
-.rv-gear [data-equipped=false] img { filter: grayscale(1) brightness(1.4); opacity: .68; }
+.rv-gear [data-equipped=false][data-covered=false] img { filter: grayscale(1) brightness(1.4); opacity: .68; }
+.rv-gear-item[data-covered=true] .rv-gear-icon { border-style: dashed; }
+.rv-gear-item[data-covered=true] img { opacity: .75; }
+.rv-gear .rv-gear-icon { width: 27px; height: 27px; }
 .rv-gear-icon svg {
   position: absolute;
   bottom: -2px;
@@ -363,7 +366,7 @@
   .rv-controls .rv-sprint { width: 65px; height: 65px; }
   .rv-stick { width: 100px; height: 100px; }
   .rv-gear { padding: 4px; gap: 3px; }
-  .rv-gear .rv-gear-icon { width: 27px; height: 27px; }
+  .rv-gear .rv-gear-icon { width: 21px; height: 21px; }
   .rv-status { width: 130px; padding: 6px 10px; }
   .rv-callouts { margin-inline: 135px min(135px, max(0px, 100vw - 480px)); }
   .rv-callouts span { font-size: 11px; line-height: 1.3; padding: 5px 8px; }

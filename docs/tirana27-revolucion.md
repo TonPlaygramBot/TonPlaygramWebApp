@@ -24,7 +24,7 @@ Move with the left stick, WASD or the arrow keys. Hold Sprint or Shift for a bur
 
 ### Mission gear
 
-Walk over a floating piece of gear to equip it. Each route has one of each item. The four bonuses work together for the current attempt. Turi wears the items as he moves, and the HUD marks each collected item. Pause to check the bonuses and remaining armor.
+Walk over a floating piece of gear to equip it. Each route has five pickups. The red full-face motorbike helmet is near the start, across from the inflatable bat. Pause to check the active bonuses and remaining armor.
 
 | Pickup | Bonus |
 | --- | --- |
@@ -32,8 +32,9 @@ Walk over a floating piece of gear to equip it. Each route has one of each item.
 | Ski goggles | Cut the duration of screen blur by 70%. |
 | Builder’s helmet | Halves the time Turi staggers. |
 | Bulletproof vest | Adds 30 armor points. Armor absorbs the remaining cost after the mask bonus, then any excess comes out of resolve. |
+| Motorbike helmet | Gives Turi the gas mask, ski goggles and builder’s helmet bonuses together. The single full-face model covers all three. |
 
-Goggles and the helmet also shorten an effect already in progress. A spent vest stays visible on Turi with zero armor on the HUD. Restarting or switching missions clears the gear and restores all four pickups. Saved street prints are separate.
+The HUD marks bonuses supplied by the motorbike helmet with shields. Individual headgear pickups never double those bonuses or replace the full-face appearance. The first pickup that reduces blur or stagger also shortens that effect if it is already in progress. The vest stays visible even when its armor is spent. Restarting or switching missions clears the gear and restores all five pickups. Saved street prints are separate.
 
 ### Crowd cheer
 

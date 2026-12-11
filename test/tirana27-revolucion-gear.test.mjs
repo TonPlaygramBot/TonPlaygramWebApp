@@ -5,7 +5,7 @@ import { gear } from '../webapp/src/games/tiranastreets-november/revolucion/gear
 import { keepInLane, parkingFor } from '../webapp/src/games/tiranastreets-november/revolucion/streetLayout.mjs';
 
 const idle = { x: 0, y: 0, action: false, sprint: false };
-const ids = ['goggles', 'helmet', 'mask', 'vest'];
+const ids = ['goggles', 'helmet', 'mask', 'motorbike', 'vest'];
 const pickupRadius = 1.65;
 const dt = 1 / 60;
 const tick = s => step(s, idle, dt);
@@ -29,7 +29,7 @@ function contact(s, type) {
   return s;
 }
 
-test('each mission offers four distinct, reachable gear pickups away from stops, prints and vehicles', () => {
+test('each mission offers five distinct, reachable gear pickups away from stops, prints and vehicles', () => {
   assert.deepEqual(gear.map(g => g.id).sort(), ids);
   for (const g of gear) assert.ok(g.name && g.benefit && g.color != null, g.id);
   for (const [stage, chapter] of chapters.entries()) {
@@ -77,10 +77,29 @@ test('gear is mission-local, cues once per item, and never sets or clears print 
   assert.equal(s.gearNotice, '');
   assert.equal(s.prints, bits);
   for (const fresh of [begin(0), begin(1)]) {
-    assert.deepEqual(fresh.equipped, { mask: false, goggles: false, helmet: false, vest: false });
+    assert.deepEqual(fresh.equipped, { mask: false, goggles: false, helmet: false, motorbike: false, vest: false });
     assert.equal(fresh.armor, 0);
     assert.equal(fresh.gearNotice, '');
     assert.ok(fresh.gearPickups.every(item => !item.taken));
+  }
+});
+
+test('the motorbike helmet grants all three headgear bonuses without collecting or stacking them', () => {
+  const headgear = ['mask', 'goggles', 'helmet'];
+  for (const type of Object.keys(effects)) {
+    const expected = contact(equip(...headgear), type);
+    for (const order of [['motorbike'], ['motorbike', ...headgear], [...headgear, 'motorbike']]) {
+      const s = contact(equip(...order), type);
+      assert.equal(s.resolve, expected.resolve, type);
+      assert.equal(s.stagger, expected.stagger, type);
+      assert.equal(s.blur, expected.blur, type);
+      assert.equal(s.armor, 0);
+      for (const item of s.gearPickups) {
+        assert.equal(item.taken, order.includes(item.id), item.id);
+        assert.equal(s.equipped[item.id], item.taken, item.id);
+      }
+      assert.equal(s.events.filter(e => e === 'pickup').length, order.length);
+    }
   }
 });
 
@@ -109,6 +128,43 @@ test('equipping an item also shortens an active timer exactly once', () => {
     tick(s);
     assert.ok(Math.abs(s[field] - (remaining - dt)) < 1e-8);
   }
+});
+
+test('switching headgear mid-effect only shortens timers that have no bonus yet', () => {
+  for (const order of [
+    ['motorbike', 'helmet', 'goggles'],
+    ['goggles', 'motorbike', 'helmet'],
+    ['helmet', 'motorbike', 'goggles'],
+    ['goggles', 'helmet', 'motorbike']
+  ]) {
+    const s = contact(begin(0), 'haze');
+    const before = { blur: s.blur, stagger: s.stagger };
+    for (const [i, id] of order.entries()) {
+      visit(s, s.gearPickups.find(item => item.id === id));
+      for (const [field, source, factor] of [['blur', 'goggles', .3], ['stagger', 'helmet', .5]]) {
+        const first = order.findIndex(item => item === source || item === 'motorbike');
+        const elapsed = (i + 1) * dt;
+        const start = (first + 1) * dt;
+        const expected = i < first ? before[field] - elapsed : (before[field] - start) * factor - (elapsed - start);
+        assert.ok(Math.abs(s[field] - expected) < 1e-8, order.join(' → ') + ' · ' + field);
+      }
+    }
+  }
+});
+
+test('the vest keeps its own armor balance when a motorbike helmet is collected', () => {
+  const s = equip('vest');
+  contact(s, 'mist');
+  assert.equal(s.armor, 20);
+  visit(s, s.gearPickups.find(item => item.id === 'motorbike'));
+  assert.equal(s.armor, 20);
+  for (let i = 0; i < 60; i++) tick(s);
+  contact(s, 'mist');
+  assert.equal(s.armor, 15);
+  assert.equal(s.resolve, 100);
+  const reverse = contact(equip('motorbike', 'vest'), 'mist');
+  assert.equal(reverse.armor, 25);
+  assert.equal(reverse.resolve, 100);
 });
 
 test('armor absorbs the reduced cost, spills over to resolve and cannot refill on a revisit', () => {

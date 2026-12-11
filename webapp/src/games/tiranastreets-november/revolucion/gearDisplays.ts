@@ -70,7 +70,7 @@ export function createGearDisplays(scene: THREE.Group, models: Record<GearId, TH
     }));
     root.add(pad, float, label);
     scene.add(root);
-    return { root, pad, float, label };
+    return { root, pad, float, label, labelSize: label.scale.clone() };
   }
   const displays = gear.map(item => display(models[item.id], item));
   const bat = createCheerBat();
@@ -80,7 +80,7 @@ export function createGearDisplays(scene: THREE.Group, models: Record<GearId, TH
   return (march: March, time: number, reduced: boolean, hidden: boolean, tall: boolean) => {
     for (let i = 0; i < displays.length; i++) {
       const item = march.gearPickups[i] ?? march.cheer;
-      const { root, pad, float, label } = displays[i];
+      const { root, pad, float, label, labelSize } = displays[i];
       const gap = distance(item, march.player);
       root.visible = !hidden && !item.taken && gap < 30 && item.z < march.player.z + 2;
       if (!root.visible) continue;
@@ -92,8 +92,10 @@ export function createGearDisplays(scene: THREE.Group, models: Record<GearId, TH
       pad.scale.setScalar(1 + .075 * pulse);
       // Keep the pads and models visible without text crossing the musical stars.
       label.visible = !neonActive(march.neon) && gap < 12 && item.z < march.player.z + .4;
-      // Nudge the text inwards near the edges of narrow portrait views.
-      label.position.x = tall ? THREE.MathUtils.clamp((march.player.x - item.x) * .2, -.75, .75) : 0;
+      // Leave room for both starting pickups on narrow portrait screens.
+      label.scale.copy(labelSize);
+      if (tall && labelSize.x > 2.35) label.scale.multiplyScalar(2.35 / labelSize.x);
+      label.position.x = tall ? THREE.MathUtils.clamp((march.player.x - item.x) * .27, -.75, .75) : 0;
       label.position.y = 2.04 + .055 * pulse;
     }
   };

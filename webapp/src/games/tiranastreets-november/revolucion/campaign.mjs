@@ -1,6 +1,6 @@
 import { stepArt } from './artActions.mjs';
 import { cheerItem, startCheerPickup, stepCheer } from './cheer.mjs';
-import { armorCapacity, blurFactor, gearFor, mistFactor, staggerFactor } from './gear.mjs';
+import { armorCapacity, blurFactor, gearFor, hasBonus, mistFactor, staggerFactor } from './gear.mjs';
 import { keepInLane } from './streetLayout.mjs';
 import { neonActive, startNeon, stepNeon } from './neon.mjs';
 
@@ -120,7 +120,7 @@ export function begin(stage) {
     stage, chapter, index: 0, outcome: '', elapsed: 0, seconds: chapter.seconds,
     player: { x: 0, z: 0, vx: 0, vz: 0 }, companion: stage === 1 ? { x: 1.5, z: 1, lost: false, moving: false } : null,
     resolve: 100, stamina: 100, boost: 0, stagger: 0, blur: 0, sprinting: false,
-    gearPickups: gearFor(stage), equipped: { mask: false, goggles: false, helmet: false, vest: false },
+    gearPickups: gearFor(stage), equipped: { mask: false, goggles: false, helmet: false, vest: false, motorbike: false },
     armor: 0, gearNotice: '', gearNoticeTime: 0,
     cheer: startCheerPickup(stage), neon: startNeon(),
     progress: 0, response: false, chanting: false, joined: 0, pulse: 0, prints: 0,
@@ -169,14 +169,14 @@ function pressure(s, dt) {
     if (h.hit || dx * dx + dz * dz > 1 || s.stagger > 0) continue;
     h.hit = true;
     const mist = h.type === 'mist' || h.type === 'drone';
-    const cost = mist && s.equipped.mask ? effect.damage * mistFactor : effect.damage;
+    const cost = mist && hasBonus(s.equipped, 'mask') ? effect.damage * mistFactor : effect.damage;
     const absorbed = Math.min(s.armor, cost);
     const loss = cost - absorbed;
     s.armor -= absorbed;
     s.resolve = Math.max(0, s.resolve - loss);
-    s.stagger = .65 * (s.equipped.helmet ? staggerFactor : 1);
+    s.stagger = .65 * (hasBonus(s.equipped, 'helmet') ? staggerFactor : 1);
     if (h.type === 'water') s.player.vz = 8;
-    else if (h.type !== 'pulse') s.blur = 1.7 * (s.equipped.goggles ? blurFactor : 1);
+    else if (h.type !== 'pulse') s.blur = 1.7 * (hasBonus(s.equipped, 'goggles') ? blurFactor : 1);
     const notice = absorbed ? 'Armor −' + absorbed + (loss ? ' · Resolve −' + loss : '') : effect.label + '  −' + loss;
     notify(s, 'hit', notice);
   }
@@ -224,11 +224,14 @@ function walk(s, input, dt) {
   for (const item of s.gearPickups) {
     if (item.taken || distance(p, item) > 1.65) continue;
     item.taken = true;
+    const covered = hasBonus(s.equipped, item.id);
+    const hadGoggles = hasBonus(s.equipped, 'goggles');
+    const hadHelmet = hasBonus(s.equipped, 'helmet');
     s.equipped[item.id] = true;
     if (item.id === 'vest') s.armor = armorCapacity;
-    if (item.id === 'goggles') s.blur *= blurFactor;
-    if (item.id === 'helmet') s.stagger *= staggerFactor;
-    s.gearNotice = item.name + '  ·  ' + item.benefit;
+    if (!hadGoggles && hasBonus(s.equipped, 'goggles')) s.blur *= blurFactor;
+    if (!hadHelmet && hasBonus(s.equipped, 'helmet')) s.stagger *= staggerFactor;
+    s.gearNotice = item.name + '  ·  ' + (covered ? 'Bonus already active' : item.benefit);
     s.gearNoticeTime = 2;
     notify(s, 'pickup');
   }

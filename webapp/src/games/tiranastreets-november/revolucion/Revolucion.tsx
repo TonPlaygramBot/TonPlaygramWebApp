@@ -308,7 +308,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         <div className="rv-kicker"><MapPin size={14} /> {chapter.place}</div>
         <h2>{chapter.title}</h2>
         <p>{chapter.story}</p>
-        <p className="rv-tip">{chapter.tip} Walk over gear to equip it and pick up the bat to cheer. Tap Laser, then Slingshot when it lights up for a sprint bonus.</p>
+        <p className="rv-tip">{chapter.tip} Pick up the red motorbike helmet for all three headgear bonuses and the bat to cheer. Tap Laser, then Slingshot when it lights up for a sprint bonus.</p>
         <button className="rv-primary" onClick={start}>{stage < progress.completed ? 'Replay mission' : 'Start mission'} <ArrowRight /></button>
         <div className="rv-keyboard">WASD / Arrows to move · Shift to sprint · E to interact · 1–5 for street art · 6 then 7 for the neon combo</div>
         {!saved && <p role="status">Saving is unavailable. Progress lasts for this session.</p>}

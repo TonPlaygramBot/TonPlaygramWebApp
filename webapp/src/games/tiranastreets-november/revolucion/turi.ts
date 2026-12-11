@@ -19,7 +19,7 @@ function attachGear(model: THREE.Group, bones: Map<string, THREE.Bone>, original
   // and geometry, including the lens texture, for the entire street scene.
   const displayModels = {
     mask: gear.mask.clone(), goggles: gear.goggles.clone(),
-    helmet: gear.helmet.clone(), vest: gear.vest.clone()
+    helmet: gear.helmet.clone(), vest: gear.vest.clone(), motorbike: gear.motorbike.clone()
   };
   const head = bones.get('head')!;
   function fit(item: THREE.Group, bone: THREE.Bone, y: number, z: number) {
@@ -33,21 +33,26 @@ function attachGear(model: THREE.Group, bones: Map<string, THREE.Bone>, original
     gear.mask.scale.set(.91, .91, 1.04);
     gear.goggles.scale.set(.91, 1, .93);
     gear.helmet.scale.set(.92, 1, .94);
+    gear.motorbike.scale.set(.94, .96, .96);
     gear.vest.scale.set(.97, 1.1, .94);
   } else {
     gear.mask.scale.set(.94, 1, 1.065);
     gear.goggles.scale.set(.97, 1, 1.025);
+    gear.motorbike.scale.y = .98;
     gear.vest.scale.y = 1.07;
   }
   fit(gear.mask, head, original ? 1.584 : 1.567, .022);
   fit(gear.goggles, head, original ? 1.658 : 1.648, .006);
   fit(gear.helmet, head, original ? 1.769 : 1.757, .003);
+  gear.motorbike.rotation.x = -.09;
+  fit(gear.motorbike, head, original ? 1.677 : 1.663, .003);
   gear.vest.rotation.x = original ? -.11 : -.09;
   fit(gear.vest, bones.get('spine1')!, original ? 1.306 : 1.278, original ? -.037 : -.012);
   function wear(equipped: Record<keyof typeof gear, boolean>) {
-    gear.mask.visible = equipped.mask;
-    gear.goggles.visible = equipped.goggles;
-    gear.helmet.visible = equipped.helmet;
+    gear.motorbike.visible = equipped.motorbike;
+    gear.mask.visible = equipped.mask && !equipped.motorbike;
+    gear.goggles.visible = equipped.goggles && !equipped.motorbike;
+    gear.helmet.visible = equipped.helmet && !equipped.motorbike;
     gear.vest.visible = equipped.vest;
   }
   return { wear, displayModels };
