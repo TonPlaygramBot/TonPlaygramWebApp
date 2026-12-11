@@ -86,6 +86,9 @@ export type Actor = {
   importedRig?: {bones:Map<string,THREE.Bone>;rests:Map<THREE.Bone,THREE.Quaternion>;legs:HumanoidLegPose;gait:number};
 };
 
+/** A mode with its own actors can position the camera and stream the same city around its viewer. */
+export type CityView = { target: THREE.Vector3; elapsed: number };
+
 export class CityRenderer {
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
@@ -151,7 +154,7 @@ export class CityRenderer {
   private treePoints: Point[] = [];
   private mappedTreeCells: {group: THREE.Group; x:number; z:number}[] = [];
   readonly bikeFleet=new BikeVisuals();
-  constructor(root: HTMLDivElement) {
+  constructor(root: HTMLDivElement, private readonly sceneryOnly = false) {
     this.root = root;
     this.renderer = createWebGLRenderer();
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -522,6 +525,7 @@ export class CityRenderer {
 
   }
   private label(text: string, x: number, y: number, z: number) {
+    if (this.sceneryOnly) return;
     const canvas = document.createElement("canvas");
     canvas.width = 512;
     canvas.height = 96;
@@ -807,7 +811,7 @@ export class CityRenderer {
       };
       // Only the player blocks entry. Nearby road vehicles stream in two lanes
       // after the core city is ready; a missing optional vehicle cannot fail play.
-      const character = loadModel(chosen?'local-player':'character');
+      const character = this.sceneryOnly ? Promise.resolve() : loadModel(chosen?'local-player':'character');
       pending.push(character);
       if (this.disposed) return;
       onProgress?.("Adding textured city facades");
@@ -876,6 +880,7 @@ export class CityRenderer {
 
       this.ready = true;
       onProgress?.("City ready");
+      if (this.sceneryOnly) return;
       const queue = files.filter(name => chosen || name !== 'character');
       const stream = async () => {
         while (!this.disposed && queue.length) {
@@ -995,7 +1000,7 @@ export class CityRenderer {
     this.renderer.setDrawingBufferSize(w,h,ratio);
     this.scene.userData.resolutionScale = this.qualitySetting === 'auto' ? this.dynamicResolution.scale : 1;
   }
-  render(state: State | null, playerId: string, dt: number, lobby: boolean) {
+  render(state: State | null, playerId: string, dt: number, lobby: boolean, view?: CityView) {
     if (this.disposed || this.renderer.getContext().isContextLost()) return;
     this.clock += dt;
     const stamp = performance.now();
@@ -1210,7 +1215,9 @@ export class CityRenderer {
           this.yaw = smoothAngle(this.yaw, p.heading, 1-Math.exp(-dt * 3));
       }
     }
-    if (lobby) {
+    if (view) {
+      target.copy(view.target);
+    } else if (lobby) {
       const pyramid = WORLD.landmarks.find((p) => p.id === "pyramid")!;
       // The initial view shows the recognizable Pyramid and its boulevard.
       const a = -0.65 + Math.sin(this.clock * 0.025) * 0.12;

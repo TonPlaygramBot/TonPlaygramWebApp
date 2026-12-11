@@ -1,14 +1,14 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-type Role = 'turi' | 'marcher' | 'officer' | 'reporter';
+type Role = 'marcher' | 'reporter';
 type Point = [number, number, number];
 
-const ink = 0x171728, scarlet = 0xee2334, navy = 0x173569, cream = 0xfff6dc;
-const labels = ['ZGJEDHJE TË LIRA', 'DORËHEQJE', 'POLICIA', 'TV'];
+const ink = 0x171728, scarlet = 0xee2334, cream = 0xfff6dc;
+const labels = ['ZGJEDHJE TË LIRA', 'DORËHEQJE', 'TV'];
 let material: THREE.MeshLambertMaterial | undefined;
 
-export function drawEagle(c: CanvasRenderingContext2D) {
+function drawEagle(c: CanvasRenderingContext2D) {
   c.save();
   // A symmetrical two-headed eagle, legible even on the back of Turi's jacket.
   c.fillStyle = '#10101b';
@@ -43,7 +43,7 @@ function castMaterial() {
   c.textBaseline = 'middle';
   labels.forEach((text, i) => {
     const y = 256 + i * 64;
-    c.fillStyle = ['#fff3db', '#d51528', '#102144', '#076ab6'][i];
+    c.fillStyle = ['#fff3db', '#d51528', '#076ab6'][i];
     c.fillRect(0, y, 448, 64);
     c.fillStyle = i === 0 ? '#171728' : '#fff';
     c.font = i === 0 ? '900 43px sans-serif' : '900 51px sans-serif';
@@ -81,7 +81,7 @@ function model(skinned = false) {
         const x = uv.getX(i), y = uv.getY(i);
         if (print === -1) uv.setXY(i, (3 + x*378)/512, (259 + y*250)/512);
         else {
-          const width = print === 3 ? 100 : print === 2 ? 292 : 440;
+          const width = print === 2 ? 100 : 440;
           uv.setXY(i, (224 + (x-.5)*width)/512, (195 - 64*print + y*58)/512);
         }
       }
@@ -134,13 +134,13 @@ const skins = [0xfbb37d,0xf6cc9a,0xc28258,0xda9363];
 const hairColors = [0x271c22,0x5b3931,0x241d25,0x907460];
 
 export function createPerson(role: Role, seed: number) {
-  const turi = role === 'turi', officer = role === 'officer', tv = role === 'reporter';
+  const tv = role === 'reporter';
   const flag = role === 'marcher' && seed % 6 === 0;
   const sign = role === 'marcher' && seed % 6 === 2;
-  const coat = turi ? scarlet : officer ? navy : tv ? 0x356da1 : jackets[seed % jackets.length];
-  const trousers = officer ? 0x122445 : seed % 3 && !turi ? 0x3b4768 : 0x232333;
-  const skin = skins[turi ? 0 : (seed * 3) % skins.length];
-  const hair = hairColors[turi ? 0 : Math.floor(seed/3) % hairColors.length];
+  const coat = tv ? 0x356da1 : jackets[seed % jackets.length];
+  const trousers = seed % 3 ? 0x3b4768 : 0x232333;
+  const skin = skins[(seed * 3) % skins.length];
+  const hair = hairColors[Math.floor(seed/3) % hairColors.length];
   const {box, round, label, joint, joints, geometry} = model(true);
   const hips = joint(null,0,.84,0);
   round(trousers, [0,.86,0], [.4,.19,.29]);
@@ -149,36 +149,25 @@ export function createPerson(role: Role, seed: number) {
   round(coat, [0,1.43,0], [.49,.09,.37], .67);
   round(ink, [0,.9,0], [.426,.06,.33]);
   round(skin, [0,1.5,0], [.16,.16,.16]);
-  if (turi) {
-    label(-1,[0,1.2,.191],.35,.28);
-    round(0xb80c28, [0,1.45,.075], [.41,.12,.35], .92);
-    round(ink, [0,1.49,.03], [.33,.055,.29]);
-  } else if (tv || officer) {
+  if (tv) {
     round(ink,[0,1.22,0],[.496,.34,.371]);
-    label(tv ? 3 : 2,[0,1.29,.19],.29,.088);
-    label(tv ? 3 : 2,[0,1.29,-.19],.29,.088, Math.PI);
+    label(2,[0,1.29,.19],.29,.088);
+    label(2,[0,1.29,-.19],.29,.088, Math.PI);
     round(0xbfcfda,[0,1.1,0],[.51,.034,.38]);
   }
   const head = joint(chest,0,.65,0);
   round(skin,[0,1.636,0],[.286,.276,.295],1.06);
   round(hair,[0,1.782,.014],[.331,.14,.334],.81);
   box(hair,[0,1.7,.111],[.26,.132,.108]);
-  if (turi) {
-    box(hair,[0,1.79,-.091],[.249,.1,.151],[-.23,0,0]);
-    round(0x462727,[0,1.542,-.015],[.284,.07,.293]);
-  }
   box(0x864c40,[0,1.598,-.151],[.063,.009,.012]);
   for (const side of [-1,1]) {
     box(ink,[side*.062,1.669,-.15],[.036,.026,.015]);
     box(skin,[side*.15,1.635,0],[.037,.078,.052]);
   }
-  if (officer) {
-    round(0x184384,[0,1.8,0],[.367,.126,.369],.84);
-    box(navy,[0,1.754,-.171],[.27,.035,.113]);
-  } else if (tv) {
+  if (tv) {
     round(hair,[0,1.624,.175],[.167,.321,.162],1.23,[-.3,0,0]);
     round(0xf0aa42,[0,1.745,.144],[.192,.054,.214]);
-  } else if (!turi && seed % 4 === 1) {
+  } else if (seed % 4 === 1) {
     round(hair,[0,1.573,.116],[.27,.3,.18],.8);
   }
 
@@ -190,11 +179,10 @@ export function createPerson(role: Role, seed: number) {
     round(trousers,[x,.282,0],[.141,.382,.15],1.18);
     const shoe = joint(calf,0,-.35,0);
     round(ink,[x,.085,-.049],[.163,.119,.291],.92);
-    round(officer ? ink : cream,[x,.022,-.049],[.173,.044,.298]);
+    round(cream,[x,.022,-.049],[.173,.044,.298]);
     const armX = side*.294;
     const arm = joint(chest,armX,.54,0);
     round(coat,[armX,1.269,0],[.14,.33,.173],1.19);
-    if (turi || officer) round(cream,[armX,1.276,0],[.177,.054,.2]);
     const elbow = joint(arm,0,-.275,0);
     round(coat,[armX,1.009,0],[.117,.301,.134],1.19);
     round(ink,[armX,.876,0],[.134,.064,.148]);
@@ -229,10 +217,10 @@ export function createPerson(role: Role, seed: number) {
   body.boundingSphere = new THREE.Sphere(new THREE.Vector3(0,1.34,0),flag ? 2.47 : 1.62);
   const group = new THREE.Group();
   group.add(body);
-  if (!turi) group.scale.setScalar(.926 + ((seed * 13) % 11)*.012);
+  group.scale.setScalar(.926 + ((seed * 13) % 11)*.012);
   const offset = seed*2.4;
   function animate(timeSeconds: number, stride: number, rally: number) {
-    const phase = timeSeconds*(turi ? 11 : 8.5) + offset;
+    const phase = timeSeconds*8.5 + offset;
     const step = Math.sin(phase)*stride;
     const cheer = Math.sin(timeSeconds*5 + offset);
     hips.position.y = .84 + Math.abs(step)*.054 + rally*(.052 + .05*cheer);
@@ -254,10 +242,9 @@ export function createPerson(role: Role, seed: number) {
         elbow.rotation.x = 1.48;
         arm.rotation.y = side < 0 ? -.95 : 0;
       } else {
-        const lift = officer ? 0 : rally;
-        arm.rotation.x = THREE.MathUtils.lerp(-.63*swing - .14,2.51 + .31*cheer,lift);
-        arm.rotation.z = side*(.09 + .15*lift);
-        elbow.rotation.x = .39 + .7*stride*(1-lift);
+        arm.rotation.x = THREE.MathUtils.lerp(-.63*swing - .14,2.51 + .31*cheer,rally);
+        arm.rotation.z = side*(.09 + .15*rally);
+        elbow.rotation.x = .39 + .7*stride*(1-rally);
       }
     }
     if (banner) {
@@ -267,40 +254,6 @@ export function createPerson(role: Role, seed: number) {
   }
   animate(0,0,0);
   return {group,animate};
-}
-
-export function createVan() {
-  const {box, round, label, prop} = model();
-  const blue = 0x185dab, glass = 0x243f5a, silver = 0xaabdd1;
-  box(ink,[0,.64,0],[2.3,.32,5.3]);
-  box(navy,[0,1.02,0],[2.47,.59,5.58]);
-  box(blue,[0,1.56,0],[2.5,.85,5.53]);
-  box(blue,[0,2.29,.24],[2.46,.82,4.95]);
-  box(cream,[0,2.713,.21],[2.51,.12,5.12]);
-  box(glass,[0,2.256,-2.248],[2.25,.702,.05]);
-  box(silver,[0,.669,-2.829],[2.545,.231,.261]);
-  box(ink,[0,1.227,-2.799],[1.38,.537,.11]);
-  for (let i = 0; i < 4; i++) box(silver,[0,1.04+i*.118,-2.862],[1.28,.044,.029]);
-  box(ink,[0,.588,2.805],[2.48,.27,.24]);
-  box(cream,[0,1.519,2.777],[2.49,.235,.04]);
-  label(2,[0,1.863,2.805],1.329,.334);
-  label(2,[0,1.742,-2.784],1.25,.328,Math.PI);
-  for (const side of [-1,1]) {
-    for (const z of [-1.79,1.79]) {
-      round(ink,[side*1.129,.526,z],[1.064,.41,1.064],1,[0,0,Math.PI/2]);
-      round(silver,[side*1.346,.526,z],[.594,.061,.594],1,[0,0,Math.PI/2]);
-      round(navy,[side*1.384,.526,z],[.269,.049,.269],1,[0,0,Math.PI/2]);
-    }
-    box(cream,[side*1.252,1.546,0],[.048,.27,5.49]);
-    box(glass,[side*1.239,2.248,-1.495],[.055,.628,1.291]);
-    box(ink,[side*1.326,2.159,-2.11],[.264,.352,.159]);
-    box(glass,[side*.57,2.33,2.724],[.973,.468,.039]);
-    box(0xffedb3,[side*.995,1.246,-2.808],[.421,.218,.094]);
-    box(scarlet,[side*1.039,1.202,2.81],[.312,.361,.084]);
-    box(side < 0 ? 0x38b9ff : 0xff313d,[side*.427,2.865,-1.523],[.81,.207,.282]);
-    label(2,[side*1.283,1.547,.57],1.53,.334,side*Math.PI/2);
-  }
-  return prop();
 }
 
 export function createDrone() {

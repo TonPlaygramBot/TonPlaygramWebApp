@@ -1,7 +1,11 @@
 import * as THREE from 'three';
-import { createCity } from './city';
-import { createPerson, createVan, createDrone } from './cast';
-import { begin, effects, goal, radius, distance } from './campaign.mjs';
+import { CityRenderer } from '../renderer';
+import { environmentAt } from '../../tirana-environment/weatherCore.mjs';
+import { createPerson, createDrone } from './cast';
+import { begin, effects, goal, radius, distance, prints } from './campaign.mjs';
+import { loadTuri } from './turi';
+import { loadPolice } from './police';
+import { routeFor } from './route.mjs';
 
 type March = ReturnType<typeof begin>;
 const gold = 0xffd351;
@@ -10,29 +14,14 @@ const mint = 0x51f3c6;
 function disc(parent: THREE.Object3D, color: number, opacity: number, inner = 0) {
   const mesh = new THREE.Mesh(
     new THREE.RingGeometry(inner, 1, 56).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false })
+    // The square and road decals already bias their depth toward the camera.
+    new THREE.MeshBasicMaterial({
+      color, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3
+    })
   );
   mesh.position.y = .055;
   parent.add(mesh);
   return mesh;
-}
-
-function sky() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 2;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d')!;
-  const gradient = ctx.createLinearGradient(0, 0, 0, 512);
-  gradient.addColorStop(0, '#373665');
-  gradient.addColorStop(.27, '#855d98');
-  gradient.addColorStop(.45, '#ffbf8d');
-  gradient.addColorStop(.51, '#c49db0');
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, 2, 512);
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.Mesh(new THREE.SphereGeometry(155, 32, 24),
-    new THREE.MeshBasicMaterial({ map, side: THREE.BackSide, fog: false, depthWrite: false }));
 }
 
 // Silk-screen style collectible street prints, with a high-contrast silhouette at distance.
@@ -60,7 +49,7 @@ function poster(index: number) {
   return sprite;
 }
 
-function createEffect(scene: THREE.Scene) {
+function createEffect(scene: THREE.Group) {
   const group = new THREE.Group();
   scene.add(group);
   const edge = disc(group, 0xffffff, 1, .96);
@@ -99,72 +88,87 @@ function createEffect(scene: THREE.Scene) {
   };
 }
 
-export function createStreet(canvas: HTMLCanvasElement, march: March) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(52, 1, .15, 190);
-  scene.fog = new THREE.Fog(0xc49db0, 30, 130);
-  const sunset = sky();
-  scene.add(sunset, new THREE.HemisphereLight(0xfff1ed, 0xae8494, 1.85));
-  const sun = new THREE.DirectionalLight(0xffdfb5, 2.2);
-  sun.position.set(-35, 36, -18);
-  scene.add(sun, createCity(march.stage));
+// Keep a single city and one set of rigs alive through retries and chapter changes.
+export async function createStreet(host: HTMLDivElement, signal: AbortSignal, progress: (line: string) => void) {
+  const city = new CityRenderer(host, { sceneryOnly: true });
+  const destroy = () => city.destroy();
+  signal.addEventListener('abort', destroy, { once: true });
+  const player = loadTuri(signal);
+  const forces = loadPolice(signal);
+  try {
+    city.setQuality('battery');
+    // No flying camera here. Fade out beyond the street instead of rendering
+    // the several-kilometre skyline used for vehicles and aircraft in Career.
+    city.camera.far = 260;
+    const afternoon = { ...environmentAt(57), fog: .006 };
+    city.atmosphere.setPresentation(() => afternoon);
+    const [turi, police] = await Promise.all([player, forces, city.load(progress)]);
+    signal.throwIfAborted();
+    return buildMarch(city, turi, police);
+  } catch (error) {
+    void player.then(actor => actor.dispose(), () => {});
+    void forces.then(actors => actors.dispose(), () => {});
+    destroy();
+    throw error;
+  } finally {
+    signal.removeEventListener('abort', destroy);
+  }
+}
 
+function buildMarch(city: CityRenderer, turi: Awaited<ReturnType<typeof loadTuri>>, police: Awaited<ReturnType<typeof loadPolice>>) {
+  const { camera } = city;
+  // Mission offsets are in metres relative to the start of each route.
+  const scene = new THREE.Group();
+  city.scene.add(scene);
+  scene.add(turi.group);
   const people: ReturnType<typeof createPerson>[] = [];
-  function actor(role: Parameters<typeof createPerson>[0], seed: number, x: number, z: number) {
+  function actor(role: Parameters<typeof createPerson>[0], seed: number) {
     const person = createPerson(role, seed);
-    person.group.position.set(x, 0, z);
     scene.add(person.group);
     people.push(person);
     return person;
   }
-  const turi = actor('turi', 0, 0, 0);
-  const partner = actor(march.stage === 1 ? 'reporter' : 'marcher', 4, 0, 0);
-  const friendRing = disc(partner.group, 0x66dfff, .96, .83);
-  friendRing.scale.setScalar(.76);
+  const partners = [actor('reporter', 4), actor('marcher', 4)];
+  for (const partner of partners) disc(partner.group, 0x66dfff, .96, .83).scale.setScalar(.76);
 
-  // Flags extend to the right. Keep them on the outer edge of the front row.
-  const marchers = Array.from({ length: 16 }, (_, i) => actor('marcher', i + 5, 0, 0));
-  const bystanders = march.chapter.stops.map(({ x, z, kind }, i) => {
-    if (kind === 'rescue') return [actor('marcher', 4, x, z)];
-    return [-1, 0, 1].map((offset, j) => {
-      const tv = kind === 'broadcast' && j === 1;
-      const person = actor(tv ? 'reporter' : 'marcher', 18 + i * 5 + j, x + offset * 1.7, z - 2.3 - j % 2);
-      if (tv) person.group.rotation.y = Math.PI;
-      return person;
-    });
-  });
-  const patrols: typeof people = [];
-  const flashers: THREE.MeshBasicMaterial[] = [];
+  const marchers = Array.from({ length: 16 }, (_, i) => actor('marcher', i + 5));
+  const bystanders = Array.from({ length: 4 }, (_, i) => [
+    actor('marcher', 18 + i * 5), actor('marcher', 4),
+    actor('marcher', 20 + i * 5), actor('reporter', 4)
+  ]);
+  const cars = new THREE.Group();
+  scene.add(cars);
+  const patrols: (ReturnType<typeof police.officer> & { z: number; walking: boolean })[] = [];
   for (const side of [-1, 1]) {
-    for (let i = 0; i < 7; i++) {
-      const officer = actor('officer', i, side * 9.7, -10 - i * 9);
-      patrols.push(officer);
-    }
-    const van = createVan();
-    van.position.set(side * 7, 0, -76);
-    van.rotation.y = Math.PI + side * .25;
-    scene.add(van);
-    disc(van, 0x100e2c, .36).scale.set(1.7, 1, 3.1);
-    for (const x of [-.44, .44]) {
-      const lamp = new THREE.MeshBasicMaterial({ color: x < 0 ? 0x5acbff : 0xff3851, transparent: true });
-      flashers.push(lamp);
-      const light = new THREE.Mesh(new THREE.BoxGeometry(.86,.24,.3), lamp);
-      light.position.set(x, 2.87, -1.53);
-      van.add(light);
-    }
-    for (let i = 0; i < 5; i++) {
-      const officer = actor('officer', i, side * (.8 + i * 1.07), -76);
+    const car = police.vehicle();
+    car.position.set(side * 6, 0, -76);
+    car.rotation.y = Math.PI + side * .25;
+    cars.add(car);
+    const shade = disc(cars, 0x100e2c, .36);
+    shade.position.set(car.position.x, .035, car.position.z);
+    shade.scale.set(1.12, 1, 2.28);
+    shade.rotation.y = car.rotation.y;
+    for (let i = 0; i < 8; i++) {
+      const officer = police.officer(patrols.length);
+      const walking = i < 5;
+      const z = walking ? -8 - i * 14 : -76;
+      officer.group.position.set(side * (walking ? 9.4 : .8 + (i - 5) * 1.4), 0, z);
       officer.group.rotation.y = Math.PI;
+      scene.add(officer.group);
+      patrols.push({ ...officer, z, walking });
     }
   }
+  const characters = [turi, ...people, ...patrols];
   const shadows = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: 0x180f29, transparent: true, opacity: .33, depthWrite: false }), people.length);
+    new THREE.MeshBasicMaterial({
+      color: 0x180f29, transparent: true, opacity: .33, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3
+    }), characters.length);
   shadows.frustumCulled = false;
   scene.add(shadows);
   const matrix = new THREE.Matrix4();
 
   const drone = createDrone();
+  drone.position.set(5, 5.1, -16);
   scene.add(drone);
   const hazards = Array.from({ length: 4 }, () => createEffect(scene));
   const destination = new THREE.Group();
@@ -178,14 +182,10 @@ export function createStreet(canvas: HTMLCanvasElement, march: March) {
   const guide = new THREE.Mesh(new THREE.ConeGeometry(.35, .85, 4).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ color: gold }));
   scene.add(guide);
-  const halo = disc(turi.group, gold, 1, .9);
+  const halo = disc(scene, gold, 1, .9);
   halo.scale.setScalar(.61);
-  const prints = march.pickups.map(item => {
-    const print = poster(item.type);
-    print.position.set(item.x, 1, item.z);
-    scene.add(print);
-    return print;
-  });
+  const posters = prints.map((_, i) => poster(i));
+  scene.add(...posters);
   const breeze = new THREE.InstancedMesh(new THREE.PlaneGeometry(.11, .22),
     new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), 190);
   breeze.frustumCulled = false;
@@ -193,58 +193,75 @@ export function createStreet(canvas: HTMLCanvasElement, march: March) {
   for (let i = 0; i < breeze.count; i++) breeze.setColorAt(i, new THREE.Color([0xfd2536, 0xffce6d, 0xfaf1dd][i % 3]));
   scene.add(breeze);
 
-  let width = 0, height = 0, time = 0;
-  function draw(dt: number, intro: boolean) {
-    if (width !== canvas.clientWidth || height !== canvas.clientHeight) {
-      width = canvas.clientWidth;
-      height = canvas.clientHeight;
-      if (!width || !height) return;
-      camera.aspect = width / height;
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65, Math.sqrt(1550000 / (width * height))));
-      renderer.setSize(width, height, false);
+  const focus = new THREE.Vector3();
+  const view = { target: new THREE.Vector3(), elapsed: 0 };
+  let time = 0, stage = -1, briefing = true;
+  function draw(march: March, dt: number, intro: boolean) {
+    if (stage !== march.stage) {
+      stage = march.stage;
+      const route = routeFor(stage);
+      scene.position.set(route.x, route.y, route.z);
+      scene.rotation.y = route.yaw;
+      scene.updateMatrixWorld(true);
     }
     time += dt;
+    const tall = camera.aspect < .9;
     const p = march.player, friend = march.companion;
-    const stride = Math.min(1, Math.hypot(p.vx, p.vz) / 4);
+    const speed = Math.hypot(p.vx, p.vz);
+    const stride = Math.min(1, speed / 4);
     const cheer = march.chanting || march.outcome === 'win';
     turi.group.position.set(p.x, 0, p.z);
     const angle = stride > .1 ? Math.atan2(-p.vx, -p.vz) : 0;
     const turn = angle - turi.group.rotation.y;
-    turi.group.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-16 * dt));
-    turi.animate(time, stride, cheer ? 1 : 0);
-    partner.group.visible = !!friend;
+    if (intro) turi.group.rotation.y = Math.PI - (tall ? .12 : .38);
+    else turi.group.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-16 * dt));
+    turi.animate(dt, Math.min(1, speed / 7.6), cheer, intro);
+    const partner = partners[stage === 1 ? 0 : 1];
+    for (const person of partners) person.group.visible = !!friend && person === partner && !intro;
     if (friend) {
       partner.group.position.set(friend.x, 0, friend.z);
       partner.group.rotation.y = Math.atan2(friend.x - p.x, friend.z - p.z);
       partner.animate(time, friend.moving ? 1 : 0, 0);
     }
-    patrols.forEach(({ group, animate }, i) => {
+    cars.visible = p.z < -16;
+    patrols.forEach(({ group, animate, walking, z }, i) => {
       const phase = time * .87 + i;
       const { x } = group.position;
-      group.position.z = -10 - (i % 7) * 9 + Math.sin(phase) * 1.45;
-      group.rotation.y = Math.atan2(x, THREE.MathUtils.clamp(group.position.z - p.z, -8, 8));
-      animate(time, Math.abs(Math.cos(phase)) * .32, 0);
+      group.visible = z < p.z + 5 && Math.hypot(x - p.x, z - p.z) < 32;
+      if (!group.visible) return;
+      if (walking) {
+        group.position.z = z + Math.sin(phase) * 1.45;
+        group.rotation.y = Math.atan2(x, THREE.MathUtils.clamp(group.position.z - p.z, -8, 8));
+      }
+      animate(dt, walking ? Math.abs(Math.cos(phase)) * .32 : 0);
     });
-    flashers.forEach((lamp, i) => { lamp.opacity = .5 + .5 * Math.sin(time * 7 + i * Math.PI); });
     marchers.forEach(({ group, animate }, i) => {
       const side = i % 2 ? 1 : -1;
       const row = Math.floor(i / 2);
       group.visible = i < (intro ? 16 : 6 + march.joined + march.stage);
       const x = side * ((intro ? 1.55 : 2.25) + (row % 3) * 1.6 + .22 * Math.sin(time + i));
       const z = intro ? -1.4 - row * 1.6 : 1.5 + row * .87;
-      const blend = intro ? 1 : 1 - Math.exp(-dt * 4);
+      const blend = intro || briefing ? 1 : 1 - Math.exp(-dt * 4);
       const lane = p.x + (intro ? -x : x);
       group.visible &&= Math.abs(lane) < 9.6;
       group.position.x += (lane - group.position.x) * blend;
       group.position.z += (p.z + z - group.position.z) * blend;
       animate(time, stride, cheer || intro ? 1 : .16);
     });
-    bystanders.forEach((row, i) => row.forEach(({ group, animate }) => {
-      group.visible = i >= march.index;
+    briefing = intro;
+    bystanders.forEach((row, i) => row.forEach(({ group, animate }, j) => {
+      const stop = march.chapter.stops[i];
+      const rescue = stop?.kind === 'rescue';
+      const middle = stop?.kind === 'broadcast' ? 3 : 1;
+      group.visible = !!stop && i >= march.index && (j === middle || (!rescue && (j === 0 || j === 2)));
+      if (!group.visible) return;
+      const offset = j === middle ? 0 : j - 1;
+      group.position.set(stop.x + offset * 1.7, 0, rescue ? stop.z : stop.z - (offset ? 2.3 : 3.3));
+      if (j === 3) group.rotation.y = Math.PI;
       animate(time, 0, march.index === i ? .9 : .1);
     }));
     let count = 0;
-    for (const { group } of people) {
+    for (const { group } of characters) {
       if (!group.visible) continue;
       const { x, z } = group.position;
       shadows.setMatrixAt(count++, matrix.makeScale(.48, 1, .71).setPosition(x + .12, .03, z + .15));
@@ -271,13 +288,15 @@ export function createStreet(canvas: HTMLCanvasElement, march: March) {
     beacon.position.y = 3.3 + Math.sin(time * 4) * .26;
     beacon.rotation.y = time * 2;
     halo.visible = !intro;
+    halo.position.set(p.x, .055, p.z);
     guide.visible = !intro && !near;
     const d = Math.max(.1, distance(p, target));
     guide.position.set(p.x + (target.x - p.x) / d * 2.45, .19, p.z + (target.z - p.z) / d * 2.45);
     guide.rotation.y = Math.atan2(p.x - target.x, p.z - target.z);
-    prints.forEach((print, i) => {
-      print.visible = !intro && !march.pickups[i].taken;
-      print.position.y = 1.2 + .16 * Math.sin(time * 3 + i);
+    march.pickups.forEach((item, i) => {
+      const print = posters[item.type];
+      print.visible = !intro && !item.taken;
+      print.position.set(item.x, 1.2 + .16 * Math.sin(time * 3 + i), item.z);
       print.material.rotation = Math.sin(time * 2 + i) * .13;
     });
     breeze.count = intro || cheer || march.pulse > 0 ? 190 : 52;
@@ -289,23 +308,29 @@ export function createStreet(canvas: HTMLCanvasElement, march: March) {
     }
     breeze.instanceMatrix.needsUpdate = true;
 
-    const tall = camera.aspect < .9;
     camera.fov = intro ? 49 : tall ? 65 : 58;
     camera.updateProjectionMatrix();
     if (intro) {
-      const offset = tall ? 0 : -1.5;
-      camera.position.set(offset + Math.sin(time * .24) * .45, tall ? 2.4 : 1.6, tall ? 4.8 : 3.75);
-      camera.lookAt(offset, tall ? -.9 : 1.45, -4);
+      const offset = tall ? 0 : -1.38;
+      camera.position.set(offset + Math.sin(time * .24) * .45, tall ? 1.85 : 1.45, tall ? 4.8 : 3.65);
+      focus.set(offset, tall ? -1.2 : .96, -4);
     } else {
       const zoom = tall ? 1.17 : 1;
       camera.position.set(p.x * .89, 5.5 * zoom, p.z + 7.3 * zoom);
-      camera.lookAt(p.x * .89, 2, p.z - 5);
+      focus.set(p.x * .89, 2, p.z - 5);
     }
-    sunset.position.copy(camera.position);
-    renderer.render(scene, camera);
+    camera.position.applyMatrix4(scene.matrixWorld);
+    camera.lookAt(focus.applyMatrix4(scene.matrixWorld));
+    camera.updateMatrixWorld();
+    turi.group.getWorldPosition(view.target);
+    view.elapsed = time;
+    city.render(null, '', dt, false, view);
   }
 
   function dispose() {
+    scene.removeFromParent();
+    turi.dispose();
+    police.dispose();
     const materials = new Set<THREE.Material>();
     scene.traverse(obj => {
       if (obj instanceof THREE.SkinnedMesh) obj.skeleton.dispose();
@@ -319,7 +344,7 @@ export function createStreet(canvas: HTMLCanvasElement, march: March) {
       if ('map' in material && material.map instanceof THREE.Texture) material.map.dispose();
       material.dispose();
     }
-    renderer.dispose();
+    city.destroy();
   }
   return { draw, dispose };
 }

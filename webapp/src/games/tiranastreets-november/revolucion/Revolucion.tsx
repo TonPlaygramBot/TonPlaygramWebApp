@@ -10,7 +10,7 @@ import { createStreet } from './scene';
 import { MarchAudio } from './sound';
 import './revolucion.css';
 
-type Phase = 'briefing' | 'playing' | 'paused' | 'result' | 'error';
+type Phase = 'loading' | 'briefing' | 'playing' | 'paused' | 'result' | 'error';
 type March = ReturnType<typeof begin>;
 const storage = () => {
   try { return window.localStorage; } catch { return undefined; }
@@ -61,11 +61,13 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const [progress, setProgress] = useState(() => readProgress(storage()));
   const [stage, setStage] = useState(() => Math.min(progress.completed, chapters.length - 1));
   const [attempt, setAttempt] = useState(0);
-  const [phase, setPhase] = useState<Phase>('briefing');
+  const [phase, setPhase] = useState<Phase>('loading');
+  const [loading, setLoading] = useState('Loading Turi and the Tirana map');
+  const [reload, setReload] = useState(0);
   const [muted, setMuted] = useState(false);
   const [saved, setSaved] = useState(true);
   const audio = useMemo(() => new MarchAudio(), []);
-  const canvas = useRef<HTMLCanvasElement>(null);
+  const host = useRef<HTMLDivElement>(null);
   const touch = useRef({ x: 0, y: 0, action: false, sprint: false });
   const keys = useRef(new Set<string>());
   const march = useMemo(() => begin(stage), [stage, attempt]);
@@ -73,26 +75,43 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const { chapter } = march;
   const playing = phase === 'playing', won = view.outcome === 'win';
   const final = stage === chapters.length - 1;
-  const scene = useRef<ReturnType<typeof createStreet>>();
+  const scene = useRef<Awaited<ReturnType<typeof createStreet>>>();
 
   useEffect(() => () => audio.dispose(), [audio]);
+  useEffect(() => { setView(hud(march)); }, [march]);
   useEffect(() => {
-    const element = canvas.current!;
-    const failed = () => { audio.enable(false); setPhase('error'); };
-    element.addEventListener('webglcontextlost', failed);
-    try {
-      scene.current = createStreet(element, march);
-      setView(hud(march));
-    } catch (error) {
-      console.error('Revolucion scene failed to load', error);
-      failed();
-    }
+    const element = host.current!;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const failed = () => {
+      if (signal.aborted) return;
+      controller.abort();
+      audio.enable(false);
+      setPhase('error');
+    };
+    element.addEventListener('webglcontextlost', failed, true);
+    const frame = requestAnimationFrame(async () => {
+      try {
+        const street = await createStreet(element, signal, message => {
+          if (!signal.aborted) setLoading(message === 'City ready' ? 'Gathering the march' : message);
+        });
+        if (signal.aborted) return street.dispose();
+        scene.current = street;
+        setPhase('briefing');
+      } catch (error) {
+        if (signal.aborted) return;
+        console.error('Revolucion scene failed to load', error);
+        failed();
+      }
+    });
     return () => {
-      element.removeEventListener('webglcontextlost', failed);
+      cancelAnimationFrame(frame);
+      element.removeEventListener('webglcontextlost', failed, true);
+      controller.abort();
       scene.current?.dispose();
       scene.current = undefined;
     };
-  }, [march, audio]);
+  }, [reload, audio]);
 
   function start() {
     audio.enable(!muted);
@@ -113,7 +132,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
 
   useEffect(() => {
     const street = scene.current;
-    if (!street || phase === 'error') return;
+    if (!street || phase === 'error' || phase === 'loading') return;
     let ticket = 0, previous = performance.now(), updated = 0;
     const draw = (now: number) => {
       const dt = Math.max(0, Math.min((now - previous) / 1000, .15));
@@ -145,11 +164,18 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           setPhase('result');
         }
       }
-      street.draw(dt, phase === 'briefing');
+      try {
+        street.draw(march, dt, phase === 'briefing');
+      } catch (error) {
+        console.error('Revolucion could not draw the city', error);
+        audio.enable(false);
+        setPhase('error');
+        return;
+      }
       if ((playing && !march.outcome) || phase === 'briefing') ticket = requestAnimationFrame(draw);
     };
     ticket = requestAnimationFrame(draw);
-    const resize = () => { if (!playing && phase !== 'briefing') street.draw(0, false); };
+    const resize = () => { if (!playing && phase !== 'briefing') street.draw(march, 0, false); };
     window.addEventListener('resize', resize);
     return () => {
       cancelAnimationFrame(ticket);
@@ -190,7 +216,13 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const collection = prints.filter((_, i) => progress.prints & (1 << i));
 
   return <main className="rv" aria-label="Tirana 27 Revolucion">
-    <canvas ref={canvas} aria-label="Turi and the march in Tirana" />
+    <div ref={host} className="rv-world" role="img" aria-label="Turi and the march in Tirana" />
+    {phase === 'loading' && <section className="rv-overlay"><div className="rv-panel">
+      <div className="rv-kicker">Tirana 27</div>
+      <h2>Revolucion</h2>
+      <p role="status">{loading}…</p>
+      {lobby}
+    </div></section>}
     {phase === 'briefing' && <section className="rv-brief">
       <div className="rv-top">{lobby}{soundButton}</div>
       <div className="rv-story">
@@ -274,9 +306,16 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       </div>
     </section>}
     {phase === 'error' && <section className="rv-overlay"><div className="rv-panel" role="alert">
-      <h2>3D view unavailable</h2>
-      <p>Revolucion needs WebGL. Check graphics acceleration or reopen the game in a compatible browser.</p>
+      <h2>Couldn’t load Tirana</h2>
+      <p>Check your connection and make sure WebGL is available in this browser.</p>
+      <button className="rv-primary" onClick={() => {
+        setAttempt(n => n + 1);
+        setLoading('Loading Turi and the Tirana map');
+        setPhase('loading');
+        setReload(n => n + 1);
+      }}>Try again</button>
       {lobby}
     </div></section>}
+    <a className="rv-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>
   </main>;
 }

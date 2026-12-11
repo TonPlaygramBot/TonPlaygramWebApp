@@ -10,7 +10,7 @@ import {CityStores} from './population/CityStores';
 import {ImportedAssetVisuals} from './ImportedAssetVisuals';
 import {importedFleet,IMPORTED_PLACEMENT_ORIGIN as ORIGIN} from '../blackwater-november/shared/importedPlacements.mjs';
 import {WEAPON_BY_ID} from './shared/weapons.mjs';
-import {CityRenderer as BaseCityRenderer} from './cityBaseRenderer';
+import {CityRenderer as BaseCityRenderer, type CityView} from './cityBaseRenderer';
 import {WORLD} from './shared/world.mjs';
 import {resolveNativeLandmarks} from '../tirana-landmarks/nativeLocations.mjs';
 import {NativeLandmarkLayer} from '../tirana-landmarks/NativeLandmarkLayer';
@@ -33,12 +33,15 @@ export class CityRenderer extends BaseCityRenderer {
   protected cityDetails:ReturnType<typeof attachEnhancements>;
   protected ownDetailUpdate=true;
   readonly nativeLandmarks: NativeLandmarkLayer;
-  readonly airMobility: AirMobilityVisuals;
+  private aircraft?: AirMobilityVisuals;
+  get airMobility() {
+    return this.aircraft ??= new AirMobilityVisuals(this.scene);
+  }
   readonly weaponStore: WeaponStoreInterior;
-  readonly buses=new BusVisuals();
+  readonly buses?: BusVisuals;
   readonly cityStores=new CityStores();
-  constructor(root:HTMLDivElement) {
-    super(root);
+  constructor(root:HTMLDivElement, {sceneryOnly = false} = {}) {
+    super(root, sceneryOnly);
     this.imported.configure(this.renderer);
     this.scene.add(this.imported.group);
     const {landmarks,issues}=resolveNativeLandmarks(WORLD);
@@ -46,9 +49,13 @@ export class CityRenderer extends BaseCityRenderer {
     this.nativeLandmarks=new NativeLandmarkLayer(landmarks);
     this.scene.add(this.nativeLandmarks.group);
     this.scene.userData.tiranaLandmarks={issues,...replacement};
-    this.airMobility=new AirMobilityVisuals(this.scene);
+    if (!sceneryOnly) {
+      this.aircraft = new AirMobilityVisuals(this.scene);
+      this.buses = new BusVisuals();
+      this.scene.add(this.buses.group);
+    }
     this.weaponStore=new WeaponStoreInterior();
-    this.scene.add(this.buses.group,this.cityStores.group);
+    this.scene.add(this.cityStores.group);
     const recreation = aliDemiSurfaces(WORLD.origin);
     this.cityDetails=attachEnhancements(this.scene,undefined,{stableParkSurfaces:true, supplementalTrees:SOLO_STREET_TREE_INFILL, photoFacades:true, cullFarTrees:true,bridgeCloseTreeDetail:true,compactTreeTransfer:true,sourceDistantBroadleaf:true,
       soloSignals:{fixtures:SOLO_SIGNAL_FIXTURES,phaseAt:phaseForSoloSignal},mapTree:withVerifiedTreeMetadata},{
@@ -57,10 +64,10 @@ export class CityRenderer extends BaseCityRenderer {
     });
     this.cityDetails.bindBuildings(this.scene,[this.nativeLandmarks.group,this.referenceFacades.group]);
   }
-  override render(state:State|null,playerId:string,dt:number,lobby:boolean) {
+  override render(state:State|null,playerId:string,dt:number,lobby:boolean,view?:CityView) {
     if(this.ownDetailUpdate)beginCityFrame(this.targetFps);
-    if(state){const viewer=state.players[playerId];if(viewer){this.buses.update(state,viewer,dt,this.quality==='battery',this.cockpitCamera&&!lobby?viewer.carId:undefined);this.cityStores.update(state,viewer);}}
-    if(this.ownDetailUpdate)this.cityDetails.update(state?.elapsed||0,this.camera,state?.players[playerId],this.quality==='battery');
+    if(state){const viewer=state.players[playerId];if(viewer){this.buses?.update(state,viewer,dt,this.quality==='battery',this.cockpitCamera&&!lobby?viewer.carId:undefined);this.cityStores.update(state,viewer);}}
+    if(this.ownDetailUpdate)this.cityDetails.update(view?.elapsed ?? state?.elapsed ?? 0,this.camera,view?.target ?? state?.players[playerId],this.quality==='battery');
     if(this.detailQuality!==this.quality){this.detailQuality=this.quality;
       this.nativeLandmarks.setBatteryMode(this.quality==='battery');
       this.weaponStore.setBatteryMode(this.quality==='battery');
@@ -69,7 +76,7 @@ export class CityRenderer extends BaseCityRenderer {
       this.airMobility.update(state,dt);
       const p=state.players[playerId];if(p)this.imported.update(props,p,this.quality==='battery');
     }
-    super.render(state,playerId,dt,lobby);
+    super.render(state,playerId,dt,lobby,view);
   }
   override setQuality(quality:GraphicsSetting) {
     super.setQuality(quality);
@@ -80,9 +87,9 @@ export class CityRenderer extends BaseCityRenderer {
     if(this.disposed)return;
     this.cityDetails.dispose();
     this.imported.dispose();
-    this.airMobility.dispose();
+    this.aircraft?.dispose();
     this.weaponStore.dispose();
-    this.buses.dispose();this.cityStores.dispose();
+    this.buses?.dispose();this.cityStores.dispose();
     this.nativeLandmarks.dispose();
     super.destroy();
   }

@@ -18,11 +18,20 @@
   -webkit-user-select: none;
   font: 500 15px/1.5 system-ui, sans-serif;
 }
-.rv > canvas, .rv-brief, .rv-hud, .rv-overlay, .rv-vignette {
+.rv-world, .rv-world canvas, .rv-brief, .rv-hud, .rv-overlay, .rv-vignette {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+}
+.rv-credit {
+  position: absolute;
+  bottom: env(safe-area-inset-bottom, 0px);
+  right: var(--x);
+  color: white;
+  background: #150f1cb3;
+  padding: 0 4px;
+  font-size: 10px;
 }
 .rv button {
   color: inherit;
