@@ -68,14 +68,14 @@ export const chapters = [
   }
 ];
 
-// Print titles refer to images on posters. Collecting one grants a campaign bonus.
+// Each collectible grants a campaign bonus. Indices also identify saved prints.
 export const prints = [
   { name: 'Cobblestone', benefit: 'Resolve +25', resolve: 25 },
   { name: 'Fireworks', benefit: 'Time +8s', time: 8 },
   { name: 'Egg', benefit: 'Resolve +20', resolve: 20 },
   { name: 'Tomato', benefit: 'Time +5s · Resolve +10', time: 5, resolve: 10 },
   { name: 'Slingshot', benefit: 'Sprint +6s', boost: 6 },
-  { name: 'Molotov', benefit: 'Resolve +30', resolve: 30 }
+  { name: 'Flame bottle', benefit: 'Resolve +30', resolve: 30 }
 ];
 
 // Abstract area effects. The warning and the collision always share the same footprint.

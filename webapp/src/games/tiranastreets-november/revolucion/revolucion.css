@@ -278,6 +278,13 @@
   font-weight: 800;
   pointer-events: auto;
 }
+.rv-art img {
+  width: 38px;
+  height: 38px;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 1px #0009) drop-shadow(0 0 2px #fff1c982);
+}
+.rv-art img:not([hidden]) + svg { display: none; }
 .rv-art kbd, .rv-art span {
   position: absolute;
   background: var(--ink);

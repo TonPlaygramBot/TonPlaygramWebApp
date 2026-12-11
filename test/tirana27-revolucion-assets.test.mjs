@@ -22,6 +22,19 @@ test('the handheld models have the names, real-world scale and UVs used by the r
   }
 });
 
+test('street sculpture artwork uses transparent PNGs with source credits', () => {
+  const credits = asset('CREDITS.md').toString();
+  for (const file of ['glass-art.png', 'stone-art.png']) {
+    const png = asset(file);
+    assert.equal(png.toString('hex', 0, 8), '89504e470d0a1a0a', file);
+    assert.equal(png.toString('ascii', 12, 16), 'IHDR', file);
+    assert.ok(png.readUInt32BE(16) >= 256 && png.readUInt32BE(20) >= 256, file);
+    // IHDR color types 4 and 6 carry alpha. Indexed PNGs can store it in tRNS.
+    assert.ok([4, 6].includes(png[25]) || (png[25] === 3 && png.includes('tRNS')), file);
+    assert.ok(credits.includes(file), file);
+  }
+});
+
 test('the locally served images and audio are present with source credits', () => {
   const credits = asset('CREDITS.md').toString();
   for (const file of ['fruit-normal.jpg', 'fruit-rough.jpg', 'paper-height.jpg']) {

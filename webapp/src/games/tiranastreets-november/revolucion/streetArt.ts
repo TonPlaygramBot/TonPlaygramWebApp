@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { artDuration, paintTime, releaseTime, type ArtAction } from './artActions.mjs';
+import { artDuration, paintTime, releaseTime, sculptureScale, type ArtAction } from './artActions.mjs';
+import { createExhibits, exhibitionMark, illustrateCard, type StreetPrint } from './streetPrints';
 
-type Print = 'stone' | 'flame';
 type Prop = Exclude<ArtAction['kind'], 'fireworks'>;
 const palette: Record<Prop, string> = {
   egg: '#fff6d9', tomato: '#fa342e', stone: '#63dcff', flame: '#ff772a'
@@ -47,7 +47,7 @@ async function dressProps(egg: THREE.Group, tomato: THREE.Group, paper: THREE.Me
   }
 }
 
-function artwork(kind: Prop, card = false) {
+function artwork(kind: Prop) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 256;
   const c = canvas.getContext('2d')!;
@@ -58,20 +58,11 @@ function artwork(kind: Prop, card = false) {
     c.fill();
   };
   if (kind === 'stone' || kind === 'flame') {
-    if (card) {
-      c.fillStyle = '#fff8e2';
-      c.fillRect(18, 0, 220, 256);
-      c.fillStyle = '#232139';
-      c.fillRect(30, 12, 196, 232);
-    }
+    c.fillStyle = '#fff8e2';
+    c.fillRect(18, 0, 220, 256);
+    c.fillStyle = '#232139';
+    c.fillRect(30, 12, 196, 232);
     c.strokeStyle = c.fillStyle = color;
-    if (!card) {
-      c.lineWidth = 7;
-      c.setLineDash([14, 7]);
-      c.beginPath();
-      c.arc(128, 128, 109, 0, 2 * Math.PI);
-      c.stroke();
-    }
     const path = kind === 'stone'
       ? 'M46 138L81 80 150 55 208 135 171 191 90 197Z'
       : 'M65 125Q97 145 100 101Q117 77 109 37Q174 68 162 122L189 95Q230 178 140 213Q46 220 65 125Z';
@@ -128,7 +119,7 @@ function artwork(kind: Prop, card = false) {
   return map;
 }
 
-function print(kind: Print) {
+function print(kind: StreetPrint) {
   const shape = new THREE.PlaneGeometry(.24, .29, 10, 6);
   const pos = shape.getAttribute('position');
   for (let i = 0; i < pos.count; i++) {
@@ -137,7 +128,7 @@ function print(kind: Print) {
   }
   shape.computeVertexNormals();
   return new THREE.Mesh(shape, new THREE.MeshStandardMaterial({
-    map: artwork(kind, true), side: THREE.DoubleSide, alphaTest: .4, roughness: .91
+    map: artwork(kind), side: THREE.DoubleSide, alphaTest: .4, roughness: .91
   }));
 }
 
@@ -146,12 +137,20 @@ function print(kind: Print) {
 export function createStreetArt() {
   const group = new THREE.Group();
   const props = { egg: new THREE.Group(), tomato: new THREE.Group(), stone: print('stone'), flame: print('flame') };
-  const ready = dressProps(props.egg, props.tomato, [props.stone.material, props.flame.material]);
+  const exhibits = createExhibits();
+  group.add(exhibits.mount);
+  const ready = Promise.all([
+    dressProps(props.egg, props.tomato, [props.stone.material, props.flame.material]),
+    illustrateCard('stone', props.stone.material.map as THREE.CanvasTexture),
+    illustrateCard('flame', props.flame.material.map as THREE.CanvasTexture),
+    exhibits.ready
+  ]);
   const stamps = new Map<Prop, THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>>();
   const pavement = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   for (const kind of Object.keys(props) as Prop[]) {
     const stamp = new THREE.Mesh(pavement, new THREE.MeshBasicMaterial({
-      map: artwork(kind), transparent: true, depthWrite: false, toneMapped: false,
+      map: kind === 'stone' || kind === 'flame' ? exhibitionMark(kind) : artwork(kind),
+      transparent: true, depthWrite: false, toneMapped: false,
       polygonOffset: true, polygonOffsetFactor: -3
     }));
     stamps.set(kind, stamp);
@@ -218,11 +217,15 @@ export function createStreetArt() {
     if (!stamp.visible) return;
     const life = (age - paintTime) / (artDuration(kind) - paintTime);
     stamp.position.copy(end);
-    stamp.scale.setScalar((paper ? 1.57 : .91) * (1 - (1 - Math.min(1, life * 7)) ** 3));
-    stamp.material.opacity = 1 - THREE.MathUtils.smoothstep(life, .6, 1);
-    flecks.material.opacity = 1 - THREE.MathUtils.smoothstep(life, .24, .78);
+    stamp.scale.setScalar((paper ? 1.33 : .91) * (1 - (1 - Math.min(1, life * (paper ? 13 : 7))) ** 3));
+    stamp.material.opacity = 1 - THREE.MathUtils.smoothstep(life, paper ? .8 : .6, 1);
+    if (paper) exhibits.reveal(kind, end, sculptureScale(age));
+    const particleAge = paper ? (age - paintTime) / .73 : life;
+    flecks.visible = particleAge < .78;
+    if (!flecks.visible) return;
+    flecks.material.opacity = 1 - THREE.MathUtils.smoothstep(particleAge, .24, .78);
     for (let i = 0; i < flecks.count; i++) {
-      const u = Math.min(1, life * (1.25 + (i % 7) * .14));
+      const u = Math.min(1, particleAge * (1.25 + (i % 7) * .14));
       const a = i * 2.4, r = (1 - (1 - u) ** 2) * (.14 + i % 8 * .062);
       dot.position.set(end.x + r * Math.cos(a), end.y + u * (1 - u) * (.34 + (i % 6) * .24), end.z + r * Math.sin(a));
       dot.scale.setScalar((.009 + .004 * (i % 5)) * (1 - .55 * u));
@@ -235,5 +238,5 @@ export function createStreetArt() {
     flecks.instanceMatrix.needsUpdate = true;
   }
   group.visible = false;
-  return { group, update, ready };
+  return { group, update, ready, collectible: exhibits.collectible, displayPosition: end };
 }
