@@ -26,7 +26,7 @@ test('the handheld models have the names, real-world scale and UVs used by the r
 test('street sculptures and wearable gear use transparent PNGs with source credits', () => {
   const credits = asset('CREDITS.md').toString();
   const icons = gear.map(({ id }) => 'gear-' + id + '.png');
-  for (const file of ['glass-art.png', 'stone-art.png', ...icons]) {
+  for (const file of ['glass-art.png', 'stone-art.png', 'cheer-bat.png', ...icons]) {
     const png = asset(file);
     assert.equal(png.toString('hex', 0, 8), '89504e470d0a1a0a', file);
     assert.equal(png.toString('ascii', 12, 16), 'IHDR', file);

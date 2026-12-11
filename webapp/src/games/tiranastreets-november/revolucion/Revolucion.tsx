@@ -11,6 +11,7 @@ import { createStreet } from './scene';
 import { MarchAudio } from './sound';
 import { ArtBar } from './ArtBar';
 import { GearBar } from './GearBar';
+import { cheerStatus, cheerBeats, cheerBonus } from './cheer.mjs';
 import { artDuration, artKinds, type ArtKind } from './artActions.mjs';
 import './revolucion.css';
 
@@ -34,6 +35,7 @@ function hud(s: March) {
     action: stop.action, response: s.response, index: s.index, percent: s.progress / stop.hold * 100,
     time: Math.ceil(s.seconds), resolve: s.resolve, stamina: s.stamina, boost: s.boost,
     equipped: { ...s.equipped }, armor: s.armor, gearNotice: s.gearNotice,
+    cheer: cheerStatus(s), beat: cheerBeats.filter(at => s.cheer.age >= at).length,
     message: s.noticeTime > 0 ? s.notice : '', warning: warning ? effects[warning.type].label : '',
     hit: s.stagger > 0, haze: s.blur > 0, outcome: s.outcome
   };
@@ -77,7 +79,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const host = useRef<HTMLDivElement>(null);
   const touch = useRef({ x: 0, y: 0, action: false, sprint: false });
   const keys = useRef(new Set<string>());
-  const artRequest = useRef<ArtKind>();
+  const request = useRef<ArtKind | 'cheer'>();
   const march = useMemo(() => begin(stage), [stage, attempt]);
   const [view, setView] = useState(() => hud(march));
   const { chapter } = march;
@@ -128,6 +130,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
 
   function pause() {
     audio.enable(false);
+    request.current = undefined;
     setView(hud(march));
     setPhase('paused');
   }
@@ -154,13 +157,15 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           y: pad.y + Number(held('KeyW') || held('ArrowUp')) - Number(held('KeyS') || held('ArrowDown')),
           action: pad.action || held('KeyE') || held('Space'),
           sprint: pad.sprint || held('ShiftLeft') || held('ShiftRight'),
-          art: artRequest.current
+          art: request.current === 'cheer' ? undefined : request.current,
+          cheer: request.current === 'cheer'
         };
         // Keep collisions stable on phones where WebGL frames are far apart.
         for (let left = dt; left > 0; left -= 1 / 60) {
           step(march, input, Math.min(left, 1 / 60));
           // Only the first simulation step consumes a tap or key press.
-          input.art = artRequest.current = undefined;
+          input.art = request.current = undefined;
+          input.cheer = false;
         }
         audio.tick(march.elapsed, Math.min(1, stage / 6 + march.index * .13 + (100 - march.resolve) / 250));
         for (const event of march.events) audio.cue(event);
@@ -207,14 +212,20 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     return () => window.removeEventListener('keydown', back);
   }, [phase]);
 
+  function choose(kind: ArtKind | 'cheer') {
+    const status = cheerStatus(march);
+    if (request.current || march.art || status === 'playing' || (kind === 'cheer' && status !== 'ready')) return;
+    request.current = kind;
+  }
+
   useEffect(() => {
     if (!playing) return;
     const down = (e: KeyboardEvent) => {
       if (e.code === 'Escape' || e.code === 'KeyP') pause();
       const digit = /^(?:Digit|Numpad)([1-5])$/.exec(e.code);
-      if (digit && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      if ((digit || e.code === 'KeyB') && !e.ctrlKey && !e.altKey && !e.metaKey) {
         e.preventDefault();
-        if (!e.repeat) artRequest.current = artKinds[Number(digit[1]) - 1];
+        if (!e.repeat) choose(digit ? artKinds[Number(digit[1]) - 1] : 'cheer');
         return;
       }
       if (!movementKeys.has(e.code)) return;
@@ -233,10 +244,10 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       window.removeEventListener('blur', pause);
       document.removeEventListener('visibilitychange', hidden);
       keys.current.clear();
-      artRequest.current = undefined;
+      request.current = undefined;
       touch.current = { x: 0, y: 0, action: false, sprint: false };
     };
-  }, [playing]);
+  }, [playing, march]);
 
   const soundButton = <button className="rv-icon" aria-label={muted ? 'Enable sound' : 'Mute sound'}
     onClick={() => { audio.enable(playing && muted); setMuted(!muted); }}>
@@ -244,6 +255,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   </button>;
   const lobby = <button className="rv-back" onClick={onExit}><ArrowLeft size={17} /> Tirana 27 lobby</button>;
   const prompt = view.response ? 'Release for the reply' : 'Hold ' + view.action;
+  const cheerLabel = view.cheer === 'spent' ? 'Next objective' : view.cheer === 'busy' ? 'After art' : '+' + cheerBonus + 's';
   const collection = prints.filter((_, i) => progress.prints & (1 << i));
 
   return <main className="rv" aria-label="Tirana 27 Revolucion">
@@ -277,7 +289,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         <div className="rv-kicker"><MapPin size={14} /> {chapter.place}</div>
         <h2>{chapter.title}</h2>
         <p>{chapter.story}</p>
-        <p className="rv-tip">{chapter.tip} Walk over gear to equip it.</p>
+        <p className="rv-tip">{chapter.tip} Walk over gear to equip it. Pick up the inflatable bat to cheer.</p>
         <button className="rv-primary" onClick={start}>{stage < progress.completed ? 'Replay mission' : 'Start mission'} <ArrowRight /></button>
         <div className="rv-keyboard">WASD / Arrows to move · Shift to sprint · E to interact · 1–5 for street art</div>
         {!saved && <p role="status">Saving is unavailable. Progress lasts for this session.</p>}
@@ -330,7 +342,18 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         {view.near ? <><Megaphone size={17} />{prompt}<kbd>E</kbd></>
           : <><ArrowUp size={18} style={{transform: 'rotate(' + view.bearing + 'rad)'}} /> {view.meters} m</>}
       </div>
-      <ArtBar current={view.art} remaining={view.remaining} choose={kind => { artRequest.current = kind; }} />
+      <fieldset className="rv-art-lock" disabled={view.cheer === 'playing'}>
+        <ArtBar current={view.art} remaining={view.remaining} choose={choose} />
+      </fieldset>
+      {view.cheer !== 'missing' && <button className="rv-cheer" data-status={view.cheer}
+        aria-label={view.cheer === 'playing' ? 'Cheering · beat ' + view.beat + ' of 4' : 'Cheer · ' + cheerLabel}
+        aria-keyshortcuts="B" disabled={view.cheer !== 'ready'} onClick={() => choose('cheer')}>
+        <img src="/assets/tirana-streets/revolucion/cheer-bat.png" alt="" draggable={false} />
+        <kbd>B</kbd>
+        <span>Cheer{view.cheer === 'playing'
+          ? <b>{cheerBeats.map((at, i) => <i key={at} data-lit={i < view.beat} />)}</b>
+          : <small>{cheerLabel}</small>}</span>
+      </button>}
       <div className="rv-controls">
         <MovementStick className="rv-stick" label="Move Turi" disabled={false} deadzone={.08}
           claim={() => true} release={() => {}} move={(x, y) => { touch.current.x = x; touch.current.y = y; }} />
@@ -345,6 +368,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           <h2>{view.label}</h2><p>{chapter.tip}</p>
           <p>Avoid red zones. Street prints grant time, resolve or sprint boosts.</p>
           <p>Tap icons or press 1–4 for pavement art and 5 for five fireworks bursts. Art is cosmetic.</p>
+          <p>Collect the inflatable bat. Tap Cheer or press B for a four-beat chant and +{cheerBonus}s once per objective.</p>
         </div>
         <GearBar equipped={view.equipped} armor={view.armor} detailed />
         <div className="rv-pause-actions">

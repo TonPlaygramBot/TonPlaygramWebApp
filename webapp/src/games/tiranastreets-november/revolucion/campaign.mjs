@@ -1,4 +1,5 @@
 import { stepArt } from './artActions.mjs';
+import { cheerItem, startCheerPickup, stepCheer } from './cheer.mjs';
 import { armorCapacity, blurFactor, gearFor, mistFactor, staggerFactor } from './gear.mjs';
 import { keepInLane } from './streetLayout.mjs';
 
@@ -112,7 +113,7 @@ export function begin(stage) {
   const chapter = chapters[stage];
   /** @type {Array<{type: keyof typeof effects, x: number, z: number, age: number, hit: boolean}>} */
   const hazards = [];
-  /** @type {Array<'objective' | 'rally' | 'pickup' | 'warning' | 'hit' | 'win' | 'lose' | import('./artActions.mjs').ArtCue>} */
+  /** @type {Array<'objective' | 'rally' | 'pickup' | 'warning' | 'hit' | 'win' | 'lose' | 'cheer' | 'encore' | import('./artActions.mjs').ArtCue>} */
   const events = [];
   return {
     stage, chapter, index: 0, outcome: '', elapsed: 0, seconds: chapter.seconds,
@@ -120,6 +121,7 @@ export function begin(stage) {
     resolve: 100, stamina: 100, boost: 0, stagger: 0, blur: 0, sprinting: false,
     gearPickups: gearFor(stage), equipped: { mask: false, goggles: false, helmet: false, vest: false },
     armor: 0, gearNotice: '', gearNoticeTime: 0,
+    cheer: startCheerPickup(stage),
     progress: 0, response: false, chanting: false, joined: 0, pulse: 0, prints: 0,
     nextEffect: 4, sequence: 0, hazards, events, notice: '', noticeTime: 0,
     art: /** @type {import('./artActions.mjs').ArtAction | null} */ (null),
@@ -212,6 +214,12 @@ function walk(s, input, dt) {
     s.boost += print.boost || 0;
     notify(s, 'pickup', print.name + '  ·  ' + print.benefit);
   }
+  if (!s.cheer.taken && distance(p, s.cheer) <= 1.65) {
+    s.cheer.taken = true;
+    s.gearNotice = cheerItem.name + '  ·  Tap Cheer or press B';
+    s.gearNoticeTime = 2.4;
+    notify(s, 'pickup');
+  }
   for (const item of s.gearPickups) {
     if (item.taken || distance(p, item) > 1.65) continue;
     item.taken = true;
@@ -264,9 +272,10 @@ export function step(s, input, dt) {
   for (const field of ['stagger', 'boost', 'blur', 'noticeTime', 'gearNoticeTime', 'pulse']) s[field] = Math.max(0, s[field] - dt);
   if (!s.gearNoticeTime) s.gearNotice = '';
   s.elapsed += dt;
-  s.art = stepArt(s.art, input.art, dt, s.events);
   s.seconds = Math.max(0, s.seconds - dt);
   walk(s, input, dt);
+  stepCheer(s, input.cheer, dt);
+  s.art = stepArt(s.art, s.cheer.age < 0 ? input.art : undefined, dt, s.events);
   pressure(s, dt);
   if (s.seconds <= 0 || s.resolve <= 0) {
     s.outcome = s.resolve <= 0 ? 'dispersed' : 'timeout';

@@ -33,6 +33,10 @@ Walk over a floating piece of gear to equip it. Each route has one of each item.
 
 Goggles and the helmet also shorten an effect already in progress. A spent vest stays visible on Turi with zero armor on the HUD. Restarting or switching missions clears the gear and restores all four pickups. Saved street prints are separate.
 
+### Crowd cheer
+
+Pick up the red inflatable baseball bat marked **27** near the start of any mission. Press **B** or tap **Cheer** to lead a four-beat chant. Turi and the marchers raise the props together. The fourth beat adds four seconds to the mission clock. Each objective gives you one cheer, and the button becomes available again when you advance. You can keep moving during the chant. Street art and the cheer take turns, and the bat has no combat action.
+
 ### Street art
 
 Tap a street art icon or press the corresponding number. Each effect is available from the first mission and can be used again once the animation finishes. The gold bar shows the remaining time. These effects play alongside movement and objectives without changing the mission score or dealing damage.

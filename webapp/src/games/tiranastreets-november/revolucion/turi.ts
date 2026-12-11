@@ -8,6 +8,8 @@ import { prepareHumanMaterials } from '../street-career/humanMaterials.mjs';
 import { prepareTuriWardrobe, selectedTuriOutfit } from '../turiWardrobe.mjs';
 import { disposeWeaponResources as disposeModel } from '../weaponModelResources';
 import { createGearModels } from './gearModels';
+import { createCheerBat } from './cheerBat';
+import { cheerDuration, cheerPulse } from './cheer.mjs';
 
 // Fit in normalized bind space, before the first animation sample. attach()
 // preserves the fit across the authored rig's bone rotations and root scale.
@@ -87,15 +89,20 @@ function player(gltf: GLTF, original: boolean) {
     point.z += z;
     solveHumanoidLimb(model, bones, side, model.localToWorld(point));
   }
+  const inflatable = createCheerBat();
   let lift = 0;
-  function animate(dt: number, stride: number, rally: boolean, briefing = false, tossAge = -1) {
+  function animate(dt: number, stride: number, rally: boolean, briefing = false, tossAge = -1, cheerAge = -1) {
     // Keep both gaits on the same foot when crossing the sprint threshold.
     const moving = THREE.MathUtils.smoothstep(stride, .025, .23);
     const sprint = THREE.MathUtils.smoothstep(stride, .59, .82);
     const cadence = THREE.MathUtils.lerp(.78, 1.95, stride);
-    const toss = THREE.MathUtils.smoothstep(tossAge, 0, .19) * (1 - THREE.MathUtils.smoothstep(tossAge, .56, .96));
-    idle.setEffectiveWeight((1 - moving) * (1 - toss));
-    forward.setEffectiveWeight((1 - moving) * toss);
+    inflatable.visible = cheerAge >= 0 && cheerAge < cheerDuration;
+    const raise = inflatable.visible ? THREE.MathUtils.smoothstep(cheerAge, 0, .21)
+      * (1 - THREE.MathUtils.smoothstep(cheerAge, cheerDuration - .27, cheerDuration)) : 0;
+    const toss = inflatable.visible ? 0 : THREE.MathUtils.smoothstep(tossAge, 0, .19) * (1 - THREE.MathUtils.smoothstep(tossAge, .56, .96));
+    const faceAhead = Math.max(raise, toss);
+    idle.setEffectiveWeight((1 - moving) * (1 - faceAhead));
+    forward.setEffectiveWeight((1 - moving) * faceAhead);
     walk.setEffectiveWeight(moving * (1 - sprint)).setEffectiveTimeScale(cadence * walk.getClip().duration);
     run.setEffectiveWeight(sprint).setEffectiveTimeScale(cadence * run.getClip().duration);
     // Restore the authored pose before each mixer sample, including paused frames.
@@ -114,9 +121,18 @@ function player(gltf: GLTF, original: boolean) {
 
     for (const { bone, base } of upperBody) base.copy(bone.quaternion);
     lift = THREE.MathUtils.damp(lift, rally ? 1 : 0, 12, dt);
-    if (lift > .001) {
-      reach('right', -.24, .46 + .065 * Math.sin(mixer.time * 6), .13);
-      for (const { bone, base } of upperBody) bone.quaternion.slerp(base, 1 - lift);
+    const raised = Math.max(lift, raise);
+    if (raised > .001) {
+      const wave = .46 + .065 * Math.sin(mixer.time * 6);
+      const bounce = .335 + .115 * cheerPulse(cheerAge);
+      reach('right', -.24, THREE.MathUtils.lerp(wave, bounce, raise), .13);
+      for (const { bone, base } of upperBody) bone.quaternion.slerp(base, 1 - raised);
+    }
+    if (inflatable.visible) {
+      // Follow the palm, keeping the print upright as the wrist rolls.
+      model.worldToLocal(handPosition(inflatable.position));
+      inflatable.rotation.z = .095 + .025 * Math.sin(cheerAge * Math.PI * 2);
+      inflatable.scale.setScalar(raise);
     }
     if (toss > 0) {
       // A playful sweep, with a little extra bounce past the .42 s release.
@@ -136,6 +152,7 @@ function player(gltf: GLTF, original: boolean) {
   const release = prepareHumanMaterials(model);
   prepareTuriWardrobe(model, selectedTuriOutfit());
   const { wear, displayModels } = attachGear(model, bones, original);
+  model.add(inflatable);
   animate(0, 0, false);
   function dispose() {
     group.removeFromParent();

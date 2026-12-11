@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chapters, distance } from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
 import { gearFor } from '../webapp/src/games/tiranastreets-november/revolucion/gear.mjs';
+import { startCheerPickup } from '../webapp/src/games/tiranastreets-november/revolucion/cheer.mjs';
 import { routeFor } from '../webapp/src/games/tiranastreets-november/revolucion/route.mjs';
 import { WORLD, collide } from '../webapp/src/games/tiranastreets-november/shared/engine.mjs';
 import { roadsNear, segmentDistance } from '../webapp/src/games/tiranastreets-november/shared/streetLayout.mjs';
@@ -14,9 +15,9 @@ function worldPoint(stage, { x, z }) {
   return { x: route.x + c * x + s * z, z: route.z - s * x + c * z };
 }
 
-test('the direct route and the route collecting every wearable can both be walked in Tirana 27', () => {
+test('the direct route and the route collecting the cheer and all gear can both be walked in Tirana 27', () => {
   for (const [stage, chapter] of chapters.entries()) {
-    const withGear = [...chapter.stops, ...gearFor(stage)].sort((a, b) => b.z - a.z);
+    const withGear = [...chapter.stops, ...gearFor(stage), startCheerPickup(stage)].sort((a, b) => b.z - a.z);
     for (const route of [chapter.stops, withGear]) {
       let from = routeFor(stage);
       for (const stop of route) {

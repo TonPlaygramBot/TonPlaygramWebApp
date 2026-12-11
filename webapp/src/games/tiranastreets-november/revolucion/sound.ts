@@ -8,7 +8,7 @@ const phrases = {
   lose: [349, 294, 220, 147]
 };
 
-type Cue = keyof typeof phrases | 'toss' | 'egg' | 'tomato' | 'stone' | 'flame' | 'firework';
+type Cue = keyof typeof phrases | 'toss' | 'egg' | 'tomato' | 'stone' | 'flame' | 'firework' | 'cheer' | 'encore';
 
 export class MarchAudio {
   private ctx?: AudioContext;
@@ -124,6 +124,17 @@ export class MarchAudio {
     }
     // Tiny pitch slides and short slices of the drum noise for street art.
     switch (name) {
+      case 'cheer':
+      case 'encore':
+        // Short, layered crowd claps. Each cue is driven by the campaign clock.
+        this.note(now, 0, .095, .25);
+        this.note(now + .018, 0, .12, .14);
+        this.note(now, 182, .23, .32, 64);
+        if (name === 'encore') {
+          this.note(now, 587, .32, .18);
+          this.note(now + .09, 880, .4, .16);
+        }
+        return;
       case 'toss':
         this.note(now, 310, .18, .12, 790);
         this.note(now + .025, 0, .12, .045);

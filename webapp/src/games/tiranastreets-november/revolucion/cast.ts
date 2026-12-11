@@ -5,6 +5,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { loadCityAssetBytes } from '../cityAssetBytes.mjs';
 import { humanoidBones, solveHumanoidLimb } from '../street-career/humanoidRig.mjs';
 import { disposeWeaponResources as releaseModels } from '../weaponModelResources';
+import { createCheerBat } from './cheerBat';
+import { cheerDuration, cheerPulse } from './cheer.mjs';
 
 type Role = 'marcher' | 'reporter';
 type Point = [number, number, number];
@@ -170,8 +172,9 @@ export async function loadCrowd(signal: AbortSignal) {
     ];
     const badge = placard('TV','#085489','#fff',.24,.105);
     const camera = pressCamera();
+    const inflatable = createCheerBat();
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(.019,.021,2,7),new THREE.MeshLambertMaterial({color:0xbd8953}));
-    owned.push(...signs,badge,camera,pole);
+    owned.push(...signs,badge,camera,pole,inflatable);
 
     function createPerson(role: Role, seed: number) {
       const reporter = role === 'reporter';
@@ -202,14 +205,18 @@ export async function loadCrowd(signal: AbortSignal) {
       const banner = wave ? new THREE.Mesh(new THREE.PlaneGeometry(1.26,.9,12,2),fabric) : null;
       const wrist = bones.get('righthand')!;
       const rest = wrist.quaternion.clone();
-      if (mast && banner) {
-        // The flag carrier's free palm turns around the moving pole.
+      let prop: THREE.Group | undefined;
+      // Fingers are absent from the mixer. Restore the open palm after a cheer.
+      function grip(amount: number) {
         for (const finger of ['index','middle','ring','pinky']) {
-          bones.get('righthand'+finger+'2')!.rotateX(-1.21);
-          bones.get('righthand'+finger+'3')!.rotateX(-1.28);
-          bones.get('righthand'+finger+'4')!.rotateX(-.8);
+          bones.get('righthand'+finger+'2')!.rotateX(-1.21 * amount);
+          bones.get('righthand'+finger+'3')!.rotateX(-1.28 * amount);
+          bones.get('righthand'+finger+'4')!.rotateX(-.8 * amount);
         }
-        bones.get('righthandthumb2')!.rotateX(.41);
+        bones.get('righthandthumb2')!.rotateX(.41 * amount);
+      }
+      if (mast && banner) {
+        grip(1);
         mast.add(banner);
         banner.position.set(.635,.55,0);
         frame.add(mast);
@@ -227,15 +234,27 @@ export async function loadCrowd(signal: AbortSignal) {
 
       const offset = seed * 2.41;
       let last = -1;
-      function animate(time: number, stride: number, rally: number) {
+      function animate(time: number, stride: number, rally: number, cheerAge = -1) {
         if (!group.visible) return;
+        const cheering = !reporter && !mast && !sign && cheerAge >= 0 && cheerAge < cheerDuration;
+        const wasCheering = !!prop?.visible;
         // Background spectators only need a low-frequency idle update.
-        if (!stride && rally < .15 && time - last < .1) return;
+        if (!cheering && !wasCheering && !stride && rally < .15 && time - last < .1) return;
         last = time;
+        if (cheering !== wasCheering) {
+          if (!prop) {
+            prop = inflatable.clone();
+            frame.add(prop);
+          }
+          prop.visible = cheering;
+          grip(cheering ? 1 : -1);
+        }
+        const raise = cheering ? THREE.MathUtils.smoothstep(cheerAge,0,.21)
+          * (1 - THREE.MathUtils.smoothstep(cheerAge,cheerDuration-.27,cheerDuration)) : 0;
         const walkWeight = THREE.MathUtils.smoothstep(stride,0,.65);
         stand.setEffectiveWeight(1 - walkWeight);
         step.setEffectiveWeight(walkWeight);
-        if (mast) wrist.quaternion.copy(rest);
+        if (mast || wasCheering) wrist.quaternion.copy(rest);
         for (const arm of arms) {
           if (!arm.posed) continue;
           arm.upper.quaternion.copy(arm.a);
@@ -250,6 +269,10 @@ export async function loadCrowd(signal: AbortSignal) {
           if (reporter) point.set(direction > 0 ? .21 : .086, 1.43, direction > 0 ? -.31 : -.39);
           else if (sign) point.set(.285 * direction,1.73 + .037*cheer,-.246);
           else if (wave && direction > 0) point.set(.35,1.375,-.34);
+          else if (cheering && direction > 0) {
+            amount = raise;
+            point.set(.38 + .029 * (seed % 4), 1.635 + .125 * cheerPulse(cheerAge), -.215);
+          }
           else {
             amount = THREE.MathUtils.smoothstep(rally,.18,.92);
             if (!amount || (!wave && seed % 4 === (direction > 0 ? 2 : 3))) continue;
@@ -265,6 +288,13 @@ export async function loadCrowd(signal: AbortSignal) {
         if (sign) {
           sign.position.set(0,2.025+.037*cheer,-.264);
           sign.rotation.z = .042*cheer;
+        }
+        if (prop?.visible) {
+          rest.copy(wrist.quaternion);
+          wrist.rotateY(.76 * raise);
+          frame.worldToLocal(wrist.localToWorld(prop.position.set(0,.125,0)));
+          prop.rotation.z = -.095 + .035 * Math.sin(cheerAge * Math.PI * 2 + offset);
+          prop.scale.setScalar(raise);
         }
         if (mast && banner) {
           mast.rotation.z = .045*cheer;

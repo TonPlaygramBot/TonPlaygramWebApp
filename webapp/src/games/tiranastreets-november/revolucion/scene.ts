@@ -5,6 +5,7 @@ import { keepInLane, parkingFor } from './streetLayout.mjs';
 import { assemblyZ, vehicleZ } from './formation.mjs';
 import { createOfficerGroup } from './officerGroup';
 import { createGearDisplays } from './gearDisplays';
+import { cheerDuration, cheerPulse } from './cheer.mjs';
 import { CityRenderer } from '../renderer';
 import { environmentAt } from '../../tirana-environment/weatherCore.mjs';
 import { loadCrowd, createDrone } from './cast';
@@ -267,13 +268,14 @@ function buildMarch(
     const tossAge = action && action.kind !== 'fireworks' ? action.age : -1;
     const exhibit = action && isPrint(action.kind) ? action : null;
     const showAge = action?.kind === 'fireworks' ? action.age : -1;
-    const cheer = march.chanting || march.outcome === 'win' || (showAge > .2 && showAge < 3.6);
+    const cheerAge = march.cheer.age;
+    const cheer = cheerAge >= 0 || march.chanting || march.outcome === 'win' || (showAge > .2 && showAge < 3.6);
     const angle = stride > .1 && !(tossAge >= 0 && tossAge < .72) ? Math.atan2(-p.vx, -p.vz) : 0;
     const turn = angle - turi.group.rotation.y;
     if (intro) turi.group.rotation.y = Math.PI - (tall ? .12 : .38);
     else turi.group.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-16 * dt));
     turi.wear(march.equipped);
-    turi.animate(dt, Math.min(1, speed / 7.6), cheer, intro, tossAge);
+    turi.animate(dt, Math.min(1, speed / 7.6), cheer, intro, tossAge, cheerAge);
     if (tossAge >= 0) scene.worldToLocal(turi.handPosition(palm));
     art.update(action, palm);
     fireworks.update(showAge);
@@ -301,7 +303,7 @@ function buildMarch(
       group.position.x += (lane - group.position.x) * blend;
       group.position.z += (p.z + z - group.position.z) * blend;
       keepInLane(group.position, stage);
-      animate(time, stride, cheer || intro ? 1 : .16);
+      animate(time, stride, cheer || intro ? 1 : .16, cheerAge);
     });
     bystanders.forEach((row, i) => row.forEach(({ group, animate }, j) => {
       const stop = march.chapter.stops[i];
@@ -348,6 +350,7 @@ function buildMarch(
     beacon.rotation.y = time * 2;
     halo.visible = !intro && !previewRows;
     halo.position.set(p.x, .055, p.z);
+    halo.scale.setScalar(.61 + (reduceMotion.matches ? 0 : cheerPulse(cheerAge) * .28));
     guide.visible = !intro && !previewRows && !near;
     const d = Math.max(.1, distance(p, target));
     guide.position.set(p.x + (target.x - p.x) / d * 2.45, .19, p.z + (target.z - p.z) / d * 2.45);
@@ -402,7 +405,10 @@ function buildMarch(
       exhibitView = THREE.MathUtils.damp(exhibitView, targetView, 9, dt);
     }
     const detail = exhibit ? exhibitView * THREE.MathUtils.smoothstep(artDuration(exhibit.kind) - tossAge, 0, .85) : 0;
-    camera.fov = previewRows ? 39 : intro ? 49 : (tall ? 65 : 58) + sky * 6 - close * 5 - detail * 10;
+    // Include the first row of marchers while the group celebrates.
+    const chorus = reduceMotion.matches ? 0 : THREE.MathUtils.smoothstep(cheerAge, 0, .5) *
+      (1 - THREE.MathUtils.smoothstep(cheerAge, 1.6, cheerDuration));
+    camera.fov = previewRows ? 39 : intro ? 49 : (tall ? 65 : 58) + sky * 6 - close * 5 - detail * 10 + chorus * 4;
     camera.updateProjectionMatrix();
     if (previewRows) {
       // Keep every member in frame, including the expansion between layouts.
@@ -427,7 +433,7 @@ function buildMarch(
         const blend = THREE.MathUtils.smoothstep(past, -1, 4) * (1 - THREE.MathUtils.smoothstep(past, 9, 14));
         camera.position.x -= Math.sign(bay.x) * near * blend * 3.9;
       }
-      focus.set(p.x * .89 + close * .36, 2 + sky * 1.35 - close * .78, p.z - 5 + close * 2.85);
+      focus.set(p.x * .89 + close * .36, 2 + sky * 1.35 - close * .78, p.z - 5 + close * 2.85 + chorus * 3.7);
       if (detail > 0) {
         const { x, y, z } = art.displayPosition;
         const stone = exhibit?.kind === 'stone';

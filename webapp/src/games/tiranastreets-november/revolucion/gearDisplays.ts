@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { gear, type GearId } from './gear.mjs';
 import { distance, type begin } from './campaign.mjs';
+import { cheerItem } from './cheer.mjs';
+import { createCheerBat } from './cheerBat';
 
 type March = ReturnType<typeof begin>;
 
@@ -51,9 +53,8 @@ function markerTexture() {
 export function createGearDisplays(scene: THREE.Group, models: Record<GearId, THREE.Group>) {
   const map = markerTexture();
   const plane = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
-  const displays = gear.map(({ id, color, name }) => {
+  function display(item: THREE.Group, { color, name }: typeof cheerItem) {
     const root = new THREE.Group();
-    const item = models[id];
     const bounds = new THREE.Box3().setFromObject(item);
     const size = bounds.getSize(new THREE.Vector3());
     const scale = 1.14 / Math.max(size.x, size.y, size.z);
@@ -69,11 +70,15 @@ export function createGearDisplays(scene: THREE.Group, models: Record<GearId, TH
     root.add(pad, float, label);
     scene.add(root);
     return { root, pad, float, label };
-  });
+  }
+  const displays = gear.map(item => display(models[item.id], item));
+  const bat = createCheerBat();
+  bat.rotation.z = -.48;
+  displays.push(display(bat, cheerItem));
 
   return (march: March, time: number, reduced: boolean, hidden: boolean, tall: boolean) => {
-    for (let i = 0; i < march.gearPickups.length; i++) {
-      const item = march.gearPickups[i];
+    for (let i = 0; i < displays.length; i++) {
+      const item = march.gearPickups[i] ?? march.cheer;
       const { root, pad, float, label } = displays[i];
       const gap = distance(item, march.player);
       root.visible = !hidden && !item.taken && gap < 30 && item.z < march.player.z + 2;

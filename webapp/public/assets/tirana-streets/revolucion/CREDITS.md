@@ -4,6 +4,7 @@ These open assets are served locally. The [CC0 1.0 dedication](https://creativec
 
 | Asset | Creator and source | License and changes |
 | --- | --- | --- |
+| `cheer-bat.png` | Original inflatable stadium prop from [cheerBat.ts](../../../../src/games/tiranastreets-november/revolucion/cheerBat.ts) | Rendered locally from the model used in the crowd animation. The project’s terms apply. |
 | `gear-mask.png`, `gear-goggles.png`, `gear-helmet.png`, `gear-vest.png` | Original Tirana 27 designs from [gearModels.ts](../../../../src/games/tiranastreets-november/revolucion/gearModels.ts) | Rendered locally from the four wearable pickup models. Models and icons use the project’s terms. |
 | `fnsh-far.png` | Tirana 27 [FNSH character and attribution](../albanian-forces/ATTRIBUTION.md) | Rendered locally from the existing model for distant views. The character’s original terms apply. |
 | `produce.glb` | Kenney, [Food Kit](https://kenney.nl/assets/food-kit), [source mirror at 3694c68](https://github.com/shorepine/kenney/tree/3694c6879e487c108f55677be7dd2ca75b07cc3b/3d/food) | [CC0](https://github.com/shorepine/kenney/blob/3694c6879e487c108f55677be7dd2ca75b07cc3b/README.md). The egg and tomato contours were welded, subdivided, reshaped and rescaled. The tomato cap has curled sepals. Both models have new smooth normals, colors and UV coordinates. |
