@@ -39,6 +39,12 @@ Goggles and the helmet also shorten an effect already in progress. A spent vest 
 
 Pick up the red inflatable baseball bat marked **27** near the start of any mission. Press **B** or tap **Cheer** to lead a four-beat chant. Turi and the marchers raise the props together. The fourth beat adds four seconds to the mission clock. Each objective gives you one cheer, and the button becomes available again when you advance. You can keep moving during the chant. Street art and the cheer take turns, and the bat has no combat action.
 
+### Neon combo
+
+Tap **Laser** or press **6** for a fan of stage lights and three musical stars above Turi. When **Slingshot** lights up, tap it or press **7** before the bar runs out. An elastic ribbon pops the stars in sequence. The third note grants five seconds of free sprint and restores up to ten resolve, once per objective. Replaying the combo still plays the show.
+
+Both buttons work from the start of every mission. Slingshot also plays on its own without a bonus. The Slingshot street print remains a separate sprint collectible. The light show, street art and cheer take turns, and Turi can keep walking. The show has no effect on people, vehicles, drones or street hazards. Reduced motion keeps the stars and lights in place and fades the confetti.
+
 ### Street art
 
 Tap a street art icon or press the corresponding number. Each effect is available from the first mission and can be used again once the animation finishes. The gold bar shows the remaining time. These effects play alongside movement and objectives without changing the mission score or dealing damage.

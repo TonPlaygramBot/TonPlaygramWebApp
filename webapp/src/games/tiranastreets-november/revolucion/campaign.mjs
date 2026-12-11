@@ -2,6 +2,7 @@ import { stepArt } from './artActions.mjs';
 import { cheerItem, startCheerPickup, stepCheer } from './cheer.mjs';
 import { armorCapacity, blurFactor, gearFor, mistFactor, staggerFactor } from './gear.mjs';
 import { keepInLane } from './streetLayout.mjs';
+import { neonActive, startNeon, stepNeon } from './neon.mjs';
 
 // Distances are in scene units. The march travels towards negative Z.
 const stop = (x, z, label, action, hold, kind = 'rally') => ({ x, z, label, action, hold, kind });
@@ -113,7 +114,7 @@ export function begin(stage) {
   const chapter = chapters[stage];
   /** @type {Array<{type: keyof typeof effects, x: number, z: number, age: number, hit: boolean}>} */
   const hazards = [];
-  /** @type {Array<'objective' | 'rally' | 'pickup' | 'warning' | 'hit' | 'win' | 'lose' | 'cheer' | 'encore' | import('./artActions.mjs').ArtCue>} */
+  /** @type {Array<'objective' | 'rally' | 'pickup' | 'warning' | 'hit' | 'win' | 'lose' | 'cheer' | 'encore' | import('./artActions.mjs').ArtCue | import('./neon.mjs').NeonCue>} */
   const events = [];
   return {
     stage, chapter, index: 0, outcome: '', elapsed: 0, seconds: chapter.seconds,
@@ -121,7 +122,7 @@ export function begin(stage) {
     resolve: 100, stamina: 100, boost: 0, stagger: 0, blur: 0, sprinting: false,
     gearPickups: gearFor(stage), equipped: { mask: false, goggles: false, helmet: false, vest: false },
     armor: 0, gearNotice: '', gearNoticeTime: 0,
-    cheer: startCheerPickup(stage),
+    cheer: startCheerPickup(stage), neon: startNeon(),
     progress: 0, response: false, chanting: false, joined: 0, pulse: 0, prints: 0,
     nextEffect: 4, sequence: 0, hazards, events, notice: '', noticeTime: 0,
     art: /** @type {import('./artActions.mjs').ArtAction | null} */ (null),
@@ -275,7 +276,8 @@ export function step(s, input, dt) {
   s.seconds = Math.max(0, s.seconds - dt);
   walk(s, input, dt);
   stepCheer(s, input.cheer, dt);
-  s.art = stepArt(s.art, s.cheer.age < 0 ? input.art : undefined, dt, s.events);
+  s.art = stepArt(s.art, s.cheer.age < 0 && !neonActive(s.neon) ? input.art : undefined, dt, s.events);
+  stepNeon(s, input.neon, dt);
   pressure(s, dt);
   if (s.seconds <= 0 || s.resolve <= 0) {
     s.outcome = s.resolve <= 0 ? 'dispersed' : 'timeout';

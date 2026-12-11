@@ -16,6 +16,8 @@ import { routeFor } from './route.mjs';
 import { artDuration, isPrint, paintTime } from './artActions.mjs';
 import { createStreetArt } from './streetArt';
 import { createFireworks } from './fireworks';
+import { createNeonShow } from './neonShow';
+import { neonActive } from './neon.mjs';
 
 type March = ReturnType<typeof begin>;
 const gold = 0xffd351;
@@ -149,8 +151,9 @@ function buildMarch(
   scene.add(turi.group);
   const { createPerson } = crowd;
   const fireworks = createFireworks();
+  const neon = createNeonShow();
   const palm = new THREE.Vector3();
-  scene.add(art.group, fireworks.group);
+  scene.add(art.group, fireworks.group, neon.group);
   const people: ReturnType<typeof createPerson>[] = [];
   function actor(role: Parameters<typeof createPerson>[0], seed: number) {
     const person = createPerson(role, seed);
@@ -303,7 +306,8 @@ function buildMarch(
     const exhibit = action && isPrint(action.kind) ? action : null;
     const showAge = action?.kind === 'fireworks' ? action.age : -1;
     const cheerAge = march.cheer.age;
-    const cheer = cheerAge >= 0 || march.chanting || march.outcome === 'win' || (showAge > .2 && showAge < 3.6);
+    const cheer = cheerAge >= 0 || march.chanting || march.outcome === 'win' || (showAge > .2 && showAge < 3.6)
+      || neonActive(march.neon);
     const angle = stride > .1 && !(tossAge >= 0 && tossAge < .72) ? Math.atan2(-p.vx, -p.vz) : 0;
     const turn = angle - turi.group.rotation.y;
     if (intro) turi.group.rotation.y = Math.PI - (tall ? .12 : .38);
@@ -314,6 +318,8 @@ function buildMarch(
     art.update(action, palm);
     fireworks.update(showAge);
     fireworks.group.position.set(p.x, 1, p.z);
+    neon.group.position.copy(turi.group.position);
+    neon.update(march.neon.age, march.neon.slingAge, march.neon.linked, reduceMotion.matches, tall);
     const partner = partners[stage === 1 ? 0 : 1];
     for (const person of partners) person.group.visible = !!friend && person === partner && !intro;
     if (friend) {
@@ -496,6 +502,7 @@ function buildMarch(
     fireworks.dispose();
     for (const hazard of hazards) hazard.dispose();
     fleet.dispose();
+    neon.dispose();
     crowd.dispose();
     disposeVisuals(street);
     city.destroy();

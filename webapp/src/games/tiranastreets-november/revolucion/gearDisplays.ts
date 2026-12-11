@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { gear, type GearId } from './gear.mjs';
 import { distance, type begin } from './campaign.mjs';
 import { cheerItem } from './cheer.mjs';
+import { neonActive } from './neon.mjs';
 import { createCheerBat } from './cheerBat';
 
 type March = ReturnType<typeof begin>;
@@ -89,7 +90,8 @@ export function createGearDisplays(scene: THREE.Group, models: Record<GearId, TH
       float.rotation.set(-.06, .23 + spin, .05 * pulse);
       float.position.y = 1.01 + .09 * pulse;
       pad.scale.setScalar(1 + .075 * pulse);
-      label.visible = gap < 12 && item.z < march.player.z + .4;
+      // Keep the pads and models visible without text crossing the musical stars.
+      label.visible = !neonActive(march.neon) && gap < 12 && item.z < march.player.z + .4;
       // Nudge the text inwards near the edges of narrow portrait views.
       label.position.x = tall ? THREE.MathUtils.clamp((march.player.x - item.x) * .2, -.75, .75) : 0;
       label.position.y = 2.04 + .055 * pulse;
