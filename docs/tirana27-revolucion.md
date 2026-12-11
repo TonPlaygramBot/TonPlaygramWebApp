@@ -14,7 +14,11 @@ Officers carry curved transparent shields. As Turi, a companion or a marcher app
 
 Each route has a white tanker and a black water-service truck parked along opposite edges. Both are original designs with fictional plates. Turi, companions and followers share a walking boundary around the vehicles, and the camera moves inward to keep Turi visible beside them.
 
-Select **UJË** in the briefing to see either vehicle up close. Each roof fountain flows toward the outer curb. The stream trails off, leaving a splash and fading ripples on the pavement. The animation is decorative and independent of the crowd, objectives and arcade zones. Reduced motion keeps the fountain still. Choose **White tanker** or **Black truck** to switch views, then return with the back arrow or Escape.
+Select **UJË** in the briefing to see both trucks together. Choose **White tanker** or **Black truck** for a closer view, or **Both** to see the pair again. Return with the back arrow or Escape. The gallery leaves mission time and saved progress unchanged.
+
+White foam and blue water fall from the two decorative roof fountains toward the empty curbs. The spray settles into mist, with ripples and warm headlight reflections on the wet paving. The fountains run independently of the crowd, objectives and arcade zones.
+
+When Turi slips on a moving water patch in a story mission, he takes a step back and regains his balance over 0.9 seconds. One splash sounds as ripples spread from his original position. This animation adds no penalty or input delay. Reduced motion skips the pose and foot ripples and keeps the fountains and reflections still.
 
 The existing arcade zones show ground ripples, water droplets or drifting mist after their warnings. Vehicles and officers do not fire at the crowd. The reduced motion setting keeps the roof lights steady and limits the motion of the surface and mist effects.
 

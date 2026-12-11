@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { begin, chapters, distance, radius } from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
+import { begin, chapters, distance, effects, radius, slipDuration, step } from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
 import { fountainFrame, fountainPoint } from '../webapp/src/games/tiranastreets-november/revolucion/fountain.mjs';
 import { keepInLane, parkingFor } from '../webapp/src/games/tiranastreets-november/revolucion/streetLayout.mjs';
 
@@ -8,6 +8,39 @@ function checkFrame({ head, tail, splash }) {
   assert.ok([head, tail, splash].every(v => Number.isFinite(v) && v >= 0 && v <= 1));
   assert.ok(head >= tail);
 }
+
+const still = { x: 0, y: 0, action: false, sprint: false };
+
+test('a wet step makes one splash and the ripples stay behind as Turi recovers', () => {
+  for (const dt of [1 / 30, 1 / 60, 1 / 120]) {
+    const s = begin(0);
+    s.hazards.push({ type: 'water', x: 0, z: 0, age: -.08, hit: false });
+    step(s, still, dt);
+    assert.equal(s.slip.age, -1);
+    for (let i = 0; i < 12 && s.slip.age < 0; i++) step(s, still, dt);
+    assert.deepEqual(s.slip, { x: 0, z: 0, age: 0 });
+    for (let i = 0; i < Math.round(.3 / dt); i++) step(s, still, dt);
+    assert.ok(Math.abs(s.slip.age - .3) < 1e-6);
+    assert.ok(s.player.z > s.slip.z && s.hazards[0].z > s.slip.z);
+    for (let i = 0; i < Math.ceil(slipDuration / dt); i++) step(s, still, dt);
+    assert.equal(s.slip.age, -1);
+    assert.equal(s.resolve, 100 - effects.water.damage);
+    assert.deepEqual(s.events, ['splash', 'hit']);
+    assert.equal(begin(0).slip.age, -1);
+  }
+});
+
+test('a non-water effect and a bonus run never play the wet step', () => {
+  const s = begin(0);
+  s.hazards.push({ type: 'mist', x: 0, z: 0, age: 0, hit: false });
+  step(s, still, .01);
+  assert.equal(s.slip.age, -1);
+  assert.deepEqual(s.events, ['hit']);
+  const bonus = begin(1, true);
+  for (let i = 0; i < 720; i++) step(bonus, still, 1 / 60);
+  assert.equal(bonus.slip.age, -1);
+  assert.deepEqual(bonus.events, []);
+});
 
 for (const model of ['white', 'black']) {
   const black = model === 'black';

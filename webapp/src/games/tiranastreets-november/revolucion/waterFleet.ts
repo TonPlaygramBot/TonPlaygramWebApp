@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createWetStreet } from './wetStreet';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { createFountain } from './fountainEffect';
@@ -73,6 +74,26 @@ export function createWaterFleet() {
   const map = fleetAtlas();
   const finish = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .56, metalness: .19 });
   const decals = new THREE.MeshBasicMaterial({ map, toneMapped: false });
+  // A warm lens and a softer halo share a plane. Match the two pools of
+  // reflected light on the paving without adding per-vehicle point lights.
+  const headlights = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending,
+    vertexShader: `
+      varying vec2 lens;
+      void main() {
+        lens = uv * 2. - 1.;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+      }`,
+    fragmentShader: `
+      varying vec2 lens;
+      void main() {
+        float r2 = dot(lens, lens);
+        float lamp = 1. - smoothstep(.05, .086, max(abs(lens.x) * .32, abs(lens.y) * .73));
+        float air = .41 * exp(-6.5 * r2) + .17 * exp(-32. * r2);
+        gl_FragColor = vec4(1., .83, .57, min(1., lamp + air));
+        #include <colorspace_fragment>
+      }`
+  });
   const beacons = [0, 1].map(() => new THREE.MeshBasicMaterial({ color: 0x178dff, toneMapped: false }));
   const geometries: THREE.BufferGeometry[] = [];
 
@@ -267,6 +288,12 @@ export function createWaterFleet() {
     }
     const center = new THREE.Box3().setFromObject(root).getCenter(new THREE.Vector3());
     for (const mesh of root.children) mesh.position.z -= center.z;
+    const lenses = [-1, 1].map(side => new THREE.PlaneGeometry(1.32, 1.32).rotateY(pi)
+      .translate(side * .805, .973, nose - .187 - center.z));
+    const glow = mergeGeometries(lenses)!;
+    for (const plane of lenses) plane.dispose();
+    geometries.push(glow);
+    root.add(new THREE.Mesh(glow, headlights));
     // A fixed upward-facing overflow on the tank roof.
     const lip = fountainPoint(0, 1, !tanker);
     const base = new THREE.CylinderGeometry(.208, .317, .55, 20);
@@ -282,22 +309,25 @@ export function createWaterFleet() {
   }
   const roofTrim = new THREE.MeshStandardMaterial({color: 0x5484a4, metalness: .4, roughness: .28});
   const white = truck(true), black = truck(false);
+  const surfaces = [createWetStreet(white, false), createWetStreet(black, true)];
   const fountains = [createFountain(white, false), createFountain(black, true)];
   return {
     white, black,
     update(time: number, reducedMotion: boolean) {
       for (const fountain of fountains) fountain.update(time, reducedMotion);
+      for (const surface of surfaces) surface.update(time, reducedMotion);
       const glow = reducedMotion ? 0 : Math.sin(time * 5);
       beacons[0].color.setRGB(.026, .35 + .25 * glow, 1);
       beacons[1].color.setRGB(.026, .35 - .25 * glow, 1);
     },
     dispose() {
       for (const fountain of fountains) fountain.dispose();
+      for (const surface of surfaces) surface.dispose();
       roofTrim.dispose();
       white.removeFromParent();
       black.removeFromParent();
       for (const g of geometries) g.dispose();
-      for (const m of [finish, decals, ...beacons]) m.dispose();
+      for (const m of [finish, decals, headlights, ...beacons]) m.dispose();
       map.dispose();
     }
   };

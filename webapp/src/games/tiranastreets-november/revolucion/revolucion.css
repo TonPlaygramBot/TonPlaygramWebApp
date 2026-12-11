@@ -125,7 +125,11 @@
 .rv-preview button:hover { color: var(--gold); }
 .rv-preview-options button[aria-pressed=true] { background: var(--gold); color: var(--ink); }
 .rv-truck-preview { --gold: var(--water); }
-.rv-truck-tabs i { width: 13px; height: 13px; border-radius: 50%; border: 1px solid #9594a1; }
+.rv-truck-tabs { width: min(385px, 100%); grid-template-columns: 1.2fr 1.1fr .8fr; }
+.rv-truck-tabs i { flex: none; width: 13px; height: 13px; border-radius: 50%; border: 1px solid #9594a1; }
+@media (max-width: 390px) {
+  .rv-truck-tabs button { gap: 4px; font-size: 12px; padding-inline: 2px; }
+}
 .rv-brief, .rv-overlay {
   display: flex;
   overflow-y: auto;

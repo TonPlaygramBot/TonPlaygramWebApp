@@ -111,18 +111,20 @@ export function saveProgress(storage, progress) {
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const radius = 3.1;
+export const slipDuration = .9;
 export function begin(stage, bonus = false) {
   if (bonus) stage = civicRoute;
   const chapter = bonus ? civicChapter : chapters[stage];
   /** @type {Array<{type: keyof typeof effects, x: number, z: number, age: number, hit: boolean}>} */
   const hazards = [];
-  /** @type {Array<'objective' | 'rally' | 'pickup' | 'warning' | 'hit' | 'win' | 'lose' | 'cheer' | 'encore' | import('./artActions.mjs').ArtCue | import('./neon.mjs').NeonCue>} */
+  /** @type {Array<'objective' | 'rally' | 'pickup' | 'warning' | 'hit' | 'splash' | 'win' | 'lose' | 'cheer' | 'encore' | import('./artActions.mjs').ArtCue | import('./neon.mjs').NeonCue>} */
   const events = [];
   return {
     stage, chapter, index: 0, outcome: '', elapsed: 0, seconds: chapter.seconds,
     civic: bonus ? startCivic() : null,
     player: { x: 0, z: 0, vx: 0, vz: 0 }, companion: !bonus && stage === 1 ? { x: 1.5, z: 1, lost: false, moving: false } : null,
     resolve: 100, stamina: 100, boost: 0, stagger: 0, blur: 0, sprinting: false,
+    slip: { age: -1, x: 0, z: 0 },
     gearPickups: bonus ? [] : gearFor(stage), equipped: { mask: false, goggles: false, helmet: false, vest: false, motorbike: false },
     armor: 0, gearNotice: '', gearNoticeTime: 0,
     cheer: startCheerPickup(stage), neon: startNeon(),
@@ -178,7 +180,14 @@ function pressure(s, dt) {
     s.armor -= absorbed;
     s.resolve = Math.max(0, s.resolve - loss);
     s.stagger = .65 * (hasBonus(s.equipped, 'helmet') ? staggerFactor : 1);
-    if (h.type === 'water') s.player.vz = 8;
+    if (h.type === 'water') {
+      s.player.vz = 8;
+      // The recovery pose and splash share one clock and a fixed wet spot.
+      s.slip.age = 0;
+      s.slip.x = s.player.x;
+      s.slip.z = s.player.z;
+      notify(s, 'splash');
+    }
     else if (h.type !== 'pulse') s.blur = 1.7 * (hasBonus(s.equipped, 'goggles') ? blurFactor : 1);
     const notice = absorbed ? 'Armor −' + absorbed + (loss ? ' · Resolve −' + loss : '') : effect.label + '  −' + loss;
     notify(s, 'hit', notice);
@@ -280,6 +289,10 @@ function advance(s, input, dt) {
 // Mutate one live simulation. Callers pause by not stepping, and drain events after each frame.
 export function step(s, input, dt) {
   if (s.outcome) return;
+  if (s.slip.age >= 0) {
+    s.slip.age += dt;
+    if (s.slip.age >= slipDuration) s.slip.age = -1;
+  }
   for (const field of ['stagger', 'boost', 'blur', 'noticeTime', 'gearNoticeTime', 'pulse']) s[field] = Math.max(0, s[field] - dt);
   if (!s.gearNoticeTime) s.gearNotice = '';
   s.elapsed += dt;

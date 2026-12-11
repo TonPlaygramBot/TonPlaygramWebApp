@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createWaterFleet } from './waterFleet';
-import { createWeatherEffects } from './weatherEffects';
+import { createFootRipples, createWeatherEffects } from './weatherEffects';
 import { keepInLane, parkingFor } from './streetLayout.mjs';
 import { assemblyZ, vehicleZ } from './formation.mjs';
 import { createOfficerGroup } from './officerGroup';
@@ -212,6 +212,8 @@ function buildMarch(
   drone.position.set(5, 5.1, -16);
   scene.add(drone);
   const hazards = Array.from({ length: 4 }, () => createEffect(scene));
+  const ripples = createFootRipples();
+  scene.add(ripples.mesh);
   const destination = new THREE.Group();
   scene.add(destination);
   const ring = disc(destination, gold, 1, .937);
@@ -245,7 +247,7 @@ function buildMarch(
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let time = 0, stage = -1, briefing = true, exhibitView = 0;
   let avenue: ReturnType<typeof createCivicScene> | undefined;
-  type Truck = 'white' | 'black';
+  type Truck = 'white' | 'black' | 'pair';
   let gallery: Truck | undefined, galleryTime = 0;
   function draw(march: March, dt: number, intro: boolean, previewRows = 0, previewTruck?: Truck) {
     // The third route starts on the bridge but the last scene is at street level.
@@ -262,11 +264,12 @@ function buildMarch(
       for (const bay of parkingFor(stage)) {
         const truck = fleet[bay.model];
         // Centre the selected vehicle on a clear stretch of the same street.
-        if (gallery) truck.position.set(Math.sign(bay.x) * .5, 0, -17);
+        if (gallery === 'pair') truck.position.set(bay.model === 'white' ? -2.45 : 2.45, 0, bay.model === 'white' ? -17.5 : -17);
+        else if (gallery) truck.position.set(Math.sign(bay.x) * .5, 0, -17);
         else truck.position.set(bay.x, 0, bay.z);
         truck.rotation.y = gallery ? Math.PI : bay.yaw;
         const shade = truckShadows[bay.model];
-        truck.visible = shade.visible = !gallery || gallery === bay.model;
+        truck.visible = shade.visible = !gallery || gallery === 'pair' || gallery === bay.model;
         shade.position.set(truck.position.x, .035, truck.position.z);
         shade.rotation.y = truck.rotation.y;
         shade.scale.set(1.77, 1, bay.model === 'white' ? 4.05 : 3.85);
@@ -276,20 +279,29 @@ function buildMarch(
     if (gallery) {
       galleryTime += dt;
       fleet.update(galleryTime, reduceMotion.matches);
-      const { x, z } = fleet[gallery].position;
-      const side = Math.sign(x);
       const sway = reduceMotion.matches ? 0 : Math.sin(galleryTime * .42) * .07;
-      const angle = .54 + sway;
       // Keep the cab inside narrow screens and the puddle above the vehicle tabs.
       const freeHeight = Math.max(.45, 1 - 138 / window.innerHeight);
-      const span = Math.max(12.5, 12.5 / camera.aspect, 10.3 / freeHeight);
-      camera.fov = 39;
+      if (gallery === 'pair') {
+        const fov = Math.atan(.46 / camera.aspect) * 2;
+        camera.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(fov), 39, 80);
+        const half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+        const span = Math.max(13, 7.12 / (camera.aspect * half) + 2.7, 10.8 / freeHeight);
+        focus.set(0, 1.56, -17.25);
+        camera.position.set(span * sway, 1.56 + .18 * span, focus.z + span);
+      } else {
+        const { x, z } = fleet[gallery].position;
+        const side = Math.sign(x);
+        const angle = .54 + sway;
+        const span = Math.max(12.5, 12.5 / camera.aspect, 10.3 / freeHeight);
+        camera.fov = 39;
+        focus.set(x + side * .23, gallery === 'white' ? 1.46 : 1.32, z - .36);
+        camera.position.copy(focus);
+        camera.position.x += side * span * Math.sin(angle);
+        camera.position.y += span * .21;
+        camera.position.z += span * Math.cos(angle);
+      }
       camera.updateProjectionMatrix();
-      focus.set(x + side * .23, gallery === 'white' ? 1.46 : 1.32, z - .36);
-      camera.position.copy(focus);
-      camera.position.x += side * span * Math.sin(angle);
-      camera.position.y += span * .21;
-      camera.position.z += span * Math.cos(angle);
       camera.position.applyMatrix4(street.matrixWorld);
       camera.lookAt(focus.applyMatrix4(street.matrixWorld));
       camera.updateMatrixWorld();
@@ -320,12 +332,14 @@ function buildMarch(
     const cheerAge = march.cheer.age;
     const cheer = cheerAge >= 0 || march.chanting || march.outcome === 'win' || (showAge > .2 && showAge < 3.6)
       || neonActive(march.neon);
-    const angle = stride > .1 && !(tossAge >= 0 && tossAge < .72) ? Math.atan2(-p.vx, -p.vz) : 0;
+    // A skid is a backwards step. Don't spin Turi to face the slide.
+    const angle = march.slip.age >= 0 ? turi.group.rotation.y
+      : stride > .1 && !(tossAge >= 0 && tossAge < .72) ? Math.atan2(-p.vx, -p.vz) : 0;
     const turn = angle - turi.group.rotation.y;
     if (intro) turi.group.rotation.y = Math.PI - (tall ? .12 : .38);
     else turi.group.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-16 * dt));
     turi.wear(march.equipped);
-    turi.animate(dt, Math.min(1, speed / 7.6), cheer && showAge < 0, intro, tossAge, cheerAge, showAge, reduceMotion.matches);
+    turi.animate(dt, Math.min(1, speed / 7.6), cheer && showAge < 0, intro, tossAge, cheerAge, showAge, reduceMotion.matches, march.slip.age);
     if (tossAge >= 0) scene.worldToLocal(turi.handPosition(palm));
     art.update(action, palm, reduceMotion.matches, civic?.printAt);
     fireworks.update(showAge, reduceMotion.matches);
@@ -393,6 +407,7 @@ function buildMarch(
     drone.rotation.y = time * .56;
     drone.rotation.z = .12 * Math.sin(time * 3);
     hazards.forEach((area, i) => area.update(march.hazards[i], time, reduceMotion.matches));
+    ripples.update(march.slip, reduceMotion.matches);
     const { target, near, stop, waiting } = goal(march);
     const tint = waiting ? 0x66dfff : near || stop.kind === 'deliver' ? mint : gold;
     ring.material.color.setHex(tint);
