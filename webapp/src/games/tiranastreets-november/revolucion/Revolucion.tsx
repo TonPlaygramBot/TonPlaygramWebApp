@@ -23,7 +23,7 @@ type March = ReturnType<typeof begin>;
 type Tap = ArtKind | NeonAction | 'cheer';
 const hotkeys = new Map<number, Tap>(artKinds.map(kind => [artKeys[kind], kind]));
 hotkeys.set(6, 'laser').set(7, 'sling');
-const truckNames = { white: 'White tanker', black: 'Black truck' };
+const truckNames = { white: 'White tanker', black: 'Black truck', pair: 'Both' };
 const storage = () => {
   try { return window.localStorage; } catch { return undefined; }
 };
@@ -284,7 +284,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
 
   return <main className="rv" aria-label="Tirana 27 Revolucion">
     <div ref={host} className="rv-world" role="img" aria-label={previewTruck
-      ? truckNames[previewTruck] + ' with a rooftop fountain'
+      ? previewTruck === 'pair' ? 'White and black trucks with white and blue fountains' : truckNames[previewTruck] + ' with a rooftop fountain'
       : previewRows ? `FNSH in ${previewRows} ${previewRows === 1 ? 'row' : 'rows'}` : 'Turi and the march in Tirana'} />
     {phase === 'loading' && <section className="rv-overlay"><div className="rv-panel">
       <div className="rv-kicker">Tirana 27</div>
@@ -300,7 +300,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           <Eye size={17} /> FNSH
         </button>
         <button className="rv-back rv-truck-open" aria-label="Preview water trucks" title="Preview water trucks"
-          onClick={() => { setPreview('white'); setPhase('preview'); }}>
+          onClick={() => { setPreview('pair'); setPhase('preview'); }}>
           <Droplet size={17} /> UJË
         </button>
         {soundButton}
@@ -337,9 +337,9 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         </div>
       </div>
       {previewTruck ? <div className="rv-preview-options rv-truck-tabs" role="group" aria-label="Water trucks">
-        {(['white', 'black'] as const).map(color => <button key={color} aria-pressed={color === previewTruck}
+        {(['white', 'black', 'pair'] as const).map(color => <button key={color} aria-pressed={color === previewTruck}
           onClick={() => setPreview(color)}>
-          <i aria-hidden="true" style={{ backgroundColor: color }} />{truckNames[color]}
+          <i aria-hidden="true" style={{ background: color === 'pair' ? 'linear-gradient(90deg, white 50%, black 50%)' : color }} />{truckNames[color]}
         </button>)}
       </div> : <div className="rv-preview-options rv-preview-rows" role="group" aria-label="Preview rows">
         {([1, 2, 3] as const).map(n => <button key={n} aria-pressed={n === previewRows}

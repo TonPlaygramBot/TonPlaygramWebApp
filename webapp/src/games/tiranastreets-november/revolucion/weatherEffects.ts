@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { effects } from './campaign.mjs';
+import { effects, slipDuration, type begin } from './campaign.mjs';
 
 // A small tile of value noise gives both the surface and the vapour detail.
 // Stable seeds keep the animation identical across frame rates and retries.
@@ -25,6 +25,8 @@ export function createWeatherEffects() {
     const phase = random();
     for (let j = 0; j < 10; j++) seeds.push(x, z, phase, j ? random() + .01 : 0);
   }
+  // Low drifting wisps at the leading edge of the moving puddle.
+  for (let i = 0; i < 32; i++) seeds.push((i / 31 - .5) * 1.8, (random() - .44) * .86, random(), -2);
   const geometry = new THREE.InstancedBufferGeometry();
   geometry.setIndex([0, 1, 2, 0, 2, 3]);
   geometry.setAttribute('position', new THREE.Float32BufferAttribute([
@@ -52,6 +54,17 @@ export function createWeatherEffects() {
         float phase = sampleData.z;
         float drop = sampleData.w;
         progress = fract(clock * (1. + .54 * phase) + phase);
+        if (water && drop < -1.) {
+          layer = 3.;
+          progress = fract(.53 * clock + phase);
+          center += vec2(.065 * (progress - .5), -.38 * progress);
+          vec4 view = modelViewMatrix * vec4(center.x * extent.x, .19 + progress * .41, center.y * extent.y, 1.);
+          vec2 offset = uvLocal * vec2(.79 + progress * .57, .37 + progress * .43);
+          view.xy += offset;
+          footprint = center + vec2(dot(offset, modelViewMatrix[0].xy), dot(offset, modelViewMatrix[2].xy)) / extent;
+          gl_Position = projectionMatrix * view;
+          return;
+        }
         if (water && drop <= 0.) {
           layer = drop;
           float radius = .08 + progress * (.32 + .28 * phase);
@@ -118,7 +131,7 @@ export function createWeatherEffects() {
           float wave = textureNoise(flow - vec2(0., clock * .21));
           float gleam = textureNoise(flow * vec2(.8, 1.9) + vec2(clock * .08, wave * .11));
           float foam = smoothstep(.63, .82, gleam) + smoothstep(.86, .99, d + .28 * (wave - .5));
-          color = mix(tint * vec3(.05, .19, .38), tint, wave);
+          color = mix(tint * vec3(.05, .14, .23), vec3(.36,.69,.86), wave);
           color = mix(color, vec3(.92, 1., 1.), clamp(foam, 0., 1.));
           alpha = .59 + .28 * foam;
         } else if (layer < .5) {
@@ -131,6 +144,11 @@ export function createWeatherEffects() {
           color = mix(vec3(1.), tint, smoothstep(.1, .95, r));
           alpha = (1. - smoothstep(.32, 1., r)) * (1. - smoothstep(.77, 1., progress))
             * smoothstep(0., .08, progress);
+        } else if (layer > 2.5) {
+          float fog = textureNoise(uvLocal * .096 + vec2(progress * .17, clock * .018));
+          float puff = 1. - smoothstep(.05, 1., r + (.5 - fog) * .86);
+          color = mix(vec3(.24, .58, .77), vec3(.93, .99, 1.), fog + lift * .36);
+          alpha = puff * (.22 + .34 * fog) * sin(3.14159 * progress);
         } else {
           float vapor = textureNoise(uvLocal * .086 + vec2(progress * .37, clock * .022));
           color = mix(tint * .28, mix(tint, vec3(1.), .62), vapor * .69 + lift * .31);
@@ -164,4 +182,41 @@ export function createWeatherEffects() {
       grain.dispose();
     }
   };
+}
+
+// The moving puddle keeps travelling. Two little rings stay where Turi
+// first lost his footing, fading away as he recovers.
+export function createFootRipples() {
+  const life = { value: 0 };
+  const material = new THREE.ShaderMaterial({
+    uniforms: { life }, transparent: true, depthWrite: false, toneMapped: false,
+    polygonOffset: true, polygonOffsetFactor: -3,
+    vertexShader: `
+      varying vec2 p;
+      void main() {
+        p = uv * 2. - 1.;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+      }`,
+    fragmentShader: `
+      varying vec2 p;
+      uniform float life;
+      void main() {
+        float r = length(p) + .012 * sin(27. * p.x) * sin(32. * p.y);
+        float wave = sqrt(life) * .96;
+        float first = 1. - smoothstep(.006, .07, abs(r - wave));
+        float second = 1. - smoothstep(.01, .055, abs(r - wave + .14));
+        float alpha = (first + .56 * second) * (1. - life);
+        gl_FragColor = vec4(.74,.92,1.,alpha);
+        #include <colorspace_fragment>
+      }`
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 2.7).rotateX(-Math.PI / 2), material);
+  mesh.renderOrder = 2;
+  function update(slip: ReturnType<typeof begin>['slip'], reduced: boolean) {
+    mesh.visible = slip.age >= 0 && !reduced;
+    if (!mesh.visible) return;
+    mesh.position.set(slip.x, .119, slip.z);
+    life.value = Math.min(1, slip.age / slipDuration);
+  }
+  return { mesh, update };
 }

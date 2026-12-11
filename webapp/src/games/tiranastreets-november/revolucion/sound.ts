@@ -12,7 +12,7 @@ const phrases = {
 
 const starNotes = { star1: 587, star2: 740, star3: 880 };
 type Cue = keyof typeof phrases | ArtCue | 'cheer' | 'encore'
-  | 'laser' | 'sling' | keyof typeof starNotes | 'neon';
+  | 'laser' | 'sling' | keyof typeof starNotes | 'neon' | 'splash';
 
 export class MarchAudio {
   private ctx?: AudioContext;
@@ -128,6 +128,17 @@ export class MarchAudio {
     }
     // Tiny pitch slides and short slices of the drum noise for street art.
     switch (name) {
+      case 'splash':
+        if (this.art) {
+          const water = this.ctx.createBufferSource();
+          water.buffer = this.art;
+          water.playbackRate.value = .78;
+          water.connect(this.master!);
+          water.start(now, 0, .59);
+        }
+        this.note(now, 0, .28, .16);
+        this.note(now + .075, 0, .48, .08);
+        return;
       case 'laser':
         this.note(now, 294, .36, .16, 587);
         this.note(now + .045, 440, .36, .13, 880);

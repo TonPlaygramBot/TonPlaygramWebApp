@@ -12,6 +12,7 @@ import { createCheerBat } from './cheerBat';
 import { cheerDuration, cheerPulse } from './cheer.mjs';
 import { artDuration, festivalFrame } from './artActions.mjs';
 import { createFestivalSign } from './festivalSign';
+import { createSlipPose, slipWeight } from './slipPose';
 
 // Fit in normalized bind space, before the first animation sample. attach()
 // preserves the fit across the authored rig's bone rotations and root scale.
@@ -98,12 +99,14 @@ function player(gltf: GLTF, original: boolean) {
   }
   const inflatable = createCheerBat();
   const sign = createFestivalSign();
+  const balance = createSlipPose(model, bones);
   const leftPalm = new THREE.Vector3(), rightPalm = new THREE.Vector3();
   const across = new THREE.Vector3(), horizontal = new THREE.Vector3(1, 0, 0);
   let lift = 0;
-  function animate(dt: number, stride: number, rally: boolean, briefing = false, tossAge = -1, cheerAge = -1, showAge = -1, reduced = false) {
+  function animate(dt: number, stride: number, rally: boolean, briefing = false, tossAge = -1, cheerAge = -1, showAge = -1, reduced = false, slipAge = -1) {
     // Keep both gaits on the same foot when crossing the sprint threshold.
-    const moving = THREE.MathUtils.smoothstep(stride, .025, .23);
+    const slip = reduced ? 0 : slipWeight(slipAge);
+    const moving = THREE.MathUtils.smoothstep(stride, .025, .23) * (1 - slip);
     const sprint = THREE.MathUtils.smoothstep(stride, .59, .82);
     const cadence = THREE.MathUtils.lerp(.78, 1.95, stride);
     inflatable.visible = cheerAge >= 0 && cheerAge < cheerDuration;
@@ -111,12 +114,13 @@ function player(gltf: GLTF, original: boolean) {
       * (1 - THREE.MathUtils.smoothstep(cheerAge, cheerDuration - .27, cheerDuration)) : 0;
     const toss = inflatable.visible ? 0 : THREE.MathUtils.smoothstep(tossAge, 0, .19) * (1 - THREE.MathUtils.smoothstep(tossAge, .56, .96));
     const pose = THREE.MathUtils.smoothstep(Math.min(showAge, artDuration('fireworks') - showAge), 0, .13);
-    const faceAhead = Math.max(raise, toss, pose);
+    const faceAhead = Math.max(raise, toss, pose, slip);
     idle.setEffectiveWeight((1 - moving) * (1 - faceAhead));
     forward.setEffectiveWeight((1 - moving) * faceAhead);
     walk.setEffectiveWeight(moving * (1 - sprint)).setEffectiveTimeScale(cadence * walk.getClip().duration);
     run.setEffectiveWeight(sprint).setEffectiveTimeScale(cadence * run.getClip().duration);
     // Restore the authored pose before each mixer sample, including paused frames.
+    balance.restore();
     for (const { bone, base } of upperBody) bone.quaternion.copy(base);
     // The full idle turns to look behind him. Loop the forward-facing end of
     // the clip for the portrait, then restore the full clip as play begins.
@@ -133,6 +137,16 @@ function player(gltf: GLTF, original: boolean) {
     for (const { bone, base } of upperBody) base.copy(bone.quaternion);
     lift = THREE.MathUtils.damp(lift, rally ? 1 : 0, 12, dt);
     const raised = pose > 0 ? 0 : Math.max(lift, raise);
+    if (slip > 0) {
+      const lean = balance.apply(slipAge, slip);
+      // Reach outward for balance unless the hands already have a task.
+      const brace = slip * (1 - Math.max(raised, toss, pose));
+      if (brace > .001) {
+        reach('left', .35, -.20 + .43 * lean, .24);
+        reach('right', -.34, -.18 + .2 * lean, .3);
+        for (const { bone, base } of upperBody) bone.quaternion.slerp(base, 1 - brace);
+      }
+    }
     if (raised > .001) {
       const wave = .46 + .065 * Math.sin(mixer.time * 6);
       const bounce = .335 + .115 * cheerPulse(cheerAge);
