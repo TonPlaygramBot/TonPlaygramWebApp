@@ -224,7 +224,7 @@ function helmetModel() {
   return m.finish(56);
 }
 
-function vestModel() {
+function vestModel(originalTuri: boolean) {
   const m = model('Tirana 27 · violet vest', true);
   const navy = 0x202d54, fabric = 0x38446d, lavender = 0xc2b0ff;
   // The shoulder loops and the two broad side bands carry the accent all
@@ -233,7 +233,10 @@ function vestModel() {
     function shoulder(width: number, r: number, tint: number) {
       m.add(surface(2, 22, (u, v) => {
         const t = PI * v;
-        return [s * (108 + (u - .5) * width), 62 + (161 + r) * sin(t), (173 + r) * cos(t)];
+        // The original Turi rig leans further into turns. Arc the straps out
+        // over his shoulders while keeping both ends fixed to the panels.
+        const shoulderArc = originalTuri ? 42 * sin(t) ** 2 : 0;
+        return [s * (108 + shoulderArc + (u - .5) * width), 62 + (161 + r) * sin(t), (173 + r) * cos(t)];
       }), tint);
     }
     shoulder(73, 0, black);
@@ -293,6 +296,6 @@ function vestModel() {
   return m.finish(10);
 }
 
-export function createGearModels(): Record<GearId, THREE.Group> {
-  return { mask: maskModel(), goggles: gogglesModel(), helmet: helmetModel(), vest: vestModel() };
+export function createGearModels(originalTuri = false): Record<GearId, THREE.Group> {
+  return { mask: maskModel(), goggles: gogglesModel(), helmet: helmetModel(), vest: vestModel(originalTuri) };
 }

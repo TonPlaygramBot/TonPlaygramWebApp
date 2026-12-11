@@ -12,7 +12,7 @@ import { createGearModels } from './gearModels';
 // Fit in normalized bind space, before the first animation sample. attach()
 // preserves the fit across the authored rig's bone rotations and root scale.
 function attachGear(model: THREE.Group, bones: Map<string, THREE.Bone>, original: boolean) {
-  const gear = createGearModels();
+  const gear = createGearModels(original);
   // The pickups have their own transforms. Turi owns the shared materials
   // and geometry, including the lens texture, for the entire street scene.
   const displayModels = {
