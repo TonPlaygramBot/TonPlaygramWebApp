@@ -111,7 +111,7 @@ export function saveProgress(storage, progress) {
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const radius = 3.1;
-export const slipDuration = .9;
+export const slipDuration = 1.65;
 export function begin(stage, bonus = false) {
   if (bonus) stage = civicRoute;
   const chapter = bonus ? civicChapter : chapters[stage];

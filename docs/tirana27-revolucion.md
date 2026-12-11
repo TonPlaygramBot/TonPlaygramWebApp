@@ -16,9 +16,9 @@ Each route has a white tanker and a black water-service truck parked along oppos
 
 Select **UJË** in the briefing to see both trucks together. Choose **White tanker** or **Black truck** for a closer view, or **Both** to see the pair again. Return with the back arrow or Escape. The gallery leaves mission time and saved progress unchanged.
 
-White foam and blue water fall from the two decorative roof fountains toward the empty curbs. The spray settles into mist, with ripples and warm headlight reflections on the wet paving. The fountains run independently of the crowd, objectives and arcade zones.
+The gallery shows both trucks at street level on wet asphalt. White and cyan spray drifts almost horizontally, breaking up into fine droplets. Low mist crosses the headlight reflections. During a march the spray stays on the far side of each parked truck, independent of the crowd, objectives and arcade zones.
 
-When Turi slips on a moving water patch in a story mission, he takes a step back and regains his balance over 0.9 seconds. One splash sounds as ripples spread from his original position. This animation adds no penalty or input delay. Reduced motion skips the pose and foot ripples and keeps the fountains and reflections still.
+When Turi slips on a moving water patch in a story mission, he pitches backward, lifts both feet and lands with bent knees before standing up. The camera briefly moves to the side. One splash sounds as the water rises around his feet and ripples spread from his original position. The 1.65-second animation adds no penalty or input delay. Reduced motion skips the camera move, pose and splash effects and keeps the truck spray and reflections still.
 
 The existing arcade zones show ground ripples, water droplets or drifting mist after their warnings. Vehicles and officers do not fire at the crowd. The reduced motion setting keeps the roof lights steady and limits the motion of the surface and mist effects.
 

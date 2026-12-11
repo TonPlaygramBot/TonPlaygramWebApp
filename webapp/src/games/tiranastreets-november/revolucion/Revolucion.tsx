@@ -284,7 +284,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
 
   return <main className="rv" aria-label="Tirana 27 Revolucion">
     <div ref={host} className="rv-world" role="img" aria-label={previewTruck
-      ? previewTruck === 'pair' ? 'White and black trucks with white and blue fountains' : truckNames[previewTruck] + ' with a rooftop fountain'
+      ? previewTruck === 'pair' ? 'White and black trucks with drifting white and blue spray' : truckNames[previewTruck] + ' with water spray'
       : previewRows ? `FNSH in ${previewRows} ${previewRows === 1 ? 'row' : 'rows'}` : 'Turi and the march in Tirana'} />
     {phase === 'loading' && <section className="rv-overlay"><div className="rv-panel">
       <div className="rv-kicker">Tirana 27</div>
