@@ -20,6 +20,19 @@ The existing arcade zones show ground ripples, water droplets or drifting mist a
 
 Move with the left stick, WASD or the arrow keys. Hold Sprint or Shift for a burst of speed. The compass points to the current objective. Hold the indicated action button, E or Space in the marked circle. Pause with the pause button, P or Escape. Leaving the tab pauses the mission.
 
+### Mission gear
+
+Walk over a floating piece of gear to equip it. Each route has one of each item. The four bonuses work together for the current attempt. Turi wears the items as he moves, and the HUD marks each collected item. Pause to check the bonuses and remaining armor.
+
+| Pickup | Bonus |
+| --- | --- |
+| Gas mask | Halves the resolve cost of mist and drone zones. |
+| Ski goggles | Cut the duration of screen blur by 70%. |
+| Builder’s helmet | Halves the time Turi staggers. |
+| Bulletproof vest | Adds 30 armor points. Armor absorbs the remaining cost after the mask bonus, then any excess comes out of resolve. |
+
+Goggles and the helmet also shorten an effect already in progress. A spent vest stays visible on Turi with zero armor on the HUD. Restarting or switching missions clears the gear and restores all four pickups. Saved street prints are separate.
+
 ### Street art
 
 Tap a street art icon or press the corresponding number. Each effect is available from the first mission and can be used again once the animation finishes. The gold bar shows the remaining time. These effects play alongside movement and objectives without changing the mission score or dealing damage.

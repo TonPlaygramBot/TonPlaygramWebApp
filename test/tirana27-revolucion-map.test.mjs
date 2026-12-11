@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chapters, distance } from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
+import { gearFor } from '../webapp/src/games/tiranastreets-november/revolucion/gear.mjs';
 import { routeFor } from '../webapp/src/games/tiranastreets-november/revolucion/route.mjs';
 import { WORLD, collide } from '../webapp/src/games/tiranastreets-november/shared/engine.mjs';
 import { roadsNear, segmentDistance } from '../webapp/src/games/tiranastreets-november/shared/streetLayout.mjs';
@@ -13,19 +14,22 @@ function worldPoint(stage, { x, z }) {
   return { x: route.x + c * x + s * z, z: route.z - s * x + c * z };
 }
 
-test('each objective is reachable from the previous one on foot in Tirana 27', () => {
+test('the direct route and the route collecting every wearable can both be walked in Tirana 27', () => {
   for (const [stage, chapter] of chapters.entries()) {
-    let from = routeFor(stage);
-    for (const stop of chapter.stops) {
-      const to = worldPoint(stage, stop);
-      const steps = Math.ceil(distance(from, to) / .5);
-      assert.ok(steps > 0, stop.label);
-      for (let i = 0; i <= steps; i++) {
-        const x = from.x + (to.x - from.x) * i / steps;
-        const z = from.z + (to.z - from.z) * i / steps;
-        assert.equal(collide({ x, z }, .45), false, stop.label);
+    const withGear = [...chapter.stops, ...gearFor(stage)].sort((a, b) => b.z - a.z);
+    for (const route of [chapter.stops, withGear]) {
+      let from = routeFor(stage);
+      for (const stop of route) {
+        const to = worldPoint(stage, stop);
+        const steps = Math.ceil(distance(from, to) / .5);
+        assert.ok(steps > 0, stop.label ?? stop.name);
+        for (let i = 0; i <= steps; i++) {
+          const x = from.x + (to.x - from.x) * i / steps;
+          const z = from.z + (to.z - from.z) * i / steps;
+          assert.equal(collide({ x, z }, .45), false, stop.label ?? stop.name);
+        }
+        from = to;
       }
-      from = to;
     }
   }
 });

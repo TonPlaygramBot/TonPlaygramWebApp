@@ -7,8 +7,51 @@ import { humanoidBones, normalizePlayableHuman, solveHumanoidLimb } from '../str
 import { prepareHumanMaterials } from '../street-career/humanMaterials.mjs';
 import { prepareTuriWardrobe, selectedTuriOutfit } from '../turiWardrobe.mjs';
 import { disposeWeaponResources as disposeModel } from '../weaponModelResources';
+import { createGearModels } from './gearModels';
 
-function player(gltf: GLTF) {
+// Fit in normalized bind space, before the first animation sample. attach()
+// preserves the fit across the authored rig's bone rotations and root scale.
+function attachGear(model: THREE.Group, bones: Map<string, THREE.Bone>, original: boolean) {
+  const gear = createGearModels();
+  // The pickups have their own transforms. Turi owns the shared materials
+  // and geometry, including the lens texture, for the entire street scene.
+  const displayModels = {
+    mask: gear.mask.clone(), goggles: gear.goggles.clone(),
+    helmet: gear.helmet.clone(), vest: gear.vest.clone()
+  };
+  const head = bones.get('head')!;
+  function fit(item: THREE.Group, bone: THREE.Bone, y: number, z: number) {
+    item.visible = false;
+    item.position.set(0, y, z);
+    model.add(item);
+    bone.attach(item);
+  }
+  // The original GLB has a narrower head and a taller, leaner torso.
+  if (original) {
+    gear.mask.scale.set(.91, .91, 1.04);
+    gear.goggles.scale.set(.91, 1, .93);
+    gear.helmet.scale.set(.92, 1, .94);
+    gear.vest.scale.set(.97, 1.1, .94);
+  } else {
+    gear.mask.scale.set(.94, 1, 1.065);
+    gear.goggles.scale.set(.97, 1, 1.025);
+    gear.vest.scale.y = 1.07;
+  }
+  fit(gear.mask, head, original ? 1.584 : 1.567, .022);
+  fit(gear.goggles, head, original ? 1.658 : 1.648, .006);
+  fit(gear.helmet, head, original ? 1.769 : 1.757, .003);
+  gear.vest.rotation.x = original ? -.11 : -.09;
+  fit(gear.vest, bones.get('spine1')!, original ? 1.306 : 1.278, original ? -.037 : -.012);
+  function wear(equipped: Record<keyof typeof gear, boolean>) {
+    gear.mask.visible = equipped.mask;
+    gear.goggles.visible = equipped.goggles;
+    gear.helmet.visible = equipped.helmet;
+    gear.vest.visible = equipped.vest;
+  }
+  return { wear, displayModels };
+}
+
+function player(gltf: GLTF, original: boolean) {
   const model = normalizePlayableHuman(gltf.scene);
   const group = new THREE.Group();
   // Turi's authored forward is +Z. The outer group follows the march along -Z.
@@ -90,9 +133,10 @@ function player(gltf: GLTF) {
     }
   }
 
-  animate(0, 0, false);
   const release = prepareHumanMaterials(model);
   prepareTuriWardrobe(model, selectedTuriOutfit());
+  const { wear, displayModels } = attachGear(model, bones, original);
+  animate(0, 0, false);
   function dispose() {
     group.removeFromParent();
     mixer.stopAllAction();
@@ -100,7 +144,7 @@ function player(gltf: GLTF) {
     release();
     disposeModel([model]);
   }
-  return { group, animate, handPosition, dispose };
+  return { group, animate, handPosition, wear, displayModels, dispose };
 }
 
 // Same Turi selection, fallback and byte cache as Street Career. Both GLBs embed
@@ -114,7 +158,7 @@ export async function loadTuri(signal?: AbortSignal) {
       const bytes = await loadPlayerModelBytes(url, { signal });
       gltf = await loader.parseAsync(bytes, new URL('.', new URL(url, window.location.href)).href);
       signal?.throwIfAborted();
-      return player(gltf);
+      return player(gltf, url === ORIGINAL_TURI_URL);
     } catch (error) {
       if (gltf) disposeModel([gltf.scene]);
       if (!signal?.aborted) discardPlayerModelBytes(url);

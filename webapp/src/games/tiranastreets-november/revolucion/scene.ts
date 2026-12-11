@@ -4,6 +4,7 @@ import { createWeatherEffects } from './weatherEffects';
 import { keepInLane, parkingFor } from './streetLayout.mjs';
 import { assemblyZ, vehicleZ } from './formation.mjs';
 import { createOfficerGroup } from './officerGroup';
+import { createGearDisplays } from './gearDisplays';
 import { CityRenderer } from '../renderer';
 import { environmentAt } from '../../tirana-environment/weatherCore.mjs';
 import { loadCrowd, createDrone } from './cast';
@@ -223,6 +224,7 @@ function buildMarch(
     return poster(i);
   });
   scene.add(...posters);
+  const displayGear = createGearDisplays(scene, turi.displayModels);
   const breeze = new THREE.InstancedMesh(new THREE.PlaneGeometry(.11, .22),
     new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), 190);
   breeze.frustumCulled = false;
@@ -270,6 +272,7 @@ function buildMarch(
     const turn = angle - turi.group.rotation.y;
     if (intro) turi.group.rotation.y = Math.PI - (tall ? .12 : .38);
     else turi.group.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-16 * dt));
+    turi.wear(march.equipped);
     turi.animate(dt, Math.min(1, speed / 7.6), cheer, intro, tossAge);
     if (tossAge >= 0) scene.worldToLocal(turi.handPosition(palm));
     art.update(action, palm);
@@ -352,6 +355,7 @@ function buildMarch(
     // Keep a nearby floating collectible from obscuring the prop in midair.
     const inFlight = THREE.MathUtils.smoothstep(tossAge, .24, .5) *
       (1 - THREE.MathUtils.smoothstep(tossAge, .93, 1.2));
+    displayGear(march, time, reduceMotion.matches, intro || !!previewRows, tall);
     march.pickups.forEach((item, i) => {
       const print = posters[item.type];
       print.visible = !intro && !previewRows && !item.taken;
@@ -446,6 +450,7 @@ function buildMarch(
 
   function dispose() {
     scene.removeFromParent();
+    for (const model of Object.values(turi.displayModels)) model.removeFromParent();
     turi.dispose();
     police.dispose();
     fireworks.dispose();

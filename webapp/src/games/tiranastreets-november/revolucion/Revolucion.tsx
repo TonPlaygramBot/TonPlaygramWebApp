@@ -10,6 +10,7 @@ import { unitSizes } from './formation.mjs';
 import { createStreet } from './scene';
 import { MarchAudio } from './sound';
 import { ArtBar } from './ArtBar';
+import { GearBar } from './GearBar';
 import { artDuration, artKinds, type ArtKind } from './artActions.mjs';
 import './revolucion.css';
 
@@ -32,6 +33,7 @@ function hud(s: March) {
     bearing: Math.atan2(target.x - s.player.x, s.player.z - target.z),
     action: stop.action, response: s.response, index: s.index, percent: s.progress / stop.hold * 100,
     time: Math.ceil(s.seconds), resolve: s.resolve, stamina: s.stamina, boost: s.boost,
+    equipped: { ...s.equipped }, armor: s.armor, gearNotice: s.gearNotice,
     message: s.noticeTime > 0 ? s.notice : '', warning: warning ? effects[warning.type].label : '',
     hit: s.stagger > 0, haze: s.blur > 0, outcome: s.outcome
   };
@@ -126,6 +128,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
 
   function pause() {
     audio.enable(false);
+    setView(hud(march));
     setPhase('paused');
   }
 
@@ -274,7 +277,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         <div className="rv-kicker"><MapPin size={14} /> {chapter.place}</div>
         <h2>{chapter.title}</h2>
         <p>{chapter.story}</p>
-        <p className="rv-tip">{chapter.tip}</p>
+        <p className="rv-tip">{chapter.tip} Walk over gear to equip it.</p>
         <button className="rv-primary" onClick={start}>{stage < progress.completed ? 'Replay mission' : 'Start mission'} <ArrowRight /></button>
         <div className="rv-keyboard">WASD / Arrows to move · Shift to sprint · E to interact · 1–5 for street art</div>
         {!saved && <p role="status">Saving is unavailable. Progress lasts for this session.</p>}
@@ -306,19 +309,22 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
             <b style={{ width: (i < view.index ? 100 : i === view.index ? view.percent : 0) + '%' }} />
           </i>)}</div>
         </div>
-        <div className="rv-time" data-low={view.time <= 15}><Clock3 size={16} /> {clock(view.time)}</div>
-        {soundButton}
-        <button className="rv-icon" onClick={pause} aria-label="Pause"><Pause size={21} fill="currentColor" /></button>
-      </div>
-      <div className="rv-status">
-        <div><Heart size={15} fill="currentColor" /> Resolve <b>{view.resolve}</b></div>
-        <i><b style={{ width: view.resolve + '%' }} /></i>
-        <i className="rv-stamina"><b style={{ width: view.stamina + '%' }} /></i>
-        {view.boost > 0 && <div><Zap size={14} /> Sprint +{Math.ceil(view.boost)}s</div>}
-      </div>
-      <div className="rv-callouts" aria-live="polite">
-        {view.warning && <span className="rv-warning">{view.warning}</span>}
-        {view.message && <span>{view.message}</span>}
+        <div className="rv-tools">
+          <div className="rv-time" data-low={view.time <= 15}><Clock3 size={16} /> {clock(view.time)}</div>
+          {soundButton}
+          <button className="rv-icon" onClick={pause} aria-label="Pause"><Pause size={21} fill="currentColor" /></button>
+          <GearBar equipped={view.equipped} armor={view.armor} />
+        </div>
+        <div className="rv-status">
+          <div><Heart size={15} fill="currentColor" /> Resolve <b>{view.resolve}</b></div>
+          <i><b style={{ width: view.resolve + '%' }} /></i>
+          <i className="rv-stamina"><b style={{ width: view.stamina + '%' }} /></i>
+          {view.boost > 0 && <div><Zap size={14} /> Sprint +{Math.ceil(view.boost)}s</div>}
+        </div>
+        <div className="rv-callouts" aria-live="polite">
+          {view.warning && <span className="rv-warning">{view.warning}</span>}
+          {view.gearNotice ? <span className="rv-equipped">{view.gearNotice}</span> : view.message && <span>{view.message}</span>}
+        </div>
       </div>
       <div className="rv-guidance" data-ready={view.near}>
         {view.near ? <><Megaphone size={17} />{prompt}<kbd>E</kbd></>
@@ -332,15 +338,20 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         <HoldButton label={view.response ? 'Release' : view.action} active={view.near} touch={v => touch.current.action = v} />
       </div>
     </section>}
-    {phase === 'paused' && <section className="rv-overlay">
-      <div className="rv-panel">
-        <div className="rv-kicker">Paused · {chapter.place}</div>
-        <h2>{view.label}</h2><p>{chapter.tip}</p>
-        <p>Stay clear of the red zones. Street prints restore resolve, add time or boost your sprint.</p>
-        <p>Tap a street art icon or press 1–4 for a pavement splash or print. Press 5 for five rounds of fireworks. These effects are cosmetic.</p>
-        <button className="rv-primary" onClick={start}><Play size={18} /> Resume</button>
-        <button className="rv-back" onClick={() => openChapter(stage)}><RotateCcw size={16} /> Restart mission</button>
-        {lobby}
+    {phase === 'paused' && <section className="rv-overlay rv-paused">
+      <div className="rv-panel rv-pause">
+        <div>
+          <div className="rv-kicker">Paused · {chapter.place}</div>
+          <h2>{view.label}</h2><p>{chapter.tip}</p>
+          <p>Avoid red zones. Street prints grant time, resolve or sprint boosts.</p>
+          <p>Tap icons or press 1–4 for pavement art and 5 for five fireworks bursts. Art is cosmetic.</p>
+        </div>
+        <GearBar equipped={view.equipped} armor={view.armor} detailed />
+        <div className="rv-pause-actions">
+          <button className="rv-primary" onClick={start}><Play size={18} /> Resume</button>
+          <button className="rv-back" onClick={() => openChapter(stage)}><RotateCcw size={16} /> Restart mission</button>
+          {lobby}
+        </div>
       </div>
     </section>}
     {phase === 'result' && <section className="rv-overlay">

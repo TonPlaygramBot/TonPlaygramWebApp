@@ -1,4 +1,5 @@
 import { stepArt } from './artActions.mjs';
+import { armorCapacity, blurFactor, gearFor, mistFactor, staggerFactor } from './gear.mjs';
 import { keepInLane } from './streetLayout.mjs';
 
 // Distances are in scene units. The march travels towards negative Z.
@@ -8,7 +9,7 @@ export const chapters = [
   {
     place: 'Sheshi Skënderbej', title: 'The first chant', seconds: 85,
     story: 'Tirana, 2027. The election count has gone dark. Turi hears a single voice in the square. “Zgjedhje të lira!” Bring the three groups together to demand a new vote.',
-    tip: 'Follow the gold marker. Hold Rally in each circle. Avoid red zones and collect street prints for bonuses.',
+    tip: 'Follow the gold marker. Hold Rally inside each circle to bring the group into the march.',
     report: 'Three voices become a thousand. A reporter wants to take the march live.',
     stops: [
       stop(-3, -12, 'Rally the students', 'Rally', 1.6),
@@ -117,6 +118,8 @@ export function begin(stage) {
     stage, chapter, index: 0, outcome: '', elapsed: 0, seconds: chapter.seconds,
     player: { x: 0, z: 0, vx: 0, vz: 0 }, companion: stage === 1 ? { x: 1.5, z: 1, lost: false, moving: false } : null,
     resolve: 100, stamina: 100, boost: 0, stagger: 0, blur: 0, sprinting: false,
+    gearPickups: gearFor(stage), equipped: { mask: false, goggles: false, helmet: false, vest: false },
+    armor: 0, gearNotice: '', gearNoticeTime: 0,
     progress: 0, response: false, chanting: false, joined: 0, pulse: 0, prints: 0,
     nextEffect: 4, sequence: 0, hazards, events, notice: '', noticeTime: 0,
     art: /** @type {import('./artActions.mjs').ArtAction | null} */ (null),
@@ -162,11 +165,17 @@ function pressure(s, dt) {
     const dx = (s.player.x - h.x) / effect.width, dz = (s.player.z - h.z) / effect.depth;
     if (h.hit || dx * dx + dz * dz > 1 || s.stagger > 0) continue;
     h.hit = true;
-    s.resolve = Math.max(0, s.resolve - effect.damage);
-    s.stagger = .65;
+    const mist = h.type === 'mist' || h.type === 'drone';
+    const cost = mist && s.equipped.mask ? effect.damage * mistFactor : effect.damage;
+    const absorbed = Math.min(s.armor, cost);
+    const loss = cost - absorbed;
+    s.armor -= absorbed;
+    s.resolve = Math.max(0, s.resolve - loss);
+    s.stagger = .65 * (s.equipped.helmet ? staggerFactor : 1);
     if (h.type === 'water') s.player.vz = 8;
-    else if (h.type !== 'pulse') s.blur = 1.7;
-    notify(s, 'hit', effect.label + '  −' + effect.damage);
+    else if (h.type !== 'pulse') s.blur = 1.7 * (s.equipped.goggles ? blurFactor : 1);
+    const notice = absorbed ? 'Armor −' + absorbed + (loss ? ' · Resolve −' + loss : '') : effect.label + '  −' + loss;
+    notify(s, 'hit', notice);
   }
   s.hazards = s.hazards.filter(h => h.age < effects[h.type].life);
 }
@@ -202,6 +211,17 @@ function walk(s, input, dt) {
     s.seconds += print.time || 0;
     s.boost += print.boost || 0;
     notify(s, 'pickup', print.name + '  ·  ' + print.benefit);
+  }
+  for (const item of s.gearPickups) {
+    if (item.taken || distance(p, item) > 1.65) continue;
+    item.taken = true;
+    s.equipped[item.id] = true;
+    if (item.id === 'vest') s.armor = armorCapacity;
+    if (item.id === 'goggles') s.blur *= blurFactor;
+    if (item.id === 'helmet') s.stagger *= staggerFactor;
+    s.gearNotice = item.name + '  ·  ' + item.benefit;
+    s.gearNoticeTime = 2;
+    notify(s, 'pickup');
   }
 }
 
@@ -241,7 +261,8 @@ function advance(s, input, dt) {
 // Mutate one live simulation. Callers pause by not stepping, and drain events after each frame.
 export function step(s, input, dt) {
   if (s.outcome) return;
-  for (const field of ['stagger', 'boost', 'blur', 'noticeTime', 'pulse']) s[field] = Math.max(0, s[field] - dt);
+  for (const field of ['stagger', 'boost', 'blur', 'noticeTime', 'gearNoticeTime', 'pulse']) s[field] = Math.max(0, s[field] - dt);
+  if (!s.gearNoticeTime) s.gearNotice = '';
   s.elapsed += dt;
   s.art = stepArt(s.art, input.art, dt, s.events);
   s.seconds = Math.max(0, s.seconds - dt);
