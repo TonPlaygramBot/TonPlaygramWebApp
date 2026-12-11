@@ -7,7 +7,7 @@ import {
 
 const idle = { x: 0, y: 0, action: false, sprint: false };
 const dt = 1 / 60;
-const durations = { egg: 1.95, tomato: 1.95, stone: 3.6, flame: 3.6, fireworks: 4.1 };
+const durations = { egg: 1.95, tomato: 1.95, stone: 3.6, flame: 3.6, fireworks: 4.1, flour: 2.65 };
 const kinds = Object.keys(durations);
 
 for (const kind of kinds) {

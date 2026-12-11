@@ -30,6 +30,11 @@ export function createOfficerGroup(scene: THREE.Group, police: Awaited<ReturnTyp
   let far = false;
 
   function draw(march: March, dt: number, previewRows: number, people: Actor[], floor: number) {
+    if (march.civic && !previewRows) {
+      distant.visible = false;
+      for (const officer of officers) officer.group.visible = false;
+      return 0;
+    }
     const reset = last !== march || !!previewRows !== preview;
     if (reset) {
       formation = createFormation(unitSizes[march.stage]);

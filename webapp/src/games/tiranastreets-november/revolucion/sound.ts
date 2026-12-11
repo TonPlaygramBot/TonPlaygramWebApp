@@ -1,3 +1,5 @@
+import type { ArtCue } from './artActions.mjs';
+
 const phrases = {
   rally: [294, 392, 440],
   pickup: [880, 1175],
@@ -9,7 +11,7 @@ const phrases = {
 };
 
 const starNotes = { star1: 587, star2: 740, star3: 880 };
-type Cue = keyof typeof phrases | 'toss' | 'egg' | 'tomato' | 'stone' | 'flame' | 'firework' | 'cheer' | 'encore'
+type Cue = keyof typeof phrases | ArtCue | 'cheer' | 'encore'
   | 'laser' | 'sling' | keyof typeof starNotes | 'neon';
 
 export class MarchAudio {
@@ -178,6 +180,12 @@ export class MarchAudio {
         this.note(now, 0, .18, .09);
         this.note(now + .035, 143, .23, .15, 67);
         this.note(now + .08, 0, .31, .056);
+        return;
+      case 'flour':
+        // A soft paper thump followed by the quieter powder settling.
+        this.note(now, 148, .16, .17, 60);
+        this.note(now + .016, 0, .21, .086);
+        this.note(now + .084, 0, .52, .048);
         return;
       case 'flame':
         // Let the glass chime ring over the paper's soft rustle.

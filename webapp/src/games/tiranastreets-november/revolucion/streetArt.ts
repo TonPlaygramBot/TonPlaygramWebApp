@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { artDuration, paintTime, releaseTime, sculptureScale, type ArtAction } from './artActions.mjs';
 import { createExhibits, exhibitionMark, illustrateCard, type StreetPrint } from './streetPrints';
+import { flourBag, flourDust, flourStencil } from './flourArt';
 
 type Prop = Exclude<ArtAction['kind'], 'fireworks'>;
 const palette: Record<Prop, string> = {
-  egg: '#fff6d9', tomato: '#fa342e', stone: '#63dcff', flame: '#ff772a'
+  egg: '#fff6d9', tomato: '#fa342e', stone: '#63dcff', flame: '#ff772a', flour: '#fffef5'
 };
 
 const assetRoot = '/assets/tirana-streets/revolucion/';
@@ -48,6 +49,7 @@ async function dressProps(egg: THREE.Group, tomato: THREE.Group, paper: THREE.Me
 }
 
 function artwork(kind: Prop) {
+  if (kind === 'flour') return flourStencil();
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 256;
   const c = canvas.getContext('2d')!;
@@ -132,15 +134,18 @@ function print(kind: StreetPrint) {
   }));
 }
 
-// The scene owns these meshes, materials and textures for all five chapters.
+// The scene owns these meshes, materials and textures across missions.
 // All positions below are relative to the campaign, including the sampled palm.
 export function createStreetArt() {
   const group = new THREE.Group();
-  const props = { egg: new THREE.Group(), tomato: new THREE.Group(), stone: print('stone'), flame: print('flame') };
+  const props = {
+    egg: new THREE.Group(), tomato: new THREE.Group(), stone: print('stone'), flame: print('flame'), flour: flourBag()
+  };
+  const dust = flourDust();
   const exhibits = createExhibits();
-  group.add(exhibits.mount);
+  group.add(exhibits.mount, dust.cloud);
   const ready = Promise.all([
-    dressProps(props.egg, props.tomato, [props.stone.material, props.flame.material]),
+    dressProps(props.egg, props.tomato, [props.stone.material, props.flame.material, props.flour.material]),
     illustrateCard('stone', props.stone.material.map as THREE.CanvasTexture),
     illustrateCard('flame', props.flame.material.map as THREE.CanvasTexture),
     exhibits.ready
@@ -173,7 +178,7 @@ export function createStreetArt() {
     out.y += 4.9 * t * (1 - t);
   }
 
-  function update(action: ArtAction | null, palm: THREE.Vector3) {
+  function update(action: ArtAction | null, palm: THREE.Vector3, reduced = false, printAt?: { x: number; z: number }) {
     group.visible = !!action && action.kind !== 'fireworks';
     if (!action || action.kind === 'fireworks') {
       previous = null;
@@ -188,7 +193,7 @@ export function createStreetArt() {
       flecks.material.color.set(palette[kind]);
       const shade = new THREE.Color();
       for (let i = 0; i < flecks.count; i++) {
-        const tint = kind === 'egg' ? (i % 3 ? 0xfff8ec : 0xffb620) : kind === 'tomato'
+        const tint = kind === 'flour' ? 0xffffff : kind === 'egg' ? (i % 3 ? 0xfff8ec : 0xffb620) : kind === 'tomato'
           ? (i % 4 ? 0xcc2b10 : 0xff9c49) : (i % 3 ? 0xffffff : 0xffd089);
         flecks.setColorAt(i, shade.setHex(tint));
       }
@@ -196,7 +201,8 @@ export function createStreetArt() {
     }
     if (!released) {
       from.copy(palm);
-      end.set(from.x + .39, .095, from.z - 3.8);
+      // The optional mission tile is sampled once at release, never followed.
+      end.set(printAt?.x ?? from.x + .39, .095, printAt?.z ?? from.z - 3.8);
       released = age >= releaseTime;
     }
     const t = THREE.MathUtils.clamp((age - releaseTime) / (paintTime - releaseTime), 0, 1);
@@ -208,8 +214,11 @@ export function createStreetArt() {
     shadow.position.set(prop.position.x, end.y - .01, prop.position.z);
     shadow.material.opacity = .34 / (1 + prop.position.y * 2);
     const paper = kind === 'stone' || kind === 'flame';
-    shadow.scale.setScalar((paper ? .13 : .057) + prop.position.y * .049);
-    if (paper) {
+    const flour = kind === 'flour';
+    shadow.scale.setScalar((paper || flour ? .13 : .057) + prop.position.y * .049);
+    if (flour) {
+      prop.rotation.set(-.36 + (reduced ? 0 : t ** 3 * 2.2), .22, -.24 + .6 * t);
+    } else if (paper) {
       prop.position.x += .24 * Math.sin(2 * Math.PI * t) * Math.sin(Math.PI * t);
       prop.rotation.set(-1.57 * t, .43 * Math.sin(Math.PI * 3 * t), .62 * Math.sin(t * 8));
     }
@@ -217,11 +226,13 @@ export function createStreetArt() {
     if (!stamp.visible) return;
     const life = (age - paintTime) / (artDuration(kind) - paintTime);
     stamp.position.copy(end);
-    stamp.scale.setScalar((paper ? 1.33 : .91) * (1 - (1 - Math.min(1, life * (paper ? 13 : 7))) ** 3));
+    const span = flour ? 1.84 : paper ? 1.33 : .91;
+    stamp.scale.setScalar(span * (1 - (1 - Math.min(1, life * (paper ? 13 : 7))) ** 3));
     stamp.material.opacity = 1 - THREE.MathUtils.smoothstep(life, paper ? .8 : .6, 1);
     if (paper) exhibits.reveal(kind, end, sculptureScale(age));
+    if (flour) dust.update(end, reduced ? 1 : life);
     const particleAge = paper ? (age - paintTime) / .73 : life;
-    flecks.visible = particleAge < .78;
+    flecks.visible = !reduced && particleAge < .78;
     if (!flecks.visible) return;
     flecks.material.opacity = 1 - THREE.MathUtils.smoothstep(particleAge, .24, .78);
     for (let i = 0; i < flecks.count; i++) {

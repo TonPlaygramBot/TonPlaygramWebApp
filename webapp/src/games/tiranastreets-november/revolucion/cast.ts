@@ -8,7 +8,7 @@ import { disposeWeaponResources as releaseModels } from '../weaponModelResources
 import { createCheerBat } from './cheerBat';
 import { cheerDuration, cheerPulse } from './cheer.mjs';
 
-type Role = 'marcher' | 'reporter';
+type Role = 'marcher' | 'reporter' | 'deputy';
 type Point = [number, number, number];
 const ink = 0x171728, scarlet = 0xee2334, cream = 0xfff6dc;
 
@@ -70,11 +70,16 @@ const skins = [0xf4ab78,0xf4c497,0xb7784e,0xd79867];
 const hair = [0x271c22,0x5b3931,0x241d25,0x907460];
 const slots = ['Skin', 'Suit', 'Trousers', 'Hair', 'Tie', 'White', 'Eye', 'Black'];
 
-function wardrobe(index: number) {
-  const jacket = index === 8 ? 0x17689f : jackets[index];
+function wardrobe(index: number, formal = false) {
+  const jacket = formal && index === 1 ? 0x343345 : index === 8 ? 0x17689f : jackets[index];
   const shirt = [1, 3, 6, 8].includes(index) ? cream : jacket;
   const colors = [skins[index % 4], jacket, [0x223449,0x554641,0x222331][index % 3],
     hair[(index * 3) % 4], index === 6 ? 0x2a3041 : shirt, shirt, ink, 0x251d26];
+  if (formal) {
+    colors[2] = jacket;
+    colors[4] = index === 6 ? 0xe84042 : ink;
+    colors[5] = cream;
+  }
   const pixels = new Uint8Array(colors.flatMap(c => [c >> 16, c >> 8 & 255, c & 255, 255]));
   const map = new THREE.DataTexture(pixels, colors.length, 1);
   map.colorSpace = THREE.SRGBColorSpace;
@@ -177,10 +182,14 @@ export async function loadCrowd(signal: AbortSignal) {
     owned.push(...signs,badge,camera,pole,inflatable);
 
     function createPerson(role: Role, seed: number) {
-      const reporter = role === 'reporter';
+      const reporter = role === 'reporter', deputy = role === 'deputy';
       const long = reporter || seed % 3 === 1;
       const group = new THREE.Group(), frame = new THREE.Group();
       const rig = body(reporter ? 8 : seed % 8, long);
+      if (deputy) {
+        const suit = rig.getObjectByName('Marcher') as THREE.SkinnedMesh;
+        suit.material = wardrobe(seed % 8, true);
+      }
       const height = reporter ? .948 : .91 + (seed * 7 % 13) * .012;
       const width = long ? .929 : .97 + (seed * 11 % 7) * .029;
       frame.scale.set(width, height, width);
@@ -199,8 +208,8 @@ export async function loadCrowd(signal: AbortSignal) {
         a: new THREE.Quaternion(), b: new THREE.Quaternion(), posed: false
       }));
       const point = new THREE.Vector3();
-      const wave = !reporter && seed % 6 === 0;
-      const sign = !reporter && seed % 6 === 2 ? signs[Math.floor(seed/6) % 2].clone() : null;
+      const wave = role === 'marcher' && seed % 6 === 0;
+      const sign = role === 'marcher' && seed % 6 === 2 ? signs[Math.floor(seed/6) % 2].clone() : null;
       const mast = wave ? pole.clone() : null;
       const banner = wave ? new THREE.Mesh(new THREE.PlaneGeometry(1.26,.9,12,2),fabric) : null;
       const wrist = bones.get('righthand')!;
@@ -236,10 +245,10 @@ export async function loadCrowd(signal: AbortSignal) {
       let last = -1;
       function animate(time: number, stride: number, rally: number, cheerAge = -1) {
         if (!group.visible) return;
-        const cheering = !reporter && !mast && !sign && cheerAge >= 0 && cheerAge < cheerDuration;
+        const cheering = role === 'marcher' && !mast && !sign && cheerAge >= 0 && cheerAge < cheerDuration;
         const wasCheering = !!prop?.visible;
         // Background spectators only need a low-frequency idle update.
-        if (!cheering && !wasCheering && !stride && rally < .15 && time - last < .1) return;
+        if (!cheering && !wasCheering && !stride && rally < .15 && time >= last && time - last < .1) return;
         last = time;
         if (cheering !== wasCheering) {
           if (!prop) {
@@ -267,6 +276,12 @@ export async function loadCrowd(signal: AbortSignal) {
           const {side,direction,upper,lower,a,b} = arm;
           let amount = 1;
           if (reporter) point.set(direction > 0 ? .21 : .086, 1.43, direction > 0 ? -.31 : -.39);
+          else if (deputy) {
+            // An open-handed explanation, with a pause to listen between gestures.
+            if (direction < 0) continue;
+            const talk = .5 + .5 * Math.sin(time * 2.2 + offset);
+            point.set(.2 + .07 * talk, 1.08 + .23 * talk, -.25 - .08 * talk);
+          }
           else if (sign) point.set(.285 * direction,1.73 + .037*cheer,-.246);
           else if (wave && direction > 0) point.set(.35,1.375,-.34);
           else if (cheering && direction > 0) {
