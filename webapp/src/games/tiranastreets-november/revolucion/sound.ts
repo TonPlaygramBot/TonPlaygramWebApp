@@ -137,13 +137,16 @@ export class MarchAudio {
         return;
       }
       case 'stone':
-        this.note(now, 0, .09, .1);
-        this.note(now + .055, 0, .17, .075);
-        this.note(now + .06, 1320, .12, .08, 990);
+        this.note(now, 0, .18, .09);
+        this.note(now + .035, 143, .23, .15, 67);
+        this.note(now + .08, 0, .31, .056);
         return;
       case 'flame':
-        this.note(now, 170, .32, .2, 490);
-        this.note(now + .045, 0, .36, .085);
+        // Let the glass chime ring over the paper's soft rustle.
+        this.note(now, 0, .12, .045);
+        this.note(now + .055, 1047, .62, .09);
+        this.note(now + .055, 2380, .32, .032);
+        this.note(now + .06, 3394, .17, .014);
         return;
       case 'firework':
         this.note(now, 0, .25, .1);

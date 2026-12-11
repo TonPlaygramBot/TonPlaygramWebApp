@@ -24,11 +24,13 @@ Tap a street art icon or press the corresponding number. Each effect is availabl
 | --- | --- |
 | 1 | An egg leaves a white and gold splash. |
 | 2 | A tomato leaves red pulp and seeds. |
-| 3 | A cobblestone print unfolds into blue pavement art. |
-| 4 | A Molotov print leaves a stylized orange flame emblem. |
+| 3 | A paper print reveals a 3D stone sculpture on the pavement. |
+| 4 | A paper print reveals a green glass soda bottle sculpture with a printed flame emblem. |
 | 5 | Five overhead firework bursts play in sequence as Turi and the crowd cheer. |
 
-The egg and tomato use smoothed Kenney meshes, with detail from Poly Haven scans. Card prints use an ambientCG paper surface. Street sounds include recorded wet splashes and a different sample for each firework. Synthesized sounds cover missing audio. See [asset credits and licenses](../webapp/public/assets/tirana-streets/revolucion/CREDITS.md).
+The two sculptures also appear on low plinths as collectibles. Their positions and bonuses are unchanged. The camera briefly moves closer while Turi stands still. Walking, nearby warnings or the reduced motion setting keep the normal gameplay view. Only the paper travels through the air. The sculptures remain on the pavement.
+
+The stone uses a Poly Haven scan. The sealed bottle has a reflective glass surface, a metallic crown and a Tirana 27 label. The egg and tomato use smoothed Kenney meshes, with detail from Poly Haven scans. Card prints use an ambientCG paper surface. Street sounds include recorded wet splashes and a different sample for each firework. Synthesized sounds cover missing audio. See [asset credits and licenses](../webapp/public/assets/tirana-streets/revolucion/CREDITS.md).
 
 ### Rebuilding the produce models
 

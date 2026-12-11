@@ -9,7 +9,7 @@ import { begin, effects, goal, radius, distance, prints } from './campaign.mjs';
 import { loadTuri } from './turi';
 import { loadPolice } from './police';
 import { routeFor } from './route.mjs';
-import { artDuration } from './artActions.mjs';
+import { artDuration, isPrint, paintTime } from './artActions.mjs';
 import { createStreetArt } from './streetArt';
 import { createFireworks } from './fireworks';
 
@@ -223,7 +223,11 @@ function buildMarch(
   scene.add(guide);
   const halo = disc(scene, gold, 1, .9);
   halo.scale.setScalar(.61);
-  const posters = prints.map((_, i) => poster(i));
+  const posters = prints.map((_, i) => {
+    if (i === 0) return art.collectible('stone');
+    if (i === 5) return art.collectible('flame');
+    return poster(i);
+  });
   scene.add(...posters);
   const breeze = new THREE.InstancedMesh(new THREE.PlaneGeometry(.11, .22),
     new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), 190);
@@ -233,9 +237,10 @@ function buildMarch(
   scene.add(breeze);
 
   const focus = new THREE.Vector3();
+  const closeup = new THREE.Vector3();
   const view = { target: new THREE.Vector3(), elapsed: 0 };
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  let time = 0, stage = -1, briefing = true;
+  let time = 0, stage = -1, briefing = true, exhibitView = 0;
   function draw(march: March, dt: number, intro: boolean) {
     if (stage !== march.stage) {
       stage = march.stage;
@@ -261,6 +266,7 @@ function buildMarch(
     turi.group.position.set(p.x, 0, p.z);
     const action = march.art;
     const tossAge = action && action.kind !== 'fireworks' ? action.age : -1;
+    const exhibit = action && isPrint(action.kind) ? action : null;
     const showAge = action?.kind === 'fireworks' ? action.age : -1;
     const cheer = march.chanting || march.outcome === 'win' || (showAge > .2 && showAge < 3.6);
     const angle = stride > .1 && !(tossAge >= 0 && tossAge < .72) ? Math.atan2(-p.vx, -p.vz) : 0;
@@ -375,7 +381,20 @@ function buildMarch(
     march.pickups.forEach((item, i) => {
       const print = posters[item.type];
       print.visible = !intro && !item.taken;
+      if (!print.visible) return;
       const behindProp = Math.abs(item.x - p.x - .7) < 1.5 && Math.abs(item.z - p.z + 5) < 4;
+      // Keep the two street sculptures grounded. Hide a nearby pickup while
+      // the same section of paving is being used for a temporary exhibit.
+      if (exhibit && distance(item, art.displayPosition) < 3.5) {
+        print.visible = false;
+        return;
+      }
+      if (print instanceof THREE.Group) {
+        print.position.set(item.x, .055, item.z);
+        print.rotation.y = reduceMotion.matches ? 0 : Math.sin(time * .8 + i) * .38;
+        if (behindProp && inFlight > .5) print.visible = false;
+        return;
+      }
       print.material.opacity = behindProp ? 1 - .9 * inFlight : 1;
       print.position.set(item.x, 1.2 + .16 * Math.sin(time * 3 + i), item.z);
       print.material.rotation = Math.sin(time * 2 + i) * .13;
@@ -394,8 +413,18 @@ function buildMarch(
       THREE.MathUtils.smoothstep(artDuration('fireworks') - showAge, 0, .65);
     // Ease into a closer three-quarter view for the small handheld props.
     const close = reduceMotion.matches ? 0 : THREE.MathUtils.smoothstep(tossAge, 0, .52) *
-      THREE.MathUtils.smoothstep(artDuration('egg') - tossAge, 0, .77);
-    camera.fov = intro ? 49 : (tall ? 65 : 58) + sky * 6 - close * 5;
+      THREE.MathUtils.smoothstep(artDuration(exhibit?.kind ?? 'egg') - tossAge, 0, .77);
+    // Move in only while Turi stands still. Walking or a nearby warning
+    // immediately starts easing back to the normal follow camera.
+    if (!exhibit || reduceMotion.matches || intro) exhibitView = 0;
+    else {
+      const clear = !march.hazards.some(h => distance(p, h) < 8);
+      const still = clear && speed < .3 && distance(p, art.displayPosition) < 5;
+      const targetView = still ? THREE.MathUtils.smoothstep(tossAge, paintTime - .35, paintTime + .55) : 0;
+      exhibitView = THREE.MathUtils.damp(exhibitView, targetView, 9, dt);
+    }
+    const detail = exhibit ? exhibitView * THREE.MathUtils.smoothstep(artDuration(exhibit.kind) - tossAge, 0, .85) : 0;
+    camera.fov = intro ? 49 : (tall ? 65 : 58) + sky * 6 - close * 5 - detail * 10;
     camera.updateProjectionMatrix();
     if (intro) {
       const offset = tall ? 0 : -1.38;
@@ -413,6 +442,16 @@ function buildMarch(
         camera.position.x -= Math.sign(bay.x) * near * blend * 3.9;
       }
       focus.set(p.x * .89 + close * .36, 2 + sky * 1.35 - close * .78, p.z - 5 + close * 2.85);
+      if (detail > 0) {
+        const { x, y, z } = art.displayPosition;
+        const stone = exhibit?.kind === 'stone';
+        // Keep the camera on the inside of the street beside parked vehicles.
+        const sweep = THREE.MathUtils.smoothstep(tossAge, 1.08, 2.9);
+        const offset = (x > 4 ? -1 : 1) * (.67 - .84 * sweep);
+        closeup.set(x + offset, y + (stone ? .93 : 1), z + (tall ? 2.65 : 1.96));
+        camera.position.lerp(closeup, detail);
+        focus.lerp(closeup.set(x, y + (stone ? .22 : .42), z), detail);
+      }
     }
     camera.position.applyMatrix4(scene.matrixWorld);
     camera.lookAt(focus.applyMatrix4(scene.matrixWorld));

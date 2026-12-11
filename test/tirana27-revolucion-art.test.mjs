@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { begin, goal, step } from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
-import { stepArt } from '../webapp/src/games/tiranastreets-november/revolucion/artActions.mjs';
+import { paintTime, sculptureScale, stepArt } from '../webapp/src/games/tiranastreets-november/revolucion/artActions.mjs';
 
 const idle = { x: 0, y: 0, action: false, sprint: false };
 const dt = 1 / 60;
-const kinds = ['egg', 'tomato', 'stone', 'flame', 'fireworks'];
+const durations = { egg: 1.95, tomato: 1.95, stone: 3.6, flame: 3.6, fireworks: 4.1 };
+const kinds = Object.keys(durations);
 
 for (const kind of kinds) {
   test(`${kind} art cues play once in sequence, even when frames skip past cue times`, () => {
     const fireworks = kind === 'fireworks';
     const times = fireworks ? [.65, 1.15, 1.65, 2.15, 2.65] : [.42, 1.06];
-    const duration = fireworks ? 4.1 : 1.95;
+    const duration = durations[kind];
     for (const frame of [dt, .11]) {
       const s = begin(0);
       s.nextEffect = 10;
@@ -40,6 +41,20 @@ for (const kind of kinds) {
     }
   });
 }
+
+test('street sculptures unfold after the print lands, hold still, then shrink away', () => {
+  for (const age of [0, paintTime / 2, paintTime, 3.6, 4]) assert.equal(sculptureScale(age), 0);
+  for (const age of [1.55, 2, 2.5, 3]) assert.equal(sculptureScale(age), 1);
+  for (const [start, end, direction] of [[paintTime, 1.55, 1], [3, 3.6, -1]]) {
+    const scale = t => sculptureScale(start + (end - start) * t);
+    for (let i = 1; i <= 20; i++) {
+      const delta = direction * (scale(i / 20) - scale((i - 1) / 20));
+      assert.ok(delta > 0 && delta < .15, `unexpected scale change at step ${i}`);
+    }
+    assert.ok(Math.abs(scale(.01) - scale(0)) < .005);
+    assert.ok(Math.abs(scale(1) - scale(.99)) < .005);
+  }
+});
 
 test('a long frame preserves the same animation and emits every crossed cue', () => {
   const cues = [];

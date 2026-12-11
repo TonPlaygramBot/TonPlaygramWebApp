@@ -5,12 +5,31 @@
 
 /** @type {readonly ArtKind[]} */
 export const artKinds = ['egg', 'tomato', 'stone', 'flame', 'fireworks'];
+export const printImage = {
+  stone: '/assets/tirana-streets/revolucion/stone-art.png',
+  flame: '/assets/tirana-streets/revolucion/glass-art.png'
+};
 export const releaseTime = .42;
 export const paintTime = 1.06;
 export const burstTimes = [.65, 1.15, 1.65, 2.15, 2.65];
+const exhibitDuration = 3.6;
+
+/** @param {ArtKind} kind */
+export function isPrint(kind) {
+  return kind === 'stone' || kind === 'flame';
+}
+
+// The sculpture stays at the print's location throughout its reveal.
+/** @param {number} age */
+export function sculptureScale(age) {
+  const t = Math.max(0, Math.min(1, (age - paintTime) / (1.55 - paintTime),
+    (exhibitDuration - age) / (exhibitDuration - 3)));
+  return t * t * (3 - 2 * t);
+}
 
 /** @param {ArtKind} kind */
 export function artDuration(kind) {
+  if (isPrint(kind)) return exhibitDuration;
   return kind === 'fireworks' ? 4.1 : 1.95;
 }
 

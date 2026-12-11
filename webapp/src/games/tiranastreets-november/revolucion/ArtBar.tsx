@@ -1,10 +1,10 @@
-import { artKinds, type ArtKind } from './artActions.mjs';
+import { artKinds, printImage, type ArtKind } from './artActions.mjs';
 
 const labels = {
   egg: 'Toss an egg',
   tomato: 'Toss a tomato',
-  stone: 'Toss a cobblestone print',
-  flame: 'Toss a Molotov flame print',
+  stone: 'Reveal a stone sculpture',
+  flame: 'Reveal a glass bottle with a flame print',
   fireworks: 'Play five rounds of fireworks'
 };
 
@@ -31,6 +31,9 @@ export function ArtBar({ current, remaining, choose }: {
     {artKinds.map((kind, i) => <button key={kind} type="button" aria-label={labels[kind]}
       title={labels[kind]} aria-keyshortcuts={String(i + 1)} disabled={!!current}
       data-active={current === kind} onClick={() => choose(kind)}>
+      {(kind === 'stone' || kind === 'flame') &&
+        <img alt="" src={printImage[kind]} draggable={false}
+          onError={event => { event.currentTarget.hidden = true; }} />}
       <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">{symbols[kind]}</svg>
       <kbd>{i + 1}</kbd>
       {kind === 'fireworks' && <span>×5</span>}
