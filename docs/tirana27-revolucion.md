@@ -1,6 +1,6 @@
 # Tirana 27 · Revolucion
 
-Open **Games → Tirana 27 → Play Revolucion**, or navigate to `/games/tiranastreets?mode=revolucion`. The five-mission campaign is local single-player and always stars Turi. It uses Tirana 27’s Turi model, selected outfit and idle, walk and run animations. The officers and patrol cars use the existing FNSH and patrol hatchback assets. The marchers, reporter, flags, street prints and sound are specific to Revolucion.
+Open **Games → Tirana 27 → Play Revolucion**, or navigate to `/games/tiranastreets?mode=revolucion`. The five-mission campaign is local single-player and always stars Turi. It uses Tirana 27’s Turi model, selected outfit and idle, walk and run animations. The officers and patrol cars use the existing FNSH and patrol hatchback assets. The marchers and reporter share a Quaternius character rig, with animated flags, placards and a press camera.
 
 The mode loads the same city renderer, landmarks, roads and world data as Street Career. Each chapter starts at a different point on that map. The playable area follows a short section of the route, with transitions between locations. The city and character rigs stay loaded when you retry or change chapters. Traffic and Career missions stay inactive.
 
@@ -19,6 +19,16 @@ Tap a street art icon or press the corresponding number. Each effect is availabl
 | 3 | A cobblestone print unfolds into blue pavement art. |
 | 4 | A Molotov print leaves a stylized orange flame emblem. |
 | 5 | Five overhead firework bursts play in sequence as Turi and the crowd cheer. |
+
+The egg and tomato use smoothed Kenney meshes, with detail from Poly Haven scans. Card prints use an ambientCG paper surface. Street sounds include recorded wet splashes and a different sample for each firework. Synthesized sounds cover missing audio. See [asset credits and licenses](../webapp/public/assets/tirana-streets/revolucion/CREDITS.md).
+
+### Rebuilding the produce models
+
+The game ships with a local `produce.glb`. To regenerate it, put [egg.glb](https://raw.githubusercontent.com/shorepine/kenney/3694c6879e487c108f55677be7dd2ca75b07cc3b/3d/food/egg.glb) and [tomato.glb](https://raw.githubusercontent.com/shorepine/kenney/3694c6879e487c108f55677be7dd2ca75b07cc3b/3d/food/tomato.glb) from Kenney’s Food Kit in a folder. With the webapp dependencies installed, run the following command from the repository root. It checks the source hashes before writing the file.
+
+```sh
+node webapp/scripts/build-revolucion-produce.mjs /path/to/food webapp/public/assets/tirana-streets/revolucion/produce.glb
+```
 
 ### Missions
 

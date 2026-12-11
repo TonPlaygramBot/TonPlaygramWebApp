@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { artDuration, paintTime, releaseTime, type ArtAction } from './artActions.mjs';
 
 type Print = 'stone' | 'flame';
@@ -7,30 +8,43 @@ const palette: Record<Prop, string> = {
   egg: '#fff6d9', tomato: '#fa342e', stone: '#63dcff', flame: '#ff772a'
 };
 
-function produce(egg: boolean) {
-  const body = new THREE.SphereGeometry(1, 20, 14);
-  const positions = body.getAttribute('position');
-  for (let i = 0; i < positions.count; ++i) {
-    const x = positions.getX(i), y = positions.getY(i), z = positions.getZ(i);
-    const r = egg ? .104 * (1 - .18 * y) : .146 * (1 + .05 * Math.cos(5 * Math.atan2(z, x)));
-    positions.setXYZ(i, x * r, egg ? .155 * y : .13 * y * (1 - .22 * y ** 4), z * r);
+const assetRoot = '/assets/tirana-streets/revolucion/';
+
+// Kenney geometry with a scanned fruit normal and roughness layer. The two
+// kinds use different scales for the pores and very different highlights.
+async function dressProps(egg: THREE.Group, tomato: THREE.Group, paper: THREE.MeshStandardMaterial[]) {
+  const loader = new THREE.TextureLoader();
+  const texture = (name: string) => loader.loadAsync(assetRoot + name).catch(() => null);
+  const [produce, normal, roughness, fibers] = await Promise.all([
+    new GLTFLoader().loadAsync(assetRoot + 'produce.glb').catch(() => null),
+    texture('fruit-normal.jpg'), texture('fruit-rough.jpg'), texture('paper-height.jpg')
+  ]);
+  const shell = new THREE.MeshStandardMaterial({ color: 0xf1d6b0, roughness: .74, normalMap: normal,
+    normalScale: new THREE.Vector2(.25, .25) });
+  const skin = new THREE.MeshStandardMaterial({ color: 0xda240c, roughness: .68, roughnessMap: roughness,
+    normalMap: normal, normalScale: new THREE.Vector2(.6, .6) });
+  const green = new THREE.MeshStandardMaterial({ color: 0x47602a, roughness: .9, side: THREE.DoubleSide });
+  if (produce) {
+    produce.scene.traverse(node => {
+      if (!(node instanceof THREE.Mesh)) return;
+      for (const mat of [node.material].flat()) mat.dispose();
+      const parent = node.name === 'Egg' ? egg : tomato;
+      const material = node.name === 'Egg' ? shell : node.name === 'Calyx' ? green : skin;
+      parent.add(new THREE.Mesh(node.geometry, material));
+    });
+  } else {
+    // Keep the rest of the city playable if a prop download fails.
+    const oval = new THREE.Mesh(new THREE.SphereGeometry(.033), shell);
+    oval.scale.y = 1.4;
+    egg.add(oval);
+    tomato.add(new THREE.Mesh(new THREE.SphereGeometry(.058), skin));
+    green.dispose();
   }
-  body.computeVertexNormals();
-  const fruit = new THREE.Mesh(body, new THREE.MeshStandardMaterial({
-    color: egg ? palette.egg : palette.tomato, roughness: egg ? .6 : .29
-  }));
-  if (!egg) {
-    const leaf = new THREE.ConeGeometry(.026, .135, 5);
-    const green = new THREE.MeshStandardMaterial({ color: 0x53ac43 });
-    for (let i = 0; i < 5; i++) {
-      const sprig = new THREE.Mesh(leaf, green);
-      sprig.rotation.set(1.8, i * Math.PI * 2 / 5, 0, 'YXZ');
-      sprig.position.y = .118;
-      sprig.translateY(.05);
-      fruit.add(sprig);
-    }
+  for (const mat of paper) {
+    mat.bumpMap = fibers;
+    mat.bumpScale = .0012;
+    mat.needsUpdate = true;
   }
-  return fruit;
 }
 
 function artwork(kind: Prop, card = false) {
@@ -67,25 +81,46 @@ function artwork(kind: Prop, card = false) {
       ? 'M46 138L139 111 208 135 171 191 90 197Z M139 111L150 55 208 135Z'
       : 'M94 170Q136 161 128 110Q188 165 130 203Q99 200 94 170Z'));
   } else {
-    c.fillStyle = color;
-    circle(128, 128, 63);
-    for (let i = 0; i < 17; ++i) {
-      const a = i * 2.4, r = 54 + i % 4 * 6;
-      circle(128 + r * Math.cos(a), 128 + r * Math.sin(a), 9 + (17 * i % 24));
-      circle(128 + 112 * Math.cos(a), 128 + 112 * Math.sin(a), 2 + i % 6);
+    // A thin translucent edge lets the underlying paving show through.
+    const egg = kind === 'egg';
+    const pool = c.createRadialGradient(118, 113, 15, 128, 128, 97);
+    pool.addColorStop(0, egg ? '#ffe5b7db' : '#b7210efe');
+    pool.addColorStop(.7, egg ? '#fff9deac' : '#dc3317e7');
+    pool.addColorStop(1, egg ? '#ddd1ae4a' : '#fa5a2878');
+    c.fillStyle = pool;
+    c.beginPath();
+    for (let i = 0; i < 128; ++i) {
+      const a = Math.PI * i / 64;
+      const r = 62 + 8 * Math.sin(5*a) + 6 * Math.cos(11*a) + 31 * Math.pow(Math.sin(9*a+.5), 16);
+      c.lineTo(128 + r*Math.cos(a), 128 + r*Math.sin(a));
     }
-    if (kind === 'egg') {
-      c.fillStyle = '#f69b09';
-      circle(120, 130, 37);
-      c.fillStyle = '#ffcb29';
-      circle(117, 124, 32);
-      c.fillStyle = '#fffad8';
-      circle(103, 112, 8);
+    c.closePath();
+    c.fill();
+    c.strokeStyle = egg ? '#ffffffaa' : '#fe80569c';
+    c.lineWidth = 1.5;
+    c.stroke();
+    for (let i = 0; i < 41; ++i) {
+      const a = i * 2.4, r = 72 + (i * 17) % 47;
+      c.fillStyle = egg ? '#fff9db94' : '#db240cca';
+      circle(128 + r * Math.cos(a), 128 + r * Math.sin(a), 1.2 + i % 5);
+    }
+    if (egg) {
+      const yolk = c.createRadialGradient(109, 115, 2, 119, 128, 36);
+      yolk.addColorStop(0, '#fff5aa');
+      yolk.addColorStop(.27, '#ffcc2a');
+      yolk.addColorStop(1, '#db6904');
+      c.fillStyle = yolk;
+      circle(119, 128, 36);
+      c.fillStyle = '#ffffffdb';
+      circle(107, 113, 4);
     } else {
-      c.fillStyle = '#92132b';
-      circle(137, 136, 38);
-      c.fillStyle = '#ffcc7f';
-      for (let i = 0; i < 10; i++) circle(128 + Math.cos(i * 2.4) * 53, 128 + Math.sin(i * 2.4) * 37, 4);
+      for (let i = 0; i < 38; i++) {
+        const a = i * 2.4, r = 10 + i * 1.28;
+        c.fillStyle = i % 3 === 0 ? '#efb052' : '#f34e238c';
+        c.beginPath();
+        c.ellipse(128 + Math.cos(a)*r, 128 + Math.sin(a)*r, 4, 2, a, 0, Math.PI * 2);
+        c.fill();
+      }
     }
   }
   const map = new THREE.CanvasTexture(canvas);
@@ -94,8 +129,15 @@ function artwork(kind: Prop, card = false) {
 }
 
 function print(kind: Print) {
-  return new THREE.Mesh(new THREE.PlaneGeometry(.35, .43), new THREE.MeshBasicMaterial({
-    map: artwork(kind, true), side: THREE.DoubleSide, alphaTest: .4, toneMapped: false
+  const shape = new THREE.PlaneGeometry(.24, .29, 10, 6);
+  const pos = shape.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i);
+    pos.setZ(i, 1.2*x*x + .45*x*y + .0015*Math.sin(50*y));
+  }
+  shape.computeVertexNormals();
+  return new THREE.Mesh(shape, new THREE.MeshStandardMaterial({
+    map: artwork(kind, true), side: THREE.DoubleSide, alphaTest: .4, roughness: .91
   }));
 }
 
@@ -103,7 +145,8 @@ function print(kind: Print) {
 // All positions below are relative to the campaign, including the sampled palm.
 export function createStreetArt() {
   const group = new THREE.Group();
-  const props = { egg: produce(true), tomato: produce(false), stone: print('stone'), flame: print('flame') };
+  const props = { egg: new THREE.Group(), tomato: new THREE.Group(), stone: print('stone'), flame: print('flame') };
+  const ready = dressProps(props.egg, props.tomato, [props.stone.material, props.flame.material]);
   const stamps = new Map<Prop, THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>>();
   const pavement = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   for (const kind of Object.keys(props) as Prop[]) {
@@ -114,13 +157,13 @@ export function createStreetArt() {
     stamps.set(kind, stamp);
     group.add(props[kind], stamp);
   }
-  const flecks = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0),
-    new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false }), 28);
+  const flecks = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1),
+    new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, roughness: .23 }), 42);
   flecks.frustumCulled = false;
-  const streak = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6),
-    new THREE.MeshBasicMaterial({ transparent: true, opacity: .68, depthWrite: false, toneMapped: false }), 9);
-  streak.frustumCulled = false;
-  group.add(flecks, streak);
+  const shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 20).rotateX(-Math.PI/2),
+    new THREE.MeshBasicMaterial({ color: 0x160f0a, transparent: true, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -3 }));
+  group.add(flecks, shadow);
   const dot = new THREE.Object3D();
   const from = new THREE.Vector3(), end = new THREE.Vector3();
   let previous: ArtAction | null = null;
@@ -128,7 +171,7 @@ export function createStreetArt() {
 
   function arc(out: THREE.Vector3, t: number) {
     out.lerpVectors(from, end, t);
-    out.y += 5.8 * t * (1 - t);
+    out.y += 4.9 * t * (1 - t);
   }
 
   function update(action: ArtAction | null, palm: THREE.Vector3) {
@@ -144,7 +187,13 @@ export function createStreetArt() {
       released = false;
       for (const child of group.children) child.visible = false;
       flecks.material.color.set(palette[kind]);
-      streak.material.color.set(palette[kind]);
+      const shade = new THREE.Color();
+      for (let i = 0; i < flecks.count; i++) {
+        const tint = kind === 'egg' ? (i % 3 ? 0xfff8ec : 0xffb620) : kind === 'tomato'
+          ? (i % 4 ? 0xcc2b10 : 0xff9c49) : (i % 3 ? 0xffffff : 0xffd089);
+        flecks.setColorAt(i, shade.setHex(tint));
+      }
+      flecks.instanceColor!.needsUpdate = true;
     }
     if (!released) {
       from.copy(palm);
@@ -153,33 +202,32 @@ export function createStreetArt() {
     }
     const t = THREE.MathUtils.clamp((age - releaseTime) / (paintTime - releaseTime), 0, 1);
     prop.visible = t < 1;
-    prop.scale.setScalar(THREE.MathUtils.smoothstep(age, 0, .12) * (1 + .5 * Math.sin(Math.PI * t)));
+    prop.scale.setScalar(THREE.MathUtils.smoothstep(age, 0, .1));
     prop.rotation.set(.19 + t * 5, -.3 + t * 4, -.23 + t * 3);
     arc(prop.position, t);
-    streak.visible = t > 0 && t < 1;
-    if (streak.visible) {
-      for (let i = 0; i < streak.count; i++) {
-        const delay = (i + 1) * .021;
-        arc(dot.position, Math.max(0, t - delay));
-        dot.scale.setScalar(t < delay ? 0 : .065 * (1 - i / streak.count));
-        dot.updateMatrix();
-        streak.setMatrixAt(i, dot.matrix);
-      }
-      streak.instanceMatrix.needsUpdate = true;
+    shadow.visible = prop.visible && t > 0;
+    shadow.position.set(prop.position.x, end.y - .01, prop.position.z);
+    shadow.material.opacity = .34 / (1 + prop.position.y * 2);
+    const paper = kind === 'stone' || kind === 'flame';
+    shadow.scale.setScalar((paper ? .13 : .057) + prop.position.y * .049);
+    if (paper) {
+      prop.position.x += .24 * Math.sin(2 * Math.PI * t) * Math.sin(Math.PI * t);
+      prop.rotation.set(-1.57 * t, .43 * Math.sin(Math.PI * 3 * t), .62 * Math.sin(t * 8));
     }
     stamp.visible = flecks.visible = t === 1;
     if (!stamp.visible) return;
     const life = (age - paintTime) / (artDuration(kind) - paintTime);
     stamp.position.copy(end);
-    stamp.scale.setScalar(2.1 * (1 - (1 - Math.min(1, life * 4)) ** 3) + .19 * Math.sin(Math.PI * life));
+    stamp.scale.setScalar((paper ? 1.57 : .91) * (1 - (1 - Math.min(1, life * 7)) ** 3));
     stamp.material.opacity = 1 - THREE.MathUtils.smoothstep(life, .6, 1);
     flecks.material.opacity = 1 - THREE.MathUtils.smoothstep(life, .24, .78);
     for (let i = 0; i < flecks.count; i++) {
       const u = Math.min(1, life * (1.25 + (i % 7) * .14));
-      const a = i * 2.4, r = (1 - (1 - u) ** 2) * (.72 + i % 5 * .19);
-      dot.position.set(end.x + r * Math.cos(a), end.y + u * (1 - u) * (1.3 + i % 4), end.z + r * Math.sin(a));
-      dot.scale.setScalar(.07 * (1 - u));
-      dot.scale.y *= 1.6;
+      const a = i * 2.4, r = (1 - (1 - u) ** 2) * (.14 + i % 8 * .062);
+      dot.position.set(end.x + r * Math.cos(a), end.y + u * (1 - u) * (.34 + (i % 6) * .24), end.z + r * Math.sin(a));
+      dot.scale.setScalar((.009 + .004 * (i % 5)) * (1 - .55 * u));
+      dot.scale.y *= paper ? .14 : 1.7 - u;
+      if (kind === 'egg' && i % 3) dot.scale.x *= .23;
       dot.rotation.set(a, 6 * u, 4 * u);
       dot.updateMatrix();
       flecks.setMatrixAt(i, dot.matrix);
@@ -187,5 +235,5 @@ export function createStreetArt() {
     flecks.instanceMatrix.needsUpdate = true;
   }
   group.visible = false;
-  return { group, update };
+  return { group, update, ready };
 }

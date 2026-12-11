@@ -15,6 +15,9 @@ export class MarchAudio {
   private master?: GainNode;
   private crowd?: GainNode;
   private noise?: AudioBuffer;
+  private art?: AudioBuffer;
+  private artRequest?: AbortController;
+  private burst = 0;
   private enabled = false;
   private nextBeat = 0;
   private beat = 0;
@@ -47,12 +50,27 @@ export class MarchAudio {
         this.crowd.gain.value = 0;
         bed.connect(band).connect(this.crowd).connect(this.master);
         bed.start();
+        void this.loadArt(ctx);
       }
       this.master!.gain.value = 0.55;
       this.enabled = true;
       void this.ctx.resume().catch(() => {});
     } catch {
       this.dispose();
+    }
+  }
+
+  private async loadArt(ctx: AudioContext) {
+    try {
+      const request = this.artRequest = new AbortController();
+      const response = await fetch('/assets/tirana-streets/revolucion/audio/street-art.mp3', {
+        signal: request.signal
+      });
+      if (!response.ok) return;
+      const bank = await ctx.decodeAudioData(await response.arrayBuffer());
+      if (!request.signal.aborted && bank.duration >= 6.9) this.art = bank;
+    } catch {
+      // The synthesized cues below also work offline and during the download.
     }
   }
 
@@ -95,6 +113,15 @@ export class MarchAudio {
   cue(name: Cue) {
     if (!this.enabled || !this.ctx) return;
     const now = this.ctx.currentTime;
+    // One-second slots for two wet splashes followed by five display bursts.
+    if (this.art && (name === 'egg' || name === 'tomato' || name === 'firework')) {
+      const slot = name === 'egg' ? 0 : name === 'tomato' ? 1 : 2 + this.burst++ % 5;
+      const source = this.ctx.createBufferSource();
+      source.buffer = this.art;
+      source.connect(this.master!);
+      source.start(now, slot, 1);
+      return;
+    }
     // Tiny pitch slides and short slices of the drum noise for street art.
     switch (name) {
       case 'toss':
@@ -138,6 +165,9 @@ export class MarchAudio {
 
   dispose() {
     this.enabled = false;
+    this.artRequest?.abort();
+    this.artRequest = this.art = undefined;
+    this.burst = 0;
     void this.ctx?.close().catch(() => {});
     this.ctx = this.master = this.noise = this.crowd = undefined;
     this.nextBeat = this.beat = 0;
