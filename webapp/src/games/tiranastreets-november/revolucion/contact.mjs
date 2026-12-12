@@ -2,6 +2,7 @@ import { assemblyZ, chapterRows, startFormation, stepFormation, supportSlots, un
 import { checkpointPush } from './clash.mjs';
 import { blurFactor, hasBonus } from './gear.mjs';
 import { keepInLane } from './streetLayout.mjs';
+import { waterContact } from './waterCycle.mjs';
 
 export const crowdSize = 16;
 export const warningTime = .84;
@@ -11,19 +12,41 @@ const idleGap = 6.4;
 const retreat = 2.35;
 const clamp01 = value => Math.min(1, Math.max(0, value));
 const wave = timer => Math.sin(Math.PI * timer / .58);
+const ease = (from, to, rate, dt) => to + (from - to) * Math.exp(-rate * dt);
+
+// All motion, including contact reactions, belongs to the attempt so a
+// cloned or paused march can continue without a clock or a random source.
+function actor(id, faction) {
+  return {
+    id, faction, x: 0, z: 0, vx: 0, vz: 0, yaw: faction === 'police' ? Math.PI : 0,
+    stride: 0, lean: 0, tilt: 0, tension: 0, stamina: 1, morale: .8, resolve: 1,
+    state: 'idle', stateTime: 0, recoil: 0, recovery: 0
+  };
+}
+
+function transition(person, state, dt) {
+  person.stateTime = person.state === state ? person.stateTime + dt : 0;
+  person.state = state;
+}
 
 export function startContact(stage, firstStop) {
   const formation = startFormation(unitSizes[stage]);
   const state = {
     formation, line: firstStop.z - idleGap, pace: 0,
-    officers: formation.members.map(() => ({ x: 0, z: 0, advance: 0, stride: 0 })),
-    support: supportSlots.map(({ unit }) => ({ unit, x: 0, z: 0, visible: false, stride: 0, advance: 0 })),
+    officers: formation.members.map((_, i) => ({ ...actor(i, 'police'), advance: 0 })),
+    support: supportSlots.map(({ unit }, i) => ({
+      ...actor(formation.members.length + i, 'police'), unit, visible: false, advance: 0
+    })),
     surrenderTime: 0, surrender: 0,
     risk: 0, distress: 0, officer: -1, warned: false, stung: false, nextWarning: 0,
     marcherIndex: -1, marcherRisk: 0, attending: -1, detained: 0, recovery: 0,
+    cohesion: 0, tension: 0,
     followers: Array.from({ length: crowdSize }, (_, i) => ({
+      ...actor(i + formation.members.length + supportSlots.length, 'marcher'),
       x: (i % 2 ? 1 : -1) * (2.25 + Math.floor(i / 2) % 3 * 1.6),
-      z: 1.5 + Math.floor(i / 2) * .87, visible: i < 10 + stage, held: false, exit: 0
+      z: 1.5 + Math.floor(i / 2) * .87, visible: i < 10 + stage, held: false, exit: 0,
+      goalX: 0, goalZ: 0, previousX: 0, previousZ: 0, rally: .16,
+      phase: (i * 2.4 + stage) % (Math.PI * 2), disperse: 0, startled: 0, slipping: false
     }))
   };
   positionOfficers(state);
@@ -53,12 +76,33 @@ function advanceOfficer(state, officer, index, dt) {
   return change;
 }
 
+function officerStep(state, person, x, z, dt) {
+  const attending = person.id === state.officer || person.id === state.attending;
+  const contact = attending && !state.surrenderTime;
+  person.recovery = Math.max(0, person.recovery - dt);
+  const brace = person.recovery > .3 ? Math.sin(Math.PI * (.86 - person.recovery) / .56) : 0;
+  person.recoil = .18 * brace;
+  person.z -= person.recoil;
+  person.vx = (person.x - x) / dt;
+  person.vz = (person.z - z) / dt;
+  person.lean = brace * .17;
+  person.tilt = (person.id % 2 ? 1 : -1) * brace * .066;
+  person.tension = ease(person.tension, contact ? 1 : state.tension * .52, 3, dt);
+  person.stamina = clamp01(person.stamina + dt * (contact ? -.14 : .12));
+  person.morale = ease(person.morale, (1 - state.surrender) * (1 - person.tension * .28), 2, dt);
+  person.resolve = person.morale * (.68 + .32 * person.stamina);
+  transition(person, state.surrenderTime ? 'surrender' : person.recovery > .54 ? 'react' :
+    person.recovery > 0 ? 'recover' : contact ? 'contact' :
+    Math.hypot(person.vx, person.vz) > .12 ? 'walk' : 'idle', dt);
+}
+
 function positionOfficers(state, dt = 0) {
   // Bend the ends of the row to keep the group inside the march lane.
   for (let i = 0; i < state.officers.length; i++) {
     const member = state.formation.members[i];
     const flank = Math.max(0, Math.abs(member.x) - 5.35);
     const officer = state.officers[i];
+    const x = officer.x, z = officer.z;
     if (dt > 0) {
       // The officer involved in the encounter takes a step out of the row,
       // then returns to the same spot when the warning clears.
@@ -67,10 +111,13 @@ function positionOfficers(state, dt = 0) {
     }
     officer.x = member.x - Math.sign(member.x) * flank * .73;
     officer.z = state.line + member.z - flank + officer.advance;
+    officer.yaw = member.yaw;
+    if (dt > 0) officerStep(state, officer, x, z, dt);
   }
   if (dt <= 0) return;
   for (const [i, officer] of state.support.entries()) {
     if (!officer.visible) continue;
+    const x = officer.x, z = officer.z;
     const side = i % 2 ? 1 : -1;
     const outside = officer.unit === 'shqiponjat';
     const goal = side * supportSlots[i].offset;
@@ -83,6 +130,7 @@ function positionOfficers(state, dt = 0) {
     officer.z = state.line + 1.1 + officer.advance + clearance + (outside ? 0 : 1.06 * clamp01(Math.abs(officer.x) - 2.3));
     const stride = clearance > 0 && clearance < 1 ? .6 : Math.min(1, Math.hypot(dx * .5, change) / dt);
     officer.stride += (stride - officer.stride) * (1 - Math.exp(-12 * dt));
+    officerStep(state, officer, x, z, dt);
   }
 }
 
@@ -109,6 +157,9 @@ export function stepSurrender(s, dt) {
   c.surrender = t * t * (3 - 2 * t);
   for (const person of c.followers) {
     if (person.held) person.visible = false;
+    person.stride = person.lean = person.tilt = person.vx = person.vz = 0;
+    person.yaw = ease(Math.atan2(Math.sin(person.yaw), Math.cos(person.yaw)), 0, 6, dt);
+    if (person.visible) transition(person, 'chant', dt);
   }
   if (c.surrenderTime >= 3 - 1e-9) {
     c.surrenderTime = 3;
@@ -125,7 +176,16 @@ function nearby(person, { officers, support }) {
     const officer = i < officers.length ? officers[i] : support[i - officers.length];
     if (officer.visible === false) continue;
     const dx = person.x - officer.x, dz = person.z - officer.z;
-    if (Math.abs(dx) < .73 && dz > -.4 && dz < 1.08) person.z = officer.z + 1.08;
+    if (Math.abs(dx) < .73 && dz > -.4 && dz < 1.08) {
+      // A moving support actor can enter a marcher's space from the side.
+      // Resolve along the shallower axis instead of snapping them forward.
+      if (person.faction === 'marcher' && .73 - Math.abs(dx) < 1.08 - dz) {
+        person.x = officer.x + (dx < 0 ? -.73 : .73);
+      } else {
+        person.z = officer.z + 1.08;
+      }
+      if (officer.recovery <= 0 && person.vz < -.21) officer.recovery = .86;
+    }
     const d = dx * dx + dz * dz;
     if (d < best) {
       index = i;
@@ -170,14 +230,57 @@ function playerContact(s, dt) {
   }
 }
 
-function crowdContact(s, dt) {
+// Separate feet before measuring contact or risk. Even in the last chapter
+// the fixed cast has at most 120 pairs, so no auxiliary grid is needed.
+function separate(a, b, share) {
+  const dx = a.x - b.x, dz = a.z - b.z;
+  const square = dx * dx + dz * dz;
+  if (share < 1 && square < 2.1 ** 2) {
+    if (a.recovery > 1) b.startled = .42;
+    if (b.recovery > 1) a.startled = .42;
+  }
+  if (square >= .82 ** 2) return;
+  const gap = Math.sqrt(square);
+  const x = gap > 0 ? dx / gap : 1;
+  const z = gap > 0 ? dz / gap : 0;
+  const overlap = .82 - gap;
+  a.x += x * overlap * share;
+  a.z += z * overlap * share;
+  if (share === 1) return;
+  b.x -= x * overlap * (1 - share);
+  b.z -= z * overlap * (1 - share);
+}
+
+function stumble(person) {
+  if (person.recovery > 0) return;
+  person.recovery = 1.26;
+  person.recoil = 3.2;
+  person.tension = 1;
+  person.stamina *= .79;
+}
+
+function senseHazards(person, hazards, effects) {
+  let slip = false;
+  for (const h of hazards) {
+    if (h.age < 0) continue;
+    const size = effects?.[h.type];
+    if (!size) continue;
+    if (h.type === 'water') {
+      if (waterContact(person, h, size) === 'slip') slip = true;
+    } else if (((person.x - h.x) / size.width) ** 2 + ((person.z - h.z) / size.depth) ** 2 <= 1) {
+      person.disperse = .85;
+    }
+  }
+  if (slip && !person.slipping) stumble(person);
+  person.slipping = slip;
+}
+
+function moveMarchers(s, dt, effects) {
   const c = s.contact, p = s.player, clash = s.clash;
-  const blend = 1 - Math.exp(-4 * dt);
+  const stop = s.chapter.stops[s.index];
   const surge = clash.active ? 1.35 + clash.ground * 1.7 + wave(clash.call) - wave(clash.counter) -
     (clash.broken ? 1.8 : 0) : 0;
   const leading = clamp01((5.4 - (p.z - c.line)) / 1.6);
-  c.recovery = Math.max(0, c.recovery - dt);
-  let candidate = -1, attending = -1;
   for (let i = 0; i < c.followers.length; i++) {
     const person = c.followers[i];
     if (person.held) {
@@ -185,24 +288,115 @@ function crowdContact(s, dt) {
       person.visible = person.exit > 0;
       continue;
     }
-    const row = Math.floor(i / 2);
-    const lane = p.x + (i % 2 ? 1 : -1) *
-      ((clash.active ? 1.25 : 2.25) + row % 3 * 1.6 + .22 * Math.sin(s.elapsed + i));
-    person.visible = i < 10 + s.joined + s.stage && Math.abs(lane) < 9.6;
-    // Front marchers can enter the warning area before Turi. Keeping
-    // their positions in the simulation makes outcomes independent of FPS.
-    const forward = row === 0 ? Math.max(surge, 2.92 * leading) : surge;
-    person.x += (lane - person.x) * blend;
-    person.z += (p.z + 1.5 + row * .87 - forward - person.z) * blend;
+    const row = Math.floor(i / 2), side = i % 2 ? 1 : -1;
+    person.previousX = person.x;
+    person.previousZ = person.z;
+    person.visible = i < 10 + s.joined + s.stage;
+    person.recovery = Math.max(0, person.recovery - dt);
+    person.disperse = Math.max(0, person.disperse - dt);
+    person.startled = Math.max(0, person.startled - dt);
+    if (person.visible) senseHazards(person, s.hazards, effects);
+    // The leading pair accompanies Turi. Others have destinations on the
+    // route itself. Their preferred side, pace and idle rhythm are stable.
+    const wander = Math.sin(s.elapsed * (.57 + .08 * row) + person.phase);
+    if (row === 0) {
+      person.goalX = p.x + side * ((clash.active ? 1.25 : 2.25) + .18 * wander);
+      person.goalZ = p.z + 1.5 - Math.max(surge, 2.92 * leading);
+    } else {
+      const restless = person.disperse > 0 || clash.broken > 0;
+      // Wait for space as the old checkpoint clears. This keeps early
+      // arrivals from being swept into the departing group during a win.
+      const gathering = row === 1 ? Math.max(stop.z, c.line + 4) : Math.max(stop.z, p.z - 4.2);
+      person.goalX = stop.x * .26 + side * (1.36 + row % 3 * 1.78 + wander * .74);
+      person.goalZ = gathering + row * 1.53 + Math.cos(s.elapsed * .75 + person.phase) - surge;
+      if (restless) {
+        person.goalX += side * 2.15;
+        person.goalZ += 2.8;
+      } else if (row === 1 && clash.active && (s.chanting || clash.call) && !person.recovery) {
+        // The first volunteers surge, touch the row and fall back on
+        // contact. Their return trip leaves a gap for others to fill.
+        person.goalZ = c.line + .93;
+      }
+    }
+    const dx = person.goalX - person.x, dz = person.goalZ - person.z;
+    const gap = Math.max(.01, Math.hypot(dx, dz));
+    // Keep the two escorts in view when the chapter starts far from them.
+    const speed = row ? 4.5 + .15 * (i % 4) + person.stamina * 1.7 : Math.max(8, gap * 4 - 20);
+    const blend = 1 - Math.exp(-(row ? 2.7 : 4.5) * dt);
+    const balance = 1 - .82 * clamp01((person.recovery - .48) / .5);
+    const amount = Math.min(blend, speed * dt / gap) * balance;
+    person.x += dx * amount;
+    person.z += dz * amount + person.recoil * dt;
+    person.recoil *= Math.exp(-6 * dt);
     keepInLane(person, s.stage, s.trucks);
-    if (!person.visible) continue;
+  }
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < c.followers.length; i++) {
+      const a = c.followers[i];
+      if (!a.visible || a.held) continue;
+      for (let j = i + 1; j < c.followers.length; j++) {
+        const b = c.followers[j];
+        if (b.visible && !b.held) separate(a, b, .5);
+      }
+      separate(a, p, 1);
+      if (s.companion) separate(a, s.companion, 1);
+      keepInLane(a, s.stage, s.trucks);
+    }
+  }
+}
+
+function reactMarcher(person, s, contact, dt) {
+  const { clash } = s;
+  person.vx = (person.x - person.previousX) / dt;
+  person.vz = (person.z - person.previousZ) / dt;
+  const speed = Math.hypot(person.vx, person.vz);
+  const heading = person.recovery ? person.yaw : speed > .85 ? Math.atan2(-person.vx, -person.vz) : 0;
+  const turn = heading - person.yaw;
+  person.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-7 * dt));
+  person.stride = ease(person.stride, clamp01(speed / 4.2), 9, dt);
+  const retreating = clash.broken || person.disperse;
+  const chanting = s.chanting || clash.call || s.cheer.age >= 0;
+  person.tension = ease(person.tension, contact ? 1 : retreating ? .85 :
+    person.startled ? .71 : clash.active ? .47 : .08, 2, dt);
+  person.stamina = clamp01(person.stamina + dt * (contact ? -.14 : speed > 4.4 ? -.048 : .15));
+  person.morale = ease(person.morale, chanting ? 1 : .8 - .49 * person.tension, 1.6, dt);
+  person.resolve = person.morale * (.65 + .35 * person.stamina);
+  const pose = Math.sin(Math.PI * person.recovery / 1.26);
+  person.lean = pose * .36 + person.startled * .24;
+  person.tilt = Math.sin(person.phase) * pose * .2;
+  person.rally = ease(person.rally, person.recovery ? 0 : chanting ? 1 : contact ? .72 : .11, 6, dt);
+  transition(person, person.recovery > .7 ? 'stumble' : person.recovery > 0 ? 'recover' :
+    contact ? 'contact' : retreating ? 'disperse' : person.startled ? 'react' : chanting ? 'chant' :
+    speed > 1 ? 'walk' : speed > .27 ? 'gather' : 'idle', dt);
+}
+
+function crowdContact(s, dt, effects) {
+  const c = s.contact;
+  c.recovery = Math.max(0, c.recovery - dt);
+  moveMarchers(s, dt, effects);
+  let candidate = -1, attending = -1, voices = 0, tension = 0, active = 0;
+  for (let i = 0; i < c.followers.length; i++) {
+    const person = c.followers[i];
+    if (!person.visible || person.held) continue;
+    const before = person.z, lateral = person.x;
     const officer = nearby(person, c);
+    if ((person.z > before || person.x !== lateral) && person.vz < -.21) stumble(person);
+    keepInLane(person, s.stage, s.trucks);
+    reactMarcher(person, s, officer >= 0, dt);
+    active++;
+    tension += person.tension;
+    if (!person.recovery && !person.disperse && !person.startled) {
+      const dx = s.player.x - person.x, dz = s.player.z - person.z;
+      voices += person.resolve * clamp01(1 - (dx * dx + dz * dz) / 100);
+    }
     if (officer < 0 || c.recovery || officer === c.officer) continue;
     if (candidate === -1 || i === c.marcherIndex) {
       candidate = i;
       attending = officer;
     }
   }
+  c.cohesion = voices / Math.max(10 + s.stage, active);
+  c.tension = tension / Math.max(1, active);
   c.attending = attending;
   if (candidate !== c.marcherIndex) {
     c.marcherIndex = candidate;
@@ -215,6 +409,8 @@ function crowdContact(s, dt) {
   if (c.marcherRisk < 1 - 1e-9) return;
   const person = c.followers[candidate];
   person.held = true;
+  person.vx = person.vz = person.stride = 0;
+  transition(person, 'detained', dt);
   person.exit = 1.15;
   c.detained++;
   c.marcherIndex = c.attending = -1;
@@ -227,9 +423,9 @@ function crowdContact(s, dt) {
   s.events.push('marcherHeld');
 }
 
-export function stepContact(s, dt) {
-  if (s.civic || s.outcome || s.contact.surrenderTime || dt <= 0) return;
+export function stepContact(s, dt, effects) {
+  if (s.civic || s.session || s.outcome || s.contact.surrenderTime || dt <= 0) return;
   moveLine(s, dt);
   playerContact(s, dt);
-  if (!s.outcome) crowdContact(s, dt);
+  if (!s.outcome) crowdContact(s, dt, effects);
 }

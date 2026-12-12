@@ -1,3 +1,4 @@
+import { startSession, sessionMove, stepSession } from './session.mjs';
 import { stepArt } from './artActions.mjs';
 import { checkpointPush, startClash, stepClash } from './clash.mjs';
 import { callSupport, startContact, stepContact, stepSurrender } from './contact.mjs';
@@ -119,7 +120,10 @@ export const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const radius = 3.1;
 export const slipDuration = 1.65;
 export const patrolDelay = 1.25;
-export function begin(stage, bonus = false) {
+/** @param {number} stage @param {boolean} [bonus] @param {import('./session.mjs').SessionConfig | null} [config] */
+export function begin(stage, bonus = false, config = null) {
+  const session = !bonus && config ? startSession(config) : null;
+  if (session) stage = 0;
   if (bonus) stage = civicRoute;
   const chapter = bonus ? civicChapter : chapters[stage];
   /** @type {Array<{type: keyof typeof effects, x: number, z: number, age: number, hit: boolean, source?: 'white'|'black'}>} */
@@ -127,20 +131,20 @@ export function begin(stage, bonus = false) {
   /** @type {Array<'objective' | 'rally' | 'pickup' | 'warning' | 'hit' | 'splash' | 'surrender' | 'win' | 'lose' | 'cheer' | 'encore' | 'clashBeat' | 'clashCall' | 'clashCounter' | 'clashBreak' | 'lineWarning' | 'disoriented' | 'marcherHeld' | 'drain' | 'crackle' | import('./artActions.mjs').ArtCue | import('./neon.mjs').NeonCue>} */
   const events = [];
   return {
-    stage, chapter, index: 0, outcome: '', elapsed: 0, seconds: chapter.seconds,
+    session, stage, chapter, index: 0, outcome: '', elapsed: 0, seconds: session ? 120 : chapter.seconds,
     civic: bonus ? startCivic() : null,
-    player: { x: 0, z: 0, vx: 0, vz: 0 }, companion: !bonus && stage === 1 ? { x: 1.5, z: 1, lost: false, moving: false } : null,
+    player: { x: 0, z: session?.police ? -14 : 0, vx: 0, vz: 0 }, companion: !bonus && stage === 1 ? { x: 1.5, z: 1, lost: false, moving: false } : null,
     resolve: 100, stamina: 100, boost: 0, stagger: 0, blur: 0, sprinting: false,
     trucks: bonus ? [] : createTrucks(stage), previousTruck: '', wet: 0, patrolAge: -1,
     clash: startClash(), view: startView(), contact: startContact(stage, chapter.stops[0]),
     slip: { age: -1, x: 0, z: 0 },
-    gearPickups: bonus ? [] : gearFor(stage), equipped: { mask: false, goggles: false, helmet: false, vest: false, motorbike: false },
+    gearPickups: bonus || session ? [] : gearFor(stage), equipped: { mask: false, goggles: false, helmet: false, vest: false, motorbike: false },
     armor: 0, gearNotice: '', gearNoticeTime: 0,
     cheer: startCheerPickup(stage), neon: startNeon(),
     progress: 0, response: false, chanting: false, joined: 0, pulse: 0, prints: 0,
     nextEffect: 4, sequence: 0, hazards, events, notice: '', noticeTime: 0,
     art: /** @type {import('./artActions.mjs').ArtAction | null} */ (null),
-    pickups: (bonus ? [] : [1, -6, 2, -2, 6, -2]).map((x, i) => ({
+    pickups: (bonus || session ? [] : [1, -6, 2, -2, 6, -2]).map((x, i) => ({
       x: stage % 2 ? -x : x, z: -6 - 10 * i, type: (i + stage) % prints.length, taken: false
     }))
   };
@@ -154,6 +158,8 @@ export function pushProgress(s) {
 
 export function goal(state) {
   const stop = state.chapter.stops[state.index];
+  const u = state.session;
+  if (u) return { target: u.target, stop, near: u.near, waiting: false, label: u.police ? 'Guide the crowd' : 'Gather voices' };
   const friend = state.companion;
   const waiting = friend && (friend.lost || (distance(state.player, stop) <= radius && distance(friend, stop) > 5));
   const target = waiting ? friend : stop;
@@ -169,9 +175,9 @@ function notify(s, event, text = '') {
 function pressure(s, dt) {
   if (s.elapsed >= s.nextEffect) {
     const list = s.chapter.pressure;
-    const type = list[s.sequence++ % list.length];
+    const type = s.session ? 'water' : list[s.sequence++ % list.length];
     const p = s.player;
-    s.nextEffect = s.elapsed + 6.2 - s.stage * .65 - s.index * .25;
+    s.nextEffect = s.elapsed + (s.session ? 21 : 6.2 - s.stage * .65 - s.index * .25);
     if (type === 'water') {
       const truck = nextTruck(s.trucks, s.previousTruck);
       if (truck) {
@@ -236,7 +242,7 @@ function walk(s, input, dt) {
   const magnitude = Math.hypot(input.x, input.y);
   s.sprinting = input.sprint && magnitude > .1 && (s.boost > 0 || s.stamina > (s.sprinting ? 0 : 18));
   s.stamina = clamp(s.stamina + (s.sprinting && !s.boost ? -27 : 14) * dt, 0, 100);
-  const speed = (s.stagger ? 1.2 : s.sprinting ? 7.6 : 4.2) / Math.max(1, magnitude);
+  const speed = (s.stagger ? 1.2 : s.session?.dash ? 10 : s.sprinting ? 7.6 : 4.2) / Math.max(1, magnitude);
   const ease = 1 - Math.exp(-dt * (s.stagger ? 4 : 12));
   p.vx += (input.x * speed - p.vx) * ease;
   p.vz += (-input.y * speed - p.vz) * ease;
@@ -257,6 +263,7 @@ function walk(s, input, dt) {
     keepInLane(friend, s.stage, s.trucks);
     friend.moving = amount > 0;
   }
+  if (s.session) return;
   for (const item of s.pickups) {
     if (item.taken || distance(p, item) > 1.65) continue;
     const print = prints[item.type];
@@ -371,8 +378,14 @@ export function step(s, input, dt) {
   for (const field of ['stagger', 'boost', 'blur', 'noticeTime', 'gearNoticeTime', 'pulse', 'wet']) s[field] = Math.max(0, s[field] - dt);
   if (!s.gearNoticeTime) s.gearNotice = '';
   s.elapsed += dt;
-  if (!s.civic?.elapsedAtFinish) s.seconds = Math.max(0, s.seconds - dt);
+  if ((!s.session || s.session.mode === 'police') && !s.civic?.elapsedAtFinish) s.seconds = Math.max(0, s.seconds - dt);
   moveTrucks(s.trucks, dt);
+  if (s.session) {
+    walk(s, sessionMove(s, input, dt), dt);
+    pressure(s, dt);
+    stepSession(s, input, dt, effects);
+    return;
+  }
   walk(s, input, dt);
   const previousAge = s.art?.age ?? -1;
   if (s.civic) {
@@ -388,7 +401,7 @@ export function step(s, input, dt) {
   stepNeon(s, input.neon, dt);
   updateView(s, previousAge);
   pressure(s, dt);
-  if (s.seconds > 0 && s.resolve > 0) stepContact(s, dt);
+  if (s.seconds > 0 && s.resolve > 0) stepContact(s, dt, effects);
   if (s.outcome) return;
   if (s.seconds <= 0 || s.resolve <= 0) {
     s.outcome = s.resolve <= 0 ? 'dispersed' : 'timeout';

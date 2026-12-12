@@ -13,13 +13,14 @@ export function createCrowdWater() {
   const wet: THREE.Group[] = [];
   const reactions = new Map<THREE.Group, Reaction>();
   let run: March;
-  function beginFrame(march: March, player: THREE.Group) {
+  function beginFrame(march: March, player?: THREE.Group) {
     if (march !== run) {
       reactions.clear();
       run = march;
     }
     wet.length = 0;
-    if (march.wet > 0) wet.push(player);
+    if (player && (march.wet > 0 || march.session?.weather === 'rain' ||
+        march.session?.director.event === 'rain')) wet.push(player);
   }
 
   function react(group: THREE.Group, reduced: boolean) {
@@ -54,6 +55,11 @@ export function createCrowdWater() {
   }
   return {
     group: drops.group, beginFrame, react,
-    finish(reduced: boolean) { drops.update(run.elapsed, reduced, wet); }
+    finish(reduced: boolean, sessionActors?: readonly THREE.Group[]) {
+      // The simulation already resolves wet patches and slips for dynamic
+      // agents. Render their beads without applying a second displacement.
+      if (sessionActors) wet.push(...sessionActors);
+      drops.update(run.elapsed, reduced, wet);
+    }
   };
 }

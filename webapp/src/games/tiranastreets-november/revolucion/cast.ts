@@ -243,11 +243,11 @@ export async function loadCrowd(signal: AbortSignal) {
 
       const offset = seed * 2.41;
       let last = -1;
-      function animate(time: number, stride: number, rally: number, cheerAge = -1, risk = 0) {
+      function animate(time: number, stride: number, rally: number, cheerAge = -1, risk = 0, hideProp = false) {
         if (!group.visible) return;
         const stopped = risk > .3;
-        if (sign) sign.visible = !stopped;
-        if (mast) mast.visible = !stopped;
+        if (sign) sign.visible = !stopped && !hideProp;
+        if (mast) mast.visible = !stopped && !hideProp;
         const cheering = !stopped && role === 'marcher' && !mast && !sign && cheerAge >= 0 && cheerAge < cheerDuration;
         const wasCheering = !!prop?.visible;
         // Background spectators only need a low-frequency idle update.
@@ -290,8 +290,8 @@ export async function loadCrowd(signal: AbortSignal) {
             const talk = .5 + .5 * Math.sin(time * 2.2 + offset);
             point.set(.2 + .07 * talk, 1.08 + .23 * talk, -.25 - .08 * talk);
           }
-          else if (sign) point.set(.285 * direction,1.73 + .037*cheer,-.246);
-          else if (wave && direction > 0) point.set(.35,1.375,-.34);
+          else if (sign?.visible) point.set(.285 * direction,1.73 + .037*cheer,-.246);
+          else if (mast?.visible && direction > 0) point.set(.35,1.375,-.34);
           else if (cheering && direction > 0) {
             amount = raise;
             point.set(.38 + .029 * (seed % 4), 1.635 + .125 * cheerPulse(cheerAge), -.215);
@@ -336,7 +336,7 @@ export async function loadCrowd(signal: AbortSignal) {
         }
       }
       animate(0,0,0);
-      return {group,animate};
+      return {group, animate, seed, walkDuration: walk.duration};
     }
     return {createPerson,dispose};
   } catch (error) {

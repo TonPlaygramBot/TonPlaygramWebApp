@@ -45,7 +45,10 @@ export function stepClash(s, input, near, stop, dt) {
   if (prior < beatStart && c.phase >= beatStart && !c.broken) s.events.push('clashBeat');
   if (acting) {
     c.started = true;
-    c.ground = Math.min(1, c.ground + dt * (.203 + .006 * s.stage));
+    // Nearby active voices add momentum. A scattered crowd can always
+    // regroup, and every chapter remains possible with the base hold.
+    const voices = s.contact.cohesion * (1 - .45 * s.contact.tension);
+    c.ground = Math.min(1, c.ground + dt * (.203 + .006 * s.stage + .038 * voices));
     s.progress = Math.min(stop.hold, s.progress + dt);
     if (pressed && !c.answered && c.phase >= beatStart && prior < beatEnd) {
       c.answered = true;

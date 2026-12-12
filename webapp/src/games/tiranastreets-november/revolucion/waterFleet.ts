@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { createWindSpray } from './windSpray';
 import { createRunoff } from './runoff';
-import type { createTrucks } from './waterCycle.mjs';
+import { refillSpan, type createTrucks } from './waterCycle.mjs';
 
 type TankView = ReturnType<typeof createTrucks>[number];
 
@@ -81,26 +81,38 @@ export function createWaterFleet() {
   const map = fleetAtlas();
   const finish = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .79, metalness: .12 });
   const decals = new THREE.MeshBasicMaterial({ map, toneMapped: false });
-  // A warm lens and a softer halo share a plane. Match the two pools of
-  // reflected light on the paving without adding per-vehicle point lights.
-  const headlights = new THREE.ShaderMaterial({
+  // Each truck batches warm lenses, stop lamps and the two roof halos into
+  // one draw. They add no point lights to the mobile renderer.
+  const lights = Array.from({ length: 2 }, () => new THREE.ShaderMaterial({
+    uniforms: { brake: { value: 0 }, pulse: { value: 0 } },
     transparent: true, depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending,
     vertexShader: `
+      attribute float lampType;
+      varying float kind;
       varying vec2 lens;
       void main() {
         lens = uv * 2. - 1.;
+        kind = lampType;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
       }`,
     fragmentShader: `
+      uniform float brake, pulse;
+      varying float kind;
       varying vec2 lens;
       void main() {
         float r2 = dot(lens, lens);
         float lamp = 1. - smoothstep(.05, .086, max(abs(lens.x) * .32, abs(lens.y) * .73));
         float air = .41 * exp(-6.5 * r2) + .17 * exp(-32. * r2);
-        gl_FragColor = vec4(1., .83, .57, min(1., lamp + air));
+        if (kind > 1.5) {
+          gl_FragColor = vec4(.058, .46, 1., air * (.6 + (kind - 2.5) * pulse));
+        } else if (kind > .5) {
+          gl_FragColor = vec4(1., .026, .009, min(1., lamp + air) * (.29 + .71 * brake));
+        } else {
+          gl_FragColor = vec4(1., .83, .57, min(1., lamp + air));
+        }
         #include <colorspace_fragment>
       }`
-  });
+  }));
   const beacons = Array.from({length: 4}, () => new THREE.MeshBasicMaterial({ color: 0x178dff, toneMapped: false }));
   const geometries: THREE.BufferGeometry[] = [];
   const meters: THREE.Mesh[] = [];
@@ -363,17 +375,28 @@ export function createWaterFleet() {
     meter.position.set(-.417,roof + .365,-2.539 - center.z);
     meters.push(meter);
     root.add(meter);
-    const lenses = [-1, 1].map(side => new THREE.PlaneGeometry(1.32, 1.32).rotateY(pi)
-      .translate(side * .805, .973, nose - .187 - center.z));
+    const lenses: THREE.PlaneGeometry[] = [];
+    function lens(kind: number, side: number, [x, y, z]: Point, angle: number, span: number) {
+      const plane = new THREE.PlaneGeometry(span, span).rotateY(angle).translate(side * x, y, z - center.z);
+      plane.setAttribute('lampType', new THREE.Float32BufferAttribute([kind, kind, kind, kind], 1));
+      lenses.push(plane);
+    }
+    for (const side of [-1, 1]) {
+      lens(0, side, [.805, .973, nose - .187], pi, 1.32);
+      lens(1, side, [.788, .575, end + .047], 0, 1.29);
+      lens(side < 0 ? 3 : 2, side, [.534, roof + .171, barZ - .138], pi, 1.77);
+    }
     const glow = mergeGeometries(lenses)!;
     for (const plane of lenses) plane.dispose();
     geometries.push(glow);
-    const beam = new THREE.Mesh(glow, headlights);
+    const beam = new THREE.Mesh(glow, lights[tanker ? 0 : 1]);
     beams.push(beam);
     root.add(beam);
     bodies.push(root);
     const mount = new THREE.Group();
-    mount.add(root);
+    // The suspension moves the cab and tank independently of the axles.
+    // Both children still share the same pivot when the vehicle turns.
+    mount.add(root, ...wheels);
     return mount;
   }
   const white = truck(true), black = truck(false);
@@ -382,7 +405,7 @@ export function createWaterFleet() {
   const sprays = [createWindSpray(white, false), createWindSpray(black, true)];
   return {
     white, black,
-    update(time: number, reducedMotion: boolean, pair: boolean, trucks: readonly TankView[]) {
+    update(time: number, reducedMotion: boolean, pair: boolean, trucks: readonly TankView[], night = 0) {
       sprays.forEach((spray, i) => {
         const tank = trucks.find(t => t.model === (i ? 'black' : 'white'));
         const age = tank?.state === 'flow' && tank.water > 0 ? tank.flowAge : -1;
@@ -393,11 +416,25 @@ export function createWaterFleet() {
         // and pool on their original planes even as the body moves.
         const sink = !failed ? 0 : reducedMotion || tank.state === 'offline' ? 1 :
           THREE.MathUtils.smoothstep(tank.drainAge, 0, .94);
-        bodies[i].position.y = -.145 * sink;
+        // Derive movement from road position, not the display frame rate.
+        // Fade out at either end of the refill run to settle without a pop.
+        const travel = tank ? tank.homeZ - tank.z : 0;
+        const span = tank ? refillSpan(tank) : 0;
+        const moving = tank?.state === 'leaving' || tank?.state === 'returning';
+        const phase = moving && span > 0 ? travel / span : 0;
+        const load = moving && !reducedMotion ? 4 * phase * (1 - phase) : 0;
+        const front = Math.sin(travel * 1.9), rear = Math.sin((travel - 4.45) * 1.9);
+        bodies[i].position.y = -.145 * sink + .014 * load * (front + rear);
+        bodies[i].rotation.x = load * ((.5 - phase) * .039 + .005 * (front - rear));
+        bodies[i].rotation.z = load * .007 * Math.sin(travel * 2.31);
+        const progress = tank?.state === 'leaving' ? phase : 1 - phase;
+        lights[i].uniforms.brake.value = moving && !reducedMotion ? THREE.MathUtils.smoothstep(progress, .71, .98) : 0;
+        lights[i].uniforms.pulse.value = reducedMotion ? 0 : Math.sin(time * 5 + i * 1.3);
         beams[i].visible = !failed;
+        surfaces[i].update(time, reducedMotion, night, !failed, lights[i].uniforms.brake.value);
         for (let j = 0; j < 2; j++) {
           const bulb = beacons[2*i+j].color;
-          const pulse = reducedMotion ? 0 : Math.sin(time * 5) * (j ? -1 : 1);
+          const pulse = lights[i].uniforms.pulse.value * (j ? -1 : 1);
           if (!failed) bulb.setRGB(.026, .35 + .25 * pulse, 1);
           else if (tank.state === 'offline') bulb.setHex(0x493c33);
           else bulb.setRGB(1, .36 + .21*pulse, .02);
@@ -405,13 +442,13 @@ export function createWaterFleet() {
         meters[i].material = failed ? warning : glowBlue;
         meters[i].scale.x = tank?.water ?? 0;
         meters[i].visible = meters[i].scale.x > .001;
-        const roll = !reducedMotion && tank ? (tank.homeZ - tank.z) / .465 : 0;
+        const roll = reducedMotion ? 0 : travel / .465;
         for (const wheel of wheelSets[i]) {
+          wheel.position.y = .465 - .145 * sink;
           wheel.rotation.x = failed ? 0 : roll;
           wheel.scale.set(1 + .06 * sink, 1 - .145 / .465 * sink, 1);
         }
       });
-      for (const surface of surfaces) surface.update(time, reducedMotion);
     },
     dispose() {
       for (const spray of sprays) spray.dispose();
@@ -420,7 +457,7 @@ export function createWaterFleet() {
       white.removeFromParent();
       black.removeFromParent();
       for (const g of geometries) g.dispose();
-      for (const m of [finish, decals, headlights, glowBlue, warning, ...beacons]) m.dispose();
+      for (const m of [finish, decals, ...lights, glowBlue, warning, ...beacons]) m.dispose();
       map.dispose();
     }
   };

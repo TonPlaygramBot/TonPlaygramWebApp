@@ -1,0 +1,503 @@
+import * as THREE from 'three';
+import { humanoidBones, solveHumanoidLimb } from '../street-career/humanoidRig.mjs';
+import type { startSession } from './session.mjs';
+import type { CrowdAgent as Agent } from './crowdSim.mjs';
+import type { loadCrowd } from './cast';
+import type { loadPolice } from './police';
+
+type March = { elapsed: number; wet?: number; player: {x:number, z:number, vx:number, vz:number}; session?: ReturnType<typeof startSession> | null };
+type Person = ReturnType<Awaited<ReturnType<typeof loadCrowd>>['createPerson']>;
+type Officer = ReturnType<Awaited<ReturnType<typeof loadPolice>>['officer']>;
+
+const capacity = 200;
+const phases = 4;
+const { smoothstep, damp } = THREE.MathUtils;
+
+// A compact pose atlas for the actors outside the mixer budget. Collapse only
+// vertices in the same small bind-space cell of the same piece of clothing.
+// Keep the surviving skin indices, so subsequent poses never change topology.
+function bakeBody(actor: Person | Officer) {
+  const root = actor.group;
+  const civilian = 'seed' in actor;
+  const indices: number[] = [], uv: number[] = [], colours: number[] = [];
+  const parts: { skin: THREE.SkinnedMesh; samples: number[] }[] = [];
+  let vertices = 0;
+  root.traverse(skin => {
+    if (!(skin instanceof THREE.SkinnedMesh)) return;
+    const source = skin.geometry;
+    const position = source.getAttribute('position'), texel = source.getAttribute('uv');
+    const colour = source.getAttribute('color');
+    const material = skin.material as THREE.MeshStandardMaterial;
+    const tint = material.name.includes('skin') ? new THREE.Color(0xbc8265) :
+      material.name.includes('boots') || material.name.includes('eyes') ? new THREE.Color(0x23252b) : material.color;
+    const samples: number[] = [];
+    parts.push({skin, samples});
+    const cell = new Map<number, number>();
+    const remap = new Int32Array(position.count).fill(-1);
+    function cluster(i: number) {
+      if (remap[i] >= 0) return remap[i];
+      const x = Math.round(position.getX(i) * 22);
+      const y = Math.round(position.getY(i) * 22);
+      const z = Math.round(position.getZ(i) * 22);
+      const u = civilian ? texel.getX(i) : 0;
+      const key = x + y * 256 + z * 65536 + u * 134217728;
+      let dst = cell.get(key);
+      if (dst === undefined) {
+        dst = vertices++;
+        cell.set(key, dst);
+        samples.push(i);
+        if (civilian) uv.push(u, .5);
+        else if (colour && material.vertexColors) colours.push(colour.getX(i), colour.getY(i), colour.getZ(i));
+        else colours.push(tint.r, tint.g, tint.b);
+      }
+      return remap[i] = dst;
+    }
+    const index = source.index?.array;
+    for (let i = 0; i < (index?.length ?? position.count); i += 3) {
+      const a = cluster(index?.[i] ?? i);
+      const b = cluster(index?.[i+1] ?? i+1);
+      const c = cluster(index?.[i+2] ?? i+2);
+      if (a !== b && b !== c && a !== c) indices.push(a,b,c);
+    }
+  });
+
+  const inverse = new THREE.Matrix4(), transform = new THREE.Matrix4();
+  const point = new THREE.Vector3();
+  function pose() {
+    root.updateWorldMatrix(true, false);
+    root.updateMatrixWorld(true);
+    inverse.copy(root.matrixWorld).invert();
+    const positions = new THREE.BufferAttribute(new Float32Array(vertices * 3), 3);
+    let i = 0;
+    for (const {skin, samples} of parts) {
+      transform.multiplyMatrices(inverse, skin.matrixWorld);
+      for (const index of samples) {
+        skin.getVertexPosition(index, point).applyMatrix4(transform);
+        positions.setXYZ(i++, point.x, point.y, point.z);
+      }
+    }
+    return positions;
+  }
+  const body = new THREE.BufferGeometry();
+  body.setIndex(indices);
+  if (civilian) body.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  else body.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
+  root.visible = true;
+  actor.animate(0,0,0);
+  body.setAttribute('position', pose());
+  body.computeVertexNormals();
+  const shapes = [];
+  for (let i = 0; i < phases; i++) {
+    // Police time is relative, scaled by the mixer. Civilian time is absolute.
+    const interval = actor.walkDuration / phases;
+    actor.animate(civilian ? interval * i : interval / 1.7, 1, 0);
+    shapes.push(pose());
+  }
+  actor.animate(civilian ? 1 : .5, 0, 1);
+  shapes.push(pose());
+  actor.animate(0,0,0);
+  root.visible = false;
+  body.morphAttributes.position = shapes;
+  return body;
+}
+
+function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]) {
+  const meshes: THREE.InstancedMesh[] = [];
+  const bodies = new Set<THREE.BufferGeometry>();
+  const materials = new Set<THREE.Material>();
+  const proxy = new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshBasicMaterial());
+  const weights = proxy.morphTargetInfluences = new Array<number>(phases+1).fill(0);
+  const transform = new THREE.Object3D();
+  const panel = new THREE.Matrix4();
+  function batch(body: THREE.BufferGeometry, material: THREE.Material, borrowed = false) {
+    const mesh = new THREE.InstancedMesh(body, material, capacity);
+    if (!borrowed) {
+      bodies.add(body);
+      materials.add(material);
+      // Allocate all rows before changing the instance count each frame.
+      mesh.setMorphAt(0, proxy);
+    }
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    meshes.push(mesh);
+    scene.add(mesh);
+    return mesh;
+  }
+  const civilian = bakeBody(people.find(person => person.seed % 6 === 3)!);
+  const palette = new Map<number, THREE.InstancedMesh>();
+  for (const {group,seed} of people) {
+    if (palette.has(seed%8)) continue;
+    const source = group.getObjectByName('Marcher') as THREE.SkinnedMesh;
+    palette.set(seed%8,batch(civilian,(source.material as THREE.Material).clone()));
+  }
+  const units = new Map<string, THREE.InstancedMesh>();
+  for (const actor of officers) {
+    if (units.has(actor.group.name)) continue;
+    const material = new THREE.MeshLambertMaterial({ vertexColors:true });
+    units.set(actor.group.name, batch(bakeBody(actor), material));
+  }
+  const glass = officers[0].group.getObjectByName('FNSH shield')!.children[0] as THREE.Mesh;
+  const shields = batch(glass.geometry, glass.material as THREE.Material, true);
+  return {
+    clear() {
+      for (const mesh of meshes) {
+        mesh.visible = false;
+        mesh.count = 0;
+      }
+    },
+    add(a: Agent, colour: number, floor: number, pitch: number, roll: number, stride: number, rally: number, phase: number) {
+      const actor = a.faction === 'marcher' ? palette.get(colour)! : units.get(a.unit)!;
+      const index = actor.count++;
+      transform.position.set(a.x, floor, a.z);
+      transform.rotation.set(pitch,a.yaw,roll,'YXZ');
+      transform.scale.setScalar(a.faction === 'marcher' ? .96 + .015 * (a.id % 7) : 1);
+      transform.updateMatrix();
+      actor.setMatrixAt(index,transform.matrix);
+      const frame = Math.floor(phase);
+      const action = a.faction === 'marcher' ? rally : a.shield * (1 - stride);
+      weights.fill(0);
+      weights[frame % phases] = (1-phase+frame) * stride * (1-action);
+      weights[(frame+1) % phases] = (phase-frame) * stride * (1-action);
+      weights[phases] = action;
+      actor.setMorphAt(index,proxy);
+      if (a.unit === 'fnsh') {
+        panel.makeTranslation(0,.98 + .135*a.shield,-.33).premultiply(transform.matrix);
+        shields.setMatrixAt(shields.count++,panel);
+      }
+    },
+    flush() {
+      for (const mesh of meshes) {
+        mesh.visible = mesh.count > 0;
+        if (!mesh.visible) continue;
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.morphTexture) mesh.morphTexture.needsUpdate = true;
+      }
+    },
+    dispose() {
+      for (const mesh of meshes) {
+        mesh.removeFromParent();
+        mesh.dispose();
+      }
+      for (const material of materials) material.dispose();
+      for (const body of bodies) body.dispose();
+      proxy.geometry.dispose();
+      proxy.material.dispose();
+    }
+  };
+}
+
+// Drop the hips on a stumble but leave both shoes on the street. The same
+// solver works on the Quaternius rig and the longer MakeHuman leg chain.
+function balance(actor: Person | Officer) {
+  const {group} = actor;
+  const police = !('seed' in actor);
+  const root = police ? group.children[0] : group.children[0].children[0];
+  const bones = humanoidBones(root) as Map<string, THREE.Bone>;
+  const legs = (['left', 'right'] as const).map(side => {
+    if (police) {
+      const suffix = side === 'left' ? 'L' : 'R';
+      bones.set(side+'upleg', root.getObjectByName('upperleg01'+suffix) as THREE.Bone);
+      bones.set(side+'leg', root.getObjectByName('lowerleg01'+suffix) as THREE.Bone);
+    }
+    const foot = bones.get(side+'foot')!;
+    const joints = [bones.get(side+'upleg')!,bones.get(side+'leg')!,foot].map(bone =>
+      ({bone, rotation:new THREE.Quaternion()}));
+    return {side,foot,joints,point:new THREE.Vector3(),rotation:new THREE.Quaternion()};
+  });
+  const parent = new THREE.Quaternion();
+  let drop = 0;
+  return {
+    restore() {
+      if (!drop) return;
+      for (const part of group.children) part.position.y += drop;
+      for (const leg of legs) for (const joint of leg.joints) joint.bone.quaternion.copy(joint.rotation);
+      drop = 0;
+    },
+    apply(weight: number) {
+      if (weight <= 0) return;
+      for (const leg of legs) {
+        for (const joint of leg.joints) joint.rotation.copy(joint.bone.quaternion);
+        leg.foot.getWorldPosition(leg.point);
+        leg.foot.getWorldQuaternion(leg.rotation);
+      }
+      drop = weight * (police ? .30 : .55);
+      for (const part of group.children) part.position.y -= drop;
+      for (const leg of legs) {
+        solveHumanoidLimb(root,bones,leg.side,leg.point,true);
+        leg.foot.quaternion.copy(leg.foot.parent!.getWorldQuaternion(parent).invert().multiply(leg.rotation));
+      }
+    }
+  };
+}
+
+type Slot = {
+  actor: Officer | Person;
+  owner: number;
+  elapsed: number;
+  balance?: ReturnType<typeof balance>;
+  skin?: THREE.SkinnedMesh;
+  wardrobe?: THREE.Material | THREE.Material[];
+  hideProp?: boolean;
+};
+function slot(actor: Officer | Person): Slot {
+  const skin = actor.group.getObjectByName('Marcher') as THREE.SkinnedMesh | undefined;
+  return { actor, owner: -1, elapsed: 0, skin, wardrobe: skin?.material };
+}
+
+// A downward facing, screen-sized chevron keeps the player's silhouette
+// identifiable even when a second row of people hides the ground halo.
+function playerMarker() {
+  const geometry = new THREE.BufferGeometry();
+  const vertices = [], colours = [];
+  for (const scale of [1.32,1]) {
+    const colour = new THREE.Color(scale > 1 ? 0x271c32 : 0xffcd54);
+    for (const side of [-1,1]) {
+      vertices.push(0,-.46*scale,0, side*.64*scale,.4*scale,0, 0,.16*scale,0);
+      for (let i = 0; i < 3; i++) colours.push(colour.r, colour.g, colour.b);
+    }
+  }
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+  geometry.setAttribute('color',new THREE.Float32BufferAttribute(colours,3));
+  const marker = new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({
+    side:THREE.DoubleSide, vertexColors:true, transparent:true, depthTest:false, depthWrite:false, toneMapped:false
+  }));
+  marker.material.forceSinglePass = true;
+  marker.name = 'Active player';
+  marker.renderOrder = 20;
+  marker.visible = false;
+  return marker;
+}
+
+// Borrow the maps but never change shared uniforms. Restore the original
+// materials before assigning a rig to another person or returning to Story.
+function cameraFade() {
+  const materials = new Map<THREE.Material, THREE.Material>();
+  const touched = new Map<THREE.Mesh, THREE.Material>();
+  function restore() {
+    touched.forEach((source,mesh) => { mesh.material = source; });
+    touched.clear();
+  }
+  return {
+    restore,
+    fade(group: THREE.Group) {
+      group.traverseVisible(mesh => {
+        if (!(mesh instanceof THREE.Mesh) || Array.isArray(mesh.material)) return;
+        const source: THREE.Material = mesh.material;
+        let faded = materials.get(source);
+        if (!faded) {
+          faded = source.clone();
+          faded.transparent = true;
+          faded.opacity = .17;
+          faded.depthWrite = false;
+          materials.set(source, faded);
+        }
+        touched.set(mesh,source);
+        mesh.material = faded;
+      });
+    },
+    dispose() {
+      restore();
+      for (const material of materials.values()) material.dispose();
+      materials.clear();
+    }
+  };
+}
+
+// Story and the new sessions never run together. Reuse the already loaded
+// characters for the closest participants, assigning a rig until its owner
+// leaves the detailed region. Batches don't allocate a mixer per NPC.
+export function createDynamicCast(scene: THREE.Group, people: Person[], officers: Officer[]) {
+  const roster = [...people,...officers].map(slot);
+  const player = roster[people.length];
+  const marker = playerMarker();
+  const fade = cameraFade();
+  scene.add(marker);
+  const wardrobe = new Map(people.map((p,i) => [p.seed%8, roster[i].wardrobe!]));
+  const colour = (id:number) => Math.imul(id ^ (id >>> 3), 0x9e3779b9) >>> 29;
+  const frustum = new THREE.Frustum();
+  const view = new THREE.Matrix4(), projection = new THREE.Matrix4();
+  const bounds = new THREE.Sphere(new THREE.Vector3(),1.22);
+  const poses = Array.from({length:capacity}, (_, i) => ({
+    phase: i * .618, distance: 0, colour: colour(i), rally: 0, stride: 0,
+    slot: undefined as Slot | undefined, selected: false
+  }));
+  const order: Agent[] = [];
+  const shadows: Agent[] = [];
+  const wet: THREE.Group[] = [];
+  let batches: ReturnType<typeof createBatches> | undefined;
+  let active: March['session'];
+  let mean = 1/60;
+  let light = false;
+
+  function reset() {
+    if (!active) return;
+    fade.restore();
+    for (const entry of roster) {
+      entry.balance?.restore();
+      if (entry.skin) entry.skin.material = entry.wardrobe!;
+      entry.actor.group.rotation.set(0,0,0,'XYZ');
+      entry.actor.group.visible = false;
+      entry.elapsed = 0;
+      entry.owner = -1;
+    }
+    for (let i = 0; i < poses.length; i++) {
+      const pose = poses[i];
+      pose.slot = undefined;
+      pose.rally = pose.stride = 0;
+      pose.phase = i * .618;
+    }
+    wet.length = shadows.length = order.length = 0;
+    batches?.clear();
+    marker.visible = false;
+    active = null;
+  }
+
+  function draw(march: March, camera: THREE.PerspectiveCamera, dt: number, floor: number, calm: boolean, target?: THREE.Vector3) {
+    const s = march.session;
+    if (s !== active) reset();
+    if (!s) return;
+    active = s;
+    batches ??= createBatches(scene, people, officers);
+    batches.clear();
+    fade.restore();
+    for (const entry of roster) {
+      entry.balance?.restore();
+      entry.actor.group.visible = false;
+    }
+    wet.length = shadows.length = order.length = 0;
+    if (dt > 0) mean = damp(mean,Math.min(.08,dt),1.5,dt);
+    light = mean > (light ? .023 : .033);
+    const focus = s.camera.kind === 'spectator' ? s.camera : march.player;
+    const first = s.camera.kind === 'first';
+    const farView = camera.position.y > 15;
+    const follow = s.camera.kind === 'follow' || s.camera.kind === 'orbit';
+    const right = Math.cos(s.camera.yaw), forward = Math.sin(s.camera.yaw);
+    const boom = Math.max(.1,Math.hypot(camera.position.x-march.player.x,camera.position.z-march.player.z));
+    const rain = s.weather === 'rain' || s.director.event === 'rain';
+    if (s.police && !first && (rain || march.wet)) wet.push(player.actor.group);
+    if (target) {
+      // Renderer will transform this camera to city space later. Test the
+      // same perspective now, before paying for any bone or pose updates.
+      view.lookAt(camera.position,target,camera.up).setPosition(camera.position).invert();
+      const top = camera.near * Math.tan(THREE.MathUtils.degToRad(camera.fov/2));
+      const right = camera.aspect * top;
+      projection.makePerspective(-right,right,top,-top,camera.near,camera.far);
+      frustum.setFromProjectionMatrix(projection.multiply(view));
+    }
+    for (const a of s.crowd.agents) {
+      const pose = poses[a.id];
+      pose.selected = false;
+      bounds.center.set(a.x,floor+1.13,a.z);
+      if (target && !frustum.intersectsSphere(bounds)) continue;
+      const eye = (camera.position.x - a.x)**2 + (camera.position.z - a.z)**2;
+      // Exclude a body crossing the lens, but keep the player collider active.
+      if (camera.position.y < 2.1 && eye < .26) continue;
+      const distance = (a.x - focus.x)**2 + (a.z - focus.z)**2;
+      pose.distance = Math.min(distance,eye) * (pose.slot ? .72 : 1);
+      order.push(a);
+    }
+    order.sort((a,b) => poses[a.id].distance - poses[b.id].distance);
+    const budget = {civilian: light ? 9 : 16, fnsh: light ? 3 : 7, shqiponjat: 2, operacionalja: 2};
+    for (const a of order) {
+      const pose = poses[a.id];
+      if (farView || pose.distance > (light ? 81 : 196)) break;
+      if (budget[a.unit] > 0) {
+        budget[a.unit]--;
+        pose.selected = true;
+      }
+    }
+    for (const entry of roster) {
+      if (entry.owner >= 0 && !poses[entry.owner].selected) {
+        poses[entry.owner].slot = undefined;
+        entry.owner = -1;
+      }
+    }
+    for (const a of order) {
+      const pose = poses[a.id];
+      if (pose.selected && !pose.slot) {
+        const actor = roster.find(e => e.owner < 0 && e !== player && (
+          'seed' in e.actor ? a.faction === 'marcher' : a.unit === e.actor.group.name));
+        if (actor) {
+          pose.slot = actor;
+          actor.owner = a.id;
+          actor.elapsed = .12;
+          if (actor.skin) actor.skin.material = wardrobe.get(pose.colour)!;
+        }
+      }
+      const fall = calm ? 0 : a.state === 'stumble' ? smoothstep(a.stateTime,0,.42) :
+        a.state === 'recover' ? 1 - smoothstep(a.stateTime,.08,.82) : 0;
+      const flinch = a.state === 'react' ? Math.sin(Math.PI * smoothstep(a.stateTime,0,.31)) : 0;
+      const press = a.state === 'contact' ? smoothstep(a.stateTime,0,.15) : 0;
+      const pitch = calm ? 0 : .18*flinch - .105*press + .23*fall;
+      const roll = calm ? 0 : (a.id%2 ? -1 : 1) * (.09*flinch + .15*fall);
+      const speed = Math.min(1,Math.hypot(a.vx,a.vz)/1.75);
+      pose.stride = damp(pose.stride,speed*(1-fall),12,dt);
+      pose.rally = damp(pose.rally,a.state === 'chant' ? 1 : press ? .62 : 0,8,dt);
+      pose.phase = (pose.phase + dt * (2.2 + 3.4*pose.stride)) % phases;
+      if (!pose.slot) {
+        batches.add(a,pose.colour,floor,pitch,roll,pose.stride,pose.rally,pose.phase);
+        shadows.push(a);
+        continue;
+      }
+      const entry = pose.slot;
+      const {actor} = entry;
+      const {group} = actor;
+      group.visible = true;
+      if (a.wet || rain) wet.push(group);
+      group.position.set(a.x,floor,a.z);
+      group.rotation.set(pitch,a.yaw,roll,'YXZ');
+      // Test the player-to-lens corridor in camera space. A nearby placard
+      // can mask the whole action on a phone even when its owner stands aside.
+      const x = a.x-march.player.x, z = a.z-march.player.z;
+      const ahead = x*forward-z*right;
+      const side = Math.abs(x*right+z*forward);
+      const hideProp = first ? ahead < 2.8 && side < 1.9 : follow && ahead < 1.5 && side < 1.9;
+      const between = follow && ahead < -.1 && ahead > -boom && side < .56 &&
+        1.1 - ahead*(camera.position.y-1.1)/boom < 1.96;
+      const ally = (a.faction === 'police') === s.police;
+      const atLens = first && ahead > 0 && ahead < (ally ? 1.97 : .91) && side < .51;
+      entry.elapsed += dt;
+      const interval = pose.distance < 25 ? 0 : pose.distance < 64 ? 1/30 : 1/15;
+      if (entry.elapsed >= interval || fall || flinch || entry.hideProp !== hideProp) {
+        if ('seed' in actor) actor.animate(march.elapsed,pose.stride,pose.rally,-1,.57 * Math.max(fall,flinch,press),hideProp);
+        else actor.animate(entry.elapsed,pose.stride,Math.max(a.shield,flinch,press));
+        entry.hideProp = hideProp;
+        entry.elapsed = 0;
+      }
+      if (atLens || between) fade.fade(group);
+      if (fall) (entry.balance ??= balance(actor)).apply(fall);
+    }
+    batches.flush();
+    marker.visible = !first && (s.police || s.crowd.metrics.nearby >= 3 || s.camera.kind === 'overview' ||
+      s.camera.kind === 'spectator' || s.crowd.agents.length >= 100);
+    if (marker.visible) {
+      marker.position.set(march.player.x,floor+2.22,march.player.z);
+      marker.quaternion.setFromRotationMatrix(view.lookAt(camera.position,marker.position,camera.up));
+      marker.scale.setScalar(Math.max(.17, camera.position.distanceTo(marker.position)*.03));
+    }
+    if (s.police && !first) {
+      const officer = player.actor as Officer;
+      const { group } = officer;
+      const { x,z,vx,vz } = march.player;
+      group.visible = true;
+      group.position.set(x,floor,z);
+      const brace = s.guard ? 1 : s.action ? .72 : 0;
+      const flinch = Math.sin(Math.PI * smoothstep(s.impact,1.17,1.5));
+      const dodge = Math.sin(Math.PI * smoothstep(s.dash,0,.24));
+      group.rotation.set(calm ? 0 : .21*flinch-.09*brace, s.item.carried ? -s.camera.yaw : s.playerYaw, calm ? 0 : .15*dodge,'YXZ');
+      officer.animate(dt, Math.min(1,Math.hypot(vx,vz)/4), brace, 0, s.item.poseAge);
+      if (!calm && (brace || dodge)) (player.balance ??= balance(officer)).apply(.23*brace + .55*dodge);
+    }
+  }
+  function dispose() {
+    reset();
+    fade.dispose();
+    marker.removeFromParent();
+    marker.geometry.dispose();
+    marker.material.dispose();
+    batches?.dispose();
+    batches = undefined;
+  }
+  return { reset, draw, shadows, wet, dispose };
+}

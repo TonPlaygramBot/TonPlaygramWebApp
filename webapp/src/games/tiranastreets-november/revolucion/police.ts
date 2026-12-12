@@ -238,14 +238,14 @@ export async function loadPolice(signal = new AbortController().signal) {
         if (shield) group.add(shield);
         pose.update(0,0,0);
         return {
-          group,
-          animate(dt: number, stride: number, alert = 0, surrender = 0) {
+          group, walkDuration: walk.duration,
+          animate(dt: number, stride: number, alert = 0, surrender = 0, passAge = -1) {
             const weight = THREE.MathUtils.clamp(stride * 3, 0, 1);
             stand.setEffectiveWeight(1 - weight);
             step.setEffectiveWeight(weight).setEffectiveTimeScale(.5 + 1.2 * stride);
             pose.reset();
             mixer.update(dt);
-            pose.update(dt,stride,alert,surrender);
+            pose.update(dt,stride,alert,surrender,passAge);
           }
         };
       },

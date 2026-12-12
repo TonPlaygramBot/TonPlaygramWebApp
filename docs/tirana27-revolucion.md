@@ -4,6 +4,37 @@ Open **Games → Tirana 27 → Play Revolucion**, or navigate to `/games/tiranas
 
 The mode loads the same city renderer, landmarks, roads and world data as Street Career. Each chapter starts at a different point on that map. The playable area follows a short section of the route, with transitions between locations. The city and character rigs stay loaded when you retry or change chapters. Traffic and Career missions stay inactive.
 
+## Choosing a mode
+
+Choose the mode below the Revolucion title. All four share the city, the character rigs and the same game loop. **Game modes** on the pause screen brings you back to the selector. Restarting a simulation resets its actors, camera, event stream, street objects and weather. Only Story writes campaign unlocks and collected prints to `tirana27.revolucion.v1`.
+
+| Mode | What to do |
+| --- | --- |
+| Story | Play the five chapters and the optional street art challenge. Both galleries, souvenirs, equipment, support units, arrest risk and the final surrender remain here. |
+| Free Protest | Explore the square with Turi and 30 autonomous characters in daylight. Follow the arrow and hold Rally inside the ring. Each completed chant moves the gathering. There is no time limit. |
+| Police | Play as an FNSH officer among 60 characters at dusk. Make the first Guide call inside the ring. Reach the marked marcher, hold Guard and stay with them as they walk. Regroup at the next ring and use Guide again. Finish three objectives and bring tension under 55% within two minutes. Losing all resolve or spending twelve seconds at extreme tension can end the shift early. |
+| Riot Sandbox | Select Turi or an officer, 30, 60, 100 or 200 NPCs, day, dusk or night, clear skies, fog or rain, starting tension and a seed. Use Events to trigger gathering, marching, chanting, a surge, dispersal, arrivals, rain or a truce. Spectator lets you move the camera independently while the simulation continues. |
+
+### Controls in Free Protest, Police and Riot Sandbox
+
+Move with the left stick, WASD or arrows. Hold Shift to sprint, E or Space to lead a call and R to guard. A fresh tap on Push when Turi is in contact gives both characters a brief physical reaction. It costs stamina. Tap Dodge or Q for a quick sidestep, or move and dodge together to choose a direction. Use Pause or Escape to freeze the simulation.
+
+The camera button or V cycles through Follow, first person, Orbit, overhead Map and Spectator. Drag to look around. Pinch or scroll to zoom. Keyboard controls are I J K L and + / −. The stick rotates with the camera, including when controlling the officer. Only the camera moves in Spectator, and the player remains in the scene.
+
+The **rally ball** starts beside the player. Use the context button or F to pick it up, equip it and pass it to the turquoise BASHKË circle. If the circle is too far away, follow the distance hint. The inflatable carries momentum and can bounce off the ground, vehicles or other characters. A successful pass restores up to 15 resolve, reduces tension and helps nearby NPCs recover. The ball returns after a score or miss. This interaction has its own object state. It does not spend campaign souvenirs.
+
+### Simulation and rendering
+
+- The game clock accumulates 60 Hz ticks with a nine-step catch-up limit. Pauses suspend the clock. An input edge is consumed only on the first eligible tick.
+- Story keeps its formation and mission timings. Some people gather ahead, the closest pair accompanies Turi and the rest move independently. Nearby voices contribute to each push. Contact and fatigue can interrupt that contribution.
+- In open sessions the director reads pressure, morale, tension and movement. The seed and the same sequence of inputs, including camera changes, reproduce a run. Arrivals draw people in from the existing roster to keep the selected population fixed.
+- A street grid narrows the set of candidate contacts. Character bodies, shield clearances, vehicle bounds and the inflatable use lightweight collision checks. Falls blend skeletal poses and foot placement. The simulation uses no new physics dependency. It does not implement full rigid-body ragdolls or destruction of city geometry.
+- Detailed actors reuse the GLB rigs. Distant actors use instanced samples of the same meshes and poses. Visibility, distance, frame times and camera height control animation work. Open sessions use the city's existing dynamic resolution policy. Reduced motion suppresses extra pose movement, camera flourishes and moving rain.
+- The weather presets use the city’s lighting and precipitation system. The fleet keeps its refill cycle. Suspension, wheels, lights and wet reflections react to vehicle state. Window cracks and fire on the empty patrol cars are scripted effects. They do not model damage to individual vehicle parts.
+- The new sessions use the existing local play area in Skanderbeg Square. Follow and orbit camera clearance covers the two trucks. Other building and prop occlusion, full mobile GPU profiling and per-device tuning remain open. No new third-party art or dependencies were added.
+
+## Story
+
 ### FNSH and the street
 
 Win each story chapter by pushing FNSH back until the officers surrender. The five chapters begin with 15, 16, 17, 18 and 20 FNSH officers respectively. The line gives ground as the crowd answers Turi’s chant. When the crowd wins a checkpoint, the officers retreat toward the next one. They begin in one line, form two rows at the second checkpoint and three at the last. When the crowd first answers Turi’s final chant, they return to one line.
@@ -18,7 +49,7 @@ Officers carry curved transparent shields. As Turi, a companion or a marcher app
 
 The FNSH line holds its position at the current objective. In the five story chapters, getting too close to an officer brings up a warning and an arrest meter. Move away to clear the meter. After 0.84 seconds of contact, Turi’s eyes sting, the screen edges turn orange and he briefly stumbles. The timer continues during first-person displays and pauses with the mission. At 2.8 seconds the meter fills and Turi is arrested. **Retry mission** starts a fresh attempt and keeps earlier chapter unlocks.
 
-Watch for an orange ring around a marcher near the line. The ring turns red as their risk rises. Stepping back brings the crowd with Turi and can interrupt the encounter. If a marcher stays too close for 2.35 seconds, they leave the march and the group loses six resolve. The result screen shows how many marchers were detained. Era and the people waiting for help remain available for their story objectives. The bonus murals and briefing previews have no arrest timers.
+Watch for an orange ring around a marcher near the line. The ring turns red as their risk rises. Stepping back can bring Turi’s closest companions out of an encounter. Other groups may continue on their own. If a marcher stays too close for 2.35 seconds, they leave the march and the group loses six resolve. The result screen shows how many marchers were detained. Era and the people waiting for help remain available for their story objectives. The bonus murals and briefing previews have no arrest timers.
 
 ### Vehicles
 
@@ -150,3 +181,7 @@ The campaign is fiction set in 2027. Its election count, reporter, characters an
 ## Checks
 
 From the repository root, run `node --test test/tirana27-revolucion*.test.mjs` for campaign rules, animation timing, landmark placement and walkability on the shared map and `npm run test:navigation --prefix webapp -- TiranaStreetsLobbyNovember retiredGames` for lobby and catalog navigation.
+
+Run `npm run test:navigation --prefix webapp -- Revolucion.navigation SessionLook ViewControls.navigation FrameBudget` for mode selection, save isolation, pause and restart, camera gestures and resolution scaling. Run `npm run build --prefix webapp` for the full build. The first build downloads and verifies the game's shared assets.
+
+For a local simulation benchmark run `RV_BENCH=1 node test/tirana27-revolucion-crowdSim.test.mjs`. It reports candidate pairs and tick timings after warmup. Frame rates require a separate WebGL test on the intended device. For visual checks try 360×800, 390×844 and 430×932. Try a pass, a surge and a camera change at each density, then restart and return to Story.

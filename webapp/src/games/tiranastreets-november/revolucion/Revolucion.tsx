@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import {
   ArrowLeft, ArrowRight, ArrowUp, Check, ChevronRight, Clock3, Droplet, Eye, Flag, Footprints, Heart,
-  Lock, MapPin, Megaphone, Pause, Play, RotateCcw, Truck, Volume2, VolumeX, Zap
+  Shield, Lock, MapPin, Megaphone, Pause, Play, RotateCcw, Truck, Volume2, VolumeX, Zap
 } from 'lucide-react';
 import { MovementStick } from '../MovementStick';
 import { captureCityPointer } from '../captureCityPointer';
@@ -22,6 +22,10 @@ import { GearBar } from './GearBar';
 import { cheerStatus, cheerBeats, cheerBonus } from './cheer.mjs';
 import { artDuration, artKinds, type ArtKind } from './artActions.mjs';
 import './revolucion.css';
+import { fixedClock } from './fixedClock.mjs';
+import { nextCamera, cameraInput } from './sessionCamera.mjs';
+import { modes, type SessionConfig } from './session.mjs';
+import { ModeTabs, Setup, LiveHUD, sessionHUD, type EventKey } from './SessionUI';
 
 type Phase = 'loading' | 'briefing' | 'preview' | 'playing' | 'paused' | 'result' | 'error';
 type March = ReturnType<typeof begin>;
@@ -110,6 +114,7 @@ function hud(s: March) {
   const task = s.civic ? civicTask(s) : null;
   const warning = s.hazards.find(h => h.age < 0);
   return {
+    live: sessionHUD(s),
     camera: { enabled: s.view.enabled, held: s.view.held, active: !!displayKind(s), surface: s.view.surface },
     art: s.art?.kind, remaining: s.art ? 1 - s.art.age / artDuration(s.art.kind) : 0,
     neon: { ...s.neon }, laserReady: canPlayNeon(s, 'laser'), slingReady: canPlayNeon(s, 'sling'),
@@ -127,8 +132,8 @@ function hud(s: March) {
   };
 }
 
-function HoldButton({ sprint, touch, label, active }: {
-  sprint?: boolean; touch: (down: boolean) => void; label: string; active?: boolean;
+function HoldButton({ sprint, guard, touch, label, active }: {
+  sprint?: boolean; guard?: boolean; touch: (down: boolean) => void; label: string; active?: boolean;
 }) {
   const pointer = useRef<number | null>(null);
   const release = (event: PointerEvent<HTMLButtonElement>) => {
@@ -137,7 +142,7 @@ function HoldButton({ sprint, touch, label, active }: {
       touch(false);
     }
   };
-  return <button className={sprint ? 'rv-sprint' : 'rv-action'} data-ready={active}
+  return <button className={sprint ? 'rv-sprint' : guard ? 'rv-guard' : 'rv-action'} data-ready={active}
     onPointerDown={e => {
       if (pointer.current !== null || e.button !== 0) return;
       e.preventDefault();
@@ -146,8 +151,8 @@ function HoldButton({ sprint, touch, label, active }: {
         touch(true);
       }
     }} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}>
-    {sprint ? <Footprints size={20} /> : <Megaphone size={24} />}
-    <span>{label}</span><kbd>{sprint ? 'Shift' : 'E'}</kbd>
+    {sprint ? <Footprints size={20} /> : guard ? <Shield size={18} /> : <Megaphone size={24} />}
+    <span>{label}</span><kbd>{sprint ? 'Shift' : guard ? 'R' : 'E'}</kbd>
   </button>;
 }
 
@@ -155,6 +160,9 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const [progress, setProgress] = useState(() => readProgress(storage()));
   const [stage, setStage] = useState(() => Math.min(progress.completed, chapters.length - 1));
   const [bonus, setBonus] = useState(false);
+  const [setup, setSetup] = useState<SessionConfig | null>(null);
+  const [run, setRun] = useState<SessionConfig | null>(null);
+  const controls = useRef<{guard?: boolean, dodge?: boolean, use?: boolean, event?: EventKey}>({});
   const [attempt, setAttempt] = useState(0);
   const [phase, setPhase] = useState<Phase>('loading');
   const [preview, setPreview] = useState<1 | 2 | 3 | keyof typeof truckNames>(1);
@@ -175,10 +183,11 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const firstPerson = useRef(true);
   const press = useRef<{id: number; x: number; y: number} | string>();
   const march = useMemo(() => {
-    const s = begin(stage, bonus);
+    const s = begin(stage, bonus, run);
     s.view.enabled = firstPerson.current;
     return s;
-  }, [stage, attempt, bonus]);
+  }, [stage, attempt, bonus, run]);
+  const tick = useMemo(() => fixedClock(), [march]);
   const [view, setView] = useState(() => hud(march));
   const { chapter } = march;
   const playing = phase === 'playing', won = view.outcome === 'win';
@@ -224,6 +233,12 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     };
   }, [reload, audio]);
 
+  function launch() {
+    setRun(setup);
+    setAttempt(n => n + 1);
+    start();
+  }
+
   function start() {
     audio.enable(!muted);
     setPhase('playing');
@@ -240,6 +255,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
 
   function openChapter(index: number, extra = false) {
     audio.enable(false);
+    setRun(null);
     setStage(index);
     setBonus(extra);
     setAttempt(n => n + 1);
@@ -272,24 +288,40 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           neon: tap === 'laser' || tap === 'sling' ? tap : undefined,
           cheer: tap === 'cheer'
         };
-        // Keep collisions stable on phones where WebGL frames are far apart.
-        for (let left = dt; left > 0; left -= 1 / 60) {
-          step(march, input, Math.min(left, 1 / 60));
+        const padActions = controls.current;
+        const liveInput = march.session ? {
+          ...input, ...padActions,
+          guard: padActions.guard || held('KeyR'),
+          lookX: Number(held('KeyL')) - Number(held('KeyJ')),
+          lookY: Number(held('KeyI')) - Number(held('KeyK')),
+          zoom: Number(held('Equal')) - Number(held('Minus'))
+        } : undefined;
+        if (!liveInput && march.view.enabled && displayKind(march)) {
+          Object.assign(input, cameraInput(march.view, input.x, input.y));
+        }
+        tick(dt, (slice: number) => {
+          step(march, liveInput ?? input, slice);
+          if (liveInput) {
+            liveInput.dodge = padActions.dodge = liveInput.use = padActions.use = false;
+            liveInput.event = padActions.event = undefined;
+            liveInput.action = holding;
+            liveInput.actionTap = false;
+          }
           // Only the first simulation step consumes a tap or key press.
           input.art = input.neon = request.current = undefined;
           input.cheer = false;
           input.actionTap = actionTap.current = false;
           input.action = holding;
-        }
-        audio.tick(march.elapsed, Math.min(1, stage / 6 + march.index * .13 + (100 - march.resolve) / 250), march.clash.active);
+        });
+        audio.tick(march.elapsed, march.session ? march.session.tension / 100 : Math.min(1, stage / 6 + march.index * .13 + (100 - march.resolve) / 250), march.clash.active);
         for (const event of march.events) audio.cue(event, event === 'stone' ? march.view.surface : undefined);
         march.events.length = 0;
-        if (now - updated > (march.clash.active ? 25 : 55) || march.outcome) {
+        if (now - updated > (march.session ? 85 : march.clash.active ? 25 : 55) || march.outcome) {
           updated = now;
           setView(hud(march));
         }
         if (march.outcome) {
-          if (march.outcome === 'win' && !march.civic) {
+          if (march.outcome === 'win' && !march.civic && !march.session) {
             const next = { completed: Math.max(progress.completed, stage + 1), prints: progress.prints | march.prints };
             setProgress(next);
             setSaved(saveProgress(storage(), next));
@@ -319,7 +351,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       cancelAnimationFrame(ticket);
       window.removeEventListener('resize', resize);
     };
-  }, [audio, march, phase, playing, previewRows, previewTruck, progress, stage]);
+  }, [audio, march, phase, playing, previewRows, previewTruck, progress, stage, tick]);
 
   useEffect(() => {
     if (phase !== 'preview') return;
@@ -346,6 +378,14 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   }
 
   function toggleView() {
+    if (march.session) {
+      touch.current.action = false;
+      actionTap.current = false;
+      controls.current = {};
+      nextCamera(march.session.camera);
+      setView(hud(march));
+      return;
+    }
     releaseDisplay();
     march.view.enabled = firstPerson.current = !march.view.enabled;
     march.view.yaw = march.view.pitch = 0;
@@ -389,6 +429,19 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     const down = (e: KeyboardEvent) => {
       if (e.code === 'Escape' || e.code === 'KeyP') return pause();
       if (march.contact.surrenderTime > 0) return;
+      if (march.session) {
+        if (e.altKey || e.ctrlKey || e.metaKey) return;
+        if (['KeyQ','KeyF','KeyV','KeyR','Minus','Equal'].includes(e.code)) {
+          e.preventDefault();
+          if (e.repeat) return;
+          if (e.code === 'KeyV') return toggleView();
+          if (e.code === 'KeyF') controls.current.use = true;
+          else if (e.code === 'KeyQ') controls.current.dodge = true;
+          else keys.current.add(e.code);
+          return;
+        }
+        if (!movementKeys.has(e.code)) return;
+      }
       const digit = /^(?:Digit|Numpad)([1-8])$/.exec(e.code);
       if ((digit || e.code === 'KeyB' || e.code === 'KeyV') && !e.ctrlKey && !e.altKey && !e.metaKey) {
         e.preventDefault();
@@ -422,6 +475,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       window.removeEventListener('blur', pause);
       document.removeEventListener('visibilitychange', hidden);
       keys.current.clear();
+      controls.current = {};
       releaseDisplay();
       request.current = undefined;
       actionTap.current = false;
@@ -457,7 +511,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       <p role="status">{loading}…</p>
       {lobby}
     </div></section>}
-    {phase === 'briefing' && <section className="rv-brief">
+    {phase === 'briefing' && <section className="rv-brief" data-mode={setup?.mode}>
       <div className="rv-top">
         {lobby}
         <button className="rv-back rv-preview-open" aria-label="Preview FNSH"
@@ -471,8 +525,10 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         {soundButton}
       </div>
       <div className="rv-story">
-        <div className="rv-kicker"><Flag size={15} fill="currentColor" /> Tirana 27 &nbsp; / &nbsp; Fictional campaign</div>
+        <div className="rv-kicker"><Flag size={15} fill="currentColor" /> Tirana 27 &nbsp; / &nbsp; Single player</div>
         <h1>Revolucion</h1>
+        <ModeTabs config={setup} select={setSetup} />
+        {setup ? <Setup config={setup} select={setSetup} launch={launch} /> : <>
         <nav className="rv-chapters" aria-label="Missions">
           {chapters.map((ch, i) => <button key={ch.title} disabled={i > progress.completed}
             aria-current={!bonus && i === stage ? 'step' : undefined} aria-label={'Mission ' + (i + 1) + ' · ' + ch.title}
@@ -489,6 +545,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         <button className="rv-primary" onClick={start}>{bonus ? 'Start bonus mission' : stage < progress.completed ? 'Replay mission' : 'Start mission'} <ArrowRight /></button>
         <div className="rv-keyboard">WASD / Arrows to move · Shift to sprint · {bonus ? 'Hold E to listen · 1 Egg · 2 Tomato · 8 Flour' : 'E or Space to push · 1–5 and 8 for street art · 6 then 7 for the neon combo'}</div>
         {!saved && <p role="status">Saving is unavailable. Progress lasts for this session.</p>}
+        </>}
       </div>
     </section>}
     {phase === 'preview' && <section className={previewTruck ? 'rv-preview rv-truck-preview' : 'rv-preview'}
@@ -525,7 +582,23 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         <i aria-hidden="true" style={{ transform: 'scaleX(' + view.contact.surrender + ')' }} />
       </div>
     </section>}
-    {playing && !surrender && <section className="rv-hud" data-civic={bonus} data-contest={contest} data-beat={contest && view.clash.window}>
+    {playing && march.session && view.live && <LiveHUD view={view.live} camera={march.session.camera}
+      changeCamera={toggleView} queue={e => controls.current.event = e}
+      use={() => controls.current.use = true} dodge={() => controls.current.dodge = true}
+      tools={<>{soundButton}{pauseButton}<TankLevels trucks={view.trucks} /></>}>
+      <div className="rv-controls">
+        <MovementStick className="rv-stick" label={view.live.camera === 'spectator' ? 'Move camera' : view.live.police ? 'Move officer' : 'Move Turi'}
+          disabled={false} deadzone={.08} claim={() => true} release={() => {}}
+          move={(x, y) => { touch.current.x = x; touch.current.y = y; }} />
+        <HoldButton sprint label="Sprint" touch={v => touch.current.sprint = v} />
+        {view.live.camera !== 'spectator' && <>
+          <HoldButton guard label="Guard" active={view.live.guard || (view.live.escort && view.live.near)} touch={v => controls.current.guard = v} />
+          <HoldButton label={view.live.police ? 'Guide' : view.live.push ? 'Push' : 'Rally'} active={view.live.near && !view.live.escort}
+            touch={v => { if (v) actionTap.current = true; touch.current.action = v; }} />
+        </>}
+      </div>
+    </LiveHUD>}
+    {playing && !march.session && !surrender && <section className="rv-hud" data-civic={bonus} data-contest={contest} data-beat={contest && view.clash.window}>
       <ViewControls firstPerson={view.camera.enabled} active={view.camera.active} holding={!!view.camera.held}
         surface={view.art === 'stone' ? view.camera.surface : undefined} toggle={toggleView} drag={drag} />
       <div className="rv-vignette" data-hit={view.hit} data-haze={view.haze} />
@@ -609,7 +682,24 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           }} />}
       </div>
     </section>}
-    {phase === 'paused' && <section className="rv-overlay rv-paused">
+    {(phase === 'paused' || phase === 'result') && march.session && view.live && <section className="rv-overlay">
+      <div className="rv-panel rv-live-pause">
+        <div className="rv-kicker">{modes[march.session.mode]} · {phase === 'paused' ? 'Paused' : 'Shift complete'}</div>
+        <h2>{phase === 'paused' ? view.live.event : won ? 'Safe passage' : view.outcome === 'dispersed' ? 'The crowd dispersed' : 'Time ran out'}</h2>
+        <p>{view.live.rounds} {view.live.mode === 'police' ? 'objectives' : 'calls'} · {view.live.score} passes · {view.live.tension}% tension</p>
+        {phase === 'paused' && <>
+          <p>{march.session.mode === 'police' ? 'Guide the crowd, stay beside the marked marcher while holding Guard, then regroup and lower tension below 55%. Twelve seconds above 95% ends the shift.' :
+            'Each call moves the crowd. Follow the arrow to the ring. In contact, tap Push for a short physical response.'}</p>
+          <p>Hold E in the ring. F picks up, equips and passes the ball to the turquoise circle. Hold R to guard or tap Q to dodge.</p>
+          <p>V cycles cameras. Drag or use I J K L to look around. Pinch or use + / − to zoom. Spectator moves the camera independently.</p>
+          <button className="rv-primary" onClick={start}><Play size={18} /> Resume</button>
+        </>}
+        <button className={phase === 'paused' ? 'rv-back' : 'rv-primary'} onClick={launch}><RotateCcw size={16}/>Restart simulation</button>
+        <button className="rv-back" onClick={() => openChapter(stage, bonus)}><ArrowLeft size={16}/>Game modes</button>
+        {lobby}
+      </div>
+    </section>}
+    {phase === 'paused' && !march.session && <section className="rv-overlay rv-paused">
       <div className="rv-panel rv-pause" data-surrender={surrender}>
         {surrender ? <div>
           <div className="rv-kicker">Paused · {chapter.place}</div>
@@ -643,7 +733,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         </div>
       </div>
     </section>}
-    {phase === 'result' && bonus && <section className="rv-overlay">
+    {phase === 'result' && !march.session && bonus && <section className="rv-overlay">
       <div className="rv-panel">
         <div className="rv-kicker">Bonus · {chapter.title}</div>
         <h2>{won ? 'Five murals complete' : 'Time ran out'}</h2>
@@ -655,7 +745,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         {lobby}
       </div>
     </section>}
-    {phase === 'result' && !bonus && <section className="rv-overlay">
+    {phase === 'result' && !march.session && !bonus && <section className="rv-overlay">
       <div className="rv-panel">
         <div className="rv-kicker">{won ? final ? 'Campaign complete' : 'Mission complete' : 'Mission failed'} · {chapter.place}</div>
         <h2>{won ? final ? 'The PM resigns' : 'FNSH surrenders' : view.outcome === 'arrested' ? 'Turi was arrested'
