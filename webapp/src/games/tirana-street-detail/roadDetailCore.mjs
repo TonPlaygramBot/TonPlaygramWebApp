@@ -55,6 +55,40 @@ export function ribbonExclusion(track){
   const surface=points.length>=3?trackSurface(normalized):null;
   return (x,z,pad=0)=>{if(![x,z,pad].every(finite)||pad<0)return true;return near(x,z,pad+1).some(s=>segmentDistance(x,z,s.a,s.b)<s.width/2+pad+1)||!!surface&&surface.clearance(x,z,pad+1.01)<pad+1;};
 }
+const edgeInset=.18,edgeWidth=.11;
+const ordinaryEnds=[1,1];
+// Trim the two white shoulders independently at proven, same-grade junctions.
+// A visual crossing or a nearby driveway without a shared node is insufficient.
+function edgeEnds(near,r,start,ux,uz){
+  const node=start?r.nodeA:r.nodeB,origin=start?r.a:r.b;
+  if(node==null||Number(r.layer||0)!==0)return ordinaryEnds;
+  let junction=0,ends=ordinaryEnds;
+  for(const branch of near(origin[0],origin[1])){
+    if(branch===r||branch.walk||branch.cycle||branch.bridge||branch.tunnel||Number(branch.layer||0)!==0)continue;
+    const forward=branch.nodeA===node;
+    if(!forward&&branch.nodeB!==node)continue;
+    const a=forward?branch.a:branch.b,b=forward?branch.b:branch.a;
+    if(a[0]!==origin[0]||a[1]!==origin[1])continue;
+    junction++;
+    if(r.way!=null&&r.way===branch.way)continue;
+    const dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz);
+    if(!length)continue;
+    const side=(ux*dz-uz*dx)/length,across=Math.abs(side);
+    const offset=r.w/2-edgeInset;
+    if(across<.75||length*across<offset)continue;
+    // Intersect the edge line with the branch strip. Keep the existing
+    // metre of clear space at each endpoint; never skip an isolated interval.
+    const along=(ux*dx+uz*dz)/length*(start?1:-1);
+    const half=branch.w/2+Math.abs(along)*edgeWidth/2;
+    const end=(offset*along+half)/across;
+    if(end<=1||offset*along-half>across||offset*across+end*along>length)continue;
+    if(ends===ordinaryEnds)ends=[1,1];
+    const index=side>0?1:0;
+    ends[index]=Math.max(ends[index],end);
+  }
+  // A two-segment bend is not a side-road opening.
+  return junction>=2?ends:ordinaryEnds;
+}
 export function buildRoadDetails(world,{signals=[],river=[],exclude=()=>false,includeCycling=true,includePosts=true}={}){
   const roads=(world.roads||[]).filter(r=>point(r.a)&&point(r.b)&&finite(r.w)&&r.w>0&&r.w<=80&&Math.hypot(r.b[0]-r.a[0],r.b[1]-r.a[1])<10000);
   const buildings=(world.buildings||[]).filter(b=>Array.isArray(b.p)&&b.p.length>=3&&b.p.every(point));
@@ -82,11 +116,19 @@ export function buildRoadDetails(world,{signals=[],river=[],exclude=()=>false,in
     if(length<1||r.bridge||r.tunnel||['private','no'].includes(r.access))continue;
     const ux=dx/length,uz=dz/length,rx=-uz,rz=ux,yaw=Math.atan2(dx,dz),cycle=includeCycling?cyclingSide(r,river):null;
     if(cycle)for(const side of cycle.sides)cycles.push({a:[...r.a],b:[...r.b],width:cycle.width,side,evidence:cycle.evidence,name:r.name||''});
+    const paint=!r.walk&&r.w>=6&&r.tags?.lane_markings!=='no';
+    const from=paint&&edgeEnds(roadNear,r,true,ux,uz),to=paint&&edgeEnds(roadNear,r,false,ux,uz);
     for(let d=1;d<length-1;d+=2){
       const take=Math.min(2,length-1-d),x=r.a[0]+ux*(d+take/2),z=r.a[1]+uz*(d+take/2);
       if(blocked(x,z,1)||occupied(x,z))continue;
-      if(!r.walk&&r.w>=6){
-        for(const side of [-1,1])add('edge',x+rx*side*(r.w/2-.18),z+rz*side*(r.w/2-.18),.11,take,yaw);
+      if(paint){
+        for(let i=0;i<2;i++){
+          const left=Math.max(0,from[i]-d),right=Math.max(0,d+take-(length-to[i]));
+          const span=take-left-right;
+          if(span<=0)continue;
+          const offset=(i===0?-1:1)*(r.w/2-edgeInset),shift=(left-right)/2;
+          add('edge',x+rx*offset+ux*shift,z+rz*offset+uz*shift,edgeWidth,span,yaw);
+        }
         if(Math.floor(d/4)%2===0&&!paintNearby(x,z).some(p=>Math.hypot(x-p.x,z-p.z)<2.6))add('center',x,z,.12,take,yaw);
       }
       if(cycle)for(const side of cycle.sides){

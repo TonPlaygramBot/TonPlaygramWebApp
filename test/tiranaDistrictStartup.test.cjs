@@ -9,7 +9,8 @@ function load(file,deps){
 class Finish{create(){return new T.MeshStandardMaterial();}apply(){}dispose(){}}
 const terrain={buildingGround:()=>0,groundHeight:()=>0,urbanDistance:()=>0};
 const appearance={sourceBuildingColour:()=>new T.Color(.7,.7,.7),windowRows:()=>[]};
-let shell, wallWindows;
+let shell, wallWindows, facadeDeps, urbanDaylight;
+const upper = load('tirana-neighbourhood/upperFacade.ts', {});
 const drape=load('tirana-east/drapeGeometry.ts',{three:T,'./terrainCore.mjs':terrain});
 let CellWorkQueue,roadCore,corridorMaterials;
 test.before(async()=>{
@@ -17,15 +18,23 @@ test.before(async()=>{
  roadCore=await import('../webapp/src/games/tirana-environment/roadSurfaceCore.mjs');
  corridorMaterials=await import('../webapp/src/games/tirana-neighbourhood/streetCorridorMaterial.mjs');
  wallWindows=await import('../webapp/src/games/tirana-neighbourhood/wallWindows.mjs');
+ urbanDaylight=await import('../webapp/src/games/tirana-environment/urbanDaylight.mjs');
+ facadeDeps={
+  './upperFacade':upper,
+  './facadePhotomaterials':load('tirana-neighbourhood/facadePhotomaterials.ts',{three:T,'./upperFacade':upper,'./wallWindows.mjs':wallWindows}),
+  './districtFacadeCharacter.mjs':await import('../webapp/src/games/tirana-neighbourhood/districtFacadeCharacter.mjs'),
+  './gorenjeBalconyParts.mjs':await import('../webapp/src/games/tirana-neighbourhood/gorenjeBalconyParts.mjs'),
+  '../tirana-city-source/neighbourhoodProfiles.mjs':{OBSERVED_HEIGHTS:{}}
+ };
  const kodra=await import('../webapp/src/games/tirana-neighbourhood/kodraPriftit.mjs');
- shell=load('tirana-neighbourhood/buildingShell.ts',{three:T,'../tirana-east/terrainCore.mjs':terrain,'./buildingAppearance':appearance,'../tirana-east/housingCore.mjs':{housingProfile:()=>null},'../tirana-city-source/housingRegistry.mjs':{AGED_HOUSING_IDS:new Set()},'./wallWindows.mjs':wallWindows,'./kodraPriftit.mjs':kodra,'./facadePhotomaterials':{cityFacadeClass:()=>0,CITY_FACADE_HILLSIDE_PLASTER:7}});
+ shell=load('tirana-neighbourhood/buildingShell.ts',{three:T,'../tirana-east/terrainCore.mjs':terrain,'./buildingAppearance':appearance,'../tirana-east/housingCore.mjs':{housingProfile:()=>null},'../tirana-city-source/housingRegistry.mjs':{AGED_HOUSING_IDS:new Set()},'./wallWindows.mjs':wallWindows,'./kodraPriftit.mjs':kodra,...facadeDeps});
 });
 // One actual generator step per frame makes cooperative progress observable.
 const settings={CITY_RADIUS:{battery:2200,high:3200},CITY_CACHE:{battery:320,high:700},runCityWork:q=>q.run(1,1,()=>0)};
 function buildings(rows){
  const {MappedBuildingCells}=load('tirana-neighbourhood/MappedBuildingCells.ts',{
   three:T,'../tiranastreets/renderSettings':settings,'../tirana-east/housingCore.mjs':{housingProfile:()=>null},
-  '../tirana-east/terrainCore.mjs':terrain,'./cellWorkQueue.mjs':{CellWorkQueue},'./buildingShell':shell,'./buildingAppearance':appearance,'./wallWindows.mjs':wallWindows,'./facadePhotomaterials':load('tirana-neighbourhood/facadePhotomaterials.ts',{three:T}),
+  '../tirana-east/terrainCore.mjs':terrain,'./cellWorkQueue.mjs':{CellWorkQueue},'./buildingShell':shell,'./buildingAppearance':appearance,'./wallWindows.mjs':wallWindows,...facadeDeps,
   '../tiranastreets/shared/rooftopSiteConfig.mjs':{DEDICATED_ACCESS_BUILDING_IDS:new Set(),ROOFTOP_HEIGHT_ESTIMATES:{}},
   '../tirana-environment/EnvironmentMaterials':{EnvironmentMaterials:Finish},'../tirana-environment/riverGeometry':{},
   'three/examples/jsm/utils/BufferGeometryUtils.js':{},'../tirana-city-source/sourceCore.mjs':{},'../tirana-city-source/housingRegistry.mjs':{AGED_HOUSING_IDS:new Set()}
@@ -34,7 +43,7 @@ function buildings(rows){
 }
 function roads(rows){
  const {UrbanRoadCells}=load('tirana-neighbourhood/UrbanRoadCells.ts',{
-  three:T,'./streetCorridorMaterial.mjs':corridorMaterials,'../tiranastreets/renderSettings':settings,'../tirana-east/drapeGeometry':drape,'./cellWorkQueue.mjs':{CellWorkQueue},
+  three:T,'../tirana-environment/urbanDaylight.mjs':urbanDaylight,'./streetCorridorMaterial.mjs':corridorMaterials,'../tiranastreets/renderSettings':settings,'../tirana-east/drapeGeometry':drape,'./cellWorkQueue.mjs':{CellWorkQueue},
   '../tirana-east/terrainCore.mjs':terrain,
   '../tirana-environment/EnvironmentMaterials':{EnvironmentMaterials:Finish},'../tiranastreets/shared/world.mjs':{WORLD:{roads:rows}},
   '../tirana-environment/riverGeometry':{},'../tirana-environment/roadSurfaceCore.mjs':roadCore,
@@ -83,4 +92,24 @@ test('nearby complete footprints render before the whole district, and teleport 
   const district=layer.group.children.find(child=>child.name.startsWith('Mapped block'));
   assert.equal(district.children.length,2,'same two batches and draw budget after settling');layer.dispose();
  }finally{T.BufferGeometry.prototype.dispose=dispose;}
+});
+test('closest street is paved before distant segments, with no extra settled mesh and no stale coverage on teleport',()=>{
+ const rows=Array.from({length:300},(_,i)=>({a:[210+i,0],b:[210+i,24],w:6}));
+ rows.push({a:[0,-10],b:[0,20],w:8});
+ const layer=roads(rows);
+ try{
+  layer.update(0,{x:0,z:0},true);
+  assert.ok(roofAt(layer,0,0).length,'near paint has a road underneath on the first work step');
+  assert.equal(layer.group.userData.ready,false);
+  assert.deepEqual([...roofAt(layer,0,0)[0].object.geometry.attributes.corridorMaterial.array].slice(0,6),[0,254,0,254,0,0]);
+  let released=0;
+  layer.group.traverse(o=>o.geometry?.addEventListener('dispose',()=>released++));
+  layer.update(2,{x:12000,z:0},true);
+  assert.equal(released,1);
+  assert.equal(roofAt(layer,0,0).length,0);
+  drain(layer,()=>layer.update(3,{x:0,z:0},true));
+  const district=layer.group.children.find(g=>g.name.startsWith('Complete road'));
+  assert.equal(district.children.length,2,'same two batches as 301 original roads');
+  assert.ok(roofAt(layer,0,0).length && roofAt(layer,509,12).length);
+ } finally {layer.dispose();}
 });

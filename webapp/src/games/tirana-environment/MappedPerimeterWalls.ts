@@ -5,14 +5,13 @@ import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
 import {CLIPPED_WALL_PANELS} from './clippedPerimeterWallData.mjs';
 import {fenceUnitGeometry,fenceVisualBays,isFenceStyle,type FenceStyle} from './fenceVisualArt';
+import {boundaryTint,fenceCloseUp,stoneTones,wallFinish,wallUnit,type StoneStyle} from './perimeterFinishes';
 import {RESIDENTIAL_AREA_BOUNDARY_PANELS} from './mappedResidentialAreaBoundaryData.mjs';
 import {ORDINARY_BOUNDARY_PANELS} from './mappedOrdinaryBoundaryData.mjs';
 import {buildWallCells,wallVisibleKeys,WALL_CELL,type WallPanel} from './perimeterWallCore.mjs';
 
-const colors={masonry:0xbdad99,concrete:0xbcb9ad,stone:0x999286};
 const FRAME_STREAM_LIMIT=3;
 const RETIRE_BUFFER=60;
-const fenceColors={ 'metal-rail':0x353a3e, 'wire-mesh':0x68706d, 'wood-rail':0x766451 };
 type Cell={root:T.Group; near:T.InstancedMesh[]; far:T.InstancedMesh[];gx:number;gz:number;};
 
 /** A map-sourced visual layer only: no changes to collision, track or navigation. */
@@ -20,11 +19,12 @@ export class MappedPerimeterWalls {
   readonly group = new T.Group();
   private readonly shell = new T.BoxGeometry();
   private readonly material = new T.MeshStandardMaterial({roughness:.89});
+  private readonly finishes = new Map<StoneStyle,{geometry:T.BufferGeometry;material:T.MeshStandardMaterial}>();
   private readonly loaded = new Map<string,Cell>();
   private readonly fenceMaterials={
-    'metal-rail':new T.MeshStandardMaterial({roughness:.56,metalness:.38}),
-    'wire-mesh':new T.MeshStandardMaterial({roughness:.70,metalness:.25}),
-    'wood-rail':new T.MeshStandardMaterial({roughness:.90,metalness:0})
+    'metal-rail':new T.MeshStandardMaterial({vertexColors:true,roughness:.56,metalness:.38}),
+    'wire-mesh':new T.MeshStandardMaterial({vertexColors:true,roughness:.70,metalness:.25}),
+    'wood-rail':new T.MeshStandardMaterial({vertexColors:true,roughness:.90,metalness:0})
   };
   private readonly fenceGeometry=new Map<string,T.BufferGeometry>();
   private readonly cells:Map<string,WallPanel[]>;
@@ -36,29 +36,63 @@ export class MappedPerimeterWalls {
     this.group.name='Tirana:mapped-residential-perimeter-walls';
   }
 
+  private masonry(cell:Cell,style:StoneStyle,panels:WallPanel[]){
+    let finish=this.finishes.get(style);
+    if(!finish){
+      finish={geometry:wallUnit(style),material:wallFinish(style)};
+      this.finishes.set(style,finish);
+    }
+    const far=new T.InstancedMesh(this.shell,this.material,panels.length*2);
+    const count=panels.reduce((n,p)=>n+Math.ceil(p.len/3.25),0);
+    const near=new T.InstancedMesh(finish.geometry,finish.material,count);
+    const node=this.probe;
+    const {x:x0,z:z0}=cell.root.position;
+    let index=0;
+    panels.forEach((p,i)=>{
+      const base=groundHeight(p.x,p.z)-.03;
+      const dx=p.b[0]-p.a[0],dz=p.b[1]-p.a[1];
+      const tint=boundaryTint(style,p.id);
+      node.rotation.set(0,Math.atan2(-dz,dx),0);
+      // Split the same segment in local coordinates. The bay count adjusts
+      // pier spacing without ever extending a clipped end or adding a gate.
+      const bays=Math.ceil(p.len/3.25);
+      node.scale.set(p.len/bays,p.height+.0525,p.depth+.055);
+      for(let j=0;j<bays;j++){
+        const t=(j+.5)/bays;
+        node.position.set(p.a[0]+dx*t-x0,base,p.a[1]+dz*t-z0);
+        node.updateMatrix();
+        near.setMatrixAt(index,node.matrix);
+        near.setColorAt(index++,tint);
+      }
+      node.position.set(p.x-x0,base+p.height/2,p.z-z0);
+      node.scale.set(p.len,p.height,p.depth);
+      node.updateMatrix();
+      far.setMatrixAt(i*2,node.matrix);
+      far.setColorAt(i*2,tint.multiplyScalar(.87));
+      node.position.y=base+p.height+.02;
+      node.scale.set(p.len,.065,p.depth+.055);
+      node.updateMatrix();
+      far.setMatrixAt(i*2+1,node.matrix);
+      far.setColorAt(i*2+1,tint.multiplyScalar(1.13));
+    });
+    for(const mesh of [far,near]){
+      mesh.receiveShadow=true;
+      mesh.computeBoundingSphere();
+      cell.root.add(mesh);
+    }
+    cell.near.push(near);
+    cell.far.push(far);
+  }
+
   private load(key:string,panels:WallPanel[]){
     const [gx,gz]=key.split(':').map(Number), x0=gx*WALL_CELL,z0=gz*WALL_CELL;
     const root=new T.Group();root.name=key;root.position.set(x0,0,z0);
     const cell:Cell={root,near:[],far:[],gx,gz};
-    const masonry=panels.filter((p):p is WallPanel & {style:keyof typeof colors}=>Object.hasOwn(colors,p.style));
-    const mesh=new T.InstancedMesh(this.shell,this.material,masonry.length*2);
-    mesh.receiveShadow=true;
     const node=this.probe;
-    masonry.forEach((p,i)=>{
-      const base=groundHeight(p.x,p.z)-.03, yaw=Math.atan2(p.a[1]-p.b[1],p.b[0]-p.a[0]);
-      const tint=new T.Color(colors[p.style]).multiplyScalar(.92+(p.id%13)*.012);
-      node.rotation.set(0,yaw,0);
-      node.position.set(p.x-x0,base+p.height/2,p.z-z0);
-      node.scale.set(p.len,p.height,p.depth);
-      node.updateMatrix();mesh.setMatrixAt(i*2,node.matrix);mesh.setColorAt(i*2,tint);
-      node.position.y=base+p.height+.02;
-      node.scale.set(p.len,.065,p.depth+.055);
-      node.updateMatrix();mesh.setMatrixAt(i*2+1,node.matrix);
-      mesh.setColorAt(i*2+1,tint.multiplyScalar(.85));
-    });
-    mesh.instanceMatrix.needsUpdate=true;
-    if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
-    if(masonry.length){mesh.computeBoundingSphere();root.add(mesh);}else mesh.dispose();
+    for(const style of Object.keys(stoneTones) as StoneStyle[]){
+      const walls=panels.filter(p=>p.style===style);
+      if(walls.length)this.masonry(cell,style,walls);
+    }
     const buckets=new Map<FenceStyle,{bay:ReturnType<typeof fenceVisualBays>[number];id:number}[]>();
     for(const p of panels){
       if(!isFenceStyle(p.style))continue;
@@ -71,7 +105,11 @@ export class MappedPerimeterWalls {
       for(const detail of [true,false]){
         const k=style+':'+detail;
         let geo=this.fenceGeometry.get(k);
-        if(!geo){geo=fenceUnitGeometry(style,detail);this.fenceGeometry.set(k,geo);}
+        if(!geo){
+          geo=detail?fenceCloseUp(style):fenceUnitGeometry(style,false);
+          if(!detail)geo.setAttribute('color',new T.BufferAttribute(new Float32Array(geo.attributes.position.count*3).fill(1),3));
+          this.fenceGeometry.set(k,geo);
+        }
         const batch=new T.InstancedMesh(geo,this.fenceMaterials[style],bays.length);
         batch.name=style+(detail?':near':':far');
         batch.receiveShadow=true;
@@ -81,7 +119,7 @@ export class MappedPerimeterWalls {
           node.rotation.set(0,bay.yaw,0);
           node.scale.set(bay.width,bay.height,Math.min(.20,bay.depth));
           node.updateMatrix();batch.setMatrixAt(i,node.matrix);
-          batch.setColorAt(i,new T.Color(fenceColors[style]).multiplyScalar(.91+(id%11)*.015));
+          batch.setColorAt(i,boundaryTint(style,id));
         }
         batch.instanceMatrix.needsUpdate=true;
         if(batch.instanceColor)batch.instanceColor.needsUpdate=true;
@@ -137,6 +175,12 @@ export class MappedPerimeterWalls {
     this.cells.clear();
     this.shell.dispose();
     this.material.dispose();
+    for(const {geometry,material} of this.finishes.values()){
+      geometry.dispose();
+      material.map?.dispose();
+      material.dispose();
+    }
+    this.finishes.clear();
     for(const mat of Object.values(this.fenceMaterials))mat.dispose();
     for(const g of this.fenceGeometry.values())g.dispose();
     this.fenceGeometry.clear();

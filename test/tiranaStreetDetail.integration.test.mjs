@@ -9,9 +9,11 @@ import {OBSTACLES,ORIGIN} from '../webapp/src/games/blackwater/shared/layout.mjs
 import {TRACKS,makeTrack} from '../webapp/src/games/kartroyale/simulation.mjs';
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 test('original source WORLD is unchanged, not replaced by invented lane geometry',()=>{
- const b=readFileSync(new URL('../webapp/src/games/tiranastreets/shared/world.mjs',import.meta.url));
- // Existing main map at 16bf14f; this change only alters the surrounding rendering.
- assert.equal(createHash('sha1').update(`blob ${b.length}\0`).update(b).digest('hex'),'7dce43d85beb0cb7f682017ec0426ee2472d0973');
+ // Both world modules are identical at 91d51c3, before the yard and pavement pass.
+ for (const game of ['tiranastreets','tiranastreets-november']) {
+   const b=readFileSync(new URL(`../webapp/src/games/${game}/shared/world.mjs`,import.meta.url));
+   assert.equal(createHash('sha1').update(`blob ${b.length}\0`).update(b).digest('hex'),'159de4a7ee19e623b601725f6f1f1059e40917f1');
+ }
  assert.ok(STREET_DETAILS.decals.some(p=>p.kind==='bicycle'),'Real stored city must produce a visible cycle section');
  assert.equal(STREET_DETAILS.posts.length,0,'Concrete pedestrian posts are removed');
 });

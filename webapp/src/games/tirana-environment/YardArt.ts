@@ -1,0 +1,201 @@
+type Box = (x:number,y:number,z:number,w:number,h:number,d:number,yaw:number,color:number,roll?:number)=>void;
+
+// One family of finishes per house, shared by its frontage and returns.
+// Limewash, stone, coping, ironwork, a second enamel and the letterbox.
+const finishes = [
+  [0xe2c59c,0xa48a70,0xb35a38,0x333b3a,0x50615b,0x973a30],
+  [0xd6d2be,0x968d7d,0x945139,0x214640,0x40675b,0x3e665f],
+  [0xe2b397,0x94715d,0xa94930,0x46352f,0x7d5141,0xa44831],
+  [0xddd9cd,0x9d9a91,0x887468,0x303743,0x485768,0x455974],
+  [0xcfbd99,0x8a8272,0xa56246,0x3b302b,0x72584a,0x476250],
+  [0xf1dcbd,0xaaa08c,0x9a5641,0x293a45,0x4a626f,0x91372b]
+] as const;
+const brass = 0xc39759, shade = 0x262828;
+
+/** Authored finishes for inferred house yards, never a source of geometry
+ * for collision. Coordinates are local to the edge until the final callback.
+ * Positive depth goes into the yard. Rotation order is YXZ. */
+export function paintYard(row:readonly number[], near:boolean, box:Box):void {
+  const [ax,az,bx,bz,height,style,gate,seed] = row;
+  const length = Math.hypot(bx-ax,bz-az);
+  if (!(length>=.7 && height>=.8 && gate>=0 && (gate===0 || gate>=1.4 && length-gate>=1.4)) ||
+      !Number.isFinite(length+height+seed) || !Number.isInteger(style) || style<0 || style>3) return;
+
+  const yaw = Math.atan2(az-bz,bx-ax), ux = (bx-ax)/length, uz = (bz-az)/length;
+  const hash = Math.imul(seed^(seed>>>16),0x45d9f3b)>>>0;
+  const [stucco,stone,tile,iron,enamel,mail] = finishes[(hash>>>8)%finishes.length];
+  const wall = style===1, lattice = style===2, slats = style===3;
+  const cap = slats ? iron : lattice ? stone : tile;
+  const base = wall ? height-.153 : height*(slats ? .21 : lattice ? .52 : .35);
+  const top = height-(wall ? .095 : slats ? .067 : .141);
+
+  function put(x:number,y:number,z:number,w:number,h:number,d:number,color:number,roll=0,turn=0) {
+    box(ax+ux*x-uz*z,y,az+uz*x+ux*z,w,h,d,yaw+turn,color,roll);
+  }
+  function post(x:number,entry:boolean) {
+    const w = entry ? .249 : .215;
+    if (!near) {
+      put(x,height/2,0,w,height,.243,stucco);
+      return;
+    }
+    const h = height-.065;
+    put(x,h/2,0,w,h,.244,stucco);
+    put(x,h+.0325,0,w+.05,.065,.303,cap);
+    if (wall || slats) put(x,.093,0,w+.02,.186,.269,stone);
+    if (wall) {
+      // Fired-brick banding around the plastered pier.
+      put(x,h-.105,0,w+.013,.071,.264,tile);
+      if (!gate) put(x,h-.198,0,w+.013,.053,.264,tile);
+    }
+  }
+  function plaster(start:number,end:number,side:number) {
+    const x = (start+end)/2, w = end-start;
+    put(x,.081,0,w,.162,.224,stone);
+    put(x,base-.063,0,w,.064,.222,stone);
+    if (w<1.1) return;
+    // Let one side of the entrance carry the vine and the other the exposed
+    // brick, swapping the arrangement from house to house.
+    const garden = hash&8 ? 1 : -1;
+    if (side!==garden) {
+      const patch = start+w*(.26+(hash%7)*.04);
+      const brick = Math.min(.247,w*.145);
+      for (let i=-1;i<=1;i++) {
+        put(patch+brick*i,.239,-.103,brick-.014,.092,.022,i ? tile : 0xb86c4c);
+      }
+      for (let i=0;i<2;i++) {
+        put(patch+brick*(i-.5),.347,-.104,brick-.014,.092,.024,i ? 0xab6547 : tile);
+      }
+    }
+    if (side===-garden) return;
+    // Bougainvillea tucked over the coping. Each hanging shoot is angled
+    // and the flower clusters sit on the outside face of its foliage.
+    const vine = start+.63*w;
+    const span = Math.min(.89,w*.43);
+    put(vine,top-.013,-.063,span,.104,.145,0x3c512d);
+    for (let i=-2;i<=2;i++) {
+      const drop = .117+.03*((hash>>>((i+2)*3))&7);
+      const leaf = vine+i*span*.18;
+      const depth = i%2 ? -.132 : -.116;
+      put(leaf,top-drop*.34,depth,span*.237,drop,.051,i%2 ? 0x537031 : 0x6b823d,i%2 ? -.55 : .43);
+      if (Math.abs(i)===1) put(leaf,top-drop*.35,-.156,.087,.085,.03,
+        i===-1 ? 0xb1265b : 0xe15b7a,Math.PI/4);
+    }
+  }
+  function bars(start:number,end:number) {
+    const w = end-start;
+    if (w<.1) return;
+    const n = Math.max(1,Math.round(w/.28));
+    const center = Math.floor(n/2);
+    for (let i=0;i<n;i++) {
+      const x = start+(i+.5)*w/n;
+      const crest = i===center || !gate && w>2.45 && Math.abs(i-center)===3;
+      const tip = top+.059+(crest ? .039 : 0);
+      put(x,(base+tip)/2,0,.038,tip-base,.035,iron);
+      if (crest) put(x,tip,0,.055,.055,.058,hash&1 ? brass : enamel,Math.PI/4);
+    }
+  }
+  function diamonds(start:number,end:number) {
+    const w = end-start, h = top-base;
+    const count = Math.max(1,Math.round(w/.748));
+    for (let i=0;i<count;i++) {
+      const x = start+w*(i+.5)/count, width = w/count;
+      const roll = Math.atan2(h,width);
+      // Offset the two crossing bars in depth so both faces read cleanly.
+      for (const sign of [-1,1])
+        put(x,(top+base)/2,.015*sign,Math.hypot(width,h),.036,.032,iron,roll*sign);
+      put(x,(top+base)/2,-.032,.088,.088,.047,hash&2 ? enamel : brass,Math.PI/4);
+    }
+  }
+  function section(start:number,end:number,gateSide:number) {
+    const left = start+(gateSide<0 ? .151 : .134);
+    const right = end-(gateSide>0 ? .151 : .134);
+    const x = (left+right)/2, width = right-left;
+    // Carry the same base, cap line and main posts through the LOD change.
+    put(x,base/2,0,width,base,.194,stucco);
+    if (wall) put(x,(base+top)/2,0,width,top-base,.254,tile);
+    else if (slats && !near) put(x,(top+base)/2,0,width,top-base,.054,enamel);
+    else put(x,top,0,width,near ? .053 : .078,.071,iron);
+    post(left,gateSide<0);
+    post(right,gateSide>0);
+    if (!near) {
+      if (!gateSide && !wall && !slats) {
+        put(x,base,0,width,.065,.227,cap);
+        for (const u of [-.2,.2]) put(x+width*u,(base+top)/2,0,.099,top-base,.12,iron);
+      }
+      return;
+    }
+    if (wall) plaster(left,right,gateSide);
+    else {
+      put(x,base,0,width,.059,.23,cap);
+      if (slats) {
+        // Narrow shadow gaps between the powder-coated horizontal blades.
+        const n = Math.max(3,Math.round((top-base)/.17));
+        const step = (top-base)/n;
+        for(let i=0;i<n;i++)
+          put(x,base+step*(i+.5),0,width,step*.77,.053,i%3 ? enamel : iron);
+      }
+    }
+    const bays = Math.max(1,Math.ceil(width/(wall ? 4.35 : 3.14)));
+    for (let i=0;i<bays;i++) {
+      const a = left+i*width/bays, b = left+(i+1)*width/bays;
+      if (i) post(a,false);
+      if (style===0) bars(a+.103,b-.103);
+      if (lattice) diamonds(a,b);
+    }
+  }
+  function leaf(edge:number,sign:number) {
+    // Half-folded gate, hinged into the post. Keep the two panels entirely
+    // outside the player's central opening, even for a narrow entrance.
+    const run = Math.max(0,gate/2-.79), inset = .721;
+    const turn = -Math.atan2(inset,sign*run), width = Math.hypot(run,inset);
+    const high = top+.011, low = .079, middle = low+.31*high;
+    function plate(u:number,y:number,w:number,h:number,d:number,color:number,roll=0) {
+      put(edge+sign*(run*u/width-.053),y,.063+inset*u/width,w,h,d,color,roll,turn);
+    }
+    const x = width/2;
+    plate(x,high,width,.065,.067,iron);
+    plate(x,(middle+low)/2,width,middle-low,.049,enamel);
+    plate(width-.035,(low+high)/2,.069,high-low,.077,iron);
+    plate(x,middle,width,.058,.061,iron);
+    if (wall || slats) {
+      plate(x,(high+middle)/2,width-.09,high-middle,.043,slats ? iron : enamel);
+      if (wall) plate(x,(middle+high)/2,.043,high-middle,.057,iron);
+      else plate(x,(middle+high)/2,width-.09,.044,.057,enamel);
+    } else {
+      const reach = width-.063, rise = high-middle;
+      for (const s of [-1,1])
+        plate(reach/2,(high+middle)/2,Math.hypot(reach,rise),.041,s===1 ? .04 : .051,iron,
+          s*Math.atan2(rise,reach));
+      if (lattice) plate(reach/2,(high+middle)/2,.124,.124,.069,hash&2 ? enamel : brass,Math.PI/4);
+    }
+    plate(width-.052,high*.72,.079,.111,.095,brass);
+  }
+
+  if (!gate) return section(0,length,0);
+  const a = (length-gate)/2, b = a+gate;
+  section(0,a,1);
+  section(b,length,-1);
+  // Only this shallow paving crosses the opening. The leaves clear it.
+  const count = near ? Math.max(2,Math.round(gate/.83)) : 1;
+  const slab = gate/count;
+  for (let i=0;i<count;i++)
+    put(a+(i+.5)*slab,.029,.341,slab-.013,.058,.956,i%2 ? 0xbeb5a7 : 0xcac3b6);
+  if (!near) return;
+  leaf(a,1);
+  leaf(b,-1);
+
+  const postA = a-.151, postB = b+.151;
+  const boxX = hash&1 ? postA : postB;
+  const bellX = hash&1 ? postB : postA;
+  const entry = Math.min(1.064,height*.613);
+  put(boxX,entry,-.142,.208,.226,.052,mail);
+  put(boxX,entry+.064,-.17,.158,.027,.016,shade);
+  put(boxX,entry-.035,-.169,.092,.043,.016,0xece2ce);
+  put(bellX,entry,-.138,.098,.174,.039,iron);
+  put(bellX,entry-.04,-.159,.036,.036,.014,brass);
+  // A pair of warm glass porch lights under small metal hoods.
+  for (const x of [postA,postB]) {
+    put(x,height-.161,-.142,.106,.142,.06,0xffe5a2);
+    put(x,height-.094,-.142,.159,.044,.071,iron);
+  }
+}

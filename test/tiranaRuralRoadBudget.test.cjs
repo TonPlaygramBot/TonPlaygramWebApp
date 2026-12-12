@@ -15,6 +15,8 @@ test('one long hillside road yields within tessellation and bounded meshes retai
  const rows=[{a:[8000,0],b:[8400,20],w:8},{a:[8000,40],b:[8350,60],w:3,walk:true}];
  let emitted=0;
  const {UrbanRoadCells}=load('tirana-neighbourhood/UrbanRoadCells.ts',{
+  './streetCorridorMaterial.mjs':await import('../webapp/src/games/tirana-neighbourhood/streetCorridorMaterial.mjs'),
+  '../tirana-environment/urbanDaylight.mjs':await import('../webapp/src/games/tirana-environment/urbanDaylight.mjs'),
   three:T,'../tiranastreets/renderSettings':{},'../tirana-east/terrainCore.mjs':terrain,
   '../tirana-east/drapeGeometry':{...drape,appendGroundTriangle(out,...args){const count=out.length;drape.appendGroundTriangle(out,...args);emitted+=(out.length-count)/3;}},
   './cellWorkQueue.mjs':{CellWorkQueue},'../tirana-environment/EnvironmentMaterials':{EnvironmentMaterials:Finish},

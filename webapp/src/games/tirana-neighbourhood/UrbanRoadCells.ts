@@ -2,12 +2,12 @@ import {CITY_RADIUS, CITY_CACHE, runCityWork} from '../tiranastreets/renderSetti
 import {appendGroundTriangle,drapeGeometry} from '../tirana-east/drapeGeometry';
 import {urbanDistance} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
-import {corridorRoadMaterialId} from './streetCorridorMaterial.mjs';
+import {streetSurfaceStyle,streetProjection} from './streetCorridorMaterial.mjs';
 import {CellWorkQueue} from './cellWorkQueue.mjs';
 import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {cutChannels,surfaceGeometry} from '../tirana-environment/riverGeometry';
-import {roadRing,generatedPavingRing,splitRoadCells,clipRingToBounds,type Road} from '../tirana-environment/roadSurfaceCore.mjs';
+import {roadBendCaps,roadRing,generatedPavingRing,splitRoadCells,clipRingToBounds,type Road} from '../tirana-environment/roadSurfaceCore.mjs';
 import {URBAN_ASPHALT} from '../tirana-environment/urbanDaylight.mjs';
 import {cutRoads,prepareRoadSurfaceIndex} from '../tirana-environment/roadSurfaceRegistry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -33,24 +33,57 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
     varying vec2 vUrbanSurface;
     uniform float urbanWear;
     varying vec2 vCorridorMaterial;
-    ${pavement?`
     vec2 stoneBond(vec2 metres,vec2 metresAA,vec2 tile,float stagger){
      vec2 uv=metres/tile;
      vec2 aa=clamp(metresAA/tile,.001,.45);
      uv.x+=stagger*mod(floor(uv.y),2.0);
      vec2 line=1.0-smoothstep(vec2(.012),vec2(.012)+aa,abs(fract(uv+.5)-.5));
-     float variation=fract(dot(floor(uv),vec2(.2187,.3413)));
+     vec2 cell=fract(floor(uv)*vec2(.1031,.1379));
+     float variation=vCorridorMaterial.x>.5&&vCorridorMaterial.x<18.5
+      ? fract(dot(floor(uv),vec2(.2187,.3413))) : fract(19.19*dot(cell,cell.yx+.33));
      float fade=1.0-smoothstep(.09,.3,max(aa.x,aa.y));
      return vec2(max(line.x,line.y),variation-.5)*fade;
-    }`:''}
+    }
     float urbanMottle(vec2 p);
     vec3 urbanCorridorTone(vec2 metres){
+     vec2 metresAA=fwidth(metres);
+     float style=vCorridorMaterial.x;
+     float pixel=max(metresAA.x,metresAA.y);
+     // Ground materials not already covered by an authored corridor. The
+     // IDs mirror STREET_FINISH. Stone beds are continuous across cell seams.
+     if(style>18.5 && style<21.5){
+      if(style>19.5 && style<20.5){
+       float grain=urbanMottle(metres*3.9);
+       return ${pavement?'vec3(1.16,.97,.71)':'vec3(1.67,1.35,1.04)'}*(.88+.24*grain);
+      }
+      bool pavers=style>20.5;
+      vec2 bond=stoneBond(metres,metresAA,pavers?vec2(.34,.18):vec2(1.65,1.12),pavers ? .5 : 0.);
+      vec3 concrete=${pavement?'vec3(1.17,1.15,1.11)':'vec3(1.53,1.49,1.4)'};
+      vec3 stone=${pavement?'vec3(1.31,1.21,1.08)':'vec3(1.61,1.43,1.23)'};
+      return (pavers?stone:concrete)*(1.-.34*bond.x+.21*bond.y);
+     }
      ${pavement?`
      // Contrast and bonding are authored art; the existing pavement normal
      // and roughness maps still set the fine relief.
-     vec2 metresAA=fwidth(metres);
      vec3 palette; vec2 tile; float stagger;
-     if(vCorridorMaterial.x<.5)return vec3(1.0);
+     float across=vCorridorMaterial.y;
+     float aa=clamp(fwidth(across),.001,.5);
+     if(style>21.5 && style<22.5){
+      float tread=fract(across);
+      float face=1.-smoothstep(.06,.09+aa,tread);
+      float lip=1.-smoothstep(.025,.045+aa,abs(tread-.22));
+      float fade=1.-smoothstep(.12,.43,aa);
+      return vec3(1.27,1.21,1.15)*(1.+fade*(.32*lip-.53*face));
+     }
+     if(style<.5){
+      vec2 bond=stoneBond(metres,metresAA,vec2(.62,.39),.5);
+      // Generated aprons encode 48 units per metre from the actual
+      // carriageway. Explicit walkways use neutral 127, never a fake curb.
+      float kerb=1.-smoothstep(8.,9.5,across);
+      float joint=1.-smoothstep(.44,1.5,abs(across-9.));
+      float edge=(.19*kerb-.31*joint)*(1.-smoothstep(.05,.22,pixel));
+      return vec3(1.15,1.13,1.1)*(1.+edge+(.23*bond.y-.25*bond.x)*(1.-kerb));
+     }
      if(vCorridorMaterial.x>17.5&&vCorridorMaterial.x<18.5){
       // Pale stone with authored staggered joints. A promenade-wide grid stays
       // continuous through the streamed segments and fades at distance.
@@ -96,10 +129,14 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
      return palette*(1.0-.34*bond.x+.30*bond.y+alternating-medallion);`:`
      // Signed across-road coordinate is interpolated from the source ring.
      // Soft darker shoulders are surface weathering, not paint or lanes.
-     if(vCorridorMaterial.x<.5)return vec3(1.0);
-     float shoulder=smoothstep(.73,1.0,abs((vCorridorMaterial.y-127.0)/127.0));
+     float across=abs((vCorridorMaterial.y-127.0)/127.0);
+     float shoulder=smoothstep(.76,1.0,across);
      vec3 tone;
-     if(vCorridorMaterial.x<1.5)tone=vec3(1.065,1.05,1.025);
+     if(style<.5)tone=vec3(1.);
+     else if(style>24.5)tone=vec3(.92,.946,.975);
+     else if(style>23.5)tone=vec3(1.11,1.07,1.02);
+     else if(style>22.5)tone=vec3(1.034,1.019,.992);
+     else if(vCorridorMaterial.x<1.5)tone=vec3(1.065,1.05,1.025);
      else if(vCorridorMaterial.x<2.5)tone=vec3(.950,.975,1.01);
      else if(vCorridorMaterial.x<3.5)tone=vec3(.96,.975,.99);
      else if(vCorridorMaterial.x<4.5)tone=vec3(1.025,1.035,1.07);
@@ -121,7 +158,22 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
       float fine=urbanMottle(metres*2.7);
       return vec3(1.58,1.37,1.105)*(1.0+.065*shoulder+.18*(fine-.5));
      }
-     return tone*(1.0-.18*shoulder);`}
+     if(style>.5 && style<18.5)return tone*(1.-.18*shoulder);
+     // Narrow, irregular gutter dust and occasional darker asphalt infill.
+     // Restrict fine detail to the near field so it never resembles paint.
+     float finish=1.-.18*shoulder;
+     if(pixel<.31){
+      float fine=urbanMottle(metres*4.6);
+      float dust=smoothstep(.91,1.,across+.041*(fine-.5));
+      vec2 uv=metres/vec2(8.7,6.4);
+      vec2 key=fract(floor(uv)*vec2(.373,.739)+.153);
+      vec2 delta=abs(fract(uv)-.29-.42*key);
+      vec2 size=vec2(.123,.083)+.056*key;
+      float d=max(delta.x-size.x,delta.y-size.y)+.014*(fine-.5);
+      float repair=(1.-smoothstep(-.003,.007+pixel*.08,d))*step(.63,key.y);
+      finish+=(.20*dust-.135*repair+.095*(fine-.5))*(1.-smoothstep(.07,.31,pixel));
+     }
+     return tone*finish;`}
     }
     // Three staggered triangular waves. No extra texture taps or trig.
     float urbanMottle(vec2 p) {
@@ -132,10 +184,17 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
      return dot(v,vec3(.54,.30,.16));
     }`)
    .replace('#include <color_fragment>',`#include <color_fragment>
+    // Keep the original fine relief. For tagged stone/concrete, damp the
+    // baked asphalt fissures or old grid before laying the new joint pattern.
+    float surfaceId=vCorridorMaterial.x;
+    if(surfaceId>18.5&&surfaceId<22.5){
+     float soften=surfaceId>19.5&&surfaceId<20.5 ? .075 : ${pavement?'.23':'.18'};
+     diffuseColor.rgb=mix(diffuseColor.rgb,diffuse,soften);
+    }
     float weathering=urbanMottle(vUrbanSurface);
     diffuseColor.rgb*=(1.0+urbanWear*(weathering-.60))*urbanCorridorTone(vUrbanSurface);`);
  };
- material.customProgramCacheKey=()=> `tirana-shared-street-weathering-v7-${pavement?'pavement':'asphalt'}`;
+ material.customProgramCacheKey=()=> `tirana-shared-street-weathering-v8-${pavement?'pavement':'asphalt'}`;
 }
 
 /** One surface owner for the complete city. Cheap asphalt reaches the horizon;
@@ -144,12 +203,14 @@ export class UrbanRoadCells {
  readonly group=new T.Group();
  private materials:EnvironmentMaterials;
  private cells:Map<string,Cell>;
+ private readonly bends=roadBendCaps(WORLD.roads);
  private visible=new Set<Cell>();private cache=new Set<Cell>();
  private districts:District[]=[];private districtJobs=new CellWorkQueue();
  private districtCache=new Set<District>();private selectedDistricts=new Set<District>();
  private tick=0;private last=-Infinity;private dead=false;
  private viewer={x:Infinity,z:Infinity};private battery?:boolean;
  private jobs=new CellWorkQueue();
+ private roadTurns=0;
  private asphalt=new T.MeshStandardMaterial({color:0x777b78,roughness:URBAN_ASPHALT.roughness,metalness:URBAN_ASPHALT.metalness});
  private pavement=new T.MeshStandardMaterial({color:0xb5afa3,roughness:.92});
  private textures=new Set<T.Texture>();
@@ -157,7 +218,7 @@ export class UrbanRoadCells {
   this.materials=new EnvironmentMaterials(loadTextures);this.materials.apply(this.pavement,'concrete_pavement');this.asphalt.userData.environmentSurface=true;
   this.asphalt.userData.environmentRoad=true;this.asphalt.normalScale.setScalar(URBAN_ASPHALT.normalStrength);
   applyStreetWeathering(this.asphalt,.31);applyStreetWeathering(this.pavement,.22,true);
-  this.cells=splitRoadCells(WORLD.roads);this.group.name='Tirana:streamed-road-cells';
+  this.cells=splitRoadCells(WORLD.roads,240,this.bends);this.group.name='Tirana:streamed-road-cells';
   // Index source records only. Tessellating every road in the region here used
   // hundreds of MB before the loading UI could paint on a phone.
   const districts=new Map<string,District>();
@@ -210,32 +271,60 @@ export class UrbanRoadCells {
  }
  private *buildDistrict(d:District):Generator<void,void>{
   const root=new T.Group();root.name=`Complete road surfaces ${d.key}`;
+  // White edge lines arrive before the road stream. Partition only the
+  // viewer's nearest blocks, freezing the anchor for this job. Keep the
+  // original array and every segment intact, including out-of-cell ends.
+  const viewer=this.viewer;
+  let roads=d.roads,priority=0;
+  if(roads.length>32&&distanceToBounds(viewer,d.bounds)<100){
+   const near:Road[]=[],next:Road[]=[],rest:Road[]=[];
+   for(let i=0;i<roads.length;i++){
+    const road=roads[i],{a,b}=road;
+    const dx=Math.max(Math.min(a[0],b[0])-viewer.x,0,viewer.x-Math.max(a[0],b[0]));
+    const dz=Math.max(Math.min(a[1],b[1])-viewer.z,0,viewer.z-Math.max(a[1],b[1]));
+    const d2=dx*dx+dz*dz;
+    if(d2<45*45&&!road.walk)near.push(road);
+    else if(d2<135*135)next.push(road);
+    else rest.push(road);
+    if(i%512===511)yield;
+   }
+   roads=near.concat(next,rest);
+   priority=Math.min(16,near.length);
+  }
   try{
-   for(let start=0;start<d.roads.length;start+=256){
+   for(let start=0;start<roads.length;start+=256){
     const drive:number[]=[],walk:number[]=[],driveStyles:number[]=[],walkStyles:number[]=[];
-    for(let index=start;index<Math.min(start+256,d.roads.length);index++){
-     const r=d.roads[index],ring=roadRing(r),style=corridorRoadMaterialId(r);
+    let first:T.Mesh|undefined;
+    for(let index=start;index<Math.min(start+256,roads.length);index++){
+     const r=roads[index],ring=roadRing(r,r.w,.06,this.bends),style=streetSurfaceStyle(r);
      if(ring){const positions=r.walk?walk:drive,y=r.bridge?.16:r.walk?.071:.09;
-      let lateral:{x:number;z:number;bias:number}|undefined;
-      if(style&&!r.walk&&!r.bridge){
-       const dx=r.b[0]-r.a[0],dz=r.b[1]-r.a[1],scale=2/(r.w*Math.hypot(dx,dz));
-       const x=-dz*scale,z=dx*scale;lateral={x,z,bias:-x*r.a[0]-z*r.a[1]};
-      }
+      const lateral=streetProjection(r,style);
       for(let i=1;i<ring.length-1;i++){
        const [a,b,c]=[ring[0],ring[i],ring[i+1]],face=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])>0?[a,c,b]:[a,b,c];
        yield* this.appendSurface(root,positions,!!r.walk,face[0],face[1],face[2],y,r.walk?walkStyles:driveStyles,style,lateral);
       }
      }
+     // Publish the first short batch while the rest is tessellating.
+     // Never duplicate draped hillside chunks or retain an extra draw.
+     if(index+1===priority&&drive.length&&drive.length<=priority*18&&!root.children.length){
+      first=this.surfaceMesh(drive,false,driveStyles);
+      root.add(first);this.group.add(root);
+     }
      if((index-start)%8===7)yield;
     }
-    if(drive.length){root.add(this.surfaceMesh(drive,false,driveStyles));yield;}if(walk.length){root.add(this.surfaceMesh(walk,true,walkStyles));yield;}
+    if(first){first.removeFromParent();first.geometry.dispose();}
+    if(drive.length)root.add(this.surfaceMesh(drive,false,driveStyles));
+    if(walk.length)root.add(this.surfaceMesh(walk,true,walkStyles));
+    if(priority&&!root.parent)this.group.add(root);
+    yield;
    }
-   d.root=root;root.visible=this.selectedDistricts.has(d);this.group.add(root);this.districtCache.add(d);this.trimDistrictCache();
+   d.root=root;root.visible=this.selectedDistricts.has(d);if(!root.parent)this.group.add(root);this.districtCache.add(d);this.trimDistrictCache();
   }finally{if(d.root!==root)this.releaseDistrictRoot(root);}
  }
  private selectDistricts(viewer:{x:number;z:number}){
+  const home=`${Math.floor(viewer.x/960)}:${Math.floor(viewer.z/960)}`;
   const selected=this.districts.filter(d=>distanceToBounds(viewer,d.bounds)<=SURFACE_RADIUS)
-   .sort((a,b)=>distanceToBounds(viewer,a.bounds)-distanceToBounds(viewer,b.bounds));
+   .sort((a,b)=>Number(b.key===home)-Number(a.key===home)||distanceToBounds(viewer,a.bounds)-distanceToBounds(viewer,b.bounds));
   this.selectedDistricts=new Set(selected);for(const d of selected)d.used=this.tick;
   this.districtJobs.sync(selected.filter(d=>!d.root).map(d=>({key:d.key,create:()=>this.buildDistrict(d)})));
   for(const d of this.districtCache){d.root!.visible=this.selectedDistricts.has(d);if(!d.root!.visible&&distanceToBounds(viewer,d.bounds)>RETAIN_RADIUS)this.releaseDistrict(d);}
@@ -260,12 +349,21 @@ export class UrbanRoadCells {
    prepareRoadSurfaceIndex();
    for(const r of cell.roads){
     // InfrastructureLayer owns elevated bridge sidewalks and pedestrian decks.
-    {const ring=generatedPavingRing(r);if(ring)
+    {const ring=generatedPavingRing(r,this.bends);if(ring)
      for(const polygon of this.clip(ring,cell))for(const dry of cutChannels(polygon[0],polygon.slice(1)))
       for(const cleared of cutRoads(dry)){
        const geometry=drapeGeometry(surfaceGeometry(cleared,.075,PAVEMENT_REPEAT_METRES),PAVEMENT_REPEAT_METRES);
-       const styles=new Uint8Array(geometry.getAttribute('position').count*2),style=corridorRoadMaterialId(r,true);
-       for(let v=0;v<styles.length;v+=2){styles[v]=style;styles[v+1]=127;}
+       const styles=new Uint8Array(geometry.getAttribute('position').count*2),style=streetSurfaceStyle(r,true);
+       const pos=geometry.getAttribute('position'),projection=streetProjection(r,style);
+       for(let v=0;v<pos.count;v++){
+        styles[2*v]=style;
+        let encoded=127;
+        if(projection){
+         const u=pos.getX(v)*projection.x+pos.getZ(v)*projection.z+projection.bias;
+         encoded=r.walk?127+127*u:Math.min(127,24*r.w*(Math.abs(u)-1));
+        }
+        styles[2*v+1]=Math.round(Math.max(0,Math.min(254,encoded)));
+       }
        geometry.setAttribute('corridorMaterial',new T.BufferAttribute(styles,2));parts.push(geometry);
       }
     }
@@ -289,7 +387,7 @@ export class UrbanRoadCells {
    }
    const distance=(c:Cell)=>(c.x-viewer.x)**2+(c.z-viewer.z)**2;
    selected.sort((a,b)=>distance(a)-distance(b));this.visible=new Set(selected);
-   // All roads first; costly close detail never delays the wider road network.
+   // Index close paving separately so distant surfaces can continue streaming.
    for(const c of selected){c.used=this.tick;if(!c.root&&distance(c)<(battery?300:520)**2)this.buildRoad(c).next();}
    for(const c of selected)if(c.root&&!c.paving&&distance(c)<(battery?300:520)**2)tasks.push({key:c.key+":paving",create:()=>this.buildPaving(c)});
    this.jobs.sync(tasks);
@@ -297,7 +395,13 @@ export class UrbanRoadCells {
    const stale=[...this.cache].filter(c=>!this.visible.has(c)).sort((a,b)=>(a.used||0)-(b.used||0));
    while(this.cache.size>(battery?CITY_CACHE.battery:CITY_CACHE.high)&&stale.length)this.release(stale.shift()!);
   }
-  runCityWork(this.districtJobs.length?this.districtJobs:this.jobs, battery);
+  // Always finish the viewer’s district first. Once the street is visible,
+  // reserve every third turn of the same budget for nearby sidewalks. A
+  // continuously moving viewer should not have to load the full 2.2km
+  // district radius before the first nearby pavement can appear.
+  const pavingTurn=this.jobs.length>0 && ++this.roadTurns%3===0 &&
+    [...this.selectedDistricts].some(d=>d.root && distanceToBounds(viewer,d.bounds)<45);
+  runCityWork(this.districtJobs.length && !pavingTurn ? this.districtJobs : this.jobs, battery);
   if(this.cache.size>(battery?CITY_CACHE.battery:CITY_CACHE.high)){
    const stale=[...this.cache].filter(c=>!this.visible.has(c)).sort((a,b)=>(a.used||0)-(b.used||0));
    while(this.cache.size>(battery?CITY_CACHE.battery:CITY_CACHE.high)&&stale.length)this.release(stale.shift()!);
