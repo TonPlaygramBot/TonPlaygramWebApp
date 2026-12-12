@@ -1,29 +1,23 @@
-import { burstTime, lightDuration, paintColors, slingDuration, paintReady, type NeonAction, type startNeon } from './neon.mjs';
-import type { BindDisplay } from './ArtBar';
+import { lightDuration, paintReady as warmup, type NeonAction, type startNeon } from './neon.mjs';
 
 type Props = {
   neon: ReturnType<typeof startNeon>;
   index: number;
   laserReady: boolean;
-  slingReady: boolean;
+  paintReady: boolean;
   choose: (kind: NeonAction) => void;
-  bind: BindDisplay;
-  holding: boolean;
 };
 
-export function NeonBar({ neon, index, laserReady, slingReady, choose, bind, holding }: Props) {
-  const { age, slingAge, linked, reward, usedAt } = neon;
-  const waiting = age >= 0 && slingAge < 0;
-  const chain = waiting && slingReady;
-  const color = paintColors[neon.total % paintColors.length];
-  const count = neon.total === 1 ? '1 splash' : neon.total + ' splashes';
+export function NeonBar({ neon, index, laserReady, paintReady, choose }: Props) {
+  const { age, linkedAt, usedAt } = neon;
+  const waiting = age >= 0;
+  const chain = waiting && paintReady;
+  const color = '#ff1273';
   const status = waiting ? (chain ? 'Tap Paintball' : 'Lighting up') :
-    slingAge >= 0 ? (holding ? 'Drag to paint' : linked ? 'Neon combo' : slingAge < burstTime ? 'Paintball' : count) :
-    usedAt === index ? 'Bonus claimed' : '';
+    linkedAt >= 0 ? 'Tap Tag to paint' : usedAt === index ? 'Bonus claimed' : '';
   return <div className="rv-neon" role="group" aria-label="Neon show">
-    {status && <span className="rv-neon-tip" role="status" data-lit={chain || reward}>
+    {status && <span className="rv-neon-tip" role="status" data-lit={chain || linkedAt >= 0}>
       {status}
-      {slingAge >= 0 && <b className="rv-paint-swatch" style={{ background: color }} aria-hidden="true" />}
     </span>}
     <button type="button" aria-keyshortcuts="6" aria-label="Laser" title="Laser light show"
       data-active={age >= 0} disabled={!laserReady} onClick={() => choose('laser')}>
@@ -35,10 +29,10 @@ export function NeonBar({ neon, index, laserReady, slingReady, choose, bind, hol
         <path d="M10 26h12" stroke="#fff6dd" strokeLinecap="round" strokeWidth="3"/>
       </svg>
       Laser
-      {waiting && <i style={{ transform: 'scaleX(' + (chain ? (lightDuration - age) / (lightDuration - paintReady) : age / paintReady) + ')' }} />}
+      {waiting && <i style={{ transform: 'scaleX(' + (chain ? (lightDuration - age) / (lightDuration - warmup) : age / warmup) + ')' }} />}
     </button>
-    <button type="button" aria-keyshortcuts="7" aria-label="Paintball" title="Paintball mural"
-      data-ready={chain} data-active={slingAge >= 0} disabled={!slingReady && !holding} {...bind('sling')}>
+    <button type="button" aria-keyshortcuts="7" aria-label="Paintball" title="Equip Ink · hold and release Tag to paint"
+      data-ready={chain} data-active={linkedAt >= 0} disabled={!paintReady} onClick={() => choose('paintball')}>
       <kbd>7</kbd>
       <svg viewBox="0 0 32 28" width="29" height="25" aria-hidden="true" fill="none" strokeLinejoin="round">
         <path d="M13 7 8 1l1 8-8 1 7 4-5 8 10-3 2 8 4-8 9 5-3-9 6-4-9-1 1-8-6 6Z" fill={color} />
@@ -48,7 +42,6 @@ export function NeonBar({ neon, index, laserReady, slingReady, choose, bind, hol
         <circle cx="5" cy="5" r="2" fill={color} /><circle cx="29" cy="18" r="1.8" fill={color} />
       </svg>
       Paintball
-      {slingAge >= 0 && <i style={{ transform: 'scaleX(' + (1 - slingAge / slingDuration) + ')' }} />}
     </button>
   </div>;
 }

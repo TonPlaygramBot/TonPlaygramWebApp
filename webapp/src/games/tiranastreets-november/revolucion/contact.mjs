@@ -269,6 +269,32 @@ function playerContact(s, dt) {
   if (owner < 0) return releasePlayer(c);
   const officer = officerAt(c, owner);
   if (c.ownerId !== -1 && c.ownerId !== officer.id) return releasePlayer(c);
+  advanceContact(s, officer, owner, dt);
+}
+
+// Live sessions have a different actor array. The actual push chooses one
+// owner, and the same Story timeline drives the warning, pose and outcome.
+export function liveContact(s, dt) {
+  const c = s.contact, u = s.session;
+  if (!s.tour || s.tour.walking || s.outcome) return;
+  const id = c.ownerId >= 0 ? c.ownerId : u.crowd.metrics.pushedId;
+  const a = u.crowd.agents[id];
+  if (!a) return releasePlayer(c);
+  a.duel.reach = 0;
+  const dx = s.player.x - a.x, dz = s.player.z - a.z;
+  const interrupted = u.camera.kind === 'spectator' || a.faction !== 'police' ||
+    a.dispersing || a.state === 'stumble' || a.state === 'recover' ||
+    unavailable(a.duel) || a.duel.action || unavailable(s.duel.player) || u.dash ||
+    dx*dx + dz*dz > 1.5**2 || !unobstructed(s, a, s.player);
+  if (interrupted) return releasePlayer(c);
+  c.distress = Math.max(0,c.distress - dt / (1.55 * (hasBonus(s.equipped, 'goggles') ? blurFactor : 1)));
+  a.yaw = Math.atan2(-dx,-dz);
+  a.duel.facing = -a.yaw;
+  advanceContact(s, a, id, dt);
+}
+
+function advanceContact(s, officer, owner, dt) {
+  const c = s.contact;
   c.officer = owner;
   c.ownerId = officer.id;
   c.risk = clamp01(c.risk + dt / arrestTime);

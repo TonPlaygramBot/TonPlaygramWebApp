@@ -60,7 +60,7 @@ export function festivalFrame(age, reduced = false) {
  * @param {ArtKind | undefined} request
  * @param {number} dt
  * @param {ArtCue[]} cues
- * @param {ArtKind | 'sling'} [held]
+ * @param {ArtKind} [held]
  * @returns {ArtAction | null}
  */
 export function stepArt(current, request, dt, cues, held) {

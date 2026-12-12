@@ -337,13 +337,17 @@ function player(gltf: GLTF, original: boolean) {
     if (raised > .001) {
       const wave = .46 + .065 * Math.sin(mixer.time * 6);
       const bounce = .335 + .115 * cheerPulse(cheerAge);
-      reach('right', -.24, THREE.MathUtils.lerp(wave, bounce, raise), .13);
+      // The wide crowd salute is outside a portrait eye view. Keep the
+      // inflatable in front of the shoulder and bob it to the same beat.
+      if (firstPerson && inflatable.visible) reach('right', .105, bounce - .52, .50);
+      else reach('right', -.24, THREE.MathUtils.lerp(wave, bounce, raise), .13);
       for (const { bone, base } of upperBody) bone.quaternion.slerp(base, 1 - raised);
     }
     if (inflatable.visible) {
       // Follow the palm, keeping the print upright as the wrist rolls.
       model.worldToLocal(handPosition(inflatable.position));
-      inflatable.rotation.z = .095 + .025 * Math.sin(cheerAge * Math.PI * 2);
+      inflatable.rotation.x = firstPerson ? .24 : 0;
+      inflatable.rotation.z = (firstPerson ? -.05 : .095) + .025 * Math.sin(cheerAge * Math.PI * 2);
       inflatable.scale.setScalar(raise);
     }
     if (toss > 0) {

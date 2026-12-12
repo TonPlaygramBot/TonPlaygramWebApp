@@ -3,8 +3,10 @@ import { startCamera, stepCamera } from './sessionCamera.mjs';
 import { direct, startDirector } from './director.mjs';
 import { createInteraction, stepInteraction } from './interaction.mjs';
 import { keepInLane } from './streetLayout.mjs';
+import { hasBonus, staggerFactor } from './gear.mjs';
+import { stepStarMist } from './starMist.mjs';
 
-/** @typedef {{mode:'free'|'police'|'sandbox', count:number, police:boolean, seed:number, tension:number, hour:'day'|'dusk'|'night', weather:'clear'|'rain'|'fog', practice?:'contact'|'guard'|'panel'}} SessionConfig */
+/** @typedef {{mode:'free'|'police'|'sandbox', count:number, police:boolean, seed:number, tension:number, hour:'day'|'dusk'|'night', weather:'clear'|'rain'|'fog', district?:number, practice?:'contact'|'guard'|'panel'}} SessionConfig */
 
 export const modes = {
   story: 'Story', free: 'Free Protest', police: 'Police', sandbox: 'Riot Sandbox'
@@ -69,7 +71,7 @@ export function sessionMove(s, input, dt) {
   if (u.action && !wasActive) s.events.push(u.police ? 'clashBeat' : 'rally');
   s.chanting = u.action && !u.police && !u.pushTime;
   if (magnitude > .12 && !u.guard && !u.action && u.camera.kind !== 'first') {
-    u.playerYaw = Math.atan2(-motion.x, -motion.y);
+    u.playerYaw = Math.atan2(-motion.x, motion.y);
   } else if (u.camera.kind !== 'spectator') u.playerYaw = -u.camera.yaw;
   const rate = u.guard ? .47 : u.action ? .72 : 1;
   return { x: motion.x * rate, y: motion.y * rate, sprint: input.sprint && !u.guard && !u.action };
@@ -186,8 +188,16 @@ export function stepSession(s, input, dt, effects) {
   u.impact = Math.max(0, u.impact - dt);
   if (pressure > .65 && !u.guard && !u.dash && !u.impact) {
     u.impact = 1.5;
-    s.stagger = .24;
-    s.resolve = bound(s.resolve - 5);
+    let loss = 5;
+    if (!u.police) {
+      const absorbed = Math.min(s.armor, loss);
+      s.armor -= absorbed;
+      loss -= absorbed;
+      // A second contact cannot shorten recovery from a simultaneous slip.
+      const duration = .24 * (hasBonus(s.equipped, 'helmet') ? staggerFactor : 1);
+      s.stagger = Math.max(s.stagger, duration);
+    } else s.stagger = .24;
+    s.resolve = bound(s.resolve - loss);
     s.events.push('hit');
   }
   if (u.action || u.guard) s.stamina = bound(s.stamina - (u.guard ? 21 : 19) * dt);
@@ -211,4 +221,5 @@ export function stepSession(s, input, dt, effects) {
     if ((d.event === 'rain' || surge) && !s.hazards.length) s.nextEffect = s.elapsed;
   }
   if (s.patrolAge >= 0) s.patrolAge += dt;
+  stepStarMist(s, dt);
 }

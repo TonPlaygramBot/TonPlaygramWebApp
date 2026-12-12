@@ -1,7 +1,7 @@
 // All tests run in the march's local frame. A sweep spans exactly one simulation
 // tick. Times are fractions of the segment, including contacts at both ends.
 /** @typedef {'body'|'shield'|'asphalt'|'metal'|'glass'|'wall'} Material */
-/** @typedef {{t:number,x:number,y:number,z:number,dx:number,dz:number,material:Material,target:number|null}} Contact */
+/** @typedef {{t:number,x:number,y:number,z:number,dx:number,dz:number,nx:number,nz:number,material:Material,target:number|null}} Contact */
 
 const miss = Infinity;
 const epsilon = 1e-9;
@@ -56,15 +56,27 @@ function trace(s, from, to, r, authorId) {
   let t = edge(y - r, -dy);
   let material = /** @type {Material} */ ('asphalt');
   let target = /** @type {number|null} */ (null);
-  const wall = Math.min(edge(8.7 - r - x, dx), edge(8.7 - r + x, -dx),
+  // Inward horizontal normals let a spent chalk piece skip along the face.
+  let nx = 0, nz = 0;
+  const side = Math.min(edge(8.7 - r - x, dx), edge(8.7 - r + x, -dx));
+  const wall = Math.min(side,
     edge(3 - r - z, dz), edge(72 - r + z, -dz));
-  if (wall < t) { t = wall; material = 'wall'; }
+  if (wall < t) {
+    t = wall; material = 'wall';
+    if (wall === side) nx = Math.sign(dx);
+    else nz = Math.sign(dz);
+  }
   const panels = s.duel?.walls;
   if (panels) {
     for (const panel of panels) {
       const hit = box(x, y, z, dx, dy, dz, panel.minX, panel.maxX, panel.minY, panel.maxY,
         panel.minZ, panel.maxZ, r);
-      if (hit < t) { t = hit; material = panel.material; }
+      if (hit < t) {
+        t = hit; material = panel.material;
+        const horizontal = x + t*dx <= panel.minX - r + epsilon || x + t*dx >= panel.maxX + r - epsilon;
+        nx = horizontal ? Math.sign(dx) : 0;
+        nz = horizontal ? 0 : Math.sign(dz);
+      }
     }
   }
 
@@ -83,6 +95,9 @@ function trace(s, from, to, r, authorId) {
     const hit = box(u, y, v, du, dy, dv, -1.1, 1.1, 0, roof, -length, length, r);
     if (hit >= t) continue;
     t = hit;
+    const sideFace = Math.abs(u + t*du) >= 1.1 + r - epsilon;
+    nx = sideFace ? c * Math.sign(du) : sn * Math.sign(dv);
+    nz = sideFace ? -sn * Math.sign(du) : c * Math.sign(dv);
     const level = y + t*dy;
     material = level > (white ? 1.9 : 1.825) && level < roof-.2 && v + t*dv < (white ? -1.15 : -.7)
       ? 'glass' : 'metal';
@@ -124,16 +139,16 @@ function trace(s, from, to, r, authorId) {
           const level = .77 + .34*state.guard;
           const shield = box(u*c + v*sn, y, depth, du*c + dv*sn, dy, forward,
             -.36, .36, level-.57, level+.57, .32, .41, r);
-          if (shield < t) { t = shield; material = 'shield'; target = id; }
+          if (shield < t) { t = shield; material = 'shield'; target = id; nx = -sn; nz = c; }
         }
       }
       const body = cylinder(u, y, v, du, dy, dv, down ? .64 : 1.79, r);
-      if (body < t) { t = body; material = 'body'; target = id; }
+      if (body < t) { t = body; material = 'body'; target = id; nx = nz = 0; }
     }
   }
   if (t === miss) return null;
   const length = Math.hypot(dx, dz);
-  return { t, x: x + t*dx, y: y + t*dy, z: z + t*dz, material, target,
+  return { t, x: x + t*dx, y: y + t*dy, z: z + t*dz, material, target, nx, nz,
     dx: length ? dx / length : 0, dz: length ? dz / length : 0 };
 }
 

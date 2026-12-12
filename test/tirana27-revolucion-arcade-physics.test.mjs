@@ -169,3 +169,23 @@ test('matching motion of a tag and the cast preserves contact time across 200 ac
     }
   }
 });
+
+test('chalk uses the surface orientation for glancing contacts', () => {
+  const s = arena();
+  const side = sweep(s, point(7, 0), point(10, -2), .1);
+  near(side.nx, 1);
+  near(side.nz, 0);
+  const a = npc(0, 'police', 0, -2);
+  a.duel = pose(1, Math.PI + .25);
+  s.duel.actors.push(a);
+  const block = sweep(s, point(0, 0), point(0, -3), .1);
+  assert.equal(block.material, 'shield');
+  near(block.nx, Math.sin(.25));
+  near(block.nz, -Math.cos(.25));
+  s.duel.actors.length = 0;
+  s.trucks.push({model:'black',x:0,z:-4,yaw:Math.PI/4});
+  const corner = sweep(s, point(0, 0), point(0, -4), .1);
+  assert.equal(corner.material, 'metal');
+  near(corner.nx, Math.SQRT1_2);
+  near(corner.nz, -Math.SQRT1_2);
+});

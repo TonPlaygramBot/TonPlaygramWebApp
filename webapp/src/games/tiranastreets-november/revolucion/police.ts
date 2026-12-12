@@ -1,4 +1,5 @@
 import { createArcadePose } from './arcadePose';
+import { headwear, hoodie, type OfficerUnit } from './officerHeadwear';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -40,8 +41,9 @@ function frame(model: THREE.Group, yaw: number) {
 
 // The FNSH skin includes forearm and shoulder patches inside the long sleeves.
 // In the bent-arm pose they poke through the fabric. Drop only fully covered
-// triangles on this scene's selected index buffer, leaving hands and neck intact.
-function fitSleeves(model: THREE.Group, lod?: ForceLOD) {
+// triangles on this scene's selected index buffer, including the dense
+// facial surface hidden inside the opaque motorcycle helmet.
+function fitUniform(model: THREE.Group, closedHelmet: boolean, lod?: ForceLOD) {
   const skin = model.getObjectByName('Anatomical_head_and_hands');
   if (!(skin instanceof THREE.SkinnedMesh)) return;
   const geometry = lod?.get(skin.geometry) ?? skin.geometry;
@@ -50,7 +52,8 @@ function fitSleeves(model: THREE.Group, lod?: ForceLOD) {
   const hidden = new Uint8Array(position.count);
   for (let i = 0; i < hidden.length; i++) {
     const x = Math.abs(position.getX(i)), y = position.getY(i), z = position.getZ(i);
-    if ((x > .3 && z < .2) || (x > .11 && y > 1.5 && y < 1.61)) hidden[i] = 1;
+    if ((x > .3 && z < .22) || (x > .085 && y > 1.47 && y < 1.61) ||
+      y > (closedHelmet ? 1.672 : 1.8)) hidden[i] = 1;
   }
   const indices = geometry.index.array, visible = [];
   for (let i = 0; i < indices.length; i += 3) {
@@ -58,6 +61,39 @@ function fitSleeves(model: THREE.Group, lod?: ForceLOD) {
     if (!(hidden[a] && hidden[b] && hidden[c])) visible.push(a,b,c);
   }
   geometry.setIndex(visible);
+}
+
+// Both officers use the same two-island eye texture. Its source UVs land
+// on the pale margin of the atlas. Centre the irises in the existing lids.
+function alignEyes(model: THREE.Group) {
+  const eyes = model.getObjectByName('Eyeballs');
+  if (!(eyes instanceof THREE.SkinnedMesh)) return;
+  const {position,uv} = eyes.geometry.attributes;
+  if (!uv) return;
+  for (let i=0;i<position.count;i++) {
+    const x = position.getX(i);
+    const u = (x > 0 ? .705 : .29) + (x - Math.sign(x)*.032)/.048;
+    const v = (x > 0 ? .298 : .71) - (position.getY(i)-1.7365)/.048;
+    uv.setXY(i,u,v);
+  }
+}
+
+// Suppress the cap and its small embroidered letters in this scene's
+// selected index buffers. The same meshes also contain clothing and name
+// strips, so hiding entire mesh nodes would remove most of the uniform.
+function removeCap(model: THREE.Group, lod?: ForceLOD) {
+  model.traverse(part => {
+    if (!(part instanceof THREE.SkinnedMesh) || Array.isArray(part.material)) return;
+    if (!['Woven navy uniform','Pearl white paint'].includes(part.material.name)) return;
+    const geometry = lod?.get(part.geometry) ?? part.geometry;
+    if (!geometry.index) return;
+    const index = geometry.index.array, y = geometry.getAttribute('position');
+    const visible: number[] = [];
+    for (let i = 0; i < index.length; i += 3) {
+      if (y.getY(index[i]) < 1.70) visible.push(index[i],index[i+1],index[i+2]);
+    }
+    geometry.setIndex(visible);
+  });
 }
 
 function prepareOfficerRig(group: THREE.Group) {
@@ -152,10 +188,12 @@ export async function loadPolice(signal = new AbortController().signal) {
     sources.push(person.scene);
     signal.throwIfAborted();
     prepareForceUniform(person.scene, id);
+    alignEyes(person.scene);
     const lod = await loadForceLOD(person, id, bytes, signal).catch(() => undefined);
     if (lod) lods.push(lod);
     signal.throwIfAborted();
-    fitSleeves(person.scene, lod);
+    fitUniform(person.scene, id === support.id, lod);
+    removeCap(person.scene, lod);
     const root = frame(person.scene, Math.PI);
     materials.push(prepareHumanMaterials(root));
     return { root, lod, idle: motion(root, person.animations, 'Idle'), walk: motion(root, person.animations, 'Walk') };
@@ -165,46 +203,54 @@ export async function loadPolice(signal = new AbortController().signal) {
     const fnsh = await uniformRig(personBytes, uniform.id);
     const supportRig = supportBytes ? await uniformRig(supportBytes, support.id).catch(() => fnsh) : fnsh;
     signal.throwIfAborted();
-    // Reuse the bike unit's skeleton, fabric maps, and compact indices. A
-    // separate woven blue jacket keeps the two unshielded units distinct.
-    const blueTabs = nameTabs('OPERACIONALJA');
+    // Reuse the authored vest, eyes, face and skin weights. Headwear and
+    // tabs are rigid bind-space pieces, sharing one source per role.
+    const outfits = {
+      fnsh: headwear('fnsh'), shqiponjat: headwear('shqiponjat'), operacionalja: headwear('operacionalja')
+    };
+    const blackTabs = nameTabs('OPERACIONALE');
     const redTabs = supportRig === fnsh ? nameTabs('SHQIPONJAT') : undefined;
-    sources.push(blueTabs);
+    sources.push(...Object.values(outfits),blackTabs);
     if (redTabs) sources.push(redTabs);
-    let jacket: THREE.BufferGeometry | undefined;
-    const fallbackCoats = new Map<string, THREE.MeshStandardMaterial>();
-    function dress(group: THREE.Group, red: boolean) {
-      const tabs = (red ? redTabs : blueTabs)?.clone();
-      if (!tabs) return;
+    const coats = new Map<OfficerUnit,{geometry:THREE.BufferGeometry,material:THREE.MeshStandardMaterial}>();
+    function dress(group: THREE.Group, unit: OfficerUnit) {
       const scene = group.children[0].children[0];
-      scene.add(tabs);
-      scene.getObjectByName('spine02')!.attach(tabs);
-      group.traverse(part => {
-        if (!(part instanceof THREE.Mesh)) return;
-        const m = part.material;
-        if (m.name === 'Shqiponjat red fabric') {
-          // Retain the source's navy trousers and all the skin weights.
-          if (!jacket) {
-            const g = part.geometry.clone() as THREE.BufferGeometry;
-            const positions = g.getAttribute('position'), colors = g.getAttribute('color');
-            const tint = new THREE.Color(0x204975);
-            for (let i = 0; i < colors.count; i++) {
-              if (positions.getY(i) > .8) colors.setXYZ(i, tint.r, tint.g, tint.b);
-            }
-            jacket = g;
-            materials.push(() => g.dispose());
+      const attach = (bone: string, template: THREE.Group) => {
+        const item = template.clone();
+        scene.add(item);
+        scene.getObjectByName(bone)!.attach(item);
+      };
+      attach('head', outfits[unit]);
+      if (unit === 'fnsh') return;
+      const casual = unit === 'operacionalja';
+      const tabs = casual ? blackTabs : redTabs;
+      if (tabs) attach('spine02',tabs);
+      scene.traverse(part => {
+        if (!(part instanceof THREE.SkinnedMesh) || Array.isArray(part.material)) return;
+        if (!casual && part.material.name === 'Brown eyes CC0') part.visible = false;
+        if (!tabs || part.material.name !== 'Woven navy uniform') return;
+        // This mesh carries both the jacket and trousers. Preserve its
+        // weave and creases when tinting the denim and sweatshirt.
+        if (!coats.has(unit)) {
+          const geometry = part.geometry.clone();
+          const material = part.material.clone() as THREE.MeshStandardMaterial;
+          const position = geometry.getAttribute('position');
+          const rgb = new Float32Array(position.count * 3);
+          const jacket = new THREE.Color(casual ? hoodie : 0xa91823);
+          const trousers = casual ? new THREE.Color(0x365475) : material.color;
+          for (let i=0; i<position.count; i++) {
+            const t = position.getY(i) < 1 ? trousers : jacket;
+            t.toArray(rgb,i*3);
           }
-          part.geometry = jacket;
-        } else if (supportRig === fnsh && m.name === 'Woven navy uniform') {
-          // Continue with a local colour variant if the extra GLB was absent.
-          if (!fallbackCoats.has(group.name)) {
-            const coat = m.clone() as THREE.MeshStandardMaterial;
-            coat.color.set(red ? 0xa91823 : 0x204975);
-            fallbackCoats.set(group.name, coat);
-            materials.push(() => coat.dispose());
-          }
-          part.material = fallbackCoats.get(group.name)!;
+          geometry.setAttribute('color',new THREE.BufferAttribute(rgb,3));
+          material.color.setRGB(1,1,1);
+          material.vertexColors = true;
+          coats.set(unit,{geometry,material});
+          materials.push(() => { geometry.dispose(); material.dispose(); });
         }
+        const coat = coats.get(unit)!;
+        part.geometry = coat.geometry;
+        part.material = coat.material;
       });
     }
     const vehicle = await loader.parseAsync(carBytes, '');
@@ -222,12 +268,12 @@ export async function loadPolice(signal = new AbortController().signal) {
     }
 
     return {
-      officer(seed: number, unit: 'fnsh' | 'shqiponjat' | 'operacionalja' = 'fnsh') {
-        const { root, lod, idle, walk } = unit === 'fnsh' ? fnsh : supportRig;
+      officer(seed: number, unit: OfficerUnit = 'fnsh') {
+        const { root, lod, idle, walk } = unit === 'shqiponjat' ? supportRig : fnsh;
         const group = instance(root);
         group.name = unit;
         if (lod) applyForceLOD(group, lod, true);
-        if (unit !== 'fnsh') dress(group, unit === 'shqiponjat');
+        dress(group,unit);
         prepareOfficerRig(group);
         const mixer = new THREE.AnimationMixer(group);
         instances.set(group, mixer);

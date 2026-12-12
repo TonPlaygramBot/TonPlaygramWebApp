@@ -77,26 +77,56 @@ export function createGearDisplays(scene: THREE.Group, models: Record<GearId, TH
   bat.rotation.z = -.48;
   displays.push(display(bat, cheerItem));
 
-  return (march: March, time: number, reduced: boolean, hidden: boolean, tall: boolean) => {
+  const projected = new THREE.Vector3();
+  return (march: March, time: number, reduced: boolean, hidden: boolean, tall: boolean, first: boolean,
+    lens: THREE.PerspectiveCamera) => {
+    const camera = march.session?.camera;
+    const yaw = camera?.yaw ?? 0;
+    const sin = Math.sin(yaw), cos = Math.cos(yaw);
+    const focus = camera?.kind === 'spectator' && camera.detached ? camera : march.player;
+    const show = !hidden && !march.session?.police && march.gearPickups.length > 0;
+    const names = !first && !march.duel.player.selected && !march.art && !neonActive(march.neon) &&
+      (!camera || camera.kind === 'follow' || camera.kind === 'orbit');
     for (let i = 0; i < displays.length; i++) {
-      const item = march.gearPickups[i] ?? march.cheer;
       const { root, pad, float, label, labelSize } = displays[i];
-      const gap = distance(item, march.player);
-      root.visible = !hidden && !item.taken && gap < 30 && item.z < march.player.z + 2;
+      const item = i === gear.length ? march.cheer : march.gearPickups[i];
+      // Story faces down the route. A free camera can look back at items
+      // the player has already passed.
+      root.visible = show && !!item && !item.taken && distance(item, focus) < 30 &&
+        (!!camera || !!march.duel.player.selected || item.z < march.player.z + 2);
       if (!root.visible) continue;
       const pulse = reduced ? 0 : Math.sin(time * 2.8 + i);
       root.position.set(item.x, .055, item.z);
       const spin = reduced ? 0 : Math.sin(time * 1.65 + i) * .49;
-      float.rotation.set(-.06, .23 + spin, .05 * pulse);
+      float.rotation.set(-.06, .23 + spin - yaw, .05 * pulse);
       float.position.y = 1.01 + .09 * pulse;
       pad.scale.setScalar(1 + .075 * pulse);
       // Keep models and pickup rings in the world. At eye and shoulder
       // height nearby nameplates otherwise fill the portrait view.
-      label.visible = !march.duel.player.selected && march.art?.kind !== 'fireworks' && !neonActive(march.neon) && gap < 12 && item.z < march.player.z + .4;
+      const x = item.x - march.player.x, z = item.z - march.player.z;
+      const depth = x*sin - z*cos;
+      label.visible = names && depth > -.4 && x*x+z*z < 144;
+      if (!label.visible) continue;
       // Leave room for both starting pickups on narrow portrait screens.
       label.scale.copy(labelSize);
       if (tall && labelSize.x > 2.35) label.scale.multiplyScalar(2.35 / labelSize.x);
-      label.position.x = tall ? THREE.MathUtils.clamp((march.player.x - item.x) * .27, -.75, .75) : 0;
+      if (camera) label.scale.multiplyScalar(.85 / Math.max(1,camera.zoom * .8));
+      let shift = tall ? THREE.MathUtils.clamp(-(x*cos + z*sin) * .27, -.75, .75) : 0;
+      if (camera) {
+        // Project the anchor using the actual boom height and zoom. Never
+        // pull an off-screen label inward unless its pickup is still visible.
+        projected.set(item.x,root.position.y + 2.04,item.z)
+          .applyMatrix4(scene.matrixWorld).applyMatrix4(lens.matrixWorldInverse);
+        const half = -projected.z / lens.projectionMatrix.elements[0];
+        const edge = half * .94 - label.scale.x * .5;
+        if (edge < 0 || Math.abs(projected.x) > half + .12) {
+          label.visible = false;
+          continue;
+        }
+        shift = THREE.MathUtils.clamp(projected.x,-edge,edge) - projected.x;
+      }
+      label.position.x = shift * cos;
+      label.position.z = shift * sin;
       label.position.y = 2.04 + .055 * pulse;
     }
   };

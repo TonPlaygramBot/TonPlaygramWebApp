@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { begin, step } from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
-import { burstTime, paintLimit, slingDuration } from '../webapp/src/games/tiranastreets-november/revolucion/neon.mjs';
+import { commandArcade } from '../webapp/src/games/tiranastreets-november/revolucion/arcade.mjs';
+import { canPlayNeon, neonActive } from '../webapp/src/games/tiranastreets-november/revolucion/neon.mjs';
 
 const idle = { x: 0, y: 0, sprint: false, action: false };
 const laser = { ...idle, neon: 'laser' };
-const sling = { ...idle, neon: 'sling' };
-const combo = ['laser', 'neon'];
 
 function start() {
   const s = begin(0);
@@ -15,76 +14,86 @@ function start() {
   return s;
 }
 
-// One tap followed by idle frames, at 20 Hz.
 function play(s, input, frames) {
   step(s, input, .05);
   for (let i = 1; i < frames; i++) step(s, idle, .05);
 }
 
-function checkIdle(s) {
-  assert.equal(s.neon.age, -1);
-  assert.equal(s.neon.slingAge, -1);
-  assert.equal(s.neon.linked, false);
+const select = (s, kind) => commandArcade(s, { type: 'select', kind });
+function paint(s) {
+  select(s, 'ink');
+  commandArcade(s, { type: 'aim', x: 0, y: -.62 });
+  commandArcade(s, { type: 'down' });
+  commandArcade(s, { type: 'up' });
+}
+function stow(s) {
+  select(s, null);
+  step(s, idle, .05);
+  assert.equal(s.duel.player.selected, null);
 }
 
-test('one press makes one paint mark without a bonus at different frame rates', () => {
+test('one Ink release makes one paint mark without a bonus at different frame rates', () => {
   for (const frame of [1 / 60, .13]) {
     const s = start();
-    for (let i = 0; i * frame < 2.2; i++) {
-      step(s, [sling, laser, sling][i] ?? idle, frame);
-      assert.equal(s.events.length, Number(s.elapsed >= burstTime));
-      if (s.elapsed < slingDuration - 1e-8) assert.ok(s.neon.slingAge >= 0);
-      if (s.elapsed > slingDuration + frame) checkIdle(s);
-    }
+    const stock = s.duel.player.ammo.ink;
+    paint(s);
+    for (let i = 0; i * frame < 2.2; i++) step(s, idle, frame);
     assert.deepEqual(s.events, ['paint']);
-    assert.deepEqual(s.neon.marks, [{u: .5, v: .5, id: 0}]);
+    assert.equal(s.duel.effects.length, 1);
+    const [hit] = s.duel.effects;
+    assert.equal(hit.kind, 'ink');
+    assert.equal(hit.material, 'asphalt');
+    assert.equal(hit.target, null);
+    assert.equal(s.duel.player.ammo.ink, stock - 1);
     assert.equal(s.resolve, 60);
     assert.equal(s.boost, 0);
     assert.equal(s.neon.usedAt, -1);
   }
 });
 
-test('the release position stays on the poster through dragging, repeat taps and camera changes', () => {
+test('the paint mark stays in street coordinates through camera changes and expires', () => {
   const s = start();
-  s.view.held = 'sling';
-  play(s, sling, 20);
-  assert.equal(s.neon.marks.length, 0);
-  // A drag can finish between two simulation frames.
-  Object.assign(s.view, { yaw: 1.35, pitch: -.44, held: undefined });
-  step(s, idle, .05);
-  Object.assign(s.view, { yaw: -.8, pitch: .25 });
-  play(s, idle, 8);
-  assert.deepEqual(s.neon.marks, [{ id: 0, u: .91, v: .84 }]);
-  play(s, sling, 10);
-  assert.deepEqual(s.neon.marks[1], { id: 1, u: .09, v: .25 });
-  s.view.enabled = false;
-  play(s, sling, 12);
-  assert.deepEqual(s.events, ['paint', 'paint', 'paint']);
-  assert.equal(s.neon.marks[2].id, 2);
-  assert.deepEqual(s.neon.marks[0], { id: 0, u: .91, v: .84 });
+  paint(s);
+  play(s, idle, 10);
+  const [hit] = s.duel.effects;
+  const {x,y,z} = hit;
+  assert.ok(z < s.player.z && y > 0 && y < .1);
+  commandArcade(s, {type:'aim', x:1.3, y:.5});
+  play(s, idle, 11);
+  assert.equal(s.duel.yaw, 1.3);
+  assert.deepEqual([hit.x,hit.y,hit.z], [x,y,z]);
+  play(s, idle, 70);
+  assert.equal(s.duel.effects.length, 0);
+  assert.equal(start().duel.effects.length, 0);
 });
 
-test('the mural keeps bounded history and one light show cannot pay a second time', () => {
+test('the bounded contact pool replaces the poster and one light show cannot pay twice', () => {
   const s = start();
   play(s, laser, 15);
-  for (let i = 0; i < paintLimit + 3; i++) play(s, sling, 14);
-  assert.equal(s.neon.total, paintLimit + 3);
-  assert.equal(s.neon.marks.length, paintLimit);
-  assert.deepEqual(s.neon.marks.map(p => p.id), Array.from({ length: paintLimit }, (_, i) => i + 3));
+  for (let i = 0; i < 12; i++) {
+    paint(s);
+    play(s, idle, 23);
+    assert.ok(s.duel.effects.length > 0 && s.duel.effects.length <= 4);
+  }
+  assert.equal('marks' in s.neon, false);
   assert.equal(s.events.filter(cue => cue === 'neon').length, 1);
+  assert.equal(s.events.filter(cue => cue === 'paint').length, 11);
   assert.equal(s.resolve, 70);
-  assert.equal(start().neon.marks.length, 0);
+  assert.equal(s.duel.player.ammo.ink, 4);
 });
 
 test('the light show ignores early taps and expires after 4.2 seconds', () => {
   const s = start();
   play(s, laser, 12);
-  step(s, sling, .04);
-  assert.equal(s.neon.slingAge, -1);
+  assert.equal(canPlayNeon(s,'paintball'),false);
+  select(s,'ink');
+  step(s,idle,.04);
+  assert.equal(s.duel.player.selected, null);
   play(s, laser, 71);
   assert.ok(s.neon.age > 4.1);
   step(s, idle, .05);
-  checkIdle(s);
+  assert.equal(neonActive(s.neon),false);
+  assert.equal(s.neon.linkedAt,-1);
   assert.deepEqual(s.events, ['laser']);
 });
 
@@ -92,40 +101,41 @@ test('a link at .65 seconds pays only on the paint splash, once per objective', 
   const s = start();
   play(s, laser, 13);
   assert.equal(s.neon.age, .65);
-  play(s, sling, 7);
-  assert.equal(s.neon.linked, true);
-  assert.deepEqual(s.events, combo.slice(0, -1));
+  assert.equal(canPlayNeon(s,'paintball'),true);
+  paint(s);
+  play(s, idle, 4);
+  assert.equal(s.neon.linkedAt, 0);
+  assert.deepEqual(s.events, ['laser']);
   assert.equal(s.resolve, 60);
   assert.equal(s.boost, 0);
-  step(s, idle, .05);
-  assert.deepEqual(s.events.splice(0), combo);
+  for (let i=0; i<10 && s.duel.effects.length === 0; i++) step(s, idle, .05);
+  assert.equal(s.duel.effects.length, 1);
+  assert.deepEqual(s.events.splice(0), ['laser','neon']);
   assert.equal(s.resolve, 70);
   assert.equal(s.boost, 5);
   assert.equal(s.neon.usedAt, 0);
   play(s, idle, 20);
-  checkIdle(s);
+  stow(s);
   const boost = s.boost;
   play(s, laser, 14);
-  play(s, sling, 39);
+  paint(s);
+  play(s, idle, 39);
   assert.deepEqual(s.events, ['laser', 'paint']);
   assert.equal(s.resolve, 70);
   assert.ok(Math.abs(s.boost - (boost - 53 * .05)) < 1e-8);
-  checkIdle(s);
 });
 
 test('a late link finishes the whole animation and caps resolve at 100', () => {
   const s = start();
   s.resolve = 98;
   play(s, laser, 82);
-  play(s, sling, 26);
-  assert.equal(s.neon.linked, true);
-  assert.ok(s.neon.age >= 0 && s.neon.slingAge > 0);
-  assert.deepEqual(s.events, combo);
+  paint(s);
+  play(s, idle, 26);
+  assert.equal(s.duel.player.action, null);
+  assert.deepEqual(s.events, ['laser','neon']);
   assert.equal(s.resolve, 100);
-  play(s, idle, 2);
-  checkIdle(s);
   for (const fresh of [begin(0), begin(1)]) {
-    checkIdle(fresh);
+    assert.equal(fresh.neon.linkedAt, -1);
     assert.equal(fresh.neon.usedAt, -1);
     assert.equal(fresh.boost, 0);
   }
@@ -135,11 +145,33 @@ test('timing out before a splash cancels the unearned bonus', () => {
   const s = start();
   play(s, laser, 14);
   s.seconds = .24;
-  play(s, sling, 45);
+  paint(s);
+  play(s, idle, 45);
   assert.equal(s.outcome, 'timeout');
   assert.deepEqual(s.events, ['laser', 'lose']);
   assert.equal(s.resolve, 60);
   assert.equal(s.boost, 0);
+});
+
+test('stowing or missing the street cancels the link and awards no sprint', () => {
+  for (const cancel of [true,false]) {
+    const s = start();
+    play(s, laser, 14);
+    select(s,'ink');
+    step(s,idle,.05);
+    assert.equal(s.neon.linkedAt,0);
+    if (cancel) stow(s);
+    else {
+      commandArcade(s,{type:'aim',x:0,y:.7});
+      commandArcade(s,{type:'down'});
+      commandArcade(s,{type:'up'});
+      play(s,idle,61);
+      assert.equal(s.duel.last.material,'');
+    }
+    assert.equal(s.neon.linkedAt,-1);
+    assert.equal(s.boost,0);
+    assert.deepEqual(s.events,['laser']);
+  }
 });
 
 test('the animation leaves walking, pickups and the street simulation unchanged', () => {
@@ -156,35 +188,45 @@ test('the animation leaves walking, pickups and the street simulation unchanged'
   }
 });
 
-test('a rally ending during a paint display preserves the new objective’s bonus', () => {
+test('a rally ending after Ink selection preserves the new objective’s bonus', () => {
   const s = start();
   const { x, z } = s.chapter.stops[0];
   Object.assign(s.player, { x, z });
   for (let i = 0; i < 55; i++) {
-    step(s, { ...idle, action: true, neon: i === 0 ? 'laser' : i === 14 ? 'sling' : undefined }, .05);
+    if (i === 14) select(s,'ink');
+    step(s, { ...idle, action: true, neon: i === 0 ? 'laser' : undefined }, .05);
   }
   assert.equal(s.index, 1);
+  assert.equal(s.neon.linkedAt, 0);
+  paint(s);
+  play(s,idle,23);
   assert.equal(s.neon.usedAt, 0);
   assert.equal(s.resolve, 60 + 12 + 10);
+  stow(s);
   play(s, laser, 14);
-  play(s, sling, 39);
+  paint(s);
+  play(s, idle, 39);
   assert.equal(s.neon.usedAt, 1);
   assert.equal(s.events.filter(cue => cue === 'neon').length, 2);
   assert.equal(s.resolve, 92);
 });
 
-test('neon, street art and cheers cannot overlap, including simultaneous taps', () => {
-  for (const neon of [laser, sling]) {
+test('neon, paintball, street art and cheers cannot overlap, including simultaneous taps', () => {
+  for (const activity of [laser, { ink: true }]) {
     for (const other of [{ ...idle, art: 'egg' }, { ...idle, cheer: true }]) {
-      for (const [first, next] of [[neon, other], [other, neon], [{ ...neon, ...other }, idle]]) {
+      for (const [first, next] of [[activity, other], [other, activity], [{ ...activity, ...other }, idle]]) {
         const s = start();
         Object.assign(s.player, { x: s.cheer.x, z: s.cheer.z });
         step(s, idle, .05);
-        step(s, first, .05);
-        const active = () => [s.neon.age >= 0 || s.neon.slingAge >= 0, !!s.art, s.cheer.age >= 0];
+        const tap = input => {
+          if (input.ink) select(s,'ink');
+          step(s, {...idle,...input}, .05);
+        };
+        tap(first);
+        const active = () => [neonActive(s.neon), !!s.duel.player.selected, !!s.art, s.cheer.age >= 0];
         const initial = active();
         assert.equal(initial.filter(Boolean).length, 1);
-        step(s, next, .05);
+        tap(next);
         assert.deepEqual(active(), initial);
       }
     }

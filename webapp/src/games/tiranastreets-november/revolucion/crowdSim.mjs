@@ -65,13 +65,13 @@ export function createCrowd(count = 60, seed = 27, tension = 45) {
       state: /** @type {CrowdState} */ ('idle'), stateTime: 0,
       shield: 0, wet: 0, distress: 0, balance: 100, touching: false,
       danger: 10, neighbours: 0, cooldown: 0, impact: 0, slipping: false,
-      chanting: false, dispersing: false, cell: 0, startled: false
+      chanting: false, dispersing: false, starBreak: 0, cell: 0, startled: false
     };
   });
   return {
     agents, tick: 0, event: '', heads: new Int16Array(columns * rows), next: new Int16Array(size),
     metrics: { contacts: 0, nearby: 0, stumbles: 0, tension: scale(tension), meanMorale: 75,
-      pressure: 0, touching: false, pushed: false, pairs: 0, decisions: 0 }
+      pressure: 0, touching: false, pushed: false, pushedId: -1, pairs: 0, decisions: 0 }
   };
 }
 
@@ -98,7 +98,7 @@ function decide(a, frame, distance2, dt) {
   const police = a.side < 0;
   const influence = distance2 < 4.8 ** 2 && action && police === frame.police;
   const sway = Math.sin(time * .7 + a.phase);
-  a.dispersing = event === 'disperse' || a.resolve < 24 || a.stamina < (a.dispersing ? 36 : 12);
+  a.dispersing = a.starBreak > 0 || event === 'disperse' || a.resolve < 24 || a.stamina < (a.dispersing ? 36 : 12);
   const close = !a.dispersing && event !== 'calm' && (event === 'clash' || a.tension > 72);
   const grouping = event === 'gather' || event === 'arrival';
   const spread = a.dispersing ? 1.21 : grouping ? .89 : 1;
@@ -253,6 +253,7 @@ function meetPlayer(a, frame, metrics) {
         p.vz += impulse * nz * .48;
         a.impact = Math.max(a.impact, 42);
         metrics.pushed = true;
+        metrics.pushedId = a.id;
       }
     }
   }
@@ -313,8 +314,10 @@ export function stepCrowd(crowd, frame, dt) {
   metrics.contacts = metrics.nearby = metrics.stumbles = metrics.tension = metrics.meanMorale = 0;
   metrics.pressure = metrics.pairs = metrics.decisions = 0;
   metrics.touching = metrics.pushed = false;
+  metrics.pushedId = -1;
   for (const a of agents) {
     a.touching = a.startled = false;
+    if (a.starBreak > 0) a.starBreak = Math.max(0, a.starBreak - dt);
     a.neighbours = a.impact = 0;
     a.danger = 10;
     const viewDistance = (a.x - camera.x) ** 2 + (a.z - camera.z) ** 2;

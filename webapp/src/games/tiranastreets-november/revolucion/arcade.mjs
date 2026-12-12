@@ -4,7 +4,7 @@ import { arcadeGrip } from './arcadeGrip.mjs';
 import { sweep, clearPath } from './arcadePhysics.mjs';
 import { thinkArcade } from './arcadeMind.mjs';
 import { cameraInput } from './sessionCamera.mjs';
-import { neonActive } from './neon.mjs';
+import { canPlayNeon, linkPaint, neonActive, paintContact } from './neon.mjs';
 
 
 export const kits = {
@@ -15,9 +15,10 @@ export const kits = {
 };
 /** @typedef {keyof typeof kits} Kit */
 /** @typedef {{x:number,y:number,z:number}} Spot */
-/** @typedef {{id:number,author:number,kind:Kit,age:number,phase:'wind'|'active'|'follow'|'recover',charge:number,wind:number,active:number,follow:number,recovery:number,spent:boolean,resolved:boolean,targets:number[],time:number,hand:Spot|null}} Action */
+/** @typedef {{id:number,author:number,kind:Kit,age:number,phase:'wind'|'active'|'follow'|'recover',charge:number,wind:number,active:number,follow:number,recovery:number,spent:boolean,resolved:boolean,targets:number[],time:number,hand:Spot|null,combo?:number}} Action */
 /** @typedef {ReturnType<typeof pose>} ArcadePose */
-/** @typedef {{id:number,author:number,age:number,kind:Kit,material:string,result:string,dx:number,dz:number,target:number|null,time:number,points:number} & Spot} Effect */
+/** @typedef {{x:number,z:number,facing:number,life:number,panelZ?:number}} PaintMark */
+/** @typedef {{id:number,author:number,age:number,kind:Kit,material:string,result:string,dx:number,dz:number,target:number|null,time:number,points:number,paint?:PaintMark} & Spot} Effect */
 /** @typedef {{age:number,kind:Kit,vx:number,vy:number,vz:number,gravity:number,life:number,action:Action,resting:boolean} & Spot} Shot */
 /** @typedef {{type:string,kind?:Kit|null,x?:number,y?:number}} Command */
 const clamp = n => Math.max(0, Math.min(100, n));
@@ -145,8 +146,10 @@ function start(s, state, author, kind) {
 
 function select(s, kind) {
   const d = s.duel, p = d.player, u = s.session;
-  if (p.action && p.action.phase !== 'wind' || s.art || neonActive(s.neon) || s.cheer.age >= 0 ||
+  if (p.action && p.action.phase !== 'wind' || s.art || s.cheer.age >= 0 ||
       u?.item.phase === 'passing' || u?.camera.kind === 'overview') return;
+  if (neonActive(s.neon) && (kind !== 'ink' || !canPlayNeon(s, 'paintball'))) return;
+  linkPaint(s, kind);
   if (p.action) interrupt(s, s.player, p);
   if (kind && u?.item.phase === 'equipped') {
     u.item.phase = 'packed';
@@ -274,6 +277,20 @@ function objective(s, blocked) {
   s.clash.call = .58;
 }
 
+// An arena edge can end a turn but has no drawable surface. Keep paint
+// on the moving actor, on the pavement or flush with a practice panel.
+// The panel lies behind the centre of the bubble at first contact.
+/** @returns {PaintMark | undefined} */
+function paintMark(duel, c, actor) {
+  if (actor) return { x:actor.x, z:actor.z, facing:actor.duel.facing, life:2.35 };
+  const r = kits.ink.radius + .001;
+  const panel = duel.walls.find(w => c.material === w.material &&
+    c.x >= w.minX-r && c.x <= w.maxX+r && c.z >= w.minZ-r && c.z <= w.maxZ+r);
+  if (!panel && c.material === 'wall') return;
+  const panelZ = panel ? (c.dz > 0 ? panel.minZ-.004 : panel.maxZ+.004) : undefined;
+  return { x:0, z:0, facing:0, panelZ, life:panel || c.material === 'asphalt' ? 3.8 : .7 };
+}
+
 function impact(s, action, c) {
   if (action.resolved) return;
   const d = s.duel;
@@ -321,6 +338,10 @@ function impact(s, action, c) {
     if (d.zones.length >= 3) d.zones.shift();
     d.zones.push({id:action.id,author:action.author,x:c.x,y:.015,z:c.z,age:0,life:3.2,radius:1.6});
   }
+  if (action.kind === 'ink' && action.author === -1) {
+    c.paint = paintMark(d, c, a);
+    if (c.paint) paintContact(s, action.combo);
+  }
   report(s, action, blocked ? 'blocked' : target ? 'hit' : 'miss', c, points);
 }
 
@@ -351,6 +372,15 @@ function fly(s, dt) {
     const c = sweep(s,b,next,kits[b.kind].radius,b.resting ? null : b.action.author);
     if (c && !b.resting) {
       impact(s,b.action,c);
+      // Chalk becomes a harmless tumbling prop after the first contact.
+      // It can briefly glance off a solid prop, but cannot tag again.
+      if (b.kind === 'chalk' && ['wall','metal','shield'].includes(c.material)) {
+        const { nx, nz } = c;
+        const normal = b.vx*nx + b.vz*nz;
+        Object.assign(b,{x:c.x-.012*nx, y:c.y, z:c.z-.012*nz, resting:true,
+          vx:.26*(b.vx-2*normal*nx), vz:.26*(b.vz-2*normal*nz), vy:1.05, life:b.age+.5});
+        continue;
+      }
       if (b.kind === 'chalk' && c.material === 'asphalt') {
         Object.assign(b,{x:c.x,y:c.y+.002,z:c.z,vx:b.vx*.2,vz:b.vz*.2,vy:1.3,resting:true,life:b.age+.44});
         continue;
@@ -388,6 +418,10 @@ function animate(s, actor, p, dt) {
       if (early) impact(s,a,early);
     } else {
       p.ammo[a.kind]--;
+      if (a.kind === 'ink' && a.author === -1) {
+        a.combo = s.neon.linkedAt;
+        s.neon.linkedAt = -1;
+      }
       release(s,a,hand);
     }
   }
@@ -471,7 +505,8 @@ export function finishArcade(s,dt) {
   if (s.outcome || s.contact.surrenderTime) return resetArcade(s);
   if (!d.engaged && !p.selected && d.partner < 0 && !p.action && !p.dash) return;
   for (let i=d.effects.length-1;i>=0;i--) {
-    if ((d.effects[i].age += dt) >= .7) d.effects.splice(i,1);
+    const e = d.effects[i];
+    if ((e.age += dt) >= (e.paint?.life ?? .7)) d.effects.splice(i,1);
   }
   for (let i=d.zones.length-1;i>=0;i--) {
     if ((d.zones[i].age += dt) >= d.zones[i].life) d.zones.splice(i,1);

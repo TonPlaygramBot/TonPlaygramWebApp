@@ -13,7 +13,7 @@ const labels = {
   fireworks: 'Hold the festival light for five fireworks bursts'
 };
 
-const symbols = {
+export const symbols = {
   flour: <><path fill="#fff1d1" d="M7 2h18l-1 6 4 19-3 3H7l-3-3L8 8Z"/>
     <path fill="#d92940" d="M7 5h18v2H7zM5 24h22v3H5z"/>
     <circle fill="#232844" cx="16" cy="16" r="7"/>
