@@ -12,6 +12,8 @@ import { createCheerBat } from './cheerBat';
 import { cheerDuration, cheerPulse } from './cheer.mjs';
 import { artDuration, festivalFrame } from './artActions.mjs';
 import { createFestivalSign } from './festivalSign';
+import { createStarSouvenir } from './starSouvenir';
+import { slingDuration } from './neon.mjs';
 import { createSlipPose, slipWeight } from './slipPose';
 
 // Fit in normalized bind space, before the first animation sample. attach()
@@ -61,6 +63,25 @@ function attachGear(model: THREE.Group, bones: Map<string, THREE.Bone>, original
   return { wear, displayModels };
 }
 
+// The main Turi skin has separate cuffs and hands. A knitted festival
+// wristband bridges the join when his wrist turns towards the camera.
+function musicWristband() {
+  const profile = [
+    [.018,.012], [.038,.012], [.041,.01], [.042,.006], [.042,.004], [.042,0],
+    [.042,-.002], [.043,-.028], [.045,-.046], [.045,-.048], [.045,-.052],
+    [.045,-.054], [.046,-.063], [.044,-.068], [.04,-.078], [.018,-.079]
+  ];
+  const geometry = new THREE.LatheGeometry(profile.map(([x, y]) => new THREE.Vector2(x, y)), 32);
+  const colors = new Float32Array(geometry.attributes.position.count * 3);
+  const knit = new THREE.Color(0x24222a), trim = new THREE.Color(0x96252a);
+  for (let i = 0; i < colors.length / 3; i++) {
+    const row = i % profile.length;
+    (row === 4 || row === 5 || row === 9 || row === 10 ? trim : knit).toArray(colors, i * 3);
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .87, side: THREE.DoubleSide }));
+}
+
 function player(gltf: GLTF, original: boolean) {
   const model = normalizePlayableHuman(gltf.scene);
   const group = new THREE.Group();
@@ -87,6 +108,12 @@ function player(gltf: GLTF, original: boolean) {
     return { bone, base: bone.quaternion.clone(), beforeToss: new THREE.Quaternion() };
   });
   const hand = bones.get('righthand')!;
+  // The hands have a separate skin. Three caches its bounds while both
+  // hands hang at Turi’s sides in the briefing, then culls the raised hand
+  // in eye view. The player is always in frame when the group is visible.
+  model.traverse(part => {
+    if (part instanceof THREE.SkinnedMesh) part.frustumCulled = false;
+  });
   function handPosition(out: THREE.Vector3) {
     return hand.localToWorld(out.set(0, .082, .022));
   }
@@ -99,6 +126,8 @@ function player(gltf: GLTF, original: boolean) {
   }
   const inflatable = createCheerBat();
   const sign = createFestivalSign();
+  const souvenir = createStarSouvenir();
+  const band = musicWristband();
   const balance = createSlipPose(model, bones);
   const leftPalm = new THREE.Vector3(), rightPalm = new THREE.Vector3();
   const along = new THREE.Vector3(), forwardAxis = new THREE.Vector3(0, 0, 1);
@@ -119,7 +148,7 @@ function player(gltf: GLTF, original: boolean) {
     .map(([, bone]) => ({ bone, open: bone.quaternion.clone(), base: new THREE.Quaternion() }));
   const up = new THREE.Vector3(0, 1, 0);
   const palm = new THREE.Quaternion();
-  let opening = false;
+  let posingFingers = false;
   function reaction(weight: number, surrender: number) {
     const guard = 1 - surrender;
     const breath = Math.sin(mixer.time * 3.7);
@@ -145,15 +174,70 @@ function player(gltf: GLTF, original: boolean) {
       wrist.quaternion.slerp(palm, i ? 1 : surrender);
     }
     for (const { bone, base } of upperBody) bone.quaternion.slerp(base, 1 - weight);
-    opening = surrender > 0;
-    if (opening) for (const { bone, open, base } of fingers) {
+    posingFingers = surrender > 0;
+    if (posingFingers) for (const { bone, open, base } of fingers) {
       base.copy(bone.quaternion);
       bone.quaternion.slerp(open, surrender);
     }
   }
 
+  // Resolve the curved fingers once in the wrist's own coordinates. The
+  // imported rigs label the short opposing digit as index.
+  const curled = new Map<THREE.Bone, THREE.Quaternion>();
+  hand.getWorldQuaternion(tilt);
+  for (const [name, bend] of Object.entries({
+    thumb: [.64,.87,1.07], middle: [.61,.88,.91], ring: [.68,.87,.88], pinky: [.45,.64,.78], index: [.21,.08,-.72]
+  })) {
+    for (const [i, angle] of bend.entries()) {
+      const bone = bones.get('righthand' + name + (i + 1));
+      if (!bone?.parent) continue;
+      parent.copy(tilt).invert().multiply(bone.parent.getWorldQuaternion(palm));
+      along.set(0,0,1).applyQuaternion(parent.invert());
+      curled.set(bone, new THREE.Quaternion().setFromAxisAngle(along, angle).multiply(bone.quaternion));
+    }
+  }
+  const handFrame = new THREE.Quaternion().setFromAxisAngle(forwardAxis, .43)
+    .multiply(new THREE.Quaternion(0, Math.SQRT1_2, Math.SQRT1_2, 0));
+  const palmFrame = handFrame.clone().invert();
+  const ornament = souvenir.group;
+  function present(age: number, weight: number, first: boolean, tall: boolean, look: number, reduced: boolean) {
+    const beat = reduced ? 0 : Math.sin((age - .22) * Math.PI * 2 / .54);
+    const lift = THREE.MathUtils.smoothstep(age, .03, .22) * (1 - THREE.MathUtils.smoothstep(age, 1.5, 1.86));
+    // Hold the ornament off centre, leaving the illuminated stars above it.
+    const side = first ? (tall ? -.005 : -.188) : -.36;
+    const height = first ? 1.484 + .45 * THREE.MathUtils.clamp(look - .15, -.94, .78) : 1.47;
+    const sway = .015 * beat * lift;
+    point.set(THREE.MathUtils.lerp(-.33, side, lift) + sway,
+      THREE.MathUtils.lerp(1.005, height, lift) + .012 * beat,
+      THREE.MathUtils.lerp(.16, first ? .445 : .32, lift));
+    bones.get('spine2')!.rotateY(.069 * lift);
+    solveHumanoidLimb(model, bones, 'right', model.localToWorld(point));
+    // A single wrist frame for the fingers and the ornament prevents sliding
+    // as the walk clip turns the shoulders underneath the hand.
+    ornament.rotation.set(.21 * (1 - lift) - .13, -.09, .087 + sway * 3, 'ZXY');
+    palm.copy(ornament.quaternion).multiply(handFrame).premultiply(model.getWorldQuaternion(tilt));
+    hand.quaternion.copy(hand.parent!.getWorldQuaternion(parent).invert()).multiply(palm);
+    for (const { bone, base } of upperBody) bone.quaternion.slerp(base, 1 - weight);
+    posingFingers = true;
+    for (const { bone, base } of fingers) {
+      base.copy(bone.quaternion);
+      const target = curled.get(bone);
+      if (target) bone.quaternion.slerp(target, weight);
+    }
+    model.worldToLocal(hand.localToWorld(ornament.position.set(-.020,.099,-.010)));
+    model.worldToLocal(hand.getWorldPosition(band.position));
+    model.worldToLocal(bones.get('rightforearm')!.getWorldPosition(point));
+    band.quaternion.setFromUnitVectors(up, along.subVectors(band.position, point).normalize());
+    band.visible = true;
+    band.scale.setScalar(weight);
+    ornament.quaternion.copy(model.getWorldQuaternion(parent).invert()).multiply(hand.getWorldQuaternion(tilt)).multiply(palmFrame);
+    ornament.visible = true;
+    ornament.scale.setScalar(THREE.MathUtils.smoothstep(Math.min(age, slingDuration - age), 0, .09));
+    souvenir.update(age, reduced);
+  }
+
   let lift = 0;
-  function animate(dt: number, stride: number, rally: boolean, briefing = false, tossAge = -1, cheerAge = -1, showAge = -1, reduced = false, slipAge = -1, firstPerson = false, risk = 0) {
+  function animate(dt: number, stride: number, rally: boolean, briefing = false, tossAge = -1, cheerAge = -1, showAge = -1, reduced = false, slipAge = -1, firstPerson = false, risk = 0, slingAge = -1, tall = false, lookPitch = 0) {
     // Keep both gaits on the same foot when crossing the sprint threshold.
     const slip = reduced ? 0 : slipWeight(slipAge);
     const moving = THREE.MathUtils.smoothstep(stride, .025, .23) * (1 - slip);
@@ -164,19 +248,22 @@ function player(gltf: GLTF, original: boolean) {
       * (1 - THREE.MathUtils.smoothstep(cheerAge, cheerDuration - .27, cheerDuration)) : 0;
     const toss = inflatable.visible ? 0 : THREE.MathUtils.smoothstep(tossAge, 0, .19) * (1 - THREE.MathUtils.smoothstep(tossAge, .56, .96));
     const pose = THREE.MathUtils.smoothstep(Math.min(showAge, artDuration('fireworks') - showAge), 0, .13);
-    const responding = !reduced && !briefing && !firstPerson && !rally && cheerAge < 0
+    const music = slingAge >= 0 && slingAge < slingDuration && !briefing && !inflatable.visible
+      && showAge < 0 && tossAge < 0 && !slip;
+    const display = music ? THREE.MathUtils.smoothstep(Math.min(slingAge, slingDuration - slingAge), 0, .14) : 0;
+    const responding = !music && !reduced && !briefing && !firstPerson && !rally && cheerAge < 0
       && slipAge < 0 && showAge < 0 && tossAge < 0;
     const guard = responding ? THREE.MathUtils.smoothstep(risk, .30, .5) : 0;
-    const faceAhead = Math.max(raise, toss, pose, slip, guard);
+    const faceAhead = Math.max(raise, toss, pose, slip, guard, display);
     idle.setEffectiveWeight((1 - moving) * (1 - faceAhead));
     forward.setEffectiveWeight((1 - moving) * faceAhead);
     walk.setEffectiveWeight(moving * (1 - sprint)).setEffectiveTimeScale(cadence * walk.getClip().duration);
     run.setEffectiveWeight(sprint).setEffectiveTimeScale(cadence * run.getClip().duration);
     // Restore the authored pose before each mixer sample, including paused frames.
     balance.restore();
-    if (opening) {
+    if (posingFingers) {
       for (const { bone, base } of fingers) bone.quaternion.copy(base);
-      opening = false;
+      posingFingers = false;
     }
     head.scale.copy(headScale);
     for (const { bone, base } of upperBody) bone.quaternion.copy(base);
@@ -196,8 +283,8 @@ function player(gltf: GLTF, original: boolean) {
     hips.position.copy(hips.parent!.worldToLocal(model.localToWorld(point)));
 
     for (const { bone, base } of upperBody) base.copy(bone.quaternion);
-    lift = THREE.MathUtils.damp(lift, rally ? 1 : 0, 12, dt);
-    const raised = pose > 0 ? 0 : Math.max(lift, raise);
+    lift = THREE.MathUtils.damp(lift, rally && !music ? 1 : 0, 12, dt);
+    const raised = music || pose > 0 ? 0 : Math.max(lift, raise);
     if (slip > 0) {
       const { open, brace, rise } = balance.apply(slipAge, slip);
       // Reach outward for balance unless the hands already have a task.
@@ -239,6 +326,8 @@ function player(gltf: GLTF, original: boolean) {
       for (const { bone, beforeToss } of upperBody) bone.quaternion.slerp(beforeToss, 1 - toss);
     }
     if (guard > 0 && raised < .001) reaction(guard, THREE.MathUtils.smoothstep(risk, .75, .96));
+    ornament.visible = band.visible = false;
+    if (display > 0) present(slingAge, display, firstPerson, tall, lookPitch, reduced);
     sign.group.visible = false;
     if (pose > 0) {
       const panel = festivalFrame(showAge, reduced);
@@ -284,7 +373,7 @@ function player(gltf: GLTF, original: boolean) {
   const release = prepareHumanMaterials(model);
   prepareTuriWardrobe(model, selectedTuriOutfit());
   const { wear, displayModels } = attachGear(model, bones, original);
-  model.add(inflatable, sign.group);
+  model.add(inflatable, sign.group, ornament, band);
   animate(0, 0, false);
   function dispose() {
     group.removeFromParent();
@@ -293,7 +382,7 @@ function player(gltf: GLTF, original: boolean) {
     release();
     disposeModel([model]);
   }
-  return { group, animate, handPosition, festivalPosition, wear, displayModels, dispose };
+  return { group, animate, handPosition, festivalPosition, souvenir: ornament, wear, displayModels, dispose };
 }
 
 // Same Turi selection, fallback and byte cache as Street Career. Both GLBs embed

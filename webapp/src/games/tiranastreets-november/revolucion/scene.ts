@@ -24,7 +24,7 @@ import { createFireworks } from './fireworks';
 import { createFestivalGlow } from './festivalGlow';
 import { displayKind } from './firstPerson.mjs';
 import { createNeonShow } from './neonShow';
-import { neonActive } from './neon.mjs';
+import { neonActive, slingDuration } from './neon.mjs';
 import { createCivicScene } from './civicScene';
 import { civicRadius } from './civicMission.mjs';
 
@@ -243,8 +243,19 @@ function buildMarch(
   halo.scale.setScalar(.61);
   const marcherHalo = disc(scene, 0xff8429, 1, .86);
   marcherHalo.scale.setScalar(.56);
+  // Let the sprint pickup share Turi's model, without inheriting his wrist
+  // pose or animation. Only the floating mount belongs to the street.
+  const souvenir = turi.souvenir.clone();
+  souvenir.visible = true;
+  souvenir.position.set(0, .91, 0);
+  souvenir.rotation.set(0, 0, -.18);
+  souvenir.scale.setScalar(3.1);
+  const souvenirStand = new THREE.Group();
+  souvenirStand.add(souvenir);
+  disc(souvenirStand, 0x53ffdf, .81, .91).scale.setScalar(.51);
   const posters = prints.map((_, i) => {
     if (i === 0) return art.collectible('stone');
+    if (i === 4) return souvenirStand;
     if (i === 5) return art.collectible('flame');
     return poster(i);
   });
@@ -386,6 +397,10 @@ function buildMarch(
     const showAge = action?.kind === 'fireworks' ? action.age : -1;
     const lens = march.view;
     const first = lens.enabled && !intro && !previewRows && !!displayKind(march);
+    const musicAge = march.neon.slingAge;
+    const musicPitch = .15 + lens.pitch;
+    const musicView = first || reduceMotion.matches || march.slip.age >= 0 ? 0 :
+      THREE.MathUtils.smoothstep(musicAge, 0, .38) * THREE.MathUtils.smoothstep(slingDuration - musicAge, 0, .42);
     // In the mural mission the panel belongs to the objective. Looking
     // around it can never move the assigned panel.
     const panel = civic?.printAt;
@@ -412,7 +427,7 @@ function buildMarch(
     else turi.group.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-16 * dt));
     turi.wear(march.equipped);
     turi.animate(dt, Math.min(1, speed / 7.6), cheer && showAge < 0, intro, tossAge, cheerAge, showAge, reduceMotion.matches,
-      first ? -1 : march.slip.age, first, contact.risk);
+      first ? -1 : march.slip.age, first, contact.risk, musicAge, tall, musicPitch);
     if (tossAge >= 0) scene.worldToLocal(turi.handPosition(palm));
     if (first && tossAge >= 0) {
       // Seat the rounded produce above the palm, clear of the thumb.
@@ -437,9 +452,12 @@ function buildMarch(
     fireworks.group.position.set(p.x, first ? -1.9 : calm ? -.48 : -1.2, p.z - (calm && !first ? 5 : 0));
     neon.group.position.copy(turi.group.position);
     neon.group.rotation.y = -yaw;
-    if (first && march.neon.slingAge >= 0) {
+    if (first && musicAge >= 0) {
       const offset = tall ? 5.5 : 4.2;
-      neon.group.position.set(p.x + right * offset, .18, p.z - ahead * offset);
+      const shift = tall ? .06 : .44;
+      neon.group.position.set(p.x + right * offset - ahead * shift, .18, p.z - ahead * offset - right * shift);
+    } else if (musicView) {
+      neon.group.position.z -= musicView * 2.9;
     }
     neon.update(march.neon.age, march.neon.slingAge, march.neon.linked, reduceMotion.matches, tall);
     const partner = partners[stage === 1 ? 0 : 1];
@@ -537,7 +555,7 @@ function buildMarch(
     // Keep a nearby floating collectible from obscuring the prop in midair.
     const inFlight = THREE.MathUtils.smoothstep(tossAge, .24, .5) *
       (1 - THREE.MathUtils.smoothstep(tossAge, .93, 1.2));
-    const showClose = ending || first || (showAge > .12 && showAge < 3.6 && !calm);
+    const showClose = ending || first || musicView > .4 || (showAge > .12 && showAge < 3.6 && !calm);
     if (!showClose) profileSide = p.x > 3.7 ? -1 : 1;
     displayGear(march, time, calm, intro || !!previewRows || !!civic || slipView > .3 || showClose, tall);
     if (civic) for (const print of posters) print.visible = false;
@@ -555,6 +573,7 @@ function buildMarch(
       if (print instanceof THREE.Group) {
         print.position.set(item.x, .055, item.z);
         print.rotation.y = reduceMotion.matches ? 0 : Math.sin(time * .8 + i) * .38;
+        if (print === souvenirStand) souvenir.position.y = .91 + (calm ? 0 : .063 * Math.sin(time * 2.5));
         if (behindProp && inFlight > .5) print.visible = false;
         return;
       }
@@ -600,10 +619,16 @@ function buildMarch(
         (1 - THREE.MathUtils.smoothstep(distance(p, art.displayPosition), 1.75, 2.3)) : 0;
       const follow = calm ? 0 : THREE.MathUtils.smoothstep(tossAge, .42, 1.15);
       const down = Math.atan2(exhibit?.kind === 'flame' ? 1.16 : 1.44, Math.max(.7, distance(p, art.displayPosition)));
-      const base = showAge >= 0 ? .015 : march.neon.slingAge >= 0 ? .34
+      const base = showAge >= 0 ? .015
         : calm ? (exhibit ? -.55 : -.38) : THREE.MathUtils.lerp(-.28, -down, follow);
-      const pitch = THREE.MathUtils.clamp(base + lens.pitch, -1.32, 1.18);
-      camera.fov = THREE.MathUtils.lerp(tall ? 91 : 78, exhibit?.kind === 'stone' ? (tall ? 41 : 32) : 49, inspect);
+      const pitch = musicAge >= 0 ? musicPitch : THREE.MathUtils.clamp(base + lens.pitch, -1.32, 1.18);
+      if (musicAge >= 0) {
+        // Keep both tips inside the side controls on narrow phones.
+        const vertical = THREE.MathUtils.radToDeg(2 * Math.atan(.52 / camera.aspect));
+        camera.fov = tall ? THREE.MathUtils.clamp(vertical, 84, 106) : 66;
+      } else {
+        camera.fov = THREE.MathUtils.lerp(tall ? 91 : 78, exhibit?.kind === 'stone' ? (tall ? 41 : 32) : 49, inspect);
+      }
       camera.position.set(p.x + right * .065, 1.605, p.z - ahead * .065);
       focus.set(p.x + right, 1.605 + Math.tan(pitch) * .935, p.z - ahead);
       // Confetti and a nearby spectator should not cover the lens.
@@ -651,6 +676,11 @@ function buildMarch(
       const streetView = clashView * (1 - sky) * (1 - close);
       camera.position.lerp(closeup.set(p.x + .45, tall ? 3.25 : 2.85, p.z + (tall ? 6.9 : 5.5)), streetView);
       focus.lerp(closeup.set(p.x * .79, 1.05, p.z - 3.35), streetView);
+      if (musicView) {
+        // Frame the raised hand and keep the three notes above the crowd.
+        camera.position.lerp(closeup.set(p.x + .88, 1.72, p.z + (tall ? 2.9 : 2.2)), musicView);
+        focus.lerp(closeup.set(p.x + .19, 1.93, p.z - .25), musicView);
+      }
       if (sky > 0) {
         const profile = THREE.MathUtils.smoothstep(showAge, .12, .85)
           * (1 - THREE.MathUtils.smoothstep(showAge, 1.89, 3.12));
@@ -684,7 +714,7 @@ function buildMarch(
         camera.position.lerp(closeup.set(centre + (centre > 3 ? -1.4 : 1.4), 2.65, p.z + (tall ? 5 : 4.1)), encounter);
         focus.lerp(closeup.set(centre, 1.05, p.z - .85), encounter);
       }
-      if (slipView > 0 || sky > 0 || streetView > .1 || encounter > 0) {
+      if (slipView > 0 || sky > 0 || streetView > .1 || encounter > 0 || musicView > 0) {
         // Exclude only bystanders crossing the view as we pass the first row.
         const dx = camera.position.x - p.x, dz = camera.position.z - p.z;
         const span = Math.hypot(dx, dz);
@@ -736,6 +766,7 @@ function buildMarch(
 
   function dispose() {
     street.removeFromParent();
+    souvenir.removeFromParent();
     for (const model of Object.values(turi.displayModels)) model.removeFromParent();
     festivalGlow.dispose();
     turi.dispose();
