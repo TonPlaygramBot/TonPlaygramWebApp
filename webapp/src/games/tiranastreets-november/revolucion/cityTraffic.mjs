@@ -51,6 +51,26 @@ function findRoad(index,p,camera) {
       };
     }
   }
+  if (road) {
+    // A graph edge can end at a junction or in the middle of a plaza.
+    // Continue the selected lane across connected paving so a pass does
+    // not fade out in front of Turi. Check both front corners at spawn,
+    // never in the frame loop. Reject a change of deck or a sharp bend.
+    const r = road, start = r.end;
+    const projected = (p.x-r.x)*r.dx + (p.z-r.z)*r.dz;
+    const supported = (at,side) => {
+      const corner = {x:r.x + r.dx*at - side*r.dz, z:r.z + r.dz*at + side*r.dx};
+      const surface = walkCity(index,corner,corner);
+      return Math.hypot(surface.x-corner.x,surface.z-corner.z) < .01 &&
+        Math.abs(surface.y - r.y - r.dy*at) < .08;
+    };
+    for (let end = start + 1; end <= projected + 18; end++) {
+      if (!supported(end+2.6,-1.05) || !supported(end+2.6,1.05)) break;
+      r.end = end;
+    }
+    r.at = Math.min(projected,r.end);
+    r.position = Math.max(2.6,r.at-31);
+  }
   return road;
 }
 

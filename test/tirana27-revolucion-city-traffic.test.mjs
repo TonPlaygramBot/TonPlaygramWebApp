@@ -13,6 +13,27 @@ const exit = s => {
   assert.ok(s.tour.walking);
 };
 
+test('a passing car crosses the junction by the player before fading at all seven exits', () => {
+  for (let district=0; district<7; district++) {
+    const s=live(district);
+    exit(s);
+    let frames=0, passed=false;
+    for (let i=0;i<740 && !passed;i++) {
+      update(s);
+      const v=s.tour.traffic.car;
+      if (!v || v.kind!=='lancia') continue;
+      if (trafficReadings(s)?.canStamp) frames++;
+      const along=(v.x-s.player.x)*v.road.dx+(v.z-s.player.z)*v.road.dz;
+      if (along>2.5) {
+        assert.equal(v.opacity,1);
+        passed=true;
+      }
+    }
+    assert.ok(passed,'district '+district);
+    assert.ok(frames*tick>2.4);
+  }
+});
+
 test('a short block leaves room for the full patrol stop at every automatic exit', () => {
   for (let district=0; district<7; district++) {
     const s = live(district);
