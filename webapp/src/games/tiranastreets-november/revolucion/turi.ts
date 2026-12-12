@@ -65,7 +65,7 @@ function attachGear(model: THREE.Group, bones: Map<string, THREE.Bone>, original
 
 // The main Turi skin has separate cuffs and hands. A knitted festival
 // wristband bridges the join when his wrist turns towards the camera.
-function musicWristband() {
+function souvenirCuff() {
   const profile = [
     [.018,.012], [.038,.012], [.041,.01], [.042,.006], [.042,.004], [.042,0],
     [.042,-.002], [.043,-.028], [.045,-.046], [.045,-.048], [.045,-.052],
@@ -127,7 +127,7 @@ function player(gltf: GLTF, original: boolean) {
   const inflatable = createCheerBat();
   const sign = createFestivalSign();
   const souvenir = createStarSouvenir();
-  const band = musicWristband(), cuffs = [band, band.clone()];
+  const band = souvenirCuff(), cuffs = [band, band.clone()];
   const balance = createSlipPose(model, bones);
   const leftPalm = new THREE.Vector3(), rightPalm = new THREE.Vector3();
   const along = new THREE.Vector3(), forwardAxis = new THREE.Vector3(0, 0, 1);
@@ -214,7 +214,7 @@ function player(gltf: GLTF, original: boolean) {
   function present(age: number, weight: number, first: boolean, tall: boolean, look: number,
     moving: number, reduced: boolean) {
     const beat = souvenir.update(age, reduced);
-    const lift = THREE.MathUtils.smoothstep(age, .03, .22) * (1 - THREE.MathUtils.smoothstep(age, 1.5, 1.86));
+    const lift = THREE.MathUtils.smoothstep(age, .03, .22) * (1 - THREE.MathUtils.smoothstep(age, slingDuration - .39, slingDuration - .04));
     // Bring the souvenir closer as Turi looks up or walks, so the star
     // stays within reach even when his right shoulder swings back.
     const gaze = THREE.MathUtils.clamp(look - .15, -.44, .44);
@@ -235,7 +235,7 @@ function player(gltf: GLTF, original: boolean) {
       const target = curled.get(bone);
       if (target) bone.quaternion.slerp(target, weight);
     }
-    // Tap the face of the star as each note sounds. Sample the fingertip in
+    // Tap the face of the star when the paint spreads. Sample the fingertip in
     // the wrist frame so the animation follows both rigs through a walk cycle.
     ornament.visible = true;
     ornament.scale.setScalar(THREE.MathUtils.smoothstep(Math.min(age, slingDuration - age), 0, .09));
@@ -277,10 +277,10 @@ function player(gltf: GLTF, original: boolean) {
       * (1 - THREE.MathUtils.smoothstep(cheerAge, cheerDuration - .27, cheerDuration)) : 0;
     const toss = inflatable.visible ? 0 : THREE.MathUtils.smoothstep(tossAge, 0, .19) * (1 - THREE.MathUtils.smoothstep(tossAge, .56, .96));
     const pose = THREE.MathUtils.smoothstep(Math.min(showAge, artDuration('fireworks') - showAge), 0, .13);
-    const music = slingAge >= 0 && slingAge < slingDuration && !briefing && !inflatable.visible
+    const painting = slingAge >= 0 && slingAge < slingDuration && !briefing && !inflatable.visible
       && showAge < 0 && tossAge < 0 && !slip;
-    const display = music ? THREE.MathUtils.smoothstep(Math.min(slingAge, slingDuration - slingAge), 0, .14) : 0;
-    const responding = !music && !reduced && !briefing && !firstPerson && !rally && cheerAge < 0
+    const display = painting ? THREE.MathUtils.smoothstep(Math.min(slingAge, slingDuration - slingAge), 0, .14) : 0;
+    const responding = !painting && !reduced && !briefing && !firstPerson && !rally && cheerAge < 0
       && slipAge < 0 && showAge < 0 && tossAge < 0;
     const guard = responding ? THREE.MathUtils.smoothstep(risk, .30, .5) : 0;
     const faceAhead = Math.max(raise, toss, pose, slip, guard, display);
@@ -312,8 +312,8 @@ function player(gltf: GLTF, original: boolean) {
     hips.position.copy(hips.parent!.worldToLocal(model.localToWorld(point)));
 
     for (const { bone, base } of upperBody) base.copy(bone.quaternion);
-    lift = THREE.MathUtils.damp(lift, rally && !music ? 1 : 0, 12, dt);
-    const raised = music || pose > 0 ? 0 : Math.max(lift, raise);
+    lift = THREE.MathUtils.damp(lift, rally && !painting ? 1 : 0, 12, dt);
+    const raised = painting || pose > 0 ? 0 : Math.max(lift, raise);
     if (slip > 0) {
       const { open, brace, rise } = balance.apply(slipAge, slip);
       // Reach outward for balance unless the hands already have a task.

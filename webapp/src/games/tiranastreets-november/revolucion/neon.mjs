@@ -1,15 +1,21 @@
 /** @typedef {'laser' | 'sling'} NeonAction */
-/** @typedef {NeonAction | 'star1' | 'star2' | 'star3' | 'neon'} NeonCue */
+/** @typedef {'laser' | 'paint' | 'neon'} NeonCue */
+/** @typedef {{u: number, v: number, id: number}} PaintSpot */
 
 export const lightDuration = 4.2;
-export const starsReady = .65;
-export const popTimes = [.55, .82, 1.09];
-export const noteColors = [0xb45bff, 0xffbd28, 0x11edff];
-export const slingDuration = 1.9;
+export const paintReady = .65;
+export const previewTime = .22;
+export const burstTime = .38;
+export const slingDuration = 1.34;
+export const paintColors = ['#fc1762', '#05d8ed', '#ffc41b', '#9540ff', '#84ef26'];
+export const paintLimit = 24;
 export const neonBonus = { resolve: 10, boost: 5 };
 
 export function startNeon() {
-  return { age: -1, slingAge: -1, linked: false, usedAt: -1, reward: false };
+  return {
+    age: -1, slingAge: -1, linked: false, usedAt: -1, reward: false,
+    total: 0, placing: false, spot: { u: .5, v: .5, id: 0 }, marks: /** @type {PaintSpot[]} */ ([])
+  };
 }
 
 export function neonActive({ age, slingAge }) {
@@ -17,22 +23,37 @@ export function neonActive({ age, slingAge }) {
 }
 
 export function canPlayNeon({ neon, cheer, art }, request) {
-  if (art || cheer.age >= 0 || neon.slingAge >= 0) return false;
+  if (art || cheer.age >= 0) return false;
+  if (neon.slingAge >= 0) return request === 'sling' && neon.slingAge >= burstTime + .24;
   if (request === 'laser') return neon.age < 0;
-  return request === 'sling' && (neon.age < 0 || neon.age >= starsReady);
+  return request === 'sling' && (neon.age < 0 || neon.age >= paintReady);
 }
 
-// Both the music and the stars follow the mission clock, including pauses.
+// Coordinates belong only to the mural. In follow view the camera can't pan,
+// so distribute the colours across the poster on successive taps.
+function positionSpot(view, spot) {
+  if (!view.enabled) {
+    spot.u = .5 + .28 * Math.sin(spot.id * 2.4);
+    spot.v = .5 + .17 * Math.sin(spot.id * 1.8);
+  } else {
+    spot.u = Math.max(.09, Math.min(.91, .5 + view.yaw * .7));
+    spot.v = Math.max(.16, Math.min(.84, .5 - view.pitch));
+  }
+}
+
 export function stepNeon(march, request, dt) {
   const n = march.neon;
   if (request && canPlayNeon(march, request)) {
-    march.events.push(request);
     if (request === 'laser') {
       n.age = 0;
+      march.events.push('laser');
     } else {
-      n.slingAge = 0;
+      // Reuse the open mural on a new tap. One light show can pay only once.
+      if (n.slingAge >= 0) n.age = -1;
+      n.slingAge = n.slingAge >= 0 ? previewTime : 0;
+      n.spot = { id: n.total, u: .5, v: .5 };
+      n.placing = true;
       n.linked = n.age >= 0;
-      // Remember the current objective even if Turi moves on before the finale.
       n.reward = n.linked && n.usedAt !== march.index;
       if (n.reward) n.usedAt = march.index;
     }
@@ -44,20 +65,26 @@ export function stepNeon(march, request, dt) {
   }
 
   const old = n.slingAge;
-  n.slingAge += march.view?.held === 'sling' ? Math.min(dt, Math.max(0, .22 - old)) : dt;
-  for (const [i, at] of popTimes.entries()) {
-    if (old >= at || n.slingAge < at) continue;
-    if (i < popTimes.length - 1 || !n.reward) {
-      march.events.push('star' + (i + 1));
-      continue;
+  const held = march.view.held === 'sling';
+  // Freeze the print when the preview ends, even if the camera keeps moving.
+  if (n.placing) {
+    positionSpot(march.view, n.spot);
+    n.placing = held;
+  }
+  n.slingAge = held ? Math.min(previewTime, old + dt) : old + dt;
+  if (old < burstTime && n.slingAge >= burstTime) {
+    n.marks.push(n.spot);
+    if (n.marks.length > paintLimit) n.marks.shift();
+    n.total++;
+    march.events.push(n.reward ? 'neon' : 'paint');
+    if (n.reward) {
+      const gain = Math.min(100 - march.resolve, neonBonus.resolve);
+      march.resolve += gain;
+      march.boost += neonBonus.boost;
+      march.pulse = 1;
+      march.gearNotice = 'Neon combo  ·  Sprint +' + neonBonus.boost + 's' + (gain ? '  ·  Resolve +' + gain : '');
+      march.gearNoticeTime = 2;
     }
-    march.events.push('neon');
-    const gain = Math.min(100 - march.resolve, neonBonus.resolve);
-    march.resolve += gain;
-    march.boost += neonBonus.boost;
-    march.pulse = 1;
-    march.gearNotice = 'Neon combo  ·  Sprint +' + neonBonus.boost + 's' + (gain ? '  ·  Resolve +' + gain : '');
-    march.gearNoticeTime = 2;
   }
   if (n.slingAge >= slingDuration) {
     n.age = n.slingAge = -1;

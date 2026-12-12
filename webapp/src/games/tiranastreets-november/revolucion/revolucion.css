@@ -471,15 +471,6 @@
   gap: 4px;
 }
 .rv-callouts .rv-equipped { color: var(--mint); }
-/* Leave the three notes clear when Turi walks over a pickup in eye view.
-   Stacked alerts keep their usual position alongside the status panel. */
-@media (min-aspect-ratio: 9/10) {
-  .rv-dashboard[data-notes=true] .rv-callouts:has(> .rv-equipped:only-child) {
-    position: absolute;
-    grid-area: auto;
-    inset: calc(34dvh - var(--top)) 0 auto;
-  }
-}
 .rv-contact {
   box-sizing: border-box;
   display: grid;
@@ -777,6 +768,7 @@
 }
 
 .rv-art-lock { display: contents; }
+.rv-art-lock[hidden] { display: none; }
 .rv .rv-cheer {
   pointer-events: auto;
   position: absolute;
@@ -894,8 +886,8 @@
   font-weight: 800;
   border-radius: 7px;
 }
-.rv-neon-tip[data-lit=true], .rv-neon-tip i[data-lit=true] { color: var(--gold); }
-.rv-neon-tip i { color: #ffffff66; font-style: normal; }
+.rv-neon-tip[data-lit=true] { color: var(--gold); }
+.rv-paint-swatch { width: 10px; height: 10px; border-radius: 50%; border: 1px solid #fff9; }
 @media (max-width: 550px) {
   .rv-neon { bottom: calc(var(--bottom) + 161px); }
 }

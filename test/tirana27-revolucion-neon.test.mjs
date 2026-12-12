@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { begin, step } from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
+import { burstTime, paintLimit, slingDuration } from '../webapp/src/games/tiranastreets-november/revolucion/neon.mjs';
 
 const idle = { x: 0, y: 0, sprint: false, action: false };
 const laser = { ...idle, neon: 'laser' };
 const sling = { ...idle, neon: 'sling' };
-const stars = ['sling', 'star1', 'star2', 'star3'];
-const combo = ['laser', 'sling', 'star1', 'star2', 'neon'];
+const combo = ['laser', 'neon'];
 
 function start() {
   const s = begin(0);
@@ -27,25 +27,53 @@ function checkIdle(s) {
   assert.equal(s.neon.linked, false);
 }
 
-test('standalone stars pop on beat and end without a bonus at different frame rates', () => {
+test('one press makes one paint mark without a bonus at different frame rates', () => {
   for (const frame of [1 / 60, .13]) {
     const s = start();
-    const times = [0, .55, .82, 1.09];
-    let cues = 0;
     for (let i = 0; i * frame < 2.2; i++) {
       step(s, [sling, laser, sling][i] ?? idle, frame);
-      while (cues < s.events.length) {
-        const time = times[cues++];
-        assert.ok(s.elapsed >= time - 1e-8 && s.elapsed <= time + frame + 1e-8);
-      }
-      if (s.elapsed < 1.9 - 1e-8) assert.ok(s.neon.slingAge >= 0);
-      if (s.elapsed > 1.9 + frame) checkIdle(s);
+      assert.equal(s.events.length, Number(s.elapsed >= burstTime));
+      if (s.elapsed < slingDuration - 1e-8) assert.ok(s.neon.slingAge >= 0);
+      if (s.elapsed > slingDuration + frame) checkIdle(s);
     }
-    assert.deepEqual(s.events, stars);
+    assert.deepEqual(s.events, ['paint']);
+    assert.deepEqual(s.neon.marks, [{u: .5, v: .5, id: 0}]);
     assert.equal(s.resolve, 60);
     assert.equal(s.boost, 0);
     assert.equal(s.neon.usedAt, -1);
   }
+});
+
+test('the release position stays on the poster through dragging, repeat taps and camera changes', () => {
+  const s = start();
+  s.view.held = 'sling';
+  play(s, sling, 20);
+  assert.equal(s.neon.marks.length, 0);
+  // A drag can finish between two simulation frames.
+  Object.assign(s.view, { yaw: 1.35, pitch: -.44, held: undefined });
+  step(s, idle, .05);
+  Object.assign(s.view, { yaw: -.8, pitch: .25 });
+  play(s, idle, 8);
+  assert.deepEqual(s.neon.marks, [{ id: 0, u: .91, v: .84 }]);
+  play(s, sling, 10);
+  assert.deepEqual(s.neon.marks[1], { id: 1, u: .09, v: .25 });
+  s.view.enabled = false;
+  play(s, sling, 12);
+  assert.deepEqual(s.events, ['paint', 'paint', 'paint']);
+  assert.equal(s.neon.marks[2].id, 2);
+  assert.deepEqual(s.neon.marks[0], { id: 0, u: .91, v: .84 });
+});
+
+test('the mural keeps bounded history and one light show cannot pay a second time', () => {
+  const s = start();
+  play(s, laser, 15);
+  for (let i = 0; i < paintLimit + 3; i++) play(s, sling, 14);
+  assert.equal(s.neon.total, paintLimit + 3);
+  assert.equal(s.neon.marks.length, paintLimit);
+  assert.deepEqual(s.neon.marks.map(p => p.id), Array.from({ length: paintLimit }, (_, i) => i + 3));
+  assert.equal(s.events.filter(cue => cue === 'neon').length, 1);
+  assert.equal(s.resolve, 70);
+  assert.equal(start().neon.marks.length, 0);
 });
 
 test('the light show ignores early taps and expires after 4.2 seconds', () => {
@@ -60,11 +88,11 @@ test('the light show ignores early taps and expires after 4.2 seconds', () => {
   assert.deepEqual(s.events, ['laser']);
 });
 
-test('a link at .65 seconds pays only on the last star, once per objective', () => {
+test('a link at .65 seconds pays only on the paint splash, once per objective', () => {
   const s = start();
   play(s, laser, 13);
   assert.equal(s.neon.age, .65);
-  play(s, sling, 21);
+  play(s, sling, 7);
   assert.equal(s.neon.linked, true);
   assert.deepEqual(s.events, combo.slice(0, -1));
   assert.equal(s.resolve, 60);
@@ -74,12 +102,12 @@ test('a link at .65 seconds pays only on the last star, once per objective', () 
   assert.equal(s.resolve, 70);
   assert.equal(s.boost, 5);
   assert.equal(s.neon.usedAt, 0);
-  play(s, idle, 17);
+  play(s, idle, 20);
   checkIdle(s);
   const boost = s.boost;
   play(s, laser, 14);
   play(s, sling, 39);
-  assert.deepEqual(s.events, ['laser', ...stars]);
+  assert.deepEqual(s.events, ['laser', 'paint']);
   assert.equal(s.resolve, 70);
   assert.ok(Math.abs(s.boost - (boost - 53 * .05)) < 1e-8);
   checkIdle(s);
@@ -89,7 +117,7 @@ test('a late link finishes the whole animation and caps resolve at 100', () => {
   const s = start();
   s.resolve = 98;
   play(s, laser, 82);
-  play(s, sling, 37);
+  play(s, sling, 26);
   assert.equal(s.neon.linked, true);
   assert.ok(s.neon.age >= 0 && s.neon.slingAge > 0);
   assert.deepEqual(s.events, combo);
@@ -103,13 +131,13 @@ test('a late link finishes the whole animation and caps resolve at 100', () => {
   }
 });
 
-test('timing out before the third star cancels the unearned bonus', () => {
+test('timing out before a splash cancels the unearned bonus', () => {
   const s = start();
   play(s, laser, 14);
-  s.seconds = 1;
+  s.seconds = .24;
   play(s, sling, 45);
   assert.equal(s.outcome, 'timeout');
-  assert.deepEqual(s.events, ['laser', 'sling', 'star1', 'star2', 'lose']);
+  assert.deepEqual(s.events, ['laser', 'lose']);
   assert.equal(s.resolve, 60);
   assert.equal(s.boost, 0);
 });
@@ -128,7 +156,7 @@ test('the animation leaves walking, pickups and the street simulation unchanged'
   }
 });
 
-test('a rally ending between stars preserves the new objective’s bonus', () => {
+test('a rally ending during a paint display preserves the new objective’s bonus', () => {
   const s = start();
   const { x, z } = s.chapter.stops[0];
   Object.assign(s.player, { x, z });

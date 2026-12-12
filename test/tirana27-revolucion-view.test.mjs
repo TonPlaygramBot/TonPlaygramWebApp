@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { artDuration, burstTimes, paintTime } from '../webapp/src/games/tiranastreets-november/revolucion/artActions.mjs';
 import { begin, goal, step } from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
 import { displayKind, look, startView } from '../webapp/src/games/tiranastreets-november/revolucion/firstPerson.mjs';
-import { lightDuration, neonBonus, slingDuration, starsReady } from '../webapp/src/games/tiranastreets-november/revolucion/neon.mjs';
+import { lightDuration, neonBonus, slingDuration, paintReady } from '../webapp/src/games/tiranastreets-november/revolucion/neon.mjs';
 
 const idle = { x: 0, y: 0, action: false, sprint: false };
 const dt = 1 / 60;
@@ -115,10 +115,10 @@ test('stone display bases alternate once per exhibit and stay fixed during the h
   }
 });
 
-test('holding the linked star display keeps the link past the light show and rewards one finale', () => {
+test('holding the linked paint preview keeps the link past the light show and rewards one finale', () => {
   const s = start();
   s.resolve = 52;
-  step(s, { ...idle, neon: 'laser' }, starsReady);
+  step(s, { ...idle, neon: 'laser' }, paintReady);
   assert.equal(displayKind(s), undefined);
   s.view.held = 'sling';
   step(s, { ...idle, neon: 'sling' }, dt);
@@ -128,11 +128,12 @@ test('holding the linked star display keeps the link past the light show and rew
   assert.equal(s.neon.linked, true);
   assert.equal(s.neon.slingAge, .22);
   assert.equal(s.view.pitch, .16);
-  assert.deepEqual(s.events, ['laser', 'sling']);
+  assert.deepEqual(s.events, ['laser']);
   assert.equal(s.resolve, 52);
+  assert.deepEqual(s.neon.marks, []);
   s.view.held = undefined;
   run(s, slingDuration);
-  assert.deepEqual(s.events, ['laser', 'sling', 'star1', 'star2', 'neon']);
+  assert.deepEqual(s.events, ['laser', 'neon']);
   assert.equal(s.resolve, 52 + neonBonus.resolve);
   checkIdle(s);
 });

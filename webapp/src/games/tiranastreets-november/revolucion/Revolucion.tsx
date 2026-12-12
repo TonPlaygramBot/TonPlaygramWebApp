@@ -531,7 +531,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       <div className="rv-vignette" data-hit={view.hit} data-haze={view.haze} />
       {!bonus && view.contact.distress > 0 && <div className="rv-distress" aria-hidden="true"
         style={{ opacity: view.contact.distress }} />}
-      <div className="rv-dashboard" data-notes={view.camera.enabled && view.neon.slingAge >= 0}>
+      <div className="rv-dashboard">
         <div className="rv-goal">
           {view.task ? <div className="rv-kicker">{number(view.index + 1)} / {view.task.place}</div>
             : <div className="rv-push">
@@ -584,7 +584,8 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       </div>
       {!bonus && <NeonBar neon={view.neon} index={view.index} laserReady={view.laserReady} slingReady={view.slingReady}
         choose={choose} bind={bind} holding={view.camera.held === 'sling'} />}
-      <fieldset className="rv-art-lock" disabled={view.cheer === 'playing' || neonActive(view.neon)}>
+      <fieldset className="rv-art-lock" hidden={view.neon.slingAge >= 0}
+        disabled={view.cheer === 'playing' || neonActive(view.neon)}>
         <ArtBar current={view.art} remaining={view.remaining} bind={bind} held={view.camera.held}
           choices={view.task ? view.near && !view.task.listen && !view.art ? view.task.choices : [] : undefined} />
       </fieldset>
@@ -627,7 +628,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           {!bonus && <>
           <p>Avoid red zones. Street prints grant time, resolve or sprint boosts. The red motorbike helmet combines all three headgear bonuses.</p>
           <p>Press 1–4 for pavement art or 8 for flour. Tap the fireworks icon or press 5 to light up the sky.</p>
-          <p>Start Laser (6), then tap Slingshot (7) when it lights up. Pop three stars for +{neonBonus.boost}s sprint and up to +{neonBonus.resolve} resolve once per objective.</p>
+          <p>Hold Paintball (7), drag across the mural and release to add one splash. Start Laser (6) first and tap Paintball when it lights up for +{neonBonus.boost}s sprint and up to +{neonBonus.resolve} resolve once per objective.</p>
           <p>Collect the inflatable bat. Tap Cheer or press B for a four-beat chant and +{cheerBonus}s once per objective.</p></>}
         </div>
         {bonus ? <div className="rv-civic-list">{civicStops.map((stop, i) => <div key={stop.place} data-current={i === view.index}>

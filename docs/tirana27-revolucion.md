@@ -86,23 +86,25 @@ The HUD marks bonuses supplied by the motorbike helmet with shields. Individual 
 
 Pick up the red inflatable baseball bat marked **27** near the start of any story mission. Press **B** or tap **Cheer** to lead a four-beat chant. Turi and the marchers raise the props together. The fourth beat adds four seconds to the mission clock. Each objective gives you one cheer, and the button becomes available again when you advance. You can keep moving during the chant. Street art and the cheer take turns, and the bat has no combat action.
 
-### Neon combo
+### Paintball mural and Neon combo
 
-Tap **Laser** or press **6** for a fan of stage lights and three musical stars above Turi. When **Slingshot** lights up, tap it or press **7** before the bar runs out. Each star turns into a silver sphere in turn and pops into confetti on its note. The third note grants five seconds of free sprint and restores up to ten resolve, once per objective. Replaying the combo still plays the show.
+Hold **Paintball** or **7** in any story mission to open Turi’s Tirana print. Drag or use **I J K L** to move the poster under the centre mark. Release to slide one silver paint bubble straight across the print to the mark, where it bursts. A quick tap adds one splash. The colour band on the bubble shows the current pigment and the button shows the next colour after a splash.
 
-Both buttons work from the start of every story mission. Slingshot also plays on its own without a bonus. In either camera view, Turi lifts the carved souvenir in his left hand. His right index finger taps the gold star in the middle of its amber ribbon to the beat of the music. Hold **7** to preview the first note and release to play all three.
+Tap again once the button lights up to add another colour without closing the mural. The poster keeps the last 24 splashes until you restart or switch missions. Each mark stays where you put it. In follow view the game distributes the colours across the print for you. Reduced motion shows the finished marks immediately.
 
-The matching model on the street is a separate sprint collectible. The light show, street art and cheer take turns, and Turi can keep walking. The show has no effect on people, vehicles, drones or street hazards. Reduced motion keeps the follow camera steady, holds the ribbon and stars still and fades the confetti.
+For a **Neon combo**, start **Laser** with **6**, then tap **Paintball** when the button lights up. The first linked splash grants five seconds of free sprint and restores up to ten resolve, once per objective.
+
+Turi holds the carved souvenir in his left hand and taps its gold star when the paint spreads. The matching model on the street is a separate sprint collectible. The paint stays on the poster and has no effect on people, vehicles, drones or street hazards. The mural, street art and cheer take turns, and Turi can keep walking.
 
 ### Street art
 
 Tap a street art icon or press the corresponding number for an immediate effect. Each effect is available from the first mission and can be used again once the animation finishes. The gold bar shows the remaining time. In story missions, these effects are cosmetic. In the bonus, the three ingredients fill the marked pavement panels.
 
-**First person** opens automatically for street art and the Slingshot star display. Hold the icon or its number key to preview, drag across the street or use **I J K L** to look up, left, down or right, then release to play. You can keep walking while holding a preview. The mission clock keeps running. The regular follow camera returns when the effect finishes. Tap the **1P / 3P** camera button or press **V** to change the viewing mode for this session.
+**First person** opens automatically for street art and the Paintball mural. Hold the icon or its number key to preview, drag across the street or use **I J K L** to look up, left, down or right, then release to play. You can keep walking while holding a preview. The mission clock keeps running. The regular follow camera returns when the effect finishes. Tap the **1P / 3P** camera button or press **V** to change the viewing mode for this session.
 
 The white cross marks the centre of the first-person camera. Its dot is gold while you hold a preview and mint while the effect plays. The mark disappears when you leave first person or pause.
 
-Turning changes where the next firework opens above the skyline. Earlier bursts stay in their original part of the sky. The musical stars turn with the view. Street art stays on the nearby pavement once the print is released. In the bonus mission each mural has a fixed panel. Looking around leaves the panel and its scoring unchanged.
+Turning changes where the next firework opens above the skyline. Earlier bursts stay in their original part of the sky. Street art stays on the nearby pavement once the print is released. In the bonus mission each mural has a fixed panel. Looking around leaves the panel and its scoring unchanged.
 
 | Key | Animation |
 | --- | --- |
