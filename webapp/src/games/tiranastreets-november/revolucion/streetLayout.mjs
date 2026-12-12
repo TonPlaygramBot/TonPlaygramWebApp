@@ -16,7 +16,7 @@ export function parkingFor(stage) {
 export function keepInLane(person, stage, trucks = parkingFor(stage)) {
   const side = person.x < 0 ? -1 : 1;
   const truck = trucks.find(t => Math.sign(t.x) === side);
-  const dz = !truck || truck.state === 'refill' ? Infinity : Math.abs(person.z - truck.z);
+  const dz = !truck || truck.state === 'refill' || truck.offStreet ? Infinity : Math.abs(person.z - truck.z);
   const edge = Math.min(8.7, 6.05 + Math.max(0, dz - 3.85) * .94);
   person.x = side * Math.min(Math.abs(person.x), edge);
 }

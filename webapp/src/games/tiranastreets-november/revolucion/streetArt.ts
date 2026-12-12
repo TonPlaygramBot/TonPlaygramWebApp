@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { artDuration, paintTime, releaseTime, sculptureScale, type ArtAction } from './artActions.mjs';
 import { createExhibits, exhibitionMark, illustrateCard, type StreetPrint } from './streetPrints';
 import { flourBag, flourDust, flourStencil } from './flourArt';
+import { createFlameFestival } from './flameFestival';
 
 type Prop = Exclude<ArtAction['kind'], 'fireworks'>;
 const palette: Record<Prop, string> = {
@@ -143,7 +144,8 @@ export function createStreetArt() {
   };
   const dust = flourDust();
   const exhibits = createExhibits();
-  group.add(exhibits.mount, dust.cloud);
+  const festival = createFlameFestival();
+  group.add(exhibits.mount, dust.cloud, festival.group);
   const ready = Promise.all([
     dressProps(props.egg, props.tomato, [props.stone.material, props.flame.material, props.flour.material]),
     illustrateCard('stone', props.stone.material.map as THREE.CanvasTexture),
@@ -223,8 +225,24 @@ export function createStreetArt() {
       prop.rotation.set(-.36 + (reduced ? 0 : t ** 3 * 2.2), .22, -.24 + .6 * t);
     } else if (paper) {
       if (streetLevel) prop.position.y += .045 * (1 - t);
-      prop.position.x += .24 * Math.sin(2 * Math.PI * t) * Math.sin(Math.PI * t);
-      prop.rotation.set(-1.57 * t, .43 * Math.sin(Math.PI * 3 * t), .62 * Math.sin(t * 8));
+      // The illustrated paper flexes along its long edge and slows as it
+      // flattens onto the tile. Its curl settles before the sculpture opens.
+      const flutter = reduced ? 0 : Math.sin(Math.PI*t);
+      const swing = Math.sin(2 * Math.PI * t);
+      prop.position.x += .24 * swing * flutter;
+      prop.rotation.set(-Math.PI/2 * t + .34*swing*flutter,
+        .43 * Math.sin(Math.PI * 3 * t) * flutter, .62 * Math.sin(t * 8) * flutter);
+      if (kind === 'flame' && prop.visible) {
+        const card = props.flame.geometry;
+        const pos = card.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          const x = pos.getX(i), y = pos.getY(i);
+          pos.setZ(i, (1-t) * (1.2*x*x + .45*x*y) +
+            flutter * (.023*Math.sin(21*y-12*t) + .009*Math.sin(33*x+13*t)));
+        }
+        pos.needsUpdate = true;
+        card.computeVertexNormals();
+      }
     }
     stamp.visible = flecks.visible = t === 1;
     if (!stamp.visible) return;
@@ -234,6 +252,7 @@ export function createStreetArt() {
     stamp.scale.setScalar(span * (1 - (1 - Math.min(1, life * (paper ? 13 : 7))) ** 3));
     stamp.material.opacity = 1 - THREE.MathUtils.smoothstep(life, paper ? .8 : .6, 1);
     if (paper) exhibits.reveal(kind, end, sculptureScale(age), surface);
+    if (kind === 'flame') festival.update(end,age - paintTime,reduced);
     if (flour) dust.update(end, reduced ? 1 : life);
     const particleAge = paper ? (age - paintTime) / .73 : life;
     flecks.visible = !reduced && particleAge < .78;

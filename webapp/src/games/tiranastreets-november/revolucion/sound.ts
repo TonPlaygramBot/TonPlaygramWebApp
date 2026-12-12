@@ -14,7 +14,7 @@ const starNotes = { star1: 587, star2: 740, star3: 880 };
 type Cue = keyof typeof phrases | ArtCue | 'cheer' | 'encore'
   | 'clashBeat' | 'clashCall' | 'clashCounter' | 'clashBreak'
   | 'lineWarning' | 'disoriented' | 'marcherHeld' | 'surrender'
-  | 'laser' | 'sling' | keyof typeof starNotes | 'neon' | 'splash';
+  | 'laser' | 'sling' | keyof typeof starNotes | 'neon' | 'splash' | 'drain' | 'crackle';
 
 type Surface = 'metal' | 'plastic';
 
@@ -193,6 +193,20 @@ export class MarchAudio {
       return;
     }
     switch (name) {
+      case 'drain':
+        this.note(now, 138, .43, .15, 45);
+        this.note(now + .07, 0, 1.83, .105);
+        for (let i = 0; i < 8; i++) {
+          this.note(now + .15 + .21*i, 280 + (i*113 % 190), .12, .049, 730);
+        }
+        return;
+      case 'crackle':
+        this.note(now, 0, .24, .14);
+        for (let i = 0; i < 11; i++) {
+          const hz = 1170 + (i * 859 % 2970);
+          this.note(now + .004*i*i, hz, .16, .052 - .004*i, hz*.91);
+        }
+        return;
       case 'surrender':
         // A crowd reply as the shields lower, then the first notes of the
         // victory theme as the officers raise their hands.
@@ -322,8 +336,12 @@ export class MarchAudio {
         this.note(now + .084, 0, .52, .048);
         return;
       case 'flame':
-        // Let the glass chime ring over the paper's soft rustle.
+        // Let the glass chime ring over the paper and the falling petals.
         this.note(now, 0, .12, .045);
+        this.note(now, 176, .36, .13, 65);
+        this.note(now + .12, 0, .48, .047);
+        this.note(now + .28, 1568, .76, .043, 1568, 'sine');
+        this.note(now + .43, 2093, .9, .033, 2093, 'sine');
         this.note(now + .055, 1047, .62, .09);
         this.note(now + .055, 2380, .32, .032);
         this.note(now + .06, 3394, .17, .014);
