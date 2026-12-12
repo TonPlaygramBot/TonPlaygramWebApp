@@ -471,6 +471,15 @@
   gap: 4px;
 }
 .rv-callouts .rv-equipped { color: var(--mint); }
+/* Leave the three notes clear when Turi walks over a pickup in eye view.
+   Stacked alerts keep their usual position alongside the status panel. */
+@media (min-aspect-ratio: 9/10) {
+  .rv-dashboard[data-notes=true] .rv-callouts:has(> .rv-equipped:only-child) {
+    position: absolute;
+    grid-area: auto;
+    inset: calc(34dvh - var(--top)) 0 auto;
+  }
+}
 .rv-contact {
   box-sizing: border-box;
   display: grid;

@@ -92,8 +92,8 @@ function details() {
   return { add, finish };
 }
 
-// Decorative star medallion. The three highlights follow the notes in the
-// sky. This is a single, rigid keepsake, with no gameplay interactions.
+// The star and the original amber ribbon share a pivot. Only their local
+// transforms change, so the cloned street collectible stays still.
 export function createStarSouvenir() {
   const group = new THREE.Group();
   group.name = 'Llastiqe · Tirana 27';
@@ -133,11 +133,12 @@ export function createStarSouvenir() {
       .translate(x,.108,side*.0137), rim);
   }
   // Amber festival ribbon with a contrasting rolled edge.
-  const ribbon = new THREE.QuadraticBezierCurve3(new THREE.Vector3(-.07,.192,0),
-    new THREE.Vector3(0,.132,.013), new THREE.Vector3(.07,.192,0));
-  leather.add(new THREE.TubeGeometry(ribbon, 24, .0063, 10, false).scale(1,1,.63), 0xe98d2c);
+  const ribbon = new THREE.QuadraticBezierCurve3(new THREE.Vector3(-.07,0,0),
+    new THREE.Vector3(0,-.06,.013), new THREE.Vector3(.07,0,0));
+  const braid = details();
+  braid.add(new THREE.TubeGeometry(ribbon, 24, .0063, 10, false).scale(1,1,.63), 0xe98d2c);
   for (const y of [-.0048,.0048]) {
-    brass.add(new THREE.TubeGeometry(ribbon, 24, .0015, 5, false).translate(0,y,0), rim);
+    braid.add(new THREE.TubeGeometry(ribbon, 24, .0015, 5, false).translate(0,y,0), rim);
   }
   const jewel = new THREE.Shape();
   for (let i = 0; i < 10; i++) {
@@ -154,16 +155,26 @@ export function createStarSouvenir() {
     color: 0xffc541, roughness: .24, metalness: .27, emissive: 0xff960f, emissiveIntensity: .24
   });
   const pendant = new THREE.Mesh(star,enamel);
-  pendant.position.set(0,.163,.005);
-  group.add(leather.finish(.04, .7), brass.finish(.53, .32), pendant);
+  pendant.name = 'Ylli';
+  const band = braid.finish(.14,.5);
+  band.name = 'Shiriti';
+  band.position.y = .192;
+  const trim = brass.finish(.53, .32);
+  trim.add(band);
+  group.add(leather.finish(.04, .7), trim, pendant);
+  pendant.position.set(0,.162,.005);
   return {
-    group,
+    group, pendant,
     update(age: number, reduced: boolean) {
       let beat = 0;
       if (!reduced) {
         for (const at of popTimes) beat = Math.max(beat, 1 - THREE.MathUtils.smoothstep(Math.abs(age - at), 0, .14));
       }
       enamel.emissiveIntensity = .24 + 1.48 * beat;
+      band.scale.y = 1 + .33 * beat;
+      pendant.position.y = band.position.y - .03 * band.scale.y;
+      pendant.rotation.z = -.11 * beat;
+      return beat;
     }
   };
 }

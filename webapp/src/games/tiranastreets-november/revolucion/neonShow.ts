@@ -9,8 +9,49 @@ const ink = new THREE.Color(0x321453);
 const stops = [-1, -.46, -.19, -.07, .07, .19, .46, 1];
 const power = [0, .17, .56, 1, 1, .56, .17, 0];
 
-// A single batch, layered from the back of the stage to the front. The gradients
-// live on the vertices so this doesn't need textures, lights or a bloom pass.
+// A silver finish that also reads in the city renderer without a reflection map.
+// Use the view-space normal so the sky, paving and highlights stay distinct
+// as the camera turns. The coloured equator follows the musical note.
+function silverNoteMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { note: { value: new THREE.Color() }, pulse: { value: 0 } },
+    toneMapped: false,
+    vertexShader: `
+      varying vec3 n, eye;
+      varying float band;
+      void main() {
+        vec4 p = modelViewMatrix * vec4(position, 1.);
+        eye = -p.xyz;
+        n = normalMatrix * normal;
+        band = normal.y;
+        gl_Position = projectionMatrix * p;
+      }`,
+    fragmentShader: `
+      varying vec3 n, eye;
+      varying float band;
+      uniform vec3 note;
+      uniform float pulse;
+      void main() {
+        vec3 v = normalize(eye), m = normalize(n);
+        vec3 r = reflect(-v, m);
+        float edge = pow(1. - max(0., dot(m, v)), 2.);
+        float y = r.y + .12 * r.x;
+        vec3 sky = mix(vec3(.96,.99,1.), vec3(.132,.23,.37), smoothstep(.1,.96,y));
+        vec3 road = mix(vec3(.015,.022,.042), vec3(.4,.36,.32), smoothstep(.18,.97,-y));
+        vec3 metal = mix(road, sky, smoothstep(.02,.16,y));
+        float window = smoothstep(.71,.8,abs(r.x)) * (1. - smoothstep(.43,.69,abs(y)));
+        metal *= 1. - window * .65;
+        metal += 1.4 * pow(max(0.,dot(r,normalize(vec3(-.52,.79,.37)))),22.);
+        metal += vec3(.28,.39,.53) * edge;
+        float inset = 1. - smoothstep(.044,.145,abs(band));
+        metal = mix(metal, note, .74*inset);
+        gl_FragColor = vec4(metal + note * pulse * (.18 + edge + inset),1.);
+        #include <colorspace_fragment>
+      }`
+  });
+}
+
+// Batch the gradients behind the notes so the lights need no bloom pass.
 export function createNeonShow() {
   const group = new THREE.Group();
   group.visible = false;
@@ -31,6 +72,12 @@ export function createNeonShow() {
   mesh.frustumCulled = false;
   mesh.renderOrder = 8;
   group.add(mesh);
+
+  // The same silver note takes the place of one musical star at a time.
+  const orb = new THREE.Mesh(new THREE.SphereGeometry(1, 36, 24), silverNoteMaterial());
+  orb.name = 'Nota e argjendtë';
+  orb.visible = false;
+  group.add(orb);
 
   let count = 0, elements = 0;
   function vertex(x: number, y: number, z: number, color: THREE.Color, opacity: number) {
@@ -84,32 +131,6 @@ export function createNeonShow() {
       sparkle(sin(9 * i + t) * (1.15 + 1.25 * h), 2.48 + h * 2, -.39,
         .041 + .046 * h, palette[i % 5], alpha * sin(PI * h));
     }
-  }
-
-  function ribbons(t: number, alpha: number, still: boolean) {
-    for (const strand of [-1, 1]) {
-      for (let i = 0; i <= 64; i++) {
-        const u = i / 32 - 1, x = u * 2.05;
-        let y = 2.65 + .32 * u * u;
-        // The travelling dips pull the two strands down together. Each dip
-        // rebounds, then damps while the next star takes its turn.
-        if (!still) for (let n = 0; n < beats.length; n++) {
-          const local = t - beats[n] + .35;
-          const dx = x - (n - 1) * 1.18;
-          if (local > -.2) y -= .32 * exp(-dx * dx * 2.8 - Math.abs(local) * 6) *
-            cos(local * (local < 0 ? 8 : 19));
-        }
-        const phase = u * 6.28 + t * 6.7;
-        y += strand * .056 * sin(phase) * (1 - u ** 4);
-        for (let j = 0; j < stops.length; j++) {
-          const k = vertex(x, y + stops[j] * .135, .13 + strand * .14 * cos(phase),
-            j === 3 || j === 4 ? light : strand > 0 ? cyan : pink, alpha * power[j]);
-          if (i && j) quad(k - 9, k - 8, k, k - 1);
-        }
-      }
-    }
-    sparkle(-2.05, 2.97, .27, .12, pink, alpha);
-    sparkle(2.05, 2.97, .27, .12, cyan, alpha);
   }
 
   // Two waves of glints meet over the final chord of a linked show.
@@ -198,6 +219,7 @@ export function createNeonShow() {
       const sling = slingAge >= 0 && slingAge < slingDuration;
       const laser = sling ? linked : age >= 0 && age < lightDuration;
       group.visible = laser || sling;
+      orb.visible = false;
       if (!group.visible) return;
       count = elements = 0;
       const t = reduced ? 0 : Math.max(0, age);
@@ -205,22 +227,29 @@ export function createNeonShow() {
       const alpha = fade * smoothstep(sling && !linked ? slingAge : Math.max(0, age), 0, .19);
       mesh.scale.x = tall ? .78 : 1;
       if (laser) fan(t, .92 * alpha);
-      if (sling) ribbons(reduced ? 0 : slingAge, fade * smoothstep(slingAge, 0, .13), reduced);
-      for (let i = 0; i < 3; i++) {
+      const current = sling ? beats.findIndex(at => slingAge < at) : -1;
+      for (let i = 0; i < beats.length; i++) {
         const x = (i - 1) * 1.18;
         const elapsed = sling ? slingAge - beats[i] : -2;
-        const peak = i === 1 ? 4.29 : 3.89;
-        const bounce = reduced ? 0 : smoothstep(elapsed, -beats[0], -.35);
-        const rise = reduced ? 0 : Math.max(0, 1 + elapsed / .35);
-        const y = lerp(peak - .39 + .1 * sin(4.5 * t + i), 2.82 + .12 * Math.abs(x), bounce);
+        const clock = Math.max(0, t - Math.max(0, elapsed));
+        const y = (i === 1 ? 3.90 : 3.50) + .1 * sin(4.5 * clock + i);
         const size = i === 1 ? .475 : .422;
-        if (elapsed < (reduced ? .16 : 0)) {
-          const shrink = reduced ? 0 : smoothstep(elapsed, -.06, 0);
-          star(x, lerp(y, peak, 1 - (1 - rise) ** 2), palette[i],
-            size * (1 + .15 * bounce - shrink), .18 * sin(t * 3.4 + i) + rise * .52,
-            .46 * sin(4 * t + i) + rise * PI * 2, alpha * (1 - smoothstep(elapsed, 0, .16)));
+        if (i === current && alpha > 0) {
+          const pulse = reduced ? 0 : smoothstep(elapsed, -.15, 0);
+          const radius = size * (.79 + .09 * pulse) * alpha;
+          orb.visible = true;
+          orb.position.set(x * mesh.scale.x, y, .09);
+          orb.scale.setScalar(radius);
+          orb.rotation.z = reduced ? 0 : .24 * cos(7 * elapsed);
+          orb.material.uniforms.note.value.copy(palette[i]);
+          orb.material.uniforms.pulse.value = pulse;
+          disc(x, y, -.23, size * 1.92, palette[i], alpha * .91);
+          sparkle(x - radius * .59, y + radius * .6, .53, radius * .27, light, alpha);
+        } else if (elapsed < 0) {
+          star(x, y, palette[i], size, .18 * sin(t * 3.4 + i), .46 * sin(4 * t + i), alpha);
+        } else {
+          pop(i, x, y, elapsed, linked, reduced);
         }
-        if (elapsed >= 0) pop(i, x, reduced ? y : peak, elapsed, linked, reduced);
       }
       if (sling && linked && !reduced) finale(slingAge - beats[2]);
       geometry.setDrawRange(0, elements);
@@ -233,6 +262,8 @@ export function createNeonShow() {
     dispose() {
       group.removeFromParent();
       group.clear();
+      orb.geometry.dispose();
+      orb.material.dispose();
       geometry.dispose();
       material.dispose();
     }
