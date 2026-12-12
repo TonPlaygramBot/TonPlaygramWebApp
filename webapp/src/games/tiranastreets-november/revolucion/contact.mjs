@@ -49,7 +49,8 @@ export function startContact(stage, firstStop) {
     resistance: 0, pressAge: 0, pressed: false, holdAge: -1, waitForRelease: false,
     contested: false, braced: false, replyId: -1, replyTime: 0, replySerial: -1,
     respite: 0, releasedId: -1,
-    marcherIndex: -1, marcherRisk: 0, attending: -1, detained: 0, recovery: 0,
+    marcherIndex: -1, marcherRisk: 0, marcherTug: 0, marcherEffort: 0,
+    attending: -1, detained: 0, recovery: 0,
     phase: 'idle', marcherPhase: 'idle', ownerId: -1, attendingId: -1, marcherId: -1,
     cohesion: 0, tension: 0,
     followers: Array.from({ length: crowdSize }, (_, i) => ({
@@ -270,11 +271,11 @@ function resist(s, officer, dt) {
 function releaseMarcher(c) {
   c.attending = c.attendingId = c.marcherIndex = c.marcherId = -1;
   c.marcherPhase = 'idle';
-  c.marcherRisk = 0;
+  c.marcherRisk = c.marcherTug = c.marcherEffort = 0;
 }
 
 function unavailable(pose) {
-  return pose?.stun > 0 || pose?.fall > 0 || pose?.dash > 0 || pose?.health <= 0;
+  return pose?.stun > 0 || pose?.fall > 0 || pose?.dash > 0 || pose?.health <= 0 || pose?.withdraw > 0;
 }
 
 function unobstructed(s, officer, person) {
@@ -369,6 +370,7 @@ function replyOwner(s, dt) {
 function validPair(s, a, p, radius = 1.5) {
   return a.faction === 'police' && !a.dispersing && !a.duel.painted && !a.hidden &&
     a.visible !== false && a.state !== 'stumble' && a.state !== 'recover' && !unavailable(a.duel) &&
+    (s.session.mode !== 'free' || a.stamina > 8 && a.balance > 8) &&
     !p.hidden && p.visible !== false && !p.held && Math.abs((p.level ?? 0) - (a.level ?? 0)) < .38 &&
     (p.x-a.x)**2 + (p.z-a.z)**2 <= radius**2 && unobstructed(s,a,p);
 }
@@ -394,6 +396,50 @@ export function resetLiveContact(s) {
   releasePlayer(c);
 }
 
+// The crowd owns the 0–100 stamina values until finishArcade copies them
+// into each pose. Walking crew mirror this scale. Story has its own scale.
+function expend(person, cost) {
+  person.duel.stamina = Math.max(0, (person.stamina ?? person.duel.stamina) - cost);
+  if (person.stamina != null) person.stamina = person.duel.stamina;
+}
+
+// A visible contest has three beats after the warning. The animation
+// samples the current beat while effort persists between them. A tired
+// participant can lose their grip before a detention is complete.
+function contestMarcher(s, a, p, before) {
+  const c = s.contact;
+  const warning = warningTime / arrestTime;
+  const progress = clamp01((c.marcherRisk - warning) / (1 - warning));
+  if (!progress) return false;
+  const gain = (c.marcherRisk - Math.max(before,warning)) / (1 - warning);
+  const effort = (.6*p.stamina + .25*p.balance + .15*p.morale) / 100;
+  const grip = (.7*a.stamina + .3*a.balance) / 100;
+  c.marcherTug = Math.sin(progress * 3 * Math.PI) ** 2;
+  // Close a small gap with equal and opposite motion, keeping normal
+  // collision and street constraints in charge of the next movement.
+  const dx = p.x-a.x, dz = p.z-a.z;
+  const stretch = Math.max(0,Math.hypot(dx,dz) - .93);
+  const pull = stretch * gain * (9 + 5*c.marcherTug);
+  a.vx += dx*pull;
+  a.vz += dz*pull;
+  p.vx -= dx*pull;
+  p.vz -= dz*pull;
+  c.marcherEffort = clamp01(c.marcherEffort + gain * (.64 + .57*effort - .45*grip));
+  expend(a, gain * (5 + 6*effort));
+  expend(p, gain * (4 + 6*grip));
+  if (c.marcherEffort < 1 && a.stamina > 8) return false;
+  p.starBreak = Math.max(p.starBreak, .86);
+  if (a.duel.brain) a.duel.brain.rest = Math.max(a.duel.brain.rest,.9);
+  c.recovery = 1.6;
+  if (Math.hypot(p.x-s.player.x,p.z-s.player.z) < 8 && !c.risk) {
+    s.notice = 'Marcher broke free · Regroup';
+    s.noticeTime = 1.3;
+    s.events.push('clashBeat');
+  }
+  clearPair(s);
+  return true;
+}
+
 // One nearby pair can enter a separate encounter on the same clock as
 // Turi. Bind both IDs and validate the contact again after every move.
 // The break and relief periods keep a crowded scene from locking
@@ -402,7 +448,8 @@ function crowdAttempt(s, dt) {
   const c = s.contact, u = s.session, {agents} = u.crowd;
   c.recovery = Math.max(0,c.recovery - dt);
   const tense = u.director.event === 'clash' || u.tension >= 70;
-  if (c.recovery || !tense || !s.duel.engaged || u.director.event === 'calm' ||
+  const free = u.mode === 'free';
+  if (c.recovery || (!tense && !free) || !s.duel.engaged || u.director.event === 'calm' ||
       u.director.event === 'disperse' || u.camera.kind === 'spectator') {
     if (c.attendingId >= 0) clearPair(s);
     return;
@@ -415,8 +462,12 @@ function crowdAttempt(s, dt) {
     let best = 1.15 ** 2;
     for (const officer of agents) {
       if (officer.faction !== 'police' || officer.id === c.ownerId || officer.id === c.releasedId ||
-          officer.id === c.replyId || officer.duel.painted || !officer.touching ||
+          officer.id === c.replyId || officer.id === u.crowd.metrics.pushedId || officer.duel.painted || !officer.touching ||
           officer.duel.brain?.target === -1 || !available(officer)) continue;
+      // Only a local exchange or sustained physical contact can escalate
+      // before the wider gathering enters a clash.
+      if (!tense && !officer.duel.brain?.pressure && !(u.tension >= 48 && officer.tension >= 55)) continue;
+      if (free && (officer.stamina < 22 || officer.duel.brain?.ward?.active)) continue;
       nearbyActors(u.crowd,officer,1.15, other => {
         if (other.faction !== 'marcher' || !other.touching || !available(other)) return;
         const d = (officer.x-other.x)**2+(officer.z-other.z)**2;
@@ -439,8 +490,15 @@ function crowdAttempt(s, dt) {
   }
   a.yaw = Math.atan2(a.x-p.x,a.z-p.z);
   a.duel.facing = -a.yaw;
+  if (free) {
+    p.yaw = Math.atan2(p.x-a.x,p.z-a.z);
+    p.duel.facing = -p.yaw;
+    a.shield = a.duel.guard = p.duel.guard = 0;
+  }
+  const before = c.marcherRisk;
   c.marcherRisk = clamp01(c.marcherRisk + dt / marcherTime);
   c.marcherPhase = phase(a,c.marcherRisk);
+  if (free && contestMarcher(s,a,p,before)) return;
   if (c.marcherRisk < 1 - 1e-9) return;
   c.detained++;
   p.held = true;
@@ -497,6 +555,16 @@ function facePlayer(s, a, dt) {
   c.distress = Math.max(0,c.distress - dt / (1.55 * (hasBonus(s.equipped, 'goggles') ? blurFactor : 1)));
   a.yaw = Math.atan2(a.x - s.player.x,a.z - s.player.z);
   a.duel.facing = -a.yaw;
+  if (s.session.mode === 'free') {
+    a.duel.guard = 0;
+    if (a.shield != null) a.shield = 0;
+    expend(a, dt * (2 + c.resistance * 6 + (c.braced ? 2 : 0)));
+    if (a.duel.stamina <= 8) {
+      a.duel.reach = 0;
+      if (s.tour.walking) a.finished = true;
+      return releasePlayer(c);
+    }
+  }
   advanceContact(s, a, a.id, dt);
 }
 

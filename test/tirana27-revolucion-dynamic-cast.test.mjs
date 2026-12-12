@@ -7,7 +7,7 @@ import { clone } from '../webapp/node_modules/three/examples/jsm/utils/SkeletonU
 import { createArcadePose } from '../webapp/src/games/tiranastreets-november/revolucion/arcadePose.ts';
 import { kits, pose } from '../webapp/src/games/tiranastreets-november/revolucion/arcade.mjs';
 import { arcadeGrip } from '../webapp/src/games/tiranastreets-november/revolucion/arcadeGrip.mjs';
-import { ensembleYaw, panelFrame } from '../webapp/src/games/tiranastreets-november/revolucion/ensemblePose.mjs';
+import { ensembleYaw, panelFrame, sampleStreetPose, streetPose } from '../webapp/src/games/tiranastreets-november/revolucion/ensemblePose.mjs';
 import { createDynamicCast } from '../webapp/src/games/tiranastreets-november/revolucion/dynamicCast.ts';
 import { preset, startSession } from '../webapp/src/games/tiranastreets-november/revolucion/session.mjs';
 
@@ -264,5 +264,147 @@ test('distant group participants read the same beat from the shared eight-key po
   assert.equal(weightAt(action('chalk'),6),1);
   assert.equal(weightAt(action('nova'),7),1);
   assert.equal(weightAt(null,7),0);
+  cast.dispose();
+});
+
+function livePair() {
+  const a={id:0,x:0,z:0,yaw:0,unit:'fnsh',faction:'police',duel:pose(0)};
+  const p={id:1,x:0,z:-1,yaw:Math.PI,unit:'civilian',faction:'marcher',duel:pose(-Math.PI)};
+  const c={ownerId:-1,releasedId:-1,attendingId:-1,marcherId:-1,marcherRisk:0,marcherEffort:0,marcherTug:0};
+  return {a,p,c,agents:[a,p]};
+}
+
+test('warning, cover and withdrawal have distinct weight shifts on the original police skin',async()=>{
+  const make=await source('albanian-forces/glb/fnsh_officer.glb');
+  const rig=make('fnsh'), read=attachRig(rig,'police');
+  const {a,agents,c}=livePair(), frame=streetPose();
+  rig.animate(.2);
+  const wrist=read('wristR'), shoe=read('footL'), head=read('head');
+  function step(mode,dt=.6,calm=false) {
+    a.duel.brain={mode};
+    sampleStreetPose(frame,a,agents,c,1,dt,calm);
+    rig.arcade(a.duel,calm,c,0,frame);
+    assert.ok(read('footL').distanceTo(shoe)<.02,'weight transfers without sliding');
+  }
+  step('warn');
+  assert.ok(read('wristR').y>wrist.y+.33);
+  const frozen=read('wristR');
+  step('warn',0);
+  assert.ok(read('wristR').distanceTo(frozen)<1e-7);
+  step('approach');
+  assert.ok(read('head').z<head.z-.055);
+  const advancing=read('wristR');
+  step('cover');
+  assert.ok(advancing.distanceTo(read('wristR'))>.055);
+  a.duel.withdraw=3.2;
+  step('regroup');
+  assert.ok(read('head').z>head.z+.054);
+  a.duel.withdraw=0;
+  a.stamina=7;
+  step('regroup');
+  assert.ok(read('head').y<head.y-.01);
+  step('regroup',.6,true);
+  assert.ok(read('head').distanceTo(head)<1e-6);
+  assert.ok(read('wristR').distanceTo(wrist)<1e-6);
+  a.duel.guard=1;
+  step('warn');
+  assert.equal(frame.warn,0);
+  assert.ok(Math.abs(rig.group.getObjectByName('FNSH shield').position.y-1.11)<1e-6);
+});
+
+test('both real skins share one contest beat, followed by detention or a clean release', async()=>{
+  const make=await source('albanian-forces/glb/fnsh_officer.glb');
+  const citizen=await source('living/operator.glb');
+  const left=make('fnsh'), right=citizen('civilian',3);
+  const police=attachRig(left,'police'), marcher=attachRig(right,'marcher');
+  const {a,p,c,agents}=livePair(), hand=streetPose(), response=streetPose();
+  left.animate(.2);
+  right.animate(.5);
+  const initial=marcher('WristL'), foot=marcher('FootL');
+  function draw(beat,calm=false) {
+    c.marcherTug=beat;
+    sampleStreetPose(hand,a,agents,c,1,1/60,calm);
+    sampleStreetPose(response,p,agents,c,1,1/60,calm);
+    assert.equal(hand.tug,response.tug);
+    left.arcade(a.duel,calm,c,a.id,hand);
+    right.arcade(p.duel,calm,c,p.id,response);
+    assert.ok(marcher('FootL').distanceTo(foot)<.005);
+  }
+  Object.assign(c,{attendingId:0,marcherId:1,marcherRisk:.8,marcherEffort:.96});
+  a.duel.reach=1;
+  for (const z of [-.65,-.8,-1,-1.15]) {
+    p.z=z;
+    for (const beat of [0,.5,1]) {
+      draw(beat);
+      const opposite=marcher('WristL').applyAxisAngle(new T.Vector3(0,1,0),response.yaw);
+      opposite.z+=z;
+      assert.ok(opposite.distanceTo(police('wristR'))<.15,'wrists follow the shared midpoint at '+z);
+    }
+  }
+  const tug=police('head');
+  draw(0);
+  assert.ok(tug.distanceTo(police('head'))>.043);
+  draw(1,true);
+  const resting=marcher('WristL');
+  draw(0,true);
+  assert.ok(resting.distanceTo(marcher('WristL'))<1e-7,'reduced motion suppresses secondary beats');
+  c.marcherId=c.attendingId=-1;
+  a.duel.reach=0;
+  draw(0);
+  assert.ok(marcher('WristL').distanceTo(initial)<1e-7,'a cancelled contact instantly frees the rig');
+  p.held=true;
+  p.heldTime=4.6;
+  draw(0);
+  assert.ok(marcher('WristL').distanceTo(marcher('WristR'))<.28);
+  p.held=false;
+  draw(0);
+  assert.ok(marcher('WristL').distanceTo(initial)<1e-7);
+});
+
+test('Free Protest samples the same officer gestures at distance with bounded normalized weights',async()=>{
+  const citizen=await source('living/operator.glb');
+  const make=await source('albanian-forces/glb/fnsh_officer.glb');
+  const officers=['fnsh','shqiponjat','operacionalja'].map(unit=>make(unit));
+  const people=Array.from({length:8},(_,i)=>citizen('civilian',i));
+  for (const actor of officers) attachRig(actor,'police');
+  const scene=new T.Group();
+  for (const actor of [...officers,...people]) scene.add(actor.group);
+  const march={elapsed:1,player:{x:0,z:0,vx:0,vz:0},session:startSession(preset('free'))};
+  const actor=march.session.crowd.agents[0];
+  actor.duel=pose(0);
+  actor.duel.brain={mode:'warn'};
+  const camera=new T.PerspectiveCamera(62,.45,.01,260);
+  camera.position.set(0,23,0);
+  const cast=createDynamicCast(scene,people,officers);
+  function render(dt) {
+    cast.draw(march,camera,dt,0,false);
+    const batches=scene.children.filter(o=>o.isInstancedMesh&&o.morphTexture?.image.width===9);
+    assert.equal(batches.length,3);
+    const sum=[0,0,0];
+    for (const mesh of batches) {
+      const {data,width}=mesh.morphTexture.image;
+      const poses=mesh.geometry.morphAttributes.position;
+      assert.ok(poses[5].array.some((x,i)=>x!==poses[6].array[i]));
+      assert.ok(poses[6].array.some((x,i)=>x!==poses[7].array[i]));
+      for (let i=0;i<mesh.count;i++) {
+        const row=data.subarray(i*width,(i+1)*width);
+        assert.ok(row.every(n=>n>=-1e-6&&Number.isFinite(n)));
+        assert.ok(Math.abs(row.reduce((a,b)=>a+b)-1)<1e-6);
+        for (let j=0;j<3;j++) sum[j]+=row[6+j];
+      }
+    }
+    return sum;
+  }
+  const warning=render(.25);
+  assert.ok(warning[0]>.9);
+  assert.deepEqual(render(0),warning);
+  actor.duel.brain.mode='regroup';
+  actor.duel.reach=1;
+  assert.equal(render(.25)[1],1);
+  actor.duel.reach=0;
+  actor.duel.withdraw=2;
+  assert.ok(render(.3)[2]>.9);
+  march.session=startSession(preset('free'));
+  assert.deepEqual(render(.05),[0,0,0]);
   cast.dispose();
 });

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { solveHumanoidLimb } from '../street-career/humanoidRig.mjs';
+import { sampleStreetPose, streetPose } from './ensemblePose.mjs';
 import type { OfficerContact } from './arcadePose';
 import type { begin } from './campaign.mjs';
 import type { loadPolice } from './police';
@@ -71,6 +72,7 @@ function streetMotion(actor: Officer, index: number) {
   const turn = new THREE.Quaternion(), inverse = new THREE.Quaternion(), world = new THREE.Quaternion();
   const rotation = new THREE.Quaternion(), euler = new THREE.Euler();
   const doorSide = index === 0 ? -1 : 1;
+  let cue = streetPose();
   let stride = index*.5, speed = 0, posed = false, shown = false;
 
   function restore() {
@@ -88,14 +90,17 @@ function streetMotion(actor: Officer, index: number) {
     joint.quaternion.copy(joint.parent!.getWorldQuaternion(inverse).invert().multiply(world));
   }
   function hide() {
-    if (shown) restore();
+    if (shown) {
+      restore();
+      cue = streetPose();
+    }
     shown = body.visible = false;
     speed = 0;
     stride = index*.5;
   }
 
   function draw(person:Member, van:boolean, contact:OfficerContact|undefined,
-    seconds:number, calm:boolean, shade:ReturnType<typeof groundShadows>['add']) {
+    elapsed:number, seconds:number, calm:boolean, shade:ReturnType<typeof groundShadows>['add']) {
     if (shown) restore();
     const exit = clamp(person.exit,0,1);
     const free = smoothstep(exit,.75,1);
@@ -163,7 +168,10 @@ function streetMotion(actor: Officer, index: number) {
         }
       }
     }
-    actor.arcade(person.duel,calm,contact,person.id);
+    // On foot the two officers use the same fatigue and withdrawal layer
+    // as the crowd. Returning to a seat gives the door animation priority.
+    if (free === 1) sampleStreetPose(cue,person,null,contact,elapsed,dt,calm);
+    actor.arcade(person.duel,calm,contact,person.id,free === 1 ? cue : undefined);
     shade(person.x,person.y,person.z,person.yaw,.55*exit);
     for (const {foot,rest} of legs) {
       body.worldToLocal(foot.getWorldPosition(local));
@@ -207,7 +215,7 @@ export function createPatrolCast(police: Awaited<ReturnType<typeof loadPolice>>)
         pool.set(i,rig);
       }
       group.visible = true;
-      rig.draw(person,car.kind==='van',s.contact,dt,calm,shadows.add);
+      rig.draw(person,car.kind==='van',s.contact,s.elapsed ?? 0,dt,calm,shadows.add);
     }
     shadows.mesh.visible = shadows.mesh.count>0;
     if (shadows.mesh.visible) shadows.mesh.instanceMatrix.needsUpdate = true;

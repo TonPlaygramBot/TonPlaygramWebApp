@@ -1,0 +1,111 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {begin,step} from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
+import {preset} from '../webapp/src/games/tiranastreets-november/revolucion/session.mjs';
+import {commandArcade,finishArcade,prepareArcade} from '../webapp/src/games/tiranastreets-november/revolucion/arcade.mjs';
+import {pressureOfficer,recoverOfficer} from '../webapp/src/games/tiranastreets-november/revolucion/officerCondition.mjs';
+import {statusLabel} from '../webapp/src/games/tiranastreets-november/revolucion/streetStatus.mjs';
+import {tick} from '../webapp/src/games/tiranastreets-november/revolucion/fixedClock.mjs';
+
+const idle={x:0,y:0};
+function gathering(){
+  const s=begin(0,false,preset('free'));
+  const a=s.duel.actors.find(a=>a.unit==='fnsh');
+  a.resolve=90;
+  s.duel.engaged=true;
+  return {s,a,v:a.duel};
+}
+
+for(const kind of ['chalk','ink','nova','flare','pad','bloom']){
+  test('Free Protest · '+kind+' wears down resolve only on accepted contact',()=>{
+    const {s,a,v}=gathering();
+    const action={kind,author:-1};
+    assert.equal(pressureOfficer(s,a,action,true),false);
+    assert.equal(a.resolve,90);
+    pressureOfficer(s,a,action,false);
+    assert.ok(a.resolve<90 && a.resolve>29);
+    a.resolve=30;
+    assert.equal(pressureOfficer(s,a,action,false),true);
+    assert.equal(v.guard,0);
+    assert.equal(a.shield,0);
+    assert.equal(statusLabel(s,{target:a.id}),'Tërheqje');
+    assert.equal(v.withdraw,3.2);
+    const held=a.resolve;
+    assert.equal(pressureOfficer(s,a,action,false),false);
+    assert.equal(a.resolve,held);
+    recoverOfficer(a,3.2);
+    assert.equal(v.withdraw,0);
+    assert.ok(a.resolve>=66);
+    assert.equal(pressureOfficer(s,a,action,false),false);
+    assert.equal(a.resolve,66);
+  });
+}
+
+test('one cost per shared turn and one per personal volley, independent of actor count',()=>{
+  const {s,a}=gathering();
+  for(let i=0;i<12;i++) pressureOfficer(s,a,{author:-1,kind:'nova',volley:{id:8}},false);
+  assert.equal(a.resolve,66);
+  for(let i=0;i<18;i++) pressureOfficer(s,a,{author:i%3,group:true,round:8,kind:'nova'},false);
+  assert.equal(a.resolve,66-24*.45);
+  const before=a.resolve;
+  pressureOfficer(s,a,{author:0,group:true,round:7,kind:'nova'},false);
+  assert.equal(a.resolve,before);
+  pressureOfficer(s,a,{author:1,group:true,round:9,kind:'nova'},false);
+  assert.ok(a.resolve<before);
+});
+
+test('a withdrawal uses normal movement and finishes once on the simulation clock',()=>{
+  const {s,a,v}=gathering();
+  a.resolve=34;
+  v.guard=a.shield=1;
+  assert.equal(pressureOfficer(s,a,{author:-1,kind:'chalk'},false),true);
+  const start=a.z;
+  for(let i=0;i<100;i++){
+    step(s,idle,tick);
+    assert.equal(v.guard,0);
+    assert.equal(v.action,null);
+    assert.ok(a.z>=-70);
+  }
+  assert.ok(a.z<start-.3);
+  assert.ok(v.withdraw>0 && v.withdraw<2);
+  for(let i=0;i<99;i++)step(s,idle,tick);
+  assert.equal(v.withdraw,0);
+  assert.ok(v.rejoin>0 && a.resolve>55);
+  assert.equal(gathering().v.withdraw,0);
+});
+
+for (const guarded of [true,false]){
+  test(guarded?'a raised panel intercepts paint without painting the actor':'an unblocked paint mark persists through a finite withdrawal',()=>{
+    const {s,a,v}=gathering();
+    for (const b of s.duel.actors) b.visible=b===a;
+    s.trucks.length=0;
+    Object.assign(a,{x:0,z:-6,yaw:Math.PI,stamina:100});
+    Object.assign(s.session.camera,{yaw:0,pitch:0});
+    if(!guarded)v.panelRest=3;
+    for(const event of [{type:'select',kind:'ink'},{type:'down'},{type:'up'}])commandArcade(s,event);
+    for(let i=0;i<100 && !s.duel.last;i++){
+      s.elapsed+=tick;
+      prepareArcade(s,idle,tick);
+      finishArcade(s,tick);
+    }
+    assert.equal(s.duel.last?.target,a.id);
+    assert.equal(s.duel.last?.result,guarded?'blocked':'hit');
+    assert.equal(v.painted,!guarded);
+    assert.equal(!!v.withdraw,!guarded);
+    recoverOfficer(a,4);
+    assert.equal(v.painted,!guarded);
+    assert.equal(v.withdraw,0);
+  });
+}
+
+test('legacy actors, absent targets and bystanders keep their original scale',()=>{
+  const {s,a}=gathering();
+  const action={author:-1,kind:'nova'};
+  assert.equal(pressureOfficer({session:null},a,action,false),false);
+  assert.equal(pressureOfficer(s,null,action,false),false);
+  const marcher=s.duel.actors.find(b=>b.faction==='marcher');
+  const saved=structuredClone(marcher);
+  assert.equal(pressureOfficer(s,marcher,action,false),false);
+  assert.deepEqual(marcher,saved);
+  assert.equal(a.resolve,90);
+});

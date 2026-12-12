@@ -23,11 +23,14 @@ type ArcadeCue = Position & {
   id?: number; author?: number; target?: number | null; time?: number;
 };
 const voiceLimit = 12;
-const priority = (e: ArcadeCue) => e.author === -1 || e.target === -1 ? 2 : e.group ? 1 : 0;
+const priority = (e: ArcadeCue) => e.author === -1 || e.target === -1 ? 2 : e.group || e.result==='chime' ? 1 : 0;
 type ArcadeFrame = {
   player: Position;
   session?: { camera: Position & { kind: string; yaw: number } } | null;
-  duel?: { player: { facing: number }; sounds: ArcadeCue[] } | null;
+  duel?: {
+    player: { facing: number }; sounds: ArcadeCue[];
+    light?: { chime: Position & { kind: string } | null };
+  } | null;
 };
 
 // Camera yaw is clockwise from local -Z, including the reverse police view.
@@ -139,6 +142,23 @@ function arcadeClip(ctx: AudioContext, noise: AudioBuffer, texture: string) {
     case 'mist':
       brush(0,.205,.47,.15,.81);
       rustle(.18,.074,.69);
+      break;
+    case 'starDrone':
+      // High paired overtones, then a shimmer underneath the flying star.
+      sweep(0,1175,-96,.076,.26);
+      sweep(.104,1568,-186,.104,.19);
+      brush(.014,.44,.36,.026,.17);
+      break;
+    case 'starCrown':
+      // The character's three glints use a warmer, lower answer.
+      sweep(0,392,75,.096,.31);
+      sweep(.091,494,53,.082,.25);
+      sweep(.18,659,42,.125,.22);
+      break;
+    case 'starCloud':
+      sweep(0,147,254,.073,.29);
+      brush(0,.51,.48,.031,.49);
+      for (let i=0;i<4;i++) sweep(.02+.021*i*i,1568/(1+.25*i),38,.076,.15);
       break;
     case 'response':
       // One short choral response per crowd beat. The loose unison keeps
@@ -292,7 +312,15 @@ export class MarchAudio {
       this.currentDuel = duel;
       this.pulse = 0;
     }
-    if (!frame || !duel?.sounds.length) return;
+    if (!frame || !duel) return;
+    // One pending chime per star. It shares the voice budget and spatial
+    // mix without inserting a fake contact in the gameplay queue.
+    let cues = duel.sounds;
+    if (duel.light?.chime) {
+      cues = [{...duel.light.chime, material:'', result:'chime'}, ...cues];
+      duel.light.chime = null;
+    }
+    if (!cues.length) return;
     const ctx = this.ctx;
     if (this.enabled && ctx?.state === 'running' && this.master && this.noise) {
       const view = frame.session?.camera;
@@ -301,7 +329,7 @@ export class MarchAudio {
       const now = ctx.currentTime ?? 0;
       // Three fixed passes through the consumed queue. Turi's own cues
       // always take precedence over other contacts in the same frame.
-      for (let rank=2; rank>=0; rank--) for (const event of duel.sounds) {
+      for (let rank=2; rank>=0; rank--) for (const event of cues) {
         if (priority(event)!==rank || event.result==='interrupted') continue;
         if (event.id!=null) {
           const key = event.id+'/'+event.author+'/'+event.material+'/'+event.kind;
@@ -311,14 +339,14 @@ export class MarchAudio {
         }
         const { pan, volume } = spatialCue(eye, yaw, event);
         if (volume<.035) continue;
-        const air = !event.material;
+        const air = !event.material && event.result!=='chime';
         const response = !air && event.group && now>=this.nextResponse;
         const layer = air ? 'miss' : event.variant==='mist' ? 'mist' : event.kind;
         // Reserve four voices for direct feedback, also across frames.
         // Background contacts keep the spatial surface even under load.
         const slots = (rank===2 ? voiceLimit : voiceLimit-4)-this.arcadeVoices.size;
         if (slots<=0) continue;
-        const textures = air ? [layer] : [event.material,layer];
+        const textures = !event.material ? [layer] : [event.material,layer];
         if (response && slots>2) {
           textures.push('response');
           this.nextResponse=now+.95;

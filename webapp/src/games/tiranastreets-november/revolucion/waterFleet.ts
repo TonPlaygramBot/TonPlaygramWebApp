@@ -4,7 +4,10 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { createWindSpray } from './windSpray';
 import { createRunoff } from './runoff';
-import { refillSpan, type createTrucks } from './waterCycle.mjs';
+import {
+  drainSeconds, refillSpan, serviceRestSeconds, serviceSeconds, truckCapacity, truckFlashSeconds, type createTrucks
+} from './waterCycle.mjs';
+import { createTruckCondition } from './truckCondition';
 
 type TankView = ReturnType<typeof createTrucks>[number];
 
@@ -186,6 +189,16 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
   const centerZ: number[] = [];
   const cabGlass: CabGlass[] = [];
   const painted: THREE.Mesh[] = [];
+
+  const conditions: ReturnType<typeof createTruckCondition>[] = [];
+  function condition(slot: number, root: THREE.Group, tank: TankView | undefined, reduced: boolean) {
+    if (!conditions[slot] && tank && tank.energy < truckCapacity && !tank.painted) {
+      const i = slot % 2;
+      const badge = conditions[slot] = createTruckCondition(i === 0, centerZ[i]);
+      root.add(badge.mesh);
+    }
+    conditions[slot]?.update(tank, reduced);
+  }
 
   function livery(slot: number, root: THREE.Group, colour = 0, ink = false) {
     let mesh = painted[slot];
@@ -508,13 +521,16 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
     light.uniforms.brake.value = 0;
     const lamps = [beacons[i * 2].clone(), beacons[i * 2 + 1].clone()];
     beacons.push(...lamps);
+    const indicators: THREE.Mesh[] = [];
     for (const piece of [...bodies[i].children, ...wheelSets[i]]) {
-      if (!(piece instanceof THREE.Mesh) || piece.material === paintFinish) continue;
+      if (!(piece instanceof THREE.Mesh) || piece.material === paintFinish || piece === conditions[i]?.mesh) continue;
       const mesh = piece.clone(false);
       if (piece === beams[i]) {
+        indicators.push(mesh);
         mesh.material = light;
         mesh.visible = true;
       } else if (piece === meters[i]) {
+        indicators.push(mesh);
         mesh.material = glowBlue;
         mesh.scale.x = 1;
         mesh.visible = true;
@@ -551,7 +567,7 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
       root.add(shade);
     }
     reserve.add(root);
-    return {root, light, lamps};
+    return {root, light, lamps, indicators};
   }
   const parked: ReturnType<typeof parkedVehicle>[] = [];
   const primary: (TankView | undefined)[] = [];
@@ -566,7 +582,8 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
         const i = tank.model === 'white' ? 0 : 1;
         if (!tank.reserveUnit) { primary[i] = tank; continue; }
         if (!showReserve || tank.offStreet || tank.state === 'refill') continue;
-        const {root, light, lamps} = parked[i] ??= parkedVehicle(i);
+        const {root, light, lamps, indicators} = parked[i] ??= parkedVehicle(i);
+        condition(i + 2, root, tank, reducedMotion);
         livery(i + 2, root, tank.colour, tank.painted);
         root.visible = reserve.visible = true;
         if (root.name !== tank.id || root.position.x !== tank.x || root.position.z !== tank.z || root.rotation.y !== tank.yaw) {
@@ -577,20 +594,31 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
         }
         const pulse = reducedMotion ? 0 : Math.sin(time * 5 + i * 1.3 + 2.7);
         light.uniforms.pulse.value = pulse;
-        lamps[0].color.setRGB(.026, .35 + .25 * pulse, 1);
-        lamps[1].color.setRGB(.026, .35 - .25 * pulse, 1);
+        const offline = tank.state === 'offline';
+        for (const mesh of indicators) mesh.visible = !offline;
+        for (let j = 0; j < lamps.length; j++) {
+          if (offline) lamps[j].color.setHex(0x493c33);
+          else lamps[j].color.setRGB(.026, .35 + (j ? -.25 : .25) * pulse, 1);
+        }
       }
       sprays.forEach((spray, i) => {
         const tank = primary[i];
         livery(i, bodies[i], tank?.colour, tank?.painted);
+        condition(i, bodies[i], tank, reducedMotion);
         const age = tank?.state === 'flow' && tank.water > 0 ? tank.flowAge : -1;
         spray.update(time, reducedMotion, pair, age);
         const failed = tank?.state === 'draining' || tank?.state === 'offline';
-        runoff[i].update(tank?.reserve ?? 0, tank?.drainAge ?? 0, reducedMotion);
+        // A service stop reuses the gallery splash, but the patch must
+        // settle before departure and cannot follow a moving vehicle.
+        const rest = tank?.state === 'offline' && tank.recovery > 0
+          ? (serviceSeconds - tank.recovery) / serviceRestSeconds : -1;
+        const settle = 1 - THREE.MathUtils.smoothstep(rest, .62, 1);
+        runoff[i].update((tank?.reserve ?? 0) * settle, rest < 0 ? tank?.drainAge ?? 0 : rest * drainSeconds, reducedMotion);
         // The body settles on compressed tyres. Keep the paving, shadow
         // and pool on their original planes even as the body moves.
-        const sink = !failed ? 0 : reducedMotion || tank.state === 'offline' ? 1 :
-          THREE.MathUtils.smoothstep(tank.drainAge, 0, .94);
+        const sink = !failed ? 0 : reducedMotion ? 1 :
+          rest >= 0 ? THREE.MathUtils.smoothstep(rest, 0, .2) * settle :
+          tank.state === 'offline' ? 1 : THREE.MathUtils.smoothstep(tank.drainAge, 0, .94);
         // Derive movement from road position, not the display frame rate.
         // Fade out at either end of the refill run to settle without a pop.
         const travel = tank ? tank.homeZ - tank.z : 0;
@@ -601,7 +629,9 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
         const front = Math.sin(travel * 1.9), rear = Math.sin((travel - 4.45) * 1.9);
         bodies[i].position.y = -.145 * sink + .014 * load * (front + rear);
         bodies[i].rotation.x = load * ((.5 - phase) * .039 + .005 * (front - rear));
-        bodies[i].rotation.z = load * .007 * Math.sin(travel * 2.31);
+        const flash = reducedMotion ? 0 : (tank?.flash ?? 0) / truckFlashSeconds;
+        bodies[i].rotation.z = load * .007 * Math.sin(travel * 2.31)
+          + .027 * flash * Math.sin(flash * 2 * pi);
         const progress = tank?.state === 'leaving' ? phase : 1 - phase;
         lights[i].uniforms.brake.value = moving && !reducedMotion ? THREE.MathUtils.smoothstep(progress, .71, .98) : 0;
         lights[i].uniforms.pulse.value = reducedMotion ? 0 : Math.sin(time * 5 + i * 1.3);
@@ -631,6 +661,8 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
       reserve.removeFromParent();
       reserve.clear();
       parked.length = primary.length = painted.length = 0;
+      for (const badge of conditions) badge?.dispose();
+      conditions.length = 0;
       for (const spray of sprays) spray.dispose();
       for (const surface of surfaces) surface.dispose();
       for (const effect of runoff) effect.dispose();

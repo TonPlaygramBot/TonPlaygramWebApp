@@ -4,6 +4,20 @@ import { parkingFor } from './streetLayout.mjs';
 export const flowSeconds = 3;
 const travelSeconds = 4;
 const refillSeconds = 9;
+
+// Free Protest. One whole-vehicle arcade meter, independent of the water
+// supply, campaign retirements and the artwork on each individual mesh.
+export const truckCapacity = 5;
+export const truckFlashSeconds = .38;
+export const serviceRestSeconds = 4;
+export const serviceSeconds = serviceRestSeconds + 2 * travelSeconds + 12;
+
+export function truckStatus(t) {
+  if (t.painted) return 'Me bojë';
+  if (t.recovery > 0) return 'Rikthim ' + Math.ceil(t.recovery) + 's';
+  return t.energy ? t.energy + '/' + truckCapacity : 'Jashtë loje';
+}
+
 export const drainSeconds = 5.4;
 export const pushSegments = 6;
 const ease = t => t * t * (3 - 2 * t);
@@ -33,10 +47,19 @@ export function createTrucks(stage, district = -1) {
   });
   return slots.map(bay => ({
     ...bay, id: bay.model + (bay.reserveUnit ? '-2' : '-1'),
-    homeZ: bay.z, colour: 0, painted:false, energy:5, water: 1, flowAge: 0, travelAge: 0,
+    homeZ: bay.z, colour: 0, painted: false, energy: truckCapacity,
+    recovery: 0, exitZ: bay.z, scored: false, lastRound: -1, lastVolley: -1, flash: 0,
+    water: 1, flowAge: 0, travelAge: 0,
     drainAge: 0, reserve: 0, offStreet: false,
     state: /** @type {TruckState} */ ('parked')
   }));
+}
+
+function clearWaves(truck, hazards) {
+  for (let i = hazards.length - 1; i >= 0; i--) {
+    const h = hazards[i];
+    if (h.type === 'water' && h.source === truck.model) hazards.splice(i, 1);
+  }
 }
 
 // A story transition, independent of the player's location and street art.
@@ -50,10 +73,7 @@ export function retireTruck(trucks, hazards) {
     ?? trucks.find(t => t.state === 'returning') ?? trucks.find(t => t.state === 'leaving')
     ?? trucks.find(t => t.state === 'refill');
   if (!truck) return;
-  for (let i = hazards.length - 1; i >= 0; i--) {
-    const h = hazards[i];
-    if (h.type === 'water' && h.source === truck.model) hazards.splice(i, 1);
-  }
+  clearWaves(truck, hazards);
   truck.offStreet = truck.state === 'refill';
   truck.reserve = truck.offStreet ? 0 : truck.water;
   truck.water = truck.reserve;
@@ -104,8 +124,64 @@ export function refillSpan(truck) {
   return Math.min(truck.travelLimit ?? 23, 68 + truck.homeZ);
 }
 
+// Only the active source can cancel its own scheduled wave. The parked
+// extras may share a model with it but never supply water.
+export function suspendTruck(truck, hazards) {
+  // A short, purely visual splash only uses water still on board.
+  truck.reserve = truck.painted || truck.reserveUnit ? 0 : truck.water;
+  truck.state = 'offline';
+  truck.flowAge = truck.travelAge = truck.water = 0;
+  truck.exitZ = truck.z;
+  truck.recovery = truck.painted ? 0 : serviceSeconds;
+  if (truck.reserveUnit) return;
+  clearWaves(truck, hazards);
+}
+
+// Evaluate all phases from one remaining time. A district switch freezes
+// that clock. Resume at the same pose, even midway down a refill lane.
+export function serviceTruck(t, remaining) {
+  t.recovery = remaining < 1e-8 ? 0 : remaining;
+  if (!t.recovery) {
+    t.state = 'parked';
+    t.water = 1;
+    t.energy = truckCapacity;
+    t.reserve = 0;
+    t.z = t.homeZ;
+    t.travelAge = 0;
+    return;
+  }
+  const elapsed = serviceSeconds - remaining;
+  t.water = 0;
+  if (t.reserveUnit || elapsed < serviceRestSeconds - 1e-8) {
+    t.state = 'offline';
+    t.z = t.exitZ;
+    t.travelAge = 0;
+    return;
+  }
+  t.reserve = 0;
+  const bay = t.homeZ - refillSpan(t);
+  if (elapsed < serviceRestSeconds + travelSeconds - 1e-8) {
+    t.state = 'leaving';
+    t.travelAge = Math.max(0, elapsed - serviceRestSeconds);
+    t.z = t.exitZ + (bay - t.exitZ) * ease(t.travelAge / travelSeconds);
+  } else if (remaining > travelSeconds + 1e-8) {
+    t.state = 'refill';
+    t.travelAge = Math.max(0, elapsed - serviceRestSeconds - travelSeconds);
+    t.z = bay;
+  } else {
+    t.state = 'returning';
+    t.travelAge = Math.max(0, travelSeconds - remaining);
+    t.z = bay + (t.homeZ - bay) * ease(t.travelAge / travelSeconds);
+  }
+}
+
 export function moveTrucks(trucks, dt) {
   for (const truck of trucks) {
+    if (truck.flash > 0) truck.flash = Math.max(0, truck.flash - dt);
+    if (truck.recovery > 0) {
+      serviceTruck(truck, truck.recovery - dt);
+      continue;
+    }
     if (truck.reserveUnit || truck.state === 'flow' || truck.state === 'offline') continue;
     if (truck.state === 'draining') {
       drain(truck, truck.drainAge + dt);

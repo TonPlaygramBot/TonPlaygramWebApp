@@ -20,6 +20,7 @@ function createBrain(a, seed) {
     next: 0, rest: 0, playerRest: 0, warned: 0, brace: 0, defending: false,
     response: /** @type {'press'|'jab'|'feint'|'mist'|undefined} */ (undefined),
     lastCue: -1, challenge: 0, answered: -1,
+    pressure: 0, pressureHeading: 0, lastPressure: -1,
     ward: a.unit === 'fnsh' ? { active:false, phase:'idle', age:0, initial:0, rest:0, delay:0, hold:0 } : undefined
   };
   b.next = random(b) * .32;
@@ -31,7 +32,7 @@ function createBrain(a, seed) {
 function available(s, actor) {
   return actor.visible !== false && !actor.hidden && !actor.held && !actor.paired &&
     actor.id !== s.duel.partner && actor.id !== s.contact?.ownerId && actor.state !== 'surrender' &&
-    actor.duel && actor.duel.health > 0 && !actor.duel.reach;
+    actor.duel && actor.duel.health > 0 && !actor.duel.reach && !(actor.duel.withdraw > 0);
 }
 
 function reset(b, mode) {
@@ -58,19 +59,41 @@ function destination(b, x, z) {
 // prop or by a noisy effect at the other end of the gathering.
 function readChallenge(s, a, b, dt) {
   b.challenge = Math.max(0, b.challenge - dt);
+  b.pressure = Math.max(0, b.pressure - dt);
   if (a.faction !== 'police' || !s.tour || s.tour.walking) return;
-  if (s.contact?.risk || s.contact?.respite || a.duel.painted) {
-    b.challenge = 0;
+  if (a.duel.withdraw > 0 || a.duel.painted || a.paired || a.dispersing || a.held ||
+      a.hidden || a.visible === false || s.contact?.ownerId === a.id) {
+    b.pressure = b.challenge = 0;
     b.answered = -1;
     return;
   }
+  const reserved = s.contact?.risk || s.contact?.respite;
+  if (reserved) {
+    b.challenge = 0;
+    b.answered = -1;
+  }
   const cues = s.duel.effects;
+  let recent = false;
   for (let i = cues.length - 1; i >= 0; i--) {
     const e = cues[i];
-    if (e.age > dt + 1e-6 || e.target !== a.id || e.author !== playerId || e.id === b.lastCue ||
-        e.kind === 'bloom' || e.kind === 'flare' || (e.result !== 'hit' && e.result !== 'blocked')) continue;
+    if (e.age > dt + 1e-6 || e.target !== a.id || e.kind === 'bloom' ||
+        (e.result !== 'hit' && e.result !== 'blocked')) continue;
+    // A group echo can cause an individual brace, never player pursuit.
+    // Store a direction only. Losing sight cannot reveal the sender.
+    if (!recent && s.session?.mode === 'free' &&
+        (e.author === playerId || s.duel.actors[e.author]?.faction === 'marcher')) {
+      recent = true;
+      if (b.lastPressure !== e.id) {
+        b.lastPressure = e.id;
+        b.pressure = .86;
+        b.pressureHeading = e.dx || e.dz ? Math.atan2(-e.dx,e.dz) : -a.yaw;
+        b.next = 0;
+      }
+    }
+    if (reserved || e.author !== playerId || e.id === b.lastCue || e.kind === 'flare') continue;
     b.lastCue = e.id;
-    b.challenge = e.result === 'blocked' ? 1.45 : 2.5;
+    b.challenge = s.session?.mode === 'free' ? (e.result === 'blocked' ? 2.25 : 2.85)
+      : (e.result === 'blocked' ? 1.45 : 2.5);
     b.next = 0;
     break;
   }
@@ -108,6 +131,9 @@ function avoidField(s, a, b) {
 function notice(s, a, b, playerOpen) {
   const heading = -a.yaw;
   const sin = Math.sin(heading), cos = Math.cos(heading);
+  const officer = s.session?.mode === 'free' && a.faction === 'police';
+  const urgent = officer && (b.challenge || b.pressure);
+  const approachRange = urgent ? sight : 3;
   let closest = sight * sight, person, id = null, waiting = false;
   let friend, aidDistance = 3.6 ** 2;
   function inspect(other) {
@@ -115,7 +141,8 @@ function notice(s, a, b, playerOpen) {
     if (!player && (a === other || !available(s, other))) return;
     const ally = (player ? 'marcher' : other.faction) === a.faction;
     const dx = other.x - a.x, dz = other.z - a.z, d2 = dx * dx + dz * dz;
-    if (d2 > (ally ? aidDistance : closest) || player && d2 > 3 ** 2) return;
+    if (d2 > (ally ? aidDistance : closest) || player && d2 > (b.challenge ? approachRange : 3) ** 2 ||
+        Math.abs((a.level ?? 0) - (other.level ?? 0)) > .38) return;
     const stats = player ? s.duel.player : other.duel;
     const down = stats.fall || stats.stun || other.state === 'stumble' || other.state === 'recover' ||
       (player && (s.stagger || s.slip?.age >= 0 && s.slip.age < 1.1));
@@ -144,7 +171,7 @@ function notice(s, a, b, playerOpen) {
     if (crowd?.tick) nearbyActors(crowd, a, sight, inspect);
     else for (const actor of s.duel.actors) inspect(actor);
   }
-  if (friend && (!person || closest > reach * reach)) {
+  if (friend && (!person || !urgent && closest > reach * reach)) {
     reset(b, 'support');
     look(a, b, friend);
     b.defending = true;
@@ -155,7 +182,11 @@ function notice(s, a, b, playerOpen) {
     if (b.target !== id) {
       reset(b, 'warn');
       b.target = id;
-      b.warned = .35 + random(b) * .3;
+      b.warned = urgent ? .32 + random(b) * .17 : .35 + random(b) * .3;
+    } else if (officer && b.mode === 'approach' && closest <= reach * reach) {
+      // Keep one readable signal after closing a gap. Time spent walking
+      // must not consume the entire warning while both hands are lowered.
+      b.warned = Math.max(.32,b.warned);
     }
     look(a, b, person);
     b.moving = false;
@@ -169,7 +200,7 @@ function notice(s, a, b, playerOpen) {
       b.defending = false;
     } else if (closest > reach * reach) {
       b.mode = 'watch';
-      if (s.session && closest < 3 ** 2 && !b.rest && !a.dispersing) {
+      if (s.session && closest < approachRange ** 2 && !b.rest && !a.dispersing) {
         b.mode = 'approach';
         const gap = 1.16 / Math.sqrt(closest);
         destination(b, person.x + (a.x - person.x) * gap, person.z + (a.z - person.z) * gap);
@@ -179,6 +210,7 @@ function notice(s, a, b, playerOpen) {
       return id;
     } else {
       b.mode = 'warn';
+      if (officer) b.defending = false;
     }
     return;
   }
@@ -249,12 +281,19 @@ export function stepWard(s,dt) {
     const d = a.duel, b = d?.brain;
     if (!b?.ward) continue;
     const w = b.ward;
+    if (d.withdraw > 0) {
+      d.guard = a.shield = b.pressure = 0;
+      w.active = false;
+      w.phase = 'recover';
+      w.rest = .42;
+      continue;
+    }
     if (w.rest > 0) {
       w.rest = Math.max(0, w.rest - dt);
       if (!w.rest) w.phase = 'idle';
       continue;
     }
-    if (!w.active && !hasCue) continue;
+    if (!w.active && !hasCue && !b.pressure) continue;
     if (!available(s,a) || a.dispersing || a.cooldown || a.state === 'stumble' || a.state === 'recover' ||
         d.stun || d.fall || d.painted || d.action || d.panelRest || d.rest || b.rest ||
         s.contact?.replyId === a.id || d.stamina < 10 || d.balance < 20 || d.morale < 20) {
@@ -269,16 +308,23 @@ export function stepWard(s,dt) {
     }
     if (!w.active) {
       if (d.stamina < 22) continue;
-      const cue = wardCue(s,a,crowdPad);
-      if (!cue) continue;
+      const cue = hasCue && wardCue(s,a,crowdPad);
+      // A resolved contact can trigger a late defensive pose after a
+      // reaction. It cannot revoke that contact or retrigger during rest.
+      if (!cue && (!b.pressure || Math.cos(b.pressureHeading - d.facing) <= .32)) continue;
       reset(b,'cover');
-      look(a,b,cue);
+      if (cue) look(a,b,cue);
+      else {
+        b.looking = true;
+        b.heading = b.pressureHeading;
+      }
       b.brace = 0;
       w.active = true;
       w.age = 0;
       w.initial = d.guard;
       w.delay = .035 + random(b)*.07;
-      w.hold = .26 + random(b)*.19;
+      w.hold = (cue ? .26 : .15) + random(b)*.19;
+      b.pressure = 0;
       d.stamina -= 4;
     }
     w.age += dt;
@@ -314,7 +360,7 @@ export function thinkArcade(s, dt, start) {
     const b = d.brain ??= createBrain(a, s.session?.config?.seed ?? 2027 + s.stage);
     readChallenge(s,a,b,dt);
     if (!b.ward?.active && b.challenge && !b.rest && !a.dispersing && !d.stun && !d.fall && !d.action &&
-        available(s,a) && Math.hypot(s.player.x-a.x,s.player.z-a.z) <= 3 &&
+        available(s,a) && Math.hypot(s.player.x-a.x,s.player.z-a.z) <= (s.session?.mode === 'free' ? sight : 3) &&
         clearPath(s,a,s.player) && (!invited || b.lastCue > invited.duel.brain.lastCue)) invited = a;
     // Invited crowd poses already have a per-round cap. Do not let a
     // full chorus consume the one turn reserved for a player reply.
@@ -336,6 +382,13 @@ export function thinkArcade(s, dt, start) {
     b.playerRest = Math.max(0, b.playerRest - dt);
     b.warned = Math.max(0, b.warned - dt);
     b.brace = Math.max(0, b.brace - dt);
+    if (d.withdraw > 0) {
+      reset(b, 'regroup');
+      b.response = undefined;
+      b.brace = b.playerRest = d.guard = d.reach = a.shield = 0;
+      b.rest = Math.max(.45,b.rest);
+      continue;
+    }
     if (!available(s, a) || d.stun || d.fall || a.state === 'stumble' || a.state === 'recover') {
       reset(b, 'recover');
       d.guard = 0;
@@ -370,7 +423,8 @@ export function thinkArcade(s, dt, start) {
     d.facing = -a.yaw;
     if (b.ward?.active) continue;
     if (b.next <= 0) {
-      b.next = .19 + random(b) * .16;
+      b.next = s.session?.mode === 'free' && (b.challenge || b.pressure)
+        ? .10 + random(b) * .08 : .19 + random(b) * .16;
       if (avoidField(s, a, b)) {
         b.next = .14;
       } else if (d.stamina < 22 || d.balance < 24 || d.morale < 22 || d.health < 18 || a.dispersing) {

@@ -70,6 +70,7 @@ export function sessionHUD(s: March) {
     equipped: { ...s.equipped }, armor: s.armor, boost: Math.ceil(s.boost),
     kit: s.duel.player.selected, tags: s.duel.score,
     mode: u.mode, event: eventNames[u.director.event as EventKey], tension: Math.round(u.tension),
+    retreat: agents.reduce((n,a) => n + (a.duel?.withdraw ? 1 : 0),0),
     marchers, officers: agents.length - marchers, contacts: metrics.contacts,
     push: metrics.touching && !u.pushTime && s.stamina >= 12, guard: u.guard, action: u.action,
     rounds: u.rounds, progress: u.progress, near: u.near, camera: u.camera.kind, heading: Math.atan2(dx,-dz) - u.camera.yaw,
@@ -144,7 +145,7 @@ export function LiveHUD({view:v, camera, changeCamera, queue, use, dodge, tools,
         </>}
         <div><span>Tension {v.tension}%</span><small>{v.contacts} {v.contacts === 1 ? "contact" : "contacts"}</small></div>
         <meter min={0} max={100} value={v.tension} aria-label="Tension" />
-        <small lang="sq">{v.marchers} Protestues · {v.officers} Policë</small>
+        <small lang="sq">{v.marchers} Protestues · {v.officers} Policë{v.retreat > 0 && ' · ↩ ' + v.retreat}</small>
         {v.chorus && <div className="rv-chorus" lang="sq">
           <span>+{v.chorus.count} në grup</span>
           <span aria-label="Kontakte dhe bllokime">{v.chorus.contacts} prekje · {v.chorus.blocks} pritje</span>
