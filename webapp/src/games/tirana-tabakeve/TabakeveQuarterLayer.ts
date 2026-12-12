@@ -103,13 +103,22 @@ export class TabakeveQuarterLayer {
    group.userData={...bay,visualOnly:true};group.position.set(bay.x,bay.y,bay.z);
    group.rotation.y=bay.yaw;
    const parts:T.BufferGeometry[]=[];
+   // This market shares its footprint with the generic ground floor.
+   // A shop window box sits just outside the projected residential sill.
+   // Keep the wall anchor and all exterior tread/rail coordinates fixed.
+   const reveal = bay.buildingId === VJOSA_HOST ? .35 : 0;
+   let face=reveal;
    const box=(x:number,y:number,z:number,w:number,h:number,d:number,color:number)=>{
-    parts.push(paint(new T.BoxGeometry(w,h,d).translate(x,y-bay.y,z),color));
+    parts.push(paint(new T.BoxGeometry(w,h,d).translate(x,y-bay.y,z+face),color));
    };
    const vjosa=bay.sourceId===PETRO_VJOSA_ID;
    const lej=bay.style==='lej';
    const top=base+height;
    const glazing=height-.38;
+   if(reveal){
+    box(0,base+height/2,-reveal/2,width,height,reveal+.003,0x393a36);
+    for(const x of [-1,1])box(x*(width/2-.039),base+height/2,-.1,.078,height,reveal+.14,0x534d43);
+   }
    box(0,base+glazing/2,.025,width,glazing,.045,lej?0x202522:vjosa?0x1d201d:0x293939);
    for(let panel=0;panel<3;panel++){
     const x=(panel-1)*width/3;
@@ -147,6 +156,7 @@ export class TabakeveQuarterLayer {
     for(const x of [-width/2,width/2])box(x,top+1.51,.097,.052,2.76,.209,0x9fa6a4);
     box(0,top+2.89,.110,width+.053,.042,.217,0xa9adaa);
    }else if(!bay.style){
+    face=0;
     const steps=petroMarketSteps(bay);
     for(const [i,s] of steps.entries()){
      box(s.x,s.top/2,s.z,s.w,s.top,s.depth,i%2?0x827e75:0xa5a096);
@@ -175,6 +185,7 @@ export class TabakeveQuarterLayer {
      }
     }
    }
+   face=reveal;
    if(bay.style==='electric'){
     box(0,2.55,.21,width,.09,.43,0x253f65);
     // Original trade display for the existing electric-market frontage.
@@ -268,7 +279,7 @@ export class TabakeveQuarterLayer {
    const geo=new T.PlaneGeometry(labelWidth,.30),uv=geo.getAttribute('uv');
    for(let j=0;j<uv.count;j++)uv.setY(j,1-(y+slot-2-(slot-4)*uv.getY(j))/512);
    const board=new T.Mesh(geo,signMaterial);
-   board.position.set(labelX,labelY-bay.y,.157);
+   board.position.set(labelX,labelY-bay.y,.157+reveal);
    box(labelX,labelY,.10,labelWidth+.06,.35,.085,bay.fascia);
    const trim=mergeGeometries(parts)!;parts.forEach(g=>g.dispose());
    group.add(new T.Mesh(trim,structureMaterial),board);target.add(group);

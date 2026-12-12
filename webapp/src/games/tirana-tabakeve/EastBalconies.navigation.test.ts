@@ -5,6 +5,9 @@ import {WORLD as STREET} from '../tiranastreets-november/shared/world.mjs';
 import {WORLD as RACING} from '../tiranastreets/shared/world.mjs';
 import {segmentDistance} from '../tirana-city-source/sourceCore.mjs';
 import {inside} from '../tirana-city-completion/placementCore.mjs';
+import {facadeModules} from '../tirana-city-completion/facadeCore.mjs';
+import {COMPLETION_MESHES} from '../tirana-city-completion/meshData.mjs';
+import {petroMarketRow,petroMarketSteps,petroVjosaBay} from './petroMarketRow.mjs';
 import {QUARTER} from './quarterData.mjs';
 import {quarterFacadeParts} from './quarterCore.mjs';
 import {eastFronts,eastFrontParts,VJOSA_HOST} from './eastFronts';
@@ -78,7 +81,7 @@ it('streams complete façades with one instance batch, one plate atlas and bound
  expect(layer.group.children).toHaveLength(0);
  layer.update(viewer,false);
  expect(layer.group.children).toHaveLength(2);
- const mesh=layer.group.getObjectByName(kit) as T.InstancedMesh;
+ const mesh=layer.group.getObjectByName(kit) as T.InstancedMesh<T.BoxGeometry,T.MeshStandardMaterial>;
  const plates=layer.group.getObjectByName('Tirana:Petro-Todi-addresses') as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>;
  expect(plates.geometry.drawRange.count).toBeGreaterThan(0);
  expect(mesh.count).toBeGreaterThan(0);
@@ -104,7 +107,27 @@ it.each(['street','fps'] as const)('reserves upper floors and removes the old 3.
  try{
   layer.update(0,{x:910,z:216});
   expect(layer.ownsVjosa).toBe(true);
-  const mesh=layer.group.getObjectByName(kit) as T.InstancedMesh;
+  // No generic door through the named restaurant. Preserve the same
+  // entrance rule on other buildings, even with an identical footprint.
+  const host=STREET.buildings.find(b=>b.id===VJOSA_HOST)!;
+  const modules=(b:typeof host)=>facadeModules(b,{allowEstimatedHeight:true});
+  expect(modules(host).some(p=>p.model==='entrance_bay')).toBe(false);
+  expect(modules({...host,id:'other'}).some(p=>p.model==='entrance_bay')).toBe(true);
+  expect(modules(host).some(p=>p.model==='window_bay'&&p.y>4)).toBe(true);
+  const sill=Math.max(...COMPLETION_MESHES.models.window_bay.flatMap(part=>part.position.filter((_,i)=>i%3===2)));
+  const bays=[...petroMarketRow(NEIGHBOURHOOD),petroVjosaBay(NEIGHBOURHOOD)!];
+  for(const bay of bays){
+   const shop=layer.group.getObjectByName(bay.name)!;
+   expect(shop.position.toArray()).toEqual([bay.x,bay.y,bay.z]);
+   const [trim,board]=shop.children as T.Mesh[];
+   expect(board.position.z).toBeGreaterThan(sill);
+   const xyz=trim.geometry.getAttribute('position');
+   const depth=Array.from({length:xyz.count},(_,i)=>xyz.getZ(i));
+   expect(Math.max(...depth)).toBeLessThan(1.03);
+   for(const step of petroMarketSteps(bay))
+    expect(depth.some(z=>Math.abs(z-step.z-step.depth/2)<.0001)).toBe(true);
+  }
+  const mesh=layer.group.getObjectByName(kit) as T.InstancedMesh<T.BoxGeometry,T.MeshStandardMaterial>;
   expect(mesh.count).toBeGreaterThan(0);
   const stale=quarterFacadeParts({...QUARTER.buildings.find(b=>b.id===VJOSA_HOST),h:3.2});
   expect(stale.length).toBeGreaterThan(0);

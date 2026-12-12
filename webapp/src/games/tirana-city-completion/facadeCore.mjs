@@ -57,7 +57,10 @@ export function facadeModules(b,{allowEstimatedHeight=false}={}){
         yaw:Math.atan2(e.nx,e.nz),buildingId:b.id,model:'window_bay',scaleX});
     }
   }
-  if((b.minHeight||0)<.2&&e===front&&e.length>5)modules.push({x:e.a[0]+e.ux*e.length/2,z:e.a[1]+e.uz*e.length/2,y:datum+1.25,yaw:Math.atan2(e.nx,e.nz),buildingId:b.id,model:'entrance_bay'});
+  // The generic longest-edge door falls in the Vjosa restaurant frontage.
+  // Its threshold, glass doors and signage are owned by TabakeveQuarterLayer.
+  const vjosa=String(b.id)==='651919189'&&Math.hypot(e.x-937.11,e.z-215.525)<.001;
+  if(!vjosa&&(b.minHeight||0)<.2&&e===front&&e.length>5)modules.push({x:e.a[0]+e.ux*e.length/2,z:e.a[1]+e.uz*e.length/2,y:datum+1.25,yaw:Math.atan2(e.nx,e.nz),buildingId:b.id,model:'entrance_bay'});
  }
  return modules;
 }
