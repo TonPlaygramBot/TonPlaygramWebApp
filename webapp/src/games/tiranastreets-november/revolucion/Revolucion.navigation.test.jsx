@@ -26,15 +26,15 @@ function click(selector) {
   act(() => control.click());
 }
 
-function key(code, type = 'keydown') {
-  act(() => { window.dispatchEvent(new KeyboardEvent(type, { code, cancelable: true })); });
+function key(code, type = 'keydown', options = {}) {
+  act(() => { window.dispatchEvent(new KeyboardEvent(type, { code, cancelable: true, ...options })); });
 }
 
 function checkTuriActions() {
   // Check the actual actionable shortcuts, including disabled fieldsets.
   const buttons = host.querySelectorAll('.rv-art button, .rv-neon button');
   expect(Array.from(buttons, button => button.getAttribute('aria-keyshortcuts')).sort())
-    .toEqual(['1','2','3','4','5','6','7','8']);
+    .toEqual(['3','4','5','6','7']);
   for (const button of buttons) {
     expect(button.matches(':disabled')).toBe(false);
     expect(button.closest('[hidden],[inert],[aria-hidden="true"]')).toBeNull();
@@ -79,19 +79,33 @@ afterEach(() => {
   localStorage.clear();
 });
 
-test('sandbox uses the same street, pauses the whole clock and resets without changing story', async () => {
-  expect(last().stage).toBe(2);
-  click('.rv-modes button:nth-child(3)');
+function change(select, value) {
+  select.value = value;
+  act(() => select.dispatchEvent(new Event('change', { bubbles: true })));
+}
+
+async function launchFree() {
+  click('.rv-brief .rv-primary');
+  await frame();
+  const s = last();
+  expect(s.session.mode).toBe('free');
+  return s;
+}
+
+test('Free Protest uses the same street, pauses the whole clock and resets without changing story', async () => {
   const select = host.querySelector('.rv-setup select');
   expect(Array.from(select.options, o => o.value)).toEqual(['30','60','100']);
-  select.value = '100';
-  act(() => select.dispatchEvent(new Event('change', { bubbles:true })));
-  click('.rv-primary');
-  await frame();
-  const state = last();
+  const [, weather, hour] = host.querySelectorAll('.rv-setup select');
+  change(select, '100');
+  change(weather, 'rain');
+  change(hour, 'night');
+  const state = await launchFree();
   expect(state.session.crowd.agents).toHaveLength(100);
-  click('.rv-live-tools button[aria-expanded]');
-  click('.rv-direct button:nth-child(4)');
+  expect(state.session).toMatchObject({ weather: 'rain', hour: 'night' });
+  expect(host.querySelector('.rv-direct')).toBeNull();
+  // Let the live director choose the next event when the gathering ends.
+  state.session.director.age = state.session.director.duration;
+  state.session.tension = 90;
   await frame();
   expect(state.session.director.event).toBe('clash');
   click('[aria-label="Pause"]');
@@ -112,19 +126,19 @@ test('sandbox uses the same street, pauses the whole clock and resets without ch
   expect(last().session.crowd.agents).toHaveLength(100);
   click('[aria-label="Pause"]');
   click('.rv-live-pause .rv-back:nth-last-child(2)');
-  click('.rv-modes button:first-child');
-  click('.rv-primary');
-  await frame();
-  expect(last().session).toBeNull();
-  expect(last().stage).toBe(2);
+  expect(host.querySelector('.rv-brief').dataset.mode).toBe('free');
+  const next = await launchFree();
+  expect(next.session.crowd.agents).toHaveLength(100);
+  expect(next.session.config).toMatchObject({ weather: 'rain', hour: 'night' });
   expect(localStorage.getItem(saveKey)).toBe(save);
 });
 
 test('only Turi is playable and an arrest can be resisted without writing campaign progress', async () => {
   const write = vi.spyOn(Storage.prototype, 'setItem');
-  expect(Array.from(host.querySelectorAll('.rv-modes button'), b => b.textContent))
-    .toEqual(['Story', 'Free Protest', 'Riot Sandbox']);
-  click('.rv-modes button:nth-child(3)');
+  expect(host.querySelector('.rv-brief h2').textContent).toBe('Free Protest');
+  expect(host.querySelector('.rv-brief .rv-primary').textContent).toContain('Start Free Protest');
+  expect(host.querySelector('.rv-modes, .rv-practice, .rv-bonus-tab')).toBeNull();
+  expect(host.querySelector('.rv-brief').textContent).not.toMatch(/Sandbox|Story|Career|Police Mode/);
   expect(host.querySelector('.rv-setup').textContent).not.toMatch(/Police|NPC/);
   expect(host.querySelector('.rv-roster').textContent).toContain('Protestues');
   click('.rv-primary');
@@ -162,7 +176,7 @@ test('only Turi is playable and an arrest can be resisted without writing campai
   expect(write).not.toHaveBeenCalled();
 });
 
-test('story pause drops buffered buttons and cancels an Ink hold without spending a bubble', async () => {
+test('Free Protest pause drops buffered buttons and cancels an Ink hold without spending a bubble', async () => {
   click('.rv-primary');
   await frame();
   const s = last(), p = s.duel.player;
@@ -179,7 +193,7 @@ test('story pause drops buffered buttons and cancels an Ink hold without spendin
   expect(s.duel.commands.map(command => command.type)).toEqual(['down', 'guardOn']);
   click('[aria-label="Pause"]');
   expect(s.duel.commands).toHaveLength(0);
-  click('.rv-pause-actions .rv-primary');
+  click('.rv-live-pause .rv-primary');
   await frame();
   expect(s.duel.held || s.duel.defending).toBe(false);
   expect(p.action).toBeNull();
@@ -187,14 +201,14 @@ test('story pause drops buffered buttons and cancels an Ink hold without spendin
   for (let i = 0; i < 4; i++) await frame();
   expect(p.action.phase).toBe('wind');
   expect(p.action.charge).toBeGreaterThan(0);
-  expect(host.querySelectorAll('.rv-art button:disabled, .rv-neon button:disabled')).toHaveLength(8);
+  expect(host.querySelectorAll('.rv-art button:disabled, .rv-neon button:disabled')).toHaveLength(5);
   key('Escape');
   key('Enter', 'keyup');
   await frame(6000);
   expect(s.duel.held).toBe(false);
   expect(p.action).toBeNull();
   expect(host.querySelector('.rv-tag')).toBeNull();
-  click('.rv-pause-actions .rv-primary');
+  click('.rv-live-pause .rv-primary');
   await frame();
   expect(p.ammo.ink).toBe(initial);
   expect(s.duel.shots).toHaveLength(0);
@@ -208,17 +222,15 @@ test('story pause drops buffered buttons and cancels an Ink hold without spendin
 });
 
 test('a short tag press survives a sub-tick frame and sends its result to audio once', async () => {
-  click('.rv-modes button:nth-child(3)');
-  const practice = host.querySelector('.rv-practice select');
-  practice.value = 'contact';
-  act(() => practice.dispatchEvent(new Event('change', { bubbles: true })));
-  expect(host.querySelector('.rv-district-choice')).toBeNull();
-  click('.rv-primary');
-  await frame();
-  expect(host.querySelector('.rv-city')).toBeNull();
+  const s = await launchFree();
+  expect(host.querySelector('.rv-city-toggle')).toBeTruthy();
+  // Pin one member of the live cast for a repeatable contact. Input,
+  // collision, scoring and audio still run through the normal frame loop.
+  const partner = s.session.crowd.agents.find(a => a.faction === 'police');
+  s.duel.partner = partner.id;
+  s.duel.practice = 'contact';
   key('KeyZ');
   await frame();
-  const s = last();
   click('.rv-tag');
   await frame(2);
   expect(s.duel.player.action).toBeNull();
@@ -235,8 +247,7 @@ test('a short tag press survives a sub-tick frame and sends its result to audio 
   expect(playerSounds()).toHaveLength(1);
 });
 
-test('equipped session dodge, camera transitions and changing modes use distinct input state', async () => {
-  click('.rv-modes button:nth-child(2)');
+test('equipped session dodge, camera transitions and restarting a walk use distinct input state', async () => {
   click('.rv-primary');
   await frame();
   const old = last();
@@ -264,11 +275,10 @@ test('equipped session dodge, camera transitions and changing modes use distinct
   key('Enter');
   click('[aria-label="Pause"]');
   click('.rv-live-pause .rv-back:nth-last-child(2)');
-  click('.rv-modes button:nth-child(3)');
   click('.rv-primary');
   await frame();
   const fresh = last();
-  expect(fresh.session.mode).toBe('sandbox');
+  expect(fresh.session.mode).toBe('free');
   expect(fresh.session).not.toHaveProperty('police');
   expect(fresh.duel).not.toBe(old.duel);
   expect(fresh.duel.player.selected).toBeNull();
@@ -276,27 +286,36 @@ test('equipped session dodge, camera transitions and changing modes use distinct
   expect(fresh.duel.defending || fresh.duel.held || fresh.session.guard).toBe(false);
   click('.rv-kit-toggle');
   expect(host.querySelector('.rv-kit-sheet')).toBeTruthy();
-  expect(host.querySelectorAll('.rv-original-actions button')).toHaveLength(8);
+  expect(host.querySelectorAll('.rv-original-actions button')).toHaveLength(5);
   expect(fresh.art).toBeNull();
   expect(fresh.neon.age).toBe(-1);
   expect(localStorage.getItem(saveKey)).toBe(save);
 });
 
-test('the bonus keeps its street-art controls and ignores kit shortcuts', async () => {
-  click('.rv-bonus-tab');
-  click('.rv-primary');
+test('retired actions stay absent from quick controls, Kit and both number rows', async () => {
+  const s = await launchFree();
+  checkTuriActions();
+  click('.rv-kit-toggle');
+  const items = host.querySelectorAll('.rv-original-actions button');
+  expect(Array.from(items, b => b.getAttribute('aria-keyshortcuts')))
+    .toEqual(['Shift+3', 'Shift+4', 'Shift+5', '6', '7']);
+  expect(host.querySelector('.rv-kit-sheet').textContent).not.toMatch(/egg|tomato|flour/i);
+  click('button[data-kit=ink]');
   await frame();
-  key('KeyZ');
-  key('Enter');
-  await frame();
-  expect(last().civic).toBeTruthy();
-  expect(last().duel.player.selected).toBeNull();
-  expect(host.querySelector('.rv-arcade')).toBeNull();
-  expect(host.querySelectorAll('.rv-art button')).toHaveLength(3);
-  expect(host.querySelector('.rv-neon, .rv-cheer, .rv-gear')).toBeNull();
+  for (const row of ['Digit','Numpad']) {
+    for (const number of [1, 2, 8]) {
+      key(row + number);
+      key(row + number, 'keyup');
+      await frame();
+      expect(s.art).toBeNull();
+      expect(s.duel.player.selected).toBe('ink');
+    }
+  }
+  expect(playback).not.toHaveBeenCalled();
+  expect(localStorage.getItem(saveKey)).toBe(save);
 });
 
-test.each([['.rv-tag', 'held'], ['.rv-tag-guard', 'defending']])(
+test.each([['.rv-tag', s => s.duel.held], ['.rv-guard', s => s.duel.player.guard > 0]])(
   'pausing during %s capture leaves no command queued for resume', async (selector, latch) => {
   click('.rv-primary');
   await frame();
@@ -309,29 +328,20 @@ test.each([['.rv-tag', 'held'], ['.rv-tag-guard', 'defending']])(
   Object.defineProperty(drag, 'pointerId', { value: 33 });
   act(() => tag.dispatchEvent(drag));
   await frame();
-  expect(s.duel[latch]).toBe(true);
+  expect(latch(s)).toBe(true);
   click('[aria-label="Pause"]');
-  expect(s.duel[latch]).toBe(false);
+  expect(latch(s)).toBe(false);
   expect(s.duel.player.action).toBeNull();
   expect(s.duel.commands).toHaveLength(0);
-  click('.rv-pause-actions .rv-primary');
+  click('.rv-live-pause .rv-primary');
   await frame();
-  expect(s.duel[latch]).toBe(false);
+  expect(latch(s)).toBe(false);
+  expect(s.session.guard).toBe(false);
   expect(s.duel.player.guard).toBe(0);
 });
 
-const turiModes = [['Story', 1], ['Free Protest', 2], ['Turi Sandbox', 3]];
-const walks = turiModes.slice(1);
-
-async function launchMode(mode) {
-  click('.rv-modes button:nth-child(' + mode + ')');
-  click('.rv-primary');
-  await frame();
-  return last();
-}
-
-test.each(turiModes)('%s switches from Kit to a paint combo, scores on Tag contact and returns to art', async (_, mode) => {
-  const s = await launchMode(mode);
+test('Free Protest switches from Kit to a paint combo, scores on Tag contact and returns to art', async () => {
+  const s = await launchFree();
   checkTuriActions();
   click('.rv-kit-toggle');
   click('button[data-kit=pad]');
@@ -367,17 +377,17 @@ test.each(turiModes)('%s switches from Kit to a paint combo, scores on Tag conta
   key('KeyC');
   await frame();
   expect(s.duel.player.selected).toBe('ink');
-  key('Digit1');
-  key('Digit1', 'keyup');
+  key('Digit3', 'keydown', { shiftKey: true });
+  key('Digit3', 'keyup');
   await frame();
   expect(s.duel.player.selected).toBeNull();
-  expect(s.art?.kind).toBe('egg');
+  expect(s.art?.kind).toBe('stone');
   expect(s.duel.player.ammo.ink).toBe(15);
   expect(localStorage.getItem(saveKey)).toBe(save);
 });
 
 test('Digit 7 and the Paintball Kit shortcut equip the same Ink inventory without starting a tag', async () => {
-  const s = await launchMode(1);
+  const s = await launchFree();
   key('Digit7');
   key('Digit7','keyup');
   await frame();
@@ -395,29 +405,29 @@ test('Digit 7 and the Paintball Kit shortcut equip the same Ink inventory withou
   expect(host.querySelector('.rv-tag')).toBeTruthy();
 });
 
-test('the Kit sheet shares Turi’s pickups and can swap an idle tag item for flour', async () => {
-  const s = await launchMode(2);
+test('the Kit sheet shares Turi’s pickups and can swap an idle tag item for the glass exhibit', async () => {
+  const s = await launchFree();
   key('KeyC');
   await frame();
   expect(s.duel.player.selected).toBe('ink');
   click('.rv-kit-toggle');
-  expect(host.querySelectorAll('.rv-original-actions button')).toHaveLength(8);
+  expect(host.querySelectorAll('.rv-original-actions button')).toHaveLength(5);
   expect(host.querySelectorAll('.rv-original li')).toHaveLength(s.gearPickups.length + 2);
   expect(host.querySelector('.rv-original ul').textContent).toContain('Builder’s glove');
   const vest = s.gearPickups.find(pickup => pickup.id === 'vest');
   Object.assign(s.player, { x: vest.x, z: vest.z });
   await frame();
   expect(host.querySelector('.rv-original li[data-on=true]')?.textContent).toContain('armor');
-  click('.rv-original-actions [aria-keyshortcuts="8"]');
+  click('.rv-original-actions [aria-keyshortcuts="Shift+4"]');
   await frame();
   expect(s.duel.player.selected).toBeNull();
-  expect(s.art?.kind).toBe('flour');
+  expect(s.art?.kind).toBe('flame');
   expect(host.querySelector('.rv-kit-sheet')).toBeNull();
   expect(s.equipped.vest).toBe(true);
 });
 
-test.each(walks)('%s exchanges Kit and rally ball with both the touch button and F', async (_, mode) => {
-  const s = await launchMode(mode);
+test('Free Protest exchanges Kit and rally ball with both the touch button and F', async () => {
+  const s = await launchFree();
   const item = s.session.item;
   expect(item.phase).toBe('loose');
   key('KeyX');
@@ -443,8 +453,8 @@ test.each(walks)('%s exchanges Kit and rally ball with both the touch button and
   expect(item.score).toBe(0);
 });
 
-test.each(walks)('%s displays collected gear alongside Kit and lets Turi start Cheer', async (_, mode) => {
-  const s = await launchMode(mode);
+test.each(['touch', 'keyboard'])('Free Protest displays collected gear alongside Kit and starts Cheer via %s', async input => {
+  const s = await launchFree();
   expect(host.querySelectorAll('.rv-gear .rv-gear-item')).toHaveLength(5);
   expect(host.querySelector('.rv-cheer')).toBeNull();
   key('KeyZ');
@@ -460,7 +470,7 @@ test.each(walks)('%s displays collected gear alongside Kit and lets Turi start C
   await frame();
   expect(s.cheer.taken).toBe(true);
   expect(host.querySelector('.rv-cheer')?.disabled).toBe(false);
-  if (mode === 2) click('.rv-cheer');
+  if (input === 'touch') click('.rv-cheer');
   else key('KeyB');
   await frame();
   expect(s.duel.player.selected).toBeNull();
@@ -469,30 +479,30 @@ test.each(walks)('%s displays collected gear alongside Kit and lets Turi start C
   expect(localStorage.getItem(saveKey)).toBe(save);
 });
 
-test('a live walk opened from Bonus restores the whole equipment sheet and waits for free hands', async () => {
-  click('.rv-bonus-tab');
+test('leaving the gallery restores the whole equipment sheet and waits for free hands', async () => {
+  click('.rv-truck-open');
   await frame();
-  const s = await launchMode(2);
+  expect(host.querySelector('.rv-truck-preview')).toBeTruthy();
+  click('.rv-preview-back');
+  const s = await launchFree();
   expect(s.civic).toBeFalsy();
   checkTuriActions();
   click('.rv-kit-toggle');
-  expect(host.querySelectorAll('.rv-original-actions button')).toHaveLength(8);
-  click('.rv-original-actions [aria-keyshortcuts="1"]');
+  expect(host.querySelectorAll('.rv-original-actions button')).toHaveLength(5);
+  click('.rv-original-actions [aria-keyshortcuts="Shift+3"]');
   await frame();
-  expect(s.art?.kind).toBe('egg');
+  expect(s.art?.kind).toBe('stone');
   expect(host.querySelector('.rv-live-items button')?.disabled).toBe(true);
   key('KeyF');
   await frame();
   expect(s.session.item.phase).toBe('loose');
-  for (let i = 0; i < 35; i++) await frame();
+  for (let i = 0; i < 37; i++) await frame();
   expect(host.querySelector('.rv-live-items button')?.disabled).toBe(false);
 });
 
-test.each(walks)('%s walks to another gathering, joins it and restarts at the selected district', async (_, mode) => {
-  click('.rv-modes button:nth-child(' + mode + ')');
+test('Free Protest walks to another gathering, joins it and restarts at the selected district', async () => {
   const start = host.querySelector('.rv-district-choice select');
-  start.value = '3';
-  act(() => start.dispatchEvent(new Event('change', { bubbles: true })));
+  change(start, '3');
   click('.rv-primary');
   await frame();
   const s = last(), u = s.session;
@@ -511,7 +521,7 @@ test.each(walks)('%s walks to another gathering, joins it and restarts at the se
   expect(host.querySelector('.rv-city-join, .rv-quick, .rv-arcade, .rv-live-items, .rv-action, .rv-guard')).toBeNull();
   expect(host.querySelector('.rv-sprint')).toBeTruthy();
   key('KeyC');
-  key('Digit1');
+  key('Digit3');
   key('KeyF');
   await frame();
   expect(s.duel.player.selected).toBeNull();
@@ -547,7 +557,6 @@ test.each(walks)('%s walks to another gathering, joins it and restarts at the se
 });
 
 test('Turi can walk out without Districts, stamp the passing car, pause and resist a patrol', async () => {
-  click('.rv-modes button:nth-child(2)');
   click('.rv-primary');
   await frame();
   const s = last();
@@ -592,8 +601,8 @@ test('Turi can walk out without Districts, stamp the passing car, pause and resi
   expect(localStorage.getItem(saveKey)).toBe(save);
 });
 
-test.each(turiModes)('%s quick row selects the action, with the original festival activity still separate', async (_,mode) => {
-  const s=await launchMode(mode);
+test('Free Protest quick row selects the action, with the original festival activity still separate', async () => {
+  const s=await launchFree();
   for (const [digit,kind] of [['3','chalk'],['4','flare'],['5','nova']]) {
     click('.rv-art [aria-keyshortcuts="'+digit+'"]');
     await frame();

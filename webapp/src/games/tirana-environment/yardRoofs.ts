@@ -41,7 +41,7 @@ export function roofFor(b:HouseShell, seed:number) {
 }
 
 /** Local metre UVs keep individual clay tiles at a consistent scale. */
-export function roofGeometry(sites:Array<[HouseShell,number]>,x0:number,z0:number) {
+export function roofGeometry(sites:Array<[HouseShell,number]>,x0:number,z0:number,near=false) {
   const points:number[]=[],uv:number[]=[],colors:number[]=[];
   const c=new T.Color();
   for (const [b,seed] of sites) {
@@ -69,6 +69,33 @@ export function roofGeometry(sites:Array<[HouseShell,number]>,x0:number,z0:numbe
       };
       triangle(a,f,hi);
       if (lo!==hi) triangle(a,hi,lo);
+    }
+    // Barrel tiles over the four hips and the ridge. Their outer lip
+    // tucks through the same roof planes, with the raised centre fading to
+    // the original silhouette at the height cap. Use the existing tile mesh.
+    if (near) {
+      const cap=(a:number[],b:number[],inset=0)=>{
+        const dx=b[0]-a[0], dz=b[2]-a[2], run=Math.hypot(dx,dz);
+        if(run<.18)return;
+        const sx=-dz*.132/run,sz=dx*.132/run;
+        const start=a.map((value,i)=>value+(b[i]-value)*(inset/run));
+        const emit=(end:number,side:number)=>{
+          const p=end ? b : start;
+          const edge=Math.abs(side);
+          const lift=Math.min(.089,eaves[0][1]+2.09-p[1]);
+          const y=p[1]+(edge?-.086:lift);
+          points.push(p[0]-x0+side*sx,y,p[2]-z0+side*sz);
+          uv.push(.02+side*.055,end*run/2.48);
+          const k=edge ? .66 : 1.28;
+          colors.push(c.r*k,c.g*k,c.b*k);
+        };
+        for(const side of [-1,0]){
+          emit(0,side); emit(0,side+1); emit(1,side);
+          emit(1,side); emit(0,side+1); emit(1,side+1);
+        }
+      };
+      cap(ends[0],ends[1]);
+      for(let i=0;i<4;i++)cap(eaves[(first+i)%4],ends[i===0||i===3?0:1],.17);
     }
     // The fine building cell and its parapet can appear after the yard.
     // Join each eave back to the actual shell, even before the parapet loads.
@@ -107,9 +134,12 @@ export function terracotta() {
   for (let y=0;y<edge;y++) for (let x=0;x<edge;x++) {
     const i=4*(y*edge+x);
     const u=x%16,v=y%16;
-    const pan=.78+.10*Math.cos((u-2)*Math.PI/8)+.07*v/16;
+    // One curved interlock and a shallow water channel per tile, with
+    // a brighter leading edge and a narrow overlap shadow below it.
+    const bead=Math.max(0,1-((u-3)/3.5)**2);
+    const pan=.68+.24*Math.sqrt(bead)+.12*Math.cos((u-1)*Math.PI/8)+.09*(15-v)/16;
     const patch=(Math.imul((x>>4)*53+(y>>4)*7,2654435761)>>>28)*.012;
-    const level=Math.min(255,Math.round((pan+patch)*(v===15 ? .59 : v===0 ? 1.1 : 1)*245));
+    const level=Math.min(255,Math.round((pan+patch)*(v===15 ? .44 : v===14 ? .74 : v===0 ? 1.14 : 1)*246));
     pixels.set([level,level,level,255],i);
   }
   const map=new T.DataTexture(pixels,edge,edge);

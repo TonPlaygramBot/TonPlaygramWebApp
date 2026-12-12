@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type PointerEvent } from 'react';
 import { Backpack, CircleDot, Droplets, Flame, Footprints, Gem, Hand, Heart, Shield, Sparkles, Star, Trophy, X } from 'lucide-react';
 import { captureCityPointer } from '../captureCityPointer';
-import { chainWindow, kits, novaPulses, type Kit, type startArcade } from './arcade.mjs';
+import { arcadeCamera, chainWindow, kits, novaPulses, type Kit, type startArcade } from './arcade.mjs';
+import { statusLabel } from './streetStatus.mjs';
 import './arcadeBar.css';
 
 const items = {
@@ -26,6 +27,7 @@ export function arcadeHUD(s: {duel?: ReturnType<typeof startArcade> | null; stag
   const p = d.player, a = p.action;
   const slipping = s.slip && s.slip.age >= 0 && s.slip.age < 1.1;
   return {
+    focus: p.selected && d.drone && 'session' in s && s.session ? statusLabel(s,arcadeCamera(s).center) : '',
     selected: p.selected, ammo: { ...p.ammo },
     action: a && { phase: a.phase, charge: a.charge, age: a.age, wind: a.wind, active: a.active,
       follow: a.follow, recovery: a.recovery, pulses: a.pulses ?? 0 },
@@ -130,9 +132,9 @@ function TagMeter({ view }: { view: View }) {
       <span>{(Math.ceil(view.chainTime * 10) / 10).toFixed(1)} s</span>
       <i style={{ transform: 'scaleX(' + view.chainTime / chainWindow + ')' }} />
     </div>}
-    {(text || view.message) && <div className="rv-tag-feedback">
+    {(text || view.message || view.focus) && <div className="rv-tag-feedback">
       {text && <span>{text}</span>}
-      {view.message && <span role="status">{view.message}</span>}
+      {(view.focus || view.message) && <span role="status">{view.focus || view.message}</span>}
     </div>}
   </>;
 }

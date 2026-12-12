@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { beforeEach, afterEach, test, expect, vi } from 'vitest';
 import { ArcadeBar, arcadeHUD } from './ArcadeBar';
 import { begin, step } from './campaign.mjs';
-import { commandArcade } from './arcade.mjs';
+import { commandArcade, kits, novaPulses } from './arcade.mjs';
+import { tick } from './fixedClock.mjs';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 let host, root, player, state, send;
@@ -202,23 +203,23 @@ test('a Nova gesture survives spending the last charge and permits steering afte
   const tag = capture('.rv-tag');
   pointer(tag, 'pointerdown');
   player.ammo.nova = 0;
-  player.action = {phase: 'active', pulses: 1, age: .24, wind: .23, active: .92, follow: .18, recovery: .46};
+  player.action = {...kits.nova, phase: 'active', pulses: 1, age: .24};
   render();
   const snapshot = arcadeHUD(state);
-  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('5/6');
-  expect(host.querySelectorAll('.rv-tag-ring path[stroke=currentColor]')).toHaveLength(5);
+  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('11/12');
+  expect(host.querySelectorAll('.rv-tag-ring path[stroke=currentColor]')).toHaveLength(11);
   pointer(tag, 'pointermove', 3, 320, 450);
   pointer(tag, 'pointerup');
   player.action.pulses = 4;
   render();
   expect(snapshot.action.pulses).toBe(1);
-  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('2/6');
+  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('8/12');
   pointer(tag, 'pointerdown', 4);
   pointer(tag, 'pointermove', 4, 240, 450);
   pointer(tag, 'pointerup', 4);
-  player.action.pulses = 6;
+  player.action.pulses = novaPulses;
   render();
-  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('0/6');
+  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('0/12');
   pointer(tag, 'pointerdown', 5);
   pointer(tag, 'pointermove', 5, 200, 250);
   pointer(tag, 'pointerup', 5);
@@ -244,13 +245,14 @@ test('active chain counts down, the score stays visible and the record survives 
   expect(host.querySelector('.rv-kit-record').textContent).toBe('Rekord ×8');
 });
 
-test('a tap and a later drag steer one Nova through six pulses in the campaign', () => {
+test('a tap and a later drag steer one Nova through twelve pulses in the campaign', () => {
   state = begin(0);
   const d = state.duel;
   const start = d.player.ammo.nova;
+  expect(start).toBe(9);
   send = command => commandArcade(state, command);
   const advance = ticks => {
-    for (let i = 0; i < ticks; i++) step(state, {x: 0, y: 0, sprint: false, action: false}, 1 / 60);
+    for (let i = 0; i < ticks; i++) step(state, {x: 0, y: 0, sprint: false, action: false}, tick);
     render();
   };
   render();
@@ -261,15 +263,15 @@ test('a tap and a later drag steer one Nova through six pulses in the campaign',
   pointer(tag, 'pointerdown');
   pointer(tag, 'pointerup');
   advance(18);
-  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('5/6');
+  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('11/12');
   const yaw = d.yaw;
   pointer(tag, 'pointerdown', 6);
   pointer(tag, 'pointermove', 6, 350, 500);
   pointer(tag, 'pointerup', 6);
-  advance(47);
+  advance(Math.ceil((kits.nova.wind + kits.nova.active)/tick) - 18);
   expect(d.yaw).toBeGreaterThan(yaw);
-  expect(d.player.action.pulses).toBe(6);
-  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('0/6');
+  expect(d.player.action.pulses).toBe(novaPulses);
+  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('0/12');
   advance(54);
   expect(d.held).toBe(false);
   expect(d.player.action).toBeNull();

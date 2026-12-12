@@ -33,7 +33,7 @@ export function createTrucks(stage, district = -1) {
   });
   return slots.map(bay => ({
     ...bay, id: bay.model + (bay.reserveUnit ? '-2' : '-1'),
-    homeZ: bay.z, colour: 0, water: 1, flowAge: 0, travelAge: 0,
+    homeZ: bay.z, colour: 0, painted:false, energy:5, water: 1, flowAge: 0, travelAge: 0,
     drainAge: 0, reserve: 0, offStreet: false,
     state: /** @type {TruckState} */ ('parked')
   }));

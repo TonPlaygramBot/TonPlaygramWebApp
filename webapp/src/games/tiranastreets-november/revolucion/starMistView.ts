@@ -125,7 +125,7 @@ export function createStarMist(scene: THREE.Group) {
     const mist = s.starMist, view = s.session?.camera;
     root.visible = !!mist && !!view && !hidden && !s.tour?.walking;
     if (!root.visible || !mist || !view) return;
-    pool ??= build(root, mist.stars.length);
+    pool ??= build(root, mist.stars.length + 1);
     const {glove, pickup, ring, aura, stars} = pool;
     const t = reduced ? 0 : s.elapsed;
     const pitch = Math.min(0,view.pitch * .8);
@@ -136,7 +136,23 @@ export function createStarMist(scene: THREE.Group) {
       glove.rotation.set(pitch,.31*sin(t*1.7) - view.yaw,-.18,'YXZ');
       ring.scale.setScalar(1 + .05*sin(t*2.3));
     }
-    for (let i = 0; i < stars.length; i++) {
+    const token = stars[mist.stars.length], light = s.duel.light;
+    token.group.visible = light.phase !== 'idle';
+    if (token.group.visible) {
+      const cloud = light.phase === 'cloud';
+      token.group.position.set(light.x,light.y,light.z);
+      token.jewel.rotation.set(pitch,-view.yaw,.17*sin(t*3),'YXZ');
+      token.jewel.scale.setScalar(light.phase === 'held' ? .26 : .56);
+      token.halo.material.color.setHex(0x45ffee);
+      token.halo.scale.setScalar(cloud ? 2.5 : .95);
+      token.violet.visible = token.lilac.visible = cloud;
+      token.violet.scale.set(4.4,1.9,1);
+      token.violet.material.opacity = .72;
+      token.lilac.scale.set(3,1.4,1);
+      token.lilac.position.set(.4*cos(t),.32,.2);
+      token.lilac.material.opacity = .55;
+    }
+    for (let i = 0; i < mist.stars.length; i++) {
       const {group,jewel,violet,lilac,halo} = stars[i];
       const p = mist.stars[i];
       const fade = p.cleared < 0 ? 0 : Math.min(1,(s.elapsed - p.cleared) / starFade);

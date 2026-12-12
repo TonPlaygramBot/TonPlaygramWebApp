@@ -89,7 +89,7 @@ test('spectating moves the camera independently and ignores all actor buttons', 
 });
 
 test('only Turi can start or resume a live session, including legacy officer saves', () => {
-  assert.deepEqual(Object.keys(modes), ['story', 'free', 'sandbox']);
+  assert.deepEqual(Object.keys(modes), ['free']);
   assert.deepEqual(preset('police'), preset('free'));
   for (const mode of ['police', 'free', 'sandbox']) {
     const old = Object.freeze({ ...preset('sandbox'), mode, police: true, district: 4, count: 200 });

@@ -4,6 +4,7 @@ import { blurFactor, hasBonus } from './gear.mjs';
 import { keepInLane } from './streetLayout.mjs';
 import { waterContact } from './waterCycle.mjs';
 import { clearPath } from './arcadePhysics.mjs';
+import { facesContact, nearbyActors } from './crowdSim.mjs';
 
 export const crowdSize = 16;
 export const warningTime = .84;
@@ -46,6 +47,7 @@ export function startContact(stage, firstStop) {
     surrenderTime: 0, surrender: 0,
     risk: 0, distress: 0, officer: -1, warned: false, stung: false, nextWarning: 0,
     resistance: 0, pressAge: 0, pressed: false, holdAge: -1, waitForRelease: false,
+    contested: false, braced: false, replyId: -1, replyTime: 0, replySerial: -1,
     respite: 0, releasedId: -1,
     marcherIndex: -1, marcherRisk: 0, attending: -1, detained: 0, recovery: 0,
     phase: 'idle', marcherPhase: 'idle', ownerId: -1, attendingId: -1, marcherId: -1,
@@ -215,6 +217,7 @@ function releasePlayer(c) {
   c.pressed = false;
   c.holdAge = -1;
   c.warned = c.stung = false;
+  c.contested = c.braced = false;
 }
 
 // A successful effort buys a brief recovery window. In Story the actors
@@ -250,7 +253,8 @@ function resist(s, officer, dt) {
   }
   if (c.ownerId < 0 || !(tap || start || repeat) || (c.resistance && c.pressAge < pressInterval)) return false;
   c.pressAge = 0;
-  c.resistance = clamp01(c.resistance + .27);
+  const effort = c.contested ? .215 : .27;
+  c.resistance = clamp01(c.resistance + effort + (c.braced ? .08 : 0));
   if (c.resistance < 1) return false;
   if (officer.duel) officer.duel.reach = 0;
   c.releasedId = c.ownerId;
@@ -331,21 +335,148 @@ function playerContact(s, dt) {
   advanceContact(s, officer, owner, dt);
 }
 
-// Live sessions have a different actor array. The actual push chooses one
-// owner, and the same Story timeline drives the warning, pose and outcome.
+// The end of an actual two-way exchange can start a contested attempt.
+// Reserve only the author of a confirmed reply, then wait out the pose.
+// The short reservation never carries across a wall, dodge or separation.
+function replyOwner(s, dt) {
+  const c = s.contact, u = s.session;
+  const agents = u.crowd.agents;
+  if (c.replyTime <= 0) {
+    for (const cue of s.duel.effects) {
+      if (cue.age > dt + 1e-6 || cue.result !== 'hit' || cue.target !== -1 ||
+          cue.author < 0 || cue.kind !== 'pad' || cue.id <= c.replySerial) continue;
+      if (agents[cue.author]?.duel?.brain?.answered !== cue.id) continue;
+      c.replySerial = cue.id;
+      c.replyId = cue.author;
+      c.replyTime = 1.4;
+      break;
+    }
+  }
+  if (c.replyId < 0) return -1;
+  const a = agents[c.replyId];
+  c.replyTime -= dt;
+  if (!a || a.id !== c.replyId || !validPair(s,a,s.player,2.35) || c.replyTime <= 0 ||
+      u.camera.kind === 'spectator' || u.camera.kind === 'overview' ||
+      u.dash || s.duel.player.dash || s.duel.player.fall || s.duel.player.health <= 0) {
+    c.replyId = -1;
+    c.replyTime = 0;
+    return -1;
+  }
+  if (a.duel.action || s.duel.player.stun || Math.hypot(a.x-s.player.x,a.z-s.player.z) > 1.5) return -1;
+  return a.id;
+}
+
+function validPair(s, a, p, radius = 1.5) {
+  return a.faction === 'police' && !a.dispersing && !a.duel.painted && !a.hidden &&
+    a.visible !== false && a.state !== 'stumble' && a.state !== 'recover' && !unavailable(a.duel) &&
+    !p.hidden && p.visible !== false && !p.held && Math.abs((p.level ?? 0) - (a.level ?? 0)) < .38 &&
+    (p.x-a.x)**2 + (p.z-a.z)**2 <= radius**2 && unobstructed(s,a,p);
+}
+
+function clearPair(s) {
+  const c = s.contact, agents = s.session.crowd.agents;
+  const a = agents[c.attendingId], p = agents[c.marcherId];
+  if (a) {
+    a.paired = false;
+    a.duel.reach = 0;
+  }
+  if (p) p.paired = false;
+  releaseMarcher(c);
+}
+
+export function resetLiveContact(s) {
+  const c = s.contact;
+  clearPair(s);
+  const officer = s.session.crowd.agents[c.ownerId];
+  if (officer) officer.duel.reach = 0;
+  c.replyId = -1;
+  c.replyTime = 0;
+  releasePlayer(c);
+}
+
+// One nearby pair can enter a separate encounter on the same clock as
+// Turi. Bind both IDs and validate the contact again after every move.
+// The break and relief periods keep a crowded scene from locking
+// the same two characters together indefinitely.
+function crowdAttempt(s, dt) {
+  const c = s.contact, u = s.session, {agents} = u.crowd;
+  c.recovery = Math.max(0,c.recovery - dt);
+  const tense = u.director.event === 'clash' || u.tension >= 70;
+  if (c.recovery || !tense || !s.duel.engaged || u.director.event === 'calm' ||
+      u.director.event === 'disperse' || u.camera.kind === 'spectator') {
+    if (c.attendingId >= 0) clearPair(s);
+    return;
+  }
+  const available = a => a && !a.held && !a.dispersing && !a.hidden && a.visible !== false &&
+    a.state !== 'stumble' && a.state !== 'recover' && !unavailable(a.duel) && !a.duel.action;
+  let a = agents[c.attendingId], p = agents[c.marcherId];
+  if (c.attendingId < 0) {
+    if (!u.crowd.metrics.contacts || u.crowd.tick % 6) return;
+    let best = 1.15 ** 2;
+    for (const officer of agents) {
+      if (officer.faction !== 'police' || officer.id === c.ownerId || officer.id === c.releasedId ||
+          officer.id === c.replyId || officer.duel.painted || !officer.touching ||
+          officer.duel.brain?.target === -1 || !available(officer)) continue;
+      nearbyActors(u.crowd,officer,1.15, other => {
+        if (other.faction !== 'marcher' || !other.touching || !available(other)) return;
+        const d = (officer.x-other.x)**2+(officer.z-other.z)**2;
+        if (d >= best || !validPair(s,officer,other)) return;
+        a = officer;
+        p = other;
+        best = d;
+      });
+    }
+    if (!p) return;
+    c.attending = c.attendingId = a.id;
+    c.marcherIndex = c.marcherId = p.id;
+    a.paired = p.paired = true;
+  }
+  if (!available(a) || !available(p) || a.id !== c.attendingId || p.id !== c.marcherId ||
+      p.faction !== 'marcher' || a.id === c.ownerId || a.id === c.replyId || !validPair(s,a,p)) {
+    clearPair(s);
+    c.recovery = .75;
+    return;
+  }
+  a.yaw = Math.atan2(a.x-p.x,a.z-p.z);
+  a.duel.facing = -a.yaw;
+  c.marcherRisk = clamp01(c.marcherRisk + dt / marcherTime);
+  c.marcherPhase = phase(a,c.marcherRisk);
+  if (c.marcherRisk < 1 - 1e-9) return;
+  c.detained++;
+  p.held = true;
+  p.heldTime = 4.6;
+  p.dispersing = true;
+  p.stamina = Math.max(0,p.stamina - 10);
+  s.resolve = Math.max(0,s.resolve - 4);
+  s.notice = 'Marcher detained · Regroup';
+  s.noticeTime = 1.8;
+  s.events.push('marcherHeld');
+  c.recovery = 5;
+  clearPair(s);
+}
+
+// Live attempts share the Story warning/hold phases. A fresh push or
+// completed exchange names one owner, never a proximity search.
 export function liveContact(s, dt) {
   const c = s.contact, u = s.session;
-  if (!s.tour || s.tour.walking || s.outcome || !(dt > 0) || recovering(s, dt)) return;
-  const id = c.ownerId >= 0 ? c.ownerId : u.crowd.metrics.pushedId;
+  if (!s.tour || s.tour.walking || s.outcome || !(dt > 0)) return;
+  crowdAttempt(s, dt);
+  if (recovering(s, dt)) return;
+  const pushed = u.crowd.metrics.pushedId;
+  const reply = c.ownerId < 0 && pushed < 0 ? replyOwner(s,dt) : -1;
+  const id = c.ownerId >= 0 ? c.ownerId : pushed >= 0 ? pushed : reply;
   const a = u.crowd.agents[id];
   if (!a) return releasePlayer(c);
+  c.replyId = -1;
+  c.replyTime = 0;
+  if (c.attendingId === id) clearPair(s);
   a.duel.reach = 0;
-  const dx = s.player.x - a.x, dz = s.player.z - a.z;
-  const interrupted = a.id !== id || u.camera.kind === 'spectator' || a.faction !== 'police' ||
-    a.dispersing || a.state === 'stumble' || a.state === 'recover' ||
-    unavailable(a.duel) || a.duel.action || unavailable(s.duel.player) || u.dash ||
-    dx*dx + dz*dz > 1.5**2 || !unobstructed(s, a, s.player);
+  const interrupted = a.id !== id || u.camera.kind === 'spectator' || a.duel.action ||
+    unavailable(s.duel.player) || u.dash || !validPair(s,a,s.player);
   if (interrupted) return releasePlayer(c);
+  if (reply === id || c.ownerId === id && pushed === id && u.push) c.contested = true;
+  c.braced = !!(u.guard && s.stamina > 5 && !s.stagger && !s.duel.player.action &&
+    facesContact(u.camera.yaw,s.player,a));
   facePlayer(s, a, dt);
 }
 
@@ -354,8 +485,9 @@ export function liveContact(s, dt) {
 export function walkingContact(s, a, dt) {
   if (!s.tour?.walking || s.outcome || !(dt > 0) || recovering(s, dt)) return;
   const c = s.contact;
-  if (!a?.visible || (c.ownerId >= 0 && c.ownerId !== a.id) ||
+  if (!a?.visible || a.hidden || a.duel.painted || a.finished || (c.ownerId >= 0 && c.ownerId !== a.id) ||
       s.session.camera.kind === 'spectator' || unavailable(a.duel) || unavailable(s.duel.player) ||
+      Math.abs((a.y ?? 0)-(s.tour.y ?? 0)) >= .38 ||
       Math.hypot(s.player.x - a.x, s.player.z - a.z) > 1.5) return releasePlayer(c);
   facePlayer(s, a, dt);
 }
@@ -373,7 +505,8 @@ function advanceContact(s, officer, owner, dt) {
   if (resist(s, officer, dt)) return;
   c.officer = owner;
   c.ownerId = officer.id;
-  c.risk = clamp01(c.risk + dt / arrestTime);
+  const rate = (c.contested ? 1.24 : 1) * (c.braced ? .62 : 1);
+  c.risk = clamp01(c.risk + dt * rate / arrestTime);
   c.phase = phase(officer, c.risk);
   if (!c.warned && c.risk >= .04) {
     c.warned = true;
@@ -381,13 +514,18 @@ function advanceContact(s, officer, owner, dt) {
   }
   if (!c.stung && c.risk >= warningTime / arrestTime) {
     c.stung = true;
-    c.distress = 1;
-    s.stagger = Math.max(s.stagger, .32);
-    s.events.push('disoriented');
+    if (c.braced) {
+      s.events.push('clashBeat');
+    } else {
+      c.distress = 1;
+      s.stagger = Math.max(s.stagger, c.contested ? .42 : .32);
+      s.events.push('disoriented');
+    }
   }
   if (c.risk >= 1 - 1e-9) {
     c.risk = 1;
-    releaseMarcher(c);
+    if (s.session) clearPair(s);
+    else releaseMarcher(c);
     s.outcome = 'arrested';
     s.events.push('lose');
   }

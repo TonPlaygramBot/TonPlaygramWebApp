@@ -9,6 +9,7 @@ import { createArcadePose } from '../webapp/src/games/tiranastreets-november/rev
 import { createInkArc } from '../webapp/src/games/tiranastreets-november/revolucion/inkArc.ts';
 import { gripPoint, kits, novaPulses, pose } from '../webapp/src/games/tiranastreets-november/revolucion/arcade.mjs';
 import { arcadeGrip, inkGesture, novaPulse } from '../webapp/src/games/tiranastreets-november/revolucion/arcadeGrip.mjs';
+import { pulseInterval } from '../webapp/src/games/tiranastreets-november/revolucion/streetStatus.mjs';
 
 test('a single ink strip follows the paint orb, holds with the simulation, and releases its buffers',()=>{
   const p=pose(Math.PI*.37);
@@ -77,9 +78,11 @@ test('chalk and flare have separate arcs, nova follows each accepted pulse, all 
     const restored=read(action.wind+action.active+action.follow+action.recovery);
     for(const key of Object.keys(held)) assert.ok(Math.abs(restored[key]-held[key])<1e-6);
   }
-  assert.equal(novaPulses,6);
+  assert.equal(novaPulses,12);
+  assert.equal(kits.nova.active, novaPulses*pulseInterval);
+  assert.ok(kits.nova.active >= 2);
   for(let i=0;i<novaPulses;i++) {
-    const action={...kits.nova,kind:'nova',age:kits.nova.wind+i*.16,pulses:i+1};
+    const action={...kits.nova,kind:'nova',age:kits.nova.wind+i*pulseInterval,pulses:i+1};
     assert.ok(novaPulse(action)<1e-8);
     const height=arcadeGrip({action}).height;
     action.age+=.045;

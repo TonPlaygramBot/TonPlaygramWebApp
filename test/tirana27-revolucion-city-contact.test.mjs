@@ -188,7 +188,7 @@ for (const material of ['side wall', 'end wall', 'metal', 'shield']) {
     assert.equal(hit.id,bounce.action.id);
     assert.equal(hit.author,-1);
     assert.equal(hit.target,material === 'shield' ? d.partner : null);
-    assert.equal(hit.result,material === 'shield' ? 'blocked' : 'miss');
+    assert.equal(hit.result,material === 'shield' ? 'blocked' : material === 'metal' ? 'hit' : 'miss');
     assert.equal(bounce.action.resolved,true);
     assert.ok(bounce.vy > 0);
     assert.ok(incoming.vx*bounce.vx + incoming.vz*bounce.vz < 0);

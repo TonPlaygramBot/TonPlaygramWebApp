@@ -9,6 +9,7 @@ const phrases = {
   win: [294, 440, 587, 740, 880, 1175],
   lose: [349, 294, 220, 147]
 };
+const novaScale = [327, 392, 490, 441];
 
 type Cue = keyof typeof phrases | ArtCue | 'cheer' | 'encore'
   | 'clashBeat' | 'clashCall' | 'clashCounter' | 'clashBreak'
@@ -75,15 +76,19 @@ function stoneDisplay(ctx: AudioContext, noise: AudioBuffer, surface: Surface) {
 // A second layer distinguishes the paint, foam, crystal and luminous pad.
 function arcadeClip(ctx: AudioContext, noise: AudioBuffer, texture: string) {
   const rate = ctx.sampleRate;
-  const clip = ctx.createBuffer(1, Math.ceil(rate * .56), rate);
+  const clip = ctx.createBuffer(1, Math.ceil(rate * (texture === 'flare' ? .98 : .56)), rate);
   const data = clip.getChannelData(0), grain = noise.getChannelData(0);
+  const turn = 2*Math.PI/rate, fall = Math.exp(-1/(rate*.035)), attack = 1/(rate*.002);
   function sweep(start: number, frequency: number, bend: number, decay: number, volume: number) {
     let phase = 0;
     const offset = Math.round(start*rate);
-    for (let i = offset; i < data.length; i++) {
-      const time = (i-offset)/rate;
-      phase += 2*Math.PI * (frequency + bend*Math.exp(-time/.035))/rate;
-      data[i] += Math.sin(phase)*volume*Math.min(1,time/.002)*Math.exp(-time/decay);
+    // Recur the two envelopes and skip inaudible tails on the first play.
+    const fade = Math.exp(-1/(rate*decay));
+    for (let i = offset; i < data.length && volume > .00005; i++) {
+      phase += turn*(frequency+bend);
+      data[i] += Math.sin(phase)*volume*Math.min(1,(i-offset)*attack);
+      volume *= fade;
+      bend *= fall;
     }
   }
   function rustle(amount: number, decay: number, brightness: number) {
@@ -99,11 +104,30 @@ function arcadeClip(ctx: AudioContext, noise: AudioBuffer, texture: string) {
       rustle(.37,.08,.71);
       for (let i=0;i<5;i++) sweep(.031+i*.025,890+307*i,-110,.016,.09);
       break;
-    case 'flare':
-      rustle(.51,.19,.24);
-      sweep(0,96,140,.115,.36);
-      for (let i=0;i<6;i++) sweep(.02+i*.021,2657-212*i,160,.04,.105);
+    case 'flare': {
+      // One cached burst. The opening glass crack and scattered bright
+      // chimes sit above a falling bass note and a phone-speaker harmonic.
+      // Give the tail the same position and cancellation as its onset.
+      rustle(.72,.029,.94);
+      rustle(.81,.203,.22);
+      sweep(.001,2518,470,.035,.21);
+      sweep(.003,3193,-65,.041,.12);
+      sweep(.01,51,162,.163,.66);
+      sweep(.01,102,324,.105,.26);
+      sweep(.055,68,41,.122,.16);
+      for (let i=0; i<9; i++) {
+        const at = .026 + .006*i*i;
+        const hz = 1257 + (i*983 % 1971);
+        const level = .142/(1+.31*i);
+        sweep(at,hz,.011*hz,.042+.013*(i%3),level);
+        sweep(at+.002,hz*.69,-24,.036,level*.63);
+      }
+      for (let i=0; i<data.length; i++) {
+        const tail = Math.min(1,(data.length-1-i)/(.055*rate));
+        data[i] = Math.tanh(1.36*data[i])*tail;
+      }
       break;
+    }
     case 'glass':
       sweep(0, 1625, 19, .11, .28);
       sweep(.002, 2399, 12, .13, .17);
@@ -152,6 +176,7 @@ export class MarchAudio {
   private art?: AudioBuffer;
   private artRequest?: AbortController;
   private burst = 0;
+  private pulse = 0;
   private enabled = false;
   private nextBeat = 0;
   private beat = 0;
@@ -205,6 +230,7 @@ export class MarchAudio {
       }
       this.arcadeVoices.clear();
       this.currentDuel = duel;
+      this.pulse = 0;
     }
     if (!frame || !duel?.sounds.length) return;
     const ctx = this.ctx;
@@ -335,10 +361,12 @@ export class MarchAudio {
       return;
     }
     switch (name) {
-      case 'novaPulse':
-        this.note(now,327,.128,.055,1081,'triangle');
+      case 'novaPulse': {
+        const pitch = novaScale[this.pulse++ % novaScale.length];
+        this.note(now,pitch,.128,.055,pitch*3.3,'triangle');
         this.note(now,0,.058,.04);
         return;
+      }
       case 'passBy':
         this.note(now, 83, .77, .08, 116, 'triangle');
         this.note(now + .44, 106, .81, .06, 54);
@@ -525,7 +553,7 @@ export class MarchAudio {
     this.artRequest?.abort();
     this.artRequest = this.art = undefined;
     this.bases = {};
-    this.burst = 0;
+    this.burst = this.pulse = 0;
     void this.ctx?.close().catch(() => {});
     this.ctx = this.master = this.noise = this.crowd = undefined;
     this.nextBeat = this.beat = 0;

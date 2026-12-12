@@ -152,7 +152,7 @@ export function stepFoot(s, car, dt) {
     if (!a.visible) continue;
     // The phase switch can consume the final exit tick at low frame rates.
     if (pursuing) a.exit = 1;
-    if (end) a.finished = true;
+    if (end || a.duel.painted) a.finished = true;
     if (!pursuing && car.age>=2.3 && (a.exit<1 || gap(a,door)<.1)) {
       seated(a,car,1-ease((car.age-2.3)/.7),true,dt);
       continue;

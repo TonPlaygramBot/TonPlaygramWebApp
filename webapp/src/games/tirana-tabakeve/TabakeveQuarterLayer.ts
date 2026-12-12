@@ -1,3 +1,6 @@
+import {EastBalconies} from './eastBalconies';
+import {VJOSA_HOST} from './eastFronts';
+import {AGED_HOUSING_IDS} from '../tirana-city-source/housingRegistry.mjs';
 import {lejLajFrontage} from './lejLajFrontage.mjs';
 import {mountPikLotiFacade} from './pikLotiFacade';
 import {PIK_LOTI_ID} from './pikLotiVolume.mjs';
@@ -29,6 +32,7 @@ export class TabakeveQuarterLayer {
  readonly ownsVjosa:boolean;
  get ownsLamce(){return this.lamce!==undefined;}
  get ownsBigLondon(){return this.bigLondon!==undefined;}
+ private residential:EastBalconies;
  private masonry?: ReturnType<typeof mountTabakeveMasonry>;
  private batches=new Map<string,T.InstancedMesh>();
  private bigLondon?:T.Group;
@@ -45,6 +49,7 @@ export class TabakeveQuarterLayer {
   this.group.name='Tirana:Tabakeve-Petro-Nini-Ali-Demi';
   this.group.userData={accuracy:QUARTER.accuracy,sources:QUARTER.sources,buildings:QUARTER.buildings.length,estimatedTrees:QUARTER.trees.length};
   this.blocked=options.track?ribbonExclusion(options.track):null;
+  this.residential=new EastBalconies(this.blocked);this.group.add(this.residential.group);
   const material=new T.MeshStandardMaterial({roughness:.84});this.materials.push(material);
   for(const [key,geometry,capacity] of [['box',new T.BoxGeometry(1,1,1),2400],['tank',new T.CylinderGeometry(.5,.5,1,10),96]] as const){
    const mesh=new T.InstancedMesh(geometry,material,capacity);mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.batches.set(key,mesh);this.group.add(mesh);
@@ -98,13 +103,22 @@ export class TabakeveQuarterLayer {
    group.userData={...bay,visualOnly:true};group.position.set(bay.x,bay.y,bay.z);
    group.rotation.y=bay.yaw;
    const parts:T.BufferGeometry[]=[];
+   // This market shares its footprint with the generic ground floor.
+   // A shop window box sits just outside the projected residential sill.
+   // Keep the wall anchor and all exterior tread/rail coordinates fixed.
+   const reveal = bay.buildingId === VJOSA_HOST ? .35 : 0;
+   let face=reveal;
    const box=(x:number,y:number,z:number,w:number,h:number,d:number,color:number)=>{
-    parts.push(paint(new T.BoxGeometry(w,h,d).translate(x,y-bay.y,z),color));
+    parts.push(paint(new T.BoxGeometry(w,h,d).translate(x,y-bay.y,z+face),color));
    };
    const vjosa=bay.sourceId===PETRO_VJOSA_ID;
    const lej=bay.style==='lej';
    const top=base+height;
    const glazing=height-.38;
+   if(reveal){
+    box(0,base+height/2,-reveal/2,width,height,reveal+.003,0x393a36);
+    for(const x of [-1,1])box(x*(width/2-.039),base+height/2,-.1,.078,height,reveal+.14,0x534d43);
+   }
    box(0,base+glazing/2,.025,width,glazing,.045,lej?0x202522:vjosa?0x1d201d:0x293939);
    for(let panel=0;panel<3;panel++){
     const x=(panel-1)*width/3;
@@ -142,6 +156,7 @@ export class TabakeveQuarterLayer {
     for(const x of [-width/2,width/2])box(x,top+1.51,.097,.052,2.76,.209,0x9fa6a4);
     box(0,top+2.89,.110,width+.053,.042,.217,0xa9adaa);
    }else if(!bay.style){
+    face=0;
     const steps=petroMarketSteps(bay);
     for(const [i,s] of steps.entries()){
      box(s.x,s.top/2,s.z,s.w,s.top,s.depth,i%2?0x827e75:0xa5a096);
@@ -170,6 +185,7 @@ export class TabakeveQuarterLayer {
      }
     }
    }
+   face=reveal;
    if(bay.style==='electric'){
     box(0,2.55,.21,width,.09,.43,0x253f65);
     // Original trade display for the existing electric-market frontage.
@@ -263,7 +279,7 @@ export class TabakeveQuarterLayer {
    const geo=new T.PlaneGeometry(labelWidth,.30),uv=geo.getAttribute('uv');
    for(let j=0;j<uv.count;j++)uv.setY(j,1-(y+slot-2-(slot-4)*uv.getY(j))/512);
    const board=new T.Mesh(geo,signMaterial);
-   board.position.set(labelX,labelY-bay.y,.157);
+   board.position.set(labelX,labelY-bay.y,.157+reveal);
    box(labelX,labelY,.10,labelWidth+.06,.35,.085,bay.fascia);
    const trim=mergeGeometries(parts)!;parts.forEach(g=>g.dispose());
    group.add(new T.Mesh(trim,structureMaterial),board);target.add(group);
@@ -408,6 +424,7 @@ export class TabakeveQuarterLayer {
  }
  update(seconds:number,viewer?:{x:number;z:number},battery=false){
   if(this.dead||!viewer||seconds>=this.last&&seconds-this.last<.25)return;this.last=seconds;
+  this.residential.update(viewer,battery);
   this.bridge.visible=Math.hypot(viewer.x-BRIDGE.x,viewer.z-BRIDGE.z)<(battery?180:420)&&!this.blocked?.(BRIDGE.x,BRIDGE.z,13);
   // Single shared owner; never request the photo when the track excludes the bridge.
   if(this.bridge.visible&&!this.masonry)this.masonry=mountTabakeveMasonry(this.bridge);
@@ -415,7 +432,18 @@ export class TabakeveQuarterLayer {
   if(this.pikLoti)this.pikLoti.visible=Math.hypot(viewer.x-this.pikLoti.position.x,viewer.z-this.pikLoti.position.z)<(battery?110:190);
   this.todiSigns.visible=Math.hypot(viewer.x-1197,viewer.z-211)<(battery?140:320);
   const nearby=this.near(viewer,battery?90:170,battery?14:36),parts=[];
-  for(const b of nearby){if((this.pikLoti&&b.id===PIK_LOTI_ID)||TREATMENT_IDS.has(b.id)||(this.bigLondon&&b.id===BIG_LONDON_BUILDING)||(this.lamce&&b.id==='443994764'))continue;if(!this.cache.has(b.id))this.cache.set(b.id,quarterFacadeParts(b,this.ownsLejLaj));parts.push(...this.cache.get(b.id)!);}
+  for(const b of nearby){
+   // The old 3.2 m Vjosa cornice and plinth cut across the raised
+   // market strip. The retained model is now a 22.4 m occupied block.
+   // The restored five-storey apartment has its own AgedHousingLayer.
+   if(b.id===VJOSA_HOST||(b.id==='1210708943'&&AGED_HOUSING_IDS.has(b.id)))continue;
+   if((this.pikLoti&&b.id===PIK_LOTI_ID)||TREATMENT_IDS.has(b.id)||(this.bigLondon&&b.id===BIG_LONDON_BUILDING)||(this.lamce&&b.id==='443994764'))continue;
+   if(!this.cache.has(b.id)){
+    const edges=b.edges.filter((edge:{a:number[];b:number[]})=>this.residential.keepLegacyEdge(b.id,edge));
+    this.cache.set(b.id,quarterFacadeParts({...b,edges},this.ownsLejLaj));
+   }
+   parts.push(...this.cache.get(b.id)!);
+  }
   for(const b of PETRO_TODI)if(Math.hypot(viewer.x-b.x,viewer.z-b.z)<(battery?100:180))parts.push(...b.parts.filter(p=>!this.blocked?.(p.x,p.z,Math.max(2,p.w/2))));
   parts.sort((a,b)=>Math.hypot(a.x-viewer.x,a.z-viewer.z)-Math.hypot(b.x-viewer.x,b.z-viewer.z));
   this.batches.forEach(mesh=>mesh.count=0);
@@ -428,5 +456,5 @@ export class TabakeveQuarterLayer {
   this.group.userData.visibleBuildings=nearby.length;
  }
  retire(){this.dead=true;this.masonry?.dispose();this.shutterCassettes?.dispose();}
- dispose(){if(this.disposed)return;this.disposed=true;this.retire();this.group.traverse(o=>{if(o instanceof T.InstancedMesh)o.dispose();if(o instanceof T.Mesh)o.geometry.dispose();});this.materials.forEach(m=>m.dispose());this.textures.forEach(t=>t.dispose());this.cache.clear();this.group.clear();this.group.removeFromParent();}
+ dispose(){if(this.disposed)return;this.disposed=true;this.retire();this.residential.dispose();this.group.traverse(o=>{if(o instanceof T.InstancedMesh)o.dispose();if(o instanceof T.Mesh)o.geometry.dispose();});this.materials.forEach(m=>m.dispose());this.textures.forEach(t=>t.dispose());this.cache.clear();this.group.clear();this.group.removeFromParent();}
 }

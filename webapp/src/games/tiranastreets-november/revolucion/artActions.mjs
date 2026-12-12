@@ -89,3 +89,6 @@ export function stepArt(current, request, dt, cues, held) {
   }
   return current.age >= artDuration(kind) ? null : current;
 }
+
+// The legacy civic campaign keeps its own materials, separate from the live controls.
+export const liveArtKinds = /** @type {const} */ (['stone','flame','fireworks']);

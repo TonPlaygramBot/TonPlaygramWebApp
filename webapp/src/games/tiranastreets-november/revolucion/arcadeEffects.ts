@@ -92,8 +92,8 @@ function puffMaterial() {
   });
 }
 
-// The third matrix column stores fade for short-lived contact marks.
-// The quad only uses its local X and Y axes.
+// The quad only uses X and Y. The length of its third matrix column
+// stores a transient contact's fade [0,1] or a lasting Ink stamp [2].
 function rippleMaterial() {
   return new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide,
@@ -123,7 +123,16 @@ function rippleMaterial() {
         float spark = tooth * (1. - smoothstep(.52,.96,r));
         float shape = mix(.94*ring + spark + wet*.24, wet + spark*.44, style);
         vec3 tint = mix(pigment,vec3(1.),.46*ring*(1.-style) + .23*max(0.,p.y));
-        gl_FragColor = vec4(tint,min(1.,shape) * fade);
+        if (fade > 1.5) {
+          float drip = length(vec2((p.x-.23)*8.,(p.y+.52)*1.21));
+          float tail = length(vec2((p.x+.13)*11.,(p.y+.6)*1.04));
+          float fleck = min(length(p-vec2(.64,-.53)),length(p-vec2(-.62,.52)));
+          float film = min(min(drip,tail),fleck*5.7);
+          shape = max(shape,1.-smoothstep(.31,.43,film));
+          float glint = 1.-smoothstep(.06,.15,length(p-vec2(-.24,.19)));
+          tint = mix(tint,vec3(1.,.91,.89),glint*.76);
+        }
+        gl_FragColor = vec4(tint,min(1.,shape) * min(1.,fade));
         #include <colorspace_fragment>
       }`
   });
@@ -177,7 +186,7 @@ function aurora() {
       }`
   });
   material.forceSinglePass = true;
-  return new THREE.InstancedMesh(geometry, material, 12);
+  return new THREE.InstancedMesh(geometry, material, 6*4);
 }
 
 function panelMaterial(glass: boolean) {
@@ -249,7 +258,8 @@ export function createArcadeEffects() {
   }), 13);
   const flecks = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1),
     new THREE.MeshBasicMaterial({ toneMapped: false }), 16*24 + 8*4);
-  const ripple = new THREE.InstancedMesh(new THREE.PlaneGeometry(2,2), rippleMaterial(), 16);
+  const ripple = new THREE.InstancedMesh(new THREE.PlaneGeometry(2,2), rippleMaterial(), 16+201+3);
+  ripple.name = 'Arcade · pigment';
   ripple.material.forceSinglePass = true;
   const pools = aurora();
   const box = new THREE.BoxGeometry();
@@ -305,6 +315,40 @@ export function createArcadeEffects() {
     pose.rotation.set(0,-angle,0);
     pose.scale.set(.36,.57,.08);
     put(rings,color.setHex(0x8eefff));
+  }
+
+  // Status belongs to the simulation actor, never the pooled crowd model.
+  // Marks do not occupy a transient impact slot or restart its particles.
+  function lastingPaint(duel: NonNullable<Frame['duel']>) {
+    color.setHex(ink);
+    for (const a of duel.actors) {
+      const p = a.duel;
+      if (!p?.painted || a.held || a.hidden || a.visible === false || p.fall ||
+          a.state === 'stumble' || a.state === 'recover') continue;
+      const yaw = a.yaw ?? -p.facing;
+      const guard = p.guard ?? 0;
+      const panel = a.unit === 'fnsh' && !p.panelDown && !p.action && !p.reach;
+      const depth = panel ? .364 + .044*guard : .214;
+      const h = panel ? 1.14 + .16*(a.shield ?? 0) + .092*guard : 1.36;
+      pose.position.set(a.x - sin(yaw)*depth,h,a.z - cos(yaw)*depth);
+      pose.rotation.set(0,yaw,0);
+      pose.scale.set(panel ? .296 : .22,panel ? .312 : .21,2);
+      put(ripple,color);
+    }
+    const craft = duel.drone;
+    if (!craft?.active || !craft.painted) return;
+    const sn = sin(craft.yaw), cs = cos(craft.yaw);
+    pose.scale.set(.25,.168,2);
+    for (let i=0; i<2; i++) {
+      const depth = i ? .252 : -.233;
+      pose.position.set(craft.x+sn*depth,craft.y,craft.z+cs*depth);
+      pose.rotation.set(0,craft.yaw,0);
+      put(ripple,color);
+    }
+    pose.rotation.set(PI/2,0,0);
+    pose.position.set(craft.x,craft.y-.387,craft.z);
+    pose.scale.set(.15,.145,2);
+    put(ripple,color);
   }
 
   function held(actor: Actor, state: ArcadePose, calm: boolean) {
@@ -458,6 +502,7 @@ export function createArcadeEffects() {
       }
       for (const item of duel.shots) if (item.kind !== 'nova' && item.kind !== 'flare') shot(item,calm);
       for (const hit of duel.effects) if (hit.kind !== 'nova' && hit.kind !== 'flare') burst(hit,calm,duel);
+      lastingPaint(duel);
       pose.rotation.set(0,0,0);
       for (const zone of duel.zones) {
         if (zone.kind === 'flare' || zone.age < 0 || zone.age >= zone.life) continue;

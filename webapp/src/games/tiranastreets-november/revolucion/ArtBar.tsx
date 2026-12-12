@@ -1,4 +1,4 @@
-import { artKinds, burstTimes, printImage, type ArtKind } from './artActions.mjs';
+import { artKinds, liveArtKinds, burstTimes, printImage, type ArtKind } from './artActions.mjs';
 import type { ButtonHTMLAttributes } from 'react';
 import type { Display } from './firstPerson.mjs';
 import { novaPulses } from './arcade.mjs';
@@ -46,7 +46,7 @@ export function ArtBar({ current, remaining, bind, held, choices, selected, equi
   selected?: Kit | null; equip?: (kind:Kit) => void;
 }) {
   return <div className="rv-art" role="group" aria-label={equip ? 'Veprimet e shpejta' : 'Street art'}>
-    {artKinds.map(kind => {
+    {(choices ? artKinds : liveArtKinds).map(kind => {
       const ingredient = kind === 'egg' || kind === 'tomato' || kind === 'flour' ? ingredients[kind] : undefined;
       if (choices && !ingredient) return null;
       if (equip && (kind === 'stone' || kind === 'flame' || kind === 'fireworks')) {

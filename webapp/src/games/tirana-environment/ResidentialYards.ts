@@ -5,6 +5,7 @@ import {hash} from '../tirana-city-completion/placementCore.mjs';
 import {roofGeometry,terracotta,type HouseShell} from './yardRoofs';
 import {yardMaterial} from './yardMaterial';
 import {paintEntrance} from './yardEntrance';
+import {appendWindowFront} from './yardScreens';
 import {createYardGarden} from './yardGarden';
 import {paintYard} from './YardArt';
 import {RESIDENTIAL_YARD_ROWS} from './residentialYardData.mjs';
@@ -95,13 +96,17 @@ export class ResidentialYards {
       parts.push(x,y,z,w,h,d,yaw,color,roll);
     };
     const sites:Array<[HouseShell,number]>=[];
+    // The fabric and shutters share the near garden's double-sided vertex
+    // colour batch. One material, even when the plot has no shrubs.
+    const detail:number[]=[], colours:number[]=[];
     for (const row of block.rows) {
       paintYard(row,near,box);
       if (!row[6]) continue;
       const house=this.homes.get(row[7]);
       if (house) {
         sites.push([house,row[7]]);
-        paintEntrance(row,house,near,box);
+        const front=paintEntrance(row,house,near,box);
+        if(front)appendWindowFront(front,block.x,block.z,detail,colours);
       }
       const [ax,az,bx,bz,,,,seed,dx=0,dz=0]=row;
       const run=Math.hypot(dx,dz);
@@ -132,7 +137,7 @@ export class ResidentialYards {
     mesh.computeBoundingSphere();
     // Roof and garden use cell-local vertices and the same visibility bounds
     // as the wall batch. They never create a mesh or light per house.
-    const roofs=roofGeometry(sites,block.x,block.z);
+    const roofs=roofGeometry(sites,block.x,block.z,near);
     if (roofs) {
       const tiles=new T.Mesh(roofs,this.roof);
       tiles.name='Tirana:terracotta';
@@ -140,7 +145,7 @@ export class ResidentialYards {
       mesh.add(tiles);
     }
     if (near && sites.length) {
-      const plants=createYardGarden(block.rows,block.x,block.z);
+      const plants=createYardGarden(block.rows,block.x,block.z,detail,colours);
       if (plants) {
         const garden=new T.Mesh(plants,this.shrubs);
         garden.name='Tirana:yard-garden';

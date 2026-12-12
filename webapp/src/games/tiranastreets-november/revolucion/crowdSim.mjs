@@ -2,6 +2,7 @@
 // advances this plain data on the campaign clock, including during camera changes.
 import { keepInLane, shieldReadiness } from './streetLayout.mjs';
 import { waterContact } from './waterCycle.mjs';
+import { clearPath } from './arcadePhysics.mjs';
 import { crowdCount, crowdLayout, officerCount } from './crowdLayout.mjs';
 export { crowdCount, officerCount };
 
@@ -69,13 +70,14 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0) {
       shield: 0, wet: 0, distress: 0, balance: 100, touching: false,
       danger: 10, neighbours: 0, cooldown: 0, impact: 0, slipping: false,
       surge: 0, regroup: 0, challenge: false, nearX: x, nearZ: z,
-      chanting: false, dispersing: false, starBreak: 0, cell: 0, startled: false
+      chanting: false, dispersing: false, starBreak: 0, cell: 0, startled: false,
+      held: false, heldTime: 0, paired: false
     };
   });
   return {
     agents, tick: 0, event: '', heads: new Int16Array(columns * rows), next: new Int16Array(size),
     metrics: { contacts: 0, nearby: 0, stumbles: 0, tension: scale(tension), meanMorale: 75,
-      pressure: 0, touching: false, pushed: false, pushedId: -1, pairs: 0, decisions: 0 }
+      pressure: 0, unbraced: false, touching: false, pushed: false, pushedId: -1, pairs: 0, decisions: 0 }
   };
 }
 
@@ -95,7 +97,7 @@ function decide(a, frame, distance2, dt) {
   const police = a.side < 0;
   const influence = distance2 < 4.8 ** 2 && action && !police;
   const sway = Math.sin(time * .7 + a.phase);
-  a.dispersing = a.starBreak > 0 || event === 'disperse' || a.resolve < 24 || a.stamina < (a.dispersing ? 36 : 12);
+  a.dispersing = a.held || a.starBreak > 0 || event === 'disperse' || a.resolve < 24 || a.stamina < (a.dispersing ? 36 : 12);
   const close = !a.dispersing && event !== 'calm' && (event === 'clash' || a.tension > 72);
   const grouping = event === 'gather' || event === 'arrival';
   const spread = a.dispersing ? 1.21 : grouping ? .89 : 1;
@@ -162,7 +164,7 @@ function senseStreet(a, frame, dt) {
 function respond(a, frame, dt, busy) {
   a.regroup = Math.max(0, a.regroup - dt);
   if (a.regroup) return;
-  const canJoin = a.challenge && !busy && !a.dispersing && !a.distress && a.balance > 25 &&
+  const canJoin = a.challenge && !busy && !a.duel?.painted && !a.dispersing && !a.distress && a.balance > 25 &&
     frame.event !== 'calm' && (frame.event === 'clash' || a.tension > 72) &&
     (a.x - a.goal.x) ** 2 + (a.z - a.goal.z) ** 2 < 2.6 ** 2;
   if (a.surge > 0) {
@@ -190,7 +192,7 @@ function move(a, frame, dt) {
   const gap = Math.sqrt(dx * dx + dz * dz);
   const pace = a.pace * (a.dispersing ? 1.38 : a.surge ? 1.28 : 1) * (.55 + .0045 * a.stamina);
   const speed = duel?.slow > 0 ? .46 : 1;
-  const step = fallen || gap < .16 || duel?.action ? 0 : speed * Math.min(1.8, pace / gap);
+  const step = fallen || a.paired || gap < .16 || duel?.action ? 0 : speed * Math.min(1.8, pace / gap);
   const blend = 1 - Math.exp(-(fallen ? 3.5 : 6.2) * dt);
   a.vx += (dx * step - a.vx) * blend;
   a.vz += (dz * step - a.vz) * blend;
@@ -217,7 +219,7 @@ function notice(a, other, distance) {
   a.nearZ = other.z;
 }
 
-function collide(a, b, dt, metrics) {
+function collide(a, b, dt, metrics, blockers) {
   const dx = b.x - a.x, dz = b.z - a.z;
   const d2 = dx * dx + dz * dz;
   if (d2 > cell * cell) return;
@@ -225,14 +227,15 @@ function collide(a, b, dt, metrics) {
   const nx = distance > 0 ? dx / distance : 1, nz = distance > 0 ? dz / distance : 0;
   const opposing = a.side !== b.side;
   const reach = body + (opposing ? shield(a, nx, nz) + shield(b, -nx, -nz) : 0);
-  if (opposing) {
+  if (blockers && d2 < 1.65 ** 2 && !clearPath(blockers, a, b)) return;
+  if (opposing && !a.held && !b.held) {
     notice(a, b, distance);
     notice(b, a, distance);
     if (distance < reach + .08) {
       a.touching = b.touching = true;
       metrics.contacts++;
     }
-  } else {
+  } else if (!opposing) {
     a.neighbours++;
     b.neighbours++;
     if (a.state === 'stumble') b.startled = true;
@@ -258,25 +261,39 @@ function collide(a, b, dt, metrics) {
   }
 }
 
+// Camera yaw is clockwise from -Z. Callers without a camera retain the
+// facing assumption from their preview frames.
+export function facesContact(yaw, from, to) {
+  if (!Number.isFinite(yaw)) return true;
+  const dx = to.x - from.x, dz = to.z - from.z;
+  return dx * Math.sin(yaw) - dz * Math.cos(yaw) >= .32 * Math.hypot(dx, dz);
+}
+
 function meetPlayer(a, frame, metrics, responder) {
   const p = frame.player;
   const dx = p.x - a.x, dz = p.z - a.z;
   const d2 = dx * dx + dz * dz;
   const ally = a.side > 0;
-  if (ally && d2 < 3.6 ** 2) metrics.nearby++;
-  if (d2 > 4) return;
+  if (ally && !a.held && d2 < 3.6 ** 2) metrics.nearby++;
+  if (d2 > 4 || frame.blockers && !clearPath(frame.blockers,a,p)) return;
   const distance = Math.sqrt(d2);
   const nx = distance > 0 ? dx / distance : 0, nz = distance > 0 ? dz / distance : -a.side;
   const reach = body + (ally ? 0 : shield(a, nx, nz));
+  const guarded = frame.guard && facesContact(frame.playerFacing,p,a);
   if (!ally) {
     if (responder === a) notice(a, p, distance);
     else a.danger = Math.min(a.danger, distance);
-    metrics.pressure += clamp((2 - distance) / (2 - reach), 0, 1) * (a.surge ? 1.16 : 1);
+    if (!a.duel?.painted && !a.paired) {
+      const pressure = clamp((2 - distance) / (2 - reach), 0, 1) * (a.surge ? 1.16 : 1);
+      if (!guarded && pressure > 0) metrics.unbraced = true;
+      metrics.pressure += pressure * (guarded ? .32 : .72);
+    }
     if (distance < reach + .14) {
       metrics.touching = a.touching = true;
       // One shared impulse on a fresh action. Both bodies give ground.
       // Holding through a tight crowd cannot repeat the impulse.
-      if (frame.push && !metrics.pushed && a.state !== 'stumble' && a.state !== 'recover') {
+      if (frame.push && !metrics.pushed && a.state !== 'stumble' && a.state !== 'recover' &&
+          facesContact(frame.playerFacing,p,a)) {
         const impulse = 2.9 - .95 * a.shield;
         a.vx -= impulse * nx;
         a.vz -= impulse * nz;
@@ -289,7 +306,7 @@ function meetPlayer(a, frame, metrics, responder) {
     }
   }
   if (distance >= reach) return;
-  const share = frame.guard ? .06 : ally ? .13 : .36;
+  const share = guarded ? .06 : ally ? .13 : .36;
   const overlap = reach - distance;
   p.x += nx * overlap * share; p.z += nz * overlap * share;
   a.x -= nx * overlap * (1 - share); a.z -= nz * overlap * (1 - share);
@@ -327,7 +344,7 @@ function react(a, frame, dt) {
   }
   if (duel?.stun > 0 || duel?.reaction > 0 || a.distress || a.startled || a.impact > 30 || a.state === 'react' && a.stateTime < .31) change(a, 'react');
   else if (a.dispersing) change(a, 'disperse');
-  else if (a.touching || duel?.action) change(a, 'contact');
+  else if (a.touching || a.paired || duel?.action) change(a, 'contact');
   else if (a.chanting) change(a, 'chant');
   else if (frame.event === 'gather' || frame.event === 'arrival') change(a, 'gather');
   else change(a, speed2 > .08 ? 'walk' : 'idle');
@@ -345,11 +362,15 @@ export function stepCrowd(crowd, frame, dt) {
   heads.fill(-1);
   metrics.contacts = metrics.nearby = metrics.stumbles = metrics.tension = metrics.meanMorale = 0;
   metrics.pressure = metrics.pairs = metrics.decisions = 0;
-  metrics.touching = metrics.pushed = false;
+  metrics.touching = metrics.pushed = metrics.unbraced = false;
   metrics.pushedId = -1;
   let responder = null, closest = cell * cell;
   for (const a of agents) {
     a.touching = a.startled = false;
+    if (a.held) {
+      a.heldTime = Math.max(0, a.heldTime - dt);
+      a.held = a.heldTime > 0;
+    }
     if (a.starBreak > 0) a.starBreak = Math.max(0, a.starBreak - dt);
     a.neighbours = a.impact = 0;
     const viewDistance = (a.x - camera.x) ** 2 + (a.z - camera.z) ** 2;
@@ -366,7 +387,7 @@ export function stepCrowd(crowd, frame, dt) {
     // At most one actor answers a player call. The rest interact with
     // nearby NPCs, even if the player is standing in the crowd.
     if (frame.action && !frame.guard && !frame.push && a.side < 0 &&
-        playerDistance < closest && !a.dispersing && !a.duel?.reach) {
+        playerDistance < closest && !a.dispersing && !a.duel?.reach && !a.duel?.painted) {
       responder = a;
       closest = playerDistance;
     }
@@ -380,7 +401,7 @@ export function stepCrowd(crowd, frame, dt) {
         // Lists are descending by id. Stop on self to visit a pair only once.
         for (let i = heads[key]; i > a.id; i = next[i]) {
           metrics.pairs++;
-          collide(a, agents[i], dt, metrics);
+          collide(a, agents[i], dt, metrics, frame.blockers);
         }
       }
     }
@@ -391,7 +412,12 @@ export function stepCrowd(crowd, frame, dt) {
     metrics.tension += a.tension;
     metrics.meanMorale += a.morale;
   }
-  metrics.pressure = Math.min(1, metrics.pressure * (frame.guard ? .32 : .72));
+  metrics.pressure = Math.min(1, metrics.pressure);
+  // During a short exchange the shared tag collider supplies the hit
+  // reaction. Incidental overlap alone must not cancel every wind-up.
+  if (frame.blockers?.duel?.player?.action?.kind === 'pad') {
+    metrics.pressure = Math.min(.6,metrics.pressure);
+  }
   metrics.tension /= agents.length;
   metrics.meanMorale /= agents.length;
   crowd.tick++;

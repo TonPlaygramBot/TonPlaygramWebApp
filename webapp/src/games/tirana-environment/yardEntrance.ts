@@ -1,3 +1,4 @@
+import type {WindowFront} from './yardScreens';
 import {hash} from '../tirana-city-completion/placementCore.mjs';
 import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
 import {housingProfile} from '../tirana-east/housingCore.mjs';
@@ -15,7 +16,7 @@ const excluded=['name','office','tourism','shop','craft','amenity','brand','man_
 
 /** Visual detail on the existing generic shells selected by the yard compiler.
  * The housing layer already supplies its own doors on houses and villas. */
-export function paintEntrance(row:readonly number[],b:YardBuilding|undefined,near:boolean,box:Box):void {
+export function paintEntrance(row:readonly number[],b:YardBuilding|undefined,near:boolean,box:Box):WindowFront|undefined {
   const [ax,az,bx,bz,,,gate,seed]=row;
   if (!(gate>0) || !b || b.name || b.part || b.special || b.holes?.length || b.minHeight ||
       !b.p || b.p.length<3 || !(b.h>=2.8 && b.h<=10.2) || hash(b.id)!==seed ||
@@ -106,8 +107,9 @@ export function paintEntrance(row:readonly number[],b:YardBuilding|undefined,nea
   // Keep both neighbouring apertures open. The sill and mullion sit just
   // in front of the existing .055 m glass plane, on either winding.
   if(panes<2 || first.y+glassH/2+.12>b.h)return;
+  const center=pitch*(covers ? 1 : .5);
   for(const side of [-1,1]){
-    const u=side*pitch*(covers ? 1 : .5);
+    const u=side*center;
     const y=first.y;
     for(const edge of [-1,1])
       place(u+edge*(glassWidth/2+.022),y,.071,.074,glassH+.084,.085,cream);
@@ -115,4 +117,8 @@ export function paintEntrance(row:readonly number[],b:YardBuilding|undefined,nea
     place(u,y-glassH/2-.043,.098,glassWidth+.253,.091,.21,stone);
     place(u,y,.084,.042,glassH,.051,cream);
   }
+  // Only hand off the pair that was actually framed, never guess where
+  // the glass is on a rejected commercial, sloping or irregular frontage.
+  return {seed,x,z,nx,nz,depth,high,landing,center,pitch,length:face.length,
+    top:b.h,glassY:first.y,glassH,glassWidth};
 }

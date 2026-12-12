@@ -25,7 +25,8 @@ export function petroMarketRow(world) {
  const roads=world.roads.filter(r=>r.way==='174365983'&&!r.walk);
  const rows=[
   [east,.81,2.55,.22,1.40,'Celular.al',0x264957,0xe9f3f4],
-  [east,.49,3.12,MATCHED_RECESSED_THRESHOLD,1.23,'BYREKTORE',0xb4a99a,0x203e48],
+  // Leave the same 2 cm fascia break as the adjacent stacked shops.
+  [east,.49,3.12,MATCHED_RECESSED_THRESHOLD,1.21,'BYREKTORE',0xb4a99a,0x203e48],
   [east,.49,3.30,1.45,1.70,'CENTURY 21 WEST',0x292725,0xf1e6c7],
   [east,.17,2.66,.72,2.25,'AKUAREL',0x585150,0xf0e7db],
   [west,.69,3.12,1.45,1.64,'WESTERN UNION',0x292928,0xffda50],

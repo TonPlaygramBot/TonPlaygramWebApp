@@ -1,7 +1,7 @@
 // All tests run in the march's local frame. A sweep spans exactly one simulation
 // tick. Times are fractions of the segment, including contacts at both ends.
 /** @typedef {'body'|'shield'|'asphalt'|'metal'|'glass'|'wall'} Material */
-/** @typedef {{t:number,x:number,y:number,z:number,dx:number,dz:number,nx:number,nz:number,material:Material,target:number|null,vehicle?:number}} Contact */
+/** @typedef {{t:number,x:number,y:number,z:number,dx:number,dz:number,nx:number,nz:number,material:Material,target:number|null,vehicle?:number,obstacle?:number,drone?:boolean}} Contact */
 
 const miss = Infinity;
 const epsilon = 1e-9;
@@ -80,6 +80,7 @@ function trace(s, from, to, r, authorId) {
     }
   }
 
+  let obstacle;
   const obstruction = s.duel?.obstacles?.[0];
   if (obstruction?.active) {
     const ox = x-obstruction.x, oz = z-obstruction.z;
@@ -87,6 +88,7 @@ function trace(s, from, to, r, authorId) {
     if (hit < t) {
       t = hit;
       material = 'metal';
+      obstacle = obstruction.id;
       const side = Math.abs(ox + t*dx) >= .725 + r - epsilon;
       nx = side ? Math.sign(dx) : 0;
       nz = side ? 0 : Math.sign(dz);
@@ -118,6 +120,18 @@ function trace(s, from, to, r, authorId) {
       ? 'glass' : 'metal';
   }
 
+  // Single game volume. Its pose and visibility come from the fixed clock.
+  let drone=false;
+  const flyer=s.duel?.drone;
+  if (authorId===-1 && flyer?.active) {
+    const hit=box(x-flyer.x,y-flyer.y,z-flyer.z,dx,dy,dz,-.58,.58,-.29,.29,-.58,.58,r);
+    if (hit<t) {
+      t=hit;
+      material='metal';
+      drone=true;
+      nx=0; nz=0;
+    }
+  }
   const actors = s.duel?.actors;
   if (actors && authorId !== null) {
     const playerTeam = 'marcher';
@@ -166,7 +180,7 @@ function trace(s, from, to, r, authorId) {
   if (t === miss) return null;
   const length = Math.hypot(dx, dz);
   return { t, x: x + t*dx, y: y + t*dy, z: z + t*dz, material, target, nx, nz,
-    ...(target === null && vehicle !== undefined ? {vehicle} : {}),
+    ...(target!==null ? {} : drone ? {drone} : vehicle!==undefined ? {vehicle} : obstacle!==undefined ? {obstacle} : {}),
     dx: length ? dx / length : 0, dz: length ? dz / length : 0 };
 }
 

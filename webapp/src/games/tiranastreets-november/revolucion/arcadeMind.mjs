@@ -17,7 +17,9 @@ function createBrain(a, seed) {
     mode: 'observe', target: /** @type {number | null} */ (null),
     x: a.x, z: a.z, moving: false, looking: false, heading: -a.yaw,
     seed: (seed ^ Math.imul(a.id + 1, 0x9e3779b1)) >>> 0,
-    next: 0, rest: 0, playerRest: 0, warned: 0, brace: 0, defending: false
+    next: 0, rest: 0, playerRest: 0, warned: 0, brace: 0, defending: false,
+    response: /** @type {'press'|'jab'|'feint'|'mist'|undefined} */ (undefined),
+    lastCue: -1, challenge: 0, answered: -1
   };
   b.next = random(b) * .32;
   return b;
@@ -26,7 +28,7 @@ function createBrain(a, seed) {
 /** @typedef {ReturnType<typeof createBrain>} ArcadeBrain */
 
 function available(s, actor) {
-  return actor.visible !== false && !actor.hidden && !actor.held &&
+  return actor.visible !== false && !actor.hidden && !actor.held && !actor.paired &&
     actor.id !== s.duel.partner && actor.id !== s.contact?.ownerId && actor.state !== 'surrender' &&
     actor.duel && actor.duel.health > 0 && !actor.duel.reach;
 }
@@ -49,6 +51,40 @@ function destination(b, x, z) {
   b.moving = true;
   b.x = x;
   b.z = z;
+}
+
+// Personal memory is triggered by a resolved tag, never by equipping a
+// prop or by a noisy effect at the other end of the gathering.
+function readChallenge(s, a, b, dt) {
+  b.challenge = Math.max(0, b.challenge - dt);
+  if (a.faction !== 'police' || !s.tour || s.tour.walking) return;
+  if (s.contact?.risk || s.contact?.respite || a.duel.painted) {
+    b.challenge = 0;
+    b.answered = -1;
+    return;
+  }
+  const cues = s.duel.effects;
+  for (let i = cues.length - 1; i >= 0; i--) {
+    const e = cues[i];
+    if (e.age > dt + 1e-6 || e.target !== a.id || e.author !== playerId || e.id === b.lastCue ||
+        e.kind === 'bloom' || e.kind === 'flare' || (e.result !== 'hit' && e.result !== 'blocked')) continue;
+    b.lastCue = e.id;
+    b.challenge = e.result === 'blocked' ? 1.45 : 2.5;
+    b.next = 0;
+    break;
+  }
+}
+
+/** @returns {ArcadeBrain['response']} */
+function chooseResponse(s, a, b, id) {
+  if (a.faction !== 'police' || !s.tour) return;
+  const target = id === playerId ? s.duel.player : s.duel.actors[id]?.duel;
+  // Only the animation changes. Timing, recovery and collision still
+  // belong to the same shared turn, including on a missed exchange.
+  if (target?.guard > .3) return 'feint';
+  if (id === playerId && b.challenge > 0) return 'jab';
+  if (a.tension > 65 && a.unit !== 'fnsh') return 'mist';
+  return 'press';
 }
 
 function avoidField(s, a, b) {
@@ -98,8 +134,10 @@ function notice(s, a, b, playerOpen) {
   if (playerOpen && !s.contact?.risk && !s.contact?.respite && view !== 'spectator' && view !== 'overview' &&
       !s.player.hidden && s.player.visible !== false) inspect(s.player);
   const crowd = s.session?.crowd;
-  if (crowd?.tick) nearbyActors(crowd, a, sight, inspect);
-  else for (const actor of s.duel.actors) inspect(actor);
+  if (id !== playerId || !b.challenge) {
+    if (crowd?.tick) nearbyActors(crowd, a, sight, inspect);
+    else for (const actor of s.duel.actors) inspect(actor);
+  }
   if (friend && (!person || closest > reach * reach)) {
     reset(b, 'support');
     look(a, b, friend);
@@ -116,16 +154,21 @@ function notice(s, a, b, playerOpen) {
     look(a, b, person);
     b.moving = false;
     b.defending = true;
-    if (closest > reach * reach) {
+    if (b.rest) {
+      b.mode = 'recover';
+      b.defending = false;
+    } else if (closest > reach * reach) {
       b.mode = 'watch';
       if (s.session && closest < 3 ** 2 && !b.rest && !a.dispersing) {
         b.mode = 'approach';
         const gap = 1.16 / Math.sqrt(closest);
         destination(b, person.x + (a.x - person.x) * gap, person.z + (a.z - person.z) * gap);
       }
-    } else if (!b.warned && !b.rest) {
+    } else if (!b.warned) {
       b.mode = 'ready';
       return id;
+    } else {
+      b.mode = 'warn';
     }
     return;
   }
@@ -144,20 +187,30 @@ function notice(s, a, b, playerOpen) {
 export function thinkArcade(s, dt, start) {
   const game = s.duel;
   if (!(dt > 0) || !game?.engaged || s.civic || s.outcome || s.contact?.surrenderTime) return;
-  let claimed = null;
+  let claimed = null, invited = null;
   let resting = game.partner >= 0;
   let active = 0;
   for (const a of game.actors) {
     const d = a.duel;
-    if (a.id === game.partner) continue;
+    if (!d || a.id === game.partner) continue;
+    const b = d.brain ??= createBrain(a, s.session?.config?.seed ?? 2027 + s.stage);
+    readChallenge(s,a,b,dt);
+    if (b.challenge && !b.rest && !a.dispersing && !d.stun && !d.fall && !d.action &&
+        available(s,a) && Math.hypot(s.player.x-a.x,s.player.z-a.z) <= 3 &&
+        clearPath(s,a,s.player) && (!invited || b.lastCue > invited.duel.brain.lastCue)) invited = a;
     if (d?.action) active++;
     if (d?.brain?.playerRest > 0) resting = true;
-    if (d?.brain?.target === playerId && available(s, a)) claimed = a;
+    if (d?.brain?.target === playerId && !d.painted && available(s, a)) claimed = a;
+  }
+  if (invited && !resting && invited !== claimed) {
+    if (claimed) reset(claimed.duel.brain,'observe');
+    claimed = invited;
+    invited.duel.brain.next = 0;
   }
   for (const a of game.actors) {
     const d = a.duel;
     if (!d || a.id === game.partner) continue;
-    const b = d.brain ??= createBrain(a, s.session?.config?.seed ?? 2027 + s.stage);
+    const b = d.brain;
     b.next -= dt;
     b.rest = Math.max(0, b.rest - dt);
     b.playerRest = Math.max(0, b.playerRest - dt);
@@ -168,9 +221,29 @@ export function thinkArcade(s, dt, start) {
       d.guard = 0;
       continue;
     }
+    if (d.painted) {
+      reset(b,'regroup');
+      b.challenge = 0;
+      b.answered = -1;
+      b.response = undefined;
+      // The original movement goal takes over. There is no live or
+      // remembered pursuit point during the remainder of the session.
+      d.guard = a.unit === 'fnsh' && !a.dispersing && d.stamina > 20 && !d.panelRest
+        ? Math.min(.55, d.guard + dt * 2) : 0;
+      continue;
+    }
     if (d.action) {
       b.mode = 'tag';
       b.moving = false;
+      d.guard = 0;
+      continue;
+    }
+    if (s.contact?.replyId === a.id) {
+      // Only follow a still-visible reply partner. liveContact clears
+      // this ID on any break in the observation or on expiry.
+      reset(b,'approach');
+      look(a,b,s.player);
+      destination(b,s.player.x,s.player.z);
       d.guard = 0;
       continue;
     }
@@ -191,8 +264,10 @@ export function thinkArcade(s, dt, start) {
         if (b.target === playerId) claimed = a;
         // Save one turn for a player invitation in dense gatherings.
         const budget = s.session ? (claimed && id !== playerId ? 3 : 4) : 1;
-        if (id !== undefined && active < budget &&
-            Math.cos(d.facing - b.heading) > .6 && start(a, id)) {
+        if (id !== undefined && active < budget && Math.cos(d.facing - b.heading) > .6) {
+          b.response = chooseResponse(s,a,b,id);
+          if (!start(a, id)) continue;
+          b.answered = id === playerId && b.challenge > 0 ? d.action?.id ?? -1 : -1;
           active++;
           b.mode = 'tag';
           b.rest = 2 + random(b) * 1.3;

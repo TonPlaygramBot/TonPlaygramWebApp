@@ -1,3 +1,6 @@
+import {NEIGHBOURHOOD} from '../tirana-neighbourhood/data.mjs';
+import {todiVenues,kingsTrim} from './todiVenues.mjs';
+import {drawTodiSign} from './todiSigns';
 import {ShopWindowLayer} from './ShopWindowLayer';
 import {shopTrim,windowPlan, type WindowPlan} from './shopWindows.mjs';
 import {reviewedMyslymModels} from './reviewedMyslymFronts.mjs';
@@ -31,7 +34,7 @@ import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
 type Point={x:number;z:number};
 type Part={shape:string;color:number;p:number[];s:number[];pitch?:number;surface?:0|1;awningGlow?:boolean;barberFallback?:boolean};
-type Sign={text:string;p:number[];s:number[];bg:string;fg:string;yaw:number;atlas?:number;brand?:string;caption?:string;plain?:boolean;frontage?:boolean;poster?:string};
+type Sign={text:string;p:number[];s:number[];bg:string;fg:string;yaw:number;atlas?:number;brand?:string;caption?:string;plain?:boolean;frontage?:boolean;poster?:string;todiMark?:string};
 type TradeSign=NonNullable<ReturnType<typeof tradeSignFor>>;
 type Model=Point&{trim?:Part[];display?:WindowPlan;kit?:{name:string;width:number};tradeSign?:TradeSign;id:string;yaw:number;type:string;parts:Part[];signs:Sign[]};
 type Data=Pick<StreetLifeData,'storefronts'|'stops'|'fuel'|'advertising'>;
@@ -80,6 +83,9 @@ export class StreetLifeLayer {
    else if(artisti)terraces=generic(false);
    models.push(...mottaGardenModels(WORLD,{clear:clearCafe,blocked:blocked??undefined,
     avoid:(x,z,pad)=>avoidCafe(x,z,pad)||terraces.some(t=>Math.hypot(x-t.x,z-t.z)<pad+t.radius)}));
+   models.push(...todiVenues(NEIGHBOURHOOD,[...stores,...ARTERIAL_FRONTAGES,...NEIGHBOURHOOD.storefronts],{
+    clear:clearCafe,blocked,avoid:(x,z,pad)=>avoidCafe(x,z,pad)||terraces.some(t=>Math.hypot(x-t.x,z-t.z)<pad+t.radius)
+   }).filter(m=>pointInUrbanBounds(m,5)));
    this.outdoorCafes=new OutdoorCafeLayer(terraces);
    this.group.add(this.outdoorCafes.group);
   }
@@ -113,11 +119,13 @@ export class StreetLifeLayer {
     if(this.labelsOnly&&!isEntrance){
      // The neighbourhood renderer keeps its existing fascia and trade models.
      for(const sign of model.signs)sign.p[2]=Math.max(.238,sign.p[2]);
-     model.parts=[];
+     const kings=store&&kingsTrim(store);
+     model.parts=kings?.parts??[];
+     if(kings)model.signs=kings.signs;
     }
     if(type==='storefront'&&!tradesOnly&&!isEntrance){
      if(this.tradeSigns)model.tradeSign=tradeSignFor(s,model.signs[0])??undefined;
-     for(const face of model.signs)Object.assign(face,localFoodSign(s,face)??mappedBusinessFascia(s,face));
+     for(const face of model.signs)if(!face.todiMark)Object.assign(face,localFoodSign(s,face)??mappedBusinessFascia(s,face));
      const board=storefrontBoard(s);
      if(board){model.parts.push(...board.parts);model.signs.push(...board.signs);}
     }
@@ -146,7 +154,7 @@ export class StreetLifeLayer {
   const signs:Sign[]=[],signIndex=new Map<string,number>();
   for(const sign of [...models,...arterial].flatMap<Sign>(m=>m.signs)){
    sign.brand=sign.plain?undefined:signReferenceFor(sign.text)?.id;
-   const key=JSON.stringify([sign.text,sign.caption,sign.plain,sign.frontage,sign.bg,sign.fg,Math.round(sign.s[0]/sign.s[1]*10)]);
+   const key=JSON.stringify([sign.text,sign.todiMark,sign.caption,sign.plain,sign.frontage,sign.bg,sign.fg,Math.round(sign.s[0]/sign.s[1]*10)]);
    if(!signIndex.has(key)){signIndex.set(key,signs.length);signs.push(sign);}
    sign.atlas=signIndex.get(key)!;
   }
@@ -167,6 +175,7 @@ export class StreetLifeLayer {
    const x=(i%this.columns)*256,y=Math.floor(i/this.columns)*48;
    ctx.fillStyle=s.bg;ctx.fillRect(x,y,256,48);ctx.fillStyle=s.fg;
    ctx.font='600 27px Arial';ctx.textAlign='center';ctx.textBaseline='middle';
+   if(s.todiMark){drawTodiSign(ctx,x,y,s.todiMark,s.text);return;}
    if(s.caption){
     // Canvas cells are wide for fascia. Correct the narrow projecting plate's
     // aspect in texture space rather than stretching the finished typography.

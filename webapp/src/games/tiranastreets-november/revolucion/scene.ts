@@ -27,6 +27,7 @@ import { crowdSize } from './contact.mjs';
 import { CityRenderer } from '../renderer';
 import { environmentAt } from '../../tirana-environment/weatherCore.mjs';
 import { loadCrowd, createDrone } from './cast';
+import { createAmbientCity } from './ambientCity';
 import { begin, effects, goal, radius, distance, prints, slipDuration } from './campaign.mjs';
 import { loadTuri } from './turi';
 import { loadPolice } from './police';
@@ -215,6 +216,8 @@ function buildMarch(
     actor('marcher', 20 + i * 5), actor('reporter', 4)
   ]);
   const shadeTemplate = vehicleShadow();
+  const ambient = createAmbientCity(createPerson, shadeTemplate);
+  city.scene.add(ambient.group);
   const fleet = createWaterFleet(shadeTemplate);
   const support = createSupportFleet(shadeTemplate);
   let traffic: ReturnType<typeof createStreetTraffic> | undefined;
@@ -321,6 +324,7 @@ function buildMarch(
     atmosphere.update(march, reduceMotion.matches);
     if (!session) dynamic?.reset();
     if (props) props.group.visible = !!session;
+    ambient.group.visible = false;
     const district = march.tour?.district ?? -1;
     support.group.visible = false;
     journey.visible = !!march.tour?.walking;
@@ -495,6 +499,7 @@ function buildMarch(
       camera.updateMatrixWorld();
       turi.group.getWorldPosition(view.target);
       view.elapsed = time;
+      ambient.update(t,view.target,dt,time);
       city.render(null,'',dt,false,view);
       return;
     }
@@ -684,12 +689,19 @@ function buildMarch(
     const halfWidth = unit.draw(march, dt, previewRows, people, floor, calm);
     breeze.visible = !previewRows && !eyeView && session?.camera.kind !== 'first';
     drone.visible = !previewRows && !civic && !ending;
-    const overhead = march.hazards.find(h => h.type === 'drone');
-    const follow = 1 - Math.exp(-dt * (overhead ? 3 : 1.6));
-    drone.position.x += ((overhead?.x ?? 6 * Math.sin(time * .47)) - drone.position.x) * follow;
-    drone.position.z += ((overhead?.z ?? p.z - 16) - drone.position.z) * follow;
-    drone.position.y = 5.1 + .28 * Math.sin(time * 2);
-    drone.rotation.y = time * .56;
+    if (session?.mode === 'free') {
+      const air = duel.drone;
+      drone.visible &&= air.active;
+      drone.position.set(air.x, air.y, air.z);
+      drone.rotation.y = air.yaw;
+    } else {
+      const overhead = march.hazards.find(h => h.type === 'drone');
+      const follow = 1 - Math.exp(-dt * (overhead ? 3 : 1.6));
+      drone.position.x += ((overhead?.x ?? 6 * Math.sin(time * .47)) - drone.position.x) * follow;
+      drone.position.z += ((overhead?.z ?? p.z - 16) - drone.position.z) * follow;
+      drone.position.y = 5.1 + .28 * Math.sin(time * 2);
+      drone.rotation.y = time * .56;
+    }
     drone.rotation.z = .12 * Math.sin(time * 3);
     hazards.forEach((area, i) => area.update(march.hazards[i], time, reduceMotion.matches));
     ripples.update(march.slip, reduceMotion.matches);
@@ -994,6 +1006,7 @@ function buildMarch(
     if (previewRows || session?.camera.kind === 'spectator') view.target.copy(focus);
     else turi.group.getWorldPosition(view.target);
     view.elapsed = time;
+    if (march.tour && !intro && !previewRows) ambient.update(march.tour,view.target,dt,time);
     city.render(null, '', dt, false, view);
   }
 
@@ -1007,6 +1020,7 @@ function buildMarch(
     obstacles?.dispose();
     dynamic?.dispose();
     traffic?.dispose();
+    ambient.dispose();
     props?.dispose();
     atmosphere.dispose();
     festivalGlow.dispose();

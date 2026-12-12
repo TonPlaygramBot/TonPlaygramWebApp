@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { begin, step } from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
-import { cancelArcade, commandArcade, novaPulses, chainWindow } from '../webapp/src/games/tiranastreets-november/revolucion/arcade.mjs';
+import { cancelArcade, commandArcade, kits, novaPulses, chainWindow } from '../webapp/src/games/tiranastreets-november/revolucion/arcade.mjs';
 import { preset } from '../webapp/src/games/tiranastreets-november/revolucion/session.mjs';
 import { scoreTour, walkOut } from '../webapp/src/games/tiranastreets-november/revolucion/cityTour.mjs';
 import { fixedClock, tick } from '../webapp/src/games/tiranastreets-november/revolucion/fixedClock.mjs';
@@ -9,6 +9,7 @@ import { fixedClock, tick } from '../webapp/src/games/tiranastreets-november/rev
 const idle = { x:0, y:0 };
 const game = practice => begin(0,false,{ ...preset('sandbox'), practice });
 const advance = (s,n) => { for (let i=0;i<n;i++) step(s,idle,tick); };
+const volley = kits.nova.wind + kits.nova.active;
 function use(s,kind,x=0,y=0) {
   commandArcade(s,{type:'select',kind});
   if (x || y) commandArcade(s,{type:'aim',x,y});
@@ -23,7 +24,7 @@ for (const kind of ['flare','nova']) {
       const partner=d.actors[d.partner].duel;
       const stock=d.player.ammo[kind], {health,armor}=partner;
       use(s,kind);
-      advance(s,128);
+      advance(s,kind==='nova' ? Math.ceil((volley+kits.nova.follow)/tick) : 128);
       const contacts=d.sounds.filter(e=>e.author===-1);
       assert.equal(contacts.length,kind==='nova'?novaPulses:1);
       assert.equal(new Set(contacts.map(e=>e.id)).size,contacts.length);
@@ -64,13 +65,18 @@ for (const kind of ['flare','nova']) {
 test('steering during a volley samples the live centre ray and the clock is frame independent',()=>{
   const run=fps=>{
     const s=game('contact'), clock=fixedClock();
+    const log=[];
     use(s,'nova');
-    for(let i=0;i<fps*3;i++) clock(1/fps,()=>{
-      if (s.duel.player.action?.pulses===2 && !s.session.camera.yaw)
-        commandArcade(s,{type:'aim',x:1.3,y:-.45});
-      step(s,idle,tick);
-    });
-    const log=s.duel.sounds.filter(e=>e.author===-1);
+    // Mirror the renderer's per-frame audio drain. The bounded queue also
+    // carries crowd cues and cannot retain a whole extended volley.
+    for(let i=0;i<fps*Math.ceil(volley+1);i++) {
+      clock(1/fps,()=>{
+        if (s.duel.player.action?.pulses===2 && !s.session.camera.yaw)
+          commandArcade(s,{type:'aim',x:1.3,y:-.45});
+        step(s,idle,tick);
+      });
+      log.push(...s.duel.sounds.splice(0).filter(e=>e.author===-1));
+    }
     assert.equal(log.length,novaPulses);
     assert.equal(log[0].material,'body');
     assert.ok(log.at(-1).x>1 && log.at(-1).material!=='body');

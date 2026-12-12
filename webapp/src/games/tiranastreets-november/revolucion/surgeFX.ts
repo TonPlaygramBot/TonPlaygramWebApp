@@ -10,8 +10,9 @@ const { sin, cos, PI } = Math;
 const { smoothstep } = T.MathUtils;
 const tau = 2 * PI;
 const sun = 0xffc24f, ember = 0xff500e, rose = 0xff367b, white = 0xfff7c4, aqua = 0x70fff3;
-const maxShots = 8, maxHits = 16, maxZones = 3;
+const maxShots = 14, maxHits = 16, maxZones = 6;
 const sparkColors = [white, sun, rose, ember, sun, aqua];
+const novaColors = [0xff384b, 0x31d7ff, 0xfeac26, 0xc84dff];
 
 // A faceted astrolabe and a blown-glass, star-stoppered flask. Pack all
 // opaque metalwork and gems of a given prop into one vertex-coloured draw.
@@ -56,17 +57,17 @@ function ornament(nova: boolean) {
     add(new T.OctahedronGeometry(.032), aqua, 0, .171, .013);
     add(new T.OctahedronGeometry(.028), sun, 0, -.097, 0);
   } else {
-    for (const [y, radius] of [[-.084, .047], [.084, .034], [.12, .031]]) {
-      add(new T.TorusGeometry(radius, .006, 6, 24).rotateX(PI / 2), sun, 0, y, 0);
+    for (const [y, radius] of [[-.126, .057], [.104, .027], [.176, .029]]) {
+      add(new T.TorusGeometry(radius, .004, 6, 24).rotateX(PI / 2), sun, 0, y, 0);
     }
-    add(new T.OctahedronGeometry(.034).scale(1, 1.3, 1), aqua, 0, .14, 0);
-    star(0, .089, .034, .022, white);
+    add(new T.OctahedronGeometry(.031), aqua, 0, .202, 0);
+    star(0, -.009, .069, .031, white);
     for (const side of [-1, 1]) {
       const arc = new T.CatmullRomCurve3([
-        new T.Vector3(0, .087, .033), new T.Vector3(side * .073, .014, .045),
-        new T.Vector3(side * .062, -.05, .05), new T.Vector3(0, -.084, .048)
+        new T.Vector3(0, .104, .027), new T.Vector3(side * .053, .042, .043),
+        new T.Vector3(side * .053, -.073, .043), new T.Vector3(0, -.126, .057)
       ]);
-      add(new T.TubeGeometry(arc, 16, .0036, 5), 0xf49d39, 0, 0, 0);
+      add(new T.TubeGeometry(arc, 16, .0025, 5), 0xf49d39, 0, 0, 0);
     }
   }
   const packed = mergeGeometries(parts);
@@ -75,28 +76,35 @@ function ornament(nova: boolean) {
 }
 
 function crystal() {
-  const profile = [[0, -.086], [.047, -.086], [.071, -.069], [.085, -.034], [.086, .005],
-    [.071, .039], [.036, .066], [.026, .082], [.026, .12], [0, .12]];
-  const glass = new T.LatheGeometry(profile.map(([r,y]) => new T.Vector2(r,y)), 24);
+  const profile = [[0,-.118], [.047,-.132], [.057,-.132], [.066,-.12], [.068,-.098],
+    [.068,.039], [.065,.058], [.058,.07], [.035,.09], [.026,.105],
+    [.024,.157], [.028,.162], [.029,.176], [.026,.183], [0,.183]];
+  const glass = new T.LatheGeometry(profile.map(([r,y]) => new T.Vector2(r,y)), 32);
   const finish = new T.ShaderMaterial({
     transparent: true, depthWrite: false, toneMapped: false,
     vertexShader: `
-      varying vec3 n, eye;
+      varying vec3 n, eye, local;
       void main() {
         vec4 v = modelViewMatrix * instanceMatrix * vec4(position, 1.);
         n = normalMatrix * mat3(instanceMatrix) * normal;
+        local = position;
         eye = -v.xyz;
         gl_Position = projectionMatrix * v;
       }`,
     fragmentShader: `
-      varying vec3 n, eye;
+      varying vec3 n, eye, local;
       void main() {
         vec3 ray = reflect(-normalize(eye), normalize(n));
         float edge = pow(1.-clamp(dot(normalize(eye),normalize(n)),0.,1.), 1.75);
         float streak = smoothstep(.96,.995,dot(ray,normalize(vec3(-.62,.66,.35))));
         float glint = (1.-smoothstep(.03,.12,abs(ray.x-.79))) * smoothstep(-.37,.19,ray.y);
-        vec3 tint = mix(vec3(.74,.12,.01), vec3(.12,.87,.93),edge);
-        gl_FragColor = vec4(tint + streak + glint, min(1.,.21+.76*edge+streak+glint));
+        float fillet = 1.-smoothstep(.001,.004,abs(local.y+.097));
+        float spiral = sin(local.y*72.+local.x*41.+local.z*23.);
+        float plume = (1.-smoothstep(-.061,.05,local.y+.012*spiral))*(1.-edge);
+        vec3 tint = mix(vec3(.015,.29,.22),vec3(.21,.84,.72),edge);
+        tint = mix(tint,vec3(1.,.205+.12*spiral,.014),plume);
+        float reflectance = .92*streak+.72*glint+.43*fillet;
+        gl_FragColor = vec4(tint + reflectance, min(1.,.44+.48*edge+reflectance+.35*plume));
         #include <colorspace_fragment>
       }`
   });
@@ -105,7 +113,7 @@ function crystal() {
 
 // A single camera-facing draw contains smoke, curling flame, soft haloes
 // and bright star cores. Columns store per-instance data, not orientation.
-const smoke = 0, fire = 1, halo = 2, gleam = 3, streak = 4;
+const smoke = 0, fire = 1, halo = 2, gleam = 3, streak = 4, bloom = 5;
 function sprites() {
   const m = new T.ShaderMaterial({
     transparent: true, depthWrite: false, toneMapped: false,
@@ -120,7 +128,7 @@ function sprites() {
         phase = instanceMatrix[0].z;
         mode = instanceMatrix[1].z;
         tint = instanceColor;
-        if (mode > 3.5) {
+        if (mode > 3.5 && mode < 4.5) {
           vec4 tail = modelViewMatrix * vec4(instanceMatrix[0].xyz,1.);
           vec2 axis = tail.xy*eye.z-eye.xy*tail.z;
           vec2 side = vec2(-axis.y,axis.x)/max(length(axis),.0001);
@@ -161,18 +169,27 @@ function sprites() {
           float rays = 1.-smoothstep(.012,.06,abs(p.x*p.y));
           a = max(rays*feather,1.-smoothstep(.02,.32,d));
           c = mix(c,vec3(1.,1.,.94),1.-smoothstep(.01,.23,d));
-        } else {
+        } else if (mode < 4.5) {
           float u = .5 + .5*p.x;
           float width = .37 + .53*u;
           a = smoothstep(0.,.81,u) * (1.-smoothstep(.03,width,abs(p.y))) * feather;
           c = mix(c,vec3(1.,.99,.58),.94*u*u);
+        } else {
+          // Expanding scalloped rim with a core that cools before its edge.
+          float theta = atan(p.y,p.x);
+          float curl = .08*sin(5.*theta+phase*5.)+.04*cos(13.*theta-phase*7.);
+          float r = sqrt(d)*(1.+curl);
+          float ridge = 1.-smoothstep(.0,.14,abs(r-.71));
+          float core = 1.-smoothstep(.13,.76,r+phase*.43);
+          a = (.75*ridge+core)*feather;
+          c = mix(tint,vec3(1.,.92,.53),core);
         }
         gl_FragColor = vec4(c, a*alpha);
         #include <colorspace_fragment>
       }`
   });
   return new T.InstancedMesh(new T.PlaneGeometry(2, 2), m,
-    2 + maxShots * 11 + maxHits * 14 + maxZones * 24);
+    2 + maxShots * 15 + maxHits * 16 + maxZones * 24);
 }
 
 function sigils() {
@@ -273,8 +290,8 @@ function buildPool(group: T.Group) {
     pose.updateMatrix();
     emit(flask, pose.matrix);
     emit(glass, pose.matrix);
-    light(halo, x, y, z, .17, .18, .54, phase, ember);
-    light(fire, x, y, z, .081, .087, 1, phase, ember);
+    light(halo, x, y, z, .135, .213, .41, phase, sun);
+    light(fire, x, y, z, .065, .107, .9, phase, ember);
   }
 
   function carry(frame: Frame, calm: boolean) {
@@ -292,7 +309,8 @@ function buildPool(group: T.Group) {
     pose.updateMatrix();
     emit(totem, pose.matrix);
     const r = .169 + pulse * .041;
-    light(halo, x, y + .171, z, r, r, .6, t, sun);
+    const shade = novaColors[(a?.pulses ?? 0) % novaColors.length];
+    light(halo, x, y + .171, z, r, r, .6, t, shade);
     const offset = .048;
     light(gleam, x - offset * sin(p.facing), y + .171, z + offset * cos(p.facing),
       .035 + .02 * pulse, .048 + .022 * pulse, .87, t, aqua);
@@ -302,29 +320,31 @@ function buildPool(group: T.Group) {
     const { x, y, z, kind, age, vx, vy, vz, gravity = 0 } = item;
     if (!isSurge(kind) || age < 0 || age >= item.life) return;
     const nova = kind === 'nova';
+    const shade = nova ? novaColors[item.action.id % novaColors.length] : ember;
     const t = calm ? 0 : age;
     if (!calm) {
       // Sample the actual path backwards, stopping at the release pose.
-      const lagTime = Math.min(age, nova ? .061 : .043);
+      const lagTime = Math.min(age, nova ? .092 : .072);
       trail(x, y, z, x - vx * lagTime, y - vy * lagTime - .5 * gravity * lagTime * lagTime,
-        z - vz * lagTime, nova ? .115 : .044, .96, nova ? ember : sun);
-      const n = nova ? 8 : 4;
+        z - vz * lagTime, nova ? .105 : .046, .96, shade);
+      const n = nova ? 10 : 8;
       for (let i = n; i > 0; i--) {
-        const lag = i * (nova ? .005 : .01);
+        const lag = i * .009;
         if (lag > age) continue;
         const u = i / (n + 1);
         const ax = x - vx * lag, az = z - vz * lag;
         const ay = y - vy * lag - .5 * gravity * lag * lag;
         const radius = (nova ? .194 : .097) * (1 - .48 * u);
-        light(halo, ax, ay, az, radius, radius, .63 * (1 - .73 * u), t, u > .55 ? rose : ember);
+        light(halo, ax, ay, az, radius, radius, .63 * (1 - .73 * u), t, u > .55 ? shade : sun);
         if (i % 2 === 0) {
           const a = t * 8 + 3.77 * i;
-          spark(ax + .095 * cos(a), ay + .095 * sin(a), az, a, .013, 1.76, sun);
+          spark(ax + .095 * cos(a), ay + .095 * sin(a), az, a, .013, 1.76, i % 4 ? white : shade);
+          if (!nova) light(smoke, ax, ay + .11*u, az, .06+.07*u, .09, .29*(1-u), a, 0x593030);
         }
       }
     }
     if (!nova) return bottle(x, y, z, t * 2, t * 7, t * 2);
-    light(halo, x, y, z, .29, .29, .97, t, ember);
+    light(halo, x, y, z, .29, .29, .97, t, shade);
     light(gleam, x, y, z, .175, .17, 1, t, sun);
   }
 
@@ -332,27 +352,77 @@ function buildPool(group: T.Group) {
     const { x, y, z, age, kind, id } = e;
     if (!isSurge(kind) || e.result === 'interrupted' || age < 0 || age >= .7) return;
     const flare = kind === 'flare';
-    const fade = 1 - smoothstep(age, .085, .48);
+    const fade = 1 - smoothstep(age, .085, .56);
     const spread = calm ? .43 : 1 - Math.exp(-7 * age);
+    const shade = flare ? ember : novaColors[id % novaColors.length];
+    const strength = flare && e.material === 'metal' ? 1.28 : e.material === 'shield' ? .83 : 1;
     if (fade > 0) {
-      const r = .235 + spread * (flare ? .72 : .92);
-      light(halo, x, y, z, r, r, .85 * fade, 0, flare ? ember : rose);
+      const r = (.235 + spread * (flare ? 1.1 : .92)) * strength;
+      light(halo, x, y, z, r, r, .85 * fade, 0, shade);
       light(gleam, x, y, z, .54 * r, .77 * r, fade, 0, sun);
+      if (!calm) light(bloom, x, y, z, r, r, fade * .9, age*2.1, shade);
     }
     if (calm) return;
+    if (flare) {
+      for (let i=0; i<6; i++) {
+        const a = i*tau/6+id;
+        const dx = strength*.49*spread*sin(a), dz = strength*.49*spread*cos(a);
+        const size = strength*(.22+.36*spread);
+        const h = size*(.87+.27*sin(a+age*9.));
+        if (fade > 0) light(fire,x+dx,y+h*.7,z+dz,size,h,fade,a+age*5,ember);
+        light(smoke,x+dx*.85,y+age*1.44,z+dz*.85,size,size,
+          .62*smoothstep(age,.02,.24)*(1-smoothstep(age,.31,.7)), a+age, 0x4a3543);
+      }
+    }
     for (let i = 0; i < 24; i++) {
       const a = i * 2.39996 + id * 1.1;
       const glass = flare && i % 3 !== 0;
       const r = spread * (.4 + .13 * (i % 5));
       const height = spread * ((flare ? .19 : -.52) + .115 * (i % 13)) - age * age * (glass ? 4.5 : 2.1);
       const size = (glass ? .041 : .021) * (1 - smoothstep(age, .32, .7));
-      const hue = glass ? (i % 2 ? aqua : 0xffefe0) : sparkColors[i % sparkColors.length];
+      const hue = glass ? (i % 2 ? aqua : 0xffefe0) : !flare && i % 3 ? shade : sparkColors[i % sparkColors.length];
       const dx = r * sin(a), dz = r * cos(a), py = Math.max(.028, y + height);
-      if (!flare && i % 2 === 0 && age < .48) {
+      if (!flare && i % 2 === 0 && age < .56) {
         const f = .14 + age;
         trail(x + dx, py, z + dz, x + f * dx, y + f * (py - y), z + f * dz, .055, fade, hue);
       }
       spark(x + dx, py, z + dz, a + age * 6, size, glass ? 1.89 : 1.74, hue, glass);
+    }
+  }
+
+  // The simulation owns the prop transform and expiry. Keep the glow on
+  // the moving silhouette, without spawning another floor circle or light.
+  function attachedField(zone: Zone, t: number, fade: number, calm: boolean) {
+    const vehicle = zone.attached === 'vehicle';
+    const yaw = zone.yaw ?? 0, sx = sin(yaw), cz = cos(yaw);
+    const width = vehicle ? 1.14 : .57;
+    const depth = vehicle ? 2.96 : .41;
+    const top = zone.y + (vehicle ? 2.74 : 1.26);
+    const n = calm ? 6 : vehicle ? 14 : 9;
+    for (let i=0; i<n; i++) {
+      const a = i*tau/n;
+      const u = sin(a), v = cos(a);
+      const k = 1/Math.max(Math.abs(u),Math.abs(v));
+      const side = width*u*k, length = depth*v*k;
+      const x = zone.x + side*cz + length*sx;
+      const z = zone.z - side*sx + length*cz;
+      const h = (vehicle ? .94 : .61) * (.83 + .24*sin(i*3.6+t*6)) * (.61+.39*fade);
+      const w = (vehicle ? .64 : .36) * (calm ? 1.27 : 1);
+      const y = vehicle && i%3 ? zone.y + 1.06 + .24*sin(i) : top;
+      light(fire,x,y+.56*h,z,w,h,.95*fade,t*2.64+i,ember);
+      if (!(i%3)) light(halo,x,y+.21*h,z,w*1.6,h*1.4,.55*fade,t,sun);
+    }
+    if (calm) return;
+    for (let i=0; i<5; i++) {
+      const u = (t*.54+i*.2)%1;
+      const a = i*2.4;
+      const x = zone.x + width*.64*sin(a) + .66*u;
+      const z = zone.z + width*.67*cos(a);
+      const y = top + .41 + u*(vehicle ? 2.65 : 1.78);
+      const w = (vehicle ? .67 : .4) + .68*u;
+      light(smoke,x,y,z,w,w*.93,fade*.83*(1-u),t+a,0x412d38);
+      spark(x,y+.08,z,a+.86*t,.022*fade*(1-u),2.45,sun);
+      spark(x-.37*width,y+.24,z+.31*width,a,.016*fade*(1-u),1.67,ember);
     }
   }
 
@@ -362,6 +432,7 @@ function buildPool(group: T.Group) {
     const y = Math.max(zone.y, .046);
     const t = calm ? 0 : age;
     const fade = smoothstep(life - age, 0, .56);
+    if (zone.attached) return attachedField(zone,t,fade,calm);
     card.makeScale(radius, 1, radius).setPosition(x, y, z);
     emit(ring, card, color.setRGB(t * 2.4, fade, 0));
     if (!calm) {
