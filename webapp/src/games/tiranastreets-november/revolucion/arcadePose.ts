@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { humanoidBones, solveHumanoidLimb } from '../street-career/humanoidRig.mjs';
-import { arcadeGrip, fallPose, inkGesture, novaPulse, posing } from './arcadeGrip.mjs';
+import { arcadeGrip, fallPose, inkGesture, novaFrame, posing } from './arcadeGrip.mjs';
 import { joinWeight, panelFrame, warningWeight, type streetPose } from './ensemblePose.mjs';
 import { respiteTime, resistRepeat, type startContact } from './contact.mjs';
 
@@ -13,7 +13,7 @@ type Action = {
   charge?: number, pulses?:number, variant?: import('./arcade.mjs').Action['variant']
 };
 export type ArcadePose = {
-  panelHit?: number, selected?: string | null, action?: Action | null, guard?: number, panelDown?: boolean, reach?: number,
+  pitch?: number, panelHit?: number, selected?: string | null, action?: Action | null, guard?: number, panelDown?: boolean, reach?: number,
   stun?: number, fall?: number, reaction?: number, dx?: number, dz?: number
 };
 type State = ArcadePose | undefined | null;
@@ -55,7 +55,7 @@ export function createArcadePose(
     const hand = bones.get(side+'hand')!;
     const upper = bones.get(side+'arm')!, lower = bones.get(side+'forearm')!;
     joints.push(upper,lower,hand,foot,bones.get(side+'upleg')!,bones.get(side+'leg')!);
-    const fingers: {bone:THREE.Bone, open:THREE.Quaternion, curl?:THREE.Quaternion}[] = [];
+    const fingers: {bone:THREE.Bone, open:THREE.Quaternion, curl?:THREE.Quaternion, festival?:THREE.Quaternion}[] = [];
     hand.traverse(part => {
       if (part === hand || !(part instanceof THREE.Bone)) return;
       const open = part.quaternion.clone();
@@ -71,7 +71,20 @@ export function createArcadePose(
         const angle = (side === 'left' ? 1 : -1) * (part.name.includes('-1') ? .91 : 1.18);
         curl = open.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),angle));
       }
-      fingers.push({bone:part,open,curl});
+      // Turi's paint pose leaves a tapping finger straight. On the festival
+      // stick both sides close fully. The rig's short digit is named index.
+      let festival: THREE.Quaternion | undefined;
+      if (rig === 'turi') {
+        const segment = [1,2,3].find(i => part === bones.get(side+'handthumb'+i));
+        const short = part === bones.get(side+'handindex1');
+        if (short || segment && side === 'right') {
+          const angle = short ? (side === 'left' ? -1.14 : .92) : [0,.6,.89,.97][segment!];
+          const axis = new THREE.Vector3(0,0,1).applyQuaternion(hand.getWorldQuaternion(new THREE.Quaternion()));
+          axis.applyQuaternion(part.parent!.getWorldQuaternion(new THREE.Quaternion()).invert());
+          festival = new THREE.Quaternion().setFromAxisAngle(axis,angle).multiply(open);
+        }
+      }
+      fingers.push({bone:part,open,curl,festival});
       joints.push(part);
     });
     // Measure each skin's own wrist-to-knuckle direction before animation.
@@ -91,6 +104,7 @@ export function createArcadePose(
   const turn = new THREE.Quaternion(), inverse = new THREE.Quaternion(), goal = new THREE.Quaternion();
   const point = new THREE.Vector3(), axis = new THREE.Vector3(), aim = new THREE.Vector3();
   const angles = new THREE.Euler();
+  const lightFrame = new THREE.Quaternion(), wristFrame = new THREE.Quaternion();
   const panelPose = {x:0,y:0,z:0,roll:0,pitch:0,yaw:0,seat:0};
   let applied = false;
   function restore() {
@@ -137,7 +151,8 @@ export function createArcadePose(
     const pad = kind === 'pad', ink = kind === 'ink';
     const nova = kind === 'nova', flare = kind === 'flare', toss = flare || kind === 'chalk';
     const glyph = ink ? inkGesture(state) : undefined;
-    const light = novaPulse(action);
+    const stick = nova ? novaFrame(state,calm) : undefined;
+    const light = stick?.pulse ?? 0;
     // These envelopes use the simulation's phase and last accepted input.
     // Pausing, dropping frames and reusing a pooled actor cannot add a beat.
     const reach = state.reach ?? 0;
@@ -190,7 +205,7 @@ export function createArcadePose(
     // distinct light pulse. The free shoulder leads before the hand arcs out.
     const swing = variant ? -.32*anticipate+.62*jab+.36*mist-.27*feint :
       glyph ? -.47*glyph.charge+.13*glyph.open :
-      nova ? .17*anticipate-.18*light :
+      nova ? .38*carry+.17*anticipate-.12*light :
       toss ? -.96*anticipate+.87*wind*(1-release) :
       anticipate - .82*Math.sin(Math.PI*(active+release)*.5);
     const recoil = motion * (react*.30 + fall*.38);
@@ -223,7 +238,7 @@ export function createArcadePose(
       }
     }
     const thrust = variant ? .16*press+.11*jab+.042*mist-.093*feint :
-      glyph ? .065*glyph.charge : nova ? .061*wind*(1-release)+.035*light :
+      glyph ? .065*glyph.charge : nova ? .061*carry+.043*wind*(1-release)+.021*light :
       toss ? .147*wind*(1-release)+(flare ? -.07 : .067)*anticipate : .20*active*(1-release);
     const lean = motion*(.13*guard + .11*reach + thrust + fall*(.28+.37*recovering)
       - .12*tug - .165*released*separate + .13*advance + .067*cover - .084*retreat
@@ -240,7 +255,7 @@ export function createArcadePose(
     tilt(head,lean*.4-z*recoil*.35-.067*seat-motion*(.12*held+.095*fatigue),
       (-.11*swing-.081*warning+.14*retreat+.095*paired)*motion, .15*x*recoil-.8*balance);
 
-    const grip = carry && !variant ? glyph?.orb ?? arcadeGrip(state) : undefined;
+    const grip = carry && !variant ? glyph?.orb ?? arcadeGrip(state,calm) : undefined;
     if (shield && panelActive) {
       // Set an absolute centre instead of adding another lift to the base
       // animation. Both wrists solve against this same transformed panel.
@@ -248,10 +263,12 @@ export function createArcadePose(
         panelPose.z+motion*(-.055*press+.044*released*separate));
       shield.rotation.set(panelPose.pitch-.32*fall*motion,panelPose.yaw,panelPose.roll,'YXZ');
     }
+    if (stick) lightFrame.setFromEuler(angles.set(stick.pitch,stick.yaw,0,'YXZ'));
     for (const arm of limbs) {
       const {side,sign,upper,lower,hand,a,b,c} = arm;
       const support = sign < 0;
       const hold = support && !(ink || nova) ? 0 : carry;
+      const lit = rig === 'turi' && stick && hold && !guard && !signal && !fall;
       // A lowered panel stays on the support arm. The other arm rejoins
       // the second handle smoothly as the panel rises.
       const stance = Math.max(.66*advance,.92*cover,.85*retreat);
@@ -274,9 +291,19 @@ export function createArcadePose(
           } else {
             point.set(grip.right+.098,grip.height-.036,-grip.forward+.048+.026*glyph.charge);
           }
-        } else if (hold && grip && nova) {
-          point.set(grip.right+sign*(support ? .094 : .065),grip.height-(support ? .114 : .034),
-            -grip.forward+(support ? .12 : .054));
+        } else if (hold && grip && stick) {
+          // The original festival pose separates the hands along the stick.
+          // Follow the same light band through pitch, lift and each beat.
+          const band = support ? .083 : -.112;
+          if (lit) {
+            // In the Turi rigs local +Y points along the fingers. Keep the
+            // palm wrapped to the enamel even as the walk clip rolls.
+            wristFrame.setFromEuler(angles.set(support ? -.39 : -.17,0,sign*.41)).premultiply(lightFrame);
+            point.set(sign*.055,-.086,-.006).applyQuaternion(wristFrame);
+          } else point.set(sign*.071,-.044,.043);
+          point.x += grip.right + band*stick.right;
+          point.y += grip.height + band*stick.height;
+          point.z -= grip.forward + band*stick.forward;
         } else if (hold && grip) {
           const offset = flare ? .056 : kind === 'chalk' ? .092 : pad ? .024 : .13;
           point.set(grip.right+(flare ? .058 : .021),grip.height-offset,
@@ -309,27 +336,31 @@ export function createArcadePose(
         if (held) point.set(sign*.108,1.03,-.27);
         if (released) point.set(sign*(.24+.18*separate),1.32+.105*separate,-.53+.32*separate);
         if (guard) point.lerp(aim.set(sign*.21,1.46,-.31),guard);
-        if (react) point.lerp(aim.set(sign*.39,1.34,-.23),react);
+        if (react && !lit) point.lerp(aim.set(sign*.39,1.34,-.23),react);
         if (fall) point.lerp(aim.set(sign*.37,calm ? 1.35 : .27,-.25),fall);
         group.localToWorld(point);
       }
       solveHumanoidLimb(model,bones,side,point);
       upper.quaternion.slerp(a,1-weight);
       lower.quaternion.slerp(b,1-weight);
-      hand.getWorldQuaternion(goal);
-      axis.copy(arm.axis).applyQuaternion(goal);
-      aim.set(ink ? -sign*.76 : -.1*sign, panelHand || guard || signal || pad ? .92 : .34, -.67);
-      if (hold && !guard && !signal) {
-        if (glyph) aim.set(support ? .45 : -.73,support ? .79 : .28,-.71);
-        if (nova) aim.set(-sign,.83,-.71);
-        if (flare) aim.set(-.68,.57,-.64);
-        if (kind === 'chalk') aim.set(-.24,.86,-.62);
+      if (lit) {
+        goal.copy(wristFrame).premultiply(orientation);
+      } else {
+        hand.getWorldQuaternion(goal);
+        axis.copy(arm.axis).applyQuaternion(goal);
+        aim.set(ink ? -sign*.76 : -.1*sign, panelHand || guard || signal || pad ? .92 : .34, -.67);
+        if (hold && !guard && !signal) {
+          if (glyph) aim.set(support ? .45 : -.73,support ? .79 : .28,-.71);
+          if (stick) aim.set(-sign*.071,support ? .044 : .031,-.043);
+          if (flare) aim.set(-.68,.57,-.64);
+          if (kind === 'chalk') aim.set(-.24,.86,-.62);
+        }
+        if (warning && !support) aim.set(.09-.19*reach,1,-.09-.58*reach);
+        if (paired || held) aim.set(-sign*(held ? .69 : .19),held ? -.14 : .71,-.57);
+        if (variant === 'jab' && !support) aim.set(-.12,.28,-1);
+        aim.normalize().applyQuaternion(orientation);
+        goal.premultiply(turn.setFromUnitVectors(axis,aim));
       }
-      if (warning && !support) aim.set(.09-.19*reach,1,-.09-.58*reach);
-      if (paired || held) aim.set(-sign*(held ? .69 : .19),held ? -.14 : .71,-.57);
-      if (variant === 'jab' && !support) aim.set(-.12,.28,-1);
-      aim.normalize().applyQuaternion(orientation);
-      goal.premultiply(turn.setFromUnitVectors(axis,aim));
       hand.quaternion.copy(hand.parent!.getWorldQuaternion(inverse).invert().multiply(goal)).slerp(c,1-weight);
       if (panelHand) {
         if (second<1) for (const finger of arm.fingers) finger.bone.quaternion.slerp(finger.open,1-second);
@@ -337,13 +368,13 @@ export function createArcadePose(
       }
       const open = 1-.86*active*(1-release);
       const gripCurl = pad ? .26 : glyph ? support ? .8 : .6-.53*glyph.open :
-        nova ? .31-.19*light : toss ? (flare ? .75 : .54)*open : .54;
+        nova ? (support ? .83 : .88)-.029*light : toss ? (flare ? .75 : .54)*open : .54;
       const curl = variant ? variant === 'jab' ? .89 : support ? .32 : .04 :
         hold && !signal && !guard ? gripCurl : held ? .42 : paired ? .33*effort : reach*.38;
       for (const finger of arm.fingers) {
-        const closing = finger.curl && curl > 0;
+        const closing = lit ? finger.festival ?? finger.curl : finger.curl;
         goal.copy(finger.open);
-        if (closing) goal.slerp(finger.curl!,curl);
+        if (closing && curl > 0) goal.slerp(closing,curl);
         finger.bone.quaternion.slerp(goal,weight);
       }
     }

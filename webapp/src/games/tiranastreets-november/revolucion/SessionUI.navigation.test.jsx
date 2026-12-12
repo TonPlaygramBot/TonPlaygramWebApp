@@ -123,3 +123,21 @@ test('a patrol has no paint action and an arrest warning takes priority over any
   expect(host.querySelector('.rv-traffic').textContent).toContain(patrol.title);
   expect(host.querySelector('.rv-traffic-progress, .rv-stamp, .rv-contact')).toBeNull();
 });
+
+test('one-tap zoom changes the same lens used by pinch and restores framing', () => {
+  const s = begin(0, false, preset('free'));
+  const camera = s.session.camera;
+  const { yaw, pitch } = camera;
+  show(s);
+  const aim = host.querySelector('[aria-label="Aim zoom"]');
+  act(() => aim.click());
+  expect(camera).toMatchObject({ yaw, pitch, zoom:1.6 });
+  show(s);
+  expect(aim.getAttribute('aria-pressed')).toBe('true');
+  camera.zoom = 2;
+  act(() => aim.click());
+  expect(camera).toMatchObject({ yaw, pitch, zoom:1 });
+  walkOut(s);
+  show(s);
+  expect(host.querySelector('.rv-focus')).toBeNull();
+});

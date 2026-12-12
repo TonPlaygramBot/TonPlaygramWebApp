@@ -1,6 +1,7 @@
 import { startStarMist } from './starMist.mjs';
+import { changeRide, drive, updateParking } from './cityRide.mjs';
 import { stepTraffic, endTraffic } from './cityTraffic.mjs';
-import { startTour, tourConfig, tryLeave, stepWalk, scoreTour, joinDistrict } from './cityTour.mjs';
+import { startTour, walkOut, tourConfig, tryLeave, stepWalk, scoreTour, joinDistrict } from './cityTour.mjs';
 import { startArcade, prepareArcade, finishArcade } from './arcade.mjs';
 import { updateObstacles, resolveObstacles } from './streetObstacles.mjs';
 import { moveDrone } from './streetStatus.mjs';
@@ -437,6 +438,14 @@ export function step(s, input, dt) {
   for (const field of ['stagger', 'boost', 'blur', 'noticeTime', 'gearNoticeTime', 'pulse', 'wet']) s[field] = Math.max(0, s[field] - dt);
   if (!s.gearNoticeTime) s.gearNotice = '';
   s.elapsed += dt;
+  if (s.tour?.ride && dt>0) {
+    updateParking(s,dt);
+    if (input.drive && changeRide(s,walkOut,endTraffic)) return;
+    if (s.tour.ride.active >= 0) {
+      drive(s,input,dt);
+      return;
+    }
+  }
   if (s.tour?.walking) {
     stepWalk(s, input, dt, begin);
     if (s.tour.walking) stepTraffic(s, input, dt);

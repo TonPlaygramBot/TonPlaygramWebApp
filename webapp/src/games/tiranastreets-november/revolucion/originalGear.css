@@ -47,10 +47,6 @@
 }
 .rv-live-score .rv-gear .rv-gear-icon { width: clamp(18px,5.5vw,26px); height: clamp(18px,5.5vw,26px); }
 .rv-live-score .rv-gear .rv-armor { font-size: 10px; }
-.rv-arcade[data-story=false] .rv-tag-stats { bottom: auto; top: calc(var(--top) + 160px); }
-.rv[data-kit-active=true] .rv-live-items { right: auto; left: var(--x); bottom: calc(var(--bottom) + 195px); }
-.rv[data-kit-active=true] .rv-live-items button { padding: 0 6px; min-width: 60px; height: 44px; font-size: 11px; }
-.rv[data-kit-active=true] .rv-live-items small { display: none; }
 .rv .rv-hud:has(+ .rv-arcade .rv-kit-sheet) :is(.rv-quick,.rv-neon,.rv-cheer) { visibility:hidden; }
 .rv .rv-kit-sheet:has(.rv-original) { padding: 8px 12px 12px; touch-action: pan-y; overscroll-behavior: contain; }
 .rv .rv-kit-sheet:has(.rv-original) [data-kit] { height: 66px; gap: 2px; }
@@ -94,9 +90,7 @@
 }
 @media (max-width: 480px) {
   .rv-quick { bottom: calc(var(--bottom) + 226px); }
-  .rv[data-kit-active=true] .rv-live-items { bottom: calc(var(--bottom) + 176px); }
   .rv[data-kit-active=true] .rv-live-hint { max-width: calc(100% - 175px); white-space: normal; text-align: center; font-size: 11px; }
-  .rv .rv-arcade[data-story=false] .rv-tag-stats { top: calc(var(--top) + 154px); }
 }
 @media (min-width: 701px) {
   .rv .rv-hud:has(~ .rv-arcade[data-story=true]:not([data-kit=none])) .rv-guidance { bottom: calc(var(--bottom) + 205px); }
@@ -104,7 +98,6 @@
 @media (max-height: 675px) {
   .rv-quick { bottom: calc(var(--bottom) + 225px); }
   .rv .rv-quick button { height: 40px; }
-  .rv .rv-arcade[data-story=false] .rv-tag-stats { top: calc(var(--top) + 150px); }
   .rv-tag-feedback { top: calc(50% - 65px); }
 }
 @media (max-height: 540px) and (orientation: landscape) {
@@ -113,6 +106,3 @@
   .rv .rv-arcade[data-story=false] .rv-tag-stats { display: none; }
 }
 .rv-live-score .rv-star-status { display: flex; gap: 4px; align-items: center; color: var(--gold); margin-top: 3px; }
-.rv:has(.rv-star-status) .rv-arcade[data-story=false] .rv-tag-stats { top: calc(var(--top) + 180px); }
-.rv-live:has(.rv-city) .rv-live-alert { top: calc(var(--top) + 223px); }
-.rv[data-kit-active=true] .rv-live:has(.rv-city) .rv-live-alert { top: calc(var(--top) + 227px); }

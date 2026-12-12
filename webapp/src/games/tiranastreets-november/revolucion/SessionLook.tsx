@@ -5,6 +5,10 @@ import './viewControls.css';
 
 type Point = { x: number; y: number };
 
+// Both touch surfaces use the same camera response, including after a pinch.
+export const dragScale = (zoom: number) =>
+  2.5 / Math.max(320, Math.min(window.innerWidth, window.innerHeight)) / Math.max(1, zoom);
+
 // Only contacts starting on the free surface enter this map. The stick and
 // action buttons can keep ownership of their fingers throughout a pinch.
 export function SessionLook({ camera }: { camera: SessionCamera }) {
@@ -53,7 +57,7 @@ export function SessionLook({ camera }: { camera: SessionCamera }) {
       if (!point) return;
       const x = event.clientX, y = event.clientY;
       if (contacts.size === 1) {
-        const scale = 2.5 / Math.max(320, Math.min(window.innerWidth, window.innerHeight));
+        const scale = dragScale(camera.zoom);
         turnCamera(camera, (x - point.x) * scale, (point.y - y) * scale * .7);
       } else {
         for (const other of contacts.values()) {

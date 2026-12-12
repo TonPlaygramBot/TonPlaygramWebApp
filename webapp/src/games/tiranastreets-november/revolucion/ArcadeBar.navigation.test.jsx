@@ -206,20 +206,20 @@ test('a Nova gesture survives spending the last charge and permits steering afte
   player.action = {...kits.nova, phase: 'active', pulses: 1, age: .24};
   render();
   const snapshot = arcadeHUD(state);
-  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('11/12');
-  expect(host.querySelectorAll('.rv-tag-ring path[stroke=currentColor]')).toHaveLength(11);
+  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('19/20');
+  expect(host.querySelectorAll('.rv-tag-ring path[stroke=currentColor]')).toHaveLength(19);
   pointer(tag, 'pointermove', 3, 320, 450);
   pointer(tag, 'pointerup');
   player.action.pulses = 4;
   render();
   expect(snapshot.action.pulses).toBe(1);
-  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('8/12');
+  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('16/20');
   pointer(tag, 'pointerdown', 4);
   pointer(tag, 'pointermove', 4, 240, 450);
   pointer(tag, 'pointerup', 4);
   player.action.pulses = novaPulses;
   render();
-  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('0/12');
+  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('0/20');
   pointer(tag, 'pointerdown', 5);
   pointer(tag, 'pointermove', 5, 200, 250);
   pointer(tag, 'pointerup', 5);
@@ -245,7 +245,7 @@ test('active chain counts down, the score stays visible and the record survives 
   expect(host.querySelector('.rv-kit-record').textContent).toBe('Rekord ×8');
 });
 
-test('a tap and a later drag steer one Nova through twelve pulses in the campaign', () => {
+test('a tap and a later drag steer one Nova through twenty pulses in the campaign', () => {
   state = begin(0);
   const d = state.duel;
   const start = d.player.ammo.nova;
@@ -263,7 +263,7 @@ test('a tap and a later drag steer one Nova through twelve pulses in the campaig
   pointer(tag, 'pointerdown');
   pointer(tag, 'pointerup');
   advance(18);
-  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('11/12');
+  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('19/20');
   const yaw = d.yaw;
   pointer(tag, 'pointerdown', 6);
   pointer(tag, 'pointermove', 6, 350, 500);
@@ -271,9 +271,52 @@ test('a tap and a later drag steer one Nova through twelve pulses in the campaig
   advance(Math.ceil((kits.nova.wind + kits.nova.active)/tick) - 18);
   expect(d.yaw).toBeGreaterThan(yaw);
   expect(d.player.action.pulses).toBe(novaPulses);
-  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('0/12');
+  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('0/20');
   advance(54);
   expect(d.held).toBe(false);
   expect(d.player.action).toBeNull();
   expect(d.player.ammo.nova).toBe(start - 1);
+});
+
+test('quick swap follows confirmed picks and never offers an empty or busy slot', () => {
+  render(false);
+  click('.rv-swap');
+  expect(send).toHaveBeenLastCalledWith({type:'select',kind:'chalk'});
+  player.selected = 'flare';
+  render(false);
+  player.selected = 'ink';
+  render(false);
+  click('.rv-swap');
+  expect(send).toHaveBeenLastCalledWith({type:'select',kind:'flare'});
+  player.ammo.flare = 0;
+  render(false);
+  click('.rv-swap');
+  expect(send).toHaveBeenLastCalledWith({type:'select',kind:'chalk'});
+  player.stun = .1;
+  render(false);
+  expect(host.querySelector('.rv-swap').disabled).toBe(true);
+  click('.rv-kit-toggle');
+  expect(host.querySelector('.rv-swap')).toBeNull();
+});
+
+test('the kit sheet releases an ongoing gesture and cannot dispatch a late pointerup', () => {
+  player.selected = 'ink';
+  render(false);
+  const tag = capture('.rv-tag');
+  pointer(tag, 'pointerdown');
+  click('.rv-kit-toggle');
+  expect(host.querySelector('.rv-tag')).toBeNull();
+  expect(tag.releasePointerCapture).toHaveBeenCalledWith(3);
+  pointer(tag, 'pointerup');
+  expect(send.mock.calls.map(([e]) => e.type)).toEqual(['down','cancel']);
+});
+
+test('stowing still works with no second kit left to quick swap', () => {
+  player.selected = 'pad';
+  for (const item of Object.keys(player.ammo)) player.ammo[item] = 0;
+  render(false);
+  expect(host.querySelector('.rv-swap')).toBeNull();
+  click('.rv-kit-toggle');
+  click('.rv-kit-sheet header button');
+  expect(send).toHaveBeenLastCalledWith({type:'select',kind:null});
 });

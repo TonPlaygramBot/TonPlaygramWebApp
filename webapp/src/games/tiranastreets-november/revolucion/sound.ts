@@ -9,7 +9,10 @@ const phrases = {
   win: [294, 440, 587, 740, 880, 1175],
   lose: [349, 294, 220, 147]
 };
-const novaScale = [327, 392, 490, 441];
+// Four reusable whistles. Contact voices use different textures, so the
+// exchange stays legible across a busy street or on a small phone speaker.
+const novaVoices = ['novaRush', 'novaLift', 'novaSkip', 'novaRise'];
+const novaPops = ['nova', 'novaDouble', 'novaCascade'];
 
 type Cue = keyof typeof phrases | ArtCue | 'cheer' | 'encore'
   | 'clashBeat' | 'clashCall' | 'clashCounter' | 'clashBreak'
@@ -24,11 +27,13 @@ type ArcadeCue = Position & {
 };
 const voiceLimit = 12;
 const priority = (e: ArcadeCue) => e.author === -1 || e.target === -1 ? 2 : e.group || e.result==='chime' ? 1 : 0;
+type Ride = { active: number; speed: number; chasers: readonly unknown[] };
 type ArcadeFrame = {
   player: Position;
+  tour?: { ride?: Ride | null } | null;
   session?: { camera: Position & { kind: string; yaw: number } } | null;
   duel?: {
-    player: { facing: number }; sounds: ArcadeCue[];
+    player: { facing: number; action?: { kind: string } | null }; sounds: ArcadeCue[];
     light?: { chime: Position & { kind: string } | null };
   } | null;
 };
@@ -84,7 +89,10 @@ function stoneDisplay(ctx: AudioContext, noise: AudioBuffer, surface: Surface) {
 // A second layer distinguishes the paint, foam, crystal and luminous pad.
 function arcadeClip(ctx: AudioContext, noise: AudioBuffer, texture: string) {
   const rate = ctx.sampleRate;
-  const clip = ctx.createBuffer(1, Math.ceil(rate * (texture === 'flare' ? .98 : .56)), rate);
+  const whistle = novaVoices.indexOf(texture);
+  const pop = novaPops.indexOf(texture);
+  const duration = texture === 'flare' ? 1.54 : whistle >= 0 ? .203 : pop >= 0 ? .417 : .56;
+  const clip = ctx.createBuffer(1, Math.ceil(rate * duration), rate);
   const data = clip.getChannelData(0), grain = noise.getChannelData(0);
   const turn = 2*Math.PI/rate, fall = Math.exp(-1/(rate*.035)), attack = 1/(rate*.002);
   function sweep(start: number, frequency: number, bend: number, decay: number, volume: number) {
@@ -102,7 +110,7 @@ function arcadeClip(ctx: AudioContext, noise: AudioBuffer, texture: string) {
   function rustle(amount: number, decay: number, brightness: number) {
     let sample = 0;
     for (let i=0; i < data.length; i++) {
-      sample += (grain[i] - sample)*brightness;
+      sample += (grain[i % grain.length] - sample)*brightness;
       data[i] += amount * sample * Math.min(1,i/(rate*.002))*Math.exp(-i/(rate*decay));
     }
   }
@@ -112,13 +120,44 @@ function arcadeClip(ctx: AudioContext, noise: AudioBuffer, texture: string) {
     let dark = 0, bright = 0;
     const n = Math.round(duration * rate), offset = Math.round(start * rate);
     for (let i=0; i<n && i+offset<data.length; i++) {
-      dark += low * (grain[i+offset] - dark);
-      bright += high * (grain[i+offset] - bright);
+      const grainSample = grain[(i+offset) % grain.length];
+      dark += low * (grainSample - dark);
+      bright += high * (grainSample - bright);
       const envelope = Math.sin(Math.PI*i/n);
       data[i+offset] += volume * (bright-dark) * envelope * envelope;
     }
   }
-  switch (texture) {
+  // Full-band transients are baked into the same clip as the event. No
+  // extra nodes or pending timers to clean up when the player pauses.
+  function crackle(start: number, span: number, count: number, gain: number, variant = 0) {
+    for (let j=0;j<count;j++) {
+      const v = (j + .13 + ((j*67 + 31*variant) % 17)/23)/count;
+      const at = start + span * v * v;
+      const length = .004 + ((j*13 + 2*variant) % 7) * .002;
+      const level = gain*(1-.74*v);
+      brush(at,length,level,.19,.97);
+      sweep(at,817 + (j*523 + 285*variant)%948,205,.006,level*.23);
+    }
+  }
+  if (whistle >= 0) {
+    const hz = 632 + 167*whistle;
+    sweep(0,147,223,.024,.51);
+    brush(0,.055,.74,.08,.91);
+    brush(.024,.16,.36,.07,.38);
+    sweep(.015,hz*1.54,-.92*hz,.045,.25);
+    sweep(.022,hz*1.61,-.82*hz,.053,.076);
+    crackle(.014,.114,4,.27,whistle);
+  } else if (pop >= 0) {
+    rustle(.79,.034,.91);
+    sweep(0,103,281,.058,.49);
+    sweep(.005,218,197,.049,.23);
+    brush(.015,.23,.48,.014,.23);
+    if (pop === 1) {
+      sweep(.092,163,211,.045,.35);
+      brush(.086,.035,.8,.05,.97);
+    }
+    crackle(.025,.309,8+3*pop,.61,pop);
+  } else switch (texture) {
     case 'shield':
       // A flexible, hollow panel and the lighter rattle of its handle.
       rustle(.56,.014,.78);
@@ -172,22 +211,22 @@ function arcadeClip(ctx: AudioContext, noise: AudioBuffer, texture: string) {
       }
       brush(.01,.28,.31,.046,.4);
       break;
-    case 'nova':
-      sweep(0,172,187,.055,.29);
-      rustle(.37,.08,.71);
-      for (let i=0;i<5;i++) sweep(.031+i*.025,890+307*i,-110,.016,.09);
-      break;
     case 'flare': {
-      // One cached burst. The opening glass crack and scattered bright
-      // chimes sit above a falling bass note and a phone-speaker harmonic.
-      // Give the tail the same position and cancellation as its onset.
-      rustle(.72,.029,.94);
-      rustle(.81,.203,.22);
+      // Glass transient, deep bloom and a lower-mid octave for phones.
+      // A second diffuse reflection gives the street a sense of space.
+      rustle(.86,.029,.94);
+      rustle(.98,.289,.19);
       sweep(.001,2518,470,.035,.21);
       sweep(.003,3193,-65,.041,.12);
-      sweep(.01,51,162,.163,.66);
-      sweep(.01,102,324,.105,.26);
-      sweep(.055,68,41,.122,.16);
+      sweep(.007,54,187,.209,.74);
+      sweep(.009,108,374,.163,.35);
+      sweep(.012,216,201,.121,.24);
+      brush(.014,.312,1.31,.009,.17);
+      sweep(.09,69,37,.17,.17);
+      sweep(.167,134,14,.126,.11);
+      brush(.152,.719,.46,.012,.11);
+      brush(.37,1.13,.27,.007,.054);
+      crackle(.061,1.32,27,.39);
       for (let i=0; i<9; i++) {
         const at = .026 + .006*i*i;
         const hz = 1257 + (i*983 % 1971);
@@ -228,6 +267,9 @@ function arcadeClip(ctx: AudioContext, noise: AudioBuffer, texture: string) {
     case 'chalk':
       rustle(.49,.047,.33);
       sweep(.008,409,98,.021,.13);
+      sweep(.001,174,149,.049,.37);
+      sweep(.023,325,113,.024,.19);
+      crackle(.014,.19,7,.53);
       break;
     default:
       // Soft fabric.
@@ -238,6 +280,48 @@ function arcadeClip(ctx: AudioContext, noise: AudioBuffer, texture: string) {
     data[i]=Math.max(-1,Math.min(1,data[i]))*Math.min(1,(data.length-1-i)/(rate*.021));
   }
   return clip;
+}
+
+// Both loops are mono and occupy 3 seconds of sample memory in total.
+// Integer cycle counts keep the seam continuous as the motor changes pitch.
+function kartLoop(ctx: AudioContext, chase: boolean) {
+  const rate = 24000;
+  const clip = ctx.createBuffer(1,rate*(chase ? 2 : 1),rate);
+  const data = clip.getChannelData(0);
+  const turn = 2*Math.PI;
+  for (let i=0;i<data.length;i++) {
+    const t = turn*i/rate;
+    if (chase) {
+      // A pair of soft sweeps with space between calls for crowd feedback.
+      const phase = 613*t - 73*Math.cos(t);
+      const swell = Math.sin(.5*t);
+      data[i] = swell*swell*(.71*Math.sin(phase)+.18*Math.sin(phase*2));
+    } else {
+      const flutter = Math.sin(3*t) + .56*Math.sin(7*t);
+      const phase = 68*t + .19*flutter + .11*Math.sin(17*t);
+      const hum = .56*Math.sin(phase)+.28*Math.sin(2*phase+.13)+.19*Math.sin(3*phase-.33);
+      data[i] = (.69+.11*flutter)*hum + .066*Math.sin(5*phase+flutter) + .037*Math.sin(9*phase);
+    }
+  }
+  return clip;
+}
+
+function startLoop(ctx: AudioContext, master: GainNode, clip: AudioBuffer) {
+  const source = ctx.createBufferSource();
+  const level = ctx.createGain();
+  level.gain.value=0;
+  source.buffer=clip;
+  source.loop=true;
+  source.connect(level).connect(master);
+  source.start(ctx.currentTime);
+  return {
+    pitch:source.playbackRate, gain:level.gain,
+    stop() {
+      source.stop();
+      source.disconnect();
+      level.disconnect();
+    }
+  };
 }
 
 export class MarchAudio {
@@ -258,6 +342,40 @@ export class MarchAudio {
   private enabled = false;
   private nextBeat = 0;
   private beat = 0;
+
+  private motor?: ReturnType<typeof startLoop>;
+  private pursuit?: ReturnType<typeof startLoop>;
+  private motorClip?: AudioBuffer;
+  private pursuitClip?: AudioBuffer;
+  private rev = -1;
+  private chasing = false;
+
+  private updateRide(ride?: Ride | null) {
+    const ctx = this.ctx;
+    if (!ride || ride.active<0 || !this.enabled || !this.master || ctx?.state!=='running') {
+      if (this.motor) {
+        this.motor.stop();
+        this.pursuit?.stop();
+        this.motor=this.pursuit=undefined;
+        this.chasing=false;
+        this.rev=-1;
+      }
+      return;
+    }
+    const motor = this.motor ??= startLoop(ctx,this.master,this.motorClip ??= kartLoop(ctx,false));
+    const rev = Math.min(1,Math.abs(ride.speed)/20);
+    // Smooth the simulation steps in audio time and skip redundant automation.
+    if (Math.abs(this.rev-rev)>.004) {
+      motor.pitch.setTargetAtTime(.86+1.83*rev,ctx.currentTime,.075);
+      motor.gain.setTargetAtTime(.12+.17*rev,ctx.currentTime,.054);
+      this.rev=rev;
+    }
+    const chase=ride.chasers.length>0;
+    if (this.chasing===chase) return;
+    this.chasing=chase;
+    const pursuit = this.pursuit ??= startLoop(ctx,this.master,this.pursuitClip ??= kartLoop(ctx,true));
+    pursuit.gain.setTargetAtTime(chase ? .113 : 0,ctx.currentTime,.12);
+  }
 
   // Called from a user gesture. Audio can be unavailable in embedded browsers.
   enable(on: boolean) {
@@ -300,8 +418,9 @@ export class MarchAudio {
 
   // Drain even while muted, so unmuting never replays a previous encounter.
   arcade(frame?: ArcadeFrame) {
+    this.updateRide(frame?.tour?.ride);
     const duel = frame?.duel;
-    if (duel !== this.currentDuel) {
+    if (duel !== this.currentDuel || !duel && this.arcadeVoices.size) {
       for (const [source,release] of this.arcadeVoices) {
         source.stop();
         release();
@@ -341,56 +460,68 @@ export class MarchAudio {
         if (volume<.035) continue;
         const air = !event.material && event.result!=='chime';
         const response = !air && event.group && now>=this.nextResponse;
-        const layer = air ? 'miss' : event.variant==='mist' ? 'mist' : event.kind;
-        // Reserve four voices for direct feedback, also across frames.
-        // Background contacts keep the spatial surface even under load.
-        const slots = (rank===2 ? voiceLimit : voiceLimit-4)-this.arcadeVoices.size;
+        const layer = air ? 'miss' : event.variant==='mist' ? 'mist' :
+          event.kind==='nova' ? novaPops[(event.id ?? 0)%novaPops.length] : event.kind;
+        // Keep the short pulse cue audible even during a full crowd response.
+        const reserve = duel.player.action?.kind==='nova' ? 1 : 0;
+        const slots = voiceLimit - (rank===2 ? reserve : 4) - this.arcadeVoices.size;
         if (slots<=0) continue;
-        const textures = !event.material ? [layer] : [event.material,layer];
+        const direct = event.author === -1 && !air &&
+          (event.kind==='flare' || event.kind==='nova' || event.kind==='chalk');
+        const textures = !event.material || direct && slots===1 ? [layer] : [event.material,layer];
         if (response && slots>2) {
           textures.push('response');
           this.nextResponse=now+.95;
         }
-        const bus = ctx.createGain();
-        bus.gain.value = volume * (air ? .35 : event.group ? .36 : event.result==='miss' ? .48 : .65);
-        const stereo = ctx.createStereoPanner?.();
-        if (stereo) {
-          stereo.pan.value = pan;
-          bus.connect(stereo).connect(this.master);
-        } else bus.connect(this.master);
+        // Retain perspective while bringing the player's distant pop above
+        // the drum and crowd bed. Keep nearby peaks at the normal level.
+        const gain = direct ? Math.sqrt(volume)*.65 :
+          volume*(air ? .35 : event.group ? .36 : event.result==='miss' ? .48 : .65);
         // Modest fixed detune avoids identical, phase-aligned repetitions
         // when several simulated contacts arrive in a single draw.
         const pitch = 1 + (((event.id ?? 2)*17 % 9)-4)*.012;
-        let playing = 0;
-        for (let i=0;i<textures.length && i<slots;i++) {
-          const texture = textures[i];
-          let clip = this.clips.get(texture);
-          if (!clip) {
-            clip = texture==='metal' ? this.bases.metal ??= stoneDisplay(ctx,this.noise,'metal')
-              : arcadeClip(ctx,this.noise,texture);
-            this.clips.set(texture,clip);
-          }
-          const source = ctx.createBufferSource();
-          source.buffer = clip;
-          if (source.playbackRate) source.playbackRate.value=pitch;
-          source.connect(bus);
-          playing++;
-          const release = () => {
-            if (!this.arcadeVoices.delete(source)) return;
-            source.onended=null;
-            source.disconnect();
-            if (--playing===0) {
-              bus.disconnect();
-              stereo?.disconnect();
-            }
-          };
-          this.arcadeVoices.set(source,release);
-          source.onended = release;
-          source.start(now);
-        }
+        this.playArcade(ctx, this.master, this.noise, textures, slots, gain, pitch, pan);
       }
     }
     duel.sounds.length = 0;
+  }
+
+  private playArcade(ctx: AudioContext, master: GainNode, noise: AudioBuffer, textures: string[],
+    slots: number, gain: number, pitch: number, pan?: number) {
+    const bus = ctx.createGain();
+    bus.gain.value = gain;
+    const stereo = pan == null ? null : ctx.createStereoPanner?.();
+    if (stereo) {
+      stereo.pan.value = pan ?? 0;
+      bus.connect(stereo).connect(master);
+    } else bus.connect(master);
+    let playing = 0;
+    for (let i=0;i<textures.length && i<slots;i++) {
+      const texture = textures[i];
+      let clip = this.clips.get(texture);
+      if (!clip) {
+        clip = texture==='metal' ? this.bases.metal ??= stoneDisplay(ctx,noise,'metal')
+          : arcadeClip(ctx,noise,texture);
+        this.clips.set(texture,clip);
+      }
+      const source = ctx.createBufferSource();
+      source.buffer = clip;
+      if (source.playbackRate) source.playbackRate.value=pitch;
+      source.connect(bus);
+      playing++;
+      const release = () => {
+        if (!this.arcadeVoices.delete(source)) return;
+        source.onended=null;
+        source.disconnect();
+        if (--playing===0) {
+          bus.disconnect();
+          stereo?.disconnect();
+        }
+      };
+      this.arcadeVoices.set(source,release);
+      source.onended = release;
+      source.start(ctx.currentTime);
+    }
   }
 
   private async loadArt(ctx: AudioContext) {
@@ -481,9 +612,11 @@ export class MarchAudio {
     }
     switch (name) {
       case 'novaPulse': {
-        const pitch = novaScale[this.pulse++ % novaScale.length];
-        this.note(now,pitch,.128,.055,pitch*3.3,'triangle');
-        this.note(now,0,.058,.04);
+        if (this.ctx.state!=='running' || !this.master || !this.noise || this.arcadeVoices.size>=voiceLimit) return;
+        const index = this.pulse++;
+        const whistle = novaVoices[index % novaVoices.length];
+        const pitch = .957 + (index*7 % 11)*.009;
+        this.playArcade(this.ctx, this.master, this.noise, [whistle], 1, .32, pitch);
         return;
       }
       case 'passBy':
@@ -668,6 +801,7 @@ export class MarchAudio {
   dispose() {
     this.arcade();
     this.clips.clear();
+    this.motorClip=this.pursuitClip=undefined;
     this.enabled = false;
     this.artRequest?.abort();
     this.artRequest = this.art = undefined;

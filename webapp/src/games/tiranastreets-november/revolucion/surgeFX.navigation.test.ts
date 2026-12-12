@@ -6,6 +6,9 @@ import { begin, step } from './campaign.mjs';
 import { tick } from './fixedClock.mjs';
 import { preset } from './session.mjs';
 import { createSurgeFX } from './surgeFX';
+import { novaFrame } from './arcadeGrip.mjs';
+import { starStart, starSpacing, starCount } from './festivalStick';
+import { pulseInterval } from './streetStatus.mjs';
 
 const start = () => ({
   elapsed: 1.4,
@@ -205,6 +208,10 @@ it('caps all batches under load, reuses the meshes and frees every resource once
   const meshes = [...fx.group.children] as T.InstancedMesh<T.BufferGeometry, T.Material>[];
   expect(meshes.length).toBeLessThanOrEqual(6);
   const release = meshes.flatMap(m => [vi.spyOn(m,'dispose'), vi.spyOn(m.geometry,'dispose'), vi.spyOn(m.material,'dispose')]);
+  const firelight = pool('Firelight').material as T.ShaderMaterial;
+  const grain: T.DataTexture = firelight.uniforms.grain.value;
+  expect(grain.image.data).toHaveLength(128*128);
+  release.push(vi.spyOn(grain,'dispose'));
   fx.update(s, false);
   for (const m of meshes) {
     expect(fx.group.children).toContain(m);
@@ -258,4 +265,31 @@ it('keeps the group shield burst in front of the blocked contact with fewer spar
   fx.update(s,true);
   expect(chips.count).toBe(0);
   expect(pool('Firelight').count).toBeGreaterThan(0);
+});
+
+it('binds each Nova glow to the same star face through pitch, turns and reduced motion', () => {
+  const p = s.duel.player;
+  p.selected = 'nova';
+  p.action = action('nova');
+  const axis = new T.Vector3(), matrix = new T.Matrix4();
+  for (const calm of [false,true]) for (const pitch of [-.94,-.045,.72]) {
+    p.pitch = pitch;
+    p.facing = pitch*2.4;
+    for (let beat=0;beat<novaPulses;beat++) {
+      p.action.pulses = beat+1;
+      p.action.age = p.action.wind + (beat+.28)*pulseInterval;
+      fx.update(s,calm);
+      const stick = pool('Nova');
+      expect(stick.count).toBe(1);
+      stick.getMatrixAt(0,matrix);
+      const frame = novaFrame(p,calm);
+      const expected = new T.Vector3(frame.right,frame.height,-frame.forward)
+        .applyAxisAngle(new T.Vector3(0,1,0),-p.facing);
+      axis.set(0,0,-1).transformDirection(matrix);
+      expect(axis.distanceTo(expected)).toBeLessThan(1e-6);
+      const led = origin(pool('Firelight')).applyMatrix4(matrix.invert());
+      expect(Math.hypot(led.x,led.y)).toBeLessThan(1e-5);
+      expect(-led.z).toBeCloseTo(starStart+(calm ? 0 : beat%starCount)*starSpacing,5);
+    }
+  }
 });

@@ -1,6 +1,6 @@
 // Free Protest uses the crowd's 0..100 resolve. The legacy chapter actors have
 // a different range and never enter this path. No second health meter.
-const fatigue = { pad:14, chalk:26, ink:22, bloom:16, flare:31, nova:24 };
+const fatigue = { pad:14, chalk:36, ink:22, bloom:16, flare:44, nova:24 };
 const floor = 29;
 
 export function pressureOfficer(s, actor, action, blocked) {

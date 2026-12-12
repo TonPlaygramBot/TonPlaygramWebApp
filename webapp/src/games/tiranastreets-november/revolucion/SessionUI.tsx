@@ -6,18 +6,19 @@ import { starStatus } from './starMist.mjs';
 import { neonActive } from './neon.mjs';
 import { GearBar } from './GearBar';
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowRight, ArrowUp, Camera, Check, Hand, Sparkles, Stamp, Users, X } from 'lucide-react';
+import { ArrowRight, ArrowUp, Camera, Check, ChevronsRight, Crosshair, Hand, Sparkles, Stamp, Users, X } from 'lucide-react';
 import { eventNames } from './director.mjs';
 import { crowdSizes, modes, preset, type SessionConfig } from './session.mjs';
 import { officerCount } from './crowdSim.mjs';
 import { SessionLook } from './SessionLook';
-import type { SessionCamera } from './sessionCamera.mjs';
+import { zoomCamera, type SessionCamera } from './sessionCamera.mjs';
 import type { begin } from './campaign.mjs';
 import './session.css';
+import './touchDeck.css';
 
 type March = ReturnType<typeof begin>;
 export type EventKey = keyof typeof eventNames;
-const walkTip = 'Ec lirshëm mes tubimeve. Kur mbërrin te një tubim i ri, bashkohesh automatikisht. Menuja e lagjeve të tregon rrugën.';
+const walkTip = 'Përdor levën majtas për të ecur nëpër Tiranë. Shtyje deri në fund për të vrapuar. Hyr në zonën e një tubimi për t’u bashkuar automatikisht.';
 const cameras = { follow: 'Follow', first: '1P', orbit: 'Orbit', overview: 'Map', spectator: 'Spectate' };
 const list = <T extends object>(o: T) => Object.keys(o) as (keyof T)[];
 
@@ -68,7 +69,7 @@ export function sessionHUD(s: March) {
     chorus, contact: s.contact.risk > 0 || (!!s.tour?.walking && (s.contact.distress > 0 || s.contact.marcherRisk > 0)),
     city: cityReadings(s), traffic: s.tour?.walking ? trafficReadings(s) : null, stars: starStatus(s),
     equipped: { ...s.equipped }, armor: s.armor, boost: Math.ceil(s.boost),
-    kit: s.duel.player.selected, tags: s.duel.score,
+    zoom: u.camera.zoom, sprinting: !!s.sprinting, kit: s.duel.player.selected, tags: s.duel.score,
     mode: u.mode, event: eventNames[u.director.event as EventKey], tension: Math.round(u.tension),
     retreat: agents.reduce((n,a) => n + (a.duel?.withdraw ? 1 : 0),0),
     marchers, officers: agents.length - marchers, contacts: metrics.contacts,
@@ -126,7 +127,7 @@ export function LiveHUD({view:v, camera, changeCamera, queue, use, dodge, tools,
   // A player can now walk out of a Sandbox gathering with Events still open.
   useEffect(() => { if (walking) show(false); }, [walking]);
   const alert = v.warning ? 'Water wave' : v.message || (v.wet ? 'Wet' : '');
-  return <section className="rv-hud rv-live" data-walking={walking}>
+  return <section className="rv-hud rv-live" data-walking={!!walking} data-sprint={v.sprinting}>
     <SessionLook camera={camera} />
     <div className="rv-vignette" data-hit={v.hit} />
     <div className="rv-live-top">
@@ -186,7 +187,15 @@ export function LiveHUD({view:v, camera, changeCamera, queue, use, dodge, tools,
         {v.prompt && <button disabled={!v.ballReady} onClick={use} aria-keyshortcuts="F"><Hand size={17} />{v.prompt}</button>}
         <small>{v.hint}</small>
       </div>
-      <button className="rv-dodge" onClick={dodge} disabled={!v.dodge} aria-keyshortcuts="Q">Dodge</button>
+      {v.camera !== 'overview' && <button className="rv-focus" type="button"
+        aria-label="Aim zoom" aria-pressed={v.zoom > 1.05}
+        onClick={() => zoomCamera(camera, (camera.zoom > 1.05 ? 1 : 1.6) / camera.zoom)}>
+        <Crosshair size={21} aria-hidden="true" />
+        {v.zoom > 1.05 ? v.zoom.toFixed(1) + '×' : 'Aim'}
+      </button>}
+      <button type="button" className="rv-dodge" onClick={dodge} disabled={!v.dodge} aria-keyshortcuts="Q">
+        <ChevronsRight size={20} aria-hidden="true" />Dodge
+      </button>
     </>}
     {children}
   </section>;

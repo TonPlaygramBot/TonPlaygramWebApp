@@ -1,6 +1,18 @@
 import * as THREE from 'three';
 import { artDuration, burstTimes, festivalColors, festivalFrame } from './artActions.mjs';
 
+// Each effect owns a small tile and can be disposed independently.
+export function festivalGrain(random: () => number) {
+  const grain = new THREE.DataTexture(
+    Uint8Array.from({length: 128 * 128}, () => random() * 256), 128, 128, THREE.RedFormat
+  );
+  grain.wrapS = grain.wrapT = THREE.RepeatWrapping;
+  grain.minFilter = THREE.LinearMipmapLinearFilter;
+  grain.magFilter = THREE.LinearFilter;
+  grain.generateMipmaps = grain.needsUpdate = true;
+  return grain;
+}
+
 // Reflected colour in drifting haze, set to the same beats as the skyline.
 // One instanced draw, with soft opacity for smoke and additive light for glints.
 export function createFestivalGlow() {
@@ -9,13 +21,7 @@ export function createFestivalGlow() {
   group.visible = false;
   let seed = 2701;
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const grain = new THREE.DataTexture(
-    Uint8Array.from({length: 128 * 128}, () => random() * 256), 128, 128, THREE.RedFormat
-  );
-  grain.wrapS = grain.wrapT = THREE.RepeatWrapping;
-  grain.minFilter = THREE.LinearMipmapLinearFilter;
-  grain.magFilter = THREE.LinearFilter;
-  grain.generateMipmaps = grain.needsUpdate = true;
+  const grain = festivalGrain(random);
 
   const geometry = new THREE.InstancedBufferGeometry();
   geometry.setIndex([0, 1, 2, 0, 2, 3]);

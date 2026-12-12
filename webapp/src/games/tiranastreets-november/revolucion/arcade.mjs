@@ -43,7 +43,7 @@ export function pose(facing) {
     withdraw:0, rejoin:0, groupLoad:0, volleyLoad:0,
     panelHit:0, lastRound:0, yieldTime:0, yieldX:0, yieldZ:0,
     painted: false, turn: 0, panelTags: 0, panelRest: 0, guard: 0, panelDown: false, reach: 0, reaction: 0, dx: 0, dz: 0, stun: 0, fall: 0, immunity: 0,
-    dash: 0, cooldown: 0, slow: 0, rest: 0, facing, health: 100, armor: 0, stamina: 100, balance: 100, morale: 80,
+    dash: 0, cooldown: 0, slow: 0, rest: 0, facing, pitch: 0, health: 100, armor: 0, stamina: 100, balance: 100, morale: 80,
     prevX: /** @type {number|undefined} */ (undefined), prevZ: /** @type {number|undefined} */ (undefined),
     ammo: { chalk: 12, ink: 16, bloom: 5, flare: 6, nova: novaStock }
   };
@@ -87,8 +87,8 @@ function note(d, message) {
   d.messageTime = 1.15;
 }
 
-export function gripPoint(actor, pose) {
-  const g = arcadeGrip(pose);
+export function gripPoint(actor, pose, calm = false) {
+  const g = arcadeGrip(pose, calm);
   const sn = Math.sin(pose.facing), cs = Math.cos(pose.facing);
   return { x: actor.x + sn*g.forward + cs*g.right, y:g.height, z:actor.z - cs*g.forward + sn*g.right };
 }
@@ -377,7 +377,7 @@ function impact(s, action, c) {
     // A playable ring only exists on the ground. Attached bursts are scenery.
     if (action.kind === 'flare' && c.material === 'asphalt') {
       if (d.zones.length >= (s.session?.mode==='free'?6:3)) d.zones.shift();
-      d.zones.push({id:action.id,author:action.author,kind:'flare',x:c.x,y:.015,z:c.z,age:0,life:3.2,radius:1.8});
+      d.zones.push({id:action.id,author:action.author,kind:'flare',x:c.x,y:.015,z:c.z,age:0,life:s.session?.mode === 'free' ? 5.5 : 3.2,radius:1.8});
     }
     consequence();
     report(s,action,blocked ? 'blocked' : (target || marked) ? 'hit' : 'miss',c);
@@ -645,6 +645,7 @@ export function finishArcade(s,dt) {
   const observer = u && (u.camera.kind === 'spectator' || u.camera.kind === 'overview');
   recover(p,dt);
   p.facing = u?.camera.yaw ?? d.yaw;
+  p.pitch = u?.camera.pitch ?? d.pitch;
   p.armor = s.armor;
   p.stamina = s.stamina;
   p.morale = s.resolve;

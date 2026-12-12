@@ -117,7 +117,8 @@ test('a live gathering replays shield contacts, withdrawal, mist and an autonomo
     let i=0;
     const phases=new Set(), withdrawals=[],blocks=[];
     for(let frame=0;frame<40*hz;frame++)simulate(1/hz,dt=>{
-      if(i%210===0 && i<1111){
+      // Six full displays spaced past the longer Nova recovery.
+      if(i%300===0 && i<1800){
         if(!i)commandArcade(s,{type:'select',kind:'nova'});
         commandArcade(s,{type:'down'});commandArcade(s,{type:'up'});
       }

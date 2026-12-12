@@ -89,7 +89,13 @@ function puffMaterial() {
         float edge = 1.-smoothstep(.57,.89,r);
         float sheen = 1.-smoothstep(.02,.2,length(p-vec2(-.26,.36)));
         vec3 color = mix(tint,vec3(1.),.22+.15*p.y+.55*sheen);
-        gl_FragColor = vec4(color,edge*opacity);
+        // Negative opacity encodes dry mineral dust in the same batch.
+        if (opacity < 0.) {
+          float grain = sin(17.*p.x+phase)*sin(16.*p.y+5.*p.x);
+          edge = 1.-smoothstep(.04,.97,r+.062*grain);
+          color = tint*(1.+.22*p.y+.085*grain);
+        }
+        gl_FragColor = vec4(color,edge*abs(opacity));
         #include <colorspace_fragment>
       }`
   });
@@ -467,6 +473,29 @@ export function createArcadeEffects() {
     put(ripple,color.setHex(0x83deff));
   }
 
+  // Roll along the surface tangent. Widen against the pavement and
+  // bias dust away from a vertical panel, following the original contact.
+  function chalkDust(hit: Effect & { nx?: number; nz?: number }, floor: boolean, fade: number) {
+    const { x,y,z,age,id,material } = hit;
+    const nx = hit.nx ?? hit.dx, nz = hit.nz ?? hit.dz;
+    const spread = 1-Math.exp(-age*8.7);
+    const size = material==='shield' ? .69 : floor ? 1.12 : .91;
+    const radius = size*(.09+.21*spread);
+    const count = hit.group ? 2 : floor ? 5 : 4;
+    pose.rotation.set(0,0,0);
+    for (let i=0; i<count; i++) {
+      const a = id*1.7 + i*2.4;
+      const side = radius*sin(a);
+      const r = (.23+.12*cos(a))*spread;
+      const dx = floor ? side : side*nz-r*nx;
+      const dz = floor ? radius*cos(a) : -side*nx-r*nz;
+      const dy = floor ? (.06+.04*i)*spread : radius*.87*cos(a)+.37*age;
+      pose.position.set(x+dx,Math.max(.04,y+dy),z+dz);
+      pose.scale.set(1.15*radius,radius*(floor ? .63 : .96),-.54*fade);
+      put(puffs,color.setHex(i%2 ? 0xf5eee5 : 0xb7aa98));
+    }
+  }
+
   function burst(hit: Effect & {variant?:string;nx?:number;nz?:number}, calm: boolean, duel: ReturnType<typeof startArcade>) {
     const { x, y, z, age, kind, material, result, id } = hit;
     if (result === 'interrupted' || !material) return;
@@ -503,12 +532,9 @@ export function createArcadeEffects() {
     color.setHex(tint);
     if ((material!=='shield' || mark) && (mark || fade)) put(ripple,color);
     if (calm || !fade) return;
-    if (kind==='chalk' && (material==='asphalt' || material==='wall')) {
-      pose.rotation.set(0,0,0);
-      pose.position.set(x,y+.15*age,z);
-      const size = .077+.19*(1-Math.exp(-age*6));
-      pose.scale.set(size*1.14,size*(floor ? .55 : .91),.43*fade);
-      put(puffs,color);
+    if (kind==='chalk' && !soft) {
+      chalkDust(hit,floor,fade);
+      color.setHex(tint);
     }
     const count = soft ? 4 : hit.group ? 6 : 12;
     for (let i = 0; i < count; i++) {

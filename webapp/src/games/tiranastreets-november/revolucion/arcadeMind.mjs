@@ -133,7 +133,8 @@ function notice(s, a, b, playerOpen) {
   const sin = Math.sin(heading), cos = Math.cos(heading);
   const officer = s.session?.mode === 'free' && a.faction === 'police';
   const urgent = officer && (b.challenge || b.pressure);
-  const approachRange = urgent ? sight : 3;
+  const alert = officer && a.tension >= 60;
+  const approachRange = urgent ? sight : alert ? 3.8 : 3;
   let closest = sight * sight, person, id = null, waiting = false;
   let friend, aidDistance = 3.6 ** 2;
   function inspect(other) {
@@ -141,7 +142,7 @@ function notice(s, a, b, playerOpen) {
     if (!player && (a === other || !available(s, other))) return;
     const ally = (player ? 'marcher' : other.faction) === a.faction;
     const dx = other.x - a.x, dz = other.z - a.z, d2 = dx * dx + dz * dz;
-    if (d2 > (ally ? aidDistance : closest) || player && d2 > (b.challenge ? approachRange : 3) ** 2 ||
+    if (d2 > (ally ? aidDistance : closest) || player && d2 > (b.challenge || alert ? approachRange : 3) ** 2 ||
         Math.abs((a.level ?? 0) - (other.level ?? 0)) > .38) return;
     const stats = player ? s.duel.player : other.duel;
     const down = stats.fall || stats.stun || other.state === 'stumble' || other.state === 'recover' ||
@@ -445,7 +446,11 @@ export function thinkArcade(s, dt, start) {
           b.answered = id === playerId && b.challenge > 0 ? d.action?.id ?? -1 : -1;
           active++;
           b.mode = 'tag';
-          b.rest = 2 + random(b) * 1.3;
+          // Keep the recovery and single-responder window. Tired
+          // characters never receive the faster high-tension turn.
+          const quick = s.session?.mode === 'free' && a.faction === 'police' &&
+            a.tension >= 60 && d.stamina > 40;
+          b.rest = (quick ? 1.65 : 2) + random(b) * (quick ? .85 : 1.3);
           if (id === playerId) b.playerRest = b.rest;
           b.defending = false;
         }

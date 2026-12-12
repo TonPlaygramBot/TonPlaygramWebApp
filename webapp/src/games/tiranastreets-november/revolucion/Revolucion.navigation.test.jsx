@@ -133,6 +133,29 @@ test('Free Protest uses the same street, pauses the whole clock and resets witho
   expect(localStorage.getItem(saveKey)).toBe(save);
 });
 
+test('changing resolution redraws the same paused street without advancing or restarting it', async () => {
+  const state = await launchFree();
+  expect(street.draw.mock.calls.at(-1)[5]).toBe('auto');
+  click('[aria-label="Pause"]');
+  await frame();
+  const time = state.elapsed;
+  click('input[name="sharp"]');
+  await frame();
+  expect(last()).toBe(state);
+  expect(street.draw.mock.calls.at(-1)[5]).toBe('sharp');
+  expect(state.elapsed).toBe(time);
+  expect(frames.size).toBe(0);
+  expect(street.dispose).not.toHaveBeenCalled();
+  act(() => window.dispatchEvent(new Event('resize')));
+  expect(street.draw.mock.calls.at(-1)[5]).toBe('sharp');
+  click('.rv-live-pause .rv-primary');
+  await frame();
+  expect(last()).toBe(state);
+  expect(street.draw.mock.calls.at(-1)[5]).toBe('sharp');
+  expect(state.elapsed).toBeGreaterThan(time);
+  expect(localStorage.getItem(saveKey)).toBe(save);
+});
+
 test('only Turi is playable and an arrest can be resisted without writing campaign progress', async () => {
   const write = vi.spyOn(Storage.prototype, 'setItem');
   expect(host.querySelector('.rv-brief h2').textContent).toBe('Free Protest');

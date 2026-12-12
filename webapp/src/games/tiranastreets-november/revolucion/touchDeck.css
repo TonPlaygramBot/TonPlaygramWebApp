@@ -1,0 +1,329 @@
+/* Align the two sibling HUD surfaces to one thumb layout. Keep the centre
+   available for SessionLook. The street walk and kart each own their controls. */
+.rv:has(> .rv-live, > .rv-drive) {
+  /* Keep the credit link below all taps, including the home indicator inset. */
+  --bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+}
+.rv:has(> .rv-live) {
+  --glass: #0b1522dd;
+  --gold: #ffd274;
+  --mint: #73f2d3;
+  --paper: #fffcf3;
+  --water: #8fddff;
+  --ink: #071321;
+  --edge: 1px solid #d9f2ff59;
+  color: var(--paper);
+}
+.rv .rv-live-score {
+  padding: 6px 9px;
+  border-radius: 4px 12px 12px 4px;
+  width: min(52vw,232px);
+  line-height: 1.24;
+  box-shadow: 0 2px 9px #07132129;
+}
+.rv-live-score > div:first-child {
+  color: #d4e2f0;
+  align-items: center;
+  margin-bottom: 3px;
+}
+.rv-live-score strong {
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.rv-live-score time { font: bold 12px ui-monospace, monospace; }
+.rv-live-score meter { margin: 3px 0; height: 4px; }
+.rv-live-score small { color: #dceaf9; }
+.rv .rv-live-top .rv-live-tools {
+  grid-template-columns: repeat(3, minmax(44px,1fr));
+  width: 144px;
+  gap: 4px;
+}
+.rv .rv-live-tools .rv-back {
+  grid-column: 3;
+  grid-row: 1;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  font-size: 10px;
+}
+.rv .rv-live-tools .rv-back[aria-expanded] { grid-row: auto; grid-column: 1/-1; flex-direction: row; }
+.rv .rv-live-tools .rv-water-levels { grid-column: 1/-1; box-sizing: border-box; }
+.rv-live .rv-live-tools button:not(.rv-city-sheet *) {
+  border-radius: 12px;
+  border: var(--edge);
+}
+.rv-live .rv-live-top .rv-gear { margin-top: 3px; padding-top: 3px; }
+.rv-live .rv-live-score .rv-gear .rv-gear-icon { width: 19px; height: 19px; }
+.rv-live .rv-live-score .rv-chorus { padding: 2px 0 0; margin: 2px 0; gap: 2px; }
+.rv .rv-live .rv-dodge, .rv-live .rv-focus {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  gap: 2px;
+}
+.rv-live .rv-focus, .rv .rv-arcade .rv-swap {
+  position: absolute;
+  right: var(--x);
+  bottom: calc(var(--bottom) + 192px);
+  font: 800 11px/1 system-ui;
+  width: 48px;
+  height: 48px;
+  background: var(--glass);
+  border: var(--edge);
+  border-radius: 50%;
+}
+.rv .rv-arcade .rv-swap { right: calc(var(--x) + 54px); }
+.rv .rv-arcade .rv-swap svg:last-child { position: absolute; right: 4px; bottom: 3px; color: var(--gold); }
+.rv-live .rv-focus[aria-pressed=true],
+.rv-live[data-sprint=true] .rv-controls .rv-sprint {
+  border-color: var(--mint);
+  color: var(--mint);
+  background: #073632e6;
+}
+.rv .rv-arcade .rv-kit-sheet {
+  background: linear-gradient(138deg,#18293a,#091320 72%);
+  border-color: #d2f6ff61;
+}
+.rv .rv-kit-sheet > header {
+  position: sticky;
+  top: -8px;
+  z-index: 1;
+  background: #122334;
+  padding: 4px 10px;
+  margin: -8px -10px 7px;
+}
+.rv-arcade .rv-tag-feedback {
+  font-size: 11px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  pointer-events: none;
+}
+.rv-arcade .rv-tag-ring { filter: drop-shadow(0 1px 1px #0009); }
+.rv-quick .rv-uses {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  padding: 1px 2px;
+  color: var(--paper);
+  border-radius: 4px;
+  background: #061020d9;
+  font: 800 10px/1.1 system-ui;
+  font-variant-numeric: tabular-nums;
+}
+.rv .rv-quick .rv-art button span {
+  position: static;
+  line-height: 1;
+  background: transparent;
+}
+@media (min-height: 551px) {
+  .rv:has(> .rv-live[data-walking=false]) {
+    --deck-width: min(430px, 100vw - 2 * var(--x));
+    --deck-gap: 3px;
+    --deck-count: 6;
+    --slot: calc((var(--deck-width) + var(--deck-gap)) / var(--deck-count) - var(--deck-gap));
+    --small: clamp(44px,14vw,58px);
+    --main: clamp(78px,25vw,102px);
+    --deck: calc(var(--bottom) + 61px);
+    --mid: calc(var(--deck) + var(--small) + 6px);
+    --high: calc(var(--mid) + var(--small) + 6px);
+    --inside: calc(var(--x) + var(--main) + 8px);
+    --middle: calc(var(--inside) + var(--small) + 6px);
+    --stick: clamp(85px,27vw,110px);
+  }
+  .rv:has(> .rv-live[data-walking=false] .rv-cheer) { --deck-count: 7; }
+  .rv .rv-live .rv-quick {
+    bottom: var(--bottom);
+    left: 0;
+    right: calc(var(--slot) + var(--deck-gap));
+    width: calc(var(--deck-width) - var(--slot) - var(--deck-gap));
+    max-width: none;
+    gap: var(--deck-gap);
+  }
+  .rv:not(:has(.rv-arcade)) .rv-live .rv-quick { width: var(--deck-width); right: 0; }
+  .rv .rv-arcade[data-story=false] .rv-kit-toggle {
+    right: calc(50% - var(--deck-width) / 2);
+    width: var(--slot);
+    bottom: var(--bottom);
+    flex-direction: column;
+    min-width: 0;
+    background: #152338ed;
+    color: var(--gold);
+    gap: 2px;
+    font-size: 11px;
+  }
+  .rv .rv-live .rv-quick button, .rv .rv-arcade[data-story=false] .rv-kit-toggle {
+    height: 50px;
+    box-sizing: border-box;
+    border: var(--edge);
+    border-radius: 10px;
+    box-shadow: inset 0 -3px #0002, 0 2px 5px #0002;
+  }
+  .rv .rv-live .rv-quick button[data-active=true], .rv .rv-kit-toggle[aria-expanded=true] {
+    background: #153632f5;
+    box-shadow: inset 0 -3px var(--mint);
+    border-color: var(--mint);
+    opacity: 1;
+  }
+  .rv .rv-live .rv-quick button:disabled:not([data-active=true]) { opacity: .67; }
+  .rv .rv-live .rv-quick .rv-neon button:last-child { font-size: clamp(8px, 2.38vw, 10px); }
+  .rv .rv-live .rv-quick .rv-neon-tip { left: auto; right: 0; bottom: calc(100% + var(--stick) + 84px); }
+  .rv .rv-live:has(+ .rv-arcade .rv-kit-sheet) :is(.rv-board,.rv-parking,.rv-live-hint) { visibility: hidden; }
+  .rv .rv-live[data-walking=false] :is(.rv-board,.rv-parking) {
+    bottom: calc(var(--deck) + var(--stick) + 83px);
+  }
+  .rv .rv-quick button:has(.rv-uses) > svg { margin-right: 8px; }
+  .rv .rv-live[data-walking=false] .rv-controls { display: contents; }
+  .rv .rv-live[data-walking=false] .rv-stick {
+    position: absolute;
+    bottom: var(--deck);
+    left: var(--x);
+    width: var(--stick);
+    height: var(--stick);
+    background: radial-gradient(circle, #06142173 44%, #07142199 46% 66%, #c1e7ff66 67% 68%, #05162999 69%);
+    border: var(--edge);
+    box-shadow: 0 4px 16px #07142130;
+  }
+  .rv .rv-live .rv-stick span {
+    width: 42px;
+    height: 42px;
+    font-size: 22px;
+    font-weight: 800;
+    background: #e8f7fcdb;
+    box-shadow: inset 0 -3px #172a3e40, 0 2px 10px #07142166;
+  }
+  .rv .rv-live[data-walking=false] .rv-controls button, .rv .rv-live .rv-focus,
+  .rv .rv-live .rv-dodge, .rv .rv-arcade[data-story=false] .rv-swap {
+    position: absolute;
+    width: var(--small);
+    height: var(--small);
+    min-width: 0;
+    border: var(--edge);
+    border-radius: 50%;
+    padding: 0;
+    font: 800 11px/1 system-ui;
+    box-shadow: 0 2px 8px #06102142, inset 0 -3px #0002;
+  }
+  .rv-live .rv-controls button:not([data-ready=true]) { background: var(--glass); }
+  .rv .rv-live .rv-controls kbd { display: none; }
+  .rv .rv-live[data-walking=false] .rv-sprint { right: var(--middle); bottom: var(--deck); }
+  .rv .rv-live[data-walking=false] .rv-guard { right: var(--inside); bottom: var(--deck); }
+  .rv .rv-live .rv-focus { right: var(--inside); bottom: var(--mid); }
+  .rv .rv-live .rv-dodge { right: var(--middle); bottom: var(--mid); }
+  .rv .rv-arcade[data-story=false] .rv-swap { right: var(--middle); bottom: var(--high); height: 44px; border-radius: 12px; }
+  .rv .rv-live .rv-live-items {
+    right: var(--x);
+    left: auto;
+    bottom: var(--high);
+    max-width: var(--main);
+  }
+  .rv .rv-live .rv-live-items button {
+    min-width: var(--main);
+    max-width: var(--main);
+    height: 44px;
+    border-radius: 12px;
+    font-size: 11px;
+    padding: 0 4px;
+  }
+  .rv .rv-live .rv-live-items small { display: none; }
+  .rv .rv-live .rv-controls .rv-action, .rv .rv-arcade[data-story=false] .rv-tag-actions {
+    right: var(--x);
+    bottom: calc(var(--deck) + 8px);
+  }
+  .rv .rv-live[data-walking=false] .rv-controls .rv-action, .rv .rv-arcade[data-story=false] .rv-tag {
+    width: var(--main);
+    height: var(--main);
+    border-radius: 50%;
+    border: 2px solid #fff9;
+    font-size: 13px;
+    box-shadow: 0 0 0 4px #1724369c, inset 0 -5px #0002;
+  }
+  .rv .rv-arcade[data-story=false] .rv-tag span { font-size: 10px; max-width: 96%; }
+  .rv .rv-arcade[data-story=false] .rv-tag[data-active=true] { box-shadow: 0 0 0 4px var(--tone), inset 0 4px #0002; }
+  .rv[data-kit-active=true] .rv-live .rv-controls .rv-action {
+    right: var(--inside);
+    bottom: var(--high);
+    width: var(--small);
+    height: 44px;
+    border: var(--edge);
+    border-radius: 12px;
+    box-shadow: none;
+    font-size: 10px;
+  }
+  .rv[data-kit-active=true] .rv-live .rv-action svg { width: 18px; height: 18px; }
+  .rv .rv-live .rv-live-vitals, .rv .rv-arcade[data-story=false] .rv-tag-stats {
+    left: var(--x);
+    width: calc(var(--stick) + 7px);
+    box-sizing: border-box;
+    border: 0;
+    font-size: 10px;
+    line-height: 1;
+  }
+  .rv .rv-live .rv-live-vitals {
+    bottom: calc(var(--deck) + var(--stick) + 8px);
+    padding: 5px 7px;
+    border-radius: 9px;
+  }
+  .rv[data-kit-active=true] .rv-live .rv-live-vitals { border-radius: 0 0 9px 9px; }
+  .rv .rv-arcade[data-story=false] .rv-tag-stats {
+    top: auto;
+    bottom: calc(var(--deck) + var(--stick) + 54px);
+    padding: 6px 4px 2px;
+    border-radius: 9px 9px 0 0;
+    gap: 2px;
+    justify-content: space-around;
+  }
+  .rv-tag-stats span { gap: 2px; }
+  .rv-tag-stats svg { width: 11px; height: 11px; }
+  .rv .rv-live .rv-live-hint {
+    bottom: calc(var(--high) + 54px);
+    right: var(--x);
+    left: auto;
+    transform: none;
+    max-width: 50vw;
+    border-radius: 10px;
+    white-space: normal;
+    font-size: 11px;
+  }
+  .rv .rv-arcade[data-story=false] .rv-kit-sheet {
+    bottom: calc(var(--bottom) + 60px);
+    max-height: calc(100% - var(--top) - var(--bottom) - 118px);
+    transform: none;
+    top: auto;
+  }
+  .rv .rv-live:has(+ .rv-arcade .rv-kit-sheet) :is(.rv-live-items, .rv-controls, .rv-focus, .rv-dodge) { visibility: hidden; }
+  .rv .rv-resist, .rv .rv-released {
+    bottom: var(--high, calc(var(--bottom) + 120px));
+    width: min(190px, 52vw);
+    min-height: 44px;
+    left: auto;
+    right: var(--x);
+    padding: 6px;
+  }
+  .rv:has(> .rv-resist, > .rv-released) :is(.rv-swap, .rv-live-items, .rv-live-hint),
+  .rv[data-kit-active=true]:has(> .rv-resist, > .rv-released) .rv-live .rv-action { visibility: hidden; }
+  .rv .rv-live:has(> .rv-contact) .rv-live-alert { display: none; }
+  .rv .rv-live .rv-live-alert, .rv .rv-live[data-walking=false] > .rv-contact {
+    top: calc(var(--top) + 169px);
+    font-size: 11px;
+    max-width: calc(100vw - 2 * var(--x));
+    white-space: normal;
+    text-align: center;
+  }
+}
+@media (max-height: 550px) {
+  .rv .rv-live[data-walking=false] :is(.rv-board,.rv-parking) { bottom: calc(var(--bottom) + 171px); }
+  .rv .rv-live .rv-focus { right: calc(var(--x) + 240px); bottom: calc(var(--bottom) + 8px); }
+  .rv .rv-live .rv-live-items button { min-width: 60px; padding: 0 6px; font-size: 11px; height: 44px; }
+  .rv[data-kit-active=true] .rv-live-items { right: auto; }
+  .rv .rv-live .rv-live-items small { display:none; }
+  .rv .rv-live .rv-live-alert { top: var(--top); max-width: 32%; white-space: normal; }
+  .rv .rv-live[data-walking=false] > .rv-contact { top: calc(var(--top) + 40px); left: 50%; transform: translateX(-50%); max-width: 30%; }
+  .rv .rv-live .rv-quick { bottom: calc(var(--bottom) + 8px); left: calc(var(--x) + 192px); right: calc(var(--x) + 365px); }
+  .rv .rv-live .rv-quick button { min-width: 40px; height: 48px; }
+  .rv .rv-live .rv-live-hint { bottom: calc(var(--bottom) + 66px); left: 45%; }
+  .rv .rv-arcade .rv-swap { right: calc(var(--x) + 294px); bottom: calc(var(--bottom) + 8px); }
+}

@@ -1,3 +1,5 @@
+import { driverPose } from '../../kartroyale/driverPose.mjs';
+import { solveHumanoidGrip, mapTuriHandAnatomy, calibrateHumanoidFist } from '../street-career/humanoidHands.mjs';
 import { createArcadePose } from './arcadePose';
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -83,6 +85,49 @@ function souvenirCuff() {
   return new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .87, side: THREE.DoubleSide }));
 }
 
+// City karts use Racing's +Z seat sockets. Pose the same skeleton that Turi
+// walks with, so clothing, headgear and the original face follow every ride.
+export type KartSeat = { body: THREE.Object3D; yaw: number; steer: number; speed: number; time: number };
+export function createKartSeat(model: THREE.Group, bones: Map<string, THREE.Bone>) {
+  const hands = mapTuriHandAnatomy(bones);
+  calibrateHumanoidFist(hands, 'left');
+  calibrateHumanoidFist(hands, 'right');
+  const rest = [...bones.values()].map(bone => ({ bone, rotation: bone.quaternion.clone(), saved: new THREE.Quaternion() }));
+  const hips = bones.get('hips')!, base = new THREE.Vector3();
+  const point = new THREE.Vector3(), normal = new THREE.Vector3(), tangent = new THREE.Vector3();
+  const sides = [['left','l',1], ['right','r',-1]] as const;
+  let posed = false;
+  function restore() {
+    if (!posed) return;
+    for (const row of rest) row.bone.quaternion.copy(row.saved);
+    hips.position.copy(base);
+    posed = false;
+  }
+  function apply(seat: KartSeat, calm: boolean) {
+    restore();
+    for (const {bone, rotation, saved} of rest) {
+      saved.copy(bone.quaternion);
+      bone.quaternion.copy(rotation);
+    }
+    posed = true;
+    base.copy(hips.position);
+    const { body, steer, speed } = seat;
+    const pose = driverPose(steer, 0, -steer, speed, seat.time, calm);
+    body.localToWorld(point.set(pose.lean * .5, .545 + pose.breath, -.25));
+    hips.position.copy(hips.parent!.worldToLocal(point));
+    bones.get('head')!.rotateY(pose.headYaw);
+    tangent.set(0,0,1).transformDirection(body.matrixWorld);
+    for (const [side,key,sign] of sides) {
+      normal.set(-sign*Math.cos(pose.wheelAngle),-sign*Math.sin(pose.wheelAngle),0).transformDirection(body.matrixWorld);
+      body.localToWorld(point.set(...pose.arms[key].hand));
+      solveHumanoidGrip(model,hands,side,point,tangent,normal,.95);
+      body.localToWorld(point.set(...pose.legs[key].ankle));
+      solveHumanoidLimb(model,bones,side,point,true);
+    }
+  }
+  return { restore, apply };
+}
+
 function player(gltf: GLTF, original: boolean) {
   const model = normalizePlayableHuman(gltf.scene);
   const group = new THREE.Group();
@@ -91,6 +136,9 @@ function player(gltf: GLTF, original: boolean) {
   group.add(model);
   const bones = humanoidBones(model);
   const hips = bones.get('hips')!;
+  const seatPose = createKartSeat(model, bones);
+  let riding: KartSeat | null = null;
+  function drive(seat: KartSeat | null) { riding = seat; }
   const origin = model.worldToLocal(hips.getWorldPosition(new THREE.Vector3()));
   const point = new THREE.Vector3();
   const mixer = new THREE.AnimationMixer(model);
@@ -273,6 +321,7 @@ function player(gltf: GLTF, original: boolean) {
   const extra = createArcadePose(group,model,'turi',undefined,curled);
   let engaged = false, readiness = 0;
   function arcade(state: Parameters<typeof extra.arcade>[0], calm: boolean) {
+    if (riding) return;
     engaged = !!(state?.selected || state?.action || state?.guard);
     extra.arcade(state,calm);
     if (state?.selected || state?.action) fitCuffs(1.08,false,0);
@@ -280,6 +329,7 @@ function player(gltf: GLTF, original: boolean) {
   let lift = 0;
   function animate(dt: number, stride: number, rally: boolean, briefing = false, tossAge = -1, cheerAge = -1, showAge = -1, reduced = false, slipAge = -1, firstPerson = false, risk = 0, slingAge = -1, tall = false, lookPitch = 0) {
     extra.restore();
+    seatPose.restore();
     // Keep both gaits on the same foot when crossing the sprint threshold.
     const slip = reduced ? 0 : slipWeight(slipAge);
     const moving = THREE.MathUtils.smoothstep(stride, .025, .23) * (1 - slip);
@@ -327,6 +377,13 @@ function player(gltf: GLTF, original: boolean) {
     hips.position.copy(hips.parent!.worldToLocal(model.localToWorld(point)));
 
     for (const { bone, base } of upperBody) base.copy(bone.quaternion);
+    if (riding) {
+      group.rotation.y = riding.yaw;
+      inflatable.visible = sign.group.visible = ornament.visible = cuffs[0].visible = cuffs[1].visible = false;
+      lift = 0;
+      seatPose.apply(riding, reduced);
+      return;
+    }
     lift = THREE.MathUtils.damp(lift, rally && !painting ? 1 : 0, 12, dt);
     const raised = painting || pose > 0 ? 0 : Math.max(lift, raise);
     if (slip > 0) {
@@ -430,7 +487,7 @@ function player(gltf: GLTF, original: boolean) {
     release();
     disposeModel([model]);
   }
-  return { group, animate, arcade, handPosition, festivalPosition, souvenir: ornament, wear, displayModels, dispose };
+  return { group, animate, arcade, drive, handPosition, festivalPosition, souvenir: ornament, wear, displayModels, dispose };
 }
 
 // Same Turi selection, fallback and byte cache as Street Career. Both GLBs embed

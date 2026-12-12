@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type PointerEvent } from 'react';
-import { Backpack, CircleDot, Droplets, Flame, Footprints, Gem, Hand, Heart, Shield, Sparkles, Star, Trophy, X } from 'lucide-react';
+import { ArrowLeftRight, Backpack, CircleDot, Droplets, Flame, Footprints, Gem, Hand, Heart, Shield, Sparkles, Star, Trophy, X } from 'lucide-react';
 import { captureCityPointer } from '../captureCityPointer';
 import { arcadeCamera, chainWindow, kits, novaPulses, type Kit, type startArcade } from './arcade.mjs';
+import { dragScale } from './SessionLook';
 import { statusLabel } from './streetStatus.mjs';
 import './arcadeBar.css';
 
@@ -13,6 +14,7 @@ const items = {
   nova: { title: 'Fishekzjarrë', name: 'Fishekzjarrë', icon: Sparkles, key: 'Y' },
   flare: { title: 'Flaka', name: 'Flaka', icon: Flame, key: 'N' }
 };
+const swapOrder: Kit[] = ['chalk', 'ink', 'nova', 'flare', 'bloom', 'pad'];
 export type ArcadeCommand =
   | { type: 'select'; kind: Kit | null }
   | { type: 'down' | 'up' | 'cancel' | 'guardOn' | 'guardOff' | 'dodge' }
@@ -21,13 +23,14 @@ type Send = (command: ArcadeCommand) => void;
 
 // The HUD refreshes less often than the simulation. Never expose mutable
 // action or inventory references to React while a gesture is in progress.
-export function arcadeHUD(s: {duel?: ReturnType<typeof startArcade> | null; stagger?: number; slip?: {age: number}}) {
+export function arcadeHUD(s: {session?: {camera: {zoom: number}} | null; duel?: ReturnType<typeof startArcade> | null; stagger?: number; slip?: {age: number}}) {
   const d = s.duel;
   if (!d) return null;
   const p = d.player, a = p.action;
   const slipping = s.slip && s.slip.age >= 0 && s.slip.age < 1.1;
   return {
-    focus: p.selected && d.drone && 'session' in s && s.session ? statusLabel(s,arcadeCamera(s).center) : '',
+    zoom: s.session?.camera.zoom ?? 1,
+    focus: p.selected && d.drone && s.session ? statusLabel(s,arcadeCamera(s).center) : '',
     selected: p.selected, ammo: { ...p.ammo },
     action: a && { phase: a.phase, charge: a.charge, age: a.age, wind: a.wind, active: a.active,
       follow: a.follow, recovery: a.recovery, pulses: a.pulses ?? 0 },
@@ -45,8 +48,8 @@ function count(view: View, kind: Kit) {
   return kind === 'pad' ? '∞' : view.ammo[kind];
 }
 
-function Hold({ tag, send, disabled, active, steer = false, children }: {
-  tag: boolean; send: Send; disabled: boolean; active: boolean; steer?: boolean; children: ReactNode;
+function Hold({ tag, send, disabled, active, steer = false, zoom = 1, children }: {
+  tag: boolean; send: Send; disabled: boolean; active: boolean; steer?: boolean; zoom?: number; children: ReactNode;
 }) {
   const owner = useRef<{ id: number; x: number; y: number; target: HTMLButtonElement; steer: boolean } | null>(null);
   const latest = useRef(send);
@@ -88,7 +91,7 @@ function Hold({ tag, send, disabled, active, steer = false, children }: {
     onPointerMove={e => {
       const p = owner.current;
       if (!tag || p?.id !== e.pointerId) return;
-      const scale = 2.5 / Math.max(320, Math.min(window.innerWidth, window.innerHeight));
+      const scale = dragScale(zoom);
       const x = (e.clientX - p.x) * scale, y = (p.y - e.clientY) * scale * .7;
       p.x = e.clientX;
       p.y = e.clientY;
@@ -123,7 +126,7 @@ function TagMeter({ view }: { view: View }) {
       <circle stroke="white" r="18" strokeWidth="1" />
       {a && <circle stroke="currentColor" r="18" transform="rotate(-90)" pathLength="100" strokeDasharray={pct + ' 100'} />}
       {pulses !== null && Array.from({length: novaPulses}, (_, i) =>
-        <path key={i} transform={'rotate(' + (i * 360 / novaPulses) + ')'} d="M-4 -21h8"
+        <path key={i} transform={'rotate(' + (i * 360 / novaPulses) + ')'} d="M-2 -21h4"
           stroke={i < pulses ? 'currentColor' : '#190f19b3'} strokeLinecap="round" />)}
       <circle r="3.3" fill="currentColor" stroke="#190f19" strokeWidth="1.5" />
     </svg>
@@ -143,6 +146,15 @@ export function ArcadeBar({ view, story, send, children }: { view: View; story: 
   const [open, setOpen] = useState(false);
   const id = useId();
   const { selected } = view;
+  // Track the last two confirmed picks. Rejected commands and temporary
+  // selection loss must never replace the player's quick swap.
+  const [recent, setRecent] = useState<Kit[]>([]);
+  useEffect(() => {
+    if (selected) setRecent(history => [selected, ...history.filter(k => k !== selected)].slice(0, 2));
+  }, [selected]);
+  const available = (k: Kit) => k !== selected && !!count(view, k);
+  const swap = recent.find(available) ?? swapOrder.find(available);
+  const SwapIcon = swap ? items[swap].icon : Backpack;
   const stopped = view.stun > 0 || view.fall > 0;
   const busy = stopped || !!view.action;
   const steer = selected === 'nova' && !stopped && !!view.action &&
@@ -154,7 +166,7 @@ export function ArcadeBar({ view, story, send, children }: { view: View; story: 
   }
   return <div className="rv-arcade" role="group" aria-label="Arcade kit"
     data-story={story} data-kit={selected ?? 'none'}>
-    {selected && <>
+    {selected && !open && <>
       <TagMeter view={view} />
       <div className="rv-tag-stats">
         <span title="Health" role="img" aria-label={'Health ' + view.health}><Heart size={13} />{view.health}</span>
@@ -167,13 +179,19 @@ export function ArcadeBar({ view, story, send, children }: { view: View; story: 
           <button type="button" aria-keyshortcuts="Q" disabled={stopped || !view.canDodge}
             onClick={() => send({ type: 'dodge' })}><Footprints size={18} />Dodge</button>
         </>}
-        <Hold key={selected} tag send={send} steer={steer}
+        <Hold key={selected} tag send={send} steer={steer} zoom={view.zoom}
           disabled={!steer && (busy || view.recovering || view.tired || !count(view, selected))} active={!!view.action}>
           <Icon size={21} /><strong>Vepro</strong>
           <span>{items[selected].title} · {count(view, selected)}</span>
         </Hold>
       </div>
     </>}
+    {!story && !open && swap && <button type="button" className="rv-swap" disabled={busy}
+      aria-label={'Quick swap · ' + items[swap].title + ' · ' + count(view, swap)}
+      title={'Quick swap · ' + items[swap].title}
+      onClick={() => select(swap)}>
+      <SwapIcon size={22} aria-hidden="true"/><ArrowLeftRight size={13} aria-hidden="true"/>
+    </button>}
     <button type="button" className="rv-kit-toggle" aria-label="Kit" aria-controls={open ? id : undefined}
       aria-expanded={open} onClick={() => setOpen(!open)}>
       {open ? <X size={18} /> : <Backpack size={18} />}Kit

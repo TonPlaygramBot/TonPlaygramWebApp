@@ -7,11 +7,14 @@ import { ArcadeBar, arcadeHUD } from './ArcadeBar';
 import { aimArcade, commandArcade, cancelArcade } from './arcade.mjs';
 import { MovementStick } from '../MovementStick';
 import { captureCityPointer } from '../captureCityPointer';
+import { KartPrompt, RideControls } from './RideControls';
+import { rideHUD } from './cityRide.mjs';
 import { walkOut } from './cityTour.mjs';
 import { begin, joinTour, step } from './campaign.mjs';
 import { arrestTime, warningTime } from './contact.mjs';
 import { supportUnits, unitSizes } from './formation.mjs';
 import { createStreet } from './scene';
+import { readStreetQuality, saveStreetQuality } from './frameBudget';
 import { MarchAudio } from './sound';
 import { ArtBar, artKeys, quickItems, type BindDisplay } from './ArtBar';
 import { displayKind, look } from './firstPerson.mjs';
@@ -87,7 +90,7 @@ function hud(s: March) {
     s.session ? s.session.crowd.agents[s.contact.ownerId]?.unit : closest?.unit;
   const nearby = supportUnits.find(({unit}) => unit === activeUnit)?.name ?? 'FNSH';
   return {
-    live: sessionHUD(s),
+    live: sessionHUD(s), ride: rideHUD(s),
     arcade: !s.tour?.walking && !s.civic && !s.art && !neonActive(s.neon) && s.cheer.age < 0 &&
       s.session?.item.phase !== 'passing' && s.session?.camera.kind !== 'spectator' &&
       s.session?.camera.kind !== 'overview' ? arcadeHUD(s) : null,
@@ -153,7 +156,7 @@ function ResistanceButton({ input, progress }: { input: { tap: boolean, held: bo
 export default function Revolucion({ onExit }: { onExit: () => void }) {
   const [setup, setSetup] = useState(() => preset('free'));
   const [run, setRun] = useState<SessionConfig | null>(null);
-  const controls = useRef<{guard?: boolean, dodge?: boolean, use?: boolean, stamp?: boolean, event?: EventKey}>({});
+  const controls = useRef<{drive?:boolean, gas?:boolean, brake?:boolean, rear?:boolean, guard?: boolean, dodge?: boolean, use?: boolean, stamp?: boolean, event?: EventKey}>({});
   const [attempt, setAttempt] = useState(0);
   const [phase, setPhase] = useState<Phase>('loading');
   const [preview, setPreview] = useState<1 | 2 | 3 | keyof typeof truckNames>(1);
@@ -164,6 +167,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const [reload, setReload] = useState(0);
   const [muted, setMuted] = useState(false);
   const [motion,setMotion] = useState({ bob:false, shake:false });
+  const [quality, setQuality] = useState(readStreetQuality);
   const audio = useMemo(() => new MarchAudio(), []);
   const host = useRef<HTMLDivElement>(null);
   const touch = useRef({ x: 0, y: 0, action: false, sprint: false });
@@ -239,6 +243,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   function pause() {
     resistance.current.tap = resistance.current.held = false;
     cancelArcade(march);
+    if (march.tour?.ride) march.tour.ride.rear=false;
     audio.enable(false);
     request.current = undefined;
     releaseDisplay();
@@ -275,7 +280,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           y: pad.y + Number(held('KeyW') || held('ArrowUp')) - Number(held('KeyS') || held('ArrowDown')),
           resistTap: resistance.current.tap, resistHeld: resistance.current.held || held('KeyH'),
           action: holding || actionTap.current, actionTap: actionTap.current,
-          sprint: pad.sprint || held('ShiftLeft') || held('ShiftRight'),
+          sprint: pad.sprint || (pad.y > .25 && Math.hypot(pad.x,pad.y) > .96) || held('ShiftLeft') || held('ShiftRight'),
           art: tap === 'cheer' || tap === 'laser' || tap === 'paintball' ? undefined : tap,
           neon: tap === 'laser' || tap === 'paintball' ? tap : undefined,
           cheer: tap === 'cheer'
@@ -283,6 +288,8 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         const padActions = controls.current;
         const liveInput = (march.session || march.duel.player.selected) ? {
           ...input, ...padActions,
+          brake: padActions.brake || held('Space'),
+          rear: padActions.rear || held('KeyR'),
           guard: padActions.guard || held('KeyR'),
           lookX: Number(held('KeyL')) - Number(held('KeyJ')),
           lookY: Number(held('KeyI')) - Number(held('KeyK')),
@@ -292,11 +299,22 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           Object.assign(input, cameraInput(march.view, input.x, input.y));
         }
         tick(dt, (slice: number) => {
+          const driving = (march.tour?.ride?.active ?? -1) >= 0;
           step(march, liveInput ?? input, slice);
+          if (driving !== ((march.tour?.ride?.active ?? -1) >= 0)) {
+            // The touch surfaces unmount on a seat change. Do not let
+            // their last values spill into the next fixed substep.
+            touch.current.x = touch.current.y = 0;
+            touch.current.action = touch.current.sprint = false;
+            keys.current.clear();
+            if (liveInput) Object.assign(liveInput,{x:0,y:0,guard:false,action:false,gas:false,brake:false,rear:false});
+            padActions.gas = padActions.brake = padActions.rear = padActions.guard = false;
+            updated = -Infinity;
+          }
           if (liveInput) {
             liveInput.dodge = padActions.dodge = liveInput.use = padActions.use = false;
             liveInput.event = padActions.event = undefined;
-            liveInput.stamp = padActions.stamp = false;
+            liveInput.drive = padActions.drive = liveInput.stamp = padActions.stamp = false;
             liveInput.art = liveInput.neon = undefined;
             liveInput.cheer = false;
             liveInput.action = holding;
@@ -323,7 +341,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       }
       try {
         const frameTime = phase === 'paused' || phase === 'result' ? 0 : dt;
-        const tanks = street.draw(march, frameTime, phase === 'briefing', previewRows, previewTruck);
+        const tanks = street.draw(march, frameTime, phase === 'briefing', previewRows, previewTruck, quality);
         if (tanks && now - updated > 90) {
           updated = now;
           setDemo(tankReadings(tanks));
@@ -337,13 +355,13 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       if ((playing && !march.outcome) || phase === 'briefing' || phase === 'preview') ticket = requestAnimationFrame(draw);
     };
     ticket = requestAnimationFrame(draw);
-    const resize = () => { if (phase === 'paused' || phase === 'result') street.draw(march, 0, false); };
+    const resize = () => { if (phase === 'paused' || phase === 'result') street.draw(march, 0, false, undefined, undefined, quality); };
     window.addEventListener('resize', resize);
     return () => {
       cancelAnimationFrame(ticket);
       window.removeEventListener('resize', resize);
     };
-  }, [audio, march, phase, playing, previewRows, previewTruck, tick]);
+  }, [audio, march, phase, playing, previewRows, previewTruck, tick, quality]);
 
   useEffect(() => {
     if (phase !== 'preview') return;
@@ -468,6 +486,15 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     const down = (e: KeyboardEvent) => {
       if (e.target instanceof Element && e.target.closest('.rv-city-sheet')) return;
       if (e.code === 'Escape' || e.code === 'KeyP') return pause();
+      if (e.code === 'KeyM' && !e.altKey && !e.ctrlKey && !e.metaKey && march.tour?.ride) {
+        e.preventDefault();
+        if (!e.repeat) controls.current.drive = true;
+        return;
+      }
+      if ((march.tour?.ride?.active ?? -1)>=0 && e.code==='KeyR') {
+        if (!e.altKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); keys.current.add(e.code); }
+        return;
+      }
       if (march.tour?.walking && e.code === 'KeyF' && !e.ctrlKey && !e.altKey && !e.metaKey) {
         e.preventDefault();
         if (!e.repeat) controls.current.stamp = true;
@@ -574,11 +601,11 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const kit = !!view.arcade?.selected;
   const handsBusy = !!view.arcade?.action || march.session?.item.phase === 'passing';
   const classicActions = <div className="rv-quick">
-      <NeonBar neon={view.neon} index={view.live?.rounds ?? 0} laserReady={!handsBusy && view.laserReady} paintReady={!handsBusy && view.paintReady}
+      <NeonBar inkCount={view.arcade?.ammo.ink} inkSelected={view.arcade?.selected === 'ink'} neon={view.neon} index={view.live?.rounds ?? 0} laserReady={!handsBusy && view.laserReady} paintReady={!handsBusy && view.paintReady}
         choose={choose} />
       <fieldset className="rv-art-lock"
         disabled={handsBusy || view.cheer === 'playing' || neonActive(view.neon)}>
-        <ArtBar current={view.art} remaining={view.remaining} bind={bind} held={view.camera.held}
+        <ArtBar ammo={view.arcade?.ammo} current={view.art} remaining={view.remaining} bind={bind} held={view.camera.held}
           selected={view.arcade?.selected} equip={!view.arcade ? undefined : kind => {
             if (!request.current && !controls.current.use && !march.duel.player.action)
               commandArcade(march,{type:'select',kind});
@@ -660,11 +687,17 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         </button>)}
       </div>}
     </section>}
-    {playing && march.session && view.live && <LiveHUD view={view.live} camera={march.session.camera}
+    {playing && march.session && view.ride?.driving && <RideControls ride={view.ride}
+      camera={march.session.camera} change={toggleView} tools={<>{soundButton}{pauseButton}</>}
+      move={(x,y)=>{touch.current.x=x; touch.current.y=y;}}
+      park={()=>{controls.current.drive=true;}}
+      press={(key,on)=>{controls.current[key]=on;}}/>}
+    {playing && march.session && view.live && !view.ride?.driving && <LiveHUD view={view.live} camera={march.session.camera}
       travel={travel} stamp={() => { controls.current.stamp = true; }} changeCamera={toggleView} queue={e => controls.current.event = e}
       use={useBall} dodge={() => controls.current.dodge = true}
       tools={<>{soundButton}{pauseButton}{!view.live.city?.walking && <TankLevels trucks={view.trucks} />}</>}>
       {liveTuri && classicActions}
+      {livePlayer && !view.contact.risk && view.ride && <KartPrompt ride={view.ride} board={()=>{controls.current.drive=true;}}/>}
       {livePlayer && view.contact.distress > 0 && <div className="rv-distress" aria-hidden="true"
         style={{ opacity: view.contact.distress }} />}
       {livePlayer && <ContactWarning contact={view.contact} />}
@@ -697,7 +730,12 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         <h2>{phase === 'paused' ? view.live.event : view.outcome === 'arrested' ? 'Turi was arrested' : won ? 'Gathering complete' : view.outcome === 'dispersed' ? 'The crowd dispersed' : 'Time ran out'}</h2>
         <p>{view.live.rounds} calls · {view.live.score} passes · {view.live.tension}% tension</p>
         {phase === 'paused' && <>
-          <p>Follow the arrow to the ring. Tap Push in contact. During an arrest, tap or hold Rezisto (H) to break free.</p>
+          {march.session.mode === 'free' && <div className="rv-kit-help">
+            <label><input type="checkbox" name="sharp" checked={quality === 'sharp'}
+              onChange={e => setQuality(saveStreetQuality(e.target.checked ? 'sharp' : 'auto'))}/> Sharp resolution</label>
+          </div>}
+          <p>Tap Drive kart or press M near a kart. Steer with the stick or A/D. Use Gas or W to accelerate, S to reverse, Space to brake and R for a rear view. Park with M to rejoin a gathering.</p>
+          <p>Push the stick fully forward to sprint. Follow the arrow to the ring. Tap Push in contact. During an arrest, tap or hold Rezisto (H) to break free.</p>
           <p>Hold E in the ring. F picks up, equips and passes the ball to the turquoise circle. Hold R to guard or tap Q to dodge.</p>
           {view.live.city && <><p>Walk straight out of a gathering and enter the next one on foot. Districts is optional. On a marked route, follow the arrows and tap Join at the ring. Earn five points with Kit, lead two calls or combine a call with a pass or point.</p>
           <p>While walking, face the passing Lancia and tap Ngjyros (F) three times for a four-second sprint boost. Hold Rezisto (H) during an arrest. Find the builder’s glove to clear golden stars. Use F by a turquoise star to collect it. Turn the camera and press F again for a sprint bonus.</p></>}
