@@ -14,7 +14,7 @@ export const neonBonus = { resolve: 10, boost: 5 };
 export function startNeon() {
   return {
     age: -1, slingAge: -1, linked: false, usedAt: -1, reward: false,
-    total: 0, placing: false, spot: { u: .5, v: .5, id: 0 }, marks: /** @type {PaintSpot[]} */ ([])
+    originYaw: 0, originPitch: 0, total: 0, placing: false, spot: { u: .5, v: .5, id: 0 }, marks: /** @type {PaintSpot[]} */ ([])
   };
 }
 
@@ -29,15 +29,20 @@ export function canPlayNeon({ neon, cheer, art }, request) {
   return request === 'sling' && (neon.age < 0 || neon.age >= paintReady);
 }
 
-// Coordinates belong only to the mural. In follow view the camera can't pan,
-// so distribute the colours across the poster on successive taps.
-function positionSpot(view, spot) {
+// Coordinates belong only to the mural. Follow and orbit views distribute
+// colours across the poster automatically on successive taps.
+function positionSpot({ view, session, neon }, spot) {
   if (!view.enabled) {
     spot.u = .5 + .28 * Math.sin(spot.id * 2.4);
     spot.v = .5 + .17 * Math.sin(spot.id * 1.8);
   } else {
-    spot.u = Math.max(.09, Math.min(.91, .5 + view.yaw * .7));
-    spot.v = Math.max(.16, Math.min(.84, .5 - view.pitch));
+    // Anchor the first tap to the current camera, including when the
+    // player is facing back down the street across the ±π seam.
+    const yaw = session ? session.camera.yaw - neon.originYaw : view.yaw;
+    const pitch = session ? session.camera.pitch - neon.originPitch : view.pitch;
+    const pan = session ? Math.atan2(Math.sin(yaw), Math.cos(yaw)) : yaw;
+    spot.u = Math.max(.09, Math.min(.91, .5 + pan * .7));
+    spot.v = Math.max(.16, Math.min(.84, .5 - pitch));
   }
 }
 
@@ -50,12 +55,17 @@ export function stepNeon(march, request, dt) {
     } else {
       // Reuse the open mural on a new tap. One light show can pay only once.
       if (n.slingAge >= 0) n.age = -1;
+      else if (march.session) {
+        n.originYaw = march.session.camera.yaw;
+        n.originPitch = march.session.camera.pitch;
+      }
       n.slingAge = n.slingAge >= 0 ? previewTime : 0;
       n.spot = { id: n.total, u: .5, v: .5 };
       n.placing = true;
       n.linked = n.age >= 0;
-      n.reward = n.linked && n.usedAt !== march.index;
-      if (n.reward) n.usedAt = march.index;
+      const objective = march.session?.rounds ?? march.index;
+      n.reward = n.linked && n.usedAt !== objective;
+      if (n.reward) n.usedAt = objective;
     }
   }
   if (n.age >= 0) n.age += dt;
@@ -68,7 +78,7 @@ export function stepNeon(march, request, dt) {
   const held = march.view.held === 'sling';
   // Freeze the print when the preview ends, even if the camera keeps moving.
   if (n.placing) {
-    positionSpot(march.view, n.spot);
+    positionSpot(march, n.spot);
     n.placing = held;
   }
   n.slingAge = held ? Math.min(previewTime, old + dt) : old + dt;

@@ -30,6 +30,17 @@ function key(code, type = 'keydown') {
   act(() => { window.dispatchEvent(new KeyboardEvent(type, { code, cancelable: true })); });
 }
 
+function checkTuriActions() {
+  // Check the actual actionable shortcuts, including disabled fieldsets.
+  const buttons = host.querySelectorAll('.rv-art button, .rv-neon button');
+  expect(Array.from(buttons, button => button.getAttribute('aria-keyshortcuts')).sort())
+    .toEqual(['1','2','3','4','5','6','7','8']);
+  for (const button of buttons) {
+    expect(button.matches(':disabled')).toBe(false);
+    expect(button.closest('[hidden],[inert],[aria-hidden="true"]')).toBeNull();
+  }
+}
+
 async function frame(delta = 100) {
   now += delta;
   const callbacks = Array.from(frames.values());
@@ -135,7 +146,7 @@ test('story pause drops buffered buttons and cancels an Ink hold without spendin
   click('button[data-kit=ink]');
   await frame();
   expect(p.selected).toBe('ink');
-  expect(host.querySelector('.rv-neon')).toBeNull();
+  checkTuriActions();
   expect(host.querySelector('.rv-tag-ring')).toBeTruthy();
   key('Enter');
   key('KeyR');
@@ -151,6 +162,7 @@ test('story pause drops buffered buttons and cancels an Ink hold without spendin
   for (let i = 0; i < 4; i++) await frame();
   expect(p.action.phase).toBe('wind');
   expect(p.action.charge).toBeGreaterThan(0);
+  expect(host.querySelectorAll('.rv-art button:disabled, .rv-neon button:disabled')).toHaveLength(8);
   key('Escape');
   key('Enter', 'keyup');
   await frame(6000);
@@ -234,6 +246,15 @@ test('equipped session dodge, camera transitions and changing sides use distinct
   expect(police.duel.player.selected).toBeNull();
   expect(police.duel.commands).toHaveLength(0);
   expect(police.duel.defending || police.duel.held || police.session.guard).toBe(false);
+  click('.rv-kit-toggle');
+  expect(host.querySelector('.rv-kit-sheet')).toBeTruthy();
+  expect(host.querySelector('.rv-original')).toBeNull();
+  expect(host.querySelector('.rv-art, .rv-neon, .rv-cheer, .rv-gear')).toBeNull();
+  key('Digit1');
+  key('Digit6');
+  await frame();
+  expect(police.art).toBeNull();
+  expect(police.neon.age).toBe(-1);
   expect(localStorage.getItem(saveKey)).toBe(save);
 });
 
@@ -247,7 +268,8 @@ test('the bonus keeps its street-art controls and ignores kit shortcuts', async 
   expect(last().civic).toBeTruthy();
   expect(last().duel.player.selected).toBeNull();
   expect(host.querySelector('.rv-arcade')).toBeNull();
-  expect(host.querySelector('.rv-art')).toBeTruthy();
+  expect(host.querySelectorAll('.rv-art button')).toHaveLength(3);
+  expect(host.querySelector('.rv-neon, .rv-cheer, .rv-gear')).toBeNull();
 });
 
 test.each([['.rv-tag', 'held'], ['.rv-tag-guard', 'defending']])(
@@ -272,4 +294,140 @@ test.each([['.rv-tag', 'held'], ['.rv-tag-guard', 'defending']])(
   await frame();
   expect(s.duel[latch]).toBe(false);
   expect(s.duel.player.guard).toBe(0);
+});
+
+const turiModes = [['Story', 1], ['Free Protest', 2], ['Turi Sandbox', 4]];
+const walks = turiModes.slice(1);
+
+async function launchMode(mode) {
+  click('.rv-modes button:nth-child(' + mode + ')');
+  click('.rv-primary');
+  await frame();
+  return last();
+}
+
+test.each(turiModes)('%s switches from Kit to a paint combo, back to Kit and then to an egg', async (_, mode) => {
+  const s = await launchMode(mode);
+  checkTuriActions();
+  click('.rv-kit-toggle');
+  click('button[data-kit=pad]');
+  await frame();
+  expect(s.duel.player.selected).toBe('pad');
+  checkTuriActions();
+
+  click('.rv-neon [aria-label="Laser"]');
+  await frame();
+  expect(s.duel.player.selected).toBeNull();
+  expect(s.neon.age).toBeGreaterThan(0);
+  for (let i = 0; i < 6; i++) await frame();
+  click('.rv-neon [aria-label="Paintball"]');
+  for (let i = 0; i < 4; i++) await frame();
+  expect(s.neon.linked).toBe(true);
+  expect(s.neon.marks).toHaveLength(1);
+  expect(s.boost).toBeGreaterThan(0);
+  for (let i = 0; i < 10; i++) await frame();
+  expect(s.neon.slingAge).toBe(-1);
+
+  key('KeyC');
+  await frame();
+  expect(s.duel.player.selected).toBe('ink');
+  key('Digit1');
+  key('Digit1', 'keyup');
+  await frame();
+  expect(s.duel.player.selected).toBeNull();
+  expect(s.art?.kind).toBe('egg');
+  expect(s.neon.marks).toHaveLength(1);
+  expect(localStorage.getItem(saveKey)).toBe(save);
+});
+
+test('the Kit sheet shares Turi’s pickups and can swap an idle tag item for flour', async () => {
+  const s = await launchMode(2);
+  key('KeyC');
+  await frame();
+  expect(s.duel.player.selected).toBe('ink');
+  click('.rv-kit-toggle');
+  expect(host.querySelectorAll('.rv-original-actions button')).toHaveLength(8);
+  expect(host.querySelectorAll('.rv-original li')).toHaveLength(s.gearPickups.length + 1);
+  const vest = s.gearPickups.find(pickup => pickup.id === 'vest');
+  Object.assign(s.player, { x: vest.x, z: vest.z });
+  await frame();
+  expect(host.querySelector('.rv-original li[data-on=true]')?.textContent).toContain('armor');
+  click('.rv-original-actions [aria-keyshortcuts="8"]');
+  await frame();
+  expect(s.duel.player.selected).toBeNull();
+  expect(s.art?.kind).toBe('flour');
+  expect(host.querySelector('.rv-kit-sheet')).toBeNull();
+  expect(s.equipped.vest).toBe(true);
+});
+
+test.each(walks)('%s exchanges Kit and rally ball with both the touch button and F', async (_, mode) => {
+  const s = await launchMode(mode);
+  const item = s.session.item;
+  expect(item.phase).toBe('loose');
+  key('KeyX');
+  await frame();
+  expect(s.duel.player.selected).toBe('chalk');
+  click('.rv-live-items button');
+  await frame();
+  expect(s.duel.player.selected).toBeNull();
+  expect(item.phase).toBe('packed');
+
+  key('KeyZ');
+  await frame();
+  expect(s.duel.player.selected).toBe('pad');
+  key('KeyF');
+  key('KeyF', 'keyup');
+  await frame();
+  expect(s.duel.player.selected).toBeNull();
+  expect(item.phase).toBe('equipped');
+  key('KeyG');
+  await frame();
+  expect(s.duel.player.selected).toBe('bloom');
+  expect(item.phase).toBe('packed');
+  expect(item.score).toBe(0);
+});
+
+test.each(walks)('%s displays collected gear alongside Kit and lets Turi start Cheer', async (_, mode) => {
+  const s = await launchMode(mode);
+  expect(host.querySelectorAll('.rv-gear .rv-gear-item')).toHaveLength(5);
+  expect(host.querySelector('.rv-cheer')).toBeNull();
+  key('KeyZ');
+  await frame();
+  const vest = s.gearPickups.find(pickup => pickup.id === 'vest');
+  Object.assign(s.player, { x: vest.x, z: vest.z });
+  await frame();
+  expect(host.querySelectorAll('.rv-gear [data-equipped=true]')).toHaveLength(1);
+  expect(s.equipped.vest).toBe(true);
+  expect(s.duel.player.selected).toBe('pad');
+
+  Object.assign(s.player, { x: s.cheer.x, z: s.cheer.z });
+  await frame();
+  expect(s.cheer.taken).toBe(true);
+  expect(host.querySelector('.rv-cheer')?.disabled).toBe(false);
+  if (mode === 2) click('.rv-cheer');
+  else key('KeyB');
+  await frame();
+  expect(s.duel.player.selected).toBeNull();
+  expect(s.cheer.age).toBeGreaterThan(0);
+  expect(s.cheer.usedAt).toBe(s.session.rounds);
+  expect(localStorage.getItem(saveKey)).toBe(save);
+});
+
+test('a live walk opened from Bonus restores the whole equipment sheet and waits for free hands', async () => {
+  click('.rv-bonus-tab');
+  await frame();
+  const s = await launchMode(2);
+  expect(s.civic).toBeFalsy();
+  checkTuriActions();
+  click('.rv-kit-toggle');
+  expect(host.querySelectorAll('.rv-original-actions button')).toHaveLength(8);
+  click('.rv-original-actions [aria-keyshortcuts="1"]');
+  await frame();
+  expect(s.art?.kind).toBe('egg');
+  expect(host.querySelector('.rv-live-items button')?.disabled).toBe(true);
+  key('KeyF');
+  await frame();
+  expect(s.session.item.phase).toBe('loose');
+  for (let i = 0; i < 35; i++) await frame();
+  expect(host.querySelector('.rv-live-items button')?.disabled).toBe(false);
 });

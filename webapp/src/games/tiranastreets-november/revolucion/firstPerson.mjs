@@ -35,7 +35,8 @@ export function updateView(s, previousAge) {
   if (kind === 'fireworks') {
     for (let i = 0; i < burstTimes.length; i++) {
       if (previousAge >= burstTimes[i]) continue;
-      v.blooms[i].yaw = v.yaw;
+      // Follow and orbit cameras can face either way on a live walk.
+      v.blooms[i].yaw = s.session?.camera.yaw ?? v.yaw;
       v.blooms[i].pitch = v.pitch;
     }
   }

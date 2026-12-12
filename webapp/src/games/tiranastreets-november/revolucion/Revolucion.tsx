@@ -20,14 +20,16 @@ import { ViewControls } from './ViewControls';
 import { civicRoute, civicTask, civicStops } from './civicMission.mjs';
 import { NeonBar } from './NeonBar';
 import { canPlayNeon, neonActive, neonBonus, type NeonAction } from './neon.mjs';
+import { OriginalGear } from './OriginalGear';
 import { GearBar } from './GearBar';
 import { cheerStatus, cheerBeats, cheerBonus } from './cheer.mjs';
 import { artDuration, artKinds, type ArtKind } from './artActions.mjs';
 import './revolucion.css';
 import { fixedClock } from './fixedClock.mjs';
-import { nextCamera, cameraInput } from './sessionCamera.mjs';
+import { nextCamera, cameraInput, turnCamera } from './sessionCamera.mjs';
 import { modes, type SessionConfig } from './session.mjs';
-import { ModeTabs, Setup, LiveHUD, sessionHUD, type EventKey } from './SessionUI';
+import { ModeTabs, Setup, LiveHUD, sessionHUD, ballAvailable, type EventKey } from './SessionUI';
+import './originalGear.css';
 
 type Phase = 'loading' | 'briefing' | 'preview' | 'playing' | 'paused' | 'result' | 'error';
 type March = ReturnType<typeof begin>;
@@ -246,6 +248,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   }, [reload, audio]);
 
   function launch() {
+    setBonus(false);
     setRun(setup);
     setAttempt(n => n + 1);
     start();
@@ -317,6 +320,8 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           if (liveInput) {
             liveInput.dodge = padActions.dodge = liveInput.use = padActions.use = false;
             liveInput.event = padActions.event = undefined;
+            liveInput.art = liveInput.neon = undefined;
+            liveInput.cheer = false;
             liveInput.action = holding;
             liveInput.actionTap = false;
           }
@@ -376,12 +381,34 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     return () => window.removeEventListener('keydown', back);
   }, [phase]);
 
+  function usesEyeView() {
+    return march.session ? march.session.camera.kind === 'first' : march.view.enabled;
+  }
+
+  // A classic action and a kit action share the hands. Change equipment
+  // at the beginning of the same fixed tick, preserving the original tap.
+  function switchHands() {
+    const { duel, session } = march;
+    if (duel.player.action || session?.item.phase === 'passing' ||
+        session?.camera.kind === 'spectator' || session?.camera.kind === 'overview') return false;
+    if (duel.player.selected || duel.commands.some(c => c.type === 'select')) {
+      commandArcade(march, { type: 'select', kind: null });
+    }
+    return true;
+  }
+
+  function useBall() {
+    if (request.current || !ballAvailable(march)) return;
+    if (march.session?.camera.kind === 'overview' || switchHands()) controls.current.use = true;
+  }
+
   function choose(kind: Tap) {
-    if (march.duel.player.selected || request.current || march.art || march.cheer.age >= 0) return;
+    if (march.session?.police || request.current || march.art || march.cheer.age >= 0) return;
     if (march.civic && kind !== 'egg' && kind !== 'tomato' && kind !== 'flour') return;
     if (kind === 'laser' || kind === 'sling') {
       if (!canPlayNeon(march, kind)) return;
     } else if (neonActive(march.neon) || (kind === 'cheer' && cheerStatus(march) !== 'ready')) return;
+    if (!switchHands()) return;
     request.current = kind;
     return true;
   }
@@ -393,6 +420,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
 
   function toggleView() {
     cancelArcade(march);
+    releaseDisplay();
     if (march.session) {
       touch.current.action = false;
       actionTap.current = false;
@@ -405,7 +433,6 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       setView(hud(march));
       return;
     }
-    releaseDisplay();
     march.view.enabled = firstPerson.current = !march.view.enabled;
     march.view.yaw = march.view.pitch = 0;
     setView(hud(march));
@@ -413,7 +440,8 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
 
   function drag(dx: number, dy: number) {
     const scale = 2.5 / Math.max(320, Math.min(window.innerWidth, window.innerHeight));
-    if (march.duel.player.selected) aimArcade(march, dx*scale, -dy*scale*.7);
+    if (march.session) turnCamera(march.session.camera, dx*scale, -dy*scale*.7);
+    else if (march.duel.player.selected) aimArcade(march, dx*scale, -dy*scale*.7);
     else look(march.view, dx * scale, -dy * scale * .7);
   }
 
@@ -424,7 +452,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     };
     return {
       onPointerDown(e) {
-        if (e.button !== 0 || !march.view.enabled || press.current || !choose(kind)) return;
+        if (e.button !== 0 || !usesEyeView() || press.current || !choose(kind)) return;
         if (captureCityPointer(e.currentTarget, e.pointerId, releaseDisplay)) {
           press.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
           march.view.held = kind;
@@ -440,7 +468,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       onPointerUp: finish, onPointerCancel: finish, onLostPointerCapture: finish,
       onContextMenu: e => e.preventDefault(),
       // A keyboard or assistive-technology click has no pointer press.
-      onClick: e => { if (!march.view.enabled || !e.detail) choose(kind); }
+      onClick: e => { if (!usesEyeView() || !e.detail) choose(kind); }
     };
   };
 
@@ -454,7 +482,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         const index = ['KeyZ','KeyX','KeyC','KeyG','KeyT'].indexOf(e.code);
         if (index !== -1) {
           e.preventDefault();
-          if (!e.repeat) commandArcade(march,{type:'select',kind: (['pad','chalk','ink','bloom',null] as const)[index]});
+          if (!e.repeat && !request.current && !controls.current.use) commandArcade(march,{type:'select',kind: (['pad','chalk','ink','bloom',null] as const)[index]});
           return;
         }
         if (march.duel.player.selected && ['Enter','KeyQ','KeyR'].includes(e.code)) {
@@ -469,12 +497,11 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           e.preventDefault();
           if (e.repeat) return;
           if (e.code === 'KeyV') return toggleView();
-          if (e.code === 'KeyF') controls.current.use = true;
+          if (e.code === 'KeyF') useBall();
           else if (e.code === 'KeyQ') controls.current.dodge = true;
           else keys.current.add(e.code);
           return;
         }
-        if (!movementKeys.has(e.code)) return;
       }
       const digit = /^(?:Digit|Numpad)([1-8])$/.exec(e.code);
       if ((digit || e.code === 'KeyB' || e.code === 'KeyV') && !e.ctrlKey && !e.altKey && !e.metaKey) {
@@ -482,7 +509,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         if (e.repeat) return;
         if (e.code === 'KeyV') return toggleView();
         const kind = digit ? hotkeys.get(Number(digit[1]))! : 'cheer';
-        if (choose(kind) && march.view.enabled && kind !== 'laser' && kind !== 'cheer') {
+        if (choose(kind) && usesEyeView() && kind !== 'laser' && kind !== 'cheer') {
           press.current = e.code;
           march.view.held = kind;
         }
@@ -532,9 +559,31 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const filledSegments = view.task ? view.index + view.task.percent / 100 : view.push * chapter.stops.length;
   const pauseButton = <button className="rv-icon" onClick={pause} aria-label="Pause"><Pause size={21} fill="currentColor" /></button>;
   const prompt = view.response ? 'Release for the reply' : (contest && view.clash.window ? 'Tap ' : 'Hold ') + view.action;
-  const cheerLabel = view.cheer === 'spent' ? 'Next objective' : view.cheer === 'busy' ? 'Wait' : '+' + cheerBonus + 's';
+  const liveTuri = view.live && !view.live.police && view.live.camera !== 'spectator' && view.live.camera !== 'overview';
+  const cheerLabel = view.cheer === 'spent' ? 'Next objective' : view.cheer === 'busy' ? 'Wait' : '+' + cheerBonus + (view.live ? 's sprint' : 's');
   const kit = !!view.arcade?.selected;
+  const handsBusy = !!view.arcade?.action || march.session?.item.phase === 'passing';
+  const classicActions = <div className={kit || view.live ? 'rv-quick' : 'rv-classic'}>
+      {!bonus && <NeonBar neon={view.neon} index={view.live?.rounds ?? view.index} laserReady={!handsBusy && view.laserReady} slingReady={!handsBusy && view.slingReady}
+        choose={choose} bind={bind} holding={view.camera.held === 'sling'} />}
+      <fieldset className="rv-art-lock" hidden={!view.live && view.neon.slingAge >= 0}
+        disabled={handsBusy || view.cheer === 'playing' || neonActive(view.neon)}>
+        <ArtBar current={view.art} remaining={view.remaining} bind={bind} held={view.camera.held}
+          choices={view.task ? view.near && !view.task.listen && !view.art ? view.task.choices : [] : undefined} />
+      </fieldset>
+      {view.cheer !== 'missing' && <button className="rv-cheer" data-status={view.cheer}
+        aria-label={view.cheer === 'playing' ? 'Cheering · beat ' + view.beat + ' of 4' : 'Cheer · ' + cheerLabel}
+        aria-keyshortcuts="B" disabled={handsBusy || view.cheer !== 'ready'} onClick={() => choose('cheer')}>
+        <img src="/assets/tirana-streets/revolucion/cheer-bat.png" alt="" draggable={false} />
+        <kbd>B</kbd>
+        <span>Cheer{view.cheer === 'playing'
+          ? <b>{cheerBeats.map((at, i) => <i key={at} data-lit={i < view.beat} />)}</b>
+          : <small>{cheerLabel}</small>}</span>
+      </button>}
+
+  </div>;
   const kitHelp = <div className="rv-kit-help">
+    {!march.session?.police && <p>Choose a street activity directly to put the tag item away. Use 1–5 and 8 for street art, 6 for Laser, 7 for Paintball and B for Cheer after collecting the bat. Walk over a glowing ring to wear its gear.</p>}
     <p>Kit · Use Z for Foam pad, X for Chalk, C for Ink or G for Bloom. Drag Tag to aim. Hold and release Ink. Enter tags, R guards, Q dodges and T stows.</p>
     <label><input type="checkbox" checked={motion.shake} onChange={e => setMotion({...motion,shake:e.target.checked})}/> Contact shake</label>
     <label><input type="checkbox" checked={motion.bob} onChange={e => setMotion({...motion,bob:e.target.checked})}/> Head bob</label>
@@ -626,8 +675,9 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     </section>}
     {playing && march.session && view.live && <LiveHUD view={view.live} camera={march.session.camera}
       changeCamera={toggleView} queue={e => controls.current.event = e}
-      use={() => controls.current.use = true} dodge={() => controls.current.dodge = true}
+      use={useBall} dodge={() => controls.current.dodge = true}
       tools={<>{soundButton}{pauseButton}<TankLevels trucks={view.trucks} /></>}>
+      {liveTuri && classicActions}
       <div className="rv-controls">
         <MovementStick className="rv-stick" label={view.live.camera === 'spectator' ? 'Move camera' : view.live.police ? 'Move officer' : 'Move Turi'}
           disabled={false} deadzone={.08} claim={() => true} release={() => {}}
@@ -697,24 +747,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         {view.near ? view.task && !view.task.listen ? view.task.label : <><Megaphone size={17} />{prompt}<kbd>E</kbd></>
           : <><ArrowUp size={18} style={{transform: 'rotate(' + (view.bearing - (kit ? march.duel.yaw : 0)) + 'rad)'}} /> {view.meters} m</>}
       </div>
-      {!kit && <>
-      {!bonus && <NeonBar neon={view.neon} index={view.index} laserReady={view.laserReady} slingReady={view.slingReady}
-        choose={choose} bind={bind} holding={view.camera.held === 'sling'} />}
-      <fieldset className="rv-art-lock" hidden={view.neon.slingAge >= 0}
-        disabled={view.cheer === 'playing' || neonActive(view.neon)}>
-        <ArtBar current={view.art} remaining={view.remaining} bind={bind} held={view.camera.held}
-          choices={view.task ? view.near && !view.task.listen && !view.art ? view.task.choices : [] : undefined} />
-      </fieldset>
-      {view.cheer !== 'missing' && <button className="rv-cheer" data-status={view.cheer}
-        aria-label={view.cheer === 'playing' ? 'Cheering · beat ' + view.beat + ' of 4' : 'Cheer · ' + cheerLabel}
-        aria-keyshortcuts="B" disabled={view.cheer !== 'ready'} onClick={() => choose('cheer')}>
-        <img src="/assets/tirana-streets/revolucion/cheer-bat.png" alt="" draggable={false} />
-        <kbd>B</kbd>
-        <span>Cheer{view.cheer === 'playing'
-          ? <b>{cheerBeats.map((at, i) => <i key={at} data-lit={i < view.beat} />)}</b>
-          : <small>{cheerLabel}</small>}</span>
-      </button>}
-      </>}
+      {classicActions}
       <div className="rv-controls">
         <MovementStick className="rv-stick" label="Move Turi" disabled={false} deadzone={.08}
           claim={() => true} release={() => {}} move={(x, y) => { touch.current.x = x; touch.current.y = y; }} />
@@ -727,7 +760,13 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       </div>
     </section>}
     {playing && !surrender && view.arcade && <ArcadeBar story={!march.session} view={view.arcade}
-      send={command => commandArcade(march,command)} />}
+      send={command => {
+        if (command.type !== 'select' || (!request.current && !controls.current.use))
+          commandArcade(march,command);
+      }}>
+      {!march.session?.police && <OriginalGear march={march} disabled={handsBusy}
+        choose={choose} />}
+    </ArcadeBar>}
     {(phase === 'paused' || phase === 'result') && march.session && view.live && <section className="rv-overlay">
       <div className="rv-panel rv-live-pause">
         <div className="rv-kicker">{modes[march.session.mode]} · {phase === 'paused' ? 'Paused' : 'Shift complete'}</div>
@@ -738,6 +777,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
             'Each call moves the crowd. Follow the arrow to the ring. In contact, tap Push for a short physical response.'}</p>
           <p>Hold E in the ring. F picks up, equips and passes the ball to the turquoise circle. Hold R to guard or tap Q to dodge.</p>
           {kitHelp}
+          {!march.session.police && <GearBar equipped={view.equipped} armor={view.armor} detailed />}
           <p>V cycles cameras. Drag or use I J K L to look around. Pinch or use + / − to zoom. Spectator moves the camera independently.</p>
           <button className="rv-primary" onClick={start}><Play size={18} /> Resume</button>
         </>}

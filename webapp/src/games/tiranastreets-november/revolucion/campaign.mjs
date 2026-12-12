@@ -141,9 +141,10 @@ export function begin(stage, bonus = false, config = null) {
     trucks: bonus ? [] : createTrucks(stage), previousTruck: '', wet: 0, patrolAge: -1,
     clash: startClash(), view: startView(), contact, duel,
     slip: { age: -1, x: 0, z: 0 },
-    gearPickups: bonus || session ? [] : gearFor(stage), equipped: { mask: false, goggles: false, helmet: false, vest: false, motorbike: false },
+    gearPickups: bonus || session?.police ? [] : gearFor(stage, !!session),
+    equipped: { mask: false, goggles: false, helmet: false, vest: false, motorbike: false },
     armor: 0, gearNotice: '', gearNoticeTime: 0,
-    cheer: startCheerPickup(stage), neon: startNeon(),
+    cheer: startCheerPickup(stage, !!session), neon: startNeon(),
     progress: 0, response: false, chanting: false, joined: 0, pulse: 0, prints: 0,
     nextEffect: 4, sequence: 0, hazards, events, notice: '', noticeTime: 0,
     art: /** @type {import('./artActions.mjs').ArtAction | null} */ (null),
@@ -266,7 +267,13 @@ function walk(s, input, dt) {
     keepInLane(friend, s.stage, s.trucks);
     friend.moving = amount > 0;
   }
-  if (s.session) return;
+  if (s.session) {
+    if (s.session.camera.kind !== 'spectator') {
+      collectGear(s);
+      if (!s.session.police && s.session.camera.kind !== 'overview') collectCheer(s);
+    }
+    return;
+  }
   for (const item of s.pickups) {
     if (item.taken || distance(p, item) > 1.65) continue;
     const print = prints[item.type];
@@ -277,12 +284,21 @@ function walk(s, input, dt) {
     s.boost += print.boost || 0;
     notify(s, 'pickup', print.name + '  ·  ' + print.benefit);
   }
-  if (!s.cheer.taken && distance(p, s.cheer) <= 1.65) {
+  collectCheer(s);
+  collectGear(s);
+}
+
+function collectCheer(s) {
+  if (!s.cheer.taken && distance(s.player, s.cheer) <= 1.65) {
     s.cheer.taken = true;
     s.gearNotice = cheerItem.name + '  ·  Tap Cheer or press B';
     s.gearNoticeTime = 2.4;
     notify(s, 'pickup');
   }
+}
+
+function collectGear(s) {
+  const p = s.player;
   for (const item of s.gearPickups) {
     if (item.taken || distance(p, item) > 1.65) continue;
     item.taken = true;
@@ -365,6 +381,34 @@ function stepPatrol(s, dt) {
   if (before < patrolDelay && s.patrolAge >= patrolDelay) notify(s, 'crackle');
 }
 
+function stepActivities(s, input, dt) {
+  const previousAge = s.art?.age ?? -1;
+  stepCheer(s, input.cheer, dt);
+  s.art = stepArt(s.art, s.cheer.age < 0 && !neonActive(s.neon) ? input.art : undefined, dt, s.events, s.view.held);
+  stepNeon(s, input.neon, dt);
+  updateView(s, previousAge);
+}
+
+// The two live walks share Story's display clocks. Keep the rally ball in
+// its pack during a display and let an existing pass finish uninterrupted.
+function liveActivities(s, input, dt) {
+  const { camera, item, police } = s.session;
+  if (police) return input;
+  const observing = camera.kind === 'spectator' || camera.kind === 'overview';
+  const busy = observing || s.duel.player.selected || s.duel.player.action || item.phase === 'passing';
+  if (busy) s.view.held = undefined;
+  s.view.enabled = camera.kind === 'first';
+  s.view.yaw = camera.yaw;
+  s.view.pitch = clamp(camera.pitch, -.44, .44);
+  stepActivities(s, busy ? {} : input, dt);
+  if (!s.art && !neonActive(s.neon) && s.cheer.age < 0) return input;
+  if (item.phase === 'equipped') {
+    item.phase = 'packed';
+    item.poseAge = -1;
+  }
+  return input.use ? { ...input, use: false } : input;
+}
+
 // Mutate one live simulation. Callers pause by not stepping, and drain events after each frame.
 export function step(s, input, dt) {
   if (s.outcome) return;
@@ -386,14 +430,15 @@ export function step(s, input, dt) {
   input = prepareArcade(s, input, dt);
   if (s.session) {
     walk(s, sessionMove(s, input, dt), dt);
+    input = liveActivities(s, input, dt);
     pressure(s, dt);
     stepSession(s, input, dt, effects);
     finishArcade(s, dt);
     return;
   }
   walk(s, input, dt);
-  const previousAge = s.art?.age ?? -1;
   if (s.civic) {
+    const previousAge = s.art?.age ?? -1;
     if (!s.seconds) {
       s.outcome = 'timeout';
       notify(s, 'lose');
@@ -401,10 +446,7 @@ export function step(s, input, dt) {
     updateView(s, previousAge);
     return;
   }
-  stepCheer(s, input.cheer, dt);
-  s.art = stepArt(s.art, s.cheer.age < 0 && !neonActive(s.neon) ? input.art : undefined, dt, s.events, s.view.held);
-  stepNeon(s, input.neon, dt);
-  updateView(s, previousAge);
+  stepActivities(s, input, dt);
   pressure(s, dt);
   if (s.seconds > 0 && s.resolve > 0) stepContact(s, dt, effects);
   finishArcade(s, dt);

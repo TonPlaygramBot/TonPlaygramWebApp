@@ -33,9 +33,17 @@ The **rally ball** starts beside the player. Use the context button or F to pick
 - The weather presets use the city’s lighting and precipitation system. The fleet keeps its refill cycle. Suspension, wheels, lights and wet reflections react to vehicle state. Window cracks and fire on the empty patrol cars are scripted effects. They do not model damage to individual vehicle parts.
 - The new sessions use the existing local play area in Skanderbeg Square. Follow and orbit camera clearance covers the two trucks. Other building and prop occlusion, full mobile GPU profiling and per-device tuning remain open. No new third-party art or dependencies were added.
 
+### Turi’s equipment and street activities
+
+In **Story**, **Free Protest** and **Riot Sandbox** as Turi, tap **Kit** to see both the four tag items and the original activities. Scroll to **Pickups** for current distances to the five wearables and the inflatable bat. Walk over the rings to collect them. The status changes to Equipped or Covered, and the vest shows the remaining armor. The three practice exercises support the same equipment. The officer keeps the police controls and Turi’s street collection stays separate from the bonus mission.
+
+The original activity buttons remain accessible with a tag item selected. Tap a button directly or use **1** Egg, **2** Tomato, **3** Stone, **4** Flame, **5** Fireworks, **6** Laser, **7** Paintball or **8** Flour. The game puts away the selected tag item automatically. Hold an activity in first person to preview it and move the view. A tag already in progress needs to finish first. In live sessions **F** or the rally ball button switches back to ball handling.
+
+After collecting the bat, tap **Cheer** or press **B**. In the untimed modes, a cheer grants four seconds of sprint per round. Story retains the four-second mission time bonus. The Neon combo rewards each objective or round once. Live activities and gear do not change Story saves or collectible prints.
+
 ## Arcade contact
 
-Open **Kit** in Story, Free Protest, Police or Riot Sandbox. Use the left stick to move and drag **Tag** to aim. You can also drag the view before a tap. Hold **Guard** to brace, use **Dodge** to step away and tap **Stow** to go back to the normal controls. **V** changes the camera. Head bob and camera shake are optional in Pause. Reduced motion takes priority.
+Open **Kit** in Story, Free Protest, Police or Riot Sandbox. Use the left stick to move and drag **Tag** to aim. You can also drag the view before a tap. Hold **Guard** to brace, use **Dodge** to step away and tap **Stow** to put the selected item away without starting another activity. **V** changes the camera. Head bob and camera shake are optional in Pause. Reduced motion takes priority.
 
 | Kit | Key | Interaction |
 | --- | --- | --- |

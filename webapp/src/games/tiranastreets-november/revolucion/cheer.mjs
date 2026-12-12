@@ -5,14 +5,14 @@ export const cheerDuration = 2.1;
 export const cheerBonus = 4;
 export const cheerItem = { name: 'Baseball bat', color: '#ffbd55' };
 
-export function startCheerPickup(stage) {
-  return { x: stage % 2 ? -1.15 : 1.15, z: -2.35, taken: false, age: -1, usedAt: -1 };
+export function startCheerPickup(stage, live = false) {
+  return { x: live ? 4.4 : stage % 2 ? -1.15 : 1.15, z: live ? -.3 : -2.35, taken: false, age: -1, usedAt: -1 };
 }
 
-export function cheerStatus({ cheer, index, art, neon }) {
+export function cheerStatus({ cheer, index, session, art, neon }) {
   if (!cheer.taken) return 'missing';
   if (cheer.age >= 0) return 'playing';
-  if (cheer.usedAt === index) return 'spent';
+  if (cheer.usedAt === (session?.rounds ?? index)) return 'spent';
   return art || neonActive(neon) ? 'busy' : 'ready';
 }
 
@@ -27,7 +27,7 @@ export function cheerPulse(age) {
 export function stepCheer(march, request, dt) {
   const { cheer } = march;
   if (request && cheerStatus(march) === 'ready') {
-    cheer.usedAt = march.index;
+    cheer.usedAt = march.session?.rounds ?? march.index;
     cheer.age = 0;
     march.gearNotice = 'Tirana! Tirana!';
     march.gearNoticeTime = cheerBeats[3];
@@ -39,9 +39,12 @@ export function stepCheer(march, request, dt) {
     if (previous >= beat || cheer.age < beat) continue;
     if (beat === cheerBeats.at(-1)) {
       march.events.push('encore');
-      march.seconds += cheerBonus;
+      // Open-ended sessions have no countdown. The encore gives Turi
+      // the same number of seconds of free sprint instead.
+      if (march.session) march.boost += cheerBonus;
+      else march.seconds += cheerBonus;
       march.pulse = 1;
-      march.gearNotice = 'Crowd cheer  ·  +' + cheerBonus + 's';
+      march.gearNotice = 'Crowd cheer  ·  ' + (march.session ? 'Sprint ' : '') + '+' + cheerBonus + 's';
       march.gearNoticeTime = 1.8;
     } else {
       march.events.push('cheer');

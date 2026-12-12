@@ -28,7 +28,7 @@ import { begin, effects, goal, radius, distance, prints, slipDuration } from './
 import { loadTuri } from './turi';
 import { loadPolice } from './police';
 import { routeFor } from './route.mjs';
-import { artDuration, isPrint, paintTime } from './artActions.mjs';
+import { artDuration, isPrint, paintTime, releaseTime } from './artActions.mjs';
 import { createStreetArt } from './streetArt';
 import { createFireworks } from './fireworks';
 import { createFestivalGlow } from './festivalGlow';
@@ -278,6 +278,9 @@ function buildMarch(
   const focus = new THREE.Vector3();
   const closeup = new THREE.Vector3();
   const tile = { x: 0, z: 0 };
+  const paving = new THREE.Vector3();
+  let framedPrint: March['art'] = null;
+  let placed = false;
   const view = { target: new THREE.Vector3(), elapsed: 0 };
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let time = 0, stage = -1, exhibitView = 0, clashView = 0, truckView = 0;
@@ -427,19 +430,22 @@ function buildMarch(
     const stride = Math.min(1, speed / 4);
     turi.group.position.set(p.x, 0, p.z);
     const action = march.art;
-    const tossAge = session ? session.item.poseAge : action && action.kind !== 'fireworks' ? action.age : -1;
+    const tossAge = action && action.kind !== 'fireworks' ? action.age : session?.item.poseAge ?? -1;
     const exhibit = action && isPrint(action.kind) ? action : null;
     const showAge = action?.kind === 'fireworks' ? action.age : -1;
     const lens = march.view;
-    const first = lens.enabled && !intro && !previewRows && !!displayKind(march);
+    const liveArt = !!session && !session.police && (!!action || neonActive(march.neon) || march.cheer.age >= 0);
+    const first = !intro && !previewRows && (session ? liveArt && session.camera.kind === 'first'
+      : lens.enabled && !!displayKind(march));
     const paintAge = march.neon.slingAge;
-    const paintPitch = .15 + lens.pitch;
-    const paintView = first || reduceMotion.matches || march.slip.age >= 0 ? 0 :
+    const paintPitch = session ? THREE.MathUtils.clamp(session.camera.pitch,-.29,.59) : .15 + lens.pitch;
+    const paintView = session || first || reduceMotion.matches || march.slip.age >= 0 ? 0 :
       THREE.MathUtils.smoothstep(paintAge, 0, .38) * THREE.MathUtils.smoothstep(slingDuration - paintAge, 0, .42);
     // In the mural mission the panel belongs to the objective. Looking
     // around it can never move the assigned panel.
     const panel = civic?.printAt;
-    const yaw = first ? lens.yaw + (panel ? Math.atan2(panel.x - p.x, p.z - panel.z) : 0) : 0;
+    const yaw = session ? session.camera.yaw :
+      first ? lens.yaw + (panel ? Math.atan2(panel.x - p.x, p.z - panel.z) : 0) : 0;
     const right = Math.sin(yaw), ahead = Math.cos(yaw);
     const clash = march.clash;
     const rushing = clash.active && clash.call > 0;
@@ -458,7 +464,7 @@ function buildMarch(
       : stride > .1 && !(tossAge >= 0 && tossAge < .72) ? Math.atan2(-p.vx, -p.vz) : 0;
     const turn = angle - turi.group.rotation.y;
     if (equipped) turi.group.rotation.y = -duel.player.facing;
-    else if (first) turi.group.rotation.y = -yaw;
+    else if (first || liveArt) turi.group.rotation.y = -yaw;
     else if (intro) turi.group.rotation.y = Math.PI - (tall ? .12 : .38);
     else turi.group.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-16 * dt));
     const brace = session?.guard || session && session.pushTime > .25;
@@ -475,7 +481,7 @@ function buildMarch(
       }
       props.update(session.item, propFrame(march), reduceMotion.matches, session.police || session.camera.kind === 'first' ? undefined : palm);
     }
-    if (first && tossAge >= 0) {
+    if (first && action && tossAge >= 0) {
       // Seat the rounded produce above the palm, clear of the thumb.
       if (action?.kind === 'egg' || action?.kind === 'tomato') {
         const inset = action.kind === 'egg' ? .055 : .04;
@@ -483,22 +489,48 @@ function buildMarch(
         palm.z -= right * inset - ahead * .018;
         palm.y += .042;
       }
-      // The display is restricted to nearby paving, inside the march lane.
-      const span = exhibit ? 1.45 : 2.2;
+    }
+    if (framedPrint !== action) {
+      framedPrint = action;
+      placed = false;
+      art.group.position.set(0,0,0);
+      art.group.rotation.y = 0;
+    }
+    if (action && tossAge >= 0 && (first || session) && !placed) {
+      // Live views can face any street. Seat the card in front of the
+      // performer, then leave its print fixed as the player turns or walks.
+      const span = session ? first ? 2.7 : 3.8 : exhibit ? 1.45 : 2.2;
       tile.x = p.x + right * span;
       tile.z = p.z - ahead * span;
       keepInLane(tile, stage, march.trucks);
+      if (session) {
+        art.group.position.set(p.x,0,p.z);
+        art.group.rotation.y = -yaw;
+        paving.set(tile.x,0,THREE.MathUtils.clamp(tile.z,-72,3));
+        art.group.worldToLocal(scene.localToWorld(paving));
+        tile.x = paving.x;
+        tile.z = paving.z;
+        art.group.worldToLocal(scene.localToWorld(palm));
+      }
+      placed = action.age >= releaseTime;
     }
-    art.update(action, palm, reduceMotion.matches, panel ?? (first ? tile : undefined), first, lens.surface);
+    art.update(action, palm, reduceMotion.matches, panel ?? (first || session ? tile : undefined), first, lens.surface);
     fireworks.update(showAge, reduceMotion.matches, lens.blooms);
     // Without the camera move, frame a smaller display just below the HUD.
     const calm = reduceMotion.matches;
     festivalGlow.update(showAge, calm, showAge > 0 ? turi.group.worldToLocal(turi.festivalPosition(palm)) : undefined, first);
-    fireworks.group.scale.setScalar(calm && !first ? .7 : 1);
-    fireworks.group.position.set(p.x, first ? -1.9 : calm ? -.48 : -1.2, p.z - (calm && !first ? 5 : 0));
+    // Live mode keeps its user-controlled camera. Fit the five flowers
+    // below the top edge of the normal follow view without a camera cut.
+    fireworks.group.scale.setScalar(session && !first ? .55 : calm && !first ? .7 : 1);
+    fireworks.group.position.set(p.x, first ? -1.9 : session ? -.84 : calm ? -.48 : -1.2,
+      p.z - (!session && calm && !first ? 5 : 0));
     neon.group.position.copy(turi.group.position);
     neon.group.rotation.set(0, -yaw, 0, 'YXZ');
-    if (paintView) {
+    if (session && first) {
+      // Clear the eye position so the fan is visible above the mural.
+      neon.group.position.x += right * 4.8;
+      neon.group.position.z -= ahead * 4.8;
+    } else if (paintView) {
       neon.group.position.x += paintView * .43;
       neon.group.position.z -= paintView * 2.9;
     }
@@ -565,10 +597,10 @@ function buildMarch(
       keepInLane(group.position, stage, march.trucks);
       animate(time, Math.abs(stepAside) * .64, march.index === i ? .9 : .1);
     }));
-    turi.group.visible = !previewRows && !session?.police && (eyeView || session?.camera.kind !== 'first');
+    turi.group.visible = !previewRows && !session?.police && (eyeView || first || session?.camera.kind !== 'first');
     if (previewRows) for (const actor of people) actor.group.visible = false;
     const halfWidth = unit.draw(march, dt, previewRows, people, floor, calm);
-    breeze.visible = !previewRows;
+    breeze.visible = !previewRows && !eyeView && session?.camera.kind !== 'first';
     drone.visible = !previewRows && !civic && !ending;
     const overhead = march.hazards.find(h => h.type === 'drone');
     const follow = 1 - Math.exp(-dt * (overhead ? 3 : 1.6));
@@ -614,7 +646,6 @@ function buildMarch(
       (1 - THREE.MathUtils.smoothstep(tossAge, .93, 1.2));
     const showClose = ending || first || paintView > .4 || (showAge > .12 && showAge < 3.6 && !calm);
     if (!showClose) profileSide = p.x > 3.7 ? -1 : 1;
-    displayGear(march, time, calm, !!session || intro || !!previewRows || !!civic || slipView > .3 || showClose, tall);
     if (civic || session) for (const print of posters) print.visible = false;
     march.pickups.forEach((item, i) => {
       const print = posters[item.type];
@@ -656,7 +687,7 @@ function buildMarch(
       THREE.MathUtils.smoothstep(artDuration(exhibit?.kind ?? 'egg') - tossAge, 0, .77);
     // Move in only while Turi stands still. Walking or a nearby warning
     // immediately starts easing back to the normal follow camera.
-    if (!exhibit || reduceMotion.matches || intro) exhibitView = 0;
+    if (session || !exhibit || reduceMotion.matches || intro) exhibitView = 0;
     else {
       const clear = !march.hazards.some(h => distance(p, h) < 8);
       const still = clear && speed < .3 && distance(p, art.displayPosition) < 5;
@@ -868,6 +899,8 @@ function buildMarch(
     camera.position.applyMatrix4(scene.matrixWorld);
     camera.lookAt(focus.applyMatrix4(scene.matrixWorld));
     camera.updateMatrixWorld();
+    displayGear(march, time, calm, intro || !!previewRows || !!civic || slipView > .3 || ending ||
+      (!session && showClose), tall, first || eyeView, camera);
     if (!intro && !previewRows && paintAge >= 0) {
       if (!mural) {
         mural = createPaintMural();

@@ -3,6 +3,7 @@ import { startCamera, stepCamera } from './sessionCamera.mjs';
 import { direct, startDirector } from './director.mjs';
 import { createInteraction, stepInteraction } from './interaction.mjs';
 import { keepInLane } from './streetLayout.mjs';
+import { hasBonus, staggerFactor } from './gear.mjs';
 
 /** @typedef {{mode:'free'|'police'|'sandbox', count:number, police:boolean, seed:number, tension:number, hour:'day'|'dusk'|'night', weather:'clear'|'rain'|'fog', practice?:'contact'|'guard'|'panel'}} SessionConfig */
 
@@ -186,8 +187,16 @@ export function stepSession(s, input, dt, effects) {
   u.impact = Math.max(0, u.impact - dt);
   if (pressure > .65 && !u.guard && !u.dash && !u.impact) {
     u.impact = 1.5;
-    s.stagger = .24;
-    s.resolve = bound(s.resolve - 5);
+    let loss = 5;
+    if (!u.police) {
+      const absorbed = Math.min(s.armor, loss);
+      s.armor -= absorbed;
+      loss -= absorbed;
+      // A second contact cannot shorten recovery from a simultaneous slip.
+      const duration = .24 * (hasBonus(s.equipped, 'helmet') ? staggerFactor : 1);
+      s.stagger = Math.max(s.stagger, duration);
+    } else s.stagger = .24;
+    s.resolve = bound(s.resolve - loss);
     s.events.push('hit');
   }
   if (u.action || u.guard) s.stamina = bound(s.stamina - (u.guard ? 21 : 19) * dt);

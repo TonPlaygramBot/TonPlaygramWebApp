@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode, type PointerEvent } from 'react';
 import { Backpack, CircleDot, Droplets, Footprints, Gem, Hand, Heart, Shield, Star, X } from 'lucide-react';
 import { captureCityPointer } from '../captureCityPointer';
 import { kits, type Kit, type startArcade } from './arcade.mjs';
@@ -120,7 +120,7 @@ function TagMeter({ view }: { view: View }) {
   </>;
 }
 
-export function ArcadeBar({ view, story, send }: { view: View; story: boolean; send: Send }) {
+export function ArcadeBar({ view, story, send, children }: { view: View; story: boolean; send: Send; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const { selected } = view;
@@ -156,8 +156,8 @@ export function ArcadeBar({ view, story, send }: { view: View; story: boolean; s
       aria-expanded={open} onClick={() => setOpen(!open)}>
       {open ? <X size={18} /> : <Backpack size={18} />}Kit
     </button>
-    {open && <div id={id} className="rv-kit-sheet" role="group" aria-label="Choose tag item">
-      <header><strong>Tag kit</strong>
+    {open && <div id={id} className="rv-kit-sheet" role="group" aria-label={children ? 'Equipment' : 'Choose tag item'}>
+      <header><strong>{children ? 'Equipment' : 'Tag kit'}</strong>
         {selected && <button type="button" aria-keyshortcuts="T" onClick={() => select(null)} disabled={busy}>Stow</button>}
         <button type="button" aria-label="Close kit" onClick={() => setOpen(false)}><X size={18} /></button>
       </header>
@@ -173,6 +173,7 @@ export function ArcadeBar({ view, story, send }: { view: View; story: boolean; s
         })}
       </div>
       <small>Tap Tag or drag to aim. Hold Ink to charge.</small>
+      {children}
     </div>}
   </div>;
 }

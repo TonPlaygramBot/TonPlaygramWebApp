@@ -1,3 +1,5 @@
+import { neonActive } from './neon.mjs';
+import { GearBar } from './GearBar';
 import { useState, type ReactNode } from 'react';
 import { ArrowRight, ArrowUp, Camera, Flag, Hand, Shield, Sparkles, Users, Notebook, SlidersHorizontal, X } from 'lucide-react';
 import { eventNames } from './director.mjs';
@@ -64,19 +66,25 @@ export function Setup({ config, select, launch }: {
   </>;
 }
 
+export function ballAvailable(s: March) {
+  return s.session?.camera.kind !== 'spectator' && s.session?.item.phase !== 'passing' &&
+    !s.duel.player.action && !s.art && !neonActive(s.neon) && s.cheer.age < 0;
+}
+
 export function sessionHUD(s: March) {
   const u = s.session;
   if (!u) return null;
   const { metrics } = u.crowd;
   const dx = u.target.x - s.player.x, dz = u.target.z - s.player.z;
   return {
+    equipped: { ...s.equipped }, armor: s.armor, boost: Math.ceil(s.boost),
     mode: u.mode, police: u.police, event: eventNames[u.director.event as EventKey], tension: Math.round(u.tension),
     count: u.crowd.agents.length, contacts: metrics.contacts, push: metrics.touching && !u.pushTime && s.stamina >= 12, guard: u.guard, action: u.action,
     escort: u.escort.id >= 0, escorting: u.escort.moving, rounds: u.rounds, progress: u.progress, near: u.near, camera: u.camera.kind, heading: Math.atan2(dx,-dz) - u.camera.yaw,
     meters: Math.round(Math.hypot(dx,dz)), seconds: u.mode === 'police' ? Math.ceil(s.seconds) : Math.floor(s.elapsed),
     stamina: Math.round(s.stamina), resolve: Math.round(s.resolve), dodge: u.cooldown <= 0 && s.stamina >= 18,
-    prompt: u.item.prompt, hint: u.item.hint, score: u.item.score, strain: Math.ceil(12-u.strain),
-    hit: s.stagger > 0, wet: !!s.wet, warning: s.hazards.some(h => h.age < 0), message: s.noticeTime ? s.notice : ''
+    ballReady: ballAvailable(s), prompt: u.item.prompt, hint: u.item.hint, score: u.item.score, strain: Math.ceil(12-u.strain),
+    hit: s.stagger > 0, wet: !!s.wet, warning: s.hazards.some(h => h.age < 0), message: s.gearNoticeTime ? s.gearNotice : s.noticeTime ? s.notice : ''
   };
 }
 
@@ -103,6 +111,7 @@ export function LiveHUD({view:v, camera, changeCamera, queue, use, dodge, tools,
         <div><span>Tension</span><b>{v.tension}%</b></div>
         <meter min={0} max={100} value={v.tension} aria-label="Tension" />
         <small>{v.count} NPCs · {v.contacts} {v.contacts === 1 ? "contact" : "contacts"}</small>
+        {!v.police && !spectator && <GearBar equipped={v.equipped} armor={v.armor} />}
       </div>
       <div className="rv-live-tools">
         {tools}
@@ -123,10 +132,10 @@ export function LiveHUD({view:v, camera, changeCamera, queue, use, dodge, tools,
       </div>
       <div className="rv-live-vitals">
         <span>Resolve {v.resolve}</span><i><b style={{width:v.resolve+'%'}} /></i>
-        <span>Stamina {v.stamina}</span><i><b style={{width:v.stamina+'%'}} /></i>
+        <span>{v.boost ? 'Sprint +' + v.boost + 's' : 'Stamina ' + v.stamina}</span><i><b style={{width:v.stamina+'%'}} /></i>
       </div>
       <div className="rv-live-items">
-        {v.prompt && <button onClick={use} aria-keyshortcuts="F"><Hand size={17} />{v.prompt}</button>}
+        {v.prompt && <button disabled={!v.ballReady} onClick={use} aria-keyshortcuts="F"><Hand size={17} />{v.prompt}</button>}
         <small>{v.hint}</small>
       </div>
       <button className="rv-dodge" onClick={dodge} disabled={!v.dodge} aria-keyshortcuts="Q">Dodge</button>
