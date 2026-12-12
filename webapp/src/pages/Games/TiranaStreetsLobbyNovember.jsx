@@ -35,7 +35,7 @@ export default function TiranaStreetsLobby(){
         <article className="tsl-card tsl-revolucion">
           <span className="tsl-tag">NEW STORY · 5 MISSIONS</span>
           <h2>Revolucion</h2>
-          <p>Lead the march as Turi. Get the truth on air and demand the prime minister’s resignation.</p>
+          <p>Lead Turi’s chants across Tirana. Push FNSH back until they surrender and demand the prime minister’s resignation.</p>
           <Link className="tsl-launch" to="/games/tiranastreets?mode=revolucion">Play Revolucion</Link>
         </article>
         <article className="tsl-card tsl-featured">

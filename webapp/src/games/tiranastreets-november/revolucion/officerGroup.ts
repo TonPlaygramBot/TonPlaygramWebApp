@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { assemblyZ, createFormation, unitSizes } from './formation.mjs';
+import { assemblyZ, createFormation, supportSlots, unitSizes } from './formation.mjs';
 import { distance, type begin } from './campaign.mjs';
 import { shieldReadiness } from './streetLayout.mjs';
 import type { loadPolice } from './police';
@@ -11,7 +11,9 @@ const max = Math.max(...unitSizes);
 // The very same actors are used for the chapter preview and the march.
 // Only the pose controller is reset when a chapter or attempt changes.
 export function createOfficerGroup(scene: THREE.Group, police: Awaited<ReturnType<typeof loadPolice>>) {
-  const officers = Array.from({length: max}, (_, i) => police.officer(i));
+  const row = Array.from({length: max}, (_, i) => police.officer(i));
+  const support = supportSlots.map(({ unit }, i) => police.officer(max + i, unit));
+  const officers = [...row, ...support];
   for (const officer of officers) scene.add(officer.group);
 
   // A single draw of the original model's portrait replaces the rigged actors
@@ -48,11 +50,12 @@ export function createOfficerGroup(scene: THREE.Group, police: Awaited<ReturnTyp
     const pace = preview ? 0 : contact.pace;
     const push = clash.active ? Math.sin(Math.PI * clash.counter / .58) : 0;
     const depth = march.player.z - line;
-    far = !preview && !!map.image && depth > (far ? 33 : 37);
+    const surrender = preview ? 0 : contact.surrender;
+    far = !preview && !surrender && !!map.image && depth > (far ? 33 : 37);
     distant.visible = far;
     distant.count = members.length;
-    for (let i = 0; i < officers.length; i++) {
-      const { group, animate } = officers[i];
+    for (let i = 0; i < row.length; i++) {
+      const { group, animate } = row[i];
       const member = members[i];
       const justShown = !group.visible || reset;
       group.visible = !far && !!member;
@@ -81,9 +84,26 @@ export function createOfficerGroup(scene: THREE.Group, police: Awaited<ReturnTyp
       if (i === contact.officer) nearest = march.player;
       else if (i === contact.attending) nearest = contact.followers[contact.marcherIndex];
       const glance = Math.atan2(nearest.x - pos.x, nearest.z - pos.z);
-      const yaw = member.yaw + THREE.MathUtils.clamp(glance, -.46, .46) * alert;
+      const yaw = member.yaw + THREE.MathUtils.clamp(glance, -.46, .46) * alert * (1 - surrender);
       group.rotation.y = justShown ? yaw : THREE.MathUtils.damp(group.rotation.y, yaw, 9, dt);
-      animate(dt, Math.max(pace, member.stride, preview ? 0 : contact.officers[i].stride), alert);
+      animate(dt, Math.max(pace, member.stride, preview ? 0 : contact.officers[i].stride), alert, surrender);
+    }
+    for (let i = 0; i < support.length; i++) {
+      const { group, animate } = support[i];
+      const member = contact.support[i];
+      const justShown = !group.visible || reset;
+      group.visible = !preview && !march.civic && member.visible;
+      if (!group.visible) continue;
+      group.position.set(member.x, floor, member.z);
+      const index = members.length + i;
+      const attending = index === contact.attending;
+      const target = attending ? contact.followers[contact.marcherIndex] : march.player;
+      const yaw = Math.PI + Math.atan2(target.x - member.x, target.z - member.z) * (1 - surrender);
+      const delta = yaw - group.rotation.y;
+      group.rotation.y = justShown ? yaw : group.rotation.y +
+        Math.atan2(Math.sin(delta), Math.cos(delta)) * (1 - Math.exp(-9 * dt));
+      const alert = attending || index === contact.officer ? 1 : member.advance;
+      animate(dt, Math.max(pace, member.stride), alert, surrender);
     }
     if (far) distant.instanceMatrix.needsUpdate = true;
     return Math.abs(members[0].x) + .52;

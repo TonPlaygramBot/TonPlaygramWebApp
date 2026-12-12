@@ -6,7 +6,9 @@ The mode loads the same city renderer, landmarks, roads and world data as Street
 
 ### FNSH and the street
 
-The five chapters feature one group of 15, 16, 17, 18 and 20 officers respectively. The group meets Turi at each objective. Officers step forward with each counterpush and give ground as the marchers answer. When the crowd wins a stop, the officers move back toward the next one. They begin in one line, walk into two rows after the first objective and form three rows for the final objective. When the crowd first answers Turi’s final chant, they return to one line.
+Win each story chapter by pushing FNSH back until the officers surrender. The five chapters begin with 15, 16, 17, 18 and 20 FNSH officers respectively. The line gives ground as the crowd answers Turi’s chant. When the crowd wins a checkpoint, the officers retreat toward the next one. They begin in one line, form two rows at the second checkpoint and three at the last. When the crowd first answers Turi’s final chant, they return to one line.
+
+Two **Shqiponjat** officers in red join after the first push. Two **Operacionalja** officers in blue join after the second, making missed beats cost a little more ground. Both pairs can try to arrest Turi or a marcher. The dashboard shows which units have arrived and highlights the one involved in an encounter. Both pairs use the existing Shqiponja character model. Operacionalja wears a fictional blue variant with its own name patches.
 
 Select **FNSH** on the mission briefing to see that chapter’s group up close. Use the row buttons to preview each transition. Back or Escape returns to the briefing. The preview leaves the mission timer and saved progress untouched.
 
@@ -40,9 +42,13 @@ Move with the left stick, WASD or the arrow keys. Hold Sprint or Shift for a bur
 
 ### Crowd vs FNSH
 
-Step into a story marker to bring up the two sides. Fill the objective bar and get the red crowd meter to the white line at 76% to advance. You can hold the on-screen action button, E or Space for steady progress. For a faster rally, release and tap again on **Tap now**. The gold zone under the meter shows the timing even with sound off.
+Step into a story marker to bring up the two sides. Hold **Push**, E or Space to lead the chant. For a faster rally, release and tap again on **Tap now**. The gold zone under the meter shows the timing even with sound off. The red meter shows the crowd’s current share of the street. Reach the white line at 76% and finish the chant to win the checkpoint.
+
+The gold **Push** meter tracks the whole mission. Each completed segment is safe. The current segment follows the weaker of the chant and the crowd’s share of the street, so FNSH can win back ground. The officers’ retreat follows that same progress.
 
 Each timed tap cancels that beat’s FNSH push. Finish with two consecutive calls in sync to earn two seconds. Once you start, missed beats cost ground. If FNSH regains the whole street, the crowd briefly regroups and loses half its work at that marker. Walking out of the circle ends the combo. The final chant still alternates between holding and releasing, and the bonus mission keeps its mural controls.
+
+After the final push the clock stops and arrest warnings and street events end. FNSH lowers its shields and all three units raise their hands. The three-second scene can be paused. Reduced motion uses a fixed view. The results screen follows the surrender, with the checkpoint count and any detentions.
 
 ### Bonus · Zëri i rrugës
 
@@ -115,11 +121,11 @@ node webapp/scripts/build-revolucion-produce.mjs /path/to/food webapp/public/ass
 
 | Place | Objective |
 | --- | --- |
-| Sheshi Skënderbej | Rally three groups of marchers. |
-| Bulevardi Dëshmorët e Kombit | Stay with Era while she records testimony. A blue marker indicates that she needs to regroup. |
-| Ura e Lanës | Reunite two missing marchers with volunteers. |
-| Piramida e Tiranës | Keep the live broadcast running as the signal fades during interruptions. |
-| Kryeministria | Deliver the petition, then alternate holding and releasing Chant to complete the crowd’s reply. |
+| Sheshi Skënderbej | Lead three pushes with students, workers and families. |
+| Bulevardi Dëshmorët e Kombit | Keep Era with you for each push. Return to the blue marker if she falls behind. |
+| Ura e Lanës | Win four pushes to reach and reunite two missing marchers with volunteers. |
+| Piramida e Tiranës | Push back the line on air. The signal fades during interruptions. |
+| Kryeministria | Advance the petition with two pushes, then alternate holding and releasing Chant until the final surrender. |
 
 Red zones precede arcade hazards. Running out of time or resolve ends the attempt. The six street prints are collectibles that grant time, resolve or a sprint boost. Each successful mission banks collected prints and unlocks the next chapter. Replaying an earlier chapter preserves the furthest unlock. The save lives in `tirana27.revolucion.v1`, separate from Career and Battle Royale. Browsers that block local storage retain progress until the mode is closed.
 

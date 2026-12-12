@@ -85,19 +85,52 @@ function prepareOfficerRig(group: THREE.Group) {
   });
 }
 
+// The source lettering is physical geometry. Place stitched tabs over both
+// name strips in bind space so they follow the same spine joint while walking.
+function nameTabs(label: string) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#111921';
+  ctx.fillRect(0, 0, 512, 96);
+  ctx.strokeStyle = '#455b68';
+  ctx.setLineDash([6, 4]);
+  ctx.lineWidth = 2;
+  ctx.strokeRect(6, 6, 500, 84);
+  ctx.font = 'bold 63px sans-serif';
+  ctx.fillStyle = '#e2eef4';
+  ctx.textAlign = 'center';
+  ctx.fillText(label, 256, 70, 470);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const tab = new THREE.Mesh(new THREE.PlaneGeometry(.244, .047),
+    new THREE.MeshStandardMaterial({ map, roughness: .91 }));
+  const back = tab.clone();
+  tab.position.set(0, 1.432, .202);
+  back.position.set(0, 1.408, -.135);
+  back.rotation.y = Math.PI;
+  const tabs = new THREE.Group();
+  tabs.add(tab, back);
+  return tabs;
+}
+
 /** The same uniform, vehicle, rig and compact mesh used by Street Career.
  * Instances share their source geometry and maps for the whole campaign. */
 export async function loadPolice(signal = new AbortController().signal) {
   const uniform = FORCE_ASSET_BY_ID.get('fnsh_officer')!;
   const car = FORCE_ASSET_BY_ID.get('patrol_hatch')!;
-  const [personBytes, carBytes] = await Promise.all(
-    [uniform, car].map(asset => loadCityAssetBytes(asset.url, { signal }))
-  );
+  const support = FORCE_ASSET_BY_ID.get('shqiponja_officer')!;
+  const [personBytes, carBytes, supportBytes] = await Promise.all([
+    loadCityAssetBytes(uniform.url, { signal }),
+    loadCityAssetBytes(car.url, { signal }),
+    loadCityAssetBytes(support.url, { signal }).catch(() => undefined)
+  ]);
   const loader = new GLTFLoader();
   const sources: THREE.Group[] = [];
   const instances = new Map<THREE.Group, THREE.AnimationMixer | null>();
-  let releaseMaterials: (() => void) | undefined;
-  let lod: ForceLOD | undefined;
+  const materials: (() => void)[] = [];
+  const lods: ForceLOD[] = [];
 
   function dispose() {
     for (const [group, mixer] of instances) {
@@ -107,26 +140,72 @@ export async function loadPolice(signal = new AbortController().signal) {
       releaseRig(group);
     }
     instances.clear();
-    releaseMaterials?.();
-    lod?.forEach(g => g.dispose());
-    lod?.clear();
+    for (const release of materials.splice(0)) release();
+    for (const lod of lods.splice(0)) lod.forEach(g => g.dispose());
     releaseModels(sources);
     sources.length = 0;
   }
 
-  try {
-    const person = await loader.parseAsync(personBytes, '');
+  async function uniformRig(bytes: ArrayBuffer, id: string) {
+    const person = await loader.parseAsync(bytes, '');
     sources.push(person.scene);
     signal.throwIfAborted();
-    prepareForceUniform(person.scene, uniform.id);
-    // A stale or unavailable optional index buffer leaves the original intact.
-    lod = await loadForceLOD(person, uniform.id, personBytes, signal).catch(() => undefined);
+    prepareForceUniform(person.scene, id);
+    const lod = await loadForceLOD(person, id, bytes, signal).catch(() => undefined);
+    if (lod) lods.push(lod);
     signal.throwIfAborted();
     fitSleeves(person.scene, lod);
-    const officerFrame = frame(person.scene, Math.PI);
-    releaseMaterials = prepareHumanMaterials(officerFrame);
-    const idle = motion(officerFrame, person.animations, 'Idle');
-    const walk = motion(officerFrame, person.animations, 'Walk');
+    const root = frame(person.scene, Math.PI);
+    materials.push(prepareHumanMaterials(root));
+    return { root, lod, idle: motion(root, person.animations, 'Idle'), walk: motion(root, person.animations, 'Walk') };
+  }
+
+  try {
+    const fnsh = await uniformRig(personBytes, uniform.id);
+    const supportRig = supportBytes ? await uniformRig(supportBytes, support.id).catch(() => fnsh) : fnsh;
+    signal.throwIfAborted();
+    // Reuse the bike unit's skeleton, fabric maps, and compact indices. A
+    // separate woven blue jacket keeps the two unshielded units distinct.
+    const blueTabs = nameTabs('OPERACIONALJA');
+    const redTabs = supportRig === fnsh ? nameTabs('SHQIPONJAT') : undefined;
+    sources.push(blueTabs);
+    if (redTabs) sources.push(redTabs);
+    let jacket: THREE.BufferGeometry | undefined;
+    const fallbackCoats = new Map<string, THREE.MeshStandardMaterial>();
+    function dress(group: THREE.Group, red: boolean) {
+      const tabs = (red ? redTabs : blueTabs)?.clone();
+      if (!tabs) return;
+      const scene = group.children[0].children[0];
+      scene.add(tabs);
+      scene.getObjectByName('spine02')!.attach(tabs);
+      group.traverse(part => {
+        if (!(part instanceof THREE.Mesh)) return;
+        const m = part.material;
+        if (m.name === 'Shqiponjat red fabric') {
+          // Retain the source's navy trousers and all the skin weights.
+          if (!jacket) {
+            const g = part.geometry.clone() as THREE.BufferGeometry;
+            const positions = g.getAttribute('position'), colors = g.getAttribute('color');
+            const tint = new THREE.Color(0x204975);
+            for (let i = 0; i < colors.count; i++) {
+              if (positions.getY(i) > .8) colors.setXYZ(i, tint.r, tint.g, tint.b);
+            }
+            jacket = g;
+            materials.push(() => g.dispose());
+          }
+          part.geometry = jacket;
+        } else if (supportRig === fnsh && m.name === 'Woven navy uniform') {
+          // Continue with a local colour variant if the extra GLB was absent.
+          if (!fallbackCoats.has(group.name)) {
+            const coat = m.clone() as THREE.MeshStandardMaterial;
+            coat.color.set(red ? 0xa91823 : 0x204975);
+            fallbackCoats.set(group.name, coat);
+            materials.push(() => coat.dispose());
+          }
+          part.material = fallbackCoats.get(group.name)!;
+        }
+      });
+    }
     const vehicle = await loader.parseAsync(carBytes, '');
     sources.push(vehicle.scene);
     signal.throwIfAborted();
@@ -142,28 +221,31 @@ export async function loadPolice(signal = new AbortController().signal) {
     }
 
     return {
-      officer(seed: number) {
-        const group = instance(officerFrame);
+      officer(seed: number, unit: 'fnsh' | 'shqiponjat' | 'operacionalja' = 'fnsh') {
+        const { root, lod, idle, walk } = unit === 'fnsh' ? fnsh : supportRig;
+        const group = instance(root);
+        group.name = unit;
         if (lod) applyForceLOD(group, lod, true);
+        if (unit !== 'fnsh') dress(group, unit === 'shqiponjat');
         prepareOfficerRig(group);
         const mixer = new THREE.AnimationMixer(group);
         instances.set(group, mixer);
         const stand = mixer.clipAction(idle).play();
         const step = mixer.clipAction(walk).setEffectiveWeight(0).play();
         mixer.setTime(seed * .37);
-        const shield = shieldTemplate.clone();
+        const shield = unit === 'fnsh' ? shieldTemplate.clone() : undefined;
         const pose = shieldPose(group.children[0], shield, seed);
-        group.add(shield);
+        if (shield) group.add(shield);
         pose.update(0,0,0);
         return {
           group,
-          animate(dt: number, stride: number, alert = 0) {
+          animate(dt: number, stride: number, alert = 0, surrender = 0) {
             const weight = THREE.MathUtils.clamp(stride * 3, 0, 1);
             stand.setEffectiveWeight(1 - weight);
             step.setEffectiveWeight(weight).setEffectiveTimeScale(.5 + 1.2 * stride);
             pose.reset();
             mixer.update(dt);
-            pose.update(dt,stride,alert);
+            pose.update(dt,stride,alert,surrender);
           }
         };
       },

@@ -13,7 +13,7 @@ const phrases = {
 const starNotes = { star1: 587, star2: 740, star3: 880 };
 type Cue = keyof typeof phrases | ArtCue | 'cheer' | 'encore'
   | 'clashBeat' | 'clashCall' | 'clashCounter' | 'clashBreak'
-  | 'lineWarning' | 'disoriented' | 'marcherHeld'
+  | 'lineWarning' | 'disoriented' | 'marcherHeld' | 'surrender'
   | 'laser' | 'sling' | keyof typeof starNotes | 'neon' | 'splash';
 
 type Surface = 'metal' | 'plastic';
@@ -193,6 +193,15 @@ export class MarchAudio {
       return;
     }
     switch (name) {
+      case 'surrender':
+        // A crowd reply as the shields lower, then the first notes of the
+        // victory theme as the officers raise their hands.
+        this.swell(now, 480, 920);
+        this.swell(now + .35, 550, 1060);
+        for (const [i, pitch] of [294, 440, 587, 740].entries()) {
+          this.note(now + .68 + i * .13, pitch, 1.4, .17, pitch, 'sine');
+        }
+        return;
       case 'lineWarning':
         // A two-part whistle cuts through the chanting at a modest level.
         this.note(now, 1540, .32, .11, 2050, 'sine');

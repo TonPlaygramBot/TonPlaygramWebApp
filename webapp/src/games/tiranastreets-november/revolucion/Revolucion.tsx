@@ -5,10 +5,10 @@ import {
 } from 'lucide-react';
 import { MovementStick } from '../MovementStick';
 import { captureCityPointer } from '../captureCityPointer';
-import { begin, chapters, distance, effects, goal, prints, readProgress, saveProgress, step } from './campaign.mjs';
+import { begin, chapters, distance, effects, goal, prints, pushProgress, readProgress, saveProgress, step } from './campaign.mjs';
 import { beatEnd, beatStart, winningGround } from './clash.mjs';
 import { arrestTime, warningTime } from './contact.mjs';
-import { unitSizes } from './formation.mjs';
+import { supportUnits, unitSizes } from './formation.mjs';
 import { createStreet } from './scene';
 import { MarchAudio } from './sound';
 import { ArtBar, artKeys, type BindDisplay } from './ArtBar';
@@ -79,12 +79,12 @@ function ClashMeter({ clash }: { clash: March['clash'] }) {
   </div>;
 }
 
-function ContactWarning({ contact }: { contact: Pick<March['contact'], 'risk' | 'marcherRisk' | 'distress'> }) {
+function ContactWarning({ contact }: { contact: ReturnType<typeof hud>['contact'] }) {
   const personal = contact.risk > 0;
   const risk = personal ? contact.risk : contact.marcherRisk;
   if (risk <= 0 && contact.distress <= 0) return null;
   const urgent = risk >= warningTime / arrestTime;
-  const label = !personal ? 'Marcher at risk' : urgent ? 'Arrest imminent' : 'FNSH';
+  const label = !personal ? 'Marcher at risk' : urgent ? 'Arrest imminent' : contact.nearby;
   return <div className="rv-contact" data-urgent={urgent}>
     {risk > 0 && <>
       <strong>{label} · Step back</strong>
@@ -100,7 +100,10 @@ function ContactWarning({ contact }: { contact: Pick<March['contact'], 'risk' | 
 
 function hud(s: March) {
   const { target, label, near, stop } = goal(s);
-  const { risk, marcherRisk, distress, detained } = s.contact;
+  const { risk, marcherRisk, distress, detained, officers, support, officer, attending, surrender, surrenderTime } = s.contact;
+  const units = supportUnits.filter(({unit}) => support.some(person => person.visible && person.unit === unit));
+  const closest = support[(risk > 0 ? officer : attending) - officers.length];
+  const nearby = units.find(({unit}) => unit === closest?.unit)?.name ?? 'FNSH';
   const task = s.civic ? civicTask(s) : null;
   const warning = s.hazards.find(h => h.age < 0);
   return {
@@ -109,11 +112,12 @@ function hud(s: March) {
     neon: { ...s.neon }, laserReady: canPlayNeon(s, 'laser'), slingReady: canPlayNeon(s, 'sling'),
     task, label: task ? (near ? task.label : 'Reach ' + task.place) : label, near, meters: Math.round(distance(s.player, target)),
     bearing: Math.atan2(target.x - s.player.x, s.player.z - target.z),
-    action: stop.action, response: s.response, index: s.index, percent: task?.percent ?? s.progress / stop.hold * 100,
+    action: stop.action, response: s.response, index: s.index,
     time: Math.ceil(s.seconds), resolve: s.resolve, stamina: s.stamina, boost: s.boost,
     equipped: { ...s.equipped }, armor: s.armor, gearNotice: s.gearNotice,
     trucks: tankReadings(s.trucks), wet: s.wet > 0, clash: { ...s.clash },
-    contact: { risk, marcherRisk, distress, detained },
+    push: pushProgress(s),
+    contact: { risk, marcherRisk, distress, detained, nearby, units, surrender, surrenderTime },
     cheer: cheerStatus(s), beat: cheerBeats.filter(at => s.cheer.age >= at).length,
     message: s.noticeTime > 0 ? s.notice : '', warning: warning ? effects[warning.type].label : '',
     hit: s.stagger > 0 && !distress, haze: s.blur > 0, outcome: s.outcome
@@ -380,7 +384,8 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   useEffect(() => {
     if (!playing) return;
     const down = (e: KeyboardEvent) => {
-      if (e.code === 'Escape' || e.code === 'KeyP') pause();
+      if (e.code === 'Escape' || e.code === 'KeyP') return pause();
+      if (march.contact.surrenderTime > 0) return;
       const digit = /^(?:Digit|Numpad)([1-8])$/.exec(e.code);
       if ((digit || e.code === 'KeyB' || e.code === 'KeyV') && !e.ctrlKey && !e.altKey && !e.metaKey) {
         e.preventDefault();
@@ -429,6 +434,10 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     <ArrowLeft size={17} /><span>Tirana 27 lobby</span>
   </button>;
   const contest = !bonus && view.clash.active;
+  const surrender = !bonus && view.contact.surrenderTime > 0;
+  const push = Math.floor(view.push * 100);
+  const filledSegments = view.task ? view.index + view.task.percent / 100 : view.push * chapter.stops.length;
+  const pauseButton = <button className="rv-icon" onClick={pause} aria-label="Pause"><Pause size={21} fill="currentColor" /></button>;
   const prompt = view.response ? 'Release for the reply' : (contest && view.clash.window ? 'Tap ' : 'Hold ') + view.action;
   const cheerLabel = view.cheer === 'spent' ? 'Next objective' : view.cheer === 'busy' ? 'Wait' : '+' + cheerBonus + 's';
   const collection = prints.filter((_, i) => progress.prints & (1 << i));
@@ -471,9 +480,9 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         <div className="rv-kicker"><MapPin size={14} /> {chapter.place}</div>
         <h2>{chapter.title}</h2>
         <p>{chapter.story}</p>
-        <p className="rv-tip">{chapter.tip}{!bonus && ' When FNSH pushes back, tap the action button on the beat to gain ground. You can also hold it for a steady rally.'}</p>
+        <p className="rv-tip">{chapter.tip}{!bonus && ' Hold Push or tap on the gold beat. Win every checkpoint to make FNSH surrender.'}</p>
         <button className="rv-primary" onClick={start}>{bonus ? 'Start bonus mission' : stage < progress.completed ? 'Replay mission' : 'Start mission'} <ArrowRight /></button>
-        <div className="rv-keyboard">WASD / Arrows to move · Shift to sprint · {bonus ? 'Hold E to listen · 1 Egg · 2 Tomato · 8 Flour' : 'E to interact · 1–5 and 8 for street art · 6 then 7 for the neon combo'}</div>
+        <div className="rv-keyboard">WASD / Arrows to move · Shift to sprint · {bonus ? 'Hold E to listen · 1 Egg · 2 Tomato · 8 Flour' : 'E or Space to push · 1–5 and 8 for street art · 6 then 7 for the neon combo'}</div>
         {!saved && <p role="status">Saving is unavailable. Progress lasts for this session.</p>}
       </div>
     </section>}
@@ -500,7 +509,15 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         </button>)}
       </div>}
     </section>}
-    {playing && <section className="rv-hud" data-civic={bonus} data-contest={contest} data-beat={contest && view.clash.window}>
+    {playing && surrender && <section className="rv-hud rv-surrender">
+      {pauseButton}
+      <div className="rv-surrender-banner" role="status">
+        <div className="rv-kicker"><Flag size={15} fill="currentColor" aria-hidden="true" /> {chapter.place}</div>
+        <h2>FNSH surrenders</h2>
+        <i aria-hidden="true" style={{ transform: 'scaleX(' + view.contact.surrender + ')' }} />
+      </div>
+    </section>}
+    {playing && !surrender && <section className="rv-hud" data-civic={bonus} data-contest={contest} data-beat={contest && view.clash.window}>
       <ViewControls firstPerson={view.camera.enabled} active={view.camera.active} holding={!!view.camera.held}
         surface={view.art === 'stone' ? view.camera.surface : undefined} toggle={toggleView} drag={drag} />
       <div className="rv-vignette" data-hit={view.hit} data-haze={view.haze} />
@@ -508,19 +525,27 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         style={{ opacity: view.contact.distress }} />}
       <div className="rv-dashboard">
         <div className="rv-goal">
-          <div className="rv-kicker">{view.task ? number(view.index + 1) + ' / ' + view.task.place : number(stage + 1) + ' / ' + chapter.place}</div>
+          {view.task ? <div className="rv-kicker">{number(view.index + 1)} / {view.task.place}</div>
+            : <div className="rv-push">
+              <b>Push {push}%</b>
+              <span><em>Checkpoint </em>{view.index + 1}/{chapter.stops.length}</span>
+            </div>}
           <strong>{view.label}</strong>
-          <div className="rv-steps">{chapter.stops.map((s, i) => <i key={s.z}>
-            <b style={{ width: (i < view.index ? 100 : i === view.index ? view.percent : 0) + '%' }} />
+          <div className="rv-steps" role={bonus ? undefined : 'progressbar'} aria-label={bonus ? undefined : 'Mission push'}
+            aria-valuenow={bonus ? undefined : push}>{chapter.stops.map((s, i) => <i key={s.z}>
+            <b style={{ width: Math.max(0, Math.min(1, filledSegments - i)) * 100 + '%' }} />
           </i>)}</div>
           {contest && <ClashMeter clash={view.clash} />}
         </div>
         <div className="rv-tools">
           <div className="rv-time" data-low={view.time <= 15}><Clock3 size={16} /> {clock(view.time)}</div>
           {soundButton}
-          <button className="rv-icon" onClick={pause} aria-label="Pause"><Pause size={21} fill="currentColor" /></button>
+          {pauseButton}
           {!bonus && <GearBar equipped={view.equipped} armor={view.armor} />}
           {!bonus && <TankLevels trucks={view.trucks} />}
+          {!bonus && view.contact.units.length > 0 && <div className="rv-support" role="group" aria-label="Units supporting FNSH">
+            {view.contact.units.map(({unit, name}) => <span key={unit} data-near={view.contact.nearby === name}>{name}</span>)}
+          </div>}
         </div>
         <div className="rv-status">
           {bonus ? <div><Footprints size={15} /> Stamina <b>{Math.round(view.stamina)}</b></div> : <>
@@ -570,13 +595,22 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       </div>
     </section>}
     {phase === 'paused' && <section className="rv-overlay rv-paused">
-      <div className="rv-panel rv-pause">
+      <div className="rv-panel rv-pause" data-surrender={surrender}>
+        {surrender ? <div>
+          <div className="rv-kicker">Paused · {chapter.place}</div>
+          <h2>FNSH surrenders</h2>
+          <p>The crowd won every checkpoint. Resume to finish the scene.</p>
+        </div> : <>
         <div>
           <div className="rv-kicker">Paused · {chapter.place}</div>
           <h2>{view.label}</h2><p>{chapter.tip}</p>
+          {!bonus && <>
+            <div className="rv-kicker">Push {push}% · Checkpoint {view.index + 1}/{chapter.stops.length}</div>
+            <p>Hold Push, E or Space to push FNSH back. Tap on the gold beat to gain ground faster. Get the crowd past the white line and fill each gold segment to force a surrender.</p>
+            <p>Shqiponjat and Operacionalja join FNSH as you advance. Step back if the arrest meter appears. Marchers can be detained too.</p>
+          </>}
           <p>Hold an art icon or its number key. Drag or use I J K L to look around, then release to play. Use the camera button or V to switch between first person and the follow camera.</p>
-          {!bonus && <><p>Hold the action button, E or Space to rally. Tap when the marker turns gold to build a combo. Get the crowd past the white line and fill the objective bar.</p>
-          <p>Step back from FNSH when the arrest meter appears. Marchers can be detained too. If Turi’s meter fills, the mission ends.</p>
+          {!bonus && <>
           <p>Avoid red zones. Street prints grant time, resolve or sprint boosts. The red motorbike helmet combines all three headgear bonuses.</p>
           <p>Press 1–4 for pavement art or 8 for flour. Tap the fireworks icon or press 5 to light up the sky.</p>
           <p>Start Laser (6), then tap Slingshot (7) when it lights up. Pop three stars for +{neonBonus.boost}s sprint and up to +{neonBonus.resolve} resolve once per objective.</p>
@@ -585,6 +619,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         {bonus ? <div className="rv-civic-list">{civicStops.map((stop, i) => <div key={stop.place} data-current={i === view.index}>
           {i < view.index ? <Check size={15} /> : number(i + 1)} {stop.place}
         </div>)}</div> : <GearBar equipped={view.equipped} armor={view.armor} detailed />}
+        </>}
         <div className="rv-pause-actions">
           <button className="rv-primary" onClick={start}><Play size={18} /> Resume</button>
           <button className="rv-back" onClick={() => openChapter(stage, bonus)}><RotateCcw size={16} /> Restart mission</button>
@@ -608,11 +643,12 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     {phase === 'result' && !bonus && <section className="rv-overlay">
       <div className="rv-panel">
         <div className="rv-kicker">{won ? final ? 'Campaign complete' : 'Mission complete' : 'Mission failed'} · {chapter.place}</div>
-        <h2>{won ? final ? 'The PM resigns' : chapter.title : view.outcome === 'arrested' ? 'Turi was arrested'
+        <h2>{won ? final ? 'The PM resigns' : 'FNSH surrenders' : view.outcome === 'arrested' ? 'Turi was arrested'
           : view.outcome === 'timeout' ? 'Time ran out' : 'The crowd dispersed'}</h2>
+        <div className="rv-kicker">Push {push}% · Checkpoints won {won ? chapter.stops.length : view.index}/{chapter.stops.length}</div>
         <p>{won ? chapter.report : view.outcome === 'arrested'
-          ? 'Turi stayed too close to FNSH. Next time, step back as soon as the arrest meter appears.'
-          : 'Try again from the start of this mission. Watch for red circles and collect the street prints along the way.'}</p>
+          ? 'Turi stayed too close to ' + view.contact.nearby + '. Step back as soon as the arrest meter appears.'
+          : 'FNSH held the line. Tap Push on the gold beat to gain ground faster and collect street prints along the way.'}</p>
         {view.contact.detained > 0 && <p>{view.contact.detained} {view.contact.detained === 1 ? 'marcher was' : 'marchers were'} detained during this mission.</p>}
         {won && <>
           <div className="rv-kicker">Street prints · {collection.length} / {prints.length}</div>

@@ -1,13 +1,24 @@
 // One rhythm contest per street marker. The finale keeps its own call/response.
 export const winningGround = .76;
+const neutralGround = .46;
 export const beatStart = .6;
 export const beatEnd = .94;
 
 export function startClash() {
   return {
-    active: false, started: false, ground: .46, phase: 0, window: false,
+    active: false, started: false, ground: neutralGround, phase: 0, window: false,
     pressed: false, answered: false, combo: 0, call: 0, counter: 0, broken: 0
   };
+}
+
+// The same fraction drives the physical retreat and the mission meter.
+// A full chant alone cannot win a street where the crowd has lost ground.
+export function checkpointPush(s) {
+  const stop = s.chapter.stops[s.index];
+  const chant = Math.min(1, s.progress / stop.hold);
+  if (stop.kind === 'chant') return chant;
+  const ground = (s.clash.ground - neutralGround) / (winningGround - neutralGround);
+  return Math.max(0, Math.min(chant, ground));
 }
 
 // Holding builds steady momentum. Answering each drum with a fresh tap
@@ -25,7 +36,7 @@ export function stepClash(s, input, near, stop, dt) {
     c.window = c.answered = false;
     c.combo = 0;
     // Walking away forfeits the lead, but keeps completed objective work.
-    c.ground += (.46 - c.ground) * (1 - Math.exp(-dt * 1.8));
+    c.ground += (neutralGround - c.ground) * (1 - Math.exp(-dt * 1.8));
     return;
   }
   const acting = input.action && !s.stagger && !c.broken;
@@ -51,7 +62,10 @@ export function stepClash(s, input, near, stop, dt) {
       c.combo = 0;
       c.counter = .58;
       s.events.push('clashCounter');
-      if (c.started) c.ground = Math.max(0, c.ground - .145 - .007 * s.stage);
+      // A second support team adds weight to the answering beat. Even at
+      // the fastest tempo a steady hold can still win without precise taps.
+      const reinforced = s.contact.support.some(p => p.visible && p.unit === 'operacionalja');
+      if (c.started) c.ground = Math.max(0, c.ground - .145 - .007 * s.stage - (reinforced ? .018 : 0));
       if (!c.ground) {
         c.broken = 1.1;
         c.started = false;
