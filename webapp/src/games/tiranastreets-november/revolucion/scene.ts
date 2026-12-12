@@ -461,9 +461,10 @@ function buildMarch(
     neon.group.rotation.y = -yaw;
     if (first && musicAge >= 0) {
       const offset = tall ? 5.5 : 4.2;
-      const shift = tall ? .06 : .44;
-      neon.group.position.set(p.x + right * offset - ahead * shift, .18, p.z - ahead * offset - right * shift);
+      const shift = tall ? 0 : -.17;
+      neon.group.position.set(p.x + right * offset - ahead * shift, tall ? .57 : .18, p.z - ahead * offset - right * shift);
     } else if (musicView) {
+      neon.group.position.x += musicView * .43;
       neon.group.position.z -= musicView * 2.9;
     }
     neon.update(march.neon.age, march.neon.slingAge, march.neon.linked, reduceMotion.matches, tall);
@@ -631,8 +632,8 @@ function buildMarch(
         : calm ? (exhibit ? -.55 : -.38) : THREE.MathUtils.lerp(-.28, -down, follow);
       const pitch = musicAge >= 0 ? musicPitch : THREE.MathUtils.clamp(base + lens.pitch, -1.32, 1.18);
       if (musicAge >= 0) {
-        // Keep both tips inside the side controls on narrow phones.
-        const vertical = THREE.MathUtils.radToDeg(2 * Math.atan(.52 / camera.aspect));
+        // Leave space for both hands between the side controls on phones.
+        const vertical = THREE.MathUtils.radToDeg(2 * Math.atan(.62 / camera.aspect));
         camera.fov = tall ? THREE.MathUtils.clamp(vertical, 84, 106) : 66;
       } else {
         camera.fov = THREE.MathUtils.lerp(tall ? 91 : 78, exhibit?.kind === 'stone' ? (tall ? 41 : 32) : 49, inspect);
@@ -705,9 +706,9 @@ function buildMarch(
         }
       }
       if (musicView) {
-        // Frame the raised hand and keep the three notes above the crowd.
-        camera.position.lerp(closeup.set(p.x + .88, 1.72, p.z + (tall ? 2.9 : 2.2)), musicView);
-        focus.lerp(closeup.set(p.x + .19, 1.93, p.z - .25), musicView);
+        // Look over the left shoulder, with the three notes above both hands.
+        camera.position.lerp(closeup.set(p.x - .67, 1.74, p.z + (tall ? 2.9 : 2.2)), musicView);
+        focus.lerp(closeup.set(p.x - .055, 1.93, p.z - .25), musicView);
       }
       if (sky > 0) {
         const profile = THREE.MathUtils.smoothstep(showAge, .12, .85)

@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { popTimes as beats, slingDuration, lightDuration } from './neon.mjs';
+import { popTimes as beats, slingDuration, lightDuration, noteColors } from './neon.mjs';
 
 const { sin, cos, PI, exp } = Math;
 const { smoothstep, lerp } = THREE.MathUtils;
-const palette = [0xb45bff, 0xffbd28, 0x11edff, 0xff4ac1, 0xffffe0].map(c => new THREE.Color(c));
+const palette = [...noteColors, 0xff4ac1, 0xffffe0].map(c => new THREE.Color(c));
 const [violet, gold, cyan, pink, light] = palette;
 const ink = new THREE.Color(0x321453);
 const stops = [-1, -.46, -.19, -.07, .07, .19, .46, 1];
