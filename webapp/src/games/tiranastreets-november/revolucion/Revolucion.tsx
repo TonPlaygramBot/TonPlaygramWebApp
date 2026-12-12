@@ -40,18 +40,19 @@ const tankLabels: Record<TankReading['state'], string> = {
 const movementKeys = new Set(['KeyA', 'KeyD', 'KeyW', 'KeyS', 'ArrowLeft', 'ArrowRight', 'ArrowUp',
   'ArrowDown', 'ShiftLeft', 'ShiftRight', 'KeyE', 'Space', 'KeyI', 'KeyJ', 'KeyK', 'KeyL']);
 
-type TankReading = Pick<March['trucks'][number], 'model' | 'state' | 'water'>;
-const tankReadings = (trucks: March['trucks']) => trucks.filter(t => !t.reserveUnit).map(({model, state, water}) => ({model, state, water}));
+type TankReading = Pick<March['trucks'][number], 'model' | 'state' | 'water' | 'energy' | 'painted'>;
+const tankReadings = (trucks: March['trucks']) => trucks.filter(t => !t.reserveUnit).map(({model, state, water, energy, painted}) => ({model, state, water, energy, painted}));
 
 function TankLevels({trucks, preview}: {trucks: TankReading[], preview?: keyof typeof truckNames}) {
   return <div className="rv-water-levels">
-    {trucks.map(({model, state, water}) => {
+    {trucks.map(({model, state, water, energy, painted}) => {
       if (preview && preview !== 'pair' && preview !== 'leak' && preview !== model) return null;
       const level = Math.round(water * 100);
+      const condition = !preview && (painted ? 'Bojë' : energy < 5 && energy > 0 ? energy + '/5' : '');
       return <div key={model} role="meter" data-state={state} aria-valuenow={level}
-        aria-valuemin={0} aria-valuemax={100} aria-label={model + ' truck water · ' + tankLabels[state]}>
+        aria-valuemin={0} aria-valuemax={100} aria-label={model + ' truck water · ' + tankLabels[state] + (condition ? ' · ' + condition : '')}>
         <Truck size={16} fill={model === 'white' ? '#f6fbff' : '#080b12'} aria-hidden="true" />
-        <span>{tankLabels[state]}{preview && ' ' + level + '%'}<i><b style={{width: level + '%'}} /></i></span>
+        <span>{condition || tankLabels[state]}{preview && ' ' + level + '%'}<i><b style={{width: level + '%'}} /></i></span>
       </div>;
     })}
   </div>;

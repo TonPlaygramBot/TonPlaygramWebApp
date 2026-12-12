@@ -3,6 +3,7 @@ import {pyramidKioskDetails} from './PyramidKioskDetails';
 import {vila31Details} from './Vila31Details';
 import {westernFacadeDetails} from './WesternFacadeDetails';
 import {BlenderMosque} from './BlenderMosque';
+import {TwinTowersFront, podiumFace, podiumId} from './TwinTowersFront';
 import {ParliamentEntrance} from './ParliamentEntrance';
 import * as T from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -28,8 +29,16 @@ export class ReferenceFacades {
   private disposed=false;
   private mosque?:BlenderMosque;
   private parliament?:ParliamentEntrance;
+  private podium?:TwinTowersFront;
   constructor(world=WORLD, onlyIds?:ReadonlySet<string>) {
     this.group.name='Tirana:photo-referenced-institution-facades';
+    if(!onlyIds || onlyIds.has(podiumId)){
+      const edge=podiumFace(world.buildings.find(b=>b.id===podiumId));
+      if(edge){
+        this.podium=new TwinTowersFront(edge);
+        this.group.add(this.podium.group);
+      }
+    }
     for(const b of landmarkBuildings(world)){
       // Live game uses the Blender replacement; standalone legacy explorer
       // keeps its selected-site fallback until its own asset finishes loading.
@@ -292,6 +301,6 @@ export class ReferenceFacades {
       this.group.add(group);this.entries.push({group,x:b.p.reduce((s,p)=>s+p[0],0)/b.p.length,z:b.p.reduce((s,p)=>s+p[1],0)/b.p.length});
     }
   }
-  update(viewer?:{x:number;z:number},battery=false){if(!viewer)return;this.mosque?.update(viewer,battery);for(const entry of this.entries)entry.group.visible=Math.hypot(entry.x-viewer.x,entry.z-viewer.z)<2400;}
-  dispose(){if(this.disposed)return;this.disposed=true;this.mosque?.dispose();this.parliament?.dispose();this.group.removeFromParent();this.group.traverse(o=>{if(o instanceof T.Mesh||o instanceof T.LineSegments){o.geometry.dispose();if(o instanceof T.LineSegments)(o.material as T.Material).dispose();}});this.materials.forEach(m=>m.dispose());this.group.clear();}
+  update(viewer?:{x:number;z:number},battery=false){if(!viewer||this.disposed)return;this.podium?.update(viewer,battery);this.mosque?.update(viewer,battery);for(const entry of this.entries)entry.group.visible=Math.hypot(entry.x-viewer.x,entry.z-viewer.z)<2400;}
+  dispose(){if(this.disposed)return;this.disposed=true;this.podium?.dispose();this.mosque?.dispose();this.parliament?.dispose();this.group.removeFromParent();this.group.traverse(o=>{if(o instanceof T.Mesh||o instanceof T.LineSegments){o.geometry.dispose();if(o instanceof T.LineSegments)(o.material as T.Material).dispose();}});this.materials.forEach(m=>m.dispose());this.group.clear();}
 }

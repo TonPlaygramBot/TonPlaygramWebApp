@@ -104,3 +104,29 @@ test('the street crew shares two rigs across arrivals, folds through the door, r
   assert.equal(badRelease,0,'GLB resources remain owned by the police pool');
   assert.equal(district.children.length,0);
 });
+
+test('walking crew share the pressure response, freeze on pause and return cleanly after a car change',async()=>{
+  const crew=createFoot();
+  const traffic={crew,car:{kind:'van',phase:'pursuit'}};
+  const s={elapsed:1,tour:{walking:true,traffic}};
+  const actors=await Promise.all(crew.map(a=>actor(a.unit)));
+  const cast=createPatrolCast({officer:id=>actors[id-100]});
+  for (const a of crew) Object.assign(a,{visible:true,exit:1,x:a.side*2,y:.3,z:-8,yaw:a.side*1.2});
+  cast.update(s,1/60,false);
+  const normal=actors.map(a=>a.read('wristR'));
+  const feet=actors.map(a=>a.read('footL'));
+  for (const a of crew) a.duel.withdraw=2.4;
+  for (let n=0;n<20;n++) cast.update(s,1/60,false);
+  const paused=actors.map(a=>a.read('wristR'));
+  cast.update(s,0,false);
+  for (const [i,a] of actors.entries()) {
+    assert.ok(paused[i].y>normal[i].y+.16);
+    assert.ok(paused[i].distanceTo(a.read('wristR'))<1e-6);
+    assert.ok(feet[i].distanceTo(a.read('footL'))<.02);
+  }
+  traffic.car={kind:'hatch',phase:'pursuit'};
+  for (const a of crew) a.duel.withdraw=0;
+  cast.update(s,0,false);
+  for (const [i,a] of actors.entries()) assert.ok(normal[i].distanceTo(a.read('wristR'))<1e-6);
+  cast.dispose();
+});

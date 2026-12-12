@@ -100,9 +100,24 @@ export function civicBuildingDetails(p:ReferenceProfile,edges:FacadeEdge[],heigh
    }continue;
   }
   if(style==='twin-towers'){
-   wall(e,0x244b6b,e.length/2,h/2,e.length-.15,h-.8,.1,.1);
-   for(let y=3;y<h;y+=3.8)wall(e,0x849a9d,e.length/2,y,e.length,.12,.1,.23);
-   for(const u of [e.length*.16,e.length*.84])wall(e,p.trim,u,h/2,Math.min(2.8,e.length*.15),h,1,.5);
+   // The public ground floor has its own glass and storefronts. In
+   // particular the two old full-height fins crossed the Bar West sign.
+   const sill=3.54;
+   wall(e,0x38525a,e.length/2,sill/2,e.length-.04,sill,.035,.002);
+   // Leave the café's authored door, signs and window atlas unobstructed.
+   const west=Math.hypot(e.x-69.135,e.z-529.505)<.12;
+   const first=west?5.42:0, span=e.length-first, middle=first+span/2;
+   wall(e,0x302f2e,middle,3.08,span,.9,.07,.038);
+   wall(e,0xb6b9b0,middle,.22,span,.4,.075,.04);
+   const panes=Math.max(1,Math.round(span/1.24));
+   for(let i=0;i<=panes;i++)wall(e,0xb6b9b0,first+i*span/panes,1.33,.054,2.63,.066,.04);
+   wall(e,0xb6b9b0,middle,2.3,span,.065,.065,.043);
+   wall(e,0x302f2e,middle,2.59,span,.088,.18,.059);
+   for(const u of [first+.12,e.length-.12])wall(e,0xd1bea4,u,1.76,.23,3.52,.27,.115);
+   wall(e,0x244b6b,e.length/2,(h+sill)/2,e.length-.1,h-sill,.1,.1);
+   for(const y of [4.5,9.38])wall(e,0xd1bea4,e.length/2,y,e.length,1.9,.14,.18);
+   for(let y=14;y<h;y+=3.8)wall(e,0x849a9d,e.length/2,y,e.length,.067,.1,.23);
+   for(const u of [e.length*.105,e.length*.895])wall(e,p.trim,u,(h+14)/2,Math.min(2.2,e.length*.155),h-14,.58,.31);
    continue;
   }
   if(['aba','etc','health','gallery'].includes(style)){

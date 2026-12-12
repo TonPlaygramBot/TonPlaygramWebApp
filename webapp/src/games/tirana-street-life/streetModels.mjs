@@ -153,39 +153,47 @@ export function buildStreetModel(site,type){
   box(0x285859,0,2.69,.24,w,.56,.21);
   sign('Laguna  ·  PIZZA & ICE CREAM',0,2.69,.351,w-.1,.43,'#285859','#f4f3e9');
  }else if(type==='storefront'&&site.visualStyle==='bar-west-terrace'){
-  // West's terrace photo: cream canopies on white poles, dark chairs, wood tables and pale planters.
-  // Public exterior only: no new building, interior or invented monument.
-  box(0x212b2b,0,2.46,.10,4.6,.47,.11);
-  sign('BAR WEST',0,2.46,.167,4.48,.35,'#212b2b','#faf0d9');
-  const panelWidth=Math.min(site.width-.24,4.5);
-  box(0x62695f,0,1.36,.039,panelWidth,2.52,.071);
-  box(C.glass,-.98,1.52,.085,2.18,1.89,.036);
-  box(C.glass,1.14,1.29,.085,1.28,2.31,.036);
-  for(const x of [-2.08,.1,.5,1.79])box(0x303f3c,x,1.41,.126,.054,2.32,.056);
-  box(0xbca989,0,2.14,.21,4.3,.09,.35);
-  box(0x8d7457,-1.02,1.14,.137,1.75,.083,.10);
-  box(0xada79c,1.54,1.08,.144,.045,.14,.027);
-  for(const x of [-1.24,1.24]){
-   const z=1.88;
-   box(0x795641,x,.76,z,.59,.07,.56);pole(x,.08,z,.65,.045);
-   for(const side of [-1,1]){
-    const zz=z+side*.63;box(0x2b3232,x,.46,zz,.46,.06,.43);
-    box(0x2b3232,x,.73,zz+side*.16,.45,.29,.035);
-    for(const dx of [-.17,.17])pole(x+dx,.05,zz,.41,.025);
-   }
-   box(0xd9d7cd,x,.055,z,.36,.11,.36);
-   pole(x,.11,z,2.18,.026,0xe4e0d7);
-   parts.push({shape:'cone',color:0xe7dac1,p:[x,2.35,z],s:[1.28,.19,1.17]});
-   // Keep shallow planters to the outer bays, preserving the center entrance.
-   const planterX=Math.sign(x)*1.99, planterZ=1.61;
-   box(0xe0dfd6,planterX,.135,planterZ,.39,.27,.66);
-   box(0x9e9a8b,planterX,.278,planterZ,.414,.034,.694);
-   box(0x564737,planterX,.30,planterZ,.32,.024,.59);
-   for(const dz of [-.20,0,.20]){
-    box(dz===0?0x535f3b:0x626e49,planterX,.36,planterZ+dz,.23,.13,.18);
-    box(0xe8e6df,planterX+Math.sign(x)*.195,.14,planterZ+dz,.018,.18,.023);
-   }
+  // Twin Towers podium. Keep the door clear between the parasols and
+  // mount the name above their sight line from the opposite pavement.
+  const frame=0x1c3433, brass=0xc69d63;
+  box(frame,0,1.34,.053,4.74,2.78,.094);
+  for(const side of [-1,1]){
+   box(C.glass,side*1.114,1.374,.133,2.16,2.5,.042);
+   box(0x345049,side*2.283,1.34,.158,.161,2.78,.186);
+   box(brass,side*2.213,1.34,.26,.026,2.78,.016);
+   box(brass,side*.093,1.178,.219,.035,.544,.062);
   }
+  for(const x of [-.647,0,.647])box(frame,x,1.363,.172,.064,2.56,.06);
+  box(0xbcb5a6,0,.01,.185,4.74,.134,.37);
+  box(frame,0,3.002,.132,4.76,.668,.259);
+  for(const y of [2.681,3.326])box(brass,0,y,.162,4.78,.033,.29);
+  box(0x263a36,0,2.615,.437,4.742,.1,.498);
+  box(0xffdda4,0,2.549,.631,4.556,.034,.057);
+  parts.at(-1).awningGlow=true;
+  sign('BAR WEST',0,3.00,.274,4.72,.58,'#152f2c','#fff2d6');
+  Object.assign(signs[0],{plain:true,westMark:true});
+
+  // Distant instanced silhouette. The detailed terrace replaces this
+  // whole set together when nearby, never the shared shopfront or sign.
+  const start=parts.length;
+  for(const x of [-1.21,1.21]){
+   const z=1.865;
+   box(0x976342,x,.732,z,.67,.065,.66);
+   pole(x,-.065,z,2.44,.038,0xf0eadb);
+   box(0x343736,x,-.017,z,.37,.097,.37);
+   for(const side of [-1,1]){
+    const zz=z+side*.634;
+    box(0x293333,x,.426,zz,.46,.079,.43);
+    box(0x9e7c54,x,.669,zz+side*.194,.46,.409,.04);
+    box(0x293333,x,.147,zz,.29,.49,.25);
+   }
+   parts.push({shape:'cone',color:0xe7dac1,p:[x,2.274,z],s:[1.16,.19,1.16]});
+   const planterX=Math.sign(x)*2.052;
+   box(0xe0dfd6,planterX,.124,1.59,.43,.418,.849);
+   box(0xdad9d0,planterX,.124,2.514,.43,.418,.849);
+   box(0x52643a,planterX,.482,2.04,.402,.344,1.74);
+  }
+  for(let i=start;i<parts.length;i++)parts[i].westFurniture=true;
  }else if(type==='storefront'&&site.facadeEntrance){
   const bank=site.category==='bank',mall=site.category==='mall',w=site.width;
   const frame=bank?0x586167:mall?0x383c40:0x675647;
@@ -215,7 +223,10 @@ export function buildStreetModel(site,type){
    for(const x of [-site.width*.36,site.width*.36])pole(x,.03,.75,site.mountHeight,.055);
    box(C.metal,0,site.mountHeight,.76,site.width+.12,site.signHeight+.10,.06);
   }
-  sign(site.name,0,site.mountHeight,.8,site.width,site.signHeight,'#ffffff','#202526');
+  // The authored panel and 3D relief share a ground-relative center.
+  // StreetLifeLayer applies a 12 cm pavement lift to this batch.
+  const y=site.panelDepth===undefined?site.mountHeight:site.mountHeight-.12;
+  sign(site.name,0,y,site.panelDepth??.8,site.width,site.signHeight,'#ffffff','#202526');
  }else if(type==='storefront'&&site.kind==='kiosk'&&Number.isFinite(site.hostHeight)){
   const w=site.width,h=Math.min(2.64,site.hostHeight-.11);
   box(C.metal,0,h*.49,.027,w,h*.98,.065);

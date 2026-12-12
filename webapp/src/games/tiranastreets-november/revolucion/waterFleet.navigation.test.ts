@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { createTrucks, previewBreakdown, previewTrucks } from './waterCycle.mjs';
+import { createTrucks, moveTrucks, previewBreakdown, previewTrucks, serviceRestSeconds, suspendTruck } from './waterCycle.mjs';
 import { createWaterFleet } from './waterFleet';
 
 afterEach(() => {
@@ -169,5 +169,79 @@ it('keeps three festival layers independent across identical models and clears t
   expect(painted(black)!.visible).toBe(false);
   fleet.dispose();
   expect(drop).toHaveBeenCalledTimes(1);
+  shadow.geometry.dispose(); shadow.material.dispose();
+});
+
+it('reuses a single condition mesh per vehicle while preserving independent lamp and paint state', () => {
+  const {fleet, shadow} = fixture();
+  const trucks = createTrucks(0, 4);
+  const primary = trucks.find(t => t.model === 'white' && !t.reserveUnit)!;
+  const twin = trucks.find(t => t.model === 'white' && t.reserveUnit)!;
+  const mark = (root: THREE.Object3D) => root.getObjectByName('Free Protest · vehicle condition') as
+    THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | undefined;
+  primary.energy = 4;
+  primary.flash = .3;
+  fleet.update(0, false, false, [primary]);
+  const stripe = mark(fleet.white)!;
+  const first = stripe.geometry.drawRange.count;
+  expect(first).toBeGreaterThan(0);
+  expect(stripe.material.color.r).toBeGreaterThan(1);
+  expect(stripe.parent!.rotation.z).not.toBe(0);
+  primary.energy = 2;
+  fleet.update(1, true, false, trucks);
+  const root = fleet.reserve.getObjectByName(twin.id)!;
+  expect(mark(root)).toBeUndefined();
+  expect(stripe.geometry.drawRange.count).toBeGreaterThan(first);
+  expect(stripe.parent!.rotation.z).toBe(0);
+  expect(stripe.material.color.r).toBe(1);
+  const lights = meshes(root).find(piece=>piece.material instanceof THREE.ShaderMaterial)!;
+  twin.energy = 0;
+  twin.state = 'offline';
+  fleet.update(2, false, false, trucks);
+  const alt = mark(root)!;
+  expect(alt.geometry.drawRange.count).toBe(alt.geometry.attributes.position.count);
+  expect(lights.visible).toBe(false);
+  expect(stripe).toBe(mark(fleet.white));
+  expect(stripe.geometry).not.toBe(alt.geometry);
+  const release = [alt.geometry, stripe.geometry, alt.material, stripe.material].map(x=>vi.spyOn(x,'dispose'));
+  primary.painted = true;
+  fleet.update(3, false, false, trucks);
+  expect(stripe.visible).toBe(false);
+  expect(fleet.white.getObjectByName('Festival · colour')?.visible).toBe(true);
+  fleet.update(4, false, false, createTrucks(0,4));
+  expect(alt.visible).toBe(false);
+  expect(lights.visible).toBe(true);
+  fleet.dispose();
+  fleet.dispose();
+  for (const call of release) expect(call).toHaveBeenCalledTimes(1);
+  shadow.geometry.dispose(); shadow.material.dispose();
+});
+
+it('fades the remaining water splash and settles suspension before a service departure', () => {
+  const {fleet, shadow} = fixture();
+  const trucks = createTrucks(0, 4);
+  const t = trucks.find(t => t.model === 'black' && !t.reserveUnit)!;
+  const splash = meshes(fleet.black).find(m => m.material instanceof THREE.ShaderMaterial &&
+    m.material.uniforms.spread && m.material.uniforms.strength)!;
+  const water = splash.material as THREE.ShaderMaterial;
+  const body = meshes(fleet.black).find(m => m.material instanceof THREE.MeshStandardMaterial)!.parent!;
+  t.water = .49;
+  t.energy = 0;
+  suspendTruck(t,[]);
+  moveTrucks([t],1);
+  fleet.update(1, false, false, trucks);
+  expect(splash.parent!.visible).toBe(true);
+  expect(water.uniforms.strength.value).toBeGreaterThan(0);
+  expect(water.uniforms.spread.value).toBeLessThan(.7);
+  expect(body.position.y).toBeLessThan(0);
+  fleet.update(1, true, false, trucks);
+  expect(water.uniforms.phase.value).toBe(0);
+  moveTrucks([t],serviceRestSeconds-1);
+  fleet.update(serviceRestSeconds, false, false, trucks);
+  expect(t.state).toBe('leaving');
+  expect(t.reserve).toBe(0);
+  expect(splash.parent!.visible).toBe(false);
+  expect(body.position.y).toBeCloseTo(0,7);
+  fleet.dispose();
   shadow.geometry.dispose(); shadow.material.dispose();
 });

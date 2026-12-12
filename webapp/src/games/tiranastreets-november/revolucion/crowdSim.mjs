@@ -97,7 +97,7 @@ function decide(a, frame, distance2, dt) {
   const police = a.side < 0;
   const influence = distance2 < 4.8 ** 2 && action && !police;
   const sway = Math.sin(time * .7 + a.phase);
-  a.dispersing = a.held || a.starBreak > 0 || event === 'disperse' || a.resolve < 24 || a.stamina < (a.dispersing ? 36 : 12);
+  a.dispersing = !!a.duel?.withdraw || a.held || a.starBreak > 0 || event === 'disperse' || a.resolve < 24 || a.stamina < (a.dispersing ? 36 : 12);
   const close = !a.dispersing && event !== 'calm' && (event === 'clash' || a.tension > 72);
   const grouping = event === 'gather' || event === 'arrival';
   const spread = a.dispersing ? 1.21 : grouping ? .89 : 1;
@@ -183,7 +183,12 @@ function move(a, frame, dt) {
   respond(a, frame, dt, intent || fallen || duel?.action || duel?.reach);
   const target = intent?.moving ? intent : a.goal;
   let dx = target.x - a.x, dz = target.z - a.z;
-  if (duel?.yieldTime > 0 && !a.dispersing && !duel.reach) {
+  if (duel?.withdraw > 0) {
+    // Ease into a space behind the moving line without leaving the regular
+    // avoidance, street, vehicle and building constraints.
+    dx = a.goal.x - a.x;
+    dz = Math.min(0, Math.max(-69.5,frame.focus.z - a.depth - 4.5) - a.z);
+  } else if (duel?.yieldTime > 0 && !a.dispersing && !duel.reach) {
     // Blend out without snapping the actor back into formation. Keep all
     // separation and street constraints on the ordinary locomotion path.
     const w = Math.min(1,duel.yieldTime*4);
@@ -289,7 +294,7 @@ function meetPlayer(a, frame, metrics, responder) {
   if (!ally) {
     if (responder === a) notice(a, p, distance);
     else a.danger = Math.min(a.danger, distance);
-    if (!a.duel?.painted && !a.paired) {
+    if (!a.duel?.withdraw && !a.duel?.painted && !a.paired) {
       const pressure = clamp((2 - distance) / (2 - reach), 0, 1) * (a.surge ? 1.16 : 1);
       if (!guarded && pressure > 0) metrics.unbraced = true;
       metrics.pressure += pressure * (guarded ? .32 : .72);
@@ -333,7 +338,7 @@ function react(a, frame, dt) {
   a.balance = Math.max(0, Math.min(100, a.balance + dt * (a.touching ? -9 : 29)) - a.impact);
   a.cooldown = Math.max(0, a.cooldown - dt);
   const duel = a.duel;
-  const ready = a.unit === 'fnsh' && !a.dispersing && !a.cooldown
+  const ready = !duel?.withdraw && a.unit === 'fnsh' && !a.dispersing && !a.cooldown
     ? (duel?.brain ? duel.guard : shieldReadiness(a.danger)) : 0;
   a.shield += (ready - a.shield) * (1 - Math.exp(-7 * dt));
   a.stateTime += dt;
@@ -354,7 +359,7 @@ function react(a, frame, dt) {
   else if (a.chanting) change(a, 'chant');
   else if (frame.event === 'gather' || frame.event === 'arrival') change(a, 'gather');
   else change(a, speed2 > .08 ? 'walk' : 'idle');
-  const facing = duel?.action ? -duel.facing : duel?.brain?.looking ? -duel.brain.heading :
+  const facing = duel?.withdraw > 0 ? Math.PI : duel?.action ? -duel.facing : duel?.brain?.looking ? -duel.brain.heading :
     a.surge && a.challenge ? Math.atan2(a.x - a.nearX, a.z - a.nearZ) :
     speed2 > .23 && !a.touching ? Math.atan2(-a.vx, -a.vz) : a.side < 0 ? Math.PI : 0;
   const turn = facing - a.yaw;
@@ -393,7 +398,7 @@ export function stepCrowd(crowd, frame, dt) {
     // At most one actor answers a player call. The rest interact with
     // nearby NPCs, even if the player is standing in the crowd.
     if (frame.action && !frame.guard && !frame.push && a.side < 0 &&
-        playerDistance < closest && !a.dispersing && !a.duel?.reach && !a.duel?.painted) {
+        playerDistance < closest && !a.dispersing && !a.duel?.reach && !a.duel?.withdraw && !a.duel?.painted) {
       responder = a;
       closest = playerDistance;
     }

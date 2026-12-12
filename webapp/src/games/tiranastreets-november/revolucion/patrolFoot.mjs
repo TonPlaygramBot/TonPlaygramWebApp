@@ -1,6 +1,7 @@
 import { pose } from './arcade.mjs';
 import { walkingContact } from './contact.mjs';
 import { walkCity } from './cityWalk.mjs';
+import { recoverOfficer } from './officerCondition.mjs';
 
 const units = /** @type {const} */ (['shqiponjat','operacionalja']);
 const gap = (a,b) => Math.hypot(b.x-a.x,b.z-a.z);
@@ -15,7 +16,7 @@ export function createFoot() {
   return units.map((unit, i) => ({
     id:100+i, unit, side:i ? 1 : -1, faction: /** @type {const} */ ('police'),
     x:0,y:0,z:0,vx:0,vz:0,yaw:0,visible:false,
-    exit:0, finished:false, duel:pose(0)
+    exit:0, finished:false, stamina:100, resolve:100, morale:80, duel:pose(0)
   }));
 }
 
@@ -132,9 +133,21 @@ export function stepFoot(s, car, dt) {
   for (let i=0;i<crew.length;i++) {
     const a = crew[i];
     a.duel.reach = 0;
+    // The walking crew bypasses finishArcade. Share the officer clock
+    // through return and loading, without restarting the same encounter.
+    const withdrawing = a.duel.withdraw > 0;
+    if (withdrawing || a.duel.rejoin > 0) {
+      a.stamina = a.duel.stamina;
+      a.morale = a.duel.morale;
+      recoverOfficer(a,dt);
+      a.duel.stamina = a.stamina;
+      a.duel.morale = a.morale;
+      a.duel.panelRest = Math.max(0,a.duel.panelRest-dt);
+    }
     if (clear) {
       a.visible = a.finished = false;
       a.exit = a.vx = a.vz = 0;
+      if (!withdrawing) a.duel.stamina = a.stamina = 100;
       continue;
     }
     const door = point(car,1.58*a.side,-.45);
@@ -152,7 +165,7 @@ export function stepFoot(s, car, dt) {
     if (!a.visible) continue;
     // The phase switch can consume the final exit tick at low frame rates.
     if (pursuing) a.exit = 1;
-    if (end || a.duel.painted) a.finished = true;
+    if (end || withdrawing || a.duel.painted || a.duel.stamina <= 8) a.finished = true;
     if (!pursuing && car.age>=2.3 && (a.exit<1 || gap(a,door)<.1)) {
       seated(a,car,1-ease((car.age-2.3)/.7),true,dt);
       continue;

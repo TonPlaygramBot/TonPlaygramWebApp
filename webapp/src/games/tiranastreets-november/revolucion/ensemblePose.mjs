@@ -1,9 +1,13 @@
+import { arrestTime, warningTime } from './contact.mjs';
+
 // This layer only samples the simulation. The close rig and the instanced
 // silhouettes share a clock even when a player pauses or changes camera.
 const smooth = t => {
   t = Math.min(1, Math.max(0,t));
   return t*t*(3-2*t);
 };
+
+export const warningWeight = risk => smooth(risk / (warningTime / arrestTime * .56));
 
 export function ensembleYaw(a) {
   const v = a.duel, action = v?.action;
@@ -38,5 +42,62 @@ export function panelFrame(out, state, calm, lateral, signal = 0, carry = 0) {
   out.yaw = .84*free + .10*lateral*spring;
   out.pitch = .041*(1-guard) + .102*spring - .044*seat;
   out.roll = -.056*free - .099*lateral*spring;
+  return out;
+}
+
+// One scratch record per simulation identity, independent of the currently
+// borrowed skeleton. No animation callbacks advance the two-person sequence.
+export function streetPose() {
+  return {
+    active:false, warn:0, advance:0, cover:0, retreat:0, fatigue:0, breath:0,
+    pair:0, held:0, reach:0, effort:0, tug:0, span:0, yaw:0
+  };
+}
+
+function ease(value, target, blend) {
+  const next = value + (target-value)*blend;
+  return next < .001 && !target ? 0 : next;
+}
+
+export function sampleStreetPose(out, a, agents, contact, elapsed, dt, calm) {
+  const v = a.duel;
+  const officer = a.faction === 'police';
+  const partner = a.id === contact?.marcherId && !officer ? agents?.[contact.attendingId] :
+    a.id === contact?.attendingId && officer ? agents?.[contact.marcherId] : null;
+  const owner = officer && a.id === contact?.ownerId;
+  const risk = partner ? contact.marcherRisk : 0;
+  const officerReach = officer ? v?.reach : partner?.duel?.reach;
+  const attention = warningWeight(risk);
+  out.pair = attention;
+  out.reach = attention * (officerReach || 0);
+  out.effort = out.reach * (contact?.marcherEffort || 0);
+  out.tug = calm ? 0 : out.reach * (contact?.marcherTug || 0);
+  out.held = a.held ? smooth(a.heldTime/.35) : 0;
+  out.yaw = ensembleYaw(a);
+  out.span = 0;
+  if (partner && attention) {
+    // Both bodies look at the same contact. Limit the wrist targets to
+    // the rig's reach instead of scaling bones if the two drift apart.
+    const x = a.x-partner.x, z = a.z-partner.z;
+    const turn = Math.atan2(x,z)-out.yaw;
+    out.yaw += Math.atan2(Math.sin(turn),Math.cos(turn))*attention;
+    out.span = Math.min(.59,Math.max(.27,.5*Math.hypot(x,z)));
+  }
+  // The only history needed is the short fade between discrete intentions.
+  // Use dt rather than a fixed fraction per frame so a paused cast holds.
+  const blend = 1-Math.exp(-13*dt);
+  const busy = !!(v?.action || v?.fall || v?.stun || v?.panelHit || partner ||
+    owner || a.id===contact?.releasedId);
+  const mode = !busy && officer && !v?.withdraw ? v?.brain?.mode : '';
+  out.warn = owner ? warningWeight(contact.risk) : busy || v?.guard ? 0 : ease(out.warn,mode === 'warn' ? 1 : 0,blend);
+  out.advance = busy ? 0 : ease(out.advance,mode === 'approach' ? 1 : 0,blend);
+  out.cover = busy ? 0 : ease(out.cover,mode === 'cover' ? 1 : 0,blend);
+  out.retreat = ease(out.retreat,officer && v?.withdraw > 0 ? smooth(v.withdraw/.46) : 0,blend);
+  // Free Protest uses 0..100 for both effort budgets. Keep these independent
+  // of the 0..1 Story cast and never spend stamina from a render callback.
+  const energy = Math.min(a.stamina ?? 100,v?.stamina ?? 100);
+  out.fatigue = calm || busy ? 0 : smooth((48-energy)/40);
+  out.breath = out.fatigue*Math.sin(elapsed*4.8+a.id*2.4);
+  out.active = Math.max(out.warn,out.advance,out.cover,out.retreat,out.fatigue,out.pair,out.held)>.01;
   return out;
 }

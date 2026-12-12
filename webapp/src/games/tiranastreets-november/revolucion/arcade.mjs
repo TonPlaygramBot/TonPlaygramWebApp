@@ -1,5 +1,6 @@
 // Color clash is opt-in. Its IDs are independent of street art, the shared
 // rally ball, and the save file. Positions are in the local street frame.
+import { pressureOfficer, recoverOfficer } from './officerCondition.mjs';
 import { arcadeGrip } from './arcadeGrip.mjs';
 import { sweep, clearPath } from './arcadePhysics.mjs';
 import { answer, giveColours, groupContact, invite, newChorus, reprise } from './crowdChorus.mjs';
@@ -39,6 +40,7 @@ export function pose(facing) {
     selected: /** @type {Kit|null} */ (null), action: /** @type {Action|null} */ (null),
     brain: /** @type {import('./arcadeMind.mjs').ArcadeBrain|undefined} */ (undefined),
     surge: /** @type {import('./surgeZone.mjs').Surge | undefined} */ (undefined),
+    withdraw:0, rejoin:0, groupLoad:0, volleyLoad:0,
     panelHit:0, lastRound:0, yieldTime:0, yieldX:0, yieldZ:0,
     painted: false, turn: 0, panelTags: 0, panelRest: 0, guard: 0, panelDown: false, reach: 0, reaction: 0, dx: 0, dz: 0, stun: 0, fall: 0, immunity: 0,
     dash: 0, cooldown: 0, slow: 0, rest: 0, facing, health: 100, armor: 0, stamina: 100, balance: 100, morale: 80,
@@ -341,14 +343,18 @@ function impact(s, action, c) {
   const a = c.target === -1 ? s.player : d.actors[c.target];
   const target = c.target === -1 ? d.player : a?.duel;
   const kit = kits[action.kind];
+  const marked = markStreet(s,action,c);
+  function consequence() {
+    if (pressureOfficer(s,a,action,blocked)) interrupt(s,a,a.duel);
+  }
   let points = 0;
   if (action.group) {
     groupContact(s,action,c,a);
-    report(s,action,blocked ? 'blocked' : target ? 'hit' : 'miss',c);
+    consequence();
+    report(s,action,blocked ? 'blocked' : target || marked ? 'hit' : 'miss',c);
     return;
   }
   if (target) target.panelHit=blocked ? .24 : 0;
-  const marked = markStreet(s,action,c);
   // A volley can trace independent paths, but each character reacts
   // only once and the whole charge earns at most one district point.
   const power = action.kind === 'nova' || action.kind === 'flare';
@@ -373,11 +379,12 @@ function impact(s, action, c) {
       if (d.zones.length >= (s.session?.mode==='free'?6:3)) d.zones.shift();
       d.zones.push({id:action.id,author:action.author,kind:'flare',x:c.x,y:.015,z:c.z,age:0,life:3.2,radius:1.8});
     }
+    consequence();
     report(s,action,blocked ? 'blocked' : (target || marked) ? 'hit' : 'miss',c);
     return;
   }
-  // Festival colour changes a vehicle's livery. A shield or marcher
-  // stops the capsule at the first contact, with no stat change.
+  // Festival colour changes a vehicle's livery. Personal colour tags
+  // affect Free Protest resolve but never remove health or armor.
   const painted = action.kind === 'bloom' && c.vehicle != null;
   if (painted) {
     const vehicle = s.trucks[c.vehicle];
@@ -435,13 +442,14 @@ function impact(s, action, c) {
     d.zones.push({id:action.id,author:action.author,x:c.x,y:.015,z:c.z,age:0,life:3.2,radius:1.6,cosmetic:true});
   }
   if (action.kind === 'ink' && action.author === -1) {
-    if (target && a?.faction==='police' && s.session?.mode==='free') {
+    if (!blocked && target && a?.faction==='police' && s.session?.mode==='free') {
       target.painted=true;
       interrupt(s,a,target);
     }
     c.paint = paintMark(d, c, a);
     if (c.paint) paintContact(s, action.combo);
   }
+  consequence();
   report(s, action, blocked ? 'blocked' : target || painted || marked ? 'hit' : 'miss', c, points);
 }
 
@@ -575,7 +583,13 @@ function constrain(d, actor) {
 }
 
 function affect(d,s,a,p,dt) {
-  if (d.zones.length || p.surge) applySurgeZone(s,a,p,dt);
+  if (d.zones.length || p.surge) {
+    const previous=p.surge;
+    applySurgeZone(s,a,p,dt);
+    // A ring's existing exposure latch includes overlaps and re-entry.
+    if (!previous && p.surge && a.faction==='police' &&
+        pressureOfficer(s,a,{kind:'flare',author:-1},false)) interrupt(s,a,p);
+  }
   for (const z of d.zones) {
     if (z.kind === 'flare' || z.cosmetic || z.age >= z.life || (a.x-z.x)**2+(a.z-z.z)**2 > z.radius*z.radius ||
         Math.abs((a.level || 0) - z.y) > .3 || !clearPath(s,{x:z.x,y:.25,z:z.z},{x:a.x,y:.25,z:a.z})) continue;
@@ -646,12 +660,13 @@ export function finishArcade(s,dt) {
   for (const a of d.actors) {
     const v = a.duel;
     recover(v,dt);
+    if (v.withdraw || v.rejoin) recoverOfficer(a,dt);
     v.stamina = a.stamina*scale;
     v.morale = a.morale*scale;
     if (u) v.balance = a.balance;
     if (v.action?.group && (a.dispersing || a.paired || a.distress || a.starBreak || a.slipping || a.hidden))
       interrupt(s,a,v);
-    if (v.stun || v.fall || v.reach || a.held || a.visible === false || a.state === 'stumble' || a.state === 'recover')
+    if (v.withdraw || v.stun || v.fall || v.reach || a.held || a.visible === false || a.state === 'stumble' || a.state === 'recover')
       interrupt(s,a,v);
     if (!v.action) v.facing = -a.yaw;
     if (!v.brain) v.guard = a.shield || 0;
