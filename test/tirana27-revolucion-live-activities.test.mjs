@@ -124,7 +124,8 @@ test('the live neon bonus uses rally rounds independently of the campaign index'
   }
   assert.equal(s.index, 0);
   assert.equal(s.duel.player.ammo.ink, 13);
-  assert.equal(cues(s, 'paint'), 1);
+  assert.equal(cues(s, 'paint'), 0);
+  assert.equal(s.duel.sounds.filter(e => e.author === -1 && e.pebble).length, 3);
 });
 
 test('art packs an equipped ball, respects a pass and requires releasing a selected kit', () => {

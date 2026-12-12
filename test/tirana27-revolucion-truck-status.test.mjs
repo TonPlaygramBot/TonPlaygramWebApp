@@ -128,12 +128,18 @@ test('mid-route service resumes at the same location across updates and district
       assert.equal(restored.z,t.z);
       assert.equal(restored.recovery,t.recovery);
       assert.equal(restored.scored,true);
+      const clock=restored.recovery;
       hit(s,'ink');
-      moveTrucks([restored],serviceSeconds);
-      assert.equal(truckStatus(restored),'Me bojë');
-      assert.equal(restored.state,'offline');
-      assert.equal(restored.z,t.z);
-      assert.equal(restored.recovery,0);
+      assert.equal(restored.painted,false);
+      assert.equal(restored.recovery,clock);
+      // The vehicle is shared with its district. Check the future service
+      // state separately so the live clock keeps its stepped comparison.
+      const future=structuredClone(restored);
+      moveTrucks([future],serviceSeconds);
+      assert.equal(truckStatus(future),'5/5');
+      assert.equal(future.state,'parked');
+      assert.equal(future.z,future.homeZ);
+      assert.equal(future.recovery,0);
     }
   }
   assert.equal(t.state,'parked');

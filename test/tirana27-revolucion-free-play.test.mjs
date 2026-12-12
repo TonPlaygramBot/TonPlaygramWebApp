@@ -4,6 +4,7 @@ import { begin, step } from '../webapp/src/games/tiranastreets-november/revoluci
 import { preset } from '../webapp/src/games/tiranastreets-november/revolucion/session.mjs';
 import { arcadeCamera, commandArcade } from '../webapp/src/games/tiranastreets-november/revolucion/arcade.mjs';
 import { sweep } from '../webapp/src/games/tiranastreets-november/revolucion/arcadePhysics.mjs';
+import { suspendTruck } from '../webapp/src/games/tiranastreets-november/revolucion/waterCycle.mjs';
 import { moveDrone, markStreet, statusLabel, followBursts } from '../webapp/src/games/tiranastreets-november/revolucion/streetStatus.mjs';
 import { stepLight, lightPrompt } from '../webapp/src/games/tiranastreets-november/revolucion/mistLight.mjs';
 import { walkOut, joinDistrict } from '../webapp/src/games/tiranastreets-november/revolucion/cityTour.mjs';
@@ -64,6 +65,14 @@ test('moving drone uses the same clock and first-surface occlusion as the reticl
   assert.equal(markStreet(s,{kind:'ink',author:-1},blocked),false);
   assert.equal(d.painted,false);
   markStreet(s,{kind:'ink',author:-1},c);
+  assert.equal(statusLabel(s,c),'Dron · 2/3');
+  assert.equal(d.painted,false);
+  const before=d.x;
+  s.elapsed++;
+  moveDrone(s,1);
+  assert.notEqual(d.x,before);
+  // Legacy marks still have their original effect if restored.
+  d.painted=true;
   assert.equal(statusLabel(s,c),'Dron · Me bojë');
   const copy={...d};
   s.elapsed++;
@@ -71,14 +80,20 @@ test('moving drone uses the same clock and first-surface occlusion as the reticl
   assert.deepEqual(d,copy);
 });
 
-test('ink ends only the tagged wave and survives exit and re-entry with the other local marks',()=>{
+test('pebble contact uses the Guri condition meter, while legacy marks survive district re-entry',()=>{
   const s=play(), t=s.trucks[0];
   s.nextEffect=Infinity;
   Object.assign(t,{x:0,z:-6,yaw:0});
   s.hazards.push({source:t.model,type:'water',age:-1.8,x:0,z:t.z,hit:false});
   tag(s,'ink');
-  assert.equal(t.painted,true);
-  assert.equal(t.state,'offline');
+  assert.equal(s.duel.last.pebble,true);
+  assert.equal(s.duel.last.paint,undefined);
+  assert.equal(t.painted,false);
+  assert.equal(t.energy,3);
+  assert.equal(t.state,'parked');
+  assert.equal(s.hazards.length,1);
+  t.painted=true;
+  suspendTruck(t,s.hazards);
   assert.equal(s.hazards.length,0);
   s.duel.drone.painted=true;
   s.duel.actors[0].duel.painted=true;

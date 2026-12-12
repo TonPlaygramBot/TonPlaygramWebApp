@@ -175,3 +175,14 @@ test('kart audio follows forward and reverse speed and uses one pursuit voice ac
   audio.arcade(frame);
   assert.equal(voices.length,4);
 });
+
+test('pebbles reuse the chalk contact sound and keep legacy colour pop separate',t=>{
+  const {audio,frame,voices,impact}=record(t);
+  impact(1,'chalk');
+  frame.duel.sounds.push({kind:'ink',pebble:true,id:2,material:'shield',author:-1,result:'blocked',x:4,z:0});
+  audio.arcade(frame);
+  impact(3,'ink');
+  assert.equal(voices.length,6);
+  assert.equal(voices[1].buffer,voices[3].buffer);
+  assert.notEqual(voices[3].buffer,voices[5].buffer);
+});
