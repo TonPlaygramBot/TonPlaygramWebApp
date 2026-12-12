@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { solveHumanoidLimb } from '../street-career/humanoidRig.mjs';
+import { slipDuration } from './campaign.mjs';
 
-const { smoothstep } = THREE.MathUtils;
+const { smoothstep, lerp, clamp } = THREE.MathUtils;
 
 export function slipWeight(age: number) {
-  return smoothstep(age, 0, .17) * (1 - smoothstep(age, .63, .9));
+  const t = age / slipDuration;
+  return smoothstep(t, 0, .08) * (1 - smoothstep(t, .81, 1));
 }
 
 // Work in the model's own frame so the recovery follows Turi through turns.
@@ -14,11 +16,13 @@ export function createSlipPose(model: THREE.Group, bones: Map<string, THREE.Bone
   const legs = (['left', 'right'] as const).map(side => ({
     side, foot: bones.get(side + 'foot')!, ankle: new THREE.Vector3(), rotation: new THREE.Quaternion()
   }));
-  const joints = [spine, neck, ...legs.flatMap(({ side, foot }) =>
+  const joints = [hips, spine, neck, ...legs.flatMap(({ side, foot }) =>
     [bones.get(side + 'upleg')!, bones.get(side + 'leg')!, foot]
   )].map(bone => ({ bone, rotation: new THREE.Quaternion() }));
-  const center = new THREE.Vector3(), local = new THREE.Vector3(), axis = new THREE.Vector3();
-  const twist = new THREE.Quaternion(), parent = new THREE.Quaternion();
+  const center = new THREE.Vector3(), local = new THREE.Vector3();
+  const pitch = new THREE.Vector3(), up = new THREE.Vector3();
+  const twist = new THREE.Quaternion(), parent = new THREE.Quaternion(), world = new THREE.Quaternion();
+  const arms = { open: 0, brace: 0, rise: 0 };
   let applied = false;
   function restore() {
     if (!applied) return;
@@ -31,35 +35,52 @@ export function createSlipPose(model: THREE.Group, bones: Map<string, THREE.Bone
     applied = true;
     center.copy(hips.position);
     for (const joint of joints) joint.rotation.copy(joint.bone.quaternion);
-    const skid = smoothstep(age, .025, .26) * (1 - smoothstep(age, .42, .74));
-    const catchStep = smoothstep(age, .28, .5) * (1 - smoothstep(age, .58, .86));
-    const lean = smoothstep(age, .04, .29) * (1 - smoothstep(age, .34, .60));
-    const crouch = smoothstep(age, .06, .33) * (1 - smoothstep(age, .48, .82));
     for (const { foot, ankle, rotation } of legs) {
       model.worldToLocal(foot.getWorldPosition(ankle));
       foot.getWorldQuaternion(rotation);
     }
-    // Sink over the supporting leg, then move the chest forward over the feet.
+    pitch.set(1, 0, 0).transformDirection(model.matrixWorld);
+    up.set(0, 1, 0).transformDirection(model.matrixWorld);
+    const t = age / slipDuration;
+    // Load one leg, follow a parabola, then absorb the landing through the
+    // knees. The hips travel inside the rig, leaving gameplay and input alone.
+    const flight = clamp((t - .08) / .42, 0, 1);
+    const arc = .805 + flight * (1.91 - 2.445 * flight);
+    const lean = smoothstep(t, .035, .27) * (1 - smoothstep(t, .4, .67));
+    const rock = smoothstep(t, .47, .67) * (1 - smoothstep(t, .67, .92));
+    const stand = .205 * smoothstep(t, .5, .66) + .46 * smoothstep(t, .61, .94);
+    const slide = smoothstep(t, 0, .46) * (1 - smoothstep(t, .49, .77));
     model.worldToLocal(hips.getWorldPosition(local));
-    local.y -= .22 * crouch;
-    local.x -= .055 * crouch;
+    local.y = lerp(local.y, arc + stand, weight);
+    local.z -= .2 * slide;
     hips.position.copy(hips.parent!.worldToLocal(model.localToWorld(local)));
-    spine.rotateX(-.62 * lean + .27 * catchStep).rotateZ(-.11 * lean);
-    neck.rotateX(.32 * lean - .13 * catchStep);
-    axis.set(1, 0, 0).transformDirection(model.matrixWorld);
+    // Roll the pelvis as well as the back so the torso stays long in the air.
+    hips.getWorldQuaternion(world).premultiply(twist.setFromAxisAngle(pitch, -.86 * lean + .36 * rock));
+    hips.quaternion.copy(hips.parent!.getWorldQuaternion(parent).invert().multiply(world));
+    spine.rotateX(-.24 * lean + .39 * rock).rotateZ(-.10 * lean);
+    neck.rotateX(.2 * lean - .29 * rock);
+    const swing = smoothstep(t, .035, .28) * (1 - smoothstep(t, .32, .67));
     for (const { side, foot, ankle, rotation } of legs) {
       const lead = side === 'left';
-      // The lead boot glides on its heel. The trailing foot takes one short
-      // step under the pelvis as the chest comes back over the planted leg.
-      ankle.x = THREE.MathUtils.lerp(ankle.x, lead ? .21 : -.20, weight);
-      ankle.z = THREE.MathUtils.lerp(ankle.z, lead ? .2 + .25 * skid : -.23 + .20 * catchStep, weight);
-      const lift = lead ? .017 * skid : .075 * Math.sin(Math.PI * smoothstep(age, .29, .51));
-      ankle.y = THREE.MathUtils.lerp(ankle.y, .149 + lift, weight);
+      const airborne = smoothstep(t, lead ? .05 : .08, lead ? .22 : .27)
+        * (1 - smoothstep(t, .33, lead ? .47 : .45));
+      // Stagger the knees and contact times. Rock over the tucked foot
+      // before standing with both soles flat on the ground again.
+      const rest = lead ? .24 : -.13;
+      const reach = lead ? .63 : .36;
+      const extend = lerp(rest, reach, swing);
+      ankle.x = lerp(ankle.x, lead ? .17 : -.19, weight);
+      ankle.z = lerp(ankle.z, extend - .18 * slide + (lead ? 0 : .16 * slide), weight);
+      ankle.y = lerp(ankle.y, lerp(.149, arc - (lead ? .27 : .45), airborne), weight);
       solveHumanoidLimb(model, bones, side, model.localToWorld(ankle), true);
-      if (lead) rotation.premultiply(twist.setFromAxisAngle(axis, -.33 * skid));
+      rotation.premultiply(twist.setFromAxisAngle(up, (lead ? .53 : 1.09) * weight));
+      rotation.premultiply(twist.setFromAxisAngle(pitch, (lead ? -.57 : .13) * airborne));
       foot.quaternion.copy(foot.parent!.getWorldQuaternion(parent).invert().multiply(rotation));
     }
-    return lean;
+    arms.open = lean;
+    arms.brace = smoothstep(t, .30, .48) * (1 - smoothstep(t, .52, .64));
+    arms.rise = rock;
+    return arms;
   }
   return { restore, apply };
 }

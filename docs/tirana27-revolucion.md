@@ -12,15 +12,19 @@ Select **FNSH** on the mission briefing to see that chapter’s group up close. 
 
 Officers carry curved transparent shields. As Turi, a companion or a marcher approaches, officers turn toward the nearest person and gradually raise their shields. Their hands follow the grips as they walk. They lower their shields again as the crowd moves away. This reaction has no effect on resolve.
 
-Each route has a white tanker and a black water-service truck parked along opposite edges. Both are original designs with fictional plates. Turi, companions and followers share a walking boundary around the vehicles, and the camera moves inward to keep Turi visible beside them.
+Each story route has a white tanker and a black truck in opposite side lanes. Both are original designs with fictional plates and a blue water gauge above the cab. Turi, companions and followers share a walking boundary that moves with the vehicles. A truck away for refilling leaves its space open.
 
-Select **UJË** in the briefing to see both trucks together. Choose **White tanker** or **Black truck** for a closer view, or **Both** to see the pair again. Return with the back arrow or Escape. The gallery leaves mission time and saved progress unchanged.
+Select **UJË** in the briefing to see both trucks on wet asphalt with low mist. Choose **White tanker** or **Black truck** for a closer view, or **Both** to see the pair again. The gallery shows a shortened refill cycle with percentages for each truck. Return with the back arrow or Escape. The gallery leaves mission time and saved progress unchanged.
 
-White foam and blue water fall from the two decorative roof fountains toward the empty curbs. The spray settles into mist, with ripples and warm headlight reflections on the wet paving. The fountains run independently of the crowd, objectives and arcade zones.
+### Water in story missions
 
-When Turi slips on a moving water patch in a story mission, he takes a step back and regains his balance over 0.9 seconds. One splash sounds as ripples spread from his original position. This animation adds no penalty or input delay. Reduced motion skips the pose and foot ripples and keeps the fountains and reflections still.
+The two gauges below the equipment icons show which trucks are ready. Each scheduled water event needs a truck in its bay with water remaining. The vehicles take turns. When both are away, the event is skipped. A three-second wave empties one gauge. The empty truck backs away for four seconds, spends nine seconds offscreen refilling and takes four seconds to return. Pause freezes this cycle. Restarting resets both gauges.
 
-The existing arcade zones show ground ripples, water droplets or drifting mist after their warnings. Vehicles and officers do not fire at the crowd. The reduced motion setting keeps the roof lights steady and limits the motion of the surface and mist effects.
+White and cyan spray drifts forward along the edges of the boulevard. The nearby street animation uses the same clock and water supply. Its footprint is fixed by the chapter layout and never tracks people. Stepping in the outer ring or the receding water leaves visible droplets and a **Wet** badge without costing resolve, stamina or armor. Only the bright foamy inner ring can make Turi slip. Marchers caught inside it stumble apart and regroup.
+
+When Turi slips on a moving water patch in a story mission, he pitches backward, lifts both feet and lands with bent knees before standing up. The camera briefly moves to the side. One splash sounds as the water rises around his feet and ripples spread from his original position. The 1.65-second animation adds no penalty or input delay. Reduced motion skips the camera move, pose and splash effects and keeps the truck spray and reflections still.
+
+Reduced motion keeps the gallery still and replaces moving droplets with highlights on clothing. Mission gauges and collision boundaries still follow the simulation. The bonus mission has no water events or trucks.
 
 ## Play
 

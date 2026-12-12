@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { createWaterFleet } from './waterFleet';
+import { createRainStreet } from './rainStreet';
+import { createStepSpray } from './stepSpray';
+import { createCrowdWater } from './crowdWater';
+import { hasFoam, previewStep, previewTrucks, slickScale } from './waterCycle.mjs';
 import { createFootRipples, createWeatherEffects } from './weatherEffects';
 import { keepInLane, parkingFor } from './streetLayout.mjs';
 import { assemblyZ, vehicleZ } from './formation.mjs';
@@ -9,7 +13,7 @@ import { cheerDuration, cheerPulse } from './cheer.mjs';
 import { CityRenderer } from '../renderer';
 import { environmentAt } from '../../tirana-environment/weatherCore.mjs';
 import { loadCrowd, createDrone } from './cast';
-import { begin, effects, goal, radius, distance, prints } from './campaign.mjs';
+import { begin, effects, goal, radius, distance, prints, slipDuration } from './campaign.mjs';
 import { loadTuri } from './turi';
 import { loadPolice } from './police';
 import { routeFor } from './route.mjs';
@@ -88,6 +92,8 @@ function createEffect(scene: THREE.Group) {
   group.add(weather.group);
   const edge = disc(group, 0xffffff, 1, .96);
   const area = disc(group, 0xffffff, .35);
+  const core = disc(group, 0xffffff, .93, .88);
+  core.position.y = .105;
   return {
     update(h: March['hazards'][number] | undefined, time: number, reducedMotion: boolean) {
       group.visible = !!h;
@@ -100,6 +106,9 @@ function createEffect(scene: THREE.Group) {
       area.material.color.setHex(color);
       edge.scale.set(effect.width, 1, effect.depth);
       area.scale.copy(edge.scale);
+      core.visible = h.type === 'water' && (warning || hasFoam(h.age));
+      core.scale.set(effect.width * slickScale, 1, effect.depth * slickScale);
+      core.material.color.setHex(warning ? 0xffa34e : 0xffffff);
       area.material.opacity = warning ? .21 + (reducedMotion ? 0 : .11 * Math.sin(time * 9)) : .14;
       weather.group.visible = !warning;
       if (!warning) weather.update(h.type, h.age, reducedMotion);
@@ -124,8 +133,6 @@ export async function createStreet(host: HTMLDivElement, signal: AbortSignal, pr
     // No flying camera here. Fade out beyond the street instead of rendering
     // the several-kilometre skyline used for vehicles and aircraft in Career.
     city.camera.far = 260;
-    const afternoon = { ...environmentAt(57), fog: .006 };
-    city.atmosphere.setPresentation(() => afternoon);
     const [turi, police, crowd] = await Promise.all([player, forces, citizens, city.load(progress), art.ready]);
     signal.throwIfAborted();
     return buildMarch(city, turi, police, crowd, art);
@@ -213,7 +220,9 @@ function buildMarch(
   scene.add(drone);
   const hazards = Array.from({ length: 4 }, () => createEffect(scene));
   const ripples = createFootRipples();
-  scene.add(ripples.mesh);
+  const stepSpray = createStepSpray();
+  const crowdWater = createCrowdWater();
+  scene.add(ripples.mesh, stepSpray.group, crowdWater.group);
   const destination = new THREE.Group();
   scene.add(destination);
   const ring = disc(destination, gold, 1, .937);
@@ -247,15 +256,39 @@ function buildMarch(
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let time = 0, stage = -1, briefing = true, exhibitView = 0;
   let avenue: ReturnType<typeof createCivicScene> | undefined;
+  let wetView: ReturnType<typeof createRainStreet> | undefined;
   type Truck = 'white' | 'black' | 'pair';
   let gallery: Truck | undefined, galleryTime = 0;
+  let displayTrucks: ReturnType<typeof previewTrucks> = [];
+  const afternoon = { ...environmentAt(57), fog: .006 };
+  const overcast = { ...afternoon, cloud: 1, fog: .014, wetness: .87 };
+  city.atmosphere.setPresentation(() => gallery ? overcast : afternoon);
+  const spectators: ReturnType<typeof createPerson>[] = [];
   function draw(march: March, dt: number, intro: boolean, previewRows = 0, previewTruck?: Truck) {
     // The third route starts on the bridge but the last scene is at street level.
     const floor = march.stage === 2 ? -.08 : 0;
     if (stage !== march.stage || gallery !== previewTruck) {
       stage = march.stage;
       gallery = previewTruck;
-      galleryTime = 0;
+      displayTrucks = gallery ? previewTrucks(stage) : [];
+      galleryTime = 1.45;
+      if (gallery && !wetView) {
+        wetView = createRainStreet();
+        street.add(wetView.group);
+        // Small groups on the distant sidewalks give the vehicles scale.
+        for (const [seed, x, z, yaw] of [
+          [22, -6.7, -23, -.6], [12, -6, -24.4, -.3], [16, -5.2, -23.7, -.1],
+          [6, -.92, -49.2, .25], [21, .17, -47, 2.8], [15, .93, -48.3, -.32],
+          [30, 7.3, -24.2, .6], [17, 8.4, -26, 2.9], [22, 6.6, -23, .2]
+        ]) {
+          const person = createPerson('marcher', seed);
+          person.group.position.set(x, .02, z);
+          person.group.rotation.y = yaw;
+          wetView.group.add(person.group);
+          spectators.push(person);
+        }
+      }
+      if (wetView) wetView.group.visible = !!gallery;
       const route = routeFor(stage);
       street.position.set(route.x, route.y, route.z);
       street.rotation.y = route.yaw;
@@ -278,27 +311,38 @@ function buildMarch(
     }
     if (gallery) {
       galleryTime += dt;
-      fleet.update(galleryTime, reduceMotion.matches);
+      if (!reduceMotion.matches) previewStep(displayTrucks, dt);
+      for (const display of displayTrucks) {
+        const truck = fleet[display.model], shadow = truckShadows[display.model];
+        const offset = gallery === 'pair' && display.model === 'white' ? -.5 : 0;
+        truck.position.z = shadow.position.z = display.z + offset;
+        const angle = gallery === 'pair' ? .27 : Math.sign(display.x) * .28;
+        const turn = 1 - THREE.MathUtils.smoothstep(display.homeZ - display.z, 0, 4);
+        truck.rotation.y = shadow.rotation.y = Math.PI + angle * turn;
+      }
+      fleet.update(galleryTime, reduceMotion.matches, gallery === 'pair', displayTrucks);
+      wetView?.update(galleryTime, reduceMotion.matches);
+      for (const person of spectators) person.animate(reduceMotion.matches ? 0 : galleryTime, 0, 0);
       const sway = reduceMotion.matches ? 0 : Math.sin(galleryTime * .42) * .07;
-      // Keep the cab inside narrow screens and the puddle above the vehicle tabs.
+      // Street-level view with room for the spray above both cabs and the tabs below.
       const freeHeight = Math.max(.45, 1 - 138 / window.innerHeight);
       if (gallery === 'pair') {
-        const fov = Math.atan(.46 / camera.aspect) * 2;
-        camera.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(fov), 39, 80);
+        const fov = Math.atan(.345 / camera.aspect) * 2;
+        camera.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(fov), 27, 80);
         const half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-        const span = Math.max(13, 7.12 / (camera.aspect * half) + 2.7, 10.8 / freeHeight);
-        focus.set(0, 1.56, -17.25);
-        camera.position.set(span * sway, 1.56 + .18 * span, focus.z + span);
+        const span = Math.max(15.5, 5.7 / (camera.aspect * half) + 2.5, 10.2 / freeHeight);
+        focus.set(.55, 1.4, -17.25);
+        camera.position.set(.22 + span * sway * .4, 1.84, focus.z + span);
       } else {
-        const { x, z } = fleet[gallery].position;
+        const { x } = fleet[gallery].position;
         const side = Math.sign(x);
-        const angle = .54 + sway;
-        const span = Math.max(12.5, 12.5 / camera.aspect, 10.3 / freeHeight);
-        camera.fov = 39;
-        focus.set(x + side * .23, gallery === 'white' ? 1.46 : 1.32, z - .36);
+        const angle = -.42 + sway;
+        const span = Math.max(13.6, 14.1 / camera.aspect, 10.3 / freeHeight);
+        camera.fov = 33;
+        focus.set(x + side * 1.25, 1.44, -17.36);
         camera.position.copy(focus);
         camera.position.x += side * span * Math.sin(angle);
-        camera.position.y += span * .21;
+        camera.position.y = 1.91;
         camera.position.z += span * Math.cos(angle);
       }
       camera.updateProjectionMatrix();
@@ -308,7 +352,7 @@ function buildMarch(
       view.target.copy(focus);
       view.elapsed = time + galleryTime;
       city.render(null, '', dt, false, view);
-      return;
+      return displayTrucks;
     }
     time += dt;
     const tall = camera.aspect < .9;
@@ -332,7 +376,11 @@ function buildMarch(
     const cheerAge = march.cheer.age;
     const cheer = cheerAge >= 0 || march.chanting || march.outcome === 'win' || (showAge > .2 && showAge < 3.6)
       || neonActive(march.neon);
-    // A skid is a backwards step. Don't spin Turi to face the slide.
+    // Keep the original heading as the feet leave the ground.
+    const age = march.slip.age;
+    const slipView = !reduceMotion.matches && age >= 0
+      ? THREE.MathUtils.smoothstep(age, 0, .43) * (1 - THREE.MathUtils.smoothstep(age, .63, slipDuration))
+      : 0;
     const angle = march.slip.age >= 0 ? turi.group.rotation.y
       : stride > .1 && !(tossAge >= 0 && tossAge < .72) ? Math.atan2(-p.vx, -p.vz) : 0;
     const turn = angle - turi.group.rotation.y;
@@ -350,16 +398,22 @@ function buildMarch(
     neon.group.position.copy(turi.group.position);
     neon.update(march.neon.age, march.neon.slingAge, march.neon.linked, reduceMotion.matches, tall);
     const partner = partners[stage === 1 ? 0 : 1];
+    crowdWater.beginFrame(march, turi.group);
     for (const person of partners) person.group.visible = !!friend && person === partner && !intro;
     if (friend) {
       partner.group.position.set(friend.x, 0, friend.z);
       partner.group.rotation.y = Math.atan2(friend.x - p.x, friend.z - p.z);
+      crowdWater.react(partner.group, calm);
       partner.animate(time, friend.moving ? 1 : 0, 0);
     }
     cars.visible = !civic && (!!previewRows || p.z < -16);
-    fleet.white.visible = fleet.black.visible = !previewRows && !civic;
-    truckShadows.white.visible = truckShadows.black.visible = !previewRows && !civic;
-    if (!civic) fleet.update(time, reduceMotion.matches);
+    for (const model of ['white', 'black'] as const) {
+      const truck = fleet[model], shadow = truckShadows[model];
+      const tank = march.trucks.find(t => t.model === model);
+      truck.visible = shadow.visible = !!tank && tank.state !== 'refill' && !previewRows && !civic;
+      if (tank) truck.position.z = shadow.position.z = tank.z;
+    }
+    if (!civic) fleet.update(time, calm, false, march.trucks);
     marchers.forEach(({ group, animate }, i) => {
       const side = i % 2 ? 1 : -1;
       const row = Math.floor(i / 2);
@@ -369,10 +423,11 @@ function buildMarch(
       const blend = intro || briefing ? 1 : 1 - Math.exp(-dt * 4);
       const lane = p.x + (intro ? -x : x);
       group.visible &&= civic ? lane > -4.6 && lane < 3.3 && i < 6 : Math.abs(lane) < 9.6;
-      group.position.x += (lane - group.position.x) * blend;
+      const stepAside = crowdWater.react(group, calm);
+      group.position.x += (lane + stepAside - group.position.x) * blend;
       group.position.z += (p.z + z - group.position.z) * blend;
-      keepInLane(group.position, stage);
-      animate(time, stride, cheer || intro ? 1 : .16, cheerAge);
+      keepInLane(group.position, stage, march.trucks);
+      animate(time, Math.max(stride, Math.abs(stepAside) * .55), cheer || intro ? 1 : .16, cheerAge);
     });
     bystanders.forEach((row, i) => row.forEach(({ group, animate }, j) => {
       const stop = march.chapter.stops[i];
@@ -383,20 +438,15 @@ function buildMarch(
       const offset = j === middle ? 0 : j - 1;
       group.position.set(stop.x + offset * 1.7, 0, rescue ? stop.z : stop.z - (offset ? 2.3 : 3.3));
       if (j === 3) group.rotation.y = Math.PI;
-      animate(time, 0, march.index === i ? .9 : .1);
+      const stepAside = crowdWater.react(group, calm);
+      group.position.x += stepAside;
+      keepInLane(group.position, stage, march.trucks);
+      animate(time, Math.abs(stepAside) * .64, march.index === i ? .9 : .1);
     }));
     turi.group.visible = !previewRows;
     if (previewRows) for (const actor of people) actor.group.visible = false;
     const halfWidth = unit.draw(march, dt, previewRows, people, floor);
     briefing = intro;
-    let count = 0;
-    for (const { group } of characters) {
-      if (!group.visible) continue;
-      const { x, z } = group.position;
-      shadows.setMatrixAt(count++, matrix.makeScale(.57, 1, .74).setPosition(x + .05, group.position.y + .03, z + .09));
-    }
-    shadows.count = count;
-    shadows.instanceMatrix.needsUpdate = true;
     breeze.visible = !previewRows;
     drone.visible = !previewRows && !civic;
     const overhead = march.hazards.find(h => h.type === 'drone');
@@ -408,6 +458,8 @@ function buildMarch(
     drone.rotation.z = .12 * Math.sin(time * 3);
     hazards.forEach((area, i) => area.update(march.hazards[i], time, reduceMotion.matches));
     ripples.update(march.slip, reduceMotion.matches);
+    stepSpray.group.position.copy(turi.group.position);
+    stepSpray.update(march.slip.age, reduceMotion.matches);
     const { target, near, stop, waiting } = goal(march);
     const tint = waiting ? 0x66dfff : near || stop.kind === 'deliver' ? mint : gold;
     ring.material.color.setHex(tint);
@@ -421,21 +473,21 @@ function buildMarch(
     beacon.visible = !near;
     beacon.position.y = 3.3 + Math.sin(time * 4) * .26;
     beacon.rotation.y = time * 2;
-    halo.visible = !intro && !previewRows;
+    halo.visible = !intro && !previewRows && slipView < .3;
     halo.position.set(p.x, .055, p.z);
     halo.scale.setScalar(.61 + (reduceMotion.matches ? 0 : cheerPulse(cheerAge) * .28));
-    guide.visible = !intro && !previewRows && !near;
+    guide.visible = !intro && !previewRows && !near && slipView < .3;
     const d = Math.max(.1, distance(p, target));
     guide.position.set(p.x + (target.x - p.x) / d * 2.45, .19, p.z + (target.z - p.z) / d * 2.45);
     guide.rotation.y = Math.atan2(p.x - target.x, p.z - target.z);
     // Keep a nearby floating collectible from obscuring the prop in midair.
     const inFlight = THREE.MathUtils.smoothstep(tossAge, .24, .5) *
       (1 - THREE.MathUtils.smoothstep(tossAge, .93, 1.2));
-    displayGear(march, time, reduceMotion.matches, intro || !!previewRows || !!civic, tall);
+    displayGear(march, time, reduceMotion.matches, intro || !!previewRows || !!civic || slipView > .3, tall);
     if (civic) for (const print of posters) print.visible = false;
     march.pickups.forEach((item, i) => {
       const print = posters[item.type];
-      print.visible = !intro && !previewRows && !item.taken;
+      print.visible = !intro && !previewRows && !item.taken && slipView < .3;
       if (!print.visible) return;
       const behindProp = Math.abs(item.x - p.x - .7) < 1.5 && Math.abs(item.z - p.z + 5) < 4;
       // Keep the two street sculptures grounded. Hide a nearby pickup while
@@ -513,7 +565,8 @@ function buildMarch(
       camera.position.set(p.x * .89 + close * (tall ? .95 : 1.75), (5.5 - sky * 1.7) * zoom - close * 2.55,
         p.z + (7.3 - sky * 1.4) * zoom - close * 3.35);
       // Ease the view towards the street centre when a roof would hide Turi.
-      for (const bay of parkingFor(stage)) {
+      for (const bay of march.trucks) {
+        if (bay.state === 'refill') continue;
         const past = bay.z - p.z;
         const near = 1 - THREE.MathUtils.smoothstep(Math.abs(bay.x - p.x), 1, 4.8);
         const blend = THREE.MathUtils.smoothstep(past, -1, 4) * (1 - THREE.MathUtils.smoothstep(past, 9, 14));
@@ -530,7 +583,31 @@ function buildMarch(
         camera.position.lerp(closeup, detail);
         focus.lerp(closeup.set(x, y + (stone ? .22 : .42), z), detail);
       }
+      if (slipView > 0) {
+        const side = march.slip.x > 0 ? -1 : 1;
+        camera.position.lerp(closeup.set(p.x + side * (tall ? 5.3 : 3.55), 1.12, p.z - .77), slipView);
+        focus.lerp(closeup.set(p.x, 1.02, p.z), slipView);
+        // Exclude only bystanders crossing the view as we pass the first row.
+        const dx = camera.position.x - p.x, dz = camera.position.z - p.z;
+        const span = Math.hypot(dx, dz);
+        for (const {group} of people) {
+          const x = group.position.x - p.x, z = group.position.z - p.z;
+          const depth = (dx * x + dz * z) / span;
+          if (depth > 0 && depth < span + .6 && Math.abs(dx * z - dz * x) < 1.3 * span) {
+            group.visible = false;
+          }
+        }
+      }
     }
+    crowdWater.finish(calm);
+    let count = 0;
+    for (const { group } of characters) {
+      if (!group.visible) continue;
+      const { x, z } = group.position;
+      shadows.setMatrixAt(count++, matrix.makeScale(.57, 1, .74).setPosition(x + .05, group.position.y + .03, z + .09));
+    }
+    shadows.count = count;
+    shadows.instanceMatrix.needsUpdate = true;
     camera.position.applyMatrix4(scene.matrixWorld);
     camera.lookAt(focus.applyMatrix4(scene.matrixWorld));
     camera.updateMatrixWorld();

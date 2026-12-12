@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import {
   ArrowLeft, ArrowRight, ArrowUp, Check, ChevronRight, Clock3, Droplet, Eye, Flag, Footprints, Heart,
-  Lock, MapPin, Megaphone, Pause, Play, RotateCcw, Volume2, VolumeX, Zap
+  Lock, MapPin, Megaphone, Pause, Play, RotateCcw, Truck, Volume2, VolumeX, Zap
 } from 'lucide-react';
 import { MovementStick } from '../MovementStick';
 import { captureCityPointer } from '../captureCityPointer';
@@ -24,6 +24,7 @@ type Tap = ArtKind | NeonAction | 'cheer';
 const hotkeys = new Map<number, Tap>(artKinds.map(kind => [artKeys[kind], kind]));
 hotkeys.set(6, 'laser').set(7, 'sling');
 const truckNames = { white: 'White tanker', black: 'Black truck', pair: 'Both' };
+const tankLabels: Record<string, string> = { parked: 'Ready', flow: 'Flow', leaving: 'Away', refill: 'Refill', returning: 'Return' };
 const storage = () => {
   try { return window.localStorage; } catch { return undefined; }
 };
@@ -31,6 +32,23 @@ const number = (n: number) => String(n).padStart(2, '0');
 const clock = (n: number) => Math.floor(n / 60) + ':' + number(n % 60);
 const movementKeys = new Set(['KeyA', 'KeyD', 'KeyW', 'KeyS', 'ArrowLeft', 'ArrowRight', 'ArrowUp',
   'ArrowDown', 'ShiftLeft', 'ShiftRight', 'KeyE', 'Space']);
+
+type TankReading = Pick<March['trucks'][number], 'model' | 'state' | 'water'>;
+const tankReadings = (trucks: March['trucks']) => trucks.map(({model, state, water}) => ({model, state, water}));
+
+function TankLevels({trucks, preview}: {trucks: TankReading[], preview?: keyof typeof truckNames}) {
+  return <div className="rv-water-levels">
+    {trucks.map(({model, state, water}) => {
+      if (preview && preview !== 'pair' && preview !== model) return null;
+      const level = Math.round(water * 100);
+      return <div key={model} role="meter" data-state={state} aria-valuenow={level}
+        aria-valuemin={0} aria-valuemax={100} aria-label={model + ' truck water · ' + tankLabels[state]}>
+        <Truck size={16} fill={model === 'white' ? '#f6fbff' : '#080b12'} aria-hidden="true" />
+        <span>{tankLabels[state]}{preview && ' ' + level + '%'}<i><b style={{width: level + '%'}} /></i></span>
+      </div>;
+    })}
+  </div>;
+}
 
 function hud(s: March) {
   const { target, label, near, stop } = goal(s);
@@ -44,6 +62,7 @@ function hud(s: March) {
     action: stop.action, response: s.response, index: s.index, percent: task?.percent ?? s.progress / stop.hold * 100,
     time: Math.ceil(s.seconds), resolve: s.resolve, stamina: s.stamina, boost: s.boost,
     equipped: { ...s.equipped }, armor: s.armor, gearNotice: s.gearNotice,
+    trucks: tankReadings(s.trucks), wet: s.wet > 0,
     cheer: cheerStatus(s), beat: cheerBeats.filter(at => s.cheer.age >= at).length,
     message: s.noticeTime > 0 ? s.notice : '', warning: warning ? effects[warning.type].label : '',
     hit: s.stagger > 0, haze: s.blur > 0, outcome: s.outcome
@@ -83,6 +102,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const [preview, setPreview] = useState<1 | 2 | 3 | keyof typeof truckNames>(1);
   const previewRows = phase === 'preview' && typeof preview === 'number' ? preview : undefined;
   const previewTruck = phase === 'preview' && typeof preview === 'string' ? preview : undefined;
+  const [demo, setDemo] = useState<TankReading[]>([]);
   const [loading, setLoading] = useState('Loading Turi and the Tirana map');
   const [reload, setReload] = useState(0);
   const [muted, setMuted] = useState(false);
@@ -204,7 +224,11 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       }
       try {
         const frameTime = phase === 'paused' || phase === 'result' ? 0 : dt;
-        street.draw(march, frameTime, phase === 'briefing', previewRows, previewTruck);
+        const tanks = street.draw(march, frameTime, phase === 'briefing', previewRows, previewTruck);
+        if (tanks && now - updated > 90) {
+          updated = now;
+          setDemo(tankReadings(tanks));
+        }
       } catch (error) {
         console.error('Revolucion could not draw the city', error);
         audio.enable(false);
@@ -284,7 +308,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
 
   return <main className="rv" aria-label="Tirana 27 Revolucion">
     <div ref={host} className="rv-world" role="img" aria-label={previewTruck
-      ? previewTruck === 'pair' ? 'White and black trucks with white and blue fountains' : truckNames[previewTruck] + ' with a rooftop fountain'
+      ? previewTruck === 'pair' ? 'White and black trucks with drifting white and blue spray' : truckNames[previewTruck] + ' with water spray'
       : previewRows ? `FNSH in ${previewRows} ${previewRows === 1 ? 'row' : 'rows'}` : 'Turi and the march in Tirana'} />
     {phase === 'loading' && <section className="rv-overlay"><div className="rv-panel">
       <div className="rv-kicker">Tirana 27</div>
@@ -334,6 +358,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         <div>
           <div className="rv-kicker"><MapPin size={13} /> {chapter.place}</div>
           <strong>{previewTruck ? 'Water trucks' : `FNSH · ${unitSizes[stage]} officers`}</strong>
+          {previewTruck && <TankLevels trucks={demo} preview={previewTruck} />}
         </div>
       </div>
       {previewTruck ? <div className="rv-preview-options rv-truck-tabs" role="group" aria-label="Water trucks">
@@ -363,10 +388,13 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           {soundButton}
           <button className="rv-icon" onClick={pause} aria-label="Pause"><Pause size={21} fill="currentColor" /></button>
           {!bonus && <GearBar equipped={view.equipped} armor={view.armor} />}
+          {!bonus && <TankLevels trucks={view.trucks} />}
         </div>
         <div className="rv-status">
           {bonus ? <div><Footprints size={15} /> Stamina <b>{Math.round(view.stamina)}</b></div> : <>
-            <div><Heart size={15} fill="currentColor" /> Resolve <b>{view.resolve}</b></div>
+            <div data-wet={view.wet}><Heart size={15} fill="currentColor" /> Resolve
+              {view.wet && <span className="rv-wet">Wet</span>} <b>{view.resolve}</b>
+            </div>
             <i><b style={{ width: view.resolve + '%' }} /></i>
           </>}
           <i className="rv-stamina"><b style={{ width: view.stamina + '%' }} /></i>

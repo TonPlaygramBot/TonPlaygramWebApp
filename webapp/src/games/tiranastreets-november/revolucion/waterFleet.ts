@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { createWetStreet } from './wetStreet';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { createFountain } from './fountainEffect';
-import { fountainPoint } from './fountain.mjs';
+import { createWindSpray } from './windSpray';
+
+type TankView = { model: 'white' | 'black', state: string, water: number, flowAge: number, z: number, homeZ: number };
 
 const pi = Math.PI, half = pi / 2;
-const rubber = 0x14171c, steel = 0x9daab5, charcoal = 0x242d37, navy = 0x0d3b88;
+const rubber = 0x14171c, steel = 0x9daab5, charcoal = 0x242d37, navy = 0x1b3048;
 const ice = 0xf3f8ff, red = 0xee2336, amber = 0xff9b18;
 type Point = [number, number, number];
 
@@ -26,29 +27,33 @@ function fleetAtlas() {
     c.textBaseline = 'middle';
     c.fillText(label, x, y, w);
   }
-  fill('#103c8b', 0, 0, 1024, 384);
-  fill('#eb1a34', 0, 166, 1024, 16);
-  text('POLICIA', 512, 89, 925, 174);
-  text('POLICIA', 472, 294, 548, 124);
-  text('UJË', 888, 296, 156, 94, '#85f0ff');
-  fill('#82ddff', 778, 230, 6, 118);
-  // Stylised water service badge.
-  c.fillStyle = '#ec2432';
-  c.fill(new Path2D('M31 218 H165 V291 Q164 348 98 372 Q31 348 31 291 Z'));
-  c.fillStyle = '#fff';
-  c.fill(new Path2D('M98 231 Q168 319 98 339 Q28 319 98 231'));
-  for (let i = 0; i < 32; i++) fill('#f6fcff', i * 32, 187 + i % 2 * 16, 32, 16);
+  fill('#111821', 0, 0, 1024, 184);
+  text('POLICIA', 512, 99, 932, 174, '#eeeae0');
+  fill('#213045', 0, 184, 1024, 200);
+  text('POLICIA', 456, 295, 655, 146, '#e7e7df');
+  text('UJË', 908, 295, 150, 84, '#b0c0ce');
+  fill('#aeb9c3', 805, 232, 5, 117);
+  fill('#a63c3a', 27, 196, 62, 174);
   const glass = c.createLinearGradient(0, 384, 0, 768);
-  glass.addColorStop(0, '#1b2837');
-  glass.addColorStop(.13, '#55768b');
-  glass.addColorStop(.57, '#263b4a');
-  glass.addColorStop(.62, '#162732');
-  glass.addColorStop(1, '#09121c');
+  glass.addColorStop(0, '#12191e');
+  glass.addColorStop(.19, '#415058');
+  glass.addColorStop(.56, '#28363e');
+  glass.addColorStop(1, '#0a1016');
   c.fillStyle = glass;
   c.fillRect(0, 384, 1024, 384);
-  c.fillStyle = '#d0e6ff23';
-  c.fill(new Path2D('M93 385 H415 L90 768 H0 V503 Z M451 385 H497 L172 768 H126 Z M903 385 H1024 V452 L741 768 H582 Z'));
-  fill('#101720', 0, 764, 1024, 4);
+  // A broken skyline, diffuse sun and faint grime in the reflective glass.
+  for (let i = 0; i < 30; i++) {
+    const y = 498 + (i * 53 % 91);
+    fill('#0a11164c', i * 36, y, 37, 768 - y);
+    for (let j = 0; j < 4; j++) fill('#94b4bd12', i * 36 + 8, y + 10 + 17 * j, 22, 9);
+  }
+  c.fillStyle = '#d0e6ff11';
+  c.fill(new Path2D('M93 385 H415 L90 768 H0 V503 Z M451 385 H496 L172 768 H126 Z M903 385 H1024 V452 L741 768 H582 Z'));
+  for (let i = 0; i < 2400; i++) {
+    const x = (i * 571) % 1024;
+    const y = (i * 223 + i * i * 3) % 766;
+    fill(i % 2 ? '#c7ccd11a' : '#00000025', x, y, i % 5 + 1, i % 3 + 1);
+  }
   for (let i = 0; i < 2; i++) {
     const x = i * 512;
     fill('#f2f3ed', x, 768, 512, 128);
@@ -72,7 +77,7 @@ function fleetAtlas() {
 
 export function createWaterFleet() {
   const map = fleetAtlas();
-  const finish = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .56, metalness: .19 });
+  const finish = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .79, metalness: .12 });
   const decals = new THREE.MeshBasicMaterial({ map, toneMapped: false });
   // A warm lens and a softer halo share a plane. Match the two pools of
   // reflected light on the paving without adding per-vehicle point lights.
@@ -96,23 +101,34 @@ export function createWaterFleet() {
   });
   const beacons = [0, 1].map(() => new THREE.MeshBasicMaterial({ color: 0x178dff, toneMapped: false }));
   const geometries: THREE.BufferGeometry[] = [];
+  const meters: THREE.Mesh[] = [];
+  const wheelSets: THREE.Mesh[][] = [];
+  const glowBlue = new THREE.MeshBasicMaterial({ color: 0x65eaff, toneMapped: false });
 
   function truck(tanker: boolean) {
     const root = new THREE.Group();
     root.name = tanker ? 'Tirana • water tanker' : 'Tirana • water service';
     const body: THREE.BufferGeometry[] = [], labels: THREE.BufferGeometry[] = [];
-    const paint = tanker ? 0xeff3f5 : 0x1a222c, trim = tanker ? 0xbecbd6 : 0x424e5a;
+    const paint = tanker ? 0xd2d1c7 : 0x2d3135, trim = tanker ? 0x888981 : 0x46494a;
     const nose = tanker ? -3.28 : -3.09, end = tanker ? 3.28 : 3.09;
-    const sill = tanker ? 1.84 : 1.49, roof = tanker ? 2.96 : 2.37;
-    const windshield = tanker ? nose + .045 : nose + .68;
-    const lean = tanker ? .16 : .32, back = tanker ? -1.15 : -.7;
+    const sill = tanker ? 1.9 : 1.825, roof = tanker ? 3.09 : 2.965;
+    const windshield = nose + (tanker ? .045 : .105);
+    const lean = tanker ? .069 : .11, back = tanker ? -1.15 : -.7;
 
     function part(g: THREE.BufferGeometry, tint: number, [x,y,z]: Point, [rx,ry,rz]: Point = [0,0,0]) {
       const geo = g.index ? g.toNonIndexed() : g;
       geo.rotateX(rx).rotateY(ry).rotateZ(rz).translate(x,y,z);
       const color = new THREE.Color(tint);
       const rgb = new Float32Array(geo.getAttribute('position').count * 3);
-      for (let i = 0; i < rgb.length; i += 3) color.toArray(rgb, i);
+      // Road dust settles on the lower panels and dulls the lower wheel rims.
+      const p = geo.getAttribute('position');
+      for (let i = 0; i < p.count; i++) {
+        const dust = Math.max(0, 1 - .76 * p.getY(i));
+        const shade = 1 - dust * (.32 + .14 * Math.sin(31 * p.getX(i) + 9 * p.getZ(i)));
+        rgb[3 * i] = color.r * shade + .009 * dust;
+        rgb[3 * i + 1] = color.g * shade + .006 * dust;
+        rgb[3 * i + 2] = color.b * shade + .004 * dust;
+      }
       geo.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
       body.push(geo);
     }
@@ -138,10 +154,14 @@ export function createWaterFleet() {
     // Frame rails, steps, exposed tanks, tyres and machined hub details.
     box(rubber, [0,.69,0], [1.74,.42,end * 2]);
     const axles = tanker ? [-2.21,1.04,2.32] : [-2.09,2.04];
+    const wheels: THREE.Mesh[] = [];
+    wheelSets.push(wheels);
     for (const z of axles) {
+      const wheelParts: THREE.BufferGeometry[] = [];
       disk(charcoal,[0,.465,z],.138,2,[0,0,half],12);
       for (const s of [-1,1]) {
         const axis: Point = [0,0,half];
+        const start = body.length;
         disk(rubber,[s * .973,.465,z],.465,.328,axis);
         part(new THREE.TorusGeometry(.361,.082,6,24),0x222429,[s * 1.078,.465,z],[0,half,0]);
         disk(steel,[s * 1.132,.465,z],.289,.036,axis);
@@ -152,10 +172,18 @@ export function createWaterFleet() {
           const a = i * pi / 4;
           disk(rubber,[s * 1.165,.465 + .19 * Math.cos(a),z + .19 * Math.sin(a)],.039,.012,axis,6);
         }
+        wheelParts.push(...body.splice(start));
         box(charcoal,[s * 1.015,.986,z],[.32,.102,1.16],.045);
         for (const d of [-1,1]) box(charcoal,[s * 1.014,.815,z + .531 * d],[.32,.41,.093],0,[d * .37,0,0]);
         box(rubber,[s * 1.01,.42,z + .595],[.31,.43,.04]);
       }
+      const pair = mergeGeometries(wheelParts)!.translate(0, -.465, -z);
+      for (const g of wheelParts) g.dispose();
+      geometries.push(pair);
+      const wheel = new THREE.Mesh(pair, finish);
+      wheel.position.set(0, .465, z);
+      wheels.push(wheel);
+      root.add(wheel);
     }
     for (const s of [-1,1]) {
       const z = tanker ? -.55 : -.12;
@@ -164,7 +192,7 @@ export function createWaterFleet() {
       for (const d of [-1,1]) box(charcoal,[s * 1.108,.67,z + d * .49],[.05,.45,.07]);
     }
 
-    // A raked glasshouse and cab-over nose on the tanker, short hood on the van.
+    // Tall cab-over bodies with an inset dark glasshouse and a projecting sun visor.
     box(paint,[0,(sill + .94)/2,(nose + back)/2],[2.17,sill - .94,back - nose],.07);
     const height = roof - sill - .09;
     const front = windshield + height * Math.tan(lean) / 2;
@@ -177,14 +205,33 @@ export function createWaterFleet() {
       pos.setX(i, pos.getX(i) * (1 - k * .035));
     }
     cabin.computeVertexNormals();
-    part(cabin,paint,[0,sill + height/2,(back + front)/2]);
+    part(cabin,charcoal,[0,sill + height/2,(back + front)/2]);
     const mid = sill + height/2;
     box(rubber,[0,mid,front - .013],[1.989,height / Math.cos(lean) - .04,.05],.023,[lean,0,0]);
-    sticker([0,mid,front - .041],1.91,height / Math.cos(lean) - .11,pi,'glass',lean);
+    sticker([0,mid - .051,front - .046],1.87,height - .255,pi,'glass',lean);
+    box(rubber,[0,mid,front - .065],[.068,height - .06,.051],0,[lean,0,0]);
+    for (const s of [-1,1]) {
+      box(charcoal,[s * .973,mid,front - .057],[.106,height,.069],0,[lean,0,0]);
+      box(trim,[s * .923,mid,front - .083],[.012,height - .18,.017],0,[lean,0,0]);
+    }
     const roofFront = front + height * Math.tan(lean)/2 - .082;
     box(paint,[0,roof - .05,(roofFront + back)/2],[2.112,.176,back - roofFront + .085],.069);
-    box(charcoal,[0,roof - .137,roofFront - .02],[2.05,.058,.164]);
+    box(rubber,[0,roof - .129,roofFront - .027],[2.15,.279,.218],.037);
+    box(trim,[0,roof - .008,roofFront - .059],[2.164,.032,.184]);
+    sticker([0,roof - .124,roofFront - .14],1.24,.222,pi,'front');
+    for (const s of [-1,1]) {
+      box(amber,[s * .949,roof - .129,roofFront - .14],[.091,.039,.014]);
+      box(steel,[s * .78,roof - .136,roofFront - .14],[.018,.018,.013]);
+    }
     box(trim,[0,roof + .044,back - .45],[.91,.079,.62],.034);
+    // Fictional roof display. The lit stripe shortens as the tank empties.
+    box(charcoal,[0,roof + .169,-1.98],[.98,.32,.86],.093);
+    box(paint,[0,roof + .37,-2.03],[1.11,.285,.965],.115);
+    box(navy,[0,roof + .373,-2.504],[.938,.17,.055],.026);
+    for (const s of [-1,1]) {
+      box(steel,[s * .465,roof + .22,-1.98],[.083,.332,.54],.03);
+      box(navy,[s * .546,roof + .37,-2.03],[.03,.084,.586],.012);
+    }
     const barZ = roofFront + .34;
     box(rubber,[0,roof + .068,barZ],[1.74,.077,.314],.032);
     box(steel,[0,roof + .167,barZ],[.43,.114,.259]);
@@ -207,23 +254,41 @@ export function createWaterFleet() {
       box(charcoal,[s * 1.205,mid,windshield + .08],[.134,.408,.176],.045);
       box(steel,[s * 1.205,mid,windshield + .172],[.106,.346,.023]);
       box(amber,[s * 1.092,1.093,nose + .194],[.028,.065,.113]);
-      sticker([s * 1.093,1.282,doorZ],1.25,.275,s * half,'side');
+      box(trim,[s * 1.089,1.427,doorZ],[.021,.671,doorW - .03]);
+      box(paint,[s * 1.102,1.427,doorZ],[.021,.646,doorW - .058]);
+      for (const dz of [-1,1]) for (const y of [1.153,1.697]) {
+        box(charcoal,[s * 1.116,y,doorZ + dz * (doorW/2 - .082)],[.017,.028,.028]);
+      }
+      sticker([s * 1.118,1.462,doorZ],1.07,.213,s * half,'side');
     }
 
-    // Recessed grille, alternating bars, lamp clusters and plate surrounds.
-    box(charcoal,[0,.616,nose + .016],[2.193,.423,.321],.063);
-    box(paint,[0,.936,nose + .15],[2.155,.438,.514],.046);
-    box(rubber,[0,tanker ? .929 : .861,nose - .124],[1.169,tanker ? .693 : .557,.074],.032);
-    for (let n=0;n<(tanker ? 6 : 5);n++) box(n===4 ? steel : trim,[0,.685 + n * .096,nose - .167],[1.113,.03,.016]);
-    sticker([0,.48,nose - .16],.558,.141,pi,'plate');
-    const bannerY = tanker ? 1.54 : 1.34;
-    box(navy,[0,bannerY,nose - .035],[2.076,.337,.084],.034);
-    sticker([0,bannerY,nose - .082],1.74,.314,pi,'front');
+    // Pressed front panels, dark radiator recess and a stepped bumper.
+    box(rubber,[0,.586,nose + .024],[2.246,.458,.36],.045);
+    box(charcoal,[0,.607,nose - .135],[2.21,.271,.102],.026);
+    box(trim,[0,.734,nose - .186],[2.148,.022,.014]);
+    box(0x434444,[0,.414,nose - .15],[1.924,.061,.079]);
+    sticker([0,.585,nose - .192],.512,.128,pi,'plate');
+    box(paint,[0,1.318,nose + .091],[2.174,1.07,.311],.046);
+    box(trim,[0,1.521,nose - .069],[2.06,.47,.034]);
+    box(paint,[0,1.527,nose - .088],[2.032,.437,.031]);
+    box(rubber,[0,1.103,nose - .124],[1.21,.621,.079],.024);
+    for (let i = 0; i < 8; i++) {
+      box(i === 7 ? trim : 0x393e42,[0,.862 + i * .071,nose - .169],[1.145,.027,.026]);
+    }
     for (const s of [-1,1]) {
-      box(charcoal,[s * .837,.94,nose - .11],[.448,.306,.074],.033);
+      box(rubber,[s * .832,.971,nose - .094],[.466,.348,.097],.019);
       box(ice,[s * .805,.973,nose - .158],[.304,.133,.042],.019);
       box(amber,[s * 1.006,.969,nose - .159],[.067,.149,.042]);
-      box(ice,[s * .832,.611,nose - .148],[.254,.067,.032]);
+      box(0x131517,[s * .832,.579,nose - .19],[.278,.116,.024]);
+      box(0xa8a8a2,[s * .832,.58,nose - .205],[.207,.056,.014]);
+      box(rubber,[s * .537,.576,nose - .189],[.13,.364,.084],.02);
+      box(trim,[s * .537,.58,nose - .236],[.068,.118,.017]);
+      for (const y of [1.363,1.674]) {
+        for (const x of [.683,.953]) disk(charcoal,[s * x,y,nose - .108],.018,.014,[half,0,0],6);
+      }
+      for (const y of [1.196,1.245]) box(charcoal,[s * .831,y,nose - .074],[.345,.021,.031]);
+      for (let i = 0; i < 5; i++) box(charcoal,[s * (.148 + .123 * i),1.55,nose - .11],[.104,.034,.02]);
+      box(charcoal,[s * .466,sill - .024,nose - .05],[.924,.069,.12]);
     }
 
     if (tanker) {
@@ -232,8 +297,8 @@ export function createWaterFleet() {
       const barrel = (tint: number, z: number, length: number, scale: number) =>
         part(new THREE.CylinderGeometry(1,1,length,32).scale(1.065 * scale,1,.946 * scale),tint,[0,2.007,z],axis);
       box(trim,[0,1.041,1.073],[2.154,.159,4.127],.045);
-      barrel(ice,1.079,3.91,1);
-      for (const z of [-.866,3.024]) part(new THREE.SphereGeometry(1,24,12).scale(1.06,.937,.243),ice,[0,2.007,z]);
+      barrel(paint,1.079,3.91,1);
+      for (const z of [-.866,3.024]) part(new THREE.SphereGeometry(1,24,12).scale(1.06,.937,.243),paint,[0,2.007,z]);
       for (const z of [-.79,-.501,2.68,2.955]) barrel(steel,z,.094,1.019);
       for (const z of [.237,1.818]) {
         disk(charcoal,[0,2.956,z],.301,.112,[0,0,0]);
@@ -288,46 +353,47 @@ export function createWaterFleet() {
     }
     const center = new THREE.Box3().setFromObject(root).getCenter(new THREE.Vector3());
     for (const mesh of root.children) mesh.position.z -= center.z;
+    const stripe = new THREE.BoxGeometry(.834,.073,.013).translate(.417,0,0);
+    geometries.push(stripe);
+    const meter = new THREE.Mesh(stripe, glowBlue);
+    meter.position.set(-.417,roof + .365,-2.539 - center.z);
+    meters.push(meter);
+    root.add(meter);
     const lenses = [-1, 1].map(side => new THREE.PlaneGeometry(1.32, 1.32).rotateY(pi)
       .translate(side * .805, .973, nose - .187 - center.z));
     const glow = mergeGeometries(lenses)!;
     for (const plane of lenses) plane.dispose();
     geometries.push(glow);
     root.add(new THREE.Mesh(glow, headlights));
-    // A fixed upward-facing overflow on the tank roof.
-    const lip = fountainPoint(0, 1, !tanker);
-    const base = new THREE.CylinderGeometry(.208, .317, .55, 20);
-    const rim = new THREE.TorusGeometry(.179, .058, 8, 24).rotateX(half).translate(0, .275, 0);
-    const collar = mergeGeometries([base, rim])!;
-    base.dispose();
-    rim.dispose();
-    geometries.push(collar);
-    const fountain = new THREE.Mesh(collar, roofTrim);
-    fountain.position.set(0, lip.y - .275, lip.z);
-    root.add(fountain);
     return root;
   }
-  const roofTrim = new THREE.MeshStandardMaterial({color: 0x5484a4, metalness: .4, roughness: .28});
   const white = truck(true), black = truck(false);
   const surfaces = [createWetStreet(white, false), createWetStreet(black, true)];
-  const fountains = [createFountain(white, false), createFountain(black, true)];
+  const sprays = [createWindSpray(white, false), createWindSpray(black, true)];
   return {
     white, black,
-    update(time: number, reducedMotion: boolean) {
-      for (const fountain of fountains) fountain.update(time, reducedMotion);
+    update(time: number, reducedMotion: boolean, pair: boolean, trucks: readonly TankView[]) {
+      sprays.forEach((spray, i) => {
+        const tank = trucks.find(t => t.model === (i ? 'black' : 'white'));
+        const age = tank?.state === 'flow' && tank.water > 0 ? tank.flowAge : -1;
+        spray.update(time, reducedMotion, pair, age);
+        meters[i].scale.x = tank?.water ?? 0;
+        meters[i].visible = meters[i].scale.x > .001;
+        const roll = !reducedMotion && tank ? (tank.homeZ - tank.z) / .465 : 0;
+        for (const wheel of wheelSets[i]) wheel.rotation.x = roll;
+      });
       for (const surface of surfaces) surface.update(time, reducedMotion);
       const glow = reducedMotion ? 0 : Math.sin(time * 5);
       beacons[0].color.setRGB(.026, .35 + .25 * glow, 1);
       beacons[1].color.setRGB(.026, .35 - .25 * glow, 1);
     },
     dispose() {
-      for (const fountain of fountains) fountain.dispose();
+      for (const spray of sprays) spray.dispose();
       for (const surface of surfaces) surface.dispose();
-      roofTrim.dispose();
       white.removeFromParent();
       black.removeFromParent();
       for (const g of geometries) g.dispose();
-      for (const m of [finish, decals, headlights, ...beacons]) m.dispose();
+      for (const m of [finish, decals, headlights, glowBlue, ...beacons]) m.dispose();
       map.dispose();
     }
   };

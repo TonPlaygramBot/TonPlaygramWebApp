@@ -138,13 +138,13 @@ function player(gltf: GLTF, original: boolean) {
     lift = THREE.MathUtils.damp(lift, rally ? 1 : 0, 12, dt);
     const raised = pose > 0 ? 0 : Math.max(lift, raise);
     if (slip > 0) {
-      const lean = balance.apply(slipAge, slip);
+      const { open, brace, rise } = balance.apply(slipAge, slip);
       // Reach outward for balance unless the hands already have a task.
-      const brace = slip * (1 - Math.max(raised, toss, pose));
-      if (brace > .001) {
-        reach('left', .35, -.20 + .43 * lean, .24);
-        reach('right', -.34, -.18 + .2 * lean, .3);
-        for (const { bone, base } of upperBody) bone.quaternion.slerp(base, 1 - brace);
+      const balanceWeight = slip * (1 - Math.max(raised, toss, pose));
+      if (balanceWeight > .001) {
+        reach('left', .34 - .07 * open - .17 * brace, -.18 + .33 * open - .61 * brace, .22 - .74 * open + .24 * brace);
+        reach('right', -.33 - .10 * open, -.20 + .29 * open + .1 * rise, .14 + .29 * open + .24 * rise);
+        for (const { bone, base } of upperBody) bone.quaternion.slerp(base, 1 - balanceWeight);
       }
     }
     if (raised > .001) {
