@@ -458,12 +458,8 @@ function buildMarch(
     fireworks.group.scale.setScalar(calm && !first ? .7 : 1);
     fireworks.group.position.set(p.x, first ? -1.9 : calm ? -.48 : -1.2, p.z - (calm && !first ? 5 : 0));
     neon.group.position.copy(turi.group.position);
-    neon.group.rotation.y = -yaw;
-    if (first && musicAge >= 0) {
-      const offset = tall ? 5.5 : 4.2;
-      const shift = tall ? 0 : -.17;
-      neon.group.position.set(p.x + right * offset - ahead * shift, tall ? .57 : .18, p.z - ahead * offset - right * shift);
-    } else if (musicView) {
+    neon.group.rotation.set(0, -yaw, 0, 'YXZ');
+    if (musicView) {
       neon.group.position.x += musicView * .43;
       neon.group.position.z -= musicView * 2.9;
     }
@@ -640,6 +636,13 @@ function buildMarch(
       }
       camera.position.set(p.x + right * .065, 1.605, p.z - ahead * .065);
       focus.set(p.x + right, 1.605 + Math.tan(pitch) * .935, p.z - ahead);
+      if (musicAge >= 0) {
+        // Pivot the three notes about Turi's eyes. Keep the stars above his
+        // hands and below the HUD throughout a vertical or horizontal pan.
+        neon.group.rotation.x = lens.pitch;
+        neon.group.position.set(tall ? 0 : .17, (tall ? .57 : .18) - camera.position.y, .065 - (tall ? 5.5 : 4.2))
+          .applyQuaternion(neon.group.quaternion).add(camera.position);
+      }
       // Confetti and a nearby spectator should not cover the lens.
       breeze.visible = false;
       for (const { group } of people) {
