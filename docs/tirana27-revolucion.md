@@ -79,7 +79,7 @@ In Free Protest, follow the **Glove** arrow to the gold work glove. It takes no 
 
 The HUD shows **3/3 · Mist clear** when Turi collects the last star. Each district has its own stars. Turi carries the glove between gatherings. This optional activity has its own counter and leaves the Story print collection unchanged.
 
-A separate turquoise star alternates between an active drone and an available FNSH character. Once it reaches the gathering it creates a seven-second patch of game mist. Without the glove it costs stamina. With the glove, approach the star and tap **Merr yllin** or press F. Turn the camera, then use **Lësho yllin** or F again for a two-second sprint bonus. The star takes priority over the rally ball, expires after seven seconds in hand and clears on interruption or district exit. The game reuses a single star and sprite set per scene.
+A separate turquoise star alternates between an active drone and an available FNSH character. A cyan or violet signal and a spatial chime announce its source before the star moves. A short trail follows the timed curve. The ring marks the remaining time and changes colour with the glove. Reduced motion retains the ring and signal. Once it reaches the gathering it creates a seven-second patch of game mist. Without the glove it costs stamina. With the glove, approach the star and tap **Merr yllin** or press F. Turn the camera, then use **Lësho yllin** or F again for a two-second sprint bonus. The star takes priority over the rally ball, expires after seven seconds in hand and clears on interruption or district exit. The game reuses a single star and sprite set per scene.
 
 ## Arcade contact
 
@@ -125,9 +125,17 @@ A completed Kit action can invite nearby marchers with matching supplies. A canc
 
 The [apartment details](tirana-balcony-life.md) and [café windows](tirana-espresso-windows.md) are shared with Racing. Their coverage figures describe the resident map data. Active detail is streamed near the camera.
 
+### Officer recovery and street encounters
+
+The Free Protest roster shows **↩** while officers withdraw. **Qëndresa** shows a tired officer’s resolve and **Tërheqje** appears while they back away. A shield absorbs a contact at a stamina cost. A blocked paint splash marks the contact surface. Only an unobstructed paint contact leaves a persistent mark on the actor. Each officer accounts for one personal charge and one group turn independently. Each ground ring uses the existing exposure lockout so overlapping effects cannot compound every frame.
+
+Resolve, fatigue and lost health can each prompt a 3.2 second withdrawal. The officer releases any attempt, lowers the shield and steps back under the usual street and crowd constraints. Personal contact recovery then lasts 2.4 seconds. Routine service restores some stamina, morale and health. District paint persists. Health and armor use the existing contact rules. Flaka, fireworks and group effects act on resolve and balance without adding physical injury.
+
+An individual response needs a visible local event. Crowd encounters bind one officer and one marcher through a warning and a three-beat contest. Both spend stamina. Exhaustion, separation, a blocked path or withdrawal can interrupt the attempt. A successful contest either releases the marcher to regroup or finishes the detention. The same cues inform the close rigs, distant poses and walking patrols. Turi keeps the existing **Rezisto** input.
+
 ### Contact and scoring
 
-The centre indicator shows one arcade meter per drone or truck. Each has a single game volume. Emptying a meter earns one point per entity. Marks and scores persist when walking away and rejoining. Restart clears them. The shield, actor and scenery resolve in order of first contact.
+The centre indicator shows one arcade meter per drone or truck. A truck has five condition segments in addition to its water supply. The same event updates the HUD and its visible wear. After depletion it stops, leaves, spends twelve seconds off the street and returns. Paint persists for that district and prevents this return. Multiple pulses from one charge debit the same truck once. Each has a single game volume. A player can earn the depletion point once per vehicle per district. Group contacts do not multiply that score. Marks and scores persist when walking away and rejoining. Restart clears them. The shield, actor and scenery resolve in order of first contact.
 
 A tag or a live Push starts local exchanges. Participants can warn, approach, brace, retreat and assist a neighbour. Officers vary their poses between a palm press, gloved jab, feint and mist cue. A raised guard only intercepts contacts from the front. A blue outline shows the guard window for people without a panel. Blocking a pad, chalk or ink tag costs guard stamina. Chalk and ink tags use up armor before health. During recovery a short immunity window prevents repeated interruption. Depleted health ends Story and triggers recovery in Free Protest and Sandbox. Story arrests now show a warning, reach and hold by the same officer. Losing contact or an intervening obstruction breaks the attempt.
 

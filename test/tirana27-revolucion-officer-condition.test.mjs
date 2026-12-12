@@ -5,7 +5,7 @@ import {preset} from '../webapp/src/games/tiranastreets-november/revolucion/sess
 import {commandArcade,finishArcade,prepareArcade} from '../webapp/src/games/tiranastreets-november/revolucion/arcade.mjs';
 import {pressureOfficer,recoverOfficer} from '../webapp/src/games/tiranastreets-november/revolucion/officerCondition.mjs';
 import {statusLabel} from '../webapp/src/games/tiranastreets-november/revolucion/streetStatus.mjs';
-import {tick} from '../webapp/src/games/tiranastreets-november/revolucion/fixedClock.mjs';
+import {fixedClock,tick} from '../webapp/src/games/tiranastreets-november/revolucion/fixedClock.mjs';
 
 const idle={x:0,y:0};
 function gathering(){
@@ -108,4 +108,30 @@ test('legacy actors, absent targets and bystanders keep their original scale',()
   assert.equal(pressureOfficer(s,marcher,action,false),false);
   assert.deepEqual(marcher,saved);
   assert.equal(a.resolve,90);
+});
+
+test('a live gathering replays shield contacts, withdrawal, mist and an autonomous arrest at 30/60/120 Hz',()=>{
+  function replay(hz) {
+    const s=begin(0,false,{...preset('free'),count:30});
+    const simulate=fixedClock();
+    let i=0;
+    const phases=new Set(), withdrawals=[],blocks=[];
+    for(let frame=0;frame<40*hz;frame++)simulate(1/hz,dt=>{
+      if(i%210===0 && i<1111){
+        if(!i)commandArcade(s,{type:'select',kind:'nova'});
+        commandArcade(s,{type:'down'});commandArcade(s,{type:'up'});
+      }
+      i++;
+      step(s,idle,dt);
+      phases.add(s.duel.light.phase);
+      for(const event of s.duel.sounds)if(event.result==='blocked')blocks.push([i,event.id]);
+      for(const actor of s.duel.actors)if(actor.duel.withdraw>0)withdrawals.push([i,actor.id]);
+      s.events.length=s.duel.sounds.length=0;
+    });
+    return {withdrawals,blocks,phases:[...phases],detained:s.contact.detained};
+  }
+  const baseline=replay(60);
+  assert.ok(baseline.withdrawals.length>0 && baseline.blocks.length>0 && baseline.detained>0);
+  assert.ok(baseline.phases.includes('signal') && baseline.phases.includes('cloud'));
+  for(const hz of [30,120])assert.deepEqual(replay(hz),baseline);
 });
