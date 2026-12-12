@@ -12,6 +12,7 @@ const phrases = {
 
 const starNotes = { star1: 587, star2: 740, star3: 880 };
 type Cue = keyof typeof phrases | ArtCue | 'cheer' | 'encore'
+  | 'clashBeat' | 'clashCall' | 'clashCounter' | 'clashBreak'
   | 'laser' | 'sling' | keyof typeof starNotes | 'neon' | 'splash';
 
 export class MarchAudio {
@@ -102,13 +103,36 @@ export class MarchAudio {
     source.stop(at + length);
   }
 
-  tick(timeSeconds: number, intensity: number) {
+  // Shape a short swell from the same noise as the street crowd. A rising
+  // vowel answers the chant, while a falling one trails a lost exchange.
+  private swell(at: number, from: number, to: number) {
+    const ctx = this.ctx!;
+    const voices = ctx.createBufferSource();
+    voices.buffer = this.noise!;
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.Q.value = 5;
+    band.frequency.setValueAtTime(from, at);
+    band.frequency.exponentialRampToValueAtTime(to, at + .28);
+    const envelope = ctx.createGain();
+    envelope.gain.setValueAtTime(0, at);
+    envelope.gain.linearRampToValueAtTime(.55, at + .06);
+    envelope.gain.linearRampToValueAtTime(.36, at + .18);
+    envelope.gain.linearRampToValueAtTime(0, at + .42);
+    voices.connect(band).connect(envelope).connect(this.master!);
+    voices.start(at);
+    voices.stop(at + .42);
+  }
+
+  tick(timeSeconds: number, intensity: number, clash = false) {
     if (!this.enabled || this.ctx?.state !== 'running') return;
     const now = this.ctx.currentTime;
     if (now + 0.06 < this.nextBeat) return;
     const beat = Math.max(this.nextBeat, now);
     this.nextBeat = beat + 60 / (90 + intensity * 36);
     this.crowd!.gain.setTargetAtTime(0.14 + 0.1 * intensity + 0.04 * Math.sin(timeSeconds * 2), beat, 0.22);
+    // The match clock supplies the drum cue precisely when the tap window opens.
+    if (clash) return;
     if (this.beat++ % 2 === 0) this.note(beat, 156, 0.3, 0.36, 58);
     else this.note(beat, 0, 0.19, 0.14);
     if (intensity > 0.5) this.note((beat + this.nextBeat) / 2, 0, 0.08, 0.055);
@@ -126,8 +150,31 @@ export class MarchAudio {
       source.start(now, slot, 1);
       return;
     }
-    // Tiny pitch slides and short slices of the drum noise for street art.
     switch (name) {
+      case 'clashBeat':
+        // A dry rim click over a hollow drum so the pulse reads on small speakers.
+        this.note(now, 850, .065, .17, 560);
+        this.note(now, 233, .31, .39, 126);
+        this.note(now, 0, .09, .095);
+        return;
+      case 'clashCall':
+        this.swell(now, 530, 1040);
+        this.note(now, 0, .1, .19);
+        this.note(now + .013, 294, .29, .18, 392);
+        this.note(now + .046, 301, .35, .13, 399);
+        this.note(now + .1, 587, .32, .1);
+        return;
+      case 'clashCounter':
+        for (const at of [now, now + .128]) {
+          this.note(at, 142, .33, .38, 49);
+          this.note(at + .008, 0, .15, .11);
+        }
+        return;
+      case 'clashBreak':
+        this.swell(now, 1010, 320);
+        this.note(now, 329, .42, .22, 196);
+        this.note(now + .145, 196, .55, .26, 82);
+        return;
       case 'splash':
         if (this.art) {
           const water = this.ctx.createBufferSource();

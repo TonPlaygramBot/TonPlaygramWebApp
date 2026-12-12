@@ -414,6 +414,55 @@
 .rv-controls button[data-ready=true] { background: var(--mint); color: var(--ink); border-color: #e9fff3; }
 .rv-controls .rv-sprint { width: 78px; height: 78px; }
 
+.rv-clash {
+  display: grid;
+  gap: 5px;
+  margin-top: 10px;
+  font: 800 11px/1.2 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.rv-sides, .rv-beat { display: flex; align-items: center; justify-content: space-between; }
+.rv-sides { text-transform: uppercase; letter-spacing: .06em; color: var(--water); }
+.rv-sides span:first-child { color: #ff8291; }
+.rv-sides b { color: var(--paper); }
+.rv-ground, .rv-beat i { position: relative; height: 6px; border-radius: 2px; }
+.rv-ground { background: #428de7; }
+.rv-ground i { display: block; height: 100%; background: #ff384e; border-radius: 2px 0 0 2px; }
+.rv-ground b, .rv-beat b {
+  position: absolute;
+  inset-block: -2px;
+  width: 3px;
+  background: white;
+  transform: translateX(-50%);
+  border-radius: 1px;
+  box-shadow: 0 0 0 1px #140f1988;
+}
+.rv-beat { gap: 6px; margin-top: 2px; }
+.rv-beat span { min-width: 6.2em; }
+.rv-beat i { flex: 1; background: #ffffff35; }
+.rv-beat em { position: absolute; inset-block: 0; background: #ffce7480; }
+.rv-clash[data-call=true] .rv-beat, .rv-clash[data-call=true] .rv-sides b { color: var(--mint); }
+.rv-clash[data-window=true] .rv-beat { color: var(--gold); }
+.rv-clash[data-window=true] .rv-beat em,
+.rv-clash[data-window=true] .rv-beat b,
+.rv-hud[data-beat=true] .rv-guidance,
+.rv-hud[data-beat=true] .rv-action[data-ready=true] {
+  background: var(--gold);
+  box-shadow: 0 0 12px #ffce7480;
+}
+@media (max-width: 700px), (max-height: 520px) {
+  .rv-clash { font-size: 10px; margin-top: 7px; gap: 3px; }
+  .rv-ground, .rv-beat i { height: 5px; }
+  .rv-sides { letter-spacing: .01em; }
+}
+@media (max-height: 410px) and (orientation: landscape) {
+  .rv-hud[data-contest=true] .rv-tools .rv-water-levels { position: static; grid-column: 1/-1; width: auto; }
+  .rv-hud[data-contest=true] .rv-goal { max-width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rv-beat b { display: none; }
+}
+
 @media (max-width:740px) and (orientation:portrait), (max-aspect-ratio:9/10) {
   .rv-brief {
     padding-top: 36dvh;

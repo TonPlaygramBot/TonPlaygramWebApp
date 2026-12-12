@@ -1,4 +1,5 @@
 import { stepArt } from './artActions.mjs';
+import { startClash, stepClash, winningGround } from './clash.mjs';
 import { civicChapter, civicRadius, civicRoute, startCivic, stepCivic } from './civicMission.mjs';
 import { cheerItem, startCheerPickup, stepCheer } from './cheer.mjs';
 import { armorCapacity, blurFactor, gearFor, hasBonus, mistFactor, staggerFactor } from './gear.mjs';
@@ -118,7 +119,7 @@ export function begin(stage, bonus = false) {
   const chapter = bonus ? civicChapter : chapters[stage];
   /** @type {Array<{type: keyof typeof effects, x: number, z: number, age: number, hit: boolean, source?: 'white'|'black'}>} */
   const hazards = [];
-  /** @type {Array<'objective' | 'rally' | 'pickup' | 'warning' | 'hit' | 'splash' | 'win' | 'lose' | 'cheer' | 'encore' | import('./artActions.mjs').ArtCue | import('./neon.mjs').NeonCue>} */
+  /** @type {Array<'objective' | 'rally' | 'pickup' | 'warning' | 'hit' | 'splash' | 'win' | 'lose' | 'cheer' | 'encore' | 'clashBeat' | 'clashCall' | 'clashCounter' | 'clashBreak' | import('./artActions.mjs').ArtCue | import('./neon.mjs').NeonCue>} */
   const events = [];
   return {
     stage, chapter, index: 0, outcome: '', elapsed: 0, seconds: chapter.seconds,
@@ -126,6 +127,7 @@ export function begin(stage, bonus = false) {
     player: { x: 0, z: 0, vx: 0, vz: 0 }, companion: !bonus && stage === 1 ? { x: 1.5, z: 1, lost: false, moving: false } : null,
     resolve: 100, stamina: 100, boost: 0, stagger: 0, blur: 0, sprinting: false,
     trucks: bonus ? [] : createTrucks(stage), previousTruck: '', wet: 0,
+    clash: startClash(),
     slip: { age: -1, x: 0, z: 0 },
     gearPickups: bonus ? [] : gearFor(stage), equipped: { mask: false, goggles: false, helmet: false, vest: false, motorbike: false },
     armor: 0, gearNotice: '', gearNoticeTime: 0,
@@ -279,7 +281,7 @@ function walk(s, input, dt) {
 function advance(s, input, dt) {
   const { near, stop } = goal(s);
   const acting = near && input.action && !s.stagger;
-  if (acting && !s.chanting) notify(s, 'rally');
+  if (acting && !s.chanting && !s.clash.active) notify(s, 'rally');
   s.chanting = acting;
   if (stop.kind === 'chant') {
     // Alternate the player's call and the crowd's reply. A completed pair is banked.
@@ -287,10 +289,12 @@ function advance(s, input, dt) {
       s.progress = Math.min(s.progress + dt * .75, Math.floor(s.progress * 2 + 1) / 2);
       s.response = Math.floor(s.progress * 2) % 2 === 1;
     }
-  } else if (acting) {
-    s.progress += dt;
-  } else if (stop.kind === 'broadcast') {
-    s.progress = Math.max(0, s.progress - dt * .36);
+  } else {
+    stepClash(s, input, near, stop, dt);
+    if (stop.kind === 'broadcast' && !acting && !s.clash.combo) {
+      s.progress = Math.max(0, s.progress - dt * .36);
+    }
+    if (!near || s.clash.ground < winningGround || s.clash.broken || s.stagger) return;
   }
   if (s.progress < stop.hold) return;
   if (stop.kind === 'rescue') s.companion = { x: stop.x, z: stop.z, lost: false, moving: false };
@@ -300,12 +304,16 @@ function advance(s, input, dt) {
   s.resolve = Math.min(100, s.resolve + 12);
   s.chanting = false;
   s.progress = 0;
+  const inSync = s.clash.combo >= 2;
+  if (inSync) s.seconds += 2;
+  s.clash = startClash();
   if (s.index + 1 === s.chapter.stops.length) {
     s.outcome = 'win';
     notify(s, 'win');
   } else {
     s.index++;
-    notify(s, 'objective', stop.kind === 'rescue' ? 'Together  ·  Reach the green circle' : 'Voices joined  ·  +12 resolve');
+    const result = stop.kind === 'rescue' ? 'Together  ·  Reach the green circle' : 'Voices joined  ·  +12 resolve';
+    notify(s, 'objective', inSync ? 'In sync ×2  ·  +2s  ·  ' + result : result);
   }
 }
 
