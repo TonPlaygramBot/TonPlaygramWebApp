@@ -1,5 +1,7 @@
 import { districts, toWorld, toLocal, directionsTo, walkCity, leavesLane, gatheringAt } from './cityWalk.mjs';
 import { createTraffic } from './cityTraffic.mjs';
+import { novaStock, rememberStreet, restoreStreet } from './streetStatus.mjs';
+import { resetLiveContact } from './contact.mjs';
 import { cancelArcade } from './arcade.mjs';
 import { resetObstacles } from './streetObstacles.mjs';
 import { stepCamera, turnCamera } from './sessionCamera.mjs';
@@ -35,6 +37,7 @@ export function startTour(session, seed) {
     progress: districts.map(() => 0),
     completed: /** @type {number[]} */ ([]), rounds: districts.map(() => 0),
     passes: districts.map(() => 0), tags: districts.map(() => 0),
+    status: districts.map(()=>null),
     stars: districts.map(() => null), cheerAt: districts.map(() => -1), neonAt: districts.map(() => -1),
     nearby: -1, time: 0, next: { x:0, z:0, distance:0, yaw:0 }
   };
@@ -69,12 +72,16 @@ export function walkOut(s, destination = -1) {
   if (!t.walking) {
     scoreTour(s);
     t.leftLane = false;
+    t.status[t.district] = rememberStreet(s);
+    resetLiveContact(s);
     t.stars[t.district] = s.starMist;
     t.cheerAt[t.district] = s.cheer.usedAt;
     t.neonAt[t.district] = s.neon.usedAt;
     t.kit = s.duel.player.selected;
     cancelArcade(s);
     resetObstacles(s);
+    s.duel.light.phase = 'idle';
+    s.duel.light.age = 0;
     s.chanting = u.action = u.guard = u.push = false;
     u.dash = u.dashX = u.dashY = u.cooldown = u.pushTime = u.impact = 0;
     s.stagger = s.blur = s.gearNoticeTime = s.noticeTime = 0;
@@ -156,7 +163,7 @@ export function scoreTour(s) {
   // One refill per district, never on repeat entries.
   if (s.duel.score >= actionGoal) {
     const stock = s.duel.player.ammo;
-    stock.nova = Math.min(5,stock.nova + 1);
+    stock.nova = Math.min(novaStock,stock.nova + 1);
     stock.flare = Math.min(6,stock.flare + 1);
     stock.ink = Math.min(16,stock.ink + 2);
     stock.chalk = Math.min(12,stock.chalk + 2);
@@ -219,6 +226,7 @@ function enter(s, create, i, automatic) {
   next.neon.usedAt = t.neonAt[i];
   next.starMist = t.stars[i] ?? next.starMist;
   if (next.starMist) next.starMist.glove.taken = !!s.starMist?.glove.taken;
+  restoreStreet(next,t.status[i]);
   next.duel.score = t.tags[i];
   next.duel.bestChain = s.duel.bestChain;
   next.duel.serial = s.duel.serial;

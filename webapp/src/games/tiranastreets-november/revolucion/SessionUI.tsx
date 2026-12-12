@@ -1,11 +1,12 @@
 import { CityPanel, DistrictChoice } from './CityPanel';
 import { actionGoal, cityReadings, supportsWalk } from './cityTour.mjs';
 import { trafficReadings } from './cityTraffic.mjs';
+import { lightPrompt } from './mistLight.mjs';
 import { starStatus } from './starMist.mjs';
 import { neonActive } from './neon.mjs';
 import { GearBar } from './GearBar';
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowRight, ArrowUp, Camera, Check, Flag, Hand, Sparkles, Stamp, Users, Notebook, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowRight, ArrowUp, Camera, Check, Hand, Sparkles, Stamp, Users, X } from 'lucide-react';
 import { eventNames } from './director.mjs';
 import { crowdSizes, modes, preset, type SessionConfig } from './session.mjs';
 import { officerCount } from './crowdSim.mjs';
@@ -16,55 +17,34 @@ import './session.css';
 
 type March = ReturnType<typeof begin>;
 export type EventKey = keyof typeof eventNames;
-const icons = { story: Notebook, free: Flag, sandbox: SlidersHorizontal };
 const walkTip = 'Ec lirshëm mes tubimeve. Kur mbërrin te një tubim i ri, bashkohesh automatikisht. Menuja e lagjeve të tregon rrugën.';
 const cameras = { follow: 'Follow', first: '1P', orbit: 'Orbit', overview: 'Map', spectator: 'Spectate' };
 const list = <T extends object>(o: T) => Object.keys(o) as (keyof T)[];
-
-export function ModeTabs({ config, select }: {config: SessionConfig | null, select: (next: SessionConfig | null) => void}) {
-  return <nav className="rv-modes" aria-label="Game mode">{list(modes).map(mode => {
-    const Icon = icons[mode];
-    return <button type="button" key={mode} aria-pressed={mode === (config?.mode ?? 'story')}
-      onClick={() => select(mode === 'story' ? null : preset(mode))}>
-      <Icon size={17} />{modes[mode]}
-    </button>;
-  })}</nav>;
-}
 
 export function Setup({ config, select, launch }: {
   config: SessionConfig, select: (next: SessionConfig) => void, launch: () => void
 }) {
   const update = (patch: Partial<SessionConfig>) => select({ ...config, ...patch });
-  const mode = config.mode;
   const officers = officerCount(config.count, config.district);
   return <>
     <div className="rv-kicker rv-roster" aria-live="polite">
-      <Users size={15} aria-hidden="true" /> Turi · {config.count - officers} Protestues · {officers} Policë · {config.hour}
+      <Users size={15} aria-hidden="true" /> Turi · {config.count - officers} Protestues · {officers} Policë
     </div>
-    <h2>{mode === 'free' ? 'Find your voice' : 'Set the scene'}</h2>
-    {supportsWalk(config) ? <p lang="sq">{walkTip}</p> :
-      <p lang="sq">Hap Kit për të zgjedhur pajisjen. Tërhiq Vepro për të ndryshuar drejtimin.</p>}
-    {mode === 'sandbox' ? <div className="rv-setup">
-      <label>Crowd size<select value={config.count} onChange={e => update({count: +e.target.value})}>
-        {crowdSizes.map(n => <option key={n} value={n}>{n} total</option>)}
+    <h2>{modes.free}</h2>
+    {supportsWalk(config) && <p lang="sq">{walkTip}</p>}
+    <div className="rv-setup" lang="sq">
+      <label>Pjesëmarrës<select value={config.count} onChange={e => update({count: +e.target.value})}>
+        {crowdSizes.map(n => <option key={n} value={n}>{n}</option>)}
       </select></label>
-      <label>Weather<select value={config.weather} onChange={e => update({weather: e.target.value as SessionConfig['weather']})}>
-        <option value="clear">Clear</option><option value="rain">Rain</option><option value="fog">Fog</option>
+      <label>Moti<select value={config.weather} onChange={e => update({weather: e.target.value as SessionConfig['weather']})}>
+        <option value="clear">Kthjellët</option><option value="rain">Shi</option><option value="fog">Mjegull</option>
       </select></label>
-      <label>Time<select value={config.hour} onChange={e => update({hour: e.target.value as SessionConfig['hour']})}>
-        <option value="day">Day</option><option value="dusk">Dusk</option><option value="night">Night</option>
+      <label>Ora<select value={config.hour} onChange={e => update({hour: e.target.value as SessionConfig['hour']})}>
+        <option value="day">Ditë</option><option value="dusk">Muzg</option><option value="night">Natë</option>
       </select></label>
-      <label className="rv-practice">Kit practice<select value={config.practice ?? ''} onChange={e => update({practice: (e.target.value || undefined) as SessionConfig['practice']})}>
-        <option value="">Open square</option><option value="contact">Moving partner</option>
-        <option value="guard">Raised shield</option><option value="panel">Glass panel</option>
-      </select></label>
-      <label>Tension · {config.tension}%<input type="range" min="0" max="100" step="1" value={config.tension}
-        onChange={e => update({tension: +e.target.value})}/></label>
-      <label>Seed<input type="number" min="0" max="999999" inputMode="numeric" value={config.seed}
-        onChange={e => update({seed: Math.max(0, Math.min(999999, Math.floor(+e.target.value)))})} /></label>
-    </div> : <p className="rv-tip" lang="sq">Fito zonën me 5 pikë nga Kit, me dy thirrje ose me një thirrje dhe një pasim a pikë. Çdo seri prej tri pikësh të jep dy sekonda sprint.</p>}
+    </div>
     {supportsWalk(config) && <DistrictChoice value={config.district ?? 0} onChange={district => update({district})} />}
-    <button className="rv-primary" onClick={launch}>Start {modes[mode]} <ArrowRight /></button>
+    <button className="rv-primary" onClick={launch}>Start {modes.free} <ArrowRight /></button>
     <div className="rv-keyboard">Drag to look · Pinch to zoom · V for camera · E for action · F for ball</div>
   </>;
 }
@@ -78,6 +58,7 @@ export function sessionHUD(s: March) {
   const u = s.session;
   if (!u) return null;
   const { agents, metrics } = u.crowd;
+  const star = lightPrompt(s);
   const marchers = agents.reduce((n, agent) => agent.faction === 'marcher' ? n + 1 : n, 0);
   const dx = u.target.x - s.player.x, dz = u.target.z - s.player.z;
   return {
@@ -91,7 +72,7 @@ export function sessionHUD(s: March) {
     rounds: u.rounds, progress: u.progress, near: u.near, camera: u.camera.kind, heading: Math.atan2(dx,-dz) - u.camera.yaw,
     meters: Math.round(Math.hypot(dx,dz)), seconds: Math.floor(s.elapsed),
     stamina: Math.round(s.stamina), resolve: Math.round(s.resolve), dodge: u.cooldown <= 0 && s.stamina >= 18,
-    ballReady: ballAvailable(s), prompt: u.item.prompt, hint: u.item.hint, score: u.item.score,
+    ballReady: ballAvailable(s), prompt: star || u.item.prompt, hint: star ? "★ F · Kamera" : u.item.hint, score: u.item.score,
     hit: s.stagger > 0, wet: !!s.wet, warning: s.hazards.some(h => h.age < 0), message: s.gearNoticeTime ? s.gearNotice : s.noticeTime ? s.notice : ''
   };
 }

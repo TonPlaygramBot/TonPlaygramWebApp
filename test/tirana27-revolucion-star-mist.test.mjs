@@ -126,7 +126,8 @@ test('drift is seed-repeatable, rendering reuses the street pool and hides expir
   assert.ok(!root.visible && !root.children.length);
   draw(s,false,false);
   const pool = [...root.children], snapshot = structuredClone(s.starMist);
-  assert.equal(pool.length,4);
+  assert.equal(pool.length,5);
+  assert.equal(pool[4].visible,false);
   assert.ok(root.getObjectByName('Builder’s glove').geometry.attributes.color.count > 0);
   draw(s,true,false);
   assert.deepEqual(s.starMist,snapshot);
@@ -145,5 +146,13 @@ test('drift is seed-repeatable, rendering reuses the street pool and hides expir
   draw(replay,false,true);
   assert.equal(root.visible,false);
   draw(replay,false,false);
-  assert.ok(pool.every(mesh => mesh.visible));
+  assert.ok(pool.slice(0,4).every(mesh => mesh.visible));
+  assert.equal(pool[4].visible,false);
+  Object.assign(replay.duel.light,{phase:'cloud',x:1,z:2,y:.78});
+  draw(replay,true,false);
+  assert.equal(pool[4].visible,true);
+  assert.deepEqual(pool[4].position.toArray(),[1,.78,2]);
+  replay.duel.light.phase='idle';
+  draw(replay,false,false);
+  assert.equal(pool[4].visible,false);
 });

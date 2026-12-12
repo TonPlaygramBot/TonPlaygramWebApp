@@ -46,6 +46,37 @@ test('arcade graphics pool every item and retain their paused poses without muta
   fx.dispose();
 });
 
+test('lasting paint follows the marked actors and clears on a fresh run independently of particles', () => {
+  const officer = {x:2,z:-4,yaw:0,unit:'fnsh',faction:'police',shield:1};
+  const duel = startArcade(null, {officers:[officer],support:[],followers:[]});
+  const frame = {duel,player:{x:0,z:0}};
+  const fx = createArcadeEffects();
+  officer.duel.painted = true;
+  Object.assign(duel.drone, {active:true,painted:true,x:-2,y:4,z:-5,yaw:0});
+  fx.update(frame,false);
+  const pigment = fx.group.getObjectByName('Arcade · pigment');
+  assert.equal(pigment.count,4);
+  const transforms = pigment.instanceMatrix.array;
+  const chestX = transforms[12], droneX = transforms[28];
+  officer.x++;
+  duel.drone.x--;
+  fx.update(frame,true);
+  assert.equal(transforms[12],chestX+1);
+  assert.equal(transforms[28],droneX-1);
+  assert.equal(duel.effects.length,0);
+  officer.hidden = true;
+  fx.update(frame,false);
+  assert.equal(pigment.count,3);
+  officer.hidden = false;
+  duel.drone.active = false;
+  fx.update(frame,false);
+  assert.equal(pigment.count,1);
+  frame.duel = startArcade(null,{officers:[officer],support:[],followers:[]});
+  fx.update(frame,false);
+  assert.equal(pigment.count,0);
+  fx.dispose();
+});
+
 test('held equipment shares the rig position and only one copy exists after release', () => {
   const duel = startArcade(null, { followers:[], officers:[], support:[] });
   const state = { player:{x:1,z:-5}, duel };
@@ -101,6 +132,38 @@ test('positioned arcade cues rotate with the active view, attenuate and stay fin
   assert.ok(spatialCue(camera,Math.PI,right).pan < 0);
   assert.ok(spatialCue(camera,Math.PI/2,{x:0,z:2}).pan > 0);
   assert.ok(spatialCue(camera,0,{x:10,z:0}).volume < spatialCue(camera,0,right).volume);
+});
+
+test('Flaka plays a cached burst and a distinct surface cue with a finite fading tail', () => {
+  const audio = new MarchAudio(), frame = game(), played = [];
+  const buffer = (_,length) => {
+    const data = new Float32Array(length);
+    return {getChannelData:()=>data};
+  };
+  const node = {connect() {},disconnect() {},stop() {}};
+  Object.assign(audio, {
+    enabled:true, master:node, noise:buffer(1,8000),
+    ctx:{
+      state:'running', sampleRate:8000, createBuffer:buffer,
+      createBufferSource:()=>({...node, start() { played.push(this.buffer); }}),
+      createGain:()=>({...node,gain:{}}), close:async()=>{}
+    }
+  });
+  const contact = frame.duel.sounds[0];
+  contact.kind = 'flare';
+  audio.arcade(frame);
+  assert.equal(played.length,2);
+  assert.notEqual(played[0],played[1]);
+  const burst = played[1].getChannelData(0);
+  assert.ok(burst.every(v=>Number.isFinite(v) && Math.abs(v)<=1));
+  assert.ok(burst.subarray(0,800).some(v=>Math.abs(v)>.2));
+  assert.ok(burst.subarray(4480).some(v=>Math.abs(v)>.003));
+  assert.equal(Math.abs(burst.at(-1)),0);
+  frame.duel.sounds.push({...contact,material:'metal'});
+  audio.arcade(frame);
+  assert.notEqual(played[2],played[0]);
+  assert.equal(played[3],played[1]);
+  audio.dispose();
 });
 
 test('muted and interrupted events drain, playback is bounded and previous attempts stop on retry', () => {

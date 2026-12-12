@@ -1,5 +1,6 @@
 // Shared by the hand rig, the game prop and the simulated contact. These are
 // coordinates in the performer's frame, positive forward along local -Z.
+import { pulseInterval } from './streetStatus.mjs';
 const unit = value => Math.max(0, Math.min(1, value));
 const smooth = value => {
   const x = unit(value);
@@ -19,7 +20,7 @@ const carry = {
 // frame cannot replay a burst and slow rendering cannot add extra pulses.
 export function novaPulse(action) {
   if (!action?.pulses || action.kind !== 'nova') return 0;
-  const beat = (action.age - action.wind - (action.pulses-1)*.16)/.16;
+  const beat = (action.age - action.wind - (action.pulses-1)*pulseInterval)/pulseInterval;
   return smooth(beat/.28)*(1-smooth((beat-.28)/.72));
 }
 

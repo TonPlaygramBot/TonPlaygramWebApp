@@ -3,6 +3,8 @@ import { stepTraffic, endTraffic } from './cityTraffic.mjs';
 import { startTour, tourConfig, tryLeave, stepWalk, scoreTour, joinDistrict } from './cityTour.mjs';
 import { startArcade, prepareArcade, finishArcade } from './arcade.mjs';
 import { updateObstacles, resolveObstacles } from './streetObstacles.mjs';
+import { moveDrone } from './streetStatus.mjs';
+import { stepLight } from './mistLight.mjs';
 import { normalizeConfig, startSession, sessionMove, stepSession } from './session.mjs';
 import { stepArt } from './artActions.mjs';
 import { checkpointPush, startClash, stepClash } from './clash.mjs';
@@ -443,6 +445,7 @@ export function step(s, input, dt) {
   }
   if (!s.session && !s.civic?.elapsedAtFinish) s.seconds = Math.max(0, s.seconds - dt);
   moveTrucks(s.trucks, dt);
+  if (s.session?.mode === 'free') moveDrone(s,dt);
   if (s.tour) updateObstacles(s,dt);
   input = prepareArcade(s, input, dt);
   if (s.session) {
@@ -450,6 +453,7 @@ export function step(s, input, dt) {
     if (s.tour?.walking) return;
     input = liveActivities(s, input, dt);
     pressure(s, dt);
+    if (s.session.mode === 'free') input = stepLight(s, input, dt);
     stepSession(s, input, dt, effects);
     liveContact(s, dt);
     finishArcade(s, dt);

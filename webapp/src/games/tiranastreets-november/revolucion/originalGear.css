@@ -64,7 +64,7 @@
   justify-content: space-between;
 }
 .rv-original h3 span { font-weight: 550; font-size: 11px; color: #dbced6; }
-.rv-original-actions { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 4px; }
+.rv-original-actions { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 4px; }
 .rv .rv-original-actions button {
   background: #ffffff08;
   border-color: #ffffff29;

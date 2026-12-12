@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { commandArcade, startArcade, kits, gripPoint, type Action, type Effect, type Shot } from './arcade.mjs';
+import { commandArcade, startArcade, kits, gripPoint, novaPulses, type Action, type Effect, type Shot } from './arcade.mjs';
 import { begin, step } from './campaign.mjs';
 import { tick } from './fixedClock.mjs';
 import { preset } from './session.mjs';
@@ -75,13 +75,14 @@ it('uses the shared hand position, keeps Nova through its pulses and hides the s
   expect(fx.group.visible).toBe(false);
 });
 
-it('follows all six gameplay pulses during a sandbox turn and clears after a kit change', () => {
+it('follows every pulse of a full charge and clears after a kit change', () => {
   const state = begin(0, false, { ...preset('sandbox'), practice: 'panel', count: 30 });
   commandArcade(state, { type: 'select', kind: 'nova' });
   commandArcade(state, { type: 'down' });
   commandArcade(state, { type: 'up' });
   const seen = new Set<number>();
-  for (let i = 0; i < 125; i++) {
+  const duration = kits.nova.wind + kits.nova.active + kits.nova.follow + kits.nova.recovery;
+  for (let i = 0; i < Math.ceil((duration+.2)/tick); i++) {
     step(state, { x: 0, y: 0, action: false, sprint: false }, tick);
     fx.update(state, false);
     for (const impact of state.duel.effects) {
@@ -91,7 +92,7 @@ it('follows all six gameplay pulses during a sandbox turn and clears after a kit
       seen.add(impact.id);
     }
   }
-  expect(seen.size).toBe(6);
+  expect(seen.size).toBe(novaPulses);
   commandArcade(state, { type: 'select', kind: 'ink' });
   step(state, { x: 0, y: 0, action: false, sprint: false }, tick);
   fx.update(state, false);
@@ -144,11 +145,61 @@ it('keeps the readable ring and flask with reduced motion, suppressing spin, spa
   expect(data(pool('Firelight'))).toEqual(lights);
 });
 
+it('keeps attached effects on their moving props, without a second floor circle', () => {
+  const truck = { ...zone, attached:'vehicle' as const, yaw:.65, owner:'black', life:6 };
+  const bin = { ...zone, attached:'bin' as const, owner:'bin-2', life:6, x:-4 };
+  s.duel.zones.push(truck, bin);
+  fx.update(s, false);
+  const glow = pool('Firelight');
+  expect(pool('Sun circles').count).toBe(0);
+  expect(pool('Stardust').count).toBeGreaterThan(0);
+  const lights = data(glow);
+  fx.update(s, false);
+  expect(data(glow)).toEqual(lights);
+  truck.x += 1;
+  fx.update(s, false);
+  expect(origin(glow).x).toBeCloseTo(lights[12] + 1);
+  expect(data(glow).at(-4)).toBe(lights.at(-4));
+  fx.update(s, true);
+  expect(glow.count).toBeGreaterThan(0);
+  expect(pool('Stardust').count).toBe(0);
+  truck.age = bin.age = 6;
+  fx.update(s, false);
+  expect(fx.group.visible).toBe(false);
+});
+
+it('uses the contact point for the burst, including blocked hits, and varies Nova colours', () => {
+  const contact = effect('flare');
+  contact.material = 'shield';
+  contact.result = 'blocked';
+  s.duel.effects.push(contact);
+  fx.update(s, false);
+  const glow = pool('Firelight');
+  expect(origin(glow).distanceTo(new T.Vector3(contact.x,contact.y,contact.z))).toBeLessThan(1e-5);
+  expect(pool('Stardust').count).toBeGreaterThan(0);
+  const radius = data(glow)[0];
+  contact.material = 'metal';
+  contact.result = 'hit';
+  fx.update(s, false);
+  expect(data(glow)[0]).toBeGreaterThan(radius);
+  contact.result = 'interrupted';
+  fx.update(s, false);
+  expect(fx.group.visible).toBe(false);
+  const pulse = effect('nova');
+  s.duel.effects.push(pulse);
+  fx.update(s, false);
+  const tint = () => glow.instanceColor!.array.slice(0,3);
+  const first = tint();
+  pulse.id++;
+  fx.update(s, false);
+  expect(tint()).not.toEqual(first);
+});
+
 it('caps all batches under load, reuses the meshes and frees every resource once', () => {
   s.duel.player.selected = 'flare';
-  for (let i = 0; i < 8; i++) s.duel.shots.push(shot('nova'));
+  for (let i = 0; i < 14; i++) s.duel.shots.push(shot('nova'));
   for (let i = 0; i < 16; i++) s.duel.effects.push(effect('nova'));
-  for (let i = 0; i < 3; i++) s.duel.zones.push({ ...zone });
+  for (let i = 0; i < 6; i++) s.duel.zones.push({ ...zone });
   fx.update(s, false);
   const meshes = [...fx.group.children] as T.InstancedMesh<T.BufferGeometry, T.Material>[];
   expect(meshes.length).toBeLessThanOrEqual(6);

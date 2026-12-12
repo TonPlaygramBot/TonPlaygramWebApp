@@ -1,0 +1,112 @@
+// Free Protest uses one arcade meter per entity, independent of its mesh,
+// paint material, model and orientation. Never infer real component state.
+export const novaStock = 9;
+export const novaPulses = 12;
+export const pulseInterval = .18;
+
+export function createDroneState(live) {
+  return { x:0, y:5.1, z:-14, yaw:0, active:live, painted:false, energy:3 };
+}
+
+export function moveDrone(s,dt) {
+  const d=s.duel.drone;
+  if (!d.active || !d.energy || d.painted) return;
+  const focus=s.session.director.focus;
+  const follow=1-Math.exp(-dt*1.45);
+  d.x+=(Math.sin(s.elapsed*.47)*4.25-d.x)*follow;
+  d.z+=(Math.max(-62,Math.min(-8,focus.z-4))-d.z)*follow;
+  d.y=5.1+.28*Math.sin(s.elapsed*2);
+  d.yaw=s.elapsed*.56;
+}
+
+// One mark per actor, independent of the short-lived impact particle pool.
+// Store only values keyed by stable district-local IDs, never render objects.
+export function rememberStreet(s) {
+  return {
+    actors: s.duel.actors.filter(a=>a.duel.painted).map(a=>a.id),
+    trucks: s.trucks.map(t=>({painted:t.painted,energy:t.energy,colour:t.colour})),
+    drone:{painted:s.duel.drone.painted,energy:s.duel.drone.energy}
+  };
+}
+
+function park(t) {
+  t.state='offline';
+  t.flowAge=0;
+  t.water=0;
+  t.offStreet=false;
+}
+
+export function restoreStreet(s,record) {
+  if (!record) return;
+  Object.assign(s.duel.drone,record.drone);
+  s.duel.drone.active=record.drone.energy>0;
+  for (const id of record.actors) {
+    const actor=s.duel.actors[id];
+    if (actor) actor.duel.painted=true;
+  }
+  s.trucks.forEach((t,i)=>{
+    Object.assign(t,record.trucks[i]);
+    if (!t.energy || t.painted) park(t);
+  });
+  if (record.actors.length || record.drone.painted) s.duel.engaged=true;
+}
+
+/** @param {any} state @param {any} action @param {any} hit */
+export function markStreet(state,action,hit) {
+  if (state.session?.mode!=='free' || action.author!==-1) return false;
+  const d=state.duel;
+  const truck=hit.vehicle!=null ? state.trucks[hit.vehicle] : null;
+  const prop=hit.drone ? d.drone : truck;
+  const bin=hit.obstacle!=null && d.obstacles.find(b=>b.id===hit.obstacle && b.active);
+  const key=truck?.id ?? (bin && 'bin-'+bin.id);
+  if (action.kind==='flare' && key) {
+    const point=truck || bin;
+    const old=d.zones.find(z=>z.owner===key);
+    if (old) d.zones.splice(d.zones.indexOf(old),1);
+    if (d.zones.length>=6) d.zones.shift();
+    d.zones.push({kind:'flare',attached:truck?'vehicle':'bin',author:-1,id:action.id,
+      owner:key,x:point.x,z:point.z,yaw:point.yaw ?? 0,y:.015,age:0,
+      radius:truck?2.7:.88,life:6,cosmetic:true});
+    if (bin) return true;
+  }
+  if (!prop) return false;
+  const before=prop.energy;
+  if (action.kind==='ink') prop.painted=true;
+  else if (action.kind==='flare' || action.kind==='chalk')
+    prop.energy=Math.max(0,prop.energy-(action.kind==='flare'?2:1));
+  else return false;
+  if (!prop.energy || prop.painted) {
+    if (truck) {
+      park(truck);
+      if (!truck.reserveUnit) state.hazards=state.hazards.filter(h=>h.type!=='water' || h.source!==truck.model);
+    } else if (!prop.energy) prop.active=false;
+  }
+  if (before && !prop.energy) {
+    d.score++;
+    state.events.push('objective');
+  }
+  return true;
+}
+
+export function followBursts(d,trucks) {
+  for (const z of d.zones) {
+    if (!z.attached) continue;
+    const prop=z.attached==='bin'
+      ? d.obstacles.find(b=>b.active && 'bin-'+b.id===z.owner)
+      : trucks.find(t=>t.id===z.owner && !t.offStreet && t.state!=='refill');
+    if (!prop) { z.age=z.life; continue; }
+    z.x=prop.x; z.z=prop.z; z.yaw=prop.yaw ?? 0;
+  }
+}
+
+export function statusLabel(s,c) {
+  const truck=c.vehicle!=null && s.trucks?.[c.vehicle];
+  const unit=c.drone ? s.duel.drone : truck;
+  if (unit) {
+    const label=c.drone?'Dron':'Ujë';
+    return label+' · '+(!unit.energy?'Jashtë loje':unit.painted?'Me bojë':unit.energy+'/'+(c.drone?3:5));
+  }
+  if (c.obstacle!=null) return 'Kosh';
+  if (c.target!=null && s.duel.actors[c.target]?.duel.painted) return 'Me bojë';
+  return '';
+}

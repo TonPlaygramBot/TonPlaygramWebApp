@@ -103,6 +103,37 @@ it('releases shared truck geometry and unique decals once and leaves the city sh
   shadow.geometry.dispose(); shadow.material.dispose();
 });
 
+it('combines lasting ink and earned festival paint per vehicle in a single draw', () => {
+  const {fleet, shadow} = fixture();
+  const trucks = createTrucks(0, 5);
+  const primary = trucks.find(t => t.model === 'white' && !t.reserveUnit)!;
+  const spare = trucks.find(t => t.model === 'white' && t.reserveUnit)!;
+  primary.painted = true;
+  fleet.update(0, false, false, trucks);
+  const stamp = fleet.white.getObjectByName('Festival · colour') as THREE.Mesh;
+  const range = stamp.geometry.drawRange;
+  const ink = range.count;
+  expect(ink).toBeGreaterThan(0);
+  expect(range.start).toBe(0);
+  const parked = fleet.reserve.getObjectByName(spare.id)!;
+  expect(parked.getObjectByName('Festival · colour')).toBeUndefined();
+  primary.colour = 2;
+  fleet.update(1, true, false, trucks);
+  const festival = range.count - ink;
+  expect(festival).toBeGreaterThan(0);
+  primary.painted = false;
+  spare.painted = true;
+  fleet.update(2, true, false, trucks);
+  expect(range).toEqual({ start:ink, count:festival });
+  const other = parked.getObjectByName('Festival · colour') as THREE.Mesh;
+  expect(other.geometry.drawRange).toEqual({ start:0, count:ink });
+  fleet.update(0, false, false, createTrucks(0,5));
+  expect(stamp.visible).toBe(false);
+  expect(other.visible).toBe(false);
+  fleet.dispose();
+  shadow.geometry.dispose(); shadow.material.dispose();
+});
+
 it('keeps three festival layers independent across identical models and clears the paint on restart', () => {
   const {fleet, shadow} = fixture();
   const trucks = createTrucks(0, 5);

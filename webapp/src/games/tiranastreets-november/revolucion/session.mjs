@@ -10,7 +10,7 @@ import { stepStarMist } from './starMist.mjs';
 /** @typedef {{mode:'free'|'sandbox', count:number, seed:number, tension:number, hour:'day'|'dusk'|'night', weather:'clear'|'rain'|'fog', district?:number, practice?:'contact'|'guard'|'panel'}} SessionConfig */
 
 export const modes = {
-  story: 'Story', free: 'Free Protest', sandbox: 'Riot Sandbox'
+  free: 'Free Protest'
 };
 
 export const crowdSizes = Object.freeze([30, 60, 100]);
@@ -135,6 +135,7 @@ export function stepSession(s, input, dt, effects) {
   const frame = propFrame(s);
   stepCrowd(u.crowd, {
     player: s.player, push: u.push, action: u.action, guard: u.guard,
+    playerFacing: u.camera.yaw, blockers: s,
     stage: s.stage, trucks: s.trucks, hazards: s.hazards, effects,
     focus: d.focus, event: d.event, tension: u.tension, time: s.elapsed,
     camera: spectator ? camera : s.player
@@ -158,7 +159,7 @@ export function stepSession(s, input, dt, effects) {
   }
   const pressure = u.crowd.metrics.pressure;
   u.impact = Math.max(0, u.impact - dt);
-  if (pressure > .65 && !u.guard && !u.dash && !u.impact) {
+  if (pressure > .65 && (!u.guard || u.crowd.metrics.unbraced) && !u.dash && !u.impact) {
     u.impact = 1.5;
     const absorbed = Math.min(s.armor, 5);
     s.armor -= absorbed;

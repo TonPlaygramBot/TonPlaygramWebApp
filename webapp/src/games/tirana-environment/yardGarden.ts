@@ -16,8 +16,8 @@ type Point = [number,number,number,T.Color,number];
 /** One original, untextured garden mesh per near cell. A frontage is the
  * sole owner of its planting, including in cells with all four yard edges.
  * X runs along the wall, positive Z into the plot, as in paintYard. */
-export function createYardGarden(rows:readonly (readonly number[])[], x0:number, z0:number):T.BufferGeometry|null {
-  const positions:number[] = [], colors:number[] = [];
+export function createYardGarden(rows:readonly (readonly number[])[], x0:number, z0:number,
+  positions:number[]=[], colors:number[]=[]):T.BufferGeometry|null {
   for (const [ax,az,bx,bz,h,style,gate,seed] of rows) {
     const len=Math.hypot(bx-ax,bz-az), run=(len-gate)/2;
     if (!(gate>=1.4 && run>=1.65 && h>=.8 && style>=0 && style<=3 && Number.isInteger(style) &&

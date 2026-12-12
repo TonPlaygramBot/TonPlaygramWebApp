@@ -13,16 +13,17 @@ const rubber = 0x14171c, steel = 0x9daab5, charcoal = 0x242d37, navy = 0x1b3048;
 const ice = 0xf3f8ff, red = 0xee2336, amber = 0xff9b18;
 type Point = [number, number, number];
 
-// Three deterministic layers of festival paint on the flat parts of the
-// livery. Each layer has identical vertex cost, so the renderer only varies
-// a draw range when a colour is earned. No texture upload or surface stamp.
-function festivalPaint(tanker: boolean) {
+// Persistent Ink and the three independent festival layers share one mesh.
+// Enabling a layer changes the draw range only, with no texture uploads.
+type CabGlass = {y:number;z:number;lean:number};
+function festivalPaint(tanker: boolean, cab: CabGlass) {
   const vertices: number[] = [], colours: number[] = [];
   const rgb = new THREE.Color();
-  function splash(at: Point, yaw: number, width: number, height: number, seed: number) {
+  function splash(at: Point, yaw: number, width: number, height: number, seed: number, pitch = 0) {
     const dx = Math.cos(yaw) * width, dz = -Math.sin(yaw) * width;
+    const dy = Math.cos(pitch)*height, slope = Math.sin(pitch)*height;
     function vertex(x: number, y: number) {
-      vertices.push(at[0] + dx * x, at[1] + height * y, at[2] + dz * x);
+      vertices.push(at[0] + dx*x, at[1] + dy*y, at[2] + dz*x + slope*y);
       colours.push(rgb.r, rgb.g, rgb.b);
     }
     function spot(u: number, v: number, w: number, h: number, n: number) {
@@ -45,6 +46,16 @@ function festivalPaint(tanker: boolean) {
       spot(1.13 * Math.sin(a), .87 * Math.cos(a), size, size * 1.18, 6);
     }
   }
+  // Repeat the same pink stamp on both flanks and ends. Keep these
+  // vertices before the earned layers so all combinations are contiguous.
+  rgb.setHex(0xff1273);
+  for (const side of [-1,1]) {
+    splash([side*.44,cab.y,cab.z-.009],pi,.378,.328,side*2.13,cab.lean);
+    splash([side*(tanker ? 1.091 : 1.161),tanker ? 2.25 : 2.105,.54],
+      side*half,.537,.409,side*1.17);
+    splash([side*.49,tanker ? 2.2 : 1.98,tanker ? 3.285 : 3.067],0,.4,.264,side*1.52);
+  }
+  const permanent = vertices.length/3;
   for (const [i, tint] of [0xa76bff, 0x35eed9, 0xff4f93].entries()) {
     rgb.setHex(tint);
     const side = [-1, 1, 0][i];
@@ -56,6 +67,7 @@ function festivalPaint(tanker: boolean) {
     }
   }
   const geometry = new THREE.BufferGeometry();
+  geometry.userData.permanent = permanent;
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
   return geometry;
@@ -172,13 +184,14 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
   const warning = new THREE.MeshBasicMaterial({ color: 0xff962b, toneMapped: false });
   const bodies: THREE.Group[] = [], beams: THREE.Mesh[] = [];
   const centerZ: number[] = [];
+  const cabGlass: CabGlass[] = [];
   const painted: THREE.Mesh[] = [];
 
-  function livery(slot: number, root: THREE.Group, colour = 0) {
+  function livery(slot: number, root: THREE.Group, colour = 0, ink = false) {
     let mesh = painted[slot];
-    if (colour > 0 && !mesh) {
+    if ((colour > 0 || ink) && !mesh) {
       const i = slot % 2;
-      const geo = festivalPaint(i === 0);
+      const geo = festivalPaint(i === 0, cabGlass[i]);
       geometries.push(geo);
       mesh = painted[slot] = new THREE.Mesh(geo, paintFinish);
       mesh.name = 'Festival · colour';
@@ -187,10 +200,13 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
       mesh.matrixAutoUpdate = false;
       root.add(mesh);
     }
-    if (!mesh || mesh.userData.colour === colour) return;
+    if (!mesh || (mesh.userData.colour === colour && mesh.userData.ink === ink)) return;
     mesh.userData.colour = colour;
-    mesh.visible = colour > 0;
-    mesh.geometry.setDrawRange(0, mesh.geometry.attributes.position.count * colour / 3);
+    mesh.userData.ink = ink;
+    mesh.visible = ink || colour > 0;
+    const first = mesh.geometry.userData.permanent;
+    const earned = (mesh.geometry.attributes.position.count-first)*colour/3;
+    mesh.geometry.setDrawRange(ink ? 0 : first, earned + (ink ? first : 0));
   }
 
   function truck(tanker: boolean) {
@@ -297,6 +313,7 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
     const mid = sill + height/2;
     box(rubber,[0,mid,front - .013],[1.989,height / Math.cos(lean) - .04,.05],.023,[lean,0,0]);
     sticker([0,mid - .051,front - .046],1.87,height - .255,pi,'glass',lean);
+    cabGlass.push({y:mid-.051,z:front-.046,lean});
     box(rubber,[0,mid,front - .065],[.068,height - .06,.051],0,[lean,0,0]);
     for (const s of [-1,1]) {
       box(charcoal,[s * .973,mid,front - .057],[.106,height,.069],0,[lean,0,0]);
@@ -550,7 +567,7 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
         if (!tank.reserveUnit) { primary[i] = tank; continue; }
         if (!showReserve || tank.offStreet || tank.state === 'refill') continue;
         const {root, light, lamps} = parked[i] ??= parkedVehicle(i);
-        livery(i + 2, root, tank.colour);
+        livery(i + 2, root, tank.colour, tank.painted);
         root.visible = reserve.visible = true;
         if (root.name !== tank.id || root.position.x !== tank.x || root.position.z !== tank.z || root.rotation.y !== tank.yaw) {
           root.name = tank.id;
@@ -565,7 +582,7 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
       }
       sprays.forEach((spray, i) => {
         const tank = primary[i];
-        livery(i, bodies[i], tank?.colour);
+        livery(i, bodies[i], tank?.colour, tank?.painted);
         const age = tank?.state === 'flow' && tank.water > 0 ? tank.flowAge : -1;
         spray.update(time, reducedMotion, pair, age);
         const failed = tank?.state === 'draining' || tank?.state === 'offline';

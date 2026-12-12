@@ -1,3 +1,6 @@
+import {EastBalconies} from './eastBalconies';
+import {VJOSA_HOST} from './eastFronts';
+import {AGED_HOUSING_IDS} from '../tirana-city-source/housingRegistry.mjs';
 import {lejLajFrontage} from './lejLajFrontage.mjs';
 import {mountPikLotiFacade} from './pikLotiFacade';
 import {PIK_LOTI_ID} from './pikLotiVolume.mjs';
@@ -29,6 +32,7 @@ export class TabakeveQuarterLayer {
  readonly ownsVjosa:boolean;
  get ownsLamce(){return this.lamce!==undefined;}
  get ownsBigLondon(){return this.bigLondon!==undefined;}
+ private residential:EastBalconies;
  private masonry?: ReturnType<typeof mountTabakeveMasonry>;
  private batches=new Map<string,T.InstancedMesh>();
  private bigLondon?:T.Group;
@@ -45,6 +49,7 @@ export class TabakeveQuarterLayer {
   this.group.name='Tirana:Tabakeve-Petro-Nini-Ali-Demi';
   this.group.userData={accuracy:QUARTER.accuracy,sources:QUARTER.sources,buildings:QUARTER.buildings.length,estimatedTrees:QUARTER.trees.length};
   this.blocked=options.track?ribbonExclusion(options.track):null;
+  this.residential=new EastBalconies(this.blocked);this.group.add(this.residential.group);
   const material=new T.MeshStandardMaterial({roughness:.84});this.materials.push(material);
   for(const [key,geometry,capacity] of [['box',new T.BoxGeometry(1,1,1),2400],['tank',new T.CylinderGeometry(.5,.5,1,10),96]] as const){
    const mesh=new T.InstancedMesh(geometry,material,capacity);mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.batches.set(key,mesh);this.group.add(mesh);
@@ -408,6 +413,7 @@ export class TabakeveQuarterLayer {
  }
  update(seconds:number,viewer?:{x:number;z:number},battery=false){
   if(this.dead||!viewer||seconds>=this.last&&seconds-this.last<.25)return;this.last=seconds;
+  this.residential.update(viewer,battery);
   this.bridge.visible=Math.hypot(viewer.x-BRIDGE.x,viewer.z-BRIDGE.z)<(battery?180:420)&&!this.blocked?.(BRIDGE.x,BRIDGE.z,13);
   // Single shared owner; never request the photo when the track excludes the bridge.
   if(this.bridge.visible&&!this.masonry)this.masonry=mountTabakeveMasonry(this.bridge);
@@ -415,7 +421,18 @@ export class TabakeveQuarterLayer {
   if(this.pikLoti)this.pikLoti.visible=Math.hypot(viewer.x-this.pikLoti.position.x,viewer.z-this.pikLoti.position.z)<(battery?110:190);
   this.todiSigns.visible=Math.hypot(viewer.x-1197,viewer.z-211)<(battery?140:320);
   const nearby=this.near(viewer,battery?90:170,battery?14:36),parts=[];
-  for(const b of nearby){if((this.pikLoti&&b.id===PIK_LOTI_ID)||TREATMENT_IDS.has(b.id)||(this.bigLondon&&b.id===BIG_LONDON_BUILDING)||(this.lamce&&b.id==='443994764'))continue;if(!this.cache.has(b.id))this.cache.set(b.id,quarterFacadeParts(b,this.ownsLejLaj));parts.push(...this.cache.get(b.id)!);}
+  for(const b of nearby){
+   // The old 3.2 m Vjosa cornice and plinth cut across the raised
+   // market strip. The retained model is now a 22.4 m occupied block.
+   // The restored five-storey apartment has its own AgedHousingLayer.
+   if(b.id===VJOSA_HOST||(b.id==='1210708943'&&AGED_HOUSING_IDS.has(b.id)))continue;
+   if((this.pikLoti&&b.id===PIK_LOTI_ID)||TREATMENT_IDS.has(b.id)||(this.bigLondon&&b.id===BIG_LONDON_BUILDING)||(this.lamce&&b.id==='443994764'))continue;
+   if(!this.cache.has(b.id)){
+    const edges=b.edges.filter((edge:{a:number[];b:number[]})=>this.residential.keepLegacyEdge(b.id,edge));
+    this.cache.set(b.id,quarterFacadeParts({...b,edges},this.ownsLejLaj));
+   }
+   parts.push(...this.cache.get(b.id)!);
+  }
   for(const b of PETRO_TODI)if(Math.hypot(viewer.x-b.x,viewer.z-b.z)<(battery?100:180))parts.push(...b.parts.filter(p=>!this.blocked?.(p.x,p.z,Math.max(2,p.w/2))));
   parts.sort((a,b)=>Math.hypot(a.x-viewer.x,a.z-viewer.z)-Math.hypot(b.x-viewer.x,b.z-viewer.z));
   this.batches.forEach(mesh=>mesh.count=0);
@@ -428,5 +445,5 @@ export class TabakeveQuarterLayer {
   this.group.userData.visibleBuildings=nearby.length;
  }
  retire(){this.dead=true;this.masonry?.dispose();this.shutterCassettes?.dispose();}
- dispose(){if(this.disposed)return;this.disposed=true;this.retire();this.group.traverse(o=>{if(o instanceof T.InstancedMesh)o.dispose();if(o instanceof T.Mesh)o.geometry.dispose();});this.materials.forEach(m=>m.dispose());this.textures.forEach(t=>t.dispose());this.cache.clear();this.group.clear();this.group.removeFromParent();}
+ dispose(){if(this.disposed)return;this.disposed=true;this.retire();this.residential.dispose();this.group.traverse(o=>{if(o instanceof T.InstancedMesh)o.dispose();if(o instanceof T.Mesh)o.geometry.dispose();});this.materials.forEach(m=>m.dispose());this.textures.forEach(t=>t.dispose());this.cache.clear();this.group.clear();this.group.removeFromParent();}
 }
