@@ -5,6 +5,7 @@ import { preset } from '../webapp/src/games/tiranastreets-november/revolucion/se
 import { turnCamera } from '../webapp/src/games/tiranastreets-november/revolucion/sessionCamera.mjs';
 import { commandArcade } from '../webapp/src/games/tiranastreets-november/revolucion/arcade.mjs';
 import { artDuration, artKinds, burstTimes } from '../webapp/src/games/tiranastreets-november/revolucion/artActions.mjs';
+import { livePrintTile } from '../webapp/src/games/tiranastreets-november/revolucion/firstPerson.mjs';
 import { cheerStatus } from '../webapp/src/games/tiranastreets-november/revolucion/cheer.mjs';
 
 const idle = Object.freeze({x: 0, y: 0, action: false, sprint: false});
@@ -183,4 +184,19 @@ test('officers and observers do not start live street displays', () => {
     assert.equal(s.art,null);
     assert.equal(s.neon.age,-1);
   }
+});
+
+test('live pavement art clears Turi in follow view, stays centred in first person and respects lane limits', () => {
+  const tile = {x:0, z:0}, player = {x:0, z:-30};
+  for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+    const lateral = () => (tile.x - player.x) * Math.cos(yaw) + (tile.z - player.z) * Math.sin(yaw);
+    livePrintTile(tile, player, yaw, false, []);
+    assert.ok(lateral() > 1);
+    livePrintTile(tile, player, yaw, true, []);
+    assert.ok(Math.abs(lateral()) < 1e-8);
+  }
+  livePrintTile(tile, {x:6, z:-19}, 0, false, start().trucks);
+  assert.ok(tile.x < 5);
+  livePrintTile(tile, {x:0, z:2}, Math.PI, false, []);
+  assert.equal(tile.z, 3);
 });

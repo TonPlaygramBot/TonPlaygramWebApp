@@ -1,4 +1,5 @@
 import { burstTimes } from './artActions.mjs';
+import { keepInLane } from './streetLayout.mjs';
 
 /** @typedef {import('./artActions.mjs').ArtKind | 'sling'} Display */
 
@@ -40,4 +41,17 @@ export function updateView(s, previousAge) {
       v.blooms[i].pitch = v.pitch;
     }
   }
+}
+
+// From behind, the centre line can run directly through Turi's silhouette
+// after stowing a tag item. Use the open side of the paving without turning
+// the camera. First-person prints still follow the centre of the view.
+export function livePrintTile(tile, player, yaw, first, trucks) {
+  const x = Math.sin(yaw), z = Math.cos(yaw);
+  const span = first ? 2.7 : 3.8;
+  const cx = player.x + x * span, cz = player.z - z * span;
+  const side = first ? 0 : (Math.abs(cx) > 4.5 && cx * z > 0 || cz > 1.6 && x > 0 || cz < -70.6 && x < 0) ? -1.25 : 1.25;
+  tile.x = cx + z * side;
+  tile.z = Math.max(-72, Math.min(3, cz + x * side));
+  keepInLane(tile, 0, trucks);
 }

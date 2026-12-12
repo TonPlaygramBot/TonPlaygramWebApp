@@ -32,7 +32,7 @@ import { artDuration, isPrint, paintTime, releaseTime } from './artActions.mjs';
 import { createStreetArt } from './streetArt';
 import { createFireworks } from './fireworks';
 import { createFestivalGlow } from './festivalGlow';
-import { displayKind } from './firstPerson.mjs';
+import { displayKind, livePrintTile } from './firstPerson.mjs';
 import { createPaintMural } from './paintMural';
 import { createNeonShow } from './neonShow';
 import { neonActive, slingDuration } from './neon.mjs';
@@ -499,18 +499,20 @@ function buildMarch(
     if (action && tossAge >= 0 && (first || session) && !placed) {
       // Live views can face any street. Seat the card in front of the
       // performer, then leave its print fixed as the player turns or walks.
-      const span = session ? first ? 2.7 : 3.8 : exhibit ? 1.45 : 2.2;
-      tile.x = p.x + right * span;
-      tile.z = p.z - ahead * span;
-      keepInLane(tile, stage, march.trucks);
       if (session) {
+        livePrintTile(tile, p, yaw, first, march.trucks);
         art.group.position.set(p.x,0,p.z);
         art.group.rotation.y = -yaw;
-        paving.set(tile.x,0,THREE.MathUtils.clamp(tile.z,-72,3));
+        paving.set(tile.x,0,tile.z);
         art.group.worldToLocal(scene.localToWorld(paving));
         tile.x = paving.x;
         tile.z = paving.z;
         art.group.worldToLocal(scene.localToWorld(palm));
+      } else {
+        const span = exhibit ? 1.45 : 2.2;
+        tile.x = p.x + right * span;
+        tile.z = p.z - ahead * span;
+        keepInLane(tile, stage, march.trucks);
       }
       placed = action.age >= releaseTime;
     }
