@@ -183,6 +183,9 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
   const geometries: THREE.BufferGeometry[] = [];
   const meters: THREE.Mesh[] = [];
   const wheelSets: THREE.Mesh[][] = [];
+  // Other streets borrow these immutable parts. Keep particle systems,
+  // moving suspension transforms and stateful overlays on the local rigs.
+  const roadParts: { body: THREE.Mesh; decals: THREE.Mesh; wheels: THREE.Mesh[]; lamps: THREE.Mesh[] }[] = [];
   const glowBlue = new THREE.MeshBasicMaterial({ color: 0x65eaff, toneMapped: false });
   const warning = new THREE.MeshBasicMaterial({ color: 0xff962b, toneMapped: false });
   const bodies: THREE.Group[] = [], beams: THREE.Mesh[] = [];
@@ -271,7 +274,7 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
     // Frame rails, steps, exposed tanks, tyres and machined hub details.
     box(rubber, [0,.69,0], [1.74,.42,end * 2]);
     const axles = tanker ? [-2.21,1.04,2.32] : [-2.09,2.04];
-    const wheels: THREE.Mesh[] = [];
+    const wheels: THREE.Mesh[] = [], lamps: THREE.Mesh[] = [];
     wheelSets.push(wheels);
     for (const z of axles) {
       const wheelParts: THREE.BufferGeometry[] = [];
@@ -357,6 +360,7 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
       const lamp = new THREE.Mesh(new RoundedBoxGeometry(.621,.127,.268,1,.043),beacons[i + (tanker ? 0 : 2)]);
       geometries.push(lamp.geometry);
       lamp.position.set(s * .534,roof + .171,barZ);
+      lamps.push(lamp);
       root.add(lamp);
       box(steel,[s * .53,roof + .24,barZ],[.628,.018,.231]);
       box(rubber,[s * .43,sill + .135,windshield - .05],[.789,.028,.026],0,[0,0,s * .054]);
@@ -461,14 +465,17 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
       box(amber,[s * .971,.575,end + .027],[.082,.111,.037]);
     }
 
+    const shell: THREE.Mesh[] = [];
     for (const [parts, material] of [[body, finish], [labels, decals]] as const) {
       const merged = mergeGeometries(parts)!;
       for (const part of parts) part.dispose();
       geometries.push(merged);
       const mesh = new THREE.Mesh(merged, material);
       mesh.receiveShadow = mesh.castShadow = true;
+      shell.push(mesh);
       root.add(mesh);
     }
+    roadParts.push({body:shell[0], decals:shell[1], wheels, lamps});
     const center = new THREE.Box3().setFromObject(root).getCenter(new THREE.Vector3());
     centerZ.push(center.z);
     for (const mesh of root.children) mesh.position.z -= center.z;
@@ -572,7 +579,7 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
   const parked: ReturnType<typeof parkedVehicle>[] = [];
   const primary: (TankView | undefined)[] = [];
   return {
-    white, black, reserve,
+    white, black, reserve, roadParts: { white: roadParts[0], black: roadParts[1] },
     update(time: number, reducedMotion: boolean, pair: boolean, trucks: readonly TankView[], night = 0, showReserve = true) {
       if (disposed) return;
       primary[0] = primary[1] = undefined;

@@ -22,7 +22,7 @@ type Cue = keyof typeof phrases | ArtCue | 'cheer' | 'encore'
 type Surface = 'metal' | 'plastic';
 type Position = { x: number; z: number };
 type ArcadeCue = Position & {
-  result: string; material: string; kind: string; variant?: string; group?: boolean;
+  result: string; material: string; kind: string; variant?: string; group?: boolean; pebble?: boolean;
   id?: number; author?: number; target?: number | null; time?: number;
 };
 const voiceLimit = 12;
@@ -461,13 +461,13 @@ export class MarchAudio {
         const air = !event.material && event.result!=='chime';
         const response = !air && event.group && now>=this.nextResponse;
         const layer = air ? 'miss' : event.variant==='mist' ? 'mist' :
-          event.kind==='nova' ? novaPops[(event.id ?? 0)%novaPops.length] : event.kind;
+          event.kind==='nova' ? novaPops[(event.id ?? 0)%novaPops.length] : event.pebble ? 'chalk' : event.kind;
         // Keep the short pulse cue audible even during a full crowd response.
         const reserve = duel.player.action?.kind==='nova' ? 1 : 0;
         const slots = voiceLimit - (rank===2 ? reserve : 4) - this.arcadeVoices.size;
         if (slots<=0) continue;
         const direct = event.author === -1 && !air &&
-          (event.kind==='flare' || event.kind==='nova' || event.kind==='chalk');
+          (event.kind==='flare' || event.kind==='nova' || layer==='chalk');
         const textures = !event.material || direct && slots===1 ? [layer] : [event.material,layer];
         if (response && slots>2) {
           textures.push('response');

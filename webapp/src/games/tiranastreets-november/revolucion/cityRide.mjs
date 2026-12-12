@@ -1,3 +1,4 @@
+import { clearBays } from './districtLife.mjs';
 // Karts live in world coordinates. Their positions survive district frame
 // changes but never enter a chapter save. Angles rotate local -Z in Three.
 import { districts, directionsTo, gatheringAt, openParking, openStreetAt, toLocal, toWorld, walkCity } from './cityWalk.mjs';
@@ -147,7 +148,7 @@ function park(s) {
   let exit;
   for(const offset of [-Math.PI/2,Math.PI/2,Math.PI,0]) {
     const dest={x:p.x-1.65*Math.sin(yaw+offset),z:p.z-1.65*Math.cos(yaw+offset)};
-    const l=walkCity(i,p,dest,true);
+    const l=clearBays(t,p,walkCity(i,p,dest,true));
     if (gap(p,l)>1.1) { exit=l;break; }
   }
   if (!exit) {
@@ -250,7 +251,7 @@ export function drive(s,input,dt) {
   k.yaw=wrap(k.yaw-r.steer*turn*Math.sign(r.speed)*dt);
   const angle=k.yaw-districts[i].yaw;
   const wanted={x:p.x-Math.sin(angle)*r.speed*dt,z:p.z-Math.cos(angle)*r.speed*dt};
-  const next=walkCity(i,p,wanted,true);
+  const next=clearBays(t,p,walkCity(i,p,wanted,true),true);
   const moved=gap(p,next);
   // Retain a low rolling speed along a kerb so steering always frees a kart.
   if (moved<.52*Math.abs(r.speed)*dt) r.speed=clamp(r.speed,-2.5,2.5);

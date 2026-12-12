@@ -80,3 +80,34 @@ test('exit aborts both vehicle downloads and releases a late GLB before it can r
   shadow.geometry.dispose();
   shadow.material.dispose();
 });
+
+test('support units retain their GLBs and contact shadows across a travel frame change', async () => {
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(),new THREE.MeshBasicMaterial());
+  shadow.visible = false;
+  shadow.rotation.y = Math.PI;
+  vi.mocked(loadCityAssetBytes).mockResolvedValue(new ArrayBuffer(0));
+  const parser = vi.spyOn(GLTFLoader.prototype,'parseAsync').mockImplementation(async () => vehicle());
+  const support = createSupportFleet(shadow);
+  const travel = {session:{mode:'free'},elapsed:0};
+  const street = {x:50, y:.04, z:71, yaw:Math.PI/2};
+  const eye = new THREE.Vector3(0,2,-5);
+  support.update(travel,false,eye,street);
+  await support.whenIdle();
+  support.update(travel,false,eye,street);
+  const root = support.group.getObjectByName('FNSH')!;
+  const shade = root.children.find(x=>x instanceof THREE.Mesh && x.geometry === shadow.geometry)!;
+  expect(root.visible).toBe(true);
+  expect(shade.visible).toBe(true);
+  expect(shade.rotation.y).toBe(0);
+  const world = root.getWorldPosition(new THREE.Vector3());
+  expect(world.x).toBeCloseTo(street.x+root.position.z);
+  expect(world.z).toBeCloseTo(street.z-root.position.x);
+  expect(world.y).toBeCloseTo(street.y);
+  support.update(travel,false,eye);
+  expect(support.group.getObjectByName('FNSH')).toBe(root);
+  expect(root.getWorldPosition(world).distanceTo(root.position)).toBeCloseTo(0);
+  expect(parser).toHaveBeenCalledTimes(2);
+  support.dispose();
+  shadow.geometry.dispose();
+  shadow.material.dispose();
+});

@@ -1,7 +1,10 @@
 // Free Protest uses the crowd's 0..100 resolve. The legacy chapter actors have
 // a different range and never enter this path. No second health meter.
-const fatigue = { pad:14, chalk:36, ink:22, bloom:16, flare:44, nova:24 };
-const floor = 29;
+const fatigue = { pad:22, chalk:36, ink:36, bloom:16, flare:44, nova:24 };
+// Withdraw before the actor reaches complete exhaustion. A return restores
+// 66 resolve, with a separate grace period and a lower exit threshold.
+const floor = 45;
+export const flareRetreat = 5.6;
 
 export function pressureOfficer(s, actor, action, blocked) {
   if (s.session?.mode !== 'free' || actor?.faction !== 'police' || actor.held ||
@@ -33,9 +36,13 @@ export function pressureOfficer(s, actor, action, blocked) {
   v.stamina = Math.max(0,v.stamina - loss * .35);
   v.morale = Math.max(0,v.morale - loss * .18);
   v.reaction = Math.max(v.reaction,.26);
-  if (actor.resolve > floor && v.health > 35 && v.stamina > 9 && !v.painted) return false;
+  // A personal Flaka contact signals an immediate, longer retreat. Group
+  // echoes still use the normal fatigue threshold. Neither refreshes a retreat.
+  const flare = !action.group && action.kind === 'flare';
+  if (!flare && actor.resolve > floor && v.health > 35 && v.stamina >= 22 && !v.painted) return false;
 
-  v.withdraw = 3.2;
+  v.withdraw = flare ? flareRetreat : 3.2;
+  v.flareCue = flare ? v.withdraw : 0;
   v.guard = actor.shield = actor.surge = v.yieldTime = 0;
   v.reach = 0;
   v.panelRest = v.withdraw;
@@ -44,9 +51,12 @@ export function pressureOfficer(s, actor, action, blocked) {
 }
 
 export function recoverOfficer(actor,dt) {
+  if (!(dt > 0)) return;
   const v=actor.duel;
   if (v.withdraw > 0) {
     v.withdraw = Math.max(0,v.withdraw-dt);
+    if (v.withdraw < 1e-9) v.withdraw = 0;
+    if (v.flareCue) v.flareCue = v.withdraw;
     v.guard = actor.shield = 0;
     if (!v.withdraw) {
       // A short grace period makes one withdrawal finite even in a busy crowd.

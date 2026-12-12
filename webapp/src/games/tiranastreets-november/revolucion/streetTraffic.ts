@@ -1,3 +1,4 @@
+import { departureFrame } from './cityTraffic.mjs';
 import * as THREE from 'three';
 import type { begin } from './campaign.mjs';
 import { createCivilianCar } from './civilianCars';
@@ -56,10 +57,18 @@ export function createStreetTraffic(police:Parameters<typeof createPatrolCast>[0
 
   function update(s:March, dt:number, calm:boolean) {
     if (disposed) return;
-    const traffic = s.tour?.traffic, v = traffic?.car;
-    group.visible = !!v && !!s.tour?.walking;
+    const traffic = s.tour?.traffic, v = traffic?.car ?? traffic?.leaving;
+    group.visible = !!v && (!!s.tour?.walking || !!traffic?.leaving);
     crew.update(s,dt,calm);
     if (!v || !traffic || !group.visible) return;
+    if (traffic.leaving && s.tour) {
+      const local = departureFrame(s.tour);
+      group.position.set(local.x,local.y,local.z);
+      group.rotation.y = local.yaw;
+    } else {
+      group.position.set(0,0,0);
+      group.rotation.y = 0;
+    }
     let item = cars.get(v.kind);
     if (!item) {
       item = v.kind==='van' || v.kind==='lancia' ? createStreetVehicle(v.kind) : createCivilianCar(v.kind);

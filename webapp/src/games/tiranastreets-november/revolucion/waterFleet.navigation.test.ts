@@ -2,6 +2,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { createTrucks, moveTrucks, previewBreakdown, previewTrucks, serviceRestSeconds, suspendTruck } from './waterCycle.mjs';
 import { createWaterFleet } from './waterFleet';
+import { createSupportFleet } from './supportFleet';
+import { createDistrictFleet } from './districtFleet';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -244,4 +246,71 @@ it('fades the remaining water splash and settles suspension before a service dep
   expect(body.position.y).toBeCloseTo(0,7);
   fleet.dispose();
   shadow.geometry.dispose(); shadow.material.dispose();
+});
+
+it('carries both fleets through a rotated district boundary using shared instanced bodies and shadows', () => {
+  const {fleet, street, shadow} = fixture();
+  const support = createSupportFleet(shadow);
+  const supportUpdate = vi.spyOn(support,'update').mockImplementation(() => {});
+  const road = createDistrictFleet(fleet,support,shadow);
+  street.add(road.group);
+  const first = {x:0,y:0,z:0,yaw:0,trucks:createTrucks(0,0)};
+  const next = {x:163,y:.03,z:21,yaw:Math.PI/2,trucks:createTrucks(0,1)};
+  const eye = new THREE.Vector3(153,1.68,18);
+  const batch = (name:string) => road.group.getObjectByName(name) as THREE.InstancedMesh;
+  const at = (mesh:THREE.InstancedMesh, index:number) => {
+    const matrix = new THREE.Matrix4();
+    mesh.getMatrixAt(index,matrix);
+    return new THREE.Vector3().setFromMatrixPosition(matrix);
+  };
+  road.update([first,next],eye,0,false,true);
+  expect(road.group.children).toHaveLength(8);
+  expect(supportUpdate.mock.calls[0][2]!.toArray()).toEqual([
+    expect.closeTo(3),expect.closeTo(1.65),expect.closeTo(-10)
+  ]);
+  expect(supportUpdate.mock.calls[0][3]).toBe(next);
+  const shades = batch('Contact shadows');
+  expect(shades.count).toBe(6);
+  expect(shades.geometry).toBe(shadow.geometry);
+  for (const [i,t] of [...first.trucks,...next.trucks].entries()) {
+    const pos = at(shades,i);
+    expect(pos.x).toBeCloseTo(i<4 ? t.x : next.x+t.z,4);
+    expect(pos.y).toBeCloseTo(i<4 ? .035 : .065,4);
+    expect(pos.z).toBeCloseTo(i<4 ? t.z : next.z-t.x,4);
+  }
+  for (const model of ['white','black'] as const) {
+    const body = batch(model+' · body');
+    expect(body.count).toBe(3);
+    expect(body.geometry).toBe(fleet.roadParts[model].body.geometry);
+    expect(body.material).toBe(fleet.roadParts[model].body.material);
+    expect(batch(model+' · axles').count).toBe(3*fleet.roadParts[model].wheels.length);
+    expect(body.castShadow).toBe(false);
+  }
+  const oldCenter = shades.boundingSphere!.center.clone();
+  first.trucks[1].offStreet = true;
+  first.trucks[2].state = 'refill';
+  first.trucks[0].z -= 3;
+  road.update([first],eye,1,true);
+  expect(supportUpdate).toHaveBeenCalledOnce();
+  expect(shades.count).toBe(2);
+  expect(at(shades,0).z).toBeCloseTo(first.trucks[0].z,4);
+  expect(oldCenter.distanceTo(shades.boundingSphere!.center)).toBeGreaterThan(20);
+  road.update([],eye,2,true,true);
+  expect(road.group.visible).toBe(false);
+  expect(shades.count).toBe(0);
+  expect(support.group.visible).toBe(false);
+  const buffers = vi.spyOn(shades,'dispose');
+  const asset = vi.spyOn(shades.geometry,'dispose');
+  const source = vi.spyOn(fleet.roadParts.black.body.geometry,'dispose');
+  road.dispose();
+  road.dispose();
+  expect(buffers).toHaveBeenCalledOnce();
+  expect(asset).not.toHaveBeenCalled();
+  expect(source).not.toHaveBeenCalled();
+  expect(road.group.parent).toBeNull();
+  support.dispose();
+  fleet.dispose();
+  expect(source).toHaveBeenCalledOnce();
+  shadow.geometry.dispose();
+  shadow.material.dispose();
 });

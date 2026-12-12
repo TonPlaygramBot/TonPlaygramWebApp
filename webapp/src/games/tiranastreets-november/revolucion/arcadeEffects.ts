@@ -12,9 +12,9 @@ const confetti = [mint, 0xff4e91, 0xffde54, violet, 0x97ff85, 0xfff7ef];
 // One item at each active grip, plus the live simulation's flight cap.
 // Decorative dust and fragments have separate, fixed budgets.
 const maxMarchers = 8, maxProps = 1 + maxMarchers + 32, maxHits = 24;
-const chalkRadius = Math.min(.063, kits.chalk.radius);
+const chalkRadius = Math.min(.063, kits.chalk.radius), pebbleRadius = chalkRadius * 2 / 3;
 
-function chalkChip() {
+export function chalkChip(capacity = maxProps) {
   // Displace coincident corners equally so the irregular facets stay sealed.
   const geometry = new THREE.IcosahedronGeometry(1, 1);
   const vertices = geometry.getAttribute('position');
@@ -31,7 +31,7 @@ function chalkChip() {
   geometry.setAttribute('color', colors);
   geometry.computeVertexNormals();
   return new THREE.InstancedMesh(geometry,
-    new THREE.MeshStandardMaterial({ vertexColors:true, roughness:.97, emissive:0x100e0b }), maxProps);
+    new THREE.MeshStandardMaterial({ vertexColors:true, roughness:.97, emissive:0x100e0b }), capacity);
 }
 
 // A tiny original party wrapper, generated once. Remap V by height because
@@ -303,12 +303,16 @@ export function createArcadeEffects() {
     mesh.count++;
   }
 
+  // Hand and street instances use the same chip geometry and lighting.
+  let pebbles = false;
   function show(kind: Kit, charge: number, held = false) {
     const radius = kits[kind].radius;
-    if (kind === 'chalk') {
-      pose.scale.setScalar(chalkRadius);
+    if (kind === 'chalk' || (kind === 'ink' && pebbles)) {
+      pose.scale.setScalar(kind === 'ink' ? pebbleRadius : chalkRadius);
       put(chalk);
-    } else if (kind === 'pad') {
+      return;
+    }
+    if (kind === 'pad') {
       pose.scale.setScalar(radius * .8);
       put(rings,color.setHex(mint));
       pose.scale.setScalar(radius * .64);
@@ -320,7 +324,6 @@ export function createArcadeEffects() {
       pose.scale.setScalar(radius);
       put(pod);
     }
-    if (kind === 'chalk') return;
     pose.scale.setScalar(kind === 'pad' ? .39 : kind === 'bloom' ? .23 : .17 + .04*charge);
     put(lights,color.setHex(colorOf(kind)));
   }
@@ -386,21 +389,23 @@ export function createArcadeEffects() {
     const { x, y, z, age, kind } = item;
     const t = calm ? 0 : age;
     pose.position.set(x, y, z);
-    if (kind === 'chalk') {
+    const chip = kind === 'chalk' || (kind === 'ink' && pebbles);
+    if (chip) {
       // Follow the simulated rebound. Ease the smaller chip down to the
       // pavement at contact without moving its gameplay collider.
-      const r = kits.chalk.radius;
-      pose.position.y -= (r-chalkRadius*.8)*(1-smoothstep(y,r,r+.18));
+      const r = kits[kind].radius;
+      const size = kind === 'ink' ? pebbleRadius : chalkRadius;
+      pose.position.y -= (r-size*.8)*(1-smoothstep(y,r,r+.18));
       pose.rotation.set(t*16, t*7, .52+t*11);
     } else pose.rotation.set(t*8, t*5, .52+t*4);
     show(kind, 0);
     if (calm || item.resting) return;
-    color.setHex(colorOf(kind));
+    color.setHex(chip ? foam : colorOf(kind));
     for (let i = 1; i <= 4; i++) {
       const lag = i * .008;
       if (age <= lag) break;
       pose.position.set(x-item.vx*lag, y-item.vy*lag, z-item.vz*lag);
-      pose.scale.setScalar((5-i)*(kind === 'chalk' ? .006 : .017));
+      pose.scale.setScalar((5-i)*(chip ? .006 : .017));
       if (kind === 'bloom') color.setHex(confetti[i]);
       put(flecks,color);
       if (kind === 'bloom' && i%2 === 0) {
@@ -497,7 +502,8 @@ export function createArcadeEffects() {
   }
 
   function burst(hit: Effect & {variant?:string;nx?:number;nz?:number}, calm: boolean, duel: ReturnType<typeof startArcade>) {
-    const { x, y, z, age, kind, material, result, id } = hit;
+    const { x, y, z, age, material, result, id } = hit;
+    const kind = hit.pebble ? 'chalk' : hit.kind;
     if (result === 'interrupted' || !material) return;
     if (hit.variant === 'mist') return puff(hit,true,calm,.48);
     if (kind === 'bloom') return partyPop(hit,calm);
@@ -564,6 +570,7 @@ export function createArcadeEffects() {
       for (const mesh of batches) mesh.count = 0;
       group.visible = !!duel;
       if (!duel) return;
+      pebbles = duel.pebbles;
       held(player,duel.player,calm);
       if (duel.player.selected) guardRing(player,duel.player);
       if (duel.engaged || duel.partner >= 0) for (const actor of duel.actors) {

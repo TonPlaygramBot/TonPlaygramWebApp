@@ -3,6 +3,7 @@
 import { keepInLane, shieldReadiness } from './streetLayout.mjs';
 import { waterContact } from './waterCycle.mjs';
 import { clearPath } from './arcadePhysics.mjs';
+import { readLightCues, lightTarget, limitStep } from './crowdLights.mjs';
 import { crowdCount, crowdLayout, officerCount } from './crowdLayout.mjs';
 export { crowdCount, officerCount };
 
@@ -60,6 +61,7 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0) {
     const unit = police ? layout.units[index % layout.units.length] : 'civilian';
     return {
       id, faction: /** @type {'marcher'|'police'} */ (police ? 'police' : 'marcher'),
+      lightStep: /** @type {import('./crowdLights.mjs').LightStep | undefined} */ (undefined),
       duel: /** @type {import('./arcade.mjs').ArcadePose | undefined} */ (undefined),
       unit: /** @type {CrowdUnit} */ (unit), side, offset, depth, swayWidth: police ? layout.sway : .87,
       x, z, vx: 0, vz: 0, yaw: police ? Math.PI : 0,
@@ -97,7 +99,9 @@ function decide(a, frame, distance2, dt) {
   const police = a.side < 0;
   const influence = distance2 < 4.8 ** 2 && action && !police;
   const sway = Math.sin(time * .7 + a.phase);
-  a.dispersing = !!a.duel?.withdraw || a.held || a.starBreak > 0 || event === 'disperse' || a.resolve < 24 || a.stamina < (a.dispersing ? 36 : 12);
+  const retreating = a.lightStep && a.lightStep.end > time;
+  a.dispersing = retreating || !!a.duel?.withdraw || a.held || a.starBreak > 0 ||
+    event === 'disperse' || a.resolve < 24 || a.stamina < (a.dispersing ? 36 : 12);
   const close = !a.dispersing && event !== 'calm' && (event === 'clash' || a.tension > 72);
   const grouping = event === 'gather' || event === 'arrival';
   const spread = a.dispersing ? 1.21 : grouping ? .89 : 1;
@@ -181,13 +185,22 @@ function move(a, frame, dt) {
   const intent = duel?.brain;
   const fallen = a.state === 'stumble' || a.state === 'recover' || duel?.fall > 0 || duel?.stun > 0;
   respond(a, frame, dt, intent || fallen || duel?.action || duel?.reach);
-  const target = intent?.moving ? intent : a.goal;
+  const light = a.lightStep && lightTarget(a,frame.time);
+  const target = light ?? (intent?.moving ? intent : a.goal);
   let dx = target.x - a.x, dz = target.z - a.z;
   if (duel?.withdraw > 0) {
     // Ease into a space behind the moving line without leaving the regular
     // avoidance, street, vehicle and building constraints.
     dx = a.goal.x - a.x;
     dz = Math.min(0, Math.max(-69.5,frame.focus.z - a.depth - 4.5) - a.z);
+  } else if (frame.blockers?.contact?.alert && frame.blockers.contact.ownerId === a.id &&
+      !a.dispersing && !fallen && clearPath(frame.blockers,a,frame.player)) {
+    // The warning has a short visible approach. Stay in the ordinary
+    // locomotion and separation solver and stop at arm's length.
+    const x = frame.player.x-a.x, z = frame.player.z-a.z;
+    const weight = 1-.98/Math.max(.98,Math.hypot(x,z));
+    dx = x*weight;
+    dz = z*weight;
   } else if (duel?.yieldTime > 0 && !a.dispersing && !duel.reach) {
     // Blend out without snapping the actor back into formation. Keep all
     // separation and street constraints on the ordinary locomotion path.
@@ -207,6 +220,7 @@ function move(a, frame, dt) {
   const blend = 1 - Math.exp(-(fallen ? 3.5 : 6.2) * dt);
   a.vx += (dx * step - a.vx) * blend;
   a.vz += (dz * step - a.vz) * blend;
+  if (light && frame.blockers) limitStep(a,frame.blockers,dt);
   a.x += a.vx * dt;
   a.z += a.vz * dt;
   constrain(a, frame);
@@ -353,13 +367,16 @@ function react(a, frame, dt) {
     change(a, 'stumble');
     return;
   }
-  if (duel?.stun > 0 || duel?.reaction > 0 || a.distress || a.startled || a.impact > 30 || a.state === 'react' && a.stateTime < .31) change(a, 'react');
+  const flinch = a.lightStep && frame.time < a.lightStep.start;
+  if (flinch || duel?.stun > 0 || duel?.reaction > 0 || a.distress || a.startled ||
+      a.impact > 30 || a.state === 'react' && a.stateTime < .31) change(a, 'react');
   else if (a.dispersing) change(a, 'disperse');
   else if (a.touching || a.paired || duel?.action) change(a, 'contact');
   else if (a.chanting) change(a, 'chant');
   else if (frame.event === 'gather' || frame.event === 'arrival') change(a, 'gather');
   else change(a, speed2 > .08 ? 'walk' : 'idle');
-  const facing = duel?.withdraw > 0 ? Math.PI : duel?.action ? -duel.facing : duel?.brain?.looking ? -duel.brain.heading :
+  const facing = a.lightStep && a.lightStep.end > frame.time && speed2 > .23 ? Math.atan2(-a.vx,-a.vz) :
+    duel?.withdraw > 0 ? Math.PI : duel?.action ? -duel.facing : duel?.brain?.looking ? -duel.brain.heading :
     a.surge && a.challenge ? Math.atan2(a.x - a.nearX, a.z - a.nearZ) :
     speed2 > .23 && !a.touching ? Math.atan2(-a.vx, -a.vz) : a.side < 0 ? Math.PI : 0;
   const turn = facing - a.yaw;
@@ -370,6 +387,7 @@ export function stepCrowd(crowd, frame, dt) {
   if (!(dt > 0)) return;
   const { agents, heads, next, metrics } = crowd;
   const camera = frame.camera ?? frame.player;
+  readLightCues(crowd,frame,nearbyActors);
   heads.fill(-1);
   metrics.contacts = metrics.nearby = metrics.stumbles = metrics.tension = metrics.meanMorale = 0;
   metrics.pressure = metrics.pairs = metrics.decisions = 0;
@@ -378,6 +396,7 @@ export function stepCrowd(crowd, frame, dt) {
   let responder = null, closest = cell * cell;
   for (const a of agents) {
     a.touching = a.startled = false;
+    if (a.lightStep && a.lightStep.ready <= frame.time) a.lightStep = undefined;
     if (a.held) {
       a.heldTime = Math.max(0, a.heldTime - dt);
       a.held = a.heldTime > 0;
@@ -387,7 +406,7 @@ export function stepCrowd(crowd, frame, dt) {
     const viewDistance = (a.x - camera.x) ** 2 + (a.z - camera.z) ** 2;
     const interval = viewDistance < 9 ** 2 ? 1 : viewDistance < 21 ** 2 ? 3 : 7;
     const playerDistance = (a.x - frame.player.x) ** 2 + (a.z - frame.player.z) ** 2;
-    if (crowd.event !== frame.event || (crowd.tick + a.id) % interval === 0 || playerDistance < 25) {
+    if (a.lightStep || crowd.event !== frame.event || (crowd.tick + a.id) % interval === 0 || playerDistance < 25) {
       decide(a, frame, playerDistance, dt);
       metrics.decisions++;
     }

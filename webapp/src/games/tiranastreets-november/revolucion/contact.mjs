@@ -48,7 +48,7 @@ export function startContact(stage, firstStop) {
     risk: 0, distress: 0, officer: -1, warned: false, stung: false, nextWarning: 0,
     resistance: 0, pressAge: 0, pressed: false, holdAge: -1, waitForRelease: false,
     contested: false, braced: false, replyId: -1, replyTime: 0, replySerial: -1,
-    respite: 0, releasedId: -1,
+    respite: 0, releasedId: -1, alert: false, alertRest: 0,
     marcherIndex: -1, marcherRisk: 0, marcherTug: 0, marcherEffort: 0,
     attending: -1, detained: 0, recovery: 0,
     phase: 'idle', marcherPhase: 'idle', ownerId: -1, attendingId: -1, marcherId: -1,
@@ -211,6 +211,8 @@ function phase(officer, risk) {
 }
 
 function releasePlayer(c) {
+  if (c.alert) c.alertRest = respiteTime;
+  c.alert = false;
   c.officer = c.ownerId = -1;
   c.phase = 'idle';
   c.risk = c.distress = 0;
@@ -279,7 +281,9 @@ function unavailable(pose) {
 }
 
 function unobstructed(s, officer, person) {
-  return !s.duel || clearPath(s, { x: officer.x, y: 1, z: officer.z }, { x: person.x, y: 1, z: person.z });
+  return !s.duel || clearPath(s,
+    { x:officer.x, y:(officer.level ?? 0)+1, z:officer.z },
+    { x:person.x, y:(person.level ?? 0)+1, z:person.z });
 }
 
 // Resolve body overlap before choosing a single owner. A closer neighbour
@@ -323,9 +327,14 @@ function warn(s) {
   s.events.push('lineWarning');
 }
 
+function fadeDistress(s,dt) {
+  const c = s.contact;
+  c.distress = Math.max(0, c.distress - dt / (1.55 * (hasBonus(s.equipped, 'goggles') ? blurFactor : 1)));
+}
+
 function playerContact(s, dt) {
   const c = s.contact, p = s.player;
-  c.distress = Math.max(0, c.distress - dt / (1.55 * (hasBonus(s.equipped, 'goggles') ? blurFactor : 1)));
+  fadeDistress(s,dt);
   const before = p.z;
   const owner = nearby(s, p, c.officer, c.attending);
   if (before < p.z) p.vz = Math.max(0, p.vz);
@@ -394,6 +403,7 @@ export function resetLiveContact(s) {
   c.replyId = -1;
   c.replyTime = 0;
   releasePlayer(c);
+  c.alertRest = 0;
 }
 
 // The crowd owns the 0–100 stamina values until finishArcade copies them
@@ -440,6 +450,11 @@ function contestMarcher(s, a, p, before) {
   return true;
 }
 
+function tenseScene(u) {
+  return (u.director.event === 'clash' || u.tension >= 70) &&
+    u.director.event !== 'calm' && u.director.event !== 'disperse';
+}
+
 // One nearby pair can enter a separate encounter on the same clock as
 // Turi. Bind both IDs and validate the contact again after every move.
 // The break and relief periods keep a crowded scene from locking
@@ -447,9 +462,10 @@ function contestMarcher(s, a, p, before) {
 function crowdAttempt(s, dt) {
   const c = s.contact, u = s.session, {agents} = u.crowd;
   c.recovery = Math.max(0,c.recovery - dt);
-  const tense = u.director.event === 'clash' || u.tension >= 70;
+  const tense = tenseScene(u);
   const free = u.mode === 'free';
-  if (c.recovery || (!tense && !free) || !s.duel.engaged || u.director.event === 'calm' ||
+  const active = s.duel.engaged ? (tense || free) : (free && tense);
+  if (c.recovery || !active || u.director.event === 'calm' ||
       u.director.event === 'disperse' || u.camera.kind === 'spectator') {
     if (c.attendingId >= 0) clearPair(s);
     return;
@@ -467,7 +483,8 @@ function crowdAttempt(s, dt) {
       // Only a local exchange or sustained physical contact can escalate
       // before the wider gathering enters a clash.
       if (!tense && !officer.duel.brain?.pressure && !(u.tension >= 48 && officer.tension >= 55)) continue;
-      if (free && (officer.stamina < 22 || officer.duel.brain?.ward?.active)) continue;
+      if (!s.duel.engaged && officer.unit !== 'fnsh') continue;
+      if (free && (officer.stamina < 22 || officer.duel.brain?.ward?.active || officer.duel.rejoin > 0)) continue;
       nearbyActors(u.crowd,officer,1.15, other => {
         if (other.faction !== 'marcher' || !other.touching || !available(other)) return;
         const d = (officer.x-other.x)**2+(officer.z-other.z)**2;
@@ -513,23 +530,55 @@ function crowdAttempt(s, dt) {
   clearPair(s);
 }
 
-// Live attempts share the Story warning/hold phases. A fresh push or
-// completed exchange names one owner, never a proximity search.
+// At high tension a nearby FNSH character can initiate the ordinary
+// warning/attempt on sight. An existing turn or reply takes priority.
+// Keep bystanders at a calm gathering free to pass.
+function alertOwner(s) {
+  const u = s.session, c = s.contact, p = s.player;
+  if (u.mode !== 'free' || c.alertRest || c.replyId >= 0 || !tenseScene(u) || !u.crowd.metrics.pressure ||
+      u.camera.kind === 'spectator' || u.camera.kind === 'overview' || u.dash ||
+      unavailable(s.duel.player) || s.slip.age >= 0 && s.slip.age < 1.1) return -1;
+  if (s.duel.engaged && u.crowd.agents.some(a => a.duel.brain?.playerRest > 0)) return -1;
+  let best = 1.45 ** 2, id = -1;
+  nearbyActors(u.crowd,p,1.45,a => {
+    const v = a.duel, b = v.brain;
+    if (a.unit !== 'fnsh' || a.held || a.paired || a.stamina < 22 || v.rejoin > 0 ||
+        v.action || v.reach || b?.rest || b?.challenge || b?.ward?.active ||
+        b?.target != null && b.target !== -1) return;
+    const d = (p.x-a.x)**2 + (p.z-a.z)**2;
+    if (d >= best || !facesContact(-a.yaw,a,p) || !validPair(s,a,p)) return;
+    best = d;
+    id = a.id;
+  });
+  return id;
+}
+
+// All sources name one owner and use the same warning, reach and hold.
+// Losing the owner discards the entire attempt, including its clock.
 export function liveContact(s, dt) {
   const c = s.contact, u = s.session;
   if (!s.tour || s.tour.walking || s.outcome || !(dt > 0)) return;
+  c.alertRest = Math.max(0,c.alertRest-dt);
   crowdAttempt(s, dt);
   if (recovering(s, dt)) return;
   const pushed = u.crowd.metrics.pushedId;
   const reply = c.ownerId < 0 && pushed < 0 ? replyOwner(s,dt) : -1;
-  const id = c.ownerId >= 0 ? c.ownerId : pushed >= 0 ? pushed : reply;
+  let id = c.ownerId >= 0 ? c.ownerId : pushed >= 0 ? pushed : reply;
+  if (id < 0) {
+    id = alertOwner(s);
+    c.alert = id >= 0;
+  }
   const a = u.crowd.agents[id];
+  // A mist cue can land between attempts. Give the HUD time to show it
+  // even when the contact clock is idle, without inventing an owner.
+  if (!a && c.ownerId < 0 && !c.risk && c.distress) return fadeDistress(s,dt);
   if (!a) return releasePlayer(c);
   c.replyId = -1;
   c.replyTime = 0;
   if (c.attendingId === id) clearPair(s);
   a.duel.reach = 0;
   const interrupted = a.id !== id || u.camera.kind === 'spectator' || a.duel.action ||
+    c.alert && (u.camera.kind === 'overview' || !tenseScene(u) || a.paired || a.held) ||
     unavailable(s.duel.player) || u.dash || !validPair(s,a,s.player);
   if (interrupted) return releasePlayer(c);
   if (reply === id || c.ownerId === id && pushed === id && u.push) c.contested = true;
@@ -552,7 +601,7 @@ export function walkingContact(s, a, dt) {
 
 function facePlayer(s, a, dt) {
   const c = s.contact;
-  c.distress = Math.max(0,c.distress - dt / (1.55 * (hasBonus(s.equipped, 'goggles') ? blurFactor : 1)));
+  fadeDistress(s,dt);
   a.yaw = Math.atan2(a.x - s.player.x,a.z - s.player.z);
   a.duel.facing = -a.yaw;
   if (s.session.mode === 'free') {
@@ -570,10 +619,14 @@ function facePlayer(s, a, dt) {
 
 function advanceContact(s, officer, owner, dt) {
   const c = s.contact;
+  const rate = (c.contested ? 1.24 : 1) * (c.braced ? .62 : 1);
+  // Warnings can start while the actor is still walking. Require actual
+  // contact before counting the first reach frame, even across a long tick.
+  if (c.alert && c.risk * arrestTime + dt * rate >= warningTime &&
+      Math.hypot(officer.x-s.player.x,officer.z-s.player.z) > 1.24) return releasePlayer(c);
   if (resist(s, officer, dt)) return;
   c.officer = owner;
   c.ownerId = officer.id;
-  const rate = (c.contested ? 1.24 : 1) * (c.braced ? .62 : 1);
   c.risk = clamp01(c.risk + dt * rate / arrestTime);
   c.phase = phase(officer, c.risk);
   if (!c.warned && c.risk >= .04) {

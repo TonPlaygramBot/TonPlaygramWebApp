@@ -107,7 +107,7 @@ function chooseResponse(s, a, b, id) {
   // belong to the same shared turn, including on a missed exchange.
   if (target?.guard > .3) return 'feint';
   if (id === playerId && b.challenge > 0) return 'jab';
-  if (a.tension > 65 && a.unit !== 'fnsh') return 'mist';
+  if (a.tension > 65 && (a.unit !== 'fnsh' || s.session?.mode === 'free')) return 'mist';
   return 'press';
 }
 

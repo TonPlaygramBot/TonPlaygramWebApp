@@ -1,15 +1,16 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type PointerEvent } from 'react';
-import { ArrowLeftRight, Backpack, CircleDot, Droplets, Flame, Footprints, Gem, Hand, Heart, Shield, Sparkles, Star, Trophy, X } from 'lucide-react';
+import { ArrowLeftRight, Backpack, CircleDot, Flame, Footprints, Gem, Hand, Heart, Shield, Sparkles, Star, Trophy, X } from 'lucide-react';
 import { captureCityPointer } from '../captureCityPointer';
 import { arcadeCamera, chainWindow, kits, novaPulses, type Kit, type startArcade } from './arcade.mjs';
 import { dragScale } from './SessionLook';
 import { statusLabel } from './streetStatus.mjs';
+import { PebbleIcon } from './PebbleIcon';
 import './arcadeBar.css';
 
 const items = {
   pad: { title: 'Doreza', name: 'Foam pad', icon: Hand, key: 'Z' },
   chalk: { title: 'Guri', name: 'Chalk', icon: CircleDot, key: 'X' },
-  ink: { title: 'Llastiqe', name: 'Ink', icon: Droplets, key: 'C' },
+  ink: { title: 'Llastiqe', name: 'Llastiqe', icon: PebbleIcon, key: 'C' },
   bloom: { title: 'Kristali', name: 'Bloom', icon: Gem, key: 'G' },
   nova: { title: 'Fishekzjarrë', name: 'Fishekzjarrë', icon: Sparkles, key: 'Y' },
   flare: { title: 'Flaka', name: 'Flaka', icon: Flame, key: 'N' }
@@ -215,7 +216,7 @@ export function ArcadeBar({ view, story, send, children }: { view: View; story: 
           </button>;
         })}
       </div>
-      <small>Mbaj shtypur <b>Vepro</b> për të ngarkuar llastiqet. Rrëshqit për të drejtuar {novaPulses} dritat e fishekzjarrëve.</small>
+      <small>Llastiqet përdorin guralecë. Rrëshqit për të drejtuar {novaPulses} dritat e fishekzjarrëve.</small>
       {children}
     </div>}
   </div>;
