@@ -591,3 +591,25 @@ test('Turi can walk out without Districts, stamp the passing car, pause and resi
   expect(s.outcome).toBe('');
   expect(localStorage.getItem(saveKey)).toBe(save);
 });
+
+test.each(turiModes)('%s quick row selects the action, with the original festival activity still separate', async (_,mode) => {
+  const s=await launchMode(mode);
+  for (const [digit,kind] of [['3','chalk'],['4','flare'],['5','nova']]) {
+    click('.rv-art [aria-keyshortcuts="'+digit+'"]');
+    await frame();
+    expect(s.duel.player.selected).toBe(kind);
+    expect(s.art).toBeNull();
+    expect(host.querySelector('.rv-tag').textContent).toContain('Vepro');
+  }
+  key('KeyN');
+  await frame();
+  expect(s.duel.player.selected).toBe('flare');
+  key('Digit5');
+  await frame();
+  expect(s.duel.player.selected).toBe('nova');
+  click('.rv-kit-toggle');
+  click('.rv-original-actions [aria-keyshortcuts="Shift+5"]');
+  await frame();
+  expect(s.duel.player.selected).toBeNull();
+  expect(s.art?.kind).toBe('fireworks');
+});

@@ -15,6 +15,8 @@
 .rv-arcade [data-kit=chalk], .rv-arcade[data-kit=chalk] { --tone: #88ecff; }
 .rv-arcade [data-kit=ink], .rv-arcade[data-kit=ink] { --tone: #ff92bd; }
 .rv-arcade [data-kit=bloom], .rv-arcade[data-kit=bloom] { --tone: #d3aaff; }
+.rv-arcade [data-kit=nova], .rv-arcade[data-kit=nova] { --tone: #9af6db; }
+.rv-arcade [data-kit=flare], .rv-arcade[data-kit=flare] { --tone: #ff9c70; }
 .rv .rv-arcade button {
   pointer-events: auto;
   display: flex;
@@ -65,8 +67,9 @@
   gap: 2px;
 }
 .rv .rv-tag-actions .rv-tag {
-  width: var(--tag-size);
+  width: 100px;
   height: var(--tag-size);
+  border-radius: 24px;
   background: radial-gradient(ellipse at top, #ffffff59, transparent 82%), var(--tone);
   color: var(--ink);
   border: 2px solid #fff6de;
@@ -93,6 +96,28 @@
 .rv-tag-stats svg { color: #ff7286; fill: currentColor; }
 .rv-tag-stats span + span svg { color: var(--water); }
 .rv-tag-stats span:last-child svg { color: var(--gold); }
+.rv-tag-chain {
+  position: absolute;
+  left: 50%;
+  bottom: calc(50% + 32px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px 8px;
+  background: var(--glass);
+  border-radius: 9px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.rv-tag-chain strong { color: var(--gold); font-size: 14px; }
+.rv-tag-chain i {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: var(--gold);
+  transform-origin: left;
+}
 .rv-tag-ring {
   position: absolute;
   inset: 0;
@@ -110,13 +135,14 @@
   background: var(--glass);
   color: var(--tone);
   border-radius: 18px;
+  width: max-content;
   max-width: 76%;
   text-align: center;
 }
 .rv-tag-feedback span + span::before { content: ' · '; }
 /* Fold the narrow right rail while the picker is open. */
 .rv-hud:has(~ .rv-arcade .rv-kit-sheet) :is(.rv-art, .rv-cheer),
-.rv-arcade:has(.rv-kit-sheet) :is(.rv-tag-stats, .rv-tag-feedback, .rv-tag-ring) {
+.rv-arcade:has(.rv-kit-sheet) :is(.rv-tag-stats, .rv-tag-feedback, .rv-tag-ring, .rv-tag-chain) {
   visibility: hidden;
 }
 .rv-kit-sheet {
@@ -128,6 +154,8 @@
   width: min(342px, calc(100% - 2 * var(--x)));
   max-height: calc(100% - var(--top) - var(--bottom) - 252px);
   overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   box-sizing: border-box;
   border-radius: 18px;
   border: 1px solid #fff3db59;
@@ -144,19 +172,22 @@
   padding-bottom: 7px;
 }
 .rv-kit-sheet header strong { margin-right: auto; font-size: 16px; }
+.rv-kit-record { display: flex; align-items: center; gap: 4px; color: var(--gold); font-size: 11px; }
 .rv .rv-kit-sheet header button { padding: 0 10px; border: 0; }
-.rv-kit-sheet > div { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+.rv-kit-sheet > div { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 5px; }
 .rv .rv-kit-sheet [data-kit] {
   flex-direction: column;
-  height: 85px;
-  background: #ffffff09;
+  touch-action: pan-y;
+  height: 72px;
+  background: linear-gradient(155deg, color-mix(in srgb,var(--tone) 13%,transparent),#ffffff03);
   border-color: #ffffff2b;
   font-size: 11px;
 }
 .rv-kit-sheet [data-kit] svg, .rv-kit-sheet [data-kit] span { color: var(--tone); }
-.rv-kit-sheet [data-kit] kbd { margin-left: 3px; font-size: 10px; }
+.rv-kit-sheet [data-kit] kbd { margin-left: 3px; font: 700 10px/1 system-ui; color: var(--paper); }
 .rv .rv-kit-sheet [aria-pressed=true] { border-color: var(--tone); background: #fff2; }
-.rv-kit-sheet small { display: block; margin: 10px 0 0; font-size: 11px; color: #eadbe7; }
+.rv-kit-sheet small { display: block; margin: 9px 0 0; font: 550 12px/1.35 system-ui; color: #eadbe7; }
+.rv-kit-sheet small b { color: var(--tone); }
 @media (max-width: 700px) {
   .rv-arcade { --tag-size: 72px; --tag-bottom: calc(var(--bottom) + 104px); }
   .rv .rv-hud:has(~ .rv-arcade[data-story=true]:not([data-kit=none])) .rv-guidance {
@@ -174,7 +205,10 @@
 }
 @media (max-height: 640px) {
   .rv-kit-sheet { top: 50%; bottom: auto; transform: translateY(-50%); max-height: calc(100% - var(--top) - var(--bottom)); }
-  .rv-tag-feedback { top: calc(50% - 63px); }
+}
+@media (max-height: 675px) {
+  .rv-tag-chain { bottom: calc(50% + 72px); }
+  .rv .rv-arcade .rv-tag-feedback { top: auto; bottom: calc(50% + 24px); }
 }
 @media (max-height: 640px) and (max-width: 550px) {
   .rv-arcade[data-story=true][data-kit=none] .rv-kit-toggle { bottom: calc(var(--bottom) + 210px); right: var(--x); }

@@ -2,6 +2,7 @@ import { startStarMist } from './starMist.mjs';
 import { stepTraffic, endTraffic } from './cityTraffic.mjs';
 import { startTour, tourConfig, tryLeave, stepWalk, scoreTour, joinDistrict } from './cityTour.mjs';
 import { startArcade, prepareArcade, finishArcade } from './arcade.mjs';
+import { updateObstacles, resolveObstacles } from './streetObstacles.mjs';
 import { normalizeConfig, startSession, sessionMove, stepSession } from './session.mjs';
 import { stepArt } from './artActions.mjs';
 import { checkpointPush, startClash, stepClash } from './clash.mjs';
@@ -133,7 +134,7 @@ export function begin(stage, bonus = false, config = null) {
   const chapter = bonus ? civicChapter : chapters[stage];
   /** @type {Array<{type: keyof typeof effects, x: number, z: number, age: number, hit: boolean, source?: 'white'|'black'}>} */
   const hazards = [];
-  /** @type {Array<'objective' | 'rally' | 'pickup' | 'warning' | 'hit' | 'splash' | 'surrender' | 'win' | 'lose' | 'cheer' | 'encore' | 'clashBeat' | 'clashCall' | 'clashCounter' | 'clashBreak' | 'lineWarning' | 'disoriented' | 'marcherHeld' | 'drain' | 'crackle' | 'brake' | 'carDoor' | 'passBy' | import('./artActions.mjs').ArtCue | import('./neon.mjs').NeonCue>} */
+  /** @type {Array<'objective' | 'rally' | 'pickup' | 'warning' | 'hit' | 'splash' | 'surrender' | 'win' | 'lose' | 'cheer' | 'encore' | 'clashBeat' | 'clashCall' | 'clashCounter' | 'clashBreak' | 'lineWarning' | 'disoriented' | 'marcherHeld' | 'drain' | 'crackle' | 'brake' | 'carDoor' | 'passBy' | 'novaPulse' | import('./artActions.mjs').ArtCue | import('./neon.mjs').NeonCue>} */
   const events = [];
   const contact = startContact(stage, chapter.stops[0]);
   const duel = startArcade(session, contact);
@@ -442,6 +443,7 @@ export function step(s, input, dt) {
   }
   if (!s.session && !s.civic?.elapsedAtFinish) s.seconds = Math.max(0, s.seconds - dt);
   moveTrucks(s.trucks, dt);
+  if (s.tour) updateObstacles(s,dt);
   input = prepareArcade(s, input, dt);
   if (s.session) {
     walk(s, sessionMove(s, input, dt), dt);
@@ -451,6 +453,7 @@ export function step(s, input, dt) {
     stepSession(s, input, dt, effects);
     liveContact(s, dt);
     finishArcade(s, dt);
+    if (s.tour) resolveObstacles(s,dt);
     scoreTour(s);
     return;
   }

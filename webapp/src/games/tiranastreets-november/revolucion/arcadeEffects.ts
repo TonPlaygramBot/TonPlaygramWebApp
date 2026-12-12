@@ -22,12 +22,13 @@ function chalkChip() {
     vertices.setXYZ(i, (x+.13*y)*r, Math.max(-.59,.67*y*r), .78*z*r);
     const grain = .86 + .14*sin(7.31*Math.floor(i/3));
     const vein = Math.abs(y+.33*x+.12) < .19;
-    colors.setXYZ(i, grain, grain*(vein ? .89 : .59), grain*(vein ? .69 : .28));
+    const stone = grain * (vein ? .81 : .43);
+    colors.setXYZ(i, stone, stone*.93, stone*.85);
   }
   geometry.setAttribute('color', colors);
   geometry.computeVertexNormals();
   return new THREE.InstancedMesh(geometry,
-    new THREE.MeshStandardMaterial({ vertexColors:true, roughness:.97, emissive:0x361907 }), 9);
+    new THREE.MeshStandardMaterial({ vertexColors:true, roughness:.97, emissive:0x100e0b }), 9);
 }
 
 // A tiny original party wrapper, generated once. Remap V by height because
@@ -273,7 +274,7 @@ export function createArcadeEffects() {
     mesh.count++;
   }
 
-  function show(kind: Kit, charge: number) {
+  function show(kind: Kit, charge: number, held = false) {
     const radius = kits[kind].radius;
     if (kind === 'chalk') {
       pose.scale.setScalar(chalkRadius);
@@ -284,14 +285,14 @@ export function createArcadeEffects() {
       pose.scale.setScalar(radius * .64);
       put(rings,color.setHex(0xecffb9));
     } else if (kind === 'ink') {
-      pose.scale.setScalar(radius * (1 + .55*charge));
+      pose.scale.setScalar(radius * (held ? .49 + .13*charge : .62));
       put(paint);
     } else {
       pose.scale.setScalar(radius);
       put(pod);
     }
     if (kind === 'chalk') return;
-    pose.scale.setScalar(kind === 'pad' ? .39 : kind === 'bloom' ? .23 : .31 + .18*charge);
+    pose.scale.setScalar(kind === 'pad' ? .39 : kind === 'bloom' ? .23 : .17 + .04*charge);
     put(lights,color.setHex(colorOf(kind)));
   }
 
@@ -309,13 +310,13 @@ export function createArcadeEffects() {
   function held(actor: Actor, state: ArcadePose, calm: boolean) {
     const { action, facing } = state;
     const kind = action?.kind ?? state.selected;
-    if (!kind || state.fall || state.reach || state.guard > .2) return;
+    if (!kind || kind === 'nova' || kind === 'flare' || state.fall || state.reach || state.guard > .2) return;
     if (kind !== 'pad' && (action?.spent || !state.ammo[kind])) return;
     const point = gripPoint(actor,state);
     pose.position.set(point.x, point.y, point.z);
     const t = calm ? 0 : action?.age ?? 0;
     pose.rotation.set(kind === 'pad' ? -.16 : .21, -facing, t*2);
-    show(kind, action?.charge ?? 0);
+    show(kind, action?.charge ?? 0, true);
   }
 
   function shot(item: Shot, calm: boolean) {
@@ -455,11 +456,11 @@ export function createArcadeEffects() {
         held(actor,actor.duel,calm);
         if (++pads === 4) break;
       }
-      for (const item of duel.shots) shot(item,calm);
-      for (const hit of duel.effects) burst(hit,calm,duel);
+      for (const item of duel.shots) if (item.kind !== 'nova' && item.kind !== 'flare') shot(item,calm);
+      for (const hit of duel.effects) if (hit.kind !== 'nova' && hit.kind !== 'flare') burst(hit,calm,duel);
       pose.rotation.set(0,0,0);
       for (const zone of duel.zones) {
-        if (zone.age < 0 || zone.age >= zone.life) continue;
+        if (zone.kind === 'flare' || zone.age < 0 || zone.age >= zone.life) continue;
         pose.position.set(zone.x, Math.max(.045,zone.y), zone.z);
         pose.scale.setScalar(zone.radius);
         const fade = smoothstep(zone.life-zone.age,0,.5);

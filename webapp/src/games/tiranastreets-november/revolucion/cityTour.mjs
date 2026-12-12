@@ -1,6 +1,7 @@
 import { districts, toWorld, toLocal, directionsTo, walkCity, leavesLane, gatheringAt } from './cityWalk.mjs';
 import { createTraffic } from './cityTraffic.mjs';
 import { cancelArcade } from './arcade.mjs';
+import { resetObstacles } from './streetObstacles.mjs';
 import { stepCamera, turnCamera } from './sessionCamera.mjs';
 import { keepInLane } from './streetLayout.mjs';
 import { createTrucks } from './waterCycle.mjs';
@@ -73,6 +74,7 @@ export function walkOut(s, destination = -1) {
     t.neonAt[t.district] = s.neon.usedAt;
     t.kit = s.duel.player.selected;
     cancelArcade(s);
+    resetObstacles(s);
     s.chanting = u.action = u.guard = u.push = false;
     u.dash = u.dashX = u.dashY = u.cooldown = u.pushTime = u.impact = 0;
     s.stagger = s.blur = s.gearNoticeTime = s.noticeTime = 0;
@@ -137,7 +139,8 @@ export function stepWalk(s, input, dt, create) {
   if ((t.time -= dt) <= 0) refresh(s);
 }
 
-// Two calls or a call plus one pass / colour point completes the district.
+// Five points is a full alternative to the two call-based routes.
+export const actionGoal = 5;
 // Save partial progress in this run only, even if Turi revisits a street.
 export function scoreTour(s) {
   const t = s.tour;
@@ -147,8 +150,17 @@ export function scoreTour(s) {
   t.progress[i] = u.progress;
   t.passes[i] = u.item.score;
   t.tags[i] = s.duel.score;
-  if (!u.rounds || u.rounds < 2 && !u.item.score && !s.duel.score || t.completed.includes(i)) return;
+  const calls = u.rounds >= 2 || u.rounds >= 1 && (u.item.score || s.duel.score);
+  if ((!calls && s.duel.score < actionGoal) || t.completed.includes(i)) return;
   t.completed.push(i);
+  // One refill per district, never on repeat entries.
+  if (s.duel.score >= actionGoal) {
+    const stock = s.duel.player.ammo;
+    stock.nova = Math.min(5,stock.nova + 1);
+    stock.flare = Math.min(6,stock.flare + 1);
+    stock.ink = Math.min(16,stock.ink + 2);
+    stock.chalk = Math.min(12,stock.chalk + 2);
+  }
   s.notice = districts[i].short + ' ✓  ·  ' + t.completed.length + '/' + districts.length;
   s.noticeTime = 3;
   s.events.push('encore');
@@ -208,6 +220,7 @@ function enter(s, create, i, automatic) {
   next.starMist = t.stars[i] ?? next.starMist;
   if (next.starMist) next.starMist.glove.taken = !!s.starMist?.glove.taken;
   next.duel.score = t.tags[i];
+  next.duel.bestChain = s.duel.bestChain;
   next.duel.serial = s.duel.serial;
   next.duel.player.health = s.duel.player.health;
   next.duel.player.ammo = {...s.duel.player.ammo};
@@ -216,7 +229,7 @@ function enter(s, create, i, automatic) {
   Object.assign(t,{walking:false, district:i, y:0, destination:-1, nearby:-1, leftLane:false, kit:null, aim:null});
   t.joinSerial++;
   next.tour = t;
-  next.notice = districts[i].short + ' · Lead two calls';
+  next.notice = districts[i].short + ' · 5 pikë ose 2 thirrje';
   next.noticeTime = 2.6;
   next.events.push('rally');
   Object.assign(s, next);

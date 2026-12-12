@@ -1,14 +1,16 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type PointerEvent } from 'react';
-import { Backpack, CircleDot, Droplets, Footprints, Gem, Hand, Heart, Shield, Star, X } from 'lucide-react';
+import { Backpack, CircleDot, Droplets, Flame, Footprints, Gem, Hand, Heart, Shield, Sparkles, Star, Trophy, X } from 'lucide-react';
 import { captureCityPointer } from '../captureCityPointer';
-import { kits, type Kit, type startArcade } from './arcade.mjs';
+import { chainWindow, kits, novaPulses, type Kit, type startArcade } from './arcade.mjs';
 import './arcadeBar.css';
 
 const items = {
-  pad: { title: 'Foam pad', icon: Hand, key: 'Z' },
-  chalk: { title: 'Chalk', icon: CircleDot, key: 'X' },
-  ink: { title: 'Ink', icon: Droplets, key: 'C' },
-  bloom: { title: 'Bloom', icon: Gem, key: 'G' }
+  pad: { title: 'Doreza', name: 'Foam pad', icon: Hand, key: 'Z' },
+  chalk: { title: 'Guri', name: 'Chalk', icon: CircleDot, key: 'X' },
+  ink: { title: 'Llastiqe', name: 'Ink', icon: Droplets, key: 'C' },
+  bloom: { title: 'Kristali', name: 'Bloom', icon: Gem, key: 'G' },
+  nova: { title: 'Fishekzjarrë', name: 'Fishekzjarrë', icon: Sparkles, key: 'Y' },
+  flare: { title: 'Flaka', name: 'Flaka', icon: Flame, key: 'N' }
 };
 export type ArcadeCommand =
   | { type: 'select'; kind: Kit | null }
@@ -25,12 +27,14 @@ export function arcadeHUD(s: {duel?: ReturnType<typeof startArcade> | null; stag
   const slipping = s.slip && s.slip.age >= 0 && s.slip.age < 1.1;
   return {
     selected: p.selected, ammo: { ...p.ammo },
-    action: a && { phase: a.phase, charge: a.charge, age: a.age, wind: a.wind, active: a.active, follow: a.follow, recovery: a.recovery },
+    action: a && { phase: a.phase, charge: a.charge, age: a.age, wind: a.wind, active: a.active,
+      follow: a.follow, recovery: a.recovery, pulses: a.pulses ?? 0 },
     guard: p.guard, stun: p.stun, fall: p.fall, health: Math.ceil(p.health), armor: Math.ceil(p.armor),
     recovering: !!(p.rest || p.dash || s.stagger || slipping),
     tired: !!p.selected && p.stamina < kits[p.selected].cost,
     canDodge: !p.cooldown && p.stamina >= 18,
-    message: d.messageTime > 0 ? d.message : '', score: d.score
+    message: d.messageTime > 0 ? d.message : '', score: d.score,
+    chain: d.chain, chainTime: d.chainTime, bestChain: d.bestChain
   };
 }
 type View = NonNullable<ReturnType<typeof arcadeHUD>>;
@@ -39,10 +43,10 @@ function count(view: View, kind: Kit) {
   return kind === 'pad' ? '∞' : view.ammo[kind];
 }
 
-function Hold({ tag, send, disabled, active, children }: {
-  tag: boolean; send: Send; disabled: boolean; active: boolean; children: React.ReactNode;
+function Hold({ tag, send, disabled, active, steer = false, children }: {
+  tag: boolean; send: Send; disabled: boolean; active: boolean; steer?: boolean; children: ReactNode;
 }) {
-  const owner = useRef<{ id: number; x: number; y: number; target: HTMLButtonElement } | null>(null);
+  const owner = useRef<{ id: number; x: number; y: number; target: HTMLButtonElement; steer: boolean } | null>(null);
   const latest = useRef(send);
   latest.current = send;
   useEffect(() => {
@@ -51,7 +55,7 @@ function Hold({ tag, send, disabled, active, children }: {
       if (!p) return;
       owner.current = null;
       if (p.target.hasPointerCapture?.(p.id)) p.target.releasePointerCapture(p.id);
-      latest.current({ type: tag ? 'cancel' : 'guardOff' });
+      if (!p.steer) latest.current({ type: tag ? 'cancel' : 'guardOff' });
     };
     window.addEventListener('blur', cancel);
     return () => {
@@ -61,9 +65,10 @@ function Hold({ tag, send, disabled, active, children }: {
   }, [tag]);
 
   function release(e: PointerEvent<HTMLButtonElement>) {
-    if (owner.current?.id !== e.pointerId) return;
+    const p = owner.current;
+    if (p?.id !== e.pointerId) return;
     owner.current = null;
-    send({ type: !tag ? 'guardOff' : e.type === 'pointerup' ? 'up' : 'cancel' });
+    if (!p.steer) send({ type: !tag ? 'guardOff' : e.type === 'pointerup' ? 'up' : 'cancel' });
   }
   // Keep capture alive across the wind, follow and recovery snapshots.
   return <button type="button" className={tag ? 'rv-tag' : 'rv-tag-guard'}
@@ -73,8 +78,10 @@ function Hold({ tag, send, disabled, active, children }: {
       if (disabled || e.button !== 0 || owner.current) return;
       e.preventDefault();
       if (!captureCityPointer(e.currentTarget, e.pointerId, () => { owner.current = null; })) return;
-      owner.current = { id: e.pointerId, x: e.clientX, y: e.clientY, target: e.currentTarget };
-      send({ type: tag ? 'down' : 'guardOn' });
+      // A second drag can redirect a running Nova. Remember the gesture's
+      // original role so only the first press sends the matching release.
+      owner.current = { id: e.pointerId, x: e.clientX, y: e.clientY, target: e.currentTarget, steer };
+      if (!steer) send({ type: tag ? 'down' : 'guardOn' });
     }}
     onPointerMove={e => {
       const p = owner.current;
@@ -88,7 +95,7 @@ function Hold({ tag, send, disabled, active, children }: {
     onPointerUp={release} onLostPointerCapture={release} onPointerCancel={release}
     onClick={e => {
       // Pointer clicks already dispatched both edges.
-      if (disabled || owner.current || e.detail) return;
+      if (disabled || steer || owner.current || e.detail) return;
       send({ type: tag ? 'down' : 'guardOn' });
       send({ type: tag ? 'up' : 'guardOff' });
     }}>{children}</button>;
@@ -97,6 +104,7 @@ function Hold({ tag, send, disabled, active, children }: {
 function TagMeter({ view }: { view: View }) {
   const a = view.action;
   const charging = a?.phase === 'wind' && view.selected === 'ink';
+  const pulses = a && view.selected === 'nova' && a.phase !== 'recover' ? novaPulses - a.pulses : null;
   const rest = a && a.wind + a.active + a.follow + a.recovery - a.age;
   const recovering = a?.phase === 'recover';
   const progress = a ? charging ? a.charge : recovering ? 1 - (rest ?? 0) / a.recovery :
@@ -104,6 +112,7 @@ function TagMeter({ view }: { view: View }) {
   const pct = Math.round(100 * Math.min(1, Math.max(0, progress || 0)));
   const text = view.fall > 0 ? 'Getting up' : view.stun > 0 ? 'Stunned' :
     charging ? 'Charge ' + pct + '%' : recovering ? 'Recover ' + pct + '%' :
+    pulses !== null ? (pulses ? 'Drejto' : 'Mbaroi') + ' · ' + pulses + '/' + novaPulses :
     view.guard > .1 ? 'Guard' : view.tired ? 'Low stamina' :
     !a && view.selected && !count(view, view.selected) ? 'Empty · Switch kit' : '';
   return <>
@@ -111,8 +120,16 @@ function TagMeter({ view }: { view: View }) {
       <circle stroke="#190f19b3" r="18" strokeWidth="4" />
       <circle stroke="white" r="18" strokeWidth="1" />
       {a && <circle stroke="currentColor" r="18" transform="rotate(-90)" pathLength="100" strokeDasharray={pct + ' 100'} />}
+      {pulses !== null && Array.from({length: novaPulses}, (_, i) =>
+        <path key={i} transform={'rotate(' + (i * 360 / novaPulses) + ')'} d="M-4 -21h8"
+          stroke={i < pulses ? 'currentColor' : '#190f19b3'} strokeLinecap="round" />)}
       <circle r="3.3" fill="currentColor" stroke="#190f19" strokeWidth="1.5" />
     </svg>
+    {view.chain > 0 && view.chainTime > 0 && <div className="rv-tag-chain">
+      <strong>Seri ×{view.chain}</strong>
+      <span>{(Math.ceil(view.chainTime * 10) / 10).toFixed(1)} s</span>
+      <i style={{ transform: 'scaleX(' + view.chainTime / chainWindow + ')' }} />
+    </div>}
     {(text || view.message) && <div className="rv-tag-feedback">
       {text && <span>{text}</span>}
       {view.message && <span role="status">{view.message}</span>}
@@ -126,6 +143,8 @@ export function ArcadeBar({ view, story, send, children }: { view: View; story: 
   const { selected } = view;
   const stopped = view.stun > 0 || view.fall > 0;
   const busy = stopped || !!view.action;
+  const steer = selected === 'nova' && !stopped && !!view.action &&
+    (view.action.phase === 'wind' || view.action.phase === 'active') && view.action.pulses < novaPulses;
   const Icon = selected ? items[selected].icon : Backpack;
   function select(kind: Kit | null) {
     send({ type: 'select', kind });
@@ -146,9 +165,10 @@ export function ArcadeBar({ view, story, send, children }: { view: View; story: 
           <button type="button" aria-keyshortcuts="Q" disabled={stopped || !view.canDodge}
             onClick={() => send({ type: 'dodge' })}><Footprints size={18} />Dodge</button>
         </>}
-        <Hold key={selected} tag send={send} disabled={busy || view.recovering || view.tired || !count(view, selected)} active={!!view.action}>
-          <Icon size={21} /><strong>Tag</strong>
-          <span>{selected === 'pad' ? 'Pad' : items[selected].title} · {count(view, selected)}</span>
+        <Hold key={selected} tag send={send} steer={steer}
+          disabled={!steer && (busy || view.recovering || view.tired || !count(view, selected))} active={!!view.action}>
+          <Icon size={21} /><strong>Vepro</strong>
+          <span>{items[selected].title} · {count(view, selected)}</span>
         </Hold>
       </div>
     </>}
@@ -159,7 +179,8 @@ export function ArcadeBar({ view, story, send, children }: { view: View; story: 
     {open && <div id={id} className="rv-kit-sheet" onClick={e => {
       if (e.target instanceof Element && e.target.closest('.rv-original-actions button:enabled')) setOpen(false);
     }} role="group" aria-label={children ? 'Equipment' : 'Choose tag item'}>
-      <header><strong>{children ? 'Equipment' : 'Tag kit'}</strong>
+      <header><strong>Pajisjet</strong>
+        {view.bestChain > 0 && <span className="rv-kit-record"><Trophy size={14} />Rekord ×{view.bestChain}</span>}
         {selected && <button type="button" aria-keyshortcuts="T" onClick={() => select(null)} disabled={busy}>Stow</button>}
         <button type="button" aria-label="Close kit" onClick={() => setOpen(false)}><X size={18} /></button>
       </header>
@@ -168,13 +189,13 @@ export function ArcadeBar({ view, story, send, children }: { view: View; story: 
           const item = items[kind];
           const n = count(view, kind);
           return <button key={kind} type="button" data-kit={kind} disabled={busy || !n} aria-keyshortcuts={item.key}
-            aria-pressed={kind === selected} aria-label={'Select ' + item.title + ' · ' + (kind === 'pad' ? 'unlimited' : n + ' left')}
+            aria-pressed={kind === selected} aria-label={'Select ' + item.name + ' · ' + (kind === 'pad' ? 'unlimited' : n + ' left')}
             onClick={() => select(kind)}>
             <item.icon size={23} /><strong>{item.title}</strong><span>{n} <kbd>{item.key}</kbd></span>
           </button>;
         })}
       </div>
-      <small>Tap Tag or drag to aim. Hold Ink to charge.</small>
+      <small>Mbaj shtypur <b>Vepro</b> për të ngarkuar llastiqet. Rrëshqit për të drejtuar {novaPulses} dritat e fishekzjarrëve.</small>
       {children}
     </div>}
   </div>;

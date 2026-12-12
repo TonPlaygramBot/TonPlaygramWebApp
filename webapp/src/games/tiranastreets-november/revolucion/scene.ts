@@ -1,6 +1,9 @@
 import { posing } from './arcadeGrip.mjs';
 import { arcadeCamera } from './arcade.mjs';
 import { createArcadeEffects } from './arcadeEffects';
+import { createInkArc } from './inkArc';
+import { createSurgeFX } from './surgeFX';
+import { createStreetObstaclesView } from './streetObstaclesView';
 import * as THREE from 'three';
 import { streetResolution } from './frameBudget';
 import { createDynamicCast } from './dynamicCast';
@@ -178,6 +181,9 @@ function buildMarch(
   street.add(scene);
   scene.add(turi.group);
   let arcade: ReturnType<typeof createArcadeEffects> | undefined;
+  let inkArc: ReturnType<typeof createInkArc> | undefined;
+  let surge: ReturnType<typeof createSurgeFX> | undefined;
+  let obstacles: ReturnType<typeof createStreetObstaclesView> | undefined;
   const { createPerson } = crowd;
   const fireworks = createFireworks();
   const festivalGlow = createFestivalGlow();
@@ -324,6 +330,9 @@ function buildMarch(
       dynamic?.reset();
     }
     if (arcade) arcade.group.visible = false;
+    if (inkArc) inkArc.group.visible = false;
+    if (surge) surge.group.visible = false;
+    if (obstacles) obstacles.group.visible = false;
     // The third route starts on the bridge but the last scene is at street level.
     const floor = march.stage === 2 ? -.08 : 0;
     if (stage !== march.stage || gallery !== previewTruck || district !== frame) {
@@ -929,6 +938,14 @@ function buildMarch(
       }
     }
     camera.updateProjectionMatrix();
+    if (play && (obstacles || duel.obstacles.length)) {
+      if (!obstacles) {
+        obstacles = createStreetObstaclesView();
+        scene.add(obstacles.group);
+      }
+      obstacles.group.position.y = floor;
+      obstacles.update(march,calm);
+    }
     if (play && (equipped || duel.engaged || duel.walls.length > 0)) {
       if (!arcade) {
         arcade = createArcadeEffects();
@@ -936,6 +953,22 @@ function buildMarch(
       }
       arcade.group.position.y = floor;
       arcade.update(march, calm);
+      if (duel.player.selected === 'ink') {
+        if (!inkArc) {
+          inkArc = createInkArc();
+          scene.add(inkArc.group);
+        }
+        inkArc.group.position.y = floor;
+        inkArc.update(march,calm);
+      }
+      if (surge || duel.player.selected === 'nova' || duel.player.selected === 'flare') {
+        if (!surge) {
+          surge = createSurgeFX();
+          scene.add(surge.group);
+        }
+        surge.group.position.y = floor;
+        surge.update(march,calm);
+      }
     }
     crowdWater.finish(calm, session ? dynamic?.wet : undefined);
     let count = 0;
@@ -969,6 +1002,9 @@ function buildMarch(
     souvenir.removeFromParent();
     for (const model of Object.values(turi.displayModels)) model.removeFromParent();
     arcade?.dispose();
+    surge?.dispose();
+    inkArc?.dispose();
+    obstacles?.dispose();
     dynamic?.dispose();
     traffic?.dispose();
     props?.dispose();

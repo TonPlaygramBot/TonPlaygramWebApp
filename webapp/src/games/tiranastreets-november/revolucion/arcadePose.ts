@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { humanoidBones, solveHumanoidLimb } from '../street-career/humanoidRig.mjs';
-import { arcadeGrip, fallPose, posing } from './arcadeGrip.mjs';
+import { arcadeGrip, fallPose, inkGesture, novaPulse, posing } from './arcadeGrip.mjs';
 import { arrestTime, warningTime, respiteTime, resistRepeat, type startContact } from './contact.mjs';
 
 export type OfficerContact = Pick<ReturnType<typeof startContact>,
@@ -8,7 +8,7 @@ export type OfficerContact = Pick<ReturnType<typeof startContact>,
 
 type Action = {
   kind: string, age: number, wind: number, active: number, follow: number, recovery: number,
-  charge?: number, variant?: import('./arcade.mjs').Action['variant']
+  charge?: number, pulses?:number, variant?: import('./arcade.mjs').Action['variant']
 };
 export type ArcadePose = {
   selected?: string | null, action?: Action | null, guard?: number, panelDown?: boolean, reach?: number,
@@ -125,6 +125,9 @@ export function createArcadePose(
     const action = state.action;
     const kind = action?.kind ?? state.selected;
     const pad = kind === 'pad', ink = kind === 'ink';
+    const nova = kind === 'nova', flare = kind === 'flare', toss = flare || kind === 'chalk';
+    const glyph = ink ? inkGesture(state) : undefined;
+    const light = novaPulse(action);
     // These envelopes use the simulation's phase and last accepted input.
     // Pausing, dropping frames and reusing a pooled actor cannot add a beat.
     const reach = state.reach ?? 0;
@@ -162,7 +165,12 @@ export function createArcadePose(
     const jab = variant === 'jab' ? pulse : 0;
     const mist = variant === 'mist' ? pulse : 0;
     const brace = motion*(.064*press + .037*jab + .035*signal + .057*tug + .034*feint);
+    // Follow the prop through the turn, including the held charge and each
+    // distinct light pulse. The free shoulder leads before the hand arcs out.
     const swing = variant ? -.32*anticipate+.62*jab+.36*mist-.27*feint :
+      glyph ? -.47*glyph.charge+.13*glyph.open :
+      nova ? .17*anticipate-.18*light :
+      toss ? -.96*anticipate+.87*wind*(1-release) :
       anticipate - .82*Math.sin(Math.PI*(active+release)*.5);
     const recoil = motion * (react*.30 + fall*.38);
     const drop = motion * (.64*fall + .065*guard + .035*react + .045*anticipate) + brace;
@@ -192,14 +200,17 @@ export function createArcadePose(
         if (sign > 0 && feint) tilt(foot,.19*feint,0,0);
       }
     }
-    const thrust = variant ? .16*press+.11*jab+.042*mist-.093*feint : .20*active*(1-release);
+    const thrust = variant ? .16*press+.11*jab+.042*mist-.093*feint :
+      glyph ? .065*glyph.charge : nova ? .061*wind*(1-release)+.035*light :
+      toss ? .147*wind*(1-release)+(flare ? -.07 : .067)*anticipate : .20*active*(1-release);
     const lean = motion*(.13*guard + .11*reach + thrust + fall*(.28+.37*recovering)
       - .12*tug - .165*released*separate);
-    tilt(back, z*recoil-lean, motion*swing*(pad ? .41 : .22) + .14*tug, -x*recoil+.104*feint);
+    const balance = glyph ? .14+.034*glyph.charge : 0;
+    tilt(back, z*recoil-lean, motion*swing*(pad ? .41 : .22) + .14*tug, balance-x*recoil+.104*feint);
     tilt(chest,.025*guard, motion*(swing*.14+.08*reach),-.055*wind*(1-release)*motion);
-    tilt(head,lean*.4-z*recoil*.35, -.11*swing*motion, .15*x*recoil);
+    tilt(head,lean*.4-z*recoil*.35, -.11*swing*motion, .15*x*recoil-.8*balance);
 
-    const grip = carry && !variant ? arcadeGrip(state) : undefined;
+    const grip = carry && !variant ? glyph?.orb ?? arcadeGrip(state) : undefined;
     if (shield) {
       const free = Math.max(carry,signal,state.panelDown ? 1 : 0)*(1-guard);
       shield.position.x -= .43*free;
@@ -211,7 +222,7 @@ export function createArcadePose(
     for (const arm of limbs) {
       const {side,sign,upper,lower,hand,a,b,c} = arm;
       const support = sign < 0;
-      const hold = support && !ink ? 0 : carry;
+      const hold = support && !(ink || nova) ? 0 : carry;
       const panelHand = shield && !hold && (!signal || support);
       const weight = panelHand ? 1 : Math.max(hold,guard,signal,react,fall,variant ? carry : 0,
         support ? .68*wind*(1-release) : 0);
@@ -222,13 +233,23 @@ export function createArcadePose(
       if (panelHand && shield) {
         shield.localToWorld(point.set(sign*.18,.16,.209));
       } else {
-        // Cup the bubble with both palms. Leave room for the expanding glow
-        // at full charge. The foam balls instead sit above one open hand.
-        const radius = .145 + .03*(action?.charge ?? 0);
-        if (hold && grip) point.set(grip.right + (ink ? sign*radius : .021),
-          grip.height - (pad ? .024 : ink ? .052 : .13),
-          -Math.min(.59,grip.forward - (pad ? .122 : .062)));
-        else point.set(sign*.34,1.16+.14*wind,-.19+.08*swing);
+        if (hold && grip && glyph) {
+          if (support) {
+            const g = glyph.anchor;
+            point.set(g.right-.049,g.height-.075,-g.forward+.069);
+          } else {
+            point.set(grip.right+.098,grip.height-.036,-grip.forward+.048+.026*glyph.charge);
+          }
+        } else if (hold && grip && nova) {
+          point.set(grip.right+sign*(support ? .094 : .065),grip.height-(support ? .114 : .034),
+            -grip.forward+(support ? .12 : .054));
+        } else if (hold && grip) {
+          const offset = flare ? .056 : kind === 'chalk' ? .092 : pad ? .024 : .13;
+          point.set(grip.right+(flare ? .058 : .021),grip.height-offset,
+            -Math.min(.59,grip.forward-(pad ? .122 : .062)));
+        } else if (support && toss) {
+          point.set(-.30-.14*anticipate,1.15+.161*anticipate,-.16-.23*anticipate);
+        } else point.set(sign*.34,1.16+.14*wind,-.19+.08*swing);
         if (variant) {
           if (support) {
             point.set(-.27-.11*feint,1.26+.12*anticipate,-.265-.31*press+.08*feint);
@@ -255,14 +276,23 @@ export function createArcadePose(
       hand.getWorldQuaternion(goal);
       axis.copy(arm.axis).applyQuaternion(goal);
       aim.set(ink ? -sign*.76 : -.1*sign, panelHand || guard || signal || pad ? .92 : .34, -.67);
+      if (hold && !guard && !signal) {
+        if (glyph) aim.set(support ? .45 : -.73,support ? .79 : .28,-.71);
+        if (nova) aim.set(-sign,.83,-.71);
+        if (flare) aim.set(-.68,.57,-.64);
+        if (kind === 'chalk') aim.set(-.24,.86,-.62);
+      }
       if (warning && !support) aim.set(.09-.19*reach,1,-.09-.58*reach);
       if (variant === 'jab' && !support) aim.set(-.12,.28,-1);
       aim.normalize().applyQuaternion(orientation);
       goal.premultiply(turn.setFromUnitVectors(axis,aim));
       hand.quaternion.copy(hand.parent!.getWorldQuaternion(inverse).invert().multiply(goal)).slerp(c,1-weight);
       if (panelHand) continue;
+      const open = 1-.86*active*(1-release);
+      const gripCurl = pad ? .26 : glyph ? support ? .8 : .6-.53*glyph.open :
+        nova ? .31-.19*light : toss ? (flare ? .75 : .54)*open : .54;
       const curl = variant ? variant === 'jab' ? .89 : support ? .32 : .04 :
-        hold && !signal && !guard ? pad ? .26 : .54 : reach*.38;
+        hold && !signal && !guard ? gripCurl : reach*.38;
       for (const finger of arm.fingers) {
         const closing = finger.curl && curl > 0;
         if (rig === 'police') {

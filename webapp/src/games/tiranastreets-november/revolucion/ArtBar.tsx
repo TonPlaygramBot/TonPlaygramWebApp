@@ -1,6 +1,8 @@
 import { artKinds, burstTimes, printImage, type ArtKind } from './artActions.mjs';
 import type { ButtonHTMLAttributes } from 'react';
 import type { Display } from './firstPerson.mjs';
+import { novaPulses } from './arcade.mjs';
+import type { Kit } from './arcade.mjs';
 
 export type BindDisplay = (kind: Display) => ButtonHTMLAttributes<HTMLButtonElement>;
 
@@ -35,15 +37,28 @@ export const symbols = {
 };
 
 export const artKeys: Record<ArtKind, number> = { egg: 1, tomato: 2, stone: 3, flame: 4, fireworks: 5, flour: 8 };
+export const quickItems = { stone:'chalk', flame:'flare', fireworks:'nova' } as const;
+const quickLabels = { stone:'Guri', flame:'Flaka', fireworks:'Fishekzjarrë' };
 const ingredients = { egg: 'Egg', tomato: 'Tomato', flour: 'Flour' };
 
-export function ArtBar({ current, remaining, bind, held, choices }: {
+export function ArtBar({ current, remaining, bind, held, choices, selected, equip }: {
   current?: ArtKind; remaining: number; bind: BindDisplay; held?: Display; choices?: readonly ArtKind[];
+  selected?: Kit | null; equip?: (kind:Kit) => void;
 }) {
-  return <div className="rv-art" role="group" aria-label="Street art">
+  return <div className="rv-art" role="group" aria-label={equip ? 'Veprimet e shpejta' : 'Street art'}>
     {artKinds.map(kind => {
       const ingredient = kind === 'egg' || kind === 'tomato' || kind === 'flour' ? ingredients[kind] : undefined;
       if (choices && !ingredient) return null;
+      if (equip && (kind === 'stone' || kind === 'flame' || kind === 'fireworks')) {
+        const item = quickItems[kind];
+        return <button key={kind} type="button" disabled={!!current}
+          aria-label={quickLabels[kind]} title={quickLabels[kind]} aria-keyshortcuts={String(artKeys[kind])}
+          data-active={selected === item} aria-pressed={selected === item} onClick={() => equip(item)}>
+          <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">{symbols[kind]}</svg>
+          <kbd>{artKeys[kind]}</kbd>
+          {item === 'nova' && <span>×{novaPulses}</span>}
+        </button>;
+      }
       return <button key={kind} type="button" aria-label={choices ? ingredient : labels[kind]}
       title={labels[kind]} aria-keyshortcuts={String(artKeys[kind])} disabled={!!current && held !== kind}
       data-needed={choices?.includes(kind)}

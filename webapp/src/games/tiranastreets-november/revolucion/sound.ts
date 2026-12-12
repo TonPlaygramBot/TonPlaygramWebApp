@@ -13,7 +13,7 @@ const phrases = {
 type Cue = keyof typeof phrases | ArtCue | 'cheer' | 'encore'
   | 'clashBeat' | 'clashCall' | 'clashCounter' | 'clashBreak'
   | 'lineWarning' | 'disoriented' | 'marcherHeld' | 'surrender'
-  | import('./neon.mjs').NeonCue | 'splash' | 'drain' | 'crackle' | 'brake' | 'carDoor' | 'passBy';
+  | import('./neon.mjs').NeonCue | 'splash' | 'drain' | 'crackle' | 'brake' | 'carDoor' | 'passBy' | 'novaPulse';
 
 type Surface = 'metal' | 'plastic';
 type Position = { x: number; z: number };
@@ -94,6 +94,16 @@ function arcadeClip(ctx: AudioContext, noise: AudioBuffer, texture: string) {
     }
   }
   switch (texture) {
+    case 'nova':
+      sweep(0,172,187,.055,.29);
+      rustle(.37,.08,.71);
+      for (let i=0;i<5;i++) sweep(.031+i*.025,890+307*i,-110,.016,.09);
+      break;
+    case 'flare':
+      rustle(.51,.19,.24);
+      sweep(0,96,140,.115,.36);
+      for (let i=0;i<6;i++) sweep(.02+i*.021,2657-212*i,160,.04,.105);
+      break;
     case 'glass':
       sweep(0, 1625, 19, .11, .28);
       sweep(.002, 2399, 12, .13, .17);
@@ -325,6 +335,10 @@ export class MarchAudio {
       return;
     }
     switch (name) {
+      case 'novaPulse':
+        this.note(now,327,.128,.055,1081,'triangle');
+        this.note(now,0,.058,.04);
+        return;
       case 'passBy':
         this.note(now, 83, .77, .08, 116, 'triangle');
         this.note(now + .44, 106, .81, .06, 54);

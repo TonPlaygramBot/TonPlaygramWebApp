@@ -1,0 +1,455 @@
+import * as T from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { gripPoint, type Effect, type Shot, type startArcade } from './arcade.mjs';
+import { novaPulse } from './arcadeGrip.mjs';
+
+type Frame = { player: { x: number; z: number }; duel: ReturnType<typeof startArcade>; elapsed?: number };
+type Zone = Frame['duel']['zones'][number];
+
+const { sin, cos, PI } = Math;
+const { smoothstep } = T.MathUtils;
+const tau = 2 * PI;
+const sun = 0xffc24f, ember = 0xff500e, rose = 0xff367b, white = 0xfff7c4, aqua = 0x70fff3;
+const maxShots = 8, maxHits = 16, maxZones = 3;
+const sparkColors = [white, sun, rose, ember, sun, aqua];
+
+// A faceted astrolabe and a blown-glass, star-stoppered flask. Pack all
+// opaque metalwork and gems of a given prop into one vertex-coloured draw.
+function ornament(nova: boolean) {
+  const parts: T.BufferGeometry[] = [];
+  const tint = new T.Color();
+  function add(g: T.BufferGeometry, hex: number, x: number, y: number, z: number) {
+    g.translate(x, y, z);
+    const flat = g.index ? g.toNonIndexed() : g;
+    if (flat !== g) g.dispose();
+    flat.deleteAttribute('uv');
+    const n = flat.attributes.position.count;
+    const colors = new Float32Array(n * 3);
+    tint.setHex(hex);
+    for (let i = 0; i < n; i++) tint.toArray(colors, i * 3);
+    flat.setAttribute('color', new T.BufferAttribute(colors, 3));
+    parts.push(flat);
+  }
+  function star(x: number, y: number, z: number, size: number, hue: number) {
+    const outline = new T.Shape();
+    for (let i = 0; i < 10; i++) {
+      const a = i * PI / 5, r = size * (i % 2 ? .49 : 1);
+      if (i === 0) outline.moveTo(0, r);
+      else outline.lineTo(sin(a) * r, cos(a) * r);
+    }
+    outline.closePath();
+    add(new T.ExtrudeGeometry(outline, {
+      depth: size * .15, bevelThickness: size * .1, bevelSize: size * .082, bevelSegments: 1
+    }), hue, x, y, z - size * .075);
+  }
+  if (nova) {
+    add(new T.OctahedronGeometry(.035).scale(1, 3.72, 1), 0x7f4eef, 0, -.009, 0);
+    for (let i = -1; i < 2; i++) {
+      add(new T.TorusGeometry(.105, i ? .004 : .007, 6, 36).rotateY(i * .74),
+        i ? 0xdf8094 : sun, 0, .171, 0);
+    }
+    star(0, .171, 0, .075, sun);
+    for (let i = 0; i < 5; i++) {
+      const a = i * tau / 5;
+      star(.107 * sin(a), .171 + .107 * cos(a), .006, .023, i % 2 ? rose : white);
+    }
+    add(new T.OctahedronGeometry(.032), aqua, 0, .171, .013);
+    add(new T.OctahedronGeometry(.028), sun, 0, -.097, 0);
+  } else {
+    for (const [y, radius] of [[-.084, .047], [.084, .034], [.12, .031]]) {
+      add(new T.TorusGeometry(radius, .006, 6, 24).rotateX(PI / 2), sun, 0, y, 0);
+    }
+    add(new T.OctahedronGeometry(.034).scale(1, 1.3, 1), aqua, 0, .14, 0);
+    star(0, .089, .034, .022, white);
+    for (const side of [-1, 1]) {
+      const arc = new T.CatmullRomCurve3([
+        new T.Vector3(0, .087, .033), new T.Vector3(side * .073, .014, .045),
+        new T.Vector3(side * .062, -.05, .05), new T.Vector3(0, -.084, .048)
+      ]);
+      add(new T.TubeGeometry(arc, 16, .0036, 5), 0xf49d39, 0, 0, 0);
+    }
+  }
+  const packed = mergeGeometries(parts);
+  for (const g of parts) g.dispose();
+  return packed;
+}
+
+function crystal() {
+  const profile = [[0, -.086], [.047, -.086], [.071, -.069], [.085, -.034], [.086, .005],
+    [.071, .039], [.036, .066], [.026, .082], [.026, .12], [0, .12]];
+  const glass = new T.LatheGeometry(profile.map(([r,y]) => new T.Vector2(r,y)), 24);
+  const finish = new T.ShaderMaterial({
+    transparent: true, depthWrite: false, toneMapped: false,
+    vertexShader: `
+      varying vec3 n, eye;
+      void main() {
+        vec4 v = modelViewMatrix * instanceMatrix * vec4(position, 1.);
+        n = normalMatrix * mat3(instanceMatrix) * normal;
+        eye = -v.xyz;
+        gl_Position = projectionMatrix * v;
+      }`,
+    fragmentShader: `
+      varying vec3 n, eye;
+      void main() {
+        vec3 ray = reflect(-normalize(eye), normalize(n));
+        float edge = pow(1.-clamp(dot(normalize(eye),normalize(n)),0.,1.), 1.75);
+        float streak = smoothstep(.96,.995,dot(ray,normalize(vec3(-.62,.66,.35))));
+        float glint = (1.-smoothstep(.03,.12,abs(ray.x-.79))) * smoothstep(-.37,.19,ray.y);
+        vec3 tint = mix(vec3(.74,.12,.01), vec3(.12,.87,.93),edge);
+        gl_FragColor = vec4(tint + streak + glint, min(1.,.21+.76*edge+streak+glint));
+        #include <colorspace_fragment>
+      }`
+  });
+  return new T.InstancedMesh(glass, finish, maxShots + 1);
+}
+
+// A single camera-facing draw contains smoke, curling flame, soft haloes
+// and bright star cores. Columns store per-instance data, not orientation.
+const smoke = 0, fire = 1, halo = 2, gleam = 3, streak = 4;
+function sprites() {
+  const m = new T.ShaderMaterial({
+    transparent: true, depthWrite: false, toneMapped: false,
+    vertexShader: `
+      varying vec2 p;
+      varying vec3 tint;
+      varying float alpha, phase, mode;
+      void main(){
+        p = position.xy;
+        vec4 eye = modelViewMatrix * instanceMatrix[3];
+        alpha = instanceMatrix[2].z;
+        phase = instanceMatrix[0].z;
+        mode = instanceMatrix[1].z;
+        tint = instanceColor;
+        if (mode > 3.5) {
+          vec4 tail = modelViewMatrix * vec4(instanceMatrix[0].xyz,1.);
+          vec2 axis = tail.xy*eye.z-eye.xy*tail.z;
+          vec2 side = vec2(-axis.y,axis.x)/max(length(axis),.0001);
+          eye = mix(tail,eye,uv.x);
+          eye.xy += p.y * side * instanceMatrix[1].y;
+        } else {
+          eye.xy += p * vec2(instanceMatrix[0].x,instanceMatrix[1].y);
+        }
+        gl_Position = projectionMatrix * eye;
+      }`,
+    fragmentShader: `
+      varying vec2 p;
+      varying vec3 tint;
+      varying float alpha, phase, mode;
+      void main() {
+        float d = dot(p,p);
+        if (d > 1.) discard;
+        float feather = 1.-smoothstep(.59,1.,d);
+        vec3 c = tint;
+        float a;
+        if (mode < .5) {
+          float curl = .17*sin(8.*p.x+phase) * sin(7.*p.y-2.*phase);
+          a = (1.-smoothstep(.03,.88,d+curl))*feather;
+          c += .092*p.y + .042*curl;
+        } else if (mode < 1.5) {
+          float t = p.y*.5+.5;
+          float swirl = sin(6.*p.y-3.*phase) + .5*sin(10.*p.y-5.*phase+.6);
+          float x = p.x + .24*t*swirl;
+          float tip = .91+.08*sin(phase*3.);
+          float f = length(vec2(x*(1.+1.18*t), (t-.32)*1.51));
+          f += t*.20*sin(9.*x+phase+3.*p.y) + .063*sin(17.*x+5.*p.y-4.*phase);
+          a = (1.-smoothstep(tip-.23,tip,f))*feather;
+          c = mix(tint,vec3(1.,.41,.016),1.-smoothstep(.33,.74,f));
+          c = mix(c,vec3(1.,.97,.54),1.-smoothstep(.09,.46,f+.41*t));
+        } else if (mode < 2.5) {
+          a = exp(-4.8*d) * feather;
+        } else if (mode < 3.5) {
+          float rays = 1.-smoothstep(.012,.06,abs(p.x*p.y));
+          a = max(rays*feather,1.-smoothstep(.02,.32,d));
+          c = mix(c,vec3(1.,1.,.94),1.-smoothstep(.01,.23,d));
+        } else {
+          float u = .5 + .5*p.x;
+          float width = .37 + .53*u;
+          a = smoothstep(0.,.81,u) * (1.-smoothstep(.03,width,abs(p.y))) * feather;
+          c = mix(c,vec3(1.,.99,.58),.94*u*u);
+        }
+        gl_FragColor = vec4(c, a*alpha);
+        #include <colorspace_fragment>
+      }`
+  });
+  return new T.InstancedMesh(new T.PlaneGeometry(2, 2), m,
+    2 + maxShots * 11 + maxHits * 14 + maxZones * 24);
+}
+
+function sigils() {
+  const m = new T.ShaderMaterial({
+    transparent: true, depthWrite: false, toneMapped: false,
+    polygonOffset: true, polygonOffsetFactor: -2,
+    vertexShader: `
+      varying vec2 p;
+      varying vec2 clockFade;
+      void main(){
+        p = position.xy;
+        clockFade = instanceColor.rg;
+        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(p.x,0.,-p.y,1.);
+      }`,
+    fragmentShader: `
+      varying vec2 p;
+      varying vec2 clockFade;
+      void main(){
+        float r = length(p);
+        if (r > 1.) discard;
+        float t = clockFade.x;
+        float a = atan(p.y,p.x);
+        float edge = 1.-smoothstep(.008,.04,abs(r-.955));
+        float curl = .68+.074*sin(a*5.+t)+.036*sin(a*8.-2.*t);
+        float heat = 1.-smoothstep(.03,.34,abs(r-curl));
+        float dots = smoothstep(.86,.99,cos(18.*a))*(1.-smoothstep(.01,.038,abs(r-.865)));
+        vec3 c = mix(vec3(1.,.058,.003), vec3(1.,.76,.13),edge+dots);
+        gl_FragColor = vec4(c,min(.93,.16+.62*heat+.62*edge+dots)*clockFade.y);
+        #include <colorspace_fragment>
+      }`
+  });
+  return new T.InstancedMesh(new T.PlaneGeometry(2, 2), m, maxZones);
+}
+
+function buildPool(group: T.Group) {
+  const batches: T.InstancedMesh<T.BufferGeometry, T.Material>[] = [];
+  function pool(name: string, mesh: T.InstancedMesh<T.BufferGeometry, T.Material>, order = 0) {
+    mesh.name = 'Festival · ' + name;
+    mesh.renderOrder = order;
+    mesh.frustumCulled = false;
+    mesh.count = 0;
+    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    batches.push(mesh);
+    group.add(mesh);
+    return mesh;
+  }
+  function enamel() {
+    return new T.MeshStandardMaterial({
+      vertexColors: true, metalness: .37, roughness: .24, emissive: 0x3e1705
+    });
+  }
+  const totem = pool('Nova', new T.InstancedMesh(ornament(true), enamel(), 1));
+  const flask = pool('Flare trim', new T.InstancedMesh(ornament(false), enamel(), maxShots + 1));
+  const glass = pool('Flare crystal', crystal(), 3);
+  const sprite = pool('Firelight', sprites(), 2);
+  const ring = pool('Sun circles', sigils(), 1);
+  const shards = pool('Stardust', new T.InstancedMesh(new T.OctahedronGeometry(1),
+    new T.MeshBasicMaterial({ toneMapped: false }), maxHits * 24 + maxZones * 10 + maxShots * 6));
+  const pose = new T.Object3D(), color = new T.Color(), card = new T.Matrix4();
+
+  function emit(mesh: T.InstancedMesh, matrix: T.Matrix4, tint?: T.Color) {
+    if (mesh.count >= mesh.instanceMatrix.count) return;
+    mesh.setMatrixAt(mesh.count, matrix);
+    if (tint) mesh.setColorAt(mesh.count, tint);
+    mesh.count++;
+  }
+
+  function light(mode: number, x: number, y: number, z: number,
+    w: number, h: number, alpha: number, phase: number, hex: number) {
+    card.makeScale(w, h, alpha).setPosition(x, y, z);
+    card.elements[2] = phase;
+    card.elements[6] = mode;
+    emit(sprite, card, color.setHex(hex));
+  }
+
+  function trail(x: number, y: number, z: number, tx: number, ty: number, tz: number,
+    width: number, fade: number, hue: number) {
+    card.makeScale(tx, width, fade).setPosition(x, y, z);
+    card.elements[1] = ty;
+    card.elements[2] = tz;
+    card.elements[6] = streak;
+    emit(sprite, card, color.setHex(hue));
+  }
+
+  function spark(x: number, y: number, z: number, rotation: number,
+    size: number, stretch: number, hex: number, flat = false) {
+    pose.position.set(x, y, z);
+    pose.rotation.set(rotation * .65, rotation, rotation * 1.24);
+    pose.scale.set(size, size * stretch, flat ? .17 * size : size);
+    pose.updateMatrix();
+    emit(shards, pose.matrix, color.setHex(hex));
+  }
+
+  function bottle(x: number, y: number, z: number, yaw: number, spin: number, phase: number) {
+    pose.position.set(x, y, z);
+    pose.rotation.set(spin, yaw, -.09, 'YXZ');
+    pose.scale.setScalar(1);
+    pose.updateMatrix();
+    emit(flask, pose.matrix);
+    emit(glass, pose.matrix);
+    light(halo, x, y, z, .17, .18, .54, phase, ember);
+    light(fire, x, y, z, .081, .087, 1, phase, ember);
+  }
+
+  function carry(frame: Frame, calm: boolean) {
+    const p = frame.duel.player;
+    const a = p.action, kind = a?.kind ?? p.selected;
+    if (p.fall || p.reach || p.guard > .2 || !isSurge(kind)) return;
+    if (kind === 'flare' && (a?.spent || p.ammo?.flare === 0)) return;
+    const { x, y, z } = gripPoint(frame.player, p);
+    const t = calm ? 0 : frame.elapsed ?? 0;
+    if (kind === 'flare') return bottle(x, y, z, -p.facing, .1, t * 2);
+    const pulse = calm ? 0 : novaPulse(a);
+    pose.position.set(x, y, z);
+    pose.rotation.set(0, -p.facing + .23 * sin(t * 1.6), 0);
+    pose.scale.setScalar(1);
+    pose.updateMatrix();
+    emit(totem, pose.matrix);
+    const r = .169 + pulse * .041;
+    light(halo, x, y + .171, z, r, r, .6, t, sun);
+    const offset = .048;
+    light(gleam, x - offset * sin(p.facing), y + .171, z + offset * cos(p.facing),
+      .035 + .02 * pulse, .048 + .022 * pulse, .87, t, aqua);
+  }
+
+  function fly(item: Shot, calm: boolean) {
+    const { x, y, z, kind, age, vx, vy, vz, gravity = 0 } = item;
+    if (!isSurge(kind) || age < 0 || age >= item.life) return;
+    const nova = kind === 'nova';
+    const t = calm ? 0 : age;
+    if (!calm) {
+      // Sample the actual path backwards, stopping at the release pose.
+      const lagTime = Math.min(age, nova ? .061 : .043);
+      trail(x, y, z, x - vx * lagTime, y - vy * lagTime - .5 * gravity * lagTime * lagTime,
+        z - vz * lagTime, nova ? .115 : .044, .96, nova ? ember : sun);
+      const n = nova ? 8 : 4;
+      for (let i = n; i > 0; i--) {
+        const lag = i * (nova ? .005 : .01);
+        if (lag > age) continue;
+        const u = i / (n + 1);
+        const ax = x - vx * lag, az = z - vz * lag;
+        const ay = y - vy * lag - .5 * gravity * lag * lag;
+        const radius = (nova ? .194 : .097) * (1 - .48 * u);
+        light(halo, ax, ay, az, radius, radius, .63 * (1 - .73 * u), t, u > .55 ? rose : ember);
+        if (i % 2 === 0) {
+          const a = t * 8 + 3.77 * i;
+          spark(ax + .095 * cos(a), ay + .095 * sin(a), az, a, .013, 1.76, sun);
+        }
+      }
+    }
+    if (!nova) return bottle(x, y, z, t * 2, t * 7, t * 2);
+    light(halo, x, y, z, .29, .29, .97, t, ember);
+    light(gleam, x, y, z, .175, .17, 1, t, sun);
+  }
+
+  function burst(e: Effect, calm: boolean) {
+    const { x, y, z, age, kind, id } = e;
+    if (!isSurge(kind) || e.result === 'interrupted' || age < 0 || age >= .7) return;
+    const flare = kind === 'flare';
+    const fade = 1 - smoothstep(age, .085, .48);
+    const spread = calm ? .43 : 1 - Math.exp(-7 * age);
+    if (fade > 0) {
+      const r = .235 + spread * (flare ? .72 : .92);
+      light(halo, x, y, z, r, r, .85 * fade, 0, flare ? ember : rose);
+      light(gleam, x, y, z, .54 * r, .77 * r, fade, 0, sun);
+    }
+    if (calm) return;
+    for (let i = 0; i < 24; i++) {
+      const a = i * 2.39996 + id * 1.1;
+      const glass = flare && i % 3 !== 0;
+      const r = spread * (.4 + .13 * (i % 5));
+      const height = spread * ((flare ? .19 : -.52) + .115 * (i % 13)) - age * age * (glass ? 4.5 : 2.1);
+      const size = (glass ? .041 : .021) * (1 - smoothstep(age, .32, .7));
+      const hue = glass ? (i % 2 ? aqua : 0xffefe0) : sparkColors[i % sparkColors.length];
+      const dx = r * sin(a), dz = r * cos(a), py = Math.max(.028, y + height);
+      if (!flare && i % 2 === 0 && age < .48) {
+        const f = .14 + age;
+        trail(x + dx, py, z + dz, x + f * dx, y + f * (py - y), z + f * dz, .055, fade, hue);
+      }
+      spark(x + dx, py, z + dz, a + age * 6, size, glass ? 1.89 : 1.74, hue, glass);
+    }
+  }
+
+  function field(zone: Zone, calm: boolean) {
+    const { x, z, age, life, radius } = zone;
+    if (zone.kind !== 'flare' || age < 0 || age >= life) return;
+    const y = Math.max(zone.y, .046);
+    const t = calm ? 0 : age;
+    const fade = smoothstep(life - age, 0, .56);
+    card.makeScale(radius, 1, radius).setPosition(x, y, z);
+    emit(ring, card, color.setRGB(t * 2.4, fade, 0));
+    if (!calm) {
+      for (let i = 0; i < 6; i++) {
+        const u = (i * .167 + t * .65) % 1;
+        const a = i * 2.4;
+        const r = .64 * radius;
+        const w = .26 + .58 * u;
+        light(smoke, x + r * sin(a) + u * .28, y + .31 + 1.23 * u, z + r * cos(a),
+          w, w, fade * .62 * (1 - u), t + i, 0x402d41);
+        spark(x + r * cos(a), y + .34 + u, z + r * sin(a), a, .016 * fade * (1 - u), 2, sun);
+      }
+    }
+    const n = calm ? 10 : 18;
+    for (let i = 0; i < n; i++) {
+      const a = tau * i / n;
+      const r = radius * (.714 + .069 * sin(a * 7));
+      const h = (.33 + .094 * sin(i * 7 + t * 6)) * (calm ? .58 : 1) * (.52 + .48 * fade);
+      light(fire, x + r * cos(a), y + h * .81, z + r * sin(a),
+        radius * (calm ? .223 : .176), h, fade * .95, t * 2.53 + i * 1.5, ember);
+    }
+  }
+
+  return {
+    clear() {
+      for (const mesh of batches) {
+        mesh.count = 0;
+        mesh.visible = false;
+      }
+    },
+    draw(frame: Frame, calm: boolean) {
+      const { zones, shots, effects } = frame.duel;
+      for (const z of zones) field(z, calm);
+      for (const b of shots) fly(b, calm);
+      for (const e of effects) burst(e, calm);
+      carry(frame, calm);
+      for (const mesh of batches) {
+        mesh.visible = mesh.count > 0;
+        if (!mesh.visible) continue;
+        group.visible = true;
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      }
+    },
+    dispose() {
+      for (const batch of batches) {
+        batch.dispose();
+        batch.geometry.dispose();
+        batch.material.dispose();
+      }
+    }
+  };
+}
+
+function isSurge(kind?: string | null) {
+  return kind === 'nova' || kind === 'flare';
+}
+
+function hasArt(item: { kind?: string }) {
+  return isSurge(item.kind);
+}
+
+export function createSurgeFX() {
+  const group = new T.Group();
+  group.name = 'Revolucion · Festival magic';
+  group.visible = false;
+  let pool: ReturnType<typeof buildPool> | undefined;
+  let disposed = false;
+  return {
+    group,
+    update(frame: Frame, calm: boolean) {
+      group.visible = false;
+      const d = frame.duel;
+      pool?.clear();
+      if (disposed || !d) return;
+      if (!isSurge(d.player.action?.kind ?? d.player.selected) && !d.shots.some(hasArt) &&
+          !d.effects.some(hasArt) && !d.zones.some(hasArt)) return;
+      pool ??= buildPool(group);
+      pool.draw(frame, calm);
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      group.removeFromParent();
+      group.visible = false;
+      group.clear();
+      pool?.dispose();
+      pool = undefined;
+    }
+  };
+}

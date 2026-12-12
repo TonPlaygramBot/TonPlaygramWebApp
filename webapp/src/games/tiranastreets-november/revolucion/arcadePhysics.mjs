@@ -80,6 +80,19 @@ function trace(s, from, to, r, authorId) {
     }
   }
 
+  const obstruction = s.duel?.obstacles?.[0];
+  if (obstruction?.active) {
+    const ox = x-obstruction.x, oz = z-obstruction.z;
+    const hit = box(ox,y,oz,dx,dy,dz,-.725,.725,0,1.4,-.56,.56,r);
+    if (hit < t) {
+      t = hit;
+      material = 'metal';
+      const side = Math.abs(ox + t*dx) >= .725 + r - epsilon;
+      nx = side ? Math.sign(dx) : 0;
+      nz = side ? 0 : Math.sign(dz);
+    }
+  }
+
   // Rotate the segment into each vehicle's visual frame. Match waterFleet's
   // two body sizes and the atlas region used for the cab window decals.
   let vehicle;

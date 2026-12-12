@@ -1,5 +1,5 @@
 import { CityPanel, DistrictChoice } from './CityPanel';
-import { cityReadings, supportsWalk } from './cityTour.mjs';
+import { actionGoal, cityReadings, supportsWalk } from './cityTour.mjs';
 import { trafficReadings } from './cityTraffic.mjs';
 import { starStatus } from './starMist.mjs';
 import { neonActive } from './neon.mjs';
@@ -43,7 +43,7 @@ export function Setup({ config, select, launch }: {
     </div>
     <h2>{mode === 'free' ? 'Find your voice' : 'Set the scene'}</h2>
     {supportsWalk(config) ? <p lang="sq">{walkTip}</p> :
-      <p>Open Kit to play. Drag Tag to aim and release Ink to pass the paint bubble.</p>}
+      <p lang="sq">Hap Kit për të zgjedhur pajisjen. Tërhiq Vepro për të ndryshuar drejtimin.</p>}
     {mode === 'sandbox' ? <div className="rv-setup">
       <label>Crowd size<select value={config.count} onChange={e => update({count: +e.target.value})}>
         {crowdSizes.map(n => <option key={n} value={n}>{n} total</option>)}
@@ -62,7 +62,7 @@ export function Setup({ config, select, launch }: {
         onChange={e => update({tension: +e.target.value})}/></label>
       <label>Seed<input type="number" min="0" max="999999" inputMode="numeric" value={config.seed}
         onChange={e => update({seed: Math.max(0, Math.min(999999, Math.floor(+e.target.value)))})} /></label>
-    </div> : <p className="rv-tip" lang="sq">Udhëhiq dy thirrje ose shoqëro një thirrje me një pasim a një pikë me Tag. Për të pasuar, dërgo topin te rrethi ngjyrë bruz.</p>}
+    </div> : <p className="rv-tip" lang="sq">Fito zonën me 5 pikë nga Kit, me dy thirrje ose me një thirrje dhe një pasim a pikë. Çdo seri prej tri pikësh të jep dy sekonda sprint.</p>}
     {supportsWalk(config) && <DistrictChoice value={config.district ?? 0} onChange={district => update({district})} />}
     <button className="rv-primary" onClick={launch}>Start {modes[mode]} <ArrowRight /></button>
     <div className="rv-keyboard">Drag to look · Pinch to zoom · V for camera · E for action · F for ball</div>
@@ -84,6 +84,7 @@ export function sessionHUD(s: March) {
     contact: s.contact.risk > 0 || (!!s.tour?.walking && (s.contact.distress > 0 || s.contact.marcherRisk > 0)),
     city: cityReadings(s), traffic: s.tour?.walking ? trafficReadings(s) : null, stars: starStatus(s),
     equipped: { ...s.equipped }, armor: s.armor, boost: Math.ceil(s.boost),
+    kit: s.duel.player.selected, tags: s.duel.score,
     mode: u.mode, event: eventNames[u.director.event as EventKey], tension: Math.round(u.tension),
     marchers, officers: agents.length - marchers, contacts: metrics.contacts,
     push: metrics.touching && !u.pushTime && s.stamina >= 12, guard: u.guard, action: u.action,
@@ -150,8 +151,13 @@ export function LiveHUD({view:v, camera, changeCamera, queue, use, dodge, tools,
           <small lang="sq">{v.city!.completed.length}/7 tubime të përfunduara</small>
           {traffic && <StreetEncounter car={traffic} />}
         </> : <>
-        <div><span>Chants · {v.rounds}</span><span>Passes · {v.score}</span></div>
-        <meter min={0} max={1} value={v.progress} aria-label="Call progress" />
+        {v.kit && v.city ? <>
+          <div lang="sq"><span>{v.city.completed.includes(v.city.district) ? 'Zona u fitua' : 'Pikë për zonën'}</span><span>{Math.min(actionGoal,v.tags)}/{actionGoal}</span></div>
+          <meter min={0} max={actionGoal} value={Math.min(v.tags,actionGoal)} aria-label="Pikë për zonën" />
+        </> : <>
+          <div><span>Chants · {v.rounds}</span><span>Passes · {v.score}</span></div>
+          <meter min={0} max={1} value={v.progress} aria-label="Call progress" />
+        </>}
         <div><span>Tension {v.tension}%</span><small>{v.contacts} {v.contacts === 1 ? "contact" : "contacts"}</small></div>
         <meter min={0} max={100} value={v.tension} aria-label="Tension" />
         <small lang="sq">{v.marchers} Protestues · {v.officers} Policë</small>
@@ -179,10 +185,10 @@ export function LiveHUD({view:v, camera, changeCamera, queue, use, dodge, tools,
     </div>}
     {!walking && !v.contact && alert && <div className="rv-live-alert" role="status">{alert}</div>}
     {walking ? null : spectator ? <div className="rv-live-hint">Spectator · Move to explore</div> : <>
-      <div className="rv-live-hint" data-ready={v.near}>
+      {!v.kit && <div className="rv-live-hint" data-ready={v.near}>
         {v.near ? v.push ? 'Tap Push' : 'Hold Rally' :
           <><ArrowUp size={16} style={{transform: 'rotate(' + v.heading + 'rad)'}} />{v.meters} m · Join the circle</>}
-      </div>
+      </div>}
       <div className="rv-live-vitals">
         <span>Resolve {v.resolve}</span><i><b style={{width:v.resolve+'%'}} /></i>
         <span>{v.boost ? 'Sprint +' + v.boost + 's' : 'Stamina ' + v.stamina}</span><i><b style={{width:v.stamina+'%'}} /></i>
