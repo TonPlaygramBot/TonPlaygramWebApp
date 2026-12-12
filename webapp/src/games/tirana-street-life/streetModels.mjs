@@ -1,4 +1,5 @@
 import {reviewedCafeAwning} from './outdoorCafeCore.mjs';
+import {roadsideBillboard} from './billboardFixtures.mjs';
 
 // Only the full mapped facade owns this trim. This is authored architecture,
 // not evidence of the business's materials or opening hours.
@@ -393,10 +394,9 @@ export function buildStreetModel(site,type){
    sign(site.name,0,2.55,.071,1.65,.42,'#f0f1e9','#333c3d');
   }
  }else if(type==='advertising'){
-  for(const x of [-1.12,1.12])pole(x,.05,0,3.5,.065);
-  box(C.metal,0,3,0,3.55,1.9,.16);
-  for(const yaw of [0,Math.PI])sign(site.name||'TIRANË',0,3,yaw?-.091:.091,3.4,1.76,/mulliri/i.test(site.name||'')?'#faf5eb':'#97363c','#faf2da',yaw);
-  for(const x of [-1.3,1.3]){box(C.metal,x,4.02,.12,.05,.28,.4);box(C.light,x,3.99,.31,.38,.07,.17);}
+  const board=roadsideBillboard(site);
+  parts.push(...board.parts);
+  signs.push(...board.signs);
  }
  return {id:site.id,x:site.x,z:site.z,yaw:site.yaw||0,type,parts,signs};
 }

@@ -1,3 +1,4 @@
+import {windowPlan} from './shopWindows.mjs';
 import {districtFrontageStyle} from './streetModels.mjs';
 
 // Original geometry and type typography; never an existing storefront texture
@@ -25,6 +26,7 @@ export function arterialFrontageModel(site){
  for(const side of [-1,1]){
   const x=side*(w*.287);
   box(glass,x,1.37,.082,sw,1.98,.036);
+  parts.at(-1).shopGlass=true;
   box(frame,x,profile?.transom??2.289,.112,sw,.05,.038);
   if(profile){
    box(frame,x,.29,.111,sw,profile.plinth,.044);
@@ -35,6 +37,7 @@ export function arterialFrontageModel(site){
   if(site.food)for(let i=-1;i<=1;i++)box(i%2?0x806d4e:0x918574,x+i*sw*.26,.56,.118,sw*.15,.074,.024);
  }
  box(0x415358,0,1.239,.101,w*.23,2.047,.048);
+ parts.at(-1).shopGlass=true;
  for(const side of [-1,1]){
   box(frame,side*w*.117,1.28,.117,.049,2.143,.056);
   box(0xb6bdb9,side*w*.047,1.081,.134,.021,.145,.027);
@@ -42,5 +45,5 @@ export function arterialFrontageModel(site){
  box(frame,0,2.366,.122,w-.15,.047,.055);
  if(site.name) signs.push({text:site.name,p:[0,2.62,.115],s:[w-.19,.274,1],
    bg:'#'+accent.toString(16).padStart(6,'0'),fg:'#f6f0e1',yaw:0,plain:true,frontage:true});
- return {id:site.id,x:site.x,z:site.z,yaw:site.yaw,type:'arterial-storefront',parts,signs};
+ return {id:site.id,x:site.x,z:site.z,yaw:site.yaw,type:'arterial-storefront',parts,signs,display:windowPlan(site,parts)};
 }

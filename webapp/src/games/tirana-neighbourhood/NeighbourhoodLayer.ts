@@ -109,8 +109,9 @@ export class NeighbourhoodLayer {
    for(const mesh of meshes)if(mesh.count<48)mesh.setMatrixAt(mesh.count++,this.dummy.matrix);
   }
   this.kits.forEach(meshes=>meshes.forEach(mesh=>mesh.instanceMatrix.needsUpdate=true));
-  this.labels.update(seconds,viewer,battery,true);
+  this.labels.update(seconds,viewer,battery,true,this.kits);
  }
+ setNightRetail(){this.labels.setNightRetail();}
  retire(){this.dead=true;this.labels.retire();this.oldTown.retire();}
  dispose(){if(this.disposed)return;this.disposed=true;this.retire();this.labels.dispose();this.mapped.dispose();this.parkFurniture.dispose();this.oldTown.dispose();this.geometries.forEach(g=>g.dispose());this.materials.forEach(m=>m.dispose());new Set(this.textures.values()).forEach(t=>t.dispose());this.group.clear();this.group.removeFromParent();}
 }

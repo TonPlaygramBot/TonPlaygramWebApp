@@ -66,11 +66,13 @@ export function regionalMarketFrontage(s,width){
  for(const side of [-1,1]){
   const x=side*w*.333;
   box(glass,x,1.31,.083,w*.306,1.94,.036);
+  parts.at(-1).shopGlass=true;
   box(frame,x,2.33,.100,w*.306,.063,.04);
   box(0x918c61,x,.45,.105,w*.22,.20,.045);
   box(frame,side*w*.482,1.38,.103,.055,2.42,.06);
  }
  box(0x405b5d,0,1.32,.094,w*.32,2.16,.038);
+ parts.at(-1).shopGlass=true;
  box(frame,0,1.31,.123,.045,2.10,.05);
  for(const side of [-1,1])box(0xb3bbb2,side*w*.048,1.16,.131,.025,.16,.025);
  const signs=[{text:s.name,p:[0,2.72,.133],s:[w-.14,.31,1],bg:'#344d42',fg:'#fff3df',yaw:0,plain:true,frontage:true}];

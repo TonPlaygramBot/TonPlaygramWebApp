@@ -1,3 +1,4 @@
+import {facadeFinish,installUpperGlass,paneCode} from './upperFacade';
 import {DEDICATED_ACCESS_BUILDING_IDS,ROOFTOP_HEIGHT_ESTIMATES} from '../tiranastreets/shared/rooftopSiteConfig.mjs';
 import {CITY_RADIUS, CITY_CACHE, runCityWork} from '../tiranastreets/renderSettings';
 import {housingProfile} from '../tirana-east/housingCore.mjs';
@@ -38,6 +39,7 @@ export class MappedBuildingCells {
  private roof:T.MeshStandardMaterial;
  private facadeAtlas?: ReturnType<typeof installFacadePhotomaterials>;
  constructor(buildings:any[],private wall:T.MeshStandardMaterial,private glass:T.MeshStandardMaterial,private aged:boolean,loadTextures=true,private photoFacades=true){
+  if(photoFacades)installUpperGlass(this.glass);
   if(photoFacades)this.facadeAtlas=installFacadePhotomaterials(this.wall,undefined,loadTextures);
   this.finish=new EnvironmentMaterials(loadTextures);this.roof=this.finish.create('rough_concrete',0xa5a396);
   // These observed residential shells are owned by mapped cells, not the
@@ -114,7 +116,7 @@ export class MappedBuildingCells {
  private releaseDistrict(d:District){if(d.root)this.release(d.root);d.root=undefined;d.ready=false;this.districtCache.delete(d);}
  build(buildings:any[],detailOnly=false){
   const group=new T.Group(),shells:T.BufferGeometry[]=[],windows:T.BufferGeometry[]=[],roofs:T.BufferGeometry[]=[],balconyTrim:T.BufferGeometry[]=[];
-  const windowPositions:number[]=[],windowNormals:number[]=[],windowUvs:number[]=[];
+  const windowPositions:number[]=[],windowNormals:number[]=[],windowUvs:number[]=[],bayCodes:number[]=[];
   for(const original of buildings){
    const base=buildingGround(original),b={...original,h:original.h+base,minHeight:(original.minHeight||0)+base};
    if(!detailOnly){
@@ -149,6 +151,7 @@ export class MappedBuildingCells {
    if(housingProfile(b)||this.aged&&AGED_HOUSING_IDS.has(String(b.id)))continue;
    const character=cityFacadeCharacter(original);
    const storeys=windowRows(original);
+   const finish=this.photoFacades?facadeFinish(original,character,storeys[0]):0;
    for(const edge of facadeEdges(b.p)){
     for(const part of gorenjeBalconyParts(original,edge,storeys)){
      const box=new T.BoxGeometry(part.w,part.h,part.d);
@@ -159,18 +162,19 @@ export class MappedBuildingCells {
      trim.setAttribute('color',new T.BufferAttribute(rgb,3));balconyTrim.push(trim);
     }
     const {columns,glassWidth}=regionalWindowBayDimensions(edge.length,character);if(!columns)continue;
-    for(const row of storeys)for(let j=0;j<columns;j++){
+    for(const [floor,row] of storeys.entries())for(let j=0;j<columns;j++){
+     const code=paneCode(finish,j,floor);
      const u=(j+.5)*edge.length/columns;
      const x=edge.a[0]+edge.ux*u+edge.nx*.055,z=edge.a[1]+edge.uz*u+edge.nz*.055,y=base+row.y,halfW=glassWidth/2,halfH=regionalWindowHeight(row.height,character)/2;
      // One buffer for the cell, instead of a geometry and merge per window.
      for(const [sx,sy,tu,tv] of [[-1,1,0,1],[-1,-1,0,0],[1,1,1,1],[-1,-1,0,0],[1,-1,1,0],[1,1,1,1]]){
        windowPositions.push(x+edge.nz*sx*halfW,y+sy*halfH,z-edge.nx*sx*halfW);
-       windowNormals.push(edge.nx,0,edge.nz);windowUvs.push(tu,tv);
+       windowNormals.push(edge.nx,0,edge.nz);windowUvs.push(tu,tv);bayCodes.push(code);
      }
     }
    }
   }
-  if(windowPositions.length)windows.push(new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(windowPositions,3)).setAttribute('normal',new T.Float32BufferAttribute(windowNormals,3)).setAttribute('uv',new T.Float32BufferAttribute(windowUvs,2)));
+  if(windowPositions.length)windows.push(new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(windowPositions,3)).setAttribute('normal',new T.Float32BufferAttribute(windowNormals,3)).setAttribute('uv',new T.Uint8BufferAttribute(windowUvs,2)).setAttribute('cityBay',new T.Uint8BufferAttribute(bayCodes,1)));
   for(const [parts,material,detail] of [[shells,this.wall,false],[windows,this.glass,true],[roofs,this.roof,false]] as const){
    if(!parts.length)continue;const geo=mergeGeometries(parts,false);parts.forEach(g=>g.dispose());
    if(!geo)throw Error('Mapped building cell merge failed');

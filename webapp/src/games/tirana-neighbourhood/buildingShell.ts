@@ -1,3 +1,4 @@
+import {facadeFinish} from './upperFacade';
 import {buildingGround} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
 import {CITY_FACADE_HILLSIDE_PLASTER,cityBuildingFacadeClass} from './facadePhotomaterials';
@@ -17,6 +18,7 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
  const wallFacade=facades ? kodraPlasterWall(b)?CITY_FACADE_HILLSIDE_PLASTER:cityBuildingFacadeClass(b) : 0;
  const rows=windows&&!housingProfile(b)?windowRows(b):[];
  const character=rows.length?cityFacadeCharacter(b):null;
+ const finish=facadeFinish(b,character,rows[0]);
  const triangle=(a:number[],c:number[],d:number[],shade:number,facade=0,color=roofColor,bays=[0,0,0,0,0,0,0,0,0,0,0,0])=>{
   if(facades)facades.push(facade,facade,facade);
   if(windows)windows.push(...bays);
@@ -34,6 +36,9 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
    const a=ring[i],c=ring[(i+1)%ring.length],v=[[a[0],low,a[1]],[c[0],low,c[1]],[c[0],high,c[1]],[a[0],high,a[1]]];
    const span=rows.length?wallWindowProjection(b,rows,Math.hypot(c[0]-a[0],c[1]-a[1]),character,true):null;
    const uv=span?v.map((point,j)=>windowVertex(span,j===1||j===2?1:0,point[1]-base)):null;
+   // Row count fits in seven bits. Use the spare low bits for a stable
+   // finish, keeping the same four normalized shorts per shell vertex.
+   if(span&&uv)for(const vertex of uv)vertex[2]=Math.min(127,span.max)*512+finish;
    for(const face of reverse?[[0,2,1],[0,3,2]]:[[0,1,2],[0,2,3]])triangle(v[face[0]],v[face[1]],v[face[2]],.95,wallFacade,wallColor,uv?[...uv[face[0]],...uv[face[1]],...uv[face[2]]]:undefined);
   }
  }

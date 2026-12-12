@@ -1,0 +1,103 @@
+import type { MeshStandardMaterial } from 'three';
+
+// Art direction follows the existing district profiles. These are game finishes,
+// not observations of individual flats. Zero keeps the source glazing intact.
+const profiles = ['ali-demi', 'myslym-shyri', 'blloku', 'city-apartment', 'city-retail', 'city-low-rise', 'city-neutral'];
+
+export function facadeFinish(building: { id?: string | number; sourceBuildingId?: unknown; part?: unknown },
+  character: { id: string } | null, first?: { y: number; ornament?: boolean }) {
+  if (!character || building.sourceBuildingId || building.part) return 0;
+  const profile = profiles.indexOf(character.id) + 1;
+  if (!profile) return 0;
+  let seed = 0;
+  for (const c of String(building.id)) seed = (seed * 13 + c.charCodeAt(0)) & 15;
+  const ground = first && !(first.ornament ?? first.y >= 3.2);
+  return profile * 32 + (ground ? 16 : 0) + seed;
+}
+
+// Same integer sequence as the distant wall projection. Each flat keeps its
+// own shutter height across streaming, time of day and changes of detail.
+export function paneCode(finish: number, column: number, row: number) {
+  if (!finish || (row === 0 && (finish & 16))) return 0;
+  return (finish & 224) + ((finish * 13 + row * 17 + column * 23) & 31);
+}
+
+/** Upper-floor relief on the existing panes. No extra maps or draw calls.
+ * The alpha returned here is exposed glass, also used for room lighting. */
+export const upperPaneGLSL = `
+vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase) {
+  bool slim = style == 3. || style == 5.;
+  vec3 framePaint = slim ? vec3(.047,.063,.068) : vec3(.53,.505,.446);
+  vec3 slats = style == 2. ? vec3(.135,.212,.18) :
+    style == 1. ? vec3(.42,.319,.224) : vec3(.35,.358,.33);
+  vec2 edge = .5 - abs(uvPane-.5);
+  float aa = max(pixel.x,pixel.y);
+  float gap = min(edge.x,edge.y);
+  float rim = slim ? .039 : .066;
+  float crossbar = min(abs(uvPane.x-.5),abs(uvPane.y-.753));
+  float openGlass = smoothstep(rim-aa,rim+aa,gap)
+                  * smoothstep(.018-aa,.018+aa,crossbar);
+  // Light on the lower sill, darker upper jamb, sky falling off toward street.
+  float sky = smoothstep(.24,.72,uvPane.y + .12 * dot(normalize(vViewPosition),viewMatrix[1].xyz));
+  vec3 tint = glassBase * (.45 + .014*seed) + vec3(.048,.081,.108)*sky;
+  float draw = fract(seed*.28125);
+  float curtain = 0.;
+  if (!slim && draw > .26) {
+    float folds = .75 + (abs(fract(uvPane.x*12.)-.5)-.25)*(1.-smoothstep(.02,.07,aa));
+    curtain = 1.-smoothstep(.21-aa,.21+aa,edge.x + .065*uvPane.y - .13*draw);
+    tint = mix(tint, vec3(.312,.274,.213)*folds,curtain*.67);
+  }
+  float shade = 0.;
+  if (!slim && seed < 16.) {
+    float drop = .09 + .043*seed;
+    shade = smoothstep(1.-drop-aa,1.-drop+aa,uvPane.y);
+    float ridge = (fract(uvPane.y*23.)-.5)*(1.-smoothstep(.009,.028,aa));
+    tint = mix(tint,slats*(1.+.34*ridge),shade);
+  }
+  tint *= .53 + .47*smoothstep(.045,.175,min(edge.x,1.-uvPane.y));
+  framePaint *= .64+.36*smoothstep(.004,.038,gap);
+  framePaint *= 1.+.31*(1.-smoothstep(.0,rim,uvPane.y));
+  return vec4(mix(framePaint,tint,openGlass),openGlass*(1.-shade)*(1.-.46*curtain));
+}
+`;
+
+/** Shared by the indexed city quads, regional close geometry and Racing
+ * instances. Chain the existing room illumination, including at night. */
+export function installUpperGlass(material: MeshStandardMaterial, lightUpperOnly = false) {
+  if (material.userData.upperGlass) return material;
+  material.userData.upperGlass = true;
+  // The central indexed batch mixes previously unlit ribbons with apartment
+  // windows. Register the batch for atmosphere updates but mask those ribbons.
+  if (lightUpperOnly) material.userData.environmentWindow = true;
+  const previous = material.onBeforeCompile, key = material.customProgramCacheKey();
+  material.customProgramCacheKey = () => key + ':tirana-upper-glass-v1:' + lightUpperOnly;
+  material.onBeforeCompile = (shader, renderer) => {
+    previous.call(material, shader, renderer);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float cityBay;\nvarying vec3 vTiranaPane;')
+      .replace('#include <uv_vertex>', `#include <uv_vertex>
+        vTiranaPane = vec3(uv,cityBay);
+        #ifdef USE_INSTANCING
+          vTiranaPane.z *= step(.5,abs(normal.z));
+        #endif`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\n#define TIRANA_UPPER_PANES\nvarying vec3 vTiranaPane;\n' + upperPaneGLSL)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        vec2 panePixel = max(fwidth(vTiranaPane.xy),vec2(.001));
+        float paneDetail = (1.-smoothstep(.035,.15,max(panePixel.x,panePixel.y)))
+                          *(1.-smoothstep(30.,130.,length(vViewPosition)));
+        float paneMask = 1.;
+        if (vTiranaPane.z > .5 && paneDetail > 0.) {
+          float code = floor(vTiranaPane.z+.5);
+          vec4 pane = tiranaPane(vTiranaPane.xy,panePixel,floor(code/32.),mod(code,32.),diffuseColor.rgb);
+          diffuseColor.rgb = mix(diffuseColor.rgb,pane.rgb,paneDetail);
+          paneMask = mix(1.,pane.a,paneDetail);
+        }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(.74,roughnessFactor,paneMask);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor*=paneMask;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance*=paneMask;' +
+        (lightUpperOnly ? '\ntotalEmissiveRadiance*=step(.5,vTiranaPane.z);' : ''));
+  };
+  material.needsUpdate = true;
+  return material;
+}

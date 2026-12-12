@@ -20,6 +20,12 @@ export function applyWindowLighting(material:T.MeshStandardMaterial){
   shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
    vec3 room=floor(roomPosition/vec3(3.7,3.2,3.7));
    float occupied=fract(sin(dot(room,vec3(12.9898,78.233,41.713)))*43758.5453);
+   #ifdef TIRANA_UPPER_PANES
+     // Stable per-flat light, even where a diagonal pane crosses a grid cell.
+     // Keep the world-space fallback on ribbons, shopfronts and protected art.
+     float bay = floor(vTiranaPane.z+.5);
+     if (bay > .5) occupied = fract(bay*(bay+1.)/64.);
+   #endif
    totalEmissiveRadiance*=step(.42,occupied)*mix(vec3(1.,.68,.38),vec3(.78,.88,1.),step(.88,occupied));`);
  };
  material.customProgramCacheKey=()=>`${key}:tirana-room-lighting-v1`;

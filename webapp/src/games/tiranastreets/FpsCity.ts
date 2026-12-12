@@ -1,3 +1,7 @@
+import {STREET_LIFE} from '../tirana-street-life/registry.mjs';
+import {ADDITIONAL_COMMERCIAL_FRONTAGES} from '../tirana-street-life/additionalCommercialFrontages.mjs';
+import {storefrontOpenings} from '../tirana-street-life/shopWindows.mjs';
+import {facadeFinish,installUpperGlass,paneCode} from '../tirana-neighbourhood/upperFacade';
 import {cityFacadeCharacter} from '../tirana-neighbourhood/districtFacadeCharacter.mjs';
 import {windowBayDimensions} from '../tirana-neighbourhood/wallWindows.mjs';
 import {colorCentralFacade} from '../tirana-neighbourhood/districtFacadeTint';
@@ -31,7 +35,7 @@ import { LandscapeVisuals } from './landscapeVisuals';
 import { NativeLandmarkLayer } from '../tirana-landmarks/NativeLandmarkLayer';
 import { resolveNativeLandmarks } from '../tirana-landmarks/nativeLocations.mjs';
 
-type Batch = { geometry: T.BufferGeometry; material: T.Material; matrices: T.Matrix4[]; x: number; z: number; detail:boolean; facadeIds:string[] };
+type Batch = { geometry: T.BufferGeometry; material: T.Material; matrices: T.Matrix4[]; x: number; z: number; detail:boolean; facadeIds:string[]; bayCodes?:number[] };
 type Cell = { object: T.Object3D; x: number; z: number; detail: boolean; facadeIds?:string[]; hiddenMatrices?:Map<number,T.Matrix4>; masked?:boolean };
 const BASE = '/assets/tirana-streets/';
 export const CITY_DETAIL_VISIBILITY = {
@@ -145,18 +149,23 @@ export class FpsCity {
     if (geo) return this.mesh(geo, material, parent);
   }
   private instance(x: number, y: number, z: number, w: number, h: number, d: number,
-    material: T.Material, yaw = 0, detail = true) {
+    material: T.Material, yaw = 0, detail = true, bayCode = 0) {
     const cx = Math.floor(x / 100) * 100 + 50, cz = Math.floor(z / 100) * 100 + 50;
     const key = `${cx}:${cz}:${material.uuid}:${detail}`;
     if (!this.batches.has(key)) this.batches.set(key, { geometry: this.box, material, matrices: [], x: cx, z: cz,detail,facadeIds:[] });
     this.dummy.position.set(x, y, z); this.dummy.rotation.set(0, yaw, 0); this.dummy.scale.set(w, h, d);
     this.dummy.updateMatrix();
-    this.batches.get(key)!.matrices.push(this.dummy.matrix.clone());
-    this.batches.get(key)!.facadeIds.push(this.facadeId||'');
+    const batch = this.batches.get(key)!;
+    batch.matrices.push(this.dummy.matrix.clone());
+    batch.facadeIds.push(this.facadeId||'');
+    if(material.userData.upperGlass)(batch.bayCodes??=[]).push(bayCode);
   }
   private flush() {
     for (const [key, b] of this.batches) {
-      const mesh = new T.InstancedMesh(b.geometry, b.material, b.matrices.length);
+      // Keep each cell's instance codes off the shared box used for trim.
+      const geometry = b.bayCodes ? b.geometry.clone() : b.geometry;
+      if(b.bayCodes)geometry.setAttribute('cityBay',new T.InstancedBufferAttribute(new Uint8Array(b.bayCodes),1));
+      const mesh = new T.InstancedMesh(geometry, b.material, b.matrices.length);
       b.matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
       mesh.castShadow = true; mesh.receiveShadow = true; mesh.computeBoundingSphere();
       this.group.add(mesh);
@@ -207,11 +216,12 @@ export class FpsCity {
     return this.materials.get(key)!;
   }
   private buildings() {
+    const overlapsShop = storefrontOpenings([...STREET_LIFE.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES],this.raceClearance);
     // Existing CC0 rough concrete for caps; plaster belongs on vertical walls.
     const roofMaterial = this.surfaceMaterials.create('rough_concrete', 0xb9b7af);
     const replaced = new Set(resolveNativeLandmarks(WORLD).landmarks.map(l => l.buildingId));
     const shells = new Map<string, { parts: T.BufferGeometry[]; ids:string[]; material: T.Material; x: number; z: number }>();
-    const glass = this.material(0x355560, true), dark = this.material(0x4e514b), shutters = this.material(0x64776a);
+    const glass = installUpperGlass(this.material(0x355560, true)), dark = this.material(0x4e514b), shutters = this.material(0x64776a);
     for (const b of WORLD.buildings) {
       if(b.neighbourhood)continue; // Shared Blender/mapped-neighbourhood layer.
       if (replaced.has(String(b.id)) || ROCK_REPLACEMENT_IDS.has(String(b.id)) || REFERENCE_BUILDINGS[b.id] || LANDMARK_REPLACED_IDS.has(String(b.id)) || FUEL_CANOPY_IDS.has(String(b.id))) continue;
@@ -221,6 +231,7 @@ export class FpsCity {
       const key = `${Math.floor(cx / 140)}:${Math.floor(cz / 140)}:${p.color}`;
       if (!shells.has(key)) shells.set(key, { parts: [], ids:[], material: this.facadeMaterial(p.color), x: cx, z: cz });
       const character = cityFacadeCharacter(b);
+      const finish = facadeFinish(b,character);
       const shell = this.polygon(b.p, height, 0, facadeTextureVariant(b.id,character?.id));
       colorCentralFacade(shell, b, p.color);
       shells.get(key)!.parts.push(shell);
@@ -248,8 +259,9 @@ export class FpsCity {
           for (let j = 0; j < columns; j++) {
             const d = (j + .5) * length / columns, x = a[0] + ux * d, z = a[1] + uz * d;
             const w = bays ? bays.glassWidth : Math.min(p.window, length / columns - .7), h = p.style === 'bank' ? 2.7 : 1.55;
+            if (y - h / 2 - .21 < 3.65 && overlapsShop(b.id,x,z,nx,nz,w+.6)) continue;
             this.instance(x + nx * .08, y, z + nz * .08, w + .25, h + .3, .17, trim, yaw);
-            this.instance(x + nx * .18, y, z + nz * .18, w, h, .12, glass, yaw);
+            this.instance(x + nx * .18, y, z + nz * .18, w, h, .12, glass, yaw, true, paneCode(finish,j,Math.round(y/p.floor)-1));
             this.instance(x + nx * .28, y - h / 2 - .15, z + nz * .28, w + .4, .12, .52, trim, yaw);
             if (p.style === 'residential' && j % 3 === 1 && y < 23) {
               // Open metal balcony rails and localized air conditioners.
@@ -262,7 +274,8 @@ export class FpsCity {
           }
         }
         // Shopfronts follow each mapped wall; they do not square off courtyards.
-        if (height > 8 && length > 9 && p.style === 'residential') {
+        if (height > 8 && length > 9 && p.style === 'residential' &&
+            !overlapsShop(b.id,mx,mz,nx,nz,Math.min(7,length-1))) {
           this.instance(mx + nx * .15, 1.35, mz + nz * .15, Math.min(6, length - 2), 2.4, .15, glass, yaw);
           this.instance(mx + nx * .65, 2.8, mz + nz * .65, Math.min(7, length - 1), .17, 1.2, shutters, yaw);
         }

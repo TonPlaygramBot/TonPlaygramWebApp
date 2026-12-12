@@ -11,6 +11,19 @@ import {raisedInstitutionName} from './RaisedInstitutionName';
 import {disposeWeaponResources} from '../tiranastreets/weaponModelResources';
 
 const flagBase = '/assets/tirana-streets/flags/';
+const svgPrefix = 'data:image/svg+xml;base64,';
+// The bundled SVGs define a viewBox but no intrinsic size. Give the browser
+// a definite raster size before decoding for WebGL, keeping the original
+// artwork, viewBox and per-country texture sharing.
+function bundledFlagUrl(country:string) {
+  const url = FLAG_ARTWORK[country] || `${flagBase}${country.toLowerCase()}.svg`;
+  if (!url.startsWith(svgPrefix) || !FLAG_RATIOS[country]) return url;
+  const svg = atob(url.slice(svgPrefix.length));
+  const root = svg.match(/<svg\b[^>]*>/)?.[0];
+  if (!root || /\s(?:width|height)\s*=/.test(root)) return url;
+  const height = Math.round(256 / FLAG_RATIOS[country]);
+  return svgPrefix + btoa(svg.replace('<svg', `<svg width="256" height="${height}"`));
+}
 type SignItem = {site:CitySite;edge:NonNullable<ReturnType<typeof frontage>>};
 const businessOwnsName=(site:CitySite)=>['bank','hotel'].includes(site.category)&&BUSINESS_SIGN_BUILDING_IDS.has(site.buildingId);
 
@@ -27,7 +40,7 @@ export class InstitutionLayer {
   private textures=new Set<T.Texture>();
   private materials=new Set<T.Material>();
   private geometries=new Set<T.BufferGeometry>();
-  constructor(sites:CitySite[]=CITY_PLACES.sites, private errors:string[]=[], flagUrl:(country:string)=>string=country=>FLAG_ARTWORK[country]||`${flagBase}${country.toLowerCase()}.svg`) {
+  constructor(sites:CitySite[]=CITY_PLACES.sites, private errors:string[]=[], flagUrl:(country:string)=>string=bundledFlagUrl) {
     this.group.name='Tirana:institution-identities-and-national-flags';
     this.group.userData={source:CITY_SOURCE.source,accuracy:'Mapped building identity; authored exterior sign and flag mounts',
       omitted:CITY_PLACES.issues};

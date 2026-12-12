@@ -1,4 +1,5 @@
 import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
+import {facadeFrame} from './billboardFixtures.mjs';
 
 /** These are original façade-mounted interpretations, not ads sampled from
  * photographs or records of a current campaign. Sources only guide context. */
@@ -6,7 +7,7 @@ const JULY_PANORAMA = 'https://www.google.com/maps/@41.3328235,19.8048778,99a,75
 
 const BOARD_SITES = [
   {
-    id:'facade-board:zogu-i-zi', building:'396414040',
+    id:'facade-board:zogu-i-zi', building:'396414040',poster:'cycle',
     edge:[[-1075.59,-576.43],[-1121.42,-597.67]], width:8.5,height:2.8,y:7.25,
     text:'TIRANË NË LËVIZJE',caption:'QYTETI ËSHTË I TË GJITHËVE',bg:'#25433c',fg:'#f3ebd6',
     reference:'https://dspace.epoka.edu.al/bitstream/handle/1/2548/Thesis%20Krisneva%20Zaimi%202023.pdf?isAllowed=y&sequence=1#page=106',
@@ -14,7 +15,7 @@ const BOARD_SITES = [
     accuracy:'Historical approach photo documents large advertising; host face and placement estimated, original artwork.'
   },
   {
-    id:'facade-board:etc-galeria', building:'535208028',
+    id:'facade-board:etc-galeria', building:'535208028',poster:'gallery',
     edge:[[348.93,396.58],[334.29,399.75]],width:7.1,height:2.4,y:6.6,
     text:'ETC GALERIA',caption:'BULEVARDI BAJRAM CURRI',bg:'#323c47',fg:'#f7e8c6',
     reference:'https://tirana.al/pika-interesi/etc-galeria',
@@ -22,7 +23,7 @@ const BOARD_SITES = [
     accuracy:'Municipal name and location; original site panel on an estimated street-facing bay, not an advertisement by a current tenant.'
   },
   {
-    id:'facade-board:ring-zogu-ledwall', building:'449527787',
+    id:'facade-board:ring-zogu-ledwall', building:'449527787',poster:'led',
     edge:[[-1272.88,-578.89],[-1330.66,-604.46]],along:.23,width:15.6,height:7.3,y:14.05,standoff:.46,
     text:'TIRANA NË AKSION',caption:'ZOGU I ZI',bg:'#14263c',fg:'#f2e9d4',
     reference:JULY_PANORAMA,
@@ -30,7 +31,7 @@ const BOARD_SITES = [
     accuracy:'July 2026 panorama confirms horizontal LED wall on the roundabout side of Ring Center. Width, elevation and offset are estimates fitted to the game host. Original artwork.'
   },
   {
-    id:'facade-board:ring-neighbour-wrap', building:'576628688',
+    id:'facade-board:ring-neighbour-wrap', building:'576628688',poster:'coast',
     edge:[[-1288.83,-608.11],[-1280.52,-626.13]],width:16.5,height:35,y:25,standoff:.36,
     text:'NË BREGDET',caption:'NGA TIRANA NË DET',bg:'#125482',fg:'#f5ecd9',
     reference:JULY_PANORAMA,
@@ -56,10 +57,10 @@ export function facadeBillboardModels(world,existing=[],blocked=null){
   if(existing.some(o=>o.id===site.id||Math.hypot(x-o.x,z-o.z)<Math.max(Number(o.width)||0,12)))continue;
   if(blocked?.(x,z,site.width/2+.25))continue;
   const depth=site.standoff ?? .072;
-  const plate={shape:'box',color:0x3b4140,p:[0,site.y,depth],s:[site.width,site.height,.172]};
+  const parts=facadeFrame(site,depth);
   const signs=[{text:site.text,caption:site.caption,p:[0,site.y,depth+.09],s:[site.width-.14,site.height-.14,1],
-    bg:site.bg,fg:site.fg,yaw:0,plain:true,frontage:true}];
-  result.push({id:site.id,x,z,yaw:Math.atan2(edge.nx,edge.nz),type:'facade-billboard',parts:[plate],signs});
+    bg:site.bg,fg:site.fg,yaw:0,plain:true,frontage:true,poster:site.poster}];
+  result.push({id:site.id,x,z,yaw:Math.atan2(edge.nx,edge.nz),type:'facade-billboard',parts,signs});
  }
  return result;
 }

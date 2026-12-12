@@ -102,7 +102,6 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.group.add(this.dimensionalSigns.group,this.regionalArchitecture.group,this.housing.group,this.eastern.group);
     this.cityCompletion=new CityCompletionLayer(options, undefined, options.soloSignals, options.mapTree);
     this.facadeCompletion=new FacadeCompletionLayer(undefined,groundWorld.buildings);
-    this.tabakeve=new TabakeveQuarterLayer(options);
     this.junctionDetails=new UrbanJunctionDetails(options.track);
     this.group.add(this.tabakeve.group,this.monuments.group,this.junctionDetails.group);
     const raceRibbon=options.track?ribbonExclusion(options.track):undefined;
@@ -144,7 +143,14 @@ export class WorldEnhancements extends ExistingEnhancements {
   bindBuildings(root: T.Object3D, excluded: readonly T.Object3D[] = []) {
     this.streets.bindBuildings(root, [this.group, ...excluded]);
   }
-  setNightRetail(){ this.streetLife.setNightRetail(); }
+  setNightRetail() {
+    this.streetLife.setNightRetail();
+    this.neighbourhood.setNightRetail();
+    this.dimensionalSigns.setNightRetail();
+    this.buildingBrands.setNightRetail();
+    this.fuelBrands.setNightRetail();
+    this.tradeDetails.setNightRetail();
+  }
 
   override update(
     seconds: number,

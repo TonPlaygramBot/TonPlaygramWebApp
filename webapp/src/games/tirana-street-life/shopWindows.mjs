@@ -1,0 +1,118 @@
+// Art direction by mapped use. No tenant identity, coordinates or guessed
+// opening times in the texture. Unrelated and bespoke fronts keep their art.
+const kinds = new Map([
+  [['cafe','coffee','bar','pub'], [0,1]],
+  [['restaurant','food_court'], [2,3]],
+  [['fast_food'], [3]],
+  [['bakery'], [4]],
+  [['pastry','confectionery','ice_cream','chocolate'], [5]],
+  [['greengrocer','marketplace'], [6]],
+  [['supermarket','convenience','grocery','beverages'], [7]],
+  [['pharmacy','chemist'], [8]],
+  [['clothes','fashion','boutique'], [9]],
+  [['hairdresser','barber','beauty'], [10]],
+  [['office','bank','bureau_de_change','clinic','dentist','doctors','optician','travel_agency',
+    'office_insurance','office_lawyer','office_estate_agent','office_notary','office_travel_agent'], [11]]
+].flatMap(([uses,tiles]) => uses.map(use => [use,tiles])));
+
+export function shopRoom(site) {
+  if (!site.buildingId || site.visualStyle || site.facadeEntrance ||
+      site.placementMatch === 'estimated-adjacent-footprint') return null;
+  const options = kinds.get(site.shop || site.kind);
+  if (!options) return null;
+  let seed = 2166136261;
+  for (const ch of site.id) seed = Math.imul(seed ^ ch.charCodeAt(0), 16777619);
+  return {tile:options[(seed >>> 8) % options.length], flip: (seed & 32) !== 0};
+}
+
+// The 4m Blender insert uses the same two panes in each trade kit. Values
+// come from the glazing primitive's local bounds, before site width scaling.
+const blenderGlass = [
+  {p:[-.72,1.5,.09],s:[2.05,2.62,.06]},
+  {p:[1.04,1.46,.09],s:[1.17,2.55,.06]}
+];
+
+export function windowPlan(site, parts) {
+  const room = shopRoom(site);
+  if (!room) return;
+  const windows = parts ? parts.filter(p => p.shape === 'glass' || p.shopGlass) : blenderGlass;
+  if (!windows.length) return;
+  // Use one continuous opening, including the gaps behind mullions. The
+  // image must not restart at the door, even on a three-pane storefront.
+  let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity;
+  for (const {p:[x,y],s:[w,h]} of windows) {
+    left = Math.min(left,x-w/2); right = Math.max(right,x+w/2);
+    bottom = Math.min(bottom,y-h/2); top = Math.max(top,y+h/2);
+  }
+  const width = right-left, height = top-bottom;
+  const panes = windows.map(({p:[x,y,z],s:[w,h,d]}) => ({
+    x, y, z:z+d/2+.003, w, h,
+    u:(x-left-w/2)/width, v:(y-bottom-h/2)/height, du:w/width, dv:h/height
+  }));
+  return {...room, width:parts ? width : width*site.width/4, height, panes};
+}
+
+// Narrow shop frames in timber, painted aluminium or bronze. Only detail
+// existing entrances and canvas, never add a new projecting cover.
+export function shopTrim(site, plan, parts) {
+  const trim = [];
+  const edge = (color,x,y,z,w,h,d,pitch=0) =>
+    trim.push({shape:'box',color,p:[x,y,z],s:[w,h,d],pitch});
+  const w=site.width;
+  const scale=site.shallowMount ? .62 : 1;
+  const door=plan.panes.at(-1);
+  const food=plan.tile<=5, bronze=food?0xc6a674:0x9a9e99;
+  const frame=food?(plan.flip?0x393634:0x47443a):0x424b4c;
+  const reveal=scale*.31;
+  // Roll-formed outer stiles, recessed brass kick plate and a pair of pulls.
+  for (const sign of [-1,1]) {
+    edge(frame,sign*(w/2-.059),1.455,reveal,.079,2.83,.061*scale);
+    edge(bronze,sign*(w/2-.096),1.455,reveal+.026*scale,.014,2.78,.014*scale);
+    edge(frame,door.x+sign*(door.w/2-.02),1.402,reveal,.043,2.62,.053*scale);
+  }
+  edge(frame,door.x,.17,reveal,door.w-.06,.134,.032*scale);
+  edge(bronze,door.x,.23,reveal+.019*scale,door.w-.06,.016,.012*scale);
+  for (const sign of (plan.panes.length===3 ? [-1,1] : [-1])) {
+    const x=door.x+sign*door.w*(plan.panes.length===3 ? .12 : .32);
+    edge(bronze,x,1.065,reveal+.043*scale,.028,.58,.032*scale);
+    for (const y of [.84,1.29]) edge(frame,x,y,reveal,.042,.042,.11*scale);
+  }
+  // Woven valance piping and seams lie on the original sloping canvas.
+  const shade=parts.find(p=>p.pitch===.12 && p.s[2]>.7);
+  if (shade && !site.shallowMount) {
+    const span=shade.s[0], depth=shade.s[2];
+    const valance=parts[parts.indexOf(shade)+1];
+    const outer=valance.p[2]+valance.s[2]/2+.002;
+    const braid=0xdec9a2;
+    for (const side of [-1,1]) {
+      edge(braid,side*(span/2-.07),2.818,shade.p[2]+.005,.027,.006,depth-.025,.12);
+      edge(braid,side*(span/2-.07),valance.p[1],outer,.027,.147,.006);
+    }
+    edge(braid,0,valance.p[1]-.052,outer,span-.04,.018,.006);
+    for (const side of [-1,1]) edge(0x373c3d,side*span*.4,2.642,.18+depth*.38,.026,.026,depth*.8,-.18);
+  }
+  return trim;
+}
+
+// Racing's procedural apartment walls have deep sills and projecting rails.
+// Reserve only the actual tenant span on its host wall, including the fascia.
+// This runs once when baking the city's static batches, never per frame.
+export function storefrontOpenings(sites, blocked) {
+  const byHost = new Map();
+  for (const site of sites) {
+    if (!site.buildingId || blocked?.(site.x,site.z,Math.max(4,site.width))) continue;
+    const id=String(site.buildingId);
+    if (!byHost.has(id)) byHost.set(id,[]);
+    byHost.get(id).push({x:site.x,z:site.z,nx:Math.sin(site.yaw),nz:Math.cos(site.yaw),half:site.width/2});
+  }
+  return (id,x,z,nx,nz,width) => {
+    const openings=byHost.get(String(id));
+    if (!openings) return false;
+    for (const o of openings) {
+      if (nx*o.nx+nz*o.nz<.97) continue;
+      const dx=x-o.x, dz=z-o.z;
+      if (Math.abs(dx*nx+dz*nz)<.6 && Math.abs(dx*nz-dz*nx)<o.half+width/2+.06) return true;
+    }
+    return false;
+  };
+}

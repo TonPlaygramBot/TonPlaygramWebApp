@@ -1,3 +1,4 @@
+import {upperPaneGLSL} from './upperFacade';
 import * as T from 'three';
 import {civilianBuildingType} from './wallWindows.mjs';
 
@@ -50,7 +51,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   const responseReady = {value: 0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v2';
+  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v3';
   material.onBeforeCompile = (shader, renderer) => {
     oldCompile.call(material, shader, renderer);
     shader.uniforms.cityFacadeAtlas = atlas;
@@ -58,10 +59,10 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
     shader.uniforms.cityFacadeResponse = responseAtlas;
     shader.uniforms.cityFacadeResponseReady = responseReady;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float cityFacadeClass;\nattribute vec4 cityWindow;\nvarying vec3 vCityFacade;\nvarying vec3 vCityWindow;\nvarying vec2 vCityWindowSize;')
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvCityFacade = vec3(uv, cityFacadeClass);\nvCityWindow = cityWindow.xyz * vec3(24.,128.,128.) - vec3(0.,2.,0.);\nfloat baySize = floor(cityWindow.w * 65535. + .5);\nvCityWindowSize = vec2(floor(baySize / 256.), mod(baySize, 256.)) / 510.;');
+      .replace('#include <common>', '#include <common>\nattribute float cityFacadeClass;\nattribute vec4 cityWindow;\nvarying vec3 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvCityFacade = vec3(uv, cityFacadeClass);\nfloat cityMeta = floor(cityWindow.z*65535.+.5);\nvCityWindow = vec4(cityWindow.xy * vec2(24.,128.) - vec2(0.,2.),floor(cityMeta/512.),mod(cityMeta,512.));\nfloat baySize = floor(cityWindow.w * 65535. + .5);\nvCityWindowSize = vec2(floor(baySize / 256.), mod(baySize, 256.)) / 510.;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D cityFacadeAtlas;\nuniform float cityFacadeAtlasReady;\nuniform sampler2D cityFacadeResponse;\nuniform float cityFacadeResponseReady;\nvarying vec3 vCityFacade;\nvarying vec3 vCityWindow;\nvarying vec2 vCityWindowSize;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D cityFacadeAtlas;\nuniform float cityFacadeAtlasReady;\nuniform sampler2D cityFacadeResponse;\nuniform float cityFacadeResponseReady;\nvarying vec3 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;\n' + upperPaneGLSL)
       .replace('#include <map_fragment>', `
         #include <map_fragment>
         // Physical microdetail is independent of the photographic tint atlas.
@@ -129,6 +130,22 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
           float sillY = .5-vCityWindowSize.y;
           float sill = 1.-smoothstep(edgeAA.y,edgeAA.y+.018,abs(cell.y-sillY+.021));
           diffuseColor.rgb *= 1. + .11*closeDetail*sill*surround.x;
+          float finish = floor(vCityWindow.w+.5);
+          if(finish > .5 && closeDetail > 0. && vCityWindow.y > step(16.,mod(finish,32.))) {
+            vec2 scale = 1./max(2.*vCityWindowSize,vec2(.001));
+            vec2 paneUv = (cell-.5)*scale+.5;
+            float seed = mod(finish*13.+floor(vCityWindow.y)*17.+floor(vCityWindow.x)*23.,32.);
+            // Short runoff marks beneath sill corners. Keep the original
+            // atlas grain visible, and fade before reaching the next storey.
+            float drip = 1.-smoothstep(.008,.073+edgeAA.x,abs(d.x-vCityWindowSize.x));
+            float falloff = smoothstep(-.43,-.04,paneUv.y)*(1.-smoothstep(-.06,0.,paneUv.y));
+            float ledge = surround.x*(1.-smoothstep(.02,.11,abs(paneUv.y+.09)));
+            diffuseColor.rgb *= 1.-closeDetail*(.24*ledge + drip*falloff*(.12+.006*seed));
+            if (coverage > .001) {
+              vec4 pane = tiranaPane(paneUv,aa*scale,floor(finish/32.),seed,nearGlass);
+              diffuseColor.rgb = mix(diffuseColor.rgb,pane.rgb,coverage*closeDetail);
+            }
+          }
         }
       `)
       .replace('#include <roughnessmap_fragment>', `
