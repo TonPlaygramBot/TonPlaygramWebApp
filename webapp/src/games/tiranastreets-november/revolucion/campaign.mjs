@@ -1,6 +1,6 @@
 import { stepArt } from './artActions.mjs';
-import { startClash, stepClash, winningGround } from './clash.mjs';
-import { startContact, stepContact } from './contact.mjs';
+import { checkpointPush, startClash, stepClash } from './clash.mjs';
+import { callSupport, startContact, stepContact, stepSurrender } from './contact.mjs';
 import { startView, updateView } from './firstPerson.mjs';
 import { civicChapter, civicRadius, civicRoute, startCivic, stepCivic } from './civicMission.mjs';
 import { cheerItem, startCheerPickup, stepCheer } from './cheer.mjs';
@@ -10,67 +10,69 @@ import { createTrucks, flowSeconds, moveTrucks, nextTruck, supplyWave, waterCont
 import { neonActive, startNeon, stepNeon } from './neon.mjs';
 
 // Distances are in scene units. The march travels towards negative Z.
-const stop = (x, z, label, action, hold, kind = 'rally') => ({ x, z, label, action, hold, kind });
+const stop = (x, z, label, hold, kind = 'rally') => ({
+  x, z, label, action: kind === 'chant' ? 'Chant' : 'Push', hold, kind
+});
 
 export const chapters = [
   {
     place: 'Sheshi Skënderbej', title: 'The first chant', seconds: 85,
-    story: 'Tirana, 2027. The election count has gone dark. Turi hears a single voice in the square. “Zgjedhje të lira!” Bring the three groups together to demand a new vote.',
-    tip: 'Follow the gold marker. Hold Rally inside each circle to bring the group into the march.',
-    report: 'Three voices become a thousand. A reporter wants to take the march live.',
+    story: 'Tirana, 2027. The vote count goes dark. “Zgjedhje të lira!” Students, workers and families take up Turi’s chant. Push FNSH back across the square until they surrender.',
+    tip: 'Follow the gold marker. Lead a push from each circle as more voices join you.',
+    report: 'The officers lower their shields. The square fills with people and a reporter asks Turi to take the march live.',
     stops: [
-      stop(-3, -12, 'Rally the students', 'Rally', 1.6),
-      stop(6, -36, 'Rally the workers', 'Rally', 2.4),
-      stop(-4, -65, 'Rally the families', 'Rally', 3)
+      stop(-3, -12, 'Push FNSH back', 1.6),
+      stop(6, -36, 'Push with the workers', 2.4),
+      stop(-4, -65, 'Force a surrender', 3)
     ],
     pressure: ['water', 'mist']
   },
   {
     place: 'Bulevardi Dëshmorët e Kombit', title: 'A witness', seconds: 90,
-    story: 'Era, a local reporter, has the only recording of the missing tally. Walk her down the boulevard and get the testimony on air.',
-    tip: 'Stay close to Era. If you lose her, go back to the blue marker. Hold Record together at each stop.',
-    report: 'The tally airs. A call comes in from the Lana. Two marchers are still missing.',
+    story: 'Era has the only recording of the missing tally. Push FNSH down the boulevard with the marchers. When the line surrenders, Era can put the tally on air.',
+    tip: 'Keep Era with you for each push. Return to the blue marker if you lose her.',
+    report: 'FNSH surrenders on the boulevard. As the tally airs, a call comes in from the Lana. Two marchers are missing.',
     stops: [
-      stop(4, -20, 'Record the shopkeepers', 'Record', 2.6, 'escort'),
-      stop(-6, -43, 'Record the march', 'Record', 3.5, 'escort'),
-      stop(2, -68, 'Send Era’s report', 'Record', 4, 'escort')
+      stop(4, -20, 'Push with Era', 2.6, 'escort'),
+      stop(-6, -43, 'Win the boulevard', 3.5, 'escort'),
+      stop(2, -65, 'Force a surrender', 4, 'escort')
     ],
     pressure: ['drone', 'water', 'pulse']
   },
   {
     place: 'Ura e Lanës', title: 'No one left', seconds: 95,
-    story: 'As the crowd spills over the bridge, two marchers get separated from their families. Bring each of them to the volunteers before the march moves on.',
-    tip: 'Hold Help to pick up each marcher. Stay together until you reach the green aid circle.',
-    report: 'Both families are back together. Beyond the Lana, the Pyramid lights up.',
+    story: 'Two marchers are stranded on the bridge. Push the line back in four stages until FNSH surrenders and the families can cross.',
+    tip: 'Win a push to reach each marcher. Stay together and push again at the volunteers’ green circle.',
+    report: 'The line yields, the bridge opens and both families reunite. Beyond the Lana the Pyramid lights up.',
     stops: [
-      stop(-7, -12, 'Find the first marcher', 'Help', 2.5, 'rescue'),
-      stop(6, -30, 'Reach the volunteers', 'Reunite', 2, 'deliver'),
-      stop(7, -46, 'Find the second marcher', 'Help', 2.5, 'rescue'),
-      stop(-5, -67, 'Reach the volunteers', 'Reunite', 2, 'deliver')
+      stop(-7, -12, 'Push to the marcher', 2.5, 'rescue'),
+      stop(6, -30, 'Push to the volunteers', 2, 'deliver'),
+      stop(7, -46, 'Reach the last marcher', 2.5, 'rescue'),
+      stop(-5, -65, 'Force a surrender', 2, 'deliver')
     ],
     pressure: ['haze', 'drone', 'water', 'mist']
   },
   {
     place: 'Piramida e Tiranës', title: 'On the air', seconds: 92,
-    story: 'The nightly news has gone silent. Students at the Pyramid have set up a public broadcast. Keep the signal alive long enough for Albania to hear the witnesses.',
-    tip: 'Hold Live inside each circle. Signal fades when you stop transmitting. Collect street prints to recover resolve.',
-    report: 'The whole country is listening. A final crowd is gathering on the boulevard.',
+    story: 'Students at the Pyramid broadcast Turi’s chants across Albania. Keep the crowd in sync and push the FNSH line back until it surrenders on air.',
+    tip: 'Keep up the chant at each circle. Dead air costs progress on the current push.',
+    report: 'The whole country watches the surrender. A final crowd is gathering on the boulevard.',
     stops: [
-      stop(5, -16, 'Connect to the studio', 'Live', 3, 'broadcast'),
-      stop(-6, -40, 'Air the testimony', 'Live', 4.5, 'broadcast'),
-      stop(2, -66, 'Broadcast nationwide', 'Live', 6, 'broadcast')
+      stop(5, -16, 'Push with the students', 3, 'broadcast'),
+      stop(-6, -40, 'Push on air', 4.5, 'broadcast'),
+      stop(2, -65, 'Force a surrender', 6, 'broadcast')
     ],
     pressure: ['pulse', 'drone', 'mist', 'water', 'haze']
   },
   {
     place: 'Kryeministria', title: 'Dorëheqje!', seconds: 100,
-    story: 'The square’s chant echoes down the boulevard. Take the petition to the final assembly and lead the call for the prime minister’s resignation.',
-    tip: 'Gather the signatures, then lead the final chant. Hold Chant during each call and release for the crowd’s reply.',
+    story: 'The petition reaches the last FNSH line. Push the officers back and lead the crowd in a final call for their surrender and the prime minister’s resignation.',
+    tip: 'Win two pushes. At the final circle, hold Chant for each call and release for the crowd’s reply.',
     report: 'The prime minister resigns and a fresh election is announced. As dawn breaks over Tirana, Turi hands the microphone back to the crowd.',
     stops: [
-      stop(-6, -14, 'Collect signatures', 'Sign', 3.2),
-      stop(5, -38, 'Deliver the petition', 'Deliver', 4),
-      stop(0, -66, 'Lead the final chant', 'Chant', 4, 'chant')
+      stop(-6, -14, 'Push FNSH back', 3.2),
+      stop(5, -38, 'Advance the petition', 4),
+      stop(0, -65, 'Chant for surrender', 4, 'chant')
     ],
     pressure: ['water', 'pulse', 'haze', 'drone', 'mist']
   }
@@ -121,7 +123,7 @@ export function begin(stage, bonus = false) {
   const chapter = bonus ? civicChapter : chapters[stage];
   /** @type {Array<{type: keyof typeof effects, x: number, z: number, age: number, hit: boolean, source?: 'white'|'black'}>} */
   const hazards = [];
-  /** @type {Array<'objective' | 'rally' | 'pickup' | 'warning' | 'hit' | 'splash' | 'win' | 'lose' | 'cheer' | 'encore' | 'clashBeat' | 'clashCall' | 'clashCounter' | 'clashBreak' | 'lineWarning' | 'disoriented' | 'marcherHeld' | import('./artActions.mjs').ArtCue | import('./neon.mjs').NeonCue>} */
+  /** @type {Array<'objective' | 'rally' | 'pickup' | 'warning' | 'hit' | 'splash' | 'surrender' | 'win' | 'lose' | 'cheer' | 'encore' | 'clashBeat' | 'clashCall' | 'clashCounter' | 'clashBreak' | 'lineWarning' | 'disoriented' | 'marcherHeld' | import('./artActions.mjs').ArtCue | import('./neon.mjs').NeonCue>} */
   const events = [];
   return {
     stage, chapter, index: 0, outcome: '', elapsed: 0, seconds: chapter.seconds,
@@ -141,6 +143,12 @@ export function begin(stage, bonus = false) {
       x: stage % 2 ? -x : x, z: -6 - 10 * i, type: (i + stage) % prints.length, taken: false
     }))
   };
+}
+
+export function pushProgress(s) {
+  if (s.civic) return 0;
+  if (s.contact.surrenderTime) return 1;
+  return (s.index + checkpointPush(s)) / s.chapter.stops.length;
 }
 
 export function goal(state) {
@@ -296,25 +304,38 @@ function advance(s, input, dt) {
     if (stop.kind === 'broadcast' && !acting && !s.clash.combo) {
       s.progress = Math.max(0, s.progress - dt * .36);
     }
-    if (!near || s.clash.ground < winningGround || s.clash.broken || s.stagger) return;
+    if (!near || s.clash.broken || s.stagger) return;
   }
-  if (s.progress < stop.hold) return;
+  if (checkpointPush(s) < 1) return;
   if (stop.kind === 'rescue') s.companion = { x: stop.x, z: stop.z, lost: false, moving: false };
   if (stop.kind === 'deliver') s.companion = null;
   s.joined += 3;
   s.pulse = 1;
   s.resolve = Math.min(100, s.resolve + 12);
   s.chanting = false;
-  s.progress = 0;
   const inSync = s.clash.combo >= 2;
   if (inSync) s.seconds += 2;
   s.clash = startClash();
   if (s.index + 1 === s.chapter.stops.length) {
-    s.outcome = 'win';
-    notify(s, 'win');
+    // The crowd has already earned the street. Close any display and
+    // resolve the surrender on the same pauseable clock as the march.
+    s.player.vx = s.player.vz = 0;
+    if (s.companion) s.companion.moving = false;
+    s.sprinting = false;
+    s.hazards.length = 0;
+    s.art = null;
+    s.neon = startNeon();
+    s.cheer.age = s.slip.age = -1;
+    updateView(s, -1);
+    s.contact.risk = s.contact.marcherRisk = s.contact.distress = 0;
+    s.contact.officer = s.contact.attending = s.contact.marcherIndex = -1;
+    s.blur = 0;
+    notify(s, 'surrender');
+    stepSurrender(s, dt);
   } else {
+    s.progress = 0;
     s.index++;
-    const result = stop.kind === 'rescue' ? 'Together  ·  Reach the green circle' : 'Voices joined  ·  +12 resolve';
+    const result = callSupport(s) || 'FNSH falls back';
     notify(s, 'objective', inSync ? 'In sync ×2  ·  +2s  ·  ' + result : result);
   }
 }
@@ -322,6 +343,10 @@ function advance(s, input, dt) {
 // Mutate one live simulation. Callers pause by not stepping, and drain events after each frame.
 export function step(s, input, dt) {
   if (s.outcome) return;
+  if (s.contact.surrenderTime) {
+    stepSurrender(s, dt);
+    return;
+  }
   if (s.slip.age >= 0) {
     s.slip.age += dt;
     if (s.slip.age >= slipDuration) s.slip.age = -1;

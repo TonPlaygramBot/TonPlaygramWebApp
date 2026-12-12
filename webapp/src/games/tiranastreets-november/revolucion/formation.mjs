@@ -1,6 +1,13 @@
 // A single cast of animated extras. Their order stays fixed throughout the
 // scene, so changing the number of rows never swaps two character models.
 export const unitSizes = [15, 16, 17, 18, 20];
+// One pair joins after each of the first two successful pushes. The
+// simulation, cast and HUD share their order and identifiers.
+export const supportUnits = /** @type {const} */ ([
+  { unit: 'shqiponjat', name: 'Shqiponjat', offset: 4.2 },
+  { unit: 'operacionalja', name: 'Operacionalja', offset: 1.65 }
+]);
+export const supportSlots = supportUnits.flatMap(team => [team, team]);
 export const assemblyZ = -73.75;
 export const vehicleZ = -81.5;
 

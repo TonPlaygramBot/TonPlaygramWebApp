@@ -108,7 +108,7 @@ export function createShield() {
   return group;
 }
 
-export function shieldPose(rig: THREE.Object3D, shield: THREE.Group, seed: number) {
+export function shieldPose(rig: THREE.Object3D, shield: THREE.Group | undefined, seed: number) {
   const mapped = new Map<string,THREE.Bone>();
   const arms = (['left','right'] as const).map(side => {
     const suffix = side === 'left' ? 'L' : 'R';
@@ -122,39 +122,73 @@ export function shieldPose(rig: THREE.Object3D, shield: THREE.Group, seed: numbe
     for (let i=2; i<=5; i++) {
       for (let j=1; j<=3; j++) {
         const finger = bone('finger'+i+'-'+j);
-        fingers.push({finger, rotation:finger.quaternion.clone().multiply(
+        fingers.push({finger, open: finger.quaternion.clone(), rotation:finger.quaternion.clone().multiply(
           new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),-sign*(j===1 ? .9 : 1.2))
         )});
       }
     }
     const grip = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI/2,Math.PI-sign*.63,0));
-    return {side,sign,upper,lower,wrist,fingers,grip,a:upper.quaternion.clone(),b:lower.quaternion.clone()};
+    const open = new THREE.Quaternion().setFromEuler(new THREE.Euler(0,sign*Math.PI/2,sign*.10,'ZXY'));
+    return {side,sign,upper,lower,wrist,fingers,grip,open,
+      a:upper.quaternion.clone(),b:lower.quaternion.clone(),c:wrist.quaternion.clone()};
   });
   const point = new THREE.Vector3(), orientation = new THREE.Quaternion(), parent = new THREE.Quaternion();
+  const target = new THREE.Vector3(), facing = new THREE.Quaternion();
+  const delay = .09 * ((seed * .618) % 1);
   let lift = 0, clock = seed*1.31;
   return {
     reset() {
       for (const arm of arms) {
         arm.upper.quaternion.copy(arm.a);
         arm.lower.quaternion.copy(arm.b);
+        arm.wrist.quaternion.copy(arm.c);
+        if (shield) for (const f of arm.fingers) f.finger.quaternion.copy(f.open);
       }
     },
-    update(dt:number,stride:number,alert:number) {
+    update(dt:number,stride:number,alert:number,surrender=0) {
       clock += dt;
       lift = THREE.MathUtils.damp(lift,THREE.MathUtils.clamp(alert,0,1),5,dt);
       const breath = Math.sin(clock*2.15);
       const sway = Math.sin(clock*6.4)*stride;
-      shield.position.set(.014*breath+.03*sway,.972+.134*lift+.008*breath+.036*Math.abs(sway),-.337+.021*lift);
-      shield.rotation.set(.067-.05*lift+.009*breath,.045*Math.sin(clock*1.37)+.06*sway,.022*breath+.04*sway);
-      shield.getWorldQuaternion(orientation);
+      const lower = THREE.MathUtils.smoothstep(surrender,delay,.43+delay);
+      const release = THREE.MathUtils.smoothstep(surrender,.20+delay,.77+delay);
+      // Let each panel tip away, pivoting on its bottom edge. Hands leave
+      // the handles before the panel settles on the pavement.
+      if (shield) {
+        const tip = THREE.MathUtils.smoothstep(surrender,.31+delay,.75+delay);
+        shield.position.set((.014*breath+.03*sway)*(1-lower),
+          THREE.MathUtils.lerp(.972+.134*lift+.008*breath+.036*Math.abs(sway),.605,lower)
+            - .57 * (1-Math.cos(tip*Math.PI/2)), -.337+.021*lift - .11*lower - .57*Math.sin(tip*Math.PI/2));
+        shield.rotation.set((.067-.05*lift+.009*breath)*(1-lower) - tip*Math.PI/2,
+          (.045*Math.sin(clock*1.37)+.06*sway)*(1-lower),(.022*breath+.04*sway)*(1-lower));
+        shield.getWorldQuaternion(orientation);
+      }
+      const body = rig.parent!;
+      body.getWorldQuaternion(facing);
       for (const arm of arms) {
         arm.a.copy(arm.upper.quaternion);
         arm.b.copy(arm.lower.quaternion);
-        const target = shield.localToWorld(point.set(.18*arm.sign,.16,.209));
+        arm.c.copy(arm.wrist.quaternion);
+        const sign = arm.sign;
+        if (shield) shield.localToWorld(target.set(.18*sign,.16,.209));
+        else {
+          // Keep the authored stride until called, then signal an open palm.
+          const signal = lift * (sign > 0 ? .96 : .56);
+          if (release === 0 && signal < .001) continue;
+          arm.wrist.getWorldPosition(target);
+          target.lerp(body.localToWorld(point.set(sign*.29,1.25,-.41)),signal);
+        }
+        if (release > 0) {
+          const arc = Math.sin(Math.PI * release);
+          target.lerp(body.localToWorld(point.set(sign*(.385+.015*breath),1.69+.02*sign+.012*breath,-.15)),release);
+          target.addScaledVector(point.set(.09*sign,0,-.19).applyQuaternion(facing),arc);
+        }
         solveHumanoidLimb(rig,mapped,arm.side,target);
-        arm.wrist.parent!.getWorldQuaternion(parent);
-        arm.wrist.quaternion.copy(parent.invert()).multiply(orientation).multiply(arm.grip);
-        for (const {finger,rotation} of arm.fingers) finger.quaternion.copy(rotation);
+        arm.wrist.parent!.getWorldQuaternion(parent).invert();
+        if (shield) arm.wrist.quaternion.copy(parent).multiply(orientation).multiply(arm.grip);
+        const open = shield ? release : Math.max(lift,release);
+        arm.wrist.quaternion.slerp(parent.multiply(facing).multiply(arm.open),open);
+        if (shield) for (const f of arm.fingers) f.finger.quaternion.copy(f.rotation).slerp(f.open,release);
       }
     }
   };

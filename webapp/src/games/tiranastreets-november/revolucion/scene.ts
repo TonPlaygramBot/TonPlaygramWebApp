@@ -367,6 +367,7 @@ function buildMarch(
     const tall = camera.aspect < .9;
     const p = march.player, friend = march.companion;
     const contact = march.contact;
+    const ending = contact.surrenderTime > 0;
     const civic = previewRows ? null : march.civic;
     if (civic && !avenue) {
       avenue = createCivicScene(crowd);
@@ -395,7 +396,7 @@ function buildMarch(
     const answered = rushing && !reduceMotion.matches ? Math.sin(Math.PI * clash.call / .58) : 0;
     const recoil = clash.active && !reduceMotion.matches ? Math.sin(Math.PI * clash.counter / .58) : 0;
     const cheerAge = march.cheer.age;
-    const cheer = cheerAge >= 0 || march.chanting || rushing || march.outcome === 'win' || (showAge > .2 && showAge < 3.6)
+    const cheer = ending || cheerAge >= 0 || march.chanting || rushing || march.outcome === 'win' || (showAge > .2 && showAge < 3.6)
       || neonActive(march.neon);
     // Keep the original heading as the feet leave the ground.
     const age = march.slip.age;
@@ -486,7 +487,7 @@ function buildMarch(
       const stop = march.chapter.stops[i];
       const rescue = stop?.kind === 'rescue';
       const middle = stop?.kind === 'broadcast' ? 3 : 1;
-      group.visible = !civic && !!stop && i >= march.index && (j === middle || (!rescue && (j === 0 || j === 2)));
+      group.visible = !ending && !civic && !!stop && i >= march.index && (j === middle || (!rescue && (j === 0 || j === 2)));
       if (!group.visible) return;
       const offset = j === middle ? 0 : j - 1;
       group.position.set(stop.x + offset * 1.7, 0, rescue ? stop.z : stop.z - (offset ? 2.3 : 3.3));
@@ -500,7 +501,7 @@ function buildMarch(
     if (previewRows) for (const actor of people) actor.group.visible = false;
     const halfWidth = unit.draw(march, dt, previewRows, people, floor);
     breeze.visible = !previewRows;
-    drone.visible = !previewRows && !civic;
+    drone.visible = !previewRows && !civic && !ending;
     const overhead = march.hazards.find(h => h.type === 'drone');
     const follow = 1 - Math.exp(-dt * (overhead ? 3 : 1.6));
     drone.position.x += ((overhead?.x ?? 6 * Math.sin(time * .47)) - drone.position.x) * follow;
@@ -518,25 +519,25 @@ function buildMarch(
     zone.material.color.setHex(tint);
     beacon.material.color.setHex(tint);
     guide.material.color.setHex(tint);
-    destination.visible = !intro && !previewRows && !first;
+    destination.visible = !intro && !previewRows && !first && !ending;
     ring.scale.setScalar(civic ? civicRadius : radius);
     zone.scale.copy(ring.scale);
     destination.position.set(target.x, 0, target.z);
     beacon.visible = !near;
     beacon.position.y = 3.3 + Math.sin(time * 4) * .26;
     beacon.rotation.y = time * 2;
-    halo.visible = !intro && !previewRows && !first && slipView < .3;
+    halo.visible = !intro && !previewRows && !first && !ending && slipView < .3;
     halo.material.color.setHex(contact.risk >= .3 ? 0xff3446 : contact.risk ? 0xff8a32 : gold);
     halo.position.set(p.x, .055, p.z);
     halo.scale.setScalar(.61 + (reduceMotion.matches ? 0 : cheerPulse(cheerAge) * .28));
-    guide.visible = !intro && !previewRows && !first && !near && slipView < .3;
+    guide.visible = !intro && !previewRows && !first && !ending && !near && slipView < .3;
     const d = Math.max(.1, distance(p, target));
     guide.position.set(p.x + (target.x - p.x) / d * 2.45, .19, p.z + (target.z - p.z) / d * 2.45);
     guide.rotation.y = Math.atan2(p.x - target.x, p.z - target.z);
     // Keep a nearby floating collectible from obscuring the prop in midair.
     const inFlight = THREE.MathUtils.smoothstep(tossAge, .24, .5) *
       (1 - THREE.MathUtils.smoothstep(tossAge, .93, 1.2));
-    const showClose = first || (showAge > .12 && showAge < 3.6 && !calm);
+    const showClose = ending || first || (showAge > .12 && showAge < 3.6 && !calm);
     if (!showClose) profileSide = p.x > 3.7 ? -1 : 1;
     displayGear(march, time, calm, intro || !!previewRows || !!civic || slipView > .3 || showClose, tall);
     if (civic) for (const print of posters) print.visible = false;
@@ -571,7 +572,7 @@ function buildMarch(
     breeze.instanceMatrix.needsUpdate = true;
 
     // Open on a side view of the hand-held light, then return to the skyline.
-    clashView = calm || intro || previewRows || civic ? 0 : THREE.MathUtils.damp(clashView, clash.active ? 1 : 0, 7, dt);
+    clashView = calm || intro || previewRows || civic ? 0 : THREE.MathUtils.damp(clashView, clash.active || ending ? 1 : 0, 7, dt);
     const sky = reduceMotion.matches ? 0 : THREE.MathUtils.smoothstep(showAge, 0, .6) *
       THREE.MathUtils.smoothstep(artDuration('fireworks') - showAge, 0, .65);
     // Ease into a closer three-quarter view for the small handheld props.
@@ -694,6 +695,24 @@ function buildMarch(
             group.visible = false;
           }
         }
+      }
+    }
+    if (ending) {
+      // Rise over the march, then settle on the open hands. A static cut
+      // keeps the same finish visible when reduced motion is requested.
+      const blend = calm ? 1 : THREE.MathUtils.smoothstep(contact.surrenderTime, 0, 1.58);
+      // Allow room for both outstretched arms and the outside pair in
+      // landscape. Portrait focuses on the leading pair and the city above.
+      const fov = tall ? 52 : 44;
+      const halfWidth = tall ? 2.34 : 5.14;
+      const depth = 2.1 + Math.max(6.2, halfWidth / (camera.aspect * Math.tan(fov * Math.PI / 360)));
+      camera.position.lerp(closeup.set(.12, 2.7, contact.line + depth), blend);
+      if (!calm) camera.position.y += 1.55 * Math.sin(Math.PI * blend);
+      focus.lerp(closeup.set(0, .97, contact.line), blend);
+      camera.fov = THREE.MathUtils.lerp(camera.fov, fov, blend);
+      if (blend > .52) {
+        for (const {group} of people) group.visible = false;
+        turi.group.visible = false;
       }
     }
     camera.updateProjectionMatrix();
