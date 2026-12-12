@@ -3,8 +3,10 @@ import { createWetStreet } from './wetStreet';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { createWindSpray } from './windSpray';
+import { createRunoff } from './runoff';
+import type { createTrucks } from './waterCycle.mjs';
 
-type TankView = { model: 'white' | 'black', state: string, water: number, flowAge: number, z: number, homeZ: number };
+type TankView = ReturnType<typeof createTrucks>[number];
 
 const pi = Math.PI, half = pi / 2;
 const rubber = 0x14171c, steel = 0x9daab5, charcoal = 0x242d37, navy = 0x1b3048;
@@ -99,11 +101,13 @@ export function createWaterFleet() {
         #include <colorspace_fragment>
       }`
   });
-  const beacons = [0, 1].map(() => new THREE.MeshBasicMaterial({ color: 0x178dff, toneMapped: false }));
+  const beacons = Array.from({length: 4}, () => new THREE.MeshBasicMaterial({ color: 0x178dff, toneMapped: false }));
   const geometries: THREE.BufferGeometry[] = [];
   const meters: THREE.Mesh[] = [];
   const wheelSets: THREE.Mesh[][] = [];
   const glowBlue = new THREE.MeshBasicMaterial({ color: 0x65eaff, toneMapped: false });
+  const warning = new THREE.MeshBasicMaterial({ color: 0xff962b, toneMapped: false });
+  const bodies: THREE.Group[] = [], beams: THREE.Mesh[] = [];
 
   function truck(tanker: boolean) {
     const root = new THREE.Group();
@@ -236,7 +240,7 @@ export function createWaterFleet() {
     box(rubber,[0,roof + .068,barZ],[1.74,.077,.314],.032);
     box(steel,[0,roof + .167,barZ],[.43,.114,.259]);
     for (const [i,s] of [-1,1].entries()) {
-      const lamp = new THREE.Mesh(new RoundedBoxGeometry(.621,.127,.268,1,.043),beacons[i]);
+      const lamp = new THREE.Mesh(new RoundedBoxGeometry(.621,.127,.268,1,.043),beacons[i + (tanker ? 0 : 2)]);
       geometries.push(lamp.geometry);
       lamp.position.set(s * .534,roof + .171,barZ);
       root.add(lamp);
@@ -364,11 +368,17 @@ export function createWaterFleet() {
     const glow = mergeGeometries(lenses)!;
     for (const plane of lenses) plane.dispose();
     geometries.push(glow);
-    root.add(new THREE.Mesh(glow, headlights));
-    return root;
+    const beam = new THREE.Mesh(glow, headlights);
+    beams.push(beam);
+    root.add(beam);
+    bodies.push(root);
+    const mount = new THREE.Group();
+    mount.add(root);
+    return mount;
   }
   const white = truck(true), black = truck(false);
   const surfaces = [createWetStreet(white, false), createWetStreet(black, true)];
+  const runoff = [createRunoff(white, false), createRunoff(black, true)];
   const sprays = [createWindSpray(white, false), createWindSpray(black, true)];
   return {
     white, black,
@@ -377,23 +387,40 @@ export function createWaterFleet() {
         const tank = trucks.find(t => t.model === (i ? 'black' : 'white'));
         const age = tank?.state === 'flow' && tank.water > 0 ? tank.flowAge : -1;
         spray.update(time, reducedMotion, pair, age);
+        const failed = tank?.state === 'draining' || tank?.state === 'offline';
+        runoff[i].update(tank?.reserve ?? 0, tank?.drainAge ?? 0, reducedMotion);
+        // The body settles on compressed tyres. Keep the paving, shadow
+        // and pool on their original planes even as the body moves.
+        const sink = !failed ? 0 : reducedMotion || tank.state === 'offline' ? 1 :
+          THREE.MathUtils.smoothstep(tank.drainAge, 0, .94);
+        bodies[i].position.y = -.145 * sink;
+        beams[i].visible = !failed;
+        for (let j = 0; j < 2; j++) {
+          const bulb = beacons[2*i+j].color;
+          const pulse = reducedMotion ? 0 : Math.sin(time * 5) * (j ? -1 : 1);
+          if (!failed) bulb.setRGB(.026, .35 + .25 * pulse, 1);
+          else if (tank.state === 'offline') bulb.setHex(0x493c33);
+          else bulb.setRGB(1, .36 + .21*pulse, .02);
+        }
+        meters[i].material = failed ? warning : glowBlue;
         meters[i].scale.x = tank?.water ?? 0;
         meters[i].visible = meters[i].scale.x > .001;
         const roll = !reducedMotion && tank ? (tank.homeZ - tank.z) / .465 : 0;
-        for (const wheel of wheelSets[i]) wheel.rotation.x = roll;
+        for (const wheel of wheelSets[i]) {
+          wheel.rotation.x = failed ? 0 : roll;
+          wheel.scale.set(1 + .06 * sink, 1 - .145 / .465 * sink, 1);
+        }
       });
       for (const surface of surfaces) surface.update(time, reducedMotion);
-      const glow = reducedMotion ? 0 : Math.sin(time * 5);
-      beacons[0].color.setRGB(.026, .35 + .25 * glow, 1);
-      beacons[1].color.setRGB(.026, .35 - .25 * glow, 1);
     },
     dispose() {
       for (const spray of sprays) spray.dispose();
       for (const surface of surfaces) surface.dispose();
+      for (const effect of runoff) effect.dispose();
       white.removeFromParent();
       black.removeFromParent();
       for (const g of geometries) g.dispose();
-      for (const m of [finish, decals, headlights, glowBlue, ...beacons]) m.dispose();
+      for (const m of [finish, decals, headlights, glowBlue, warning, ...beacons]) m.dispose();
       map.dispose();
     }
   };

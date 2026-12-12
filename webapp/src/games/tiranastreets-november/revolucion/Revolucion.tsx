@@ -7,6 +7,7 @@ import { MovementStick } from '../MovementStick';
 import { captureCityPointer } from '../captureCityPointer';
 import { begin, chapters, distance, effects, goal, prints, pushProgress, readProgress, saveProgress, step } from './campaign.mjs';
 import { beatEnd, beatStart, winningGround } from './clash.mjs';
+import { pushSegments } from './waterCycle.mjs';
 import { arrestTime, warningTime } from './contact.mjs';
 import { supportUnits, unitSizes } from './formation.mjs';
 import { createStreet } from './scene';
@@ -27,8 +28,10 @@ type March = ReturnType<typeof begin>;
 type Tap = ArtKind | NeonAction | 'cheer';
 const hotkeys = new Map<number, Tap>(artKinds.map(kind => [artKeys[kind], kind]));
 hotkeys.set(6, 'laser').set(7, 'sling');
-const truckNames = { white: 'White tanker', black: 'Black truck', pair: 'Both' };
-const tankLabels: Record<string, string> = { parked: 'Ready', flow: 'Flow', leaving: 'Away', refill: 'Refill', returning: 'Return' };
+const truckNames = { white: 'White', black: 'Black', pair: 'Both', leak: 'Leak', patrol: 'Patrol' };
+const tankLabels: Record<TankReading['state'], string> = {
+  parked: 'Ready', flow: 'Flow', leaving: 'Away', refill: 'Refill', returning: 'Return', draining: 'Leak', offline: 'Offline'
+};
 const storage = () => {
   try { return window.localStorage; } catch { return undefined; }
 };
@@ -43,7 +46,7 @@ const tankReadings = (trucks: March['trucks']) => trucks.map(({model, state, wat
 function TankLevels({trucks, preview}: {trucks: TankReading[], preview?: keyof typeof truckNames}) {
   return <div className="rv-water-levels">
     {trucks.map(({model, state, water}) => {
-      if (preview && preview !== 'pair' && preview !== model) return null;
+      if (preview && preview !== 'pair' && preview !== 'leak' && preview !== model) return null;
       const level = Math.round(water * 100);
       return <div key={model} role="meter" data-state={state} aria-valuenow={level}
         aria-valuemin={0} aria-valuemax={100} aria-label={model + ' truck water · ' + tankLabels[state]}>
@@ -444,7 +447,9 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
 
   return <main className="rv" aria-label="Tirana 27 Revolucion">
     <div ref={host} className="rv-world" role="img" aria-label={previewTruck
-      ? previewTruck === 'pair' ? 'White and black trucks with drifting white and blue spray' : truckNames[previewTruck] + ' with water spray'
+      ? previewTruck === 'patrol' ? 'Two empty patrol cars with cracked glass' :
+        previewTruck === 'leak' ? 'Water draining from two stopped trucks' :
+        previewTruck === 'pair' ? 'White and black trucks with drifting white and blue spray' : truckNames[previewTruck] + ' truck with water spray'
       : previewRows ? `FNSH in ${previewRows} ${previewRows === 1 ? 'row' : 'rows'}` : 'Turi and the march in Tirana'} />
     {phase === 'loading' && <section className="rv-overlay"><div className="rv-panel">
       <div className="rv-kicker">Tirana 27</div>
@@ -487,20 +492,23 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       </div>
     </section>}
     {phase === 'preview' && <section className={previewTruck ? 'rv-preview rv-truck-preview' : 'rv-preview'}
-      aria-label={previewTruck ? 'Water truck preview' : 'FNSH preview'}>
+      aria-label={previewTruck ? 'Fleet preview' : 'FNSH preview'}>
       <div className="rv-preview-heading">
         <button className="rv-preview-back" aria-label="Back to briefing" title="Back to briefing"
           onClick={() => setPhase('briefing')}><ArrowLeft size={20} /></button>
         <div>
           <div className="rv-kicker"><MapPin size={13} /> {chapter.place}</div>
-          <strong>{previewTruck ? 'Water trucks' : `FNSH · ${unitSizes[stage]} officers`}</strong>
-          {previewTruck && <TankLevels trucks={demo} preview={previewTruck} />}
+          <strong>{previewTruck === 'patrol' ? 'FNSH · Operacionalja' : previewTruck === 'leak' ? 'Out of service' :
+            previewTruck ? 'Water trucks' : `FNSH · ${unitSizes[stage]} officers`}</strong>
+          {previewTruck && previewTruck !== 'patrol' && <TankLevels trucks={demo} preview={previewTruck} />}
         </div>
       </div>
-      {previewTruck ? <div className="rv-preview-options rv-truck-tabs" role="group" aria-label="Water trucks">
-        {(['white', 'black', 'pair'] as const).map(color => <button key={color} aria-pressed={color === previewTruck}
+      {previewTruck ? <div className="rv-preview-options rv-truck-tabs" role="group" aria-label="Fleet">
+        {(['white', 'black', 'pair', 'leak', 'patrol'] as const).map(color => <button key={color} aria-pressed={color === previewTruck}
           onClick={() => setPreview(color)}>
-          <i aria-hidden="true" style={{ background: color === 'pair' ? 'linear-gradient(90deg, white 50%, black 50%)' : color }} />{truckNames[color]}
+          {color === 'leak' ? <Droplet size={15} /> : color === 'patrol' ? <Zap size={15} /> :
+            <i aria-hidden="true" style={{ background: color === 'pair' ? 'linear-gradient(90deg, white 50%, black 50%)' : color }} />}
+          {truckNames[color]}
         </button>)}
       </div> : <div className="rv-preview-options rv-preview-rows" role="group" aria-label="Preview rows">
         {([1, 2, 3] as const).map(n => <button key={n} aria-pressed={n === previewRows}
@@ -536,6 +544,12 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
             <b style={{ width: Math.max(0, Math.min(1, filledSegments - i)) * 100 + '%' }} />
           </i>)}</div>
           {contest && <ClashMeter clash={view.clash} />}
+          {contest && view.index < 2 && <div className="rv-fleet-progress" role="meter"
+            aria-label="Progress towards taking a truck out of service" aria-valuemin={0} aria-valuemax={pushSegments}
+            aria-valuenow={Math.floor((filledSegments - view.index) * pushSegments)}>
+            <Truck size={13} /> Truck
+            {Array.from({length:pushSegments}, (_,i) => <i key={i} data-lit={filledSegments - view.index >= (i+1)/pushSegments} />)}
+          </div>}
         </div>
         <div className="rv-tools">
           <div className="rv-time" data-low={view.time <= 15}><Clock3 size={16} /> {clock(view.time)}</div>

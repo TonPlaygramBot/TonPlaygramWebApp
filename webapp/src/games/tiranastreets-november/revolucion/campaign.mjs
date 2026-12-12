@@ -6,7 +6,7 @@ import { civicChapter, civicRadius, civicRoute, startCivic, stepCivic } from './
 import { cheerItem, startCheerPickup, stepCheer } from './cheer.mjs';
 import { armorCapacity, blurFactor, gearFor, hasBonus, mistFactor, staggerFactor } from './gear.mjs';
 import { keepInLane } from './streetLayout.mjs';
-import { createTrucks, flowSeconds, moveTrucks, nextTruck, supplyWave, waterContact } from './waterCycle.mjs';
+import { createTrucks, flowSeconds, moveTrucks, nextTruck, retireTruck, supplyWave, waterContact } from './waterCycle.mjs';
 import { neonActive, startNeon, stepNeon } from './neon.mjs';
 
 // Distances are in scene units. The march travels towards negative Z.
@@ -118,19 +118,20 @@ const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const radius = 3.1;
 export const slipDuration = 1.65;
+export const patrolDelay = 1.25;
 export function begin(stage, bonus = false) {
   if (bonus) stage = civicRoute;
   const chapter = bonus ? civicChapter : chapters[stage];
   /** @type {Array<{type: keyof typeof effects, x: number, z: number, age: number, hit: boolean, source?: 'white'|'black'}>} */
   const hazards = [];
-  /** @type {Array<'objective' | 'rally' | 'pickup' | 'warning' | 'hit' | 'splash' | 'surrender' | 'win' | 'lose' | 'cheer' | 'encore' | 'clashBeat' | 'clashCall' | 'clashCounter' | 'clashBreak' | 'lineWarning' | 'disoriented' | 'marcherHeld' | import('./artActions.mjs').ArtCue | import('./neon.mjs').NeonCue>} */
+  /** @type {Array<'objective' | 'rally' | 'pickup' | 'warning' | 'hit' | 'splash' | 'surrender' | 'win' | 'lose' | 'cheer' | 'encore' | 'clashBeat' | 'clashCall' | 'clashCounter' | 'clashBreak' | 'lineWarning' | 'disoriented' | 'marcherHeld' | 'drain' | 'crackle' | import('./artActions.mjs').ArtCue | import('./neon.mjs').NeonCue>} */
   const events = [];
   return {
     stage, chapter, index: 0, outcome: '', elapsed: 0, seconds: chapter.seconds,
     civic: bonus ? startCivic() : null,
     player: { x: 0, z: 0, vx: 0, vz: 0 }, companion: !bonus && stage === 1 ? { x: 1.5, z: 1, lost: false, moving: false } : null,
     resolve: 100, stamina: 100, boost: 0, stagger: 0, blur: 0, sprinting: false,
-    trucks: bonus ? [] : createTrucks(stage), previousTruck: '', wet: 0,
+    trucks: bonus ? [] : createTrucks(stage), previousTruck: '', wet: 0, patrolAge: -1,
     clash: startClash(), view: startView(), contact: startContact(stage, chapter.stops[0]),
     slip: { age: -1, x: 0, z: 0 },
     gearPickups: bonus ? [] : gearFor(stage), equipped: { mask: false, goggles: false, helmet: false, vest: false, motorbike: false },
@@ -307,6 +308,7 @@ function advance(s, input, dt) {
     if (!near || s.clash.broken || s.stagger) return;
   }
   if (checkpointPush(s) < 1) return;
+  if (s.index < 2 && retireTruck(s.trucks, s.hazards)?.reserve) notify(s, 'drain');
   if (stop.kind === 'rescue') s.companion = { x: stop.x, z: stop.z, lost: false, moving: false };
   if (stop.kind === 'deliver') s.companion = null;
   s.joined += 3;
@@ -340,10 +342,25 @@ function advance(s, input, dt) {
   }
 }
 
+// The two empty patrol cars are part of the final street scene. Start their
+// sequence once on arrival, including a separate sound for the second car.
+function stepPatrol(s, dt) {
+  if (s.patrolAge < 0) {
+    if (s.index !== s.chapter.stops.length - 1 || !goal(s).near) return;
+    s.patrolAge = 0;
+    notify(s, 'crackle');
+  }
+  const before = s.patrolAge;
+  s.patrolAge += dt;
+  if (before < patrolDelay && s.patrolAge >= patrolDelay) notify(s, 'crackle');
+}
+
 // Mutate one live simulation. Callers pause by not stepping, and drain events after each frame.
 export function step(s, input, dt) {
   if (s.outcome) return;
   if (s.contact.surrenderTime) {
+    stepPatrol(s, dt);
+    moveTrucks(s.trucks, dt);
     stepSurrender(s, dt);
     return;
   }
@@ -378,5 +395,6 @@ export function step(s, input, dt) {
     notify(s, 'lose');
     return;
   }
+  stepPatrol(s, dt);
   advance(s, input, dt);
 }

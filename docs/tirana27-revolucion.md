@@ -24,11 +24,15 @@ Watch for an orange ring around a marcher near the line. The ring turns red as t
 
 Each story route has a white tanker and a black truck in opposite side lanes. Both are original designs with fictional plates and a blue water gauge above the cab. Turi, companions and followers share a walking boundary that moves with the vehicles. A truck away for refilling leaves its space open.
 
-Select **UJË** in the briefing to see both trucks on wet asphalt with low mist. Choose **White tanker** or **Black truck** for a closer view, or **Both** to see the pair again. The gallery shows a shortened refill cycle with percentages for each truck. Return with the back arrow or Escape. The gallery leaves mission time and saved progress unchanged.
+Select **UJË** in the briefing to see both trucks on wet asphalt with low mist. Choose **White** or **Black** for a closer view, or **Both** to see the pair again. The gallery shows a shortened refill cycle with percentages for each truck. Select **Leak** to watch both trucks drain or **Patrol** to see the FNSH and Operacionalja cars up close. The scenes repeat. Return with the back arrow or Escape. The gallery leaves mission time and saved progress unchanged.
 
 ### Water in story missions
 
 The two gauges below the equipment icons show which trucks are ready. Each scheduled water event needs a truck in its bay with water remaining. The vehicles take turns. When both are away, the event is skipped. A three-second wave empties one gauge. The empty truck backs away for four seconds, spends nine seconds offscreen refilling and takes four seconds to return. Pause freezes this cycle. Restarting resets both gauges.
+
+At each of the first two checkpoints, six marks beside the truck icon show the crowd’s progress. Winning the checkpoint takes one truck out of service for the rest of the attempt. Its spray stops and any remaining water drains into a shallow puddle over 5.4 seconds. The truck settles, its lights go out and its gauge reads **Offline**. A truck already away for refilling stays off the street. The puddles are cosmetic.
+
+When Turi reaches the final circle, the two parked patrol cars appear with cracked windows, firelight and smoke in a one-time sequence. The cars are empty. The scene follows the story and has no effect on resolve. Reduced motion keeps the cracked glass and omits the flames and smoke.
 
 White and cyan spray drifts forward along the edges of the boulevard. The nearby street animation uses the same clock and water supply. Its footprint is fixed by the chapter layout and never tracks people. Stepping in the outer ring or the receding water leaves visible droplets and a **Wet** badge without costing resolve, stamina or armor. Only the bright foamy inner ring can make Turi slip. Marchers caught inside it stumble apart and regroup.
 
@@ -101,7 +105,7 @@ Turning changes where the next firework opens above the skyline. Earlier bursts 
 | 1 | An egg leaves a white and gold splash. |
 | 2 | A tomato leaves red pulp and seeds. |
 | 3 | A print reveals a small scanned stone on a display base. The teal plastic base makes a short hollow tap and the brushed metal base rings. The two alternate with each reveal. |
-| 4 | A paper print reveals a green glass soda bottle sculpture with a printed flame emblem. |
+| 4 | The Flaka print curls and lands on the pavement. A copper halo and two swirls of golden petals reveal the sealed green soda bottle sculpture. |
 | 5 | Turi holds a long festival light low across his body with both hands. Five red bursts light the stars in sequence, with sparks and a red glow on the street. In third person the camera opens on his profile and pulls back to reveal the skyline. Reduced motion keeps the camera steady and fades the bursts in place. |
 | 8 | A paper bag marked MIELL leaves a cloud of flour and a white T27 pavement stencil. |
 

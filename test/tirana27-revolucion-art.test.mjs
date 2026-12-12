@@ -121,8 +121,8 @@ test('art leaves movement, sprint, rally progress, pickups and hazard damage unc
   for (const art of kinds) {
     const plain = begin(0), decorated = begin(0);
     plain.resolve = decorated.resolve = 65;
-    // Start the first wave while the route still crosses the foamy patch.
-    plain.nextEffect = decorated.nextEffect = 2;
+    // Cross the foamy patch before the first checkpoint retires its source.
+    plain.nextEffect = decorated.nextEffect = 1.25;
     for (let i = 0; i < 600; i++) {
       const { near, stop } = goal(plain);
       const input = near ? { ...idle, action: true } : {
@@ -132,6 +132,7 @@ test('art leaves movement, sprint, rally progress, pickups and hazard damage unc
       step(decorated, i % 270 === 0 ? { ...input, art } : input, dt);
     }
     assert.ok(plain.index > 0 && plain.events.includes('hit') && plain.events.includes('pickup'));
+    assert.ok(plain.events.indexOf('hit') < plain.events.indexOf('drain'));
     for (const key of ['player', 'stamina', 'boost', 'index', 'progress', 'resolve', 'seconds', 'prints', 'pickups', 'hazards', 'trucks', 'wet', 'slip']) {
       assert.deepEqual(decorated[key], plain[key], `${art} changed ${key}`);
     }

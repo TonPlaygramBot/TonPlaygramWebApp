@@ -4,14 +4,46 @@ import { parkingFor } from './streetLayout.mjs';
 export const flowSeconds = 3;
 const travelSeconds = 4;
 const refillSeconds = 9;
+export const drainSeconds = 5.4;
+export const pushSegments = 6;
 const ease = t => t * t * (3 - 2 * t);
 
-/** @typedef {'parked' | 'flow' | 'leaving' | 'refill' | 'returning'} TruckState */
+/** @typedef {'parked' | 'flow' | 'leaving' | 'refill' | 'returning' | 'draining' | 'offline'} TruckState */
 export function createTrucks(stage) {
   return parkingFor(stage).map(bay => ({
     ...bay, homeZ: bay.z, water: 1, flowAge: 0, travelAge: 0,
+    drainAge: 0, reserve: 0, offStreet: false,
     state: /** @type {TruckState} */ ('parked')
   }));
+}
+
+// A story transition, independent of the player's location and street art.
+// First clear the active wave, otherwise pick the next truck with water.
+// Even an empty truck can retire, but it cannot create a fresh puddle.
+export function retireTruck(trucks, hazards) {
+  const source = hazards.find(h => h.type === 'water')?.source;
+  const truck = trucks.find(t => t.model === source && (t.state === 'flow' || t.state === 'parked'))
+    ?? trucks.find(t => t.state === 'flow') ?? nextTruck(trucks)
+    ?? trucks.find(t => t.state === 'returning') ?? trucks.find(t => t.state === 'leaving')
+    ?? trucks.find(t => t.state === 'refill');
+  if (!truck) return;
+  for (let i = hazards.length - 1; i >= 0; i--) {
+    const h = hazards[i];
+    if (h.type === 'water' && h.source === truck.model) hazards.splice(i, 1);
+  }
+  truck.offStreet = truck.state === 'refill';
+  truck.reserve = truck.offStreet ? 0 : truck.water;
+  truck.water = truck.reserve;
+  truck.flowAge = truck.drainAge = 0;
+  truck.state = truck.reserve > 0 ? 'draining' : 'offline';
+  return truck;
+}
+
+function drain(truck, age) {
+  const t = Math.min(1, age / drainSeconds);
+  truck.drainAge = t * drainSeconds;
+  truck.water = truck.reserve * (1 - t) ** 2;
+  if (t >= 1) truck.state = 'offline';
 }
 
 // Alternate available vehicles, beginning with the first one along the route.
@@ -46,7 +78,11 @@ export function supplyWave(truck, age, dt) {
 
 export function moveTrucks(trucks, dt) {
   for (const truck of trucks) {
-    if (truck.state === 'flow') continue;
+    if (truck.state === 'flow' || truck.state === 'offline') continue;
+    if (truck.state === 'draining') {
+      drain(truck, truck.drainAge + dt);
+      continue;
+    }
     if (truck.state === 'parked') {
       if (!truck.water) leave(truck);
       continue;
@@ -104,6 +140,21 @@ export function previewStep(trucks, dt) {
       supplyWave(truck, truck.flowAge + delta, delta);
     } else {
       moveTrucks([truck], dt * (truck.state === 'refill' ? 4 : 1.7));
+    }
+  }
+}
+
+// Sample the same drain curve directly, so seeking and reduced motion
+// cannot accidentally run the refill clock or modify a story truck.
+export function previewBreakdown(trucks, elapsed, reduced) {
+  for (const t of trucks) {
+    const age = reduced ? 1.7 : elapsed % 10 - (t.model === 'white' ? 1 : 2.35);
+    t.state = 'parked';
+    t.water = 1;
+    t.flowAge = t.drainAge = t.reserve = 0;
+    if (age >= 0) {
+      retireTruck([t], []);
+      drain(t, age);
     }
   }
 }
