@@ -90,6 +90,7 @@ import { contentSecurityPolicy } from './config/contentSecurityPolicy.js';
 import authenticate, { optionalAuthenticate, verifyTelegramInitData } from './middleware/auth.js';
 import { resolveSocialUser } from './middleware/socialAuth.js';
 import { createPrivateCallStore } from './services/privateCallStore.js';
+import { registerFriendCallAccept } from './services/privateCallAcceptance.js';
 import { createSocialSocketRegistry, emitDirectSocket, emitLiveChatMembers } from './services/socialSocketRegistry.js';
 import {
   registerConnection,
@@ -711,6 +712,7 @@ const socialRegistry = createSocialSocketRegistry({
   io, resolveUser: resolveSocialUser,
   onRevoke: (accountId, reason) => privateCalls.endForAccount(accountId, reason),
   onExpire: (socket) => {
+    privateCalls.endForRecipientSocket(socket.data.socialAuth?.auth?.accountId, socket.id, 'authentication_expired');
     if ([...(socket.data.liveChatRooms || [])].some((id) => id.startsWith('livechat:friend-call-'))) {
       privateCalls.endForAccount(socket.data.socialAuth?.auth?.accountId, 'authentication_expired');
     }
@@ -724,7 +726,9 @@ const authenticateSocialSocket = socialRegistry.authenticate;
 const requireSocialSocket = socialRegistry.requireUser;
 app.set('socialSockets', socialSockets);
 app.set('emitSocialEvent', emitSocialEvent);
+const bindPrivateCallRecipientSocket = process.env.MESSENGER_CALL_SOCKET_OWNER_STAGING === 'true';
 const privateCalls = createPrivateCallStore({
+  bindRecipientSocket: bindPrivateCallRecipientSocket,
   onEnd(call, reason) {
     emitSocialEvent([call.fromAccountId, call.toAccountId], 'friendCall:ended', { roomId: call.roomId, reason });
     const roomId = `livechat:${call.roomId}`;
@@ -3674,7 +3678,7 @@ io.on('connection', (socket) => {
     if (String(roomId).trim().startsWith('friend-call-')) {
       try {
         privateUser = await requireSocialSocket(socket);
-        if (!privateCalls.canJoin(roomId, privateUser.accountId)) throw new Error('Call unavailable');
+        if (!privateCalls.canJoin(roomId, privateUser.accountId, socket.id)) throw new Error('Call unavailable');
       } catch {
         socket.emit('liveChat:room-full', { roomId: String(roomId), message: 'This private call is unavailable. Sign in again if needed.' });
         return;
@@ -3779,7 +3783,7 @@ io.on('connection', (socket) => {
       const auth = socket.data.socialAuth;
       const target = io.sockets.sockets.get(targetSocketId)?.data?.socialAuth;
       if (!(auth?.expiresAt > Date.now()) || !(target?.expiresAt > Date.now()) ||
-          !privateCalls.canJoin(roomId, auth.auth.accountId) || !privateCalls.canJoin(roomId, target.auth.accountId) ||
+          !privateCalls.canJoin(roomId, auth.auth.accountId, socket.id) || !privateCalls.canJoin(roomId, target.auth.accountId, targetSocketId) ||
           privateCalls.get(roomId)?.state !== 'accepted') return;
       if (JSON.stringify(data).length > 128000) return;
     }
@@ -3825,20 +3829,12 @@ io.on('connection', (socket) => {
     } catch { cb?.({ success: false, error: 'reauthentication_required' }); }
   });
 
-  socket.on('friendCall:accept', async ({ roomId } = {}, cb) => {
-    try {
-      const user = await requireSocialSocket(socket);
-      const call = privateCalls.accept(roomId, user.accountId);
-      if (!call) return cb?.({ success: false, error: 'Call unavailable' });
-      emitSocialEvent([call.fromAccountId, call.toAccountId], 'friendCall:accepted', { roomId: call.roomId });
-      cb?.({ success: true, call });
-    } catch { cb?.({ success: false, error: 'reauthentication_required' }); }
-  });
+  registerFriendCallAccept(socket, { privateCalls, requireSocialSocket, emitSocialEvent, bindPrivateCallRecipientSocket });
   for (const [event, reason] of [['friendCall:reject', 'declined'], ['friendCall:end', 'ended']]) {
     socket.on(event, async ({ roomId } = {}, cb) => {
       try {
         const user = await requireSocialSocket(socket);
-        const success = privateCalls.end(roomId, user.accountId, reason);
+        const success = privateCalls.end(roomId, user.accountId, reason, socket.id);
         cb?.({ success, ...(success ? {} : { error: 'Call unavailable' }) });
       } catch { cb?.({ success: false, error: 'reauthentication_required' }); }
     });
@@ -4120,6 +4116,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('disconnecting', () => {
+    privateCalls.endForRecipientSocket(socket.data.socialAuth?.auth?.accountId, socket.id);
     removeSocialSocket(socket);
     removeSocketFromLiveChat(socket);
     clearSocketLobbySeats();
