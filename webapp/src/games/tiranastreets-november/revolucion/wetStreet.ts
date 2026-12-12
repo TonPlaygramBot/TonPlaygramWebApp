@@ -14,10 +14,10 @@ export function createWetStreet(truck: THREE.Group, black: boolean) {
   grain.generateMipmaps = true;
   grain.needsUpdate = true;
 
-  const time = { value: 0 };
+  const time = { value: 0 }, night = { value: 0 }, lit = { value: 1 }, brake = { value: 0 };
   const material = new THREE.ShaderMaterial({
     uniforms: {
-      time, grain: { value: grain }, hood: { value: black ? 3.09 : 3.28 },
+      time, night, lit, brake, grain: { value: grain }, hood: { value: black ? 3.09 : 3.28 },
       roof: { value: black ? 2.39 : 2.97 }, paint: { value: new THREE.Color(black ? 0x283644 : 0xc6d0da) }
     },
     transparent: true, depthWrite: false, toneMapped: false,
@@ -34,7 +34,7 @@ export function createWetStreet(truck: THREE.Group, black: boolean) {
     fragmentShader: `
       varying vec3 view;
       varying vec2 p;
-      uniform float time, hood, roof;
+      uniform float time, hood, roof, night, lit, brake;
       uniform vec3 paint;
       uniform sampler2D grain;
       float noise(vec2 at) { return texture2D(grain, at).r; }
@@ -78,14 +78,17 @@ export function createWetStreet(truck: THREE.Group, black: boolean) {
         reflection *= 1. - grille * .82;
         vec3 sky = mix(vec3(.31,.42,.57), vec3(.055,.086,.12), smoothstep(.07, .74, ray.y));
         vec3 tint = mix(sky, reflection, body);
-        // Project both warm lamps onto the film, broadening their highlights
-        // along the eye direction as the surface roughness increases.
-        vec2 lens = p - slope * .92;
-        vec2 delta = vec2(abs(lens.x) - .81, lens.y + hood + .15);
-        float lamps = exp(-dot(delta * delta, vec2(23., 1.4))) * smoothstep(.2, .75, -ray.z);
-        float glow = lamps * (.69 + glitter * .7 + wave * .57);
-        tint += vec3(1., .82, .52) * glow;
         tint += vec3(.12,.28,.48) * max(0., wave + .8 * swell) * (1. - body);
+        tint *= mix(vec3(1.), vec3(.12,.17,.24), night);
+        // Sample just the pair of lamps facing this camera. Orbit views can
+        // see the lower tail lights as a braking truck comes to rest.
+        float back = step(0., ray.z);
+        vec2 lens = p - slope * mix(.92, .575, back);
+        vec2 delta = vec2(abs(lens.x) - .81, lens.y - mix(-hood - .15, hood + .05, back));
+        float lamps = lit * exp(-dot(delta * delta, vec2(23., 1.4))) * smoothstep(.2, .75, abs(ray.z));
+        float glow = lamps * (.69 + glitter * .7 + wave * .57);
+        vec3 tail = vec3(1.,.025,.01) * (.24 + .76 * brake);
+        tint += mix(vec3(1., .82, .52), tail, back) * glow;
         float dark = band(p.x, .84, .84) * band(p.y, hood - .2, .76);
         tint *= (1. - .91 * dark) * (.78 + .35 * glitter);
         float alpha = wet * (.52 + .17 * body + .42 * lamps + .09 * swell);
@@ -100,8 +103,11 @@ export function createWetStreet(truck: THREE.Group, black: boolean) {
   patch.renderOrder = -1;
   truck.add(patch);
   return {
-    update(elapsed: number, reduced: boolean) {
+    update(elapsed: number, reduced: boolean, darkness = 0, active = true, braking = 0) {
       time.value = reduced ? 0 : elapsed;
+      night.value = darkness;
+      lit.value = active ? 1 : 0;
+      brake.value = braking;
     },
     dispose() {
       patch.removeFromParent();

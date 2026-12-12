@@ -76,6 +76,11 @@ export function supplyWave(truck, age, dt) {
   return true;
 }
 
+// Keep the suspension cycle and scene motion on exactly the same path.
+export function refillSpan(truck) {
+  return Math.min(23, 68 + truck.homeZ);
+}
+
 export function moveTrucks(trucks, dt) {
   for (const truck of trucks) {
     if (truck.state === 'flow' || truck.state === 'offline') continue;
@@ -99,7 +104,7 @@ export function moveTrucks(trucks, dt) {
     const departing = truck.state === 'leaving';
     const progress = Math.min(1, truck.travelAge / travelSeconds);
     // Stay in the side lane and stop before the assembly at the far end.
-    truck.z = truck.homeZ - Math.min(23, 68 + truck.homeZ) * ease(departing ? progress : 1 - progress);
+    truck.z = truck.homeZ - refillSpan(truck) * ease(departing ? progress : 1 - progress);
     if (progress >= 1) {
       truck.state = departing ? 'refill' : 'parked';
       truck.flowAge = truck.travelAge = 0;

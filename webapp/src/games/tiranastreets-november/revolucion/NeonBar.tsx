@@ -1,4 +1,4 @@
-import { lightDuration, popTimes, slingDuration, starsReady, type NeonAction, type startNeon } from './neon.mjs';
+import { burstTime, lightDuration, paintColors, slingDuration, paintReady, type NeonAction, type startNeon } from './neon.mjs';
 import type { BindDisplay } from './ArtBar';
 
 type Props = {
@@ -15,14 +15,15 @@ export function NeonBar({ neon, index, laserReady, slingReady, choose, bind, hol
   const { age, slingAge, linked, reward, usedAt } = neon;
   const waiting = age >= 0 && slingAge < 0;
   const chain = waiting && slingReady;
-  const status = waiting ? (chain ? 'Tap Slingshot' : 'Lighting up') :
-    slingAge >= 0 ? (linked ? 'Neon combo' : 'Star pop') :
+  const color = paintColors[neon.total % paintColors.length];
+  const count = neon.total === 1 ? '1 splash' : neon.total + ' splashes';
+  const status = waiting ? (chain ? 'Tap Paintball' : 'Lighting up') :
+    slingAge >= 0 ? (holding ? 'Drag to paint' : linked ? 'Neon combo' : slingAge < burstTime ? 'Paintball' : count) :
     usedAt === index ? 'Bonus claimed' : '';
   return <div className="rv-neon" role="group" aria-label="Neon show">
     {status && <span className="rv-neon-tip" role="status" data-lit={chain || reward}>
       {status}
-      {slingAge >= 0 && <b aria-hidden="true">{popTimes.map(at =>
-        <i key={at} data-lit={slingAge >= at}>★</i>)}</b>}
+      {slingAge >= 0 && <b className="rv-paint-swatch" style={{ background: color }} aria-hidden="true" />}
     </span>}
     <button type="button" aria-keyshortcuts="6" aria-label="Laser" title="Laser light show"
       data-active={age >= 0} disabled={!laserReady} onClick={() => choose('laser')}>
@@ -34,25 +35,19 @@ export function NeonBar({ neon, index, laserReady, slingReady, choose, bind, hol
         <path d="M10 26h12" stroke="#fff6dd" strokeLinecap="round" strokeWidth="3"/>
       </svg>
       Laser
-      {waiting && <i style={{ transform: 'scaleX(' + (chain ? (lightDuration - age) / (lightDuration - starsReady) : age / starsReady) + ')' }} />}
+      {waiting && <i style={{ transform: 'scaleX(' + (chain ? (lightDuration - age) / (lightDuration - paintReady) : age / paintReady) + ')' }} />}
     </button>
-    <button type="button" aria-keyshortcuts="7" aria-label="Slingshot" title="Slingshot star pop"
+    <button type="button" aria-keyshortcuts="7" aria-label="Paintball" title="Paintball mural"
       data-ready={chain} data-active={slingAge >= 0} disabled={!slingReady && !holding} {...bind('sling')}>
       <kbd>7</kbd>
       <svg viewBox="0 0 32 28" width="29" height="25" aria-hidden="true" fill="none" strokeLinejoin="round">
-        <path d="M6 4Q16 13 26 4" stroke="#ffae36" strokeWidth="1.8"/>
-        <path d="M3 3Q5 0 8 2C9 12 13 13 16 15C19 13 23 12 24 2Q27 0 29 3C28 14 20 16 19 20V26Q16 28 13 26V20C12 16 4 14 3 3Z"
-          fill="#b96432" stroke="#ffd68a" strokeWidth="1.2"/>
-        <path d="M6 7Q7 13 15 17M26 7Q25 13 19 16" stroke="#f49a4a" strokeWidth="2.4" strokeLinecap="round"/>
-        <path d="M2 4 9 3M23 3 30 4" stroke="#ed4243" strokeWidth="2.8"/>
-        <path d="M3 6 9 5M23 5 29 6" stroke="#ffde68" strokeWidth="1.5"/>
-        <rect x="12.5" y="18" width="7" height="8" rx="1.5" fill="#712032" stroke="#ffb959"/>
-        <path d="M13 21 19 19M13 24 19 22" stroke="#dc5645" strokeWidth="1.5"/>
-        <circle cx="16" cy="8.5" r="5.8" fill="#ffb125" opacity=".27"/>
-        <path d="m16 3.5 1.5 3.2 3.5.5-2.5 2.4.6 3.4-3.1-1.6-3.1 1.6.6-3.4L11 7.2l3.5-.5Z"
-          fill="#ffda36" stroke="#fff5ae"/>
+        <path d="M13 7 8 1l1 8-8 1 7 4-5 8 10-3 2 8 4-8 9 5-3-9 6-4-9-1 1-8-6 6Z" fill={color} />
+        <circle cx="16" cy="13" r="9" fill={color} stroke="white" strokeWidth="1.5" />
+        <path d="M9 11a7 7 0 0 1 11-4q-7 0-11 4" fill="#fff" />
+        <path d="M8 15q8 7 16-2a8 8 0 0 1-16 2" fill="#151324" opacity=".7" />
+        <circle cx="5" cy="5" r="2" fill={color} /><circle cx="29" cy="18" r="1.8" fill={color} />
       </svg>
-      Slingshot
+      Paintball
       {slingAge >= 0 && <i style={{ transform: 'scaleX(' + (1 - slingAge / slingDuration) + ')' }} />}
     </button>
   </div>;

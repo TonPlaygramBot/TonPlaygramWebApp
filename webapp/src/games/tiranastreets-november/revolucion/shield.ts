@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { releaseTime } from './artActions.mjs';
 import { solveHumanoidLimb } from '../street-career/humanoidRig.mjs';
 
 function panelPrint() {
@@ -145,18 +146,20 @@ export function shieldPose(rig: THREE.Object3D, shield: THREE.Group | undefined,
         if (shield) for (const f of arm.fingers) f.finger.quaternion.copy(f.open);
       }
     },
-    update(dt:number,stride:number,alert:number,surrender=0) {
+    update(dt:number,stride:number,alert:number,surrender=0,passAge=-1) {
       clock += dt;
       lift = THREE.MathUtils.damp(lift,THREE.MathUtils.clamp(alert,0,1),5,dt);
       const breath = Math.sin(clock*2.15);
       const sway = Math.sin(clock*6.4)*stride;
       const lower = THREE.MathUtils.smoothstep(surrender,delay,.43+delay);
       const release = THREE.MathUtils.smoothstep(surrender,.20+delay,.77+delay);
+      const passing = passAge >= 0 ? THREE.MathUtils.smoothstep(passAge,0,.17)
+        * (1-THREE.MathUtils.smoothstep(passAge,releaseTime+.09,.92)) : 0;
       // Let each panel tip away, pivoting on its bottom edge. Hands leave
       // the handles before the panel settles on the pavement.
       if (shield) {
         const tip = THREE.MathUtils.smoothstep(surrender,.31+delay,.75+delay);
-        shield.position.set((.014*breath+.03*sway)*(1-lower),
+        shield.position.set((.014*breath+.03*sway)*(1-lower)-.17*passing,
           THREE.MathUtils.lerp(.972+.134*lift+.008*breath+.036*Math.abs(sway),.605,lower)
             - .57 * (1-Math.cos(tip*Math.PI/2)), -.337+.021*lift - .11*lower - .57*Math.sin(tip*Math.PI/2));
         shield.rotation.set((.067-.05*lift+.009*breath)*(1-lower) - tip*Math.PI/2,
@@ -178,6 +181,13 @@ export function shieldPose(rig: THREE.Object3D, shield: THREE.Group | undefined,
           arm.wrist.getWorldPosition(target);
           target.lerp(body.localToWorld(point.set(sign*.29,1.25,-.41)),signal);
         }
+        // When the player passes the rally ball, free one palm and let the
+        // other hand keep the panel. Blend out the gesture after release.
+        const reach = sign > 0 ? passing : 0;
+        if (reach) {
+          const pass = THREE.MathUtils.smoothstep(passAge,.23,releaseTime+.09);
+          target.lerp(body.localToWorld(point.set(.43,1.11+.22*pass,-.46-.16*pass)),reach);
+        }
         if (release > 0) {
           const arc = Math.sin(Math.PI * release);
           target.lerp(body.localToWorld(point.set(sign*(.385+.015*breath),1.69+.02*sign+.012*breath,-.15)),release);
@@ -186,9 +196,9 @@ export function shieldPose(rig: THREE.Object3D, shield: THREE.Group | undefined,
         solveHumanoidLimb(rig,mapped,arm.side,target);
         arm.wrist.parent!.getWorldQuaternion(parent).invert();
         if (shield) arm.wrist.quaternion.copy(parent).multiply(orientation).multiply(arm.grip);
-        const open = shield ? release : Math.max(lift,release);
+        const open = Math.max(reach, shield ? release : Math.max(lift,release));
         arm.wrist.quaternion.slerp(parent.multiply(facing).multiply(arm.open),open);
-        if (shield) for (const f of arm.fingers) f.finger.quaternion.copy(f.rotation).slerp(f.open,release);
+        if (shield) for (const f of arm.fingers) f.finger.quaternion.copy(f.rotation).slerp(f.open,open);
       }
     }
   };

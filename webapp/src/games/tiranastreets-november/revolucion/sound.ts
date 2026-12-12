@@ -10,11 +10,10 @@ const phrases = {
   lose: [349, 294, 220, 147]
 };
 
-const starNotes = { star1: 587, star2: 740, star3: 880 };
 type Cue = keyof typeof phrases | ArtCue | 'cheer' | 'encore'
   | 'clashBeat' | 'clashCall' | 'clashCounter' | 'clashBreak'
   | 'lineWarning' | 'disoriented' | 'marcherHeld' | 'surrender'
-  | 'laser' | 'sling' | keyof typeof starNotes | 'neon' | 'splash' | 'drain' | 'crackle';
+  | import('./neon.mjs').NeonCue | 'splash' | 'drain' | 'crackle';
 
 type Surface = 'metal' | 'plastic';
 
@@ -274,25 +273,19 @@ export class MarchAudio {
         this.note(now + .045, 440, .36, .13, 880);
         this.note(now + .09, 740, .36, .09, 1480);
         return;
-      case 'sling':
-        this.note(now, 587, .12, .18, 330);
-        this.note(now + .052, 330, .3, .19, 440);
-        this.note(now + .12, 880, .22, .06);
-        return;
-      // The campaign clock triggers each pop as its star lights up.
-      case 'star1':
-      case 'star2':
-      case 'star3': {
-        const hz = starNotes[name];
-        this.note(now, hz, .24, .2);
-        this.note(now, hz * 1.5, .09, .08, hz * 2);
-        return;
-      }
+      case 'paint':
       case 'neon':
-        this.note(now, starNotes.star3, .38, .22);
-        this.note(now + .055, 1175, .42, .16);
-        this.note(now + .11, 1480, .4, .12);
-        this.note(now + .165, 1760, .36, .08);
+        // A short wet splat, with the existing local recording when available.
+        if (this.art) {
+          const splash = this.ctx.createBufferSource();
+          splash.buffer = this.art;
+          splash.playbackRate.value = 1.18;
+          splash.connect(this.master!);
+          splash.start(now, 1, .49);
+        }
+        this.note(now, 0, .088, .29);
+        this.note(now + .018, 0, .21, .14);
+        this.note(now + .072, 0, .13, .063);
         return;
       case 'cheer':
       case 'encore':

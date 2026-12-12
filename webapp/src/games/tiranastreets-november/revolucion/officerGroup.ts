@@ -31,8 +31,8 @@ export function createOfficerGroup(scene: THREE.Group, police: Awaited<ReturnTyp
   let preview = false;
   let far = false;
 
-  function draw(march: March, dt: number, previewRows: number, people: Actor[], floor: number) {
-    if (march.civic && !previewRows) {
+  function draw(march: March, dt: number, previewRows: number, people: Actor[], floor: number, calm = false) {
+    if ((march.civic || march.session) && !previewRows) {
       distant.visible = false;
       for (const officer of officers) officer.group.visible = false;
       return 0;
@@ -67,6 +67,8 @@ export function createOfficerGroup(scene: THREE.Group, police: Awaited<ReturnTyp
         continue;
       }
       const pos = group.position.set(x, floor, z);
+      group.rotation.x = preview || calm ? 0 : -contact.officers[i].lean;
+      group.rotation.z = preview || calm ? 0 : contact.officers[i].tilt;
       let nearest: { x: number; z: number } = march.player;
       let gap = distance(pos, nearest);
       if (!preview) {
@@ -95,6 +97,8 @@ export function createOfficerGroup(scene: THREE.Group, police: Awaited<ReturnTyp
       group.visible = !preview && !march.civic && member.visible;
       if (!group.visible) continue;
       group.position.set(member.x, floor, member.z);
+      group.rotation.x = calm ? 0 : -member.lean;
+      group.rotation.z = calm ? 0 : member.tilt;
       const index = members.length + i;
       const attending = index === contact.attending;
       const target = attending ? contact.followers[contact.marcherIndex] : march.player;

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { popTimes } from './neon.mjs';
+import { burstTime } from './neon.mjs';
 
 const { PI, cos, sin } = Math;
 
@@ -166,10 +166,7 @@ export function createStarSouvenir() {
   return {
     group, pendant,
     update(age: number, reduced: boolean) {
-      let beat = 0;
-      if (!reduced) {
-        for (const at of popTimes) beat = Math.max(beat, 1 - THREE.MathUtils.smoothstep(Math.abs(age - at), 0, .14));
-      }
+      const beat = reduced ? 0 : 1 - THREE.MathUtils.smoothstep(Math.abs(age - burstTime), 0, .14);
       enamel.emissiveIntensity = .24 + 1.48 * beat;
       band.scale.y = 1 + .33 * beat;
       pendant.position.y = band.position.y - .03 * band.scale.y;

@@ -1,0 +1,329 @@
+// The player and all agents use the march's local street coordinates. The caller
+// advances this plain data on the campaign clock, including during camera changes.
+import { keepInLane, shieldReadiness } from './streetLayout.mjs';
+import { waterContact } from './waterCycle.mjs';
+
+/** @typedef {'idle'|'walk'|'gather'|'chant'|'react'|'contact'|'stumble'|'recover'|'disperse'} CrowdState */
+/** @typedef {'fnsh'|'shqiponjat'|'operacionalja'|'civilian'} CrowdUnit */
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+const scale = value => clamp(value, 0, 100);
+const body = .78;
+const stumble = .52, recover = .86;
+
+// One empty border cell on every edge avoids special cases in the neighbour
+// loop. The cell side is at least the longest local interaction radius.
+const cell = 2;
+const columns = Math.ceil(17.4 / cell) + 2;
+const rows = Math.ceil(73 / cell) + 2;
+const cellIndex = a => 1 + Math.floor((a.x + 8.7) / cell) + (1 + Math.floor((a.z + 70) / cell)) * columns;
+
+export function createCrowd(count = 60, seed = 27, tension = 45) {
+  const size = clamp(Math.round(count), 30, 200);
+  const officers = Math.round(size * .3);
+  const random = () => ((seed = Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
+  const agents = Array.from({ length: size }, (_, id) => {
+    const police = id < officers;
+    const index = police ? id : id - officers;
+    const side = police ? -1 : 1;
+    const total = police ? officers : size - officers;
+    const width = Math.min(14, Math.ceil(Math.sqrt(total * (police ? 6 : 1.65))));
+    const row = Math.floor(index / width);
+    const lane = index % width - (Math.min(width, total - row * width) - 1) / 2;
+    const offset = lane * (police ? .91 : 1.06) + (random() - .5) * (police ? .1 : .18);
+    // Keep smaller marches spread along the route as well. The civilian
+    // group starts in loose clusters rather than repeating the officer rows.
+    const spacing = police ? 1.03 : clamp(6.72 / (Math.ceil(total / width) - 1), 1, 2.25);
+    const depth = row * spacing + (random() - .5) * (police ? .19 : Math.min(.6, spacing - .8));
+    const x = offset;
+    const z = -10 + side * (1.75 + depth);
+    const unit = !police ? 'civilian' : id % 8 === 7 ? 'operacionalja' : id % 8 === 6 ? 'shqiponjat' : 'fnsh';
+    return {
+      id, faction: /** @type {'marcher'|'police'} */ (police ? 'police' : 'marcher'),
+      unit: /** @type {CrowdUnit} */ (unit), side, offset, depth,
+      x, z, vx: 0, vz: 0, yaw: police ? Math.PI : 0,
+      goal: { x, z }, phase: random() * Math.PI * 2, pace: 1.45 + random() * 1.15,
+      stamina: 75 + random() * 25, morale: 60 + random() * 30,
+      tension: scale(tension + (random() - .5) * 18), resolve: 70 + random() * 30,
+      state: /** @type {CrowdState} */ ('idle'), stateTime: 0,
+      shield: 0, wet: 0, distress: 0, balance: 100, touching: false,
+      danger: 10, neighbours: 0, cooldown: 0, impact: 0, slipping: false,
+      chanting: false, dispersing: false, cell: 0, startled: false
+    };
+  });
+  return {
+    agents, tick: 0, event: '', heads: new Int16Array(columns * rows), next: new Int16Array(size),
+    metrics: { contacts: 0, nearby: 0, stumbles: 0, tension: scale(tension), meanMorale: 75,
+      pressure: 0, touching: false, pushed: false, pairs: 0, decisions: 0 }
+  };
+}
+
+/** @typedef {ReturnType<typeof createCrowd>['agents'][number]} CrowdAgent */
+
+function change(a, state) {
+  if (a.state !== state) {
+    a.state = state;
+    a.stateTime = 0;
+  }
+}
+
+// Each character has an independent destination on the street, a walking pace,
+// and a different phase of the chant. The two groups meet at the event focus.
+function decide(a, frame, distance2, dt) {
+  const { event, time, action, focus } = frame;
+  if (frame.escort?.id === a.id) {
+    const { moving, x, z } = frame.escort;
+    a.goal.x = moving ? x : a.x;
+    a.goal.z = moving ? z : a.z;
+    a.chanting = a.dispersing = false;
+    return;
+  }
+  const police = a.side < 0;
+  const influence = distance2 < 4.8 ** 2 && action && police === frame.police;
+  const sway = Math.sin(time * .7 + a.phase);
+  a.dispersing = event === 'disperse' || a.resolve < 24 || a.stamina < (a.dispersing ? 36 : 12);
+  const close = !a.dispersing && event !== 'calm' && (event === 'clash' || a.tension > 72);
+  const grouping = event === 'gather' || event === 'arrival';
+  const spread = a.dispersing ? 1.21 : grouping ? .89 : 1;
+  const gap = a.dispersing ? 4.4 + 1.7 * sway : close ? -.24 :
+    event === 'calm' ? 3.35 : event === 'march' ? 1.04 : 1.72;
+  const swayWidth = police ? .24 : .87;
+  const joining = event === 'arrival' && a.id % 4 === 1;
+  const lane = a.offset * (joining ? .43 : spread);
+  a.goal.x = clamp(focus.x + lane + swayWidth * sway, -8.3, 8.3);
+  a.goal.z = clamp(focus.z + a.side * (a.depth * (joining ? .4 : 1) + gap + swayWidth * Math.cos(time * .92 + a.phase)), -69.7, 2.8);
+  // Steer away from the vehicle envelope before contact. A returning
+  // tanker gives walkers time to clear its parking space during the last
+  // part of the refill, without reactivating the collider prematurely.
+  for (const truck of frame.trucks) {
+    if (truck.offStreet || truck.state === 'refill' && truck.water < .77) continue;
+    if (Math.abs(a.z - truck.z) >= 6 || a.goal.x * truck.x <= 0) continue;
+    const edge = clamp((Math.abs(a.z - truck.z) - 4) / 2, 0, 1);
+    a.goal.x *= .69 + .31 * edge;
+  }
+  a.chanting = !police && (influence || event === 'chant' || grouping && sway > .4);
+  if (influence) {
+    a.morale = Math.min(100, a.morale + 18 * dt);
+    a.goal.z -= a.side * .55;
+  }
+}
+
+function constrain(a, frame) {
+  const x = a.x;
+  keepInLane(a, frame.stage, frame.trucks);
+  if (a.x !== x) a.vx = 0;
+  if (a.z < -70 || a.z > 3) {
+    a.z = clamp(a.z, -70, 3);
+    a.vz = 0;
+  }
+}
+
+function senseStreet(a, frame, dt) {
+  a.wet = Math.max(0, a.wet - dt);
+  a.distress = Math.max(0, a.distress - dt);
+  if (frame.event === 'rain') a.wet = 1;
+  let slip = false;
+  for (const h of frame.hazards) {
+    if (h.age < 0) continue;
+    const size = frame.effects?.[h.type];
+    if (!size) continue;
+    if (h.type === 'water') {
+      const hit = waterContact(a, h, size);
+      if (hit !== 'dry') a.wet = 3.6;
+      if (hit === 'slip') slip = true;
+    } else if (((a.x - h.x) / size.width) ** 2 + ((a.z - h.z) / size.depth) ** 2 <= 1) {
+      a.distress = .64;
+    }
+  }
+  if (slip && !a.slipping && !a.cooldown) {
+    a.impact = 100;
+    a.vz += 2.4;
+  }
+  a.slipping = slip;
+}
+
+function move(a, frame, dt) {
+  const fallen = a.state === 'stumble' || a.state === 'recover';
+  const dx = a.goal.x - a.x, dz = a.goal.z - a.z;
+  const gap = Math.sqrt(dx * dx + dz * dz);
+  const pace = frame.escort?.id === a.id ? 1.58 : a.pace * (a.dispersing ? 1.38 : 1) * (.55 + .0045 * a.stamina);
+  const step = fallen || gap < .16 ? 0 : Math.min(1.8, pace / gap);
+  const blend = 1 - Math.exp(-(fallen ? 3.5 : 6.2) * dt);
+  a.vx += (dx * step - a.vx) * blend;
+  a.vz += (dz * step - a.vz) * blend;
+  a.x += a.vx * dt;
+  a.z += a.vz * dt;
+  constrain(a, frame);
+}
+
+// Bodies have soft personal space outside solid contact. Contact with an active
+// shield extends the front of its collider. The impulse depends on relative
+// closing speed, so standing in a group cannot repeatedly trigger a fall.
+function shield(a, nx, nz) {
+  if (!a.shield) return 0;
+  const front = -Math.sin(a.yaw) * nx - Math.cos(a.yaw) * nz;
+  return .24 * a.shield * Math.max(0, front);
+}
+
+function collide(a, b, dt, metrics) {
+  const dx = b.x - a.x, dz = b.z - a.z;
+  const d2 = dx * dx + dz * dz;
+  if (d2 > cell * cell) return;
+  const distance = Math.sqrt(d2);
+  const nx = distance > 0 ? dx / distance : 1, nz = distance > 0 ? dz / distance : 0;
+  const opposing = a.side !== b.side;
+  const reach = body + (opposing ? shield(a, nx, nz) + shield(b, -nx, -nz) : 0);
+  if (opposing) {
+    a.danger = Math.min(a.danger, distance);
+    b.danger = Math.min(b.danger, distance);
+    if (distance < reach + .08) {
+      a.touching = b.touching = true;
+      metrics.contacts++;
+    }
+  } else {
+    a.neighbours++;
+    b.neighbours++;
+    if (a.state === 'stumble') b.startled = true;
+    if (b.state === 'stumble') a.startled = true;
+    // Local alignment eases crowd flow without locking anyone to a leader.
+    const flow = .6 * dt;
+    const dvx = (b.vx - a.vx) * flow, dvz = (b.vz - a.vz) * flow;
+    a.vx += dvx; a.vz += dvz;
+    b.vx -= dvx; b.vz -= dvz;
+  }
+  const overlap = reach - distance;
+  if (overlap < -.32) return;
+  const separation = Math.max(0, overlap) * .5;
+  a.x -= nx * separation; a.z -= nz * separation;
+  b.x += nx * separation; b.z += nz * separation;
+  const speed = (a.vx - b.vx) * nx + (a.vz - b.vz) * nz;
+  const impulse = dt * (overlap + .32) * 9 + (overlap > 0 ? Math.max(0, speed * .62) : 0);
+  a.vx -= impulse * nx; a.vz -= impulse * nz;
+  b.vx += impulse * nx; b.vz += impulse * nz;
+  if (overlap > 0 && speed > 1.15) {
+    a.impact = Math.max(a.impact, speed * (opposing ? 30 : 14));
+    b.impact = Math.max(b.impact, speed * (opposing ? 30 : 14));
+  }
+}
+
+function meetPlayer(a, frame, metrics) {
+  const p = frame.player;
+  const dx = p.x - a.x, dz = p.z - a.z;
+  const d2 = dx * dx + dz * dz;
+  const ally = (a.side < 0) === frame.police;
+  if (ally && d2 < 3.6 ** 2) metrics.nearby++;
+  if (d2 > 4) return;
+  const distance = Math.sqrt(d2);
+  const nx = distance > 0 ? dx / distance : 0, nz = distance > 0 ? dz / distance : -a.side;
+  const reach = body + (ally ? 0 : shield(a, nx, nz));
+  if (!ally) {
+    a.danger = Math.min(a.danger, distance);
+    metrics.pressure += clamp((2 - distance) / (2 - reach), 0, 1);
+    if (distance < reach + .14) {
+      metrics.touching = a.touching = true;
+      // One shared impulse on a fresh action. Both bodies give ground.
+      // Holding through a tight crowd cannot repeat the impulse.
+      if (frame.push && !metrics.pushed && a.state !== 'stumble' && a.state !== 'recover') {
+        const impulse = 2.9 - .95 * a.shield;
+        a.vx -= impulse * nx;
+        a.vz -= impulse * nz;
+        p.vx += impulse * nx * .48;
+        p.vz += impulse * nz * .48;
+        a.impact = Math.max(a.impact, 42);
+        metrics.pushed = true;
+      }
+    }
+  }
+  if (distance >= reach) return;
+  const share = frame.guard ? .06 : ally ? .13 : .36;
+  const overlap = reach - distance;
+  p.x += nx * overlap * share; p.z += nz * overlap * share;
+  a.x -= nx * overlap * (1 - share); a.z -= nz * overlap * (1 - share);
+  const speed = Math.max(0, (a.vx - p.vx) * nx + (a.vz - p.vz) * nz);
+  const impulse = Math.min(4, speed * 1.08);
+  p.vx += nx * impulse * share; p.vz += nz * impulse * share;
+  a.vx -= nx * impulse * (1 - share); a.vz -= nz * impulse * (1 - share);
+  a.impact = Math.max(a.impact, impulse * (ally ? 11 : 28));
+}
+
+function react(a, frame, dt) {
+  const speed2 = a.vx * a.vx + a.vz * a.vz;
+  const stress = a.touching ? 22 : a.distress ? 15 : a.danger < 2 ? 7 : 0;
+  a.tension += (scale(frame.tension + stress - Math.min(6, a.neighbours)) - a.tension) * dt;
+  a.stamina = scale(a.stamina + dt * (a.touching ? -7 : speed2 > 2.25 ? -3 : 6));
+  a.morale = scale(a.morale + dt * (.24 * (65 - a.morale) + Math.min(5, a.neighbours) - stress * .25));
+  a.resolve = scale(a.resolve + dt * (.17 * (a.morale - a.resolve) - stress * .2));
+  a.balance = Math.max(0, Math.min(100, a.balance + dt * (a.touching ? -9 : 29)) - a.impact);
+  a.cooldown = Math.max(0, a.cooldown - dt);
+  const ready = a.unit === 'fnsh' && !a.dispersing && !a.cooldown ? shieldReadiness(a.danger) : 0;
+  a.shield += (ready - a.shield) * (1 - Math.exp(-7 * dt));
+  a.stateTime += dt;
+  if (a.state === 'stumble') {
+    if (a.stateTime >= stumble) change(a, 'recover');
+    return;
+  }
+  if (a.state === 'recover' && a.stateTime < recover) return;
+  if (!a.balance && !a.cooldown) {
+    a.cooldown = 3;
+    a.balance = 100;
+    change(a, 'stumble');
+    return;
+  }
+  if (a.distress || a.startled || a.impact > 30 || a.state === 'react' && a.stateTime < .31) change(a, 'react');
+  else if (a.dispersing) change(a, 'disperse');
+  else if (a.touching) change(a, 'contact');
+  else if (a.chanting) change(a, 'chant');
+  else if (frame.event === 'gather' || frame.event === 'arrival') change(a, 'gather');
+  else change(a, speed2 > .08 ? 'walk' : 'idle');
+  const facing = speed2 > .23 && !a.touching ? Math.atan2(-a.vx, -a.vz) : a.side < 0 ? Math.PI : 0;
+  const turn = facing - a.yaw;
+  a.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-6 * dt));
+}
+
+export function stepCrowd(crowd, frame, dt) {
+  if (!(dt > 0)) return;
+  const { agents, heads, next, metrics } = crowd;
+  const camera = frame.camera ?? frame.player;
+  heads.fill(-1);
+  metrics.contacts = metrics.nearby = metrics.stumbles = metrics.tension = metrics.meanMorale = 0;
+  metrics.pressure = metrics.pairs = metrics.decisions = 0;
+  metrics.touching = metrics.pushed = false;
+  for (const a of agents) {
+    a.touching = a.startled = false;
+    a.neighbours = a.impact = 0;
+    a.danger = 10;
+    const viewDistance = (a.x - camera.x) ** 2 + (a.z - camera.z) ** 2;
+    const interval = viewDistance < 9 ** 2 ? 1 : viewDistance < 21 ** 2 ? 3 : 7;
+    const playerDistance = (a.x - frame.player.x) ** 2 + (a.z - frame.player.z) ** 2;
+    if (crowd.event !== frame.event || (crowd.tick + a.id) % interval === 0 || playerDistance < 25) {
+      decide(a, frame, playerDistance, dt);
+      metrics.decisions++;
+    }
+    senseStreet(a, frame, dt);
+    move(a, frame, dt);
+    a.cell = cellIndex(a);
+    next[a.id] = heads[a.cell];
+    heads[a.cell] = a.id;
+  }
+  for (const a of agents) {
+    for (let row = a.cell - columns; row <= a.cell + columns; row += columns) {
+      for (let key = row - 1; key <= row + 1; key++) {
+        // Lists are descending by id. Stop on self to visit a pair only once.
+        for (let i = heads[key]; i > a.id; i = next[i]) {
+          metrics.pairs++;
+          collide(a, agents[i], dt, metrics);
+        }
+      }
+    }
+    meetPlayer(a, frame, metrics);
+    constrain(a, frame);
+    react(a, frame, dt);
+    if (a.state === 'stumble') metrics.stumbles++;
+    metrics.tension += a.tension;
+    metrics.meanMorale += a.morale;
+  }
+  metrics.pressure = Math.min(1, metrics.pressure * (frame.guard ? .32 : .72));
+  metrics.tension /= agents.length;
+  metrics.meanMorale /= agents.length;
+  crowd.tick++;
+  crowd.event = frame.event;
+}
