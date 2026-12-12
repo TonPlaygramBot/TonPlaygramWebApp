@@ -82,7 +82,7 @@ function player(gltf: GLTF, original: boolean) {
   const forward = mixer.clipAction(idle.getClip().clone()).play();
   forward.time = idle.getClip().duration - .34;
   forward.paused = true;
-  const upperBody = ['spine1', 'spine2', 'rightarm', 'rightforearm', 'righthand', 'leftarm', 'leftforearm'].map(name => {
+  const upperBody = ['spine1', 'spine2', 'rightarm', 'rightforearm', 'righthand', 'leftarm', 'leftforearm', 'lefthand'].map(name => {
     const bone = bones.get(name)!;
     return { bone, base: bone.quaternion.clone(), beforeToss: new THREE.Quaternion() };
   });
@@ -101,7 +101,15 @@ function player(gltf: GLTF, original: boolean) {
   const sign = createFestivalSign();
   const balance = createSlipPose(model, bones);
   const leftPalm = new THREE.Vector3(), rightPalm = new THREE.Vector3();
-  const across = new THREE.Vector3(), horizontal = new THREE.Vector3(1, 0, 0);
+  const along = new THREE.Vector3(), forwardAxis = new THREE.Vector3(0, 0, 1);
+  const shoulders = new THREE.Vector3();
+  const wrists = [bones.get('lefthand')!, hand];
+  const knuckles = [bones.get('lefthandmiddle1')!, bones.get('righthandmiddle1')!];
+  const tilt = new THREE.Quaternion(), parent = new THREE.Quaternion();
+  const pitch = new THREE.Vector3(1, 0, 0);
+  function festivalPosition(out: THREE.Vector3) {
+    return sign.group.localToWorld(out.set(0, 0, .72));
+  }
   let lift = 0;
   function animate(dt: number, stride: number, rally: boolean, briefing = false, tossAge = -1, cheerAge = -1, showAge = -1, reduced = false, slipAge = -1) {
     // Keep both gaits on the same foot when crossing the sprint threshold.
@@ -175,25 +183,40 @@ function player(gltf: GLTF, original: boolean) {
     sign.group.visible = false;
     if (pose > 0) {
       const panel = festivalFrame(showAge, reduced);
-      const height = -.165 + .57 * panel.lift + .014 * panel.glow;
+      const beat = panel.glow;
       const sway = reduced ? 0 : .018 * Math.sin(showAge * 4) * panel.lift;
-      const depth = .37 - .25 * panel.lift;
-      reach('left', .155, height + sway, depth);
-      reach('right', -.155, height - sway, depth);
+      // Lean gently into the rhythm, with both arms following the same
+      // shoulder midpoint through the walk and run cycles.
+      bones.get('spine1')!.rotateX(.06 + beat * .025);
+      bones.get('spine2')!.rotateY(.16 * panel.lift + sway);
+      model.worldToLocal(bones.get('leftarm')!.getWorldPosition(shoulders));
+      model.worldToLocal(bones.get('rightarm')!.getWorldPosition(point));
+      shoulders.lerp(point, .5);
+      shoulders.y -= .39 - .127 * panel.lift - beat * .019;
+      point.copy(shoulders).add(leftPalm.set(.063 + sway, .032 + sway, .45));
+      solveHumanoidLimb(model, bones, 'left', model.localToWorld(point));
+      point.copy(shoulders).add(rightPalm.set(-.203 + sway, -.004, .177));
+      solveHumanoidLimb(model, bones, 'right', model.localToWorld(point));
+      // Counter the forward wrist roll of the authored run while carrying.
+      pitch.set(1, 0, 0).transformDirection(model.matrixWorld);
+      for (const [i, wrist] of wrists.entries()) {
+        wrist.getWorldQuaternion(tilt);
+        tilt.premultiply(parent.setFromAxisAngle(pitch, i ? .09 : -.29));
+        wrist.quaternion.copy(wrist.parent!.getWorldQuaternion(parent).invert().multiply(tilt));
+      }
       for (const { bone, base } of upperBody) bone.quaternion.slerp(base, 1 - pose);
       if (panel.reveal > 0) {
-        // Fit both loops to the animated palms, including the roll of the gait.
-        model.worldToLocal(bones.get('lefthand')!.localToWorld(leftPalm.set(0, .082, .022)));
-        model.worldToLocal(handPosition(rightPalm));
-        across.subVectors(leftPalm, rightPalm);
-        const board = sign.group;
-        board.visible = true;
-        board.scale.set(across.length() / .72, panel.reveal, panel.reveal);
-        board.quaternion.setFromUnitVectors(horizontal, across.normalize());
-        board.rotateX(.18 * panel.lift);
-        board.position.copy(leftPalm).lerp(rightPalm, .5)
-          .add(point.set(0, .24 * panel.reveal, 0).applyQuaternion(board.quaternion));
-        sign.update(panel.lit, panel.glow, reduced);
+        model.worldToLocal(knuckles[0].getWorldPosition(leftPalm));
+        model.worldToLocal(knuckles[1].getWorldPosition(rightPalm));
+        leftPalm.y += .029;
+        rightPalm.y += .022;
+        along.subVectors(leftPalm, rightPalm);
+        const wand = sign.group;
+        wand.visible = true;
+        wand.position.copy(rightPalm);
+        wand.scale.set(panel.reveal, panel.reveal, .38 + .62 * panel.reveal);
+        wand.quaternion.setFromUnitVectors(forwardAxis, along.normalize());
+        sign.update(panel.lit, beat, reduced);
       }
     }
   }
@@ -210,7 +233,7 @@ function player(gltf: GLTF, original: boolean) {
     release();
     disposeModel([model]);
   }
-  return { group, animate, handPosition, wear, displayModels, dispose };
+  return { group, animate, handPosition, festivalPosition, wear, displayModels, dispose };
 }
 
 // Same Turi selection, fallback and byte cache as Street Career. Both GLBs embed

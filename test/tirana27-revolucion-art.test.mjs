@@ -58,7 +58,7 @@ test('street sculptures unfold after the print lands, hold still, then shrink aw
   }
 });
 
-test('the raised placard lights one more star at each burst and skips flashes in reduced motion', () => {
+test('the festival light illuminates one more star at each burst and skips flashes in reduced motion', () => {
   for (const [i, beat] of burstTimes.entries()) {
     const raised = { lit: i + 1, glow: 1, lift: 1, reveal: 1 };
     assert.equal(festivalFrame(beat - .001).lit, i);
@@ -69,7 +69,7 @@ test('the raised placard lights one more star at each burst and skips flashes in
   }
 });
 
-test('the placard stays raised through the finale, lowers gradually, and resets', () => {
+test('the two-handed pose holds through the finale, lowers gradually, and resets', () => {
   const end = artDuration('fireworks');
   for (const age of [-dt, end, end + dt]) {
     for (const reduced of [false, true]) {

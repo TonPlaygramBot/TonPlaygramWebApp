@@ -20,6 +20,7 @@ import { routeFor } from './route.mjs';
 import { artDuration, isPrint, paintTime } from './artActions.mjs';
 import { createStreetArt } from './streetArt';
 import { createFireworks } from './fireworks';
+import { createFestivalGlow } from './festivalGlow';
 import { createNeonShow } from './neonShow';
 import { neonActive } from './neon.mjs';
 import { createCivicScene } from './civicScene';
@@ -160,6 +161,8 @@ function buildMarch(
   scene.add(turi.group);
   const { createPerson } = crowd;
   const fireworks = createFireworks();
+  const festivalGlow = createFestivalGlow();
+  turi.group.add(festivalGlow.group);
   const neon = createNeonShow();
   const palm = new THREE.Vector3();
   scene.add(art.group, fireworks.group, neon.group);
@@ -254,7 +257,8 @@ function buildMarch(
   const closeup = new THREE.Vector3();
   const view = { target: new THREE.Vector3(), elapsed: 0 };
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  let time = 0, stage = -1, briefing = true, exhibitView = 0;
+  let time = 0, stage = -1, briefing = true, exhibitView = 0, clashView = 0;
+  let profileSide = 1;
   let avenue: ReturnType<typeof createCivicScene> | undefined;
   let wetView: ReturnType<typeof createRainStreet> | undefined;
   type Truck = 'white' | 'black' | 'pair';
@@ -373,8 +377,12 @@ function buildMarch(
     const tossAge = action && action.kind !== 'fireworks' ? action.age : -1;
     const exhibit = action && isPrint(action.kind) ? action : null;
     const showAge = action?.kind === 'fireworks' ? action.age : -1;
+    const clash = march.clash;
+    const rushing = clash.active && clash.call > 0;
+    const answered = rushing && !reduceMotion.matches ? Math.sin(Math.PI * clash.call / .58) : 0;
+    const recoil = clash.active && !reduceMotion.matches ? Math.sin(Math.PI * clash.counter / .58) : 0;
     const cheerAge = march.cheer.age;
-    const cheer = cheerAge >= 0 || march.chanting || march.outcome === 'win' || (showAge > .2 && showAge < 3.6)
+    const cheer = cheerAge >= 0 || march.chanting || rushing || march.outcome === 'win' || (showAge > .2 && showAge < 3.6)
       || neonActive(march.neon);
     // Keep the original heading as the feet leave the ground.
     const age = march.slip.age;
@@ -382,6 +390,7 @@ function buildMarch(
       ? THREE.MathUtils.smoothstep(age, 0, .43) * (1 - THREE.MathUtils.smoothstep(age, .63, slipDuration))
       : 0;
     const angle = march.slip.age >= 0 ? turi.group.rotation.y
+      : showAge >= 0 ? 0
       : stride > .1 && !(tossAge >= 0 && tossAge < .72) ? Math.atan2(-p.vx, -p.vz) : 0;
     const turn = angle - turi.group.rotation.y;
     if (intro) turi.group.rotation.y = Math.PI - (tall ? .12 : .38);
@@ -393,6 +402,7 @@ function buildMarch(
     fireworks.update(showAge, reduceMotion.matches);
     // Without the camera move, frame a smaller display just below the HUD.
     const calm = reduceMotion.matches;
+    festivalGlow.update(showAge, calm, showAge > 0 ? turi.group.worldToLocal(turi.festivalPosition(palm)) : undefined);
     fireworks.group.scale.setScalar(calm ? .7 : 1);
     fireworks.group.position.set(p.x, calm ? -.48 : -1.2, p.z - (calm ? 5 : 0));
     neon.group.position.copy(turi.group.position);
@@ -417,9 +427,10 @@ function buildMarch(
     marchers.forEach(({ group, animate }, i) => {
       const side = i % 2 ? 1 : -1;
       const row = Math.floor(i / 2);
-      group.visible = i < (intro ? 16 : 6 + march.joined + march.stage);
-      const x = side * ((intro ? 1.55 : 2.25) + (row % 3) * 1.6 + .22 * Math.sin(time + i));
-      const z = intro ? -1.4 - row * 1.6 : 1.5 + row * .87;
+      group.visible = i < (intro ? 16 : (civic ? 6 : 10) + march.joined + march.stage);
+      const x = side * ((intro ? 1.55 : clash.active ? 1.25 : 2.25) + (row % 3) * 1.6 + .22 * Math.sin(time + i));
+      const surge = clash.active ? 1.35 + clash.ground * 1.7 + answered - recoil - (clash.broken ? 1.8 : 0) : 0;
+      const z = intro ? -1.4 - row * 1.6 : 1.5 + row * .87 - surge;
       const blend = intro || briefing ? 1 : 1 - Math.exp(-dt * 4);
       const lane = p.x + (intro ? -x : x);
       group.visible &&= civic ? lane > -4.6 && lane < 3.3 && i < 6 : Math.abs(lane) < 9.6;
@@ -427,7 +438,7 @@ function buildMarch(
       group.position.x += (lane + stepAside - group.position.x) * blend;
       group.position.z += (p.z + z - group.position.z) * blend;
       keepInLane(group.position, stage, march.trucks);
-      animate(time, Math.max(stride, Math.abs(stepAside) * .55), cheer || intro ? 1 : .16, cheerAge);
+      animate(time, Math.max(stride, Math.abs(stepAside) * .55, answered, recoil), cheer || intro ? 1 : .16, cheerAge);
     });
     bystanders.forEach((row, i) => row.forEach(({ group, animate }, j) => {
       const stop = march.chapter.stops[i];
@@ -483,11 +494,13 @@ function buildMarch(
     // Keep a nearby floating collectible from obscuring the prop in midair.
     const inFlight = THREE.MathUtils.smoothstep(tossAge, .24, .5) *
       (1 - THREE.MathUtils.smoothstep(tossAge, .93, 1.2));
-    displayGear(march, time, reduceMotion.matches, intro || !!previewRows || !!civic || slipView > .3, tall);
+    const showClose = showAge > .12 && showAge < 3.6 && !calm;
+    if (!showClose) profileSide = p.x > 3.7 ? -1 : 1;
+    displayGear(march, time, calm, intro || !!previewRows || !!civic || slipView > .3 || showClose, tall);
     if (civic) for (const print of posters) print.visible = false;
     march.pickups.forEach((item, i) => {
       const print = posters[item.type];
-      print.visible = !intro && !previewRows && !item.taken && slipView < .3;
+      print.visible = !intro && !previewRows && !item.taken && slipView < .3 && !showClose;
       if (!print.visible) return;
       const behindProp = Math.abs(item.x - p.x - .7) < 1.5 && Math.abs(item.z - p.z + 5) < 4;
       // Keep the two street sculptures grounded. Hide a nearby pickup while
@@ -515,7 +528,8 @@ function buildMarch(
     }
     breeze.instanceMatrix.needsUpdate = true;
 
-    // Lower the follow camera to include the sign and the sky together.
+    // Open on a side view of the hand-held light, then return to the skyline.
+    clashView = calm || intro || previewRows || civic ? 0 : THREE.MathUtils.damp(clashView, clash.active ? 1 : 0, 7, dt);
     const sky = reduceMotion.matches ? 0 : THREE.MathUtils.smoothstep(showAge, 0, .6) *
       THREE.MathUtils.smoothstep(artDuration('fireworks') - showAge, 0, .65);
     // Ease into a closer three-quarter view for the small handheld props.
@@ -573,6 +587,18 @@ function buildMarch(
         camera.position.x -= Math.sign(bay.x) * near * blend * 3.9;
       }
       focus.set(p.x * .89 + close * .36, 2 - close * .78, p.z - 5 + close * 2.85 + chorus * 3.7);
+      const streetView = clashView * (1 - sky) * (1 - close);
+      camera.position.lerp(closeup.set(p.x + .45, tall ? 3.25 : 2.85, p.z + (tall ? 6.9 : 5.5)), streetView);
+      focus.lerp(closeup.set(p.x * .79, 1.05, p.z - 3.35), streetView);
+      if (sky > 0) {
+        const profile = THREE.MathUtils.smoothstep(showAge, .12, .85)
+          * (1 - THREE.MathUtils.smoothstep(showAge, 1.89, 3.12));
+        // See the length of the light and the hands from the side while
+        // keeping the camera on the inside of the street near parked vehicles.
+        const offset = profileSide * (tall ? 3.42 : 2.21);
+        camera.position.lerp(closeup.set(p.x + offset, 1.17, p.z - offset * .56), profile);
+        focus.lerp(closeup.set(p.x - .25, 1.08, p.z - .39), profile);
+      }
       if (detail > 0) {
         const { x, y, z } = art.displayPosition;
         const stone = exhibit?.kind === 'stone';
@@ -587,6 +613,8 @@ function buildMarch(
         const side = march.slip.x > 0 ? -1 : 1;
         camera.position.lerp(closeup.set(p.x + side * (tall ? 5.3 : 3.55), 1.12, p.z - .77), slipView);
         focus.lerp(closeup.set(p.x, 1.02, p.z), slipView);
+      }
+      if (slipView > 0 || sky > 0 || streetView > .1) {
         // Exclude only bystanders crossing the view as we pass the first row.
         const dx = camera.position.x - p.x, dz = camera.position.z - p.z;
         const span = Math.hypot(dx, dz);
@@ -620,6 +648,7 @@ function buildMarch(
   function dispose() {
     street.removeFromParent();
     for (const model of Object.values(turi.displayModels)) model.removeFromParent();
+    festivalGlow.dispose();
     turi.dispose();
     police.dispose();
     fireworks.dispose();

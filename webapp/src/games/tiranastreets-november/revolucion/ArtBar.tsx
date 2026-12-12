@@ -6,7 +6,7 @@ const labels = {
   flour: 'Print a flour stencil on the pavement',
   stone: 'Reveal a stone sculpture',
   flame: 'Reveal a glass bottle with a flame print',
-  fireworks: 'Raise the Tirana 27 light sign for five fireworks bursts'
+  fireworks: 'Hold the festival light for five fireworks bursts'
 };
 
 const symbols = {

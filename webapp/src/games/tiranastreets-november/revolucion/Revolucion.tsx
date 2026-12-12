@@ -6,6 +6,7 @@ import {
 import { MovementStick } from '../MovementStick';
 import { captureCityPointer } from '../captureCityPointer';
 import { begin, chapters, distance, effects, goal, prints, readProgress, saveProgress, step } from './campaign.mjs';
+import { beatEnd, beatStart, winningGround } from './clash.mjs';
 import { unitSizes } from './formation.mjs';
 import { createStreet } from './scene';
 import { MarchAudio } from './sound';
@@ -50,6 +51,31 @@ function TankLevels({trucks, preview}: {trucks: TankReading[], preview?: keyof t
   </div>;
 }
 
+function ClashMeter({ clash }: { clash: March['clash'] }) {
+  const share = Math.round(clash.ground * 100);
+  const cue = clash.broken > 0 ? 'Regroup' : clash.call > 0 ? 'In sync'
+    : clash.window ? 'Tap now' : clash.counter > 0 ? 'FNSH push' : 'Tap on beat';
+  return <div className="rv-clash" data-window={clash.window} data-call={clash.call > 0}>
+    <div className="rv-sides">
+      <span>Crowd</span>
+      <b>{clash.combo > 0 ? '×' + clash.combo : share + '%'}</b>
+      <span>FNSH</span>
+    </div>
+    <div className="rv-ground" role="meter" aria-label="Ground held by the crowd"
+      aria-valuenow={share} aria-valuemin={0} aria-valuemax={100}>
+      <i style={{ width: share + '%' }} />
+      <b style={{ left: winningGround * 100 + '%' }} />
+    </div>
+    <div className="rv-beat">
+      <span>{cue}</span>
+      <i aria-hidden="true">
+        <em style={{ left: beatStart * 100 + '%', width: (beatEnd - beatStart) * 100 + '%' }} />
+        <b style={{ left: clash.phase * 100 + '%' }} />
+      </i>
+    </div>
+  </div>;
+}
+
 function hud(s: March) {
   const { target, label, near, stop } = goal(s);
   const task = s.civic ? civicTask(s) : null;
@@ -62,7 +88,7 @@ function hud(s: March) {
     action: stop.action, response: s.response, index: s.index, percent: task?.percent ?? s.progress / stop.hold * 100,
     time: Math.ceil(s.seconds), resolve: s.resolve, stamina: s.stamina, boost: s.boost,
     equipped: { ...s.equipped }, armor: s.armor, gearNotice: s.gearNotice,
-    trucks: tankReadings(s.trucks), wet: s.wet > 0,
+    trucks: tankReadings(s.trucks), wet: s.wet > 0, clash: { ...s.clash },
     cheer: cheerStatus(s), beat: cheerBeats.filter(at => s.cheer.age >= at).length,
     message: s.noticeTime > 0 ? s.notice : '', warning: warning ? effects[warning.type].label : '',
     hit: s.stagger > 0, haze: s.blur > 0, outcome: s.outcome
@@ -111,6 +137,8 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const host = useRef<HTMLDivElement>(null);
   const touch = useRef({ x: 0, y: 0, action: false, sprint: false });
   const keys = useRef(new Set<string>());
+  // Buffer a short press even when both edges fall between rendered frames.
+  const actionTap = useRef(false);
   const request = useRef<Tap>();
   const march = useMemo(() => begin(stage, bonus), [stage, attempt, bonus]);
   const [view, setView] = useState(() => hud(march));
@@ -166,6 +194,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   function pause() {
     audio.enable(false);
     request.current = undefined;
+    actionTap.current = false;
     setView(hud(march));
     setPhase('paused');
   }
@@ -190,10 +219,11 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         const held = (code: string) => keys.current.has(code);
         const pad = touch.current;
         const tap = request.current;
+        const holding = pad.action || held('KeyE') || held('Space');
         const input = {
           x: pad.x + Number(held('KeyD') || held('ArrowRight')) - Number(held('KeyA') || held('ArrowLeft')),
           y: pad.y + Number(held('KeyW') || held('ArrowUp')) - Number(held('KeyS') || held('ArrowDown')),
-          action: pad.action || held('KeyE') || held('Space'),
+          action: holding || actionTap.current, actionTap: actionTap.current,
           sprint: pad.sprint || held('ShiftLeft') || held('ShiftRight'),
           art: tap === 'cheer' || tap === 'laser' || tap === 'sling' ? undefined : tap,
           neon: tap === 'laser' || tap === 'sling' ? tap : undefined,
@@ -205,11 +235,13 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           // Only the first simulation step consumes a tap or key press.
           input.art = input.neon = request.current = undefined;
           input.cheer = false;
+          input.actionTap = actionTap.current = false;
+          input.action = holding;
         }
-        audio.tick(march.elapsed, Math.min(1, stage / 6 + march.index * .13 + (100 - march.resolve) / 250));
+        audio.tick(march.elapsed, Math.min(1, stage / 6 + march.index * .13 + (100 - march.resolve) / 250), march.clash.active);
         for (const event of march.events) audio.cue(event);
         march.events.length = 0;
-        if (now - updated > 55 || march.outcome) {
+        if (now - updated > (march.clash.active ? 25 : 55) || march.outcome) {
           updated = now;
           setView(hud(march));
         }
@@ -276,6 +308,8 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       }
       if (!movementKeys.has(e.code)) return;
       e.preventDefault();
+      if (!e.repeat && (e.code === 'KeyE' || e.code === 'Space') && !touch.current.action
+        && !keys.current.has('KeyE') && !keys.current.has('Space')) actionTap.current = true;
       keys.current.add(e.code);
     };
     const up = (e: KeyboardEvent) => keys.current.delete(e.code);
@@ -291,6 +325,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       document.removeEventListener('visibilitychange', hidden);
       keys.current.clear();
       request.current = undefined;
+      actionTap.current = false;
       touch.current = { x: 0, y: 0, action: false, sprint: false };
     };
   }, [playing, march]);
@@ -302,7 +337,8 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const lobby = <button className="rv-back" onClick={onExit} aria-label="Tirana 27 lobby">
     <ArrowLeft size={17} /><span>Tirana 27 lobby</span>
   </button>;
-  const prompt = view.response ? 'Release for the reply' : 'Hold ' + view.action;
+  const contest = !bonus && view.clash.active;
+  const prompt = view.response ? 'Release for the reply' : (contest && view.clash.window ? 'Tap ' : 'Hold ') + view.action;
   const cheerLabel = view.cheer === 'spent' ? 'Next objective' : view.cheer === 'busy' ? 'Wait' : '+' + cheerBonus + 's';
   const collection = prints.filter((_, i) => progress.prints & (1 << i));
 
@@ -344,7 +380,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         <div className="rv-kicker"><MapPin size={14} /> {chapter.place}</div>
         <h2>{chapter.title}</h2>
         <p>{chapter.story}</p>
-        <p className="rv-tip">{chapter.tip}{!bonus && ' Pick up the red motorbike helmet for all three headgear bonuses and the bat to cheer. Tap Laser, then Slingshot when it lights up for a sprint bonus.'}</p>
+        <p className="rv-tip">{chapter.tip}{!bonus && ' When FNSH pushes back, tap the action button on the beat to gain ground. You can also hold it for a steady rally.'}</p>
         <button className="rv-primary" onClick={start}>{bonus ? 'Start bonus mission' : stage < progress.completed ? 'Replay mission' : 'Start mission'} <ArrowRight /></button>
         <div className="rv-keyboard">WASD / Arrows to move · Shift to sprint · {bonus ? 'Hold E to listen · 1 Egg · 2 Tomato · 8 Flour' : 'E to interact · 1–5 and 8 for street art · 6 then 7 for the neon combo'}</div>
         {!saved && <p role="status">Saving is unavailable. Progress lasts for this session.</p>}
@@ -373,7 +409,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         </button>)}
       </div>}
     </section>}
-    {playing && <section className="rv-hud" data-civic={bonus}>
+    {playing && <section className="rv-hud" data-civic={bonus} data-contest={contest} data-beat={contest && view.clash.window}>
       <div className="rv-vignette" data-hit={view.hit} data-haze={view.haze} />
       <div className="rv-dashboard">
         <div className="rv-goal">
@@ -382,6 +418,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           <div className="rv-steps">{chapter.stops.map((s, i) => <i key={s.z}>
             <b style={{ width: (i < view.index ? 100 : i === view.index ? view.percent : 0) + '%' }} />
           </i>)}</div>
+          {contest && <ClashMeter clash={view.clash} />}
         </div>
         <div className="rv-tools">
           <div className="rv-time" data-low={view.time <= 15}><Clock3 size={16} /> {clock(view.time)}</div>
@@ -428,7 +465,10 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           claim={() => true} release={() => {}} move={(x, y) => { touch.current.x = x; touch.current.y = y; }} />
         <HoldButton sprint label="Sprint" touch={v => touch.current.sprint = v} />
         {(!view.task || view.task.listen) && <HoldButton label={view.response ? 'Release' : view.action}
-          active={view.near} touch={v => touch.current.action = v} />}
+          active={view.near} touch={v => {
+            if (v && !keys.current.has('KeyE') && !keys.current.has('Space')) actionTap.current = true;
+            touch.current.action = v;
+          }} />}
       </div>
     </section>}
     {phase === 'paused' && <section className="rv-overlay rv-paused">
@@ -436,7 +476,8 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         <div>
           <div className="rv-kicker">Paused · {chapter.place}</div>
           <h2>{view.label}</h2><p>{chapter.tip}</p>
-          {!bonus && <><p>Avoid red zones. Street prints grant time, resolve or sprint boosts.</p>
+          {!bonus && <><p>Hold the action button, E or Space to rally. Tap when the marker turns gold to build a combo. Get the crowd past the white line and fill the objective bar.</p>
+          <p>Avoid red zones. Street prints grant time, resolve or sprint boosts. The red motorbike helmet combines all three headgear bonuses.</p>
           <p>Press 1–4 for pavement art or 8 for flour. Tap the fireworks icon or press 5 to light up the sky.</p>
           <p>Start Laser (6), then tap Slingshot (7) when it lights up. Pop three stars for +{neonBonus.boost}s sprint and up to +{neonBonus.resolve} resolve once per objective.</p>
           <p>Collect the inflatable bat. Tap Cheer or press B for a four-beat chant and +{cheerBonus}s once per objective.</p></>}

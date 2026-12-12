@@ -6,7 +6,7 @@ The mode loads the same city renderer, landmarks, roads and world data as Street
 
 ### FNSH and the street
 
-The five chapters feature one group of 15, 16, 17, 18 and 20 officers respectively. They begin in one line, walk into two rows after the first objective and form three rows for the final objective. When the crowd first answers Turi’s final chant, they return to one line. These changes follow story progress and leave Turi’s route clear.
+The five chapters feature one group of 15, 16, 17, 18 and 20 officers respectively. The group meets Turi at each objective. Officers step forward with each counterpush and give ground as the marchers answer. When the crowd wins a stop, the officers move back toward the next one. They begin in one line, walk into two rows after the first objective and form three rows for the final objective. When the crowd first answers Turi’s final chant, they return to one line.
 
 Select **FNSH** on the mission briefing to see that chapter’s group up close. Use the row buttons to preview each transition. Back or Escape returns to the briefing. The preview leaves the mission timer and saved progress untouched.
 
@@ -28,7 +28,13 @@ Reduced motion keeps the gallery still and replaces moving droplets with highlig
 
 ## Play
 
-Move with the left stick, WASD or the arrow keys. Hold Sprint or Shift for a burst of speed. The compass points to the current objective. Hold the indicated action button, E or Space in the marked circle. Pause with the pause button, P or Escape. Leaving the tab pauses the mission.
+Move with the left stick, WASD or the arrow keys. Hold Sprint or Shift for a burst of speed. The compass points to the current objective. Pause with the pause button, P or Escape. Leaving the tab pauses the mission.
+
+### Crowd vs FNSH
+
+Step into a story marker to bring up the two sides. Fill the objective bar and get the red crowd meter to the white line at 76% to advance. You can hold the on-screen action button, E or Space for steady progress. For a faster rally, release and tap again on **Tap now**. The gold zone under the meter shows the timing even with sound off.
+
+Each timed tap cancels that beat’s FNSH push. Finish with two consecutive calls in sync to earn two seconds. Once you start, missed beats cost ground. If FNSH regains the whole street, the crowd briefly regroups and loses half its work at that marker. Walking out of the circle ends the combo. The final chant still alternates between holding and releasing, and the bonus mission keeps its mural controls.
 
 ### Bonus · Zëri i rrugës
 
@@ -78,7 +84,7 @@ Tap a street art icon or press the corresponding number. Each effect is availabl
 | 2 | A tomato leaves red pulp and seeds. |
 | 3 | A paper print reveals a 3D stone sculpture on the pavement. |
 | 4 | A paper print reveals a green glass soda bottle sculpture with a printed flame emblem. |
-| 5 | Turi raises a two-sided Tirana 27 sign overhead. Each of five red fireworks lights another gold star. Reduced motion keeps the camera steady and fades the bursts in place. |
+| 5 | Turi holds a long festival light low across his body with both hands. The camera opens on his profile and pulls back to reveal the skyline. Five red bursts light the stars in sequence, with sparks and a red glow on the street. Reduced motion keeps the camera steady and fades the bursts in place. |
 | 8 | A paper bag marked MIELL leaves a cloud of flour and a white T27 pavement stencil. |
 
 The two sculptures also appear on low plinths as collectibles. Their positions and bonuses are unchanged. The camera briefly moves closer while Turi stands still. Walking, nearby warnings or the reduced motion setting keep the normal gameplay view. Only the paper travels through the air. The sculptures remain on the pavement.
