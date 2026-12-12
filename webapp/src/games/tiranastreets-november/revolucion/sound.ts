@@ -13,6 +13,7 @@ const phrases = {
 const starNotes = { star1: 587, star2: 740, star3: 880 };
 type Cue = keyof typeof phrases | ArtCue | 'cheer' | 'encore'
   | 'clashBeat' | 'clashCall' | 'clashCounter' | 'clashBreak'
+  | 'lineWarning' | 'disoriented' | 'marcherHeld'
   | 'laser' | 'sling' | keyof typeof starNotes | 'neon' | 'splash';
 
 type Surface = 'metal' | 'plastic';
@@ -119,7 +120,8 @@ export class MarchAudio {
     }
   }
 
-  private note(at: number, hz: number, length: number, volume: number, endHz = hz) {
+  private note(at: number, hz: number, length: number, volume: number, endHz = hz,
+    waveform: OscillatorType = 'triangle') {
     const ctx = this.ctx!;
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0, at);
@@ -129,7 +131,7 @@ export class MarchAudio {
     let source: AudioScheduledSourceNode;
     if (hz) {
       const tone = ctx.createOscillator();
-      tone.type = 'triangle';
+      tone.type = waveform;
       tone.frequency.setValueAtTime(hz, at);
       tone.frequency.exponentialRampToValueAtTime(endHz, at + length * 0.45);
       source = tone;
@@ -191,6 +193,24 @@ export class MarchAudio {
       return;
     }
     switch (name) {
+      case 'lineWarning':
+        // A two-part whistle cuts through the chanting at a modest level.
+        this.note(now, 1540, .32, .11, 2050, 'sine');
+        this.note(now + .135, 1830, .43, .12, 2160, 'sine');
+        return;
+      case 'disoriented':
+        // Two soft heartbeat pairs. A quiet overtone keeps the pulse audible on phones.
+        for (const at of [now, now + .45]) {
+          this.note(at, 105, .34, .38, 58, 'sine');
+          this.note(at, 210, .18, .095, 116, 'sine');
+          this.note(at + .126, 127, .25, .22, 69, 'sine');
+        }
+        return;
+      case 'marcherHeld':
+        this.note(now, 523, .33, .21, 440);
+        this.note(now + .12, 349, .39, .19, 294);
+        this.note(now + .24, 233, .48, .17, 196);
+        return;
       case 'clashBeat':
         // A dry rim click over a hollow drum so the pulse reads on small speakers.
         this.note(now, 850, .065, .17, 560);
