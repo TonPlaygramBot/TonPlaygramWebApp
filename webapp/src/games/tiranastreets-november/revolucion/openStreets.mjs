@@ -8,6 +8,8 @@ const tile = x => Math.floor(x / cellSize);
 const key = (x, z) => x * 65536 + z;
 const empty = [];
 const body = .85; // clearance between navigable centres and mapped walls
+const minRadius = .65;
+const insetDistance = 1.2;
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 // Bucket by the expanded bounds so moving a player only visits one cell.
@@ -63,7 +65,7 @@ function clearance() {
     const pad = radius + body;
     const [west, north, east, south] = WORLD.bounds;
     let gap = Math.min(pad, Math.min(ax, bx) - west, east - Math.max(ax, bx), Math.min(az, bz) - north, south - Math.max(az, bz));
-    if (gap < body + .65) return 0;
+    if (gap < body + minRadius) return 0;
     const x0 = Math.min(ax, bx) - pad, z0 = Math.min(az, bz) - pad;
     const x1 = Math.max(ax, bx) + pad, z1 = Math.max(az, bz) + pad;
     for (let x = tile(x0); x <= tile(x1); x++)
@@ -78,7 +80,7 @@ function clearance() {
           for (let i = h ? 1 : 0, j = h ? 0 : p.length - 1; i < p.length; j = i++) {
             const d = segments(ax, az, bx, bz, p[j][0], p[j][1], p[i][0], p[i][1]);
             if (d < (gap + h) ** 2) gap = Math.sqrt(d) - h;
-            if (gap < body + .65) return 0;
+            if (gap < body + minRadius) return 0;
           }
         }
       }
@@ -114,8 +116,33 @@ export function createStreets(corridors, lanes) {
     if (!nodes.has(id)) nodes.set(id, { x, z, edges: [], cost: Infinity });
     return nodes.get(id);
   }
+  const nearLane = ([x, z], radius) => lanes.some(l => gapSq(x, z, l.a.x, l.a.z, l.b.x, l.b.z) < radius ** 2);
+
+  // Some road centrelines graze a mapped facade at a bend. Move the
+  // shared centre of that bend toward the open side of the carriageway.
+  // Every connected leg must still pass the full segment clearance check.
+  function inset(point) {
+    if (safe({ a: point, b: point }, minRadius)) return point;
+    let best = 0, centre = point;
+    for (let n = 0; n < 8; n++) {
+      const theta = n * Math.PI / 4;
+      const q = [point[0] + insetDistance * Math.cos(theta), point[1] + insetDistance * Math.sin(theta)];
+      const gap = safe({ a: q, b: q }, 2);
+      if (gap > best) {
+        best = gap;
+        centre = q;
+      }
+    }
+    return centre;
+  }
+
   function add(source, radius) {
-    const width = safe(source, radius);
+    let width = safe(source, radius);
+    if (!width && !source.walk && !source.bridge && source.w / 2 >= body + minRadius + insetDistance &&
+        (nearLane(source.a, 35) || nearLane(source.b, 35))) {
+      source = { ...source, a: inset(source.a), b: inset(source.b), walk: true };
+      width = safe(source, source.w / 2 - insetDistance - body);
+    }
     if (!width) return;
     const a = node(source.a), b = node(source.b), length = distance(a, b);
     if (length < .03) return;
@@ -125,12 +152,42 @@ export function createStreets(corridors, lanes) {
     b.edges.push(r);
     roads.push(r);
   }
-  for (const r of WORLD.roads) add(r, r.w * .5 + (r.walk ? .2 : .7));
+  // Give footways beside gatherings the same verge as the street. A
+  // narrow strip between parallel pavements otherwise traps the walker.
+  for (const r of WORLD.roads) {
+    const verge = !r.walk || nearLane(r.a, 13) || nearLane(r.b, 13) ? .7 : .2;
+    add(r, r.w * .5 + verge);
+  }
 
   // Open paving around the square is a polygon in the original map.
   // A short fan of overlapping, clearance-tested paths fills its centre.
   for (const b of [[-84, -98], [-85, -50], [-79, -19], [-37, -18], [3, -34], [0, -82], [-36, -115]]) {
     add({ a: [-42, -64], b, walk: true, name: 'Sheshi Skënderbej' }, 23);
+  }
+
+  // The plaza continues past the lane kerbs at Teatri and Bashkia.
+  // Parallel footways alone leave a strip of rendered paving that walkers
+  // cannot cross. Sample short, overlapping paths from inside each lane,
+  // stopping at the mapped plaza edge. Each strip has a direct way back
+  // for the compass and uses the same wall and water checks as the roads.
+  for (const { a, b, name } of lanes) {
+    const span = distance(a, b), dx = (b.x - a.x) / span, dz = (b.z - a.z) / span;
+    for (let along = 0; along <= span; along += 3) {
+      for (const side of [-1, 1]) {
+        const x = a.x + along * dx, z = a.z + along * dz;
+        const at = r => [x - side * r * dz, z + side * r * dx];
+        const start = at(8);
+        const area = WORLD.areas.find(p => inside(start[0], start[1], p));
+        if (!area) continue;
+        let radius = 8;
+        while (radius < 36) {
+          const q = at(radius + 1);
+          if (!inside(q[0], q[1], area)) break;
+          radius++;
+        }
+        if (radius > 9) add({ a: start, b: at(radius - 1), walk: true, name }, 1.65);
+      }
+    }
   }
 
   // Cache a route back to the authored network for every reachable point.
@@ -189,6 +246,23 @@ export function createStreets(corridors, lanes) {
     return { x, z, y: road.bridge ? .18 : road.walk ? .08 : .11, name: road.name, gap };
   }
 
+  // An overlapping road and footway can meet between two distant graph
+  // nodes. Each short span below must fit in a single convex road capsule,
+  // so a narrow gap or a building can never be skipped between samples.
+  function crosses(a, b) {
+    const steps = Math.ceil(distance(a, b) / .25);
+    const p = { x: a.x, z: a.z }, q = { x: 0, z: 0 };
+    const covers = r => contains(r, p) && contains(r, q);
+    for (let i = 1; i <= steps; i++) {
+      q.x = a.x + (b.x - a.x) * i / steps;
+      q.z = a.z + (b.z - a.z) * i / steps;
+      if (!grid.at(p.x, p.z).some(covers)) return false;
+      p.x = q.x;
+      p.z = q.z;
+    }
+    return true;
+  }
+
   function route(p) {
     let best = Infinity, next, stride = 0;
     for (const r of grid.at(p.x, p.z)) {
@@ -203,5 +277,5 @@ export function createStreets(corridors, lanes) {
     }
     return next ? { next, distance: best, exit: next.exit } : null;
   }
-  return { nearest, route, parking: parking(active, lanes) };
+  return { nearest, route, crosses, parking: parking(active, lanes) };
 }

@@ -851,7 +851,7 @@
   color: #89ecff;
   border: 1px solid #89ecff94;
 }
-.rv-neon button:last-child { color: #f6baff; border-color: #f792ff99; }
+.rv-neon button:last-child { color: #f3e4cf; border-color: #c5b7a799; }
 .rv-neon button:disabled { cursor: default; opacity: .55; }
 .rv-neon button:enabled:hover, .rv-neon button[data-active=true] { border-color: currentColor; opacity: 1; }
 .rv-neon button[data-ready=true] {

@@ -1,4 +1,5 @@
-import { Paintbrush, Sparkles } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
+import { PebbleIcon } from './PebbleIcon';
 import { symbols, artKeys, quickItems } from './ArtBar';
 import { liveArtKinds, printImage, type ArtKind } from './artActions.mjs';
 import { distance, type begin } from './campaign.mjs';
@@ -9,7 +10,7 @@ import type { NeonAction } from './neon.mjs';
 type Activity = ArtKind | NeonAction | 'cheer';
 const names = {
   stone: 'Stone', flame: 'Flame',
-  fireworks: 'Fireworks', laser: 'Laser', paintball: 'Paintball'
+  fireworks: 'Fireworks'
 };
 
 // This is a second entry point into the existing activities. Inventory and
@@ -28,7 +29,7 @@ export function OriginalGear({ march, disabled, choose }: {
         {names[kind]}
       </button>)}
       <button disabled={disabled} aria-keyshortcuts="6" onClick={() => choose('laser')}><Sparkles />Laser</button>
-      <button disabled={disabled} aria-keyshortcuts="7" onClick={() => choose('paintball')}><Paintbrush />Paintball</button>
+      <button disabled={disabled} aria-keyshortcuts="7" onClick={() => choose('paintball')}><PebbleIcon />Llastiqe</button>
     </div>
     <h3>Pickups <span>Walk over the rings</span></h3>
     <ul>

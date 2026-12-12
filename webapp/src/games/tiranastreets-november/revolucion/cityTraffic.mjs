@@ -1,6 +1,6 @@
 // Only the open street layer owns this traffic. Actors, camera and cars
 // all use the current gathering's local coordinates until the next join.
-import { paths, toLocal, walkCity } from './cityWalk.mjs';
+import { paths, districts, toLocal, walkCity } from './cityWalk.mjs';
 import { createFoot, stepFoot } from './patrolFoot.mjs';
 
 /** @typedef {'hatch'|'sedan'|'van'|'lancia'} Model */
@@ -15,6 +15,7 @@ const smooth = x => unit(x)**2 * (3 - 2 * unit(x));
 export function createTraffic(seed) {
   return {
     car: /** @type {Vehicle|null} */ (null),
+    leaving: /** @type {Vehicle|null} */ (null), frame:0,
     crew: createFoot(), wait:1.25, arrival:0,
     cursor:(seed >>> 0) % fleet.length,
     nextLancia:true, completed:0, hit:0, pressed:false
@@ -190,11 +191,35 @@ function separate(s,v) {
 
 export function endTraffic(s) {
   const t = s.tour.traffic;
+  if (s.tour.life && t.car) {
+    // Finish this pass on the same road, even when the player has changed
+    // district. Detach its interaction and crew immediately.
+    const v = t.leaving = t.car;
+    if (v.kind !== 'lancia') phase(v,'depart');
+    v.brake = false;
+    v.door = 0;
+  }
   t.car = null;
   t.wait = 1.25;
   t.pressed = false;
   t.hit = 0;
   for (const a of t.crew) a.visible = false;
+}
+
+export function stepDeparture(t,dt) {
+  const v = t.leaving;
+  if (!v || !(dt>0)) return;
+  v.age += dt;
+  v.speed = Math.min(speed,v.speed + 5*dt);
+  advance(v,dt);
+  if (v.road.position >= v.road.end) t.leaving = null;
+}
+
+// Traffic moves in the local frame of the street where it spawned.
+export function departureFrame(tour) {
+  const {frame} = tour.traffic;
+  const offset = toLocal(tour.district,districts[frame]);
+  return {...offset,yaw:districts[frame].yaw-districts[tour.district].yaw};
 }
 
 export function stepTraffic(s,input,dt) {
@@ -204,12 +229,13 @@ export function stepTraffic(s,input,dt) {
   const stamp = !!input.stamp && !t.pressed;
   t.pressed = !!input.stamp;
   t.hit = Math.max(0,t.hit-dt);
-  if (!t.car && (t.wait -= dt) <= 0) {
+  if (!t.car && !t.leaving && (t.wait -= dt) <= 0) {
     const road = findRoad(s.tour.district,s.player,s.session.camera);
     t.wait = .6;
     if (road) {
       const kind = t.nextLancia ? 'lancia' : fleet[t.cursor++ % fleet.length];
       t.nextLancia = !t.nextLancia;
+      t.frame = s.tour.district;
       t.car = vehicle(kind,road);
       t.arrival++;
       s.events.push('passBy');

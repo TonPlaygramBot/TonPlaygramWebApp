@@ -1,3 +1,5 @@
+import { createSupplies, supplyLimits } from './streetSupplies.mjs';
+import { clearBays, createDistrictLife, leaveGathering, resumeGathering, opening } from './districtLife.mjs';
 import { createRide } from './cityRide.mjs';
 import { districts, toWorld, toLocal, directionsTo, walkCity, leavesLane, gatheringAt } from './cityWalk.mjs';
 import { createTraffic } from './cityTraffic.mjs';
@@ -15,7 +17,6 @@ export function supportsWalk(config) {
 
 // A venue changes the opening crowd beat and the seeded simulation, never
 // the geometry or saved chapter. The original square keeps its original seed.
-const openings = ['gather', 'march', 'chant', 'arrival', 'clash', 'gather', 'march'];
 const parked = districts.map((_, i) => createTrucks(0, i));
 const wrap = yaw => Math.atan2(Math.sin(yaw), Math.cos(yaw));
 
@@ -28,9 +29,10 @@ export function tourConfig(config) {
 export function startTour(session, seed) {
   if (!supportsWalk(session?.config)) return null;
   const district = session.config.district ?? 0;
-  session.director.event = openings[district];
-  if (session.director.event === 'march') session.director.target.z = -21;
+  opening(session.director,district);
   return {
+    life:session.mode === 'free' ? createDistrictLife() : null,
+    supplies:session.mode === 'free' ? createSupplies() : null,
     ride:session.mode === 'free' ? createRide(district) : null,
     district, seed, destination: -1, walking: false, y: 0,
     leftLane: false, joinSerial: 0, traffic: createTraffic(session.config.seed),
@@ -76,6 +78,7 @@ export function walkOut(s, destination = -1) {
     t.leftLane = false;
     t.status[t.district] = rememberStreet(s);
     resetLiveContact(s);
+    leaveGathering(s);
     t.stars[t.district] = s.starMist;
     t.cheerAt[t.district] = s.cheer.usedAt;
     t.neonAt[t.district] = s.neon.usedAt;
@@ -130,7 +133,7 @@ export function stepWalk(s, input, dt, create) {
   const speed = (s.sprinting ? 7.6 : 4.2) / Math.max(1,magnitude);
   const ease = 1 - Math.exp(-12*dt);
   const vx = p.vx + (x*speed - p.vx) * ease, vz = p.vz + (-y*speed - p.vz) * ease;
-  const moved = walkCity(t.district, p, {x:p.x+vx*dt, z:p.z+vz*dt},!!t.ride);
+  const moved = clearBays(t,p,walkCity(t.district, p, {x:p.x+vx*dt, z:p.z+vz*dt},!!t.ride));
   p.vx = (moved.x - p.x) / dt;
   p.vz = (moved.z - p.z) / dt;
   p.x = moved.x;
@@ -166,9 +169,9 @@ export function scoreTour(s) {
   if (s.duel.score >= actionGoal) {
     const stock = s.duel.player.ammo;
     stock.nova = Math.min(novaStock,stock.nova + 1);
-    stock.flare = Math.min(6,stock.flare + 1);
-    stock.ink = Math.min(16,stock.ink + 2);
-    stock.chalk = Math.min(12,stock.chalk + 2);
+    stock.flare = Math.min(supplyLimits.flare,stock.flare + 1);
+    stock.ink = Math.min(supplyLimits.ink,stock.ink + 2);
+    stock.chalk = Math.min(supplyLimits.chalk,stock.chalk + 2);
   }
   s.notice = districts[i].short + ' ✓  ·  ' + t.completed.length + '/' + districts.length;
   s.noticeTime = 3;
@@ -188,7 +191,8 @@ function enter(s, create, i, automatic) {
   // Wait for clearance alongside a parked vehicle. Joining at a point
   // inside its collider would snap Turi sideways on the following tick.
   const x = p.x;
-  keepInLane(p,0,parked[i]);
+  const record = t.life?.records[i];
+  keepInLane(p,0,record?.trucks ?? parked[i]);
   if (x !== p.x) return false;
   const next = create(0, false, {...u.config, seed:t.seed, district:i});
   const live = next.session;
@@ -229,6 +233,7 @@ function enter(s, create, i, automatic) {
   next.starMist = t.stars[i] ?? next.starMist;
   if (next.starMist) next.starMist.glove.taken = !!s.starMist?.glove.taken;
   restoreStreet(next,t.status[i]);
+  resumeGathering(next,record);
   next.duel.score = t.tags[i];
   next.duel.bestChain = s.duel.bestChain;
   next.duel.serial = s.duel.serial;

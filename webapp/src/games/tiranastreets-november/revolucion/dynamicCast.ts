@@ -1,3 +1,4 @@
+import type { District } from './districtLife.mjs';
 import { ensembleYaw, joinWeight, panelFrame, sampleStreetPose, streetPose } from './ensemblePose.mjs';
 import { fallPose, posing } from './arcadeGrip.mjs';
 import type { OfficerContact } from './arcadePose';
@@ -13,6 +14,8 @@ type Person = ReturnType<Awaited<ReturnType<typeof loadCrowd>>['createPerson']>;
 type Officer = ReturnType<Awaited<ReturnType<typeof loadPolice>>['officer']>;
 
 const capacity = Math.max(...crowdSizes);
+// At most one full-detail cast and one extra cast worth of distant
+// silhouettes. All streets share the same morph data and instance buffers.
 const phases = 4;
 const startJoin = phases+1;
 const { smoothstep, damp } = THREE.MathUtils;
@@ -192,10 +195,13 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
       }
     },
     add(a: Agent, colour: number, floor: number, pitch: number, roll: number, stride: number, rally: number,
-        phase: number, yaw: number, calm: boolean, cue: ReturnType<typeof streetPose>) {
+        phase: number, yaw: number, calm: boolean, cue: ReturnType<typeof streetPose>, x=a.x, z=a.z) {
       const actor = a.faction === 'marcher' ? palette.get(colour)! : units.get(a.unit)!;
+      // A unit shared by several streets can fill its own batch before
+      // the combined budget. Near actors are submitted first.
+      if (actor.count >= capacity) return;
       const index = actor.count++;
-      transform.position.set(a.x, floor, a.z);
+      transform.position.set(x, floor, z);
       const duel = a.duel;
       const panelActive = a.unit === 'fnsh' && duel && (duel.panelDown || duel.guard || duel.panelHit || duel.action || cue.warn || duel.reach);
       if (panelActive) {
@@ -412,11 +418,22 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
   const view = new THREE.Matrix4(), projection = new THREE.Matrix4();
   const bounds = new THREE.Sphere(new THREE.Vector3(),1.22);
   const poses = Array.from({length:capacity}, (_, i) => ({
-    phase: i * .618, distance: 0, colour: colour(i), rally: 0, stride: 0, street:streetPose(),
+    x:0, z:0, phase: i * .618, distance: 0, colour: colour(i), rally: 0, stride: 0, street:streetPose(),
     slot: undefined as Slot | undefined, selected: false
   }));
   const order: Agent[] = [];
-  const shadows: Agent[] = [];
+  const shadows: {x:number,z:number}[] = [];
+  const distantCue = streetPose();
+  const rings = new THREE.InstancedMesh(
+    new THREE.RingGeometry(.42,.51,28).rotateX(-Math.PI/2),
+    new THREE.MeshBasicMaterial({color:0xffac46,toneMapped:false,transparent:true,
+      opacity:.88,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4}), capacity);
+  rings.name = 'Recovery · Flaka';
+  rings.frustumCulled = rings.visible = false;
+  rings.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const ringMatrix = new THREE.Matrix4();
+  scene.add(rings);
+  let primary: Agent[] | undefined;
   const wet: THREE.Group[] = [];
   let batches: ReturnType<typeof createBatches> | undefined;
   let active: March['session'];
@@ -443,14 +460,24 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
     }
     wet.length = shadows.length = order.length = 0;
     batches?.clear();
+    rings.visible = false;
+    primary = undefined;
     marker.visible = false;
     active = null;
   }
 
-  function draw(march: March, camera: THREE.PerspectiveCamera, dt: number, floor: number, calm: boolean, target?: THREE.Vector3) {
+  function draw(march: March, camera: THREE.PerspectiveCamera, dt: number, floor: number, calm: boolean, target?: THREE.Vector3,
+                neighbours: readonly District[] = [], travelling = false) {
     const s = march.session;
-    if (s !== active) reset();
+    const near = travelling ? neighbours[0] : undefined;
+    const live: Agent[] | undefined = travelling ? near?.crowd.agents : s?.crowd.agents;
+    if (s !== active || primary !== live) reset();
     if (!s) return;
+    primary = live;
+    rings.count = 0;
+    const yawOffset = near?.yaw ?? 0;
+    const cos = Math.cos(yawOffset), sin = Math.sin(yawOffset);
+    floor += near?.y ?? 0;
     active = s;
     batches ??= createBatches(scene, people, officers);
     batches.clear();
@@ -478,18 +505,20 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       projection.makePerspective(-right,right,top,-top,camera.near,camera.far);
       frustum.setFromProjectionMatrix(projection.multiply(view));
     }
-    for (const a of s.crowd.agents) {
+    for (const a of live ?? []) {
       const pose = poses[a.id];
       pose.selected = false;
-      bounds.center.set(a.x,floor+1.13,a.z);
+      pose.x = near ? near.x + cos*a.x + sin*a.z : a.x;
+      pose.z = near ? near.z - sin*a.x + cos*a.z : a.z;
+      bounds.center.set(pose.x,floor+1.13,pose.z);
       if (target && !frustum.intersectsSphere(bounds)) continue;
-      const eye = (camera.position.x - a.x)**2 + (camera.position.z - a.z)**2;
+      const eye = (camera.position.x - pose.x)**2 + (camera.position.z - pose.z)**2;
       // Exclude a body crossing the lens, but keep the player collider active.
       if (camera.position.y < 2.1 && eye < .26) continue;
-      const distance = (a.x - focus.x)**2 + (a.z - focus.z)**2;
+      const distance = (pose.x - focus.x)**2 + (pose.z - focus.z)**2;
       // Keep the actor in the current warning or release on a real rig,
       // even in a dense cluster with many closer bystanders.
-      const contact = march.contact;
+      const contact = travelling ? undefined : march.contact;
       const involved = contact && (a.id === contact.ownerId || a.id === contact.releasedId ||
         a.id === contact.attendingId || a.id === contact.marcherId);
       // During a release or block prefer a real IK rig over an idle neighbour.
@@ -527,16 +556,21 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         }
       }
       const cue = pose.street;
-      if (s.mode === 'free') sampleStreetPose(cue,a,s.crowd.agents,march.contact,march.elapsed,dt,calm);
+      if (s.mode === 'free' && !travelling) sampleStreetPose(cue,a,s.crowd.agents,march.contact,march.elapsed,dt,calm);
       else cue.yaw = ensembleYaw(a);
-      const involved = a.id === march.contact?.ownerId || a.id === march.contact?.releasedId || cue.pair || cue.held;
+      const involved = !travelling && (a.id === march.contact?.ownerId || a.id === march.contact?.releasedId || cue.pair || cue.held);
       const engaged = !!involved || posing(a.duel) || !!a.duel?.panelHit;
       const down = calm ? 0 : fallPose(a.duel?.fall);
       const fall = calm || down ? 0 : a.state === 'stumble' ? smoothstep(a.stateTime,0,.42) :
         a.state === 'recover' ? 1 - smoothstep(a.stateTime,.08,.82) : 0;
       const flinch = a.state === 'react' && !a.duel?.panelHit ? Math.sin(Math.PI * smoothstep(a.stateTime,0,.31)) : 0;
       const press = a.state === 'contact' ? smoothstep(a.stateTime,0,.15)*(1-cue.pair) : 0;
-      const yaw = cue.yaw;
+      const yaw = cue.yaw + yawOffset;
+      const glow = a.duel?.flareCue ?? 0;
+      if (glow > 0) {
+        const r = (.94 + (calm ? 0 : .07 * Math.sin(glow*6))) * Math.min(1,glow*3);
+        rings.setMatrixAt(rings.count++,ringMatrix.makeScale(r,1,r).setPosition(pose.x,floor+.046,pose.z));
+      }
       let pitch = calm ? 0 : .18*flinch - .105*press + .23*fall;
       let roll = calm ? 0 : (a.id%2 ? -1 : 1) * (.09*flinch + .15*fall);
       if (!calm && s.mode === 'free' && a.duel?.reaction && !a.duel.panelHit) {
@@ -558,8 +592,8 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       pose.phase = (pose.phase + (retreat ? -step : step) + phases) % phases;
       if (!pose.slot) {
         const rally = a.duel?.reach ? .64 : pose.rally;
-        batches.add(a,pose.colour,floor,pitch+.84*down,roll+.22*down,pose.stride,rally,pose.phase,yaw,calm,cue);
-        shadows.push(a);
+        batches.add(a,pose.colour,floor,pitch+.84*down,roll+.22*down,pose.stride,rally,pose.phase,yaw,calm,cue,pose.x,pose.z);
+        shadows.push(pose);
         continue;
       }
       const entry = pose.slot;
@@ -567,11 +601,11 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       const {group} = actor;
       group.visible = true;
       if (a.wet || rain) wet.push(group);
-      group.position.set(a.x,floor,a.z);
+      group.position.set(pose.x,floor,pose.z);
       group.rotation.set(pitch,yaw,roll,'YXZ');
       // Test the player-to-lens corridor in camera space. A nearby placard
       // can mask the whole action on a phone even when its owner stands aside.
-      const x = a.x-march.player.x, z = a.z-march.player.z;
+      const x = pose.x-march.player.x, z = pose.z-march.player.z;
       const ahead = x*forward-z*right;
       const side = Math.abs(x*right+z*forward);
       const hideProp = engaged || (first ? ahead < 2.8 && side < 1.9 : follow && ahead < 1.5 && side < 1.9);
@@ -597,13 +631,35 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
           .68 * (1 - Math.max(0,a.stateTime-.08)/.74);
         actor.arcade({...a.duel,fall:remaining},calm);
       } else {
-        actor.arcade?.(a.duel,calm,march.contact,a.id,cue);
+        actor.arcade?.(a.duel,calm,travelling ? undefined : march.contact,a.id,cue);
         if (fall) (entry.balance ??= balance(actor)).apply(fall);
       }
       if (atLens || between) fade.fade(group);
     }
+    // Other gatherings stay in their own local coordinates. Transform at
+    // submission only, after frustum testing and without moving their rigs.
+    let remaining = capacity;
+    for (const street of neighbours) {
+      if (street === near) continue;
+      const c = Math.cos(street.yaw), sn = Math.sin(street.yaw);
+      for (const a of street.crowd.agents as Agent[]) {
+        if (!remaining) break;
+        const x = street.x + c*a.x + sn*a.z, z = street.z - sn*a.x + c*a.z;
+        bounds.center.set(x,street.y+1.13,z);
+        if (target && !frustum.intersectsSphere(bounds)) continue;
+        // Thin the farthest rows progressively, keeping both factions.
+        const d = bounds.center.distanceTo(camera.position);
+        if (d > 235 || (d>80 && (a.id*37%100) > Math.max(14,100-(d-80)*.78))) continue;
+        const stride = Math.min(1,Math.hypot(a.vx,a.vz)/1.75);
+        batches.add(a,colour(a.id),street.y,0,0,stride,a.state==='chant' ? .9 : 0,
+          (a.phase+march.elapsed*4)%phases,a.yaw+street.yaw,calm,distantCue,x,z);
+        remaining--;
+      }
+    }
+    rings.visible = rings.count > 0;
+    if (rings.visible) rings.instanceMatrix.needsUpdate = true;
     batches.flush();
-    marker.visible = !first && (s.crowd.metrics.nearby >= 3 || s.camera.kind === 'overview' ||
+    marker.visible = !travelling && !first && (s.crowd.metrics.nearby >= 3 || s.camera.kind === 'overview' ||
       s.camera.kind === 'spectator' || s.crowd.agents.length >= 100);
     if (marker.visible) {
       marker.position.set(march.player.x,floor+2.22,march.player.z);
@@ -614,6 +670,10 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
   function dispose() {
     reset();
     fade.dispose();
+    rings.removeFromParent();
+    rings.dispose();
+    rings.geometry.dispose();
+    rings.material.dispose();
     marker.removeFromParent();
     marker.geometry.dispose();
     marker.material.dispose();

@@ -408,3 +408,51 @@ test('Free Protest samples the same officer gestures at distance with bounded no
   assert.deepEqual(render(.05),[0,0,0]);
   cast.dispose();
 });
+
+test('a travelling camera sees two independent casts without rebaking or changing either simulation', async () => {
+  const civilian = await source('living/operator.glb');
+  const police = await source('albanian-forces/glb/fnsh_officer.glb');
+  const people = Array.from({length:8},(_,i)=>civilian('civilian',i+5));
+  const officers = ['fnsh','shqiponjat','operacionalja'].map(unit=>police(unit));
+  const scene = new T.Group();
+  const cast = createDynamicCast(scene,people,officers);
+  const camera = new T.PerspectiveCamera(60,.45,.05,260);
+  camera.position.set(0,22,4);
+  const march = {elapsed:1,session:startSession(preset('free')), player:{x:0,z:0,vx:0,vz:0}};
+  const local = {x:0,y:0,z:0,yaw:0,crowd:march.session.crowd};
+  const remote = {x:27,y:.03,z:-16,yaw:Math.PI/2,
+    crowd:startSession({...preset('free'),district:1}).crowd};
+  const lens=[local,remote];
+  const near=local.crowd.agents[0];
+  near.duel=pose(0);
+  near.duel.flareCue=2.7;
+  const before=structuredClone(lens);
+  cast.draw(march,camera,1/60,0,false,undefined,lens,true);
+  const bodies=scene.children.filter(mesh=>mesh.isInstancedMesh && mesh.morphTexture);
+  const count=()=>bodies.reduce((n,b)=>n+b.count,0);
+  assert.equal(count(),60);
+  const rings=scene.getObjectByName('Recovery · Flaka');
+  assert.equal(rings.count,1);
+  const atlas=bodies.map(b=>b.morphTexture);
+  const matrix=new T.Matrix4();
+  const centres=[];
+  for (const b of bodies) for (let i=0;i<b.count;i++) {
+    b.getMatrixAt(i,matrix);
+    centres.push(new T.Vector3().setFromMatrixPosition(matrix));
+  }
+  for (const a of remote.crowd.agents) {
+    const expected=new T.Vector3(27+a.z,.03,-16-a.x);
+    assert.ok(centres.some(p=>p.distanceTo(expected)<1e-4));
+  }
+  cast.draw(march,camera,1/60,0,true,undefined,[remote],true);
+  assert.equal(count(),30);
+  assert.equal(rings.visible,false);
+  cast.draw(march,camera,1/60,0,false,undefined,[],true);
+  assert.equal(count(),0);
+  cast.draw(march,camera,1/60,0,false,undefined,[remote]);
+  assert.equal(count(),60);
+  for(const [i,body] of bodies.entries()) assert.equal(body.morphTexture,atlas[i]);
+  assert.deepEqual(lens,before);
+  cast.dispose();
+  assert.equal(scene.children.length,0);
+});

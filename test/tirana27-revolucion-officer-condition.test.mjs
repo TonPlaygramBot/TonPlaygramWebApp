@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {begin,step} from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
 import {preset} from '../webapp/src/games/tiranastreets-november/revolucion/session.mjs';
 import {commandArcade,finishArcade,prepareArcade} from '../webapp/src/games/tiranastreets-november/revolucion/arcade.mjs';
-import {pressureOfficer,recoverOfficer} from '../webapp/src/games/tiranastreets-november/revolucion/officerCondition.mjs';
+import {pressureOfficer,recoverOfficer,flareRetreat} from '../webapp/src/games/tiranastreets-november/revolucion/officerCondition.mjs';
 import {statusLabel} from '../webapp/src/games/tiranastreets-november/revolucion/streetStatus.mjs';
 import {fixedClock,tick} from '../webapp/src/games/tiranastreets-november/revolucion/fixedClock.mjs';
 
@@ -22,19 +22,24 @@ for(const kind of ['chalk','ink','nova','flare','pad','bloom']){
     const action={kind,author:-1};
     assert.equal(pressureOfficer(s,a,action,true),false);
     assert.equal(a.resolve,90);
-    pressureOfficer(s,a,action,false);
+    assert.equal(pressureOfficer(s,a,action,false),kind==='flare');
     assert.ok(a.resolve<90 && a.resolve>29);
-    a.resolve=30;
-    assert.equal(pressureOfficer(s,a,action,false),true);
+    if(kind!=='flare'){
+      a.resolve=30;
+      assert.equal(pressureOfficer(s,a,action,false),true);
+    }
     assert.equal(v.guard,0);
     assert.equal(a.shield,0);
     assert.equal(statusLabel(s,{target:a.id}),'Tërheqje');
-    assert.equal(v.withdraw,3.2);
+    const duration=kind==='flare'?flareRetreat:3.2;
+    assert.equal(v.withdraw,duration);
+    assert.equal(v.flareCue,kind==='flare'?duration:0);
     const held=a.resolve;
     assert.equal(pressureOfficer(s,a,action,false),false);
     assert.equal(a.resolve,held);
-    recoverOfficer(a,3.2);
+    recoverOfficer(a,duration);
     assert.equal(v.withdraw,0);
+    assert.equal(v.flareCue,0);
     assert.ok(a.resolve>=66);
     assert.equal(pressureOfficer(s,a,action,false),false);
     assert.equal(a.resolve,66);
@@ -75,11 +80,11 @@ test('a withdrawal uses normal movement and finishes once on the simulation cloc
 });
 
 for (const guarded of [true,false]){
-  test(guarded?'a raised panel intercepts paint without painting the actor':'an unblocked paint mark persists through a finite withdrawal',()=>{
+  test(guarded?'a raised panel intercepts a pebble':'a pebble can prompt a tired actor to retreat and return without paint',()=>{
     const {s,a,v}=gathering();
     for (const b of s.duel.actors) b.visible=b===a;
     s.trucks.length=0;
-    Object.assign(a,{x:0,z:-6,yaw:Math.PI,stamina:100});
+    Object.assign(a,{x:0,z:-6,yaw:Math.PI,stamina:100,resolve:30});
     Object.assign(s.session.camera,{yaw:0,pitch:0});
     if(!guarded)v.panelRest=3;
     for(const event of [{type:'select',kind:'ink'},{type:'down'},{type:'up'}])commandArcade(s,event);
@@ -90,10 +95,11 @@ for (const guarded of [true,false]){
     }
     assert.equal(s.duel.last?.target,a.id);
     assert.equal(s.duel.last?.result,guarded?'blocked':'hit');
-    assert.equal(v.painted,!guarded);
+    assert.equal(v.painted,false);
+    assert.equal(s.duel.last.paint,undefined);
     assert.equal(!!v.withdraw,!guarded);
     recoverOfficer(a,4);
-    assert.equal(v.painted,!guarded);
+    assert.equal(v.painted,false);
     assert.equal(v.withdraw,0);
   });
 }

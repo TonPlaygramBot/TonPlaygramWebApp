@@ -88,7 +88,9 @@ const corridors = paths.map(({ a, b, width }) => ({
 /** @type {ReturnType<typeof createStreets> | undefined} */
 let openNetwork;
 function network() {
-  return openNetwork ??= createStreets(corridors, districts.map((_,i) => ({ a:ahead(i,-6), b:ends[i] })));
+  return openNetwork ??= createStreets(corridors, districts.map((d, i) => ({
+    a: ahead(i, -6), b: ends[i], name: d.short
+  })));
 }
 
 export function openParking() {
@@ -110,15 +112,21 @@ function projection(p, { a, dx, dz, lengthSq }) {
 export function leavesLane(index, { x, z }, open = false) {
   if (z < -72 || z > 3) return true;
   if (Math.abs(x) <= 8.7) return false;
+  if (open) {
+    // A diagonal path may overlap the kerb at its edge and then turn.
+    // Check the seam itself, then take one projected step to distinguish
+    // an angled exit from a thin sliver beside an ordinary wall.
+    const side = Math.sign(x), seam = { x: side * 9.02, z };
+    if (length(seam, walkCity(index, seam, seam, true)) > 1e-6) return false;
+    return length(seam, walkCity(index, seam, { x: seam.x + side, z }, true)) > .2;
+  }
   const probe = toWorld(index, { x:Math.sign(x) * 9.35, z });
   for (const edge of corridors) {
     const t = projection(probe, edge);
     const dx = probe.x - edge.a.x - t*edge.dx, dz = probe.z - edge.a.z - t*edge.dz;
     if (dx*dx + dz*dz <= edge.radius ** 2) return true;
   }
-  if (!open) return false;
-  const next = network().nearest(probe);
-  return !!next && next.gap <= 0;
+  return false;
 }
 
 // Require a short walk inside the lane before joining. The gap between
@@ -200,8 +208,13 @@ export function directionsTo(index, from, targetIndex, open = false) {
   const p = constrain({...world}), target = districts[targetIndex];
   // A marked walk off the seven original paths first rejoins the nearest
   // connected crossing. Heading stays in the player's current district.
-  if (open && length(p,world) > 1e-6) {
-    const link = network().route(world);
+  const gap = open ? length(p, world) : 0;
+  if (gap > 1e-6) {
+    // At a parallel footway the graph junction may be a block away.
+    // Prefer the nearby kerb only where all intervening surfaces meet.
+    const link = gap < 9 && network().crosses(world, p)
+      ? { next: p, exit: p, distance: gap }
+      : network().route(world);
     if (link) {
       const tail = directionsTo(index,toLocal(index,link.exit),targetIndex);
       const waypoint = toLocal(index,link.next);

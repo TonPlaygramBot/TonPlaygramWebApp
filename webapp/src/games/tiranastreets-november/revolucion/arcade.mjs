@@ -28,7 +28,7 @@ export const kits = {
 /** @typedef {{id:number,author:number,kind:Kit,age:number,phase:'wind'|'active'|'follow'|'recover',charge:number,wind:number,active:number,follow:number,recovery:number,spent:boolean,resolved:boolean,targets:number[],time:number,hand:Spot|null,group?:boolean,round?:number,lead?:boolean,point?:Spot,combo?:number,pulses?:number,volley?:{id:number,scored:boolean},variant?:'press'|'jab'|'feint'|'mist'}} Action */
 /** @typedef {ReturnType<typeof pose>} ArcadePose */
 /** @typedef {{x:number,z:number,facing:number,life:number,panelZ?:number}} PaintMark */
-/** @typedef {{id:number,author:number,age:number,kind:Kit,material:string,result:string,dx:number,dz:number,target:number|null,time:number,points:number,group?:boolean,paint?:PaintMark,variant?:'press'|'jab'|'feint'|'mist',vehicle?:number,drone?:boolean,obstacle?:number,panelReset?:boolean} & Spot} Effect */
+/** @typedef {{id:number,author:number,age:number,kind:Kit,material:string,result:string,dx:number,dz:number,target:number|null,time:number,points:number,group?:boolean,pebble?:boolean,paint?:PaintMark,variant?:'press'|'jab'|'feint'|'mist',vehicle?:number,drone?:boolean,obstacle?:number,panelReset?:boolean} & Spot} Effect */
 /** @typedef {{age:number,kind:Kit,vx:number,vy:number,vz:number,gravity:number,life:number,action:Action,resting:boolean} & Spot} Shot */
 /** @typedef {{type:string,kind?:Kit|null,x?:number,y?:number}} Command */
 const clamp = n => Math.max(0, Math.min(100, n));
@@ -40,7 +40,7 @@ export function pose(facing) {
     selected: /** @type {Kit|null} */ (null), action: /** @type {Action|null} */ (null),
     brain: /** @type {import('./arcadeMind.mjs').ArcadeBrain|undefined} */ (undefined),
     surge: /** @type {import('./surgeZone.mjs').Surge | undefined} */ (undefined),
-    withdraw:0, rejoin:0, groupLoad:0, volleyLoad:0,
+    withdraw:0, flareCue:0, rejoin:0, groupLoad:0, volleyLoad:0,
     panelHit:0, lastRound:0, yieldTime:0, yieldX:0, yieldZ:0,
     painted: false, turn: 0, panelTags: 0, panelRest: 0, guard: 0, panelDown: false, reach: 0, reaction: 0, dx: 0, dz: 0, stun: 0, fall: 0, immunity: 0,
     dash: 0, cooldown: 0, slow: 0, rest: 0, facing, pitch: 0, health: 100, armor: 0, stamina: 100, balance: 100, morale: 80,
@@ -69,6 +69,9 @@ export function startArcade(session, contact) {
   const walls = practice === 'panel' ? [{ minX:-.95, maxX:.95, minY:0, maxY:2.05,
     minZ:pane-.025, maxZ:pane+.025, material:'glass' }] : [];
   return {
+    // Free Protest keeps the existing inventory slot and grip animation.
+    // Older challenges retain their colour tokens and paint objectives.
+    pebbles: session?.mode === 'free',
     player: pose(0), chorus:newChorus(), light:startLight(), drone:createDroneState(session?.mode==='free'), actors, engaged: false, partner, walls, practice,
     serial: 0, score: 0, message: '', messageTime: 0, held: false, defending: false,
     chain: 0, bestChain: 0, chainTime: 0,
@@ -99,6 +102,7 @@ function report(s, a, result, contact, points = 0) {
   a.resolved = true;
   if (contact.target != null && !a.targets.includes(contact.target)) a.targets.push(contact.target);
   const e = { id:a.id, kind:a.kind, author:a.author, variant:a.variant, age:0, time:s.elapsed, points, ...(a.group ? {group:true} : {}), ...contact, result };
+  if (d.pebbles && a.kind === 'ink') e.pebble = true;
   if (result !== 'interrupted') {
     if (e.material) {
       if (d.effects.length >= 24) d.effects.shift();
@@ -167,6 +171,10 @@ function start(s, state, author, kind) {
   state.guard = 0;
   state.action = { id:++s.duel.serial, author, kind, age:0, phase:'wind', time:s.elapsed,
     ...spec, charge:0, spent:false, resolved:false, targets:[], hand:null };
+  // Shorten only the idle tail of the player's two arcade gestures.
+  // Contact, release, interruption and the NPC response clock are unchanged.
+  if (author === -1 && s.duel.pebbles && (kind === 'chalk' || kind === 'ink'))
+    state.action.recovery = .14;
   if (kind === 'nova') {
     state.action.pulses = 0;
     state.action.volley = {id:state.action.id, scored:false};
@@ -342,7 +350,8 @@ function impact(s, action, c) {
   const blocked = c.material === 'shield';
   const a = c.target === -1 ? s.player : d.actors[c.target];
   const target = c.target === -1 ? d.player : a?.duel;
-  const kit = kits[action.kind];
+  const pebble = d.pebbles && action.kind === 'ink';
+  const kit = kits[pebble ? 'chalk' : action.kind];
   const marked = markStreet(s,action,c);
   function consequence() {
     if (pressureOfficer(s,a,action,blocked)) interrupt(s,a,a.duel);
@@ -410,7 +419,7 @@ function impact(s, action, c) {
     } else if (action.variant === 'mist') {
       if (c.target === -1) s.contact.distress = Math.max(.45, s.contact.distress);
     } else if (!target.fall) {
-      const power = kit.points + (action.kind === 'ink' ? Math.round(5 * action.charge) : 0);
+      const power = kit.points + (action.kind === 'ink' && !pebble ? Math.round(5 * action.charge) : 0);
       const absorbed = Math.min(target.armor, power);
       target.armor -= absorbed;
       points = Math.min(target.health, power - absorbed);
@@ -442,12 +451,14 @@ function impact(s, action, c) {
     d.zones.push({id:action.id,author:action.author,x:c.x,y:.015,z:c.z,age:0,life:3.2,radius:1.6,cosmetic:true});
   }
   if (action.kind === 'ink' && action.author === -1) {
-    if (!blocked && target && a?.faction==='police' && s.session?.mode==='free') {
-      target.painted=true;
-      interrupt(s,a,target);
+    if (pebble) {
+      // The neon bonus still requires contact. An invisible arena boundary
+      // and unlinked tokens never trigger a bonus or a paint sound.
+      if (action.combo >= 0 && c.material !== 'wall') paintContact(s, action.combo);
+    } else {
+      c.paint = paintMark(d, c, a);
+      if (c.paint) paintContact(s, action.combo);
     }
-    c.paint = paintMark(d, c, a);
-    if (c.paint) paintContact(s, action.combo);
   }
   consequence();
   report(s, action, blocked ? 'blocked' : target || painted || marked ? 'hit' : 'miss', c, points);
@@ -481,14 +492,15 @@ function fly(s, dt) {
       impact(s,b.action,c);
       // Chalk becomes a harmless tumbling prop after the first contact.
       // It can briefly glance off a solid prop, but cannot tag again.
-      if (b.kind === 'chalk' && ['wall','metal','shield'].includes(c.material)) {
+      const chip = b.kind === 'chalk' || (s.duel.pebbles && b.kind === 'ink');
+      if (chip && ['wall','metal','shield'].includes(c.material)) {
         const { nx, nz } = c;
         const normal = b.vx*nx + b.vz*nz;
         Object.assign(b,{x:c.x-.012*nx, y:c.y, z:c.z-.012*nz, resting:true,
           vx:.26*(b.vx-2*normal*nx), vz:.26*(b.vz-2*normal*nz), vy:1.05, life:b.age+.5});
         continue;
       }
-      if (b.kind === 'chalk' && c.material === 'asphalt') {
+      if (chip && c.material === 'asphalt') {
         Object.assign(b,{x:c.x,y:c.y+.002,z:c.z,vx:b.vx*.2,vz:b.vz*.2,vy:1.3,resting:true,life:b.age+.44});
         continue;
       }

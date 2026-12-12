@@ -96,15 +96,17 @@ export function markStreet(state,action,hit) {
       if (action.group) truck.colour=Math.min(3,truck.colour+1);
       return true;
     }
-    if (truck.painted || (truck.recovery>0 && action.kind!=='ink')) return true;
+    if (truck.painted || truck.recovery>0) return true;
   }
   const before=prop.energy;
-  if (action.kind==='ink') prop.painted=true;
-  else if (action.kind==='flare' || action.kind==='chalk' ||
+  // Both mineral sizes use the same bounded condition effect. Historical
+  // marks may still be restored, but new contacts cannot leave paint.
+  const chip = action.kind==='chalk' || action.kind==='ink';
+  if (action.kind==='flare' || chip ||
     (truck && (action.kind==='pad' || action.kind==='nova'))) {
     // Keep group echoes and drone contacts on their own smaller meters.
     const cost = action.group ? 1 : action.kind === 'flare' ? (truck ? 3 : 2)
-      : action.kind === 'chalk' && truck ? 2 : 1;
+      : chip && truck ? 2 : 1;
     prop.energy = Math.max(0,prop.energy-cost);
   } else return false;
   if (truck && (!truck.energy || truck.painted)) suspendTruck(truck,state.hazards);

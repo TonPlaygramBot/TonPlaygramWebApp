@@ -55,7 +55,7 @@ function approach(s, target, done, action = false) {
   assert.ok(done(), 'reach ' + JSON.stringify(target));
 }
 
-function cheerAndPaint(s) {
+function cheerAndNeon(s) {
   approach(s, home, () => distance(s.player, home) < .8);
   tap(s, { cheer: true }, 130);
   tap(s, { neon: 'laser' }, 44);
@@ -85,7 +85,7 @@ test('Sandbox allows a continuous walk through each district with explicit joins
   assert.equal(s.outcome, '');
 });
 
-test('gear follows Turi, while calls, passes, stars, cheer and paint rewards stay with each district', () => {
+test('gear follows Turi, while calls, passes, stars, cheer and neon rewards stay with each district', () => {
   const s = start();
   for (let i = 0; i < 3; i++) tap(s, { use: true });
   tap(s, {}, 110);
@@ -97,7 +97,7 @@ test('gear follows Turi, while calls, passes, stars, cheer and paint rewards sta
     approach(s, item, () => item.taken || item.cleared >= 0);
   }
   approach(s, s.session.target, () => s.session.rounds === 1, true);
-  cheerAndPaint(s);
+  cheerAndNeon(s);
   assert.equal(s.starMist.score, 1);
   assert.deepEqual(s.tour.completed, [0]);
   assert.equal(s.cheer.usedAt, 1);
@@ -118,7 +118,7 @@ test('gear follows Turi, while calls, passes, stars, cheer and paint rewards sta
   assert.equal(s.starMist.score, 0);
   assert.equal(cheerStatus(s), 'ready');
   assert.equal(s.neon.usedAt, -1);
-  cheerAndPaint(s);
+  cheerAndNeon(s);
   assert.equal(s.cheer.usedAt, 0);
   assert.equal(s.neon.usedAt, 0);
   assert.ok(s.events.includes('neon'));
@@ -131,8 +131,9 @@ test('gear follows Turi, while calls, passes, stars, cheer and paint rewards sta
   assert.equal(s.starMist.stars[0].cleared, first.cleared);
   assert.equal(cheerStatus(s), 'spent');
   assert.equal(s.neon.usedAt, 1);
-  cheerAndPaint(s);
-  assert.ok(s.events.includes('paint'));
+  cheerAndNeon(s);
+  assert.ok(s.duel.sounds.some(e => e.pebble && e.author===-1));
+  assert.ok(!s.events.includes('paint'));
   assert.ok(!s.events.includes('neon') && !s.events.includes('encore'));
   assert.deepEqual(s.tour.completed, [0]);
   assert.equal(s.prints, 0);

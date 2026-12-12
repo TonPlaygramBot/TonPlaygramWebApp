@@ -1,6 +1,8 @@
+import { collectSupplies } from './streetSupplies.mjs';
+import { stepDistricts } from './districtLife.mjs';
 import { startStarMist } from './starMist.mjs';
 import { changeRide, drive, updateParking } from './cityRide.mjs';
-import { stepTraffic, endTraffic } from './cityTraffic.mjs';
+import { stepTraffic, endTraffic, stepDeparture } from './cityTraffic.mjs';
 import { startTour, walkOut, tourConfig, tryLeave, stepWalk, scoreTour, joinDistrict } from './cityTour.mjs';
 import { startArcade, prepareArcade, finishArcade } from './arcade.mjs';
 import { updateObstacles, resolveObstacles } from './streetObstacles.mjs';
@@ -439,6 +441,8 @@ export function step(s, input, dt) {
   if (!s.gearNoticeTime) s.gearNotice = '';
   s.elapsed += dt;
   if (s.tour?.ride && dt>0) {
+    stepDeparture(s.tour.traffic,dt);
+    stepDistricts(s,dt);
     updateParking(s,dt);
     if (input.drive && changeRide(s,walkOut,endTraffic)) return;
     if (s.tour.ride.active >= 0) {
@@ -467,6 +471,7 @@ export function step(s, input, dt) {
     liveContact(s, dt);
     finishArcade(s, dt);
     if (s.tour) resolveObstacles(s,dt);
+    if (s.tour?.supplies) collectSupplies(s,dt);
     scoreTour(s);
     return;
   }

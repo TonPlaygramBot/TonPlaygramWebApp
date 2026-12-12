@@ -62,7 +62,7 @@ test('open, select, change and stow, keeping the session guard and dodge separat
   expect(host.querySelector('.rv-tag-guard')).toBeNull();
   expect(host.querySelector('.rv-tag-actions').children).toHaveLength(1);
   click('.rv-kit-toggle');
-  click('[aria-label="Select Ink · 3 left"]');
+  click('[aria-label="Select Llastiqe · 3 left"]');
   expect(send).toHaveBeenLastCalledWith({ type: 'select', kind: 'ink' });
   player.selected = 'ink';
   render(false);

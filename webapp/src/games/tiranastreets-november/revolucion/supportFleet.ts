@@ -94,7 +94,11 @@ export function createSupportFleet(shadeTemplate: THREE.Mesh) {
       root.rotation.y = space.yaw;
       root.visible = false;
 
+      // Loading can finish in transit while the local truck is hidden
+      // or rotated. Only borrow its texture and geometry.
       const shade = shadeTemplate.clone();
+      shade.visible = true;
+      shade.rotation.set(0,0,0);
       shade.position.set(0,.035,0);
       shade.scale.set(size.x*.68,1,size.z*.59);
       root.add(shade);
@@ -120,10 +124,15 @@ export function createSupportFleet(shadeTemplate: THREE.Mesh) {
     }
   }
 
-  function update({session,elapsed}: Frame, calm: boolean, eye?: THREE.Vector3) {
+  function update({session,elapsed}: Frame, calm: boolean, eye?: THREE.Vector3,
+      district?: {x:number; y:number; z:number; yaw:number}) {
     const active = session?.mode === 'free' || session?.mode === 'sandbox';
     group.visible = active && !controller.signal.aborted;
     if (!group.visible) return;
+    // In transit only one gathering can be inside the GLB visibility
+    // radius. Move its original models together, still using a local eye.
+    group.position.set(district?.x ?? 0, district?.y ?? 0, district?.z ?? 0);
+    group.rotation.y = district?.yaw ?? 0;
     pending ??= load();
     for (const { root,light } of displays) {
       const distance = eye ? eye.distanceToSquared(root.position) : 0;

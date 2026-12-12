@@ -13,7 +13,7 @@
 }
 .rv-arcade [data-kit=pad], .rv-arcade[data-kit=pad] { --tone: var(--gold); }
 .rv-arcade [data-kit=chalk], .rv-arcade[data-kit=chalk] { --tone: #88ecff; }
-.rv-arcade [data-kit=ink], .rv-arcade[data-kit=ink] { --tone: #ff92bd; }
+.rv-arcade [data-kit=ink], .rv-arcade[data-kit=ink] { --tone: #e7ddc8; }
 .rv-arcade [data-kit=bloom], .rv-arcade[data-kit=bloom] { --tone: #d3aaff; }
 .rv-arcade [data-kit=nova], .rv-arcade[data-kit=nova] { --tone: #9af6db; }
 .rv-arcade [data-kit=flare], .rv-arcade[data-kit=flare] { --tone: #ff9c70; }

@@ -114,7 +114,8 @@ export function createInkArc() {
       cross(!j,cx+dx*v,cy+dy*v*v,cz+(z-cz)*v,
         -Math.sign(u)*dy*width,Math.abs(dx)*width,edge.copy(berry).lerp(aqua,v*v),glow);
     }
-    star(cx,cy,cz,(.088+.014*charge)*(1-gather),5,PI/2+.09*sin(t*2));
+    // Leave the small mineral visible in the centre of the light arc.
+    if (!s.duel.pebbles) star(cx,cy,cz,(.088+.014*charge)*(1-gather),5,PI/2+.09*sin(t*2));
     for (let j=0;j<5;j++) {
       const phase = t*.95+2*PI*j/5;
       star(x+cos(phase)*.16,y+.083+sin(phase)*.14,z,

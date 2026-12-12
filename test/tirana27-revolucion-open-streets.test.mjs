@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { begin, step } from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
+import { preset } from '../webapp/src/games/tiranastreets-november/revolucion/session.mjs';
+import { tick } from '../webapp/src/games/tiranastreets-november/revolucion/fixedClock.mjs';
 import { WORLD } from '../webapp/src/games/tiranastreets-november/shared/centralWorld.mjs';
 import { bounds, inside, distance, spatialIndex } from '../webapp/src/games/tirana-city-completion/placementCore.mjs';
 import {
@@ -90,4 +93,64 @@ test('a kerb beside a parallel footpath cannot pull a kart further than a fixed 
   assert.ok(gap(start,walkCity(1,start,start,true))<1e-6);
   const moved = walkCity(1,start,{x:start.x+dx,z:start.z+dz},true);
   assert.ok(gap(moved,start)<=Math.hypot(dx,dz)+1e-6);
+});
+
+test('all seven gatherings allow an uninterrupted walk out and back through a side street', () => {
+  // Each entry starts inside the lane. The stick alone crosses the kerb,
+  // then the compass directs Turi back without marking a destination.
+  const crossings = [
+    [1,-30,18], [1,-30,13], [-1,-32,14], [1,-38,11],
+    [-1,-2.5,18], [1,-33,15], [1,-41.6,18]
+  ];
+  assert.equal(crossings.length, districts.length);
+  for (const [district, [side, z, reach]] of crossings.entries()) {
+    const state = begin(0, false, { ...preset('free'), count: 30, district });
+    const label = districts[district].short;
+    Object.assign(state.player, {x: side * 7.1, z, vx: side * 4.2, vz: 0});
+    for (let i = 0; i < 180; i++) {
+      const before = toWorld(district, state.player);
+      step(state, { x: side, y: 0 }, tick);
+      assert.ok(gap(before, toWorld(district, state.player)) <= 4.2 * tick + 1e-6, label);
+    }
+    assert.ok(state.tour.walking && state.player.x * side > reach, label);
+    assert.equal(state.tour.destination, -1);
+    const budget = (directionsTo(district, state.player, district, true).distance / 3 + 1) / tick;
+    for (let i = 0; i < budget && state.tour.walking; i++) {
+      const hint = directionsTo(district, state.player, district, true);
+      const yaw = hint.yaw - state.session.camera.yaw;
+      step(state, { x: Math.sin(yaw), y: Math.cos(yaw) }, tick);
+    }
+    assert.equal(state.tour.district, district, label);
+    assert.equal(state.tour.walking, false, label);
+    assert.equal(state.tour.joinSerial, 1, label);
+  }
+});
+
+test('paved plaza extensions end before facades and an offset turn stays clear of the mapped wall', () => {
+  const nearby = spatialIndex(WORLD.buildings, b => bounds(b.p));
+  for (const [district, z] of [[3, -6], [5, -33], [6, -41.6]]) {
+    let p = { x: 8.7, z };
+    for (let i = 0; i < 260; i++) {
+      p = walkCity(district, p, { x: p.x + .07, z: p.z }, true);
+      const {x, z: wz} = toWorld(district, p);
+      for (const b of nearby(x, wz, 2)) {
+        assert.ok(!inside(x, wz, b.p), b.id);
+        for (const [j, v] of b.p.entries()) {
+          assert.ok(distance([x, wz], v, b.p[(j+1) % b.p.length]) >= .85 - 1e-6, b.id);
+        }
+      }
+    }
+    if (district === 6) assert.ok(p.x > 24);
+    else assert.ok(p.x > 10 && p.x < 17);
+  }
+  assert.equal(leavesLane(6, { x: -8.8, z: -40 }, true), false, 'thin strip at a wall');
+  assert.equal(leavesLane(5, { x: 8.8, z: -33 }), false, 'classic path stays unchanged');
+});
+
+test('the compass can cross overlapping pavements between distant road junctions', () => {
+  const from = {x: 14, z: -30};
+  const hint = directionsTo(1, from, 1, true);
+  assert.ok(hint.distance < 38, 'return through the nearby Piramida kerb');
+  assert.ok(hint.x <= 9 + 1e-6 && Math.abs(hint.z - from.z) < 1e-6);
+  assert.ok(gap(walkCity(1, from, hint, true), hint) < 1e-6);
 });

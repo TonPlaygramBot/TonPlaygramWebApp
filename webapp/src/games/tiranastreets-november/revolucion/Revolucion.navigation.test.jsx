@@ -199,7 +199,7 @@ test('only Turi is playable and an arrest can be resisted without writing campai
   expect(write).not.toHaveBeenCalled();
 });
 
-test('Free Protest pause drops buffered buttons and cancels an Ink hold without spending a bubble', async () => {
+test('Free Protest pause drops buffered buttons and cancels a held action without spending a pebble', async () => {
   click('.rv-primary');
   await frame();
   const s = last(), p = s.duel.player;
@@ -363,7 +363,7 @@ test.each([['.rv-tag', s => s.duel.held], ['.rv-guard', s => s.duel.player.guard
   expect(s.duel.player.guard).toBe(0);
 });
 
-test('Free Protest switches from Kit to a paint combo, scores on Tag contact and returns to art', async () => {
+test('Free Protest switches from Kit to a pebble combo, scores on Tag contact and returns to art', async () => {
   const s = await launchFree();
   checkTuriActions();
   click('.rv-kit-toggle');
@@ -377,7 +377,7 @@ test('Free Protest switches from Kit to a paint combo, scores on Tag contact and
   expect(s.duel.player.selected).toBeNull();
   expect(s.neon.age).toBeGreaterThan(0);
   for (let i = 0; i < 6; i++) await frame();
-  click('.rv-neon [aria-label="Paintball"]');
+  click('.rv-neon [aria-label="Llastiqe"]');
   await frame();
   expect(s.duel.player.selected).toBe('ink');
   expect(s.neon.linkedAt).toBe(0);
@@ -392,7 +392,8 @@ test('Free Protest switches from Kit to a paint combo, scores on Tag contact and
   key('Enter','keyup');
   for (let i = 0; i < 3; i++) await frame();
   expect(s.duel.player.ammo.ink).toBe(15);
-  expect(s.duel.effects.some(e => e.paint && e.author === -1)).toBe(true);
+  expect(s.duel.effects.some(e => e.pebble && e.author === -1)).toBe(true);
+  expect(s.duel.effects.some(e => e.paint)).toBe(false);
   expect(s.boost).toBeGreaterThan(0);
   for (let i = 0; i < 10; i++) await frame();
   expect(s.neon.usedAt).toBe(0);
@@ -409,7 +410,7 @@ test('Free Protest switches from Kit to a paint combo, scores on Tag contact and
   expect(localStorage.getItem(saveKey)).toBe(save);
 });
 
-test('Digit 7 and the Paintball Kit shortcut equip the same Ink inventory without starting a tag', async () => {
+test('Digit 7 and the Llastiqe Kit shortcut equip the same pebble inventory without starting a tag', async () => {
   const s = await launchFree();
   key('Digit7');
   key('Digit7','keyup');
@@ -419,6 +420,8 @@ test('Digit 7 and the Paintball Kit shortcut equip the same Ink inventory withou
   key('KeyT');
   await frame();
   click('.rv-kit-toggle');
+  expect(host.textContent).not.toContain('Paintball');
+  expect(host.querySelector('.rv-original-actions [aria-keyshortcuts="7"]').textContent).toContain('Llastiqe');
   click('.rv-original-actions [aria-keyshortcuts="7"]');
   await frame();
   expect(s.duel.player.selected).toBe('ink');

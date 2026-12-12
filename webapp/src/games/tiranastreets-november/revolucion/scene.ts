@@ -1,3 +1,6 @@
+import { createSupplyView } from './streetSuppliesView';
+import { createDistrictFleet } from './districtFleet';
+import { visibleDistricts } from './districtLife.mjs';
 import { posing } from './arcadeGrip.mjs';
 import { arcadeCamera } from './arcade.mjs';
 import { createArcadeEffects } from './arcadeEffects';
@@ -42,7 +45,7 @@ import { createStarMist } from './starMistView';
 import { createStreetTraffic } from './streetTraffic';
 import { createSupportFleet } from './supportFleet';
 import { createCityMarkers } from './cityMarkers';
-import { districts, toLocal } from './cityWalk.mjs';
+import { districts } from './cityWalk.mjs';
 import { createNeonShow } from './neonShow';
 import { neonActive } from './neon.mjs';
 import { createCivicScene } from './civicScene';
@@ -202,7 +205,8 @@ function buildMarch(
   journey.add(markers.group);
   let frame = -1;
   let walking = false;
-  const greeters: ReturnType<typeof createPerson>[] = [];
+  const supplies = createSupplyView();
+  scene.add(supplies.group);
   const palm = new THREE.Vector3();
   scene.add(art.group, fireworks.group, neon.group);
   const people: ReturnType<typeof createPerson>[] = [];
@@ -226,12 +230,18 @@ function buildMarch(
   const fleet = createWaterFleet(shadeTemplate);
   const support = createSupportFleet(shadeTemplate);
   let traffic: ReturnType<typeof createStreetTraffic> | undefined;
-  street.add(support.group);
+  const nearbyFleet = createDistrictFleet(fleet,support,shadeTemplate);
+  street.add(support.group,nearbyFleet.group);
   const truckShadows = { white: shadeTemplate, black: shadeTemplate.clone() };
   street.add(fleet.reserve, fleet.white, fleet.black, truckShadows.white, truckShadows.black);
   const unit = createOfficerGroup(scene, police);
   const patrol = createPatrolScene(police.vehicle, shadeTemplate);
   street.add(patrol.group);
+  // The live and travelling cameras share one set of humanoid rigs.
+  const streetCast = new THREE.Group();
+  streetCast.name = 'Free Protest · continuous cast';
+  street.add(streetCast);
+  const castActors = [...marchers,...unit.officers];
   let dynamic: ReturnType<typeof createDynamicCast> | undefined;
   let props: ReturnType<typeof createInteractionProps> | undefined;
   const atmosphere = createSessionEffects();
@@ -339,11 +349,19 @@ function buildMarch(
     if (props) props.group.visible = !!session;
     ambient.group.visible = false;
     const district = march.tour?.district ?? -1;
-    support.group.visible = false;
+    support.group.visible = nearbyFleet.group.visible = false;
+    supplies.group.visible = false;
+    const neighbours = visibleDistricts(march);
+    if (traffic) {
+      traffic.group.visible = false;
+      if (!march.tour?.walking && march.tour?.traffic.leaving) traffic.update(march,dt,reduceMotion.matches);
+    }
     journey.visible = !!march.tour?.walking;
     if (walking !== journey.visible) {
       walking = journey.visible;
       (walking ? journey : scene).add(turi.group);
+      for (const actor of castActors) (walking ? streetCast : scene).add(actor.group);
+      (walking ? streetCast : scene).add(shadows);
       dynamic?.reset();
     }
     if (arcade) arcade.group.visible = false;
@@ -379,7 +397,8 @@ function buildMarch(
       street.position.set(route.x, route.y, route.z);
       street.rotation.y = route.yaw;
       scene.visible = !gallery;
-      patrol.group.position.y = gallery ? 0 : floor;
+      patrol.group.position.set(0,gallery ? 0 : floor,0);
+      patrol.group.rotation.y = 0;
       patrol.group.visible = gallery === 'patrol';
       for (const bay of parkingFor(stage)) {
         const truck = fleet[bay.model];
@@ -467,10 +486,16 @@ function buildMarch(
       const first = session.camera.kind === 'first';
       if (!traffic) {
         traffic = createStreetTraffic(police, shadeTemplate);
-        journey.add(traffic.group);
+        street.add(traffic.group);
       }
       traffic.update(march,dt,calm);
-      patrol.group.visible = false;
+      const closest = neighbours[0];
+      patrol.group.visible = !!closest && closest.distance < 58;
+      if (patrol.group.visible) {
+        patrol.group.position.set(closest.x,closest.y,closest.z);
+        patrol.group.rotation.y = closest.yaw;
+        patrol.update(closest.patrolAge,calm);
+      }
       truckShadows.white.visible = truckShadows.black.visible = fleet.white.visible = fleet.black.visible = false;
       festivalGlow.group.visible = false;
       turi.group.visible = !first;
@@ -485,32 +510,29 @@ function buildMarch(
       turi.animate(dt,Math.min(1,Math.hypot(p.vx,p.vz)/7.6),false,false,
         stamp ? .2+(.52-t.traffic.hit)*1.4 : -1,-1,-1,calm,-1,first,march.contact.risk);
       turi.arcade(march.duel.player,calm);
-      const closest = markers.update(t, p, time, calm);
-      if (!greeters.length) for (let i=0; i<6; i++) {
-        const person = createPerson('marcher',i+5);
-        greeters.push(person);
-        journey.add(person.group);
-      }
-      for (let i=0; i<greeters.length; i++) {
-        const person = greeters[i];
-        person.group.visible = closest >= 0;
-        if (closest < 0) continue;
-        const origin = districts[closest];
-        const at = toLocal(frame, origin);
-        const angle = origin.yaw - districts[frame].yaw;
-        // Leave the centre of the street clear on moving vehicle passes.
-        const side = (i%2 ? 1 : -1)*(4.7+.33*(i%3)), depth = 6 + Math.floor(i/2)*1.65;
-        person.group.position.set(at.x + side*Math.cos(angle) - depth*Math.sin(angle),at.y,
-          at.z - side*Math.sin(angle) - depth*Math.cos(angle));
-        person.group.rotation.y = angle + Math.PI;
-        person.animate(time,0,calm ? .25 : .5+.4*Math.sin(time*2+i));
-      }
+      markers.update(t, p, time, calm);
       const eye = driving && t.ride?.rear ? {...session.camera,yaw:session.camera.yaw+Math.PI} : session.camera;
       positionCamera(eye, camera, focus, p, car ? [car] : []);
       const lift = t.y - (driving && first ? .52 : 0);
       camera.position.y += lift;
       focus.y += lift;
       camera.updateProjectionMatrix();
+      nearbyFleet.update(neighbours,camera.position,march.elapsed,calm,true);
+      dynamic ??= createDynamicCast(streetCast,marchers,unit.officers);
+      dynamic.draw(march,camera,dt,0,calm,focus,neighbours,true);
+      let castCount = 0;
+      const shadowY = (neighbours[0]?.y ?? 0) + .03;
+      for (const person of castActors) {
+        if (person.group.visible) {
+          const {x,z} = person.group.position;
+          shadows.setMatrixAt(castCount++,matrix.makeScale(.57,1,.74).setPosition(x,shadowY,z));
+        }
+      }
+      for (const person of dynamic.shadows) {
+        shadows.setMatrixAt(castCount++,matrix.makeScale(.52,1,.64).setPosition(person.x,shadowY,person.z));
+      }
+      shadows.count = castCount;
+      shadows.instanceMatrix.needsUpdate = true;
       camera.position.applyMatrix4(street.matrixWorld);
       camera.lookAt(focus.applyMatrix4(street.matrixWorld));
       camera.updateMatrixWorld();
@@ -648,7 +670,9 @@ function buildMarch(
       crowdWater.react(partner.group, calm);
       partner.animate(time, friend.moving ? 1 : 0, 0);
     }
-    patrol.group.visible = !civic && (!!previewRows || p.z < -16);
+    patrol.group.position.set(0,floor,0);
+    patrol.group.rotation.y = 0;
+    patrol.group.visible = !civic && (!!previewRows || !!march.tour?.life || p.z < -16);
     if (patrol.group.visible) patrol.update(previewRows ? -1 : march.patrolAge, calm);
     for (const model of ['white', 'black'] as const) {
       const truck = fleet[model], shadow = truckShadows[model];
@@ -820,8 +844,9 @@ function buildMarch(
         else focus.set(center.x,center.y+floor,center.z);
       } else if (session) positionCamera(session.camera, camera, focus, p, march.trucks);
       if (session) {
-        dynamic ??= createDynamicCast(scene, marchers, unit.officers);
-        dynamic.draw(march, camera, dt, floor, calm, focus);
+        if (session.mode === 'free') nearbyFleet.update(neighbours,camera.position,march.elapsed,calm);
+        dynamic ??= createDynamicCast(streetCast, marchers, unit.officers);
+        dynamic.draw(march, camera, dt, floor, calm, focus, neighbours);
       }
     } else if (first) {
       // Stable eye height for both Turi rigs. Keep the horizon level and
@@ -1017,6 +1042,7 @@ function buildMarch(
     camera.position.applyMatrix4(scene.matrixWorld);
     camera.lookAt(focus.applyMatrix4(scene.matrixWorld));
     camera.updateMatrixWorld();
+    if (march.tour?.supplies && !intro && !previewRows) supplies.update(march);
     displayGear(march, time, calm, intro || !!previewRows || !!civic || slipView > .3 || ending ||
       (!session && showClose), tall, first || eyeView, camera);
     displayMist(march, calm, intro || !!previewRows || !!previewTruck);
@@ -1035,6 +1061,8 @@ function buildMarch(
     surge?.dispose();
     inkArc?.dispose();
     obstacles?.dispose();
+    supplies.dispose();
+    nearbyFleet.dispose();
     dynamic?.dispose();
     traffic?.dispose();
     ambient.dispose();

@@ -21,7 +21,7 @@ const novaColors = [0xff384b, 0x31d7ff, 0xfeac26, 0xc84dff];
 
 // A five-star festival light and a blown-glass, star-stoppered flask. Pack all
 // opaque metalwork and gems of a given prop into one vertex-coloured draw.
-function ornament(nova: boolean) {
+export function ornament(nova: boolean) {
   const parts: T.BufferGeometry[] = [];
   const tint = new T.Color();
   function add(g: T.BufferGeometry, hex: number, x: number, y: number, z: number) {
@@ -69,7 +69,7 @@ function ornament(nova: boolean) {
   return packed;
 }
 
-function crystal() {
+export function crystal(capacity = maxShots + maxCarriers) {
   const profile = [[0,-.118], [.047,-.132], [.057,-.132], [.066,-.12], [.068,-.098],
     [.068,.039], [.065,.058], [.058,.07], [.035,.09], [.026,.105],
     [.024,.157], [.028,.162], [.029,.176], [.026,.183], [0,.183]];
@@ -102,7 +102,7 @@ function crystal() {
         #include <colorspace_fragment>
       }`
   });
-  return new T.InstancedMesh(glass, finish, maxShots + maxCarriers);
+  return new T.InstancedMesh(glass, finish, capacity);
 }
 
 // A single camera-facing draw contains smoke, curling flame, soft haloes
