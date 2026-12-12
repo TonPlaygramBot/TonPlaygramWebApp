@@ -100,6 +100,8 @@ Tap a street art icon or press the corresponding number for an immediate effect.
 
 **First person** opens automatically for street art and the Slingshot star display. Hold the icon or its number key to preview, drag across the street or use **I J K L** to look up, left, down or right, then release to play. You can keep walking while holding a preview. The mission clock keeps running. The regular follow camera returns when the effect finishes. Tap the **1P / 3P** camera button or press **V** to change the viewing mode for this session.
 
+The white cross marks the centre of the first-person camera. Its dot is gold while you hold a preview and mint while the effect plays. The mark disappears when you leave first person or pause.
+
 Turning changes where the next firework opens above the skyline. Earlier bursts stay in their original part of the sky. The musical stars turn with the view. Street art stays on the nearby pavement once the print is released. In the bonus mission each mural has a fixed panel. Looking around leaves the panel and its scoring unchanged.
 
 | Key | Animation |

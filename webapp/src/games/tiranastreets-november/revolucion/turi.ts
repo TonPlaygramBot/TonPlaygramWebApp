@@ -218,7 +218,8 @@ function player(gltf: GLTF, original: boolean) {
     // Bring the souvenir closer as Turi looks up or walks, so the star
     // stays within reach even when his right shoulder swings back.
     const gaze = THREE.MathUtils.clamp(look - .15, -.44, .44);
-    const height = first ? 1.448 + gaze * (gaze > 0 ? .22 : .38) : 1.29;
+    // Leave the centre of the first-person view clear of the raised hands.
+    const height = first ? 1.38 + gaze * (gaze > 0 ? .31 : .38) : 1.29;
     const depth = first ? .365 - .17 * Math.max(0, gaze) - .02 * moving : .27;
     const side = first ? (tall ? .028 : .061) : .169;
     bones.get('spine2')!.rotateY(.13 * lift);

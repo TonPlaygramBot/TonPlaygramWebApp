@@ -12,9 +12,11 @@ type Props = {
   drag: (dx: number, dy: number) => void;
 };
 
+const centerTicks = 'M-15 0H-8 M8 0H15 M0 -15V-8 M0 8V15';
+
 // This surface sits behind the HUD buttons. Track a single free pointer so
 // another finger can keep the stick or a display button held during a drag.
-function LookSurface({ drag }: Pick<Props, 'drag'>) {
+function LookSurface({ drag, holding }: Pick<Props, 'drag' | 'holding'>) {
   const pointer = useRef<{ id: number; x: number; y: number } | null>(null);
   function release(event: PointerEvent<HTMLDivElement>) {
     if (pointer.current?.id === event.pointerId) pointer.current = null;
@@ -36,14 +38,21 @@ function LookSurface({ drag }: Pick<Props, 'drag'>) {
       p.y = event.clientY;
       if (dx || dy) drag(dx, dy);
     }}
-    onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release} />;
+    onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}>
+    <svg className="rv-view-center" data-holding={holding} viewBox="-18 -18 36 36"
+      aria-hidden="true" focusable="false" stroke="var(--ink)" strokeLinecap="round">
+      <path d={centerTicks} strokeWidth="4.5" />
+      <path d={centerTicks} strokeWidth="2.25" stroke="white" />
+      <circle r="3.25" strokeWidth="1.75" fill="currentColor" />
+    </svg>
+  </div>;
 }
 
 export function ViewControls({ firstPerson, active, holding, surface, toggle, drag }: Props) {
   const label = firstPerson ? 'Switch to third person' : 'Switch to first person';
   const looking = firstPerson && active;
   return <>
-    {looking && <LookSurface drag={drag} />}
+    {looking && <LookSurface drag={drag} holding={holding} />}
     <button type="button" className="rv-view-toggle" data-first={firstPerson}
       title={label + ' (V)'} aria-label={label} aria-keyshortcuts="V" onClick={toggle}>
       <Camera size={18} aria-hidden="true" />
