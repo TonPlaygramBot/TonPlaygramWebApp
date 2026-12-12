@@ -20,8 +20,25 @@ The 13,607 decorated positions span 409 buildings. Each position has a stable va
 
 The dedicated upper-level work on 60 Petro Nini Luarasi and Todi Shkurti façades owns its original wall segments. The shared anchor catalogue checks building ID, height, source levels and edge midpoint. Generic AC units and balconies yield to those faces while aligned base windows remain. Adjacent walls still use their original kits. Elsewhere, apartments with a known storey grid use that grid in place of the regional eight-tier overlay.
 
+## Apartment interiors and geraniums
+
+At close range the Blender glazing previously covered the layered curtains and blinds visible from farther away. `homeWindows.ts` gives the near glass the same district, column and storey code that the city uses for the distant pane. The code sets the height of the roller blind and the draw of the curtains. It also lets the existing night lighting select whole rooms on angled streets. Two projected depths behind the glass give the lamps and the framed prints or bookshelves a slight parallax as the camera moves. The glass and its frames keep the original geometry. The interiors are original artwork on the glass, with no navigable rooms or new lights.
+
+Both game worlds give the same inventory when their active height overrides are applied to the shared facade catalogue. We counted eligible `window_bay` instances once per host, including all elevations. The hosts occupy 100 different 250 m map cells, using each source polygon's first vertex as the cell key. Examples include Rruga Loni Ligori, Rruga Sulejman Pitarka, Bulevardi Migjeni, Rruga Ali Demi and Bulevardi Zogu i Parë.
+
+| Residential detail | Candidate count |
+| --- | ---: |
+| Apartment and residential buildings with mapped storeys | 419 |
+| Upper panes with a room code | 117,909 |
+| Panes behind a balcony, excluded from sill planting | 18,863 |
+| Geranium boxes on bare sills | 24,846 |
+
+Eligibility requires an explicit residential type and a usable mapped storey grid. Named buildings, shop and office hosts, authored parts, the dedicated eastern wall segments and protected materials retain their glazing. The flowers and interiors illustrate ordinary residential life without asserting what is inside a particular home.
+
+The rooms add one unsigned byte per window slot to the existing glass batch. The ordinary and battery budgets remain 900 and 320 nearby panes. Room detail fades between 38 and 82 m. A single optional instanced draw places up to 64 viewer-facing flower boxes nearby, or 18 on battery. Each original ceramic planter and its leaves and flowers share the same 91-triangle geometry. No separate texture, network asset or per-frame animation loop is required.
+
 ## Local checks
 
-Run `npm run test:navigation --prefix webapp -- BalconyLife.navigation EastBalconies.navigation` for mount bounds, visibility limits, motion controls, disposal and legacy wall ownership.
+Run `npm run test:navigation --prefix webapp -- HomeWindows.navigation BalconyLife.navigation EastBalconies.navigation` for mount bounds, visibility limits, motion controls, disposal and legacy wall ownership.
 
 Run `node --test --test-isolation=none test/tiranaApartmentFacadeLayers.test.mjs test/tiranaCityCompletionRuntime.test.mjs test/tiranaCityFacadeArchetypes.test.mjs webapp/src/games/tirana-city-completion/facadeLowHomes.test.mjs` for the existing shared glazing and rendering contracts.

@@ -1,1 +1,1 @@
-export function facadeModules(building:any,options?:{allowEstimatedHeight?:boolean}):{x:number;y:number;z:number;yaw:number;buildingId:string;model:string;scaleX?:number;scaleY?:number}[];
+export function facadeModules(building:any,options?:{allowEstimatedHeight?:boolean}):{x:number;y:number;z:number;yaw:number;buildingId:string;model:string;scaleX?:number;scaleY?:number;flat?:{style:string;column:number;row:number;ground:boolean;sill:boolean}}[];

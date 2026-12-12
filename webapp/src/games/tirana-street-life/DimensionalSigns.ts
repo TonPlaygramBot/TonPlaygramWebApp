@@ -58,7 +58,7 @@ export class DimensionalSigns{
    seen.add(s.id);this.sites.push({id:s.id,brand:ref.id,x:s.x,z:s.z,yaw:s.yaw||0,
     width:s.width||4.5,height:s.signHeight||.46,y:s.mountHeight||3.21,
     // Building/fuel panels are mounted 0.8 m out; the old 0.36 m relief was hidden behind them.
-    depth:['building-sign','fuel-sign'].includes(s.kind)?.94:.36});
+    depth:s.reliefDepth??(['building-sign','fuel-sign'].includes(s.kind)?.94:.36)});
   }
   for(const site of CITY_PLACES.sites){
    if(!/^(?:Rektorati i )?Universiteti[t]? t[eë] Tiran[eë]s$/i.test(site.name||''))continue;

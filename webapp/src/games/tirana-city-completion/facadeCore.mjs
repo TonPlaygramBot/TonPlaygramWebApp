@@ -24,6 +24,10 @@ export function facadeModules(b,{allowEstimatedHeight=false}={}){
  const front=edges.reduce((a,b)=>a.length>b.length?a:b);
  const lowHome=lowHomeGroundBays(b);
  const apartmentRows=mappedApartmentWindowRows(b);
+ // Only enrich the already mapped residential grid. A generic building tag
+ // or a private-house kit is not enough evidence of an apartment facade.
+ const flats=residential&&apartmentRows&&style&&!b.part&&!b.name&&!b.sourceBuildingId&&
+  !b.tags.shop&&!b.tags.tourism&&!b.tags.office&&!b.tags.craft;
  const datum=apartmentRows?buildingGround(b):0;
  const rows=apartmentRows?apartmentRows.filter(row=>row.ornament):[];
  if(!apartmentRows) for(let y=Math.max((b.minHeight||0)+1.7,4.7);y<b.h-1;y+=3.2)rows.push({y,height:1.51});
@@ -42,9 +46,16 @@ export function facadeModules(b,{allowEstimatedHeight=false}={}){
    const u=(j+.5)*e.length/columns,x=e.a[0]+e.ux*u+e.nx*offset,z=e.a[1]+e.uz*u+e.nz*offset;
    const y=datum+row.y;
    const base={x,z,y,yaw:Math.atan2(e.nx,e.nz),buildingId:b.id};
-   modules.push({...base,model:'window_bay',scaleX,scaleY:apartmentRows?regionalWindowHeight(row.height,style)/1.51:1});
+   const balcony=residential&&e.length>11&&j%3===1&&(seed+i)%3!==0;
+   const window={...base,model:'window_bay',scaleX,scaleY:apartmentRows?regionalWindowHeight(row.height,style)/1.51:1};
+   if(flats&&!dedicated){
+    // Preserve the source row number, including the unadorned retail tier.
+    const ground=!apartmentRows[0].ornament;
+    window.flat={style:style.id,column:j,row:floor+Number(ground),ground,sill:!balcony};
+   }
+   modules.push(window);
    if(dedicated)continue;
-   if(residential&&e.length>11&&j%3===1&&(seed+i)%3!==0)modules.push({...base,model:'balcony_bay'});
+   if(balcony)modules.push({...base,model:'balcony_bay'});
    else if(residential&&(j+floor+seed)%5===0&&allowsFacadeAirConditioner(b,row.y-.60))modules.push({...base,x:x+e.ux*1.22,z:z+e.uz*1.22,y:y-.25,model:'air_conditioner'});
   }
   // The existing ground-height shells previously had no window tier at all.

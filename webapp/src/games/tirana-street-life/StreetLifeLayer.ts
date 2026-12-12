@@ -27,16 +27,17 @@ import * as T from 'three';
 import {signReferenceFor,referencedAdvertising,SIGN_REFERENCES} from './signReferences.mjs';
 import {loadBrandArtwork} from './brandArtworkCache';
 import {STREET_LIFE,type StreetLifeData,type Storefront} from './registry.mjs';
-import {buildStreetModel,nearbyIndex} from './streetModels.mjs';
+import {buildStreetModel,nearbyIndex,type StreetPart,type StreetSign} from './streetModels.mjs';
 import {reviewedPetroFrontage} from './reviewedPetroFrontage.mjs';
-import {boulevardStorefronts} from './boulevardBusinesses.mjs';
+import {BAR_WEST_ID,boulevardStorefronts} from './boulevardBusinesses.mjs';
+import {createWestTerrace,drawWestSign} from './BarWestTerrace';
 import {storefrontBoard} from './verifiedStorefrontBoards.mjs';
 import {mappedBusinessFascia,fasciaAtlasLayout} from './mappedBusinessFascia.mjs';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
 type Point={x:number;z:number};
-type Part={shape:string;color:number;p:number[];s:number[];pitch?:number;surface?:0|1;awningGlow?:boolean;barberFallback?:boolean};
-type Sign={text:string;p:number[];s:number[];bg:string;fg:string;yaw:number;atlas?:number;brand?:string;caption?:string;plain?:boolean;frontage?:boolean;poster?:string;todiMark?:string};
+type Part=StreetPart & {barberFallback?:boolean};
+type Sign=StreetSign & {brand?:string;caption?:string;plain?:boolean;frontage?:boolean;poster?:string;todiMark?:string};
 type TradeSign=NonNullable<ReturnType<typeof tradeSignFor>>;
 type Model=Point&{counter?:Counter;trim?:Part[];display?:WindowPlan;kit?:{name:string;width:number};tradeSign?:TradeSign;id:string;yaw:number;type:string;parts:Part[];signs:Sign[]};
 type Data=Pick<StreetLifeData,'storefronts'|'stops'|'fuel'|'advertising'>;
@@ -49,6 +50,7 @@ export class StreetLifeLayer {
  private counters?:CoffeeCounterLayer;
  private tradeSigns?:TradeSignLayer;
  private outdoorCafes?:OutdoorCafeLayer;
+ private west?:ReturnType<typeof createWestTerrace>;
  private disposed=false;private dead=false;private last=-Infinity;
  private near:(p:Point,r:number,n:number)=>Model[];
  private nearArterial?:(p:Point,r:number,n:number)=>Model[];
@@ -104,6 +106,7 @@ export class StreetLifeLayer {
   for(const [key,type] of [['storefronts','storefront'],['stops','stop'],['fuel','fuel'],['advertising','advertising']] as const)
    for(const s of key==='storefronts'?stores:data[key]){
     if(!pointInUrbanBounds(s,4)||(blocked&&blocked(s.x,s.z,Math.max(4,'width' in s?Number(s.width):0))))continue;
+    if(type==='storefront'&&s.id===BAR_WEST_ID&&(this.labelsOnly||tradesOnly))continue;
     const regionalMarketWidth=this.labelsOnly&&type==='storefront'?regionalMarkets?.get(s.id):undefined;
     const store=type==='storefront' ? s as Storefront & {model?:string} : undefined;
     if(regionalMarketWidth){
@@ -142,7 +145,13 @@ export class StreetLifeLayer {
      model.parts=kings?.parts??[];
      if(kings)model.signs=kings.signs;
     }
-    if(type==='storefront'&&!tradesOnly&&!isEntrance){
+    if(store&&store.id===BAR_WEST_ID&&model.signs[0]?.westMark){
+     // Opt only West's two existing panes into the café atlas. Do not add a
+     // second café kit, board, terrace, trim or generic counter to this bay.
+     if(this.tradeSigns)model.display=windowPlan({
+      id:store.id,buildingId:store.buildingId,kind:'cafe',width:store.width
+     },model.parts);
+    }else if(type==='storefront'&&!tradesOnly&&!isEntrance){
      if(this.tradeSigns)model.tradeSign=tradeSignFor(s,model.signs[0])??undefined;
      for(const face of model.signs)if(!face.todiMark)Object.assign(face,localFoodSign(s,face)??mappedBusinessFascia(s,face));
      const board=storefrontBoard(s);
@@ -173,7 +182,7 @@ export class StreetLifeLayer {
   const signs:Sign[]=[],signIndex=new Map<string,number>();
   for(const sign of [...models,...arterial].flatMap<Sign>(m=>m.signs)){
    sign.brand=sign.plain?undefined:signReferenceFor(sign.text)?.id;
-   const key=JSON.stringify([sign.text,sign.todiMark,sign.caption,sign.plain,sign.frontage,sign.bg,sign.fg,Math.round(sign.s[0]/sign.s[1]*10)]);
+   const key=JSON.stringify([sign.text,sign.todiMark,sign.westMark,sign.caption,sign.plain,sign.frontage,sign.bg,sign.fg,Math.round(sign.s[0]/sign.s[1]*10)]);
    if(!signIndex.has(key)){signIndex.set(key,signs.length);signs.push(sign);}
    sign.atlas=signIndex.get(key)!;
   }
@@ -194,6 +203,7 @@ export class StreetLifeLayer {
    const x=(i%this.columns)*256,y=Math.floor(i/this.columns)*48;
    ctx.fillStyle=s.bg;ctx.fillRect(x,y,256,48);ctx.fillStyle=s.fg;
    ctx.font='600 27px Arial';ctx.textAlign='center';ctx.textBaseline='middle';
+   if(s.westMark){drawWestSign(ctx,x,y);return;}
    if(s.todiMark){drawTodiSign(ctx,x,y,s.todiMark,s.text);return;}
    if(s.caption){
     // Canvas cells are wide for fascia. Correct the narrow projecting plate's
@@ -339,6 +349,7 @@ export class StreetLifeLayer {
   if(this.surface)this.surface.count=0;
   if(this.awning)this.awning.count=0;
   const uv=this.labels.geometry.getAttribute('instanceAtlas') as T.InstancedBufferAttribute;
+  if(this.west)this.west.visible=false;
   for(const model of selected){
    this.parent.position.set(model.x,groundHeight(model.x,model.z)+.12,model.z);this.parent.rotation.set(0,model.yaw,0);this.parent.updateMatrix();
    if(model.counter)this.counters?.add(model.counter,this.parent.matrix,Math.hypot(model.x-viewer.x,model.z-viewer.z),battery);
@@ -357,7 +368,16 @@ export class StreetLifeLayer {
     }
    }
    const custom=!!(model.tradeSign&&this.tradeSigns?.add(model.tradeSign,this.parent.matrix,Math.hypot(model.x-viewer.x,model.z-viewer.z),battery));
+   const westClose=model.id===BAR_WEST_ID&&model.signs[0]?.westMark&&
+    Math.hypot(model.x-viewer.x,model.z-viewer.z)<(battery?29:54);
+   if(westClose){
+    if(!this.west){this.west=createWestTerrace();this.group.add(this.west);}
+    this.west.position.copy(this.parent.position);
+    this.west.rotation.y=model.yaw;
+    this.west.visible=true;
+   }
    for(const p of model.parts){
+    if(westClose&&p.westFurniture)continue;
     if(custom&&p.barberFallback)continue;
     if(p.surface!==undefined){
      if(Math.hypot(model.x-viewer.x,model.z-viewer.z)>(battery?37:68))continue;
@@ -424,5 +444,11 @@ export class StreetLifeLayer {
   this.meshes.forEach(m=>{m.visible=m.count>0;m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;});this.labels.instanceMatrix.needsUpdate=true;uv.needsUpdate=true;
  }
  retire(){this.dead=true;}
- dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.brandRequests.clear();this.requestedBrands.clear();this.group.removeFromParent();this.windows?.dispose();this.counters?.dispose();this.tradeSigns?.dispose();this.outdoorCafes?.dispose();this.meshes.forEach(m=>m.geometry.dispose());this.labels.geometry.dispose();this.material.dispose();this.glassMaterial.dispose();this.signMaterial.dispose();this.atlas.dispose();if(this.surface){this.surface.dispose();this.surface.geometry.dispose();(this.surface.material as T.Material).dispose();}if(this.awning){this.awning.dispose();this.awning.geometry.dispose();(this.awning.material as T.Material).dispose();}this.surfaceMap?.dispose();this.surfacePhoto?.forEach(tex=>tex.dispose());this.group.clear();}
+ dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.brandRequests.clear();this.requestedBrands.clear();this.group.removeFromParent();this.windows?.dispose();this.counters?.dispose();this.tradeSigns?.dispose();this.outdoorCafes?.dispose();
+  if(this.west){
+   this.west.geometry.dispose();
+   this.west.material.dispose();
+   this.west=undefined;
+  }
+  this.meshes.forEach(m=>m.geometry.dispose());this.labels.geometry.dispose();this.material.dispose();this.glassMaterial.dispose();this.signMaterial.dispose();this.atlas.dispose();if(this.surface){this.surface.dispose();this.surface.geometry.dispose();(this.surface.material as T.Material).dispose();}if(this.awning){this.awning.dispose();this.awning.geometry.dispose();(this.awning.material as T.Material).dispose();}this.surfaceMap?.dispose();this.surfacePhoto?.forEach(tex=>tex.dispose());this.group.clear();}
 }
