@@ -3801,7 +3801,7 @@ io.on('connection', (socket) => {
       const mutual = (a, b) => a.friends?.some((id) => [b.accountId, b.telegramId].filter((value) => value != null).some((value) => String(id) === String(value)));
       if (!mutual(caller, target) || !mutual(target, caller)) return cb?.({ success: false, error: 'Only friends can call each other' });
       const call = privateCalls.create(caller, target, payload.type);
-      emitSocialEvent([target.accountId], 'friendCall:incoming', call);
+      emitSocialEvent([target.accountId], 'friendCall:incoming', { ...call, serverNow: Date.now() });
       sendPushNotifications(target.pushTokens || [], {
         title: `Incoming ${call.type} call`, body: 'A friend is calling you. Open TonPlaygram to answer.'
       }, { type: 'friendCall', roomId: call.roomId }).catch(() => {});
@@ -3821,7 +3821,7 @@ io.on('connection', (socket) => {
       const user = await requireSocialSocket(socket);
       const call = privateCalls.get(roomId);
       if (!call || ![call.fromAccountId, call.toAccountId].includes(String(user.accountId))) return cb?.({ success: false, error: 'Call unavailable' });
-      cb?.({ success: true, call: { ...call } });
+      cb?.({ success: true, call: { ...call, serverNow: Date.now() } });
     } catch { cb?.({ success: false, error: 'reauthentication_required' }); }
   });
 
