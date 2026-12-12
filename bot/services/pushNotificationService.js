@@ -61,10 +61,77 @@ async function sendFcm(token, notification, data) {
   return response.ok;
 }
 
-export async function sendPushNotifications(pushTokens = [], notification, data = {}) {
-  const results = await Promise.allSettled(pushTokens.map((entry) => {
-    if (entry?.platform === 'ios') return sendApns(entry.token, notification, data);
-    return sendFcm(entry?.token, notification, data);
-  }));
-  return results.filter((result) => result.status === 'fulfilled' && result.value).length;
+const FCM_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
+let authClientPromise;
+async function getFcmAccessToken() {
+  authClientPromise ??= import('google-auth-library')
+    .then(({ GoogleAuth }) => new GoogleAuth({ scopes: [FCM_SCOPE] }).getClient())
+    .catch((error) => {
+      authClientPromise = undefined;
+      throw error;
+    });
+  const client = await authClientPromise;
+  const { token } = await client.getAccessToken();
+  return token;
 }
+
+
+const callRoomPattern = /^friend-call-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_RINGING_MS = 60000;
+
+function callRemainingMs(data, now) {
+  if (!callRoomPattern.test(data?.roomId ?? '') || !Number.isSafeInteger(data?.expiresAt)) return 0;
+  const remaining = data.expiresAt - now();
+  return remaining > 0 && remaining <= MAX_RINGING_MS ? remaining : 0;
+}
+
+export function createPushDispatcher({
+  env = process.env,
+  request = (...args) => fetch(...args),
+  getAccessToken = getFcmAccessToken,
+  now = Date.now,
+  sendLegacyAndroid = sendFcm,
+  sendApple = sendApns
+} = {}) {
+  async function sendStagingAndroidCall(token, notification, data, isRinging) {
+    const projectId = String(env.FCM_V1_PROJECT_ID ?? '').trim();
+    if (!/^[a-z][a-z0-9-]{4,29}$/.test(projectId) || typeof token !== 'string' || !token.trim()) return false;
+    const accessToken = await getAccessToken();
+    if (!accessToken || !isRinging()) return false;
+    // FCM queues for a relative duration. Floor rather than round up beyond the server deadline.
+    const remaining = callRemainingMs(data, now);
+    const seconds = Math.floor(remaining / 1000);
+    if (seconds < 1) return false;
+    const response = await request('https://fcm.googleapis.com/v1/projects/' + projectId + '/messages:send', {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + accessToken, 'content-type': 'application/json' },
+      body: JSON.stringify({ message: {
+        token,
+        notification: { title: String(notification?.title ?? ''), body: String(notification?.body ?? '') },
+        data: { type: 'friendCall', roomId: data.roomId, expiresAt: String(data.expiresAt) },
+        android: {
+          priority: 'HIGH', ttl: seconds + 's',
+          notification: { sound: 'default', channel_id: 'incoming_calls' }
+        }
+      } }),
+      signal: AbortSignal.timeout(Math.min(5000, remaining))
+    });
+    return response.ok;
+  }
+
+  return async function sendPushNotifications(pushTokens = [], notification, data = {}, { isRinging } = {}) {
+    const call = data?.type === 'friendCall';
+    if (call && (!callRemainingMs(data, now) || typeof isRinging !== 'function' || !isRinging())) return 0;
+    const fields = call ? { type: 'friendCall', roomId: data.roomId, expiresAt: data.expiresAt } : data;
+    const results = await Promise.allSettled(pushTokens.map((entry) => {
+      if (entry?.platform === 'ios') return sendApple(entry.token, notification, fields);
+      if (call && env.MESSENGER_CALL_FCM_STAGING_ENABLED === 'true') {
+        return sendStagingAndroidCall(entry?.token, notification, fields, isRinging);
+      }
+      return sendLegacyAndroid(entry?.token, notification, fields);
+    }));
+    return results.filter((result) => result.status === 'fulfilled' && result.value).length;
+  };
+}
+
+export const sendPushNotifications = createPushDispatcher();
