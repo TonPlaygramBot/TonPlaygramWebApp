@@ -1,0 +1,532 @@
+// Color clash is opt-in. Its IDs are independent of street art, the shared
+// rally ball, and the save file. Positions are in the local street frame.
+import { arcadeGrip } from './arcadeGrip.mjs';
+import { sweep, clearPath } from './arcadePhysics.mjs';
+import { thinkArcade } from './arcadeMind.mjs';
+import { cameraInput } from './sessionCamera.mjs';
+import { neonActive } from './neon.mjs';
+
+
+export const kits = {
+  pad:   { wind: .32, active: .24, follow: .18, recovery: .36, cost: 11, points: 14, balance: 31, radius: .30 },
+  chalk: { wind: .38, active: .13, follow: .22, recovery: .34, cost: 9, points: 12, balance: 24, radius: .115 },
+  ink:   { wind: .24, active: .12, follow: .16, recovery: .48, cost: 7, points: 9, balance: 18, radius: .09 },
+  bloom: { wind: .45, active: .15, follow: .26, recovery: .54, cost: 14, points: 8, balance: 21, radius: .14 }
+};
+/** @typedef {keyof typeof kits} Kit */
+/** @typedef {{x:number,y:number,z:number}} Spot */
+/** @typedef {{id:number,author:number,kind:Kit,age:number,phase:'wind'|'active'|'follow'|'recover',charge:number,wind:number,active:number,follow:number,recovery:number,spent:boolean,resolved:boolean,targets:number[],time:number,hand:Spot|null}} Action */
+/** @typedef {ReturnType<typeof pose>} ArcadePose */
+/** @typedef {{id:number,author:number,age:number,kind:Kit,material:string,result:string,dx:number,dz:number,target:number|null,time:number,points:number} & Spot} Effect */
+/** @typedef {{age:number,kind:Kit,vx:number,vy:number,vz:number,gravity:number,life:number,action:Action,resting:boolean} & Spot} Shot */
+/** @typedef {{type:string,kind?:Kit|null,x?:number,y?:number}} Command */
+const clamp = n => Math.max(0, Math.min(100, n));
+const approach = (t, dt) => Math.max(0, t - dt);
+const isFirst = s => s.session ? s.session.camera.kind === 'first' : s.view.enabled;
+
+function pose(facing) {
+  return {
+    selected: /** @type {Kit|null} */ (null), action: /** @type {Action|null} */ (null),
+    brain: /** @type {import('./arcadeMind.mjs').ArcadeBrain|undefined} */ (undefined),
+    guard: 0, panelDown: false, reach: 0, reaction: 0, dx: 0, dz: 0, stun: 0, fall: 0, immunity: 0,
+    dash: 0, cooldown: 0, slow: 0, rest: 0, facing, health: 100, armor: 0, stamina: 100, balance: 100, morale: 80,
+    prevX: /** @type {number|undefined} */ (undefined), prevZ: /** @type {number|undefined} */ (undefined),
+    ammo: { chalk: 12, ink: 16, bloom: 5 }
+  };
+}
+
+export function startArcade(session, contact) {
+  // Each array index is the actor's permanent ID. Store references, not
+  // copies, so the body used by physics is the one the local cast draws.
+  const actors = session ? session.crowd.agents : [...contact.officers, ...contact.support, ...contact.followers];
+  for (const a of actors) {
+    a.duel = pose(-a.yaw);
+    if (a.faction === 'police') a.duel.armor = 20;
+  }
+  const practice = session?.mode === 'sandbox' ? session.config.practice : undefined;
+  const partner = practice ? actors.find(a => a.faction === (session.police ? 'marcher' : 'police')).id : -1;
+  const dir = session?.police ? 1 : -1;
+  if (partner >= 0) {
+    const a = actors[partner];
+    a.x = 0;
+    a.z = (dir > 0 ? -14 : 0) + dir * 1.38;
+  }
+  const pane = dir > 0 ? -13.2 : -.8;
+  const walls = practice === 'panel' ? [{ minX:-.95, maxX:.95, minY:0, maxY:2.05,
+    minZ:pane-.025, maxZ:pane+.025, material:'glass' }] : [];
+  return {
+    player: pose(session?.police ? Math.PI : 0), actors, engaged: false, partner, walls, practice,
+    serial: 0, score: 0, message: '', messageTime: 0, held: false, defending: false,
+    yaw: 0, pitch: -.045, commands: /** @type {Command[]} */ ([]),
+    shots: /** @type {Shot[]} */ ([]), effects: /** @type {Effect[]} */ ([]),
+    sounds: /** @type {Effect[]} */ ([]), last: /** @type {Effect|null} */ (null),
+    zones: /** @type {Array<Spot & {author:number,id:number,age:number,life:number,radius:number}>} */ ([]),
+    bob:false, shake:false
+  };
+}
+
+function note(d, message) {
+  d.message = message;
+  d.messageTime = 1.15;
+}
+
+export function gripPoint(actor, pose) {
+  const g = arcadeGrip(pose);
+  const sn = Math.sin(pose.facing), cs = Math.cos(pose.facing);
+  return { x: actor.x + sn*g.forward + cs*g.right, y:g.height, z:actor.z - cs*g.forward + sn*g.right };
+}
+
+function report(s, a, result, contact, points = 0) {
+  const d = s.duel;
+  if (a.resolved) return;
+  a.resolved = true;
+  if (contact.target != null) a.targets.push(contact.target);
+  const e = { id:a.id, kind:a.kind, author:a.author, age:0, time:s.elapsed, points, ...contact, result };
+  if (result !== 'interrupted' && e.material) {
+    if (d.effects.length === 16) d.effects.shift();
+    d.effects.push(e);
+    if (d.sounds.length === 16) d.sounds.shift();
+    d.sounds.push(e);
+  }
+  if (a.author === -1 || e.target === -1) {
+    d.last = e;
+    const feedback = result === 'blocked' ? 'Blocked' : result === 'hit' ? (points ? 'Tag −' + points : 'Armor') :
+      result === 'interrupted' ? 'Cancelled' : 'Miss';
+    note(d, (a.author === -1 ? '' : 'Incoming · ') + feedback + (e.material ? ' · ' + e.material : ''));
+  }
+}
+
+function interrupt(s, actor, state) {
+  const a = state.action;
+  if (!a || a.spent && a.kind !== 'pad') return;
+  if (!a.resolved) report(s, a, 'interrupted', {x:actor.x,y:1,z:actor.z,dx:0,dz:0,material:'',target:null});
+  state.action = null;
+  state.rest = .17;
+}
+
+// Pause, loss of pointer capture and menu transitions release all latches.
+// Objects already in the world are independent. A pause freezes their clock.
+export function cancelArcade(s) {
+  const d = s.duel;
+  d.held = d.defending = false;
+  d.commands.length = d.sounds.length = 0;
+  d.player.guard = 0;
+  if (d.player.action?.phase === 'wind') interrupt(s, s.player, d.player);
+}
+
+/** @param {Command} command */
+export function commandArcade(s, command) {
+  if (s.civic || s.outcome || s.contact.surrenderTime || s.session?.camera.kind === 'spectator') return;
+  const q = s.duel.commands, prev = q[q.length-1];
+  // A captured control can unmount after pause has already cleared the
+  // latch. Ignore that second release without discarding same-frame taps.
+  if (!prev && ((command.type === 'cancel' && !s.duel.held && s.duel.player.action?.phase !== 'wind') ||
+      (command.type === 'guardOff' && !s.duel.defending))) return;
+  if (command.type === 'aim' && prev?.type === 'aim') {
+    prev.x += command.x;
+    prev.y += command.y;
+  } else q.push({ ...command });
+}
+
+function start(s, state, author, kind) {
+  const spec = kits[kind];
+  if (!spec || state.action || state.stun || state.rest || state.fall || state.dash ||
+      state.stamina < spec.cost || state.reach > 0) return false;
+  if (kind !== 'pad' && state.ammo[kind] <= 0) {
+    if (author === -1) note(s.duel, 'Empty · switch kit');
+    return false;
+  }
+  state.guard = 0;
+  state.action = { id:++s.duel.serial, author, kind, age:0, phase:'wind', time:s.elapsed,
+    ...spec, charge:0, spent:false, resolved:false, targets:[], hand:null };
+  s.duel.engaged = true;
+  return true;
+}
+
+function select(s, kind) {
+  const d = s.duel, p = d.player, u = s.session;
+  if (p.action && p.action.phase !== 'wind' || s.art || neonActive(s.neon) || s.cheer.age >= 0 ||
+      u?.item.phase === 'passing' || u?.camera.kind === 'overview') return;
+  if (p.action) interrupt(s, s.player, p);
+  if (kind && u?.item.phase === 'equipped') {
+    u.item.phase = 'packed';
+    u.item.poseAge = -1;
+  }
+  d.held = d.defending = false;
+  if (u) {
+    u.camera.arcade = !!kind;
+    if (kind && !p.selected) u.camera.pitch = -.045;
+    if (!kind && u.camera.kind !== 'first') u.camera.pitch = Math.min(-.2,u.camera.pitch);
+  }
+  p.selected = kind;
+  d.messageTime = 0;
+}
+
+export function aimArcade(s, x, y) {
+  if (s.session) {
+    const c = s.session.camera;
+    // Equipment has its own level shoulder view. Switching back to the
+    // overhead view restores the regular camera's limits.
+    c.yaw = Math.atan2(Math.sin(c.yaw+x),Math.cos(c.yaw+x));
+    c.pitch = Math.min(.72, Math.max(-.94, c.pitch+y));
+  } else {
+    const d = s.duel;
+    d.yaw = Math.atan2(Math.sin(d.yaw+x),Math.cos(d.yaw+x));
+    d.pitch = Math.min(.72, Math.max(-.94, d.pitch+y));
+  }
+}
+
+// Consume button edges exactly once before movement, even with nine substeps.
+export function prepareArcade(s, input, dt) {
+  const d = s.duel, p = d.player, u = s.session;
+  if (s.civic) return input;
+  p.stamina = s.stamina;
+  p.armor = s.armor;
+  d.messageTime = approach(d.messageTime,dt);
+  const observer = u?.camera.kind === 'spectator' || u?.camera.kind === 'overview';
+  const busy = s.stagger > 0 || s.slip.age >= 0 && s.slip.age < 1.1 || p.stun || p.fall;
+  let dodge = false;
+  if (observer) cancelArcade(s);
+  for (const cmd of d.commands) {
+    if (cmd.type === 'select') select(s, cmd.kind);
+    if (!p.selected) continue;
+    if (cmd.type === 'aim') aimArcade(s, cmd.x, cmd.y);
+    if (cmd.type === 'guardOn') d.defending = true;
+    if (cmd.type === 'guardOff') d.defending = false;
+    if (cmd.type === 'down' && !busy && !d.held) d.held = start(s, p, -1, p.selected);
+    if (cmd.type === 'up' || cmd.type === 'cancel') d.held = false;
+    if (cmd.type === 'cancel' && p.action?.phase === 'wind') interrupt(s,s.player,p);
+    if (cmd.type === 'dodge' && u) dodge = true;
+    if (cmd.type === 'dodge' && !busy && !u && !p.cooldown && s.stamina >= 18) {
+      p.dash = .22;
+      p.cooldown = 1.1;
+      s.stamina -= 18;
+    }
+  }
+  d.commands.length = 0;
+  if (!p.selected && !p.action && !p.stun && !p.fall && !p.slow) return input;
+  const frame = { ...input };
+  const guard = !observer && (d.defending || frame.guard);
+  if (u && !observer) { frame.guard = guard; frame.dodge ||= dodge; }
+  if (busy || guard || p.dash || frame.dodge) {
+    interrupt(s, s.player, p);
+    d.held = false;
+  }
+  if (p.selected && !observer) {
+    frame.art = frame.neon = undefined;
+    frame.cheer = frame.use = false;
+    if (frame.lookX || frame.lookY) aimArcade(s,(frame.lookX || 0)*dt*2,(frame.lookY || 0)*dt);
+    frame.lookX = frame.lookY = 0;
+    if (!u) {
+      if (p.dash && !frame.x && !frame.y) frame.x = -1;
+      Object.assign(frame,cameraInput(d,frame.x,frame.y));
+      if (guard && s.stamina > 0) s.stamina = clamp(s.stamina - 23*dt);
+    }
+  }
+  if (p.action || busy || guard || p.dash) frame.action = frame.actionTap = frame.sprint = false;
+  if (p.stun || p.fall) {
+    frame.x = frame.y = 0;
+    frame.guard = frame.dodge = frame.use = false;
+  } else if (p.action || p.slow || (guard && !u)) {
+    frame.x *= .52;
+    frame.y *= .52;
+  }
+  return frame;
+}
+
+// The crosshair and the simulation share the same central ray. The shoulder
+// view looks at its first contact, with clearance for the player's head.
+export function arcadeCamera(s) {
+  const view = s.session?.camera;
+  const yaw = view?.yaw ?? s.duel.yaw, pitch = view?.pitch ?? s.duel.pitch;
+  const x = Math.sin(yaw)*Math.cos(pitch), z = -Math.cos(yaw)*Math.cos(pitch), y = Math.sin(pitch);
+  const eye = {x:s.player.x, y:1.605, z:s.player.z};
+  const reach = isFirst(s) ? 0 : 3.05 / (view?.zoom || 1);
+  const end = {x:eye.x+x*24, y:eye.y+y*24, z:eye.z+z*24};
+  const center = sweep(s,eye,end,0,-1) ?? end;
+  const shoulder = Math.min(1,reach*.4);
+  const back = {
+    x:eye.x - reach*x + shoulder*Math.cos(yaw),
+    y:Math.max(.5,eye.y - reach*y + .86*shoulder),
+    z:eye.z - reach*z + shoulder*Math.sin(yaw)
+  };
+  const block = reach ? sweep(s,eye,back,.18,null) : null;
+  const ratio = block ? Math.max(0, block.t-.06) : 1;
+  return { eye, back, center, x, y, z, ratio, reach, yaw, pitch };
+}
+
+function objective(s, blocked) {
+  const d = s.duel;
+  const u = s.session;
+  if (!blocked) d.score++;
+  if (u) {
+    u.tension = clamp(u.tension + (u.police ? -1 : 1.5));
+    return;
+  }
+  // A second way to contest an occupied circle. The original timed calls
+  // and all companion and final call/response requirements stay intact.
+  const stop = s.chapter.stops[s.index];
+  if (!s.clash.active || stop.kind === 'chant' || s.clash.broken || s.stagger) return;
+  const share = (blocked ? .16 : .36) + Math.min(.12, s.contact.cohesion * .12);
+  s.clash.started = s.clash.answered = true;
+  s.clash.ground = Math.min(1,s.clash.ground + share * .38);
+  s.progress = Math.min(stop.hold,s.progress + stop.hold * share);
+  s.clash.call = .58;
+}
+
+function impact(s, action, c) {
+  if (action.resolved) return;
+  const d = s.duel;
+  const blocked = c.material === 'shield';
+  const a = c.target === -1 ? s.player : d.actors[c.target];
+  const target = c.target === -1 ? d.player : a?.duel;
+  const kit = kits[action.kind];
+  let points = 0;
+  if (target) {
+    target.dx = c.dx;
+    target.dz = c.dz;
+    target.reaction = blocked ? .24 : .4;
+    if (blocked) {
+      target.stamina = clamp(target.stamina - 9);
+      if (!target.stamina) target.guard = 0;
+    } else if (!target.fall) {
+      const power = kit.points + (action.kind === 'ink' ? Math.round(5 * action.charge) : 0);
+      const absorbed = Math.min(target.armor, power);
+      target.armor -= absorbed;
+      points = Math.min(target.health, power - absorbed);
+      target.health -= points;
+      target.balance = clamp(target.balance - kit.balance);
+      target.morale = clamp(target.morale - 5);
+      if (!target.immunity || !target.health) {
+        target.stun = .24;
+        target.immunity = 1.12;
+        if (!target.balance || !target.health) {
+          target.fall = 1.3;
+          target.immunity = 2.12;
+          target.balance = 75;
+        }
+        interrupt(s, a, target);
+        target.guard = 0;
+        a.vx += c.dx * 2.4;
+        a.vz += c.dz * 2.4;
+      }
+    }
+    if (action.author === -1) objective(s, blocked);
+    if (c.target === -1 && !target.health && (!s.session || s.session.mode === 'police')) {
+      s.outcome = 'dispersed';
+      s.events.push('lose');
+    }
+  }
+  if (action.kind === 'bloom' && (c.material === 'asphalt' || c.material === 'body')) {
+    if (d.zones.length >= 3) d.zones.shift();
+    d.zones.push({id:action.id,author:action.author,x:c.x,y:.015,z:c.z,age:0,life:3.2,radius:1.6});
+  }
+  report(s, action, blocked ? 'blocked' : target ? 'hit' : 'miss', c, points);
+}
+
+function release(s, a, hand) {
+  const d = s.duel;
+  const view = arcadeCamera(s);
+  const radius = kits[a.kind].radius;
+  // Resolve any surface between the player and the palm before spawning.
+  const barrier = sweep(s,{x:s.player.x,y:hand.y,z:s.player.z},hand,radius,a.author);
+  if (barrier) return impact(s,a,barrier);
+  const center = view.center;
+  const x = center.x-hand.x, y = center.y-hand.y, z = center.z-hand.z;
+  const distance = Math.max(.001,Math.hypot(x,y,z));
+  const speed = a.kind === 'ink' ? 23+11*a.charge : a.kind === 'bloom' ? 11 : 14;
+  const time = distance/speed;
+  const lift = a.kind === 'ink' ? 0 : a.kind === 'bloom' ? 6 : 3;
+  d.shots.push({ ...hand, action:a, kind:a.kind, age:0, life:2.4, resting:false,
+    vx:x/time,vy:y/time+lift*time,vz:z/time,gravity:2*lift });
+}
+
+function fly(s, dt) {
+  const list = s.duel.shots;
+  for (let i=list.length-1; i>=0; i--) {
+    const b = list[i];
+    b.age += dt;
+    const next = { x:b.x+b.vx*dt, y:b.y+(b.vy-b.gravity*dt/2)*dt, z:b.z+b.vz*dt };
+    b.vy -= b.gravity*dt;
+    const c = sweep(s,b,next,kits[b.kind].radius,b.resting ? null : b.action.author);
+    if (c && !b.resting) {
+      impact(s,b.action,c);
+      if (b.kind === 'chalk' && c.material === 'asphalt') {
+        Object.assign(b,{x:c.x,y:c.y+.002,z:c.z,vx:b.vx*.2,vz:b.vz*.2,vy:1.3,resting:true,life:b.age+.44});
+        continue;
+      }
+    }
+    if (c || b.age >= b.life) {
+      if (!b.action.resolved) report(s,b.action,'miss',{...next,dx:0,dz:0,material:'',target:null});
+      list.splice(i,1);
+    } else Object.assign(b,next);
+  }
+}
+
+function animate(s, actor, p, dt) {
+  const a = p.action;
+  if (!a) return;
+  const kit = kits[a.kind];
+  const hold = a.kind === 'ink' && s.duel.held && !a.spent;
+  if (hold) a.charge = Math.min(1, a.charge + dt / .85);
+  a.age += dt;
+  if (a.age < a.wind || hold) {
+    a.age = Math.min(a.wind, a.age);
+    return;
+  }
+  if (!a.spent) {
+    if (p.stamina < kit.cost || (a.kind !== 'pad' && (p.ammo[a.kind] <= 0 || s.duel.shots.length >= 8))) {
+      interrupt(s,actor,p);
+      return;
+    }
+    a.spent = true;
+    p.stamina -= kit.cost;
+    const hand = gripPoint(actor,{...p,action:{...a,age:a.wind}});
+    if (a.kind === 'pad') {
+      a.hand = hand;
+      const early = sweep(s,{x:actor.x,y:hand.y,z:actor.z},hand,.12,a.author);
+      if (early) impact(s,a,early);
+    } else {
+      p.ammo[a.kind]--;
+      release(s,a,hand);
+    }
+  }
+  const phase = a.age-a.wind;
+  a.phase = phase < a.active ? 'active' : phase < a.active+a.follow ? 'follow' : 'recover';
+  if (a.kind === 'pad' && !a.resolved) {
+    const hand = gripPoint(actor,p);
+    const touch = sweep(s,a.hand,hand,kit.radius,a.author);
+    if (touch) impact(s,a,touch);
+    else if (phase >= a.active) report(s,a,'miss',{...hand,target:null,dx:0,dz:0,material:''});
+    a.hand = hand;
+  }
+  if (phase >= a.active+a.follow+a.recovery) p.action = null;
+}
+
+function recover(p,dt) {
+  p.stun = approach(p.stun,dt);
+  p.fall = approach(p.fall,dt);
+  p.immunity = approach(p.immunity,dt);
+  p.reaction = approach(p.reaction,dt);
+  p.rest = approach(p.rest,dt);
+  p.dash = approach(p.dash,dt);
+  p.cooldown = approach(p.cooldown,dt);
+  p.slow = 0;
+  if (!p.reaction) p.balance = clamp(p.balance + dt*6);
+  if (!p.health && !p.fall) p.health = 65;
+}
+
+function constrain(d, actor) {
+  for (const w of d.walls) {
+    if (actor.x > w.minX-.32 && actor.x < w.maxX+.32 && actor.z > w.minZ-.32 && actor.z < w.maxZ+.32) {
+      actor.z = actor.z < (w.minZ+w.maxZ)/2 ? w.minZ-.32 : w.maxZ+.32;
+      actor.vz = 0;
+    }
+  }
+}
+
+function affect(d,s,a,p,dt) {
+  for (const z of d.zones) {
+    if (z.age >= z.life || (a.x-z.x)**2+(a.z-z.z)**2 > z.radius*z.radius ||
+        Math.abs((a.level || 0) - z.y) > .3 || !clearPath(s,{x:z.x,y:.25,z:z.z},{x:a.x,y:.25,z:a.z})) continue;
+    p.slow = .1;
+    p.stamina = clamp(p.stamina - 22*dt);
+    p.balance = clamp(p.balance - 9*dt);
+    if (p.stamina < 8 && p.action?.phase === 'wind') interrupt(s,a,p);
+    break; // The cost of overlapping fields is capped at one field.
+  }
+  p.prevX = a.x;
+  p.prevZ = a.z;
+}
+
+// Deterministic sandbox practice uses one of the actual cast members. The
+// participant can still react, tire, fall and recover in the marked lane.
+function practice(s) {
+  const d = s.duel;
+  const other = d.actors[d.partner];
+  const dir = s.session.police ? 1 : -1;
+  other.x = .07*Math.sin(1.5*s.elapsed);
+  other.z = (dir > 0 ? -14 : 0) + dir*(1.38 + .04*Math.cos(1.6*s.elapsed));
+  other.vx = other.vz = 0;
+  const p = other.duel;
+  p.facing = dir === 1 ? 0 : Math.PI;
+  other.yaw = -p.facing;
+  // The blocking drill needs repeatable feedback even when a player
+  // spends several seconds choosing an item. Restore between attempts.
+  if (d.practice === 'guard' && !p.reaction) p.stamina = 100;
+  p.guard = d.practice === 'guard' && !p.fall && !p.stun && p.stamina > 8 ? 1 : 0;
+  other.shield = p.guard;
+}
+
+function resetArcade(s) {
+  const d = s.duel;
+  cancelArcade(s);
+  d.player.action = null;
+  for (const a of d.actors) a.duel.action = null;
+  d.shots.length = d.zones.length = d.effects.length = 0;
+}
+
+export function finishArcade(s,dt) {
+  const d = s.duel, p = d.player, u = s.session;
+  if (s.outcome || s.contact.surrenderTime) return resetArcade(s);
+  if (!d.engaged && !p.selected && d.partner < 0 && !p.action && !p.dash) return;
+  for (let i=d.effects.length-1;i>=0;i--) {
+    if ((d.effects[i].age += dt) >= .7) d.effects.splice(i,1);
+  }
+  for (let i=d.zones.length-1;i>=0;i--) {
+    if ((d.zones[i].age += dt) >= d.zones[i].life) d.zones.splice(i,1);
+  }
+  const observer = u && (u.camera.kind === 'spectator' || u.camera.kind === 'overview');
+  recover(p,dt);
+  p.facing = u?.camera.yaw ?? d.yaw;
+  p.armor = s.armor;
+  p.stamina = s.stamina;
+  p.morale = s.resolve;
+  if (u) {
+    p.dash = u.dash;
+    if (p.selected && !observer) u.playerYaw = -p.facing;
+  }
+  const busy = p.stun || p.fall || s.stagger || s.slip.age >= 0 && s.slip.age < 1.1;
+  if (busy || p.dash) interrupt(s,s.player,p);
+  const guard = !observer && !busy && !p.action && !p.dash && p.stamina > 5 && (u ? u.guard : d.defending);
+  p.guard = guard ? Math.min(1, p.guard+dt*6) : 0;
+  const scale = u ? 1 : 100;
+  for (const a of d.actors) {
+    const v = a.duel;
+    recover(v,dt);
+    v.stamina = a.stamina*scale;
+    v.morale = a.morale*scale;
+    if (u) v.balance = a.balance;
+    if (v.stun || v.fall || v.reach || a.held || a.visible === false || a.state === 'stumble' || a.state === 'recover')
+      interrupt(s,a,v);
+    if (!v.action) v.facing = -a.yaw;
+    if (!v.brain) v.guard = a.shield || 0;
+    constrain(d,a);
+  }
+  constrain(d,s.player);
+  thinkArcade(s,dt,(actor) => {
+    const v = actor.duel;
+    if (!start(s,v,actor.id,'pad')) return false;
+    v.facing = v.brain.heading;
+    actor.yaw = -v.facing;
+    return true;
+  });
+  if (d.partner >= 0) practice(s);
+  fly(s,dt);
+  if (!observer || p.action?.spent) animate(s,s.player,p,dt);
+  for (const a of d.actors) {
+    if (a.duel.action) animate(s,a,a.duel,dt);
+  }
+  affect(d,s,s.player,p,dt);
+  s.armor = p.armor;
+  s.stamina = p.stamina;
+  for (const a of d.actors) {
+    const v = a.duel;
+    if (a.visible !== false && !a.held) affect(d,s,a,v,dt);
+    v.panelDown = a.faction === 'police' && (d.partner === a.id || d.engaged) && v.guard <= .2;
+    a.stamina = clamp(v.stamina - (v.guard ? dt*8 : 0))/scale;
+    a.morale = v.morale/scale;
+    if (u) a.balance = v.balance;
+  }
+  if (s.outcome) resetArcade(s);
+}

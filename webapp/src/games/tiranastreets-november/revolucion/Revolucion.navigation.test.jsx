@@ -5,9 +5,13 @@ import { saveKey, step } from './campaign.mjs';
 import Revolucion from './Revolucion';
 
 const street = vi.hoisted(() => ({ draw: vi.fn(), dispose: vi.fn() }));
+const playback = vi.hoisted(() => vi.fn());
 vi.mock('./scene', () => ({ createStreet: async () => street }));
 vi.mock('./sound', () => ({
-  MarchAudio: class { enable() {} dispose() {} tick() {} cue() {} }
+  MarchAudio: class {
+    enable() {} dispose() {} tick() {} cue() {}
+    arcade(s) { if (s) for (const event of s.duel.sounds.splice(0)) playback(event); }
+  }
 }));
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -20,6 +24,10 @@ function click(selector) {
   const control = host.querySelector(selector);
   expect(control, selector).not.toBeNull();
   act(() => control.click());
+}
+
+function key(code, type = 'keydown') {
+  act(() => { window.dispatchEvent(new KeyboardEvent(type, { code, cancelable: true })); });
 }
 
 async function frame(delta = 100) {
@@ -116,4 +124,152 @@ test('winning the police shift shows its own result without storing a chapter wi
   await frame();
   expect(host.querySelector('.rv-live-pause h2').textContent).toBe('Safe passage');
   expect(write).not.toHaveBeenCalled();
+});
+
+test('story pause drops buffered buttons and cancels an Ink hold without spending a bubble', async () => {
+  click('.rv-primary');
+  await frame();
+  const s = last(), p = s.duel.player;
+  const initial = p.ammo.ink;
+  click('.rv-kit-toggle');
+  click('button[data-kit=ink]');
+  await frame();
+  expect(p.selected).toBe('ink');
+  expect(host.querySelector('.rv-neon')).toBeNull();
+  expect(host.querySelector('.rv-tag-ring')).toBeTruthy();
+  key('Enter');
+  key('KeyR');
+  await frame(1); // Neither command has reached a fixed tick yet.
+  expect(s.duel.commands.map(command => command.type)).toEqual(['down', 'guardOn']);
+  click('[aria-label="Pause"]');
+  expect(s.duel.commands).toHaveLength(0);
+  click('.rv-pause-actions .rv-primary');
+  await frame();
+  expect(s.duel.held || s.duel.defending).toBe(false);
+  expect(p.action).toBeNull();
+  key('Enter');
+  for (let i = 0; i < 4; i++) await frame();
+  expect(p.action.phase).toBe('wind');
+  expect(p.action.charge).toBeGreaterThan(0);
+  key('Escape');
+  key('Enter', 'keyup');
+  await frame(6000);
+  expect(s.duel.held).toBe(false);
+  expect(p.action).toBeNull();
+  expect(host.querySelector('.rv-tag')).toBeNull();
+  click('.rv-pause-actions .rv-primary');
+  await frame();
+  expect(p.ammo.ink).toBe(initial);
+  expect(s.duel.shots).toHaveLength(0);
+  expect(playback).not.toHaveBeenCalled();
+  key('KeyT');
+  await frame();
+  expect(p.selected).toBeNull();
+  expect(host.querySelector('.rv-neon')).toBeTruthy();
+  expect(host.querySelector('.rv-art')).toBeTruthy();
+  expect(localStorage.getItem(saveKey)).toBe(save);
+});
+
+test('a short tag press survives a sub-tick frame and sends its result to audio once', async () => {
+  click('.rv-modes button:nth-child(4)');
+  const practice = host.querySelector('.rv-practice select');
+  practice.value = 'contact';
+  act(() => practice.dispatchEvent(new Event('change', { bubbles: true })));
+  click('.rv-primary');
+  await frame();
+  key('KeyZ');
+  await frame();
+  const s = last();
+  click('.rv-tag');
+  await frame(2);
+  expect(s.duel.player.action).toBeNull();
+  for (let i = 0; i < 10; i++) await frame(125);
+  const playerSounds = () => playback.mock.calls.filter(([e]) => e.author === -1);
+  expect(playerSounds()).toHaveLength(1);
+  expect(playerSounds()[0][0]).toMatchObject({ kind: 'pad', material: 'body', target: s.duel.partner });
+  expect(s.duel.score).toBe(1);
+  expect(s.duel.sounds).toHaveLength(0);
+  click('[aria-label="Pause"]');
+  await frame(2000);
+  click('.rv-live-pause .rv-primary');
+  await frame();
+  expect(playerSounds()).toHaveLength(1);
+});
+
+test('equipped session dodge, camera transitions and changing sides use distinct input state', async () => {
+  click('.rv-modes button:nth-child(2)');
+  click('.rv-primary');
+  await frame();
+  const old = last();
+  key('KeyC');
+  await frame();
+  expect(old.duel.player.selected).toBe('ink');
+  key('KeyQ');
+  await frame();
+  expect(old.session.dash).toBeGreaterThan(0);
+  expect(old.duel.player.dash).toBe(old.session.dash);
+  for (let i = 0; i < 3; i++) await frame();
+  key('Enter');
+  await frame();
+  expect(old.duel.held).toBe(true);
+  for (const kind of ['first', 'orbit', 'overview', 'spectator', 'follow']) {
+    key('KeyV');
+    await frame();
+    expect(old.session.camera.kind).toBe(kind);
+    expect(old.duel.held).toBe(false);
+    expect(old.duel.player.action).toBeNull();
+    expect(!!host.querySelector('.rv-tag')).toBe(!['overview', 'spectator'].includes(kind));
+  }
+  key('Enter', 'keyup');
+  key('KeyR');
+  key('Enter');
+  click('[aria-label="Pause"]');
+  click('.rv-live-pause .rv-back:nth-last-child(2)');
+  click('.rv-modes button:nth-child(3)');
+  click('.rv-primary');
+  await frame();
+  const police = last();
+  expect(police.session.police).toBe(true);
+  expect(police.duel).not.toBe(old.duel);
+  expect(police.duel.player.selected).toBeNull();
+  expect(police.duel.commands).toHaveLength(0);
+  expect(police.duel.defending || police.duel.held || police.session.guard).toBe(false);
+  expect(localStorage.getItem(saveKey)).toBe(save);
+});
+
+test('the bonus keeps its street-art controls and ignores kit shortcuts', async () => {
+  click('.rv-bonus-tab');
+  click('.rv-primary');
+  await frame();
+  key('KeyZ');
+  key('Enter');
+  await frame();
+  expect(last().civic).toBeTruthy();
+  expect(last().duel.player.selected).toBeNull();
+  expect(host.querySelector('.rv-arcade')).toBeNull();
+  expect(host.querySelector('.rv-art')).toBeTruthy();
+});
+
+test.each([['.rv-tag', 'held'], ['.rv-tag-guard', 'defending']])(
+  'pausing during %s capture leaves no command queued for resume', async (selector, latch) => {
+  click('.rv-primary');
+  await frame();
+  key('KeyC');
+  await frame();
+  const s = last();
+  const tag = host.querySelector(selector);
+  tag.setPointerCapture = vi.fn();
+  const drag = new MouseEvent('pointerdown', { bubbles: true, cancelable: true });
+  Object.defineProperty(drag, 'pointerId', { value: 33 });
+  act(() => tag.dispatchEvent(drag));
+  await frame();
+  expect(s.duel[latch]).toBe(true);
+  click('[aria-label="Pause"]');
+  expect(s.duel[latch]).toBe(false);
+  expect(s.duel.player.action).toBeNull();
+  expect(s.duel.commands).toHaveLength(0);
+  click('.rv-pause-actions .rv-primary');
+  await frame();
+  expect(s.duel[latch]).toBe(false);
+  expect(s.duel.player.guard).toBe(0);
 });

@@ -33,6 +33,33 @@ The **rally ball** starts beside the player. Use the context button or F to pick
 - The weather presets use the city’s lighting and precipitation system. The fleet keeps its refill cycle. Suspension, wheels, lights and wet reflections react to vehicle state. Window cracks and fire on the empty patrol cars are scripted effects. They do not model damage to individual vehicle parts.
 - The new sessions use the existing local play area in Skanderbeg Square. Follow and orbit camera clearance covers the two trucks. Other building and prop occlusion, full mobile GPU profiling and per-device tuning remain open. No new third-party art or dependencies were added.
 
+## Arcade contact
+
+Open **Kit** in Story, Free Protest, Police or Riot Sandbox. Use the left stick to move and drag **Tag** to aim. You can also drag the view before a tap. Hold **Guard** to brace, use **Dodge** to step away and tap **Stow** to go back to the normal controls. **V** changes the camera. Head bob and camera shake are optional in Pause. Reduced motion takes priority.
+
+| Kit | Key | Interaction |
+| --- | --- | --- |
+| Foam pad | Z | Tap to move a luminous ring with the palm. Contact counts during the forward sweep. |
+| Chalk | X | Toss a piece of soft chalk. It can skip once on the pavement. |
+| Ink | C | Hold to charge a bubble between both hands. Release for one splash. |
+| Bloom | G | Send a violet crystal into play. A body or pavement contact leaves a short-lived circle that slows anyone inside, including its owner. |
+| Stow | T | Switch back to the rally ball or Story collection. |
+
+**Enter** uses the selected item, **R** holds Guard and **Q** dodges. Ink also works with a held Enter key. A failed gesture, lost focus or pause cancels preparation and retains stock. A released object keeps its own clock and resumes after a pause. Restart creates a new inventory. The art challenge, mural, cheers and galleries keep their existing inputs.
+
+In **Riot Sandbox**, try **Kit practice** with either role. Moving partner, Raised shield and Glass panel use a participant from the current crowd. In the shield exercise the partner regains stamina between attempts. Practice suppresses automatic street hazards. Use Open square to return to the regular rules. The partner, glass and all temporary effects disappear on restart with Open square selected.
+
+The first tag starts local exchanges between nearby participants. NPCs can warn, approach, brace, tag with the pad, retreat, assist a neighbour or avoid a Bloom. A raised guard only intercepts contacts from the front. A blue outline shows the guard window for people without a panel. A blocked tag costs guard stamina. Other contacts use up armor first, then health, and affect balance and morale separately. During recovery a short immunity window prevents repeated interruption. Depleted health ends Story or Police and triggers recovery in Free Protest and Sandbox. Story arrests now show a warning, reach and hold by the same officer. Losing contact or an intervening obstruction breaks the attempt.
+
+Inside an active Story push circle, a player tag or shield contact adds ground in proportion to the support of nearby marchers. Chant stops and the final response still require their original objectives. In open sessions, tags change tension and the session score. Only Story saves unlocks. The equipment is fictional and distinct from all collectible items.
+
+### Simulation contract
+
+- The existing 60 Hz simulation owns input edges, action IDs, contact, inventory and recovery. The first valid contact resolves each action once. The rig, the objects in flight, the sounds and the effects read that state. Detaching a pointer after pause does not enqueue a new action.
+- Arcade health, armor, stamina, balance and morale use 0–100. The adapter scales Story NPC stamina and morale from 0–1 on entry and back on exit. Session actors already use 0–100. Player resolve and session tension remain independent of health.
+- Sweeps cover moving characters, raised guards, both trucks, the practice panel, pavement and play area boundaries. The shared city's arbitrary meshes, multi-storey interiors and persistent destruction are outside this collision model. Light fields check height and intervening surfaces. Action poses, falls and recovery use the original rigs and procedural blending. The final look of the finger grips and foot placement still needs review on physical phones.
+- Existing assets supply the characters and street. Kit meshes, shader effects and contact audio are generated in this module. There are no additional downloads or dependencies.
+
 ## Story
 
 ### FNSH and the street
@@ -185,3 +212,5 @@ From the repository root, run `node --test test/tirana27-revolucion*.test.mjs` f
 Run `npm run test:navigation --prefix webapp -- Revolucion.navigation SessionLook ViewControls.navigation FrameBudget` for mode selection, save isolation, pause and restart, camera gestures and resolution scaling. Run `npm run build --prefix webapp` for the full build. The first build downloads and verifies the game's shared assets.
 
 For a local simulation benchmark run `RV_BENCH=1 node test/tirana27-revolucion-crowdSim.test.mjs`. It reports candidate pairs and tick timings after warmup. Frame rates require a separate WebGL test on the intended device. For visual checks try 360×800, 390×844 and 430×932. Try a pass, a surge and a camera change at each density, then restart and return to Story.
+
+Run `npm run test:navigation --prefix webapp -- ArcadeBar` for touch ownership, pointer cancellation and stock feedback. Run `RV_BENCH=1 node test/tirana27-revolucion-arcade-loop.test.mjs` for the complete Sandbox simulation, including NPC exchanges and the four kit items. This uses the same 600 warm-up ticks and 2,400 timed ticks as the crowd benchmark. Neither benchmark renders frames.

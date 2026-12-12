@@ -13,7 +13,7 @@ const icons = { story: Notebook, free: Flag, police: Shield, sandbox: SlidersHor
 const copy = {
   free: ['Find your voice', 'Join Turi in the square. Move with the crowd and hold Rally inside the ring to lead a chant. Each call draws the march onward. There’s no time limit.'],
   police: ['Safe passage', 'Play as an FNSH officer. Reach the moving ring and hold Guide to calm the gathering. Escort a marcher with Guard, then regroup and lower tension below 55% in two minutes.'],
-  sandbox: ['Set the scene', 'Take either side in the square. Call events from the live controls or switch to Spectator to follow the crowd.']
+  sandbox: ['Set the scene', 'Choose a practice round or the open square. Open Kit to play. Drag Tag to aim and release Ink to pass the paint bubble.']
 };
 const cameras = { follow: 'Follow', first: '1P', orbit: 'Orbit', overview: 'Map', spectator: 'Spectate' };
 const list = <T extends object>(o: T) => Object.keys(o) as (keyof T)[];
@@ -49,6 +49,10 @@ export function Setup({ config, select, launch }: {
       </select></label>
       <label>Time<select value={config.hour} onChange={e => update({hour: e.target.value as SessionConfig['hour']})}>
         <option value="day">Day</option><option value="dusk">Dusk</option><option value="night">Night</option>
+      </select></label>
+      <label className="rv-practice">Kit practice<select value={config.practice ?? ''} onChange={e => update({practice: (e.target.value || undefined) as SessionConfig['practice']})}>
+        <option value="">Open square</option><option value="contact">Moving partner</option>
+        <option value="guard">Raised shield</option><option value="panel">Glass panel</option>
       </select></label>
       <label>Tension · {config.tension}%<input type="range" min="0" max="100" step="1" value={config.tension}
         onChange={e => update({tension: +e.target.value})}/></label>

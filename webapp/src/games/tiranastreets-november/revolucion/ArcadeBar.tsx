@@ -1,0 +1,178 @@
+import { useEffect, useId, useRef, useState, type PointerEvent } from 'react';
+import { Backpack, CircleDot, Droplets, Footprints, Gem, Hand, Heart, Shield, Star, X } from 'lucide-react';
+import { captureCityPointer } from '../captureCityPointer';
+import { kits, type Kit, type startArcade } from './arcade.mjs';
+import './arcadeBar.css';
+
+const items = {
+  pad: { title: 'Foam pad', icon: Hand, key: 'Z' },
+  chalk: { title: 'Chalk', icon: CircleDot, key: 'X' },
+  ink: { title: 'Ink', icon: Droplets, key: 'C' },
+  bloom: { title: 'Bloom', icon: Gem, key: 'G' }
+};
+export type ArcadeCommand =
+  | { type: 'select'; kind: Kit | null }
+  | { type: 'down' | 'up' | 'cancel' | 'guardOn' | 'guardOff' | 'dodge' }
+  | { type: 'aim'; x: number; y: number };
+type Send = (command: ArcadeCommand) => void;
+
+// The HUD refreshes less often than the simulation. Never expose mutable
+// action or inventory references to React while a gesture is in progress.
+export function arcadeHUD(s: {duel?: ReturnType<typeof startArcade> | null; stagger?: number; slip?: {age: number}}) {
+  const d = s.duel;
+  if (!d) return null;
+  const p = d.player, a = p.action;
+  const slipping = s.slip && s.slip.age >= 0 && s.slip.age < 1.1;
+  return {
+    selected: p.selected, ammo: { ...p.ammo },
+    action: a && { phase: a.phase, charge: a.charge, age: a.age, wind: a.wind, active: a.active, follow: a.follow, recovery: a.recovery },
+    guard: p.guard, stun: p.stun, fall: p.fall, health: Math.ceil(p.health), armor: Math.ceil(p.armor),
+    recovering: !!(p.rest || p.dash || s.stagger || slipping),
+    tired: !!p.selected && p.stamina < kits[p.selected].cost,
+    canDodge: !p.cooldown && p.stamina >= 18,
+    message: d.messageTime > 0 ? d.message : '', score: d.score
+  };
+}
+type View = NonNullable<ReturnType<typeof arcadeHUD>>;
+
+function count(view: View, kind: Kit) {
+  return kind === 'pad' ? '∞' : view.ammo[kind];
+}
+
+function Hold({ tag, send, disabled, active, children }: {
+  tag: boolean; send: Send; disabled: boolean; active: boolean; children: React.ReactNode;
+}) {
+  const owner = useRef<{ id: number; x: number; y: number; target: HTMLButtonElement } | null>(null);
+  const latest = useRef(send);
+  latest.current = send;
+  useEffect(() => {
+    const cancel = () => {
+      const p = owner.current;
+      if (!p) return;
+      owner.current = null;
+      if (p.target.hasPointerCapture?.(p.id)) p.target.releasePointerCapture(p.id);
+      latest.current({ type: tag ? 'cancel' : 'guardOff' });
+    };
+    window.addEventListener('blur', cancel);
+    return () => {
+      window.removeEventListener('blur', cancel);
+      cancel();
+    };
+  }, [tag]);
+
+  function release(e: PointerEvent<HTMLButtonElement>) {
+    if (owner.current?.id !== e.pointerId) return;
+    owner.current = null;
+    send({ type: !tag ? 'guardOff' : e.type === 'pointerup' ? 'up' : 'cancel' });
+  }
+  // Keep capture alive across the wind, follow and recovery snapshots.
+  return <button type="button" className={tag ? 'rv-tag' : 'rv-tag-guard'}
+    aria-label={tag ? 'Tag' : 'Guard'} aria-keyshortcuts={tag ? 'Enter' : 'R'} aria-disabled={disabled} data-active={active}
+    onContextMenu={e => e.preventDefault()}
+    onPointerDown={e => {
+      if (disabled || e.button !== 0 || owner.current) return;
+      e.preventDefault();
+      if (!captureCityPointer(e.currentTarget, e.pointerId, () => { owner.current = null; })) return;
+      owner.current = { id: e.pointerId, x: e.clientX, y: e.clientY, target: e.currentTarget };
+      send({ type: tag ? 'down' : 'guardOn' });
+    }}
+    onPointerMove={e => {
+      const p = owner.current;
+      if (!tag || p?.id !== e.pointerId) return;
+      const scale = 2.5 / Math.max(320, Math.min(window.innerWidth, window.innerHeight));
+      const x = (e.clientX - p.x) * scale, y = (p.y - e.clientY) * scale * .7;
+      p.x = e.clientX;
+      p.y = e.clientY;
+      if (x || y) send({ type: 'aim', x, y });
+    }}
+    onPointerUp={release} onLostPointerCapture={release} onPointerCancel={release}
+    onClick={e => {
+      // Pointer clicks already dispatched both edges.
+      if (disabled || owner.current || e.detail) return;
+      send({ type: tag ? 'down' : 'guardOn' });
+      send({ type: tag ? 'up' : 'guardOff' });
+    }}>{children}</button>;
+}
+
+function TagMeter({ view }: { view: View }) {
+  const a = view.action;
+  const charging = a?.phase === 'wind' && view.selected === 'ink';
+  const rest = a && a.wind + a.active + a.follow + a.recovery - a.age;
+  const recovering = a?.phase === 'recover';
+  const progress = a ? charging ? a.charge : recovering ? 1 - (rest ?? 0) / a.recovery :
+    a.phase === 'wind' ? a.age / a.wind : 1 : 0;
+  const pct = Math.round(100 * Math.min(1, Math.max(0, progress || 0)));
+  const text = view.fall > 0 ? 'Getting up' : view.stun > 0 ? 'Stunned' :
+    charging ? 'Charge ' + pct + '%' : recovering ? 'Recover ' + pct + '%' :
+    view.guard > .1 ? 'Guard' : view.tired ? 'Low stamina' :
+    !a && view.selected && !count(view, view.selected) ? 'Empty · Switch kit' : '';
+  return <>
+    <svg className="rv-tag-ring" aria-hidden="true" viewBox="-24 -24 48 48" fill="none" strokeWidth="2.5">
+      <circle stroke="#190f19b3" r="18" strokeWidth="4" />
+      <circle stroke="white" r="18" strokeWidth="1" />
+      {a && <circle stroke="currentColor" r="18" transform="rotate(-90)" pathLength="100" strokeDasharray={pct + ' 100'} />}
+      <circle r="3.3" fill="currentColor" stroke="#190f19" strokeWidth="1.5" />
+    </svg>
+    {(text || view.message) && <div className="rv-tag-feedback">
+      {text && <span>{text}</span>}
+      {view.message && <span role="status">{view.message}</span>}
+    </div>}
+  </>;
+}
+
+export function ArcadeBar({ view, story, send }: { view: View; story: boolean; send: Send }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const { selected } = view;
+  const stopped = view.stun > 0 || view.fall > 0;
+  const busy = stopped || !!view.action;
+  const Icon = selected ? items[selected].icon : Backpack;
+  function select(kind: Kit | null) {
+    send({ type: 'select', kind });
+    setOpen(false);
+  }
+  return <div className="rv-arcade" role="group" aria-label="Arcade kit"
+    data-story={story} data-kit={selected ?? 'none'}>
+    {selected && <>
+      <TagMeter view={view} />
+      <div className="rv-tag-stats">
+        <span title="Health" role="img" aria-label={'Health ' + view.health}><Heart size={13} />{view.health}</span>
+        <span title="Armor" role="img" aria-label={'Armor ' + view.armor}><Shield size={13} />{view.armor}</span>
+        <span title="Tag score" role="img" aria-label={'Tag score ' + view.score}><Star size={13} />{view.score}</span>
+      </div>
+      <div className="rv-tag-actions">
+        {story && <>
+          <Hold tag={false} send={send} disabled={stopped} active={view.guard > .1}><Shield size={18} />Guard</Hold>
+          <button type="button" aria-keyshortcuts="Q" disabled={stopped || !view.canDodge}
+            onClick={() => send({ type: 'dodge' })}><Footprints size={18} />Dodge</button>
+        </>}
+        <Hold key={selected} tag send={send} disabled={busy || view.recovering || view.tired || !count(view, selected)} active={!!view.action}>
+          <Icon size={21} /><strong>Tag</strong>
+          <span>{selected === 'pad' ? 'Pad' : items[selected].title} · {count(view, selected)}</span>
+        </Hold>
+      </div>
+    </>}
+    <button type="button" className="rv-kit-toggle" aria-label="Kit" aria-controls={open ? id : undefined}
+      aria-expanded={open} onClick={() => setOpen(!open)}>
+      {open ? <X size={18} /> : <Backpack size={18} />}Kit
+    </button>
+    {open && <div id={id} className="rv-kit-sheet" role="group" aria-label="Choose tag item">
+      <header><strong>Tag kit</strong>
+        {selected && <button type="button" aria-keyshortcuts="T" onClick={() => select(null)} disabled={busy}>Stow</button>}
+        <button type="button" aria-label="Close kit" onClick={() => setOpen(false)}><X size={18} /></button>
+      </header>
+      <div>
+        {(Object.keys(items) as Kit[]).map(kind => {
+          const item = items[kind];
+          const n = count(view, kind);
+          return <button key={kind} type="button" data-kit={kind} disabled={busy || !n} aria-keyshortcuts={item.key}
+            aria-pressed={kind === selected} aria-label={'Select ' + item.title + ' · ' + (kind === 'pad' ? 'unlimited' : n + ' left')}
+            onClick={() => select(kind)}>
+            <item.icon size={23} /><strong>{item.title}</strong><span>{n} <kbd>{item.key}</kbd></span>
+          </button>;
+        })}
+      </div>
+      <small>Tap Tag or drag to aim. Hold Ink to charge.</small>
+    </div>}
+  </div>;
+}

@@ -8,6 +8,16 @@ type March = ReturnType<typeof begin>;
 type Actor = { group: THREE.Group };
 const max = Math.max(...unitSizes);
 
+// Keep the shoulders aligned with the active gesture even when the row
+// is turning. An arrest attempt keeps its own target while it has priority.
+function turn(group: THREE.Group, fallback: number, duel: March['contact']['officers'][number]['duel'],
+  attending: boolean, reset: boolean, dt: number) {
+  const yaw = duel?.action ? -duel.facing : !attending && duel?.brain?.looking ? -duel.brain.heading : fallback;
+  const delta = yaw - group.rotation.y;
+  group.rotation.y = reset ? yaw : group.rotation.y +
+    Math.atan2(Math.sin(delta), Math.cos(delta)) * (1 - Math.exp(-9 * dt));
+}
+
 // The very same actors are used for the chapter preview and the march.
 // Only the pose controller is reset when a chapter or attempt changes.
 export function createOfficerGroup(scene: THREE.Group, police: Awaited<ReturnType<typeof loadPolice>>) {
@@ -87,8 +97,9 @@ export function createOfficerGroup(scene: THREE.Group, police: Awaited<ReturnTyp
       else if (i === contact.attending) nearest = contact.followers[contact.marcherIndex];
       const glance = Math.atan2(nearest.x - pos.x, nearest.z - pos.z);
       const yaw = member.yaw + THREE.MathUtils.clamp(glance, -.46, .46) * alert * (1 - surrender);
-      group.rotation.y = justShown ? yaw : THREE.MathUtils.damp(group.rotation.y, yaw, 9, dt);
+      turn(group, yaw, preview ? undefined : contact.officers[i].duel, reacting, justShown, dt);
       animate(dt, Math.max(pace, member.stride, preview ? 0 : contact.officers[i].stride), alert, surrender);
+      if (!preview) row[i].arcade(contact.officers[i].duel, calm);
     }
     for (let i = 0; i < support.length; i++) {
       const { group, animate } = support[i];
@@ -103,11 +114,10 @@ export function createOfficerGroup(scene: THREE.Group, police: Awaited<ReturnTyp
       const attending = index === contact.attending;
       const target = attending ? contact.followers[contact.marcherIndex] : march.player;
       const yaw = Math.PI + Math.atan2(target.x - member.x, target.z - member.z) * (1 - surrender);
-      const delta = yaw - group.rotation.y;
-      group.rotation.y = justShown ? yaw : group.rotation.y +
-        Math.atan2(Math.sin(delta), Math.cos(delta)) * (1 - Math.exp(-9 * dt));
+      turn(group, yaw, member.duel, attending || index === contact.officer, justShown, dt);
       const alert = attending || index === contact.officer ? 1 : member.advance;
       animate(dt, Math.max(pace, member.stride), alert, surrender);
+      support[i].arcade(member.duel, calm);
     }
     if (far) distant.instanceMatrix.needsUpdate = true;
     return Math.abs(members[0].x) + .52;

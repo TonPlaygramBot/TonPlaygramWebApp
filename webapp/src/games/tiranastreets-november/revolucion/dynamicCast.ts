@@ -1,3 +1,5 @@
+import { fallPose, posing } from './arcadeGrip.mjs';
+import type { ArcadePose } from './arcadePose';
 import * as THREE from 'three';
 import { humanoidBones, solveHumanoidLimb } from '../street-career/humanoidRig.mjs';
 import type { startSession } from './session.mjs';
@@ -5,7 +7,7 @@ import type { CrowdAgent as Agent } from './crowdSim.mjs';
 import type { loadCrowd } from './cast';
 import type { loadPolice } from './police';
 
-type March = { elapsed: number; wet?: number; player: {x:number, z:number, vx:number, vz:number}; session?: ReturnType<typeof startSession> | null };
+type March = { duel?: {player:ArcadePose} | null; elapsed: number; wet?: number; player: {x:number, z:number, vx:number, vz:number}; session?: ReturnType<typeof startSession> | null };
 type Person = ReturnType<Awaited<ReturnType<typeof loadCrowd>>['createPerson']>;
 type Officer = ReturnType<Awaited<ReturnType<typeof loadPolice>>['officer']>;
 
@@ -425,18 +427,21 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
           if (actor.skin) actor.skin.material = wardrobe.get(pose.colour)!;
         }
       }
-      const fall = calm ? 0 : a.state === 'stumble' ? smoothstep(a.stateTime,0,.42) :
+      const engaged = posing(a.duel);
+      const down = calm ? 0 : fallPose(a.duel?.fall);
+      const fall = calm || down ? 0 : a.state === 'stumble' ? smoothstep(a.stateTime,0,.42) :
         a.state === 'recover' ? 1 - smoothstep(a.stateTime,.08,.82) : 0;
       const flinch = a.state === 'react' ? Math.sin(Math.PI * smoothstep(a.stateTime,0,.31)) : 0;
       const press = a.state === 'contact' ? smoothstep(a.stateTime,0,.15) : 0;
       const pitch = calm ? 0 : .18*flinch - .105*press + .23*fall;
       const roll = calm ? 0 : (a.id%2 ? -1 : 1) * (.09*flinch + .15*fall);
       const speed = Math.min(1,Math.hypot(a.vx,a.vz)/1.75);
-      pose.stride = damp(pose.stride,speed*(1-fall),12,dt);
+      pose.stride = damp(pose.stride,speed*(1-fall-down),12,dt);
       pose.rally = damp(pose.rally,a.state === 'chant' ? 1 : press ? .62 : 0,8,dt);
       pose.phase = (pose.phase + dt * (2.2 + 3.4*pose.stride)) % phases;
       if (!pose.slot) {
-        batches.add(a,pose.colour,floor,pitch,roll,pose.stride,pose.rally,pose.phase);
+        const rally = a.duel?.action ? .82 : a.duel?.reach ? .64 : pose.rally;
+        batches.add(a,pose.colour,floor,pitch+.84*down,roll+.22*down,pose.stride,rally,pose.phase);
         shadows.push(a);
         continue;
       }
@@ -452,21 +457,30 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       const x = a.x-march.player.x, z = a.z-march.player.z;
       const ahead = x*forward-z*right;
       const side = Math.abs(x*right+z*forward);
-      const hideProp = first ? ahead < 2.8 && side < 1.9 : follow && ahead < 1.5 && side < 1.9;
+      const hideProp = engaged || (first ? ahead < 2.8 && side < 1.9 : follow && ahead < 1.5 && side < 1.9);
       const between = follow && ahead < -.1 && ahead > -boom && side < .56 &&
         1.1 - ahead*(camera.position.y-1.1)/boom < 1.96;
       const ally = (a.faction === 'police') === s.police;
       const atLens = first && ahead > 0 && ahead < (ally ? 1.97 : .91) && side < .51;
       entry.elapsed += dt;
       const interval = pose.distance < 25 ? 0 : pose.distance < 64 ? 1/30 : 1/15;
-      if (entry.elapsed >= interval || fall || flinch || entry.hideProp !== hideProp) {
+      if (engaged || entry.elapsed >= interval || fall || flinch || entry.hideProp !== hideProp) {
         if ('seed' in actor) actor.animate(march.elapsed,pose.stride,pose.rally,-1,.57 * Math.max(fall,flinch,press),hideProp);
         else actor.animate(entry.elapsed,pose.stride,Math.max(a.shield,flinch,press));
         entry.hideProp = hideProp;
         entry.elapsed = 0;
       }
+      // Reuse the planted-foot pose on street slips, keeping the old
+      // stumble/recover timing independent of the arcade simulation.
+      if (fall && actor.arcade) {
+        const remaining = a.state === 'stumble' ? 1.3 - .39*Math.min(1,a.stateTime/.42) :
+          .68 * (1 - Math.max(0,a.stateTime-.08)/.74);
+        actor.arcade({...a.duel,fall:remaining},calm);
+      } else {
+        actor.arcade?.(a.duel,calm);
+        if (fall) (entry.balance ??= balance(actor)).apply(fall);
+      }
       if (atLens || between) fade.fade(group);
-      if (fall) (entry.balance ??= balance(actor)).apply(fall);
     }
     batches.flush();
     marker.visible = !first && (s.police || s.crowd.metrics.nearby >= 3 || s.camera.kind === 'overview' ||
@@ -482,12 +496,14 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       const { x,z,vx,vz } = march.player;
       group.visible = true;
       group.position.set(x,floor,z);
-      const brace = s.guard ? 1 : s.action ? .72 : 0;
+      const duel = march.duel?.player;
+      const brace = Math.max(duel?.guard ?? 0, s.guard ? 1 : s.action ? .72 : 0);
       const flinch = Math.sin(Math.PI * smoothstep(s.impact,1.17,1.5));
       const dodge = Math.sin(Math.PI * smoothstep(s.dash,0,.24));
       group.rotation.set(calm ? 0 : .21*flinch-.09*brace, s.item.carried ? -s.camera.yaw : s.playerYaw, calm ? 0 : .15*dodge,'YXZ');
       officer.animate(dt, Math.min(1,Math.hypot(vx,vz)/4), brace, 0, s.item.poseAge);
-      if (!calm && (brace || dodge)) (player.balance ??= balance(officer)).apply(.23*brace + .55*dodge);
+      officer.arcade?.(duel, calm);
+      if (!calm && !posing(duel) && (brace || dodge)) (player.balance ??= balance(officer)).apply(.23*brace + .55*dodge);
     }
   }
   function dispose() {

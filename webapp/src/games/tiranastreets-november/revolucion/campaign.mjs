@@ -1,3 +1,4 @@
+import { startArcade, prepareArcade, finishArcade } from './arcade.mjs';
 import { startSession, sessionMove, stepSession } from './session.mjs';
 import { stepArt } from './artActions.mjs';
 import { checkpointPush, startClash, stepClash } from './clash.mjs';
@@ -130,13 +131,15 @@ export function begin(stage, bonus = false, config = null) {
   const hazards = [];
   /** @type {Array<'objective' | 'rally' | 'pickup' | 'warning' | 'hit' | 'splash' | 'surrender' | 'win' | 'lose' | 'cheer' | 'encore' | 'clashBeat' | 'clashCall' | 'clashCounter' | 'clashBreak' | 'lineWarning' | 'disoriented' | 'marcherHeld' | 'drain' | 'crackle' | import('./artActions.mjs').ArtCue | import('./neon.mjs').NeonCue>} */
   const events = [];
+  const contact = startContact(stage, chapter.stops[0]);
+  const duel = startArcade(session, contact);
   return {
     session, stage, chapter, index: 0, outcome: '', elapsed: 0, seconds: session ? 120 : chapter.seconds,
     civic: bonus ? startCivic() : null,
     player: { x: 0, z: session?.police ? -14 : 0, vx: 0, vz: 0 }, companion: !bonus && stage === 1 ? { x: 1.5, z: 1, lost: false, moving: false } : null,
     resolve: 100, stamina: 100, boost: 0, stagger: 0, blur: 0, sprinting: false,
     trucks: bonus ? [] : createTrucks(stage), previousTruck: '', wet: 0, patrolAge: -1,
-    clash: startClash(), view: startView(), contact: startContact(stage, chapter.stops[0]),
+    clash: startClash(), view: startView(), contact, duel,
     slip: { age: -1, x: 0, z: 0 },
     gearPickups: bonus || session ? [] : gearFor(stage), equipped: { mask: false, goggles: false, helmet: false, vest: false, motorbike: false },
     armor: 0, gearNotice: '', gearNoticeTime: 0,
@@ -173,7 +176,7 @@ function notify(s, event, text = '') {
 }
 
 function pressure(s, dt) {
-  if (s.elapsed >= s.nextEffect) {
+  if (!s.duel.practice && s.elapsed >= s.nextEffect) {
     const list = s.chapter.pressure;
     const type = s.session ? 'water' : list[s.sequence++ % list.length];
     const p = s.player;
@@ -242,7 +245,7 @@ function walk(s, input, dt) {
   const magnitude = Math.hypot(input.x, input.y);
   s.sprinting = input.sprint && magnitude > .1 && (s.boost > 0 || s.stamina > (s.sprinting ? 0 : 18));
   s.stamina = clamp(s.stamina + (s.sprinting && !s.boost ? -27 : 14) * dt, 0, 100);
-  const speed = (s.stagger ? 1.2 : s.session?.dash ? 10 : s.sprinting ? 7.6 : 4.2) / Math.max(1, magnitude);
+  const speed = (s.stagger ? 1.2 : s.session?.dash || s.duel.player.dash ? 10 : s.sprinting ? 7.6 : 4.2) / Math.max(1, magnitude);
   const ease = 1 - Math.exp(-dt * (s.stagger ? 4 : 12));
   p.vx += (input.x * speed - p.vx) * ease;
   p.vz += (-input.y * speed - p.vz) * ease;
@@ -380,10 +383,12 @@ export function step(s, input, dt) {
   s.elapsed += dt;
   if ((!s.session || s.session.mode === 'police') && !s.civic?.elapsedAtFinish) s.seconds = Math.max(0, s.seconds - dt);
   moveTrucks(s.trucks, dt);
+  input = prepareArcade(s, input, dt);
   if (s.session) {
     walk(s, sessionMove(s, input, dt), dt);
     pressure(s, dt);
     stepSession(s, input, dt, effects);
+    finishArcade(s, dt);
     return;
   }
   walk(s, input, dt);
@@ -402,12 +407,15 @@ export function step(s, input, dt) {
   updateView(s, previousAge);
   pressure(s, dt);
   if (s.seconds > 0 && s.resolve > 0) stepContact(s, dt, effects);
+  finishArcade(s, dt);
   if (s.outcome) return;
   if (s.seconds <= 0 || s.resolve <= 0) {
     s.outcome = s.resolve <= 0 ? 'dispersed' : 'timeout';
     notify(s, 'lose');
+    finishArcade(s, 0);
     return;
   }
   stepPatrol(s, dt);
   advance(s, input, dt);
+  if (s.contact.surrenderTime) finishArcade(s, 0);
 }

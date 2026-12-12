@@ -6,6 +6,7 @@ import './viewControls.css';
 type Props = {
   firstPerson: boolean;
   active: boolean;
+  kit?: boolean;
   holding: boolean;
   surface?: 'plastic' | 'metal';
   toggle: () => void;
@@ -48,11 +49,11 @@ function LookSurface({ drag, holding }: Pick<Props, 'drag' | 'holding'>) {
   </div>;
 }
 
-export function ViewControls({ firstPerson, active, holding, surface, toggle, drag }: Props) {
+export function ViewControls({ firstPerson, active, kit, holding, surface, toggle, drag }: Props) {
   const label = firstPerson ? 'Switch to third person' : 'Switch to first person';
   const looking = firstPerson && active;
   return <>
-    {looking && <LookSurface drag={drag} holding={holding} />}
+    {(looking || kit) && <LookSurface drag={drag} holding={holding} />}
     <button type="button" className="rv-view-toggle" data-first={firstPerson}
       title={label + ' (V)'} aria-label={label} aria-keyshortcuts="V" onClick={toggle}>
       <Camera size={18} aria-hidden="true" />

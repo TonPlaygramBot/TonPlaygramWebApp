@@ -15,7 +15,7 @@ export function startCamera(police = false) {
   return {
     kind: /** @type {typeof views[number]} */ ('follow'),
     yaw: police ? Math.PI : 0, pitch: pitchRange.follow[0], zoom: 1,
-    x: 0, z: 0, detached: false
+    x: 0, z: 0, detached: false, arcade:false
   };
 }
 
@@ -33,7 +33,8 @@ export function nextCamera(view) {
 
 /** @param {SessionCamera} view */
 export function turnCamera(view, right, up) {
-  const [, low, high] = pitchRange[view.kind];
+  const [, low, high] = view.arcade && view.kind !== 'overview' && view.kind !== 'spectator'
+    ? [0,-.94,.72] : pitchRange[view.kind];
   const yaw = view.yaw + right;
   view.yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
   view.pitch = clamp(view.pitch + up, low, high);

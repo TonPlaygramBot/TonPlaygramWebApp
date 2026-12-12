@@ -90,8 +90,9 @@ export function createGearDisplays(scene: THREE.Group, models: Record<GearId, TH
       float.rotation.set(-.06, .23 + spin, .05 * pulse);
       float.position.y = 1.01 + .09 * pulse;
       pad.scale.setScalar(1 + .075 * pulse);
-      // Keep the pads and models visible without text crossing the mural or sign.
-      label.visible = march.art?.kind !== 'fireworks' && !neonActive(march.neon) && gap < 12 && item.z < march.player.z + .4;
+      // Keep models and pickup rings in the world. At eye and shoulder
+      // height nearby nameplates otherwise fill the portrait view.
+      label.visible = !march.duel.player.selected && march.art?.kind !== 'fireworks' && !neonActive(march.neon) && gap < 12 && item.z < march.player.z + .4;
       // Leave room for both starting pickups on narrow portrait screens.
       label.scale.copy(labelSize);
       if (tall && labelSize.x > 2.35) label.scale.multiplyScalar(2.35 / labelSize.x);

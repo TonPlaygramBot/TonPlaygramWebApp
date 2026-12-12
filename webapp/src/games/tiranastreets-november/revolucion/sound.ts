@@ -16,6 +16,23 @@ type Cue = keyof typeof phrases | ArtCue | 'cheer' | 'encore'
   | import('./neon.mjs').NeonCue | 'splash' | 'drain' | 'crackle';
 
 type Surface = 'metal' | 'plastic';
+type Position = { x: number; z: number };
+type ArcadeCue = Position & { result: string; material: string; kind: string };
+type ArcadeFrame = {
+  player: Position;
+  session?: { camera: Position & { kind: string; yaw: number } } | null;
+  duel?: { player: { facing: number }; sounds: ArcadeCue[] } | null;
+};
+
+// Camera yaw is clockwise from local -Z, including the reverse police view.
+export function spatialCue(eye: Position, yaw: number, event: Position) {
+  const x = event.x - eye.x, z = event.z - eye.z;
+  const distance = Math.hypot(x,z);
+  return {
+    volume: 1 / (1 + .035 * distance + .012 * distance * distance),
+    pan: .9 * (x * Math.cos(yaw) + z * Math.sin(yaw)) / Math.max(1, distance)
+  };
+}
 
 // Resonances of the two display bases: frequency, amplitude, decay in seconds.
 // The nearby metal modes beat against one another as the ringing fades.
@@ -54,12 +71,74 @@ function stoneDisplay(ctx: AudioContext, noise: AudioBuffer, surface: Surface) {
   return sound;
 }
 
+// Cache one mono clip per texture, then position each instance in stereo.
+// A second layer distinguishes the paint, foam, crystal and luminous pad.
+function arcadeClip(ctx: AudioContext, noise: AudioBuffer, texture: string) {
+  const rate = ctx.sampleRate;
+  const clip = ctx.createBuffer(1, Math.ceil(rate * .56), rate);
+  const data = clip.getChannelData(0), grain = noise.getChannelData(0);
+  function sweep(start: number, frequency: number, bend: number, decay: number, volume: number) {
+    let phase = 0;
+    const offset = Math.round(start*rate);
+    for (let i = offset; i < data.length; i++) {
+      const time = (i-offset)/rate;
+      phase += 2*Math.PI * (frequency + bend*Math.exp(-time/.035))/rate;
+      data[i] += Math.sin(phase)*volume*Math.min(1,time/.002)*Math.exp(-time/decay);
+    }
+  }
+  function rustle(amount: number, decay: number, brightness: number) {
+    let sample = 0;
+    for (let i=0; i < data.length; i++) {
+      sample += (grain[i] - sample)*brightness;
+      data[i] += amount * sample * Math.min(1,i/(rate*.002))*Math.exp(-i/(rate*decay));
+    }
+  }
+  switch (texture) {
+    case 'glass':
+      sweep(0, 1625, 19, .11, .28);
+      sweep(.002, 2399, 12, .13, .17);
+      sweep(.01, 3102, 0, .06, .08);
+      break;
+    case 'wall':
+      sweep(0, 222, 71, .049, .37);
+      rustle(.44, .046, .57);
+      break;
+    case 'asphalt':
+      rustle(.51, .058, .83);
+      sweep(0, 141, 91, .024, .27);
+      break;
+    case 'ink':
+      rustle(.61, .08, .48);
+      for (let i=0; i<5; i++) sweep(.018+i*.031, 570+i*167, -385, .019, .16);
+      break;
+    case 'bloom':
+      for (const [i,hz] of [659,988,1318].entries()) sweep(i*.063,hz,-.15*hz,.092,.17);
+      break;
+    case 'pad':
+      sweep(0, 227, 295, .047, .39);
+      sweep(.032, 496, -269, .065, .22);
+      break;
+    case 'chalk':
+      rustle(.49,.047,.33);
+      sweep(.008,409,98,.021,.13);
+      break;
+    default:
+      // Soft fabric.
+      rustle(.46,.055,.13);
+      sweep(0,91,107,.048,.42);
+  }
+  return clip;
+}
+
 export class MarchAudio {
   private ctx?: AudioContext;
   private master?: GainNode;
   private crowd?: GainNode;
   private noise?: AudioBuffer;
   private bases: Partial<Record<Surface, AudioBuffer>> = {};
+  private clips = new Map<string, AudioBuffer>();
+  private arcadeVoices = new Set<AudioBufferSourceNode>();
+  private currentDuel?: ArcadeFrame['duel'];
   private art?: AudioBuffer;
   private artRequest?: AbortController;
   private burst = 0;
@@ -70,6 +149,7 @@ export class MarchAudio {
   // Called from a user gesture. Audio can be unavailable in embedded browsers.
   enable(on: boolean) {
     if (!on) {
+      this.arcade();
       this.enabled = false;
       if (this.master) this.master.gain.value = 0;
       void this.ctx?.suspend().catch(() => {});
@@ -103,6 +183,59 @@ export class MarchAudio {
     } catch {
       this.dispose();
     }
+  }
+
+  // Drain even while muted, so unmuting never replays a previous encounter.
+  arcade(frame?: ArcadeFrame) {
+    const duel = frame?.duel;
+    if (duel !== this.currentDuel) {
+      for (const source of this.arcadeVoices) {
+        source.stop();
+        source.disconnect();
+      }
+      this.arcadeVoices.clear();
+      this.currentDuel = duel;
+    }
+    if (!frame || !duel?.sounds.length) return;
+    const ctx = this.ctx;
+    if (this.enabled && ctx?.state === 'running' && this.master && this.noise) {
+      const view = frame.session?.camera;
+      const eye = view?.kind === 'spectator' ? view : frame.player;
+      const yaw = view?.yaw ?? duel.player.facing;
+      for (const event of duel.sounds) {
+        if (event.result === 'interrupted') continue;
+        if (this.arcadeVoices.size + (event.material ? 2 : 1) > 12) break;
+        const { pan, volume } = spatialCue(eye, yaw, event);
+        const bus = ctx.createGain();
+        bus.gain.value = volume * (event.result === 'miss' ? .36 : .65);
+        const stereo = ctx.createStereoPanner?.();
+        if (stereo) {
+          stereo.pan.value = pan;
+          bus.connect(stereo).connect(this.master);
+        } else bus.connect(this.master);
+        for (const texture of [event.material, event.kind]) {
+          if (!texture) continue;
+          let clip = this.clips.get(texture);
+          if (!clip) {
+            if (texture === 'metal' || texture === 'shield') {
+              const base = texture === 'metal' ? 'metal' : 'plastic';
+              clip = this.bases[base] ??= stoneDisplay(ctx, this.noise, base);
+            } else clip = arcadeClip(ctx, this.noise, texture);
+            this.clips.set(texture, clip);
+          }
+          const source = ctx.createBufferSource();
+          source.buffer = clip;
+          source.connect(bus);
+          this.arcadeVoices.add(source);
+          source.onended = () => {
+            this.arcadeVoices.delete(source);
+            source.disconnect();
+          };
+          source.start();
+        }
+      }
+    }
+    duel.sounds.length = 0;
   }
 
   private async loadArt(ctx: AudioContext) {
@@ -358,6 +491,8 @@ export class MarchAudio {
   }
 
   dispose() {
+    this.arcade();
+    this.clips.clear();
     this.enabled = false;
     this.artRequest?.abort();
     this.artRequest = this.art = undefined;

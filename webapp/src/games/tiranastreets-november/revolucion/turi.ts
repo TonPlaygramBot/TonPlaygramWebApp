@@ -1,3 +1,4 @@
+import { createArcadePose } from './arcadePose';
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -265,8 +266,15 @@ function player(gltf: GLTF, original: boolean) {
     }
   }
 
+  const extra = createArcadePose(group,model,'turi',undefined,curled);
+  let engaged = false, readiness = 0;
+  function arcade(state: Parameters<typeof extra.arcade>[0], calm: boolean) {
+    engaged = !!(state?.selected || state?.action || state?.guard);
+    extra.arcade(state,calm);
+  }
   let lift = 0;
   function animate(dt: number, stride: number, rally: boolean, briefing = false, tossAge = -1, cheerAge = -1, showAge = -1, reduced = false, slipAge = -1, firstPerson = false, risk = 0, slingAge = -1, tall = false, lookPitch = 0) {
+    extra.restore();
     // Keep both gaits on the same foot when crossing the sprint threshold.
     const slip = reduced ? 0 : slipWeight(slipAge);
     const moving = THREE.MathUtils.smoothstep(stride, .025, .23) * (1 - slip);
@@ -283,7 +291,9 @@ function player(gltf: GLTF, original: boolean) {
     const responding = !painting && !reduced && !briefing && !firstPerson && !rally && cheerAge < 0
       && slipAge < 0 && showAge < 0 && tossAge < 0;
     const guard = responding ? THREE.MathUtils.smoothstep(risk, .30, .5) : 0;
-    const faceAhead = Math.max(raise, toss, pose, slip, guard, display);
+    readiness = THREE.MathUtils.damp(readiness, engaged && !briefing ? 1 : 0, 20, dt);
+    engaged = false;
+    const faceAhead = Math.max(raise, toss, pose, slip, guard, display, readiness);
     idle.setEffectiveWeight((1 - moving) * (1 - faceAhead));
     forward.setEffectiveWeight((1 - moving) * faceAhead);
     walk.setEffectiveWeight(moving * (1 - sprint)).setEffectiveTimeScale(cadence * walk.getClip().duration);
@@ -411,7 +421,7 @@ function player(gltf: GLTF, original: boolean) {
     release();
     disposeModel([model]);
   }
-  return { group, animate, handPosition, festivalPosition, souvenir: ornament, wear, displayModels, dispose };
+  return { group, animate, arcade, handPosition, festivalPosition, souvenir: ornament, wear, displayModels, dispose };
 }
 
 // Same Turi selection, fallback and byte cache as Street Career. Both GLBs embed
