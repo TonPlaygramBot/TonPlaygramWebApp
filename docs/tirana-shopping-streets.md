@@ -24,6 +24,8 @@ missions, save keys and lobby routes stay in their existing systems.
 skips estimated neighbours, unhosted sites, custom facades, dedicated
 entrances and unknown types. The shop type never substitutes a business
 name. The images are artistic interpretations. There are no walkable rooms.
+The existing apartment wall batches reserve each mapped shop opening so
+sills and air conditioners stay clear of the window and its sign.
 
 `ShopWindowLayer` renders one opening across the existing panes using
 view-dependent projection. It shares a lazily loaded, reference-counted
@@ -50,7 +52,7 @@ reserved strip of the existing sign atlas with a 4096-pixel ceiling.
 
 ```sh
 node --test test/tiranaShopWindows.test.mjs test/tiranaOutdoorCafeClearance.test.mjs test/tiranaRegionalMarketFrontages.test.mjs
-npm run test:navigation --prefix webapp -- ShopWindowLayer billboardArtwork OutdoorCafeLayer retailNight artistiTerrace InstitutionLayer
+npm run test:navigation --prefix webapp -- ShopWindowLayer billboardArtwork OutdoorCafeLayer retailNight artistiTerrace InstitutionLayer HousingShopfronts
 (cd webapp && ./node_modules/.bin/vitest run src/games/tirana-neighbourhood/upperFacade.test.ts)
 ```
 

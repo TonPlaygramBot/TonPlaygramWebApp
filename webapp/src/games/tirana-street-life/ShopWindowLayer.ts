@@ -58,7 +58,10 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms) {
       tile.x = mix(tile.x,1.0-tile.x,vRoom.y);
       // Guard texels at every edge keep adjacent businesses out of mip samples.
       tile = mix(vec2(.032),vec2(.968),tile);
-      vec2 tileID = vec2(mod(vRoom.x,4.),2.-floor(vRoom.x/4.));
+      // Raster interpolation can put 4.0 or 8.0 one ULP below the next
+      // row. Quantize before both coordinates to avoid sampling two shops.
+      float roomID = floor(vRoom.x+.5);
+      vec2 tileID = vec2(mod(roomID,4.),2.-floor(roomID/4.));
       vec3 interior = texture2D(map,(tileID+tile)/vec2(4.,3.)).rgb;
       vec2 seal = min(vMapUv,1.-vMapUv);
       float shade = .72+.28*smoothstep(.0,.045,min(seal.x,seal.y));
@@ -95,7 +98,7 @@ export class ShopWindowLayer {
     material.userData.environmentLight='business';
     material.userData.nightIntensity=.55;
     material.onBeforeCompile=glassShader;
-    material.customProgramCacheKey=()=> 'tirana-shop-room-v2';
+    material.customProgramCacheKey=()=> 'tirana-shop-room-v3';
     this.mesh=new T.InstancedMesh(geometry,material,capacity);
     this.mesh.name='Tirana · street window displays';
     this.mesh.frustumCulled=false;

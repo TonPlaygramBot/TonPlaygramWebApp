@@ -1,6 +1,3 @@
-import {STREET_LIFE} from '../tirana-street-life/registry.mjs';
-import {ADDITIONAL_COMMERCIAL_FRONTAGES} from '../tirana-street-life/additionalCommercialFrontages.mjs';
-import {storefrontOpenings} from '../tirana-street-life/shopWindows.mjs';
 import {facadeFinish,installUpperGlass,paneCode} from '../tirana-neighbourhood/upperFacade';
 import {cityFacadeCharacter} from '../tirana-neighbourhood/districtFacadeCharacter.mjs';
 import {windowBayDimensions} from '../tirana-neighbourhood/wallWindows.mjs';
@@ -84,7 +81,7 @@ export class FpsCity {
 
   constructor(private loadAssets = true, private raceClearance?: (x:number,z:number,pad:number)=>boolean) {
     this.skanderbegBuilding = new SkanderbegBuildingLayer(loadAssets);
-    this.agedHousing = new AgedHousingLayer(undefined, loadAssets);
+    this.agedHousing = new AgedHousingLayer(undefined, loadAssets, this.raceClearance);
     this.urbanRoads=new UrbanRoadCells(loadAssets);this.group.add(this.urbanRoads.group);
     this.group.add(this.agedHousing.group);
     this.group.name = 'Tirana mapped city';
@@ -216,7 +213,7 @@ export class FpsCity {
     return this.materials.get(key)!;
   }
   private buildings() {
-    const overlapsShop = storefrontOpenings([...STREET_LIFE.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES],this.raceClearance);
+    const overlapsShop = this.agedHousing.overlapsShop;
     // Existing CC0 rough concrete for caps; plaster belongs on vertical walls.
     const roofMaterial = this.surfaceMaterials.create('rough_concrete', 0xb9b7af);
     const replaced = new Set(resolveNativeLandmarks(WORLD).landmarks.map(l => l.buildingId));
