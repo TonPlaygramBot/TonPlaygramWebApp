@@ -1,5 +1,6 @@
 import {LEJ_LAJ_ID} from '../tirana-tabakeve/lejLajFrontage.mjs';
 import {LAMCE_ID} from '../tirana-tabakeve/lamceFrontage';
+import {ResidentialYards} from '../tirana-environment/ResidentialYards';
 import {MappedPerimeterWalls} from '../tirana-environment/MappedPerimeterWalls';
 import {BoulevardPlanterLayer} from '../tirana-environment/BoulevardPlanterLayer';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
@@ -73,6 +74,7 @@ export class WorldEnhancements extends ExistingEnhancements {
   readonly streets: StreetDetailLayer;
   readonly boulevardPlanters:BoulevardPlanterLayer;
   readonly perimeterWalls:MappedPerimeterWalls;
+  readonly yards:ResidentialYards;
   readonly ground: GroundDetailLayer;
   readonly attractions:ParkAttractions;
   readonly kavajaRacks:KavajaRackLayer;
@@ -105,6 +107,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.junctionDetails=new UrbanJunctionDetails(options.track);
     this.group.add(this.tabakeve.group,this.monuments.group,this.junctionDetails.group);
     const raceRibbon=options.track?ribbonExclusion(options.track):undefined;
+    this.yards=new ResidentialYards(raceRibbon,undefined,groundWorld.buildings);
     this.publicWaterPoints=new PublicWaterPointLayer(raceRibbon);
     this.streetKioskPilot=new StreetKioskPilotLayer(groundWorld,NEIGHBOURHOOD.places,raceRibbon);
     this.myslymKiosk=new StreetKioskPilotLayer(groundWorld,NEIGHBOURHOOD.places,raceRibbon,'myslym-shyri');
@@ -132,6 +135,7 @@ export class WorldEnhancements extends ExistingEnhancements {
       this.streets.group,
       this.boulevardPlanters.group,
       this.perimeterWalls.group,
+      this.yards.group,
       this.attractions.group,
       this.kavajaRacks.group,
       this.urbanLife.group,
@@ -184,6 +188,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.streets.update(seconds, viewer, battery);
     this.boulevardPlanters.update(viewer,battery);
     this.perimeterWalls.update(viewer,battery);
+    this.yards.update(viewer,battery);
     this.ground.update(viewer, battery);
     this.attractions.update(seconds, viewer, battery);
     this.kavajaRacks.update(seconds,viewer,battery);this.publicWaterPoints.update(seconds,viewer,battery);
@@ -211,6 +216,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.streets.retire();
     this.boulevardPlanters.retire();
     this.perimeterWalls.retire();
+    this.yards.retire();
     this.shopfronts.retire();
     this.urbanLife.retire();
     this.streetLife.retire();
@@ -235,6 +241,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.streets.dispose();
     this.boulevardPlanters.dispose();
     this.perimeterWalls.dispose();
+    this.yards.dispose();
     this.dimensionalSigns.dispose();
     this.shopfronts.dispose();
     this.urbanLife.dispose();

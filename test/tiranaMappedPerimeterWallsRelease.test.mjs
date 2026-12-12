@@ -13,7 +13,7 @@ const source=(path)=>readFileSync(new URL('../webapp/src/games/'+path,import.met
 
 test('the active November Streets and Racing game renderers both mount the shared wall layer',()=>{
   assert.match(source('tiranastreets-november/renderer.ts'),/attachEnhancements\(this\.scene/);
-  assert.match(source('kartroyale/tiranaScenery.ts'),/new TiranaCityScene\(true,\s*freeRoam\?undefined:track,\s*true\)/);
+  assert.match(source('kartroyale/tiranaScenery.ts'),/new TiranaCityScene\(true,\s*freeRoam\?undefined:track,\s*true,\s*nightBoulevard\)/);
   const scene=source('tiranastreets/TiranaCityScene.ts');
   assert.match(scene,/new WorldEnhancements\(\{ profile: 'fps', track,/);
   const enhanced=source('tirana-expansion/WorldEnhancements.ts');

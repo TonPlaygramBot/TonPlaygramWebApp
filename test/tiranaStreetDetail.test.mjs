@@ -16,6 +16,57 @@ test('cycleway:right follows the original OSM way direction rather than flipped 
 test('river-side selection remains geographically stable when a road is reversed',()=>{const a=buildRoadDetails(world(),{river}).decals.filter(d=>d.kind==='cycle-bed'),w=world();[w.roads[0].a,w.roads[0].b]=[w.roads[0].b,w.roads[0].a];const b=buildRoadDetails(w,{river}).decals.filter(d=>d.kind==='cycle-bed');assert.ok(a.every(p=>p.z>0));assert.ok(b.every(p=>p.z>0));});
 test('wide ordinary roads receive white edge lines without being marked as cycleways',()=>{const w=world();w.roads[0].name='Ordinary street';const d=buildRoadDetails(w);assert.ok(d.decals.some(p=>p.kind==='edge'));assert.equal(d.decals.some(p=>p.kind==='cycle-bed'),false);});
 test('narrow roads, bridges, private access and tunnels are not repainted as new car lanes',()=>{for(const extra of [{w:3},{bridge:true},{tunnel:true},{access:'private'}]){const w=world();Object.assign(w.roads[0],extra);assert.equal(buildRoadDetails(w).decals.some(p=>p.kind==='edge'),false);}});
+test('explicitly unmarked streets retain cycle and crossing paint but skip synthetic white lane lines',()=>{
+ const detail=tags=>buildRoadDetails({roads:[{...road,cyclewayRight:'lane',tags}]},{signals}).decals;
+ const original=detail({});
+ assert.deepEqual(detail({lane_markings:'yes'}),original);
+ const retained=original.filter(p=>p.kind!=='edge'&&p.kind!=='center');
+ assert.ok(retained.some(p=>p.kind==='cycle-edge')&&retained.some(p=>p.kind==='zebra'));
+ assert.deepEqual(detail({lane_markings:'no'}),retained);
+});
+const through=[
+ {way:'main',a:[-15,0],b:[0,0],w:6.2,nodeA:'west',nodeB:'join'},
+ {way:'main',a:[0,0],b:[15,0],w:6.2,nodeA:'join',nodeB:'east'}
+];
+const drive={way:'drive',a:[0,0],b:[0,12],w:4,nodeA:'join',nodeB:'south',tags:{service:'driveway'}};
+const edges=roads=>buildRoadDetails({roads},{includePosts:false}).decals.filter(p=>p.kind==='edge');
+test('a shared driveway opens only its own shoulder, clipping the last paint sample precisely in either direction',()=>{
+ const roads=[...through,drive],before=structuredClone(roads);
+ const baseline=edges(through);
+ const result=edges(roads);
+ const opposite=rows=>rows.filter(p=>p.z<0);
+ assert.deepEqual(opposite(result),opposite(baseline));
+ const bounds=rows=>rows.filter(p=>p.z>0).map(p=>[p.x-p.d/2,p.x+p.d/2]).sort((a,b)=>a[0]-b[0]);
+ const expected=bounds(baseline).flatMap(([a,b])=>{
+   if(a< -2)return [[a,Math.min(-2,b)]];
+   if(b>2)return [[Math.max(2,a),b]];
+   return [];
+ });
+ assert.deepEqual(bounds(result),expected);
+ const reversed=roads.map(r=>({...r,a:r.b,b:r.a,nodeA:r.nodeB,nodeB:r.nodeA}));
+ const closest=rows=>Math.min(...rows.filter(p=>p.z>0).map(p=>Math.abs(p.x)-p.d/2));
+ assert.equal(closest(edges(reversed)),2);
+ assert.deepEqual(roads,before);
+});
+test('an oblique opening follows its projected width without erasing a sample on the far shoulder',()=>{
+ const branch={...drive,b:[3,10]};
+ const result=edges([...through,branch]);
+ const projection=p=>(p.x*10-p.z*3)/Math.hypot(3,10);
+ const spans=result.filter(p=>p.z>0).map(p=>{
+   const half=(p.d*10+p.w*3)/(2*Math.hypot(3,10));
+   return Math.abs(projection(p))-half;
+ });
+ assert.ok(Math.abs(Math.min(...spans)-branch.w/2)<1e-8);
+ assert.deepEqual(result.filter(p=>p.z<0),edges(through).filter(p=>p.z<0));
+});
+test('parallel roads, bends, separate levels, short stubs and unproven joins leave original white edges untouched',()=>{
+ const baseline=edges(through);
+ for(const patch of [{nodeA:'other'},{nodeA:undefined},{a:[.05,0]},{way:'main'},{layer:1},{bridge:true},{tunnel:true},
+   {walk:true},{cycle:true},{b:[1,1]},{b:[15,1]}]){
+   assert.deepEqual(edges([...through,{...drive,...patch}]),baseline);
+ }
+ assert.deepEqual(edges([through[0],drive]),edges([through[0]]));
+});
 test('existing zebra and stop-line coordinates are preserved exactly',()=>{const d=buildRoadDetails(world(),{signals}),s=signals[0],bars=d.decals.filter(d=>d.kind==='zebra'),stop=d.decals.find(d=>d.kind==='stop');assert.ok(bars.length>4);assert.ok(bars.every(p=>Math.abs(p.x-47.9)<1e-8&&p.w===.48&&p.d===2.6));assert.ok(Math.abs(stop.x-50.75)<1e-8);});
 test('cycle and edge paint leave crossing approaches clear',()=>{const d=buildRoadDetails(world(),{signals,river});for(const p of d.decals.filter(p=>['cycle-bed','cycle-edge','bicycle'].includes(p.kind)))assert.ok(Math.hypot(p.x-50,p.z)>9);});
 test('concrete posts stay off road and away from crosswalks',()=>{const d=buildRoadDetails(world(),{signals});assert.ok(d.posts.length>0);for(const p of d.posts){assert.ok(segmentDistance(p.x,p.z,road.a,road.b)>road.w/2+.25);assert.ok(Math.hypot(p.x-50,p.z)>12);assert.equal(p.radius,POST_RADIUS);assert.equal(p.height,POST_HEIGHT);}});

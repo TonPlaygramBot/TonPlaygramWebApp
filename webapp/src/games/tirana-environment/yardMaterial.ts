@@ -1,0 +1,136 @@
+import * as T from 'three';
+
+const side = 128;
+let grains: Uint8Array | undefined;
+
+// Original tileable lime plaster. R carries the sand and pinholes, G low
+// frequency stains, BA the surface slopes. One upload, no image requests.
+function plaster() {
+  if (grains) return grains;
+  const size = side*side;
+  const data = new Uint8Array(size*4);
+  let seed = 0x2b3baae3;
+  for (let i=0;i<size*4;i+=4) {
+    seed ^= seed<<13;
+    seed ^= seed>>>17;
+    seed ^= seed<<5;
+    data[i] = seed>>>24;
+    data[i+1] = seed>>>12;
+  }
+
+  // Wrapped midpoint subdivision. Every G texel gets a local contribution
+  // once, instead of sampling several separate octaves at every point.
+  const byte = (value:number)=>Math.max(0,Math.min(255,value));
+  for (let step=side/4;step>1;step>>=1) {
+    const half = step/2, scatter = (1+Math.log2(step))*.051;
+    for (let y=0;y<side;y+=step) {
+      const row = y*side*4+1, next = ((y+step)%side)*side*4+1, down = row+half*side*4;
+      for (let x=0;x<side;x+=step) {
+        const col = 4*x, right = 4*((x+step)%side), mid = col+4*half;
+        const a=data[row+col], b=data[row+right], c=data[next+col], d=data[next+right];
+        data[row+mid] = byte((a+b)*.5 + scatter*(data[row+mid]-128));
+        data[down+col] = byte((a+c)*.5 + scatter*(data[down+col]-128));
+        data[down+mid] = byte((a+b+c+d)*.25 + scatter*(data[down+mid]-128));
+      }
+    }
+  }
+  for (let i=0;i<size;i++) {
+    const left = (i&-side)+((i-1)&(side-1)), right = (i&-side)+((i+1)&(side-1));
+    data[4*i+2] = (data[4*left]-data[4*right]+256)>>1;
+    data[4*i+3] = (data[4*((i-side)&(size-1))]-data[4*((i+side)&(size-1))]+256)>>1;
+  }
+  grains=data;
+  return data;
+}
+
+const varyings = /* glsl */ `
+  varying vec4 vYardFace;
+  varying vec4 vYardFinish;
+`;
+const face = /* glsl */ `
+  vec3 yardSize = vec3(1.);
+  vec3 yardOrigin = vec3(0.);
+  float yardLevel = position.y;
+  #ifdef USE_INSTANCING
+    yardSize = vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
+    yardOrigin = instanceMatrix[3].xyz;
+    yardLevel = (instanceMatrix*vec4(position,1.)).y;
+  #endif
+  // BoxGeometry maps each face to the unit square. Recover its dimensions
+  // in metres before rotating, including the ends and tops of the slabs.
+  vec2 yardSpan = vec2(dot(abs(normal),yardSize.zxx), dot(abs(normal),yardSize.yzy));
+  vec2 yardShift = fract(yardOrigin.xz * vec2(.173,.307)+yardOrigin.zx*.257);
+  vYardFace = vec4((uv-.5)*yardSpan+yardShift*3.,yardSpan);
+  float mineral = step(.155,yardSize.z);
+  // Only the frosted glass emits. A small patch on the wall behind the
+  // housing catches the same warm light without an extra PointLight.
+  float glass = 1.-step(.001,distance(yardSize,vec3(.106,.142,.06)));
+  float pillar = (1.-step(.001,distance(yardSize.xz,vec2(.249,.244)))) * step(.9,-normal.z);
+  vYardFinish = vec4(yardLevel,mineral,glass,pillar);
+`;
+
+const surface = /* glsl */ `
+  vec2 yardMetres = vYardFace.xy;
+  // Break up repetitions along long walls, keeping runoff vertical.
+  vec4 aggregate = texture2D(map,mat2(1.54,.74,-.74,1.54)*yardMetres);
+  float patchTone = texture2D(map,mat2(.154,.073,-.126,.301)*yardMetres).g;
+  float runs = texture2D(map,mat2(1.85,.18,0.,.14)*yardMetres).g;
+  float stone = vYardFinish.y;
+  vec2 edge = (vec2(.5)-abs(vMapUv-.5))*vYardFace.zw;
+  float boundary = min(edge.x,edge.y);
+  float pixel = max(fwidth(yardMetres).x,fwidth(yardMetres).y);
+  float close = 1.-smoothstep(.012,.058,pixel);
+  float glint = close*(1.-smoothstep(.001,.007+pixel*.45,boundary));
+  float underCap = 1.-smoothstep(.005,.082,(1.-vMapUv.y)*vYardFace.w);
+  float grit = aggregate.r-.5;
+  float variation = .43*grit+.39*(aggregate.g-.5)+.52*(patchTone-.5);
+  float tide = .064+.24*patchTone+.103*runs+.092*grit;
+  float damp = 1.-smoothstep(tide-.15,tide+.05,vYardFinish.x);
+  float settle = 1.-smoothstep(.0,.14,vYardFinish.x);
+  float streak = smoothstep(.55,.93,runs)*(.38+.62*patchTone);
+  float mineralTone = 1.05+variation-.23*streak-.26*underCap+.16*glint;
+  float enamelTone = 1.+.26*variation+.46*glint;
+  diffuseColor.rgb *= mix(enamelTone,mineralTone,stone);
+  diffuseColor.rgb *= vec3(1.)-stone*damp*vec3(.29,.24,.32);
+  diffuseColor.rgb *= 1.-.28*settle;
+  vec2 delta = (vMapUv-vec2(.5,1.))*vYardFace.zw;
+  float lampPool = 1.-smoothstep(.025,.39,length((delta+vec2(0.,.13))*vec2(1.58,1.)));
+  totalEmissiveRadiance *= vYardFinish.z + .093*lampPool*vYardFinish.w;
+`;
+
+/** Shared by the instanced near and distant yards. The existing city
+ * lighting registry supplies the street-light and rain levels. */
+export function yardMaterial(): T.MeshStandardMaterial {
+  const map = new T.DataTexture(plaster(),side,side,T.RGBAFormat);
+  map.name='Oborret · lime plaster';
+  map.wrapS=map.wrapT=T.RepeatWrapping;
+  map.minFilter=T.LinearMipmapLinearFilter;
+  map.magFilter=T.LinearFilter;
+  map.generateMipmaps=true;
+  map.needsUpdate=true;
+  const material = new T.MeshStandardMaterial({map,roughness:.88,emissive:0xffe2b4,emissiveIntensity:0});
+  material.name='Oborret · garden walls and enamel';
+  material.userData.environmentSurface=true;
+  material.userData.environmentLight='street';
+  material.userData.nightIntensity=1.5;
+  material.customProgramCacheKey=()=>'tirana-yard-weathering-v1';
+  material.onBeforeCompile = shader=>{
+    shader.vertexShader=shader.vertexShader
+      .replace('#include <common>','#include <common>\n'+varyings)
+      .replace('#include <begin_vertex>','#include <begin_vertex>\n'+face);
+    shader.fragmentShader=shader.fragmentShader
+      .replace('#include <common>','#include <common>\n'+varyings)
+      .replace('#include <map_fragment>',surface)
+      .replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
+        roughnessFactor *= mix(.62,.98+.17*grit,stone);
+        metalnessFactor = .23*(1.-stone);
+      `)
+      .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+        vec3 yardRight = cross(viewMatrix[1].xyz,normal);
+        vec3 yardUp = cross(normal,yardRight);
+        normal = normalize(normal + stone*close*.45*
+          (yardRight*(aggregate.b-.5)+yardUp*(aggregate.a-.5)));
+      `);
+  };
+  return material;
+}

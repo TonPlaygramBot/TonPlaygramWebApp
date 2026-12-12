@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {build} from '../webapp/node_modules/esbuild/lib/main.js';
 import {housingEra,rooftopTanks,roofClearance} from '../webapp/src/games/tirana-city-source/housingCore.mjs';
+import {allowsFacadeAirConditioner} from '../webapp/src/games/tirana-city-source/shopfrontClimate.mjs';
 import {AGED_HOUSING} from '../webapp/src/games/tirana-city-source/housingRegistry.mjs';
 import {exteriorFrontage} from '../webapp/src/games/tirana-city-source/entranceCore.mjs';
 import {facadeEdges} from '../webapp/src/games/tirana-city-source/sourceCore.mjs';
@@ -44,11 +45,29 @@ try{
 }finally{await rm(temporary,{recursive:true,force:true});}
 test('actual Three geometry obeys proximity budgets, AC coverage and disposal',()=>{
   const layer=new api.AgedHousingLayer(undefined,false);
+  const source=new Map(AGED_HOUSING.map(b=>[String(b.id),b]));
   for(const [i,b] of AGED_HOUSING.entries()){
     layer.update(i+1,{x:b.x,z:b.z});
     assert.ok(layer.group.children.length<=36);
     const visible=layer.group.children.filter(g=>g.visible);assert.ok(visible.length<=24);
-    for(const g of visible){assert.ok(g.userData.tanks>=5&&g.userData.tanks<=7);if(g.userData.windows>20)assert.ok(g.userData.airConditioners/g.userData.windows>.85);}
+    for(const g of visible){
+      const data=g.userData;
+      assert.ok(data.tanks>=5&&data.tanks<=7);
+      const building=source.get(g.name.slice('Housing:'.length));
+      assert.ok(building);
+      // Shopfront glass is protected, even on mixed-use apartment blocks.
+      let eligible=0,windows=0,units=0;
+      for (const level of data.rows.filter(Boolean)) {
+        windows+=level.windows;
+        units+=level.units;
+        assert.ok(level.units<=level.windows);
+        if (allowsFacadeAirConditioner(building,level.y-.93)) eligible+=level.windows;
+        else assert.equal(level.units,0,'retail tiers stay clear');
+      }
+      assert.equal(windows,data.windows);
+      assert.equal(units,data.airConditioners);
+      if (windows>20) assert.ok(eligible>0 && units/eligible>.85);
+    }
     if(i>=35)break;
   }
   const b=AGED_HOUSING[0];layer.update(100,{x:b.x,z:b.z},true);assert.ok(layer.group.children.filter(g=>g.visible).length<=12);

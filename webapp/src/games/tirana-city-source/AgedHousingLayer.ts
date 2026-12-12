@@ -7,6 +7,8 @@ import {facadeEdges} from './sourceCore.mjs';
 import {AGED_HOUSING} from './housingRegistry.mjs';
 import {allowsFacadeAirConditioner} from './shopfrontClimate.mjs';
 import {housingSeed} from './housingCore.mjs';
+import {apartmentDoors} from './housingEntranceSites';
+import {apartmentEntrance,apartmentGrille} from './housingEntrance';
 import {ECONOMY_RESIDENCE_IDS} from '../tiranastreets/street-career/cityEconomyDefinitions.mjs';
 
 /** Shared source-frame details. At most 24 nearby buildings / 36 cached models.
@@ -19,7 +21,7 @@ export class AgedHousingLayer {
   private materials:T.MeshStandardMaterial[];
   private textures=new Set<T.Texture>();
   readonly overlapsShop:ReturnType<typeof storefrontOpenings>;
-  constructor(private buildings=AGED_HOUSING,loadTextures=true,blocked?:(x:number,z:number,pad:number)=>boolean){
+  constructor(private buildings=AGED_HOUSING,loadTextures=true,private blocked?:(x:number,z:number,pad:number)=>boolean){
     this.overlapsShop=storefrontOpenings([...STREET_LIFE.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES],blocked);
     this.buildings=buildings.filter(b=>!ECONOMY_RESIDENCE_IDS.has(String(b.id)));
     this.group.name='Tirana:aged-apartment-details';
@@ -43,7 +45,7 @@ export class AgedHousingLayer {
       `);
     };
     plaster.customProgramCacheKey=()=> 'tirana-aged-plaster-v3';
-    this.materials=[plaster,new T.MeshStandardMaterial({color:0xe0dacc,roughness:.88}),new T.MeshStandardMaterial({color:0x314851,roughness:.35,metalness:.15}),new T.MeshStandardMaterial({color:0x9ba2a0,roughness:.55,metalness:.55}),new T.MeshStandardMaterial({color:0x292d2c,roughness:.83})];
+    this.materials=[plaster,new T.MeshStandardMaterial({color:0xe0dacc,roughness:.88}),new T.MeshStandardMaterial({color:0x314851,roughness:.35,metalness:.15}),new T.MeshStandardMaterial({vertexColors:true,roughness:.55,metalness:.55}),new T.MeshStandardMaterial({color:0x292d2c,roughness:.83})];
     this.materials[2].userData.environmentWindow=true;
     if(loadTextures)for(const [file,key] of [['plastered_wall_02-diff.jpg','map'],['plastered_wall_02-nor_gl.jpg','normalMap']] as const){
       new T.TextureLoader().load('/assets/tirana-streets/materials/'+file,t=>{
@@ -55,9 +57,22 @@ export class AgedHousingLayer {
   }
   private build(b:any){
     const group=new T.Group(),parts:T.BufferGeometry[][]=this.materials.map(()=>[]);
-    group.name='Housing:'+b.id;group.userData={era:b.era,tanks:b.tanks.length,windows:0,airConditioners:0};
-    const add=(m:number,g:T.BufferGeometry)=>{if(g.index){const old=g;g=g.toNonIndexed();old.dispose();}parts[m].push(g);};
-    const box=(m:number,x:number,y:number,z:number,w:number,h:number,d:number,yaw=0)=>add(m,new T.BoxGeometry(w,h,d).rotateY(yaw).translate(x,y,z));
+    const rows:{y:number;windows:number;units:number}[]=[];
+    group.name='Housing:'+b.id;group.userData={rows,era:b.era,tanks:b.tanks.length,windows:0,airConditioners:0,entrances:0,grilles:0};
+    const door=apartmentDoors.get(String(b.id));
+    const tintMetal = new T.Color();
+    const add=(m:number,g:T.BufferGeometry,color=0x9ba2a0)=>{
+      if(g.index){const old=g;g=g.toNonIndexed();old.dispose();}
+      if(m===3){
+        // Pack the existing steel and enamel into the same draw call.
+        tintMetal.setHex(color);
+        const attr=new T.BufferAttribute(new Uint8Array(g.getAttribute('position').count*3),3,true);
+        for(let i=0;i<attr.count;i++)attr.setXYZ(i,tintMetal.r,tintMetal.g,tintMetal.b);
+        g.setAttribute('color',attr);
+      }
+      parts[m].push(g);
+    };
+    const box=(m:number,x:number,y:number,z:number,w:number,h:number,d:number,yaw=0,color?:number)=>add(m,new T.BoxGeometry(w,h,d).rotateY(yaw).translate(x,y,z),color);
     const seed=housingSeed(b.id);
     // Photo-informed faded ochre, cream, rose and grey. Exact facade colours
     // remain estimated unless the mapped building supplies a colour tag.
@@ -65,7 +80,7 @@ export class AgedHousingLayer {
     const tint=new T.Color(b.tags?.['building:colour']||palette[seed%palette.length]);
     for(const [edgeIndex,e] of facadeEdges(b.p).entries()){
       const yaw=Math.atan2(e.nx,e.nz);
-      const wall=(m:number,u:number,y:number,w:number,h:number,d:number,offset:number)=>box(m,e.a[0]+e.ux*u+e.nx*offset,y,e.a[1]+e.uz*u+e.nz*offset,w,h,d,yaw);
+      const wall=(m:number,u:number,y:number,w:number,h:number,d:number,offset:number,color?:number)=>box(m,e.a[0]+e.ux*u+e.nx*offset,y,e.a[1]+e.uz*u+e.nz*offset,w,h,d,yaw,color);
       const g=new T.PlaneGeometry(e.length,b.h).rotateY(yaw).translate(e.a[0]+e.ux*e.length/2+e.nx*.045,b.h/2,e.a[1]+e.uz*e.length/2+e.nz*.045);
       const uv=g.getAttribute('uv');for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*e.length/4+seed%29,uv.getY(i)*b.h/4);
       const colors=new Float32Array(g.getAttribute('position').count*3);for(let i=0;i<colors.length;i+=3){colors[i]=tint.r;colors[i+1]=tint.g;colors[i+2]=tint.b;}g.setAttribute('color',new T.BufferAttribute(colors,3));add(0,g);
@@ -78,8 +93,21 @@ export class AgedHousingLayer {
         // Keep the original upper rows. On the ground floor a sill or an
         // offset air conditioner can project into a tenant in the next bay.
         if(row===0&&atShop(u,w+.42))continue;
+        if(row===0&&door?.edge===edgeIndex&&!this.blocked?.(e.a[0]+e.ux*u+e.nx*.38,e.a[1]+e.uz*u+e.nz*.38,1.38)){
+          if(j===door.column&&!atShop(u,2.46)){
+            apartmentEntrance(wall,u,seed);
+            group.userData.entrances++;
+            continue;
+          }
+          if(door.grilles.includes(j)){
+            apartmentGrille(wall,u,y,seed);
+            group.userData.grilles++;
+          }
+        }
         wall(1,u,y,w+.22,1.8,.09,.10);wall(2,u,y,w,1.56,.05,.18);
         wall(1,u,y,.065,1.56,.05,.23);wall(1,u,y-.91,w+.42,.12,.42,.22);
+        rows[row]??={y,windows:0,units:0};
+        rows[row].windows++;
         group.userData.windows++;
         // Deterministic coverage on residential levels, never retail tiers.
         if((seed+edgeIndex*7+row*11+j)%20!==0&&allowsFacadeAirConditioner(b,y-.93)){
@@ -89,7 +117,7 @@ export class AgedHousingLayer {
           const x=e.a[0]+e.ux*acU+e.nx*.5,z=e.a[1]+e.uz*acU+e.nz*.5;
           add(4,new T.CircleGeometry(.16,10).rotateY(yaw).translate(x,acY,z));
           for(const dy of [-.1,0,.1])wall(3,acU,acY+dy,.62,.022,.02,.51);
-          wall(3,acU,acY-.3,.62,.045,.45,.28);group.userData.airConditioners++;
+          wall(3,acU,acY-.3,.62,.045,.45,.28);group.userData.airConditioners++;rows[row].units++;
         }
         if(j%3===1&&row>0){
           wall(1,u,y-1.1,w+.65,.13,1,.53);

@@ -1,0 +1,114 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+import * as T from '../webapp/node_modules/three/build/three.module.js';
+import {boundaryTint,fenceCloseUp,stoneTones,wallFinish,wallUnit} from '../webapp/src/games/tirana-environment/perimeterFinishes.ts';
+import {FENCE_STYLES,fenceUnitGeometry} from '../webapp/src/games/tirana-environment/fenceVisualArt.ts';
+import {WALL_CELL} from '../webapp/src/games/tirana-environment/perimeterWallCore.mjs';
+
+// Resolve the two extensionless imports exactly as the Vite client does.
+const entry=new URL('../webapp/src/games/tirana-environment/MappedPerimeterWalls.ts',import.meta.url);
+const hooks=registerHooks({resolve(id,context,next){
+  if(context.parentURL===entry.href && ['./fenceVisualArt','./perimeterFinishes'].includes(id))id+='.ts';
+  return next(id,context);
+}});
+const {MappedPerimeterWalls}=await import(entry.href).finally(()=>hooks.deregister());
+
+test('every detailed wall and fence stays inside the clipped bay and uses a bounded indexed mesh',()=>{
+  for(const style of [...Object.keys(stoneTones),...FENCE_STYLES]){
+    const fence=FENCE_STYLES.includes(style);
+    const g=fence?fenceCloseUp(style):wallUnit(style);
+    const {min,max}=g.boundingBox;
+    assert.ok(min.x>=-.5 && max.x<=.5 && min.z>=-.5 && max.z<=.5,style);
+    assert.ok(min.y>=-1e-6 && max.y<=1,style);
+    const {position,normal,uv,color}=g.attributes;
+    assert.ok(new Set(color.array).size>10);
+    for(const attr of [position,normal,uv,color]){
+      assert.equal(attr.count,position.count);
+      assert.ok(attr.array.every(Number.isFinite));
+    }
+    assert.ok(g.index.count/3 <= (fence ? 252 : 132));
+    if(fence){
+      const far=fenceUnitGeometry(style,false);
+      assert.ok(far.index.count<g.index.count);
+      far.dispose();
+    }else{
+      // A coping on both ends, with a recessed middle below the cap.
+      assert.ok(position.array.some((v,i)=>i%3===1 && v>.99));
+      for(let i=0;i<position.count;i++)if(position.getY(i)>.99)
+        assert.ok(Math.abs(position.getX(i))>.4);
+    }
+    g.dispose();
+  }
+});
+
+test('masonry, concrete and stone use repeatable relief, one small map each and consistent way tones',()=>{
+  const marks=new Set();
+  for(const style of Object.keys(stoneTones)){
+    const a=wallFinish(style),b=wallFinish(style);
+    assert.equal(a.map,a.bumpMap);
+    assert.ok(a.bumpScale>0 && a.map.generateMipmaps && a.vertexColors);
+    const pixels=a.map.image.data;
+    assert.ok(pixels.byteLength<=128*1024);
+    assert.deepEqual(pixels,b.map.image.data);
+    marks.add(new Set(pixels).size);
+    assert.equal(boundaryTint(style,457537886).getHex(),boundaryTint(style,457537886).getHex());
+    assert.ok(new Set(Array.from({length:20},(_,i)=>boundaryTint(style,i).getHex())).size>=3);
+    for(const material of [a,b]){material.map.dispose();material.dispose();}
+  }
+  assert.equal(marks.size,3);
+});
+
+test('streamed near piers preserve every mapped endpoint, the far shell and the existing clearance',()=>{
+  // The existing release tests check road and ribbon masking in both game
+  // worlds. An empty mask here checks every candidate, including short ends.
+  const layer=new MappedPerimeterWalls({roads:[],buildings:[],water:[]});
+  const position=new T.Vector3(),scale=new T.Vector3(),rotation=new T.Quaternion();
+  const matrix=new T.Matrix4();
+  const checked=new Set();
+  for(const [key,panels] of layer.cells){
+    const masonry=panels.filter(p=>Object.hasOwn(stoneTones,p.style));
+    if(!masonry.length)continue;
+    const cell=layer.load(key,panels);
+    const {x,z}=cell.root.position;
+    for(const style of new Set(masonry.map(p=>p.style))){
+      const near=cell.near.find(m=>m.material.map?.name==='Tirana · '+style+' relief');
+      let index=0;
+      for(const p of masonry.filter(p=>p.style===style)){
+        let start=p.a;
+        do{
+          assert.ok(index<near.count);
+          near.getMatrixAt(index++,matrix);
+          matrix.decompose(position,rotation,scale);
+          assert.ok(scale.z<=p.depth+.055001 && scale.x<=3.25001);
+          assert.ok(Math.abs(scale.y-(p.height+.0525))<1e-5);
+          const endX=matrix.elements[0]/2,endZ=matrix.elements[2]/2;
+          const centerX=x+position.x,centerZ=z+position.z;
+          assert.ok(Math.hypot(centerX-endX-start[0],centerZ-endZ-start[1])<1e-4);
+          start=[centerX+endX,centerZ+endZ];
+        }while(Math.hypot(start[0]-p.b[0],start[1]-p.b[1])>1e-4);
+      }
+      assert.equal(index,near.count);
+      checked.add(style);
+    }
+    layer.selectDetail(cell,x+WALL_CELL+35,z,true);
+    assert.ok(cell.far.every(m=>m.visible) && cell.near.every(m=>!m.visible));
+    layer.selectDetail(cell,x+WALL_CELL+35,z,false);
+    assert.ok(cell.near.every(m=>m.visible) && cell.far.every(m=>!m.visible));
+  }
+  assert.deepEqual(checked,new Set(Object.keys(stoneTones)));
+  const shared=new Set(),instances=new Set();
+  layer.group.traverse(o=>{
+    if(!o.isInstancedMesh)return;
+    instances.add(o);
+    shared.add(o.material);shared.add(o.geometry);
+    if(o.material.map)shared.add(o.material.map);
+  });
+  for(const pool of [shared,instances])for(const r of pool)
+    r.addEventListener('dispose',()=>assert.ok(pool.delete(r)));
+  layer.update({x:50000,z:50000},true);
+  assert.equal(instances.size,0);
+  assert.ok(shared.size>0);
+  layer.dispose();layer.dispose();
+  assert.equal(shared.size,0);
+});

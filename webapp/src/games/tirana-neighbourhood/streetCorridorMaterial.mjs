@@ -69,3 +69,45 @@ export function corridorRoadMaterialId(road,sidewalk=false){
   .some(v=>v!=null&&!['yes','designated','permissive'].includes(v)))return 0;
  return nwCorridorGroundMaterialId(road)||southWestRoadFinish(road);
 }
+
+// Rendering-only fallback IDs. The named corridor and archive selectors above
+// remain the authority. Do not infer a material from a width or a street name.
+export const STREET_FINISH=Object.freeze({
+ concrete:19, compacted:20, paving:21, steps:22, residential:23, driveway:24, parking:25
+});
+export function streetSurfaceStyle(road,sidewalk=false) {
+ const authored=corridorRoadMaterialId(road,sidewalk);
+ // A generated apron is not evidence of the adjacent carriageway's surface.
+ if(authored||!road||road.bridge||road.tunnel||(sidewalk&&!road.walk))return authored;
+ const tags=road.tags,highway=road.highway??tags?.highway;
+ if(road.walk&&highway==='steps')return STREET_FINISH.steps;
+ switch(tags?.surface??road.surface){
+  case 'concrete':case 'concrete:plates':return STREET_FINISH.concrete;
+  case 'compacted':case 'gravel':case 'fine_gravel':case 'unpaved':case 'ground':case 'dirt':
+   return STREET_FINISH.compacted;
+  case 'paving_stones':case 'sett':case 'cobblestone':return STREET_FINISH.paving;
+  case undefined:case null:case 'asphalt':case 'paved':break;
+  default:return 0;
+ }
+ if(road.walk)return 0;
+ if(highway==='residential')return STREET_FINISH.residential;
+ if(highway==='service'){
+  const kind=tags?.service??road.service;
+  if(kind==='driveway')return STREET_FINISH.driveway;
+  if(kind==='parking_aisle')return STREET_FINISH.parking;
+ }
+ return 0;
+}
+
+/** The second byte interpolates from -1 to +1 across a carriageway. On
+ * pedestrian steps it instead counts visual treads along the segment.
+ * Nothing changes the heightfield, collisions or the source way. */
+export function streetProjection(r,style) {
+ const steps=style===STREET_FINISH.steps;
+ if(r.bridge||r.walk&&!steps)return;
+ const dx=r.b[0]-r.a[0],dz=r.b[1]-r.a[1],length=Math.hypot(dx,dz);
+ if(!(length>=.01&&r.w>0))return;
+ const scale=steps?Math.min(254,Math.max(1,Math.round(length/.32)))/(127*length*length):2/(r.w*length);
+ const x=(steps?dx:-dz)*scale,z=(steps?dz:dx)*scale;
+ return {x,z,bias:-x*r.a[0]-z*r.a[1]-(steps?1:0)};
+}
