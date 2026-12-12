@@ -3,6 +3,7 @@ import { checkpointPush } from './clash.mjs';
 import { blurFactor, hasBonus } from './gear.mjs';
 import { keepInLane } from './streetLayout.mjs';
 import { waterContact } from './waterCycle.mjs';
+import { clearPath } from './arcadePhysics.mjs';
 
 export const crowdSize = 16;
 export const warningTime = .84;
@@ -20,7 +21,8 @@ function actor(id, faction) {
   return {
     id, faction, x: 0, z: 0, vx: 0, vz: 0, yaw: faction === 'police' ? Math.PI : 0,
     stride: 0, lean: 0, tilt: 0, tension: 0, stamina: 1, morale: .8, resolve: 1,
-    state: 'idle', stateTime: 0, recoil: 0, recovery: 0
+    state: 'idle', stateTime: 0, recoil: 0, recovery: 0,
+    duel: /** @type {import('./arcade.mjs').ArcadePose | undefined} */ (undefined)
   };
 }
 
@@ -40,6 +42,7 @@ export function startContact(stage, firstStop) {
     surrenderTime: 0, surrender: 0,
     risk: 0, distress: 0, officer: -1, warned: false, stung: false, nextWarning: 0,
     marcherIndex: -1, marcherRisk: 0, attending: -1, detained: 0, recovery: 0,
+    phase: 'idle', marcherPhase: 'idle', ownerId: -1, attendingId: -1, marcherId: -1,
     cohesion: 0, tension: 0,
     followers: Array.from({ length: crowdSize }, (_, i) => ({
       ...actor(i + formation.members.length + supportSlots.length, 'marcher'),
@@ -71,7 +74,8 @@ export function callSupport(s) {
 
 function advanceOfficer(state, officer, index, dt) {
   const risk = index === state.officer ? state.risk : index === state.attending ? state.marcherRisk : 0;
-  const change = Math.max(-dt, Math.min(dt, .4 * clamp01((risk - .19) * 6) - officer.advance));
+  const approach = unavailable(officer.duel) ? 0 : .4 * clamp01((risk - .19) * 6) + .26 * reach(risk);
+  const change = Math.max(-dt, Math.min(dt, approach - officer.advance));
   officer.advance += change;
   return change;
 }
@@ -151,6 +155,11 @@ function moveLine(s, dt) {
 export function stepSurrender(s, dt) {
   if (dt <= 0) return;
   const c = s.contact;
+  if (!c.surrenderTime) {
+    clearReach(c);
+    releasePlayer(c);
+    releaseMarcher(c);
+  }
   c.surrenderTime = Math.min(3, c.surrenderTime + dt);
   moveLine(s, dt);
   const t = clamp01((c.surrenderTime - .32) / 1.12);
@@ -168,15 +177,59 @@ export function stepSurrender(s, dt) {
   }
 }
 
-// The nearest actual silhouette counts, including the gaps at the edges of
-// a row. Keep approaching characters on the near side of an occupied space.
-function nearby(person, { officers, support }) {
-  let best = 2.12 ** 2, index = -1;
+function officerAt(c, index) {
+  return index < c.officers.length ? c.officers[index] : c.support[index - c.officers.length];
+}
+
+function clearReach(c) {
+  for (const actors of [c.officers, c.support]) {
+    for (const person of actors) if (person.duel) person.duel.reach = 0;
+  }
+}
+
+function reach(risk) {
+  const t = clamp01((risk - warningTime / arrestTime) / .34);
+  return t * t * (3 - 2 * t);
+}
+
+function phase(officer, risk) {
+  const extension = reach(risk);
+  if (officer.duel) officer.duel.reach = extension;
+  return risk < warningTime / arrestTime ? 'warn' : extension < 1 ? 'reach' : 'hold';
+}
+
+function releasePlayer(c) {
+  c.officer = c.ownerId = -1;
+  c.phase = 'idle';
+  c.risk = c.distress = 0;
+  c.warned = c.stung = false;
+}
+
+function releaseMarcher(c) {
+  c.attending = c.attendingId = c.marcherIndex = c.marcherId = -1;
+  c.marcherPhase = 'idle';
+  c.marcherRisk = 0;
+}
+
+function unavailable(pose) {
+  return pose?.stun > 0 || pose?.fall > 0 || pose?.dash > 0 || pose?.health <= 0;
+}
+
+function unobstructed(s, officer, person) {
+  return !s.duel || clearPath(s, { x: officer.x, y: 1, z: officer.z }, { x: person.x, y: 1, z: person.z });
+}
+
+// Resolve body overlap before choosing a single owner. A closer neighbour
+// cannot take over another officer's clock, even during a row transition.
+function nearby(s, person, owner, reserved) {
+  const { officers, support } = s.contact;
+  if (person.hidden || unavailable(person === s.player ? s.duel?.player : person.duel)) return -1;
   for (let i = 0; i < officers.length + support.length; i++) {
-    const officer = i < officers.length ? officers[i] : support[i - officers.length];
-    if (officer.visible === false) continue;
+    const officer = officerAt(s.contact, i);
+    if (officer.hidden || officer.visible === false || unavailable(officer.duel)) continue;
     const dx = person.x - officer.x, dz = person.z - officer.z;
     if (Math.abs(dx) < .73 && dz > -.4 && dz < 1.08) {
+      if (!unobstructed(s, officer, person)) continue;
       // A moving support actor can enter a marcher's space from the side.
       // Resolve along the shallower axis instead of snapping them forward.
       if (person.faction === 'marcher' && .73 - Math.abs(dx) < 1.08 - dz) {
@@ -186,11 +239,17 @@ function nearby(person, { officers, support }) {
       }
       if (officer.recovery <= 0 && person.vz < -.21) officer.recovery = .86;
     }
-    const d = dx * dx + dz * dz;
-    if (d < best) {
-      index = i;
-      best = d;
-    }
+  }
+  let best = 2.12 ** 2, index = -1;
+  for (let i = 0; i < officers.length + support.length; i++) {
+    if (i === reserved || (owner !== -1 && i !== owner)) continue;
+    const officer = officerAt(s.contact, i);
+    if (officer.hidden || officer.visible === false || unavailable(officer.duel)) continue;
+    const d = (person.x - officer.x) ** 2 + (person.z - officer.z) ** 2;
+    if (d >= best) continue;
+    if (!unobstructed(s, officer, person)) continue;
+    index = i;
+    best = d;
   }
   return index;
 }
@@ -205,14 +264,15 @@ function playerContact(s, dt) {
   const c = s.contact, p = s.player;
   c.distress = Math.max(0, c.distress - dt / (1.55 * (hasBonus(s.equipped, 'goggles') ? blurFactor : 1)));
   const before = p.z;
-  c.officer = nearby(p, c);
+  const owner = nearby(s, p, c.officer, c.attending);
   if (before < p.z) p.vz = Math.max(0, p.vz);
-  if (c.officer < 0) {
-    c.risk = Math.max(0, c.risk - dt * 1.65);
-    if (!c.risk) c.warned = c.stung = false;
-    return;
-  }
+  if (owner < 0) return releasePlayer(c);
+  const officer = officerAt(c, owner);
+  if (c.ownerId !== -1 && c.ownerId !== officer.id) return releasePlayer(c);
+  c.officer = owner;
+  c.ownerId = officer.id;
   c.risk = clamp01(c.risk + dt / arrestTime);
+  c.phase = phase(officer, c.risk);
   if (!c.warned && c.risk >= .04) {
     c.warned = true;
     warn(s);
@@ -225,6 +285,7 @@ function playerContact(s, dt) {
   }
   if (c.risk >= 1 - 1e-9) {
     c.risk = 1;
+    releaseMarcher(c);
     s.outcome = 'arrested';
     s.events.push('lose');
   }
@@ -379,7 +440,7 @@ function crowdContact(s, dt, effects) {
     const person = c.followers[i];
     if (!person.visible || person.held) continue;
     const before = person.z, lateral = person.x;
-    const officer = nearby(person, c);
+    const officer = nearby(s, person, i === c.marcherIndex ? c.attending : -1, c.officer);
     if ((person.z > before || person.x !== lateral) && person.vz < -.21) stumble(person);
     keepInLane(person, s.stage, s.trucks);
     reactMarcher(person, s, officer >= 0, dt);
@@ -389,32 +450,34 @@ function crowdContact(s, dt, effects) {
       const dx = s.player.x - person.x, dz = s.player.z - person.z;
       voices += person.resolve * clamp01(1 - (dx * dx + dz * dz) / 100);
     }
-    if (officer < 0 || c.recovery || officer === c.officer) continue;
-    if (candidate === -1 || i === c.marcherIndex) {
+    if (officer < 0 || c.recovery || (c.marcherIndex >= 0 && i !== c.marcherIndex)) continue;
+    if (candidate === -1) {
       candidate = i;
       attending = officer;
     }
   }
   c.cohesion = voices / Math.max(10 + s.stage, active);
   c.tension = tension / Math.max(1, active);
+  if (candidate < 0) return releaseMarcher(c);
+  const person = c.followers[candidate];
+  const officer = officerAt(c, attending);
+  if (c.marcherIndex !== -1 && (c.attendingId !== officer.id || c.marcherId !== person.id)) return releaseMarcher(c);
   c.attending = attending;
-  if (candidate !== c.marcherIndex) {
-    c.marcherIndex = candidate;
-    c.marcherRisk = 0;
-  }
-  if (candidate < 0) return;
+  c.attendingId = officer.id;
+  c.marcherIndex = candidate;
+  c.marcherId = person.id;
   const old = c.marcherRisk;
   c.marcherRisk = clamp01(old + dt / marcherTime);
+  c.marcherPhase = phase(officer, c.marcherRisk);
   if (!c.warned && old < .06 && c.marcherRisk >= .06) warn(s);
   if (c.marcherRisk < 1 - 1e-9) return;
-  const person = c.followers[candidate];
   person.held = true;
   person.vx = person.vz = person.stride = 0;
   transition(person, 'detained', dt);
   person.exit = 1.15;
   c.detained++;
-  c.marcherIndex = c.attending = -1;
-  c.marcherRisk = 0;
+  if (officer.duel) officer.duel.reach = 0;
+  releaseMarcher(c);
   c.recovery = 5;
   const loss = Math.min(6, s.resolve);
   s.resolve -= loss;
@@ -425,6 +488,7 @@ function crowdContact(s, dt, effects) {
 
 export function stepContact(s, dt, effects) {
   if (s.civic || s.session || s.outcome || s.contact.surrenderTime || dt <= 0) return;
+  clearReach(s.contact);
   moveLine(s, dt);
   playerContact(s, dt);
   if (!s.outcome) crowdContact(s, dt, effects);

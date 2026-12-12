@@ -1,0 +1,148 @@
+// All tests run in the march's local frame. A sweep spans exactly one simulation
+// tick. Times are fractions of the segment, including contacts at both ends.
+/** @typedef {'body'|'shield'|'asphalt'|'metal'|'glass'|'wall'} Material */
+/** @typedef {{t:number,x:number,y:number,z:number,dx:number,dz:number,material:Material,target:number|null}} Contact */
+
+const miss = Infinity;
+const epsilon = 1e-9;
+
+// A stationary coordinate either overlaps its slab for the whole tick or
+// excludes it completely. This also handles planar panels with zero thickness.
+function entry(x, dx, lo, hi) {
+  if (Math.abs(dx) < epsilon) return x < lo || x > hi ? miss : 0;
+  return ((dx > 0 ? lo : hi) - x) / dx;
+}
+
+function exit(x, dx, lo, hi) {
+  if (Math.abs(dx) < epsilon) return 1;
+  return ((dx > 0 ? hi : lo) - x) / dx;
+}
+
+function box(x, y, z, dx, dy, dz, x0, x1, y0, y1, z0, z1, r) {
+  const start = Math.max(0, entry(x, dx, x0-r, x1+r), entry(y, dy, y0-r, y1+r), entry(z, dz, z0-r, z1+r));
+  if (start > 1) return miss;
+  const end = Math.min(1, exit(x, dx, x0-r, x1+r), exit(y, dy, y0-r, y1+r), exit(z, dz, z0-r, z1+r));
+  return start <= end + epsilon ? start : miss;
+}
+
+// Intersect the horizontal disc and height interval at the same time, including
+// vertical movement and an initial overlap. No temporary vectors per character.
+function cylinder(x, y, z, dx, dy, dz, height, r) {
+  let start = Math.max(0, entry(y, dy, -r, height+r));
+  let end = Math.min(1, exit(y, dy, -r, height+r));
+  if (start > end) return miss;
+  const a = dx*dx + dz*dz;
+  const c = x*x + z*z - (.31+r)**2;
+  if (a < epsilon*epsilon) return c <= 0 ? start : miss;
+  const b = x*dx + z*dz;
+  const det = b*b - a*c;
+  if (det < 0) return miss;
+  const root = Math.sqrt(det);
+  start = Math.max(start, (-b-root) / a);
+  end = Math.min(end, (-b+root) / a);
+  return start <= end + epsilon ? Math.min(start, 1) : miss;
+}
+
+function edge(distance, velocity) {
+  if (distance < 0 && velocity === 0) return 0;
+  if (velocity <= 0 || velocity < distance) return miss;
+  return Math.max(0, distance / velocity);
+}
+
+/** @returns {Contact | null} */
+function trace(s, from, to, r, authorId) {
+  const x = from.x, y = from.y ?? 1, z = from.z;
+  const dx = to.x - x, dy = (to.y ?? 1) - y, dz = to.z - z;
+  let t = edge(y - r, -dy);
+  let material = /** @type {Material} */ ('asphalt');
+  let target = /** @type {number|null} */ (null);
+  const wall = Math.min(edge(8.7 - r - x, dx), edge(8.7 - r + x, -dx),
+    edge(3 - r - z, dz), edge(72 - r + z, -dz));
+  if (wall < t) { t = wall; material = 'wall'; }
+  const panels = s.duel?.walls;
+  if (panels) {
+    for (const panel of panels) {
+      const hit = box(x, y, z, dx, dy, dz, panel.minX, panel.maxX, panel.minY, panel.maxY,
+        panel.minZ, panel.maxZ, r);
+      if (hit < t) { t = hit; material = panel.material; }
+    }
+  }
+
+  // Rotate the segment into each vehicle's visual frame. Match waterFleet's
+  // two body sizes and the atlas region used for the cab window decals.
+  for (let i = 0; i < s.trucks?.length; i++) {
+    const truck = s.trucks[i];
+    if (truck.visible === false || truck.offStreet || truck.state === 'refill') continue;
+    const c = Math.cos(truck.yaw ?? 0), sn = Math.sin(truck.yaw ?? 0);
+    const u = (x-truck.x)*c - (z-truck.z)*sn;
+    const v = (x-truck.x)*sn + (z-truck.z)*c;
+    const du = dx*c - dz*sn, dv = dx*sn + dz*c;
+    const white = truck.model === 'white';
+    const length = white ? 3.28 : 3.09;
+    const roof = white ? 3.09 : 2.965;
+    const hit = box(u, y, v, du, dy, dv, -1.1, 1.1, 0, roof, -length, length, r);
+    if (hit >= t) continue;
+    t = hit;
+    const level = y + t*dy;
+    material = level > (white ? 1.9 : 1.825) && level < roof-.2 && v + t*dv < (white ? -1.15 : -.7)
+      ? 'glass' : 'metal';
+  }
+
+  const actors = s.duel?.actors;
+  if (actors && authorId !== null) {
+    const playerTeam = s.session?.police ? 'police' : 'marcher';
+    let team = playerTeam;
+    if (authorId !== -1) {
+      let author = actors[authorId];
+      if (author?.id !== authorId) {
+        author = undefined;
+        for (const actor of actors) if (actor.id === authorId) { author = actor; break; }
+      }
+      team = author?.faction;
+    }
+    // The diagonal of the expanded guard rectangle encloses either collider
+    // under any rotation. Reject distant actors before the quadratic solve.
+    const extent = Math.hypot(.36 + r, .41 + r);
+    for (let i = -1; i < actors.length; i++) {
+      const actor = i === -1 ? s.player : actors[i];
+      if (!actor || actor.visible === false || actor.hidden || actor.held) continue;
+      if (i !== -1 && (actor.id === s.session?.escort?.id || actor.state === 'surrender')) continue;
+      const id = i === -1 ? -1 : actor.id;
+      if (id === authorId || (i === -1 ? playerTeam : actor.faction) === team) continue;
+      const state = i === -1 ? s.duel.player : actor.duel;
+      // Relative motion catches an actor crossing the segment between ticks.
+      const ax = state?.prevX ?? actor.x, az = state?.prevZ ?? actor.z;
+      const u = x-ax, v = z-az, du = dx-(actor.x-ax), dv = dz-(actor.z-az);
+      if (Math.min(u, u+du) > extent || Math.max(u, u+du) < -extent ||
+          Math.min(v, v+dv) > extent || Math.max(v, v+dv) < -extent) continue;
+
+      const down = state?.fall > 0;
+      if (!down && state?.guard > .2) {
+        const sn = Math.sin(state.facing), c = Math.cos(state.facing);
+        const depth = u*sn - v*c, forward = du*sn - dv*c;
+        if (depth > 0 && forward < 0) {
+          const level = .77 + .34*state.guard;
+          const shield = box(u*c + v*sn, y, depth, du*c + dv*sn, dy, forward,
+            -.36, .36, level-.57, level+.57, .32, .41, r);
+          if (shield < t) { t = shield; material = 'shield'; target = id; }
+        }
+      }
+      const body = cylinder(u, y, v, du, dy, dv, down ? .64 : 1.79, r);
+      if (body < t) { t = body; material = 'body'; target = id; }
+    }
+  }
+  if (t === miss) return null;
+  const length = Math.hypot(dx, dz);
+  return { t, x: x + t*dx, y: y + t*dy, z: z + t*dz, material, target,
+    dx: length ? dx / length : 0, dz: length ? dz / length : 0 };
+}
+
+export function sweep(s, from, to, radius = 0, authorId = -1) {
+  return trace(s, from, to, radius, authorId);
+}
+
+// Visibility is a point query against the environment. Other actors are
+// transient and do not hide the destination of a team interaction.
+export function clearPath(s, from, to) {
+  return trace(s, from, to, 0, null) === null;
+}

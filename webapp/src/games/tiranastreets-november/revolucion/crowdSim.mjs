@@ -17,6 +17,23 @@ const columns = Math.ceil(17.4 / cell) + 2;
 const rows = Math.ceil(73 / cell) + 2;
 const cellIndex = a => 1 + Math.floor((a.x + 8.7) / cell) + (1 + Math.floor((a.z + 70) / cell)) * columns;
 
+// Reuse the last contact grid for perception. Call after movement, when
+// all actor positions already belong to the current simulation tick.
+export function nearbyActors(crowd, observer, radius, visit) {
+  if (!crowd.tick) return;
+  const center = cellIndex(observer);
+  const span = Math.ceil(radius / cell);
+  const row = Math.floor(center / columns), col = center % columns;
+  const right = Math.min(columns - 1, col + span), end = Math.min(rows - 1, row + span);
+  for (let r = Math.max(0, row - span); r <= end; r++) {
+    for (let c = Math.max(0, col - span); c <= right; c++) {
+      for (let i = crowd.heads[r * columns + c]; i >= 0; i = crowd.next[i]) {
+        if (i !== observer.id) visit(crowd.agents[i]);
+      }
+    }
+  }
+}
+
 export function createCrowd(count = 60, seed = 27, tension = 45) {
   const size = clamp(Math.round(count), 30, 200);
   const officers = Math.round(size * .3);
@@ -39,6 +56,7 @@ export function createCrowd(count = 60, seed = 27, tension = 45) {
     const unit = !police ? 'civilian' : id % 8 === 7 ? 'operacionalja' : id % 8 === 6 ? 'shqiponjat' : 'fnsh';
     return {
       id, faction: /** @type {'marcher'|'police'} */ (police ? 'police' : 'marcher'),
+      duel: /** @type {import('./arcade.mjs').ArcadePose | undefined} */ (undefined),
       unit: /** @type {CrowdUnit} */ (unit), side, offset, depth,
       x, z, vx: 0, vz: 0, yaw: police ? Math.PI : 0,
       goal: { x, z }, phase: random() * Math.PI * 2, pace: 1.45 + random() * 1.15,
@@ -142,11 +160,16 @@ function senseStreet(a, frame, dt) {
 }
 
 function move(a, frame, dt) {
-  const fallen = a.state === 'stumble' || a.state === 'recover';
-  const dx = a.goal.x - a.x, dz = a.goal.z - a.z;
+  const duel = a.duel;
+  const escort = frame.escort?.id === a.id;
+  const intent = !escort && duel?.brain;
+  const fallen = a.state === 'stumble' || a.state === 'recover' || duel?.fall > 0 || duel?.stun > 0;
+  const target = intent?.moving ? intent : a.goal;
+  const dx = target.x - a.x, dz = target.z - a.z;
   const gap = Math.sqrt(dx * dx + dz * dz);
-  const pace = frame.escort?.id === a.id ? 1.58 : a.pace * (a.dispersing ? 1.38 : 1) * (.55 + .0045 * a.stamina);
-  const step = fallen || gap < .16 ? 0 : Math.min(1.8, pace / gap);
+  const pace = escort ? 1.58 : a.pace * (a.dispersing ? 1.38 : 1) * (.55 + .0045 * a.stamina);
+  const speed = duel?.slow > 0 ? .46 : 1;
+  const step = fallen || gap < .16 || duel?.action ? 0 : speed * Math.min(1.8, pace / gap);
   const blend = 1 - Math.exp(-(fallen ? 3.5 : 6.2) * dt);
   a.vx += (dx * step - a.vx) * blend;
   a.vz += (dz * step - a.vz) * blend;
@@ -254,7 +277,9 @@ function react(a, frame, dt) {
   a.resolve = scale(a.resolve + dt * (.17 * (a.morale - a.resolve) - stress * .2));
   a.balance = Math.max(0, Math.min(100, a.balance + dt * (a.touching ? -9 : 29)) - a.impact);
   a.cooldown = Math.max(0, a.cooldown - dt);
-  const ready = a.unit === 'fnsh' && !a.dispersing && !a.cooldown ? shieldReadiness(a.danger) : 0;
+  const duel = a.duel;
+  const ready = a.unit === 'fnsh' && !a.dispersing && !a.cooldown
+    ? (duel?.brain ? duel.guard : shieldReadiness(a.danger)) : 0;
   a.shield += (ready - a.shield) * (1 - Math.exp(-7 * dt));
   a.stateTime += dt;
   if (a.state === 'stumble') {
@@ -268,13 +293,14 @@ function react(a, frame, dt) {
     change(a, 'stumble');
     return;
   }
-  if (a.distress || a.startled || a.impact > 30 || a.state === 'react' && a.stateTime < .31) change(a, 'react');
+  if (duel?.stun > 0 || duel?.reaction > 0 || a.distress || a.startled || a.impact > 30 || a.state === 'react' && a.stateTime < .31) change(a, 'react');
   else if (a.dispersing) change(a, 'disperse');
-  else if (a.touching) change(a, 'contact');
+  else if (a.touching || duel?.action) change(a, 'contact');
   else if (a.chanting) change(a, 'chant');
   else if (frame.event === 'gather' || frame.event === 'arrival') change(a, 'gather');
   else change(a, speed2 > .08 ? 'walk' : 'idle');
-  const facing = speed2 > .23 && !a.touching ? Math.atan2(-a.vx, -a.vz) : a.side < 0 ? Math.PI : 0;
+  const facing = duel?.action ? -duel.facing : duel?.brain?.looking ? -duel.brain.heading :
+    speed2 > .23 && !a.touching ? Math.atan2(-a.vx, -a.vz) : a.side < 0 ? Math.PI : 0;
   const turn = facing - a.yaw;
   a.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-6 * dt));
 }

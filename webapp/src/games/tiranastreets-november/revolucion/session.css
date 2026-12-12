@@ -195,3 +195,8 @@
   .rv-live-items { bottom: calc(var(--bottom) + 87px); }
   .rv-live .rv-dodge { bottom: calc(var(--bottom) + 110px); }
 }
+
+.rv-practice { grid-column: span 2; }
+.rv[data-kit-active=true] :is(.rv-live-items, .rv-view-center) { display:none; }
+.rv-kit-help label { display:inline-flex; align-items:center; min-height:42px; gap:6px; margin-right:12px; font-size:14px; }
+.rv-kit-help input { accent-color:var(--gold); width:18px; height:18px; }

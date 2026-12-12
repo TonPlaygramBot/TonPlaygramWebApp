@@ -1,3 +1,6 @@
+import { posing } from './arcadeGrip.mjs';
+import { arcadeCamera } from './arcade.mjs';
+import { createArcadeEffects } from './arcadeEffects';
 import * as THREE from 'three';
 import { streetResolution } from './frameBudget';
 import { createDynamicCast } from './dynamicCast';
@@ -170,6 +173,7 @@ function buildMarch(
   city.scene.add(street);
   street.add(scene);
   scene.add(turi.group);
+  let arcade: ReturnType<typeof createArcadeEffects> | undefined;
   const { createPerson } = crowd;
   const fireworks = createFireworks();
   const festivalGlow = createFestivalGlow();
@@ -294,6 +298,7 @@ function buildMarch(
     if (!session) dynamic?.reset();
     if (props) props.group.visible = !!session;
     if (mural) mural.group.visible = false;
+    if (arcade) arcade.group.visible = false;
     // The third route starts on the bridge but the last scene is at street level.
     const floor = march.stage === 2 ? -.08 : 0;
     if (stage !== march.stage || gallery !== previewTruck) {
@@ -406,6 +411,10 @@ function buildMarch(
     const contact = march.contact;
     const ending = contact.surrenderTime > 0;
     const civic = previewRows ? null : march.civic;
+    const play = !intro && !previewRows && !civic && !ending;
+    const duel = march.duel;
+    const equipped = play && !!duel.player.selected && session?.camera.kind !== 'spectator' && session?.camera.kind !== 'overview';
+    const eyeView = equipped && (session ? session.camera.kind === 'first' : march.view.enabled);
     if (civic && !avenue) {
       avenue = createCivicScene(crowd);
       scene.add(avenue.group);
@@ -448,14 +457,16 @@ function buildMarch(
       : showAge >= 0 ? 0
       : stride > .1 && !(tossAge >= 0 && tossAge < .72) ? Math.atan2(-p.vx, -p.vz) : 0;
     const turn = angle - turi.group.rotation.y;
-    if (first) turi.group.rotation.y = -yaw;
+    if (equipped) turi.group.rotation.y = -duel.player.facing;
+    else if (first) turi.group.rotation.y = -yaw;
     else if (intro) turi.group.rotation.y = Math.PI - (tall ? .12 : .38);
     else turi.group.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-16 * dt));
     const brace = session?.guard || session && session.pushTime > .25;
     const hit = session && session.impact > 1.18;
     turi.wear(march.equipped);
     turi.animate(dt, Math.min(1, speed / 7.6), cheer && showAge < 0, intro, tossAge, cheerAge, showAge, reduceMotion.matches,
-      first ? -1 : march.slip.age, first, brace ? .56 : hit ? .52 : contact.risk, paintAge, tall, paintPitch);
+      first ? -1 : march.slip.age, first || !!eyeView, brace ? .56 : hit ? .52 : contact.risk, paintAge, tall, paintPitch);
+    if (play) turi.arcade(duel.player, reduceMotion.matches);
     if (tossAge >= 0 || session?.item.carried) scene.worldToLocal(turi.handPosition(palm));
     if (session) {
       if (!props) {
@@ -511,7 +522,7 @@ function buildMarch(
     }
     if (!civic) fleet.update(time, calm, false, march.trucks, atmosphere.presentation?.night);
     marcherHalo.visible = false;
-    if (!session) marchers.forEach(({ group, animate }, i) => {
+    if (!session) marchers.forEach(({ group, animate, arcade: pose }, i) => {
       const side = i % 2 ? 1 : -1;
       const row = Math.floor(i / 2);
       const follower = contact.followers[i];
@@ -523,7 +534,7 @@ function buildMarch(
       group.position.x = story ? follower.x : lane;
       group.position.z = story ? follower.z : p.z + (intro ? -1.4 - row * 1.6 : 1.5 + row * .87);
       const stepAside = crowdWater.react(group, calm);
-      group.rotation.y = story ? follower.yaw : 0;
+      group.rotation.y = story ? (follower.duel?.action ? -follower.duel.facing : follower.yaw) : 0;
       if (story && !calm) {
         group.rotation.x -= follower.lean;
         group.rotation.z += follower.tilt;
@@ -537,7 +548,8 @@ function buildMarch(
         if (!calm) group.rotation.x += .19 * Math.sin(Math.PI * THREE.MathUtils.smoothstep(risk, .3, .78));
       }
       animate(time, Math.max(story ? follower.stride : stride, Math.abs(stepAside) * .55, answered, recoil) * (1 - risk),
-        cheer || intro ? 1 : story ? follower.rally : .16, cheerAge, risk);
+        cheer || intro ? 1 : story ? follower.rally : .16, cheerAge, risk, posing(follower.duel));
+      if (story && play) pose(follower.duel, calm);
     });
     bystanders.forEach((row, i) => row.forEach(({ group, animate }, j) => {
       const stop = march.chapter.stops[i];
@@ -553,7 +565,7 @@ function buildMarch(
       keepInLane(group.position, stage, march.trucks);
       animate(time, Math.abs(stepAside) * .64, march.index === i ? .9 : .1);
     }));
-    turi.group.visible = !previewRows && !session?.police && session?.camera.kind !== 'first';
+    turi.group.visible = !previewRows && !session?.police && (eyeView || session?.camera.kind !== 'first');
     if (previewRows) for (const actor of people) actor.group.visible = false;
     const halfWidth = unit.draw(march, dt, previewRows, people, floor, calm);
     breeze.visible = !previewRows;
@@ -656,10 +668,26 @@ function buildMarch(
     const chorus = reduceMotion.matches ? 0 : THREE.MathUtils.smoothstep(cheerAge, 0, .5) *
       (1 - THREE.MathUtils.smoothstep(cheerAge, 1.6, cheerDuration));
     camera.fov = previewRows ? 39 : intro ? 49 : (tall ? 65 : 58) + sky * 6 - close * 5 - detail * 10 + chorus * 4;
-    if (session) {
-      positionCamera(session.camera, camera, focus, p, march.trucks);
-      dynamic ??= createDynamicCast(scene, marchers, unit.officers);
-      dynamic.draw(march, camera, dt, floor, calm, focus);
+    if (equipped || session) {
+      if (equipped) {
+        const lens = arcadeCamera(march);
+        const {eye, back, center, ratio} = lens;
+        const shake = !calm && duel.shake ? Math.sin(march.elapsed*49)*.038*duel.player.reaction : 0;
+        const bob = !calm && duel.bob ? Math.sin(march.elapsed*11)*.022*stride : 0;
+        const zoom = session?.camera.zoom ?? 1;
+        const fov = eyeView ? tall ? 94 : 76 : tall ? 65 : 56;
+        camera.fov = THREE.MathUtils.radToDeg(2*Math.atan(Math.tan(THREE.MathUtils.degToRad(fov/2))/(eyeView ? zoom : 1)));
+        // A raised shoulder view keeps the centre clear of Turi's head.
+        // Focus remains on the same line as the actual tag in either view.
+        camera.position.set(eye.x+(back.x-eye.x)*ratio+shake,
+          eye.y+(back.y-eye.y)*ratio + bob + floor, eye.z+(back.z-eye.z)*ratio);
+        if (eyeView) focus.set(eye.x+lens.x,eye.y+lens.y+floor,eye.z+lens.z);
+        else focus.set(center.x,center.y+floor,center.z);
+      } else if (session) positionCamera(session.camera, camera, focus, p, march.trucks);
+      if (session) {
+        dynamic ??= createDynamicCast(scene, marchers, unit.officers);
+        dynamic.draw(march, camera, dt, floor, calm, focus);
+      }
     } else if (first) {
       // Stable eye height for both Turi rigs. Keep the horizon level and
       // let the player pan independently of walking and rally controls.
@@ -815,6 +843,14 @@ function buildMarch(
       }
     }
     camera.updateProjectionMatrix();
+    if (play && (equipped || duel.engaged || duel.walls.length > 0)) {
+      if (!arcade) {
+        arcade = createArcadeEffects();
+        scene.add(arcade.group);
+      }
+      arcade.group.position.y = floor;
+      arcade.update(march, calm);
+    }
     crowdWater.finish(calm, session ? dynamic?.wet : undefined);
     let count = 0;
     for (const { group } of characters) {
@@ -849,6 +885,7 @@ function buildMarch(
     street.removeFromParent();
     souvenir.removeFromParent();
     for (const model of Object.values(turi.displayModels)) model.removeFromParent();
+    arcade?.dispose();
     dynamic?.dispose();
     props?.dispose();
     atmosphere.dispose();

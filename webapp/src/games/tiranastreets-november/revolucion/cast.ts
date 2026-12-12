@@ -1,3 +1,4 @@
+import { createArcadePose } from './arcadePose';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -241,9 +242,11 @@ export async function loadCrowd(signal: AbortSignal) {
         frame.add(cam);
       }
 
+      const extra = createArcadePose(group,rig,'marcher');
       const offset = seed * 2.41;
       let last = -1;
       function animate(time: number, stride: number, rally: number, cheerAge = -1, risk = 0, hideProp = false) {
+        extra.restore();
         if (!group.visible) return;
         const stopped = risk > .3;
         if (sign) sign.visible = !stopped && !hideProp;
@@ -336,7 +339,7 @@ export async function loadCrowd(signal: AbortSignal) {
         }
       }
       animate(0,0,0);
-      return {group, animate, seed, walkDuration: walk.duration};
+      return {group, animate, arcade:extra.arcade, seed, walkDuration: walk.duration};
     }
     return {createPerson,dispose};
   } catch (error) {

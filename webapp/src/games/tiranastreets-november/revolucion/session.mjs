@@ -4,7 +4,7 @@ import { direct, startDirector } from './director.mjs';
 import { createInteraction, stepInteraction } from './interaction.mjs';
 import { keepInLane } from './streetLayout.mjs';
 
-/** @typedef {{mode:'free'|'police'|'sandbox', count:number, police:boolean, seed:number, tension:number, hour:'day'|'dusk'|'night', weather:'clear'|'rain'|'fog'}} SessionConfig */
+/** @typedef {{mode:'free'|'police'|'sandbox', count:number, police:boolean, seed:number, tension:number, hour:'day'|'dusk'|'night', weather:'clear'|'rain'|'fog', practice?:'contact'|'guard'|'panel'}} SessionConfig */
 
 export const modes = {
   story: 'Story', free: 'Free Protest', police: 'Police', sandbox: 'Riot Sandbox'

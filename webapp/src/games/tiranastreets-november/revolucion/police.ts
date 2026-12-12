@@ -1,3 +1,4 @@
+import { createArcadePose } from './arcadePose';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -236,10 +237,12 @@ export async function loadPolice(signal = new AbortController().signal) {
         const shield = unit === 'fnsh' ? shieldTemplate.clone() : undefined;
         const pose = shieldPose(group.children[0], shield, seed);
         if (shield) group.add(shield);
+        const extra = createArcadePose(group,group.children[0],'police',shield);
         pose.update(0,0,0);
         return {
-          group, walkDuration: walk.duration,
+          group, arcade:extra.arcade, walkDuration: walk.duration,
           animate(dt: number, stride: number, alert = 0, surrender = 0, passAge = -1) {
+            extra.restore();
             const weight = THREE.MathUtils.clamp(stride * 3, 0, 1);
             stand.setEffectiveWeight(1 - weight);
             step.setEffectiveWeight(weight).setEffectiveTimeScale(.5 + 1.2 * stride);
