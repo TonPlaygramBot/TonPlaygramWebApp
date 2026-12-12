@@ -531,7 +531,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       <div className="rv-vignette" data-hit={view.hit} data-haze={view.haze} />
       {!bonus && view.contact.distress > 0 && <div className="rv-distress" aria-hidden="true"
         style={{ opacity: view.contact.distress }} />}
-      <div className="rv-dashboard">
+      <div className="rv-dashboard" data-notes={view.camera.enabled && view.neon.slingAge >= 0}>
         <div className="rv-goal">
           {view.task ? <div className="rv-kicker">{number(view.index + 1)} / {view.task.place}</div>
             : <div className="rv-push">

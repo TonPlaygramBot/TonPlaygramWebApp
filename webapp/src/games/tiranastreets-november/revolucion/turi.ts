@@ -258,7 +258,9 @@ function player(gltf: GLTF, original: boolean) {
       model.worldToLocal(forearms[i].getWorldPosition(point));
       cuff.quaternion.setFromUnitVectors(up, along.subVectors(cuff.position, point).normalize());
       cuff.visible = true;
-      cuff.scale.setScalar(weight);
+      // The bent wrist is wider than the sleeve when looking up in eye view.
+      const width = i && first ? weight * (1 + .16 * THREE.MathUtils.smoothstep(gaze, 0, .4)) : weight;
+      cuff.scale.set(width, weight, width);
     }
   }
 
