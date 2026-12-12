@@ -15,11 +15,51 @@ type Cue = keyof typeof phrases | ArtCue | 'cheer' | 'encore'
   | 'clashBeat' | 'clashCall' | 'clashCounter' | 'clashBreak'
   | 'laser' | 'sling' | keyof typeof starNotes | 'neon' | 'splash';
 
+type Surface = 'metal' | 'plastic';
+
+// Resonances of the two display bases: frequency, amplitude, decay in seconds.
+// The nearby metal modes beat against one another as the ringing fades.
+const resonances = {
+  metal: [[391, .14, .056], [883, .21, .13], [891, .095, .105],
+    [1559, .16, .084], [2641, .11, .043], [4377, .065, .025]],
+  plastic: [[227, .29, .034], [486, .24, .023], [1043, .13, .013], [1871, .09, .009]]
+};
+
+function stoneDisplay(ctx: AudioContext, noise: AudioBuffer, surface: Surface) {
+  const metal = surface === 'metal';
+  const rate = ctx.sampleRate;
+  const sound = ctx.createBuffer(1, Math.ceil(rate * (metal ? .8 : .24)), rate);
+  const samples = sound.getChannelData(0), grit = noise.getChannelData(0);
+  let filtered = 0;
+  for (let i = 0; i < rate * .065; i++) {
+    const t = i / rate;
+    filtered += (grit[i] - filtered) * (metal ? .79 : .29);
+    samples[i] = Math.min(1, t / .0005) * filtered * .42 * Math.exp(-t / .009);
+  }
+  for (const [hz, amplitude, decay] of resonances[surface]) {
+    const phase = 2 * Math.PI * hz / rate;
+    const fade = Math.exp(-1 / (rate * decay));
+    let volume = amplitude;
+    for (let i = 0; i < samples.length && volume > .0001; i++) {
+      samples[i] += volume * Math.sin(phase * i);
+      volume *= fade;
+    }
+  }
+  // Two quieter taps as the sculpture settles. Work backwards to reuse the
+  // original contact without feeding the echoes back into the recording.
+  const first = Math.round(.054 * rate), second = Math.round(.087 * rate);
+  for (let i = samples.length - 1; i >= first; --i) {
+    samples[i] += .29 * samples[i - first] + (i >= second ? .11 * samples[i - second] : 0);
+  }
+  return sound;
+}
+
 export class MarchAudio {
   private ctx?: AudioContext;
   private master?: GainNode;
   private crowd?: GainNode;
   private noise?: AudioBuffer;
+  private bases: Partial<Record<Surface, AudioBuffer>> = {};
   private art?: AudioBuffer;
   private artRequest?: AbortController;
   private burst = 0;
@@ -138,7 +178,7 @@ export class MarchAudio {
     if (intensity > 0.5) this.note((beat + this.nextBeat) / 2, 0, 0.08, 0.055);
   }
 
-  cue(name: Cue) {
+  cue(name: Cue, surface?: Surface) {
     if (!this.enabled || !this.ctx) return;
     const now = this.ctx.currentTime;
     // One-second slots for two wet splashes followed by five display bursts.
@@ -235,6 +275,13 @@ export class MarchAudio {
         return;
       }
       case 'stone':
+        if (surface) {
+          const source = this.ctx.createBufferSource();
+          source.buffer = this.bases[surface] ??= stoneDisplay(this.ctx, this.noise!, surface);
+          source.connect(this.master!);
+          source.start(now);
+          return;
+        }
         this.note(now, 0, .18, .09);
         this.note(now + .035, 143, .23, .15, 67);
         this.note(now + .08, 0, .31, .056);
@@ -274,6 +321,7 @@ export class MarchAudio {
     this.enabled = false;
     this.artRequest?.abort();
     this.artRequest = this.art = undefined;
+    this.bases = {};
     this.burst = 0;
     void this.ctx?.close().catch(() => {});
     this.ctx = this.master = this.noise = this.crowd = undefined;

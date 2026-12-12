@@ -1,4 +1,5 @@
 import { lightDuration, popTimes, slingDuration, starsReady, type NeonAction, type startNeon } from './neon.mjs';
+import type { BindDisplay } from './ArtBar';
 
 type Props = {
   neon: ReturnType<typeof startNeon>;
@@ -6,9 +7,11 @@ type Props = {
   laserReady: boolean;
   slingReady: boolean;
   choose: (kind: NeonAction) => void;
+  bind: BindDisplay;
+  holding: boolean;
 };
 
-export function NeonBar({ neon, index, laserReady, slingReady, choose }: Props) {
+export function NeonBar({ neon, index, laserReady, slingReady, choose, bind, holding }: Props) {
   const { age, slingAge, linked, reward, usedAt } = neon;
   const waiting = age >= 0 && slingAge < 0;
   const chain = waiting && slingReady;
@@ -34,7 +37,7 @@ export function NeonBar({ neon, index, laserReady, slingReady, choose }: Props) 
       {waiting && <i style={{ transform: 'scaleX(' + (chain ? (lightDuration - age) / (lightDuration - starsReady) : age / starsReady) + ')' }} />}
     </button>
     <button type="button" aria-keyshortcuts="7" aria-label="Slingshot" title="Slingshot star pop"
-      data-ready={chain} data-active={slingAge >= 0} disabled={!slingReady} onClick={() => choose('sling')}>
+      data-ready={chain} data-active={slingAge >= 0} disabled={!slingReady && !holding} {...bind('sling')}>
       <kbd>7</kbd>
       <svg viewBox="0 0 32 28" width="29" height="25" aria-hidden="true">
         <path d="M2 8Q16 40 30 8" fill="none" stroke="#f792ff" strokeLinecap="round" strokeWidth="3"/>

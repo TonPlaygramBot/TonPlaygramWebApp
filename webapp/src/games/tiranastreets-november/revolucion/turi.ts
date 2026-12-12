@@ -103,6 +103,8 @@ function player(gltf: GLTF, original: boolean) {
   const leftPalm = new THREE.Vector3(), rightPalm = new THREE.Vector3();
   const along = new THREE.Vector3(), forwardAxis = new THREE.Vector3(0, 0, 1);
   const shoulders = new THREE.Vector3();
+  const head = bones.get('head')!;
+  const headScale = head.scale.clone();
   const wrists = [bones.get('lefthand')!, hand];
   const knuckles = [bones.get('lefthandmiddle1')!, bones.get('righthandmiddle1')!];
   const tilt = new THREE.Quaternion(), parent = new THREE.Quaternion();
@@ -111,7 +113,7 @@ function player(gltf: GLTF, original: boolean) {
     return sign.group.localToWorld(out.set(0, 0, .72));
   }
   let lift = 0;
-  function animate(dt: number, stride: number, rally: boolean, briefing = false, tossAge = -1, cheerAge = -1, showAge = -1, reduced = false, slipAge = -1) {
+  function animate(dt: number, stride: number, rally: boolean, briefing = false, tossAge = -1, cheerAge = -1, showAge = -1, reduced = false, slipAge = -1, firstPerson = false) {
     // Keep both gaits on the same foot when crossing the sprint threshold.
     const slip = reduced ? 0 : slipWeight(slipAge);
     const moving = THREE.MathUtils.smoothstep(stride, .025, .23) * (1 - slip);
@@ -129,12 +131,16 @@ function player(gltf: GLTF, original: boolean) {
     run.setEffectiveWeight(sprint).setEffectiveTimeScale(cadence * run.getClip().duration);
     // Restore the authored pose before each mixer sample, including paused frames.
     balance.restore();
+    head.scale.copy(headScale);
     for (const { bone, base } of upperBody) bone.quaternion.copy(base);
     // The full idle turns to look behind him. Loop the forward-facing end of
     // the clip for the portrait, then restore the full clip as play begins.
     idle.paused = briefing;
     if (briefing) idle.time = idle.getClip().duration - .34 + .33 * Math.cos(mixer.time * 1.65);
     mixer.update(dt);
+    // All headwear is attached to this bone. Keep it behind the near plane
+    // in eye view, while retaining the same animated arms, clothes and hands.
+    if (firstPerson) head.scale.setScalar(.0001);
 
     // Preserve the clip's vertical movement. The campaign owns horizontal travel.
     model.worldToLocal(hips.getWorldPosition(point));
@@ -176,7 +182,12 @@ function player(gltf: GLTF, original: boolean) {
       bones.get('spine1')!.rotateX(.11 - .18 * sweep);
       bones.get('spine2')!.rotateY(.43 * sweep - .13).rotateZ(.11 * arc);
       reach('left', .24 + .09 * arc, -.34 + .11 * arc, .14 - .26 * sweep);
-      reach('right', -.14 - .14 * arc, -.35 + .65 * sweep, -.08 + .52 * Math.sin(1.9 * sweep) - .14 * rebound);
+      if (firstPerson) {
+        // Display the artwork in the open palm before it leaves the frame.
+        reach('right', .142 + .05 * sweep, -.1 + .16 * arc - .17 * rebound, .46 + .1 * sweep);
+      } else {
+        reach('right', -.14 - .14 * arc, -.35 + .65 * sweep, -.08 + .52 * Math.sin(1.9 * sweep) - .14 * rebound);
+      }
       hand.rotateZ(.22 * arc);
       for (const { bone, beforeToss } of upperBody) bone.quaternion.slerp(beforeToss, 1 - toss);
     }
@@ -193,9 +204,10 @@ function player(gltf: GLTF, original: boolean) {
       model.worldToLocal(bones.get('rightarm')!.getWorldPosition(point));
       shoulders.lerp(point, .5);
       shoulders.y -= .39 - .127 * panel.lift - beat * .019;
-      point.copy(shoulders).add(leftPalm.set(.063 + sway, .032 + sway, .45));
+      if (firstPerson) shoulders.y += .12;
+      point.copy(shoulders).add(leftPalm.set((firstPerson ? .04 : .063) + sway, .032 + sway, firstPerson ? .52 : .45));
       solveHumanoidLimb(model, bones, 'left', model.localToWorld(point));
-      point.copy(shoulders).add(rightPalm.set(-.203 + sway, -.004, .177));
+      point.copy(shoulders).add(rightPalm.set(-.203 + sway, -.004, firstPerson ? .245 : .177));
       solveHumanoidLimb(model, bones, 'right', model.localToWorld(point));
       // Counter the forward wrist roll of the authored run while carrying.
       pitch.set(1, 0, 0).transformDirection(model.matrixWorld);

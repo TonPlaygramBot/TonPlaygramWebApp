@@ -172,13 +172,15 @@ export function createStreetArt() {
   const from = new THREE.Vector3(), end = new THREE.Vector3();
   let previous: ArtAction | null = null;
   let released = false;
+  let streetLevel = false;
 
   function arc(out: THREE.Vector3, t: number) {
     out.lerpVectors(from, end, t);
-    out.y += 4.9 * t * (1 - t);
+    out.y += (streetLevel ? 1.9 : 4.9) * t * (1 - t);
   }
 
-  function update(action: ArtAction | null, palm: THREE.Vector3, reduced = false, printAt?: { x: number; z: number }) {
+  function update(action: ArtAction | null, palm: THREE.Vector3, reduced: boolean,
+    printAt: { x: number; z: number } | undefined, firstPerson: boolean, surface: 'plastic'|'metal') {
     group.visible = !!action && action.kind !== 'fireworks';
     if (!action || action.kind === 'fireworks') {
       previous = null;
@@ -200,6 +202,7 @@ export function createStreetArt() {
       flecks.instanceColor!.needsUpdate = true;
     }
     if (!released) {
+      streetLevel = firstPerson;
       from.copy(palm);
       // The optional mission tile is sampled once at release, never followed.
       end.set(printAt?.x ?? from.x + .39, .095, printAt?.z ?? from.z - 3.8);
@@ -207,18 +210,19 @@ export function createStreetArt() {
     }
     const t = THREE.MathUtils.clamp((age - releaseTime) / (paintTime - releaseTime), 0, 1);
     prop.visible = t < 1;
-    prop.scale.setScalar(THREE.MathUtils.smoothstep(age, 0, .1));
+    const paper = kind === 'stone' || kind === 'flame';
+    prop.scale.setScalar(THREE.MathUtils.smoothstep(age, 0, .1) * (streetLevel && paper ? .76 : 1));
     prop.rotation.set(.19 + t * 5, -.3 + t * 4, -.23 + t * 3);
     arc(prop.position, t);
     shadow.visible = prop.visible && t > 0;
     shadow.position.set(prop.position.x, end.y - .01, prop.position.z);
     shadow.material.opacity = .34 / (1 + prop.position.y * 2);
-    const paper = kind === 'stone' || kind === 'flame';
     const flour = kind === 'flour';
     shadow.scale.setScalar((paper || flour ? .13 : .057) + prop.position.y * .049);
     if (flour) {
       prop.rotation.set(-.36 + (reduced ? 0 : t ** 3 * 2.2), .22, -.24 + .6 * t);
     } else if (paper) {
+      if (streetLevel) prop.position.y += .045 * (1 - t);
       prop.position.x += .24 * Math.sin(2 * Math.PI * t) * Math.sin(Math.PI * t);
       prop.rotation.set(-1.57 * t, .43 * Math.sin(Math.PI * 3 * t), .62 * Math.sin(t * 8));
     }
@@ -229,7 +233,7 @@ export function createStreetArt() {
     const span = flour ? 1.84 : paper ? 1.33 : .91;
     stamp.scale.setScalar(span * (1 - (1 - Math.min(1, life * (paper ? 13 : 7))) ** 3));
     stamp.material.opacity = 1 - THREE.MathUtils.smoothstep(life, paper ? .8 : .6, 1);
-    if (paper) exhibits.reveal(kind, end, sculptureScale(age));
+    if (paper) exhibits.reveal(kind, end, sculptureScale(age), surface);
     if (flour) dust.update(end, reduced ? 1 : life);
     const particleAge = paper ? (age - paintTime) / .73 : life;
     flecks.visible = !reduced && particleAge < .78;

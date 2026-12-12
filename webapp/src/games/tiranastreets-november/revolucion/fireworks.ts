@@ -19,13 +19,13 @@ export function createFireworks() {
   let seed = 27;
   const random = () => ((seed = Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
 
-  burstTimes.forEach((beat, round) => {
+  burstTimes.forEach((_, round) => {
     const { at: [x, y, z], colors: [primary, accent], shape, count } = blooms[round];
     // One billboard per wisp, ember or short segment of a curved luminous trail.
     // Width < 0 marks a wisp. A zero time span marks a single point of light.
     function sample(dx: number, dy: number, dz: number, life: number, tint: number,
       phase: number, width: number, delay: number, span: number, opacity: number) {
-      origins.push(x, y, z, beat);
+      origins.push(x, y, z, round);
       rays.push(dx, dy, dz, life);
       sparks.push(phase, width, delay, span);
       color.setHex(tint);
@@ -98,12 +98,14 @@ export function createFireworks() {
   grain.generateMipmaps = true;
   grain.needsUpdate = true;
   const clock = { value: 0 }, calm = { value: false };
+  const sky = burstTimes.map(beat => new THREE.Vector3(0, 0, beat));
   const material = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { age: clock, duration: { value: duration }, reduced: calm, grain: { value: grain } },
+    uniforms: { age: clock, duration: { value: duration }, reduced: calm, grain: { value: grain }, sky: { value: sky } },
     vertexShader: `
       uniform float age, duration;
+      uniform vec3 sky[${burstTimes.length}];
       uniform bool reduced;
       attribute vec4 origin, ray, spark, tint;
       varying vec4 glow;
@@ -122,7 +124,8 @@ export function createFireworks() {
       }
 
       void main() {
-        float elapsed = age - origin.w;
+        vec3 opening = sky[int(origin.w)];
+        float elapsed = age - opening.z;
         // A fixed, fully opened flower in reduced motion. Only opacity changes.
         float t = (reduced ? .58 : elapsed) - spark.z;
         float life = reduced ? 1.65 : ray.w;
@@ -137,7 +140,14 @@ export function createFireworks() {
         float twinkle = reduced ? .22 : pow(.5 + .5 * sin((17. + 5. * cos(spark.x)) * t + spark.x), 5.);
         float flash = reduced ? 0. : 1. - smoothstep(.0, .22, elapsed);
         vec3 center = drift(t);
-        vec4 view = modelViewMatrix * vec4(origin.xyz + center, 1.);
+        // Each flower keeps the skyline sector it opened in. Only the
+        // centre turns, leaving the wind and falling sparks in world space.
+        vec2 turn = opening.xy;
+        float c = cos(turn.x), s = sin(turn.x);
+        vec3 flower = origin.xyz;
+        flower.xz = mat2(c, s, -s, c) * flower.xz;
+        flower.y += turn.y * (turn.y > 0. ? 13. : 4.);
+        vec4 view = modelViewMatrix * vec4(flower + center, 1.);
         float width = abs(spark.y);
         glow = vec4(tint.rgb, tint.a * fade * (1. - smoothstep(duration - (reduced ? .65 : .38), duration, age)));
         shine = point ? (.38 + twinkle * 3.) : .035;
@@ -197,10 +207,13 @@ export function createFireworks() {
   group.visible = false;
   return {
     group,
-    update(age: number, reduced = false) {
+    update(age: number, reduced: boolean, blooms: { yaw: number; pitch: number }[]) {
       clock.value = age;
       calm.value = reduced;
       group.visible = age >= 0 && age < duration;
+      if (group.visible) {
+        for (let i = 0; i < sky.length; i++) sky[i].set(blooms[i].yaw, blooms[i].pitch, burstTimes[i]);
+      }
     },
     dispose() {
       group.removeFromParent();

@@ -148,7 +148,7 @@ export function createFestivalGlow() {
   const duration = artDuration('fireworks');
   return {
     group,
-    update(showAge: number, reduced: boolean, center?: THREE.Vector3) {
+    update(showAge: number, reduced: boolean, center?: THREE.Vector3, firstPerson = false) {
       group.visible = showAge >= .38 && showAge < duration;
       if (!group.visible) return;
       if (center) uniforms.center.value.copy(center);
@@ -157,7 +157,8 @@ export function createFestivalGlow() {
       uniforms.age.value = reduced ? 1.45 : showAge;
       uniforms.pulse.value = reduced ? .14 : festivalFrame(showAge).glow;
       uniforms.strength.value = THREE.MathUtils.smoothstep(showAge, .38, .72)
-        * THREE.MathUtils.smoothstep(duration - showAge, 0, .86) * (reduced ? .55 : 1);
+        * THREE.MathUtils.smoothstep(duration - showAge, 0, .86) * (reduced ? .55 : 1)
+        * (firstPerson ? .42 : 1);
       geometry.instanceCount = reduced ? 2 + 13 * burstTimes.length : particles.length / 4;
     },
     dispose() {

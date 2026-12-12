@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createGlassArt } from './glassArt';
-import { createStoneArt } from './stoneArt';
+import { createStoneArt, createPlinth, plinthHeight, type PlinthSurface } from './stoneArt';
 import { printImage } from './artActions.mjs';
 
 export type StreetPrint = 'stone' | 'flame';
@@ -9,39 +9,50 @@ export type StreetPrint = 'stone' | 'flame';
 // geometry and materials, and the scene owns all GPU resources.
 export function createExhibits() {
   const stone = new THREE.Group();
+  const plastic = createPlinth('plastic'), metal = createPlinth('metal');
+  stone.add(plastic, metal);
   const flame = createGlassArt();
-  const ready = createStoneArt().then(model => { stone.add(model); });
-  const models = { stone, flame };
+  const mineral = new THREE.Group();
+  mineral.position.y = plinthHeight;
+  stone.add(mineral);
+  const ready = createStoneArt().then(model => { mineral.add(model); });
   const mount = new THREE.Group();
-  const sizes = { stone: 3.65, flame: 2.75 };
-  for (const kind of ['stone', 'flame'] as const) {
-    const model = models[kind];
-    model.scale.multiplyScalar(sizes[kind]);
-    mount.add(model);
-  }
+  flame.scale.multiplyScalar(2.75);
+  mount.add(stone, flame);
 
-  // The two street collectibles are sculptures on low illuminated plinths.
+  // Keep the small mineral legible at a distance with a full-size chalk halo.
   // Called after ready, when the stone's surface scan is available.
   function collectible(kind: StreetPrint) {
     const group = new THREE.Group();
-    const object = models[kind].clone();
+    if (kind === 'stone') {
+      const base = plastic.clone();
+      base.visible = true;
+      const halo = new THREE.Mesh(new THREE.PlaneGeometry(1.24, 1.24).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ map: exhibitionMark('stone'), transparent: true,
+          toneMapped: false, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }));
+      group.add(base, mineral.clone(), halo);
+      return group;
+    }
+    const object = flame.clone();
     object.visible = true;
     object.position.y = .10;
     const base = new THREE.Mesh(new THREE.CylinderGeometry(.46, .49, .08, 48),
       new THREE.MeshStandardMaterial({ color: 0x202533, roughness: .64 }));
     base.position.y = .06;
     const trim = new THREE.Mesh(new THREE.TorusGeometry(.455, .017, 6, 48).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: kind === 'stone' ? 0x72ddff : 0xffb970, toneMapped: false }));
+      new THREE.MeshBasicMaterial({ color: 0xffb970, toneMapped: false }));
     trim.position.y = .1;
     group.add(object, base, trim);
     return group;
   }
 
-  function reveal(kind: StreetPrint, position: THREE.Vector3, scale: number) {
+  function reveal(kind: StreetPrint, position: THREE.Vector3, scale: number, surface: PlinthSurface = 'metal') {
     mount.visible = scale > 0;
     mount.position.copy(position);
     mount.scale.setScalar(scale);
     stone.visible = kind === 'stone';
+    plastic.visible = surface === 'plastic';
+    metal.visible = surface === 'metal';
     flame.visible = kind === 'flame';
   }
   return { mount, ready, collectible, reveal };
@@ -80,8 +91,8 @@ export function exhibitionMark(kind: StreetPrint) {
   c.fillStyle = shade;
   c.fillRect(-100, -100, 200, 200);
   c.restore();
-  c.lineWidth = 2.2;
-  c.strokeStyle = kind === 'stone' ? '#90d4dce0' : '#ffd287dc';
+  c.lineWidth = kind === 'stone' ? 7 : 2.2;
+  c.strokeStyle = kind === 'stone' ? '#56e6ff' : '#ffd287dc';
   for (let i = 0; i < 4; i++) {
     c.beginPath();
     const start = i * Math.PI / 2;

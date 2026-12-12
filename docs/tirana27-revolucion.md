@@ -76,18 +76,22 @@ Both buttons work from the start of every story mission. Slingshot also plays on
 
 ### Street art
 
-Tap a street art icon or press the corresponding number. Each effect is available from the first mission and can be used again once the animation finishes. The gold bar shows the remaining time. In story missions, these effects are cosmetic. In the bonus, the three ingredients fill the marked pavement panels.
+Tap a street art icon or press the corresponding number for an immediate effect. Each effect is available from the first mission and can be used again once the animation finishes. The gold bar shows the remaining time. In story missions, these effects are cosmetic. In the bonus, the three ingredients fill the marked pavement panels.
+
+**First person** opens automatically for street art and the Slingshot star display. Hold the icon or its number key to preview, drag across the street or use **I J K L** to look up, left, down or right, then release to play. You can keep walking while holding a preview. The mission clock keeps running. The regular follow camera returns when the effect finishes. Tap the **1P / 3P** camera button or press **V** to change the viewing mode for this session.
+
+Turning changes where the next firework opens above the skyline. Earlier bursts stay in their original part of the sky. The star ribbon turns with the view. Street art stays on the nearby pavement once the print is released. In the bonus mission each mural has a fixed panel. Looking around leaves the panel and its scoring unchanged.
 
 | Key | Animation |
 | --- | --- |
 | 1 | An egg leaves a white and gold splash. |
 | 2 | A tomato leaves red pulp and seeds. |
-| 3 | A paper print reveals a 3D stone sculpture on the pavement. |
+| 3 | A print reveals a small scanned stone on a display base. The teal plastic base makes a short hollow tap and the brushed metal base rings. The two alternate with each reveal. |
 | 4 | A paper print reveals a green glass soda bottle sculpture with a printed flame emblem. |
-| 5 | Turi holds a long festival light low across his body with both hands. The camera opens on his profile and pulls back to reveal the skyline. Five red bursts light the stars in sequence, with sparks and a red glow on the street. Reduced motion keeps the camera steady and fades the bursts in place. |
+| 5 | Turi holds a long festival light low across his body with both hands. Five red bursts light the stars in sequence, with sparks and a red glow on the street. In third person the camera opens on his profile and pulls back to reveal the skyline. Reduced motion keeps the camera steady and fades the bursts in place. |
 | 8 | A paper bag marked MIELL leaves a cloud of flour and a white T27 pavement stencil. |
 
-The two sculptures also appear on low plinths as collectibles. Their positions and bonuses are unchanged. The camera briefly moves closer while Turi stands still. Walking, nearby warnings or the reduced motion setting keep the normal gameplay view. Only the paper travels through the air. The sculptures remain on the pavement.
+The two sculptures also appear on low plinths as collectibles. Their positions and bonuses are unchanged. The camera briefly shows more detail when Turi stands still. Reduced motion turns off the automatic close-up. Only the paper travels through the air. The sculptures remain on the pavement.
 
 The stone uses a Poly Haven scan. The sealed bottle has a reflective glass surface, a metallic crown and a Tirana 27 label. The egg and tomato use smoothed Kenney meshes, with detail from Poly Haven scans. Card prints use an ambientCG paper surface. Street sounds include recorded wet splashes and a different sample for each firework. Synthesized sounds cover missing audio. See [asset credits and licenses](../webapp/public/assets/tirana-streets/revolucion/CREDITS.md).
 
