@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Group, Quaternion, Vector3 } from '../webapp/node_modules/three/build/three.module.js';
 import { noteColors, popTimes, slingDuration } from '../webapp/src/games/tiranastreets-november/revolucion/neon.mjs';
 import { createStarSouvenir } from '../webapp/src/games/tiranastreets-november/revolucion/starSouvenir.ts';
-import { createSilverChimes } from '../webapp/src/games/tiranastreets-november/revolucion/silverChimes.ts';
+import { createNeonShow } from '../webapp/src/games/tiranastreets-november/revolucion/neonShow.ts';
 
 test('Turi’s souvenir lights up on the three notes and stays steady with reduced motion', () => {
   const { group, update } = createStarSouvenir();
@@ -34,58 +33,72 @@ test('the pickup can be displayed separately while sharing the batched mesh data
   }
 });
 
-test('the ribbon follows both palms and keeps all three silver notes attached', () => {
-  const { group, update } = createSilverChimes();
-  assert.equal(group.visible, false);
-  const wood = new Group();
-  const right = new Vector3(), turn = new Quaternion();
-  const notes = popTimes.map((_,i) => group.getObjectByName('Note ' + (i+1)));
-  const ribbon = group.children.find(c => c.geometry?.type === 'PlaneGeometry').geometry;
-  const vertices = ribbon.attributes.position;
-  const width = ribbon.parameters.widthSegments;
-  const length = ribbon.parameters.heightSegments;
-  function center(row) {
-    const i = row * (width + 1);
-    return new Vector3().fromBufferAttribute(vertices,i)
-      .lerp(new Vector3().fromBufferAttribute(vertices,i + width), .5);
+test('one ribbon carries the star and its motion does not change the pickup pose', () => {
+  const { group, pendant, update } = createStarSouvenir();
+  const stand = group.clone();
+  const bands = group.getObjectsByProperty('name', 'Shiriti');
+  assert.equal(bands.length, 1);
+  const [band] = bands;
+  const rest = pendant.position.clone();
+  for (const at of popTimes) {
+    update(at, false);
+    assert.ok(pendant.position.y < rest.y);
+    const center = band.position.y + (rest.y - band.position.y) * band.scale.y;
+    assert.ok(Math.abs(pendant.position.y - center) < 1e-6);
+    assert.equal(band.scale.x, 1);
+    assert.equal(band.scale.z, 1);
+    assert.deepEqual(stand.getObjectByName('Ylli').position, rest);
+    assert.equal(stand.getObjectByName('Shiriti').scale.y, 1);
+    update(at, true);
+    assert.deepEqual(pendant.position, rest);
+    assert.equal(band.scale.y, 1);
   }
-  for (let i = 0; i < 115; i++) {
-    const time = i/60;
-    wood.position.set(.24, 1.32, .35);
-    wood.rotation.set(.09, .14, time * .3);
-    right.set(-.17 + .08 * Math.cos(4*time), 1.3 + .05*Math.sin(9*time), .41);
-    turn.setFromAxisAngle(new Vector3(1,0,0), .21*Math.cos(5*time));
-    update(wood, right, turn, time, 1, false);
-    assert.equal(ribbon.attributes.position, vertices);
-    assert.ok(center(0).distanceTo(wood.localToWorld(new Vector3(-.012,.076,0))) < 1e-6);
-    assert.ok(center(length).distanceTo(new Vector3(0,.075,0).applyQuaternion(turn).add(right)) < 1e-6);
-    for (const bead of notes) {
-      let separation = Infinity;
-      for (let row = 0; row <= length; row++) separation = Math.min(separation, center(row).distanceTo(bead.position));
-      assert.ok(separation < bead.scale.x);
-    }
-  }
-  update(wood, right, turn, slingDuration, 0, false);
-  assert.equal(group.visible, false);
 });
 
-test('one silver bead responds per note, and reduced motion keeps the display still', () => {
-  const { group, update } = createSilverChimes();
-  const wood = new Group(), right = new Vector3(-.23,0,0), turn = new Quaternion();
-  const notes = popTimes.map((_,i) => group.getObjectByName('Note ' + (i+1)));
-  const pulses = () => notes.map(b => b.material.uniforms.pulse.value);
-  assert.deepEqual(notes.map(b => b.material.uniforms.note.value.getHex()), noteColors);
-  const shape = () => notes.map(b => [...b.position, ...b.scale, ...b.quaternion]);
-  let still;
-  for (const [i,time] of popTimes.entries()) {
-    update(wood, right, turn, time, 1, false);
-    assert.deepEqual(pulses(), popTimes.map((_,j) => Number(i === j)));
-    const before = shape();
-    update(wood, right, turn, time, 1, false);
-    assert.deepEqual(shape(), before);
-    update(wood, right, turn, time, 1, true);
-    assert.deepEqual(pulses(), [0,0,0]);
-    still ??= shape();
-    assert.deepEqual(shape(), still);
+test('only the current musical star becomes silver, including when a frame skips a beat', () => {
+  const { group, update, dispose } = createNeonShow();
+  const spheres = group.children.filter(mesh => mesh.geometry.type === 'SphereGeometry');
+  assert.equal(spheres.length, 1);
+  const [orb] = spheres;
+  assert.equal(orb.visible, false);
+  const pose = () => [...orb.position, ...orb.scale, ...orb.quaternion];
+  for (const linked of [false, true]) {
+    for (const tall of [false, true]) {
+      const show = (age, still = false) => update(linked ? 1 + age : -1, age, linked, still, tall);
+      for (const i of [0, 2, 0, 1, 2]) {
+        const start = i ? popTimes[i - 1] : .22;
+        show(start);
+        assert.equal(orb.visible, true);
+        assert.equal(orb.material.uniforms.note.value.getHex(), noteColors[i]);
+        assert.equal(Math.sign(orb.position.x), i - 1);
+        assert.ok(orb.scale.x > 0);
+        const initial = pose();
+        show(start);
+        assert.deepEqual(pose(), initial);
+        show(start, true);
+        const still = pose();
+        show(popTimes[i] - .001, true);
+        assert.equal(orb.material.uniforms.pulse.value, 0);
+        assert.deepEqual(pose(), still);
+      }
+      show(popTimes.at(-1));
+      assert.equal(orb.visible, false);
+      show(.22);
+      show(slingDuration);
+      assert.equal(orb.visible, false);
+    }
   }
+  update(-1, .22, false, false, false);
+  update(.9, -1, false, false, false);
+  assert.equal(orb.visible, false);
+  assert.equal(group.visible, true);
+  update(-1, -1, false, false, false);
+  assert.equal(group.visible, false);
+  const freed = new Set();
+  for (const resource of [orb.geometry, orb.material]) {
+    resource.addEventListener('dispose', () => freed.add(resource));
+  }
+  dispose();
+  assert.equal(freed.size, 2);
+  assert.equal(group.children.length, 0);
 });

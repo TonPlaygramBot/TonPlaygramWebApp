@@ -13,7 +13,6 @@ import { cheerDuration, cheerPulse } from './cheer.mjs';
 import { artDuration, festivalFrame } from './artActions.mjs';
 import { createFestivalSign } from './festivalSign';
 import { createStarSouvenir } from './starSouvenir';
-import { createSilverChimes } from './silverChimes';
 import { slingDuration } from './neon.mjs';
 import { createSlipPose, slipWeight } from './slipPose';
 
@@ -128,7 +127,6 @@ function player(gltf: GLTF, original: boolean) {
   const inflatable = createCheerBat();
   const sign = createFestivalSign();
   const souvenir = createStarSouvenir();
-  const chimes = createSilverChimes();
   const band = musicWristband(), cuffs = [band, band.clone()];
   const balance = createSlipPose(model, bones);
   const leftPalm = new THREE.Vector3(), rightPalm = new THREE.Vector3();
@@ -189,7 +187,8 @@ function player(gltf: GLTF, original: boolean) {
   for (const [side, wrist] of wrists.entries()) {
     wrist.getWorldQuaternion(tilt);
     for (const [name, bend] of Object.entries({
-      thumb: [.64,.87,1.07], middle: [.61,.88,.91], ring: [.68,.87,.88], pinky: [.45,.64,.78], index: [.21,.08,-.72]
+      thumb: side ? [-.08,.03,.10] : [.64,.87,1.07], middle: [.61,.88,.91],
+      ring: [.68,.87,.88], pinky: [.45,.64,.78], index: [.21,.08,-.72]
     })) {
       for (const [i, angle] of bend.entries()) {
         const bone = bones.get((side ? 'righthand' : 'lefthand') + name + (i + 1));
@@ -200,50 +199,60 @@ function player(gltf: GLTF, original: boolean) {
       }
     }
   }
-  const handFrames = [-.43,.43].map(roll => new THREE.Quaternion().setFromAxisAngle(forwardAxis, roll)
-    .multiply(new THREE.Quaternion(0, Math.SQRT1_2, Math.SQRT1_2, 0)));
-  const palmFrames = handFrames.map(q => q.clone().invert());
-  const wristAngle = new THREE.Euler(0, 0, 0, 'ZXY');
-  const clasp = new THREE.Quaternion();
+  const handFrame = new THREE.Quaternion().setFromAxisAngle(forwardAxis, -.43)
+    .multiply(new THREE.Quaternion(0, Math.SQRT1_2, Math.SQRT1_2, 0));
+  const gripFrame = handFrame.clone().invert();
+  // These two skins label the pointing finger as thumb and the short
+  // opposing digit as index. Use the actual end joint on each skin.
+  const fingertip = bones.get('righthandthumb4') ?? bones.get('righthandthumb3')!;
+  const touchFrame = new THREE.Quaternion().setFromEuler(new THREE.Euler(-.21,.88,.06,'YXZ'))
+    .multiply(new THREE.Quaternion(0, Math.SQRT1_2, Math.SQRT1_2, 0));
+  const wristScale = new THREE.Vector3();
+  const leftHand = wrists[0];
   const forearms = [bones.get('leftforearm')!, bones.get('rightforearm')!];
   const ornament = souvenir.group;
-  function present(age: number, weight: number, first: boolean, tall: boolean, look: number, reduced: boolean) {
-    const beat = reduced ? 0 : Math.sin((age - .22) * Math.PI * 2 / .54);
+  function present(age: number, weight: number, first: boolean, tall: boolean, look: number,
+    moving: number, reduced: boolean) {
+    const beat = souvenir.update(age, reduced);
     const lift = THREE.MathUtils.smoothstep(age, .03, .22) * (1 - THREE.MathUtils.smoothstep(age, 1.5, 1.86));
-    const open = reduced ? 1 : THREE.MathUtils.smoothstep(age, .14, .54) * (1 - THREE.MathUtils.smoothstep(age, 1.19, 1.67));
-    const height = first ? 1.492 + .45 * THREE.MathUtils.clamp(look - .15, -.94, .78) : 1.35;
-    const width = first ? (tall ? .099 : .189) : .31;
-    const spread = first && tall ? .8 + .47 * open : .5 + .67 * open;
-    const sway = .009 * beat * lift;
-    // The wooden souvenir stays in the left palm. The right hand carries the
-    // hanging chimes out to the side in time with the first note.
-    bones.get('spine2')!.rotateY(-.044 * lift);
-    for (const [i, wrist] of wrists.entries()) {
-      const x = i ? -width * spread : width;
-      const y = i ? height - .012 + .016*beat : height - sway;
-      point.set(THREE.MathUtils.lerp(i ? -.33 : .33, x, lift) + sway,
-        THREE.MathUtils.lerp(1.005, y, lift), THREE.MathUtils.lerp(.16, first ? .445 : .32, lift));
-      solveHumanoidLimb(model, bones, i ? 'right' : 'left', model.localToWorld(point));
-      const roll = (i ? 1 : -1) * (.087 + sway * 3);
-      palm.setFromEuler(wristAngle.set(.21*(1-lift)-.13, i ? -.09 : .09, roll));
-      palm.multiply(handFrames[i]).premultiply(model.getWorldQuaternion(tilt));
-      wrist.quaternion.copy(wrist.parent!.getWorldQuaternion(parent).invert()).multiply(palm);
-    }
-    for (const { bone, base } of upperBody) bone.quaternion.slerp(base, 1 - weight);
+    // Bring the souvenir closer as Turi looks up or walks, so the star
+    // stays within reach even when his right shoulder swings back.
+    const gaze = THREE.MathUtils.clamp(look - .15, -.44, .44);
+    const height = first ? 1.448 + gaze * (gaze > 0 ? .22 : .38) : 1.29;
+    const depth = first ? .365 - .17 * Math.max(0, gaze) - .02 * moving : .27;
+    const side = first ? (tall ? .028 : .061) : .169;
+    bones.get('spine2')!.rotateY(.13 * lift);
+    point.set(THREE.MathUtils.lerp(.33, side, lift), THREE.MathUtils.lerp(1.005, height, lift),
+      THREE.MathUtils.lerp(.16, depth, lift));
+    solveHumanoidLimb(model, bones, 'left', model.localToWorld(point));
+    ornament.rotation.set(.21*(1-lift)-.13, .09, -.087, 'ZXY');
+    palm.copy(ornament.quaternion).multiply(handFrame).premultiply(model.getWorldQuaternion(tilt));
+    leftHand.quaternion.copy(leftHand.parent!.getWorldQuaternion(parent).invert()).multiply(palm);
     posingFingers = true;
     for (const { bone, base } of fingers) {
       base.copy(bone.quaternion);
       const target = curled.get(bone);
       if (target) bone.quaternion.slerp(target, weight);
     }
-    // Sample the final wrists after blending so the ribbon ends stay put
-    // through a walk cycle, even on the first and last frames.
-    model.getWorldQuaternion(parent).invert();
+    // Tap the face of the star as each note sounds. Sample the fingertip in
+    // the wrist frame so the animation follows both rigs through a walk cycle.
+    ornament.visible = true;
+    ornament.scale.setScalar(THREE.MathUtils.smoothstep(Math.min(age, slingDuration - age), 0, .09));
+    model.worldToLocal(leftHand.localToWorld(ornament.position.set(.020,.099,-.010)));
+    const rest = reduced ? 0 : (1 - beat) * THREE.MathUtils.smoothstep(age, .22, .36);
+    souvenir.pendant.localToWorld(point.set(-.018 - rest*.028,-.009 - rest*.013,-.014));
+    palm.copy(touchFrame).premultiply(model.getWorldQuaternion(tilt));
+    hand.worldToLocal(fingertip.getWorldPosition(rightPalm));
+    rightPalm.multiply(hand.getWorldScale(wristScale)).applyQuaternion(palm);
+    point.sub(rightPalm);
+    point.lerp(model.localToWorld(leftPalm.set(-.3,1.05,.16)), 1-lift);
+    solveHumanoidLimb(model, bones, 'right', point);
+    hand.quaternion.copy(hand.parent!.getWorldQuaternion(parent).invert()).multiply(palm);
+    for (const { bone, base } of upperBody) bone.quaternion.slerp(base, 1 - weight);
+    model.worldToLocal(leftHand.localToWorld(ornament.position.set(.020,.099,-.010)));
+    ornament.quaternion.copy(model.getWorldQuaternion(parent).invert())
+      .multiply(leftHand.getWorldQuaternion(tilt)).multiply(gripFrame);
     for (const [i, wrist] of wrists.entries()) {
-      const location = i ? rightPalm : ornament.position;
-      model.worldToLocal(wrist.localToWorld(location.set(i ? -.020 : .020,.099,-.010)));
-      const orientation = i ? clasp : ornament.quaternion;
-      orientation.copy(parent).multiply(wrist.getWorldQuaternion(tilt)).multiply(palmFrames[i]);
       const cuff = cuffs[i];
       model.worldToLocal(wrist.getWorldPosition(cuff.position));
       model.worldToLocal(forearms[i].getWorldPosition(point));
@@ -251,10 +260,6 @@ function player(gltf: GLTF, original: boolean) {
       cuff.visible = true;
       cuff.scale.setScalar(weight);
     }
-    ornament.visible = true;
-    ornament.scale.setScalar(THREE.MathUtils.smoothstep(Math.min(age, slingDuration - age), 0, .09));
-    chimes.update(ornament, rightPalm, clasp, age, weight, reduced);
-    souvenir.update(age, reduced);
   }
 
   let lift = 0;
@@ -347,8 +352,8 @@ function player(gltf: GLTF, original: boolean) {
       for (const { bone, beforeToss } of upperBody) bone.quaternion.slerp(beforeToss, 1 - toss);
     }
     if (guard > 0 && raised < .001) reaction(guard, THREE.MathUtils.smoothstep(risk, .75, .96));
-    ornament.visible = chimes.group.visible = cuffs[0].visible = cuffs[1].visible = false;
-    if (display > 0) present(slingAge, display, firstPerson, tall, lookPitch, reduced);
+    ornament.visible = cuffs[0].visible = cuffs[1].visible = false;
+    if (display > 0) present(slingAge, display, firstPerson, tall, lookPitch, moving, reduced);
     sign.group.visible = false;
     if (pose > 0) {
       const panel = festivalFrame(showAge, reduced);
@@ -394,7 +399,7 @@ function player(gltf: GLTF, original: boolean) {
   const release = prepareHumanMaterials(model);
   prepareTuriWardrobe(model, selectedTuriOutfit());
   const { wear, displayModels } = attachGear(model, bones, original);
-  model.add(inflatable, sign.group, ornament, chimes.group, ...cuffs);
+  model.add(inflatable, sign.group, ornament, ...cuffs);
   animate(0, 0, false);
   function dispose() {
     group.removeFromParent();

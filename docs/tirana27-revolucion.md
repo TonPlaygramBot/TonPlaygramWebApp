@@ -88,9 +88,11 @@ Pick up the red inflatable baseball bat marked **27** near the start of any stor
 
 ### Neon combo
 
-Tap **Laser** or press **6** for a fan of stage lights and three musical stars above Turi. When **Slingshot** lights up, tap it or press **7** before the bar runs out. An elastic ribbon pops the stars in sequence. The third note grants five seconds of free sprint and restores up to ten resolve, once per objective. Replaying the combo still plays the show.
+Tap **Laser** or press **6** for a fan of stage lights and three musical stars above Turi. When **Slingshot** lights up, tap it or press **7** before the bar runs out. Each star turns into a silver sphere in turn and pops into confetti on its note. The third note grants five seconds of free sprint and restores up to ten resolve, once per objective. Replaying the combo still plays the show.
 
-Both buttons work from the start of every story mission. Slingshot also plays on its own without a bonus. In both camera views Turi lifts the carved souvenir in his left hand. His right hand spreads a festival ribbon to the side. Three silver beads stay on the ribbon and light up in time with the three notes. The matching model on the street is a separate sprint collectible. The light show, street art and cheer take turns, and Turi can keep walking. The show has no effect on people, vehicles, drones or street hazards. Reduced motion keeps the follow camera steady, holds the ribbon and stars still and fades the confetti.
+Both buttons work from the start of every story mission. Slingshot also plays on its own without a bonus. In either camera view, Turi lifts the carved souvenir in his left hand. His right index finger taps the gold star in the middle of its amber ribbon to the beat of the music. Hold **7** to preview the first note and release to play all three.
+
+The matching model on the street is a separate sprint collectible. The light show, street art and cheer take turns, and Turi can keep walking. The show has no effect on people, vehicles, drones or street hazards. Reduced motion keeps the follow camera steady, holds the ribbon and stars still and fades the confetti.
 
 ### Street art
 
@@ -98,7 +100,7 @@ Tap a street art icon or press the corresponding number for an immediate effect.
 
 **First person** opens automatically for street art and the Slingshot star display. Hold the icon or its number key to preview, drag across the street or use **I J K L** to look up, left, down or right, then release to play. You can keep walking while holding a preview. The mission clock keeps running. The regular follow camera returns when the effect finishes. Tap the **1P / 3P** camera button or press **V** to change the viewing mode for this session.
 
-Turning changes where the next firework opens above the skyline. Earlier bursts stay in their original part of the sky. The star ribbon turns with the view. Street art stays on the nearby pavement once the print is released. In the bonus mission each mural has a fixed panel. Looking around leaves the panel and its scoring unchanged.
+Turning changes where the next firework opens above the skyline. Earlier bursts stay in their original part of the sky. The musical stars turn with the view. Street art stays on the nearby pavement once the print is released. In the bonus mission each mural has a fixed panel. Looking around leaves the panel and its scoring unchanged.
 
 | Key | Animation |
 | --- | --- |
