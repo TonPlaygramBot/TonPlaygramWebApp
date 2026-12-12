@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { begin, distance, joinTour, step } from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
-import { cityReadings, scoreTour, walkOut } from '../webapp/src/games/tiranastreets-november/revolucion/cityTour.mjs';
-import { districts, toWorld } from '../webapp/src/games/tiranastreets-november/revolucion/cityWalk.mjs';
+import { cityReadings, scoreTour, stepWalk, tryLeave, walkOut } from '../webapp/src/games/tiranastreets-november/revolucion/cityTour.mjs';
+import { directionsTo, districts, toLocal, toWorld } from '../webapp/src/games/tiranastreets-november/revolucion/cityWalk.mjs';
 import { preset } from '../webapp/src/games/tiranastreets-november/revolucion/session.mjs';
 import { nextCamera, turnCamera } from '../webapp/src/games/tiranastreets-november/revolucion/sessionCamera.mjs';
 import { fixedClock, tick } from '../webapp/src/games/tiranastreets-november/revolucion/fixedClock.mjs';
@@ -218,4 +218,149 @@ test('tour controls are unavailable in Story, bonus, practice, observer and bloc
   s.contact.risk = .25;
   assert.equal(walkOut(s, 1), false);
   assert.equal(s.tour.walking, false);
+});
+
+test('the stick alone can traverse every gathering in Free Protest and open Sandbox', () => {
+  for (const [mode,from,to] of [['free',6,1], ['sandbox',1,6], ['free',0,3], ['sandbox',5,4]]) {
+    const s = start(mode,{district:from}), t = s.tour, traffic = t.traffic;
+    const budget = (directionsTo(from,s.player,to).distance / 2.5 + 15) / tick;
+    const visited = [from];
+    for (let n = 0; n < budget && (t.walking || t.district !== to); n++) {
+      // Use the graph only to generate stick input. Never mark a destination.
+      const yaw = directionsTo(t.district,s.player,to).yaw - s.session.camera.yaw;
+      const before = world(s), wasWalking = t.walking;
+      tap(s,{x:Math.sin(yaw), y:Math.cos(yaw), sprint:true});
+      assert.equal(t.destination,-1);
+      if (wasWalking !== t.walking) {
+        assert.ok(distance(before,world(s)) < .15, 'no jump at a district boundary');
+        if (wasWalking) visited.push(t.district);
+      }
+      if (s.outcome) break;
+    }
+    assert.equal(s.outcome,'');
+    assert.equal(s.tour,t);
+    assert.equal(t.traffic,traffic);
+    assert.equal(t.district,to);
+    assert.equal(t.walking,false);
+    assert.equal(t.joinSerial,visited.length-1);
+    if (from === 6) assert.deepEqual(visited,[6,0,5,2,1]);
+    if (from === 1) assert.deepEqual(visited,[1,2,5,0,6]);
+  }
+});
+
+test('turning back through both ends or a crossing rejoins exactly once and keeps local progress', () => {
+  const ends = districts.flatMap((_,i) => [[i,0,2.98],[i,0,-71.98]]);
+  for (const [district,x,z] of [...ends,[0,8.68,-1],[3,-8.68,-5],[4,8.68,-51.1]]) {
+    const s = start('free',{district}), t = s.tour, seed = s.session.config.seed;
+    const out = {x:Math.sign(x), y:x ? 0 : -Math.sign(z)};
+    Object.assign(s.player,{x,z,vx:4.2*out.x,vz:-4.2*out.y});
+    s.session.rounds = 1;
+    s.session.progress = .46;
+    const before = world(s);
+    tap(s,out);
+    assert.ok(t.walking && t.leftLane);
+    assert.ok(Math.abs(distance(before,world(s))-.07) < 1e-6);
+    for (let n=1; n<8; n++) tap(s,out);
+    assert.equal(t.joinSerial,0);
+    for (let n=0; n<50 && t.walking; n++) tap(s,{x:-out.x,y:-out.y});
+    assert.equal(t.walking,false);
+    assert.equal(t.joinSerial,1);
+    assert.equal(t.district,district);
+    assert.equal(s.session.config.seed,seed);
+    assert.equal(s.session.rounds,1);
+    assert.equal(s.session.progress,.46);
+    tap(s,{},12);
+    assert.equal(t.joinSerial,1);
+    assert.equal(t.walking,false);
+  }
+});
+
+test('a rotated crossing preserves world heading, motion, selected kit and inventory', () => {
+  const s = start('sandbox'), t = s.tour;
+  commandArcade(s,{type:'select',kind:'ink'});
+  tap(s,{});
+  turnCamera(s.session.camera,.8,.35);
+  s.session.camera.zoom = 1.3;
+  const pitch = s.session.camera.pitch, bearing = heading(s);
+  s.duel.player.health = 81;
+  s.duel.player.ammo.ink = 3;
+  s.duel.player.dash = .2;
+  s.session.dash = .2;
+  s.equipped.vest = true;
+  s.armor = 24;
+  assert.ok(walkOut(s));
+  assert.equal(t.kit,'ink');
+  assert.equal(s.duel.player.dash,0);
+  assert.equal(s.session.dash,0);
+  assert.ok(s.session.camera.pitch < 0);
+  const angle = districts[3].yaw - districts[0].yaw;
+  const vx = Math.cos(angle)*4.2, vz = -Math.sin(angle)*4.2;
+  const local = toLocal(0,toWorld(3,{x:-8.115,z:-5}));
+  Object.assign(s.player,{x:local.x,z:local.z,vx,vz});
+  const yaw = Math.atan2(vx,-vz) - s.session.camera.yaw;
+  const before = world(s);
+  tap(s,{x:Math.sin(yaw), y:Math.cos(yaw)});
+  assert.equal(t.district,3);
+  assert.equal(t.walking,false);
+  assert.ok(Math.abs(distance(before,world(s))-.07) < 1e-6);
+  assert.ok(Math.abs(s.player.vx-4.2) < 1e-6 && Math.abs(s.player.vz) < 1e-6);
+  assert.ok(Math.cos(heading(s)-bearing) > .999999);
+  assert.ok(Math.abs(s.session.playerYaw+Math.PI/2) < 1e-6);
+  assert.equal(s.session.camera.pitch,pitch);
+  assert.equal(s.session.camera.zoom,1.3);
+  assert.equal(s.duel.player.selected,'ink');
+  assert.equal(s.duel.player.ammo.ink,3);
+  assert.equal(s.duel.player.health,81);
+  assert.equal(s.duel.player.armor,24);
+  assert.ok(s.equipped.vest);
+});
+
+test('automatic transitions are suspended while paused, observing or in contact', () => {
+  const s = start();
+  s.player.z = 3.05;
+  s.contact.risk = .5;
+  assert.equal(tryLeave(s,0,3),false);
+  s.contact.risk = 0;
+  assert.equal(tryLeave(s,0,3),true);
+  s.player.z = 1;
+  stepWalk(s,idle,0,begin);
+  assert.equal(s.tour.joinSerial,0);
+  s.contact.risk = .5;
+  stepWalk(s,idle,tick,begin);
+  assert.equal(joinTour(s),false);
+  s.contact.risk = 0;
+  s.session.camera.kind = 'spectator';
+  stepWalk(s,idle,tick,begin);
+  assert.equal(joinTour(s),false);
+  assert.equal(s.tour.joinSerial,0);
+  s.session.camera.kind = 'first';
+  stepWalk(s,idle,tick,begin);
+  assert.equal(s.tour.joinSerial,1);
+  assert.equal(s.tour.walking,false);
+});
+
+test('a manual stroll can leave and return without a menu, waiting for clearance at a parked bay', () => {
+  const s = start();
+  tap(s,{use:true});
+  tap(s,{use:true});
+  assert.equal(s.session.item.phase,'equipped');
+  assert.ok(walkOut(s));
+  tap(s,{},8);
+  assert.equal(s.tour.walking,true);
+  assert.equal(s.tour.leftLane,false);
+  Object.assign(s.player,{x:0,z:3.1});
+  tap(s,{});
+  assert.ok(s.tour.leftLane);
+  Object.assign(s.player,{x:7.9,z:-14});
+  tap(s,{});
+  assert.ok(s.tour.walking);
+  assert.ok(Math.abs(s.player.x-7.9) < 1e-6);
+  for (let n=0; n<50 && s.tour.walking; n++) {
+    const before = world(s);
+    tap(s,{x:-1});
+    assert.ok(distance(before,world(s)) <= 4.2*tick + 1e-6);
+  }
+  assert.equal(s.tour.joinSerial,1);
+  assert.equal(s.tour.walking,false);
+  assert.equal(s.session.item.phase,'equipped');
 });

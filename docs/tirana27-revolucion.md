@@ -16,7 +16,7 @@ Choose the mode below the Revolucion title. All three share the city, the charac
 
 ### Walking between gatherings
 
-Choose **Starting district** in Free Protest, or select **Turi** and **Open square** in Riot Sandbox. Skënderbej is the default. The opening event sets the scene for a fictional gathering. The director then responds to the crowd.
+Start Free Protest or choose **Open square** in Riot Sandbox. Turi starts at Skënderbej unless you change the optional **Starting district**. The opening event sets the scene for a fictional gathering. The director then responds to the crowd.
 
 | District | Landmark in the game | Opening event |
 | --- | --- | --- |
@@ -29,12 +29,20 @@ Choose **Starting district** in Free Protest, or select **Turi** and **Open squa
 | Durrësit | Rruga e Durrësit, Ministria e Arsimit | Moving march |
 
 1. **Complete a district** by leading two calls, or combining one call with a successful rally ball pass or a scoring tag. A check appears beside each completed district. You can leave before finishing.
-2. Open **Districts** under the camera controls. Pick a destination or tap **Walk freely** to leave the gathering on foot. The list gives straight-line distances. The compass shows the remaining walking distance and turns with the camera. Follow the gold arrows along the connected streets and squares. Changing the destination updates the directions in place.
-3. Walk into a district ring and tap **Join** to start its gathering. The button names the nearby district, even if you were heading somewhere else. Turi keeps his position and viewing direction as the new crowd appears.
+2. **Walk out** with the stick or WASD. Cross either end of the gathering or a side street connected to the pavement. Walk into another gathering to join it automatically. Turi carries his velocity, view direction, equipment, rally ball and selected Kit across the transition. A small gap between entry and exit prevents repeated switches at the edge.
+3. **Districts** is optional. Choose a destination for a compass and gold arrows. A marked route lets you pass through intermediate gatherings without joining. Tap **Join** at the desired ring, or **Walk freely** to return to automatic entry. A pending arrest temporarily prevents district changes.
 
 Between gatherings you can move, sprint, change camera and pause. Street activities, crowd encounters, Spectator and Sandbox events resume at a gathering. The walking routes use authored paths across the map, including the Lana crossing. Buildings and interiors outside those paths are scenery. Only the active gathering simulates a crowd.
 
 During one run, each district remembers completed calls, passes, tag score, cleared stars and claimed Cheer and Neon bonuses. Joining creates a fresh local crowd. Turi keeps his gear, remaining Kit stock, health, armor, stamina, resolve and unspent sprint bonus. **Restart simulation** returns to the chosen starting district and clears the tour. Story progress stays in its own save.
+
+### Encounters on foot
+
+A passing Lancia starts a three-colour challenge. Follow the arrow and turn the camera toward the car. Tap **Ngjyros** or press **F** once for each colour while the prompt is available. Each stamp adds a layer of paint. Finish all three on one pass to earn four seconds of free sprint. The challenge tally lasts for the tour. It is independent of the rally ball, district score and Story save.
+
+A civilian patrol can arrive between gatherings. The car brakes with visible lights, the doors open and members of Shqiponjat and Operacionalja leave the front seats. One character at a time can start the existing warning and arrest sequence. Hold or repeatedly tap **Rezisto** or **H**. After a release or the end of the pursuit the crew returns and the car leaves. The simulation clock controls the vehicle, door movement, crew and contact. Pause freezes them together.
+
+The van and saloon are original models inspired by a grey Volkswagen Transporter and Lancia Thema with dark glass. The passing saloon has cosmetic body trim and festival paint. The patrol also reuses the Career Fiat Punto GT by Karol Miklas and Audi A8 by everhard from the [vehicle collection](../webapp/public/assets/tirana-streets/vehicle-collection/ATTRIBUTION.md), both under CC BY 4.0. They use the shared Career material and wheel helpers. These two GLBs have no independent door hinges, so animated door panels are layered over their bodywork. The street layer uses the existing walking corridors and a single moving vehicle at a time.
 
 The roster shows **Protestues** and **Policë** separately. The total excludes Turi and is capped at 100. Previous officer settings open with Turi. The spectator camera remains available.
 
@@ -255,7 +263,7 @@ The campaign is fiction set in 2027. Its election count, reporter, characters an
 
 From the repository root, run `node --test test/tirana27-revolucion*.test.mjs` for campaign rules, animation timing, landmark placement and walkability on the shared map and `npm run test:navigation --prefix webapp -- TiranaStreetsLobbyNovember retiredGames` for lobby and catalog navigation.
 
-Run `npm run test:navigation --prefix webapp -- Revolucion.navigation CityPanel SessionLook ViewControls.navigation FrameBudget supportFleet` for mode selection, district travel and rejoining, save isolation, pause and restart, camera gestures, resolution scaling and parked vehicle cleanup. Run `npm run build --prefix webapp` for the full build. The first build downloads and verifies the game's shared assets.
+Run `npm run test:navigation --prefix webapp -- Revolucion.navigation CityPanel SessionUI SessionLook ViewControls.navigation FrameBudget supportFleet streetVehicles` for mode selection, district travel and rejoining, save isolation, pause and restart, camera gestures, resolution scaling and parked vehicle cleanup. Run `npm run build --prefix webapp` for the full build. The first build downloads and verifies the game's shared assets.
 
 For a local simulation benchmark run `RV_BENCH=1 node test/tirana27-revolucion-crowdSim.test.mjs`. It reports candidate pairs and tick timings after warmup. Frame rates require a separate WebGL test on the intended device. For visual checks try 360×800, 390×844 and 430×932. Try a pass, a surge and a camera change at each density, then restart and return to Story.
 

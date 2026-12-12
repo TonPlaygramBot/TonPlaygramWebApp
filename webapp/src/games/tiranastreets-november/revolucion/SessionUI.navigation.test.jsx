@@ -1,0 +1,125 @@
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { begin } from './campaign.mjs';
+import { stepTraffic } from './cityTraffic.mjs';
+import { walkOut } from './cityTour.mjs';
+import { preset } from './session.mjs';
+import { LiveHUD, Setup, sessionHUD } from './SessionUI';
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+let host, root;
+
+beforeEach(() => {
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+});
+
+// Follow a moving car using the same relative angle as the on-screen arrow.
+function followUntil(s, ready) {
+  for (let i = 0; i < 900; i++) {
+    const car = sessionHUD(s).traffic;
+    if (car && ready(car)) return car;
+    if (car) s.session.camera.yaw += car.heading;
+    stepTraffic(s, {}, 1/60);
+  }
+  throw new Error('No matching encounter in 15 seconds');
+}
+
+function show(s, stamp) {
+  const view = sessionHUD(s);
+  act(() => root.render(<LiveHUD view={view} camera={s.session.camera} stamp={stamp} travel={vi.fn()}>
+    {view.contact && <div className="rv-contact">Rezisto</div>}
+    <div className="rv-controls"><div className="rv-stick" /><button>Sprint</button></div>
+  </LiveHUD>));
+}
+
+test.each(['free', 'sandbox'])('%s explains automatic walking and keeps directions optional', mode => {
+  const config = preset(mode);
+  act(() => root.render(<Setup config={config} />));
+  expect(host.textContent).toContain('automatikisht');
+  expect(host.querySelector('.rv-district-choice')).toBeTruthy();
+  const s = begin(0, false, config);
+  show(s);
+  expect(host.querySelector('.rv-traffic')).toBeNull();
+  act(() => host.querySelector('.rv-city-toggle').click());
+  expect(host.querySelector('dialog p').textContent).toContain('Për udhëzime');
+  expect(host.querySelectorAll('button[data-district]')).toHaveLength(7);
+});
+
+test('practice does not advertise travel and entering a street dismisses the Sandbox event menu', () => {
+  act(() => root.render(<Setup config={{...preset('sandbox'), practice:'guard'}} />));
+  expect(host.textContent).not.toContain('automatikisht');
+  expect(host.querySelector('.rv-district-choice')).toBeNull();
+  const s = begin(0, false, preset('sandbox'));
+  show(s);
+  act(() => host.querySelector('.rv-live-tools [aria-expanded]').click());
+  expect(host.querySelector('.rv-direct')).toBeTruthy();
+  walkOut(s);
+  show(s);
+  expect(host.querySelector('.rv-direct')).toBeNull();
+  expect(host.querySelector('.rv-city-toggle')).toBeTruthy();
+});
+
+test('Ngjyros follows the real camera bearing, cooldown and three-colour challenge', () => {
+  const s = begin(0, false, preset('free'));
+  const stamp = vi.fn(() => stepTraffic(s, {stamp:true}, 1/60));
+  walkOut(s, 2);
+  const car = followUntil(s, v => v.canStamp);
+  const yaw = s.session.camera.yaw + car.heading;
+  s.session.camera.yaw = yaw - Math.PI / 2;
+  show(s, stamp);
+  expect(host.querySelector('.rv-traffic').textContent).toContain('Kthehu nga makina');
+  expect(host.querySelector('.rv-traffic-bearing').textContent).toContain(car.distance + ' m');
+  expect(host.querySelector('.rv-traffic-bearing svg').style.transform).toBe('rotate(' + sessionHUD(s).traffic.heading + 'rad)');
+  expect(host.querySelector('.rv-stamp')).toBeNull();
+  s.session.camera.yaw = yaw;
+  show(s);
+  expect(host.querySelector('.rv-stamp')).toBeNull();
+  for (let colours = 1; colours <= 3; colours++) {
+    followUntil(s, v => v.canStamp);
+    show(s, stamp);
+    const button = host.querySelector('.rv-stamp');
+    expect(button.getAttribute('aria-keyshortcuts')).toBe('F');
+    expect(button.getAttribute('aria-label')).toBe('Ngjyros');
+    expect(host.querySelector('.rv-city-join')).toBeTruthy();
+    expect(host.querySelector('.rv-city-compass')).toBeTruthy();
+    expect(host.querySelector('.rv-stick')).toBeTruthy();
+    expect(host.querySelector('.rv-live-hint')).toBeNull();
+    act(() => button.click());
+    show(s, stamp);
+    expect(stamp).toHaveBeenCalledTimes(colours);
+    expect(host.querySelectorAll('.rv-traffic-progress i[data-filled=true]')).toHaveLength(colours);
+    expect(host.querySelector('.rv-stamp')).toBeNull();
+    if (colours < 3) expect(host.querySelector('.rv-traffic').textContent).toContain('Ngjyra u shtua!');
+  }
+  expect(host.querySelector('.rv-traffic').textContent).toContain('3/3');
+  expect(host.querySelector('.rv-traffic').textContent).toContain('Sfida u krye');
+  expect(sessionHUD(s).traffic.completed).toBe(1);
+  expect(s.boost).toBe(4);
+});
+
+test('a patrol has no paint action and an arrest warning takes priority over any car', () => {
+  const s = begin(0, false, preset('free'));
+  walkOut(s);
+  const stamp = vi.fn();
+  followUntil(s, car => car.canStamp);
+  for (const field of ['risk', 'distress']) {
+    s.contact[field] = .3;
+    show(s, stamp);
+    expect(host.querySelector('.rv-contact')).toBeTruthy();
+    expect(host.querySelector('.rv-traffic, .rv-stamp, .rv-city-join')).toBeNull();
+    expect(host.querySelector('.rv-stick')).toBeTruthy();
+    s.contact[field] = 0;
+  }
+  const patrol = followUntil(s, car => !car.lancia);
+  show(s, stamp);
+  expect(host.querySelector('.rv-traffic').textContent).toContain(patrol.title);
+  expect(host.querySelector('.rv-traffic-progress, .rv-stamp, .rv-contact')).toBeNull();
+});

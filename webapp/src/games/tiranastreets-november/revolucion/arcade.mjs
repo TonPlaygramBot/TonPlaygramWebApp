@@ -25,7 +25,7 @@ const clamp = n => Math.max(0, Math.min(100, n));
 const approach = (t, dt) => Math.max(0, t - dt);
 const isFirst = s => s.session ? s.session.camera.kind === 'first' : s.view.enabled;
 
-function pose(facing) {
+export function pose(facing) {
   return {
     selected: /** @type {Kit|null} */ (null), action: /** @type {Action|null} */ (null),
     brain: /** @type {import('./arcadeMind.mjs').ArcadeBrain|undefined} */ (undefined),

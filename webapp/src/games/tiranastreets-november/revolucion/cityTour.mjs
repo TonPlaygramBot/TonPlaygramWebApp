@@ -1,6 +1,9 @@
-import { districts, toWorld, toLocal, directionsTo, walkCity } from './cityWalk.mjs';
+import { districts, toWorld, toLocal, directionsTo, walkCity, leavesLane, gatheringAt } from './cityWalk.mjs';
+import { createTraffic } from './cityTraffic.mjs';
 import { cancelArcade } from './arcade.mjs';
-import { stepCamera } from './sessionCamera.mjs';
+import { stepCamera, turnCamera } from './sessionCamera.mjs';
+import { keepInLane } from './streetLayout.mjs';
+import { createTrucks } from './waterCycle.mjs';
 
 export function supportsWalk(config) {
   return !!config && (config.mode === 'free' || (config.mode === 'sandbox' && !config.practice));
@@ -9,6 +12,8 @@ export function supportsWalk(config) {
 // A venue changes the opening crowd beat and the seeded simulation, never
 // the geometry or saved chapter. The original square keeps its original seed.
 const openings = ['gather', 'march', 'chant', 'arrival', 'clash', 'gather', 'march'];
+const parked = districts.map((_, i) => createTrucks(0, i));
+const wrap = yaw => Math.atan2(Math.sin(yaw), Math.cos(yaw));
 
 export function tourConfig(config) {
   if (!supportsWalk(config)) return config;
@@ -23,6 +28,10 @@ export function startTour(session, seed) {
   if (session.director.event === 'march') session.director.target.z = -21;
   return {
     district, seed, destination: -1, walking: false, y: 0,
+    leftLane: false, joinSerial: 0, traffic: createTraffic(session.config.seed),
+    kit: /** @type {import('./arcade.mjs').Kit | null} */ (null),
+    aim: /** @type {{kind:string,pitch:number,travelPitch:number}|null} */ (null),
+    progress: districts.map(() => 0),
     completed: /** @type {number[]} */ ([]), rounds: districts.map(() => 0),
     passes: districts.map(() => 0), tags: districts.map(() => 0),
     stars: districts.map(() => null), cheerAt: districts.map(() => -1), neonAt: districts.map(() => -1),
@@ -49,28 +58,33 @@ export function cityReadings(s) {
   };
 }
 
-// Leaving a gathering keeps the avatar in the same coordinate frame. Travel
-// suspends encounters, and a new gathering is created only on explicit join.
+// A natural exit and a menu departure share the same transition. Suspend
+// transient contact input but keep the movement vector in the current frame.
 export function walkOut(s, destination = -1) {
   const t = s.tour;
   if (!t || s.outcome || !Number.isInteger(destination) || destination < -1 || destination >= districts.length) return false;
   const u = s.session;
-  if (u.camera.kind === 'spectator' || (!t.walking && s.contact.risk > 0)) return false;
+  if (u.camera.kind === 'spectator' || s.contact.risk > 0) return false;
   if (!t.walking) {
+    scoreTour(s);
+    t.leftLane = false;
     t.stars[t.district] = s.starMist;
     t.cheerAt[t.district] = s.cheer.usedAt;
     t.neonAt[t.district] = s.neon.usedAt;
+    t.kit = s.duel.player.selected;
     cancelArcade(s);
-    u.action = u.guard = u.push = false;
-    u.dash = u.impact = s.stagger = s.blur = s.gearNoticeTime = s.noticeTime = 0;
-    s.player.vx = s.player.vz = 0;
-    s.sprinting = false;
+    s.chanting = u.action = u.guard = u.push = false;
+    u.dash = u.dashX = u.dashY = u.cooldown = u.pushTime = u.impact = 0;
+    s.stagger = s.blur = s.gearNoticeTime = s.noticeTime = 0;
     s.view.held = undefined;
     u.camera.arcade = false;
-    if (u.camera.kind === 'follow') u.camera.pitch = Math.min(u.camera.pitch, -.36);
-    if (u.camera.kind === 'overview') u.camera.pitch = -1.36;
-    s.duel.player.selected = s.duel.player.action = null;
-    s.duel.player.reaction = s.duel.player.stun = s.duel.player.fall = 0;
+    // The third-person boom must stay above the street while the kit is
+    // packed. Restore the original aim if the player did not change views.
+    const {kind, pitch} = u.camera;
+    turnCamera(u.camera,0,0);
+    t.aim = t.kit && pitch !== u.camera.pitch ? {kind, pitch, travelPitch:u.camera.pitch} : null;
+    Object.assign(s.duel.player, { selected:null, action:null, reaction:0, stun:0, fall:0,
+      dash:0, cooldown:0, rest:0, slow:0, guard:0, reach:0 });
     s.duel.shots.length = s.duel.zones.length = s.duel.effects.length = 0;
     s.duel.sounds.length = s.hazards.length = 0;
     t.walking = true;
@@ -80,8 +94,24 @@ export function walkOut(s, destination = -1) {
   return true;
 }
 
-export function stepWalk(s, input, dt) {
+// Called after integrating the stick and before the encounter lane clamps.
+// Keep the exact continuous step on the same pavement instead of moving to
+// a departure point. A wall or a pending arrest keeps the normal collision.
+export function tryLeave(s, previousX, previousZ) {
+  const t = s.tour, p = s.player;
+  if (!t || t.walking || (p.x === previousX && p.z === previousZ) || !leavesLane(t.district,p)) return false;
+  if (!walkOut(s)) return false;
+  const moved = walkCity(t.district, {x:previousX,z:previousZ}, p);
+  p.x = moved.x;
+  p.z = moved.z;
+  t.y = moved.y;
+  t.leftLane = true;
+  return true;
+}
+
+export function stepWalk(s, input, dt, create) {
   const t = s.tour, u = s.session, p = s.player;
+  if (!t?.walking || s.outcome || !(dt > 0) || u.camera.kind === 'spectator') return;
   const { x, y } = stepCamera(u.camera, p, input, dt);
   const magnitude = Math.hypot(x,y);
   s.sprinting = input.sprint && magnitude > .1 && (s.boost > 0 || s.stamina > (s.sprinting ? 0 : 18));
@@ -90,14 +120,20 @@ export function stepWalk(s, input, dt) {
   const ease = 1 - Math.exp(-12*dt);
   const vx = p.vx + (x*speed - p.vx) * ease, vz = p.vz + (-y*speed - p.vz) * ease;
   const moved = walkCity(t.district, p, {x:p.x+vx*dt, z:p.z+vz*dt});
-  if (dt > 0) {
-    p.vx = (moved.x - p.x) / dt;
-    p.vz = (moved.z - p.z) / dt;
-  }
+  p.vx = (moved.x - p.x) / dt;
+  p.vz = (moved.z - p.z) / dt;
   p.x = moved.x;
   p.z = moved.z;
   t.y = moved.y;
-  if (Math.hypot(p.vx,p.vz) > .12) u.playerYaw = Math.atan2(-p.vx,-p.vz);
+  if (u.camera.kind === 'first') u.playerYaw = -u.camera.yaw;
+  else if (Math.hypot(p.vx,p.vz) > .12) u.playerYaw = Math.atan2(-p.vx,-p.vz);
+  if (!t.leftLane && leavesLane(t.district, p)) t.leftLane = true;
+  // A marked route may pass through several gatherings en route to its
+  // chosen ring. Preserve the explicit Join control for those walks.
+  if (create && t.destination < 0 && !s.contact.risk) {
+    const i = gatheringAt(t.district, p, !t.leftLane);
+    if (i >= 0 && enter(s,create,i,true)) return;
+  }
   if ((t.time -= dt) <= 0) refresh(s);
 }
 
@@ -108,6 +144,7 @@ export function scoreTour(s) {
   if (!t || t.walking) return;
   const u = s.session, i = t.district;
   t.rounds[i] = u.rounds;
+  t.progress[i] = u.progress;
   t.passes[i] = u.item.score;
   t.tags[i] = s.duel.score;
   if (!u.rounds || u.rounds < 2 && !u.item.score && !s.duel.score || t.completed.includes(i)) return;
@@ -119,23 +156,46 @@ export function scoreTour(s) {
 
 export function joinDistrict(s, create) {
   const t = s.tour;
-  if (!t?.walking || s.outcome) return false;
+  if (!t?.walking || s.outcome || s.contact.risk || s.session.camera.kind === 'spectator') return false;
   refresh(s);
-  const i = t.nearby;
-  if (i < 0) return false;
+  return t.nearby >= 0 && enter(s, create, t.nearby, false);
+}
+
+function enter(s, create, i, automatic) {
+  const t = s.tour;
   const u = s.session, p = toLocal(i, toWorld(t.district, s.player));
+  // Wait for clearance alongside a parked vehicle. Joining at a point
+  // inside its collider would snap Turi sideways on the following tick.
+  const x = p.x;
+  keepInLane(p,0,parked[i]);
+  if (x !== p.x) return false;
   const next = create(0, false, {...u.config, seed:t.seed, district:i});
   const live = next.session;
-  Object.assign(next.player, {x:p.x,z:p.z});
-  // Preserve the actual world-space view when the local lane rotates.
-  const yaw = u.camera.yaw - districts[t.district].yaw + districts[i].yaw;
-  Object.assign(live.camera, u.camera, {yaw: Math.atan2(Math.sin(yaw),Math.cos(yaw)), arcade:false});
-  live.playerYaw = -live.camera.yaw;
+  // Positions use both translation and rotation. Velocity and facing use
+  // just the rotation, with the camera's clockwise yaw in the other sense.
+  const angle = districts[t.district].yaw - districts[i].yaw;
+  const c = Math.cos(angle), sn = Math.sin(angle);
+  const {vx,vz} = s.player;
+  Object.assign(next.player, {x:p.x,z:p.z, vx:c*vx+sn*vz, vz:c*vz-sn*vx});
+  // A deliberate Join starts with free hands, as before. During an
+  // uninterrupted walk Turi returns to the item he was carrying.
+  const kit = automatic ? t.kit : null;
+  Object.assign(live.camera, u.camera, {yaw:wrap(u.camera.yaw-angle), arcade:!!kit});
+  if (kit && t.aim?.kind === u.camera.kind && t.aim.travelPitch === u.camera.pitch) {
+    live.camera.pitch = t.aim.pitch;
+  }
+  live.playerYaw = wrap(u.playerYaw+angle);
+  next.duel.player.selected = kit;
+  next.duel.player.facing = -live.playerYaw;
   live.rounds = t.rounds[i];
+  live.progress = t.progress[i];
   live.item.score = live.relief = t.passes[i];
-  if (u.item.phase === 'equipped' || u.item.phase === 'packed') live.item.phase = 'packed';
+  if (u.item.phase === 'equipped' || u.item.phase === 'packed') {
+    live.item.phase = automatic ? u.item.phase : 'packed';
+  }
   next.elapsed = s.elapsed;
   next.nextEffect += s.elapsed;
+  next.sprinting = s.sprinting;
   next.stamina = s.stamina;
   next.resolve = s.resolve;
   next.boost = s.boost;
@@ -153,7 +213,9 @@ export function joinDistrict(s, create) {
   next.duel.player.ammo = {...s.duel.player.ammo};
   next.duel.bob = s.duel.bob;
   next.duel.shake = s.duel.shake;
-  next.tour = {...t, walking:false, district:i, y:0, destination:-1, nearby:-1};
+  Object.assign(t,{walking:false, district:i, y:0, destination:-1, nearby:-1, leftLane:false, kit:null, aim:null});
+  t.joinSerial++;
+  next.tour = t;
   next.notice = districts[i].short + ' · Lead two calls';
   next.noticeTime = 2.6;
   next.events.push('rally');

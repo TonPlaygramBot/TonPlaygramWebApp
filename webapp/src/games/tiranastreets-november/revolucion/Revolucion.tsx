@@ -117,7 +117,8 @@ function hud(s: March) {
   const { risk, marcherRisk, distress, detained, officers, support, officer, attending, surrender, surrenderTime } = s.contact;
   const units = supportUnits.filter(({unit}) => support.some(person => person.visible && person.unit === unit));
   const closest = support[(risk > 0 ? officer : attending) - officers.length];
-  const activeUnit = s.session ? s.session.crowd.agents[s.contact.ownerId]?.unit : closest?.unit;
+  const activeUnit = s.tour?.walking ? s.tour.traffic.crew.find(a => a.id === s.contact.ownerId)?.unit :
+    s.session ? s.session.crowd.agents[s.contact.ownerId]?.unit : closest?.unit;
   const nearby = supportUnits.find(({unit}) => unit === activeUnit)?.name ?? 'FNSH';
   const task = s.civic ? civicTask(s) : null;
   const warning = s.hazards.find(h => h.age < 0);
@@ -197,7 +198,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const [bonus, setBonus] = useState(false);
   const [setup, setSetup] = useState<SessionConfig | null>(null);
   const [run, setRun] = useState<SessionConfig | null>(null);
-  const controls = useRef<{guard?: boolean, dodge?: boolean, use?: boolean, event?: EventKey}>({});
+  const controls = useRef<{guard?: boolean, dodge?: boolean, use?: boolean, stamp?: boolean, event?: EventKey}>({});
   const [attempt, setAttempt] = useState(0);
   const [phase, setPhase] = useState<Phase>('loading');
   const [preview, setPreview] = useState<1 | 2 | 3 | keyof typeof truckNames>(1);
@@ -349,6 +350,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           if (liveInput) {
             liveInput.dodge = padActions.dodge = liveInput.use = padActions.use = false;
             liveInput.event = padActions.event = undefined;
+            liveInput.stamp = padActions.stamp = false;
             liveInput.art = liveInput.neon = undefined;
             liveInput.cheer = false;
             liveInput.action = holding;
@@ -525,7 +527,12 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     const down = (e: KeyboardEvent) => {
       if (e.target instanceof Element && e.target.closest('.rv-city-sheet')) return;
       if (e.code === 'Escape' || e.code === 'KeyP') return pause();
-      if (march.tour?.walking && !movementKeys.has(e.code) &&
+      if (march.tour?.walking && e.code === 'KeyF' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+        if (!e.repeat) controls.current.stamp = true;
+        return;
+      }
+      if (march.tour?.walking && e.code !== 'KeyH' && !movementKeys.has(e.code) &&
           !['KeyJ','KeyL','KeyI','KeyK','Minus','Equal','KeyV'].includes(e.code)) return;
       if (march.contact.surrenderTime > 0) return;
       if (e.code === 'KeyH' && march.contact.risk && !e.altKey && !e.ctrlKey && !e.metaKey) {
@@ -619,7 +626,8 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const filledSegments = view.task ? view.index + view.task.percent / 100 : view.push * chapter.stops.length;
   const pauseButton = <button className="rv-icon" onClick={pause} aria-label="Pause"><Pause size={21} fill="currentColor" /></button>;
   const prompt = view.response ? 'Release for the reply' : (contest && view.clash.window ? 'Tap ' : 'Hold ') + view.action;
-  const liveTuri = view.live && !view.live.city?.walking && view.live.camera !== 'spectator' && view.live.camera !== 'overview';
+  const livePlayer = view.live && view.live.camera !== 'spectator' && (view.live.city?.walking || view.live.camera !== 'overview');
+  const liveTuri = livePlayer && !view.live?.city?.walking;
   const cheerLabel = view.cheer === 'spent' ? 'Next objective' : view.cheer === 'busy' ? 'Wait' : '+' + cheerBonus + (view.live ? 's sprint' : 's');
   const kit = !!view.arcade?.selected;
   const handsBusy = !!view.arcade?.action || march.session?.item.phase === 'passing';
@@ -735,13 +743,13 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       </div>
     </section>}
     {playing && march.session && view.live && <LiveHUD view={view.live} camera={march.session.camera}
-      travel={travel} changeCamera={toggleView} queue={e => controls.current.event = e}
+      travel={travel} stamp={() => { controls.current.stamp = true; }} changeCamera={toggleView} queue={e => controls.current.event = e}
       use={useBall} dodge={() => controls.current.dodge = true}
       tools={<>{soundButton}{pauseButton}{!view.live.city?.walking && <TankLevels trucks={view.trucks} />}</>}>
       {liveTuri && classicActions}
-      {liveTuri && view.contact.distress > 0 && <div className="rv-distress" aria-hidden="true"
+      {livePlayer && view.contact.distress > 0 && <div className="rv-distress" aria-hidden="true"
         style={{ opacity: view.contact.distress }} />}
-      {liveTuri && <ContactWarning contact={view.contact} />}
+      {livePlayer && <ContactWarning contact={view.contact} />}
       <div className="rv-controls">
         <MovementStick className="rv-stick" label={view.live.camera === 'spectator' ? 'Move camera' : 'Move Turi'}
           disabled={false} deadzone={.08} claim={() => true} release={() => {}}
@@ -823,7 +831,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           }} />}
       </div>
     </section>}
-    {playing && !surrender && (!march.session || liveTuri) && (
+    {playing && !surrender && (!march.session || livePlayer) && (
       view.contact.risk > 0 ? <ResistanceButton input={resistance.current} progress={view.contact.resistance} /> :
       view.contact.respite > 0 ? <div className="rv-released" role="status">U çlirove</div> : null)}
     {playing && !surrender && view.arcade && <ArcadeBar story={!march.session} view={view.arcade}
@@ -842,7 +850,8 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         {phase === 'paused' && <>
           <p>Follow the arrow to the ring. Tap Push in contact. During an arrest, tap or hold Rezisto (H) to break free.</p>
           <p>Hold E in the ring. F picks up, equips and passes the ball to the turquoise circle. Hold R to guard or tap Q to dodge.</p>
-          {view.live.city && <p>Open the district menu to walk through Tirana. Follow the gold arrows and tap Join at a ring. Lead two calls or combine a call with a pass or tag. Find the builder’s glove to clear glowing stars for sprint bonuses.</p>}
+          {view.live.city && <><p>Walk straight out of a gathering and enter the next one on foot. Districts is optional. On a marked route, follow the arrows and tap Join at the ring. Lead two calls or combine a call with a pass or tag.</p>
+          <p>While walking, face the passing Lancia and tap Ngjyros (F) three times for a four-second sprint boost. Hold Rezisto (H) during an arrest. Find the builder’s glove to clear glowing stars for sprint bonuses.</p></>}
           {kitHelp}
           <GearBar equipped={view.equipped} armor={view.armor} detailed />
           <p>V cycles cameras. Drag or use I J K L to look around. Pinch or use + / − to zoom. Spectator moves the camera independently.</p>

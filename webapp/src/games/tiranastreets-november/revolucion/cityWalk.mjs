@@ -88,6 +88,36 @@ function projection(p, { a, dx, dz, lengthSq }) {
   return Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / lengthSq));
 }
 
+// The encounter lane is just inside its wider paved corridor. Test beyond
+// the kerb before a lateral exit so brushing an ordinary wall cannot make
+// a crowd disappear. Both ends of the lane extend onto the path network.
+export function leavesLane(index, { x, z }) {
+  if (z < -72 || z > 3) return true;
+  if (Math.abs(x) <= 8.7) return false;
+  const probe = toWorld(index, { x:Math.sign(x) * 9.35, z });
+  for (const edge of corridors) {
+    const t = projection(probe, edge);
+    const dx = probe.x - edge.a.x - t*edge.dx, dz = probe.z - edge.a.z - t*edge.dz;
+    if (dx*dx + dz*dz <= edge.radius ** 2) return true;
+  }
+  return false;
+}
+
+// Require a short walk inside the lane before joining. The gap between
+// entrance and exit keeps diagonal motion near an edge from toggling modes.
+export function gatheringAt(index, position, skipOrigin = false) {
+  const world = toWorld(index, position);
+  for (let i = 0; i < districts.length; i++) {
+    if (skipOrigin && i === index) continue;
+    // The farthest entry corner is under 72 m from the district origin.
+    const d = districts[i];
+    if (Math.abs(world.x-d.x) > 72 || Math.abs(world.z-d.z) > 72) continue;
+    const local = i === index ? position : toLocal(i, world);
+    if (Math.abs(local.x) <= 8.1 && local.z >= -71.4 && local.z <= 2.4) return i;
+  }
+  return -1;
+}
+
 // Project to the nearest edge only if the step left the union of all paths.
 // Moving diagonally into a kerb keeps the component along the pavement.
 function constrain(p) {
