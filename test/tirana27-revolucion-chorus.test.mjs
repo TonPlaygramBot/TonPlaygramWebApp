@@ -24,7 +24,7 @@ for (const kind of ['chalk','nova','flare','ink','bloom']) {
     const s=play(), d=s.duel;
     const old=d.actors.map(a=>a.duel.ammo[kind]);
     use(s,kind);
-    const log=run(s,178);
+    const log=run(s,kind==='nova'?254:178);
     const members=d.chorus.members;
     assert.ok(members.length>1 && members.length<=5);
     const hits=log.filter(e=>e.group);
@@ -41,7 +41,7 @@ for (const kind of ['chalk','nova','flare','ink','bloom']) {
     assert.equal(d.chorus.blocks,hits.filter(e=>e.result==='blocked').length);
     assert.equal(d.chorus.contacts,hits.filter(e=>e.result==='hit').length);
     assert.equal(d.last.author,-1);
-    assert.equal(s.events.filter(e=>e==='novaPulse').length,kind==='nova'?12:0);
+    assert.equal(s.events.filter(e=>e==='novaPulse').length,kind==='nova'?20:0);
     assert.ok(d.score<=1);
     assert.ok(d.shots.length<=32);
     assert.equal(walkOut(s),true);

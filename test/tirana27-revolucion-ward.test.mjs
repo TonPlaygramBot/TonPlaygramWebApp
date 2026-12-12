@@ -163,7 +163,7 @@ test('a continuous display has both visible blocks and open recovery beats, with
   const {s,officer:a}=scene(),d=s.duel;
   const marks=[];
   for(const cmd of [{type:'select',kind:'nova'},{type:'down'},{type:'up'}])commandArcade(s,cmd);
-  for(let i=0;i<190;i++){
+  for(let i=0;i<285;i++){
     s.elapsed+=tick;
     prepareArcade(s,{x:0,y:0},tick);
     finishArcade(s,tick);
@@ -173,7 +173,7 @@ test('a continuous display has both visible blocks and open recovery beats, with
     }
     d.sounds.length=0;
   }
-  assert.equal(marks.length,12);
+  assert.equal(marks.length,20);
   assert.equal(new Set(marks.map(m=>m.effect.id)).size,marks.length);
   assert.ok(marks.some(m=>m.effect.result==='blocked' && m.level>.2));
   assert.ok(marks.some(m=>m.effect.result==='hit' && !m.level && m.phase==='recover'));

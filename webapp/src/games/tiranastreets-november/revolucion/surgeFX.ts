@@ -1,7 +1,9 @@
 import * as T from 'three';
+import { festivalGrain } from './festivalGlow';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { gripPoint, type Effect, type Shot, type ArcadePose, type startArcade } from './arcade.mjs';
-import { novaPulse } from './arcadeGrip.mjs';
+import { novaFrame } from './arcadeGrip.mjs';
+import { festivalStick, starCount, starStart, starSpacing } from './festivalStick';
 
 type Frame = { player: { x: number; z: number }; duel: ReturnType<typeof startArcade>; elapsed?: number };
 type Zone = Frame['duel']['zones'][number];
@@ -17,7 +19,7 @@ const spriteBudget = 672, sparkBudget = 528;
 const sparkColors = [white, sun, rose, ember, sun, aqua];
 const novaColors = [0xff384b, 0x31d7ff, 0xfeac26, 0xc84dff];
 
-// A faceted astrolabe and a blown-glass, star-stoppered flask. Pack all
+// A five-star festival light and a blown-glass, star-stoppered flask. Pack all
 // opaque metalwork and gems of a given prop into one vertex-coloured draw.
 function ornament(nova: boolean) {
   const parts: T.BufferGeometry[] = [];
@@ -47,18 +49,7 @@ function ornament(nova: boolean) {
     }), hue, x, y, z - size * .075);
   }
   if (nova) {
-    add(new T.OctahedronGeometry(.035).scale(1, 3.72, 1), 0x7f4eef, 0, -.009, 0);
-    for (let i = -1; i < 2; i++) {
-      add(new T.TorusGeometry(.105, i ? .004 : .007, 6, 36).rotateY(i * .74),
-        i ? 0xdf8094 : sun, 0, .171, 0);
-    }
-    star(0, .171, 0, .075, sun);
-    for (let i = 0; i < 5; i++) {
-      const a = i * tau / 5;
-      star(.107 * sin(a), .171 + .107 * cos(a), .006, .023, i % 2 ? rose : white);
-    }
-    add(new T.OctahedronGeometry(.032), aqua, 0, .171, .013);
-    add(new T.OctahedronGeometry(.028), sun, 0, -.097, 0);
+    festivalStick(add);
   } else {
     for (const [y, radius] of [[-.126, .057], [.104, .027], [.176, .029]]) {
       add(new T.TorusGeometry(radius, .004, 6, 24).rotateX(PI / 2), sun, 0, y, 0);
@@ -117,9 +108,10 @@ function crystal() {
 // A single camera-facing draw contains smoke, curling flame, soft haloes
 // and bright star cores. Columns store per-instance data, not orientation.
 const smoke = 0, fire = 1, halo = 2, gleam = 3, streak = 4, bloom = 5;
-function sprites() {
+function sprites(grain: T.DataTexture) {
   const m = new T.ShaderMaterial({
     transparent: true, depthWrite: false, toneMapped: false,
+    uniforms: { grain: { value: grain } },
     vertexShader: `
       varying vec2 p;
       varying vec3 tint;
@@ -146,6 +138,14 @@ function sprites() {
       varying vec2 p;
       varying vec3 tint;
       varying float alpha, phase, mode;
+      uniform sampler2D grain;
+      // Advect two scales of noise through the silhouette. Use the
+      // simulation's phase so every wisp holds still during a pause.
+      float billows(vec2 uv) {
+        float coarse = texture2D(grain,uv).r;
+        float fine = texture2D(grain,uv*3.7+vec2(.12,.018*coarse)).r;
+        return .71*coarse+.29*fine-.5;
+      }
       void main() {
         float d = dot(p,p);
         if (d > 1.) discard;
@@ -153,24 +153,30 @@ function sprites() {
         vec3 c = tint;
         float a;
         if (mode < .5) {
-          float curl = .17*sin(8.*p.x+phase) * sin(7.*p.y-2.*phase);
-          a = (1.-smoothstep(.03,.88,d+curl))*feather;
-          c += .092*p.y + .042*curl;
+          vec2 uv = p*.045-vec2(.019,.031)*phase;
+          float n = billows(uv);
+          float curl = .10*sin(8.*p.x+phase)*sin(7.*p.y-2.*phase)-.46*n;
+          a = (1.-smoothstep(.03,.88,d+curl))*feather*(.8+.62*n);
+          c *= .94 + .44*p.y + .51*n;
+          c += .042*(1.-d);
         } else if (mode < 1.5) {
           float t = p.y*.5+.5;
           float swirl = sin(6.*p.y-3.*phase) + .5*sin(10.*p.y-5.*phase+.6);
-          float x = p.x + .24*t*swirl;
+          float n = billows(p*vec2(.068,.041)-vec2(.008,.094)*phase);
+          float x = p.x + t*(.22*swirl+.26*n);
           float tip = .91+.08*sin(phase*3.);
           float f = length(vec2(x*(1.+1.18*t), (t-.32)*1.51));
           f += t*.20*sin(9.*x+phase+3.*p.y) + .063*sin(17.*x+5.*p.y-4.*phase);
-          a = (1.-smoothstep(tip-.23,tip,f))*feather;
-          c = mix(tint,vec3(1.,.41,.016),1.-smoothstep(.33,.74,f));
+          f += n*(.21+.57*t);
+          a = (1.-smoothstep(tip-.26,tip,f))*feather;
+          c = mix(tint,vec3(1.,.35,.009),1.-smoothstep(.33,.74,f));
           c = mix(c,vec3(1.,.97,.54),1.-smoothstep(.09,.46,f+.41*t));
         } else if (mode < 2.5) {
           a = exp(-4.8*d) * feather;
         } else if (mode < 3.5) {
-          float rays = 1.-smoothstep(.012,.06,abs(p.x*p.y));
-          a = max(rays*feather,1.-smoothstep(.02,.32,d));
+          float rays = 1.-smoothstep(.01,.043,abs(p.x*p.y));
+          float star = 1.-smoothstep(.007,.031,abs(p.x*p.x-p.y*p.y));
+          a = max((rays+.62*star*(1.-d))*feather,1.-smoothstep(.02,.32,d));
           c = mix(c,vec3(1.,1.,.94),1.-smoothstep(.01,.23,d));
         } else if (mode < 4.5) {
           float u = .5 + .5*p.x;
@@ -181,7 +187,8 @@ function sprites() {
           // Expanding scalloped rim with a core that cools before its edge.
           float theta = atan(p.y,p.x);
           float curl = .08*sin(5.*theta+phase*5.)+.04*cos(13.*theta-phase*7.);
-          float r = sqrt(d)*(1.+curl);
+          float n = billows(p*.06-phase*.041);
+          float r = sqrt(d)*(1.+curl+.24*n);
           float ridge = 1.-smoothstep(.0,.14,abs(r-.71));
           float core = 1.-smoothstep(.13,.76,r+phase*.43);
           a = (.75*ridge+core)*feather;
@@ -247,7 +254,9 @@ function buildPool(group: T.Group) {
   const totem = pool('Nova', new T.InstancedMesh(ornament(true), enamel(), maxCarriers));
   const flask = pool('Flare trim', new T.InstancedMesh(ornament(false), enamel(), maxShots + maxCarriers));
   const glass = pool('Flare crystal', crystal(), 3);
-  const sprite = pool('Firelight', sprites(), 2);
+  let seed = 2743;
+  const grain = festivalGrain(() => (seed = 16807*seed % 2147483647) / 2147483647);
+  const sprite = pool('Firelight', sprites(grain), 2);
   const ring = pool('Sun circles', sigils(), 1);
   const shards = pool('Stardust', new T.InstancedMesh(new T.OctahedronGeometry(1),
     new T.MeshBasicMaterial({ toneMapped: false }), sparkBudget));
@@ -301,20 +310,26 @@ function buildPool(group: T.Group) {
     const a = p.action, kind = a?.kind ?? p.selected;
     if (p.fall || p.reach || p.guard > .2 || !isSurge(kind)) return;
     if (kind === 'flare' && (a?.spent || p.ammo?.flare === 0)) return;
-    const { x, y, z } = gripPoint(actor, p);
+    const { x, y, z } = gripPoint(actor, p, calm);
     if (kind === 'flare') return bottle(x, y, z, -p.facing, .1, t * 2);
-    const pulse = calm ? 0 : novaPulse(a);
+    const frame = novaFrame(p,calm);
     pose.position.set(x, y, z);
-    pose.rotation.set(0, -p.facing + .23 * sin(t * 1.6), 0);
+    pose.rotation.set(frame.pitch, -p.facing + frame.yaw, 0, 'YXZ');
     pose.scale.setScalar(1);
     pose.updateMatrix();
     emit(totem, pose.matrix);
-    const r = .169 + pulse * .041;
-    const shade = novaColors[(a?.pulses ?? 0) % novaColors.length];
-    light(halo, x, y + .171, z, r, r, .6, t, shade);
-    const offset = .048;
-    light(gleam, x - offset * sin(p.facing), y + .171, z + offset * cos(p.facing),
-      .035 + .02 * pulse, .048 + .022 * pulse, .87, t, aqua);
+    // Use this instance's own basis so the animated light travels along
+    // the same face the hands are carrying, even at a steep camera tilt.
+    const matrix = pose.matrix.elements;
+    const beat = calm ? 0 : Math.max(0,(a?.pulses ?? 0)-1);
+    const row = beat % starCount;
+    const shade = novaColors[beat % novaColors.length];
+    const r = .102 + frame.pulse * .047;
+    const band = starStart + row*starSpacing;
+    light(halo, x-matrix[8]*band, y-matrix[9]*band, z-matrix[10]*band,
+      r,r,.49+frame.pulse*.23,t,shade);
+    light(gleam, x-matrix[8]*band+matrix[4]*.057, y-matrix[9]*band+matrix[5]*.057,
+      z-matrix[10]*band+matrix[6]*.057, .032+.019*frame.pulse,.043+.023*frame.pulse,.86,t,white);
   }
 
   function fly(item: Shot, calm: boolean) {
@@ -365,6 +380,19 @@ function buildPool(group: T.Group) {
       if (!calm) light(bloom, x, y, z, r, r, fade * .9, age*2.1, shade);
     }
     if (calm) return;
+    if (!flare && !e.group) {
+      // The same short-lived batch lights up the lingering pastel smoke.
+      const opacity = smoothstep(age,.01,.19)*(1-smoothstep(age,.21,.7));
+      for (let i=0; i<3; i++) {
+        const a = 2.4*i+id;
+        const r = (.12 + .36*spread)*strength;
+        const w = (.14+.48*spread)*strength;
+        const dx = blocked ? r*(sin(a)*e.dz-.28*e.dx) : r*cos(a);
+        const dz = blocked ? -r*(sin(a)*e.dx+.28*e.dz) : r*sin(a);
+        light(smoke,x+dx,y+age*(.7+.31*i),z+dz,w,w*.88,
+          opacity*(i ? .36 : .45),a+age*1.4,i ? 0xdaceda : shade);
+      }
+    }
     if (flare) {
       const count = e.group ? 2 : 6;
       for (let i=0; i<count; i++) {
@@ -392,8 +420,11 @@ function buildPool(group: T.Group) {
       const dz = blocked ? -along*e.dx - lift*e.dz : r*cos(a);
       const py = Math.max(.028, y + height*(blocked ? .64 : 1));
       if (!flare && i % 2 === 0 && age < .56) {
+        // Shift from a dense burst to fine curved streaks as sparks fall.
         const f = .14 + age;
-        trail(x + dx, py, z + dz, x + f * dx, y + f * (py - y), z + f * dz, .055, fade, hue);
+        const fall = age*age*(1-f)*1.62;
+        const width = .061*(1-.71*age);
+        trail(x + dx, py, z + dz, x + f * dx, y + f * (py - y) + fall, z + f * dz, width, fade, hue);
       }
       spark(x + dx, py, z + dz, a + age * 6, size, glass ? 1.89 : 1.74, hue, glass);
     }
@@ -495,6 +526,7 @@ function buildPool(group: T.Group) {
       }
     },
     dispose() {
+      grain.dispose();
       for (const batch of batches) {
         batch.dispose();
         batch.geometry.dispose();

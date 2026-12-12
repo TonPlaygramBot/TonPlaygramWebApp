@@ -101,3 +101,14 @@ test('the movement stick remains held through simultaneous camera drag and pinch
   expect(move).toHaveBeenLastCalledWith(0, 0);
   expect(release).toHaveBeenCalledWith(1);
 });
+
+test('zoom reduces drag sensitivity without changing screen directions', () => {
+  pointer('pointerdown', 1, 25, 200);
+  pointer('pointermove', 1, 45, 180);
+  const { pitch, yaw } = camera;
+  camera.zoom = 2;
+  pointer('pointermove', 1, 65, 160);
+  expect(camera.yaw - yaw).toBeCloseTo(yaw / 2);
+  expect(camera.pitch - pitch).toBeCloseTo((pitch - startCamera().pitch) / 2);
+  pointer('pointerup', 1, 65, 160);
+});

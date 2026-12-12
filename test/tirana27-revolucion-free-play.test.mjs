@@ -17,14 +17,14 @@ function tag(s,kind) {
   advance(s,90);
 }
 
-test('Free Protest spends one charge per twelve-pulse display and restarts with nine',()=>{
+test('Free Protest spends one charge per twenty-pulse display and restarts with nine',()=>{
   const s=play();
   assert.equal(s.duel.player.ammo.nova,9);
   tag(s,'nova');
   assert.equal(s.duel.player.ammo.nova,8);
-  assert.ok(s.duel.player.action.pulses<12);
-  advance(s,120);
-  assert.equal(s.events.filter(x=>x==='novaPulse').length,12);
+  assert.ok(s.duel.player.action.pulses<20);
+  advance(s,165);
+  assert.equal(s.events.filter(x=>x==='novaPulse').length,20);
   assert.equal(s.duel.player.ammo.nova,8);
   assert.equal(play().duel.player.ammo.nova,9);
 });
@@ -34,7 +34,7 @@ test('Free Protest vehicle meter, one attached burst, retirement and no repeated
   s.nextEffect=Infinity;
   Object.assign(t,{x:0,z:-6,yaw:0});
   assert.equal(statusLabel(s,arcadeCamera(s).center),'Ujë · 5/5');
-  for(const energy of [3,1,0,0]) {
+  for(const energy of [2,0,0,0]) {
     tag(s,'flare');
     assert.equal(s.duel.last.vehicle,0);
     assert.equal(s.duel.last.result,'hit');
@@ -45,7 +45,7 @@ test('Free Protest vehicle meter, one attached burst, retirement and no repeated
   assert.equal(t.state,'offline');
   assert.equal(s.duel.score,1);
   assert.ok(!s.hazards.some(h=>h.source===t.model));
-  advance(s,370);
+  advance(s,550);
   assert.equal(s.duel.zones.length,0);
 });
 

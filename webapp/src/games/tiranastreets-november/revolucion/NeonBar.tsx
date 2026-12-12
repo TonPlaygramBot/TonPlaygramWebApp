@@ -5,10 +5,12 @@ type Props = {
   index: number;
   laserReady: boolean;
   paintReady: boolean;
+  inkCount?: number;
+  inkSelected?: boolean;
   choose: (kind: NeonAction) => void;
 };
 
-export function NeonBar({ neon, index, laserReady, paintReady, choose }: Props) {
+export function NeonBar({ neon, index, laserReady, paintReady, choose, inkCount, inkSelected }: Props) {
   const { age, linkedAt, usedAt } = neon;
   const waiting = age >= 0;
   const chain = waiting && paintReady;
@@ -32,7 +34,9 @@ export function NeonBar({ neon, index, laserReady, paintReady, choose }: Props) 
       {waiting && <i style={{ transform: 'scaleX(' + (chain ? (lightDuration - age) / (lightDuration - warmup) : age / warmup) + ')' }} />}
     </button>
     <button type="button" aria-keyshortcuts="7" aria-label="Paintball" title="Equip Ink · hold and release Tag to paint"
-      data-ready={chain} data-active={linkedAt >= 0} disabled={!paintReady} onClick={() => choose('paintball')}>
+      data-ready={chain} data-active={inkSelected || linkedAt >= 0} aria-pressed={!!inkSelected}
+      aria-description={inkCount === undefined ? undefined : inkCount + ' left'}
+      disabled={!paintReady || inkCount === 0} onClick={() => choose('paintball')}>
       <kbd>7</kbd>
       <svg viewBox="0 0 32 28" width="29" height="25" aria-hidden="true" fill="none" strokeLinejoin="round">
         <path d="M13 7 8 1l1 8-8 1 7 4-5 8 10-3 2 8 4-8 9 5-3-9 6-4-9-1 1-8-6 6Z" fill={color} />
@@ -41,6 +45,7 @@ export function NeonBar({ neon, index, laserReady, paintReady, choose }: Props) 
         <path d="M8 15q8 7 16-2a8 8 0 0 1-16 2" fill="#151324" opacity=".7" />
         <circle cx="5" cy="5" r="2" fill={color} /><circle cx="29" cy="18" r="1.8" fill={color} />
       </svg>
+      {inkCount !== undefined && <b className="rv-uses">{inkCount}</b>}
       Paintball
     </button>
   </div>;

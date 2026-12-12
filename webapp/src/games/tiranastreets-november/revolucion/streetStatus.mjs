@@ -3,7 +3,7 @@ import { serviceTruck, suspendTruck, truckFlashSeconds, truckStatus } from './wa
 // Free Protest uses one arcade meter per entity, independent of its mesh,
 // paint material, model and orientation. Never infer real component state.
 export const novaStock = 9;
-export const novaPulses = 12;
+export const novaPulses = 20;
 export const pulseInterval = .18;
 
 export function createDroneState(live) {
@@ -84,7 +84,7 @@ export function markStreet(state,action,hit) {
     if (d.zones.length>=6) d.zones.shift();
     d.zones.push({kind:'flare',attached:truck?'vehicle':'bin',author:action.author,id:action.id,
       owner:key,x:point.x,z:point.z,yaw:point.yaw ?? 0,y:.015,age:0,
-      radius:truck?2.7:.88,life:6,cosmetic:true});
+      radius:truck?2.7:.88,life:9,cosmetic:true});
     if (bin) return true;
   }
   if (!prop) return false;
@@ -101,9 +101,12 @@ export function markStreet(state,action,hit) {
   const before=prop.energy;
   if (action.kind==='ink') prop.painted=true;
   else if (action.kind==='flare' || action.kind==='chalk' ||
-    (truck && (action.kind==='pad' || action.kind==='nova')))
-    prop.energy=Math.max(0,prop.energy-(action.kind==='flare' && !action.group ? 2 : 1));
-  else return false;
+    (truck && (action.kind==='pad' || action.kind==='nova'))) {
+    // Keep group echoes and drone contacts on their own smaller meters.
+    const cost = action.group ? 1 : action.kind === 'flare' ? (truck ? 3 : 2)
+      : action.kind === 'chalk' && truck ? 2 : 1;
+    prop.energy = Math.max(0,prop.energy-cost);
+  } else return false;
   if (truck && (!truck.energy || truck.painted)) suspendTruck(truck,state.hazards);
   else if (!prop.energy) prop.active=false;
   if (before && !prop.energy && !action.group && !truck?.scored && !action.volley?.scored) {

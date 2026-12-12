@@ -1,3 +1,4 @@
+import { createStreets } from './openStreets.mjs';
 import { routeFor } from './route.mjs';
 
 // Authored in CityRenderer metres, following the game's centralWorld streets
@@ -84,6 +85,21 @@ const corridors = paths.map(({ a, b, width }) => ({
   a, b, dx: b.x - a.x, dz: b.z - a.z, radius: width / 2, lengthSq: length(a, b) ** 2
 }));
 
+/** @type {ReturnType<typeof createStreets> | undefined} */
+let openNetwork;
+function network() {
+  return openNetwork ??= createStreets(corridors, districts.map((_,i) => ({ a:ahead(i,-6), b:ends[i] })));
+}
+
+export function openParking() {
+  return network().parking;
+}
+
+export function openStreetAt(index, localPosition) {
+  const r = network().nearest(toWorld(index, localPosition));
+  return r && r.gap <= 1e-6 ? r.name : '';
+}
+
 function projection(p, { a, dx, dz, lengthSq }) {
   return Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / lengthSq));
 }
@@ -91,7 +107,7 @@ function projection(p, { a, dx, dz, lengthSq }) {
 // The encounter lane is just inside its wider paved corridor. Test beyond
 // the kerb before a lateral exit so brushing an ordinary wall cannot make
 // a crowd disappear. Both ends of the lane extend onto the path network.
-export function leavesLane(index, { x, z }) {
+export function leavesLane(index, { x, z }, open = false) {
   if (z < -72 || z > 3) return true;
   if (Math.abs(x) <= 8.7) return false;
   const probe = toWorld(index, { x:Math.sign(x) * 9.35, z });
@@ -100,7 +116,9 @@ export function leavesLane(index, { x, z }) {
     const dx = probe.x - edge.a.x - t*edge.dx, dz = probe.z - edge.a.z - t*edge.dz;
     if (dx*dx + dz*dz <= edge.radius ** 2) return true;
   }
-  return false;
+  if (!open) return false;
+  const next = network().nearest(probe);
+  return !!next && next.gap <= 0;
 }
 
 // Require a short walk inside the lane before joining. The gap between
@@ -120,7 +138,7 @@ export function gatheringAt(index, position, skipOrigin = false) {
 
 // Project to the nearest edge only if the step left the union of all paths.
 // Moving diagonally into a kerb keeps the component along the pavement.
-function constrain(p) {
+function constrain(p, open = false, fromX = p.x, fromZ = p.z, limitSq = Infinity) {
   let best = Infinity, x = p.x, z = p.z, y = p.y;
   for (const edge of corridors) {
     const { a, b, dx, dz, radius } = edge;
@@ -129,14 +147,27 @@ function constrain(p) {
     const r = Math.hypot(rx, rz);
     const outside = r - radius;
     if (outside >= best) continue;
-    y = a.y + (b.y - a.y) * t;
     if (outside <= 0) {
-      p.y = y;
+      p.y = a.y + (b.y - a.y) * t;
       return p;
     }
+    const px = p.x - rx * outside / r, pz = p.z - rz * outside / r;
+    if ((px-fromX)**2 + (pz-fromZ)**2 > limitSq) continue;
     best = outside;
-    x = p.x - rx * outside / r;
-    z = p.z - rz * outside / r;
+    x = px;
+    z = pz;
+    y = a.y + (b.y - a.y) * t;
+  }
+  if (open) {
+    const road = network().nearest(p, fromX, fromZ, limitSq);
+    if (road && road.gap < best) {
+      x = road.x;
+      z = road.z;
+      y = road.y;
+    } else if (best === Infinity) {
+      x = fromX;
+      z = fromZ;
+    }
   }
   p.x = x;
   p.z = z;
@@ -144,23 +175,40 @@ function constrain(p) {
   return p;
 }
 
-export function walkCity(index, from, to) {
+export function walkCity(index, from, to, open = false) {
   const p = toWorld(index, from);
   // Normal fixed steps use one projection. Split longer displacements so a
   // single step cannot skip pavement corners or jump between parallel roads.
   const count = Math.max(1, Math.ceil(length(from, to)));
   const end = toWorld(index, to);
   const dx = (end.x - p.x) / count, dz = (end.z - p.z) / count;
+  // Two adjacent pavements can both be close to a requested step. Never
+  // snap to a kerb on the far side of a gap outside the movement budget.
+  const stepSq = dx*dx + dz*dz;
+  const limitSq = open && stepSq > 0 ? stepSq + 1e-9 : Infinity;
   for (let i = 0; i < count; i++) {
+    const x = p.x, z = p.z;
     p.x += dx;
     p.z += dz;
-    constrain(p);
+    constrain(p, open, x, z, limitSq);
   }
   return toLocal(index, p);
 }
 
-export function directionsTo(index, from, targetIndex) {
-  const p = constrain(toWorld(index, from)), target = districts[targetIndex];
+export function directionsTo(index, from, targetIndex, open = false) {
+  const world = toWorld(index, from);
+  const p = constrain({...world}), target = districts[targetIndex];
+  // A marked walk off the seven original paths first rejoins the nearest
+  // connected crossing. Heading stays in the player's current district.
+  if (open && length(p,world) > 1e-6) {
+    const link = network().route(world);
+    if (link) {
+      const tail = directionsTo(index,toLocal(index,link.exit),targetIndex);
+      const waypoint = toLocal(index,link.next);
+      return {...waypoint,distance:link.distance+tail.distance,
+        yaw:Math.atan2(waypoint.x-from.x,from.z-waypoint.z)};
+    }
+  }
   const remaining = costs[nodes.indexOf(target)];
   let next = target, distance = Infinity, stride = 0;
   for (const edge of corridors) {

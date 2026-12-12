@@ -1,0 +1,51 @@
+.rv .rv-board,.rv-parking {
+  position:absolute; left:var(--x); bottom:calc(var(--bottom) + 242px);
+  z-index:4; display:flex; align-items:center; gap:5px; box-sizing:border-box;
+  border:1px solid #ffe2ad99; border-radius:14px; padding:0 10px;
+  color:var(--ink); background:var(--gold); box-shadow:0 3px 14px #15101933;
+  min-height:44px; font-size:12px; font-weight:850; pointer-events:auto;
+}
+.rv-parking { min-height:30px; background:#121320d6; color:var(--gold); pointer-events:none }
+.rv-board kbd { font-size:10px; opacity:.75 }
+.rv .rv-drive {font-variant-numeric:tabular-nums; --dash:#0e1322e8; --line:1px solid #ffffff3a}
+.rv-road-top,.rv-pedals {position:absolute;left:var(--x);right:var(--x);display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.rv-road-top { top:var(--top) }
+.rv-speed,.rv-chasing,.rv-next-stop { border:var(--line); background:var(--dash); border-radius:14px; padding:10px 13px; box-shadow:0 5px 18px #080d142b }
+.rv-speed {width:clamp(124px,40vw,190px); box-sizing:border-box}
+.rv-speed span,.rv-next-stop,.rv-chasing span,.rv-chasing strong {display:flex;gap:5px;align-items:center;font-size:12px;font-weight:720}
+.rv-speed span {white-space:nowrap;display:block;text-overflow:ellipsis;overflow:hidden}
+.rv-speed span svg {vertical-align:middle;margin-right:5px;color:var(--mint)}
+.rv-speed strong {display:block;font-weight:900; font-size:32px;line-height:1.2;letter-spacing:-1px;font-style:italic}
+.rv-speed small {color:var(--mint);font:800 10px/1 system-ui;letter-spacing:.08em}
+.rv-drive i {display:block;height:4px;background:#ffffff26;overflow:hidden;border-radius:4px;margin-top:6px}
+.rv-drive i b {display:block;height:100%;background:var(--mint)}
+.rv .rv-drive button {display:flex;align-items:center;justify-content:center;gap:5px;pointer-events:auto;touch-action:none;font-size:12px;font-weight:850;background:var(--dash);border:var(--line);border-radius:13px;min-height:44px}
+.rv-ride-tools {display:grid;grid-template-columns:repeat(3,44px);gap:6px}
+.rv-ride-tools [data-pedal=rear]{grid-column:2/4}
+.rv-next-stop {position:absolute;top:calc(var(--top) + 104px);left:var(--x);padding:6px 10px;color:var(--gold)}
+.rv-chasing {position:absolute;right:var(--x);top:calc(var(--top) + 145px);font-size:12px;line-height:1.7}
+.rv-chasing strong {color:var(--mint)}
+.rv-chasing[data-hot=true] strong {color:#ff9487}
+.rv-chasing i b {background:#ff7061}
+.rv-pedals {bottom:var(--bottom);align-items:flex-end;justify-content:flex-end;gap:10px}
+.rv-pedals .rv-stick {width:clamp(100px,31vw,134px);height:clamp(100px,31vw,134px)}
+.rv .rv-pedals [data-pedal] {flex-direction:column;width:clamp(62px,19vw,84px);height:78px;border-radius:24px}
+.rv .rv-pedals [data-pedal=gas] {height:110px;border-color:#ddfff1;background:var(--mint);color:var(--ink)}
+.rv .rv-drive [data-pedal]:active {color:var(--ink); background:var(--gold)}
+.rv .rv-pedals .rv-park {position:absolute;right:0;bottom:124px;padding-inline:12px;color:var(--gold)}
+@media(pointer:coarse),(max-width:720px){.rv-board kbd{display:none}}
+@media(max-height:640px){
+ .rv .rv-board,.rv-parking {bottom:calc(var(--bottom) + 190px)}
+ .rv-chasing {top:calc(var(--top) + 106px)}
+}
+@media(max-height:460px){
+ .rv .rv-board,.rv-parking {bottom:calc(var(--bottom) + 103px)}
+ .rv-chasing {top:var(--top);right:50%;transform:translateX(50%)}
+ .rv-pedals .rv-stick{width:90px;height:90px}
+}
+.rv .rv-walk-guide {
+  position:absolute; bottom:calc(var(--bottom) + 150px); left:var(--x); display:flex;
+  align-items:center; gap:4px; color:var(--mint); pointer-events:none; background:#101928db;
+  font-size:12px; font-weight:800; padding:7px 9px; border-radius:12px;
+}
+@media(max-height:460px) { .rv .rv-walk-guide { left:auto; right:var(--x); bottom:calc(var(--bottom) + 105px) } }

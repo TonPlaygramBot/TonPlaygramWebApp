@@ -24,8 +24,14 @@ for (const kind of ['flare','nova']) {
       const partner=d.actors[d.partner].duel;
       const stock=d.player.ammo[kind], {health,armor}=partner;
       use(s,kind);
-      advance(s,kind==='nova' ? Math.ceil((volley+kits.nova.follow)/tick) : 128);
-      const contacts=d.sounds.filter(e=>e.author===-1);
+      // Drain the bounded sound queue on each frame like MarchAudio.
+      // The longer Nova display runs alongside autonomous crowd cues.
+      const contacts=[];
+      const ticks=kind==='nova' ? Math.ceil((volley+kits.nova.follow)/tick) : 128;
+      for(let i=0;i<ticks;i++){
+        step(s,idle,tick);
+        contacts.push(...d.sounds.splice(0).filter(e=>e.author===-1));
+      }
       assert.equal(contacts.length,kind==='nova'?novaPulses:1);
       assert.equal(new Set(contacts.map(e=>e.id)).size,contacts.length);
       assert.equal(d.player.ammo[kind],stock-1);

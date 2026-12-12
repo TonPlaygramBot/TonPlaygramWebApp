@@ -179,7 +179,7 @@ function separate(s,v) {
   const sign = lateral ? (across < 0 ? -1 : 1) : (along < 0 ? -1 : 1);
   const nx = sign*(lateral ? -r.dz : r.dx), nz = sign*(lateral ? r.dx : r.dz);
   const depth = lateral ? side : end;
-  const pos = walkCity(s.tour.district,p,{x:p.x+nx*depth,z:p.z+nz*depth});
+  const pos = walkCity(s.tour.district,p,{x:p.x+nx*depth,z:p.z+nz*depth},s.session?.mode === 'free');
   p.x = pos.x;
   p.z = pos.z;
   s.tour.y = pos.y;

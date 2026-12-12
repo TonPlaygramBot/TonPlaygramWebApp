@@ -35,6 +35,7 @@ export function createCityMarkers() {
     new THREE.MeshBasicMaterial({ color:0x151322, transparent:true, opacity:.27, depthWrite:false }));
   group.add(shadow);
   function update(t:Tour, p:{x:number,z:number}, time:number, calm:boolean) {
+    shadow.visible = (t.ride?.active ?? -1) < 0;
     shadow.position.set(p.x,t.y+.027,p.z);
     let closest = -1, range = 60;
     markers.forEach(({base,light},i) => {

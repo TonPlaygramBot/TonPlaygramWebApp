@@ -78,7 +78,7 @@ test('chalk and flare have separate arcs, nova follows each accepted pulse, all 
     const restored=read(action.wind+action.active+action.follow+action.recovery);
     for(const key of Object.keys(held)) assert.ok(Math.abs(restored[key]-held[key])<1e-6);
   }
-  assert.equal(novaPulses,12);
+  assert.equal(novaPulses,20);
   assert.equal(kits.nova.active, novaPulses*pulseInterval);
   assert.ok(kits.nova.active >= 2);
   for(let i=0;i<novaPulses;i++) {

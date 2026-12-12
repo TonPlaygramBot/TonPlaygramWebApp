@@ -1,0 +1,177 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { MarchAudio } from '../webapp/src/games/tiranastreets-november/revolucion/sound.ts';
+import { createArcadeEffects } from '../webapp/src/games/tiranastreets-november/revolucion/arcadeEffects.ts';
+import { startArcade } from '../webapp/src/games/tiranastreets-november/revolucion/arcade.mjs';
+import { novaPulses, pulseInterval } from '../webapp/src/games/tiranastreets-november/revolucion/streetStatus.mjs';
+
+function record(t,rate=48000) {
+  const audio=new MarchAudio(), voices=[], buses=[];
+  t.after(()=>audio.dispose());
+  const createBuffer=(_,size)=>{
+    const samples=new Float32Array(size);
+    return {getChannelData:()=>samples};
+  };
+  const noise=createBuffer(1,rate*3);
+  let seed=3217;
+  noise.getChannelData().forEach((_,i,a)=>{a[i]=2*(seed=16807*seed%2147483647)/2147483647-1;});
+  const node=()=>({
+    connect(target){return target;},
+    disconnect(){assert.ok(!this.disconnected);this.disconnected=true;}
+  });
+  const ctx={sampleRate:rate,state:'running',currentTime:0,createBuffer,close:async()=>{},suspend:async()=>{},
+    createGain:()=>{const bus={...node(),gain:{}};buses.push(bus);return bus;},
+    createBufferSource:()=>({...node(),playbackRate:{},
+      start(){voices.push(this);},stop(){this.stopped=true;}})};
+  Object.assign(audio,{enabled:true,master:{...node(),gain:{}},noise,ctx});
+  const frame={player:{x:0,z:0},duel:{player:{facing:0},sounds:[]}};
+  function impact(id,kind,x=4) {
+    frame.duel.sounds.push({kind,id,material:'shield',author:-1,result:'blocked',x,z:0});
+    audio.arcade(frame);
+  }
+  audio.arcade(frame);
+  return {audio,frame,voices,buses,impact,ctx};
+}
+
+const rms=wave=>Math.sqrt(wave.reduce((sum,v)=>sum+v*v,0)/wave.length);
+const signal=v=>v.buffer.getChannelData();
+
+test('a full Nova charge alternates four cached whistles and three spatial responses',t=>{
+  const {audio,voices,ctx,impact}=record(t);
+  const whistles=new Set(), pops=new Set();
+  for(let i=0;i<novaPulses;i++){
+    ctx.currentTime+=pulseInterval;
+    audio.cue('novaPulse');
+    const voice=voices.at(-1);
+    whistles.add(voice.buffer);
+    impact(i,'nova');
+    const pop=voices.at(-1);
+    pops.add(pop.buffer);
+    for(const v of [voice,pop]){
+      const wave=signal(v);
+      assert.ok(wave.every(n=>Number.isFinite(n)&&Math.abs(n)<=1));
+      assert.ok(rms(wave)>.025);
+      assert.equal(Math.abs(wave.at(-1)),0);
+    }
+    for(const source of voices.slice(-3)) source.onended();
+  }
+  assert.equal(voices.length,3*novaPulses);
+  assert.equal(whistles.size,4);
+  assert.equal(pops.size,3);
+  assert.ok([...pops].every(buf=>!whistles.has(buf)));
+});
+
+test('the release has a reserved voice under load and stops with the same pause or restart',t=>{
+  const {audio,frame,voices,buses,impact}=record(t);
+  frame.duel.player.action={kind:'nova'};
+  for(let i=0;i<16;i++) impact(i,'nova');
+  assert.equal(voices.length,11);
+  audio.cue('novaPulse');
+  audio.cue('novaPulse');
+  assert.equal(voices.length,12);
+  audio.arcade();
+  assert.ok(voices.every(v=>v.disconnected&&v.stopped));
+  assert.ok(buses.every(v=>v.disconnected));
+  audio.arcade(frame);
+  audio.cue('novaPulse');
+  assert.equal(voices.at(-1).buffer,voices[11].buffer);
+  audio.enable(false);
+  assert.ok(voices.at(-1).stopped);
+  audio.cue('novaPulse');
+  assert.equal(voices.length,13);
+});
+
+test('Flaka retains a fading reflection and the chalk contact has a short dry tail',t=>{
+  const {voices,buses,impact}=record(t,44100);
+  impact(1,'flare',3);
+  impact(2,'flare',12);
+  impact(3,'chalk');
+  assert.equal(voices.length,6);
+  assert.equal(voices[1].buffer,voices[3].buffer);
+  assert.ok(buses[0].gain.value>buses[1].gain.value);
+  const boom=signal(voices[1]), chalk=signal(voices[5]);
+  const tail=rms(boom.subarray(44100));
+  assert.ok(tail>.001 && tail<rms(boom.subarray(0,4410))*.2);
+  assert.ok(boom.every(v=>Number.isFinite(v)&&Math.abs(v)<=1));
+  assert.equal(Math.abs(boom.at(-1)),0);
+  assert.ok(rms(chalk.subarray(0,4410))>.053);
+  assert.ok(rms(chalk.subarray(13000))<.002);
+});
+
+test('the chalk cloud stays on its contact side, holds during pause and respects reduced motion',t=>{
+  const fx=createArcadeEffects(),duel=startArcade(null,{officers:[],followers:[],support:[]});
+  t.after(()=>fx.dispose());
+  const hit={kind:'chalk',id:9,author:-1,age:.14,result:'blocked',material:'shield',
+    x:0,y:1,z:-3,dx:0,dz:-1,nx:0,nz:-1};
+  duel.effects.push(hit);
+  const frame={player:{x:0,z:0},duel};
+  fx.update(frame,false);
+  const dust=fx.group.getObjectByName('Arcade · colour puffs');
+  const before=dust.instanceMatrix.array.slice();
+  assert.ok(dust.count>1);
+  for(let i=0;i<dust.count;i++){
+    assert.ok(before[16*i+14]>=hit.z);
+    assert.ok(before[16*i+10]<0);
+  }
+  fx.update(frame,false);
+  assert.deepEqual(dust.instanceMatrix.array,before);
+  fx.update(frame,true);
+  assert.equal(dust.count,0);
+  hit.age=.39;
+  fx.update(frame,false);
+  assert.equal(dust.count,0);
+});
+
+test('kart audio follows forward and reverse speed and uses one pursuit voice across repeated chases',t=>{
+  const {audio,frame,voices,buses,ctx}=record(t);
+  const param=()=>({changes:[],setTargetAtTime(v,at,lag){this.changes.push({v,at,lag});}});
+  const gain=ctx.createGain, source=ctx.createBufferSource;
+  ctx.createGain=()=>Object.assign(gain(),{gain:param()});
+  ctx.createBufferSource=()=>Object.assign(source(),{playbackRate:param()});
+  const ride={active:-1,speed:0,chasers:[]};
+  frame.tour={ride};
+  audio.arcade(frame);
+  assert.equal(voices.length,0);
+  ride.active=0;
+  audio.arcade(frame);
+  const motor=voices[0];
+  assert.ok(motor.loop);
+  const changes=motor.playbackRate.changes;
+  for(const speed of [20,20,-6,6,0]){
+    ctx.currentTime+=1;
+    ride.speed=speed;
+    audio.arcade(frame);
+  }
+  assert.equal(changes.length,4);
+  assert.ok(changes.every(c=>c.lag>0 && c.v>0));
+  assert.ok(changes[0].v===changes[3].v && changes[1].v>changes[2].v && changes[2].v>changes[0].v);
+  assert.equal(voices.length,1);
+  ride.chasers.push({});
+  for(let i=0;i<200;i++) audio.arcade(frame);
+  ride.chasers.length=0;
+  audio.arcade(frame);
+  ride.chasers.push({},{});
+  audio.arcade(frame);
+  assert.equal(voices.length,2);
+  assert.ok(voices[1].loop);
+  assert.deepEqual(buses[1].gain.changes.map(c=>c.v>0),[true,false,true]);
+  for(const voice of voices){
+    const wave=signal(voice);
+    assert.ok(wave.every(v=>Number.isFinite(v)&&Math.abs(v)<=1));
+    assert.ok(rms(wave)>.1);
+    assert.ok(Math.abs(wave.at(-1)-wave[0])<.06);
+  }
+  ride.active=-1;
+  audio.arcade(frame);
+  assert.ok(voices.every(v=>v.stopped&&v.disconnected));
+  assert.ok(buses.every(v=>v.disconnected));
+  ride.active=3;
+  audio.arcade(frame);
+  assert.equal(voices.length,4);
+  assert.equal(voices[2].buffer,motor.buffer);
+  assert.equal(voices[3].buffer,voices[1].buffer);
+  audio.enable(false);
+  assert.ok(voices.every(v=>v.stopped&&v.disconnected));
+  audio.arcade(frame);
+  assert.equal(voices.length,4);
+});

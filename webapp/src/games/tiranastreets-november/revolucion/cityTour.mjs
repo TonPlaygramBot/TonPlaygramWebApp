@@ -1,3 +1,4 @@
+import { createRide } from './cityRide.mjs';
 import { districts, toWorld, toLocal, directionsTo, walkCity, leavesLane, gatheringAt } from './cityWalk.mjs';
 import { createTraffic } from './cityTraffic.mjs';
 import { novaStock, rememberStreet, restoreStreet } from './streetStatus.mjs';
@@ -30,6 +31,7 @@ export function startTour(session, seed) {
   session.director.event = openings[district];
   if (session.director.event === 'march') session.director.target.z = -21;
   return {
+    ride:session.mode === 'free' ? createRide(district) : null,
     district, seed, destination: -1, walking: false, y: 0,
     leftLane: false, joinSerial: 0, traffic: createTraffic(session.config.seed),
     kit: /** @type {import('./arcade.mjs').Kit | null} */ (null),
@@ -46,7 +48,7 @@ export function startTour(session, seed) {
 function refresh(s) {
   const t = s.tour, world = toWorld(t.district, s.player);
   t.nearby = districts.findIndex(r => Math.hypot(world.x - r.x, world.z - r.z) < 3);
-  if (t.destination >= 0) t.next = directionsTo(t.district, s.player, t.destination);
+  if (t.destination >= 0) t.next = directionsTo(t.district, s.player, t.destination,!!t.ride);
   t.time = .1;
 }
 
@@ -108,9 +110,9 @@ export function walkOut(s, destination = -1) {
 // a departure point. A wall or a pending arrest keeps the normal collision.
 export function tryLeave(s, previousX, previousZ) {
   const t = s.tour, p = s.player;
-  if (!t || t.walking || (p.x === previousX && p.z === previousZ) || !leavesLane(t.district,p)) return false;
+  if (!t || t.walking || (p.x === previousX && p.z === previousZ) || !leavesLane(t.district,p,!!t.ride)) return false;
   if (!walkOut(s)) return false;
-  const moved = walkCity(t.district, {x:previousX,z:previousZ}, p);
+  const moved = walkCity(t.district, {x:previousX,z:previousZ}, p,!!t.ride);
   p.x = moved.x;
   p.z = moved.z;
   t.y = moved.y;
@@ -128,7 +130,7 @@ export function stepWalk(s, input, dt, create) {
   const speed = (s.sprinting ? 7.6 : 4.2) / Math.max(1,magnitude);
   const ease = 1 - Math.exp(-12*dt);
   const vx = p.vx + (x*speed - p.vx) * ease, vz = p.vz + (-y*speed - p.vz) * ease;
-  const moved = walkCity(t.district, p, {x:p.x+vx*dt, z:p.z+vz*dt});
+  const moved = walkCity(t.district, p, {x:p.x+vx*dt, z:p.z+vz*dt},!!t.ride);
   p.vx = (moved.x - p.x) / dt;
   p.vz = (moved.z - p.z) / dt;
   p.x = moved.x;
@@ -136,7 +138,7 @@ export function stepWalk(s, input, dt, create) {
   t.y = moved.y;
   if (u.camera.kind === 'first') u.playerYaw = -u.camera.yaw;
   else if (Math.hypot(p.vx,p.vz) > .12) u.playerYaw = Math.atan2(-p.vx,-p.vz);
-  if (!t.leftLane && leavesLane(t.district, p)) t.leftLane = true;
+  if (!t.leftLane && leavesLane(t.district, p,!!t.ride)) t.leftLane = true;
   // A marked route may pass through several gatherings en route to its
   // chosen ring. Preserve the explicit Join control for those walks.
   if (create && t.destination < 0 && !s.contact.risk) {
@@ -175,7 +177,7 @@ export function scoreTour(s) {
 
 export function joinDistrict(s, create) {
   const t = s.tour;
-  if (!t?.walking || s.outcome || s.contact.risk || s.session.camera.kind === 'spectator') return false;
+  if (!t?.walking || (t.ride?.active ?? -1)>=0 || s.outcome || s.contact.risk || s.session.camera.kind === 'spectator') return false;
   refresh(s);
   return t.nearby >= 0 && enter(s, create, t.nearby, false);
 }

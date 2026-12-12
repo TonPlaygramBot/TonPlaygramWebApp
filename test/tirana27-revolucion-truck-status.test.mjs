@@ -16,7 +16,7 @@ function deplete(s,vehicle=0) {
   for (const kind of ['chalk','pad','flare','chalk']) hit(s,kind,vehicle);
 }
 
-test('a live display registers twelve contacts but spends one vehicle segment',()=>{
+test('a live display registers twenty contacts but spends one vehicle segment',()=>{
   const s=play(), t=s.trucks[0];
   s.nextEffect=Infinity;
   Object.assign(t,{x:0,z:-6,yaw:0});
@@ -26,8 +26,8 @@ test('a live display registers twelve contacts but spends one vehicle segment',(
   commandArcade(s,{type:'select',kind:'nova'});
   commandArcade(s,{type:'down'});
   commandArcade(s,{type:'up'});
-  for (let i=0; i<180; i++) step(s,{x:0,y:0},1/60);
-  assert.equal(s.events.filter(e=>e==='novaPulse').length,12);
+  for (let i=0; i<275; i++) step(s,{x:0,y:0},1/60);
+  assert.equal(s.events.filter(e=>e==='novaPulse').length,20);
   assert.equal(s.duel.last.vehicle,0);
   assert.equal(s.duel.last.result,'hit');
   assert.equal(t.energy,truckCapacity-1);

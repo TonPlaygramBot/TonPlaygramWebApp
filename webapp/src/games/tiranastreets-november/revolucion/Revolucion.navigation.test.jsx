@@ -133,6 +133,29 @@ test('Free Protest uses the same street, pauses the whole clock and resets witho
   expect(localStorage.getItem(saveKey)).toBe(save);
 });
 
+test('changing resolution redraws the same paused street without advancing or restarting it', async () => {
+  const state = await launchFree();
+  expect(street.draw.mock.calls.at(-1)[5]).toBe('auto');
+  click('[aria-label="Pause"]');
+  await frame();
+  const time = state.elapsed;
+  click('input[name="sharp"]');
+  await frame();
+  expect(last()).toBe(state);
+  expect(street.draw.mock.calls.at(-1)[5]).toBe('sharp');
+  expect(state.elapsed).toBe(time);
+  expect(frames.size).toBe(0);
+  expect(street.dispose).not.toHaveBeenCalled();
+  act(() => window.dispatchEvent(new Event('resize')));
+  expect(street.draw.mock.calls.at(-1)[5]).toBe('sharp');
+  click('.rv-live-pause .rv-primary');
+  await frame();
+  expect(last()).toBe(state);
+  expect(street.draw.mock.calls.at(-1)[5]).toBe('sharp');
+  expect(state.elapsed).toBeGreaterThan(time);
+  expect(localStorage.getItem(saveKey)).toBe(save);
+});
+
 test('only Turi is playable and an arrest can be resisted without writing campaign progress', async () => {
   const write = vi.spyOn(Storage.prototype, 'setItem');
   expect(host.querySelector('.rv-brief h2').textContent).toBe('Free Protest');
@@ -621,4 +644,77 @@ test('Free Protest quick row selects the action, with the original festival acti
   await frame();
   expect(s.duel.player.selected).toBeNull();
   expect(s.art?.kind).toBe('fireworks');
+});
+
+test('kart pedals release on lost capture, pause freezes a pursuit and park restores the same street', async () => {
+  const s = await launchFree();
+  const ride = s.tour.ride;
+  click('.rv-board');
+  await frame();
+  expect(ride.active).toBe(0);
+  expect(host.querySelector('.rv-drive')).toBeTruthy();
+  expect(host.querySelector('.rv-quick,.rv-action,.rv-kit-toggle')).toBeNull();
+  function touch(control,type,pointerId=9) {
+    const e = new MouseEvent(type, {bubbles:true, cancelable:true});
+    Object.defineProperty(e,'pointerId',{value:pointerId});
+    act(()=>control.dispatchEvent(e));
+  }
+  const gas=host.querySelector('[data-pedal=gas]');
+  gas.setPointerCapture=vi.fn();
+  touch(gas,'pointerdown');
+  await frame();
+  expect(gas.setPointerCapture).toHaveBeenCalledWith(9);
+  const started=ride.speed;
+  expect(started).toBeGreaterThan(0);
+  touch(gas,'pointercancel',10);
+  await frame();
+  expect(ride.speed).toBeGreaterThan(started);
+  const held=ride.speed;
+  touch(gas,'lostpointercapture');
+  await frame();
+  expect(ride.speed).toBeLessThan(held);
+  touch(gas,'pointerdown');
+  for(let i=0;i<32;i++)await frame();
+  expect(ride.chasers).toHaveLength(2);
+  expect(host.querySelector('.rv-chasing').textContent).toMatch(/Shqiponja.*Operacionalja/);
+  key('KeyR');
+  await frame();
+  expect(ride.rear).toBe(true);
+  click('[aria-label="Pause"]');
+  const position = ride.distance;
+  expect(ride.rear).toBe(false);
+  await frame(5000);
+  expect(ride.distance).toBe(position);
+  expect(ride.chasers).toHaveLength(2);
+  click('.rv-live-pause .rv-primary');
+  const speed=ride.speed;
+  await frame();
+  expect(ride.speed).toBeLessThan(speed);
+  click('.rv-park');
+  await frame();
+  expect(ride.braking).toBe(true);
+  for(let i=0;i<14;i++)await frame();
+  expect(ride.active).toBe(-1);
+  expect(s.tour.walking).toBe(false);
+  expect(host.querySelector('.rv-quick')).toBeTruthy();
+  expect(ride.chasers).toHaveLength(0);
+  expect(localStorage.getItem(saveKey)).toBe(save);
+});
+
+test('M buffers a short kart interaction until the next simulation step and ignores repeats',async()=>{
+  const s=await launchFree();
+  const active=()=>s.tour.ride.active;
+  key('KeyM');
+  key('KeyM','keyup');
+  await frame(2);
+  expect(active()).toBe(-1);
+  await frame();
+  expect(active()).toBe(0);
+  key('KeyM','keydown',{repeat:true});
+  await frame();
+  expect(active()).toBe(0);
+  key('KeyM');
+  await frame();
+  expect(active()).toBe(-1);
+  expect(host.querySelector('.rv-live')).toBeTruthy();
 });

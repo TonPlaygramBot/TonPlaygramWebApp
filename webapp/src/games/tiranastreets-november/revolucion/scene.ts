@@ -5,7 +5,8 @@ import { createInkArc } from './inkArc';
 import { createSurgeFX } from './surgeFX';
 import { createStreetObstaclesView } from './streetObstaclesView';
 import * as THREE from 'three';
-import { streetResolution } from './frameBudget';
+import { createCityKarts } from './cityKarts';
+import { streetResolution, type StreetQuality } from './frameBudget';
 import { createDynamicCast } from './dynamicCast';
 import { createSessionEffects } from './sessionEffects';
 import { createInteractionProps } from './interactionProps';
@@ -151,6 +152,8 @@ export async function createStreet(host: HTMLDivElement, signal: AbortSignal, pr
   const citizens = loadCrowd(signal);
   const art = createStreetArt();
   try {
+    // Keep the lighter city geometry and shadow policy. Free Protest chooses
+    // its own drawing buffer after the city's initial resize and on each draw.
     city.setQuality('battery');
     // No flying camera here. Fade out beyond the street instead of rendering
     // the several-kilometre skyline used for vehicles and aircraft in Career.
@@ -176,10 +179,12 @@ function buildMarch(
 ) {
   const { camera } = city;
   const sampleResolution = streetResolution(city.renderer);
+  let sharpCity = false;
   // Mission offsets are in metres relative to the start of each route.
   const street = new THREE.Group(), scene = new THREE.Group();
   city.scene.add(street);
-  street.add(scene);
+  const karts = createCityKarts(turi);
+  street.add(scene,karts.group);
   scene.add(turi.group);
   let arcade: ReturnType<typeof createArcadeEffects> | undefined;
   let inkArc: ReturnType<typeof createInkArc> | undefined;
@@ -317,10 +322,18 @@ function buildMarch(
   const overcast = { ...afternoon, cloud: 1, fog: .014, wetness: .87 };
   city.atmosphere.setPresentation(() => gallery ? overcast : atmosphere.presentation ?? afternoon);
   const spectators: ReturnType<typeof createPerson>[] = [];
-  function draw(march: March, dt: number, intro: boolean, previewRows = 0, previewTruck?: Truck) {
+  function draw(march: March, dt: number, intro: boolean, previewRows = 0, previewTruck?: Truck, quality: StreetQuality = 'auto') {
     const session = march.session;
+    karts.update(march,dt,reduceMotion.matches);
     fleet.reserve.visible = false;
-    sampleResolution(dt, !!session, window.devicePixelRatio || 1);
+    // Only explicit Sharp mode raises the shared renderer's shadow and
+    // facade budgets. Return galleries and the automatic profile to battery.
+    const high = session?.mode === 'free' && quality === 'sharp';
+    if (sharpCity !== high) {
+      city.setQuality(high ? 'high' : 'battery');
+      sharpCity = high;
+    }
+    sampleResolution(dt, !!session, window.devicePixelRatio || 1, session?.mode === 'free' ? quality : undefined);
     atmosphere.update(march, reduceMotion.matches);
     if (!session) dynamic?.reset();
     if (props) props.group.visible = !!session;
@@ -450,6 +463,7 @@ function buildMarch(
     const p = march.player, friend = march.companion;
     if (session && march.tour?.walking) {
       const t = march.tour, calm = reduceMotion.matches;
+      const driving = (t.ride?.active ?? -1) >= 0;
       const first = session.camera.kind === 'first';
       if (!traffic) {
         traffic = createStreetTraffic(police, shadeTemplate);
@@ -465,7 +479,8 @@ function buildMarch(
       const stamp = car && t.traffic.hit > 0;
       const facing = stamp ? Math.atan2(p.x-car.x,p.z-car.z) : session.playerYaw;
       const angle = facing - turi.group.rotation.y;
-      turi.group.rotation.y += Math.atan2(Math.sin(angle),Math.cos(angle)) * (1-Math.exp(-14*dt));
+      if (driving) turi.group.rotation.y = facing;
+      else turi.group.rotation.y += Math.atan2(Math.sin(angle),Math.cos(angle)) * (1-Math.exp(-14*dt));
       turi.wear(march.equipped);
       turi.animate(dt,Math.min(1,Math.hypot(p.vx,p.vz)/7.6),false,false,
         stamp ? .2+(.52-t.traffic.hit)*1.4 : -1,-1,-1,calm,-1,first,march.contact.risk);
@@ -490,9 +505,11 @@ function buildMarch(
         person.group.rotation.y = angle + Math.PI;
         person.animate(time,0,calm ? .25 : .5+.4*Math.sin(time*2+i));
       }
-      positionCamera(session.camera, camera, focus, p, car ? [car] : []);
-      camera.position.y += t.y;
-      focus.y += t.y;
+      const eye = driving && t.ride?.rear ? {...session.camera,yaw:session.camera.yaw+Math.PI} : session.camera;
+      positionCamera(eye, camera, focus, p, car ? [car] : []);
+      const lift = t.y - (driving && first ? .52 : 0);
+      camera.position.y += lift;
+      focus.y += lift;
       camera.updateProjectionMatrix();
       camera.position.applyMatrix4(street.matrixWorld);
       camera.lookAt(focus.applyMatrix4(street.matrixWorld));
@@ -1024,6 +1041,7 @@ function buildMarch(
     props?.dispose();
     atmosphere.dispose();
     festivalGlow.dispose();
+    karts.dispose();
     turi.dispose();
     police.dispose();
     fireworks.dispose();

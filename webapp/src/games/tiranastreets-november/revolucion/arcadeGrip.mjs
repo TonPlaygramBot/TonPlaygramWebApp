@@ -11,7 +11,7 @@ const carry = {
   pad: [.35, 1.15, .30],
   chalk: [.145, 1.244, .47],
   flare: [.144, 1.278, .477],
-  nova: [.172, 1.218, .484],
+  nova: [.131, 1.235, .325],
   ink: [.044, 1.322, .56],
   bloom: [.32, 1.24, .36]
 };
@@ -42,10 +42,38 @@ export function inkGesture(pose) {
   return {anchor,orb,charge,open:open*(1-reset)};
 }
 
-export function arcadeGrip(pose) {
+// One frame for the five-star light stick, its running lights and both
+// wrists. Angles are relative to the character. In Three's YXZ order the
+// stick extends along local -Z through the two palm centres.
+function novaHold(a) {
+  return a ? smooth(a.age / a.wind) * (1-smooth((a.age-a.wind-a.active)/a.follow)) : 0;
+}
+
+export function novaFrame(state, calm = false) {
+  const a = state.action;
+  const hold = novaHold(a);
+  const pulse = calm ? 0 : novaPulse(a);
+  const tilt = state.pitch ?? 0;
+  const pitch = tilt + .066 + .021*hold + .019*pulse - .087*Math.min(tilt,0)**2;
+  const yaw = .181 - .044*hold;
+  return {pitch,yaw,pulse, right:-Math.sin(yaw)*Math.cos(pitch),
+    height:Math.sin(pitch), forward:Math.cos(yaw)*Math.cos(pitch)};
+}
+
+export function arcadeGrip(pose, calm = false) {
   const action = pose?.action;
   const kind = action?.kind ?? pose?.selected;
   const [x,y,z] = carry[kind] ?? carry.chalk;
+  if (kind === 'nova') {
+    const angle = pose.pitch ?? 0;
+    const hold = novaHold(action);
+    const pulse = calm ? 0 : novaPulse(action);
+    // Keep both arms in reach on the two Turi skins at steep views.
+    const tuck = angle*angle;
+    return { right:x + .017*hold,
+      height:y + .31*angle + (angle < 0 ? .093*tuck : 0) + .059*hold + .043*pulse,
+      forward:z + .108*angle - tuck*(angle < 0 ? .039 : .145) + .036*hold + .009*pulse };
+  }
   if (!action) return {right:x, height:y, forward:z};
   const {age, wind, active, follow, recovery} = action;
   const windup = smooth(age / Math.max(.001,wind));
@@ -69,14 +97,6 @@ export function arcadeGrip(pose) {
       right: mix(mix(x,.015,windup) + .075*arc + .124*settle,x,sweep),
       height: mix(mix(y,1.31,windup) - .018*arc + .035*settle,y,sweep),
       forward: mix(mix(z,.48,windup) - .082*arc - .105*settle,z,sweep)
-    };
-  }
-  if (kind === 'nova') {
-    const pulse = novaPulse(action), hold = windup*(1-sweep);
-    return {
-      right:x + .038*hold + .019*arc + .013*pulse,
-      height:y + .072*hold - .055*arc + .043*pulse,
-      forward:z + .066*hold + .025*pulse
     };
   }
   if (kind === 'chalk' || kind === 'flare') {
