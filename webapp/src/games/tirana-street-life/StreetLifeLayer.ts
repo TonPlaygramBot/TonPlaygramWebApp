@@ -1,6 +1,8 @@
 import {NEIGHBOURHOOD} from '../tirana-neighbourhood/data.mjs';
 import {todiVenues,kingsTrim} from './todiVenues.mjs';
 import {drawTodiSign} from './todiSigns';
+import {CoffeeCounterLayer} from './CoffeeCounterLayer';
+import {coffeeCounters,counterTrim,type Counter} from './coffeeCounters.mjs';
 import {ShopWindowLayer} from './ShopWindowLayer';
 import {shopTrim,windowPlan, type WindowPlan} from './shopWindows.mjs';
 import {reviewedMyslymModels} from './reviewedMyslymFronts.mjs';
@@ -36,7 +38,7 @@ type Point={x:number;z:number};
 type Part={shape:string;color:number;p:number[];s:number[];pitch?:number;surface?:0|1;awningGlow?:boolean;barberFallback?:boolean};
 type Sign={text:string;p:number[];s:number[];bg:string;fg:string;yaw:number;atlas?:number;brand?:string;caption?:string;plain?:boolean;frontage?:boolean;poster?:string;todiMark?:string};
 type TradeSign=NonNullable<ReturnType<typeof tradeSignFor>>;
-type Model=Point&{trim?:Part[];display?:WindowPlan;kit?:{name:string;width:number};tradeSign?:TradeSign;id:string;yaw:number;type:string;parts:Part[];signs:Sign[]};
+type Model=Point&{counter?:Counter;trim?:Part[];display?:WindowPlan;kit?:{name:string;width:number};tradeSign?:TradeSign;id:string;yaw:number;type:string;parts:Part[];signs:Sign[]};
 type Data=Pick<StreetLifeData,'storefronts'|'stops'|'fuel'|'advertising'>;
 
 /** Three standard geometry draws, one optional parasol batch and a sign-atlas draw. Packaged brand artwork
@@ -44,6 +46,7 @@ type Data=Pick<StreetLifeData,'storefronts'|'stops'|'fuel'|'advertising'>;
 export class StreetLifeLayer {
  readonly group=new T.Group();
  private windows?:ShopWindowLayer;
+ private counters?:CoffeeCounterLayer;
  private tradeSigns?:TradeSignLayer;
  private outdoorCafes?:OutdoorCafeLayer;
  private disposed=false;private dead=false;private last=-Infinity;
@@ -63,7 +66,8 @@ export class StreetLifeLayer {
   const blocked=options.track?ribbonExclusion(options.track):null;
   const models:Model[]=[];
   if(!labelsOnly&&!tradesOnly&&data===STREET_LIFE){this.tradeSigns=new TradeSignLayer();this.group.add(this.tradeSigns.group);}
-  let authoredEntrances=0,regionalMarketCount=0;
+  let authoredEntrances=0,regionalMarketCount=0,foodWindows=0;
+  let counters:Map<string,Counter>|undefined;
   // Keep the source registry immutable; only the one shared full renderer
   // mounts the reviewed public façade/terrace interpretations.
   const baseStores=data===STREET_LIFE?boulevardStorefronts(tradesOnly||labelsOnly?data.storefronts:[...data.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES]):data.storefronts;
@@ -86,6 +90,14 @@ export class StreetLifeLayer {
    models.push(...todiVenues(NEIGHBOURHOOD,[...stores,...ARTERIAL_FRONTAGES,...NEIGHBOURHOOD.storefronts],{
     clear:clearCafe,blocked,avoid:(x,z,pad)=>avoidCafe(x,z,pad)||terraces.some(t=>Math.hypot(x-t.x,z-t.z)<pad+t.radius)
    }).filter(m=>pointInUrbanBounds(m,5)));
+   counters=coffeeCounters(candidates,{
+    clear:clearCafe,blocked,walks:WORLD.roads,
+    avoid:(x,z,pad)=>avoidCafe(x,z,pad)||terraces.some(t=>Math.hypot(x-t.x,z-t.z)<pad+t.radius)
+   });
+   if(counters.size){
+    this.counters=new CoffeeCounterLayer();
+    this.group.add(this.counters.group);
+   }
    this.outdoorCafes=new OutdoorCafeLayer(terraces);
    this.group.add(this.outdoorCafes.group);
   }
@@ -108,7 +120,14 @@ export class StreetLifeLayer {
     if (store && !isEntrance) {
       if (this.tradeSigns) {
         model.display=windowPlan(store,model.parts);
-        if(model.display) model.trim=shopTrim(store,model.display,model.parts);
+        if(model.display) {
+          model.trim=shopTrim(store,model.display,model.parts);
+          if(model.display.tile<=5){
+            foodWindows++;
+            model.counter=counters?.get(store.id);
+            model.trim.push(...counterTrim(store,model.display,model.counter));
+          }
+        }
       }
       if (regionalMarkets && store.model &&
           !['greengrocer','supermarket','convenience','marketplace'].includes(store.shop||store.kind)) {
@@ -247,7 +266,7 @@ export class StreetLifeLayer {
   const geometry=new T.PlaneGeometry(1,1);geometry.setAttribute('instanceAtlas',new T.InstancedBufferAttribute(new Float32Array(384*4),4).setUsage(T.DynamicDrawUsage));
   this.labels=new T.InstancedMesh(geometry,this.signMaterial,384);this.labels.count=0;this.labels.frustumCulled=false;this.labels.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(this.labels);
   this.near=nearbyIndex(models);if(arterial.length)this.nearArterial=nearbyIndex(arterial);
-  this.group.userData={arterialFrontages:arterial.length,reviewedFrontages:reviewedFronts.length,storefronts:stores.length,stops:data.stops.length,fuel:data.fuel.length,authoredEntrances,regionalMarketCount,facadeBillboards:models.filter(m=>m.type==='facade-billboard').map(m=>FACADE_BILLBOARD_PROVENANCE.find(p=>p.id===m.id)),accuracy:'OSM locations and names; original approximate exteriors. Advertising locations authored.'};
+  this.group.userData={coffeeCounters:counters?.size??0,foodWindows,arterialFrontages:arterial.length,reviewedFrontages:reviewedFronts.length,storefronts:stores.length,stops:data.stops.length,fuel:data.fuel.length,authoredEntrances,regionalMarketCount,facadeBillboards:models.filter(m=>m.type==='facade-billboard').map(m=>FACADE_BILLBOARD_PROVENANCE.find(p=>p.id===m.id)),accuracy:'OSM locations and names; original approximate exteriors. Advertising locations authored.'};
  }
  private requestSurface(){
   if(this.surfaceRequested)return;this.surfaceRequested=true;
@@ -298,6 +317,7 @@ export class StreetLifeLayer {
  }
  setNightRetail(){
   this.windows?.setNightRetail();
+  this.counters?.setNightRetail();
   this.tradeSigns?.setNightRetail();
   // Racing Night Boulevard has no CinematicAtmosphere material registry.
   // Apply its early-evening look once on the track-owned scenery instance.
@@ -308,10 +328,12 @@ export class StreetLifeLayer {
   if(awning instanceof T.MeshStandardMaterial)awning.emissiveIntensity=awning.userData.nightIntensity;
  }
  update(seconds:number,viewer?:Point,battery=false,force=false,loadedKits?:ReadonlyMap<string,unknown>){
+  this.counters?.time(seconds);
   if(this.dead||!viewer||(!force&&seconds>=this.last&&seconds-this.last<.2))return;this.last=seconds;
   const selected=this.near(viewer,battery?100:185,this.labelsOnly?(battery?24:48):(battery?40:96));
    if(this.nearArterial)selected.push(...this.nearArterial(viewer,battery?76:145,battery?4:12));
   this.windows?.begin();
+  this.counters?.begin(seconds,battery);
   this.tradeSigns?.begin();this.outdoorCafes?.update(viewer,battery);
   this.meshes.forEach(m=>m.count=0);this.labels.count=0;
   if(this.surface)this.surface.count=0;
@@ -319,6 +341,7 @@ export class StreetLifeLayer {
   const uv=this.labels.geometry.getAttribute('instanceAtlas') as T.InstancedBufferAttribute;
   for(const model of selected){
    this.parent.position.set(model.x,groundHeight(model.x,model.z)+.12,model.z);this.parent.rotation.set(0,model.yaw,0);this.parent.updateMatrix();
+   if(model.counter)this.counters?.add(model.counter,this.parent.matrix,Math.hypot(model.x-viewer.x,model.z-viewer.z),battery);
    if(model.display && (!model.kit || loadedKits?.has(model.kit.name))){
     // Blender inserts follow NeighbourhoodLayer's ground transform and scale.
     if(model.kit){
@@ -391,6 +414,7 @@ export class StreetLifeLayer {
    }
   }
   this.windows?.end();
+  this.counters?.end();
   this.tradeSigns?.end();
   if(this.awning){this.awning.visible=this.awning.count>0;this.awning.instanceMatrix.needsUpdate=true;
     if(this.awning.instanceColor)this.awning.instanceColor.needsUpdate=true;}
@@ -400,5 +424,5 @@ export class StreetLifeLayer {
   this.meshes.forEach(m=>{m.visible=m.count>0;m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;});this.labels.instanceMatrix.needsUpdate=true;uv.needsUpdate=true;
  }
  retire(){this.dead=true;}
- dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.brandRequests.clear();this.requestedBrands.clear();this.group.removeFromParent();this.windows?.dispose();this.tradeSigns?.dispose();this.outdoorCafes?.dispose();this.meshes.forEach(m=>m.geometry.dispose());this.labels.geometry.dispose();this.material.dispose();this.glassMaterial.dispose();this.signMaterial.dispose();this.atlas.dispose();if(this.surface){this.surface.dispose();this.surface.geometry.dispose();(this.surface.material as T.Material).dispose();}if(this.awning){this.awning.dispose();this.awning.geometry.dispose();(this.awning.material as T.Material).dispose();}this.surfaceMap?.dispose();this.surfacePhoto?.forEach(tex=>tex.dispose());this.group.clear();}
+ dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.brandRequests.clear();this.requestedBrands.clear();this.group.removeFromParent();this.windows?.dispose();this.counters?.dispose();this.tradeSigns?.dispose();this.outdoorCafes?.dispose();this.meshes.forEach(m=>m.geometry.dispose());this.labels.geometry.dispose();this.material.dispose();this.glassMaterial.dispose();this.signMaterial.dispose();this.atlas.dispose();if(this.surface){this.surface.dispose();this.surface.geometry.dispose();(this.surface.material as T.Material).dispose();}if(this.awning){this.awning.dispose();this.awning.geometry.dispose();(this.awning.material as T.Material).dispose();}this.surfaceMap?.dispose();this.surfacePhoto?.forEach(tex=>tex.dispose());this.group.clear();}
 }

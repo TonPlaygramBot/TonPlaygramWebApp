@@ -59,10 +59,13 @@ export function sessionHUD(s: March) {
   if (!u) return null;
   const { agents, metrics } = u.crowd;
   const star = lightPrompt(s);
+  const r = s.duel.chorus;
+  const chorus = r && r.until>s.elapsed && !s.tour?.walking
+    ? {count:r.members.length,contacts:r.contacts,blocks:r.blocks} : null;
   const marchers = agents.reduce((n, agent) => agent.faction === 'marcher' ? n + 1 : n, 0);
   const dx = u.target.x - s.player.x, dz = u.target.z - s.player.z;
   return {
-    contact: s.contact.risk > 0 || (!!s.tour?.walking && (s.contact.distress > 0 || s.contact.marcherRisk > 0)),
+    chorus, contact: s.contact.risk > 0 || (!!s.tour?.walking && (s.contact.distress > 0 || s.contact.marcherRisk > 0)),
     city: cityReadings(s), traffic: s.tour?.walking ? trafficReadings(s) : null, stars: starStatus(s),
     equipped: { ...s.equipped }, armor: s.armor, boost: Math.ceil(s.boost),
     kit: s.duel.player.selected, tags: s.duel.score,
@@ -142,6 +145,10 @@ export function LiveHUD({view:v, camera, changeCamera, queue, use, dodge, tools,
         <div><span>Tension {v.tension}%</span><small>{v.contacts} {v.contacts === 1 ? "contact" : "contacts"}</small></div>
         <meter min={0} max={100} value={v.tension} aria-label="Tension" />
         <small lang="sq">{v.marchers} Protestues · {v.officers} Policë</small>
+        {v.chorus && <div className="rv-chorus" lang="sq">
+          <span>+{v.chorus.count} në grup</span>
+          <span aria-label="Kontakte dhe bllokime">{v.chorus.contacts} prekje · {v.chorus.blocks} pritje</span>
+        </div>}
         {!spectator && <GearBar equipped={v.equipped} armor={v.armor} />}
         {v.stars && !spectator && <StarGuide status={v.stars} />}
         </>}

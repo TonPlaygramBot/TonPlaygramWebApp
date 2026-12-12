@@ -973,7 +973,7 @@ function buildMarch(
         inkArc.group.position.y = floor;
         inkArc.update(march,calm);
       }
-      if (surge || duel.player.selected === 'nova' || duel.player.selected === 'flare') {
+      if (surge || duel.engaged || duel.player.selected === 'nova' || duel.player.selected === 'flare') {
         if (!surge) {
           surge = createSurgeFX();
           scene.add(surge.group);

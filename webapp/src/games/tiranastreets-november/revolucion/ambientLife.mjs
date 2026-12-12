@@ -11,6 +11,8 @@ import { districts, toWorld } from './cityWalk.mjs';
 const distance2=(a,b)=>(a.x-b.x)**2+(a.z-b.z)**2;
 const headingDelta=(a,b)=>Math.atan2(Math.sin(a-b),Math.cos(a-b));
 const FRAME=.05;
+// Match CollectionVehicleVisuals' four-source cache. No new loader or GLBs.
+const carsBySlot=['ford','fiat','golf-gti','ford','benz','fiat','golf-gti'];
 export const limits=Object.freeze({cars:3,walkers:8,range:108,busRange:130,walkingRange:71});
 
 function vehicle(route,index,bus,at) {
@@ -18,7 +20,7 @@ function vehicle(route,index,bus,at) {
   const cruise=bus?6.1:6.5+index%4*.65;
   return {
     id:'ambient-'+index,model:bus?'tirana-bus':'city-car',
-    collectionVehicle:bus?undefined:index%2?'fiat':'ford',npcDriver:true,driver:null,
+    collectionVehicle:bus?undefined:carsBySlot[index%carsBySlot.length],npcDriver:true,driver:null,
     passengers:bus?Array.from({length:6},(_,seat)=>({seat,face:seat%7,shirt:(index+seat)%6})):[],
     livery:index%3,busStopAt:0,doorsUntil:0,stopTarget:null,steering:0,
     x:p.x,y:p.y,z:p.z,heading:p.heading,trailerHeading:p.heading,
@@ -27,10 +29,25 @@ function vehicle(route,index,bus,at) {
   };
 }
 
-function pedestrian(path,i,seed) {
+function pedestrian(path,i,seed,side=0) {
+  const stop=path.stop;
+  // Both people in a pair share their gait speed, stopping time and
+  // direction. Their rig offsets and head turns remain individual.
+  const pace=1.1+(i%7)*.068;
+  const away=stop?.away ?? 1;
+  const span=stop ? Math.min(21,stop.run) : path.length;
+  const travel=span/pace;
+  const pause=stop ? 8.5+i%6 : side ? 2.2+(i%5)*.45 : 1.1;
+  const cycle=2*travel+pause+1.1;
+  const phase=(i*11+(seed>>>0))%137/137;
   return {
-    path,i,x:path.x,z:path.z,y:path.y,heading:0,speed:0,
-    pace:1.15+(i%7)*.064,phase:(i*11+(seed>>>0))%137/137,
+    path,i:i*2+Number(side>0),x:path.x,z:path.z,y:path.y,heading:0,speed:0,
+    pace,side,span,travel,pause,cycle,waiting:false,talking:false,
+    origin:stop ? stop.offset+away*span : 0,
+    direction:stop ? -away : 1,
+    phase:stop ? travel+pause*phase : cycle*phase,
+    forward:Math.atan2(-path.dx,-path.dz)+(stop && away>0?Math.PI:0),
+    glance:0
   };
 }
 
@@ -46,7 +63,12 @@ export function createAmbientLife(seed) {
       (bus?buses:cars).push(vehicle(route,cars.length+buses.length,bus,at));
     }
   }
-  const walkers=walks.map((path,i)=>pedestrian(path,i,seed));
+  const walkers=[];
+  for (const [i,path] of walks.entries()) {
+    const paired=path.paired && !path.stop && (i*17+(seed>>>0))%5<3;
+    walkers.push(pedestrian(path,i,seed,paired?-1:0));
+    if (paired) walkers.push(pedestrian(path,i,seed,1));
+  }
   return {
     cars,buses,vehicles:[...cars,...buses],walkers,
     nearCars:[],nearPeople:[],nearWalks:[],visibleWalkers:/** @type {ReturnType<typeof pedestrian>[]} */ ([]),
@@ -55,17 +77,29 @@ export function createAmbientLife(seed) {
   };
 }
 
+const smooth=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
 function walkerPose(w,seconds) {
-  // A short stop at each end turns the walker around on their own pavement.
-  const p=w.path, length=p.length/w.pace, trip=length+1.1;
-  const t=(seconds+2*trip*w.phase)%(2*trip);
-  const back=t>=trip, local=back?t-trip:t;
-  const along=Math.min(local,length)*w.pace;
-  const at=back?p.length-along:along;
-  w.x=p.x+p.dx*at;
-  w.z=p.z+p.dz*at;
-  w.speed=local<length?w.pace:0;
-  w.heading=Math.atan2(-p.dx,-p.dz)+(back?Math.PI:0)+Math.PI*Math.min(1,Math.max(0,local-length)/1.1);
+  const p=w.path, t=(seconds+w.phase)%w.cycle;
+  const back=t>=w.travel+w.pause;
+  const local=back?t-w.travel-w.pause:t;
+  const along=Math.min(w.travel,local)*w.pace;
+  const at=w.origin+w.direction*(back?w.span-along:along);
+  w.x=p.x+p.dx*at-p.dz*w.side*.54;
+  w.z=p.z+p.dz*at+p.dx*w.side*.54;
+  const pause=local-w.travel;
+  w.speed=pause>=0?0:w.pace;
+  w.talking=pause>=0&&!back&&!!w.side;
+  w.waiting=pause>=0&&!back&&!!p.stop;
+  w.heading=w.forward+(back?Math.PI:0);
+  if (w.talking || w.waiting) {
+    // Passengers face the roadway and then walk away. Companions pause
+    // facing each other before returning on their original side of the path.
+    const angle=w.talking ? w.side*Math.PI/2 : headingDelta(p.stop.heading+Math.PI,w.forward);
+    const turn=angle<0?-Math.PI:Math.PI;
+    w.heading+=angle*smooth(pause/.64)+(turn-angle)*smooth((pause-w.pause+.64)/.64);
+  } else if (pause>0) w.heading+=Math.PI*smooth(pause/1.1);
+  // The speaking pair takes turns acknowledging each other with a nod.
+  w.glance=w.talking ? Math.max(0,w.side*Math.sin(pause*3.2))*.048 : 0;
 }
 
 function pedestrians(life,viewer) {
@@ -76,6 +110,10 @@ function pedestrians(life,viewer) {
     life.viewer.z=viewer.z;
     life.nearWalks.length=0;
     for (const w of life.walkers) {
+      // Cull by the whole pavement span before doing any pose work.
+      const p=w.path, dx=viewer.x-p.x, dz=viewer.z-p.z;
+      const d=Math.max(0,Math.min(p.length,p.dx*dx+p.dz*dz));
+      if ((dx-p.dx*d)**2+(dz-p.dz*d)**2>(limits.walkingRange+13)**2) continue;
       walkerPose(w,now);
       if (distance2(w,viewer)<(limits.walkingRange+12)**2) life.nearWalks.push(w);
     }
@@ -86,7 +124,16 @@ function pedestrians(life,viewer) {
   for (const w of life.nearWalks) {
     walkerPose(w,now);
     const d=distance2(w,viewer);
-    if (d<.82**2 || d>limits.walkingRange**2 || active.some(o=>distance2(o,w)<1)) continue;
+    if (d>limits.walkingRange**2) continue;
+    if (d<3.5**2 && !w.side && w.path.paired && !w.waiting) {
+      // Only a solo walker on a wide, checked pavement can step aside.
+      const p=w.path;
+      const side=(viewer.x-w.x)*p.dz-(viewer.z-w.z)*p.dx;
+      const shift=(side<0?-.54:.54)*smooth(1-d/12.25);
+      w.x-=p.dz*shift;
+      w.z+=p.dx*shift;
+    }
+    if (distance2(w,viewer)<.72**2 || active.some(o=>distance2(o,w)<1)) continue;
     active.push(w);
     if (active.length===limits.walkers) break;
   }

@@ -133,7 +133,10 @@ export function stepSession(s, input, dt, effects) {
   const { camera, director: d } = u;
   const spectator = camera.kind === 'spectator';
   const frame = propFrame(s);
+  const chorus=s.duel.chorus;
+  if (s.elapsed>chorus.hold) chorus.ground=Math.max(0,chorus.ground-dt*.52);
   stepCrowd(u.crowd, {
+    ground:chorus.ground,
     player: s.player, push: u.push, action: u.action, guard: u.guard,
     playerFacing: u.camera.yaw, blockers: s,
     stage: s.stage, trucks: s.trucks, hazards: s.hazards, effects,

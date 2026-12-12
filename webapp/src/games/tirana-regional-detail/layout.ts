@@ -1,3 +1,5 @@
+import { eastOwnsWall } from '../tirana-tabakeve/eastAnchors.mjs';
+import { mappedApartmentWindowRows } from '../tirana-neighbourhood/mappedApartmentWindowRows.mjs';
 import { facadeEdges } from '../tirana-city-source/sourceCore.mjs';
 import { containsPoint } from '../tirana-landmarks/nativeLocations.mjs';
 import { buildingGround } from '../tirana-east/terrainCore.mjs';
@@ -21,11 +23,18 @@ export function buildingDetails(b: any): Detail[] {
   const edges = facadeEdges(b.p).filter((e: any) => e.length > 3).sort((a: any,b: any) => b.length-a.length).slice(0,4);
   const add = (model:string,x:number,y:number,z:number,yaw=0,sx=1,sy=1) => result.push({model,x,y:y+base,z,yaw,sx,sy});
   const dressed = !!housingProfile(b);
+  const apartments = !!mappedApartmentWindowRows(b);
   for (const [index,e] of edges.entries()) {
+    // The dedicated upper-floor layer includes its own corner trims and
+    // downpipes. Keep the roof and neighbouring faces on the original kit.
+    if (eastOwnsWall(b,e)) continue;
     const place = (model:string,u:number,y:number,offset=.06,sx=1,sy=1) => add(model,e.a[0]+e.ux*u+e.nx*offset,y,e.a[1]+e.uz*u+e.nz*offset,e.yaw,sx,sy);
     place('plinth',e.length/2,0,.1,e.length);
     place('gutter',e.length/2,b.h-.08,.17,e.length);
     place('downpipe',.22,0,.15,1,b.h);
+    // The apartment layer already matches the storey tags. A second grid
+    // capped at eight floors clips its windows, AC boxes and balcony rails.
+    if (apartments) continue;
     const floors = Math.max(1,Math.min(8,Math.round(b.levels||b.h/3.2))), step=b.h/floors;
     const bays = Math.min(6,Math.floor(e.length/3.6));
     for(let floor=0;floor<floors;floor++)for(let col=0;col<bays;col++){

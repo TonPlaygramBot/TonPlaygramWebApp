@@ -2,6 +2,7 @@
 // the playable tour. Each tuple selects a starting node and a maximum reach.
 // The trajectory itself, bends, bridge deck and widths come from the map.
 import { WORLD as central } from '../shared/centralWorld.mjs';
+import { BUS_STOPS } from '../../tirana-street-life/transitData.mjs';
 import { districts, paths, toWorld } from './cityWalk.mjs';
 
 const streets = [
@@ -20,7 +21,20 @@ const streets = [
   ['Bulevardi Dëshmorët e Kombit', 87.14, 463.89, 99],
   ["Bulevardi Zhan d'Ark", 423.75, 296.4, 395, true],
   ['Bulevardi Gjergj Fishta', 61.61, 390.03, 290],
-  ['Bulevardi Bajram Curri', -235.76, 503.2, 610, true]
+  ['Bulevardi Bajram Curri', -235.76, 503.2, 610, true],
+  // Additional approaches, including the return carriageway on the
+  // boulevard. The pedestrian section of Murat Toptani stays car-free.
+  ['Rruga e Kavajës', -734.86, -25.5, 433],
+  ['Bulevardi Dëshmorët e Kombit', 107.11, 609.61, 185],
+  ['Rruga Xhorxh W. Bush', 527.69, 220.38, 190],
+  ['Rruga e Durrësit', -761.62, -410.19, 196],
+  ['Bulevardi Dëshmorët e Kombit', 153.77, 783.27, 193],
+  ['Rruga Vorpsi', -296.21, -293.78, 129],
+  ['Rruga Anton Harapi', 580.54, 89.66, 86],
+  ['Rruga Xhorxhi Martini', 425.05, -64.37, 77],
+  ['Rruga e Kavajës', -297.95, -70.16, 75],
+  ['Rruga Mine Peza', -454.47, -354.03, 67],
+  ['Rruga Fortuzi', -551.23, -339.25, 63]
 ];
 
 const distance = (p,q)=>Math.hypot(q.x-p.x,q.z-p.z);
@@ -71,6 +85,32 @@ export function streetPosition(route,at) {
     y:leg.bridge?.185:.102,heading:leg.heading,leg };
 }
 
+// A waiting passenger uses an existing pavement. Stop signs, benches
+// and shelter meshes stay clear. Keep only the best approach at each stop.
+function stationApproaches(output) {
+  for (const stop of BUS_STOPS) {
+    let chosen, best=6;
+    for (const path of output) {
+      if (path.stop || path.length<13) continue;
+      const dx=stop.x-path.x, dz=stop.z-path.z;
+      const along=dx*path.dx+dz*path.dz;
+      const at=Math.max(0,Math.min(path.length,along));
+      const gap=Math.hypot(dx-at*path.dx,dz-at*path.dz);
+      const away=at<path.length/2?1:-1;
+      // Never walk the passenger through a shelter on the way to the stop.
+      const offset=at+away*(stop.shelter?3.75:2.1);
+      const run=away===1?path.length-offset:offset;
+      if (gap>=best || run<8) continue;
+      best=gap;
+      chosen={path,offset,away,run};
+    }
+    if (chosen) {
+      const {path,offset,away,run}=chosen;
+      path.stop={id:stop.id,heading:stop.yaw,offset,away,run};
+    }
+  }
+}
+
 function walkerPaths(roads) {
   const vehicles=[], walks=[];
   for (const r of roads) {
@@ -84,26 +124,33 @@ function walkerPaths(roads) {
     }
     const length=distance(a,b);
     if (length<11 || !paths.some(e=>distance2(a,e.a,e.b)<105**2 || distance2(b,e.a,e.b)<105**2)) continue;
-    walks.push({a,b,length,y:r.bridge?.18:.092,lowX,lowZ,highX,highZ});
+    walks.push({a,b,length,width:r.w,y:r.bridge?.18:.092,lowX,lowZ,highX,highZ});
   }
   const output=[];
   for (const walk of walks) {
     const {a,b,length,y}=walk;
     // Only use the safe interior of explicit pedestrian segments. Split
     // at crossings and assembly lanes, including a crossing in mid-path.
-    const nearby=vehicles.filter(r=>walk.lowX<=r.highX+r.radius && walk.highX>=r.lowX-r.radius &&
-      walk.lowZ<=r.highZ+r.radius && walk.highZ>=r.lowZ-r.radius);
+    const nearby=vehicles.filter(r=>walk.lowX<=r.highX+r.radius+1 && walk.highX>=r.lowX-r.radius-1 &&
+      walk.lowZ<=r.highZ+r.radius+1 && walk.highZ>=r.lowZ-r.radius-1);
     const dx=(b.x-a.x)/length, dz=(b.z-a.z)/length;
-    let start=-1;
+    let start=-1, paired=false;
     for (let d=1;d<=length;d++) {
       const p={x:a.x+d*dx,z:a.z+d*dz};
       const end=d>=length-1 || nearMarch(p) || nearby.some(r=>distance2(p,r.a,r.b)<r.radius**2);
-      if (!end && start<0) start=d;
+      if (!end) {
+        if (start<0) { start=d; paired=walk.width>=2.5; }
+        // Both shoulders must clear roads and the gathering, including
+        // half the sample interval, even during a turn at a path end.
+        if (paired && (nearMarch(p,13.1) ||
+            nearby.some(r=>distance2(p,r.a,r.b)<(r.radius+.98)**2))) paired=false;
+      }
       if (!end || start<0) continue;
-      if (d-start>=10) output.push({x:a.x+start*dx,z:a.z+start*dz,dx,dz,y,length:d-1-start});
+      if (d-start>=10) output.push({x:a.x+start*dx,z:a.z+start*dz,dx,dz,y,length:d-1-start,paired:paired&&d-start>20});
       start=-1;
     }
   }
+  stationApproaches(output);
   return output;
 }
 

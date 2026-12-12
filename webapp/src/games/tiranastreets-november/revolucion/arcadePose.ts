@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { humanoidBones, solveHumanoidLimb } from '../street-career/humanoidRig.mjs';
 import { arcadeGrip, fallPose, inkGesture, novaPulse, posing } from './arcadeGrip.mjs';
+import { joinWeight, panelFrame } from './ensemblePose.mjs';
 import { arrestTime, warningTime, respiteTime, resistRepeat, type startContact } from './contact.mjs';
 
 export type OfficerContact = Pick<ReturnType<typeof startContact>,
@@ -11,7 +12,7 @@ type Action = {
   charge?: number, pulses?:number, variant?: import('./arcade.mjs').Action['variant']
 };
 export type ArcadePose = {
-  selected?: string | null, action?: Action | null, guard?: number, panelDown?: boolean, reach?: number,
+  panelHit?: number, selected?: string | null, action?: Action | null, guard?: number, panelDown?: boolean, reach?: number,
   stun?: number, fall?: number, reaction?: number, dx?: number, dz?: number
 };
 type State = ArcadePose | undefined | null;
@@ -58,6 +59,12 @@ export function createArcadePose(
       if (part === hand || !(part instanceof THREE.Bone)) return;
       const open = part.quaternion.clone();
       let curl = curled?.get(part);
+      // Marcher fingers have no mixer channels. Derive the closed shape
+      // from the same GLB knuckles as the existing cheer pose, on both hands.
+      if (rig === 'marcher' && /^(Index|Middle|Ring|Pinky)[234][RL]$/i.test(part.name)) {
+        const angle = /4[RL]$/i.test(part.name) ? -.78 : -1.23;
+        curl = open.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),angle));
+      }
       if (rig === 'police' && /^finger[2-5]-[123]/.test(part.name)) {
         // Same finger chain as the panel pose, sampled once before playback.
         const angle = (side === 'left' ? 1 : -1) * (part.name.includes('-1') ? .91 : 1.18);
@@ -83,6 +90,7 @@ export function createArcadePose(
   const turn = new THREE.Quaternion(), inverse = new THREE.Quaternion(), goal = new THREE.Quaternion();
   const point = new THREE.Vector3(), axis = new THREE.Vector3(), aim = new THREE.Vector3();
   const angles = new THREE.Euler();
+  const panelPose = {x:0,y:0,z:0,roll:0,pitch:0,yaw:0,seat:0};
   let applied = false;
   function restore() {
     if (!applied) return;
@@ -114,7 +122,7 @@ export function createArcadePose(
     const respite = officer && contact?.releasedId === id ? contact.respite : 0;
     const out = (1-respite)*respiteTime;
     const released = respite && !state?.action ? 1-smoothstep(out,.16,.68) : 0;
-    if (!state || !(owner || attending || released || posing(state))) return;
+    if (!state || !(owner || attending || released || state.panelHit || posing(state))) return;
     applied = true;
     for (const track of tracks) track.rotation.copy(track.bone.quaternion);
     origin.copy(base.position);
@@ -141,7 +149,7 @@ export function createArcadePose(
     const guard = (state.guard ?? 0)*(1-signal);
     const fall = fallPose(state.fall);
     const recovering = 1-smoothstep(state.fall ?? 0,.4,.85);
-    const react = Math.max(Math.sin(Math.PI*smoothstep(state.reaction ?? 0,0,.4)),
+    const react = state.panelHit ? 0 : Math.max(Math.sin(Math.PI*smoothstep(state.reaction ?? 0,0,.4)),
       .48*Math.sin(Math.PI*smoothstep(state.stun ?? 0,0,.35)));
     const motion = calm ? 0 : 1;
     const yaw = group.rotation.y;
@@ -152,9 +160,13 @@ export function createArcadePose(
     const release = action ? smoothstep(action.age-action.wind-action.active,0,action.follow) : 0;
     // NPCs enter directly from their walk cycle. Ease their hands in as
     // the windup starts; an equipped player already holds the prop.
-    const carry = action && !state.selected ?
-      smoothstep(action.age,0,.44*action.wind) *
-      (1-smoothstep(action.age-action.wind-action.active-action.follow,0,action.recovery)) : kind ? 1 : 0;
+    const carry = action && !state.selected ? joinWeight(action) : kind ? 1 : 0;
+    const panelActive = shield && (guard || state.panelDown || state.panelHit || signal || carry);
+    const seat = panelActive ? panelFrame(panelPose,state,calm,x,signal,carry).seat : 0;
+    // Ease each participant's weight over the feet. A flash can pulse
+    // several times without restarting the long transition into the action.
+    const join = rig === 'marcher' && action ? motion*carry : 0;
+    const transfer = join * (wind*(1-release) - .72*Math.sin(Math.PI*wind));
     const variant = rig === 'police' && pad ? action?.variant : undefined;
     const anticipate = Math.sin(Math.PI*wind);
     const pulse = variant && action ?
@@ -173,7 +185,7 @@ export function createArcadePose(
       toss ? -.96*anticipate+.87*wind*(1-release) :
       anticipate - .82*Math.sin(Math.PI*(active+release)*.5);
     const recoil = motion * (react*.30 + fall*.38);
-    const drop = motion * (.64*fall + .065*guard + .035*react + .045*anticipate) + brace;
+    const drop = motion * (.64*fall + .065*guard + .035*react + .045*anticipate + .04*seat) + brace + .019*join;
     group.getWorldQuaternion(orientation);
     if (drop) {
       for (const {foot,anchor,shoe,ankle,shin} of limbs) {
@@ -183,8 +195,8 @@ export function createArcadePose(
       }
       group.worldToLocal(base.getWorldPosition(point));
       point.y -= drop;
-      point.z += .12*fall + motion*(.045*tug+.075*released*separate-.068*press);
-      point.x -= .091*feint;
+      point.z += .12*fall + motion*(.045*tug+.075*released*separate-.068*press) + .048*seat - .061*transfer;
+      point.x += .024*x*seat - .091*feint - .033*transfer;
       base.position.copy(base.parent!.worldToLocal(group.localToWorld(point)));
       for (const {foot,side,sign,anchor,shoe,ankle} of limbs) {
         if (!ankle) {
@@ -205,25 +217,29 @@ export function createArcadePose(
       toss ? .147*wind*(1-release)+(flare ? -.07 : .067)*anticipate : .20*active*(1-release);
     const lean = motion*(.13*guard + .11*reach + thrust + fall*(.28+.37*recovering)
       - .12*tug - .165*released*separate);
-    const balance = glyph ? .14+.034*glyph.charge : 0;
-    tilt(back, z*recoil-lean, motion*swing*(pad ? .41 : .22) + .14*tug, balance-x*recoil+.104*feint);
-    tilt(chest,.025*guard, motion*(swing*.14+.08*reach),-.055*wind*(1-release)*motion);
-    tilt(head,lean*.4-z*recoil*.35, -.11*swing*motion, .15*x*recoil-.8*balance);
+    const balance = glyph ? carry*(.14+.034*glyph.charge) : 0;
+    tilt(back, z*recoil-lean+.126*seat, motion*swing*(pad ? .41 : .22) + .14*tug,
+      balance-x*(recoil+.068*seat)+.104*feint+.04*transfer);
+    tilt(chest,.025*guard+.042*seat, motion*(swing*.14+.08*reach)+.074*x*seat,
+      -.055*wind*(1-release)*motion-.046*transfer);
+    tilt(head,lean*.4-z*recoil*.35-.067*seat, -.11*swing*motion, .15*x*recoil-.8*balance);
 
     const grip = carry && !variant ? glyph?.orb ?? arcadeGrip(state) : undefined;
-    if (shield) {
-      const free = Math.max(carry,signal,state.panelDown ? 1 : 0)*(1-guard);
-      shield.position.x -= .43*free;
-      shield.position.y += .10*guard - .24*free - .22*fall*motion - .055*tug;
-      shield.position.z -= .045*guard + motion*(.055*press-.044*released*separate);
-      shield.rotation.y += .92*free;
-      shield.rotation.x -= .32*fall*motion;
+    if (shield && panelActive) {
+      // Set an absolute centre instead of adding another lift to the base
+      // animation. Both wrists solve against this same transformed panel.
+      shield.position.set(panelPose.x, panelPose.y-.22*fall*motion-.055*tug,
+        panelPose.z+motion*(-.055*press+.044*released*separate));
+      shield.rotation.set(panelPose.pitch-.32*fall*motion,panelPose.yaw,panelPose.roll,'YXZ');
     }
     for (const arm of limbs) {
       const {side,sign,upper,lower,hand,a,b,c} = arm;
       const support = sign < 0;
       const hold = support && !(ink || nova) ? 0 : carry;
+      // A lowered panel stays on the support arm. The other arm rejoins
+      // the second handle smoothly as the panel rises.
       const panelHand = shield && !hold && (!signal || support);
+      const second = panelActive && !support ? smoothstep(guard,0,.20) : 1;
       const weight = panelHand ? 1 : Math.max(hold,guard,signal,react,fall,variant ? carry : 0,
         support ? .68*wind*(1-release) : 0);
       if (!weight) continue;
@@ -232,6 +248,7 @@ export function createArcadePose(
       c.copy(hand.quaternion);
       if (panelHand && shield) {
         shield.localToWorld(point.set(sign*.18,.16,.209));
+        if (second<1) point.lerp(group.localToWorld(aim.set(.27,1.04,-.265)),1-second);
       } else {
         if (hold && grip && glyph) {
           if (support) {
@@ -287,7 +304,10 @@ export function createArcadePose(
       aim.normalize().applyQuaternion(orientation);
       goal.premultiply(turn.setFromUnitVectors(axis,aim));
       hand.quaternion.copy(hand.parent!.getWorldQuaternion(inverse).invert().multiply(goal)).slerp(c,1-weight);
-      if (panelHand) continue;
+      if (panelHand) {
+        if (second<1) for (const finger of arm.fingers) finger.bone.quaternion.slerp(finger.open,1-second);
+        continue;
+      }
       const open = 1-.86*active*(1-release);
       const gripCurl = pad ? .26 : glyph ? support ? .8 : .6-.53*glyph.open :
         nova ? .31-.19*light : toss ? (flare ? .75 : .54)*open : .54;
@@ -295,13 +315,9 @@ export function createArcadePose(
         hold && !signal && !guard ? gripCurl : reach*.38;
       for (const finger of arm.fingers) {
         const closing = finger.curl && curl > 0;
-        if (rig === 'police') {
-          goal.copy(finger.open);
-          if (closing) goal.slerp(finger.curl!,curl);
-          finger.bone.quaternion.slerp(goal,weight);
-        } else {
-          finger.bone.quaternion.slerp(closing ? finger.curl! : finger.open,weight*(closing ? curl : .85));
-        }
+        goal.copy(finger.open);
+        if (closing) goal.slerp(finger.curl!,curl);
+        finger.bone.quaternion.slerp(goal,weight);
       }
     }
   }

@@ -6,7 +6,7 @@ Open **Games → Tirana 27 → Play Revolucion** or visit `/games/tiranastreets?
 
 Choose 30, 60 or 100 total participants. The roster shows the split between protesters and officers. Pick a weather preset, time of day and starting district. The two galleries still preview vehicles and formations. Start Free Protest, join a ring and hold Rally or earn points with Kit. **Restart simulation** resets the current run. It leaves the older campaign save `tirana27.revolucion.v1` untouched.
 
-The shared city uses the same street geometry and model libraries as Career. Outside the active gathering, a local pool can show three civilian cars, one articulated bus and eight pedestrians. The routes span 16 street sections and 351 stretches of pavement. Traffic yields to Turi and follows mapped stops. These vehicles are scenery with independent movement. They have no player driving controls or physical impact response.
+The shared city uses the same street geometry and model libraries as Career. Outside the active gathering, a local pool can show three civilian cars, one articulated bus and eight pedestrians. The routes span 27 traffic streams and 351 stretches of pavement. Sixty pairs of pedestrians can chat and walk together. Seven passengers wait near mapped bus stops. Both use the regular pool. Traffic yields to Turi and follows mapped stops. These vehicles are scenery with independent movement. They have no player driving controls or physical impact response.
 
 ### Walking between gatherings
 
@@ -112,6 +112,18 @@ Tap **Paintball** or press **7** as Turi to equip Ink. **Kit → Llastiqe** and 
 A paint mark follows a tagged officer, drone or water truck until the run resets. Marked officers disengage, a marked drone stops moving and a marked truck retires, cancelling its own water wave. Surface splashes remain short-lived. A scoring tag contributes to the district objective. A ground splash can earn a Neon bonus without adding a tag.
 
 For a **Neon combo**, start the **Laser** light show with **6**. When **Tap Paintball** appears, select Paintball before the show ends. Use **Vepro** to make a splash. The linked splash adds five seconds of free sprint and restores up to ten resolve once per Story objective or live round. Stowing Ink before release cancels the link. The carved star souvenir remains a separate Story sprint collectible.
+
+### Group actions in Free Protest
+
+A completed Kit action can invite nearby marchers with matching supplies. A cancelled action, an obscured view or a participant who needs to recover cannot start a group turn. Each marcher has two colour specialities, an individual inventory and independent stamina. Remaining supplies stay in that district when Turi goes for a walk. On the group display **në grup** shows who joined, **prekje** counts direct contacts and **pritje** counts blocks.
+
+- Regular actions have staggered animation starts. A fireworks turn lets up to three nearby marchers each spend one charge on six shared beats alongside Turi’s twelve. They follow the point seen when they joined. Turning the camera changes Turi’s own display.
+- During an active clash a rested marcher can lead one reprise. Reprises cannot recursively trigger new invitations. The street, visual contact, personal cooldown and per-item stock all matter.
+- Each contact produces its own visual and sound event. Each officer reacts once per group turn. A block consumes stamina. An accepted group tag can lower morale, trigger a short backward step and move the formation. Repeated tags cannot drain health or armor, inflate the score or hold someone indefinitely. The formation recovers as the group pressure subsides.
+- The shield pose is directional and uses preparation, raise, hold, lower and rest phases. The scaled guard used by contact tests drives the pose. Movement, a competing action or a stumble can interrupt it. Close rigs blend the supporting arm, torso and legs. Far rigs share sampled animation poses.
+- Contact audio uses a bounded mix of twelve voices. Misses, shield contacts and body contacts have different sounds. Reduced motion keeps the status and short contact cue.
+
+The [apartment details](tirana-balcony-life.md) and [café windows](tirana-espresso-windows.md) are shared with Racing. Their coverage figures describe the resident map data. Active detail is streamed near the camera.
 
 ### Contact and scoring
 

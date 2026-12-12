@@ -1,3 +1,4 @@
+import { ensembleYaw, joinWeight, panelFrame } from './ensemblePose.mjs';
 import { fallPose, posing } from './arcadeGrip.mjs';
 import type { OfficerContact } from './arcadePose';
 import * as THREE from 'three';
@@ -13,6 +14,7 @@ type Officer = ReturnType<Awaited<ReturnType<typeof loadPolice>>['officer']>;
 
 const capacity = Math.max(...crowdSizes);
 const phases = 4;
+const startJoin = phases+1;
 const { smoothstep, damp } = THREE.MathUtils;
 
 // A compact pose atlas for the actors outside the mixer budget. Collapse only
@@ -105,6 +107,17 @@ function bakeBody(actor: Person | Officer) {
   }
   actor.animate(civilian ? 1 : .5, 0, 1);
   shapes.push(pose());
+  if (civilian && actor.arcade) {
+    // Sample one shared skeleton, not one mixer per distant marcher. The
+    // original four walk phases and chant plus these three keys fit in
+    // eight morph slots. Cinematic props are hidden during the sample.
+    actor.animate(1.4,0,0,-1,0,true);
+    for (const [kind,age] of [['chalk',.5],['chalk',1],['nova',1]] as const) {
+      actor.arcade({action:{kind,age,wind:1,active:1,follow:1,recovery:1}},false);
+      shapes.push(pose());
+    }
+    actor.arcade(null,false);
+  }
   actor.animate(0,0,0);
   root.visible = false;
   body.morphAttributes.position = shapes;
@@ -116,7 +129,11 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
   const bodies = new Set<THREE.BufferGeometry>();
   const materials = new Set<THREE.Material>();
   const proxy = new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshBasicMaterial());
-  const weights = proxy.morphTargetInfluences = new Array<number>(phases+1).fill(0);
+  // The instancing texture stride depends on morph count. Civilian and
+  // uniformed bodies can differ, so each batch keeps its own scratch row.
+  const rows = new Map<THREE.InstancedMesh, number[]>();
+  const panelPose = {x:0,y:0,z:0,roll:0,pitch:0,yaw:0,seat:0};
+  const panelEuler = new THREE.Euler();
   const transform = new THREE.Object3D();
   const panel = new THREE.Matrix4();
   function batch(body: THREE.BufferGeometry, material: THREE.Material, borrowed = false) {
@@ -125,6 +142,8 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
       bodies.add(body);
       materials.add(material);
       // Allocate all rows before changing the instance count each frame.
+      proxy.morphTargetInfluences = new Array<number>(body.morphAttributes.position!.length).fill(0);
+      rows.set(mesh,proxy.morphTargetInfluences);
       mesh.setMorphAt(0, proxy);
     }
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -156,23 +175,48 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
         mesh.count = 0;
       }
     },
-    add(a: Agent, colour: number, floor: number, pitch: number, roll: number, stride: number, rally: number, phase: number) {
+    add(a: Agent, colour: number, floor: number, pitch: number, roll: number, stride: number, rally: number,
+        phase: number, yaw: number, calm: boolean) {
       const actor = a.faction === 'marcher' ? palette.get(colour)! : units.get(a.unit)!;
       const index = actor.count++;
       transform.position.set(a.x, floor, a.z);
-      transform.rotation.set(pitch,a.yaw,roll,'YXZ');
+      const duel = a.duel;
+      const panelActive = a.unit === 'fnsh' && duel && (duel.panelDown || duel.guard || duel.panelHit || duel.action);
+      if (panelActive) {
+        const side = duel.dx*Math.cos(yaw) - duel.dz*Math.sin(yaw);
+        panelFrame(panelPose,duel,calm,side,duel.reach,duel.action ? joinWeight(duel.action) : 0);
+        pitch += .10*panelPose.seat;
+      }
+      transform.rotation.set(pitch,yaw,roll,'YXZ');
       transform.scale.setScalar(a.faction === 'marcher' ? .96 + .015 * (a.id % 7) : 1);
       transform.updateMatrix();
       actor.setMatrixAt(index,transform.matrix);
       const frame = Math.floor(phase);
-      const action = a.faction === 'marcher' ? rally : a.shield * (1 - stride);
+      const weights = rows.get(actor)!;
+      proxy.morphTargetInfluences = weights;
       weights.fill(0);
-      weights[frame % phases] = (1-phase+frame) * stride * (1-action);
-      weights[(frame+1) % phases] = (phase-frame) * stride * (1-action);
-      weights[phases] = action;
+      const motion = weights.length > startJoin ? duel?.action : null;
+      const join = motion ? joinWeight(motion) : 0;
+      if (motion) {
+        if (motion.kind === 'ink' || motion.kind === 'nova') weights[startJoin+2] = join;
+        else {
+          const release = smoothstep(motion.age/motion.wind,.48,1);
+          weights[startJoin] = join*(1-release);
+          weights[startJoin+1] = join*release;
+        }
+      }
+      const alert = a.faction === 'marcher' ? rally : a.shield * (1 - stride);
+      const gait = stride * (1-alert) * (1-join);
+      weights[frame % phases] = (1-phase+frame)*gait;
+      weights[(frame+1) % phases] = (phase-frame)*gait;
+      weights[phases] = alert*(1-join);
       actor.setMorphAt(index,proxy);
       if (a.unit === 'fnsh') {
-        panel.makeTranslation(0,.98 + .135*a.shield,-.33).premultiply(transform.matrix);
+        if (panelActive) {
+          panel.makeRotationFromEuler(panelEuler.set(panelPose.pitch,panelPose.yaw,panelPose.roll,'YXZ'));
+          panel.setPosition(panelPose.x,panelPose.y,panelPose.z);
+        } else panel.makeTranslation(0,.98 + .135*a.shield,-.33);
+        panel.premultiply(transform.matrix);
         shields.setMatrixAt(shields.count++,panel);
       }
     },
@@ -191,6 +235,7 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
       }
       for (const material of materials) material.dispose();
       for (const body of bodies) body.dispose();
+      rows.clear();
       proxy.geometry.dispose();
       proxy.material.dispose();
     }
@@ -406,7 +451,10 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       // even in a dense cluster with many closer bystanders.
       const contact = march.contact;
       const involved = contact && (a.id === contact.ownerId || a.id === contact.releasedId);
-      pose.distance = Math.min(distance,eye) * (involved ? .24 : pose.slot ? .72 : 1);
+      // During a release or block prefer a real IK rig over an idle neighbour.
+      // Never allocate beyond the existing tier budget on a busy street.
+      const performing = a.duel?.action || a.duel?.panelHit || a.duel?.yieldTime;
+      pose.distance = Math.min(distance,eye) * (involved ? .18 : performing ? .34 : pose.slot ? .72 : 1);
       order.push(a);
     }
     order.sort((a,b) => poses[a.id].distance - poses[b.id].distance);
@@ -438,21 +486,27 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         }
       }
       const involved = a.id === march.contact?.ownerId || a.id === march.contact?.releasedId;
-      const engaged = involved || posing(a.duel);
+      const engaged = involved || posing(a.duel) || !!a.duel?.panelHit;
       const down = calm ? 0 : fallPose(a.duel?.fall);
       const fall = calm || down ? 0 : a.state === 'stumble' ? smoothstep(a.stateTime,0,.42) :
         a.state === 'recover' ? 1 - smoothstep(a.stateTime,.08,.82) : 0;
-      const flinch = a.state === 'react' ? Math.sin(Math.PI * smoothstep(a.stateTime,0,.31)) : 0;
+      const flinch = a.state === 'react' && !a.duel?.panelHit ? Math.sin(Math.PI * smoothstep(a.stateTime,0,.31)) : 0;
       const press = a.state === 'contact' ? smoothstep(a.stateTime,0,.15) : 0;
       const pitch = calm ? 0 : .18*flinch - .105*press + .23*fall;
       const roll = calm ? 0 : (a.id%2 ? -1 : 1) * (.09*flinch + .15*fall);
       const speed = Math.min(1,Math.hypot(a.vx,a.vz)/1.75);
       pose.stride = damp(pose.stride,speed*(1-fall-down),12,dt);
       pose.rally = damp(pose.rally,a.state === 'chant' ? 1 : press ? .62 : 0,8,dt);
-      pose.phase = (pose.phase + dt * (2.2 + 3.4*pose.stride)) % phases;
+      const yaw = ensembleYaw(a);
+      // Outcomes can move an officer backward while the shield is still
+      // facing the gathering. Reverse the walk cycle on both detail tiers.
+      const retreat = a.faction === 'police' && !!a.duel?.yieldTime &&
+        a.vx*Math.sin(yaw)+a.vz*Math.cos(yaw) > .12;
+      const step = dt * (2.2 + 3.4*pose.stride);
+      pose.phase = (pose.phase + (retreat ? -step : step) + phases) % phases;
       if (!pose.slot) {
-        const rally = a.duel?.action ? .82 : a.duel?.reach ? .64 : pose.rally;
-        batches.add(a,pose.colour,floor,pitch+.84*down,roll+.22*down,pose.stride,rally,pose.phase);
+        const rally = a.duel?.reach ? .64 : pose.rally;
+        batches.add(a,pose.colour,floor,pitch+.84*down,roll+.22*down,pose.stride,rally,pose.phase,yaw,calm);
         shadows.push(a);
         continue;
       }
@@ -462,14 +516,6 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       group.visible = true;
       if (a.wet || rain) wet.push(group);
       group.position.set(a.x,floor,a.z);
-      // Physics locks the pad's facing at the start of the animation. Blend
-      // the last part of the turn before the active frame, without moving AI.
-      let yaw = a.yaw;
-      if (a.faction === 'police' && a.duel?.action) {
-        const delta = -a.duel.facing - yaw;
-        yaw += Math.atan2(Math.sin(delta), Math.cos(delta)) *
-          smoothstep(a.duel.action.age,0,a.duel.action.wind);
-      }
       group.rotation.set(pitch,yaw,roll,'YXZ');
       // Test the player-to-lens corridor in camera space. A nearby placard
       // can mask the whole action on a phone even when its owner stands aside.
@@ -484,8 +530,11 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       entry.elapsed += dt;
       const interval = pose.distance < 25 ? 0 : pose.distance < 64 ? 1/30 : 1/15;
       if (engaged || entry.elapsed >= interval || fall || flinch || entry.hideProp !== hideProp) {
-        if ('seed' in actor) actor.animate(march.elapsed,pose.stride,pose.rally,-1,.57 * Math.max(fall,flinch,press),hideProp);
-        else actor.animate(entry.elapsed,pose.stride,Math.max(a.shield,flinch,press));
+        if ('seed' in actor) {
+          const handsFree = a.duel?.action ? 1-joinWeight(a.duel.action) : 1;
+          actor.animate(march.elapsed,pose.stride,pose.rally*handsFree,-1,.57*Math.max(fall,flinch,press*handsFree),hideProp);
+        }
+        else actor.animate(entry.elapsed,pose.stride,Math.max(a.shield,flinch,press),0,retreat);
         entry.hideProp = hideProp;
         entry.elapsed = 0;
       }

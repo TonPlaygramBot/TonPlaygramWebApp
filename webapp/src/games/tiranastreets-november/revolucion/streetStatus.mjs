@@ -23,6 +23,7 @@ export function moveDrone(s,dt) {
 // Store only values keyed by stable district-local IDs, never render objects.
 export function rememberStreet(s) {
   return {
+    supplies: s.duel.actors.filter(a=>a.faction==='marcher').map(a=>({id:a.id,ammo:{...a.duel.ammo}})),
     actors: s.duel.actors.filter(a=>a.duel.painted).map(a=>a.id),
     trucks: s.trucks.map(t=>({painted:t.painted,energy:t.energy,colour:t.colour})),
     drone:{painted:s.duel.drone.painted,energy:s.duel.drone.energy}
@@ -40,6 +41,10 @@ export function restoreStreet(s,record) {
   if (!record) return;
   Object.assign(s.duel.drone,record.drone);
   s.duel.drone.active=record.drone.energy>0;
+  for (const {id,ammo} of record.supplies ?? []) {
+    const actor=s.duel.actors[id];
+    if (actor?.faction==='marcher') Object.assign(actor.duel.ammo,ammo);
+  }
   for (const id of record.actors) {
     const actor=s.duel.actors[id];
     if (actor) actor.duel.painted=true;

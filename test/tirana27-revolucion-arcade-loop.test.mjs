@@ -186,9 +186,9 @@ test('empty space and scenery give no points and transient effects expire', () =
     assert.equal(d.shots.length, 0);
     assert.equal(d.zones.length, 0);
     assert.ok(d.effects.every(effect => effect.author !== -1));
-    // A gesture in empty space gives feedback but has no surface to sound or mark.
+    // A dry miss plays one swish with an empty material and no surface mark.
     assert.equal(flash, Boolean(material));
-    assert.deepEqual(audio, material ? [material] : []);
+    assert.deepEqual(audio, [material]);
   }
 });
 
