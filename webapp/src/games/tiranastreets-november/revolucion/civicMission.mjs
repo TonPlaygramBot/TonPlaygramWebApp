@@ -89,7 +89,7 @@ export function stepCivic(s, input, dt, near) {
     }
   }
   const ingredient = s.art?.kind ?? request;
-  s.art = stepArt(s.art, request, dt, s.events);
+  s.art = stepArt(s.art, request, dt, s.events, s.view.held);
   if (!s.art) c.printAt = undefined;
   if (c.printing && (!s.art || s.art.age >= paintTime)) {
     c.printing = false;

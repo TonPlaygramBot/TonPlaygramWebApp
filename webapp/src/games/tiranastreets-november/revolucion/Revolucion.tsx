@@ -10,7 +10,9 @@ import { beatEnd, beatStart, winningGround } from './clash.mjs';
 import { unitSizes } from './formation.mjs';
 import { createStreet } from './scene';
 import { MarchAudio } from './sound';
-import { ArtBar, artKeys } from './ArtBar';
+import { ArtBar, artKeys, type BindDisplay } from './ArtBar';
+import { displayKind, look } from './firstPerson.mjs';
+import { ViewControls } from './ViewControls';
 import { civicRoute, civicTask, civicStops } from './civicMission.mjs';
 import { NeonBar } from './NeonBar';
 import { canPlayNeon, neonActive, neonBonus, type NeonAction } from './neon.mjs';
@@ -32,7 +34,7 @@ const storage = () => {
 const number = (n: number) => String(n).padStart(2, '0');
 const clock = (n: number) => Math.floor(n / 60) + ':' + number(n % 60);
 const movementKeys = new Set(['KeyA', 'KeyD', 'KeyW', 'KeyS', 'ArrowLeft', 'ArrowRight', 'ArrowUp',
-  'ArrowDown', 'ShiftLeft', 'ShiftRight', 'KeyE', 'Space']);
+  'ArrowDown', 'ShiftLeft', 'ShiftRight', 'KeyE', 'Space', 'KeyI', 'KeyJ', 'KeyK', 'KeyL']);
 
 type TankReading = Pick<March['trucks'][number], 'model' | 'state' | 'water'>;
 const tankReadings = (trucks: March['trucks']) => trucks.map(({model, state, water}) => ({model, state, water}));
@@ -81,6 +83,7 @@ function hud(s: March) {
   const task = s.civic ? civicTask(s) : null;
   const warning = s.hazards.find(h => h.age < 0);
   return {
+    camera: { enabled: s.view.enabled, held: s.view.held, active: !!displayKind(s), surface: s.view.surface },
     art: s.art?.kind, remaining: s.art ? 1 - s.art.age / artDuration(s.art.kind) : 0,
     neon: { ...s.neon }, laserReady: canPlayNeon(s, 'laser'), slingReady: canPlayNeon(s, 'sling'),
     task, label: task ? (near ? task.label : 'Reach ' + task.place) : label, near, meters: Math.round(distance(s.player, target)),
@@ -140,7 +143,13 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   // Buffer a short press even when both edges fall between rendered frames.
   const actionTap = useRef(false);
   const request = useRef<Tap>();
-  const march = useMemo(() => begin(stage, bonus), [stage, attempt, bonus]);
+  const firstPerson = useRef(true);
+  const press = useRef<{id: number; x: number; y: number} | string>();
+  const march = useMemo(() => {
+    const s = begin(stage, bonus);
+    s.view.enabled = firstPerson.current;
+    return s;
+  }, [stage, attempt, bonus]);
   const [view, setView] = useState(() => hud(march));
   const { chapter } = march;
   const playing = phase === 'playing', won = view.outcome === 'win';
@@ -194,6 +203,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   function pause() {
     audio.enable(false);
     request.current = undefined;
+    releaseDisplay();
     actionTap.current = false;
     setView(hud(march));
     setPhase('paused');
@@ -219,6 +229,10 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         const held = (code: string) => keys.current.has(code);
         const pad = touch.current;
         const tap = request.current;
+        if (displayKind(march) || tap) {
+          look(march.view, (Number(held('KeyL')) - Number(held('KeyJ'))) * dt * 1.6,
+            (Number(held('KeyI')) - Number(held('KeyK'))) * dt);
+        }
         const holding = pad.action || held('KeyE') || held('Space');
         const input = {
           x: pad.x + Number(held('KeyD') || held('ArrowRight')) - Number(held('KeyA') || held('ArrowLeft')),
@@ -239,7 +253,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           input.action = holding;
         }
         audio.tick(march.elapsed, Math.min(1, stage / 6 + march.index * .13 + (100 - march.resolve) / 250), march.clash.active);
-        for (const event of march.events) audio.cue(event);
+        for (const event of march.events) audio.cue(event, event === 'stone' ? march.view.surface : undefined);
         march.events.length = 0;
         if (now - updated > (march.clash.active ? 25 : 55) || march.outcome) {
           updated = now;
@@ -294,16 +308,67 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       if (!canPlayNeon(march, kind)) return;
     } else if (neonActive(march.neon) || (kind === 'cheer' && cheerStatus(march) !== 'ready')) return;
     request.current = kind;
+    return true;
   }
+
+  function releaseDisplay() {
+    march.view.held = undefined;
+    press.current = undefined;
+  }
+
+  function toggleView() {
+    releaseDisplay();
+    march.view.enabled = firstPerson.current = !march.view.enabled;
+    march.view.yaw = march.view.pitch = 0;
+    setView(hud(march));
+  }
+
+  function drag(dx: number, dy: number) {
+    const scale = 2.5 / Math.max(320, Math.min(window.innerWidth, window.innerHeight));
+    look(march.view, dx * scale, -dy * scale * .7);
+  }
+
+  const bind: BindDisplay = kind => {
+    const finish = (e: PointerEvent<HTMLButtonElement>) => {
+      const p = press.current;
+      if (typeof p === 'object' && p.id === e.pointerId) releaseDisplay();
+    };
+    return {
+      onPointerDown(e) {
+        if (e.button !== 0 || !march.view.enabled || press.current || !choose(kind)) return;
+        if (captureCityPointer(e.currentTarget, e.pointerId, releaseDisplay)) {
+          press.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+          march.view.held = kind;
+        }
+      },
+      onPointerMove(e) {
+        const p = press.current;
+        if (typeof p !== 'object' || p.id !== e.pointerId) return;
+        drag(e.clientX - p.x, e.clientY - p.y);
+        p.x = e.clientX;
+        p.y = e.clientY;
+      },
+      onPointerUp: finish, onPointerCancel: finish, onLostPointerCapture: finish,
+      onContextMenu: e => e.preventDefault(),
+      // A keyboard or assistive-technology click has no pointer press.
+      onClick: e => { if (!march.view.enabled || !e.detail) choose(kind); }
+    };
+  };
 
   useEffect(() => {
     if (!playing) return;
     const down = (e: KeyboardEvent) => {
       if (e.code === 'Escape' || e.code === 'KeyP') pause();
       const digit = /^(?:Digit|Numpad)([1-8])$/.exec(e.code);
-      if ((digit || e.code === 'KeyB') && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      if ((digit || e.code === 'KeyB' || e.code === 'KeyV') && !e.ctrlKey && !e.altKey && !e.metaKey) {
         e.preventDefault();
-        if (!e.repeat) choose(digit ? hotkeys.get(Number(digit[1]))! : 'cheer');
+        if (e.repeat) return;
+        if (e.code === 'KeyV') return toggleView();
+        const kind = digit ? hotkeys.get(Number(digit[1]))! : 'cheer';
+        if (choose(kind) && march.view.enabled && kind !== 'laser' && kind !== 'cheer') {
+          press.current = e.code;
+          march.view.held = kind;
+        }
         return;
       }
       if (!movementKeys.has(e.code)) return;
@@ -312,7 +377,10 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         && !keys.current.has('KeyE') && !keys.current.has('Space')) actionTap.current = true;
       keys.current.add(e.code);
     };
-    const up = (e: KeyboardEvent) => keys.current.delete(e.code);
+    const up = (e: KeyboardEvent) => {
+      keys.current.delete(e.code);
+      if (press.current === e.code) releaseDisplay();
+    };
     const hidden = () => { if (document.hidden) pause(); };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
@@ -324,6 +392,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       window.removeEventListener('blur', pause);
       document.removeEventListener('visibilitychange', hidden);
       keys.current.clear();
+      releaseDisplay();
       request.current = undefined;
       actionTap.current = false;
       touch.current = { x: 0, y: 0, action: false, sprint: false };
@@ -410,6 +479,8 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       </div>}
     </section>}
     {playing && <section className="rv-hud" data-civic={bonus} data-contest={contest} data-beat={contest && view.clash.window}>
+      <ViewControls firstPerson={view.camera.enabled} active={view.camera.active} holding={!!view.camera.held}
+        surface={view.art === 'stone' ? view.camera.surface : undefined} toggle={toggleView} drag={drag} />
       <div className="rv-vignette" data-hit={view.hit} data-haze={view.haze} />
       <div className="rv-dashboard">
         <div className="rv-goal">
@@ -446,9 +517,10 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         {view.near ? view.task && !view.task.listen ? view.task.label : <><Megaphone size={17} />{prompt}<kbd>E</kbd></>
           : <><ArrowUp size={18} style={{transform: 'rotate(' + view.bearing + 'rad)'}} /> {view.meters} m</>}
       </div>
-      {!bonus && <NeonBar neon={view.neon} index={view.index} laserReady={view.laserReady} slingReady={view.slingReady} choose={choose} />}
+      {!bonus && <NeonBar neon={view.neon} index={view.index} laserReady={view.laserReady} slingReady={view.slingReady}
+        choose={choose} bind={bind} holding={view.camera.held === 'sling'} />}
       <fieldset className="rv-art-lock" disabled={view.cheer === 'playing' || neonActive(view.neon)}>
-        <ArtBar current={view.art} remaining={view.remaining} choose={choose}
+        <ArtBar current={view.art} remaining={view.remaining} bind={bind} held={view.camera.held}
           choices={view.task ? view.near && !view.task.listen && !view.art ? view.task.choices : [] : undefined} />
       </fieldset>
       {view.cheer !== 'missing' && <button className="rv-cheer" data-status={view.cheer}
@@ -476,6 +548,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         <div>
           <div className="rv-kicker">Paused · {chapter.place}</div>
           <h2>{view.label}</h2><p>{chapter.tip}</p>
+          <p>Hold an art icon or its number key. Drag or use I J K L to look around, then release to play. Use the camera button or V to switch between first person and the follow camera.</p>
           {!bonus && <><p>Hold the action button, E or Space to rally. Tap when the marker turns gold to build a combo. Get the crowd past the white line and fill the objective bar.</p>
           <p>Avoid red zones. Street prints grant time, resolve or sprint boosts. The red motorbike helmet combines all three headgear bonuses.</p>
           <p>Press 1–4 for pavement art or 8 for flour. Tap the fireworks icon or press 5 to light up the sky.</p>

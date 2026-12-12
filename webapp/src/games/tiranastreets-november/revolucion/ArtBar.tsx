@@ -1,4 +1,8 @@
 import { artKinds, printImage, type ArtKind } from './artActions.mjs';
+import type { ButtonHTMLAttributes } from 'react';
+import type { Display } from './firstPerson.mjs';
+
+export type BindDisplay = (kind: Display) => ButtonHTMLAttributes<HTMLButtonElement>;
 
 const labels = {
   egg: 'Toss an egg',
@@ -33,17 +37,17 @@ const symbols = {
 export const artKeys: Record<ArtKind, number> = { egg: 1, tomato: 2, stone: 3, flame: 4, fireworks: 5, flour: 8 };
 const ingredients = { egg: 'Egg', tomato: 'Tomato', flour: 'Flour' };
 
-export function ArtBar({ current, remaining, choose, choices }: {
-  current?: ArtKind; remaining: number; choose: (kind: ArtKind) => void; choices?: readonly ArtKind[];
+export function ArtBar({ current, remaining, bind, held, choices }: {
+  current?: ArtKind; remaining: number; bind: BindDisplay; held?: Display; choices?: readonly ArtKind[];
 }) {
   return <div className="rv-art" role="group" aria-label="Street art">
     {artKinds.map(kind => {
       const ingredient = kind === 'egg' || kind === 'tomato' || kind === 'flour' ? ingredients[kind] : undefined;
       if (choices && !ingredient) return null;
       return <button key={kind} type="button" aria-label={choices ? ingredient : labels[kind]}
-      title={labels[kind]} aria-keyshortcuts={String(artKeys[kind])} disabled={!!current}
+      title={labels[kind]} aria-keyshortcuts={String(artKeys[kind])} disabled={!!current && held !== kind}
       data-needed={choices?.includes(kind)}
-      data-active={current === kind} onClick={() => choose(kind)}>
+      data-active={current === kind} {...bind(kind)}>
       {(kind === 'stone' || kind === 'flame') &&
         <img alt="" src={printImage[kind]} draggable={false}
           onError={event => { event.currentTarget.hidden = true; }} />}

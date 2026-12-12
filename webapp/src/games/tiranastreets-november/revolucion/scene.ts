@@ -21,6 +21,7 @@ import { artDuration, isPrint, paintTime } from './artActions.mjs';
 import { createStreetArt } from './streetArt';
 import { createFireworks } from './fireworks';
 import { createFestivalGlow } from './festivalGlow';
+import { displayKind } from './firstPerson.mjs';
 import { createNeonShow } from './neonShow';
 import { neonActive } from './neon.mjs';
 import { createCivicScene } from './civicScene';
@@ -255,6 +256,7 @@ function buildMarch(
 
   const focus = new THREE.Vector3();
   const closeup = new THREE.Vector3();
+  const tile = { x: 0, z: 0 };
   const view = { target: new THREE.Vector3(), elapsed: 0 };
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let time = 0, stage = -1, briefing = true, exhibitView = 0, clashView = 0;
@@ -377,6 +379,13 @@ function buildMarch(
     const tossAge = action && action.kind !== 'fireworks' ? action.age : -1;
     const exhibit = action && isPrint(action.kind) ? action : null;
     const showAge = action?.kind === 'fireworks' ? action.age : -1;
+    const lens = march.view;
+    const first = lens.enabled && !intro && !previewRows && !!displayKind(march);
+    // In the mural mission the panel belongs to the objective. Looking
+    // around it can never move the assigned panel.
+    const panel = civic?.printAt;
+    const yaw = first ? lens.yaw + (panel ? Math.atan2(panel.x - p.x, p.z - panel.z) : 0) : 0;
+    const right = Math.sin(yaw), ahead = Math.cos(yaw);
     const clash = march.clash;
     const rushing = clash.active && clash.call > 0;
     const answered = rushing && !reduceMotion.matches ? Math.sin(Math.PI * clash.call / .58) : 0;
@@ -393,19 +402,40 @@ function buildMarch(
       : showAge >= 0 ? 0
       : stride > .1 && !(tossAge >= 0 && tossAge < .72) ? Math.atan2(-p.vx, -p.vz) : 0;
     const turn = angle - turi.group.rotation.y;
-    if (intro) turi.group.rotation.y = Math.PI - (tall ? .12 : .38);
+    if (first) turi.group.rotation.y = -yaw;
+    else if (intro) turi.group.rotation.y = Math.PI - (tall ? .12 : .38);
     else turi.group.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-16 * dt));
     turi.wear(march.equipped);
-    turi.animate(dt, Math.min(1, speed / 7.6), cheer && showAge < 0, intro, tossAge, cheerAge, showAge, reduceMotion.matches, march.slip.age);
+    turi.animate(dt, Math.min(1, speed / 7.6), cheer && showAge < 0, intro, tossAge, cheerAge, showAge, reduceMotion.matches,
+      first ? -1 : march.slip.age, first);
     if (tossAge >= 0) scene.worldToLocal(turi.handPosition(palm));
-    art.update(action, palm, reduceMotion.matches, civic?.printAt);
-    fireworks.update(showAge, reduceMotion.matches);
+    if (first && tossAge >= 0) {
+      // Seat the rounded produce above the palm, clear of the thumb.
+      if (action?.kind === 'egg' || action?.kind === 'tomato') {
+        const inset = action.kind === 'egg' ? .055 : .04;
+        palm.x -= ahead * inset + right * .018;
+        palm.z -= right * inset - ahead * .018;
+        palm.y += .042;
+      }
+      // The display is restricted to nearby paving, inside the march lane.
+      const span = exhibit ? 1.45 : 2.2;
+      tile.x = p.x + right * span;
+      tile.z = p.z - ahead * span;
+      keepInLane(tile, stage, march.trucks);
+    }
+    art.update(action, palm, reduceMotion.matches, panel ?? (first ? tile : undefined), first, lens.surface);
+    fireworks.update(showAge, reduceMotion.matches, lens.blooms);
     // Without the camera move, frame a smaller display just below the HUD.
     const calm = reduceMotion.matches;
-    festivalGlow.update(showAge, calm, showAge > 0 ? turi.group.worldToLocal(turi.festivalPosition(palm)) : undefined);
-    fireworks.group.scale.setScalar(calm ? .7 : 1);
-    fireworks.group.position.set(p.x, calm ? -.48 : -1.2, p.z - (calm ? 5 : 0));
+    festivalGlow.update(showAge, calm, showAge > 0 ? turi.group.worldToLocal(turi.festivalPosition(palm)) : undefined, first);
+    fireworks.group.scale.setScalar(calm && !first ? .7 : 1);
+    fireworks.group.position.set(p.x, first ? -1.9 : calm ? -.48 : -1.2, p.z - (calm && !first ? 5 : 0));
     neon.group.position.copy(turi.group.position);
+    neon.group.rotation.y = -yaw;
+    if (first && march.neon.slingAge >= 0) {
+      const offset = tall ? 5.5 : 4.2;
+      neon.group.position.set(p.x + right * offset, .18, p.z - ahead * offset);
+    }
     neon.update(march.neon.age, march.neon.slingAge, march.neon.linked, reduceMotion.matches, tall);
     const partner = partners[stage === 1 ? 0 : 1];
     crowdWater.beginFrame(march, turi.group);
@@ -477,24 +507,24 @@ function buildMarch(
     zone.material.color.setHex(tint);
     beacon.material.color.setHex(tint);
     guide.material.color.setHex(tint);
-    destination.visible = !intro && !previewRows;
+    destination.visible = !intro && !previewRows && !first;
     ring.scale.setScalar(civic ? civicRadius : radius);
     zone.scale.copy(ring.scale);
     destination.position.set(target.x, 0, target.z);
     beacon.visible = !near;
     beacon.position.y = 3.3 + Math.sin(time * 4) * .26;
     beacon.rotation.y = time * 2;
-    halo.visible = !intro && !previewRows && slipView < .3;
+    halo.visible = !intro && !previewRows && !first && slipView < .3;
     halo.position.set(p.x, .055, p.z);
     halo.scale.setScalar(.61 + (reduceMotion.matches ? 0 : cheerPulse(cheerAge) * .28));
-    guide.visible = !intro && !previewRows && !near && slipView < .3;
+    guide.visible = !intro && !previewRows && !first && !near && slipView < .3;
     const d = Math.max(.1, distance(p, target));
     guide.position.set(p.x + (target.x - p.x) / d * 2.45, .19, p.z + (target.z - p.z) / d * 2.45);
     guide.rotation.y = Math.atan2(p.x - target.x, p.z - target.z);
     // Keep a nearby floating collectible from obscuring the prop in midair.
     const inFlight = THREE.MathUtils.smoothstep(tossAge, .24, .5) *
       (1 - THREE.MathUtils.smoothstep(tossAge, .93, 1.2));
-    const showClose = showAge > .12 && showAge < 3.6 && !calm;
+    const showClose = first || (showAge > .12 && showAge < 3.6 && !calm);
     if (!showClose) profileSide = p.x > 3.7 ? -1 : 1;
     displayGear(march, time, calm, intro || !!previewRows || !!civic || slipView > .3 || showClose, tall);
     if (civic) for (const print of posters) print.visible = false;
@@ -549,8 +579,26 @@ function buildMarch(
     const chorus = reduceMotion.matches ? 0 : THREE.MathUtils.smoothstep(cheerAge, 0, .5) *
       (1 - THREE.MathUtils.smoothstep(cheerAge, 1.6, cheerDuration));
     camera.fov = previewRows ? 39 : intro ? 49 : (tall ? 65 : 58) + sky * 6 - close * 5 - detail * 10 + chorus * 4;
-    camera.updateProjectionMatrix();
-    if (previewRows) {
+    if (first) {
+      // Stable eye height for both Turi rigs. Keep the horizon level and
+      // let the player pan independently of walking and rally controls.
+      const inspect = exhibit && !calm ? THREE.MathUtils.smoothstep(tossAge, .78, 1.6) *
+        (1 - THREE.MathUtils.smoothstep(speed, .3, 3.2)) *
+        (1 - THREE.MathUtils.smoothstep(distance(p, art.displayPosition), 1.75, 2.3)) : 0;
+      const follow = calm ? 0 : THREE.MathUtils.smoothstep(tossAge, .42, 1.15);
+      const down = Math.atan2(exhibit?.kind === 'flame' ? 1.16 : 1.44, Math.max(.7, distance(p, art.displayPosition)));
+      const base = showAge >= 0 ? .015 : march.neon.slingAge >= 0 ? .34
+        : calm ? (exhibit ? -.55 : -.38) : THREE.MathUtils.lerp(-.28, -down, follow);
+      const pitch = THREE.MathUtils.clamp(base + lens.pitch, -1.32, 1.18);
+      camera.fov = THREE.MathUtils.lerp(tall ? 91 : 78, exhibit?.kind === 'stone' ? (tall ? 41 : 32) : 49, inspect);
+      camera.position.set(p.x + right * .065, 1.605, p.z - ahead * .065);
+      focus.set(p.x + right, 1.605 + Math.tan(pitch) * .935, p.z - ahead);
+      // Confetti and a nearby spectator should not cover the lens.
+      breeze.visible = false;
+      for (const { group } of people) {
+        if (group.visible && distance(group.position, p) < 1.12) group.visible = false;
+      }
+    } else if (previewRows) {
       // Keep every member in frame, including the expansion between layouts.
       const fit = halfWidth * 1.16 / (camera.aspect * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
       const span = Math.max(9, fit);
@@ -605,9 +653,9 @@ function buildMarch(
         // Keep the camera on the inside of the street beside parked vehicles.
         const sweep = THREE.MathUtils.smoothstep(tossAge, 1.08, 2.9);
         const offset = (x > 4 ? -1 : 1) * (.67 - .84 * sweep);
-        closeup.set(x + offset, y + (stone ? .93 : 1), z + (tall ? 2.65 : 1.96));
+        closeup.set(x + offset * (stone ? .42 : 1), y + (stone ? .52 : 1), z + (tall ? 2.65 : 1.96) * (stone ? .47 : 1));
         camera.position.lerp(closeup, detail);
-        focus.lerp(closeup.set(x, y + (stone ? .22 : .42), z), detail);
+        focus.lerp(closeup.set(x, y + (stone ? .08 : .42), z), detail);
       }
       if (slipView > 0) {
         const side = march.slip.x > 0 ? -1 : 1;
@@ -627,6 +675,7 @@ function buildMarch(
         }
       }
     }
+    camera.updateProjectionMatrix();
     crowdWater.finish(calm);
     let count = 0;
     for (const { group } of characters) {

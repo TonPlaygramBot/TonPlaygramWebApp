@@ -1,0 +1,159 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { artDuration, burstTimes, paintTime } from '../webapp/src/games/tiranastreets-november/revolucion/artActions.mjs';
+import { begin, goal, step } from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
+import { displayKind, look, startView } from '../webapp/src/games/tiranastreets-november/revolucion/firstPerson.mjs';
+import { lightDuration, neonBonus, slingDuration, starsReady } from '../webapp/src/games/tiranastreets-november/revolucion/neon.mjs';
+
+const idle = { x: 0, y: 0, action: false, sprint: false };
+const dt = 1 / 60;
+
+function start() {
+  const s = begin(0);
+  s.nextEffect = Infinity;
+  return s;
+}
+
+function run(s, seconds, input = idle) {
+  for (let i = 0; i < Math.round(seconds / dt); i++) step(s, input, dt);
+}
+
+function checkIdle(s) {
+  assert.equal(displayKind(s), undefined);
+  assert.equal(s.view.held, undefined);
+  assert.equal(s.view.yaw, 0);
+  assert.equal(s.view.pitch, 0);
+}
+
+test('look is bounded, disabled views ignore input and each run has its own bloom poses', () => {
+  const s = start();
+  assert.deepEqual(s.view, startView());
+  assert.equal(s.view.enabled, true);
+  look(s.view, 10, -10);
+  assert.equal(s.view.yaw, 1.35);
+  assert.equal(s.view.pitch, -.44);
+  look(s.view, -10, 10);
+  assert.equal(s.view.yaw, -1.35);
+  assert.equal(s.view.pitch, .44);
+  step(s, { ...idle, art: 'fireworks' }, dt);
+  assert.equal(s.view.blooms[0].yaw, -1.35);
+  assert.deepEqual(start().view, startView());
+  s.view.enabled = false;
+  step(s, idle, dt);
+  look(s.view, .4, -.2);
+  assert.equal(s.view.yaw, 0);
+  assert.equal(s.view.pitch, 0);
+  run(s, artDuration('fireworks'));
+  assert.deepEqual(s.events, burstTimes.map(() => 'firework'));
+  checkIdle(s);
+});
+
+for (const art of ['egg', 'stone', 'fireworks']) {
+  test(`holding ${art} pauses its cues while movement and the mission clock continue`, () => {
+    const s = start();
+    const walk = { ...idle, x: 1 };
+    s.view.held = art;
+    step(s, { ...walk, art }, dt);
+    run(s, .75, walk);
+    assert.equal(displayKind(s), art);
+    assert.equal(s.art.age, art === 'fireworks' ? .52 : .22);
+    const age = s.art.age;
+    const { seconds, player: { x } } = s;
+    look(s.view, .37, -.1);
+    run(s, .5, walk);
+    assert.ok(s.player.x > x);
+    assert.ok(Math.abs(seconds - s.seconds - .5) < 1e-8);
+    assert.equal(s.art.age, age);
+    assert.equal(s.view.yaw, .37);
+    assert.deepEqual(s.events, []);
+    // The key-up handler clears the hold without submitting a second request.
+    s.view.held = undefined;
+    step(s, idle, dt);
+    assert.ok(s.art.age > age);
+    run(s, artDuration(art));
+    assert.deepEqual(s.events, art === 'fireworks' ? burstTimes.map(() => 'firework') : ['toss', art]);
+    checkIdle(s);
+  });
+}
+
+test('each flower keeps the view captured on its own beat as the next ones turn', () => {
+  const s = start();
+  step(s, { ...idle, art: 'fireworks' }, dt);
+  const lit = [];
+  for (const beat of burstTimes) {
+    look(s.view, .18, -.06);
+    const pose = { yaw: s.view.yaw, pitch: s.view.pitch };
+    step(s, idle, beat - s.art.age + .01);
+    lit.push(pose);
+    assert.equal(s.events.length, lit.length);
+    assert.deepEqual(s.view.blooms.slice(0, lit.length), lit);
+    for (const future of s.view.blooms.slice(lit.length)) assert.deepEqual(future, pose);
+  }
+  look(s.view, -1, .5);
+  step(s, idle, dt);
+  assert.deepEqual(s.view.blooms, lit);
+  run(s, 2);
+  checkIdle(s);
+  step(s, { ...idle, art: 'fireworks' }, dt);
+  assert.deepEqual(s.view.blooms, startView().blooms);
+});
+
+test('stone display bases alternate once per exhibit and stay fixed during the hold and reveal', () => {
+  const s = start();
+  for (const surface of ['plastic', 'metal', 'plastic']) {
+    s.view.held = 'stone';
+    step(s, { ...idle, art: 'stone' }, dt);
+    assert.equal(s.view.surface, surface);
+    run(s, 1);
+    assert.equal(s.view.surface, surface);
+    s.view.held = undefined;
+    run(s, paintTime);
+    assert.equal(s.events.at(-1), 'stone');
+    assert.equal(s.view.surface, surface);
+    run(s, artDuration('stone'));
+    checkIdle(s);
+  }
+});
+
+test('holding the linked star display keeps the link past the light show and rewards one finale', () => {
+  const s = start();
+  s.resolve = 52;
+  step(s, { ...idle, neon: 'laser' }, starsReady);
+  assert.equal(displayKind(s), undefined);
+  s.view.held = 'sling';
+  step(s, { ...idle, neon: 'sling' }, dt);
+  look(s.view, -.31, .16);
+  run(s, lightDuration + .1);
+  assert.equal(displayKind(s), 'sling');
+  assert.equal(s.neon.linked, true);
+  assert.equal(s.neon.slingAge, .22);
+  assert.equal(s.view.pitch, .16);
+  assert.deepEqual(s.events, ['laser', 'sling']);
+  assert.equal(s.resolve, 52);
+  s.view.held = undefined;
+  run(s, slingDuration);
+  assert.deepEqual(s.events, ['laser', 'sling', 'star1', 'star2', 'neon']);
+  assert.equal(s.resolve, 52 + neonBonus.resolve);
+  checkIdle(s);
+});
+
+test('a bonus mural waits for release, and an invalid ingredient clears the hold', () => {
+  const s = begin(1, true);
+  const { x, z } = goal(s).stop;
+  Object.assign(s.player, { x, z });
+  s.view.held = 'flour';
+  step(s, { ...idle, art: 'flour' }, dt);
+  checkIdle(s);
+  s.view.held = 'egg';
+  step(s, { ...idle, art: 'egg' }, dt);
+  run(s, 2);
+  assert.equal(s.index, 0);
+  assert.deepEqual(s.civic.colors, []);
+  assert.equal(s.civic.printing, true);
+  s.view.held = undefined;
+  run(s, 2);
+  assert.deepEqual(s.events, ['toss', 'egg', 'objective']);
+  assert.deepEqual(s.civic.colors, ['egg']);
+  assert.equal(s.index, 1);
+  checkIdle(s);
+});

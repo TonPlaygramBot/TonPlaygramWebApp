@@ -1,0 +1,81 @@
+.rv-hud {
+  --rv-view-width: 88px;
+  --rv-view-gap: 8px;
+}
+/* Reserve space beside Pause without taking width away from the gear row. */
+.rv-view-toggle ~ .rv-dashboard .rv-tools > button:last-of-type {
+  margin-right: calc(var(--rv-view-width) + var(--rv-view-gap));
+}
+.rv .rv-view-toggle {
+  position: absolute;
+  top: var(--top);
+  right: var(--x);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: var(--rv-view-width);
+  height: 44px;
+  border: 1px solid #ffe9d437;
+  border-radius: 10px;
+  background: var(--glass);
+  color: var(--paper);
+  font-size: 13px;
+  line-height: 1;
+  font-weight: 800;
+  pointer-events: auto;
+}
+.rv .rv-view-toggle[data-first=true] { color: var(--mint); border-color: var(--mint); }
+.rv .rv-view-toggle:hover { border-color: currentColor; }
+.rv-view-drag {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+}
+.rv-view-drag:active { cursor: grabbing; }
+.rv-view-hint {
+  position: absolute;
+  top: calc(var(--top) + 22px);
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid #fff3db3b;
+  border-radius: 20px;
+  padding: 6px 11px;
+  background: var(--glass);
+  color: var(--paper);
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.rv-view-hint[data-holding=true] { color: var(--gold); border-color: #ffce7480; }
+.rv-view-hint b { font-size: 10px; color: var(--water); letter-spacing: .05em; text-transform: uppercase; }
+@media (pointer: coarse), (max-width: 700px), (max-height: 520px) {
+  .rv-hud { --rv-view-width: 44px; --rv-view-gap: 5px; }
+  .rv .rv-view-toggle { flex-direction: column; gap: 2px; font-size: 11px; }
+  .rv-view-toggle kbd, .rv-view-hint kbd { display: none; }
+  .rv-view-hint { padding: 5px 9px; font-size: 11px; gap: 5px; }
+}
+@media (max-width: 360px) {
+  .rv-view-toggle ~ .rv-dashboard .rv-goal { padding-inline: 5px; }
+  .rv-view-toggle ~ .rv-dashboard .rv-time { padding-inline: 4px; }
+  .rv-view-toggle ~ .rv-dashboard .rv-sides { font-size: 9px; }
+}
+@media (max-width: 915px) {
+  .rv-view-hint { top: auto; bottom: calc(var(--bottom) + 4px); transform: translateX(-50%); }
+  .rv-view-hint kbd { display: none; }
+  .rv-view-hint ~ .rv-guidance { visibility: hidden; }
+}
+@media (max-width: 700px) and (orientation: portrait) {
+  .rv-view-hint { bottom: calc(var(--bottom) + 112px); }
+}
+@media (max-width: 360px) and (orientation: portrait) {
+  .rv-view-hint { bottom: calc(var(--bottom) + 160px); }
+}

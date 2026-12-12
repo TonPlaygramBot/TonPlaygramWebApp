@@ -1,5 +1,6 @@
 import { stepArt } from './artActions.mjs';
 import { startClash, stepClash, winningGround } from './clash.mjs';
+import { startView, updateView } from './firstPerson.mjs';
 import { civicChapter, civicRadius, civicRoute, startCivic, stepCivic } from './civicMission.mjs';
 import { cheerItem, startCheerPickup, stepCheer } from './cheer.mjs';
 import { armorCapacity, blurFactor, gearFor, hasBonus, mistFactor, staggerFactor } from './gear.mjs';
@@ -127,7 +128,7 @@ export function begin(stage, bonus = false) {
     player: { x: 0, z: 0, vx: 0, vz: 0 }, companion: !bonus && stage === 1 ? { x: 1.5, z: 1, lost: false, moving: false } : null,
     resolve: 100, stamina: 100, boost: 0, stagger: 0, blur: 0, sprinting: false,
     trucks: bonus ? [] : createTrucks(stage), previousTruck: '', wet: 0,
-    clash: startClash(),
+    clash: startClash(), view: startView(),
     slip: { age: -1, x: 0, z: 0 },
     gearPickups: bonus ? [] : gearFor(stage), equipped: { mask: false, goggles: false, helmet: false, vest: false, motorbike: false },
     armor: 0, gearNotice: '', gearNoticeTime: 0,
@@ -330,16 +331,19 @@ export function step(s, input, dt) {
   if (!s.civic?.elapsedAtFinish) s.seconds = Math.max(0, s.seconds - dt);
   moveTrucks(s.trucks, dt);
   walk(s, input, dt);
+  const previousAge = s.art?.age ?? -1;
   if (s.civic) {
     if (!s.seconds) {
       s.outcome = 'timeout';
       notify(s, 'lose');
     } else stepCivic(s, input, dt, goal(s).near);
+    updateView(s, previousAge);
     return;
   }
   stepCheer(s, input.cheer, dt);
-  s.art = stepArt(s.art, s.cheer.age < 0 && !neonActive(s.neon) ? input.art : undefined, dt, s.events);
+  s.art = stepArt(s.art, s.cheer.age < 0 && !neonActive(s.neon) ? input.art : undefined, dt, s.events, s.view.held);
   stepNeon(s, input.neon, dt);
+  updateView(s, previousAge);
   pressure(s, dt);
   if (s.seconds <= 0 || s.resolve <= 0) {
     s.outcome = s.resolve <= 0 ? 'dispersed' : 'timeout';

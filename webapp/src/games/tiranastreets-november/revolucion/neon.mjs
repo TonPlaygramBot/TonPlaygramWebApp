@@ -43,7 +43,7 @@ export function stepNeon(march, request, dt) {
   }
 
   const old = n.slingAge;
-  n.slingAge += dt;
+  n.slingAge += march.view?.held === 'sling' ? Math.min(dt, Math.max(0, .22 - old)) : dt;
   for (const [i, at] of popTimes.entries()) {
     if (old >= at || n.slingAge < at) continue;
     if (i < popTimes.length - 1 || !n.reward) {

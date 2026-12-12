@@ -60,15 +60,19 @@ export function festivalFrame(age, reduced = false) {
  * @param {ArtKind | undefined} request
  * @param {number} dt
  * @param {ArtCue[]} cues
+ * @param {ArtKind | 'sling'} [held]
  * @returns {ArtAction | null}
  */
-export function stepArt(current, request, dt, cues) {
+export function stepArt(current, request, dt, cues, held) {
   if (!current) {
     if (!request || !artKinds.includes(request)) return null;
     current = { kind: request, age: 0 };
   }
   const { kind, age } = current;
-  current.age += dt;
+  // Preview the art in hand while the user pans. Only the display clock
+  // waits, so holding a key never pauses movement or a mission timer.
+  const preview = kind === 'fireworks' ? .52 : .22;
+  current.age += held === kind ? Math.min(dt, Math.max(0, preview - age)) : dt;
   if (kind === 'fireworks') {
     for (const time of burstTimes) if (age < time && current.age >= time) cues.push('firework');
   } else {
