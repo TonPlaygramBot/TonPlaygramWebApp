@@ -1,6 +1,9 @@
 import { posing } from './arcadeGrip.mjs';
 import { arcadeCamera } from './arcade.mjs';
 import { createArcadeEffects } from './arcadeEffects';
+import { createInkArc } from './inkArc';
+import { createSurgeFX } from './surgeFX';
+import { createStreetObstaclesView } from './streetObstaclesView';
 import * as THREE from 'three';
 import { streetResolution } from './frameBudget';
 import { createDynamicCast } from './dynamicCast';
@@ -34,6 +37,7 @@ import { createFireworks } from './fireworks';
 import { createFestivalGlow } from './festivalGlow';
 import { displayKind, livePrintTile } from './firstPerson.mjs';
 import { createStarMist } from './starMistView';
+import { createStreetTraffic } from './streetTraffic';
 import { createSupportFleet } from './supportFleet';
 import { createCityMarkers } from './cityMarkers';
 import { districts, toLocal } from './cityWalk.mjs';
@@ -177,6 +181,9 @@ function buildMarch(
   street.add(scene);
   scene.add(turi.group);
   let arcade: ReturnType<typeof createArcadeEffects> | undefined;
+  let inkArc: ReturnType<typeof createInkArc> | undefined;
+  let surge: ReturnType<typeof createSurgeFX> | undefined;
+  let obstacles: ReturnType<typeof createStreetObstaclesView> | undefined;
   const { createPerson } = crowd;
   const fireworks = createFireworks();
   const festivalGlow = createFestivalGlow();
@@ -210,6 +217,7 @@ function buildMarch(
   const shadeTemplate = vehicleShadow();
   const fleet = createWaterFleet(shadeTemplate);
   const support = createSupportFleet(shadeTemplate);
+  let traffic: ReturnType<typeof createStreetTraffic> | undefined;
   street.add(support.group);
   const truckShadows = { white: shadeTemplate, black: shadeTemplate.clone() };
   street.add(fleet.reserve, fleet.white, fleet.black, truckShadows.white, truckShadows.black);
@@ -322,6 +330,9 @@ function buildMarch(
       dynamic?.reset();
     }
     if (arcade) arcade.group.visible = false;
+    if (inkArc) inkArc.group.visible = false;
+    if (surge) surge.group.visible = false;
+    if (obstacles) obstacles.group.visible = false;
     // The third route starts on the bridge but the last scene is at street level.
     const floor = march.stage === 2 ? -.08 : 0;
     if (stage !== march.stage || gallery !== previewTruck || district !== frame) {
@@ -436,15 +447,24 @@ function buildMarch(
     if (session && march.tour?.walking) {
       const t = march.tour, calm = reduceMotion.matches;
       const first = session.camera.kind === 'first';
+      if (!traffic) {
+        traffic = createStreetTraffic(police, shadeTemplate);
+        journey.add(traffic.group);
+      }
+      traffic.update(march,dt,calm);
       patrol.group.visible = false;
       truckShadows.white.visible = truckShadows.black.visible = fleet.white.visible = fleet.black.visible = false;
       festivalGlow.group.visible = false;
       turi.group.visible = !first;
       turi.group.position.set(p.x,t.y,p.z);
-      const angle = session.playerYaw - turi.group.rotation.y;
+      const car = t.traffic.car;
+      const stamp = car && t.traffic.hit > 0;
+      const facing = stamp ? Math.atan2(p.x-car.x,p.z-car.z) : session.playerYaw;
+      const angle = facing - turi.group.rotation.y;
       turi.group.rotation.y += Math.atan2(Math.sin(angle),Math.cos(angle)) * (1-Math.exp(-14*dt));
       turi.wear(march.equipped);
-      turi.animate(dt,Math.min(1,Math.hypot(p.vx,p.vz)/7.6),false,false,-1,-1,-1,calm);
+      turi.animate(dt,Math.min(1,Math.hypot(p.vx,p.vz)/7.6),false,false,
+        stamp ? .2+(.52-t.traffic.hit)*1.4 : -1,-1,-1,calm,-1,first,march.contact.risk);
       turi.arcade(march.duel.player,calm);
       const closest = markers.update(t, p, time, calm);
       if (!greeters.length) for (let i=0; i<6; i++) {
@@ -459,13 +479,14 @@ function buildMarch(
         const origin = districts[closest];
         const at = toLocal(frame, origin);
         const angle = origin.yaw - districts[frame].yaw;
-        const side = (i%3 - 1)*2.2, depth = 6 + Math.floor(i/3)*2.3;
+        // Leave the centre of the street clear on moving vehicle passes.
+        const side = (i%2 ? 1 : -1)*(4.7+.33*(i%3)), depth = 6 + Math.floor(i/2)*1.65;
         person.group.position.set(at.x + side*Math.cos(angle) - depth*Math.sin(angle),at.y,
           at.z - side*Math.sin(angle) - depth*Math.cos(angle));
         person.group.rotation.y = angle + Math.PI;
         person.animate(time,0,calm ? .25 : .5+.4*Math.sin(time*2+i));
       }
-      positionCamera(session.camera, camera, focus, p);
+      positionCamera(session.camera, camera, focus, p, car ? [car] : []);
       camera.position.y += t.y;
       focus.y += t.y;
       camera.updateProjectionMatrix();
@@ -917,6 +938,14 @@ function buildMarch(
       }
     }
     camera.updateProjectionMatrix();
+    if (play && (obstacles || duel.obstacles.length)) {
+      if (!obstacles) {
+        obstacles = createStreetObstaclesView();
+        scene.add(obstacles.group);
+      }
+      obstacles.group.position.y = floor;
+      obstacles.update(march,calm);
+    }
     if (play && (equipped || duel.engaged || duel.walls.length > 0)) {
       if (!arcade) {
         arcade = createArcadeEffects();
@@ -924,6 +953,22 @@ function buildMarch(
       }
       arcade.group.position.y = floor;
       arcade.update(march, calm);
+      if (duel.player.selected === 'ink') {
+        if (!inkArc) {
+          inkArc = createInkArc();
+          scene.add(inkArc.group);
+        }
+        inkArc.group.position.y = floor;
+        inkArc.update(march,calm);
+      }
+      if (surge || duel.player.selected === 'nova' || duel.player.selected === 'flare') {
+        if (!surge) {
+          surge = createSurgeFX();
+          scene.add(surge.group);
+        }
+        surge.group.position.y = floor;
+        surge.update(march,calm);
+      }
     }
     crowdWater.finish(calm, session ? dynamic?.wet : undefined);
     let count = 0;
@@ -957,7 +1002,11 @@ function buildMarch(
     souvenir.removeFromParent();
     for (const model of Object.values(turi.displayModels)) model.removeFromParent();
     arcade?.dispose();
+    surge?.dispose();
+    inkArc?.dispose();
+    obstacles?.dispose();
     dynamic?.dispose();
+    traffic?.dispose();
     props?.dispose();
     atmosphere.dispose();
     festivalGlow.dispose();

@@ -346,10 +346,26 @@ export function liveContact(s, dt) {
     unavailable(a.duel) || a.duel.action || unavailable(s.duel.player) || u.dash ||
     dx*dx + dz*dz > 1.5**2 || !unobstructed(s, a, s.player);
   if (interrupted) return releasePlayer(c);
+  facePlayer(s, a, dt);
+}
+
+// On a city walk the street corridors and parked car replace the square
+// bounds. The crew supplies a single visible candidate on the same clock.
+export function walkingContact(s, a, dt) {
+  if (!s.tour?.walking || s.outcome || !(dt > 0) || recovering(s, dt)) return;
+  const c = s.contact;
+  if (!a?.visible || (c.ownerId >= 0 && c.ownerId !== a.id) ||
+      s.session.camera.kind === 'spectator' || unavailable(a.duel) || unavailable(s.duel.player) ||
+      Math.hypot(s.player.x - a.x, s.player.z - a.z) > 1.5) return releasePlayer(c);
+  facePlayer(s, a, dt);
+}
+
+function facePlayer(s, a, dt) {
+  const c = s.contact;
   c.distress = Math.max(0,c.distress - dt / (1.55 * (hasBonus(s.equipped, 'goggles') ? blurFactor : 1)));
-  a.yaw = Math.atan2(-dx,-dz);
+  a.yaw = Math.atan2(a.x - s.player.x,a.z - s.player.z);
   a.duel.facing = -a.yaw;
-  advanceContact(s, a, id, dt);
+  advanceContact(s, a, a.id, dt);
 }
 
 function advanceContact(s, officer, owner, dt) {

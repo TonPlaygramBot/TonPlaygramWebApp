@@ -1,6 +1,8 @@
 import { startStarMist } from './starMist.mjs';
-import { startTour, tourConfig, stepWalk, scoreTour, joinDistrict } from './cityTour.mjs';
+import { stepTraffic, endTraffic } from './cityTraffic.mjs';
+import { startTour, tourConfig, tryLeave, stepWalk, scoreTour, joinDistrict } from './cityTour.mjs';
 import { startArcade, prepareArcade, finishArcade } from './arcade.mjs';
+import { updateObstacles, resolveObstacles } from './streetObstacles.mjs';
 import { normalizeConfig, startSession, sessionMove, stepSession } from './session.mjs';
 import { stepArt } from './artActions.mjs';
 import { checkpointPush, startClash, stepClash } from './clash.mjs';
@@ -132,7 +134,7 @@ export function begin(stage, bonus = false, config = null) {
   const chapter = bonus ? civicChapter : chapters[stage];
   /** @type {Array<{type: keyof typeof effects, x: number, z: number, age: number, hit: boolean, source?: 'white'|'black'}>} */
   const hazards = [];
-  /** @type {Array<'objective' | 'rally' | 'pickup' | 'warning' | 'hit' | 'splash' | 'surrender' | 'win' | 'lose' | 'cheer' | 'encore' | 'clashBeat' | 'clashCall' | 'clashCounter' | 'clashBreak' | 'lineWarning' | 'disoriented' | 'marcherHeld' | 'drain' | 'crackle' | import('./artActions.mjs').ArtCue | import('./neon.mjs').NeonCue>} */
+  /** @type {Array<'objective' | 'rally' | 'pickup' | 'warning' | 'hit' | 'splash' | 'surrender' | 'win' | 'lose' | 'cheer' | 'encore' | 'clashBeat' | 'clashCall' | 'clashCounter' | 'clashBreak' | 'lineWarning' | 'disoriented' | 'marcherHeld' | 'drain' | 'crackle' | 'brake' | 'carDoor' | 'passBy' | 'novaPulse' | import('./artActions.mjs').ArtCue | import('./neon.mjs').NeonCue>} */
   const events = [];
   const contact = startContact(stage, chapter.stops[0]);
   const duel = startArcade(session, contact);
@@ -254,8 +256,11 @@ function walk(s, input, dt) {
   const ease = 1 - Math.exp(-dt * (s.stagger ? 4 : 12));
   p.vx += (input.x * speed - p.vx) * ease;
   p.vz += (-input.y * speed - p.vz) * ease;
+  const previousX = p.x, previousZ = p.z;
   p.x += p.vx * dt;
-  p.z = clamp(p.z + p.vz * dt, -72, 3);
+  p.z += p.vz * dt;
+  if (s.tour && tryLeave(s, previousX, previousZ)) return;
+  p.z = clamp(p.z, -72, 3);
   if (s.civic) {
     p.x = clamp(p.x, -4.6, 3.3);
     return;
@@ -430,17 +435,25 @@ export function step(s, input, dt) {
   for (const field of ['stagger', 'boost', 'blur', 'noticeTime', 'gearNoticeTime', 'pulse', 'wet']) s[field] = Math.max(0, s[field] - dt);
   if (!s.gearNoticeTime) s.gearNotice = '';
   s.elapsed += dt;
-  if (s.tour?.walking) return stepWalk(s, input, dt);
+  if (s.tour?.walking) {
+    stepWalk(s, input, dt, begin);
+    if (s.tour.walking) stepTraffic(s, input, dt);
+    else endTraffic(s);
+    return;
+  }
   if (!s.session && !s.civic?.elapsedAtFinish) s.seconds = Math.max(0, s.seconds - dt);
   moveTrucks(s.trucks, dt);
+  if (s.tour) updateObstacles(s,dt);
   input = prepareArcade(s, input, dt);
   if (s.session) {
     walk(s, sessionMove(s, input, dt), dt);
+    if (s.tour?.walking) return;
     input = liveActivities(s, input, dt);
     pressure(s, dt);
     stepSession(s, input, dt, effects);
     liveContact(s, dt);
     finishArcade(s, dt);
+    if (s.tour) resolveObstacles(s,dt);
     scoreTour(s);
     return;
   }
@@ -471,5 +484,7 @@ export function step(s, input, dt) {
 }
 
 export function joinTour(s) {
-  return joinDistrict(s, begin);
+  if (!joinDistrict(s, begin)) return false;
+  endTraffic(s);
+  return true;
 }

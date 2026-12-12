@@ -212,3 +212,62 @@
   pointer-events: none;
   max-width: calc(100% - 2 * var(--x));
 }
+
+/* The walking score stays in the left column. Directions and Join retain
+   their own column even when an encounter begins near a district ring. */
+.rv-live[data-walking=true] > .rv-contact {
+  top: calc(var(--top) + 82px);
+  max-width: calc(100% - 2 * var(--x) - 147px);
+}
+.rv-traffic {
+  margin-top: 7px;
+  padding-top: 6px;
+  border-top: 1px solid #fff3db40;
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.rv-traffic header, .rv-traffic header span, .rv-traffic-bearing, .rv-traffic-progress {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.rv-traffic header { justify-content: space-between; }
+.rv-traffic header span, .rv-traffic[data-hit=true] small { color: var(--mint); }
+.rv-traffic-bearing { color: var(--water); }
+.rv-traffic-progress { margin-left: auto; color: var(--paper); }
+.rv-traffic-progress i {
+  display: block;
+  width: 10px;
+  height: 10px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+.rv-traffic-progress i:nth-child(1) { color: #c7a0ff; }
+.rv-traffic-progress i:nth-child(2) { color: var(--mint); }
+.rv-traffic-progress i:nth-child(3) { color: #ff93c6; margin-right: 2px; }
+.rv-traffic-progress i[data-filled=true] { background: currentColor; }
+.rv .rv-stamp {
+  position: absolute;
+  right: var(--x);
+  bottom: calc(var(--bottom) + 110px);
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  min-height: 50px;
+  padding: 0 14px;
+  border-radius: 18px;
+  border: 1px solid #e7fff5;
+  background: var(--mint);
+  color: var(--ink);
+  font: 850 14px system-ui;
+  box-shadow: 0 3px 12px #140f1959;
+}
+.rv-stamp kbd { padding: 1px 5px; border: 1px solid currentColor; border-radius: 5px; }
+@media (pointer: coarse) {
+  .rv-stamp kbd { display: none; }
+}
+@media (max-width: 480px), (max-height: 540px) {
+  .rv .rv-stamp { bottom: calc(var(--bottom) + 74px); }
+}

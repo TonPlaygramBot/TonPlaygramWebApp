@@ -3,19 +3,25 @@
 import { arcadeGrip } from './arcadeGrip.mjs';
 import { sweep, clearPath } from './arcadePhysics.mjs';
 import { thinkArcade } from './arcadeMind.mjs';
+import { applySurgeZone } from './surgeZone.mjs';
 import { cameraInput } from './sessionCamera.mjs';
 import { canPlayNeon, linkPaint, neonActive, paintContact } from './neon.mjs';
 
 
+export const novaPulses = 6;
+export const chainWindow = 4;
+const pulseInterval = .16;
 export const kits = {
   pad:   { wind: .32, active: .24, follow: .18, recovery: .36, cost: 11, points: 14, balance: 31, radius: .30 },
   chalk: { wind: .38, active: .13, follow: .22, recovery: .34, cost: 9, points: 12, balance: 24, radius: .115 },
   ink:   { wind: .24, active: .12, follow: .16, recovery: .48, cost: 7, points: 9, balance: 18, radius: .09 },
-  bloom: { wind: .45, active: .15, follow: .26, recovery: .54, cost: 14, points: 8, balance: 21, radius: .14 }
+  bloom: { wind: .45, active: .15, follow: .26, recovery: .54, cost: 14, points: 8, balance: 21, radius: .14 },
+  flare: { wind: .41, active: .17, follow: .29, recovery: .49, cost: 12, points: 0, balance: 0, radius: .11 },
+  nova:  { wind: .23, active: .92, follow: .18, recovery: .46, cost: 16, points: 0, balance: 14, radius: .075 }
 };
 /** @typedef {keyof typeof kits} Kit */
 /** @typedef {{x:number,y:number,z:number}} Spot */
-/** @typedef {{id:number,author:number,kind:Kit,age:number,phase:'wind'|'active'|'follow'|'recover',charge:number,wind:number,active:number,follow:number,recovery:number,spent:boolean,resolved:boolean,targets:number[],time:number,hand:Spot|null,combo?:number,variant?:'press'|'jab'|'feint'|'mist'}} Action */
+/** @typedef {{id:number,author:number,kind:Kit,age:number,phase:'wind'|'active'|'follow'|'recover',charge:number,wind:number,active:number,follow:number,recovery:number,spent:boolean,resolved:boolean,targets:number[],time:number,hand:Spot|null,combo?:number,pulses?:number,volley?:{id:number,scored:boolean},variant?:'press'|'jab'|'feint'|'mist'}} Action */
 /** @typedef {ReturnType<typeof pose>} ArcadePose */
 /** @typedef {{x:number,z:number,facing:number,life:number,panelZ?:number}} PaintMark */
 /** @typedef {{id:number,author:number,age:number,kind:Kit,material:string,result:string,dx:number,dz:number,target:number|null,time:number,points:number,paint?:PaintMark,variant?:'press'|'jab'|'feint'|'mist',vehicle?:number,panelReset?:boolean} & Spot} Effect */
@@ -25,14 +31,15 @@ const clamp = n => Math.max(0, Math.min(100, n));
 const approach = (t, dt) => Math.max(0, t - dt);
 const isFirst = s => s.session ? s.session.camera.kind === 'first' : s.view.enabled;
 
-function pose(facing) {
+export function pose(facing) {
   return {
     selected: /** @type {Kit|null} */ (null), action: /** @type {Action|null} */ (null),
     brain: /** @type {import('./arcadeMind.mjs').ArcadeBrain|undefined} */ (undefined),
+    surge: /** @type {import('./surgeZone.mjs').Surge | undefined} */ (undefined),
     turn: 0, panelTags: 0, panelRest: 0, guard: 0, panelDown: false, reach: 0, reaction: 0, dx: 0, dz: 0, stun: 0, fall: 0, immunity: 0,
     dash: 0, cooldown: 0, slow: 0, rest: 0, facing, health: 100, armor: 0, stamina: 100, balance: 100, morale: 80,
     prevX: /** @type {number|undefined} */ (undefined), prevZ: /** @type {number|undefined} */ (undefined),
-    ammo: { chalk: 12, ink: 16, bloom: 5 }
+    ammo: { chalk: 12, ink: 16, bloom: 5, flare: 6, nova: 5 }
   };
 }
 
@@ -57,10 +64,13 @@ export function startArcade(session, contact) {
   return {
     player: pose(0), actors, engaged: false, partner, walls, practice,
     serial: 0, score: 0, message: '', messageTime: 0, held: false, defending: false,
+    chain: 0, bestChain: 0, chainTime: 0,
+    obstacles: /** @type {import('./streetObstacles.mjs').StreetObstacle[]} */ ([]),
+    obstacleClock: 0, obstacleWave: 0,
     yaw: 0, pitch: -.045, commands: /** @type {Command[]} */ ([]),
     shots: /** @type {Shot[]} */ ([]), effects: /** @type {Effect[]} */ ([]),
     sounds: /** @type {Effect[]} */ ([]), last: /** @type {Effect|null} */ (null),
-    zones: /** @type {Array<Spot & {author:number,id:number,age:number,life:number,radius:number,cosmetic?:boolean}>} */ ([]),
+    zones: /** @type {Array<Spot & {author:number,id:number,age:number,life:number,radius:number,cosmetic?:boolean,kind?:'flare'}>} */ ([]),
     bob:false, shake:false
   };
 }
@@ -80,7 +90,7 @@ function report(s, a, result, contact, points = 0) {
   const d = s.duel;
   if (a.resolved) return;
   a.resolved = true;
-  if (contact.target != null) a.targets.push(contact.target);
+  if (contact.target != null && !a.targets.includes(contact.target)) a.targets.push(contact.target);
   const e = { id:a.id, kind:a.kind, author:a.author, variant:a.variant, age:0, time:s.elapsed, points, ...contact, result };
   if (result !== 'interrupted' && e.material) {
     if (d.effects.length === 16) d.effects.shift();
@@ -91,6 +101,8 @@ function report(s, a, result, contact, points = 0) {
   if (a.author === -1 || e.target === -1) {
     d.last = e;
     const feedback = e.panelReset ? 'Shield resting' :
+      a.kind === 'flare' && e.material === 'asphalt' ? 'Unaza e flakës' :
+      (a.kind === 'nova' || a.kind === 'flare') && result === 'hit' ? 'Kontakt' :
       e.vehicle != null && a.kind === 'bloom' ? 'Festival colour +1' :
       result === 'hit' && (a.kind === 'bloom' || a.kind === 'pad' && a.author === -1) ? 'Colour tag' :
       result === 'blocked' ? 'Blocked' : result === 'hit' ? (points ? 'Tag −' + points : 'Armor') :
@@ -101,8 +113,9 @@ function report(s, a, result, contact, points = 0) {
 
 function interrupt(s, actor, state) {
   const a = state.action;
-  if (!a || a.spent && a.kind !== 'pad') return;
-  if (!a.resolved) report(s, a, 'interrupted', {x:actor.x,y:1,z:actor.z,dx:0,dz:0,material:'',target:null});
+  if (!a || a.spent && a.kind !== 'pad' && a.kind !== 'nova') return;
+  if (!a.resolved && !(a.kind === 'nova' && a.spent))
+    report(s, a, 'interrupted', {x:actor.x,y:1,z:actor.z,dx:0,dz:0,material:'',target:null});
   state.action = null;
   state.rest = .17;
 }
@@ -114,7 +127,7 @@ export function cancelArcade(s) {
   d.held = d.defending = false;
   d.commands.length = d.sounds.length = 0;
   d.player.guard = 0;
-  if (d.player.action?.phase === 'wind') interrupt(s, s.player, d.player);
+  if (d.player.action?.phase === 'wind' || d.player.action?.kind === 'nova') interrupt(s, s.player, d.player);
 }
 
 /** @param {Command} command */
@@ -123,7 +136,8 @@ export function commandArcade(s, command) {
   const q = s.duel.commands, prev = q[q.length-1];
   // A captured control can unmount after pause has already cleared the
   // latch. Ignore that second release without discarding same-frame taps.
-  if (!prev && ((command.type === 'cancel' && !s.duel.held && s.duel.player.action?.phase !== 'wind') ||
+  if (!prev && ((command.type === 'cancel' && !s.duel.held && s.duel.player.action?.phase !== 'wind' &&
+      s.duel.player.action?.kind !== 'nova') ||
       (command.type === 'guardOff' && !s.duel.defending))) return;
   if (command.type === 'aim' && prev?.type === 'aim') {
     prev.x += command.x;
@@ -144,6 +158,10 @@ function start(s, state, author, kind) {
   state.guard = 0;
   state.action = { id:++s.duel.serial, author, kind, age:0, phase:'wind', time:s.elapsed,
     ...spec, charge:0, spent:false, resolved:false, targets:[], hand:null };
+  if (kind === 'nova') {
+    state.action.pulses = 0;
+    state.action.volley = {id:state.action.id, scored:false};
+  }
   if (author >= 0 && s.duel.actors[author]?.faction === 'police') {
     state.action.variant = gestures[(author + state.turn++) % gestures.length];
   }
@@ -193,6 +211,8 @@ export function prepareArcade(s, input, dt) {
   p.stamina = s.stamina;
   p.armor = s.armor;
   d.messageTime = approach(d.messageTime,dt);
+  d.chainTime = approach(d.chainTime,dt);
+  if (!d.chainTime) d.chain = 0;
   const observer = u?.camera.kind === 'spectator' || u?.camera.kind === 'overview';
   const busy = s.stagger > 0 || s.slip.age >= 0 && s.slip.age < 1.1 || p.stun || p.fall;
   let dodge = false;
@@ -205,7 +225,7 @@ export function prepareArcade(s, input, dt) {
     if (cmd.type === 'guardOff') d.defending = false;
     if (cmd.type === 'down' && !busy && !d.held) d.held = start(s, p, -1, p.selected);
     if (cmd.type === 'up' || cmd.type === 'cancel') d.held = false;
-    if (cmd.type === 'cancel' && p.action?.phase === 'wind') interrupt(s,s.player,p);
+    if (cmd.type === 'cancel' && (p.action?.phase === 'wind' || p.action?.kind === 'nova')) interrupt(s,s.player,p);
     if (cmd.type === 'dodge' && u) dodge = true;
     if (cmd.type === 'dodge' && !busy && !u && !p.cooldown && s.stamina >= 18) {
       p.dash = .22;
@@ -268,7 +288,16 @@ export function arcadeCamera(s) {
 function objective(s, blocked) {
   const d = s.duel;
   const u = s.session;
-  if (!blocked) d.score++;
+  if (!blocked) {
+    d.score++;
+    d.chain++;
+    d.bestChain = Math.max(d.bestChain,d.chain);
+    d.chainTime = chainWindow;
+    if (d.chain % 3 === 0) {
+      s.boost = Math.min(15,s.boost + 2);
+      s.events.push('encore');
+    }
+  }
   if (u) {
     u.tension = clamp(u.tension + 1.5);
     return;
@@ -306,6 +335,34 @@ function impact(s, action, c) {
   const target = c.target === -1 ? d.player : a?.duel;
   const kit = kits[action.kind];
   let points = 0;
+  // A volley can trace six independent paths, but each character reacts
+  // only once and the whole charge earns at most one district point.
+  const power = action.kind === 'nova' || action.kind === 'flare';
+  if (power) {
+    if (target && !action.targets.includes(c.target)) {
+      target.dx = c.dx;
+      target.dz = c.dz;
+      target.reaction = blocked ? .24 : .36;
+      if (!blocked && action.kind === 'nova' && !target.immunity) {
+        target.balance = clamp(target.balance - kit.balance);
+        target.immunity = .72;
+        target.stun = .16;
+        interrupt(s,a,target);
+      }
+      if (action.author === -1 && !action.volley?.scored && (!blocked || !action.volley)) {
+        objective(s,blocked);
+        if (action.volley) action.volley.scored = true;
+      }
+    }
+    // Ground tiles are the only valid surface for the temporary status
+    // ring. A body, shield, bin or other prop just gets a contact burst.
+    if (action.kind === 'flare' && c.material === 'asphalt') {
+      if (d.zones.length >= 3) d.zones.shift();
+      d.zones.push({id:action.id,author:action.author,kind:'flare',x:c.x,y:.015,z:c.z,age:0,life:3.2,radius:1.8});
+    }
+    report(s,action,blocked ? 'blocked' : target ? 'hit' : 'miss',c);
+    return;
+  }
   // Festival colour changes a vehicle's livery. A shield or marcher
   // stops the capsule at the first contact, with no stat change.
   const painted = action.kind === 'bloom' && c.vehicle != null;
@@ -381,9 +438,9 @@ function release(s, a, hand) {
   const center = view.center;
   const x = center.x-hand.x, y = center.y-hand.y, z = center.z-hand.z;
   const distance = Math.max(.001,Math.hypot(x,y,z));
-  const speed = a.kind === 'ink' ? 23+11*a.charge : a.kind === 'bloom' ? 11 : 14;
+  const speed = a.kind === 'nova' ? 20 : a.kind === 'ink' ? 23+11*a.charge : a.kind === 'bloom' ? 11 : 14;
   const time = distance/speed;
-  const lift = a.kind === 'ink' ? 0 : a.kind === 'bloom' ? 6 : 3;
+  const lift = a.kind === 'ink' || a.kind === 'nova' ? 0 : a.kind === 'bloom' ? 6 : 3;
   d.shots.push({ ...hand, action:a, kind:a.kind, age:0, life:2.4, resting:false,
     vx:x/time,vy:y/time+lift*time,vz:z/time,gravity:2*lift });
 }
@@ -448,11 +505,20 @@ function animate(s, actor, p, dt) {
         a.combo = s.neon.linkedAt;
         s.neon.linkedAt = -1;
       }
-      release(s,a,hand);
+      if (a.kind !== 'nova') release(s,a,hand);
     }
   }
   const phase = a.age-a.wind;
   a.phase = phase < a.active ? 'active' : phase < a.active+a.follow ? 'follow' : 'recover';
+  if (a.kind === 'nova' && a.phase === 'active' && a.pulses < novaPulses &&
+      phase >= a.pulses * pulseInterval && s.duel.shots.length < 8) {
+    // One fixed step is shorter than the interval. Each child samples
+    // the current view and hand at its own beat, even inside a long frame.
+    const index = a.pulses++;
+    const pulse = { ...a, id:index ? ++s.duel.serial : a.id, time:s.elapsed };
+    s.events.push('novaPulse');
+    release(s,pulse,gripPoint(actor,p));
+  }
   if (a.kind === 'pad' && !a.resolved) {
     const hand = gripPoint(actor,p);
     const touch = sweep(s,a.hand,hand,kit.radius,a.author);
@@ -487,8 +553,9 @@ function constrain(d, actor) {
 }
 
 function affect(d,s,a,p,dt) {
+  if (d.zones.length || p.surge) applySurgeZone(s,a,p,dt);
   for (const z of d.zones) {
-    if (z.cosmetic || z.age >= z.life || (a.x-z.x)**2+(a.z-z.z)**2 > z.radius*z.radius ||
+    if (z.kind === 'flare' || z.cosmetic || z.age >= z.life || (a.x-z.x)**2+(a.z-z.z)**2 > z.radius*z.radius ||
         Math.abs((a.level || 0) - z.y) > .3 || !clearPath(s,{x:z.x,y:.25,z:z.z},{x:a.x,y:.25,z:a.z})) continue;
     p.slow = .1;
     p.stamina = clamp(p.stamina - 22*dt);

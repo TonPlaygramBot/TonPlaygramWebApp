@@ -8,10 +8,38 @@ const smooth = value => {
 const mix = (a,b,t) => a + (b-a) * t;
 const carry = {
   pad: [.35, 1.15, .30],
-  chalk: [.33, 1.08, .31],
-  ink: [.02, 1.19, .39],
+  chalk: [.145, 1.244, .47],
+  flare: [.144, 1.278, .477],
+  nova: [.172, 1.218, .484],
+  ink: [.044, 1.322, .56],
   bloom: [.32, 1.24, .36]
 };
+
+// Envelope of the last emitted light. Use the simulation count so a paused
+// frame cannot replay a burst and slow rendering cannot add extra pulses.
+export function novaPulse(action) {
+  if (!action?.pulses || action.kind !== 'nova') return 0;
+  const beat = (action.age - action.wind - (action.pulses-1)*.16)/.16;
+  return smooth(beat/.28)*(1-smooth((beat-.28)/.72));
+}
+
+// Ink's Y glyph stays at the left palm. Its moving star occupies the very
+// same frame as the paint orb, even while the charge clock is held.
+export function inkGesture(pose) {
+  const a = pose.action;
+  const lift = a ? smooth(a.age/a.wind) : 0;
+  const open = a ? smooth((a.age-a.wind)/a.active) : 0;
+  const reset = a ? smooth((a.age-a.wind-a.active)/a.follow) : 0;
+  const charge = lift * unit(a?.charge ?? 0) * (1-reset);
+  const extend = lift*(1-reset);
+  const anchor = {
+    right: -.067-.015*extend,
+    height: 1.235+.024*extend,
+    forward: .525+.046*extend+.048*charge
+  };
+  const orb = arcadeGrip(pose);
+  return {anchor,orb,charge,open:open*(1-reset)};
+}
 
 export function arcadeGrip(pose) {
   const action = pose?.action;
@@ -34,14 +62,43 @@ export function arcadeGrip(pose) {
       forward: mix(z + .26*windup + .54*pulse - .22*sweep,z,relax)
     };
   }
-  // The two-palm glow stays in the centre of a portrait view. The other
-  // items sit over the right hand. The charge can pause there without drifting.
-  const scoop = kind === 'chalk', glow = kind === 'ink';
+  if (kind === 'ink') {
+    const settle = contact*(1-sweep);
+    return {
+      right: mix(mix(x,.015,windup) + .075*arc + .124*settle,x,sweep),
+      height: mix(mix(y,1.31,windup) - .018*arc + .035*settle,y,sweep),
+      forward: mix(mix(z,.48,windup) - .082*arc - .105*settle,z,sweep)
+    };
+  }
+  if (kind === 'nova') {
+    const pulse = novaPulse(action), hold = windup*(1-sweep);
+    return {
+      right:x + .038*hold + .019*arc + .013*pulse,
+      height:y + .072*hold - .055*arc + .043*pulse,
+      forward:z + .066*hold + .025*pulse
+    };
+  }
+  if (kind === 'chalk' || kind === 'flare') {
+    const flare = kind === 'flare';
+    // An asymmetric anticipation arc leads into a continuous release.
+    // Hand speed peaks just before the object becomes independent.
+    const u = unit(age/Math.max(.001,wind));
+    const tuck = Math.sin(Math.PI*smooth(u*1.1));
+    const out = u*u*u;
+    const travel = contact*(1-sweep);
+    return {
+      right: mix(mix(x,flare ? .20 : .26,out) + .251*tuck - .147*contact - .088*sweep,x,relax),
+      height: mix(mix(y,flare ? 1.31 : 1.23,out) + (flare ? .258 : -.228)*tuck
+        + (flare ? -.067 : .156)*travel - .132*sweep,y,relax),
+      forward: mix(mix(z,flare ? .53 : .48,out) - (flare ? .394 : .34)*tuck
+        + .105*travel - .168*sweep,z,relax)
+    };
+  }
   const rise = Math.sin(Math.PI * .5 * (contact + sweep));
   return {
-    right: mix(mix(x,glow ? .015 : .26,windup) + arc * (glow ? -.08 : .088) - .16*rise,x,relax),
-    height: mix(mix(y,glow ? 1.31 : 1.23,windup) + arc * (scoop ? -.16 : glow ? .075 : .19) + .26*rise,y,relax),
-    forward: mix(mix(z,.48,windup) - arc * (glow ? .05 : .15) + .10*rise,z,relax)
+    right: mix(mix(x,.26,windup) + arc*.088 - .16*rise,x,relax),
+    height: mix(mix(y,1.23,windup) + arc*.19 + .26*rise,y,relax),
+    forward: mix(mix(z,.48,windup) - arc*.15 + .10*rise,z,relax)
   };
 }
 

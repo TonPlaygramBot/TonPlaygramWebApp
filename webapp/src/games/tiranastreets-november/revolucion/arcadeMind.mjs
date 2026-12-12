@@ -53,7 +53,7 @@ function destination(b, x, z) {
 
 function avoidField(s, a, b) {
   for (const field of s.duel.zones) {
-    if (field.cosmetic) continue;
+    if (field.cosmetic || field.kind === 'flare') continue;
     if (field.age < 0 || field.age >= field.life) continue;
     const dx = a.x - field.x, dz = a.z - field.z;
     const distance = Math.hypot(dx, dz);

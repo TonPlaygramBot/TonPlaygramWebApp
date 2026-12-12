@@ -254,6 +254,10 @@ function player(gltf: GLTF, original: boolean) {
     model.worldToLocal(leftHand.localToWorld(ornament.position.set(.020,.099,-.010)));
     ornament.quaternion.copy(model.getWorldQuaternion(parent).invert())
       .multiply(leftHand.getWorldQuaternion(tilt)).multiply(gripFrame);
+    fitCuffs(weight,first,gaze);
+  }
+
+  function fitCuffs(weight:number, first:boolean, gaze:number) {
     for (const [i, wrist] of wrists.entries()) {
       const cuff = cuffs[i];
       model.worldToLocal(wrist.getWorldPosition(cuff.position));
@@ -271,6 +275,7 @@ function player(gltf: GLTF, original: boolean) {
   function arcade(state: Parameters<typeof extra.arcade>[0], calm: boolean) {
     engaged = !!(state?.selected || state?.action || state?.guard);
     extra.arcade(state,calm);
+    if (state?.selected || state?.action) fitCuffs(1.08,false,0);
   }
   let lift = 0;
   function animate(dt: number, stride: number, rally: boolean, briefing = false, tossAge = -1, cheerAge = -1, showAge = -1, reduced = false, slipAge = -1, firstPerson = false, risk = 0, slingAge = -1, tall = false, lookPitch = 0) {

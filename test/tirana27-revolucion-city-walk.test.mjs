@@ -5,7 +5,7 @@ import { bounds, distance, inside, spatialIndex } from '../webapp/src/games/tira
 import { wallSegmentDistance } from '../webapp/src/games/tirana-environment/perimeterWallCore.mjs';
 import { routeFor } from '../webapp/src/games/tiranastreets-november/revolucion/route.mjs';
 import {
-  districts, paths, toWorld, toLocal, walkCity, directionsTo
+  districts, paths, toWorld, toLocal, walkCity, directionsTo, leavesLane, gatheringAt
 } from '../webapp/src/games/tiranastreets-november/revolucion/cityWalk.mjs';
 
 const metres = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -85,4 +85,26 @@ test('one can slide along a kerb, turn at a junction and walk across the raised 
   assert.ok(WORLD.roads.some(r => r.bridge && distance(pair(middle), r.a, r.b) <= r.w / 2));
   const local = toLocal(2, middle);
   assert.ok(Math.abs(toWorld(2, walkCity(2, local, local)).y - .18) < 1e-6);
+});
+
+test('side exits require a real junction and the walk stays inside the map at a dead end', () => {
+  for (const [i,x,z] of [[0,8.8,-1],[3,-8.8,-5],[4,8.8,-51.1]]) {
+    assert.ok(leavesLane(i,{x,z}));
+    assert.equal(gatheringAt(i,{x,z}), -1);
+    const inside = {x:Math.sign(x)*8, z};
+    assert.equal(gatheringAt(i,inside), i);
+    assert.equal(gatheringAt(i,inside,true), -1);
+    const other = (i+1) % districts.length;
+    assert.equal(gatheringAt(other,toLocal(other,toWorld(i,inside)),true), i);
+  }
+  for (const side of [-1,1]) {
+    assert.equal(leavesLane(1,{x:side*8.8,z:-35}), false);
+    const wall = walkCity(1,{x:0,z:-35},{x:side*100,z:-35});
+    assert.ok(metres(wall,{x:side*9,z:-35}) < 1e-6);
+    assert.ok(contains(toWorld(1,wall)));
+  }
+  const end = walkCity(1,{x:0,z:-72},{x:0,z:-200});
+  assert.ok(metres(end,{x:0,z:-84}) < 1e-6);
+  assert.ok(contains(toWorld(1,end)));
+  assert.equal(gatheringAt(1,end),-1);
 });

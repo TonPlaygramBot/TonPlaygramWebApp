@@ -1,0 +1,167 @@
+import * as T from 'three';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { commandArcade, startArcade, kits, gripPoint, type Action, type Effect, type Shot } from './arcade.mjs';
+import { begin, step } from './campaign.mjs';
+import { tick } from './fixedClock.mjs';
+import { preset } from './session.mjs';
+import { createSurgeFX } from './surgeFX';
+
+const start = () => ({
+  elapsed: 1.4,
+  player: { x: 3.7, z: -5.4 },
+  duel: startArcade(null, { officers: [], support: [], followers: [] })
+});
+
+function action(kind: 'nova' | 'flare'): Action {
+  return {
+    ...kits[kind], kind, author: -1, id: 3, age: .51, phase: 'active', charge: 0,
+    time: 0, spent: true, pulses: 2, resolved: false, targets: [], hand: null
+  };
+}
+
+function shot(kind: 'nova' | 'flare'): Shot {
+  return {
+    kind, action: action(kind), age: .2, life: 2.4, resting: false,
+    x: 2, y: 1.7, z: -9, vx: .3, vy: .2, vz: -16, gravity: kind === 'nova' ? 0 : 12
+  };
+}
+
+function effect(kind: 'nova' | 'flare'): Effect {
+  return {
+    kind, id: 3, author: -1, x: 2, y: .86, z: -10, age: .21, result: 'hit',
+    material: 'wall', dx: 0, dz: -1, target: null, time: 0, points: 0
+  };
+}
+
+const zone = { kind: 'flare' as const, id: 3, author: -1, x: 2, y: .015, z: -10, age: .6, radius: 1.8, life: 3.2 };
+let fx: ReturnType<typeof createSurgeFX>;
+let s: ReturnType<typeof start>;
+const pool = (name: string) => fx.group.getObjectByName('Festival · ' + name) as T.InstancedMesh;
+const data = (mesh: T.InstancedMesh) => mesh.instanceMatrix.array.slice(0, mesh.count * 16);
+const origin = (mesh: T.InstancedMesh) => new T.Vector3().setFromMatrixPosition(new T.Matrix4().fromArray(data(mesh)));
+
+beforeEach(() => { fx = createSurgeFX(); s = start(); });
+afterEach(() => fx.dispose());
+
+it('skips non-surge arcade items and zones without allocating a draw pool', () => {
+  s.duel.player.selected = 'bloom';
+  s.duel.zones.push({ ...zone, kind: undefined });
+  s.duel.shots.push({ ...shot('nova'), kind: 'ink' });
+  s.duel.effects.push({ ...effect('flare'), kind: 'pad' });
+  fx.update(s, false);
+  expect(fx.group.visible).toBe(false);
+  expect(fx.group.children).toHaveLength(0);
+});
+
+it('uses the shared hand position, keeps Nova through its pulses and hides the spent flask', () => {
+  const p = s.duel.player;
+  p.facing = 1.18;
+  p.selected = 'nova';
+  p.action = action('nova');
+  p.ammo.nova = 0;
+  fx.update(s, false);
+  const hand = gripPoint(s.player, p);
+  expect(origin(pool('Nova')).distanceTo(new T.Vector3(hand.x, hand.y, hand.z))).toBeLessThan(1e-5);
+  p.selected = 'flare';
+  p.action = action('flare');
+  fx.update(s, false);
+  expect(fx.group.visible).toBe(false);
+  p.action = null;
+  fx.update(s, false);
+  expect(pool('Flare trim').count).toBe(1);
+  expect(data(pool('Flare trim'))).toEqual(data(pool('Flare crystal')));
+  p.ammo.flare = 0;
+  fx.update(s, false);
+  expect(fx.group.visible).toBe(false);
+});
+
+it('follows all six gameplay pulses during a sandbox turn and clears after a kit change', () => {
+  const state = begin(0, false, { ...preset('sandbox'), practice: 'panel', count: 30 });
+  commandArcade(state, { type: 'select', kind: 'nova' });
+  commandArcade(state, { type: 'down' });
+  commandArcade(state, { type: 'up' });
+  const seen = new Set<number>();
+  for (let i = 0; i < 125; i++) {
+    step(state, { x: 0, y: 0, action: false, sprint: false }, tick);
+    fx.update(state, false);
+    for (const impact of state.duel.effects) {
+      if (impact.kind !== 'nova' || seen.has(impact.id)) continue;
+      expect(pool('Stardust').count).toBeGreaterThan(0);
+      expect(pool('Nova').count).toBe(1);
+      seen.add(impact.id);
+    }
+  }
+  expect(seen.size).toBe(6);
+  commandArcade(state, { type: 'select', kind: 'ink' });
+  step(state, { x: 0, y: 0, action: false, sprint: false }, tick);
+  fx.update(state, false);
+  expect(fx.group.visible).toBe(false);
+  expect(fx.group.children.every(m => (m as T.InstancedMesh).count === 0)).toBe(true);
+});
+
+it('renders the flight, first impact, circle and final expiry from simulation time only', () => {
+  s.duel.shots.push(shot('nova'), shot('flare'));
+  fx.update(s, false);
+  expect(pool('Flare crystal').count).toBe(1);
+  expect(pool('Firelight').count).toBeGreaterThan(6);
+  s.duel.shots.length = 0;
+  s.duel.effects.push(effect('flare'));
+  s.duel.zones.push({ ...zone });
+  fx.update(s, false);
+  expect(pool('Flare crystal').count).toBe(0);
+  expect(pool('Stardust').count).toBeGreaterThan(20);
+  expect(pool('Sun circles').count).toBe(1);
+  expect(data(pool('Sun circles'))[0]).toBeCloseTo(zone.radius);
+  const held = data(pool('Firelight'));
+  fx.update(s, false);
+  expect(data(pool('Firelight'))).toEqual(held);
+  s.duel.zones[0].age += .2;
+  fx.update(s, false);
+  expect(data(pool('Firelight'))).not.toEqual(held);
+  s.duel.effects[0].age = .7;
+  s.duel.zones[0].age = zone.life;
+  fx.update(s, false);
+  expect(fx.group.visible).toBe(false);
+});
+
+it('keeps the readable ring and flask with reduced motion, suppressing spin, sparks and smoke', () => {
+  s.duel.zones.push({ ...zone });
+  s.duel.shots.push(shot('flare'));
+  s.duel.effects.push(effect('nova'));
+  fx.update(s, false);
+  const count = pool('Firelight').count;
+  fx.update(s, true);
+  expect(pool('Stardust').count).toBe(0);
+  expect(pool('Sun circles').count).toBe(1);
+  expect(pool('Firelight').count).toBeLessThan(count);
+  const glass = data(pool('Flare crystal'));
+  const lights = data(pool('Firelight'));
+  s.duel.zones[0].age += .43;
+  s.duel.shots[0].age += .19;
+  s.elapsed += .46;
+  fx.update(s, true);
+  expect(data(pool('Flare crystal'))).toEqual(glass);
+  expect(data(pool('Firelight'))).toEqual(lights);
+});
+
+it('caps all batches under load, reuses the meshes and frees every resource once', () => {
+  s.duel.player.selected = 'flare';
+  for (let i = 0; i < 8; i++) s.duel.shots.push(shot('nova'));
+  for (let i = 0; i < 16; i++) s.duel.effects.push(effect('nova'));
+  for (let i = 0; i < 3; i++) s.duel.zones.push({ ...zone });
+  fx.update(s, false);
+  const meshes = [...fx.group.children] as T.InstancedMesh<T.BufferGeometry, T.Material>[];
+  expect(meshes.length).toBeLessThanOrEqual(6);
+  const release = meshes.flatMap(m => [vi.spyOn(m,'dispose'), vi.spyOn(m.geometry,'dispose'), vi.spyOn(m.material,'dispose')]);
+  fx.update(s, false);
+  for (const m of meshes) {
+    expect(fx.group.children).toContain(m);
+    expect(m.count).toBeLessThanOrEqual(m.instanceMatrix.count);
+    expect(data(m).every(Number.isFinite)).toBe(true);
+  }
+  fx.dispose();
+  fx.dispose();
+  fx.update(s, false);
+  expect(fx.group.children).toHaveLength(0);
+  for (const spy of release) expect(spy).toHaveBeenCalledTimes(1);
+});

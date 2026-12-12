@@ -92,9 +92,8 @@ export function CityPanel({ view: v, choose, enter, leave }: CityProps) {
           </div>
           <button type="button" aria-label="Close districts" onClick={close}><X size={19} /></button>
         </header>
-        <p>{v.walking ? 'Pick a destination and follow the arrow on foot.'
-          : 'Choose a district to leave this event and walk there.'}
-          {' '}The list shows straight-line distances.</p>
+        <p lang="sq">Mund të ecësh lirshëm. Për udhëzime, zgjidh një lagje e ndiq shigjetën.
+          Kur të mbërrish, prek “Join”. Distancat në listë janë në vijë të drejtë.</p>
         <ol>
           {districts.map(({ name, short }, id) => {
             const done = v.completed.includes(id);

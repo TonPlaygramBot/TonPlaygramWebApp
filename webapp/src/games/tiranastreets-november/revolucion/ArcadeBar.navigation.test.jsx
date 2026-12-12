@@ -16,10 +16,10 @@ beforeEach(() => {
   document.body.append(host);
   root = createRoot(host);
   player = {
-    selected: null, ammo: {ink: 3, chalk: 4, bloom: 0}, health: 80, armor: 14,
+    selected: null, ammo: {ink: 3, chalk: 4, bloom: 0, nova: 1, flare: 2}, health: 80, armor: 14,
     guard: 0, stun: 0, fall: 0, action: null, stamina: 100
   };
-  state = { duel: { player, message: '', messageTime: 0, score: 5 } };
+  state = { duel: { player, message: '', messageTime: 0, score: 5, chain: 0, chainTime: 0, bestChain: 0 } };
   send = vi.fn();
 });
 afterEach(() => {
@@ -167,4 +167,111 @@ test('an Ink hold across real simulation steps spends one bubble only on release
   advance(1);
   expect(state.duel.player.selected).toBeNull();
   expect(host.querySelector('.rv-tag-ring')).toBeNull();
+});
+
+test.each([true, false])('six localized actions, shortcuts and remaining uses in the kit (Story = %s)', story => {
+  render(story);
+  click('.rv-kit-toggle');
+  const options = [...host.querySelectorAll('button[data-kit]')];
+  expect(options.map(b => b.querySelector('strong').textContent)).toEqual([
+    'Doreza', 'Guri', 'Llastiqe', 'Kristali', 'Fishekzjarrë', 'Flaka'
+  ]);
+  expect(options.map(b => b.getAttribute('aria-keyshortcuts'))).toEqual(['Z', 'X', 'C', 'G', 'Y', 'N']);
+  for (const [kind, label] of [['nova', 'Fishekzjarrë'], ['flare', 'Flaka']]) {
+    click('[aria-label="Select ' + label + ' · ' + player.ammo[kind] + ' left"]');
+    expect(send).toHaveBeenLastCalledWith({ type: 'select', kind });
+    player.selected = kind;
+    render(story);
+    const tag = host.querySelector('.rv-tag');
+    expect(tag.getAttribute('aria-label')).toBe('Tag');
+    expect(tag.textContent).toContain('Vepro');
+    expect(tag.textContent).toContain(label);
+    click('.rv-tag');
+    expect(send.mock.calls.slice(-2)).toEqual([[{ type: 'down' }], [{ type: 'up' }]]);
+    player.ammo[kind] = 0;
+    render(story);
+    expect(tag.getAttribute('aria-disabled')).toBe('true');
+    click('.rv-kit-toggle');
+    expect(host.querySelector('button[data-kit=' + kind + ']').disabled).toBe(true);
+  }
+});
+
+test('a Nova gesture survives spending the last charge and permits steering after a tap without another charge', () => {
+  player.selected = 'nova';
+  render();
+  const tag = capture('.rv-tag');
+  pointer(tag, 'pointerdown');
+  player.ammo.nova = 0;
+  player.action = {phase: 'active', pulses: 1, age: .24, wind: .23, active: .92, follow: .18, recovery: .46};
+  render();
+  const snapshot = arcadeHUD(state);
+  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('5/6');
+  expect(host.querySelectorAll('.rv-tag-ring path[stroke=currentColor]')).toHaveLength(5);
+  pointer(tag, 'pointermove', 3, 320, 450);
+  pointer(tag, 'pointerup');
+  player.action.pulses = 4;
+  render();
+  expect(snapshot.action.pulses).toBe(1);
+  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('2/6');
+  pointer(tag, 'pointerdown', 4);
+  pointer(tag, 'pointermove', 4, 240, 450);
+  pointer(tag, 'pointerup', 4);
+  player.action.pulses = 6;
+  render();
+  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('0/6');
+  pointer(tag, 'pointerdown', 5);
+  pointer(tag, 'pointermove', 5, 200, 250);
+  pointer(tag, 'pointerup', 5);
+  expect(send.mock.calls.map(([e]) => e.type)).toEqual(['down', 'aim', 'up', 'aim']);
+});
+
+test('active chain counts down, the score stays visible and the record survives expiry', () => {
+  player.selected = 'flare';
+  Object.assign(state.duel, { chain: 3, chainTime: 2, bestChain: 8 });
+  render();
+  const snapshot = arcadeHUD(state);
+  const chain = host.querySelector('.rv-tag-chain');
+  expect(chain.textContent).toContain('Seri ×3');
+  expect(chain.textContent).toContain('2.0 s');
+  expect(chain.querySelector('i').style.transform).toBe('scaleX(0.5)');
+  Object.assign(state.duel, { chain: 0, chainTime: 0 });
+  render();
+  expect(snapshot.chain).toBe(3);
+  expect(snapshot.chainTime).toBe(2);
+  expect(host.querySelector('.rv-tag-chain')).toBeNull();
+  expect(host.querySelector('[aria-label="Tag score 5"]')).toBeTruthy();
+  click('.rv-kit-toggle');
+  expect(host.querySelector('.rv-kit-record').textContent).toBe('Rekord ×8');
+});
+
+test('a tap and a later drag steer one Nova through six pulses in the campaign', () => {
+  state = begin(0);
+  const d = state.duel;
+  const start = d.player.ammo.nova;
+  send = command => commandArcade(state, command);
+  const advance = ticks => {
+    for (let i = 0; i < ticks; i++) step(state, {x: 0, y: 0, sprint: false, action: false}, 1 / 60);
+    render();
+  };
+  render();
+  click('.rv-kit-toggle');
+  click('button[data-kit=nova]');
+  advance(1);
+  const tag = capture('.rv-tag');
+  pointer(tag, 'pointerdown');
+  pointer(tag, 'pointerup');
+  advance(18);
+  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('5/6');
+  const yaw = d.yaw;
+  pointer(tag, 'pointerdown', 6);
+  pointer(tag, 'pointermove', 6, 350, 500);
+  pointer(tag, 'pointerup', 6);
+  advance(47);
+  expect(d.yaw).toBeGreaterThan(yaw);
+  expect(d.player.action.pulses).toBe(6);
+  expect(host.querySelector('.rv-tag-feedback').textContent).toContain('0/6');
+  advance(54);
+  expect(d.held).toBe(false);
+  expect(d.player.action).toBeNull();
+  expect(d.player.ammo.nova).toBe(start - 1);
 });

@@ -545,3 +545,71 @@ test.each(walks)('%s walks to another gathering, joins it and restarts at the se
   expect(last().session.rounds).toBe(0);
   expect(localStorage.getItem(saveKey)).toBe(save);
 });
+
+test('Turi can walk out without Districts, stamp the passing car, pause and resist a patrol', async () => {
+  click('.rv-modes button:nth-child(2)');
+  click('.rv-primary');
+  await frame();
+  const s = last();
+  key('KeyS');
+  for (let i=0; i<11; i++) await frame();
+  key('KeyS', 'keyup');
+  expect(s.tour.walking).toBe(true);
+  expect(host.querySelector('.rv-city-sheet')).toBeNull();
+  const traffic = s.tour.traffic;
+  for (let i=0; i<65 && !host.querySelector('.rv-stamp'); i++) await frame();
+  expect(traffic.car.kind).toBe('lancia');
+  click('.rv-stamp');
+  await frame();
+  expect(traffic.car.colour).toBe(1);
+  click('[aria-label="Pause"]');
+  const snapshot = structuredClone(traffic);
+  await frame(6000);
+  expect(structuredClone(traffic)).toEqual(snapshot);
+  click('.rv-live-pause .rv-primary');
+  for (let i=0; i<5; i++) await frame();
+  key('KeyF');
+  await frame();
+  key('KeyF','keyup');
+  for (let i=0; i<5; i++) await frame();
+  click('.rv-stamp');
+  await frame();
+  expect(traffic.completed).toBe(1);
+  expect(s.boost).toBeGreaterThan(3);
+  expect(host.querySelector('.rv-traffic').textContent).toContain('Sfida u krye');
+  for (let i=0; i<170 && !s.contact.risk; i++) await frame();
+  await frame();
+  expect(traffic.car.phase).toBe('pursuit');
+  expect(traffic.crew.some(a=>a.visible)).toBe(true);
+  expect(host.querySelector('.rv-contact').textContent).toMatch(/Shqiponjat|Operacionalja/);
+  expect(host.querySelector('.rv-resist')).toBeTruthy();
+  expect(host.querySelector('.rv-stamp')).toBeNull();
+  key('KeyH');
+  for (let i=0; i<12; i++) await frame();
+  key('KeyH','keyup');
+  expect(s.contact.respite).toBeGreaterThan(0);
+  expect(s.outcome).toBe('');
+  expect(localStorage.getItem(saveKey)).toBe(save);
+});
+
+test.each(turiModes)('%s quick row selects the action, with the original festival activity still separate', async (_,mode) => {
+  const s=await launchMode(mode);
+  for (const [digit,kind] of [['3','chalk'],['4','flare'],['5','nova']]) {
+    click('.rv-art [aria-keyshortcuts="'+digit+'"]');
+    await frame();
+    expect(s.duel.player.selected).toBe(kind);
+    expect(s.art).toBeNull();
+    expect(host.querySelector('.rv-tag').textContent).toContain('Vepro');
+  }
+  key('KeyN');
+  await frame();
+  expect(s.duel.player.selected).toBe('flare');
+  key('Digit5');
+  await frame();
+  expect(s.duel.player.selected).toBe('nova');
+  click('.rv-kit-toggle');
+  click('.rv-original-actions [aria-keyshortcuts="Shift+5"]');
+  await frame();
+  expect(s.duel.player.selected).toBeNull();
+  expect(s.art?.kind).toBe('fireworks');
+});

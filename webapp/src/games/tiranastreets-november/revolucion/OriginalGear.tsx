@@ -1,5 +1,5 @@
 import { Paintbrush, Sparkles } from 'lucide-react';
-import { symbols, artKeys } from './ArtBar';
+import { symbols, artKeys, quickItems } from './ArtBar';
 import { artKinds, printImage, type ArtKind } from './artActions.mjs';
 import { distance, type begin } from './campaign.mjs';
 import { cheerStatus } from './cheer.mjs';
@@ -20,9 +20,9 @@ export function OriginalGear({ march, disabled, choose }: {
   const cheer = cheerStatus(march);
   const meters = (p: {x:number; z:number}) => Math.ceil(distance(p,march.player)) + ' m';
   return <section className="rv-original">
-    <h3>Street activities</h3>
+    <h3>Street activities <span lang="sq">Art dhe koleksione</span></h3>
     <div className="rv-original-actions">
-      {artKinds.map(kind => <button key={kind} disabled={disabled} aria-keyshortcuts={String(artKeys[kind])} onClick={() => choose(kind)}>
+      {artKinds.map(kind => <button key={kind} disabled={disabled} aria-keyshortcuts={(kind in quickItems ? 'Shift+' : '') + artKeys[kind]} onClick={() => choose(kind)}>
         {kind === 'flame' || kind === 'stone' ? <img src={printImage[kind]} alt="" /> :
           <svg viewBox="0 0 32 32" aria-hidden="true">{symbols[kind]}</svg>}
         {names[kind]}
