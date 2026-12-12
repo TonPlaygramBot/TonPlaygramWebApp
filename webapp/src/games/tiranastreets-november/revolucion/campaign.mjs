@@ -1,5 +1,6 @@
 import { stepArt } from './artActions.mjs';
 import { startClash, stepClash, winningGround } from './clash.mjs';
+import { startContact, stepContact } from './contact.mjs';
 import { startView, updateView } from './firstPerson.mjs';
 import { civicChapter, civicRadius, civicRoute, startCivic, stepCivic } from './civicMission.mjs';
 import { cheerItem, startCheerPickup, stepCheer } from './cheer.mjs';
@@ -120,7 +121,7 @@ export function begin(stage, bonus = false) {
   const chapter = bonus ? civicChapter : chapters[stage];
   /** @type {Array<{type: keyof typeof effects, x: number, z: number, age: number, hit: boolean, source?: 'white'|'black'}>} */
   const hazards = [];
-  /** @type {Array<'objective' | 'rally' | 'pickup' | 'warning' | 'hit' | 'splash' | 'win' | 'lose' | 'cheer' | 'encore' | 'clashBeat' | 'clashCall' | 'clashCounter' | 'clashBreak' | import('./artActions.mjs').ArtCue | import('./neon.mjs').NeonCue>} */
+  /** @type {Array<'objective' | 'rally' | 'pickup' | 'warning' | 'hit' | 'splash' | 'win' | 'lose' | 'cheer' | 'encore' | 'clashBeat' | 'clashCall' | 'clashCounter' | 'clashBreak' | 'lineWarning' | 'disoriented' | 'marcherHeld' | import('./artActions.mjs').ArtCue | import('./neon.mjs').NeonCue>} */
   const events = [];
   return {
     stage, chapter, index: 0, outcome: '', elapsed: 0, seconds: chapter.seconds,
@@ -128,7 +129,7 @@ export function begin(stage, bonus = false) {
     player: { x: 0, z: 0, vx: 0, vz: 0 }, companion: !bonus && stage === 1 ? { x: 1.5, z: 1, lost: false, moving: false } : null,
     resolve: 100, stamina: 100, boost: 0, stagger: 0, blur: 0, sprinting: false,
     trucks: bonus ? [] : createTrucks(stage), previousTruck: '', wet: 0,
-    clash: startClash(), view: startView(),
+    clash: startClash(), view: startView(), contact: startContact(stage, chapter.stops[0]),
     slip: { age: -1, x: 0, z: 0 },
     gearPickups: bonus ? [] : gearFor(stage), equipped: { mask: false, goggles: false, helmet: false, vest: false, motorbike: false },
     armor: 0, gearNotice: '', gearNoticeTime: 0,
@@ -345,6 +346,8 @@ export function step(s, input, dt) {
   stepNeon(s, input.neon, dt);
   updateView(s, previousAge);
   pressure(s, dt);
+  if (s.seconds > 0 && s.resolve > 0) stepContact(s, dt);
+  if (s.outcome) return;
   if (s.seconds <= 0 || s.resolve <= 0) {
     s.outcome = s.resolve <= 0 ? 'dispersed' : 'timeout';
     notify(s, 'lose');

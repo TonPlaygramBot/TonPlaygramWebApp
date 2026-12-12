@@ -7,6 +7,7 @@ import { MovementStick } from '../MovementStick';
 import { captureCityPointer } from '../captureCityPointer';
 import { begin, chapters, distance, effects, goal, prints, readProgress, saveProgress, step } from './campaign.mjs';
 import { beatEnd, beatStart, winningGround } from './clash.mjs';
+import { arrestTime, warningTime } from './contact.mjs';
 import { unitSizes } from './formation.mjs';
 import { createStreet } from './scene';
 import { MarchAudio } from './sound';
@@ -78,8 +79,28 @@ function ClashMeter({ clash }: { clash: March['clash'] }) {
   </div>;
 }
 
+function ContactWarning({ contact }: { contact: Pick<March['contact'], 'risk' | 'marcherRisk' | 'distress'> }) {
+  const personal = contact.risk > 0;
+  const risk = personal ? contact.risk : contact.marcherRisk;
+  if (risk <= 0 && contact.distress <= 0) return null;
+  const urgent = risk >= warningTime / arrestTime;
+  const label = !personal ? 'Marcher at risk' : urgent ? 'Arrest imminent' : 'FNSH';
+  return <div className="rv-contact" data-urgent={urgent}>
+    {risk > 0 && <>
+      <strong>{label} · Step back</strong>
+      <div className="rv-arrest-risk" role="meter" aria-live="off"
+        aria-label={personal ? 'Turi arrest risk' : 'Marcher arrest risk'}
+        aria-valuenow={Math.round(risk * 100)} aria-valuemin={0} aria-valuemax={100}>
+        <i style={{ width: risk * 100 + '%' }} />
+      </div>
+    </>}
+    {contact.distress > 0 && <small><Eye size={14} aria-hidden="true" /> Eyes stinging</small>}
+  </div>;
+}
+
 function hud(s: March) {
   const { target, label, near, stop } = goal(s);
+  const { risk, marcherRisk, distress, detained } = s.contact;
   const task = s.civic ? civicTask(s) : null;
   const warning = s.hazards.find(h => h.age < 0);
   return {
@@ -92,9 +113,10 @@ function hud(s: March) {
     time: Math.ceil(s.seconds), resolve: s.resolve, stamina: s.stamina, boost: s.boost,
     equipped: { ...s.equipped }, armor: s.armor, gearNotice: s.gearNotice,
     trucks: tankReadings(s.trucks), wet: s.wet > 0, clash: { ...s.clash },
+    contact: { risk, marcherRisk, distress, detained },
     cheer: cheerStatus(s), beat: cheerBeats.filter(at => s.cheer.age >= at).length,
     message: s.noticeTime > 0 ? s.notice : '', warning: warning ? effects[warning.type].label : '',
-    hit: s.stagger > 0, haze: s.blur > 0, outcome: s.outcome
+    hit: s.stagger > 0 && !distress, haze: s.blur > 0, outcome: s.outcome
   };
 }
 
@@ -482,6 +504,8 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       <ViewControls firstPerson={view.camera.enabled} active={view.camera.active} holding={!!view.camera.held}
         surface={view.art === 'stone' ? view.camera.surface : undefined} toggle={toggleView} drag={drag} />
       <div className="rv-vignette" data-hit={view.hit} data-haze={view.haze} />
+      {!bonus && view.contact.distress > 0 && <div className="rv-distress" aria-hidden="true"
+        style={{ opacity: view.contact.distress }} />}
       <div className="rv-dashboard">
         <div className="rv-goal">
           <div className="rv-kicker">{view.task ? number(view.index + 1) + ' / ' + view.task.place : number(stage + 1) + ' / ' + chapter.place}</div>
@@ -509,8 +533,10 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           {view.boost > 0 && <div><Zap size={14} /> Sprint +{Math.ceil(view.boost)}s</div>}
         </div>
         <div className="rv-callouts" aria-live="polite">
+          {!bonus && <ContactWarning contact={view.contact} />}
           {view.warning && <span className="rv-warning">{view.warning}</span>}
-          {view.gearNotice ? <span className="rv-equipped">{view.gearNotice}</span> : view.message && <span>{view.message}</span>}
+          {view.contact.risk || view.contact.marcherRisk ? null : view.gearNotice ?
+            <span className="rv-equipped">{view.gearNotice}</span> : view.message && <span>{view.message}</span>}
         </div>
       </div>
       <div className="rv-guidance" data-ready={view.near}>
@@ -550,6 +576,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           <h2>{view.label}</h2><p>{chapter.tip}</p>
           <p>Hold an art icon or its number key. Drag or use I J K L to look around, then release to play. Use the camera button or V to switch between first person and the follow camera.</p>
           {!bonus && <><p>Hold the action button, E or Space to rally. Tap when the marker turns gold to build a combo. Get the crowd past the white line and fill the objective bar.</p>
+          <p>Step back from FNSH when the arrest meter appears. Marchers can be detained too. If Turi’s meter fills, the mission ends.</p>
           <p>Avoid red zones. Street prints grant time, resolve or sprint boosts. The red motorbike helmet combines all three headgear bonuses.</p>
           <p>Press 1–4 for pavement art or 8 for flour. Tap the fireworks icon or press 5 to light up the sky.</p>
           <p>Start Laser (6), then tap Slingshot (7) when it lights up. Pop three stars for +{neonBonus.boost}s sprint and up to +{neonBonus.resolve} resolve once per objective.</p>
@@ -581,8 +608,12 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     {phase === 'result' && !bonus && <section className="rv-overlay">
       <div className="rv-panel">
         <div className="rv-kicker">{won ? final ? 'Campaign complete' : 'Mission complete' : 'Mission failed'} · {chapter.place}</div>
-        <h2>{won ? final ? 'The PM resigns' : chapter.title : view.outcome === 'timeout' ? 'Time ran out' : 'The crowd dispersed'}</h2>
-        <p>{won ? chapter.report : 'Try again from the start of this mission. Watch for red circles and collect the street prints along the way.'}</p>
+        <h2>{won ? final ? 'The PM resigns' : chapter.title : view.outcome === 'arrested' ? 'Turi was arrested'
+          : view.outcome === 'timeout' ? 'Time ran out' : 'The crowd dispersed'}</h2>
+        <p>{won ? chapter.report : view.outcome === 'arrested'
+          ? 'Turi stayed too close to FNSH. Next time, step back as soon as the arrest meter appears.'
+          : 'Try again from the start of this mission. Watch for red circles and collect the street prints along the way.'}</p>
+        {view.contact.detained > 0 && <p>{view.contact.detained} {view.contact.detained === 1 ? 'marcher was' : 'marchers were'} detained during this mission.</p>}
         {won && <>
           <div className="rv-kicker">Street prints · {collection.length} / {prints.length}</div>
           <p>{collection.map(p => p.name).join(' · ') || 'Look for the floating posters on the street.'}</p>

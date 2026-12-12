@@ -243,9 +243,12 @@ export async function loadCrowd(signal: AbortSignal) {
 
       const offset = seed * 2.41;
       let last = -1;
-      function animate(time: number, stride: number, rally: number, cheerAge = -1) {
+      function animate(time: number, stride: number, rally: number, cheerAge = -1, risk = 0) {
         if (!group.visible) return;
-        const cheering = role === 'marcher' && !mast && !sign && cheerAge >= 0 && cheerAge < cheerDuration;
+        const stopped = risk > .3;
+        if (sign) sign.visible = !stopped;
+        if (mast) mast.visible = !stopped;
+        const cheering = !stopped && role === 'marcher' && !mast && !sign && cheerAge >= 0 && cheerAge < cheerDuration;
         const wasCheering = !!prop?.visible;
         // Background spectators only need a low-frequency idle update.
         if (!cheering && !wasCheering && !stride && rally < .15 && time >= last && time - last < .1) return;
@@ -275,7 +278,12 @@ export async function loadCrowd(signal: AbortSignal) {
         for (const arm of arms) {
           const {side,direction,upper,lower,a,b} = arm;
           let amount = 1;
-          if (reporter) point.set(direction > 0 ? .21 : .086, 1.43, direction > 0 ? -.31 : -.39);
+          if (stopped) {
+            const handsUp = THREE.MathUtils.smoothstep(risk, .58, .88);
+            amount = THREE.MathUtils.smoothstep(risk, .3, .45);
+            point.set(direction * (.12 + handsUp * .26), 1.52 + handsUp * .27, -.24);
+          }
+          else if (reporter) point.set(direction > 0 ? .21 : .086, 1.43, direction > 0 ? -.31 : -.39);
           else if (deputy) {
             // An open-handed explanation, with a pause to listen between gestures.
             if (direction < 0) continue;

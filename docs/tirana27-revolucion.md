@@ -12,6 +12,14 @@ Select **FNSH** on the mission briefing to see that chapter’s group up close. 
 
 Officers carry curved transparent shields. As Turi, a companion or a marcher approaches, officers turn toward the nearest person and gradually raise their shields. Their hands follow the grips as they walk. They lower their shields again as the crowd moves away. This reaction has no effect on resolve.
 
+### Arrest risk
+
+The FNSH line holds its position at the current objective. In the five story chapters, getting too close to an officer brings up a warning and an arrest meter. Move away to clear the meter. After 0.84 seconds of contact, Turi’s eyes sting, the screen edges turn orange and he briefly stumbles. The timer continues during first-person displays and pauses with the mission. At 2.8 seconds the meter fills and Turi is arrested. **Retry mission** starts a fresh attempt and keeps earlier chapter unlocks.
+
+Watch for an orange ring around a marcher near the line. The ring turns red as their risk rises. Stepping back brings the crowd with Turi and can interrupt the encounter. If a marcher stays too close for 2.35 seconds, they leave the march and the group loses six resolve. The result screen shows how many marchers were detained. Era and the people waiting for help remain available for their story objectives. The bonus murals and briefing previews have no arrest timers.
+
+### Vehicles
+
 Each story route has a white tanker and a black truck in opposite side lanes. Both are original designs with fictional plates and a blue water gauge above the cab. Turi, companions and followers share a walking boundary that moves with the vehicles. A truck away for refilling leaves its space open.
 
 Select **UJË** in the briefing to see both trucks on wet asphalt with low mist. Choose **White tanker** or **Black truck** for a closer view, or **Both** to see the pair again. The gallery shows a shortened refill cycle with percentages for each truck. Return with the back arrow or Escape. The gallery leaves mission time and saved progress unchanged.

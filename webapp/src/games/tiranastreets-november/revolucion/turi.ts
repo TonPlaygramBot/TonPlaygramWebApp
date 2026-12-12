@@ -82,7 +82,7 @@ function player(gltf: GLTF, original: boolean) {
   const forward = mixer.clipAction(idle.getClip().clone()).play();
   forward.time = idle.getClip().duration - .34;
   forward.paused = true;
-  const upperBody = ['spine1', 'spine2', 'rightarm', 'rightforearm', 'righthand', 'leftarm', 'leftforearm', 'lefthand'].map(name => {
+  const upperBody = ['neck', 'spine1', 'spine2', 'rightarm', 'rightforearm', 'righthand', 'leftarm', 'leftforearm', 'lefthand'].map(name => {
     const bone = bones.get(name)!;
     return { bone, base: bone.quaternion.clone(), beforeToss: new THREE.Quaternion() };
   });
@@ -112,8 +112,48 @@ function player(gltf: GLTF, original: boolean) {
   function festivalPosition(out: THREE.Vector3) {
     return sign.group.localToWorld(out.set(0, 0, .72));
   }
+  // Cache a face-relative anchor and the relaxed hand shapes from the bind
+  // pose. Both Turi rigs use the same aliases but differ in build and height.
+  const eyeCover = head.worldToLocal(model.localToWorld(new THREE.Vector3(-.088, original ? 1.699 : 1.687, .17)));
+  const fingers = [...bones].filter(([key]) => /hand(thumb|index|middle|ring|pinky)[123]$/.test(key))
+    .map(([, bone]) => ({ bone, open: bone.quaternion.clone(), base: new THREE.Quaternion() }));
+  const up = new THREE.Vector3(0, 1, 0);
+  const palm = new THREE.Quaternion();
+  let opening = false;
+  function reaction(weight: number, surrender: number) {
+    const guard = 1 - surrender;
+    const breath = Math.sin(mixer.time * 3.7);
+    bones.get('spine1')!.rotateX(.18 * guard).rotateZ(guard * (.068 + .023 * breath));
+    bones.get('spine2')!.rotateX(.12 * guard).rotateY(-.10 * guard);
+    bones.get('neck')!.rotateX(.16 * guard + .04 * surrender);
+    // Follow the lowered head, then open both arms as the torso straightens.
+    model.worldToLocal(head.localToWorld(rightPalm.copy(eyeCover)));
+    model.worldToLocal(bones.get('rightarm')!.getWorldPosition(point));
+    point.add(leftPalm.set(-.188, .31 + .009 * breath, .14));
+    point.lerp(rightPalm, guard);
+    // Sweep clear of the temples and any headgear as the hand turns.
+    point.z += .085 * Math.sin(Math.PI * surrender);
+    solveHumanoidLimb(model, bones, 'right', model.localToWorld(point));
+    reach('left', .196 + .069 * guard, .329 - .64 * guard - .012 * breath, .147 + .069 * guard);
+    // Express palms in the model frame so the walk clip cannot twist them
+    // backwards. Let the free hand hang naturally until it begins to rise.
+    model.getWorldQuaternion(tilt);
+    for (const [i, wrist] of wrists.entries()) {
+      palm.setFromAxisAngle(forwardAxis, i ? .14 - 1.35 * guard : -.12);
+      palm.multiply(parent.setFromAxisAngle(up, (i ? 1 - 2 * guard : -1) * Math.PI / 2));
+      palm.premultiply(tilt).premultiply(wrist.parent!.getWorldQuaternion(parent).invert());
+      wrist.quaternion.slerp(palm, i ? 1 : surrender);
+    }
+    for (const { bone, base } of upperBody) bone.quaternion.slerp(base, 1 - weight);
+    opening = surrender > 0;
+    if (opening) for (const { bone, open, base } of fingers) {
+      base.copy(bone.quaternion);
+      bone.quaternion.slerp(open, surrender);
+    }
+  }
+
   let lift = 0;
-  function animate(dt: number, stride: number, rally: boolean, briefing = false, tossAge = -1, cheerAge = -1, showAge = -1, reduced = false, slipAge = -1, firstPerson = false) {
+  function animate(dt: number, stride: number, rally: boolean, briefing = false, tossAge = -1, cheerAge = -1, showAge = -1, reduced = false, slipAge = -1, firstPerson = false, risk = 0) {
     // Keep both gaits on the same foot when crossing the sprint threshold.
     const slip = reduced ? 0 : slipWeight(slipAge);
     const moving = THREE.MathUtils.smoothstep(stride, .025, .23) * (1 - slip);
@@ -124,13 +164,20 @@ function player(gltf: GLTF, original: boolean) {
       * (1 - THREE.MathUtils.smoothstep(cheerAge, cheerDuration - .27, cheerDuration)) : 0;
     const toss = inflatable.visible ? 0 : THREE.MathUtils.smoothstep(tossAge, 0, .19) * (1 - THREE.MathUtils.smoothstep(tossAge, .56, .96));
     const pose = THREE.MathUtils.smoothstep(Math.min(showAge, artDuration('fireworks') - showAge), 0, .13);
-    const faceAhead = Math.max(raise, toss, pose, slip);
+    const responding = !reduced && !briefing && !firstPerson && !rally && cheerAge < 0
+      && slipAge < 0 && showAge < 0 && tossAge < 0;
+    const guard = responding ? THREE.MathUtils.smoothstep(risk, .30, .5) : 0;
+    const faceAhead = Math.max(raise, toss, pose, slip, guard);
     idle.setEffectiveWeight((1 - moving) * (1 - faceAhead));
     forward.setEffectiveWeight((1 - moving) * faceAhead);
     walk.setEffectiveWeight(moving * (1 - sprint)).setEffectiveTimeScale(cadence * walk.getClip().duration);
     run.setEffectiveWeight(sprint).setEffectiveTimeScale(cadence * run.getClip().duration);
     // Restore the authored pose before each mixer sample, including paused frames.
     balance.restore();
+    if (opening) {
+      for (const { bone, base } of fingers) bone.quaternion.copy(base);
+      opening = false;
+    }
     head.scale.copy(headScale);
     for (const { bone, base } of upperBody) bone.quaternion.copy(base);
     // The full idle turns to look behind him. Loop the forward-facing end of
@@ -191,6 +238,7 @@ function player(gltf: GLTF, original: boolean) {
       hand.rotateZ(.22 * arc);
       for (const { bone, beforeToss } of upperBody) bone.quaternion.slerp(beforeToss, 1 - toss);
     }
+    if (guard > 0 && raised < .001) reaction(guard, THREE.MathUtils.smoothstep(risk, .75, .96));
     sign.group.visible = false;
     if (pose > 0) {
       const panel = festivalFrame(showAge, reduced);

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { assemblyZ, chapterRows, createFormation, unitSizes } from './formation.mjs';
+import { assemblyZ, createFormation, unitSizes } from './formation.mjs';
 import { distance, type begin } from './campaign.mjs';
 import { shieldReadiness } from './streetLayout.mjs';
 import type { loadPolice } from './police';
@@ -28,8 +28,6 @@ export function createOfficerGroup(scene: THREE.Group, police: Awaited<ReturnTyp
   let last: March | undefined;
   let preview = false;
   let far = false;
-  let line = assemblyZ;
-  let pace = 0;
 
   function draw(march: March, dt: number, previewRows: number, people: Actor[], floor: number) {
     if (march.civic && !previewRows) {
@@ -43,38 +41,24 @@ export function createOfficerGroup(scene: THREE.Group, police: Awaited<ReturnTyp
       preview = !!previewRows;
       last = march;
     }
-    formation.update(previewRows || chapterRows(march), dt);
-    const clash = march.clash;
-    const stop = march.chapter.stops[march.index];
-    // The same unit gives ground towards the next stop. Move continuously,
-    // including when the player walks away and later rejoins the chant.
+    const { contact, clash } = march;
+    if (preview) formation.update(previewRows, dt);
+    const members = preview ? formation.members : contact.formation.members;
+    const line = preview ? assemblyZ : contact.line;
+    const pace = preview ? 0 : contact.pace;
     const push = clash.active ? Math.sin(Math.PI * clash.counter / .58) : 0;
-    const retreat = clash.active ? Math.sin(Math.PI * clash.call / .58) : 0;
-    const gap = clash.active ? 4.1 + clash.ground * 3 + retreat - push * .85 : 6.4;
-    const desired = preview ? assemblyZ : Math.max(assemblyZ,
-      Math.min(stop.z - gap, march.player.z - 2.65) - (march.outcome === 'win' ? 4 : 0));
-    if (reset) {
-      line = desired;
-      pace = 0;
-    } else if (dt > 0) {
-      const delta = THREE.MathUtils.clamp(desired - line, -dt * 5.3, dt * 3.5);
-      line += delta;
-      pace = THREE.MathUtils.damp(pace, Math.min(1, Math.abs(delta) / dt / 2.2), 12, dt);
-    }
     const depth = march.player.z - line;
     far = !preview && !!map.image && depth > (far ? 33 : 37);
     distant.visible = far;
-    distant.count = formation.members.length;
+    distant.count = members.length;
     for (let i = 0; i < officers.length; i++) {
       const { group, animate } = officers[i];
-      const member = formation.members[i];
+      const member = members[i];
       const justShown = !group.visible || reset;
       group.visible = !far && !!member;
       if (!member) continue;
-      // Keep the outer officers in the march lane as they pass the trucks.
-      const flank = preview ? 0 : Math.max(0, Math.abs(member.x) - 5.35);
-      const x = member.x - Math.sign(member.x) * flank * .73;
-      const z = line + member.z - flank;
+      const x = preview ? member.x : contact.officers[i].x;
+      const z = preview ? line + member.z : contact.officers[i].z;
       if (far) {
         distant.setMatrixAt(i, matrix.makeTranslation(x, floor + .948, z));
         continue;
@@ -92,14 +76,17 @@ export function createOfficerGroup(scene: THREE.Group, police: Awaited<ReturnTyp
           }
         }
       }
-      const alert = preview ? 0 : Math.max(shieldReadiness(gap), clash.active ? .42 + .58 * push : 0);
+      const reacting = i === contact.officer || i === contact.attending;
+      const alert = preview ? 0 : reacting ? 1 : Math.max(shieldReadiness(gap), clash.active ? .42 + .58 * push : 0);
+      if (i === contact.officer) nearest = march.player;
+      else if (i === contact.attending) nearest = contact.followers[contact.marcherIndex];
       const glance = Math.atan2(nearest.x - pos.x, nearest.z - pos.z);
       const yaw = member.yaw + THREE.MathUtils.clamp(glance, -.46, .46) * alert;
       group.rotation.y = justShown ? yaw : THREE.MathUtils.damp(group.rotation.y, yaw, 9, dt);
-      animate(dt, Math.max(pace, member.stride), alert);
+      animate(dt, Math.max(pace, member.stride, preview ? 0 : contact.officers[i].stride), alert);
     }
     if (far) distant.instanceMatrix.needsUpdate = true;
-    return Math.abs(formation.members[0].x) + .52;
+    return Math.abs(members[0].x) + .52;
   }
   return { draw, officers };
 }
