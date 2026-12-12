@@ -1,7 +1,7 @@
 import { burstTimes } from './artActions.mjs';
 import { keepInLane } from './streetLayout.mjs';
 
-/** @typedef {import('./artActions.mjs').ArtKind | 'sling'} Display */
+/** @typedef {import('./artActions.mjs').ArtKind} Display */
 
 export function startView() {
   return {
@@ -14,7 +14,7 @@ export function startView() {
 }
 
 export function displayKind(s) {
-  return s.art?.kind ?? (s.neon.slingAge >= 0 ? 'sling' : undefined);
+  return s.art?.kind;
 }
 
 export function look(view, dx, dy) {

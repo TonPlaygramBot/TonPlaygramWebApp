@@ -200,3 +200,11 @@
 .rv[data-kit-active=true] .rv-view-center { display:none; }
 .rv-kit-help label { display:inline-flex; align-items:center; min-height:42px; gap:6px; margin-right:12px; font-size:14px; }
 .rv-kit-help input { accent-color:var(--gold); width:18px; height:18px; }
+
+.rv-live > .rv-contact {
+  position: absolute;
+  left: var(--x);
+  top: calc(var(--top) + 218px);
+  pointer-events: none;
+  max-width: calc(100% - 2 * var(--x));
+}

@@ -87,38 +87,42 @@ test('festival remembers the live angle of each bloom in follow, first and orbit
   }
 });
 
-test('the first-person mural pans across the rotation seam, holds for release and resets on replay', () => {
+test('first-person Paintball shares the live camera, holds for release and resets on replay', () => {
   const s = start('sandbox');
   const lens = s.session.camera;
-  Object.assign(lens, {kind:'first', yaw:Math.PI - .05, pitch:.73});
-  s.view.held = 'sling';
-  play(s, {neon:'sling'}, 36);
-  assert.equal(s.neon.marks.length, 0);
-  assert.equal(s.neon.spot.u,.5);
-  assert.equal(s.neon.spot.v,.5);
-  turnCamera(lens, .2, .1);
-  s.view.held = undefined;
+  Object.assign(lens, {kind:'first', yaw:Math.PI - .05});
+  commandArcade(s,{type:'select',kind:'ink'});
+  commandArcade(s,{type:'down'});
+  play(s, {}, 36);
+  assert.equal(s.duel.shots.length,0);
+  assert.equal(s.duel.player.ammo.ink,16);
+  turnCamera(lens, .2, -.61);
+  commandArcade(s,{type:'up'});
   play(s, {}, 30);
-  const [spot] = s.neon.marks;
-  assert.ok(Math.abs(spot.u - .64) < 1e-7 && Math.abs(spot.v - .4) < 1e-7);
+  assert.equal(s.duel.player.ammo.ink,15);
+  const spot = s.duel.effects.find(e => e.author === -1);
+  assert.equal(spot.material, 'asphalt');
+  assert.ok(spot.x < 0 && spot.z > 0);
   turnCamera(lens, -.3, -.2);
-  play(s, {neon:'sling'}, 32);
-  assert.equal(s.neon.marks.length, 2);
-  assert.ok(s.neon.marks[1].u < .5);
-  assert.equal(start('sandbox').neon.marks.length, 0);
+  assert.equal(start('sandbox').duel.effects.length, 0);
 });
 
 test('the live neon bonus uses rally rounds independently of the campaign index', () => {
   const s = start();
   for (const round of [0, 0, 1]) {
     s.session.rounds = round;
+    commandArcade(s, {type:'select',kind:null});
     play(s, {neon:'laser'}, 44);
-    play(s, {neon:'sling'}, 85);
+    commandArcade(s, {type:'select',kind:'ink'});
+    commandArcade(s, {type:'aim',x:0,y:-.7});
+    commandArcade(s, {type:'down'});
+    commandArcade(s, {type:'up'});
+    play(s, {}, 85);
     assert.equal(s.neon.usedAt, round);
     assert.equal(cues(s, 'neon'), round + 1);
   }
   assert.equal(s.index, 0);
-  assert.equal(s.neon.marks.length, 3);
+  assert.equal(s.duel.player.ammo.ink, 13);
   assert.equal(cues(s, 'paint'), 1);
 });
 
@@ -153,7 +157,7 @@ test('art packs an equipped ball, respects a pass and requires releasing a selec
   assert.equal(s.duel.player.selected, null);
 });
 
-test('Turi retains the festival, mural and cheer pickup in each Sandbox practice area', () => {
+test('Turi retains the festival, paintball and cheer pickup in each Sandbox practice area', () => {
   for (const practice of ['contact', 'guard', 'panel']) {
     const s = start('sandbox', {practice});
     const {x,z} = s.cheer;
@@ -161,12 +165,19 @@ test('Turi retains the festival, mural and cheer pickup in each Sandbox practice
     play(s, {art:'fireworks'}, 250);
     assert.equal(cues(s, 'firework'), burstTimes.length);
     assert.equal(s.cheer.taken, true);
-    play(s, {neon:'sling'}, 85);
-    assert.equal(s.neon.marks.length, 1);
+    Object.assign(s.player, {x:0,z:0});
+    commandArcade(s, {type:'select',kind:'ink'});
+    commandArcade(s, {type:'down'});
+    commandArcade(s, {type:'up'});
+    play(s, {}, 85);
+    const paint = s.duel.effects.find(e => e.author === -1);
+    assert.equal(paint.material, {contact:'body', guard:'shield', panel:'glass'}[practice]);
+    assert.ok(paint.paint);
+    commandArcade(s, {type:'select',kind:null});
     play(s, {cheer:true});
     assert.equal(cheerStatus(s), 'playing');
     assert.equal(s.duel.practice, practice);
-    assert.equal(s.duel.engaged, false);
+    assert.equal(s.duel.engaged, true);
   }
 });
 

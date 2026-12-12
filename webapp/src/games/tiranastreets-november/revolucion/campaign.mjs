@@ -1,8 +1,10 @@
+import { startStarMist } from './starMist.mjs';
+import { startTour, tourConfig, stepWalk, scoreTour, joinDistrict } from './cityTour.mjs';
 import { startArcade, prepareArcade, finishArcade } from './arcade.mjs';
 import { startSession, sessionMove, stepSession } from './session.mjs';
 import { stepArt } from './artActions.mjs';
 import { checkpointPush, startClash, stepClash } from './clash.mjs';
-import { callSupport, startContact, stepContact, stepSurrender } from './contact.mjs';
+import { liveContact, callSupport, startContact, stepContact, stepSurrender } from './contact.mjs';
 import { startView, updateView } from './firstPerson.mjs';
 import { civicChapter, civicRadius, civicRoute, startCivic, stepCivic } from './civicMission.mjs';
 import { cheerItem, startCheerPickup, stepCheer } from './cheer.mjs';
@@ -123,7 +125,7 @@ export const slipDuration = 1.65;
 export const patrolDelay = 1.25;
 /** @param {number} stage @param {boolean} [bonus] @param {import('./session.mjs').SessionConfig | null} [config] */
 export function begin(stage, bonus = false, config = null) {
-  const session = !bonus && config ? startSession(config) : null;
+  const session = !bonus && config ? startSession(tourConfig(config)) : null;
   if (session) stage = 0;
   if (bonus) stage = civicRoute;
   const chapter = bonus ? civicChapter : chapters[stage];
@@ -134,6 +136,7 @@ export function begin(stage, bonus = false, config = null) {
   const contact = startContact(stage, chapter.stops[0]);
   const duel = startArcade(session, contact);
   return {
+    tour: startTour(session, config?.seed), starMist: startStarMist(session),
     session, stage, chapter, index: 0, outcome: '', elapsed: 0, seconds: session ? 120 : chapter.seconds,
     civic: bonus ? startCivic() : null,
     player: { x: 0, z: session?.police ? -14 : 0, vx: 0, vz: 0 }, companion: !bonus && stage === 1 ? { x: 1.5, z: 1, lost: false, moving: false } : null,
@@ -425,6 +428,7 @@ export function step(s, input, dt) {
   for (const field of ['stagger', 'boost', 'blur', 'noticeTime', 'gearNoticeTime', 'pulse', 'wet']) s[field] = Math.max(0, s[field] - dt);
   if (!s.gearNoticeTime) s.gearNotice = '';
   s.elapsed += dt;
+  if (s.tour?.walking) return stepWalk(s, input, dt);
   if ((!s.session || s.session.mode === 'police') && !s.civic?.elapsedAtFinish) s.seconds = Math.max(0, s.seconds - dt);
   moveTrucks(s.trucks, dt);
   input = prepareArcade(s, input, dt);
@@ -433,7 +437,9 @@ export function step(s, input, dt) {
     input = liveActivities(s, input, dt);
     pressure(s, dt);
     stepSession(s, input, dt, effects);
+    liveContact(s, dt);
     finishArcade(s, dt);
+    scoreTour(s);
     return;
   }
   walk(s, input, dt);
@@ -460,4 +466,8 @@ export function step(s, input, dt) {
   stepPatrol(s, dt);
   advance(s, input, dt);
   if (s.contact.surrenderTime) finishArcade(s, 0);
+}
+
+export function joinTour(s) {
+  return joinDistrict(s, begin);
 }

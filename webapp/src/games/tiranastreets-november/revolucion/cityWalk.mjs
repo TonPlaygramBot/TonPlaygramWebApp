@@ -1,0 +1,151 @@
+import { routeFor } from './route.mjs';
+
+// Authored in CityRenderer metres, following the game's centralWorld streets
+// and plazas. Each local -Z axis runs down the playable length of the street.
+const point = (x, z, y = .11) => ({ x, y, z });
+const street = (name, short, x, z, dx, dz, y) =>
+  ({ name, short, ...point(x, z, y), yaw: Math.atan2(-dx, -dz) });
+
+export const districts = [
+  { name: 'Sheshi Skënderbej', short: 'Skënderbej', ...routeFor(0) },
+  street('Bulevardi Dëshmorët e Kombit · Piramida dhe Kullat Binjake', 'Piramida', 89, 500, .208, 1),
+  street('Bulevardi Dëshmorët e Kombit · Hotel Dajti dhe Parku Rinia', 'Dajti', 41.85, 270, .207, 1),
+  street('Selia e PS dhe Teatri i Kukullave', 'Teatri', -122, 2.3, 1, -.209, .08),
+  street('Rruga George W. Bush · Toptani dhe Parlamenti', 'Toptani', 351, 11.9, 1, .596),
+  street('Bulevardi Dëshmorët e Kombit · Bashkia dhe rruga e Kalasë', 'Bashkia', 9.25, 99, .207, 1),
+  street('Rruga e Durrësit · Ministria e Arsimit', 'Durrësit', -558, -315.25, 1, .463)
+];
+
+export function toWorld(index, { x, z, y = 0 }) {
+  const d = districts[index], c = Math.cos(d.yaw), s = Math.sin(d.yaw);
+  return point(d.x + c * x + s * z, d.z - s * x + c * z, d.y + y);
+}
+
+export function toLocal(index, { x, z, y = districts[index].y }) {
+  const d = districts[index], c = Math.cos(d.yaw), s = Math.sin(d.yaw);
+  return point(c * (x - d.x) - s * (z - d.z), s * (x - d.x) + c * (z - d.z), y - d.y);
+}
+
+// All corridors include their round ends. Shared endpoint objects mark
+// junctions, while overlapping edges are freely walkable without a lane lock.
+export const paths = [];
+function connect(width, ...points) {
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i];
+    paths.push({ a, b, width });
+  }
+}
+
+const [square, pyramid, park, theatre, toptani, hall] = districts;
+const ahead = (i, metres) => toWorld(i, { x: 0, z: -metres });
+const ends = districts.map((_, i) => ahead(i, 75));
+const promenade = ends[5], crossing = ahead(4, 51.1);
+for (const [i, d] of districts.entries()) {
+  connect(18, ahead(i, -6), d);
+  if (d === toptani) connect(18, d, crossing, ends[i]);
+  else connect(18, d, ends[i]);
+}
+
+// Square, pedestrian frontage and the west street.
+const paving = (x, z) => point(x, z, .08);
+const turn = paving(-44.8, -10.34), corner = paving(-44.71, -58.08);
+const westTurn = point(-235.87, -165.62);
+connect(12, ends[6], point(-264.94, -179.93), westTurn);
+connect(9, westTurn, paving(-227.2, -176.48), paving(-171.94, -153.38), square);
+connect(16, square, theatre);
+connect(13, square, corner, turn, ends[3]);
+connect(13, ends[0], corner);
+connect(12, turn, paving(-31.81, 47.83), paving(-10.71, 64.98), point(5.8, 80), hall);
+
+// Shared boulevard, with the raised deck of the Lana crossing.
+connect(17, promenade, park);
+connect(17, ends[2], point(65.9, 387), point(68.4, 399, .18), point(74, 425, .18),
+  point(76.5, 437), pyramid);
+connect(7, promenade, paving(89.61, 159.51), paving(186.7, 138.64), paving(274.75, 104.16),
+  paving(344.04, 78.1), paving(385.94, 64.43), crossing);
+
+const length = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+// Cache graph distances once. The HUD only needs to score the two endpoints
+// of each corridor the player currently occupies, even at a junction.
+const nodes = [...new Set(paths.flatMap(p => [p.a, p.b]))];
+const costs = nodes.map(a => nodes.map(b => a === b ? 0 : Infinity));
+for (const { a, b } of paths) {
+  const i = nodes.indexOf(a), j = nodes.indexOf(b);
+  costs[i][j] = costs[j][i] = length(a, b);
+}
+for (const k of nodes.keys()) {
+  for (const row of costs) {
+    if (row[k] === Infinity) continue;
+    for (const j of nodes.keys()) row[j] = Math.min(row[j], row[k] + costs[k][j]);
+  }
+}
+
+const corridors = paths.map(({ a, b, width }) => ({
+  a, b, dx: b.x - a.x, dz: b.z - a.z, radius: width / 2, lengthSq: length(a, b) ** 2
+}));
+
+function projection(p, { a, dx, dz, lengthSq }) {
+  return Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / lengthSq));
+}
+
+// Project to the nearest edge only if the step left the union of all paths.
+// Moving diagonally into a kerb keeps the component along the pavement.
+function constrain(p) {
+  let best = Infinity, x = p.x, z = p.z, y = p.y;
+  for (const edge of corridors) {
+    const { a, b, dx, dz, radius } = edge;
+    const t = projection(p, edge);
+    const rx = p.x - a.x - t * dx, rz = p.z - a.z - t * dz;
+    const r = Math.hypot(rx, rz);
+    const outside = r - radius;
+    if (outside >= best) continue;
+    y = a.y + (b.y - a.y) * t;
+    if (outside <= 0) {
+      p.y = y;
+      return p;
+    }
+    best = outside;
+    x = p.x - rx * outside / r;
+    z = p.z - rz * outside / r;
+  }
+  p.x = x;
+  p.z = z;
+  p.y = y;
+  return p;
+}
+
+export function walkCity(index, from, to) {
+  const p = toWorld(index, from);
+  // Normal fixed steps use one projection. Split longer displacements so a
+  // single step cannot skip pavement corners or jump between parallel roads.
+  const count = Math.max(1, Math.ceil(length(from, to)));
+  const end = toWorld(index, to);
+  const dx = (end.x - p.x) / count, dz = (end.z - p.z) / count;
+  for (let i = 0; i < count; i++) {
+    p.x += dx;
+    p.z += dz;
+    constrain(p);
+  }
+  return toLocal(index, p);
+}
+
+export function directionsTo(index, from, targetIndex) {
+  const p = constrain(toWorld(index, from)), target = districts[targetIndex];
+  const remaining = costs[nodes.indexOf(target)];
+  let next = target, distance = Infinity, stride = 0;
+  for (const edge of corridors) {
+    const { a, b, dx, dz, radius } = edge;
+    const t = projection(p, edge);
+    if ((p.x - a.x - t * dx) ** 2 + (p.z - a.z - t * dz) ** 2 > radius ** 2 + 1e-6) continue;
+    for (const node of [a, b]) {
+      const leg = length(p, node);
+      const total = leg + remaining[nodes.indexOf(node)];
+      if (total > distance + 1e-6 || (Math.abs(total - distance) < 1e-6 && leg <= stride)) continue;
+      next = node;
+      distance = total;
+      stride = leg;
+    }
+  }
+  const waypoint = toLocal(index, next);
+  return { ...waypoint, distance, yaw: stride < 1e-6 ? 0 : Math.atan2(waypoint.x - from.x, from.z - waypoint.z) };
+}

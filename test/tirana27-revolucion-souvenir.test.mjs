@@ -1,27 +1,35 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { burstTime, previewTime, slingDuration } from '../webapp/src/games/tiranastreets-november/revolucion/neon.mjs';
-import { paintBubble } from '../webapp/src/games/tiranastreets-november/revolucion/paintMural.ts';
+import { burstTime, slingDuration } from '../webapp/src/games/tiranastreets-november/revolucion/neon.mjs';
+import { createArcadeEffects } from '../webapp/src/games/tiranastreets-november/revolucion/arcadeEffects.ts';
 import { createStarSouvenir } from '../webapp/src/games/tiranastreets-november/revolucion/starSouvenir.ts';
 import { createNeonShow } from '../webapp/src/games/tiranastreets-november/revolucion/neonShow.ts';
 
-test('paint slides straight to its mark inside the print and flattens on contact', () => {
-  for (const x of [-.82, 0, .82]) for (const y of [-.34, 0, .34]) {
-    const start = paintBubble(x, y, previewTime, false);
-    let distance = Infinity;
-    for (let i = 0; i <= 16; i++) {
-      const b = paintBubble(x, y, previewTime + i * .01, false);
-      assert.ok(Math.abs(b.x) + b.size < 1 && Math.abs(b.y) + b.size < .5);
-      assert.ok(Math.abs((b.x - x) * (start.y - y) - (b.y - y) * (start.x - x)) < 1e-8);
-      const next = Math.hypot(b.x - x, b.y - y);
-      assert.ok(next <= distance);
-      distance = next;
-    }
-    assert.equal(distance, 0);
-    assert.equal(start.compress, 0);
-    assert.equal(paintBubble(x, y, burstTime, false).compress, 1);
-    assert.deepEqual(paintBubble(x, y, previewTime, true), paintBubble(x, y, burstTime, true));
-  }
+test('the paint splash follows the tagged actor without moving the original contact or floating in mid-air', () => {
+  const fx = createArcadeEffects();
+  const actor = {x:0,z:-3,duel:{facing:0,fall:0,guard:0}};
+  const paint = {x:0,z:-3,facing:0,life:2.35};
+  const hit = {x:0,y:1,z:-2.6,age:1,kind:'ink',material:'body',target:0,id:2,dx:0,dz:-1,paint};
+  const duel = {actors:[actor],player:{},effects:[hit],shots:[],zones:[],walls:[]};
+  const state = {player:{x:0,z:0},duel};
+  fx.update(state,false);
+  const [mesh] = fx.group.children.filter(m => m.visible);
+  const xyz = () => mesh.instanceMatrix.array.slice(12,15);
+  const initial = xyz();
+  assert.equal(mesh.count,1);
+  assert.ok(initial[2] > -3 && initial[2] < -2.6);
+  actor.x = 2;
+  actor.z = -5;
+  actor.duel.facing = Math.PI/2;
+  fx.update(state,true);
+  const current = xyz();
+  assert.ok(Math.abs(current[0] - (2 - (3 + initial[2]))) < 1e-6);
+  assert.equal(current[2], -5);
+  assert.equal(hit.z,-2.6);
+  actor.hidden = true;
+  fx.update(state,false);
+  assert.equal(mesh.count,0);
+  fx.dispose();
 });
 
 test('Turi’s souvenir lights up on the paint splash and stays steady with reduced motion', () => {

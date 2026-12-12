@@ -9,7 +9,7 @@ import type { NeonAction } from './neon.mjs';
 type Activity = ArtKind | NeonAction | 'cheer';
 const names = {
   egg: 'Egg', tomato: 'Tomato', stone: 'Stone', flame: 'Flame',
-  fireworks: 'Fireworks', flour: 'Flour', laser: 'Laser', sling: 'Paintball'
+  fireworks: 'Fireworks', flour: 'Flour', laser: 'Laser', paintball: 'Paintball'
 };
 
 // This is a second entry point into the existing activities. Inventory and
@@ -28,7 +28,7 @@ export function OriginalGear({ march, disabled, choose }: {
         {names[kind]}
       </button>)}
       <button disabled={disabled} aria-keyshortcuts="6" onClick={() => choose('laser')}><Sparkles />Laser</button>
-      <button disabled={disabled} aria-keyshortcuts="7" onClick={() => choose('sling')}><Paintbrush />Paintball</button>
+      <button disabled={disabled} aria-keyshortcuts="7" onClick={() => choose('paintball')}><Paintbrush />Paintball</button>
     </div>
     <h3>Pickups <span>Walk over the rings</span></h3>
     <ul>
@@ -46,6 +46,9 @@ export function OriginalGear({ march, disabled, choose }: {
         {cheer === 'ready' ? <button disabled={disabled} onClick={() => choose('cheer')}>Cheer</button> :
           <b>{march.cheer.taken ? 'Next objective' : meters(march.cheer)}</b>}
       </li>
+      {march.starMist && <li data-on={march.starMist.glove.taken}>
+        <Sparkles size={20} />Builder’s glove<b>{march.starMist.glove.taken ? 'Equipped' : meters(march.starMist.glove)}</b>
+      </li>}
     </ul>
   </section>;
 }

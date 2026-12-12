@@ -1,3 +1,6 @@
+import { CityPanel, DistrictChoice } from './CityPanel';
+import { cityReadings, supportsWalk } from './cityTour.mjs';
+import { starStatus } from './starMist.mjs';
 import { neonActive } from './neon.mjs';
 import { GearBar } from './GearBar';
 import { useState, type ReactNode } from 'react';
@@ -13,7 +16,7 @@ type March = ReturnType<typeof begin>;
 export type EventKey = keyof typeof eventNames;
 const icons = { story: Notebook, free: Flag, police: Shield, sandbox: SlidersHorizontal };
 const copy = {
-  free: ['Find your voice', 'Join Turi in the square. Move with the crowd and hold Rally inside the ring to lead a chant. Each call draws the march onward. There’s no time limit.'],
+  free: ['Find your voice', 'Walk between seven gatherings in Tirana. Lead two calls, or lead one and complete a pass or tag. Open the district menu to leave on foot.'],
   police: ['Safe passage', 'Play as an FNSH officer. Reach the moving ring and hold Guide to calm the gathering. Escort a marcher with Guard, then regroup and lower tension below 55% in two minutes.'],
   sandbox: ['Set the scene', 'Choose a practice round or the open square. Open Kit to play. Drag Tag to aim and release Ink to pass the paint bubble.']
 };
@@ -61,13 +64,14 @@ export function Setup({ config, select, launch }: {
       <label>Seed<input type="number" min="0" max="999999" inputMode="numeric" value={config.seed}
         onChange={e => update({seed: Math.max(0, Math.min(999999, Math.floor(+e.target.value)))})} /></label>
     </div> : <p className="rv-tip">Pick up the rally ball and pass it to the turquoise circle to help people regroup. Guard absorbs contact. Dodge uses stamina.</p>}
+    {supportsWalk(config) && <DistrictChoice value={config.district ?? 0} onChange={district => update({district})} />}
     <button className="rv-primary" onClick={launch}>Start {modes[mode]} <ArrowRight /></button>
     <div className="rv-keyboard">Drag to look · Pinch to zoom · V for camera · E for action · F for ball</div>
   </>;
 }
 
 export function ballAvailable(s: March) {
-  return s.session?.camera.kind !== 'spectator' && s.session?.item.phase !== 'passing' &&
+  return !s.tour?.walking && s.session?.camera.kind !== 'spectator' && s.session?.item.phase !== 'passing' &&
     !s.duel.player.action && !s.art && !neonActive(s.neon) && s.cheer.age < 0;
 }
 
@@ -77,6 +81,7 @@ export function sessionHUD(s: March) {
   const { metrics } = u.crowd;
   const dx = u.target.x - s.player.x, dz = u.target.z - s.player.z;
   return {
+    contact: s.contact.risk > 0, city: cityReadings(s), stars: starStatus(s),
     equipped: { ...s.equipped }, armor: s.armor, boost: Math.ceil(s.boost),
     mode: u.mode, police: u.police, event: eventNames[u.director.event as EventKey], tension: Math.round(u.tension),
     count: u.crowd.agents.length, contacts: metrics.contacts, push: metrics.touching && !u.pushTime && s.stamina >= 12, guard: u.guard, action: u.action,
@@ -89,12 +94,22 @@ export function sessionHUD(s: March) {
 }
 
 type Readings = NonNullable<ReturnType<typeof sessionHUD>>;
-export function LiveHUD({view:v, camera, changeCamera, queue, use, dodge, tools, children}: {
-  view: Readings, camera: SessionCamera, changeCamera: () => void, queue: (event: EventKey) => void,
+function StarGuide({ status }: { status: string }) {
+  const turn = '↑↗→↘↓↙←↖'.indexOf(status.slice(-1));
+  return <small className="rv-star-status" aria-label={status}>
+    {turn < 0 ? status : <>{status.slice(0, -1)}
+      <ArrowUp size={13} aria-hidden="true" style={{ verticalAlign: 'middle', transform: 'rotate(' + turn * 45 + 'deg)' }} />
+    </>}
+  </small>;
+}
+
+export function LiveHUD({view:v, camera, changeCamera, queue, use, dodge, tools, children, travel}: {
+  travel: (destination?:number) => void, view: Readings, camera: SessionCamera, changeCamera: () => void, queue: (event: EventKey) => void,
   use: () => void, dodge: () => void, tools: ReactNode, children: ReactNode
 }) {
   const [events, show] = useState(false);
   const spectator = v.camera === 'spectator';
+  const walking = v.city?.walking;
   const shift = v.mode === 'police';
   const task = shift ? v.rounds >= 3 ? 'Calm below 55%' : v.escort ? 'Escort · 2/3' : v.rounds === 2 ? 'Regroup · 3/3' : 'Guide · 1/3'
     : (v.police ? 'Calls' : 'Chants') + ' · ' + v.rounds + '    /    Passes · ' + v.score;
@@ -105,27 +120,31 @@ export function LiveHUD({view:v, camera, changeCamera, queue, use, dodge, tools,
     <div className="rv-vignette" data-hit={v.hit} />
     <div className="rv-live-top">
       <div className="rv-live-score">
-        <div><strong>{v.event}</strong><time>{Math.floor(v.seconds/60)}:{String(v.seconds%60).padStart(2,'0')}</time></div>
+        <div><strong>{walking ? 'Tirana' : v.event}</strong><time>{Math.floor(v.seconds/60)}:{String(v.seconds%60).padStart(2,'0')}</time></div>
+        {walking ? <small>{v.city!.completed.length}/7 gatherings complete</small> : <>
         <div><span>{task}</span></div>
         <meter min={0} max={1} value={v.progress} aria-label="Call progress" />
         <div><span>Tension</span><b>{v.tension}%</b></div>
         <meter min={0} max={100} value={v.tension} aria-label="Tension" />
         <small>{v.count} NPCs · {v.contacts} {v.contacts === 1 ? "contact" : "contacts"}</small>
         {!v.police && !spectator && <GearBar equipped={v.equipped} armor={v.armor} />}
+        {v.stars && !spectator && <StarGuide status={v.stars} />}
+        </>}
       </div>
       <div className="rv-live-tools">
         {tools}
         <button className="rv-back" onClick={changeCamera} aria-label={'Camera · ' + cameras[v.camera]}><Camera size={16}/>{cameras[v.camera]}</button>
-        {v.mode === 'sandbox' && <button className="rv-back" aria-expanded={events} onClick={() => show(!events)}>
+        {!walking && v.mode === 'sandbox' && <button className="rv-back" aria-expanded={events} onClick={() => show(!events)}>
           {events ? <X size={16}/> : <Sparkles size={16}/>}Events
         </button>}
+        {!v.contact && !spectator && !events && v.city && <CityPanel view={v.city} choose={travel} enter={() => travel()} leave={() => travel(-1)} />}
       </div>
     </div>
     {events && <div className="rv-direct" role="group" aria-label="Trigger event">
       {list(eventNames).map(key => <button key={key} onClick={() => {queue(key);show(false)}}>{eventNames[key]}</button>)}
     </div>}
-    {alert && <div className="rv-live-alert" role="status">{alert}</div>}
-    {spectator ? <div className="rv-live-hint">Spectator · Move to explore</div> : <>
+    {!walking && !v.contact && alert && <div className="rv-live-alert" role="status">{alert}</div>}
+    {walking ? null : spectator ? <div className="rv-live-hint">Spectator · Move to explore</div> : <>
       <div className="rv-live-hint" data-ready={v.near}>
         {v.near ? v.escort ? v.escorting ? 'Stay with the marcher' : 'Hold Guard' : v.police ? 'Hold Guide' : v.push ? 'Tap Push' : 'Hold Rally' :
           <><ArrowUp size={16} style={{transform: 'rotate(' + v.heading + 'rad)'}} />{v.meters} m · {v.escort ? 'Reach the marcher' : 'Join the circle'}</>}

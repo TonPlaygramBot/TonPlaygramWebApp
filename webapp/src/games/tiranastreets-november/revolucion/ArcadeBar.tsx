@@ -156,7 +156,9 @@ export function ArcadeBar({ view, story, send, children }: { view: View; story: 
       aria-expanded={open} onClick={() => setOpen(!open)}>
       {open ? <X size={18} /> : <Backpack size={18} />}Kit
     </button>
-    {open && <div id={id} className="rv-kit-sheet" role="group" aria-label={children ? 'Equipment' : 'Choose tag item'}>
+    {open && <div id={id} className="rv-kit-sheet" onClick={e => {
+      if (e.target instanceof Element && e.target.closest('.rv-original-actions button:enabled')) setOpen(false);
+    }} role="group" aria-label={children ? 'Equipment' : 'Choose tag item'}>
       <header><strong>{children ? 'Equipment' : 'Tag kit'}</strong>
         {selected && <button type="button" aria-keyshortcuts="T" onClick={() => select(null)} disabled={busy}>Stow</button>}
         <button type="button" aria-label="Close kit" onClick={() => setOpen(false)}><X size={18} /></button>

@@ -22,10 +22,13 @@ function bakeBody(actor: Person | Officer) {
   const root = actor.group;
   const civilian = 'seed' in actor;
   const indices: number[] = [], uv: number[] = [], colours: number[] = [];
-  const parts: { skin: THREE.SkinnedMesh; samples: number[] }[] = [];
+  const parts: { skin: THREE.Mesh; samples: number[] }[] = [];
   let vertices = 0;
   root.traverse(skin => {
-    if (!(skin instanceof THREE.SkinnedMesh)) return;
+    // Include the rigid, bone-mounted headwear in the same pose atlas.
+    // No extra instances or draw calls for helmets behind the front ranks.
+    if (!(skin instanceof THREE.Mesh) || !skin.visible ||
+      (!(skin instanceof THREE.SkinnedMesh) && !skin.userData.bakeUniform)) return;
     const source = skin.geometry;
     const position = source.getAttribute('position'), texel = source.getAttribute('uv');
     const colour = source.getAttribute('color');
@@ -41,7 +44,9 @@ function bakeBody(actor: Person | Officer) {
       const x = Math.round(position.getX(i) * 22);
       const y = Math.round(position.getY(i) * 22);
       const z = Math.round(position.getZ(i) * 22);
-      const u = civilian ? texel.getX(i) : 0;
+      // Keep the contrasting dark lens distinct from the white shell even
+      // when both surfaces occupy the same coarse cell at long range.
+      const u = civilian ? texel.getX(i) : skin.userData.bakeUniform && colour.getX(i) > .6 ? 1 : 0;
       const key = x + y * 256 + z * 65536 + u * 134217728;
       let dst = cell.get(key);
       if (dst === undefined) {

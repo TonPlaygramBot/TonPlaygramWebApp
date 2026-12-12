@@ -112,3 +112,7 @@
   .rv[data-kit-active=true] .rv-live-items { bottom: calc(var(--bottom) + 92px); left: calc(var(--x) + 130px); }
   .rv .rv-arcade[data-story=false] .rv-tag-stats { display: none; }
 }
+.rv-live-score .rv-star-status { display: flex; gap: 4px; align-items: center; color: var(--gold); margin-top: 3px; }
+.rv:has(.rv-star-status) .rv-arcade[data-story=false] .rv-tag-stats { top: calc(var(--top) + 180px); }
+.rv-live:has(.rv-city) .rv-live-alert { top: calc(var(--top) + 223px); }
+.rv[data-kit-active=true] .rv-live:has(.rv-city) .rv-live-alert { top: calc(var(--top) + 227px); }

@@ -261,19 +261,34 @@ export function createArcadeEffects() {
     }
   }
 
-  function burst(hit: Effect, calm: boolean) {
+  function burst(hit: Effect, calm: boolean, duel: ReturnType<typeof startArcade>) {
     const { x, y, z, age, kind, material, result, id } = hit;
     if (result === 'interrupted' || !material) return;
     const floor = material === 'asphalt' || y < .12;
     const radius = (kind === 'ink' ? .265 : .32) * (calm ? 1 : .32 + .68*smoothstep(age, 0, .16));
     const fade = 1-smoothstep(age, .23, .7);
-    const yaw = Math.atan2(-hit.dx, -hit.dz);
-    pose.position.set(x, floor ? Math.max(y,.053) : y, z);
+    const mark = hit.paint;
+    let yaw = mark?.panelZ != null ? 0 : Math.atan2(-hit.dx, -hit.dz);
+    const elevation = mark ? .045 : Math.max(y,.053);
+    pose.position.set(x, floor ? elevation : y, mark?.panelZ ?? z);
+    if (mark && hit.target != null) {
+      const actor = duel.actors[hit.target];
+      if (!actor || actor.hidden || actor.visible === false || actor.held || actor.duel.fall) return;
+      if (material === 'shield' && actor.duel.guard <= .2) return;
+      // Follow both translation and rotation, keeping the short-lived
+      // flecks at the original point while the colour travels with the rig.
+      const turn = mark.facing - actor.duel.facing;
+      const dx = x - mark.x, dz = z - mark.z;
+      const depth = material === 'shield' ? .86 : .76;
+      pose.position.x = actor.x + depth * (cos(turn)*dx + sin(turn)*dz);
+      pose.position.z = actor.z + depth * (cos(turn)*dz - sin(turn)*dx);
+      yaw += turn;
+    }
     pose.rotation.set(floor ? -PI/2 : 0, floor ? 0 : yaw, id*2.4);
-    pose.scale.set(radius, radius, fade);
-    color.setHex(result === 'blocked' ? mint : colorOf(kind));
+    pose.scale.set(radius, radius, mark ? 1-smoothstep(age, mark.life-.47, mark.life) : fade);
+    color.setHex(!mark && result === 'blocked' ? mint : colorOf(kind));
     put(ripple,color);
-    if (calm) return;
+    if (calm || !fade) return;
     for (let i = 0; i < 12; i++) {
       const a = 2.39996*i + id*1.73;
       const r = (.22 + (i%5)*.093) * (1-Math.exp(-age*8));
@@ -305,7 +320,7 @@ export function createArcadeEffects() {
         if (++pads === 4) break;
       }
       for (const item of duel.shots) shot(item,calm);
-      for (const hit of duel.effects) burst(hit,calm);
+      for (const hit of duel.effects) burst(hit,calm,duel);
       pose.rotation.set(0,0,0);
       for (const zone of duel.zones) {
         if (zone.age < 0 || zone.age >= zone.life) continue;

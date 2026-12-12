@@ -122,8 +122,10 @@ test('sandbox uses the same street, pauses the whole clock and resets without ch
 test('winning the police shift shows its own result without storing a chapter win', async () => {
   const write = vi.spyOn(Storage.prototype, 'setItem');
   click('.rv-modes button:nth-child(3)');
+  expect(host.querySelector('.rv-district-choice')).toBeNull();
   click('.rv-primary');
   await frame();
+  expect(host.querySelector('.rv-city')).toBeNull();
   const s = last(), u = s.session;
   for (let i = 0; i < 7200 && !s.outcome; i++) {
     const buddy = u.escort.id >= 0;
@@ -187,8 +189,10 @@ test('a short tag press survives a sub-tick frame and sends its result to audio 
   const practice = host.querySelector('.rv-practice select');
   practice.value = 'contact';
   act(() => practice.dispatchEvent(new Event('change', { bubbles: true })));
+  expect(host.querySelector('.rv-district-choice')).toBeNull();
   click('.rv-primary');
   await frame();
+  expect(host.querySelector('.rv-city')).toBeNull();
   key('KeyZ');
   await frame();
   const s = last();
@@ -306,7 +310,7 @@ async function launchMode(mode) {
   return last();
 }
 
-test.each(turiModes)('%s switches from Kit to a paint combo, back to Kit and then to an egg', async (_, mode) => {
+test.each(turiModes)('%s switches from Kit to a paint combo, scores on Tag contact and returns to art', async (_, mode) => {
   const s = await launchMode(mode);
   checkTuriActions();
   click('.rv-kit-toggle');
@@ -321,12 +325,24 @@ test.each(turiModes)('%s switches from Kit to a paint combo, back to Kit and the
   expect(s.neon.age).toBeGreaterThan(0);
   for (let i = 0; i < 6; i++) await frame();
   click('.rv-neon [aria-label="Paintball"]');
-  for (let i = 0; i < 4; i++) await frame();
-  expect(s.neon.linked).toBe(true);
-  expect(s.neon.marks).toHaveLength(1);
+  await frame();
+  expect(s.duel.player.selected).toBe('ink');
+  expect(s.neon.linkedAt).toBe(0);
+  expect(s.boost).toBe(0);
+  expect(host.querySelector('.rv-tag-ring')).toBeTruthy();
+  const camera = s.session?.camera ?? s.duel;
+  camera.pitch = -.65;
+  key('Enter');
+  for (let i = 0; i < 3; i++) await frame();
+  expect(s.duel.player.ammo.ink).toBe(16);
+  expect(s.boost).toBe(0);
+  key('Enter','keyup');
+  for (let i = 0; i < 3; i++) await frame();
+  expect(s.duel.player.ammo.ink).toBe(15);
+  expect(s.duel.effects.some(e => e.paint && e.author === -1)).toBe(true);
   expect(s.boost).toBeGreaterThan(0);
   for (let i = 0; i < 10; i++) await frame();
-  expect(s.neon.slingAge).toBe(-1);
+  expect(s.neon.usedAt).toBe(0);
 
   key('KeyC');
   await frame();
@@ -336,8 +352,27 @@ test.each(turiModes)('%s switches from Kit to a paint combo, back to Kit and the
   await frame();
   expect(s.duel.player.selected).toBeNull();
   expect(s.art?.kind).toBe('egg');
-  expect(s.neon.marks).toHaveLength(1);
+  expect(s.duel.player.ammo.ink).toBe(15);
   expect(localStorage.getItem(saveKey)).toBe(save);
+});
+
+test('Digit 7 and the Paintball Kit shortcut equip the same Ink inventory without starting a tag', async () => {
+  const s = await launchMode(1);
+  key('Digit7');
+  key('Digit7','keyup');
+  await frame();
+  expect(s.duel.player.selected).toBe('ink');
+  expect(s.view.held).toBeUndefined();
+  key('KeyT');
+  await frame();
+  click('.rv-kit-toggle');
+  click('.rv-original-actions [aria-keyshortcuts="7"]');
+  await frame();
+  expect(s.duel.player.selected).toBe('ink');
+  expect(s.duel.player.ammo.ink).toBe(16);
+  expect(s.duel.engaged).toBe(false);
+  expect(host.querySelector('.rv-kit-sheet')).toBeNull();
+  expect(host.querySelector('.rv-tag')).toBeTruthy();
 });
 
 test('the Kit sheet shares Turi’s pickups and can swap an idle tag item for flour', async () => {
@@ -347,7 +382,8 @@ test('the Kit sheet shares Turi’s pickups and can swap an idle tag item for fl
   expect(s.duel.player.selected).toBe('ink');
   click('.rv-kit-toggle');
   expect(host.querySelectorAll('.rv-original-actions button')).toHaveLength(8);
-  expect(host.querySelectorAll('.rv-original li')).toHaveLength(s.gearPickups.length + 1);
+  expect(host.querySelectorAll('.rv-original li')).toHaveLength(s.gearPickups.length + 2);
+  expect(host.querySelector('.rv-original ul').textContent).toContain('Builder’s glove');
   const vest = s.gearPickups.find(pickup => pickup.id === 'vest');
   Object.assign(s.player, { x: vest.x, z: vest.z });
   await frame();
@@ -430,4 +466,62 @@ test('a live walk opened from Bonus restores the whole equipment sheet and waits
   expect(s.session.item.phase).toBe('loose');
   for (let i = 0; i < 35; i++) await frame();
   expect(host.querySelector('.rv-live-items button')?.disabled).toBe(false);
+});
+
+test.each(walks)('%s walks to another gathering, joins it and restarts at the selected district', async (_, mode) => {
+  click('.rv-modes button:nth-child(' + mode + ')');
+  const start = host.querySelector('.rv-district-choice select');
+  start.value = '3';
+  act(() => start.dispatchEvent(new Event('change', { bubbles: true })));
+  click('.rv-primary');
+  await frame();
+  const s = last(), u = s.session;
+  expect(s.tour.district).toBe(3);
+  expect(host.querySelector('.rv-city-toggle').textContent).toContain('Teatri');
+  // Complete this gathering using the same moving objective as the live HUD.
+  for (let i = 0; i < 1200 && u.rounds < 2; i++) {
+    step(s, { x: u.target.x - s.player.x, y: s.player.z - u.target.z, action: u.near, sprint: !u.near }, 1/60);
+  }
+  await frame();
+  click('.rv-city-toggle');
+  expect(host.querySelector('[data-district="3"] [aria-label="Completed"]')).toBeTruthy();
+  click('[data-district="0"]');
+  expect(s.tour).toMatchObject({ walking: true, destination: 0, district: 3 });
+  expect(host.querySelector('.rv-city-compass')).toBeTruthy();
+  expect(host.querySelector('.rv-city-join, .rv-quick, .rv-arcade, .rv-live-items, .rv-action, .rv-guard')).toBeNull();
+  expect(host.querySelector('.rv-sprint')).toBeTruthy();
+  key('KeyC');
+  key('Digit1');
+  key('KeyF');
+  await frame();
+  expect(s.duel.player.selected).toBeNull();
+  expect(s.art).toBeNull();
+  expect(u.item.phase).toBe('loose');
+  click('[aria-label="Pause"]');
+  const paused = { ...s.player };
+  await frame(1000);
+  expect(s.player).toEqual(paused);
+  click('.rv-live-pause .rv-primary');
+  // Walk the actual route on the simulated pavement without moving the spawn.
+  for (let i = 0; i < 2600 && s.tour.nearby !== 0; i++) {
+    const bearing = s.tour.next.yaw - u.camera.yaw;
+    step(s, { x: Math.sin(bearing), y: Math.cos(bearing), sprint: true }, 1/60);
+  }
+  await frame();
+  expect(host.querySelector('.rv-city-join')?.textContent).toContain('Skënderbej');
+  expect(host.querySelector('.rv-city-toggle').textContent).toContain('Arrived');
+  expect(host.querySelector('.rv-city-compass')).toBeNull();
+  expect(s.session).toBe(u);
+  click('.rv-city-join');
+  await frame();
+  expect(s.tour).toMatchObject({ walking: false, district: 0, completed: [3] });
+  expect(s.session.rounds).toBe(0);
+  expect(s.tour.rounds[3]).toBe(2);
+  checkTuriActions();
+  click('[aria-label="Pause"]');
+  click('.rv-live-pause .rv-back');
+  await frame();
+  expect(last().tour).toMatchObject({ walking: false, district: 3, completed: [] });
+  expect(last().session.rounds).toBe(0);
+  expect(localStorage.getItem(saveKey)).toBe(save);
 });
