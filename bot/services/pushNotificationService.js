@@ -45,21 +45,62 @@ async function sendApns(token, notification, data) {
   });
 }
 
-async function sendFcm(token, notification, data) {
-  const key = process.env.FCM_SERVER_KEY;
-  if (!key) return false;
-  const response = await fetch('https://fcm.googleapis.com/fcm/send', {
-    method: 'POST',
-    headers: { authorization: `key=${key}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      to: token,
-      priority: 'high',
-      notification: { ...notification, sound: 'default', android_channel_id: data?.type === 'friendCall' ? 'incoming_calls' : 'default' },
-      data
-    })
-  });
-  return response.ok;
+const FCM_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
+let authClientPromise;
+async function getFcmAccessToken() {
+  authClientPromise ??= import('google-auth-library')
+    .then(({ GoogleAuth }) => new GoogleAuth({ scopes: [FCM_SCOPE] }).getClient())
+    .catch((error) => {
+      authClientPromise = undefined;
+      throw error;
+    });
+  const client = await authClientPromise;
+  const { token } = await client.getAccessToken();
+  return token;
 }
+
+export function createFcmSender({
+  env = process.env,
+  request = (...args) => fetch(...args),
+  getAccessToken = getFcmAccessToken
+} = {}) {
+  return async function sendFcm(token, notification, data) {
+    const projectId = String(env.FCM_V1_PROJECT_ID ?? '').trim();
+    if (!/^[a-z][a-z0-9-]{4,29}$/.test(projectId) || typeof token !== 'string' || !token.trim()) {
+      return false;
+    }
+    const accessToken = await getAccessToken();
+    if (!accessToken) return false;
+
+    const fields = Object.fromEntries(Object.entries(data ?? {})
+      .filter(([key, value]) => !/^(?:from$|message_type$|google\.|gcm\.)/.test(key) &&
+        ['string', 'number', 'boolean'].includes(typeof value))
+      .map(([key, value]) => [key, String(value)]));
+    const incomingCall = fields.type === 'friendCall';
+    const payload = {
+      token,
+      notification: {
+        title: String(notification?.title ?? ''),
+        body: String(notification?.body ?? '')
+      },
+      data: fields,
+      android: {
+        priority: 'HIGH',
+        ...(incomingCall ? { ttl: '30s' } : {}),
+        notification: { sound: 'default', channel_id: incomingCall ? 'incoming_calls' : 'default' }
+      }
+    };
+    const response = await request(`https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ message: payload }),
+      signal: AbortSignal.timeout(5000)
+    });
+    return response.ok;
+  };
+}
+
+const sendFcm = createFcmSender();
 
 export async function sendPushNotifications(pushTokens = [], notification, data = {}) {
   const results = await Promise.allSettled(pushTokens.map((entry) => {
