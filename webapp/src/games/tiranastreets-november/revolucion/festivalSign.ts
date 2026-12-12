@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { festivalColors } from './artActions.mjs';
 
-// A festival light stick with five star-shaped LEDs repeated around all sides.
+// A festival light stick with nine star-shaped LEDs repeated around all sides.
 // The star faces share a texture and change tint on each skyline beat.
 function lens() {
   const canvas = document.createElement('canvas');
@@ -54,11 +55,13 @@ export function createFestivalSign() {
   })));
 
   const lamps: THREE.BufferGeometry[] = [], stripes: THREE.BufferGeometry[] = [];
+  const leds = festivalColors.map(rgb => new THREE.Color(rgb));
+  const step = .55 / leds.length;
   for (let i = 0; i < 4; i++) {
     const angle = i * Math.PI / 2;
-    for (let n = 0; n < 5; n++) {
-      lamps.push(new THREE.PlaneGeometry(.092, .092).rotateY(Math.PI / 2)
-        .translate(.05, 0, .49 + .115 * n).rotateZ(angle));
+    for (let n = 0; n < leds.length; n++) {
+      lamps.push(new THREE.PlaneGeometry(step, step).rotateY(Math.PI / 2)
+        .translate(.05, 0, .44 + step*(n+.5)).rotateZ(angle));
     }
     stripes.push(new THREE.BoxGeometry(.008, .008, .543).toNonIndexed().translate(.04, .04, .714).rotateZ(angle));
   }
@@ -73,15 +76,19 @@ export function createFestivalSign() {
     map: lens(), toneMapped: false, transparent: true, depthWrite: false, vertexColors: true
   })));
 
-  const red = new THREE.Color(0xff3522), gold = new THREE.Color(0xffcb52);
+  const red = new THREE.Color(0xff3522), off = new THREE.Color(0x852335);
   const white = new THREE.Color(0xfffee1), tint = new THREE.Color();
+  let lastLit = -1, lastPulse = -1;
   function update(lit: number, glow: number, reduced: boolean) {
     const pulse = reduced ? 0 : glow;
-    edge.color.copy(red).lerp(gold, pulse * .75);
+    if (lit === lastLit && pulse === lastPulse) return;
+    lastLit = lit;
+    lastPulse = pulse;
+    edge.color.copy(red).lerp(leds[lit-1] ?? red, pulse * .75);
     for (let i = 0; i < lamps.length; i++) {
-      const n = i % 5;
-      tint.copy(n < lit ? gold : red);
-      if (n < lit) tint.lerp(white, pulse * (n + 1 === lit ? 1 : .26));
+      const n = i % leds.length;
+      tint.copy(off);
+      if (n < lit) tint.copy(leds[n]).lerp(white, .22 + pulse * (n + 1 === lit ? .78 : .2));
       for (let j = 0; j < 4; j++) colors.setXYZ(i * 4 + j, tint.r, tint.g, tint.b);
     }
     colors.needsUpdate = true;

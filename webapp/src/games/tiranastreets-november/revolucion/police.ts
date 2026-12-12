@@ -50,11 +50,22 @@ function fitUniform(model: THREE.Group, closedHelmet: boolean, lod?: ForceLOD) {
   const position = geometry.getAttribute('position');
   if (!geometry.index) return;
   const hidden = new Uint8Array(position.count);
+  // Both rigs share the same head-and-hands texture. A bind-space fabric
+  // tint keeps all finger weights, including the thumb and cuff, in one draw.
+  const colours = new Uint8Array(position.count * 3).fill(255);
   for (let i = 0; i < hidden.length; i++) {
     const x = Math.abs(position.getX(i)), y = position.getY(i), z = position.getZ(i);
+    if (x > .28 && y < 1.42) {
+      const seam = z > .246 && z < .261;
+      colours[i*3] = seam ? 30 : 7;
+      colours[i*3+1] = seam ? 68 : 15;
+      colours[i*3+2] = seam ? 136 : 34;
+    }
     if ((x > .3 && z < .22) || (x > .085 && y > 1.47 && y < 1.61) ||
       y > (closedHelmet ? 1.672 : 1.8)) hidden[i] = 1;
   }
+  geometry.setAttribute('color',new THREE.Uint8BufferAttribute(colours,3,true));
+  if (!Array.isArray(skin.material)) skin.material.vertexColors = true;
   const indices = geometry.index.array, visible = [];
   for (let i = 0; i < indices.length; i += 3) {
     const a = indices[i], b = indices[i + 1], c = indices[i + 2];
@@ -287,14 +298,14 @@ export async function loadPolice(signal = new AbortController().signal) {
         pose.update(0,0,0);
         return {
           group, arcade:extra.arcade, walkDuration: walk.duration,
-          animate(dt: number, stride: number, alert = 0, surrender = 0, passAge = -1) {
+          animate(dt: number, stride: number, alert = 0, surrender = 0) {
             extra.restore();
             const weight = THREE.MathUtils.clamp(stride * 3, 0, 1);
             stand.setEffectiveWeight(1 - weight);
             step.setEffectiveWeight(weight).setEffectiveTimeScale(.5 + 1.2 * stride);
             pose.reset();
             mixer.update(dt);
-            pose.update(dt,stride,alert,surrender,passAge);
+            pose.update(dt,stride,alert,surrender);
           }
         };
       },

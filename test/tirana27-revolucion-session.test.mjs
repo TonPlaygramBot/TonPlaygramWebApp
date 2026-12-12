@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { begin, step, saveKey, readProgress, saveProgress } from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
-import { preset } from '../webapp/src/games/tiranastreets-november/revolucion/session.mjs';
+import { crowdSizes, modes, normalizeConfig, preset, startSession } from '../webapp/src/games/tiranastreets-november/revolucion/session.mjs';
 import { fixedClock, tick } from '../webapp/src/games/tiranastreets-november/revolucion/fixedClock.mjs';
 import { nextCamera } from '../webapp/src/games/tiranastreets-november/revolucion/sessionCamera.mjs';
 
@@ -88,41 +88,70 @@ test('spectating moves the camera independently and ignores all actor buttons', 
   assert.equal(s.session.crowd.tick, 30);
 });
 
-test('a police shift requires movement, escort, and a final calm gathering', () => {
-  const s = start('police'), u = s.session;
-  run(s, 60 * 6, { ...idle, action: true });
-  assert.equal(u.rounds, 1);
-  const id = u.escort.id;
-  assert.equal(u.crowd.agents[id].faction, 'marcher');
-  const startZ = u.crowd.agents[id].z;
-  for (let i = 0; i < 60 * 100 && !s.outcome; i++) {
-    const escort = u.escort.id >= 0;
-    step(s, {
-      x: -(u.target.x - s.player.x) * .82, y: (u.target.z - s.player.z) * .82,
-      action: u.near && !escort, guard: u.near && escort, sprint: !u.near
-    }, tick);
+test('only Turi can start or resume a live session, including legacy officer saves', () => {
+  assert.deepEqual(Object.keys(modes), ['story', 'free', 'sandbox']);
+  assert.deepEqual(preset('police'), preset('free'));
+  for (const mode of ['police', 'free', 'sandbox']) {
+    const old = Object.freeze({ ...preset('sandbox'), mode, police: true, district: 4, count: 200 });
+    const config = normalizeConfig(old);
+    assert.equal(config.mode, mode === 'sandbox' ? 'sandbox' : 'free');
+    assert.equal('police' in config, false);
+    assert.deepEqual(normalizeConfig(config), config);
+    assert.deepEqual(startSession(old).config, config);
+    const s = begin(0, false, old), u = s.session;
+    const clean = begin(0, false, config);
+    assert.deepEqual(u.config, clean.session.config);
+    assert.equal(u.crowd.agents[0].phase, clean.session.crowd.agents[0].phase);
+    assert.equal(u.mode, config.mode);
+    assert.equal(u.crowd.agents.length, 100);
+    assert.equal(u.config.district, 4);
+    assert.equal('police' in u, false);
+    assert.equal('escort' in u, false);
+    assert.equal('strain' in u, false);
+    assert.equal(s.player.z, 0);
+    assert.ok(s.tour && s.gearPickups.length && s.starMist);
+    assert.ok(u.item.ball.z < 0);
+    assert.ok(u.crowd.agents.some(a => a.faction === 'police'));
+    assert.ok(u.crowd.agents.some(a => a.faction === 'marcher'));
   }
-  assert.ok(Math.abs(startZ - u.crowd.agents[id].z) > 5);
-  assert.equal(u.escort.id, -1);
-  assert.ok(u.rounds >= 3);
-  assert.ok(u.tension < 55);
-  assert.equal(s.outcome, 'win');
-  const final = structuredClone(s);
-  run(s, 1);
-  assert.deepEqual(s, final);
 });
 
-test('police timeout and dispersal end only the current shift', () => {
-  const session = start('police');
-  session.seconds = .01;
-  run(session, 2);
-  assert.equal(session.outcome, 'timeout');
-  const loss = start('police');
-  loss.session.tension = 100;
-  loss.session.strain = 11.999;
-  run(loss, 2);
-  assert.equal(loss.outcome, 'dispersed');
-  assert.equal(start('police').session.strain, 0);
+test('live crowds use supported totals and district mixes, even for malformed settings', () => {
+  assert.deepEqual(crowdSizes, [30, 60, 100]);
+  for (const [count, expected] of [[-50,30],[0,30],[30,30],[36,30],[60,60],[78,60],[95,100],[100,100],
+    [200,100],[99999999,100],[NaN,60],[Infinity,60],['200',60],[undefined,60]]) {
+    const u = startSession({ ...preset('sandbox'), count });
+    assert.equal(u.config.count, expected);
+    assert.equal(u.crowd.agents.length, expected);
+    assert.equal(u.crowd.next.length, expected);
+  }
+  const marchers = district => startSession({...preset('sandbox'), count: 100, district})
+    .crowd.agents.filter(a => a.faction === 'marcher').length;
+  assert.equal(marchers(0), 70);
+  assert.notEqual(marchers(1), marchers(4));
+  assert.equal(marchers(-1), marchers(0));
+  assert.equal(marchers(999), marchers(0));
+  assert.deepEqual(normalizeConfig({ mode:'unknown', seed:NaN, tension:NaN, practice:'guard',
+    hour:'moon', weather:'ice', district:-1 }), preset('free'));
+  const practice = {...preset('sandbox'), practice:'guard', weather:'fog', hour:'night', seed:0, tension:0};
+  assert.deepEqual(normalizeConfig(practice), practice);
+});
+
+test('migrated sessions lead rallies without a shift timer or escort objective', () => {
+  const s = begin(0, false, { ...preset('free'), mode:'police', police:true });
+  s.seconds = .01;
+  const u = s.session;
+  // Walk toward the active circle in the same screen coordinates as the stick.
+  for (let i = 0; i < 480 && !u.rounds; i++) {
+    const x = u.target.x - s.player.x, y = s.player.z - u.target.z;
+    step(s, { ...idle, x: x * .7, y: y * .7, action: u.near }, tick);
+  }
+  assert.equal(u.rounds, 1);
+  assert.equal(s.outcome, '');
+  assert.equal(s.seconds, .01);
+  assert.ok(s.events.includes('rally') && s.events.includes('objective'));
+  assert.ok(u.director.target.z < u.director.focus.z);
+  assert.equal('escort' in u, false);
 });
 
 test('campaign and bonus retain the original storage format and start without a session', () => {

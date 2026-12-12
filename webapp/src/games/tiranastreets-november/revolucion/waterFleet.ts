@@ -13,6 +13,54 @@ const rubber = 0x14171c, steel = 0x9daab5, charcoal = 0x242d37, navy = 0x1b3048;
 const ice = 0xf3f8ff, red = 0xee2336, amber = 0xff9b18;
 type Point = [number, number, number];
 
+// Three deterministic layers of festival paint on the flat parts of the
+// livery. Each layer has identical vertex cost, so the renderer only varies
+// a draw range when a colour is earned. No texture upload or surface stamp.
+function festivalPaint(tanker: boolean) {
+  const vertices: number[] = [], colours: number[] = [];
+  const rgb = new THREE.Color();
+  function splash(at: Point, yaw: number, width: number, height: number, seed: number) {
+    const dx = Math.cos(yaw) * width, dz = -Math.sin(yaw) * width;
+    function vertex(x: number, y: number) {
+      vertices.push(at[0] + dx * x, at[1] + height * y, at[2] + dz * x);
+      colours.push(rgb.r, rgb.g, rgb.b);
+    }
+    function spot(u: number, v: number, w: number, h: number, n: number) {
+      function edge(j: number) {
+        const a = 2 * pi * j / n;
+        const r = n === 6 ? 1 : .72 + .09 * Math.sin(5*a + seed) + .29 * Math.cos(8*a - seed) ** 8;
+        vertex(u + w * r * Math.cos(a), v + h * r * Math.sin(a));
+      }
+      for (let j = 0; j < n; j++) {
+        vertex(u, v);
+        edge(j);
+        edge(j + 1);
+      }
+    }
+    spot(0, 0, 1, .78, 40);
+    spot(.21, -.61, .038, .48, 6);
+    spot(-.27, -.52, .052, .33, 6);
+    for (let j = 0; j < 7; j++) {
+      const a = seed + j * 2.4, size = .045 + .028 * (j % 3);
+      spot(1.13 * Math.sin(a), .87 * Math.cos(a), size, size * 1.18, 6);
+    }
+  }
+  for (const [i, tint] of [0xa76bff, 0x35eed9, 0xff4f93].entries()) {
+    rgb.setHex(tint);
+    const side = [-1, 1, 0][i];
+    splash([side*.66, 1.535, tanker ? -3.398 : -3.208], pi, .299, .204, i);
+    splash([side*.52, tanker ? 2 : 1.929, tanker ? 3.282 : 3.064], 0, .327, .155, i + .4);
+    for (const s of [-1, 1]) {
+      splash([s * (tanker ? 1.089 : 1.159), tanker ? 2.014 : 1.889, 1.08 + side*.947],
+        s * half, .398, .249, i + s);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3));
+  return geometry;
+}
+
 // Shared 1024 px atlas for the two service liveries, glass and reflective tape.
 function fleetAtlas() {
   const canvas = document.createElement('canvas');
@@ -56,12 +104,12 @@ function fleetAtlas() {
     const y = (i * 223 + i * i * 3) % 766;
     fill(i % 2 ? '#c7ccd11a' : '#00000025', x, y, i % 5 + 1, i % 3 + 1);
   }
-  for (let i = 0; i < 2; i++) {
-    const x = i * 512;
-    fill('#f2f3ed', x, 768, 512, 128);
-    fill('#1256a2', x, 768, 51, 128);
-    text('AL', x + 25, 853, 44, 32);
-    text(i ? 'UJ 028' : 'UJ 017', x + 279, 837, 409, 99, '#111826');
+  for (const [i, label] of ['UJ 017', 'UJ 028', 'UJ 031', 'UJ 044'].entries()) {
+    const x = i * 256;
+    fill('#f2f3ed', x, 768, 256, 128);
+    fill('#1256a2', x, 768, 26, 128);
+    text('AL', x + 13, 853, 22, 32);
+    text(label, x + 140, 837, 205, 99, '#111826');
   }
   fill('#ffda41', 0, 896, 1024, 128);
   for (let i = -1; i <= 6; i++) {
@@ -77,10 +125,13 @@ function fleetAtlas() {
   return map;
 }
 
-export function createWaterFleet() {
+export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
   const map = fleetAtlas();
   const finish = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .79, metalness: .12 });
   const decals = new THREE.MeshBasicMaterial({ map, toneMapped: false });
+  const paintFinish = new THREE.MeshBasicMaterial({
+    vertexColors: true, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2
+  });
   // Each truck batches warm lenses, stop lamps and the two roof halos into
   // one draw. They add no point lights to the mobile renderer.
   const lights = Array.from({ length: 2 }, () => new THREE.ShaderMaterial({
@@ -120,6 +171,27 @@ export function createWaterFleet() {
   const glowBlue = new THREE.MeshBasicMaterial({ color: 0x65eaff, toneMapped: false });
   const warning = new THREE.MeshBasicMaterial({ color: 0xff962b, toneMapped: false });
   const bodies: THREE.Group[] = [], beams: THREE.Mesh[] = [];
+  const centerZ: number[] = [];
+  const painted: THREE.Mesh[] = [];
+
+  function livery(slot: number, root: THREE.Group, colour = 0) {
+    let mesh = painted[slot];
+    if (colour > 0 && !mesh) {
+      const i = slot % 2;
+      const geo = festivalPaint(i === 0);
+      geometries.push(geo);
+      mesh = painted[slot] = new THREE.Mesh(geo, paintFinish);
+      mesh.name = 'Festival · colour';
+      mesh.position.z = -centerZ[i];
+      mesh.updateMatrix();
+      mesh.matrixAutoUpdate = false;
+      root.add(mesh);
+    }
+    if (!mesh || mesh.userData.colour === colour) return;
+    mesh.userData.colour = colour;
+    mesh.visible = colour > 0;
+    mesh.geometry.setDrawRange(0, mesh.geometry.attributes.position.count * colour / 3);
+  }
 
   function truck(tanker: boolean) {
     const root = new THREE.Group();
@@ -157,7 +229,7 @@ export function createWaterFleet() {
     function sticker(at: Point, w: number, h: number, yaw: number, row: 'front'|'side'|'glass'|'plate'|'tape', pitch = 0) {
       const [u,v,width,height] = {
         front: [0,0,1024,184], side: [0,184,1024,200], glass: [0,384,1024,384],
-        plate: [tanker ? 0 : 512,768,512,128], tape: [0,896,1024,128]
+        plate: [tanker ? 0 : 256,768,256,128], tape: [0,896,1024,128]
       }[row];
       const geo = new THREE.PlaneGeometry(w,h);
       const uv = geo.getAttribute('uv');
@@ -368,6 +440,7 @@ export function createWaterFleet() {
       root.add(mesh);
     }
     const center = new THREE.Box3().setFromObject(root).getCenter(new THREE.Vector3());
+    centerZ.push(center.z);
     for (const mesh of root.children) mesh.position.z -= center.z;
     const stripe = new THREE.BoxGeometry(.834,.073,.013).translate(.417,0,0);
     geometries.push(stripe);
@@ -403,11 +476,96 @@ export function createWaterFleet() {
   const surfaces = [createWetStreet(white, false), createWetStreet(black, true)];
   const runoff = [createRunoff(white, false), createRunoff(black, true)];
   const sprays = [createWindSpray(white, false), createWindSpray(black, true)];
+  const reserve = new THREE.Group();
+  reserve.name = 'Tirana · parked reserve fleet';
+  reserve.visible = false;
+  let disposed = false;
+
+  // Borrow the finished cab, body and axles. No second atlas, procedural
+  // rebuild, wet surface, runoff pass or particle system for a parked unit.
+  function parkedVehicle(i: number) {
+    const root = new THREE.Group();
+    root.matrixAutoUpdate = false;
+    const light = lights[i].clone();
+    lights.push(light);
+    light.uniforms.brake.value = 0;
+    const lamps = [beacons[i * 2].clone(), beacons[i * 2 + 1].clone()];
+    beacons.push(...lamps);
+    for (const piece of [...bodies[i].children, ...wheelSets[i]]) {
+      if (!(piece instanceof THREE.Mesh) || piece.material === paintFinish) continue;
+      const mesh = piece.clone(false);
+      if (piece === beams[i]) {
+        mesh.material = light;
+        mesh.visible = true;
+      } else if (piece === meters[i]) {
+        mesh.material = glowBlue;
+        mesh.scale.x = 1;
+        mesh.visible = true;
+      } else if (piece.material === decals) {
+        // Only the tiny decal buffer differs. Each reserve vehicle has its
+        // own plate in the second half of the same atlas row.
+        mesh.geometry = piece.geometry.clone();
+        geometries.push(mesh.geometry);
+        const uv = mesh.geometry.attributes.uv;
+        for (let j = 0; j < uv.count; j++) {
+          if (uv.getY(j) > .125 && uv.getY(j) < .25) uv.setX(j, uv.getX(j) + .5);
+        }
+      } else if (piece.material === beacons[i * 2]) mesh.material = lamps[0];
+      else if (piece.material === beacons[i * 2 + 1]) mesh.material = lamps[1];
+      else if (wheelSets[i].includes(piece)) {
+        // A first visit may follow a gallery breakdown or moving vehicle.
+        mesh.position.y = .465;
+        mesh.rotation.x = 0;
+        mesh.scale.set(1, 1, 1);
+      }
+      mesh.castShadow = false;
+      mesh.updateMatrix();
+      mesh.matrixAutoUpdate = false;
+      root.add(mesh);
+    }
+    if (shadeTemplate) {
+      const shade = shadeTemplate.clone();
+      shade.visible = true;
+      shade.position.set(0, .035, 0);
+      shade.rotation.set(0, 0, 0);
+      shade.scale.set(1.77, 1, i ? 3.85 : 4.05);
+      shade.updateMatrix();
+      shade.matrixAutoUpdate = false;
+      root.add(shade);
+    }
+    reserve.add(root);
+    return {root, light, lamps};
+  }
+  const parked: ReturnType<typeof parkedVehicle>[] = [];
+  const primary: (TankView | undefined)[] = [];
   return {
-    white, black,
-    update(time: number, reducedMotion: boolean, pair: boolean, trucks: readonly TankView[], night = 0) {
+    white, black, reserve,
+    update(time: number, reducedMotion: boolean, pair: boolean, trucks: readonly TankView[], night = 0, showReserve = true) {
+      if (disposed) return;
+      primary[0] = primary[1] = undefined;
+      reserve.visible = false;
+      for (const root of reserve.children) root.visible = false;
+      for (const tank of trucks) {
+        const i = tank.model === 'white' ? 0 : 1;
+        if (!tank.reserveUnit) { primary[i] = tank; continue; }
+        if (!showReserve || tank.offStreet || tank.state === 'refill') continue;
+        const {root, light, lamps} = parked[i] ??= parkedVehicle(i);
+        livery(i + 2, root, tank.colour);
+        root.visible = reserve.visible = true;
+        if (root.name !== tank.id || root.position.x !== tank.x || root.position.z !== tank.z || root.rotation.y !== tank.yaw) {
+          root.name = tank.id;
+          root.position.set(tank.x, 0, tank.z);
+          root.rotation.y = tank.yaw;
+          root.updateMatrix();
+        }
+        const pulse = reducedMotion ? 0 : Math.sin(time * 5 + i * 1.3 + 2.7);
+        light.uniforms.pulse.value = pulse;
+        lamps[0].color.setRGB(.026, .35 + .25 * pulse, 1);
+        lamps[1].color.setRGB(.026, .35 - .25 * pulse, 1);
+      }
       sprays.forEach((spray, i) => {
-        const tank = trucks.find(t => t.model === (i ? 'black' : 'white'));
+        const tank = primary[i];
+        livery(i, bodies[i], tank?.colour);
         const age = tank?.state === 'flow' && tank.water > 0 ? tank.flowAge : -1;
         spray.update(time, reducedMotion, pair, age);
         const failed = tank?.state === 'draining' || tank?.state === 'offline';
@@ -451,13 +609,18 @@ export function createWaterFleet() {
       });
     },
     dispose() {
+      if (disposed) return;
+      disposed = true;
+      reserve.removeFromParent();
+      reserve.clear();
+      parked.length = primary.length = painted.length = 0;
       for (const spray of sprays) spray.dispose();
       for (const surface of surfaces) surface.dispose();
       for (const effect of runoff) effect.dispose();
       white.removeFromParent();
       black.removeFromParent();
       for (const g of geometries) g.dispose();
-      for (const m of [finish, decals, ...lights, glowBlue, warning, ...beacons]) m.dispose();
+      for (const m of [finish, decals, paintFinish, ...lights, glowBlue, warning, ...beacons]) m.dispose();
       map.dispose();
     }
   };

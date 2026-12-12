@@ -152,10 +152,10 @@ test('a session follows the stored observation, with slow and stumble independen
   assert.equal(a.duel.brain.moving, false);
 });
 
-test('guard windows leave breaks, and a group escort takes priority over game actions', () => {
+test('guard windows leave breaks, and an arrest attempt takes priority over game actions', () => {
   const npc = actor(0, 0, -7.5);
   const s = street(npc);
-  s.session = { police: false, config: {seed: 13}, escort: { id: -1 } };
+  s.session = { config: {seed: 13} };
   run(s, 38);
   assert.ok(npc.duel.guard > .8);
   let resting = false;
@@ -164,12 +164,12 @@ test('guard windows leave breaks, and a group escort takes priority over game ac
     resting ||= npc.duel.guard === 0;
   }
   assert.ok(resting);
-  s.session.escort.id = npc.id;
+  s.contact = { ownerId: npc.id, risk: .1 };
   s.player.z = -6.2;
   assert.deepEqual(run(s, 120), []);
   assert.equal(npc.duel.guard, 0);
   assert.equal(npc.duel.brain.target, null);
-  s.session.escort.id = -1;
+  s.contact = { ownerId: -1, risk: 0 };
   s.session.camera = {kind:'spectator'};
   assert.deepEqual(run(s, 120), []);
   assert.equal(npc.duel.brain.target, null);

@@ -207,12 +207,12 @@ function buildMarch(
     actor('marcher', 18 + i * 5), actor('marcher', 4),
     actor('marcher', 20 + i * 5), actor('reporter', 4)
   ]);
-  const fleet = createWaterFleet();
   const shadeTemplate = vehicleShadow();
+  const fleet = createWaterFleet(shadeTemplate);
   const support = createSupportFleet(shadeTemplate);
   street.add(support.group);
   const truckShadows = { white: shadeTemplate, black: shadeTemplate.clone() };
-  street.add(fleet.white, fleet.black, truckShadows.white, truckShadows.black);
+  street.add(fleet.reserve, fleet.white, fleet.black, truckShadows.white, truckShadows.black);
   const unit = createOfficerGroup(scene, police);
   const patrol = createPatrolScene(police.vehicle, shadeTemplate);
   street.add(patrol.group);
@@ -234,7 +234,7 @@ function buildMarch(
   const shadows = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({
       map: new THREE.CanvasTexture(canvas), transparent: true, opacity: .62, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3
-    }), characters.length + 200);
+    }), characters.length + 100);
   shadows.frustumCulled = false;
   scene.add(shadows);
   const matrix = new THREE.Matrix4();
@@ -308,6 +308,7 @@ function buildMarch(
   const spectators: ReturnType<typeof createPerson>[] = [];
   function draw(march: March, dt: number, intro: boolean, previewRows = 0, previewTruck?: Truck) {
     const session = march.session;
+    fleet.reserve.visible = false;
     sampleResolution(dt, !!session, window.devicePixelRatio || 1);
     atmosphere.update(march, reduceMotion.matches);
     if (!session) dynamic?.reset();
@@ -499,7 +500,7 @@ function buildMarch(
     const exhibit = action && isPrint(action.kind) ? action : null;
     const showAge = action?.kind === 'fireworks' ? action.age : -1;
     const lens = march.view;
-    const liveArt = !!session && !session.police && (!!action || neonActive(march.neon) || march.cheer.age >= 0);
+    const liveArt = !!session && (!!action || neonActive(march.neon) || march.cheer.age >= 0);
     const first = !intro && !previewRows && (session ? liveArt && session.camera.kind === 'first'
       : lens.enabled && !!displayKind(march));
     // In the mural mission the panel belongs to the objective. Looking
@@ -513,7 +514,7 @@ function buildMarch(
     const answered = rushing && !reduceMotion.matches ? Math.sin(Math.PI * clash.call / .58) : 0;
     const recoil = clash.active && !reduceMotion.matches ? Math.sin(Math.PI * clash.counter / .58) : 0;
     const cheerAge = march.cheer.age;
-    const cheer = ending || cheerAge >= 0 || march.chanting || rushing || march.outcome === 'win' || (showAge > .2 && showAge < 3.6)
+    const cheer = ending || cheerAge >= 0 || march.chanting || rushing || march.outcome === 'win' || (showAge > .2 && showAge < artDuration('fireworks') - .5)
       || neonActive(march.neon);
     // Keep the original heading as the feet leave the ground.
     const age = march.slip.age;
@@ -540,7 +541,7 @@ function buildMarch(
         props = createInteractionProps();
         scene.add(props.group);
       }
-      props.update(session.item, propFrame(march), reduceMotion.matches, session.police || session.camera.kind === 'first' ? undefined : palm);
+      props.update(session.item, propFrame(march), reduceMotion.matches, session.camera.kind === 'first' ? undefined : palm);
     }
     if (first && action && tossAge >= 0) {
       // Seat the rounded produce above the palm, clear of the thumb.
@@ -582,7 +583,7 @@ function buildMarch(
     // Without the camera move, frame a smaller display just below the HUD.
     const calm = reduceMotion.matches;
     festivalGlow.update(showAge, calm, showAge > 0 ? turi.group.worldToLocal(turi.festivalPosition(palm)) : undefined, first);
-    // Live mode keeps its user-controlled camera. Fit the five flowers
+    // Live mode keeps its user-controlled camera. Fit the nine flowers
     // below the top edge of the normal follow view without a camera cut.
     fireworks.group.scale.setScalar(session && !first ? .55 : calm && !first ? .7 : 1);
     fireworks.group.position.set(p.x, first ? -1.9 : session ? -.84 : calm ? -.48 : -1.2,
@@ -596,7 +597,7 @@ function buildMarch(
     }
     neon.update(march.neon.age, reduceMotion.matches, tall);
     const partner = partners[stage === 1 ? 0 : 1];
-    crowdWater.beginFrame(march, session?.police ? undefined : turi.group);
+    crowdWater.beginFrame(march, turi.group);
     for (const person of partners) person.group.visible = !!friend && person === partner && !intro;
     if (friend) {
       partner.group.position.set(friend.x, 0, friend.z);
@@ -608,11 +609,11 @@ function buildMarch(
     if (patrol.group.visible) patrol.update(previewRows ? -1 : march.patrolAge, calm);
     for (const model of ['white', 'black'] as const) {
       const truck = fleet[model], shadow = truckShadows[model];
-      const tank = march.trucks.find(t => t.model === model);
+      const tank = march.trucks.find(t => !t.reserveUnit && t.model === model);
       truck.visible = shadow.visible = !!tank && !tank.offStreet && tank.state !== 'refill' && !previewRows && !civic;
       if (tank) truck.position.z = shadow.position.z = tank.z;
     }
-    if (!civic) fleet.update(time, calm, false, march.trucks, atmosphere.presentation?.night);
+    if (!civic) fleet.update(time, calm, false, march.trucks, atmosphere.presentation?.night, !previewRows);
     marcherHalo.visible = false;
     if (!session) marchers.forEach(({ group, animate, arcade: pose }, i) => {
       const side = i % 2 ? 1 : -1;
@@ -657,7 +658,7 @@ function buildMarch(
       keepInLane(group.position, stage, march.trucks);
       animate(time, Math.abs(stepAside) * .64, march.index === i ? .9 : .1);
     }));
-    turi.group.visible = !previewRows && !session?.police && (eyeView || first || session?.camera.kind !== 'first');
+    turi.group.visible = !previewRows && (eyeView || first || session?.camera.kind !== 'first');
     if (previewRows) for (const actor of people) actor.group.visible = false;
     const halfWidth = unit.draw(march, dt, previewRows, people, floor, calm);
     breeze.visible = !previewRows && !eyeView && session?.camera.kind !== 'first';
@@ -674,8 +675,7 @@ function buildMarch(
     stepSpray.group.position.copy(turi.group.position);
     stepSpray.update(march.slip.age, reduceMotion.matches);
     const { target, near, stop, waiting } = goal(march);
-    const escort = session && session.escort.id >= 0;
-    const tint = waiting || escort ? 0x66dfff : near || stop.kind === 'deliver' ? mint : gold;
+    const tint = waiting ? 0x66dfff : near || stop.kind === 'deliver' ? mint : gold;
     ring.material.color.setHex(tint);
     zone.material.color.setHex(tint);
     beacon.material.color.setHex(tint);
@@ -684,14 +684,8 @@ function buildMarch(
     ring.scale.setScalar(civic ? civicRadius : radius);
     zone.scale.copy(ring.scale);
     destination.position.set(target.x, 0, target.z);
-    beacon.visible = !!escort || !near;
-    beacon.scale.setScalar(escort ? .46 : 1);
-    if (escort) {
-      marcherHalo.visible = true;
-      marcherHalo.position.set(target.x, .09, target.z);
-      marcherHalo.material.color.setHex(tint);
-    }
-    beacon.position.y = (escort ? 2.52 : 3.3) + (calm ? 0 : Math.sin(time * 4) * .26);
+    beacon.visible = !near;
+    beacon.position.y = 3.3 + (calm ? 0 : Math.sin(time * 4) * .26);
     beacon.rotation.y = time * 2;
     halo.visible = session?.camera.kind !== 'first' && !intro && !previewRows && !first && !ending && slipView < .3;
     halo.material.color.setHex(contact.risk >= .3 ? 0xff3446 : contact.risk ? 0xff8a32 : gold);
@@ -704,7 +698,7 @@ function buildMarch(
     // Keep a nearby floating collectible from obscuring the prop in midair.
     const inFlight = THREE.MathUtils.smoothstep(tossAge, .24, .5) *
       (1 - THREE.MathUtils.smoothstep(tossAge, .93, 1.2));
-    const showClose = ending || first || (showAge > .12 && showAge < 3.6 && !calm);
+    const showClose = ending || first || (showAge > .12 && showAge < artDuration('fireworks') - .5 && !calm);
     if (!showClose) profileSide = p.x > 3.7 ? -1 : 1;
     if (civic || session) for (const print of posters) print.visible = false;
     march.pickups.forEach((item, i) => {

@@ -99,6 +99,32 @@ test('each flower keeps the view captured on its own beat as the next ones turn'
   assert.deepEqual(s.view.blooms, startView().blooms);
 });
 
+test('only the Story skyline pans across the seam in both directions and retains all nine sectors', () => {
+  const s = start();
+  s.view.held = 'fireworks';
+  step(s, {...idle, art:'fireworks'}, dt);
+  run(s, .6);
+  assert.equal(s.art.age, .52);
+  assert.equal(s.view.blooms.length, 9);
+  look(s.view, 5*Math.PI+.1, .3);
+  assert.ok(Math.abs(s.view.yaw-(-Math.PI+.1)) < 1e-10);
+  s.view.held = undefined;
+  run(s, .2);
+  const first = {...s.view.blooms[0]};
+  look(s.view, -.2, .21);
+  assert.ok(Math.abs(s.view.yaw-(Math.PI-.1)) < 1e-10);
+  assert.equal(s.view.pitch,.44);
+  run(s, .5);
+  assert.deepEqual(s.view.blooms[0], first);
+  assert.equal(s.view.blooms[1].yaw, s.view.yaw);
+  run(s, artDuration('fireworks'));
+  checkIdle(s);
+  step(s, {...idle, art:'egg'}, dt);
+  look(s.view, Math.PI, -.5);
+  assert.equal(s.view.yaw, 1.35);
+  assert.equal(s.view.pitch, -.44);
+});
+
 test('stone display bases alternate once per exhibit and stay fixed during the hold and reveal', () => {
   const s = start();
   for (const surface of ['plastic', 'metal', 'plastic']) {

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { Group } from '../webapp/node_modules/three/build/three.module.js';
 import { begin, distance, step } from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
 import { tick } from '../webapp/src/games/tiranastreets-november/revolucion/fixedClock.mjs';
-import { preset } from '../webapp/src/games/tiranastreets-november/revolucion/session.mjs';
+import { crowdSizes, preset } from '../webapp/src/games/tiranastreets-november/revolucion/session.mjs';
 import { starFade, starSprint, starStatus, stepStarMist } from '../webapp/src/games/tiranastreets-november/revolucion/starMist.mjs';
 import { createStarMist } from '../webapp/src/games/tiranastreets-november/revolucion/starMistView.ts';
 
@@ -14,12 +14,13 @@ function visit(s, { x, z }) {
   step(s, idle, tick);
 }
 
-test('the glove belongs to live Turi, separate from Story, police, galleries and worn protection', () => {
-  for (const s of [begin(0), begin(0,true), start('police'), start('sandbox',{police:true})]) {
+test('the glove belongs to live Turi, separate from Story, bonus and worn protection', () => {
+  for (const s of [begin(0), begin(0,true)]) {
     assert.equal(s.starMist,null);
     assert.equal(starStatus(s),'');
   }
-  for (const s of [start(), start('sandbox'), start('sandbox',{practice:'panel'})]) {
+  for (const s of [start(), start('sandbox'), start('sandbox',{practice:'panel'}),
+    start('free',{mode:'police'}), start('sandbox',{police:true})]) {
     const {glove, stars} = s.starMist;
     visit(s,stars[0]);
     assert.equal(s.boost,0);
@@ -100,7 +101,7 @@ test('a local break uses the crowd FSM, recovers naturally and leaves the event 
 });
 
 test('Turi can reach the glove and all three drifting stars on foot as the square fills', () => {
-  for (const count of [30,60,100,200]) {
+  for (const count of crowdSizes) {
     const s = start('sandbox',{count});
     const {glove,stars} = s.starMist;
     for (const p of [glove,...stars]) {

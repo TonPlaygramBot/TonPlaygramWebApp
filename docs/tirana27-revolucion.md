@@ -6,14 +6,13 @@ The mode loads the same city renderer, landmarks, roads and world data as Street
 
 ## Choosing a mode
 
-Choose the mode below the Revolucion title. All four share the city, the character rigs and the same game loop. **Game modes** on the pause screen brings you back to the selector. Restarting a simulation resets its actors, camera, event stream, street objects and weather. Only Story writes campaign unlocks and collected prints to `tirana27.revolucion.v1`.
+Choose the mode below the Revolucion title. All three share the city, the character rigs and the same game loop. **Game modes** on the pause screen brings you back to the selector. Restarting a simulation resets its actors, camera, event stream, street objects and weather. Only Story writes campaign unlocks and collected prints to `tirana27.revolucion.v1`.
 
 | Mode | What to do |
 | --- | --- |
 | Story | Play the five chapters and the optional street art challenge. Preview formations and vehicles in the two galleries, collect souvenirs and equipment, and lead the crowd to the final surrender. |
 | Free Protest | Choose a starting district and join 30 autonomous characters in daylight as Turi. Hold Rally inside the ring. Each call moves the gathering. Explore the other districts at your own pace. |
-| Police | Play as an FNSH officer among 60 characters at dusk. Make the first Guide call inside the ring. Reach the marked marcher, hold Guard and stay with them as they walk. Regroup at the next ring and use Guide again. Finish three objectives and bring tension under 55% within two minutes. Losing all resolve or spending twelve seconds at extreme tension can end the shift early. |
-| Riot Sandbox | Select Turi or an officer, 30, 60, 100 or 200 NPCs, day, dusk or night, clear skies, fog or rain, starting tension and a seed. Choose a Kit exercise or Open square. Use Events to trigger gathering, marching, chanting, a surge, dispersal, arrivals, rain or a truce. Spectator lets you move the camera independently while the simulation continues. |
+| Riot Sandbox | Play as Turi with 30, 60 or 100 participants. Select, day, dusk or night, clear skies, fog or rain, starting tension and a seed. Choose a Kit exercise or Open square. Use Events to trigger gathering, marching, chanting, a surge, dispersal, arrivals, rain or a truce. Spectator lets you move the camera independently while the simulation continues. |
 
 ### Walking between gatherings
 
@@ -37,15 +36,21 @@ Between gatherings you can move, sprint, change camera and pause. Street activit
 
 During one run, each district remembers completed calls, passes, tag score, cleared stars and claimed Cheer and Neon bonuses. Joining creates a fresh local crowd. Turi keeps his gear, remaining Kit stock, health, armor, stamina, resolve and unspent sprint bonus. **Restart simulation** returns to the chosen starting district and clears the tour. Story progress stays in its own save.
 
-### Controls in Free Protest, Police and Riot Sandbox
+The roster shows **Protestues** and **Policë** separately. The total excludes Turi and is capped at 100. Previous officer settings open with Turi. The spectator camera remains available.
+
+The fictional square and plaza scenarios have larger FNSH groups with support officers. Skënderbej, Toptani and Bashkia each add two parked reserves to the two active water trucks. Only the active pair has tank gauges and refill cycles. Street scenarios feature more Shqiponjat and Operacionalja characters. During a surge, individuals can respond to nearby contacts before regrouping.
+
+### Controls in Free Protest and Riot Sandbox
 
 Move with the left stick, WASD or arrows. Hold Shift to sprint, E or Space to lead a call and R to guard. A fresh tap on Push when Turi is in contact gives both characters a brief physical reaction. It costs stamina. Tap Dodge or Q for a quick sidestep, or move and dodge together to choose a direction. Use Pause or Escape to freeze the simulation.
 
-The camera button or V cycles through Follow, first person, Orbit, overhead Map and Spectator. Drag to look around. Pinch or scroll to zoom. Keyboard controls are I J K L and + / −. The stick rotates with the camera, including when controlling the officer. Only the camera moves in Spectator, and the player remains in the scene.
+The camera button or V cycles through Follow, first person, Orbit, overhead Map and Spectator. Drag to look around. Pinch or scroll to zoom. Keyboard controls are I J K L and + / −. The stick rotates with the camera. Only the camera moves in Spectator, and the player remains in the scene.
 
-The **rally ball** starts beside the player. Use the context button or F to pick it up, equip it and pass it to the turquoise BASHKË circle. If the circle is too far away, follow the distance hint. The inflatable carries momentum and can bounce off the ground, vehicles or other characters. A successful pass restores up to 15 resolve, reduces tension and helps nearby NPCs recover. The ball returns after a score or miss. This interaction has its own object state. It does not spend campaign souvenirs.
+The **rally ball** starts beside the player. Use the context button or F to pick it up, equip it and pass it to the turquoise BASHKË circle. If the circle is too far away, follow the distance hint. The inflatable carries momentum and can bounce off the ground, vehicles or other characters. A successful pass restores up to 15 resolve, reduces tension and helps nearby participants recover. The ball returns after a score or miss. This interaction has its own object state. It does not spend campaign souvenirs.
 
-In Free Protest and Turi’s open Sandbox, a **Push** that makes contact with an officer can start an arrest warning. The meter follows that officer through the reach and hold animation. If contact breaks, the meter clears. The district menu is unavailable during the encounter. A full meter ends the run with **Turi was arrested**. Police Mode and Kit practice keep their own rules.
+In Free Protest and Turi’s open Sandbox, a **Push** that makes contact with an officer can start an arrest warning. The meter follows that officer through the reach and hold animation. If contact breaks, the meter clears. The district menu is unavailable during the encounter. A full meter ends the run with **Turi was arrested**. Kit practice is exempt.
+
+**Rezisto** appears during Turi’s encounter in both live modes and Story. Tap several times or hold the button or **H** to fill the green bar. Success breaks contact and starts a 1.6-second reprieve. Release and press again for the next encounter. Pause, pointer cancellation and loss of focus clear held input.
 
 ### Simulation and rendering
 
@@ -56,7 +61,7 @@ In Free Protest and Turi’s open Sandbox, a **Push** that makes contact with an
 - Detailed actors reuse the GLB rigs. Distant actors use instanced samples of the same meshes and poses. Visibility, distance, frame times and camera height control animation work. Open sessions use the city's existing dynamic resolution policy. Reduced motion suppresses extra pose movement, camera flourishes and moving rain.
 - The weather presets use the city’s lighting and precipitation system. The fleet keeps its refill cycle. Suspension, wheels, lights and wet reflections react to vehicle state. Window cracks and fire on the empty patrol cars are scripted effects. They do not model damage to individual vehicle parts.
 - Free Protest and Riot Sandbox also show a parked FNSH Sprinter and an Operacionalja Mercedes-Benz S 65 with a blue beacon. Both use existing vehicle assets, loaded on demand. They are scenery outside the gathering area. The beacon stays still under reduced motion.
-- Follow and Orbit adjust for the two trucks. Building and prop occlusion, full mobile GPU profiling and per-device tuning remain open. The additions use the existing dependencies and asset collections.
+- Follow and Orbit adjust for the trucks. Building and prop occlusion, full mobile GPU profiling and per-device tuning remain open. The additions use the existing dependencies and asset collections.
 
 ### Turi’s equipment and street activities
 
@@ -74,14 +79,14 @@ The HUD shows **3/3 · Mist clear** when Turi collects the last star. Each distr
 
 ## Arcade contact
 
-Open **Kit** in Story, Free Protest, Police or Riot Sandbox. Use the left stick to move and drag **Tag** to aim. You can also drag the view before a tap. Hold **Guard** to brace, use **Dodge** to step away and tap **Stow** to put the selected item away without starting another activity. **V** changes the camera. Head bob and camera shake are optional in Pause. Reduced motion takes priority.
+Open **Kit** in Story, Free Protest or Riot Sandbox. Use the left stick to move and drag **Tag** to aim. You can also drag the view before a tap. Hold **Guard** to brace, use **Dodge** to step away and tap **Stow** to put the selected item away without starting another activity. **V** changes the camera. Head bob and camera shake are optional in Pause. Reduced motion takes priority.
 
 | Kit | Key | Interaction |
 | --- | --- | --- |
-| Foam pad | Z | Tap to move a luminous ring with the palm. Contact counts during the forward sweep. |
+| Foam pad | Z | Tap to move a luminous ring with the palm. Two blocked tags put that shield at rest for 2.2 seconds. Turi’s foam tags leave health and armor unchanged. |
 | Chalk | X | Toss a piece of soft chalk. It can skip on pavement or glance off a solid prop. Only the first contact counts. |
 | Ink | C | Hold to charge a paint bubble between both hands. Release for one splash. Turi’s Paintball shortcut uses this same stock. |
-| Bloom | G | Send a violet crystal into play. A body or pavement contact leaves a short-lived circle that slows anyone inside, including its owner. |
+| Bloom | G | A festival capsule bursts into confetti at first contact. Tagging a visible truck adds a point and up to three layers of colour. People and shields stop the capsule safely. |
 | Stow | T | Switch back to the rally ball or Story collection. |
 
 **Enter** uses the selected item, **R** holds Guard and **Q** dodges. Ink also works with a held Enter key. A failed gesture, lost focus or pause cancels preparation and retains stock. A released object keeps its own clock and resumes after a pause. Restart creates a new inventory. The bonus art challenge, cheers and galleries keep their existing inputs.
@@ -96,17 +101,17 @@ For a **Neon combo**, start the **Laser** light show with **6**. When **Tap Pain
 
 ### Practice and scoring
 
-In **Riot Sandbox**, try **Kit practice** with either role. Moving partner, Raised shield and Glass panel use a participant from the current crowd. In the shield exercise the partner regains stamina between attempts. Practice suppresses automatic street hazards. Use Open square to return to the regular rules. The partner, glass and all temporary effects disappear on restart with Open square selected.
+In **Riot Sandbox**, try **Kit practice** as Turi. Moving partner, Raised shield and Glass panel use a participant from the current crowd. In the shield exercise the partner regains stamina between attempts. Practice suppresses automatic street hazards. Use Open square to return to the regular rules. The partner, glass and all temporary effects disappear on restart with Open square selected.
 
-The first tag starts local exchanges between nearby participants. NPCs can warn, approach, brace, tag with the pad, retreat, assist a neighbour or avoid a Bloom. A raised guard only intercepts contacts from the front. A blue outline shows the guard window for people without a panel. A blocked tag costs guard stamina. Other contacts use up armor first, then health, and affect balance and morale separately. During recovery a short immunity window prevents repeated interruption. Depleted health ends Story or Police and triggers recovery in Free Protest and Sandbox. Story arrests now show a warning, reach and hold by the same officer. Losing contact or an intervening obstruction breaks the attempt.
+A tag or a live Push starts local exchanges. Participants can warn, approach, brace, retreat and assist a neighbour. Officers vary their poses between a palm press, gloved jab, feint and mist cue. A raised guard only intercepts contacts from the front. A blue outline shows the guard window for people without a panel. Blocking a pad, chalk or ink tag costs guard stamina. Chalk and ink tags use up armor before health. During recovery a short immunity window prevents repeated interruption. Depleted health ends Story and triggers recovery in Free Protest and Sandbox. Story arrests now show a warning, reach and hold by the same officer. Losing contact or an intervening obstruction breaks the attempt.
 
 Inside an active Story push circle, a player tag or shield contact adds ground in proportion to the support of nearby marchers. Chant stops and the final response still require their original objectives. In open sessions, tags change tension and the session score. Only Story saves unlocks. The equipment is fictional and distinct from all collectible items.
 
 ### Simulation contract
 
 - The existing 60 Hz simulation owns input edges, action IDs, contact, inventory and recovery. The first valid contact resolves each action once. The rig, the objects in flight, the sounds and the effects read that state. Detaching a pointer after pause does not enqueue a new action.
-- Arcade health, armor, stamina, balance and morale use 0–100. The adapter scales Story NPC stamina and morale from 0–1 on entry and back on exit. Session actors already use 0–100. Player resolve and session tension remain independent of health.
-- Sweeps cover moving characters, raised guards, both trucks, the practice panel, pavement and play area boundaries. The shared city's arbitrary meshes, multi-storey interiors and persistent destruction are outside this collision model. Light fields check height and intervening surfaces. Action poses, falls and recovery use the original rigs and procedural blending. The final look of the finger grips and foot placement still needs review on physical phones.
+- Arcade health, armor, stamina, balance and morale use 0–100. The adapter scales Story character stamina and morale from 0–1 on entry and back on exit. Session actors already use 0–100. Player resolve and session tension remain independent of health.
+- Sweeps cover moving characters, raised guards, all visible trucks, the practice panel, pavement and play area boundaries. The shared city's arbitrary meshes, multi-storey interiors and persistent destruction are outside this collision model. Light fields check height and intervening surfaces. Action poses, falls and recovery use the original rigs and procedural blending. The final look of the finger grips and foot placement still needs review on physical phones.
 - Existing assets supply the characters and street. The game generates Kit meshes, shader effects and contact audio locally.
 
 ## Story
@@ -125,7 +130,7 @@ Officers carry curved transparent shields. As Turi, a companion or a marcher app
 
 ### Arrest risk
 
-The FNSH line holds its position at the current objective. In the five story chapters, getting too close to an officer brings up a warning and an arrest meter. Move away to clear the meter. After 0.84 seconds of contact, Turi’s eyes sting, the screen edges turn orange and he briefly stumbles. The timer continues during first-person displays and pauses with the mission. At 2.8 seconds the meter fills and Turi is arrested. **Retry mission** starts a fresh attempt and keeps earlier chapter unlocks.
+The FNSH line holds its position at the current objective. In the five story chapters, getting too close to an officer brings up a warning and an arrest meter. Move away to clear the meter or use **Rezisto**. After 0.84 seconds of contact, Turi’s eyes sting, the screen edges turn orange and he briefly stumbles. The timer continues during first-person displays and pauses with the mission. At 2.8 seconds the meter fills and Turi is arrested. **Retry mission** starts a fresh attempt and keeps earlier chapter unlocks.
 
 Watch for an orange ring around a marcher near the line. The ring turns red as their risk rises. Stepping back can bring Turi’s closest companions out of an encounter. Other groups may continue on their own. If a marcher stays too close for 2.35 seconds, they leave the march and the group loses six resolve. The result screen shows how many marchers were detained. Era and the people waiting for help remain available for their story objectives. The bonus murals and briefing previews have no arrest timers.
 
@@ -203,7 +208,7 @@ Story opens **first person** automatically for street art by default. Hold the i
 
 The white cross marks the centre of the first-person camera. Its dot is gold while you hold a preview and mint while the effect plays. The mark disappears when you leave first person or pause.
 
-Turning changes where the next firework opens above the skyline. Earlier bursts stay in their original part of the sky. Street art stays on the nearby pavement once the print is released. In the bonus mission each mural has a fixed panel. Looking around leaves the panel and its scoring unchanged.
+Turn through a full circle in first person to change where the next firework opens above the skyline. Earlier bursts stay in their original part of the sky. Street art stays on the nearby pavement once the print is released. In the bonus mission each mural has a fixed panel. Looking around leaves the panel and its scoring unchanged.
 
 | Key | Animation |
 | --- | --- |
@@ -211,7 +216,7 @@ Turning changes where the next firework opens above the skyline. Earlier bursts 
 | 2 | A tomato leaves red pulp and seeds. |
 | 3 | A print reveals a small scanned stone on a display base. The teal plastic base makes a short hollow tap and the brushed metal base rings. The two alternate with each reveal. |
 | 4 | The Flaka print curls and lands on the pavement. A copper halo and two swirls of golden petals reveal the sealed green soda bottle sculpture. |
-| 5 | Turi holds a long festival light low across his body with both hands. Five red bursts light the stars in sequence, with sparks and a red glow on the street. In third person the camera opens on his profile and pulls back to reveal the skyline. Reduced motion keeps the camera steady and fades the bursts in place. |
+| 5 | Turi holds a long festival light low across his body with both hands. Nine bursts light the stars in sequence, with sparks and a red glow on the street. In third person the camera opens on his profile and pulls back to reveal the skyline. Reduced motion keeps the camera steady and fades the bursts in place. |
 | 8 | A paper bag marked MIELL leaves a cloud of flour and a white T27 pavement stencil. |
 
 The two sculptures also appear on low plinths as collectibles. Their positions and bonuses are unchanged. The camera briefly shows more detail when Turi stands still. Reduced motion turns off the automatic close-up. Only the paper travels through the air. The sculptures remain on the pavement.
@@ -254,4 +259,4 @@ Run `npm run test:navigation --prefix webapp -- Revolucion.navigation CityPanel 
 
 For a local simulation benchmark run `RV_BENCH=1 node test/tirana27-revolucion-crowdSim.test.mjs`. It reports candidate pairs and tick timings after warmup. Frame rates require a separate WebGL test on the intended device. For visual checks try 360×800, 390×844 and 430×932. Try a pass, a surge and a camera change at each density, then restart and return to Story.
 
-Run `npm run test:navigation --prefix webapp -- ArcadeBar` for touch ownership, pointer cancellation and stock feedback. Run `RV_BENCH=1 node test/tirana27-revolucion-arcade-loop.test.mjs` for the complete Sandbox simulation, including NPC exchanges and the four kit items. This uses the same 600 warm-up ticks and 2,400 timed ticks as the crowd benchmark. Neither benchmark renders frames.
+Run `npm run test:navigation --prefix webapp -- ArcadeBar` for touch ownership, pointer cancellation and stock feedback. Run `RV_BENCH=1 node test/tirana27-revolucion-arcade-loop.test.mjs` for the complete Sandbox simulation, including crowd exchanges and the four kit items. This uses the same 600 warm-up ticks and 2,400 timed ticks as the crowd benchmark. Neither benchmark renders frames.

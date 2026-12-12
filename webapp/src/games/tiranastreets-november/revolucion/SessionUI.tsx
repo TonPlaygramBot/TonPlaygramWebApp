@@ -4,9 +4,10 @@ import { starStatus } from './starMist.mjs';
 import { neonActive } from './neon.mjs';
 import { GearBar } from './GearBar';
 import { useState, type ReactNode } from 'react';
-import { ArrowRight, ArrowUp, Camera, Flag, Hand, Shield, Sparkles, Users, Notebook, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowRight, ArrowUp, Camera, Flag, Hand, Sparkles, Users, Notebook, SlidersHorizontal, X } from 'lucide-react';
 import { eventNames } from './director.mjs';
-import { modes, preset, type SessionConfig } from './session.mjs';
+import { crowdSizes, modes, preset, type SessionConfig } from './session.mjs';
+import { officerCount } from './crowdSim.mjs';
 import { SessionLook } from './SessionLook';
 import type { SessionCamera } from './sessionCamera.mjs';
 import type { begin } from './campaign.mjs';
@@ -14,10 +15,9 @@ import './session.css';
 
 type March = ReturnType<typeof begin>;
 export type EventKey = keyof typeof eventNames;
-const icons = { story: Notebook, free: Flag, police: Shield, sandbox: SlidersHorizontal };
+const icons = { story: Notebook, free: Flag, sandbox: SlidersHorizontal };
 const copy = {
   free: ['Find your voice', 'Walk between seven gatherings in Tirana. Lead two calls, or lead one and complete a pass or tag. Open the district menu to leave on foot.'],
-  police: ['Safe passage', 'Play as an FNSH officer. Reach the moving ring and hold Guide to calm the gathering. Escort a marcher with Guard, then regroup and lower tension below 55% in two minutes.'],
   sandbox: ['Set the scene', 'Choose a practice round or the open square. Open Kit to play. Drag Tag to aim and release Ink to pass the paint bubble.']
 };
 const cameras = { follow: 'Follow', first: '1P', orbit: 'Orbit', overview: 'Map', spectator: 'Spectate' };
@@ -38,16 +38,16 @@ export function Setup({ config, select, launch }: {
 }) {
   const update = (patch: Partial<SessionConfig>) => select({ ...config, ...patch });
   const mode = config.mode;
+  const officers = officerCount(config.count, config.district);
   return <>
-    <div className="rv-kicker"><Users size={14} /> {config.count} NPCs · {config.police ? 'FNSH' : 'Turi'} · {config.hour}</div>
+    <div className="rv-kicker rv-roster" aria-live="polite">
+      <Users size={15} aria-hidden="true" /> Turi · {config.count - officers} Protestues · {officers} Policë · {config.hour}
+    </div>
     <h2>{copy[mode][0]}</h2>
     <p>{copy[mode][1]}</p>
     {mode === 'sandbox' ? <div className="rv-setup">
-      <label>Crowd<select value={config.count} onChange={e => update({count: +e.target.value})}>
-        {[30,60,100,200].map(n => <option key={n} value={n}>{n} NPCs</option>)}
-      </select></label>
-      <label>Play as<select value={config.police ? 'officer' : 'marcher'} onChange={e => update({police: e.target.value === 'officer'})}>
-        <option value="marcher">Turi</option><option value="officer">FNSH officer</option>
+      <label>Crowd size<select value={config.count} onChange={e => update({count: +e.target.value})}>
+        {crowdSizes.map(n => <option key={n} value={n}>{n} total</option>)}
       </select></label>
       <label>Weather<select value={config.weather} onChange={e => update({weather: e.target.value as SessionConfig['weather']})}>
         <option value="clear">Clear</option><option value="rain">Rain</option><option value="fog">Fog</option>
@@ -78,17 +78,19 @@ export function ballAvailable(s: March) {
 export function sessionHUD(s: March) {
   const u = s.session;
   if (!u) return null;
-  const { metrics } = u.crowd;
+  const { agents, metrics } = u.crowd;
+  const marchers = agents.reduce((n, agent) => agent.faction === 'marcher' ? n + 1 : n, 0);
   const dx = u.target.x - s.player.x, dz = u.target.z - s.player.z;
   return {
     contact: s.contact.risk > 0, city: cityReadings(s), stars: starStatus(s),
     equipped: { ...s.equipped }, armor: s.armor, boost: Math.ceil(s.boost),
-    mode: u.mode, police: u.police, event: eventNames[u.director.event as EventKey], tension: Math.round(u.tension),
-    count: u.crowd.agents.length, contacts: metrics.contacts, push: metrics.touching && !u.pushTime && s.stamina >= 12, guard: u.guard, action: u.action,
-    escort: u.escort.id >= 0, escorting: u.escort.moving, rounds: u.rounds, progress: u.progress, near: u.near, camera: u.camera.kind, heading: Math.atan2(dx,-dz) - u.camera.yaw,
-    meters: Math.round(Math.hypot(dx,dz)), seconds: u.mode === 'police' ? Math.ceil(s.seconds) : Math.floor(s.elapsed),
+    mode: u.mode, event: eventNames[u.director.event as EventKey], tension: Math.round(u.tension),
+    marchers, officers: agents.length - marchers, contacts: metrics.contacts,
+    push: metrics.touching && !u.pushTime && s.stamina >= 12, guard: u.guard, action: u.action,
+    rounds: u.rounds, progress: u.progress, near: u.near, camera: u.camera.kind, heading: Math.atan2(dx,-dz) - u.camera.yaw,
+    meters: Math.round(Math.hypot(dx,dz)), seconds: Math.floor(s.elapsed),
     stamina: Math.round(s.stamina), resolve: Math.round(s.resolve), dodge: u.cooldown <= 0 && s.stamina >= 18,
-    ballReady: ballAvailable(s), prompt: u.item.prompt, hint: u.item.hint, score: u.item.score, strain: Math.ceil(12-u.strain),
+    ballReady: ballAvailable(s), prompt: u.item.prompt, hint: u.item.hint, score: u.item.score,
     hit: s.stagger > 0, wet: !!s.wet, warning: s.hazards.some(h => h.age < 0), message: s.gearNoticeTime ? s.gearNotice : s.noticeTime ? s.notice : ''
   };
 }
@@ -110,24 +112,20 @@ export function LiveHUD({view:v, camera, changeCamera, queue, use, dodge, tools,
   const [events, show] = useState(false);
   const spectator = v.camera === 'spectator';
   const walking = v.city?.walking;
-  const shift = v.mode === 'police';
-  const task = shift ? v.rounds >= 3 ? 'Calm below 55%' : v.escort ? 'Escort · 2/3' : v.rounds === 2 ? 'Regroup · 3/3' : 'Guide · 1/3'
-    : (v.police ? 'Calls' : 'Chants') + ' · ' + v.rounds + '    /    Passes · ' + v.score;
-  const alert = shift && v.strain < 12 ? 'Dispersal in ' + v.strain + 's' :
-    v.warning ? 'Water wave' : v.message || (v.wet ? 'Wet' : '');
-  return <section className="rv-hud rv-live" data-role={v.police ? 'police' : 'marcher'}>
+  const alert = v.warning ? 'Water wave' : v.message || (v.wet ? 'Wet' : '');
+  return <section className="rv-hud rv-live">
     <SessionLook camera={camera} />
     <div className="rv-vignette" data-hit={v.hit} />
     <div className="rv-live-top">
       <div className="rv-live-score">
         <div><strong>{walking ? 'Tirana' : v.event}</strong><time>{Math.floor(v.seconds/60)}:{String(v.seconds%60).padStart(2,'0')}</time></div>
         {walking ? <small>{v.city!.completed.length}/7 gatherings complete</small> : <>
-        <div><span>{task}</span></div>
+        <div><span>Chants · {v.rounds}</span><span>Passes · {v.score}</span></div>
         <meter min={0} max={1} value={v.progress} aria-label="Call progress" />
-        <div><span>Tension</span><b>{v.tension}%</b></div>
+        <div><span>Tension {v.tension}%</span><small>{v.contacts} {v.contacts === 1 ? "contact" : "contacts"}</small></div>
         <meter min={0} max={100} value={v.tension} aria-label="Tension" />
-        <small>{v.count} NPCs · {v.contacts} {v.contacts === 1 ? "contact" : "contacts"}</small>
-        {!v.police && !spectator && <GearBar equipped={v.equipped} armor={v.armor} />}
+        <small lang="sq">{v.marchers} Protestues · {v.officers} Policë</small>
+        {!spectator && <GearBar equipped={v.equipped} armor={v.armor} />}
         {v.stars && !spectator && <StarGuide status={v.stars} />}
         </>}
       </div>
@@ -146,8 +144,8 @@ export function LiveHUD({view:v, camera, changeCamera, queue, use, dodge, tools,
     {!walking && !v.contact && alert && <div className="rv-live-alert" role="status">{alert}</div>}
     {walking ? null : spectator ? <div className="rv-live-hint">Spectator · Move to explore</div> : <>
       <div className="rv-live-hint" data-ready={v.near}>
-        {v.near ? v.escort ? v.escorting ? 'Stay with the marcher' : 'Hold Guard' : v.police ? 'Hold Guide' : v.push ? 'Tap Push' : 'Hold Rally' :
-          <><ArrowUp size={16} style={{transform: 'rotate(' + v.heading + 'rad)'}} />{v.meters} m · {v.escort ? 'Reach the marcher' : 'Join the circle'}</>}
+        {v.near ? v.push ? 'Tap Push' : 'Hold Rally' :
+          <><ArrowUp size={16} style={{transform: 'rotate(' + v.heading + 'rad)'}} />{v.meters} m · Join the circle</>}
       </div>
       <div className="rv-live-vitals">
         <span>Resolve {v.resolve}</span><i><b style={{width:v.resolve+'%'}} /></i>

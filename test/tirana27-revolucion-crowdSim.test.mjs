@@ -66,7 +66,7 @@ test('player pressure responds to faction and guarding while preserving actor co
   const guarded = structuredClone(plain);
   const friendly = structuredClone(plain);
   guarded.frame.guard = true;
-  friendly.frame.police = true;
+  Object.assign(friendly.crowd.agents[0], { faction: 'marcher', side: 1, unit: 'civilian' });
   for (const s of [plain, guarded, friendly]) run(s, 1);
   assert.ok(plain.frame.player.z > guarded.frame.player.z);
   assert.ok(plain.crowd.metrics.pressure > guarded.crowd.metrics.pressure);
@@ -140,7 +140,16 @@ test('actors use the moving truck boundary and the lane is free while refilling'
   assert.ok(a.x < -7.9);
 });
 
-for (const count of [30, 60, 100, 200]) {
+test('old Sandbox sizes load as the same seeded, capped crowd without oversized grid links', () => {
+  const capped = scenario(100);
+  for (const request of [101, 200, 9999]) {
+    const s = scenario(request);
+    assert.equal(s.crowd.next.length, 100);
+    assert.deepEqual(s, capped);
+  }
+});
+
+for (const count of [30, 60, 100]) {
   test(count + ' NPCs retain stable identities and stay within spatial and AI budgets', () => {
     const s = scenario(count);
     const { agents, heads, next, metrics } = s.crowd;
@@ -171,10 +180,10 @@ for (const count of [30, 60, 100, 200]) {
 // Optional timings without rendering or I/O. Normal CI asserts actual work
 // bounds above, independent of machine speed or other tests sharing a CPU.
 if (process.env.RV_BENCH === '1') {
-  test('report crowd-only step time for the four Sandbox sizes', t => {
+  test('report crowd-only step time for the three Sandbox sizes', t => {
     const events = ['march', 'gather', 'clash', 'disperse', 'chant', 'arrival', 'rain', 'calm'];
     const warmup = 600, samples = 2400;
-    for (const count of [30, 60, 100, 200]) {
+    for (const count of [30, 60, 100]) {
       const { frame } = scenario(count);
       frame.tension = 53;
       const crowd = createCrowd(count, 2027, frame.tension);

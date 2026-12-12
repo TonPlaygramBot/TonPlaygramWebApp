@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
+import { preset, startSession } from '../webapp/src/games/tiranastreets-november/revolucion/session.mjs';
 import {
   cameraInput, nextCamera, positionCamera, startCamera, stepCamera, turnCamera, zoomCamera
 } from '../webapp/src/games/tiranastreets-november/revolucion/sessionCamera.mjs';
@@ -11,11 +12,11 @@ const forward = { x: 0, y: 1 };
 const kinds = ['follow', 'first', 'orbit', 'overview', 'spectator'];
 
 test('every camera maps the stick to visible right and forward at arbitrary headings', () => {
-  for (const police of [false, true]) {
+  for (const mode of ['free', 'sandbox']) {
     for (const aspect of [360 / 800, 390 / 844, 430 / 932, 16 / 9]) {
       const camera = new PerspectiveCamera(60, aspect);
-      const view = startCamera(police);
-      assert.equal(cameraInput(view, 0, 1).y, police ? -1 : 1);
+      const view = startSession(preset(mode)).camera;
+      assert.deepEqual(cameraInput(view, 0, 1), forward);
       for (const kind of kinds) {
         assert.equal(view.kind, kind);
         for (const yaw of [0, .72, Math.PI / 2, Math.PI, -2.61]) {
@@ -41,6 +42,17 @@ test('every camera maps the stick to visible right and forward at arbitrary head
       }
       assert.equal(view.kind, 'follow');
     }
+  }
+});
+
+test('stale officer settings cannot reverse the opening view or the input axes', () => {
+  for (const mode of ['police', 'sandbox']) {
+    const u = startSession({...preset('sandbox'), mode, police:true});
+    assert.deepEqual(u.camera, startCamera());
+    assert.equal(u.playerYaw, 0);
+    assert.deepEqual(stepCamera(u.camera, player, forward, .1), forward);
+    nextCamera(u.camera);
+    assert.deepEqual(cameraInput(u.camera, 1, 0), {x:1, y:0});
   }
 });
 

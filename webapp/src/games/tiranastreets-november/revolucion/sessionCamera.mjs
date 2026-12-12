@@ -11,10 +11,10 @@ const pitchRange = {
 };
 const clamp = (v, low, high) => Math.max(low, Math.min(high, v));
 
-export function startCamera(police = false) {
+export function startCamera() {
   return {
     kind: /** @type {typeof views[number]} */ ('follow'),
-    yaw: police ? Math.PI : 0, pitch: pitchRange.follow[0], zoom: 1,
+    yaw: 0, pitch: pitchRange.follow[0], zoom: 1,
     x: 0, z: 0, detached: false, arcade:false
   };
 }

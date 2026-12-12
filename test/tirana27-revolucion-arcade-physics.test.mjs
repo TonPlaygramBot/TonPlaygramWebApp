@@ -40,16 +40,18 @@ test('the first visible opposing body wins independently of array order and team
   const from = point(0, 0), to = point(0, -7);
   assert.equal(sweep(s, from, to).target, 2);
   assert.equal(clearPath(s, from, to), true);
-  s.session = { police: false, escort: { id: 2 } };
+  s.duel.actors[2].hidden = true;
   assert.equal(sweep(s, from, to).target, 7);
   s.duel.actors[0].state = 'surrender';
   assert.equal(sweep(s, from, to), null);
   s.session = { police: true };
-  assert.equal(sweep(s, from, to).target, 4);
-  assert.equal(sweep(s, point(0, -2), point(0, 1), .1, 4).target, -1);
+  assert.equal(sweep(s, from, to), null); // Legacy flags cannot change Turi's faction.
+  s.duel.actors[2].hidden = false;
+  assert.equal(sweep(s, point(0, -4), from, 0, 2).target, 4);
+  assert.equal(sweep(s, point(0, -1.4), point(0, 1), .1, 2).target, -1);
   assert.equal(sweep(s, point(0, -4), to, .05, 2), null);
   s.duel.player.guard = 1;
-  const guarded = sweep(s, point(0, -2), point(0, 1), .1, 4);
+  const guarded = sweep(s, point(0, -1.4), point(0, 1), .1, 2);
   assert.equal(guarded.target, -1);
   assert.equal(guarded.material, 'shield');
 });

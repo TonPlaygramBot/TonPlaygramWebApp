@@ -7,13 +7,13 @@ import {
 
 const idle = { x: 0, y: 0, action: false, sprint: false };
 const dt = 1 / 60;
-const durations = { egg: 1.95, tomato: 1.95, stone: 3.6, flame: 3.6, fireworks: 4.1, flour: 2.65 };
+const durations = { egg: 1.95, tomato: 1.95, stone: 3.6, flame: 3.6, fireworks: 6.1, flour: 2.65 };
 const kinds = Object.keys(durations);
 
 for (const kind of kinds) {
   test(`${kind} art cues play once in sequence, even when frames skip past cue times`, () => {
     const fireworks = kind === 'fireworks';
-    const times = fireworks ? [.65, 1.15, 1.65, 2.15, 2.65] : [.42, 1.06];
+    const times = fireworks ? [.65, 1.15, 1.65, 2.15, 2.65, 3.15, 3.65, 4.15, 4.65] : [.42, 1.06];
     const duration = durations[kind];
     for (const frame of [dt, .11]) {
       const s = begin(0);
@@ -31,7 +31,7 @@ for (const kind of kinds) {
           assert.ok(s.art.age >= 0 && s.art.age <= s.elapsed);
         }
       }
-      assert.deepEqual(cues.map(c => c.cue), fireworks ? Array(5).fill('firework') : ['toss', kind]);
+      assert.deepEqual(cues.map(c => c.cue), fireworks ? Array(9).fill('firework') : ['toss', kind]);
       const actual = [...cues.map(c => c.time), ended];
       for (const [i, expected] of [...times, duration].entries()) {
         const at = actual[i];
@@ -96,8 +96,10 @@ test('a long frame preserves the same animation and emits every crossed cue', ()
   assert.deepEqual(cues, ['firework']);
   assert.equal(stepArt(art, undefined, 2.1, cues), art);
   assert.deepEqual(cues, Array(5).fill('firework'));
+  assert.equal(stepArt(art, undefined, 2, cues), art);
+  assert.deepEqual(cues, Array(9).fill('firework'));
   assert.equal(stepArt(art, undefined, 1.5, cues), null);
-  assert.equal(cues.length, 5);
+  assert.equal(cues.length, 9);
 });
 
 test('unknown art requests are ignored, and a stopped mission cannot emit more cues', () => {

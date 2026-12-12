@@ -1,26 +1,32 @@
 import * as THREE from 'three';
-import { artDuration, burstTimes } from './artActions.mjs';
+import { artDuration, burstTimes, festivalColors } from './artActions.mjs';
 
-// Local skyline positions, colours and silhouettes for the five beats.
+// A low opening, a higher cool-coloured passage and a red-and-gold finale.
 const blooms = [
-  { at: [-2.8, 8.1, -16], colors: [0xff0725, 0xffab32], shape: 'peony', count: 74 },
-  { at: [2.9, 8.4, -17], colors: [0xd60037, 0xff384a], shape: 'ring', count: 60 },
-  { at: [-.3, 9.4, -19], colors: [0xff003c, 0xffbf46], shape: 'dahlia', count: 87 },
-  { at: [-2.4, 7.7, -17], colors: [0xe40a22, 0xff6927], shape: 'willow', count: 72 },
-  { at: [1.3, 8.6, -16], colors: [0xff001c, 0xffc051], shape: 'finale', count: 118 }
+  { at: [-2.8, 8.1, -16], accent: 0xffab32, shape: 'peony', count: 60 },
+  { at: [2.9, 8.4, -17], accent: 0xff384a, shape: 'ring', count: 54 },
+  { at: [-.3, 9.4, -19], accent: 0xfff4bf, shape: 'dahlia', count: 72 },
+  { at: [-2.6, 9, -17], accent: 0xd2fff5, shape: 'star', count: 66 },
+  { at: [2.6, 9.1, -17], accent: 0xffb6f3, shape: 'ring', count: 54 },
+  { at: [.4, 10, -18], accent: 0xffbff1, shape: 'peony', count: 68 },
+  { at: [-2.4, 8.3, -17], accent: 0xff6927, shape: 'willow', count: 64 },
+  { at: [2.2, 8.6, -16], accent: 0xfff4c4, shape: 'star', count: 70 },
+  { at: [0, 9.2, -17], accent: 0xffc051, shape: 'finale', count: 100 }
 ];
 
 export function createFireworks() {
   const group = new THREE.Group();
   const duration = artDuration('fireworks');
   const origins: number[] = [], rays: number[] = [], sparks: number[] = [], colors: number[] = [];
+  const counts: number[] = [];
   const color = new THREE.Color();
   // Vary the arcs without changing them on replay or at a different frame rate.
   let seed = 27;
   const random = () => ((seed = Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
 
   burstTimes.forEach((_, round) => {
-    const { at: [x, y, z], colors: [primary, accent], shape, count } = blooms[round];
+    const { at: [x, y, z], accent, shape, count } = blooms[round];
+    const primary = festivalColors[round];
     // One billboard per wisp, ember or short segment of a curved luminous trail.
     // Width < 0 marks a wisp. A zero time span marks a single point of light.
     function sample(dx: number, dy: number, dz: number, life: number, tint: number,
@@ -33,7 +39,7 @@ export function createFireworks() {
     }
 
     // Overlapping puffs trace each bloom outward, then curl up in the breeze.
-    // Draw them first so the sparks stay crisp over the soft red backlight.
+    // Draw them first so the sparks stay crisp over the soft backlight.
     for (let i = 0; i < 11; i++) {
       const angle = (i + random() * .6) * 2 * Math.PI / 11;
       const span = (2.6 + random() * .8) * (shape === 'finale' ? 1.23 : 1);
@@ -41,7 +47,7 @@ export function createFireworks() {
       for (let j = 0; j < 4; j++) {
         const r = span * (.1 + j * .26);
         sample(r * Math.cos(angle), r * slope, -.65, 1.65 + random() * .6,
-          i % 3 ? 0xca1233 : 0x850f31, angle + random(), -.68 - random() * .36 + j * .09,
+          i % 3 ? primary : accent, angle + random(), -.68 - random() * .36 + j * .09,
           j * .105, 0, .24 + random() * .14);
       }
     }
@@ -49,7 +55,7 @@ export function createFireworks() {
       const phase = random() * Math.PI * 2;
       const width = .1 + random() * .055;
       const length = (.3 + random() * .17) * (shape === 'willow' ? 1.5 : 1);
-      const steps = 11;
+      const steps = 8;
       for (let j = steps - 1; j >= 0; j--) {
         const fade = 1 - j / steps;
         sample(dx, dy, dz, life, tint, phase, width * (.55 + .45 * fade),
@@ -61,9 +67,10 @@ export function createFireworks() {
     for (let i = 0; i < count; i++) {
       const angle = (i + random() * .68) * Math.PI * 2 / count;
       const inner = random() < .28;
-      const depth = shape === 'ring' ? .55 * Math.cos(angle) : 2 * random() - 1;
+      const depth = shape === 'ring' ? .55 * Math.cos(angle) : shape === 'star' ? .18 * Math.sin(angle) : 2 * random() - 1;
       let span = 3.1 + random() * .65;
       if (shape === 'dahlia') span *= .92 + .26 * Math.cos(angle * 6);
+      if (shape === 'star') span *= .84 + .32 * Math.sin(angle * 5);
       if (shape === 'finale') span *= 1.25;
       if (inner) span *= .49 + .2 * random();
       const radius = span * Math.sqrt(1 - depth * depth);
@@ -78,6 +85,7 @@ export function createFireworks() {
           j ? 0xffad38 : tint, random() * 6.28, .12, .08 + random() * .28, 0, .86);
       }
     }
+    counts.push(origins.length / 4);
   });
 
   const geometry = new THREE.InstancedBufferGeometry();
@@ -112,8 +120,9 @@ export function createFireworks() {
       varying vec2 offset;
       varying float halfSpan, shine;
 
-      vec3 drift(float t) {
+      vec3 drift(float t, mat2 sector) {
         vec3 arc = ray.xyz * (1. - exp(-2.85 * t));
+        arc.xz = sector * arc.xz;
         if (spark.y < 0.) {
           float eddy = spark.x + 2. * t;
           return arc + t * vec3(.77 + .21 * sin(eddy), .48 + .16 * cos(eddy), 0.);
@@ -139,14 +148,15 @@ export function createFireworks() {
         if (reduced) fade *= .78 * smoothstep(0., .52, elapsed);
         float twinkle = reduced ? .22 : pow(.5 + .5 * sin((17. + 5. * cos(spark.x)) * t + spark.x), 5.);
         float flash = reduced ? 0. : 1. - smoothstep(.0, .22, elapsed);
-        vec3 center = drift(t);
-        // Each flower keeps the skyline sector it opened in. Only the
-        // centre turns, leaving the wind and falling sparks in world space.
-        vec2 turn = opening.xy;
-        float c = cos(turn.x), s = sin(turn.x);
+        // Rotate the whole silhouette so rings and stars remain face-on
+        // even after a quarter turn. The wind still moves in world space.
+        float c = cos(opening.x), s = sin(opening.x);
+        mat2 sector = mat2(c, s, -s, c);
+        vec3 center = drift(t, sector);
         vec3 flower = origin.xyz;
-        flower.xz = mat2(c, s, -s, c) * flower.xz;
-        flower.y += turn.y * (turn.y > 0. ? 13. : 4.);
+        flower.xz = sector * flower.xz;
+        // Looking down must never bring the centre to street level.
+        flower.y += opening.y > 0. ? 13. * opening.y : 2.4 * (exp(2.95 * opening.y) - 1.);
         vec4 view = modelViewMatrix * vec4(flower + center, 1.);
         float width = abs(spark.y);
         glow = vec4(tint.rgb, tint.a * fade * (1. - smoothstep(duration - (reduced ? .65 : .38), duration, age)));
@@ -164,7 +174,7 @@ export function createFireworks() {
         }
         vec2 delta = vec2(0.);
         if (!point) {
-          vec3 span = drift(max(0., t - spark.w)) - center;
+          vec3 span = drift(max(0., t - spark.w), sector) - center;
           delta = (modelViewMatrix * vec4(span, 0.)).xy;
         }
         // Stretch the quad between successive samples for a continuous trail.
@@ -210,10 +220,14 @@ export function createFireworks() {
     update(age: number, reduced: boolean, blooms: { yaw: number; pitch: number }[]) {
       clock.value = age;
       calm.value = reduced;
-      group.visible = age >= 0 && age < duration;
-      if (group.visible) {
-        for (let i = 0; i < sky.length; i++) sky[i].set(blooms[i].yaw, blooms[i].pitch, burstTimes[i]);
+      geometry.instanceCount = 0;
+      if (age < duration) {
+        for (let i = 0; i < sky.length && age >= burstTimes[i]; i++) {
+          sky[i].set(blooms[i].yaw, blooms[i].pitch, burstTimes[i]);
+          geometry.instanceCount = counts[i];
+        }
       }
+      group.visible = geometry.instanceCount > 0;
     },
     dispose() {
       group.removeFromParent();

@@ -8,6 +8,88 @@ const { sin, cos, PI } = Math;
 const { smoothstep } = THREE.MathUtils;
 const foam = 0xffc874, ink = 0xff1273, violet = 0xa36bff, mint = 0x5cfff1;
 const colorOf = (kind: string) => kind === 'chalk' ? foam : kind === 'ink' ? ink : kind === 'bloom' ? violet : mint;
+const confetti = [mint, 0xff4e91, 0xffde54, violet, 0x97ff85, 0xfff7ef];
+const chalkRadius = Math.min(.063, kits.chalk.radius);
+
+function chalkChip() {
+  // Displace coincident corners equally so the irregular facets stay sealed.
+  const geometry = new THREE.IcosahedronGeometry(1, 1);
+  const vertices = geometry.getAttribute('position');
+  const colors = new THREE.BufferAttribute(new Float32Array(vertices.count * 3), 3);
+  for (let i = 0; i < vertices.count; i++) {
+    const x = vertices.getX(i), y = vertices.getY(i), z = vertices.getZ(i);
+    const r = 1 + .12*sin(3*x + 4*y + 5*z) + .07*cos(7*x-4*z);
+    vertices.setXYZ(i, (x+.13*y)*r, Math.max(-.59,.67*y*r), .78*z*r);
+    const grain = .86 + .14*sin(7.31*Math.floor(i/3));
+    const vein = Math.abs(y+.33*x+.12) < .19;
+    colors.setXYZ(i, grain, grain*(vein ? .89 : .59), grain*(vein ? .69 : .28));
+  }
+  geometry.setAttribute('color', colors);
+  geometry.computeVertexNormals();
+  return new THREE.InstancedMesh(geometry,
+    new THREE.MeshStandardMaterial({ vertexColors:true, roughness:.97, emissive:0x361907 }), 9);
+}
+
+// A tiny original party wrapper, generated once. Remap V by height because
+// CapsuleGeometry otherwise gives its straight section a single strip of UVs.
+function festivalCapsule() {
+  const geometry = new THREE.CapsuleGeometry(.69,.92,4,24);
+  const { position, uv } = geometry.attributes;
+  for (let i=0; i<uv.count; i++) uv.setY(i, .5+position.getY(i)/2.3);
+  const w=128, h=64, pixels=new Uint8Array(4*w*h);
+  for (let j=0; j<h; j++) for (let i=0; i<w; i++) {
+    const u=(i+.5)/w, y=(j+.5)/h-.5;
+    const x=(u*6%1)-.5;
+    const border=Math.abs(y+.032*cos(u*12*PI));
+    const star=Math.sqrt(Math.abs(x)) + Math.sqrt(Math.abs(y)*2.7) < .58;
+    const rgb = star ? 0xfffbcc : border<.162 ? 0x7025d7 : border<.192 ? 0xffdb59 :
+      y<0 ? 0x10decc : 0xff388f;
+    const k=4*(j*w+i);
+    pixels[k]=rgb>>16; pixels[k+1]=(rgb>>8)&255; pixels[k+2]=rgb&255; pixels[k+3]=255;
+  }
+  const map=new THREE.DataTexture(pixels,w,h);
+  map.colorSpace=THREE.SRGBColorSpace;
+  map.magFilter=THREE.LinearFilter;
+  map.generateMipmaps=true;
+  map.minFilter=THREE.LinearMipmapLinearFilter;
+  map.needsUpdate=true;
+  return new THREE.InstancedMesh(geometry,
+    new THREE.MeshStandardMaterial({ map, emissiveMap:map, emissive:0xffffff, emissiveIntensity:.34, roughness:.31 }),9);
+}
+
+// One camera-facing batch for the pastel clouds. The unused Z scale of the
+// quad holds opacity. Unlike additive halos these stay legible in sunlight.
+function puffMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent:true, depthWrite:false, toneMapped:false,
+    vertexShader: `
+      varying vec2 p;
+      varying vec3 tint;
+      varying float opacity, phase;
+      void main(){
+        p = position.xy;
+        vec4 eye = modelViewMatrix * instanceMatrix[3];
+        eye.xy += p * vec2(instanceMatrix[0].x,instanceMatrix[1].y);
+        tint = instanceColor;
+        opacity = instanceMatrix[2].z;
+        phase = float(gl_InstanceID)*2.4;
+        gl_Position = projectionMatrix * eye;
+      }`,
+    fragmentShader: `
+      varying vec2 p;
+      varying vec3 tint;
+      varying float opacity, phase;
+      void main(){
+        float angle = atan(p.y,p.x);
+        float r = length(p) + .067*cos(5.*angle+phase) + .036*sin(7.*angle);
+        float edge = 1.-smoothstep(.57,.89,r);
+        float sheen = 1.-smoothstep(.02,.2,length(p-vec2(-.26,.36)));
+        vec3 color = mix(tint,vec3(1.),.22+.15*p.y+.55*sheen);
+        gl_FragColor = vec4(color,edge*opacity);
+        #include <colorspace_fragment>
+      }`
+  });
+}
 
 // The third matrix column stores fade for short-lived contact marks.
 // The quad only uses its local X and Y axes.
@@ -133,20 +215,12 @@ export function createArcadeEffects() {
   const group = new THREE.Group();
   group.visible = false;
   group.name = 'Revolucion · arcade';
-  const pebble = new THREE.IcosahedronGeometry(1);
-  const vertices = pebble.getAttribute('position');
-  for (let i = 0; i < vertices.count; i++) {
-    const x = vertices.getX(i), y = vertices.getY(i), z = vertices.getZ(i);
-    const distort = 1 + .135*sin(3*x + y*4 + z*5);
-    vertices.setXYZ(i, x*distort, .82*y*distort, .91*z*distort);
-  }
-  pebble.computeVertexNormals();
-  const chalk = new THREE.InstancedMesh(pebble,
-    new THREE.MeshStandardMaterial({ color: foam, roughness: .93, emissive: 0x42200c }), 9);
+  const chalk = chalkChip();
   const paint = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 16, 12),
     new THREE.MeshStandardMaterial({ color: ink, roughness: .14, metalness: .24, emissive: 0x93003b }), 9);
-  const pod = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1),
-    new THREE.MeshStandardMaterial({ color: 0x9dbdff, roughness: .23, emissive: 0x5810ff }), 9);
+  const pod = festivalCapsule();
+  const puffs = new THREE.InstancedMesh(new THREE.PlaneGeometry(2,2),puffMaterial(),16*6+8*2);
+  puffs.name = 'Arcade · colour puffs';
   const rings = new THREE.InstancedMesh(new THREE.TorusGeometry(1, .062, 6, 36),
     new THREE.MeshBasicMaterial({ toneMapped: false }), 10 + 201);
   // One billboard batch for all luminous arcade items. The halo follows
@@ -173,14 +247,14 @@ export function createArcadeEffects() {
       }`
   }), 13);
   const flecks = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1),
-    new THREE.MeshBasicMaterial({ toneMapped: false }), 16*12 + 8*4);
+    new THREE.MeshBasicMaterial({ toneMapped: false }), 16*24 + 8*4);
   const ripple = new THREE.InstancedMesh(new THREE.PlaneGeometry(2,2), rippleMaterial(), 16);
   ripple.material.forceSinglePass = true;
   const pools = aurora();
   const box = new THREE.BoxGeometry();
   const solid = new THREE.InstancedMesh(box, panelMaterial(false), 2);
   const pane = new THREE.InstancedMesh(box, panelMaterial(true), 2);
-  const batches = [chalk, paint, pod, flecks, ripple, pools, solid, pane, rings, lights];
+  const batches = [chalk, paint, pod, flecks, ripple, pools, solid, pane, rings, lights, puffs];
   const pose = new THREE.Object3D(), color = new THREE.Color();
   // An instanced bound computed on the first frame is stale once objects
   // move. The scene's depth test still occludes all particles behind props.
@@ -202,7 +276,7 @@ export function createArcadeEffects() {
   function show(kind: Kit, charge: number) {
     const radius = kits[kind].radius;
     if (kind === 'chalk') {
-      pose.scale.setScalar(radius);
+      pose.scale.setScalar(chalkRadius);
       put(chalk);
     } else if (kind === 'pad') {
       pose.scale.setScalar(radius * .8);
@@ -213,11 +287,11 @@ export function createArcadeEffects() {
       pose.scale.setScalar(radius * (1 + .55*charge));
       put(paint);
     } else {
-      pose.scale.set(radius*.8, radius*1.28, radius*.8);
+      pose.scale.setScalar(radius);
       put(pod);
     }
     if (kind === 'chalk') return;
-    pose.scale.setScalar(kind === 'pad' ? .39 : .31 + .18*charge);
+    pose.scale.setScalar(kind === 'pad' ? .39 : kind === 'bloom' ? .23 : .31 + .18*charge);
     put(lights,color.setHex(colorOf(kind)));
   }
 
@@ -248,22 +322,84 @@ export function createArcadeEffects() {
     const { x, y, z, age, kind } = item;
     const t = calm ? 0 : age;
     pose.position.set(x, y, z);
-    pose.rotation.set(t*8, t*5, .52+t*4);
+    if (kind === 'chalk') {
+      // Follow the simulated rebound. Ease the smaller chip down to the
+      // pavement at contact without moving its gameplay collider.
+      const r = kits.chalk.radius;
+      pose.position.y -= (r-chalkRadius*.8)*(1-smoothstep(y,r,r+.18));
+      pose.rotation.set(t*16, t*7, .52+t*11);
+    } else pose.rotation.set(t*8, t*5, .52+t*4);
     show(kind, 0);
-    if (calm) return;
+    if (calm || item.resting) return;
     color.setHex(colorOf(kind));
     for (let i = 1; i <= 4; i++) {
       const lag = i * .008;
       if (age <= lag) break;
       pose.position.set(x-item.vx*lag, y-item.vy*lag, z-item.vz*lag);
-      pose.scale.setScalar((5-i)*.017);
+      pose.scale.setScalar((5-i)*(kind === 'chalk' ? .006 : .017));
+      if (kind === 'bloom') color.setHex(confetti[i]);
+      put(flecks,color);
+      if (kind === 'bloom' && i%2 === 0) {
+        pose.rotation.set(0,0,0);
+        pose.scale.set(.087,.067,.29);
+        put(puffs,color);
+      }
+    }
+  }
+
+  // A cue's own clock drives the entire pop. No new emitters or random
+  // particles during pause, and nothing left behind after cue expiry.
+  function puff(hit: Effect, mist: boolean, calm: boolean, scale: number) {
+    const { x, y, z, age, id } = hit;
+    const u = Math.min(1, age/(mist ? .32 : .43));
+    if (u >= 1) return;
+    const spread = calm ? .48 : 1-(1-u)*(1-u);
+    const opacity = (mist ? .59 : .74)*(1-smoothstep(u,.18,1));
+    const count = calm ? 1 : mist ? 4 : 6;
+    pose.rotation.set(0,0,0);
+    for (let i=0; i<count; i++) {
+      const a = id*1.38+i*2.39996;
+      const r = scale*spread*(i ? .31+.04*i : 0);
+      const size = scale*(.13+.19*spread)*(i%2 ? .81 : 1);
+      pose.position.set(x+r*cos(a), y+scale*spread*(.2+.07*(i%3)), z+r*sin(a));
+      pose.scale.set(size*1.12,size,opacity);
+      put(puffs,color.setHex(mist ? (i%2 ? 0xd2faff : 0x70ccfc) : confetti[i]));
+    }
+  }
+
+  function partyPop(hit: Effect, calm: boolean) {
+    const { x, y, z, age, id, material } = hit;
+    const shield = material === 'shield';
+    const scale = shield ? .48 : material === 'metal' || material === 'glass' ? 1.28 : .84;
+    puff(hit,false,calm,scale);
+    if (calm) return;
+    const fade = 1-smoothstep(age,.24,shield ? .47 : .7);
+    if (!fade) return;
+    const spread = 1-Math.exp(-age*7);
+    for (let i=0; i<(shield ? 10 : 24); i++) {
+      const a = 2.39996*i + id*1.73;
+      const r = (.29+.13*(i%6))*spread;
+      const h = (.57+.17*(i%5))*spread - 3.2*age*age;
+      const size = (.022+.008*(i%3))*fade*scale;
+      pose.position.set(x+scale*r*cos(a), Math.max(.03,y+h*scale), z+scale*r*sin(a));
+      if (i%4 === 0) {
+        pose.rotation.set(.3, -a, a);
+        pose.scale.set(size*.56,size*3.9,size*.56);
+        color.setHex(0xfffacc);
+      } else {
+        pose.rotation.set(a+age*12, age*8+a, a+age*4);
+        pose.scale.set(size,size*1.84,size*.31);
+        color.setHex(confetti[i%confetti.length]);
+      }
       put(flecks,color);
     }
   }
 
-  function burst(hit: Effect, calm: boolean, duel: ReturnType<typeof startArcade>) {
+  function burst(hit: Effect & {variant?:string}, calm: boolean, duel: ReturnType<typeof startArcade>) {
     const { x, y, z, age, kind, material, result, id } = hit;
     if (result === 'interrupted' || !material) return;
+    if (hit.variant === 'mist') return puff(hit,true,calm,.48);
+    if (kind === 'bloom') return partyPop(hit,calm);
     const floor = material === 'asphalt' || y < .12;
     const radius = (kind === 'ink' ? .265 : .32) * (calm ? 1 : .32 + .68*smoothstep(age, 0, .16));
     const fade = 1-smoothstep(age, .23, .7);
@@ -347,6 +483,7 @@ export function createArcadeEffects() {
     dispose() {
       group.removeFromParent();
       group.clear();
+      pod.material.map?.dispose();
       for (const batch of batches) {
         batch.dispose();
         if (batch !== pane) batch.geometry.dispose();

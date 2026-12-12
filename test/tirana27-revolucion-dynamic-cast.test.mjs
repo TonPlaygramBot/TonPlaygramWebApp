@@ -53,14 +53,18 @@ test('crowd uses a bounded pose atlas, camera culling and borrowed rigs across r
   const camera = new T.PerspectiveCamera(61,.45,.01,260);
   camera.position.set(0,32,-9);
   const march = {elapsed:0,player:{x:0,z:-14,vx:0,vz:0}};
-  for (const count of [30,60,100,200]) {
-    march.session = startSession({...preset('police'),count});
+  for (const requested of [30,60,100,200]) {
+    march.session = startSession({...preset('sandbox'),count:requested});
+    // Retired session sizes normalize to the supported mobile ceiling.
+    const count = Math.min(100,requested);
+    assert.equal(march.session.crowd.agents.length,count);
     cast.draw(march,camera,1/60,0,false);
     const bodies = scene.children.filter(o => o.isInstancedMesh && o.morphTexture);
     assert.equal(bodies.length,11);
     assert.equal(bodies.reduce((sum,b) => sum+b.count,0),count);
     assert.equal(cast.shadows.length,count);
     for (const mesh of bodies) {
+      assert.equal(mesh.instanceMatrix.count,100);
       const poses = mesh.geometry.morphAttributes.position;
       assert.equal(poses.length,5);
       assert.ok(poses.every(p => p.count === mesh.geometry.attributes.position.count));
@@ -74,20 +78,34 @@ test('crowd uses a bounded pose atlas, camera culling and borrowed rigs across r
   cast.draw(march,camera,1/30,0,false,new T.Vector3(0,1.6,-25));
   assert.equal(cast.shadows.length,0);
   assert.ok(officers.every(o => !o.group.visible));
-  // Reposition a single ally in the sightline. Only the borrowed material
+  // Place an officer in Turi's sightline. Only the borrowed material
   // changes. The simulation and the shared source uniforms stay untouched.
   camera.position.set(0,1.6,-14);
-  const ally = march.session.crowd.agents[0];
+  const nearest = march.session.crowd.agents[0];
   for (const a of march.session.crowd.agents) a.x = 7;
-  Object.assign(ally,{x:0,z:-12.85});
-  const shared = officers[1].group.getObjectByName('FNSH shield').children[0];
+  Object.assign(nearest,{x:0,z:-14.76});
+  nearest.duel={ action:{kind:'pad',variant:'press',age:.42,wind:.32}, facing:.48 };
+  const shared = officers[0].group.getObjectByName('FNSH shield').children[0];
   const material = shared.material;
-  cast.draw(march,camera,1/30,0,false,new T.Vector3(0,1.6,-13));
-  assert.equal(ally.z,-12.85);
+  cast.draw(march,camera,1/30,0,false,new T.Vector3(0,1.6,-15));
+  assert.equal(nearest.z,-14.76);
+  assert.ok(Math.cos(officers[0].group.rotation.y+.48)>1-1e-8);
+  assert.equal(officers[0].group.position.z,nearest.z,'first borrowed officer is a regular NPC');
+  nearest.duel=undefined;
   assert.ok(shared.material.opacity < .5);
   assert.equal(material.opacity,1);
   let released = false;
   shared.material.addEventListener('dispose', () => { released = true; });
+  // Marchers are Turi's allies. Preserve the longer fade corridor for a
+  // placard carrier without making an officer at that distance invisible.
+  nearest.x = 7;
+  const ally = march.session.crowd.agents.find(a=>a.faction==='marcher');
+  Object.assign(ally,{x:0,z:-15.15});
+  cast.draw(march,camera,1/30,0,false,new T.Vector3(0,1.6,-15));
+  const nearby = people.find(p=>p.group.visible && p.group.position.x===0);
+  assert.ok(nearby.group.getObjectByName('Marcher').material.opacity < .5);
+  assert.equal(shared.material,material);
+  nearest.x = 0;
   for (const a of march.session.crowd.agents) Object.assign(a,{state:'stumble',stateTime:.45});
   march.session.camera.kind = 'follow';
   march.session.guard = true;

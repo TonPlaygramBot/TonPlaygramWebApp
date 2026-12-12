@@ -14,8 +14,9 @@ function turn(group: THREE.Group, fallback: number, duel: March['contact']['offi
   attending: boolean, reset: boolean, dt: number) {
   const yaw = duel?.action ? -duel.facing : !attending && duel?.brain?.looking ? -duel.brain.heading : fallback;
   const delta = yaw - group.rotation.y;
+  const locked = duel?.action ? THREE.MathUtils.smoothstep(duel.action.age,0,duel.action.wind) : 0;
   group.rotation.y = reset ? yaw : group.rotation.y +
-    Math.atan2(Math.sin(delta), Math.cos(delta)) * (1 - Math.exp(-9 * dt));
+    Math.atan2(Math.sin(delta), Math.cos(delta)) * (1 - Math.exp(-(9+locked*48) * dt));
 }
 
 // The very same actors are used for the chapter preview and the march.
@@ -99,7 +100,7 @@ export function createOfficerGroup(scene: THREE.Group, police: Awaited<ReturnTyp
       const yaw = member.yaw + THREE.MathUtils.clamp(glance, -.46, .46) * alert * (1 - surrender);
       turn(group, yaw, preview ? undefined : contact.officers[i].duel, reacting, justShown, dt);
       animate(dt, Math.max(pace, member.stride, preview ? 0 : contact.officers[i].stride), alert, surrender);
-      if (!preview) row[i].arcade(contact.officers[i].duel, calm);
+      if (!preview) row[i].arcade(contact.officers[i].duel, calm, contact, contact.officers[i].id);
     }
     for (let i = 0; i < support.length; i++) {
       const { group, animate } = support[i];
@@ -117,7 +118,7 @@ export function createOfficerGroup(scene: THREE.Group, police: Awaited<ReturnTyp
       turn(group, yaw, member.duel, attending || index === contact.officer, justShown, dt);
       const alert = attending || index === contact.officer ? 1 : member.advance;
       animate(dt, Math.max(pace, member.stride), alert, surrender);
-      support[i].arcade(member.duel, calm);
+      support[i].arcade(member.duel, calm, contact, member.id);
     }
     if (far) distant.instanceMatrix.needsUpdate = true;
     return Math.abs(members[0].x) + .52;

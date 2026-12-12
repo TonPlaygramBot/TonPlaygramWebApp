@@ -9,6 +9,10 @@ export const crowdSize = 16;
 export const warningTime = .84;
 export const arrestTime = 2.8;
 export const marcherTime = 2.35;
+export const respiteTime = 1.6;
+export const resistRepeat = .30;
+const pressInterval = .13;
+const fadeDelay = .38;
 const idleGap = 6.4;
 const retreat = 2.35;
 const clamp01 = value => Math.min(1, Math.max(0, value));
@@ -41,6 +45,8 @@ export function startContact(stage, firstStop) {
     })),
     surrenderTime: 0, surrender: 0,
     risk: 0, distress: 0, officer: -1, warned: false, stung: false, nextWarning: 0,
+    resistance: 0, pressAge: 0, pressed: false, holdAge: -1, waitForRelease: false,
+    respite: 0, releasedId: -1,
     marcherIndex: -1, marcherRisk: 0, attending: -1, detained: 0, recovery: 0,
     phase: 'idle', marcherPhase: 'idle', ownerId: -1, attendingId: -1, marcherId: -1,
     cohesion: 0, tension: 0,
@@ -158,6 +164,9 @@ export function stepSurrender(s, dt) {
   if (!c.surrenderTime) {
     clearReach(c);
     releasePlayer(c);
+    c.respite = 0;
+    c.releasedId = -1;
+    c.waitForRelease = false;
     releaseMarcher(c);
   }
   c.surrenderTime = Math.min(3, c.surrenderTime + dt);
@@ -202,7 +211,56 @@ function releasePlayer(c) {
   c.officer = c.ownerId = -1;
   c.phase = 'idle';
   c.risk = c.distress = 0;
+  c.resistance = c.pressAge = 0;
+  c.pressed = false;
+  c.holdAge = -1;
   c.warned = c.stung = false;
+}
+
+// A successful effort buys a brief recovery window. In Story the actors
+// still collide while this runs. A live encounter needs a fresh push.
+function recovering(s, dt) {
+  const c = s.contact;
+  if (!s.resistHeld) c.waitForRelease = false;
+  if (c.respite <= 0) return false;
+  c.respite = Math.max(0,c.respite - dt / respiteTime);
+  if (c.respite < 1e-9) {
+    c.respite = 0;
+    c.releasedId = -1;
+  }
+  return true;
+}
+
+// Tap edges and the accessible hold share one cadence. They cannot stack
+// or rewind the deadline. A continuous hold wins only one encounter.
+function resist(s, officer, dt) {
+  const c = s.contact;
+  const pressed = !!s.resistTapped;
+  const tap = pressed && !c.pressed;
+  c.pressed = pressed;
+  const holding = !!s.resistHeld && !c.waitForRelease;
+  const start = holding && c.holdAge < 0;
+  c.holdAge = !holding ? -1 : start || tap ? 0 : c.holdAge + dt;
+  const repeat = c.holdAge >= resistRepeat - 1e-9;
+  if (repeat) c.holdAge = Math.max(0,c.holdAge - resistRepeat);
+  if (c.resistance > 0) {
+    c.pressAge += dt;
+    const fading = Math.max(0,Math.min(dt,c.pressAge - fadeDelay));
+    c.resistance = clamp01(c.resistance - .18 * fading);
+  }
+  if (c.ownerId < 0 || !(tap || start || repeat) || (c.resistance && c.pressAge < pressInterval)) return false;
+  c.pressAge = 0;
+  c.resistance = clamp01(c.resistance + .27);
+  if (c.resistance < 1) return false;
+  if (officer.duel) officer.duel.reach = 0;
+  c.releasedId = c.ownerId;
+  c.waitForRelease = holding;
+  releasePlayer(c);
+  c.respite = 1;
+  s.notice = 'Broke free · Regroup';
+  s.noticeTime = respiteTime;
+  s.events.push('rally');
+  return true;
 }
 
 function releaseMarcher(c) {
@@ -266,6 +324,7 @@ function playerContact(s, dt) {
   const before = p.z;
   const owner = nearby(s, p, c.officer, c.attending);
   if (before < p.z) p.vz = Math.max(0, p.vz);
+  if (recovering(s, dt)) return;
   if (owner < 0) return releasePlayer(c);
   const officer = officerAt(c, owner);
   if (c.ownerId !== -1 && c.ownerId !== officer.id) return releasePlayer(c);
@@ -276,13 +335,13 @@ function playerContact(s, dt) {
 // owner, and the same Story timeline drives the warning, pose and outcome.
 export function liveContact(s, dt) {
   const c = s.contact, u = s.session;
-  if (!s.tour || s.tour.walking || s.outcome) return;
+  if (!s.tour || s.tour.walking || s.outcome || !(dt > 0) || recovering(s, dt)) return;
   const id = c.ownerId >= 0 ? c.ownerId : u.crowd.metrics.pushedId;
   const a = u.crowd.agents[id];
   if (!a) return releasePlayer(c);
   a.duel.reach = 0;
   const dx = s.player.x - a.x, dz = s.player.z - a.z;
-  const interrupted = u.camera.kind === 'spectator' || a.faction !== 'police' ||
+  const interrupted = a.id !== id || u.camera.kind === 'spectator' || a.faction !== 'police' ||
     a.dispersing || a.state === 'stumble' || a.state === 'recover' ||
     unavailable(a.duel) || a.duel.action || unavailable(s.duel.player) || u.dash ||
     dx*dx + dz*dz > 1.5**2 || !unobstructed(s, a, s.player);
@@ -295,6 +354,7 @@ export function liveContact(s, dt) {
 
 function advanceContact(s, officer, owner, dt) {
   const c = s.contact;
+  if (resist(s, officer, dt)) return;
   c.officer = owner;
   c.ownerId = officer.id;
   c.risk = clamp01(c.risk + dt / arrestTime);
@@ -466,7 +526,8 @@ function crowdContact(s, dt, effects) {
     const person = c.followers[i];
     if (!person.visible || person.held) continue;
     const before = person.z, lateral = person.x;
-    const officer = nearby(s, person, i === c.marcherIndex ? c.attending : -1, c.officer);
+    const officer = nearby(s, person, i === c.marcherIndex ? c.attending : -1,
+      c.respite ? c.releasedId : c.officer);
     if ((person.z > before || person.x !== lateral) && person.vz < -.21) stumble(person);
     keepInLane(person, s.stage, s.trucks);
     reactMarcher(person, s, officer >= 0, dt);

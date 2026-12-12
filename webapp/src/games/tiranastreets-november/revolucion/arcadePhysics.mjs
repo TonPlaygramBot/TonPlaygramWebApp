@@ -1,7 +1,7 @@
 // All tests run in the march's local frame. A sweep spans exactly one simulation
 // tick. Times are fractions of the segment, including contacts at both ends.
 /** @typedef {'body'|'shield'|'asphalt'|'metal'|'glass'|'wall'} Material */
-/** @typedef {{t:number,x:number,y:number,z:number,dx:number,dz:number,nx:number,nz:number,material:Material,target:number|null}} Contact */
+/** @typedef {{t:number,x:number,y:number,z:number,dx:number,dz:number,nx:number,nz:number,material:Material,target:number|null,vehicle?:number}} Contact */
 
 const miss = Infinity;
 const epsilon = 1e-9;
@@ -82,6 +82,7 @@ function trace(s, from, to, r, authorId) {
 
   // Rotate the segment into each vehicle's visual frame. Match waterFleet's
   // two body sizes and the atlas region used for the cab window decals.
+  let vehicle;
   for (let i = 0; i < s.trucks?.length; i++) {
     const truck = s.trucks[i];
     if (truck.visible === false || truck.offStreet || truck.state === 'refill') continue;
@@ -95,6 +96,7 @@ function trace(s, from, to, r, authorId) {
     const hit = box(u, y, v, du, dy, dv, -1.1, 1.1, 0, roof, -length, length, r);
     if (hit >= t) continue;
     t = hit;
+    vehicle = i;
     const sideFace = Math.abs(u + t*du) >= 1.1 + r - epsilon;
     nx = sideFace ? c * Math.sign(du) : sn * Math.sign(dv);
     nz = sideFace ? -sn * Math.sign(du) : c * Math.sign(dv);
@@ -105,7 +107,7 @@ function trace(s, from, to, r, authorId) {
 
   const actors = s.duel?.actors;
   if (actors && authorId !== null) {
-    const playerTeam = s.session?.police ? 'police' : 'marcher';
+    const playerTeam = 'marcher';
     let team = playerTeam;
     if (authorId !== -1) {
       let author = actors[authorId];
@@ -119,9 +121,11 @@ function trace(s, from, to, r, authorId) {
     // under any rotation. Reject distant actors before the quadratic solve.
     const extent = Math.hypot(.36 + r, .41 + r);
     for (let i = -1; i < actors.length; i++) {
+      // A separate contact attempt owns Turi and its initiator until release.
+      if (authorId >= 0 && (i === -1 ? s.contact?.risk || s.contact?.respite : actors[i]?.id === s.contact?.ownerId)) continue;
       const actor = i === -1 ? s.player : actors[i];
       if (!actor || actor.visible === false || actor.hidden || actor.held) continue;
-      if (i !== -1 && (actor.id === s.session?.escort?.id || actor.state === 'surrender')) continue;
+      if (i !== -1 && actor.state === 'surrender') continue;
       const id = i === -1 ? -1 : actor.id;
       if (id === authorId || (i === -1 ? playerTeam : actor.faction) === team) continue;
       const state = i === -1 ? s.duel.player : actor.duel;
@@ -149,6 +153,7 @@ function trace(s, from, to, r, authorId) {
   if (t === miss) return null;
   const length = Math.hypot(dx, dz);
   return { t, x: x + t*dx, y: y + t*dy, z: z + t*dz, material, target, nx, nz,
+    ...(target === null && vehicle !== undefined ? {vehicle} : {}),
     dx: length ? dx / length : 0, dz: length ? dz / length : 0 };
 }
 

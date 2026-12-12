@@ -15,10 +15,10 @@ export const kits = {
 };
 /** @typedef {keyof typeof kits} Kit */
 /** @typedef {{x:number,y:number,z:number}} Spot */
-/** @typedef {{id:number,author:number,kind:Kit,age:number,phase:'wind'|'active'|'follow'|'recover',charge:number,wind:number,active:number,follow:number,recovery:number,spent:boolean,resolved:boolean,targets:number[],time:number,hand:Spot|null,combo?:number}} Action */
+/** @typedef {{id:number,author:number,kind:Kit,age:number,phase:'wind'|'active'|'follow'|'recover',charge:number,wind:number,active:number,follow:number,recovery:number,spent:boolean,resolved:boolean,targets:number[],time:number,hand:Spot|null,combo?:number,variant?:'press'|'jab'|'feint'|'mist'}} Action */
 /** @typedef {ReturnType<typeof pose>} ArcadePose */
 /** @typedef {{x:number,z:number,facing:number,life:number,panelZ?:number}} PaintMark */
-/** @typedef {{id:number,author:number,age:number,kind:Kit,material:string,result:string,dx:number,dz:number,target:number|null,time:number,points:number,paint?:PaintMark} & Spot} Effect */
+/** @typedef {{id:number,author:number,age:number,kind:Kit,material:string,result:string,dx:number,dz:number,target:number|null,time:number,points:number,paint?:PaintMark,variant?:'press'|'jab'|'feint'|'mist',vehicle?:number,panelReset?:boolean} & Spot} Effect */
 /** @typedef {{age:number,kind:Kit,vx:number,vy:number,vz:number,gravity:number,life:number,action:Action,resting:boolean} & Spot} Shot */
 /** @typedef {{type:string,kind?:Kit|null,x?:number,y?:number}} Command */
 const clamp = n => Math.max(0, Math.min(100, n));
@@ -29,7 +29,7 @@ function pose(facing) {
   return {
     selected: /** @type {Kit|null} */ (null), action: /** @type {Action|null} */ (null),
     brain: /** @type {import('./arcadeMind.mjs').ArcadeBrain|undefined} */ (undefined),
-    guard: 0, panelDown: false, reach: 0, reaction: 0, dx: 0, dz: 0, stun: 0, fall: 0, immunity: 0,
+    turn: 0, panelTags: 0, panelRest: 0, guard: 0, panelDown: false, reach: 0, reaction: 0, dx: 0, dz: 0, stun: 0, fall: 0, immunity: 0,
     dash: 0, cooldown: 0, slow: 0, rest: 0, facing, health: 100, armor: 0, stamina: 100, balance: 100, morale: 80,
     prevX: /** @type {number|undefined} */ (undefined), prevZ: /** @type {number|undefined} */ (undefined),
     ammo: { chalk: 12, ink: 16, bloom: 5 }
@@ -45,23 +45,22 @@ export function startArcade(session, contact) {
     if (a.faction === 'police') a.duel.armor = 20;
   }
   const practice = session?.mode === 'sandbox' ? session.config.practice : undefined;
-  const partner = practice ? actors.find(a => a.faction === (session.police ? 'marcher' : 'police')).id : -1;
-  const dir = session?.police ? 1 : -1;
+  const partner = practice ? actors.find(a => a.faction === 'police').id : -1;
   if (partner >= 0) {
     const a = actors[partner];
     a.x = 0;
-    a.z = (dir > 0 ? -14 : 0) + dir * 1.38;
+    a.z = -1.38;
   }
-  const pane = dir > 0 ? -13.2 : -.8;
+  const pane = -.8;
   const walls = practice === 'panel' ? [{ minX:-.95, maxX:.95, minY:0, maxY:2.05,
     minZ:pane-.025, maxZ:pane+.025, material:'glass' }] : [];
   return {
-    player: pose(session?.police ? Math.PI : 0), actors, engaged: false, partner, walls, practice,
+    player: pose(0), actors, engaged: false, partner, walls, practice,
     serial: 0, score: 0, message: '', messageTime: 0, held: false, defending: false,
     yaw: 0, pitch: -.045, commands: /** @type {Command[]} */ ([]),
     shots: /** @type {Shot[]} */ ([]), effects: /** @type {Effect[]} */ ([]),
     sounds: /** @type {Effect[]} */ ([]), last: /** @type {Effect|null} */ (null),
-    zones: /** @type {Array<Spot & {author:number,id:number,age:number,life:number,radius:number}>} */ ([]),
+    zones: /** @type {Array<Spot & {author:number,id:number,age:number,life:number,radius:number,cosmetic?:boolean}>} */ ([]),
     bob:false, shake:false
   };
 }
@@ -82,7 +81,7 @@ function report(s, a, result, contact, points = 0) {
   if (a.resolved) return;
   a.resolved = true;
   if (contact.target != null) a.targets.push(contact.target);
-  const e = { id:a.id, kind:a.kind, author:a.author, age:0, time:s.elapsed, points, ...contact, result };
+  const e = { id:a.id, kind:a.kind, author:a.author, variant:a.variant, age:0, time:s.elapsed, points, ...contact, result };
   if (result !== 'interrupted' && e.material) {
     if (d.effects.length === 16) d.effects.shift();
     d.effects.push(e);
@@ -91,7 +90,10 @@ function report(s, a, result, contact, points = 0) {
   }
   if (a.author === -1 || e.target === -1) {
     d.last = e;
-    const feedback = result === 'blocked' ? 'Blocked' : result === 'hit' ? (points ? 'Tag −' + points : 'Armor') :
+    const feedback = e.panelReset ? 'Shield resting' :
+      e.vehicle != null && a.kind === 'bloom' ? 'Festival colour +1' :
+      result === 'hit' && (a.kind === 'bloom' || a.kind === 'pad' && a.author === -1) ? 'Colour tag' :
+      result === 'blocked' ? 'Blocked' : result === 'hit' ? (points ? 'Tag −' + points : 'Armor') :
       result === 'interrupted' ? 'Cancelled' : 'Miss';
     note(d, (a.author === -1 ? '' : 'Incoming · ') + feedback + (e.material ? ' · ' + e.material : ''));
   }
@@ -129,6 +131,8 @@ export function commandArcade(s, command) {
   } else q.push({ ...command });
 }
 
+const gestures = /** @type {const} */ (['press', 'jab', 'feint', 'mist']);
+
 function start(s, state, author, kind) {
   const spec = kits[kind];
   if (!spec || state.action || state.stun || state.rest || state.fall || state.dash ||
@@ -140,6 +144,9 @@ function start(s, state, author, kind) {
   state.guard = 0;
   state.action = { id:++s.duel.serial, author, kind, age:0, phase:'wind', time:s.elapsed,
     ...spec, charge:0, spent:false, resolved:false, targets:[], hand:null };
+  if (author >= 0 && s.duel.actors[author]?.faction === 'police') {
+    state.action.variant = gestures[(author + state.turn++) % gestures.length];
+  }
   s.duel.engaged = true;
   return true;
 }
@@ -263,7 +270,7 @@ function objective(s, blocked) {
   const u = s.session;
   if (!blocked) d.score++;
   if (u) {
-    u.tension = clamp(u.tension + (u.police ? -1 : 1.5));
+    u.tension = clamp(u.tension + 1.5);
     return;
   }
   // A second way to contest an occupied circle. The original timed calls
@@ -299,13 +306,32 @@ function impact(s, action, c) {
   const target = c.target === -1 ? d.player : a?.duel;
   const kit = kits[action.kind];
   let points = 0;
-  if (target) {
+  // Festival colour changes a vehicle's livery. A shield or marcher
+  // stops the capsule at the first contact, with no stat change.
+  const painted = action.kind === 'bloom' && c.vehicle != null;
+  if (painted) {
+    const vehicle = s.trucks[c.vehicle];
+    vehicle.colour = Math.min(3, (vehicle.colour || 0) + 1);
+    d.score++;
+  }
+  if (target && action.kind !== 'bloom') {
     target.dx = c.dx;
     target.dz = c.dz;
     target.reaction = blocked ? .24 : .4;
     if (blocked) {
       target.stamina = clamp(target.stamina - 9);
       if (!target.stamina) target.guard = 0;
+      if (action.author === -1 && action.kind === 'pad' && ++target.panelTags >= 2) {
+        target.panelTags = 0;
+        target.panelRest = 2.2;
+        target.guard = a.shield = 0;
+        c.panelReset = true;
+      }
+    } else if (action.kind === 'pad' && action.author === -1) {
+      // Keep the touch pose and objective credit without physical damage.
+      target.reaction = .24;
+    } else if (action.variant === 'mist') {
+      if (c.target === -1) s.contact.distress = Math.max(.45, s.contact.distress);
     } else if (!target.fall) {
       const power = kit.points + (action.kind === 'ink' ? Math.round(5 * action.charge) : 0);
       const absorbed = Math.min(target.armor, power);
@@ -329,20 +355,20 @@ function impact(s, action, c) {
       }
     }
     if (action.author === -1) objective(s, blocked);
-    if (c.target === -1 && !target.health && (!s.session || s.session.mode === 'police')) {
+    if (c.target === -1 && !target.health && !s.session) {
       s.outcome = 'dispersed';
       s.events.push('lose');
     }
   }
   if (action.kind === 'bloom' && (c.material === 'asphalt' || c.material === 'body')) {
     if (d.zones.length >= 3) d.zones.shift();
-    d.zones.push({id:action.id,author:action.author,x:c.x,y:.015,z:c.z,age:0,life:3.2,radius:1.6});
+    d.zones.push({id:action.id,author:action.author,x:c.x,y:.015,z:c.z,age:0,life:3.2,radius:1.6,cosmetic:true});
   }
   if (action.kind === 'ink' && action.author === -1) {
     c.paint = paintMark(d, c, a);
     if (c.paint) paintContact(s, action.combo);
   }
-  report(s, action, blocked ? 'blocked' : target ? 'hit' : 'miss', c, points);
+  report(s, action, blocked ? 'blocked' : target || painted ? 'hit' : 'miss', c, points);
 }
 
 function release(s, a, hand) {
@@ -438,6 +464,7 @@ function animate(s, actor, p, dt) {
 }
 
 function recover(p,dt) {
+  p.panelRest = approach(p.panelRest,dt);
   p.stun = approach(p.stun,dt);
   p.fall = approach(p.fall,dt);
   p.immunity = approach(p.immunity,dt);
@@ -461,7 +488,7 @@ function constrain(d, actor) {
 
 function affect(d,s,a,p,dt) {
   for (const z of d.zones) {
-    if (z.age >= z.life || (a.x-z.x)**2+(a.z-z.z)**2 > z.radius*z.radius ||
+    if (z.cosmetic || z.age >= z.life || (a.x-z.x)**2+(a.z-z.z)**2 > z.radius*z.radius ||
         Math.abs((a.level || 0) - z.y) > .3 || !clearPath(s,{x:z.x,y:.25,z:z.z},{x:a.x,y:.25,z:a.z})) continue;
     p.slow = .1;
     p.stamina = clamp(p.stamina - 22*dt);
@@ -478,12 +505,11 @@ function affect(d,s,a,p,dt) {
 function practice(s) {
   const d = s.duel;
   const other = d.actors[d.partner];
-  const dir = s.session.police ? 1 : -1;
   other.x = .07*Math.sin(1.5*s.elapsed);
-  other.z = (dir > 0 ? -14 : 0) + dir*(1.38 + .04*Math.cos(1.6*s.elapsed));
+  other.z = -(1.38 + .04*Math.cos(1.6*s.elapsed));
   other.vx = other.vz = 0;
   const p = other.duel;
-  p.facing = dir === 1 ? 0 : Math.PI;
+  p.facing = Math.PI;
   other.yaw = -p.facing;
   // The blocking drill needs repeatable feedback even when a player
   // spends several seconds choosing an item. Restore between attempts.
@@ -503,6 +529,7 @@ function resetArcade(s) {
 export function finishArcade(s,dt) {
   const d = s.duel, p = d.player, u = s.session;
   if (s.outcome || s.contact.surrenderTime) return resetArcade(s);
+  if (u?.crowd.metrics.pushed && !d.practice) d.engaged = true;
   if (!d.engaged && !p.selected && d.partner < 0 && !p.action && !p.dash) return;
   for (let i=d.effects.length-1;i>=0;i--) {
     const e = d.effects[i];
@@ -547,6 +574,9 @@ export function finishArcade(s,dt) {
     return true;
   });
   if (d.partner >= 0) practice(s);
+  for (const a of d.actors) {
+    if (a.duel.panelRest > 0) a.duel.guard = a.shield = 0;
+  }
   fly(s,dt);
   if (!observer || p.action?.spent) animate(s,s.player,p,dt);
   for (const a of d.actors) {

@@ -1,4 +1,4 @@
-import { artKinds, printImage, type ArtKind } from './artActions.mjs';
+import { artKinds, burstTimes, printImage, type ArtKind } from './artActions.mjs';
 import type { ButtonHTMLAttributes } from 'react';
 import type { Display } from './firstPerson.mjs';
 
@@ -10,7 +10,7 @@ const labels = {
   flour: 'Print a flour stencil on the pavement',
   stone: 'Reveal a stone sculpture',
   flame: 'Reveal a glass bottle with a flame print',
-  fireworks: 'Hold the festival light for five fireworks bursts'
+  fireworks: 'Hold the festival light for nine fireworks bursts'
 };
 
 export const symbols = {
@@ -54,7 +54,7 @@ export function ArtBar({ current, remaining, bind, held, choices }: {
       <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">{symbols[kind]}</svg>
       <kbd>{artKeys[kind]}</kbd>
       {choices && <b>{ingredient}</b>}
-      {kind === 'fireworks' && <span>×5</span>}
+      {kind === 'fireworks' && <span>×{burstTimes.length}</span>}
       {current === kind && <i style={{ transform: 'scaleX(' + remaining + ')' }}/>}
     </button>;
     })}
