@@ -1014,3 +1014,26 @@
     padding: 6px 8px;
   }
 }
+
+.rv .rv-resist, .rv-released {
+  position: absolute;
+  inset: auto 0 max(31%, calc(160px + env(safe-area-inset-bottom)));
+  margin-inline: auto;
+  width: 124px;
+  z-index: 3;
+  text-align: center;
+  border: 1px solid #80f3d1;
+  border-radius: 16px;
+  color: #d6fff1;
+  background: #052c29f2;
+  font-size: 15px;
+  font-weight: 800;
+  padding: 10px 14px;
+  box-shadow: 0 4px 14px #0006;
+}
+.rv .rv-resist { pointer-events: auto; touch-action: none; min-height: 56px; }
+.rv .rv-resist:active { background: #095449; }
+.rv-resist span { display: block; border-radius: 3px; overflow: hidden; margin-top: 6px; background: #ffffff35; }
+.rv-resist i { display: block; height: 5px; transform-origin: left; background: #80f3d1; }
+.rv-released { pointer-events: none; }
+@media (pointer: coarse) { .rv-resist kbd { display: none; } }

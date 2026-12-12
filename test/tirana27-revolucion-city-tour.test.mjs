@@ -192,9 +192,20 @@ test('a completed call and a tag count once, and an unfinished district keeps it
   assert.deepEqual(cityReadings(s).completed, [0, 3]);
 });
 
-test('tour controls are unavailable in Story, bonus, police, practice, observer and blocked states', () => {
-  for (const s of [begin(0), begin(0, true), start('police'), start('sandbox', { police: true }),
-    start('sandbox', { practice: 'contact' })]) {
+test('legacy officer settings rejoin the same district on foot as Turi', () => {
+  for (const mode of ['police', 'sandbox']) {
+    const s = start('free', {mode, police:true, district:3});
+    assert.equal(cityReadings(s).district, 3);
+    assert.ok(walkOut(s));
+    assert.ok(joinTour(s));
+    assert.equal(s.session.mode, mode === 'sandbox' ? 'sandbox' : 'free');
+    assert.equal(cityReadings(s).district, 3);
+    assert.equal('police' in s.session.config, false);
+  }
+});
+
+test('tour controls are unavailable in Story, bonus, practice, observer and blocked states', () => {
+  for (const s of [begin(0), begin(0, true), start('sandbox', { practice: 'contact' })]) {
     assert.equal(cityReadings(s), null);
     assert.equal(walkOut(s, 1), false);
     assert.equal(joinTour(s), false);

@@ -4,7 +4,7 @@ import { begin, distance, effects, step } from '../webapp/src/games/tiranastreet
 import { commandArcade } from '../webapp/src/games/tiranastreets-november/revolucion/arcade.mjs';
 import { armorCapacity, gear, hasBonus, staggerFactor } from '../webapp/src/games/tiranastreets-november/revolucion/gear.mjs';
 import { tick } from '../webapp/src/games/tiranastreets-november/revolucion/fixedClock.mjs';
-import { preset } from '../webapp/src/games/tiranastreets-november/revolucion/session.mjs';
+import { crowdSizes, preset } from '../webapp/src/games/tiranastreets-november/revolucion/session.mjs';
 import { nextCamera } from '../webapp/src/games/tiranastreets-november/revolucion/sessionCamera.mjs';
 import { keepInLane } from '../webapp/src/games/tiranastreets-november/revolucion/streetLayout.mjs';
 
@@ -77,7 +77,7 @@ for (const mode of ['free', 'sandbox']) {
 }
 
 test('the starter helmet is reachable on foot with Kit active across sandbox crowd sizes', () => {
-  for (const count of [30, 60, 100, 200]) {
+  for (const count of crowdSizes) {
     const s = start('sandbox', { count });
     const helmet = s.gearPickups.find(item => item.id === 'motorbike');
     commandArcade(s, { type: 'select', kind: 'ink' });
@@ -120,12 +120,15 @@ test('Turi can collect equipment in every drill while the practice lane stays op
   }
 });
 
-test('police and the civic bonus keep their existing equipment rules', () => {
+test('retired officer settings load Turi’s gear while the civic bonus stays separate', () => {
   const drills = ['contact', 'guard', 'panel'].map(practice => start('sandbox', { practice, police: true }));
-  for (const s of [start('police'), start('sandbox', { police: true }), ...drills, begin(0, true)]) {
-    assert.deepEqual(s.gearPickups, []);
+  for (const s of [start('free', { mode:'police' }), start('sandbox', { police: true }), ...drills]) {
+    assert.deepEqual(s.gearPickups.map(item => item.id), gear.map(item => item.id));
     assert.equal(s.armor, 0);
   }
+  const bonus = begin(0, true);
+  assert.deepEqual(bonus.gearPickups, []);
+  assert.equal(bonus.armor, 0);
 });
 
 test('close crowd contact spends live armor before resolve, carries over the excess and honors helmet bonuses', () => {

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ballRadius, circleRadius, type createInteraction } from './interaction.mjs';
 
 type State = ReturnType<typeof createInteraction>;
-type Frame = { player: { x: number, z: number }, police: boolean, first?: boolean, yaw: number };
+type Frame = { player: { x: number, z: number }, first?: boolean, yaw: number };
 type Paint = CanvasRenderingContext2D;
 const ink = '#17162d', cream = '#fff6dc', gold = '#ffcf48', mint = '#48f4c5';
 
@@ -133,7 +133,7 @@ export function createInteractionProps() {
       offset.z += frame.player.z;
       offset.sub(ball.position);
       ball.position.add(offset);
-    } else if (!frame.police && palm && (phase === 'equipped' || phase === 'passing')) {
+    } else if (palm && (phase === 'equipped' || phase === 'passing')) {
       // The authored hand clip can move while the player walks. Ease its
       // visual offset out when the fixed simulation takes over the ball.
       offset.copy(palm);
@@ -144,7 +144,7 @@ export function createInteractionProps() {
       ball.position.addScaledVector(offset, 1 - THREE.MathUtils.smoothstep(age, 0, .13));
     } else offset.set(0, 0, 0);
     const roll = calm ? 0 : airborne ? age * 6 : loose ? Math.sin(time * 1.8) * .12 : 0;
-    ball.rotation.set(-roll, frame.police ? Math.PI : 0, -.32);
+    ball.rotation.set(-roll, 0, -.32);
     shadow.position.set(ball.position.x, .066, ball.position.z);
     shadow.scale.setScalar(.38 + ball.position.y * .11);
     shadow.material.opacity = 1 / (1 + ball.position.y * .68);

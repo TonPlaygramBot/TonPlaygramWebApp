@@ -9,9 +9,31 @@ export const pushSegments = 6;
 const ease = t => t * t * (3 - 2 * t);
 
 /** @typedef {'parked' | 'flow' | 'leaving' | 'refill' | 'returning' | 'draining' | 'offline'} TruckState */
-export function createTrucks(stage) {
-  return parkingFor(stage).map(bay => ({
-    ...bay, homeZ: bay.z, water: 1, flowAge: 0, travelAge: 0,
+
+// The largest gatherings have a second, parked pair beyond the refill
+// runs. Each value is [left depth, right depth] in the local street frame.
+// The ordinary streets, story chapters and gallery keep the original cast.
+const reserveBays = new Map([[0, [55, 46]], [4, [43, 39]], [5, [56, 47]]]);
+
+/** @param {number} stage @param {number} [district] */
+export function createTrucks(stage, district = -1) {
+  const extra = stage === 0 ? reserveBays.get(district) : undefined;
+  const bays = parkingFor(stage);
+  // At the narrow plaza the original right-hand run crossed a building.
+  // Keep the cycle duration and stop both rolls short of the crossing.
+  const slots = bays.map(bay => ({
+    ...bay, reserveUnit: false, travelLimit: extra && district === 4 ? (bay.x < 0 ? 11 : 7) : 23
+  }));
+  if (extra) extra.forEach((depth, i) => {
+    const side = i ? 1 : -1;
+    slots.push({
+      model: bays[1 - i].model, reserveUnit: true, travelLimit: 0,
+      x: side * 8.35, z: -depth, yaw: Math.PI - side * .1
+    });
+  });
+  return slots.map(bay => ({
+    ...bay, id: bay.model + (bay.reserveUnit ? '-2' : '-1'),
+    homeZ: bay.z, colour: 0, water: 1, flowAge: 0, travelAge: 0,
     drainAge: 0, reserve: 0, offStreet: false,
     state: /** @type {TruckState} */ ('parked')
   }));
@@ -21,6 +43,7 @@ export function createTrucks(stage) {
 // First clear the active wave, otherwise pick the next truck with water.
 // Even an empty truck can retire, but it cannot create a fresh puddle.
 export function retireTruck(trucks, hazards) {
+  trucks = trucks.filter(t => !t.reserveUnit);
   const source = hazards.find(h => h.type === 'water')?.source;
   const truck = trucks.find(t => t.model === source && (t.state === 'flow' || t.state === 'parked'))
     ?? trucks.find(t => t.state === 'flow') ?? nextTruck(trucks)
@@ -49,7 +72,7 @@ function drain(truck, age) {
 // Alternate available vehicles, beginning with the first one along the route.
 // The location of the player and the crowd never changes the schedule.
 export function nextTruck(trucks, previous) {
-  const ready = trucks.filter(t => t.state === 'parked' && t.water > 0);
+  const ready = trucks.filter(t => !t.reserveUnit && t.state === 'parked' && t.water > 0);
   if (previous) return ready.find(t => t.model !== previous) ?? ready[0];
   return ready.sort((a, b) => b.homeZ - a.homeZ)[0];
 }
@@ -63,7 +86,7 @@ function leave(truck) {
 // One clock drives the ground cue, the visible water and the gauge. A lost
 // source cancels even a pending warning, with no invisible area left behind.
 export function supplyWave(truck, age, dt) {
-  if (!truck || (truck.state !== 'parked' && truck.state !== 'flow')) return false;
+  if (!truck || truck.reserveUnit || (truck.state !== 'parked' && truck.state !== 'flow')) return false;
   if (truck.water <= 0) { leave(truck); return false; }
   if (age < 0) return truck.state === 'parked';
   truck.state = 'flow';
@@ -78,12 +101,12 @@ export function supplyWave(truck, age, dt) {
 
 // Keep the suspension cycle and scene motion on exactly the same path.
 export function refillSpan(truck) {
-  return Math.min(23, 68 + truck.homeZ);
+  return Math.min(truck.travelLimit ?? 23, 68 + truck.homeZ);
 }
 
 export function moveTrucks(trucks, dt) {
   for (const truck of trucks) {
-    if (truck.state === 'flow' || truck.state === 'offline') continue;
+    if (truck.reserveUnit || truck.state === 'flow' || truck.state === 'offline') continue;
     if (truck.state === 'draining') {
       drain(truck, truck.drainAge + dt);
       continue;

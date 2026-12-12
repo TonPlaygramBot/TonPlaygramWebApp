@@ -11,7 +11,7 @@ const distance2 = (a, b) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
 // wearable slot or changes the saved Story print collection.
 /** @param {ReturnType<typeof import('./session.mjs').startSession> | null} session */
 export function startStarMist(session) {
-  if (!session || session.police || session.mode === 'police') return null;
+  if (!session) return null;
   const phase = (session.config.seed >>> 0) % 360 * Math.PI / 180;
   const stars = [[3.1, -7.45], [-1.25, -10.7], [.2, -15.4]].map(([x, z], i) => ({
     x, z, homeX: x, homeZ: z, phase: phase + i * 2.1, cleared: -1

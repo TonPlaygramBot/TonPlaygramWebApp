@@ -10,13 +10,11 @@ const passRadius = 7.8;
 const gravity = 14;
 const gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
-export function createInteraction(police = false) {
-  const direction = police ? 1 : -1;
-  const start = police ? -14 : 0;
+export function createInteraction() {
   return {
     phase: /** @type {'loose' | 'packed' | 'equipped' | 'passing' | 'air' | 'celebrate'} */ ('loose'),
-    ball: { x: -.86 * direction, y: ballRadius, z: start + 1.14 * direction, vx: 0, vy: 0, vz: 0 },
-    pad: { x: 2.65, z: start + 4.8 * direction },
+    ball: { x: .86, y: ballRadius, z: -1.14, vx: 0, vy: 0, vz: 0 },
+    pad: { x: 2.65, z: -4.8 },
     poseAge: -1, age: 0, time: 0, nudge: 0, score: 0,
     carried: false, ready: false, prompt: 'Pick up', hint: 'Rally ball'
   };

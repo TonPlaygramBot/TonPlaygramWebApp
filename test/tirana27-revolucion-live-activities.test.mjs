@@ -79,11 +79,12 @@ test('festival remembers the live angle of each bloom in follow, first and orbit
     Object.assign(lens, {kind, yaw: -2, pitch: -.7});
     play(s, {art:'fireworks'}, 44);
     lens.yaw = 1.4;
-    lens.pitch = .62;
+    lens.pitch = kind === 'first' ? .62 : -.17;
     play(s, {}, 35);
-    assert.deepEqual(s.view.blooms[0], {yaw:-2, pitch:kind === 'first' ? -.44 : 0});
-    assert.deepEqual(s.view.blooms[1], {yaw:1.4, pitch:kind === 'first' ? .44 : 0});
-    assert.equal(lens.pitch, .62);
+    const pitch = kind === 'first' ? .62 : -.17;
+    assert.deepEqual(s.view.blooms[0], {yaw:-2, pitch:-.7});
+    assert.deepEqual(s.view.blooms[1], {yaw:1.4, pitch});
+    assert.equal(lens.pitch, pitch);
   }
 });
 
@@ -162,8 +163,9 @@ test('Turi retains the festival, paintball and cheer pickup in each Sandbox prac
     const s = start('sandbox', {practice});
     const {x,z} = s.cheer;
     Object.assign(s.player, {x,z});
-    play(s, {art:'fireworks'}, 250);
+    play(s, {art:'fireworks'}, Math.ceil(60 * artDuration('fireworks')) + 1);
     assert.equal(cues(s, 'firework'), burstTimes.length);
+    assert.equal(s.art, null);
     assert.equal(s.cheer.taken, true);
     Object.assign(s.player, {x:0,z:0});
     commandArcade(s, {type:'select',kind:'ink'});
@@ -181,11 +183,26 @@ test('Turi retains the festival, paintball and cheer pickup in each Sandbox prac
   }
 });
 
-test('officers and observers do not start live street displays', () => {
+test('retired officer settings regain Turi’s live street activities', () => {
+  for (const s of [start('free', {mode:'police'}), start('sandbox', {police:true}),
+    start('sandbox', {police:true, practice:'panel'})]) {
+    const {x,z} = s.cheer;
+    Object.assign(s.player,{x,z});
+    play(s, {});
+    assert.ok(s.cheer.taken);
+    play(s, {art:'flour'});
+    assert.equal(s.art.kind, 'flour');
+    play(s, {}, Math.ceil(artDuration('flour') * 60));
+    play(s, {neon:'laser'});
+    assert.ok(s.neon.age >= 0);
+  }
+});
+
+test('overview and spectator controls cannot start live street displays', () => {
   const overview = start('sandbox'), spectator = start();
   overview.session.camera.kind = 'overview';
   spectator.session.camera.kind = 'spectator';
-  for (const s of [overview, spectator, start('police'), start('sandbox',{police:true}), start('sandbox',{police:true, practice:'panel'})]) {
+  for (const s of [overview, spectator]) {
     const {x,z} = s.cheer;
     Object.assign(s.player,{x,z});
     play(s, {cheer:true});

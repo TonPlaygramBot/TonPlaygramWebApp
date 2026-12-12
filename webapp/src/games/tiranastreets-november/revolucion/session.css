@@ -1,10 +1,10 @@
 .rv-modes {
   display: grid;
-  grid-template-columns: .75fr 1.28fr .8fr 1.25fr;
+  grid-template-columns: .8fr 1.1fr 1.1fr;
   gap: 4px;
   margin: 0 0 16px;
 }
-.rv-modes button, .rv-direct button {
+.rv .rv-modes button, .rv .rv-direct button {
   display: grid;
   place-items: center;
   align-content: center;
@@ -16,11 +16,17 @@
   background: #211829e0;
   font: 750 clamp(11px, 1vw, 13px)/1.2 system-ui;
 }
-.rv-modes button[aria-pressed=true], .rv-direct button:hover {
+.rv .rv-modes button[aria-pressed=true], .rv .rv-direct button:hover {
   color: var(--ink);
   background: var(--gold);
 }
-.rv-modes button:hover { border-color: var(--gold); }
+.rv .rv-modes button:hover { border-color: var(--gold); }
+.rv-kicker.rv-roster {
+  letter-spacing: .04em;
+  font-variant-numeric: tabular-nums;
+  text-transform: none;
+  font-size: 12px;
+}
 .rv-setup {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -39,7 +45,7 @@
   background: #2b2030;
   color: var(--paper);
   border-radius: 6px;
-  min-height: 41px;
+  min-height: 44px;
   width: 100%;
   min-width: 0;
   margin: 0;
@@ -49,8 +55,6 @@
   font: 600 16px system-ui;
 }
 .rv-setup input[type=range] { padding: 0; }
-.rv-live { --role: var(--gold); }
-.rv-live[data-role=police] { --role: var(--water); }
 .rv-live-top {
   position: absolute;
   top: var(--top);
@@ -65,13 +69,13 @@
 .rv-live-score, .rv-live-vitals {
   padding: 9px 11px;
   background: var(--glass);
-  border-left: 3px solid var(--role);
+  border-left: 3px solid var(--gold);
   border-radius: 10px;
   font-variant-numeric: tabular-nums;
   width: min(50vw,235px);
 }
 .rv-live-score div { display: flex; justify-content: space-between; gap: 5px; }
-.rv-live-score strong { color: var(--role); font-size: 14px; }
+.rv-live-score strong { color: var(--gold); font-size: 14px; }
 .rv-live-score time { font-size: 14px; }
 .rv-live-score small { font: 600 11px system-ui; color: #efdce0cc; }
 .rv-live-score meter {
@@ -91,7 +95,7 @@
 .rv-live-score meter::-moz-meter-bar { background: var(--ink-color); }
 .rv-live-tools { width: 139px; display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
 .rv-live-tools .rv-icon { width: 100%; }
-.rv-live-tools .rv-back { grid-column: span 2; color: var(--role); }
+.rv-live-tools .rv-back { grid-column: span 2; color: var(--gold); }
 .rv-live-tools .rv-water-levels { position: static; grid-column: span 2; width: 100%; font-size: 10px; padding: 5px; }
 .rv-live button { pointer-events: auto; }
 .rv-live-vitals {
@@ -115,7 +119,7 @@
   border-radius: 30px;
   padding: 7px 12px;
   font: 800 12px system-ui;
-  color: var(--role);
+  color: var(--gold);
   display: flex;
   align-items: center;
   gap: 4px;
@@ -144,7 +148,7 @@
   border-radius: 28px;
   border: 1px solid #ffe9d47a;
 }
-.rv-live-items button { background: var(--role); border-color: var(--role); color: var(--ink); }
+.rv-live-items button { background: var(--gold); border-color: var(--gold); color: var(--ink); }
 .rv-live-items small { border-radius: 6px; background: var(--glass); font: 700 11px/1.2 system-ui; padding: 4px 6px; }
 .rv-live .rv-dodge { position: absolute; right: var(--x); bottom: calc(var(--bottom) + 133px); }
 .rv-live .rv-dodge:disabled { opacity: .45; }
@@ -167,7 +171,7 @@
   overflow: auto;
   pointer-events: auto;
 }
-.rv-direct button { min-height: 44px; }
+.rv .rv-direct button { min-height: 44px; }
 .rv-live-pause .rv-back:hover { color: var(--gold); }
 @media (orientation:portrait) {
   .rv-brief { padding-top: max(29dvh, calc(var(--top) + 60px)); }
@@ -196,7 +200,7 @@
   .rv-live .rv-dodge { bottom: calc(var(--bottom) + 110px); }
 }
 
-.rv-practice { grid-column: span 2; }
+.rv-setup .rv-practice select { font-size: clamp(13px, 3.9vw, 16px); }
 .rv[data-kit-active=true] .rv-view-center { display:none; }
 .rv-kit-help label { display:inline-flex; align-items:center; min-height:42px; gap:6px; margin-right:12px; font-size:14px; }
 .rv-kit-help input { accent-color:var(--gold); width:18px; height:18px; }

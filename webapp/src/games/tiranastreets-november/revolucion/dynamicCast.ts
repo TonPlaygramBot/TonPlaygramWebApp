@@ -1,17 +1,17 @@
 import { fallPose, posing } from './arcadeGrip.mjs';
-import type { ArcadePose } from './arcadePose';
+import type { OfficerContact } from './arcadePose';
 import * as THREE from 'three';
 import { humanoidBones, solveHumanoidLimb } from '../street-career/humanoidRig.mjs';
-import type { startSession } from './session.mjs';
+import { crowdSizes, type startSession } from './session.mjs';
 import type { CrowdAgent as Agent } from './crowdSim.mjs';
 import type { loadCrowd } from './cast';
 import type { loadPolice } from './police';
 
-type March = { duel?: {player:ArcadePose} | null; elapsed: number; wet?: number; player: {x:number, z:number, vx:number, vz:number}; session?: ReturnType<typeof startSession> | null };
+type March = { contact?: OfficerContact; elapsed: number; player: {x:number, z:number, vx:number, vz:number}; session?: ReturnType<typeof startSession> | null };
 type Person = ReturnType<Awaited<ReturnType<typeof loadCrowd>>['createPerson']>;
 type Officer = ReturnType<Awaited<ReturnType<typeof loadPolice>>['officer']>;
 
-const capacity = 200;
+const capacity = Math.max(...crowdSizes);
 const phases = 4;
 const { smoothstep, damp } = THREE.MathUtils;
 
@@ -33,7 +33,8 @@ function bakeBody(actor: Person | Officer) {
     const position = source.getAttribute('position'), texel = source.getAttribute('uv');
     const colour = source.getAttribute('color');
     const material = skin.material as THREE.MeshStandardMaterial;
-    const tint = material.name.includes('skin') ? new THREE.Color(0xbc8265) :
+    const texturedSkin = material.name.includes('skin');
+    const tint = texturedSkin ? new THREE.Color(0xbc8265) :
       material.name.includes('boots') || material.name.includes('eyes') ? new THREE.Color(0x23252b) : material.color;
     const samples: number[] = [];
     parts.push({skin, samples});
@@ -54,6 +55,8 @@ function bakeBody(actor: Person | Officer) {
         cell.set(key, dst);
         samples.push(i);
         if (civilian) uv.push(u, .5);
+        else if (colour && material.vertexColors && texturedSkin)
+          colours.push(tint.r * colour.getX(i), tint.g * colour.getY(i), tint.b * colour.getZ(i));
         else if (colour && material.vertexColors) colours.push(colour.getX(i), colour.getY(i), colour.getZ(i));
         else colours.push(tint.r, tint.g, tint.b);
       }
@@ -316,7 +319,6 @@ function cameraFade() {
 // leaves the detailed region. Batches don't allocate a mixer per NPC.
 export function createDynamicCast(scene: THREE.Group, people: Person[], officers: Officer[]) {
   const roster = [...people,...officers].map(slot);
-  const player = roster[people.length];
   const marker = playerMarker();
   const fade = cameraFade();
   scene.add(marker);
@@ -382,7 +384,6 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
     const right = Math.cos(s.camera.yaw), forward = Math.sin(s.camera.yaw);
     const boom = Math.max(.1,Math.hypot(camera.position.x-march.player.x,camera.position.z-march.player.z));
     const rain = s.weather === 'rain' || s.director.event === 'rain';
-    if (s.police && !first && (rain || march.wet)) wet.push(player.actor.group);
     if (target) {
       // Renderer will transform this camera to city space later. Test the
       // same perspective now, before paying for any bone or pose updates.
@@ -401,7 +402,11 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       // Exclude a body crossing the lens, but keep the player collider active.
       if (camera.position.y < 2.1 && eye < .26) continue;
       const distance = (a.x - focus.x)**2 + (a.z - focus.z)**2;
-      pose.distance = Math.min(distance,eye) * (pose.slot ? .72 : 1);
+      // Keep the actor in the current warning or release on a real rig,
+      // even in a dense cluster with many closer bystanders.
+      const contact = march.contact;
+      const involved = contact && (a.id === contact.ownerId || a.id === contact.releasedId);
+      pose.distance = Math.min(distance,eye) * (involved ? .24 : pose.slot ? .72 : 1);
       order.push(a);
     }
     order.sort((a,b) => poses[a.id].distance - poses[b.id].distance);
@@ -423,7 +428,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
     for (const a of order) {
       const pose = poses[a.id];
       if (pose.selected && !pose.slot) {
-        const actor = roster.find(e => e.owner < 0 && e !== player && (
+        const actor = roster.find(e => e.owner < 0 && (
           'seed' in e.actor ? a.faction === 'marcher' : a.unit === e.actor.group.name));
         if (actor) {
           pose.slot = actor;
@@ -432,7 +437,8 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
           if (actor.skin) actor.skin.material = wardrobe.get(pose.colour)!;
         }
       }
-      const engaged = posing(a.duel);
+      const involved = a.id === march.contact?.ownerId || a.id === march.contact?.releasedId;
+      const engaged = involved || posing(a.duel);
       const down = calm ? 0 : fallPose(a.duel?.fall);
       const fall = calm || down ? 0 : a.state === 'stumble' ? smoothstep(a.stateTime,0,.42) :
         a.state === 'recover' ? 1 - smoothstep(a.stateTime,.08,.82) : 0;
@@ -456,7 +462,15 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       group.visible = true;
       if (a.wet || rain) wet.push(group);
       group.position.set(a.x,floor,a.z);
-      group.rotation.set(pitch,a.yaw,roll,'YXZ');
+      // Physics locks the pad's facing at the start of the animation. Blend
+      // the last part of the turn before the active frame, without moving AI.
+      let yaw = a.yaw;
+      if (a.faction === 'police' && a.duel?.action) {
+        const delta = -a.duel.facing - yaw;
+        yaw += Math.atan2(Math.sin(delta), Math.cos(delta)) *
+          smoothstep(a.duel.action.age,0,a.duel.action.wind);
+      }
+      group.rotation.set(pitch,yaw,roll,'YXZ');
       // Test the player-to-lens corridor in camera space. A nearby placard
       // can mask the whole action on a phone even when its owner stands aside.
       const x = a.x-march.player.x, z = a.z-march.player.z;
@@ -465,7 +479,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       const hideProp = engaged || (first ? ahead < 2.8 && side < 1.9 : follow && ahead < 1.5 && side < 1.9);
       const between = follow && ahead < -.1 && ahead > -boom && side < .56 &&
         1.1 - ahead*(camera.position.y-1.1)/boom < 1.96;
-      const ally = (a.faction === 'police') === s.police;
+      const ally = a.faction === 'marcher';
       const atLens = first && ahead > 0 && ahead < (ally ? 1.97 : .91) && side < .51;
       entry.elapsed += dt;
       const interval = pose.distance < 25 ? 0 : pose.distance < 64 ? 1/30 : 1/15;
@@ -482,33 +496,19 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
           .68 * (1 - Math.max(0,a.stateTime-.08)/.74);
         actor.arcade({...a.duel,fall:remaining},calm);
       } else {
-        actor.arcade?.(a.duel,calm);
+        if ('seed' in actor) actor.arcade?.(a.duel,calm);
+        else actor.arcade?.(a.duel,calm,march.contact,a.id);
         if (fall) (entry.balance ??= balance(actor)).apply(fall);
       }
       if (atLens || between) fade.fade(group);
     }
     batches.flush();
-    marker.visible = !first && (s.police || s.crowd.metrics.nearby >= 3 || s.camera.kind === 'overview' ||
+    marker.visible = !first && (s.crowd.metrics.nearby >= 3 || s.camera.kind === 'overview' ||
       s.camera.kind === 'spectator' || s.crowd.agents.length >= 100);
     if (marker.visible) {
       marker.position.set(march.player.x,floor+2.22,march.player.z);
       marker.quaternion.setFromRotationMatrix(view.lookAt(camera.position,marker.position,camera.up));
       marker.scale.setScalar(Math.max(.17, camera.position.distanceTo(marker.position)*.03));
-    }
-    if (s.police && !first) {
-      const officer = player.actor as Officer;
-      const { group } = officer;
-      const { x,z,vx,vz } = march.player;
-      group.visible = true;
-      group.position.set(x,floor,z);
-      const duel = march.duel?.player;
-      const brace = Math.max(duel?.guard ?? 0, s.guard ? 1 : s.action ? .72 : 0);
-      const flinch = Math.sin(Math.PI * smoothstep(s.impact,1.17,1.5));
-      const dodge = Math.sin(Math.PI * smoothstep(s.dash,0,.24));
-      group.rotation.set(calm ? 0 : .21*flinch-.09*brace, s.item.carried ? -s.camera.yaw : s.playerYaw, calm ? 0 : .15*dodge,'YXZ');
-      officer.animate(dt, Math.min(1,Math.hypot(vx,vz)/4), brace, 0, s.item.poseAge);
-      officer.arcade?.(duel, calm);
-      if (!calm && !posing(duel) && (brace || dodge)) (player.balance ??= balance(officer)).apply(.23*brace + .55*dodge);
     }
   }
   function dispose() {

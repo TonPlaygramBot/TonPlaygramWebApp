@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { artDuration, burstTimes, festivalFrame } from './artActions.mjs';
+import { artDuration, burstTimes, festivalColors, festivalFrame } from './artActions.mjs';
 
-// Red light in drifting haze, set to the same five beats as the skyline.
+// Reflected colour in drifting haze, set to the same beats as the skyline.
 // One instanced draw, with soft opacity for smoke and additive light for glints.
 export function createFestivalGlow() {
   const group = new THREE.Group();
@@ -40,6 +40,7 @@ export function createFestivalGlow() {
   geometry.instanceCount = particles.length / 4;
   const uniforms = {
     age: {value: 0}, pulse: {value: 0}, strength: {value: 0},
+    wash: {value: new THREE.Color(festivalColors[0])},
     center: {value: new THREE.Vector3()}, grain: {value: grain}
   };
   const material = new THREE.ShaderMaterial({
@@ -82,7 +83,7 @@ export function createFestivalGlow() {
             p.x += .39 * t;
             p.z -= .18 + .64 * t;
             p.y += .36 * sin(angle) + t * (.09 + seed * .43);
-            // Thin the foreground wisps so the five lights remain legible.
+            // Thin the foreground wisps so the stars remain legible.
             float foreground = (modelViewMatrix * vec4(p - center, 0.)).z;
             opacity *= 1. - .72 * smoothstep(-.18, .27, foreground);
             span = vec2(1.24, .96) * (.28 + .28 * seed + u * .54);
@@ -104,6 +105,7 @@ export function createFestivalGlow() {
     fragmentShader: `
       uniform sampler2D grain;
       uniform float age;
+      uniform vec3 wash;
       varying vec2 coord;
       varying vec4 mvData;
       void main() {
@@ -113,7 +115,7 @@ export function createFestivalGlow() {
         float alpha = mvData.y;
         float heat = mvData.z;
         float seed = mvData.w;
-        vec3 color = vec3(1., .007, .018);
+        vec3 color = wash;
         float cover = 0.;
         if (layer < .5) {
           float mottling = texture2D(grain, coord * vec2(.28,.95)).r;
@@ -127,12 +129,12 @@ export function createFestivalGlow() {
             + .16 * texture2D(grain, uv * 4.42).r + .08 * texture2D(grain, uv * 9.6).r;
           float edge = 1. - smoothstep(.08, .98, d + (.5 - n) * .92);
           alpha *= .28 * edge * smoothstep(.2, .83, n);
-          color = mix(vec3(.36, .415, .48) * (.67 + .64 * n), vec3(1., .017, .035), heat);
+          color = mix(vec3(.36, .415, .48) * (.67 + .64 * n), wash, heat);
           cover = .95 - .23 * heat;
         } else if (layer < 2.5) {
           alpha *= (.2 + .55 * heat) * exp(-4.5 * d) * (1. - d);
         } else {
-          color = mix(vec3(1., .015, .003), vec3(1., .87, .53), exp(-32. * d) * heat);
+          color = mix(wash, vec3(1., .87, .53), exp(-32. * d) * heat);
           alpha *= .47 * exp(-4. * d) + .86 * exp(-27. * d);
         }
         gl_FragColor = vec4(color, cover * alpha);
@@ -154,8 +156,10 @@ export function createFestivalGlow() {
       if (center) uniforms.center.value.copy(center);
       else uniforms.center.value.set(0, 1.2, -.65);
       // Reduced motion keeps a steady pool of red light and still smoke.
+      const frame = festivalFrame(showAge, reduced);
       uniforms.age.value = reduced ? 1.45 : showAge;
-      uniforms.pulse.value = reduced ? .14 : festivalFrame(showAge).glow;
+      uniforms.pulse.value = reduced ? .14 : frame.glow;
+      uniforms.wash.value.setHex(festivalColors[reduced ? 0 : Math.max(0,frame.lit-1)]);
       uniforms.strength.value = THREE.MathUtils.smoothstep(showAge, .38, .72)
         * THREE.MathUtils.smoothstep(duration - showAge, 0, .86) * (reduced ? .55 : 1)
         * (firstPerson ? .42 : 1);

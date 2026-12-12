@@ -84,7 +84,7 @@ export function createGearDisplays(scene: THREE.Group, models: Record<GearId, TH
     const yaw = camera?.yaw ?? 0;
     const sin = Math.sin(yaw), cos = Math.cos(yaw);
     const focus = camera?.kind === 'spectator' && camera.detached ? camera : march.player;
-    const show = !hidden && !march.session?.police && march.gearPickups.length > 0;
+    const show = !hidden && march.gearPickups.length > 0;
     const names = !first && !march.duel.player.selected && !march.art && !neonActive(march.neon) &&
       (!camera || camera.kind === 'follow' || camera.kind === 'orbit');
     for (let i = 0; i < displays.length; i++) {

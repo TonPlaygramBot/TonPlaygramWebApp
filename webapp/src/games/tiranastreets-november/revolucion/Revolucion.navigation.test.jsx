@@ -81,14 +81,15 @@ afterEach(() => {
 
 test('sandbox uses the same street, pauses the whole clock and resets without changing story', async () => {
   expect(last().stage).toBe(2);
-  click('.rv-modes button:nth-child(4)');
+  click('.rv-modes button:nth-child(3)');
   const select = host.querySelector('.rv-setup select');
-  select.value = '200';
+  expect(Array.from(select.options, o => o.value)).toEqual(['30','60','100']);
+  select.value = '100';
   act(() => select.dispatchEvent(new Event('change', { bubbles:true })));
   click('.rv-primary');
   await frame();
   const state = last();
-  expect(state.session.crowd.agents).toHaveLength(200);
+  expect(state.session.crowd.agents).toHaveLength(100);
   click('.rv-live-tools button[aria-expanded]');
   click('.rv-direct button:nth-child(4)');
   await frame();
@@ -108,7 +109,7 @@ test('sandbox uses the same street, pauses the whole clock and resets without ch
   await frame();
   expect(last()).not.toBe(state);
   expect(last().session.director.count).toBe(0);
-  expect(last().session.crowd.agents).toHaveLength(200);
+  expect(last().session.crowd.agents).toHaveLength(100);
   click('[aria-label="Pause"]');
   click('.rv-live-pause .rv-back:nth-last-child(2)');
   click('.rv-modes button:first-child');
@@ -119,23 +120,45 @@ test('sandbox uses the same street, pauses the whole clock and resets without ch
   expect(localStorage.getItem(saveKey)).toBe(save);
 });
 
-test('winning the police shift shows its own result without storing a chapter win', async () => {
+test('only Turi is playable and an arrest can be resisted without writing campaign progress', async () => {
   const write = vi.spyOn(Storage.prototype, 'setItem');
+  expect(Array.from(host.querySelectorAll('.rv-modes button'), b => b.textContent))
+    .toEqual(['Story', 'Free Protest', 'Riot Sandbox']);
   click('.rv-modes button:nth-child(3)');
-  expect(host.querySelector('.rv-district-choice')).toBeNull();
+  expect(host.querySelector('.rv-setup').textContent).not.toMatch(/Police|NPC/);
+  expect(host.querySelector('.rv-roster').textContent).toContain('Protestues');
   click('.rv-primary');
   await frame();
-  expect(host.querySelector('.rv-city')).toBeNull();
-  const s = last(), u = s.session;
-  for (let i = 0; i < 7200 && !s.outcome; i++) {
-    const buddy = u.escort.id >= 0;
-    step(s, {
-      x: -(u.target.x - s.player.x)*.82, y:(u.target.z - s.player.z)*.82,
-      action: u.near && !buddy, guard: u.near && buddy, sprint: !u.near
-    }, 1/60);
-  }
+  const s = last(), a = s.session.crowd.agents[0];
+  Object.assign(s.player, { x: a.x, z: a.z + .8 });
+  step(s, {x:0, y:0, action:true}, 1/60);
   await frame();
-  expect(host.querySelector('.rv-live-pause h2').textContent).toBe('Safe passage');
+  const resist = host.querySelector('.rv-resist');
+  expect(resist).toBeTruthy();
+  resist.setPointerCapture = vi.fn();
+  const touch = type => act(() => {
+    const e = new MouseEvent(type, {bubbles:true, cancelable:true});
+    Object.defineProperty(e, 'pointerId', {value:42});
+    resist.dispatchEvent(e);
+  });
+  touch('pointerdown');
+  touch('pointercancel');
+  await frame();
+  expect(s.contact.resistance).toBe(0);
+  touch('pointerdown');
+  await frame();
+  expect(resist.setPointerCapture).toHaveBeenCalledWith(42);
+  expect(s.contact.resistance).toBeGreaterThan(0);
+  click('[aria-label="Pause"]');
+  click('.rv-live-pause .rv-primary');
+  await frame();
+  expect(s.resistHeld).toBe(false);
+  key('KeyH');
+  for (let i = 0; i < 12; i++) await frame();
+  key('KeyH','keyup');
+  expect(s.contact.respite).toBeGreaterThan(0);
+  expect(host.querySelector('.rv-resist')).toBeNull();
+  expect(host.querySelector('.rv-released')).toBeTruthy();
   expect(write).not.toHaveBeenCalled();
 });
 
@@ -185,7 +208,7 @@ test('story pause drops buffered buttons and cancels an Ink hold without spendin
 });
 
 test('a short tag press survives a sub-tick frame and sends its result to audio once', async () => {
-  click('.rv-modes button:nth-child(4)');
+  click('.rv-modes button:nth-child(3)');
   const practice = host.querySelector('.rv-practice select');
   practice.value = 'contact';
   act(() => practice.dispatchEvent(new Event('change', { bubbles: true })));
@@ -212,7 +235,7 @@ test('a short tag press survives a sub-tick frame and sends its result to audio 
   expect(playerSounds()).toHaveLength(1);
 });
 
-test('equipped session dodge, camera transitions and changing sides use distinct input state', async () => {
+test('equipped session dodge, camera transitions and changing modes use distinct input state', async () => {
   click('.rv-modes button:nth-child(2)');
   click('.rv-primary');
   await frame();
@@ -244,21 +267,18 @@ test('equipped session dodge, camera transitions and changing sides use distinct
   click('.rv-modes button:nth-child(3)');
   click('.rv-primary');
   await frame();
-  const police = last();
-  expect(police.session.police).toBe(true);
-  expect(police.duel).not.toBe(old.duel);
-  expect(police.duel.player.selected).toBeNull();
-  expect(police.duel.commands).toHaveLength(0);
-  expect(police.duel.defending || police.duel.held || police.session.guard).toBe(false);
+  const fresh = last();
+  expect(fresh.session.mode).toBe('sandbox');
+  expect(fresh.session).not.toHaveProperty('police');
+  expect(fresh.duel).not.toBe(old.duel);
+  expect(fresh.duel.player.selected).toBeNull();
+  expect(fresh.duel.commands).toHaveLength(0);
+  expect(fresh.duel.defending || fresh.duel.held || fresh.session.guard).toBe(false);
   click('.rv-kit-toggle');
   expect(host.querySelector('.rv-kit-sheet')).toBeTruthy();
-  expect(host.querySelector('.rv-original')).toBeNull();
-  expect(host.querySelector('.rv-art, .rv-neon, .rv-cheer, .rv-gear')).toBeNull();
-  key('Digit1');
-  key('Digit6');
-  await frame();
-  expect(police.art).toBeNull();
-  expect(police.neon.age).toBe(-1);
+  expect(host.querySelectorAll('.rv-original-actions button')).toHaveLength(8);
+  expect(fresh.art).toBeNull();
+  expect(fresh.neon.age).toBe(-1);
   expect(localStorage.getItem(saveKey)).toBe(save);
 });
 
@@ -300,7 +320,7 @@ test.each([['.rv-tag', 'held'], ['.rv-tag-guard', 'defending']])(
   expect(s.duel.player.guard).toBe(0);
 });
 
-const turiModes = [['Story', 1], ['Free Protest', 2], ['Turi Sandbox', 4]];
+const turiModes = [['Story', 1], ['Free Protest', 2], ['Turi Sandbox', 3]];
 const walks = turiModes.slice(1);
 
 async function launchMode(mode) {

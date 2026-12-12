@@ -27,7 +27,7 @@ function createBrain(a, seed) {
 
 function available(s, actor) {
   return actor.visible !== false && !actor.hidden && !actor.held &&
-    actor.id !== s.duel.partner && actor.id !== s.session?.escort?.id && actor.state !== 'surrender' &&
+    actor.id !== s.duel.partner && actor.id !== s.contact?.ownerId && actor.state !== 'surrender' &&
     actor.duel && actor.duel.health > 0 && !actor.duel.reach;
 }
 
@@ -53,6 +53,7 @@ function destination(b, x, z) {
 
 function avoidField(s, a, b) {
   for (const field of s.duel.zones) {
+    if (field.cosmetic) continue;
     if (field.age < 0 || field.age >= field.life) continue;
     const dx = a.x - field.x, dz = a.z - field.z;
     const distance = Math.hypot(dx, dz);
@@ -75,7 +76,7 @@ function notice(s, a, b, playerOpen) {
   function inspect(other) {
     const player = other === s.player;
     if (!player && (a === other || !available(s, other))) return;
-    const ally = (player ? (s.session?.police ? 'police' : 'marcher') : other.faction) === a.faction;
+    const ally = (player ? 'marcher' : other.faction) === a.faction;
     const dx = other.x - a.x, dz = other.z - a.z, d2 = dx * dx + dz * dz;
     if (d2 > (ally ? aidDistance : closest) || player && d2 > 3 ** 2) return;
     const stats = player ? s.duel.player : other.duel;
@@ -94,7 +95,7 @@ function notice(s, a, b, playerOpen) {
     }
   }
   const view = s.session?.camera?.kind;
-  if (playerOpen && view !== 'spectator' && view !== 'overview' &&
+  if (playerOpen && !s.contact?.risk && !s.contact?.respite && view !== 'spectator' && view !== 'overview' &&
       !s.player.hidden && s.player.visible !== false) inspect(s.player);
   const crowd = s.session?.crowd;
   if (crowd?.tick) nearbyActors(crowd, a, sight, inspect);

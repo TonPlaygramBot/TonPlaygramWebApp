@@ -11,7 +11,15 @@ export const printImage = {
 };
 export const releaseTime = .42;
 export const paintTime = 1.06;
-export const burstTimes = [.65, 1.15, 1.65, 2.15, 2.65];
+// Opening, colour change, finale. The sign, haze, sound and skyline all
+// advance on the same half-second beat regardless of the render rate.
+export const festivalColors = [
+  0xff0725, 0xd60037, 0xff943d,
+  0x59ecff, 0x9566ff, 0xff4083,
+  0xe40a22, 0xffaa36, 0xff001c
+];
+export const burstTimes = festivalColors.map((_, i) => .65 + .5*i);
+const skyDuration = 6.1; // Hold the finale for 1.45 seconds.
 const exhibitDuration = 3.6;
 
 /** @param {ArtKind} kind */
@@ -31,7 +39,7 @@ export function sculptureScale(age) {
 export function artDuration(kind) {
   if (isPrint(kind)) return exhibitDuration;
   if (kind === 'flour') return 2.65;
-  return kind === 'fireworks' ? 4.1 : 1.95;
+  return kind === 'fireworks' ? skyDuration : 1.95;
 }
 
 // The sign and sky share one timeline, even when a frame skips over a beat.

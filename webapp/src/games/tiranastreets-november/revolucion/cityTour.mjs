@@ -3,7 +3,7 @@ import { cancelArcade } from './arcade.mjs';
 import { stepCamera } from './sessionCamera.mjs';
 
 export function supportsWalk(config) {
-  return !!config && !config.police && (config.mode === 'free' || (config.mode === 'sandbox' && !config.practice));
+  return !!config && (config.mode === 'free' || (config.mode === 'sandbox' && !config.practice));
 }
 
 // A venue changes the opening crowd beat and the seeded simulation, never

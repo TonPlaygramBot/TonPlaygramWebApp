@@ -6,6 +6,7 @@ import { keepInLane } from './streetLayout.mjs';
 export function startView() {
   return {
     enabled: true,
+    panorama: false,
     held: /** @type {Display | undefined} */ (undefined),
     yaw: 0, pitch: 0,
     surface: /** @type {'metal'|'plastic'} */ ('metal'),
@@ -19,7 +20,10 @@ export function displayKind(s) {
 
 export function look(view, dx, dy) {
   if (!view.enabled) return;
-  view.yaw = Math.max(-1.35, Math.min(1.35, view.yaw + dx));
+  const yaw = view.yaw + dx;
+  if (view.panorama) {
+    view.yaw = Math.abs(yaw) <= Math.PI ? yaw : Math.atan2(Math.sin(yaw), Math.cos(yaw));
+  } else view.yaw = Math.max(-1.35, Math.min(1.35, yaw));
   view.pitch = Math.max(-.44, Math.min(.44, view.pitch + dy));
 }
 
@@ -28,17 +32,20 @@ export function look(view, dx, dy) {
 export function updateView(s, previousAge) {
   const v = s.view;
   const kind = displayKind(s);
+  v.panorama = !s.session && kind === 'fireworks';
   if (!kind || !v.enabled) {
     v.yaw = v.pitch = 0;
     v.held = undefined;
   }
   if (previousAge < 0 && kind === 'stone') v.surface = v.surface === 'metal' ? 'plastic' : 'metal';
   if (kind === 'fireworks') {
+    // Live follow/orbit views have their own pitch even though the Story
+    // first-person lens is off. Snapshot that view, never steer the camera.
+    const camera = s.session?.camera;
     for (let i = 0; i < burstTimes.length; i++) {
       if (previousAge >= burstTimes[i]) continue;
-      // Follow and orbit cameras can face either way on a live walk.
-      v.blooms[i].yaw = s.session?.camera.yaw ?? v.yaw;
-      v.blooms[i].pitch = v.pitch;
+      v.blooms[i].yaw = camera?.yaw ?? v.yaw;
+      v.blooms[i].pitch = camera?.pitch ?? v.pitch;
     }
   }
 }

@@ -23,7 +23,7 @@ function run(s, count = 1) {
 // Practice uses the same crowd, rigs and fixed-step clocks as free sessions.
 // Assert against the practice partner, not the order of ambient NPC events.
 for (const kind of ['pad', 'chalk', 'ink', 'bloom']) {
-  test(kind + ' resolves once in each practice lane for either player role', () => {
+  test(kind + ' resolves once in each practice lane with current or legacy role settings', () => {
     for (const police of [false, true]) for (const lane of ['contact', 'guard', 'panel']) {
       const s = practice(lane, police);
       const d = s.duel;
@@ -65,8 +65,8 @@ for (const kind of ['pad', 'chalk', 'ink', 'bloom']) {
       assert.equal(cue.target, lane === 'panel' ? null : d.partner);
       assert.equal(cue.material, { contact: 'body', guard: 'shield', panel: 'glass' }[lane]);
       assert.equal(cue.result, { contact: 'hit', guard: 'blocked', panel: 'miss' }[lane]);
-      assert.equal(d.score, lane === 'contact' ? 1 : 0);
-      const cost = lane === 'contact' ? kits[kind].points : 0;
+      assert.equal(d.score, lane === 'contact' && kind !== 'bloom' ? 1 : 0);
+      const cost = lane === 'contact' && !['bloom','pad'].includes(kind) ? kits[kind].points : 0;
       assert.equal(other.duel.armor, Math.max(0, armor - cost));
       assert.equal(other.duel.health, health - Math.max(0, cost - armor));
       assert.equal(cue.points, health - other.duel.health);
@@ -346,6 +346,7 @@ test('an exhausted participant recovers in place before the protection timer exp
   const s = practice('contact', true);
   const d = s.duel, partner = d.actors[d.partner];
   const pose = partner.duel;
+  pose.armor = 0;
   pose.health = 1;
   select(s, 'chalk');
   tap(s);
@@ -364,7 +365,7 @@ test('an exhausted participant recovers in place before the protection timer exp
   assert.equal(d.score, 1);
 });
 
-test('a blocking drill stays ready between kit changes for both roles', () => {
+test('a blocking drill stays ready between kit changes with current or legacy role settings', () => {
   for (const police of [false, true]) {
     const s = practice('guard', police);
     for (const kind of Object.keys(kits)) {
@@ -410,7 +411,7 @@ if (process.env.RV_BENCH === '1') {
   test('measure live Sandbox with local exchanges and all four items', t => {
     const items = Object.keys(kits);
     const warmup = 600, samples = 2400;
-    for (const count of [30, 60, 100, 200]) {
+    for (const count of [30, 60, 100]) {
       const s = begin(0, false, { ...preset('sandbox'), count });
       const times = [];
       for (let i = 0; i < warmup + samples; i++) {
@@ -427,8 +428,70 @@ if (process.env.RV_BENCH === '1') {
       assert.equal(s.outcome, '');
       assert.ok(s.duel.engaged && s.duel.serial >= 10);
       times.sort((a,b) => a-b);
-      t.diagnostic(count + ' NPCs · median ' + times[samples / 2].toFixed(3) + ' ms · p95 ' +
+      t.diagnostic(count + ' participants · median ' + times[samples / 2].toFixed(3) + ' ms · p95 ' +
         times[samples * .95].toFixed(3) + ' ms · ' + s.duel.serial + ' total actions');
     }
   });
 }
+
+test('two foam blocks rest just that panel and it returns with its owner unharmed', () => {
+  const s = practice('guard');
+  const d = s.duel, a = d.actors[d.partner];
+  select(s, 'pad');
+  for (let n = 1; n <= 2; n++) {
+    tap(s);
+    run(s, 90);
+    assert.equal(d.last.result, 'blocked');
+    assert.equal(!!d.last.panelReset, n === 2);
+    assert.equal(d.sounds.filter(e => e.author === -1).length, n);
+    assert.equal(a.duel.guard, n === 2 ? 0 : 1);
+    assert.equal(a.duel.panelDown, n === 2);
+    assert.equal(a.duel.health, 100);
+    assert.equal(a.duel.armor, 20);
+  }
+  run(s, 90);
+  assert.equal(a.duel.panelRest, 0);
+  assert.equal(a.duel.panelDown, false);
+  assert.equal(a.duel.guard, 1);
+});
+
+test('festival capsules colour one truck per contact without changing the water cycle', () => {
+  const s = practice();
+  const [first, second] = s.trucks;
+  Object.assign(s.player, {x:first.x, z:first.z+6});
+  select(s, 'bloom');
+  for (let n = 1; n <= 4; n++) {
+    tap(s);
+    run(s, 110);
+    assert.equal(s.duel.last.vehicle, 0);
+    assert.equal(s.duel.score, n);
+    assert.equal(s.duel.player.ammo.bloom, 5 - n);
+    assert.equal(first.colour, Math.min(3, n));
+    assert.equal(second.colour, 0);
+    assert.equal(first.state, 'parked');
+    assert.equal(first.water, 1);
+  }
+  assert.equal(practice().trucks[0].colour, 0);
+});
+
+test('a nearer panel or participant intercepts Bloom without painting the truck or affecting people', () => {
+  for (const lane of ['contact', 'guard', 'panel']) {
+    const s = practice(lane);
+    const a = s.duel.actors[s.duel.partner];
+    Object.assign(s.trucks[0], {x:0, z:-8, homeZ:-8});
+    select(s,'bloom');
+    tap(s);
+    for (let frame = 0; frame < 95; frame++) {
+      run(s);
+      assert.equal(a.duel.slow, 0);
+      assert.equal(s.duel.player.slow, 0);
+    }
+    assert.equal(s.duel.last.vehicle, undefined);
+    assert.equal(s.trucks[0].colour, 0);
+    assert.equal(s.duel.score, 0);
+    assert.equal(s.duel.sounds.filter(e => e.author === -1).length, 1);
+    assert.equal(a.duel.armor, 20);
+    assert.equal(a.duel.health, 100);
+    assert.equal(a.duel.panelTags, 0);
+  }
+});

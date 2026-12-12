@@ -6,19 +6,19 @@ import {
 } from '../webapp/src/games/tiranastreets-november/revolucion/interaction.mjs';
 import { createTrucks } from '../webapp/src/games/tiranastreets-november/revolucion/waterCycle.mjs';
 
-function setup(police = false) {
-  const state = createInteraction(police);
+function setup(yaw = 0) {
+  const state = createInteraction();
   const frame = {
-    player: { x: 0, z: police ? -14 : 0, vx: 0, vz: 0 }, police, yaw: police ? Math.PI : 0,
+    player: { x: 0, z: 0, vx: 0, vz: 0 }, yaw,
     agents: [], stage: 0, trucks: createTrucks(0)
   };
   const tick = (use = false, dt = 1/60) => stepInteraction(state, frame, use, dt);
   return { state, frame, tick };
 }
 
-test('both roles can pick up, equip, hold and pass one ball on the rig clock', () => {
-  for (const police of [false, true]) {
-    const { state, frame, tick } = setup(police);
+test('Turi can pick up, equip, hold and pass one ball on the rig clock in either orientation', () => {
+  for (const yaw of [0, Math.PI]) {
+    const { state, frame, tick } = setup(yaw);
     const { ball, pad } = state;
     const near = { ...pad, morale: 75, resolve: 97, tension: 10 };
     const far = { ...near, z: -50 };
@@ -148,13 +148,20 @@ test('the street props reuse and release all textures, materials and shared geom
   }
   const { frame, state, tick } = setup();
   const ball = group.children.find(mesh => mesh.geometry.type === 'SphereGeometry');
+  const palm = ball.position.clone().set(.23, 1.1, -.31);
   const transforms = [];
   for (let i = 0; i < 240; i++) {
     tick(i < 3);
+    if (state.phase === 'equipped') {
+      frame.first = false;
+      update(state, frame, true, palm);
+      assert.ok(ball.position.distanceTo(palm) < ballRadius);
+      assert.equal(ball.rotation.y, 0);
+    }
     frame.first = true;
-    update(state, frame, true);
+    update(state, frame, true, palm);
     if (state.phase === 'loose') transforms.push(ball.rotation.toArray());
-    if (state.phase === 'equipped') assert.ok(ball.position.z < frame.player.z);
+    if (state.phase === 'equipped') assert.ok(ball.position.z < frame.player.z - 1);
     for (const mesh of group.children) {
       assert.ok(resources.has(mesh.geometry) && resources.has(mesh.material));
       assert.ok(mesh.position.toArray().every(Number.isFinite));
@@ -184,11 +191,11 @@ test('offscreen directions use the view and returning trucks do not hide pickups
   assert.ok(state.hint.includes('←'));
 });
 
-test('sandbox passes reach the real session, score once and grant relief in both roles', async () => {
+test('passes score once and grant relief in both live modes at every available crowd size', async () => {
   const { begin, step } = await import('../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs');
-  const { preset } = await import('../webapp/src/games/tiranastreets-november/revolucion/session.mjs');
-  for (const police of [false, true]) for (const count of [30, 60, 100, 200]) {
-    const march = begin(0, false, { ...preset('sandbox'), police, count });
+  const { crowdSizes, preset } = await import('../webapp/src/games/tiranastreets-november/revolucion/session.mjs');
+  for (const mode of ['free','sandbox']) for (const count of crowdSizes) {
+    const march = begin(0, false, { ...preset(mode), count });
     const session = march.session;
     march.resolve = 44;
     const idle = { x: 0, y: 0, action: false, sprint: false, use: false };
