@@ -90,7 +90,7 @@ Pick up the red inflatable baseball bat marked **27** near the start of any stor
 
 Tap **Laser** or press **6** for a fan of stage lights and three musical stars above Turi. When **Slingshot** lights up, tap it or press **7** before the bar runs out. An elastic ribbon pops the stars in sequence. The third note grants five seconds of free sprint and restores up to ten resolve, once per objective. Replaying the combo still plays the show.
 
-Both buttons work from the start of every story mission. Slingshot also plays on its own without a bonus. In both camera views Turi lifts a carved wooden souvenir as the three notes play. The matching model on the street is a separate sprint collectible. The light show, street art and cheer take turns, and Turi can keep walking. The show has no effect on people, vehicles, drones or street hazards. Reduced motion keeps the camera steady during the follow view, holds the stars and lights in place, and fades the confetti.
+Both buttons work from the start of every story mission. Slingshot also plays on its own without a bonus. In both camera views Turi lifts the carved souvenir in his left hand. His right hand spreads a festival ribbon to the side. Three silver beads stay on the ribbon and light up in time with the three notes. The matching model on the street is a separate sprint collectible. The light show, street art and cheer take turns, and Turi can keep walking. The show has no effect on people, vehicles, drones or street hazards. Reduced motion keeps the follow camera steady, holds the ribbon and stars still and fades the confetti.
 
 ### Street art
 

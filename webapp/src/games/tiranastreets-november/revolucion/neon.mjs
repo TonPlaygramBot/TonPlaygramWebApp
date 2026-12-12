@@ -4,6 +4,7 @@
 export const lightDuration = 4.2;
 export const starsReady = .65;
 export const popTimes = [.55, .82, 1.09];
+export const noteColors = [0xb45bff, 0xffbd28, 0x11edff];
 export const slingDuration = 1.9;
 export const neonBonus = { resolve: 10, boost: 5 };
 
