@@ -1,24 +1,58 @@
 import clipping from 'polygon-clipping';
 
-export function roadRing(road, width = road.w, extension = .06) {
+/** Consecutive segments of a mapped local street share an outer corner.
+ * Keep the source centreline and existing inner overlap. A signed tangent
+ * of half the turn lets asphalt, its clipping mask and the wider footway
+ * meet at their own widths. Never join independent ways or sharp turns. */
+export function roadBendCaps(roads) {
+  const caps = new WeakMap();
+  for (let i=1; i<roads.length; i++) {
+    const a=roads[i-1], b=roads[i];
+    if (!a.way || a.way!==b.way || a.w!==b.w || !(a.w>0 && a.w<=8) ||
+        a.walk || b.walk || a.tunnel || b.tunnel || a.bridge || b.bridge ||
+        a.layer!==b.layer || a.highway!==b.highway ||
+        (a.highway!=='residential' && a.highway!=='living_street' && a.highway!=='service') ||
+        a.b[0]!==b.a[0] || a.b[1]!==b.a[1] || a.nodeB!==b.nodeA) continue;
+    const ax=a.b[0]-a.a[0], az=a.b[1]-a.a[1], bx=b.b[0]-b.a[0], bz=b.b[1]-b.a[1];
+    const lengthA=Math.hypot(ax,az), lengthB=Math.hypot(bx,bz);
+    const dot=ax*bx+az*bz;
+    if (dot<=0 || Math.min(lengthA,lengthB)<.5) continue;
+    const turn=(ax*bz-az*bx)/(lengthA*lengthB+dot);
+    // Bound the reach at the outside of even the widest apron. On very
+    // short runs leave the original cap rather than projecting past it.
+    const reach=Math.abs(turn)*(a.w/2+1.9);
+    if (!(reach>.06 && reach<=Math.min(1.9,lengthA*.7,lengthB*.7))) continue;
+    const start=caps.get(a);
+    if (start) start[1]=turn;
+    else caps.set(a,[0,turn]);
+    caps.set(b,[turn,0]);
+  }
+  return caps;
+}
+
+export function roadRing(road, width = road.w, extension = .06, caps) {
   const [ax, az] = road.a, [bx, bz] = road.b;
   const length = Math.hypot(bx - ax, bz - az);
   if (length < .01 || !Number.isFinite(width) || width <= 0) return null;
   const ux = (bx - ax) / length, uz = (bz - az) / length;
   const nx = -uz * width / 2, nz = ux * width / 2;
-  return [[ax-ux*extension+nx,az-uz*extension+nz], [bx+ux*extension+nx,bz+uz*extension+nz],
-    [bx+ux*extension-nx,bz+uz*extension-nz], [ax-ux*extension-nx,az-uz*extension-nz]];
+  const bend=caps?.get(road);
+  const start=bend ? bend[0]*width/2 : 0, end=bend ? bend[1]*width/2 : 0;
+  const al=Math.max(extension,-start), ar=Math.max(extension,start);
+  const bl=Math.max(extension,-end), br=Math.max(extension,end);
+  return [[ax-ux*al+nx,az-uz*al+nz], [bx+ux*bl+nx,bz+uz*bl+nz],
+    [bx+ux*br-nx,bz+uz*br-nz], [ax-ux*ar-nx,az-uz*ar-nz]];
 }
 
 /** Index the complete carriageway, including neighbouring cells and bridges.
  * Walkways and building aprons subtract this same mask. No map points move. */
 export function roadSurfaceIndex(roads, size = 64, {groundOnly=false, includePaving=false} = {}) {
-  const bins = new Map();
+  const bins = new Map(), caps = roadBendCaps(roads);
   for (const road of roads) {
     if (road.tunnel || ((groundOnly || includePaving) && road.bridge)) continue;
-    const pavement = includePaving ? generatedPavingRing(road) : null;
+    const pavement = includePaving ? generatedPavingRing(road,caps) : null;
     if (road.walk && !pavement) continue;
-    const ring = pavement || roadRing(road, road.w + .04, .1);
+    const ring = pavement || roadRing(road, road.w + .04, .1,caps);
     if (!ring) continue;
     const item = {ring:snapRing(ring), bounds: bounds(ring)};
     const [x0,z0,x1,z1] = item.bounds;
@@ -62,11 +96,11 @@ export function bounds(ring) {
 }
 
 /** Stable rectangular chunks clip at their boundary; no duplicate cell seams. */
-export function splitRoadCells(roads, size = 240) {
+export function splitRoadCells(roads, size = 240, caps = roadBendCaps(roads)) {
   const cells = new Map();
   for(const road of roads){
     if(road.tunnel)continue;
-    const ring=isShallvaretFrontage(road)?generatedPavingRing(road):roadRing(road,road.w+(road.walk||road.bridge?0:3.8));if(!ring)continue;
+    const ring=isShallvaretFrontage(road)?generatedPavingRing(road):roadRing(road,road.w+(road.walk||road.bridge?0:3.8),.06,caps);if(!ring)continue;
     const [x0,z0,x1,z1]=bounds(ring);
     for(let x=Math.floor(x0/size);x<=Math.floor(x1/size);x++)for(let z=Math.floor(z0/size);z<=Math.floor(z1/size);z++){
       const key=`${x}:${z}`;
@@ -123,7 +157,7 @@ function isShallvaretFrontage(road){
   (road.name==='Rruga Dëshmorët e 4 Shkurtit'||road.name==='Rruga Ibrahim Rugova')&&
   [road.a,road.b].every(([x,z])=>x>=-158.66&&x<=-111.67&&z>=211.69&&z<=433.92);
 }
-export function generatedPavingRing(road){
+export function generatedPavingRing(road,caps){
  if(road.bridge)return null;
  // Tirana Municipality documents a 2.5 m sidewalk, without widening the
  // carriageway, between Myslym Shyri and the Lana bridge at Shallvaret:
@@ -151,5 +185,5 @@ export function generatedPavingRing(road){
   const half=(road.w+3.8)/2,ox=-dz/length*half/2,oz=dx/length*half/2;
   return roadRing({...road,a:[road.a[0]+ox,road.a[1]+oz],b:[road.b[0]+ox,road.b[1]+oz]},half);
  }
- return roadRing(road,road.w+(road.walk?0:3.8));
+ return roadRing(road,road.w+(road.walk?0:3.8),.06,caps);
 }

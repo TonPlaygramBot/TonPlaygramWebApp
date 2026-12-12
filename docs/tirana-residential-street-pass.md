@@ -34,6 +34,8 @@ The yards use the existing 72 m grid. The gate and its return walls stay togethe
 
 Street materials respect previously authored corridors first. Local fallbacks use the existing road geometry and tags to distinguish service drives, residential lanes, concrete, pavers, steps and compacted surfaces. A short, nearby batch of road surfaces can appear before the district finishes, then yields to the completed mesh. Local sidewalks share the existing streaming budget. Paint follows the unmarked-road tag and keeps gaps at the mouths of connected, at-grade branches. Existing mapped crossings remain.
 
+The asphalt, generated footways and surface clipping masks meet at shared outside corners on gentle bends of consecutive residential, living street and service segments. They use a separate corner for each width. This is a visual treatment of equal-width segments in the same mapped way. It leaves junctions between independent ways, sharp turns, grade changes and bridges in their previous geometry.
+
 ## Reproduction
 
 Run from the repository root with the existing webapp dependencies.
@@ -42,7 +44,7 @@ Run from the repository root with the existing webapp dependencies.
 node webapp/scripts/compile-tirana-residential-yards.mjs
 node --test test/tiranaResidentialYard*.test.*js test/tiranaYardEntrance.test.mjs test/tiranaNeighbourhoodRoofs.test.cjs
 node --test test/tiranaBoundaryFinishes.test.mjs test/tiranaOrdinaryBoundaryRendering.test.cjs test/tiranaMappedPerimeterWalls*.test.mjs
-node --test test/tiranaStreetFinishes.test.mjs test/tiranaDistrictStartup.test.cjs test/tiranaStreetDetail*.test.mjs
+node --test test/tiranaStreetFinishes.test.mjs test/tiranaResidentialBends.test.mjs test/tiranaDistrictStartup.test.cjs test/tiranaStreetDetail*.test.mjs
 npm run test:navigation --prefix webapp -- HousingEntrances TiranaStreetsLobbyNovember retiredGames Revolucion.navigation
 ```
 

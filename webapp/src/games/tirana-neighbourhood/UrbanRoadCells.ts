@@ -7,7 +7,7 @@ import {CellWorkQueue} from './cellWorkQueue.mjs';
 import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {cutChannels,surfaceGeometry} from '../tirana-environment/riverGeometry';
-import {roadRing,generatedPavingRing,splitRoadCells,clipRingToBounds,type Road} from '../tirana-environment/roadSurfaceCore.mjs';
+import {roadBendCaps,roadRing,generatedPavingRing,splitRoadCells,clipRingToBounds,type Road} from '../tirana-environment/roadSurfaceCore.mjs';
 import {URBAN_ASPHALT} from '../tirana-environment/urbanDaylight.mjs';
 import {cutRoads,prepareRoadSurfaceIndex} from '../tirana-environment/roadSurfaceRegistry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -203,6 +203,7 @@ export class UrbanRoadCells {
  readonly group=new T.Group();
  private materials:EnvironmentMaterials;
  private cells:Map<string,Cell>;
+ private readonly bends=roadBendCaps(WORLD.roads);
  private visible=new Set<Cell>();private cache=new Set<Cell>();
  private districts:District[]=[];private districtJobs=new CellWorkQueue();
  private districtCache=new Set<District>();private selectedDistricts=new Set<District>();
@@ -217,7 +218,7 @@ export class UrbanRoadCells {
   this.materials=new EnvironmentMaterials(loadTextures);this.materials.apply(this.pavement,'concrete_pavement');this.asphalt.userData.environmentSurface=true;
   this.asphalt.userData.environmentRoad=true;this.asphalt.normalScale.setScalar(URBAN_ASPHALT.normalStrength);
   applyStreetWeathering(this.asphalt,.31);applyStreetWeathering(this.pavement,.22,true);
-  this.cells=splitRoadCells(WORLD.roads);this.group.name='Tirana:streamed-road-cells';
+  this.cells=splitRoadCells(WORLD.roads,240,this.bends);this.group.name='Tirana:streamed-road-cells';
   // Index source records only. Tessellating every road in the region here used
   // hundreds of MB before the loading UI could paint on a phone.
   const districts=new Map<string,District>();
@@ -295,7 +296,7 @@ export class UrbanRoadCells {
     const drive:number[]=[],walk:number[]=[],driveStyles:number[]=[],walkStyles:number[]=[];
     let first:T.Mesh|undefined;
     for(let index=start;index<Math.min(start+256,roads.length);index++){
-     const r=roads[index],ring=roadRing(r),style=streetSurfaceStyle(r);
+     const r=roads[index],ring=roadRing(r,r.w,.06,this.bends),style=streetSurfaceStyle(r);
      if(ring){const positions=r.walk?walk:drive,y=r.bridge?.16:r.walk?.071:.09;
       const lateral=streetProjection(r,style);
       for(let i=1;i<ring.length-1;i++){
@@ -348,7 +349,7 @@ export class UrbanRoadCells {
    prepareRoadSurfaceIndex();
    for(const r of cell.roads){
     // InfrastructureLayer owns elevated bridge sidewalks and pedestrian decks.
-    {const ring=generatedPavingRing(r);if(ring)
+    {const ring=generatedPavingRing(r,this.bends);if(ring)
      for(const polygon of this.clip(ring,cell))for(const dry of cutChannels(polygon[0],polygon.slice(1)))
       for(const cleared of cutRoads(dry)){
        const geometry=drapeGeometry(surfaceGeometry(cleared,.075,PAVEMENT_REPEAT_METRES),PAVEMENT_REPEAT_METRES);
