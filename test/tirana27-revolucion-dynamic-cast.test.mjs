@@ -4,6 +4,10 @@ import { readFile } from 'node:fs/promises';
 import * as T from '../webapp/node_modules/three/build/three.module.js';
 import { GLTFLoader } from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
 import { clone } from '../webapp/node_modules/three/examples/jsm/utils/SkeletonUtils.js';
+import { createArcadePose } from '../webapp/src/games/tiranastreets-november/revolucion/arcadePose.ts';
+import { kits, pose } from '../webapp/src/games/tiranastreets-november/revolucion/arcade.mjs';
+import { arcadeGrip } from '../webapp/src/games/tiranastreets-november/revolucion/arcadeGrip.mjs';
+import { ensembleYaw, panelFrame } from '../webapp/src/games/tiranastreets-november/revolucion/ensemblePose.mjs';
 import { createDynamicCast } from '../webapp/src/games/tiranastreets-november/revolucion/dynamicCast.ts';
 import { preset, startSession } from '../webapp/src/games/tiranastreets-november/revolucion/session.mjs';
 
@@ -138,4 +142,127 @@ test('crowd uses a bounded pose atlas, camera culling and borrowed rigs across r
   assert.equal(released,true);
   assert.equal(scene.children.length,owned);
   assert.equal(pending.size,0);
+});
+
+const action = (kind, fraction=1) => ({
+  kind, ...kits[kind], age:kits[kind].wind*fraction, charge:.58, group:true
+});
+
+function attachRig(actor, kind) {
+  const { group } = actor;
+  const model = group.children[0].children[0];
+  model.rotation.y = Math.PI;
+  const layer = createArcadePose(group,model,kind,group.getObjectByName('FNSH shield'));
+  const base = actor.animate;
+  actor.arcade = layer.arcade;
+  actor.animate = time => { layer.restore(); base(time); };
+  return name => group.worldToLocal(model.getObjectByName(name).getWorldPosition(new T.Vector3()));
+}
+
+test('a group performer keeps the release in hand, including after a pooled pose change', async () => {
+  const make = await source('living/operator.glb');
+  const actor = make('civilian',3), { group } = actor;
+  const street = new T.Group();
+  street.position.set(465,1.4,-308);
+  street.rotation.y = -.95;
+  street.add(group);
+  group.children[0].scale.set(1.07,.946,1.07);
+  group.rotation.y = 1.14;
+  const read = attachRig(actor,'marcher');
+  actor.animate(.8,0,0);
+  const gait = read('WristR'), toe = read('FootR');
+  const knuckle = group.getObjectByName('Index3R'), rest = knuckle.quaternion.clone();
+  for (const kind of ['chalk','bloom','ink','nova','flare']) {
+    const frame = {action:action(kind)};
+    actor.arcade(frame,false);
+    const {right,height,forward} = arcadeGrip(frame);
+    const hand = read('WristR');
+    assert.ok(hand.distanceTo(new T.Vector3(right,height,-forward)) < .31,kind+' at release');
+    assert.ok(!knuckle.quaternion.equals(rest),kind+' finger flex');
+    assert.ok(read('FootR').distanceTo(toe)<.005,kind+' planted shoe');
+    actor.arcade(frame,false);
+    assert.ok(hand.distanceTo(read('WristR'))<1e-7,kind+' repeat clock');
+    actor.arcade(null,false);
+    assert.ok(read('WristR').distanceTo(gait)<1e-7);
+    assert.ok(knuckle.quaternion.equals(rest));
+  }
+  const a={yaw:Math.PI-.05,duel:{facing:Math.PI-.05,action:action('nova',.32)}};
+  assert.ok(Math.abs(ensembleYaw(a)-Math.PI)<.05,'the shortest turn crosses the yaw seam');
+  a.duel.action=action('nova');
+  assert.ok(Math.cos(ensembleYaw(a)+a.duel.facing)>.999999);
+});
+
+test('panel reaction follows the contact clock with no added lift or reduced-motion shake',async()=>{
+  const make = await source('albanian-forces/glb/fnsh_officer.glb');
+  const actor=make('fnsh');
+  const read=attachRig(actor,'police');
+  const shield=actor.group.getObjectByName('FNSH shield');
+  shield.position.set(0,.97,-.34);
+  const original=shield.position.clone();
+  actor.animate(.2,0);
+  for (const guard of [.12,.199,.201,.65,1]) {
+    actor.arcade({guard,panelDown:guard<=.2},false);
+    assert.ok(Math.abs(shield.position.y-(.77+.34*guard))<1e-6);
+    if (guard>.2) assert.ok(Math.abs(shield.position.x)<1e-6);
+  }
+  const wrist = read('wristL'), foot = read('footL'), head=read('head');
+  const impact = {guard:1,panelHit:.155,reaction:.155,dx:.83,dz:.51};
+  actor.arcade(impact,false);
+  assert.ok(wrist.distanceTo(read('wristL'))>.01);
+  assert.ok(head.distanceTo(read('head'))>.025);
+  assert.ok(foot.distanceTo(read('footL'))<.02);
+  const angle = shield.rotation.y;
+  assert.ok(angle>0);
+  actor.arcade({...impact,dx:-.83},false);
+  assert.ok(shield.rotation.y<0);
+  const sample=panelFrame({},impact,false,.83);
+  assert.ok(Math.abs(sample.z-shield.position.z)<1e-6);
+  actor.arcade(impact,true);
+  assert.equal(shield.rotation.y,0);
+  assert.equal(shield.position.z,-.366);
+  actor.arcade({guard:1},false);
+  assert.ok(read('wristL').distanceTo(wrist)<1e-7);
+  actor.arcade(null,false);
+  assert.ok(shield.position.equals(original));
+});
+
+test('distant group participants read the same beat from the shared eight-key pose atlas',async()=>{
+  const citizen = await source('living/operator.glb');
+  const officer = await source('albanian-forces/glb/fnsh_officer.glb');
+  const officers = ['fnsh','shqiponjat','operacionalja'].map(unit => officer(unit));
+  const people = Array.from({length:8}, (_,i) => citizen('civilian',i));
+  for (const a of people) attachRig(a,'marcher');
+  const scene = new T.Group();
+  for (const a of [...people,...officers]) scene.add(a.group);
+  const march={elapsed:0,player:{x:0,z:0,vx:0,vz:0},session:startSession(preset('free'))};
+  const actor=march.session.crowd.agents.find(a=>a.faction==='marcher');
+  actor.duel=pose(.3);
+  const camera=new T.PerspectiveCamera(62,.45,.01,260);
+  camera.position.set(0,23,0);
+  const cast = createDynamicCast(scene,people,officers);
+  const weightAt=(step,index)=>{
+    actor.duel.action=step;
+    cast.draw(march,camera,1/60,0,false);
+    const bodies=scene.children.filter(o=>o.isInstancedMesh&&o.morphTexture);
+    assert.equal(bodies.length,11);
+    const crowd=bodies.filter(b=>b.morphTexture.image.width===9);
+    assert.equal(crowd.length,8);
+    for(const body of crowd){
+      const shapes=body.geometry.morphAttributes.position;
+      assert.equal(shapes.length,8);
+      assert.ok(shapes[5].array.some((x,i)=>x!==shapes[6].array[i]));
+      assert.ok(shapes[6].array.some((x,i)=>x!==shapes[7].array[i]));
+    }
+    let blends=0;
+    for(const b of crowd){
+      const {width,data}=b.morphTexture.image;
+      for(let i=0;i<b.count;i++) blends+=data[i*width+index+1];
+    }
+    return blends;
+  };
+  assert.ok(weightAt(action('chalk',.47),5)>.99);
+  assert.equal(weightAt(action('chalk'),6),1);
+  assert.equal(weightAt(action('nova'),7),1);
+  assert.equal(weightAt(null,7),0);
+  cast.dispose();
 });

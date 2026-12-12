@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CollectionVehicleVisuals } from '../CollectionVehicleVisuals';
+import { humanoidBones } from '../street-career/humanoidRig.mjs';
 import { BusVisuals } from '../population/BusVisuals';
 import type { State } from '../shared/engine.mjs';
 import type { loadCrowd } from './cast';
@@ -8,7 +9,10 @@ import { createAmbientLife, limits, updateLife } from './ambientLife.mjs';
 
 type Factory = Awaited<ReturnType<typeof loadCrowd>>['createPerson'];
 type Tour = NonNullable<ReturnType<typeof startTour>>;
-type Walker = { person: ReturnType<Factory>, id: number, last: number };
+type Walker = {
+  person: ReturnType<Factory>, id: number, last: number,
+  head?: THREE.Bone, idleHead: THREE.Quaternion, adjusted: boolean
+};
 
 // Kept in world space so walking through a district boundary never repositions
 // a bus, changes an outfit or restarts a traffic light.
@@ -26,6 +30,9 @@ export function createAmbientCity(createPerson: Factory, shade: THREE.Mesh) {
   const walkers: Walker[] = [];
   // These wardrobe variants carry neither placards nor flags.
   const outfits = [5,7,9,10,11,13,15,16];
+  // Reuse the adapter's selected-source cache. The simulation can include
+  // distant commuters without making vehicle lookup clone or load them.
+  const nearby: ReturnType<typeof createAmbientLife>['cars'] = [];
   let disposed = false;
 
   function shadow(actor: THREE.Object3D, yaw: number, width: number, length: number) {
@@ -47,7 +54,10 @@ export function createAmbientCity(createPerson: Factory, shade: THREE.Mesh) {
     updateLife(life,tour,viewer,dt,time);
     group.visible = true;
     shadows.count = 0;
-    const nearby = life.cars.filter(c => c.visible);
+    nearby.length = 0;
+    for (const car of life.cars) {
+      if (car.visible && (car.x-viewer.x)**2+(car.z-viewer.z)**2 < (limits.range+10)**2) nearby.push(car);
+    }
     cars.update(nearby,viewer,dt);
     for (const car of nearby) {
       const root = cars.getRoot(car.id);
@@ -87,7 +97,8 @@ export function createAmbientCity(createPerson: Factory, shade: THREE.Mesh) {
         if (created++ >= 2 || walkers.length >= limits.walkers) continue;
         const person = createPerson('marcher',outfits[walkers.length]);
         group.add(person.group);
-        slot = { person, id: -1, last: -1 };
+        slot = { person, id: -1, last: -1, head: humanoidBones(person.group).get('head'),
+          idleHead:new THREE.Quaternion(), adjusted:false };
         walkers.push(slot);
       }
       const actor = slot.person.group;
@@ -95,7 +106,17 @@ export function createAmbientCity(createPerson: Factory, shade: THREE.Mesh) {
       actor.position.set(w.x,w.y,w.z);
       actor.rotation.y = w.heading;
       if (slot.id !== w.i || time - slot.last >= .1 || actor.position.distanceToSquared(viewer) < 30 ** 2) {
+        // The idle mixer skips some frames. Restore the previous override
+        // before sampling it, including when this rig changes sidewalks.
+        const head = slot.head;
+        if (head && slot.adjusted) head.quaternion.copy(slot.idleHead);
         slot.person.animate(time,w.speed / 1.6,0,-1,0,true);
+        slot.adjusted = !!(w.talking || w.waiting);
+        if (head && slot.adjusted) {
+          slot.idleHead.copy(head.quaternion);
+          if (w.waiting) head.rotateY(.29*Math.sin(1.15*life.clock + w.i));
+          else head.rotateX(w.glance);
+        }
         slot.last = time;
       }
       slot.id = w.i;
@@ -113,7 +134,7 @@ export function createAmbientCity(createPerson: Factory, shade: THREE.Mesh) {
     // The scene owns the shared shadow template and crowd owns its mixers.
     shadows.dispose();
     group.clear();
-    walkers.length = 0;
+    walkers.length = nearby.length = 0;
     life = current = undefined;
   }
   return { group, update, dispose };

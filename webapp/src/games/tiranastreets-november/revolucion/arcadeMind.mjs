@@ -19,7 +19,8 @@ function createBrain(a, seed) {
     seed: (seed ^ Math.imul(a.id + 1, 0x9e3779b1)) >>> 0,
     next: 0, rest: 0, playerRest: 0, warned: 0, brace: 0, defending: false,
     response: /** @type {'press'|'jab'|'feint'|'mist'|undefined} */ (undefined),
-    lastCue: -1, challenge: 0, answered: -1
+    lastCue: -1, challenge: 0, answered: -1,
+    ward: a.unit === 'fnsh' ? { active:false, phase:'idle', age:0, initial:0, rest:0, delay:0, hold:0 } : undefined
   };
   b.next = random(b) * .32;
   return b;
@@ -107,7 +108,7 @@ function avoidField(s, a, b) {
 function notice(s, a, b, playerOpen) {
   const heading = -a.yaw;
   const sin = Math.sin(heading), cos = Math.cos(heading);
-  let closest = sight * sight, person, id = null;
+  let closest = sight * sight, person, id = null, waiting = false;
   let friend, aidDistance = 3.6 ** 2;
   function inspect(other) {
     const player = other === s.player;
@@ -118,7 +119,11 @@ function notice(s, a, b, playerOpen) {
     const stats = player ? s.duel.player : other.duel;
     const down = stats.fall || stats.stun || other.state === 'stumble' || other.state === 'recover' ||
       (player && (s.stagger || s.slip?.age >= 0 && s.slip.age < 1.1));
-    if (ally ? !down && stats.morale > 28 : down || stats.health <= 0) return;
+    // A brief stumble during an acknowledged exchange should not invite a
+    // second responder. Keep only a visible warning until control returns.
+    const pause = player && b.target === playerId && b.challenge > 0 && s.stagger > 0 &&
+      !stats.stun && !stats.fall && !(s.slip?.age >= 0 && s.slip.age < 1.1);
+    if (ally ? !down && stats.morale > 28 : (down && !pause) || stats.health <= 0) return;
     if (d2 > 1 && dx * sin - dz * cos < .12 * Math.sqrt(d2)) return;
     if (!clearPath(s, a, other)) return;
     if (ally) {
@@ -126,6 +131,7 @@ function notice(s, a, b, playerOpen) {
       aidDistance = d2;
     } else {
       person = other;
+      waiting = pause;
       id = player ? playerId : other.id;
       closest = d2;
     }
@@ -154,7 +160,11 @@ function notice(s, a, b, playerOpen) {
     look(a, b, person);
     b.moving = false;
     b.defending = true;
-    if (b.rest) {
+    if (waiting) {
+      b.mode = 'warn';
+      b.defending = false;
+      b.next = .09;
+    } else if (b.rest) {
       b.mode = 'recover';
       b.defending = false;
     } else if (closest > reach * reach) {
@@ -182,6 +192,114 @@ function notice(s, a, b, playerOpen) {
   }
 }
 
+// Only the visible arcade cue is remembered. Its original author may
+// already have left and is never passed to the pursuit/contact system.
+function frontCue(s, a, point, range, vx, vz) {
+  const dx = point.x - a.x, dz = point.z - a.z;
+  const distance = dx*dx + dz*dz;
+  if (distance > range*range || distance < 1e-6) return false;
+  const facing = a.duel.facing;
+  if (dx*Math.sin(facing) - dz*Math.cos(facing) < .32*Math.sqrt(distance)) return false;
+  // Ignore receding cues and those visibly crossing somebody else's lane.
+  const along = dx*vx + dz*vz;
+  if (along >= 0 || (dx*vz - dz*vx)**2 > 1.09**2 * (vx*vx + vz*vz)) return false;
+  return clearPath(s,{x:a.x,y:(a.level || 0) + 1.35,z:a.z},point);
+}
+
+function windingPalm(a) {
+  return a.faction === 'marcher' && a.duel?.action?.kind === 'pad' && a.duel.action.phase === 'wind';
+}
+
+function wardCue(s,a,crowdPad) {
+  const d = s.duel;
+  for (const token of d.shots) {
+    if (token.resting || token.action.resolved || token.age >= token.life ||
+        token.kind === 'bloom' || token.y < (a.level || 0) || token.y > (a.level || 0) + 3.4) continue;
+    const author = token.action.author;
+    if (author !== playerId && d.actors[author]?.faction !== 'marcher') continue;
+    if (frontCue(s,a,token,7.5,token.vx,token.vz)) return token;
+  }
+  // The palm tag has no flight. Its visible wind-up is the cue, and
+  // recovery cannot retrigger a raise. Nearby co-players use the same test.
+  function padCue(actor,pose) {
+    if (pose?.action?.kind !== 'pad' || pose.action.phase !== 'wind' ||
+        actor.visible === false || actor.hidden || actor.held || pose.fall || pose.stun ||
+        Math.abs((a.level || 0) - (actor.level || 0)) > .3) return false;
+    return frontCue(s,a,actor,1.95,Math.sin(pose.facing),-Math.cos(pose.facing));
+  }
+  if (padCue(s.player, d.player)) return s.player;
+  let actor;
+  if (crowdPad) nearbyActors(s.session.crowd,a,1.95,other => {
+    if (!actor && other.faction === 'marcher' && padCue(other,other.duel)) actor = other;
+  });
+  return actor;
+}
+
+// One finite animation per panel. The clock drives the same strength for
+// contacts, full rigs and batched characters. The usual guard drain still
+// runs once in finishArcade. More cues cannot extend the current window.
+export function stepWard(s,dt) {
+  const game = s.duel;
+  if (!(dt > 0) || s.session?.mode !== 'free' || !game?.engaged || s.outcome ||
+      s.tour?.walking || s.contact?.surrenderTime) return;
+  const crowdPad = s.session.crowd?.tick && game.actors.some(windingPalm);
+  const hasCue = game.shots.length || crowdPad || game.player.action?.kind === 'pad';
+  for (const a of game.actors) {
+    if (a.unit !== 'fnsh' || a.faction !== 'police') continue;
+    const d = a.duel, b = d?.brain;
+    if (!b?.ward) continue;
+    const w = b.ward;
+    if (w.rest > 0) {
+      w.rest = Math.max(0, w.rest - dt);
+      if (!w.rest) w.phase = 'idle';
+      continue;
+    }
+    if (!w.active && !hasCue) continue;
+    if (!available(s,a) || a.dispersing || a.cooldown || a.state === 'stumble' || a.state === 'recover' ||
+        d.stun || d.fall || d.painted || d.action || d.panelRest || d.rest || b.rest ||
+        s.contact?.replyId === a.id || d.stamina < 10 || d.balance < 20 || d.morale < 20) {
+      if (w.active) {
+        w.active = false;
+        w.phase = 'recover';
+        w.rest = .42;
+        if (b.mode === 'cover') reset(b,'recover');
+        d.guard = a.shield = 0;
+      }
+      continue;
+    }
+    if (!w.active) {
+      if (d.stamina < 22) continue;
+      const cue = wardCue(s,a,crowdPad);
+      if (!cue) continue;
+      reset(b,'cover');
+      look(a,b,cue);
+      b.brace = 0;
+      w.active = true;
+      w.age = 0;
+      w.initial = d.guard;
+      w.delay = .035 + random(b)*.07;
+      w.hold = .26 + random(b)*.19;
+      d.stamina -= 4;
+    }
+    w.age += dt;
+    const rise = (w.age - w.delay) / .19;
+    const lower = (w.age - w.delay - .19 - w.hold) / .19;
+    if (lower >= 1) {
+      w.active = false;
+      w.rest = .42 + random(b)*.18;
+      w.phase = 'recover';
+      reset(b,'recover');
+      b.next = 0;
+      d.guard = a.shield = 0;
+      continue;
+    }
+    w.phase = rise < 1 ? 'raise' : lower < 0 ? 'hold' : 'lower';
+    const blend = Math.max(0, Math.min(1, lower < 0 ? rise : 1 - lower));
+    const eased = blend * blend * (3 - 2 * blend);
+    d.guard = a.shield = rise < 1 ? w.initial + (1 - w.initial)*eased : eased;
+  }
+}
+
 // Tick after movement. Stagger the more expensive perception checks, keep
 // uninterrupted animations, and allow only one NPC a turn with the player.
 export function thinkArcade(s, dt, start) {
@@ -195,10 +313,12 @@ export function thinkArcade(s, dt, start) {
     if (!d || a.id === game.partner) continue;
     const b = d.brain ??= createBrain(a, s.session?.config?.seed ?? 2027 + s.stage);
     readChallenge(s,a,b,dt);
-    if (b.challenge && !b.rest && !a.dispersing && !d.stun && !d.fall && !d.action &&
+    if (!b.ward?.active && b.challenge && !b.rest && !a.dispersing && !d.stun && !d.fall && !d.action &&
         available(s,a) && Math.hypot(s.player.x-a.x,s.player.z-a.z) <= 3 &&
         clearPath(s,a,s.player) && (!invited || b.lastCue > invited.duel.brain.lastCue)) invited = a;
-    if (d?.action) active++;
+    // Invited crowd poses already have a per-round cap. Do not let a
+    // full chorus consume the one turn reserved for a player reply.
+    if (d.action && !d.action.group) active++;
     if (d?.brain?.playerRest > 0) resting = true;
     if (d?.brain?.target === playerId && !d.painted && available(s, a)) claimed = a;
   }
@@ -248,6 +368,7 @@ export function thinkArcade(s, dt, start) {
       continue;
     }
     d.facing = -a.yaw;
+    if (b.ward?.active) continue;
     if (b.next <= 0) {
       b.next = .19 + random(b) * .16;
       if (avoidField(s, a, b)) {
@@ -278,7 +399,7 @@ export function thinkArcade(s, dt, start) {
     }
     // Short individual braces with time to rest between them.
     if (b.defending && !b.brace) b.brace = 1.13 + random(b) * .45;
-    const defend = b.defending && b.brace > .51 && !d.action && d.stamina >= 10;
+    const defend = b.defending && !b.ward?.rest && b.brace > .51 && !d.action && d.stamina >= 10;
     d.guard = defend ? Math.min(1, d.guard + dt * 4) : 0;
   }
 }

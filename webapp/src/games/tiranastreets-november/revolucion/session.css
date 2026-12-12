@@ -270,3 +270,12 @@
   .rv-brief[data-mode=free] { padding-top: max(17dvh, calc(var(--top) + 62px)); }
   .rv-brief[data-mode=free] .rv-keyboard { display: none; }
 }
+
+.rv-live-score .rv-chorus {
+  margin: 3px 0;
+  padding: 3px 0;
+  border-top: 1px solid #a3edd341;
+  color: #81f9d8;
+  font: 700 10px/1.25 system-ui;
+  flex-wrap: wrap;
+}

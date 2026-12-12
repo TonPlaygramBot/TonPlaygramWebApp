@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { gripPoint, type Effect, type Shot, type startArcade } from './arcade.mjs';
+import { gripPoint, type Effect, type Shot, type ArcadePose, type startArcade } from './arcade.mjs';
 import { novaPulse } from './arcadeGrip.mjs';
 
 type Frame = { player: { x: number; z: number }; duel: ReturnType<typeof startArcade>; elapsed?: number };
@@ -10,7 +10,10 @@ const { sin, cos, PI } = Math;
 const { smoothstep } = T.MathUtils;
 const tau = 2 * PI;
 const sun = 0xffc24f, ember = 0xff500e, rose = 0xff367b, white = 0xfff7c4, aqua = 0x70fff3;
-const maxShots = 14, maxHits = 16, maxZones = 6;
+// The visible game items are never clipped by the auxiliary spark budget.
+// Keep one grip for Turi alongside at most eight crowd performers.
+const maxShots = 32, maxCarriers = 9, maxZones = 6;
+const spriteBudget = 672, sparkBudget = 528;
 const sparkColors = [white, sun, rose, ember, sun, aqua];
 const novaColors = [0xff384b, 0x31d7ff, 0xfeac26, 0xc84dff];
 
@@ -108,7 +111,7 @@ function crystal() {
         #include <colorspace_fragment>
       }`
   });
-  return new T.InstancedMesh(glass, finish, maxShots + 1);
+  return new T.InstancedMesh(glass, finish, maxShots + maxCarriers);
 }
 
 // A single camera-facing draw contains smoke, curling flame, soft haloes
@@ -189,7 +192,7 @@ function sprites() {
       }`
   });
   return new T.InstancedMesh(new T.PlaneGeometry(2, 2), m,
-    2 + maxShots * 15 + maxHits * 16 + maxZones * 24);
+    spriteBudget);
 }
 
 function sigils() {
@@ -241,13 +244,13 @@ function buildPool(group: T.Group) {
       vertexColors: true, metalness: .37, roughness: .24, emissive: 0x3e1705
     });
   }
-  const totem = pool('Nova', new T.InstancedMesh(ornament(true), enamel(), 1));
-  const flask = pool('Flare trim', new T.InstancedMesh(ornament(false), enamel(), maxShots + 1));
+  const totem = pool('Nova', new T.InstancedMesh(ornament(true), enamel(), maxCarriers));
+  const flask = pool('Flare trim', new T.InstancedMesh(ornament(false), enamel(), maxShots + maxCarriers));
   const glass = pool('Flare crystal', crystal(), 3);
   const sprite = pool('Firelight', sprites(), 2);
   const ring = pool('Sun circles', sigils(), 1);
   const shards = pool('Stardust', new T.InstancedMesh(new T.OctahedronGeometry(1),
-    new T.MeshBasicMaterial({ toneMapped: false }), maxHits * 24 + maxZones * 10 + maxShots * 6));
+    new T.MeshBasicMaterial({ toneMapped: false }), sparkBudget));
   const pose = new T.Object3D(), color = new T.Color(), card = new T.Matrix4();
 
   function emit(mesh: T.InstancedMesh, matrix: T.Matrix4, tint?: T.Color) {
@@ -294,13 +297,11 @@ function buildPool(group: T.Group) {
     light(fire, x, y, z, .065, .107, .9, phase, ember);
   }
 
-  function carry(frame: Frame, calm: boolean) {
-    const p = frame.duel.player;
+  function carry(actor: Frame['player'], p: ArcadePose, t: number, calm: boolean) {
     const a = p.action, kind = a?.kind ?? p.selected;
     if (p.fall || p.reach || p.guard > .2 || !isSurge(kind)) return;
     if (kind === 'flare' && (a?.spent || p.ammo?.flare === 0)) return;
-    const { x, y, z } = gripPoint(frame.player, p);
-    const t = calm ? 0 : frame.elapsed ?? 0;
+    const { x, y, z } = gripPoint(actor, p);
     if (kind === 'flare') return bottle(x, y, z, -p.facing, .1, t * 2);
     const pulse = calm ? 0 : novaPulse(a);
     pose.position.set(x, y, z);
@@ -327,9 +328,9 @@ function buildPool(group: T.Group) {
       const lagTime = Math.min(age, nova ? .092 : .072);
       trail(x, y, z, x - vx * lagTime, y - vy * lagTime - .5 * gravity * lagTime * lagTime,
         z - vz * lagTime, nova ? .105 : .046, .96, shade);
-      const n = nova ? 10 : 8;
+      const n = item.action.group ? 3 : nova ? 10 : 8;
       for (let i = n; i > 0; i--) {
-        const lag = i * .009;
+        const lag = i * (item.action.group ? .021 : .009);
         if (lag > age) continue;
         const u = i / (n + 1);
         const ax = x - vx * lag, az = z - vz * lag;
@@ -355,7 +356,8 @@ function buildPool(group: T.Group) {
     const fade = 1 - smoothstep(age, .085, .56);
     const spread = calm ? .43 : 1 - Math.exp(-7 * age);
     const shade = flare ? ember : novaColors[id % novaColors.length];
-    const strength = flare && e.material === 'metal' ? 1.28 : e.material === 'shield' ? .83 : 1;
+    const blocked = e.material === 'shield';
+    const strength = (flare && e.material === 'metal' ? 1.28 : blocked ? .83 : 1) * (e.group ? .72 : 1);
     if (fade > 0) {
       const r = (.235 + spread * (flare ? 1.1 : .92)) * strength;
       light(halo, x, y, z, r, r, .85 * fade, 0, shade);
@@ -364,9 +366,11 @@ function buildPool(group: T.Group) {
     }
     if (calm) return;
     if (flare) {
-      for (let i=0; i<6; i++) {
-        const a = i*tau/6+id;
-        const dx = strength*.49*spread*sin(a), dz = strength*.49*spread*cos(a);
+      const count = e.group ? 2 : 6;
+      for (let i=0; i<count; i++) {
+        const a = i*tau/count+id;
+        const dx = strength*.49*spread*(blocked ? sin(a)*e.dz-.24*e.dx : sin(a));
+        const dz = strength*.49*spread*(blocked ? -sin(a)*e.dx-.24*e.dz : cos(a));
         const size = strength*(.22+.36*spread);
         const h = size*(.87+.27*sin(a+age*9.));
         if (fade > 0) light(fire,x+dx,y+h*.7,z+dz,size,h,fade,a+age*5,ember);
@@ -374,14 +378,19 @@ function buildPool(group: T.Group) {
           .62*smoothstep(age,.02,.24)*(1-smoothstep(age,.31,.7)), a+age, 0x4a3543);
       }
     }
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < (e.group ? 8 : 24); i++) {
       const a = i * 2.39996 + id * 1.1;
       const glass = flare && i % 3 !== 0;
       const r = spread * (.4 + .13 * (i % 5));
       const height = spread * ((flare ? .19 : -.52) + .115 * (i % 13)) - age * age * (glass ? 4.5 : 2.1);
       const size = (glass ? .041 : .021) * (1 - smoothstep(age, .32, .7));
       const hue = glass ? (i % 2 ? aqua : 0xffefe0) : !flare && i % 3 ? shade : sparkColors[i % sparkColors.length];
-      const dx = r * sin(a), dz = r * cos(a), py = Math.max(.028, y + height);
+      // A block fans the lights over the face of the panel. Keep the
+      // first pop on the sim contact, and its tail on the arrival side.
+      const along = .54 * r * sin(a), lift = r*(.18 + .14*cos(a));
+      const dx = blocked ? along*e.dz - lift*e.dx : r*sin(a);
+      const dz = blocked ? -along*e.dx - lift*e.dz : r*cos(a);
+      const py = Math.max(.028, y + height*(blocked ? .64 : 1));
       if (!flare && i % 2 === 0 && age < .56) {
         const f = .14 + age;
         trail(x + dx, py, z + dz, x + f * dx, y + f * (py - y), z + f * dz, .055, fade, hue);
@@ -465,10 +474,18 @@ function buildPool(group: T.Group) {
     },
     draw(frame: Frame, calm: boolean) {
       const { zones, shots, effects } = frame.duel;
-      for (const z of zones) field(z, calm);
+      // Prioritize grips and flights over decorative particles at capacity.
+      const t = calm ? 0 : frame.elapsed ?? 0;
+      carry(frame.player,frame.duel.player,t,calm);
+      let count = 1;
+      if (frame.duel.engaged) for (const actor of frame.duel.actors) {
+        if (!performing(actor)) continue;
+        carry(actor,actor.duel,t,calm);
+        if (++count===maxCarriers) break;
+      }
       for (const b of shots) fly(b, calm);
+      for (const z of zones) field(z, calm);
       for (const e of effects) burst(e, calm);
-      carry(frame, calm);
       for (const mesh of batches) {
         mesh.visible = mesh.count > 0;
         if (!mesh.visible) continue;
@@ -491,6 +508,11 @@ function isSurge(kind?: string | null) {
   return kind === 'nova' || kind === 'flare';
 }
 
+function performing(actor: Frame['duel']['actors'][number]) {
+  const a = actor.duel?.action;
+  return !!a?.group && isSurge(a.kind) && actor.visible !== false && !actor.hidden && !actor.held;
+}
+
 function hasArt(item: { kind?: string }) {
   return isSurge(item.kind);
 }
@@ -509,7 +531,7 @@ export function createSurgeFX() {
       pool?.clear();
       if (disposed || !d) return;
       if (!isSurge(d.player.action?.kind ?? d.player.selected) && !d.shots.some(hasArt) &&
-          !d.effects.some(hasArt) && !d.zones.some(hasArt)) return;
+          !d.effects.some(hasArt) && !d.zones.some(hasArt) && !(d.engaged && d.actors.some(performing))) return;
       pool ??= buildPool(group);
       pool.draw(frame, calm);
     },

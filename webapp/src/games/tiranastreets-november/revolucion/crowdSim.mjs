@@ -107,7 +107,7 @@ function decide(a, frame, distance2, dt) {
   const joining = event === 'arrival' && a.id % 4 === 1;
   const lane = a.offset * (joining ? .43 : spread);
   a.goal.x = clamp(focus.x + lane + swayWidth * sway, -8.3, 8.3);
-  a.goal.z = clamp(focus.z + a.side * (a.depth * (joining ? .4 : 1) + gap + swayWidth * Math.cos(time * .92 + a.phase)), -69.7, 2.8);
+  a.goal.z = clamp(focus.z - (frame.ground || 0) * (police ? 1 : .68) + a.side * (a.depth * (joining ? .4 : 1) + gap + swayWidth * Math.cos(time * .92 + a.phase)), -69.7, 2.8);
   // Steer away from the vehicle envelope before contact. A returning
   // tanker gives walkers time to clear its parking space during the last
   // part of the refill, without reactivating the collider prematurely.
@@ -183,7 +183,13 @@ function move(a, frame, dt) {
   respond(a, frame, dt, intent || fallen || duel?.action || duel?.reach);
   const target = intent?.moving ? intent : a.goal;
   let dx = target.x - a.x, dz = target.z - a.z;
-  if (a.surge) {
+  if (duel?.yieldTime > 0 && !a.dispersing && !duel.reach) {
+    // Blend out without snapping the actor back into formation. Keep all
+    // separation and street constraints on the ordinary locomotion path.
+    const w = Math.min(1,duel.yieldTime*4);
+    dx += (duel.yieldX - dx)*w;
+    dz += (duel.yieldZ - dz)*w;
+  } else if (a.surge) {
     const rx = a.nearX - a.x, rz = a.nearZ - a.z;
     const weight = 1 - .62 / Math.max(.62, Math.sqrt(rx * rx + rz * rz));
     dx = dx * .16 + rx * weight;

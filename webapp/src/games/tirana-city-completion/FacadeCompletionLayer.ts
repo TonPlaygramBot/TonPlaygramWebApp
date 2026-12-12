@@ -4,6 +4,7 @@ import {NEIGHBOURHOOD} from '../tirana-neighbourhood/data.mjs';
 import {HERO_IDS} from '../tirana-neighbourhood/assets.mjs';
 import {AGED_HOUSING_IDS} from '../tirana-city-source/housingRegistry.mjs';
 import {COMPLETED_BUILDING_IDS} from './buildingRegistry.mjs';
+import {BalconyLife} from './balconyLife';
 import {facadeModules} from './facadeCore.mjs';
 import {bakedParts,bakedMaterial} from './bakedGeometry';
 import {bounds,spatialIndex,nearestFacadeBuildings} from './placementCore.mjs';
@@ -18,6 +19,7 @@ const capacity=(name:string)=>name==='window_bay'?900:180;
  * complete default if an Android asset pack or GLB transfer is unavailable. */
 export class FacadeCompletionLayer {
  readonly group=new T.Group();
+ private balconies=new BalconyLife(this.group);
  private near:ReturnType<typeof spatialIndex>;
  private cache=new Map<string,ReturnType<typeof facadeModules>>();
  private batches=new Map<string,T.InstancedMesh[]>();private materials=new Map<string,T.Material>();
@@ -80,7 +82,9 @@ export class FacadeCompletionLayer {
   }).catch(error=>{if(!this.dead)this.group.userData.assetError=String(error);});
  }
  update(seconds:number,viewer?:{x:number;z:number},battery=false){
-  if(this.dead||!viewer||seconds>=this.last&&seconds-this.last<.3)return;this.last=seconds;
+  if(this.dead||!viewer)return;
+  this.balconies.clock(seconds,battery);
+  if(seconds>=this.last&&seconds-this.last<.3)return;this.last=seconds;
   const buildings=nearestFacadeBuildings(this.near(viewer.x,viewer.z,battery?75:130),viewer,battery?80:140,battery?12:32);
   if(buildings.length)this.requestKit();
   const modules=[];
@@ -90,12 +94,14 @@ export class FacadeCompletionLayer {
   this.batches.forEach(meshes=>meshes.forEach(m=>m.count=0));
   for(const p of modules){const batch=this.batches.get(p.model)!;if(!batch.length)continue;
    const capacity=Math.min(batch[0].instanceMatrix.count,battery?(p.model==='window_bay'?320:50):Infinity);if(batch[0].count>=capacity)continue;
+   if(p.model==='balcony_bay')this.balconies.include(p,viewer,battery);
    this.dummy.position.set(p.x,p.y,p.z);this.dummy.rotation.set(0,p.yaw,0);this.dummy.scale.set(p.model==='window_bay'?(p.scaleX??1):1,p.model==='window_bay'?(p.scaleY??1):1,1);this.dummy.updateMatrix();for(const mesh of batch){const local=this.kitLocals.get(mesh);mesh.setMatrixAt(mesh.count++,local?this.form.multiplyMatrices(this.dummy.matrix,local):this.dummy.matrix);}
   }
+  this.balconies.flush(seconds,battery);
   this.batches.forEach(meshes=>meshes.forEach(m=>{m.visible=m.count>0;m.instanceMatrix.needsUpdate=true;}));
   const keep=new Set(buildings.map((b:any)=>b.id));for(const id of this.cache.keys())if(this.cache.size>64&&!keep.has(id))this.cache.delete(id);
   this.group.userData.visibleBuildings=buildings.length;
  }
  retire(){this.dead=true;}
- dispose(){if(this.dead&&this.batches.size===0)return;this.dead=true;this.group.removeFromParent();this.batches.forEach(ms=>ms.forEach(m=>{m.dispose();if(!this.kitRoot)m.geometry.dispose();}));if(this.kitRoot)this.releaseKit(this.kitRoot);this.kitRoot=null;this.kitLocals.clear();this.materials.forEach(m=>m.dispose());this.batches.clear();this.cache.clear();this.group.clear();}
+ dispose(){if(this.dead&&this.batches.size===0)return;this.dead=true;this.balconies.dispose();this.group.removeFromParent();this.batches.forEach(ms=>ms.forEach(m=>{m.dispose();if(!this.kitRoot)m.geometry.dispose();}));if(this.kitRoot)this.releaseKit(this.kitRoot);this.kitRoot=null;this.kitLocals.clear();this.materials.forEach(m=>m.dispose());this.batches.clear();this.cache.clear();this.group.clear();}
 }

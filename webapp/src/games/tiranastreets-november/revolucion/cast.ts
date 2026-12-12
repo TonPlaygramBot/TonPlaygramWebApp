@@ -225,6 +225,8 @@ export async function loadCrowd(signal: AbortSignal) {
         }
         bones.get('righthandthumb2')!.rotateX(.41 * amount);
       }
+      // Capture the open fingers before a possible permanent banner grip.
+      const extra = createArcadePose(group,rig,'marcher');
       if (mast && banner) {
         grip(1);
         mast.add(banner);
@@ -242,7 +244,6 @@ export async function loadCrowd(signal: AbortSignal) {
         frame.add(cam);
       }
 
-      const extra = createArcadePose(group,rig,'marcher');
       const offset = seed * 2.41;
       let last = -1;
       function animate(time: number, stride: number, rally: number, cheerAge = -1, risk = 0, hideProp = false) {
@@ -322,7 +323,7 @@ export async function loadCrowd(signal: AbortSignal) {
           prop.rotation.z = -.095 + .035 * Math.sin(cheerAge * Math.PI * 2 + offset);
           prop.scale.setScalar(raise);
         }
-        if (mast && banner) {
+        if (mast?.visible && banner) {
           mast.rotation.z = .045*cheer;
           mast.rotation.y = .21*Math.sin(time*2+offset);
           rest.copy(wrist.quaternion);

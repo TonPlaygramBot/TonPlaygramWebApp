@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { commandArcade, startArcade, kits, gripPoint, novaPulses, type Action, type Effect, type Shot } from './arcade.mjs';
+import type { CrowdAgent } from './crowdSim.mjs';
 import { begin, step } from './campaign.mjs';
 import { tick } from './fixedClock.mjs';
 import { preset } from './session.mjs';
@@ -215,4 +216,46 @@ it('caps all batches under load, reuses the meshes and frees every resource once
   fx.update(s, false);
   expect(fx.group.children).toHaveLength(0);
   for (const spy of release) expect(spy).toHaveBeenCalledTimes(1);
+});
+
+it('starts on crowd grips without Turi selecting an item, then shows one copy in flight', () => {
+  const state = begin(0,false,preset('free'));
+  const crowd = state.session!.crowd.agents.filter((a): a is CrowdAgent & {duel: NonNullable<CrowdAgent['duel']>} =>
+    a.faction==='marcher' && !!a.duel);
+  const first = crowd.find(a=>a.duel.ammo.nova>0)!;
+  const second = crowd.find(a=>a!==first && a.duel.ammo.flare>0)!;
+  state.duel.engaged = true;
+  first.duel.action = {...action('nova'),author:first.id,group:true};
+  second.duel.action = {...action('flare'),author:second.id,group:true,spent:false};
+  expect(state.duel.player.selected).toBeNull();
+  fx.update(state,false);
+  for (const [name,actor] of [['Nova',first],['Flare trim',second]] as const) {
+    const hand = gripPoint(actor,actor.duel);
+    expect(pool(name).count).toBe(1);
+    expect(origin(pool(name)).distanceTo(new T.Vector3(hand.x,hand.y,hand.z))).toBeLessThan(.00001);
+  }
+  second.duel.action.spent = true;
+  state.duel.shots.push({...shot('flare'),action:second.duel.action});
+  fx.update(state,true);
+  expect(pool('Flare crystal').count).toBe(1);
+  expect(origin(pool('Flare trim')).x).toBe(2);
+  state.duel.shots.length=0;
+  first.held=true;
+  fx.update(state,false);
+  expect(fx.group.visible).toBe(false);
+});
+
+it('keeps the group shield burst in front of the blocked contact with fewer sparks', () => {
+  const hit={...effect('nova'),group:true,material:'shield',result:'blocked',dx:0,dz:-1};
+  s.duel.effects.push(hit);
+  fx.update(s,false);
+  const chips=pool('Stardust'), count=chips.count;
+  expect(count).toBeGreaterThan(0);
+  for(let i=0;i<count;i++) expect(chips.instanceMatrix.array[i*16+14]).toBeGreaterThanOrEqual(hit.z);
+  hit.group=false;
+  fx.update(s,false);
+  expect(chips.count).toBeGreaterThan(count);
+  fx.update(s,true);
+  expect(chips.count).toBe(0);
+  expect(pool('Firelight').count).toBeGreaterThan(0);
 });

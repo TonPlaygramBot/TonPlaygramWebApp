@@ -2,7 +2,8 @@
 // rally ball, and the save file. Positions are in the local street frame.
 import { arcadeGrip } from './arcadeGrip.mjs';
 import { sweep, clearPath } from './arcadePhysics.mjs';
-import { thinkArcade } from './arcadeMind.mjs';
+import { answer, giveColours, groupContact, invite, newChorus, reprise } from './crowdChorus.mjs';
+import { thinkArcade, stepWard } from './arcadeMind.mjs';
 import { applySurgeZone } from './surgeZone.mjs';
 import { cameraInput } from './sessionCamera.mjs';
 import { canPlayNeon, linkPaint, neonActive, paintContact } from './neon.mjs';
@@ -23,10 +24,10 @@ export const kits = {
 };
 /** @typedef {keyof typeof kits} Kit */
 /** @typedef {{x:number,y:number,z:number}} Spot */
-/** @typedef {{id:number,author:number,kind:Kit,age:number,phase:'wind'|'active'|'follow'|'recover',charge:number,wind:number,active:number,follow:number,recovery:number,spent:boolean,resolved:boolean,targets:number[],time:number,hand:Spot|null,combo?:number,pulses?:number,volley?:{id:number,scored:boolean},variant?:'press'|'jab'|'feint'|'mist'}} Action */
+/** @typedef {{id:number,author:number,kind:Kit,age:number,phase:'wind'|'active'|'follow'|'recover',charge:number,wind:number,active:number,follow:number,recovery:number,spent:boolean,resolved:boolean,targets:number[],time:number,hand:Spot|null,group?:boolean,round?:number,lead?:boolean,point?:Spot,combo?:number,pulses?:number,volley?:{id:number,scored:boolean},variant?:'press'|'jab'|'feint'|'mist'}} Action */
 /** @typedef {ReturnType<typeof pose>} ArcadePose */
 /** @typedef {{x:number,z:number,facing:number,life:number,panelZ?:number}} PaintMark */
-/** @typedef {{id:number,author:number,age:number,kind:Kit,material:string,result:string,dx:number,dz:number,target:number|null,time:number,points:number,paint?:PaintMark,variant?:'press'|'jab'|'feint'|'mist',vehicle?:number,drone?:boolean,obstacle?:number,panelReset?:boolean} & Spot} Effect */
+/** @typedef {{id:number,author:number,age:number,kind:Kit,material:string,result:string,dx:number,dz:number,target:number|null,time:number,points:number,group?:boolean,paint?:PaintMark,variant?:'press'|'jab'|'feint'|'mist',vehicle?:number,drone?:boolean,obstacle?:number,panelReset?:boolean} & Spot} Effect */
 /** @typedef {{age:number,kind:Kit,vx:number,vy:number,vz:number,gravity:number,life:number,action:Action,resting:boolean} & Spot} Shot */
 /** @typedef {{type:string,kind?:Kit|null,x?:number,y?:number}} Command */
 const clamp = n => Math.max(0, Math.min(100, n));
@@ -38,6 +39,7 @@ export function pose(facing) {
     selected: /** @type {Kit|null} */ (null), action: /** @type {Action|null} */ (null),
     brain: /** @type {import('./arcadeMind.mjs').ArcadeBrain|undefined} */ (undefined),
     surge: /** @type {import('./surgeZone.mjs').Surge | undefined} */ (undefined),
+    panelHit:0, lastRound:0, yieldTime:0, yieldX:0, yieldZ:0,
     painted: false, turn: 0, panelTags: 0, panelRest: 0, guard: 0, panelDown: false, reach: 0, reaction: 0, dx: 0, dz: 0, stun: 0, fall: 0, immunity: 0,
     dash: 0, cooldown: 0, slow: 0, rest: 0, facing, health: 100, armor: 0, stamina: 100, balance: 100, morale: 80,
     prevX: /** @type {number|undefined} */ (undefined), prevZ: /** @type {number|undefined} */ (undefined),
@@ -53,6 +55,7 @@ export function startArcade(session, contact) {
     a.duel = pose(-a.yaw);
     if (a.faction === 'police') a.duel.armor = 20;
   }
+  if (session?.mode==='free') giveColours(actors,session.config.seed);
   const practice = session?.mode === 'sandbox' ? session.config.practice : undefined;
   const partner = practice ? actors.find(a => a.faction === 'police').id : -1;
   if (partner >= 0) {
@@ -64,7 +67,7 @@ export function startArcade(session, contact) {
   const walls = practice === 'panel' ? [{ minX:-.95, maxX:.95, minY:0, maxY:2.05,
     minZ:pane-.025, maxZ:pane+.025, material:'glass' }] : [];
   return {
-    player: pose(0), light:startLight(), drone:createDroneState(session?.mode==='free'), actors, engaged: false, partner, walls, practice,
+    player: pose(0), chorus:newChorus(), light:startLight(), drone:createDroneState(session?.mode==='free'), actors, engaged: false, partner, walls, practice,
     serial: 0, score: 0, message: '', messageTime: 0, held: false, defending: false,
     chain: 0, bestChain: 0, chainTime: 0,
     obstacles: /** @type {import('./streetObstacles.mjs').StreetObstacle[]} */ ([]),
@@ -93,11 +96,13 @@ function report(s, a, result, contact, points = 0) {
   if (a.resolved) return;
   a.resolved = true;
   if (contact.target != null && !a.targets.includes(contact.target)) a.targets.push(contact.target);
-  const e = { id:a.id, kind:a.kind, author:a.author, variant:a.variant, age:0, time:s.elapsed, points, ...contact, result };
-  if (result !== 'interrupted' && e.material) {
-    if (d.effects.length === 16) d.effects.shift();
-    d.effects.push(e);
-    if (d.sounds.length === 16) d.sounds.shift();
+  const e = { id:a.id, kind:a.kind, author:a.author, variant:a.variant, age:0, time:s.elapsed, points, ...(a.group ? {group:true} : {}), ...contact, result };
+  if (result !== 'interrupted') {
+    if (e.material) {
+      if (d.effects.length >= 24) d.effects.shift();
+      d.effects.push(e);
+    }
+    if (d.sounds.length >= 24) d.sounds.shift();
     d.sounds.push(e);
   }
   if (a.author === -1 || e.target === -1) {
@@ -337,6 +342,12 @@ function impact(s, action, c) {
   const target = c.target === -1 ? d.player : a?.duel;
   const kit = kits[action.kind];
   let points = 0;
+  if (action.group) {
+    groupContact(s,action,c,a);
+    report(s,action,blocked ? 'blocked' : target ? 'hit' : 'miss',c);
+    return;
+  }
+  if (target) target.panelHit=blocked ? .24 : 0;
   const marked = markStreet(s,action,c);
   // A volley can trace independent paths, but each character reacts
   // only once and the whole charge earns at most one district point.
@@ -436,12 +447,11 @@ function impact(s, action, c) {
 
 function release(s, a, hand) {
   const d = s.duel;
-  const view = arcadeCamera(s);
+  const actor = a.author < 0 ? s.player : d.actors[a.author];
   const radius = kits[a.kind].radius;
-  // Resolve any surface between the player and the palm before spawning.
-  const barrier = sweep(s,{x:s.player.x,y:hand.y,z:s.player.z},hand,radius,a.author);
+  const barrier = sweep(s,{x:actor.x,y:hand.y,z:actor.z},hand,radius,a.author);
   if (barrier) return impact(s,a,barrier);
-  const center = view.center;
+  const center = a.point ?? arcadeCamera(s).center;
   const x = center.x-hand.x, y = center.y-hand.y, z = center.z-hand.z;
   const distance = Math.max(.001,Math.hypot(x,y,z));
   const speed = a.kind === 'nova' ? 20 : a.kind === 'ink' ? 23+11*a.charge : a.kind === 'bloom' ? 11 : 14;
@@ -486,7 +496,7 @@ function animate(s, actor, p, dt) {
   const a = p.action;
   if (!a) return;
   const kit = kits[a.kind];
-  const hold = a.kind === 'ink' && s.duel.held && !a.spent;
+  const hold = a.author === -1 && a.kind === 'ink' && s.duel.held && !a.spent;
   if (hold) a.charge = Math.min(1, a.charge + dt / .85);
   a.age += dt;
   if (a.age < a.wind || hold) {
@@ -494,11 +504,15 @@ function animate(s, actor, p, dt) {
     return;
   }
   if (!a.spent) {
-    if (p.stamina < kit.cost || (a.kind !== 'pad' && (p.ammo[a.kind] <= 0 || s.duel.shots.length >= 14))) {
+    if (p.stamina < kit.cost || (a.kind !== 'pad' && (p.ammo[a.kind] <= 0 || s.duel.shots.length >= (a.group ? 24 : 32)))) {
       interrupt(s,actor,p);
       return;
     }
     a.spent = true;
+    if (a.lead) answer(s,actor,a,start);
+    else if (a.author===-1 && s.session?.mode==='free') invite(s,actor,a,arcadeCamera(s),start);
+    else if (a.kind==='pad' && !a.group && actor.faction==='marcher' && !s.duel.chorus.last)
+      invite(s,actor,a,null,start);
     p.stamina -= kit.cost;
     const hand = gripPoint(actor,{...p,action:{...a,age:a.wind}});
     if (a.kind === 'pad') {
@@ -516,13 +530,13 @@ function animate(s, actor, p, dt) {
   }
   const phase = a.age-a.wind;
   a.phase = phase < a.active ? 'active' : phase < a.active+a.follow ? 'follow' : 'recover';
-  if (a.kind === 'nova' && a.phase === 'active' && a.pulses < novaPulses &&
-      phase >= a.pulses * pulseInterval && s.duel.shots.length < 14) {
+  if (a.kind === 'nova' && a.phase === 'active' && a.pulses < (a.group ? 6 : novaPulses) &&
+      phase >= a.pulses * pulseInterval && s.duel.shots.length < (a.group ? 24 : 32)) {
     // One fixed step is shorter than the interval. Each child samples
     // the current view and hand at its own beat, even inside a long frame.
     const index = a.pulses++;
     const pulse = { ...a, id:index ? ++s.duel.serial : a.id, time:s.elapsed };
-    s.events.push('novaPulse');
+    if (!a.group) s.events.push('novaPulse');
     release(s,pulse,gripPoint(actor,p));
   }
   if (a.kind === 'pad' && !a.resolved) {
@@ -536,6 +550,8 @@ function animate(s, actor, p, dt) {
 }
 
 function recover(p,dt) {
+  p.panelHit = approach(p.panelHit,dt);
+  p.yieldTime = approach(p.yieldTime,dt);
   p.panelRest = approach(p.panelRest,dt);
   p.stun = approach(p.stun,dt);
   p.fall = approach(p.fall,dt);
@@ -633,6 +649,8 @@ export function finishArcade(s,dt) {
     v.stamina = a.stamina*scale;
     v.morale = a.morale*scale;
     if (u) v.balance = a.balance;
+    if (v.action?.group && (a.dispersing || a.paired || a.distress || a.starBreak || a.slipping || a.hidden))
+      interrupt(s,a,v);
     if (v.stun || v.fall || v.reach || a.held || a.visible === false || a.state === 'stumble' || a.state === 'recover')
       interrupt(s,a,v);
     if (!v.action) v.facing = -a.yaw;
@@ -648,13 +666,20 @@ export function finishArcade(s,dt) {
     return true;
   });
   if (d.partner >= 0) practice(s);
+  else if (u?.mode==='free') {
+    stepWard(s,dt);
+    reprise(s,start);
+  }
   for (const a of d.actors) {
     if (a.duel.panelRest > 0) a.duel.guard = a.shield = 0;
   }
   fly(s,dt);
   if (!observer || p.action?.spent) animate(s,s.player,p,dt);
   for (const a of d.actors) {
-    if (a.duel.action) animate(s,a,a.duel,dt);
+    // An invitation can be issued by any actor mid-tick. Wait until
+    // the next tick for all responders, independent of their array index.
+    if (a.duel.action && (!a.duel.action.group || a.duel.action.time<s.elapsed))
+      animate(s,a,a.duel,dt);
   }
   affect(d,s,s.player,p,dt);
   s.armor = p.armor;

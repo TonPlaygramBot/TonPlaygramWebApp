@@ -162,18 +162,19 @@ function trace(s, from, to, r, authorId) {
       if (Math.min(u, u+du) > extent || Math.max(u, u+du) < -extent ||
           Math.min(v, v+dv) > extent || Math.max(v, v+dv) < -extent) continue;
 
+      const levelY = y - (actor.level || 0);
       const down = state?.fall > 0;
       if (!down && state?.guard > .2) {
         const sn = Math.sin(state.facing), c = Math.cos(state.facing);
         const depth = u*sn - v*c, forward = du*sn - dv*c;
         if (depth > 0 && forward < 0) {
           const level = .77 + .34*state.guard;
-          const shield = box(u*c + v*sn, y, depth, du*c + dv*sn, dy, forward,
+          const shield = box(u*c + v*sn, levelY, depth, du*c + dv*sn, dy, forward,
             -.36, .36, level-.57, level+.57, .32, .41, r);
           if (shield < t) { t = shield; material = 'shield'; target = id; nx = -sn; nz = c; }
         }
       }
-      const body = cylinder(u, y, v, du, dy, dv, down ? .64 : 1.79, r);
+      const body = cylinder(u, levelY, v, du, dy, dv, down ? .64 : 1.79, r);
       if (body < t) { t = body; material = 'body'; target = id; nx = nz = 0; }
     }
   }

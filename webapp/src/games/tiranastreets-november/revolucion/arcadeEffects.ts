@@ -9,6 +9,9 @@ const { smoothstep } = THREE.MathUtils;
 const foam = 0xffc874, ink = 0xff1273, violet = 0xa36bff, mint = 0x5cfff1;
 const colorOf = (kind: string) => kind === 'chalk' ? foam : kind === 'ink' ? ink : kind === 'bloom' ? violet : mint;
 const confetti = [mint, 0xff4e91, 0xffde54, violet, 0x97ff85, 0xfff7ef];
+// One item at each active grip, plus the live simulation's flight cap.
+// Decorative dust and fragments have separate, fixed budgets.
+const maxMarchers = 8, maxProps = 1 + maxMarchers + 32, maxHits = 24;
 const chalkRadius = Math.min(.063, kits.chalk.radius);
 
 function chalkChip() {
@@ -28,7 +31,7 @@ function chalkChip() {
   geometry.setAttribute('color', colors);
   geometry.computeVertexNormals();
   return new THREE.InstancedMesh(geometry,
-    new THREE.MeshStandardMaterial({ vertexColors:true, roughness:.97, emissive:0x100e0b }), 9);
+    new THREE.MeshStandardMaterial({ vertexColors:true, roughness:.97, emissive:0x100e0b }), maxProps);
 }
 
 // A tiny original party wrapper, generated once. Remap V by height because
@@ -55,7 +58,7 @@ function festivalCapsule() {
   map.minFilter=THREE.LinearMipmapLinearFilter;
   map.needsUpdate=true;
   return new THREE.InstancedMesh(geometry,
-    new THREE.MeshStandardMaterial({ map, emissiveMap:map, emissive:0xffffff, emissiveIntensity:.34, roughness:.31 }),9);
+    new THREE.MeshStandardMaterial({ map, emissiveMap:map, emissive:0xffffff, emissiveIntensity:.34, roughness:.31 }),maxProps);
 }
 
 // One camera-facing batch for the pastel clouds. The unused Z scale of the
@@ -93,7 +96,7 @@ function puffMaterial() {
 }
 
 // The quad only uses X and Y. The length of its third matrix column
-// stores a transient contact's fade [0,1] or a lasting Ink stamp [2].
+// stores a transient contact's fade [0,1] a lasting Ink stamp [2] or the intensity of a shield pulse [3,4].
 function rippleMaterial() {
   return new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide,
@@ -123,7 +126,17 @@ function rippleMaterial() {
         float spark = tooth * (1. - smoothstep(.52,.96,r));
         float shape = mix(.94*ring + spark + wet*.24, wet + spark*.44, style);
         vec3 tint = mix(pigment,vec3(1.),.46*ring*(1.-style) + .23*max(0.,p.y));
-        if (fade > 1.5) {
+        float alpha = min(1.,fade);
+        if (fade > 2.5) {
+          // Two soft wavefronts and a broad, low-contrast sheet of light.
+          // The expanding silhouette follows the contact's clock on CPU.
+          float rim = 1. - smoothstep(.014,.076,abs(r-.79));
+          float echo = 1. - smoothstep(.008,.048,abs(r-.51));
+          float body = 1. - smoothstep(.2,.84,r);
+          shape = .68*rim + .33*echo + .26*body;
+          tint = mix(pigment,vec3(1.),.8*rim);
+          alpha = clamp(fade-3.,0.,1.);
+        } else if (fade > 1.5) {
           float drip = length(vec2((p.x-.23)*8.,(p.y+.52)*1.21));
           float tail = length(vec2((p.x+.13)*11.,(p.y+.6)*1.04));
           float fleck = min(length(p-vec2(.64,-.53)),length(p-vec2(-.62,.52)));
@@ -132,7 +145,7 @@ function rippleMaterial() {
           float glint = 1.-smoothstep(.06,.15,length(p-vec2(-.24,.19)));
           tint = mix(tint,vec3(1.,.91,.89),glint*.76);
         }
-        gl_FragColor = vec4(tint,min(1.,shape) * min(1.,fade));
+        gl_FragColor = vec4(tint,min(1.,shape) * alpha);
         #include <colorspace_fragment>
       }`
   });
@@ -227,12 +240,12 @@ export function createArcadeEffects() {
   group.name = 'Revolucion · arcade';
   const chalk = chalkChip();
   const paint = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 16, 12),
-    new THREE.MeshStandardMaterial({ color: ink, roughness: .14, metalness: .24, emissive: 0x93003b }), 9);
+    new THREE.MeshStandardMaterial({ color: ink, roughness: .14, metalness: .24, emissive: 0x93003b }), maxProps);
   const pod = festivalCapsule();
   const puffs = new THREE.InstancedMesh(new THREE.PlaneGeometry(2,2),puffMaterial(),16*6+8*2);
   puffs.name = 'Arcade · colour puffs';
   const rings = new THREE.InstancedMesh(new THREE.TorusGeometry(1, .062, 6, 36),
-    new THREE.MeshBasicMaterial({ toneMapped: false }), 10 + 201);
+    new THREE.MeshBasicMaterial({ toneMapped: false }), 201 + (maxMarchers+1)*2);
   // One billboard batch for all luminous arcade items. The halo follows
   // the item's centre while the solid geometry keeps its own orientation.
   const lights = new THREE.InstancedMesh(new THREE.PlaneGeometry(2,2), new THREE.ShaderMaterial({
@@ -255,10 +268,10 @@ export function createArcadeEffects() {
         gl_FragColor = vec4(glow,.66 * exp(-5.*d)*(1.-smoothstep(.61,1.,d)));
         #include <colorspace_fragment>
       }`
-  }), 13);
+  }), maxProps);
   const flecks = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1),
     new THREE.MeshBasicMaterial({ toneMapped: false }), 16*24 + 8*4);
-  const ripple = new THREE.InstancedMesh(new THREE.PlaneGeometry(2,2), rippleMaterial(), 16+201+3);
+  const ripple = new THREE.InstancedMesh(new THREE.PlaneGeometry(2,2), rippleMaterial(), maxHits*2+201+3);
   ripple.name = 'Arcade · pigment';
   ripple.material.forceSinglePass = true;
   const pools = aurora();
@@ -440,16 +453,36 @@ export function createArcadeEffects() {
     }
   }
 
-  function burst(hit: Effect & {variant?:string}, calm: boolean, duel: ReturnType<typeof startArcade>) {
+  // The first-contact plane is also used for Flaka and Nova. Draw the
+  // ripple in the shared pigment batch, once, before their festival art.
+  function panelWave(hit: Effect & {nx?:number; nz?:number}, calm: boolean) {
+    const {age,x,y,z} = hit;
+    if (age<0 || age>=.34) return;
+    const yaw = Math.atan2(hit.nx ?? hit.dx,hit.nz ?? hit.dz);
+    const phase = Math.min(1,age/.34);
+    const radius = calm ? .223 : .092+.323*(1-(1-phase)**3);
+    pose.position.set(x,y,z);
+    pose.rotation.set(0,yaw,0);
+    pose.scale.set(radius,radius*1.08,3+1-smoothstep(phase,.14,1));
+    put(ripple,color.setHex(0x83deff));
+  }
+
+  function burst(hit: Effect & {variant?:string;nx?:number;nz?:number}, calm: boolean, duel: ReturnType<typeof startArcade>) {
     const { x, y, z, age, kind, material, result, id } = hit;
     if (result === 'interrupted' || !material) return;
     if (hit.variant === 'mist') return puff(hit,true,calm,.48);
     if (kind === 'bloom') return partyPop(hit,calm);
     const floor = material === 'asphalt' || y < .12;
-    const radius = (kind === 'ink' ? .265 : .32) * (calm ? 1 : .32 + .68*smoothstep(age, 0, .16));
-    const fade = 1-smoothstep(age, .23, .7);
+    const soft = material === 'body' && kind !== 'ink';
+    const hard = material === 'metal' || material === 'glass';
+    const tint = kind==='ink' ? ink : material==='shield' ? mint :
+      material==='glass' ? 0x94eeff : material==='metal' ? 0xffd793 :
+      soft ? 0xf2e5cb : material==='asphalt' ? 0xa09888 : 0xdccbb0;
+    const radius = (kind === 'ink' ? .265 : soft ? .19 : .32) * (calm ? 1 : .32 + .68*smoothstep(age, 0, .16));
+    const fade = 1-smoothstep(age, .11, soft ? .29 : material==='shield' ? .34 : .7);
     const mark = hit.paint;
-    let yaw = mark?.panelZ != null ? 0 : Math.atan2(-hit.dx, -hit.dz);
+    let yaw = mark?.panelZ != null ? 0 : hit.nx || hit.nz ?
+      Math.atan2(hit.nx ?? 0,hit.nz ?? 0) : Math.atan2(-hit.dx, -hit.dz);
     const elevation = mark ? .045 : Math.max(y,.053);
     pose.position.set(x, floor ? elevation : y, mark?.panelZ ?? z);
     if (mark && hit.target != null) {
@@ -467,17 +500,34 @@ export function createArcadeEffects() {
     }
     pose.rotation.set(floor ? -PI/2 : 0, floor ? 0 : yaw, id*2.4);
     pose.scale.set(radius, radius, mark ? 1-smoothstep(age, mark.life-.47, mark.life) : fade);
-    color.setHex(!mark && result === 'blocked' ? mint : colorOf(kind));
-    put(ripple,color);
+    color.setHex(tint);
+    if ((material!=='shield' || mark) && (mark || fade)) put(ripple,color);
     if (calm || !fade) return;
-    for (let i = 0; i < 12; i++) {
+    if (kind==='chalk' && (material==='asphalt' || material==='wall')) {
+      pose.rotation.set(0,0,0);
+      pose.position.set(x,y+.15*age,z);
+      const size = .077+.19*(1-Math.exp(-age*6));
+      pose.scale.set(size*1.14,size*(floor ? .55 : .91),.43*fade);
+      put(puffs,color);
+    }
+    const count = soft ? 4 : hit.group ? 6 : 12;
+    for (let i = 0; i < count; i++) {
       const a = 2.39996*i + id*1.73;
-      const r = (.22 + (i%5)*.093) * (1-Math.exp(-age*8));
-      const lift = r * (1.22 + .41*cos(4*a)) - 2.7*age*age;
-      const size = (.024 + .013*(i%3))*fade;
-      pose.position.set(x+r*cos(a),Math.max(.04, y+lift),z+r*sin(a));
+      const r = (.22 + (i%5)*.093) * (1-Math.exp(-age*8)) * (soft ? .42 : 1);
+      const lift = r * ((hard ? .55 : .95) + .41*cos(4*a)) - 3.4*age*age;
+      const size = (.014 + .008*(i%3))*fade;
+      let vx=cos(a), vz=sin(a);
+      // Scatter fragments back into the visible half-space, never
+      // through the support panel. Surface normals point inward.
+      if (hit.nx || hit.nz) {
+        const nx=hit.nx ?? 0, nz=hit.nz ?? 0;
+        const back=2*Math.max(0,vx*nx+vz*nz);
+        vx-=nx*back;
+        vz-=nz*back;
+      }
+      pose.position.set(x+r*vx,Math.max(.03, y+lift),z+r*vz);
       pose.rotation.set(a, age*7, a + age*4);
-      pose.scale.set(size, size*(kind === 'ink' ? 1.24 : 2.16),size);
+      pose.scale.set(size, size*(hard ? 3.1 : kind === 'ink' ? 1.24 : 1.8),size);
       put(flecks,color);
     }
   }
@@ -494,14 +544,18 @@ export function createArcadeEffects() {
         if (actor.faction === 'marcher' && actor.visible !== false && !actor.held && !actor.hidden && actor.duel)
           guardRing(actor,actor.duel);
       }
-      let pads = 0;
+      let pads = 0, participants = 0;
       if (duel.engaged) for (const actor of duel.actors) {
-        if (actor.visible === false || actor.hidden || actor.held || actor.duel?.action?.kind !== 'pad') continue;
+        const a = actor.duel?.action;
+        if (!a || actor.visible === false || actor.hidden || actor.held) continue;
+        if (a.kind==='pad' ? pads++>=4 : !a.group || participants++>=maxMarchers) continue;
         held(actor,actor.duel,calm);
-        if (++pads === 4) break;
       }
       for (const item of duel.shots) if (item.kind !== 'nova' && item.kind !== 'flare') shot(item,calm);
-      for (const hit of duel.effects) if (hit.kind !== 'nova' && hit.kind !== 'flare') burst(hit,calm,duel);
+      for (const hit of duel.effects) {
+        if (hit.material==='shield' && hit.result==='blocked') panelWave(hit,calm);
+        if (hit.kind!=='nova' && hit.kind!=='flare') burst(hit,calm,duel);
+      }
       lastingPaint(duel);
       pose.rotation.set(0,0,0);
       for (const zone of duel.zones) {
