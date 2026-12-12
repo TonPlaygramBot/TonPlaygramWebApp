@@ -1,3 +1,6 @@
+import {STREET_LIFE} from '../tirana-street-life/registry.mjs';
+import {ADDITIONAL_COMMERCIAL_FRONTAGES} from '../tirana-street-life/additionalCommercialFrontages.mjs';
+import {storefrontOpenings} from '../tirana-street-life/shopWindows.mjs';
 import * as T from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {facadeEdges} from './sourceCore.mjs';
@@ -15,7 +18,9 @@ export class AgedHousingLayer {
   private dead=false;
   private materials:T.MeshStandardMaterial[];
   private textures=new Set<T.Texture>();
-  constructor(private buildings=AGED_HOUSING,loadTextures=true){
+  readonly overlapsShop:ReturnType<typeof storefrontOpenings>;
+  constructor(private buildings=AGED_HOUSING,loadTextures=true,blocked?:(x:number,z:number,pad:number)=>boolean){
+    this.overlapsShop=storefrontOpenings([...STREET_LIFE.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES],blocked);
     this.buildings=buildings.filter(b=>!ECONOMY_RESIDENCE_IDS.has(String(b.id)));
     this.group.name='Tirana:aged-apartment-details';
     this.group.userData={buildings:buildings.length,classification:'Date-tagged or explicitly estimated typology',assetErrors:[]};
@@ -67,14 +72,19 @@ export class AgedHousingLayer {
       wall(1,e.length/2,b.h+.12,e.length,.24,.3,.06);
       if(e.length<3)continue;
       const columns=Math.floor(e.length/3.4),pitch=e.length/columns;
+      const atShop=(u:number,width:number)=>this.overlapsShop(b.id,e.a[0]+e.ux*u,e.a[1]+e.uz*u,e.nx,e.nz,width);
       for(let row=0,y=1.85;y<b.h-1;row++,y+=3.2)for(let j=0;j<columns;j++){
         const u=(j+.5)*pitch,w=Math.min(1.3,pitch-.7);
+        // Keep the original upper rows. On the ground floor a sill or an
+        // offset air conditioner can project into a tenant in the next bay.
+        if(row===0&&atShop(u,w+.42))continue;
         wall(1,u,y,w+.22,1.8,.09,.10);wall(2,u,y,w,1.56,.05,.18);
         wall(1,u,y,.065,1.56,.05,.23);wall(1,u,y-.91,w+.42,.12,.42,.22);
         group.userData.windows++;
         // Deterministic coverage on residential levels, never retail tiers.
         if((seed+edgeIndex*7+row*11+j)%20!==0&&allowsFacadeAirConditioner(b,y-.93)){
           const acU=Math.min(e.length-.5,u+w/2+.47),acY=y-.6;
+          if(row===0&&atShop(acU,.72))continue;
           wall(1,acU,acY,.72,.48,.38,.29);
           const x=e.a[0]+e.ux*acU+e.nx*.5,z=e.a[1]+e.uz*acU+e.nz*.5;
           add(4,new T.CircleGeometry(.16,10).rotateY(yaw).translate(x,acY,z));

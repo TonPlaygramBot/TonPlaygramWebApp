@@ -47,3 +47,16 @@ Authored roadside panels read “TIRANË”. These are neutral game scenery, not
 surveyed advertisements or official municipal signs. Nearby tenants do not
 supply commercial identities for these panels. This notice does not grant or
 replace licenses for any third-party artwork already present in the project.
+
+## Shared shop interiors, terraces and billboard art
+
+`materials/shop-interiors.webp` contains twelve original game illustrations
+generated for this project with OpenAI ImageGen and encoded as a 1536 × 1024
+WebP texture. The rooms are artistic interpretations of business types.
+They do not reproduce surveyed interiors, menus or merchandise.
+
+The Clock Tower, Pyramid, Artificial Lake and Mount Dajti posters, the four
+building panels, window finishes and close-up café furniture are original
+procedural game artwork. The location data, existing meshes and separately
+licensed brand assets retain their original credits. The posters do not
+represent a current advertising campaign.

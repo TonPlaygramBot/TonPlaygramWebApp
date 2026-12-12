@@ -996,7 +996,7 @@ export class KartRenderer {
     this.renderer.toneMappingExposure=light.exposure;this.scene.environmentIntensity=light.environment;
     this.skyFill.color.set(URBAN_DAY_COLORS.skyFill);this.skyFill.groundColor.set(URBAN_DAY_COLORS.ground);this.skyFill.intensity=light.skyFill;
     this.shadow.color.set(URBAN_DAY_COLORS.sun);this.shadow.intensity=light.direct;
-    this.scene.background = new T.Color(track.sky);
+    this.scene.background = new T.Color(track.sky ?? '#adc8d2');
     this.scene.fog = new T.FogExp2('#c5d2cc', .0017);
     if (this.nightBoulevard) {
       const n=NIGHT_BOULEVARD_LIGHT;

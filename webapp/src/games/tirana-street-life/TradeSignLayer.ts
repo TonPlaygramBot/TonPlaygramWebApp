@@ -3,7 +3,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {TRADE_SIGN_LIMIT} from './tradeSignStyle.mjs';
 
 type TradeSign={kind:'Barber'|'Pharmacy';x:number;y:number;z:number;depth:number};
-type Batch={kind:TradeSign['kind'];mesh:T.InstancedMesh;transform:T.Matrix4};
+type Batch={kind:TradeSign['kind'];mesh:T.InstancedMesh<T.BufferGeometry,T.MeshStandardMaterial>;transform:T.Matrix4};
 const PATH='/assets/tirana-streets/signs/night-trade-signs.glb';
 
 export class TradeSignLayer {
@@ -11,6 +11,7 @@ export class TradeSignLayer {
  private scene?:T.Object3D;
  private state:'idle'|'loading'|'ready'|'failed'='idle';
  private dead=false;
+ private racingNight=false;
  private batches:Batch[]=[];
  private counts={Barber:0,Pharmacy:0};
  private transform=new T.Object3D();
@@ -18,6 +19,16 @@ export class TradeSignLayer {
  private glowMask=new T.DataTexture(new Uint8Array([255,255,255,255]),1,1);
  get ready(){return this.state==='ready';}
  constructor(){this.group.name='Tirana:Blender-trade-signs';this.glowMask.needsUpdate=true;}
+ // Racing uses a fixed evening scene. Its signs can stream in after the
+ // scene has set the lighting, or already be cached when it does.
+ setNightRetail(){
+  if(this.dead||this.racingNight)return;
+  this.racingNight=true;
+  for(const {mesh} of this.batches){
+   const m=mesh.material;
+   if(m.userData.environmentLight==='business')m.emissiveIntensity=m.userData.nightIntensity;
+  }
+ }
  private release(g:T.Object3D){
   const geometries=new Set<T.BufferGeometry>(),materials=new Set<T.Material>();
   g.traverse(o=>{if(o instanceof T.Mesh){geometries.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:[o.material])materials.add(m);}});
@@ -44,8 +55,8 @@ export class TradeSignLayer {
     const m=part.material;
     if(m.emissiveIntensity>0&&m.emissive.getHex()!==0){
      m.userData.environmentLight='business';m.userData.nightIntensity=kind==='Pharmacy'?.62:.34;
-     // No point lights or permanent day glow. The city registry discovers this mesh.
-     m.emissiveMap=this.glowMask;m.emissiveIntensity=0;
+     // Outside Racing, the city atmosphere controls the original emission.
+     m.emissiveMap=this.glowMask;m.emissiveIntensity=this.racingNight?m.userData.nightIntensity:0;
     }
     const mesh=new T.InstancedMesh(part.geometry,m,TRADE_SIGN_LIMIT.near);
     mesh.count=0;mesh.frustumCulled=false;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);

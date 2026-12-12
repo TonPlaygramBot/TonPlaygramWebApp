@@ -1,3 +1,4 @@
+import {facadeFinish,installUpperGlass,paneCode} from '../tirana-neighbourhood/upperFacade';
 import {facadeTextureUV,facadeTextureVariant} from '../tirana-environment/buildingSurfaceUV.mjs';
 import {cityFacadeCharacter} from '../tirana-neighbourhood/districtFacadeCharacter.mjs';
 import {windowBayDimensions} from '../tirana-neighbourhood/wallWindows.mjs';
@@ -323,6 +324,7 @@ export class CityRenderer {
       { geos: THREE.BufferGeometry[][]; windows: THREE.BufferGeometry[]; group: THREE.Group }
     >();
     const windowGeos: THREE.BufferGeometry[] = [];
+    const upperGlass = () => installUpperGlass(this.material(0x506971, URBAN_GLAZING), true);
     for (const b of WORLD.buildings) {
       if(b.neighbourhood)continue; // Shared Blender/mapped-neighbourhood layer.
       if (ROCK_REPLACEMENT_IDS.has(String(b.id)) || b.special || REFERENCE_BUILDINGS[b.id] || LANDMARK_REPLACED_IDS.has(String(b.id)) || FUEL_CANOPY_IDS.has(String(b.id))) continue;
@@ -376,7 +378,8 @@ export class CityRenderer {
       if (frontage) {
         // Replace painted-looking continuous ribbons on these walls, using the
         // same existing glass batch. Only two triangles per outward-facing bay.
-        const pos:number[]=[],normal:number[]=[],uv:number[]=[],index:number[]=[];
+        const pos:number[]=[],normal:number[]=[],uv:number[]=[],index:number[]=[],codes:number[]=[];
+        const finish=facadeFinish(b,frontage);
         const halfH=frontage.halfHeight??(frontage.id==='blloku'?.85:.64);
         for (const edge of facadeEdges(b.p)) {
           if (edge.length < 6 || edge.length > 120) continue;
@@ -387,7 +390,8 @@ export class CityRenderer {
             const x=edge.a[0]+edge.ux*u+edge.nx*.047,z=edge.a[1]+edge.uz*u+edge.nz*.047;
             const i=pos.length/3,dx=edge.nz*halfW,dz=-edge.nx*halfW;
             pos.push(x-dx,y+halfH,z-dz,x-dx,y-halfH,z-dz,x+dx,y+halfH,z+dz,x+dx,y-halfH,z+dz);
-            for(let k=0;k<4;k++)normal.push(edge.nx,0,edge.nz);
+            const code=paneCode(finish,j,Math.round((y-4)/3.3));
+            for(let k=0;k<4;k++){normal.push(edge.nx,0,edge.nz);codes.push(code);}
             uv.push(0,1,0,0,1,1,1,0);index.push(i,i+1,i+2,i+1,i+3,i+2);
           }
         }
@@ -395,7 +399,8 @@ export class CityRenderer {
           const g=new THREE.BufferGeometry().setIndex(index)
             .setAttribute('position',new THREE.Float32BufferAttribute(pos,3))
             .setAttribute('normal',new THREE.Float32BufferAttribute(normal,3))
-            .setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+            .setAttribute('uv',new THREE.Uint8BufferAttribute(uv,2))
+            .setAttribute('cityBay',new THREE.Uint8BufferAttribute(codes,1));
           (dedicated?buckets.get(key)!.windows:windowGeos).push(g);
         }
         continue;
@@ -410,6 +415,8 @@ export class CityRenderer {
         if (length < 6 || length > 120) continue;
         for (let y = 4; y < b.h - 1; y += 3.3) {
           const g = new THREE.BoxGeometry(Math.max(1, length - 2), 1.25, 0.16);
+          g.setAttribute('uv',new THREE.Uint8BufferAttribute(g.getAttribute('uv').array,2));
+          g.setAttribute('cityBay',new THREE.Uint8BufferAttribute(new Uint8Array(g.getAttribute('position').count),1));
           g.rotateY(-Math.atan2(dz, dx));
           g.translate((a[0] + c[0]) / 2, y, (a[1] + c[1]) / 2);
           (dedicated?buckets.get(key)!.windows:windowGeos).push(g);
@@ -424,11 +431,11 @@ export class CityRenderer {
         const mesh = this.merged(geos, material, bucket.group);
         if (mesh) mesh.castShadow = true;
       });
-      this.merged(bucket.windows,this.material(0x506971,URBAN_GLAZING),bucket.group);
+      this.merged(bucket.windows,upperGlass(),bucket.group);
     }
     this.merged(
       windowGeos,
-      this.material(0x506971, URBAN_GLAZING),
+      upperGlass(),
     );
     this.treePoints = MAPPED_TREES.filter(t=>!MATURE_TREE_IDS.has(t.id)&&keepSquareTree(t));
   }

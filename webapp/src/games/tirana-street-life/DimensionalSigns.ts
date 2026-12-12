@@ -17,6 +17,20 @@ import {nearbyIndex} from './streetModels.mjs';
 const legacy=new Set(['conad','mulliri','spar','bkt','credins','raiffeisen','plaza','rogner','vodafone','one','big-market','university-tirana']);
 const available=new Set([...legacy,...RELIEF_BRANDS]);
 type Sign={id:string;brand:string;x:number;z:number;yaw:number;width:number;height:number;y:number;depth:number};
+// Both sign libraries put the artwork on the only textured material. Clones
+// share their source materials, so light the artwork once, leaving trim dark.
+function lightRetailFace(id:string,source:T.Group){
+ if(id==='university-tirana')return;
+ source.traverse(node=>{
+  if(!(node instanceof T.Mesh))return;
+  const m=node.material;
+  if(!(m instanceof T.MeshStandardMaterial)||!m.map)return;
+  m.emissiveMap=m.map;
+  m.emissive.copy(m.color);
+  m.emissiveIntensity=.78;
+  m.needsUpdate=true;
+ });
+}
 function loadIdentityModel(id:string):Promise<T.Group>{
  return new Promise((resolve,reject)=>{
   let settled=false;
@@ -33,7 +47,7 @@ export class DimensionalSigns{
  readonly group=new T.Group();readonly errors=new Map<string,string>();
  private sources=new Map<string,T.Group>();private actors=new Map<string,T.Group>();
  private pending=new Set<string>();private retryAt=new Map<string,number>();
- private dead=false;private last=-Infinity;private sites:Sign[]=[];
+ private dead=false;private racingNight=false;private last=-Infinity;private sites:Sign[]=[];
  private near:(p:{x:number;z:number},r:number,n:number)=>Sign[];
  constructor(suppressBigLondon=false){
   this.group.name='Tirana:raised-identity-signs';
@@ -55,6 +69,11 @@ export class DimensionalSigns{
   this.near=nearbyIndex(this.sites);
   this.group.userData={mappedSigns:this.sites.length,brands:available.size,accuracy:'Mapped identities; authored relief and mounting dimensions'};
  }
+ setNightRetail(){
+  if(this.dead||this.racingNight)return;
+  this.racingNight=true;
+  for(const [id,source]of this.sources)lightRetailFace(id,source);
+ }
  private async load(id:string){
   this.pending.add(id);
   try{
@@ -64,6 +83,7 @@ export class DimensionalSigns{
    // Use measured height as well as width: source cassettes are not exactly 1 m high.
    const source=new T.Group();source.add(scene);scene.position.sub(center);scene.updateMatrix();
    source.userData={width:size.x,height:size.y};
+   if(this.racingNight)lightRetailFace(id,source);
    this.sources.set(id,source);this.errors.delete(id);this.retryAt.delete(id);
   }catch(e){if(!this.dead){this.errors.set(id,String(e));this.retryAt.set(id,performance.now()+15000);}}
   finally{this.pending.delete(id);}
