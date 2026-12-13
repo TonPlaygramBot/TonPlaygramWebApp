@@ -3,6 +3,7 @@ import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {cafeFabric,type CafeTerraceSite} from './outdoorCafeCore.mjs';
 import {alignCafeFurniture,cafeCloseGeometry} from './outdoorCafeGeometry';
+import {nearbyIndex} from './streetModels.mjs';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
 
 const ASSET='/assets/tirana-streets/completion/cafe-terrace.glb';
@@ -60,7 +61,9 @@ export class OutdoorCafeLayer {
  private material=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.76});
  private dead=false;
  private requested=false;
+ private near:(viewer:View,radius:number,limit:number)=>CafeTerraceSite[];
  constructor(readonly sites:readonly CafeTerraceSite[]){
+  this.near=nearbyIndex([...sites]);
   this.group.name='Tirana · mapped café terrace furniture';
   this.group.userData={eligible:sites.length,accuracy:'Mapped outdoor seating; game furniture layout estimated'};
  }
@@ -89,14 +92,14 @@ export class OutdoorCafeLayer {
  }
  update(viewer:View,battery:boolean){
   if(this.dead)return;
-  const near=this.sites.map(site=>({site,d:(site.x-viewer.x)**2+(site.z-viewer.z)**2}))
-   .filter(row=>row.d<(battery?72:128)**2).sort((a,b)=>a.d-b.d).slice(0,battery?10:CAP);
+  const near=this.near(viewer,battery?72:128,battery?10:CAP);
   if(!this.distant){if(near.length)this.load();return;}
   const detailed=new Set<CafeTerraceSite>();
   for(const pair of [this.distant,this.close]){
    if(pair)pair.body.count=pair.trim.count=0;
   }
-  for(const {site,d} of near){
+  for(const site of near){
+   const d=(site.x-viewer.x)**2+(site.z-viewer.z)**2;
    // A small hysteresis band keeps detail stable near the switch distance.
    const range=(battery?14:29)+(this.closeSites.has(site)?3:0);
    const close=d<range*range&&detailed.size<(battery?2:CLOSE_CAP);

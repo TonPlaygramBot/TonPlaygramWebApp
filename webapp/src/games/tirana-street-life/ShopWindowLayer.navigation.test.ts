@@ -111,10 +111,10 @@ it('shares one deferred local display texture, leaves the door clear and resets 
   vi.stubGlobal('Image',class {constructor(){return image;}});
   try {
     draw(street,43);draw(district,22,true);
-    vi.runOnlyPendingTimers();
+    vi.runAllTimers();
     expect(create).not.toHaveBeenCalled();
     draw(street); draw(district);
-    vi.runOnlyPendingTimers();
+    vi.runAllTimers();
     expect(create).toHaveBeenCalledTimes(1);
     const slots=street.mesh.geometry.getAttribute('windowDisplay');
     expect(slots.getX(0)).toBe(0);
@@ -164,16 +164,16 @@ it('keeps the original room on SVG failure and releases pending work on scene ex
       draw(display);
       request.mock.calls.at(-1)![1]!(image);
       draw(display);
-      if(phase!=='deferred')vi.runOnlyPendingTimers();
+      if(phase!=='deferred')vi.runAllTimers();
       if(phase==='failed'){
         image.onerror!(new Event('error'));
         draw(display);draw(display);
-        vi.runOnlyPendingTimers();
+        vi.runAllTimers();
         expect(display.mesh.visible).toBe(true);
         expect(display.mesh.geometry.getAttribute('windowDisplay').getX(0)).toBe(0);
       }
       display.dispose();
-      vi.runOnlyPendingTimers();
+      vi.runAllTimers();
       expect(image.onload).toBeNull();
       expect(image.onerror).toBeNull();
     }
@@ -182,5 +182,84 @@ it('keeps the original room on SVG failure and releases pending work on scene ex
   }finally{
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  }
+});
+
+it('loads the retail page independently, keeps room fittings and never paints a stock display across the door',()=>{
+  vi.useFakeTimers();
+  const create=vi.fn(()=>'blob:stock-page'),revoke=vi.fn();
+  const images=[new Image(),new Image()];
+  let next=0;
+  const request=vi.spyOn(T.ImageLoader.prototype,'load').mockImplementation(()=>new Image());
+  const layerA=layer(),layerB=layer();
+  const phone=windowPlan({id:'m',buildingId:'100',kind:'mobile_phone',width:4})!;
+  function drawPhone(street:ShopWindowLayer,flip:boolean) {
+    street.begin();
+    street.add({...phone,flip,palette:2,panes:[plan.panes[0],plan.panes[0],plan.panes[1]]},origin,3,false);
+    street.end();
+  }
+  drawPhone(layerA,false);
+  request.mock.calls[0][1]!(new Image());
+  vi.stubGlobal('URL',class extends URL {static createObjectURL=create; static revokeObjectURL=revoke;});
+  vi.stubGlobal('Image',class {constructor(){return images[next++];}});
+  try {
+    drawPhone(layerA,false);drawPhone(layerB,true);
+    vi.runAllTimers();
+    const attrs=layerA.mesh.geometry.attributes;
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(attrs.room.getY(0)).toBe(2);
+    expect(attrs.windowDisplay.getX(0)).toBe(0);
+    images[0].onload!(new Event('load'));
+    drawPhone(layerA,true);drawPhone(layerB,false);
+    expect([0,1,2].map(i=>attrs.windowDisplay.getX(i))).toEqual([-43,43,0]);
+    expect([0,1,2].map(i=>layerB.mesh.geometry.attributes.windowDisplay.getX(i))).toEqual([43,-43,0]);
+    expect(attrs.room.getY(0)).toBe(3);
+    const shader={...T.ShaderLib.standard,uniforms:{}} as T.WebGLProgramParametersWithUniforms;
+    layerA.mesh.material.onBeforeCompile(shader,{} as T.WebGLRenderer);
+    const retail=shader.uniforms.shopRetail.value as T.Texture;
+    expect(retail.image).toBe(images[0]);
+    expect(shader.uniforms.shopGoods.value).toBeNull();
+    const dispose=vi.spyOn(retail,'dispose');
+    draw(layerA);
+    vi.runAllTimers();
+    expect(create).toHaveBeenCalledTimes(2);
+    images[1].onload!(new Event('load'));
+    draw(layerA);
+    expect(attrs.windowDisplay.getX(0)).toBe(1);
+    expect(shader.uniforms.shopGoods.value.image).toBe(images[1]);
+    expect(revoke).toHaveBeenCalledTimes(2);
+    layerA.dispose();
+    expect(dispose).not.toHaveBeenCalled();
+    layerB.dispose();
+    expect(dispose).toHaveBeenCalledTimes(1);
+  }finally{
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('yields between trade drawings on a slow frame and cancels the remaining atlas slices on exit',()=>{
+  vi.useFakeTimers();
+  let time=0;
+  const now=vi.spyOn(performance,'now').mockImplementation(()=>time+=3);
+  const create=vi.fn(()=>'blob:unexpected');
+  vi.stubGlobal('URL',class extends URL {static createObjectURL=create;});
+  try {
+    const request=vi.spyOn(T.ImageLoader.prototype,'load').mockImplementation(()=>new Image());
+    const display=layer();
+    draw(display);
+    request.mock.calls[0][1]!(new Image());
+    draw(display);
+    vi.advanceTimersToNextTimer();
+    vi.advanceTimersToNextTimer();
+    expect(create).not.toHaveBeenCalled();
+    expect(display.mesh.visible).toBe(true);
+    display.dispose();
+    vi.runAllTimers();
+    expect(create).not.toHaveBeenCalled();
+  }finally{
+    now.mockRestore();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
   }
 });

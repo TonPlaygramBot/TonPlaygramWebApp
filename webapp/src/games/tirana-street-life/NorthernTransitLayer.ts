@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { TaxiRankLayer } from './TaxiRankLayer';
 import { groundHeight } from '../tirana-east/terrainCore.mjs';
 import { nearbyIndex } from './streetModels.mjs';
 import { LINE_COLOURS, TRANSIT_SITES, type SiteRow } from './transitSites';
@@ -53,6 +54,7 @@ function drawPanel(ctx: CanvasRenderingContext2D, row: SiteRow, i: number) {
  * node identities appear here. Locations are compiled outside the game. */
 export class NorthernTransitLayer {
   readonly group = new T.Group();
+  readonly taxis: TaxiRankLayer;
   private stops: ReturnType<typeof nearbyIndex<Site>>;
   private stands: ReturnType<typeof nearbyIndex<Site>>;
   private matte = new T.MeshStandardMaterial({ roughness: .65, metalness: .18 });
@@ -76,6 +78,8 @@ export class NorthernTransitLayer {
   private dir = new T.Vector3();
 
   constructor(blocked?: Blocked) {
+    this.taxis = new TaxiRankLayer(blocked);
+    this.group.add(this.taxis.group);
     const bus: Site[] = [], racks: Site[] = [];
     for (const row of TRANSIT_SITES) {
       const [,x,z,,kind] = row;
@@ -221,6 +225,7 @@ export class NorthernTransitLayer {
   update(seconds: number, viewer?: Point | null, battery = false) {
     if (this.dead || !viewer || (seconds >= this.last && seconds - this.last < .2)) return;
     this.last = seconds;
+    this.taxis.update(viewer, battery);
     for (const mesh of this.batches) mesh.count = 0;
     const bus = this.stops(viewer,battery?95:185,battery?8:signLimit);
     const racks = this.stands(viewer,battery?53:95,battery?4:rackLimit);
@@ -239,9 +244,9 @@ export class NorthernTransitLayer {
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
   }
-  retire() { this.dead = true; this.group.visible = false; }
+  retire() { this.taxis.retire(); this.dead = true; this.group.visible = false; }
   dispose() {
-    this.retire(); this.group.removeFromParent();
+    this.retire(); this.taxis.dispose(); this.group.removeFromParent();
     for (const mesh of this.batches) { mesh.geometry.dispose(); mesh.dispose(); }
     this.glazing.dispose(); this.print.dispose(); this.matte.dispose(); this.texture?.dispose();
     this.group.clear();
