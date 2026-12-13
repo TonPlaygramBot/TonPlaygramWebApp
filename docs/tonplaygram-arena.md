@@ -34,3 +34,31 @@ npm test -- --runInBand --runTestsByPath test/storeDelivery.test.js test/checker
 ```
 
 In a browser try an angled view at `/games/fourinrowroyale`, the 2D and 3D cameras in Chess, and a scored point in Table Tennis. Check for a single audience, clear board interaction and no HDR or EXR requests. Exit and re-enter to check resource cleanup.
+
+## TPG branding and spectators
+
+The arena uses the TPG currency artwork from RoomSelector. The ribbons and floor share one pending image decode. Their fallback coin is drawn immediately and a released scene detaches its image listeners. Warm and cool light pools are baked into the original concourse mesh and floor atlas so the light budget for balls, tables and playing pieces stays unchanged.
+
+One instanced draw serves either audience size. Each seated person has 618 triangles. A shared 512 × 512 atlas holds facial detail, clothing and hair. The audience shader uses 15 attribute locations, including the instance matrix. In a two-cycle desktop WebGL test the isolated crowd released its geometry, atlas and shader program after each cycle.
+
+## Cue table startup
+
+Both tables combine measured surface data with generated geometry. Measurements retain the original contact faces and markings. The smaller first textures are temporary on regular connections.
+
+| Game | First playable model | Refinement |
+| --- | --- | --- |
+| Pool Royale | Showood's 14 original surfaces are reconstructed from local samples, including repeated index spans. The existing dimensions and cushion solver are retained. | Cloth colour and bump maps refine off the main thread. A restricted webview can use small batches on the main thread. Wood fallback generation is deferred until needed. |
+| Snooker Royal | One 1,313,252-byte profile reconstructs 22 parts and starter levels for 21 maps. The eight feet use one shared profile, placements and seam corrections. | Native maps stream individually after the table is ready. Save Data keeps the lighter levels. Older offline packs can use their original table file. |
+
+The isolated Snooker table originally requested 73,089,043 bytes across 22 files. The startup reduction of 98.2% measures the initial table request only. Streaming the original maps later still consumes bandwidth and GPU memory. In a 390 × 844 Chromium WebGL comparison with the same camera, the original and fully refined table PNGs had identical SHA-256 hashes. This comparison excludes the surrounding scene, which changed.
+
+See the [Pooltool model source and regeneration notes](../webapp/public/models/pool-royale/showood-seven-foot/README.md) and the [MesXwi licence](../webapp/public/assets/snooker-royal/mesxwi/NOTICE.md). The latter specifies CC BY-NC 4.0. Commercial distribution requires separate rights.
+
+For Pool, the isolated Showood comparison used the same cameras and lighting in Chromium with 128 px cloth, 256 px pocket maps and all material maps ready. The 3D bounds matched. At 640 × 960, 716 pixels differed in the overhead view and 91 in the low view. These checks cover those two views and texture settings only.
+
+The web build prepares the PWA icons and the shared cue marker before collecting game packs, including when CI skips native postinstall. To regenerate just these files, run `node webapp/scripts/generate-native-assets.mjs --web-only`. The cue image belongs to the Pool and Snooker pack, and the cloth worker ships in the shared game runtime.
+
+```sh
+npm run test:navigation --prefix webapp -- arenaGraphics arenaSpectators tonPlayGramArena
+node --test test/boardArenaLoading.node.mjs test/poolRoyaleProcedural.node.mjs test/poolRoyaleShowoodGeometry.node.mjs test/woodMaterials.node.mjs test/snookerNativeTextures.node.mjs test/snookerUploadedTable.node.mjs
+```

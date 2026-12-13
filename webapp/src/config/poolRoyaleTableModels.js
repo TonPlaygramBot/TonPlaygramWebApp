@@ -1,36 +1,17 @@
-import { POOL_ROYALE_SHOWOOD_PROFILE } from './poolRoyaleShowoodProfile.js'
 import { POOL_ROYALE_CLOTH_VARIANTS } from './poolRoyaleClothPresets.js'
 import { polyHavenThumb, swatchThumbnail } from './storeThumbnails.js'
 
 export const POOL_ROYALE_TABLE_MODEL_STORAGE_KEY = 'poolRoyaleTableModel'
 
-const POOLTOOL_RAW_BASE =
-  `https://raw.githubusercontent.com/ekiefl/pooltool/${POOL_ROYALE_SHOWOOD_PROFILE.sourceCommit}/pooltool/models/table`
-
-const SHOWOOD_TABLE_LOCAL_URL =
-  '/models/pool-royale/showood-seven-foot/seven_foot_showood.glb'
-const SHOWOOD_TABLE_CDN_URL =
-  `https://cdn.jsdelivr.net/gh/ekiefl/pooltool@${POOL_ROYALE_SHOWOOD_PROFILE.sourceCommit}/pooltool/models/table/seven_foot_showood/seven_foot_showood.glb`
-const SHOWOOD_TABLE_FASTLY_URL =
-  `https://fastly.jsdelivr.net/gh/ekiefl/pooltool@${POOL_ROYALE_SHOWOOD_PROFILE.sourceCommit}/pooltool/models/table/seven_foot_showood/seven_foot_showood.glb`
-const SHOWOOD_TABLE_RAW_URL = `${POOLTOOL_RAW_BASE}/seven_foot_showood/seven_foot_showood.glb`
-
 export const POOL_ROYALE_TABLE_MODEL_OPTIONS = Object.freeze([
   {
     id: 'showood-seven-foot',
-    label: 'Showood 7 ft GLB',
+    label: 'Showood 7 ft',
     description:
       'Open-source Pooltool Showood showroom table shown at its native 7 ft source layout while preserving Pool Royale finish textures.',
     tableSizeId: '7ft',
-    assetUrl: SHOWOOD_TABLE_LOCAL_URL,
-    assetUrls: Object.freeze([
-      SHOWOOD_TABLE_LOCAL_URL,
-      SHOWOOD_TABLE_CDN_URL,
-      SHOWOOD_TABLE_FASTLY_URL,
-      SHOWOOD_TABLE_RAW_URL
-    ]),
     icon: '🟫',
-    kind: 'gltf',
+    kind: 'procedural',
     fitScale: 1,
     horizontalFitScale: 1,
     upperFrameHeightScale: 1,
@@ -151,8 +132,8 @@ export const POOL_ROYALE_SHOWOOD_CONTROL_META = Object.freeze({
     description: 'Gold, chrome, or black for Showood rail sights, side apron, and shorter side/corner rims.'
   },
   pocketJaw: { label: 'Pockets + jaws', description: 'Uses the same pocket-jaw texture options as the main game menu.' },
-  topWoodRail: { label: 'Top rail frame', description: 'All GLTF table-finish textures for the main top wood rail frame.' },
-  legBase: { label: 'Legacy GLB legs + base', description: 'Hidden for the Showood table because Pool Royale uses the procedural base and table-finish texture instead.' }
+  topWoodRail: { label: 'Top rail frame', description: 'All table-finish textures for the main top wood rail frame.' },
+  legBase: { label: 'Showood legs + base', description: 'Hidden for the Showood table because Pool Royale uses the procedural base and table-finish texture instead.' }
 })
 
 const SHOWOOD_CLOTH_OPTIONS = buildShowoodClothOptions()

@@ -2,7 +2,7 @@ import * as T from 'three';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import {WALL_CELL, wallVisibleKeys} from './perimeterWallCore.mjs';
 import {hash} from '../tirana-city-completion/placementCore.mjs';
-import {roofGeometry,terracotta,type HouseShell} from './yardRoofs';
+import {roofGeometry,terracotta,type HouseShell,type RoofSite} from './yardRoofs';
 import {yardMaterial} from './yardMaterial';
 import {paintEntrance} from './yardEntrance';
 import {appendWindowFront} from './yardScreens';
@@ -96,7 +96,7 @@ export class ResidentialYards {
     const box = (x:number,y:number,z:number,w:number,h:number,d:number,yaw:number,color:number,roll=0) => {
       parts.push(x,y,z,w,h,d,yaw,color,roll);
     };
-    const sites:Array<[HouseShell,number]>=[];
+    const sites:RoofSite[]=[];
     // The fabric and shutters share the near garden's double-sided vertex
     // colour batch. One material, even when the plot has no shrubs.
     const detail:number[]=[], colours:number[]=[];
@@ -105,7 +105,7 @@ export class ResidentialYards {
       if (!row[6]) continue;
       const house=this.homes.get(row[7]);
       if (house) {
-        sites.push([house,row[7]]);
+        sites.push([house,row[7],row]);
         if(near)appendGateArbour(row,block.x,block.z,detail,colours);
         const front=paintEntrance(row,house,near,box);
         if(front)appendWindowFront(front,block.x,block.z,detail,colours);

@@ -2,6 +2,43 @@
 // central-map strips carry names and widths, without later archive tags.
 const streets=new Set(['residential','living_street','primary','secondary','tertiary','unclassified']);
 const hard=new Set(['asphalt','concrete','concrete:plates','paved','paving_stones','sett','cobblestone']);
+
+// Materials 26–30 in the pavement batch are independent of asphalt IDs.
+// The projected positive normal is the way's right side in map coordinates
+// (east is +X, south is +Z). Keep the original way direction throughout.
+const sideTag=(tags,side)=>tags['sidewalk:'+side]??tags['sidewalk:both']??tags.sidewalk;
+function taggedFinish(surface,base){
+ switch(surface){
+  case 'asphalt':return 26;
+  case 'sett':case 'cobblestone':case 'unhewn_cobblestone':return 27;
+  case 'paving_stones':return 28;
+  case 'concrete':case 'concrete:plates':return 19;
+  case 'pebblestone':return 30;
+  default:return base;
+ }
+}
+
+export function pavementFinish(road,base,right){
+ const tags=road.tags;
+ if(!tags||road.bridge||road.tunnel||road.cycle||Number(road.layer??tags.layer??0)!==0||
+    tags.covered==='yes'||(base>0&&base<19))return base;
+ if(road.walk){
+  // A marked crossing, a bicycle lane and a flight of steps each have
+  // separate owners. Never reclassify them from the sidewalk underneath.
+  if(base===22||tags.footway==='crossing'||tags.highway==='cycleway')return base;
+  return taggedFinish(tags.surface,base);
+ }
+ if(right==null)return base;
+ const side=right?'right':'left',status=sideTag(tags,side);
+ if(status==='separate')return base;
+ // Keep the existing terrain strip and access clearance, but do not render
+ // a raised kerb or paving grid where an attached sidewalk is absent.
+ if(status==='no'||status===(right?'left':'right')){
+  return tags.surface==='asphalt'?29:base;
+ }
+ return taggedFinish(tags['sidewalk:'+side+':surface']??tags['sidewalk:both:surface'],base);
+}
+
 export function pavementFrame(road) {
  const tags=road.tags;
  if(road.bridge||road.tunnel||road.cycle||Number(road.layer??tags?.layer??0)!==0||
@@ -17,10 +54,8 @@ export function pavementFrame(road) {
  }
  if(road.w<3 || (highway?!streets.has(highway):!road.name||!!tags))return;
  if((tags||road.surface)&&!hard.has(tags?.surface??road.surface))return;
- const sidewalk=tags?.sidewalk;
  const sideAllowed=side=>{
-  const own=tags?.['sidewalk:'+side];
-  if(own!=null)return own==='yes';
+  const sidewalk=tags&&sideTag(tags,side);
   return sidewalk==null||sidewalk==='yes'||sidewalk==='both'||sidewalk===side;
  };
  const left=sideAllowed('left'),right=sideAllowed('right');

@@ -25,7 +25,19 @@ export function paneCode(finish: number, column: number, row: number) {
 /** Upper-floor relief on the existing panes. No extra maps or draw calls.
  * The alpha returned here is exposed glass, also used for room lighting. */
 export const upperPaneGLSL = `
-vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase) {
+// Interpolated normals already account for rotated instances. A flat-shaded
+// host has no vNormal and gets the straight-on version of the reveal.
+#ifdef FLAT_SHADED
+  #define TIRANA_SIGHT vec3(0.,0.,1.)
+#else
+  #define TIRANA_SIGHT tiranaSight(vViewPosition, vNormal, mat3(viewMatrix))
+#endif
+vec3 tiranaSight(vec3 toEye, vec3 normalView, mat3 worldToView) {
+  vec3 sight = normalize(toEye) * worldToView;
+  vec3 outward = normalize(normalView) * worldToView;
+  return vec3(dot(sight.xz,vec2(outward.z,-outward.x)), sight.y, abs(dot(outward,sight)));
+}
+vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase, vec3 sight) {
   bool slim = style == 3. || style == 5.;
   vec3 framePaint = slim ? vec3(.047,.063,.068) : vec3(.53,.505,.446);
   vec3 slats = style == 2. ? vec3(.135,.212,.18) :
@@ -38,15 +50,32 @@ vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase
   float openGlass = smoothstep(rim-aa,rim+aa,gap)
                   * smoothstep(.018-aa,.018+aa,crossbar);
   // Light on the lower sill, darker upper jamb, sky falling off toward street.
-  float sky = smoothstep(.24,.72,uvPane.y + .12 * dot(normalize(vViewPosition),viewMatrix[1].xyz));
+  float sky = smoothstep(.24,.72,uvPane.y - .20 * sight.y);
   vec3 tint = glassBase * (.45 + .014*seed) + vec3(.048,.081,.108)*sky;
+  // Fixed outer frame, recessed glazing and a deeper curtain track. The
+  // jamb on the far side of the opening becomes visible when passing a flat.
+  float nearby = 1.-smoothstep(.024,.09,aa);
+  vec2 slope = sight.xy / max(.39,sight.z) * nearby;
+  vec2 inset = uvPane - slope * (slim ? .036 : .061);
+  vec2 room = inset - slope * (slim ? .09 : .11);
+  vec2 lip = .5-abs(inset-.5);
+  float exposed = smoothstep(rim-aa,rim+aa,min(lip.x,lip.y));
+  float transom = smoothstep(.018-aa,.018+aa,abs(inset.y-.753));
+  float ceiling = smoothstep(.76-aa,.83+aa,room.y);
+  float grazing = 1.-clamp(sight.z,0.,1.);
+  tint *= 1.-.28*nearby*ceiling;
+  tint += vec3(.052,.089,.112)*grazing*grazing*sky;
   float draw = fract(seed*.28125);
   float curtain = 0.;
   if (!slim && draw > .26) {
-    float folds = .75 + (abs(fract(uvPane.x*12.)-.5)-.25)*(1.-smoothstep(.02,.07,aa));
-    curtain = 1.-smoothstep(.21-aa,.21+aa,edge.x + .065*uvPane.y - .13*draw);
+    float folds = .75 + (abs(fract(room.x*12.)-.5)-.25)*(1.-smoothstep(.02,.07,aa));
+    float fabric = .5-abs(room.x-.5+.083*(draw-.5));
+    curtain = 1.-smoothstep(.17-aa,.17+aa,fabric + .065*room.y - .13*draw);
     tint = mix(tint, vec3(.312,.274,.213)*folds,curtain*.67);
   }
+  // Tinted overlight and a narrow shadow cast by the crosspiece.
+  tint *= 1. - .24*(1.-transom)*nearby;
+  tint = mix(framePaint*(.35+.23*step(.5,inset.y)),tint,exposed);
   float shade = 0.;
   if (!slim && seed < 16.) {
     float drop = .09 + .043*seed;
@@ -57,7 +86,7 @@ vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase
   tint *= .53 + .47*smoothstep(.045,.175,min(edge.x,1.-uvPane.y));
   framePaint *= .64+.36*smoothstep(.004,.038,gap);
   framePaint *= 1.+.31*(1.-smoothstep(.0,rim,uvPane.y));
-  return vec4(mix(framePaint,tint,openGlass),openGlass*(1.-shade)*(1.-.46*curtain));
+  return vec4(mix(framePaint,tint,openGlass),openGlass*exposed*(1.-shade)*(1.-.46*curtain));
 }
 `;
 
@@ -70,7 +99,7 @@ export function installUpperGlass(material: MeshStandardMaterial, lightUpperOnly
   // windows. Register the batch for atmosphere updates but mask those ribbons.
   if (lightUpperOnly) material.userData.environmentWindow = true;
   const previous = material.onBeforeCompile, key = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => key + ':tirana-upper-glass-v1:' + lightUpperOnly;
+  material.customProgramCacheKey = () => key + ':tirana-upper-glass-v2:' + lightUpperOnly;
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer);
     shader.vertexShader = shader.vertexShader
@@ -89,7 +118,7 @@ export function installUpperGlass(material: MeshStandardMaterial, lightUpperOnly
         float paneMask = 1.;
         if (vTiranaPane.z > .5 && paneDetail > 0.) {
           float code = floor(vTiranaPane.z+.5);
-          vec4 pane = tiranaPane(vTiranaPane.xy,panePixel,floor(code/32.),mod(code,32.),diffuseColor.rgb);
+          vec4 pane = tiranaPane(vTiranaPane.xy,panePixel,floor(code/32.),mod(code,32.),diffuseColor.rgb,TIRANA_SIGHT);
           diffuseColor.rgb = mix(diffuseColor.rgb,pane.rgb,paneDetail);
           paneMask = mix(1.,pane.a,paneDetail);
         }`)

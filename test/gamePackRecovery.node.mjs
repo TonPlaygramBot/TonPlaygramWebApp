@@ -43,8 +43,14 @@ function serve(packs,bodies){
     return new Response('missing',{status:404});
   };
 }
-test('all available game slugs have a generated and fallback download definition',()=>{
-  for(const game of games){assert.ok(GAME_PACK_DEFINITIONS.some(p=>p.gameSlugs.includes(game.slug)),game.slug);assert.ok(FALLBACK_GAME_PACK_CATALOG.packs.some(p=>p.gameSlugs.includes(game.slug)),game.slug);}
+test('every downloadable slug appears exactly once in both catalogs and local Tirana stays unpackaged',()=>{
+  assert.deepEqual(games.filter(game=>game.offlinePack===false).map(game=>game.slug),['tiranastreets']);
+  for(const game of games){
+    const generated=GAME_PACK_DEFINITIONS.filter(p=>p.gameSlugs.includes(game.slug));
+    const fallback=FALLBACK_GAME_PACK_CATALOG.packs.filter(p=>p.gameSlugs.includes(game.slug));
+    assert.equal(generated.length,game.offlinePack===false?0:1,game.slug);
+    assert.deepEqual(fallback.map(p=>p.id),generated.map(p=>p.id),game.slug);
+  }
   assert.equal(new Set(GAME_PACK_DEFINITIONS.map(p=>p.id)).size,GAME_PACK_DEFINITIONS.length);
 });
 test('all download observers see installed after the active flag clears',async()=>{

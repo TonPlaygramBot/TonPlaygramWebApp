@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import * as THREE from 'three';
+import * as THREE from '../webapp/node_modules/three/build/three.module.js';
 import { parse } from '@babel/parser';
 import { poolRoyalHudLayout, poolRoyalSpinHudBottom, poolRoyalUiScale } from '../webapp/src/pages/Games/poolRoyalHudLayout.js';
 import { poolCueGuideResponse } from '../webapp/src/pages/Games/poolRoyaleGuideResponse.js';

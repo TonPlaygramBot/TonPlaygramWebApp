@@ -11,6 +11,7 @@ import { build } from '../webapp/node_modules/esbuild/lib/main.js';
 import * as THREE from '../webapp/node_modules/three/build/three.module.js';
 import { GLTFLoader } from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
 import { readSnookerViewMetrics } from '../scripts/read-snooker-view-metrics.mjs';
+import { buildSnookerProfile, SNOOKER_PROFILE_URL } from '../webapp/src/pages/Games/snookerProceduralTable.js';
 
 const temp=await mkdtemp(join(tmpdir(),'snooker-table-test-'));
 after(()=>rm(temp,{recursive:true,force:true}));
@@ -22,6 +23,8 @@ const mapping=createUploadedSnookerMapping(metrics.playW,metrics.playL,metrics.b
 const radius=metrics.ballR;
 const loader=new GLTFLoader();
 loader.register(()=>({name:'TableGeometryTestTextures',loadTexture:()=>Promise.resolve(null)}));
+const profile = await readFile(new URL('../webapp/public' + SNOOKER_PROFILE_URL, import.meta.url));
+const decodeImage = async () => ({ width: 512, height: 512 });
 const bytes=await readFile(new URL('../webapp/public/assets/snooker-royal/mesxwi/snooker-table.glb',import.meta.url));
 const gltf=await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'');
 const source=await readFile(new URL('../webapp/src/pages/Games/SnookerRoyal.jsx',import.meta.url),'utf8');
@@ -46,6 +49,39 @@ test('real GLB preserves 22 table meshes, original UVs, bed height and grounded 
   assert.ok(Math.abs(new THREE.Box3().setFromObject(fitted).min.y-(metrics.floorY-metrics.tableY))<1e-4);
   assert.deepEqual(Array.from(bed.geometry.attributes.uv.array),uv);
   assert.ok(bytes.length < 100_000_000, 'native table stays below GitHub single-file limit');
+});
+
+test('all 22 generated components are bit-identical to the authored geometry before and after floor fitting', async () => {
+  const generated = await buildSnookerProfile(profile, decodeImage);
+  const original = gltf.scene.clone(true);
+  function compare() {
+    original.updateMatrixWorld(true);
+    generated.scene.updateMatrixWorld(true);
+    let count = 0;
+    original.traverse(expected => {
+      if (!expected.isMesh) return;
+      const actual = generated.scene.getObjectByName(expected.name);
+      assert.ok(actual, expected.name);
+      assert.deepEqual(actual.matrixWorld.elements, expected.matrixWorld.elements);
+      for (const [name, attribute] of Object.entries(expected.geometry.attributes)) {
+        const values = actual.geometry.getAttribute(name);
+        assert.equal(values.itemSize, attribute.itemSize);
+        assert.deepEqual(values.array, attribute.array, expected.name + ' ' + name);
+      }
+      assert.deepEqual(actual.geometry.index.array, expected.geometry.index.array);
+      for (const key of ['name', 'type', 'transparent', 'depthWrite', 'roughness', 'metalness', 'specularIntensity', 'side']) {
+        assert.equal(actual.material[key], expected.material[key], expected.name + ' ' + key);
+      }
+      count++;
+    });
+    assert.equal(count, 22);
+  }
+  compare();
+  for (const table of [original, generated.scene]) {
+    fitUploadedSnookerModel(table, mapping, metrics.clothY - metrics.tableY, metrics.floorY - metrics.tableY);
+  }
+  compare();
+  generated.dispose();
 });
 
 test('six cushion contours come from the actual GLB cross-section, including rounded ends',()=>{
@@ -104,8 +140,9 @@ test('rail centers rebound, solid cloth never pots, and placements respect actua
 
 test('production constructor publishes one mapping; decorative tables cannot overwrite it',async()=>{
   const context={THREE,configureUploadedSnookerTextures,createUploadedSnookerMapping,fitUploadedSnookerModel,
-    GLTFLoader:class{loadAsync(){return Promise.resolve(gltf);}},
-    uploadedTableMapping:null,uploadedTableTemplatePromise:null,CUSHION_SEGMENTS:[],RAIL_LIMIT_X:0,RAIL_LIMIT_Y:0,
+    loadSnookerTable: () => buildSnookerProfile(profile, decodeImage),
+    AbortController, requestAnimationFrame: () => 1, cancelAnimationFrame() {},
+    uploadedTableMapping:null,CUSHION_SEGMENTS:[],RAIL_LIMIT_X:0,RAIL_LIMIT_Y:0,
     PLAY_W:metrics.playW,PLAY_H:metrics.playL,BALL_R:radius,BALL_CENTER_Y:metrics.ballY-metrics.tableY,
     TABLE_Y:metrics.tableY,FLOOR_Y:metrics.floorY,TABLE_MODEL_OPENSOURCE_GLB_URL:'asset',console};
   vm.createContext(context);
@@ -124,6 +161,8 @@ test('production constructor publishes one mapping; decorative tables cannot ove
   const reflect=vm.runInContext(`(${definitions.get('reflectRails')})`,Object.assign(context,{reflectUploadedSnookerCushions,CUSHION_RESTITUTION:.96}));
   const ball={pos:new THREE.Vector2(first.field.maxX-radius*.8,20),vel:new THREE.Vector2(1,0)};
   assert.ok(reflect(ball));assert.ok(ball.vel.x<0);
+  active.group.userData.disposeTable();
+  decor.group.userData.disposeTable();
 });
 
 // Shot ownership and broadcast cuts now match Pool Royal; production parity

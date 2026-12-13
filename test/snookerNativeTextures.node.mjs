@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, after } from 'node:test';
+import { createHash } from 'node:crypto';
+import { buildSnookerProfile, SNOOKER_PROFILE_URL } from '../webapp/src/pages/Games/snookerProceduralTable.js';
 import { readFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -77,10 +79,89 @@ test('Pool/Snooker downloadable pack includes every relative table image', async
   await generateGamePackManifests({ outputDir, definitions: [definition] });
   const manifest = JSON.parse(await readFile(join(outputDir, `${definition.id}.json`), 'utf8'));
   const assetUrls = new Set(manifest.assets.map(asset => asset.url));
+  assert.ok(assetUrls.has(SNOOKER_PROFILE_URL));
   const modelUrl = new URL('../webapp/public/assets/snooker-royal/mesxwi/snooker-table.glb', import.meta.url);
   const bytes = await readFile(modelUrl);
   const gltf = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)));
   for (const image of gltf.images) {
     assert.ok(assetUrls.has(`/assets/snooker-royal/mesxwi/${image.uri}`), image.uri);
   }
+});
+
+const profile = await readFile(new URL('../webapp/public' + SNOOKER_PROFILE_URL, import.meta.url));
+const recipe = JSON.parse(profile.subarray(4, 4 + profile.readUInt32LE(0)));
+
+test('startup profile supplies every authored material from one request under 5% of native startup bytes', async () => {
+  const modelUrl = new URL('../webapp/public/assets/snooker-royal/mesxwi/snooker-table.glb', import.meta.url);
+  const model = await readFile(modelUrl);
+  assert.equal(recipe.source, createHash('sha256').update(model).digest('hex'));
+  const source = JSON.parse(model.subarray(20, 20 + model.readUInt32LE(12)));
+  assert.deepEqual(recipe.images.map(entry => entry.file), source.images.map(entry => entry.uri));
+  let total = model.length;
+  const base = (profile.readUInt32LE(0) + 7) & ~3;
+  for (const { file, mip: [offset, length] } of recipe.images) {
+    total += (await readFile(new URL(file, modelUrl))).length;
+    const mip = await sharp(profile.subarray(base + offset, base + offset + length)).metadata();
+    assert.equal(mip.format, 'webp');
+    assert.ok(mip.width >= 256 && mip.height === mip.width);
+    if (file.endsWith('.png')) assert.equal(mip.hasAlpha, true);
+  }
+  assert.ok(profile.length < total * 0.05, `${profile.length} vs ${total}`);
+});
+
+test('full-resolution maps replace startup mips in-place with the original UV settings and material slots', async () => {
+  const closed = [];
+  const table = await buildSnookerProfile(profile, async image => ({
+    file: image.file, close: () => closed.push(image.file)
+  }));
+  const requests = [];
+  const cloth = table.scene.getObjectByName('Object_107').material;
+  const starter = cloth.map;
+  let releasedStarterStorage = false;
+  starter.addEventListener('dispose', () => { releasedStarterStorage = true; });
+  await table.refine(new AbortController().signal, async file => {
+    requests.push(file);
+    return { ok: true, blob: async () => ({ file }) };
+  });
+  assert.equal(new Set(requests).size, 21);
+  assert.equal(cloth.map, starter);
+  assert.ok(releasedStarterStorage, 'the immutable WebGL mip allocation must be freed before resizing');
+  assert.equal(closed.length, 21);
+  for (const part of recipe.parts) {
+    const material = table.scene.getObjectByName(part.name).material;
+    const source = recipe.materials.find(entry => entry.name === part.material);
+    for (const [slot, index] of [['map', source.albedo], ['normalMap', source.normal], ['metalnessMap', source.surface], ['roughnessMap', source.surface]]) {
+      const texture = material[slot];
+      if (index == null) { assert.equal(texture, null); continue; }
+      assert.equal(texture.image.file, '/assets/snooker-royal/mesxwi/' + recipe.images[index].file);
+      assert.equal(texture.colorSpace, slot === 'map' ? THREE.SRGBColorSpace : THREE.NoColorSpace);
+      assert.equal(texture.flipY, false);
+      assert.equal(texture.wrapS, THREE.RepeatWrapping);
+      assert.equal(texture.wrapT, THREE.RepeatWrapping);
+    }
+  }
+  table.dispose();
+  assert.equal(closed.length, 42);
+});
+
+test('offline and cancelled native refinements keep the playable mip and close late decodes', async () => {
+  const controller = new AbortController();
+  let released = 0;
+  const table = await buildSnookerProfile(profile, async value => {
+    if (value.cancel) controller.abort();
+    return { close: () => released++ };
+  });
+  const cloth = table.scene.getObjectByName('Object_107').material.map;
+  const startImage = cloth.image;
+  let calls = 0;
+  await table.refine(controller.signal, async () => {
+    calls++;
+    if (calls === 1) throw new Error('offline');
+    return { ok: true, blob: async () => ({ cancel: true }) };
+  });
+  assert.equal(calls, 2);
+  assert.equal(released, 1);
+  assert.equal(cloth.image, startImage);
+  table.dispose();
+  assert.equal(released, 22);
 });

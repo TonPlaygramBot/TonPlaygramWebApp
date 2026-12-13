@@ -63,3 +63,21 @@ test('instanced and static materials chain with the room-lighting hook exactly o
   expect(shader.fragmentShader).toContain('totalEmissiveRadiance*=step(.5,vTiranaPane.z)');
   glass.dispose();
 });
+
+test('view-dependent reveals use the same sight convention on city quads and streamed shells', async () => {
+  const {installFacadePhotomaterials} = await import('./facadePhotomaterials');
+  const wall = new T.MeshStandardMaterial(), glass = new T.MeshStandardMaterial();
+  const atlas = installFacadePhotomaterials(wall, undefined, false);
+  installUpperGlass(glass);
+  for (const material of [wall,glass]) {
+    const shader = {...T.ShaderLib.standard, uniforms:{}};
+    material.onBeforeCompile(shader as Parameters<typeof material.onBeforeCompile>[0],{} as T.WebGLRenderer);
+    expect(shader.fragmentShader).toContain('tiranaSight(vViewPosition, vNormal, mat3(viewMatrix))');
+    expect(shader.fragmentShader).toContain('vec2 room = inset - slope');
+    expect(shader.fragmentShader).toContain(',TIRANA_SIGHT);');
+    expect(shader.fragmentShader).toContain('openGlass*exposed');
+    expect(shader.fragmentShader).toContain('#ifdef FLAT_SHADED');
+  }
+  atlas.dispose();
+  glass.dispose(); wall.dispose();
+});

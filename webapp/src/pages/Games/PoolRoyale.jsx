@@ -12,6 +12,9 @@ import { royalCameraBlendFromDrag, captureRoyalPlayerView } from './shared/royal
 import { poolRoyalHudLayout, POOL_SPIN_DIAMETER_PX, POOL_AVATAR_SIZE_PX, poolRoyalUiScale, poolRoyalSpinHudBottom } from './poolRoyalHudLayout.js';
 import { PoolRoyalPocketLights } from './shared/poolRoyalPocketLights.ts';
 import { createShowoodTableGeometry, closestPointOnPoolCushion, raycastPoolCushions, projectPoolBallFromCushions, groundShowoodTableLegs } from './shared/poolRoyaleShowoodGeometry.js';
+import { createShowoodTemplate } from './poolRoyaleShowoodTable.js';
+import { fillPoolCloth } from './poolRoyaleWeave.js';
+import { refinePoolCloth } from './poolRoyaleClothDetail.js';
 import polygonClipping from 'polygon-clipping';
 import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -2420,10 +2423,6 @@ const BASE_BALL_COLORS = Object.freeze({
   pink: 0xff7fc3,
   black: 0x111111
 });
-const CLOTH_TEXTURE_INTENSITY = 2.28;
-const CLOTH_HAIR_INTENSITY = 1.35;
-const CLOTH_BUMP_INTENSITY = 2.1;
-const CLOTH_SOFT_BLEND = 0.34;
 
 const CLOTH_QUALITY = (() => {
   const defaults = {
@@ -3121,7 +3120,7 @@ const createProceduralPocketPlasticTextures = ({
   }
   let state = seed >>> 0;
   const rand = () => {
-    state = (state * 1664525 + 1013904223) >>> 0;
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
     return state / 0xffffffff;
   };
   const createTexture = (draw, { isColor = false } = {}) => {
@@ -3151,8 +3150,8 @@ const createProceduralPocketPlasticTextures = ({
     for (let i = 0; i < img.data.length; i += 4) {
       const nx = 128 + Math.floor((noise() - 0.5) * 30);
       const ny = 128 + Math.floor((noise() - 0.5) * 30);
-      img.data[i] = THREE.MathUtils.clamp(nx, 0, 255);
-      img.data[i + 1] = THREE.MathUtils.clamp(ny, 0, 255);
+      img.data[i] = nx;
+      img.data[i + 1] = ny;
       img.data[i + 2] = 255;
       img.data[i + 3] = 255;
     }
@@ -4182,7 +4181,6 @@ const resolveRuntimeTextureResolutionChain = () => {
 const createClothTextures = (() => {
   const cache = new Map();
   const pendingLoads = new Map();
-  const clamp255 = (value) => Math.max(0, Math.min(255, value));
   const cloneTexture = (texture) => {
     if (!texture) return null;
     const clone = texture.clone();
@@ -4307,19 +4305,8 @@ const createClothTextures = (() => {
     if (typeof document === 'undefined') {
       return { map: null, bump: null };
     }
-    const SIZE = getRuntimeTextureProfile().textureSize;
-    const THREAD_PITCH = CLOTH_THREAD_PITCH / CLOTH_PATTERN_SCALE;
-    const DIAG = Math.PI / 4;
-    const COS = Math.cos(DIAG);
-    const SIN = Math.sin(DIAG);
-    const TAU = Math.PI * 2;
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = SIZE;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      return { map: null, bump: null };
-    }
-
+    const target = getRuntimeTextureProfile().textureSize;
+    const SIZE = Math.min(target, 128);
     const palette = preset.palette || CLOTH_TEXTURE_PRESETS[DEFAULT_CLOTH_TEXTURE_KEY].palette;
     const shadow = toRgb(palette.shadow);
     const base = toRgb(palette.base);
@@ -4328,150 +4315,15 @@ const createClothTextures = (() => {
     const sparkleScale = Number.isFinite(preset.sparkle) ? preset.sparkle : 1;
     const strayScale = Number.isFinite(preset.stray) ? preset.stray : 1;
 
-    const image = ctx.createImageData(SIZE, SIZE);
-    const data = image.data;
-    const hashNoise = (x, y, seedX, seedY, phase = 0) =>
-      Math.sin((x * seedX + y * seedY + phase) * 0.02454369260617026) * 0.5 + 0.5;
-    const fiberNoise = (x, y) =>
-      hashNoise(x, y, 12.9898, 78.233, 1.5) * 0.7 +
-      hashNoise(x, y, 32.654, 23.147, 15.73) * 0.2 +
-      hashNoise(x, y, 63.726, 12.193, -9.21) * 0.1;
-    const microNoise = (x, y) =>
-      hashNoise(x, y, 41.12, 27.43, -4.5) * 0.5 +
-      hashNoise(x, y, 19.71, 55.83, 23.91) * 0.5;
-    const sparkleNoise = (x, y) =>
-      hashNoise(x, y, 73.19, 11.17, 7.2) * 0.45 +
-      hashNoise(x, y, 27.73, 61.91, -14.4) * 0.55;
-    const strayWispNoise = (x, y) =>
-      hashNoise(x, y, 91.27, 7.51, 3.3) * 0.6 +
-      hashNoise(x, y, 14.91, 83.11, -5.7) * 0.4;
-    const hairFiber = (x, y) => {
-      const tuftSeed = hashNoise(x, y, 67.41, 3.73, -11.9);
-      const straySeed = strayWispNoise(x + 13.7, y - 21.4);
-      const dir = hashNoise(x, y, 5.19, 14.73, 8.2) * TAU;
-      const wiggle = hashNoise(x, y, 51.11, 33.07, -6.9) * 2.5;
-      const along = Math.sin(
-        (x * Math.cos(dir) + y * Math.sin(dir)) * 0.042 + wiggle
-      );
-      const tuft = Math.pow(tuftSeed, 3.8);
-      const stray = Math.pow(straySeed, 2.4);
-      const filament = Math.pow(Math.abs(along), 1.6);
-      const wisp = Math.pow(
-        strayWispNoise(x * 0.82 - y * 0.63, y * 0.74 + x * 0.18),
-        4.2
-      );
-      const crossNap = Math.pow(
-        Math.abs(Math.cos((x - y) * 0.035 + wiggle * 0.42)),
-        2.1
-      );
-      return THREE.MathUtils.clamp(
-        tuft * 0.45 + stray * 0.22 + filament * 0.28 + wisp * 0.18 + crossNap * 0.25,
-        0,
-        1
-      );
-    };
-    for (let y = 0; y < SIZE; y++) {
-      for (let x = 0; x < SIZE; x++) {
-        const u = ((x * COS + y * SIN) / THREAD_PITCH) * TAU;
-        const v = ((x * COS - y * SIN) / THREAD_PITCH) * TAU;
-        const warp = 0.5 + 0.5 * Math.cos(u);
-        const weft = 0.5 + 0.5 * Math.cos(v);
-        const weave = Math.pow((warp + weft) * 0.5, 1.68);
-        const cross = Math.pow(warp * weft, 0.9);
-        const diamond = Math.pow(Math.abs(Math.sin(u) * Math.sin(v)), 0.6);
-        const fiber = fiberNoise(x, y);
-        const micro = microNoise(x + 31.8, y + 17.3);
-        const sparkleRaw = sparkleNoise(x * 0.6 + 11.8, y * 0.7 - 4.1);
-        const sparkle = THREE.MathUtils.clamp(
-          0.5 + (sparkleRaw - 0.5) * sparkleScale,
-          0,
-          1
-        );
-        const fuzz = Math.pow(fiber, 1.2);
-        const hairRaw = hairFiber(x, y);
-        const hair = THREE.MathUtils.clamp(0.5 + (hairRaw - 0.5) * strayScale, 0, 1);
-        const tonal = THREE.MathUtils.clamp(
-          0.56 +
-            (weave - 0.5) * 0.6 * CLOTH_TEXTURE_INTENSITY +
-            (cross - 0.5) * 0.48 * CLOTH_TEXTURE_INTENSITY +
-            (diamond - 0.5) * 0.54 * CLOTH_TEXTURE_INTENSITY +
-            (fiber - 0.5) * 0.26 * CLOTH_TEXTURE_INTENSITY +
-            (fuzz - 0.5) * 0.2 * CLOTH_TEXTURE_INTENSITY +
-            (micro - 0.5) * 0.18 * CLOTH_TEXTURE_INTENSITY +
-            (sparkle - 0.5) * 0.24 * CLOTH_TEXTURE_INTENSITY,
-          0,
-          1
-        );
-        const softness = Math.pow(Math.abs(Math.sin(u * 0.5)) * Math.abs(Math.sin(v * 0.5)), 1.3);
-        const hairWeave = Math.pow(hair, 1.6) * 0.42 + softness * CLOTH_SOFT_BLEND * 0.6;
-        const warpBias = Math.pow(Math.abs(Math.cos(u)), 1.4);
-        const weftBias = Math.pow(Math.abs(Math.sin(v)), 1.4);
-        const bias = Math.pow((warpBias + weftBias) * 0.5, 1.18);
-        const grain = Math.pow(
-          Math.abs(Math.sin((x * COS + y * SIN) * 0.025)) *
-            Math.abs(Math.cos((x * COS - y * SIN) * 0.025)),
-          1.1
-        );
-        const sheen = THREE.MathUtils.clamp(
-          0.42 +
-            (sparkle - 0.5) * 0.4 +
-            (hairWeave - 0.5) * CLOTH_HAIR_INTENSITY * 0.6 +
-            (grain - 0.5) * 0.2,
-          0,
-          1
-        );
-
-        const shade = THREE.MathUtils.clamp(
-          softness * 0.16 +
-            sparkle * 0.22 +
-            hairWeave * 0.2 +
-            tonal * 0.28 +
-            bias * 0.18,
-          0,
-          1
-        );
-        const baseMix = Math.pow(shade, 1.08);
-        const accentMix = Math.pow(shade, 1.35);
-        const highlightMix = Math.pow(shade, 1.5);
-        const r =
-          clamp255(shadow.r * (1 - baseMix) +
-            base.r * baseMix * (1 - accentMix) +
-            accent.r * accentMix * (1 - highlightMix) +
-            highlight.r * highlightMix);
-        const g =
-          clamp255(shadow.g * (1 - baseMix) +
-            base.g * baseMix * (1 - accentMix) +
-            accent.g * accentMix * (1 - highlightMix) +
-            highlight.g * highlightMix);
-        const b =
-          clamp255(shadow.b * (1 - baseMix) +
-            base.b * baseMix * (1 - accentMix) +
-            accent.b * accentMix * (1 - highlightMix) +
-            highlight.b * highlightMix);
-        const a = 255;
-
-        const bump =
-          shade * 0.5 * CLOTH_BUMP_INTENSITY +
-          sparkle * 0.25 * CLOTH_BUMP_INTENSITY +
-          hair * 0.15 * CLOTH_BUMP_INTENSITY +
-          grain * 0.1 * CLOTH_BUMP_INTENSITY;
-        const bumpValue = clamp255(128 + (bump - 0.5) * 64);
-
-        const idx = (y * SIZE + x) * 4;
-        data[idx] = r;
-        data[idx + 1] = g;
-        data[idx + 2] = b;
-        data[idx + 3] = a;
-        data[idx + 4] = bumpValue;
-        data[idx + 5] = bumpValue;
-        data[idx + 6] = bumpValue;
-        data[idx + 7] = a;
-      }
-    }
+    const image = new ImageData(SIZE, SIZE);
+    const weave = { shadow, base, accent, highlight, sparkleScale, strayScale };
+    fillPoolCloth(image.data, SIZE, weave, target / SIZE);
 
     const colorMap = new THREE.CanvasTexture(image);
     applySRGBColorSpace(colorMap);
     applyTextureDefaults(colorMap);
+    colorMap.userData.weave = weave;
+    colorMap.userData.tone = preset.id;
 
     const bumpMap = new THREE.DataTexture(image.data, SIZE, SIZE, THREE.RGBAFormat);
     applyTextureDefaults(bumpMap);
@@ -4480,7 +4332,8 @@ const createClothTextures = (() => {
   };
 
   const ensurePolyHavenTextures = (preset, cacheKey) => {
-    if (!preset?.sourceId) return;
+    // Caban colour ids describe local palettes, not remote asset names.
+    if (!preset?.sourceId || preset.sourceId.startsWith('caban')) return;
     const cached = cache.get(cacheKey);
     if (cached?.ready) return;
     if (pendingLoads.has(cacheKey)) return;
@@ -7785,7 +7638,7 @@ export function Table3D(
     CHROME_PLATE_STYLE_BY_ID[resolvedTableOptions?.chromePlateStyle?.id] ??
     CHROME_PLATE_STYLE_BY_ID[DEFAULT_CHROME_PLATE_STYLE_ID] ??
     CHROME_PLATE_STYLE_OPTIONS[0];
-  const usesExternalTableModel = resolvedTableOptions?.tableModel?.kind === 'gltf';
+  const usesExternalTableModel = resolvedTableOptions?.tableModel?.useReferenceShowoodMapping === true;
   const externalTableUsesProceduralBase = Boolean(
     usesExternalTableModel && resolvedTableOptions?.tableModel?.useProceduralBaseWithExternal
   );
@@ -11443,8 +11296,7 @@ export function Table3D(
 
 
 
-const poolRoyaleExternalTableTemplates = new Map();
-const poolRoyaleExternalTablePromises = new Map();
+let showoodTemplate;
 
 
 const POOL_ROYALE_SHOWOOD_PART_TO_CONTROL = Object.freeze({
@@ -12246,41 +12098,6 @@ function clonePoolRoyaleExternalTableTemplate(template, tableModel = null, finis
   return clone;
 }
 
-async function loadPoolRoyaleExternalTableTemplate(tableModel, renderer = null) {
-  if (!tableModel?.assetUrl) return null;
-  if (poolRoyaleExternalTableTemplates.has(tableModel.id)) {
-    return poolRoyaleExternalTableTemplates.get(tableModel.id);
-  }
-  if (poolRoyaleExternalTablePromises.has(tableModel.id)) {
-    return poolRoyaleExternalTablePromises.get(tableModel.id);
-  }
-  const promise = (async () => {
-    const loader = createConfiguredGLTFLoader(renderer);
-    let lastError = null;
-    const urls = Array.from(new Set([
-      ...(Array.isArray(tableModel.assetUrls) ? tableModel.assetUrls : []),
-      tableModel.assetUrl,
-      tableModel.fallbackAssetUrl
-    ].filter(Boolean)));
-    for (const url of urls) {
-      try {
-        // eslint-disable-next-line no-await-in-loop
-        const gltf = await loader.loadAsync(url);
-        const scene = gltf?.scene || gltf?.scenes?.[0];
-        if (!scene) throw new Error(`Missing GLTF scene for ${tableModel.id}`);
-        poolRoyaleExternalTableTemplates.set(tableModel.id, scene);
-        return scene;
-      } catch (error) {
-        lastError = error;
-      }
-    }
-    throw lastError || new Error(`Failed to load Pool Royale table model: ${tableModel.id}`);
-  })();
-  poolRoyaleExternalTablePromises.set(tableModel.id, promise);
-  promise.catch(() => poolRoyaleExternalTablePromises.delete(tableModel.id));
-  return promise;
-}
-
 function expandPoolRoyaleBoundsByObjects(objects) {
   const box = new THREE.Box3();
   objects.forEach((object) => {
@@ -12943,12 +12760,11 @@ function fitPoolRoyaleExternalTableModel(model, tableModel, dims) {
 function mountPoolRoyaleExternalTableModel({
   table,
   tableModel,
-  renderer,
   dims,
   finishInfo,
   setGeneratedVisualsVisible
 }) {
-  if (!table || !tableModel?.assetUrl) return null;
+  if (!table || !tableModel?.useReferenceShowoodMapping) return null;
   const externalRoot = new THREE.Group();
   externalRoot.name = `pool-royale-external-table-${tableModel.id}`;
   externalRoot.userData = {
@@ -12956,38 +12772,32 @@ function mountPoolRoyaleExternalTableModel({
     poolRoyaleExternalTableRoot: true,
     tableModelId: tableModel.id
   };
+  // The measured profile is bundled with this game's chunk. Mount all
+  // surfaces before hiding the generated shell, even on a cold offline start.
+  showoodTemplate ??= createShowoodTemplate();
+  const model = clonePoolRoyaleExternalTableTemplate(showoodTemplate, tableModel, finishInfo);
+  fitPoolRoyaleExternalTableModel(model, tableModel, dims);
+  externalRoot.add(model);
   table.add(externalRoot);
   setGeneratedVisualsVisible?.(false);
-  let disposed = false;
-
-  loadPoolRoyaleExternalTableTemplate(tableModel, renderer)
-    .then((template) => {
-      if (disposed || !template) return;
-      const model = clonePoolRoyaleExternalTableTemplate(template, tableModel, finishInfo);
-      fitPoolRoyaleExternalTableModel(model, tableModel, dims);
-      externalRoot.clear();
-      externalRoot.add(model);
-      setGeneratedVisualsVisible?.(false);
-    })
-    .catch((error) => {
-      console.warn('Pool Royale Showood GLB table failed to load; generated placeholder table remains hidden', {
-        tableModelId: tableModel.id,
-        error
-      });
-      if (!disposed) setGeneratedVisualsVisible?.(false);
-    });
+  const stopCloth = refinePoolCloth(model, getRuntimeTextureProfile().textureSize);
 
   return {
     group: externalRoot,
     dispose: () => {
-      disposed = true;
+      stopCloth();
       if (externalRoot.parent) externalRoot.parent.remove(externalRoot);
       externalRoot.traverse((child) => {
         if (!child?.isMesh) return;
         child.geometry?.dispose?.();
-        const material = child.material;
-        if (Array.isArray(material)) material.forEach((mat) => mat?.dispose?.());
-        else material?.dispose?.();
+        const materials = Array.isArray(child.material) ? child.material : [child.material];
+        for (const mat of materials) {
+          if (mat?.map?.userData?.weave) {
+            mat.map.dispose();
+            mat.bumpMap?.dispose();
+          }
+          mat?.dispose();
+        }
       });
     }
   };
@@ -13717,7 +13527,7 @@ function mountPoolRoyaleExternalTableModel({
     });
   };
   const externalTableModelForMount =
-    resolvedTableOptions?.tableModel?.kind === 'gltf'
+    usesExternalTableModel
       ? {
           ...resolvedTableOptions.tableModel,
           forceGeneratedChromePlates: Boolean(
@@ -13752,11 +13562,10 @@ function mountPoolRoyaleExternalTableModel({
         }
       : null;
   const externalTable =
-    externalTableModelForMount?.kind === 'gltf'
+    externalTableModelForMount
       ? mountPoolRoyaleExternalTableModel({
           table,
           tableModel: externalTableModelForMount,
-          renderer,
           dims: {
             targetWidth: generatedVisualBounds.isEmpty() ? TABLE.W : generatedVisualSize.x,
             targetLength: generatedVisualBounds.isEmpty() ? TABLE.H : generatedVisualSize.z,
@@ -31073,6 +30882,12 @@ const shotPowerRef = useRef(0);
         window.removeEventListener('resize', onResize);
         updatePocketCameraState(false);
         pocketCamerasRef.current.clear();
+        table.userData.externalTable?.dispose();
+        const textureKey = CLOTH_CONSUMER_KEYS.get(table.userData.finish);
+        const consumers = CLOTH_TEXTURE_CONSUMERS.get(textureKey);
+        consumers?.delete(table.userData.finish);
+        if (!consumers?.size) CLOTH_TEXTURE_CONSUMERS.delete(textureKey);
+        CLOTH_CONSUMER_KEYS.delete(table.userData.finish);
         pocketLighting.dispose();
         pocketLightingRef.current = null;
         pocketDropRef.current.forEach((entry) => {

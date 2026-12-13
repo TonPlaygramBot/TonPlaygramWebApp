@@ -51,7 +51,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   const responseReady = {value: 0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v3';
+  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v4';
   material.onBeforeCompile = (shader, renderer) => {
     oldCompile.call(material, shader, renderer);
     shader.uniforms.cityFacadeAtlas = atlas;
@@ -142,7 +142,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
             float ledge = surround.x*(1.-smoothstep(.02,.11,abs(paneUv.y+.09)));
             diffuseColor.rgb *= 1.-closeDetail*(.24*ledge + drip*falloff*(.12+.006*seed));
             if (coverage > .001) {
-              vec4 pane = tiranaPane(paneUv,aa*scale,floor(finish/32.),seed,nearGlass);
+              vec4 pane = tiranaPane(paneUv,aa*scale,floor(finish/32.),seed,nearGlass,TIRANA_SIGHT);
               diffuseColor.rgb = mix(diffuseColor.rgb,pane.rgb,coverage*closeDetail);
             }
           }

@@ -12,6 +12,7 @@ import { royalCameraBlendFromDrag } from './shared/royalCameraControls.ts';
 import polygonClipping from 'polygon-clipping';
 import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { loadSnookerTable } from './snookerProceduralTable.js';
 import {
   createUploadedSnookerMapping,
   configureUploadedSnookerTextures,
@@ -29,8 +30,7 @@ import {
   resolveSnookerTableModel,
   usesProceduralSnookerTableRailDecor,
   TABLE_MODEL_CLASSIC,
-  TABLE_MODEL_OPENSOURCE,
-  TABLE_MODEL_OPENSOURCE_GLB_URL
+  TABLE_MODEL_OPENSOURCE
 } from './snookerTableModel.js';
 import { PoolRoyalePowerSlider } from '../../../../pool-royale-power-slider.js';
 import '../../../../pool-royale-power-slider.css';
@@ -4990,7 +4990,6 @@ const CUSHION_CUT_CONTACT_RADIUS = RAIL_CONTACT_RADIUS * 1.12;
 const CUSHION_CUT_NEAR_POCKET_BUFFER = BALL_R * 0.9;
 let CUSHION_SEGMENTS = [];
 let uploadedTableMapping = null;
-let uploadedTableTemplatePromise = null;
 const BREAK_VIEW = Object.freeze({
   radius: CAMERA.minR, // start the intro framing closer to the table surface
   phi: CAMERA.maxPhi - 0.01
@@ -6887,26 +6886,36 @@ function UploadedTable3D(parent, renderer, isGameplayTable) {
     cushionLipClearance: clothY, loadState: 'loading'
   });
   parent.add(table);
-  if (!uploadedTableTemplatePromise) {
-    uploadedTableTemplatePromise = new GLTFLoader().loadAsync(TABLE_MODEL_OPENSOURCE_GLB_URL)
-      .catch(error => { uploadedTableTemplatePromise = null; throw error; });
-  }
-  table.userData.ready = uploadedTableTemplatePromise.then(gltf => {
-    if (!table.parent || !parent.parent) return false;
-    const model = gltf.scene.clone(true);
+  const controller = new AbortController();
+  let release;
+  let frame;
+  table.userData.disposeTable = () => {
+    controller.abort();
+    if (frame != null) cancelAnimationFrame(frame);
+    release?.();
+    release = null;
+  };
+  table.userData.ready = loadSnookerTable(controller.signal).then(result => {
+    if (controller.signal.aborted || !table.parent || !parent.parent) {
+      result.dispose();
+      return false;
+    }
+    release = result.dispose;
+    const model = result.scene;
     configureUploadedSnookerTextures(model, renderer?.capabilities?.getMaxAnisotropy?.() ?? 1);
-    // Retain the authored texture atlas. Geometry is fitted using the bed, not
-    // the lamp, rail top or outer bounds; the playing surface stays at ball feet.
     model.traverse(node => {
       if (!node.isMesh) return;
       if (node.name === 'Object_107') { clothMat.copy(node.material); node.material = clothMat; }
       else if (node.name === 'Object_82') { cushionMat.copy(node.material); node.material = cushionMat; }
-      else node.material = node.material.clone();
     });
     table.add(fitUploadedSnookerModel(model, mapping, clothY, FLOOR_Y - TABLE_Y));
     table.userData.loadState = 'ready';
+    if (result.refine) {
+      frame = requestAnimationFrame(() => result.refine(controller.signal));
+    }
     return true;
   }).catch(error => {
+    if (controller.signal.aborted) return false;
     table.userData.loadState = 'error';
     console.error('Snooker Royal table could not load', error);
     return false;
@@ -11830,69 +11839,6 @@ function SnookerRoyalGame({
     return params.get('token') || 'TPG';
   }, [location.search]);
   const [winnerOverlay, setWinnerOverlay] = useState(null);
-  const [loadingProgress, setLoadingProgress] = useState(0);
-  const [loadingActive, setLoadingActive] = useState(true);
-  useEffect(() => {
-    const manager = THREE.DefaultLoadingManager;
-    let cancelled = false;
-    const prev = {
-      onStart: manager.onStart,
-      onLoad: manager.onLoad,
-      onProgress: manager.onProgress,
-      onError: manager.onError
-    };
-    const updateProgress = (loaded, total) => {
-      const safeTotal = Number.isFinite(total) && total > 0 ? total : Math.max(1, loaded || 1);
-      const ratio = Number.isFinite(loaded) ? loaded / safeTotal : 0;
-      setLoadingProgress(Math.max(0, Math.min(1, ratio)));
-    };
-    const syncManagerState = () => {
-      const loaded = Number(manager.itemsLoaded || 0);
-      const total = Number(manager.itemsTotal || 0);
-      if (total > 0) {
-        updateProgress(loaded, total);
-        if (loaded >= total) {
-          setLoadingProgress(1);
-          setLoadingActive(false);
-        }
-      } else {
-        setLoadingProgress(0);
-        setLoadingActive(false);
-      }
-    };
-    manager.onStart = (url, loaded, total) => {
-      prev.onStart?.(url, loaded, total);
-      if (cancelled) return;
-      setLoadingActive(true);
-      updateProgress(loaded, total);
-    };
-    manager.onProgress = (url, loaded, total) => {
-      prev.onProgress?.(url, loaded, total);
-      if (cancelled) return;
-      updateProgress(loaded, total);
-    };
-    manager.onLoad = () => {
-      prev.onLoad?.();
-      if (cancelled) return;
-      setLoadingProgress(1);
-      window.setTimeout(() => {
-        if (!cancelled) setLoadingActive(false);
-      }, 200);
-    };
-    manager.onError = (url) => {
-      prev.onError?.(url);
-      if (cancelled) return;
-      setLoadingProgress((prevValue) => Math.max(prevValue, 0.9));
-    };
-    syncManagerState();
-    return () => {
-      cancelled = true;
-      manager.onStart = prev.onStart;
-      manager.onLoad = prev.onLoad;
-      manager.onProgress = prev.onProgress;
-      manager.onError = prev.onError;
-    };
-  }, []);
   const coinStyleInjectedRef = useRef(false);
   const ensureCoinBurstStyles = useCallback(() => {
     if (coinStyleInjectedRef.current || typeof document === 'undefined') return;
@@ -13943,6 +13889,9 @@ const shotPowerRef = useRef(0);
   const fireRef = useRef(null);
   const [shotReady, setShotReady] = useState(false);
   const [tableLoadError, setTableLoadError] = useState(false);
+  // Optional cue decorations and native texture upgrades cannot cover an
+  // already playable table with the global Three.js loading overlay.
+  const loadingActive = !shotReady && !tableLoadError;
   const pendingShotPowerRef = useRef(null);
   const sceneRef = useRef(null);
   const cameraRef = useRef(null);
@@ -15159,6 +15108,7 @@ const shotPowerRef = useRef(0);
     const cueRackDisposers = [];
     let disposed = false;
     let arena;
+    let disposeTable;
     let contextLost = false;
     const triggerRendererReset = () => {
       if (disposed || contextLost) return;
@@ -19366,6 +19316,7 @@ const shotPowerRef = useRef(0);
         tableModel,
         true
       );
+      disposeTable = table.userData.disposeTable;
       const SPOTS = spotPositions(baulkZ);
       snookerSpotsRef.current = SPOTS;
       clothMat = tableCloth;
@@ -23262,7 +23213,7 @@ const shotPowerRef = useRef(0);
 
         fireRef.current = fire;
         const enableShots = (ready = true) => {
-          if (fireRef.current !== fire) return;
+          if (disposed || fireRef.current !== fire) return;
           setTableLoadError(!ready);
           setShotReady(ready);
           if (ready) drainQueuedSnookerShot({ fire, pendingRef: pendingShotPowerRef });
@@ -25582,6 +25533,7 @@ const shotPowerRef = useRef(0);
 
       return () => {
         disposed = true;
+        disposeTable?.();
         arena.dispose();
         if (shotCameraHoldTimeoutRef.current) {
           clearTimeout(shotCameraHoldTimeoutRef.current);
@@ -25690,6 +25642,7 @@ const shotPowerRef = useRef(0);
       };
     } catch (e) {
       disposed = true;
+      disposeTable?.();
       arena?.dispose();
       rendererRef.current?.domElement.remove();
       rendererRef.current?.dispose();
@@ -27345,15 +27298,7 @@ const shotPowerRef = useRef(0);
               <p className="text-xs font-semibold uppercase tracking-[0.32em] text-emerald-200">
                 Loading Snooker Royal
               </p>
-              <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-white/10">
-                <div
-                  className="h-full rounded-full bg-emerald-400 transition-[width] duration-200"
-                  style={{ width: `${Math.round(loadingProgress * 100)}%` }}
-                />
-              </div>
-              <p className="mt-2 text-sm text-white/80">
-                {Math.round(loadingProgress * 100)}%
-              </p>
+              <progress className="mt-3 h-2 w-full accent-emerald-400" aria-label="Loading table" />
             </div>
           </div>
         </div>
