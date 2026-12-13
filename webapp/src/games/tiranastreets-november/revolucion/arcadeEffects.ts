@@ -45,8 +45,8 @@ function festivalCapsule() {
     const u=(i+.5)/w, y=(j+.5)/h-.5;
     const x=(u*6%1)-.5;
     const border=Math.abs(y+.032*cos(u*12*PI));
-    const star=Math.sqrt(Math.abs(x)) + Math.sqrt(Math.abs(y)*2.7) < .58;
-    const rgb = star ? 0xfffbcc : border<.162 ? 0x7025d7 : border<.192 ? 0xffdb59 :
+    const dot=x*x + y*y*8 < .054;
+    const rgb = dot ? 0xfffbcc : border<.162 ? 0x7025d7 : border<.192 ? 0xffdb59 :
       y<0 ? 0x10decc : 0xff388f;
     const k=4*(j*w+i);
     pixels[k]=rgb>>16; pixels[k+1]=(rgb>>8)&255; pixels[k+2]=rgb&255; pixels[k+3]=255;

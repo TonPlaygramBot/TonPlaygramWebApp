@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type PointerEvent } from 'react';
-import { ArrowLeftRight, Backpack, CircleDot, Flame, Footprints, Gem, Hand, Heart, Shield, Sparkles, Star, Trophy, X } from 'lucide-react';
+import { ArrowLeftRight, Backpack, CircleDot, Flame, Footprints, Gem, Hand, Heart, Shield, PartyPopper, Trophy, X } from 'lucide-react';
 import { captureCityPointer } from '../captureCityPointer';
 import { arcadeCamera, chainWindow, kits, novaPulses, type Kit, type startArcade } from './arcade.mjs';
 import { dragScale } from './SessionLook';
@@ -12,7 +12,7 @@ const items = {
   chalk: { title: 'Guri', name: 'Chalk', icon: CircleDot, key: 'X' },
   ink: { title: 'Llastiqe', name: 'Llastiqe', icon: PebbleIcon, key: 'C' },
   bloom: { title: 'Kristali', name: 'Bloom', icon: Gem, key: 'G' },
-  nova: { title: 'Fishekzjarrë', name: 'Fishekzjarrë', icon: Sparkles, key: 'Y' },
+  nova: { title: 'Fishekzjarrë', name: 'Fishekzjarrë', icon: PartyPopper, key: 'Y' },
   flare: { title: 'Flaka', name: 'Flaka', icon: Flame, key: 'N' }
 };
 const swapOrder: Kit[] = ['chalk', 'ink', 'nova', 'flare', 'bloom', 'pad'];
@@ -185,7 +185,7 @@ export function ArcadeBar({ view, story, send, children }: { view: View; story: 
       <div className="rv-tag-stats">
         <span title="Health" role="img" aria-label={'Health ' + view.health}><Heart size={13} />{view.health}</span>
         <span title="Armor" role="img" aria-label={'Armor ' + view.armor}><Shield size={13} />{view.armor}</span>
-        <span title="Tag score" role="img" aria-label={'Tag score ' + view.score}><Star size={13} />{view.score}</span>
+        <span title="Tag score" role="img" aria-label={'Tag score ' + view.score}><img src="/assets/tirana-streets/revolucion/crest.svg" alt="" className="rv-crest" draggable={false} />{view.score}</span>
       </div>
       <div className="rv-tag-actions">
         {story && <>

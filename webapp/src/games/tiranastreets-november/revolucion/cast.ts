@@ -139,7 +139,7 @@ function prepareBody(source: THREE.Group, owned: THREE.Object3D[]) {
  * Only the civilian idle and walking animations are used. */
 export async function loadCrowd(signal: AbortSignal) {
   const flag = new Image();
-  flag.src = '/assets/tirana-streets/flags/al.svg';
+  flag.src = '/assets/tirana-streets/revolucion/crest.svg';
   const [bytes] = await Promise.all([
     loadCityAssetBytes('/assets/tirana-streets/living/operator.glb', {signal}), flag.decode()
   ]);
@@ -169,7 +169,10 @@ export async function loadCrowd(signal: AbortSignal) {
     const cloth = document.createElement('canvas');
     cloth.width = 560;
     cloth.height = 400;
-    cloth.getContext('2d')!.drawImage(flag,0,0,560,400);
+    const textile = cloth.getContext('2d')!;
+    textile.fillStyle = '#a20004';
+    textile.fillRect(0,0,560,400);
+    textile.drawImage(flag,85,5,390,390);
     const map = new THREE.CanvasTexture(cloth);
     map.colorSpace = THREE.SRGBColorSpace;
     const fabric = new THREE.MeshLambertMaterial({map,side:THREE.DoubleSide});

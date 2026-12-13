@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import {
-  ArrowLeft, Droplet, Eye, Flag, Footprints,
+  ArrowLeft, Droplet, Eye, Footprints,
   Shield, MapPin, Megaphone, Pause, Play, RotateCcw, Truck, Volume2, VolumeX, Zap
 } from 'lucide-react';
 import { ArcadeBar, arcadeHUD } from './ArcadeBar';
@@ -30,6 +30,7 @@ import { nextCamera, cameraInput, turnCamera } from './sessionCamera.mjs';
 import { modes, preset, type SessionConfig } from './session.mjs';
 import { Setup, LiveHUD, sessionHUD, ballAvailable, type EventKey } from './SessionUI';
 import './originalGear.css';
+import { drawResponse, ResponseLens } from './ResponseLens';
 
 type Phase = 'loading' | 'briefing' | 'preview' | 'playing' | 'paused' | 'result' | 'error';
 type March = ReturnType<typeof begin>;
@@ -172,6 +173,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const [quality, setQuality] = useState(readStreetQuality);
   const audio = useMemo(() => new MarchAudio(), []);
   const host = useRef<HTMLDivElement>(null);
+  const lens = useRef<HTMLDivElement>(null);
   const touch = useRef({ x: 0, y: 0, action: false, sprint: false });
   const keys = useRef(new Set<string>());
   // Buffer a short press even when both edges fall between rendered frames.
@@ -329,6 +331,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           input.actionTap = actionTap.current = false;
           input.action = holding;
         });
+        drawResponse(lens.current,march);
         audio.arcade?.(march);
         audio.tick(march.elapsed, march.session ? march.session.tension / 100 : 0, march.clash.active);
         for (const event of march.events) audio.cue(event, event === 'stone' ? march.view.surface : undefined);
@@ -639,7 +642,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         previewTruck === 'pair' ? 'White and black trucks with drifting white and blue spray' : truckNames[previewTruck] + ' truck with water spray'
       : previewRows ? `FNSH in ${previewRows} ${previewRows === 1 ? 'row' : 'rows'}` : 'Turi and the march in Tirana'} />
     {phase === 'loading' && <section className="rv-overlay"><div className="rv-panel">
-      <div className="rv-kicker">Tirana 27</div>
+      <div className="rv-kicker"><img src="/assets/tirana-streets/revolucion/crest.svg" alt="" className="rv-crest" draggable={false} /> Tirana 27</div>
       <h2>Revolucion</h2>
       <p role="status">{loading}…</p>
       {lobby}
@@ -658,7 +661,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         {soundButton}
       </div>
       <div className="rv-story">
-        <div className="rv-kicker"><Flag size={15} fill="currentColor" /> Tirana 27 &nbsp; / &nbsp; Single player</div>
+        <div className="rv-kicker"><img src="/assets/tirana-streets/revolucion/crest.svg" alt="" className="rv-crest" draggable={false} /> Tirana 27 &nbsp; / &nbsp; Single player</div>
         <h1>Revolucion</h1>
         <Setup config={setup} select={setSetup} launch={launch} />
       </div>
@@ -689,6 +692,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         </button>)}
       </div>}
     </section>}
+    {playing && <ResponseLens lens={lens}/>}
     {playing && march.session && view.ride?.driving && <RideControls ride={view.ride}
       camera={march.session.camera} change={toggleView} tools={<>{soundButton}{pauseButton}</>}
       move={(x,y)=>{touch.current.x=x; touch.current.y=y;}}
@@ -700,8 +704,6 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       tools={<>{soundButton}{pauseButton}{!view.live.city?.walking && <TankLevels trucks={view.trucks} />}</>}>
       {liveTuri && classicActions}
       {livePlayer && !view.contact.risk && view.ride && <KartPrompt ride={view.ride} board={()=>{controls.current.drive=true;}}/>}
-      {livePlayer && view.contact.distress > 0 && <div className="rv-distress" aria-hidden="true"
-        style={{ opacity: view.contact.distress }} />}
       {livePlayer && <ContactWarning contact={view.contact} />}
       <div className="rv-controls">
         <MovementStick className="rv-stick" label={view.live.camera === 'spectator' ? 'Move camera' : 'Move Turi'}
@@ -740,7 +742,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           <p>Push the stick fully forward to sprint. Follow the arrow to the ring. Tap Push in contact. During an arrest, tap or hold Rezisto (H) to break free.</p>
           <p>Hold E in the ring. F picks up, equips and passes the ball to the turquoise circle. Hold R to guard or tap Q to dodge.</p>
           {view.live.city && <><p>Walk straight out of a gathering and enter the next one on foot. Districts is optional. On a marked route, follow the arrows and tap Join at the ring. Earn five points with Kit, lead two calls or combine a call with a pass or point.</p>
-          <p>While walking, face the passing Lancia and tap Ngjyros (F) three times for a four-second sprint boost. Hold Rezisto (H) during an arrest. Find the builder’s glove to clear golden stars. A blue or violet cue marks the moving crystal. With the glove, tap Kap yllin as it arrives or Merr yllin inside its ring. Turn the camera and tap Lësho yllin for a sprint bonus. F also works.</p></>}
+          <p>While walking, face the passing Lancia and tap Ngjyros (F) three times for a four-second sprint boost. Hold Rezisto (H) during an arrest. Find the builder’s glove to clear the three mist pockets. A blue or violet cue marks a moving capsule. With the glove, tap Kap kapsulën as it arrives or Merr kapsulën inside its ring. Turn the camera and tap Lësho kapsulën for a sprint bonus. F also works.</p></>}
           {kitHelp}
           <GearBar equipped={view.equipped} armor={view.armor} detailed />
           <p>V cycles cameras. Drag or use I J K L to look around. Pinch or use + / − to zoom. Spectator moves the camera independently.</p>

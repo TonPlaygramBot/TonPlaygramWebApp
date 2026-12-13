@@ -2,78 +2,68 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { begin } from './campaign.mjs';
-import { mistLifetime, mistRadius, sampleLight, signalDuration } from './mistLight.mjs';
+import { arrivalDuration, capsuleRestY, mistLifetime, mistRadius, sampleLight, signalDuration } from './mistLight.mjs';
 import { starFade } from './starMist.mjs';
 
 type March = ReturnType<typeof begin>;
 const { sin, cos, PI } = Math;
 
-// Original faceted star. Each ray has a sunlit plane and an amber plane.
-// The same shape is stitched into the back of the work glove.
-function starGeometry() {
-  const points: number[] = [], colors: number[] = [];
-  const tint = new THREE.Color();
-  const dark = [0xfffdbc, 0xffb51b, 0xff8e13];
-  const bright = [0xffffff, 0xffeb75, 0xffdf58];
-  for (let i = 0; i < 10; i++) {
-    const a = i * PI / 5, b = (i + 1) * PI / 5;
-    const r = i % 2 ? .285 : .605, q = i % 2 ? .605 : .285;
-    for (const side of [-1, 1]) {
-      points.push(0, 0, side * .18, r * sin(a), r * cos(a), 0, q * sin(b), q * cos(b), 0);
-      for (const color of i % 2 ? dark : bright) {
-        tint.setHex(color).toArray(colors, colors.length);
-      }
-    }
+// A weathered lenticular shell around an illuminated equator. The seam,
+// turned edges and recessed upper dish all share one surface and one draw.
+function capsuleGeometry() {
+  const iron=0x394a55, bronze=0xc48148, silver=0xc2d2d7, steel=0x849a9f;
+  const profile=[
+    [0,-.218,iron], [.098,-.218,iron], [.122,-.211,bronze],
+    [.186,-.19,steel], [.24,-.151,silver], [.276,-.115,steel],
+    [.284,-.10,iron], [.301,-.094,iron], [.322,-.081,silver],
+    [.325,-.064,bronze], [.319,-.050,iron], [.282,-.043,iron],
+    [.282,.043,iron], [.319,.050,iron], [.325,.064,bronze],
+    [.322,.081,silver], [.301,.094,iron], [.284,.10,iron],
+    [.276,.115,silver], [.24,.151,steel], [.186,.19,silver],
+    [.15,.196,steel], [.143,.181,iron], [.121,.176,bronze],
+    [.104,.164,iron], [.095,.149,iron], [.079,.15,silver], [0,.16,steel]
+  ];
+  const geometry=new THREE.LatheGeometry(profile.map(([r,y])=>new THREE.Vector2(r,y)),32);
+  const colors=new Float32Array(geometry.attributes.position.count*3);
+  const tint=new THREE.Color(), verdigris=new THREE.Color(0x267573);
+  for (let i=0;i<colors.length/3;i++) {
+    const row=i%profile.length, theta=2*PI*Math.floor(i/profile.length)/32;
+    const patina=sin(7*theta+.2*row)*cos(3*theta+.63*row);
+    tint.setHex(profile[row][2]).lerp(verdigris,.49*Math.max(0,patina))
+      .multiplyScalar(.91+.09*cos(11*theta+row)).toArray(colors,i*3);
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  geo.computeVertexNormals();
-  return geo;
+  geometry.setAttribute('color',new THREE.BufferAttribute(colors,3));
+  return geometry;
 }
 
-// The dark table keeps the gold inlay legible against a bright sky. Bake
-// the crown, girdle and inlay into one mesh with colour per cut surface.
-function crystalGeometry(star: THREE.BufferGeometry) {
-  const points:number[] = [], colors:number[] = [], tint = new THREE.Color();
-  const facets = [0x54ffef,0x00cbe4,0x0997cd,0x00ead8,0x00acc9,0x006a9e,0x02f5d5,0xcaffff];
-  function corner(i:number, radius:number, z:number, color:number) {
-    points.push(.61*radius*sin(i*PI/4),.77*radius*cos(i*PI/4),z);
-    tint.setHex(color).toArray(colors,colors.length);
+// Seedless brushed metal. Green doubles as the roughness channel. One
+// small pair of maps supplies both colours of the floating collectibles.
+function capsuleMaterials() {
+  const n=128, finish=new Uint8Array(n*n*4).fill(255), band=finish.slice();
+  for (let i=0;i<n*n;i++) {
+    const u=(i%n+.5)/n, v=(Math.floor(i/n)+.5)/n, row=v*27;
+    const grain=sin(27*PI*u+v*1810)*cos(71*PI*u+v*733);
+    const scratch=cos(v*680+sin(2*PI*u)*15)>.94 && sin(14*PI*u+v*63)>.59;
+    const wet=.78+.12*grain+.08*cos(PI*16*u+cos(57*v)*2);
+    finish.fill(scratch ? 244 : Math.round(234*wet),4*i,4*i+3);
+    const equator=Math.abs(row-11.5);
+    const line=equator<.36 || (equator<.48 && (i%16)<3);
+    const glow=line || row>25.5 ? 255 : equator<1.3 ? 44 : 4;
+    band.fill(glow,4*i,4*i+3);
   }
-  for (let i=0;i<8;i++) {
-    const cut=facets[i], edge=facets[(i+3)%8];
-    corner(i,1,0,cut); corner(i+1,1,0,edge); corner(i,.69,.22,0xe2ffff);
-    corner(i,.69,.22,edge); corner(i+1,1,0,cut); corner(i+1,.69,.22,cut);
-    corner(i,.69,.22,0x005075); corner(i+1,.69,.22,0x004f73); corner(i,0,.22,0x09dcd5);
-    corner(i,1,0,edge); corner(i+1,1,0,cut); corner(i,0,-.39,0x073579);
-  }
-  const gem=new THREE.BufferGeometry();
-  gem.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
-  gem.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
-  gem.computeVertexNormals();
-  const gold=star.clone().scale(.60,.60,.36).translate(0,0,.224);
-  const combined=mergeGeometries([gem,gold])!;
-  gem.dispose();
-  gold.dispose();
-  return combined;
-}
-
-// Two broken arcs and their beads move together around the crystal.
-function orbitGeometry() {
-  const arcs:THREE.BufferGeometry[]=[];
-  for (let i=0;i<2;i++) {
-    const angle=i*PI;
-    arcs.push(new THREE.TorusGeometry(.85,.019,4,24,PI*.77).rotateZ(angle));
-    arcs.push(new THREE.SphereGeometry(.058,8,5).translate(.85*cos(angle),.85*sin(angle),0));
-  }
-  const orbit=mergeGeometries(arcs)!;
-  arcs.forEach(g=>g.dispose());
-  return orbit;
+  const map=texture(finish,n), emissiveMap=texture(band,n);
+  map.wrapS=emissiveMap.wrapS=THREE.RepeatWrapping;
+  const active=new THREE.MeshStandardMaterial({
+    vertexColors:true, map, roughnessMap:map, roughness:.46, metalness:.52,
+    emissiveMap, emissive:0x28fff1, emissiveIntensity:1.8
+  });
+  const bonus=active.clone();
+  bonus.emissive.setHex(0xffa51d);
+  return {active,bonus};
 }
 
 // Bake the cuff, padded fingers and reinforced seams into one draw.
-function workGlove(star: THREE.BufferGeometry) {
+function workGlove() {
   const parts: THREE.BufferGeometry[] = [];
   const ink = 0x282140, gold = 0xffb12d, orange = 0xeb6627;
   function piece(x: number, y: number, z: number, w: number, h: number, d: number, tint: number, roll = 0) {
@@ -99,7 +89,10 @@ function workGlove(star: THREE.BufferGeometry) {
     piece(x-sin(bend)*h*.44,.06+h,0,.134,.153,.18,ink,bend);
     piece(x,.214,.087,.105,.143,.027,orange,bend);
   }
-  parts.push(star.clone().scale(.254,.254,.16).translate(0,-.075,.145));
+  // Twin woven chevrons match the turquoise cuff.
+  for (const y of [-.112,-.017]) for (const side of [-1,1]) {
+    piece(side*.068,y,.145,.172,.041,.018,0x6ff8ed,-side*.53);
+  }
   const geometry = mergeGeometries(parts)!;
   parts.forEach(p => p.dispose());
   const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
@@ -109,26 +102,57 @@ function workGlove(star: THREE.BufferGeometry) {
   return mesh;
 }
 
-// Billows share a small alpha map. Generate this only when a live Turi
-// session first opens, independent of the city weather and event seed.
-function softMap(mist: boolean) {
-  const n = mist ? 128 : 64;
-  const rgba = new Uint8Array(n*n*4).fill(255);
-  for (let i = 0; i < n*n; i++) {
-    const x = (i%n + .5) * 2/n - 1, y = (Math.floor(i/n) + .5) * 2/n - 1;
-    const edge = Math.max(0,1 - x*x - y*y);
-    const a = 9*x + 2*sin(6*y), b = 8*y + 2*cos(5*x);
-    const drift = .62 + .21*sin(a)*cos(b) + .13*cos(2*a + b) + .04*sin(4*a - b);
-    rgba[4*i+3] = 255 * (mist ? edge * drift : edge ** 3);
-  }
-  const map = new THREE.DataTexture(rgba,n,n);
-  map.magFilter = THREE.LinearFilter;
-  map.minFilter = THREE.LinearMipmapLinearFilter;
-  map.generateMipmaps = map.needsUpdate = true;
+function texture(data: Uint8Array,n:number) {
+  const map=new THREE.DataTexture(data,n,n);
+  map.magFilter=THREE.LinearFilter;
+  map.minFilter=THREE.LinearMipmapLinearFilter;
+  map.generateMipmaps=map.needsUpdate=true;
   return map;
 }
 
-// Ribbon joins the same samples as the sparkle trail, closing gaps on
+// A small, reproducible noise field for the two plumes. Warp fine cloud
+// detail through the coarse layer so stacked sprites have no regular bands.
+function cloudNoise() {
+  const grid=new Float32Array(32*32);
+  let seed=153;
+  for (let i=0;i<grid.length;i++) {
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    grid[i]=seed/4294967296-.5;
+  }
+  const value=(x:number,y:number)=>grid[(x&31)+32*(y&31)];
+  function noise(x:number,y:number) {
+    const i=Math.floor(x), j=Math.floor(y);
+    x-=i; y-=j;
+    const a=x*x*(3-2*x), b=y*y*(3-2*y);
+    return (value(i,j)*(1-a)+value(i+1,j)*a)*(1-b)
+      + (value(i,j+1)*(1-a)+value(i+1,j+1)*a)*b;
+  }
+  return (x:number,y:number)=>{
+    const a=noise(x*2.5,y*2.5), b=noise(x*4-3,y*4+7);
+    x+=.18*b; y+=.24*a;
+    const drift=.64+.58*a+.48*b+.35*noise(8*x,8*y)+.21*noise(16*x,16*y)+.11*noise(32*x,32*y);
+    return Math.max(0,Math.min(1,drift));
+  };
+}
+
+function softMap(kind:'mist'|'glow'|'drop') {
+  const n=kind==='mist' ? 128 : kind==='glow' ? 64 : 32;
+  const noise=kind==='mist' ? cloudNoise() : undefined;
+  const rgba=new Uint8Array(n*n*4).fill(255);
+  for (let i=0;i<n*n;i++) {
+    const x=(i%n+.5)*2/n-1, y=(Math.floor(i/n)+.5)*2/n-1;
+    const edge=Math.max(0,1-x*x-y*y);
+    if (kind==='drop') {
+      const catchLight=Math.max(0,1-4*((x+.29)**2+(y-.32)**2));
+      rgba[4*i+3]=255*Math.min(1,edge*6)*Math.min(1,.29+.46*(1-edge)+catchLight**4);
+    } else {
+      rgba[4*i+3]=255*(noise ? edge*noise(x,y) : edge**3);
+    }
+  }
+  return texture(rgba,n);
+}
+
+// Ribbon joins the same samples as the vapour trail, closing gaps on
 // long flights. No frame history, render-time integrator or new buffers.
 function lightRibbon(group:THREE.Group) {
   const geometry=new THREE.PlaneGeometry(1,1,1,16);
@@ -138,11 +162,11 @@ function lightRibbon(group:THREE.Group) {
   for (let i=0;i<positions.count;i++) colors[i*4+3]=1-Math.floor(i/2)/16;
   geometry.setAttribute('color',new THREE.BufferAttribute(colors,4));
   const mesh=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({
-    vertexColors:true, transparent:true, opacity:.84, depthWrite:false,
+    vertexColors:true, transparent:true, opacity:.42, depthWrite:false,
     side:THREE.DoubleSide, toneMapped:false, forceSinglePass:true
   }));
   mesh.frustumCulled=false;
-  mesh.name='Starlight · wake';
+  mesh.name='Mist capsule · wake';
   group.add(mesh);
   const edge=new THREE.Vector3(), previous=new THREE.Vector3(), normal=new THREE.Vector3();
   let count=0;
@@ -154,7 +178,7 @@ function lightRibbon(group:THREE.Group) {
     normal.set(0,0,1).applyEuler(view);
   }
   function extend(next:THREE.Vector3) {
-    edge.subVectors(next,previous).cross(normal).normalize().multiplyScalar(.075);
+    edge.subVectors(next,previous).cross(normal).normalize().multiplyScalar(.042);
     if (!count) {
       positions.setXYZ(0,-edge.x,-edge.y,-edge.z);
       positions.setXYZ(1,edge.x,edge.y,edge.z);
@@ -173,23 +197,18 @@ function lightRibbon(group:THREE.Group) {
   return {reset,extend,flush};
 }
 
-// Two small camera-facing batches for the animated event. The three
-// permanent sprint bonuses retain their simpler gold silhouettes.
-function liveStar(group: THREE.Group, fog: THREE.Texture) {
-  group.name = 'Starlight';
+// Two small camera-facing batches for the animated event. Droplets
+// scatter around the two plumes and recede as the fog clears.
+function liveMist(group: THREE.Group, fog: THREE.Texture) {
+  group.name = 'Mist capsule';
   const ribbon=lightRibbon(group);
-  const glint = new THREE.Shape();
-  glint.moveTo(0,.65);
-  for (const [x,y] of [[.09,.09],[.49,0],[.09,-.09],[0,-.65],[-.09,-.09],[-.49,0],[-.09,.09]]) {
-    glint.lineTo(x,y);
-  }
-  const sparks = new THREE.InstancedMesh(new THREE.ShapeGeometry(glint),
-    new THREE.MeshBasicMaterial({ toneMapped:false, side:THREE.DoubleSide }), 24);
-  sparks.name = 'Starlight · glints';
+  const drops = new THREE.InstancedMesh(new THREE.PlaneGeometry(.79,.79),
+    new THREE.MeshBasicMaterial({map:softMap('drop'),transparent:true,depthWrite:false,toneMapped:false}),24);
+  drops.name = 'Mist capsule · droplets';
   const curls = new THREE.InstancedMesh(new THREE.PlaneGeometry(),
     new THREE.MeshBasicMaterial({ map:fog, transparent:true, depthWrite:false, toneMapped:false }), 16);
-  curls.name = 'Starlight · billows';
-  for (const batch of [sparks,curls]) {
+  curls.name = 'Mist capsule · billows';
+  for (const batch of [drops,curls]) {
     batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     batch.frustumCulled = false;
     group.add(batch);
@@ -205,19 +224,19 @@ function liveStar(group: THREE.Group, fog: THREE.Texture) {
     return mesh;
   }
   const circle = rim(.049,.68), timer = rim(.098,.84), pulse=rim(.145,.83);
-  timer.name = 'Starlight · time';
-  circle.name='Starlight · radius';
-  pulse.name='Starlight · pulse';
+  timer.name = 'Mist capsule · time';
+  circle.name='Mist capsule · radius';
+  pulse.name='Mist capsule · pulse';
   const mat = new THREE.Matrix4(), angle = new THREE.Euler(), size = new THREE.Vector3();
   const tint = new THREE.Color(), past = new THREE.Vector3();
-  function put(batch: typeof curls | typeof sparks, x: number, y: number, z: number,
+  function put(batch: typeof curls | typeof drops, x: number, y: number, z: number,
     width: number, height: number, spin: number, color: number) {
     angle.z = spin;
     mat.makeRotationFromEuler(angle).scale(size.set(width,height,1)).setPosition(x,y,z);
     batch.setMatrixAt(batch.count,mat);
     batch.setColorAt(batch.count++,tint.setHex(color));
   }
-  function flush(batch: typeof curls | typeof sparks) {
+  function flush(batch: typeof curls | typeof drops) {
     batch.visible = batch.count > 0;
     if (!batch.visible) return;
     batch.instanceMatrix.needsUpdate = true;
@@ -247,19 +266,19 @@ function liveStar(group: THREE.Group, fog: THREE.Texture) {
         pulse.material.color.setHex(arrive ? color : 0xe2ffff);
       }
     }
-    sparks.count = curls.count = 0;
+    drops.count = curls.count = 0;
     if (cloud) {
       timer.position.copy(circle.position);
       timer.material.color.copy(circle.material.color);
       timer.geometry.setDrawRange(0, 6 * Math.ceil(segments*Math.max(0,1-age/mistLifetime)));
-      // Opposed streams break into blue rolls and white, rising curls.
+      // Two low fog banks roll apart and rise in separate eddies.
       // Stagger each pair so the open centre stays visible over the ring.
       const growth = reduced ? 1 : 1 - Math.exp(-age*5);
       const heading=Math.atan2(l.toX-l.fromX,l.fromZ-l.toZ);
-      // Keep the billboards a little behind the inlay in camera space.
+      // Keep the billboards a little behind the shell in camera space.
       // Otherwise a lengthwise view stacks several translucent layers
-      // over the star and washes out the pickup cue on narrow screens.
-      const shiftX=.5*sin(view.yaw), shiftZ=-.5*cos(view.yaw);
+      // over the band and washes out the pickup cue on narrow screens.
+      const shiftX=.32*sin(view.yaw), shiftZ=-.32*cos(view.yaw);
       curls.material.opacity = (reduced ? .37 : .61)*fade;
       for (let i=0; i<(reduced ? 8 : 16); i++) {
         const side=i%2 ? 1 : -1, seed=Math.floor(i/2);
@@ -268,18 +287,20 @@ function liveStar(group: THREE.Group, fog: THREE.Texture) {
         const a=view.yaw+.43*sin(heading+PI*life)+side*.43*sin(eddy);
         const r=.39+growth*(1.31*life+.21*swell*cos(eddy));
         const high=seed%2;
-        const y=-.05+growth*(life*(high ? .96 : -.075)+.16*sin(eddy)*swell);
-        const size=(.7+1.38*growth)*(.04+.96*swell);
+        const rise=.025+growth*(life*(high ? 1.46 : .53)+.23*sin(eddy)*swell);
+        const size=(.67+1.58*growth)*(.04+.96*swell);
+        // Lift the lower edge of rotated cards clear of the road.
+        const y=Math.max(rise,.43*size-l.y);
         put(curls,shiftX+side*r*cos(a),y,shiftZ+side*r*sin(a),size,size*(high ? 1 : .69),
-          side*(life*PI+.45*cos(eddy)),high ? 0xdffaff : i%4 ? 0x40bbff : 0x347ddc);
+          side*(life*PI+.45*cos(eddy)),high ? 0xecfaff : i%4 ? 0x80b4c6 : 0x5a8ca9);
       }
       if (!reduced) for (let i=0;i<18;i++) {
         const arc = i*2.4, wave = (time*.46 + i*.37)%1;
         const burst = Math.max(0,1-time/.72);
         const r = .46 + growth*(.63+.33*sin(i+time)) + .32*burst;
-        const scale = (.115*sin(PI*wave)+.2*burst)*fade;
-        put(sparks,r*cos(arc),1.55*wave-.58+burst*.54,r*sin(arc),
-          scale,scale,.4*sin(time+i),i%3 ? color : 0xfff2bc);
+        const scale = (.035*sin(PI*wave)+.074*burst)*fade;
+        put(drops,r*cos(arc),.72*wave+.41*burst,r*sin(arc),
+          scale,scale*1.7,.4*sin(time+i),i%3 ? color : 0xf3feff);
       }
     } else if (signal || (!reduced && l.phase==='arrive' && age<.36)) {
       // A cyan orbit under the drone or a three-point violet crown over
@@ -289,15 +310,15 @@ function liveStar(group: THREE.Group, fog: THREE.Texture) {
       const n = drone ? 8 : 3;
       for (let i=0;i<n;i++) {
         const a = 2*PI*i/n + time*3;
-        const w = span*(drone ? .18 : .26);
-        if (drone) put(sparks,x+.67*cos(a),y,z+.67*sin(a),w,w,0,color);
-        else put(sparks,x+.36*(i-1)*cos(view.yaw),y+.58-.17*Math.abs(i-1),
-          z+.36*(i-1)*sin(view.yaw),w,w,.3*(1-i),color);
+        const w = span*(drone ? .08 : .12);
+        if (drone) put(drops,x+.46*cos(a),y,z+.46*sin(a),w,w,0,color);
+        else put(drops,x+.20*(i-1)*cos(view.yaw),y+.4-.096*Math.abs(i-1),
+          z+.20*(i-1)*sin(view.yaw),w,w,.3*(1-i),color);
       }
     }
     if (!reduced && (l.phase==='arrive' || l.phase==='return')) {
-      // No history buffer or frame interpolation; every glint is a sample
-      // of this particular star, including after a restart or camera cut.
+      // No history buffer or frame interpolation; every drop is a sample
+      // of this particular flight, including after a restart or camera cut.
       curls.material.opacity = .45;
       for (let i=0;i<16;i++) {
         const back = (i+1)*(l.phase==='return' ? .019 : .033);
@@ -308,26 +329,25 @@ function liveStar(group: THREE.Group, fog: THREE.Texture) {
         const w = 1-i/16;
         const tint = l.phase==='return' ? 0xffdc72 : color;
         if (i%2===0) put(curls,past.x,past.y,past.z,w*.59,w*.59,i,tint);
-        put(sparks,past.x+.07*sin(i*3),past.y+.08*cos(i*2),past.z,
-          w*.18,w*.19,time+i,tint);
+        put(drops,past.x+.07*sin(i*3),past.y+.08*cos(i*2),past.z,
+          w*.051,w*.072,time+i,tint);
       }
     }
     ribbon.flush();
     flush(curls);
-    flush(sparks);
+    flush(drops);
   };
 }
 
 function build(root: THREE.Group, count: number) {
-  const star = starGeometry(), fog = softMap(true), glow = softMap(false);
-  const light = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, side: THREE.DoubleSide });
+  const shell = capsuleGeometry(), surfaces = capsuleMaterials(), fog = softMap('mist'), glow = softMap('glow');
   function haze(map: THREE.Texture, color: number) {
     return new THREE.Sprite(new THREE.SpriteMaterial({
       map, color, depthWrite: false, transparent: true, toneMapped: false,
       blending: map === glow ? THREE.AdditiveBlending : THREE.NormalBlending
     }));
   }
-  const pickup = new THREE.Group(), glove = workGlove(star);
+  const pickup = new THREE.Group(), glove = workGlove();
   const aura = haze(glow, 0xffb539);
   aura.scale.setScalar(2.55);
   const ring = new THREE.Mesh(new THREE.RingGeometry(.82,.91,48).rotateX(-PI/2),
@@ -335,26 +355,39 @@ function build(root: THREE.Group, count: number) {
   ring.position.y = .06;
   pickup.add(glove,aura,ring);
   root.add(pickup);
-  const stars = Array.from({ length: count }, (_, i) => {
-    const group = new THREE.Group();
-    const live=i===count-1;
-    const jewel = new THREE.Mesh(live ? crystalGeometry(star) : star,light);
-    if (live) jewel.name='Starlight · crystal';
-    const violet = haze(fog,live ? 0x3d9ed8 : 0x8121ed), lilac = haze(fog,live ? 0xd6f8ff : 0xca8eff), halo = haze(glow,0xffc350);
-    group.add(violet,lilac,halo,jewel);
+  const capsules = Array.from({ length: count }, (_, i) => {
+    const group = new THREE.Group(), live = i===count-1;
+    const body = new THREE.Mesh(shell,live ? surfaces.active : surfaces.bonus);
+    body.name=live ? 'Mist capsule · shell' : 'Sprint capsule';
+    const base = haze(fog,live ? 0x93cada : 0xa4b8cc);
+    const vapour = haze(fog,live ? 0xe6ffff : 0xece9db);
+    const halo = haze(glow,0xffbc61);
+    group.add(base,vapour,halo,body);
     root.add(group);
-    return {group, jewel, violet, lilac, halo};
+    return {group,body,base,vapour,halo};
   });
-  const orbit=new THREE.Mesh(orbitGeometry(),new THREE.MeshBasicMaterial({color:0xffe697,toneMapped:false}));
-  orbit.name='Starlight · orbit';
-  stars[count-1].jewel.add(orbit);
-  return {pickup, glove, aura, ring, orbit, stars, updateLive:liveStar(stars[count-1].group, fog)};
+  const live = capsules[count-1].group;
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.66,1.44).rotateX(-PI/2),
+    new THREE.MeshBasicMaterial({map:glow, color:0x05111d, transparent:true, depthWrite:false,
+      polygonOffset:true, polygonOffsetFactor:-2}));
+  shadow.name='Mist capsule · contact';
+  live.add(shadow);
+  return {pickup,glove,aura,ring,shadow,capsules,updateLive:liveMist(live,fog)};
+}
+
+// One short landing bounce and a smaller settling hop. Absolute simulation
+// time keeps the contact pose identical across pause, replay and slow frames.
+function rebound(age: number) {
+  if (age>=.49) return 0;
+  const first=age<.31;
+  const t=first ? age/.31 : (age-.31)/.18;
+  return (first ? .124 : .031)*4*t*(1-t);
 }
 
 // All meshes, sprites and maps remain on the street's disposal tree.
 export function createStarMist(scene: THREE.Group) {
   const root = new THREE.Group();
-  root.name = 'Star mist';
+  root.name = 'Street mist';
   scene.add(root);
   let pool: ReturnType<typeof build> | undefined;
   return (s: March, reduced: boolean, hidden: boolean) => {
@@ -362,7 +395,7 @@ export function createStarMist(scene: THREE.Group) {
     root.visible = !!mist && !!view && !hidden && !s.tour?.walking;
     if (!root.visible || !mist || !view) return;
     pool ??= build(root, mist.stars.length + 1);
-    const {glove, pickup, ring, orbit, aura, stars} = pool;
+    const {glove, pickup, ring, shadow, aura, capsules} = pool;
     const t = reduced ? 0 : s.elapsed;
     const pitch = Math.min(0,view.pitch * .8);
     pickup.visible = !mist.glove.taken;
@@ -372,33 +405,48 @@ export function createStarMist(scene: THREE.Group) {
       glove.rotation.set(pitch,.31*sin(t*1.7) - view.yaw,-.18,'YXZ');
       ring.scale.setScalar(1 + .05*sin(t*2.3));
     }
-    const token = stars[mist.stars.length], light = s.duel.light;
+    const token = capsules[mist.stars.length], light = s.duel.light;
     token.group.visible = light.phase !== 'idle';
     if (token.group.visible) {
       const cloud = light.phase === 'cloud', held = light.phase === 'held', signal = light.phase === 'signal';
-      const fade = cloud ? Math.min(1,Math.max(0,mistLifetime-light.age)*2.4) : 1;
-      const charge = signal && !reduced ? .44+.56*Math.min(1,light.age/signalDuration) : 1;
+      const age=light.age, returning=light.phase==='return', flying=light.phase==='arrive';
+      const fade = cloud ? Math.min(1,Math.max(0,mistLifetime-age)*2.4) : 1;
+      const charge = signal && !reduced ? .58+.42*Math.min(1,age/signalDuration) : 1;
+      const progress=flying ? age/arrivalDuration : returning ? age/.8 : 0;
+      const roll=reduced ? 0 : (flying || returning) ? PI*2*progress :
+        cloud ? .32*Math.exp(-age*6)*sin(age*19) : .12*sin(3*t);
+      const lift=cloud && !reduced ? rebound(age) : 0;
+      const size=held ? .36+.64*(1-Math.min(1,age/.18)) : returning ? .36+.64*Math.min(1,age*5) : charge;
       token.group.position.set(light.x,light.y,light.z);
-      // Follow upward looks too, so the inlay stays visible under the drone.
-      token.jewel.rotation.set(.8*view.pitch+.13*sin(t*2.7),-view.yaw+.44*sin(t*2),.14*sin(t*3),'YXZ');
-      token.jewel.scale.setScalar(held ? .23 : (cloud ? .78 : .61)*charge);
-      orbit.rotation.set(.52+.22*sin(t*1.8),.26*cos(t*1.2),t*1.7);
-      orbit.visible=!held;
-      token.jewel.position.y = token.halo.position.y = cloud ? .15+.064*sin(t*2.8) : 0;
-      token.halo.material.color.setHex(signal && light.source==='fnsh' ? 0xd87bff : 0x45ffee);
-      token.halo.material.opacity = reduced ? .48 : cloud ? .71+.12*sin(t*3.6) : .84;
-      token.halo.scale.setScalar(cloud ? 2.9 : held ? .95 : 2.45*charge);
-      token.violet.visible = token.lilac.visible = cloud;
-      token.violet.scale.set(4.5,1.25,1);
-      token.violet.position.y = -.13;
-      token.violet.material.opacity = .5*fade;
-      token.lilac.scale.set(3.4,1.67,1);
-      token.lilac.position.set(.4*cos(t)+.44*sin(view.yaw),.25,-.44*cos(view.yaw));
-      token.lilac.material.opacity = .32*fade;
+      token.body.rotation.set(held ? .8*view.pitch : .33*sin(roll),held ? -view.yaw : roll*.5,roll,'YXZ');
+      token.body.scale.setScalar(size);
+      token.body.position.y=token.halo.position.y=lift;
+      token.body.material.emissive.setHex(signal && light.source==='fnsh' ? 0xd084ff : 0x28fff1);
+      token.body.material.emissiveIntensity=1.6+.31*sin(t*4);
+      token.halo.material.color.copy(token.body.material.emissive);
+      token.halo.material.opacity = reduced ? .33 : .45+.09*sin(t*3.6);
+      token.halo.scale.set(1.68*size,.91*size,1);
+      const clearance=Math.max(0,light.y+lift-capsuleRestY);
+      shadow.visible=cloud || flying && clearance<1.5;
+      if (shadow.visible) {
+        shadow.position.y=(s.stage===2 ? -.04 : .028)-light.y;
+        shadow.scale.setScalar(1+.5*clearance);
+        shadow.material.opacity=.76*Math.max(0,1-clearance/1.5)*fade;
+      }
+      token.base.visible = token.vapour.visible = cloud;
+      if (cloud) {
+        const expand=reduced ? 1 : 1-Math.exp(-age*5);
+        token.base.scale.set(1.3+3.2*expand,.54+.95*expand,1);
+        token.base.position.y=.13+.34*expand;
+        token.base.material.opacity = .42*fade;
+        token.vapour.scale.set(1.6+1.8*expand,1.22+1.03*expand,1);
+        token.vapour.position.set(.24*cos(t)+.44*sin(view.yaw),.88,-.44*cos(view.yaw));
+        token.vapour.material.opacity = .32*fade;
+      }
       pool.updateLive(s,reduced,fade);
     }
     for (let i = 0; i < mist.stars.length; i++) {
-      const {group,jewel,violet,lilac,halo} = stars[i];
+      const {group,body,base,vapour,halo} = capsules[i];
       const p = mist.stars[i];
       const fade = p.cleared < 0 ? 0 : Math.min(1,(s.elapsed - p.cleared) / starFade);
       group.visible = fade < 1;
@@ -406,18 +454,19 @@ export function createStarMist(scene: THREE.Group) {
       const beat = sin(2.15*t+p.phase);
       const spread = reduced ? 0 : fade;
       group.position.set(p.x,0,p.z);
-      jewel.visible = p.cleared < 0;
-      jewel.position.y = halo.position.y = 1.63 + .12*beat;
-      jewel.rotation.set(pitch,.22*sin(t+p.phase) - view.yaw,.14*beat,'YXZ');
-      halo.scale.setScalar(2.6 + 4*spread);
-      halo.material.opacity = (mist.glove.taken ? .92 : .37) * (1-fade);
-      violet.position.y = .85 + .16*beat;
-      violet.scale.set(4.6+spread*3,2.4,1);
-      violet.material.opacity = .86 * (1-fade);
-      lilac.position.set(.4*cos(t+p.phase),1.34-.19*beat,.2);
-      lilac.scale.set(3.2+spread*4,2.7,1);
-      lilac.material.rotation = .32*beat;
-      lilac.material.opacity = .64 * (1-fade);
+      body.visible = p.cleared < 0;
+      body.position.y = halo.position.y = 1.28 + .075*beat;
+      body.rotation.set(.06*beat,t*.37+p.phase,.15*beat,'YXZ');
+      halo.scale.set(1.88+2*spread,1.23+2*spread,1);
+      halo.material.opacity = (mist.glove.taken ? .65 : .31) * (1-fade);
+      base.position.y = .65 + .11*beat;
+      base.scale.set(2.83+spread*3,1.6,1);
+      base.material.opacity = .56 * (1-fade);
+      vapour.position.set(.29*cos(t+p.phase),1.02-.16*beat,.2);
+      vapour.scale.set(1.95+spread*4,1.84,1);
+      vapour.material.rotation = .32*beat;
+      vapour.material.opacity = .44 * (1-fade);
     }
+
   };
 }

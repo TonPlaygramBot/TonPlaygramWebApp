@@ -523,7 +523,7 @@ function buildMarch(
       else turi.group.rotation.y += Math.atan2(Math.sin(angle),Math.cos(angle)) * (1-Math.exp(-14*dt));
       turi.wear(march.equipped);
       turi.animate(dt,Math.min(1,Math.hypot(p.vx,p.vz)/7.6),false,false,
-        stamp ? .2+(.52-t.traffic.hit)*1.4 : -1,-1,-1,calm,-1,first,march.contact.risk);
+        stamp ? .2+(.52-t.traffic.hit)*1.4 : -1,-1,-1,calm,-1,first,march.contact.risk,-1,false,0,march.feedback);
       turi.arcade(march.duel.player,calm);
       markers.update(t, p, time, calm);
       const eye = driving && t.ride?.rear ? {...session.camera,yaw:session.camera.yaw+Math.PI} : session.camera;
@@ -614,7 +614,9 @@ function buildMarch(
     const hit = session && session.impact > 1.18;
     turi.wear(march.equipped);
     turi.animate(dt, Math.min(1, speed / 7.6), cheer && showAge < 0, intro, tossAge, cheerAge, showAge, reduceMotion.matches,
-      first ? -1 : march.slip.age, first || !!eyeView, brace ? .56 : hit ? .52 : contact.risk);
+      first ? -1 : march.slip.age, first || !!eyeView, brace ? .56 : hit ? .52 : contact.risk,
+      -1,false,0, play && !equipped && !star && !duel.player.fall && !duel.player.reaction && !session?.item.carried
+        ? march.feedback : undefined);
     if (play) turi.arcade(duel.player, reduceMotion.matches, star);
     if (tossAge >= 0 || session?.item.carried) scene.worldToLocal(turi.handPosition(palm));
     if (session) {

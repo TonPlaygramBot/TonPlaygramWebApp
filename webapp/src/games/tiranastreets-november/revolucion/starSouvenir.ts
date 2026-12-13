@@ -92,7 +92,7 @@ function details() {
   return { add, finish };
 }
 
-// The star and the original amber ribbon share a pivot. Only their local
+// The badge and the original amber ribbon share a pivot. Only their local
 // transforms change, so the cloned street collectible stays still.
 export function createStarSouvenir() {
   const group = new THREE.Group();
@@ -140,22 +140,24 @@ export function createStarSouvenir() {
   for (const y of [-.0048,.0048]) {
     braid.add(new THREE.TubeGeometry(ribbon, 24, .0015, 5, false).translate(0,y,0), rim);
   }
-  const jewel = new THREE.Shape();
-  for (let i = 0; i < 10; i++) {
-    const a = i * PI / 5, r = i % 2 ? .0107 : .021;
-    const x = r * sin(a), y = r * cos(a);
-    if (i) jewel.lineTo(x, y); else jewel.moveTo(x, y);
+  const medallion = new THREE.CylinderGeometry(.022,.022,.009,32).rotateX(PI / 2);
+  const {position,uv} = medallion.attributes;
+  for(let i=0;i<position.count;i++) {
+    uv.setXY(i,.5+Math.sign(position.getZ(i))*position.getX(i)/.045,.5+position.getY(i)/.045);
   }
-  jewel.closePath();
-  const star = new THREE.ExtrudeGeometry(jewel, {
-    depth: .013, bevelSegments: 3, bevelSize: .0022, bevelThickness: .0022
-  }).translate(0,0,-.0065);
-  brass.add(star.clone().scale(.325,.325,1.92).translate(0,.076,0), rim);
+  brass.add(medallion.clone().scale(.36,.36,3.7).translate(0,.076,0), rim);
   const enamel = new THREE.MeshStandardMaterial({
-    color: 0xffc541, roughness: .24, metalness: .27, emissive: 0xff960f, emissiveIntensity: .24
+    color: 0x960506, roughness: .38, metalness: .08, emissive: 0xf8cba5, emissiveIntensity: .24
   });
-  const pendant = new THREE.Mesh(star,enamel);
-  pendant.name = 'Ylli';
+  if (typeof document !== 'undefined') {
+    // One sRGB texture shared by the swinging badge and the stationary pickup.
+    const emblem = new THREE.TextureLoader().load('/assets/tirana-streets/revolucion/crest.svg');
+    emblem.colorSpace = THREE.SRGBColorSpace;
+    enamel.map = enamel.emissiveMap = emblem;
+    enamel.color.setHex(0xffffff);
+  }
+  const pendant = new THREE.Mesh(medallion,enamel);
+  pendant.name = 'Stema';
   const band = braid.finish(.14,.5);
   band.name = 'Shiriti';
   band.position.y = .192;

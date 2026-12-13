@@ -733,12 +733,12 @@ test('Free Protest collects a moving star with a kit selected and returns it onc
   Object.assign(l,{phase:'arrive', age:1.29, fromX:0, fromY:4, fromZ:-3, toX:0, toZ:-1});
   await frame();
   expect(host.querySelector('.rv-mist-guide').textContent).toContain('Dron');
-  expect(host.querySelector('.rv-live-items button').textContent).toContain('Kap yllin');
+  expect(host.querySelector('.rv-live-items button').textContent).toContain('Kap kapsulën');
   click('.rv-live-items button');
   await frame();
   expect(s.duel.player.selected).toBeNull();
   expect(l.phase).toBe('held');
-  expect(host.querySelector('.rv-live-items button').textContent).toContain('Lësho yllin');
+  expect(host.querySelector('.rv-live-items button').textContent).toContain('Lësho kapsulën');
   click('[aria-label="Pause"]');
   const frozen = {...l};
   await frame(500);

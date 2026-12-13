@@ -1,4 +1,4 @@
-import { Sparkles } from 'lucide-react';
+import { ScanLine, Hand } from 'lucide-react';
 import { PebbleIcon } from './PebbleIcon';
 import { symbols, artKeys, quickItems } from './ArtBar';
 import { liveArtKinds, printImage, type ArtKind } from './artActions.mjs';
@@ -28,7 +28,7 @@ export function OriginalGear({ march, disabled, choose }: {
           <svg viewBox="0 0 32 32" aria-hidden="true">{symbols[kind]}</svg>}
         {names[kind]}
       </button>)}
-      <button disabled={disabled} aria-keyshortcuts="6" onClick={() => choose('laser')}><Sparkles />Laser</button>
+      <button disabled={disabled} aria-keyshortcuts="6" onClick={() => choose('laser')}><ScanLine />Laser</button>
       <button disabled={disabled} aria-keyshortcuts="7" onClick={() => choose('paintball')}><PebbleIcon />Llastiqe</button>
     </div>
     <h3>Pickups <span>Walk over the rings</span></h3>
@@ -48,7 +48,7 @@ export function OriginalGear({ march, disabled, choose }: {
           <b>{march.cheer.taken ? 'Next objective' : meters(march.cheer)}</b>}
       </li>
       {march.starMist && <li data-on={march.starMist.glove.taken}>
-        <Sparkles size={20} />Builder’s glove<b>{march.starMist.glove.taken ? 'Equipped' : meters(march.starMist.glove)}</b>
+        <Hand size={20} />Builder’s glove<b>{march.starMist.glove.taken ? 'Equipped' : meters(march.starMist.glove)}</b>
       </li>}
     </ul>
   </section>;

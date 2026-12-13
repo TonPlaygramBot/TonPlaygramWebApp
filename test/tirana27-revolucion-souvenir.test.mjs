@@ -59,7 +59,7 @@ test('the pickup can be displayed separately while sharing the batched mesh data
   }
 });
 
-test('one ribbon carries the star and its motion does not change the pickup pose', () => {
+test('one ribbon carries the crest and its motion does not change the pickup pose', () => {
   const { group, pendant, update } = createStarSouvenir();
   const stand = group.clone();
   const bands = group.getObjectsByProperty('name', 'Shiriti');
@@ -72,7 +72,7 @@ test('one ribbon carries the star and its motion does not change the pickup pose
   assert.ok(Math.abs(pendant.position.y - center) < 1e-6);
   assert.equal(band.scale.x, 1);
   assert.equal(band.scale.z, 1);
-  assert.deepEqual(stand.getObjectByName('Ylli').position, rest);
+  assert.deepEqual(stand.getObjectByName('Stema').position, rest);
   assert.equal(stand.getObjectByName('Shiriti').scale.y, 1);
   update(burstTime, true);
   assert.deepEqual(pendant.position, rest);

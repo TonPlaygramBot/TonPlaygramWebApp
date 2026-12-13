@@ -19,7 +19,7 @@ const spriteBudget = 672, sparkBudget = 528;
 const sparkColors = [white, sun, rose, ember, sun, aqua];
 const novaColors = [0xff384b, 0x31d7ff, 0xfeac26, 0xc84dff];
 
-// A five-star festival light and a blown-glass, star-stoppered flask. Pack all
+// A festival light and a blown-glass flask with a round seal. Pack all
 // opaque metalwork and gems of a given prop into one vertex-coloured draw.
 export function ornament(nova: boolean) {
   const parts: T.BufferGeometry[] = [];
@@ -36,10 +36,10 @@ export function ornament(nova: boolean) {
     flat.setAttribute('color', new T.BufferAttribute(colors, 3));
     parts.push(flat);
   }
-  function star(x: number, y: number, z: number, size: number, hue: number) {
+  function seal(x: number, y: number, z: number, size: number, hue: number) {
     const outline = new T.Shape();
     for (let i = 0; i < 10; i++) {
-      const a = i * PI / 5, r = size * (i % 2 ? .49 : 1);
+      const a = i * PI / 5, r = size * .82;
       if (i === 0) outline.moveTo(0, r);
       else outline.lineTo(sin(a) * r, cos(a) * r);
     }
@@ -55,7 +55,7 @@ export function ornament(nova: boolean) {
       add(new T.TorusGeometry(radius, .004, 6, 24).rotateX(PI / 2), sun, 0, y, 0);
     }
     add(new T.OctahedronGeometry(.031), aqua, 0, .202, 0);
-    star(0, -.009, .069, .031, white);
+    seal(0, -.009, .069, .031, white);
     for (const side of [-1, 1]) {
       const arc = new T.CatmullRomCurve3([
         new T.Vector3(0, .104, .027), new T.Vector3(side * .053, .042, .043),

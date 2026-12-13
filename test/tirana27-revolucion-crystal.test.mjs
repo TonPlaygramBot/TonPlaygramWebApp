@@ -13,7 +13,7 @@ function start() {
   return s;
 }
 
-test('the drone cue descends from the air and the crystal can be collected during its final approach',()=>{
+test('the drone cue descends from the air and the capsule can be collected during its final approach',()=>{
   const s=start(), l=s.duel.light;
   stepLight(s,{},8.6);
   assert.equal(lightReadings(s).source,'Dron');
@@ -23,14 +23,15 @@ test('the drone cue descends from the air and the crystal can be collected durin
   let last=l.fromY;
   for(let i=0;i<=100;i++) {
     sampleLight(l,i*1.65/100,point);
-    assert.ok(point.y<=last && point.y>.77);
+    assert.ok(point.y<=last && point.y>=.22-1e-8);
     last=point.y;
   }
+  assert.ok(Math.abs(last-.22)<1e-8);
   stepLight(s,{},.99);
   Object.assign(s.player,{x:l.x,z:l.z});
   assert.equal(lightPrompt(s),'');
   stepLight(s,{},.42);
-  assert.equal(lightPrompt(s),'Kap yllin');
+  assert.equal(lightPrompt(s),'Kap kapsulën');
   const before={...l};
   assert.equal(stepLight(s,{use:true},tick).use,false);
   assert.equal(l.phase,'held');
@@ -86,7 +87,7 @@ test('a blocked crystal cannot be collected through a pane and interrupted carri
   s.duel.walls.push({minX:-2,maxX:2,minY:0,maxY:2,minZ:-.72,maxZ:-.7,material:'wall'});
   assert.equal(lightPrompt(s),'');
   s.duel.walls.length=0;
-  assert.equal(lightPrompt(s),'Merr yllin');
+  assert.equal(lightPrompt(s),'Merr kapsulën');
   stepLight(s,{use:true},tick);
   stepLight(s,{},.5);
   s.duel.player.selected='chalk';

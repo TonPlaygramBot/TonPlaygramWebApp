@@ -19,6 +19,7 @@ import { createFestivalSign } from './festivalSign';
 import { createStarSouvenir } from './starSouvenir';
 import { slingDuration } from './neon.mjs';
 import { createSlipPose, slipWeight } from './slipPose';
+import type { createResponse } from './playerResponse.mjs';
 
 // Fit in normalized bind space, before the first animation sample. attach()
 // preserves the fit across the authored rig's bone rotations and root scale.
@@ -199,14 +200,18 @@ function player(gltf: GLTF, original: boolean) {
   const up = new THREE.Vector3(0, 1, 0);
   const palm = new THREE.Quaternion();
   let posingFingers = false;
-  function reaction(weight: number, surrender: number) {
+  function reaction(weight: number, surrender: number, cough = 0) {
     const guard = 1 - surrender;
     const breath = Math.sin(mixer.time * 3.7);
     bones.get('spine1')!.rotateX(.18 * guard).rotateZ(guard * (.068 + .023 * breath));
     bones.get('spine2')!.rotateX(.12 * guard).rotateY(-.10 * guard);
-    bones.get('neck')!.rotateX(.16 * guard + .04 * surrender);
+    bones.get('neck')!.rotateX(.16 * guard + .04 * surrender + .12 * cough);
     // Follow the lowered head, then open both arms as the torso straightens.
     model.worldToLocal(head.localToWorld(rightPalm.copy(eyeCover)));
+    // The mist reaction brings the wrist lower than the eye reaction.
+    // Work in normalized model space so both existing skins keep clearance.
+    rightPalm.y -= .145 * cough;
+    rightPalm.z += .045 * cough;
     model.worldToLocal(bones.get('rightarm')!.getWorldPosition(point));
     point.add(leftPalm.set(-.188, .31 + .009 * breath, .14));
     point.lerp(rightPalm, guard);
@@ -331,7 +336,7 @@ function player(gltf: GLTF, original: boolean) {
     if (state?.selected || state?.action || starPose.active) fitCuffs(1.08,false,0);
   }
   let lift = 0;
-  function animate(dt: number, stride: number, rally: boolean, briefing = false, tossAge = -1, cheerAge = -1, showAge = -1, reduced = false, slipAge = -1, firstPerson = false, risk = 0, slingAge = -1, tall = false, lookPitch = 0) {
+  function animate(dt: number, stride: number, rally: boolean, briefing = false, tossAge = -1, cheerAge = -1, showAge = -1, reduced = false, slipAge = -1, firstPerson = false, risk = 0, slingAge = -1, tall = false, lookPitch = 0, feedback?: ReturnType<typeof createResponse>) {
     extra.restore();
     seatPose.restore();
     // Keep both gaits on the same foot when crossing the sprint threshold.
@@ -350,9 +355,14 @@ function player(gltf: GLTF, original: boolean) {
     const responding = !painting && !reduced && !briefing && !firstPerson && !rally && cheerAge < 0
       && slipAge < 0 && showAge < 0 && tossAge < 0;
     const guard = responding ? THREE.MathUtils.smoothstep(risk, .30, .5) : 0;
+    // The two soft reactions share the existing wrist solve but follow the
+    // simulation rather than the mixer. The contact and fall poses win.
+    const sting = responding && feedback ? THREE.MathUtils.smoothstep(feedback.sting,0,.55) : 0;
+    const cough = responding && feedback ? feedback.mist * (.74 + .26 * Math.sin(feedback.breath * 8)) : 0;
+    const flinch = Math.max(guard, sting, cough);
     readiness = THREE.MathUtils.damp(readiness, engaged && !briefing ? 1 : 0, 20, dt);
     engaged = false;
-    const faceAhead = Math.max(raise, toss, pose, slip, guard, display, readiness);
+    const faceAhead = Math.max(raise, toss, pose, slip, flinch, display, readiness);
     idle.setEffectiveWeight((1 - moving) * (1 - faceAhead));
     forward.setEffectiveWeight((1 - moving) * faceAhead);
     walk.setEffectiveWeight(moving * (1 - sprint)).setEffectiveTimeScale(cadence * walk.getClip().duration);
@@ -434,7 +444,9 @@ function player(gltf: GLTF, original: boolean) {
       hand.rotateZ(.22 * arc);
       for (const { bone, beforeToss } of upperBody) bone.quaternion.slerp(beforeToss, 1 - toss);
     }
-    if (guard > 0 && raised < .001) reaction(guard, THREE.MathUtils.smoothstep(risk, .75, .96));
+    if (flinch > 0 && raised < .001) {
+      reaction(flinch, THREE.MathUtils.smoothstep(risk, .75, .96), cough * (1 - Math.max(guard, sting)));
+    }
     ornament.visible = cuffs[0].visible = cuffs[1].visible = false;
     if (display > 0) present(slingAge, display, firstPerson, tall, lookPitch, moving, reduced);
     sign.group.visible = false;

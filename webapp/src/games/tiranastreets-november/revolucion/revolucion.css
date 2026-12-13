@@ -1037,3 +1037,6 @@
 .rv-resist i { display: block; height: 5px; transform-origin: left; background: #80f3d1; }
 .rv-released { pointer-events: none; }
 @media (pointer: coarse) { .rv-resist kbd { display: none; } }
+
+.rv .rv-crest {display:inline-block;width:16px;height:16px;border-radius:50%;vertical-align:middle;flex:none}
+.rv .rv-kicker .rv-crest {width:clamp(32px,6.2vh,54px);height:auto;box-shadow:0 0 0 1px #f8d4a991,0 3px 12px #16020388}

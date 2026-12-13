@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
-// Five stars, gilded seams and red enamel from the original Tirana festival
+// Five LEDs, gilded seams and red enamel from the original Tirana festival
 // lights. Build the faces in one vertex-coloured batch so Turi and the
 // crowd can share the existing instanced Nova draw, with no texture upload.
 export const starStart = .272;
@@ -19,13 +19,13 @@ export function festivalStick(add: (part:T.BufferGeometry, color:number, x:numbe
   }
   collar(.484,.544,.104,crimson);
   for (const z of [.208,.232,.742,.766]) collar(z,.014,.11,brass);
-  const star = new T.Shape();
+  const lamp = new T.Shape();
   for (let i=0;i<10;i++) {
-    const a = Math.PI*i/5, r = i%2 ? .017 : .036;
-    if (!i) star.moveTo(0,r);
-    else star.lineTo(Math.sin(a)*r,Math.cos(a)*r);
+    const a = Math.PI*i/5, r = .028;
+    if (!i) lamp.moveTo(0,r);
+    else lamp.lineTo(Math.sin(a)*r,Math.cos(a)*r);
   }
-  star.closePath();
+  lamp.closePath();
   for (let side=0;side<4;side++) {
     const angle = side*Math.PI/2;
     const rotate = (g:T.BufferGeometry) => g.rotateX(-Math.PI/2).translate(0,.053,0).rotateZ(angle);
@@ -33,7 +33,7 @@ export function festivalStick(add: (part:T.BufferGeometry, color:number, x:numbe
     for (let i=0;i<starCount;i++) {
       const z = starStart+i*starSpacing;
       add(rotate(new T.CircleGeometry(.039,16)),cherry,0,0,-z);
-      add(rotate(new T.ShapeGeometry(star).translate(0,0,.001)),i%2 ? brass : 0xffeed1,0,0,-z);
+      add(rotate(new T.ShapeGeometry(lamp).translate(0,0,.001)),i%2 ? brass : 0xffeed1,0,0,-z);
     }
   }
   add(new T.OctahedronGeometry(.068),0xff5220,0,0,-.757);
