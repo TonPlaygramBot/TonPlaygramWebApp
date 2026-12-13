@@ -2,27 +2,26 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { POOL_ROYALE_HDRI_VARIANTS } from '../webapp/src/config/poolRoyaleInventoryConfig.js';
+const read = name => readFileSync(new URL('../webapp/' + name, import.meta.url), 'utf8');
 
-const DOMINO_PUBLIC_SCRIPT = 'webapp/public/domino-royal-game.js';
-
-function readDominoHdriIdsFromPublicScript() {
-  const script = readFileSync(DOMINO_PUBLIC_SCRIPT, 'utf8');
-  const match = script.match(/const POOL_ROYALE_HDRI_VARIANTS = Object\.freeze\(\[(.*?)\]\);/s);
-  assert.ok(match, 'Expected Domino public script to declare POOL_ROYALE_HDRI_VARIANTS');
-  const arrayBody = match[1];
-  return new Set(Array.from(arrayBody.matchAll(/id:\s*'([^']+)'/g), (entry) => entry[1]));
-}
-
-test('Domino Royal public HDRI catalog includes every shared Pool Royale HDRI id', () => {
-  const dominoHdriIds = readDominoHdriIdsFromPublicScript();
-  const missingIds = POOL_ROYALE_HDRI_VARIANTS.map((variant) => variant.id).filter(
-    (id) => !dominoHdriIds.has(id)
-  );
-
-  assert.deepEqual(
-    missingIds,
-    [],
-    `Domino public catalog is missing shared HDRI ids: ${missingIds.join(', ')}`
-  );
+test('Domino passes the venue to its separately versioned public runtime', () => {
+  assert.match(read('src/pages/Games/DominoRoyalArena.jsx'), /startDominoRoyal\(installTonPlayGramArena\)/);
+  assert.match(read('public/domino-royal-game.js'), /installTonPlayGramArena\(scene, renderer, \{\s*three: THREE/);
 });
+
+const games = [
+  'public/domino-royal-game.js', 'src/components/AirHockey3D.jsx', 'src/components/SnakeBoard3D.jsx',
+  'src/games/tabletennis/render.ts', 'src/games/tabletennis/LegacyGame.tsx',
+  ...['ChessBattleRoyal', 'CheckersBattleRoyal', 'LudoBattleRoyal', 'FourInRowRoyal',
+     'PoolRoyale', 'SnookerRoyal', 'SnookerRoyalProvided', 'SnookerChampionProvided',
+     'MurlanRoyaleArena', 'TexasHoldemArena'].map(name => 'src/pages/Games/' + name + '.jsx'),
+  'src/pages/Games/ShootingRange.tsx'
+];
+for (const file of games) {
+  test(file + ' owns a local arena and releases it without a room download', () => {
+    const source = read(file);
+    assert.match(source, /installTonPlayGramArena\(/);
+    assert.match(source, /(?:venue|arena)\??\.dispose\(/);
+    assert.doesNotMatch(source, /RGBELoader|EXRLoader|\/HDRIs\/|[\w.-]+\.(?:hdr|exr)\b|environmentHdri/i);
+  });
+}

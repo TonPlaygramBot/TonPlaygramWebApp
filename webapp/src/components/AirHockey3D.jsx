@@ -989,7 +989,9 @@ export default function AirHockey3D({
       return;
     }
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.85;
+    // The table already has an emissive atlas. Balance the local house
+    // lights so its face-off circles remain visible against the white ice.
+    renderer.toneMappingExposure = 0.96;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     host.appendChild(renderer.domElement);
     rendererRef.current = renderer;
@@ -1048,8 +1050,8 @@ export default function AirHockey3D({
     const railThickness = TABLE_WALL * 0.6;
     const goalLabels = [];
 
-    scene.add(new THREE.HemisphereLight(0xd6f5ff, 0x202634, 2.2));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 2.6);
+    scene.add(new THREE.HemisphereLight(0xd6f5ff, 0x202634, 1.35));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.8);
     keyLight.position.set(-PLAYFIELD.w, PLAYFIELD.h, PLAYFIELD.h * 0.35);
     scene.add(keyLight);
 
@@ -1087,7 +1089,7 @@ export default function AirHockey3D({
       // to its fitted feet without changing the table or pointer plane.
       venue = installTonPlayGramArena(scene, renderer, {
         game: 'Air Hockey',
-        radius: PLAYFIELD.h * 1.14,
+        radius: PLAYFIELD.h * 0.95,
         floorY: elevatedTableSurfaceY + model.table.boundingBox.min.y,
         z: tableCenterZ
       });

@@ -166,7 +166,8 @@ export function buildGalleries(T,game,root) {
     glass.rotation.y=-side*Math.PI/2;
     root.add(glass);
     function panel(u,v,y0,y1,left,right,colour,fade=colour,strip=-1){
-      const a=side>0?right:left,b=side>0?left:right;
+      // Both ribbons read left to right when viewed from the centre.
+      const a=side>0?left:right,b=side>0?right:left;
       quad([x+side*u,y0,a],[x+side*u,y0,b],[x+side*v,y1,b],[x+side*v,y1,a],colour,fade,strip);
     }
     panel(2.8,2.8,0,5.24,-49,13,0x15344a,0x050e1e);

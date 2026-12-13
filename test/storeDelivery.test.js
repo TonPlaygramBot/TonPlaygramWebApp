@@ -1,4 +1,4 @@
-import { applyStoreItemDelivery } from '../bot/routes/store.js';
+import { applyStoreItemDelivery, includesRetiredEnvironment } from '../bot/routes/store.js';
 
 describe('applyStoreItemDelivery', () => {
   test('delivers Pool, Snooker, and Air Hockey unlocks and tracks unsupported items', () => {
@@ -41,4 +41,15 @@ describe('applyStoreItemDelivery', () => {
     expect(user.poolRoyalInventory.tableFinish).toContain('neo_carbon');
     expect(user.poolRoyalInventory.tableFinish.filter((entry) => entry === 'neo_carbon')).toHaveLength(1);
   });
+});
+
+test('rejects old rooms even when bundled with a valid item, preserving prior receipts', () => {
+  const item = { slug: 'poolroyale', type: 'tableFinish', optionId: 'neo_carbon' };
+  const old = { slug: 'poolroyale', type: 'environmentHdri', optionId: 'musicHall02' };
+  expect(includesRetiredEnvironment([item])).toBe(false);
+  expect(includesRetiredEnvironment([item, old])).toBe(true);
+  expect(includesRetiredEnvironment([{ ...item, optionId: 'custom-hdri:001' }])).toBe(true);
+  const user = { poolRoyalInventory: { environmentHdri: [old.optionId] } };
+  applyStoreItemDelivery(user, [item]);
+  expect(user.poolRoyalInventory.environmentHdri).toContain(old.optionId);
 });
