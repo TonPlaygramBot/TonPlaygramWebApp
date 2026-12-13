@@ -18,6 +18,7 @@ _S.loader.exec_module(W)
 PIN = 'dca70c5d585b90c6c042b033bb4bfb001da8b297d7767b2cd927bb1875611602'
 HOME_CONTEXT = 24
 PARK_CONTEXT = 3
+STREET_CONTEXT = 24
 SENSITIVE_BUFFER = 75
 MIN_SPAN = .55
 STYLES = {
@@ -95,7 +96,9 @@ def strictly_inside_strip(a,b,area):
             return False
     return True
 
-def prepare(raw,digest,already_mapped=(),*,residential_areas_only=False):
+def prepare(raw,digest,already_mapped=(),*,residential_areas_only=False, residential_frontage=False):
+    if residential_areas_only and residential_frontage:
+        raise ValueError("Choose only one residential context")
     elements=raw.get('elements',())
     nodes={e['id']:e for e in elements if e['type']=='node'}
     ways={e['id']:e for e in elements if e['type']=='way'}
@@ -116,10 +119,11 @@ def prepare(raw,digest,already_mapped=(),*,residential_areas_only=False):
             [point(m['ref'])] if m['type']=='node' and m['ref'] in nodes else
             way_points(ways[m['ref']]) if m['type']=='way' and m['ref'] in ways else [])]
     sensitive_bins=collections.defaultdict(list)
+    streets=collections.defaultdict(list)
     homes,parks,opening_bins,residential_areas=map(lambda _:collections.defaultdict(list),range(4))
     for e in elements:
         t=e.get('tags',{})
-        if sensitive(t):
+        if sensitive(t) or (residential_frontage and t.get('landuse')=='education'):
             locs=shapes(e)
             if locs:
                 a=(min(p[0] for p in locs),min(p[1] for p in locs)); b=(max(p[0] for p in locs),max(p[1] for p in locs))
@@ -139,14 +143,24 @@ def prepare(raw,digest,already_mapped=(),*,residential_areas_only=False):
         if t.get('barrier') in W.OPENINGS:
             for q in (pts[0],pts[-1]):
                 opening_bins[next(W.grid_bins(q,q))].append((q,1.4))
-        if (residential_areas_only and t.get('landuse')=='residential' and t.get('access') not in RESTRICTED
+        # A street class is corroboration only. Geometry must still come from
+        # an independent OSM barrier way. Never offset a road into a new line.
+        if (residential_frontage and t.get('highway') in ('residential','living_street')
+                and t.get('access') not in RESTRICTED and t.get('layer','0')=='0'
+                and t.get('bridge') in (None,'no') and t.get('tunnel') in (None,'no')):
+            for a,b in zip(pts,pts[1:]):
+                for cell in W.grid_bins(a,b,STREET_CONTEXT):
+                    streets[cell].append((a,b))
+        if ((residential_areas_only or residential_frontage) and t.get('landuse')=='residential' and t.get('access') not in RESTRICTED
                 and len(ns)>=4 and ns[0]==ns[-1] and len(set(ns[:-1]))==len(ns)-1):
             a=(min(p[0] for p in pts),min(p[1] for p in pts))
             b=(max(p[0] for p in pts),max(p[1] for p in pts))
-            if max(b[0]-a[0],b[1]-a[1])<=900:
+            if residential_frontage or max(b[0]-a[0],b[1]-a[1])<=900:
                 span=(pts,list(zip(pts,pts[1:])))
                 for cell in W.grid_bins(a,b):
                     residential_areas[cell].append(span)
+        if residential_frontage:
+            continue
         idx,reach=(homes,HOME_CONTEXT) if t.get('building') in W.HOME else (parks,PARK_CONTEXT) if t.get('leisure')=='park' and t.get('access') not in RESTRICTED and len(ns)>=4 and ns[0]==ns[-1] else (None,0)
         if idx is not None:
             for a,b in zip(pts,pts[1:]):
@@ -181,6 +195,10 @@ def prepare(raw,digest,already_mapped=(),*,residential_areas_only=False):
         if (sensitive(t) or t.get('access') in RESTRICTED or t.get('motor_vehicle') in RESTRICTED
             or t.get('barbed_wire')=='yes' or t.get('electric') in ('yes','contact') or t.get('security') or t.get('fence_type') in ('barbed_wire','electric','spikes','security','bollard')):
             omissions[kind]['restricted or hazard tag']+=1
+            continue
+        if residential_frontage and (t.get('landuse') not in (None,'residential','grass','village_green')
+                                     or t.get('leisure')=='water_park'):
+            omissions[kind]['non-residential land use']+=1
             continue
         if len(ns)<2 or any(n not in nodes for n in ns):
             omissions[kind]['incomplete mapped geometry']+=1
@@ -222,22 +240,39 @@ def prepare(raw,digest,already_mapped=(),*,residential_areas_only=False):
                         continue
                     has_non_sensitive=True
                     centre=W.at(p,q,.5); cell=next(W.grid_bins(centre,centre))
-                    in_home=any(W.distance(centre,m,n)<=HOME_CONTEXT for m,n in homes.get(cell,()))
-                    in_park=any(W.distance(centre,m,n)<=PARK_CONTEXT for m,n in parks.get(cell,()))
-                    in_residential_area=(residential_areas_only and not in_home and not in_park
-                        and any(strictly_inside_strip(p,q,area) for area in residential_areas.get(cell,())))
-                    if residential_areas_only and not in_residential_area:
-                        continue
-                    if not in_home and not in_park and not in_residential_area:
-                        omitted_segments['no positive ordinary context']+=1
-                        continue
+                    # The first passes omitted large land-use outlines and
+                    # entire ways if one edge had already been emitted. Here
+                    # the JS clearance pass rejects overlaps per span instead.
+                    if residential_frontage:
+                        near_street=any(W.distance(centre,m,n)<=STREET_CONTEXT for m,n in streets.get(cell,()))
+                        if near_street:
+                            context='residential street'
+                        elif any(strictly_inside_strip(p,q,area) for area in residential_areas.get(cell,())):
+                            context='residential polygon'
+                        else:
+                            omitted_segments['outside residential area and street context']+=1
+                            continue
+                    else:
+                        in_home=any(W.distance(centre,m,n)<=HOME_CONTEXT for m,n in homes.get(cell,()))
+                        in_park=any(W.distance(centre,m,n)<=PARK_CONTEXT for m,n in parks.get(cell,()))
+                        if residential_areas_only:
+                            if in_home or in_park or not any(strictly_inside_strip(p,q,area) for area in residential_areas.get(cell,())):
+                                continue
+                            context='mapped residential landuse'
+                        elif in_home or in_park:
+                            context='residential' if in_home else 'public park edge'
+                        else:
+                            omitted_segments['no positive ordinary context']+=1
+                            continue
                     has_ordinary=True
                     supported[kind].add(id)
-                    output_context['mapped residential landuse' if in_residential_area else 'residential' if in_home else 'public park edge']+=1
+                    output_context[context]+=1
                     out.append([id,i,*[round(v,4) for v in (*p,*q)],height or h0,depth,style,height is not None])
         if before==len(out):
             omissions[kind]['no positive non-sensitive span' if has_non_sensitive and not has_ordinary else 'no eligible non-sensitive span']+=1
-    return dict(rows=out,provenance=dict(
+    # Art variants may only be chosen for fence ways with no other tags.
+    # Explicit wire, sports netting and established way finishes stay intact.
+    draft=dict(rows=out,provenance=dict(
         sha256=digest,bbox=raw.get('selection',{}).get('bbox'),license='ODbL-1.0',
         acquiredAt=raw.get('receipts',[{}])[-1].get('acquiredAt'),
         attribution='© OpenStreetMap contributors',sourceWays=dict(source),
@@ -245,6 +280,9 @@ def prepare(raw,digest,already_mapped=(),*,residential_areas_only=False):
         eligibleRows=len(out),contexts=dict(output_context),
         omittedWays={k:dict(v) for k,v in omissions.items()},
         screenedSpans=dict(omitted_segments)))
+    if residential_frontage:
+        draft['plainFences']=sorted(i for i in supported['fence'] if ways[i]['tags']=={'barrier':'fence'})
+    return draft
 
 def read_pin(source):
     manifest=json.loads((source/'source.osm.json.gz.parts.json').read_text())
@@ -263,12 +301,12 @@ def read_pin(source):
 
 if __name__=='__main__':
     supplement='--residential-areas-only' in sys.argv[1:]
-    args=[a for a in sys.argv[1:] if a!='--residential-areas-only']
+    frontage='--residential-frontage' in sys.argv[1:]
+    args=[a for a in sys.argv[1:] if a not in ('--residential-areas-only','--residential-frontage')]
     if len(args)!=1:
-        raise SystemExit('Usage: python webapp/scripts/build-tirana-mapped-boundaries.py [--residential-areas-only] INTERMEDIATE.json')
+        raise SystemExit('Usage: python webapp/scripts/build-tirana-mapped-boundaries.py [--residential-areas-only | --residential-frontage] INTERMEDIATE.json')
     raw=read_pin(ROOT/'assets-source/tirana-urban')
-    # Keep all original wall source ways separate; no copy of an existing draft row.
-    prior,_=W.build(raw,PIN)
-    compiled=prepare(raw,PIN,{row[0] for row in prior},residential_areas_only=supplement)
+    prior=set() if frontage else {row[0] for row in W.build(raw,PIN)[0]}
+    compiled=prepare(raw,PIN,prior,residential_areas_only=supplement,residential_frontage=frontage)
     pathlib.Path(args[0]).write_text(json.dumps(compiled,separators=(',',':'))+'\n')
     print(json.dumps(compiled['provenance'],ensure_ascii=False))

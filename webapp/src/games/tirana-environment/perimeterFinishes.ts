@@ -130,6 +130,29 @@ function lattice(){
   return mesh;
 }
 
+// Folded finials on four flat facets. The lower end is buried in the
+// crossbar so its two hidden triangles can go towards the peak instead.
+// Split the normals at each crease without creating any extra draw calls.
+function ironPicket(x:number,tip:number){
+  const positions:number[]=[],indices:number[]=[];
+  const corners=[[-1,-1],[1,-1],[1,1],[-1,1]];
+  const foot=.173, shoulder=tip-.068;
+  for(let i=0;i<4;i++){
+    const [a,b]=corners[i], [c,d]=corners[(i+1)%4];
+    const j=positions.length/3;
+    positions.push(x+.006*a,foot,.104*b, x+.006*c,foot,.104*d,
+      x+.010*a,shoulder,.117*b, x+.010*c,shoulder,.117*d,
+      x+.010*a,shoulder,.117*b, x,tip,0, x+.010*c,shoulder,.117*d);
+    indices.push(j,j+2,j+1,j+2,j+3,j+1,j+4,j+5,j+6);
+  }
+  const mesh=new T.BufferGeometry();
+  mesh.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  mesh.setAttribute('uv',new T.BufferAttribute(new Float32Array(positions.length/3*2),2));
+  mesh.setIndex(indices);
+  mesh.computeVertexNormals();
+  return mesh;
+}
+
 export function fenceCloseUp(style:FenceStyle){
   const {box,add,finish}=moduleParts();
   const timber=style==='wood-rail',wire=style==='wire-mesh';
@@ -143,22 +166,26 @@ export function fenceCloseUp(style:FenceStyle){
     box(0,.17,0,.92,.031,.42,.87);
     box(0,.896,0,.92,.034,.48,1.13);
     add(lattice(),1.36);
-  }else{
-    const count=timber ? 7 : 10;
-    for(const y of [.248,.755])box(0,y,-.121,.92,timber?.079:.037,.36,.77);
-    for(let i=0;i<count;i++){
-      const x=-.39+i*.78/(count-1);
-      const h=timber ? .688+.021*(i%3) : .782-.16*x*x;
-      const bar=new T.BoxGeometry(timber?.075:.014,h,timber?.275:.197).translate(x,.136+h/2,.135);
+  }else if(timber){
+    for(const y of [.248,.755])box(0,y,-.121,.92,.079,.36,.77);
+    for(let i=0;i<7;i++){
+      const x=-.39+i*.78/6, h=.688+.021*(i%3);
+      const bar=new T.BoxGeometry(.075,h,.275).translate(x,.136+h/2,.135);
       const p=bar.attributes.position;
-      for(let j=0;j<p.count;j++)if(p.getY(j)>.8){
-        if(timber)p.setY(j,p.getY(j)+(p.getX(j)-x)*.19);
-        else p.setX(j,x+(p.getX(j)-x)*.8);
-      }
+      for(let j=0;j<p.count;j++)if(p.getY(j)>.8)
+        p.setY(j,p.getY(j)+(p.getX(j)-x)*.19);
       bar.computeVertexNormals();
       add(bar,.92+.094*(i%3));
     }
-    if(!timber)box(0,.815,.135,.922,.015,.27,1.26);
+  } else {
+    box(0,.173,0,.92,.048,.37,.77);
+    box(0,.706,-.133,.92,.035,.182,.81);
+    box(0,.79,.133,.922,.019,.182,1.26);
+    for(let i=0;i<10;i++){
+      const x=-.39+i*.78/9;
+      const tip=.96-.2*x*x-.048*(Math.min(i,9-i)%2);
+      add(ironPicket(x,tip),.95+.068*(i%3));
+    }
   }
   return finish();
 }

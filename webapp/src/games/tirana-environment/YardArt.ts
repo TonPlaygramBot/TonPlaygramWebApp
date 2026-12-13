@@ -1,3 +1,5 @@
+import {yardGatePlan} from './yardGatePlan.mjs';
+
 type Box = (x:number,y:number,z:number,w:number,h:number,d:number,yaw:number,color:number,roll?:number)=>void;
 
 // One family of finishes per house, shared by its frontage and returns.
@@ -25,6 +27,7 @@ export function paintYard(row:readonly number[], near:boolean, box:Box):void {
   const hash = Math.imul(seed^(seed>>>16),0x45d9f3b)>>>0;
   const [stucco,stone,tile,iron,enamel,mail] = finishes[(hash>>>8)%finishes.length];
   const wall = style===1, lattice = style===2, slats = style===3;
+  const wicket = gate ? yardGatePlan(length,gate,seed)?.wicket : undefined;
   const cap = slats ? iron : lattice ? stone : tile;
   const base = wall ? height-.153 : height*(slats ? .21 : lattice ? .52 : .35);
   const top = height-(wall ? .095 : slats ? .067 : .141);
@@ -86,11 +89,15 @@ export function paintYard(row:readonly number[], near:boolean, box:Box):void {
     if (w<.1) return;
     const n = Math.max(1,Math.round(w/.28));
     const center = Math.floor(n/2);
+    // A welded lower stringer and alternating collars break up long runs.
+    const collar = n>=5 && !!(hash&64);
+    if (collar) put((start+end)/2,base+.22*(top-base),0,w,.033,.05,enamel);
     for (let i=0;i<n;i++) {
       const x = start+(i+.5)*w/n;
       const crest = i===center || !gate && w>2.45 && Math.abs(i-center)===3;
       const tip = top+.059+(crest ? .039 : 0);
       put(x,(base+tip)/2,0,.038,tip-base,.035,iron);
+      if (collar && i===center) put(x,base+.22*(top-base),0,.09,.09,.066,brass,Math.PI/4);
       if (crest) put(x,tip,0,.055,.055,.058,hash&1 ? brass : enamel,Math.PI/4);
     }
   }
@@ -107,16 +114,21 @@ export function paintYard(row:readonly number[], near:boolean, box:Box):void {
     }
   }
   function section(start:number,end:number,gateSide:number) {
-    const left = start+(gateSide<0 ? .151 : .134);
-    const right = end-(gateSide>0 ? .151 : .134);
+    const simple = !near && gateSide!==0;
+    const setback = simple ? .014 : .134;
+    const left = start+(gateSide<0 ? .151 : setback);
+    const right = end-(gateSide>0 ? .151 : setback);
     const x = (left+right)/2, width = right-left;
     // Carry the same base, cap line and main posts through the LOD change.
     put(x,base/2,0,width,base,.194,stucco);
     if (wall) put(x,(base+top)/2,0,width,top-base,.254,tile);
     else if (slats && !near) put(x,(top+base)/2,0,width,top-base,.054,enamel);
     else put(x,top,0,width,near ? .053 : .078,.071,iron);
-    post(left,gateSide<0);
-    post(right,gateSide>0);
+    // Keep the two leaves visible in the existing nine-instance far
+    // budget. At distance the outer piers merge into their wall panels,
+    // and the pedestrian door includes its own pair of jambs.
+    if (!simple || (gateSide<0 && wicket?.side!==1)) post(left,gateSide<0);
+    if (!simple || (gateSide>0 && wicket?.side!==-1)) post(right,gateSide>0);
     if (!near) {
       if (!gateSide && !wall && !slats) {
         put(x,base,0,width,.065,.227,cap);
@@ -153,36 +165,93 @@ export function paintYard(row:readonly number[], near:boolean, box:Box):void {
       put(edge+sign*(run*u/width-.053),y,.063+inset*u/width,w,h,d,color,roll,turn);
     }
     const x = width/2;
+    if (!near) {
+      // A shorter silhouette retains the open ironwork's transparency.
+      const rise = wall || slats ? high : middle+.075;
+      plate(x,(rise+low)/2,width,rise-low,.061,enamel);
+      return;
+    }
     plate(x,high,width,.065,.067,iron);
     plate(x,(middle+low)/2,width,middle-low,.049,enamel);
     plate(width-.035,(low+high)/2,.069,high-low,.077,iron);
     plate(x,middle,width,.058,.061,iron);
-    if (wall || slats) {
-      plate(x,(high+middle)/2,width-.09,high-middle,.043,slats ? iron : enamel);
-      if (wall) plate(x,(middle+high)/2,.043,high-middle,.057,iron);
-      else plate(x,(middle+high)/2,width-.09,.044,.057,enamel);
-    } else {
-      const reach = width-.063, rise = high-middle;
+    plate(.032,(low+high)/2,.064,high-low,.074,iron);
+    // A pair of projecting hinge barrels and an inset kick plate.
+    for (const y of [low+.11,high-.104]) plate(.022,y,.054,.111,.103,shade);
+    plate(x,(middle+low)/2,width-.19,(middle-low)*.59,.057,iron);
+    const rise=high-middle, mid=(high+middle)/2;
+    if (wall) {
+      plate(x,mid,width-.09,rise,.043,enamel);
+      for (const f of [.28,.72]) plate(width*f,mid,.041,rise,.059,iron);
+      plate(x,mid,.12,.12,.069,brass,Math.PI/4);
+    } else if (slats) {
+      const bands=Math.max(3,Math.round(rise/.148));
+      for(let i=0;i<bands;i++)
+        plate(x,middle+rise*(i+.5)/bands,width-.08,rise*.84/bands,.045,i%3 ? enamel : iron);
+    } else if (lattice) {
+      const reach = width-.063;
       for (const s of [-1,1])
-        plate(reach/2,(high+middle)/2,Math.hypot(reach,rise),.041,s===1 ? .04 : .051,iron,
+        plate(reach/2,mid,Math.hypot(reach,rise),.041,s===1 ? .04 : .051,iron,
           s*Math.atan2(rise,reach));
-      if (lattice) plate(reach/2,(high+middle)/2,.124,.124,.069,hash&2 ? enamel : brass,Math.PI/4);
+      plate(reach/2,mid,.124,.124,.069,hash&2 ? enamel : brass,Math.PI/4);
+    } else {
+      for (let i=1;i<=5;i++) plate(i*width/6,mid,.031,rise,.037,iron);
+      plate(x,high-rise*.21,width-.09,.037,.043,iron);
+      plate(x,high-rise*.21,.086,.086,.055,brass,Math.PI/4);
     }
     plate(width-.052,high*.72,.079,.111,.095,brass);
   }
 
+  function pedestrianDoor() {
+    if (!wicket) return;
+    const {inner,center:x,side,width:w,pitch}=wicket;
+    const floor=.055, high=top+.009;
+    if (!near) {
+      put(x,high/2,0,pitch+.249,high,.09,iron);
+      return;
+    }
+    post(inner,true);
+    // Inset the closed wicket in the boundary itself. Its sill and
+    // handle stay inside the old wall strip. No extra street paving.
+    put(x,floor/2,0,w,floor,.243,stone);
+    const band=wall ? high*.76 : high*.413;
+    put(x,(band+floor)/2,0,w,band-floor,.05,enamel);
+    put(x,(band+floor)/2,0,w-.201,(band-floor)*.68,.058,iron);
+    for (const s of [-1,1]) put(x+s*(w/2-.032),(floor+high)/2,0,.064,high-floor,.071,iron);
+    for (const h of [floor+.019,band,high]) put(x,h,0,w,.053,.062,iron);
+    // Different iron profiles share their enamel with the driveway.
+    const rise=high-band, mid=(high+band)/2;
+    if (slats) {
+      const n=Math.max(3,Math.round(rise/.148));
+      for(let i=0;i<n;i++) put(x,band+rise*(i+.5)/n,0,w-.08,rise*.84/n,.043,i%3 ? enamel : iron);
+    } else if (lattice) {
+      const span=w-.11;
+      for(const sign of [-1,1]) put(x,mid,.015*sign,Math.hypot(span,rise),.034,.033,
+        iron,sign*Math.atan2(rise,span));
+      put(x,mid,-.038,.12,.12,.036,brass,Math.PI/4);
+    } else {
+      for(let i=-2;i<=2;i++) put(x+i*w/6,mid,0,.03,rise,.035,iron);
+      if (!wall) put(x,high-rise*.21,0,w-.08,.037,.044,iron);
+    }
+    const lock=x-side*(w/2-.064), grip=high*.68;
+    put(lock,grip,-.04,.099,.19,.049,shade);
+    put(lock+side*.047,grip+.022,-.083,.137,.032,.051,brass);
+    for(const y of [floor+.11,high-.104])put(x+side*w/2,y,-.038,.053,.106,.071,iron);
+  }
+
   if (!gate) return section(0,length,0);
   const a = (length-gate)/2, b = a+gate;
-  section(0,a,1);
-  section(b,length,-1);
+  section(0,a-(wicket?.side===-1 ? wicket.pitch : 0),1);
+  section(b+(wicket?.side===1 ? wicket.pitch : 0),length,-1);
+  pedestrianDoor();
   // Only this shallow paving crosses the opening. The leaves clear it.
   const count = near ? Math.max(2,Math.round(gate/.83)) : 1;
   const slab = gate/count;
   for (let i=0;i<count;i++)
     put(a+(i+.5)*slab,.029,.341,slab-.013,.058,.956,i%2 ? 0xbeb5a7 : 0xcac3b6);
-  if (!near) return;
   leaf(a,1);
   leaf(b,-1);
+  if (!near) return;
 
   const postA = a-.151, postB = b+.151;
   const boxX = hash&1 ? postA : postB;

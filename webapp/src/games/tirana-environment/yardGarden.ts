@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {yardGatePlan} from './yardGatePlan.mjs';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
 
 // Narrow leaf sprays, old growth underneath and a lighter spring flush.
@@ -22,14 +23,12 @@ export function createYardGarden(rows:readonly (readonly number[])[], x0:number,
     const len=Math.hypot(bx-ax,bz-az), run=(len-gate)/2;
     if (!(gate>=1.4 && run>=1.65 && h>=.8 && style>=0 && style<=3 && Number.isInteger(style) &&
       Number.isFinite(len+h+seed))) continue;
-    // Scramble sequential house IDs before drawing any random values.
-    let state=Math.imul(seed^(seed>>>16),0x45d9f3b)>>>0;
+    const garden=yardGatePlan(len,gate,seed)?.garden;
+    if (!garden) continue;
+    const {span,origin}=garden;
+    let state=garden.state;
     const rand=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296);
-    if (rand()<.30) continue;
     const ux=(bx-ax)/len, uz=(bz-az)/len;
-    const span=Math.min(run-.79,1.85+rand()*1.15);
-    const corner=.36+span/2+Math.min(1.05,run-.79-span)*rand();
-    const origin=rand()<.5 ? corner : len-corner;
     const floor=groundHeight(ax+ux*origin-uz*.62,az+uz*origin+ux*.62);
     const height=h+.42+rand()*.79;
     const green=palettes[Math.floor(rand()*palettes.length)];

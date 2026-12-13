@@ -3,6 +3,7 @@ import {appendGroundTriangle,drapeGeometry} from '../tirana-east/drapeGeometry';
 import {urbanDistance} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
 import {streetSurfaceStyle,streetProjection} from './streetCorridorMaterial.mjs';
+import {appendStreetStrip,samplePaving} from './streetSampling';
 import {CellWorkQueue} from './cellWorkQueue.mjs';
 import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {WORLD} from '../tiranastreets/shared/world.mjs';
@@ -18,6 +19,7 @@ type District={key:string;roads:Road[];bounds:number[];root?:T.Group;used:number
 const ASPHALT_REPEAT_METRES=URBAN_ASPHALT.repeatMetres, PAVEMENT_REPEAT_METRES=3;
 const SURFACE_RADIUS=2200, RETAIN_RADIUS=2700, DISTRICT_CACHE=64;
 const SURFACE_FLOATS=3072*3, TRIANGLE_CHUNK_FLOATS=64*9;
+const flatBatch=()=>({positions:[] as number[],indices:[] as number[],styles:[] as number[]});
 const distanceToBounds=(viewer:{x:number;z:number},b:number[])=>Math.hypot(Math.max(b[0]-viewer.x,0,viewer.x-b[2]),Math.max(b[1]-viewer.z,0,viewer.z-b[3]));
 
 /** Break up repeated micro textures at street/block scale. Coordinates come
@@ -347,12 +349,19 @@ export class UrbanRoadCells {
   });
   }
  }
- private surfaceMesh(positions:number[],walk:boolean,styles:number[]){
+ private surfaceMesh(positions:number[],walk:boolean,styles:number[],indices?:number[]){
   const g=new T.BufferGeometry(),uv=new Float32Array(positions.length/3*2);
   const metres=walk?PAVEMENT_REPEAT_METRES:ASPHALT_REPEAT_METRES;
   for(let i=0;i<positions.length/3;i++){uv[i*2]=positions[i*3]/metres;uv[i*2+1]=positions[i*3+2]/metres;}
   g.setAttribute('corridorMaterial',new T.Uint8BufferAttribute(styles,2));
-  g.setAttribute('position',new T.Float32BufferAttribute(positions,3));g.setAttribute('uv',new T.BufferAttribute(uv,2));g.computeVertexNormals();g.computeBoundingSphere();
+  g.setAttribute('position',new T.Float32BufferAttribute(positions,3));g.setAttribute('uv',new T.BufferAttribute(uv,2));
+  if(indices){
+   g.setIndex(indices);
+   const normals=new Float32Array(positions.length);
+   for(let i=1;i<normals.length;i+=3)normals[i]=1;
+   g.setAttribute('normal',new T.BufferAttribute(normals,3));
+  }else g.computeVertexNormals();
+  g.computeBoundingSphere();
   const mesh=new T.Mesh(g,walk?this.pavement:this.asphalt);mesh.receiveShadow=true;return mesh;
  }
  private *appendSurface(root:T.Group,positions:number[],walk:boolean,a:number[],b:number[],c:number[],offset:number,styles:number[],style:number,lateral?:{x:number;z:number;bias:number}):Generator<void,void>{
@@ -401,26 +410,39 @@ export class UrbanRoadCells {
   try{
    for(let start=0;start<roads.length;start+=256){
     const drive:number[]=[],walk:number[]=[],driveStyles:number[]=[],walkStyles:number[]=[];
+    const road=flatBatch(),path=flatBatch();
     let first:T.Mesh|undefined;
+    const publish=(batch:ReturnType<typeof flatBatch>,footway:boolean)=>{
+     if(!batch.positions.length)return;
+     if(first&&!footway){first.removeFromParent();first.geometry.dispose();first=undefined;}
+     root.add(this.surfaceMesh(batch.positions,footway,batch.styles,batch.indices));
+     batch.positions.length=batch.styles.length=batch.indices.length=0;
+    };
     for(let index=start;index<Math.min(start+256,roads.length);index++){
      const r=roads[index],ring=roadRing(r,r.w,.06,this.bends),style=streetSurfaceStyle(r);
      if(ring){const positions=r.walk?walk:drive,y=r.bridge?.16:r.walk?.071:.09;
       const lateral=streetProjection(r,style);
       const packedStyle=r.walk?pavementFinish(r,style):asphaltFinish(r,style)+32*streetWearBands(r,style);
-      for(let i=1;i<ring.length-1;i++){
+      if(ring.every(p=>urbanDistance(p[0],p[1])===0)){
+       const batch=r.walk?path:road;
+       appendStreetStrip(batch,ring,r.w,y,packedStyle,lateral);
+       // Each strip adds at most 514 vertices. Flush before it can
+       // overflow the 16-bit batch or monopolise a streaming turn.
+       if(batch.positions.length>=4096*3){publish(batch,!!r.walk);yield;}
+      }else for(let i=1;i<ring.length-1;i++){
        const [a,b,c]=[ring[0],ring[i],ring[i+1]],face=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])>0?[a,c,b]:[a,b,c];
        yield* this.appendSurface(root,positions,!!r.walk,face[0],face[1],face[2],y,r.walk?walkStyles:driveStyles,packedStyle,lateral);
       }
      }
      // Publish the first short batch while the rest is tessellating.
      // Never duplicate draped hillside chunks or retain an extra draw.
-     if(index+1===priority&&drive.length&&drive.length<=priority*18&&!root.children.length){
-      first=this.surfaceMesh(drive,false,driveStyles);
+     if(index+1===priority&&road.positions.length&&!root.children.length){
+      first=this.surfaceMesh(road.positions,false,road.styles,road.indices);
       root.add(first);this.group.add(root);
      }
      if((index-start)%8===7)yield;
     }
-    if(first){first.removeFromParent();first.geometry.dispose();}
+    publish(road,false);publish(path,true);
     if(drive.length)root.add(this.surfaceMesh(drive,false,driveStyles));
     if(walk.length)root.add(this.surfaceMesh(walk,true,walkStyles));
     if(priority&&!root.parent)this.group.add(root);
@@ -461,6 +483,7 @@ export class UrbanRoadCells {
      for(const polygon of this.clip(ring,cell))for(const dry of cutChannels(polygon[0],polygon.slice(1)))
       for(const cleared of cutRoads(dry)){
        const geometry=drapeGeometry(surfaceGeometry(cleared,.075,PAVEMENT_REPEAT_METRES),PAVEMENT_REPEAT_METRES);
+       if(cleared[0].every(p=>urbanDistance(p[0],p[1])===0))samplePaving(geometry,PAVEMENT_REPEAT_METRES);
        const styles=new Uint8Array(geometry.getAttribute('position').count*2),base=streetSurfaceStyle(r,true);
        const pos=geometry.getAttribute('position'),projection=streetProjection(r,base);
        const right=projection&&pos.count?pos.getX(0)*projection.x+pos.getZ(0)*projection.z+projection.bias>0:undefined;

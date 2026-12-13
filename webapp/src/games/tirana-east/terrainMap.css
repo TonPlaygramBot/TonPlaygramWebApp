@@ -1,0 +1,13 @@
+.tirana-relief-key {
+  position:absolute;bottom:8px;left:50%;transform:translateX(-50%);
+  border-radius:6px;background:#102934ed;color:#fff;display:flex;gap:5px;
+  padding:6px 8px;align-items:center;pointer-events:none;font:600 10px system-ui;
+  white-space:nowrap;
+}
+.tirana-relief-key i {
+  display:block;width:clamp(36px,13vw,86px);height:7px;border-radius:2px;
+  background:linear-gradient(90deg,#347890,#458e7f 12%,#89aa63 26%,#dfc17e 46%,#bb794f 74%,#f4e7d3)
+}
+.tirana-dem-credit {font-size:12px;line-height:1.45;margin:6px 0}
+.tirana-dem-credit summary {cursor:pointer}
+.tirana-dem-credit p {max-height:10em;overflow:auto}

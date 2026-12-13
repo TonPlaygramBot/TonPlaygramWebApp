@@ -1,3 +1,4 @@
+import {TerrainMap,TerrainKey,TerrainReading,TerrainCredit} from '../../tirana-east/TerrainMap';
 import {balletSchoolMapPlace} from '../soloCivilianLandmarks.mjs';
 import {aliDemiPlaces,aliDemiSurfaces} from '../shared/aliDemiRecreation.mjs';
 import {EAST} from '../../tirana-east/data.mjs';
@@ -77,7 +78,7 @@ export function CityMap(props:Props) {
 }
 function ExplorerMap(props:Props) {
   const {player,destination,onDestination}=props;
-  const [layer,setLayer]=useState<'map'|'satellite'>('map'),[imageryError,setImageryError]=useState(false);
+  const [layer,setLayer]=useState<'map'|'satellite'|'relief'>('map'),[imageryError,setImageryError]=useState(false);
   const [serviceFilter,setServiceFilter]=useState('all');
   const svg=useRef<SVGSVGElement>(null), pointers=useRef(new Map<number,{x:number;y:number}>());
   const [view,setView]=useState<View>(()=>player?{x:player.x-450,z:player.z-450,w:900,h:900}:fitView(WORLD.bounds,1)), liveView=useRef(view), measured=useRef(false);
@@ -145,13 +146,14 @@ function ExplorerMap(props:Props) {
   return <div className="ts-explorer-map">
     <NavigationGuidance route={props.route} player={player} destination={destination} onClear={clearRoute}/>
     <div className="ts-map-search"><input type="search" value={query} maxLength={80} placeholder="Search places or favourites" aria-label="Search Tirana places" onChange={e=>setQuery(e.target.value)}/></div>
-    <div className="ts-map-tabs ts-map-layers" role="group" aria-label="Map view"><button aria-pressed={layer==='map'} onClick={()=>setLayer('map')}>Map</button><button aria-pressed={layer==='satellite'} onClick={()=>{setImageryError(false);setLayer('satellite');}}>Satellite</button><button onClick={()=>fit(ATLAS_BOUNDS)}>Whole map</button></div>
+    <div className="ts-map-tabs ts-map-layers" role="group" aria-label="Map view"><button aria-pressed={layer==='map'} onClick={()=>setLayer('map')}>Map</button><button aria-pressed={layer==='satellite'} onClick={()=>{setImageryError(false);setLayer('satellite');}}>Satellite</button><button aria-pressed={layer==='relief'} onClick={()=>setLayer('relief')}>Relief</button><button onClick={()=>fit(ATLAS_BOUNDS)}>Whole map</button></div>
     <div className="ts-map-tabs" role="tablist" aria-label="Map activities">{['places','nearby','favorites','jobs','tasks'].map(t=><button key={t} role="tab" aria-selected={tab===t} onClick={()=>setTab(t)}>{t==='favorites'?`Favorites (${favorites.length})`:t[0].toUpperCase()+t.slice(1)}</button>)}</div>
     <div className="ts-map-viewport">
       <svg ref={svg} viewBox={`${view.x} ${view.z} ${view.w} ${view.h}`} preserveAspectRatio="none" role="application" aria-label="Interactive Tirana map. Drag to pan, pinch or use plus and minus to zoom. Tap to drop a pin." tabIndex={0}
         onPointerDown={down} onPointerMove={move} onPointerUp={e=>up(e)} onPointerCancel={e=>up(e,true)} onLostPointerCapture={e=>up(e,true)}
         onKeyDown={e=>{const delta=60;let next:View|undefined;if(e.key==='+'||e.key==='='){zoom(1.4);e.preventDefault();}else if(e.key==='-'){zoom(1/1.4);e.preventDefault();}else if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){const dx=e.key==='ArrowLeft'?-delta:e.key==='ArrowRight'?delta:0,dy=e.key==='ArrowUp'?-delta:e.key==='ArrowDown'?delta:0;next=panView(view,dx,dy,width,width*view.h/view.w,ATLAS_BOUNDS);change(next);e.preventDefault();}}}>
         <Geometry region={mapCellWindow(view).join(',')}/>
+        {layer==='relief'&&<TerrainMap/>}
         {layer==='satellite'&&!imageryError&&<SatelliteLayer view={view} width={width} onError={()=>setImageryError(true)}/>}
         {MAP_LANDMARKS.map(p=><g key={p.id}><circle cx={p.x} cy={p.z} r={4*scale} fill="#f49268"/>{view.w<1100&&<text x={p.x+8*scale} y={p.z-7*scale} fontSize={11*scale} fill="#fff">{p.name}</text>}</g>)}
         {favorites.filter(p=>inBounds(p,ATLAS_BOUNDS)).map(p=><text key={p.id} x={p.x} y={p.z} textAnchor="middle" fontSize={17*scale} fill="#ffe19b">★</text>)}
@@ -160,8 +162,10 @@ function ExplorerMap(props:Props) {
       </svg>
       <span className="ts-map-compass" aria-label="North is up">↑ N</span>
       <div className="ts-map-zoom"><button onClick={()=>zoom(1.5)} aria-label="Zoom in">+</button><button onClick={()=>zoom(1/1.5)} aria-label="Zoom out">−</button><button onClick={()=>{const v=liveView.current;if(player)change(constrainView({...v,x:player.x-v.w/2,z:player.z-v.h/2},ATLAS_BOUNDS));}} disabled={!player} aria-label="Centre on player">◎</button><button onClick={()=>fit(WORLD.bounds)} aria-label="Show whole city">▣</button></div>
+      {layer==='relief'&&<TerrainKey/>}
       <span className="ts-map-scale">{Math.round(scale*70)} m<i aria-hidden="true"/></span>
     </div>
+    {layer==='relief'&&<TerrainCredit/>}
     {layer==='satellite'&&<SatelliteCredit failed={imageryError}/>}
     {tab==='nearby'&&<section className="ts-map-nearby" aria-label="Nearby services">
       <div className="ts-map-tabs" role="group" aria-label="Service type">{[['all','All'],['weapon','Weapons'],['bank','Banks'],['property','Homes']].map(([key,label])=><button key={key} aria-pressed={serviceFilter===key} onClick={()=>setServiceFilter(key)}>{label}</button>)}</div>
@@ -176,6 +180,7 @@ function ExplorerMap(props:Props) {
       {selected.id===TOPTANI_PARKING_ID&&<small>Parkim nëntokësor. Pika tregon qendrën Toptani, jo hyrjen për makina.</small>}
       {selected.available===false&&<small>This place is outside the current playable district. You can save it, but directions are unavailable.</small>}
       <small>{unproject(WORLD.origin,selected).latitude.toFixed(7)}° N · {unproject(WORLD.origin,selected).longitude.toFixed(7)}° E</small>
+      <TerrainReading point={selected}/>
       <div className="ts-map-references"><a href={referenceLinks(WORLD.origin,selected).satellite} target="_blank" rel="noopener noreferrer">Satellite reference ↗</a><a href={referenceLinks(WORLD.origin,selected).streetView} target="_blank" rel="noopener noreferrer">Street View ↗</a><a href={referenceLinks(WORLD.origin,selected).openMap} target="_blank" rel="noopener noreferrer">OSM ↗</a></div>
       <small>Coordinates follow the game’s source map. Street View opens separately.</small>
     </section>}

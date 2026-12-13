@@ -1,3 +1,4 @@
+import {gradeAcceleration} from '../tirana-east/cityTerrain.mjs';
 import { initializeRaceItems, shouldAIUseRaceItem, stepRaceItems } from './raceItems.mjs';
 import {KART_LENGTH, kartBodyWidth, kartPassingRoom} from './racingDimensions.mjs';
 import { stepDrift, stepBoostPads, stepSlipstream } from './arcadeRules.mjs';
@@ -377,7 +378,9 @@ export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivin
     : throttle ? drive - drag : -Math.sign(r.speed) * drag;
   // Turbo expiry should coast back to cruise speed, never snap down by 50 km/h.
   const speedCeiling = previousSpeed > max ? Math.max(max, previousSpeed - 9 * dt) : max;
-  r.speed = clamp(r.speed + acceleration * dt, input.reverse || r.speed < 0 ? -7 : 0, speedCeiling);
+  const hill=!r.airborne&&!input.brake&&(drivingWorld||track.mapVersion?.startsWith('tirana-urban-routes-'))
+    ? gradeAcceleration(r.x,r.z,Math.sin(r.yaw),Math.cos(r.yaw),previousSpeed) : 0;
+  r.speed = clamp(r.speed + (acceleration+hill) * dt, input.reverse || r.speed < 0 ? -7 : 0, speedCeiling);
   if (!throttle && !input.reverse && Math.sign(r.speed) !== Math.sign(previousSpeed)) r.speed = 0;
   if (input.brake && !input.reverse && Math.sign(r.speed) !== Math.sign(previousSpeed)) r.speed = 0;
   // Nitro is earned primarily by cornering; passive recharge prevents dead ends.

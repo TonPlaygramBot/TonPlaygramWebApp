@@ -1,6 +1,8 @@
+import {URBAN_ELEVATION} from './urbanElevation.mjs';
 import {TERRAIN} from './terrainData.mjs';
 import {URBAN_BOUNDS} from '../tiranastreets/shared/urbanBounds.mjs';
-// Retain the existing city's flat datum. Only the 900 m seam outside it is
+// Local levels are offsets from cityAltitude, applied once by CityRelief.
+// Only the legacy 900 m seam outside the authored city is
 // blended; eastern relief and the skyline use real DEM samples, not peaks added by hand.
 export const URBAN_DATUM_BOUNDS=Object.freeze([-5624.88,-5322.32,4983.39,4774.98]);
 export const TRAVEL_BOUNDS=URBAN_BOUNDS;
@@ -38,4 +40,4 @@ export function terrainRay(a,d,max){
   }previous=t;
  }return null;
 }
-export const TERRAIN_ATTRIBUTION=TERRAIN.attribution;
+export const TERRAIN_ATTRIBUTION=TERRAIN.attribution+' '+URBAN_ELEVATION.attribution;

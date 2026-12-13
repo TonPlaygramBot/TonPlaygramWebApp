@@ -7,6 +7,7 @@ import {CLIPPED_WALL_PANELS} from './clippedPerimeterWallData.mjs';
 import {fenceUnitGeometry,fenceVisualBays,isFenceStyle,type FenceStyle} from './fenceVisualArt';
 import {boundaryTint,fenceCloseUp,stoneTones,wallFinish,wallUnit,type StoneStyle} from './perimeterFinishes';
 import {RESIDENTIAL_AREA_BOUNDARY_PANELS} from './mappedResidentialAreaBoundaryData.mjs';
+import {RESIDENTIAL_FRONTAGE_PANELS} from './mappedResidentialFrontageData.mjs';
 import {ORDINARY_BOUNDARY_PANELS} from './mappedOrdinaryBoundaryData.mjs';
 import {buildWallCells,wallVisibleKeys,WALL_CELL,type WallPanel} from './perimeterWallCore.mjs';
 
@@ -32,7 +33,11 @@ export class MappedPerimeterWalls {
   private retired=false;
 
   constructor(world:Pick<typeof WORLD,'roads'|'buildings'|'water'>, options:StreetDetailOptions={}){
-    this.cells=buildWallCells([...CLIPPED_WALL_PANELS,...ORDINARY_BOUNDARY_PANELS,...RESIDENTIAL_AREA_BOUNDARY_PANELS],world,options.track?ribbonExclusion(options.track):undefined,{preclipped:true});
+    const panels=[
+      ...CLIPPED_WALL_PANELS,...ORDINARY_BOUNDARY_PANELS,
+      ...RESIDENTIAL_AREA_BOUNDARY_PANELS,...RESIDENTIAL_FRONTAGE_PANELS
+    ];
+    this.cells=buildWallCells(panels,world,options.track?ribbonExclusion(options.track):undefined,{preclipped:true});
     this.group.name='Tirana:mapped-residential-perimeter-walls';
   }
 

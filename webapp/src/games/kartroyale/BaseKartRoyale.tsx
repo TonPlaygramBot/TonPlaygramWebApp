@@ -1,3 +1,4 @@
+import {TerrainCredit} from '../tirana-east/TerrainMap';
 import { raceWeatherFromSearch, type RaceWeather } from './raceRainProfile.mjs';
 import {LOCAL_RACING_DIFFICULTY} from './localRacingPolicy';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -1504,6 +1505,7 @@ export default function KartRoyale({
                 </p>
                 <details className="kr-credits">
                   <summary>Free asset credits</summary>
+                  <TerrainCredit/>
                   <p>
                     Kart by{' '}
                     <a

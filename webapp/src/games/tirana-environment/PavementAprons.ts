@@ -1,3 +1,4 @@
+import {refineSurface} from '../tirana-east/refineSurface';
 import * as T from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {largeBuildingAprons} from './urbanLightingCore.mjs';
@@ -27,7 +28,7 @@ export class PavementAprons {
    if(!cell.mesh&&budget-->0){
     const parts=largeBuildingAprons({buildings:cell.buildings}).flatMap(ring=>cutChannels(ring).flatMap(p=>cutRoads(p).map(dry=>surfaceGeometry(dry,.074))));
     const geometry=parts.length?mergeGeometries(parts,false):new T.BufferGeometry();parts.forEach(g=>g.dispose());
-    if(geometry){cell.mesh=new T.Mesh(geometry,this.material);cell.mesh.name='Pavement apron cell';cell.mesh.receiveShadow=true;this.group.add(cell.mesh);}
+    if(geometry){cell.mesh=new T.Mesh(refineSurface(geometry),this.material);cell.mesh.name='Pavement apron cell';cell.mesh.receiveShadow=true;this.group.add(cell.mesh);}
    }
   }
   for(const cell of this.cells)if(cell.mesh)cell.mesh.visible=keep.has(cell);

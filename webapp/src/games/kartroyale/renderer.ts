@@ -1,3 +1,4 @@
+import {CityRelief} from '../tirana-east/CityRelief';
 import {LOCAL_RACING_DIFFICULTY} from './localRacingPolicy';
 import {firstBattleEvent,secondBattleEvent,createBattleDriftMeter,DRIFT_BATTLE_MISSION_ID,FIRST_BATTLE_COURSE_ID,FIRST_BATTLE_MISSION_ID} from './battleCareerClassic.mjs';
 import {careerSupplies,equipCareerSupply} from './streetCareer.mjs';
@@ -64,6 +65,7 @@ import {raceWeatherFromSearch,useRainRoad,type RaceWeather} from './raceRainProf
 import { TiranaScenery } from './tiranaScenery';
 import { RaceEffects } from './raceEffects';
 import { applyRaceAsphalt, createRaceSurfaceGeometry } from './RaceSurface';
+import { refineSurface } from '../tirana-east/refineSurface';
 import { createBoostPadLayer } from './BoostPadLayer';
 import { createRoadBumpLayer } from './RoadBumpLayer';
 import { createKerbLayer } from './KerbLayer';
@@ -239,6 +241,7 @@ export class KartRenderer {
   readonly actionInput:ActionInput = {moveX:0,moveZ:0,turn:0,sprint:false,fire:false,jump:false,interact:false,reload:false};
   private actionPulses = {jump:false,interact:false,reload:false};
   readonly renderer: T.WebGLRenderer;
+  private readonly relief=new CityRelief();
   private scene = new T.Scene();
   private camera = new T.PerspectiveCamera(45, 1, 0.15, 700);
   private world = new T.Group();
@@ -864,6 +867,7 @@ export class KartRenderer {
     const m = new T.Object3D();
     if(!this.freeDriving){
     const geo = createRaceSurfaceGeometry(track);
+    if(!track.terrainMode)refineSurface(geo,8);
     const surface = new T.Mesh(geo, new T.MeshStandardMaterial({color:surfaceColor(track),map:this.roadMaps[0],normalMap:this.roadMaps[1],roughnessMap:this.roadMaps[2],roughness:URBAN_ASPHALT.roughness,metalness:URBAN_ASPHALT.metalness,normalScale:new T.Vector2().setScalar(URBAN_ASPHALT.normalStrength)}));
     surface.name = 'Rounded closed-event race surface'; surface.receiveShadow = true;
     if(useRainRoad(this.roadWeather,{network:this.network,freeDriving:!!this.freeDriving,surface:track.surface}))
@@ -1849,7 +1853,8 @@ export class KartRenderer {
       }
     }
     try {
-      this.renderer.render(this.scene, this.camera);
+      if(this.world.visible && this.scenery) this.relief.draw(this.renderer,this.scene,this.camera);
+      else this.renderer.render(this.scene, this.camera);
     } catch (error) {
       // Loss can occur during shader compilation before the DOM event arrives.
       // Surface real render failures, but let the context event own GPU recovery.
@@ -1907,6 +1912,7 @@ export class KartRenderer {
     this.textures.forEach((t) => t.dispose());
     this.textures.clear();
     this.environment.dispose();
+    this.relief.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

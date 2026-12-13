@@ -1,3 +1,4 @@
+import {refineSurface} from '../tirana-east/refineSurface';
 import * as T from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {surfaceGeometry} from './riverGeometry';
@@ -55,7 +56,7 @@ export class MappedLakes {
   const geometry=parts.length===1?parts[0]:mergeGeometries(parts);
   if(parts.length>1)parts.forEach(p=>p.dispose());
   if(!geometry) { tex.dispose(); material.dispose(); return; }
-  const mesh=new T.Mesh(geometry,material);
+  const mesh=new T.Mesh(refineSurface(geometry),material);
   mesh.name=profile.name;mesh.userData={source,accuracy:'Exact mapped footprint; color/detail authored; not a surveyed water level'};
   mesh.receiveShadow=true;
   entry.mesh=mesh;entry.data=tex;this.group.add(mesh);
