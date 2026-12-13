@@ -7,6 +7,7 @@ import {MeshoptDecoder} from '../webapp/node_modules/three/examples/jsm/libs/mes
 import {normalizePlayableHuman,humanoidBones} from '../webapp/src/games/tiranastreets-november/street-career/humanoidRig.mjs';
 import {createArcadePose} from '../webapp/src/games/tiranastreets-november/revolucion/arcadePose.ts';
 import {arcadeGrip,fallPose} from '../webapp/src/games/tiranastreets-november/revolucion/arcadeGrip.mjs';
+import {streetPose} from '../webapp/src/games/tiranastreets-november/revolucion/ensemblePose.mjs';
 
 const move = (kind,age) => ({kind,age,wind:.26,active:.18,follow:.15,recovery:.3,charge:.92});
 
@@ -88,6 +89,30 @@ for (const [asset,profile] of [
   assert.ok(Math.abs(read('head').y-start.y)<.01);
   pose.arcade({guard:1},false);
   pose.arcade({reach:.9},false);
+  if (profile==='turi' || asset.endsWith('fnsh_officer.glb')) {
+    const cue=streetPose();
+    cue.active=true;
+    for (const calm of [false,true]) {
+      for (const beacon of [.13,.45,.9,1,.5,.09]) {
+        cue.beacon=beacon;
+        pose.arcade({},calm,undefined,profile==='turi'?-1:0,cue);
+        const right=read('righthand');
+        if (beacon===1 && profile==='turi') {
+          const star=new T.Vector3(.37,1.12,-.54);
+          assert.ok(right.distanceTo(star)<.18,'star rests on Turi’s palm '+right.toArray());
+          assert.ok(right.y<star.y && right.z>star.z);
+        }
+        if (beacon===1 && panel) {
+          const left=read('lefthand');
+          assert.ok(left.y>start.y+.24 && right.y>start.y+.24,'both hands above head '+[left.y,right.y,start.y]);
+          assert.ok(left.x<-.17 && right.x>.17,'hands frame the light');
+          assert.ok(panel.position.y>=.58 && panel.position.y<.61);
+        }
+        pose.arcade({},calm,undefined,profile==='turi'?-1:0,cue);
+        assert.ok(read('righthand').distanceTo(right)<1e-8,'paused hold is reentrant');
+      }
+    }
+  }
   pose.arcade(null,false);
   for (const [bone,position,rotation] of before) {
     assert.ok(bone.position.equals(position),bone.name);

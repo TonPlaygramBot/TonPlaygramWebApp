@@ -10,11 +10,11 @@ const { sin, cos, PI } = Math;
 
 // Original faceted star. Each ray has a sunlit plane and an amber plane.
 // The same shape is stitched into the back of the work glove.
-function starGeometry(turquoise = false) {
+function starGeometry() {
   const points: number[] = [], colors: number[] = [];
   const tint = new THREE.Color();
-  const dark = turquoise ? [0xdfffff, 0x16dffd, 0x0875ba] : [0xfffdbc, 0xffb51b, 0xff8e13];
-  const bright = turquoise ? [0xffffff, 0x85fff2, 0x28e9de] : [0xffffff, 0xffeb75, 0xffdf58];
+  const dark = [0xfffdbc, 0xffb51b, 0xff8e13];
+  const bright = [0xffffff, 0xffeb75, 0xffdf58];
   for (let i = 0; i < 10; i++) {
     const a = i * PI / 5, b = (i + 1) * PI / 5;
     const r = i % 2 ? .285 : .605, q = i % 2 ? .605 : .285;
@@ -30,6 +30,46 @@ function starGeometry(turquoise = false) {
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geo.computeVertexNormals();
   return geo;
+}
+
+// The dark table keeps the gold inlay legible against a bright sky. Bake
+// the crown, girdle and inlay into one mesh with colour per cut surface.
+function crystalGeometry(star: THREE.BufferGeometry) {
+  const points:number[] = [], colors:number[] = [], tint = new THREE.Color();
+  const facets = [0x54ffef,0x00cbe4,0x0997cd,0x00ead8,0x00acc9,0x006a9e,0x02f5d5,0xcaffff];
+  function corner(i:number, radius:number, z:number, color:number) {
+    points.push(.61*radius*sin(i*PI/4),.77*radius*cos(i*PI/4),z);
+    tint.setHex(color).toArray(colors,colors.length);
+  }
+  for (let i=0;i<8;i++) {
+    const cut=facets[i], edge=facets[(i+3)%8];
+    corner(i,1,0,cut); corner(i+1,1,0,edge); corner(i,.69,.22,0xe2ffff);
+    corner(i,.69,.22,edge); corner(i+1,1,0,cut); corner(i+1,.69,.22,cut);
+    corner(i,.69,.22,0x005075); corner(i+1,.69,.22,0x004f73); corner(i,0,.22,0x09dcd5);
+    corner(i,1,0,edge); corner(i+1,1,0,cut); corner(i,0,-.39,0x073579);
+  }
+  const gem=new THREE.BufferGeometry();
+  gem.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+  gem.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  gem.computeVertexNormals();
+  const gold=star.clone().scale(.60,.60,.36).translate(0,0,.224);
+  const combined=mergeGeometries([gem,gold])!;
+  gem.dispose();
+  gold.dispose();
+  return combined;
+}
+
+// Two broken arcs and their beads move together around the crystal.
+function orbitGeometry() {
+  const arcs:THREE.BufferGeometry[]=[];
+  for (let i=0;i<2;i++) {
+    const angle=i*PI;
+    arcs.push(new THREE.TorusGeometry(.85,.019,4,24,PI*.77).rotateZ(angle));
+    arcs.push(new THREE.SphereGeometry(.058,8,5).translate(.85*cos(angle),.85*sin(angle),0));
+  }
+  const orbit=mergeGeometries(arcs)!;
+  arcs.forEach(g=>g.dispose());
+  return orbit;
 }
 
 // Bake the cuff, padded fingers and reinforced seams into one draw.
@@ -88,10 +128,56 @@ function softMap(mist: boolean) {
   return map;
 }
 
+// Ribbon joins the same samples as the sparkle trail, closing gaps on
+// long flights. No frame history, render-time integrator or new buffers.
+function lightRibbon(group:THREE.Group) {
+  const geometry=new THREE.PlaneGeometry(1,1,1,16);
+  const positions=geometry.getAttribute('position') as THREE.BufferAttribute;
+  positions.setUsage(THREE.DynamicDrawUsage);
+  const colors=new Float32Array(positions.count*4).fill(1);
+  for (let i=0;i<positions.count;i++) colors[i*4+3]=1-Math.floor(i/2)/16;
+  geometry.setAttribute('color',new THREE.BufferAttribute(colors,4));
+  const mesh=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({
+    vertexColors:true, transparent:true, opacity:.84, depthWrite:false,
+    side:THREE.DoubleSide, toneMapped:false, forceSinglePass:true
+  }));
+  mesh.frustumCulled=false;
+  mesh.name='Starlight · wake';
+  group.add(mesh);
+  const edge=new THREE.Vector3(), previous=new THREE.Vector3(), normal=new THREE.Vector3();
+  let count=0;
+  function reset(view:THREE.Euler, color:number) {
+    count=0;
+    previous.set(0,0,0);
+    mesh.visible=false;
+    mesh.material.color.setHex(color);
+    normal.set(0,0,1).applyEuler(view);
+  }
+  function extend(next:THREE.Vector3) {
+    edge.subVectors(next,previous).cross(normal).normalize().multiplyScalar(.075);
+    if (!count) {
+      positions.setXYZ(0,-edge.x,-edge.y,-edge.z);
+      positions.setXYZ(1,edge.x,edge.y,edge.z);
+    }
+    count++;
+    edge.multiplyScalar(1-count/16);
+    positions.setXYZ(2*count,next.x-edge.x,next.y-edge.y,next.z-edge.z);
+    positions.setXYZ(2*count+1,next.x+edge.x,next.y+edge.y,next.z+edge.z);
+    previous.copy(next);
+    mesh.visible=true;
+  }
+  function flush() {
+    geometry.setDrawRange(0,count*6);
+    if (count) positions.needsUpdate=true;
+  }
+  return {reset,extend,flush};
+}
+
 // Two small camera-facing batches for the animated event. The three
 // permanent sprint bonuses retain their simpler gold silhouettes.
 function liveStar(group: THREE.Group, fog: THREE.Texture) {
   group.name = 'Starlight';
+  const ribbon=lightRibbon(group);
   const glint = new THREE.Shape();
   glint.moveTo(0,.65);
   for (const [x,y] of [[.09,.09],[.49,0],[.09,-.09],[0,-.65],[-.09,-.09],[-.49,0],[-.09,.09]]) {
@@ -101,7 +187,7 @@ function liveStar(group: THREE.Group, fog: THREE.Texture) {
     new THREE.MeshBasicMaterial({ toneMapped:false, side:THREE.DoubleSide }), 24);
   sparks.name = 'Starlight · glints';
   const curls = new THREE.InstancedMesh(new THREE.PlaneGeometry(),
-    new THREE.MeshBasicMaterial({ map:fog, transparent:true, depthWrite:false, toneMapped:false }), 8);
+    new THREE.MeshBasicMaterial({ map:fog, transparent:true, depthWrite:false, toneMapped:false }), 16);
   curls.name = 'Starlight · billows';
   for (const batch of [sparks,curls]) {
     batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -118,8 +204,10 @@ function liveStar(group: THREE.Group, fog: THREE.Texture) {
     group.add(mesh);
     return mesh;
   }
-  const circle = rim(.028,.63), timer = rim(.098,.84);
+  const circle = rim(.049,.68), timer = rim(.098,.84), pulse=rim(.145,.83);
   timer.name = 'Starlight · time';
+  circle.name='Starlight · radius';
+  pulse.name='Starlight · pulse';
   const mat = new THREE.Matrix4(), angle = new THREE.Euler(), size = new THREE.Vector3();
   const tint = new THREE.Color(), past = new THREE.Vector3();
   function put(batch: typeof curls | typeof sparks, x: number, y: number, z: number,
@@ -141,26 +229,49 @@ function liveStar(group: THREE.Group, fog: THREE.Texture) {
     const age = l.age, time = reduced ? 0 : age;
     const color = drone ? 0x57ffe9 : 0xeaa8ff;
     angle.set(view.pitch,-view.yaw,0,'YXZ');
-    circle.visible = timer.visible = cloud;
+    ribbon.reset(angle,l.phase==='return' ? 0xffdf71 : color);
+    const arrive=l.phase==='arrive';
+    const equipped = s.starMist!.glove.taken;
+    timer.visible = cloud;
+    circle.visible = cloud || arrive;
+    pulse.visible = !reduced && (arrive || cloud && age<.68);
+    if (circle.visible) {
+      circle.position.set(arrive ? l.toX-l.x : 0,(s.stage===2 ? -.04 : .04)-l.y,arrive ? l.toZ-l.z : 0);
+      circle.material.color.setHex(equipped ? 0xffd973 : arrive ? color : 0x62fff6);
+      circle.material.opacity = arrive ? .89 : .68;
+      if (pulse.visible) {
+        const t=arrive ? (age*1.55)%1 : age/.68;
+        pulse.position.copy(circle.position);
+        pulse.scale.setScalar(arrive ? .92-.68*t : .12+.88*(1-(1-t)**2));
+        pulse.material.opacity=arrive ? .69*sin(PI*t) : .95*(1-t);
+        pulse.material.color.setHex(arrive ? color : 0xe2ffff);
+      }
+    }
     sparks.count = curls.count = 0;
     if (cloud) {
-      const equipped = s.starMist!.glove.taken;
-      circle.position.y = timer.position.y = (s.stage===2 ? -.04 : .04)-l.y;
-      circle.material.color.setHex(equipped ? 0xffd973 : 0x62fff6);
+      timer.position.copy(circle.position);
       timer.material.color.copy(circle.material.color);
       timer.geometry.setDrawRange(0, 6 * Math.ceil(segments*Math.max(0,1-age/mistLifetime)));
-      // Keep the centre open so the turquoise gem remains readable in
-      // sunlight. Cooler colours roll low, lighter wisps peel upward.
+      // Opposed streams break into blue rolls and white, rising curls.
+      // Stagger each pair so the open centre stays visible over the ring.
       const growth = reduced ? 1 : 1 - Math.exp(-age*5);
-      curls.material.opacity = (reduced ? .4 : .68)*fade;
-      for (let i=0; i<8; i++) {
-        const high = i%2, seed = i*PI/4;
-        const a = seed + time*(high ? -.32 : .43);
-        const r = growth*(.96 + .19*sin(time*1.64+i*2.3));
-        // Keep the soft edge above the floor even with a low camera.
-        const y = -.14 + .42*high + .065*sin(2*time+i);
-        put(curls,r*cos(a),y,r*sin(a),1.53+.49*growth,1.08+.83*high,
-          high ? seed+.55*sin(time+i) : .19*sin(time+i),high ? 0xbbebff : i%4 ? 0x9a68ed : 0x5662cc);
+      const heading=Math.atan2(l.toX-l.fromX,l.fromZ-l.toZ);
+      // Keep the billboards a little behind the inlay in camera space.
+      // Otherwise a lengthwise view stacks several translucent layers
+      // over the star and washes out the pickup cue on narrow screens.
+      const shiftX=.5*sin(view.yaw), shiftZ=-.5*cos(view.yaw);
+      curls.material.opacity = (reduced ? .37 : .61)*fade;
+      for (let i=0; i<(reduced ? 8 : 16); i++) {
+        const side=i%2 ? 1 : -1, seed=Math.floor(i/2);
+        const life=(time*.49+seed*.375)%1, swell=sin(PI*life);
+        const eddy=life*2*PI+side*time*.72+seed*2.3;
+        const a=view.yaw+.43*sin(heading+PI*life)+side*.43*sin(eddy);
+        const r=.39+growth*(1.31*life+.21*swell*cos(eddy));
+        const high=seed%2;
+        const y=-.05+growth*(life*(high ? .96 : -.075)+.16*sin(eddy)*swell);
+        const size=(.7+1.38*growth)*(.04+.96*swell);
+        put(curls,shiftX+side*r*cos(a),y,shiftZ+side*r*sin(a),size,size*(high ? 1 : .69),
+          side*(life*PI+.45*cos(eddy)),high ? 0xdffaff : i%4 ? 0x40bbff : 0x347ddc);
       }
       if (!reduced) for (let i=0;i<18;i++) {
         const arc = i*2.4, wave = (time*.46 + i*.37)%1;
@@ -193,6 +304,7 @@ function liveStar(group: THREE.Group, fog: THREE.Texture) {
         if (back>age) break;
         sampleLight(l,age-back,past);
         past.sub(group.position);
+        ribbon.extend(past);
         const w = 1-i/16;
         const tint = l.phase==='return' ? 0xffdc72 : color;
         if (i%2===0) put(curls,past.x,past.y,past.z,w*.59,w*.59,i,tint);
@@ -200,6 +312,7 @@ function liveStar(group: THREE.Group, fog: THREE.Texture) {
           w*.18,w*.19,time+i,tint);
       }
     }
+    ribbon.flush();
     flush(curls);
     flush(sparks);
   };
@@ -224,13 +337,18 @@ function build(root: THREE.Group, count: number) {
   root.add(pickup);
   const stars = Array.from({ length: count }, (_, i) => {
     const group = new THREE.Group();
-    const jewel = new THREE.Mesh(i===count-1 ? starGeometry(true) : star,light);
-    const violet = haze(fog,0x8121ed), lilac = haze(fog,0xca8eff), halo = haze(glow,0xffc350);
+    const live=i===count-1;
+    const jewel = new THREE.Mesh(live ? crystalGeometry(star) : star,light);
+    if (live) jewel.name='Starlight · crystal';
+    const violet = haze(fog,live ? 0x3d9ed8 : 0x8121ed), lilac = haze(fog,live ? 0xd6f8ff : 0xca8eff), halo = haze(glow,0xffc350);
     group.add(violet,lilac,halo,jewel);
     root.add(group);
     return {group, jewel, violet, lilac, halo};
   });
-  return {pickup, glove, aura, ring, stars, updateLive:liveStar(stars[count-1].group, fog)};
+  const orbit=new THREE.Mesh(orbitGeometry(),new THREE.MeshBasicMaterial({color:0xffe697,toneMapped:false}));
+  orbit.name='Starlight · orbit';
+  stars[count-1].jewel.add(orbit);
+  return {pickup, glove, aura, ring, orbit, stars, updateLive:liveStar(stars[count-1].group, fog)};
 }
 
 // All meshes, sprites and maps remain on the street's disposal tree.
@@ -244,7 +362,7 @@ export function createStarMist(scene: THREE.Group) {
     root.visible = !!mist && !!view && !hidden && !s.tour?.walking;
     if (!root.visible || !mist || !view) return;
     pool ??= build(root, mist.stars.length + 1);
-    const {glove, pickup, ring, aura, stars} = pool;
+    const {glove, pickup, ring, orbit, aura, stars} = pool;
     const t = reduced ? 0 : s.elapsed;
     const pitch = Math.min(0,view.pitch * .8);
     pickup.visible = !mist.glove.taken;
@@ -261,19 +379,22 @@ export function createStarMist(scene: THREE.Group) {
       const fade = cloud ? Math.min(1,Math.max(0,mistLifetime-light.age)*2.4) : 1;
       const charge = signal && !reduced ? .44+.56*Math.min(1,light.age/signalDuration) : 1;
       token.group.position.set(light.x,light.y,light.z);
-      token.jewel.rotation.set(pitch,-view.yaw,.17*sin(t*3),'YXZ');
-      token.jewel.scale.setScalar(held ? .26 : (cloud ? .69 : .56)*charge);
+      // Follow upward looks too, so the inlay stays visible under the drone.
+      token.jewel.rotation.set(.8*view.pitch+.13*sin(t*2.7),-view.yaw+.44*sin(t*2),.14*sin(t*3),'YXZ');
+      token.jewel.scale.setScalar(held ? .23 : (cloud ? .78 : .61)*charge);
+      orbit.rotation.set(.52+.22*sin(t*1.8),.26*cos(t*1.2),t*1.7);
+      orbit.visible=!held;
       token.jewel.position.y = token.halo.position.y = cloud ? .15+.064*sin(t*2.8) : 0;
       token.halo.material.color.setHex(signal && light.source==='fnsh' ? 0xd87bff : 0x45ffee);
-      token.halo.material.opacity = reduced ? .48 : cloud ? .63 : .84;
-      token.halo.scale.setScalar(cloud ? 2.5 : held ? .95 : 1.9*charge);
+      token.halo.material.opacity = reduced ? .48 : cloud ? .71+.12*sin(t*3.6) : .84;
+      token.halo.scale.setScalar(cloud ? 2.9 : held ? .95 : 2.45*charge);
       token.violet.visible = token.lilac.visible = cloud;
       token.violet.scale.set(4.5,1.25,1);
       token.violet.position.y = -.13;
-      token.violet.material.opacity = .6*fade;
+      token.violet.material.opacity = .5*fade;
       token.lilac.scale.set(3.4,1.67,1);
-      token.lilac.position.set(.4*cos(t),.25,.2);
-      token.lilac.material.opacity = .46*fade;
+      token.lilac.position.set(.4*cos(t)+.44*sin(view.yaw),.25,-.44*cos(view.yaw));
+      token.lilac.material.opacity = .32*fade;
       pool.updateLive(s,reduced,fade);
     }
     for (let i = 0; i < mist.stars.length; i++) {

@@ -12,10 +12,11 @@ const appearance={sourceBuildingColour:()=>new T.Color(.7,.7,.7),windowRows:()=>
 let shell, wallWindows, facadeDeps, urbanDaylight;
 const upper = load('tirana-neighbourhood/upperFacade.ts', {});
 const drape=load('tirana-east/drapeGeometry.ts',{three:T,'./terrainCore.mjs':terrain});
-let CellWorkQueue,roadCore,corridorMaterials,asphaltWear;
+let CellWorkQueue,roadCore,corridorMaterials,asphaltWear,pavementFinish;
 test.before(async()=>{
  ({CellWorkQueue}=await import('../webapp/src/games/tirana-neighbourhood/cellWorkQueue.mjs'));
  roadCore=await import('../webapp/src/games/tirana-environment/roadSurfaceCore.mjs');
+ pavementFinish=await import('../webapp/src/games/tirana-environment/pavementFinish.mjs');
  asphaltWear=await import('../webapp/src/games/tirana-environment/asphaltWear.mjs');
  corridorMaterials=await import('../webapp/src/games/tirana-neighbourhood/streetCorridorMaterial.mjs');
  wallWindows=await import('../webapp/src/games/tirana-neighbourhood/wallWindows.mjs');
@@ -44,6 +45,7 @@ function buildings(rows){
 }
 function roads(rows){
  const {UrbanRoadCells}=load('tirana-neighbourhood/UrbanRoadCells.ts',{
+  '../tirana-environment/pavementFinish.mjs':pavementFinish,
   '../tirana-environment/asphaltWear.mjs':asphaltWear,
   three:T,'../tirana-environment/urbanDaylight.mjs':urbanDaylight,'./streetCorridorMaterial.mjs':corridorMaterials,'../tiranastreets/renderSettings':settings,'../tirana-east/drapeGeometry':drape,'./cellWorkQueue.mjs':{CellWorkQueue},
   '../tirana-east/terrainCore.mjs':terrain,

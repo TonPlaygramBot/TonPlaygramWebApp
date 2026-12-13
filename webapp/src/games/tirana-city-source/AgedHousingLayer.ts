@@ -10,6 +10,7 @@ import {housingSeed} from './housingCore.mjs';
 import {apartmentDoors} from './housingEntranceSites';
 import {apartmentEntrance,apartmentGrille} from './housingEntrance';
 import {HousingMetal} from './housingMetal';
+import {fitTextiles} from './housingTextiles';
 import {roomGlass} from '../tirana-city-completion/homeWindows';
 import {districtFacadeCharacter} from '../tirana-neighbourhood/districtFacadeCharacter.mjs';
 import {facadeFinish,paneCode} from '../tirana-neighbourhood/upperFacade';
@@ -23,6 +24,7 @@ export class AgedHousingLayer {
   private last=-Infinity;
   private dead=false;
   private materials:T.MeshStandardMaterial[];
+  private clothClock:ReturnType<typeof fitTextiles>;
   private textures=new Set<T.Texture>();
   readonly overlapsShop:ReturnType<typeof storefrontOpenings>;
   constructor(private buildings=AGED_HOUSING,loadTextures=true,private blocked?:(x:number,z:number,pad:number)=>boolean){
@@ -53,6 +55,7 @@ export class AgedHousingLayer {
     plaster.customProgramCacheKey=()=> 'tirana-aged-plaster-v4';
     this.materials=[plaster,new T.MeshStandardMaterial({color:0xe0dacc,roughness:.88}),new T.MeshStandardMaterial({color:0x314851,roughness:.35,metalness:.15}),new T.MeshStandardMaterial({vertexColors:true,roughness:.55,metalness:.55}),new T.MeshStandardMaterial({color:0x292d2c,roughness:.83})];
     roomGlass(this.materials[2],'housing');
+    this.clothClock=fitTextiles(this.materials[3]);
     if(loadTextures)for(const [file,key] of [['plastered_wall_02-diff.jpg','map'],['plastered_wall_02-nor_gl.jpg','normalMap']] as const){
       new T.TextureLoader().load('/assets/tirana-streets/materials/'+file,t=>{
         if(this.dead){t.dispose();return;}t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=2;
@@ -150,8 +153,10 @@ export class AgedHousingLayer {
             glass(u,y-.16,w+.55,1.72,.035,1.015,room);
             for(const k of [-1,0,1])wall(1,u+k*(w+.55)/3,y-.16,.045,1.72,.06,1.05);
           }else if((seed+row)%4===0)wall(1,u,y+.78,w+.65,.08,1.05,.55);
-          if(residential)metal.balcony(e,u,y-1.035,w+.65,seed+edgeIndex*7+Math.floor(j/3),enclosed);
-          else{
+          if(residential){
+            metal.balcony(e,u,y-1.035,w+.65,seed+edgeIndex*7+Math.floor(j/3),enclosed);
+            if(!enclosed)metal.openBalcony(e,u,y-1.035,seed,edgeIndex,j,row);
+          }else{
             wall(4,u,y-.56,w+.65,.05,.06,1);
             for(let rail=-2;rail<=2;rail++)wall(4,u+rail*.3,y-.8,.035,.5,.04,1);
           }
@@ -159,6 +164,7 @@ export class AgedHousingLayer {
       }
     }
     group.userData.balconyRails=metal.balconies;
+    group.userData.textiles=metal.textiles;
     if(metal.balconies||group.userData.airConditioners)parts[3].push(metal.geometry());
     for(const [i,t] of b.tanks.entries()){
       const m=t.black?4:3,y=b.h+.22+t.height/2;
@@ -172,7 +178,9 @@ export class AgedHousingLayer {
     return group;
   }
   update(seconds:number,viewer?:{x:number;z:number},battery=false){
-    if(this.dead||!viewer||seconds>=this.last&&seconds-this.last<.08)return;this.last=seconds;
+    if(this.dead||!viewer)return;
+    this.clothClock(seconds,battery);
+    if(seconds>=this.last&&seconds-this.last<.08)return;this.last=seconds;
     const radius=battery?150:260,limit=battery?12:24;
     const near=this.buildings.map(b=>({b,d:Math.hypot(b.x-viewer.x,b.z-viewer.z)})).filter(v=>v.d<radius).sort((a,b)=>a.d-b.d).slice(0,limit);
     const active=new Set(near.map(v=>String(v.b.id)));this.cache.forEach(g=>g.visible=false);

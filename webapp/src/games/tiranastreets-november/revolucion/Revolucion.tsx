@@ -740,7 +740,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           <p>Push the stick fully forward to sprint. Follow the arrow to the ring. Tap Push in contact. During an arrest, tap or hold Rezisto (H) to break free.</p>
           <p>Hold E in the ring. F picks up, equips and passes the ball to the turquoise circle. Hold R to guard or tap Q to dodge.</p>
           {view.live.city && <><p>Walk straight out of a gathering and enter the next one on foot. Districts is optional. On a marked route, follow the arrows and tap Join at the ring. Earn five points with Kit, lead two calls or combine a call with a pass or point.</p>
-          <p>While walking, face the passing Lancia and tap Ngjyros (F) three times for a four-second sprint boost. Hold Rezisto (H) during an arrest. Find the builder’s glove to clear golden stars. Use F by a turquoise star to collect it. Turn the camera and press F again for a sprint bonus.</p></>}
+          <p>While walking, face the passing Lancia and tap Ngjyros (F) three times for a four-second sprint boost. Hold Rezisto (H) during an arrest. Find the builder’s glove to clear golden stars. A blue or violet cue marks the moving crystal. With the glove, tap Kap yllin as it arrives or Merr yllin inside its ring. Turn the camera and tap Lësho yllin for a sprint bonus. F also works.</p></>}
           {kitHelp}
           <GearBar equipped={view.equipped} armor={view.armor} detailed />
           <p>V cycles cameras. Drag or use I J K L to look around. Pinch or use + / − to zoom. Spectator moves the camera independently.</p>

@@ -41,6 +41,7 @@ import { createStreetArt } from './streetArt';
 import { createFireworks } from './fireworks';
 import { createFestivalGlow } from './festivalGlow';
 import { displayKind, livePrintTile } from './firstPerson.mjs';
+import { starGesture } from './mistLight.mjs';
 import { createStarMist } from './starMistView';
 import { createStreetTraffic } from './streetTraffic';
 import { createSupportFleet } from './supportFleet';
@@ -561,6 +562,7 @@ function buildMarch(
     const civic = previewRows ? null : march.civic;
     const play = !intro && !previewRows && !civic && !ending;
     const duel = march.duel;
+    const star = play ? starGesture(duel.light,-1) : 0;
     const equipped = play && !!duel.player.selected && session?.camera.kind !== 'spectator' && session?.camera.kind !== 'overview';
     const eyeView = equipped && (session ? session.camera.kind === 'first' : march.view.enabled);
     if (civic && !avenue) {
@@ -605,7 +607,7 @@ function buildMarch(
       : stride > .1 && !(tossAge >= 0 && tossAge < .72) ? Math.atan2(-p.vx, -p.vz) : 0;
     const turn = angle - turi.group.rotation.y;
     if (equipped) turi.group.rotation.y = -duel.player.facing;
-    else if (first || liveArt) turi.group.rotation.y = -yaw;
+    else if (first || liveArt || star) turi.group.rotation.y = -yaw;
     else if (intro) turi.group.rotation.y = Math.PI - (tall ? .12 : .38);
     else turi.group.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-16 * dt));
     const brace = session?.guard || session && session.pushTime > .25;
@@ -613,7 +615,7 @@ function buildMarch(
     turi.wear(march.equipped);
     turi.animate(dt, Math.min(1, speed / 7.6), cheer && showAge < 0, intro, tossAge, cheerAge, showAge, reduceMotion.matches,
       first ? -1 : march.slip.age, first || !!eyeView, brace ? .56 : hit ? .52 : contact.risk);
-    if (play) turi.arcade(duel.player, reduceMotion.matches);
+    if (play) turi.arcade(duel.player, reduceMotion.matches, star);
     if (tossAge >= 0 || session?.item.carried) scene.worldToLocal(turi.handPosition(palm));
     if (session) {
       if (!props) {

@@ -53,7 +53,7 @@ export function panelFrame(out, state, calm, lateral, signal = 0, carry = 0) {
 // borrowed skeleton. No animation callbacks advance the two-person sequence.
 export function streetPose() {
   return {
-    active:false, warn:0, advance:0, cover:0, retreat:0, fatigue:0, breath:0,
+    active:false, warn:0, advance:0, cover:0, retreat:0, fatigue:0, breath:0, beacon:0,
     pair:0, held:0, reach:0, effort:0, tug:0, span:0, yaw:0
   };
 }
@@ -63,7 +63,7 @@ function ease(value, target, blend) {
   return next < .001 && !target ? 0 : next;
 }
 
-export function sampleStreetPose(out, a, agents, contact, elapsed, dt, calm) {
+export function sampleStreetPose(out, a, agents, contact, elapsed, dt, calm, beacon = 0) {
   const v = a.duel;
   const officer = a.faction === 'police';
   const partner = a.id === contact?.marcherId && !officer ? agents?.[contact.attendingId] :
@@ -93,6 +93,10 @@ export function sampleStreetPose(out, a, agents, contact, elapsed, dt, calm) {
   const busy = !!(v?.action || v?.fall || v?.stun || v?.panelHit || partner ||
     owner || a.id===contact?.releasedId);
   const mode = !busy && officer && !v?.withdraw ? v?.brain?.mode : '';
+  // The travelling star can finish a gesture just as another animation
+  // takes ownership of the same hands. Let contact and recovery win.
+  out.beacon = !busy && officer && a.unit==='fnsh' && !v?.withdraw && !v?.reach &&
+    !v?.guard && !a.dispersing && !a.paired && !a.held ? beacon : 0;
   out.warn = owner ? warningWeight(contact.risk) : busy || v?.guard ? 0 : ease(out.warn,mode === 'warn' ? 1 : 0,blend);
   out.advance = busy ? 0 : ease(out.advance,mode === 'approach' ? 1 : 0,blend);
   const cover = mode === 'cover' ? v.brain.ward?.level ?? 1 : 0;
@@ -103,6 +107,6 @@ export function sampleStreetPose(out, a, agents, contact, elapsed, dt, calm) {
   const energy = Math.min(a.stamina ?? 100,v?.stamina ?? 100);
   out.fatigue = calm || busy ? 0 : smooth((48-energy)/40);
   out.breath = out.fatigue*Math.sin(elapsed*4.8+a.id*2.4);
-  out.active = Math.max(out.warn,out.advance,out.cover,out.retreat,out.fatigue,out.pair,out.held)>.01;
+  out.active = Math.max(out.warn,out.advance,out.cover,out.retreat,out.fatigue,out.pair,out.held,out.beacon)>.01;
   return out;
 }

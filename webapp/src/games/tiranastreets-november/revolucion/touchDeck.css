@@ -335,3 +335,31 @@
   .rv .rv-live .rv-live-hint { bottom: calc(var(--bottom) + 66px); left: 45%; }
   .rv .rv-arcade .rv-swap { right: calc(var(--x) + 294px); bottom: calc(var(--bottom) + 8px); }
 }
+
+/* Reuse the one free row of the scorecard. Nothing covers the camera
+   centre or captures the pointer while the player is looking around. */
+.rv .rv-live-score .rv-mist-guide {
+  position: relative;
+  margin-top: 4px;
+  padding: 0 0 4px;
+  color: var(--mint);
+  font: 750 11px/1.25 system-ui;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.rv-mist-guide span { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.rv-mist-guide i {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: currentColor;
+  transform-origin: left;
+}
+.rv .rv-mist-guide[data-phase="held"] { color: var(--gold); }
+.rv .rv-live-items[data-star="true"] button {
+  background: var(--mint);
+  border-color: var(--paper);
+  line-height: 1.1;
+  white-space: normal;
+}
+.rv .rv-live-items[data-star="true"] button svg { flex: none; }

@@ -6,6 +6,7 @@ import { createTraffic } from './cityTraffic.mjs';
 import { novaStock, rememberStreet, restoreStreet } from './streetStatus.mjs';
 import { resetLiveContact } from './contact.mjs';
 import { cancelArcade } from './arcade.mjs';
+import { startLight } from './mistLight.mjs';
 import { resetObstacles } from './streetObstacles.mjs';
 import { stepCamera, turnCamera } from './sessionCamera.mjs';
 import { keepInLane } from './streetLayout.mjs';
@@ -85,8 +86,7 @@ export function walkOut(s, destination = -1) {
     t.kit = s.duel.player.selected;
     cancelArcade(s);
     resetObstacles(s);
-    s.duel.light.phase = 'idle';
-    s.duel.light.age = 0;
+    Object.assign(s.duel.light,startLight());
     s.chanting = u.action = u.guard = u.push = false;
     u.dash = u.dashX = u.dashY = u.cooldown = u.pushTime = u.impact = 0;
     s.stagger = s.blur = s.gearNoticeTime = s.noticeTime = 0;
