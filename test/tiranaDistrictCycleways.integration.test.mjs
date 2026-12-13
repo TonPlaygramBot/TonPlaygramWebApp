@@ -47,7 +47,7 @@ test('every district centre line reproduces its original node IDs, order and cen
 });
 
 test('real crossing masks, boarding areas and street furniture leave gaps with a finite triangle budget',t=>{
- const paint=details.decals.filter(p=>p.kind.endsWith('zebra')||p.kind==='crossing-bed'||p.kind==='stop'||p.kind.endsWith('stencil'));
+ const paint=details.decals.filter(p=>p.kind.endsWith('zebra')||p.kind==='marked-walk'||p.kind==='road-bump'||p.kind==='rumble-strip'||p.kind==='crossing-bed'||p.kind==='stop'||p.kind.endsWith('stencil'));
  const context=finish(cycleContext(WORLD,paths,paint,TRANSIT_SITES,details.cycles));
  let tiles=0,gaps=0,faces=0,edges=0;
  for(const path of districts){

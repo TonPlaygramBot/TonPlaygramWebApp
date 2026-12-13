@@ -47,7 +47,7 @@ export class CrossingSlopes {
     // in the older snapshot. Join only the bars with the same source way.
     const bars=new Map<string,Decal[]>(),nodes=new Set<string|number>();
     for(const p of paint){
-      if(p.kind==='node-zebra'&&p.reserved&&p.node!=null&&!nodes.has(p.node)){
+      if((p.kind==='node-zebra'||p.kind==='marked-walk')&&p.reserved&&p.node!=null&&!nodes.has(p.node)){
         // Use the same kerb-to-kerb rectangle for both lips, even where
         // the transition crosses a pavement cell boundary.
         nodes.add(p.node);if(p.reserved.kerb!=='raised')add(p.reserved);
