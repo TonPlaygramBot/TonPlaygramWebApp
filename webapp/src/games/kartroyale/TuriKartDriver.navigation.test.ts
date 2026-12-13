@@ -103,3 +103,46 @@ it.each([[false, 1], [true, 1], [false, 2 / 2.7], [true, 2 / 2.7]] as const)(
     driver.dispose();
   }
 );
+
+it('banks Turi through the spine while the hips, palms and shoes keep their contacts',async()=>{
+  const bytes=readFileSync(new URL('../../../public/assets/tirana-streets/players/turi.glb',import.meta.url));
+  const loader=new GLTFLoader();
+  loader.register(()=>({name:'HEADLESS_TEXTURES',loadTexture:async()=>new T.Texture()}));
+  const source=await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'');
+  const driver=new TuriKartDriver(source.scene,'#fff'),hull=new T.Group();
+  hull.add(driver.root);hull.scale.setScalar(2/2.7);hull.rotation.set(.14,1.4,.18);
+  hull.position.set(18,7,32);
+  const point=(name:string)=>driver.root.worldToLocal(driver.bones.get(name)!.getWorldPosition(new T.Vector3()));
+  const race={steering:0,acceleration:0,yawRate:0,speed:30,throttle:0,braking:false} as any;
+  driver.update(race,0,false);
+  const hip=point('hips'),head=point('head'),spine=driver.bones.get('spine')!.quaternion.clone();
+  for(let tick=1;tick<=90;tick++){
+    const sign=tick<=45?1:-1;
+    const racer={...race,steering:-sign,yawRate:sign*1.5,braking:sign>0,throttle:sign<0?1:0,acceleration:-sign*23};
+    driver.update(racer,tick/60,false);
+    const pose=driverPose(racer.steering);
+    expect(point('hips').distanceTo(hip)).toBeLessThan(.00001);
+    for(const [side,key] of [['left','l'],['right','r']] as const){
+      const palm=driver.root.worldToLocal(humanoidPalmPoint(driver.bones,side));
+      expect(palm.distanceTo(new T.Vector3(...pose.arms[key].hand).multiplyScalar(2/2.7))).toBeLessThan(.012);
+      const along=point(side+'handmiddle1').sub(point(side+'hand')).normalize();
+      const across=point(side+'handindex1').sub(point(side+'handpinky1')).normalize();
+      const tangent=new T.Vector3(-Math.sin(pose.wheelAngle),Math.cos(pose.wheelAngle),0);
+      expect(along.z).toBeGreaterThan(.98);
+      // Finger bases sit at different depths. Compare their projection
+      // perpendicular to the palm, the same basis used by the grip solver.
+      across.addScaledVector(along,-across.dot(along)).normalize();
+      expect(across.dot(tangent)).toBeGreaterThan(.999);
+      const toe=point(side+'toebase').sub(point(side+'foot')).normalize();
+      expect(Math.abs(toe.x)).toBeLessThan(.01);
+      expect(toe.z).toBeGreaterThan(.9);
+    }
+    if(tick===45||tick===90){
+      expect((point('head').x-head.x)*sign).toBeGreaterThan(.025);
+      expect(driver.bones.get('spine')!.quaternion.angleTo(spine)).toBeGreaterThan(.04);
+    }
+  }
+  driver.update(race,2,true,true);
+  expect(point('head').distanceTo(head)).toBeLessThan(.003);
+  driver.dispose();
+});

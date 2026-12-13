@@ -9,6 +9,7 @@ vi.mock('./simulation.mjs',async importOriginal=>{
 vi.mock('./renderer',()=>({KartRenderer:class{
  constructor(_host,onFrame,onFinish){harness.game=this;this.input={};this.combatInput={reload:false};this.onFrame=onFrame;this.onFinish=onFinish;}
  load=vi.fn(async()=>{});setColor=vi.fn();setKart=vi.fn();setQuality=vi.fn();setRoadWeather=vi.fn();setCameraMode=vi.fn();
+ setRearView=vi.fn();playLocalReplay=vi.fn(()=>true);stopLocalReplay=vi.fn();
  startSectorPractice=vi.fn(()=>true);endSectorPractice=vi.fn();
  networkInput=vi.fn(()=>this.input);networkState=vi.fn();showGarage=vi.fn();startLocal=vi.fn();followCircuitPace=vi.fn();enableLapGhost=vi.fn();startCaptainDuel=vi.fn();startFirstBattleCareer=vi.fn();startDriftBattleCareer=vi.fn();startCombatRace=vi.fn();queueRecovery=vi.fn();queueCombatReload=vi.fn();queueCombatPulse=vi.fn();pause=vi.fn();clearInput=vi.fn(()=>{this.input={};this.combatInput={reload:false};});destroy=vi.fn();
 }}));
@@ -459,4 +460,36 @@ it('opens the recorded local lap comparison, resets both clocks and closes witho
   await act(async()=>root.unmount());host.remove();localStorage.clear();
   for(const [key,fn] of Object.entries(original))if(fn)prototype[key]=fn;else delete prototype[key];
  }
+});
+
+it('holds rear view alongside the pedals, clears it on pause and keeps the finish replay camera local',async()=>{
+ localStorage.clear();
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ const click=selector=>act(async()=>host.querySelector(selector).click());
+ const key=(type,key)=>act(async()=>{window.dispatchEvent(new KeyboardEvent(type,{key}));});
+ try{
+  await act(async()=>root.render(<BaseKartRoyale/>));
+  await click('.rr-local-launch');
+  const game=harness.game;
+  await key('keydown','ArrowUp');await key('keydown','v');
+  expect(game.setRearView).toHaveBeenLastCalledWith(true);
+  expect(game.input.throttle).toBe(true);
+  await click('[aria-label="Pause menu"]');
+  expect(game.setRearView).toHaveBeenLastCalledWith(false);
+  expect(host.querySelector('.rr-rear')).toBeNull();
+  await clickText(host,'BACK TO RACING');
+  const replay={duration:5,frames:[],playerId:'me',rivalId:'ai'};
+  await act(async()=>game.onFinish({trackId:firstTrack,playerId:'me',elapsed:43,
+    racers:[{id:'me',name:'Me',finished:true,finishTime:43}],
+    localHighlights:{weekly:{clean:1,target:3},saved:true,replay}}));
+  const stored=JSON.stringify(localStorage);
+  await click('.kr-local-replay-button');
+  expect(game.playLocalReplay).toHaveBeenCalledWith(replay,expect.any(Function));
+  await clickText(host,'Driver cam');
+  expect(game.setRearView).toHaveBeenLastCalledWith(true);
+  await act(async()=>game.playLocalReplay.mock.calls[0][1]());
+  expect(host.querySelector('.rr-branch-replay')).toBeNull();
+  expect(host.querySelector('.kr-local-replay-button')).not.toBeNull();
+  expect(JSON.stringify(localStorage)).toBe(stored);
+ }finally{await act(async()=>root.unmount());host.remove();localStorage.clear();}
 });

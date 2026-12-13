@@ -29,7 +29,8 @@ import {planNightShowdown,createNightShowdown,type NightShowdownStatus} from './
 import {createNightBoulevardLayer,createNightShowdownCues} from './NightBoulevardLayer';
 import {NIGHT_BOULEVARD_ID,NIGHT_BOULEVARD_LIGHT,isNightBoulevard} from './nightBoulevard.mjs';
 import {createRacingRoadside} from './RacingRoadside';
-import {STEERING_WHEEL_ANGLE} from './driverPose.mjs';
+import {STEERING_WHEEL_ANGLE,passingSide} from './driverPose.mjs';
+import {driverCamera} from './DriverCamera';
 import { KartDriver } from './KartDriver';
 import { TuriKartDriver } from './TuriKartDriver';
 import { TURI_MODEL_URL } from '../../config/playerCharacter.js';
@@ -716,6 +717,13 @@ export class KartRenderer {
         (o.material as T.MeshStandardMaterial).color.set(color);
     });
   }
+  private rearView=false;
+  setRearView(active:boolean){
+    if(active&&(this.state==='garage'||this.network||this.actionCareer||this.combat))return;
+    if(this.rearView===active)return;
+    this.rearView=active;
+    if(!active&&this.state!=='garage')this.snapCamera();
+  }
   setCameraMode(mode: CameraMode) {
     this.cameraMode = mode === 'chase' ? 'chase' : 'driver';
     if (this.state !== 'garage') this.snapCamera();
@@ -1024,7 +1032,7 @@ export class KartRenderer {
     this.garage.visible = false;
     this.world.visible = true;
   }
-  private animateKart(v: T.Group, r: Racer, dt: number, now: number) {
+  private animateKart(v: T.Group, r: Racer, dt: number, now: number, field:readonly Racer[]=this.racers) {
     const rig = this.rigs.get(v);
     if (!rig) return;
     const smooth = 1 - Math.exp(-dt * 10);
@@ -1044,7 +1052,7 @@ export class KartRenderer {
     if (rig.steeringWheel) rig.steeringWheel.rotation.z = steer * STEERING_WHEEL_ANGLE;
     for(const pedal of rig.pedals)pedal.rotation.x=(pedal.name==='pedal_brake'?rig.motion.brake:rig.motion.throttle)*.23;
     const driver =
-      this.cameraMode === 'driver' &&
+      this.cameraMode === 'driver' && !this.rearView &&
       r.id === this.me &&
       this.state !== 'garage';
     rig.cockpit?.update(driver,steer,r.speed);
@@ -1082,7 +1090,7 @@ export class KartRenderer {
       compression * rig.kickSize + rig.motion.height;
     rig.body.position.x += spring * rig.kickRoll * .4;
     rig.body.position.z += spring * rig.kickPitch * .36;
-    rig.driver?.update(r, this.motionTime, driver, this.reducedMotion, rig.motion);
+    rig.driver?.update(r, this.motionTime, driver, this.reducedMotion, rig.motion, this.reducedMotion?0:passingSide(r,field));
     const nose=rig.nose;
     if(nose){nose.rotation.y=(r.damageSide||0)*.0008;nose.scale.z=1-Math.min(.05,(r.damageFront||0)*.001);}
 
@@ -1323,6 +1331,7 @@ export class KartRenderer {
     this.ghostRecorder=null;
   }
   private resetActionModes(){
+    this.rearView=false;
     if(this.practice){
       this.releasePracticeGuide(this.practice.guide);
       this.practice=undefined;
@@ -1442,6 +1451,19 @@ export class KartRenderer {
     this.state='finished';this.paused=false;
     this.resetPracticeView();
   }
+  // Retrying a sector reuses the same visuals. Reset the previous driver's
+  // pose and control smoothing without rebuilding its skeleton or the city.
+  private resetDriver(v:T.Group,r:Racer){
+    const rig=this.rigs?.get(v);
+    if(!rig)return;
+    rig.driver?.movement.reset();
+    rig.motion=new KartMotion();
+    rig.motion.steering=r.steering||0;
+    rig.motion.brake=r.braking?1:0;
+    rig.motion.throttle=r.throttle||0;
+    rig.crashAge=1;rig.lastImpact=r.impactId||0;
+    rig.kickSize=rig.kickPitch=rig.kickRoll=0;
+  }
   private resetPracticeView(){
     this.clearInput();this.effects?.clear();
     this.cityAt=0;
@@ -1450,6 +1472,7 @@ export class KartRenderer {
       const racer=this.racers.find(r=>r.id===id);
       v.visible=!!racer&&!racer.disconnected;
       if(!racer)continue;
+      this.resetDriver(v,racer);
       v.position.set(racer.x,.13+(racer.groundY||0)+(racer.jumpHeight||0),racer.z);
       v.rotation.y=racer.yaw;v.updateMatrixWorld(true);
     }
@@ -1469,6 +1492,8 @@ export class KartRenderer {
     // Seed visible transforms and the current camera before playback; do not touch racer state.
     for(const pose of start.racers){
       const mesh=this.visuals.get(pose.id);if(!mesh)continue;
+      const r=this.racers.find(candidate=>candidate.id===pose.id);
+      if(r)this.resetDriver(mesh,{...r,...pose});
       mesh.position.set(pose.x,.13+pose.groundY+pose.jumpHeight,pose.z);mesh.rotation.y=pose.yaw;
     }
     const me=this.racers.find(r=>r.id===this.me),pose=start.racers.find(r=>r.id===this.me);
@@ -1477,8 +1502,8 @@ export class KartRenderer {
   }
   stopLocalReplay(){
     if(!this.localReplay)return;
-    const {done}=this.localReplay;this.localReplay=undefined;
-    for(const r of this.racers){const v=this.visuals.get(r.id);if(!v)continue;v.position.set(r.x,.13+(r.groundY||0)+(r.jumpHeight||0),r.z);v.rotation.y=r.yaw;}
+    const {done}=this.localReplay;this.localReplay=undefined;this.rearView=false;
+    for(const r of this.racers){const v=this.visuals.get(r.id);if(!v)continue;this.resetDriver(v,r);v.position.set(r.x,.13+(r.groundY||0)+(r.jumpHeight||0),r.z);v.rotation.y=r.yaw;}
     this.snapCamera();done();
   }
   private finish() {
@@ -1628,7 +1653,7 @@ export class KartRenderer {
       placeGarageCamera(this.camera,this.vector);
       this.camera.updateProjectionMatrix();
     } else {
-      if (!this.paused && this.state !== 'finished') this.motionTime += dt;
+      if (!this.paused && (this.state !== 'finished'||this.localReplay)) this.motionTime += dt;
       this.wetRoad?.update(this.motionTime,!this.reducedMotion&&this.quality!=='performance');
       if (!this.paused) {
         if (this.state === 'countdown' && !this.network) {
@@ -1755,7 +1780,7 @@ export class KartRenderer {
       if(replay&&!replayFrame)this.stopLocalReplay();
       const visualRacers=replayFrame?this.racers.map(r=>{
         const pose=replayFrame.racers.find(p=>p.id===r.id);
-        return pose?{...r,...pose,velocityYaw:pose.yaw}:r;
+        return pose?{...r,...pose,impactId:0,suspension:undefined,velocityYaw:pose.velocityYaw??pose.yaw}:r;
       }):this.racers;
       const tracing=this.state==='racing' && !this.paused && now-this.skidAt>65;
       if(tracing)this.skidAt=now;
@@ -1793,7 +1818,7 @@ export class KartRenderer {
           v,
           r,
           replayFrame?dt:this.paused||this.state!=='racing'?0:dt,
-          now
+          now,visualRacers
         );
         const rig=this.rigs.get(v);
         if(rig)this.contacts?.add(r,v,rig.axles,rig.motion,tracing,this.quality==='performance');
@@ -1832,8 +1857,10 @@ export class KartRenderer {
           this.actionWorld?.setFirstPerson(!!foot&&this.cameraMode==='driver');
           this.actionWorld?.update(this.actionCareer,me,running?dt:0);
         }
-        const driver = this.cameraMode === 'driver';
-        if (foot) {
+        const driver = this.cameraMode === 'driver'&&!this.rearView;
+        if(this.rearView){
+          driverCamera(this.camera,this.lookTarget,v.position,v.rotation.y,me.kartId==='oopi');
+        } else if (foot) {
           this.chase.reset();
           const height=(foot.groundY||0)+(foot.jumpHeight||0);
           this.camera.near=.06;
@@ -1911,7 +1938,7 @@ export class KartRenderer {
           this.camera.lookAt(this.lookTarget);
           this.camera.rotateZ(this.chase.bank);
         }
-        const fov=foot?(driver?82:65):this.raceFov(me.speed)+(driver?0:this.chase.fovExtra);
+        const fov=this.rearView?this.camera.fov:foot?(driver?82:65):this.raceFov(me.speed)+(driver?0:this.chase.fovExtra);
         this.camera.fov += (fov-this.camera.fov) * (1 - Math.exp(-dt * 5));
         this.camera.updateProjectionMatrix();
         this.effects?.update(

@@ -59,3 +59,16 @@ Recovery, retirement or timeout ends the attempt. The time limit is twice the re
 node --test webapp/src/games/kartroyale/sectorPractice.test.mjs
 npm run test:navigation --prefix webapp -- BaseKartRoyale.launch SectorPractice --maxWorkers=1 --minWorkers=1
 ```
+
+## Driver movement and rear camera
+
+In a solo race hold **REAR** or **V** to look back over the kart's nose. Steering and the pedals still work. Release to return to the selected chase or cockpit camera. A cancelled pointer, focus loss or pause clears the view. During a qualifying **Watch finish pass** replay, **Driver cam** toggles the same angle without changing the stored camera preference.
+
+Turi uses his original skin and five independently posed spine, neck and head joints. The pelvis stays on the cushion. Both palms follow the actual wheel and the shoes angle toward the brake and throttle pads. Helmeted racers share the same damped body response. Drivers lean into turns, brace under braking and react once to a kerb or landing. On a straight, a driver briefly glances toward a passing kart on the same road level. The look is cosmetic and never redirects the forward camera or the controls. Reduced motion keeps steering, pedal and grip contacts with the extra head and body movement disabled.
+
+Local finish clips store a bounded series of steering, velocity, pedal and contact cues alongside the original poses. Replaying a pass no longer holds the final steering and braking pose throughout. The additional samples are held in memory only. The physics, race times, rewards and online protocol are unchanged.
+
+```sh
+npm run test:navigation --prefix webapp -- DriverDynamics TuriKartDriver RearView KartMotionFx RaceVisualMotion BaseKartRoyale.launch --maxWorkers=1 --minWorkers=1
+node --test --test-concurrency=1 test/racingLocalHighlights.test.mjs
+```

@@ -40,13 +40,25 @@ function save(storage,data){
 const pose = r=>{
  if(!r||![r.x,r.z,r.yaw,r.speed].every(finite))return null;
  return {id:r.id,x:r.x,z:r.z,yaw:r.yaw,speed:r.speed,groundY:finite(r.groundY)?r.groundY:0,
-  jumpHeight:finite(r.jumpHeight)?r.jumpHeight:0};
+  jumpHeight:finite(r.jumpHeight)?r.jumpHeight:0,
+  // The replay is local and bounded. Keep the pose cues here so it never
+  // borrows the driver's final brake/steer state for the entire pass.
+  steering:r.steering||0,yawRate:r.yawRate||0,acceleration:r.acceleration||0,
+  throttle:r.throttle||0,braking:!!r.braking,drifting:!!r.drifting,boosting:!!r.boosting,
+  velocityYaw:finite(r.velocityYaw)?r.velocityYaw:r.yaw,airborne:!!r.airborne,
+  landingImpact:r.landingImpact||0,bumpImpact:r.bumpImpact||0};
 };
 function replayLerp(a,b,t){
  const lerp=(x,y)=>x+(y-x)*t;
- const delta=Math.atan2(Math.sin(b.yaw-a.yaw),Math.cos(b.yaw-a.yaw));
- return {id:a.id,x:lerp(a.x,b.x),z:lerp(a.z,b.z),yaw:a.yaw+delta*t,speed:lerp(a.speed,b.speed),
-  groundY:lerp(a.groundY,b.groundY),jumpHeight:lerp(a.jumpHeight,b.jumpHeight)};
+ const angle=(x,y)=>x+Math.atan2(Math.sin(y-x),Math.cos(y-x))*t;
+ const cue=t<.5?a:b;
+ return {id:a.id,x:lerp(a.x,b.x),z:lerp(a.z,b.z),yaw:angle(a.yaw,b.yaw),speed:lerp(a.speed,b.speed),
+  groundY:lerp(a.groundY,b.groundY),jumpHeight:lerp(a.jumpHeight,b.jumpHeight),
+  velocityYaw:angle(a.velocityYaw??a.yaw,b.velocityYaw??b.yaw),
+  steering:lerp(a.steering||0,b.steering||0),yawRate:lerp(a.yawRate||0,b.yawRate||0),
+  acceleration:lerp(a.acceleration||0,b.acceleration||0),throttle:lerp(a.throttle||0,b.throttle||0),
+  landingImpact:lerp(a.landingImpact||0,b.landingImpact||0),bumpImpact:lerp(a.bumpImpact||0,b.bumpImpact||0),
+  braking:!!cue.braking,drifting:!!cue.drifting,boosting:!!cue.boosting,airborne:!!cue.airborne};
 }
 export function sampleLocalReplay(clip,playheadSeconds){
  const {frames,duration}=clip??{};

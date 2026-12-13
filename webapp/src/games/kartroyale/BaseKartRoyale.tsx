@@ -51,6 +51,7 @@ import {readBattleCareer,saveBattleCareer} from './kartBattleCareer.mjs';
 
 import { KartAudio } from './audio';
 import {LapReplay} from './LapReplay';
+import {RearView} from './RearView';
 import type {RecordedLap} from './ghostLap.mjs';
 import {SectorHud,PracticeReport,type Attempt} from './SectorChallenge';
 import {KartRadar} from './KartRadar';
@@ -760,6 +761,7 @@ export default function KartRoyale({
     }
   };
   const [watchingReplay,setWatchingReplay]=useState(false);
+  const [driverReplay,setDriverReplay]=useState(false);
   const practiceSector=(entry:RecordedLap,sector:number)=>{
     const view=engine.current;
     if(!view||sessionRef.current||roomRef.current||!result?.recordedLaps?.includes(entry)||busy||error)return false;
@@ -790,7 +792,7 @@ export default function KartRoyale({
   const watchReplay=()=>{
     const clip=result?.localHighlights?.replay,view=engine.current;
     if(!clip||!view||watchingReplay)return;
-    if(view.playLocalReplay(clip,()=>setWatchingReplay(false)))setWatchingReplay(true);
+    if(view.playLocalReplay(clip,()=>{setWatchingReplay(false);setDriverReplay(false);}))setWatchingReplay(true);
   };
   const startSprint=async()=>{
     regular.current=false;
@@ -1342,6 +1344,7 @@ export default function KartRoyale({
             onClick={()=>{audio.current?.unlock();engine.current?.queueRecovery();}}>
             {cooldown>0?<span>{(Math.ceil(cooldown*10)/10).toFixed(1)}</span>:<RotateCcw size={18}/>}
           </button>
+          {!modal&&!session&&!hud?.combat&&<RearView onLook={active=>engine.current?.setRearView(active)}/>}
           {sprintActive&&<RouteReadout frame={hud}/>}
           {hud?.nightShowdown==='ahead'&&<p className="rr-showdown-call" role="status">FINAL LAP · BOOST GATE AHEAD</p>}
           {(hud?.countdown || 0)>0 && <div className="rr-countdown" role="status"><div className="rr-start-lights" aria-hidden="true">{[3,2,1].map(n=><i key={n} className={hud!.countdown<=n?'on':''}/>)}</div><span>READY TO RACE</span><b>{hud!.countdown}</b>{practice?<p>Follow the cyan arrows. Amber marks a slower section.<br/>Beat your ghost to the gate.</p>:<p>Hold GAS to accelerate.<br/>Drag the left joystick to steer; slide it up to drift. {sprintActive?'Follow the checkpoints. Choose a route at Karl Topia.':'Collect rockets, shields and boosts on track.'}</p>}</div>}
@@ -1363,7 +1366,11 @@ export default function KartRoyale({
         </div>
       )}
       {screen==='results'&&watchingReplay&&<aside className="rr-branch-replay" aria-label="Finish replay">
-        FINAL PASS <button onClick={()=>engine.current?.stopLocalReplay()} type="button">Stop replay</button>
+        FINAL PASS
+        <button type="button" aria-pressed={driverReplay} onClick={()=>{
+          engine.current?.setRearView(!driverReplay);setDriverReplay(!driverReplay);
+        }}>Driver cam</button>
+        <button onClick={()=>engine.current?.stopLocalReplay()} type="button">Stop replay</button>
       </aside>}
       {screen==='results'&&practice?.report&&<PracticeReport attempt={practice} start={practiceSector} back={exitPractice}/>}
       {screen === 'results' && result && !watchingReplay && !practice && (
@@ -1673,7 +1680,7 @@ export default function KartRoyale({
                   </p>
                 </div>
                 <p>
-                  Keyboard: arrows or A/D to steer, Space to drift, Shift to
+                  Hold REAR or V for a look back in solo races. Use arrows or A/D to steer, Space to drift, Shift to
                   boost, E to use your pickup, and hold the down arrow to brake, then reverse after stopping. Tap Recover or press T to rejoin the road. Recovery invalidates the current timed lap. The next split is marked in gold on the map.
                 </p>
               </>

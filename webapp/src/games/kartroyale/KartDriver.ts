@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {driverPose,elbowFor,DRIVER_REST,DRIVER_LEGS} from './driverPose.mjs';
+import {DriverDynamics,elbowFor,DRIVER_REST,DRIVER_LEGS} from './driverPose.mjs';
 import type {Racer} from './simulation.mjs';
 import type {KartMotion} from './KartMotion';
 type Section={object:T.Object3D;direction:T.Vector3;rotation:T.Quaternion};
@@ -16,10 +16,8 @@ export class KartDriver {
  private target=new T.Vector3();
  private scale=new T.Vector3();
  private harness:{object:T.Object3D;position:T.Vector3}[]=[];
- private lastImpact=0;
- private impactTime=-10;
- private side=0;
- private forward=0;
+ readonly movement=new DriverDynamics();
+ private lapBelts:{object:T.Object3D;position:T.Vector3}[]=[];
  constructor(source:T.Group,color:string,raised=false){
   this.root=source.clone(true);this.root.name='Seated racing driver';this.root.position.y=raised?.1:0;
   this.root.traverse(o=>{
@@ -30,6 +28,8 @@ export class KartDriver {
     if(material.name==='helmet_paint')material.color.set(color).lerp(new T.Color('#ffffff'),.5);
    }
    }
+   if(o.name.startsWith('harness_lap')||o.name==='Harness_buckle'||o.name==='harness_crotch')
+     this.lapBelts.push({object:o,position:o.position.clone()});
    if(o.name.startsWith('harness_shoulder'))this.harness.push({object:o,position:o.position.clone()});
   });
   this.helmet=this.joints.get('helmet');this.torso=this.joints.get('torso');
@@ -46,17 +46,11 @@ export class KartDriver {
   section.object.position.copy(this.vector).add(this.target).multiplyScalar(.5);
   section.object.quaternion.setFromUnitVectors(section.direction,this.target.sub(this.vector).normalize()).multiply(section.rotation);
  }
- update(r:Racer,time:number,firstPerson:boolean,reduced=false, motion?:KartMotion){
+ update(r:Racer,time:number,firstPerson:boolean,reduced=false, motion?:KartMotion,nearby=0){
   const fit=this.root.parent?.getWorldScale(this.scale).y||1;
   this.root.scale.setScalar(1/fit);
   const seatY=.47*(fit-1),seatZ=-.23*(fit-1);
-  if((r.impactId||0)>this.lastImpact){
-   this.lastImpact=r.impactId;this.impactTime=time;
-   this.side=(Math.cos(r.yaw)*r.impactNx-Math.sin(r.yaw)*r.impactNz)*r.impact*.035;
-   this.forward=(Math.sin(r.yaw)*r.impactNx+Math.cos(r.yaw)*r.impactNz)*r.impact*.045;
-  }
-  const age=Math.max(0,time-this.impactTime),impulse=Math.sin(age*18)*Math.exp(-age*7);
-  const pose=driverPose(motion?.steering??r.steering,r.acceleration,r.yawRate,r.speed,time,reduced,{side:this.side*impulse,forward:this.forward*impulse,throttle:motion?.throttle??r.throttle,brake:motion?.brake??(r.braking?1:0),landing:r.landingImpact||0});
+  const pose=this.movement.sample(r,time,reduced,motion,nearby);
   // Mobile LOD drivers keep adult limb lengths as well. Only their contact
   // targets follow the fitted kart sockets; heads and torsos never shrink.
   if(fit!==1)for(const [side,arm] of Object.entries(pose.arms)){
@@ -68,9 +62,24 @@ export class KartDriver {
    leg.ankle=leg.ankle.map(v=>v*fit) as Vec;
    leg.knee=elbowFor(leg.hip,leg.ankle,length(restLeg.hip,restLeg.knee),length(restLeg.knee,restLeg.ankle),0,[0,1,0]);
   }
-  if(this.helmet){this.helmet.visible=!firstPerson;this.helmet.rotation.y=pose.headYaw;this.helmet.rotation.x=pose.headPitch;this.helmet.position.set(pose.lean*.85,1.14+seatY+pose.breath,-.32+seatZ+pose.recoil*.85);}
-  if(this.torso){this.torso.position.set(pose.lean*.5,.56+seatY+pose.breath,-.29+seatZ+pose.recoil*.5);this.torso.rotation.z=-pose.lean*.6;this.torso.rotation.x=pose.recoil*.7;}
-  for(const h of this.harness){h.object.position.copy(h.position);h.object.position.x+=pose.lean*.5;h.object.position.y+=seatY;h.object.position.z+=seatZ+pose.recoil*.5;}
+  if(this.helmet){
+   this.helmet.visible=!firstPerson;
+   this.helmet.rotation.set(pose.headPitch,pose.headYaw,pose.headRoll,'YXZ');
+   this.helmet.position.set(pose.lean*1.52,1.14+seatY+pose.breath,-.32+seatZ+pose.recoil*1.56);
+  }
+  if(this.torso){
+   this.torso.position.set(0,.56+seatY+pose.breath*.4,-.29+seatZ);
+   this.torso.rotation.set(pose.torsoPitch*.72,pose.torsoYaw,pose.torsoRoll*.76,'YXZ');
+  }
+  for(const h of this.lapBelts){
+   h.object.position.copy(h.position);
+   h.object.position.y+=seatY;h.object.position.z+=seatZ;
+  }
+  for(const h of this.harness){
+   h.object.position.copy(h.position);
+   h.object.position.x+=pose.lean*.5;h.object.position.y+=seatY;h.object.position.z+=seatZ+pose.recoil*.5;
+   h.object.rotation.set(pose.torsoPitch*.6,pose.torsoYaw,pose.torsoRoll*.64,'YXZ');
+  }
   for(const [side,arm] of Object.entries(pose.arms)){
    this.limb(`arm_${side}`,arm.shoulder,arm.elbow);this.limb(`forearm_${side}`,arm.elbow,arm.hand);
    this.joints.get(`elbow_${side}`)?.position.set(...arm.elbow);
