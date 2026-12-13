@@ -48,7 +48,12 @@ export class StreetDetailLayer {
       const items=details.decals.filter(p=>p.kind===kind&&offTrack(p.x,p.z,Math.hypot(p.w,p.d)/2));
       if(!items.length)continue;
       const material=new T.MeshStandardMaterial({color:colors[kind],roughness:.92,metalness:0,transparent:kind==='bicycle',alphaTest:kind==='bicycle'?.1:0,depthWrite:kind!=='bicycle',polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
-      const mesh=new T.InstancedMesh(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),material,Math.min(1200,items.length));
+      // A shared plane spans the full width of the broadest crossing.
+      // Retain short edge dashes as one quad and the same instance budget.
+      let width=1,depth=1;
+      for(const p of items){width=Math.max(width,p.w);depth=Math.max(depth,p.d);}
+      const plane=new T.PlaneGeometry(1,1,Math.min(16,Math.ceil(width/6)),Math.min(16,Math.ceil(depth/6)));
+      const mesh=new T.InstancedMesh(plane.rotateX(-Math.PI/2),material,Math.min(1200,items.length));
       mesh.name=`Street paint:${kind}`;mesh.count=0;mesh.receiveShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);mesh.frustumCulled=false;
       this.batches.push({kind,mesh,near:nearbyIndex(items)});this.group.add(mesh);
     }

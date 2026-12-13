@@ -1,4 +1,5 @@
-import {URBAN_DATUM_BOUNDS} from '../tirana-east/terrainCore.mjs';
+import {refineSurface} from '../tirana-east/refineSurface';
+import {TerrainGround} from '../tirana-environment/TerrainGround';
 import * as T from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {WORLD} from './shared/world.mjs';
@@ -9,7 +10,7 @@ import {CHANNEL_LINER_RUN, riverFlowOrigins} from '../tirana-environment/riverSh
 import {createRiverWater, flowSurface, styleRiverLiner} from '../tirana-environment/RiverSurface';
 import {MappedLakes} from "../tirana-environment/MappedLakes";
 import {PavementAprons} from '../tirana-environment/PavementAprons';
-import {WATER_PATHS, WATER_LEVEL, BED_LEVEL, BANK_LEVEL, BANK_WIDTH, cutChannels, surfaceGeometry, bankGeometry, riverRing} from '../tirana-environment/riverGeometry';
+import {WATER_PATHS, WATER_LEVEL, BED_LEVEL, BANK_LEVEL, BANK_WIDTH, surfaceGeometry, bankGeometry, riverRing} from '../tirana-environment/riverGeometry';
 
 /** A continuous ground datum with actual openings, shared by all city views.
  * Source waterways control plan position; depth is explicit art direction. */
@@ -21,6 +22,7 @@ export class LandscapeVisuals {
   readonly aprons: PavementAprons;
   readonly lakes: MappedLakes;
   private dead = false;
+  private readonly terrain:TerrainGround;
   private time = {value:0};
   private water: T.MeshPhysicalMaterial;
   constructor(loadTextures = true, blocked?: (x:number,z:number,pad:number)=>boolean) {
@@ -30,9 +32,7 @@ export class LandscapeVisuals {
     const grass=this.materials.create('grass_path_2',0xb2bc9e,true);
     const concrete=this.materials.create('rough_concrete',0x9c9f95);
     const bed=this.materials.create('asphalt_02',0x67665a);
-    const [x0,z0,x1,z1]=URBAN_DATUM_BOUNDS;
-    this.addMerged(cutChannels([[x0-80,z0-80],[x1+80,z0-80],[x1+80,z1+80],[x0-80,z1+80]])
-      .map(p=>surfaceGeometry(p,-.045)),grass,'Terrain with open watercourses');
+    this.terrain=new TerrainGround(grass);this.group.add(this.terrain);
     const paving=this.materials.create('concrete_pavement',0xd7d2c6);
     this.aprons=new PavementAprons(WORLD,paving);this.group.add(this.aprons.group);
     this.water=createRiverWater(this.time);
@@ -63,6 +63,7 @@ export class LandscapeVisuals {
     // ShapeGeometry is indexed; banks are triangles. Each batch has one layout.
     const geometry=mergeGeometries(parts,false);parts.forEach(p=>p.dispose());
     if(!geometry)throw Error(`Cannot build ${name}`);
+    refineSurface(geometry);
     const mesh=new T.Mesh(geometry,material);mesh.name=name;mesh.receiveShadow=true;this.group.add(mesh);
   }
   update(viewer:{x:number;z:number},seconds:number,battery:boolean,lighting?:{hour:number;night:number;daylight:number}){
@@ -70,7 +71,7 @@ export class LandscapeVisuals {
   }
   dispose(){
     if(this.dead)return;this.dead=true;
-    this.lakes.dispose();
+    this.terrain.dispose();this.lakes.dispose();
     this.infrastructure.dispose();
     this.lighting.dispose();this.aprons.dispose();
     this.group.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});

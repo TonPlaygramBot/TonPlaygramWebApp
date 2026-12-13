@@ -1,20 +1,36 @@
 import * as T from 'three';
+import {roofFitting,appendGlazing} from './yardRoofGlazing.mjs';
+import {hipCentre} from './yardRoofForms.mjs';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
 
 export type HouseShell = {
   id:string; p:number[][]; h:number; heightSource?:string; roofShape?:string|null;
-  roofHeight?:number|null; tags?:Record<string,string>
+  roofHeight?:number|null; tags?:Record<string,string>; holes?:unknown[]; part?:boolean;
+  polygons?:unknown[]|null; minHeight?:number
 };
 export type RoofSite = [HouseShell,number,(readonly number[])?];
 
 const roofs = [0xb35839,0xb55d42,0x954330,0xc26d4c,0x995343,0x8b4634];
 
-// Apply a visual hip only on simple low-rise placeholders. Preserve the
-// parapet, public buildings, known elevations and all authored roof forms.
+function eligible(b:HouseShell, seed:number) {
+  return b.tags?.building==='yes' && b.h>=2.8 && b.h<=7 && b.heightSource==='unknown' &&
+    !b.roofShape && b.roofHeight==null && !b.tags.height && !b.tags['building:levels'] &&
+    !b.holes?.length && !b.part && (b.minHeight??0)<=.1 && (b.polygons?.length??0)<=1 &&
+    !Object.keys(b.tags).some(k=>k.startsWith('roof:')) && seed%5!==0;
+}
+
+function eaveRing(b:HouseShell,x:number,z:number) {
+  const y=b.h+.36+Math.max(...b.p.map(q=>groundHeight(q[0],q[1])));
+  return b.p.map(([u,v])=>{
+    const t=.22/Math.hypot(u-x,v-z);
+    return [u+t*(u-x), y, v+t*(v-z)];
+  });
+}
+
+// Regular hips, ridge-less square pavilions and painted gable ends. Preserve
+// the parapet, public buildings, known elevations and authored roof forms.
 export function roofFor(b:HouseShell, seed:number) {
-  if (b.tags?.building!=='yes' || b.p.length!==4 || b.h>7 || b.heightSource!=='unknown' ||
-      b.roofShape || b.roofHeight || b.tags.height || b.tags['building:levels'] ||
-      Object.keys(b.tags).some(k=>k.startsWith('roof:')) || seed%5===0) return;
+  if (b.p.length!==4 || !eligible(b,seed)) return;
   const p=b.p;
   const length=p.map(([x,z],i)=>Math.hypot(p[(i+1)%4][0]-x,p[(i+1)%4][1]-z));
   const short=Math.min(...length);
@@ -30,15 +46,38 @@ export function roofFor(b:HouseShell, seed:number) {
     const v=(x-center[0])*dz-(z-center[1])*dx;
     if (Math.abs(Math.abs(u)-length[first]/2)>.15 || Math.abs(Math.abs(v)-short/2)>.15) return;
   }
-  const ridge=Math.max(0,(length[first]-short*.87)/2);
-  const y=b.h+Math.max(...p.map(q=>groundHeight(q[0],q[1])));
-  const top=y+.34+Math.min(2.1,short*(.132+(seed%7)*.01));
-  const ends=[-ridge,ridge].map(d=>[center[0]+dx*d,top,center[1]+dz*d]);
-  const eaves=p.map(([x,z])=>{
-    const r=Math.hypot(x-center[0],z-center[1]);
-    return [x+.22*(x-center[0])/r, y+.36, z+.22*(z-center[1])/r];
+  const eaves=eaveRing(b,center[0],center[1]);
+  const top=eaves[0][1]-.02+Math.min(2.1,short*(.132+(seed%7)*.01));
+  // Adjacent map IDs can differ by one. Mix before selecting a profile.
+  const variant=(Math.imul(seed^(seed>>>16),0x85ebca6b)>>>16)%5;
+  const gable=variant===1 && length[first]>1.12*short;
+  const pyramid=variant>=2 && length[first]<1.12*short;
+  const ridge=(length[first]-short*(variant===4 ? .62 : .87))/2;
+  const ends=[-1,1].map((sign,i)=>{
+    if (gable) {
+      const k=(first+(i?1:3))%4;
+      const u=eaves[k],v=eaves[(k+1)%4];
+      return [(u[0]+v[0])/2,top,(u[2]+v[2])/2];
+    }
+    return [center[0]+dx*sign*ridge,top,center[1]+dz*sign*ridge];
   });
-  return {eaves,ends,first,tint:roofs[(seed>>>6)%roofs.length]};
+  if (pyramid) ends[0]=ends[1]=[center[0],top,center[1]];
+  const peaks=eaves.map((_,k)=>ends[(k+4-first)%4<2?1:0]);
+  return {eaves,ends,peaks,first,style:gable?'gable':pyramid?'pyramid':'hip',tint:roofs[(seed>>>6)%roofs.length]};
+}
+
+// The fallback only applies to vetted residential sites in the yard layer.
+// A shared apex and radial overhang keep irregular hips inside the envelope
+// of the original walls, including at corners that fold into the building.
+export function yardRoofFor(b:HouseShell,seed:number,gate?:readonly number[]) {
+  const simple=roofFor(b,seed);
+  if (simple) return simple;
+  if (!gate?.[6] || gate[7]!==seed || !eligible(b,seed)) return;
+  const centre=hipCentre(b.p);
+  if (!centre) return;
+  const {x,z,run}=centre, eaves=eaveRing(b,x,z);
+  const top=[x,eaves[0][1]+Math.min(2.08,run*(.33+.022*(seed%7))),z];
+  return {eaves,ends:[top,top],peaks:eaves.map(()=>top),first:0,style:'custom',tint:roofs[(seed>>>6)%roofs.length]};
 }
 
 // Each section describes drop, inset toward the wall and relative luminance.
@@ -52,7 +91,7 @@ const channel = [[0,0,.24],[.04,.01,.19],[.062,.24,.062],[.079,.24,.041],
 function streetEdge(eaves:number[][],row:readonly number[]) {
   const [ax,az,bx,bz]=row, dx=bx-ax,dz=bz-az,len=Math.hypot(dx,dz);
   return eaves.findIndex((a,i)=>{
-    const b=eaves[(i+1)%4];
+    const b=eaves[(i+1)%eaves.length];
     const x=b[0]-a[0], z=b[2]-a[2];
     if (Math.abs(x*dx+z*dz)<.992*len*Math.hypot(x,z)) return false;
     const gap=((a[2]+b[2]-az-bz)*dx-(a[0]+b[0]-ax-bx)*dz)/(2*len);
@@ -121,15 +160,30 @@ export function roofGeometry(sites:RoofSite[],x0:number,z0:number,near=false) {
   const points:number[]=[],uv:number[]=[],colors:number[]=[];
   const c=new T.Color();
   for (const [b,seed,gate] of sites) {
-    const roof=roofFor(b,seed);
+    const roof=yardRoofFor(b,seed,gate);
     if (!roof) continue;
-    const {eaves,ends,first,tint}=roof;
+    const {eaves,ends,first,tint,peaks,style}=roof;
+    const n=eaves.length;
+    const winding=Math.sign(eaves.reduce((sum,a,i)=>{
+      const p=eaves[(i+1)%n];
+      return sum+a[0]*p[2]-p[0]*a[2];
+    },0));
     const front=near && gate?.[6] && gate[7]===seed ? streetEdge(eaves,gate) : -1;
     c.setHex(tint);
-    for (let i=0;i<4;i++) {
-      const k=(first+i)%4;
-      const a=eaves[k], f=eaves[(k+1)%4];
-      const lo=ends[i===0||i===3?0:1], hi=ends[i<2?1:0];
+    for (let i=0;i<n;i++) {
+      const k=(first+i)%n;
+      const a=eaves[k], f=eaves[(k+1)%n];
+      const lo=peaks[(k+n-1)%n], hi=peaks[k];
+      if (style==='gable' && i%2===1) {
+        const plaster=new T.Color(seed&16?0xd5b698:0xe3d1b3);
+        for (const q of winding>0?[a,hi,f]:[a,f,hi]) {
+          points.push(q[0]-x0,q[1],q[2]-z0);
+          uv.push(.02,.03);
+          const shade=q===hi ? .58 : .9;
+          colors.push(plaster.r*shade,plaster.g*shade,plaster.b*shade);
+        }
+        continue;
+      }
       const dx=f[0]-a[0],dz=f[2]-a[2],length=Math.hypot(dx,dz);
       const vertex=(p:number[])=>{
         const u=((p[0]-a[0])*dx+(p[2]-a[2])*dz)/length;
@@ -172,19 +226,24 @@ export function roofGeometry(sites:RoofSite[],x0:number,z0:number,near=false) {
         }
       };
       cap(ends[0],ends[1]);
-      for(let i=0;i<4;i++)cap(eaves[(first+i)%4],ends[i===0||i===3?0:1],.17);
-      if (front>=0 && (seed>>>5)%3===0) {
-        const peak=ends[(front+4-first)%4<2?1:0];
-        appendVent(eaves[front],eaves[(front+1)%4],peak,seed,x0,z0,points,colors,uv);
+      for(let k=0;k<n;k++) {
+        const a=eaves[k], prev=eaves[(k+n-1)%n], next=eaves[(k+1)%n];
+        const turn=(a[0]-prev[0])*(next[2]-a[2])-(a[2]-prev[2])*(next[0]-a[0]);
+        // A concave corner drains into a valley. A cap would dam that run.
+        if (turn*winding>.03) cap(a,peaks[(k+n-1)%n],.17);
       }
+      const vent=front>=0 && (seed>>>5)%3===0;
+      if (vent) {
+        appendVent(eaves[front],eaves[(front+1)%n],peaks[front],seed,x0,z0,points,colors,uv);
+      }
+      const fitting=roofFitting(eaves,peaks,seed,vent?front:-1);
+      if (fitting) appendGlazing(fitting,x0,z0,points,colors,uv);
     }
     // The fine building cell and its parapet can appear after the yard.
     // Join each eave back to the actual shell, even before the parapet loads.
     const profile=front>=0 ? channel : plainEave;
-    for(let i=0;i<4;i++) {
-      const j=(i+1)%4;
-      const a=eaves[i], f=eaves[j], inward=eaves[(i+2)%4];
-      const cross=(f[0]-a[0])*(inward[2]-a[2])-(f[2]-a[2])*(inward[0]-a[0]);
+    for(let i=0;i<n;i++) {
+      const j=(i+1)%n;
       const soffit=(k:number, level:number)=>{
         const q=eaves[k], b0=b.p[k];
         const [drop,inset,shade]=profile[level];
@@ -196,7 +255,7 @@ export function roofGeometry(sites:RoofSite[],x0:number,z0:number,near=false) {
           else colors.push(shade,shade*.66,shade*.46);
         } else colors.push(shade,shade*.84,shade*.64);
       };
-      const l=cross>0?i:j, r=cross>0?j:i;
+      const l=winding>0?i:j, r=winding>0?j:i;
       for(let t=0;t<profile.length-1;t++) {
         soffit(l,t);soffit(r,t);soffit(l,t+1);
         soffit(l,t+1);soffit(r,t);soffit(r,t+1);
@@ -222,9 +281,15 @@ export function terracotta() {
     // a brighter leading edge and a narrow overlap shadow below it.
     const bead=Math.max(0,1-((u-3)/3.5)**2);
     const pan=.68+.24*Math.sqrt(bead)+.12*Math.cos((u-1)*Math.PI/8)+.09*(15-v)/16;
-    const patch=(Math.imul((x>>4)*53+(y>>4)*7,2654435761)>>>28)*.012;
-    const level=Math.min(255,Math.round((pan+patch)*(v===15 ? .44 : v===14 ? .74 : v===0 ? 1.14 : 1)*246));
-    pixels.set([level,level,level,255],i);
+    // Sun-faded rows of kiln-fired clay, with small differences in mineral
+    // tint between neighbouring tiles and fine grit in the channel.
+    const hash=Math.imul((x>>4)*53+(y>>4)*7,2654435761)>>>0;
+    const patch=(hash>>>28)*.012;
+    const grit=(Math.imul(i^(i>>>8),1597334677)>>>28)*.005-.036;
+    const rim=v===15 ? .44 : v===14 ? .74 : v===0 ? 1.14 : 1;
+    const level=Math.min(255,Math.round((pan+patch+grit)*rim*246));
+    const fade=(hash>>>22)&15;
+    pixels.set([level,Math.round(level*(.94+fade*.004)),Math.round(level*(.88+fade*.008)),255],i);
   }
   const map=new T.DataTexture(pixels,edge,edge);
   map.wrapS=map.wrapT=T.RepeatWrapping;

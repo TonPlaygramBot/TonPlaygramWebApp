@@ -20,6 +20,7 @@ import {withVerifiedNeighbourhoodStorefront} from '../tirana-neighbourhood/verif
 import {STREET_LIFE} from '../tirana-street-life/registry.mjs';
 import {LOCAL_FUEL} from '../tirana-environment/mappedAmenitiesCore.mjs';
 import {RegionalPanorama} from '../tirana-region/RegionalPanorama';
+import {RegionalHorizon} from '../tirana-region/RegionalHorizon';
 import {CityCompletionLayer,type SoloSignalPresentation} from '../tirana-city-completion/CityCompletionLayer';
 import {FacadeCompletionLayer} from '../tirana-city-completion/FacadeCompletionLayer';
 import {NeighbourhoodLayer} from '../tirana-neighbourhood/NeighbourhoodLayer';
@@ -64,6 +65,7 @@ export class WorldEnhancements extends ExistingEnhancements {
   readonly tradeDetails:StreetLifeLayer;
   readonly fuelBrands:StreetLifeLayer;
   readonly panorama = new RegionalPanorama();
+  readonly horizon = new RegionalHorizon();
   private panoramaViewer = new T.Vector3();
   readonly shopfronts = new ShopfrontDetails(
     WORLD,
@@ -126,7 +128,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.civic.retire();
     this.civic.group.visible = false;
     this.ground = new GroundDetailLayer(groundWorld, options, this.civic.errors);
-    this.group.add(this.ground.group, this.panorama.group);
+    this.group.add(this.ground.group, this.panorama.group, this.horizon.group);
     this.streets = new StreetDetailLayer(
       WORLD,
       STREET_DETAILS,
@@ -174,6 +176,7 @@ export class WorldEnhancements extends ExistingEnhancements {
       camera.getWorldPosition(this.panoramaViewer);
       this.group.worldToLocal(this.panoramaViewer);
       this.panorama.update(this.panoramaViewer,camera);
+      this.horizon.update(this.panoramaViewer,camera,battery);
     }
     let viewer = worldViewer;
     if (!viewer && camera) {
@@ -240,6 +243,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.regionalArchitecture.dispose();
     this.housing.dispose();this.eastern.dispose();
     this.panorama.dispose();
+    this.horizon.dispose();
     this.tradeDetails.dispose();
     this.fuelBrands.dispose();
     this.institutions.dispose();

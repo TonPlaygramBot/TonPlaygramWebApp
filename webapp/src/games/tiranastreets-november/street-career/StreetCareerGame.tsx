@@ -1,3 +1,4 @@
+import {TerrainCredit} from '../../tirana-east/TerrainMap';
 import {DispatchBoard,DispatchStatus} from './DispatchBoard';
 import {armorCapacity} from '../shared/equipment.mjs';
 import {streetOpticalView} from './streetOpticalView.mjs';
@@ -654,6 +655,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                     </>}
                     {journalPage === 'settings' && <details>
                       <summary>World sources & models</summary>
+                      <TerrainCredit/>
                       <p>Map data © OpenStreetMap contributors · ODbL. Terrain: Mapzen; Europe terrain produced using Copernicus data and information funded by the European Union – EU-DEM layers; SRTM/GMTED2010 courtesy of USGS. Buildings: original Blender models informed by public photographs. The urban boundary and terrain are adapted for gameplay.</p>
                     </details>}
                     {journalPage === 'settings' && <section aria-label="Controls and comfort">

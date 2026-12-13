@@ -1,3 +1,4 @@
+import {CityRelief} from '../tirana-east/CityRelief';
 import {facadeFinish,installUpperGlass,paneCode} from '../tirana-neighbourhood/upperFacade';
 import {facadeTextureUV,facadeTextureVariant} from '../tirana-environment/buildingSurfaceUV.mjs';
 import {cityFacadeCharacter} from '../tirana-neighbourhood/districtFacadeCharacter.mjs';
@@ -92,6 +93,7 @@ export type CityView = { target: THREE.Vector3; elapsed: number };
 
 export class CityRenderer {
   renderer: THREE.WebGLRenderer;
+  private readonly relief=new CityRelief();
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(52, 1, 0.15, 3600);
   yaw = 0;
@@ -1329,7 +1331,7 @@ export class CityRenderer {
     this.driverInterior.update(cockpit?drivenCar:undefined,undefined,exterior);
     const visible=exterior?.visible;
     if(exterior&&cockpit)exterior.visible=false;
-    try{this.renderer.render(this.scene, this.camera);}
+    try{this.relief.draw(this.renderer,this.scene,this.camera);}
     finally{if(exterior)exterior.visible=visible!;}
 
   }
@@ -1440,6 +1442,7 @@ export class CityRenderer {
     this.disposeObject(this.scene);
     this.models.forEach((m) => this.disposeObject(m));
     this.worldTextures.forEach((t) => t.dispose());
+    this.relief.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
     this.renderer.domElement.remove();

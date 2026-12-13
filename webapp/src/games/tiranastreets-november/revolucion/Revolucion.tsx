@@ -1,3 +1,4 @@
+import {TerrainCredit} from '../../tirana-east/TerrainMap';
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import {
   ArrowLeft, Droplet, Eye, Footprints,
@@ -664,6 +665,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         <div className="rv-kicker"><img src="/assets/tirana-streets/revolucion/crest.svg" alt="" className="rv-crest" draggable={false} /> Tirana 27 &nbsp; / &nbsp; Single player</div>
         <h1>Revolucion</h1>
         <Setup config={setup} select={setSetup} launch={launch} />
+        <TerrainCredit/>
       </div>
     </section>}
     {phase === 'preview' && <section className={previewTruck ? 'rv-preview rv-truck-preview' : 'rv-preview'}

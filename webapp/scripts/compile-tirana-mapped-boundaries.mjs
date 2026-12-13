@@ -58,7 +58,7 @@ const ribbonProbe=(p,track,exclude)=>{
  return false;
 };
 
-export function compile(input,{streets=STREETS,racing=RACING,tracks=TRACKS.map(({id})=>makeTrack(id)),established=ESTABLISHED,limits=BOUNDARY_LIMITS}={}){
+export function compile(input,{streets=STREETS,racing=RACING,tracks=TRACKS.map(({id})=>makeTrack(id)),established=ESTABLISHED,limits=BOUNDARY_LIMITS,clearFixtures}={}){
  if(input.provenance.sha256!==PIN)throw new Error('Unexpected intermediate archive pin');
  if(!input.rows.every(r=>Array.isArray(r)&&r.length===10&&[...r.slice(0,8)].every(Number.isFinite)&&(fence.has(r[8])||wall.has(r[8]))&&typeof r[9]==='boolean'))throw new Error('Invalid mapped boundary tuple');
  const good=new Map(), cutoff={racingWorld:0,rounding:0,activeRibbons:0,existingOrParallel:0,perCell:0,cityTotal:0};
@@ -72,6 +72,7 @@ export function compile(input,{streets=STREETS,racing=RACING,tracks=TRACKS.map((
   both++;
   if(ribbons.some(([t,block])=>ribbonProbe(q,t,block))){cutoff.activeRibbons++;continue;}
   if(conflictsWithExisting(q.a,q.b,q.depth,established)){cutoff.existingOrParallel++;continue;}
+  if(clearFixtures&&!clearFixtures(q)){cutoff.fixtures=(cutoff.fixtures||0)+1;continue;}
   const c=key(p);if(!good.has(c))good.set(c,[]);
   good.get(c).push(row);
  }

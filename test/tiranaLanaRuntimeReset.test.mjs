@@ -3,6 +3,10 @@ import {test} from 'node:test';
 import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
+import * as royaleSupply from '../webapp/src/games/tiranastreets-november/battle-royale/royaleSupply.mjs';
+import * as royaleReplay from '../webapp/src/games/tiranastreets-november/battle-royale/royaleReplay.mjs';
+import * as royaleStarter from '../webapp/src/games/tiranastreets-november/battle-royale/royaleStarter.mjs';
+import * as startingLoadout from '../webapp/src/games/tiranastreets-november/startingLoadout.mjs';
 import * as engine from '../webapp/src/games/tiranastreets-november/shared/engine.mjs';
 import * as simulation from '../webapp/src/games/tiranastreets-november/street-career/StreetSimulation.mjs';
 import {LANA_WALK_STOPS} from '../webapp/src/games/tiranastreets-november/street-career/lanaBridgeWalk.mjs';
@@ -20,13 +24,16 @@ function loadRuntime(){
   // Exercise the actual TS runtime construction/replacement and simulation,
   // with only browser, renderer and storage plumbing mocked.
   const imports={
+    '../battle-royale/royaleSupply.mjs':royaleSupply,
+    '../battle-royale/royaleReplay.mjs':royaleReplay,
+    '../battle-royale/royaleStarter.mjs':royaleStarter,
     '../shared/engine.mjs':engine,
     './StreetSimulation.mjs':simulation,
     './campaignCore.mjs':{createCampaign:()=>({
-      load:()=>({completed:[],loadout:{inventory:{}}}),apply:noop,abandon:p=>p
+      load:()=>({completed:[],loadout:{inventory:{}}}),apply:noop,abandon:p=>p,saveExplore:p=>p
     })},
     '../shared/weapons.mjs':{ensureStarterWeapons:noop},
-    '../startingLoadout.mjs':{applyStartingLoadout:noop},
+    '../startingLoadout.mjs':startingLoadout,
     './settings':{loadSettings:()=>({})},
     './checkpointCore.mjs':{restoreCheckpoint:noop,restorePickupState:noop,rollbackPickupState:noop},
     './StreetInput':{StreetInput:class{setEnabled(){} releaseAll(){}}},

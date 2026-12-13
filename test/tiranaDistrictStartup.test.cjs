@@ -12,6 +12,7 @@ const appearance={sourceBuildingColour:()=>new T.Color(.7,.7,.7),windowRows:()=>
 let shell, wallWindows, facadeDeps, urbanDaylight;
 const upper = load('tirana-neighbourhood/upperFacade.ts', {});
 const drape=load('tirana-east/drapeGeometry.ts',{three:T,'./terrainCore.mjs':terrain});
+const streetSampling=load('tirana-neighbourhood/streetSampling.ts',{three:T});
 let CellWorkQueue,roadCore,corridorMaterials,asphaltWear,pavementFinish;
 test.before(async()=>{
  ({CellWorkQueue}=await import('../webapp/src/games/tirana-neighbourhood/cellWorkQueue.mjs'));
@@ -45,6 +46,7 @@ function buildings(rows){
 }
 function roads(rows){
  const {UrbanRoadCells}=load('tirana-neighbourhood/UrbanRoadCells.ts',{
+  './streetSampling':streetSampling,
   '../tirana-environment/pavementFinish.mjs':pavementFinish,
   '../tirana-environment/asphaltWear.mjs':asphaltWear,
   three:T,'../tirana-environment/urbanDaylight.mjs':urbanDaylight,'./streetCorridorMaterial.mjs':corridorMaterials,'../tiranastreets/renderSettings':settings,'../tirana-east/drapeGeometry':drape,'./cellWorkQueue.mjs':{CellWorkQueue},
@@ -105,7 +107,13 @@ test('closest street is paved before distant segments, with no extra settled mes
   layer.update(0,{x:0,z:0},true);
   assert.ok(roofAt(layer,0,0).length,'near paint has a road underneath on the first work step');
   assert.equal(layer.group.userData.ready,false);
-  assert.deepEqual([...roofAt(layer,0,0)[0].object.geometry.attributes.corridorMaterial.array].slice(0,6),[0,254,0,254,0,0]);
+  // The strip is indexed now. Verify both edge bytes and the interpolated centre.
+  const {position,corridorMaterial}=roofAt(layer,0,0)[0].object.geometry.attributes;
+  assert.ok(position.count>6);
+  for(let i=0;i<position.count;i++){
+   assert.equal(corridorMaterial.getX(i),0);
+   assert.equal(corridorMaterial.getY(i),Math.round(127-position.getX(i)*127/4));
+  }
   let released=0;
   layer.group.traverse(o=>o.geometry?.addEventListener('dispose',()=>released++));
   layer.update(2,{x:12000,z:0},true);
@@ -123,11 +131,79 @@ test('asphalt packs its wear into the existing stream while concrete and pavemen
   {...road,a:[20,-10],b:[20,20],walk:true}]);
  try{
   drain(layer,()=>layer.update(0,{x:0,z:0},true));
-  const style=x=>roofAt(layer,x,0)[0].object.geometry.attributes.corridorMaterial;
-  assert.equal(style(0).itemSize,2);
-  assert.equal(style(0).getX(0),8+32*2);
-  assert.equal(style(10).getX(6),19);
-  assert.equal(style(20).getX(0),8);
+  const style=x=>{
+    const hit=roofAt(layer,x,0)[0],material=hit.object.geometry.attributes.corridorMaterial;
+    assert.equal(material.itemSize,2);
+    return [hit.face.a,hit.face.b,hit.face.c].map(i=>material.getX(i));
+  };
+  assert.deepEqual(style(0),[72,72,72]); // Todi Shkurti (8) with two bands
+  assert.deepEqual(style(10),[19,19,19]);
+  assert.deepEqual(style(20),[8,8,8]);
   assert.equal(roofAt(layer,0,0)[0].object.parent.children.length,2,'one road mesh and one existing walkway mesh');
  }finally{layer.dispose();}
+});
+
+function sampledArea(geometry,repeat,y){
+ const {position:p,normal,uv}=geometry.attributes;
+ const count=geometry.index?.count??p.count;
+ const at=i=>geometry.index?geometry.index.getX(i):i;
+ let area=0;
+ for(let i=0;i<count;i+=3){
+  const a=at(i),b=at(i+1),c=at(i+2);
+  const twice=(p.getZ(b)-p.getZ(a))*(p.getX(c)-p.getX(a))-(p.getX(b)-p.getX(a))*(p.getZ(c)-p.getZ(a));
+  assert.ok(twice>0,'no folded or empty faces');
+  area+=twice/2;
+  for(const [u,v] of [[a,b],[b,c],[c,a]]){
+   assert.ok(Math.hypot(p.getX(u)-p.getX(v),p.getZ(u)-p.getZ(v))<=8.001,'edge spacing in metres');
+   assert.equal(p.getY(u),Math.fround(y));
+   assert.equal(normal.getY(u),1);
+   assert.ok(Math.abs(uv.getX(u)*repeat-p.getX(u))<.0002);
+   assert.ok(Math.abs(uv.getY(u)*repeat-p.getZ(u))<.0002);
+  }
+ }
+ return area;
+}
+
+test('urban strips sample long roads, bent ends, bridges and paths without moving their footprint',()=>{
+ const rows=[
+  {a:[-390,-300],b:[0,0],w:8,highway:'residential',way:7,nodeB:3},
+  {a:[0,0],b:[65,80],w:8,highway:'residential',way:7,nodeA:3},
+  {a:[395,147],b:[-222,204],w:3,walk:true},
+  {a:[422,475],b:[372,611],w:14,bridge:true}
+ ];
+ const caps=roadCore.roadBendCaps(rows);
+ assert.ok(caps.has(rows[0]));
+ for(const row of rows){
+  const ring=roadCore.roadRing(row,row.w,.06,caps);
+  const expected=Math.abs(ring.reduce((area,[x,z],i)=>{
+   const [u,v]=ring[(i+1)%ring.length];return area+x*v-u*z;
+  },0))/2;
+  const y=row.bridge?.16:row.walk?.071:.09;
+  const layer=roads([row]);
+  layer.bends=caps;
+  try{
+   drain(layer,()=>layer.update(0,{x:0,z:0},true));
+   const mesh=layer.group.children.find(child=>child.name.startsWith('Complete road')).children[0];
+   const geo=mesh.geometry;
+   assert.ok(geo.index.array instanceof Uint16Array);
+   assert.ok(geo.index.count<=256*6);
+   assert.ok(geo.attributes.position.count<geo.index.count);
+   const area=sampledArea(geo,row.walk?3:urbanDaylight.URBAN_ASPHALT.repeatMetres,y);
+   assert.ok(Math.abs(area-expected)<.02,'same area including original bend cap');
+   assert.equal(geo.attributes.corridorMaterial.count,geo.attributes.position.count);
+  }finally{layer.dispose();}
+ }
+});
+
+test('paving subdivision preserves clipped holes, upward winding and metre UVs for the kerb shader',()=>{
+ const shape=new T.Shape([[-32,-2],[-32,3],[42,3],[42,-2]].map(v=>new T.Vector2(...v)));
+ shape.holes.push(new T.Path([[-1,-1],[2,-1],[2,1],[-1,1]].map(v=>new T.Vector2(...v))));
+ const source=new T.ShapeGeometry(shape).rotateX(-Math.PI/2).translate(0,.075,0);
+ const geo=source.toNonIndexed(),layer={group:new T.Mesh(geo,new T.MeshBasicMaterial())};
+ try{
+  streetSampling.samplePaving(geo,3);
+  assert.ok(Math.abs(sampledArea(geo,3,.075)-(74*5-6))<.001);
+  assert.equal(roofAt(layer,0,0).length,0);
+  assert.ok(roofAt(layer,8,0).length>0);
+ }finally{source.dispose();geo.dispose();layer.group.material.dispose();}
 });

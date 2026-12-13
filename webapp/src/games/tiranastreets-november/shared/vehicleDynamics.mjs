@@ -1,3 +1,4 @@
+import {gradeAcceleration} from '../../tirana-east/cityTerrain.mjs';
 import {drivingScale} from './drivingScale.mjs';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const finite=(v,fallback=0)=>Number.isFinite(v)?v:fallback;
@@ -36,7 +37,13 @@ export function driveVehicle(car,input,delta,contact=()=>{}){
   const drag=.12+speed*speed*.00075;
   const deceleration=(braking?(handbrake?5:tune.braking):throttle?drag:1.05+drag)*step;
   if(braking||!throttle)forward=Math.sign(forward)*Math.max(0,speed-deceleration);
-  else forward=clamp(forward+pedal*tune.acceleration*torque*step-Math.sign(forward)*drag*step,-tune.reverse,tune.maximum);
+  else forward+=pedal*tune.acceleration*torque*step-Math.sign(forward)*drag*step;
+  // Integrate thrust, drag and grade before the limiter. Applying gravity
+  // after the limiter discarded available engine torque at cruise speed.
+  if(!braking){
+    if(speed>.5)forward+=gradeAcceleration(car.x,car.z,fx,fz,forward)*step;
+    forward=clamp(forward,-tune.reverse,tune.maximum);
+  }
   // Reversing requires the vehicle to reach rest first; the opposite pedal
   // cannot turn an emergency stop into reverse during the same substep.
   if(speed<.015&&!braking)forward=pedal*tune.acceleration*step;
