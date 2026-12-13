@@ -1,0 +1,106 @@
+.four-review {
+  --review-gap: clamp(8px, 1.7dvh, 16px);
+  width: min(94vw, 440px, max(320px, 62dvh));
+  max-height: calc(96dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  padding: clamp(14px, 4vw, 22px);
+  margin: auto;
+  border-radius: 24px;
+  border: 1px solid #7aabdf59;
+  background: linear-gradient(155deg, #1a3051, #0c172b 46%);
+  color: #f4f8ff;
+  font: 500 14px/1.35 Inter, ui-sans-serif, system-ui, sans-serif;
+  overscroll-behavior: contain;
+  box-shadow: 0 32px 100px #020712bf;
+}
+.four-review::backdrop { background: #030917c9; backdrop-filter: blur(8px); }
+.four-review :is(button, input) { touch-action: manipulation; }
+.four-review input, .four-review input:focus, .four-review button:focus { box-shadow: none; }
+.four-review button {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0;
+  font: inherit;
+  font-weight: 650;
+  background: #213756;
+  color: inherit;
+  border: 1px solid #94bce540;
+  border-radius: 13px;
+  cursor: pointer;
+}
+.four-review :is(button, input):focus-visible { outline: 2px solid #a8eaff; outline-offset: 2px; }
+.four-review button:disabled { color: #8396b3; cursor: default; }
+.four-review button:enabled:is(:hover, :active) { background: #355989; color: #fff; }
+.four-review-heading, .four-review-sides, .four-review-sides span { display: flex; align-items: center; }
+.four-review-heading { justify-content: space-between; }
+.four-review-heading small { font-size: 11px; font-weight: 750; letter-spacing: .17em; text-transform: uppercase; color: #91dfff; }
+.four-review-heading h2 { font-size: 24px; font-weight: 700; letter-spacing: -.6px; margin: 1px 0 0; }
+.four-review-heading button { width: 44px; border-radius: 50%; }
+.four-review-sides { margin: var(--review-gap) 1px; gap: 14px; font-size: 13px; color: #c0d1eb; }
+.four-review-sides span { gap: 6px; }
+.four-review-sides strong { margin-left: auto; color: #f4f8ff; }
+.four-review-board {
+  display: flex;
+  padding: 4px 7px 8px;
+  background: linear-gradient(180deg, #2d4970, #162948);
+  border: 1px solid #6687b155;
+  border-radius: 16px;
+  box-shadow: inset 0 1px 0 #77a4d340, 0 4px 0 #070e1d;
+}
+.four-review-board > :is(button, div) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  flex: 1;
+  border: 0;
+  min-width: 0;
+  border-radius: 8px;
+  background: transparent;
+}
+.four-review-board > button:enabled { background: #44649155; box-shadow: inset 0 0 0 1px #729ed277; }
+.four-review-board b { text-align: center; line-height: 22px; font-size: 12px; color: #c9e0ff; }
+.four-review-hole {
+  display: grid;
+  place-items: center;
+  margin: 6%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #0b1528;
+  box-shadow: inset 0 4px 6px #0006, 0 1px 0 #77a4d363;
+}
+.four-review-target {
+  width: 80%;
+  aspect-ratio: 1;
+  border: 2px dashed #ffcf75;
+  border-radius: 50%;
+  background: #f8cc5a18;
+}
+.four-review-chip {
+  display: grid;
+  place-items: center;
+  width: 92%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  box-shadow: inset 0 1px 1px #ffffff88, inset 0 -2px 3px #0005;
+}
+.four-review-chip.player { background: radial-gradient(circle at 36% 24%, #ff9582, #ef4948 52%, #ab202d); }
+.four-review-chip.ai { background: radial-gradient(circle at 36% 24%, #8dcfff, #3388ed 52%, #1846b7); }
+.four-review-sides i { width: 14px; }
+.four-review-chip.connected { outline: 2px solid #ffdb7b; box-shadow: 0 0 10px #ffc843aa; }
+.four-review-chip.latest::after { content: ''; width: 29%; aspect-ratio: 1; border-radius: 50%; background: white; box-shadow: 0 1px 4px #00152477; }
+.four-review-insight { margin-top: calc(var(--review-gap) + 5px); min-height: 61px; }
+.four-review-insight strong { color: #ffdc90; font-size: 16px; }
+.four-review-insight p { margin: 4px 0 0; color: #cedcf3; }
+.four-review input { display: block; width: 100%; height: 36px; accent-color: #86d6ff; cursor: pointer; }
+.four-review-nav, .four-review-practice { display: grid; gap: 10px; grid-template-columns: 1fr 2fr 1fr; }
+.four-review-practice { grid-template-columns: 1fr 1.5fr; margin-top: var(--review-gap); }
+.four-review :is(.four-review-nav, .four-review-practice) button:nth-child(2):not(:hover) { background: #9adfff; color: #0b253d; }
+.four-review .four-review-branch { margin-top: 10px; width: 100%; background: transparent; }
+@media (max-height: 700px) {
+  .four-review { --review-gap: 8px; padding: 12px; width: min(95vw, 340px); }
+  .four-review-heading h2 { font-size: 20px; }
+  .four-review .four-review-branch { margin-top: 6px; }
+}

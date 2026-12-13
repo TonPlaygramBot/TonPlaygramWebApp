@@ -56,6 +56,8 @@ import { createSeatedHumanModelLibrary } from '../../games/chess/seatedHumanMode
 import { CHESS_HUMAN_CHARACTER_OPTIONS } from '../../config/chessBattleInventoryConfig.js';
 import { getChessBattleInventory } from '../../utils/chessBattleInventory.js';
 import { createFourInRowHuman, idleFourInRowHuman, disposeFourInRowHuman, reserveCapacity, reserveCount, reservePosition, createReserveInstances, advanceHumanPlacement, playerEyePosition, portraitBoardFov } from '../../games/fourinrow/humanPresentation';
+import MatchReview from '../../games/fourinrow/MatchReview.jsx';
+import { recordPosition } from '../../games/fourinrow/matchReview.js';
 import '../../games/fourinrow/four-in-row.css';
 
 const MODEL_SCALE = 0.75;
@@ -760,6 +762,8 @@ export default function FourInRowRoyal() {
 
   const [board, setBoard] = useState(() => createBoard(rows, cols));
   const boardRef = useRef(board);
+  const historyRef = useRef([]);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const presentationBusyRef = useRef(false);
   const onlineRevisionRef = useRef(-1);
   const movePendingRef = useRef(false);
@@ -782,6 +786,8 @@ export default function FourInRowRoyal() {
 
   useEffect(() => {
     if (!onlineMode) return undefined;
+    historyRef.current = [];
+    setReviewOpen(false);
     if (!onlineTableId || !accountId) {
       setConnectionStatus('Match details are missing — return to the lobby.');
       return undefined;
@@ -799,6 +805,8 @@ export default function FourInRowRoyal() {
       onlineRevisionRef.current = mapped.revision;
       setOnlineSize((current) => current?.rows === mapped.rows && current?.cols === mapped.cols
         ? current : { rows: mapped.rows, cols: mapped.cols });
+      historyRef.current = recordPosition(historyRef.current, mapped.board);
+      setReviewOpen(false);
       boardRef.current = mapped.board;
       turnRef.current = mapped.turn;
       winnerRef.current = mapped.winner;
@@ -877,6 +885,8 @@ export default function FourInRowRoyal() {
     roundRef.current += 1;
     clearSoundTimers();
     const empty = createBoard(rows, cols);
+    historyRef.current = recordPosition([], empty);
+    setReviewOpen(false);
     boardRef.current = empty;
     turnRef.current = 'player';
     winnerRef.current = null;
@@ -1156,6 +1166,8 @@ export default function FourInRowRoyal() {
   useEffect(() => {
     if (onlineMode) return;
     const empty = createBoard(rows, cols);
+    historyRef.current = recordPosition([], empty);
+    setReviewOpen(false);
     boardRef.current = empty;
     turnRef.current = 'player';
     winnerRef.current = null;
@@ -1741,6 +1753,7 @@ export default function FourInRowRoyal() {
     const next = cloneBoard(current);
     next[row][col] = token;
     // Lock synchronously, before React renders, for both canvas and button taps.
+    historyRef.current = recordPosition(historyRef.current, next);
     boardRef.current = next;
     setPresentationBusy(true);
     setBoard(next);
@@ -2282,6 +2295,15 @@ export default function FourInRowRoyal() {
             </p>
             {showWinnerActions && (
               <div className="pointer-events-auto mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {historyRef.current.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setReviewOpen(true)}
+                    className="min-h-11 rounded-xl bg-cyan-200 px-4 py-2 text-sm font-bold text-slate-950 sm:col-span-2"
+                  >
+                    Review match
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={resetMatch}
@@ -2300,6 +2322,10 @@ export default function FourInRowRoyal() {
             )}
           </div>
         </div>
+      )}
+
+      {reviewOpen && winner && !isAnimating && showWinnerActions && historyRef.current.length > 1 && (
+        <MatchReview frames={historyRef.current} onClose={() => setReviewOpen(false)} />
       )}
 
       <style>

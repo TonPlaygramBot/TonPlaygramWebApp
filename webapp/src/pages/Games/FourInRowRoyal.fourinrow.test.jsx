@@ -187,3 +187,44 @@ it('locks pending online taps, recovers an acknowledgement timeout, and delays t
   expect(container.querySelector('h2').textContent).toContain('Wins!');
   expect(container.querySelectorAll('[aria-label*="winning chip"]')).toHaveLength(4);
 });
+
+it('reviews confirmed online drops only after the result and keeps practice, undo and playback local', async () => {
+  const board = createBoard(7, 8);
+  transport.snapshot = { tableId: 'review', players: ['alice', 'bob'], turn: 'alice', winner: null, board, revision: 0 };
+  await mount('?mode=online&tableId=review&accountId=alice');
+  const control = name => Array.from(container.querySelectorAll('button')).find(node =>
+    node.textContent === name || node.getAttribute('aria-label') === name);
+  const click = async node => { await act(async () => node.click()); };
+  for (const [i, col] of [0, 7, 1, 7, 2, 6, 3].entries()) {
+    board[col === 7 && i === 3 ? 5 : 6][col] = i % 2;
+    await snapshot({ ...transport.snapshot, revision: i + 1, winner: i === 6 ? 'alice' : null, turn: i % 2 ? 'alice' : 'bob' });
+    expect(control('Review match')).toBeUndefined();
+    await advance(700);
+  }
+  await advance(650);
+  const sent = transport.sent.length;
+  await click(control('Review match'));
+  const dialog = () => container.querySelector('dialog[open]');
+  expect(dialog().textContent).toContain('Move 7 of 7');
+  expect(dialog().querySelectorAll('.connected')).toHaveLength(4);
+  await click(control('Previous move'));
+  expect(dialog().textContent).toContain('Winning reply');
+  await click(control('Try a different move'));
+  await click(dialog().querySelector('button[aria-label^="Practice drop. Column 4"]'));
+  expect(dialog().textContent).toContain('Win blocked');
+  expect(count('your red chip')).toBe(4);
+  expect(dialog().querySelectorAll('.four-review-hole .player')).toHaveLength(3);
+  await click(control('Undo'));
+  expect(dialog().textContent).toContain('Blue played column 7');
+  await click(control('Back to review'));
+  await click(control('Play'));
+  await advance(1400);
+  expect(dialog().textContent).toContain('Move 7 of 7');
+  await click(control('Replay'));
+  expect(dialog().textContent).toContain('Move 0 of 7');
+  await click(control('Close review'));
+  await advance(3000);
+  expect(dialog()).toBeNull();
+  expect(transport.sent).toHaveLength(sent);
+  expect(container.querySelector('h2').textContent).toContain('Wins!');
+});
