@@ -9,13 +9,15 @@ import {RIVER_PATHS} from '../tiranastreets/shared/landscape.mjs';
 import {buildRoadDetails,createPostCollider} from './roadDetailCore.mjs';
 import {MAPPED_CYCLING} from '../tirana-city-source/registry.mjs';
 import {cyclingDecals} from '../tirana-city-source/sourceCore.mjs';
+import {districtCycling} from './districtCycleways.mjs';
 import {detailedPath,reconcileCycling} from './centralCycleways.mjs';
 import {dashAtCrossing,trimPaint} from './nodeZebras.mjs';
 import {spatialIndex} from '../tirana-city-completion/placementCore.mjs';
-const cycles=Object.freeze(reconcileCycling(MAPPED_CYCLING.segments));
+const originalCycles=reconcileCycling(MAPPED_CYCLING.segments);
+const cycles=Object.freeze(districtCycling(originalCycles,WORLD.roads));
 const exclude=(x,z)=>Math.hypot(x-SHOP.x,z-SHOP.z)<12;
 const existing=buildRoadDetails(WORLD,{signals:SIGNALS,river:RIVER_PATHS,exclude,includeCycling:false,includePosts:false,
-  priority:{fixtures:CITY_COMPLETION.fixtures,arrows:CITY_COMPLETION.arrows,cycles}});
+  priority:{fixtures:CITY_COMPLETION.fixtures,arrows:CITY_COMPLETION.arrows,cycles:originalCycles}});
 const nearbyZone=spatialIndex([...existing.crossingZones,...existing.priorityZones],c=>{
   const r=c.length+c.half+1;
   return [c.x-r,c.z-r,c.x+r,c.z+r];

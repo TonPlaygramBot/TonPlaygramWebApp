@@ -115,7 +115,7 @@ export class StreetDetailLayer {
       const map=control?priorityTexture(kind):null;
       if(control&&!map)continue;
       // Reuse the crossing batches to avoid a second scan of all city paint.
-      if(kind==='crossing-bed'||kind==='mapped-zebra'||kind==='stop')for(const p of items)crossingPaint.push(p);
+      if(kind==='crossing-bed'||kind==='mapped-zebra'||kind==='stop'||control)for(const p of items)crossingPaint.push(p);
       const material=new T.MeshStandardMaterial({color:colors[kind],map:map??null,roughness:.92,metalness:0,transparent:kind==='bicycle',alphaTest:control?.32:kind==='bicycle'?.1:0,depthWrite:kind!=='bicycle',polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
       if(control||kind==='zebra'||kind==='mapped-zebra'||kind==='stop'||kind==='edge'||kind==='center')weatherPaint(material);
       // A shared plane spans the full width of the broadest crossing.
