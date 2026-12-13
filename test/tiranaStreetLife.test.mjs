@@ -1,3 +1,4 @@
+import {CENTRAL_LINES} from '../webapp/src/games/tirana-street-life/transitBoards.mjs';
 import test from 'node:test';
 import {CANOPY_TREES} from '../webapp/src/games/tirana-street-life/canopyRegistry.mjs';
 import {QUARTER} from '../webapp/src/games/tirana-tabakeve/quarterData.mjs';
@@ -71,7 +72,14 @@ test('all street models fit the batched instance budget and contain no invented 
  for(const [key,type] of [['storefronts','storefront'],['stops','stop'],['fuel','fuel'],['advertising','advertising']])for(const s of S[key]){
   const model=buildStreetModel(s,type);max=Math.max(max,model.parts.length);assert.ok(model.parts.length<=70);assert.ok(model.signs.length<=4);model.signs.forEach(s=>signs.add(JSON.stringify([s.text,s.bg,s.fg])));
   for(const p of model.parts){assert.ok([...p.p,...p.s].every(Number.isFinite));assert.ok(p.s.every(s=>s>0));}
-  for(const label of model.signs)assert.ok(label.text===s.name||label.text==='BUS');
+  const refs=type==='stop'?CENTRAL_LINES[Number(s.id.split('/')[1])]:null;
+  if(type==='stop'){
+   assert.ok(model.signs.some(label=>label.busMark && label.text==='BUS'));
+   assert.ok(model.signs.some(label=>label.text===s.name));
+   assert.deepEqual(model.signs.filter(label=>label.caption==='LINJAT').map(label=>label.text),refs?[refs]:[]);
+  }
+  for(const label of model.signs)assert.ok(label.text===s.name||label.text==='BUS'||
+   (refs&&label.text===refs&&label.caption==='LINJAT'));
  }
  assert.ok(max>30);assert.ok(Math.ceil(signs.size/8)*48<=4096);assert.equal(S.advertising.length,24);assert.ok(S.advertising.every(a=>a.id.startsWith('authored-')&&a.placementAccuracy.includes('authored')));
 });

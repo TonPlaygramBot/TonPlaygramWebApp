@@ -1,3 +1,4 @@
+import {CENTRAL_LINES} from './transitBoards.mjs';
 import {centralFinishes,centralStreets,lagunaCounter} from './centralShopfronts.mjs';
 import {reviewedCafeAwning} from './outdoorCafeCore.mjs';
 import {roadsideBillboard} from './billboardFixtures.mjs';
@@ -411,6 +412,15 @@ export function buildStreetModel(site,type){
    // vertical mullions. No invented route numbers or arrival times.
    for(const x of [-1.11,0,1.11])box(0x659091,x,1.083,-1.21,1.046,.082,.016);
    sign(site.name,-1.047,2.413,.166,1.448,.154,'#244460','#fff5d6');
+  }
+  // All route references belong to this exact platform, never its namesake.
+  // The placard clips to the original pole or the right rear glazing bay.
+  const refs=CENTRAL_LINES[Number(site.id?.split('/')[1])];
+  if(refs){
+   const [x,y,z,w,h]=site.shelter?[1.117,1.46,-1.178,1.032,.404]:[0,1.484,.158,.568,.444];
+   box(0x203e52,x,y,z,w,h,.037);
+   sign(refs,x,y,z+.021,w-.032,h-.032,'#eef3ed','#173b51');
+   signs.at(-1).caption='LINJAT';
   }
   if(site.bench)bench(0,-1.02);
  }else if(type==='fuel'){

@@ -100,7 +100,7 @@ export function* cycleContext(world,paths,paint){
  for(let i=0;i<paint.length;i++){
   if(i%1024===0)yield;
   const p=paint[i];
-  if((p.kind==='crossing-bed'||p.kind==='mapped-zebra'||p.kind==='way-zebra'||p.kind==='stop')&&
+  if((p.kind==='crossing-bed'||p.kind==='mapped-zebra'||p.kind==='way-zebra'||p.kind==='node-zebra'||p.kind==='stop')&&
      near([p.x-12,p.z-12,p.x+12,p.z+12]))crossings.push({...p,radius:Math.hypot(p.w,p.d)/2});
  }
  return {roads:spatialIndex(roads,boundsOfRoad,24),buildings:spatialIndex(buildings,b=>bounds(b.p),24),

@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { afterEach, expect, test, vi } from 'vitest';
 import { NorthernTransitLayer } from './NorthernTransitLayer';
+import { DESTINATIONS, ONWARD, PLATFORMS, STOP_NAMES, CENTRAL_LINES } from './transitBoards.mjs';
 import { LINE_RELATIONS, TRANSIT_SITES } from './transitSites';
 import { STREET_LIFE } from './registry.mjs';
 import { ARTERIAL_FRONTAGES } from './arterialFrontageData.mjs';
@@ -108,5 +109,69 @@ test('Dibrës trim preserves glass order, inset depth and the primary 24-part bu
     expect(m.parts.length).toBeLessThanOrEqual(24);
     expect(m.parts.filter(p=>p.shopGlass).map(p=>Math.sign(p.p[0]))).toEqual([-1,1,0]);
     expect(m.trim?.every(p=>p.p[2]+p.s[2]/2<.17)).toBe(true);
+  }
+});
+
+test('direction cards remain specific to a single relation and the correct side of the street',()=>{
+  expect(Object.keys(CENTRAL_LINES)).toHaveLength(38);
+  for(const id of Object.keys(CENTRAL_LINES)){
+    expect(STREET_LIFE.stops.some(p=>p.id==='node/'+id)).toBe(true);
+    for(const ref of CENTRAL_LINES[+id]!.split(' '))expect(LINE_RELATIONS[ref]).toBeTruthy();
+  }
+  for(const [id,,,,kind,,lines] of TRANSIT_SITES){
+    const routes=PLATFORMS[id]?.[0]??[];
+    expect(routes.length).toBeLessThanOrEqual(8);
+    for(const rid of routes){
+      const [line,to]=DESTINATIONS[rid];
+      expect(kind).not.toBe('rack');
+      expect(String(lines).split(' ')).toContain(line);
+      expect(LINE_RELATIONS[line]).toContain(rid);
+      expect(to.trim()).toBeTruthy();
+    }
+    if(ONWARD[id]){
+      expect(routes).toHaveLength(1);
+      expect(ONWARD[id]!.length).toBeLessThanOrEqual(3);
+      for(const n of ONWARD[id]!)expect(STOP_NAMES[n]).toBeTruthy();
+    }
+  }
+  const route=(id:number,line:string)=>PLATFORMS[id]![0].map(rid=>DESTINATIONS[rid]).find(([ref])=>ref===line)?.[1];
+  expect(route(5295449527,'L12A')).toBe('Uzina Dinamo');
+  expect(route(5295845235,'L12A')).toBe('Karburanti (Vaqarr)');
+  expect(ONWARD[4483045893]).toEqual([4483045891,4483045892,3828722599]);
+});
+
+test('one fascia atlas serves two-sided posts and separate shelter cards within the checked footprints',()=>{
+  const text=canvas();
+  for(const id of [5295449527,5295814286,10906083591,4483045893]){
+    const [,x,z,yaw,kind]=TRANSIT_SITES.find(row=>row[0]===id)!;
+    const visible=(u:number,v:number)=>u===x&&v===z;
+    const layer=new NorthernTransitLayer((u,v)=>!visible(u,v));
+    text.mockClear();
+    layer.update(1,{x,z});
+    const printed=text.mock.calls.map(c=>c[0]);
+    expect(printed).toContain('DREJTIMI');
+    expect(printed).toContain(id===5295449527?'Kinostudio':id===5295814286?'Yrshek':id===10906083591?'Vorë':'Inxhinieria');
+    const batch=layer.group.getObjectByName('Mapped stops and line references') as T.InstancedMesh;
+    expect(batch.count).toBe(kind==='post'?4:3);
+    const uv=batch.geometry.getAttribute('panelRect');
+    for(let i=0;i<batch.count;i++){
+      expect(uv.getX(i)+uv.getZ(i)).toBeLessThan(1);
+      expect(uv.getY(i)+uv.getW(i)).toBeLessThan(1);
+    }
+    const inverse=new T.Matrix4().makeRotationY(yaw).setPosition(x,0,z).invert();
+    for(const mesh of layer.group.children.filter(m=>m instanceof T.InstancedMesh)){
+      mesh.geometry.computeBoundingBox();
+      const pose=new T.Matrix4();
+      for(let i=0;i<mesh.count;i++){
+        mesh.getMatrixAt(i,pose);
+        const b=mesh.geometry.boundingBox!.clone().applyMatrix4(pose.premultiply(inverse));
+        expect(Math.max(-b.min.x,b.max.x)).toBeLessThan(kind==='post'?.64:1.79);
+        expect(Math.max(-b.min.z,b.max.z)).toBeLessThan(kind==='post'?.13:.77);
+      }
+    }
+    const frame=layer.group.getObjectByName('Frames, seats and posts') as T.InstancedMesh;
+    expect(frame.castShadow).toBe(true);
+    layer.update(2,{x,z},true);expect(frame.castShadow).toBe(false);
+    layer.dispose();
   }
 });
