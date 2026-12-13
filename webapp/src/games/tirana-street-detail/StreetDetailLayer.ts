@@ -1,3 +1,4 @@
+import {CentralCycleways} from './CentralCycleways';
 import {GuideSigns} from './GuideSigns';
 import {UrbanSigns} from './UrbanSigns';
 import {JunctionNames} from './JunctionNames';
@@ -60,12 +61,14 @@ export class StreetDetailLayer {
   private targets:{root:T.Object3D;excluded:readonly T.Object3D[]}[]=[];private upgraded=new WeakSet<T.Mesh>();
   private corners:Set<string>;private profile:'fps'|'street'|'racing';
   private signs:(JunctionNames|UrbanSigns|GuideSigns)[]=[];
+  private readonly cycling:CentralCycleways;
   private glyph?:T.Texture;
   constructor(world:any,details:RoadDetails,private errors:string[]=[],options:StreetDetailOptions={}){
     this.profile=options.profile||'street';this.group.name='Tirana:shared-road-markings-concrete-and-PBR';
     this.group.userData={accuracy:details.accuracy,cycleSections:details.cycles.length,textureSize:options.textureSize||2048};
     this.corners=new Set((world.buildings||[]).flatMap((b:any)=>b.p.map((p:number[])=>corner(p[0],p[1]))));
     const blockedByRace=options.track?ribbonExclusion(options.track):undefined;
+    const crossingPaint:Decal[]=[];
     const offTrack=(x:number,z:number,pad:number)=>!blockedByRace||!blockedByRace(x,z,pad);
     // The three atlases use the same world frame and index. Reject an
     // entire mount when its widest part could reach a race barrier.
@@ -96,6 +99,8 @@ export class StreetDetailLayer {
       const items=details.decals.filter(p=>(p.kind===kind||(kind==='mapped-zebra'&&p.kind==='way-zebra'&&p.node!=null&&!excludedRuns.has(p.node)))&&
         offTrack(p.x,p.z,Math.hypot(p.w,p.d)/2));
       if(!items.length)continue;
+      // Reuse the crossing batches to avoid a second scan of all city paint.
+      if(kind==='crossing-bed'||kind==='mapped-zebra'||kind==='stop')for(const p of items)crossingPaint.push(p);
       const material=new T.MeshStandardMaterial({color:colors[kind],roughness:.92,metalness:0,transparent:kind==='bicycle',alphaTest:kind==='bicycle'?.1:0,depthWrite:kind!=='bicycle',polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
       if(kind==='zebra'||kind==='mapped-zebra'||kind==='stop'||kind==='edge'||kind==='center')weatherPaint(material);
       // A shared plane spans the full width of the broadest crossing.
@@ -107,6 +112,8 @@ export class StreetDetailLayer {
       mesh.name=`Street paint:${kind}`;mesh.count=0;mesh.receiveShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);mesh.frustumCulled=false;
       this.batches.push({kind,mesh,near:nearbyIndex(items)});this.group.add(mesh);
     }
+    this.cycling=new CentralCycleways(world,{...details,decals:crossingPaint},blockedByRace,streetDetailProfile(this.profile).roadY);
+    this.group.add(this.cycling.group);
     // Same physical envelope while asynchronous glTF material parsing completes.
     this.postMesh=new T.InstancedMesh(new T.CylinderGeometry(.135,.17,.78,16).translate(0,.39,0),new T.MeshStandardMaterial({color:0x9e9d92,roughness:.94}),Math.max(1,Math.min(256,this.posts.length)));
     this.postMesh.name='Concrete pedestrian posts';this.postMesh.count=0;this.postMesh.frustumCulled=false;this.postMesh.receiveShadow=true;this.group.add(this.postMesh);
@@ -151,7 +158,11 @@ export class StreetDetailLayer {
     });
   }
   update(time:number,viewer?:{x:number;z:number},battery=false){
-    if(this.dead||!viewer||![time,viewer.x,viewer.z].every(Number.isFinite)||time>=this.last&&time-this.last<.25)return;this.last=time;
+    if(this.dead||!viewer||![time,viewer.x,viewer.z].every(Number.isFinite))return;
+    this.cycling.advance(battery);
+    if(time>=this.last&&time-this.last<.25)return;
+    this.last=time;
+    this.cycling.select(viewer,battery);
     for(const signs of this.signs)signs.update(viewer,battery);
     const radius=battery?100:220,profile=streetDetailProfile(this.profile),base=profile.roadY;
     for(const b of this.batches){const visible=b.near(viewer,radius,Math.min(b.mesh.instanceMatrix.count,battery?400:1200));let n=0;
@@ -163,6 +174,8 @@ export class StreetDetailLayer {
   }
   /** Used by the Racing Royal owner before its scene-resource traversal. */
   retire(){
+    if(this.dead)return;
+    this.cycling.dispose();
     for(const signs of this.signs)signs.dispose();
     this.signs.length=0;
     this.dead=true;this.targets=[];
