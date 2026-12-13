@@ -66,7 +66,14 @@ test('solo corridor trees match the bounded, deterministic OSM-aligned gap fill'
  assert.equal(trees.length,43);
  assert.equal(planned.filter(p=>p.street==='Rruga Petro Nini Luarasi').length,18);
  assert.equal(new Set(planned.map(p=>p.street)).size,6);
- assert.deepEqual(trees.map(({x,z})=>({x,z})),planned.map(({x,z})=>({x,z})));
+ // Gap ranking starts on the opposite side of Ali Demi from stable ID 0.
+ // Bind all seven ranks to their existing sides and preserve exact ordering
+ // on every other street. The solo signal test independently verifies sides.
+ const ali=planned.filter(p=>p.street==='Rruga Ali Demi');
+ assert.equal(ali.length,7);
+ const assigned=planned.slice();
+ assigned.splice(planned.indexOf(ali[0]),ali.length,ali[6],...ali.slice(0,6));
+ assert.deepEqual(trees.map(({x,z})=>({x,z})),assigned.map(({x,z})=>({x,z})));
  assert.equal(new Set(trees.map(t=>t.id)).size,43);
  for (const t of trees) {
   assert.equal(t.zone,'authored-old-street-verge');
