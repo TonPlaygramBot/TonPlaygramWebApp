@@ -852,3 +852,45 @@ test('first person keeps the scoreboard compact until details are requested',asy
   click('.rv-stats-toggle');
   expect(toggle.getAttribute('aria-expanded')).toBe('false');
 });
+
+test('Reportazh follows the actual travel controls, suspends with the map, publishes and survives a restart', async () => {
+  const {framing} = await import('./reportage.mjs');
+  const {albumKey} = await import('./reportAlbum.mjs');
+  const s=await launchFree();
+  click('.rv-report-link');
+  expect(host.querySelector('.rv-journal').open).toBe(true);
+  expect(host.querySelector('.rv-journal-strip [aria-pressed=true]').title).toBe('Piramida');
+  click('.rv-start-story');
+  expect(s.tour.walking).toBe(true);
+  expect(s.tour.destination).toBe(1);
+  click('.rv-report-toggle');
+  expect(s.session.camera.kind).toBe('first');
+  expect(host.querySelector('.rv-report-lens')).toBeTruthy();
+  const aim=()=>{
+    const f=framing(s);
+    s.session.camera.yaw+=f.heading;
+    s.session.camera.pitch+=f.tilt;
+  };
+  aim();
+  await frame();
+  const progress=s.tour.report.progress;
+  expect(progress).toBeGreaterThan(0);
+  click('.rv-city-toggle');
+  await frame();
+  expect(s.tour.report.progress).toBe(progress);
+  click('[aria-label="Close districts"]');
+  for(let i=0;i<50 && !s.tour.report.published;i++) {
+    aim();
+    await frame();
+  }
+  expect(s.tour.report.published).toBe(true);
+  expect(host.querySelector('.rv-report-result').textContent).toContain('200/200');
+  expect(JSON.parse(localStorage.getItem(albumKey))[1].score).toBe(200);
+  click('[aria-label="Pause"]');
+  click('.rv-live-pause .rv-back');
+  await frame();
+  expect(last().tour.report.album[1].score).toBe(200);
+  expect(last().tour.report.lens).toBe(false);
+  expect(last().tour.report.district).toBe(-1);
+  expect(localStorage.getItem(saveKey)).toEqual(save);
+});

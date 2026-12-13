@@ -14,7 +14,7 @@ const phrases = {
 const novaVoices = ['novaRush', 'novaLift', 'novaSkip', 'novaRise'];
 const novaPops = ['nova', 'novaDouble', 'novaCascade'];
 
-type Cue = keyof typeof phrases | ArtCue | 'cheer' | 'encore'
+type Cue = 'shutter' | keyof typeof phrases | ArtCue | 'cheer' | 'encore'
   | 'clashBeat' | 'clashCall' | 'clashCounter' | 'clashBreak'
   | 'lineWarning' | 'disoriented' | 'marcherHeld' | 'surrender'
   | import('./neon.mjs').NeonCue | 'splash' | 'drain' | 'crackle' | 'brake' | 'carDoor' | 'passBy' | 'novaPulse';
@@ -627,6 +627,11 @@ export class MarchAudio {
       return;
     }
     switch (name) {
+      case 'shutter':
+        this.note(now, 0, .032, .12);
+        this.note(now + .036, 0, .045, .09);
+        this.note(now + .074, 1047, .1, .064);
+        return;
       case 'novaPulse': {
         if (this.ctx.state!=='running' || !this.master || !this.noise || this.arcadeVoices.size>=voiceLimit) return;
         const index = this.pulse++;

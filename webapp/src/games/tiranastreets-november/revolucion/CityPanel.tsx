@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, ChevronDown, Footprints, MapPin, Navigation2, Users, X } from 'lucide-react';
+import { ReportControl, ReportJournal, type ReportView, type ReportAction } from './Reportage';
 import { districts } from './cityWalk.mjs';
 import './cityPanel.css';
 import { RouteMap, type MapPosition } from './RouteMap';
@@ -21,7 +22,7 @@ type CityView = MapPosition & {
 };
 
 type CityProps = {
-  onBrowse?: (active:boolean)=>void, view: CityView, choose: (id: number) => void, enter: () => void, leave: () => void
+  report?:ReportView|null, reporting?:ReportAction, onBrowse?: (active:boolean)=>void, view: CityView, choose: (id: number) => void, enter: () => void, leave: () => void
 };
 
 const meters = (distance: number) => Math.ceil(distance) + ' m';
@@ -40,7 +41,8 @@ function stopActivation(event: KeyboardEvent<HTMLButtonElement>) {
   if (event.code === 'Enter' || event.code === 'Space') event.stopPropagation();
 }
 
-export function CityPanel({ view: v, choose, enter, leave, onBrowse }: CityProps) {
+export function CityPanel({ view: v, choose, enter, leave, onBrowse, report, reporting }: CityProps) {
+  const [journalOpen, setJournalOpen] = useState(false);
   const [open, setOpen] = useState(false);
   const sheet = useRef<HTMLDialogElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -78,6 +80,7 @@ export function CityPanel({ view: v, choose, enter, leave, onBrowse }: CityProps
   function close() {
     sheet.current?.close?.();
     setOpen(false);
+    setJournalOpen(false);
     toggle.current?.focus({ preventScroll: true });
   }
 
@@ -96,6 +99,14 @@ export function CityPanel({ view: v, choose, enter, leave, onBrowse }: CityProps
       </span>
       <ChevronDown size={15} aria-hidden="true" />
     </button>
+    {report && reporting && <>
+      <ReportControl report={report} action={reporting}/>
+      {(report.published || report.district<0) && <button className="rv-report-link" type="button"
+        onKeyDown={stopActivation} aria-haspopup="dialog" lang="sq"
+        onClick={()=>{setJournalOpen(true);setOpen(true);}}>
+        {report.published?'Albumi':'Reportazh'} · {report.count}/7
+      </button>}
+    </>}
     {suggest && next >= 0 && <button type="button" className="rv-city-next" lang="sq"
       title={districts[next].name} onKeyDown={stopActivation} onClick={()=>choose(next)}>
       <Footprints size={17} aria-hidden="true"/><span>Drejt {districts[next].short}</span>
@@ -118,6 +129,9 @@ export function CityPanel({ view: v, choose, enter, leave, onBrowse }: CityProps
           </div>
           <button type="button" aria-label="Close districts" onClick={close}><X size={19} /></button>
         </header>
+        {report && reporting && <ReportJournal report={report} here={v.walking && v.nearby>=0?v.nearby:v.district}
+          distances={v.distances} expanded={journalOpen}
+          select={action=>{close();reporting(action);}}/>}
         {v.origin && <RouteMap position={v} initial={target?v.destination:next>=0?next:v.district}
           won={v.completed} lost={v.contest?.police??[]} travel={go}/>}
         <p lang="sq">Për udhëzime, prek një numër dhe pastaj “Nisu”, ose zgjidh një lagje nga lista.

@@ -8,6 +8,16 @@ The launch screen starts with 100 participants, including 70 marchers at Skënde
 
 The shared city uses the same street geometry and model libraries as Career. Outside the active gathering, a local pool can show three civilian cars, one articulated bus and eight pedestrians. The routes span 27 traffic streams and 351 stretches of pavement. Sixty pairs of pedestrians can chat and walk together. Seven passengers wait near mapped bus stops. Both use the regular pool. Traffic yields to Turi and follows mapped stops. These vehicles are scenery with independent movement. They have no player driving controls or physical impact response.
 
+### Zërat e Tiranës
+
+Open **Reportazh** during Free Protest. Pick a district in the album, choose **Nis reportazhin** and follow the ordinary route arrows. You can travel by kart. Park and walk the last few metres. The orange halo marks your first subject. **Hap kamerën** or **O** opens a first-person view. Drag to centre the subject, adjust the angle if prompted, and stand still until the shutter clicks. Follow the next cue for the second frame. You can also pan with J/L, tilt with I/K and zoom with pinch or +/−.
+
+Each of the seven stories pairs two views of the gathering, Turi Press or the media van. Turi Press can face the player and raise his own phone during a take. Keep each scene centred for 1.25–1.75 seconds. Drifting or moving too quickly drains the recording meter. The map and pause menu freeze it. Closing the camera retains a completed first frame. Joining a gathering, changing routes or restarting drops an unfinished pair.
+
+Every completed report earns up to 200 album points. In one run the first report from each district restores up to 30 stamina and grants at least eight seconds of sprint. The seventh grants twenty seconds. Retaking the same district can improve its score. **Albumi** opens your local spreads and suggests another nearby district. Reports leave the city's win tally unchanged.
+
+The journal keeps the best spread per district in `tirana27.revolucion.press.v1`, separately from chapter progress. Both thumbnails come from the game canvas. No device camera, microphone, uploads or account rewards are involved. If readback fails, the score still counts. If browser storage is unavailable, the album lasts for the current run.
+
 ### Winning the city
 
 The first side to win four of seven districts wins the tour. The upper left shows both tallies, Turi’s health and a local control strip. Green represents the marchers and blue represents the police. The two recovery counts follow that same order. Each street gets one result per run.
@@ -29,7 +39,7 @@ The city shared with Racing adds [mapped kiosks and specialty shop displays](tir
 
 ### Walking between gatherings
 
-Start Free Protest. Turi starts at Skënderbej unless you change the optional **Starting district**. The opening event sets the scene for a fictional gathering. The director then responds to the crowd.
+Start Free Protest. Turi starts at Piramida unless you change the optional **Starting district**. The opening event sets the scene for a fictional gathering. The director then responds to the crowd.
 
 | District | Landmark in the game | Opening event |
 | --- | --- | --- |
