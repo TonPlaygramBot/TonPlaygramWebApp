@@ -5,6 +5,7 @@ import type {RoyaleRelayView} from './royaleRelay.mjs';
 import {buildRoyaleMiniMapRoads,projectRoyaleMiniMap,royaleMapFrame} from './royaleMiniMap.mjs';
 
 const compass=['N','NE','E','SE','S','SW','W','NW'];
+const bearing=(degrees:number)=>compass[(Math.round(degrees/45)+8)%8];
 type Props={
  zone:{x:number;z:number;radius:number;anchorX?:number;anchorZ?:number};
  supply?:RoyaleSupplyView;
@@ -24,7 +25,11 @@ export function RoyaleMiniMap({zone,player,roads,supply,ally,brief,relay}:Props)
  const beacon=relay&&!relay.claimed?projectRoyaleMiniMap({...relay,heading:0},zone,frame):null;
  const cutoff=brief?.cutoff;
  const walk=marker.outside||cutoff?brief?.walk:null;
- const direction=walk?compass[(Math.round(walk.degrees/45)+8)%8]:'';
+ const direction=walk?bearing(walk.degrees):'';
+ const trail=walk?.trail;
+ const route=(!marker.offMap&&trail?trail.points:[]).map(p=>projectRoyaleMiniMap({...p,heading:0},zone,frame));
+ const endpoint=route[route.length-1];
+ const path=endpoint?`M${marker.x} ${marker.y}`+route.map(p=>`L${p.x.toFixed(2)} ${p.y.toFixed(2)}`).join(''):'';
  const distance=Math.ceil(Math.max(0,Math.hypot(zone.x-player.x,zone.z-player.z)-zone.radius));
  const finalTime=brief?.roundSeconds;
  const planned=brief&&brief.phase!=='final'&&!(brief.phase==='showdown'&&!brief.seconds)?projectRoyaleMiniMap(player,brief.final,frame):undefined;
@@ -48,6 +53,11 @@ export function RoyaleMiniMap({zone,player,roads,supply,ally,brief,relay}:Props)
     <line x1={marker.x} y1={marker.y} x2={beacon.x} y2={beacon.y} strokeDasharray="2 3" opacity=".72"/>
     <path transform={`translate(${beacon.x} ${beacon.y})`} d="M-4-3 0 0 4-3M-4 1 0 4 4 1"/>
    </g>}
+   {endpoint&&<g fill="none" strokeLinecap="round" strokeLinejoin="round">
+    <path d={path} stroke="#18232e" strokeWidth="5"/>
+    <path d={path} stroke="#ffb05f" strokeWidth="2.6"/>
+    {!endpoint.offMap&&<circle cx={endpoint.x} cy={endpoint.y} r="3.4" fill="#19232a" stroke="#ffce88" strokeWidth="1.6"/>}
+   </g>}
    {cache&&<path transform={`translate(${cache.x} ${cache.y})`} d="M0-5 5 0 0 5-5 0Z" fill={supply?.status==='ready'?cacheTint:'#27383d'} stroke={cacheTint} strokeWidth="1.4"/>}
    {teammate&&<circle cx={teammate.x} cy={teammate.y} r="3.5" fill="#91e7ff" stroke="#153d55" strokeWidth="1"/>}
    <g transform={`translate(${marker.x} ${marker.y}) rotate(${marker.heading})`}>
@@ -64,6 +74,9 @@ export function RoyaleMiniMap({zone,player,roads,supply,ally,brief,relay}:Props)
   <span>{status}</span>
   {(walk||marker.outside)&&<strong className="tsc-royale-return">
    {walk&&<b>{walk.detour?'TURN':'GO'} {direction}</b>}
+   {trail&&<small className="tsc-royale-leg">{trail.next
+    ?`Next ${bearing(trail.next.degrees)} in ${trail.next.meters} m`
+    :`Path · ${trail.meters} m`}</small>}
    {marker.outside&&<small>{distance} m to edge</small>}
   </strong>}
   {finalTime!=null&&finalTime<=25&&<span className="tsc-royale-clock-label">Round ends in {finalTime} seconds</span>}

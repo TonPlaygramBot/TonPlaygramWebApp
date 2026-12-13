@@ -190,6 +190,14 @@
   font-variant-numeric:tabular-nums;
 }
 .tsc-royale-return small {font-size:10px}
+.tsc-royale-return .tsc-royale-leg {
+  flex:1 0 100%;
+  font-weight:700;
+  line-height:1.35;
+  color:#f7e2be;
+  background:#24313a;
+  border-radius:3px;
+}
 .tsc-royale-minimap .tsc-royale-clock-label {
   position:absolute;
   clip-path:inset(50%);

@@ -78,3 +78,24 @@ describe('Battle Royale safe return',()=>{
   expect(html).toContain('FINAL ZONE');
  });
 });
+
+describe('Checked route in the Battle Royale compass',()=>{
+ const points=[{x:-4,z:3},{x:-2,z:3},{x:0,z:2}];
+ const brief={phase:'showdown',seconds:0,final:{x:0,z:0,radius:5},outside:true};
+ const read=trail=>renderToStaticMarkup(<RoyaleMiniMap roads={[]} zone={brief.final}
+   player={{...player,x:-7}} brief={{...brief,walk:{degrees:135,detour:true,trail}}}/>);
+ it('separates distance to the ring from the next turn along a checked detour',()=>{
+  const html=read({points,meters:9,next:{degrees:90,meters:4}});
+  expect(html).toContain('TURN SE');
+  expect(html).toContain('Next E in 4 m');
+  expect(html).toContain('2 m to edge');
+  expect(html).toContain('stroke-width="2.6"');
+ });
+ it('shows the length of a straight path and falls back to only the heading while searching',()=>{
+  expect(read({points,meters:9,next:null})).toContain('Path · 9 m');
+  const fallback=read(undefined);
+  expect(fallback).toContain('TURN SE');
+  expect(fallback).not.toContain('tsc-royale-leg');
+  expect(fallback).not.toContain('stroke-width="2.6"');
+ });
+});

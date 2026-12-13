@@ -1,33 +1,34 @@
-// Both the optional recovery beacons and the ring compass check a copy of
-// the real avatar capsule. Never steer the player or move the camera here.
-const raise=({x,y,z})=>({x,y:y+1,z});
-export function walkSegment(world,q,dx,dz,cars){
- const x=q.x+dx,z=q.z+dz,from=raise(q);
- if(world.move(q,dx,dz,1.78,.28)||Math.hypot(x-q.x,z-q.z)>.08)return false;
- const floor=world.surface(q.x,q.z,q.y+.28);
- if(!Number.isFinite(floor)||Math.abs(q.y-floor)>.32||!world.clearance(q,1.78,.42))return false;
- q.y=floor;
- return world.clear(from,raise(q),cars);
-}
+import {ReturnRoute,walkSegment} from './royaleReturnRoute.mjs';
+export {walkSegment};
 
 const turns=[0,Math.PI/4,-Math.PI/4,Math.PI/2,-Math.PI/2];
 const stride=.9;
-// This is a suggestion for the next few steps, not a promise of a path
-// through streets we haven't checked. Try the direct return first, then
-// retain the same side of a detour until the direct walk opens up again.
+// Keep the short compass as an immediate fallback while a longer path
+// is still being checked, or when the local search cannot find a way out.
 export class RingCompass {
  side=1;
+ plan=null;
  bearing=null;
- step(sim,destination){
+ step(sim,destination,now){
   const {player:p,body,world}=sim;
   this.bearing=null;
   if(!destination||!body?.grounded||!Number.isFinite(body.y)||p.carId||p.aircraftId||p.health<=0){
+   this.plan=null;
    this.side=1;
    return;
   }
   const dx=destination.x-p.x,dz=destination.z-p.z;
   if(Math.hypot(dx,dz)<stride)return;
   const angle=Math.atan2(dz,dx),cars=sim.cars();
+  if(Number.isFinite(now)&&Number.isFinite(destination.radius)){
+   const start={x:p.x,z:p.z,y:body.y};
+   if(!this.plan?.current(start,destination,now))this.plan=new ReturnRoute(start,destination,now,this.side);
+   const route=this.plan.advance(world,start,destination,cars);
+   if(route){
+    this.bearing={...start,...route};
+    return;
+   }
+  }else this.plan=null;
   // A blocked direction costs one or two short sweeps. At most five
   // headings are tested per AI tick. No opponent positions are consulted.
   for(const turn of turns){
@@ -43,6 +44,6 @@ export class RingCompass {
   const b=this.bearing,{player:p,body}=sim;
   if(!b||p.carId||p.aircraftId||!body?.grounded||p.health<=0||
     Math.abs(b.y-body.y)>.32||Math.hypot(b.x-p.x,b.z-p.z)>1.25)return null;
-  return {degrees:b.degrees,detour:b.detour};
+  return {degrees:b.degrees,detour:b.detour,...(b.trail?{trail:b.trail}:{})};
  }
 }

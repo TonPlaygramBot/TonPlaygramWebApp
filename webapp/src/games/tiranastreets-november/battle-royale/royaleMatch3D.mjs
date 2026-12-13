@@ -499,7 +499,7 @@ export class RoyaleMatch3D{
    this.relays.step(sim,this.ally,this.time,elapsed,ringAt);
    const future=ringAt(Math.min(ROUND_LIMIT,this.time+EDGE_LOOKAHEAD));
    // Use the live ring for re-entry and the approaching ring while safe.
-   this.compass.step(sim,gap(p,center)>radius?center:gap(p,future)>future.radius?future:null);
+   this.compass.step(sim,gap(p,center)>radius?{x,z,radius}:gap(p,future)>future.radius?future:null,this.time);
   }
  }
  cueAlly(){
