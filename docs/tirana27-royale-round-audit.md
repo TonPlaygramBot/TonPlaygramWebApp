@@ -35,3 +35,46 @@ The search checks the same capsule, ground, ceiling and vehicle constraints as r
 Zoom backs out for a returning player within the cached street view. A final countdown shows the last 25 seconds of the 135-second round, including any last pause in ring movement. The clock follows simulation time and freezes with the match.
 
 Run `node --test --test-isolation=none webapp/src/games/tiranastreets-november/battle-royale/*.test.mjs test/tirana27-royale-relay.test.mjs` for local rules, the real-world collision fixture and compass checks. Run `npm run test:navigation --prefix webapp -- RoyaleRelay` for HUD states.
+
+## Local Solo and Duo movement
+
+The existing match clock drives every runner. The round seed and seat index
+give each entrant a stable walking pace, endurance threshold, destination
+sequence and rhythm for returning to safety. A different seed changes the
+early routes as well as the final circle. A short break from a prolonged
+contest sends an entrant back to exploring while the ring still has room.
+During the last close, the return and release thresholds scale with the
+radius so participants can resume playing inside the five-metre circle.
+
+- Runners spend stamina on actual running distance. Tired runners slow down,
+  regain energy while walking or resting, and keep moving if the ring requires
+  it. Rest gives no health or score. An invalid floor change or sudden world
+  correction cannot move the avatar in one step.
+- Every movement goal uses local spacing. After repeated loss of progress,
+  the match shares the player's street path checker across the entrants.
+  Only one runner can advance a route search per update, with up to four
+  candidate edges per update and 24 per search. Ordinary movement still
+  checks collision at each stride. A blocked plan can fail on disconnected
+  floors or an enclosed street.
+- A Duo teammate can catch up after separation, retrace a short bend and
+  come closer when Turi starts an existing recovery relay. At most 18
+  ground samples survive for six seconds in the current round. A jump,
+  vehicle change or sudden position change clears them. Only a completed
+  relay can restore health, subject to the existing distance, floor and
+  visibility checks. The manual **Come here** cue still works.
+- Animation reads each contestant's movement, current effort, intent and
+  stamina. The round owns this state. Career progress, player inventory,
+  scoring limits and weekly rewards remain separate.
+
+The test below checks the active 30-seat Duo simulation for 24 seconds on
+the Tirana collision map with a stationary player. Its diagnostic counts
+runners travelling more than two metres, changes of intent and effort,
+use of stamina and detour work. The update count measures AI decisions.
+Rendering, network play and device frame rates require separate checks.
+
+```sh
+node --test --test-isolation=none --test-concurrency=1 \
+  test/tirana27-royale-entrants.test.mjs \
+  webapp/src/games/tiranastreets-november/battle-royale/royaleEntrants.test.mjs \
+  webapp/src/games/tiranastreets-november/battle-royale/royaleMatch3D.test.mjs
+```
