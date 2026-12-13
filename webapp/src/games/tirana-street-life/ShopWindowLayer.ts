@@ -70,7 +70,7 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms) {
       vec2 panel=(vShopUV+.24*slope)*vRoom.zw-vec2(.09,.43);
       float footprint=max(fwidth(panel.x),fwidth(panel.y));
       float span=min(vRoom.z*.36,1.68);
-      if(fitting>.5&&depth>.24&&panel.x>0.&&panel.x<span&&panel.y>0.&&panel.y<1.24){
+      if(fitting>.5&&fitting<3.5&&depth>.24&&panel.x>0.&&panel.x<span&&panel.y>0.&&panel.y<1.24){
         float level=panel.y/.4;
         float row=floor(level);
         bool books=fitting==2.;
@@ -93,6 +93,92 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms) {
         vec3 display=mix(goods,strip,shelf);
         float fade=1.-smoothstep(.026,.077,footprint);
         interior=mix(interior,display,.92*fade);
+      }
+      // Low-relief window displays on the two western shopping streets.
+      // Keep the foreground panel inside the left display pane. A ray that
+      // reaches a side wall first must not reveal a floating shop fitting.
+      float bay=min(vRoom.z*.31,1.55);
+      panel.y+=.21;
+      if(fitting>3.5&&depth>.24&&footprint<.068&&panel.x>0.&&panel.x<bay&&panel.y>0.&&panel.y<1.24){
+        vec2 q=panel/vec2(bay,1.24);
+        vec3 art=interior;
+        float drop=1.-smoothstep(.025,.19,abs(q.y-.08));
+        art*=1.-.49*drop*smoothstep(.0,.09,min(q.x,1.-q.x));
+        vec3 bronze=vec3(.67,.45,.22);
+        vec3 ivory=vec3(.86,.78,.63);
+        float seed=mod(flags,2.);
+        if(fitting==4.){
+          // A rail with hanging clothes, shoulder slopes and a collar.
+          vec2 v=vec2(abs(fract(q.x*3.)-.5),q.y);
+          float style=mod(floor(q.x*3.)+seed,3.);
+          if(abs(q.y-.94)<.009||v.x<.026&&q.y>.81&&q.y<.95||abs(q.x-.5)>.49&&q.y<.94)art=bronze;
+          float hem=.095+.058*style;
+          float sleeve=step(.31,v.x);
+          if(v.x<.41+.10*(.42-v.y)&&v.y>hem+sleeve*(.27-hem)&&v.y<.86-v.x*.19){
+            vec3 dye=style<.5?vec3(.028,.047,.064):style<1.5?vec3(.23,.043,.033):vec3(.49,.40,.28);
+            art=dye*(.52+.37*v.y+.18*cos(41.*v.x))*(1.-.44*sleeve);
+            if(v.y>.70+v.x*.57)art=vec3(.029,.023,.018);
+            if(v.x<.012&&v.y<.72)art*=.53;
+          }
+        }else if(fitting==5.){
+          // Machined wheel on a showroom plinth. Use metres for the circle.
+          vec2 v=abs(panel-vec2(bay*.5,.58));
+          float r=length(v);
+          float rimLight=.7+.51*(panel.y-.58);
+          if(r<.448)art=vec3(.012+.009*cos(122.*r))*rimLight;
+          float spoke=min(min(v.x,v.y),abs(v.x-v.y)*.707);
+          if(r<.343&&(r>.308||spoke<.022||r<.081))
+            art=mix(vec3(.073,.084,.095),vec3(.63,.68,.73),smoothstep(.005,.022,spoke))*rimLight;
+          if(abs(r-.403)<.006||r<.033)art=vec3(.05)*rimLight;
+          if(q.y<.106)art=mix(vec3(.043),bronze,step(.085,q.y));
+        }else if(fitting==6.){
+          // Upholstered showroom seat, stitched cushions and timber feet.
+          float x=abs(q.x-.5);
+          vec3 fabric=mix(vec3(.066,.18,.14),vec3(.23,.11,.056),seed);
+          if(x>.34&&x<.39&&q.y<.16)art=vec3(.061,.036,.019);
+          vec2 cushion=abs(vec2(x-.19,q.y-.431));
+          if(length(max(cushion-vec2(.14,.13),0.))<.049)
+            art=fabric*(.33+1.8*(q.y-.26))*smoothstep(.001,.026,x);
+          if(x<.43&&q.y>.104&&q.y<.286)art=fabric*(.31+.61*smoothstep(.19,.28,q.y));
+          if(x<.38&&abs(q.y-.28)<.007)art*=.27;
+          if(abs(x-.412)<.058&&q.y>.115&&q.y<.418-19.*(x-.412)*(x-.412))
+            art=fabric*(.51+.63*smoothstep(.31,.41,q.y));
+          vec2 pillow=mat2(.956,.292,-.292,.956)*vec2(x-.24,q.y-.412);
+          if(length(max(abs(pillow)-.079,0.))<.029)
+            art=mix(bronze,ivory,smoothstep(-.12,.112,pillow.y))*(.64+.28*smoothstep(-.04,.1,pillow.x));
+        }else if(fitting==7.){
+          // Framed original abstract landscape.
+          vec2 edgeDist=abs(q-.5);
+          if(q.y<.16&&abs(edgeDist.x-.23)<.019)art=vec3(.096,.054,.027);
+          if(edgeDist.x<.46&&edgeDist.y<.39)art=bronze;
+          if(edgeDist.x<.44&&edgeDist.y<.37)art=ivory;
+          if(edgeDist.x<.39&&edgeDist.y<.32){
+            art=mix(vec3(.73,.39,.21),vec3(.21,.32,.51),q.y);
+            if(length(q-vec2(.69,.66))<.074)art=ivory;
+            if(q.y<.61-abs(q.x-.31)*.59)art=vec3(.08,.17,.22);
+            if(q.y<.48-abs(q.x-.72)*.31)art=vec3(.12,.27,.26);
+          }
+        }else if(fitting==8.){
+          // Flower buckets in two staggered rows.
+          vec2 v=fract(q*vec2(3.,2.))-.5;
+          if(v.y<-.445)art=vec3(.093,.064,.047);
+          if(abs(v.x)<.295+v.y*.21&&v.y<-.04)art=vec3(.31,.115,.049)*(.32+.91*smoothstep(-.21,.19,v.x));
+          if(length((v-vec2(0.,.098))*vec2(1.,1.43))<.475){
+            vec2 cells=q*vec2(14.,12.);
+            float tone=fract(dot(floor(cells),vec2(.547,.115)));
+            vec2 petal=fract(cells)-.5;
+            art=vec3(.028,.116,.049)*(.73+tone);
+            if(length(petal)<.18+.24*tone)
+              art=mix(vec3(.48,.058,.088),ivory,step(.63,tone))*(.53+petal.y);
+          }
+        }else{
+          vec2 v=fract(q*vec2(2.,3.));
+          if(v.y<.074)art=bronze;
+          float upper=.27+.23*(1.-smoothstep(.36,.65,v.x))-.046*cos(16.*v.x);
+          if(v.y>.078&&v.y<upper&&v.x>.08&&v.x<.92)
+            art=mix(vec3(.042,.031,.024),ivory,1.-step(.146,v.y));
+        }
+        interior=mix(interior,art,.95*(1.-smoothstep(.025,.068,footprint)));
       }
       vec2 seal = min(vMapUv,1.-vMapUv);
       float shade = .72+.28*smoothstep(.0,.045,min(seal.x,seal.y));
@@ -129,7 +215,7 @@ export class ShopWindowLayer {
     material.userData.environmentLight='business';
     material.userData.nightIntensity=.55;
     material.onBeforeCompile=glassShader;
-    material.customProgramCacheKey=()=> 'tirana-shop-room-v4';
+    material.customProgramCacheKey=()=> 'tirana-shop-room-v5';
     this.mesh=new T.InstancedMesh(geometry,material,capacity);
     this.mesh.name='Tirana · street window displays';
     this.mesh.frustumCulled=false;

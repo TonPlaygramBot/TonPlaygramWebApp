@@ -67,7 +67,7 @@ export const CITY_BUILDING_CATALOG = {
       -1,
       0
     ],
-    "features": "Pale stone, three tall entrance windows and projecting balcony. Both mapped courtyards remain open; the sculptural relief is represented by its panel only.",
+    "features": "Pale stone, three tall entrance windows and projecting balcony. Both mapped courtyards remain open. The stone panel carries an original low-relief interpretation in two registers.",
     "height": 16,
     "flagCountry": "AL",
     "source": "https://commons.wikimedia.org/wiki/File:Nd%C3%ABrtesa_e_Kryeministris%C3%AB%2C_Tiran%C3%AB._The_Building_of_the_Prime_Ministry_of_Albania._Foto_by_Dritan_Mardodaj..jpg",

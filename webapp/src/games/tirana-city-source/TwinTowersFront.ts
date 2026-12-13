@@ -79,6 +79,21 @@ function windowAtlas(width:number) {
       rect(u+.22,.15,.21,2.4,'#adc5cb22');
       rect(u+.43,.15,.04,2.4,'#dbf4f64d');
     }
+    if(lobby){
+      // Floor tiles converge behind the doors. Keep trim and highlights
+      // registered to the same glazing atlas as the canopy and lettering.
+      for(let k=-7;k<=7;k++){
+        c.beginPath();c.moveTo(k*.32,height);c.lineTo(k*.13,height-.55);
+        c.lineWidth=.019;c.strokeStyle='#d5c0a376';c.stroke();
+      }
+      for(const y of [.185,.346,.449,.51])rect(0,y,4.97,.018,'#e7c9965a');
+      for(const side of [-1,1]){
+        for(let k=0;k<11;k++)rect(side*(1.149+k*.061),.61,.029,1.55,
+           k%3?'#cead705b':'#5c382a99');
+        rect(side*1.44,2.252,.61,.061,'#ffe9bd');
+        rect(side*1.44,2.189,.7,.097,'#fed59051');
+      }
+    }
     for(let j=-2;j<=2;j++) {
       const u=x+j*pitch/5;
       rect(u,5.46,pitch/5,3.1,j%2?'#a7b6be22':'#c3d5d129');
@@ -136,8 +151,8 @@ export class TwinTowersFront {
     const steel=0xb6b9b0, bronze=0xc2a477, graphite=0x302f2e;
     this.atlas=windowAtlas(width);
     const panes=new T.Mesh(new T.PlaneGeometry(width,height),
-      new T.MeshStandardMaterial({map:this.atlas, color:this.atlas?0xffffff:0x527184,roughness:.26,metalness:.08,
-        emissiveMap:this.atlas,emissive:this.atlas?0x777777:0}));
+      new T.MeshStandardMaterial({map:this.atlas??null, color:this.atlas?0xffffff:0x527184,roughness:.26,metalness:.08,
+        emissiveMap:this.atlas??null,emissive:this.atlas?0x777777:0}));
     panes.name='Tirana:podium glazing';panes.position.set(0,height/2,.28);
     this.group.add(panes);
     for(const [base,top] of rows){
@@ -174,6 +189,20 @@ export class TwinTowersFront {
       beam(sign*2.02,1.31,.516,.47,2.62,.46,0x2c3030);
       beam(sign*1.785,1.31,.712,.062,2.62,.06,bronze);
       beam(sign*2.02,1.56,.751,.069,.81,.043,0xffdf9e);
+      // Sidelights, fluted metal reveals and two stone planters, all
+      // inside the threshold bounds and clear of the double doors.
+      for(let k=0;k<5;k++)beam(sign*(1.825+k*.037),1.285,.749,.017,2.48,.03,bronze);
+      for(const y of [.439,2.067])beam(sign*1.41,y,.47,.594,.034,.053,bronze);
+      const planterX=sign*1.49;
+      put(new T.CylinderGeometry(.212,.146,.389,12),0xa69c89,planterX,.34,.97);
+      round(planterX,.553,.97,.227,.043,0xd1bea4);
+      round(planterX,.579,.97,.183,.019,graphite);
+      for(let k=0;k<5;k++){
+        const angle=k*2.4;
+        const leaves=new T.SphereGeometry(.126,6,4).scale(.82,1.14+.39*(k%3),.77);
+        leaves.rotateZ(Math.cos(angle)*.49);
+        put(leaves,[0x37533a,0x5c773e,0x738b4b][k%3],planterX+Math.cos(angle)*.104,.704,.97+Math.sin(angle)*.095);
+      }
     }
     beam(0,2.55,.789,4.57,.135,1.02,0x4f4036);
     for(let i=-13;i<=13;i++)beam(i*.159,2.466,.787,.056,.055,.94,bronze);

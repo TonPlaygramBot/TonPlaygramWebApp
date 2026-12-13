@@ -19,10 +19,10 @@ export function drawWestSign(ctx:CanvasRenderingContext2D,x:number,y:number) {
   ctx.textAlign='center';
   ctx.textBaseline='middle';
   ctx.font='bold 23px Arial';
-  ctx.fillText('B A R',-67,2,62);
+  ctx.fillText('B A R',-70,2,57);
   ctx.fillStyle='#fff2d6';
   ctx.font='bold 36px Georgia, serif';
-  ctx.fillText('W E S T',32,2,135);
+  ctx.fillText('W E S T',36,2,125);
   ctx.restore();
 }
 
@@ -97,6 +97,12 @@ export function createWestTerrace(){
     }
     box(x,.404,cz,.473,.046,.436,iron);
     box(x,.452,cz,.435,.055,.407,0xc2a077);
+    // The vertical cane alternates in front of and behind the horizontal
+    // slats. It reads as a woven back without another transparency pass.
+    for(let i=-4;i<=4;i++){
+      box(x+i*.043,.72,cz+side*(.216+(i%2?.019:-.019)),.017,.288,.015,
+        i%2?0xd6ba88:0x996744,side*.146);
+    }
     for(let i=0;i<6;i++){
       box(x,.601+i*.048,cz+side*(.199+i*.007),.43,.039,.036,i%2?0xa27549:cane,side*.146);
     }
@@ -114,6 +120,14 @@ export function createWestTerrace(){
       turn(sx,.801,sz,.041,.03,.058,linen);
       turn(sx,.83,sz,.034,.034,.002,0x523020);
       add(handle,linen,sx+.044,.802,sz);
+      const gx=x-side*.066;
+      // Water tumblers, chamfered rims and a folded napkin beside each cup.
+      turn(gx,.761,sz,.052,.052,.005,brass,8);
+      turn(gx,.819,sz,.036,.029,.112,0x93b1b0,8);
+      turn(gx,.878,sz,.037,.036,.007,0xd0dfd7,8);
+      turn(gx,.883,sz,.031,.031,.004,0x48626b,8);
+      box(x-side*.201,.764,sz,.129,.009,.161,linen);
+      box(x-side*.201,.771,sz+.04*side,.134,.005,.011,0x54736c);
     }
   }
   function planter(x:number,center:number) {
@@ -122,6 +136,11 @@ export function createWestTerrace(){
     box(x,.357,center,.388,.017,.818,0x473a30);
     for(let i=-4;i<=4;i++){
       box(x+i*.045,.146,center+.428,.018,.306,.022,0xc4c0b4);
+    }
+    // A few flowers break the repeated foliage along the pavement rail.
+    for(let i=0;i<6;i++){
+      add(leaf,[0xc55350,0xf4d2c5,0xd77d53][i%3],x+.084*Math.cos(i*5),
+        .727+.073*Math.sin(i*4),center-.309+i*.12,.18,-.21,.06,.053,.061);
     }
     for(let i=0;i<22;i++){
       const a=i*2.4, s=Math.sin(a),c=Math.cos(a);
@@ -137,6 +156,22 @@ export function createWestTerrace(){
     table(x);
     planter(side*2.052,1.59);
     planter(side*2.052,2.514);
+    // The glazed shopfront stays behind this fluted brass wall lamp and
+    // upright dark menu frame. The central path is unobstructed.
+    const end=side*2.287;
+    box(end,1.874,.306,.116,.442,.121,iron);
+    box(end,1.87,.374,.084,.358,.047,0xffe3a9);
+    for(const y of [1.67,1.89,2.073])box(end,y,.373,.143,.027,.091,brass);
+    const mx=side*1.968;
+    box(mx,.995,.53,.063,1.161,.07,iron);
+    box(mx,.042,.53,.318,.091,.253,iron);
+    box(mx,1.373,.533,.482,.659,.059,brass);
+    box(mx,1.373,.57,.426,.613,.024,0x1a3330);
+    for(let i=0;i<7;i++){
+      box(mx-.037,1.53-i*.065,.585,i%2?.163:.231,.012,.009,linen);
+      box(mx+.139,1.53-i*.065,.585,.048,.012,.009,cane);
+    }
+    box(mx,1.617,.586,.222,.024,.01,brass);
     // Brass pull standoffs, glazed door rails and timber side panels.
     for(const y of [.942,1.414])box(side*.093,y,.188,.034,.034,.085,brass);
     box(side*.326,.196,.18,.593,.139,.036,brass);

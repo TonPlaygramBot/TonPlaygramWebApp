@@ -107,6 +107,44 @@ function clock(b,detail){
     }
   }
 }
+// The porch shares its six original columns and roof with both LODs.
+// Add open voussoirs under the lintel, with a shaded underside visible
+// through each span. The tile accents are a geometric interpretation.
+function mosqueArcade(b){
+  for(let i=0;i<6;i++){
+    const x=-7+i*2.8;
+    b.box('stone',.77,.38,.77,x,.54,9);
+    b.box('stone',.59,.16,.59,x,3.87,9);
+    b.box('pale',.75,.13,.75,x,4.01,9);
+    if(i===5)continue;
+    const arch=(j,r,z)=>[x+1.4+r*Math.cos(j*Math.PI/12),4.06+r*Math.sin(j*Math.PI/12),z];
+    for(let j=0;j<12;j++){
+      const key=j%2?'stone':'pale';
+      const a=arch(j,1.145,9.23),d=arch(j+1,1.145,9.23);
+      const e=arch(j,1.145,8.78),h=arch(j+1,1.145,8.78);
+      const l=arch(j,1.34,9.23),r=arch(j+1,1.34,9.23);
+      b.quad(key,a,l,r,d);
+      b.quad('stone',a,d,h,e);
+      b.quad('pale',h,arch(j+1,1.34,8.78),arch(j,1.34,8.78),e);
+      b.quad('tile',arch(j,1.265,9.24),arch(j,1.299,9.24),
+        arch(j+1,1.299,9.24),arch(j+1,1.265,9.24));
+      b.quad('pale',l,[l[0],5.405,9.23],[r[0],5.405,9.23],r);
+    }
+  }
+  b.box('tile',16.18,.09,.17,0,5.56,11.24);
+  for(let i=0;i<18;i++)b.box('pale',.22,.21,.3,(i-8.5)*.88,5.76,11.23);
+  // Recessed timber doors, stone reveal and two levels of window grilles.
+  b.box('stone',2.54,4.15,.17,0,2.4,7.14);
+  for(const side of [-1,1]){
+    b.box('shadow',1.04,3.67,.09,side*.55,2.19,7.26);
+    for(const y of [1.3,3.1])b.box('tile',.78,1.35,.05,side*.55,y,7.34);
+    b.box('pale',.06,.43,.06,side*.21,1.96,7.4);
+  }
+  for(let i=0;i<16;i++){
+    const a=i*Math.PI/8;
+    b.box('roof',.536,.091,.10,-8.1+Math.cos(a)*1.29,22.69,-3+Math.sin(a)*1.29,Math.PI/2-a);
+  }
+}
 function mosque(b,detail){
   b.box('stone',16,.35,17,0,.175,1);
   b.box('pale',14,7.1,14,0,3.9,0);
@@ -123,9 +161,15 @@ function mosque(b,detail){
   b.tube('roof',[-8.1,25.5,-3],[-8.1,30.5,-3],1.15,.015,detail?20:10);
   b.tube('pale',[-8.1,23.7,-3],[-8.1,25.5,-3],.65,.65,12);
   if(detail){
+    mosqueArcade(b);
     for(let i=0;i<16;i++){const a=i*Math.PI/8,x=-8.1+Math.cos(a)*1.3,z=-3+Math.sin(a)*1.3;b.tube('roof',[x,21.8,z],[x,22.7,z],.045,.045,5);}
     for(let side=0;side<4;side++)for(const x of [-4,0,4]){
+      if(side===0&&x===0)continue;
       const yaw=side*Math.PI/2,p=turn([x,3.6,7.055],yaw);
+      for(const dx of [-.27,0,.27])b.box('roof',.035,2.04,.044,...turn([x+dx,3.6,7.119],yaw),yaw);
+      for(const y of [3.28,3.93])b.box('roof',1.22,.038,.043,...turn([x,y,7.147],yaw),yaw);
+      const edge=i=>turn([x+.655*Math.cos(i*Math.PI/8),4.615+.68*Math.sin(i*Math.PI/8),7.11],yaw);
+      for(let i=0;i<8;i++)b.tri('shadow',turn([x,4.615,7.11],yaw),edge(i),edge(i+1));
       b.box('shadow',1.2,2.05,.09,...p,yaw);
       b.box('stone',1.65,.15,.17,...turn([x,2.5,7.1],yaw),yaw);
       for(const dx of [-.7,.7])b.box('stone',.13,2.2,.15,...turn([x+dx,3.65,7.12],yaw),yaw);
@@ -234,8 +278,9 @@ function museum(b,detail){
     const x=(i-2)*9;
     b.box('glass',8.2,4.28,.055,x,3.08,30.16);
     if(detail){
-      for(let j=-2;j<=2;j++)b.box('slate',.075,4.28,.075,x+j*1.38,3.08,30.23);
-      b.box('slate',8.2,.09,.075,x,4.46,30.23);
+      // Share the arcade's dark metal with the mullions (five batches).
+      for(let j=-2;j<=2;j++)b.box('shadow',.075,4.28,.075,x+j*1.38,3.08,30.23);
+      b.box('shadow',8.2,.09,.075,x,4.46,30.23);
       b.box('pale',8.3,.14,.17,x,1.01,30.30);
     }
   }
