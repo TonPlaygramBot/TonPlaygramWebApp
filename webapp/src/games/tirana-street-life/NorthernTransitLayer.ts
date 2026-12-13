@@ -218,6 +218,12 @@ export class NorthernTransitLayer {
       }
       return;
     }
+    // A narrow verge can end between the shelter and the separate footway.
+    // Keep the seat and feet on one plinth, inside the existing roof envelope.
+    const floor=row[10]-.045, top=floor+.012;
+    this.box(0x77736b,0,(top-.055)/2,0,3.536,top+.055,1.50);
+    if(detail)for(const seam of [-1,0,1])
+      this.box(0x4e5050,.884*seam,top+.001,0,.009,.002,1.49);
     for (const side of [-1,1]) {
       for (const z of [-.66,.53]) {
         this.box(ink,side*1.64,1.29,z,.077,2.58,.077);
@@ -261,7 +267,6 @@ export class NorthernTransitLayer {
       this.label(slot,true,-.82,1.626,-.53,1.36,.918);
       this.label(slot,true,-.82,1.626,-.626,1.36,.918,true);
     }
-    const floor=row[10]-.045;
     if (row[7]) {
       const y = floor + .46;
       for (const x of [-.94,.94]) {

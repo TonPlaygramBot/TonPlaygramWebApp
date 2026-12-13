@@ -18,6 +18,8 @@ Data © OpenStreetMap contributors, [ODbL 1.0](https://www.openstreetmap.org/cop
 
 The offline planner checks road, cycle and footpath widths, buildings, water, walls, existing signs, trees, street fixtures and neighbouring placements. Of 367 bus points, 256 keep their original position and 111 move outward on the same side of the street by at most 3.3 m. Only 58 stops have both a shelter tag and room for a full canopy. The others receive a marker. A bench tag enables seating at 52 of the shelters. Exact stand points require a mapped capacity and type. Geometry represents up to three stands and one nearby decorative bicycle per site. Their arrangement, occupancy, surface level and the shelter designs are estimates. No additional cycling lanes were inferred from a road name.
 
+All 58 shelters have a stone plinth within the existing roof envelope. This supports seats on the narrow verges between mapped pavements, including Karl Topia. The plinth follows the local pavement level and shares the existing instanced frames.
+
 Bus and bicycle furniture uses up to five instanced draws and one 704 × 2048 label atlas, created only on the first stop view. The [taxi layer](tirana-taxi-ranks.md) has its own budget. Normal quality selects 16 stops within 185 m and eight stand sites within 95 m. Battery selects eight stops within 95 m and four stands within 53 m. Detailed bicycles appear within 62 m or 34 m respectively. Race ribbons can exclude further sites.
 
 ## West and central route signs

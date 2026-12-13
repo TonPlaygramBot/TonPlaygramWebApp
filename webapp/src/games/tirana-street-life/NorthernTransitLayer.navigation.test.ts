@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {groundHeight} from "../tirana-east/terrainCore.mjs";
 import { afterEach, expect, test, vi } from 'vitest';
 import { NorthernTransitLayer } from './NorthernTransitLayer';
 import { DESTINATIONS, ONWARD, PLATFORMS, STOP_NAMES, CENTRAL_LINES } from './transitBoards.mjs';
@@ -172,6 +173,29 @@ test('one fascia atlas serves two-sided posts and separate shelter cards within 
     const frame=layer.group.getObjectByName('Frames, seats and posts') as T.InstancedMesh;
     expect(frame.castShadow).toBe(true);
     layer.update(2,{x,z},true);expect(frame.castShadow).toBe(false);
+    layer.dispose();
+  }
+});
+
+test('shelter seats on verges have a plinth below their feet at the local pavement height',()=>{
+  canvas();
+  for(const target of [.08,.23]){
+    const row=TRANSIT_SITES.find(r=>r[4]==='shelter'&&r[10]===target)!;
+    const [,x,z,yaw]=row;
+    const layer=new NorthernTransitLayer((u,v)=>u!==x||v!==z);
+    const frame=layer.group.getObjectByName('Frames, seats and posts') as T.InstancedMesh;
+    for(const [tick,offset] of [0,66].entries()){
+      layer.update(tick+1,{x:x+offset,z},true);
+      const inverse=new T.Matrix4().makeRotationY(yaw).setPosition(x,groundHeight(x,z),z).invert();
+      const pose=new T.Matrix4();
+      frame.getMatrixAt(0,pose);
+      const m=pose.premultiply(inverse).elements;
+      expect(m[13]-m[5]/2).toBeLessThan(0);
+      expect(m[13]+m[5]/2).toBeCloseTo(target+.012,4);
+      expect(m[0]/2).toBeGreaterThan(1.64+.155/2);
+      expect(m[10]/2).toBeGreaterThan(.66+.155/2);
+      expect(Math.hypot(m[0],m[10])*.5).toBeLessThan(1.96);
+    }
     layer.dispose();
   }
 });
