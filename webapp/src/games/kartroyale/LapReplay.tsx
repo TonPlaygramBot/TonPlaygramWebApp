@@ -5,7 +5,7 @@ import type {RecordedLap} from './ghostLap.mjs';
 import {defaultPair,replayScene} from './replayCurves';
 import './lapReplay.css';
 
-type Props={entries:readonly RecordedLap[];circuit:string};
+type Props={entries:readonly RecordedLap[];circuit:string;onPractice?:(entry:RecordedLap,sector:number)=>boolean};
 const label=(lap:number)=>lap?'Lap '+lap:'Prior best';
 const colours=['#baff68','#64dffc'];
 const rates=[.5,1,2,4];
@@ -24,11 +24,12 @@ export function LapReplay(props:Props) {
   </>;
 }
 
-export function ReviewDialog({entries,circuit,close}:Props & {close:()=>void}) {
+export function ReviewDialog({entries,circuit,close,onPractice}:Props & {close:()=>void}) {
   const modal=useRef<HTMLDialogElement>(null);
   const [a,b]=defaultPair(entries);
   const [first,setFirst]=useState(a);
   const [second,setSecond]=useState<RecordedLap|undefined>(b);
+  const [practiceError,setPracticeError]=useState(false);
   const [sector,setSector]=useState(0);
   const [elapsed,setElapsed]=useState(0);
   const [rate,setRate]=useState(1);
@@ -37,6 +38,7 @@ export function ReviewDialog({entries,circuit,close}:Props & {close:()=>void}) {
   const {duration,series}=scene;
   const ended=elapsed>=duration;
   const focus=first.ghost.sectors.map((s,i)=>s-(second?.ghost.sectors[i]??0));
+  const drill=sector||(second&&Math.max(...focus)>0?1+focus.indexOf(Math.max(...focus)):1);
   const gap=second?series[0].duration-series[1].duration:0;
   const frames=series.map(s=>s.frame(elapsed));
   const seek=(time:number)=>{setPlaying(false);setElapsed(time);};
@@ -139,6 +141,11 @@ export function ReviewDialog({entries,circuit,close}:Props & {close:()=>void}) {
         {second&&<span>{delta(i?focus[i-1]:first.ghost.time-second.ghost.time)}</span>}
       </button>)}
     </div>
+    {onPractice&&<button type="button" className="rr-practice-start" onClick={()=>{
+      if(onPractice(first,drill))close();
+      else setPracticeError(true);
+    }}>Drive S{drill} · {label(first.lap)} <span>{formatTime(first.ghost.sectors[drill-1])}<ArrowRight size={17}/></span></button>}
+    {practiceError&&<p role="alert">This recording does not match the circuit. Try another lap or sector.</p>}
     <footer>
       {second?`Compare ${label(first.lap).toLowerCase()} with ${label(second.lap).toLowerCase()}. Negative splits are faster. `:''}
       Tap a sector to restart from its gate. Drag the speed graph to scrub.

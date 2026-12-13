@@ -1,0 +1,18 @@
+.kr-app .rr-trace .rr-practice-start{display:flex;align-items:center;justify-content:space-between;padding:11px 14px;background:#bcf776;color:#0a2224;border:0;border-radius:12px;width:100%;min-height:44px;font-size:14px;font-weight:900;margin-top:8px}
+.rr-practice-start span{display:flex;align-items:center;gap:7px;font-variant-numeric:tabular-nums;font-size:12px}
+.rr-remake .rr-sector-panel.rr-practice-coach{align-items:center;gap:3px;top:102px;font-size:11px;max-width:224px;margin:auto;background:#081728e6;border:1px solid #abdaef4a;border-radius:12px;padding:7px;box-shadow:0 3px 10px #0004}
+.rr-practice-coach>div{width:100%;height:4px;background:#244958;border-radius:8px;overflow:hidden}
+.rr-practice-coach i{display:block;height:100%;background:#73f1ff}
+.kr-results.rr-practice-report{text-align:center;max-width:390px}
+.rr-practice-report h2{font-size:25px;margin:12px 0 4px}
+.rr-practice-report>strong{display:block;font-size:32px;font-variant-numeric:tabular-nums}
+.rr-practice-report dl{display:flex;justify-content:space-evenly;padding:14px 0;background:#081728a6;border:1px solid #abdaef40;border-radius:14px;font-size:11px}
+.rr-practice-report dt{color:#c6d6e3}
+.rr-practice-report dd{margin:4px 0 0;font-weight:800;font-variant-numeric:tabular-nums;font-size:15px}
+.rr-practice-report button{margin-top:8px}
+@media(max-height:500px){.rr-remake .rr-sector-panel.rr-practice-coach{top:72px;flex-direction:row;max-width:300px;justify-content:space-evenly}.rr-practice-coach>div{display:none}}
+@media(max-width:599px) and (orientation:portrait){
+  .rr-remake .rr-sector-panel.rr-practice-coach{top:calc(var(--rr-safe-top) + 62px)}
+}
+/* Keep the pedals in their normal positions without advertising unavailable items. */
+.rr-remake .rr-practice-ui .kart-item{visibility:hidden}

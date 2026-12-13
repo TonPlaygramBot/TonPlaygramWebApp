@@ -13,6 +13,9 @@ import { RaceChase } from './RaceChase';
 import { createKartStage, placeGarageCamera } from './KartStage';
 import * as T from 'three';
 import {createCaptainGrid} from './captainDuel.mjs';
+import {createSectorPractice,type SectorPractice,type SectorStatus} from './sectorPractice.mjs';
+import {createSectorGuide} from './SectorGuide';
+import type {RecordedLap} from './ghostLap.mjs';
 import {GhostRecorder,ghostKey,ghostOpacity,raceGhostKey,sampleGhost,type GhostLap} from './ghostLap.mjs';
 import {trialStandings} from './raceFormats.mjs';
 import {rivalIntervals,type RivalInterval,type RaceTelemetry,type Powertrain} from './raceTelemetry.mjs';
@@ -103,6 +106,7 @@ type BranchDriver=ReturnType<typeof createCityBranchDriver>;
 type BranchGate=BranchDriver['gates'][number];
 type CityRival=ReturnType<typeof createCitySprintRivalPolicy>;
 export interface Frame {
+  practice?:SectorStatus;
   pace?:PaceGap;
   openSprint?:OpenSprintStatus;
   careerSupplies?: {rocket:number;shield:number};
@@ -1319,6 +1323,10 @@ export class KartRenderer {
     this.ghostRecorder=null;
   }
   private resetActionModes(){
+    if(this.practice){
+      this.releasePracticeGuide(this.practice.guide);
+      this.practice=undefined;
+    }
     this.clearGhost();
     this.circuitPace=undefined;
     this.openSprint=undefined;this.branchSprint=undefined;this.localReplay=undefined;this.localHighlights=createLocalRaceHighlights();
@@ -1396,14 +1404,65 @@ export class KartRenderer {
     this.combatEmpPulse = false;
     return input;
   }
+  // Leave the finished race and its recorder intact. Practice uses a new
+  // driver in the same 3D world, without remounting the city or the HUD.
+  private practice?:{
+    run:SectorPractice;guide:T.Group;grid:Racer[];raceTime:number;
+    done:(status:SectorStatus)=>void;
+  };
+  startSectorPractice(entry:RecordedLap,sector:number,done:(status:SectorStatus)=>void){
+    if(this.network||this.localReplay||this.timeTrial||!this.ghostRecorder?.review?.includes(entry)||
+      (this.state!=='finished'&&!(this.practice&&this.paused)))return false;
+    const grid=this.practice?.grid??this.racers;
+    const player=grid.find(r=>r.id===this.me);
+    if(!player)return false;
+    const run=createSectorPractice(this.track,entry,sector,player);
+    if(!run)return false;
+    const guide=createSectorGuide(this.track,run);
+    const raceTime=this.practice?.raceTime??this.time;
+    if(this.practice)this.releasePracticeGuide(this.practice.guide);
+    this.practice={run,guide,grid,raceTime,done};
+    this.world.add(guide);
+    this.racers=[run.racer];
+    this.time=0;this.accumulator=0;this.countdown=2;
+    this.state='countdown';this.paused=false;
+    this.resetPracticeView();
+    return true;
+  }
+  private releasePracticeGuide(guide:T.Group){
+    guide.removeFromParent();
+    this.release(guide,true);
+  }
+  endSectorPractice(){
+    if(!this.practice)return;
+    const {guide,grid,raceTime}=this.practice;
+    this.releasePracticeGuide(guide);
+    this.practice=undefined;
+    this.racers=grid;this.time=raceTime;this.countdown=0;this.accumulator=0;
+    this.state='finished';this.paused=false;
+    this.resetPracticeView();
+  }
+  private resetPracticeView(){
+    this.clearInput();this.effects?.clear();
+    this.cityAt=0;
+    if(this.ghostVisual)this.ghostVisual.visible=false;
+    for(const [id,v] of this.visuals){
+      const racer=this.racers.find(r=>r.id===id);
+      v.visible=!!racer&&!racer.disconnected;
+      if(!racer)continue;
+      v.position.set(racer.x,.13+(racer.groundY||0)+(racer.jumpHeight||0),racer.z);
+      v.rotation.y=racer.yaw;v.updateMatrixWorld(true);
+    }
+    this.snapCamera();
+  }
   private localHighlights=createLocalRaceHighlights();
   private localReplay?:{clip:ReplayClip;offset:number;done:()=>void};
   private canRecordLocalHighlights(){
-    return !this.network&&!this.timeTrial&&!this.captainDuel&&!this.combat&&!this.nightBoulevard&&!this.actionCareer&&
+    return !this.practice&&!this.network&&!this.timeTrial&&!this.captainDuel&&!this.combat&&!this.nightBoulevard&&!this.actionCareer&&
       !this.battleCareerMission&&!this.streetSupplies&&(!!this.branchSprint||!this.freeDriving);
   }
   playLocalReplay(clip:ReplayClip,done:()=>void){
-    if(this.state!=='finished'||this.network||this.localReplay)return false;
+    if(this.state!=='finished'||this.network||this.localReplay||this.practice)return false;
     const start=sampleLocalReplay(clip,0);
     if(!start)return false;
     this.localReplay={clip,offset:0,done};
@@ -1586,6 +1645,16 @@ export class KartRenderer {
             // overwritten by steering updates before the fixed step runs.
             const drivingInput=this.localRecovery?{...this.input,recover:true}:this.input;
             this.localRecovery=false;
+            if(this.practice){
+              const {run,done}=this.practice;
+              this.accumulator-=STEP;
+              if(run.step(drivingInput,STEP,this.time)){
+                this.state='finished';this.clearInput();this.accumulator=0;
+                done(run.status(this.time));
+                break;
+              }
+              continue;
+            }
             if (me) me.input = drivingInput;
             if(this.branchSprint){
               const {drivers,rivals}=this.branchSprint;
@@ -1670,7 +1739,7 @@ export class KartRenderer {
             this.accumulator -= STEP;
           }
           if (
-            !this.network && !this.freeDriving &&
+            !this.practice && !this.network && !this.freeDriving &&
             (this.racers.find((r) => r.id === this.me)?.finished ||
               this.racers.find((r) => r.id === this.me)?.retired ||
               this.time >= RACE_LIMIT)
@@ -1735,7 +1804,8 @@ export class KartRenderer {
         this.updateSprintMarker(me);this.updateBranchGuide(me);
         if(this.ghostVisual&&this.ghostMaterial){
           const pose=this.state==='racing'&&me.lap>0&&!me.finished&&!me.retired
-            ? sampleGhost(this.ghostRecorder?.reference||null,this.time-me.lapStartedAt) : null;
+            ? this.practice ? this.practice.run.pose(this.time) :
+              sampleGhost(this.ghostRecorder?.reference||null,this.time-me.lapStartedAt) : null;
           const opacity=pose?ghostOpacity(pose,this.racers):0;
           this.ghostVisual.visible=opacity>0;
           if(pose&&opacity>0){
@@ -1754,7 +1824,7 @@ export class KartRenderer {
         if(this.cityJob)this.jobGuide?.update(this.cityJob,this.track,me);
         const running = this.state === 'racing' && !this.paused;
         if(this.itemEffects){
-          this.itemEffects.group.visible=!this.freeDriving&&!this.timeTrial&&!this.combat;
+          this.itemEffects.group.visible=!this.practice&&!this.freeDriving&&!this.timeTrial&&!this.combat;
           if(this.itemEffects.group.visible)this.itemEffects.update(this.racers,me,this.track,this.time,this.reducedMotion);
         }
         if(this.combat)this.combatEffects?.update(this.combat,this.racers,this.track);
@@ -1860,7 +1930,8 @@ export class KartRenderer {
             openSprint:this.sprintStatus(),
             online:this.network,
             playerId:this.me,timeTrial:this.timeTrial,
-            pace:this.circuitPace?.live,
+            practice:this.practice?.run.status(this.time),
+            pace:this.practice?undefined:this.circuitPace?.live,
             telemetry:me.telemetry?{...me.telemetry,sectors:[...me.telemetry.sectors]}:undefined,
             powertrain:me.powertrain?{...me.powertrain}:undefined,
             rivals:rivalIntervals(this.racers,this.me,this.track.length),
@@ -1905,7 +1976,7 @@ export class KartRenderer {
             boostEvent: me.boostEvent || 0,
             nightShowdown: this.nightShowdown?.status,
             raceItem: me.raceItem, itemShield: me.itemShield, tireDamage: me.tireDamage,
-            raceItemCues: !this.freeDriving && !this.timeTrial && !this.combat ? getRaceItemCues(me,this.racers,this.time) : undefined,
+            raceItemCues: !this.practice && !this.freeDriving && !this.timeTrial && !this.combat ? getRaceItemCues(me,this.racers,this.time) : undefined,
             careerSupplies: !this.network&&this.streetSupplies?{...this.streetSupplies}:undefined,
             slipstream: me.slipstream || 0
           });

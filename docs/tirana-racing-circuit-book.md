@@ -44,3 +44,18 @@ The automated tests cover all three lap crossings with the six-kart simulation, 
 node --test --test-isolation=none test/racingLapGhost.test.mjs test/racingCompetition.test.mjs test/racingGhostHandlingRevision.test.mjs
 npm run test:navigation --prefix webapp -- BaseKartRoyale.launch RendererActionModes ReplayCurves --maxWorkers=1 --minWorkers=1
 ```
+
+## Drive a recorded sector
+
+Enable **Lap ghost** for a standard **VS AI** grid. Finish a valid lap, open **Review lap replay**, pick a recording and choose **S1** through **S4**. **Drive S2**, for example, starts at that recorded crossing on the loaded 3D circuit. With **Full** selected the button suggests the sector where the selected lap lost the most time to the comparison, defaulting to S1 if there was no loss.
+
+Hold gas as the two lights count down. The kart starts with the recorded position and heading, speed estimated from the first two line samples and fresh boost on every retry. The weather, kart, cameras, controls, kerbs, jump ramps and boost pads stay in place. The only other driver is your non-colliding ghost. The cyan arrows trace your path, with amber arrows before drops in recorded pace. The map highlights the selected sector and the exit has a cyan arch.
+
+The signed clock measures time relative to the recording at the same distance along the circuit. Negative is ahead. The coach estimates speed over the next 18 metres and suggests lifting when faster than that section of the recording. Speed cues are estimates from poses, not recorded pedal input. The comparison uses first arrival on the selected sector so stops and reversals do not rewind the reference. The ordered timing gate decides the result.
+
+Recovery, retirement or timeout ends the attempt. The time limit is twice the recorded sector time plus five seconds, with a minimum of 30 seconds. Retry for a faster time, move to the next sector, or go back to the original race results. Pause also supports restart and return. Run bests only last while repeating the same sector. Practising cannot update the circuit book, saved ghosts, multiplayer, standings, credit or XP.
+
+```sh
+node --test webapp/src/games/kartroyale/sectorPractice.test.mjs
+npm run test:navigation --prefix webapp -- BaseKartRoyale.launch SectorPractice --maxWorkers=1 --minWorkers=1
+```

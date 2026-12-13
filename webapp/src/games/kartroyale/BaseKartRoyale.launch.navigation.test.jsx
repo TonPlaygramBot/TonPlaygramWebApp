@@ -9,6 +9,7 @@ vi.mock('./simulation.mjs',async importOriginal=>{
 vi.mock('./renderer',()=>({KartRenderer:class{
  constructor(_host,onFrame,onFinish){harness.game=this;this.input={};this.combatInput={reload:false};this.onFrame=onFrame;this.onFinish=onFinish;}
  load=vi.fn(async()=>{});setColor=vi.fn();setKart=vi.fn();setQuality=vi.fn();setRoadWeather=vi.fn();setCameraMode=vi.fn();
+ startSectorPractice=vi.fn(()=>true);endSectorPractice=vi.fn();
  networkInput=vi.fn(()=>this.input);networkState=vi.fn();showGarage=vi.fn();startLocal=vi.fn();followCircuitPace=vi.fn();enableLapGhost=vi.fn();startCaptainDuel=vi.fn();startFirstBattleCareer=vi.fn();startDriftBattleCareer=vi.fn();startCombatRace=vi.fn();queueRecovery=vi.fn();queueCombatReload=vi.fn();queueCombatPulse=vi.fn();pause=vi.fn();clearInput=vi.fn(()=>{this.input={};this.combatInput={reload:false};});destroy=vi.fn();
 }}));
 vi.mock('./audio',()=>({KartAudio:class{unlock(){}update(){}silence(){}beep(){}destroy(){}setMuted(){}}}));
@@ -419,6 +420,38 @@ it('opens the recorded local lap comparison, resets both clocks and closes witho
   expect(dialog.querySelector('[aria-label="Play replay"]')).not.toBeNull();
   await click('[aria-label="Close lap replay"]');
   expect(host.querySelector('dialog')).toBeNull();
+  await click('.rr-open-replay');
+  await click('.rr-trace-splits button:nth-child(3)');
+  harness.game.startSectorPractice.mockReturnValueOnce(false);
+  await click('.rr-practice-start');
+  expect(host.querySelector('dialog [role=alert]').textContent).toContain('another lap');
+  await click('.rr-practice-start');
+  expect(harness.game.startSectorPractice).toHaveBeenLastCalledWith(recordedLaps[1],2,expect.any(Function));
+  expect(host.querySelector('dialog')).toBeNull();
+  const practice={sector:2,target:2,elapsed:1,delta:-.25,remaining:30,progress:.5,targetSpeed:20,limit:30,lift:true};
+  await act(async()=>harness.game.onFrame({playerId:'me',racers:[{id:'me',x:0,z:0,yaw:0,nextGate:2}],
+    speed:23,practice}));
+  expect(host.querySelector('.rr-practice-coach').textContent).toContain('LIFT · 72 km/h');
+  expect(host.querySelector('.rr-practice-coach').textContent).toContain('−0.25 s');
+  expect(host.querySelector('.rr-rival-tower')).toBeNull();
+  await act(async()=>harness.game.startSectorPractice.mock.calls.at(-1)[2](
+    {...practice,elapsed:1.75,clean:true,outcome:'finished'}));
+  expect(host.querySelector('.rr-practice-report').textContent).toContain('Ghost beaten');
+  await clickText(host,'Retry S2');
+  expect(host.querySelector('.rr-place').textContent).toContain('RUN 2');
+  await click('[aria-label="Pause menu"]');
+  await clickText(host,'Restart sector');
+  expect(host.querySelector('.rr-place').textContent).toContain('RUN 3');
+  await act(async()=>harness.game.startSectorPractice.mock.calls.at(-1)[2]({...practice,outcome:'recovery'}));
+  expect(host.querySelector('.rr-practice-report').textContent).toContain('Kart recovered');
+  expect(host.querySelector('.rr-practice-report').textContent).toContain('0:01.75');
+  await clickText(host,'Next sector · S3');
+  expect(host.querySelector('.rr-place').textContent).toContain('RUN 1');
+  await click('[aria-label="Pause menu"]');
+  await clickText(host,'Back to race results');
+  expect(harness.game.endSectorPractice).toHaveBeenCalledOnce();
+  expect(harness.game.startLocal).toHaveBeenCalledOnce();
+  expect(host.querySelector('.rr-open-replay')).not.toBeNull();
   expect(JSON.stringify(localStorage)).toBe(saved);
   await clickText(host,'BACK TO GARAGE');
   expect(host.querySelector('.rr-open-replay')).toBeNull();
