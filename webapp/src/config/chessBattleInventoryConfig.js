@@ -753,15 +753,6 @@ export const CHESS_BATTLE_STORE_ITEMS = [
     price: 620 + idx * 30,
     description: 'Open-source GLB human character for the seated chess arena.',
     thumbnail: option.thumbnail
-  })),
-  ...POOL_ROYALE_HDRI_VARIANTS.map((variant, idx) => ({
-    id: `chess-hdri-${variant.id}`,
-    type: 'environmentHdri',
-    optionId: variant.id,
-    name: `${variant.name} HDRI`,
-    price: variant.price ?? 1400 + idx * 30,
-    description: 'Pool Royale HDRI environment, tuned for chess table promos.',
-    thumbnail: variant.thumbnail
   }))
 ];
 
@@ -785,11 +776,6 @@ export const CHESS_BATTLE_DEFAULT_LOADOUT = [
     type: 'humanCharacter',
     optionId: TURI_CHARACTER.id,
     label: TURI_CHARACTER.label
-  },
-  {
-    type: 'environmentHdri',
-    optionId: DEFAULT_HDRI_ID,
-    label: CHESS_BATTLE_OPTION_LABELS.environmentHdri[DEFAULT_HDRI_ID] || 'HDR Environment'
   },
   {
     type: 'captureAnimation',

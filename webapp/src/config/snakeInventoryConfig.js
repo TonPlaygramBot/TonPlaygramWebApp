@@ -329,17 +329,6 @@ export const SNAKE_STORE_ITEMS = [
     price: theme.price ?? 300 + idx * 20,
     description: theme.description || `Premium ${theme.label} seating with original finish.`,
     thumbnail: theme.thumbnail
-  })),
-  POOL_ROYALE_HDRI_VARIANTS.map((variant, idx) => ({
-    id: `snake-hdri-${variant.id}`,
-    type: 'environmentHdri',
-    optionId: variant.id,
-    name: `${variant.name} HDRI`,
-    price: variant.price ?? 1400 + idx * 25,
-    description: variant.description || 'Pool Royale HDRI environment tuned for Snake & Ladder.',
-    swatches: variant.swatches,
-    thumbnail: variant.thumbnail,
-    previewShape: 'table'
   }))
 );
 
@@ -362,10 +351,5 @@ export const SNAKE_DEFAULT_LOADOUT = [
     label: SNAKE_TOKEN_SHAPE_OPTIONS[0].label
   },
   { type: 'tables', optionId: MURLAN_TABLE_THEMES[0].id, label: MURLAN_TABLE_THEMES[0].label },
-  { type: 'stools', optionId: MURLAN_STOOL_THEMES[0].id, label: MURLAN_STOOL_THEMES[0].label },
-  {
-    type: 'environmentHdri',
-    optionId: POOL_ROYALE_DEFAULT_HDRI_ID,
-    label: `${POOL_ROYALE_HDRI_VARIANTS[0].name} HDRI`
-  }
+  { type: 'stools', optionId: MURLAN_STOOL_THEMES[0].id, label: MURLAN_STOOL_THEMES[0].label }
 ];

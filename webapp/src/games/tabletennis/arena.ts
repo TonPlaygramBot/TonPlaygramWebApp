@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ARENAS } from './options';
 
 /** A metre-scale indoor competition hall; shared meshes keep mobile draw calls bounded. */
-export function buildArena() {
+export function buildArena(software = false) {
   const root = new THREE.Group();
   root.name = 'Royal table tennis arena';
   const materials = {
@@ -38,7 +38,7 @@ export function buildArena() {
     root.add(mesh);
     return mesh;
   };
-  box(16, 0.12, 22, 0, -0.065, 0, materials.floor);
+  if (software) box(16, 0.12, 22, 0, -0.065, 0, materials.floor);
   box(6.6, 0.008, 10, 0, 0, 0, materials.dark);
   // Competition barriers enclose both ends; sight lines stay clear at 1.62 m.
   for (const x of [-3.4, 3.4]) {
@@ -48,6 +48,7 @@ export function buildArena() {
   for (const z of [-5, 5]) {
     box(6.8, 0.72, 0.08, 0, 0.36, z, materials.wall);
     box(6.8, 0.025, 0.09, 0, 0.73, z, materials.accent);
+    if (!software) continue;
     box(16, 7, 0.2, 0, 3.5, z * 2.1, materials.wall);
     box(5.8, 1.5, 0.08, 0, 3.7, z * 2.08, materials.dark);
     for (let tier = 0; tier < 4; tier++) {
@@ -62,6 +63,12 @@ export function buildArena() {
       );
     }
   }
+  const applyAccent = (id: string) => {
+    const arena = ARENAS.find((a) => a.id === id) || ARENAS[0];
+    materials.accent.color.set(arena.color);
+    return arena;
+  };
+  if (!software) return { root, setTheme: applyAccent };
   for (const x of [-7.9, 7.9]) box(0.2, 7, 22, x, 3.5, 0, materials.wall);
   // Instanced seating: two draw calls for 176 seats, without spectator animation cost.
   const seats = new THREE.InstancedMesh(
@@ -112,15 +119,14 @@ export function buildArena() {
     root.add(panel);
   }
   const setTheme = (id: string) => {
-    const arena = ARENAS.find((a) => a.id === id) || ARENAS[0];
-    materials.accent.color.set(arena.color);
+    const arena = applyAccent(id);
     if (ctx) {
       ctx.fillStyle = '#091722';
       ctx.fillRect(0, 0, 1024, 256);
       ctx.textAlign = 'center';
       ctx.fillStyle = arena.color;
       ctx.font = 'bold 66px Arial';
-      ctx.fillText('TABLE TENNIS ROYAL', 512, 110);
+      ctx.fillText('TonPlayGram Arena', 512, 110);
       ctx.fillStyle = '#eaf6ff';
       ctx.font = '30px Arial';
       ctx.fillText(arena.name.toUpperCase(), 512, 174);

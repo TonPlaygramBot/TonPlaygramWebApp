@@ -58,7 +58,6 @@ export const TYPE_INFO: Record<string, [string, string, ArtworkKind, string]> = 
   railTheme: ['Rails & nets','Details','rail','Changes the board rails and nets.'],
   highlightStyle: ['Highlights','Details','marker','Changes the highlight effect.'],
   snakeSkin: ['Snake skin','Pieces','snake','Changes the appearance of the snake.'],
-  environmentHdri: ['Environment','Environments','environment','Changes the scene environment and lighting.'],
   arenaTheme: ['Arena atmosphere','Environments','environment','Changes the atmosphere of the arena.'],
   appTheme: ['Home theme','Themes','theme','Changes the appearance of the app home screen.'],
   humanCharacter: ['Character','Characters','character','Changes the character model.'],
@@ -98,7 +97,6 @@ const ITEM_COPY: Record<string,string> = {
   'tableBase:classicCylinders': 'A rounded skirt with six cylinder legs and subtle foot pads.',
   'tableFinish:oakVeneer01': 'Warm oak veneer rails with a smooth satin finish.',
   'tableFinish:rosewoodVeneer01': 'Rich rosewood rails with reddish undertones.',
-  'environmentHdri:neonPhotostudio': 'A vibrant studio environment with strong rim lighting.'
 };
 export function itemDescription(item: Pick<StoreItem,'type'|'optionId'|'description'|'gameName'|'displayLabel'>) {
   if (item.type === 'poolTrainingAttempt') {

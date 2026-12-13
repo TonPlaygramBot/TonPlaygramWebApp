@@ -22,9 +22,7 @@ import {
 } from './snookerUploadedTable.ts';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
-import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
-import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
-import { GroundedSkybox } from 'three/examples/jsm/objects/GroundedSkybox.js';
+import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import {
   resolveSnookerGlbFitTransform,
@@ -82,10 +80,7 @@ import {
   setWoodTextureAnisotropyCap,
 } from '../../utils/woodMaterials.js';
 import {
-  SNOOKER_ROYALE_DEFAULT_HDRI_ID,
   SNOOKER_ROYALE_DEFAULT_UNLOCKS,
-  SNOOKER_ROYALE_HDRI_VARIANTS,
-  SNOOKER_ROYALE_HDRI_VARIANT_MAP,
   SNOOKER_ROYALE_BASE_VARIANTS,
   SNOOKER_ROYALE_OPTION_LABELS
 } from '../../config/snookerRoyalInventoryConfig.js';
@@ -98,7 +93,6 @@ import {
   snookerRoyalAccountId,
   addSnookerRoyalUnlock
 } from '../../utils/snookerRoyalInventory.js';
-import { getCustomHdriVariantsForGame } from '../../utils/customHdriCatalog.js';
 import {
   describeTrainingLevel,
   getNextIncompleteLevel,
@@ -2945,12 +2939,6 @@ const DEFAULT_CUE_STYLE_INDEX = Math.max(
   0
 );
 
-const CHESS_BATTLE_DEFAULT_SET_URLS = Object.freeze([
-  'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/ABeautifulGame/glTF/ABeautifulGame.gltf',
-  'https://cdn.jsdelivr.net/gh/KhronosGroup/glTF-Sample-Models@master/2.0/ABeautifulGame/glTF/ABeautifulGame.gltf',
-  'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/ABeautifulGame/glTF/ABeautifulGame.gltf',
-  'https://cdn.jsdelivr.net/gh/KhronosGroup/glTF-Sample-Assets@main/Models/ABeautifulGame/glTF/ABeautifulGame.gltf'
-]);
 
 const DEFAULT_CHROME_COLOR_ID =
   SNOOKER_ROYALE_DEFAULT_UNLOCKS.chromeColor?.[0] ?? 'gold';
@@ -4567,188 +4555,6 @@ function softenOuterExtrudeEdges(geometry, depth, radiusRatio = 0.25, options = 
   normal.needsUpdate = true;
   target.computeVertexNormals();
   return target;
-}
-
-const HDRI_STORAGE_KEY = 'snookerHdriEnvironment';
-const DEFAULT_HDRI_RESOLUTIONS = Object.freeze(['4k']);
-const HDRI_RESOLUTION_STORAGE_KEY = 'snookerHdriResolution';
-const DEFAULT_HDRI_RESOLUTION_MODE = '4k';
-const HDRI_RESOLUTION_OPTIONS = Object.freeze([
-  { id: 'auto', label: 'Match Table' },
-  { id: '8k', label: '8K' },
-  { id: '6k', label: '6K' },
-  { id: '4k', label: '4K' },
-  { id: '2k', label: '2K' }
-]);
-const HDRI_RESOLUTION_OPTION_MAP = Object.freeze(
-  HDRI_RESOLUTION_OPTIONS.reduce((acc, option) => {
-    acc[option.id] = option;
-    return acc;
-  }, {})
-);
-const DEFAULT_HDRI_CAMERA_HEIGHT_M = 1.5;
-const MIN_HDRI_CAMERA_HEIGHT_M = 0.8;
-const DEFAULT_HDRI_RADIUS_MULTIPLIER = 6;
-const MIN_HDRI_RADIUS = 24;
-const HDRI_GROUNDED_RESOLUTION = 256;
-const HDRI_CAMERA_SCALE_MIN = 0.78;
-const HDRI_CAMERA_SCALE_MAX = 1.32;
-const HDRI_CAMERA_SCALE_LERP = 0.18;
-
-function resolveHdriResolutionForTable(tableSizeMeta) {
-  const widthMm = tableSizeMeta?.playfield?.widthMm;
-  if (Number.isFinite(widthMm) && widthMm >= 2540) {
-    return '8k';
-  }
-  return '4k';
-}
-
-function pickPolyHavenHdriUrl(apiJson, preferredResolutions = []) {
-  const urls = [];
-  const walk = (value) => {
-    if (!value) return;
-    if (typeof value === 'string') {
-      if (value.startsWith('http') && value.toLowerCase().includes('.hdr')) {
-        urls.push(value);
-      }
-      return;
-    }
-    if (Array.isArray(value)) {
-      value.forEach(walk);
-      return;
-    }
-    if (typeof value === 'object') {
-      Object.values(value).forEach(walk);
-    }
-  };
-  walk(apiJson);
-  const lower = urls.map((u) => u.toLowerCase());
-  for (const res of preferredResolutions) {
-    const match = lower.find((u) => u.includes(`_${res}.`));
-    if (match) return urls[lower.indexOf(match)];
-  }
-  return urls[0] ?? null;
-}
-
-async function resolvePolyHavenHdriUrl(config = {}) {
-  const preferred = Array.isArray(config?.preferredResolutions) && config.preferredResolutions.length
-    ? config.preferredResolutions
-    : DEFAULT_HDRI_RESOLUTIONS;
-  const fallbackRes = config?.fallbackResolution || preferred[0] || '4k';
-  const fallbackUrl =
-    config?.fallbackUrl ||
-    `https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/${fallbackRes}/${config?.assetId ?? 'neon_photostudio'}_${fallbackRes}.hdr`;
-  if (config?.assetUrls && typeof config.assetUrls === 'object') {
-    for (const res of preferred) {
-      if (config.assetUrls[res]) return config.assetUrls[res];
-    }
-    const manual = Object.values(config.assetUrls).find((value) => typeof value === 'string' && value.length);
-    if (manual) return manual;
-  }
-  if (typeof config?.assetUrl === 'string' && config.assetUrl.length) return config.assetUrl;
-  if (!config?.assetId || typeof fetch !== 'function') return fallbackUrl;
-  try {
-    const response = await fetch(`https://api.polyhaven.com/files/${encodeURIComponent(config.assetId)}`);
-    if (!response?.ok) return fallbackUrl;
-    const json = await response.json();
-    const picked = pickPolyHavenHdriUrl(json, preferred);
-    return picked || fallbackUrl;
-  } catch (error) {
-    console.warn('Failed to resolve Poly Haven HDRI url', error);
-    return fallbackUrl;
-  }
-}
-
-async function createFallbackHdriEnvironment(renderer) {
-  if (!renderer) return null;
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  pmrem.compileEquirectangularShader();
-  const hemi = new THREE.HemisphereLight(0x94a3b8, 0x0f172a, 1.05);
-  const floor = new THREE.Mesh(
-    new THREE.CircleGeometry(6, 24),
-    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.78, metalness: 0.05 })
-  );
-  floor.rotation.x = -Math.PI / 2;
-  const tempScene = new THREE.Scene();
-  tempScene.add(hemi);
-  tempScene.add(floor);
-  const { texture } = pmrem.fromScene(tempScene);
-  texture.name = 'snooker-royale-fallback-env';
-  pmrem.dispose();
-  floor.geometry.dispose();
-  floor.material.dispose();
-  return { envMap: texture, skyboxMap: null, url: null };
-}
-
-async function loadPolyHavenHdriEnvironment(renderer, config = {}) {
-  if (!renderer) return null;
-  const url = await resolvePolyHavenHdriUrl(config);
-  const resolveFallback = async () => {
-    try {
-      return await createFallbackHdriEnvironment(renderer);
-    } catch (error) {
-      console.warn('Failed to build fallback HDRI environment', error);
-      return null;
-    }
-  };
-  const lowerUrl = `${url ?? ''}`.toLowerCase();
-  const isStandardImage =
-    lowerUrl.startsWith('data:image/') ||
-    /\.(png|jpe?g|webp|avif)(\?|$)/.test(lowerUrl);
-  if (isStandardImage) {
-    const imageLoader = new THREE.TextureLoader();
-    imageLoader.setCrossOrigin?.('anonymous');
-    return new Promise((resolve) => {
-      imageLoader.load(
-        url,
-        (texture) => {
-          const pmrem = new THREE.PMREMGenerator(renderer);
-          pmrem.compileEquirectangularShader();
-          const envMap = pmrem.fromEquirectangular(texture).texture;
-          envMap.name = `${config?.assetId ?? 'custom-upload'}-env`;
-          texture.mapping = THREE.EquirectangularReflectionMapping;
-          texture.needsUpdate = true;
-          pmrem.dispose();
-          resolve({ envMap, skyboxMap: texture, url });
-        },
-        undefined,
-        async () => {
-          const fallbackEnv = await resolveFallback();
-          resolve(fallbackEnv);
-        }
-      );
-    });
-  }
-  const useExr = lowerUrl.endsWith('.exr');
-  const loader = useExr ? new EXRLoader() : new RGBELoader();
-  loader.setCrossOrigin?.('anonymous');
-  return new Promise((resolve) => {
-    if (!url) {
-      resolveFallback().then(resolve);
-      return;
-    }
-    loader.load(
-      url,
-      (texture) => {
-        const pmrem = new THREE.PMREMGenerator(renderer);
-        pmrem.compileEquirectangularShader();
-        const envMap = pmrem.fromEquirectangular(texture).texture;
-        envMap.name = `${config?.assetId ?? 'polyhaven'}-env`;
-        const skyboxMap = texture;
-        skyboxMap.name = `${config?.assetId ?? 'polyhaven'}-skybox`;
-        skyboxMap.mapping = THREE.EquirectangularReflectionMapping;
-        skyboxMap.needsUpdate = true;
-        pmrem.dispose();
-        resolve({ envMap, skyboxMap, url });
-      },
-      undefined,
-      async (error) => {
-        console.warn('Failed to load Poly Haven HDRI', error);
-        const fallbackEnv = await resolveFallback();
-        resolve(fallbackEnv);
-      }
-    );
-  });
 }
 
 function createBroadcastCameras({
@@ -12380,24 +12186,13 @@ function SnookerRoyalGame({
       DEFAULT_RAIL_MARKER_COLOR_ID
     );
   });
-  const [environmentHdriId, setEnvironmentHdriId] = useState(() => {
-    return resolveStoredSelection(
-      'environmentHdri',
-      HDRI_STORAGE_KEY,
-      (id) => Boolean(SNOOKER_ROYALE_HDRI_VARIANT_MAP[id]),
-      SNOOKER_ROYALE_DEFAULT_HDRI_ID
-    );
+  const [lightingId, setLightingId] = useState(() => {
+    try {
+      const id = safeLocalStorageGet(LIGHTING_STORAGE_KEY);
+      if (LIGHTING_OPTIONS.some((preset) => preset.id === id)) return id;
+    } catch {}
+    return DEFAULT_LIGHTING_ID;
   });
-  const [hdriResolutionId, setHdriResolutionId] = useState(() => {
-    if (typeof window !== 'undefined') {
-      const stored = safeLocalStorageGet(HDRI_RESOLUTION_STORAGE_KEY);
-      if (stored && HDRI_RESOLUTION_OPTION_MAP[stored]) {
-        return stored;
-      }
-    }
-    return DEFAULT_HDRI_RESOLUTION_MODE;
-  });
-  const [lightingId, setLightingId] = useState(() => DEFAULT_LIGHTING_ID);
   const [chromeColorId, setChromeColorId] = useState(() => {
     return resolveStoredSelection(
       'chromeColor',
@@ -12420,19 +12215,12 @@ function SnookerRoyalGame({
     return DEFAULT_FRAME_RATE_ID;
   });
   const [broadcastSystemId, setBroadcastSystemId] = useState(() => DEFAULT_BROADCAST_SYSTEM_ID);
-  const initialTableSlot = environmentHdriId === 'musicHall02' ? 1 : 0;
-  const [activeTableSlot, setActiveTableSlot] = useState(initialTableSlot);
-  const [tableSelectionOpen, setTableSelectionOpen] = useState(false);
-  const [secondaryTableReady, setSecondaryTableReady] = useState(false);
-  const activeTableSlotLabel = activeTableSlot === 0 ? 'near' : 'far';
   const activeFrameRateOption = useMemo(
     () =>
       FRAME_RATE_OPTIONS.find((opt) => opt.id === frameRateId) ??
       FRAME_RATE_OPTIONS[0],
     [frameRateId]
   );
-  const activeHdriResolutionOption =
-    HDRI_RESOLUTION_OPTION_MAP[hdriResolutionId] ?? HDRI_RESOLUTION_OPTIONS[0];
   const frameQualityProfile = useMemo(() => {
     const option = activeFrameRateOption ?? FRAME_RATE_OPTIONS[0];
     const fallback = FRAME_RATE_OPTIONS[0];
@@ -12506,20 +12294,6 @@ function SnookerRoyalGame({
       ),
     [snookerInventory]
   );
-  const availableEnvironmentHdris = useMemo(
-    () => {
-      const customVariants = getCustomHdriVariantsForGame(
-        'snookerroyale',
-        accountId,
-        snookerInventory?.environmentHdri
-      );
-      const merged = [...SNOOKER_ROYALE_HDRI_VARIANTS, ...customVariants];
-      return merged.filter((variant) =>
-        isSnookerOptionUnlocked('environmentHdri', variant.id, snookerInventory)
-      );
-    },
-    [accountId, snookerInventory]
-  );
   const availablePocketLiners = useMemo(
     () =>
       POCKET_LINER_OPTIONS.filter((option) =>
@@ -12554,44 +12328,6 @@ function SnookerRoyalGame({
       availableTableBases[0] ??
       SNOOKER_ROYALE_BASE_VARIANTS[0],
     [availableTableBases, tableBaseId]
-  );
-  const resolvedHdriResolution =
-    activeHdriResolutionOption.id === 'auto'
-      ? resolveHdriResolutionForTable(responsiveTableSize)
-      : activeHdriResolutionOption.id;
-  const activeEnvironmentHdri = useMemo(
-    () => {
-      const fromAvailable = availableEnvironmentHdris.find(
-        (variant) => variant.id === environmentHdriId
-      );
-      const variant =
-        fromAvailable ??
-        SNOOKER_ROYALE_HDRI_VARIANT_MAP[environmentHdriId] ??
-        SNOOKER_ROYALE_HDRI_VARIANT_MAP[SNOOKER_ROYALE_DEFAULT_HDRI_ID] ??
-        availableEnvironmentHdris[0] ??
-        SNOOKER_ROYALE_HDRI_VARIANTS[0];
-      if (!variant) return null;
-      const basePreferred =
-        Array.isArray(variant.preferredResolutions) && variant.preferredResolutions.length
-          ? variant.preferredResolutions
-          : DEFAULT_HDRI_RESOLUTIONS;
-      const resolved = resolvedHdriResolution ?? basePreferred[0];
-      if (!resolved) return variant;
-      const preferredResolutions = [
-        resolved,
-        ...basePreferred.filter((res) => res !== resolved)
-      ];
-      return {
-        ...variant,
-        preferredResolutions,
-        fallbackResolution: resolved
-      };
-    },
-    [availableEnvironmentHdris, environmentHdriId, resolvedHdriResolution]
-  );
-  const dualTablesEnabled = useMemo(
-    () => environmentHdriId === 'musicHall02',
-    [environmentHdriId]
   );
   const activePocketLinerOption = useMemo(
     () =>
@@ -12628,13 +12364,9 @@ function SnookerRoyalGame({
     if (!isSnookerOptionUnlocked('pocketLiner', pocketLinerId, snookerInventory)) {
       setPocketLinerId(DEFAULT_POCKET_LINER_OPTION_ID);
     }
-    if (!isSnookerOptionUnlocked('environmentHdri', environmentHdriId, snookerInventory)) {
-      setEnvironmentHdriId(SNOOKER_ROYALE_DEFAULT_HDRI_ID);
-    }
   }, [
     chromeColorId,
     clothColorId,
-    environmentHdriId,
     pocketLinerId,
     snookerInventory,
     railMarkerColorId,
@@ -13292,45 +13024,11 @@ function SnookerRoyalGame({
   }, [railMarkerColorId]);
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    safeLocalStorageSet(HDRI_STORAGE_KEY, environmentHdriId);
-  }, [environmentHdriId]);
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    if (HDRI_RESOLUTION_OPTION_MAP[hdriResolutionId]) {
-      safeLocalStorageSet(HDRI_RESOLUTION_STORAGE_KEY, hdriResolutionId);
-    }
-  }, [hdriResolutionId]);
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
     safeLocalStorageSet(LIGHTING_STORAGE_KEY, lightingId);
   }, [lightingId]);
   useEffect(() => {
     applyRailMarkerStyleRef.current?.(railMarkerStyleRef.current);
   }, [railMarkerColorId, railMarkerShapeId]);
-  useEffect(() => {
-    environmentHdriRef.current = environmentHdriId;
-    activeEnvironmentVariantRef.current = activeEnvironmentHdri;
-  }, [activeEnvironmentHdri, environmentHdriId]);
-  useEffect(() => {
-    if (typeof updateEnvironmentRef.current === 'function') {
-      updateEnvironmentRef.current(activeEnvironmentVariantRef.current);
-    }
-  }, [activeEnvironmentHdri, environmentHdriId]);
-  useEffect(() => {
-    activeTableSlotRef.current = activeTableSlot;
-  }, [activeTableSlot]);
-  useEffect(() => {
-    applyTableSlotRef.current?.(activeTableSlotRef.current, dualTablesEnabled);
-  }, [activeTableSlot, dualTablesEnabled]);
-  useEffect(() => {
-    if (dualTablesEnabled) {
-      setActiveTableSlot(1);
-      setTableSelectionOpen(false);
-    } else {
-      setTableSelectionOpen(false);
-      setActiveTableSlot(0);
-    }
-  }, [dualTablesEnabled]);
   const tableFinish = useMemo(() => {
     const baseFinish =
       TABLE_FINISHES[tableFinishId] ?? TABLE_FINISHES[DEFAULT_TABLE_FINISH_ID];
@@ -13480,24 +13178,6 @@ function SnookerRoyalGame({
   }, [configOpen]);
   const applyBaseRef = useRef(() => {});
   const applyFinishRef = useRef(() => {});
-  const applyTableSlotRef = useRef(() => {});
-  const updateDecorTablesRef = useRef(() => {});
-  const clearDecorTablesRef = useRef(() => {});
-  const updateHospitalityLayoutRef = useRef(() => {});
-  const clearHospitalityLayoutRef = useRef(() => {});
-  const decorativeTablesRef = useRef([]);
-  const hospitalityGroupsRef = useRef([]);
-  const hospitalityLayoutRunRef = useRef(null);
-  const chessLoungeTemplateRef = useRef(null);
-  const chessChairTemplateRef = useRef(null);
-  const chessLoungeLoadRef = useRef(null);
-  const hospitalityLoaderRef = useRef(null);
-  const refreshSecondaryTableDecorRef = useRef(() => {});
-  const clearSecondaryTableDecorRef = useRef(() => {});
-  const secondaryTableDecorRef = useRef({ group: null, dispose: null });
-  const secondaryTableRef = useRef(null);
-  const secondaryBaseSetterRef = useRef(null);
-  const activeTableSlotRef = useRef(initialTableSlot);
   const playerLabel = playerName || 'Player';
   const effectiveMode = isTraining ? trainingModeState : mode;
   const opponentLabel =
@@ -14265,15 +13945,6 @@ const shotPowerRef = useRef(0);
   const [tableLoadError, setTableLoadError] = useState(false);
   const pendingShotPowerRef = useRef(null);
   const sceneRef = useRef(null);
-  const updateEnvironmentRef = useRef(() => {});
-  const disposeEnvironmentRef = useRef(null);
-  const envTextureRef = useRef(null);
-  const envSkyboxRef = useRef(null);
-  const envSkyboxTextureRef = useRef(null);
-  const envSkyboxSettingsRef = useRef(null);
-  const envSkyboxScaleRef = useRef(1);
-  const environmentHdriRef = useRef(environmentHdriId);
-  const activeEnvironmentVariantRef = useRef(activeEnvironmentHdri);
   const cameraRef = useRef(null);
   const sphRef = useRef(null);
   const initialOrbitRef = useRef(null);
@@ -14445,8 +14116,6 @@ const shotPowerRef = useRef(0);
     shock: null,
     chalk: null
   });
-  const chessBoardTextureRef = useRef(null);
-  const dartboardTextureRef = useRef(null);
   const activeCrowdSoundRef = useRef(null);
   const muteRef = useRef(isGameMuted());
   const volumeRef = useRef(getGameVolume());
@@ -15489,6 +15158,7 @@ const shotPowerRef = useRef(0);
     const webglSupported = isWebGLAvailable();
     const cueRackDisposers = [];
     let disposed = false;
+    let arena;
     let contextLost = false;
     const triggerRendererReset = () => {
       if (disposed || contextLost) return;
@@ -15542,143 +15212,6 @@ const shotPowerRef = useRef(0);
       const world = new THREE.Group();
       scene.add(world);
       worldRef.current = world;
-      const applyEnvironmentMaps = (envMap, skyboxMap, activeVariant) => {
-        const sceneInstance = sceneRef.current;
-        if (!envMap || !sceneInstance) return;
-        const prevDispose = disposeEnvironmentRef.current;
-        const prevTexture = envTextureRef.current;
-        const worldOffsetY = worldRef.current?.position?.y ?? 0;
-        const tableScale = tableSizeRef.current?.scale ?? 1;
-        const resolvedWorldScale = Number.isFinite(worldScaleFactor) && worldScaleFactor > 0
-          ? worldScaleFactor
-          : WORLD_SCALE * tableScale;
-        const floorWorldY = FLOOR_Y * resolvedWorldScale + worldOffsetY;
-        const unitsPerMeter = MARKINGS_MM_TO_UNITS * 1000 * resolvedWorldScale;
-        const cameraHeightMeters = Math.max(
-          activeVariant?.cameraHeightM ?? DEFAULT_HDRI_CAMERA_HEIGHT_M,
-          MIN_HDRI_CAMERA_HEIGHT_M
-        );
-        const skyboxHeight = cameraHeightMeters * unitsPerMeter;
-        const groundRadiusMultiplier =
-          typeof activeVariant?.groundRadiusMultiplier === 'number'
-            ? activeVariant.groundRadiusMultiplier
-            : DEFAULT_HDRI_RADIUS_MULTIPLIER;
-        const baseRadius =
-          Math.max(PLAY_W, PLAY_H) * resolvedWorldScale * groundRadiusMultiplier;
-        const skyboxRadius = Math.max(baseRadius, skyboxHeight * 2.5, MIN_HDRI_RADIUS);
-        const skyboxResolution = Math.max(
-          16,
-          Math.floor(activeVariant?.groundResolution ?? HDRI_GROUNDED_RESOLUTION)
-        );
-        const hdriRotationY = Number.isFinite(activeVariant?.rotationY)
-          ? activeVariant.rotationY
-          : 0;
-        if ('backgroundRotation' in sceneInstance) {
-          sceneInstance.backgroundRotation = new THREE.Euler(0, hdriRotationY, 0);
-        }
-        if ('environmentRotation' in sceneInstance) {
-          sceneInstance.environmentRotation = new THREE.Euler(0, hdriRotationY, 0);
-        }
-        let skybox = null;
-        if (skyboxMap && skyboxHeight > 0 && skyboxRadius > 0) {
-          try {
-            skybox = new GroundedSkybox(skyboxMap, skyboxHeight, skyboxRadius, skyboxResolution);
-            skybox.position.y = floorWorldY + skyboxHeight;
-            skybox.rotation.y = hdriRotationY;
-            skybox.material.depthWrite = false;
-            sceneInstance.background = null;
-            sceneInstance.add(skybox);
-            envSkyboxRef.current = skybox;
-            envSkyboxTextureRef.current = skyboxMap;
-            envSkyboxSettingsRef.current = {
-              baseHeight: skyboxHeight,
-              baseRadius: skyboxRadius,
-              floorWorldY
-            };
-            envSkyboxScaleRef.current = 1;
-          } catch (error) {
-            console.warn('Failed to create grounded HDRI skybox', error);
-            skybox = null;
-          }
-        }
-        sceneInstance.environment = envMap;
-        if (!skybox) {
-          sceneInstance.background = envMap;
-          envSkyboxRef.current = null;
-          envSkyboxTextureRef.current = null;
-          envSkyboxSettingsRef.current = null;
-          envSkyboxScaleRef.current = 1;
-          if (
-            'backgroundIntensity' in sceneInstance &&
-            typeof activeVariant?.backgroundIntensity === 'number'
-          ) {
-            sceneInstance.backgroundIntensity = activeVariant.backgroundIntensity;
-          }
-        }
-        if (
-          'environmentIntensity' in sceneInstance &&
-          typeof activeVariant?.environmentIntensity === 'number'
-        ) {
-          sceneInstance.environmentIntensity = activeVariant.environmentIntensity;
-        }
-        renderer.toneMappingExposure = activeVariant?.exposure ?? renderer.toneMappingExposure;
-        envTextureRef.current = envMap;
-        disposeEnvironmentRef.current = () => {
-          if (sceneRef.current?.environment === envMap) {
-            sceneRef.current.environment = null;
-          }
-          if (!skybox && sceneRef.current?.background === envMap) {
-            sceneRef.current.background = null;
-          }
-          envMap.dispose?.();
-          if (skybox) {
-            skybox.parent?.remove(skybox);
-            skybox.geometry?.dispose?.();
-            skybox.material?.dispose?.();
-            if (envSkyboxRef.current === skybox) {
-              envSkyboxRef.current = null;
-            }
-            envSkyboxSettingsRef.current = null;
-            envSkyboxScaleRef.current = 1;
-          }
-          if (skyboxMap) {
-            skyboxMap.dispose?.();
-            if (envSkyboxTextureRef.current === skyboxMap) {
-              envSkyboxTextureRef.current = null;
-            }
-          }
-        };
-        if (prevDispose && prevTexture !== envMap) {
-          prevDispose();
-        }
-      };
-      const applyHdriEnvironment = async (variantConfig = activeEnvironmentVariantRef.current) => {
-        try {
-          const sceneInstance = sceneRef.current;
-          if (!renderer || !sceneInstance) return;
-          const activeVariant = variantConfig || activeEnvironmentVariantRef.current;
-          if (!envTextureRef.current && !disposed) {
-            const fallbackEnv = await createFallbackHdriEnvironment(renderer);
-            if (fallbackEnv?.envMap && !disposed) {
-              applyEnvironmentMaps(fallbackEnv.envMap, fallbackEnv.skyboxMap, activeVariant);
-            }
-          }
-          const envResult = await loadPolyHavenHdriEnvironment(renderer, activeVariant);
-          if (!envResult) return;
-          const { envMap, skyboxMap } = envResult;
-          if (!envMap) return;
-          if (disposed) {
-            envMap.dispose?.();
-            skyboxMap?.dispose?.();
-            return;
-          }
-          applyEnvironmentMaps(envMap, skyboxMap, activeVariant);
-        } catch (error) {
-          console.warn('Snooker Royal HDRI environment load failed; keeping fallback.', error);
-        }
-      };
-      updateEnvironmentRef.current = applyHdriEnvironment;
-      void applyHdriEnvironment(activeEnvironmentVariantRef.current);
       let worldScaleFactor = WORLD_SCALE * (tableSizeRef.current?.scale ?? 1);
       let applyWorldScale = () => false;
       let cue;
@@ -16127,22 +15660,21 @@ const shotPowerRef = useRef(0);
           }
         };
       };
-      const legHeight = LEG_ROOM_HEIGHT;
       const floorY = FLOOR_Y;
-      const arenaScale = Math.max(
-        1,
-        Number.isFinite(activeEnvironmentVariantRef.current?.arenaScale)
-          ? activeEnvironmentVariantRef.current.arenaScale
-          : 1
-      );
-      const roomDepth = TABLE.H * 3.05 * arenaScale;
+      // Keep the stands and floor in the same responsive coordinate system as
+      // the table, tripod cameras and players. The table owns the direct lights.
+      const roomDepth = TABLE.H * 3.05;
+      arena = installTonPlayGramArena(scene, renderer, {
+        game: 'Snooker Royal',
+        radius: roomDepth / 2,
+        floorY
+      });
+      world.add(arena.group);
       const sideClearance = roomDepth / 2 - TABLE.H / 2;
       const roomWidth = TABLE.W + sideClearance * 2;
       const arenaMargin = Math.max(TABLE.THICK * 2.2, BALL_R * 6);
       const arenaHalfDepth = Math.max(roomDepth / 2 - arenaMargin, PLAY_H / 2 + BALL_R * 6);
       const arenaHalfWidth = Math.max(roomWidth / 2 - arenaMargin, PLAY_W / 2 + BALL_R * 6);
-      const frontInterior = -arenaHalfDepth;
-      const backInterior = arenaHalfDepth;
       const leftInterior = -arenaHalfWidth;
       const rightInterior = arenaHalfWidth;
 
@@ -16281,997 +15813,6 @@ const shotPowerRef = useRef(0);
           headPivot.lookAt(tripodTarget);
           headPivot.rotateY(Math.PI);
           headPivot.rotateX(tripodTilt);
-        });
-      }
-
-      const DARTBOARD_TEXTURE_URL =
-        'https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/dartboard/dartboard_diff_2k.jpg';
-      const hospitalityMats = {
-        wood: new THREE.MeshStandardMaterial({
-          color: 0x8b5e3c,
-          roughness: 0.8
-        }),
-        fabric: new THREE.MeshStandardMaterial({
-          color: 0x1f2a44,
-          roughness: 0.9
-        }),
-        chrome: new THREE.MeshStandardMaterial({
-          color: 0xbfc7d5,
-          roughness: 0.44,
-          metalness: 0.72,
-          envMapIntensity: 0.6
-        }),
-        glass: new THREE.MeshStandardMaterial({
-          color: 0x9bd3ff,
-          roughness: 0.05,
-          metalness: 0,
-          transparent: true,
-          opacity: 0.3,
-          envMapIntensity: 1.5
-        }),
-        water: new THREE.MeshStandardMaterial({
-          color: 0x4ea9ff,
-          roughness: 0.1,
-          metalness: 0,
-          transparent: true,
-          opacity: 0.55
-        })
-      };
-
-      const hospitalityScale = (TABLE_H * 0.48) / 0.75;
-      const hospitalityUpscale = 6;
-      const furnitureScale = hospitalityScale * 1.18 * hospitalityUpscale;
-      const hospitalitySizeMultiplier = 2.5;
-      const toHospitalityUnits = (value = 0) => value * hospitalityScale;
-      const hospitalityTableHeightScale = 0.6; // drop the bistro table height by 40% so it sits lower against the arena floor line
-      const hospitalityChairGap =
-        toHospitalityUnits(0.08) * hospitalityUpscale; // keep a slim clearance between each chair and table edge
-      const hospitalityEdgePull =
-        toHospitalityUnits(0.18) * hospitalityUpscale; // keep hospitality props inset from the arena bounds
-      const CHESS_BATTLE_TABLE_HEIGHT_UNITS = 0.867;
-      const CHESS_BATTLE_TABLE_SPAN_UNITS = 5.1;
-      const CHESS_BATTLE_BOARD_SPAN_UNITS = 1.9008;
-      const CHESS_BATTLE_CHAIR_MAX_DIM = 1.917;
-      const CHESS_BATTLE_LAYOUT_SCALE = 0.85; // keep layout proportions, make the full chess lounge set 15% smaller
-      const chessBattleScale = TABLE_H / CHESS_BATTLE_TABLE_HEIGHT_UNITS;
-      const chessBattleTargetSpan =
-        CHESS_BATTLE_TABLE_SPAN_UNITS * chessBattleScale * CHESS_BATTLE_LAYOUT_SCALE;
-      const chessBattleTargetBoard =
-        CHESS_BATTLE_BOARD_SPAN_UNITS * chessBattleScale * CHESS_BATTLE_LAYOUT_SCALE;
-      const chessBattleTargetChair =
-        CHESS_BATTLE_CHAIR_MAX_DIM * chessBattleScale * CHESS_BATTLE_LAYOUT_SCALE;
-      const fitGroupToChessBattle = (group) => {
-        if (!group) return;
-        const box = new THREE.Box3().setFromObject(group);
-        const size = box.getSize(new THREE.Vector3());
-        const span = Math.max(size.x || 1, size.z || 1);
-        const minSpan = Math.max(TABLE.W * TABLE_DISPLAY_SCALE * 0.4, arenaMargin * 0.8);
-        const maxSpan = Math.max(TABLE.W, TABLE.H) * TABLE_DISPLAY_SCALE * 0.82;
-        const targetSpan = THREE.MathUtils.clamp(chessBattleTargetSpan, minSpan, maxSpan);
-        if (span > 1e-6) {
-          group.scale.multiplyScalar(targetSpan / span);
-        }
-      };
-
-      const createTableSet = () => {
-        const set = new THREE.Group();
-
-        const tableTop = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.35, 0.35, 0.03, 24),
-          hospitalityMats.wood
-        );
-        tableTop.position.y = 0.75;
-        tableTop.castShadow = true;
-        tableTop.receiveShadow = true;
-        set.add(tableTop);
-
-        const tableStem = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.04, 0.06, 0.7, 16),
-          hospitalityMats.chrome
-        );
-        tableStem.position.y = 0.75 - 0.35;
-        tableStem.castShadow = true;
-        tableStem.receiveShadow = true;
-        set.add(tableStem);
-
-        const tableBase = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.28, 0.28, 0.04, 24),
-          hospitalityMats.chrome
-        );
-        tableBase.position.y = 0.02;
-        tableBase.castShadow = true;
-        tableBase.receiveShadow = true;
-        set.add(tableBase);
-
-        const bottle = new THREE.Group();
-        bottle.position.set(0.05, 0.875, -0.08);
-        set.add(bottle);
-
-        const bottleBody = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.045, 0.05, 0.22, 16),
-          hospitalityMats.glass
-        );
-        bottleBody.castShadow = true;
-        bottleBody.receiveShadow = true;
-        bottle.add(bottleBody);
-
-        const bottleNeck = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.018, 0.022, 0.05, 12),
-          hospitalityMats.glass
-        );
-        bottleNeck.position.y = 0.135;
-        bottleNeck.castShadow = true;
-        bottleNeck.receiveShadow = true;
-        bottle.add(bottleNeck);
-
-        const bottleCap = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.022, 0.022, 0.02, 12),
-          hospitalityMats.chrome
-        );
-        bottleCap.position.y = 0.16;
-        bottleCap.castShadow = true;
-        bottleCap.receiveShadow = true;
-        bottle.add(bottleCap);
-
-        const bottleWater = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.043, 0.043, 0.12, 16),
-          hospitalityMats.water
-        );
-        bottleWater.position.y = -0.05;
-        bottleWater.castShadow = true;
-        bottle.add(bottleWater);
-
-        const glassOuter = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.036, 0.032, 0.1, 16, 1, true),
-          hospitalityMats.glass
-        );
-        glassOuter.position.set(-0.12, 0.8, 0.05);
-        glassOuter.castShadow = true;
-        glassOuter.receiveShadow = true;
-        set.add(glassOuter);
-
-        const glassBottom = new THREE.Mesh(
-          new THREE.CircleGeometry(0.032, 16),
-          hospitalityMats.glass
-        );
-        glassBottom.rotation.x = -Math.PI / 2;
-        glassBottom.position.set(-0.12, 0.75, 0.05);
-        glassBottom.castShadow = true;
-        glassBottom.receiveShadow = true;
-        set.add(glassBottom);
-
-        const glassWater = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.029, 0.029, 0.05, 16),
-          hospitalityMats.water
-        );
-        glassWater.position.set(-0.12, 0.775, 0.05);
-        glassWater.castShadow = true;
-        set.add(glassWater);
-
-        return set;
-      };
-
-      const createChair = () => {
-        const chair = new THREE.Group();
-        const legGeom = new THREE.CylinderGeometry(0.022, 0.022, 0.42, 10);
-        [
-          [-0.22, -0.22],
-          [0.22, -0.22],
-          [-0.2, 0.22],
-          [0.2, 0.22]
-        ].forEach(([x, z]) => {
-          const leg = new THREE.Mesh(legGeom, hospitalityMats.chrome);
-          leg.position.set(x, 0.21, z);
-          leg.castShadow = true;
-          leg.receiveShadow = true;
-          chair.add(leg);
-        });
-
-        const seat = new THREE.Mesh(
-          new THREE.BoxGeometry(0.5, 0.06, 0.46),
-          hospitalityMats.fabric
-        );
-        seat.position.set(0, 0.46, 0);
-        seat.castShadow = true;
-        seat.receiveShadow = true;
-        chair.add(seat);
-
-        const back = new THREE.Mesh(
-          new THREE.BoxGeometry(0.5, 0.5, 0.06),
-          hospitalityMats.fabric
-        );
-        back.position.set(0, 0.71, 0.23);
-        back.rotation.x = Math.PI * 0.05;
-        back.castShadow = true;
-        back.receiveShadow = true;
-        chair.add(back);
-
-        const armGeom = new THREE.BoxGeometry(0.08, 0.06, 0.46);
-        const armL = new THREE.Mesh(armGeom, hospitalityMats.fabric);
-        armL.position.set(-0.26, 0.56, 0);
-        armL.castShadow = true;
-        armL.receiveShadow = true;
-        chair.add(armL);
-        const armR = armL.clone();
-        armR.position.x = 0.26;
-        chair.add(armR);
-
-        return chair;
-      };
-
-      const ensureHospitalityVisibility = (object) => {
-        if (!object) return;
-        object.traverse((child) => {
-          child.visible = true;
-          child.frustumCulled = false;
-          if (child.isMesh) {
-            child.castShadow = true;
-            child.receiveShadow = true;
-          }
-        });
-      };
-
-      const resolveTextureAnisotropy = () => {
-        const renderer = rendererRef.current;
-        if (!renderer?.capabilities?.getMaxAnisotropy) return 4;
-        return renderer.capabilities.getMaxAnisotropy();
-      };
-
-      const sharpenTexture = (texture, { wrapRepeat = true } = {}) => {
-        if (!texture) return;
-        applySRGBColorSpace(texture);
-        const maxAniso = resolveTextureAnisotropy();
-        if (Number.isFinite(maxAniso)) {
-          texture.anisotropy = Math.max(texture.anisotropy || 1, maxAniso);
-        }
-        if (wrapRepeat) {
-          texture.wrapS = THREE.RepeatWrapping;
-          texture.wrapT = THREE.RepeatWrapping;
-        }
-        texture.needsUpdate = true;
-      };
-
-      const adjustHospitalityForEdge = (value) => {
-        const direction = Math.sign(value);
-        const magnitude = Math.max(Math.abs(value) - hospitalityEdgePull, 0);
-        return direction * magnitude;
-      };
-
-      const decorateTableWithCheeseBoard = (tableSet) => {
-        if (!tableSet) return;
-        const cheeseBoard = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.18, 0.18, 0.02, 24),
-          hospitalityMats.wood
-        );
-        cheeseBoard.position.set(0.06, 0.79, -0.02);
-        cheeseBoard.castShadow = true;
-        cheeseBoard.receiveShadow = true;
-
-        const cheeseWedge = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.05, 0.14, 0.06, 16, 1, false, 0, Math.PI * 0.75),
-          new THREE.MeshStandardMaterial({
-            color: 0xffe59f,
-            roughness: 0.28,
-            metalness: 0.04
-          })
-        );
-        cheeseWedge.position.set(0.02, 0.04, 0.03);
-        cheeseWedge.rotation.x = Math.PI / 2;
-        cheeseWedge.castShadow = true;
-        cheeseWedge.receiveShadow = true;
-        cheeseBoard.add(cheeseWedge);
-
-        const garnish = new THREE.Mesh(
-          new THREE.SphereGeometry(0.028, 14, 12),
-          new THREE.MeshStandardMaterial({
-            color: 0x6fbf73,
-            roughness: 0.35
-          })
-        );
-        garnish.position.set(-0.08, 0.02, -0.02);
-        garnish.castShadow = true;
-        garnish.receiveShadow = true;
-        cheeseBoard.add(garnish);
-
-        tableSet.add(cheeseBoard);
-      };
-
-      const createCheeseTableSet = () => {
-        const tableSet = createTableSet();
-        decorateTableWithCheeseBoard(tableSet);
-        return tableSet;
-      };
-
-      const createCheeseServiceSet = ({
-        chairOffsets,
-        position = [0, 0],
-        rotationY = 0
-      } = {}) => {
-        const group = new THREE.Group();
-        const scaledFurniture = furnitureScale * hospitalitySizeMultiplier;
-
-        const tableSet = createCheeseTableSet();
-        tableSet.scale.set(
-          scaledFurniture,
-          scaledFurniture * hospitalityTableHeightScale,
-          scaledFurniture
-        );
-        group.add(tableSet);
-
-        const resolvedOffsets =
-          Array.isArray(chairOffsets) && chairOffsets.length
-            ? chairOffsets
-            : [
-                [
-                  toHospitalityUnits(0.44) * hospitalityUpscale,
-                  -toHospitalityUnits(0.62) * hospitalityUpscale
-                ],
-                [
-                  -toHospitalityUnits(0.44) * hospitalityUpscale,
-                  -toHospitalityUnits(0.62) * hospitalityUpscale
-                ]
-              ];
-        resolvedOffsets.forEach(([x, z]) => {
-          const chair = createChair();
-          chair.scale.setScalar(scaledFurniture);
-          chair.position.set(x, 0, z);
-          const toCenter = new THREE.Vector2(x, z).multiplyScalar(-1);
-          chair.rotation.y = Math.atan2(toCenter.x, toCenter.y);
-          group.add(chair);
-        });
-
-        group.position.set(
-          adjustHospitalityForEdge(position[0] ?? 0),
-          floorY,
-          adjustHospitalityForEdge(position[1] ?? 0)
-        );
-        group.rotation.y = rotationY;
-        ensureHospitalityVisibility(group);
-        return group;
-      };
-
-      const getChessBoardTexture = () => {
-        if (chessBoardTextureRef.current) return chessBoardTextureRef.current;
-        const size = 512;
-        const canvas = document.createElement('canvas');
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext('2d');
-        const light = '#EEE8D5';
-        const dark = '#2B2F36';
-        const tile = size / 8;
-        ctx.fillStyle = light;
-        ctx.fillRect(0, 0, size, size);
-        ctx.fillStyle = dark;
-        for (let r = 0; r < 8; r += 1) {
-          for (let c = 0; c < 8; c += 1) {
-            if ((r + c) % 2 === 0) continue;
-            ctx.fillRect(c * tile, r * tile, tile, tile);
-          }
-        }
-        const border = '#141b2f';
-        ctx.strokeStyle = border;
-        ctx.lineWidth = tile * 0.12;
-        ctx.strokeRect(ctx.lineWidth / 2, ctx.lineWidth / 2, size - ctx.lineWidth, size - ctx.lineWidth);
-        const texture = new THREE.CanvasTexture(canvas);
-        texture.colorSpace = THREE.SRGBColorSpace;
-        sharpenTexture(texture);
-        chessBoardTextureRef.current = texture;
-        return texture;
-      };
-
-      const tagHospitalityMaterial = (material) => {
-        if (!material) return material;
-        material.userData = { ...(material.userData || {}), disposableHospitality: true };
-        return material;
-      };
-
-      const createChessBoard = (boardSize = 0.9, boardThickness = 0.05) => {
-        const group = new THREE.Group();
-        const boardTexture = getChessBoardTexture();
-        const boardMaterial = tagHospitalityMaterial(new THREE.MeshStandardMaterial({
-          map: boardTexture,
-          roughness: 0.44,
-          metalness: 0.12
-        }));
-        const top = new THREE.Mesh(
-          new THREE.BoxGeometry(boardSize, boardThickness, boardSize),
-          boardMaterial
-        );
-        top.position.y = boardThickness / 2;
-        top.castShadow = true;
-        top.receiveShadow = true;
-        group.add(top);
-        const rimMaterial = tagHospitalityMaterial(new THREE.MeshStandardMaterial({
-          color: 0x141b2f,
-          roughness: 0.62,
-          metalness: 0.18
-        }));
-        const rim = new THREE.Mesh(
-          new THREE.BoxGeometry(boardSize * 1.08, boardThickness * 0.6, boardSize * 1.08),
-          rimMaterial
-        );
-        rim.position.y = boardThickness * 0.3;
-        rim.castShadow = true;
-        rim.receiveShadow = true;
-        group.add(rim);
-        return { group, height: boardThickness };
-      };
-
-      const addFallbackChessPieces = (boardGroup, boardSize = 0.9, boardThickness = 0.05) => {
-        if (!boardGroup) return;
-        const tile = boardSize / 8;
-        const pieceHeight = tile * 0.9;
-        const pieceRadius = tile * 0.22;
-        const headRadius = pieceRadius * 0.7;
-        const bodyGeom = new THREE.CylinderGeometry(pieceRadius, pieceRadius * 0.85, pieceHeight, 14);
-        const headGeom = new THREE.SphereGeometry(headRadius, 12, 12);
-        const lightMaterial = tagHospitalityMaterial(new THREE.MeshStandardMaterial({
-          color: 0xe7e2d3,
-          roughness: 0.52,
-          metalness: 0.12
-        }));
-        const darkMaterial = tagHospitalityMaterial(new THREE.MeshStandardMaterial({
-          color: 0x2b314e,
-          roughness: 0.48,
-          metalness: 0.18
-        }));
-        const placePiece = (material, x, z) => {
-          const piece = new THREE.Group();
-          const body = new THREE.Mesh(bodyGeom, material);
-          body.position.y = pieceHeight / 2;
-          body.castShadow = true;
-          body.receiveShadow = true;
-          piece.add(body);
-          const head = new THREE.Mesh(headGeom, material);
-          head.position.y = pieceHeight + headRadius * 0.6;
-          head.castShadow = true;
-          head.receiveShadow = true;
-          piece.add(head);
-          piece.position.set(x, boardThickness + 0.01, z);
-          piece.castShadow = true;
-          piece.receiveShadow = true;
-          return piece;
-        };
-        const piecesGroup = new THREE.Group();
-        const origin = -boardSize / 2 + tile / 2;
-        const rows = [
-          { zIndex: 1, material: lightMaterial },
-          { zIndex: 6, material: darkMaterial }
-        ];
-        rows.forEach(({ zIndex, material }) => {
-          for (let c = 0; c < 8; c += 1) {
-            const x = origin + c * tile;
-            const z = origin + zIndex * tile;
-            const pawn = placePiece(material, x, z);
-            piecesGroup.add(pawn);
-          }
-        });
-        piecesGroup.position.y = boardThickness * 0.5;
-        boardGroup.add(piecesGroup);
-      };
-
-      const createChessChair = () => {
-        const chair = new THREE.Group();
-        const legMaterial = tagHospitalityMaterial(new THREE.MeshStandardMaterial({
-          color: 0xcad1df,
-          roughness: 0.32,
-          metalness: 0.7
-        }));
-        const seatMaterial = tagHospitalityMaterial(new THREE.MeshStandardMaterial({
-          color: 0x111827,
-          roughness: 0.74
-        }));
-        const legGeom = new THREE.CylinderGeometry(0.022, 0.022, 0.42, 12);
-        [
-          [-0.22, -0.22],
-          [0.22, -0.22],
-          [-0.2, 0.22],
-          [0.2, 0.22]
-        ].forEach(([x, z]) => {
-          const leg = new THREE.Mesh(legGeom, legMaterial);
-          leg.position.set(x, 0.21, z);
-          leg.castShadow = true;
-          leg.receiveShadow = true;
-          chair.add(leg);
-        });
-
-        const seat = new THREE.Mesh(
-          new THREE.BoxGeometry(0.5, 0.06, 0.46),
-          seatMaterial
-        );
-        seat.position.set(0, 0.46, 0);
-        seat.castShadow = true;
-        seat.receiveShadow = true;
-        chair.add(seat);
-
-        const back = new THREE.Mesh(
-          new THREE.BoxGeometry(0.5, 0.5, 0.06),
-          seatMaterial
-        );
-        back.position.set(0, 0.71, 0.23);
-        back.rotation.x = Math.PI * 0.05;
-        back.castShadow = true;
-        back.receiveShadow = true;
-        chair.add(back);
-
-        const armGeom = new THREE.BoxGeometry(0.08, 0.06, 0.46);
-        const armL = new THREE.Mesh(armGeom, seatMaterial);
-        armL.position.set(-0.26, 0.56, 0);
-        armL.castShadow = true;
-        armL.receiveShadow = true;
-        chair.add(armL);
-        const armR = armL.clone();
-        armR.position.x = 0.26;
-        chair.add(armR);
-
-        return chair;
-      };
-
-      const CHESS_LOUNGE_SET_URLS = [
-      ];
-      const CHESS_LOUNGE_CHAIR_URLS = [
-        'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/SheenChair/glTF-Binary/SheenChair.glb',
-      ];
-      const cloneHospitalityMaterial = (mat) => {
-        if (!mat) return mat;
-        const material = mat.clone ? mat.clone() : mat;
-        material.userData = { ...(material.userData || {}), disposableHospitality: true };
-        applySRGBColorSpace(material.map);
-        applySRGBColorSpace(material.emissiveMap);
-        if (material.map) sharpenTexture(material.map);
-        if (material.emissiveMap) sharpenTexture(material.emissiveMap);
-        material.needsUpdate = true;
-        return material;
-      };
-      const loadFirstAvailableGltf = async (urls = []) => {
-        if (!hospitalityLoaderRef.current) {
-          hospitalityLoaderRef.current = new GLTFLoader();
-          hospitalityLoaderRef.current.setCrossOrigin('anonymous');
-        }
-        const loader = hospitalityLoaderRef.current;
-        let lastError = null;
-        for (const url of urls) {
-          try {
-            // eslint-disable-next-line no-await-in-loop
-            return await loader.loadAsync(url);
-          } catch (error) {
-            lastError = error;
-          }
-        }
-        console.warn('Failed to load GLTF asset; using fallback.', lastError);
-        return null;
-      };
-      const markHospitalityMaterials = (root) => {
-        if (!root) return;
-        root.traverse((child) => {
-          if (!child?.isMesh) return;
-          const materials = Array.isArray(child.material)
-            ? child.material
-            : [child.material];
-          child.castShadow = true;
-          child.receiveShadow = true;
-          child.material = materials.map((mat) => cloneHospitalityMaterial(mat));
-        });
-      };
-      const ensureChessLoungeAssets = async () => {
-        if (chessLoungeTemplateRef.current && chessChairTemplateRef.current) {
-          return {
-            lounge: chessLoungeTemplateRef.current,
-            chair: chessChairTemplateRef.current
-          };
-        }
-        if (chessLoungeLoadRef.current) {
-          return chessLoungeLoadRef.current;
-        }
-        chessLoungeLoadRef.current = Promise.all([
-          loadFirstAvailableGltf(CHESS_LOUNGE_SET_URLS),
-          loadFirstAvailableGltf(CHESS_LOUNGE_CHAIR_URLS)
-        ])
-          .then(([loungeGltf, chairGltf]) => {
-            const loungeModel = loungeGltf?.scene?.clone?.(true) ?? loungeGltf?.scene ?? null;
-            const chairModel = chairGltf?.scene?.clone?.(true) ?? chairGltf?.scene ?? null;
-            markHospitalityMaterials(loungeModel);
-            markHospitalityMaterials(chairModel);
-            chessLoungeTemplateRef.current = loungeModel;
-            chessChairTemplateRef.current = chairModel;
-            return { lounge: loungeModel, chair: chairModel };
-          })
-          .catch((error) => {
-            console.warn('Failed to load chess lounge assets', error);
-            return { lounge: null, chair: null };
-          })
-          .finally(() => {
-            chessLoungeLoadRef.current = null;
-          });
-        return chessLoungeLoadRef.current;
-      };
-      const createFallbackChessLoungeSet = ({
-        chairOffsets,
-        position = [0, 0],
-        rotationY = 0
-      } = {}) => {
-        const group = new THREE.Group();
-        const tableHeight = 0.82;
-        const table = new THREE.Group();
-        const tableStemMaterial = tagHospitalityMaterial(
-          new THREE.MeshStandardMaterial({
-            color: 0x1b2435,
-            roughness: 0.52,
-            metalness: 0.16
-          })
-        );
-        const tableStem = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.05, 0.07, tableHeight * 0.8, 18),
-          tableStemMaterial
-        );
-        tableStem.position.y = tableHeight * 0.4;
-        tableStem.castShadow = true;
-        tableStem.receiveShadow = true;
-        table.add(tableStem);
-        const tableBaseMaterial = tagHospitalityMaterial(
-          new THREE.MeshStandardMaterial({
-            color: 0xcbd5e1,
-            roughness: 0.34,
-            metalness: 0.65
-          })
-        );
-        const tableBase = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.32, 0.32, 0.06, 24),
-          tableBaseMaterial
-        );
-        tableBase.position.y = 0.03;
-        tableBase.castShadow = true;
-        tableBase.receiveShadow = true;
-        table.add(tableBase);
-        const tabletopMaterial = tagHospitalityMaterial(new THREE.MeshStandardMaterial({
-          color: 0x141b2f,
-          roughness: 0.5,
-          metalness: 0.14
-        }));
-        const tabletop = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.5, 0.52, 0.08, 32),
-          tabletopMaterial
-        );
-        tabletop.position.y = tableHeight;
-        tabletop.castShadow = true;
-        tabletop.receiveShadow = true;
-        table.add(tabletop);
-        const board = createChessBoard(0.72, 0.045);
-        const boardBox = new THREE.Box3().setFromObject(board.group);
-        const boardSize = boardBox.getSize(new THREE.Vector3());
-        const boardSpan = Math.max(boardSize.x || 1, boardSize.z || 1);
-        const boardTarget = Math.min(
-          chessBattleTargetBoard,
-          chessBattleTargetSpan * 0.42
-        );
-        const boardScale =
-          boardSpan > 1e-6 && Number.isFinite(boardTarget) && boardTarget > 0
-            ? boardTarget / boardSpan
-            : 1;
-        board.group.scale.setScalar(boardScale);
-        const scaledBoardHeight = board.height * boardScale;
-        board.group.position.y = tableHeight + scaledBoardHeight * 0.5 + 0.01;
-        addFallbackChessPieces(board.group, 0.72, 0.045);
-        table.add(board.group);
-        group.add(table);
-
-        const resolvedOffsets =
-          Array.isArray(chairOffsets) && chairOffsets.length
-            ? chairOffsets
-            : [
-                [-toHospitalityUnits(0.44) * hospitalityUpscale, -toHospitalityUnits(0.62) * hospitalityUpscale],
-                [toHospitalityUnits(0.44) * hospitalityUpscale, -toHospitalityUnits(0.62) * hospitalityUpscale]
-              ];
-        resolvedOffsets.forEach(([x, z]) => {
-          const chair = createChessChair();
-          const chairBox = new THREE.Box3().setFromObject(chair);
-          const chairSize = chairBox.getSize(new THREE.Vector3());
-          const maxSize = Math.max(chairSize.x || 1, chairSize.y || 1, chairSize.z || 1);
-          const targetMax = Math.max(
-            chessBattleTargetChair,
-            toHospitalityUnits(0.92) * hospitalityUpscale
-          );
-          chair.scale.multiplyScalar(targetMax / maxSize);
-          chair.position.set(x, 0, z);
-          const toCenter = new THREE.Vector2(x, z).multiplyScalar(-1);
-          chair.rotation.y = Math.atan2(toCenter.x, toCenter.y);
-          group.add(chair);
-        });
-
-        group.position.set(
-          adjustHospitalityForEdge(position[0] ?? 0),
-          floorY,
-          adjustHospitalityForEdge(position[1] ?? 0)
-        );
-        group.rotation.y = rotationY;
-        fitGroupToChessBattle(group);
-        ensureHospitalityVisibility(group);
-        return group;
-      };
-      const createChessLoungeSet = async ({
-        chairOffsets,
-        position = [0, 0],
-        rotationY = 0
-      } = {}) => {
-        const assets = await ensureChessLoungeAssets();
-        const loungeTemplate = assets?.lounge;
-        const chairTemplate = assets?.chair;
-        if (!loungeTemplate) {
-          return createFallbackChessLoungeSet({ chairOffsets, position, rotationY });
-        }
-        const lounge = loungeTemplate.clone(true);
-        lounge.traverse((child) => {
-          if (!child?.isMesh) return;
-          const materials = Array.isArray(child.material)
-            ? child.material
-            : [child.material];
-          const clonedMaterials = materials.map((mat) => cloneHospitalityMaterial(mat));
-          child.material = Array.isArray(child.material) ? clonedMaterials : clonedMaterials[0];
-          child.castShadow = true;
-          child.receiveShadow = true;
-        });
-
-        fitGroupToChessBattle(lounge);
-        lounge.position.set(0, floorY, 0);
-        lounge.rotation.y = rotationY;
-        ensureHospitalityVisibility(lounge);
-
-        const resolvedOffsets =
-          Array.isArray(chairOffsets) && chairOffsets.length
-            ? chairOffsets
-            : [
-                [-toHospitalityUnits(0.52) * hospitalityUpscale, -toHospitalityUnits(0.78) * hospitalityUpscale],
-                [toHospitalityUnits(0.52) * hospitalityUpscale, -toHospitalityUnits(0.78) * hospitalityUpscale]
-              ];
-        const group = new THREE.Group();
-        group.add(lounge);
-        resolvedOffsets.forEach(([x, z]) => {
-          const chairModel = chairTemplate?.clone?.(true);
-          if (!chairModel) return;
-          const chairBox = new THREE.Box3().setFromObject(chairModel);
-          const chairSize = chairBox.getSize(new THREE.Vector3());
-          const maxSize = Math.max(chairSize.x || 1, chairSize.y || 1, chairSize.z || 1);
-          const targetMax = Math.max(
-            chessBattleTargetChair,
-            toHospitalityUnits(0.92) * hospitalityUpscale
-          );
-          chairModel.scale.multiplyScalar(targetMax / maxSize);
-          chairModel.traverse((child) => {
-            if (!child?.isMesh) return;
-            const materials = Array.isArray(child.material)
-              ? child.material
-              : [child.material];
-            const clonedMaterials = materials.map((mat) => cloneHospitalityMaterial(mat));
-            child.material = Array.isArray(child.material)
-              ? clonedMaterials
-              : clonedMaterials[0];
-            child.castShadow = true;
-            child.receiveShadow = true;
-          });
-          chairModel.position.set(x, 0, z);
-          const toCenter = new THREE.Vector2(x, z).multiplyScalar(-1);
-          chairModel.rotation.y = Math.atan2(toCenter.x, toCenter.y) + rotationY;
-          group.add(chairModel);
-        });
-
-        group.position.set(
-          adjustHospitalityForEdge(position[0] ?? 0),
-          0,
-          adjustHospitalityForEdge(position[1] ?? 0)
-        );
-        ensureHospitalityVisibility(group);
-        return group;
-      };
-
-      const createChessBattleDefaultHospitality = async ({
-        chairOffsets,
-        position = [0, 0],
-        rotationY = 0,
-        scale = 1
-      } = {}) => {
-        const [battleSet, assets] = await Promise.all([
-          loadFirstAvailableGltf(CHESS_BATTLE_DEFAULT_SET_URLS).catch(() => null),
-          ensureChessLoungeAssets().catch(() => ({ lounge: null, chair: null }))
-        ]);
-        const group = new THREE.Group();
-        const baseSet = battleSet?.scene?.clone?.(true) ?? battleSet?.scene ?? null;
-        if (baseSet) {
-          markHospitalityMaterials(baseSet);
-          fitGroupToChessBattle(baseSet);
-          const box = new THREE.Box3().setFromObject(baseSet);
-          if (Number.isFinite(box.min?.y)) {
-            baseSet.position.y = floorY - box.min.y;
-          }
-          ensureHospitalityVisibility(baseSet);
-          group.add(baseSet);
-        }
-
-        const chairTemplate = assets?.chair;
-        const resolvedOffsets =
-          Array.isArray(chairOffsets) && chairOffsets.length
-            ? chairOffsets
-            : [
-                [-toHospitalityUnits(0.52) * hospitalityUpscale, -toHospitalityUnits(0.78) * hospitalityUpscale],
-                [toHospitalityUnits(0.52) * hospitalityUpscale, -toHospitalityUnits(0.78) * hospitalityUpscale]
-              ];
-        resolvedOffsets.forEach(([x, z]) => {
-          const chairModel = chairTemplate?.clone?.(true);
-          if (!chairModel) return;
-          const chairBox = new THREE.Box3().setFromObject(chairModel);
-          const chairSize = chairBox.getSize(new THREE.Vector3());
-          const maxSize = Math.max(chairSize.x || 1, chairSize.y || 1, chairSize.z || 1);
-          const targetMax = Math.max(
-            chessBattleTargetChair,
-            toHospitalityUnits(0.92) * hospitalityUpscale
-          );
-          if (maxSize > 1e-6) {
-            chairModel.scale.multiplyScalar(targetMax / maxSize);
-          }
-          chairModel.traverse((child) => {
-            if (!child?.isMesh) return;
-            const materials = Array.isArray(child.material)
-              ? child.material
-              : [child.material];
-            const clonedMaterials = materials.map((mat) => cloneHospitalityMaterial(mat));
-            child.material = Array.isArray(child.material)
-              ? clonedMaterials
-              : clonedMaterials[0];
-            child.castShadow = true;
-            child.receiveShadow = true;
-          });
-          chairModel.position.set(x, 0, z);
-          const toCenter = new THREE.Vector2(x, z).multiplyScalar(-1);
-          chairModel.rotation.y = Math.atan2(toCenter.x, toCenter.y) + rotationY;
-          group.add(chairModel);
-        });
-
-        group.position.set(
-          adjustHospitalityForEdge(position[0] ?? 0),
-          floorY,
-          adjustHospitalityForEdge(position[1] ?? 0)
-        );
-        group.rotation.y = rotationY;
-        group.scale.multiplyScalar(scale);
-        ensureHospitalityVisibility(group);
-        if (group.children.length === 0) return null;
-        return group;
-      };
-
-      const createDartboard = ({
-        position = [0, 0, 0],
-        faceCenter = true
-      } = {}) => {
-        const dartGroup = new THREE.Group();
-        const dartMat = new THREE.MeshStandardMaterial({
-          color: 0xffffff,
-          roughness: 0.38,
-          metalness: 0.08
-        });
-        dartMat.userData = { ...(dartMat.userData || {}), disposableHospitality: true };
-        const dartGeom = new THREE.CircleGeometry(0.38, 48);
-        const dartMesh = new THREE.Mesh(dartGeom, dartMat);
-        dartMesh.castShadow = false;
-        dartMesh.receiveShadow = false;
-        dartGroup.add(dartMesh);
-
-        const applyDartboardTexture = (texture) => {
-          if (!texture) return;
-          texture.colorSpace = THREE.SRGBColorSpace;
-          dartMat.map = texture;
-          dartMat.needsUpdate = true;
-        };
-        if (dartboardTextureRef.current) {
-          applyDartboardTexture(dartboardTextureRef.current);
-        } else {
-          const loader = new THREE.TextureLoader();
-          loader.load(
-            DARTBOARD_TEXTURE_URL,
-            (tex) => {
-              dartboardTextureRef.current = tex;
-              sharpenTexture(tex);
-              applyDartboardTexture(tex);
-            },
-            undefined,
-            () => {}
-          );
-        }
-
-        const targetX = adjustHospitalityForEdge(position[0] ?? 0);
-        const targetZ = adjustHospitalityForEdge(position[2] ?? 0);
-        dartGroup.position.set(
-          targetX,
-          position[1] ?? floorY + 1.72,
-          targetZ
-        );
-        const direction = faceCenter
-          ? Math.atan2(-targetZ, -targetX || 1e-6)
-          : 0;
-        dartGroup.rotation.y = direction;
-        ensureHospitalityVisibility(dartGroup);
-        return dartGroup;
-      };
-
-      const createCornerHospitalitySet = ({ chairOffset, position, rotationY }) => {
-        const group = new THREE.Group();
-        const scaledFurniture = furnitureScale * hospitalitySizeMultiplier;
-
-        const tableSet = createTableSet();
-        tableSet.scale.set(
-          scaledFurniture,
-          scaledFurniture * hospitalityTableHeightScale,
-          scaledFurniture
-        );
-        const chairVector = new THREE.Vector2(chairOffset[0], chairOffset[1]);
-        const chairDistance = chairVector.length();
-        if (chairDistance > 1e-6) {
-          const maxPull = Math.max(chairDistance - hospitalityChairGap, 0);
-          const tablePull = Math.min(
-            maxPull,
-            toHospitalityUnits(0.2) * hospitalityUpscale
-          );
-          const pullScale = tablePull / chairDistance;
-          tableSet.position.set(
-            chairVector.x * pullScale,
-            0,
-            chairVector.y * pullScale
-          );
-        } else {
-          tableSet.position.set(0, 0, 0);
-        }
-        group.add(tableSet);
-
-        const chair = createChair();
-        chair.scale.setScalar(scaledFurniture);
-        const chairClearanceMultiplier = 1.1;
-        const chairPlacement = chairVector
-          .clone()
-          .multiplyScalar(chairClearanceMultiplier);
-        chair.position.set(chairPlacement.x, 0, chairPlacement.y);
-        const toCenter = chairPlacement.clone().multiplyScalar(-1);
-        const baseAngle = Math.atan2(toCenter.x, toCenter.y);
-        chair.rotation.y = baseAngle;
-        group.add(chair);
-        group.position.set(
-          adjustHospitalityForEdge(position[0]),
-          floorY,
-          adjustHospitalityForEdge(position[1])
-        );
-        group.rotation.y = rotationY;
-        ensureHospitalityVisibility(group);
-        return group;
-      };
-
-      const showHospitalityFurniture = false;
-      if (showHospitalityFurniture) {
-        const rawCornerInset =
-          toHospitalityUnits(0.58) * hospitalityUpscale + arenaMargin * 0.15;
-        const cornerInsetX = Math.min(rawCornerInset, Math.abs(leftInterior) * 0.92);
-        const cornerInsetFront = Math.min(
-          rawCornerInset,
-          Math.abs(frontInterior) * 0.92
-        );
-        const cornerInsetBack = Math.min(
-          rawCornerInset,
-          Math.abs(backInterior) * 0.92
-        );
-        const chairSideOffset = toHospitalityUnits(0.44) * hospitalityUpscale;
-        const chairForwardOffset = toHospitalityUnits(0.62) * hospitalityUpscale;
-
-        [
-          {
-            position: [leftInterior + cornerInsetX, frontInterior + cornerInsetFront],
-            rotationY: Math.PI / 4,
-            chairOffset: [chairSideOffset, -chairForwardOffset]
-          },
-          {
-            position: [rightInterior - cornerInsetX, backInterior - cornerInsetBack],
-            rotationY: -3 * Math.PI / 4,
-            chairOffset: [-chairSideOffset, chairForwardOffset]
-          }
-        ].forEach((config) => {
-          const hospitalitySet = createCornerHospitalitySet(config);
-          world.add(hospitalitySet);
         });
       }
 
@@ -17841,29 +16382,6 @@ const shotPowerRef = useRef(0);
             ? THREE.MathUtils.lerp(fovA ?? fovB, fovB ?? fovA, alpha)
             : fallbackFov;
           return { position: resolvedPosition, target: resolvedTarget, fov: resolvedFov, minTargetY };
-        };
-
-        const updateHdriScale = (renderCamera, target = null) => {
-          const skybox = envSkyboxRef.current;
-          const settings = envSkyboxSettingsRef.current;
-          if (!skybox || !settings || !renderCamera) return;
-          const focusTarget = target ?? lastCameraTargetRef.current ?? null;
-          if (!focusTarget) return;
-          const baseDistance = Math.max(fitRadius(renderCamera, STANDING_VIEW.margin), 1e-3);
-          const currentDistance = renderCamera.position.distanceTo(focusTarget);
-          if (!Number.isFinite(currentDistance) || currentDistance <= 0) return;
-          const rawScale = THREE.MathUtils.clamp(
-            currentDistance / baseDistance,
-            HDRI_CAMERA_SCALE_MIN,
-            HDRI_CAMERA_SCALE_MAX
-          );
-          const prevScale = Number.isFinite(envSkyboxScaleRef.current)
-            ? envSkyboxScaleRef.current
-            : 1;
-          const nextScale = THREE.MathUtils.lerp(prevScale, rawScale, HDRI_CAMERA_SCALE_LERP);
-          skybox.scale.setScalar(nextScale);
-          skybox.position.y = settings.floorWorldY + settings.baseHeight * nextScale;
-          envSkyboxScaleRef.current = nextScale;
         };
 
         const humanShotCamera = new SnookerRoyalShotCamera();
@@ -19015,7 +17533,6 @@ const shotPowerRef = useRef(0);
               clothMat.bumpScale = clothMat.userData.bumpScale;
             }
           }
-          updateHdriScale(renderCamera, lookTarget);
           updateBroadcastCameras(broadcastArgs);
           activeRenderCameraRef.current = renderCamera;
           return renderCamera;
@@ -20741,11 +19258,6 @@ const shotPowerRef = useRef(0);
 
       // Lights
       const addMobileLighting = () => {
-        const useHdriOnly = true;
-        if (useHdriOnly) {
-          lightingRigRef.current = null;
-          return;
-        }
         const lightingRig = new THREE.Group();
         world.add(lightingRig);
 
@@ -20856,431 +19368,6 @@ const shotPowerRef = useRef(0);
       );
       const SPOTS = spotPositions(baulkZ);
       snookerSpotsRef.current = SPOTS;
-      const longestSide = Math.max(PLAY_W, PLAY_H);
-      const secondarySpacingBase =
-        Math.max(longestSide * 2.4, Math.max(TABLE.W, TABLE.H) * 2.6) * TABLE_DISPLAY_SCALE;
-      const resolveSecondarySpacing = (environmentId = environmentHdriRef.current) => {
-        if (environmentId === 'musicHall02') {
-          return secondarySpacingBase * 0.86; // pull the dual tables closer in the music hall to open up the short-rail edges
-        }
-        return secondarySpacingBase;
-      };
-      const secondaryTableEntry = Table3D(
-        world,
-        finishForScene,
-        tableSizeMeta,
-        railMarkerStyleRef.current,
-        activeTableBase,
-        rendererRef.current,
-        tableModel
-      );
-      secondaryTableRef.current = secondaryTableEntry?.group ?? null;
-      secondaryBaseSetterRef.current = secondaryTableEntry?.setBaseVariant ?? null;
-      const resolveSnookerScale = () => {
-        const poolWidth = tableSizeMeta?.playfield?.widthMm ?? 2540;
-        const snookerWidth = resolveTableSize()?.playfield?.widthMm ?? 3556;
-        if (!poolWidth || poolWidth <= 0) return 1.2;
-        return Math.max(1.15, snookerWidth / poolWidth);
-      };
-      const snookerDecorScale = resolveSnookerScale();
-      const disposeSecondaryDecor = () => {
-        const currentDecor = secondaryTableDecorRef.current;
-        if (currentDecor?.group?.parent) {
-          currentDecor.group.parent.remove(currentDecor.group);
-        }
-        if (typeof currentDecor?.dispose === 'function') {
-          try {
-            currentDecor.dispose();
-          } catch {}
-        }
-        secondaryTableDecorRef.current = { group: null, dispose: null };
-      };
-      const buildDecorGroup = ({ table, variant = 'snooker' } = {}) => {
-        if (!table) return null;
-        const decorGroup = new THREE.Group();
-        decorGroup.name = `${variant}-table-decor`;
-        const disposables = [];
-        const registerDisposable = (item) => {
-          if (item && typeof item.dispose === 'function') {
-            disposables.push(item);
-          }
-        };
-        const addDecorBall = (color, number, pattern, pos, variantKey = variant === 'snooker' ? SNOOKER_BALL_MATERIAL_VARIANT : 'pool') => {
-          const material = getBilliardBallMaterial({
-            color,
-            pattern,
-            number,
-            variantKey
-          });
-          const mesh = new THREE.Mesh(BALL_GEOMETRY, material);
-          mesh.position.set(pos.x ?? 0, BALL_CENTER_Y, pos.z ?? 0);
-          mesh.castShadow = false;
-          mesh.receiveShadow = true;
-          mesh.userData = { ...(mesh.userData || {}), decorative: true };
-          decorGroup.add(mesh);
-        };
-        const baseCueScale = BALL_R / 0.0525;
-        const cueScale = baseCueScale * (variant === 'snooker' ? snookerDecorScale : 1);
-        const cueLen = 1.5 * cueScale * CUE_LENGTH_MULTIPLIER;
-        const cueBodyRadius = 0.025 * cueScale;
-        const cueTipRadius = CUE_TIP_RADIUS * 0.82 * (variant === 'snooker' ? snookerDecorScale : 1);
-        const cueGeometry = new THREE.CylinderGeometry(
-          cueTipRadius,
-          cueBodyRadius,
-          cueLen,
-          32
-        );
-        const cueMaterial = new THREE.MeshPhysicalMaterial({
-          color: 0xe6c9a1,
-          roughness: 0.4,
-          metalness: 0.08,
-          clearcoat: 0.28,
-          clearcoatRoughness: 0.48
-        });
-        registerDisposable(cueGeometry);
-        registerDisposable(cueMaterial);
-        const addCueStick = (x, z, rotationY) => {
-          const cueMesh = new THREE.Mesh(cueGeometry, cueMaterial);
-          cueMesh.rotation.x = Math.PI / 2;
-          cueMesh.rotation.y = rotationY;
-          cueMesh.position.set(x, CUE_Y, z);
-          cueMesh.castShadow = false;
-          cueMesh.receiveShadow = true;
-          cueMesh.userData = { ...(cueMesh.userData || {}), decorative: true };
-          decorGroup.add(cueMesh);
-        };
-        if (variant === 'snooker') {
-          const rackStartZ = SPOTS.pink[1] + BALL_R * 1.6;
-          const rackPositions = generateRackPositions(15, 'triangle', BALL_R, rackStartZ);
-          const snookerPalette = {
-            red: 0xb1262c,
-            yellow: 0xf7d000,
-            green: 0x0d7f46,
-            brown: 0x6a4126,
-            blue: 0x1d5fb3,
-            pink: 0xe24578,
-            black: 0x101010,
-            cue: 0xfafafa
-          };
-          rackPositions.forEach((pos, index) => {
-            const placement = pos || rackPositions[rackPositions.length - 1] || { x: 0, z: rackStartZ + index * BALL_R * 1.6 };
-            addDecorBall(snookerPalette.red, null, 'solid', placement, SNOOKER_BALL_MATERIAL_VARIANT);
-          });
-          [
-            { color: snookerPalette.yellow, spot: SPOTS.yellow },
-            { color: snookerPalette.green, spot: SPOTS.green },
-            { color: snookerPalette.brown, spot: SPOTS.brown },
-            { color: snookerPalette.blue, spot: SPOTS.blue },
-            { color: snookerPalette.pink, spot: SPOTS.pink },
-            { color: snookerPalette.black, spot: SPOTS.black }
-          ].forEach(({ color, spot }) => {
-            addDecorBall(color, null, 'solid', { x: spot[0], z: spot[1] }, SNOOKER_BALL_MATERIAL_VARIANT);
-          });
-          addDecorBall(snookerPalette.cue, null, 'solid', { x: -BALL_R * 3, z: baulkZ - BALL_R * 5 }, SNOOKER_BALL_MATERIAL_VARIANT);
-          addCueStick(-PLAY_W * 0.2, rackStartZ + BALL_R * 4.2, -Math.PI * 0.04);
-          addCueStick(PLAY_W * 0.22, baulkZ - BALL_R * 1.2, Math.PI * 0.06);
-        } else {
-          const rackColors = POOL_VARIANT_COLOR_SETS.american.objectColors || [];
-          const rackNumbers = POOL_VARIANT_COLOR_SETS.american.objectNumbers || [];
-          const rackPatterns = POOL_VARIANT_COLOR_SETS.american.objectPatterns || [];
-          const rackStartZ = SPOTS.pink[1] + BALL_R * 2;
-          const rackPositions = generateRackPositions(
-            rackColors.length,
-            'triangle',
-            BALL_R,
-            rackStartZ
-          );
-          rackColors.forEach((color, index) => {
-            const pos =
-              rackPositions[index] ||
-              rackPositions[rackPositions.length - 1] || { x: 0, z: rackStartZ };
-            addDecorBall(color, rackNumbers[index], rackPatterns[index], pos, 'pool');
-          });
-          addDecorBall(0xffffff, null, 'cue', { x: 0, z: baulkZ - BALL_R * 5.5 }, 'pool');
-          addCueStick(-PLAY_W * 0.18, rackStartZ + BALL_R * 4.5, -Math.PI * 0.06);
-          addCueStick(PLAY_W * 0.22, baulkZ - BALL_R * 1.5, Math.PI * 0.08);
-        }
-        table.add(decorGroup);
-        return {
-          group: decorGroup,
-          dispose() {
-            decorGroup.parent?.remove(decorGroup);
-            disposables.forEach((item) => {
-              try {
-                item.dispose();
-              } catch {}
-            });
-          }
-        };
-      };
-      const buildSecondaryDecor = () => buildDecorGroup({ table: secondaryTableRef.current, variant: 'snooker' });
-      const refreshSecondaryDecor = () => {
-        disposeSecondaryDecor();
-        if (environmentHdriRef.current !== 'musicHall02') return;
-        const decor = buildSecondaryDecor();
-        if (decor?.group) {
-          secondaryTableDecorRef.current = {
-            group: decor.group,
-            dispose: decor.dispose
-          };
-        }
-      };
-      refreshSecondaryTableDecorRef.current = refreshSecondaryDecor;
-      clearSecondaryTableDecorRef.current = disposeSecondaryDecor;
-      const applySecondarySlot = (slotIndex = 0, enabled = false) => {
-        const secondary = secondaryTableRef.current;
-        if (!secondary) return;
-        secondary.visible = enabled;
-        const spacing = resolveSecondarySpacing(environmentHdriRef.current);
-        const targetZ = enabled ? (slotIndex === 0 ? -spacing : spacing) : 0;
-        secondary.position.set(0, secondary.position.y, targetZ);
-      };
-      applyTableSlotRef.current = applySecondarySlot;
-      applySecondarySlot(activeTableSlotRef.current, environmentHdriRef.current === 'musicHall02');
-      refreshSecondaryDecor();
-      const disposeDecorativeTables = () => {
-        decorativeTablesRef.current.forEach((entry) => {
-          entry?.decor?.dispose?.();
-          if (entry?.group?.parent) {
-            entry.group.parent.remove(entry.group);
-          }
-        });
-        decorativeTablesRef.current = [];
-      };
-      const markDecorativeTable = (tableGroup) => {
-        if (!tableGroup) return;
-        tableGroup.userData = { ...(tableGroup.userData || {}), decorative: true };
-        tableGroup.traverse((child) => {
-          child.userData = { ...(child.userData || {}), decorative: true };
-          if (child.isMesh) {
-            child.castShadow = true;
-            child.receiveShadow = true;
-          }
-        });
-      };
-      const createDecorativeTable = ({
-        variant = 'snooker',
-        position = { x: 0, z: 0 },
-        rotationY = 0,
-        scale = null
-      } = {}) => {
-        const finishForLayout =
-          tableFinishRef.current ||
-          TABLE_FINISHES?.[DEFAULT_TABLE_FINISH_ID] ||
-          DEFAULT_TABLE_FINISH_ID;
-        const entry = Table3D(
-          world,
-          finishForLayout,
-          tableSizeMeta,
-          railMarkerStyleRef.current,
-          activeTableBase,
-          rendererRef.current,
-          tableModel
-        );
-        const tableGroup = entry?.group;
-        if (!tableGroup) return null;
-        if (scale) {
-          const targetScale = {
-            x: scale.x ?? scale,
-            y: scale.y ?? scale,
-            z: scale.z ?? scale
-          };
-          tableGroup.scale.set(
-            targetScale.x ?? 1,
-            targetScale.y ?? 1,
-            targetScale.z ?? 1
-          );
-        }
-        tableGroup.position.set(position.x ?? 0, tableGroup.position.y, position.z ?? 0);
-        tableGroup.rotation.y = rotationY;
-        markDecorativeTable(tableGroup);
-        applyTableFinishToTable(tableGroup, finishForLayout);
-        const decor = buildDecorGroup({ table: tableGroup, variant });
-        decorativeTablesRef.current.push({
-          group: tableGroup,
-          setBaseVariant: entry?.setBaseVariant ?? null,
-          decor,
-          variant
-        });
-        return tableGroup;
-      };
-      const layoutDecorativeTables = (environmentId = environmentHdriRef.current) => {
-        disposeDecorativeTables();
-        const spacing = resolveSecondarySpacing(environmentId);
-        const tableFootprint = Math.max(TABLE.W, TABLE.H) * TABLE_DISPLAY_SCALE;
-        const placementMargin = Math.max(tableFootprint * 0.6, arenaMargin);
-        const maxX = Math.max(0, arenaHalfWidth - placementMargin);
-        const maxZ = Math.max(0, arenaHalfDepth - placementMargin);
-        const clampX = (x = 0) => THREE.MathUtils.clamp(x, -maxX, maxX);
-        const clampZ = (z = 0) => THREE.MathUtils.clamp(z, -maxZ, maxZ);
-        const envRotationY = Number.isFinite(
-          SNOOKER_ROYALE_HDRI_VARIANT_MAP[environmentId]?.rotationY
-        )
-          ? SNOOKER_ROYALE_HDRI_VARIANT_MAP[environmentId].rotationY
-          : 0;
-        const placeSideLayout = () => {
-          const tableHalfWidth = (TABLE.W / 2) * TABLE_DISPLAY_SCALE;
-          const snookerHalfWidth = tableHalfWidth * snookerDecorScale;
-          const sideGap = Math.max(BALL_R * 8, spacing * 0.35);
-          const leftOffset = clampX(-(tableHalfWidth + sideGap + tableHalfWidth));
-          const rightOffset = clampX(tableHalfWidth + sideGap + snookerHalfWidth);
-          createDecorativeTable({
-            variant: 'snooker',
-            position: { x: leftOffset, z: 0 },
-            rotationY: envRotationY
-          });
-          createDecorativeTable({
-            variant: 'snooker',
-            position: { x: rightOffset, z: 0 },
-            rotationY: envRotationY,
-            scale: { x: snookerDecorScale, y: 1, z: snookerDecorScale }
-          });
-        };
-        if (
-          environmentId === 'oldHall' ||
-          environmentId === 'emptyPlayRoom'
-        ) {
-          placeSideLayout();
-        } else if (environmentId === 'mirroredHall') {
-          const lateralSpacing = clampX(spacing * 0.6);
-          const depthSpacing = clampZ(spacing * 0.55);
-          const rearSpacing = clampZ(spacing * 0.9);
-          createDecorativeTable({
-            variant: 'snooker',
-            position: { x: -lateralSpacing, z: -depthSpacing }
-          });
-          createDecorativeTable({
-            variant: 'snooker',
-            position: { x: lateralSpacing, z: depthSpacing }
-          });
-          createDecorativeTable({
-            variant: 'snooker',
-            position: { x: 0, z: rearSpacing }
-          });
-        }
-      };
-      updateDecorTablesRef.current = layoutDecorativeTables;
-      clearDecorTablesRef.current = disposeDecorativeTables;
-      layoutDecorativeTables(environmentHdriRef.current);
-      const disposeHospitalityGroups = () => {
-        hospitalityGroupsRef.current.forEach((group) => {
-          if (group) {
-            group.traverse((child) => {
-              if (child?.isMesh) {
-                child.geometry?.dispose?.();
-                const materials = Array.isArray(child.material)
-                  ? child.material
-                  : [child.material];
-                materials.forEach((mat) => {
-                  if (!mat?.userData?.disposableHospitality) return;
-                  mat.map?.dispose?.();
-                  mat.lightMap?.dispose?.();
-                  mat.aoMap?.dispose?.();
-                  mat.normalMap?.dispose?.();
-                  mat.roughnessMap?.dispose?.();
-                  mat.metalnessMap?.dispose?.();
-                  mat.dispose?.();
-                });
-              }
-            });
-            if (group.parent) {
-              group.parent.remove(group);
-            }
-          }
-        });
-        hospitalityGroupsRef.current = [];
-        hospitalityLayoutRunRef.current = null;
-      };
-      const addHospitalityGroup = (group) => {
-        if (!group) return;
-        hospitalityGroupsRef.current.push(group);
-        world.add(group);
-      };
-      const layoutHospitalityGroups = (environmentId = environmentHdriRef.current) => {
-        disposeHospitalityGroups();
-        hospitalityLayoutRunRef.current = Symbol('hospitality-layout');
-        const runToken = hospitalityLayoutRunRef.current;
-        if (environmentId !== 'musicHall02') return;
-        const spacing = resolveSecondarySpacing(environmentId);
-        const tableHalfDepth = (TABLE.H / 2) * TABLE_DISPLAY_SCALE;
-        const shortRailDirection = Math.sign(spacing || 1) || 1;
-        const outerShortRailZ = shortRailDirection * (Math.abs(spacing) + tableHalfDepth);
-        const availableOuterSpace = Math.max(0, arenaHalfDepth - outerShortRailZ);
-        const serviceGap = Math.max(
-          toHospitalityUnits(0.32) * hospitalityUpscale,
-          BALL_R * 8
-        );
-        const farInteriorZ = arenaHalfDepth - hospitalityEdgePull;
-        const chessPlacementZ =
-          -shortRailDirection *
-          Math.min(
-            farInteriorZ,
-            Math.abs(outerShortRailZ) + serviceGap * 1.6
-          );
-        const dartPlacementZ =
-          shortRailDirection *
-          Math.min(
-            farInteriorZ,
-            Math.abs(outerShortRailZ) + serviceGap * 1.6
-          );
-        const chairSpread = toHospitalityUnits(0.44) * hospitalityUpscale;
-        const chairDepth = toHospitalityUnits(0.64) * hospitalityUpscale;
-        const facingCenter = Math.atan2(0, -chessPlacementZ);
-        createChessBattleDefaultHospitality({
-          chairOffsets: [
-            [-chairSpread, -chairDepth],
-            [chairSpread, -chairDepth]
-          ],
-          position: [0, chessPlacementZ],
-          rotationY: facingCenter,
-          scale: 3.5
-        })
-          .then((group) => {
-            if (hospitalityLayoutRunRef.current !== runToken) return;
-            if (group) {
-              addHospitalityGroup(group);
-              return;
-            }
-            return createChessLoungeSet({
-              chairOffsets: [
-                [-chairSpread, -chairDepth],
-                [chairSpread, -chairDepth]
-              ],
-              position: [0, chessPlacementZ],
-              rotationY: facingCenter
-            })
-              .then((fallbackGroup) => {
-                if (!fallbackGroup || hospitalityLayoutRunRef.current !== runToken) return;
-                fallbackGroup.scale.multiplyScalar(3.5);
-                addHospitalityGroup(fallbackGroup);
-              })
-              .catch((error) => {
-                console.warn('Failed to add chess lounge hospitality set', error);
-              });
-          })
-          .catch((error) => {
-            console.warn('Failed to add chess lounge hospitality set', error);
-          });
-        const dartboardZ = Math.min(
-          farInteriorZ,
-          Math.max(
-            dartPlacementZ + serviceGap * 0.35,
-            spacing + tableHalfDepth + availableOuterSpace * 0.8
-          )
-        );
-        const dartboardX = arenaHalfWidth - hospitalityEdgePull * 0.4;
-        const dartboard = createDartboard({
-          position: [dartboardX, floorY + 1.96, dartboardZ],
-          faceCenter: true
-        });
-        if (dartboard) {
-          addHospitalityGroup(dartboard);
-        }
-      };
-      updateHospitalityLayoutRef.current = layoutHospitalityGroups;
-      clearHospitalityLayoutRef.current = disposeHospitalityGroups;
-      layoutHospitalityGroups(environmentHdriRef.current);
-      setSecondaryTableReady(true);
       clothMat = tableCloth;
       cushionMat = tableCushion;
       chalkMeshesRef.current = Array.isArray(table?.userData?.chalks)
@@ -21292,14 +19379,6 @@ const shotPowerRef = useRef(0);
         if (table && nextFinish) {
           applyTableFinishToTable(table, nextFinish);
         }
-        if (secondaryTableRef.current && nextFinish) {
-          applyTableFinishToTable(secondaryTableRef.current, nextFinish);
-        }
-        decorativeTablesRef.current.forEach((entry) => {
-          if (entry?.group && nextFinish) {
-            applyTableFinishToTable(entry.group, nextFinish);
-          }
-        });
       };
       applyRailMarkerStyleRef.current = (style) => {
         if (table?.userData?.railMarkers?.applyStyle) {
@@ -21307,33 +19386,11 @@ const shotPowerRef = useRef(0);
             trimMaterial: table.userData.finish?.materials?.trim
           });
         }
-        const secondaryRailMarkers = secondaryTableRef.current?.userData?.railMarkers;
-        if (secondaryRailMarkers?.applyStyle) {
-          secondaryRailMarkers.applyStyle(style, {
-            trimMaterial: secondaryTableRef.current?.userData?.finish?.materials?.trim
-          });
-        }
-        decorativeTablesRef.current.forEach((entry) => {
-          const markers = entry?.group?.userData?.railMarkers;
-          if (markers?.applyStyle) {
-            markers.applyStyle(style, {
-              trimMaterial: entry.group?.userData?.finish?.materials?.trim
-            });
-          }
-        });
       };
       applyBaseRef.current = (variant) => {
         if (table && setBaseVariant) {
           setBaseVariant(variant);
         }
-        if (secondaryBaseSetterRef.current) {
-          secondaryBaseSetterRef.current(variant);
-        }
-        decorativeTablesRef.current.forEach((entry) => {
-          if (entry?.setBaseVariant) {
-            entry.setBaseVariant(variant);
-          }
-        });
       };
       if (railMarkers?.applyStyle) {
         railMarkers.applyStyle(railMarkerStyleRef.current, {
@@ -27066,6 +25123,7 @@ const shotPowerRef = useRef(0);
                 recordReplayFrame(performance.now());
               }
               playPocket(pocketVolume);
+              if (b.id !== 'cue') arena.cheer();
               b.active = false;
               b.vel.set(0, 0);
               if (b.spin) b.spin.set(0, 0);
@@ -27524,6 +25582,7 @@ const shotPowerRef = useRef(0);
 
       return () => {
         disposed = true;
+        arena.dispose();
         if (shotCameraHoldTimeoutRef.current) {
           clearTimeout(shotCameraHoldTimeoutRef.current);
           shotCameraHoldTimeoutRef.current = null;
@@ -27585,26 +25644,7 @@ const shotPowerRef = useRef(0);
         dom.removeEventListener('lostpointercapture', endInHandDrag);
         applyBaseRef.current = () => {};
         applyFinishRef.current = () => {};
-        applyTableSlotRef.current = () => {};
-        clearSecondaryTableDecorRef.current?.();
-        refreshSecondaryTableDecorRef.current = () => {};
-        clearSecondaryTableDecorRef.current = () => {};
-        secondaryTableDecorRef.current = { group: null, dispose: null };
-        clearDecorTablesRef.current?.();
-        decorativeTablesRef.current = [];
-        updateDecorTablesRef.current = () => {};
-        clearDecorTablesRef.current = () => {};
-        clearHospitalityLayoutRef.current?.();
-        hospitalityGroupsRef.current = [];
-        updateHospitalityLayoutRef.current = () => {};
-        clearHospitalityLayoutRef.current = () => {};
-        chessBoardTextureRef.current?.dispose?.();
-        dartboardTextureRef.current?.dispose?.();
-        chessBoardTextureRef.current = null;
-        dartboardTextureRef.current = null;
         applyRailMarkerStyleRef.current = () => {};
-        secondaryTableRef.current = null;
-        secondaryBaseSetterRef.current = null;
         chalkMeshesRef.current = [];
         chalkAreaRef.current = null;
         visibleChalkIndexRef.current = null;
@@ -27639,19 +25679,22 @@ const shotPowerRef = useRef(0);
         cueMaterialsRef.current.buttRingMaterial = null;
         cueMaterialsRef.current.buttCapMaterial = null;
         cueMaterialsRef.current.styleIndex = null;
-        disposeEnvironmentRef.current?.();
-        disposeEnvironmentRef.current = null;
-        envTextureRef.current = null;
-        envSkyboxRef.current = null;
-        envSkyboxTextureRef.current = null;
         cueGalleryStateRef.current.active = false;
         cueGalleryStateRef.current.rackId = null;
         cueGalleryStateRef.current.prev = null;
         cueGalleryStateRef.current.position?.set(0, 0, 0);
         cueGalleryStateRef.current.target?.set(0, 0, 0);
         sceneRef.current = null;
+        renderer.dispose();
+        rendererRef.current = null;
       };
     } catch (e) {
+      disposed = true;
+      arena?.dispose();
+      rendererRef.current?.domElement.remove();
+      rendererRef.current?.dispose();
+      rendererRef.current = null;
+      sceneRef.current = null;
       console.error(e);
       const message = e?.message || String(e);
       const normalized = message.includes('WebGL')
@@ -27668,18 +25711,6 @@ const shotPowerRef = useRef(0);
   useEffect(() => {
     applyBaseRef.current?.(activeTableBase);
   }, [activeTableBase]);
-  useEffect(() => {
-    if (!secondaryTableReady) return;
-    if (environmentHdriId === 'musicHall02') {
-      refreshSecondaryTableDecorRef.current?.();
-    } else {
-      clearSecondaryTableDecorRef.current?.();
-    }
-  }, [environmentHdriId, secondaryTableReady]);
-  useEffect(() => {
-    updateDecorTablesRef.current?.(environmentHdriId);
-    updateHospitalityLayoutRef.current?.(environmentHdriId);
-  }, [environmentHdriId]);
 
   useLayoutEffect(() => {
     const computeInsets = () => {
@@ -28436,67 +26467,6 @@ const shotPowerRef = useRef(0);
           </div>
         </div>
       )}
-      {dualTablesEnabled && tableSelectionOpen && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/40 px-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-3xl border border-emerald-300/60 bg-slate-900/95 p-5 shadow-[0_18px_46px_rgba(0,0,0,0.55)]">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.32em] text-emerald-200">
-                  Choose your table
-                </p>
-                <p className="mt-1 text-sm text-slate-100">
-                  Music Hall 02 lines both tables along the long side. Pick your spot to start;
-                  the chooser hides after you decide.
-                </p>
-                <p className="mt-1 text-xs font-semibold uppercase tracking-[0.26em] text-emerald-200/80">
-                  Current pick: {activeTableSlotLabel} table
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label="Close table chooser"
-                onClick={() => setTableSelectionOpen(false)}
-                className="rounded-full border border-white/20 bg-white/10 px-2 py-1 text-xs font-semibold text-white hover:bg-white/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
-              >
-                ✕
-              </button>
-            </div>
-            <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTableSlot(0);
-                  setTableSelectionOpen(false);
-                }}
-                className={`rounded-2xl border px-4 py-3 text-left text-sm font-semibold uppercase tracking-[0.22em] transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
-                  activeTableSlot === 0
-                    ? 'border-emerald-300 bg-emerald-300 text-black shadow-[0_0_18px_rgba(16,185,129,0.55)]'
-                    : 'border-white/20 bg-white/10 text-white/85 hover:bg-white/15'
-                }`}
-              >
-                Play on near table
-                <span className="ml-2" aria-hidden="true">⬆️</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTableSlot(1);
-                  setTableSelectionOpen(false);
-                }}
-                className={`rounded-2xl border px-4 py-3 text-left text-sm font-semibold uppercase tracking-[0.22em] transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
-                  activeTableSlot === 1
-                    ? 'border-emerald-300 bg-emerald-300 text-black shadow-[0_0_18px_rgba(16,185,129,0.55)]'
-                    : 'border-white/20 bg-white/10 text-white/85 hover:bg-white/15'
-                }`}
-              >
-                Play on far table
-                <span className="ml-2" aria-hidden="true">⬇️</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {ENABLE_CUE_GALLERY && cueGalleryActive && (
         <div className="pointer-events-none absolute top-6 left-1/2 z-50 -translate-x-1/2 px-4 py-2 text-center text-xs font-semibold uppercase tracking-[0.28em] text-white/80">
           Scroll and click to change the cue
@@ -28770,49 +26740,28 @@ const shotPowerRef = useRef(0);
                   })}
                 </div>
               </div>
-              <div className="rounded-xl border border-white/10 bg-white/5 p-3">
+              <div>
                 <h3 className="text-[10px] uppercase tracking-[0.35em] text-emerald-100/70">
-                  HDR Environment
+                  TonPlayGram Arena
                 </h3>
-                <div className="mt-2 grid grid-cols-1 gap-2">
-                  {availableEnvironmentHdris.map((variant) => {
-                    const active = variant.id === environmentHdriId;
-                    const swatchA = variant.swatches?.[0] ?? '#0ea5e9';
-                    const swatchB = variant.swatches?.[1] ?? '#111827';
-                    const thumb = variant.thumbnail;
-                    return (
-                      <button
-                        key={variant.id}
-                        type="button"
-                        onClick={() => setEnvironmentHdriId(variant.id)}
-                        aria-pressed={active}
-                        className={`flex items-center justify-between gap-3 rounded-2xl border px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-[0.2em] transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
-                          active
-                            ? 'border-emerald-300 bg-emerald-300 text-black shadow-[0_0_18px_rgba(16,185,129,0.55)]'
-                            : 'border-white/20 bg-white/10 text-white/80 hover:bg-white/20'
-                        }`}
-                      >
-                        <span>{variant.name}</span>
-                        {thumb ? (
-                          <img
-                            src={thumb}
-                            alt={`${variant.name} HDRI`}
-                            className="h-14 w-20 rounded-xl border border-white/30 object-cover"
-                            loading="lazy"
-                          />
-                        ) : (
-                          <span
-                            className="h-14 w-20 rounded-xl border border-white/30"
-                            aria-hidden="true"
-                            style={{
-                              background: `linear-gradient(135deg, ${swatchA}, ${swatchB})`
-                            }}
-                          />
-                        )}
-                      </button>
-                    );
-                  })}
+                <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Table lighting">
+                  {LIGHTING_OPTIONS.map((preset) => (
+                    <button
+                      type="button"
+                      key={preset.id}
+                      aria-pressed={lightingId === preset.id}
+                      onClick={() => setLightingId(preset.id)}
+                      className={`rounded-full border px-3 py-1.5 text-[11px] font-semibold ${
+                        lightingId === preset.id
+                          ? 'border-emerald-300 bg-emerald-300 text-black'
+                          : 'border-white/20 bg-white/10 text-white/80 hover:bg-white/20'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
                 </div>
+                <p className="mt-2 text-[11px] text-white/70">{LIGHTING_PRESET_MAP[lightingId].description}</p>
               </div>
               <div className="rounded-xl border border-white/10 bg-white/5 p-3">
                 <h3 className="text-[10px] uppercase tracking-[0.35em] text-emerald-100/70">
@@ -29052,34 +27001,6 @@ const shotPowerRef = useRef(0);
                 <p className="mt-1 text-[0.7rem] text-white/70">
                   Match the Murlan Royale quality presets for identical FPS and clarity choices.
                 </p>
-                <div className="mt-3">
-                  <h4 className="text-[10px] uppercase tracking-[0.32em] text-emerald-100/70">
-                    HDRI Resolution
-                  </h4>
-                  <p className="mt-1 text-[0.7rem] text-white/60">
-                    Active: {resolvedHdriResolution?.toUpperCase() || activeHdriResolutionOption.label}
-                  </p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {HDRI_RESOLUTION_OPTIONS.map((option) => {
-                      const active = option.id === hdriResolutionId;
-                      return (
-                        <button
-                          key={option.id}
-                          type="button"
-                          onClick={() => setHdriResolutionId(option.id)}
-                          aria-pressed={active}
-                          className={`flex-1 min-w-[7.5rem] rounded-full border px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.22em] transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
-                            active
-                              ? 'border-emerald-300 bg-emerald-300 text-black shadow-[0_0_16px_rgba(16,185,129,0.55)]'
-                              : 'border-white/20 bg-white/10 text-white/80 hover:bg-white/20'
-                          }`}
-                        >
-                          {option.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
                 <div className="mt-2 grid gap-2">
                   {FRAME_RATE_OPTIONS.map((option) => {
                     const active = option.id === frameRateId;

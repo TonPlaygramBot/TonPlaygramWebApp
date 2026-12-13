@@ -23,21 +23,14 @@ const REQUIRED_CHECKERS_HDRI_IDS = [
 ];
 
 describe('Checkers Battle Royal shared HDRI catalog', () => {
-  test('contains all requested HDRI variants in shared inventory options', () => {
+  test('keeps historical HDRI receipt identifiers', () => {
     const ids = new Set(POOL_ROYALE_HDRI_VARIANTS.map((option) => option.id));
     REQUIRED_CHECKERS_HDRI_IDS.forEach((id) => {
       expect(ids.has(id)).toBe(true);
     });
   });
 
-  test('contains all requested HDRI variants in store purchasables', () => {
-    const storeHdriIds = new Set(
-      POOL_ROYALE_STORE_ITEMS.filter((item) => item.type === 'environmentHdri').map(
-        (item) => item.optionId
-      )
-    );
-    REQUIRED_CHECKERS_HDRI_IDS.forEach((id) => {
-      expect(storeHdriIds.has(id)).toBe(true);
-    });
+  test('never offers retired environments for sale', () => {
+    expect(POOL_ROYALE_STORE_ITEMS.some((item) => item.type === 'environmentHdri')).toBe(false);
   });
 });

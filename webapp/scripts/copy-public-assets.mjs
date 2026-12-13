@@ -1,11 +1,13 @@
-import { copyFile, link, mkdir, readdir, rm } from 'node:fs/promises';
+import { copyFile, link, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { arenaAssetFilter } from './external-assets/retired-environments.mjs';
 
 // External game assets are immutable build inputs. Hard links avoid keeping two
 // copies of a multi-gigabyte download on the build machine; hosts still receive
 // ordinary files. Other public files can be rewritten after bundling, so copy them.
 export async function copyPublicAssets(publicDir, outDir, emittedFiles = []) {
   const externalRoot = path.join(publicDir, 'assets', 'external') + path.sep;
+  const { exclude, copies } = await arenaAssetFilter(publicDir);
   const emittedPaths = new Set(emittedFiles);
   async function walk(directory) {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
@@ -16,13 +18,20 @@ export async function copyPublicAssets(publicDir, outDir, emittedFiles = []) {
       // Vite normally copies public files before emitting transformed entries.
       // This post-build copy must preserve those emitted entries, including
       // index.html, when a public file has the same output path.
-      if (emittedPaths.has(relative.split(path.sep).join('/'))) continue;
+      const file = relative.split(path.sep).join('/');
+      if (emittedPaths.has(file) || exclude(file)) continue;
       const target = path.join(outDir, relative);
       if (entry.isDirectory()) {
         await mkdir(target, { recursive: true });
         await walk(source);
       } else if (entry.isFile()) {
         await mkdir(path.dirname(target), { recursive: true });
+        if (copies.has(file)) {
+          // Never write through a previous hard link to the original manifest.
+          await rm(target, { force: true });
+          await writeFile(target, copies.get(file));
+          continue;
+        }
         if (source.startsWith(externalRoot)) {
           try { await link(source, target); continue; }
           catch (error) {

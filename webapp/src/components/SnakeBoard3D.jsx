@@ -18,15 +18,14 @@ import { prepareSnakeFirearm, snakeWeaponProfile } from '../utils/snakeWeaponGri
 import { FIREARM_CAPTURE_ANIMATION_IDS } from '../utils/ludoFirearmPresentation';
 import { createSnakeCameraDirector } from '../utils/snakeCameraDirector';
 import { createSnakeDiceVisibility } from '../utils/snakeDiceVisibility';
-import { createSnakeFrameClock, updateSnakeHdriZoom } from '../utils/snakeRenderTiming';
+import { createSnakeFrameClock } from '../utils/snakeRenderTiming';
 import { SNAKE_DICE_READ_MS } from '../utils/snakeDiceInteraction';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { SNAKE_CAPTURE_WEAPON_OPTIONS, SNAKE_SHARED_CAPTURE_WEAPON_OPTIONS } from '../config/snakeWeaponCatalog.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
-import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
-import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
+import { installTonPlayGramArena } from '../games/shared/tonPlayGramArena.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import {
@@ -58,7 +57,6 @@ const smootherstep01 = (v) => {
 
 const DRACO_DECODER_PATH = '/vendor/three/examples/jsm/libs/draco/gltf/';
 const BASIS_TRANSCODER_PATH = '/vendor/three/examples/jsm/libs/basis/';
-const DEFAULT_HDRI_RESOLUTIONS = ['4k'];
 
 const BASE_ARENA_SCALE = 0.85;
 // Keep the exact layout, but make the full table setup (table + board + chairs + attached animations)
@@ -1861,58 +1859,6 @@ function fitTableModelToArena(model, tableThemeId = null) {
   };
 }
 
-async function loadPolyHavenHdriEnvironment(renderer, variant = {}, isActive = () => true) {
-  if (!renderer || !variant) return null;
-  const assetId = variant.assetId || variant.id || 'neon_photostudio';
-  const resolutions =
-    Array.isArray(variant.preferredResolutions) && variant.preferredResolutions.length
-      ? variant.preferredResolutions
-      : DEFAULT_HDRI_RESOLUTIONS;
-  const urls = [];
-  resolutions.forEach((res) => {
-    urls.push(`https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/${res}/${assetId}_${res}.hdr`);
-    urls.push(`https://dl.polyhaven.org/file/ph-assets/HDRIs/exr/${res}/${assetId}_${res}.exr`);
-  });
-
-  for (const url of urls) {
-    let texture;
-    let pmrem;
-    let renderTarget;
-    try {
-      const loader = url.endsWith('.exr') ? new EXRLoader() : new RGBELoader();
-      loader.setCrossOrigin?.('anonymous');
-      texture = await loader.loadAsync(url);
-      if (!isActive()) {
-        texture.dispose();
-        return null;
-      }
-      pmrem = new THREE.PMREMGenerator(renderer);
-      pmrem.compileEquirectangularShader();
-      renderTarget = pmrem.fromEquirectangular(texture);
-      texture.mapping = THREE.EquirectangularReflectionMapping;
-      texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-      texture.repeat.set(1, 1);
-      return {
-        envMap: renderTarget.texture,
-        url,
-        backgroundTexture: texture,
-        dispose() {
-          // Dispose the target, not just its texture, to release its framebuffer.
-          renderTarget.dispose();
-          texture.dispose();
-        }
-      };
-    } catch (error) {
-      renderTarget?.dispose();
-      texture?.dispose();
-      if (!isActive()) return null;
-      // try next
-    } finally {
-      pmrem?.dispose();
-    }
-  }
-  return null;
-}
 async function loadGltfChair(renderer = null) {
   const loader = createConfiguredGLTFLoader(renderer);
 
@@ -2874,40 +2820,25 @@ function buildArena(
   const tableTheme = appearanceOptions.tableTheme || {};
   const stoolTheme = appearanceOptions.stoolTheme || DEFAULT_STOOL_THEME;
   const tableFinish = appearanceOptions.tableFinish || null;
-  const environmentHdri = appearanceOptions.environmentHdri;
   let disposed = false;
 
   scene.background = toThreeColor(arenaTheme.background, '#030712');
 
-  let environmentCleanup = null;
-  const hdriZoomState = { texture: null, baseDistance: null };
-  const updateHdriZoom = (camera, target) => {
-    if (!hdriZoomState.texture || !camera || !target) return;
-    updateSnakeHdriZoom(hdriZoomState, camera.position.distanceTo(target));
-  };
-  if (environmentHdri) {
-    loadPolyHavenHdriEnvironment(renderer, environmentHdri, () => !disposed).then((result) => {
-      if (!result) return;
-      if (disposed) {
-        result.dispose();
-        return;
-      }
-      scene.environment = result.envMap;
-      scene.background = result.backgroundTexture || result.envMap;
-      hdriZoomState.texture = result.backgroundTexture || null;
-      hdriZoomState.baseDistance = null;
-      environmentCleanup = () => {
-        scene.environment = null;
-        scene.background = toThreeColor(arenaTheme.background, '#030712');
-        result.dispose();
-        hdriZoomState.texture = null;
-        hdriZoomState.baseDistance = null;
-      };
-    });
-  }
+  const venue = installTonPlayGramArena(scene, renderer, {
+    game: 'Snake & Ladder',
+    radius: (AI_CHAIR_RADIUS + CHAIR_GLOBAL_PUSHBACK + TARGET_CHAIR_SIZE.z / 2) * 1.7,
+    floorY: CHAIR_BASE_HEIGHT + TARGET_CHAIR_MIN_Y
+  });
 
   const arenaGroup = new THREE.Group();
   scene.add(arenaGroup);
+  // Keep the four existing atmosphere choices as real table lighting.
+  const lighting = arenaTheme.lights || {};
+  const key = new THREE.DirectionalLight(lighting.spot ?? '#ffffff', 1.45);
+  key.position.set(2, 5, 2.5);
+  const rim = new THREE.DirectionalLight(lighting.rim ?? '#f8fafc', (lighting.rimIntensity ?? 1.25) * .48);
+  rim.position.set(-2, 1.5, -3);
+  arenaGroup.add(new THREE.HemisphereLight(0xecf3ff, 0x41495a, lighting.ambient ?? .92), key, rim);
 
   const woodOption = TABLE_WOOD_OPTIONS[DEFAULT_TABLE_CUSTOMIZATION.tableWood] ?? TABLE_WOOD_OPTIONS[0];
   const clothOption = TABLE_CLOTH_OPTIONS[DEFAULT_TABLE_CUSTOMIZATION.tableCloth] ?? TABLE_CLOTH_OPTIONS[0];
@@ -3173,7 +3104,7 @@ function buildArena(
       group.parent?.remove(group);
     });
     if (tableInfo?.dispose) tableInfo.dispose();
-    environmentCleanup?.();
+    venue.dispose();
     arenaGroup.parent?.remove(arenaGroup);
   });
 
@@ -3182,7 +3113,7 @@ function buildArena(
     boardLookTarget,
     fit,
     updateCameraTarget,
-    updateHdriZoom,
+    venue,
     controls,
     get tableInfo() { return tableInfo; },
     seatAnchors: chairs.map(({ anchor }) => anchor),
@@ -5269,6 +5200,7 @@ export default function SnakeBoard3D({
       controls: arena.controls,
       seatAnchors: arena.seatAnchors ?? [],
       seatedActors: arena.seatedActors,
+      venue: arena.venue,
       getSeatHuman: index => arena.seatedActors.get(index)?.interaction,
       startCameraState: arena.startCameraState ?? null,
       get tableInfo() { return arena.tableInfo ?? null; }
@@ -5583,10 +5515,6 @@ export default function SnakeBoard3D({
       if (camera) {
         if (cameraViewModeRef.current !== '2d' && fixedSeatCameraPositionRef.current && !followingAction) {
           camera.position.copy(fixedSeatCameraPositionRef.current);
-        }
-        if (arena.updateHdriZoom) {
-          const target = board?.boardLookTarget ?? arena.boardLookTarget;
-          arena.updateHdriZoom(camera, target);
         }
         if (board?.potGroup) {
           board.potGroup.rotation.y += deltaSeconds * COIN_SPIN_SPEED;
@@ -5960,6 +5888,7 @@ export default function SnakeBoard3D({
           token.scale.copy(originalScale);
           token.position.copy(endBase);
           board.cameraDirector?.finish(cameraShotId, now, 900);
+          if (slide.type === 'ladder' || slide.to === 100) board.venue.cheer();
           onSlideComplete?.(slide.id, true);
           return true;
         }

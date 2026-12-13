@@ -4,7 +4,7 @@ import useTelegramBackButton from '../hooks/useTelegramBackButton.js';
 import Storefront from '../components/store/Storefront';
 import { STORE_GAMES, STORE_ITEMS } from '../components/store/storeCatalog';
 import { useStoreAccount } from '../components/store/useStoreAccount';
-// Existing creator listings and custom-HDRI workflows are preserved rather than reimplemented.
+// Existing creator listings are preserved rather than reimplemented.
 const LegacyStore=lazy(()=>import('./StoreLegacy.jsx'));
 function NewStore() {
   useTelegramBackButton();

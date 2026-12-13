@@ -85,7 +85,7 @@ export default function FourInRowRoyalLobby() {
         <GameLobbyHeader
           slug="fourinrowroyale"
           title="4 in a Row Lobby"
-          subtitle="Same HDRI/table/chairs setup, redesigned as a vertical Connect-4 style battle board."
+          subtitle="Play a vertical four-in-a-row match in TonPlayGram Arena."
         />
 
         <section className="rounded-3xl border border-white/10 bg-black/25 p-4">

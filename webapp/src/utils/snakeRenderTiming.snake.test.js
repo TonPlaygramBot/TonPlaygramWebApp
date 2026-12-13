@@ -1,6 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
-import { Texture } from 'three';
-import { createSnakeFrameClock, updateSnakeHdriZoom } from './snakeRenderTiming';
+import { describe, expect, it } from 'vitest';
+import { createSnakeFrameClock } from './snakeRenderTiming';
 
 describe('Snake render timing', () => {
   it.each([[60, 90], [120, 50], [90, 60], [60, 30]])('keeps animation time at real speed on a %i Hz display with a %i FPS limit', (displayHz, limit) => {
@@ -22,22 +21,5 @@ describe('Snake render timing', () => {
     clock.reset();
     expect(clock.next(120_000, 60)).toBe(0);
     expect(clock.next(NaN, 60)).toBeNull();
-  });
-});
-
-describe('Snake HDRI transforms', () => {
-  it('updates zoom without reuploading HDR image data or changing texture version', () => {
-    const texture = new Texture();
-    const repeat = vi.spyOn(texture.repeat, 'set');
-    const state = { texture, baseDistance: null };
-    updateSnakeHdriZoom(state, 10);
-    updateSnakeHdriZoom(state, 12);
-    expect(texture.repeat.x).toBeCloseTo(1 / 1.2);
-    expect(texture.offset.x).toBeCloseTo((1 - 1 / 1.2) / 2);
-    const updates = repeat.mock.calls.length;
-    for (let frame = 0; frame < 120; frame += 1) updateSnakeHdriZoom(state, 12);
-    expect(repeat).toHaveBeenCalledTimes(updates);
-    expect(texture.version).toBe(0);
-    texture.dispose();
   });
 });

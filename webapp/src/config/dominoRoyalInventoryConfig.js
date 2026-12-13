@@ -1,5 +1,4 @@
 import { MURLAN_STOOL_THEMES, MURLAN_TABLE_THEMES } from './murlanThemes.js';
-import { POOL_ROYALE_DEFAULT_HDRI_ID } from './poolRoyaleInventoryConfig.js';
 import { swatchThumbnail } from './storeThumbnails.js';
 import {
   BATTLE_ROYALE_SHARED_CHAIR_THEME_OPTIONS,
@@ -191,15 +190,6 @@ export const DOMINO_ROYAL_STORE_ITEMS = [
     description: option.description || 'Apply the Murlan Royale table collection to Domino.',
     thumbnail: MURLAN_TABLE_THEMES.find((theme) => theme.id === option.id)?.thumbnail
   })),
-  ...DOMINO_ROYAL_OPTION_SETS.environmentHdri.slice(1).map((option, idx) => ({
-    id: `domino-hdri-${option.id}`,
-    type: 'environmentHdri',
-    optionId: option.id,
-    name: option.label,
-    price: BATTLE_ROYALE_SHARED_HDRI_VARIANTS[idx + 1]?.price || 1200 + idx * 80,
-    description: 'HDRI environment from the Pool/Murlan Royale library.',
-    thumbnail: BATTLE_ROYALE_SHARED_HDRI_VARIANTS.find((variant) => variant.id === option.id)?.thumbnail
-  })),
   ...DOMINO_ROYAL_OPTION_SETS.dominoStyle.slice(1).map((option, idx) => ({
     id: `domino-style-${option.id}`,
     type: 'dominoStyle',
@@ -268,11 +258,6 @@ export const DOMINO_ROYAL_DEFAULT_LOADOUT = [
     type: 'tableTheme',
     optionId: getDominoDefaultOptionId('tableTheme'),
     label: getLabelForOption('tableTheme', getDominoDefaultOptionId('tableTheme'))
-  },
-  {
-    type: 'environmentHdri',
-    optionId: POOL_ROYALE_DEFAULT_HDRI_ID,
-    label: getLabelForOption('environmentHdri', POOL_ROYALE_DEFAULT_HDRI_ID)
   },
   {
     type: 'dominoStyle',

@@ -14,9 +14,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
+import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
 import { applyRendererSRGB, applySRGBColorSpace } from '../../utils/colorSpace.js';
 import { ARENA_CAMERA_DEFAULTS, buildArenaCameraConfig } from '../../utils/arenaCameraConfig.js';
 import { applyTableMaterials, createMurlanStyleTable, TABLE_SHAPE_OPTIONS } from '../../utils/murlanTable.js';
@@ -47,7 +46,6 @@ import GiftPopup from '../../components/GiftPopup.jsx';
 import { MURLAN_OUTFIT_THEMES as OUTFIT_THEMES } from '../../config/murlanThemes.js';
 import {
   BATTLE_ROYALE_SHARED_CHAIR_THEME_OPTIONS as STOOL_THEMES,
-  BATTLE_ROYALE_SHARED_HDRI_VARIANTS as MURLAN_HDRI_OPTIONS,
   BATTLE_ROYALE_SHARED_TABLE_CLOTH_OPTIONS as MURLAN_TABLE_CLOTHS,
   BATTLE_ROYALE_SHARED_TABLE_FINISH_OPTIONS as MURLAN_TABLE_FINISHES,
   BATTLE_ROYALE_SHARED_TABLE_THEME_OPTIONS as TABLE_THEMES
@@ -68,20 +66,6 @@ import {
   MURLAN_ROYALE_SPEAKERS,
   resolveMurlanLanguageKey
 } from '../../utils/murlanRoyaleCommentary.js';
-
-const DEFAULT_HDRI_RESOLUTIONS = Object.freeze(['4k', '2k']);
-const HDRI_RESOLUTION_LADDER = Object.freeze(['8k', '4k', '2k', '1k']);
-const DEFAULT_HDRI_ID = 'neonPhotostudio';
-const DEFAULT_HDRI_INDEX = Math.max(
-  0,
-  MURLAN_HDRI_OPTIONS.findIndex((variant) => variant.id === DEFAULT_HDRI_ID)
-);
-const DEFAULT_HDRI_VARIANT = MURLAN_HDRI_OPTIONS[DEFAULT_HDRI_INDEX] ?? MURLAN_HDRI_OPTIONS[0] ?? null;
-const resolveHdriVariant = (index) => {
-  const max = MURLAN_HDRI_OPTIONS.length - 1;
-  const idx = Number.isFinite(index) ? Math.min(Math.max(Math.round(index), 0), max) : DEFAULT_HDRI_INDEX;
-  return MURLAN_HDRI_OPTIONS[idx] ?? MURLAN_HDRI_OPTIONS[DEFAULT_HDRI_INDEX] ?? MURLAN_HDRI_OPTIONS[0];
-};
 
 const DEFAULT_TABLE_FINISH_ID = 'peelingPaintWeathered';
 const DEFAULT_TABLE_CLOTH_ID = 'emerald';
@@ -768,7 +752,6 @@ function pickBestTextureUrls(apiJson, preferredSizes = PREFERRED_TEXTURE_SIZES) 
         if (lower.includes('jpg')) score += 6;
         if (lower.includes('png')) score += 3;
         if (lower.includes('preview') || lower.includes('thumb')) score -= 50;
-        if (lower.includes('.exr')) score -= 100;
         return { url, score };
       })
       .sort((a, b) => b.score - a.score);
@@ -780,274 +763,6 @@ function pickBestTextureUrls(apiJson, preferredSizes = PREFERRED_TEXTURE_SIZES) 
     normal: pick(['nor_gl', 'normal_gl', 'nor', 'normal']),
     roughness: pick(['rough', 'roughness'])
   };
-}
-
-const HDRI_URL_CACHE = new Map();
-const HDRI_RESOLUTION_PATTERN = /(?:^|[_/-])((?:1|2|4|8)k)(?=\.|[_/-]|$)/i;
-
-const normalizeHdriResolutionId = (value) => {
-  const lower = String(value || '').toLowerCase();
-  if (HDRI_RESOLUTION_LADDER.includes(lower)) return lower;
-  return null;
-};
-
-const extractResolutionFromHdriUrl = (url) => {
-  if (typeof url !== 'string' || !url.length) return null;
-  const match = url.toLowerCase().match(HDRI_RESOLUTION_PATTERN);
-  if (!match?.[1]) return null;
-  return normalizeHdriResolutionId(match[1]) ?? match[1];
-};
-
-const collectHdriCandidates = (apiJson) => {
-  const out = [];
-  const pushUrl = (url, hintedResolution = null) => {
-    if (typeof url !== 'string' || !url.startsWith('http')) return;
-    const lower = url.toLowerCase();
-    if (!lower.includes('.hdr') && !lower.includes('.exr')) return;
-    const format = lower.includes('.hdr') ? 'hdr' : lower.includes('.exr') ? 'exr' : 'unknown';
-    out.push({
-      url,
-      resolution: normalizeHdriResolutionId(hintedResolution) ?? extractResolutionFromHdriUrl(url),
-      format
-    });
-  };
-  const walk = (value, hintedResolution = null) => {
-    if (!value) return;
-    if (typeof value === 'string') {
-      pushUrl(value, hintedResolution);
-      return;
-    }
-    if (Array.isArray(value)) {
-      value.forEach((entry) => walk(entry, hintedResolution));
-      return;
-    }
-    if (typeof value !== 'object') return;
-    Object.entries(value).forEach(([key, entry]) => {
-      const nextHint = normalizeHdriResolutionId(key) ?? hintedResolution;
-      walk(entry, nextHint);
-    });
-  };
-  walk(apiJson);
-  return out;
-};
-
-const pickPolyHavenHdriUrl = (apiJson, preferredResolutions = DEFAULT_HDRI_RESOLUTIONS) => {
-  const candidates = collectHdriCandidates(apiJson);
-  if (!candidates.length) return null;
-  const pickBestByResolution = (targetResolution) => {
-    const matching = candidates.filter((entry) => entry.resolution === targetResolution);
-    if (!matching.length) return null;
-    return matching.find((entry) => entry.format === 'hdr') ?? matching[0];
-  };
-
-  for (const res of preferredResolutions) {
-    const normalized = normalizeHdriResolutionId(res);
-    if (!normalized) continue;
-    const matched = pickBestByResolution(normalized);
-    if (matched?.url) return matched.url;
-  }
-
-  for (const fallbackRes of HDRI_RESOLUTION_LADDER) {
-    const matched = pickBestByResolution(fallbackRes);
-    if (matched?.url) return matched.url;
-  }
-
-  const hdrCandidate = candidates.find((candidate) => candidate.format === 'hdr');
-  if (hdrCandidate?.url) {
-    return hdrCandidate.url;
-  }
-
-  for (const candidate of candidates) {
-    if (candidate?.url) {
-      return candidate.url;
-    }
-  }
-  return null;
-};
-
-async function resolvePolyHavenHdriUrl(config = {}) {
-  const cacheKey = `${config?.assetId ?? 'fallback'}|${(config?.preferredResolutions || []).join(',')}|${config?.fallbackResolution ?? ''}|${config?.forceResolution ?? ''}`;
-  if (HDRI_URL_CACHE.has(cacheKey)) {
-    return HDRI_URL_CACHE.get(cacheKey);
-  }
-  const forcedResolution =
-    typeof config?.forceResolution === 'string' && config.forceResolution.length
-      ? config.forceResolution
-      : null;
-  const preferred = forcedResolution
-    ? [forcedResolution]
-    : Array.isArray(config?.preferredResolutions) && config.preferredResolutions.length
-      ? config.preferredResolutions
-      : DEFAULT_HDRI_RESOLUTIONS;
-  const fallbackRes = forcedResolution || config?.fallbackResolution || preferred[0] || '2k';
-  const fallbackUrl =
-    config?.fallbackUrl ||
-    `https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/${fallbackRes}/${config?.assetId ?? 'neon_photostudio'}_${fallbackRes}.hdr`;
-  if (config?.assetUrls && typeof config.assetUrls === 'object') {
-    for (const res of preferred) {
-      if (config.assetUrls[res]) {
-        HDRI_URL_CACHE.set(cacheKey, config.assetUrls[res]);
-        return config.assetUrls[res];
-      }
-    }
-    const manual = Object.values(config.assetUrls).find((value) => typeof value === 'string' && value.length);
-    if (manual) {
-      HDRI_URL_CACHE.set(cacheKey, manual);
-      return manual;
-    }
-  }
-  if (typeof config?.assetUrl === 'string' && config.assetUrl.length) {
-    HDRI_URL_CACHE.set(cacheKey, config.assetUrl);
-    return config.assetUrl;
-  }
-  if (!config?.assetId || typeof fetch !== 'function') {
-    HDRI_URL_CACHE.set(cacheKey, fallbackUrl);
-    return fallbackUrl;
-  }
-  try {
-    const response = await fetch(`https://api.polyhaven.com/files/${encodeURIComponent(config.assetId)}`);
-    if (!response?.ok) {
-      HDRI_URL_CACHE.set(cacheKey, fallbackUrl);
-      return fallbackUrl;
-    }
-    const json = await response.json();
-    const picked = pickPolyHavenHdriUrl(json, preferred);
-    const resolvedUrl = picked || fallbackUrl;
-    HDRI_URL_CACHE.set(cacheKey, resolvedUrl);
-    return resolvedUrl;
-  } catch (error) {
-    console.warn('Failed to resolve Poly Haven HDRI url', error);
-    HDRI_URL_CACHE.set(cacheKey, fallbackUrl);
-    return fallbackUrl;
-  }
-}
-
-async function loadPolyHavenHdriEnvironment(renderer, config = {}, isCurrent = () => true) {
-  if (!renderer || !isCurrent()) return null;
-  const HDRI_LOAD_TIMEOUT_MS = 30000;
-  const resolveFallback = async () => {
-    if (!isCurrent()) return null;
-    try {
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      pmrem.compileEquirectangularShader();
-      const hemi = new THREE.HemisphereLight(0x94a3b8, 0x0f172a, 1.05);
-      const floor = new THREE.Mesh(
-        new THREE.CircleGeometry(6, 24),
-        new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.78, metalness: 0.05 })
-      );
-      floor.rotation.x = -Math.PI / 2;
-      const tempScene = new THREE.Scene();
-      tempScene.add(hemi);
-      tempScene.add(floor);
-      const { texture } = pmrem.fromScene(tempScene);
-      texture.name = 'murlan-fallback-env';
-      pmrem.dispose();
-      floor.geometry.dispose();
-      floor.material.dispose();
-      return { envMap: texture, url: null };
-    } catch (error) {
-      console.warn('Failed to build Murlan fallback HDRI environment', error);
-      return null;
-    }
-  };
-  const configuredPreferred = Array.isArray(config?.preferredResolutions)
-    ? config.preferredResolutions
-    : DEFAULT_HDRI_RESOLUTIONS;
-  const attemptedUrls = new Set();
-  const resolutionAttempts = [...new Set(
-    configuredPreferred
-      .map((entry) => normalizeHdriResolutionId(entry))
-      .filter((entry) => Boolean(entry))
-  )];
-  if (!resolutionAttempts.length) {
-    resolutionAttempts.push(...DEFAULT_HDRI_RESOLUTIONS);
-  }
-  const loadFromUrl = (url) =>
-    new Promise((resolve) => {
-      let settled = false;
-      const finish = (value) => {
-        if (settled) return;
-        settled = true;
-        resolve(value);
-      };
-      const timeoutId = setTimeout(() => {
-        console.warn('Timed out loading Poly Haven HDRI candidate', {
-          assetId: config?.assetId,
-          url,
-          timeoutMs: HDRI_LOAD_TIMEOUT_MS
-        });
-        finish(null);
-      }, HDRI_LOAD_TIMEOUT_MS);
-      const lowerUrl = `${url ?? ''}`.toLowerCase();
-      const useExr = lowerUrl.endsWith('.exr');
-      const loader = useExr ? new EXRLoader() : new RGBELoader();
-      loader.setCrossOrigin?.('anonymous');
-      loader.load(
-        url,
-        (texture) => {
-          clearTimeout(timeoutId);
-          if (settled || !isCurrent()) {
-            texture.dispose?.();
-            finish(null);
-            return;
-          }
-          const pmrem = new THREE.PMREMGenerator(renderer);
-          pmrem.compileEquirectangularShader();
-          texture.mapping = THREE.EquirectangularReflectionMapping;
-          const envMap = pmrem.fromEquirectangular(texture).texture;
-          envMap.name = `${config?.assetId ?? 'polyhaven'}-env`;
-          pmrem.dispose();
-          finish({ envMap, url, backgroundMap: texture });
-        },
-        undefined,
-        () => {
-          clearTimeout(timeoutId);
-          finish(null);
-        }
-      );
-    });
-
-  const buildResolutionCandidates = (forcedResolution, resolvedUrl = '') => {
-    const assetId = config?.assetId || 'neon_photostudio';
-    const normalizedResolution = normalizeHdriResolutionId(forcedResolution) || forcedResolution || '2k';
-    const directHdrUrl = `https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/${normalizedResolution}/${assetId}_${normalizedResolution}.hdr`;
-    const directExrUrl = `https://dl.polyhaven.org/file/ph-assets/HDRIs/exr/${normalizedResolution}/${assetId}_${normalizedResolution}.exr`;
-    return [...new Set([resolvedUrl, directHdrUrl, directExrUrl].filter((entry) => typeof entry === 'string' && entry))];
-  };
-
-  for (const forcedResolution of resolutionAttempts) {
-    if (!isCurrent()) return null;
-    const resolvedUrl = await resolvePolyHavenHdriUrl({ ...config, forceResolution: forcedResolution });
-    if (!isCurrent()) return null;
-    const candidateUrls = buildResolutionCandidates(forcedResolution, resolvedUrl);
-    let loaded = null;
-    for (const url of candidateUrls) {
-      if (attemptedUrls.has(url)) continue;
-      attemptedUrls.add(url);
-      loaded = await loadFromUrl(url);
-      if (loaded?.envMap) return loaded;
-      if (!isCurrent()) return null;
-    }
-    console.warn('Failed to load Poly Haven HDRI at requested resolution', {
-      assetId: config?.assetId,
-      forcedResolution,
-      urls: candidateUrls
-    });
-  }
-
-  if (!isCurrent()) return null;
-  const fallbackUrl = await resolvePolyHavenHdriUrl(config);
-  if (!isCurrent()) return null;
-  if (fallbackUrl && !attemptedUrls.has(fallbackUrl)) {
-    const loadedFallback = await loadFromUrl(fallbackUrl);
-    if (loadedFallback?.envMap) return loadedFallback;
-    console.warn('Failed to load Poly Haven HDRI fallback url', {
-      assetId: config?.assetId,
-      url: fallbackUrl
-    });
-  }
-
-  return resolveFallback();
 }
 
 async function loadTexture(textureLoader, url, isColor, maxAnisotropy = 1) {
@@ -1431,8 +1146,7 @@ const DEFAULT_APPEARANCE = {
   tables: 0,
   tableShape: DEFAULT_TABLE_SHAPE_INDEX,
   tableCloth: DEFAULT_TABLE_CLOTH_INDEX,
-  tableFinish: DEFAULT_TABLE_FINISH_INDEX,
-  environmentHdri: DEFAULT_HDRI_INDEX
+  tableFinish: DEFAULT_TABLE_FINISH_INDEX
 };
 const APPEARANCE_STORAGE_KEY = 'murlanRoyaleAppearance';
 const FRAME_RATE_STORAGE_KEY = 'murlanFrameRate';
@@ -1758,7 +1472,6 @@ const CUSTOMIZATION_SECTIONS = [
   { key: 'tableShape', label: 'Table Shape', options: TABLE_SHAPE_OPTIONS },
   { key: 'tableCloth', label: 'Table Cloth', options: MURLAN_TABLE_CLOTHS },
   { key: 'tableFinish', label: 'Table Finish', options: MURLAN_TABLE_FINISHES },
-  { key: 'environmentHdri', label: 'Arena HDRI', options: MURLAN_HDRI_OPTIONS },
   { key: 'cards', label: 'Cards', options: CARD_THEMES },
   { key: 'stools', label: 'Stools', options: STOOL_THEMES },
   ...(ENABLE_3D_HUMAN_CHARACTERS
@@ -1789,8 +1502,7 @@ function normalizeAppearance(value = {}) {
     ['tables', TABLE_THEMES.length],
     ['tableShape', TABLE_SHAPE_OPTIONS.length],
     ['tableCloth', MURLAN_TABLE_CLOTHS.length],
-    ['tableFinish', MURLAN_TABLE_FINISHES.length],
-    ['environmentHdri', MURLAN_HDRI_OPTIONS.length]
+    ['tableFinish', MURLAN_TABLE_FINISHES.length]
   ];
   entries.forEach(([key, max]) => {
     const raw = Number(value?.[key]);
@@ -3401,12 +3113,7 @@ const CAMERA_PLAY_TURN_DURATION_MS = 300;
 const CAMERA_PLAY_CARD_FOCUS_DELAY_MS = 170;
 const CAMERA_TARGET_TURN_SNAP_DISTANCE = 0.018 * MODEL_SCALE;
 const CAMERA_PLAYER_TARGET_WEIGHT = 0.6;
-const HDRI_GROUND_FLOOR_Y = 0;
-const ARENA_GROUND_Y = HDRI_GROUND_FLOOR_Y;
-const HDRI_GROUND_FLOOR_RADIUS_MULTIPLIER = 1.76;
-const HDRI_GROUND_FLOOR_OPACITY = 0.22;
-const HDRI_WALL_DISTANCE_MULTIPLIER = 1.22;
-const HDRI_BACKGROUND_PITCH = THREE.MathUtils.degToRad(-2.4);
+const ARENA_GROUND_Y = 0;
 const CAMERA_SIDE_LOOK_EXTRA = 0.42 * MODEL_SCALE;
 const CAMERA_INWARD_RADIUS_FACTOR = 0.82; // bring the portrait table view slightly closer without changing orbit controls.
 const CAMERA_UP_TILT_FORWARD_BLEND = 0.38 * MODEL_SCALE;
@@ -3584,10 +3291,9 @@ const FRAME_RATE_OPTIONS = Object.freeze([
     renderScale: 1,
     pixelRatioCap: 1.4,
     resolution: '2K texture pack • 60 FPS',
-    hdriResolution: '2k',
     preferredTextureSizes: ['2k', '1k'],
     cardTextureScale: 1,
-    description: 'Balanced profile with Poly Haven 2K HDRI assets.'
+    description: 'Balanced card and tabletop detail.'
   },
   {
     id: 'smooth90',
@@ -3596,10 +3302,9 @@ const FRAME_RATE_OPTIONS = Object.freeze([
     renderScale: 1.12,
     pixelRatioCap: 1.55,
     resolution: '4K texture pack • 90 FPS',
-    hdriResolution: '4k',
     preferredTextureSizes: ['4k', '2k', '1k'],
     cardTextureScale: 1.18,
-    description: 'Poly Haven 4K HDRI target with fallback to 2K.'
+    description: 'Sharper card faces and tabletop textures.'
   },
   {
     id: 'uhd120',
@@ -3608,49 +3313,14 @@ const FRAME_RATE_OPTIONS = Object.freeze([
     renderScale: 1.22,
     pixelRatioCap: 1.72,
     resolution: '8K texture pack • 120 FPS',
-    hdriResolution: '8k',
     preferredTextureSizes: ['8k', '4k', '2k', '1k'],
     cardTextureScale: 1.36,
-    description: 'Poly Haven 8K HDRI target with fallback to 4K.'
+    description: 'Maximum detail on high-refresh displays.'
   }
 ]);
-
-const HDRI_RESOLUTION_POLICY_BY_FPS = Object.freeze([
-  { minFps: 120, preferredResolutions: Object.freeze(['8k', '4k', '2k']), fallbackResolution: '4k' },
-  { minFps: 90, preferredResolutions: Object.freeze(['4k', '2k']), fallbackResolution: '2k' },
-  { minFps: 0, preferredResolutions: Object.freeze(['2k', '1k']), fallbackResolution: '1k' }
-]);
-const HDRI_RESOLUTION_RANK = Object.freeze({ '1k': 1, '2k': 2, '4k': 3, '8k': 4 });
-
-function resolveHdriPolicyForFps(fps) {
-  const safeFps = Number.isFinite(fps) ? fps : 60;
-  return (
-    HDRI_RESOLUTION_POLICY_BY_FPS.find((policy) => safeFps >= policy.minFps) ??
-    HDRI_RESOLUTION_POLICY_BY_FPS[HDRI_RESOLUTION_POLICY_BY_FPS.length - 1]
-  );
-}
-
-function buildHdriResolutionChain(primaryResolution, policy = null) {
-  const base = Array.isArray(policy?.preferredResolutions) ? policy.preferredResolutions : [];
-  const fallbackLadder = ['8k', '4k', '2k', '1k'];
-  const safePrimary = typeof primaryResolution === 'string' ? primaryResolution : '2k';
-  const maxRank = HDRI_RESOLUTION_RANK[safePrimary] ?? HDRI_RESOLUTION_RANK['2k'];
-  const ordered = [primaryResolution, ...base, ...fallbackLadder].filter(
-    (value) => typeof value === 'string' && value.length
-  );
-  return [...new Set(ordered)].filter((resolution) => (HDRI_RESOLUTION_RANK[resolution] ?? 0) <= maxRank);
-}
 
 const DEFAULT_FRAME_RATE_OPTION =
   FRAME_RATE_OPTIONS.find((opt) => opt.id === DEFAULT_FRAME_RATE_ID) ?? FRAME_RATE_OPTIONS[0];
-
-function resolveHdriResolutionFromGraphics(frameOption) {
-  const targetFromGraphics = frameOption?.hdriResolution;
-  if (targetFromGraphics === '2k' || targetFromGraphics === '4k' || targetFromGraphics === '8k') {
-    return targetFromGraphics;
-  }
-  return '2k';
-}
 
 function resolveCardTextureSize(frameOption) {
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent ?? '' : '';
@@ -3858,13 +3528,6 @@ export default function MurlanRoyaleArena({ search }) {
   useEffect(() => {
     frameQualityRef.current = frameQualityProfile;
   }, [frameQualityProfile]);
-  const resolvedHdriResolution = useMemo(() => {
-    return resolveHdriResolutionFromGraphics(activeFrameRateOption);
-  }, [activeFrameRateOption]);
-  const activeHdriPolicy = useMemo(
-    () => resolveHdriPolicyForFps(activeFrameRateOption?.fps),
-    [activeFrameRateOption]
-  );
   const resolvedFrameTiming = useMemo(() => {
     const fallbackFps =
       Number.isFinite(DEFAULT_FRAME_RATE_OPTION?.fps) && DEFAULT_FRAME_RATE_OPTION.fps > 0
@@ -3886,9 +3549,6 @@ export default function MurlanRoyaleArena({ search }) {
   useEffect(() => {
     frameTimingRef.current = resolvedFrameTiming;
   }, [resolvedFrameTiming]);
-  const hdriVariantRef = useRef(DEFAULT_HDRI_VARIANT);
-  const disposeEnvironmentRef = useRef(() => {});
-  const envTextureRef = useRef(null);
 
   const ensureAppearanceUnlocked = useCallback(
     (value = DEFAULT_APPEARANCE) => {
@@ -3901,8 +3561,7 @@ export default function MurlanRoyaleArena({ search }) {
         tables: TABLE_THEMES,
         tableShape: TABLE_SHAPE_OPTIONS,
         tableCloth: MURLAN_TABLE_CLOTHS,
-        tableFinish: MURLAN_TABLE_FINISHES,
-        environmentHdri: MURLAN_HDRI_OPTIONS
+        tableFinish: MURLAN_TABLE_FINISHES
       };
       let changed = false;
       const next = { ...normalized };
@@ -4387,7 +4046,6 @@ export default function MurlanRoyaleArena({ search }) {
       DISCARD_PILE_OFFSET.z + TABLE_CARD_AREA_FORWARD_SHIFT
     ),
     scoreboard: null,
-    hdriGround: null,
     tableInfo: null,
     tableThemeId: null,
     tableShapeId: null,
@@ -4408,10 +4066,7 @@ export default function MurlanRoyaleArena({ search }) {
     outfitParts: [],
     cardThemeId: '',
     cardTextureQualityId: resolveCardTextureSize(DEFAULT_FRAME_RATE_OPTION).id,
-    appearance: { ...DEFAULT_APPEARANCE },
-    environmentHdri: DEFAULT_HDRI_VARIANT,
-    disposeEnvironment: null,
-    environmentTexture: null
+    appearance: { ...DEFAULT_APPEARANCE }
   });
   const soundsRef = useRef({ card: null, turn: null });
   const bombSoundRef = useRef(null);
@@ -4419,7 +4074,6 @@ export default function MurlanRoyaleArena({ search }) {
   const audioStateRef = useRef({ tableIds: [], activePlayer: null, status: null, initialized: false });
   const prevStateRef = useRef(null);
   const tableBuildTokenRef = useRef(0);
-  const environmentLoadTokenRef = useRef(0);
   const characterActionRef = useRef({ lastActionId: 0 });
   const cameraDefaultTargetRef = useRef(new THREE.Vector3(0, TABLE_HEIGHT, 0));
   const cameraLookBasisRef = useRef({
@@ -5098,7 +4752,11 @@ export default function MurlanRoyaleArena({ search }) {
               preferredTextureSizes: activeTextureResolutionOrder
             }
           );
-          if (tableBuildTokenRef.current === token && model) {
+          if (tableBuildTokenRef.current !== token) {
+            if (model) disposeObjectResources(model);
+            return null;
+          }
+          if (model) {
             const tableGroup = new THREE.Group();
             tableGroup.add(model);
             const { surfaceY, radius } = fitTableModelToArena(tableGroup);
@@ -5125,6 +4783,7 @@ export default function MurlanRoyaleArena({ search }) {
         }
       }
 
+      if (tableBuildTokenRef.current !== token) return null;
       if (!tableInfo) {
         const procedural = createMurlanStyleTable({
           arena: three.arena,
@@ -5292,88 +4951,6 @@ export default function MurlanRoyaleArena({ search }) {
     [threeReady]
   );
 
-  const applyHdriEnvironment = useCallback(
-    async (variantConfig = hdriVariantRef.current || DEFAULT_HDRI_VARIANT) => {
-      const three = threeStateRef.current;
-      if (!three.renderer || !three.scene) return;
-      const activeVariant = variantConfig || hdriVariantRef.current || DEFAULT_HDRI_VARIANT;
-      if (!activeVariant) return;
-      // A slow download must never touch a renderer after its arena was replaced.
-      const token = ++environmentLoadTokenRef.current;
-      const isCurrent = () => threeStateRef.current === three && environmentLoadTokenRef.current === token;
-      const resolution = resolvedHdriResolution || DEFAULT_HDRI_RESOLUTIONS[0];
-      const preferredResolutions = buildHdriResolutionChain(resolution, activeHdriPolicy);
-      const envResult = await loadPolyHavenHdriEnvironment(three.renderer, {
-        ...activeVariant,
-        preferredResolutions,
-        fallbackResolution: activeHdriPolicy?.fallbackResolution ?? preferredResolutions[1] ?? resolution
-      }, isCurrent);
-      if (!envResult?.envMap) return;
-      if (!isCurrent()) {
-        envResult.backgroundMap?.dispose?.();
-        if (envResult.envMap !== envResult.backgroundMap) envResult.envMap.dispose?.();
-        return;
-      }
-      const prevDispose = disposeEnvironmentRef.current;
-      const prevTexture = envTextureRef.current;
-      const prevBackground = three.environmentTexture || null;
-      three.scene.environment = envResult.envMap;
-      three.scene.background = envResult.backgroundMap || envResult.envMap;
-      const hdriSource = typeof activeVariant?.source === 'string' ? activeVariant.source : 'polyhaven';
-      const rotationY = Number.isFinite(activeVariant?.rotationY)
-        ? activeVariant.rotationY
-        : hdriSource === 'polyhaven'
-          ? -Math.PI / 12
-          : 0;
-      const invertedRotationY = rotationY + Math.PI;
-      const rotationX = Number.isFinite(activeVariant?.rotationX) ? activeVariant.rotationX : 0;
-      if ('backgroundRotation' in three.scene) {
-        three.scene.backgroundRotation.set(rotationX, invertedRotationY, 0);
-      }
-      if ('environmentRotation' in three.scene) {
-        three.scene.environmentRotation.set(rotationX, invertedRotationY, 0);
-      }
-      if ('backgroundIntensity' in three.scene && typeof activeVariant?.backgroundIntensity === 'number') {
-        three.scene.backgroundIntensity = activeVariant.backgroundIntensity;
-      }
-      if ('backgroundBlurriness' in three.scene) {
-        three.scene.backgroundBlurriness = Number.isFinite(activeVariant?.backgroundBlurriness)
-          ? activeVariant.backgroundBlurriness
-          : 0;
-      }
-      if (typeof activeVariant?.environmentIntensity === 'number') {
-        three.scene.environmentIntensity = activeVariant.environmentIntensity;
-      }
-      three.renderer.toneMappingExposure = activeVariant?.exposure ?? three.renderer.toneMappingExposure;
-      envTextureRef.current = envResult.envMap;
-      three.environmentTexture = envResult.backgroundMap || null;
-      disposeEnvironmentRef.current = () => {
-        if (three.scene) {
-          if (three.scene.environment === envResult.envMap) {
-            three.scene.environment = null;
-          }
-          if (three.scene.background === envResult.backgroundMap || three.scene.background === envResult.envMap) {
-            three.scene.background = null;
-          }
-        }
-        envResult.backgroundMap?.dispose?.();
-        envResult.envMap.dispose?.();
-      };
-      if (prevDispose && prevTexture !== envResult.envMap) {
-        prevDispose();
-      }
-      if (prevBackground && prevBackground !== envResult.backgroundMap) {
-        prevBackground.dispose?.();
-      }
-    },
-    [activeHdriPolicy, resolvedHdriResolution]
-  );
-
-  useEffect(() => {
-    if (!threeReady) return;
-    void applyHdriEnvironment(hdriVariantRef.current);
-  }, [applyHdriEnvironment, threeReady]);
-
   const updateSceneAppearance = useCallback(
     (nextAppearance, { refreshCards = false } = {}) => {
       if (!threeReady) return;
@@ -5392,8 +4969,6 @@ export default function MurlanRoyaleArena({ search }) {
       const tableCloth = resolveTableCloth(safe.tableCloth);
       const tableClothId =
         tableCloth?.id ?? MURLAN_TABLE_CLOTHS[DEFAULT_TABLE_CLOTH_INDEX]?.id ?? null;
-      const environmentVariant = resolveHdriVariant(safe.environmentHdri);
-      hdriVariantRef.current = environmentVariant;
 
       void (async () => {
         const three = threeStateRef.current;
@@ -5449,7 +5024,6 @@ export default function MurlanRoyaleArena({ search }) {
           three.cardTextureQualityId = cardTextureQualityRef.current.id;
         }
         applyCardThemeMaterials(three, cardTheme, shouldRefreshCards, cardTextureQualityRef.current);
-        void applyHdriEnvironment(environmentVariant);
 
         three.appearance = { ...safe };
 
@@ -5458,7 +5032,6 @@ export default function MurlanRoyaleArena({ search }) {
       })();
     },
     [
-      applyHdriEnvironment,
       applyStateToScene,
       ensureCardMeshes,
       rebuildChairs,
@@ -5593,34 +5166,6 @@ export default function MurlanRoyaleArena({ search }) {
           )}
         </div>
         );
-      case 'environmentHdri': {
-        const [primary, secondary] = option.swatches?.length
-          ? option.swatches
-          : ['#0ea5e9', '#312e81'];
-        return (
-          <div className="relative h-14 w-full overflow-hidden rounded-xl border border-white/10 bg-slate-950/60">
-            {option?.thumbnail ? (
-              <img
-                src={option.thumbnail}
-                alt={option.label || 'HDRI option'}
-                className="absolute inset-0 h-full w-full object-cover opacity-90"
-                loading="lazy"
-              />
-            ) : (
-              <div
-                className="absolute inset-0"
-                style={{
-                  backgroundImage: `radial-gradient(circle at 30% 30%, ${primary}, transparent 45%), radial-gradient(circle at 80% 60%, ${secondary}, transparent 55%), linear-gradient(135deg, ${primary}99, ${secondary}dd)`
-                }}
-              />
-            )}
-            <div className="absolute inset-0 bg-gradient-to-br from-black/40 via-transparent to-black/60" />
-            <div className="absolute bottom-1 left-1 rounded-md bg-black/60 px-2 py-0.5 text-[0.55rem] font-semibold uppercase tracking-wide text-emerald-100/80">
-              HDRI
-            </div>
-          </div>
-        );
-      }
       case 'outfit':
       default:
         return (
@@ -5641,6 +5186,9 @@ export default function MurlanRoyaleArena({ search }) {
   }, []);
 
   useEffect(() => {
+    if (gameState.status === 'ENDED' && prevStateRef.current?.status === 'PLAYING') {
+      threeStateRef.current.venue?.cheer();
+    }
     prevStateRef.current = gameState;
     gameStateRef.current = gameState;
     setUiState(computeUiState(gameState));
@@ -6033,6 +5581,7 @@ export default function MurlanRoyaleArena({ search }) {
     let dom = null;
     let cardGeometry = null;
     let arenaGroup = null;
+    let venue = null;
     let handlePointerDown = null;
     let disposed = false;
     let lastRenderTime = performance.now();
@@ -6096,6 +5645,8 @@ export default function MurlanRoyaleArena({ search }) {
 
       arenaGroup = new THREE.Group();
       scene.add(arenaGroup);
+      // The table builder needs the group before the first asynchronous model load.
+      threeStateRef.current.arena = arenaGroup;
 
       const currentAppearance = normalizeAppearance(appearanceRef.current);
       const stoolTheme = STOOL_THEMES[currentAppearance.stools] ?? STOOL_THEMES[0];
@@ -6108,36 +5659,24 @@ export default function MurlanRoyaleArena({ search }) {
       const tableFinish = resolveTableFinish(currentAppearance.tableFinish);
       const tableCloth = resolveTableCloth(currentAppearance.tableCloth);
       const outfitTheme = OUTFIT_THEMES[currentAppearance.outfit] ?? OUTFIT_THEMES[0];
-      const environmentVariant = resolveHdriVariant(currentAppearance.environmentHdri);
-      hdriVariantRef.current = environmentVariant;
 
       const arenaScale = 1.18 * ARENA_GROWTH;
       const boardSize = (TABLE_RADIUS * 2 + 1.2 * MODEL_SCALE) * arenaScale;
       const camConfig = buildArenaCameraConfig(boardSize);
       const interiorWidth = Math.max(TABLE_RADIUS * ARENA_GROWTH * 3.4, CHAIR_RADIUS * 2 + 4 * MODEL_SCALE)
-        * HDRI_WALL_DISTANCE_MULTIPLIER;
+        * 1.22;
       const interiorDepth = interiorWidth;
       const innerHalfWidth = interiorWidth / 2;
       const innerHalfDepth = interiorDepth / 2;
 
       const floorRadius = Math.max(innerHalfWidth, innerHalfDepth) * 1.35;
-      const hdriGroundRadius = floorRadius * HDRI_GROUND_FLOOR_RADIUS_MULTIPLIER;
-      const hdriGround = new THREE.Mesh(
-        new THREE.CircleGeometry(hdriGroundRadius, 96),
-        new THREE.ShadowMaterial({
-          color: 0x000000,
-          opacity: HDRI_GROUND_FLOOR_OPACITY
-        })
-      );
-      hdriGround.rotation.x = -Math.PI / 2;
-      hdriGround.position.y = ARENA_GROUND_Y;
-      hdriGround.receiveShadow = true;
-      hdriGround.renderOrder = -1;
-      arenaGroup.add(hdriGround);
-      threeStateRef.current.hdriGround = hdriGround;
+      // Keep the scoreboard just inside the front row and the card camera bounds unchanged.
+      venue = installTonPlayGramArena(scene, renderer, {
+        game: 'Murlan Royale', radius: innerHalfWidth * 1.1, floorY: ARENA_GROUND_Y
+      });
+      threeStateRef.current.venue = venue;
 
       const cameraBoundRadius = Math.hypot(innerHalfWidth, innerHalfDepth);
-      void applyHdriEnvironment(environmentVariant);
 
       const scoreboardCanvas = document.createElement('canvas');
       scoreboardCanvas.width = 1024;
@@ -6593,7 +6132,7 @@ export default function MurlanRoyaleArena({ search }) {
 
     return () => {
       disposed = true;
-      ++environmentLoadTokenRef.current;
+      ++tableBuildTokenRef.current;
       const store = threeStateRef.current;
       if (frameId) {
         cancelAnimationFrame(frameId);
@@ -6604,8 +6143,7 @@ export default function MurlanRoyaleArena({ search }) {
       stopCameraTurnAnimation();
       observer?.disconnect?.();
       controls?.dispose?.();
-      disposeEnvironmentRef.current?.();
-      envTextureRef.current = null;
+      venue?.dispose();
       if (dom && handlePointerDown) {
         dom.removeEventListener('pointerdown', handlePointerDown);
       }
@@ -6638,14 +6176,6 @@ export default function MurlanRoyaleArena({ search }) {
         material?.dispose?.();
         texture?.dispose?.();
         store.scoreboard = null;
-      }
-      if (store.hdriGround) {
-        if (store.hdriGround.parent) {
-          store.hdriGround.parent.remove(store.hdriGround);
-        }
-        store.hdriGround.geometry?.dispose?.();
-        store.hdriGround.material?.dispose?.();
-        store.hdriGround = null;
       }
       if (store.tableInfo) {
         store.tableInfo.dispose?.();
@@ -6738,7 +6268,6 @@ export default function MurlanRoyaleArena({ search }) {
           DISCARD_PILE_OFFSET.z + TABLE_CARD_AREA_FORWARD_SHIFT
         ),
         scoreboard: null,
-        hdriGround: null,
         tableInfo: null,
         tableThemeId: null,
         tableShapeId: null,
@@ -6764,7 +6293,7 @@ export default function MurlanRoyaleArena({ search }) {
       setThreeReady(false);
       setSeatAnchors([]);
     };
-  }, [activeTextureResolutionOrder, applyHdriEnvironment, applyRendererQuality, applyStateToScene, clearCameraPlayCardFocusTimeout, clearCameraPlayFollowTimeout, enforceRotationOnlyCamera, ensureCardMeshes, getVisualSeatIndex, players, rebuildTable, stopCameraPlayTrackAnimation, stopCameraTurnAnimation, toggleSelection, updateScoreboardDisplay, updateSeatAnchors]);
+  }, [activeTextureResolutionOrder, applyRendererQuality, applyStateToScene, clearCameraPlayCardFocusTimeout, clearCameraPlayFollowTimeout, enforceRotationOnlyCamera, ensureCardMeshes, getVisualSeatIndex, players, rebuildTable, stopCameraPlayTrackAnimation, stopCameraTurnAnimation, toggleSelection, updateScoreboardDisplay, updateSeatAnchors]);
 
   useEffect(() => {
     if (!threeReady) return;
@@ -7077,7 +6606,7 @@ export default function MurlanRoyaleArena({ search }) {
                     <p className="text-[10px] uppercase tracking-[0.35em] text-white/70">Graphics</p>
                     <div className="space-y-2">
                       <p className="text-[10px] uppercase tracking-[0.2em] text-white/50">
-                        Active: {resolvedHdriResolution.toUpperCase()}
+                        TonPlayGram Arena · {activeFrameRateOption.label}
                       </p>
                     </div>
                     <div className="grid gap-2">

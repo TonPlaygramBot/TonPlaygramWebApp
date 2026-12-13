@@ -40,6 +40,13 @@ function normalizeInventory(rawInventory, defaults) {
   return normalized;
 }
 
+// Reject the whole bundle before debit. Cached clients may still display
+// the retired rooms, and silently dropping a paid item would overcharge.
+export function includesRetiredEnvironment(items) {
+  return items.some(item => item?.type === 'environmentHdri' ||
+    String(item?.optionId ?? '').startsWith('custom-hdri:'));
+}
+
 export function applyStoreItemDelivery(user, items = []) {
   const poolInventory = normalizeInventory(user.poolRoyalInventory, POOL_ROYALE_DEFAULT_UNLOCKS);
   const snookerInventory = normalizeInventory(user.snookerRoyalInventory, SNOOKER_ROYALE_DEFAULT_UNLOCKS);
@@ -147,6 +154,10 @@ async function handleTpcPurchase(req, res) {
   const rawItems = bundle.items.filter(Boolean);
   if (!rawItems.length) {
     return res.status(400).json({ error: 'items required' });
+  }
+
+  if (includesRetiredEnvironment(rawItems)) {
+    return res.status(410).json({ error: 'Arena environments are included with the game. Please refresh the store.' });
   }
 
   const items = rawItems.map((item) => ({

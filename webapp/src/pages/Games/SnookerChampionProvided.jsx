@@ -3,16 +3,10 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
-import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
-import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
-import { GroundedSkybox } from 'three/examples/jsm/objects/GroundedSkybox.js';
+import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { PoolRoyalePowerSlider } from '../../../../pool-royale-power-slider.js';
 import '../../../../pool-royale-power-slider.css';
-import {
-  POOL_ROYALE_HDRI_VARIANTS,
-  POOL_ROYALE_DEFAULT_HDRI_ID
-} from '../../config/poolRoyaleInventoryConfig.js';
 import { POOL_ROYALE_CLOTH_VARIANTS } from '../../config/poolRoyaleClothPresets.js';
 import { WOOD_FINISH_PRESETS, applyWoodTextures } from '../../utils/woodMaterials.js';
 import { getTelegramUsername, getTelegramPhotoUrl, getTelegramId } from '../../utils/telegram.js';
@@ -97,11 +91,7 @@ const POOL_ROYALE_STANDING_VIEW_MARGIN = 0.001;
 const POOL_ROYALE_STANDING_VIEW_DISTANCE_SCALE = 0.36;
 const POOL_ROYALE_CUE_VIEW_RADIUS_RATIO = 0.0088;
 const POOL_ROYALE_CUE_VIEW_PHI_LIFT = 0.06;
-const SNOOKER_HDRI_CAMERA_HEIGHT_M = 1.5;
-const SNOOKER_HDRI_MIN_CAMERA_HEIGHT_M = 0.8;
-const SNOOKER_HDRI_RADIUS_MULTIPLIER = 6;
-const SNOOKER_HDRI_GROUNDED_RESOLUTION = 256;
-const SNOOKER_HDRI_SHADOW_OPACITY = 0.38;
+const SNOOKER_SHADOW_OPACITY = 0.38;
 const SNOOKER_CUE_CAMERA_ABS_MIN_PHI = 0.08;
 const SNOOKER_CUE_CAMERA_STANDING_PHI = POOL_ROYALE_STANDING_VIEW_PHI - 0.045;
 const SNOOKER_CUE_CAMERA_SHOT_PHI = Math.PI / 2 - 0.26;
@@ -309,74 +299,6 @@ const cleanName = (name) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
 function makeBasisQuaternion(side, up, forward) {
   BASIS_MAT.makeBasis(side.clone().normalize(), up.clone().normalize(), forward.clone().normalize());
   return new THREE.Quaternion().setFromRotationMatrix(BASIS_MAT);
-}
-const HDRI_URL_CACHE = new Map();
-const DEFAULT_HDRI_RESOLUTIONS = Object.freeze(['4k', '2k', '1k']);
-function pickPolyHavenHdriUrl(files, preferred = DEFAULT_HDRI_RESOLUTIONS) {
-  const hdriFiles = files?.hdri || files?.hdr || files?.exr || null;
-  if (!hdriFiles || typeof hdriFiles !== 'object') return null;
-  for (const res of preferred) {
-    const entry = hdriFiles[res];
-    if (typeof entry?.url === 'string') return entry.url;
-    if (Array.isArray(entry) && typeof entry[0]?.url === 'string') return entry[0].url;
-  }
-  const first = Object.values(hdriFiles).find(Boolean);
-  if (typeof first?.url === 'string') return first.url;
-  if (Array.isArray(first) && typeof first[0]?.url === 'string') return first[0].url;
-  return null;
-}
-async function resolveChampionHdriUrl(config = {}) {
-  const cacheKey = `${config?.assetId ?? 'fallback'}|${(config?.preferredResolutions || []).join(',')}|${config?.fallbackResolution ?? ''}`;
-  if (HDRI_URL_CACHE.has(cacheKey)) return HDRI_URL_CACHE.get(cacheKey);
-  const preferred = Array.isArray(config?.preferredResolutions) && config.preferredResolutions.length
-    ? config.preferredResolutions
-    : DEFAULT_HDRI_RESOLUTIONS;
-  const fallbackRes = config?.fallbackResolution || preferred[0] || '4k';
-  const fallbackUrl = config?.fallbackUrl || `https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/${fallbackRes}/${config?.assetId ?? 'neon_photostudio'}_${fallbackRes}.hdr`;
-  if (typeof config?.assetUrl === 'string' && config.assetUrl.length) {
-    HDRI_URL_CACHE.set(cacheKey, config.assetUrl);
-    return config.assetUrl;
-  }
-  if (!config?.assetId || typeof fetch !== 'function') {
-    HDRI_URL_CACHE.set(cacheKey, fallbackUrl);
-    return fallbackUrl;
-  }
-  try {
-    const response = await fetch(`https://api.polyhaven.com/files/${encodeURIComponent(config.assetId)}`);
-    const json = response?.ok ? await response.json() : null;
-    const picked = pickPolyHavenHdriUrl(json, preferred) || fallbackUrl;
-    HDRI_URL_CACHE.set(cacheKey, picked);
-    return picked;
-  } catch {
-    HDRI_URL_CACHE.set(cacheKey, fallbackUrl);
-    return fallbackUrl;
-  }
-}
-async function loadChampionHdriEnvironment(renderer, config = {}) {
-  if (!renderer) return null;
-  const url = await resolveChampionHdriUrl(config);
-  const lowerUrl = `${url ?? ''}`.toLowerCase();
-  const loader = lowerUrl.endsWith('.exr') ? new EXRLoader() : new RGBELoader();
-  loader.setCrossOrigin?.('anonymous');
-  return new Promise((resolve) => {
-    loader.load(
-      url,
-      (texture) => {
-        texture.mapping = THREE.EquirectangularReflectionMapping;
-        texture.name = `${config?.assetId ?? 'snooker-champion'}-skybox`;
-        texture.needsUpdate = true;
-        const pmrem = new THREE.PMREMGenerator(renderer);
-        pmrem.compileEquirectangularShader();
-        const envMap = pmrem.fromEquirectangular(texture).texture;
-        envMap.mapping = THREE.CubeUVReflectionMapping;
-        envMap.name = `${config?.assetId ?? 'snooker-champion'}-env`;
-        pmrem.dispose();
-        resolve({ envMap, skyboxMap: texture, url });
-      },
-      undefined,
-      () => resolve(null)
-    );
-  });
 }
 function createMaterial(color, roughness = 0.72, metalness = 0.03) {
   return new THREE.MeshStandardMaterial({ color, roughness, metalness });
@@ -877,12 +799,12 @@ function addTable(scene, renderer, options = {}) {
       new THREE.PlaneGeometry(48 * CFG.scale, 48 * CFG.scale),
       new THREE.ShadowMaterial({
         color: 0x000000,
-        opacity: SNOOKER_HDRI_SHADOW_OPACITY,
+        opacity: SNOOKER_SHADOW_OPACITY,
         transparent: true,
         depthWrite: false
       })
     );
-    shadowCatcher.name = 'SnookerChampion_HdriFloorShadowCatcher';
+    shadowCatcher.name = 'SnookerChampion_ArenaFloorShadowCatcher';
     shadowCatcher.rotation.x = -Math.PI / 2;
     shadowCatcher.receiveShadow = true;
     shadowCatcher.castShadow = false;
@@ -1871,7 +1793,6 @@ export default function SnookerChampionProvided({ gameTitle = 'Snooker Champion'
   const [frameRateId, setFrameRateId] = useState(() => loadStoredOption('graphics', 'qhd90', FRAME_RATE_OPTIONS.map((item) => item.id)));
   const [cameraMode, setCameraMode] = useState(() => loadStoredOption('cameraMode', 'tv-broadcast', CAMERA_MODE_OPTIONS.map((item) => item.id)));
   const [broadcastSystemId, setBroadcastSystemId] = useState(() => loadStoredOption('broadcastSystem', 'pocket-cuts', BROADCAST_SYSTEM_OPTIONS.map((item) => item.id)));
-  const [environmentHdriId, setEnvironmentHdriId] = useState(() => loadStoredOption('hdri', POOL_ROYALE_DEFAULT_HDRI_ID, POOL_ROYALE_HDRI_VARIANTS.map((item) => item.id)));
   const [clothId, setClothId] = useState(() => loadStoredOption('cloth', DEFAULT_CLOTH_ID, POOL_ROYALE_CLOTH_VARIANTS.map((item) => item.id)));
   const [textureId, setTextureId] = useState(() => loadStoredOption('texture', SNOOKER_TEXTURE_OPTIONS[0].id, SNOOKER_CHAMPION_TEXTURE_IDS));
   const [spin, setSpin] = useState({ x: 0, y: 0 });
@@ -1891,7 +1812,6 @@ export default function SnookerChampionProvided({ gameTitle = 'Snooker Champion'
   const replaySkipAllRef = useRef(false);
   const rulesRef = useRef(createSnookerRulesState());
   const activeFrameRate = FRAME_RATE_OPTIONS.find((item) => item.id === frameRateId) ?? FRAME_RATE_OPTIONS[1];
-  const activeHdri = POOL_ROYALE_HDRI_VARIANTS.find((item) => item.id === environmentHdriId) ?? POOL_ROYALE_HDRI_VARIANTS[0];
   const activeCloth = POOL_ROYALE_CLOTH_VARIANTS.find((item) => item.id === clothId) ?? POOL_ROYALE_CLOTH_VARIANTS[0];
   const activeTexture = resolveSnookerChampionTextureOption(textureId);
   const activeClothColor = resolveClothColor(activeCloth);
@@ -1911,7 +1831,6 @@ export default function SnookerChampionProvided({ gameTitle = 'Snooker Champion'
   const avatarSizeClass = isPortraitHud ? 'h-[2.9rem] w-[2.9rem]' : 'h-[3.7rem] w-[3.7rem]';
   const nameWidthClass = 'max-w-[9.5rem]';
   const nameTextClass = 'text-sm';
-  const hdriOptions = useMemo(() => POOL_ROYALE_HDRI_VARIANTS.slice(0, 12), []);
   const clothOptions = useMemo(() => {
     const snookerFirst = POOL_ROYALE_CLOTH_VARIANTS.filter((item) => /green|blue|red|black|gold/i.test(`${item.id} ${item.label}`));
     return (snookerFirst.length ? snookerFirst : POOL_ROYALE_CLOTH_VARIANTS).slice(0, 10);
@@ -1945,7 +1864,6 @@ export default function SnookerChampionProvided({ gameTitle = 'Snooker Champion'
   useEffect(() => { storeOption('graphics', frameRateId); }, [frameRateId]);
   useEffect(() => { storeOption('cameraMode', cameraMode); }, [cameraMode]);
   useEffect(() => { storeOption('broadcastSystem', broadcastSystemId); }, [broadcastSystemId]);
-  useEffect(() => { storeOption('hdri', environmentHdriId); }, [environmentHdriId]);
   useEffect(() => { storeOption('cloth', clothId); }, [clothId]);
   useEffect(() => { storeOption('texture', textureId); }, [textureId]);
 
@@ -2147,10 +2065,10 @@ export default function SnookerChampionProvided({ gameTitle = 'Snooker Champion'
     setTarget('Red');
     setFoul('');
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
-    renderer.setClearColor(activeHdri?.swatches?.[0] ? new THREE.Color(activeHdri.swatches[0]) : new THREE.Color(0x0b0b0b), 1);
+    renderer.setClearColor(0x081123);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = activeHdri?.exposure ?? 1.05;
+    renderer.toneMappingExposure = 1.05;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     const scene = new THREE.Scene();
@@ -2158,9 +2076,9 @@ export default function SnookerChampionProvided({ gameTitle = 'Snooker Champion'
     const camera = new THREE.PerspectiveCamera(POOL_ROYALE_STANDING_VIEW_FOV, 1, 0.05 * CFG.scale, 80 * CFG.scale);
     camera.position.set(1.85 * CFG.scale, 2.45 * CFG.scale, 7.85 * CFG.scale);
     camera.lookAt(0, 1.05 * CFG.scale, 0);
-    scene.add(new THREE.AmbientLight(0xffffff, 0.18 + ((activeHdri?.environmentIntensity ?? 1) * 0.06)));
+    scene.add(new THREE.AmbientLight(0xffffff, 0.24));
     scene.add(new THREE.HemisphereLight(0xffffff, 0x334155, 0.12));
-    const sun = new THREE.DirectionalLight(0xffffff, 0.22 + ((activeHdri?.backgroundIntensity ?? 1) * 0.08));
+    const sun = new THREE.DirectionalLight(0xffffff, 0.85);
     sun.position.set(3.5 * CFG.scale, 7 * CFG.scale, 5 * CFG.scale);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -2173,57 +2091,15 @@ export default function SnookerChampionProvided({ gameTitle = 'Snooker Champion'
     sun.shadow.camera.near = 0.5 * CFG.scale;
     sun.shadow.camera.far = 14 * CFG.scale;
     scene.add(sun);
-    let activeSkyboxMap = null;
-    let activeEnvMap = null;
-    let activeGroundedSkybox = null;
-    let disposed = false;
-    loadChampionHdriEnvironment(renderer, activeHdri).then((env) => {
-      if (disposed || !env) return;
-      activeEnvMap = env.envMap;
-      scene.environment = env.envMap;
-      const hdriRotationY = activeHdri?.rotationY ?? 0;
-      if ('environmentRotation' in scene) scene.environmentRotation = new THREE.Euler(0, hdriRotationY, 0);
-      if ('backgroundRotation' in scene) scene.backgroundRotation = new THREE.Euler(0, hdriRotationY, 0);
-      if ('environmentIntensity' in scene) scene.environmentIntensity = activeHdri?.environmentIntensity ?? 1;
-      if ('backgroundIntensity' in scene) scene.backgroundIntensity = activeHdri?.backgroundIntensity ?? 1;
-      if (env.skyboxMap) {
-        activeSkyboxMap = env.skyboxMap;
-        const cameraHeightMeters = Math.max(
-          activeHdri?.cameraHeightM ?? SNOOKER_HDRI_CAMERA_HEIGHT_M,
-          SNOOKER_HDRI_MIN_CAMERA_HEIGHT_M
-        );
-        const skyboxHeight = cameraHeightMeters * CFG.scale;
-        const groundRadiusMultiplier = typeof activeHdri?.groundRadiusMultiplier === 'number'
-          ? activeHdri.groundRadiusMultiplier
-          : SNOOKER_HDRI_RADIUS_MULTIPLIER;
-        const skyboxRadius = Math.max(
-          Math.max(CFG.tableW, CFG.tableL) * groundRadiusMultiplier,
-          skyboxHeight * 2.5
-        );
-        const skyboxResolution = Math.max(
-          16,
-          Math.floor(activeHdri?.groundResolution ?? SNOOKER_HDRI_GROUNDED_RESOLUTION)
-        );
-        try {
-          activeGroundedSkybox = new GroundedSkybox(env.skyboxMap, skyboxHeight, skyboxRadius, skyboxResolution);
-          activeGroundedSkybox.name = 'SnookerChampion_GroundedHdriFloor';
-          activeGroundedSkybox.position.y = skyboxHeight;
-          activeGroundedSkybox.rotation.y = hdriRotationY;
-          activeGroundedSkybox.material.depthWrite = false;
-          scene.background = null;
-          scene.add(activeGroundedSkybox);
-        } catch (error) {
-          console.warn('Failed to create grounded snooker HDRI skybox', error);
-          activeGroundedSkybox = null;
-          scene.background = env.skyboxMap;
-        }
-      }
+    const arena = installTonPlayGramArena(scene, renderer, {
+      game: gameTitle,
+      radius: CFG.tableL * 1.6,
+      floorY: -0.005 * CFG.scale
     });
     const { tableGroup, pocketPositions, disposeTableLoader } = addTable(scene, renderer, {
       clothColor: activeClothColor,
       clothOption: activeCloth,
       textureId,
-      floorColor: activeHdri?.swatches?.[1] ? new THREE.Color(activeHdri.swatches[1]).getHex() : 0x1d232a,
       onStatus: setTableStatus
     });
     const { balls, cueBall } = addBalls(tableGroup);
@@ -2417,21 +2293,12 @@ export default function SnookerChampionProvided({ gameTitle = 'Snooker Champion'
       canvas.removeEventListener('pointerup', onCanvasUp);
       canvas.removeEventListener('pointercancel', onCanvasUp);
       canvas.removeEventListener('wheel', onCanvasWheel);
-      disposed = true;
       disposeTableLoader();
-      if (activeGroundedSkybox) {
-        activeGroundedSkybox.parent?.remove(activeGroundedSkybox);
-        activeGroundedSkybox.geometry?.dispose?.();
-        activeGroundedSkybox.material?.dispose?.();
-        activeGroundedSkybox = null;
-      }
-      if (scene.background === activeSkyboxMap) scene.background = null;
-      if (scene.environment === activeEnvMap) scene.environment = null;
-      activeSkyboxMap?.dispose?.();
-      activeEnvMap?.dispose?.();
+      arena.dispose();
+      sun.shadow.dispose();
       renderer.dispose();
     };
-  }, [activeCloth, activeClothColor, activeFrameRate.fps, activeFrameRate.pixelRatioCap, activeHdri, textureId]);
+  }, [activeCloth, activeClothColor, activeFrameRate.fps, activeFrameRate.pixelRatioCap, gameTitle, textureId]);
 
   const resetSpin = () => {
     setSpin({ x: 0, y: 0 });
@@ -2612,16 +2479,6 @@ export default function SnookerChampionProvided({ gameTitle = 'Snooker Champion'
                       <button key={option.id} type="button" onClick={() => setFrameRateId(option.id)} aria-pressed={option.id === frameRateId} className={optionButtonClass(option.id === frameRateId)}>
                         <span className="flex items-center justify-between gap-2"><span className="font-black uppercase tracking-[0.2em]">{option.label}</span><span>{option.resolution}</span></span>
                         <span className="mt-1 block text-[10px] uppercase tracking-[0.16em] opacity-70">{option.description}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <h3 className="text-[10px] uppercase tracking-[0.35em] text-emerald-100/70">HDRI Rooms</h3>
-                  <div className="mt-2 grid grid-cols-2 gap-2">
-                    {hdriOptions.map((option) => (
-                      <button key={option.id} type="button" onClick={() => setEnvironmentHdriId(option.id)} aria-pressed={option.id === environmentHdriId} className={optionButtonClass(option.id === environmentHdriId)}>
-                        <span className="font-bold">{option.name}</span>
                       </button>
                     ))}
                   </div>

@@ -8,7 +8,6 @@ import {
   POOL_ROYALE_DEFAULT_LOADOUT,
   POOL_ROYALE_OPTION_LABELS,
   POOL_ROYALE_STORE_ITEMS,
-  POOL_ROYALE_HDRI_VARIANTS,
   POOL_ROYALE_BASE_VARIANTS
 } from '../config/poolRoyaleInventoryConfig.js';
 import { POOL_ROYALE_CLOTH_VARIANTS } from '../config/poolRoyaleClothPresets.js';
@@ -16,7 +15,6 @@ import {
   SNOOKER_ROYALE_DEFAULT_LOADOUT,
   SNOOKER_ROYALE_OPTION_LABELS,
   SNOOKER_ROYALE_STORE_ITEMS,
-  SNOOKER_ROYALE_HDRI_VARIANTS,
   SNOOKER_ROYALE_BASE_VARIANTS
 } from '../config/snookerRoyalInventoryConfig.js';
 import { SNOOKER_ROYALE_CLOTH_VARIANTS } from '../config/snookerRoyalClothPresets.js';
@@ -148,7 +146,6 @@ import {
 import { DEV_INFO } from '../utils/constants.js';
 import { swatchThumbnail } from '../config/storeThumbnails.js';
 import { getGameThumbnail } from '../config/gameAssets.js';
-import { getCustomHdriCatalog, saveCustomHdriEntry } from '../utils/customHdriCatalog.js';
 import {
   APP_THEME_STORE_ITEMS,
   addAppThemeUnlock,
@@ -374,7 +371,6 @@ const TYPE_LABELS = {
   clothColor: 'Cloth Colors',
   cueStyle: 'Cue Styles',
   pocketLiner: 'Pocket Jaws',
-  environmentHdri: 'HDR Environments',
   poolTrainingAttempt: 'Training Attempts'
 };
 
@@ -383,7 +379,6 @@ const AIR_HOCKEY_TYPE_LABELS = {
   cushionCloth: 'Cushion Cloth',
   table: 'Table Finish',
   tableBase: 'Table Bases',
-  environmentHdri: 'HDR Environments',
   puck: 'Puck Finish',
   mallet: 'Mallets',
   rails: 'Rails',
@@ -399,7 +394,6 @@ const CHESS_TYPE_LABELS = {
   sideColor: 'Piece Colors',
   boardTheme: 'Board Themes',
   headStyle: 'Pawn Heads',
-  environmentHdri: 'HDR Environments'
 };
 const CHECKERS_BATTLE_TYPE_LABELS = {
   ...CHESS_TYPE_LABELS,
@@ -469,7 +463,6 @@ const FOUR_IN_ROW_TYPE_LABELS = {
   boardTheme: 'Board Skins',
   boardLayout: 'Board Sizes',
   stoneStyle: 'Stone Sets',
-  environmentHdri: 'HDR Environments'
 };
 
 const BLACKJACK_TYPE_LABELS = {
@@ -484,7 +477,6 @@ const LUDO_TYPE_LABELS = {
   tables: 'Table Models',
   tableFinish: 'Table Finish',
   stools: 'Stools & Chairs',
-  environmentHdri: 'HDR Environments',
   tokenPalette: 'Token Palette',
   tokenStyle: 'Token Style',
   tokenPiece: 'Token Piece',
@@ -500,7 +492,6 @@ const MURLAN_TYPE_LABELS = {
   tables: 'Table Models',
   tableCloth: 'Table Cloth',
   tableFinish: 'Table Finish',
-  environmentHdri: 'HDR Environments'
 };
 
 const DOMINO_TYPE_LABELS = {
@@ -508,7 +499,6 @@ const DOMINO_TYPE_LABELS = {
   tableCloth: 'Table Cloth',
   tableBase: 'Table Base',
   tableTheme: 'Table Models',
-  environmentHdri: 'HDR Environments',
   dominoStyle: 'Domino Colors',
   dominoDotStyle: 'Domino Dots',
   dominoFrameStyle: 'Domino Frames',
@@ -529,7 +519,6 @@ const SNAKE_TYPE_LABELS = {
   tableFinish: 'Table Finish',
   tables: 'Table Models',
   stools: 'Chairs',
-  environmentHdri: 'HDR Environments'
 };
 
 const TEXAS_TYPE_LABELS = {
@@ -541,7 +530,6 @@ const TEXAS_TYPE_LABELS = {
   tableTheme: 'Table Models',
   tableShape: 'Table Shape',
   cards: 'Cards',
-  environmentHdri: 'HDR Environments'
 };
 
 const TON_ICON = '/assets/icons/file_00000000362481f7978631c42572193f.png';
@@ -574,9 +562,6 @@ const TEXAS_STORE_ACCOUNT_ID =
 const createItemKey = (type, optionId) => `${type}:${optionId}`;
 const selectionKey = (item) => `${item.slug}:${item.id}`;
 const formatTpcAmount = (value) => Number(value || 0).toLocaleString();
-const normalizeAccount = (value) =>
-  typeof value === 'string' ? value.trim().toLowerCase() : '';
-
 const STORE_LAYOUT_STORAGE_KEY = 'tonplaygram:storeLayout';
 const STORE_LAYOUTS = [
   {
@@ -681,12 +666,6 @@ const resolvePreviewShape = (slug, type, preferredShape) => {
 
 const previewLabel = (shape) => PREVIEW_LABELS[shape] || PREVIEW_LABELS.default;
 
-const GAME_HDRI_SELECTION_STORAGE_KEYS = Object.freeze({
-  poolroyale: 'poolHdriEnvironment',
-  bilardoshqip: 'bilardoShqipHdriEnvironment',
-  snookerroyale: 'snookerHdriEnvironment'
-});
-
 const normalizePolyHavenImage = (url, size) => {
   if (typeof url !== 'string' || !url.startsWith(POLYHAVEN_THUMBNAIL_BASE))
     return url;
@@ -712,7 +691,6 @@ const TYPE_SWATCHES = {
   tableBase: ['#0f172a', '#1f2937'],
   clothColor: ['#0f766e', '#22c55e'],
   cueStyle: ['#0f172a', '#1e293b'],
-  environmentHdri: ['#0ea5e9', '#312e81'],
   field: ['#22d3ee', '#0ea5e9'],
   table: ['#4b5563', '#94a3b8'],
   puck: ['#111827', '#4b5563'],
@@ -813,18 +791,7 @@ const OPTION_SWATCH_OVERRIDES = {
     }
     return acc;
   }, {}),
-  ...POOL_ROYALE_HDRI_VARIANTS.reduce((acc, variant) => {
-    if (Array.isArray(variant.swatches) && variant.swatches.length) {
-      acc[variant.id] = variant.swatches;
-    }
-    return acc;
-  }, {}),
-  ...SNOOKER_ROYALE_HDRI_VARIANTS.reduce((acc, variant) => {
-    if (Array.isArray(variant.swatches) && variant.swatches.length) {
-      acc[variant.id] = variant.swatches;
-    }
-    return acc;
-  }, {})
+
 };
 
 const PREVIEW_BY_TYPE = {
@@ -836,7 +803,6 @@ const PREVIEW_BY_TYPE = {
   sideColor: 'chess-royals',
   headStyle: 'pawn-head',
   chromeColor: 'chrome',
-  environmentHdri: 'table',
   cards: 'cards',
   dominoStyle: 'domino',
   dominoDotStyle: 'pawn-head',
@@ -927,11 +893,6 @@ const USAGE_BY_TYPE = {
   railMarkerColor: {
     title: 'Rail markers',
     description: 'Changes the rail marker accents used in guides and live play.'
-  },
-  environmentHdri: {
-    title: 'HDR environment',
-    description:
-      'Replaces the HDR lighting setup used for showroom previews and match lighting.'
   },
   table: {
     title: 'Table finish',
@@ -1294,7 +1255,7 @@ export default function Store() {
   const [transactionStatus, setTransactionStatus] = useState('');
   const [transactionState, setTransactionState] = useState('idle');
   const [showTransactionToast, setShowTransactionToast] = useState(false);
-  const [userListings, setUserListings] = useState(() => getCustomHdriCatalog());
+  const [myCreatorListings, setMyCreatorListings] = useState([]);
   const [showListModal, setShowListModal] = useState(false);
   const [listForm, setListForm] = useState(() => ({ ...DEFAULT_LIST_FORM }));
   const [showMyListings, setShowMyListings] = useState(false);
@@ -1336,14 +1297,7 @@ export default function Store() {
   }, [detailItem]);
 
   useEffect(() => {
-    setUserListings(getCustomHdriCatalog(accountId || 'guest'));
-    const handleCatalogUpdate = () => {
-      setUserListings(getCustomHdriCatalog(accountId || 'guest'));
-    };
-    window.addEventListener('customHdriCatalogUpdate', handleCatalogUpdate);
-    return () => {
-      window.removeEventListener('customHdriCatalogUpdate', handleCatalogUpdate);
-    };
+    setMyCreatorListings([]);
   }, [accountId]);
 
   useEffect(() => {
@@ -1919,50 +1873,9 @@ export default function Store() {
     }
   }, [ownedMarketplaceItems, showListModal]);
 
-  const decoratedUserListings = useMemo(
-    () =>
-      userListings.flatMap((listing) => {
-        const games = Array.isArray(listing.supportedGames)
-          ? listing.supportedGames.filter((slug) => slug !== 'poolroyale')
-          : [];
-        const listingOwner = normalizeAccount(listing.createdBy);
-        const isListingOwner =
-          listingOwner && listingOwner === normalizeAccount(accountId || 'guest');
-        return games.map((slug) =>
-          {
-            const optionId = listing.optionIdByGame?.[slug] || listing.optionId;
-            const alreadyOwned = ownedCheckers[slug]
-              ? ownedCheckers[slug]('environmentHdri', optionId)
-              : false;
-            return decorateMarketplaceItem(
-              {
-                ...listing,
-                id: `${listing.id}-${slug}`,
-                slug,
-                optionId,
-                gameName: storeMeta[slug]?.name || 'Player listing',
-                typeLabel: 'Custom HDRI',
-                displayLabel: listing.name || listing.displayLabel || 'Player NFT',
-                thumbnail: listing.thumbnailUrl || listing.environmentUrl || '',
-                owned: Boolean(isListingOwner || alreadyOwned),
-                seller: isListingOwner ? 'You' : `Creator ${listing.createdBy || 'player'}`,
-                isCreatorListingOwner: Boolean(isListingOwner)
-              },
-              { scalePrice: false }
-            );
-          }
-        );
-      }),
-    [accountId, ownedCheckers, userListings]
-  );
-  const myCreatorListings = useMemo(
-    () => decoratedUserListings.filter((item) => item.isCreatorListingOwner),
-    [decoratedUserListings]
-  );
-
   const allMarketplaceItems = useMemo(
-    () => [...baseMarketplaceItems, ...decoratedUserListings],
-    [baseMarketplaceItems, decoratedUserListings]
+    () => [...baseMarketplaceItems, ...myCreatorListings],
+    [baseMarketplaceItems, myCreatorListings]
   );
 
   const applyFilters = useCallback(
@@ -2154,6 +2067,7 @@ export default function Store() {
     const newListing = decorateMarketplaceItem({
       id: `user-${Date.now()}`,
       slug: selectedItem.slug,
+      gameName: selectedItem.gameName,
       type: selectedItem.type,
       optionId: selectedItem.optionId,
       name: selectedItem.name,
@@ -2169,7 +2083,7 @@ export default function Store() {
       seller: 'You'
     });
 
-    setUserListings((prev) => [...prev, newListing]);
+    setMyCreatorListings((prev) => [...prev, newListing]);
     setShowListModal(false);
     setListForm({ ...DEFAULT_LIST_FORM });
     setInfo('Your NFT listing has been added to the marketplace.');
@@ -2351,43 +2265,6 @@ export default function Store() {
       }
       if (backgroundSyncTasks.length) {
         Promise.allSettled(backgroundSyncTasks).catch(() => {});
-      }
-
-      const purchasedCustomHdriListings = purchasable.filter(
-        (item) =>
-          item?.type === 'environmentHdri' &&
-          typeof item?.optionId === 'string' &&
-          item.optionId.startsWith('custom-hdri:') &&
-          typeof item?.environmentUrl === 'string' &&
-          item.environmentUrl
-      );
-      if (purchasedCustomHdriListings.length) {
-        purchasedCustomHdriListings.forEach((item) => {
-          const slug = String(item.slug || '').toLowerCase();
-          if (!slug) return;
-          const optionIdByGame =
-            item.optionIdByGame && typeof item.optionIdByGame === 'object'
-              ? { ...item.optionIdByGame, [slug]: item.optionId }
-              : { [slug]: item.optionId };
-          saveCustomHdriEntry({
-            id:
-              item.id && String(item.id).startsWith('custom-hdri-')
-                ? item.id
-                : `custom-hdri-${Date.now()}-${slug}`,
-            name: item.name || item.displayLabel || 'Custom HDRI',
-            description: item.description || '',
-            createdAt: Number(item.createdAt || Date.now()),
-            createdBy: resolvedAccountId,
-            visibility: 'private',
-            supportedGames: Array.from(new Set([slug])),
-            optionIdByGame,
-            environmentUrl: item.environmentUrl,
-            thumbnailUrl:
-              item.thumbnailUrl || item.thumbnail || item.environmentUrl,
-            storePrice: Number(item.price || 0)
-          });
-        });
-        setUserListings(getCustomHdriCatalog(resolvedAccountId));
       }
 
       const purchasedTrainingAttempts = purchasable.reduce((sum, item) => {
