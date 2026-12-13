@@ -12,6 +12,7 @@ import {arterialFrontageModel} from './arterialFrontageModel.mjs';
 import {regionalMarketFrontage} from '../tirana-neighbourhood/marketFrontages.mjs';
 import {artistiTerraceModel,isArtistiTerraceSite} from './artistiTerrace.mjs';
 import {mottaGardenModels} from './mottaGarden.mjs';
+import {ShopPavingLayer} from './ShopPavingLayer';
 import {OutdoorCafeLayer} from './OutdoorCafeLayer';
 import {districtTerraces} from './districtTerraces.mjs';
 import {cafeTerraceSites,reviewedCafeAwning,sourceTerrace} from './outdoorCafeCore.mjs';
@@ -52,6 +53,7 @@ export class StreetLifeLayer {
  private windows?:ShopWindowLayer;
  private counters?:CoffeeCounterLayer;
  private tradeSigns?:TradeSignLayer;
+ private shopPaving?:ShopPavingLayer;
  private outdoorCafes?:OutdoorCafeLayer;
  private west?:ReturnType<typeof createWestTerrace>;
  private disposed=false;private dead=false;private last=-Infinity;
@@ -105,7 +107,8 @@ export class StreetLifeLayer {
    }
    const extra=districtTerraces(blocked,terraces,[...counters.values()]);
    this.outdoorCafes=new OutdoorCafeLayer([...terraces,...extra]);
-   this.group.add(this.outdoorCafes.group);
+   this.shopPaving=new ShopPavingLayer(blocked);
+   this.group.add(this.outdoorCafes.group,this.shopPaving.mesh);
   }
   for(const [key,type] of [['storefronts','storefront'],['stops','stop'],['fuel','fuel'],['advertising','advertising']] as const)
    for(const s of key==='storefronts'?stores:data[key]){
@@ -358,6 +361,7 @@ export class StreetLifeLayer {
   this.windows?.begin();
   this.counters?.begin(seconds,battery);
   this.tradeSigns?.begin();this.outdoorCafes?.update(viewer,battery);
+  this.shopPaving?.update(viewer,battery);
   this.meshes.forEach(m=>m.count=0);this.labels.count=0;
   if(this.surface)this.surface.count=0;
   if(this.awning)this.awning.count=0;
@@ -457,7 +461,7 @@ export class StreetLifeLayer {
   this.meshes.forEach(m=>{m.visible=m.count>0;m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;});this.labels.instanceMatrix.needsUpdate=true;uv.needsUpdate=true;
  }
  retire(){this.dead=true;}
- dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.brandRequests.clear();this.requestedBrands.clear();this.group.removeFromParent();this.windows?.dispose();this.counters?.dispose();this.tradeSigns?.dispose();this.outdoorCafes?.dispose();
+ dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.brandRequests.clear();this.requestedBrands.clear();this.group.removeFromParent();this.windows?.dispose();this.counters?.dispose();this.tradeSigns?.dispose();this.outdoorCafes?.dispose();this.shopPaving?.dispose();
   if(this.west){
    this.west.geometry.dispose();
    this.west.material.dispose();

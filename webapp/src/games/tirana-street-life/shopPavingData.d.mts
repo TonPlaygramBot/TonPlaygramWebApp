@@ -1,0 +1,3 @@
+type Patch=[offsets:number[],holes:number[],triangles:number[]];
+export type Joint=[x:number,z:number,yaw:number,depth:number,slope:number,raised:0|1,patches:Patch[]];
+export const SHOP_PAVING:readonly Joint[];
