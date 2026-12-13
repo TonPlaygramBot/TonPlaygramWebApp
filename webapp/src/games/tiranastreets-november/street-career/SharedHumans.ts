@@ -1,3 +1,4 @@
+import {fitRoyaleWardrobe} from '../battle-royale/royaleWardrobe.mjs';
 import {HumanModelLoader} from '../HumanModelLoader';
 import {groundHeight} from '../../tirana-east/terrainCore.mjs';
 import * as T from 'three';
@@ -17,7 +18,7 @@ import {HumanoidAnimation} from './humanoidAnimation.mjs';
 import {humanoidBones} from './humanoidRig.mjs';
 import {prepareHumanMaterials} from './humanMaterials.mjs';
 
-type Actor={root:T.Group;model:T.Object3D;asset:string;role:string;animation:HumanoidAnimation;gaitSpeed:number;royaleCrouch:number;royaleStanceOffset:number;weightTransfer:{pitch:number;roll:number};poseTime:number;heldAim?:number;heldId?:string;placed:boolean;shadow:boolean;deathAt?:number;label:T.Sprite};
+type Actor={releaseKit?:()=>void;root:T.Group;model:T.Object3D;asset:string;role:string;animation:HumanoidAnimation;gaitSpeed:number;royaleCrouch:number;royaleStanceOffset:number;weightTransfer:{pitch:number;roll:number};poseTime:number;heldAim?:number;heldId?:string;placed:boolean;shadow:boolean;deathAt?:number;label:T.Sprite};
 function disposeResources(root:T.Object3D) {
   const geometries=new Set<T.BufferGeometry>(),materials=new Set<T.Material>(),textures=new Set<T.Texture>(),skeletons=new Set<T.Skeleton>();
   root.traverse(o=>{if(o instanceof T.SkinnedMesh)skeletons.add(o.skeleton);if(o instanceof T.Mesh||o instanceof T.Sprite){if(o instanceof T.Mesh)geometries.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:[o.material]){materials.add(m);for(const t of Object.values(m))if(t instanceof T.Texture)textures.add(t);}}});
@@ -132,6 +133,11 @@ export class SharedHumans {
       band.name='role-armband';band.position.set(.28,1.24,.03);root.add(band);
     }
     const actor:Actor={root,model,asset:asset.id,role,animation:new HumanoidAnimation(root,model,g.animations,stableActorHash(n.id)),gaitSpeed:0,royaleCrouch:0,royaleStanceOffset:.06,weightTransfer:{pitch:0,roll:0},poseTime:0,placed:false,shadow:true,label};
+    if(n.kind==='royale-opponent'){
+      const seed=stableActorHash(n.id);
+      actor.releaseKit=fitRoyaleWardrobe(root,model,asset.id,seed,n.role==='duo-ally');
+      actor.animation.royaleTravel(0,0,0,0,true);
+    }
     this.actors.set(n.id,actor);this.group.add(root);return actor;
   }
   private pose(a:Actor,n:NPC,time:number,dt:number,held?:HeldDisplayPose){
@@ -175,7 +181,7 @@ export class SharedHumans {
       if(royale)a.royaleCrouch=stepRoyaleGroundMotion(a.royaleCrouch,n.anim,elapsed,discontinuity);
       const floor=n.y??groundHeight(a.root.position.x,a.root.position.z);
       const oldOffset=royale?a.royaleStanceOffset:0;
-      const offset=royale ? .06-ROYALE_CROUCH_DEPTH*a.royaleCrouch : n.motion==='cycle'?-.18:n.anim==='cover'||n.anim==='crouch'?-.24:.06;
+      const offset=royale ? .009-ROYALE_CROUCH_DEPTH*a.royaleCrouch : n.motion==='cycle'?-.18:n.anim==='cover'||n.anim==='crouch'?-.24:.06;
       // Smooth terrain/position independently: the stance offset and skeletal
       // foot compensation must use the same blend weight on this frame.
       const floorStart=a.root.position.y-oldOffset;
@@ -184,7 +190,12 @@ export class SharedHumans {
       if(royale)a.royaleStanceOffset=offset;
       if(n.health<=0)a.deathAt??=time;else a.deathAt=undefined;
       const fall=a.deathAt===undefined?0:Math.min(1,(time-a.deathAt)/.6);
-      const yaw=first?n.heading+Math.PI:a.root.rotation.y+Math.atan2(Math.sin(n.heading+Math.PI-a.root.rotation.y),Math.cos(n.heading+Math.PI-a.root.rotation.y))*alpha;
+      // The Royale simulation uses atan2(dx, dz) and the normalized models
+      // face +Z. Other city actors retain their original heading convention.
+      const facing=royale?n.heading:n.heading+Math.PI;
+      const yaw=first||(royale&&discontinuity)?facing:a.root.rotation.y+
+        Math.atan2(Math.sin(facing-a.root.rotation.y),Math.cos(facing-a.root.rotation.y))*alpha;
+      if(royale)a.animation.royaleTravel(a.root.position.x-previousX,a.root.position.z-previousZ,yaw,elapsed,discontinuity);
       const movingPose=royale&&n.health>0;
       if(royale)stepRoyaleWeightTransfer(a.weightTransfer,
         elapsed>0?(a.root.position.x-previousX)/elapsed:0,
@@ -193,7 +204,7 @@ export class SharedHumans {
       // Preserve the original death roll, and apply visual momentum only to
       // local Royale actors. Root Y and the ground/contact simulation are unchanged.
       const strength=movingPose?1-.68*a.royaleCrouch:0;
-      a.root.rotation.set(-Math.PI/2*fall*fall*(3-2*fall)-strength*a.weightTransfer.pitch,
+      a.root.rotation.set(-Math.PI/2*fall*fall*(3-2*fall)+strength*a.weightTransfer.pitch,
         yaw,strength*a.weightTransfer.roll,movingPose?'YXZ':'XYZ');
       a.label.visible=n.kind==='dealer'&&n.health>0&&distance<18;
       this.bounds.center.copy(a.root.position);this.bounds.center.y+=1;
@@ -228,7 +239,7 @@ export class SharedHumans {
   }
   private remove(id:string){
     const a=this.actors.get(id);if(!a)return;
-    this.held.forget(`shared-${id}`);a.animation.dispose();
+    this.held.forget(`shared-${id}`);a.animation.dispose();a.releaseKit?.();
     const skeletons=new Set<T.Skeleton>();a.model.traverse(o=>{if(o instanceof T.SkinnedMesh)skeletons.add(o.skeleton);});skeletons.forEach(s=>s.dispose());
     const band=a.root.getObjectByName('role-armband');if(band)disposeResources(band);
     a.root.removeFromParent();this.actors.delete(id);

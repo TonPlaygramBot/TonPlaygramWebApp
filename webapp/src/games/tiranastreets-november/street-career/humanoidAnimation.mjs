@@ -1,3 +1,4 @@
+import {RoyalePresence,RoyalePose} from '../battle-royale/royalePresence.mjs';
 import * as T from 'three';
 import {ROYALE_CROUCH_DEPTH,ROYALE_CROUCH_SNAP} from '../battle-royale/royaleGroundMotion.mjs';
 import {humanoidBoneGroups,solveHumanoidLimb} from './humanoidRig.mjs';
@@ -54,6 +55,14 @@ export class HumanoidAnimation {
     });
   }
 
+  royaleTravel(dx,dz,heading,dt,snap) {
+    if(!this.presence){
+      this.presence=new RoyalePresence(this.ambientSeed);
+      for(const rig of this.rigs)rig.royale=new RoyalePose(this.root,rig);
+    }
+    this.presence.travel(dx,dz,heading,dt,snap);
+  }
+
   reset(){for(const [bone,rest] of this.rests){bone.quaternion.copy(rest.q);bone.position.copy(rest.p);bone.scale.copy(rest.s);}}
 
   update(n,time,dt,speed=Math.abs(n.speed||0),royaleCrouch,heldDisplayPose) {
@@ -69,6 +78,8 @@ export class HumanoidAnimation {
     this.royaleGait=advanceRoyaleAuthoredGait(this.royaleGait,speed,cover,speed>4.5,dt,
       royaleCrouch!==undefined&&n.avatarId==='royale-operator'&&n.health>0&&moving);
     const running=this.running,base=moving?(running?'run':'walk'):'idle';
+    const presence=royaleCrouch!==undefined?this.presence:undefined;
+    presence?.step(n,speed,time,dt,royaleCrouch);
     const ambient=plainCivilianIdle(n);
     this.glanceYaw=ambient?T.MathUtils.damp(this.glanceYaw,moving?0:ambientGlance(this.ambientSeed,time),10,dt):0;
     this.nodPitch=ambient&&!moving?T.MathUtils.damp(this.nodPitch,cafeNod(n,time),12,dt):0;
@@ -117,9 +128,16 @@ export class HumanoidAnimation {
         at.x=rig.hips.x;at.z=rig.hips.z;
         hips.position.copy(hips.parent.worldToLocal(this.root.localToWorld(at)));
       }
-      if(!clip||this.royaleGait)for(const side of ['left','right']){
+      if(presence)rig.royale.upper(presence,!!clip);
+      // Independent foot controls in the Operator GLB already have tracks.
+      // Re-solving them as children of the shins stretches the shoe mesh.
+      if(!clip||(!presence&&this.royaleGait))for(const side of ['left','right']){
         const rest=rig.feet.get(side);if(!rest)continue;
         const foot=rig.footTarget.copy(rest),offset=rig.offset,animatedFoot=clip?rig.bones.get(side+'foot'):undefined;
+        if(presence){
+          rig.royale.foot(presence,side,rest,foot,ROYALE_CROUCH_DEPTH*royaleCrouch);
+          continue;
+        }
         if(animatedFoot)this.root.worldToLocal(animatedFoot.getWorldPosition(foot));
         else if(cycle){const pedal=this.gait+(side==='left'?0:Math.PI);foot.y+=.42+Math.cos(pedal)*.12;foot.z+=.25+Math.sin(pedal)*.14;}
         else if(moving||cover){
@@ -153,6 +171,7 @@ export class HumanoidAnimation {
         // Source jogging shoulders rotate with its torso. Retain that stride
         // without pushing narrower target forearms sideways away from the body.
         if(running&&!grips)hand.x=arm.shoulder.x+(side==='left'?1:-1)*.035;
+        if(presence&&!grips)rig.royale.hand(presence,side,arm,hand);
         if(grips){const g=side==='left'?grips.left:grips.right;hand.set(g.x,g.y,g.z-recoil*.035);if(reload&&side==='left'){hand.y-=.12;hand.z-=Math.sin(time*7)*.06;}}
         else if(cycle)hand.set(side==='left'?.2:-.2,1.08,.48);
         else if(n.anim==='fight'||n.anim==='punch'){
@@ -168,5 +187,5 @@ export class HumanoidAnimation {
     }
   }
 
-  dispose(){this.mixer.stopAllAction();this.mixer.uncacheRoot(this.model);}
+  dispose(){for(const rig of this.rigs)rig.royale?.dispose();this.mixer.stopAllAction();this.mixer.uncacheRoot(this.model);}
 }
