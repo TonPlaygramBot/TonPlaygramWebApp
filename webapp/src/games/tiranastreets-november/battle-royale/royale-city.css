@@ -87,7 +87,6 @@
  color:#e0ffed; text-align:center;
 }
 .tsc-royale-minimap svg { display:block; width:100%; height:auto; overflow:hidden; }
-.tsc-royale-minimap span {display:block; padding:2px; font-size:clamp(7px,2vw,9px); font-weight:700; letter-spacing:.015em;}
 .tsc-royale-minimap.is-outside {border-color:#ffbc72;color:#ffcd98;}
 
 .tsc-royale-recap {
@@ -165,4 +164,42 @@
 @media(max-height:680px){
   .tsc-royale-minimap { width:65px }
   .tsc-royale-relay {font-size:9px; padding:3px 5px}
+}
+
+/* Same north-up orientation as the street layer. The return cue is
+   passive so looking and moving retain their existing touch regions. */
+.tsc-royale-minimap span {
+  display:block;
+  font-weight:700;
+  letter-spacing:.015em;
+  font-size:clamp(9px,2.4vw,11px);
+  font-variant-numeric:tabular-nums;
+  line-height:1.25;
+  padding:3px;
+}
+.tsc-royale-minimap .tsc-royale-return {
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:center;
+  gap:1px 5px;
+  padding:3px;
+  background:#ffbc72;
+  color:#19232a;
+  font-size:11px;
+  line-height:1.2;
+  font-variant-numeric:tabular-nums;
+}
+.tsc-royale-return small {font-size:10px}
+.tsc-royale-minimap .tsc-royale-clock-label {
+  position:absolute;
+  clip-path:inset(50%);
+  width:1px;
+  height:1px;
+  white-space:nowrap;
+  overflow:hidden;
+  padding:0;
+}
+@media(orientation:portrait) and (max-width:410px){
+  .tsc-royale-status {padding-inline:8px; gap:7px; font-size:11px}
+  .tsc-royale-status meter {width:35px}
 }

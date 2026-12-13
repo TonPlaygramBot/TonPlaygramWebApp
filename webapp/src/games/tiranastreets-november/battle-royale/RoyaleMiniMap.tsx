@@ -4,6 +4,7 @@ import type {RoyaleSupplyView} from './royaleSupply.mjs';
 import type {RoyaleRelayView} from './royaleRelay.mjs';
 import {buildRoyaleMiniMapRoads,projectRoyaleMiniMap,royaleMapFrame} from './royaleMiniMap.mjs';
 
+const compass=['N','NE','E','SE','S','SW','W','NW'];
 type Props={
  zone:{x:number;z:number;radius:number;anchorX?:number;anchorZ?:number};
  supply?:RoyaleSupplyView;
@@ -18,10 +19,14 @@ export function RoyaleMiniMap({zone,player,roads,supply,ally,brief,relay}:Props)
  const x=zone.anchorX??zone.x,z=zone.anchorZ??zone.z;
  // The road layer depends only on the match anchor, not player or zone animation.
  const paths=useMemo(()=>buildRoyaleMiniMapRoads(roads,{x,z}),[roads,x,z]);
- const frame=royaleMapFrame(zone);
+ const frame=royaleMapFrame(zone,player);
  const marker=projectRoyaleMiniMap(player,zone,frame);
  const beacon=relay&&!relay.claimed?projectRoyaleMiniMap({...relay,heading:0},zone,frame):null;
  const cutoff=brief?.cutoff;
+ const walk=marker.outside||cutoff?brief?.walk:null;
+ const direction=walk?compass[(Math.round(walk.degrees/45)+8)%8]:'';
+ const distance=Math.ceil(Math.max(0,Math.hypot(zone.x-player.x,zone.z-player.z)-zone.radius));
+ const finalTime=brief?.roundSeconds;
  const planned=brief&&brief.phase!=='final'&&!(brief.phase==='showdown'&&!brief.seconds)?projectRoyaleMiniMap(player,brief.final,frame):undefined;
  const status=marker.outside?'OUTSIDE ZONE':cutoff?`EDGE IN ${cutoff}s`:brief?.phase==='waiting'?`CLOSES IN ${brief.seconds}s`:brief?.phase==='closing'?`CLOSING · ${brief.seconds}s`:brief?.phase==='showdown-wait'?`FINAL CLOSE · ${brief.seconds}s`:brief?.phase==='showdown'&&brief.seconds>0?`FINAL CLOSE · ${brief.seconds}s`:
   brief?.phase==='final'||brief?.phase==='showdown'?'FINAL ZONE':'SAFE ZONE';
@@ -48,8 +53,19 @@ export function RoyaleMiniMap({zone,player,roads,supply,ally,brief,relay}:Props)
    <g transform={`translate(${marker.x} ${marker.y}) rotate(${marker.heading})`}>
     <path d="M0-5 4 4 0 2-4 4Z" fill={marker.offMap?'#ffbc72':'#fff'} stroke="#0d2026" strokeWidth="1"/>
    </g>
+   {walk&&<path transform={`translate(${marker.x} ${marker.y}) rotate(${walk.degrees})`}
+     d="M-6-9 0-16 6-9 3-8 0-11-3-8Z" fill="#ffb05f" stroke="#231c14" strokeWidth="1.15"/>}
+   {finalTime!=null&&finalTime<=25&&<g transform={marker.y<31&&marker.x>63?'translate(-58 0)':undefined}>
+    <rect x="77" y="2" width="41" height="16" rx="4" fill="#09161d" opacity=".95"/>
+    <text x="97" y="14" textAnchor="middle" fontSize="12" fontWeight="700" fill="#fff">{`0:${String(finalTime).padStart(2,'0')}`}</text>
+   </g>}
    <text x="5" y="13" fill="#fff" fontSize="10" fontWeight="700">N</text>
   </svg>
   <span>{status}</span>
+  {(walk||marker.outside)&&<strong className="tsc-royale-return">
+   {walk&&<b>{walk.detour?'TURN':'GO'} {direction}</b>}
+   {marker.outside&&<small>{distance} m to edge</small>}
+  </strong>}
+  {finalTime!=null&&finalTime<=25&&<span className="tsc-royale-clock-label">Round ends in {finalTime} seconds</span>}
  </aside>;
 }
