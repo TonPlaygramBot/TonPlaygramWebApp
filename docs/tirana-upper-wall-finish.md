@@ -7,8 +7,9 @@ the adjoining wall from street to parapet had a single plaster finish.
 Four finishes now use the mapped storeys and the existing bay grid to
 place painted vertical strips, blue-grey infill, ochre spandrels or paired
 sage panels. The sill, rendered surround, slab edge and cornice follow
-the same grid. Ground floors, glass, apertures, courtyards, lighting and
-existing balcony details keep their original geometry and shading.
+the same grid. A [later street-level pass](tirana-ground-floor-windows.md) details unclaimed
+ground floors. Courtyards and existing balcony details retain their original
+geometry and shading.
 
 These are original game finishes. The source is the project's existing
 OpenStreetMap snapshot (© OpenStreetMap contributors, ODbL 1.0) for
@@ -25,9 +26,9 @@ models and other protected profiles. Rural and eastern supplement layers retain 
 It can refine a parapet where
 the game already renders a flat roof without a recorded shape.
 
-The shared neighbourhood snapshot has 1,815 eligible outlines with windows across 41
-960 m grid cells. Of these, 391 have at least five levels. The exterior
-walls have 13,397 projected faces and 97,953 upper bays. Counts exclude
+The shared neighbourhood snapshot has 1,813 eligible outlines with windows across 41
+960 m grid cells. Of these, 389 have at least five levels. The exterior
+walls have 13,376 projected faces and 97,318 upper bays. Counts exclude
 courtyards, empty walls and ground-floor bays.
 
 ## Rendering and checks

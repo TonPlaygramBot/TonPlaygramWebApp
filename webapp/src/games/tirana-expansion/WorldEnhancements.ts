@@ -116,10 +116,10 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.dimensionalSigns=new DimensionalSigns(this.tabakeve.ownsBigLondon);
     this.group.add(this.dimensionalSigns.group,this.regionalArchitecture.group,this.housing.group,this.eastern.group);
     this.cityCompletion=new CityCompletionLayer(options, undefined, options.soloSignals, options.mapTree);
-    this.facadeCompletion=new FacadeCompletionLayer(undefined,groundWorld.buildings);
     this.junctionDetails=new UrbanJunctionDetails(options.track,WORLD);
     this.group.add(this.tabakeve.group,this.monuments.group,this.junctionDetails.group);
     const raceRibbon=options.track?ribbonExclusion(options.track):undefined;
+    this.facadeCompletion=new FacadeCompletionLayer(undefined,groundWorld.buildings,raceRibbon);
     this.lanaBanks=new LanaBanks(raceRibbon);
     this.squareGardens=new SquareGardenLayer(raceRibbon);
     this.transit=new NorthernTransitLayer(raceRibbon);

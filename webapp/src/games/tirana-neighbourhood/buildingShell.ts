@@ -1,4 +1,4 @@
-import {UPPER_WALL,upperWallEligible} from './upperWallFinish';
+import {UPPER_WALL,UPPER_ONLY,upperWallEligible,streetLevelFit} from './upperWallFinish';
 import {lowRiseFinish} from './lowRiseFacade';
 import {facadeFinish} from './upperFacade';
 import {buildingGround} from '../tirana-east/terrainCore.mjs';
@@ -21,7 +21,9 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
  const rows=windows&&!housingProfile(b)?windowRows(b):[];
  const character=rows.length?cityFacadeCharacter(b):null;
  const finish=facadeFinish(b,character,rows[0]) || (windows && rows.length===1 ? lowRiseFinish(b,rows) : 0);
- const articulated=finish && rows.length>1 && upperWallEligible(b);
+ const articulated=finish && rows.length>1 && upperWallEligible(b)
+   ? (finish&16) && streetLevelFit(b) ? UPPER_WALL : UPPER_ONLY
+   : 0;
  const triangle=(a:number[],c:number[],d:number[],shade:number,facade=0,color=roofColor,bays=[0,0,0,0,0,0,0,0,0,0,0,0])=>{
   if(facades)facades.push(facade,facade,facade);
   if(windows)windows.push(...bays);
@@ -42,7 +44,7 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
    // Row count fits in seven bits. Use the spare low bits for a stable
    // finish, keeping the same four normalized shorts per shell vertex.
    if(span&&uv)for(const vertex of uv)vertex[2]=Math.min(127,span.max)*512+finish;
-   const facade=wallFacade+(articulated&&span&&index===0 ? UPPER_WALL : 0);
+   const facade=wallFacade+(span&&index===0 ? articulated : 0);
    for(const face of reverse?[[0,2,1],[0,3,2]]:[[0,1,2],[0,2,3]])triangle(v[face[0]],v[face[1]],v[face[2]],.95,facade,wallColor,uv?[...uv[face[0]],...uv[face[1]],...uv[face[2]]]:undefined);
   }
  }

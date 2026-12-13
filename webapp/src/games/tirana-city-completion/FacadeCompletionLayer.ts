@@ -7,6 +7,7 @@ import {COMPLETED_BUILDING_IDS} from './buildingRegistry.mjs';
 import {BalconyLife} from './balconyLife';
 import {AddressPlaques} from './addressPlaques';
 import {doorSeed,DoorTrim} from './doorTrim';
+import {GroundBays,streetOpenings,type Ribbon} from './GroundBays';
 import {HomeWindows} from './homeWindows';
 import {facadeModules} from './facadeCore.mjs';
 import {bakedParts,bakedMaterial} from './bakedGeometry';
@@ -22,6 +23,8 @@ const capacity=(name:string)=>name==='window_bay'?900:180;
  * complete default if an Android asset pack or GLB transfer is unavailable. */
 export class FacadeCompletionLayer {
  readonly group=new T.Group();
+ private street=new GroundBays(this.group);
+ private streetCache=new WeakMap<ReturnType<typeof facadeModules>,ReturnType<typeof streetOpenings>>();
  private balconies=new BalconyLife(this.group);
  private windows=new HomeWindows(this.group);
  private trim=new DoorTrim(this.group);
@@ -35,7 +38,7 @@ export class FacadeCompletionLayer {
  private kitRequested=false;
  private form=new T.Matrix4();
  private dummy=new T.Object3D();private last=-Infinity;private dead=false;
- constructor(buildings:any[]=NEIGHBOURHOOD.buildings,activeBuildings?:readonly any[]){
+ constructor(buildings:any[]=NEIGHBOURHOOD.buildings,activeBuildings?:readonly any[],private raceRibbon?:Ribbon){
   // World overlays can replace a fallback height without replacing its source
   // polygon. Read those resolved heights, but do not mount new feature IDs.
   const resolved=new Map<string,number>();
@@ -97,20 +100,23 @@ export class FacadeCompletionLayer {
   if(seconds>=this.last&&seconds-this.last<.3)return;this.last=seconds;
   const buildings=nearestFacadeBuildings(this.near(viewer.x,viewer.z,battery?75:130),viewer,battery?80:140,battery?12:32);
   if(buildings.length)this.requestKit();
-  const modules=[];
+  const modules=[],openings:ReturnType<typeof streetOpenings>=[];
   for(const b of buildings){
     let bays=this.cache.get(b.id);
     if(!bays){
       bays=facadeModules(b,{allowEstimatedHeight:true});
       this.cache.set(b.id,bays);
       const door=bays.find(p=>p.model==='entrance_bay');
+      this.streetCache.set(bays,streetOpenings(b,door,this.raceRibbon));
       if(door){
         const seed=doorSeed(b,door);
         if(seed!=null){this.paints.set(door,seed);this.plaques.register(b,door);}
       }
     }
     modules.push(...bays);
+    openings.push(...(this.streetCache.get(bays)??[]));
   }
+  this.street.update(openings,viewer,battery);
   this.trim.reset();this.plaques.reset();
   // Nearest bays win regardless of footprint traversal and tall-building order.
   modules.sort((a,b)=>Math.hypot(a.x-viewer.x,a.z-viewer.z)-Math.hypot(b.x-viewer.x,b.z-viewer.z));
@@ -134,5 +140,5 @@ export class FacadeCompletionLayer {
   this.group.userData.visibleBuildings=buildings.length;
  }
  retire(){this.dead=true;}
- dispose(){if(this.dead&&this.batches.size===0)return;this.dead=true;this.balconies.dispose();this.windows.dispose();this.trim.dispose();this.plaques.dispose();this.group.removeFromParent();this.batches.forEach(ms=>ms.forEach(m=>{m.dispose();if(!this.kitRoot)m.geometry.dispose();}));if(this.kitRoot)this.releaseKit(this.kitRoot);this.kitRoot=null;this.kitLocals.clear();this.materials.forEach(m=>m.dispose());this.batches.clear();this.cache.clear();this.group.clear();}
+ dispose(){if(this.dead&&this.batches.size===0)return;this.dead=true;this.street.dispose();this.balconies.dispose();this.windows.dispose();this.trim.dispose();this.plaques.dispose();this.group.removeFromParent();this.batches.forEach(ms=>ms.forEach(m=>{m.dispose();if(!this.kitRoot)m.geometry.dispose();}));if(this.kitRoot)this.releaseKit(this.kitRoot);this.kitRoot=null;this.kitLocals.clear();this.materials.forEach(m=>m.dispose());this.batches.clear();this.cache.clear();this.group.clear();}
 }

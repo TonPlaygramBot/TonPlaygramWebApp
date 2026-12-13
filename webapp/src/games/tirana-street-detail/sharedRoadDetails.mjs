@@ -1,3 +1,4 @@
+import {CITY_COMPLETION} from '../tirana-city-completion/data.mjs';
 import {STREET_NAMES} from './streetNameData.mjs';
 import {GUIDE_SIGNS} from './guideSignsData.mjs';
 import {URBAN_SIGNS} from './urbanSignsData.mjs';
@@ -13,8 +14,9 @@ import {dashAtCrossing,trimPaint} from './nodeZebras.mjs';
 import {spatialIndex} from '../tirana-city-completion/placementCore.mjs';
 const cycles=Object.freeze(reconcileCycling(MAPPED_CYCLING.segments));
 const exclude=(x,z)=>Math.hypot(x-SHOP.x,z-SHOP.z)<12;
-const existing=buildRoadDetails(WORLD,{signals:SIGNALS,river:RIVER_PATHS,exclude,includeCycling:false,includePosts:false});
-const nearbyZone=spatialIndex(existing.crossingZones,c=>{
+const existing=buildRoadDetails(WORLD,{signals:SIGNALS,river:RIVER_PATHS,exclude,includeCycling:false,includePosts:false,
+  priority:{fixtures:CITY_COMPLETION.fixtures,arrows:CITY_COMPLETION.arrows,cycles}});
+const nearbyZone=spatialIndex([...existing.crossingZones,...existing.priorityZones],c=>{
   const r=c.length+c.half+1;
   return [c.x-r,c.z-r,c.x+r,c.z+r];
 },24);

@@ -22,6 +22,9 @@ export function paneCode(finish: number, column: number, row: number) {
   return (finish & 224) + ((finish * 13 + row * 17 + column * 23) & 31);
 }
 
+// Style zero was reserved. Its non-zero codes identify only street panes.
+export const streetPaneCode=(finish:number,column:number)=>1+(finish*13+column*23)%31;
+
 /** Upper-floor relief on the existing panes. No extra maps or draw calls.
  * The alpha returned here is exposed glass, also used for room lighting. */
 export const upperPaneGLSL = `
@@ -73,6 +76,18 @@ vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase
     curtain = 1.-smoothstep(.17-aa,.17+aa,fabric + .065*room.y - .13*draw);
     tint = mix(tint, vec3(.312,.274,.213)*folds,curtain*.67);
   }
+  // Short privacy curtain on selected lower panes. Its rod, hem and
+  // gathered linen sit behind the crossbar and move with the room recess.
+  if (style == 0. && seed > 12.) {
+    float top = .39 + .04*mod(seed,5.);
+    float hem = abs(room.y-top);
+    float fabric = 1.-smoothstep(top-aa,top+aa,room.y);
+    float pleat = abs(fract(room.x*16.)-.5)*(1.-smoothstep(.008,.035,aa));
+    float rod = 1.-smoothstep(.006,.012+aa,hem);
+    tint = mix(tint,vec3(.37,.36,.30)*(.69+pleat),.8*fabric);
+    tint *= 1.-.56*rod;
+    curtain=max(curtain,fabric);
+  }
   // Tinted overlight and a narrow shadow cast by the crosspiece.
   tint *= 1. - .24*(1.-transom)*nearby;
   tint = mix(framePaint*(.35+.23*step(.5,inset.y)),tint,exposed);
@@ -99,7 +114,7 @@ export function installUpperGlass(material: MeshStandardMaterial, lightUpperOnly
   // windows. Register the batch for atmosphere updates but mask those ribbons.
   if (lightUpperOnly) material.userData.environmentWindow = true;
   const previous = material.onBeforeCompile, key = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => key + ':tirana-upper-glass-v2:' + lightUpperOnly;
+  material.customProgramCacheKey = () => key + ':tirana-upper-glass-v3:' + lightUpperOnly;
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer);
     shader.vertexShader = shader.vertexShader
