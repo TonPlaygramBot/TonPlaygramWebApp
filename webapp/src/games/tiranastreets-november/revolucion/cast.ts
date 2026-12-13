@@ -452,11 +452,41 @@ export function createDrone(media=false) {
   }
   const body=prop();
   const blades=new THREE.InstancedMesh(new THREE.BoxGeometry(.764,.027,.06),
-    new THREE.MeshLambertMaterial({color:0xc4d8ec}),4);
+    new THREE.MeshLambertMaterial({color:0xc4d8ec}),media ? 4 : 8);
   body.add(blades);
   const matrix=new THREE.Matrix4();
-  let previous=NaN;
-  function spin(angle:number) {
+  // A landed prop uses the same draw as the flying one. The hub and clipped
+  // tip separate only on the first bounce, never on the press model.
+  const tumble=new THREE.Matrix4(), size=new THREE.Vector3();
+  let previous=NaN, previousBreak=-1;
+  function spin(angle:number, broken=-1) {
+    if (broken>=0 && !media) {
+      if (broken===previousBreak) return;
+      previousBreak=broken;
+      previous=NaN;
+      blades.count=8;
+      const easing=1-(1-broken)**3;
+      for (let i=0;i<4;i++) {
+        const x=i&1 ? 1 : -1, z=i&2 ? 1 : -1;
+        const phase=x*z*(.77+angle);
+        // Short, bent remnant at the original pivot.
+        blades.setMatrixAt(i,matrix.makeRotationY(phase)
+          .multiply(tumble.makeRotationZ(x*easing*.64))
+          .scale(size.set(.44,1,1)).setPosition(x*.598,.172,z*.527));
+        const floor=-droneRestY+.018;
+        const progress=Math.min(1,broken*(1+.08*i));
+        const lift=progress<1 ? .46*progress*(1-progress) : 0;
+        const y=.172+(floor-.172)*progress*progress+lift;
+        blades.setMatrixAt(i+4,matrix.makeRotationY(phase+z*easing*3.5)
+          .multiply(tumble.makeRotationX(x*progress*Math.PI*2))
+          .scale(size.set(.37,1,.94))
+          .setPosition(x*(.598+(.08+.06*i)*easing),y,z*(.527+(.36-.04*i)*easing)));
+      }
+      blades.instanceMatrix.needsUpdate=true;
+      return;
+    }
+    previousBreak=-1;
+    blades.count=4;
     if (angle===previous) return;
     previous=angle;
     for (let i=0; i<4; i++) {
@@ -485,5 +515,7 @@ export function poseDrone(body:ReturnType<typeof createDrone>, air:ReturnType<ty
     (air.dropHeight-air.y)/Math.max(.001,air.dropHeight-droneRestY),0,1) : 1;
   const tilt=calm ? 0 : Math.sin(t*Math.PI);
   body.rotation.set(.37*tilt,air.yaw+(calm ? 0 : 1.9*t),-.76*tilt,'YXZ');
-  body.spin(calm ? 0 : air.yaw*36 + 3.4*(1-Math.exp(-air.dropAge*6)));
+  const broken = air.flight==='falling' ? -1 : calm || air.flight==='grounded'
+    ? 1 : THREE.MathUtils.clamp((time-air.landedAt)/.24,0,1);
+  body.spin(calm ? 0 : air.yaw*36 + 3.4*(1-Math.exp(-air.dropAge*6)),broken);
 }

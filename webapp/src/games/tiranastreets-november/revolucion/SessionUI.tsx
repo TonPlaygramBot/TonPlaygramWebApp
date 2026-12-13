@@ -9,7 +9,7 @@ import { starStatus } from './starMist.mjs';
 import { neonActive } from './neon.mjs';
 import { GearBar } from './GearBar';
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowRight, ArrowUp, Camera, Check, ChevronsRight, Crosshair, Hand, CloudFog, Stamp, Users, X } from 'lucide-react';
+import { ChevronDown, ArrowRight, ArrowUp, Camera, Check, ChevronsRight, Crosshair, Hand, CloudFog, Stamp, Users, X } from 'lucide-react';
 import { eventNames } from './director.mjs';
 import { crowdSizes, modes, preset, type SessionConfig } from './session.mjs';
 import { officerCount } from './crowdSim.mjs';
@@ -151,6 +151,8 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
   use: () => void, dodge: () => void, tools: ReactNode, children: ReactNode, stamp?: () => void
 }) {
   const [events, show] = useState(false);
+  const [expanded, setExpanded] = useState<boolean>();
+  const detail = expanded ?? v.camera!=='first';
   const spectator = v.camera === 'spectator';
   const walking = v.city?.walking;
   const traffic = walking && !spectator && !v.contact ? v.traffic : null;
@@ -162,12 +164,19 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
   const approach = !v.approaching ? '' : v.unit==='shqiponjat' ? 'Shqiponjat po afrohen' :
     v.unit==='operacionalja' ? 'Operacionalja po afrohet' : 'FNSH po afrohet';
   const alert = v.wave || approach || exposure || (v.warning ? 'Water wave' : v.message || v.care || (v.wet ? 'Wet' : ''));
-  return <section className="rv-hud rv-live" data-walking={!!walking} data-sprint={v.sprinting}>
+  return <section className="rv-hud rv-live" data-camera={v.camera} data-walking={!!walking} data-sprint={v.sprinting}>
     <SessionLook camera={camera} />
     <div className="rv-vignette" data-hit={v.hit} />
     <div className="rv-live-top">
       <div className="rv-live-score">
-        <div><strong title={walking ? street : undefined}>{walking ? street || 'Tirana' : v.event}</strong><time>{Math.floor(v.seconds/60)}:{String(v.seconds%60).padStart(2,'0')}</time></div>
+        <div>
+          <button type="button" className="rv-stats-toggle" aria-expanded={detail} aria-label="Statistikat e zonës"
+            onClick={() => setExpanded(!detail)}>
+            <strong title={walking ? street : undefined}>{walking ? street || 'Tirana' : v.event}</strong>
+            <time>{Math.floor(v.seconds/60)}:{String(v.seconds%60).padStart(2,'0')}</time>
+            <ChevronDown aria-hidden size={15}/>
+          </button>
+        </div>
         {board && !spectator && <section className="rv-contest" lang="sq" aria-label="Rezultati i qytetit">
           <span>Protestuesit <b>{v.city!.completed.length}</b></span>
           <span aria-label="Shëndeti i Turit">♥ {v.health}</span>
@@ -177,10 +186,14 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
           </i>}
         </section>}
         {walking ? <>
+          {!spectator && <div className="rv-walk-pace" lang="sq">
+            <span>{v.boost ? 'Sprint +' + v.boost + ' s' : 'Energji ' + v.stamina}</span>
+            <meter aria-label="Energji" value={v.stamina} min={0} max={100} />
+          </div>}
           {v.care && !v.contact ? <small lang="sq" role="status"><CareCue label={v.care}/></small> :
             <small lang="sq">{v.city!.completed.length+(board?.police.length??0)}/7 tubime të përfunduara</small>}
           {traffic && <StreetEncounter car={traffic} />}
-          {v.mode==='free' && !v.contact && !spectator && Object.values(v.equipped).some(Boolean) &&
+          {detail && v.mode==='free' && !v.contact && !spectator && Object.values(v.equipped).some(Boolean) &&
             <GearBar equipped={v.equipped} armor={v.armor}/>}
         </> : <>
         {board?.owner ? <small lang="sq" className="rv-owner">{board.owner==='police' ? 'Zona e policisë' : 'Zona u fitua'} · {v.city!.completed.length+board.police.length}/7</small> :
@@ -191,16 +204,18 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
           <div><span>Chants · {v.rounds}</span><span>Passes · {v.score}</span></div>
           <meter min={0} max={1} value={v.progress} aria-label="Call progress" />
         </>}
+        {detail && <>
         <div><span>Tension {v.tension}%</span><small>{v.contacts} {v.contacts === 1 ? "contact" : "contacts"}</small></div>
         <meter min={0} max={100} value={v.tension} aria-label="Tension" />
         <small lang="sq">{v.marchers} Protestues · {v.officers} Policë{!board && v.retreat > 0 && ' · ↩ ' + v.retreat}</small>
         {board && !board.owner && (board.marchAway>0 || board.policeAway>0) && <small className="rv-returning" lang="sq">Në rikuperim · {board.marchAway} / {board.policeAway}</small>}
+        </>}
         {v.chorus && <div className="rv-chorus" lang="sq">
           <span>+{v.chorus.count} në grup</span>
           <span aria-label="Kontakte dhe bllokime">{v.chorus.contacts} prekje · {v.chorus.blocks} pritje</span>
         </div>}
-        {!spectator && <GearBar equipped={v.equipped} armor={v.armor} />}
-        {v.stars && !spectator && !v.light?.glove && <MistStatus status={v.stars} />}
+        {detail && !spectator && <GearBar equipped={v.equipped} armor={v.armor} />}
+        {detail && v.stars && !spectator && !v.light?.glove && <MistStatus status={v.stars} />}
         {!!v.assisted && !v.light && !v.chorus && <small lang="sq" className="rv-assisted">✚ Ndihma të dhëna · {v.assisted}</small>}
         {v.light && <MistGuide cue={v.light} />}
         </>}

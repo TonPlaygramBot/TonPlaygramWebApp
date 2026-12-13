@@ -26,7 +26,14 @@
   touch-action: manipulation;
   pointer-events: auto;
 }
+.rv .rv-street-bag > button:first-of-type { width: 70px; font-size: 10px; }
 .rv .rv-street-bag > button:last-child { width: 62px; }
+.rv .rv-street-bag > button[aria-expanded=true] { display:flex; justify-content:center; }
+@media (max-width:380px) {
+  .rv .rv-street-bag { left:50%; }
+  .rv .rv-street-bag > div { left:50%; }
+  .rv .rv-street-bag > button:first-of-type { width: 62px; font-size: 9px; }
+}
 .rv-street-bag button span { grid-column: 1/-1; }
 .rv .rv-street-bag button:disabled { opacity: .86; }
 .rv .rv-street-bag button:is([aria-expanded=true],[aria-pressed=true],:active) {
