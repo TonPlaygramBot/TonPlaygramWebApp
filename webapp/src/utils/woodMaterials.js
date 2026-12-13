@@ -90,18 +90,31 @@ const resolveExternalWoodTextureUrls = ({ mapUrl, roughnessMapUrl, normalMapUrl 
   return { color: mapUrl };
 };
 
+// A clone can be drawn while the request is still pending. Three shares
+// Source, but tracks each Texture's version independently. Wake those clones
+// once, on either a successful image load or a generated fallback.
+const pendingWoodClones = new WeakMap();
 const loadExternalTexture = (url, isColor, anisotropy, onError) => {
+  const subscribers = new Set();
+  const publish = (loaded) => {
+    normalizeExternalTexture(loaded, isColor, anisotropy);
+    for (const clone of subscribers) clone.needsUpdate = true;
+    subscribers.clear();
+    pendingWoodClones.delete(loaded);
+  };
   const texture = woodTextureLoader.load(
     url,
-    (loaded) => normalizeExternalTexture(loaded, isColor, anisotropy),
+    publish,
     undefined,
     (err) => {
       console.warn('Failed to load external wood texture', url, err);
       if (typeof onError === 'function') {
         onError(texture, err);
       }
+      publish(texture);
     }
   );
+  pendingWoodClones.set(texture, subscribers);
   normalizeExternalTexture(texture, isColor, anisotropy);
   return texture;
 };
@@ -115,39 +128,18 @@ const getExternalWoodTextures = (urls, anisotropy = 16, fallbacks = null) => {
   if (cached) return cached;
   const resolved = resolveExternalWoodTextureUrls(urls);
   if (!resolved?.color) return null;
-  const normalizeFallback = (texture, isColor) => {
-    if (!texture) return null;
-    const clone = texture.clone ? texture.clone() : texture;
-    clone.image = texture.image;
-    normalizeExternalTexture(clone, isColor, anisotropy);
-    return clone;
-  };
-  const fallbackMap = normalizeFallback(fallbacks?.map, true);
-  const fallbackRoughness = normalizeFallback(fallbacks?.roughnessMap, false);
-  const fallbackNormal = normalizeFallback(fallbacks?.normalMap, false);
   const entry = {
-    map: loadExternalTexture(resolved.color, true, anisotropy, (texture) => {
-      if (!fallbackMap) return;
-      texture.image = fallbackMap.image;
-      normalizeExternalTexture(texture, true, anisotropy);
-      texture.needsUpdate = true;
+    map: loadExternalTexture(resolved.color, true, anisotropy, texture => {
+      texture.image = fallbacks.map.image;
     }),
     roughnessMap: resolved.roughness
-      ? loadExternalTexture(resolved.roughness, false, anisotropy, (texture) => {
-          if (!fallbackRoughness) return;
-          texture.image = fallbackRoughness.image;
-          normalizeExternalTexture(texture, false, anisotropy);
-          texture.needsUpdate = true;
+      ? loadExternalTexture(resolved.roughness, false, anisotropy, texture => {
+          texture.image = fallbacks.roughnessMap.image;
         })
-      : fallbackRoughness,
+      : fallbacks.roughnessMap,
     normalMap: resolved.normal
-      ? loadExternalTexture(resolved.normal, false, anisotropy, (texture) => {
-          if (!fallbackNormal) return;
-          texture.image = fallbackNormal.image;
-          normalizeExternalTexture(texture, false, anisotropy);
-          texture.needsUpdate = true;
-        })
-      : fallbackNormal
+      ? loadExternalTexture(resolved.normal, false, anisotropy)
+      : null
   };
   WOOD_EXTERNAL_TEXTURE_CACHE.set(cacheKey, entry);
   return entry;
@@ -841,6 +833,7 @@ const ensureSharedWoodTextures = ({
 const cloneWoodTexture = (texture, repeat, rotation) => {
   if (!texture) return null;
   const clone = texture.clone();
+  pendingWoodClones.get(texture)?.add(clone);
   if (repeat) {
     clone.repeat.set(repeat.x ?? 1, repeat.y ?? 1);
   }
@@ -885,28 +878,24 @@ export const applyWoodTextures = (
 ) => {
   if (!material) return null;
   disposeWoodTextures(material);
+  // A full slab can be 4096² pixels. The normal path (downloaded maps
+  // or shared wood) must not synthesize one for every rail and every leg.
   const fallbackTextures = {
-    map: makeSlabTexture(textureSize, textureSize, hue, sat, light, contrast),
-    roughnessMap: makeRoughnessMap(
-      roughnessSize,
-      roughnessSize,
-      roughnessBase,
-      roughnessVariance
-    ),
+    get map() {
+      return makeSlabTexture(textureSize, textureSize, hue, sat, light, contrast);
+    },
+    get roughnessMap() {
+      return makeRoughnessMap(roughnessSize, roughnessSize, roughnessBase, roughnessVariance);
+    },
     normalMap: null
   };
   let baseTextures = null;
   if (mapUrl) {
-    const external = getExternalWoodTextures(
+    baseTextures = getExternalWoodTextures(
       { mapUrl, roughnessMapUrl, normalMapUrl },
       16,
       fallbackTextures
-    );
-    baseTextures = {
-      map: external?.map ?? fallbackTextures.map,
-      roughnessMap: external?.roughnessMap ?? fallbackTextures.roughnessMap,
-      normalMap: external?.normalMap ?? fallbackTextures.normalMap
-    };
+    ) ?? fallbackTextures;
   } else if (sharedKey) {
     baseTextures = ensureSharedWoodTextures({
       hue,

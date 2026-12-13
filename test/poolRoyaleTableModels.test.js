@@ -13,7 +13,7 @@ import {
 } from '../webapp/src/config/poolRoyaleInventoryConfig.js';
 
 describe('Pool Royale table models', () => {
-  test('defaults to the Showood seven-foot GLB table', () => {
+  test('defaults to the procedural Showood seven-foot table', () => {
     assert.equal(DEFAULT_POOL_ROYALE_TABLE_MODEL_ID, 'showood-seven-foot');
     assert.equal(resolvePoolRoyaleTableModel(null).id, 'showood-seven-foot');
     assert.equal(
@@ -28,7 +28,9 @@ describe('Pool Royale table models', () => {
     );
 
     assert.ok(showood, 'Showood table model must be configured');
-    assert.equal(showood.kind, 'gltf');
+    assert.equal(showood.kind, 'procedural');
+    assert.equal(showood.assetUrl, undefined);
+    assert.equal(showood.assetUrls, undefined);
     assert.equal(showood.useOriginalLayoutSurfaces, true);
     assert.equal(showood.useReferenceShowoodMapping, true);
     assert.equal(showood.hideGeneratedRailMarkers, false);

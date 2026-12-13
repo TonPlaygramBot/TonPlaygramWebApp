@@ -101,45 +101,6 @@ export default function PoolRoyaleLobby() {
   const defaultTableSize = resolveTableSize().id;
   const onlineTableSize = tableSize || defaultTableSize;
 
-  useEffect(() => {
-    const urls = Array.from(
-      new Set(
-        [
-          ...(Array.isArray(selectedTableModel?.assetUrls)
-            ? selectedTableModel.assetUrls
-            : []),
-          selectedTableModel?.assetUrl
-        ].filter(Boolean)
-      )
-    );
-    const primaryUrl = urls[0];
-    const cdnUrl = urls.find(
-      (url) => typeof url === 'string' && url.startsWith('https://')
-    );
-    const links = [];
-    if (cdnUrl) {
-      try {
-        const origin = new URL(cdnUrl).origin;
-        const preconnect = document.createElement('link');
-        preconnect.rel = 'preconnect';
-        preconnect.href = origin;
-        preconnect.crossOrigin = 'anonymous';
-        document.head.appendChild(preconnect);
-        links.push(preconnect);
-      } catch {}
-    }
-    if (primaryUrl) {
-      const preload = document.createElement('link');
-      preload.rel = 'preload';
-      preload.as = 'fetch';
-      preload.href = primaryUrl;
-      preload.crossOrigin = 'anonymous';
-      document.head.appendChild(preload);
-      links.push(preload);
-    }
-    return () => links.forEach((link) => link.parentNode?.removeChild(link));
-  }, [selectedTableModel]);
-
   const [onlinePlayers, setOnlinePlayers] = useState([]);
   const [matching, setMatching] = useState(false);
   const [spinningPlayer, setSpinningPlayer] = useState('');
