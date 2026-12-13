@@ -27,3 +27,17 @@ A segment can have several assignments. The combined change covers 21,709 unique
 ## Visual checks
 
 The same WebGL road and sidewalk batches were rendered in isolation with the local PBR textures. Compare the outer and median sides of Muhamet Gjollesha (`458359902:0`), stone setts on Barrikadave (`4042317:9`), concrete on Jordan Misja (`1413015021:4`), worn asphalt on Anastas Kullurioti (`554132064:3`) and an asphalt footway (`1198147758:5`). These are renderer checks. The local captures do not measure mobile frame rate or certify either complete game scene.
+
+## Roof edges and residential glazing
+
+Both city renderers use the same additional near detail on 3,312 existing generic hipped roofs. Of these, 1,141 have enough room for the selected capped vent variant. Rain channels and vents are built into the current cell geometry. The near and far versions share the original eave line and height limits. The changes leave the collision model intact.
+
+On eligible upper windows, the trim stays fixed while the recessed glass and curtain track shift with the viewing angle. The projected wall version and near window meshes share this calculation. It fades as individual panes become small. The night lighting mask excludes the visible jamb, shutters and frames.
+
+These finishes are artistic interpretations informed by the [existing street review](tirana-segment-audit.md) and [Petro Nini and Todi notes](tirana-petro-todi-frontages.md). This pass did not establish current roof or interior conditions for individual addresses. The full segment audit uses archived map data. Google Maps presented a verification challenge during the new Street View check.
+
+```sh
+node --test test/tiranaResidentialRoofline.test.mjs
+cd webapp
+node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 --environment jsdom src/games/tirana-neighbourhood/{upperFacade,facadePhotomaterials}.test.ts
+```

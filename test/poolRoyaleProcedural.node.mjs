@@ -77,6 +77,10 @@ const weave = {
   sparkleScale: 1.08, strayScale: 1.06
 };
 test('first-frame weave samples the full cloth at the same coordinates, including row-wise fallback', () => {
+  // Original 248a837 Table3D colour buffer at the same coordinates.
+  const original = new Uint8ClampedArray(128 * 128 * 4);
+  fillPoolCloth(original, 128, weave);
+  assert.equal(createHash('sha256').update(original).digest('hex'), '961d929b78625a5db6896615e1b82983c4b2193f17359a8589a3a64cc9460892');
   const preview = new Uint8ClampedArray(8 * 8 * 4);
   const complete = new Uint8ClampedArray(64 * 64 * 4);
   fillPoolCloth(preview, 8, weave, 8);
@@ -90,6 +94,11 @@ test('first-frame weave samples the full cloth at the same coordinates, includin
 
 test('one cloth worker per table shares colours and ignores a late message on unmount', t => {
   const saved = globalThis.Worker;
+  const imageData = globalThis.ImageData;
+  globalThis.ImageData = class {
+    constructor(data, width, height) { Object.assign(this, { data, width, height }); }
+  };
+  t.after(() => { if (imageData) globalThis.ImageData = imageData; else delete globalThis.ImageData; });
   const requests = [];
   let worker;
   let terminated = false;
@@ -108,9 +117,13 @@ test('one cloth worker per table shares colours and ignores a late message on un
   const stop = refinePoolCloth(group, 4096);
   assert.equal(requests.length, 1);
   assert.equal(requests[0].target, 4096);
+  worker.onmessage({ data: new Uint8ClampedArray(512 * 512 * 4) });
+  assert.deepEqual(requests.map(job => job.size), [512, 4096]);
+  const firstMap = group.children[0].material.map;
+  for (const child of group.children) assert.equal(child.material.map.source, firstMap.source);
   stop();
   worker.onmessage({ data: new Uint8ClampedArray(4) });
   assert.equal(terminated, true);
-  assert.equal(group.children[0].material.map.image.width, 128);
-  assert.equal(requests.length, 1);
+  assert.equal(firstMap.image.width, 512);
+  assert.equal(requests.length, 2);
 });
