@@ -16,6 +16,7 @@ export class CityStores {
  }
  update(state:State,p:Point){
   for(const s of state.shops||[state.shop]){
+   if(!s)continue;
    const id=s.id||s.name;let room=this.shops.get(id);if(!room){
     room=this.template.group.clone(true);room.name=s.name;
     const layout=shopLayout(s);room.userData.baseY=layout.baseY;

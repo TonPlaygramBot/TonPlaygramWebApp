@@ -4,13 +4,14 @@ import {WALL_CELL, wallVisibleKeys} from './perimeterWallCore.mjs';
 import {hash} from '../tirana-city-completion/placementCore.mjs';
 import {roofGeometry,terracotta,type HouseShell,type RoofSite} from './yardRoofs';
 import {yardMaterial} from './yardMaterial';
-import {paintEntrance} from './yardEntrance';
+import {paintEntrance,type YardBuilding} from './yardEntrance';
 import {appendWindowFront} from './yardScreens';
 import {createYardGarden} from './yardGarden';
 import {appendGateArbour} from './gateArbour';
 import {paintYard} from './YardArt';
 import {RESIDENTIAL_YARD_ROWS} from './residentialYardData.mjs';
 
+type YardHouse = HouseShell & YardBuilding;
 type Row = readonly number[];
 type Exclusion = (x:number,z:number,pad:number)=>boolean;
 type Block = {x:number;z:number;rows:Row[]};
@@ -67,7 +68,7 @@ export class ResidentialYards {
   private readonly material = yardMaterial();
   private readonly roof = terracotta();
   private readonly shrubs = new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.94});
-  private readonly homes = new Map<number,HouseShell>();
+  private readonly homes = new Map<number,YardHouse>();
   private readonly loaded = new Map<string,Loaded>();
   private readonly cells:ReturnType<typeof indexYards>;
   private readonly probe = new T.Object3D();
@@ -80,7 +81,7 @@ export class ResidentialYards {
   private battery = false;
 
   constructor(private readonly excluded?:Exclusion, rows:readonly Row[]=RESIDENTIAL_YARD_ROWS,
-    buildings:readonly HouseShell[]=[]) {
+    buildings:readonly YardHouse[]=[]) {
     this.cells = indexYards(rows);
     const wanted=new Set(rows.filter(r=>r[6]).map(r=>r[7]));
     for (const house of buildings) {

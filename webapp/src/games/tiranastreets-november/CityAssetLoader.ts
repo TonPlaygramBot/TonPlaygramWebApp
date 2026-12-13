@@ -40,7 +40,7 @@ export function prepareCityAssetTextures(
   const full = Math.max(1, Math.min(8, Number.isFinite(maxAnisotropy) ? maxAnisotropy : 1));
   const scalar = scalarMapLimit === undefined || !Number.isFinite(scalarMapLimit)
     ? full : Math.max(1, Math.min(full, scalarMapLimit));
-  const bySource = new Map<T.Source, number>();
+  const bySource = new Map<T.Texture['source'], number>();
   const textures = new Set<T.Texture>();
   const materials = new Set<T.Material>();
   root.traverse(object => {

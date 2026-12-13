@@ -13,13 +13,20 @@ import type {WORLD} from '../tiranastreets/shared/world.mjs';
 const KARL_TOPIA_WAYS=new Set(['37229363','548351119','549125847','549166140','549166141','549166142','736331978']);
 const KARL_TOPIA_SOURCE='https://www.iknshpk.al/en/surveillance-reconception-fountain-zogu-i-zi-tirana';
 
+// The central snapshot omits the neighbourhood extension's OSM metadata.
+type NodeId=string|number;
+type ParkRoad=(typeof WORLD)['roads'][number]&{
+ way?:string; tags?:{junction?:string}; nodeA?:NodeId; nodeB?:NodeId;
+};
+
 // Use all seven mapped arcs; a centre calculated from just one arc is on the road.
-export function karlTopiaIsland(world:Pick<typeof WORLD,'roads'>){
- const arcs=world.roads.filter(r=>KARL_TOPIA_WAYS.has(r.way)&&r.tags?.junction==='roundabout');
+export function karlTopiaIsland(world:{roads:readonly ParkRoad[]}){
+ const arcs=world.roads.filter((r):r is ParkRoad&{way:string;nodeA:NodeId;nodeB:NodeId}=>
+  r.way!==undefined&&KARL_TOPIA_WAYS.has(r.way)&&r.tags?.junction==='roundabout'&&r.nodeA!=null&&r.nodeB!=null);
  if(new Set(arcs.map(r=>r.way)).size!==KARL_TOPIA_WAYS.size)return null;
  const byStart=new Map(arcs.map(r=>[r.nodeA,r]));
  if(byStart.size!==arcs.length)return null;
- const used=new Set<string>();const first=arcs[0];
+ const used=new Set<NodeId>();const first=arcs[0];
  let edge:typeof first|undefined=first;
  let x=0,z=0,area2=0;
  while(edge&&!used.has(edge.nodeA)){
