@@ -95,11 +95,11 @@ export function installTonPlayGramArena(scene,renderer,options={}) {
     const camera=args[2];
     inverse.copy(group.matrixWorld).invert();
     crowd.eye.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(inverse);
-    bowl.view(crowd.eye);
     const now=performance.now();
     seconds+=last?Math.min(.1,(now-last)/1000):0;
     last=now;
     const age=seconds-cheerAt;
+    bowl.view(crowd.eye,reduced?.matches ? 0 : age);
     const cheer=Math.max(0,Math.min(1,age*3,(2.9-age)*1.35));
     crowd.update(seconds,cheer,!!reduced?.matches);
   };

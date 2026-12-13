@@ -7,6 +7,7 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
 import { createTexasTuriSeat } from './shared/texasTuriSeat.js';
+import { createTexasOpponents, runTexasCharacterPoseAction } from './shared/texasOpponents.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
 import { applyRendererSRGB, applySRGBColorSpace } from '../../utils/colorSpace.js';
@@ -238,6 +239,26 @@ const SEAT_WIDTH = 0.9 * MODEL_SCALE * STOOL_SCALE;
 const SEAT_DEPTH = 0.95 * MODEL_SCALE * STOOL_SCALE;
 const SEAT_THICKNESS = 0.09 * MODEL_SCALE * STOOL_SCALE;
 const BACK_HEIGHT = 0.68 * MODEL_SCALE * STOOL_SCALE;
+// Preserve Domino's seven wardrobe identities on three bundled rigs.
+// No third-party avatar service is needed when somebody joins a table.
+const TEXAS_DOMINO_CHARACTER_THEMES = Object.freeze([
+  { id: 'rpm-current-domino', model: 'chess', build: .94, shirt: 0x83acdf, trim: 0x9ab8f2 },
+  { id: 'rpm-67d411-domino', model: 'man', build: .93, shirt: 0x982b52, trim: 0xe8bd73, hair: 0x241711, skin: 0xc78f68 },
+  { id: 'rpm-67f433-domino', model: 'woman', build: .92, shirt: 0xe5c491, trim: 0x355478, hair: 0xa56732, skin: 0xe0b18d },
+  { id: 'rpm-67e1b5-domino', model: 'man', build: .99, shirt: 0x343c6a, trim: 0xb19bc9, hair: 0x171313, skin: 0x925538 },
+  { id: 'webgl-vietnam-human-domino', model: 'woman', build: .96, shirt: 0x197571, trim: 0xd5e4de, hair: 0x120d0a, skin: 0xd39a72 },
+  { id: 'webgl-ai-teacher-domino', model: 'woman', build: .91, shirt: 0xab4639, trim: 0xeedbca, hair: 0x481f13, skin: 0xc88b64 },
+  { id: 'webgl-ai-teacher-1-domino', model: 'man', build: .95, shirt: 0x4178a6, trim: 0x26375e, hair: 0x754120, skin: 0xe3b08b }
+]);
+const TEXAS_DOMINO_CHARACTER_PROPORTION_SCALE = 1.82;
+const TEXAS_DOMINO_HUMAN_CHARACTER_SCALE_BOOST = 0;
+const TEXAS_MURLAN_SEATED_OFFSET_Y = -0.92;
+const TEXAS_MURLAN_SEATED_OFFSET_Z = -0.24;
+const TEXAS_MURLAN_CHARACTER_EXTRA_OUTWARD_OFFSET = 0.88;
+const TEXAS_MURLAN_CHARACTER_EXTRA_LOWER_OFFSET = 0.28;
+const TEXAS_CHARACTER_TABLE_INWARD_OFFSET = 1.2;
+const TEXAS_HUMAN_CHARACTER_TABLE_INWARD_OFFSET = 1.0;
+const TEXAS_HUMAN_CHARACTER_EXTRA_LOWER_OFFSET = 0.24;
 const BACK_THICKNESS = 0.08 * MODEL_SCALE * STOOL_SCALE;
 const ARM_THICKNESS = 0.125 * MODEL_SCALE * STOOL_SCALE;
 const ARM_HEIGHT = 0.3 * MODEL_SCALE * STOOL_SCALE;
@@ -500,7 +521,9 @@ const DEFAULT_STOOL_THEME = Object.freeze({ legColor: '#1f1f1f' });
 const LABEL_SIZE = Object.freeze({ width: 1.34 * MODEL_SCALE, height: 0.64 * MODEL_SCALE });
 const LABEL_BASE_HEIGHT = SEAT_THICKNESS + 0.52 * MODEL_SCALE;
 const HUMAN_LABEL_FORWARD = SEAT_DEPTH * 0.12;
-const AI_LABEL_FORWARD = SEAT_DEPTH * 0.16;
+// The layout vector points away from the table. Keep each remote
+// nameplate in front of the seated torso, above the cards and chips.
+const AI_LABEL_FORWARD = -SEAT_DEPTH * 0.43;
 const RAIL_ANCHOR_RATIO = 0.98;
 const RAIL_FORWARD_MARGIN = TABLE_RADIUS * (1 - RAIL_ANCHOR_RATIO);
 const RAIL_SURFACE_FORWARD_SHIFT = RAIL_FORWARD_MARGIN * 0.65;
@@ -1969,7 +1992,7 @@ function createSeatLayout(count, tableInfo = null, options = {}) {
       betAnchor,
       previewAnchor,
       labelOffset: {
-        height: LABEL_BASE_HEIGHT,
+        height: isHuman ? LABEL_BASE_HEIGHT : LABEL_BASE_HEIGHT + CARD_H,
         forward: isHuman ? HUMAN_LABEL_FORWARD : AI_LABEL_FORWARD
       },
       stoolAnchor,
@@ -3774,6 +3797,7 @@ function TexasHoldemArena({ search, onSceneError }) {
           seat.chairMeshes = chairMeshes;
         });
         three.turi?.refit();
+        three.opponents?.refit();
       })();
     } else if (chairOption && three.chairMaterials) {
       three.chairThemePreserve = shouldPreserveChairMaterials(chairOption);
@@ -4052,7 +4076,24 @@ function TexasHoldemArena({ search, onSceneError }) {
 
     const arenaGroup = new THREE.Group();
     scene.add(arenaGroup);
-    const turi = createTexasTuriSeat({ chairWidth: SEAT_WIDTH, seatTop: SEAT_THICKNESS });
+    // The local player's anchor is the centre of the backrest. Opponents
+    // use the standing origins of the source rigs and a cushion probe.
+    const turi = createTexasTuriSeat({
+      chairWidth: SEAT_WIDTH, seatTop: SEAT_THICKNESS,
+      seatHeight: (BACK_HEIGHT + SEAT_THICKNESS) / 2 - TEXAS_HUMAN_CHARACTER_EXTRA_LOWER_OFFSET,
+      seatedZOffset: TEXAS_HUMAN_CHARACTER_TABLE_INWARD_OFFSET + TEXAS_MURLAN_SEATED_OFFSET_Z - SEAT_DEPTH / 2,
+      scaleBoost: TEXAS_DOMINO_HUMAN_CHARACTER_SCALE_BOOST
+    });
+    const opponents = createTexasOpponents({
+      themes: TEXAS_DOMINO_CHARACTER_THEMES,
+      layout: {
+        scale: TEXAS_DOMINO_CHARACTER_PROPORTION_SCALE,
+        seatTop: SEAT_THICKNESS,
+        lower: TEXAS_MURLAN_SEATED_OFFSET_Y - TEXAS_MURLAN_CHARACTER_EXTRA_LOWER_OFFSET,
+        inward: TEXAS_CHARACTER_TABLE_INWARD_OFFSET + TEXAS_MURLAN_SEATED_OFFSET_Z - TEXAS_MURLAN_CHARACTER_EXTRA_OUTWARD_OFFSET
+      }
+    });
+    const { attachTexasDominoCharacterToSeat } = opponents;
 
     const initialTheme = TEXAS_TABLE_THEME_OPTIONS[initialAppearance.tableTheme] ?? TEXAS_TABLE_THEME_OPTIONS[0];
     const initialWood = resolveEffectiveWoodOption({
@@ -4413,6 +4454,7 @@ function TexasHoldemArena({ search, onSceneError }) {
           potDropCount: 0
         };
         seatGroups.push(seatGroup);
+        attachTexasDominoCharacterToSeat(seatGroup, seatIndex, renderer);
 
         const labelLift = seat.labelOffset?.height ?? LABEL_BASE_HEIGHT;
         const labelForward = seat.labelOffset?.forward ?? 0;
@@ -4473,9 +4515,9 @@ function TexasHoldemArena({ search, onSceneError }) {
       });
 
 
-      const opponents = initialPlayers.filter((player) => !player.isHuman);
+      const initialOpponents = initialPlayers.filter((player) => !player.isHuman);
       const aiSeats = seatGroups.filter((seat) => !seat.isHuman);
-      opponents.forEach((opponent, index) => {
+      initialOpponents.forEach((opponent, index) => {
         const seat = aiSeats[index];
         if (!seat) return;
         seat.player = opponent;
@@ -4618,6 +4660,7 @@ function TexasHoldemArena({ search, onSceneError }) {
           renderer,
           venue,
           turi,
+          opponents,
           scene,
           camera,
           chipFactory,
@@ -4650,6 +4693,7 @@ function TexasHoldemArena({ search, onSceneError }) {
       };
 
       turi.setPlayers(seatGroups, gameStateRef.current?.players ?? initialPlayers);
+      opponents.setPlayers(gameStateRef.current?.players ?? initialPlayers);
       applyRendererQuality();
 
       potDisplayRef.current = Math.max(0, Math.round(gameState?.pot ?? 0));
@@ -4940,6 +4984,7 @@ function TexasHoldemArena({ search, onSceneError }) {
         three.chipFactory.update(deltaSeconds);
         applyHeadOrientation();
         turi.update(three.camera, headAnglesRef.current.yaw, time / 1000, overheadViewRef.current);
+        opponents.update(time, overheadViewRef.current);
         three.renderer.render(three.scene, three.camera);
       }
       animationRef.current = requestAnimationFrame(animate);
@@ -4949,6 +4994,7 @@ function TexasHoldemArena({ search, onSceneError }) {
     return () => {
       disposed = true;
       turi.dispose();
+      opponents.dispose();
       venue.dispose();
       window.removeEventListener('resize', handleResize);
       cancelAnimationFrame(animationRef.current);
@@ -5062,6 +5108,7 @@ function TexasHoldemArena({ search, onSceneError }) {
     if (!state) return;
 
     three.turi?.setPlayers(seatGroups, state.players);
+    three.opponents?.setPlayers(state.players);
     const previous = prevStateRef.current;
     potTargetRef.current = Math.max(0, Math.round(state.pot ?? 0));
 
@@ -5197,6 +5244,10 @@ function TexasHoldemArena({ search, onSceneError }) {
         const isNewHandCard = Boolean(card && !prevPlayer?.hand?.[cardIdx]);
         const cardDealOrder = cardIdx * state.players.length + idx;
         if (isNewHandCard && !state.showdown) {
+          if (cardIdx === 1) {
+            runTexasCharacterPoseAction(seat, 'CARDS');
+            seat.pokerActionAt += cardDealOrder * DEAL_CARD_STEP_DELAY_MS;
+          }
           mesh.position.copy(deckAnchor);
           animateDealCardToSeat(
             mesh,
@@ -5263,6 +5314,7 @@ function TexasHoldemArena({ search, onSceneError }) {
       const prevBet = seat.lastBet ?? 0;
       const betDelta = Math.max(0, bet - prevBet);
       if (betDelta > 0 && arenaGroup) {
+        runTexasCharacterPoseAction(seat, 'CHIP');
         const applyPotGain = (value) => {
           potDisplayRef.current = Math.min(potTargetRef.current, potDisplayRef.current + value);
           const targetPile = potSeatStacks?.[idx];
@@ -5368,6 +5420,7 @@ function TexasHoldemArena({ search, onSceneError }) {
       }
 
       if (player.folded && !(prevPlayer?.folded)) {
+        runTexasCharacterPoseAction(seat, 'FOLD');
         playSound('fold');
         turnCameraTowardsSeat(idx, { animate: true, durationMs: 220 });
       }
@@ -5377,6 +5430,7 @@ function TexasHoldemArena({ search, onSceneError }) {
         if (currentStatus === 'All-in') {
           playSound('allIn');
         } else if (currentStatus === 'Check') {
+          runTexasCharacterPoseAction(seat, 'CHECK');
           playCheckKnock();
         } else if (
           currentStatus === 'Call' ||
