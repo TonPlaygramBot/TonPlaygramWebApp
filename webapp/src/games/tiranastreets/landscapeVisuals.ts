@@ -59,7 +59,7 @@ export class LandscapeVisuals {
     this.addMerged(banks,grass,'Planted river embankments');
     this.addMerged(surfaces,this.water,'Recessed water');
     this.lakes=new MappedLakes(WORLD.waterAreas);this.group.add(this.lakes.group);
-    this.infrastructure=new InfrastructureLayer(loadTextures,blocked);
+    this.infrastructure=new InfrastructureLayer(loadTextures,blocked).useLandscapeMaterials(this.materials);
     this.lighting=new UrbanLighting(blocked);
     this.group.add(this.infrastructure.group,this.lighting.group);
   }
@@ -72,7 +72,7 @@ export class LandscapeVisuals {
     const mesh=new T.Mesh(geometry,material);mesh.name=name;mesh.receiveShadow=true;this.group.add(mesh);
   }
   update(viewer:{x:number;z:number},seconds:number,battery:boolean,lighting?:{hour:number;night:number;daylight:number}){
-    if(this.dead)return;this.time.value=seconds;this.drainage.update(viewer,battery);this.lakes.update(viewer,seconds,battery);this.infrastructure.update(viewer,seconds,battery);this.lighting.update(viewer,seconds,battery,lighting);this.aprons.update(viewer,seconds,battery);
+    if(this.dead)return;this.time.value=seconds;this.drainage.update(viewer,battery);this.lakes.update(viewer,seconds,battery);this.infrastructure.update(viewer,seconds,battery,lighting?.night);this.lighting.update(viewer,seconds,battery,lighting);this.aprons.update(viewer,seconds,battery);
   }
   dispose(){
     if(this.dead)return;this.dead=true;

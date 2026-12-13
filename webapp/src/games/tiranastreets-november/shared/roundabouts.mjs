@@ -1,5 +1,6 @@
+import {pointInUrbanBounds} from './urbanBounds.mjs';
 // Mapped OSM roundabout rings; control phases are game simulation rules.
-export const ROUNDABOUTS=[
+export const MAPPED_ROUNDABOUTS=[
   {
     "id": "552152848",
     "name": "Rrethrrotullim",
@@ -265,3 +266,6 @@ export const ROUNDABOUTS=[
     "source": "https://www.openstreetmap.org/way/173184639"
   }
 ];
+
+// The source includes six interurban junctions beyond the playable roads.
+export const ROUNDABOUTS=MAPPED_ROUNDABOUTS.filter(site=>pointInUrbanBounds(site,site.radius));

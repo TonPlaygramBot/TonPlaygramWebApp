@@ -16,3 +16,45 @@ export const GARDEN_BUILDING = Object.freeze({
   source:'https://nova.al/en/projects/completed-projects-hidden/34-tirana-garden-building',
   photo:'https://duashpi.al/en/property/69b9472cea7bc2e6f108f3e3/apartment-212-for-sale-at-tirana-garden-building.html'
 });
+
+// Shared by the marker and the renderer. A single OSM way is just an arc.
+// A partial ring or a nearby carriageway must never create a floating island.
+const ways = new Set(ZOGU_I_ZI.roadWays);
+export function karlTopiaIsland(world) {
+  const arcs = world.roads.filter(r => ways.has(r.way) &&
+    r.tags?.junction === 'roundabout' && r.nodeA != null && r.nodeB != null);
+  if (new Set(arcs.map(r => r.way)).size !== ways.size) return null;
+  const byStart = new Map(arcs.map(r => [r.nodeA, r]));
+  if (byStart.size !== arcs.length) return null;
+  const used = new Set();
+  let edge = arcs[0], x = 0, z = 0, area2 = 0;
+  while (edge && !used.has(edge.nodeA)) {
+    const {a, b} = edge, cross = a[0]*b[1] - b[0]*a[1];
+    used.add(edge.nodeA);
+    area2 += cross;
+    x += (a[0]+b[0])*cross;
+    z += (a[1]+b[1])*cross;
+    edge = byStart.get(edge.nodeB);
+    if (!edge || edge.a[0] !== b[0] || edge.a[1] !== b[1]) return null;
+  }
+  if (edge !== arcs[0] || used.size !== arcs.length || !Number.isFinite(area2) || Math.abs(area2) < 1) return null;
+  x /= 3*area2; z /= 3*area2;
+  let inside = false;
+  for (const {a,b} of arcs) {
+    if ((a[1] > z) !== (b[1] > z) && x < (b[0]-a[0])*(z-a[1])/(b[1]-a[1])+a[0]) inside = !inside;
+  }
+  if (!inside) return null;
+  // The larger apron fits inside the grass way 457941832. Recheck all
+  // gameplay roads so changes to the underlying network fail closed.
+  const radius = ZOGU_I_ZI.radius;
+  for (const r of world.roads) {
+    if (r.bridge || r.tunnel) continue;
+    const {a,b} = r, limit = radius + 2 + (Number.isFinite(r.w) && r.w > 0 ? r.w : 8)/2;
+    if (Math.min(a[0],b[0]) > x+limit || Math.max(a[0],b[0]) < x-limit ||
+        Math.min(a[1],b[1]) > z+limit || Math.max(a[1],b[1]) < z-limit) continue;
+    const dx = b[0]-a[0], dz = b[1]-a[1];
+    const u = Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/(dx*dx+dz*dz || 1)));
+    if (Math.hypot(x-a[0]-dx*u,z-a[1]-dz*u) < limit) return null;
+  }
+  return {x,z,radius};
+}

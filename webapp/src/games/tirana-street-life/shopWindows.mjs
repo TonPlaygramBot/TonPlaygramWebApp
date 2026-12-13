@@ -16,6 +16,7 @@ const kinds = new Map([
   [['chemist'], [7]],
   [['clothes','fashion','boutique','shoes','baby_goods','fashion_accessories'], [9]],
   [['hairdresser','barber','beauty'], [10]],
+  [['florist'], [11]],
   [['office','bank','bureau_de_change','clinic','dentist','doctors','optician','travel_agency',
     'office_insurance','office_lawyer','office_estate_agent','office_notary','office_travel_agent',
     'post_office','money_transfer','car_rental','driving_school','office_company','office_telecommunication'], [11]]
@@ -35,8 +36,19 @@ const showcases=new Map([
   ['cafe','coffee'], ['restaurant','food_court','fast_food'],
   ['bakery','pastry','confectionery','chocolate'], ['greengrocer','marketplace'],
   ['supermarket','convenience','grocery','beverages'], ['pharmacy','chemist'],
-  ['hairdresser','barber'], ['bar','pub']
+  ['hairdresser','barber'], ['bar','pub'],
+  // The second page is independent so food-only blocks never decode it.
+  ['clothes','fashion','boutique'], ['shoes'],
+  ['mobile_phone','telecommunication'], ['computer','electronics','video_games'],
+  ['florist'], ['beauty','perfumery','cosmetics'],
+  ['books','stationery','copyshop'], ['jewelry','watches']
 ].flatMap((uses,i)=>uses.map(use=>[use,i])));
+
+function shopSeed(id) {
+  let seed = 2166136261;
+  for (const ch of id) seed = Math.imul(seed ^ ch.charCodeAt(0), 16777619);
+  return seed;
+}
 
 export function shopRoom(site) {
   if (!site.buildingId || site.visualStyle || site.facadeEntrance ||
@@ -44,9 +56,7 @@ export function shopRoom(site) {
   const use=site.shop||site.kind;
   const display=displays.get(use),options=kinds.get(use);
   if (!options&&!display) return null;
-  let seed = 2166136261;
-  for (const ch of site.id) seed = Math.imul(seed ^ ch.charCodeAt(0), 16777619);
-  const flip=(seed&32)!==0;
+  const seed=shopSeed(site.id),flip=(seed&32)!==0;
   return display ? {...display,flip} : {tile:options[(seed >>> 8) % options.length],flip};
 }
 
@@ -57,7 +67,8 @@ const blenderGlass = [
   {p:[1.04,1.46,.09],s:[1.17,2.55,.06]}
 ];
 
-export function windowPlan(site, parts, room = shopRoom(site)) {
+export function windowPlan(site, parts, customRoom) {
+  const room=customRoom===undefined?shopRoom(site):customRoom;
   if (!room) return;
   const windows = parts ? parts.filter(p => p.shape === 'glass' || p.shopGlass) : blenderGlass;
   if (!windows.length) return;
@@ -76,9 +87,13 @@ export function windowPlan(site, parts, room = shopRoom(site)) {
   const plan={...room, width:parts ? width : width*site.width/4, height, panes};
   // The standard kits all end with the door. West's two fixed panes and
   // the Laguna serving hatch are bespoke openings with their own dressing.
-  if (panes.length>1 && !room.fitting && site.id!==BAR_WEST_ID && !site.visualStyle) {
+  if (panes.length>1 && !customRoom && site.id!==BAR_WEST_ID && !site.visualStyle) {
     const showcase=showcases.get(site.shop||site.kind);
-    if (showcase!==undefined) plan.showcase=showcase;
+    if (showcase!==undefined) {
+      plan.showcase=showcase;
+      // High bits are independent of the existing left/right flip.
+      if (showcase>=8) plan.palette=shopSeed(site.id)>>>30;
+    }
     if ((site.shop||site.kind)==='chemist') plan.shelvesOnly=true;
   }
   return plan;

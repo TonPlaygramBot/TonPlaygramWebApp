@@ -2,7 +2,7 @@
 
 The uploaded Namazgjah mosque replaces its mapped reference facade, while the separate Et’hem Bey mosque is preserved. The uploaded GTI is the first enterable car in Street Career/City Stories and is parked nine metres from the operation start.
 
-Five original Blender bike models replace the generic civilian motorbike: city bicycle, mountain bike, delivery e-bike, city scooter and street motorcycle. The simulation distributes 700 of these across real road lanes. Renderers share loaded assets and cap visible bikes at 20 in battery mode or 48 in normal mode. Existing Albanian police motorcycle models keep their liveries.
+Five original Blender bike models replace the generic civilian motorbike: city bicycle, mountain bike, delivery e-bike, city scooter and street motorcycle. The 2,400-vehicle city profile distributes 500 of these across road lanes, 100 per model. The original 300 cycle slots keep their assigned models. Another 200 come from ordinary sedan slots, preserving the separate bus, taxi, service and car collection assignments. Renderers share loaded assets and cap visible bikes at 20 in battery mode or 48 in normal mode. Existing Albanian police motorcycle models keep their liveries.
 
 Police cars and crews exist before wanted levels change. Nearest reachable units receive staggered orders after a 3.5-second dispatch delay; escalation retains existing responders. Patrols and station reserves use road routes, lane offsets, traffic gaps, line of sight, search, regroup and return states. Six mapped stations provide reserves. Custody reuses an existing station van and crew, boards the escort, and drives to the police directorate. It never creates a van beside the player.
 

@@ -72,7 +72,9 @@ test('station, Medreseja and Zogu I show actual stop names with line chips, no r
 
 test('actual sites stay within five draws and fixed batch allocations, including battery mode and retirement', () => {
   canvas();
-  const layer = new NorthernTransitLayer(), meshes = layer.group.children as T.InstancedMesh[];
+  const layer = new NorthernTransitLayer();
+  expect(layer.group.children).toContain(layer.taxis.group);
+  const meshes = layer.group.children.filter(m=>m instanceof T.InstancedMesh);
   expect(meshes).toHaveLength(5);
   const maxima = [0,0,0,0,0];
   let seconds=0;

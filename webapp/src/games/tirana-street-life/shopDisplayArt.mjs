@@ -142,7 +142,18 @@ function salon(){
   rect(53,146,132,39,ink,11)+rect(54,147,129,31,gradient('leather'),11)+
   series(2,i=>rect(47+i*133,147,9,39,steel)+rect(33+i*131,138,37,13,ink,5))+
   rect(88,56,52,26,gradient('leather'),9)+stroke('M77 183L69 210H157L150 183',steel,5)+rect(66,204,95,11,ink,3);
- return [mirror,seat];
+ const products=series(4,i=>at(18+16*i,138,
+   rect(-7,-26,14,26,i%2?ceramic:gradient('glass'),3)+rect(-4,-31,8,6,gold)+
+   rect(-5,-19,10,12,i%2?'#317169':cream)+rect(-4,-13,8,1,gold)+rect(-6,-22,1,16,warm),
+   i%2?.89:1.18));
+ const brush=rect(-2,-25,4,25,oak,2)+rect(-5,-43,10,21,steel,3)+
+   series(6,i=>rect(-6,-42+i*3,12,1,ink));
+ const tools=series(4,i=>at(203,130,brush,.7+.07*i,-26+14*i))+
+   rect(180,119,42,20,steel,4)+rect(181,121,40,4,gold);
+ const seams=rect(61,149,114,2,'#ae775d',1)+rect(65,173,110,2,'#533533',1)+
+   series(7,i=>oval(69+i*15,100,1.5,1.5,ink)+oval(69+i*15,131,1.5,1.5,ink))+
+   series(2,i=>rect(35+i*131,140,33,3,'#4d5656',2));
+ return [mirror+products+tools,seat+seams];
 }
 function bar(){
  const rack=rect(7,17,226,211,gradient('shade'),6)+
@@ -153,9 +164,227 @@ function bar(){
  return [rack,counter(190)+series(3,i=>at(47+i*37,189,tap,.93))+
    series(3,i=>at(172+i*19,189,path('M-10 -28H10L7 0H-7Z',ceramic)+rect(-7,-22,14,20,'#cb8024',2)))];
 }
-export function shopDisplaySVG(){
- const cells=[coffee(),dining(),bread(),produce(),stock(false),stock(true),salon(),bar()];
- const art=series(16,i=>at(8+(i%4)*256,8+Math.floor(i/4)*256,
-   '<g clip-path="url(#tile)">'+cells[i%8][Math.floor(i/8)]+'</g>'));
- return '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><defs>'+definitions+'</defs>'+art+'</svg>';
+
+// Secondary atlas for apparel, electronics and specialty shops. The same
+// glass shader sees two different depths, never text mirrored on products.
+const retailDefs=[
+  fade('suede',['#291c1c','#965442','#b16e48','#63382e','#401f1e']),
+  fade('linen',['#74624e','#d3c19f','#fff8e2','#bfa990','#fff1d9','#ac8b6f']),
+  fade('silk',['#251b27','#7b243d','#b14754','#631b2e','#a9344e','#3b1726']),
+  fade('denim',['#122631','#426477','#223347','#627e90','#1c2c3b']),
+  fade('slate',['#090e17','#303848','#1e2431','#101522']),
+  fade('plinth',['#fcf6e4','#e0cfb0','#8f7d68'],true),
+  fade('twilight',['#111c4d','#1c7387','#f5aa70','#992f50'],true),
+  fade('camera',['#303b41','#070c13','#1c396b','#183c40'],true),
+  fade('velvet',['#0b161c','#375554','#223a35','#142021']),
+  fade('blush',['#7e4638','#c77b6a','#ffe6bf','#c0806f','#905041']),
+  fade('rose',['#64152f','#b82646','#ea6582','#9e2142']),
+  fade('leaf',['#183e26','#549170','#213e25','#4a6850']),
+  fade('marble',['#897661','#dfd5c4','#ddd7c8','#b5aea5','#ccc9c0']),
+  fade('led',['#789694','#faf9e6','#9faba6'],true),
+  '<radialGradient id="storeLamp"><stop stop-color="#fff8d0" stop-opacity=".38"/><stop offset="1" stop-color="#ffda87" stop-opacity="0"/></radialGradient>'
+].join('');
+const cloth=i=>gradient(['denim','linen','silk','suede','slate'][i%5]);
+const shade=gradient('shade'),glint=gradient('led');
+const shadow=(x,y,rx,ry)=>oval(x,y,rx,ry,gradient('shadeFoot'));
+const plinth=(x,y,w,h,fill=gradient('plinth'))=>
+ shadow(x+w/2,y+h,w*.62,9)+rect(x,y,w,h,fill,1)+rect(x,y,w,3,glint)+
+ dark(rect(x,y+3,w,3,ink)+rect(x+w-4,y+4,4,h-5,ink))+
+ rect(x+2,y+h-5,w-4,1,gold)+rect(x,y+h-4,w,4,ink);
+function lightBox(tone=shade){
+ return shadow(120,232,117,9)+rect(5,9,230,229,tone,4)+rect(5,9,230,7,steel,2)+
+  series(2,i=>rect(5+i*226,10,4,225,gold)+rect(14+103*i,16,106,3,warm)+
+    oval(63+i*115,26,80,58,gradient('storeLamp')))+rect(5,229,230,10,ink);
+}
+function fashion(){
+ const hanging=i=>{
+  const jacket=path('M-7 17L-20 22Q-24 25 -24 55L-25 87L-18 89L-15 58L-15 96Q0 100 15 96L15 56L19 88L25 86L23 36Q23 23 18 22L7 17Z',cloth(i));
+  return stroke('M-4 -1C-3 -7 5 -6 5 0Q5 3 0 6V14L-16 23H16L0 14',gold,1.8)+
+    jacket+dark(path('M-15 36L-16 77L-12 72ZM15 36L12 71L15 81Z',ink))+
+    path('M-7 17L0 40L7 17Z',cream)+path('M-8 14L-13 27L-7 26L-9 31L0 43L9 31L7 26L13 27L8 14L0 38Z',cloth(i+2))+
+    stroke('M0 43V94 M-14 69L-5 67 M5 67L14 69',ink,.9)+series(4,j=>oval(2,49+10*j,1.5,1.5,gold));
+ };
+ // Wrap dress on a brass tailor's form with draped seams and a tied sash.
+ const dress=shadow(0,211,54,8)+oval(0,211,33,5,gold)+rect(-2,143,4,67,gold)+
+  oval(0,6,6,6,gold)+rect(-6,10,12,16,gradient('linen'),2)+
+  path('M-8 19L-26 26Q-32 28 -35 53L-25 56L-19 43Q-15 71 -21 85L-42 172Q-5 186 42 171L20 84Q15 67 20 43L25 56L35 53Q32 26 26 26L8 19L0 43Z',gradient('silk'))+
+  path('M-8 19L8 19L0 44Z',gradient('linen'))+
+  dark(path('M-16 23L1 50L-16 64L-4 46Z M-13 80L-31 175L-16 176Z M0 81L-5 179L3 179Z M12 79L19 174L32 172Z',ink))+
+  stroke('M13 22Q5 47 -16 61 M-7 20L-1 40 M-38 168Q-3 178 38 168',cream,.9)+
+  path('M-18 68Q0 73 18 68V75Q1 80 -18 75Z',gold)+
+  path('M9 73L22 106L18 111Z M11 71L8 103L13 107Z',gradient('suede'))+oval(10,73,4,4,gold);
+ const folded=series(5,i=>rect(0,-8-i*9,62,9,cloth(i),4)+dark(rect(4,-3-i*9,56,1,ink)));
+ return [pendant(119,15)+rect(9,18,222,4,gold)+series(2,i=>rect(11+i*214,15,4,208,gold))+
+   series(5,i=>at(37+41*i,21,hanging(i),.94))+
+   series(3,i=>at(24+i*65,191,folded,.99))+plinth(10,191,220,43,gradient('slate')),
+   at(76,12,dress)+plinth(135,197,90,38,gradient('marble'))+at(146,197,folded)+
+   at(176,149,stroke('M-15 -26Q-15 -64 0 -64Q15 -64 15 -26',gradient('suede'),4)+
+    path('M-25 -37H25L32 0H-32Z',gradient('suede'))+rect(-26,-31,52,14,gradient('leather'),3)+rect(-5,-22,10,9,gold,1))];
+}
+function footwear(){
+ const trainer=i=>shadow(37,0,45,4)+
+  path('M1 -3L3 -27Q4 -33 10 -29Q18 -21 23 -29L27 -34L32 -33Q44 -18 61 -16Q77 -13 76 -4L73 0H4Z',cloth(i))+
+  path('M1 -10Q52 -5 76 -10V-5Q69 2 2 0Z',ceramic)+stroke('M4 -4Q46 -1 72 -6',ink,1.2)+
+  path('M3 -15L7 -24L25 -16L18 -9L4 -10ZM49 -10Q49 -21 58 -17L71 -14L73 -10Z',cloth(i+1))+
+  stroke('M9 -26Q17 -18 24 -26L29 -31M24 -20L31 -26M30 -18L37 -23M37 -16L43 -21M44 -15L49 -19',warm,1.6)+
+  series(6,j=>oval(32+j*3,-12, .7,.7,ink));
+ const boot=shadow(24,1,31,4)+path('M2 -10L3 -55H27L25 -32Q29 -17 46 -14Q55 -12 52 -4L27 -2L15 -10H11V-1H1Z',gradient('leather'))+
+  rect(12,-40,14,4,gradient('suede'))+rect(11,-42,7,7,gold,1)+rect(13,-40,3,3,ink)+
+  stroke('M3 -52L26 -52 M5 -46V-15Q18 -15 31 -7',gold,1.3)+rect(1,-5,10,6,ink)+rect(26,-5,27,5,ink,2);
+ return [lightBox()+
+  series(3,j=>at(0,65+j*48,series(2,i=>at(28+108*i,0,trainer(i+2*j),.96))+
+    rect(12,0,216,5,steel)+rect(21,5,198,2,warm))),
+  plinth(17,199,211,38,gradient('marble'))+plinth(28,176,72,27,gradient('suede'))+
+  at(36,175,boot,1.04)+at(116,199,trainer(0),1.34)+rect(148,204,34,12,cream)+rect(151,208,24,1,ink)];
+}
+function screen(x,y,w,h,i){
+ const back=i%2?gradient('twilight'):gradient('camera');
+ const landscape=rect(x,y,w,h,back,2)+oval(x+w*.72,y+h*.35,w*.094,w*.094,warm)+
+  at(x,y+h,path('M0 0V-'+h*.37+'L'+w*.34+' -'+h*.57+'L'+w*.65+' -'+h*.23+'L'+w+' -'+h*.48+'V0Z',i%2?'#40476b':'#267273')+
+   path('M0 0V-'+h*.15+'L'+w*.55+' -'+h*.38+'L'+w+' -'+h*.16+'V0Z',i%2?'#231e38':'#17203c'));
+ // A tiny stylised dusk skyline on the larger screens.
+ const skyline=w>100?series(13,j=>{
+   const bh=h*(.07+.024*((j*5)%11)),bw=w*.052;
+   const frame=rect(0,-bh,bw,bh,'#121927');
+   const lights=series(4,k=>rect(k%2*bw*.37+1,-bh+2+Math.floor(k/2)*2.6,bw*.21,1,i?cream:'#b5e4dd'));
+   return at(x+w*(.032+.07*j),y+h,frame+(bh>8?lights:''));
+ }):'';
+ return landscape+skyline+dark(at(x,y,path('M0 0H'+w*.47+'L0 '+h*.77+'Z','#a7b4bf')));
+}
+function phones(){
+ const handset=i=>rect(0,0,24,47,steel,4)+rect(1,1,22,45,ink,3)+
+  screen(2,2,20,42,i)+rect(9,2,6,2,ink,1)+rect(9,41,6,1,warm,1);
+ const stand=i=>shadow(12,53,20,4)+rect(-2,50,28,4,steel,1)+rect(7,41,10,11,steel,2)+
+  handset(i)+rect(2,38,20,9,cream,1)+rect(5,40,14,1,ink)+rect(5,43,8,1,ink);
+ const caseBack=i=>rect(0,0,20,38,cloth(i),3)+rect(2,2,10,12,ink,2)+
+  series(3,j=>oval(5+(j===1?4:0),5+j*3,2.2,2.2,steel)+oval(5+(j===1?4:0),5+j*3,1.4,1.4,ink))+
+  dark(stroke('M4 17V34',cream,1));
+ return [lightBox(gradient('slate'))+series(3,j=>at(0,j*54+26,
+   series(7,i=>at(20+i*29,0,rect(-1,-6,22,4,glint,2)+caseBack(i+2*j)))+
+    rect(13,39,214,3,warm)+rect(13,42,214,3,steel))),
+  plinth(5,177,230,60,gradient('slate'))+rect(7,184,226,3,'#65c8d6')+
+  series(4,i=>at(28+i*50,119,stand(i),1.08))+
+  rect(7,218,226,7,steel)+series(4,i=>rect(23+i*50,195,36,9,cream,2)+rect(29+i*50,198,23,2,ink))];
+}
+function electronics(){
+ const monitor=shadow(0,0,72,6)+rect(-14,-41,28,39,steel)+rect(-32,-3,64,5,steel,2)+
+  rect(-102,-116,204,105,ink,5)+screen(-98,-112,196,94,1)+oval(0,-14,2,2,'#8dd6cf');
+ const speaker=rect(0,-55,28,55,gradient('slate'),3)+
+  series(2,i=>oval(14,-14-27*i,11,11,steel)+oval(14,-14-27*i,10,10,ink)+oval(14,-14-27*i,5,5,gradient('camera')));
+ const laptop=rect(0,-68,109,65,steel,4)+rect(1,-67,107,63,ink,4)+screen(4,-64,101,57,0)+
+  path('M0 -5H109L120 2H-11Z',steel)+rect(-10,1,129,4,steel,2)+rect(47,1,15,2,ink,1);
+ const headphones=rect(-3,-61,6,61,steel)+rect(-16,-4,32,5,steel,2)+
+  stroke('M-20 -18V-43Q-18 -65 0 -65Q18 -65 20 -43V-17',ink,7)+
+  series(2,i=>at(i?18:-18,-22,rect(-7,-14,14,28,gradient('slate'),6)+rect(-5,-10,10,20,steel,3),1,i?-9:9));
+ return [plinth(9,132,222,96,gradient('slate'))+at(120,130,monitor,.93)+
+  series(2,i=>at(9+i*201,130,speaker,.82))+rect(12,138,216,3,'#b2e4e6'),
+  plinth(8,185,224,51,gradient('marble'))+at(31,181,laptop)+at(187,185,headphones,1.1)];
+}
+function florist(){
+ const rose=(x,y,i)=>{
+  const petals=gradient(i%3===0?'rose':i%3===1?'blush':'linen');
+  return oval(x,y,9,8,petals)+at(x,y,
+   path('M-10 -5Q-7 6 5 7Q-8 12 -10 -5M9 -6Q0 7 -6 -4Q-8 12 9 3Z',petals)+
+   stroke('M-6 -3Q1 5 5 -4Q-2 -6 -2 -2Q2 -1 2 -3',warm,.65),1,17*i);
+ };
+ const bunch=(h,n,vase)=>{
+  const evergreen=series(9,i=>at(0,-41,path('M0 0Q-21 -30 0 -'+(h-33)+'Q12 -23 0 0',gradient('leaf')),
+    .91+.05*(i%4),-43+i*11));
+  const flowers=series(11,i=>{
+    const x=-27+(i%4)*17+(i>7?9:0);
+    const y=-h+Math.floor(i/4)*13+(i%3===1?-6:0)+Math.abs(x)*.32;
+    return rose(x,y,i+n);
+  });
+  return shadow(0,0,34,4)+evergreen+flowers+
+   path('M-21 -46H21L16 0H-16Z',vase)+oval(0,-44,22,4,vase)+
+   stroke('M-16 -40L-12 -6',warm,1.4)+dark(rect(-16,-9,32,7,ink));
+ };
+ return [rect(6,85,4,151,gold)+rect(228,85,4,151,gold)+
+   series(2,j=>at(0,97+j*87,series(3,i=>at(45+76*i,0,bunch(99-j*3,i+j,gradient('velvet')),.78))+
+    rect(3,0,233,6,oak)+rect(4,0,232,2,gold))),
+   plinth(24,211,193,25,gradient('marble'))+at(76,211,bunch(109,3,ceramic),1.11)+at(165,211,bunch(87,2,gold),.97)];
+}
+function beauty(){
+ const scent=i=>{
+  const finish=gradient(['blush','linen','glass','rose'][i%4]);
+  return shadow(0,0,17,3)+rect(-7,-40,14,10,gold,1)+rect(-4,-32,8,8,steel)+
+   rect(-13,-28,26,28,finish,i%2?3:9)+rect(-8,-20,16,14,cream,1)+
+   oval(0,-15,3,3,gold)+rect(-5,-11,10,1,ink)+rect(-11,-22,1,14,warm)+rect(-9,-2,18,1,gold);
+ };
+ const brush=i=>rect(-2,-31,4,31,ink,2)+rect(-3,-39,6,11,steel)+
+  path(i%2?'M-3 -39Q-13 -55 0 -56Q12 -55 3 -39Z':'M-3 -39L-7 -55L6 -52L3 -39Z',gradient('suede'));
+ const vanity=oval(0,-56,39,6,gradient('shadeFoot'))+
+  oval(0,-51,37,37,gold)+oval(0,-51,33,33,gradient('glass'))+
+  dark(path('M-18 -29L5 -78L22 -70L2 -22Z',warm))+
+  oval(0,-11,41,11,gold)+oval(0,-12,37,9,ink)+series(6,i=>oval(-26+i*10,-13,5,6,cloth(i+1)));
+ return [lightBox(gradient('blush'))+series(3,j=>at(0,64+j*48,
+   series(6,i=>at(34+i*35,0,scent(i+3*j),.86+.09*(i%3)))+
+   rect(13,0,214,5,gold)+rect(16,5,208,2,warm)))+
+   rect(12,170,216,61,gradient('marble')),
+   plinth(8,193,224,43,gradient('marble'))+rect(8,197,224,5,gold)+
+   at(61,193,vanity)+series(3,i=>at(121+i*13,193,
+    rect(-6,-22,12,22,ink,2)+rect(-5,-35,10,16,gold,1)+path('M-4 -34V-46L4 -50V-34Z',cloth(i+2))))+
+   series(6,i=>at(192,166,brush(i),.82+(i%3)*.1,-25+i*10))+
+   rect(173,158,38,35,gold,4)+rect(173,161,38,3,warm)];
+}
+function bookshop(){
+ const colours=['#273d58','#843b29','#836837','#2e604a','#b9a67e','#674757','#c99964','#23434b','#963541'];
+ const row=j=>series(20,i=>{
+   const n=i+j*17,h=31+((n*7+j*13)%14);
+   const spine=rect(0,-h,10,h,colours[(n*i+2*i+j)%9],1)+dark(rect(7,-h,2,h,ink))+
+     rect(1,-h+3,7,1.4,gold)+rect(2,-h+6,4,1,cream)+
+     (i%2?stroke('M4 -10V-22',cream,.8):oval(4,-14,2,3,gold))+rect(1,-4,7,1,cream);
+   return at(14+10.5*i,0,spine,1,i<18?0:9);
+ });
+ const volume=(i,title)=>{
+  const cover=i===1?gradient('slate'):i?gradient('suede'):gradient('velvet');
+  return rect(0,0,52,74,cover,1)+rect(0,2,3,70,ink,1)+rect(4,1,1,72,gold)+
+   rect(10,9,36,1,gold)+rect(12,14,33,3,cream)+rect(13,20,30,1,cream)+
+   oval(28,42,13,13,i===1?gold:ceramic)+
+   path(title?'M9 55L23 40L29 48L32 45L47 55Z':'M23 53L26 36H31L34 53ZM18 34L28 25L38 34Z',ink)+
+   rect(14,63,29,1.4,cream)+rect(7,69,42,2,gold);
+ };
+ const stack=series(4,j=>rect(0,-10-j*10,76,10,colours[j*2+1],2)+rect(4,-9-j*10,69,7,ceramic));
+ return [lightBox(gradient('suede'))+series(4,j=>at(0,65+j*50,row(j)+
+   rect(10,0,220,6,oak)+rect(10,0,220,1,gold)+dark(rect(12,6,216,3,ink)))),
+   plinth(8,206,224,32,gradient('suede'))+at(17,206,stack)+at(26,105,volume(0,true),.84,-6)+
+   at(99,127,volume(1,false),1.07,2)+at(161,137,volume(2,true),.95,-3)];
+}
+function jewelry(){
+ const necklace=i=>{
+   const gem=i%2?gradient('glass'):gradient('rose');
+   return shadow(0,1,45,6)+rect(-15,-86,30,25,gradient('velvet'),4)+
+    path('M-13 -80Q-14 -71 -37 -64Q-41 -54 -33 -37L-19 -6H19L33 -37Q41 -54 37 -64Q14 -71 13 -80Z',gradient('velvet'))+
+    rect(-22,-8,44,8,gold,2)+series(3,j=>stroke('M-24 -69Q0 '+(-12+j*7)+' 24 -69',gold,1.5))+
+    path('M0 -35L7 -29L0 -19L-7 -29Z',gold)+path('M0 -32L4 -28L0 -23L-4 -28Z',gem)+oval(-2,-29,1.2,1.2,warm);
+ };
+ const bracelet=rect(-7,-58,14,58,gold,5)+series(8,i=>rect(-6,-55+i*7,12,1.5,ink))+
+   oval(0,-32,16,16,steel)+oval(0,-32,13,13,ink)+
+   series(12,j=>at(0,-32,rect(-.6,-12,1.2,3,gold),1,j*30))+
+   stroke('M-5 -34L0 -32L7 -38',warm,1.1);
+ return [lightBox(gradient('slate'))+series(3,i=>at(46+i*74,98,necklace(i),.8))+
+    rect(9,99,222,6,gold)+rect(12,105,216,2,warm)+
+    series(5,i=>at(35+i*42,165,bracelet,.78))+rect(10,165,220,6,steel),
+  plinth(10,196,220,40,gradient('velvet'))+rect(10,199,220,4,gold)+
+   at(77,196,necklace(1),1.18)+at(171,196,bracelet,1.28)+
+   series(2,i=>at(24+110*i,188,rect(0,0,42,8,cream)+rect(4,3,28,1,ink)))];
+}
+
+// Yield one pair at a time so slower phones can share the work between
+// frames. Build each trade only once, placing its counter two rows below.
+export function* shopDisplayParts(page=0){
+ const trades=page===1
+   ? [fashion,footwear,phones,electronics,florist,beauty,bookshop,jewelry]
+   : [coffee,dining,bread,produce,()=>stock(false),()=>stock(true),salon,bar];
+ yield '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><defs>'+
+   definitions+(page===1?retailDefs:'')+'</defs>';
+ for(const [i,draw] of trades.entries()){
+   const pair=draw();
+   yield series(2,j=>at(8+(i%4)*256,8+Math.floor(i/4)*256+j*512,
+     '<g clip-path="url(#tile)">'+pair[j]+'</g>'));
+ }
+ yield '</svg>';
+}
+export function shopDisplaySVG(page=0){
+ return Array.from(shopDisplayParts(page)).join('');
 }

@@ -48,3 +48,24 @@ test('both Piramida LODs retain the five shared material batches and existing tr
   assert.ok(model.meshes.every(m=>m.positions.every(Number.isFinite)&&m.normals.every(Number.isFinite)));
  }
 });
+test('the front flight climbs continuously above the shell, with outward facing treads at both distances',()=>{
+ for(const [lod,count] of [['near',86],['far',18]]){
+  const {positions:p,normals:n}=buildNativeModel('pyramid',lod).meshes.find(m=>m.material==='pale');
+  const levels=new Map();
+  for(let i=0;i<p.length;i+=3){
+   if(Math.abs(Math.abs(p[i])-2.85)>1e-6||n[i+1]<.999||p[i+2]<7)continue;
+   const y=p[i+1],z=p[i+2];
+   assert.ok(y>.18+(29-z)*18/22,'shell must not clip through the flat treads');
+   if(!levels.has(y))levels.set(y,new Set());
+   levels.get(y).add(z);
+  }
+  assert.equal(levels.size,count);
+  let front=29;
+  for(const [,depths] of [...levels].sort(([a],[b])=>a-b)){
+   assert.equal(depths.size,2);
+   assert.equal(Math.max(...depths),front);
+   front=Math.min(...depths);
+  }
+  assert.equal(front,7);
+ }
+});

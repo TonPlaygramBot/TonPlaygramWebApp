@@ -11,7 +11,7 @@ export function reviewedCafeAwning(site){
    ? MON_CHERI_ABDYL : null;
 }
 
-const TABLE_SCALE=.56, RADIUS=1.05;
+export const TABLE_SCALE=.56, RADIUS=1.05;
 // Colourways are game art. Never infer a brand or seating layout from a tag.
 const FABRIC=[0x8f283d,0x196658,0x335373,0xba6138,0xa53b33,0xb88136];
 export function cafeFabric(id){return FABRIC[hash(id)%FABRIC.length];}

@@ -13,6 +13,7 @@ import {regionalMarketFrontage} from '../tirana-neighbourhood/marketFrontages.mj
 import {artistiTerraceModel,isArtistiTerraceSite} from './artistiTerrace.mjs';
 import {mottaGardenModels} from './mottaGarden.mjs';
 import {OutdoorCafeLayer} from './OutdoorCafeLayer';
+import {districtTerraces} from './districtTerraces.mjs';
 import {cafeTerraceSites,reviewedCafeAwning,sourceTerrace} from './outdoorCafeCore.mjs';
 import {clearStreetPoint} from '../tiranastreets/shared/streetSafety.mjs';
 import {MAPPED_TREES} from '../tirana-city-source/registry.mjs';
@@ -102,7 +103,8 @@ export class StreetLifeLayer {
     this.counters=new CoffeeCounterLayer();
     this.group.add(this.counters.group);
    }
-   this.outdoorCafes=new OutdoorCafeLayer(terraces);
+   const extra=districtTerraces(blocked,terraces,[...counters.values()]);
+   this.outdoorCafes=new OutdoorCafeLayer([...terraces,...extra]);
    this.group.add(this.outdoorCafes.group);
   }
   for(const [key,type] of [['storefronts','storefront'],['stops','stop'],['fuel','fuel'],['advertising','advertising']] as const)

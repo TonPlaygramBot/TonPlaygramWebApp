@@ -10,3 +10,4 @@ export function cafeTerraceSites(stores:unknown[],rules:{
 }):CafeTerraceSite[];
 
 export function reviewedCafeAwning(site:unknown):Readonly<{color:number;maxWidth:number;projection:number;source:string}>|null;
+export const TABLE_SCALE:number, RADIUS:number;

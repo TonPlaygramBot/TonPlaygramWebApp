@@ -20,8 +20,10 @@ export class CivicDetails {
  constructor(world= WORLD,enabled=true){
   this.group.name='Tirana:glTF-civic-details';
   if(!enabled){this.ready=Promise.resolve();return;}
-  this.ready=Promise.all(civicSites(world).filter(s=>s.id!=='hotel').map(async site=>{
-   const id=site.id==='culture'?'culture-bay':site.id==='bank'?'bank-bay':'civic-bay';
+  // ReferenceFacades owns the hotel and the Opera's complete portico.
+  // Generic bays here would seal the recessed foyer in both renderers.
+  this.ready=Promise.all(civicSites(world).filter(s=>s.id!=='hotel'&&s.id!=='culture').map(async site=>{
+   const id=site.id==='bank'?'bank-bay':'civic-bay';
    const source=await originalAsset(id);if(this.disposed){disposeTree(source);return;}
    source.updateMatrixWorld(true);
    // The facade closest to Skanderbeg Square is the visible civic frontage.
