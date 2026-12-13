@@ -9,7 +9,7 @@ vi.mock('./simulation.mjs',async importOriginal=>{
 vi.mock('./renderer',()=>({KartRenderer:class{
  constructor(_host,onFrame,onFinish){harness.game=this;this.input={};this.combatInput={reload:false};this.onFrame=onFrame;this.onFinish=onFinish;}
  load=vi.fn(async()=>{});setColor=vi.fn();setKart=vi.fn();setQuality=vi.fn();setRoadWeather=vi.fn();setCameraMode=vi.fn();
- networkInput=vi.fn(()=>this.input);networkState=vi.fn();showGarage=vi.fn();startLocal=vi.fn();startCaptainDuel=vi.fn();startFirstBattleCareer=vi.fn();startDriftBattleCareer=vi.fn();startCombatRace=vi.fn();queueRecovery=vi.fn();queueCombatReload=vi.fn();queueCombatPulse=vi.fn();pause=vi.fn();clearInput=vi.fn(()=>{this.input={};this.combatInput={reload:false};});destroy=vi.fn();
+ networkInput=vi.fn(()=>this.input);networkState=vi.fn();showGarage=vi.fn();startLocal=vi.fn();followCircuitPace=vi.fn();startCaptainDuel=vi.fn();startFirstBattleCareer=vi.fn();startDriftBattleCareer=vi.fn();startCombatRace=vi.fn();queueRecovery=vi.fn();queueCombatReload=vi.fn();queueCombatPulse=vi.fn();pause=vi.fn();clearInput=vi.fn(()=>{this.input={};this.combatInput={reload:false};});destroy=vi.fn();
 }}));
 vi.mock('./audio',()=>({KartAudio:class{unlock(){}update(){}silence(){}beep(){}destroy(){}setMuted(){}}}));
 import BaseKartRoyale from './BaseKartRoyale';
@@ -293,4 +293,33 @@ it('shows the current kart above rivals, a turn cue and a one-shot recovery cont
   expect(recover.disabled).toBe(false);
   expect(cue.textContent).toContain('Wrong way');
  }finally{await act(async()=>root.unmount());host.remove();}
+});
+
+it('compares the live race against a measured lap and shows only legal laps in the finish analysis',async()=>{
+ localStorage.clear();
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ try{
+  await act(async()=>root.render(<BaseKartRoyale/>));
+  await act(async()=>host.querySelector('.rr-local-launch').click());
+  expect(harness.game.followCircuitPace).toHaveBeenCalledExactlyOnceWith(undefined);
+  const lap={time:40,valid:true,clean:true,sectors:[10,10,10,10]};
+  const me={id:'me',name:'Driver',x:0,z:70,yaw:0,lap:2,nextGate:2,index:0,speed:15};
+  const telemetry={valid:true,sectors:[9.75],laps:[lap],completed:1,bestLap:40,topSpeed:31,draftSeconds:0,driftDistance:4};
+  const frame={playerId:me.id,racers:[me],lap:2,position:1,lapTime:12,telemetry,boost:10,driftCharge:0,
+    speed:15,slipstream:0,pace:{delta:-.4,referenceLap:1}};
+  await act(async()=>harness.game.onFrame(frame));
+  expect(host.querySelector('.rr-live-pace')?.textContent).toContain('LIVE · LAP 1−0.40 s');
+  expect(host.querySelector('.rr-sector-strip span')?.textContent).toBe('−0.25');
+  for(const change of [{online:true},{reversing:true},{telemetry:{...telemetry,valid:false}}]){
+    await act(async()=>harness.game.onFrame({...frame,...change}));
+    expect(host.querySelector('.rr-live-pace')).toBeNull();
+  }
+  const laps=[lap,{...lap,time:39.75,sectors:[9.75,10.25,9.75,10]},{...lap,valid:false,time:32,sectors:[8,8,8,8]}];
+  const finished={...me,finished:true,finishTime:112,telemetry:{...telemetry,completed:3,laps,bestLap:39.75}};
+  await act(async()=>harness.game.onFinish({trackId:firstTrack,playerId:me.id,racers:[finished],elapsed:112}));
+  const panel=host.querySelector('[aria-label="Sector gains and losses"]');
+  expect(panel.textContent).toContain('Lap 2 vs lap 1');
+  expect(panel.textContent).toContain('S2 cost 0.25 s');
+  expect(panel.querySelectorAll('li')).toHaveLength(4);
+ }finally{await act(async()=>root.unmount());host.remove();localStorage.clear();}
 });

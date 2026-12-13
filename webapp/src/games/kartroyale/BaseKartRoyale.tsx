@@ -732,7 +732,10 @@ export default function KartRoyale({
     else if(battle===FIRST_BATTLE_MISSION_ID)engine.current.startFirstBattleCareer(LOCAL_RACING_DIFFICULTY);
     else if(duel)engine.current.startCaptainDuel(trackId,LOCAL_RACING_DIFFICULTY);
     else if(night)engine.current.startNightBoulevard(LOCAL_RACING_DIFFICULTY);
-    else engine.current.startLocal(trackId,LOCAL_RACING_DIFFICULTY,false);
+    else {
+      engine.current.startLocal(trackId,LOCAL_RACING_DIFFICULTY,false);
+      engine.current.followCircuitPace(entry);
+    }
   };
   const [watchingReplay,setWatchingReplay]=useState(false);
   const watchReplay=()=>{
@@ -1580,7 +1583,7 @@ export default function KartRoyale({
                   </p>
                   <b>04 · Find extra speed.</b>
                   <p>
-                    Four sector splits show where you gain time. Recovering invalidates that lap. Follow a moving rival to charge a slipstream boost. Wait for the meter to refill after the boost. Green sectors beat your previous best lap at that split. Cross the cyan
+                    In regular VS AI races, the live gap compares your time at the same point on the road with your fastest lap. PB means your saved best. If no pace trace is available yet, the gap updates at sector gates. Recovering invalidates that lap. Follow a moving rival to charge a slipstream boost. Wait for the meter to refill after the boost. Green sectors beat your previous best lap at that split. Cross the cyan
                     boost strips for turbo and extra boost energy. Collect orange rockets, blue shields and green boosts. Hold one pickup at a time. With a rocket, tap LOCK on a rival ahead, then tap FIRE when ready (or press E for each step). Rivals see the warning before launch and can use a shield. Rockets slow karts without eliminating them. Drop a virtual tire trap with TRAP and clear a puncture with a REPAIR pickup.
                   </p>
                 </div>
