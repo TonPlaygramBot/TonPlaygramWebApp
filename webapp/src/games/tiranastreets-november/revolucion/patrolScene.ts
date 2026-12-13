@@ -2,69 +2,7 @@ import * as THREE from 'three';
 import { patrolDelay } from './campaign.mjs';
 import { vehicleZ } from './formation.mjs';
 
-// A scene change on the final approach. The two parked hatchbacks retain
-// the original vehicle meshes and livery, including the actual glass shape.
-export function fracturedGlass(car: THREE.Group, index: number, name = 'glass') {
-  const pane = car.getObjectByName(name);
-  if (!(pane instanceof THREE.Mesh)) return;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 512;
-  const ctx = canvas.getContext('2d')!;
-  let seed = 27 + index;
-  const sample = () => (seed = (Math.imul(1664525,seed) + 1013904223) >>> 0) / 4294967296;
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-  ctx.fillStyle = '#49627872';
-  ctx.fillRect(0,0,512,512);
-  // Link the radial fissures into irregular islands with a bright edge
-  // and a darker facet. Project the texture across all of the split UVs.
-  for (const [cx,cy,count] of [[167,260,22], [400,153,12], [370,407,11]]) {
-    const rays = Array.from({length:count}, (_,i) => (i + .74*sample()) * Math.PI*2/count);
-    let last = rays.map(() => [cx,cy]);
-    for (let ring=0;ring<10;ring++) {
-      const next = rays.map(a => {
-        const radius = (ring+1)**1.61 * (12 + 5*sample());
-        return [cx + radius*Math.cos(a) + sample()*8, cy + radius*Math.sin(a) + sample()*8];
-      });
-      next.forEach(([x,y],i) => {
-        const j = (i+1) % count;
-        ctx.beginPath();
-        ctx.moveTo(last[i][0],last[i][1]);
-        ctx.lineTo(x,y);
-        if (sample() > .15 + ring*.075) ctx.lineTo(next[j][0],next[j][1]);
-        ctx.lineWidth = ring < 2 ? 2.6 : .75 + sample();
-        ctx.strokeStyle = sample()>.32 ? '#ecf8ffca' : '#add1e9b0';
-        ctx.stroke();
-        ctx.lineTo(last[j][0],last[j][1]);
-        ctx.fillStyle = sample() > .5 ? '#d2f5ff30' : '#03233725';
-        ctx.fill();
-      });
-      last = next;
-    }
-  }
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  map.anisotropy = 4;
-  // The overlay is a sibling of the vehicle, including when the GLB
-  // already belongs to a translated district group.
-  pane.updateWorldMatrix(true,false);
-  const local = pane.matrixWorld.clone();
-  if (car.parent) local.premultiply(car.parent.matrixWorld.clone().invert());
-  const geometry = pane.geometry.clone().applyMatrix4(local);
-  const { position, uv } = geometry.attributes;
-  for (let i=0;i<position.count;i++) {
-    const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
-    uv.setXY(i, .17 + (x - .64*z) * .63 + index*.27, (y-1.22)*1.35 + .5);
-  }
-  const material = new THREE.MeshBasicMaterial({
-    map, transparent:true, side:THREE.DoubleSide, depthWrite:false, toneMapped:false,
-    polygonOffset:true, polygonOffsetFactor:-2
-  });
-  const overlay = new THREE.Mesh(geometry, material);
-  overlay.renderOrder = 1;
-  return overlay;
-}
+import { modelFractures } from './paneFracture';
 
 // Two layers of turbulent, backlit smoke. Soft camera-facing edges keep
 // the silhouettes continuous as the camera passes from side to front.
@@ -120,8 +58,11 @@ export function plume(noise: THREE.DataTexture, seed: number) {
 
 function makeUnit(car: THREE.Group, side: number, index: number) {
   const group = new THREE.Group();
-  const glass = fracturedGlass(car, index);
-  if (glass) group.add(glass);
+  const glass = modelFractures(car,'glass','Patrol · glass chip');
+  if (glass) {
+    glass.staged.x*=side;
+    group.add(glass.group);
+  }
   group.add(car);
   const label = document.createElement('canvas');
   label.width = 512;
@@ -140,7 +81,7 @@ function makeUnit(car: THREE.Group, side: number, index: number) {
   plate.rotation.y = Math.PI;
   plate.position.set(0,.585,-2.082);
   group.add(plate);
-  return { group, glass, side };
+  return { group, glass, side, marks:glass ? [glass.staged] : [] };
 }
 
 export function plumeNoise() {
@@ -187,10 +128,7 @@ export function createPatrolScene(vehicle: () => THREE.Group, shadow: THREE.Mesh
       group.position.set(side*(gallery ? 1.92 : 6), 0, gallery ? -17 : vehicleZ);
       group.rotation.y = Math.PI + side*(gallery ? .44 : .25);
       const t = age - i * patrolDelay;
-      if (glass) {
-        glass.visible = t >= 0;
-        glass.material.opacity = reduced ? .94 : THREE.MathUtils.smoothstep(t,0,.21);
-      }
+      if (glass && (t>=0 || glass.group.children.length)) glass.update(unit.marks,t,reduced);
       const life = reduced ? 0 : THREE.MathUtils.smoothstep(t,.28,1.1) * (1 - THREE.MathUtils.smoothstep(t,6.7,10.3));
       const hot = life * (1-THREE.MathUtils.smoothstep(t,4.8,7.5));
       glow.visible = hot > 0;
@@ -203,5 +141,5 @@ export function createPatrolScene(vehicle: () => THREE.Group, shadow: THREE.Mesh
       }
     }
   }
-  return {group,update,dispose: () => noise.dispose()};
+  return {group,update,dispose() { for (const unit of units) unit.glass?.dispose(); noise.dispose(); }};
 }

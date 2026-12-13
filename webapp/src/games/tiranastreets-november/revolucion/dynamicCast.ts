@@ -197,7 +197,7 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
     },
     add(a: Agent, colour: number, floor: number, pitch: number, roll: number, stride: number, rally: number,
         phase: number, yaw: number, calm: boolean, cue: ReturnType<typeof streetPose>, x=a.x, z=a.z) {
-      const actor = a.faction === 'marcher' ? palette.get(colour)! : units.get(a.unit)!;
+      const actor = a.faction === 'marcher' ? palette.get(a.helper ? 1 : colour)! : units.get(a.unit)!;
       // A unit shared by several streets can fill its own batch before
       // the combined budget. Near actors are submitted first.
       if (actor.count >= capacity) return;
@@ -374,7 +374,19 @@ function playerMarker() {
 // materials before assigning a rig to another person or returning to Story.
 function cameraFade() {
   const materials = new Map<THREE.Material, THREE.Material>();
-  const touched = new Map<THREE.Mesh, THREE.Material>();
+  const sets = new Map<THREE.Material[], THREE.Material[]>();
+  const touched = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
+  function translucent(source: THREE.Material) {
+    let faded = materials.get(source);
+    if (!faded) {
+      faded = source.clone();
+      faded.transparent = true;
+      faded.opacity = .17;
+      faded.depthWrite = false;
+      materials.set(source, faded);
+    }
+    return faded;
+  }
   function restore() {
     touched.forEach((source,mesh) => { mesh.material = source; });
     touched.clear();
@@ -383,24 +395,21 @@ function cameraFade() {
     restore,
     fade(group: THREE.Group) {
       group.traverseVisible(mesh => {
-        if (!(mesh instanceof THREE.Mesh) || Array.isArray(mesh.material)) return;
-        const source: THREE.Material = mesh.material;
-        let faded = materials.get(source);
-        if (!faded) {
-          faded = source.clone();
-          faded.transparent = true;
-          faded.opacity = .17;
-          faded.depthWrite = false;
-          materials.set(source, faded);
-        }
+        if (!(mesh instanceof THREE.Mesh)) return;
+        const source = mesh.material;
         touched.set(mesh,source);
-        mesh.material = faded;
+        if (Array.isArray(source)) {
+          let faded = sets.get(source);
+          if (!faded) sets.set(source,faded=source.map(translucent));
+          mesh.material = faded;
+        } else mesh.material = translucent(source);
       });
     },
     dispose() {
       restore();
       for (const material of materials.values()) material.dispose();
       materials.clear();
+      sets.clear();
     }
   };
 }
@@ -446,6 +455,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
     fade.restore();
     for (const entry of roster) {
       entry.balance?.restore();
+      if ('seed' in entry.actor) entry.actor.outfit?.clear();
       if (entry.skin) entry.skin.material = entry.wardrobe!;
       entry.actor.group.rotation.set(0,0,0,'XYZ');
       entry.actor.group.visible = false;
@@ -528,7 +538,11 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       // The single visible emitter borrows a normal FNSH slot even in
       // overview. Keep the eight-key atlas and the existing rig budget.
       pose.beacon = !travelling && a.unit === 'fnsh' ? starGesture(march.duel?.light,a.id) : 0;
-      pose.distance = pose.beacon ? -1 : Math.min(distance,eye) * (involved ? .18 : performing ? .34 : pose.slot ? .72 : 1);
+      // Keep nearby volunteers and the people receiving help in the rig
+      // budget. Beyond the street, their red silhouette uses the atlas.
+      const priority = a.helper ? .065 : a.injury || a.eyeSting ? .24 : 1;
+      pose.distance = pose.beacon ? -1 : Math.min(distance,eye) *
+        Math.min(priority,involved ? .18 : performing ? .34 : pose.slot ? .72 : 1);
       order.push(a);
     }
     order.sort((a,b) => poses[a.id].distance - poses[b.id].distance);
@@ -543,6 +557,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
     }
     for (const entry of roster) {
       if (entry.owner >= 0 && !poses[entry.owner].selected) {
+        if ('seed' in entry.actor) entry.actor.outfit?.clear();
         poses[entry.owner].slot = undefined;
         entry.owner = -1;
       }
@@ -556,20 +571,23 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
           pose.slot = actor;
           actor.owner = a.id;
           actor.elapsed = .12;
-          if (actor.skin) actor.skin.material = wardrobe.get(pose.colour)!;
+          if (actor.skin) actor.skin.material = wardrobe.get(a.helper ? 1 : pose.colour)!;
+          if ('seed' in actor.actor) actor.actor.outfit?.assign(a.id,!!a.helper);
         }
       }
       const cue = pose.street;
       if (s.mode === 'free' && !travelling) sampleStreetPose(cue,a,s.crowd.agents,march.contact,march.elapsed,dt,calm,pose.beacon);
       else cue.yaw = ensembleYaw(a);
       const involved = !travelling && (a.id === march.contact?.ownerId || a.id === march.contact?.releasedId || cue.pair || cue.held);
-      const engaged = !!involved || !!cue.beacon || posing(a.duel) || !!a.duel?.panelHit;
-      const down = calm ? 0 : fallPose(a.duel?.fall);
+      const waterFall = (a.slipAge ?? -1) >= 0 ? 1.3-a.slipAge : 0;
+      const engaged = !!involved || !!cue.beacon || posing(a.duel) || !!a.duel?.panelHit ||
+        !!(a.aiding || a.eyeSting || a.injury || waterFall);
+      const down = calm ? 0 : fallPose(waterFall || a.duel?.fall);
       const fall = calm || down ? 0 : a.state === 'stumble' ? smoothstep(a.stateTime,0,.42) :
         a.state === 'recover' ? 1 - smoothstep(a.stateTime,.08,.82) : 0;
       const flinch = a.state === 'react' && !a.duel?.panelHit ? Math.sin(Math.PI * smoothstep(a.stateTime,0,.31)) : 0;
       const press = a.state === 'contact' ? smoothstep(a.stateTime,0,.15)*(1-cue.pair) : 0;
-      const yaw = cue.yaw + yawOffset;
+      const yaw = (a.helper && a.aiding ? a.yaw : cue.yaw) + yawOffset;
       const glow = a.duel?.flareCue ?? 0;
       if (glow > 0) {
         const r = (.94 + (calm ? 0 : .07 * Math.sin(glow*6))) * Math.min(1,glow*3);
@@ -584,6 +602,12 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         const impact = pose.slot ? 0 : .168*Math.sin(Math.PI*smoothstep(reaction,0,.4));
         pitch = (dz*Math.cos(yaw)+dx*Math.sin(yaw))*impact;
         roll = (dz*Math.sin(yaw)-dx*Math.cos(yaw))*impact;
+      }
+      const eyes = smoothstep(a.eyeSting ?? 0,0,.45);
+      const hurt = smoothstep(a.injury ?? 0,0,.48);
+      if (!calm && a.faction === 'marcher' && !a.helper && !down && !fall) {
+        pitch -= .07*hurt + .075*eyes;
+        roll += .04*eyes;
       }
       const speed = Math.min(1,Math.hypot(a.vx,a.vz)/1.75);
       pose.stride = damp(pose.stride,speed*(1-fall-down),12,dt);
@@ -612,17 +636,27 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       const x = pose.x-march.player.x, z = pose.z-march.player.z;
       const ahead = x*forward-z*right;
       const side = Math.abs(x*right+z*forward);
-      const hideProp = engaged || (first ? ahead < 2.8 && side < 1.9 : follow && ahead < 1.5 && side < 1.9);
+      const hideProp = !!a.helper || engaged || (first ? ahead < 2.8 && side < 1.9 : follow && ahead < 1.5 && side < 1.9);
       const between = follow && ahead < -.1 && ahead > -boom && side < .56 &&
         1.1 - ahead*(camera.position.y-1.1)/boom < 1.96;
       const ally = a.faction === 'marcher';
       const atLens = first && ahead > 0 && ahead < (ally ? 1.97 : .91) && side < .51;
       entry.elapsed += dt;
       const interval = pose.distance < 25 ? 0 : pose.distance < 64 ? 1/30 : 1/15;
+      const volunteer = 'seed' in actor && actor.outfit?.volunteer;
+      if (volunteer) {
+        if (entry.elapsed>=interval || engaged || fall) {
+          volunteer.pose(a, march.elapsed,pose.stride,pose.phase*Math.PI/2,Math.max(fall,down),calm);
+          entry.elapsed=0;
+        }
+        if (atLens || between) fade.fade(group);
+        continue;
+      }
       if (engaged || entry.elapsed >= interval || fall || flinch || entry.hideProp !== hideProp) {
         if ('seed' in actor) {
           const handsFree = a.duel?.action ? 1-joinWeight(a.duel.action) : 1-Math.max(cue.pair,cue.held);
-          actor.animate(march.elapsed,pose.stride,pose.rally*handsFree,-1,.57*Math.max(fall,flinch,press*handsFree),hideProp);
+          actor.animate(march.elapsed,pose.stride,pose.rally*handsFree,-1,.57*Math.max(fall,flinch,press*handsFree),
+            hideProp,a.aiding,eyes,hurt);
         }
         else actor.animate(entry.elapsed,pose.stride,Math.max(a.shield,flinch,press),0,retreat);
         entry.hideProp = hideProp;
@@ -630,7 +664,9 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       }
       // Reuse the planted-foot pose on street slips, keeping the old
       // stumble/recover timing independent of the arcade simulation.
-      if (fall && actor.arcade) {
+      if (waterFall && !calm && actor.arcade) {
+        actor.arcade({...a.duel,fall:waterFall},calm);
+      } else if (fall && actor.arcade) {
         const remaining = a.state === 'stumble' ? 1.3 - .39*Math.min(1,a.stateTime/.42) :
           .68 * (1 - Math.max(0,a.stateTime-.08)/.74);
         actor.arcade({...a.duel,fall:remaining},calm);

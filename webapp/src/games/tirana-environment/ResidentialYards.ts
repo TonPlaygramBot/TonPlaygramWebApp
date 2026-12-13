@@ -7,6 +7,7 @@ import {yardMaterial} from './yardMaterial';
 import {paintEntrance} from './yardEntrance';
 import {appendWindowFront} from './yardScreens';
 import {createYardGarden} from './yardGarden';
+import {appendGateArbour} from './gateArbour';
 import {paintYard} from './YardArt';
 import {RESIDENTIAL_YARD_ROWS} from './residentialYardData.mjs';
 
@@ -105,6 +106,7 @@ export class ResidentialYards {
       const house=this.homes.get(row[7]);
       if (house) {
         sites.push([house,row[7]]);
+        if(near)appendGateArbour(row,block.x,block.z,detail,colours);
         const front=paintEntrance(row,house,near,box);
         if(front)appendWindowFront(front,block.x,block.z,detail,colours);
       }

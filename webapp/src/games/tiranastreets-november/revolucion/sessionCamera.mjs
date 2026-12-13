@@ -15,7 +15,7 @@ export function startCamera() {
   return {
     kind: /** @type {typeof views[number]} */ ('follow'),
     yaw: 0, pitch: pitchRange.follow[0], zoom: 1,
-    x: 0, z: 0, detached: false, arcade:false
+    x: 0, z: 0, detached: false, arcade:false, focusLoad:0
   };
 }
 
@@ -35,9 +35,13 @@ export function nextCamera(view) {
 export function turnCamera(view, right, up) {
   const [, low, high] = view.arcade && view.kind !== 'overview' && view.kind !== 'spectator'
     ? [0,-.94,.72] : pitchRange[view.kind];
-  const yaw = view.yaw + right;
+  // The reticle stays on the actual view axis. A short loss of focus
+  // makes small camera corrections heavier without moving a still view.
+  const control = view.arcade && view.kind !== 'overview' && view.kind !== 'spectator'
+    ? 1 - .46 * (view.focusLoad || 0) : 1;
+  const yaw = view.yaw + right * control;
   view.yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
-  view.pitch = clamp(view.pitch + up, low, high);
+  view.pitch = clamp(view.pitch + up * control, low, high);
 }
 
 /** @param {SessionCamera} view */

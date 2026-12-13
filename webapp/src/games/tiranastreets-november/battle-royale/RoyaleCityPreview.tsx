@@ -4,6 +4,7 @@ import {ROYALE_DEFAULT_LOADOUT,ROYALE_LOADOUT_CHOICES,canPickRoyaleItem,validRoy
 import {royaleRecap} from './royaleRecap.mjs';
 import {royaleWeatherForRound} from './royaleWeather.mjs';
 import RoyaleWeeklyChallenges from './RoyaleWeeklyChallenges';
+import {RelayReadout} from './RelayReadout';
 import {RoyaleMiniMap} from './RoyaleMiniMap';
 import {CarriedWeaponHud} from '../CarriedWeaponHud';
 import {WEAPON_BY_ID} from '../shared/weapons.mjs';
@@ -147,6 +148,7 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
     <label><input type="radio" name="royale-local-mode" checked={matchMode==='duo'} onChange={()=>setMatchMode('duo')}/> Duo Vs AI</label>
     <small>{matchMode==='duo'?'One AI teammate and 28 rivals':'Turi alone against 29 rivals'}</small>
    </fieldset>
+   <small className="tsc-relay-tip">Up to three timed relays appear as mint chevrons. Stay in the circle on foot for 1.5 s to restore HP, then armor.{matchMode==='duo'?' Nearby teammates also recover HP.':''}</small>
    <small>Next conditions: {royaleWeatherForRound(nextWeatherRound.current)?.name}</small>
    <button type="button" onClick={start} disabled={!validRoyaleLoadout(loadout)}>Start match</button>
 
@@ -163,7 +165,8 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
     {view.royale.allyCue.active?'ALLY FOLLOWING':view.royale.allyCue.cooldown>0?`COME HERE · ${Math.ceil(view.royale.allyCue.cooldown)}s`:'COME HERE'}
   </button>}
   {activeMatch&&view?.royaleZone&&player&&<aside className="tsc-royale-info-rail" aria-label="Zone and supplies">
-   <RoyaleMiniMap zone={view.royaleZone} brief={view.royaleZoneBrief} player={player} roads={WORLD.roads} supply={view.royaleSupply} ally={view.royale?.ally}/>
+   <RoyaleMiniMap zone={view.royaleZone} brief={view.royaleZoneBrief} player={player} roads={WORLD.roads} supply={view.royaleSupply} ally={view.royale?.ally} relay={view.royale?.relay}/>
+   {view.royale?.relay&&<RelayReadout relay={view.royale.relay} player={player} driving={!!car}/>}
   {view?.royaleSupply&&<div className={`tsc-royale-supply ${view.royaleSupply.kind==='bonus'?'is-bonus':''}`}>
    {view.royaleSupply.canClaim?<button type="button" onClick={()=>runtime.current?.action('royale-supply')}>{view.royaleSupply.kind==='roof'?'OPEN ROOFTOP MEDKIT':view.royaleSupply.cache==='gear'?'OPEN GEAR + MEDS':'OPEN MEDICAL SUPPLY'}</button>:
     view.royaleSupply.kind==='roof'?<span>ROOFTOP MEDKIT</span>:<span role="status">{view.royaleSupply.status==='incoming'?(view.royaleSupply.carrier==='helicopter'?'HELICOPTER SUPPLY INCOMING':'PLANE SUPPLY INCOMING'):(view.royaleSupply.cache==='gear'?'GEAR + MEDS AVAILABLE':'MEDICAL SUPPLY AVAILABLE')} · {view.royaleSupply.seconds}s</span>}
@@ -219,6 +222,7 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
      <div><dt>Time</dt><dd>{recap.time}</dd></div>
      {recap.survivors!==null&&<div><dt>Opponents left</dt><dd>{recap.survivors}</dd></div>}
     </dl>
+    {!!view?.royale?.relayCount&&<p>Relays secured · {view.royale.relayCount}/3{view.royale.relayShares>0?` · Ally heals ${view.royale.relayShares}`:''}</p>}
     <button type="button" className="tsc-recap-primary" onClick={()=>restart(true)}>Play again · same loadout</button>
     <button type="button" onClick={()=>restart()}>Return to loadout</button>
     {recapReplayAvailable&&<button type="button" onClick={playRecapReplay}>Watch replay again</button>}

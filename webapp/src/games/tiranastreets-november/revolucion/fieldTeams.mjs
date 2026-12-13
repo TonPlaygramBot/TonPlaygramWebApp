@@ -1,0 +1,211 @@
+import { clearPath } from './arcadePhysics.mjs';
+import { hasBonus } from './gear.mjs';
+import { mistRadius } from './mistLight.mjs';
+import { createPress, stepPress } from './newsroom.mjs';
+
+// Patient keys are local to this gathering. Zero and above are existing
+// marcher IDs, -1 is the player and -2..-4 are the three camera operators.
+export const noPatient=-5;
+export function careState() {
+  return {injury:0, eyeSting:0, help:0, assigned:-1, immune:0, exposure:0};
+}
+export function volunteerState() {
+  return {...careState(), helper:false, aiding:0, patient:noPatient, slipAge:-1,
+    divert:0, helpingGoal:{x:0,z:0}, assistYaw:0, seenFall:false};
+}
+export function createField(crowd) {
+  const marchers=crowd.agents.filter(a=>a.side>0);
+  const helpers=[];
+  // Preserve the live crowd budget, IDs, seeds and the front of the march.
+  for (const fraction of (marchers.length>55 ? [.38,.57,.76,.92] : marchers.length>30 ? [.44,.66,.86] : [.52,.83])) {
+    const a=marchers[Math.floor(fraction*marchers.length)];
+    a.helper=true;
+    helpers.push(a.id);
+  }
+  return {helpers, press:createPress(), assisted:0, awarded:0,
+    player:{...careState(), x:0,z:0, seenFall:false, incidentX:0, incidentZ:0, retreat:false}};
+}
+
+function release(h,p) {
+  if (p && p.assigned===h.id) { p.assigned=-1; p.help=0; }
+  h.patient=noPatient;
+  h.aiding=0;
+}
+
+export function resetField(field,crowd) {
+  if (!field) return;
+  for (const a of crowd.agents) {
+    a.aiding=a.divert=0;
+    a.patient=noPatient;
+    a.assigned=-1;
+    a.help=0;
+  }
+  for (const p of field.press.crew) {
+    p.assigned=-1;
+    p.injury=p.help=p.stagger=p.rest=p.wet=0;
+    p.slipAge=-1;
+  }
+  Object.assign(field.player,careState(),{retreat:false,seenFall:false});
+  field.awarded=0;
+}
+
+const squareDistance=(a,b)=>(a.x-b.x)**2+(a.z-b.z)**2;
+const eligible=p=>p && !p.hidden && p.visible!==false && !p.held && !p.paired &&
+  !p.helper && !p.duel?.action && (p.injury>0 || p.eyeSting>0);
+
+function recover(p,dt) {
+  p.immune=Math.max(0,p.immune-dt);
+  p.eyeSting=Math.max(0,p.eyeSting-dt);
+  p.injury=Math.max(0,p.injury-dt);
+}
+
+function sampleEyes(p,cloud,s,dt,rate) {
+  if (p.immune || p.helper || p.eyeSting) return;
+  const near=cloud.phase==='cloud' && squareDistance(p,cloud)<mistRadius**2 && clearPath(s,p,cloud);
+  p.exposure=Math.max(0,p.exposure+(near ? rate : -1)*dt);
+  if (p.exposure>.35) {
+    p.eyeSting=5.4;
+    p.exposure=0;
+  }
+}
+
+function patient(s,key) {
+  const field=s.session.field;
+  return key===-1 ? field.player : key<0 ? field.press.crew[-key-2] : s.session.crowd.agents[key];
+}
+
+function selectPatient(s,h) {
+  const u=s.session, field=u.field;
+  let key=noPatient, best=Infinity;
+  function consider(p,id) {
+    if (!eligible(p) || p.assigned!==-1 || Math.abs((h.level??0)-(p.level??0))>.35) return;
+    const d2=squareDistance(h,p);
+    const score=d2-(id===-1?180:p.injury?8:0);
+    if (d2>20*20 || score>=best || !clearPath(s,h,p)) return;
+    best=score;
+    key=id;
+  }
+  consider(field.player,-1);
+  for (const a of u.crowd.agents) if (a.side>0) consider(a,a.id);
+  for (let i=0;i<field.press.crew.length;i++) consider(field.press.crew[i],-2-i);
+  if (key===noPatient) return;
+  h.patient=key;
+  const p=patient(s,key);
+  p.assigned=h.id;
+  return p;
+}
+
+function help(s,h,dt) {
+  let p=patient(s,h.patient);
+  if (h.held || h.paired || h.injury || h.slipAge>=0 || h.state==='stumble' ||
+      h.state==='recover' || h.duel?.fall || h.duel?.stun || h.divert>0 || h.hidden ||
+      h.visible===false || h.duel?.action) {
+    release(h,p);
+    return;
+  }
+  if (p && (!eligible(p) || p.assigned!==h.id || squareDistance(h,p)>22**2 ||
+      Math.abs((h.level??0)-(p.level??0))>.35 || !clearPath(s,h,p))) {
+    release(h,p);
+    p=undefined;
+  }
+  if (!p && (s.session.crowd.tick+h.id)%6===0) p=selectPatient(s,h);
+  if (!p) return;
+  const dx=h.x-p.x,dz=h.z-p.z,d=Math.hypot(dx,dz);
+  h.helpingGoal.x=p.x+dx*.91/(d||1);
+  h.helpingGoal.z=p.z+dz*.91/(d||1);
+  h.assistYaw=Math.atan2(dx,dz);
+  h.chanting=h.closing=false;
+  h.surge=0;
+  const field=s.session.field;
+  const helpingPlayer=h.patient===-1;
+  const ready=d<1.4 && !(p.slipAge>=0) && !p.duel?.fall &&
+    (!helpingPlayer || (s.slip.age<0 && !s.contact.risk && !field.player.retreat &&
+      Math.hypot(s.player.vx,s.player.vz)<1.45 && !s.duel.player.fall));
+  h.aiding=Math.min(1,Math.max(0,h.aiding+(ready ? 5 : -7)*dt));
+  // Stay together briefly. Walking away breaks the continuous assist.
+  p.help=ready ? p.help+dt : 0;
+  if (p.help<1.2) return;
+  p.eyeSting=p.injury=0;
+  p.immune=4;
+  field.assisted++;
+  if (helpingPlayer) {
+    s.resolve=Math.min(100,s.resolve+12);
+    s.stamina=Math.min(100,s.stamina+22);
+    s.blur=0;
+    field.awarded=2;
+    s.events.push('pickup');
+  } else if (p.side>0) {
+    p.stamina=Math.min(100,p.stamina+18);
+    p.morale=Math.min(100,p.morale+12);
+  }
+  release(h,p);
+}
+
+// A warning precedes the moving water patch. Reaction delay and willingness
+// vary per person. Some step aside in time, some are caught mid-stride.
+export function avoidWave(a,frame,dt) {
+  a.divert=Math.max(0,a.divert-dt);
+  if (a.slipAge>=0) {
+    a.slipAge+=dt;
+    if (a.slipAge>=1.3) a.slipAge=-1;
+  }
+  if (a.side<0 || a.held || a.paired || a.slipAge>=0 || a.duel?.action ||
+      a.duel?.fall || a.stamina<18) return;
+  for (const h of frame.hazards) {
+    if (h.type!=='water' || h.age<-.9+.12*a.phase || h.age>.99 ||
+        a.z<h.z-.75 || a.z>h.z+8 || Math.abs(h.x-a.x)>3.8) continue;
+    a.helpingGoal.x=h.x+(Math.sign(a.x-h.x)||1)*(4.45+.07*a.phase);
+    a.helpingGoal.z=Math.min(2.6,a.z+.64);
+    a.divert=.36;
+    a.surge=0;
+  }
+}
+
+export function stepField(s,dt,effects) {
+  const u=s.session, f=u.field;
+  if (!f || dt<=0) return;
+  stepPress(s,dt,effects);
+  f.awarded=Math.max(0,f.awarded-dt);
+  const p=f.player;
+  p.x=s.player.x; p.z=s.player.z;
+  recover(p,dt);
+  const falling=s.slip.age>=0 || s.duel.player.fall>0;
+  if (falling && !p.seenFall && !p.immune && !p.injury) {
+    p.injury=10;
+    p.incidentX=p.x;
+    p.incidentZ=p.z;
+    p.retreat=true;
+  }
+  p.seenFall=falling;
+  // Turi retains steering. Leave the contact spot before accepting help.
+  if (p.retreat && (!p.injury || (p.x-p.incidentX)**2+(p.z-p.incidentZ)**2>=1.8**2)) p.retreat=false;
+  if (!s.starMist?.glove.taken && u.camera.kind!=='spectator') {
+    sampleEyes(p,s.duel.light,s,dt,hasBonus(s.equipped,'goggles')?.25:1);
+  } else p.exposure=0;
+  for (const a of u.crowd.agents) {
+    if (a.side<0) continue;
+    recover(a,dt);
+    if (!a.helper) {
+      sampleEyes(a,s.duel.light,s,dt,1);
+      const fallen=a.duel?.fall>0;
+      if (fallen && !a.seenFall && !a.immune) a.injury=7;
+      a.seenFall=fallen;
+    }
+  }
+  for (const op of f.press.crew) recover(op,dt);
+  for (const id of f.helpers) help(s,u.crowd.agents[id],dt);
+}
+
+export function aidLabel(s) {
+  const f=s.session?.field;
+  if (!f || s.tour?.walking || s.session.camera.kind==='spectator') return '';
+  const p=f.player;
+  if (!p.injury && !p.eyeSting) return f.awarded ? 'Ndihma u dha' : '';
+  if (s.slip.age>=0) return 'Po rimerr ekuilibrin';
+  if (p.retreat) return 'Largohu pak për ndihmë';
+  if (p.help>0) return 'Po merr ndihmë · '+Math.min(99,Math.floor(p.help/1.2*100))+'%';
+  const h=s.session.crowd.agents[p.assigned];
+  if (!h) return 'Rimëkëmbje · '+Math.ceil(Math.max(p.injury,p.eyeSting))+' s';
+  const yaw=Math.atan2(h.x-p.x,p.z-h.z)-s.session.camera.yaw;
+  return 'Shamikuqja '+Math.ceil(Math.sqrt(squareDistance(h,p)))+' m '+ '↑↗→↘↓↙←↖'[(Math.round(4*yaw/Math.PI)+8)%8];
+}

@@ -314,3 +314,59 @@ it('carries both fleets through a rotated district boundary using shared instanc
   shadow.geometry.dispose();
   shadow.material.dispose();
 });
+
+it('attaches the live spray to the current patch in the rotated district, independent of camera and render time', () => {
+  const {fleet, street, shadow}=fixture();
+  street.position.set(-138,.35,721);
+  street.rotation.y=-1.29;
+  for (const tank of createTrucks(0)) {
+    const mount=fleet[tank.model];
+    mount.position.set(tank.x,0,tank.z);
+    mount.rotation.y=tank.yaw;
+    const jet=mount.getObjectByName('Windblown water') as THREE.Mesh<THREE.InstancedBufferGeometry,THREE.ShaderMaterial>;
+    const {start,end,head,intensity,clock,live}=jet.material.uniforms;
+    const patch={type:'water',source:tank.model,x:-3,z:tank.z+1.3,age:.2};
+    const show=(reduced=false)=>fleet.update(178,reduced,false,[tank],0,true,undefined,[patch]);
+    show();
+    expect(jet.visible).toBe(false);
+    tank.state='flow';
+    tank.flowAge=.2;
+    for (const invalid of [{...patch, age:-.1}, {...patch, source:'unrelated'}, {...patch, type:'mist'}]) {
+      fleet.update(177,false,false,[tank],0,true,undefined,[invalid]);
+      expect(jet.visible).toBe(false);
+    }
+    for(const [age,x] of [[.2,-3],[1.3,0],[2.4,3]]) {
+      patch.age=tank.flowAge=age;
+      patch.x=x;
+      patch.z=tank.z+6.5*age;
+      show();
+      expect(jet.visible).toBe(true);
+      expect(head.value).toBe(1);
+      expect(live.value).toBe(true);
+      expect(clock.value).toBe(age);
+      expect(start.value.y).toBeGreaterThan(3);
+      const splash=street.localToWorld(new THREE.Vector3(x,.12,patch.z));
+      expect(jet.localToWorld(end.value.clone()).distanceTo(splash)).toBeLessThan(1e-6);
+      show(true);
+      expect(clock.value).toBe(0);
+      expect(jet.localToWorld(end.value.clone()).distanceTo(splash)).toBeLessThan(1e-6);
+    }
+    patch.age=tank.flowAge=2.96;
+    show();
+    expect(intensity.value).toBeLessThan(.1);
+    fleet.update(180,false,false,[tank],0,true,undefined,[]);
+    expect(jet.visible).toBe(false);
+    tank.offStreet=true;
+    show();
+    expect(jet.visible).toBe(false);
+    tank.offStreet=false;
+    fleet.update(180,false,true,[tank]);
+    expect(live.value).toBe(false);
+    expect(jet.visible).toBe(true);
+    expect(intensity.value).toBe(1);
+    expect(end.value.y).toBeGreaterThan(3);
+  }
+  fleet.dispose();
+  shadow.geometry.dispose();
+  shadow.material.dispose();
+});

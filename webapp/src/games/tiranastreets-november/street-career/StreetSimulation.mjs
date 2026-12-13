@@ -1,5 +1,6 @@
 import {LanaJetSki,LANA_JET_SKI_DOCKS} from './lanaJetSki.mjs';
 import {LanaBridgeWalk} from './lanaBridgeWalk.mjs';
+import {DistrictDispatch} from './districtDispatch.mjs';
 import {MarketDelivery} from './marketDelivery.mjs';
 import {BuildingAccessSimulation} from './BuildingAccessSimulation.mjs';
 import {CityEconomySimulation} from './CityEconomySimulation.mjs';
@@ -89,6 +90,7 @@ export class StreetSimulation {
     this.economy = new CityEconomySimulation(this);
     this.lanaSki = civicWalk ? new LanaJetSki(this) : null;
     this.lanaBridgeWalk = civicWalk ? new LanaBridgeWalk() : null;
+    this.dispatch = civicWalk && state.mode==='solo' ? new DistrictDispatch() : null;
     this.marketDelivery = civicWalk ? new MarketDelivery() : null;
     this.reneaResponse = new ReneaResponseSimulation(this);
     this.arrest = new ArrestSimulation(this);
@@ -163,6 +165,7 @@ export class StreetSimulation {
     if(this.player.health<=0 || this.player.arrest || !startSessionMission(this.state,id,difficulty))return false;
     this.lanaSki?.returnToBank();
     this.mission=MISSIONS.find(m=>m.id===id)||FREE_ROAM;
+    this.dispatch?.clearReadings();
     if(this.marketDelivery){
       this.marketDelivery.leg=null;
       const car=this.mission.type==='free'&&this.state.cars.find(c=>c.id===this.player.carId);
@@ -310,6 +313,10 @@ export class StreetSimulation {
     }else{
       this.arrest.step(dt);
       this.economy.step(dt);
+      if(this.mission.type==='free' && this.dispatch?.active?.stage) {
+        const player=this.player;
+        this.dispatch.tick(dt,player,player.carId ? s.cars.find(c=>c.id===player.carId) : null);
+      }
       this.reneaResponse.step(dt);
     }
     if(this.arrest.locked){this.lanaSki?.returnToBank();return;}
@@ -547,6 +554,9 @@ export class StreetSimulation {
   civicWalkTask() {
     return this.mission.type==='free' ? this.lanaBridgeWalk?.mapTask() : undefined;
   }
+  dispatchTask() {
+    return this.mission.type==='free' ? this.dispatch?.task() : undefined;
+  }
   marketDeliveryTask() {
     if(this.mission.type!=='free'||!this.marketDelivery)return undefined;
     const p=this.player;
@@ -704,6 +714,14 @@ export class StreetSimulation {
       const inside = dist(p,shop)<4;
       const entrance = {x:shop.x,z:shop.z+(inside?0:3),y:inside?(shop.y??groundHeight(shop.x,shop.z))+.9:groundHeight(shop.x,shop.z+3)+.9};
       add(shop.id || 'arsenal', 'SHOP · WEAPONS & AMMO', entrance, 6, 50, 'arsenal');
+    }
+    const delivery=this.mission.type==='free' && this.dispatch?.target;
+    if(delivery && !b.aim && b.grounded && p.health>0 && !p.arrest && dist(p,delivery)<4) {
+      const y=this.world.surface(delivery.x,delivery.z);
+      if(Math.abs(b.y-y)<1.5) {
+        add(this.dispatch.targetId,this.dispatch.active.stage ? 'DORËZO PAKON' : 'MERR PAKOT',
+          {...delivery,y:y+1.2},4,92,'courier');
+      }
     }
     // Civic observation never takes priority over a car, store or job.
     const walkStop=this.mission.type==='free'?this.lanaBridgeWalk?.stop:null;
@@ -1266,6 +1284,14 @@ export class StreetSimulation {
     );
     if (!live) {
       this.body.notice = 'Move closer and try again';
+      return;
+    }
+    if (live.kind === 'courier') {
+      const notice=this.dispatch?.visit(live.targetId,this.player);
+      if(notice) {
+        this.body.notice=notice;
+        this.event('checkpoint',{targetId:live.targetId});
+      }
       return;
     }
     if (live.kind === 'civic-market') {

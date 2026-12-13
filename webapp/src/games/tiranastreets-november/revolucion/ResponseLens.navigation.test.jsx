@@ -51,3 +51,40 @@ test('camera-relative contact, wet and sting are independent and do not replace 
   }
   expect(lens.current).toBeNull();
 });
+
+test('vision and aim cues follow separate equipment, pause and the active camera',()=>{
+  const lens=createRef();
+  const root=createRoot(document.createElement('main'));
+  try {
+    act(()=>root.render(<ResponseLens lens={lens}/>));
+    const node=lens.current;
+    const s=begin(0,false,preset('free'));
+    Object.assign(s.session.camera,{kind:'first',arcade:true});
+    Object.assign(s.duel.light,{phase:'cloud',x:0,y:.22,z:-.8,age:.1});
+    const update=()=>{
+      for(let i=0;i<60;i++)stepResponse(s,1/60);
+      drawResponse(node,s);
+    };
+    update();
+    expect(node.dataset.veil).toBe('true');
+    expect(node.dataset.focus).toBe('true');
+    expect(node.style.getPropertyValue('--veil')).toBe('1.000');
+    const frozen=node.outerHTML;
+    stepResponse(s,0);
+    drawResponse(node,s);
+    expect(node.outerHTML).toBe(frozen);
+    s.equipped.goggles=true;
+    update();
+    expect(node.dataset.veil).toBe('false');
+    expect(node.dataset.focus).toBe('true');
+    s.equipped.mask=true;
+    update();
+    expect(node.dataset.focus).toBe('false');
+    s.session.camera.kind='spectator';
+    drawResponse(node,s);
+    expect(node.hidden).toBe(true);
+  } finally {
+    act(()=>root.unmount());
+  }
+  expect(lens.current).toBeNull();
+});

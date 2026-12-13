@@ -12,13 +12,22 @@ export function buildRoyaleMiniMapRoads(roads,center){
  }
  return {local:local.join(' '),major:major.join(' ')};
 }
-export function projectRoyaleMiniMap(player,zone){
+// Roads stay cached at the original scale. Slide the virtual camera off
+// the touchdown point as the ring tightens and magnify the last streets.
+export function royaleMapFrame(zone){
+ const anchorX=zone.anchorX??zone.x,anchorZ=zone.anchorZ??zone.z;
+ const blend=Math.max(0,Math.min(1,(115-zone.radius)/40));
+ const x=anchorX+(zone.x-anchorX)*blend,z=anchorZ+(zone.z-anchorZ)*blend;
+ const zoom=Math.max(1,Math.min(9,115/Math.max(zone.radius,1)));
+ return {x,z,zoom,roadX:CENTER-(CENTER+(x-anchorX)*SCALE)*zoom,roadY:CENTER-(CENTER+(z-anchorZ)*SCALE)*zoom};
+}
+export function projectRoyaleMiniMap(player,zone,frame){
  const dx=player.x-zone.x,dz=player.z-zone.z,d=Math.hypot(dx,dz);
- const mapCenter={x:zone.anchorX??zone.x,z:zone.anchorZ??zone.z};
- const [x,y]=xy(player.x,player.z,mapCenter);
- const [ringX,ringY]=xy(zone.x,zone.z,mapCenter);
+ const mapCenter=frame??{x:zone.anchorX??zone.x,z:zone.anchorZ??zone.z},scale=SCALE*(frame?.zoom??1);
+ const x=CENTER+(player.x-mapCenter.x)*scale,y=CENTER+(player.z-mapCenter.z)*scale;
+ const ringX=CENTER+(zone.x-mapCenter.x)*scale,ringY=CENTER+(zone.z-mapCenter.z)*scale;
  const edgeLimit=SIZE/2-7;
  const fit=Math.min(1,edgeLimit/Math.max(1,Math.abs(x-CENTER),Math.abs(y-CENTER)));
  return {x:CENTER+(x-CENTER)*fit,y:CENTER+(y-CENTER)*fit,heading:-player.heading*180/Math.PI,
-  radius:zone.radius*SCALE,ringX,ringY,outside:d>zone.radius,offMap:fit<1};
+  radius:zone.radius*scale,ringX,ringY,outside:d>zone.radius,offMap:fit<1};
 }

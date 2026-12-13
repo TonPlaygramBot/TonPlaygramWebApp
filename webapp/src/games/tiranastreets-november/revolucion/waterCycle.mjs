@@ -49,6 +49,8 @@ export function createTrucks(stage, district = -1) {
     ...bay, id: bay.model + (bay.reserveUnit ? '-2' : '-1'),
     homeZ: bay.z, colour: 0, painted: false, energy: truckCapacity,
     recovery: 0, exitZ: bay.z, scored: false, lastRound: -1, lastVolley: -1, flash: 0,
+    glassHits: /** @type {import('./parkedVan.mjs').GlassContact[]} */ ([]),
+    glassTime: 0,
     water: 1, flowAge: 0, travelAge: 0,
     drainAge: 0, reserve: 0, offStreet: false,
     state: /** @type {TruckState} */ ('parked')
@@ -145,6 +147,7 @@ export function serviceTruck(t, remaining) {
     t.state = 'parked';
     t.water = 1;
     t.energy = truckCapacity;
+    if (t.glassHits) t.glassHits.length=0;
     t.reserve = 0;
     t.z = t.homeZ;
     t.travelAge = 0;
@@ -177,6 +180,7 @@ export function serviceTruck(t, remaining) {
 
 export function moveTrucks(trucks, dt) {
   for (const truck of trucks) {
+    if (truck.glassHits?.length) truck.glassTime+=dt;
     if (truck.flash > 0) truck.flash = Math.max(0, truck.flash - dt);
     if (truck.recovery > 0) {
       serviceTruck(truck, truck.recovery - dt);

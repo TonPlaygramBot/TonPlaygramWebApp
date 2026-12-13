@@ -8,6 +8,7 @@ import {ROYALE_HUMANS} from '../battle-royale/royaleHumanRoster.mjs';
 import {assignCarriedSlot,carryEligible,canSelectCarriedItem} from '../shared/carriedLoadout.mjs';
 import {reserveCapacity} from '../shared/ammunition.mjs';
 import {arcadeActionCue} from './arcadeActionCue.mjs';
+import {normalizeDispatch,type DispatchCommand} from './districtDispatch.mjs';
 import {operationTarget} from './operationRoute.mjs';
 import {StreetRouteRefresh} from './streetRouteRefresh.mjs';
 import {VehicleRadio, type RadioSnapshot} from '../radio/VehicleRadio';
@@ -116,12 +117,45 @@ export class StreetCareerRuntime {
   routeNotice = '';
   private mapGraphs = new Map<string, ReturnType<typeof buildMapGraph>>();
   private routeRefresh = new StreetRouteRefresh();
-  private followedStop?:{activity:'lana'|'market';id:string};
+  private followedStop?:{activity:'lana'|'market'|'courier';id:string};
+  private trackDispatch() {
+    const task=this.simulation.dispatchTask();
+    if (!task) return;
+    this.destination={...task.point};
+    this.followedStop={activity:'courier',id:task.followStopId};
+    this.routeAt=-Infinity;
+    this.routeRefresh.clear();
+  }
+  dispatchAction(command:DispatchCommand) {
+    const sim=this.simulation, board=sim.dispatch, p=sim.player;
+    if(!board || !this.ready || !this.paused || this.disposed || this.graphicsError ||
+       this.profile.active || this.state.missionId!==FREE_ROAM.id || this.state.phase!=='active' ||
+       p.health<=0 || p.arrest || sim.economy.robbery) return false;
+    if(command==='cancel') {
+      if(!board.cancel()) return false;
+      if(this.followedStop?.activity==='courier') this.setDestination(null);
+      sim.body.notice='Dispatch cancelled';
+      this.persist();
+      this.emit();
+      return true;
+    }
+    const accepted=command==='track' ? !!board.active
+      : command==='swap' ? board.swap() : board.start(command,p);
+    if(!accepted) return false;
+    this.trackDispatch();
+    this.updateNavigation();
+    sim.body.notice='Approach the marked stop on foot';
+    this.persist();
+    this.resume();
+    return true;
+  }
   setDestination(place: Destination | null, followStopId?:string) {
     this.destination = place;
     this.followedStop = undefined;
     if(followStopId && place?.id===followStopId){
-      if(this.simulation.civicWalkTask()?.point?.id===followStopId)
+      if(this.simulation.dispatchTask()?.followStopId===followStopId)
+        this.followedStop={activity:'courier',id:followStopId};
+      else if(this.simulation.civicWalkTask()?.point?.id===followStopId)
         this.followedStop={activity:'lana',id:followStopId};
       else if(this.simulation.marketDeliveryTask()?.point?.id===followStopId)
         this.followedStop={activity:'market',id:followStopId};
@@ -134,7 +168,8 @@ export class StreetCareerRuntime {
   private updateNavigation() {
     const follow=this.followedStop;
     if(follow&&this.destination?.id===follow.id){
-      const task=follow.activity==='market'?this.simulation.marketDeliveryTask():this.simulation.civicWalkTask();
+      const task=follow.activity==='courier'?this.simulation.dispatchTask():
+        follow.activity==='market'?this.simulation.marketDeliveryTask():this.simulation.civicWalkTask();
       if(task?.point?.id!==follow.id){
         this.destination=task?.point?{...task.point,name:task.name}:null;
         this.followedStop=task?.point?{activity:follow.activity,id:task.point.id}:undefined;
@@ -200,6 +235,7 @@ export class StreetCareerRuntime {
     this.radio = new VehicleRadio(royalePreview?undefined:storage);
     this.simulation = this.createSimulation();
     this.profile = royalePreview?campaign.fresh():campaign.load(storage);
+    this.simulation.dispatch?.restore(this.profile.dispatch);
     this.settings = loadSettings(storage);
     this.audio.volume = this.settings.volume;
     this.audio.enabled = this.settings.volume > 0;
@@ -237,6 +273,7 @@ export class StreetCareerRuntime {
       this.simulation.economy.restore(this.profile.economy);
       restorePickupState(this.simulation,this.profile.worldPickups);
       restoreCheckpoint(this.simulation,this.profile.explore,campaign.apply);
+      this.trackDispatch();
       this.renderer.simulation=this.simulation;
       this.renderer.yaw=this.simulation.body.yaw;
     }
@@ -281,6 +318,8 @@ export class StreetCareerRuntime {
     this.emit();
   };
   private snapshot() {
+    if(this.simulation.dispatch)
+      this.profile.dispatch=normalizeDispatch(this.simulation.dispatch.data);
     this.profile.economy = this.simulation.economy.snapshot();
     this.profile.worldPickups = capturePickupState(this.simulation);
     if (this.state.missionId === FREE_ROAM.id) {
@@ -323,6 +362,7 @@ export class StreetCareerRuntime {
       this.profile.active?.checkpoint || this.profile.loadout
     );
     this.simulation = this.createSimulation();
+    this.simulation.dispatch?.restore(this.profile.dispatch);
     this.simulation.economy.restore(this.profile.economy);
     restorePickupState(this.simulation,this.profile.worldPickups);
     if (restore && this.profile.active) {
@@ -346,11 +386,13 @@ export class StreetCareerRuntime {
     this.routeRefresh.clear();
     this.eventAt = 0;
     this.accumulator = 0;
+    this.trackDispatch();
   }
   private switchMission(id:string,difficulty='normal') {
     if(!this.simulation.beginMission(id,difficulty))return false;
     this.route=[];this.destination=null;this.followedStop=undefined;this.routeNotice='';this.renderer.setRoute([]);
     this.routeAt=-Infinity;this.routeRefresh.clear();this.input.releaseAll();this.accumulator=0;
+    this.trackDispatch();
     return true;
   }
   start(id: string, difficulty = 'normal') {
@@ -622,6 +664,7 @@ export class StreetCareerRuntime {
         const snapshot=this.royaleMatch.snapshot();
         const {elapsed,result}=snapshot;
         if(!result)this.royaleSupply.step(elapsed,this.royaleMatch.zone(),WORLD.roads,this.simulation.world,groundHeight,p);
+        this.renderer.setRoyaleRelay(result||p.health<=0?null:snapshot.relay);
         this.renderer.setRoyaleSupply(result||p.health<=0?undefined:this.royaleSupply.view(elapsed,p,this.simulation.body));
         if(snapshot.playerEliminated||result){
           const receipt=this.weeklyRoyaleRun;
@@ -644,6 +687,8 @@ export class StreetCareerRuntime {
       const cue=arcadeActionCue(event,p.weapon,WEAPON_BY_ID.get(event.weapon??p.weapon)?.category);
       if(cue)this.arcadeCue={kind:cue,id:++this.arcadeCueSequence,until:this.state.elapsed+.44};
       if(event.kind==='arrest-complete'){
+        if(this.simulation.dispatch)
+          this.profile.dispatch=normalizeDispatch(this.simulation.dispatch.data);
         this.profile.economy = this.simulation.economy.snapshot();
         this.profile.worldPickups = capturePickupState(this.simulation);
         this.profile=campaign.saveExplore({...this.profile,active:null},p);
@@ -654,7 +699,13 @@ export class StreetCareerRuntime {
         this.simulation.body.combat='unarmed';this.simulation.body.notice=station.name+' · Je liruar';
         this.input.releaseAll();this.persist();this.emit();return;
       }
-      if (event.kind === 'checkpoint') this.persist();
+      if (event.kind === 'checkpoint') {
+        if(event.targetId?.startsWith('dispatch:')) {
+          this.routeAt=-Infinity;
+          this.audio.cue(true);
+        }
+        this.persist();
+      }
       if (event.kind === 'enter') {
         this.renderer.yaw = this.simulation.body.yaw;
         this.renderer.pitch = 0;

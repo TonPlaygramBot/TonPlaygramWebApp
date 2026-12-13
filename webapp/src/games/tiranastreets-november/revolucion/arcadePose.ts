@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { humanoidBones, solveHumanoidLimb } from '../street-career/humanoidRig.mjs';
 import { arcadeGrip, fallPose, inkGesture, novaFrame, posing } from './arcadeGrip.mjs';
-import { joinWeight, panelFrame, warningWeight, type streetPose } from './ensemblePose.mjs';
-import { respiteTime, resistRepeat, type startContact } from './contact.mjs';
+import { bodyFrame, expressionFrame } from './responseBeat.mjs';
+import { contestFrame, joinWeight, panelFrame, warningWeight, type streetPose } from './ensemblePose.mjs';
+import { respiteTime, type startContact } from './contact.mjs';
 
 export type OfficerContact = Pick<ReturnType<typeof startContact>,
   'ownerId'|'attendingId'|'risk'|'marcherRisk'|'resistance'|'pressAge'|'releasedId'|'respite'> &
-  { marcherId?:number; marcherEffort?:number; marcherTug?:number };
+  { tug?:number; marcherId?:number; marcherEffort?:number; marcherTug?:number };
 
 type Action = {
   kind: string, age: number, wind: number, active: number, follow: number, recovery: number,
@@ -14,6 +15,7 @@ type Action = {
 };
 export type ArcadePose = {
   pitch?: number, panelHit?: number, novaBrace?: number, selected?: string | null, action?: Action | null, guard?: number, panelDown?: boolean, reach?: number,
+  contactSpan?: number, softContact?: boolean,
   stun?: number, fall?: number, reaction?: number, dx?: number, dz?: number
 };
 type State = ArcadePose | undefined | null;
@@ -40,9 +42,16 @@ export function createArcadePose(
   const back = bones.get(rig === 'police' ? 'spine2' : rig === 'marcher' ? 'abdomen' : 'spine1')!;
   const chest = bones.get(rig === 'police' ? 'spine' : rig === 'marcher' ? 'chest' : 'spine2')!;
   const head = bones.get('head')!;
+  // The original officer has a weighted jaw. Turi and the crowd instead
+  // express the wince through the existing neck and clavicles.
+  const jaw = bones.get('jaw'), neck = bones.get('neck');
   const joints = [base,back,chest,head];
+  if (jaw) joints.push(jaw);
+  if (neck) joints.push(neck);
   const limbs = sides.map(side => {
     const foot = bones.get(side+'foot')!;
+    const shoulder = bones.get(side+'shoulder') ?? bones.get(side==='left'?'shoulderl':'shoulderr');
+    if (shoulder) joints.push(shoulder);
     // The marcher's shoes are independent IK controls. Give the solver a
     // point on the shin that follows the knee, preserving the planted shoe.
     const shin = bones.get(side+'leg')!;
@@ -93,7 +102,7 @@ export function createArcadePose(
     const axis = new THREE.Vector3(0,1,0);
     if (knuckle) hand.worldToLocal(knuckle.getWorldPosition(axis)).normalize();
     return {
-      side,sign:side === 'left' ? -1 : 1,foot,hand,upper,lower,axis,fingers,ankle,shin,
+      side,shoulder,sign:side === 'left' ? -1 : 1,foot,hand,upper,lower,axis,fingers,ankle,shin,
       anchor:new THREE.Vector3(), shoe:new THREE.Quaternion(),
       a:upper.quaternion.clone(), b:lower.quaternion.clone(), c:hand.quaternion.clone()
     };
@@ -105,6 +114,9 @@ export function createArcadePose(
   const point = new THREE.Vector3(), axis = new THREE.Vector3(), aim = new THREE.Vector3();
   const angles = new THREE.Euler();
   const lightFrame = new THREE.Quaternion(), wristFrame = new THREE.Quaternion();
+  const expression = {shrug:0,fold:0,jaw:0,hand:0};
+  const struggle = {hold:0,press:0,turn:0,release:0};
+  const contactPose = {lift:0,settle:0,catch:0};
   const panelPose = {x:0,y:0,z:0,roll:0,pitch:0,yaw:0,seat:0};
   let applied = false;
   function restore() {
@@ -138,7 +150,9 @@ export function createArcadePose(
     const out = (1-respite)*respiteTime;
     const released = respite && !state?.action ? 1-smoothstep(out,.16,.68) : 0;
     const cue = street?.active && !state?.action && !state?.fall ? street : null;
-    if (!state || !(cue || owner || attending || released || state.panelHit || posing(state))) return;
+    const player = rig === 'turi' && contact && !state?.action && !state?.fall &&
+      (contact.ownerId >= 0 && contact.risk > 0 || contact.releasedId >= 0 && contact.respite > 0);
+    if (!state || !(cue || player || owner || attending || released || state.panelHit || posing(state))) return;
     applied = true;
     for (const track of tracks) track.rotation.copy(track.bone.quaternion);
     origin.copy(base.position);
@@ -167,16 +181,22 @@ export function createArcadePose(
     const stretch = cue ? cue.reach*smoothstep(cue.span,.34,.575) : 0;
     const advance = cue?.advance ?? 0, cover = cue?.cover ?? 0;
     const retreat = cue?.retreat ?? 0, fatigue = cue?.fatigue ?? 0, breath = cue?.breath ?? 0;
-    const resistance = owner ? contact.resistance : 0;
-    const tug = owner && resistance > 0 && !calm ?
-      Math.sin(Math.PI*smoothstep(contact.pressAge,0,resistRepeat))*(.46+.54*resistance) : cue?.tug ?? 0;
+    const role = player ? 'player' : owner ? 'owner' : attending ? 'attending' : paired ? 'marcher' : '';
+    const contest = contestFrame(struggle,contact,role,calm);
+    const tug = owner ? contest.press : cue?.tug ?? 0;
+    const pull = player ? Math.max(contest.hold,contest.press) : 0;
+    const releasePlayer = player ? contest.release : 0;
+    const twist = (paired || player ? -1 : 1)*contest.turn;
     const separate = released ? smoothstep(out,0,.21) : 0;
     const signal = Math.max(reach+warning,released);
     const guard = (state.guard ?? 0)*(1-signal);
     const fall = fallPose(state.fall);
     const recovering = 1-smoothstep(state.fall ?? 0,.4,.85);
-    const react = state.panelHit ? 0 : Math.max(Math.sin(Math.PI*smoothstep(state.reaction ?? 0,0,.4)),
-      .48*Math.sin(Math.PI*smoothstep(state.stun ?? 0,0,.35)));
+    const body = bodyFrame(contactPose,state,calm);
+    const pain = expressionFrame(expression,body,state,calm);
+    const react = state.panelHit ? 0 : state.contactSpan ? body.lift :
+      Math.max(Math.sin(Math.PI*smoothstep(state.reaction ?? 0,0,.4)),
+        .48*Math.sin(Math.PI*smoothstep(state.stun ?? 0,0,.35)));
     const motion = calm ? 0 : 1;
     const yaw = group.rotation.y;
     const x = (state.dx ?? 0)*Math.cos(yaw) - (state.dz ?? 0)*Math.sin(yaw);
@@ -203,7 +223,8 @@ export function createArcadePose(
     const jab = variant === 'jab' ? pulse : 0;
     const mist = variant === 'mist' ? pulse : 0;
     const brace = motion*(.064*press + .037*jab + .035*signal + .057*tug + .034*feint +
-      .041*paired + .029*retreat + .031*cover + .021*advance + .019*fatigue);
+      .041*paired + .029*retreat + .031*cover + .021*advance + .019*fatigue +
+      .055*pull + .034*contest.press + .021*Math.abs(twist) + .04*releasePlayer);
     // Follow the prop through the turn, including the held charge and each
     // distinct light pulse. The free shoulder leads before the hand arcs out.
     const swing = variant ? -.32*anticipate+.62*jab+.36*mist-.27*feint :
@@ -211,8 +232,8 @@ export function createArcadePose(
       nova ? .38*carry+.17*anticipate-.12*light :
       toss ? -.96*anticipate+.87*wind*(1-release) :
       anticipate - .82*Math.sin(Math.PI*(active+release)*.5);
-    const recoil = motion * (react*.30 + fall*.38);
-    const drop = motion * (.64*fall + .065*guard + .035*react + .045*anticipate + .04*seat) + brace + .019*join;
+    const recoil = motion * (react*.30 + fall*.38 - .079*body.settle);
+    const drop = motion * (.64*fall + .065*guard + .035*react + .042*body.catch + .045*anticipate + .04*seat) + brace + .019*join;
     group.getWorldQuaternion(orientation);
     if (drop) {
       for (const {foot,anchor,shoe,ankle,shin} of limbs) {
@@ -223,8 +244,9 @@ export function createArcadePose(
       group.worldToLocal(base.getWorldPosition(point));
       point.y -= drop;
       point.z += .12*fall + motion*(.045*tug+.075*released*separate-.068*press +
-        .052*retreat-.041*advance+.044*effort-.062*stretch) + .048*seat - .061*transfer;
-      point.x += .024*x*seat - .091*feint - .033*transfer;
+        .052*retreat-.041*advance+.044*effort-.062*stretch+.067*releasePlayer+
+        .051*pull+.045*z*body.catch) + .048*seat - .061*transfer;
+      point.x += .024*x*seat - .091*feint - .033*transfer + .053*x*body.catch + .059*twist;
       base.position.copy(base.parent!.worldToLocal(group.localToWorld(point)));
       for (const {foot,side,sign,anchor,shoe,ankle} of limbs) {
         if (!ankle) {
@@ -246,17 +268,32 @@ export function createArcadePose(
     const lean = motion*(.13*guard + .11*reach + thrust + fall*(.28+.37*recovering)
       - .12*tug - .165*released*separate + .13*advance + .067*cover - .084*retreat
       + .105*fatigue + .027*breath - .094*paired + .146*held
-      + stretch*(.126+.083*tug));
+      + stretch*(.126+.083*tug) - .12*pull - .064*releasePlayer
+      + (paired ? -.085 : .042)*contest.press);
     const balance = glyph ? carry*(.14+.034*glyph.charge) : 0;
-    tilt(back, z*recoil-lean+.126*seat, motion*swing*(pad ? .41 : .22) + .14*tug,
-      balance-x*(recoil+.068*seat)+.104*feint+.04*transfer);
+    tilt(back, z*recoil-lean+.126*seat-.122*pain.fold, motion*swing*(pad ? .41 : .22) + .14*tug+.129*twist,
+      balance-x*(recoil+.068*seat)+.104*feint+.04*transfer-.077*twist);
     // The two torsos counter-rotate on the shared resistance beat. The
     // hand targets below move together even as the shoulders turn away.
-    tilt(chest,.025*guard+.042*seat-.035*breath,
-      motion*(swing*.14+.08*reach+.126*warning-.15*retreat+(paired ? -.22 : .13)*effort)+.074*x*seat,
+    tilt(chest,.025*guard+.042*seat-.035*breath-.058*body.catch,
+      motion*(swing*.14+.08*reach+.126*warning-.15*retreat+(paired ? -.22 : .13)*effort+.151*x*(body.catch-body.settle))+.074*x*seat,
       (-.055*wind*(1-release)+.074*cover-.056*retreat)*motion-.046*transfer);
     tilt(head,lean*.4-z*recoil*.35-.067*seat-motion*(.12*held+.095*fatigue),
       (-.11*swing-.081*warning+.14*retreat+.095*paired)*motion, .15*x*recoil-.8*balance);
+    // The chest follows the impact after the first head turn. Move the
+    // shoulders before solving the wrists, keeping the panel hand attached.
+    if (pain.hand || contest.press || twist) {
+      tilt(chest,-.073*pain.fold-.046*contest.press,.18*twist,.052*x*pain.fold);
+      if (neck) tilt(neck,-.083*pain.fold,-.082*x*pain.shrug,.051*twist);
+      tilt(head,-.144*pain.shrug+.064*body.settle-.098*contest.press,
+        .168*x*pain.shrug-.145*twist,-.081*x*pain.shrug);
+      if (jaw && (pain.jaw || contest.press)) tilt(jaw,-.18*pain.jaw-.083*contest.press,0,0);
+      for (const {shoulder,sign} of limbs) {
+        if (!shoulder) continue;
+        const raise = pain.shrug*(.77-.23*x*sign)+.31*contest.press;
+        tilt(shoulder,0,.092*sign*pain.fold+.079*twist,.184*sign*raise);
+      }
+    }
     if (crown && !calm) {
       tilt(chest,.092*crown,0,0);
       tilt(head,.28*crown,0,0);
@@ -294,9 +331,12 @@ export function createArcadePose(
       // A lowered panel stays on the support arm. The other arm rejoins
       // the second handle smoothly as the panel rises.
       const stance = Math.max(.66*advance,.92*cover,.85*retreat);
-      const panelHand = shield && !hold && (support || !signal && (guard || stance < .01));
+      const protect = !hold && !signal && !guard && !paired && !held && !support ? pain.hand : 0;
+      const freePlayer = player && !hold ? Math.max(pull,releasePlayer) : 0;
+      const seated = shield && !hold && !signal && !guard && !support && stance < .01;
+      const panelHand = shield && !hold && (support || !signal && !protect && (guard || stance < .01));
       const second = panelActive && !support ? smoothstep(guard,0,.20) : 1;
-      const weight = panelHand ? 1 : Math.max(lift,catching,hold,guard,signal,react,fall,paired,held,stance,variant ? carry : 0,
+      const weight = panelHand || seated ? 1 : Math.max(lift,catching,hold,guard,signal,react,protect,freePlayer,fall,paired,held,stance,variant ? carry : 0,
         support ? .68*wind*(1-release) : 0);
       if (!weight) continue;
       a.copy(upper.quaternion);
@@ -355,10 +395,37 @@ export function createArcadePose(
           point.lerp(aim.set(sign*(.18+.05*tug),1.285-.055*tug,
             -cue.span+.032+(paired ? 1 : -1)*.043*tug),cue.reach);
         }
+        if (paired && !support) {
+          point.x += .135*contest.press;
+          point.y += .127*contest.press;
+          point.z += .089*twist;
+        }
         if (held) point.set(sign*.108,1.03,-.27);
         if (released) point.set(sign*(.24+.18*separate),1.32+.105*separate,-.53+.32*separate);
         if (guard) point.lerp(aim.set(sign*.21,1.46,-.31),guard);
-        if (react && !lit) point.lerp(aim.set(sign*.39,1.34,-.23),react);
+        if (freePlayer) {
+          // Turi still owns his heading. Both free hands react in his local
+          // frame, so movement and camera rotations never get overwritten.
+          const away = contest.press+releasePlayer;
+          point.set(sign*(.19+.16*away)+.05*twist,
+            1.31-.092*contest.press+.084*releasePlayer+.06*sign*twist,
+            -.46+.23*away + sign*.064*contest.press);
+        }
+        if (react && !lit) {
+          // The wrists follow the shoulder turn and release before the feet.
+          const offset = .056*sign*x*body.catch;
+          point.lerp(aim.set(sign*.39,1.34+offset,-.23-offset),react);
+        }
+        if (protect) {
+          // Leave and return to the exact resting wrist anchor on this
+          // shield. A single frame of a fading cue must not pop the arm.
+          if (seated && shield) {
+            if (second<1) point.set(.27,1.04,-.265);
+            else group.worldToLocal(shield.localToWorld(point.set(.18,.16,.209)));
+          }
+          const h = state.softContact ? 1.34 : 1.06;
+          point.lerp(aim.set(.04-.096*x,h-.04*pain.fold,-.235-.045*pain.fold),protect);
+        }
         if (fall) point.lerp(aim.set(sign*.37,calm ? 1.35 : .27,-.25),fall);
         // The held star uses the camera-aligned local point (.37,1.12,-.54).
         // Set Turi's wrist just behind and beneath its centre.
@@ -378,7 +445,7 @@ export function createArcadePose(
       } else {
         hand.getWorldQuaternion(goal);
         axis.copy(arm.axis).applyQuaternion(goal);
-        aim.set(ink ? -sign*.76 : -.1*sign, panelHand || guard || signal || pad ? .92 : .34, -.67);
+        aim.set(ink ? -sign*.76 : -.1*sign, panelHand || seated || guard || signal || pad ? .92 : .34, -.67);
         if (hold && !guard && !signal) {
           if (glyph) aim.set(support ? .45 : -.73,support ? .79 : .28,-.71);
           if (stick) aim.set(-sign*.071,support ? .044 : .031,-.043);
@@ -387,6 +454,8 @@ export function createArcadePose(
         }
         if (warning && !support) aim.set(.09-.19*reach,1,-.09-.58*reach);
         if (paired || held) aim.set(-sign*(held ? .69 : .19),held ? -.14 : .71,-.57);
+        if (freePlayer) aim.set(-.43*sign,.62,-.55);
+        if (protect) aim.lerp(point.set(-1,.18,.08),protect);
         if (variant === 'jab' && !support) aim.set(-.12,.28,-1);
         if (lift) aim.lerp(point.set(-sign*.39,1,.075),lift);
         if (catching) aim.set(.15,.32,-1);
@@ -403,7 +472,8 @@ export function createArcadePose(
       const gripCurl = pad ? .26 : glyph ? support ? .8 : .6-.53*glyph.open :
         nova ? (support ? .83 : .88)-.029*light : toss ? (flare ? .75 : .54)*open : .54;
       const curl = variant ? variant === 'jab' ? .89 : support ? .32 : .04 :
-        hold && !signal && !guard ? gripCurl : held ? .42 : paired ? .33*effort : reach*.38;
+        hold && !signal && !guard ? gripCurl : held ? .42 : paired ? .33*effort :
+        freePlayer ? .45*contest.press : protect ? .23*protect : reach*.38;
       for (const finger of arm.fingers) {
         const closing = lit ? finger.festival ?? finger.curl : finger.curl;
         goal.copy(finger.open);

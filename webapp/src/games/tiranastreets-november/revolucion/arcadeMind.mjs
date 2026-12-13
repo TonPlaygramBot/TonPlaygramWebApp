@@ -20,7 +20,7 @@ function createBrain(a, seed) {
     next: 0, rest: 0, playerRest: 0, warned: 0, brace: 0, defending: false,
     response: /** @type {'press'|'jab'|'feint'|'mist'|undefined} */ (undefined),
     lastCue: -1, challenge: 0, answered: -1,
-    pressure: 0, pressureHeading: 0, lastPressure: -1,
+    pressure: 0, pressureHeading: 0, lastPressure: -1, stepAt:-10, nextSignal:0, followUntil:0,
     ward: a.faction === 'police' ? { active:false, phase:'idle', age:0, initial:0, rest:0, delay:0, hold:0, level:0 } : undefined
   };
   b.next = random(b) * .32;
@@ -30,7 +30,7 @@ function createBrain(a, seed) {
 /** @typedef {ReturnType<typeof createBrain>} ArcadeBrain */
 
 function available(s, actor) {
-  return actor.visible !== false && !actor.hidden && !actor.held && !actor.paired &&
+  return !actor.helper && !actor.injury && !actor.eyeSting && actor.visible !== false && !actor.hidden && !actor.held && !actor.paired &&
     actor.id !== s.duel.partner && actor.id !== s.contact?.ownerId && actor.state !== 'surrender' &&
     actor.duel && actor.duel.health > 0 && !actor.duel.reach && !(actor.duel.withdraw > 0);
 }
@@ -40,6 +40,48 @@ function reset(b, mode) {
   b.looking = b.moving = b.defending = false;
   b.target = null;
   b.warned = 0;
+}
+
+function mind(s,a) {
+  return a.duel.brain ??= createBrain(a, s.session?.config?.seed ?? 2027 + s.stage);
+}
+
+// Only a nearby, visible teammate can cue the shared animation. No
+// participant positions, targets or pending actions travel with the cue.
+// Briefly stagger two replies, even when several contacts share a tick.
+export function signalLine(s, source) {
+  const u = s.session;
+  if (u?.mode !== 'free' || source?.faction !== 'police' || source.hidden || source.held ||
+      u.director.event === 'calm' || u.director.event === 'disperse' || s.tour?.walking) return;
+  const leader = mind(s,source);
+  if (leader.nextSignal > s.elapsed) return;
+  leader.nextSignal = s.elapsed + 2.15;
+  let first, second, near = 3.4**2, far = near;
+  nearbyActors(u.crowd,source,3.4,a => {
+    if (a.faction !== 'police' || !available(s,a) || a.dispersing || a.stamina < 25 ||
+        a.balance < 25 || a.state === 'stumble' || a.state === 'recover') return;
+    const v = a.duel;
+    const distance = (source.x-a.x)**2 + (source.z-a.z)**2;
+    if (distance >= far || v.action || v.stun || v.fall || v.panelHit || v.rejoin ||
+        v.painted || v.brain?.moving || v.brain?.ward?.active ||
+        v.brain?.nextSignal > s.elapsed || !openContact(s,source,a)) return;
+    if (distance < near) {
+      second = first;
+      far = near;
+      first = a;
+      near = distance;
+    } else {
+      second = a;
+      far = distance;
+    }
+  });
+  function cue(a,delay) {
+    const b = mind(s,a);
+    b.stepAt = s.elapsed + delay + .014*a.phase;
+    b.nextSignal = s.elapsed + 2.15;
+  }
+  if (first) cue(first,.08);
+  if (second) cue(second,.25);
 }
 
 // Never store a live target reference. A sound directs attention to the
@@ -377,7 +419,7 @@ export function thinkArcade(s, dt, start) {
   for (const a of game.actors) {
     const d = a.duel;
     if (!d || a.id === game.partner) continue;
-    const b = d.brain ??= createBrain(a, s.session?.config?.seed ?? 2027 + s.stage);
+    const b = mind(s,a);
     readChallenge(s,a,b,dt);
     if (!b.ward?.active && b.challenge && !b.rest && !a.dispersing && !d.stun && !d.fall && !d.action &&
         available(s,a) && Math.hypot(s.player.x-a.x,s.player.z-a.z) <= (s.session?.mode === 'free' ? sight : 3) &&

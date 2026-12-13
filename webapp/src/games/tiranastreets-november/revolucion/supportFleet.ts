@@ -5,7 +5,8 @@ import { loadCityAssetBytes } from '../cityAssetBytes.mjs';
 import { FORCE_ASSET_BY_ID } from '../shared/albanianForces.mjs';
 import { COLLECTION_BY_ID } from '../shared/vehicleCollection.mjs';
 import { vanBay, vanLit, vanLightSeconds, supportRange, type VanState } from './parkedVan.mjs';
-import { fracturedGlass, plume, plumeNoise } from './patrolScene';
+import { modelFractures } from './paneFracture';
+import { plume, plumeNoise } from './patrolScene';
 import { prepareVehicleMaterials } from '../vehicleMaterials';
 import { disposeWeaponResources as disposeModels } from '../weaponModelResources';
 
@@ -27,19 +28,19 @@ type Display = {
 // The GLB is reused across districts. Only this view owns the decals and
 // smoke, and the clock and condition always come from the current street.
 function vanDisplay(root: THREE.Group, model: THREE.Group) {
-  let glass: ReturnType<typeof fracturedGlass>;
+  let glass: ReturnType<typeof modelFractures>;
   let grain: THREE.DataTexture | undefined;
   const wisps: ReturnType<typeof plume>[] = [];
   return {
     update(state: VanState | undefined, time: number, calm: boolean) {
       if (state?.cracked && !glass) {
-        glass = fracturedGlass(model,2,'Sprinter_windows');
-        if (glass) {
-          glass.name = 'FNSH · frosted cracks';
-          root.add(glass);
-        }
+        glass = modelFractures(model,'Sprinter_windows','FNSH · frosted cracks');
+        if (glass) root.add(glass.group);
       }
-      if (glass) glass.visible = !!state?.cracked;
+      if (glass) {
+        model.updateWorldMatrix(true,false);
+        glass.update(state?.cracked ? state.glassHits ?? [glass.staged] : [],time,calm);
+      }
       if (!state || !vanLit(state,time)) {
         for (const w of wisps) w.mesh.visible = false;
         return;
@@ -63,7 +64,7 @@ function vanDisplay(root: THREE.Group, model: THREE.Group) {
         w.heat.value = THREE.MathUtils.smoothstep(vanLightSeconds-age,.9,3.4);
       }
     },
-    dispose() { grain?.dispose(); }
+    dispose() { glass?.dispose(); grain?.dispose(); }
   };
 }
 

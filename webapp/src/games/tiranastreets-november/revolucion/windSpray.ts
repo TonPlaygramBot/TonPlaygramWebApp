@@ -1,5 +1,8 @@
 import * as THREE from 'three';
+import { flowSeconds } from './waterCycle.mjs';
 import { driftPeriod, sprayHead, sprayPoint } from './windSprayPath.mjs';
+
+export type WaterCue = {type: string; source?: string; x: number; z: number; age: number};
 
 // A single draw for three overlapping layers of streaks, wisps and fine spray.
 const waterColor = (blue: boolean) => new THREE.Color(blue ? 0x006c98 : 0xc5d7de);
@@ -36,15 +39,19 @@ function spray(blue: boolean) {
     uniforms: {
       grain: {value: grain}, tint: {value: waterColor(blue)},
       start: {value: start}, end: {value: end}, bow: {value: bow},
-      clock: {value: 0}, head: {value: 0}, period: {value: driftPeriod}
+      clock: {value: 0}, head: {value: 0}, period: {value: driftPeriod},
+      live: {value: false}, intensity: {value: 1}
     },
     vertexShader: `
-      uniform float clock, head, period;
+      uniform float clock, head, period, intensity;
+      uniform bool live;
       uniform vec3 start, end, bow;
       attribute vec4 seed;
       varying vec2 point, drift;
       varying float alpha, light;
       void main() {
+        point = position.xy;
+        drift = seed.yz + vec2(.041, -.077) * clock;
         float u = fract(seed.x + clock / period);
         if (u > head) {
           gl_Position = vec4(2., 2., 2., 1.);
@@ -58,31 +65,60 @@ function spray(blue: boolean) {
         float width = .069 + .54 * u * (.88 + .12 * roll);
         float angle = seed.y * 6.283185;
         vec2 offset = vec2(cos(angle), sin(angle)) * sqrt(seed.z) * width;
+        // Keep the rotating cross-section normal to the visible curve.
+        vec3 side = normalize(vec3(-tangent.z, 0., tangent.x));
+        vec3 rise = normalize(cross(side, tangent));
+        vec3 radial = offset.x * rise + offset.y * side;
         vec2 size;
-        if (seed.w == 0.) {
-          center.yx += offset * .64;
+        if (live && seed.w == 2. && seed.z > .74) {
+          // Reuse part of the existing particle budget for low rolling
+          // vapour and glints that spring up around the moving end.
+          float v = fract(seed.x + clock * (1.55 + seed.y));
+          float radius = .06 + v * (1.45 + .53 * sin(seed.x * 48.));
+          vec3 dir = vec3(sin(angle), 0., cos(angle));
+          float peak = .24 + .89 * seed.x;
+          center = end + radius * dir;
+          center.y += 4. * v * (1. - v) * peak;
+          vec3 velocity = dir * radius + vec3(0., 4. * (1. - 2. * v) * peak, 0.);
+          vec2 splatter = (modelViewMatrix * vec4(velocity, 0.)).xy;
+          axis = normalize(splatter + vec2(.0001));
+          bool fog = seed.z > .948;
+          size = fog ? vec2(.17 + .54*v, .23 + .43*v)
+            : vec2(.023 + .024*length(splatter), .011 + .009*seed.y);
+          alpha = (fog ? .26 : .94) * (1. - smoothstep(.52, 1., v));
+          light = .48 + .45 * seed.x;
+        } else if (seed.w == 0.) {
+          center += radial * .64;
           size = vec2(.32 + .44 * seed.z, width * (.35 + .62 * seed.y));
           alpha = .88;
           light = -.38 + .52 * seed.z;
         } else if (seed.w == 1.) {
-          center.yx += offset * 1.06;
+          center += radial * 1.06;
           size = vec2(.36 + .83 * seed.z, width * (1.4 + .92 * seed.y));
           alpha = .31;
           light = .23 + .29 * seed.z;
         } else {
-          center.yx += offset * (1.2 + 1.8 * seed.z);
+          center += radial * (1.2 + 1.8 * seed.z);
           center.y -= u * u * seed.z;
           size = vec2(.017 + .088 * seed.z, .004 + .014 * seed.y);
           alpha = .86;
           light = .85;
         }
-        // Feather the outer edge until only airborne specks remain.
-        size.x = min(size.x, .13 + u * 14.);
-        alpha *= 1. - smoothstep(.58, 1., u);
-        center.y += roll * width * .11;
-        point = position.xy;
-        drift = seed.yz + vec2(.041, -.077) * clock;
+        // The gallery dissolves into the air. Keep a connected white
+        // centre through the last section of a live street wave.
+        if (!live || seed.w != 2. || seed.z <= .74) {
+          size.x = min(size.x, .105 + u * 14.);
+          if (!live) alpha *= 1. - smoothstep(.58, 1., u);
+          else {
+            alpha *= 1. - .6 * smoothstep(.88, 1., u);
+            light += .22 * smoothstep(.68, 1., u);
+          }
+          center.y += roll * width * .11;
+        }
         vec4 view = modelViewMatrix * vec4(center, 1.);
+        // Bound near-eye overdraw without masking the warning on the road.
+        alpha *= intensity * smoothstep(.25, 1.45, -view.z);
+        size = min(size, vec2(.245 * max(0., -view.z)));
         view.xy += mat2(axis, vec2(-axis.y, axis.x)) * (point * size);
         gl_Position = projectionMatrix * view;
       }`,
@@ -112,18 +148,43 @@ function spray(blue: boolean) {
   return mesh;
 }
 
-export function createWindSpray(truck: THREE.Group, black: boolean) {
+export function createWindSpray(truck: THREE.Group, black: boolean, centerZ = 0) {
   const mist = spray(black);
   mist.name = 'Windblown water';
   truck.add(mist);
   const uniforms = mist.material.uniforms;
+  const galleryEnd = uniforms.end.value.clone();
+  const galleryBow = uniforms.bow.value.clone();
   return {
-    update(time: number, reduced: boolean, pair: boolean, flowAge: number) {
-      mist.scale.x = pair || truck.position.x > 0 ? -1 : 1;
-      const head = sprayHead(flowAge, reduced);
+    update(time: number, reduced: boolean, pair: boolean, flowAge: number, wave?: WaterCue) {
+      const live = !!wave && wave.age >= 0 && wave.age < flowSeconds;
+      const head = wave ? (live && flowAge >= 0 ? 1 : 0) : sprayHead(flowAge, reduced);
       mist.visible = head > 0;
-      uniforms.clock.value = reduced ? 0 : time;
       uniforms.head.value = head;
+      uniforms.live.value = live;
+      if (!mist.visible) return;
+      if (wave) {
+        // Both points are in this gathering's own street frame. Invert only
+        // the mount transform, so rotated districts cannot shift the splash.
+        const x = wave.x - truck.position.x, z = wave.z - truck.position.z;
+        const c = Math.cos(truck.rotation.y), s = Math.sin(truck.rotation.y);
+        mist.scale.x = 1;
+        uniforms.start.value.z = -2.54 - centerZ;
+        uniforms.end.value.set(x*c - z*s, .12 - truck.position.y, x*s + z*c);
+        uniforms.bow.value.set(0, .8, 0);
+        uniforms.clock.value = reduced ? 0 : wave.age;
+        uniforms.period.value = .48;
+        uniforms.intensity.value = (.52 + .48 * THREE.MathUtils.smoothstep(wave.age, 0, .17))
+          * (1 - THREE.MathUtils.smoothstep(wave.age, flowSeconds - .37, flowSeconds));
+      } else {
+        mist.scale.x = pair || truck.position.x > 0 ? -1 : 1;
+        uniforms.start.value.z = -2.49;
+        uniforms.end.value.copy(galleryEnd);
+        uniforms.bow.value.copy(galleryBow);
+        uniforms.clock.value = reduced ? 0 : time;
+        uniforms.period.value = driftPeriod;
+        uniforms.intensity.value = 1;
+      }
     },
     dispose() {
       mist.removeFromParent();

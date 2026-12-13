@@ -1,3 +1,4 @@
+import { nextWave, scheduleWater, waveSpeed } from './waveCue.mjs';
 import { collectSupplies } from './streetSupplies.mjs';
 import { stepDistricts } from './districtLife.mjs';
 import { startStarMist } from './starMist.mjs';
@@ -150,7 +151,7 @@ export function begin(stage, bonus = false, config = null) {
     civic: bonus ? startCivic() : null,
     player: { x: 0, z: 0, vx: 0, vz: 0 }, companion: !bonus && stage === 1 ? { x: 1.5, z: 1, lost: false, moving: false } : null,
     resolve: 100, stamina: 100, boost: 0, stagger: 0, blur: 0, sprinting: false,
-    trucks: bonus ? [] : createTrucks(stage, session && !session.config.practice ? session.config.district ?? 0 : undefined), previousTruck: '', wet: 0, patrolAge: -1,
+    trucks: bonus ? [] : createTrucks(stage, session && !session.config.practice ? session.config.district ?? 0 : undefined), previousTruck: '', waveRetry: 0, wet: 0, patrolAge: -1,
     clash: startClash(), view: startView(), contact, duel, resistTapped: false, resistHeld: false,
     slip: { age: -1, x: 0, z: 0 }, feedback: createResponse(),
     gearPickups: bonus ? [] : gearFor(stage, !!session),
@@ -189,18 +190,21 @@ function notify(s, event, text = '') {
 }
 
 function pressure(s, dt) {
-  if (!s.duel.practice && s.elapsed >= s.nextEffect) {
+  const reactive=dt>0 && nextWave(s);
+  if (!s.duel.practice && (reactive || s.elapsed >= s.nextEffect)) {
     const list = s.chapter.pressure;
     const type = s.session ? 'water' : list[s.sequence++ % list.length];
     const p = s.player;
-    s.nextEffect = s.elapsed + (s.session ? 21 : 6.2 - s.stage * .65 - s.index * .25);
+    if (!s.session) s.nextEffect = s.elapsed + 6.2 - s.stage * .65 - s.index * .25;
     if (type === 'water') {
       const truck = nextTruck(s.trucks, s.previousTruck);
       if (truck) {
-        s.previousTruck = truck.model;
-        // Fixed street cue. Its position doesn't follow Turi or the crowd.
-        s.hazards.push({ type, source: truck.model, age: -1.8, hit: false, x: 0, z: truck.homeZ });
+        scheduleWater(s,truck,reactive);
         notify(s, 'warning');
+      } else if (s.session) {
+        // Recheck after service without manufacturing a phantom warning.
+        s.waveRetry=s.elapsed+2;
+        s.nextEffect=Math.max(s.nextEffect,s.waveRetry);
       }
     } else {
       s.hazards.push({
@@ -221,7 +225,7 @@ function pressure(s, dt) {
         continue;
       }
       if (h.age < 0) continue;
-      h.z += Math.min(h.age, dt) * 6.5;
+      h.z += Math.min(h.age, dt) * waveSpeed;
       const contact = waterContact(s.player, h, effect);
       if (contact !== 'dry') s.wet = 3.6;
       if (contact !== 'slip') continue;
@@ -243,6 +247,7 @@ function pressure(s, dt) {
     s.stagger = .65 * (hasBonus(s.equipped, 'helmet') ? staggerFactor : 1);
     if (h.type === 'water') {
       s.player.vz = 8;
+      if (s.session?.field) s.player.vx+=dx*3;
       // The recovery pose and splash share one clock and a fixed wet spot.
       s.slip.age = 0;
       s.slip.x = s.player.x;
@@ -268,7 +273,9 @@ function walk(s, input, dt) {
   // Idle regeneration used to cancel the entire cost of the cloud.
   const recovery = s.feedback.inCloud ? 0 : 14;
   s.stamina = clamp(s.stamina + (s.sprinting && !s.boost ? -27 : recovery) * dt, 0, 100);
-  const pace = (s.sprinting ? 7.6 : 4.2) * strideScale(s);
+  const care=s.session?.field?.player;
+  const limp=care?.injury ? .56 : care?.eyeSting ? .82 : 1;
+  const pace = (s.sprinting ? 7.6 : 4.2) * strideScale(s)*limp;
   const speed = (s.stagger ? 1.2 : s.session?.dash || s.duel.player.dash ? 10 : pace) / Math.max(1, magnitude);
   const ease = 1 - Math.exp(-dt * (s.stagger ? 4 : 12));
   p.vx += (input.x * speed - p.vx) * ease;

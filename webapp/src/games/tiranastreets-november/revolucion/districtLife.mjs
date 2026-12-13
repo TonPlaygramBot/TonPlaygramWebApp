@@ -4,6 +4,8 @@ import { districts, toLocal, toWorld, walkCity } from './cityWalk.mjs';
 import { createCrowd, stepCrowd } from './crowdSim.mjs';
 import { startDirector, direct } from './director.mjs';
 import { createTrucks, moveTrucks } from './waterCycle.mjs';
+import { createField, resetField } from './fieldTeams.mjs';
+import { mediaBay } from './newsroom.mjs';
 import { vanBay } from './parkedVan.mjs';
 import { recoverOfficer } from './officerCondition.mjs';
 
@@ -16,6 +18,7 @@ export function opening(director, index) {
 function district(index, session, trucks) {
   const { crowd, director, config, tension, weather } = session;
   return { index, crowd, director, config, tension, weather, trucks, mode:'free',
+    field:session.field ?? createField(crowd),
     van:/** @type {import('./parkedVan.mjs').VanState | undefined} */ (undefined),
     x:0, y:0, z:0, yaw:0, distance:0, pending:0, patrolAge:-1, action:false };
 }
@@ -42,6 +45,7 @@ export function leaveGathering(s) {
   const t = s.tour;
   if (!t.life) return;
   const record = t.life.records[t.district] = district(t.district,s.session,s.trucks);
+  resetField(record.field,record.crowd);
   record.patrolAge = s.patrolAge;
   record.van = s.duel.van;
   for (const a of record.crowd.agents) {
@@ -74,6 +78,7 @@ export function resumeGathering(next, record) {
   if (!record) return;
   const u = next.session;
   u.crowd = record.crowd;
+  u.field = record.field;
   u.tension = record.tension;
   u.director = record.director;
   u.weather = record.weather;
@@ -218,6 +223,15 @@ export function clearBays(t, from, next, kart=false) {
       if (moved) return moved;
     }
     if (Math.abs(p.x)>12) continue;
+    const margin=kart ? .78 : .34;
+    const widthVan=mediaBay.halfWidth+margin,endVan=mediaBay.halfDepth+margin;
+    if (Math.abs(p.x-mediaBay.x)<widthVan && Math.abs(p.z-mediaBay.z)<endVan) {
+      const prev=toLocal(r.index,toWorld(t.district,from));
+      if (Math.abs(prev.x-mediaBay.x)>=widthVan-1e-6) p.x=mediaBay.x+Math.sign(prev.x-mediaBay.x)*widthVan;
+      else if (Math.abs(prev.z-mediaBay.z)>=endVan-1e-6) p.z=mediaBay.z+Math.sign(prev.z-mediaBay.z)*endVan;
+      else continue;
+      return walkCity(t.district,from,toLocal(t.district,toWorld(r.index,p)),true);
+    }
     const width = kart ? 2.65 : 2.35, depth = kart ? 4.7 : 4.1;
     for (const car of r.trucks) {
       if (car.offStreet || car.state==='refill' || car.visible===false ||

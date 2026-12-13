@@ -26,7 +26,7 @@ export function newChorus() {
 
 function ready(a,kind) {
   const v=a.duel;
-  return a.faction==='marcher' && !a.held && !a.paired && !a.hidden && a.visible!==false &&
+  return a.faction==='marcher' && !a.helper && !a.injury && !a.eyeSting && !a.held && !a.paired && !a.hidden && a.visible!==false &&
     !a.dispersing && !a.starBreak && !a.distress && !a.slipping &&
     a.state!=='stumble' && a.state!=='recover' && a.state!=='surrender' &&
     !v.action && !v.rest && !v.stun && !v.fall && !v.reach && !v.reaction && v.health>0 &&

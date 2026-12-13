@@ -363,3 +363,19 @@
   white-space: normal;
 }
 .rv .rv-live-items[data-star="true"] button svg { flex: none; }
+
+.rv-live .rv-live-alert[data-aid=true] {
+  background:#231a22ee;
+  border:1px solid #fa6472;
+  color:white;
+  box-shadow:inset 3px 0 #ed354d;
+  font-weight:750;
+  pointer-events:none;
+}
+.rv .rv-live-score small.rv-assisted {display:block;color:#ffacaa;margin-top:3px}
+.rv-live .rv-live-alert[data-wave=true] {
+  background:#073951ee;
+  color:#ecfbff;
+  border:1px solid #71d8fc;
+  font-variant-numeric:tabular-nums;
+}

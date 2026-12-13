@@ -327,13 +327,16 @@ function player(gltf: GLTF, original: boolean) {
   const extra = createArcadePose(group,model,'turi',undefined,curled);
   const starPose = streetPose();
   let engaged = false, readiness = 0;
-  function arcade(state: Parameters<typeof extra.arcade>[0], calm: boolean, star = 0) {
+  function arcade(state: Parameters<typeof extra.arcade>[0], calm: boolean, star = 0, contact?: Parameters<typeof extra.arcade>[2]) {
     if (riding) return;
-    starPose.beacon = state?.selected || state?.action || state?.guard || state?.fall || state?.stun ? 0 : star;
+    const contest = !!(contact && contact.ownerId >= 0 && contact.risk);
+    starPose.beacon = contest || state?.selected || state?.action || state?.guard || state?.fall || state?.stun ? 0 : star;
     starPose.active = starPose.beacon > 0;
-    engaged = !!(state?.selected || state?.action || state?.guard || starPose.active);
-    extra.arcade(state,calm,undefined,-1,starPose);
-    if (state?.selected || state?.action || starPose.active) fitCuffs(1.08,false,0);
+    engaged = !!(contest || state?.selected || state?.action || state?.guard || starPose.active);
+    extra.arcade(state,calm,contact,-1,starPose);
+    if (contest || state?.selected || state?.action || starPose.active ||
+        state?.contactSpan && state.reaction || contact && contact.releasedId >= 0 && contact.respite > .65)
+      fitCuffs(1.08,false,0);
   }
   let lift = 0;
   function animate(dt: number, stride: number, rally: boolean, briefing = false, tossAge = -1, cheerAge = -1, showAge = -1, reduced = false, slipAge = -1, firstPerson = false, risk = 0, slingAge = -1, tall = false, lookPitch = 0, feedback?: ReturnType<typeof createResponse>) {
@@ -503,7 +506,13 @@ function player(gltf: GLTF, original: boolean) {
     release();
     disposeModel([model]);
   }
-  return { group, animate, arcade, drive, handPosition, festivalPosition, souvenir: ornament, wear, displayModels, dispose };
+  // The press double clones only the dressed skeleton. World pickups,
+  // effects and the playable camera stay on the original outer group.
+  const broadcast = {
+    body: model.getObjectByName('player-authored-transform')!, headScale,
+    idle: idle.getClip(), walk: walk.getClip(), run: run.getClip(), origin
+  };
+  return { group, animate, arcade, drive, handPosition, festivalPosition, souvenir: ornament, wear, displayModels, broadcast, dispose };
 }
 
 // Same Turi selection, fallback and byte cache as Street Career. Both GLBs embed

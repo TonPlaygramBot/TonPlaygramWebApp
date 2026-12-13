@@ -217,7 +217,7 @@ Select **UJË** in the briefing to see both trucks on wet asphalt with low mist.
 
 ### Water in story missions
 
-The two gauges below the equipment icons show which trucks are ready. Each scheduled water event needs a truck in its bay with water remaining. The vehicles take turns. When both are away, the event is skipped. A three-second wave empties one gauge. The empty truck backs away for four seconds, spends nine seconds offscreen refilling and takes four seconds to return. Pause freezes this cycle. Restarting resets both gauges.
+The two gauges below the equipment icons show which trucks are ready. Each scheduled water event needs a truck in its bay with water remaining. The vehicles take turns. When both are away, the event is skipped. Free Protest rechecks availability after two seconds without spawning an invisible wave. A three-second wave empties one gauge. The empty truck backs away for four seconds, spends nine seconds offscreen refilling and takes four seconds to return. Pause freezes this cycle. Restarting resets both gauges.
 
 At each of the first two checkpoints, six marks beside the truck icon show the crowd’s progress. Winning the checkpoint takes one truck out of service for the rest of the attempt. Its spray stops and any remaining water drains into a shallow puddle over 5.4 seconds. The truck settles, its lights go out and its gauge reads **Offline**. A truck already away for refilling stays off the street. The puddles are cosmetic.
 
@@ -325,6 +325,31 @@ The campaign is fiction set in 2027. Its election count, reporter, characters an
 - [Euronews and AP, 10 June 2019](https://www.euronews.com/2019/06/10/albanian-elections-canceled-in-midst-of-anti-government-protests) reported crowds in Tirana demanding the prime minister’s resignation.
 - [DW, 9 July 2019](https://www.dw.com/en/protesters-in-albania-again-demand-prime-minister-rama-quit/a-49518402) described the chants and calls for fresh elections that inspired the signs and the closing call and response.
 - [51N4E’s Skanderbeg Square project](https://www.51n4e.com/projects/skanderbeg-square) describes the public plaza where the march begins.
+
+## Field teams in Free Protest
+
+Open `/games/tiranastreets?mode=revolucion`. Turi is still the playable character. The reporter with a yellow helmet is a separate instance of Turi with an independent skeleton, animation mixer, phone and head visibility. The near model prints PRESS directly onto the front and back of the original dark outfit. Its sewn straps and pockets are part of Turi’s base model. The extra reporter vest has been removed. Two other camera operators alternate between wider views and closer shots. They look at events including crowd contact, falls, people receiving help and weather. Filming is an animation and simulation state. The game does not save video or access the device camera.
+
+Each district keeps a separate crew, van, crowd and assistance count. A single press rig group renders at the nearest visible gathering. The van blocks walking, kart travel and line of sight. The main press rig switches to a cheaper model beyond 24 game units and returns inside 20. The other operators and the van reuse the existing street roster and vehicle geometry. The scarves, volunteer clothing, cameras and PRESS markings are original procedural geometry and materials. The volunteer body is the project's existing CC0 Quaternius female athlete. Missing optional model data falls back to the regular marcher rig with scarves.
+
+### Reading the street
+
+- The main reporter holds an original Galaxy S25 Ultra-style prop with a centered, stylized UÇK eagle on the case. The viewfinder is a drawn texture with an animated recording light. The other operators keep their cameras. Players and reporters use separate materials so the PRESS print cannot appear on the player.
+- Equipped marchers share the player’s existing gear models and materials. Mask, goggles and hard hat follow each head. The red-scarf helpers remain identifiable.
+- In Free Protest a cloud gradually obscures the street if the player has no goggles. Without the mask, camera corrections take more input while aiming. The amber ring indicates reduced focus. The camera never turns on its own. Goggles and the mask clear their respective effects independently. The full-face helmet supplies both bonuses. The existing glove pickup retains its arcade immunity. Both effects fade on leaving the cloud and pause with the simulation. Reduced motion omits the extra blur.
+- A blue countdown and camera-relative arrow announce a wave. During a group event, confirmed contacts can bring the next cue forward. The director selects one of three scene lanes once. The warning, stream, street splash and slip test share the same truck and moving patch. A moving player cannot drag the cue across the street. An unavailable truck cannot leave a live patch behind.
+- The FNSH van and water trucks draw a separate crack on the connected glass surface at each accepted window contact. Three recent marks per vehicle persist while short-lived chips fall. Reduced motion skips the chips. The two scripted empty patrol cars each have a single staged windshield mark. Passing civilian traffic does not emit window contacts.
+- Body and vest contacts play separate head, jaw, shoulder and recovery poses on the police rig. Player and marcher rigs use their available head and torso joints. The two participants in a contested arrest share an animation clock. After the warning, a short pull uses normal movement and collision handling. Guard and resistance soften this motion. Breaking contact, release and restart clear it. These changes preserve the existing health costs and recovery limits.
+
+### Movement and care
+
+- The 30, 60 and 100 character settings reserve two, three and four existing marcher slots for volunteers. The three media visitors are separate from the participant count. Helpers wear green reflective jackets with a red scarf and a matching wrist ribbon. They step out of group contests to provide assistance.
+- The amber gauge identifies the vehicle associated with the current water warning. Individuals can change course, get wet, lose balance, stand up and resume their activity. A camera operator who falls stops filming until recovered. The scheduled wave shares its timing with the existing vehicle supply, departure and refill cycle.
+- A fall temporarily slows Turi. Move at least 1.8 game units from the fall and pause beside a helper for 1.2 seconds. A single uninterrupted assist restores up to 12 resolve and 22 stamina. An eye irritation event can also call a helper. Injury and irritation expire automatically if nobody can reach Turi. A short immunity period prevents immediate repetition.
+- Helper reservations are local to a district and require clear sight, the same ground level and a reachable distance. Interrupted contact cancels the current progress. Leaving the gathering clears outstanding assignments. Restart clears the crew and care counters. The Story save remains independent.
+- Nearby officers respond at different times and return to their individual positions. Already accepted game contacts drive the body and shoulder animation. Recovery and existing arcade damage values stay on the simulation clock.
+
+Run `node --test --test-isolation=none test/tirana27-revolucion*.test.mjs` for the simulation and `npm run test:navigation --prefix webapp -- pressView crowdWardrobe paneFracture supportFleet waterFleet ResponseLens` for the animated rigs, equipment, street effects and disposal.
 
 ## Checks
 

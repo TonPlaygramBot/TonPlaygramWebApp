@@ -5,9 +5,9 @@ import { arcadeGrip } from './arcadeGrip.mjs';
 import { createVan } from './parkedVan.mjs';
 import { sweep, clearPath } from './arcadePhysics.mjs';
 import { answer, giveColours, groupContact, invite, newChorus, reprise } from './crowdChorus.mjs';
-import { thinkArcade, stepWard } from './arcadeMind.mjs';
+import { thinkArcade, stepWard, signalLine } from './arcadeMind.mjs';
 import { applySurgeZone } from './surgeZone.mjs';
-import { cameraInput } from './sessionCamera.mjs';
+import { cameraInput, turnCamera } from './sessionCamera.mjs';
 import { canPlayNeon, linkPaint, neonActive, paintContact } from './neon.mjs';
 
 
@@ -43,7 +43,7 @@ export function pose(facing) {
     brain: /** @type {import('./arcadeMind.mjs').ArcadeBrain|undefined} */ (undefined),
     surge: /** @type {import('./surgeZone.mjs').Surge | undefined} */ (undefined),
     withdraw:0, flareCue:0, rejoin:0, groupLoad:0, volleyLoad:0,
-    panelHit:0, novaBrace:0, lastRound:0, yieldTime:0, yieldX:0, yieldZ:0,
+    contactSpan:0, softContact:false, panelHit:0, novaBrace:0, lastRound:0, yieldTime:0, yieldX:0, yieldZ:0,
     painted: false, turn: 0, panelTags: 0, panelRest: 0, guard: 0, panelDown: false, reach: 0, reaction: 0, dx: 0, dz: 0, stun: 0, fall: 0, immunity: 0,
     dash: 0, cooldown: 0, slow: 0, rest: 0, facing, pitch: 0, health: 100, armor: 0, stamina: 100, balance: 100, morale: 80,
     prevX: /** @type {number|undefined} */ (undefined), prevZ: /** @type {number|undefined} */ (undefined),
@@ -103,7 +103,21 @@ function report(s, a, result, contact, points = 0) {
   const d = s.duel;
   if (a.resolved) return;
   a.resolved = true;
-  if (contact.target != null && !a.targets.includes(contact.target)) a.targets.push(contact.target);
+  const first = contact.target != null && !a.targets.includes(contact.target);
+  if (first) a.targets.push(contact.target);
+  // Sample the accepted simulation result once, including actions that
+  // share their contact list. Never create a second hit from the pose.
+  if (first && s.session?.mode === 'free' && a.kind !== 'bloom' && a.variant !== 'mist' &&
+      (contact.material === 'body' || contact.material === 'shield') &&
+      (result === 'hit' || result === 'blocked')) {
+    const actor = d.actors[contact.target];
+    const v = contact.target === -1 ? d.player : actor?.duel;
+    if (v?.reaction) {
+      v.contactSpan = v.reaction;
+      v.softContact = !points && v.armor > 0;
+      signalLine(s,actor);
+    }
+  }
   const e = { id:a.id, kind:a.kind, author:a.author, variant:a.variant, age:0, time:s.elapsed, points, ...(a.group ? {group:true} : {}), ...contact, result };
   if (d.pebbles && a.kind === 'ink') e.pebble = true;
   if (result !== 'interrupted') {
@@ -215,8 +229,8 @@ function select(s, kind) {
 export function aimArcade(s, x, y) {
   if (s.session) {
     const c = s.session.camera;
-    // Equipment has its own level shoulder view. Switching back to the
-    // overhead view restores the regular camera's limits.
+    if (c.arcade) return turnCamera(c,x,y);
+    // A preview can still set an angle before equipping an item.
     c.yaw = Math.atan2(Math.sin(c.yaw+x),Math.cos(c.yaw+x));
     c.pitch = Math.min(.72, Math.max(-.94, c.pitch+y));
   } else {
@@ -586,6 +600,7 @@ function recover(p,dt) {
   p.fall = approach(p.fall,dt);
   p.immunity = approach(p.immunity,dt);
   p.reaction = approach(p.reaction,dt);
+  if (!p.reaction) p.contactSpan = 0;
   p.rest = approach(p.rest,dt);
   p.dash = approach(p.dash,dt);
   p.cooldown = approach(p.cooldown,dt);
@@ -653,7 +668,10 @@ function resetArcade(s) {
 export function finishArcade(s,dt) {
   const d = s.duel, p = d.player, u = s.session;
   if (s.outcome || s.contact.surrenderTime) return resetArcade(s);
-  if (u?.crowd.metrics.pushed && !d.practice) d.engaged = true;
+  if (u?.crowd.metrics.pushed && !d.practice) {
+    d.engaged = true;
+    signalLine(s,d.actors[u.crowd.metrics.pushedId]);
+  }
   if (!d.engaged && !p.selected && d.partner < 0 && !p.action && !p.dash) return;
   for (let i=d.effects.length-1;i>=0;i--) {
     const e = d.effects[i];
@@ -688,7 +706,7 @@ export function finishArcade(s,dt) {
     if (u) v.balance = a.balance;
     if (v.action?.group && (a.dispersing || a.paired || a.distress || a.starBreak || a.slipping || a.hidden))
       interrupt(s,a,v);
-    if (v.withdraw || v.stun || v.fall || v.reach || a.held || a.visible === false || a.state === 'stumble' || a.state === 'recover')
+    if (a.helper || a.injury || a.eyeSting || v.withdraw || v.stun || v.fall || v.reach || a.held || a.visible === false || a.state === 'stumble' || a.state === 'recover')
       interrupt(s,a,v);
     if (!v.action) v.facing = -a.yaw;
     if (!v.brain) v.guard = a.shield || 0;

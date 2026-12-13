@@ -1,0 +1,34 @@
+import type { Car, Player, Point } from '../shared/engine.mjs';
+type Stop = Point & { id:string; name:string };
+export type DispatchKind='local'|'priority';
+export type DispatchStats={
+  completed:number;sequence:number;streak:number;clean:number;earnings:number;last:number;
+  active:null|{kind:DispatchKind;stops:string[];stage:number;time:number;condition:number;reversed:boolean};
+};
+type Bill={label:string;seconds:number;base:number;intact:number;onTime:number;loyalty:number;total:number};
+export type DispatchTask={
+  name:string;location:string;detail:string;point:Stop;followStopId:string;
+  bill:Bill;remaining:number;condition:number;stage:number;next:string;
+};
+export const DISPATCH_STOPS:readonly Stop[];
+export function normalizeDispatch(raw:unknown):DispatchStats;
+export function dispatchOffers(stats:DispatchStats,player:Point):Array<Bill&{
+  kind:DispatchKind;pickup:Stop;a:Stop;b:Stop;stops:string[]
+}>;
+export class DistrictDispatch {
+  constructor(raw?:unknown);
+  data:DispatchStats;
+  readonly level:string;
+  readonly active:DispatchStats['active'];
+  readonly target:Stop|null;
+  readonly targetId:string;
+  restore(raw:unknown):void;
+  clearReadings():void;
+  task():DispatchTask|undefined;
+  start(kind:DispatchKind,player:Point):boolean;
+  cancel():boolean;
+  swap():boolean;
+  tick(dt:number,player:Player,car?:Car):void;
+  visit(id:string,player:Player):string;
+}
+export type DispatchCommand=DispatchKind|'cancel'|'swap'|'track';

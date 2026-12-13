@@ -1,3 +1,4 @@
+import {DispatchBoard,DispatchStatus} from './DispatchBoard';
 import {armorCapacity} from '../shared/equipment.mjs';
 import {streetOpticalView} from './streetOpticalView.mjs';
 import {operationTarget} from './operationRoute.mjs';
@@ -206,6 +207,8 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     onLostPointerCapture: (e: PE<HTMLElement>) =>
       runtime.current?.input.pointerUp(e.pointerId)
   });
+  const board=runtime.current?.simulation.dispatch;
+  const dispatchTask=runtime.current?.simulation.dispatchTask?.();
   const marketTask=runtime.current?.simulation.marketDeliveryTask();
   const skiTask=runtime.current?.simulation.lanaSkiMapTask();
   const context = view?.actions.find(a=>a.id==='interact'&&a.visible);
@@ -357,6 +360,9 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                   ...(view.state.objectiveRemaining !== undefined && mission.type === 'combat' ? [`${view.state.objectiveRemaining} opponents`] : []),
                   ...(objective.remaining !== undefined ? [`${objective.phase === 'recover' ? 'Recover in' : 'Hold'} ${Math.ceil(objective.remaining)}s`] : [])]}/>
             </section>}
+            {!mission&&!storyPreview&&!view.paused&&!view.economy.robbery&&dispatchTask&&
+              view.destination?.id===dispatchTask.followStopId&&
+              <DispatchStatus task={dispatchTask} riding={driving||riding||flying}/>}
             {!mission&&!storyPreview&&!view.paused&&marketTask?.point&&view.destination?.id===marketTask.followStopId&&
               marketTask.phase!=='pickup'&&<section className="tsc-objective" aria-label="Dërgesë te Lana" role="status">
               <strong>{marketTask.phase==='park'?(driving?'Parko dhe dil nga makina':'Gjej një makinë'):'Dorëzo porosinë në këmbë'}</strong>
@@ -544,6 +550,13 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                       <button onClick={() => setPanel('map')}>SHOW ROUTE</button>
                     </section>}
                     <p>{journalPage==='operations'?'District operations bring combat, recovered weapons and extraction into your city campaign. Travel to each target with your existing vehicle and equipment.':'Walk, drive, fly and build your story. Jobs and district operations share one character, inventory and city.'}</p>
+                    {journalPage==='jobs'&&board&&!mission&&!view.profile.active&&!view.economy.robbery&&
+                      <DispatchBoard board={board} player={p} onSelect={choice=>{
+                        if(!runtime.current?.dispatchAction(choice))return false;
+                        if(choice!=='cancel')setPanel(null);
+                        return true;
+                      }}/>}
+                    {journalPage==='jobs'&&board?.active&&mission&&<p>Courier route on hold. Returns in free roam.</p>}
                     {view.lastResult && <p role="status" className="tsc-result"><strong>{view.lastResult.title} complete.</strong> Progress saved. Continue from your current position or choose your next job.</p>}
                     <p>
                       <strong>
@@ -749,7 +762,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                     task={mission
                       ? {name:objective.title,detail:objective.detail,point:target}
                       : storyPreview ? undefined : runtime.current?.simulation.civicWalkTask()}
-                    extraTasks={!mission&&!storyPreview?[marketTask,skiTask].filter((v):v is NonNullable<typeof v>=>!!v):undefined}
+                    extraTasks={!mission&&!storyPreview?[dispatchTask,marketTask,skiTask].filter((v):v is NonNullable<typeof v>=>!!v):undefined}
                   />
                 )}
                 {!view.storageOK && (

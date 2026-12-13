@@ -69,3 +69,30 @@
   .rv-droplets i { display: none; }
   .rv-response .rv-contact-rim { box-shadow: none; }
 }
+
+/* The world softens under exposure. The HUD and touch targets are later
+   siblings, so they remain legible. No extra compositing pass in clear air. */
+.rv-response:not([data-veil=true]) .rv-veil { display:none; }
+.rv-veil {
+  opacity:var(--veil);
+  background:
+    radial-gradient(ellipse at 25% 64%, #e1e8eeb5, transparent 58%),
+    radial-gradient(ellipse at 86% 25%, #ebf0e0b8, transparent 67%),
+    radial-gradient(ellipse closest-side, #e9efdd33, #ccd6c88a 118%);
+  backdrop-filter: blur(2px) saturate(.65);
+}
+.rv-response[data-focus=true]::after {
+  content:"";
+  position:absolute;
+  top:50%;
+  left:50%;
+  width:44px;
+  height:44px;
+  transform:translate(-50%,-50%);
+  border:2px dashed #ffcb7c;
+  box-shadow:0 0 4px #1e212c7a;
+  border-radius:50%;
+}
+@media (prefers-reduced-motion:reduce) {
+  .rv-veil { backdrop-filter:none; }
+}
