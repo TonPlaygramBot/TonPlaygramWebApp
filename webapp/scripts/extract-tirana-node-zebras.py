@@ -1,4 +1,4 @@
-"""Write a reproducible local OSM extract for the central-west crossing renderer."""
+"""Write a reproducible local OSM extract for the urban crossing renderer."""
 import argparse
 import collections
 import hashlib
@@ -20,6 +20,7 @@ def ground(tags):
 
 def candidates(source):
     nodes = {}
+    priority = set()
     names = collections.defaultdict(set)
     for obj in (osmium.FileProcessor(str(source))
                 .with_filter(osmium.filter.EntityFilter(osmium.osm.NODE | osmium.osm.WAY))
@@ -30,7 +31,8 @@ def candidates(source):
                 continue
             x = round((obj.location.lon - 19.8188) * 111320 * math.cos(math.radians(41.3275)), 2)
             z = round((41.3275 - obj.location.lat) * 111320, 2)
-            if not ((-1910 < x < -120 and -800 < z < 570) or (-820 < x < 40 and 410 < z < 1080)):
+            # Current urban cut, leaving ten metres for the outermost kerb returns.
+            if not (-4990 < x < 3590 and -3490 < z < 3090):
                 continue
             if (t.get('crossing:markings') not in (None, 'zebra', 'yes')
                     or t.get('crossing') in ('unmarked', 'no')
@@ -38,11 +40,14 @@ def candidates(source):
                 continue
             if 'zebra' in (t.get('crossing:markings'), t.get('crossing'), t.get('crossing_ref')):
                 nodes[obj.id] = (x, z, t.get('kerb'))
+                # Keep the previous central district first when two sources meet.
+                if (-1910 < x < -120 and -800 < z < 570) or (-820 < x < 40 and 410 < z < 1080):
+                    priority.add(obj.id)
         elif t['highway'] in STREETS and t.get('surface') == 'asphalt' and ground(t):
             for point in obj.nodes:
                 if point.ref in nodes:
                     names[point.ref].add(t.get('name', ''))
-    for node in sorted(nodes):
+    for node in sorted(nodes, key=lambda n: (n not in priority, n)):
         if len(names[node]) == 1 and '' not in names[node]:
             x, z, kerb = nodes[node]
             row = [str(node), x, z, next(iter(names[node]))]

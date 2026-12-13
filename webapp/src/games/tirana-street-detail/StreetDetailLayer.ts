@@ -1,3 +1,4 @@
+import {crossingKey,paintBatches,priorityTexture} from './PriorityStencils';
 import {CentralCycleways} from './CentralCycleways';
 import {GuideSigns} from './GuideSigns';
 import {UrbanSigns} from './UrbanSigns';
@@ -13,6 +14,27 @@ function nearbyIndex<A extends {x:number;z:number}>(items:readonly A[]):Nearby<A
   const bins=new Map<string,{item:A;order:number}[]>();
   items.forEach((item,order)=>{const key=`${Math.floor(item.x/64)},${Math.floor(item.z/64)}`;if(!bins.has(key))bins.set(key,[]);bins.get(key)!.push({item,order});});
   return(viewer,radius,limit)=>{const hits:{item:A;order:number;d:number}[]=[];for(let x=Math.floor((viewer.x-radius)/64);x<=Math.floor((viewer.x+radius)/64);x++)for(let z=Math.floor((viewer.z-radius)/64);z<=Math.floor((viewer.z+radius)/64);z++)for(const v of bins.get(`${x},${z}`)||[]){const d=Math.hypot(v.item.x-viewer.x,v.item.z-viewer.z);if(d<radius)hits.push({...v,d});}return hits.sort((a,b)=>a.d-b.d||a.order-b.order).slice(0,limit).map(v=>v.item);};
+}
+// Select the complete crossing at its centre, including when a camera is
+// right on a view-radius boundary or the battery budget runs out.
+function nearbyRuns(items:readonly Decal[]):Nearby<Decal>{
+  const runs=new Map<ReturnType<typeof crossingKey>,{x:number;z:number;bars:Decal[]}>();
+  for(const p of items){
+    const key=crossingKey(p);
+    let run=runs.get(key);
+    if(!run)runs.set(key,run={x:0,z:0,bars:[]});
+    run.x+=p.x;run.z+=p.z;run.bars.push(p);
+  }
+  for(const r of runs.values()){r.x/=r.bars.length;r.z/=r.bars.length;}
+  const near=nearbyIndex(Array.from(runs.values()));
+  return (viewer,radius,limit)=>{
+    const result:Decal[]=[];
+    for(const r of near(viewer,radius,limit)){
+      if(r.bars.length+result.length>limit)break;
+      result.push(...r.bars);
+    }
+    return result;
+  };
 }
 // Actual street metres, independent of batch slot, district, time and
 // camera. Avoid a repeated eroded edge on every two-metre paint instance.
@@ -81,28 +103,21 @@ export class StreetDetailLayer {
     if(guides.length)this.signs.push(new GuideSigns(nearbyIndex(guides)));
     if(controls.length)this.signs.push(new UrbanSigns(nearbyIndex(controls)));
     for(const signs of this.signs)this.group.add(signs.group);
-    // A ribbon can graze one end of a crossing. Drop that entire run, so
-    // the remaining stripes cannot direct a pedestrian onto the barrier.
-    const excludedRuns=new Set<string|number>();
-    if(blockedByRace)for(const p of details.decals){
-      if((p.kind==='way-zebra'||p.kind==='node-zebra')&&p.node!=null&&blockedByRace(p.x,p.z,Math.hypot(p.w,p.d)/2))excludedRuns.add(p.node);
-    }
+    const paint=paintBatches(details.decals,streetDetailProfile(this.profile).skipPaint,blockedByRace);
     // The original race ribbon, barrier and start-grid take priority. City props
     // never sit inside that driveable ribbon and do not alter race collision.
     this.posts=details.posts.filter(p=>offTrack(p.x,p.z,1));this.nearPosts=nearbyIndex(this.posts);
-    const colors:Record<string,number>={'crossing-bed':0x813f39,'cycle-bed':0x56634a,'cycle-edge':0xe6e2cc,edge:0xf1efe7,center:0xf1efe7,zebra:0xf4f1e8,'mapped-zebra':0xf4f1e8,stop:0xf4f1e8,bicycle:0xffffff};
+    const colors:Record<string,number>={'crossing-bed':0x813f39,'cycle-bed':0x56634a,'cycle-edge':0xe6e2cc,edge:0xf1efe7,center:0xf1efe7,zebra:0xf4f1e8,'mapped-zebra':0xf4f1e8,stop:0xf4f1e8,'stop-stencil':0xf4f1e8,'stop-wide':0xf4f1e8,'yield-stencil':0xf4f1e8,bicycle:0xffffff};
     for(const kind of Object.keys(colors)){
-      // FPS StreetVisuals owns white crossings; the drive/combat renderer does not.
-      // Both city renderers already own their centre dashes.
-      if(streetDetailProfile(this.profile).skipPaint.includes(kind))continue;
-      // Surveyed node and way crossings share the existing draw.
-      const items=details.decals.filter(p=>(p.kind===kind||(kind==='mapped-zebra'&&(p.kind==='way-zebra'||p.kind==='node-zebra')&&p.node!=null&&!excludedRuns.has(p.node)))&&
-        offTrack(p.x,p.z,Math.hypot(p.w,p.d)/2));
-      if(!items.length)continue;
+      const items=paint.get(kind);
+      if(!items?.length)continue;
+      const control=kind==='stop-stencil'||kind==='stop-wide'||kind==='yield-stencil';
+      const map=control?priorityTexture(kind):null;
+      if(control&&!map)continue;
       // Reuse the crossing batches to avoid a second scan of all city paint.
       if(kind==='crossing-bed'||kind==='mapped-zebra'||kind==='stop')for(const p of items)crossingPaint.push(p);
-      const material=new T.MeshStandardMaterial({color:colors[kind],roughness:.92,metalness:0,transparent:kind==='bicycle',alphaTest:kind==='bicycle'?.1:0,depthWrite:kind!=='bicycle',polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
-      if(kind==='zebra'||kind==='mapped-zebra'||kind==='stop'||kind==='edge'||kind==='center')weatherPaint(material);
+      const material=new T.MeshStandardMaterial({color:colors[kind],map:map??null,roughness:.92,metalness:0,transparent:kind==='bicycle',alphaTest:control?.32:kind==='bicycle'?.1:0,depthWrite:kind!=='bicycle',polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
+      if(control||kind==='zebra'||kind==='mapped-zebra'||kind==='stop'||kind==='edge'||kind==='center')weatherPaint(material);
       // A shared plane spans the full width of the broadest crossing.
       // Retain short edge dashes as one quad and the same instance budget.
       let width=1,depth=1;
@@ -110,7 +125,7 @@ export class StreetDetailLayer {
       const plane=new T.PlaneGeometry(1,1,Math.min(16,Math.ceil(width/6)),Math.min(16,Math.ceil(depth/6)));
       const mesh=new T.InstancedMesh(plane.rotateX(-Math.PI/2),material,Math.min(1200,items.length));
       mesh.name=`Street paint:${kind}`;mesh.count=0;mesh.receiveShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);mesh.frustumCulled=false;
-      this.batches.push({kind,mesh,near:nearbyIndex(items)});this.group.add(mesh);
+      this.batches.push({kind,mesh,near:kind==='mapped-zebra'?nearbyRuns(items):nearbyIndex(items)});this.group.add(mesh);
     }
     this.cycling=new CentralCycleways(world,{...details,decals:crossingPaint},blockedByRace,streetDetailProfile(this.profile).roadY);
     this.group.add(this.cycling.group);

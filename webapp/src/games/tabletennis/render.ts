@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { SoftwareRenderer } from './software';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { loadCharacter } from './assetLoader';
-import { buildArena } from './arena';
+import { buildArena, FRONT_ROW_RADIUS } from './arena';
 import { installTonPlayGramArena } from '../shared/tonPlayGramArena.js';
 import { CHARACTERS } from './options';
 import { MatchState, Seat, side, clamp, HALF_LENGTH, HALF_WIDTH } from './engine';
@@ -105,7 +105,7 @@ export class TableTennisRenderer {
     this.stage.add(this.arena.root);
     if (this.renderer instanceof THREE.WebGLRenderer) {
       this.venue = installTonPlayGramArena(this.scene, this.renderer, {
-        game: 'Table Tennis Royal', radius: 6.45, floorY: -0.01
+        game: 'Table Tennis Royal', radius: FRONT_ROW_RADIUS, unitsPerMetre: 1, floorY: -0.01
       });
     }
     this.table();

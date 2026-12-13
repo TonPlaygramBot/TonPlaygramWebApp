@@ -1,4 +1,5 @@
 import {test} from 'node:test';
+import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {NODE_ZEBRAS} from '../webapp/src/games/tirana-street-detail/nodeZebraData.mjs';
 import {dashAtCrossing,nodeZebras,touchesCrossing,trimPaint} from '../webapp/src/games/tirana-street-detail/nodeZebras.mjs';
@@ -12,7 +13,11 @@ const testArms=(roads=[arm(0),arm(20)],exclude=()=>false,existing=[])=>
 
 test('new bars in the retained central snapshot are tied to exact named source nodes and stay on asphalt',()=>{
  const lookup=new Map(NODE_ZEBRAS.map(([id,...row])=>[id,row]));
- assert.equal(lookup.size,205);
+ // The previous central extract still leads the list, in its original order.
+ assert.equal(createHash('sha256').update(JSON.stringify(NODE_ZEBRAS.slice(0,205))).digest('hex'),
+  'b042e2ae9fba0e46144cee4e9bcd9f19d532e0ec75634bb4b14e0bf190940219');
+ assert.equal(lookup.size,858);
+ assert.equal(lookup.size,NODE_ZEBRAS.length);
  const {decals}=buildRoadDetails(WORLD,{includeCycling:false,includePosts:false});
  const bars=decals.filter(p=>p.kind==='node-zebra'),nodes=new Set(),names=new Set();
  for(const p of bars){

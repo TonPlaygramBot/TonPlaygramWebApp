@@ -1,5 +1,7 @@
 # Central and west Tirana pedestrian crossings
 
+This page describes the first 205 candidate nodes. The [citywide audit](tirana-citywide-crossings.md) covers the expanded archive, control markings and shared rendering checks.
+
 Tirana 27 and Racing use the same street geometry. The central archive kept the street names and positions but discarded many crossing tags. A second source check restored **87 crossing locations on 31 named streets**, with 562 white stripes in the existing instanced paint batch. Individual race circuits can hide whole crossings.
 
 | Selected corridor | Added crossings |

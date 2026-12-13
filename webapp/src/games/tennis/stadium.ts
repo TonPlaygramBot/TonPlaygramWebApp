@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createArenaSpectators } from '../shared/arenaSpectators.js';
 import type { Surface } from './engine';
 
 /** Small, deterministic textures: no network requests or large stadium assets. */
@@ -62,10 +63,63 @@ export function courtTexture(surface: Surface, surround = false) {
   return texture;
 }
 
+/** An original, continuous foothill panorama behind the open stands.
+ * Keep it local and unlit, without a reflection panorama or external fetch. */
+function horizon() {
+  const canvas=document.createElement('canvas');
+  canvas.width=2048;canvas.height=512;
+  const g=canvas.getContext('2d');
+  if(!g?.createLinearGradient)return;
+  const sky=g.createLinearGradient(0,0,0,384);
+  sky.addColorStop(0,'#477cb0');sky.addColorStop(.6,'#92c4df');
+  sky.addColorStop(1,'#ffdfbd');
+  g.fillStyle=sky;g.fillRect(0,0,2048,512);
+  // All frequencies complete a full number of cycles across the seam.
+  for(let layer=0;layer<3;layer++){
+    g.beginPath();g.moveTo(0,512);
+    for(let x=0;x<=2048;x++){
+      const a=x*Math.PI/1024+layer*1.11;
+      const y=288+layer*32+26*Math.cos(5*a)+14*Math.sin(15*a)+
+        6*Math.cos(39*a)+2.4*Math.sin(153*a)+1.4*Math.cos(361*a);
+      g.lineTo(x,y);
+    }
+    g.lineTo(2048,512);g.fillStyle=['#a6b5c6','#7c98ad','#577e8b'][layer];g.fill();
+  }
+  const map=new THREE.CanvasTexture(canvas);
+  map.colorSpace=THREE.SRGBColorSpace;
+  const hills=new THREE.Mesh(new THREE.CylinderGeometry(72,72,66,80,1,true),
+    new THREE.MeshBasicMaterial({map,side:THREE.BackSide,depthWrite:false,toneMapped:false,fog:false}));
+  hills.position.y=17;hills.renderOrder=-200;hills.name='Distant foothills';
+  return hills;
+}
+
+// Each stand can be cut away independently. Keep rails and tiers in a small
+// number of batches per root, including the light clusters and umpire's chair.
+function batchStructure(root:THREE.Group,unit:THREE.BoxGeometry){
+  const byMaterial=new Map<THREE.Material,THREE.Mesh[]>();
+  for(const obj of root.children){
+    if(!(obj instanceof THREE.Mesh)||obj instanceof THREE.InstancedMesh||obj.geometry!==unit)continue;
+    const list=byMaterial.get(obj.material)??[];
+    list.push(obj);byMaterial.set(obj.material,list);
+  }
+  for(const [material,parts] of byMaterial){
+    if(parts.length<2)continue;
+    const batch=new THREE.InstancedMesh(unit,material,parts.length);
+    batch.receiveShadow=true;
+    parts.forEach((part,i)=>{
+      part.updateMatrix();batch.setMatrixAt(i,part.matrix);part.removeFromParent();
+    });
+    root.add(batch);
+  }
+}
+
 export function buildStadium(parent: THREE.Group, low = false) {
   const stadium = new THREE.Group();
   stadium.name = 'Tennis stadium';
   parent.add(stadium);
+  const hills=!low && horizon();
+  if(hills)stadium.add(hills);
+  const audience: {x:number;y:number;z:number;yaw:number}[]=[];
   const material = (color: number, roughness = 0.85, metalness = 0) =>
     new THREE.MeshStandardMaterial({ color, roughness, metalness });
   const concrete = material(0x9caba6),
@@ -131,7 +185,7 @@ export function buildStadium(parent: THREE.Group, low = false) {
           Math.abs(column + width / 4) < 0.55
         )
           continue;
-        positions.push(new THREE.Vector3(column, y + 0.35, depth));
+        positions.push(new THREE.Vector3(column, y + 0.4, depth));
       }
     }
     const seats = new THREE.InstancedMesh(
@@ -159,39 +213,18 @@ export function buildStadium(parent: THREE.Group, low = false) {
       backs.setColorAt(i, c);
     });
     root.add(seats, backs);
-    if (!low) {
-      const people = positions.filter((_, i) => i % 5 !== 0 && i % 7 !== 0);
-      const bodies = new THREE.InstancedMesh(
-        new THREE.CapsuleGeometry(0.15, 0.25, 2, 5),
-        material(0xffffff),
-        people.length
-      );
-      const heads = new THREE.InstancedMesh(
-        new THREE.SphereGeometry(0.105, 6, 4),
-        material(0xffffff),
-        people.length
-      );
-      const shirts = [
-        0xdadbd0, 0x629097, 0x4e6b89, 0xac7770, 0xcba566, 0x344e60
-      ];
-      const skin = [0xcfa17d, 0x926343, 0xb77c55, 0xe3bd98];
-      people.forEach((p, i) => {
-        pose.scale.set(1, 1, 1);
-        pose.position.set(p.x, p.y + 0.27, p.z);
-        pose.updateMatrix();
-        bodies.setMatrixAt(i, pose.matrix);
-        bodies.setColorAt(i, new THREE.Color(shirts[i % shirts.length]));
-        pose.position.y += 0.36;
-        pose.updateMatrix();
-        heads.setMatrixAt(i, pose.matrix);
-        heads.setColorAt(i, new THREE.Color(skin[i % skin.length]));
-      });
-      root.add(bodies, heads);
-    }
+    // The near end has no visible seats. Reuse one far stand, rotated
+    // for the other camera seat. Populate the lower side rows more sparsely.
+    if (!low && (!end || z<0)) positions.forEach((p,i)=>{
+      if(end ? (i%3===1) : ((i*31+Math.floor(i/7))%8>1))return;
+      const absolute=p.clone().applyAxisAngle(new THREE.Vector3(0,1,0),rotation);
+      audience.push({x:absolute.x+x,y:p.y+.05,z:absolute.z+z,yaw:rotation+Math.PI});
+    });
     const railY = rows * 0.54 + 0.8;
     box(root, width, 0.06, 0.06, steel, 0, railY, rows * 0.95 - 0.4);
     for (let x = -width / 2; x <= width / 2; x += 2.4)
       box(root, 0.055, 1.1, 0.055, steel, x, railY - 0.55, rows * 0.95 - 0.4);
+    batchStructure(root,unitBox);
     return root;
   };
   makeStand(34, -12.2, 0, -Math.PI / 2);
@@ -212,8 +245,12 @@ export function buildStadium(parent: THREE.Group, low = false) {
     ctx.fillRect(0, 0, 1024, 128);
     ctx.fillStyle = '#e4ead6';
     ctx.textAlign = 'center';
-    ctx.font = '500 44px Arial';
-    ctx.fillText('T E N N I S   R O Y A L', 512, 80);
+    ctx.font = 'bold 58px Arial';
+    ctx.fillStyle = '#dfff4f';
+    ctx.fillText('TPG', 210, 84);
+    ctx.fillRect(308,29,3,70);
+    ctx.fillStyle = '#f3f8ec';
+    ctx.fillText('T E N N I S   R O Y A L', 632, 84);
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     const bannerMat = new THREE.MeshStandardMaterial({
@@ -283,5 +320,14 @@ export function buildStadium(parent: THREE.Group, low = false) {
       for (let i = -1; i <= 1; i++)
         box(stadium, 0.55, 0.3, 0.32, lamp, x + i * 0.65, 8.84, z);
     }
-  return { ends, enclosures, group: stadium };
+  for(const enclosure of enclosures)batchStructure(enclosure,unitBox);
+  batchStructure(stadium,unitBox);
+  const fans=low?null:createArenaSpectators(THREE,audience,1);
+  if(fans){
+    // Eye in the audience's rotated frame. The local camera always faces
+    // the retained end and never crosses a side stand.
+    fans.eye.set(0,3.9,7);
+    stadium.add(fans.group);
+  }
+  return { ends, enclosures, group: stadium, fans };
 }

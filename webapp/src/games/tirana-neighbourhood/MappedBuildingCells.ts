@@ -1,6 +1,6 @@
-import {upperWallEligible,parapetTrim} from './upperWallFinish';
+import {upperWallEligible,streetLevelFit,parapetTrim} from './upperWallFinish';
 import {lowRiseFinish} from './lowRiseFacade';
-import {facadeFinish,installUpperGlass,paneCode} from './upperFacade';
+import {facadeFinish,installUpperGlass,paneCode,streetPaneCode} from './upperFacade';
 import {DEDICATED_ACCESS_BUILDING_IDS,ROOFTOP_HEIGHT_ESTIMATES} from '../tiranastreets/shared/rooftopSiteConfig.mjs';
 import {CITY_RADIUS, CITY_CACHE, runCityWork} from '../tiranastreets/renderSettings';
 import {housingProfile} from '../tirana-east/housingCore.mjs';
@@ -156,6 +156,7 @@ export class MappedBuildingCells {
    const character=cityFacadeCharacter(original);
    const storeys=windowRows(original);
    const finish=this.photoFacades ? facadeFinish(original,character,storeys[0]) || lowRiseFinish(original,storeys) : 0;
+   const street=coping && storeys.length>1 && (finish&16) && streetLevelFit(original);
    for(const edge of facadeEdges(b.p)){
     for(const part of gorenjeBalconyParts(original,edge,storeys)){
      const box=new T.BoxGeometry(part.w,part.h,part.d);
@@ -167,7 +168,7 @@ export class MappedBuildingCells {
     }
     const {columns,glassWidth}=regionalWindowBayDimensions(edge.length,character);if(!columns)continue;
     for(const [floor,row] of storeys.entries())for(let j=0;j<columns;j++){
-     const code=paneCode(finish,j,floor);
+     const code=street && floor===0 ? streetPaneCode(finish,j) : paneCode(finish,j,floor);
      const u=(j+.5)*edge.length/columns;
      const x=edge.a[0]+edge.ux*u+edge.nx*.055,z=edge.a[1]+edge.uz*u+edge.nz*.055,y=base+row.y,halfW=glassWidth/2,halfH=regionalWindowHeight(row.height,character)/2;
      // One buffer for the cell, instead of a geometry and merge per window.

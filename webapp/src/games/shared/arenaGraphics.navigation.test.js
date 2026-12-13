@@ -17,7 +17,7 @@ test('one shared TPG decode paints the mounted ribbons and floor, ignoring a ret
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => {
     const ctx = {
       createRadialGradient: gradient, createLinearGradient: gradient, createPattern() {},
-      getTransform: () => ({}), setTransform() {}, save() {}, restore() {}, scale() {}, translate() {},
+      getTransform: () => ({}), setTransform() {}, save() {}, restore() {}, scale: vi.fn(), translate() {},
       rotate() {}, arc() {}, beginPath() {}, fill() {}, stroke() {}, fillText() {}, fillRect() {},
       drawImage: vi.fn()
     };
@@ -26,7 +26,14 @@ test('one shared TPG decode paints the mounted ribbons and floor, ignoring a ret
   });
   const retired = ribbonMap(T, 'Pool');
   const banner = ribbonMap(T, 'Snooker');
-  const floor = floorMap(T, 'Snooker');
+  const floor = floorMap(T, 'Snooker', [1.78, 3.57]);
+  // The baked pool is wider than the feet, longer along Z and scaled
+  // in the same 11.2 m canvas space as the printed court markings.
+  const pool = contexts[2].scale.mock.calls.filter(([x, y]) => x > 10 && y > 10);
+  expect(pool).toHaveLength(1);
+  expect(pool[0][0] * 11.2 / 1024).toBeGreaterThan(1.78 / 2);
+  expect(pool[0][1] * 11.2 / 1024).toBeGreaterThan(3.57 / 2);
+  expect(pool[0][1] / pool[0][0]).toBeCloseTo(1.9, 1);
   retired.dispose();
   expect(images).toHaveLength(1);
   expect(images[0].src).toBe(TPG_ICON);

@@ -1,3 +1,4 @@
+import useGameOrientation from '../../hooks/useGameOrientation.js';
 import { currencyLabel } from '../../utils/currencyDisplay.js';
 import React, {
   useCallback,
@@ -15100,6 +15101,8 @@ const shotPowerRef = useRef(0);
     }
   }, [hud.inHand, hud.turn, hud.over, replayActive, shotReady]);
 
+  useGameOrientation('portrait');
+
   useEffect(() => {
     const host = mountRef.current;
     if (!host) return;
@@ -15123,7 +15126,6 @@ const shotPowerRef = useRef(0);
         setPocketCameraActive(active);
       };
       updatePocketCameraState(false);
-      screen.orientation?.lock?.('portrait').catch(() => {});
       // Renderer
       if (!webglSupported) {
         console.warn('WebGL availability check failed; attempting to init renderer anyway.');
@@ -15617,6 +15619,8 @@ const shotPowerRef = useRef(0);
       arena = installTonPlayGramArena(scene, renderer, {
         game: 'Snooker Royal',
         radius: roomDepth / 2,
+        unitsPerMetre: (TABLE_Y - floorY) / 0.84,
+        tableSize: [TABLE.W, TABLE.H],
         floorY
       });
       world.add(arena.group);

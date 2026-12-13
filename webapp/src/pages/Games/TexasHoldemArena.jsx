@@ -1,3 +1,4 @@
+import useGameOrientation from '../../hooks/useGameOrientation.js';
 import { currencyLabel } from '../../utils/currencyDisplay.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
@@ -5,6 +6,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
+import { createTexasTuriSeat } from './shared/texasTuriSeat.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
 import { applyRendererSRGB, applySRGBColorSpace } from '../../utils/colorSpace.js';
@@ -2943,7 +2945,8 @@ function cloneState(state) {
   };
 }
 
-function TexasHoldemArena({ search }) {
+function TexasHoldemArena({ search, onSceneError }) {
+  useGameOrientation('landscape');
   const mountRef = useRef(null);
   const threeRef = useRef(null);
   const animationRef = useRef(null);
@@ -3754,11 +3757,9 @@ function TexasHoldemArena({ search }) {
         three.seatGroups?.forEach((seat) => {
           const group = seat.group;
           if (!group) return;
-          const previous = [...group.children];
-          previous.forEach((child) => {
-            disposeObjectResources(child);
-            group.remove(child);
-          });
+          // Only the chair changes here. The local player stays mounted.
+          disposeObjectResources(seat.chairModel);
+          group.remove(seat.chairModel);
           const clone = chairBuild.chairTemplate.clone(true);
           const chairMeshes = [];
           clone.traverse((obj) => {
@@ -3769,8 +3770,10 @@ function TexasHoldemArena({ search }) {
             }
           });
           group.add(clone);
+          seat.chairModel = clone;
           seat.chairMeshes = chairMeshes;
         });
+        three.turi?.refit();
       })();
     } else if (chairOption && three.chairMaterials) {
       three.chairThemePreserve = shouldPreserveChairMaterials(chairOption);
@@ -4008,7 +4011,6 @@ function TexasHoldemArena({ search }) {
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
-    screen.orientation?.lock?.('landscape').catch(() => {});
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
     applyRendererSRGB(renderer);
     renderer.shadowMap.enabled = true;
@@ -4043,11 +4045,14 @@ function TexasHoldemArena({ search }) {
     const initialAppearance = enforceShapeForPlayers(initialAppearanceRaw, effectivePlayerCount);
     let disposed = false;
     const venue = installTonPlayGramArena(scene, renderer, {
-      game: 'Texas Hold’em', radius: ARENA_WALL_INNER_RADIUS, floorY: 0
+      game: 'Texas Hold’em', radius: ARENA_WALL_INNER_RADIUS, floorY: 0,
+      unitsPerMetre: TABLE_HEIGHT / 0.76,
+      tableSize: [TABLE_RADIUS * 2, TABLE_RADIUS * 2]
     });
 
     const arenaGroup = new THREE.Group();
     scene.add(arenaGroup);
+    const turi = createTexasTuriSeat({ chairWidth: SEAT_WIDTH, seatTop: SEAT_THICKNESS });
 
     const initialTheme = TEXAS_TABLE_THEME_OPTIONS[initialAppearance.tableTheme] ?? TEXAS_TABLE_THEME_OPTIONS[0];
     const initialWood = resolveEffectiveWoodOption({
@@ -4375,6 +4380,7 @@ function TexasHoldemArena({ search }) {
         const seatGroup = {
           index: seatIndex,
           group,
+          chairModel,
           seatPos: seat.seatPos,
           forward: seat.forward,
           right: seat.right,
@@ -4611,6 +4617,7 @@ function TexasHoldemArena({ search }) {
         threeRef.current = {
           renderer,
           venue,
+          turi,
           scene,
           camera,
           chipFactory,
@@ -4642,6 +4649,7 @@ function TexasHoldemArena({ search }) {
         communityAxes
       };
 
+      turi.setPlayers(seatGroups, gameStateRef.current?.players ?? initialPlayers);
       applyRendererQuality();
 
       potDisplayRef.current = Math.max(0, Math.round(gameState?.pot ?? 0));
@@ -4652,7 +4660,11 @@ function TexasHoldemArena({ search }) {
       });
 
       orientHumanCards();
-    })().catch((error) => console.error('Failed to set up Texas Hold\'em arena', error));
+    })().catch((error) => {
+      if (disposed) return;
+      console.error("Failed to set up Texas Hold'em arena", error);
+      onSceneError?.();
+    });
 
     const element = renderer.domElement;
     const getControls = () => threeRef.current?.raiseControls || null;
@@ -4875,7 +4887,7 @@ function TexasHoldemArena({ search }) {
         if (element.hasPointerCapture(event.pointerId)) {
           element.releasePointerCapture(event.pointerId);
         }
-        if (state.mode === 'button' && !state.dragged) {
+        if (event.type === 'pointerup' && state.mode === 'button' && !state.dragged) {
           if (state.buttonAction === 'undo') {
             interactionsRef.current.onUndo?.();
           }
@@ -4927,6 +4939,7 @@ function TexasHoldemArena({ search }) {
         const deltaSeconds = Math.max(0, Math.min(0.1, appliedMs / 1000));
         three.chipFactory.update(deltaSeconds);
         applyHeadOrientation();
+        turi.update(three.camera, headAnglesRef.current.yaw, time / 1000, overheadViewRef.current);
         three.renderer.render(three.scene, three.camera);
       }
       animationRef.current = requestAnimationFrame(animate);
@@ -4935,6 +4948,7 @@ function TexasHoldemArena({ search }) {
 
     return () => {
       disposed = true;
+      turi.dispose();
       venue.dispose();
       window.removeEventListener('resize', handleResize);
       cancelAnimationFrame(animationRef.current);
@@ -5047,6 +5061,7 @@ function TexasHoldemArena({ search }) {
     const state = gameState;
     if (!state) return;
 
+    three.turi?.setPlayers(seatGroups, state.players);
     const previous = prevStateRef.current;
     potTargetRef.current = Math.max(0, Math.round(state.pot ?? 0));
 

@@ -1248,6 +1248,8 @@ export default function FourInRowRoyal() {
     const venue = installTonPlayGramArena(scene, renderer, {
       game: 'Four in Row Royal',
       radius: TABLE_RADIUS * 2.25 * ARENA_VISUAL_SCALE,
+      unitsPerMetre: (TABLE_HEIGHT * ARENA_VISUAL_SCALE) / 0.76,
+      tableSize: [TABLE_RADIUS * 2 * ARENA_VISUAL_SCALE, TABLE_RADIUS * 2 * ARENA_VISUAL_SCALE],
       floorY: arenaRoot.position.y
     });
     venueRef.current = venue;

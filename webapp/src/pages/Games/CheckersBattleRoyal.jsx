@@ -2130,6 +2130,8 @@ export default function CheckersBattleRoyal() {
     const venue = installTonPlayGramArena(scene, renderer, {
       game: 'Checkers Battle Royal',
       radius: TABLE_RADIUS * 2.15,
+      unitsPerMetre: (TABLE_HEIGHT - CHECKERS_TABLE_BASE_FLOOR_Y) / 0.76,
+      tableSize: [TABLE_RADIUS * 2, TABLE_RADIUS * 2],
       floorY: 0
     });
     venueRef.current = venue;

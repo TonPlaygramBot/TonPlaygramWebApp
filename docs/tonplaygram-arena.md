@@ -12,10 +12,27 @@ Racing already uses local lighting. Top-down and close views may show very littl
 
 ## Integration
 
-1. Mount `installTonPlayGramArena(scene, renderer, {game, radius, floorY, x, z})` after the playing surface is positioned. The radius measures the distance from the centre to the front row. Coordinates are local to the venue's parent. Domino passes its runtime Three.js namespace as `three`.
+1. Mount `installTonPlayGramArena(scene, renderer, {game, radius, floorY, x, z})` after the playing surface is positioned. The radius sets the minimum distance from the centre to the front row. Coordinates are local to the venue's parent. Domino passes its runtime Three.js namespace as `three`.
 2. The host runs its normal render loop. A scene callback updates the audience, using the camera in venue space to hide near stands and the overhead rig. Input rays pass through all venue meshes.
 3. Call `venue.cheer()` for scores, wins or other highlights. A single instanced mesh draws the spectators. Individual poses update at most 24 times per second. Reduced motion holds the audience still.
 4. Call `venue.dispose()` before disposing the host renderer. It releases textures, meshes, materials and the reflection target, and restores the previous scene settings when still owned by this venue.
+
+## Room scale and lighting
+
+The front row sits six local metres from the centre. The venue scales its architecture by the larger of `radius / 6` and the optional `unitsPerMetre`. When a court needs extra clearance, the chairs and spectators keep the declared metre scale. Their positions and camera clipping stay aligned with the wider terraces. This keeps the host's existing furniture clearance and follows the same parent transform on resize. The venue never moves the table, player, camera or input plane.
+
+| Hosts | Scale reference |
+| --- | --- |
+| Pool Royale and Snooker Royal | Surface-to-floor distance divided by 0.78 m or 0.84 m respectively. The two provided Snooker variants use their existing playfield scales. |
+| Air Hockey | Fitted model depth below the playing surface, with a nominal 0.80 m table height. |
+| Chess, Ludo and Snake & Ladder | The existing nominal player height before applying individual model adjustments, based on 1.78 m. |
+| Four in Row and Checkers | The host table plane and base ground height, based on a 0.76 m table. |
+| Table Tennis | The WebGL court corners need more room than the centre line. A front row at 7.3 leaves 0.4 between the barrier corners and the fascia. The older renderer scales from its player model. |
+| Domino, Murlan and Texas Hold’em | The table height uses a 0.76 m reference. Existing furniture and perimeter distances set the minimum radius. |
+
+These are visual reference sizes. Each host keeps its own physics units and any stylised player proportions. Pass `tableSize: [width, depth]` in host units to bake an elliptical contact shade into the varnished floor texture. The atlas includes the local TPG artwork. A segmented overhead light ring contributes highlights to the reflection map during setup. It adds no lights to the running game.
+
+The circular room includes 240 individual padded chairs, stepped aisles with handrails, recessed panels and overhead light housings. Baked vertex colours and one shared material keep the room in ten static meshes, including the floor and ceiling, with 21,232 triangles. The side galleries use three static meshes and 8,532 triangles. These counts exclude the spectators and host game.
 
 ## Store and downloads
 
@@ -39,7 +56,15 @@ In a browser try an angled view at `/games/fourinrowroyale`, the 2D and 3D camer
 
 The arena uses the TPG currency artwork from RoomSelector. The ribbons and floor share one pending image decode. Their fallback coin is drawn immediately and a released scene detaches its image listeners. Warm and cool light pools are baked into the original concourse mesh and floor atlas so the light budget for balls, tables and playing pieces stays unchanged.
 
-One instanced draw serves either audience size. Each seated person has 618 triangles. A shared 512 × 512 atlas holds facial detail, clothing and hair. The audience shader uses 15 attribute locations, including the instance matrix. In a two-cycle desktop WebGL test the isolated crowd released its geometry, atlas and shader program after each cycle.
+One instanced draw serves either audience size. Each seated person has 620 triangles, including a curved cap bill and articulated hands. A shared 512 × 512 canvas atlas draws eight portraits, four outfits, hair, caps, watch straps and fingers. The audience shader uses 15 attribute locations, including the instance matrix. Each animation update writes 64 bytes per seat in one interleaved buffer.
+
+Seat origins are cushion tops. The local positive Z axis faces the playing area. Seat height and lateral offset guide each viewer’s gaze toward play. Head turns, blinks, breathing, folded arms, applause and waves vary between spectators with a repeatable seed. Reduced motion freezes both the pose buffer and the eyelid clock. The table games that seat Turi use a separate skeletal adapter that keeps his feet slightly apart and his hands over his thighs. Passing `{ arms: false }` preserves the host game’s hand animation.
+
+### Texas Hold’em
+
+Drag around from the table toward your own chair to see Turi. The view widens as you turn back. Normal play and overhead shots omit his mesh. The avatar button still starts live video. Texas mounts the local player's original GLB asynchronously, adjusting his seat height when the chair changes. On Save Data connections Texas waits until the first turn past the side of the table before requesting the model. The opponent seats retain their existing labels and avatars.
+
+Run `node test/turiCardPlayers.node.mjs` for real model, seat ownership, camera, material and cleanup checks.
 
 ## Cue table startup
 

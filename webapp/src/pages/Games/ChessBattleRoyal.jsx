@@ -1,6 +1,7 @@
 import SceneStartupError from '../../components/SceneStartupError.jsx';
 import { TURI_CHARACTER_ID } from '../../config/playerCharacter.js';
 import { createFirstPersonArms } from '../../games/checkers/checkersHumanActors.ts';
+import { bindBoardPointer } from '../../games/chess/boardPointer.mjs';
 import { saveBoneRig, addBoneRot, applySeatedBoardPose } from '../../games/chess/seatedHumanRig.ts';
 import { createSeatedHumanModelLibrary } from '../../games/chess/seatedHumanModel.js';
 import { PHYSICAL_MOVE_DURATION_MS, samplePhysicalMove, updatePhysicalPieceMove } from '../../games/chess/physicalPieceMove.ts';
@@ -7821,8 +7822,8 @@ function Chess3D({
     laughSoundRef.current.volume = baseVolume;
     let stopCameraTween = () => {};
     let onResize = null;
-    let onClick = null;
-    let onPointerDown = null, onPointerMove = null, onPointerUp = null, onWheel = null;
+    let unbindBoardPointer = null;
+    let onWheel = null;
     const clearAudioStopTimeout = (audioRef = null) => {
       if (!audioRef?.current) return;
       const timeoutId = audioStopTimeoutsRef.current.get(audioRef.current);
@@ -8173,6 +8174,8 @@ function Chess3D({
     const venue = installTonPlayGramArena(scene, renderer, {
       game: 'Chess Battle Royal',
       radius: TABLE_RADIUS * 2.2,
+      unitsPerMetre: (SEATED_HUMAN_TARGET_HEIGHT * SEATED_HUMAN_VISUAL_SCALE_MULTIPLIER) / 1.78,
+      tableSize: [TABLE_RADIUS * 2, TABLE_RADIUS * 2],
       floorY: environmentFloorY,
       x: tablePlacementOffset.x,
       z: tablePlacementOffset.z
@@ -9838,7 +9841,7 @@ function Chess3D({
       return null;
     };
 
-    onPointerDown = (event) => {
+    const onPointerDown = (event) => {
       if (viewModeRef.current === 'fpv') {
         firstPersonViewRef.current.activeLook = true;
         return;
@@ -9870,7 +9873,7 @@ function Chess3D({
       if (controls) controls.enabled = false;
     };
 
-    onPointerMove = (event) => {
+    const onPointerMove = (event) => {
       if (viewModeRef.current === 'fpv') {
         const fp = firstPersonViewRef.current;
         if (fp.activeLook) {
@@ -9928,31 +9931,32 @@ function Chess3D({
       dragState.mesh.position.lerp(target, 0.35);
     };
 
-    onPointerUp = (event) => {
+    const onPointerUp = (event) => {
       firstPersonViewRef.current.activeLook = false;
       const isFaceCamera3d = viewModeRef.current === '3d';
       locked3dViewRef.current.activeLook = isFaceCamera3d;
       locked3dViewRef.current.lastPointerX = null;
       locked3dViewRef.current.lastPointerY = null;
-      if (viewModeRef.current === 'fpv' || isFaceCamera3d) return;
-      if (isReplayingRef.current) return;
-      if (isMoveInteractionLocked()) return;
       if (!dragState.active) return;
-      const tileHit = pickTileFromPointer(event);
+      const canDrop = event && viewModeRef.current === '2d' &&
+        !isReplayingRef.current && !isMoveInteractionLocked();
+      const tileHit = canDrop ? pickTileFromPointer(event) : null;
       const mesh = dragState.mesh;
       const from = dragState.from;
       dragState.active = false;
       dragState.mesh = null;
       dragState.from = null;
-      if (controls) controls.enabled = true;
+      if (controls) controls.enabled = viewModeRef.current === '2d';
       if (tileHit && sel && legal.some(([r, c]) => r === tileHit.r && c === tileHit.c)) {
         moveSelTo(tileHit.r, tileHit.c);
         return;
       }
       if (mesh && from) {
-        cancelPieceAnimation(mesh);
-        mesh.position.copy(piecePosition(from.r, from.c));
-        selectAt(from.r, from.c);
+        if (pieceMeshes[from.r]?.[from.c] === mesh) {
+          cancelPieceAnimation(mesh);
+          mesh.position.copy(piecePosition(from.r, from.c));
+          if (canDrop) selectAt(from.r, from.c);
+        }
         return;
       }
       clearHighlights();
@@ -10000,7 +10004,7 @@ function Chess3D({
       scheduleMoveEffect(() => moveSelTo(mv.toR, mv.toC, { byAi: true, promotion: mv.promotion }), 300);
     }
 
-    onClick = function onClick(e) {
+    function onClick(e) {
       if (isReplayingRef.current) return;
       if (isMoveInteractionLocked()) return;
       if (settingsRef.current.moveMode !== 'click') return;
@@ -10041,14 +10045,12 @@ function Chess3D({
       else if (ud.type === 'tile' && sel) {
         moveSelTo(ud.r, ud.c);
       }
-    };
+    }
 
-    renderer.domElement.addEventListener('click', onClick);
-    renderer.domElement.addEventListener('touchend', onClick);
-    renderer.domElement.addEventListener('pointerdown', onPointerDown);
-    renderer.domElement.addEventListener('pointermove', onPointerMove);
+    unbindBoardPointer = bindBoardPointer(renderer.domElement, {
+      start: onPointerDown, move: onPointerMove, end: onPointerUp, tap: onClick
+    });
     renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
-    window.addEventListener('pointerup', onPointerUp);
 
     // Loop
     let lastTime = performance.now();
@@ -10317,6 +10319,7 @@ function Chess3D({
 
     return () => {
       cancelled = true;
+      unbindBoardPointer?.();
       clearMoveEffects();
       onlineRef.current.applyRemoteMove = null;
       promotionCommitRef.current = null;
@@ -10340,14 +10343,7 @@ function Chess3D({
       try {
         host.removeChild(renderer.domElement);
       } catch {}
-      if (renderer?.domElement && onClick) {
-        renderer.domElement.removeEventListener('click', onClick);
-        renderer.domElement.removeEventListener('touchend', onClick);
-        renderer.domElement.removeEventListener('pointerdown', onPointerDown);
-        renderer.domElement.removeEventListener('wheel', onWheel);
-        renderer.domElement.removeEventListener('pointermove', onPointerMove);
-        window.removeEventListener('pointerup', onPointerUp);
-      }
+      if (renderer?.domElement && onWheel) renderer.domElement.removeEventListener('wheel', onWheel);
       cameraViewRef.current = null;
       controlsRef.current = null;
       if (renderer && window.__CHESS_DEBUG__?.renderer === renderer) {

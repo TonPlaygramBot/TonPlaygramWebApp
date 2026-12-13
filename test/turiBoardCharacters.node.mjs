@@ -14,7 +14,7 @@ import { createSeatedHumanModelLibrary } from '../webapp/src/games/chess/seatedH
 import { loadSeatedHumanTemplate, saveSeatedHumanBoneRig, applySeatedHumanPose, createRestoredSeatedHumanActor } from '../webapp/src/pages/Games/shared/seatedHumanActors.js';
 import { saveBoneRig, applySeatedBoardPose } from '../webapp/src/games/chess/seatedHumanRig.ts';
 import { createFirstPersonArms, createCheckersHumanActor, updateCheckersHumanMove, setCheckersHumanView, disposeCheckersHuman } from '../webapp/src/games/checkers/checkersHumanActors.ts';
-import { applyTuriSeatedPose } from '../webapp/src/games/shared/turiSeatedPose.js';
+import { applyLudoSeatedHumanPose } from '../webapp/src/utils/ludoSeatedPose.js';
 
 const bytes = readFileSync(new URL(`../webapp/public${TURI_MODEL_URL}`, import.meta.url));
 const loader = new GLTFLoader();
@@ -99,12 +99,11 @@ test('Snake instantiates independent Turi skeletons for player interactions', ()
 test('Ludo actual Turi idle/dice pose uses the same seated calibration and complete finger chains', () => {
   const source=readFileSync(new URL('../webapp/src/pages/Games/LudoBattleRoyal.jsx',import.meta.url),'utf8');
   const ast=parse(source,{sourceType:'module',plugins:['jsx']});
-  const names=['normalizeBoneName','findBoneByNeedle','findBoneChainByNeedle','saveBoneRig','resetBoneRig','addBoneRot','addBonePos','moveLegRootsToFront','applySeatedHumanPose'];
+  const names=['normalizeBoneName','findBoneByNeedle','findBoneChainByNeedle','saveBoneRig'];
   const code=names.map(name=>{const node=ast.program.body.find(n=>n.type==='FunctionDeclaration'&&n.id.name===name);assert.ok(node,name);return source.slice(node.start,node.end);}).join('\n');
-  const ctx={THREE,applyTuriSeatedPose,clamp:(x,a,b)=>Math.max(a,Math.min(b,x)),smoother01:x=>x,FRONT_SIDE_Z:1,LEG_FRONT_OFFSET_MIXAMO:0,SEATED_HUMAN_MOTION_TUNING:{idleBreathAmp:0},SEATED_HUMAN_DOWNWARD_CONTACT_MODE_SET:new Set(),SEATED_HUMAN_DICE_CONTACT_MODE_SET:new Set(),applyRightHandGrip(){},applyFirearmTriggerGrip(){},applyLeftHandGrip(){}};
-  const api=Function(...Object.keys(ctx),`${code};return {saveBoneRig,applySeatedHumanPose};`)(...Object.values(ctx));
+  const api=Function('THREE',`${code};return {saveBoneRig};`)(THREE);
   const actor=cloneSkeleton(template),seat=new THREE.Group();seat.rotation.y=Math.PI;seat.scale.setScalar(2.5);seat.add(actor);const rig=api.saveBoneRig(actor);
-  api.applySeatedHumanPose(rig,'idle',1,0,{}, {idleBreathAmp:0},true);
+  applyLudoSeatedHumanPose(rig,'idle',1,0,{}, {idleBreathAmp:0},true);
   // Ludo keeps all four authored finger joints including the fingertip.
   assert.equal(rig.head.name,'mixamorigHead');assert.equal(rig.rightHand.name,'mixamorigRightHand');assert.equal(rig.rightIndex.length,4);
   for(const side of ['left','right']){const knee=actor.worldToLocal(rig[side+'LowerLeg'].getWorldPosition(new THREE.Vector3())),foot=actor.worldToLocal(rig[side+'Foot'].getWorldPosition(new THREE.Vector3()));assert.ok(foot.y<knee.y-.15);}

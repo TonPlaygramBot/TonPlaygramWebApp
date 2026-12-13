@@ -33,6 +33,6 @@ export default function AirHockey() {
         avatar: params.get('opponentAvatar') || chosenAiFlag
       }
     : { name: avatarToName(chosenAiFlag) || 'AI', avatar: chosenAiFlag };
-  return <AirHockey3D player={player} ai={ai} target={target} playType={playType}
+  return <AirHockey3D key={search} player={player} ai={ai} target={target} playType={playType}
     accountId={accountId} online={online} tableId={tableId} seatIndex={seatIndex} />;
 }

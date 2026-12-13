@@ -111,3 +111,60 @@ test('venue creates one shared portrait atlas and releases its texture once',()=
     vi.unstubAllGlobals();
   }
 });
+
+test('tier height and gallery offset guide head turns in venue units',()=>{
+  const chairs = [
+    {x:0,y:.72,z:-6,yaw:0},
+    {x:0,y:1.98,z:-8.79,yaw:0},
+    {x:7,y:2,z:4,yaw:-Math.PI/2},
+    {x:7,y:2,z:-4,yaw:-Math.PI/2}
+  ];
+  const unit = 3.5;
+  const crowd = createArenaSpectators(THREE,chairs);
+  const scaled = createArenaSpectators(THREE,chairs.map(({x,y,z,yaw})=>({
+    x:x*unit,y:y*unit,z:z*unit,yaw
+  })),unit);
+  try {
+    crowd.update(7,0,true);
+    scaled.update(7,0,true);
+    const {gesture} = crowd.group.children[0].geometry.attributes;
+    const scaledPose = scaled.group.children[0].geometry.attributes.gesture;
+    expect(scaledPose.data.array).toEqual(gesture.data.array);
+    // Lean and neck pitch combine to give a world-space sightline.
+    const pitch = i=>Math.asin(gesture.getX(i))+Math.asin(gesture.getZ(i));
+    expect(pitch(0)).toBeLessThan(0);
+    expect(pitch(1)).toBeLessThan(pitch(0)-.05);
+    expect(gesture.getY(2)).toBeLessThan(-.25);
+    expect(gesture.getY(3)).toBeGreaterThan(.25);
+  } finally {
+    crowd.dispose();
+    scaled.dispose();
+  }
+});
+
+test('applause unfolds arms, preserves unit rotations and freezes blink timing on reduced motion',()=>{
+  const crowd = createArenaSpectators(THREE,seats);
+  try {
+    const [mesh]=crowd.group.children;
+    const {gesture,reach}=mesh.geometry.attributes;
+    const {showTime}=mesh.material.uniforms;
+    const folded=()=>seats.filter((_,i)=>reach.getY(i)<-.85 && reach.getW(i)>.85);
+    crowd.update(5,0,true);
+    expect(folded().length).toBeGreaterThan(10);
+    expect(showTime.value).toBe(0);
+    crowd.update(5,1);
+    expect(folded()).toHaveLength(0);
+    expect(showTime.value).toBe(5);
+    const {array,stride}=gesture.data;
+    let maxError=0;
+    for(let base=0;base<array.length;base+=stride) {
+      for(let offset=base+4;offset<base+stride;offset+=2){
+        maxError=Math.max(maxError,Math.abs(Math.hypot(array[offset],array[offset+1])-1));
+      }
+    }
+    expect(maxError).toBeLessThan(1e-6);
+    crowd.update(6,1,true);
+    expect(showTime.value).toBe(0);
+    expect(folded().length).toBeGreaterThan(10);
+  } finally { crowd.dispose(); }
+});

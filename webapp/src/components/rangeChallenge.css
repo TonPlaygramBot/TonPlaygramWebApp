@@ -1,0 +1,36 @@
+.range-reward, .range-overlay section {
+  --range-accent: var(--app-accent, #67e8f9);
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid #284968;
+  border-radius: 20px;
+  background: radial-gradient(130% 120% at 98% 0%, #26558652, transparent 70%), var(--app-surface-deep, #0c172a);
+  color: #f8fafc;
+}
+.range-heading { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.range-heading img { border-radius: 12px; width: 46px; height: 46px; }
+.range-heading span { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--range-accent); font-weight: 800; }
+.range-heading h2, .range-overlay h2 { font-size: 18px; line-height: 1.2; font-weight: 800; margin: 0; }
+.range-heading strong { margin-left: auto; font-size: 13px; color: #fde68a; }
+.range-reward p, .range-overlay p { color: #cbd5e1; margin: 0; font-size: 13px; line-height: 1.5; }
+.range-slots { display: grid; grid-template-columns: repeat(5,1fr); gap: 5px; }
+.range-slots i { border-radius: 5px; height: 5px; background: #394860; }
+.range-slots i[data-used=true] { background: var(--range-accent); }
+.range-countdown, .range-cta, .range-return, .range-heading strong {
+  display: flex; justify-content: center; align-items: center; gap: 6px; font-variant-numeric: tabular-nums;
+}
+.range-countdown { font-size: 13px; color: #cbd5e1; }
+.range-cta, .range-return { min-height: 44px; border-radius: 12px; color: #08192d; font-size: 14px; font-weight: 800; text-decoration: none; background: #67e8f9; }
+.range-return { color: #fff; background: #ffffff14; }
+.range-overlay { position: fixed; inset: 0; background: #050915cd; z-index: 60; display: grid; place-items: center; padding: 16px; overflow: auto; }
+.range-overlay section { width: min(100%, 340px); text-align: center; padding: 22px; }
+.range-overlay section > svg { justify-self: center; color: #fde68a; }
+.range-reward, .range-overlay, .range-score {
+  font: 500 14px/1.45 system-ui, sans-serif;
+  text-shadow: none;
+}
+.range-score { display: grid; gap: 8px; --range-accent: #67e8f9; pointer-events: none; }
+.range-score > div:not(.range-slots) { display: flex; gap: 8px; justify-content: space-between; align-items: center; }
+.range-score b { color: #fde68a; }
+.range-score span { color: #d9e5f0; font-size: 12px; font-variant-numeric: tabular-nums; }

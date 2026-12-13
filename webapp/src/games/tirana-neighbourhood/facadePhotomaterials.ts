@@ -53,7 +53,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   const responseReady = {value: 0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v6';
+  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v7';
   material.onBeforeCompile = (shader, renderer) => {
     oldCompile.call(material, shader, renderer);
     shader.uniforms.cityFacadeAtlas = atlas;
@@ -135,17 +135,22 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
           // The ninth bit only occurs on the original single-tier shell.
           float packedFinish = floor(vCityWindow.w+.5);
           float finish = mod(packedFinish,256.);
+          bool streetBase=vCityFacade.w>=2. && vCityFacade.w<3.5 && vCityWindow.y<=1.;
           if(packedFinish>=256. && closeDetail>0. && coverage<1.) {
             vec3 masonry = lowRiseRelief(diffuseColor.rgb,vCityWindow.xy,vCityFacade.w,vCityWindowSize,aa,mod(finish,16.));
             diffuseColor.rgb = mix(diffuseColor.rgb,masonry,closeDetail*(1.-coverage));
+          } else if(streetBase && closeDetail>0. && coverage<1.) {
+            vec3 base=streetWallRelief(diffuseColor.rgb,vCityWindow.xy,vCityWindowSize,aa,mod(finish,16.));
+            diffuseColor.rgb = mix(diffuseColor.rgb,base,closeDetail*(1.-coverage));
           } else if(vCityFacade.w>=2. && vCityWindow.y>1. && closeDetail>0. && coverage<1.) {
-            vec3 upper = upperWallRelief(diffuseColor.rgb,vCityWindow.xy,vCityFacade.w-2.,vCityWindow.z,vCityWindowSize,aa,mod(finish,16.));
+            vec3 upper = upperWallRelief(diffuseColor.rgb,vCityWindow.xy,vCityFacade.w-(vCityFacade.w>=4.?4.:2.),vCityWindow.z,vCityWindowSize,aa,mod(finish,16.));
             diffuseColor.rgb = mix(diffuseColor.rgb,upper,closeDetail*(1.-coverage));
           }
-          if(finish > .5 && closeDetail > 0. && vCityWindow.y > step(16.,mod(finish,32.))) {
+          if(finish > .5 && closeDetail > 0. && (streetBase || vCityWindow.y > step(16.,mod(finish,32.)))) {
             vec2 scale = 1./max(2.*vCityWindowSize,vec2(.001));
             vec2 paneUv = (cell-.5)*scale+.5;
             float seed = mod(finish*13.+floor(vCityWindow.y)*17.+floor(vCityWindow.x)*23.,32.);
+            if(streetBase)seed=1.+mod(finish*13.+floor(vCityWindow.x)*23.,31.);
             // Short runoff marks beneath sill corners. Keep the original
             // atlas grain visible, and fade before reaching the next storey.
             float drip = 1.-smoothstep(.008,.073+edgeAA.x,abs(d.x-vCityWindowSize.x));
@@ -153,7 +158,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
             float ledge = surround.x*(1.-smoothstep(.02,.11,abs(paneUv.y+.09)));
             diffuseColor.rgb *= 1.-closeDetail*(.24*ledge + drip*falloff*(.12+.006*seed));
             if (coverage > .001) {
-              vec4 pane = tiranaPane(paneUv,aa*scale,floor(finish/32.),seed,nearGlass,TIRANA_SIGHT);
+              vec4 pane = tiranaPane(paneUv,aa*scale,streetBase ? 0. : floor(finish/32.),seed,nearGlass,TIRANA_SIGHT);
               diffuseColor.rgb = mix(diffuseColor.rgb,pane.rgb,coverage*closeDetail);
             }
           }

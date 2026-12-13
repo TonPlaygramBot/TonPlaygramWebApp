@@ -1,5 +1,6 @@
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import SceneStartupError from '../../components/SceneStartupError.jsx';
 
 import { DOMINO_ROYAL_INLINE_STYLE } from './dominoRoyalTemplate.js';
 import { socket } from '../../utils/socket.js';
@@ -7,8 +8,12 @@ import { APP_BUILD } from '../../config/buildInfo.js';
 
 const INLINE_STYLE_ID = 'domino-royal-inline-style';
 
-export default function DominoRoyalArena() {
+const importRuntime = (url) => import(/* @vite-ignore */ url);
+
+export default function DominoRoyalArena({ loadRuntime = importRuntime, onLobby }) {
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
+    setFailed(false);
     const statusNode = document.getElementById('status');
     const appRoot = document.getElementById('app');
     if (statusNode) {
@@ -33,7 +38,7 @@ export default function DominoRoyalArena() {
     const normalizedBasePath = basePath.endsWith('/') ? basePath : `${basePath}/`;
     const runtimeUrl = `${normalizedBasePath}domino-royal-game.js?v=${encodeURIComponent(APP_BUILD)}`;
 
-    import(/* @vite-ignore */ runtimeUrl)
+    loadRuntime(runtimeUrl)
       .then(({ startDominoRoyal }) => {
         if (!active || !appRoot) return;
         window.__DOMINO_ROYAL_ENABLE_SEATED_HUMANS = false;
@@ -45,22 +50,28 @@ export default function DominoRoyalArena() {
       .catch((error) => {
         if (!active) return;
         console.error('Domino Royal could not start', error);
-        if (statusNode) statusNode.textContent = 'Game failed to load. Please refresh and try again.';
+        if (statusNode) statusNode.textContent = '';
+        setFailed(true);
       });
 
     return () => {
       active = false;
-      stopGame?.('react-unmount');
-      delete window.__DOMINO_ROYAL_ENABLE_SEATED_HUMANS;
-      delete window.__DOMINO_ROYAL_SOCKET__;
-      if (appRoot) {
-        appRoot.replaceChildren();
+      try {
+        stopGame?.('react-unmount');
+      } finally {
+        // The legacy CSS also targets html, body, every button and every canvas.
+        // Only its owner should remove it when navigating to another game.
+        if (!existingStyle) styleTag.remove();
+        delete window.__DOMINO_ROYAL_ENABLE_SEATED_HUMANS;
+        delete window.__DOMINO_ROYAL_SOCKET__;
+        appRoot?.replaceChildren();
       }
     };
-  }, []);
+  }, [loadRuntime]);
 
   return (
     <div className="relative h-full w-full bg-black">
+      {failed && <SceneStartupError onReload={() => window.location.reload()} onLobby={onLobby} />}
       <div id="app" />
       <div id="status" role="status">Ready</div>
       <button id="configButton" type="button" aria-label="Open game settings menu">

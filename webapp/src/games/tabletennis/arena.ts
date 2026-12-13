@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { ARENAS } from './options';
 
+// Competition barriers reach (±3.445, ±5.04). Leave a service gap at
+// all four court corners inside the circular venue's recessed fascia.
+export const FRONT_ROW_RADIUS = 7.3;
+
 /** A metre-scale indoor competition hall; shared meshes keep mobile draw calls bounded. */
 export function buildArena(software = false) {
   const root = new THREE.Group();

@@ -13,14 +13,18 @@ const MINING_DURATION = 12 * 60 * 60; // 12 hours in seconds
 const REWARD_AMOUNT = 1000; // maximum base reward, actual amount may vary
 
 export default function MiningCard() {
-  let telegramId: string;
+  let telegramId: number | null;
 
   try {
     telegramId = getTelegramId();
   } catch (err) {
-    return <LoginOptions />;
+    telegramId = null;
   }
+  if (telegramId == null) return <LoginOptions onAuthenticated={undefined} onTonConnected={undefined} />;
+  return <TelegramMining key={telegramId} telegramId={telegramId} />;
+}
 
+function TelegramMining({ telegramId }: { telegramId: number }) {
   const [isMining, setIsMining] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [bonusRate, setBonusRate] = useState(0);

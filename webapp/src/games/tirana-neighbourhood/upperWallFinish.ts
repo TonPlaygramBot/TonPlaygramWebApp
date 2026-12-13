@@ -1,4 +1,7 @@
 import * as T from 'three';
+import {regionAt} from '../tirana-regional-detail/layout';
+import {RESIDENTIAL_YARD_ROWS} from '../tirana-environment/residentialYardData.mjs';
+import {hash} from '../tirana-city-completion/placementCore.mjs';
 import {anchors} from '../tirana-tabakeve/eastAnchors.mjs';
 import {housingProfile} from '../tirana-east/housingCore.mjs';
 import {cityBuildingFacadeClass} from './facadePhotomaterials';
@@ -7,6 +10,18 @@ import {type Building,plainCivilianWall} from './lowRiseFacade';
 const easternFronts = new Set(anchors.map(([id])=>String(id)));
 // High nibble of the existing byte. Material index stays in the low nibble.
 export const UPPER_WALL = 16;
+export const UPPER_ONLY = 32;
+const yardOwners=new Set(RESIDENTIAL_YARD_ROWS.map(row=>row[7]));
+
+// A second filter after upperWallEligible. Ground details must not run
+// through an existing shopfront, residential courtyard kit or regional kit.
+export function streetLevelFit(b:Building) {
+  const t=b.tags;
+  if(!t || t.brand || t.healthcare || t.government || t.entrance || yardOwners.has(hash(String(b.id))))return false;
+  let x=0,z=0;
+  for(const p of b.p){x+=p[0];z+=p[1];}
+  return !regionAt(x/b.p.length,z/b.p.length);
+}
 
 export function upperWallEligible(b:Building & {neighbourhood?:boolean;eastern?:boolean;roofShape?:string|null;roofHeight?:number|null}) {
   // Rural and eastern supplements share this class but have separate storefront owners.

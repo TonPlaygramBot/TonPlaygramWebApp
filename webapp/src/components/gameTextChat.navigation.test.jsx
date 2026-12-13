@@ -62,10 +62,53 @@ it('does not render chat in Domino legacy markup and retains gifts', () => {
 
 
 it('mounts the current Domino arena with its gift modal and the build-pinned script', async () => {
-  await render(<DominoRoyalArena />);
+  const stop = vi.fn();
+  const startDominoRoyal = vi.fn(() => stop);
+  const loadRuntime = vi.fn(async () => ({ startDominoRoyal }));
+  await render(<DominoRoyalArena loadRuntime={loadRuntime} />);
   noChat();
   expect(host.querySelector('[data-action="gift"]')).not.toBeNull();
   expect(host.querySelector('#giftModal #giftSend')).not.toBeNull();
-  const script = document.querySelector('script[data-domino-royal-script="true"]');
-  expect(new URL(script.src).searchParams.get('v')).toBe(APP_BUILD);
+  expect(loadRuntime).toHaveBeenCalledOnce();
+  const url = new URL(loadRuntime.mock.calls[0][0], document.baseURI);
+  expect(url.pathname).toBe('/domino-royal-game.js');
+  expect(url.searchParams.get('v')).toBe(APP_BUILD);
+  expect(startDominoRoyal).toHaveBeenCalledOnce();
+  expect(document.head.querySelector('#domino-royal-inline-style')).not.toBeNull();
+  await render(<canvas />);
+  expect(stop).toHaveBeenCalledWith('react-unmount');
+  expect(window.__DOMINO_ROYAL_SOCKET__).toBeUndefined();
+  expect(document.head.querySelector('#domino-royal-inline-style')).toBeNull();
+});
+
+it('does not start a late Domino import or leak its global CSS into the next game', async () => {
+  let resolveImport;
+  const pending = new Promise(resolve => { resolveImport = resolve; });
+  const startDominoRoyal = vi.fn();
+  await render(<DominoRoyalArena loadRuntime={() => pending} />);
+  await render(<canvas />);
+  await act(async () => resolveImport({ startDominoRoyal }));
+  expect(startDominoRoyal).not.toHaveBeenCalled();
+  expect(document.head.querySelector('#domino-royal-inline-style')).toBeNull();
+});
+
+it('makes a Domino load error visible and preserves a stylesheet it did not create', async () => {
+  const css = document.createElement('style');
+  css.id = 'domino-royal-inline-style';
+  document.head.append(css);
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    const failure = new Error('module offline');
+    const onLobby = vi.fn();
+    await render(<DominoRoyalArena onLobby={onLobby} loadRuntime={() => Promise.reject(failure)} />);
+    expect(error).toHaveBeenCalledWith('Domino Royal could not start', failure);
+    expect(host.querySelector('[role="alert"]').textContent).toContain('could not start');
+    named('Lobby').click();
+    expect(onLobby).toHaveBeenCalledOnce();
+    await render(null);
+    expect(document.getElementById(css.id)).toBe(css);
+  } finally {
+    css.remove();
+    error.mockRestore();
+  }
 });

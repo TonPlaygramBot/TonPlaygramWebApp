@@ -16,11 +16,22 @@ function houseLights(T,renderer) {
     lamp.scale.set(w,h,d);
     studio.add(lamp);
     lamps.push(mat);
+    return lamp;
   }
   emit(0,1,0,22,16,22,.11,.14,.19);
   emit(0,-3.5,0,19,.05,19,.064,.072,.095);
-  emit(-2,6,0,2,.08,6,11,12,13);
-  emit(2,6,0,2,.08,6,12,11.6,10.6);
+  // Broad overhead key and warm bounce, plus the segmented luminous
+  // truss seen in glossy rails and balls. Only the PMREM sees these.
+  emit(-2,6,0,1.8,.08,5.6,11,12,13);
+  emit(2,6,0,1.8,.08,5.6,12,11.6,10.6);
+  for(let i=0;i<12;i++){
+    const a=i*Math.PI/6;
+    const r=6.4;
+    const warm=i%3===0;
+    const strip=emit(Math.sin(a)*r,6.65,-Math.cos(a)*r,2.68,.085,.37,
+      warm?9.2:5.4,7.5,warm?5.1:8.9);
+    strip.rotation.y=-a;
+  }
   emit(0,3,-9,12,.95,.05,2.6,3.5,5);
   emit(1,4,9,8,1,.05,5.4,4.9,4.4);
   for(const side of [-1,1]) {
@@ -42,13 +53,21 @@ function houseLights(T,renderer) {
 export function installTonPlayGramArena(scene,renderer,options={}) {
   const {three:T=THREE,game='TonPlayGram',radius=6,floorY=0,x=0,z=0,lights=false}=options;
   if(!(Number.isFinite(radius)&&radius>0))throw new RangeError('Invalid venue radius');
+  // The radius is a minimum for existing cameras, furniture and barriers.
+  // A larger court needs more room, not taller people. Counter-scale the
+  // seats and their occupants together when the minimum radius wins.
+  const {unitsPerMetre=radius/6}=options;
+  if(!(Number.isFinite(unitsPerMetre)&&unitsPerMetre>0))throw new RangeError('Invalid venue scale');
+  const scale=Math.max(radius/6,unitsPerMetre);
   const group=new T.Group();
   group.name='TonPlayGram Arena';
   group.position.set(x,floorY,z);
-  group.scale.setScalar(radius/6);
+  group.scale.setScalar(scale);
   const build=options.layout==='gallery'?buildGalleries:buildBowl;
-  const bowl=build(T,game,group);
-  const crowd=createArenaSpectators(T,bowl.seats,1);
+  const footprint=options.tableSize?.map(dimension=>dimension/scale);
+  const seatUnit=unitsPerMetre/scale;
+  const bowl=build(T,game,group,footprint,seatUnit);
+  const crowd=createArenaSpectators(T,bowl.seats,seatUnit,1);
   group.add(crowd.group);
   group.userData.spectators=bowl.seats.length;
   group.userData.game=game;

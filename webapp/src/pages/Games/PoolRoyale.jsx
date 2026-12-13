@@ -1,3 +1,4 @@
+import useGameOrientation from '../../hooks/useGameOrientation.js';
 import { currencyLabel } from '../../utils/currencyDisplay.js';
 import React, {
   Component,
@@ -19034,6 +19035,8 @@ const shotPowerRef = useRef(0);
     }
   }, [hud.inHand, replayActive]);
 
+  useGameOrientation('portrait');
+
   useEffect(() => {
     const host = mountRef.current;
     if (!host) return;
@@ -19062,7 +19065,6 @@ const shotPowerRef = useRef(0);
         setPocketCameraActive(active);
       };
       updatePocketCameraState(false);
-      screen.orientation?.lock?.('portrait').catch(() => {});
       // Renderer
       const renderer = new THREE.WebGLRenderer({
         antialias: true,
@@ -19546,6 +19548,8 @@ const shotPowerRef = useRef(0);
       arena = installTonPlayGramArena(scene, renderer, {
         game: 'Pool Royale',
         radius: roomDepth / 2,
+        unitsPerMetre: (TABLE_Y - floorY) / 0.78,
+        tableSize: [TABLE.W, TABLE.H],
         floorY
       });
       world.add(arena.group);
