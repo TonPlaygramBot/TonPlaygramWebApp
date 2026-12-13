@@ -21,6 +21,18 @@ export function touchesCrossing(c,p,margin=.08){
   return overlap(c,p.x,p.z,Math.cos(p.yaw),-Math.sin(p.yaw),p.w/2,p.d/2,margin);
 }
 
+// The two legacy road painters build longer quads than their endpoints.
+// Test the full dash against a crossing reservation, including both caps.
+export function dashAtCrossing(near,a,b,width,extension){
+  const x=(a[0]+b[0])/2,z=(a[1]+b[1])/2;
+  const dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
+  if(!len)return false;
+  const reach=(len+extension)/2;
+  for(const c of near(x,z,reach+width))
+    if(overlap(c,x,z,dx/len,dz/len,reach,width/2,.08))return true;
+  return false;
+}
+
 function section(r,x,z){
   const ux=r.b[0]-r.a[0],uz=r.b[1]-r.a[1],length=Math.hypot(ux,uz);
   if(!length)return;

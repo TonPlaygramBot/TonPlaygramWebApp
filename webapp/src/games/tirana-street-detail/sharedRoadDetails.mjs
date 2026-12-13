@@ -9,7 +9,7 @@ import {buildRoadDetails,createPostCollider} from './roadDetailCore.mjs';
 import {MAPPED_CYCLING} from '../tirana-city-source/registry.mjs';
 import {cyclingDecals} from '../tirana-city-source/sourceCore.mjs';
 import {detailedPath,reconcileCycling} from './centralCycleways.mjs';
-import {trimPaint} from './nodeZebras.mjs';
+import {dashAtCrossing,trimPaint} from './nodeZebras.mjs';
 import {spatialIndex} from '../tirana-city-completion/placementCore.mjs';
 const cycles=Object.freeze(reconcileCycling(MAPPED_CYCLING.segments));
 const exclude=(x,z)=>Math.hypot(x-SHOP.x,z-SHOP.z)<12;
@@ -18,6 +18,7 @@ const nearbyZone=spatialIndex(existing.crossingZones,c=>{
   const r=c.length+c.half+1;
   return [c.x-r,c.z-r,c.x+r,c.z+r];
 },24);
+export const coversCrossing=(a,b,width,extension)=>dashAtCrossing(nearbyZone,a,b,width,extension);
 const cyclePaint=cyclingDecals(cycles.filter(s=>!detailedPath(s)),WORLD,exclude).flatMap(p=>{
   const zones=nearbyZone(p.x,p.z,Math.hypot(p.w,p.d)/2);
   return zones.length?trimPaint(p,zones):p;

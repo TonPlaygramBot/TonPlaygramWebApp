@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {NODE_ZEBRAS} from '../webapp/src/games/tirana-street-detail/nodeZebraData.mjs';
-import {nodeZebras,touchesCrossing,trimPaint} from '../webapp/src/games/tirana-street-detail/nodeZebras.mjs';
+import {dashAtCrossing,nodeZebras,touchesCrossing,trimPaint} from '../webapp/src/games/tirana-street-detail/nodeZebras.mjs';
 import {buildRoadDetails,ribbonExclusion} from '../webapp/src/games/tirana-street-detail/roadDetailCore.mjs';
 import {WORLD} from '../webapp/src/games/tiranastreets/shared/centralWorld.mjs';
 
@@ -69,4 +69,22 @@ test('oblique crossings shorten paint to both edges of the reservation and prote
   assert.equal(touchesCrossing(zone,part),false);
  }
  assert.deepEqual(trimPaint({...p,kind:'bicycle'},[zone]),[]);
+});
+
+test('legacy city centre dashes reserve both caps and leave the Blloku crossing clear',()=>{
+ const {zones}=testArms();
+ const near=()=>zones;
+ for(const [width,extra] of [[.13,.2],[.12,.1]]){
+  assert.ok(dashAtCrossing(near,[6,10],[9,10],width,extra));
+  assert.ok(!dashAtCrossing(near,[2,10],[5,10],width,extra));
+  const edge=10-zones[0].half-.08-extra/4;
+  assert.ok(dashAtCrossing(near,[edge,10],[edge-3,10],width,extra));
+  assert.ok(!dashAtCrossing(near,[edge,10],[edge-3,10],width,0));
+ }
+ const {crossingZones}=buildRoadDetails(WORLD,{includeCycling:false,includePosts:false});
+ const blloku=crossingZones.find(c=>Math.hypot(c.x+231,c.z-779.82)<1);
+ assert.ok(blloku);
+ const end=t=>[blloku.x+t*blloku.dz,blloku.z-t*blloku.dx];
+ assert.ok(dashAtCrossing(()=>[blloku],end(-4),end(-1),.13,.2));
+ assert.ok(!dashAtCrossing(()=>[blloku],end(4),end(7),.13,.2));
 });

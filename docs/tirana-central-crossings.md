@@ -34,3 +34,5 @@ python3 webapp/scripts/extract-tirana-node-zebras.py /path/to/albania.osm.pbf
 node --test --test-isolation=none test/tiranaNodeZebras.test.mjs test/tiranaMappedBoulevardZebras.test.mjs test/tiranaTaggedCrossings.test.mjs test/tiranaCentralCycleways.test.mjs test/tiranaStreetDetail.test.mjs
 npm run test:navigation --prefix webapp -- NodeZebras.navigation CentralCycleways.navigation --maxWorkers=1 --minWorkers=1
 ```
+
+Street-level checks at Vaso Pasha and Myslym Shyri exposed a second centreline painted independently of the street-detail decals. Both city painters test the full dash against the shared crossing grid, including the extension added by each strip geometry. An overlapping dash is omitted. Elevated bridges retain their own paint.

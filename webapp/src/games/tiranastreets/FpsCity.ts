@@ -1,3 +1,4 @@
+import {coversCrossing} from '../tirana-street-detail/sharedRoadDetails.mjs';
 import {facadeFinish,installUpperGlass,paneCode} from '../tirana-neighbourhood/upperFacade';
 import {cityFacadeCharacter} from '../tirana-neighbourhood/districtFacadeCharacter.mjs';
 import {windowBayDimensions} from '../tirana-neighbourhood/wallWindows.mjs';
@@ -191,7 +192,8 @@ export class FpsCity {
         const x = r.a[0] + dx * d / length, z = r.a[1] + dz * d / length;
         // Keep paint out of intersections and pedestrian crossing approaches.
         if (SIGNALS.some(s => Math.hypot(s.x - x, s.z - z) < 7)) continue;
-        markings.push(this.strip([x, z], [x + dx * 2.5 / length, z + dz * 2.5 / length], .12, .102));
+        const a=[x,z],b=[x + dx * 2.5 / length, z + dz * 2.5 / length];
+        if (r.bridge || !coversCrossing(a,b,.12,.1)) markings.push(this.strip(a,b,.12,.102));
       }
     }
     this.group.add(this.fallbackPavements);
