@@ -1,3 +1,4 @@
+import { recoveryLabel } from './recovery.mjs';
 import { waveNotice } from './waveCue.mjs';
 import { aidLabel } from './fieldTeams.mjs';
 import { CityPanel, DistrictChoice } from './CityPanel';
@@ -69,9 +70,9 @@ export function sessionHUD(s: March) {
   const attached = u.camera.kind !== 'overview' && u.camera.kind !== 'spectator';
   const dx = u.target.x - s.player.x, dz = u.target.z - s.player.z;
   return {
-    wave:waveNotice(s),
+    wave:waveNotice(s), approaching: s.contact.approachId>=0,
     sight:attached && s.feedback.veil>.25, unsteady:attached && u.camera.arcade && u.camera.focusLoad>.25,
-    care:aidLabel(s), assisted:u.field?.assisted??0, chorus, contact: s.contact.risk > 0 || (!!s.tour?.walking && (s.contact.distress > 0 || s.contact.marcherRisk > 0)),
+    care:aidLabel(s) || recoveryLabel(s), assisted:u.field?.assisted??0, chorus, contact: s.contact.risk > 0 || (!!s.tour?.walking && (s.contact.distress > 0 || s.contact.marcherRisk > 0)),
     city: cityReadings(s), traffic: s.tour?.walking ? trafficReadings(s) : null, stars: starStatus(s), light: lightReadings(s),
     equipped: { ...s.equipped }, armor: s.armor, boost: Math.ceil(s.boost),
     zoom: u.camera.zoom, sprinting: !!s.sprinting, kit: s.duel.player.selected, tags: s.duel.score,
@@ -136,6 +137,14 @@ function MistStatus({ status }: { status: string }) {
   </small>;
 }
 
+function CareCue({label}:{label:string}) {
+  // Several mobile system fonts omit diagonal arrows.
+  const turn='↑↗→↘↓↙←↖'.indexOf(label.slice(-1));
+  if (turn<0 || !label) return <>{label}</>;
+  return <>{label.slice(0,-1)}<ArrowUp size={14} role="img" aria-label={label.slice(-1)}
+    style={{verticalAlign:'middle',transform:'rotate('+turn*45+'deg)'}}/></>;
+}
+
 export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge, tools, children, travel, stamp}: {
   street?: string, travel: (destination?:number) => void, view: Readings, camera: SessionCamera, changeCamera: () => void, queue: (event: EventKey) => void,
   use: () => void, dodge: () => void, tools: ReactNode, children: ReactNode, stamp?: () => void
@@ -148,7 +157,8 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
   useEffect(() => { if (walking) show(false); }, [walking]);
   const exposure = v.sight && v.unsteady ? 'Shikim dhe fokus i kufizuar' :
     v.sight ? 'Shikim i kufizuar' : v.unsteady ? 'Fokus i dobësuar' : '';
-  const alert = v.wave || exposure || v.care || (v.warning ? 'Water wave' : v.message || (v.wet ? 'Wet' : ''));
+  const approach = v.approaching ? 'FNSH po afrohet' : '';
+  const alert = v.wave || approach || exposure || (v.warning ? 'Water wave' : v.message || v.care || (v.wet ? 'Wet' : ''));
   return <section className="rv-hud rv-live" data-walking={!!walking} data-sprint={v.sprinting}>
     <SessionLook camera={camera} />
     <div className="rv-vignette" data-hit={v.hit} />
@@ -156,7 +166,8 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
       <div className="rv-live-score">
         <div><strong title={walking ? street : undefined}>{walking ? street || 'Tirana' : v.event}</strong><time>{Math.floor(v.seconds/60)}:{String(v.seconds%60).padStart(2,'0')}</time></div>
         {walking ? <>
-          <small lang="sq">{v.city!.completed.length}/7 tubime të përfunduara</small>
+          {v.care && !v.contact ? <small lang="sq" role="status"><CareCue label={v.care}/></small> :
+            <small lang="sq">{v.city!.completed.length}/7 tubime të përfunduara</small>}
           {traffic && <StreetEncounter car={traffic} />}
         </> : <>
         {v.kit && v.city ? <>
@@ -197,7 +208,7 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
     {!walking && events && <div className="rv-direct" role="group" aria-label="Trigger event">
       {list(eventNames).map(key => <button key={key} onClick={() => {queue(key);show(false)}}>{eventNames[key]}</button>)}
     </div>}
-    {!walking && !v.contact && alert && <div className="rv-live-alert" data-wave={!!v.wave} data-aid={!!v.care && !v.wave && !exposure} role="status">{alert}</div>}
+    {!walking && !v.contact && alert && <div className="rv-live-alert" data-wave={!!v.wave} data-aid={alert===v.care} role="status">{alert===v.care ? <CareCue label={alert}/> : alert}</div>}
     {walking ? null : spectator ? <div className="rv-live-hint">Spectator · Move to explore</div> : <>
       {!v.kit && <div className="rv-live-hint" data-ready={v.near}>
         {v.near ? v.push ? 'Tap Push' : 'Hold Rally' :

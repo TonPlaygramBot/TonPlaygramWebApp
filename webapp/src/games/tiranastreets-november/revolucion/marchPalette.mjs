@@ -27,7 +27,10 @@ export function marchPalette(colors, dark=false) {
 }
 
 export function frontRowPalette() {
-  const fabric = marchPalette([0xcf946e,0x22232a,0x181a1f,0x17161b,0x28282c,0x27272a,0x251f20,0x252529],true);
+  // The shared distant pose atlas samples only the centre row. Its exposed
+  // skin column now reads as black knit at the wrists and neck, and the
+  // two eye patches carry the cool reflection of the ski goggles.
+  const fabric = marchPalette([0x202126,0x22232a,0x181a1f,0x17161b,0x272931,0x27272a,0x5184ae,0x252529],true);
   fabric.name='Marcher · black cotton';
   return fabric;
 }

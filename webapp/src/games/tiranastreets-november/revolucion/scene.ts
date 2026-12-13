@@ -1,3 +1,4 @@
+import { createAidPost } from './aidPostView';
 import { createSupplyView } from './streetSuppliesView';
 import { createDistrictFleet } from './districtFleet';
 import { visibleDistricts } from './districtLife.mjs';
@@ -189,7 +190,7 @@ function buildMarch(
   // Mission offsets are in metres relative to the start of each route.
   const street = new THREE.Group(), scene = new THREE.Group();
   city.scene.add(street);
-  const karts = createCityKarts(turi);
+  const karts = createCityKarts(turi,police);
   street.add(scene,karts.group);
   scene.add(turi.group);
   let arcade: ReturnType<typeof createArcadeEffects> | undefined;
@@ -230,7 +231,8 @@ function buildMarch(
   ]);
   const shadeTemplate = vehicleShadow();
   const ambient = createAmbientCity(createPerson, shadeTemplate);
-  city.scene.add(ambient.group);
+  const aidPost = createAidPost(createPerson);
+  city.scene.add(ambient.group,aidPost.group);
   const fleet = createWaterFleet(shadeTemplate);
   const support = createSupportFleet(shadeTemplate);
   let traffic: ReturnType<typeof createStreetTraffic> | undefined;
@@ -364,6 +366,7 @@ function buildMarch(
     if (!session) dynamic?.reset();
     if (props) props.group.visible = !!session;
     ambient.group.visible = false;
+    aidPost.group.visible = false;
     const district = march.tour?.district ?? -1;
     support.group.visible = nearbyFleet.group.visible = false;
     supplies.group.visible = false;
@@ -543,7 +546,7 @@ function buildMarch(
       else turi.group.rotation.y += Math.atan2(Math.sin(angle),Math.cos(angle)) * (1-Math.exp(-14*dt));
       turi.wear(march.equipped);
       turi.animate(dt,Math.min(1,Math.hypot(p.vx,p.vz)/7.6),false,false,
-        stamp ? .2+(.52-t.traffic.hit)*1.4 : -1,-1,-1,calm,-1,first,march.contact.risk,-1,false,0,march.feedback);
+        stamp ? .2+(.52-t.traffic.hit)*1.4 : -1,-1,-1,calm,-1,first,march.contact.risk,-1,false,0,march.feedback,t.care);
       turi.arcade(march.duel.player,calm,0,march.contact);
       markers.update(t, p, time, calm);
       const eye = driving && t.ride?.rear ? {...session.camera,yaw:session.camera.yaw+Math.PI} : session.camera;
@@ -574,6 +577,7 @@ function buildMarch(
       turi.group.getWorldPosition(view.target);
       view.elapsed = time;
       ambient.update(t,view.target,dt,time);
+      if (t.care) aidPost.update(view.target,time,calm,t.care.treatment>0);
       city.render(null,'',dt,false,view);
       return;
     }
@@ -636,7 +640,7 @@ function buildMarch(
     turi.animate(dt, Math.min(1, speed / 7.6), cheer && showAge < 0, intro, tossAge, cheerAge, showAge, reduceMotion.matches,
       first ? -1 : march.slip.age, first || !!eyeView, brace ? .56 : hit ? .52 : contact.risk,
       -1,false,0, play && !equipped && !star && !duel.player.fall && !duel.player.reaction && !session?.item.carried
-        ? march.feedback : undefined);
+        ? march.feedback : undefined, march.tour?.care);
     if (play) turi.arcade(duel.player, reduceMotion.matches, star, march.contact);
     if (tossAge >= 0 || session?.item.carried) scene.worldToLocal(turi.handPosition(palm));
     if (session) {
@@ -1085,6 +1089,8 @@ function buildMarch(
     else turi.group.getWorldPosition(view.target);
     view.elapsed = time;
     if (march.tour && !intro && !previewRows) ambient.update(march.tour,view.target,dt,time);
+    if (march.tour?.care && !intro && !previewRows && !previewTruck)
+      aidPost.update(view.target,time,calm,march.tour.care.treatment>0);
     city.render(null, '', dt, false, view);
   }
 
@@ -1101,6 +1107,7 @@ function buildMarch(
     press?.dispose();
     dynamic?.dispose();
     traffic?.dispose();
+    aidPost.dispose();
     ambient.dispose();
     props?.dispose();
     atmosphere.dispose();

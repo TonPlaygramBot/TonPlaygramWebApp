@@ -251,7 +251,7 @@ export function drive(s,input,dt) {
   k.yaw=wrap(k.yaw-r.steer*turn*Math.sign(r.speed)*dt);
   const angle=k.yaw-districts[i].yaw;
   const wanted={x:p.x-Math.sin(angle)*r.speed*dt,z:p.z-Math.cos(angle)*r.speed*dt};
-  const next=clearBays(t,p,walkCity(i,p,wanted,true),true);
+  const next=clearBays(t,p,walkCity(i,p,wanted,true,false),true);
   const moved=gap(p,next);
   // Retain a low rolling speed along a kerb so steering always frees a kart.
   if (moved<.52*Math.abs(r.speed)*dt) r.speed=clamp(r.speed,-2.5,2.5);

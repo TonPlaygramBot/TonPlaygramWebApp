@@ -90,7 +90,7 @@ function souvenirCuff() {
 // City karts use Racing's +Z seat sockets. Pose the same skeleton that Turi
 // walks with, so clothing, headgear and the original face follow every ride.
 export type KartSeat = { body: THREE.Object3D; yaw: number; steer: number; speed: number; time: number };
-export function createKartSeat(model: THREE.Group, bones: Map<string, THREE.Bone>) {
+export function createKartSeat(model: THREE.Group, bones: Map<string, THREE.Bone>, gripLift = 0) {
   const hands = mapTuriHandAnatomy(bones);
   calibrateHumanoidFist(hands, 'left');
   calibrateHumanoidFist(hands, 'right');
@@ -121,7 +121,9 @@ export function createKartSeat(model: THREE.Group, bones: Map<string, THREE.Bone
     tangent.set(0,0,1).transformDirection(body.matrixWorld);
     for (const [side,key,sign] of sides) {
       normal.set(-sign*Math.cos(pose.wheelAngle),-sign*Math.sin(pose.wheelAngle),0).transformDirection(body.matrixWorld);
-      body.localToWorld(point.set(...pose.arms[key].hand));
+      point.set(...pose.arms[key].hand);
+      point.y += gripLift;
+      body.localToWorld(point);
       solveHumanoidGrip(model,hands,side,point,tangent,normal,.95);
       body.localToWorld(point.set(...pose.legs[key].ankle));
       solveHumanoidLimb(model,bones,side,point,true);
@@ -339,7 +341,8 @@ function player(gltf: GLTF, original: boolean) {
       fitCuffs(1.08,false,0);
   }
   let lift = 0;
-  function animate(dt: number, stride: number, rally: boolean, briefing = false, tossAge = -1, cheerAge = -1, showAge = -1, reduced = false, slipAge = -1, firstPerson = false, risk = 0, slingAge = -1, tall = false, lookPitch = 0, feedback?: ReturnType<typeof createResponse>) {
+  function animate(dt: number, stride: number, rally: boolean, briefing = false, tossAge = -1, cheerAge = -1, showAge = -1, reduced = false, slipAge = -1, firstPerson = false, risk = 0, slingAge = -1, tall = false, lookPitch = 0, feedback?: ReturnType<typeof createResponse>,
+    care?: ReturnType<typeof import('./recovery.mjs').createCondition> | null) {
     extra.restore();
     seatPose.restore();
     // Keep both gaits on the same foot when crossing the sprint threshold.
@@ -446,6 +449,20 @@ function player(gltf: GLTF, original: boolean) {
       }
       hand.rotateZ(.22 * arc);
       for (const { bone, beforeToss } of upperBody) bone.quaternion.slerp(beforeToss, 1 - toss);
+    }
+    // Preserve the feet from the walk clip. The saved upper-body sample
+    // is restored above on every frame, including a paused render.
+    if (care?.remaining && responding && feedback && !flinch && raised<.001 && !risk) {
+      const weight=THREE.MathUtils.smoothstep(care.remaining,0,.7);
+      const limp=care.kind==='limp' || care.kind==='fall';
+      const sway=limp ? moving*Math.sin(2*Math.PI*walk.time/walk.getClip().duration) : 0;
+      bones.get('spine1')!.rotateX(.10+.036*sway).rotateZ(.038+.068*sway);
+      bones.get('neck')!.rotateX(care.kind==='dazed' ? .2 : .065);
+      if (care.kind==='strain' || care.kind==='heat') {
+        reach('left', .126,-.18,.27);
+        reach('right', .02,-.14,.32);
+      }
+      for (const {bone,base} of upperBody) bone.quaternion.slerp(base,1-weight);
     }
     if (flinch > 0 && raised < .001) {
       reaction(flinch, THREE.MathUtils.smoothstep(risk, .75, .96), cough * (1 - Math.max(guard, sting)));

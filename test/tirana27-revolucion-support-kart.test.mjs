@@ -1,0 +1,121 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {begin,effects,step} from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
+import {preset} from '../webapp/src/games/tiranastreets-november/revolucion/session.mjs';
+import {stepField} from '../webapp/src/games/tiranastreets-november/revolucion/fieldTeams.mjs';
+import {leaveGathering,resumeGathering} from '../webapp/src/games/tiranastreets-november/revolucion/districtLife.mjs';
+import {stepSupportKart} from '../webapp/src/games/tiranastreets-november/revolucion/supportKart.mjs';
+import {districts,toWorld} from '../webapp/src/games/tiranastreets-november/revolucion/cityWalk.mjs';
+
+const dt=1/60;
+const live=(district=0)=>begin(0,false,{...preset('free'),district});
+function advance(s,seconds) {
+  for (let i=0;i<seconds*60;i++) stepSupportKart(s,dt);
+}
+
+test('a local shuttle yields to pedestrians, walls and parked vehicles before reaching its entrance bay',()=>{
+  for (const district of districts.keys()) {
+    const s=live(district),{field:f,director:d}=s.session;
+    d.event='march';
+    d.focus.z=-41;
+    stepSupportKart(s,0);
+    assert.equal(f.kart,undefined);
+    stepSupportKart(s,dt);
+    const k=f.kart;
+    assert.ok(k.phase==='arrive' && k.speed<0);
+    s.player.x=k.x;
+    s.player.z=k.z-1.4;
+    advance(s,1);
+    assert.equal(k.phase,'yield');
+    assert.equal(k.speed,0);
+    s.player.x=0;
+    const ride=s.tour.ride;
+    ride.parked[0]={...ride.parked[0],...toWorld(district,{x:k.x,z:-5.6})};
+    ride.near=[0];
+    advance(s,3);
+    assert.equal(k.phase,'yield');
+    assert.ok(k.z>-3.4);
+    ride.near=[];
+    s.duel.walls.push({minX:-9,maxX:0,minY:0,maxY:3,minZ:-6,maxZ:-6,material:'wall'});
+    advance(s,3);
+    assert.equal(k.phase,'yield');
+    assert.ok(k.z>-5);
+    s.duel.walls.length=0;
+    advance(s,6);
+    assert.equal(k.phase,'support');
+    assert.equal(k.z,-15);
+    assert.equal(k.distance,13.2);
+    d.event='calm';
+    advance(s,10);
+    assert.equal(k.phase,'ready');
+    assert.equal(k.distance,0);
+  }
+});
+
+test('the passenger supports a current volunteer, respects walls, and leaves treatment and credit to that volunteer',()=>{
+  const s=live(),{field:f,crowd}=s.session,p=f.player;
+  s.resolve=70;
+  s.stamina=40;
+  p.injury=9;
+  Object.assign(s.player,{x:0,z:-6});
+  p.x=0;p.z=-6;
+  for (const id of f.helpers) Object.assign(crowd.agents[id],{x:.9,z:-6});
+  advance(s,4);
+  assert.equal(f.kart.signal,1);
+  assert.equal(p.help,0);
+  const tick=()=>{
+    stepField(s,dt,effects);
+    stepSupportKart(s,dt);
+    crowd.tick++;
+  };
+  s.duel.walls.push({minX:-3,maxX:-3,minY:0,maxY:3,minZ:-10,maxZ:0,material:'wall'});
+  for (let i=0;i<8;i++) tick();
+  assert.equal(f.kart.supporting,0);
+  assert.ok(f.helpers.includes(p.assigned));
+  const h=crowd.agents[p.assigned];
+  const prior=p.help;
+  s.duel.walls.length=0;
+  tick();
+  assert.equal(f.kart.supporting,1);
+  assert.ok(Math.abs(p.help-prior-1.5*dt)<1e-6);
+  assert.equal(h.patient,-1);
+  s.player.vx=2;
+  tick();
+  assert.equal(f.kart.supporting,0);
+  assert.equal(p.help,0);
+  s.player.vx=0;
+  for (let i=0;i<51;i++) tick();
+  assert.equal(p.injury,0);
+  assert.equal(p.assigned,-1);
+  for (let i=0;i<100;i++) tick();
+  assert.equal(f.assisted,1);
+  assert.equal(s.resolve,82);
+  assert.equal(s.stamina,62);
+  assert.equal(s.events.filter(e=>e==='pickup').length,1);
+  assert.equal(f.kart.signal,0);
+});
+
+test('Free Protest runs the service on the fixed clock, keeps the district state, and isolates other sessions',()=>{
+  const s=live(),f=s.session.field;
+  let signalled=false, supported=false;
+  for(let i=0;i<960;i++){
+    step(s,{x:0,y:0},dt);
+    signalled ||= f.kart.signal>0;
+    supported ||= f.kart.supporting>0;
+  }
+  assert.ok(signalled && supported && f.assisted>0);
+  const snapshot=structuredClone(f.kart);
+  stepSupportKart(s,0);
+  s.tour.walking=true;
+  advance(s,2);
+  assert.deepEqual(f.kart,snapshot);
+  leaveGathering(s);
+  const next=live();
+  assert.equal(next.session.field.kart,undefined);
+  resumeGathering(next,s.tour.life.records[0]);
+  assert.equal(next.session.field.kart,f.kart);
+  for (const other of [begin(0),begin(0,true),begin(0,false,preset('sandbox'))]) {
+    stepSupportKart(other,dt);
+    assert.equal(other.session?.field?.kart,undefined);
+  }
+});

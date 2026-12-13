@@ -1,3 +1,4 @@
+import { stepSupportKart } from './supportKart.mjs';
 import { createField, stepField } from './fieldTeams.mjs';
 import { keepByVan } from './newsroom.mjs';
 import { createCrowd, crowdCount, stepCrowd } from './crowdSim.mjs';
@@ -141,6 +142,7 @@ export function stepSession(s, input, dt, effects) {
   const chorus=s.duel.chorus;
   if (s.elapsed>chorus.hold) chorus.ground=Math.max(0,chorus.ground-dt*.52);
   stepField(s,dt,effects);
+  stepSupportKart(s,dt);
   stepCrowd(u.crowd, {
     ground:chorus.ground,
     player: s.player, push: u.push, action: u.action, guard: u.guard,

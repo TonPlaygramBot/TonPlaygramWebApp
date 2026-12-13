@@ -96,3 +96,18 @@
 @media (prefers-reduced-motion:reduce) {
   .rv-veil { backdrop-filter:none; }
 }
+
+/* Refraction at the lower eyelid. Opacity and movement follow the
+   simulation envelope and freeze when the simulation is paused. */
+.rv-response .rv-distress::before {
+  content:"";
+  position:absolute;
+  inset:-4%;
+  background:
+    radial-gradient(ellipse 13% 1.1% at 10% 69%, #ffdacf9e, transparent 96%),
+    radial-gradient(ellipse 10% .7% at 89% 73%, #ffeed3b0, transparent 94%),
+    radial-gradient(ellipse 80% 66% at 50% 47%, transparent 59%, #b83b1b35 82%, #300e09a0);
+}
+@media (prefers-reduced-motion:no-preference) {
+  .rv-response .rv-distress::before { transform: translateY(calc(3% - 6% * var(--sting))); }
+}

@@ -168,3 +168,16 @@ test('the gathering score shows local dispersal and return counts until Turi wal
   show(s);
   expect(label()).not.toContain('Rigrupim');
 });
+
+test('the approach cue takes precedence, while the walking HUD links an injured player to first aid',()=>{
+  const s=begin(0,false,preset('free'));
+  s.duel.player.health=65;
+  s.contact.approachId=0;
+  show(s);
+  expect(host.querySelector('.rv-live-alert').textContent).toBe('FNSH po afrohet');
+  walkOut(s);
+  show(s);
+  expect(host.querySelector('.rv-live-score [role=status]').textContent).toContain('Rinia');
+  expect(host.querySelector('.rv-live-alert')).toBeNull();
+  expect(host.querySelector('.rv-stick')).toBeTruthy();
+});

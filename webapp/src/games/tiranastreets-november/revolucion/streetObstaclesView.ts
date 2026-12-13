@@ -284,60 +284,73 @@ function atmosphere() {
 function slot(group:T.Group) {
   const bin=streetBin(), marker=warningGraphics(), air=atmosphere();
   group.add(marker.ground,marker.icon,bin,air.mesh);
-  return {bin,marker,air};
+  return {host:group,bin,marker,air};
 }
 
 export function createStreetObstaclesView() {
   const group = new T.Group();
   group.name='Revolucion · street event';
   group.visible=false;
-  // The director admits one obstacle at a time. No meshes are constructed
-  // for Story, quiet sessions or Sandbox practice.
-  let pool:ReturnType<typeof slot> | undefined;
+  // At most three lazily-created slots. Keep the first slot directly on
+  // the existing root so the pavement offset applies to the whole row.
+  const pool:ReturnType<typeof slot>[] = [];
   let disposed=false;
   return {
     group,
     update(s:ReturnType<typeof begin>, calm:boolean) {
       if (disposed) return;
-      const item = s.duel.obstacles[0];
-      if (!item || item.age<0 || item.age>=item.life || (!item.active && item.age>=item.warn)) {
+      const items=s.duel.obstacles;
+      if (!items.length) {
         group.visible=false;
         return;
       }
-      const {bin,marker,air} = pool ??= slot(group);
-      group.visible=true;
-      // Scene owns local pavement elevation in each district.
-      group.position.x=item.x;
-      group.position.z=item.z;
-      const time = calm ? 1.72 : s.elapsed + item.id*.271;
-      const heat = item.active ? T.MathUtils.smoothstep(item.age-item.warn,0,.34) *
-        T.MathUtils.smoothstep(item.life-item.age,0,.76) : 0;
-      bin.visible = item.active;
-      marker.icon.visible = !item.active;
-      marker.uniforms.showBin.value = item.active;
-      marker.uniforms.progress.value = item.active ? 1 : item.age/Math.max(.001,item.warn);
-      marker.uniforms.pulse.value = calm ? .5 : .5+.5*Math.sin(time*6);
-      marker.uniforms.heat.value=heat;
-      air.mesh.visible = heat>0;
-      air.uniforms.time.value=time;
-      air.uniforms.heat.value=heat*(calm ? .68 : 1);
-      air.mesh.geometry.instanceCount=calm ? air.still : air.full;
+      group.position.x=items[0].x;
+      group.position.z=items[0].z;
+      for (let i=items.length;i<pool.length;i++) pool[i].host.visible=false;
+      for (let i=0;i<Math.min(items.length,3);i++) {
+        const item=items[i];
+        if (!pool[i]) {
+          const host=i ? new T.Group() : group;
+          if (i) group.add(host);
+          pool.push(slot(host));
+        }
+        const {host,bin,marker,air}=pool[i];
+        host.visible=item.age>=0 && item.age<item.life && (item.active || item.age<item.warn);
+        if (!host.visible) continue;
+        if (i) host.position.set(item.x-group.position.x,0,item.z-group.position.z);
+        const rolling=!calm && items.length>1 && !item.active;
+        const travel=rolling ? 1-T.MathUtils.smoothstep(item.age,0,item.warn) : 0;
+        bin.position.x=Math.sign(item.x)*travel*1.12;
+        bin.rotation.y=travel*.15;
+        const time = calm ? 1.72 : s.elapsed + item.id*.271;
+        const heat = item.active ? T.MathUtils.smoothstep(item.age-item.warn,0,.34) *
+          T.MathUtils.smoothstep(item.life-item.age,0,.76) : 0;
+        bin.visible = item.active || rolling;
+        marker.icon.visible = !item.active;
+        marker.uniforms.showBin.value = item.active;
+        marker.uniforms.progress.value = item.active ? 1 : item.age/Math.max(.001,item.warn);
+        marker.uniforms.pulse.value = calm ? .5 : .5+.5*Math.sin(time*6);
+        marker.uniforms.heat.value=heat;
+        air.mesh.visible = heat>0;
+        air.uniforms.time.value=time;
+        air.uniforms.heat.value=heat*(calm ? .68 : 1);
+        air.mesh.geometry.instanceCount=calm || i>0 ? air.still : air.full;
+      }
     },
     dispose() {
       if (disposed) return;
       disposed=true;
       group.visible=false;
       group.removeFromParent();
-      if (pool) {
-        const {bin,marker,air}=pool;
+      for (const {host,bin,marker,air} of pool) {
         for (const mesh of [bin,marker.ground,marker.icon,air.mesh]) {
           mesh.geometry.dispose();
           mesh.material.dispose();
         }
         air.grain.dispose();
-        group.clear();
-        pool=undefined;
+        host.clear();
       }
+      pool.length=0;
     }
   };
 }

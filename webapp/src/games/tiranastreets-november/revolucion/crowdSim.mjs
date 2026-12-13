@@ -1,5 +1,6 @@
 // The player and all agents use the march's local street coordinates. The caller
 // advances this plain data on the campaign clock, including during camera changes.
+import { conditionStride } from './recovery.mjs';
 import { marchRhythm, rhythmGoal, stepRhythm } from './crowdRhythm.mjs';
 import { keepInLane, shieldReadiness } from './streetLayout.mjs';
 import { avoidWave, noPatient, volunteerState } from './fieldTeams.mjs';
@@ -230,7 +231,8 @@ function move(a, frame, dt) {
     // avoidance, street, vehicle and building constraints.
     dx = a.goal.x - a.x;
     dz = Math.min(0, Math.max(-69.5,frame.focus.z - a.depth - 4.5) - a.z);
-  } else if (frame.blockers?.session?.mode === 'free' && frame.blockers.contact?.ownerId === a.id &&
+  } else if (frame.blockers?.session?.mode === 'free' && (frame.blockers.contact?.ownerId === a.id ||
+      frame.blockers.contact?.approachId === a.id) &&
       !a.dispersing && !fallen && openContact(frame.blockers,a,frame.player)) {
     // The warning has a short visible approach. Stay in the ordinary
     // locomotion and separation solver and stop at arm's length.
@@ -253,7 +255,8 @@ function move(a, frame, dt) {
   const gap = Math.sqrt(dx * dx + dz * dz);
   const pace = a.pace * (a.dispersing ? 1.38 + a.scatter*.29 : a.returning ? 1.24 : a.surge ? 1.28 : 1) * (.55 + .0045 * a.stamina);
   const speed = a.divert>0 ? 1.45 : a.patient!==noPatient ? 1.75 :
-    duel?.slow > 0 || a.eyeSting>0 || a.injury>0 ? .46 : 1;
+    duel?.slow > 0 || a.eyeSting>0 || a.injury>0 ? .46 :
+    frame.blockers?.contact?.approachId===a.id ? 1.34 : conditionStride(a.condition);
   const step = fallen || a.paired || gap < .16 || duel?.action ? 0 : speed * Math.min(1.8, pace / gap);
   const blend = 1 - Math.exp(-(fallen ? 3.5 : 6.2) * dt);
   a.vx += (dx * step - a.vx) * blend;
