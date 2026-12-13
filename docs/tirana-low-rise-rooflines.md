@@ -12,17 +12,17 @@ The source geometry comes from the repository's [OpenStreetMap](https://www.open
 
 ## Shared-map coverage
 
-The coverage test counts a building once when at least one of its existing edges can receive trim. This is the common source snapshot, before race-course exclusions, view distance, streaming and occlusion.
+The coverage test counts a building once when at least one of its existing edges can receive trim. These counts exclude the new civic registry and use the common map before race-course exclusions, view distance, streaming and occlusion. The [projecting window trims](tirana-low-rise-sills.md) use the same edges when there is room clear of the entrance.
 
 | Feature | Count |
 | --- | ---: |
-| Mapped building shells | 19,541 |
+| Mapped building shells | 19,377 |
 | Occupied 960 m map cells | 77 |
 | Distinct street names in address tags | 164 |
-| Edges with clay coping | 43,407 |
-| Edges with stepped cornice | 43,806 |
-| Rainwater pipes | 50,987 |
-| Sunshade positions | 93,849 |
+| Edges with clay coping | 43,028 |
+| Edges with stepped cornice | 43,295 |
+| Rainwater pipes | 50,457 |
+| Sunshade positions | 92,442 |
 
 The existing low-rise and street-level filters keep named, commercial, separately finished and protected buildings and the regional and yard kits clear. Recorded roof tags and separately owned wall edges also take precedence. New details use the exterior ring. Projecting hardware stays clear of the existing entrance. A padded check along each edge tests the race ribbon on standard and custom courses. The original 32 cm high roof border still sets the top elevation. No change is made to storeys, footprints, doors, roads, player movement or collision.
 

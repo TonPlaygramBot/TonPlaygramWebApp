@@ -20,11 +20,27 @@ vec3 lowRiseRelief(vec3 plaster,vec2 bay,float y,vec2 pane,vec2 aa,float seed) {
   vec3 paint = style < .5 ? vec3(.56,.33,.24) :
                style < 1.5 ? vec3(.31,.46,.42) :
                style < 2.5 ? vec3(.48,.51,.56) : vec3(.65,.52,.32);
-  vec3 wall = plaster;
+  // Preserve the local substrate and tint its finish. Use the other two
+  // seed bits for neighbouring buildings with the same shutters.
+  float tone = floor(seed*.25);
+  vec3 wash = tone < .5 ? vec3(.82,1.01,.93) :
+              tone < 1.5 ? vec3(1.04,.74,.59) :
+              tone < 2.5 ? vec3(1.08,.86,.55) : vec3(.79,.88,1.09);
+  vec3 wall = plaster*wash;
   float pier = trimStrip(seam,.039,ax);
   float joint = trimStrip(seam-.043,.004,ax);
-  wall *= mix(vec3(1.),mix(vec3(1.24),paint*1.56,step(1.5,style)),pier);
-  wall *= 1.-.23*joint;
+  // A pale alternating quoin wraps each pier. Horizontal joints on the
+  // returns soften in the same derivative space as the plinth.
+  float row = y*8.;
+  float shortBlock = mod(floor(row),2.);
+  float edge = trimStrip(seam,.073-.018*shortBlock,ax);
+  float cut = trimStrip(fract(row+.5)-.5,.022,ay*8.);
+  float dressed = edge*(1.-smoothstep(.007,.032,ay));
+  wall = mix(wall,plaster*mix(vec3(1.19),paint*1.75,step(1.5,style)),max(pier,dressed*.76));
+  wall *= 1.-.18*joint-.28*cut*dressed;
+  // Vertical rain wash below each ledge, faded above the stone base.
+  float drip = trimStrip(dx-.049,.015,ax)+.42*trimStrip(dx-.012,.007,ax);
+  wall *= 1.-.19*drip*(1.-smoothstep(-.128,-.016,cell.y+pane.y))*smoothstep(.09,.23,y);
 
   // Recessed stone skirt. Offset the two courses and finish with a drip cap.
   float cap = .135 + .016*style;
@@ -42,7 +58,9 @@ vec3 lowRiseRelief(vec3 plaster,vec2 bay,float y,vec2 pane,vec2 aa,float seed) {
   float jamb = trimStrip(dx-.021,.019,ax);
   float frame = max(jamb*(1.-smoothstep(.026,.039+aa.y,dy)),
     trimStrip(dy-.016,.014,aa.y)*(1.-smoothstep(.036,.049+ax,dx)));
-  wall *= 1.+.24*frame;
+  wall = mix(wall,plaster*1.22,frame);
+  float hood = trimStrip(cell.y-pane.y-.018,.022,aa.y)*(1.-smoothstep(.05,.09+ax,dx));
+  wall *= 1.-.18*hood;
   float under = trimStrip(cell.y+pane.y+.043,.011,aa.y)*(1.-smoothstep(.047,.075+ax,dx));
   wall *= 1.-.32*under;
   if(style < 1.5) {

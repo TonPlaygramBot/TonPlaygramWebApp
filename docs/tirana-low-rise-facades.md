@@ -22,11 +22,10 @@ and Kodra e Priftit plaster retain their existing treatment.
 ## Scope
 
 The coverage test checks for at least one real projected bay on each
-eligible outline. It counts 26,370 mapped buildings, 118,192 exterior
-wall segments and 285,869 existing bays across 78 map cells of 960 m
-per side. Of these buildings, 24,484
-carry a generic building tag, 1,338 an apartment tag and 548 a residential
-tag. The counts are scene eligibility before streaming and occlusion.
+eligible outline. Following the [new window trim and civic exclusions](tirana-low-rise-sills.md),
+it counts 26,158 mapped buildings, 116,947 exterior wall segments and
+281,292 existing bays across 78 map cells of 960 m per side.
+The counts are scene eligibility before streaming and occlusion.
 The map is credited to [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
 under ODbL 1.0.
 

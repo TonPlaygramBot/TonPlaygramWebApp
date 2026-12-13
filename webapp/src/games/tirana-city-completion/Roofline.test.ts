@@ -99,7 +99,7 @@ test('nearby batches keep their triangle, draw and disposal limits in both quali
 test('count eligible roof edges on the actual shared map, before route or camera culling',()=>{
   const cells=new Set<string>(),streets=new Set<string>();
   const profiles=[0,0];
-  let buildings=0,shades=0,pipes=0;
+  let buildings=0,shades=0,pipes=0,fitted=0,district=0,iron=0,flowers=0;
   for(const b of NEIGHBOURHOOD.buildings){
     if(!b.neighbourhood||b.h>4.45)continue;
     const edges=rooflineLayout(b,entrance(b));
@@ -109,12 +109,19 @@ test('count eligible roof edges on the actual shared map, before route or camera
     const x=ring.reduce((n,p)=>n+p[0]/ring.length,0),z=ring.reduce((n,p)=>n+p[1]/ring.length,0);
     cells.add(Math.floor(x/960)+':'+Math.floor(z/960));
     if(b.tags['addr:street'])streets.add(b.tags['addr:street']);
+    if(edges.some(e=>e.sills.length)){
+      fitted++;
+      if(Math.hypot(x-959.78,z-181.98)<=800)district++;
+    }
     for(const e of edges){
+      for(const p of e.sills)if(p.design===1)flowers++;else iron++;
       profiles[e.profile]++;shades+=e.shades.length;
       if(e.pipe)pipes++;
     }
   }
-  console.log({buildings,profiles,pipes,shades,cells:cells.size,streets:streets.size});
+  console.log({buildings,profiles,pipes,shades,cells:cells.size,streets:streets.size,fitted,district,iron,flowers});
+  expect(fitted).toBeGreaterThan(19000);expect(district).toBeGreaterThan(250);
+  expect(iron).toBeGreaterThan(110000);expect(flowers).toBeGreaterThan(68000);
   expect(buildings).toBeGreaterThan(19000);expect(streets.size).toBeGreaterThan(150);
   expect(cells.size).toBeGreaterThan(72);expect(profiles.every(n=>n>40000)).toBe(true);
   expect(shades).toBeGreaterThan(90000);expect(pipes).toBeGreaterThan(48000);

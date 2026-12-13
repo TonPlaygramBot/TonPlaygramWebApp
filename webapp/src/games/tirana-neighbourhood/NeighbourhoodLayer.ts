@@ -1,3 +1,4 @@
+import {buildDistrictTwo, districtTwoSites, TOWN_HALL_2} from './DistrictTwo';
 import {LEJ_LAJ_ID} from '../tirana-tabakeve/lejLajFrontage.mjs';
 import {PETRO_VJOSA_ID} from '../tirana-tabakeve/petroMarketRow.mjs';
 import {LAMCE_ID} from '../tirana-tabakeve/lamceFrontage';
@@ -28,6 +29,8 @@ export class NeighbourhoodLayer {
  readonly mapped:MappedNeighbourhood;
  private parkFurniture:ParkFurniture;
  private oldTown:OldTownPublicRealmLayer;
+ private districtSites:ReturnType<typeof districtTwoSites>;
+ private district?:T.Group;
  private labels:StreetLifeLayer;
  private loader=new GLTFLoader();
  private near:(p:{x:number;z:number},r:number,n:number)=>Site[];
@@ -42,7 +45,8 @@ export class NeighbourhoodLayer {
   this.mapped=new MappedNeighbourhood(true, options.photoFacades);
   this.group.name='Tirana:Blender-neighbourhood';this.group.userData.assetErrors=[];
   const blocked=options.track?ribbonExclusion(options.track):null;
-  const sites=NEIGHBOURHOOD.storefronts.filter(s=>(!options.lejLajOwned||s.id!==LEJ_LAJ_ID)&&(!options.todiSparOwned||s.id!=='node/6824084783')&&(!options.bigLondonOwned||s.id!==BIG_LONDON_TENANT)&&(!options.lamceOwned||s.id!==LAMCE_ID)&&(!options.vjosaOwned||s.id!==PETRO_VJOSA_ID)).map(withVerifiedNeighbourhoodStorefront).filter(s=>!blocked||!blocked(s.x,s.z,Math.max(4,s.width)));
+  this.districtSites=districtTwoSites(blocked);
+  const sites=NEIGHBOURHOOD.storefronts.filter(s=>(!this.districtSites.hall||s.id!==TOWN_HALL_2)&&(!options.lejLajOwned||s.id!==LEJ_LAJ_ID)&&(!options.todiSparOwned||s.id!=='node/6824084783')&&(!options.bigLondonOwned||s.id!==BIG_LONDON_TENANT)&&(!options.lamceOwned||s.id!==LAMCE_ID)&&(!options.vjosaOwned||s.id!==PETRO_VJOSA_ID)).map(withVerifiedNeighbourhoodStorefront).filter(s=>!blocked||!blocked(s.x,s.z,Math.max(4,s.width)));
   this.near=nearbyIndex(sites);
   this.labels=new StreetLifeLayer({storefronts:sites,stops:[],fuel:[],advertising:[]},options,true,false,MARKET_FRONTAGE_WIDTHS);
   this.group.add(this.mapped.group,this.labels.group,this.parkFurniture.group,this.oldTown.group);
@@ -95,6 +99,12 @@ export class NeighbourhoodLayer {
   if(this.dead||!viewer)return;
   this.mapped.update(viewer,battery);
   if(seconds>=this.last&&seconds-this.last<.2)return;this.last=seconds;
+  const visible=Math.hypot(viewer.x-949,viewer.z-195)<(battery?100:194);
+  if(visible&&!this.district&&(this.districtSites.hall||this.districtSites.rack)){
+   this.district=buildDistrictTwo(this.districtSites);
+   this.own(this.district);this.group.add(this.district);
+  }
+  if(this.district)this.district.visible=visible;
   this.parkFurniture.update(viewer,battery);
   this.oldTown.update(viewer,battery);
   for(const hero of ALL_HEROES){const b=NEIGHBOURHOOD.buildings.find(b=>b.id===hero.id);if(!b)continue;const p=b.p[0];

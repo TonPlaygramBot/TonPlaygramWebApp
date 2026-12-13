@@ -1,4 +1,7 @@
 import * as T from 'three';
+import {CivicExteriorLayer} from '../tirana-city-source/CivicExteriorLayer';
+import {CIVIC_EXTERIORS} from '../tirana-city-source/CivicExteriorSites';
+import {buildingGround} from '../tirana-east/terrainCore.mjs';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {NEIGHBOURHOOD} from '../tirana-neighbourhood/data.mjs';
 import {HERO_IDS} from '../tirana-neighbourhood/assets.mjs';
@@ -10,6 +13,7 @@ import {AddressPlaques} from './addressPlaques';
 import {doorSeed,DoorTrim} from './doorTrim';
 import {GroundBays,streetOpenings,type Ribbon} from './GroundBays';
 import {Roofline} from './Roofline';
+import {WindowSills} from './WindowSills';
 import {rooflineLayout,type RoofEdge} from './rooflineLayout';
 import {HomeWindows} from './homeWindows';
 import {facadeModules} from './facadeCore.mjs';
@@ -26,7 +30,9 @@ const capacity=(name:string)=>name==='window_bay'?900:180;
  * complete default if an Android asset pack or GLB transfer is unavailable. */
 export class FacadeCompletionLayer {
  readonly group=new T.Group();
+ private civic:CivicExteriorLayer;
  private roofline=new Roofline(this.group);
+ private sills=new WindowSills(this.group);
  private roofCache=new WeakMap<ReturnType<typeof facadeModules>,RoofEdge[]>();
  private street=new GroundBays(this.group);
  private streetCache=new WeakMap<ReturnType<typeof facadeModules>,ReturnType<typeof streetOpenings>>();
@@ -47,6 +53,7 @@ export class FacadeCompletionLayer {
  constructor(buildings:any[]=NEIGHBOURHOOD.buildings,activeBuildings?:readonly any[],private raceRibbon?:Ribbon){
   // World overlays can replace a fallback height without replacing its source
   // polygon. Read those resolved heights, but do not mount new feature IDs.
+  this.civic=new CivicExteriorLayer(this.group,activeBuildings??buildings,raceRibbon);
   const resolved=new Map<string,number>();
   for(const b of activeBuildings??[])if(b.originalHeight!=null&&b.originalHeight!==b.h)resolved.set(String(b.id),b.h);
   const eligible=buildings.filter(b=>!HERO_IDS.has(b.id)&&!COMPLETED_BUILDING_IDS.has(b.id)&&!AGED_HOUSING_IDS.has(b.id)&&!NEIGHBOURHOOD_REFERENCE_PROFILES[b.id]).map(b=>resolved.has(String(b.id))?{...b,h:resolved.get(String(b.id))}:b);
@@ -104,6 +111,7 @@ export class FacadeCompletionLayer {
   if(this.dead||!viewer)return;
   this.balconies.clock(seconds,battery);
   if(seconds>=this.last&&seconds-this.last<.3)return;this.last=seconds;
+  this.civic.update(viewer,battery);
   const buildings=nearestFacadeBuildings(this.near(viewer.x,viewer.z,battery?75:130),viewer,battery?80:140,battery?12:32);
   if(buildings.length)this.requestKit();
   const roofEdges:RoofEdge[]=[];
@@ -115,18 +123,28 @@ export class FacadeCompletionLayer {
       this.cache.set(b.id,bays);
       this.apartmentTrim.register(b,bays);
       const door=bays.find(p=>p.model==='entrance_bay');
-      this.roofCache.set(bays,rooflineLayout(b,door,this.raceRibbon));
-      this.streetCache.set(bays,streetOpenings(b,door,this.raceRibbon));
-      if(door){
+      const publicShell=CIVIC_EXTERIORS.has(String(b.id));
+      if(publicShell){
+        // The generic kit uses a local datum. Match the streamed school shell.
+        const base=buildingGround(b);
+        for(const bay of bays)bay.y+=base;
+      }else{
+        this.roofCache.set(bays,rooflineLayout(b,door,this.raceRibbon));
+        this.streetCache.set(bays,streetOpenings(b,door,this.raceRibbon));
+      }
+      if(door&&!publicShell){
         const seed=doorSeed(b,door);
         if(seed!=null){this.paints.set(door,seed);this.plaques.register(b,door);}
       }
     }
-    modules.push(...bays);
+    for(const bay of bays){
+      if(bay.model!=='window_bay'||!this.civic.replacesWindow(b.id,bay))modules.push(bay);
+    }
     roofEdges.push(...(this.roofCache.get(bays)??[]));
     openings.push(...(this.streetCache.get(bays)??[]));
   }
   this.roofline.update(roofEdges,viewer,battery);
+  this.sills.update(roofEdges,viewer,battery);
   this.street.update(openings,viewer,battery);
   this.trim.reset();this.plaques.reset();this.apartmentTrim.reset();
   // Nearest bays win regardless of footprint traversal and tall-building order.
@@ -152,5 +170,5 @@ export class FacadeCompletionLayer {
   this.group.userData.visibleBuildings=buildings.length;
  }
  retire(){this.dead=true;}
- dispose(){if(this.dead&&this.batches.size===0)return;this.dead=true;this.roofline.dispose();this.street.dispose();this.balconies.dispose();this.apartmentTrim.dispose();this.windows.dispose();this.trim.dispose();this.plaques.dispose();this.group.removeFromParent();this.batches.forEach(ms=>ms.forEach(m=>{m.dispose();if(!this.kitRoot)m.geometry.dispose();}));if(this.kitRoot)this.releaseKit(this.kitRoot);this.kitRoot=null;this.kitLocals.clear();this.materials.forEach(m=>m.dispose());this.batches.clear();this.cache.clear();this.group.clear();}
+ dispose(){if(this.dead&&this.batches.size===0)return;this.dead=true;this.civic.dispose();this.roofline.dispose();this.sills.dispose();this.street.dispose();this.balconies.dispose();this.apartmentTrim.dispose();this.windows.dispose();this.trim.dispose();this.plaques.dispose();this.group.removeFromParent();this.batches.forEach(ms=>ms.forEach(m=>{m.dispose();if(!this.kitRoot)m.geometry.dispose();}));if(this.kitRoot)this.releaseKit(this.kitRoot);this.kitRoot=null;this.kitLocals.clear();this.materials.forEach(m=>m.dispose());this.batches.clear();this.cache.clear();this.group.clear();}
 }
