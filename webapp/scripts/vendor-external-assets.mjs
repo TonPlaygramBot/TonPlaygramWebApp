@@ -51,11 +51,10 @@ async function discoverInventory() {
   const groups = [...poly.groups, ...modelGroups, ...residentialGroups];
   const declared = new Set(groups.flatMap((group) => [...(group.candidates || []), ...(group.aliases || [])]));
   for (const asset of assets) {
+    // Static scans also see dependency defaults that the arena never loads.
+    if (/\.(?:hdr|exr)(?:[?#]|$)/i.test(asset.url)) continue;
     if (!declared.has(asset.url)) groups.push({ id: `static:${sha256(asset.url).slice(0, 16)}`, kind: 'static', candidates: [asset.url], sources: asset.referrers, essential: true });
   }
-  // Successful HDRs cover these scenes already. Do not duplicate them in EXR
-  // fallback format or fetch retired URLs whose procedural fallback is used.
-  // Explicit first-choice EXR resources remain essential and are included.
   const requiredGroups = groups.filter(group => group.essential !== false);
   return { schemaVersion: 1, groups: requiredGroups, metadataRequests: poly.metadataRequests, summary: poly.summary, metadataResolver: polyhaven.resolvePolyhavenMetadata, filterMetadata: polyhaven.filterPolyhavenMetadata,
     localAssets: localAssets.map((asset) => ({ ...asset, filename: path.join(WEBAPP_ROOT, 'public', asset.url.replace(/^\//, '')) })) };

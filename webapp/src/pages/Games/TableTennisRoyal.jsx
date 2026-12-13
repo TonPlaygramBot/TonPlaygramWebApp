@@ -33,7 +33,9 @@ export default function TableTennisRoyal() {
         savedCharacter = localStorage.getItem(
           'tableTennisSelectedHumanCharacter'
         );
-        savedArena = localStorage.getItem('tableTennisSelectedHdri');
+        // Only valid local court theme IDs survive migration.
+        savedArena = localStorage.getItem('tableTennisSelectedArena') ??
+          localStorage.getItem('tableTennisSelectedHdri');
       } catch {}
     const requestedCharacter = p.get('character') || savedCharacter;
     const requestedArena = p.get('arena') || savedArena;

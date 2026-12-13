@@ -1,9 +1,7 @@
 import * as THREE from '/vendor/three/build/three.module.js';
 import { OrbitControls } from '/vendor/three/examples/jsm/controls/OrbitControls.js';
-import { RoomEnvironment } from '/vendor/three/examples/jsm/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from '/vendor/three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { GLTFLoader } from '/vendor/three/examples/jsm/loaders/GLTFLoader.js';
-import { RGBELoader } from '/vendor/three/examples/jsm/loaders/RGBELoader.js';
 import { DRACOLoader } from '/vendor/three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from '/vendor/three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from '/vendor/three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -11,7 +9,7 @@ import { clone as cloneSkeleton } from '/vendor/three/examples/jsm/utils/Skeleto
 import './flag-emojis.js';
 
 // Keep one game instance per mount even when the browser caches this module.
-export function startDominoRoyal() {
+export function startDominoRoyal(installTonPlayGramArena) {
 const instanceListeners = new AbortController();
 const listenerSignal = instanceListeners.signal;
 const urlParams = new URLSearchParams(window.location.search);
@@ -35,7 +33,6 @@ let dominoOnlineStateHandler = null;
 const FRAME_TIME_CATCH_UP_MULTIPLIER = 3;
 const FRAME_RATE_STORAGE_KEY = 'dominoRoyalFrameRate';
 const DEFAULT_FRAME_RATE_ID = 'fhd60';
-const DEFAULT_HDRI_RESOLUTION_KEY = '8k';
 const FRAME_RATE_OPTIONS = Object.freeze([
   {
     id: 'fhd60',
@@ -469,19 +466,6 @@ function resolveInitialFrameRateId() {
     return detected;
   }
   return DEFAULT_FRAME_RATE_ID;
-}
-
-function resolveGraphicsHdriResolutionId(qualityId = DEFAULT_FRAME_RATE_ID) {
-  switch (qualityId) {
-    case 'uhd120':
-      return '8k';
-    case 'qhd90':
-      return '8k';
-    case 'fhd60':
-      return '8k';
-    default:
-      return DEFAULT_HDRI_RESOLUTION_KEY;
-  }
 }
 
 function findFallbackFrameRateId(currentId) {
@@ -920,7 +904,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.physicallyCorrectLights = true;
 renderer.outputColorSpace = THREE.SRGBColorSpace; // ensure gold looks vibrant
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.85;
+renderer.toneMappingExposure = 1.16;
 function setRendererSize(quality = frameQuality) {
   const vv = window.visualViewport;
   const w = vv ? vv.width : window.innerWidth;
@@ -969,15 +953,6 @@ renderer.domElement.style.touchAction = 'none';
 const scene = new THREE.Scene();
 const textureLoader = new THREE.TextureLoader();
 textureLoader.setCrossOrigin('anonymous');
-const pmrem = new THREE.PMREMGenerator(renderer);
-const hdriLoader = new RGBELoader();
-const hdriTextureCache = new Map();
-let hdriBackground = null;
-let environmentApplyToken = 0;
-const fallbackEnvTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environment = fallbackEnvTexture;
-scene.background = null;
-
 const LIGHT_INTENSITY_FACTOR = 1;
 const dimIntensity = (value = 1) => value * LIGHT_INTENSITY_FACTOR;
 
@@ -3370,390 +3345,11 @@ const TABLE_BASE_OPTIONS = Object.freeze([
   }
 ]);
 
-const POOL_ROYALE_HDRI_VARIANTS = Object.freeze([
-  {
-    id: 'neonPhotostudio',
-    name: 'Neon Photo Studio',
-    assetId: 'neon_photostudio',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.18,
-    environmentIntensity: 1.12,
-    backgroundIntensity: 1.06
-  },
-  {
-    id: 'colorfulStudio',
-    name: 'Colorful Studio',
-    assetId: 'colorful_studio',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.02,
-    environmentIntensity: 0.92,
-    backgroundIntensity: 0.92
-  },
-  {
-    id: 'dancingHall',
-    name: 'Dancing Hall',
-    assetId: 'dancing_hall',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.12,
-    environmentIntensity: 1.08,
-    backgroundIntensity: 1.04
-  },
-  {
-    id: 'abandonedHall',
-    name: 'Abandoned Hall',
-    assetId: 'abandoned_hall_01',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.08,
-    environmentIntensity: 1.05,
-    backgroundIntensity: 0.98
-  },
-  {
-    id: 'mirroredHall',
-    name: 'Mirrored Hall',
-    assetId: 'mirrored_hall',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.15,
-    environmentIntensity: 1.12,
-    backgroundIntensity: 1.06
-  },
-  {
-    id: 'musicHall02',
-    name: 'Music Hall 02',
-    assetId: 'music_hall_02',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.11,
-    environmentIntensity: 1.08,
-    backgroundIntensity: 1.04
-  },
-  {
-    id: 'oldHall',
-    name: 'Old Hall',
-    assetId: 'old_hall',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.08,
-    environmentIntensity: 1.05,
-    backgroundIntensity: 0.99
-  },
-  {
-    id: 'blockyPhotoStudio',
-    name: 'Blocky Photo Studio',
-    assetId: 'blocky_photo_studio',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.12,
-    environmentIntensity: 1.1,
-    backgroundIntensity: 1.05
-  },
-  {
-    id: 'cycloramaHardLight',
-    name: 'Cyclorama Hard Light',
-    assetId: 'cyclorama_hard_light',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.16,
-    environmentIntensity: 1.12,
-    backgroundIntensity: 1.08
-  },
-  {
-    id: 'abandonedGarage',
-    name: 'Abandoned Garage',
-    assetId: 'abandoned_garage',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.07,
-    environmentIntensity: 1.04,
-    backgroundIntensity: 0.98
-  },
-  {
-    id: 'vestibule',
-    name: 'Vestibule',
-    assetId: 'vestibule',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.1,
-    environmentIntensity: 1.06,
-    backgroundIntensity: 1.02
-  },
-  {
-    id: 'countryClub',
-    name: 'Country Club',
-    assetId: 'country_club',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.11,
-    environmentIntensity: 1.08,
-    backgroundIntensity: 1.03
-  },
-  {
-    id: 'sepulchralChapelRotunda',
-    name: 'Sepulchral Chapel Rotunda',
-    assetId: 'sepulchral_chapel_rotunda',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.06,
-    environmentIntensity: 1.03,
-    backgroundIntensity: 0.98
-  },
-  {
-    id: 'squashCourt',
-    name: 'Squash Court',
-    assetId: 'squash_court',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.1,
-    environmentIntensity: 1.06,
-    backgroundIntensity: 1.02
-  },
-  {
-    id: 'polyHavenStudio',
-    name: 'Poly Haven Studio',
-    assetId: 'poly_haven_studio',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.14,
-    environmentIntensity: 1.1,
-    backgroundIntensity: 1.05
-  },
-  {
-    id: 'cinemaLobby',
-    name: 'Cinema Lobby',
-    assetId: 'cinema_lobby',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.1,
-    environmentIntensity: 1.07,
-    backgroundIntensity: 1.02
-  },
-  {
-    id: 'churchMeetingRoom',
-    name: 'Church Meeting Room',
-    assetId: 'church_meeting_room',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.08,
-    environmentIntensity: 1.05,
-    backgroundIntensity: 1
-  },
-  {
-    id: 'warmBar',
-    name: 'Warm Bar',
-    assetId: 'warm_bar',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.09,
-    environmentIntensity: 1.06,
-    backgroundIntensity: 1.01
-  },
-  {
-    id: 'pineAttic',
-    name: 'Pine Attic',
-    assetId: 'pine_attic',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.08,
-    environmentIntensity: 1.05,
-    backgroundIntensity: 1
-  },
-  {
-    id: 'rostockArches',
-    name: 'Rostock Arches',
-    assetId: 'rostock_arches',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.07,
-    environmentIntensity: 1.04,
-    backgroundIntensity: 0.99
-  },
-  {
-    id: 'vignaioliNight',
-    name: 'Vignaioli Night',
-    assetId: 'vignaioli_night',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.1,
-    environmentIntensity: 1.07,
-    backgroundIntensity: 1.02
-  },
-  {
-    id: 'stPetersSquareNight',
-    name: 'St. Peters Square Night',
-    assetId: 'st_peters_square_night',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.09,
-    environmentIntensity: 1.06,
-    backgroundIntensity: 1.01
-  },
-  {
-    id: 'zwingerNight',
-    name: 'Zwinger Night',
-    assetId: 'zwinger_night',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.08,
-    environmentIntensity: 1.05,
-    backgroundIntensity: 1
-  },
-  {
-    id: 'winterEvening',
-    name: 'Winter Evening',
-    assetId: 'winter_evening',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.06,
-    environmentIntensity: 1.03,
-    backgroundIntensity: 0.98
-  },
-  {
-    id: 'rathaus',
-    name: 'Rathaus',
-    assetId: 'rathaus',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.08,
-    environmentIntensity: 1.05,
-    backgroundIntensity: 1
-  },
-  {
-    id: 'newmanLobby',
-    name: 'Newman Lobby',
-    assetId: 'newman_lobby',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.1,
-    environmentIntensity: 1.06,
-    backgroundIntensity: 1.01
-  },
-  {
-    id: 'lapa',
-    name: 'Lapa',
-    assetId: 'lapa',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.09,
-    environmentIntensity: 1.05,
-    backgroundIntensity: 1
-  },
-  {
-    id: 'medievalCafe',
-    name: 'Medieval Cafe',
-    assetId: 'medieval_cafe',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.08,
-    environmentIntensity: 1.05,
-    backgroundIntensity: 1
-  },
-  {
-    id: 'crossfitGym',
-    name: 'Crossfit Gym',
-    assetId: 'crossfit_gym',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.09,
-    environmentIntensity: 1.06,
-    backgroundIntensity: 1.01
-  },
-  {
-    id: 'voortrekkerInterior',
-    name: 'Voortrekker Interior',
-    assetId: 'voortrekker_interior',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.07,
-    environmentIntensity: 1.04,
-    backgroundIntensity: 0.99
-  },
-  {
-    id: 'suburbanGarden',
-    name: 'Suburban Garden',
-    assetId: 'suburban_garden',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.06,
-    environmentIntensity: 1.03,
-    backgroundIntensity: 0.98
-  },
-  {
-    id: 'countryTrackMidday',
-    name: 'Countrytrack Midday',
-    assetId: 'country_track_midday',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.08,
-    environmentIntensity: 1.04,
-    backgroundIntensity: 1
-  },
-  {
-    id: 'autumnPark',
-    name: 'Autumn Park',
-    assetId: 'autumn_park',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.05,
-    environmentIntensity: 1.03,
-    backgroundIntensity: 0.99
-  },
-  {
-    id: 'rooitouPark',
-    name: 'Rooitou Park',
-    assetId: 'rooitou_park',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.05,
-    environmentIntensity: 1.02,
-    backgroundIntensity: 0.98
-  },
-  {
-    id: 'rotesRathaus',
-    name: 'Rotes Rathaus',
-    assetId: 'rotes_rathaus',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.06,
-    environmentIntensity: 1.05,
-    backgroundIntensity: 1.01
-  },
-  {
-    id: 'veniceDawn2',
-    name: 'Venice Dawn 2',
-    assetId: 'venice_dawn_2',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.03,
-    environmentIntensity: 1,
-    backgroundIntensity: 0.96
-  },
-  {
-    id: 'piazzaSanMarco',
-    name: 'Piazza San Marco',
-    assetId: 'piazza_san_marco',
-    preferredResolutions: ['8k', '4k', '2k'],
-    fallbackResolution: '2k',
-    exposure: 1.05,
-    environmentIntensity: 1.03,
-    backgroundIntensity: 0.99
-  },
-]);
-
 const TABLE_THEME_OPTIONS = MURLAN_TABLE_THEMES.map((theme) => ({
   ...theme,
   label: theme.label || theme.name || theme.id
 }));
 const DEFAULT_TABLE_THEME_OPTION = TABLE_THEME_OPTIONS[0] || null;
-const ENVIRONMENT_HDRI_OPTIONS = POOL_ROYALE_HDRI_VARIANTS.map((variant) => ({
-  ...variant,
-  label: variant.label || `${variant.name} HDRI` || variant.id,
-  thumbnail: variant.thumbnail || POLYHAVEN_THUMB(variant.assetId)
-}));
-
 const HIGHLIGHT_STYLE_OPTIONS = Object.freeze([
   {
     id: 'marksmanAmber',
@@ -4120,11 +3716,6 @@ const DOMINO_FRAME_STYLE_OPTIONS = Object.freeze([
 ]);
 
 const TABLE_SETUP_SECTIONS = [
-  {
-    key: 'environmentHdri',
-    label: 'HDR Environments',
-    options: ENVIRONMENT_HDRI_OPTIONS
-  },
   { key: 'tableTheme', label: 'Table Theme', options: TABLE_THEME_OPTIONS },
   { key: 'chairTheme', label: 'Chairs', options: CHAIR_THEME_OPTIONS },
   { key: 'tableWood', label: 'Table Finish', options: TABLE_WOOD_OPTIONS },
@@ -4172,7 +3763,6 @@ function getVisibleTableSetupSections() {
 }
 
 const DOMINO_OPTIONS_BY_KEY = Object.freeze({
-  environmentHdri: ENVIRONMENT_HDRI_OPTIONS,
   tableTheme: TABLE_THEME_OPTIONS,
   tableWood: TABLE_WOOD_OPTIONS,
   tableCloth: TABLE_CLOTH_OPTIONS,
@@ -4328,7 +3918,6 @@ function normalizeAppearance(raw) {
   };
   const source = raw && typeof raw === 'object' ? raw : {};
   const limits = [
-    ['environmentHdri', ENVIRONMENT_HDRI_OPTIONS.length],
     ['tableTheme', TABLE_THEME_OPTIONS.length],
     ['tableWood', TABLE_WOOD_OPTIONS.length],
     ['tableCloth', TABLE_CLOTH_OPTIONS.length],
@@ -4414,17 +4003,6 @@ function getUnlockedOptions(key, inventory = dominoInventory) {
   );
 }
 
-function resolveHdriPolicyForFrameRate(qualityId = DEFAULT_FRAME_RATE_ID, fps = 60) {
-  if (qualityId === 'uhd120') {
-    return Object.freeze({
-      preferredResolutions: Object.freeze(['8k', '6k', '4k'])
-    });
-  }
-  if (qualityId === 'qhd90' || fps >= 90) {
-    return Object.freeze({ preferredResolutions: Object.freeze(['2k']) });
-  }
-  return Object.freeze({ preferredResolutions: Object.freeze(['1k']) });
-}
 const isTelegramWebView = IS_TELEGRAM_RUNTIME;
 const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(
   navigator.userAgent || ''
@@ -4436,274 +4014,6 @@ const isLowCoreDevice =
   navigator.hardwareConcurrency <= 4;
 const isLowProfileDevice =
   isTelegramWebView || isMobileDevice || isLowMemoryDevice || isLowCoreDevice;
-const MAX_HDRI_CACHE_SIZE = prefersUhd ? 4 : isLowProfileDevice ? 1 : 2;
-function buildHdriResolutionChain(primaryResolution, policy = null) {
-  const base = Array.isArray(policy?.preferredResolutions)
-    ? policy.preferredResolutions
-    : [];
-  const ordered = [primaryResolution, ...base].filter(
-    (value) => typeof value === 'string' && value.length
-  );
-  return [...new Set(ordered)];
-}
-
-function resolveHdriResolutionOrder() {
-  const selectedQuality = FRAME_RATE_OPTIONS_BY_ID[frameRateId];
-  const selectedFps =
-    Number.isFinite(selectedQuality?.fps) && selectedQuality.fps > 0
-      ? selectedQuality.fps
-      : 60;
-  const primaryResolution = resolveGraphicsHdriResolutionId(frameRateId);
-  const policy = resolveHdriPolicyForFrameRate(frameRateId, selectedFps);
-  return buildHdriResolutionChain(primaryResolution, policy);
-}
-function shouldLoadExternalHdri() {
-  // Keep HDRI enabled on mobile/Telegram so players still see purchased environments.
-  return true;
-}
-
-function isCachedHdriTexture(texture) {
-  if (!texture) return false;
-  for (const cachedTexture of hdriTextureCache.values()) {
-    if (
-      cachedTexture?.envMap === texture ||
-      cachedTexture?.skyboxMap === texture
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-function pruneHdriCache() {
-  if (hdriTextureCache.size <= MAX_HDRI_CACHE_SIZE) return;
-  const entries = [...hdriTextureCache.entries()];
-  const overflow = Math.max(0, entries.length - MAX_HDRI_CACHE_SIZE);
-  for (let i = 0; i < overflow; i += 1) {
-    const [key, textureBundle] = entries[i];
-    hdriTextureCache.delete(key);
-    textureBundle?.envMap?.dispose?.();
-    textureBundle?.skyboxMap?.dispose?.();
-  }
-}
-let activeEnvironmentHdri = null;
-const hdriFilesManifestCache = new Map();
-
-async function fetchPolyhavenHdriManifest(assetId) {
-  if (!assetId) return null;
-  if (hdriFilesManifestCache.has(assetId)) {
-    return hdriFilesManifestCache.get(assetId);
-  }
-  const pending = fetch(`https://api.polyhaven.com/files/${assetId}`, {
-    cache: 'force-cache'
-  })
-    .then((response) => {
-      if (!response.ok) {
-        throw new Error(`Poly Haven files API returned ${response.status}`);
-      }
-      return response.json();
-    })
-    .catch((error) => {
-      hdriFilesManifestCache.delete(assetId);
-      throw error;
-    });
-  hdriFilesManifestCache.set(assetId, pending);
-  return pending;
-}
-
-function normalizeHdriResolutionsByPreference(resolutions = [], targetResolution) {
-  const unique = Array.from(
-    new Set(
-      (resolutions || [])
-        .map((value) => String(value || '').toLowerCase())
-        .filter((value) => /^[0-9]+k$/.test(value))
-    )
-  );
-  if (!unique.length) return [];
-  const targetNumeric = Number.parseInt(String(targetResolution || '').replace('k', ''), 10);
-  if (!Number.isFinite(targetNumeric)) return unique;
-  return unique.sort((a, b) => {
-    const aValue = Number.parseInt(a.replace('k', ''), 10);
-    const bValue = Number.parseInt(b.replace('k', ''), 10);
-    const aDistance = Math.abs(aValue - targetNumeric);
-    const bDistance = Math.abs(bValue - targetNumeric);
-    if (aDistance !== bDistance) return aDistance - bDistance;
-    return bValue - aValue;
-  });
-}
-
-function resolveOfficialHdriOrder(requestedResolution, availableResolutions = []) {
-  const requested = String(requestedResolution || '').toLowerCase();
-  if (!requested) return [];
-  const aliases = {
-    '8k': ['8k', '6k', '4k', '2k', '1k'],
-    '4k': ['4k', '2k'],
-    '2k': ['2k', '1k']
-  };
-  const requestedOrder = aliases[requested] || [requested];
-  const availableSet = new Set(
-    (availableResolutions || []).map((value) => String(value || '').toLowerCase())
-  );
-  const exactMatches = requestedOrder.filter((res) => availableSet.has(res));
-  if (exactMatches.length) return exactMatches;
-  return normalizeHdriResolutionsByPreference(availableResolutions, requested).slice(0, 4);
-}
-
-function pickPolyHavenHdriUrl(apiJson, preferredResolutions = []) {
-  const urls = [];
-  const walk = (value) => {
-    if (!value) return;
-    if (typeof value === 'string') {
-      if (value.startsWith('http') && value.toLowerCase().includes('.hdr')) {
-        urls.push(value);
-      }
-      return;
-    }
-    if (Array.isArray(value)) {
-      value.forEach(walk);
-      return;
-    }
-    if (typeof value === 'object') {
-      Object.values(value).forEach(walk);
-    }
-  };
-  walk(apiJson);
-  const lower = urls.map((u) => u.toLowerCase());
-  for (const res of preferredResolutions) {
-    const match = lower.find((u) => u.includes(`_${res}.`));
-    if (match) return urls[lower.indexOf(match)];
-  }
-  return urls[0] ?? null;
-}
-
-async function loadHdriEnvironment(variant) {
-  if (!variant?.assetId) return null;
-  if (!shouldLoadExternalHdri()) return null;
-  const allowedResolutions = resolveHdriResolutionOrder();
-  const preferred = Array.isArray(variant.preferredResolutions)
-    ? variant.preferredResolutions.filter((res) =>
-        allowedResolutions.includes(res)
-      )
-    : [];
-  const order = preferred.length ? preferred : allowedResolutions;
-  let availableHdriResolutions = [];
-  let hdriManifestJson = null;
-  try {
-    const manifest = await fetchPolyhavenHdriManifest(variant.assetId);
-    hdriManifestJson = manifest;
-    availableHdriResolutions = Object.keys(manifest?.hdri || {});
-  } catch (error) {
-    console.warn('Failed fetching Poly Haven HDRI manifest, using static resolution order', error);
-  }
-  let lastError = null;
-  for (const requestedResolution of order) {
-    const officialOrder = resolveOfficialHdriOrder(
-      requestedResolution,
-      availableHdriResolutions
-    );
-    const attempts = officialOrder.length ? officialOrder : [requestedResolution];
-    for (const res of attempts) {
-      const cacheKey = `${variant.id}:${res}`;
-      if (hdriTextureCache.has(cacheKey)) {
-        return hdriTextureCache.get(cacheKey);
-      }
-      const manifestPreferred = resolveOfficialHdriOrder(
-        res,
-        availableHdriResolutions
-      );
-      const manifestUrl = pickPolyHavenHdriUrl(
-        hdriManifestJson,
-        manifestPreferred.length ? manifestPreferred : [res]
-      );
-      const urls = [
-        ...(
-          manifestUrl
-            ? [manifestUrl]
-            : []
-        ),
-        `https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/${res}/${variant.assetId}_${res}.hdr`,
-        `https://dl.polyhaven.org/file/ph-assets/HDRIs/exr/${res}/${variant.assetId}_${res}.exr`
-      ];
-      for (const url of urls) {
-        try {
-          const texture = await hdriLoader.loadAsync(url);
-          texture.mapping = THREE.EquirectangularReflectionMapping;
-          texture.minFilter = THREE.LinearMipmapLinearFilter;
-          texture.magFilter = THREE.LinearFilter;
-          texture.generateMipmaps = true;
-          texture.needsUpdate = true;
-          const envMap = pmrem.fromEquirectangular(texture).texture;
-          const skyboxMap = texture;
-          hdriTextureCache.set(cacheKey, { envMap, skyboxMap });
-          pruneHdriCache();
-          return { envMap, skyboxMap };
-        } catch (error) {
-          lastError = error;
-        }
-      }
-    }
-  }
-  if (lastError) throw lastError;
-  return null;
-}
-
-async function applyEnvironmentHdri(option = ENVIRONMENT_HDRI_OPTIONS[0]) {
-  const variant = option || ENVIRONMENT_HDRI_OPTIONS[0];
-  const token = ++environmentApplyToken;
-  try {
-    const maps = await loadHdriEnvironment(variant);
-    const envMap = maps?.envMap ?? null;
-    const skyboxMap = maps?.skyboxMap ?? null;
-    if (token !== environmentApplyToken) {
-      if (!isCachedHdriTexture(envMap)) {
-        envMap?.dispose?.();
-      }
-      if (!isCachedHdriTexture(skyboxMap)) {
-        skyboxMap?.dispose?.();
-      }
-      return;
-    }
-    if (
-      scene.environment &&
-      scene.environment !== fallbackEnvTexture &&
-      !isCachedHdriTexture(scene.environment)
-    ) {
-      scene.environment.dispose?.();
-    }
-    if (
-      hdriBackground &&
-      hdriBackground !== skyboxMap &&
-      hdriBackground !== fallbackEnvTexture &&
-      !isCachedHdriTexture(hdriBackground)
-    ) {
-      hdriBackground.dispose?.();
-    }
-    scene.environment = envMap || fallbackEnvTexture;
-    scene.background = skyboxMap || null;
-    const hdriRotationY = Number.isFinite(variant.rotationY) ? variant.rotationY : 0;
-    if (scene.environmentRotation?.set) {
-      scene.environmentRotation.set(0, hdriRotationY, 0);
-    }
-    if (scene.backgroundRotation?.set) {
-      scene.backgroundRotation.set(0, hdriRotationY, 0);
-    }
-    scene.backgroundBlurriness = 0;
-    scene.backgroundIntensity = variant.backgroundIntensity ?? 1;
-    scene.environmentIntensity = variant.environmentIntensity ?? 1;
-    hdriBackground = skyboxMap || fallbackEnvTexture;
-    renderer.toneMappingExposure =
-      variant.exposure ?? renderer.toneMappingExposure;
-    activeEnvironmentHdri = variant;
-    syncArenaGroundToFurniture();
-  } catch (error) {
-    console.warn('Failed to apply Domino HDRI', error);
-    if (token !== environmentApplyToken) return;
-    scene.environment = fallbackEnvTexture;
-    scene.background = null;
-    renderer.toneMappingExposure = 1.75;
-    activeEnvironmentHdri = null;
-  }
-}
-
 try {
   const keysToCheck = [APPEARANCE_STORAGE_KEY, ...LEGACY_APPEARANCE_KEYS];
   for (const key of keysToCheck) {
@@ -5144,6 +4454,11 @@ function createDominoChair(option, renderer, sharedMaterials = null) {
 /* ---------- World / Groups ---------- */
 const arenaG = new THREE.Group();
 scene.add(arenaG);
+// The wrapper injects the shared factory. Keep every mesh, shader and
+// reflection target in the same Three namespace as the public runtime.
+const venue = installTonPlayGramArena(scene, renderer, {
+  three: THREE, game: 'Domino Royal', radius: TABLE_RADIUS * 2.85, floorY: -.01
+});
 
 const TABLE_OCTAGON_ROTATION = Math.PI / 8;
 const tableG = new THREE.Group();
@@ -6138,7 +5453,7 @@ async function applyTableTheme(
 const tableParts = {};
 const chairs = [];
 
-function centerFurnitureInHdri() {
+function centerFurnitureInRoom() {
   const centerCandidates = [];
   const tableRoot = tableThemeG.visible ? tableThemeG : tableG;
   if (tableRoot?.children?.length) {
@@ -6170,7 +5485,7 @@ function centerFurnitureInHdri() {
 }
 
 function syncArenaGroundToFurniture() {
-  if (USE_MINIMAL_STAGE || !arenaFloorMesh) return;
+  if (!venue) return;
   const floorCandidates = [];
   const tableRoot = tableThemeG.visible ? tableThemeG : tableG;
   if (tableRoot?.children?.length) {
@@ -6188,11 +5503,13 @@ function syncArenaGroundToFurniture() {
   });
   if (!floorCandidates.length) return;
   const groundedY = Math.min(...floorCandidates);
+  venue.group.position.y = groundedY - .006;
+  if (!arenaFloorMesh) return;
   arenaFloorMesh.position.y = groundedY;
   if (arenaCarpetMesh) {
     arenaCarpetMesh.position.y = groundedY + 0.01;
   }
-  centerFurnitureInHdri();
+  centerFurnitureInRoom();
 }
 
 let seatLabelMesh = null;
@@ -7345,10 +6662,6 @@ function saveAppearance() {
 
 function applyAppearanceChange({ refresh = true } = {}) {
   appearance = sanitizeAppearance(appearance);
-  applyEnvironmentHdri(
-    ENVIRONMENT_HDRI_OPTIONS[appearance.environmentHdri] ??
-      ENVIRONMENT_HDRI_OPTIONS[0]
-  );
   applyTableTheme(
     TABLE_THEME_OPTIONS[appearance.tableTheme] ?? TABLE_THEME_OPTIONS[0]
   );
@@ -7407,10 +6720,6 @@ function applyFrameRateSelection(
   frameTiming = buildFrameTiming(frameQuality);
   persistFrameRateSelection(resolvedId);
   applyRendererQuality(frameQuality);
-  applyEnvironmentHdri(
-    ENVIRONMENT_HDRI_OPTIONS[appearance.environmentHdri] ??
-      ENVIRONMENT_HDRI_OPTIONS[0]
-  );
   applyDominoStyle(
     currentDominoStyleOption,
     currentDominoDotStyleOption,
@@ -7457,27 +6766,6 @@ function createOptionPreview(key, option) {
     swatch.appendChild(thumbImage);
   }
   switch (key) {
-    case 'environmentHdri': {
-      swatch.style.background =
-        'linear-gradient(135deg, rgba(255,255,255,0.12), rgba(0,0,0,0.4))';
-      const badge = document.createElement('span');
-      badge.textContent = option?.name || option?.label || 'HDRI';
-      badge.style.display = 'inline-block';
-      badge.style.padding = '0.12rem 0.4rem';
-      badge.style.borderRadius = '999px';
-      badge.style.background = 'rgba(0,0,0,0.35)';
-      badge.style.fontSize = '0.65rem';
-      badge.style.fontWeight = '700';
-      badge.style.letterSpacing = '0.08em';
-      badge.style.textTransform = 'uppercase';
-      badge.style.margin = '0.2rem';
-      badge.style.pointerEvents = 'none';
-      swatch.appendChild(badge);
-      if (Array.isArray(option?.swatches) && option.swatches.length >= 2) {
-        swatch.style.background = `linear-gradient(135deg, ${option.swatches[0]}, ${option.swatches[1]})`;
-      }
-      break;
-    }
     case 'tableTheme': {
       swatch.style.background = 'linear-gradient(135deg, #0f172a, #1f2937)';
       const label = document.createElement('span');
@@ -7748,16 +7036,6 @@ function refreshConfigUI() {
   const graphicsLabel = document.createElement('h4');
   graphicsLabel.textContent = 'Graphics';
   graphicsWrapper.appendChild(graphicsLabel);
-  const activeHdriResolution = resolveGraphicsHdriResolutionId(frameRateId);
-  const hdriSummary = document.createElement('p');
-  hdriSummary.textContent = `HDRI resolution: ${String(
-    activeHdriResolution || '4k'
-  ).toUpperCase()}`;
-  hdriSummary.style.margin = '0';
-  hdriSummary.style.fontSize = '0.65rem';
-  hdriSummary.style.lineHeight = '1.4';
-  hdriSummary.style.color = 'rgba(226,232,240,0.72)';
-  graphicsWrapper.appendChild(hdriSummary);
   const graphicsGrid = document.createElement('div');
   graphicsGrid.className = 'config-options';
   graphicsGrid.style.gridTemplateColumns =
@@ -11234,6 +10512,7 @@ function finishGame({ winner = null, reason = '', revealAll = false } = {}) {
     return;
   }
   gameFinished = true;
+  venue.cheer();
   winnerIndex = Number.isInteger(winner) ? winner : null;
   revealAllHands = !!revealAll;
   if (cpuMoveTimeout) {
@@ -12099,6 +11378,7 @@ function shutdownDominoRoyal(reason = 'unknown') {
   if (isGameShuttingDown) return;
   isGameShuttingDown = true;
   instanceListeners.abort();
+  venue.dispose();
   clearContextLossTimer();
   clearTimeout(cpuMoveTimeout);
   clearTimeout(pendingTurnAdvanceTimeout);

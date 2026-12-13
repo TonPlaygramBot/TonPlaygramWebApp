@@ -41,9 +41,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
-import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
-import { GroundedSkybox } from 'three/examples/jsm/objects/GroundedSkybox.js';
+import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {
   seatedGameClassName, SeatedGameActions, SeatedGameAvatars, SeatedGameMenu, SeatedGameStatus
@@ -85,7 +83,6 @@ import {
 } from '../../config/ludoBattleOptions.js';
 import { MURLAN_TABLE_FINISHES } from '../../config/murlanTableFinishes.js';
 import { MURLAN_STOOL_THEMES, MURLAN_TABLE_THEMES } from '../../config/murlanThemes.js';
-import { POOL_ROYALE_DEFAULT_HDRI_ID, POOL_ROYALE_HDRI_VARIANTS } from '../../config/poolRoyaleInventoryConfig.js';
 import { LUDO_WEAPON_DIRECTOR_BRIDGE } from '../../config/ludoWeaponDirectorBridge.js';
 import { SNAKE_FPS_GUN_MODEL_CONFIG } from '../../config/snakeWeaponCatalog.js';
 import { SNAKE_SHARED_CAPTURE_WEAPON_OPTIONS } from '../../config/snakeWeaponCatalog.js';
@@ -3601,19 +3598,6 @@ function detectPreferredFrameRateId() {
   return DEFAULT_FRAME_RATE_ID;
 }
 
-function isLikelyMobileDevice() {
-  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
-    return false;
-  }
-  const coarsePointer = detectCoarsePointer();
-  const ua = navigator.userAgent ?? '';
-  const isMobileUA = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua);
-  const maxTouchPoints = navigator.maxTouchPoints ?? 0;
-  const isTouch = maxTouchPoints > 1;
-  const rendererTier = classifyRendererTier(readGraphicsRendererString());
-  return isMobileUA || coarsePointer || isTouch || rendererTier === 'mobile';
-}
-
 let proceduralTokenHeight = null;
 
 const BASE_ARENA_SCALE = 0.85;
@@ -3880,28 +3864,9 @@ const CAMERA_TOUCH_PULL_FORWARD_MAX_RATIO = 0;
 const CAMERA_TOUCH_PULL_BACK_MAX_RATIO = 0;
 const CAMERA_TOUCH_LIFT_FACTOR = 0;
 const CAMERA_TOUCH_LIFT_MAX = 0;
-const HDRI_GROUND_ALIGNMENT_OFFSET = -0.085 * MODEL_SCALE;
-const LUDO_HDRI_MAIN_SCENE_FACING_ROTATION_Y = Math.PI / 2;
+const ARENA_GROUND_ALIGNMENT_OFFSET = -0.085 * MODEL_SCALE;
 
 const DEFAULT_STOOL_THEME = Object.freeze({ legColor: '#1f1f1f' });
-const DEFAULT_HDRI_RESOLUTIONS = Object.freeze(['2k']);
-const DEFAULT_HDRI_CAMERA_HEIGHT_M = 1.2;
-const MIN_HDRI_CAMERA_HEIGHT_M = 0.8;
-const DEFAULT_HDRI_RADIUS_MULTIPLIER = 6;
-const MIN_HDRI_RADIUS = 24;
-const HDRI_GROUNDED_RESOLUTION = 256;
-const HDRI_UNITS_PER_METER = 1;
-const LUDO_HDRI_OPTIONS = Object.freeze(
-  POOL_ROYALE_HDRI_VARIANTS.map((variant) => ({
-    ...variant,
-    label: `${variant.name} HDRI`
-  }))
-);
-const DEFAULT_HDRI_INDEX = Math.max(
-  0,
-  LUDO_HDRI_OPTIONS.findIndex((variant) => variant.id === POOL_ROYALE_DEFAULT_HDRI_ID)
-);
-const DEFAULT_HDRI_VARIANT = LUDO_HDRI_OPTIONS[DEFAULT_HDRI_INDEX] ?? LUDO_HDRI_OPTIONS[0] ?? null;
 const TABLE_FINISH_OPTIONS = Object.freeze([...MURLAN_TABLE_FINISHES]);
 const DEFAULT_TABLE_FINISH = TABLE_FINISH_OPTIONS[0] ?? null;
 const DEFAULT_WOOD_OPTION = DEFAULT_TABLE_FINISH?.woodOption ?? TABLE_WOOD_OPTIONS[0];
@@ -3961,12 +3926,6 @@ const BASIS_TRANSCODER_PATH = '/vendor/three/examples/jsm/libs/basis/';
 const DRACO_DECODER_PATH = '/vendor/three/examples/jsm/libs/draco/gltf/';
 const PREFERRED_TEXTURE_SIZES = ['4k', '2k', '1k'];
 const POLYHAVEN_MODEL_CACHE = new Map();
-const resolveHdriVariant = (index) => {
-  const max = LUDO_HDRI_OPTIONS.length - 1;
-  const idx = Number.isFinite(index) ? Math.min(Math.max(Math.round(index), 0), max) : DEFAULT_HDRI_INDEX;
-  return LUDO_HDRI_OPTIONS[idx] ?? LUDO_HDRI_OPTIONS[DEFAULT_HDRI_INDEX] ?? LUDO_HDRI_OPTIONS[0];
-};
-
 const APPEARANCE_STORAGE_KEY = 'ludoBattleRoyalArenaAppearance';
 const DEFAULT_HUMAN_CHARACTER_INDEX = HUMAN_CHARACTER_OPTIONS.findIndex(option => option.id === TURI_CHARACTER.id);
 const DEFAULT_APPEARANCE = {
@@ -3974,7 +3933,6 @@ const DEFAULT_APPEARANCE = {
   tableFinish: 0,
   tableCloth: 0,
   stools: 0,
-  environmentHdri: DEFAULT_HDRI_INDEX,
   tokenPalette: 0,
   tokenStyle: 0,
   tokenPiece: 0,
@@ -3988,7 +3946,6 @@ const CUSTOMIZATION_SECTIONS = [
   { key: 'tableFinish', label: 'Table Finish', options: TABLE_FINISH_OPTIONS },
   { key: 'tableCloth', label: 'Table Cloth', options: TABLE_CLOTH_OPTIONS },
   { key: 'stools', label: 'Chairs', options: MURLAN_STOOL_THEMES },
-  { key: 'environmentHdri', label: 'HDR Environments', options: LUDO_HDRI_OPTIONS },
   { key: 'tokenPalette', label: 'Token Palette', options: TOKEN_PALETTE_OPTIONS },
   { key: 'tokenStyle', label: 'Token Style', options: TOKEN_STYLE_OPTIONS },
   { key: 'tokenPiece', label: 'Token Piece', options: TOKEN_PIECE_OPTIONS },
@@ -4005,9 +3962,7 @@ const FRAME_RATE_OPTIONS = Object.freeze([
     renderScale: 0.82,
     pixelRatioCap: 1.15,
     resolution: '2K assets • fallback 1K',
-    description: 'Battery saver profile that keeps Poly Haven textures and HDRIs on official 2K assets.',
-    hdriPreferredResolutions: ['2k'],
-    hdriFallbackResolution: '2k',
+    description: 'Battery saver profile with 2K textures.',
     texturePreferredSizes: ['2k', '1k']
   },
   {
@@ -4017,9 +3972,7 @@ const FRAME_RATE_OPTIONS = Object.freeze([
     renderScale: 0.92,
     pixelRatioCap: 1.25,
     resolution: '2K assets • fallback 1K',
-    description: '60 Hz profile: HDRI + table/cloth/board/tokens/dice/chairs/UI run at official 2K.',
-    hdriPreferredResolutions: ['2k'],
-    hdriFallbackResolution: '2k',
+    description: 'The 60 Hz profile uses 2K textures for table, cloth, board and chairs.',
     texturePreferredSizes: ['2k', '1k']
   },
   {
@@ -4030,8 +3983,6 @@ const FRAME_RATE_OPTIONS = Object.freeze([
     pixelRatioCap: 1.4,
     resolution: '4K assets • fallback 2K',
     description: '90 Hz profile: targets official 4K Poly Haven assets with 2K fallback.',
-    hdriPreferredResolutions: ['4k', '2k'],
-    hdriFallbackResolution: '2k',
     texturePreferredSizes: ['4k', '2k', '1k']
   },
   {
@@ -4042,8 +3993,6 @@ const FRAME_RATE_OPTIONS = Object.freeze([
     pixelRatioCap: 1.5,
     resolution: '8K assets • fallback 4K',
     description: '120 Hz profile: targets official 8K Poly Haven assets with 4K fallback.',
-    hdriPreferredResolutions: ['8k', '4k'],
-    hdriFallbackResolution: '4k',
     texturePreferredSizes: ['8k', '4k', '2k']
   },
   {
@@ -4054,8 +4003,6 @@ const FRAME_RATE_OPTIONS = Object.freeze([
     pixelRatioCap: 1.6,
     resolution: '8K assets • fallback 4K',
     description: '144 Hz profile: forces 8K-first Poly Haven assets for maximum clarity.',
-    hdriPreferredResolutions: ['8k', '4k'],
-    hdriFallbackResolution: '4k',
     texturePreferredSizes: ['8k', '4k', '2k']
   }
 ]);
@@ -4070,7 +4017,6 @@ function normalizeAppearance(value = {}) {
     ['tableFinish', TABLE_FINISH_OPTIONS.length],
     ['tableCloth', TABLE_CLOTH_OPTIONS.length],
     ['stools', MURLAN_STOOL_THEMES.length],
-    ['environmentHdri', LUDO_HDRI_OPTIONS.length],
     ['tokenPalette', TOKEN_PALETTE_OPTIONS.length],
     ['tokenStyle', TOKEN_STYLE_OPTIONS.length],
     ['tokenPiece', TOKEN_PIECE_OPTIONS.length],
@@ -4593,6 +4539,18 @@ function applyTextureSetToModel(model, textureSet, fallbackTexture, maxAnisotrop
   });
 }
 
+function tableFloorY(tableInfo, chairs) {
+  const bounds = new THREE.Box3();
+  const include = (group) => {
+    if (!group) return;
+    group.updateWorldMatrix(true, false);
+    bounds.expandByObject(group);
+  };
+  include(tableInfo?.group);
+  chairs?.forEach((chair) => include(chair.group));
+  return Number.isFinite(bounds.min.y) ? bounds.min.y : ARENA_GROUND_ALIGNMENT_OFFSET;
+}
+
 function liftModelToGround(model, targetMinY = 0) {
   const box = new THREE.Box3().setFromObject(model);
   model.position.y += targetMinY - box.min.y;
@@ -4950,80 +4908,6 @@ async function buildChairTemplate(theme, renderer = null, textureOptions = {}) {
   }
   const procedural = createProceduralChair(theme);
   return { ...procedural, preserveOriginal: false };
-}
-
-const pickPolyHavenHdriUrl = (json, preferred = DEFAULT_HDRI_RESOLUTIONS) => {
-  if (!json || typeof json !== 'object') return null;
-  const resolutions = Array.isArray(preferred) && preferred.length ? preferred : DEFAULT_HDRI_RESOLUTIONS;
-  for (const res of resolutions) {
-    const entry = json[res];
-    if (entry?.hdr) return entry.hdr;
-    if (entry?.exr) return entry.exr;
-  }
-  const fallback = Object.values(json).find((value) => value?.hdr || value?.exr);
-  if (!fallback) return null;
-  return fallback.hdr || fallback.exr || null;
-};
-
-async function resolvePolyHavenHdriUrl(config = {}) {
-  const preferred =
-    Array.isArray(config?.preferredResolutions) && config.preferredResolutions.length
-      ? config.preferredResolutions
-      : DEFAULT_HDRI_RESOLUTIONS;
-  const fallbackRes = config?.fallbackResolution || preferred[0] || '2k';
-  const fallbackUrl =
-    config?.fallbackUrl ||
-    `https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/${fallbackRes}/${config?.assetId ?? 'neon_photostudio'}_${fallbackRes}.hdr`;
-  if (config?.assetUrls && typeof config.assetUrls === 'object') {
-    for (const res of preferred) {
-      if (config.assetUrls[res]) return config.assetUrls[res];
-    }
-    const manual = Object.values(config.assetUrls).find((value) => typeof value === 'string' && value.length);
-    if (manual) return manual;
-  }
-  if (typeof config?.assetUrl === 'string' && config.assetUrl.length) return config.assetUrl;
-  if (!config?.assetId || typeof fetch !== 'function') return fallbackUrl;
-  try {
-    const response = await fetch(`https://api.polyhaven.com/files/${encodeURIComponent(config.assetId)}`);
-    if (!response?.ok) return fallbackUrl;
-    const json = await response.json();
-    const picked = pickPolyHavenHdriUrl(json, preferred);
-    return picked || fallbackUrl;
-  } catch (error) {
-    console.warn('Failed to resolve Poly Haven HDRI url', error);
-    return fallbackUrl;
-  }
-}
-
-async function loadPolyHavenHdriEnvironment(renderer, config = {}) {
-  if (!renderer) return null;
-  const url = await resolvePolyHavenHdriUrl(config);
-  const lowerUrl = `${url ?? ''}`.toLowerCase();
-  const useExr = lowerUrl.endsWith('.exr');
-  const loader = useExr ? new EXRLoader() : new RGBELoader();
-  loader.setCrossOrigin?.('anonymous');
-  return new Promise((resolve) => {
-    loader.load(
-      url,
-      (texture) => {
-        const pmrem = new THREE.PMREMGenerator(renderer);
-        pmrem.compileEquirectangularShader();
-        const envMap = pmrem.fromEquirectangular(texture).texture;
-        envMap.name = `${config?.assetId ?? 'polyhaven'}-env`;
-        const skyboxMap = texture;
-        skyboxMap.name = `${config?.assetId ?? 'polyhaven'}-skybox`;
-        skyboxMap.mapping = THREE.EquirectangularReflectionMapping;
-        skyboxMap.needsUpdate = true;
-        pmrem.dispose();
-        resolve({ envMap, skyboxMap, url });
-      },
-      undefined,
-      (error) => {
-        console.warn('Failed to load Poly Haven HDRI', error);
-        resolve(null);
-      }
-    );
-  });
 }
 
 function disposeChairAssets(chairTemplate, chairMaterials) {
@@ -7312,29 +7196,6 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     return stack.length ? stack : PREFERRED_TEXTURE_SIZES;
   }, [activeFrameRateOption]);
   const textureResolutionKey = useMemo(() => textureResolutionStack.join('|'), [textureResolutionStack]);
-  const hdriResolutionProfile = useMemo(() => {
-    const option = activeFrameRateOption ?? DEFAULT_FRAME_RATE_OPTION;
-    const mobileHdri4kOptionIds = ['qhd90'];
-    const forceMobile4kHdri = isLikelyMobileDevice() && mobileHdri4kOptionIds.includes(option?.id);
-    if (forceMobile4kHdri) {
-      return {
-        preferredResolutions: ['4k', '2k'],
-        fallbackResolution: '2k',
-        key: '4k|2k|mobile'
-      };
-    }
-    const preferred = Array.isArray(option?.hdriPreferredResolutions) ? option.hdriPreferredResolutions : [];
-    const resolvedPreferred = preferred.length ? preferred : DEFAULT_HDRI_RESOLUTIONS;
-    const fallback =
-      typeof option?.hdriFallbackResolution === 'string' && option.hdriFallbackResolution
-        ? option.hdriFallbackResolution
-        : resolvedPreferred[resolvedPreferred.length - 1] || DEFAULT_HDRI_RESOLUTIONS[0];
-    return {
-      preferredResolutions: resolvedPreferred,
-      fallbackResolution: fallback,
-      key: resolvedPreferred.join('|')
-    };
-  }, [activeFrameRateOption]);
   useEffect(() => {
     frameQualityRef.current = frameQualityProfile;
     setModelTextureQualityProfile(frameQualityProfile);
@@ -7389,15 +7250,6 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     }
   });
   const appearanceRef = useRef(appearance);
-  const hdriVariantRef = useRef(DEFAULT_HDRI_VARIANT);
-  const disposeEnvironmentRef = useRef(() => {});
-  const envTextureRef = useRef(null);
-  const envSkyboxRef = useRef(null);
-  const envSkyboxTextureRef = useRef(null);
-  const baseSkyboxScaleRef = useRef(1);
-  const baseCameraRadiusRef = useRef(null);
-  const lastCameraRadiusRef = useRef(null);
-  const environmentFloorRef = useRef(0);
   const cameraLookStateRef = useRef({
     yaw: 0,
     pitch: 0,
@@ -7407,7 +7259,6 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     lastY: 0,
     lockedPosition: null
   });
-  const syncSkyboxToCameraRef = useRef(() => {});
   const tableBuildTokenRef = useRef(0);
   const chairBuildTokenRef = useRef(0);
   const playerColorsRef = useRef(resolvePlayerColors(appearance));
@@ -7419,7 +7270,6 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         tableFinish: TABLE_FINISH_OPTIONS,
         tableCloth: TABLE_CLOTH_OPTIONS,
         stools: MURLAN_STOOL_THEMES,
-        environmentHdri: LUDO_HDRI_OPTIONS,
         tokenPalette: TOKEN_PALETTE_OPTIONS,
         tokenStyle: TOKEN_STYLE_OPTIONS,
         tokenPiece: TOKEN_PIECE_OPTIONS,
@@ -7596,7 +7446,6 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     }
 
     controls.update();
-    syncSkyboxToCameraRef.current?.();
   }, []);
 
   const handleToggleCamera2d = useCallback(() => {
@@ -7970,191 +7819,12 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     applyRendererQuality();
   }, [applyRendererQuality, frameQualityProfile]);
 
-  const applyHdriEnvironment = useCallback(
-    async (variantConfig = hdriVariantRef.current || DEFAULT_HDRI_VARIANT) => {
-      const renderer = rendererRef.current;
-      const arena = arenaRef.current;
-      if (!renderer || !arena?.scene) return;
-      const activeVariant = variantConfig || hdriVariantRef.current || DEFAULT_HDRI_VARIANT;
-      if (!activeVariant) return;
-      const envResult = await loadPolyHavenHdriEnvironment(renderer, {
-        ...activeVariant,
-        preferredResolutions: hdriResolutionProfile.preferredResolutions,
-        fallbackResolution: hdriResolutionProfile.fallbackResolution
-      });
-      if (!envResult?.envMap) return;
-      const prevDispose = disposeEnvironmentRef.current;
-      const prevTexture = envTextureRef.current;
-      const prevSkybox = envSkyboxRef.current;
-      const floorY = environmentFloorRef.current ?? 0;
-      const boardLookTarget = arena.boardLookTarget ?? boardLookTargetRef.current ?? new THREE.Vector3();
-      const cameraHeight =
-        Math.max(activeVariant?.cameraHeightM ?? DEFAULT_HDRI_CAMERA_HEIGHT_M, MIN_HDRI_CAMERA_HEIGHT_M) *
-        HDRI_UNITS_PER_METER;
-      const radiusMultiplier =
-        typeof activeVariant?.groundRadiusMultiplier === 'number'
-          ? activeVariant.groundRadiusMultiplier
-          : DEFAULT_HDRI_RADIUS_MULTIPLIER;
-      const sceneSpan = Math.max(TABLE_RADIUS, BOARD_RADIUS);
-      const groundRadius = Math.max(sceneSpan * radiusMultiplier, MIN_HDRI_RADIUS);
-      const skyboxResolution = Math.max(
-        16,
-        Math.floor(activeVariant?.groundResolution ?? HDRI_GROUNDED_RESOLUTION)
-      );
-      const skyboxRadius = Math.max(groundRadius, cameraHeight * 2.5, MIN_HDRI_RADIUS);
-      const environmentRotationY =
-        typeof activeVariant?.rotationY === 'number'
-          ? activeVariant.rotationY
-          : LUDO_HDRI_MAIN_SCENE_FACING_ROTATION_Y;
-      let skybox = null;
-      if (envResult.skyboxMap && skyboxRadius > 0 && cameraHeight > 0) {
-        try {
-          skybox = new GroundedSkybox(envResult.skyboxMap, cameraHeight, skyboxRadius, skyboxResolution);
-          skybox.position.set(boardLookTarget.x, floorY + cameraHeight, boardLookTarget.z);
-          skybox.rotation.y = environmentRotationY;
-          skybox.material.depthWrite = false;
-          skybox.userData.cameraHeight = cameraHeight;
-          skybox.userData.rotationY = environmentRotationY;
-          arena.scene.background = null;
-          arena.scene.add(skybox);
-          envSkyboxRef.current = skybox;
-          envSkyboxTextureRef.current = envResult.skyboxMap;
-          baseSkyboxScaleRef.current = skybox.scale?.x ?? 1;
-        } catch (error) {
-          console.warn('Failed to create grounded HDRI skybox', error);
-          skybox = null;
-        }
-      }
-      arena.scene.environment = envResult.envMap;
-      if (!skybox) {
-        arena.scene.background = envResult.envMap;
-        envSkyboxRef.current = null;
-        envSkyboxTextureRef.current = null;
-        if ('backgroundRotation' in arena.scene) {
-          arena.scene.backgroundRotation.set(0, environmentRotationY, 0);
-        }
-        if ('backgroundIntensity' in arena.scene && typeof activeVariant?.backgroundIntensity === 'number') {
-          arena.scene.backgroundIntensity = activeVariant.backgroundIntensity;
-        }
-      }
-      if ('environmentRotation' in arena.scene) {
-        arena.scene.environmentRotation.set(0, environmentRotationY, 0);
-      }
-      if (typeof activeVariant?.environmentIntensity === 'number') {
-        arena.scene.environmentIntensity = activeVariant.environmentIntensity;
-      }
-      renderer.toneMappingExposure = activeVariant?.exposure ?? renderer.toneMappingExposure;
-      envTextureRef.current = envResult.envMap;
-      syncSkyboxToCameraRef.current?.();
-      disposeEnvironmentRef.current = () => {
-        if (arena.scene) {
-          if (arena.scene.environment === envResult.envMap) {
-            arena.scene.environment = null;
-          }
-          if (!skybox && arena.scene.background === envResult.envMap) {
-            arena.scene.background = null;
-          }
-        }
-        envResult.envMap.dispose?.();
-        if (skybox) {
-          skybox.parent?.remove(skybox);
-          skybox.geometry?.dispose?.();
-          skybox.material?.dispose?.();
-          if (envSkyboxRef.current === skybox) {
-            envSkyboxRef.current = null;
-          }
-        }
-        if (envResult.skyboxMap) {
-          envResult.skyboxMap.dispose?.();
-          if (envSkyboxTextureRef.current === envResult.skyboxMap) {
-            envSkyboxTextureRef.current = null;
-          }
-        }
-      };
-      if (prevDispose && (prevTexture !== envResult.envMap || prevSkybox !== skybox)) {
-        prevDispose();
-      }
-    },
-    [hdriResolutionProfile]
-  );
-
-  const updateEnvironmentFloor = useCallback(() => {
-    const arena = arenaRef.current;
-    if (!arena) return;
-    const tableGroup = arena.tableInfo?.group ?? null;
-    const objects = [];
-    if (tableGroup) objects.push(tableGroup);
-    if (Array.isArray(arena.chairs)) {
-      arena.chairs.forEach((chair) => {
-        if (chair?.group) objects.push(chair.group);
-      });
-    }
-    if (!objects.length) return;
-    const box = new THREE.Box3();
-    let hasBounds = false;
-    objects.forEach((obj) => {
-      if (!obj) return;
-      const objBox = new THREE.Box3().setFromObject(obj);
-      if (objBox.isEmpty()) return;
-      if (!hasBounds) {
-        box.copy(objBox);
-        hasBounds = true;
-      } else {
-        box.union(objBox);
-      }
-    });
-    if (!hasBounds) return;
-    const floorMinY = box.min.y;
-    environmentFloorRef.current = floorMinY - HDRI_GROUND_ALIGNMENT_OFFSET;
-    const skybox = envSkyboxRef.current;
-    const boardLookTarget = arena.boardLookTarget ?? boardLookTargetRef.current;
-    if (skybox && Number.isFinite(skybox.userData?.cameraHeight)) {
-      if (boardLookTarget) {
-        skybox.position.x = boardLookTarget.x;
-        skybox.position.z = boardLookTarget.z;
-      }
-      skybox.position.y = environmentFloorRef.current + skybox.userData.cameraHeight;
-      if (Number.isFinite(skybox.userData?.rotationY)) {
-        skybox.rotation.y = skybox.userData.rotationY;
-      }
-    }
-  }, []);
-
-  const groundArenaToHdriFloor = useCallback(({ preserveView = false } = {}) => {
+  const groundArenaToFloor = useCallback(({ preserveView = false } = {}) => {
     const arena = arenaRef.current;
     if (!arena?.arenaGroup) return;
-    const tableGroup = arena.tableInfo?.group ?? null;
-    const objects = [];
-    if (tableGroup) objects.push(tableGroup);
-    if (Array.isArray(arena.chairs)) {
-      arena.chairs.forEach((chair) => {
-        if (chair?.group) objects.push(chair.group);
-      });
-    }
-    if (!objects.length) return;
-    const bounds = new THREE.Box3();
-    let hasBounds = false;
-    objects.forEach((obj) => {
-      if (!obj) return;
-      const box = new THREE.Box3().setFromObject(obj);
-      if (box.isEmpty()) return;
-      if (!hasBounds) {
-        bounds.copy(box);
-        hasBounds = true;
-      } else {
-        bounds.union(box);
-      }
-    });
-    if (!hasBounds || !Number.isFinite(bounds.min.y)) return;
-    const floorMinY = bounds.min.y;
-    const targetFloorY = HDRI_GROUND_ALIGNMENT_OFFSET;
-    const yShift = targetFloorY - floorMinY;
-    if (Math.abs(yShift) <= 1e-4) {
-      environmentFloorRef.current = -HDRI_GROUND_ALIGNMENT_OFFSET;
-      return;
-    }
-
-    const finalShift = yShift;
+    const finalShift = ARENA_GROUND_ALIGNMENT_OFFSET - tableFloorY(arena.tableInfo, arena.chairs);
+    arena.venue.group.position.y = ARENA_GROUND_ALIGNMENT_OFFSET;
+    if (Math.abs(finalShift) <= 1e-4) return;
     arena.arenaGroup.position.y += finalShift;
     if (arena.boardLookTarget) arena.boardLookTarget.y += finalShift;
     if (arena.defaultLookTarget) arena.defaultLookTarget.y += finalShift;
@@ -8167,11 +7837,6 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         arena.controls.target.y += finalShift;
         arena.controls.update();
       }
-    }
-    environmentFloorRef.current = -HDRI_GROUND_ALIGNMENT_OFFSET;
-    const skybox = envSkyboxRef.current;
-    if (skybox && Number.isFinite(skybox.userData?.cameraHeight)) {
-      skybox.position.y = environmentFloorRef.current + skybox.userData.cameraHeight;
     }
   }, []);
 
@@ -8270,11 +7935,10 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         tableInfo.group.add(boardGroup);
       }
 
-      groundArenaToHdriFloor({ preserveView: true });
-      updateEnvironmentFloor();
+      groundArenaToFloor({ preserveView: true });
       return tableInfo;
     },
-    [groundArenaToHdriFloor, textureResolutionStack, updateEnvironmentFloor]
+    [groundArenaToFloor, textureResolutionStack]
   );
 
   const rebuildChairs = useCallback(
@@ -8322,10 +7986,9 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         group.add(clone);
         group.userData.chairModel = clone;
       });
-      groundArenaToHdriFloor({ preserveView: true });
-      updateEnvironmentFloor();
+      groundArenaToFloor({ preserveView: true });
     },
-    [groundArenaToHdriFloor, textureResolutionStack, updateEnvironmentFloor]
+    [groundArenaToFloor, textureResolutionStack]
   );
 
   const clearHumanRollTimeout = useCallback(() => {
@@ -8528,35 +8191,6 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
               />
             </div>
             <div className="absolute inset-0 bg-gradient-to-tr from-white/10 via-transparent to-black/40" />
-          </div>
-        );
-      }
-      case 'environmentHdri': {
-        const swatches = option?.swatches || option?.preview || [];
-        const fallbackSwatches = [0x0ea5e9, 0x1e293b, 0xfbbf24, 0x111827];
-        const palette = swatches.length ? swatches : fallbackSwatches;
-        return (
-          <div className="relative h-14 w-full overflow-hidden rounded-xl border border-white/10 bg-slate-950/50">
-            {option?.thumbnail ? (
-              <img
-                src={option.thumbnail}
-                alt={`${option?.label || option?.name || 'HDRI'} thumbnail`}
-                className="absolute inset-0 h-full w-full object-cover"
-                loading="lazy"
-              />
-            ) : (
-              <div className="absolute inset-0 grid grid-cols-4">
-                {palette.map((swatch, idx) => (
-                  // eslint-disable-next-line react/no-array-index-key
-                  <div
-                    key={`${option?.id}-swatch-${idx}`}
-                    className="h-full w-full"
-                    style={{ backgroundColor: colorNumberToHex(normalizeColorValue(swatch, DEFAULT_PLAYER_COLORS[idx] || swatch)) }}
-                  />
-                ))}
-              </div>
-            )}
-            <div className="absolute inset-0 bg-gradient-to-tr from-white/5 via-transparent to-black/50" />
           </div>
         );
       }
@@ -9096,7 +8730,6 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     const tableFinish = TABLE_FINISH_OPTIONS[safe.tableFinish] ?? DEFAULT_TABLE_FINISH;
     const tableCloth = TABLE_CLOTH_OPTIONS[safe.tableCloth] ?? DEFAULT_CLOTH_OPTION;
     const stoolTheme = MURLAN_STOOL_THEMES[safe.stools] ?? MURLAN_STOOL_THEMES[0];
-    const envVariant = resolveHdriVariant(safe.environmentHdri);
     const tokenStyleOption = TOKEN_STYLE_OPTIONS[safe.tokenStyle] ?? TOKEN_STYLE_OPTIONS[0];
     const tokenPieceByPlayer = Array.from({ length: activePlayerCount }, (_, playerIndex) => {
       if (playerIndex === 0) {
@@ -9116,10 +8749,6 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     const tableFinishChanged = previousAppearance.tableFinish !== safe.tableFinish;
     const tableClothChanged = previousAppearance.tableCloth !== safe.tableCloth;
     const stoolChanged = qualityChanged || arena.chairThemeId !== stoolTheme.id || !arena.chairs?.length;
-    const hdriChanged =
-      (hdriVariantRef.current?.id || hdriVariantRef.current?.name) !== envVariant?.id ||
-      arena.hdriResolutionKey !== hdriResolutionProfile.key;
-
     const refreshBoardTokens = async () => {
       const arenaState = arenaRef.current;
       if (!arenaState?.tableInfo?.group) return;
@@ -9175,7 +8804,6 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
 
     playerColorsRef.current = nextColors;
     appearanceRef.current = safe;
-    hdriVariantRef.current = envVariant || hdriVariantRef.current;
 
     const woodOption = tableFinish?.woodOption ?? DEFAULT_WOOD_OPTION;
     const clothOption = tableCloth;
@@ -9248,11 +8876,6 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         }
       }
 
-      if (hdriChanged) {
-        await applyHdriEnvironment(envVariant);
-        arena.hdriResolutionKey = hdriResolutionProfile.key;
-      }
-
       if (qualityChanged) {
         seatedHumanActorsRef.current?.forEach((entry) => applyModelQualityToObject(entry?.actor));
         parkedCaptureVehiclesRef.current?.forEach((entry) => {
@@ -9269,14 +8892,12 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     appearance,
     activePlayerCount,
     aiLoadoutByPlayer,
-    applyHdriEnvironment,
     applyRailLayout,
     ensureAppearanceUnlocked,
     rebuildChairs,
     rebuildTable,
     players,
     scheduleHumanAutoRoll,
-    hdriResolutionProfile,
     textureResolutionKey,
     updateTurnIndicator
   ]);
@@ -9414,7 +9035,6 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     const tableFinish = TABLE_FINISH_OPTIONS[initialAppearance.tableFinish] ?? DEFAULT_TABLE_FINISH;
     const tableCloth = TABLE_CLOTH_OPTIONS[initialAppearance.tableCloth] ?? DEFAULT_CLOTH_OPTION;
     const stoolTheme = MURLAN_STOOL_THEMES[initialAppearance.stools] ?? MURLAN_STOOL_THEMES[0];
-    const envVariant = resolveHdriVariant(initialAppearance.environmentHdri);
     const tokenStyleOption = TOKEN_STYLE_OPTIONS[initialAppearance.tokenStyle] ?? TOKEN_STYLE_OPTIONS[0];
     const tokenPieceByPlayer = Array.from({ length: activePlayerCount }, (_, playerIndex) => {
       if (playerIndex === 0) {
@@ -9528,41 +9148,13 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     controls.minDistance = initialCameraRadius * CAMERA_ZOOM_MIN_FACTOR;
     controls.maxDistance = initialCameraRadius * CAMERA_ZOOM_MAX_FACTOR;
     controlsRef.current = controls;
-    baseCameraRadiusRef.current = initialCameraRadius;
-    syncSkyboxToCameraRef.current = () => {
-      if (!camera || !boardLookTarget) return;
-      const skybox = envSkyboxRef.current;
-      if (!skybox) return;
-      const baseScale = baseSkyboxScaleRef.current || 1;
-      // Keep the grounded HDRI locked in world space while the camera auto-looks
-      // toward the next player, dice, or result. Rescaling/recentering it during
-      // those look-only moves makes the environment appear to slide or zoom on
-      // portrait screens even though the camera position stays locked.
-      skybox.scale.setScalar(baseScale);
-      lastCameraRadiusRef.current = baseCameraRadiusRef.current || camera.position.distanceTo(boardLookTarget);
-      const floorY = environmentFloorRef.current ?? 0;
-      if (Number.isFinite(skybox.userData?.cameraHeight)) {
-        skybox.position.y = floorY + skybox.userData.cameraHeight;
-      }
-      skybox.position.x = boardLookTarget.x;
-      skybox.position.z = boardLookTarget.z;
-      if (Number.isFinite(skybox.userData?.rotationY)) {
-        skybox.rotation.y = skybox.userData.rotationY;
-      }
-    };
-    controls.addEventListener('change', syncSkyboxToCameraRef.current);
-
     const fit = () => {
       const w = host.clientWidth;
       const h = host.clientHeight;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      if (baseCameraRadiusRef.current == null) {
-        baseCameraRadiusRef.current = camera.position.distanceTo(boardLookTarget);
-      }
       controls.update();
       applyRendererQuality();
-      syncSkyboxToCameraRef.current?.();
     };
     fitRef.current = fit;
     fit();
@@ -9650,10 +9242,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     controls.minDistance = CAM.minR;
     controls.maxDistance = CAM.maxR * CAMERA_ZOOM_MAX_FACTOR;
     cameraSeatLockPositionRef.current = camera.position.clone();
-    baseCameraRadiusRef.current = camera.position.distanceTo(boardLookTarget);
     controls.update();
-    groundArenaToHdriFloor({ preserveView: true });
-    updateEnvironmentFloor();
 
     const boardData = await buildLudoBoard(
       boardGroup,
@@ -9726,6 +9315,11 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     else if (pendingOnlineStateRef.current) applyOnlineStateRef.current(pendingOnlineStateRef.current);
 
     arenaRef.current = {
+      venue: installTonPlayGramArena(scene, renderer, {
+        game: 'Ludo Battle Royal',
+        radius: TABLE_RADIUS * 2.25,
+        floorY: tableFloorY(tableInfo, chairs)
+      }),
       renderer,
       scene,
       camera,
@@ -9742,15 +9336,10 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       chairThemePreserve: preserveChairMats,
       chairs,
       seatAnchors: chairs.map((chair) => chair.anchor),
-      textureResolutionKey,
-      hdriResolutionKey: hdriResolutionProfile.key
+      textureResolutionKey
     };
 
-    updateEnvironmentFloor();
     void rebuildParkedCaptureVehicles();
-    hdriVariantRef.current = envVariant || DEFAULT_HDRI_VARIANT;
-    void applyHdriEnvironment(envVariant);
-
     const attemptDiceRoll = (clientX, clientY) => {
       const dice = diceRef.current;
       const rollFn = rollDiceRef.current;
@@ -10369,9 +9958,6 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       cameraLookStateRef.current.yaw = 0;
       cameraLookStateRef.current.pitch = 0;
       cameraLookStateRef.current.lockedPosition = null;
-      if (controls && syncSkyboxToCameraRef.current) {
-        controls.removeEventListener('change', syncSkyboxToCameraRef.current);
-      }
       controlsRef.current = null;
       controls?.dispose();
       controls = null;
@@ -10390,12 +9976,9 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
           }
         });
         disposeChairAssets(arena.chairTemplate, arena.chairMaterials);
+        arena.venue.dispose();
         arena.tableInfo?.dispose?.();
       }
-      disposeEnvironmentRef.current?.();
-      envTextureRef.current = null;
-      envSkyboxRef.current = null;
-      envSkyboxTextureRef.current = null;
       if (textureCacheRef.current) {
         textureCacheRef.current.clear();
       }
@@ -10991,7 +10574,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
               const seconds = shellLife / 1000;
               shell.position.copy(shellState.origin).addScaledVector(shellState.velocity, seconds);
               shell.position.y -= .9 * seconds * seconds;
-              const floor = tableSurfaceY + HDRI_GROUND_ALIGNMENT_OFFSET + mergedBallistics.shellRadius;
+              const floor = tableSurfaceY + ARENA_GROUND_ALIGNMENT_OFFSET + mergedBallistics.shellRadius;
               if (shell.position.y <= floor) {
                 shell.position.y = floor;
                 shellState.landed = true;
@@ -13005,6 +12588,10 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     }
     pendingOnlineStateRef.current = { ...payload, action: { type: 'sync' } };
   };
+
+  useEffect(() => {
+    if (ui.winner) arenaRef.current?.venue.cheer();
+  }, [ui.winner]);
 
   useEffect(() => {
     const state = stateRef.current;

@@ -48,10 +48,8 @@ const result = await build({
         source="import { AirHockeySoftwareRenderer } from '../previews/AirHockeySoftwareRenderer';\n"+source;
         source=source.replace('new THREE.WebGLRenderer({', 'new InlineRenderer({');
         source+=`\nfunction InlineRenderer(options){const canvas=document.createElement('canvas');const context=canvas.getContext('webgl2',options);return context?new THREE.WebGLRenderer({...options,canvas,context}):new AirHockeySoftwareRenderer();}\n`;
-        source=source.replace('loadPolyHavenHdriEnvironment(renderer, hdriOption)', 'Promise.resolve(null)')
-          .replace('modelLoaded = true;', 'if (renderer.isSoftwareRenderer) { renderer.staticVersion++; [you, aiMallet, puck].forEach(piece => piece.traverse(object => { object.renderOrder = 4; })); } modelLoaded = true;')
+        source=source.replace('modelLoaded = true;', 'if (renderer.isSoftwareRenderer) { renderer.staticVersion++; [you, aiMallet, puck].forEach(piece => piece.traverse(object => { object.renderOrder = 4; })); } modelLoaded = true;')
           .replaceAll(/new Audio\('\/assets\/sounds\/[^']+'\)/g,'new Audio(bombSound)')
-          .replace("{renderOptionRow('HDRI Environment', 'environmentHdri')}", '')
           .replace('onClick={toggleLiveFromAvatar}', 'onClick={() => setShowGift(true)}')
           .replace("aria-label={liveMode ? 'Turn off live avatar video' : 'Turn on live avatar video'}", 'aria-label="Live match features"');
         return { contents:source,loader:'jsx' };

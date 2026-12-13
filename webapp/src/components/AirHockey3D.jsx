@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
-import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
+import { installTonPlayGramArena } from '../games/shared/tonPlayGramArena.js';
 import { bombSound } from '../assets/coreSoundData.js';
 import GiftPopup from './GiftPopup.jsx';
 import { giftSounds } from '../utils/giftSounds.js';
@@ -34,7 +33,6 @@ const CUSTOMIZATION_KEYS = Object.freeze([
   'cushionCloth',
   'table',
   'tableBase',
-  'environmentHdri',
   'puck',
   'mallet',
   'goals'
@@ -237,90 +235,10 @@ function selectPerformanceProfile(option = null) {
   };
 }
 
-const DEFAULT_HDRI_RESOLUTIONS = ['4k'];
-const pickPolyHavenHdriUrl = (json, preferred = DEFAULT_HDRI_RESOLUTIONS) => {
-  if (!json || typeof json !== 'object') return null;
-  const resolutions = Array.isArray(preferred) && preferred.length ? preferred : DEFAULT_HDRI_RESOLUTIONS;
-  for (const res of resolutions) {
-    const entry = json[res];
-    if (entry?.hdr) return entry.hdr;
-    if (entry?.exr) return entry.exr;
-  }
-  const fallback = Object.values(json).find((value) => value?.hdr || value?.exr);
-  if (!fallback) return null;
-  return fallback.hdr || fallback.exr || null;
-};
-
-async function resolvePolyHavenHdriUrl(config = {}) {
-  const forcedResolution =
-    typeof config?.forceResolution === 'string' && config.forceResolution.length
-      ? config.forceResolution
-      : null;
-  const preferred = forcedResolution
-    ? [forcedResolution]
-    : Array.isArray(config?.preferredResolutions) && config.preferredResolutions.length
-      ? config.preferredResolutions
-      : DEFAULT_HDRI_RESOLUTIONS;
-  const fallbackRes = forcedResolution || config?.fallbackResolution || preferred[0] || '4k';
-  const fallbackUrl =
-    config?.fallbackUrl ||
-    `https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/${fallbackRes}/${config?.assetId ?? 'neon_photostudio'}_${fallbackRes}.hdr`;
-  if (config?.assetUrls && typeof config.assetUrls === 'object') {
-    for (const res of preferred) {
-      if (config.assetUrls[res]) return config.assetUrls[res];
-    }
-    const manual = Object.values(config.assetUrls).find((value) => typeof value === 'string' && value.length);
-    if (manual) return manual;
-  }
-  if (typeof config?.assetUrl === 'string' && config.assetUrl.length) return config.assetUrl;
-  if (!config?.assetId || typeof fetch !== 'function') return fallbackUrl;
-  try {
-    const response = await fetch(`https://api.polyhaven.com/files/${encodeURIComponent(config.assetId)}`);
-    if (!response?.ok) return fallbackUrl;
-    const json = await response.json();
-    const picked = pickPolyHavenHdriUrl(json, preferred);
-    return picked || fallbackUrl;
-  } catch (error) {
-    console.warn('Failed to resolve Poly Haven HDRI url', error);
-    return fallbackUrl;
-  }
-}
-
-async function loadPolyHavenHdriEnvironment(renderer, config = {}) {
-  if (!renderer) return null;
-  const url = await resolvePolyHavenHdriUrl(config);
-  const lowerUrl = `${url ?? ''}`.toLowerCase();
-  const useExr = lowerUrl.endsWith('.exr');
-  const loader = useExr ? new EXRLoader() : null;
-  const rgbeLoader = new RGBELoader();
-  const activeLoader = useExr && loader ? loader : rgbeLoader;
-  if (!activeLoader) return null;
-  activeLoader.setCrossOrigin?.('anonymous');
-  return new Promise((resolve) => {
-    activeLoader.load(
-      url,
-      (texture) => {
-        const pmrem = new THREE.PMREMGenerator(renderer);
-        pmrem.compileEquirectangularShader();
-        const envMap = pmrem.fromEquirectangular(texture).texture;
-        envMap.name = `${config?.assetId ?? 'polyhaven'}-env`;
-        texture.dispose();
-        pmrem.dispose();
-        resolve({ envMap, url });
-      },
-      undefined,
-      (error) => {
-        console.warn('Failed to load Poly Haven HDRI', error);
-        resolve(null);
-      }
-    );
-  });
-}
-
 /**
  * AIR HOCKEY 3D — Mobile Portrait
  * -------------------------------
- * • HDRI-lit Air Hockey arena with Murlan Royale environments (no walls or carpet)
+ * • TonPlayGram Arena surrounds the original table and its independent playing surface
  * • Player-edge camera for an at-table perspective suited to portrait play
  * • Controls: drag bottom half to move mallet
  * • AI opponent on top half with simple tracking logic
@@ -454,8 +372,6 @@ export default function AirHockey3D({
     aiKnob: null,
     puck: null
   });
-  const sceneRef = useRef(null);
-  const environmentRef = useRef({ envMap: null });
   const malletRefs = useRef({ player: null, ai: null });
   const malletDimensionsRef = useRef({
     radius: 0,
@@ -973,7 +889,9 @@ export default function AirHockey3D({
 
     const playGoal = () => tableSounds.play('goal');
 
+    let venue = null;
     const recordGoal = (playerScored) => {
+      venue?.cheer();
       const prevLeft = scoreRef.current.left;
       const prevRight = scoreRef.current.right;
       const prevLeader =
@@ -1071,7 +989,9 @@ export default function AirHockey3D({
       return;
     }
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.85;
+    // The table already has an emissive atlas. Balance the local house
+    // lights so its face-off circles remain visible against the white ice.
+    renderer.toneMappingExposure = 0.96;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     host.appendChild(renderer.domElement);
     rendererRef.current = renderer;
@@ -1079,7 +999,6 @@ export default function AirHockey3D({
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x050505);
-    sceneRef.current = scene;
 
     const TABLE_SCALE = 1;
     const TABLE = {
@@ -1131,8 +1050,8 @@ export default function AirHockey3D({
     const railThickness = TABLE_WALL * 0.6;
     const goalLabels = [];
 
-    scene.add(new THREE.HemisphereLight(0xd6f5ff, 0x202634, 2.2));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 2.6);
+    scene.add(new THREE.HemisphereLight(0xd6f5ff, 0x202634, 1.35));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.8);
     keyLight.position.set(-PLAYFIELD.w, PLAYFIELD.h, PLAYFIELD.h * 0.35);
     scene.add(keyLight);
 
@@ -1166,6 +1085,14 @@ export default function AirHockey3D({
     loadAirHockeyModel().then((model) => {
       if (modelDisposed) { disposeAirHockeyModel(model); return; }
       loadedModel = model;
+      // The model's origin is on the playing surface. Anchor the venue
+      // to its fitted feet without changing the table or pointer plane.
+      venue = installTonPlayGramArena(scene, renderer, {
+        game: 'Air Hockey',
+        radius: PLAYFIELD.h * 0.95,
+        floorY: elevatedTableSurfaceY + model.table.boundingBox.min.y,
+        z: tableCenterZ
+      });
       const table = new THREE.Mesh(model.table, model.material);
       table.name = 'air-hockey-uploaded-table';
       tableGroup.add(table);
@@ -1458,6 +1385,9 @@ export default function AirHockey3D({
           aiMallet.position.z += (-Number(snapshot.host?.z || 0) - aiMallet.position.z) * 0.65;
           const nextScore = { left: Number(snapshot.score?.right || 0), right: Number(snapshot.score?.left || 0) };
           if (nextScore.left !== scoreRef.current.left || nextScore.right !== scoreRef.current.right) {
+            if (nextScore.left > scoreRef.current.left || nextScore.right > scoreRef.current.right) {
+              venue?.cheer();
+            }
             scoreRef.current = nextScore;
             setUi(nextScore);
           }
@@ -1584,54 +1514,10 @@ export default function AirHockey3D({
       try {
         host.removeChild(renderer.domElement);
       } catch {}
-      if (environmentRef.current.envMap) {
-        environmentRef.current.envMap.dispose?.();
-        environmentRef.current.envMap = null;
-      }
+      venue?.dispose();
       renderer.dispose();
     };
   }, []);
-
-  useEffect(() => {
-    const renderer = rendererRef.current;
-    const scene = sceneRef.current;
-    if (!renderer || !scene) return undefined;
-    const hdriOption = getOption('environmentHdri', selections.environmentHdri);
-    if (!hdriOption) return undefined;
-    let cancelled = false;
-    loadPolyHavenHdriEnvironment(renderer, hdriOption).then((result) => {
-      if (cancelled || !result?.envMap) {
-        result?.envMap?.dispose?.();
-        return;
-      }
-      const prevEnv = environmentRef.current.envMap;
-      if (prevEnv && prevEnv !== result.envMap) {
-        prevEnv.dispose?.();
-      }
-      environmentRef.current.envMap = result.envMap;
-      scene.environment = result.envMap;
-      scene.background = result.envMap;
-      const rotationY = Number.isFinite(hdriOption.rotationY) ? hdriOption.rotationY : 0;
-      if ('backgroundRotation' in scene) {
-        scene.backgroundRotation = new THREE.Euler(0, rotationY, 0);
-      }
-      if ('environmentRotation' in scene) {
-        scene.environmentRotation = new THREE.Euler(0, rotationY, 0);
-      }
-      if ('backgroundIntensity' in scene && typeof hdriOption.backgroundIntensity === 'number') {
-        scene.backgroundIntensity = hdriOption.backgroundIntensity;
-      }
-      if ('environmentIntensity' in scene && typeof hdriOption.environmentIntensity === 'number') {
-        scene.environmentIntensity = hdriOption.environmentIntensity;
-      }
-      if (typeof hdriOption.exposure === 'number') {
-        renderer.toneMappingExposure = hdriOption.exposure;
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [selections.environmentHdri]);
 
   useEffect(() => {
     const playerMallet = malletRefs.current.player;
@@ -1961,7 +1847,6 @@ export default function AirHockey3D({
                 </p>
               )}
             </div>
-            {renderOptionRow('HDRI Environment', 'environmentHdri')}
             {renderOptionRow(gameVariant.optionLabels.puck, 'puck')}
             {renderOptionRow(gameVariant.optionLabels.mallet, 'mallet')}
             {renderOptionRow('Goals', 'goals')}

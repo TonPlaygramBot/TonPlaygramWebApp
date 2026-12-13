@@ -3,9 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
-import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
-import { GroundedSkybox } from 'three/examples/jsm/objects/GroundedSkybox.js';
+import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
@@ -28,11 +26,6 @@ import {
   FOUR_IN_ROW_BOARD_LAYOUTS,
   FOUR_IN_ROW_BATTLE_OPTION_LABELS
 } from '../../config/fourInRowInventoryConfig.js';
-import {
-  POOL_ROYALE_DEFAULT_HDRI_ID,
-  POOL_ROYALE_HDRI_VARIANTS,
-  POOL_ROYALE_HDRI_VARIANT_MAP
-} from '../../config/poolRoyaleInventoryConfig.js';
 import { MURLAN_TABLE_FINISHES } from '../../config/murlanTableFinishes.js';
 import {
   applyWoodTextures,
@@ -69,7 +62,7 @@ const ROW_GAME_SCALE_REDUCTION = 0.25;
 const TABLE_CHAIR_BOARD_GLOBAL_SCALE_BOOST = 1.5;
 const TABLE_SET_SIZE_BOOST = 1.3;
 const TABLE_AND_CHAIR_BASE_SCALE = 0.49;
-const TABLE_AND_CHAIR_HDRI_PROPORTION_BOOST = 1.2;
+const TABLE_AND_CHAIR_PROPORTION_BOOST = 1.2;
 const TABLE_AND_CHAIR_SIZE_MULTIPLIER = 1.6;
 const BOARD_AND_CHIPS_BASE_SCALE = 0.7;
 const TABLE_SIZE_REDUCTION_FACTOR = 0.74;
@@ -84,14 +77,14 @@ const TABLE_SCALE =
   TABLE_SIZE_REDUCTION_FACTOR *
   TABLE_CHAIR_BOARD_GLOBAL_SCALE_BOOST *
   TABLE_AND_CHAIR_SIZE_MULTIPLIER *
-  TABLE_AND_CHAIR_HDRI_PROPORTION_BOOST *
+  TABLE_AND_CHAIR_PROPORTION_BOOST *
   TABLE_SET_SIZE_BOOST;
 const CHAIR_SCALE =
   TABLE_BASE_SCALE *
   CHAIR_SIZE_BOOST_FACTOR *
   TABLE_CHAIR_BOARD_GLOBAL_SCALE_BOOST *
   TABLE_AND_CHAIR_SIZE_MULTIPLIER *
-  TABLE_AND_CHAIR_HDRI_PROPORTION_BOOST *
+  TABLE_AND_CHAIR_PROPORTION_BOOST *
   TABLE_SET_SIZE_BOOST;
 const BOARD_AND_CHIPS_SCALE =
   BOARD_AND_CHIPS_BASE_SCALE *
@@ -115,7 +108,6 @@ const TABLE_HEIGHT =
   TABLE_CHAIR_BOARD_GLOBAL_SCALE_BOOST *
   TABLE_AND_CHAIR_SIZE_MULTIPLIER *
   TABLE_SET_SIZE_BOOST;
-const DEFAULT_GROUNDED_CAMERA_HEIGHT = 1.45;
 const CHAIR_DISTANCE = TABLE_RADIUS + TABLE_RADIUS * 2.4 * 0.17 + 0.025;
 const BOARD_TABLE_CLEARANCE = 0.015 * BOARD_AND_CHIPS_SCALE;
 const BOARD_VERTICAL_LIFT = 0.06 * BOARD_AND_CHIPS_SCALE;
@@ -160,7 +152,6 @@ const GRAPHICS_PRESETS = Object.freeze([
     pixelRatioScale: 1,
     pixelRatioCap: 1.4,
     shadowMapSize: 768,
-    preferredHdriResolutions: ['2k'],
     description: 'Battery saver profile for 50–60 Hz devices.'
   },
   {
@@ -170,7 +161,6 @@ const GRAPHICS_PRESETS = Object.freeze([
     pixelRatioScale: 1.05,
     pixelRatioCap: 1.55,
     shadowMapSize: 1024,
-    preferredHdriResolutions: ['4k', '2k'],
     description: 'Balanced clarity and smoothness tuned for most phones.'
   },
   {
@@ -180,7 +170,6 @@ const GRAPHICS_PRESETS = Object.freeze([
     pixelRatioScale: 1.15,
     pixelRatioCap: 1.75,
     shadowMapSize: 1536,
-    preferredHdriResolutions: ['8k', '4k', '2k'],
     description: 'Sharper board details with faster animation cadence.'
   },
   {
@@ -190,7 +179,6 @@ const GRAPHICS_PRESETS = Object.freeze([
     pixelRatioScale: 1.25,
     pixelRatioCap: 2,
     shadowMapSize: 2048,
-    preferredHdriResolutions: ['8k', '4k', '2k'],
     description: 'High-fidelity preset for flagship mobile GPUs.'
   },
 ]);
@@ -211,31 +199,6 @@ function disposeTokenMesh(root) {
   materials.forEach((material) => material.dispose());
 }
 
-
-async function resolveHdriUrl(variant, preferredResolutions = []) {
-  const preferredStack =
-    Array.isArray(preferredResolutions) && preferredResolutions.length
-      ? preferredResolutions
-      : variant?.preferredResolutions || ['8k', '4k', '2k'];
-  const fallbackRes = variant?.fallbackResolution || preferredStack[0] || '2k';
-  const fallback = `https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/${fallbackRes}/${variant?.assetId || 'colorful_studio'}_${fallbackRes}.hdr`;
-  if (!variant?.assetId) return fallback;
-  try {
-    const res = await fetch(
-      `https://api.polyhaven.com/files/${variant.assetId}`
-    );
-    if (!res.ok) return fallback;
-    const data = await res.json();
-    for (const resolution of preferredStack) {
-      const exrUrl = data?.exr?.[resolution]?.url;
-      const hdrUrl = data?.hdr?.[resolution]?.url;
-      if (exrUrl || hdrUrl) return exrUrl || hdrUrl;
-    }
-    return data?.exr?.[fallbackRes]?.url || data?.hdr?.[fallbackRes]?.url || fallback;
-  } catch {
-    return fallback;
-  }
-}
 
 function createConfiguredGLTFLoader(renderer = null) {
   const loader = new GLTFLoader();
@@ -650,18 +613,6 @@ const safeThumbnail = (value) => {
 const getGraphicsPreset = (graphicsId) =>
   GRAPHICS_PRESETS.find((g) => g.id === graphicsId) || GRAPHICS_PRESETS[1] || GRAPHICS_PRESETS[0];
 
-const getArenaYOffsetForHdri = (hdriId) => {
-  const variant =
-    POOL_ROYALE_HDRI_VARIANT_MAP[hdriId] ||
-    POOL_ROYALE_HDRI_VARIANTS.find((h) => h.id === hdriId) ||
-    POOL_ROYALE_HDRI_VARIANTS[0];
-  const groundedHeight = Math.max(
-    variant?.cameraHeightM ?? DEFAULT_GROUNDED_CAMERA_HEIGHT,
-    DEFAULT_GROUNDED_CAMERA_HEIGHT
-  );
-  return -groundedHeight;
-};
-
 const vibrate = (pattern) => {
   if (typeof navigator !== 'undefined' && navigator.vibrate) {
     navigator.vibrate(pattern);
@@ -674,7 +625,6 @@ let humanModels = createHumanModels();
 export default function FourInRowRoyal() {
   useTelegramBackButton();
   const mountRef = useRef(null);
-  const sceneRef = useRef(null);
   const boardHitPlaneRef = useRef(null);
   const piecesGroupRef = useRef(null);
   const humanActorsRef = useRef([]);
@@ -709,14 +659,11 @@ export default function FourInRowRoyal() {
   });
   const rayRef = useRef(new THREE.Raycaster());
   const pointerRef = useRef(new THREE.Vector2());
-  const envRef = useRef({ map: null, skybox: null, hdriId: null, qualityKey: null });
+  const venueRef = useRef(null);
   const arenaRootRef = useRef(null);
   const tableGroupRef = useRef(null);
   const tableBuildIdRef = useRef(0);
   const chairBuildIdRef = useRef(0);
-  const arenaYOffsetRef = useRef(
-    getArenaYOffsetForHdri(POOL_ROYALE_DEFAULT_HDRI_ID)
-  );
   const tablePartsRef = useRef(null);
   const chairMeshesRef = useRef([]);
   const boardMaterialsRef = useRef({
@@ -815,10 +762,6 @@ export default function FourInRowRoyal() {
       inventory.stoneStyle?.[0] ||
       FOUR_IN_ROW_BATTLE_DEFAULT_LOADOUT.stoneStyle?.[0] ||
       FOUR_IN_ROW_STONE_STYLES[0]?.id,
-    hdriId:
-      inventory.environmentHdri?.[0] ||
-      FOUR_IN_ROW_BATTLE_DEFAULT_LOADOUT.environmentHdri?.[0] ||
-      POOL_ROYALE_DEFAULT_HDRI_ID,
     humanCharacter: TURI_CHARACTER.id,
     graphics: GRAPHICS_PRESETS[1]?.id || GRAPHICS_PRESETS[0].id
   }));
@@ -1239,12 +1182,9 @@ export default function FourInRowRoyal() {
     if (!mount) return undefined;
 
     const scene = new THREE.Scene();
-    sceneRef.current = scene;
     const arenaRoot = new THREE.Group();
-    arenaRoot.position.y = getArenaYOffsetForHdri(appearance.hdriId);
     arenaRoot.scale.setScalar(ARENA_VISUAL_SCALE);
     arenaRootRef.current = arenaRoot;
-    arenaYOffsetRef.current = arenaRoot.position.y;
     scene.add(arenaRoot);
 
     let renderer;
@@ -1253,7 +1193,6 @@ export default function FourInRowRoyal() {
       setRendererUnavailable(false);
     } catch (error) {
       console.warn('Four in Row is using its board fallback because WebGL is unavailable.', error);
-      sceneRef.current = null;
       arenaRootRef.current = null;
       setRendererUnavailable(true);
       return undefined;
@@ -1305,6 +1244,13 @@ export default function FourInRowRoyal() {
     key.shadow.normalBias = 0.004;
     keyLightRef.current = key;
     scene.add(key);
+
+    const venue = installTonPlayGramArena(scene, renderer, {
+      game: 'Four in Row Royal',
+      radius: TABLE_RADIUS * 2.25 * ARENA_VISUAL_SCALE,
+      floorY: arenaRoot.position.y
+    });
+    venueRef.current = venue;
 
     chairMeshesRef.current = [];
     const chairSeats = [
@@ -1765,12 +1711,10 @@ export default function FourInRowRoyal() {
       fallingPiecesRef.current = [];
       piecesGroupRef.current = null;
       boardHitPlaneRef.current = null;
-      sceneRef.current = null;
       arenaRootRef.current = null;
       rendererRef.current = null;
-      if (envRef.current.skybox) disposeTokenMesh(envRef.current.skybox);
-      envRef.current.map?.dispose();
-      envRef.current = { map: null, skybox: null, hdriId: null, qualityKey: null };
+      venueRef.current = null;
+      venue.dispose();
       renderer.dispose();
       renderer.domElement.remove();
     };
@@ -1786,95 +1730,10 @@ export default function FourInRowRoyal() {
   ]);
 
   useEffect(() => {
-    const scene = sceneRef.current;
-    const graphicsPreset = getGraphicsPreset(appearance.graphics);
-    const qualityKey = (graphicsPreset.preferredHdriResolutions || []).join(',');
-    if (
-      !scene ||
-      (envRef.current.hdriId === appearance.hdriId &&
-        envRef.current.qualityKey === qualityKey)
-    ) {
-      return;
-    }
-    let cancelled = false;
-    const apply = async () => {
-      const variant =
-        POOL_ROYALE_HDRI_VARIANT_MAP[appearance.hdriId] ||
-        POOL_ROYALE_HDRI_VARIANTS.find((h) => h.id === appearance.hdriId) ||
-        POOL_ROYALE_HDRI_VARIANTS[0];
-      const url = await resolveHdriUrl(variant, graphicsPreset.preferredHdriResolutions);
-      const loader = url.toLowerCase().endsWith('.exr')
-        ? new EXRLoader()
-        : new RGBELoader();
-      const envMap = await loader.loadAsync(url);
-      if (cancelled) {
-        envMap.dispose();
-        return;
-      }
-      envRef.current.map?.dispose();
-      envMap.mapping = THREE.EquirectangularReflectionMapping;
-      scene.environment = envMap;
-      scene.background = envMap;
-      if (envRef.current.skybox) {
-        scene.remove(envRef.current.skybox);
-        disposeTokenMesh(envRef.current.skybox);
-      }
-      const groundedHeight = Math.max(
-        variant?.cameraHeightM ?? DEFAULT_GROUNDED_CAMERA_HEIGHT,
-        DEFAULT_GROUNDED_CAMERA_HEIGHT
-      );
-      const groundedRadius = Math.max(
-        TABLE_RADIUS * (variant?.groundRadiusMultiplier ?? 40),
-        32
-      );
-      const groundedResolution = Math.max(
-        96,
-        Math.floor(variant?.groundResolution ?? 112)
-      );
-      const skybox = new GroundedSkybox(
-        envMap,
-        groundedHeight,
-        groundedRadius,
-        groundedResolution
-      );
-      if (Number.isFinite(variant?.rotationY)) {
-        skybox.rotation.y = variant.rotationY;
-      }
-      scene.add(skybox);
-      const nextArenaYOffset = -groundedHeight;
-      const yDelta = nextArenaYOffset - arenaYOffsetRef.current;
-      if (Math.abs(yDelta) > 1e-4) {
-        const arenaRoot = arenaRootRef.current;
-        const camera = perspectiveCameraRef.current;
-        const controls = controlsRef.current;
-        const key = keyLightRef.current;
-        if (arenaRoot) arenaRoot.position.y = nextArenaYOffset;
-        if (camera) camera.position.y += yDelta;
-        cameraLockedPositionRef.current.y += yDelta;
-        cameraBaseTargetRef.current.y += yDelta;
-        if (controls) controls.target.y += yDelta;
-        if (key) key.position.y += yDelta;
-        arenaYOffsetRef.current = nextArenaYOffset;
-      }
-      envRef.current = {
-        map: envMap,
-        skybox,
-        hdriId: appearance.hdriId,
-        qualityKey
-      };
-    };
-    void apply().catch((error) => {
-      if (!cancelled) console.warn('Four in Row environment unavailable; keeping the lit board.', error);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [appearance.hdriId, appearance.graphics, rows, cols]);
-
-  useEffect(() => {
     if (!winner || isAnimating) return;
     if (winner === 'draw') playTone(200, 0.18, 'triangle', 0.02);
     else {
+      venueRef.current?.cheer();
       playConnectFourFx(winner);
       vibrate(winner === 'player' ? [35, 45, 70] : 55);
     }
@@ -2278,15 +2137,6 @@ export default function FourInRowRoyal() {
       options: FOUR_IN_ROW_RING_FINISH_OPTIONS.map((item) => ({
         id: item.id,
         label: item.label,
-        thumbnail: item.thumbnail
-      }))
-    },
-    {
-      key: 'hdriId',
-      label: 'HDRI',
-      options: POOL_ROYALE_HDRI_VARIANTS.map((item) => ({
-        id: item.id,
-        label: item.name,
         thumbnail: item.thumbnail
       }))
     },

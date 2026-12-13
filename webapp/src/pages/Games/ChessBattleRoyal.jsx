@@ -14,9 +14,7 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
-import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
-import { GroundedSkybox } from 'three/examples/jsm/objects/GroundedSkybox.js';
+import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
 import { applyRendererSRGB, applySRGBColorSpace } from '../../utils/colorSpace.js';
 import {
   createMurlanStyleTable,
@@ -46,11 +44,6 @@ import {
 } from '../../utils/textToSpeech.js';
 import { ARENA_CAMERA_DEFAULTS } from '../../utils/arenaCameraConfig.js';
 import { TABLE_WOOD_OPTIONS, TABLE_CLOTH_OPTIONS, TABLE_BASE_OPTIONS } from '../../utils/tableCustomizationOptions.js';
-import {
-  POOL_ROYALE_DEFAULT_HDRI_ID,
-  POOL_ROYALE_HDRI_VARIANTS,
-  POOL_ROYALE_HDRI_VARIANT_MAP
-} from '../../config/poolRoyaleInventoryConfig.js';
 import {
   CHESS_CHAIR_OPTIONS,
   CHESS_BATTLE_TABLE_OPTIONS,
@@ -209,37 +202,6 @@ const BOARD_COLOR_BASE_OPTIONS = Object.freeze([
     frameMetalness: 0.18
   }
 ]);
-
-const DEFAULT_HDRI_RESOLUTIONS = Object.freeze(['4k']);
-const CHESS_HDRI_OPTIONS = POOL_ROYALE_HDRI_VARIANTS.map((variant) => ({
-  ...variant,
-  label: `${variant.name} HDRI`
-}));
-const DEFAULT_HDRI_CAMERA_HEIGHT_M = 1.5;
-const MIN_HDRI_CAMERA_HEIGHT_M = 0.9;
-const DEFAULT_HDRI_RADIUS_MULTIPLIER = 6;
-const MIN_HDRI_RADIUS = 24;
-const HDRI_GROUNDED_RESOLUTION = 256;
-const HDRI_UNITS_PER_METER = 1;
-const DEFAULT_HDRI_INDEX = Math.max(
-  0,
-  CHESS_HDRI_OPTIONS.findIndex((variant) => variant.id === POOL_ROYALE_DEFAULT_HDRI_ID)
-);
-const DEFAULT_HDRI_VARIANT =
-  CHESS_HDRI_OPTIONS[DEFAULT_HDRI_INDEX] ?? CHESS_HDRI_OPTIONS[0] ?? null;
-const resolveHdriVariant = (value) => {
-  if (typeof value === 'string') {
-    return (
-      POOL_ROYALE_HDRI_VARIANT_MAP[value] ??
-      CHESS_HDRI_OPTIONS.find((variant) => variant.id === value) ??
-      CHESS_HDRI_OPTIONS[DEFAULT_HDRI_INDEX] ??
-      CHESS_HDRI_OPTIONS[0]
-    );
-  }
-  const max = CHESS_HDRI_OPTIONS.length - 1;
-  const idx = Number.isFinite(value) ? clamp(Math.round(value), 0, max) : DEFAULT_HDRI_INDEX;
-  return CHESS_HDRI_OPTIONS[idx] ?? CHESS_HDRI_OPTIONS[DEFAULT_HDRI_INDEX] ?? CHESS_HDRI_OPTIONS[0];
-};
 
 const MODEL_SCALE = 0.55;
 const STOOL_SCALE = 1.5 * 1.05;
@@ -1843,79 +1805,6 @@ const QUICK_BOARD_THEMES = [
 
 const CHESS_ROOM_HALF_SPAN = TABLE_RADIUS + CHAIR_CLEARANCE + SEAT_DEPTH;
 
-const pickPolyHavenHdriUrl = (json, preferred = DEFAULT_HDRI_RESOLUTIONS) => {
-  if (!json || typeof json !== 'object') return null;
-  const resolutions = Array.isArray(preferred) && preferred.length ? preferred : DEFAULT_HDRI_RESOLUTIONS;
-  for (const res of resolutions) {
-    const entry = json[res];
-    if (entry?.hdr) return entry.hdr;
-    if (entry?.exr) return entry.exr;
-  }
-  const fallback = Object.values(json).find((value) => value?.hdr || value?.exr);
-  if (!fallback) return null;
-  return fallback.hdr || fallback.exr || null;
-};
-
-async function resolvePolyHavenHdriUrl(config = {}) {
-  const preferred = Array.isArray(config?.preferredResolutions) && config.preferredResolutions.length
-    ? config.preferredResolutions
-    : DEFAULT_HDRI_RESOLUTIONS;
-  const fallbackRes = config?.fallbackResolution || preferred[0] || '8k';
-  const fallbackUrl =
-    config?.fallbackUrl ||
-    `https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/${fallbackRes}/${config?.assetId ?? 'neon_photostudio'}_${fallbackRes}.hdr`;
-  if (config?.assetUrls && typeof config.assetUrls === 'object') {
-    for (const res of preferred) {
-      if (config.assetUrls[res]) return config.assetUrls[res];
-    }
-    const manual = Object.values(config.assetUrls).find((value) => typeof value === 'string' && value.length);
-    if (manual) return manual;
-  }
-  if (typeof config?.assetUrl === 'string' && config.assetUrl.length) return config.assetUrl;
-  if (!config?.assetId || typeof fetch !== 'function') return fallbackUrl;
-  try {
-    const response = await fetch(`https://api.polyhaven.com/files/${encodeURIComponent(config.assetId)}`);
-    if (!response?.ok) return fallbackUrl;
-    const json = await response.json();
-    const picked = pickPolyHavenHdriUrl(json, preferred);
-    return picked || fallbackUrl;
-  } catch (error) {
-    console.warn('Failed to resolve Poly Haven HDRI url', error);
-    return fallbackUrl;
-  }
-}
-
-async function loadPolyHavenHdriEnvironment(renderer, config = {}) {
-  if (!renderer) return null;
-  const url = await resolvePolyHavenHdriUrl(config);
-  const lowerUrl = `${url ?? ''}`.toLowerCase();
-  const useExr = lowerUrl.endsWith('.exr');
-  const loader = useExr ? new EXRLoader() : new RGBELoader();
-  loader.setCrossOrigin?.('anonymous');
-  return new Promise((resolve) => {
-    loader.load(
-      url,
-      (texture) => {
-        const pmrem = new THREE.PMREMGenerator(renderer);
-        pmrem.compileEquirectangularShader();
-        const envMap = pmrem.fromEquirectangular(texture).texture;
-        envMap.name = `${config?.assetId ?? 'polyhaven'}-env`;
-        const skyboxMap = texture;
-        skyboxMap.name = `${config?.assetId ?? 'polyhaven'}-skybox`;
-        skyboxMap.mapping = THREE.EquirectangularReflectionMapping;
-        skyboxMap.needsUpdate = true;
-        pmrem.dispose();
-        resolve({ envMap, skyboxMap, url });
-      },
-      undefined,
-      (error) => {
-        console.warn('Failed to load Poly Haven HDRI', error);
-        resolve(null);
-      }
-    );
-  });
-}
-
 function computeGroupFloorY(objects = []) {
   const box = new THREE.Box3();
   let hasObject = false;
@@ -2071,8 +1960,7 @@ const DEFAULT_APPEARANCE = {
   blackPieceStyle: 1,
   headStyle: 0,
   humanCharacter: CHESS_DEFAULT_HUMAN_CHARACTER_INDEX,
-  humanCharacterCatalogVersion: 3,
-  environmentHdri: DEFAULT_HDRI_INDEX
+  humanCharacterCatalogVersion: 3
 };
 const APPEARANCE_STORAGE_KEY = 'chessBattleRoyalAppearance';
 const CHAIR_COLOR_OPTIONS = Object.freeze([...CHESS_CHAIR_OPTIONS]);
@@ -2094,8 +1982,7 @@ const CUSTOMIZATION_SECTIONS = [
   { key: 'tableCloth', label: 'Table Cloth', options: TABLE_CLOTH_OPTIONS },
   { key: 'tableFinish', label: 'Table Finish', options: TABLE_FINISH_OPTIONS },
   { key: 'chairColor', label: 'Chairs', options: CHAIR_COLOR_OPTIONS },
-  { key: 'humanCharacter', label: 'Human Characters', options: HUMAN_CHARACTER_OPTIONS },
-  { key: 'environmentHdri', label: 'HDR Environment', options: CHESS_HDRI_OPTIONS }
+  { key: 'humanCharacter', label: 'Human Characters', options: HUMAN_CHARACTER_OPTIONS }
 ];
 
 const SHAPE_CUSTOMIZATION_TABLE_IDS = new Set(['hexagonTable', 'murlan-default', 'grandOval']);
@@ -2142,8 +2029,7 @@ function normalizeAppearance(value = {}) {
     ['tables', TABLE_THEME_OPTIONS.length],
     ['tableCloth', TABLE_CLOTH_OPTIONS.length],
     ['tableFinish', TABLE_FINISH_OPTIONS.length],
-    ['chairColor', CHAIR_COLOR_OPTIONS.length],
-    ['environmentHdri', CHESS_HDRI_OPTIONS.length]
+    ['chairColor', CHAIR_COLOR_OPTIONS.length]
   ];
   entries.forEach(([key, max]) => {
     const raw = Number(value?.[key]);
@@ -6414,17 +6300,7 @@ function Chess3D({
   const controlsRef = useRef(null);
   const fitRef = useRef(() => {});
   const arenaRef = useRef(null);
-  const sceneRef = useRef(null);
   const rendererRef = useRef(null);
-  const envTextureRef = useRef(null);
-  const envSkyboxRef = useRef(null);
-  const envSkyboxTextureRef = useRef(null);
-  const disposeEnvironmentRef = useRef(null);
-  const baseCameraRadiusRef = useRef(1);
-  const baseSkyboxScaleRef = useRef(1);
-  const lastCameraRadiusRef = useRef(null);
-  const updateEnvironmentRef = useRef(() => {});
-  const hdriVariantRef = useRef(DEFAULT_HDRI_VARIANT);
   const environmentFloorRef = useRef(0);
   const environmentShadowCatcherRef = useRef(null);
   const clearHighlightsRef = useRef(() => {});
@@ -6974,8 +6850,7 @@ function Chess3D({
         tableCloth: TABLE_CLOTH_OPTIONS,
         tableFinish: TABLE_FINISH_OPTIONS,
         chairColor: CHAIR_COLOR_OPTIONS,
-        humanCharacter: HUMAN_CHARACTER_OPTIONS,
-        environmentHdri: CHESS_HDRI_OPTIONS
+        humanCharacter: HUMAN_CHARACTER_OPTIONS
       };
       let changed = false;
       const next = { ...normalized };
@@ -7099,29 +6974,6 @@ function Chess3D({
         </div>
       );
     }
-    if (key === 'environmentHdri') {
-      const swatches = Array.isArray(option.swatches) && option.swatches.length >= 2
-        ? option.swatches
-        : [option.swatches?.[0] || '#0ea5e9', '#0f172a'];
-      return (
-        <div className={baseClass}>
-          {option.thumbnail ? (
-            <img
-              src={option.thumbnail}
-              alt={option.label || 'HDR environment'}
-              className="absolute inset-0 h-full w-full object-cover opacity-85"
-              loading="lazy"
-            />
-          ) : (
-            <div
-              className="absolute inset-0"
-              style={{ background: `linear-gradient(135deg, ${swatches[0]}, ${swatches[1]})` }}
-            />
-          )}
-          <div className={overlay} />
-        </div>
-      );
-    }
     return (
       <div className={baseClass}>
         <div className="absolute inset-0 flex items-center justify-center text-[0.65rem] font-semibold text-white/80">
@@ -7222,6 +7074,9 @@ function Chess3D({
     return ui.winner === 'White' ? players[0] : ui.winner === 'Black' ? players[1] : null;
   }, [players, ui.winner]);
   const showWinnerCelebration = Boolean(ui.winner) && /checkmate/i.test(ui.status || '');
+  useEffect(() => {
+    if (ui.winner) arenaRef.current?.venue.cheer();
+  }, [ui.winner]);
   const winnerCoinBursts = useMemo(
     () =>
       Array.from({ length: 18 }, (_, idx) => {
@@ -7377,10 +7232,6 @@ function Chess3D({
 
   useEffect(() => {
     appearanceRef.current = appearance;
-    hdriVariantRef.current = resolveHdriVariant(appearance.environmentHdri);
-    if (typeof updateEnvironmentRef.current === 'function') {
-      updateEnvironmentRef.current(hdriVariantRef.current);
-    }
     if (typeof window !== 'undefined') {
       try {
         window.localStorage?.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(appearance));
@@ -7681,7 +7532,10 @@ function Chess3D({
         const updatedFloorY = computeGroupFloorY(arenaGroups);
         environmentFloorRef.current = updatedFloorY;
         arena.environmentFloorY = updatedFloorY;
-        updateEnvironmentRef.current?.(hdriVariantRef.current);
+        arena.venue.group.position.y = updatedFloorY;
+        if (environmentShadowCatcherRef.current) {
+          environmentShadowCatcherRef.current.position.y = updatedFloorY + 0.002;
+        }
         arena.studioCameras?.forEach((cam) => cam?.lookAt?.(arena.boardLookTarget ?? new THREE.Vector3()));
         arena.controls?.target.copy(arena.boardLookTarget ?? new THREE.Vector3());
         arena.controls?.update();
@@ -7993,8 +7847,6 @@ function Chess3D({
       const normalizedAppearance = normalizeAppearance(appearanceRef.current);
       const palette = createChessPalette(normalizedAppearance);
       paletteRef.current = palette;
-      const environmentOption = resolveHdriVariant(normalizedAppearance.environmentHdri);
-      hdriVariantRef.current = environmentOption;
       const boardTheme = palette.board ?? BEAUTIFUL_GAME_THEME;
       const pieceStyleOption = palette.pieces ?? DEFAULT_PIECE_STYLE;
       const pieceSetOption =
@@ -8116,7 +7968,6 @@ function Chess3D({
 
     scene = new THREE.Scene();
     scene.background = new THREE.Color(0x0b0f16);
-    sceneRef.current = scene;
     const arena = new THREE.Group();
     scene.add(arena);
     const shadowSun = new THREE.DirectionalLight(0xffffff, 1.0);
@@ -8162,115 +8013,8 @@ function Chess3D({
 
     const roomHalfWidth = CHESS_ROOM_HALF_SPAN;
     const roomHalfDepth = CHESS_ROOM_HALF_SPAN;
-    const roomWidth = roomHalfWidth * 2;
-    const roomDepth = roomHalfDepth * 2;
     arena.roomHalfWidth = roomHalfWidth;
     arena.roomHalfDepth = roomHalfDepth;
-
-    let syncSkyboxToCamera = () => {};
-
-    const applyHdriEnvironment = async (variantConfig = hdriVariantRef.current || DEFAULT_HDRI_VARIANT) => {
-      const sceneInstance = sceneRef.current;
-      if (!renderer || !sceneInstance) return;
-      const activeVariant = variantConfig || hdriVariantRef.current || DEFAULT_HDRI_VARIANT;
-      const envResult = await loadPolyHavenHdriEnvironment(renderer, activeVariant);
-      if (!envResult) return;
-      const { envMap, skyboxMap } = envResult;
-      if (!envMap) return;
-      if (cancelled) {
-        envMap.dispose?.();
-        skyboxMap?.dispose?.();
-        return;
-      }
-      const prevDispose = disposeEnvironmentRef.current;
-      const prevTexture = envTextureRef.current;
-      const prevSkybox = envSkyboxRef.current;
-      const floorY = environmentFloorRef.current ?? 0;
-      if (environmentShadowCatcherRef.current) {
-        environmentShadowCatcherRef.current.position.y = floorY + 0.002;
-      }
-      const cameraHeight =
-        Math.max(activeVariant?.cameraHeightM ?? DEFAULT_HDRI_CAMERA_HEIGHT_M, MIN_HDRI_CAMERA_HEIGHT_M) *
-        HDRI_UNITS_PER_METER;
-      const radiusMultiplier =
-        typeof activeVariant?.groundRadiusMultiplier === 'number'
-          ? activeVariant.groundRadiusMultiplier
-          : DEFAULT_HDRI_RADIUS_MULTIPLIER;
-      const sceneSpan = Math.max(roomHalfWidth, roomHalfDepth);
-      const groundRadius = Math.max(sceneSpan * radiusMultiplier, MIN_HDRI_RADIUS);
-      const skyboxResolution = Math.max(
-        16,
-        Math.floor(activeVariant?.groundResolution ?? HDRI_GROUNDED_RESOLUTION)
-      );
-      const skyboxRadius = Math.max(groundRadius, cameraHeight * 2.5, MIN_HDRI_RADIUS);
-      let skybox = null;
-      if (skyboxMap && skyboxRadius > 0 && cameraHeight > 0) {
-        try {
-          skybox = new GroundedSkybox(skyboxMap, cameraHeight, skyboxRadius, skyboxResolution);
-          skybox.position.y = floorY + cameraHeight;
-          skybox.frustumCulled = false;
-          skybox.renderOrder = -100;
-          skybox.material.depthWrite = false;
-          skybox.material.depthTest = true;
-          sceneInstance.background = null;
-          sceneInstance.add(skybox);
-          envSkyboxRef.current = skybox;
-          envSkyboxTextureRef.current = skyboxMap;
-          baseSkyboxScaleRef.current = skybox.scale?.x ?? 1;
-        } catch (error) {
-          console.warn('Failed to create grounded HDRI skybox', error);
-          skybox = null;
-        }
-      }
-      sceneInstance.environment = envMap;
-      if (!skybox) {
-        sceneInstance.background = envMap;
-        envSkyboxRef.current = null;
-        envSkyboxTextureRef.current = null;
-        if ('backgroundIntensity' in sceneInstance && typeof activeVariant?.backgroundIntensity === 'number') {
-          sceneInstance.backgroundIntensity = activeVariant.backgroundIntensity;
-        }
-      }
-      if (typeof activeVariant?.environmentIntensity === 'number') {
-        sceneInstance.environmentIntensity = activeVariant.environmentIntensity;
-      }
-      renderer.toneMappingExposure = activeVariant?.exposure ?? renderer.toneMappingExposure;
-      envTextureRef.current = envMap;
-      syncSkyboxToCamera();
-      disposeEnvironmentRef.current = () => {
-        if (sceneRef.current?.environment === envMap) {
-          sceneRef.current.environment = null;
-        }
-        if (!skybox && sceneRef.current?.background === envMap) {
-          sceneRef.current.background = null;
-        }
-        envMap.dispose?.();
-        if (skybox) {
-          skybox.parent?.remove(skybox);
-          skybox.geometry?.dispose?.();
-          skybox.material?.dispose?.();
-          if (envSkyboxRef.current === skybox) {
-            envSkyboxRef.current = null;
-          }
-        }
-        if (skyboxMap) {
-          skyboxMap.dispose?.();
-          if (envSkyboxTextureRef.current === skyboxMap) {
-            envSkyboxTextureRef.current = null;
-          }
-        }
-      };
-      if (prevDispose && (prevTexture !== envMap || prevSkybox !== skybox)) {
-        prevDispose();
-      }
-    };
-    updateEnvironmentRef.current = applyHdriEnvironment;
-    disposers.push(() => {
-      disposeEnvironmentRef.current?.();
-      envTextureRef.current = null;
-      envSkyboxRef.current = null;
-      envSkyboxTextureRef.current = null;
-    });
 
     const tableInfo = await buildTableFromTheme(tableTheme, {
       arena,
@@ -8283,6 +8027,10 @@ function Chess3D({
       shapeOption,
       rotationY
     });
+    if (cancelled) {
+      tableInfo?.dispose?.();
+      return;
+    }
     if (tableInfo?.materials) {
       applyTableMaterials(tableInfo.materials, { woodOption, clothOption, baseOption }, renderer);
     }
@@ -8358,6 +8106,7 @@ function Chess3D({
         const chair = chairs[playerIndex];
         const option = perSeatOptions[playerIndex] || humanCharacterOption;
         const humanTemplate = await loadSeatedHumanTemplate(option, renderer, maxAnisotropy || 1);
+        if (cancelled) return;
         const baseScale =
           humanTemplate?.userData?.seatedHumanScale ?? computeSeatedHumanScale(humanTemplate);
         const seatedYawOffset = Number.isFinite(humanTemplate?.userData?.seatedYawOffset)
@@ -8389,6 +8138,7 @@ function Chess3D({
       console.warn('Chess Battle Royal: unable to attach seated human actors', error);
     }
 
+    if (cancelled) return;
     const tablePlacementOffset = alignArenaContentsToRoom(
       [tableInfo?.group, chairA.group, chairB.group],
       roomHalfWidth,
@@ -8401,7 +8151,15 @@ function Chess3D({
     const environmentFloorY = computeGroupFloorY([tableInfo?.group, chairA.group, chairB.group]);
     environmentFloorRef.current = environmentFloorY;
     arena.environmentFloorY = environmentFloorY;
-    void applyHdriEnvironment(hdriVariantRef.current || DEFAULT_HDRI_VARIANT);
+    shadowCatcher.position.y = environmentFloorY + 0.002;
+    const venue = installTonPlayGramArena(scene, renderer, {
+      game: 'Chess Battle Royal',
+      radius: TABLE_RADIUS * 2.2,
+      floorY: environmentFloorY,
+      x: tablePlacementOffset.x,
+      z: tablePlacementOffset.z
+    });
+    disposers.push(() => venue.dispose());
 
     const sandTimer = null;
 
@@ -8522,22 +8280,6 @@ function Chess3D({
     controls.target.copy(boardLookTarget);
     controls.update();
     controlsRef.current = controls;
-    syncSkyboxToCamera = () => {
-      if (!camera || !boardLookTarget) return;
-      const skybox = envSkyboxRef.current;
-      if (!skybox) return;
-      const radius = camera.position.distanceTo(boardLookTarget);
-      const baseScale = baseSkyboxScaleRef.current || 1;
-      // Keep the grounded HDRI fixed during wheel/pinch zoom. Uniformly scaling
-      // GroundedSkybox moves its projected floor relative to the arena, which can
-      // make the table, chairs, and avatars appear to sink under
-      // the HDRI ground as the camera radius changes.
-      skybox.scale.setScalar(baseScale);
-      lastCameraRadiusRef.current = radius;
-    };
-    controls.addEventListener('change', syncSkyboxToCamera);
-    disposers.push(() => controls?.removeEventListener('change', syncSkyboxToCamera));
-
     stopCameraTween = () => {
       if (cameraTweenRef.current) {
         cancelAnimationFrame(cameraTweenRef.current);
@@ -8679,10 +8421,6 @@ function Chess3D({
       cancelAnimationFrame(stableFitFrames.first);
       cancelAnimationFrame(stableFitFrames.second);
     });
-    baseCameraRadiusRef.current = camera.position.distanceTo(boardLookTarget);
-    baseSkyboxScaleRef.current =
-      envSkyboxRef.current?.scale?.x ?? baseSkyboxScaleRef.current ?? 1;
-    syncSkyboxToCamera();
 
     let board = null;
     let pieceMeshes = null;
@@ -9318,7 +9056,7 @@ function Chess3D({
         scene,
         camera,
         controls,
-        syncSkyboxToCamera,
+        venue,
         arenaGroup: arena,
         tableInfo,
         tableShapeId: tableInfo.shapeId,
@@ -10221,7 +9959,6 @@ function Chess3D({
         locked3dViewRef.current.fixedPosition = camera.position.clone();
       }
       controls?.update();
-      syncSkyboxToCamera();
     };
 
 
@@ -10303,16 +10040,6 @@ function Chess3D({
       const animDt = Math.min(0.5, rawDt);
       lastTime = now;
       const arenaState = arenaRef.current;
-      if (camera && boardLookTarget) {
-        const radius = camera.position.distanceTo(boardLookTarget);
-        if (
-          lastCameraRadiusRef.current == null ||
-          Math.abs(radius - lastCameraRadiusRef.current) > 1e-4
-        ) {
-          lastCameraRadiusRef.current = radius;
-          syncSkyboxToCamera();
-        }
-      }
       if (seatedHumanActorsRef.current.length) {
         seatedHumanActorsRef.current.forEach((entry) => {
           positionSeatedHumanChestAvatarAnchor(entry?.chair, entry?.actor);
@@ -10604,14 +10331,9 @@ function Chess3D({
       cameraViewRef.current = null;
       controlsRef.current = null;
       controls?.dispose();
+      renderer?.dispose();
       controls = null;
-      updateEnvironmentRef.current = () => {};
-      disposeEnvironmentRef.current = null;
-      envTextureRef.current = null;
-      envSkyboxRef.current = null;
-      envSkyboxTextureRef.current = null;
       environmentFloorRef.current = 0;
-      sceneRef.current = null;
       rendererRef.current = null;
       isReplayingRef.current = false;
       lastMoveRef.current = null;

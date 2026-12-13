@@ -8,7 +8,7 @@ import {
 } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
-import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
+import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { clone as cloneScene } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { addTransaction } from '../../utils/api.js';
@@ -220,9 +220,6 @@ const RANGE_DISTANCE_CONFIG: Record<
 
 const OVER_SHOULDER_OFFSET = new THREE.Vector3(0.5, 1.72, 4.85);
 const OVER_SHOULDER_LOOK = new THREE.Vector3(0.05, 1.38, -12.5);
-
-const HDRI_URL =
-  'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/studio_small_09_1k.hdr';
 
 const POLYHAVEN_ASSETS = {
   securityCamera01:
@@ -2783,19 +2780,9 @@ export default function ShootingRange() {
     mount.innerHTML = '';
     mount.appendChild(renderer.domElement);
 
-    const hdr = new RGBELoader();
-    hdr.setDataType(THREE.HalfFloatType);
-    hdr.load(
-      HDRI_URL,
-      (map) => {
-        map.mapping = THREE.EquirectangularReflectionMapping;
-        scene.environment = map;
-      },
-      undefined,
-      () => {
-        console.warn('HDRI failed');
-      }
-    );
+    const venue = installTonPlayGramArena(scene, renderer, {
+      game: 'Royal Range', layout: 'gallery'
+    });
 
     scene.add(new THREE.AmbientLight(0xa8c6ff, 0.54));
     scene.add(new THREE.HemisphereLight(0xe7f2ff, 0x33271d, 1.05));
@@ -2865,18 +2852,6 @@ export default function ShootingRange() {
     floor.position.z = -18;
     floor.receiveShadow = true;
     scene.add(floor);
-
-    const leftWall = new THREE.Mesh(
-      new THREE.BoxGeometry(0.25, 4.2, 62),
-      wallMat
-    );
-    leftWall.position.set(-7.6, 2.1, -18);
-    leftWall.receiveShadow = true;
-    scene.add(leftWall);
-
-    const rightWall = leftWall.clone();
-    rightWall.position.x = 7.6;
-    scene.add(rightWall);
 
     const backWall = new THREE.Mesh(
       new THREE.BoxGeometry(15.2, 6.2, 0.25),
@@ -4481,6 +4456,7 @@ export default function ShootingRange() {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
 
+      venue.dispose();
       disposeObject(scene);
       renderer.dispose();
       if (renderer.domElement.parentElement === mount) {

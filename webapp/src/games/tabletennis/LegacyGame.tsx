@@ -3,10 +3,9 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { CHESS_HUMAN_CHARACTER_OPTIONS } from "../../config/chessBattleInventoryConfig.js";
-import { POOL_ROYALE_HDRI_VARIANTS } from "../../config/poolRoyaleInventoryConfig.js";
+import { installTonPlayGramArena } from "../shared/tonPlayGramArena.js";
 import { getChessBattleInventory, isChessOptionUnlocked } from "../../utils/chessBattleInventory.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { RGBELoader } from "three/examples/jsm/loaders/RGBELoader.js";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
@@ -117,16 +116,11 @@ type ControlState = {
 };
 
 const TABLE_GLTF_URL = "";
-const DEFAULT_HDRI_URLS = [
-  "https://raw.githubusercontent.com/mrdoob/three.js/r150/examples/textures/equirectangular/royal_esplanade_1k.hdr",
-  "https://threejs.org/examples/textures/equirectangular/venice_sunset_1k.hdr"
-];
-
 const UP = new THREE.Vector3(0, 1, 0);
 const Y_AXIS = UP;
 
 const CFG = {
-  // Match Pool Royale stage proportions so table footprint/height align in the same HDRI placement.
+  // Keep the original stage proportions and physics coordinates.
   tableL: 7.2,
   tableW: 3.96,
   tableY: 1.7,
@@ -1438,44 +1432,26 @@ export default function MobileRealisticTableTennisGame() {
       ),
     [inventory]
   );
-  const unlockedHdris = useMemo(
-    () =>
-      POOL_ROYALE_HDRI_VARIANTS.filter((option) =>
-        isChessOptionUnlocked("environmentHdri", option.id, inventory)
-      ),
-    [inventory]
-  );
   const [selectedHumanCharacterId, setSelectedHumanCharacterId] = useState<string>("");
-  const [selectedHdriId, setSelectedHdriId] = useState<string>("");
-
   useEffect(() => { hudRef.current = hud; }, [hud]);
   useEffect(() => {
     const fallbackHuman = unlockedHumanCharacters[0]?.id || CHESS_HUMAN_CHARACTER_OPTIONS[0]?.id || "default";
-    const fallbackHdri = unlockedHdris[0]?.id || POOL_ROYALE_HDRI_VARIANTS[0]?.id || "colorfulStudio";
     const savedHuman = typeof window !== "undefined" ? window.localStorage.getItem("tableTennisSelectedHumanCharacter") : null;
-    const savedHdri = typeof window !== "undefined" ? window.localStorage.getItem("tableTennisSelectedHdri") : null;
     setSelectedHumanCharacterId(
       savedHuman && unlockedHumanCharacters.some((entry) => entry.id === savedHuman) ? savedHuman : fallbackHuman
     );
-    setSelectedHdriId(savedHdri && unlockedHdris.some((entry) => entry.id === savedHdri) ? savedHdri : fallbackHdri);
-  }, [unlockedHdris, unlockedHumanCharacters]);
+  }, [unlockedHumanCharacters]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     if (selectedHumanCharacterId) window.localStorage.setItem("tableTennisSelectedHumanCharacter", selectedHumanCharacterId);
-    if (selectedHdriId) window.localStorage.setItem("tableTennisSelectedHdri", selectedHdriId);
-  }, [selectedHdriId, selectedHumanCharacterId]);
+  }, [selectedHumanCharacterId]);
 
 
   const selectedHumanOption = useMemo(
     () => unlockedHumanCharacters.find((option) => option.id === selectedHumanCharacterId) || unlockedHumanCharacters[0],
     [selectedHumanCharacterId, unlockedHumanCharacters]
   );
-  const selectedHdriOption = useMemo(
-    () => unlockedHdris.find((option) => option.id === selectedHdriId) || unlockedHdris[0],
-    [selectedHdriId, unlockedHdris]
-  );
-
   useEffect(() => {
     const host = hostRef.current;
     const canvas = canvasRef.current;
@@ -1486,34 +1462,11 @@ export default function MobileRealisticTableTennisGame() {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    pmrem.compileEquirectangularShader();
-
     const scene = new THREE.Scene();
     scene.fog = null;
-    let activeEnvMap: THREE.Texture | null = null;
-    const hdriLoader = new RGBELoader().setDataType(THREE.HalfFloatType).setCrossOrigin("anonymous");
-    const hdriCandidateUrls = selectedHdriOption?.assetId ? [
-      `https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/4k/${selectedHdriOption.assetId}_4k.hdr`,
-      `https://dl.polyhaven.org/file/ph-assets/HDRIs/exr/4k/${selectedHdriOption.assetId}_4k.exr`,
-      ...DEFAULT_HDRI_URLS
-    ] : DEFAULT_HDRI_URLS;
-    const loadHdri = (idx = 0) => {
-      const url = hdriCandidateUrls[idx];
-      if (!url) return;
-      hdriLoader.load(url, (hdrTex) => {
-        const env = pmrem.fromEquirectangular(hdrTex).texture;
-        hdrTex.dispose();
-        if (activeEnvMap) activeEnvMap.dispose();
-        activeEnvMap = env;
-        scene.environment = env;
-        scene.background = env;
-        scene.backgroundBlurriness = 0;
-        scene.backgroundIntensity = 1.0;
-        scene.environmentIntensity = 1.0;
-      }, undefined, () => loadHdri(idx + 1));
-    };
-    loadHdri();
+    const venue = installTonPlayGramArena(scene, renderer, {
+      game: "Table Tennis Royal", radius: CFG.tableL * 1.36, floorY: 0
+    });
 
     const camera = new THREE.PerspectiveCamera(46, 1, 0.03, 36);
     const cameraTarget = new THREE.Vector3(0, CFG.tableY + 0.22, -0.08);
@@ -1591,6 +1544,7 @@ export default function MobileRealisticTableTennisGame() {
     const awardPoint = (winner: PlayerSide, reason: PointReason) => {
       if (pointLock) return;
       pointLock = true;
+      venue.cheer();
       pointLockT = 1.35;
       replayT = 0.82;
       replayIndex = 0;
@@ -2000,9 +1954,8 @@ export default function MobileRealisticTableTennisGame() {
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerup", onPointerUp);
       canvas.removeEventListener("pointercancel", onPointerUp);
+      venue.dispose();
       renderer.dispose();
-      if (activeEnvMap) activeEnvMap.dispose();
-      pmrem.dispose();
       scene.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
         if (mesh.isMesh) {
@@ -2013,7 +1966,7 @@ export default function MobileRealisticTableTennisGame() {
         }
       });
     };
-  }, [graphicsId, selectedHdriOption?.assetId, selectedHumanOption?.id]);
+  }, [graphicsId, selectedHumanOption?.id]);
 
   return (
     <div style={{ position: "fixed", inset: 0, overflow: "hidden", background: "#091014", touchAction: "none", userSelect: "none" }}>
@@ -2045,13 +1998,6 @@ export default function MobileRealisticTableTennisGame() {
             {unlockedHumanCharacters.map((option) => (
               <button key={option.id} type="button" onClick={() => setSelectedHumanCharacterId(option.id)} style={{ width: "100%", textAlign: "left", marginTop: 6, borderRadius: 10, border: "1px solid rgba(255,255,255,0.2)", background: selectedHumanCharacterId === option.id ? "rgba(255,255,255,0.24)" : "rgba(255,255,255,0.08)", color: "#fff", padding: "8px 10px", fontWeight: 700, display: "flex", alignItems: "center", gap: 8 }}>
                 {option.thumbnail ? <img src={option.thumbnail} alt={option.label} style={{ width: 28, height: 28, borderRadius: 6, objectFit: "cover" }} /> : <span>🙂</span>}
-                <span>{option.label}</span>
-              </button>
-            ))}
-            <div style={{ fontSize: 12, fontWeight: 800, opacity: 0.9, marginTop: 10 }}>HDRI</div>
-            {unlockedHdris.map((option) => (
-              <button key={option.id} type="button" onClick={() => setSelectedHdriId(option.id)} style={{ width: "100%", textAlign: "left", marginTop: 6, borderRadius: 10, border: "1px solid rgba(255,255,255,0.2)", background: selectedHdriId === option.id ? "rgba(255,255,255,0.24)" : "rgba(255,255,255,0.08)", color: "#fff", padding: "8px 10px", fontWeight: 700, display: "flex", alignItems: "center", gap: 8 }}>
-                {option.thumbnail ? <img src={option.thumbnail} alt={option.label} style={{ width: 28, height: 28, borderRadius: 6, objectFit: "cover" }} /> : <span>🌆</span>}
                 <span>{option.label}</span>
               </button>
             ))}

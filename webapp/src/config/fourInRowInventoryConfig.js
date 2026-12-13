@@ -109,7 +109,9 @@ export const FOUR_IN_ROW_BATTLE_OPTION_LABELS = Object.freeze({
   environmentHdri: Object.freeze(POOL_ROYALE_HDRI_VARIANTS.reduce((acc, variant) => ({ ...acc, [variant.id]: `${variant.name} HDRI` }), {}))
 })
 
-export const FOUR_IN_ROW_BATTLE_DEFAULT_LOADOUT = FOUR_IN_ROW_BATTLE_DEFAULT_UNLOCKS
+export const FOUR_IN_ROW_BATTLE_DEFAULT_LOADOUT = Object.freeze(
+  Object.fromEntries(Object.entries(FOUR_IN_ROW_BATTLE_DEFAULT_UNLOCKS).filter(([type]) => type !== 'environmentHdri'))
+)
 
 export const FOUR_IN_ROW_BATTLE_STORE_ITEMS = [
   ...MURLAN_TABLE_FINISHES.map((finish, idx) => ({
@@ -208,14 +210,5 @@ export const FOUR_IN_ROW_BATTLE_STORE_ITEMS = [
     thumbnail: style.thumbnail,
     swatches: [style.black, style.white],
     previewShape: 'piece'
-  })),
-  ...POOL_ROYALE_HDRI_VARIANTS.slice(1).map((variant, idx) => ({
-    id: `fourinrow-hdri-${variant.id}`,
-    type: 'environmentHdri',
-    optionId: variant.id,
-    name: `${variant.name} HDRI`,
-    price: 780 + idx * 60,
-    description: `Arena lighting profile based on ${variant.name}.`,
-    thumbnail: variant.thumbnail || swatchThumbnail(variant.swatches || ['#1f2937', '#0f172a'])
   }))
 ]

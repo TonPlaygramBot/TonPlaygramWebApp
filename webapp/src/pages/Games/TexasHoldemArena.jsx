@@ -4,8 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
-import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
-import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
+import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
 import { applyRendererSRGB, applySRGBColorSpace } from '../../utils/colorSpace.js';
@@ -36,8 +35,7 @@ import {
 } from '../../utils/tableCustomizationOptions.js';
 import { hslToHexNumber, WOOD_FINISH_PRESETS } from '../../utils/woodMaterials.js';
 import { getGameVolume, isGameMuted } from '../../utils/sound.js';
-import { TEXAS_DEFAULT_HDRI_ID, TEXAS_HDRI_OPTIONS, TEXAS_TABLE_FINISH_OPTIONS } from '../../config/texasHoldemInventoryConfig.js';
-import { resolveTexasHoldemHdriUrl } from '../../utils/texasHoldemHdriPreload.js';
+import { TEXAS_TABLE_FINISH_OPTIONS } from '../../config/texasHoldemInventoryConfig.js';
 import GiftPopup from '../../components/GiftPopup.jsx';
 import InfoPopup from '../../components/InfoPopup.jsx';
 import { refreshSocketAuthIdentity, socket } from '../../utils/socket.js';
@@ -396,65 +394,10 @@ const CHAIR_MODEL_URLS = [
 
 const DRACO_DECODER_PATH = '/vendor/three/examples/jsm/libs/draco/gltf/';
 const BASIS_TRANSCODER_PATH = '/vendor/three/examples/jsm/libs/basis/';
-const HDRI_RESOLUTION_STORAGE_KEY = 'texasHoldemHdriResolution';
-const HDRI_RESOLUTION_OPTIONS = Object.freeze([
-  { id: '2k', label: '2K' },
-  { id: '4k', label: '4K' },
-  { id: '8k', label: '8K' }
-]);
-const HDRI_RESOLUTION_OPTION_MAP = Object.freeze(
-  HDRI_RESOLUTION_OPTIONS.reduce((acc, option) => {
-    acc[option.id] = option;
-    return acc;
-  }, {})
-);
-const DEFAULT_HDRI_RESOLUTION_ID = '2k';
-const HDRI_ENV_CACHE_LIMIT = 4;
 const DEFAULT_TABLE_THEME_ID = TEXAS_TABLE_THEME_OPTIONS[0]?.id ?? 'murlan-default';
-const TEXAS_DEFAULT_HDRI_INDEX = Math.max(
-  0,
-  TEXAS_HDRI_OPTIONS.findIndex((variant) => variant.id === TEXAS_DEFAULT_HDRI_ID)
-);
 let sharedKtx2Loader = null;
 let hasDetectedKtx2Support = false;
 const POLYHAVEN_MODEL_CACHE = new Map();
-const HDRI_ENVIRONMENT_CACHE = new Map();
-
-function rememberHdriEnvironment(cacheKey, payload) {
-  if (!cacheKey || !payload?.envMap) return;
-  if (HDRI_ENVIRONMENT_CACHE.has(cacheKey)) {
-    HDRI_ENVIRONMENT_CACHE.delete(cacheKey);
-  }
-  HDRI_ENVIRONMENT_CACHE.set(cacheKey, payload);
-  while (HDRI_ENVIRONMENT_CACHE.size > HDRI_ENV_CACHE_LIMIT) {
-    const oldestKey = HDRI_ENVIRONMENT_CACHE.keys().next().value;
-    if (!oldestKey) break;
-    const oldest = HDRI_ENVIRONMENT_CACHE.get(oldestKey);
-    oldest?.envMap?.dispose?.();
-    HDRI_ENVIRONMENT_CACHE.delete(oldestKey);
-  }
-}
-
-function withHdriResolutionPreferences(variant, preferredResolutions = [], fallbackResolution = null) {
-  if (!variant) return null;
-  const basePreferred =
-    Array.isArray(variant.preferredResolutions) && variant.preferredResolutions.length
-      ? variant.preferredResolutions
-      : [DEFAULT_HDRI_RESOLUTION_ID];
-  const requested = Array.isArray(preferredResolutions)
-    ? preferredResolutions.filter((res) => typeof res === 'string' && res.length)
-    : [];
-  const mergedPreferred = Array.from(new Set([...requested, ...basePreferred]));
-  const normalizedFallback =
-    fallbackResolution && typeof fallbackResolution === 'string'
-      ? fallbackResolution
-      : mergedPreferred[0] || basePreferred[0] || DEFAULT_HDRI_RESOLUTION_ID;
-  return {
-    ...variant,
-    preferredResolutions: mergedPreferred,
-    fallbackResolution: normalizedFallback
-  };
-}
 
 function ensureKtx2SupportDetection(renderer = null) {
   if (!sharedKtx2Loader || hasDetectedKtx2Support || !renderer) return;
@@ -610,8 +553,8 @@ const FRAME_RATE_OPTIONS = Object.freeze([
     fps: 60,
     renderScale: 1,
     pixelRatioCap: 1.4,
-    resolution: '2K texture pack • 60 FPS',
-    description: 'Balanced battery profile using Poly Haven 2K assets.'
+    resolution: '1× render scale',
+    description: 'Balanced battery use and smooth play.'
   },
   {
     id: 'qhd90',
@@ -619,8 +562,8 @@ const FRAME_RATE_OPTIONS = Object.freeze([
     fps: 90,
     renderScale: 1.12,
     pixelRatioCap: 1.55,
-    resolution: '4K texture pack • 90 FPS',
-    description: 'Sharper Poly Haven 4K assets at a 90 FPS target.'
+    resolution: '1.12× render scale',
+    description: 'Sharper edges on cards and chips.'
   },
   {
     id: 'uhd120',
@@ -628,34 +571,11 @@ const FRAME_RATE_OPTIONS = Object.freeze([
     fps: 120,
     renderScale: 1.3,
     pixelRatioCap: 1.85,
-    resolution: '8K texture pack • 120 FPS',
-    description: 'Poly Haven 8K assets at a 120 FPS target.'
+    resolution: '1.3× render scale',
+    description: 'Maximum detail on high-refresh displays.'
   }
 ]);
 const DEFAULT_FRAME_RATE_ID = 'qhd90';
-const HDRI_RESOLUTION_POLICY_BY_FPS = Object.freeze([
-  Object.freeze({ minFps: 120, preferredResolutions: Object.freeze(['8k', '4k', '2k']), fallbackResolution: '4k' }),
-  Object.freeze({ minFps: 90, preferredResolutions: Object.freeze(['4k', '2k']), fallbackResolution: '2k' }),
-  Object.freeze({ minFps: 0, preferredResolutions: Object.freeze(['2k', '1k']), fallbackResolution: '1k' })
-]);
-
-function resolveHdriResolutionProfileForGraphics(frameRateOptionId) {
-  const frameRate = FRAME_RATE_OPTIONS.find((option) => option.id === frameRateOptionId);
-  const fps = Number.isFinite(frameRate?.fps) ? frameRate.fps : 60;
-  const policy =
-    HDRI_RESOLUTION_POLICY_BY_FPS.find((entry) => fps >= entry.minFps) ??
-    HDRI_RESOLUTION_POLICY_BY_FPS[HDRI_RESOLUTION_POLICY_BY_FPS.length - 1];
-  const primary = policy?.preferredResolutions?.[0];
-  const normalizedPrimary = HDRI_RESOLUTION_OPTION_MAP[primary]?.id || DEFAULT_HDRI_RESOLUTION_ID;
-  const fallback = (policy?.preferredResolutions || []).filter(
-    (value) => value && value !== normalizedPrimary
-  );
-  return {
-    primary: normalizedPrimary,
-    fallback,
-    fallbackResolution: policy?.fallbackResolution || fallback[0] || normalizedPrimary
-  };
-}
 
 const POT_SCATTER_LAYOUT = Object.freeze({
   perRow: 24,
@@ -754,8 +674,7 @@ const DEFAULT_APPEARANCE = {
   chairTheme: 0,
   tableTheme: 0,
   tableFinish: 0,
-  tableShape: Math.max(0, TABLE_SHAPE_OPTIONS.findIndex((option) => option.id === 'hexagonTable')),
-  environmentHdri: TEXAS_DEFAULT_HDRI_INDEX
+  tableShape: Math.max(0, TABLE_SHAPE_OPTIONS.findIndex((option) => option.id === 'hexagonTable'))
 };
 
 const CUSTOMIZATION_SECTIONS = [
@@ -764,8 +683,7 @@ const CUSTOMIZATION_SECTIONS = [
   { key: 'chairTheme', label: 'Chairs', options: TEXAS_CHAIR_THEME_OPTIONS },
   { key: 'tableCloth', label: 'Table Cloth', options: TABLE_CLOTH_OPTIONS },
   { key: 'tableShape', label: 'Table Shape', options: TABLE_SHAPE_OPTIONS },
-  { key: 'cards', label: 'Cards', options: CARD_THEMES },
-  { key: 'environmentHdri', label: 'HDRI Environment', options: TEXAS_HDRI_OPTIONS }
+  { key: 'cards', label: 'Cards', options: CARD_THEMES }
 ];
 const TABLE_STYLE_MENU_THEME_IDS = new Set(['murlan-default', 'diamondEdge', 'ovalTable', 'hexagonTable']);
 const TABLE_STYLE_MENU_SHAPE_IDS = new Set(['classicOctagon', 'grandOval', 'diamondEdge', 'hexagonTable']);
@@ -1018,8 +936,7 @@ function normalizeAppearance(value = {}) {
     ['chairTheme', TEXAS_CHAIR_THEME_OPTIONS.length],
     ['tableTheme', TEXAS_TABLE_THEME_OPTIONS.length],
     ['tableShape', TABLE_SHAPE_OPTIONS.length],
-    ['cards', CARD_THEMES.length],
-    ['environmentHdri', TEXAS_HDRI_OPTIONS.length]
+    ['cards', CARD_THEMES.length]
   ];
   entries.forEach(([key, max]) => {
     const raw = Number(value?.[key]);
@@ -1462,120 +1379,6 @@ async function buildTableForTheme({
   }
 
   return tableInfo;
-}
-
-async function createFallbackHdriEnvironment(renderer) {
-  if (!renderer) return null;
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  pmrem.compileEquirectangularShader();
-  const hemi = new THREE.HemisphereLight(0x94a3b8, 0x0f172a, 1.05);
-  const floor = new THREE.Mesh(
-    new THREE.CircleGeometry(6, 24),
-    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.78, metalness: 0.05 })
-  );
-  floor.rotation.x = -Math.PI / 2;
-  const tempScene = new THREE.Scene();
-  tempScene.add(hemi);
-  tempScene.add(floor);
-  const { texture } = pmrem.fromScene(tempScene);
-  texture.name = 'texas-holdem-fallback-env';
-  pmrem.dispose();
-  floor.geometry.dispose();
-  floor.material.dispose();
-  return { envMap: texture, url: null };
-}
-
-async function loadPolyHavenHdriEnvironment(renderer, config = {}, preferredResolutions = [DEFAULT_HDRI_RESOLUTION_ID, '2k', '1k']) {
-  if (!renderer) return null;
-  const preferredKey = Array.isArray(preferredResolutions) && preferredResolutions.length
-    ? preferredResolutions.join(',')
-    : DEFAULT_HDRI_RESOLUTION_ID;
-  const cacheKey = `${String(config?.id || config?.assetId || config?.fallbackUrl || 'fallback')}|${preferredKey}`;
-  const cached = HDRI_ENVIRONMENT_CACHE.get(cacheKey);
-  if (cached?.envMap) {
-    rememberHdriEnvironment(cacheKey, cached);
-    return { ...cached, fromCache: true, cacheKey };
-  }
-  const requestedResolutions = Array.isArray(preferredResolutions) && preferredResolutions.length
-    ? preferredResolutions
-    : [DEFAULT_HDRI_RESOLUTION_ID, '2k', '1k'];
-  const urlCandidates = [];
-  for (let idx = 0; idx < requestedResolutions.length; idx += 1) {
-    const nextPreferred = requestedResolutions.slice(idx);
-    if (!nextPreferred.length) continue;
-    const resolved = await resolveTexasHoldemHdriUrl(config, nextPreferred);
-    if (typeof resolved === 'string' && resolved.length) {
-      urlCandidates.push(resolved);
-    }
-  }
-  const dedupedUrlCandidates = Array.from(new Set(urlCandidates));
-  const resolveFallback = async () => {
-    try {
-      return await createFallbackHdriEnvironment(renderer);
-    } catch (error) {
-      console.warn('Failed to build fallback HDRI environment', error);
-      return null;
-    }
-  };
-  const loadTextureWithRetry = (resourceUrl, attempt = 0) =>
-    new Promise((resolve) => {
-      const lowerUrl = `${resourceUrl ?? ''}`.toLowerCase();
-      const useExr = lowerUrl.endsWith('.exr');
-      const loader = useExr ? new EXRLoader() : new RGBELoader();
-      loader.setCrossOrigin?.('anonymous');
-      loader.load(
-        resourceUrl,
-        (texture) => resolve({ texture, error: null }),
-        undefined,
-        (error) => {
-          if (attempt < 2) {
-            const retryDelayMs = 200 + attempt * 250;
-            window.setTimeout(() => {
-              resolve(loadTextureWithRetry(resourceUrl, attempt + 1));
-            }, retryDelayMs);
-            return;
-          }
-          resolve({ texture: null, error });
-        }
-      );
-    });
-
-  return new Promise((resolve) => {
-    if (!dedupedUrlCandidates.length) {
-      resolveFallback().then(resolve);
-      return;
-    }
-    const tryLoadFromCandidate = async (candidateIdx = 0) => {
-      const activeUrl = dedupedUrlCandidates[candidateIdx];
-      if (!activeUrl) {
-        const fallbackEnv = await resolveFallback();
-        resolve(fallbackEnv);
-        return;
-      }
-      const { texture, error } = await loadTextureWithRetry(activeUrl);
-      if (!texture) {
-        const isLastCandidate = candidateIdx >= dedupedUrlCandidates.length - 1;
-        if (!isLastCandidate) {
-          await tryLoadFromCandidate(candidateIdx + 1);
-          return;
-        }
-        console.warn('Failed to load Poly Haven HDRI', error);
-        const fallbackEnv = await resolveFallback();
-        resolve(fallbackEnv);
-        return;
-      }
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      pmrem.compileEquirectangularShader();
-      const envMap = pmrem.fromEquirectangular(texture).texture;
-      envMap.name = `${config?.assetId ?? 'polyhaven'}-env`;
-      texture.dispose();
-      pmrem.dispose();
-      const result = { envMap, url: activeUrl, fromCache: false, cacheKey };
-      rememberHdriEnvironment(cacheKey, result);
-      resolve(result);
-    };
-    void tryLoadFromCandidate(0);
-  });
 }
 
 function adjustHexColor(hex, amount) {
@@ -3257,6 +3060,9 @@ function TexasHoldemArena({ search }) {
   const [sliderValue, setSliderValue] = useState(0);
   const [overheadView, setOverheadView] = useState(false);
   const [overheadZoom, setOverheadZoom] = useState(OVERHEAD_ZOOM_DEFAULT);
+  // The renderer and its input listeners outlive camera mode changes.
+  const overheadViewRef = useRef(overheadView);
+  const overheadZoomRef = useRef(overheadZoom);
   const [appearance, setAppearance] = useState(() => {
     if (typeof window === 'undefined') return { ...DEFAULT_APPEARANCE };
     try {
@@ -3271,11 +3077,6 @@ function TexasHoldemArena({ search }) {
   });
   const [turnCountdown, setTurnCountdown] = useState(TURN_DURATION);
   const appearanceRef = useRef(appearance);
-  const hdriVariantRef = useRef(TEXAS_HDRI_OPTIONS[TEXAS_DEFAULT_HDRI_INDEX] ?? TEXAS_HDRI_OPTIONS[0] ?? null);
-  const disposeEnvironmentRef = useRef(null);
-  const envTextureRef = useRef(null);
-  const hdriApplyRequestRef = useRef(0);
-  const hdriFallbackRetryCountRef = useRef(0);
   const ensureAppearanceUnlocked = useCallback(
     (value = DEFAULT_APPEARANCE) => {
       const normalized = normalizeAppearance(value);
@@ -3286,8 +3087,7 @@ function TexasHoldemArena({ search }) {
         chairTheme: TEXAS_CHAIR_THEME_OPTIONS,
         tableTheme: TEXAS_TABLE_THEME_OPTIONS,
         tableShape: TABLE_SHAPE_OPTIONS,
-        cards: CARD_THEMES,
-        environmentHdri: TEXAS_HDRI_OPTIONS
+        cards: CARD_THEMES
       };
       let changed = false;
       const next = { ...normalized };
@@ -3361,21 +3161,6 @@ function TexasHoldemArena({ search }) {
     () => frameRateOptions.find((opt) => opt.id === frameRateId) ?? frameRateOptions[0],
     [frameRateId, frameRateOptions]
   );
-  const hdriResolutionProfile = useMemo(
-    () => resolveHdriResolutionProfileForGraphics(frameRateId),
-    [frameRateId]
-  );
-  const hdriResolutionId = hdriResolutionProfile.primary;
-  const preferredHdriResolutions = useMemo(() => {
-    const normalized = HDRI_RESOLUTION_OPTION_MAP[hdriResolutionId]?.id || DEFAULT_HDRI_RESOLUTION_ID;
-    const explicit = [normalized, ...(hdriResolutionProfile.fallback || [])].filter(Boolean);
-    return explicit.length ? Array.from(new Set(explicit)) : [DEFAULT_HDRI_RESOLUTION_ID];
-  }, [hdriResolutionId, hdriResolutionProfile]);
-  const preferredHdriResolutionsRef = useRef(preferredHdriResolutions);
-  const loadedHdriResolutionIdRef = useRef(null);
-  useEffect(() => {
-    preferredHdriResolutionsRef.current = preferredHdriResolutions;
-  }, [preferredHdriResolutions]);
   const frameQualityProfile = useMemo(() => {
     const option = activeFrameRateOption ?? frameRateOptions[0];
     const fallback = frameRateOptions[0];
@@ -3432,13 +3217,6 @@ function TexasHoldemArena({ search }) {
       console.warn("Failed to persist Texas Hold'em graphics", error);
     }
   }, [frameRateId]);
-  useEffect(() => {
-    try {
-      window.localStorage?.setItem(HDRI_RESOLUTION_STORAGE_KEY, hdriResolutionId);
-    } catch (error) {
-      console.warn("Failed to persist Texas Hold'em HDRI resolution", error);
-    }
-  }, [hdriResolutionId]);
   const [configOpen, setConfigOpen] = useState(false);
   const timerRef = useRef(null);
   const turnIntervalRef = useRef(null);
@@ -3868,14 +3646,6 @@ function TexasHoldemArena({ search }) {
     const clothOption = TABLE_CLOTH_OPTIONS[safe.tableCloth] ?? TABLE_CLOTH_OPTIONS[0];
     const baseOption = TABLE_BASE_OPTIONS[safe.tableBase] ?? TABLE_BASE_OPTIONS[0];
     const chairOption = TEXAS_CHAIR_THEME_OPTIONS[safe.chairTheme] ?? TEXAS_CHAIR_THEME_OPTIONS[0];
-    const environmentOption =
-      withHdriResolutionPreferences(
-        TEXAS_HDRI_OPTIONS[safe.environmentHdri] ??
-          TEXAS_HDRI_OPTIONS[TEXAS_DEFAULT_HDRI_INDEX] ??
-          TEXAS_HDRI_OPTIONS[0],
-        preferredHdriResolutionsRef.current,
-        hdriResolutionProfile.fallbackResolution
-      );
     const { option: shapeOption, rotationY } = getEffectiveShapeConfig(
       safe.tableShape,
       effectivePlayerCount
@@ -4043,19 +3813,7 @@ function TexasHoldemArena({ search }) {
         applyThemeToMesh(mesh, { rank: 'A', suit: 'S' });
       }
     });
-    const currentHdriResolutionId =
-      HDRI_RESOLUTION_OPTION_MAP[hdriResolutionId]?.id || DEFAULT_HDRI_RESOLUTION_ID;
-    if (
-      environmentOption &&
-      (
-        !envTextureRef.current ||
-        (hdriVariantRef.current?.id || hdriVariantRef.current?.assetId) !== (environmentOption.id || environmentOption.assetId) ||
-        loadedHdriResolutionIdRef.current !== currentHdriResolutionId
-      )
-    ) {
-      void applyHdriEnvironment(environmentOption);
-    }
-  }, [appearance, effectivePlayerCount, hdriResolutionId]);
+  }, [appearance, effectivePlayerCount]);
 
   const renderPreview = useCallback((type, option) => {
     switch (type) {
@@ -4186,24 +3944,6 @@ function TexasHoldemArena({ search }) {
           </div>
         );
       }
-      case 'environmentHdri':
-        return (
-          <div className="relative h-14 w-full overflow-hidden rounded-xl border border-white/10 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900">
-            {option?.thumbnail ? (
-              <img
-                src={option.thumbnail}
-                alt={option?.name || option?.label || 'HDRI'}
-                className="absolute inset-0 h-full w-full object-cover"
-                loading="lazy"
-              />
-            ) : (
-              <div className="absolute inset-0 flex items-center justify-center text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-emerald-100/80">
-                {option?.name || option?.label || 'HDRI'}
-              </div>
-            )}
-            <div className="absolute inset-0 bg-gradient-to-tr from-white/5 via-transparent to-black/40" />
-          </div>
-        );
       case 'tableShape': {
         const previewStyle = option.preview || {};
         return (
@@ -4265,83 +4005,6 @@ function TexasHoldemArena({ search }) {
     applyRendererQuality();
   }, [applyRendererQuality, frameQualityProfile]);
 
-  const applyHdriEnvironment = useCallback(
-    async (variantConfig = hdriVariantRef.current || TEXAS_HDRI_OPTIONS[TEXAS_DEFAULT_HDRI_INDEX] || TEXAS_HDRI_OPTIONS[0]) => {
-      const three = threeRef.current;
-      if (!three?.renderer || !three.scene) return;
-      const activeVariant = variantConfig || hdriVariantRef.current;
-      if (!activeVariant) return;
-      const activeVariantId = activeVariant.id || activeVariant.assetId;
-      const currentVariantId = hdriVariantRef.current?.id || hdriVariantRef.current?.assetId;
-      const currentHdriResolutionId =
-        HDRI_RESOLUTION_OPTION_MAP[hdriResolutionId]?.id || DEFAULT_HDRI_RESOLUTION_ID;
-      if (
-        envTextureRef.current &&
-        activeVariantId &&
-        currentVariantId === activeVariantId &&
-        loadedHdriResolutionIdRef.current === currentHdriResolutionId
-      ) {
-        return;
-      }
-      const requestToken = (hdriApplyRequestRef.current || 0) + 1;
-      hdriApplyRequestRef.current = requestToken;
-      const envResult = await loadPolyHavenHdriEnvironment(
-        three.renderer,
-        activeVariant,
-        preferredHdriResolutionsRef.current
-      );
-      if (!envResult?.envMap) return;
-      const usedFallbackEnvironment = !envResult.url;
-      if (usedFallbackEnvironment) {
-        if (hdriFallbackRetryCountRef.current < 4) {
-          hdriFallbackRetryCountRef.current += 1;
-          const scheduledToken = requestToken;
-          window.setTimeout(() => {
-            if (hdriApplyRequestRef.current !== scheduledToken) return;
-            const latestVariant = hdriVariantRef.current || activeVariant;
-            void applyHdriEnvironment(latestVariant);
-          }, 1200);
-        }
-      } else {
-        hdriFallbackRetryCountRef.current = 0;
-      }
-      if (hdriApplyRequestRef.current !== requestToken) {
-        return;
-      }
-      const prevDispose = disposeEnvironmentRef.current;
-      const prevTexture = envTextureRef.current;
-      three.scene.environment = envResult.envMap;
-      three.scene.background = envResult.envMap;
-      if ('backgroundIntensity' in three.scene && typeof activeVariant?.backgroundIntensity === 'number') {
-        three.scene.backgroundIntensity = activeVariant.backgroundIntensity;
-      }
-      if (typeof activeVariant?.environmentIntensity === 'number') {
-        three.scene.environmentIntensity = activeVariant.environmentIntensity;
-      }
-      three.renderer.toneMappingExposure = activeVariant?.exposure ?? three.renderer.toneMappingExposure;
-      envTextureRef.current = envResult.envMap;
-      disposeEnvironmentRef.current = () => {
-        if (three.scene) {
-          if (three.scene.environment === envResult.envMap) {
-            three.scene.environment = null;
-          }
-          if (three.scene.background === envResult.envMap) {
-            three.scene.background = null;
-          }
-        }
-        if (!envResult.fromCache) {
-          envResult.envMap.dispose?.();
-        }
-      };
-      if (prevDispose && prevTexture !== envResult.envMap) {
-        prevDispose();
-      }
-      hdriVariantRef.current = activeVariant;
-      loadedHdriResolutionIdRef.current = usedFallbackEnvironment ? null : currentHdriResolutionId;
-    },
-    [hdriResolutionId]
-  );
-
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
@@ -4378,18 +4041,13 @@ function TexasHoldemArena({ search }) {
 
     const initialAppearanceRaw = normalizeAppearance(appearanceRef.current);
     const initialAppearance = enforceShapeForPlayers(initialAppearanceRaw, effectivePlayerCount);
-    const initialEnvironment =
-      withHdriResolutionPreferences(
-        TEXAS_HDRI_OPTIONS[initialAppearance.environmentHdri] ??
-          TEXAS_HDRI_OPTIONS[TEXAS_DEFAULT_HDRI_INDEX] ??
-          TEXAS_HDRI_OPTIONS[0],
-        preferredHdriResolutionsRef.current,
-        hdriResolutionProfile.fallbackResolution
-      );
+    let disposed = false;
+    const venue = installTonPlayGramArena(scene, renderer, {
+      game: 'Texas Hold’em', radius: ARENA_WALL_INNER_RADIUS, floorY: 0
+    });
 
     const arenaGroup = new THREE.Group();
     scene.add(arenaGroup);
-    hdriVariantRef.current = initialEnvironment;
 
     const initialTheme = TEXAS_TABLE_THEME_OPTIONS[initialAppearance.tableTheme] ?? TEXAS_TABLE_THEME_OPTIONS[0];
     const initialWood = resolveEffectiveWoodOption({
@@ -4622,20 +4280,12 @@ function TexasHoldemArena({ search }) {
     }
 
     (async () => {
-      const [hdriResult, chairBuildResult] = await Promise.allSettled([
-        applyHdriEnvironment(initialEnvironment),
-        buildChairTemplate(initialChair, renderer)
-      ]);
-      if (hdriResult.status === 'rejected') {
-        console.warn('Failed to apply HDR environment on arena boot', hdriResult.reason);
-      }
-      const chairBuild = chairBuildResult.status === 'fulfilled' ? chairBuildResult.value : null;
-      if (!chairBuild) {
-        if (chairBuildResult.status === 'rejected') {
-          console.error('Failed to build chair template', chairBuildResult.reason);
-        }
+      const chairBuild = await buildChairTemplate(initialChair, renderer);
+      if (disposed) {
+        if (chairBuild?.chairTemplate) disposeObjectResources(chairBuild.chairTemplate);
         return;
       }
+      if (!chairBuild) return;
       const chairTemplate = chairBuild.chairTemplate;
       const chairMaterials = chairBuild.materials;
       applyChairThemeMaterials({ chairMaterials }, initialChair, renderer);
@@ -4960,6 +4610,7 @@ function TexasHoldemArena({ search }) {
 
         threeRef.current = {
           renderer,
+          venue,
           scene,
           camera,
           chipFactory,
@@ -5001,7 +4652,6 @@ function TexasHoldemArena({ search }) {
       });
 
       orientHumanCards();
-      void applyHdriEnvironment(initialEnvironment);
     })().catch((error) => console.error('Failed to set up Texas Hold\'em arena', error));
 
     const element = renderer.domElement;
@@ -5067,13 +4717,13 @@ function TexasHoldemArena({ search }) {
         active: false,
         pointerIds: [],
         startDistance: 0,
-        startZoom: overheadZoom
+        startZoom: overheadZoomRef.current
       };
     };
 
     const beginPinchZoom = () => {
       const pointers = activePointersRef.current;
-      if (!overheadView || pointers.size < 2) {
+      if (!overheadViewRef.current || pointers.size < 2) {
         resetPinchState();
         return;
       }
@@ -5087,7 +4737,7 @@ function TexasHoldemArena({ search }) {
         active: true,
         pointerIds: [first.pointerId, second.pointerId],
         startDistance,
-        startZoom: overheadZoom
+        startZoom: overheadZoomRef.current
       };
       resetPointerState();
       applyHoverTarget(null);
@@ -5119,7 +4769,7 @@ function TexasHoldemArena({ search }) {
         x: event.clientX,
         y: event.clientY
       });
-      if (overheadView && activePointersRef.current.size >= 2) {
+      if (overheadViewRef.current && activePointersRef.current.size >= 2) {
         beginPinchZoom();
         return;
       }
@@ -5214,7 +4864,7 @@ function TexasHoldemArena({ search }) {
     const handlePointerUp = (event) => {
       activePointersRef.current.delete(event.pointerId);
       if (pinchZoomRef.current.active) {
-        if (activePointersRef.current.size >= 2 && overheadView) {
+        if (activePointersRef.current.size >= 2 && overheadViewRef.current) {
           beginPinchZoom();
         } else {
           resetPinchState();
@@ -5284,6 +4934,8 @@ function TexasHoldemArena({ search }) {
     animationRef.current = requestAnimationFrame(animate);
 
     return () => {
+      disposed = true;
+      venue.dispose();
       window.removeEventListener('resize', handleResize);
       cancelAnimationFrame(animationRef.current);
       stopCameraTurnAnimation();
@@ -5308,7 +4960,6 @@ function TexasHoldemArena({ search }) {
       resetPinchState();
       if (threeRef.current) {
         const {
-          renderer: r,
           scene: s,
           chipFactory: factory,
           seatGroups: seats,
@@ -5374,9 +5025,14 @@ function TexasHoldemArena({ search }) {
         turnIndicator?.parent?.remove(turnIndicator);
         disposeChairMaterials(chairMaterials);
         threeRef.current.tableInfo?.dispose?.();
-        disposeEnvironmentRef.current?.();
-        r.dispose();
+      } else {
+        // Exiting while chairs load still owns the synchronous scene resources.
+        raiseControls?.dispose?.();
+        cardGeometry.dispose();
+        tableInfo.dispose?.();
+        chipFactory.dispose();
       }
+      renderer.dispose();
       mount.removeChild(renderer.domElement);
       threeRef.current = null;
     };
@@ -5910,6 +5566,7 @@ function TexasHoldemArena({ search }) {
     if (!three) return;
     const { seatGroups, chipFactory, potStack, potLayout, arenaGroup } = three;
     const results = Array.isArray(gameState.winners) ? gameState.winners : [];
+    if (results.length) three.venue.cheer();
     const totalPot = results.reduce((sum, entry) => sum + Math.max(0, Math.round(entry?.amount ?? 0)), 0);
 
     const startingChips = {};
@@ -6398,6 +6055,8 @@ function TexasHoldemArena({ search }) {
   }, [handleChipClick, handleUndoChip]);
 
   useEffect(() => {
+    overheadViewRef.current = overheadView;
+    overheadZoomRef.current = overheadZoom;
     const controls = viewControlsRef.current;
     const mount = mountRef.current;
     const three = threeRef.current;
@@ -6539,16 +6198,7 @@ function TexasHoldemArena({ search }) {
               <div>
                 <p className="text-[10px] uppercase tracking-[0.35em] text-white/70">Graphics</p>
                 <p className="mt-1 text-[0.7rem] text-white/60">
-                  Graphics preset controls HDRI automatically: 60 Hz → 2K, 90 Hz → 4K, 120 Hz → 8K with lower fallback if needed.
-                </p>
-              </div>
-              <div className="space-y-2">
-                <p className="text-[10px] uppercase tracking-[0.2em] text-white/60">HDRI Resolution</p>
-                <div className="rounded-xl border border-sky-300/40 bg-sky-300/10 px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.22em] text-sky-100">
-                  {HDRI_RESOLUTION_OPTION_MAP[hdriResolutionId]?.label || '2K'} HDRI
-                </div>
-                <p className="text-[10px] uppercase tracking-[0.2em] text-white/45">
-                  Controlled by your selected graphics preset.
+                  TonPlayGram Arena · {activeFrameRateOption.label}
                 </p>
               </div>
               <div className="grid gap-2">

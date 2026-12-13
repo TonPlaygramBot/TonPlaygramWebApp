@@ -19,6 +19,6 @@ The portrait interface has a compact top scoreboard, five labeled controls with 
 
 ## Review
 
-`webapp/air-hockey-review.html` mounts the production component. `node scripts/build-air-hockey-preview.mjs` creates the in-chat portrait preview from the same production game, camera, control and collision code. The inline preview embeds the GLB, substitutes local audio, omits the external HDRI picker, and replaces live services with a notice. It can render the same scene in software if the preview frame has no WebGL context. Those substitutions are only in the preview build, not the production game.
+`webapp/air-hockey-review.html` mounts the production component. `node scripts/build-air-hockey-preview.mjs` creates the in-chat portrait preview from the same production game, camera, control and collision code. The inline preview embeds the GLB, substitutes local audio and replaces live services with a notice. It can render the same scene in software if the preview frame has no WebGL context. Those substitutions are only in the preview build, not the production game.
 
 The `assets/airhockey` path is already included in the existing Air Hockey game-pack definition. No changes to Pool Royal's pack are required.

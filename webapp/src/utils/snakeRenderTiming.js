@@ -29,15 +29,3 @@ export function createSnakeFrameClock() {
     }
   };
 }
-
-export function updateSnakeHdriZoom(state, distance) {
-  const texture = state.texture;
-  if (!texture || !Number.isFinite(distance) || distance <= 0) return;
-  if (!state.baseDistance) state.baseDistance = distance;
-  const zoom = 1 / Math.max(0.7, Math.min(1.4, distance / state.baseDistance));
-  if (Math.abs(texture.repeat.x - zoom) < 0.0001) return;
-  texture.repeat.set(zoom, zoom);
-  texture.offset.set((1 - zoom) / 2, (1 - zoom) / 2);
-  // UV transforms update through the texture matrix. Setting needsUpdate here
-  // reuploads the HDRI and invalidates Three's environment cache every frame.
-}

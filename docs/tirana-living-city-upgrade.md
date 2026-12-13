@@ -15,14 +15,9 @@ This change updates the existing solo Street Career game and the shared city ren
 
 - Uses the existing original uniform and civilian GLBs with their original texture maps. Police now receive the same color-space and skin-material treatment as civilians. Materials are prepared once per source, shared by clones and released after the actors.
 - Civilian chant gestures and officer communication/cordon/traffic gestures are layered onto the actual skeletons. Locomotion remains driven by measured displacement and the original animations where available.
-- Replaces studio reflections with a locally served 1K outdoor HDRI through PMREM. The city's mapped buildings and dynamic sky remain the visible scene, and existing day/night/weather exposure still applies.
+- Generates reflections from a procedural sky and building silhouettes through PMREM. The city's mapped buildings and dynamic sky remain the visible scene, and existing day/night/weather exposure still applies.
 - Human and force loaders support local Draco, Basis/KTX2 and Meshopt decoding, with bounded worker pools. Existing character LOD, animation distance limits and graphics presets remain active.
 - Ordinary civilian labels are hidden; shopkeeper labels remain available. Emergency vehicle lights depend on response status instead of flashing continuously on every patrol.
-
-The new original asset is **Urban Street 04**, by Andreas Mischok, published by Poly Haven under CC0. It is used only for reflection lighting, not as a depiction of Tirana. The adjacent `outdoor-lighting-source.json` records its URL, SHA-256 and byte size.
-
-- Asset: https://polyhaven.com/a/urban_street_04
-- License: https://polyhaven.com/license
 
 ## Portrait review
 

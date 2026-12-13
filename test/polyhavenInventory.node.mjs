@@ -151,15 +151,17 @@ test('red leather inventory chooses the default glTF coll1 variant at every reso
   }
 });
 
-test('all 63 standalone Domino thumbnail query URLs are distinct from shared thumbnails', async () => {
+test('all 26 remaining Domino furniture and wood thumbnails keep their distinct resolutions', async () => {
   const inventory = await buildPolyhavenInventory();
   const groups = inventory.groups.filter(item => item.kind === 'thumbnail' && item.candidates[0].includes('width=512'));
-  assert.equal(groups.length, 63);
+  assert.equal(groups.length, 26);
+  assert.ok(!inventory.groups.some(item => item.kind === 'hdri' || item.assetId === 'neon_photostudio'));
+  assert.ok(!inventory.metadataRequests.some(item => item.url.includes('neon_photostudio')));
   assert.ok(groups.every(item => item.essential && item.candidates[0].endsWith('?width=512&height=512')));
   for (const id of ['ArmChair_01', 'BarberShopChair_01', 'GreenChair_01', 'SchoolChair_01', 'CoffeeTable_01']) {
     assert.ok(groups.some(item => item.candidates[0].includes(`/thumbs/${id}.png?`)));
   }
-  for (const [canonical, original] of [['countrytrax_midday', 'country_track_midday'], ['rosewood_veneer1', 'rosewood_veneer_01']]) {
+  for (const [canonical, original] of [['rosewood_veneer1', 'rosewood_veneer_01']]) {
     const item = groups.find(candidate => candidate.assetId === canonical);
     assert.ok(item.aliases.some(url => url.endsWith(`/${original}.png?width=512&height=512`)));
     assert.ok(!item.aliases.some(url => url.includes('width=256')));

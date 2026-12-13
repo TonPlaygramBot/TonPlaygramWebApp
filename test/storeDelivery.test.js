@@ -1,4 +1,5 @@
-import { applyStoreItemDelivery } from '../bot/routes/store.js';
+import { createMemoryUser, deleteMemoryUser, findMemoryUser } from '../bot/utils/memoryUserStore.js';
+import router, { applyStoreItemDelivery, includesRetiredEnvironment } from '../bot/routes/store.js';
 
 describe('applyStoreItemDelivery', () => {
   test('delivers Pool, Snooker, and Air Hockey unlocks and tracks unsupported items', () => {
@@ -41,4 +42,43 @@ describe('applyStoreItemDelivery', () => {
     expect(user.poolRoyalInventory.tableFinish).toContain('neo_carbon');
     expect(user.poolRoyalInventory.tableFinish.filter((entry) => entry === 'neo_carbon')).toHaveLength(1);
   });
+});
+
+test('rejects old rooms even when bundled with a valid item, preserving prior receipts', () => {
+  const item = { slug: 'poolroyale', type: 'tableFinish', optionId: 'neo_carbon' };
+  const old = { slug: 'poolroyale', type: 'environmentHdri', optionId: 'musicHall02' };
+  expect(includesRetiredEnvironment([item])).toBe(false);
+  expect(includesRetiredEnvironment([item, old])).toBe(true);
+  expect(includesRetiredEnvironment([{ ...item, optionId: 'custom-hdri:001' }])).toBe(true);
+  const user = { poolRoyalInventory: { environmentHdri: [old.optionId] } };
+  applyStoreItemDelivery(user, [item]);
+  expect(user.poolRoyalInventory.environmentHdri).toContain(old.optionId);
+});
+
+test.each(['/purchase', '/purchase-v2'])('%s leaves a stale mixed purchase untouched', async path => {
+  const original = process.env.MONGO_URI;
+  process.env.MONGO_URI = 'memory';
+  const { accountId } = createMemoryUser({ balance: 500 });
+  try {
+    const route = router.stack.find(layer => layer.route?.path === path).route;
+    const purchase = route.stack.at(-1).handle;
+    const req = { auth: { accountId }, body: { accountId, bundle: { items: [
+      { slug: 'poolroyale', type: 'cueStyle', optionId: 'carbon-matrix', price: 100 },
+      { slug: 'poolroyale', type: 'environmentHdri', optionId: 'musicHall02', price: 200 }
+    ] } } };
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+    await purchase(req, res);
+    expect(res.status).toHaveBeenCalledWith(410);
+    expect(findMemoryUser({accountId})).toMatchObject({balance:500, transactions:[]});
+    req.body.bundle.items.pop();
+    await purchase(req, res);
+    const saved = findMemoryUser({accountId});
+    expect(saved.balance).toBe(400);
+    expect(saved.transactions).toHaveLength(1);
+    expect(saved.poolRoyalInventory.cueStyle).toContain('carbon-matrix');
+  } finally {
+    deleteMemoryUser(accountId);
+    if (original === undefined) delete process.env.MONGO_URI;
+    else process.env.MONGO_URI = original;
+  }
 });

@@ -108,29 +108,6 @@ export async function buildPolyhavenInventory({ webappDir = WEBAPP } = {}) {
       trackMetadata(rawId, id);
     }
   };
-  const addHdri = (option, resolutions, source) => {
-    const assetId = canonicalPolyhavenId(option.assetId);
-    for (const resolution of unique(resolutions)) {
-      for (const format of ['hdr', 'exr']) {
-        const id = `polyhaven:hdri:${assetId}:${resolution}${format === 'hdr' ? '' : ':exr'}`;
-        const candidates = unique([option.assetUrls?.[resolution]?.endsWith(`.${format}`) ? option.assetUrls[resolution] : null,
-          `${DOWNLOAD}/HDRIs/${format}/${resolution}/${assetId}_${resolution}.${format}`]);
-        add({ id, kind: 'hdri', assetId, resolution, format, essential: format === 'hdr',
-          candidates, aliases: [`${DOWNLOAD}/HDRIs/${format}/${resolution}/${option.assetId}_${resolution}.${format}`].filter(url => !candidates.includes(url)),
-          sources: [source], ...(format === 'exr' ? { reason: 'Format-specific EXR fallback after HDR; decoded with EXRLoader, never interchangeable HDR bytes.' } : {}) });
-        trackMetadata(option.assetId, id);
-      }
-    }
-  };
-
-  // Pool's catalog is also used by Snake, Chess, Ludo, Checkers, Four in Row,
-  // Murlan. Murlan/Pool frame-rate profiles and Texas lobby preloading
-  // select all four resolutions; include them without adding unsupported 16k.
-  for (const option of pool.POOL_ROYALE_HDRI_VARIANTS) addHdri(option, RESOLUTIONS, 'shared game HDRI catalog / adaptive quality');
-  for (const option of texas.TEXAS_HDRI_OPTIONS) addHdri(option, RESOLUTIONS, 'Texas HDRI options / lobby preload');
-  for (const option of snooker.SNOOKER_ROYALE_HDRI_VARIANTS) addHdri(option, option.preferredResolutions || ['4k'], 'Snooker HDRI catalog');
-  for (const option of airHockey.AIR_HOCKEY_CUSTOMIZATION.environmentHdri) addHdri(option, option.preferredResolutions || ['4k'], 'Air Hockey HDRI catalog');
-
   for (const option of [...murlan.MURLAN_STOOL_THEMES, ...murlan.MURLAN_TABLE_THEMES,
     ...domino.DOMINO_ROYAL_CHAIR_THEMES, ...domino.DOMINO_ROYAL_TABLE_THEMES]) {
     if (option.source === 'polyhaven' && option.assetId) addModel(option.assetId, ['1k', '2k'], 'shared selectable chairs and tables');
@@ -175,11 +152,6 @@ export async function buildPolyhavenInventory({ webappDir = WEBAPP } = {}) {
       addModel(match[2], [match[1]], source);
       return;
     }
-    if ((match = url.match(/\/HDRIs\/(?:hdr|exr)\/(\dk)\/([^/]+)_\dk\.(hdr|exr)/i))) {
-      addHdri({ assetId: match[2] }, [match[1]], source);
-      if (match[3].toLowerCase() === 'exr') groups.get(`polyhaven:hdri:${canonicalPolyhavenId(match[2])}:${match[1]}:exr`).essential = true;
-      return;
-    }
     if ((match = url.match(/\/thumbs\/([^/?]+)\.png/i))) {
       const assetId = canonicalPolyhavenId(match[1]);
       const canonicalUrl = url.replace(`/thumbs/${match[1]}.png`, `/thumbs/${assetId}.png`);
@@ -187,7 +159,7 @@ export async function buildPolyhavenInventory({ webappDir = WEBAPP } = {}) {
         candidates: [canonicalUrl], aliases: url === canonicalUrl ? [] : [url], sources: [source] });
       return;
     }
-    if (/\.(?:png|jpe?g|hdr|exr|glb|gltf)(?:\?|$)/i.test(url)) {
+    if (/\.(?:png|jpe?g|glb|gltf)(?:\?|$)/i.test(url)) {
       const kind = /\/thumbs\//.test(url) ? 'thumbnail' : /\.gltf(?:\?|$)/.test(url) ? 'model' : 'image';
       add({ id: `polyhaven:${kind}:${url}`, kind, essential: true, candidates: [url], aliases: [], sources: [source], recursive: kind === 'model' });
     }
@@ -225,11 +197,8 @@ export async function buildPolyhavenInventory({ webappDir = WEBAPP } = {}) {
       const ids = new Set();
       const chairs = text.match(/const MURLAN_POLYHAVEN_CHAIR_THEMES\s*=\s*\[([\s\S]*?)\n\]\.map/);
       const tables = text.match(/const MURLAN_TABLE_THEMES\s*=\s*Object\.freeze\(\s*\[([\s\S]*?)\n\s*\]\.map/);
-      const environments = text.match(/const POOL_ROYALE_HDRI_VARIANTS\s*=\s*Object\.freeze\(\[([\s\S]*?)\n\]\);/);
       const wood = text.match(/function makeTableWoodOption\([\s\S]*?thumbnail:\s*POLYHAVEN_THUMB\(([\s\S]*?)\n\s*\)/);
-      for (const block of [chairs?.[1], environments?.[1]]) {
-        for (const match of (block || '').matchAll(/assetId:\s*['"]([^'"]+)['"]/g)) ids.add(match[1]);
-      }
+      for (const match of (chairs?.[1] || '').matchAll(/assetId:\s*['"]([^'"]+)['"]/g)) ids.add(match[1]);
       for (const match of (tables?.[1] || '').matchAll(/\bid:\s*['"]([^'"]+)['"]/g)) {
         if (match[1] !== 'murlan-default') ids.add(match[1]);
       }

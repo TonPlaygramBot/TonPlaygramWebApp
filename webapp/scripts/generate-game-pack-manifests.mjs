@@ -10,7 +10,7 @@ const DEFAULT_OUTPUT_DIR = path.join(DEFAULT_PUBLIC_DIR, 'pwa', 'game-packs');
 const SCHEMA_VERSION = 1;
 
 const PACKABLE_EXTENSIONS = new Set([
-  '.basis', '.bin', '.dds', '.exr', '.glb', '.gltf', '.hdr', '.json', '.ktx2', '.wasm'
+  '.basis', '.bin', '.dds', '.glb', '.gltf', '.json', '.ktx2', '.wasm'
 ]);
 
 import { GAME_PACK_DEFINITIONS, RUNTIME_MEDIA_EXTENSIONS } from '../src/pwa/gamePackDefinitions.js';

@@ -1,3 +1,4 @@
+import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
 import { useEffect } from 'react';
 
 import { DOMINO_ROYAL_INLINE_STYLE } from './dominoRoyalTemplate.js';
@@ -37,7 +38,7 @@ export default function DominoRoyalArena() {
         if (!active || !appRoot) return;
         window.__DOMINO_ROYAL_ENABLE_SEATED_HUMANS = false;
         window.__DOMINO_ROYAL_SOCKET__ = socket;
-        stopGame = startDominoRoyal();
+        stopGame = startDominoRoyal(installTonPlayGramArena);
         // Keep any status the game already set for its opening animation or turn.
         if (statusNode?.textContent === 'Loading Domino Royal…') statusNode.textContent = 'Ready';
       })

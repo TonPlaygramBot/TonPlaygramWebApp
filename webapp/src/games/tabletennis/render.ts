@@ -4,6 +4,7 @@ import { SoftwareRenderer } from './software';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { loadCharacter } from './assetLoader';
 import { buildArena } from './arena';
+import { installTonPlayGramArena } from '../shared/tonPlayGramArena.js';
 import { CHARACTERS } from './options';
 import { MatchState, Seat, side, clamp, HALF_LENGTH, HALF_WIDTH } from './engine';
 import { drillTarget } from './career';
@@ -51,9 +52,8 @@ export class TableTennisRenderer {
   resize: ResizeObserver;
   dead = false;
   seat: Seat = 0;
-  environment: THREE.Texture | null = null;
-  envId = '';
-  arena = buildArena();
+  arena: ReturnType<typeof buildArena>;
+  private venue?: ReturnType<typeof installTonPlayGramArena>;
 
   constructor(
     private host: HTMLElement,
@@ -99,7 +99,15 @@ export class TableTennisRenderer {
     const fill = new THREE.DirectionalLight(0x82d5ff, 0.45);
     fill.position.set(-3, 3, -3);
     this.scene.add(fill);
+    // The compatibility renderer projects triangles on the CPU, so keep
+    // its small concrete room. Both renderers use the same court barriers.
+    this.arena = buildArena(this.renderer instanceof SoftwareRenderer);
     this.stage.add(this.arena.root);
+    if (this.renderer instanceof THREE.WebGLRenderer) {
+      this.venue = installTonPlayGramArena(this.scene, this.renderer, {
+        game: 'Table Tennis Royal', radius: 6.45, floorY: -0.01
+      });
+    }
     this.table();
     const bmat = new THREE.MeshStandardMaterial({
       color: '#fff7dc',
@@ -252,11 +260,11 @@ export class TableTennisRenderer {
     g.add(grip);
     return g;
   }
+  cheer() {
+    this.venue?.cheer();
+  }
   async appearance(arena: string, characters: string[]) {
-    this.envId = arena;
     this.arena.setTheme(arena);
-    // Lighting and architecture are local geometry; no panoramic background.
-    this.scene.environment = null;
     await Promise.all([
       ...characters.map(async (id, n) => {
         const a = this.actors[n];
@@ -542,8 +550,8 @@ export class TableTennisRenderer {
         part.mesh.geometry = part.full;
         part.arms?.dispose();
       }
+    this.venue?.dispose();
     this.disposeObject(this.scene);
-    this.environment?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

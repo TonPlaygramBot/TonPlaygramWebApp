@@ -2,80 +2,66 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
-const file = new URL('../webapp/src/pages/Games/MurlanRoyaleArena.jsx', import.meta.url);
+const readGame = (name) => readFile(new URL(
+  '../webapp/src/pages/Games/' + name + 'Arena.jsx', import.meta.url
+), 'utf8');
+const murlan = await readGame('MurlanRoyale');
+const texas = await readGame('TexasHoldem');
 
-test('leaving the arena while lighting downloads prevents stale GPU work and retries', async () => {
-  const source = await readFile(file, 'utf8');
-  // Run the real browser-loader function with deferred texture callbacks, so the
-  // test needs neither a GPU, network requests, nor a match.
-  const start = source.indexOf('async function loadPolyHavenHdriEnvironment(');
-  const end = source.indexOf('\nasync function loadTexture(', start);
+for (const [name, source] of [['Murlan', murlan], ['Texas Hold’em', texas]]) {
+  test(name + ' has one local arena per scene and no pending lighting requests on exit', () => {
+    assert.doesNotMatch(source, /RGBELoader|EXRLoader|\.hdr\b|\.exr\b|hdri/i);
+    const match = source.match(/installTonPlayGramArena\(scene, renderer,/g);
+    assert.equal(match?.length, 1);
+    const install = source.indexOf(match[0]);
+    const cleanup = source.indexOf('return () => {', install);
+    const release = source.slice(cleanup).search(/venue\??\.dispose\(\)/);
+    assert.ok(cleanup > install);
+    assert.ok(release > 0 && release < source.slice(cleanup).search(/renderer\??\.dispose\??\.?\(\)/));
+    assert.match(source, /venue\??\.cheer\(\)/);
+  });
+}
+
+test('late Murlan model completion cannot add a table or trigger a fallback in a replacement venue', async () => {
+  // The scene is synchronous now. The table is still an async participant.
+  const start = murlan.indexOf('  const rebuildTable = useCallback(');
+  const end = murlan.indexOf('  const rebuildChairs = useCallback(', start);
   assert.ok(start >= 0 && end > start);
   const pending = [];
-  let disposed = 0;
-  let conversions = 0;
-  class Loader {
-    load(_url, onLoad) { pending.push(onLoad); }
-  }
-  class PMREMGenerator {
-    compileEquirectangularShader() {}
-    fromEquirectangular() { conversions++; return { texture: {} }; }
-    dispose() {}
-  }
-  const load = new Function(
-    'THREE', 'RGBELoader', 'EXRLoader', 'resolvePolyHavenHdriUrl', 'normalizeHdriResolutionId',
-    source.slice(start, end) + '\nreturn loadPolyHavenHdriEnvironment;'
-  )({ PMREMGenerator }, Loader, Loader, async () => 'https://example.invalid/studio.hdr', (x) => x);
-
-  let current = true;
-  const config = { assetId: 'studio', preferredResolutions: ['2k'] };
-  const oldLoad = load({}, config, () => current);
-  await Promise.resolve();
-  assert.equal(pending.length, 1);
-  current = false;
-  pending.shift()({ dispose() { disposed++; } });
-  assert.equal(await oldLoad, null);
-  assert.equal(pending.length, 0);
-  assert.equal(disposed, 1);
-  assert.equal(conversions, 0);
-
-  const currentLoad = load({}, config, () => true);
-  await Promise.resolve();
-  assert.equal(pending.length, 1);
-  pending.shift()({});
-  assert.equal((await currentLoad).envMap.name, 'studio-env');
-  assert.equal(conversions, 1);
+  const released = [];
+  const generation = {current:0};
+  const create = new Function(
+    'useCallback', 'threeStateRef', 'tableBuildTokenRef', 'activeTextureResolutionOrder',
+    'createPolyhavenInstance', 'TABLE_MODEL_TARGET_HEIGHT', 'disposeObjectResources',
+    'createMurlanStyleTable', murlan.slice(start, end) + '\nreturn rebuildTable;'
+  );
+  const store = {current:{arena:{add:assert.fail}, renderer:{}}};
+  const build = create(
+    fn=>fn, store, generation, [], () => new Promise(resolve=>pending.push(resolve)),
+    1, model=>released.push(model), assert.fail
+  );
+  const theme = {source:'polyhaven',assetId:'table'};
+  const job = build(theme, {}, {}, {});
+  assert.equal(pending.length,1);
+  const cleanup = murlan.slice(murlan.indexOf('    setup().catch('));
+  assert.match(cleanup,/\+\+tableBuildTokenRef\.current/);
+  generation.current++;
+  store.current = {arena:{add:assert.fail}, renderer:{}};
+  const previousModel = {};
+  pending.shift()(previousModel);
+  assert.equal(await job,null);
+  assert.deepEqual(released,[previousModel]);
+  assert.equal(store.current.tableInfo,undefined);
 });
 
-test('newer lighting stays in the current arena when an old request completes last', async () => {
-  const source = await readFile(file, 'utf8');
-  const start = source.indexOf('  const applyHdriEnvironment = useCallback(');
-  const end = source.indexOf('\n\n  useEffect(', start);
+test('late Texas chair completion releases the model without rebuilding the previous scene', async () => {
+  const start = texas.indexOf('      const chairBuild = await buildChairTemplate(initialChair, renderer);');
+  const end = texas.indexOf('      const chairTemplate = chairBuild.chairTemplate;',start);
   assert.ok(start >= 0 && end > start);
-  const renderer = { toneMappingExposure: 1 };
-  const threeStateRef = { current: { scene: {}, renderer } };
-  const pending = [];
-  const apply = new Function(
-    'useCallback', 'threeStateRef', 'environmentLoadTokenRef', 'hdriVariantRef',
-    'resolvedHdriResolution', 'activeHdriPolicy', 'buildHdriResolutionChain',
-    'loadPolyHavenHdriEnvironment', 'disposeEnvironmentRef', 'envTextureRef',
-    source.slice(start, end) + '\nreturn applyHdriEnvironment;'
-  )(
-    (callback) => callback,
-    threeStateRef, { current: 0 }, { current: {} },
-    '2k', {}, () => ['2k'],
-    () => new Promise((resolve) => pending.push(resolve)),
-    {}, {}
-  );
-  const slow = apply({ assetId: 'old' });
-  const fast = apply({ assetId: 'new' });
-  const newMap = {};
-  pending[1]({ envMap: newMap });
-  await fast;
-  let disposals = 0;
-  const oldMap = { dispose() { disposals++; } };
-  pending[0]({ envMap: oldMap, backgroundMap: oldMap });
-  await slow;
-  assert.equal(threeStateRef.current.scene.environment, newMap);
-  assert.equal(disposals, 1);
+  const run = new Function('buildChairTemplate', 'disposeObjectResources', 'initialChair', 'renderer',
+    'return (async () => { const disposed = true;\n'+texas.slice(start,end)+'\nthrow Error("stale scene"); })();');
+  const released = [];
+  const chair = {};
+  await run(async()=>({chairTemplate:chair}), obj=>released.push(obj), {}, {});
+  assert.deepEqual(released,[chair]);
 });

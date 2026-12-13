@@ -1,3 +1,4 @@
+import { arenaAssetFilter } from '../webapp/scripts/external-assets/retired-environments.mjs';
 import { promises as fs } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -27,7 +28,6 @@ const ALLOWED_EXTENSIONS = new Set([
   '.gif',
   '.glb',
   '.gltf',
-  '.hdr',
   '.html',
   '.jpeg',
   '.jpg',
@@ -50,7 +50,7 @@ const ALLOWED_EXTENSIONS = new Set([
   '.woff2'
 ]);
 
-async function collectFiles(currentDir) {
+async function collectFiles(currentDir, exclude) {
   const entries = await fs.readdir(currentDir, { withFileTypes: true });
   const files = [];
 
@@ -59,11 +59,11 @@ async function collectFiles(currentDir) {
     const relative = path.relative(publicDir, absolute).split(path.sep).join('/');
 
     if (entry.isDirectory()) {
-      files.push(...(await collectFiles(absolute)));
+      files.push(...(await collectFiles(absolute, exclude)));
       continue;
     }
 
-    if (EXCLUDED_FILENAMES.has(entry.name)) continue;
+    if (EXCLUDED_FILENAMES.has(entry.name) || exclude(relative)) continue;
 
     const extension = path.extname(entry.name).toLowerCase();
     if (!ALLOWED_EXTENSIONS.has(extension)) continue;
@@ -75,7 +75,8 @@ async function collectFiles(currentDir) {
 }
 
 async function buildOfflineManifest() {
-  const discovered = await collectFiles(publicDir);
+  const { exclude } = await arenaAssetFilter(publicDir);
+  const discovered = await collectFiles(publicDir, exclude);
   const unique = Array.from(new Set([...BASE_ENTRIES, ...discovered])).sort();
 
   await fs.writeFile(offlineManifestPath, `${JSON.stringify(unique, null, 2)}\n`);

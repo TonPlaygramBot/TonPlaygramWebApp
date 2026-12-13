@@ -37,7 +37,6 @@ import {
   addTransaction,
   unseatTable
 } from "../../utils/api.js";
-import { POOL_ROYALE_DEFAULT_HDRI_ID, POOL_ROYALE_HDRI_VARIANTS } from "../../config/poolRoyaleInventoryConfig.js";
 import { MURLAN_STOOL_THEMES, MURLAN_TABLE_THEMES } from "../../config/murlanThemes.js";
 import { polyHavenThumb } from "../../config/storeThumbnails.js";
 import {
@@ -749,12 +748,6 @@ const SNAKE_SKIN_OPTIONS = Object.freeze([
 
 const TABLE_THEME_OPTIONS = Object.freeze(MURLAN_TABLE_THEMES);
 const STOOL_THEME_OPTIONS = Object.freeze(MURLAN_STOOL_THEMES);
-const HDRI_OPTIONS = Object.freeze(POOL_ROYALE_HDRI_VARIANTS);
-const DEFAULT_HDRI_INDEX = Math.max(
-  0,
-  HDRI_OPTIONS.findIndex((variant) => variant.id === POOL_ROYALE_DEFAULT_HDRI_ID)
-);
-
 const SNAKE_CUSTOMIZATION_SECTIONS = [
   { key: 'arenaTheme', label: 'Arena Atmosphere', options: ARENA_THEME_OPTIONS },
   { key: 'boardPalette', label: 'Board Palette', options: BOARD_PALETTE_OPTIONS },
@@ -763,8 +756,7 @@ const SNAKE_CUSTOMIZATION_SECTIONS = [
   { key: 'headStyle', label: 'Pawn Heads', options: PAWN_HEAD_PRESET_OPTIONS },
   { key: 'tableFinish', label: 'Table Finish', options: TABLE_FINISH_OPTIONS },
   { key: 'tables', label: 'Table Models', options: TABLE_THEME_OPTIONS },
-  { key: 'stools', label: 'Chairs', options: STOOL_THEME_OPTIONS },
-  { key: 'environmentHdri', label: 'HDR Environments', options: HDRI_OPTIONS }
+  { key: 'stools', label: 'Chairs', options: STOOL_THEME_OPTIONS }
 ];
 
 const FRAME_RATE_OPTIONS = Object.freeze([
@@ -831,8 +823,7 @@ const DEFAULT_APPEARANCE = Object.freeze({
   headStyle: 0,
   tableFinish: 0,
   tables: 0,
-  stools: 0,
-  environmentHdri: DEFAULT_HDRI_INDEX
+  stools: 0
 });
 
 const DEFAULT_FRAME_RATE_ID = 'balanced60';
@@ -849,8 +840,7 @@ function normalizeAppearance(value = {}) {
     ['headStyle', PAWN_HEAD_PRESET_OPTIONS.length],
     ['tableFinish', TABLE_FINISH_OPTIONS.length],
     ['tables', TABLE_THEME_OPTIONS.length],
-    ['stools', STOOL_THEME_OPTIONS.length],
-    ['environmentHdri', HDRI_OPTIONS.length]
+    ['stools', STOOL_THEME_OPTIONS.length]
   ];
   entries.forEach(([key, max]) => {
     const raw = Number(value?.[key]);
@@ -875,10 +865,6 @@ function resolveAppearance(appearance) {
   const snakeSkin = SNAKE_SKIN_OPTIONS[0];
   const tableTheme = TABLE_THEME_OPTIONS[normalized.tables] ?? TABLE_THEME_OPTIONS[0];
   const stoolTheme = STOOL_THEME_OPTIONS[normalized.stools] ?? STOOL_THEME_OPTIONS[0];
-  const environmentHdri =
-    HDRI_OPTIONS[normalized.environmentHdri] ??
-    HDRI_OPTIONS[DEFAULT_HDRI_INDEX] ??
-    HDRI_OPTIONS[0];
   return {
     arena: {
       floor: { ...arena.floor },
@@ -894,8 +880,7 @@ function resolveAppearance(appearance) {
     tableFinish,
     snakeSkin: { ...snakeSkin },
     tableTheme,
-    stoolTheme,
-    environmentHdri
+    stoolTheme
   };
 }
 
@@ -3108,29 +3093,6 @@ export default function SnakeAndLadder() {
               boxShadow: `0 8px 18px ${swatches[1]}44`
             }}
           />
-        );
-      }
-      case 'environmentHdri': {
-        const swatches = Array.isArray(option.swatches) && option.swatches.length >= 2
-          ? option.swatches
-          : ['#0ea5e9', '#312e81'];
-        return (
-          <div
-            className="w-full h-14 rounded-xl border border-white/10"
-            style={{
-              backgroundImage: option.thumbnail
-                ? `url(${option.thumbnail})`
-                : `linear-gradient(120deg, ${swatches[0]}, ${swatches[1]})`,
-              backgroundSize: 'cover',
-              backgroundPosition: 'center',
-              boxShadow: `0 10px 25px ${swatches[0]}44`
-            }}
-          >
-            <div className="flex h-full items-center justify-center gap-2 text-[0.6rem] font-semibold text-white/80">
-              <span role="img" aria-label="sunset">🌇</span>
-              <span>HDR Lighting</span>
-            </div>
-          </div>
         );
       }
       default:

@@ -9,10 +9,8 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
-import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
-import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
+import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { GroundedSkybox } from 'three/examples/jsm/objects/GroundedSkybox.js';
 import {
   applyRendererSRGB,
   applySRGBColorSpace
@@ -41,11 +39,6 @@ import {
   CHESS_CHAIR_OPTIONS,
   CHESS_TABLE_OPTIONS
 } from '../../config/chessBattleInventoryConfig.js';
-import {
-  POOL_ROYALE_DEFAULT_HDRI_ID,
-  POOL_ROYALE_HDRI_VARIANTS,
-  POOL_ROYALE_HDRI_VARIANT_MAP
-} from '../../config/poolRoyaleInventoryConfig.js';
 import { MURLAN_TABLE_FINISHES } from '../../config/murlanTableFinishes.js';
 import { bombSound } from '../../assets/coreSoundData.js';
 import coinConfetti from '../../utils/coinConfetti';
@@ -57,7 +50,6 @@ import {
   isChessOptionUnlocked,
   setChessBattleEquippedOption
 } from '../../utils/chessBattleInventory.js';
-import { getCustomHdriVariantsForGame } from '../../utils/customHdriCatalog.js';
 import { socket } from '../../utils/socket.js';
 import { canControlCheckersTurn } from './shared/checkersTurnControl.js';
 import { createInitialBoard as createInitial, cloneBoard as copyBoard, normalizeBoard } from '../../../../shared/checkersRules.js';
@@ -112,13 +104,6 @@ const ARM_THICKNESS = 0.125 * MODEL_SCALE * STOOL_SCALE;
 const ARM_HEIGHT = 0.3 * MODEL_SCALE * STOOL_SCALE;
 const ARM_DEPTH = SEAT_DEPTH * 0.75;
 const BASE_COLUMN_HEIGHT = 0.5 * MODEL_SCALE * STOOL_SCALE;
-const DEFAULT_HDRI_RESOLUTIONS = Object.freeze(['4k']);
-const DEFAULT_HDRI_CAMERA_HEIGHT_M = 1.5;
-const HDRI_UNITS_PER_METER = 1;
-const MIN_HDRI_CAMERA_HEIGHT_M = 0.9;
-const MIN_HDRI_RADIUS = 28;
-const DEFAULT_HDRI_RADIUS_MULTIPLIER = 6;
-const DEFAULT_HDRI_GROUNDED_RESOLUTION = 256;
 const CHECKERS_ROOM_HALF_SPAN =
   Math.max(CHAIR_DISTANCE, BOTTOM_CHAIR_DISTANCE) + SEAT_DEPTH;
 const CHECKERS_CAMERA_FRAME_COMPENSATION = 1.06;
@@ -141,10 +126,6 @@ const CHECKERS_GRAPHICS_PROFILES = Object.freeze([
     renderScale: 1,
     maxFps: 60,
     fpsHint: '60 FPS cap',
-    preferredResolutions: ['1k'],
-    fallbackResolution: '1k',
-    hdriGroundResolution: 256,
-    hdriRadiusMultiplier: 7.5,
     description:
       'Recommended for mobile. Balanced detail with a 60 FPS cap.'
   },
@@ -154,10 +135,6 @@ const CHECKERS_GRAPHICS_PROFILES = Object.freeze([
     renderScale: 1.35,
     maxFps: 90,
     fpsHint: '90 FPS cap',
-    preferredResolutions: ['2k', '1k'],
-    fallbackResolution: '2k',
-    hdriGroundResolution: 320,
-    hdriRadiusMultiplier: 8.5,
     description: 'Sharper textures with a 90 FPS cap. Actual performance depends on your device.'
   },
   {
@@ -166,24 +143,16 @@ const CHECKERS_GRAPHICS_PROFILES = Object.freeze([
     renderScale: 1.85,
     maxFps: 120,
     fpsHint: '120 FPS cap',
-    preferredResolutions: ['4k', '2k'],
-    fallbackResolution: '4k',
-    hdriGroundResolution: 448,
-    hdriRadiusMultiplier: 9.5,
     description: 'High-resolution textures with a 120 FPS cap for capable devices.'
   },
   {
     id: 'hz144_6k',
-    label: '144Hz · 6K (auto 4K fallback)',
+    label: '144Hz · Ultra',
     renderScale: 2,
     maxFps: 144,
     fpsHint: '144 FPS cap',
-    preferredResolutions: ['6k', '4k', '2k'],
-    fallbackResolution: '4k',
-    hdriGroundResolution: 512,
-    hdriRadiusMultiplier: 10.5,
     description:
-      'Maximum mode: tries 6K when supported and falls back to 4K automatically.'
+      'Maximum render scale with a 144 FPS cap for high-refresh displays.'
   }
 ]);
 const DRACO_DECODER_PATH =
@@ -202,30 +171,6 @@ let hasDetectedKtx2Support = false;
 const CHAIR_TEMPLATE_CACHE = new Map();
 const TABLE_TEMPLATE_CACHE = new Map();
 const POLYHAVEN_FILES_MANIFEST_CACHE = new Map();
-const resolveHdriVariant = (value) => {
-  const customVariants = getCustomHdriVariantsForGame('checkersbattleroyal');
-  const allVariants = [...POOL_ROYALE_HDRI_VARIANTS, ...customVariants];
-  if (typeof value === 'string') {
-    return (
-      POOL_ROYALE_HDRI_VARIANT_MAP[value] ||
-      allVariants.find((variant) => variant.id === value) ||
-      allVariants.find(
-        (variant) => variant.id === POOL_ROYALE_DEFAULT_HDRI_ID
-      ) ||
-      allVariants[0]
-    );
-  }
-  const max = allVariants.length - 1;
-  const idx = Number.isFinite(value)
-    ? Math.max(0, Math.min(max, Math.round(value)))
-    : Math.max(
-        0,
-        allVariants.findIndex(
-          (variant) => variant.id === POOL_ROYALE_DEFAULT_HDRI_ID
-        )
-      );
-  return allVariants[idx] || allVariants[0];
-};
 const CHECKERS_BOARD_THEMES = Object.freeze([
   {
     id: 'classic',
@@ -920,7 +865,7 @@ function applyCheckersBoardTheme(
 }
 
 function resolveCheckersPlayableTileSize(boardModel) {
-  if (!boardModel) return BOARD_TILE_SIZE;
+  if (!boardModel || boardModel.userData?.unframedSquares) return BOARD_TILE_SIZE;
   const bounds = new THREE.Box3().setFromObject(boardModel);
   const span = Math.max(
     bounds.max.x - bounds.min.x,
@@ -1382,7 +1327,7 @@ function resolveArenaFloorY(...groups) {
   return hasObject && Number.isFinite(box.min.y) ? box.min.y : 0;
 }
 
-function alignArenaGroundArtifacts({ shadowCatcher, skybox, table, board, chairs }) {
+function alignArenaGroundArtifacts({ shadowCatcher, venue, table, board, chairs }) {
   const floorY = resolveArenaFloorY(
     table?.group,
     board,
@@ -1391,115 +1336,8 @@ function alignArenaGroundArtifacts({ shadowCatcher, skybox, table, board, chairs
   if (shadowCatcher) {
     shadowCatcher.position.y = floorY + SHADOW_CATCHER_ELEVATION;
   }
-  if (skybox?.userData?.cameraHeight) {
-    skybox.position.y = floorY + skybox.userData.cameraHeight;
-  }
+  if (venue) venue.group.position.y = floorY;
   return floorY;
-}
-
-
-
-const pickPolyHavenHdriUrl = (json, preferred = DEFAULT_HDRI_RESOLUTIONS) => {
-  if (!json || typeof json !== 'object') return null;
-  const resolutions =
-    Array.isArray(preferred) && preferred.length
-      ? preferred
-      : DEFAULT_HDRI_RESOLUTIONS;
-  for (const res of resolutions) {
-    const entry = json[res];
-    if (entry?.hdr) return entry.hdr;
-    if (entry?.exr) return entry.exr;
-  }
-  const fallback = Object.values(json).find(
-    (value) => value?.hdr || value?.exr
-  );
-  if (!fallback) return null;
-  return fallback.hdr || fallback.exr || null;
-};
-
-async function resolveHdriUrl(variant) {
-  const preferred =
-    Array.isArray(variant?.preferredResolutions) &&
-    variant.preferredResolutions.length
-      ? variant.preferredResolutions
-      : DEFAULT_HDRI_RESOLUTIONS;
-  const fallbackRes = variant?.fallbackResolution || preferred[0] || '4k';
-  const fallback = `https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/${fallbackRes}/${variant?.assetId || 'colorful_studio'}_${fallbackRes}.hdr`;
-  if (!variant?.assetId || typeof fetch !== 'function') return fallback;
-  try {
-    const res = await fetch(
-      `https://api.polyhaven.com/files/${encodeURIComponent(variant.assetId)}`
-    );
-    if (!res.ok) return fallback;
-    const data = await res.json();
-    return pickPolyHavenHdriUrl(data, preferred) || fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function supportsSixKhdr(renderer) {
-  const maxTextureSize = renderer?.capabilities?.maxTextureSize ?? 0;
-  return Number.isFinite(maxTextureSize) && maxTextureSize >= 6144;
-}
-
-function resolveGraphicsHdriVariant(baseVariant, profile, renderer) {
-  const fallbackProfile =
-    CHECKERS_GRAPHICS_PROFILES.find(
-      (item) => item.id === CHECKERS_DEFAULT_GRAPHICS_PROFILE_ID
-    ) || CHECKERS_GRAPHICS_PROFILES[0];
-  const activeProfile = profile || fallbackProfile;
-  const supports6k = supportsSixKhdr(renderer);
-  const preferred = Array.isArray(activeProfile.preferredResolutions)
-    ? activeProfile.preferredResolutions
-    : [];
-  const safePreferred = preferred.filter((res) => supports6k || res !== '6k');
-  const preferredResolutions = safePreferred.length
-    ? safePreferred
-    : ['4k', '2k'];
-  const fallbackResolution =
-    !supports6k && activeProfile.fallbackResolution === '6k'
-      ? '4k'
-      : activeProfile.fallbackResolution || preferredResolutions[0] || '4k';
-  return {
-    ...(baseVariant || {}),
-    preferredResolutions,
-    fallbackResolution,
-    groundResolution:
-      activeProfile.hdriGroundResolution ??
-      baseVariant?.groundResolution ??
-      DEFAULT_HDRI_GROUNDED_RESOLUTION,
-    groundRadiusMultiplier:
-      activeProfile.hdriRadiusMultiplier ??
-      baseVariant?.groundRadiusMultiplier ??
-      DEFAULT_HDRI_RADIUS_MULTIPLIER
-  };
-}
-
-async function loadPolyHavenHdriEnvironment(renderer, variant = {}) {
-  if (!renderer) return null;
-  const url = await resolveHdriUrl(variant);
-  const lowerUrl = `${url ?? ''}`.toLowerCase();
-  const useExr = lowerUrl.endsWith('.exr');
-  const loader = useExr ? new EXRLoader() : new RGBELoader();
-  loader.setCrossOrigin?.('anonymous');
-  return new Promise((resolve) => {
-    loader.load(
-      url,
-      (texture) => {
-        const pmrem = new THREE.PMREMGenerator(renderer);
-        pmrem.compileEquirectangularShader();
-        const envMap = pmrem.fromEquirectangular(texture).texture;
-        const skyboxMap = texture;
-        skyboxMap.mapping = THREE.EquirectangularReflectionMapping;
-        skyboxMap.needsUpdate = true;
-        pmrem.dispose();
-        resolve({ envMap, skyboxMap });
-      },
-      undefined,
-      () => resolve(null)
-    );
-  });
 }
 
 export default function CheckersBattleRoyal() {
@@ -1584,9 +1422,8 @@ export default function CheckersBattleRoyal() {
   const loadHumansRef = useRef(() => {});
   const pendingHumanInstallRef = useRef(null);
   const [humanStatus, setHumanStatus] = useState('loading');
-  const keyLightRef = useRef(null);
   const shadowCatcherRef = useRef(null);
-  const envRef = useRef({ map: null, skybox: null });
+  const venueRef = useRef(null);
   const boardThemeRef = useRef(CHECKERS_BOARD_THEME_OPTIONS[0]);
   const gltfBoardRef = useRef(null);
   const proceduralBoardRef = useRef({ lightMat: null, darkMat: null });
@@ -1719,26 +1556,12 @@ export default function CheckersBattleRoyal() {
       ),
     [inventory]
   );
-  const unlockedHdriOptions = useMemo(
-    () => {
-      const customVariants = getCustomHdriVariantsForGame(
-        'checkersbattleroyal',
-        resolvedAccountId
-      );
-      return [...POOL_ROYALE_HDRI_VARIANTS, ...customVariants].filter((opt) =>
-        isChessOptionUnlocked('environmentHdri', opt.id, inventory)
-      );
-    },
-    [inventory, resolvedAccountId]
-  );
-
   const inv = useMemo(
     () => ({
       tableId: inventory.tables?.[0] || CHESS_TABLE_OPTIONS[0]?.id,
       chairId: inventory.chairColor?.[0] || CHESS_CHAIR_OPTIONS[0]?.id,
       tableFinish: inventory.tableFinish?.[0] || MURLAN_TABLE_FINISHES[0]?.id,
       tableCloth: inventory.tableCloth?.[0] || TABLE_CLOTH_OPTIONS[0]?.id,
-      hdriId: inventory.environmentHdri?.[0] || POOL_ROYALE_DEFAULT_HDRI_ID,
       boardTheme:
         inventory.boardTheme?.[0] || CHECKERS_BOARD_THEME_OPTIONS[0]?.id,
       headStyle: inventory.headStyle?.[0] || 'current',
@@ -1879,16 +1702,11 @@ export default function CheckersBattleRoyal() {
       boardTheme:
         unlockedBoardThemes.find((opt) => opt.id === prev.boardTheme)?.id ||
         unlockedBoardThemes[0]?.id ||
-        CHECKERS_BOARD_THEME_OPTIONS[0]?.id,
-      hdriId:
-        unlockedHdriOptions.find((opt) => opt.id === prev.hdriId)?.id ||
-        unlockedHdriOptions[0]?.id ||
-        POOL_ROYALE_DEFAULT_HDRI_ID
+        CHECKERS_BOARD_THEME_OPTIONS[0]?.id
     }));
   }, [
     unlockedBoardThemes,
     unlockedChairOptions,
-    unlockedHdriOptions,
     unlockedTableCloths,
     unlockedTableFinishes,
     unlockedTableOptions
@@ -1915,17 +1733,10 @@ export default function CheckersBattleRoyal() {
       );
     if (appearance.boardTheme)
       setChessBattleEquippedOption('boardTheme', appearance.boardTheme, resolvedAccountId);
-    if (appearance.hdriId)
-      setChessBattleEquippedOption(
-        'environmentHdri',
-        appearance.hdriId,
-        resolvedAccountId
-      );
   }, [
     appearance.humanCharacter,
     appearance.boardTheme,
     appearance.chairId,
-    appearance.hdriId,
     appearance.tableCloth,
     appearance.tableFinish,
     appearance.tableId,
@@ -2316,6 +2127,13 @@ export default function CheckersBattleRoyal() {
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     mount.appendChild(renderer.domElement);
 
+    const venue = installTonPlayGramArena(scene, renderer, {
+      game: 'Checkers Battle Royal',
+      radius: TABLE_RADIUS * 2.15,
+      floorY: 0
+    });
+    venueRef.current = venue;
+
     const camera = new THREE.PerspectiveCamera(
       checkersPortraitFov(mount.clientWidth / mount.clientHeight, ARENA_CAMERA_DEFAULTS.fov),
       mount.clientWidth / mount.clientHeight,
@@ -2357,7 +2175,6 @@ export default function CheckersBattleRoyal() {
     key.shadow.camera.right = 16;
     key.shadow.camera.top = 16;
     key.shadow.camera.bottom = -16;
-    keyLightRef.current = key;
     scene.add(key);
     const shadowCatcher = new THREE.Mesh(
       new THREE.CircleGeometry(SHADOW_CATCHER_SIZE, 72),
@@ -2698,6 +2515,10 @@ export default function CheckersBattleRoyal() {
 
       const addVisibleBoardBase = () => {
         const boardBase = new THREE.Group();
+        // The immediate board has no decorative rim. Align its tiles and top
+        // surface with the chips and their input grid while the GLTF loads.
+        boardBase.userData.unframedSquares = true;
+        const tileThickness = 0.04;
         const boardTheme =
           CHECKERS_BOARD_THEME_OPTIONS.find(
             (theme) => theme.id === appearance.boardTheme
@@ -2717,12 +2538,12 @@ export default function CheckersBattleRoyal() {
         for (let r = 0; r < SIZE; r += 1) {
           for (let c = 0; c < SIZE; c += 1) {
             const sq = new THREE.Mesh(
-              new THREE.BoxGeometry(BOARD_TILE_SIZE, 0.06, BOARD_TILE_SIZE),
+              new THREE.BoxGeometry(BOARD_TILE_SIZE, tileThickness, BOARD_TILE_SIZE),
               (r + c) % 2 ? darkMat : lightMat
             );
             sq.position.set(
               (c - 3.5) * BOARD_TILE_SIZE,
-              TABLE_HEIGHT + 0.02,
+              TABLE_HEIGHT + CHECKER_BOARD_PIECE_BASE_HEIGHT_OFFSET - tileThickness / 2,
               (r - 3.5) * BOARD_TILE_SIZE
             );
             sq.receiveShadow = true;
@@ -2746,7 +2567,7 @@ export default function CheckersBattleRoyal() {
 
       alignArenaGroundArtifacts({
         shadowCatcher: shadowCatcherRef.current,
-        skybox: envRef.current?.skybox,
+        venue: venueRef.current,
         table: tableRef.current,
         board: gltfBoardRef.current || proceduralBoard,
         chairs: chairsRef.current
@@ -2980,6 +2801,8 @@ export default function CheckersBattleRoyal() {
       setIsAnimating(false);
       disposeGroupMeshes(highlightGroupRef.current);
       highlightGroupRef.current?.clear?.();
+      venueRef.current = null;
+      venue.dispose();
       renderer.dispose();
       rendererRef.current = null;
       moveSoundRef.current?.pause();
@@ -3409,7 +3232,7 @@ export default function CheckersBattleRoyal() {
       }
       alignArenaGroundArtifacts({
         shadowCatcher: shadowCatcherRef.current,
-        skybox: envRef.current?.skybox,
+        venue: venueRef.current,
         table: tableRef.current,
         board: gltfBoardRef.current,
         chairs: chairsRef.current
@@ -3439,7 +3262,7 @@ export default function CheckersBattleRoyal() {
       void rebuildChairs({ scene, chairId: appearance.chairId }).then(() => {
         alignArenaGroundArtifacts({
           shadowCatcher: shadowCatcherRef.current,
-          skybox: envRef.current?.skybox,
+          venue: venueRef.current,
           table: tableRef.current,
           board: gltfBoardRef.current,
           chairs: chairsRef.current
@@ -3458,91 +3281,6 @@ export default function CheckersBattleRoyal() {
     if (boardMats.darkMat?.color) boardMats.darkMat.color.set(boardTheme.dark);
     if (gltfBoardRef.current)
       applyCheckersBoardTheme(gltfBoardRef.current, boardTheme);
-
-    if (envRef.current?.hdriId === appearance.hdriId) return;
-
-    const applyHdri = async () => {
-      try {
-        const variant = resolveGraphicsHdriVariant(
-          resolveHdriVariant(appearance.hdriId),
-          graphicsProfile,
-          rendererRef.current
-        );
-        const envResult = await loadPolyHavenHdriEnvironment(
-          rendererRef.current,
-          variant
-        );
-        if (appearanceCancelled || sceneRef.current !== scene || !envResult?.envMap) return;
-        const { envMap, skyboxMap } = envResult;
-        scene.environment = envMap;
-        scene.background = null;
-        if (typeof variant?.environmentIntensity === 'number') {
-          scene.environmentIntensity = variant.environmentIntensity;
-        }
-        if (typeof variant?.exposure === 'number' && rendererRef.current) {
-          rendererRef.current.toneMappingExposure = variant.exposure;
-        }
-        if (envRef.current?.skybox) scene.remove(envRef.current.skybox);
-        const cameraHeight =
-          Math.max(
-            variant?.cameraHeightM ?? DEFAULT_HDRI_CAMERA_HEIGHT_M,
-            MIN_HDRI_CAMERA_HEIGHT_M
-          ) * HDRI_UNITS_PER_METER;
-        const radiusMultiplier =
-          typeof variant?.groundRadiusMultiplier === 'number'
-            ? variant.groundRadiusMultiplier
-            : DEFAULT_HDRI_RADIUS_MULTIPLIER;
-        const sceneSpan = CHECKERS_ROOM_HALF_SPAN;
-        const groundRadius = Math.max(
-          sceneSpan * radiusMultiplier * HDRI_UNITS_PER_METER,
-          MIN_HDRI_RADIUS
-        );
-        const skyboxResolution = Math.max(
-          16,
-          Math.floor(
-            variant?.groundResolution ?? DEFAULT_HDRI_GROUNDED_RESOLUTION
-          )
-        );
-        const skybox = new GroundedSkybox(
-          skyboxMap || envMap,
-          cameraHeight,
-          groundRadius,
-          skyboxResolution
-        );
-        skybox.userData.cameraHeight = cameraHeight;
-        if (typeof variant?.rotationY === 'number')
-          skybox.rotation.y = variant.rotationY;
-        scene.add(skybox);
-        alignArenaGroundArtifacts({
-          shadowCatcher: shadowCatcherRef.current,
-          skybox,
-          table: tableRef.current,
-          board: gltfBoardRef.current,
-          chairs: chairsRef.current
-        });
-        const keyLight = keyLightRef.current;
-        if (keyLight) {
-          const lightAngle =
-            (typeof variant?.rotationY === 'number' ? variant.rotationY : 0) +
-            Math.PI * 0.28;
-          keyLight.position.set(
-            Math.cos(lightAngle) * 18,
-            25,
-            Math.sin(lightAngle) * 18
-          );
-          keyLight.intensity = THREE.MathUtils.clamp(
-            (variant?.environmentIntensity ?? 1.06) * 0.92,
-            0.72,
-            1.2
-          );
-        }
-        envRef.current = { map: envMap, skybox, hdriId: appearance.hdriId };
-      } catch (error) {
-        console.error('Checkers HDRI swap failed:', error);
-      }
-    };
-
-    void applyHdri();
     return () => { appearanceCancelled = true; };
   }, [appearance, graphicsProfile, rebuildChairs]);
 
@@ -3605,6 +3343,7 @@ export default function CheckersBattleRoyal() {
 
   useEffect(() => {
     if (!gameOver || gameOver === 'draw' || isAnimating) return;
+    venueRef.current?.cheer();
     const winnerAvatar =
       gameOver === playerSide ? playerPhotoUrl : '/assets/icons/profile.svg';
     coinConfetti(60, winnerAvatar);
@@ -3850,20 +3589,6 @@ export default function CheckersBattleRoyal() {
                   ))}
                 </div>
 
-                <div className="mb-2 text-[11px] text-white/70">HDRI</div>
-                <div className="mb-3 flex max-h-24 flex-wrap gap-2 overflow-auto">
-                  {unlockedHdriOptions.map((opt) => (
-                    <button
-                      key={opt.id}
-                      onClick={() =>
-                        setAppearance((prev) => ({ ...prev, hdriId: opt.id }))
-                      }
-                      className={optionButton(appearance.hdriId === opt.id)}
-                    >
-                      {opt.name}
-                    </button>
-                  ))}
-                </div>
                 <div className="mb-2 text-[11px] uppercase tracking-[0.2em] text-white/70">
                   Graphics & FPS
                 </div>

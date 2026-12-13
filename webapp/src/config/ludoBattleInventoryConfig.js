@@ -6,7 +6,7 @@ import {
   TOKEN_PIECE_OPTIONS,
   TOKEN_STYLE_OPTIONS
 } from './ludoBattleOptions.js';
-import { POOL_ROYALE_DEFAULT_HDRI_ID, POOL_ROYALE_HDRI_VARIANTS } from './poolRoyaleInventoryConfig.js';
+import { POOL_ROYALE_HDRI_VARIANTS } from './poolRoyaleInventoryConfig.js';
 import { MURLAN_TABLE_FINISHES } from './murlanTableFinishes.js';
 import { MURLAN_STOOL_THEMES, MURLAN_TABLE_THEMES } from './murlanThemes.js';
 import { CHESS_BATTLE_OPTION_LABELS, CHESS_BATTLE_STORE_ITEMS } from './chessBattleInventoryConfig.js';
@@ -200,17 +200,6 @@ export const LUDO_BATTLE_STORE_ITEMS = uniqueStoreItemsByName([
     description: 'Unlock a premium felt texture for the Ludo Battle Royal arena table.',
     thumbnail: option.thumbnail
   })),
-  ...POOL_ROYALE_HDRI_VARIANTS.map((variant, idx) => ({
-    id: `ludo-hdri-${variant.id}`,
-    type: 'environmentHdri',
-    optionId: variant.id,
-    name: `${variant.name} HDRI`,
-    price: variant.price ?? 1400 + idx * 25,
-    description: variant.description || 'Pool Royale HDRI environment tuned for wide-table arenas.',
-    swatches: variant.swatches,
-    thumbnail: variant.thumbnail,
-    previewShape: 'table'
-  })),
   ...TOKEN_PALETTE_OPTIONS.slice(1).map((option, idx) => ({
     id: `ludo-palette-${option.id}`,
     type: 'tokenPalette',
@@ -268,11 +257,6 @@ export const LUDO_BATTLE_DEFAULT_LOADOUT = [
     label: TABLE_CLOTH_OPTIONS[0]?.label
   },
   { type: 'stools', optionId: MURLAN_STOOL_THEMES[0]?.id, label: MURLAN_STOOL_THEMES[0]?.label },
-  {
-    type: 'environmentHdri',
-    optionId: POOL_ROYALE_DEFAULT_HDRI_ID,
-    label: LUDO_BATTLE_OPTION_LABELS.environmentHdri[POOL_ROYALE_DEFAULT_HDRI_ID] || 'HDR Environment'
-  },
   { type: 'tokenPalette', optionId: TOKEN_PALETTE_OPTIONS[0]?.id, label: `${TOKEN_PALETTE_OPTIONS[0]?.label} Palette` },
   { type: 'tokenStyle', optionId: TOKEN_STYLE_OPTIONS[0]?.id, label: TOKEN_STYLE_OPTIONS[0]?.label },
   { type: 'tokenPiece', optionId: TOKEN_PIECE_OPTIONS[0]?.id, label: TOKEN_PIECE_OPTIONS[0]?.label },

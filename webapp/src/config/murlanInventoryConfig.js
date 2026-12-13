@@ -21,8 +21,7 @@ const DEFAULT_MURLAN_SHARED_IDS = Object.freeze({
   stool: 'dining_chair_02',
   table: 'murlan-default',
   tableCloth: 'emerald',
-  tableFinish: 'peelingPaintWeathered',
-  environmentHdri: 'neon_photostudio'
+  tableFinish: 'peelingPaintWeathered'
 });
 
 
@@ -118,17 +117,6 @@ export const MURLAN_ROYALE_STORE_ITEMS = [
     price: theme.price ?? 360 + idx * 30,
     description: theme.description,
     thumbnail: theme.thumbnail
-  })),
-  MURLAN_HDRI_OPTIONS.map((variant, idx) => ({
-    id: `hdri-${variant.id}`,
-    type: 'environmentHdri',
-    optionId: variant.id,
-    name: `${variant.name} HDRI`,
-    price: variant.price ?? 1400 + idx * 25,
-    description: variant.description || 'Pool Royale HDRI environment tuned for Murlan promos.',
-    swatches: variant.swatches,
-    thumbnail: variant.thumbnail,
-    previewShape: 'table'
   }))
 );
 
@@ -159,11 +147,5 @@ export const MURLAN_ROYALE_DEFAULT_LOADOUT = [
     type: 'tableFinish',
     optionId: MURLAN_TABLE_FINISH_OPTIONS.find((option) => option.id === DEFAULT_MURLAN_SHARED_IDS.tableFinish)?.id || MURLAN_TABLE_FINISH_OPTIONS[0].id,
     label: (MURLAN_TABLE_FINISH_OPTIONS.find((option) => option.id === DEFAULT_MURLAN_SHARED_IDS.tableFinish) || MURLAN_TABLE_FINISH_OPTIONS[0]).label
-  },
-  {
-    type: 'environmentHdri',
-    optionId: DEFAULT_MURLAN_SHARED_IDS.environmentHdri,
-    label:
-      MURLAN_ROYALE_OPTION_LABELS.environmentHdri[DEFAULT_MURLAN_SHARED_IDS.environmentHdri] || 'HDR Environment'
   }
 ];

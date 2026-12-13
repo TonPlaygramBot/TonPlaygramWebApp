@@ -9,7 +9,7 @@ test('Domino runtime can initialize again from the same module after a graphics 
   // actual engine; its renderer dependency is injected to simulate unavailable WebGL.
   const source = (await readFile(assetUrl, 'utf8'))
     .replace(/^import .*;\n/gm, '')
-    .replace('export function startDominoRoyal()', 'function startDominoRoyal()');
+    .replace('export function startDominoRoyal(', 'function startDominoRoyal(');
   let attempts = 0;
   const app = { innerHTML: '' };
   const deniedRenderer = class { constructor() { attempts++; throw new Error('WebGL denied'); } };

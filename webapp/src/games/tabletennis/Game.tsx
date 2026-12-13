@@ -343,6 +343,7 @@ export default function TableTennisGame({
         }
         for (const e of frame.current.events)
           if (e.id > lastEvent.current) {
+            if (e.type === 'point' || e.type === 'win') renderer.current?.cheer();
             const eventState = frame.current;
             const cameraSide = (room.current?.seat ?? 0) === 0 ? 1 : -1;
             const end = eventState.endsSwapped ? -1 : 1;
@@ -1003,7 +1004,7 @@ export default function TableTennisGame({
                       if (!inline)
                         try {
                           localStorage.setItem(
-                            'tableTennisSelectedHdri',
+                            'tableTennisSelectedArena',
                             e.target.value
                           );
                         } catch {
