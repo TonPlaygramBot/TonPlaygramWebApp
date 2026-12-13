@@ -19,6 +19,7 @@ type District={key:string;roads:Road[];bounds:number[];root?:T.Group;used:number
 const ASPHALT_REPEAT_METRES=URBAN_ASPHALT.repeatMetres, PAVEMENT_REPEAT_METRES=3;
 const SURFACE_RADIUS=2200, RETAIN_RADIUS=2700, DISTRICT_CACHE=64;
 const SURFACE_FLOATS=3072*3, TRIANGLE_CHUNK_FLOATS=64*9;
+const districtKey=({a,b}:Road)=>`${Math.floor((a[0]+b[0])/1920)}:${Math.floor((a[1]+b[1])/1920)}`;
 const flatBatch=()=>({positions:[] as number[],indices:[] as number[],styles:[] as number[]});
 const distanceToBounds=(viewer:{x:number;z:number},b:number[])=>Math.hypot(Math.max(b[0]-viewer.x,0,viewer.x-b[2]),Math.max(b[1]-viewer.z,0,viewer.z-b[3]));
 
@@ -320,6 +321,7 @@ export class UrbanRoadCells {
  private viewer={x:Infinity,z:Infinity};private battery?:boolean;
  private jobs=new CellWorkQueue();
  private roadTurns=0;
+ private opening?:{district:District;mesh:T.Mesh};
  private asphalt=new T.MeshStandardMaterial({color:0x777b78,roughness:URBAN_ASPHALT.roughness,metalness:URBAN_ASPHALT.metalness});
  private pavement=new T.MeshStandardMaterial({color:0xb5afa3,roughness:.92});
  private textures=new Set<T.Texture>();
@@ -333,7 +335,7 @@ export class UrbanRoadCells {
   const districts=new Map<string,District>();
   for(const r of WORLD.roads){
    if(r.tunnel||!Number.isFinite(r.w)||r.w<=0)continue;
-   const key=`${Math.floor((r.a[0]+r.b[0])/1920)}:${Math.floor((r.a[1]+r.b[1])/1920)}`;
+   const key=districtKey(r);
    if(!districts.has(key))districts.set(key,{key,roads:[],used:0,bounds:[Infinity,Infinity,-Infinity,-Infinity]});
    const d=districts.get(key)!;
    const margin=r.w/2+.06;d.roads.push(r);
@@ -385,6 +387,42 @@ export class UrbanRoadCells {
    if(depth>0)yield;
   }
  }
+ // A dense district can spend several streaming turns just partitioning
+ // its roads. Use the existing 240 m index for the first small asphalt
+ // batch, even when the road under the camera is last in the source.
+ private openingRoads(d:District,viewer:{x:number;z:number}){
+  if(d.roads.length<=512||distanceToBounds(viewer,d.bounds)>45||urbanDistance(viewer.x,viewer.z)>0)return;
+  const cell=this.cells.get(`${Math.floor(viewer.x/240)}:${Math.floor(viewer.z/240)}`);
+  if(!cell)return;
+  const candidates:{road:Road;distance:number}[]=[];
+  for(const road of cell.roads){
+   if(road.walk||road.tunnel)continue;
+   const {a,b}=road;
+   const dx=b[0]-a[0],dz=b[1]-a[1];
+   const t=Math.min(1,Math.max(0,((viewer.x-a[0])*dx+(viewer.z-a[1])*dz)/(dx*dx+dz*dz||1)));
+   const distance=(a[0]+dx*t-viewer.x)**2+(a[1]+dz*t-viewer.z)**2;
+   if(distance>45**2||districtKey(road)!==d.key)continue;
+   candidates.push({road,distance});
+  }
+  candidates.sort((a,b)=>a.distance-b.distance);
+  const batch=flatBatch();
+  for(const {road:r} of candidates.slice(0,16)){
+   const ring=roadRing(r,r.w,.06,this.bends);
+   if(!ring||ring.some(p=>urbanDistance(p[0],p[1])>0))continue;
+   const style=streetSurfaceStyle(r);
+   // The full batch may overlap while the district finishes streaming.
+   // Keep this temporary layer below the final asphalt.
+   appendStreetStrip(batch,ring,r.w,r.bridge?.15:.08,asphaltFinish(r,style)+32*streetWearBands(r,style),streetProjection(r,style));
+  }
+  if(batch.positions.length)return this.surfaceMesh(batch.positions,false,batch.styles,batch.indices);
+ }
+ private releaseOpening(){
+  const mesh=this.opening?.mesh;
+  if(!mesh)return;
+  mesh.removeFromParent();
+  mesh.geometry.dispose();
+  this.opening=undefined;
+ }
  private *buildDistrict(d:District):Generator<void,void>{
   const root=new T.Group();root.name=`Complete road surfaces ${d.key}`;
   // White edge lines arrive before the road stream. Partition only the
@@ -392,22 +430,22 @@ export class UrbanRoadCells {
   // original array and every segment intact, including out-of-cell ends.
   const viewer=this.viewer;
   let roads=d.roads,priority=0;
-  if(roads.length>32&&distanceToBounds(viewer,d.bounds)<100){
-   const near:Road[]=[],next:Road[]=[],rest:Road[]=[];
-   for(let i=0;i<roads.length;i++){
-    const road=roads[i],{a,b}=road;
-    const dx=Math.max(Math.min(a[0],b[0])-viewer.x,0,viewer.x-Math.max(a[0],b[0]));
-    const dz=Math.max(Math.min(a[1],b[1])-viewer.z,0,viewer.z-Math.max(a[1],b[1]));
-    const d2=dx*dx+dz*dz;
-    if(d2<45*45&&!road.walk)near.push(road);
-    else if(d2<135*135)next.push(road);
-    else rest.push(road);
-    if(i%512===511)yield;
-   }
-   roads=near.concat(next,rest);
-   priority=Math.min(16,near.length);
-  }
   try{
+   if(roads.length>32&&distanceToBounds(viewer,d.bounds)<100){
+    const near:Road[]=[],next:Road[]=[],rest:Road[]=[];
+    for(let i=0;i<roads.length;i++){
+     const road=roads[i],{a,b}=road;
+     const dx=Math.max(Math.min(a[0],b[0])-viewer.x,0,viewer.x-Math.max(a[0],b[0]));
+     const dz=Math.max(Math.min(a[1],b[1])-viewer.z,0,viewer.z-Math.max(a[1],b[1]));
+     const d2=dx*dx+dz*dz;
+     if(d2<45*45&&!road.walk)near.push(road);
+     else if(d2<135*135)next.push(road);
+     else rest.push(road);
+     if(i%512===511)yield;
+    }
+    roads=near.concat(next,rest);
+    priority=Math.min(16,near.length);
+   }
    for(let start=0;start<roads.length;start+=256){
     const drive:number[]=[],walk:number[]=[],driveStyles:number[]=[],walkStyles:number[]=[];
     const road=flatBatch(),path=flatBatch();
@@ -456,6 +494,19 @@ export class UrbanRoadCells {
   const selected=this.districts.filter(d=>distanceToBounds(viewer,d.bounds)<=SURFACE_RADIUS)
    .sort((a,b)=>Number(b.key===home)-Number(a.key===home)||distanceToBounds(viewer,a.bounds)-distanceToBounds(viewer,b.bounds));
   this.selectedDistricts=new Set(selected);for(const d of selected)d.used=this.tick;
+  // Other layers may have spent the frame's entire streaming allowance.
+  // Refresh on entry even when the same in-flight district job survives
+  // a move from the lobby to a different part of that district.
+  this.releaseOpening();
+  const district=selected[0];
+  if(district&&!district.root){
+   const mesh=this.openingRoads(district,viewer);
+   if(mesh){
+    mesh.name='Opening road surface';
+    this.group.add(mesh);
+    this.opening={district,mesh};
+   }
+  }
   this.districtJobs.sync(selected.filter(d=>!d.root).map(d=>({key:d.key,create:()=>this.buildDistrict(d)})));
   for(const d of this.districtCache){d.root!.visible=this.selectedDistricts.has(d);if(!d.root!.visible&&distanceToBounds(viewer,d.bounds)>RETAIN_RADIUS)this.releaseDistrict(d);}
   this.trimDistrictCache();
@@ -540,11 +591,12 @@ export class UrbanRoadCells {
    const stale=[...this.cache].filter(c=>!this.visible.has(c)).sort((a,b)=>(a.used||0)-(b.used||0));
    while(this.cache.size>(battery?CITY_CACHE.battery:CITY_CACHE.high)&&stale.length)this.release(stale.shift()!);
   }
+  if(this.opening?.district.root)this.releaseOpening();
   const loadedDistricts=[...this.selectedDistricts].filter(d=>d.root).length;
   this.group.userData={cachedCells:this.cache.size,pendingJobs:this.jobs.length,
    cachedDistricts:this.districtCache.size,loadedDistricts,pendingDistricts:this.selectedDistricts.size-loadedDistricts,
    ready:loadedDistricts===this.selectedDistricts.size,radius:SURFACE_RADIUS};
  }
  private release(c:Cell){c.root?.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});c.root?.removeFromParent();c.root=undefined;c.paving=undefined;this.cache.delete(c);}
- dispose(){if(this.dead)return;this.dead=true;this.districtJobs.dispose();this.jobs.dispose();this.materials.dispose();for(const d of this.districtCache)this.releaseDistrict(d);this.districts=[];this.selectedDistricts.clear();for(const c of this.cache)this.release(c);this.textures.forEach(t=>t.dispose());this.asphalt.dispose();this.pavement.dispose();this.group.clear();this.group.removeFromParent();}
+ dispose(){if(this.dead)return;this.dead=true;this.releaseOpening();this.districtJobs.dispose();this.jobs.dispose();this.materials.dispose();for(const d of this.districtCache)this.releaseDistrict(d);this.districts=[];this.selectedDistricts.clear();for(const c of this.cache)this.release(c);this.textures.forEach(t=>t.dispose());this.asphalt.dispose();this.pavement.dispose();this.group.clear();this.group.removeFromParent();}
 }

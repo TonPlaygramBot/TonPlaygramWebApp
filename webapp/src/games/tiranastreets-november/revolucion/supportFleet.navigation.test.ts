@@ -168,3 +168,36 @@ test('the van reuses the imported panes and a bounded smoke pass on both sides o
   shadow.geometry.dispose();
   shadow.material.dispose();
 });
+
+test('a vehicle transfer timeout can recover on the same live scene without cloning either vehicle twice',async()=>{
+  const shadow=new THREE.Mesh(new THREE.PlaneGeometry(),new THREE.MeshBasicMaterial());
+  const load=vi.mocked(loadCityAssetBytes).mockRejectedValueOnce(new DOMException('timeout','AbortError'))
+    .mockResolvedValue(new ArrayBuffer(0));
+  const parser=vi.spyOn(GLTFLoader.prototype,'parseAsync').mockImplementation(async()=>vehicle());
+  const fleet=createSupportFleet(shadow);
+  fleet.update({elapsed:0,session:{mode:'free'}},false);
+  await fleet.whenIdle();
+  expect(load).toHaveBeenCalledTimes(3);
+  expect(load.mock.calls[2]).toEqual(load.mock.calls[0]);
+  expect(parser).toHaveBeenCalledTimes(2);
+  expect(fleet.group.children).toHaveLength(2);
+  fleet.dispose();
+  shadow.geometry.dispose();
+  shadow.material.dispose();
+});
+
+test.each([false,true])('vehicle retry is bounded and respects exit (disposed=%s)',async disposed=>{
+  const shadow=new THREE.Mesh(new THREE.PlaneGeometry(),new THREE.MeshBasicMaterial());
+  const load=vi.mocked(loadCityAssetBytes).mockRejectedValue(new DOMException('timeout','AbortError'));
+  const warn=vi.spyOn(console,'warn').mockImplementation(()=>{});
+  const fleet=createSupportFleet(shadow);
+  fleet.update({elapsed:0,session:{mode:'free'}},false);
+  if (disposed) fleet.dispose();
+  await fleet.whenIdle();
+  expect(load).toHaveBeenCalledTimes(disposed?2:4);
+  expect(warn).toHaveBeenCalledTimes(disposed?0:2);
+  expect(fleet.group.children).toHaveLength(0);
+  if (!disposed) fleet.dispose();
+  shadow.geometry.dispose();
+  shadow.material.dispose();
+});

@@ -257,8 +257,10 @@ export function buildStreetModel(site,type){
   // Recessed drains at each post leave the centre of the driveway clear.
   for(const side of [-1,1]){
    const x=side*w*.442;
-   box(0x3f4948,x,.023,.131,w*.053,.023,.16);
-   for(const i of [-1,0,1])box(0x717b77,x+i*w*.016,.039,.131,.025,.012,.123);
+   // Split the original seven slats across a short and a long drain.
+   const count=side<0?3:4;
+   box(0x3f4948,x,.023,.131,w*(count*.013+.014),.023,.16);
+   for(let i=0;i<count;i++)box(0x717b77,x+(i-(count-1)/2)*w*.013,.039,.131,.025,.012,.123);
   }
  }else if(type==='storefront'||type==='store-detail'){
   const w=site.width,food=['cafe','restaurant','bar','pub','fast_food'].includes(site.kind),mulliri=/mulliri/i.test(site.name),sophie=/sophie/i.test(site.name);
@@ -303,11 +305,11 @@ export function buildStreetModel(site,type){
    const paneW=centerDoor?(w-doorW)*.5-.17:w*.54-.10;
    const panes=centerDoor?[-(w+doorW)*.25,(w+doorW)*.25]:[-w*.17];
    // A partly exposed housing/slat strip over the display, not a closed storefront.
-   // Record the finish thickness instead of a unit Z extent. Both inserts
-   // render as XY planes and must remain inside the shallow frame bounds.
+   // The model describes a thin box. StreetLifeLayer reads the surface
+   // index first and draws only its textured front in the retail batch.
    for(const x of panes){
-    parts.push({shape:'frontage-surface',surface:0,color:0xa7adae,p:[x,2.698,.314],s:[paneW,.20,.012]});
-    parts.push({shape:'frontage-surface',surface:1,color:0xd9c9af,p:[x,.162,.261],s:[paneW,.15,.012]});
+    parts.push({shape:'box',surface:0,color:0xa7adae,p:[x,2.698,.314],s:[paneW,.20,.012]});
+    parts.push({shape:'box',surface:1,color:0xd9c9af,p:[x,.162,.261],s:[paneW,.15,.012]});
    }
   }
   for(const side of [-1,1]){
