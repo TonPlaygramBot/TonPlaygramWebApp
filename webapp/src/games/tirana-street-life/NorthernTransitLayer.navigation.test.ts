@@ -1,19 +1,21 @@
 import * as T from 'three';
 import {groundHeight} from "../tirana-east/terrainCore.mjs";
 import { afterEach, expect, test, vi } from 'vitest';
-import { NorthernTransitLayer } from './NorthernTransitLayer';
+import { diagramLinks, drawCentralLines } from './transitDiagram';
+import { DIAGRAM_LINES, DIAGRAM_STOPS } from './transitDiagramData';
+import { NorthernTransitLayer, TRANSIT_INK } from './NorthernTransitLayer';
 import { DESTINATIONS, ONWARD, PLATFORMS, STOP_NAMES, CENTRAL_LINES } from './transitBoards.mjs';
 import { LINE_RELATIONS, TRANSIT_SITES } from './transitSites';
 import { STREET_LIFE } from './registry.mjs';
 import { ARTERIAL_FRONTAGES } from './arterialFrontageData.mjs';
 import { arterialFrontageModel } from './arterialFrontageModel.mjs';
-import { districtFrontageStyle } from './streetModels.mjs';
+import { buildStreetModel, districtFrontageStyle } from './streetModels.mjs';
 
 function canvas() {
   const text = vi.fn();
   const f = () => {};
   vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue({
-    save:f,restore:f,translate:f,scale:f,fillRect:f,beginPath:f,arc:f,fill:f,fillText:text
+    save:f,restore:f,translate:f,scale:f,fillRect:f,beginPath:f,arc:f,fill:f,moveTo:f,lineTo:f,stroke:f,clip:f,rect:f,fillText:text
   } as unknown as CanvasRenderingContext2D);
   return text;
 }
@@ -197,5 +199,86 @@ test('shelter seats on verges have a plinth below their feet at the local paveme
       expect(Math.hypot(m[0],m[10])*.5).toBeLessThan(1.96);
     }
     layer.dispose();
+  }
+});
+
+test('diagram uses the boarding node, not a matching street name or the displaced shelter',()=>{
+  expect(DIAGRAM_LINES).toHaveLength(45);
+  expect(Object.keys(DIAGRAM_STOPS)).toHaveLength(428);
+  for(const [id,ref,stops] of DIAGRAM_LINES){
+    expect(LINE_RELATIONS[ref]).toContain(id);
+    expect(stops.every(n=>DIAGRAM_STOPS[n]?.every(Number.isFinite))).toBe(true);
+  }
+  const shelter=(id:number)=>TRANSIT_SITES.find(s=>s[0]===id)!;
+  const active=(id:number)=>new Set(diagramLinks(shelter(id)).filter(l=>l.serves).map(l=>l.relation));
+  // Different L12A directions at two points named Poliklinika 9.
+  expect(active(5295449527)).toContain(7842960);
+  expect(active(5295449527)).not.toContain(9384264);
+  expect(active(5295845235)).toContain(9384264);
+  expect(active(5295845235)).not.toContain(7842960);
+  expect(active(5291441149).size).toBe(0);
+  expect(active(3883760502)).toContain(7924404);
+  const all=TRANSIT_SITES.filter(r=>r[4]==='shelter');
+  expect(all).toHaveLength(58);
+  let marked=0;
+  for(const row of all){
+    const links=diagramLinks(row);
+    expect(links.length).toBeGreaterThan(0);
+    expect(links.every(l=>Math.hypot(l.x2-l.x1,l.y2-l.y1)<=96.0001)).toBe(true);
+    const active=links.filter(l=>l.serves);
+    if(active.length){
+      marked++;
+      expect(active.some(l=>l.x1===96&&l.y1===65||l.x2===96&&l.y2===65)).toBe(true);
+    }
+  }
+  expect(marked).toBe(50);
+});
+
+test('shelter maps share the existing print and UV slots through post swaps, night and disposal',()=>{
+  const text=canvas();
+  const rows=[5304542704,10906083591,5291441149].map(id=>TRANSIT_SITES.find(row=>row[0]===id)!);
+  const layer=new NorthernTransitLayer((x,z)=>!rows.some(row=>row[1]===x&&row[2]===z));
+  layer.setNightRetail();
+  const batch=layer.group.getObjectByName('Mapped stops and line references') as
+    T.InstancedMesh<T.BufferGeometry,T.MeshStandardMaterial>;
+  const rect=batch.geometry.getAttribute('panelRect');
+  for(const [i,row] of [...rows,rows[0]].entries()){
+    const [id,x,z,,,name]=row;
+    text.mockClear();layer.update(i+1,{x,z});
+    const words=text.mock.calls.map(c=>c[0]);
+    if(id===10906083591){
+      expect(words).not.toContain('TIRANË   /   RRJETI URBAN');
+      expect(batch.count).toBe(4);
+    }else{
+      expect(words).toContain('Këtu  ·  '+name);
+      expect(batch.count).toBe(3);
+      const face=TRANSIT_INK[id===5304542704?'shelter-card':'shelter-map'];
+      expect(rect.getX(1)).toBeCloseTo((face[0]+2)/704);
+      expect(rect.getZ(1)).toBeCloseTo((face[1]-4)/704);
+      expect(rect.getX(1)).toBe(rect.getX(2));
+    }
+    expect(batch.material.emissiveMap).toBe(batch.material.map);
+    const atlas = batch.material.map?.image as HTMLCanvasElement;
+    expect(atlas.width).toBe(704);
+    expect(atlas.height).toBe(2048);
+    expect(batch.material.emissiveIntensity).toBe(.55);
+  }
+  const dispose=vi.spyOn(batch.material.map!,'dispose');
+  layer.dispose();layer.dispose();
+  expect(dispose).toHaveBeenCalledOnce();
+});
+
+test('central plates print all and only the assigned refs, including crowded interchange plates',()=>{
+  const text=canvas(),ctx=document.createElement('canvas').getContext('2d')!;
+  for(const stop of STREET_LIFE.stops){
+    const model=buildStreetModel(stop,'stop');
+    expect(model.parts.length).toBeLessThanOrEqual(70);
+    expect(model.signs.length).toBeLessThanOrEqual(4);
+    const refs=CENTRAL_LINES[+stop.id.slice(5)];
+    if(!refs)continue;
+    text.mockClear();
+    drawCentralLines(ctx,0,0,refs,1.5);
+    expect(text.mock.calls.map(c=>c[0])).toEqual(['LINJAT',...refs.split(' ')]);
+    expect(text.mock.calls.every(c=>c[3]>0)).toBe(true);
   }
 });

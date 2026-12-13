@@ -169,6 +169,7 @@ export class WorldEnhancements extends ExistingEnhancements {
   setNightRetail() {
     this.boulevardLights.setNight(1);
     this.streetLife.setNightRetail();
+    this.transit.setNightRetail();
     this.neighbourhood.setNightRetail();
     this.dimensionalSigns.setNightRetail();
     this.buildingBrands.setNightRetail();

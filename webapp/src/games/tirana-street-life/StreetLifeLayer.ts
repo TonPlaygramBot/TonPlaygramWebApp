@@ -32,6 +32,7 @@ import {loadBrandArtwork} from './brandArtworkCache';
 import {STREET_LIFE,type StreetLifeData,type Storefront} from './registry.mjs';
 import {buildStreetModel,nearbyIndex,type StreetPart,type StreetSign} from './streetModels.mjs';
 import {reviewedPetroFrontage} from './reviewedPetroFrontage.mjs';
+import {drawCentralLines} from './transitDiagram';
 import {centralTrim,drawBusMark} from './centralShopfronts.mjs';
 import {BAR_WEST_ID,LAGUNA_BOULEVARD_ID,boulevardStorefronts} from './boulevardBusinesses.mjs';
 import {createWestTerrace,drawWestSign} from './BarWestTerrace';
@@ -221,6 +222,7 @@ export class StreetLifeLayer {
    if(s.busMark){drawBusMark(ctx,x,y,s.bg,s.fg);return;}
    if(s.westMark){drawWestSign(ctx,x,y);return;}
    if(s.todiMark){drawTodiSign(ctx,x,y,s.todiMark,s.text);return;}
+   if(s.caption==='LINJAT'){drawCentralLines(ctx,x,y,s.text,s.s[0]/s.s[1]);return;}
    if(s.caption){
     // Canvas cells are wide for fascia. Correct the narrow projecting plate's
     // aspect in texture space rather than stretching the finished typography.

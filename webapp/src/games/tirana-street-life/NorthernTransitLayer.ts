@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { DESTINATIONS, ONWARD, PLATFORMS, STOP_NAMES } from './transitBoards.mjs';
+import { drawDiagram } from './transitDiagram';
 import { TaxiRankLayer } from './TaxiRankLayer';
 import { groundHeight } from '../tirana-east/terrainCore.mjs';
 import { nearbyIndex } from './streetModels.mjs';
@@ -11,6 +12,14 @@ type Blocked = (x: number, z: number, radius: number) => boolean;
 const radius = { shelter: 1.96, post: .67, rack: 1.34 };
 const signLimit = 16, rackLimit = 8;
 const atlasWidth=704, atlasHeight=signLimit*128;
+// A shelter's row holds a fascia, two-way destination print and schematic.
+// A post keeps a taller, unbroken route card with more room for small text.
+type Face = 'post-name'|'post-card'|'shelter-name'|'shelter-card'|'shelter-map';
+export const TRANSIT_INK: Record<Face,[left:number,width:number,height:number]>={
+  'post-name':[0,512,96], 'post-card':[512,192,128],
+  'shelter-name':[0,320,96], 'shelter-card':[320,384,128], 'shelter-map':[512,192,128]
+};
+const POST_COLOURS=Object.fromEntries(Object.entries(LINE_COLOURS).map(([ref,hex])=>[ref,parseInt(hex.slice(1),16)]));
 const byLineNumber=new Intl.Collator('en',{numeric:true});
 const ink = 0x213742, stainless = 0xb1bdba, trim = 0x729795;
 
@@ -19,7 +28,7 @@ function drawPanel(ctx: CanvasRenderingContext2D, row: SiteRow, i: number) {
   const width = post ? 240 : 512, icon = post ? 43 : 65;
   ctx.save();
   ctx.translate(0, 128 * i);
-  ctx.scale(512 / width, 1);
+  ctx.scale(TRANSIT_INK[post?'post-name':'shelter-name'][1] / width, 1);
   ctx.fillStyle = '#143650';
   ctx.fillRect(0, 0, width, 96);
   ctx.fillStyle = '#80d6cc';
@@ -54,9 +63,15 @@ function drawPanel(ctx: CanvasRenderingContext2D, row: SiteRow, i: number) {
   // The destination card shares the fascia atlas and material. Each row is
   // printed from this exact platform's own directed route relation.
   const routes=PLATFORMS[row[0]]?.[0];
+  if(!post){
+    ctx.save();
+    ctx.translate(TRANSIT_INK['shelter-map'][0],128*i);
+    drawDiagram(ctx,row);
+    ctx.restore();
+  }
   if (!routes?.length) return;
   ctx.save();
-  ctx.translate(512,128*i);
+  ctx.translate(TRANSIT_INK[post?'post-card':'shelter-card'][0],128*i);
   ctx.fillStyle='#f8f5e9';
   ctx.fillRect(0,0,192,128);
   ctx.fillStyle='#18364c';
@@ -110,7 +125,7 @@ export class NorthernTransitLayer {
   private matte = new T.MeshStandardMaterial({ roughness: .65, metalness: .18 });
   private glazing = new T.MeshStandardMaterial({ color: 0x72adc0, transparent: true, opacity: .31,
     depthWrite: false, roughness: .25, metalness: .17 });
-  private print = new T.MeshStandardMaterial({ roughness: .65 });
+  private print = new T.MeshStandardMaterial({ roughness: .65, emissive: 0xffffff, emissiveIntensity: .08 });
   private boxes = this.batch('Frames, seats and posts', new T.BoxGeometry(), this.matte, signLimit*96);
   private panes = this.batch('Shelter glazing', new T.BoxGeometry(), this.glazing, signLimit * 4);
   private rods = this.batch('Cycle stands and frames', new T.CylinderGeometry(1, 1, 1, 6), this.matte, 512);
@@ -140,7 +155,8 @@ export class NorthernTransitLayer {
     this.stands = nearbyIndex(racks);
     this.group.name = 'Tirana · city bus stops and bicycle stands';
     this.group.userData = { busStops: bus.length, rackSites: racks.length, source: '© OpenStreetMap contributors, ODbL-1.0' };
-    this.print.userData.environmentLight = 'business';
+    this.print.userData.environmentLight = 'street';
+    this.print.userData.nightIntensity = .55;
     // All slots are fixed. Reordering or replacing a stop only redraws the
     // affected slot in the nearby atlas, with no city-sized text texture.
     const rect = new T.InstancedBufferAttribute(new Float32Array(signLimit*4*4),4);
@@ -148,10 +164,12 @@ export class NorthernTransitLayer {
     this.panels.geometry.setAttribute('panelRect',rect);
     this.print.onBeforeCompile = shader => {
       shader.vertexShader = 'attribute vec4 panelRect;\n' + shader.vertexShader.replace('#include <uv_vertex>',
-        '#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv = panelRect.xy + panelRect.zw * vMapUv;\n#endif');
+        '#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv = panelRect.xy + panelRect.zw * vMapUv;\n#endif\n#ifdef USE_EMISSIVEMAP\nvEmissiveMapUv = panelRect.xy + panelRect.zw * vEmissiveMapUv;\n#endif');
     };
-    this.print.customProgramCacheKey = () => 'tirana-transit-panel-v2';
+    this.print.customProgramCacheKey = () => 'tirana-transit-panel-v3';
   }
+
+  setNightRetail() { this.print.emissiveIntensity = this.print.userData.nightIntensity; }
 
   private batch(name: string, geo: T.BufferGeometry, material: T.Material, count: number) {
     const m = new T.InstancedMesh(geo, material, count);
@@ -169,7 +187,9 @@ export class NorthernTransitLayer {
       this.texture = new T.CanvasTexture(canvas);
       this.texture.colorSpace = T.SRGBColorSpace;
       this.texture.anisotropy = 4;
-      this.print.map = this.texture; this.print.needsUpdate = true;
+      this.print.map = this.texture;
+      this.print.emissiveMap = this.texture;
+      this.print.needsUpdate = true;
     }
     const ctx = (this.texture.image as HTMLCanvasElement).getContext('2d');
     if (!ctx) return;
@@ -189,13 +209,13 @@ export class NorthernTransitLayer {
     this.dummy.position.set(x,y,z); this.dummy.quaternion.identity(); this.dummy.scale.set(w,h,d);
     this.put(mesh, mesh === this.boxes ? color : undefined);
   }
-  private label(slot:number,card:boolean,x:number,y:number,z:number,w:number,h:number,back=false) {
+  private label(slot:number,face:Face,x:number,y:number,z:number,w:number,h:number,back=false) {
     const panel=this.panels;
     // Inset every UV rectangle to keep the neighbour's ink out of the edge.
-    const high=card?128:96;
+    const [left,width,high]=TRANSIT_INK[face];
     panel.geometry.getAttribute('panelRect').setXYZW(panel.count,
-      (card?514:2)/atlasWidth,1-(128*slot+high-2)/atlasHeight,
-      (card?188:508)/atlasWidth,(high-4)/atlasHeight);
+      (left+2)/atlasWidth,1-(128*slot+high-2)/atlasHeight,
+      (width-4)/atlasWidth,(high-4)/atlasHeight);
     this.dummy.position.set(x,y,z);this.dummy.rotation.set(0,back?Math.PI:0,0);
     this.dummy.scale.set(w,h,1);this.put(panel);
   }
@@ -206,15 +226,34 @@ export class NorthernTransitLayer {
       this.box(stainless,0,1.25,0,.085,2.5,.085);
       this.box(ink,0,.29,0,.15,.57,.15);
       this.box(ink,0,2.46,0,1.24,.56,.1);
-      this.label(slot,false,0,2.46,.053,1.2,.51);
-      this.label(slot,false,0,2.46,-.053,1.2,.51,true);
+      this.label(slot,'post-name',0,2.46,.053,1.2,.51);
+      this.label(slot,'post-name',0,2.46,-.053,1.2,.51,true);
       this.box(trim,0,.58,0,.15,.036,.15);
       this.box(ink,0,2.13,0,.112,.1,.112);
+      // Rain cap and folded edges sit behind both printed faces. The route
+      // colour starts at the foot of the post for easier street-level spotting.
+      this.box(stainless,0,2.753,0,1.259,.026,.126);
+      const refs=String(row[6]).split(' ').filter(Boolean);
+      if(refs.length){
+        const h=.36/refs.length;
+        for(const [i,ref] of refs.entries()){
+          this.box(POST_COLOURS[ref]??0x68bcb8,0,.824+i*h,0,.106,h*.84,.106);
+        }
+      }
+      if(detail){
+        this.box(0x60716e,0,.075,0,.214,.15,.194);
+        this.box(0x384f59,0,2.189,0,1.253,.022,.141);
+        for(const side of [-1,1])this.box(stainless,side*.61,2.46,0,.016,.527,.134);
+      }
       if (card) {
         this.box(ink,0,1.48,0,.974,.682,.125);
         this.box(stainless,0,1.48,0,.938,.64,.132);
-        this.label(slot,true,0,1.48,.069,.908,.612);
-        this.label(slot,true,0,1.48,-.069,.908,.612,true);
+        if(detail)for(const edge of [-1,1]){
+          this.box(0x546877,0,1.48+edge*.337,0,.982,.027,.155);
+          this.box(trim,edge*.478,1.48,0,.026,.65,.152);
+        }
+        this.label(slot,'post-card',0,1.48,.069,.908,.612);
+        this.label(slot,'post-card',0,1.48,-.069,.908,.612,true);
       }
       return;
     }
@@ -260,12 +299,22 @@ export class NorthernTransitLayer {
     this.box(ink,0,2.4,.722,3.53,.58,.084);
     this.box(stainless,0,2.688,.719,3.548,.022,.09);
     this.box(0x394956,0,2.112,.719,3.548,.023,.09);
-    this.label(slot,false,0,2.4,.767,3.46,.535);
-    if (card) {
-      this.box(ink,-.82,1.626,-.59,1.46,1.027,.067);
-      this.box(stainless,-.82,1.626,-.549,1.403,.97,.022);
-      this.label(slot,true,-.82,1.626,-.53,1.36,.918);
-      this.label(slot,true,-.82,1.626,-.626,1.36,.918,true);
+    this.label(slot,'shelter-name',0,2.4,.767,3.46,.535);
+    // One double-sided print covers the diagram and optional destination
+    // list together. On a stop without a reliable direction, retain only
+    // the centred network map. Keep the backing behind both printed faces.
+    const w=card?2.72:1.36, face=card?'shelter-card':'shelter-map';
+    this.box(ink,0,1.68,-.59,w+.095,1.018,.067);
+    this.box(stainless,0,1.68,-.549,w+.046,.966,.022);
+    this.label(slot,face,0,1.68,-.53,w,.918);
+    // The back print sits outside the centre mullion and pane. Otherwise
+    // the mullion and tinted safety strip would cut through the diagram.
+    this.box(ink,0,1.68,-.702,w+.095,1.018,.018);
+    this.label(slot,face,0,1.68,-.715,w,.918,true);
+    if(detail) for(const side of [-1,1]){
+      this.box(trim,side*(w*.5+.04),1.68,-.563,.024,1.013,.099);
+      this.box(0x273f49,side*1.761,2.536,0,.024,.159,1.455);
+      this.box(stainless,side*1.76,2.60,0,.03,.025,1.46);
     }
     if (row[7]) {
       const y = floor + .46;
@@ -360,6 +409,7 @@ export class NorthernTransitLayer {
   }
   retire() { this.taxis.retire(); this.dead = true; this.group.visible = false; }
   dispose() {
+    if(!this.group.children.length)return;
     this.retire(); this.taxis.dispose(); this.group.removeFromParent();
     for (const mesh of this.batches) { mesh.geometry.dispose(); mesh.dispose(); }
     this.glazing.dispose(); this.print.dispose(); this.matte.dispose(); this.texture?.dispose();
