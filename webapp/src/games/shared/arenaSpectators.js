@@ -1,4 +1,5 @@
 import { spectatorAtlas } from './spectatorAtlas.js';
+import { createAudienceVisibility } from './arenaVisibility.js';
 
 // All the stands share one draw. The seated pose is in metres relative to
 // the cushion, with the spectator looking along +Z. The public Domino game
@@ -141,6 +142,7 @@ const vertexShader = /* glsl */ `
   uniform float scaleUnit, roomUnit, showTime, response;
   varying vec3 shaded, pattern;
   varying vec2 expression;
+  varying vec4 outfit;
   void paint(float tile, vec2 place, float weight) {
     vec2 cell = vec2(mod(tile,4.),floor(tile/4.));
     pattern = vec3((cell*128. + vec2(8.) + 112.*clamp(place,0.,1.))/512., weight);
@@ -162,10 +164,15 @@ const vertexShader = /* glsl */ `
     }
     pattern = vec3(0.);
     expression = vec2(0.);
+    outfit = vec4(0.);
     float bone = part.x, dye = part.y;
     float build = fract(gesture.w)-.5;
     float style = floor(detail.a*4.);
     float hairstyle = floor(complexion.a*4.);
+    float cut = fract(4.*complexion.a);
+    float fabric = fract(detail.a*19.+gesture.w);
+    bool scarf = fabric>.70 && hairstyle!=3. && (style==0. || style==3.);
+    bool beanie = hairstyle==3. && cut>.54;
     vec3 transformed = position;
     vec3 n = normal;
     vec3 skin = complexion.rgb;
@@ -182,7 +189,16 @@ const vertexShader = /* glsl */ `
       n = normalize(vec3(position.x*54.,position.y < .697 ? -.31 : .08,1.));
       colour = skin * (position.y < .697 ? .65 : .99);
     }
-    if (bone == 0.) {
+    if (dye == 10. && scarf) {
+      // Repurpose the unused visor strip as a folded scarf around the
+      // shoulders. The ends are woven into the chest material below.
+      bone=1.;
+      float bottom=step(.13,position.z);
+      float t=position.x/(.08-.003*bottom);
+      transformed=vec3(t*.112,.593-.067*bottom+.011*t*t,.104+.029*bottom-.048*t*t);
+      n=normalize(vec3(.73*t,.48-.53*bottom,1.));
+      colour=detail.rgb*mix(.82,.39,bottom);
+    } else if (bone == 0.) {
       float stance = fract(4.*detail.a)-.5;
       transformed.x *= 1. + build*.21 + stance*.38*smoothstep(.19,.4,position.z);
       // Keep feet on the same riser even when body heights vary.
@@ -195,6 +211,9 @@ const vertexShader = /* glsl */ `
         transformed.y += .032*tap*response*smoothstep(.27,.44,position.z);
       }
     } else if (bone == 1.) {
+      // Chest material coordinates also cover the hidden side of each
+      // torso. Keep the original atlas and fade the detail past the ribs.
+      outfit=vec4(detail.rgb,scarf ? 1. : (style==1. ? 2. : (style==2. && fabric>.60 ? 3. : 0.)));
       float waist = 1. - smoothstep(.3,.56,position.y);
       transformed.x *= 1. + (.083 + waist*.284)*build;
       transformed.z *= 1. + waist*build*.49;
@@ -202,10 +221,17 @@ const vertexShader = /* glsl */ `
       paint(8.+style,vec2(.5+position.x/.358,(.606-position.y)/.48),dye == 0. ? step(.04,position.z) : 0.);
       if (dye == 2.) colour = skin*(position.y>.63 ? .36 : .72);
     } else if (bone == 2.) {
-      float cut = fract(4.*complexion.a);
       if (dye == 10.) {
         colour = kit.rgb*.59;
-        if (hairstyle!=3.) transformed = vec3(0.,.77,.02);
+        if (beanie) {
+          // A raised knit cuff follows the forehead instead of projecting
+          // forwards like the baseball cap.
+          float edge=step(.13,position.z);
+          float t=position.x/(.08-.003*edge);
+          transformed=vec3(.083*t,.803-.032*edge-.012*t*t,.144-.075*t*t);
+          n=normalize(vec3(t,.34-edge*.60,1.));
+          colour=mix(kit.rgb,detail.rgb,.18)*(.93-.32*edge);
+        } else if (hairstyle!=3.) transformed = vec3(0.,.77,.02);
       } else if (dye == 3. || dye == 8.) {
         float side = 1. - smoothstep(.044,.117,position.z);
         float bob = hairstyle == 1. ? 1. : 0.;
@@ -224,10 +250,18 @@ const vertexShader = /* glsl */ `
           transformed.y += (.022*build + .019*bob + .009*cap)*crest;
           transformed.x += (build*.027 + .018*bob)*crest;
           transformed.z += .014*crest;
-          if (hairstyle == 2.) transformed.y -= .015*crest;
+          if (hairstyle == 2.) {
+            transformed.y += (.064*cut-.025)*crest;
+            transformed.x -= .025*crest*cut;
+            colour=mix(colour,vec3(.32,.29,.27),.38*side*step(.76,fabric));
+          }
           if (hairstyle == 0.) transformed.z += .006;
+          if (beanie) {
+            transformed.y+=.03*crest;
+            transformed.z-=.033*crest*crest;
+          }
         }
-        paint(hairstyle == 2. ? 12. : 12.+hairstyle, vec2(.5+position.x/.186,(.868-position.y)/.108),1.);
+        paint(beanie ? 10. : (hairstyle == 2. ? 12. : 12.+hairstyle), vec2(.5+position.x/.186,(.868-position.y)/.108),1.);
       } else if (dye == 2.) {
         if (position.z < .012) colour = dark;
         paint(floor(gesture.w),vec2(.5+position.x/.166,(.802-position.y)/.181),smoothstep(.031,.066,position.z));
@@ -282,6 +316,7 @@ const vertexShader = /* glsl */ `
           colour=mix(kit.rgb,detail.rgb,.14)*(dye==1. ? .67 : 1.);
         }
         if (style == 1. && dye == 0.) colour*=.68;
+        if (style == 2. && fabric>.60 && dye==1.) colour=detail.rgb*.65;
         if (style == 3. && dye == 1.) colour*=.55;
         if (style == 3.) transformed.xz *= 1.08;
         transformed.yz = rotatePair(transformed.yz,angles.xy);
@@ -291,6 +326,11 @@ const vertexShader = /* glsl */ `
     }
     if (bone > 0.) {
       transformed.y -= .12;
+      // Weight shifts about the pelvis as a spectator turns to a
+      // neighbour. The seated lower body and the shoes remain fixed.
+      vec2 lean=headRotation(.084*gesture.y+.052*build);
+      transformed.xy=rotatePair(transformed.xy,lean);
+      n.xy=rotatePair(n.xy,lean);
       transformed.yz = rotatePair(transformed.yz,headRotation(gesture.x));
       n.yz = rotatePair(n.yz,headRotation(gesture.x));
       transformed.y += .12;
@@ -324,6 +364,7 @@ const vertexShader = /* glsl */ `
       shaded+=lamp*ao*(gloss*spec*spec+silhouette*silhouette*rim*vec3(.033,.059,.085));
       shaded+=response*ao*colour*vec3(.17,.094,.03)*max(0.,n.z);
     }
+    outfit.rgb*=ao*lamp*(.34+.58*key);
     #include <project_vertex>
   }
 `;
@@ -331,6 +372,7 @@ const vertexShader = /* glsl */ `
 const fragmentShader = /* glsl */ `
   varying vec3 shaded, pattern;
   varying vec2 expression;
+  varying vec4 outfit;
   uniform sampler2D portraitMap;
   void main() {
     #ifdef FAN_ATLAS
@@ -351,6 +393,28 @@ const fragmentShader = /* glsl */ `
     }
     vec3 highlight = max(vec3(0.),dye - .83) * 1.71;
     vec3 albedo = mix(shaded,shaded * min(vec3(1.),dye*dye*1.502) + highlight,pattern.z);
+    if (outfit.w>.5 && pattern.z>.0) {
+      vec2 p = (fract(pattern.xy*4.)-.0625)/.875;
+      float x=abs(p.x-.5);
+      if (outfit.w<1.5) {
+        // Two scarf tails have different drapes and contrasting hems.
+        float y=p.y+.052*step(.5,p.x);
+        float d=abs(x-(.178+.061*y));
+        float shape=(1.-smoothstep(.052,.070,d))*(1.-smoothstep(.71,.75,y));
+        float rim=1.-smoothstep(.007,.015,abs(abs(y-.617)-.037));
+        vec3 cloth=mix(outfit.rgb*.81,shaded*.55,rim);
+        cloth*=.72+.23*(1.-smoothstep(.023,.052,d));
+        albedo=mix(albedo,cloth,shape*pattern.z);
+      } else if (outfit.w<2.5) {
+        // Follow the opening between the lapels with a contrasting tee.
+        float opening=.188*max(0.,1.-p.y/.76);
+        float shirt=1.-smoothstep(opening-.032,opening,x);
+        albedo=mix(albedo,outfit.rgb*.69,shirt*pattern.z);
+      } else {
+        float stripe=1.-smoothstep(.03,.049,abs(p.y+.079*x-.45));
+        albedo=mix(albedo,outfit.rgb*.85,stripe*pattern.z);
+      }
+    }
     gl_FragColor = vec4(albedo,1.);
     #else
     gl_FragColor = vec4(shaded,1.);
@@ -384,8 +448,8 @@ export function createArenaSpectators(THREE, seats, unit = 1, roomUnit = unit) {
   mesh.raycast = () => {};
   group.add(mesh);
 
-  // One interleaved upload for all the limb rotations. Roster, colours
-  // and placements remain static for the life of the room.
+  // One interleaved upload for all visible limb rotations. The stable
+  // roster remains in seat order, independent of the GPU draw slots.
   const stride = 16;
   const motion = new THREE.InstancedInterleavedBuffer(new Float32Array(seats.length*stride),stride);
   motion.setUsage(THREE.DynamicDrawUsage);
@@ -423,13 +487,13 @@ export function createArenaSpectators(THREE, seats, unit = 1, roomUnit = unit) {
     // roster independent of the complexion and jersey colours.
     const bob = Math.floor(palette[1].getW(i)*4) === 1;
     const face = Math.floor(features);
-    motion.array[i*stride+3]=bob && (face===2 || face===5) ? features+1 : features;
+    const portrait=Math.fround(bob && (face===2 || face===5) ? features+1 : features);
     // Aim at a point just above play. The top row and gallery seats look
     // down farther. Limit turns to a natural range for the side galleries.
     const distance = Math.max(unit,Math.hypot(x,z));
-    const build=motion.array[i*stride+3]%1-.5;
+    const build=portrait%1-.5;
     const contact=Math.asin((.17+.022*build-.026)/.321);
-    return {contact, phase:next()*6.283, pace:.75+.63*next(), lean:-.026+.296*next(),
+    return {contact,portrait, phase:next()*6.283, pace:.75+.63*next(), lean:-.026+.296*next(),
       style:Math.floor(next()*7), delay:next()*.41, direction:next()<.5 ? 1 : -1,
       lookX:Math.max(-.53, Math.min(.53,(-x*Math.cos(yaw)+z*Math.sin(yaw))/distance)),
       lookY:Math.max(-.39, Math.min(.05,-(y-.11*unit)/distance))};
@@ -440,19 +504,24 @@ export function createArenaSpectators(THREE, seats, unit = 1, roomUnit = unit) {
     data[offset] = Math.cos(radians);
     data[offset+1] = Math.sin(radians);
   }
-  let lastFrame, stopped = false, disposed = false;
-  function update(seconds=0, cheer=0, reduced=false) {
+  let lastFrame, stopped = false, disposed = false, visibility;
+  function update(seconds=0, cheer=0, reduced=false, camera, world) {
     if (disposed) return;
+    if(camera && world && !visibility)visibility=createAudienceVisibility(THREE,seats,unit,mesh,palette);
+    const repack=visibility?.select(camera,world);
     const frame = reduced ? 0 : Math.floor(seconds*24);
-    if (lastFrame===frame && reduced===stopped) return;
+    if (!repack && lastFrame===frame && reduced===stopped) return;
     stopped=reduced;
     lastFrame=frame;
     const time=frame/24;
     material.uniforms.showTime.value = time;
     material.uniforms.response.value = reduced ? 0 : cheer;
-    for (let i=0; i<roster.length; i++) {
-      const {contact,phase,pace,lean,style,delay,direction,lookX,lookY}=roster[i];
+    if(!mesh.count)return;
+    for (let i=0; i<mesh.count; i++) {
+      const index=visibility ? visibility.slots[i] : i;
+      const {contact,portrait,phase,pace,lean,style,delay,direction,lookX,lookY}=roster[index];
       const at=i*stride, cycle=phase+time*pace;
+      data[at+3]=portrait;
       const pulse=reduced ? 0 : Math.max(0, Math.min(1,(cheer-delay)/(1-delay)));
       const response=pulse*pulse*(3-2*pulse);
       // Palms move quickly together then separate more slowly. Adjust
@@ -487,12 +556,17 @@ export function createArenaSpectators(THREE, seats, unit = 1, roomUnit = unit) {
         angle(at+12+j*2,side*((.118+.083*(style%5)+.035*over)*pose+1.24*fold+.37*chin+clap*(.134+(contact-.134)*applause)-(.22+.117*sway)*wave));
       }
     }
+    // Three r164+ supports partial interleaved uploads. A cropped view
+    // updates only the visible prefix, with no readback or new buffers.
+    motion.clearUpdateRanges();
+    motion.addUpdateRange(0,mesh.count*stride);
     motion.needsUpdate=true;
   }
   update(0);
   function dispose() {
     if (disposed) return;
     disposed=true;
+    visibility=null;
     group.removeFromParent();
     mesh.dispose();
     geometry.dispose();
