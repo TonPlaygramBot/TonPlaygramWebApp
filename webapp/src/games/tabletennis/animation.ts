@@ -621,6 +621,38 @@ export function humanPose(s: MatchState, seat: Seat, yaw: number) {
       .addScaledVector(right, -0.1 * clamp01((s.time - s.phaseAt) / 0.2));
   return { ...pose, action };
 }
+/** Retain the elbow blend without bringing the shoulder or sleeve into view.
+ * Classify each bone and vertex once when a character is loaded. */
+export function firstPersonArmIndices(mesh: THREE.SkinnedMesh) {
+  const { index, attributes } = mesh.geometry;
+  const { skinIndex, skinWeight } = attributes;
+  const indices: number[] = [];
+  if (!skinIndex || !skinWeight) return indices;
+  const arm = mesh.skeleton.bones.map((bone) =>
+    /forearm|lowerarm|hand|finger|thumb|index|middle|ring|pinky/.test(
+      bone.name.toLowerCase().replace(/[_.\-\s]/g, '')
+    )
+  );
+  const visible = new Uint8Array(skinIndex.count);
+  for (let v = 0; v < skinIndex.count; v++) {
+    let weight = 0;
+    for (let k = 0; k < skinIndex.itemSize; k++) {
+      if (arm[skinIndex.getComponent(v, k)])
+        weight += skinWeight.getComponent(v, k);
+    }
+    // Mixed vertices near the elbow are driven mostly by the upper arm.
+    if (weight > 0.16) visible[v] = 1;
+  }
+  const count = index?.count ?? skinIndex.count;
+  for (let i = 0; i + 2 < count; i += 3) {
+    const a = index ? index.getX(i) : i;
+    const b = index ? index.getX(i + 1) : i + 1;
+    const c = index ? index.getX(i + 2) : i + 2;
+    if (visible[a] && visible[b] && visible[c]) indices.push(a, b, c);
+  }
+  return indices;
+}
+
 export type HumanSkeleton = ReturnType<typeof bindHuman>;
 export function bindHuman(model: THREE.Object3D) {
   const bones = findHumanBones(model);

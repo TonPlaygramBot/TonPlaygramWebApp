@@ -12,6 +12,10 @@ Portrait React / TypeScript / Three.js game at `/games/tabletennisroyal`, with i
 - Tap Pause or use a two-finger tap to open settings. Explicit Resume and Return to lobby controls are available. Tap empty space to resume; swipe down with two fingers while in settings to return to the lobby (online, this retires from the staked match). Sound, automatic hitting and owned appearance choices are available there. After an exhibition match, tap to rematch or two-finger tap for the lobby. Space plays a soft shot; Escape opens/resumes settings. Normal lobby/setup menus retain their controls.
 - A two-row broadcast scoreboard shows account usernames, avatars with initials as a fallback, points, games and the serving indicator. Identity stays attached to the seat when ends change. Long usernames truncate without moving score columns. The camera uses the local player’s eye-height perspective; the opponent and net remain visible, with the local character’s actual skinned forearms and hands in the foreground.
 
+## Portrait view
+
+The camera sits 0.21 m behind the player at the existing eye height. The first-person geometry includes the elbow transition so the ready pose reaches the screen edges without the upper sleeves covering the paddle. The renderer classifies bone names and vertex weights once as the model loads, then filters complete triangles for the local view. The opponent retains the complete model. Touch picking still uses the same camera and stage as the displayed table.
+
 ## Return Lab
 
 Open **Return Lab** in the Table Tennis Royal lobby, or open `/games/tabletennisroyal?mode=returns`. Choose the arena and player as usual. The standalone development preview also offers Return Lab on its home screen.
@@ -25,7 +29,7 @@ The lab uses the current renderer, rigged swings, gestures, audio and 240 Hz mat
 Run the dedicated checks from the repository root.
 
 ```sh
-node --test --test-isolation=none test/tableTennisReturnLab.test.mjs
+node --test --test-isolation=none test/tableTennisReturnLab.test.mjs test/tableTennisTouch.test.mjs test/tableTennisPlayerArena.test.mjs
 npm run test:navigation --prefix webapp -- matchReadout --minWorkers=1 --maxWorkers=1
 ```
 

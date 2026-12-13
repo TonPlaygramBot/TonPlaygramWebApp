@@ -18,6 +18,7 @@ import {
 } from './camera';
 import {
   bindHuman,
+  firstPersonArmIndices,
   humanPose,
   applyHumanPose,
   type HumanSkeleton
@@ -380,39 +381,8 @@ export class TableTennisRenderer {
           model.traverse((o) => {
             const mesh = o as THREE.SkinnedMesh;
             if (!mesh.isMesh) return;
-            const full = mesh.geometry,
-              indices: number[] = [];
-            if (
-              mesh.isSkinnedMesh &&
-              full.attributes.skinIndex &&
-              full.attributes.skinWeight
-            ) {
-              const skinIndex = full.attributes.skinIndex,
-                skinWeight = full.attributes.skinWeight;
-              const arm = (vertex: number) => {
-                let weight = 0;
-                for (let k = 0; k < 4; k++) {
-                  const bone =
-                    mesh.skeleton.bones[skinIndex.getComponent(vertex, k)];
-                  const name =
-                    bone?.name.toLowerCase().replace(/[_.\-\s]/g, '') || '';
-                  if (
-                    /forearm|lowerarm|hand|finger|thumb|index|middle|ring|pinky/.test(
-                      name
-                    )
-                  )
-                    weight += skinWeight.getComponent(vertex, k);
-                }
-                return weight > 0.6;
-              };
-              const count = full.index?.count ?? full.attributes.position.count;
-              for (let i = 0; i < count; i += 3) {
-                const tri = [0, 1, 2].map((k) =>
-                  full.index ? full.index.getX(i + k) : i + k
-                );
-                if (tri.every(arm)) indices.push(...tri);
-              }
-            }
+            const full = mesh.geometry;
+            const indices = mesh.isSkinnedMesh ? firstPersonArmIndices(mesh) : [];
             const arms = indices.length ? full.clone() : null;
             if (arms) {
               arms.setIndex(indices);

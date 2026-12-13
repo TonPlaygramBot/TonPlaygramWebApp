@@ -24,11 +24,17 @@ const { outputFiles } = await build({
   platform: 'node',
   format: 'esm'
 });
-const { tableCamera, tableFingerDirection, tableTapPoint, humanPose, THREE } =
-  await import(
-    'data:text/javascript;base64,' +
-      Buffer.from(outputFiles[0].text).toString('base64')
-  );
+const {
+  tableCamera,
+  tableFingerDirection,
+  tableTapPoint,
+  humanPose,
+  firstPersonArmIndices,
+  THREE
+} = await import(
+  'data:text/javascript;base64,' +
+    Buffer.from(outputFiles[0].text).toString('base64')
+);
 
 test('portrait swipes retain all eight screen headings for both seats and end changes', () => {
   for (const width of [320, 390, 480])
@@ -91,6 +97,63 @@ test('portrait swipes retain all eight screen headings for both seats and end ch
           );
         }
       }
+});
+
+test('first person keeps the elbow blend, omits shoulder triangles and leaves the full rig intact', () => {
+  const bones = [
+    'RightArm',
+    'mixamorig:RightForeArm',
+    'lowerarm_l',
+    'hand_l'
+  ].map((name) => {
+    const bone = new THREE.Bone();
+    bone.name = name;
+    return bone;
+  });
+  const geometry = new THREE.BufferGeometry();
+  const actor = new THREE.SkinnedMesh(geometry);
+  actor.skeleton = new THREE.Skeleton(bones);
+  assert.deepEqual(firstPersonArmIndices(actor), []);
+  const joints = [1, 2, 3, 1, 2, 3];
+  const weights = [0.2, 0.5, 1, 0, 0.03, 1];
+  geometry.setAttribute(
+    'skinIndex',
+    new THREE.Uint16BufferAttribute(
+      joints.flatMap((joint) => [0, joint, 0, 0]),
+      4
+    )
+  );
+  geometry.setAttribute(
+    'skinWeight',
+    new THREE.Float32BufferAttribute(
+      weights.flatMap((w) => [1 - w, w, 0, 0]),
+      4
+    )
+  );
+  assert.deepEqual(firstPersonArmIndices(actor), [0, 1, 2]);
+  const faces = [0, 1, 5, 5, 1, 4, 2, 3, 1];
+  geometry.setIndex(faces);
+  assert.deepEqual(firstPersonArmIndices(actor), [0, 1, 5]);
+  assert.deepEqual(Array.from(geometry.index.array), faces);
+});
+
+test('at the closest playing depth the net fits and target taps round-trip in portrait', () => {
+  const stage = new THREE.Group();
+  const camera = new THREE.PerspectiveCamera();
+  for (const [w, h] of [
+    [360, 800],
+    [390, 844],
+    [430, 932]
+  ]) {
+    tableCamera(camera, w, h, { x: 0, z: 1.55 });
+    for (const x of [-0.915, 0.915]) {
+      const end = new THREE.Vector3(x, 0.915, 0).project(camera);
+      assert.ok(Math.abs(end.x) < 1 && Math.abs(end.y) < 1);
+      const target = new THREE.Vector3(x / 2, 0.76, -1).project(camera);
+      const hit = tableTapPoint(camera, stage, target);
+      assert.ok(Math.hypot(hit.x - x / 2, hit.z + 1) < 1e-7);
+    }
+  }
 });
 
 test('ready wrists stay on their anatomical sides, and the racket is held forward', () => {
