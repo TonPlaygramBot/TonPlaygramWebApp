@@ -1,7 +1,7 @@
 import {groundHeight} from '../webapp/src/games/tirana-east/terrainCore.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DISPATCH_STOPS, DistrictDispatch, dispatchOffers, normalizeDispatch} from '../webapp/src/games/tiranastreets-november/street-career/districtDispatch.mjs';
+import {DISPATCH_STOPS, DistrictDispatch, dispatchOffers, dispatchPlan, normalizeDispatch} from '../webapp/src/games/tiranastreets-november/street-career/districtDispatch.mjs';
 import {StreetSimulation} from '../webapp/src/games/tiranastreets-november/street-career/StreetSimulation.mjs';
 import {createCampaign,STREET_SAVE_KEY} from '../webapp/src/games/tiranastreets-november/street-career/campaignCore.mjs';
 import {createState, FREE_ROAM, MISSIONS} from '../webapp/src/games/tiranastreets-november/shared/engine.mjs';
@@ -199,4 +199,72 @@ test('clean streaks and ranks improve fees, the street cash cap survives a save,
   assert.ok(d.cancel());
   assert.equal(d.data.streak,0);
   assert.equal(normalizeDispatch({earnings:cashCap}).earnings,cashCap);
+});
+
+test('new courier quotes follow mapped delivery legs and can favour different orders by travel mode',()=>{
+  const pickup=DISPATCH_STOPS.find(s=>s.id==='square');
+  const player={...actor(),...pickup}, board=new DistrictDispatch();
+  const [local,priority]=dispatchOffers(board.data,player);
+  assert.deepEqual(local.stops,['square','center','rinia']);
+  const route=(mode,stops)=>{
+    const graph=buildMapGraph(WORLD,mode);
+    const [a,b,c]=stops.map(id=>DISPATCH_STOPS.find(s=>s.id===id));
+    return Math.round(findMapRoute(graph,a,b).distance)+Math.round(findMapRoute(graph,b,c).distance);
+  };
+  assert.equal(local.metres,route('walk',local.stops));
+  assert.equal(priority.metres,route('drive',priority.stops));
+  assert.equal(local.seconds,Math.ceil(35+local.metres/5));
+  assert.equal(priority.seconds,Math.ceil(35+priority.metres/9));
+  assert.ok(board.start('local',player));
+  visit(board,player);
+  const first=board.task(), plan=dispatchPlan(board.active);
+  assert.ok(plan.walk.total<plan.walk.alternate);
+  assert.ok(plan.drive.total>plan.drive.alternate);
+  assert.equal(first.nextWalk,plan.walk.last);
+  assert.equal(first.nextDrive,plan.drive.last);
+  assert.ok(board.swap());
+  const changed=dispatchPlan(board.active);
+  assert.equal(changed.walk.total,plan.walk.alternate);
+  assert.equal(changed.drive.total,plan.drive.alternate);
+  assert.equal(board.task().location,plan.last);
+  assert.deepEqual(first.bill,board.task().bill);
+  const resumed=new DistrictDispatch(JSON.parse(JSON.stringify(board.data)));
+  assert.deepEqual(resumed.task(),board.task());
+  visit(resumed,player);
+  assert.equal(resumed.task().nextDrive,0);
+  assert.equal(resumed.task().nextWalk,0);
+});
+
+test('all pickup rotations prefer the shorter full route in the quoted mode',()=>{
+  for(const stop of DISPATCH_STOPS)for(const sequence of [0,1,2]){
+    const [local,priority]=dispatchOffers({completed:0,streak:0,sequence},stop);
+    for(const offer of [local,priority]){
+      const {walk,drive}=dispatchPlan({...offer,reversed:false});
+      const plan=offer.kind==='local'?walk:drive;
+      assert.equal(offer.metres,plan.total);
+      assert.ok(plan.total<=plan.alternate);
+      assert.ok(plan.first>0&&plan.last>0&&plan.total===plan.first+plan.last);
+    }
+  }
+});
+
+test('old v1 jobs retain the original terms, with the same live bonus calculation as the payout',()=>{
+  const job={kind:'local',stops:['square','center','rinia'],stage:1,reversed:false,time:0,condition:100};
+  const board=new DistrictDispatch({active:job,completed:2,streak:2}),p=actor();
+  const [a,b,c]=job.stops.map(id=>DISPATCH_STOPS.find(s=>s.id===id));
+  const direct=Math.round(Math.hypot(a.x-b.x,a.z-b.z)+Math.hypot(b.x-c.x,b.z-c.z));
+  const {bill}=board.task();
+  assert.equal(bill.seconds,Math.ceil(35+direct/5));
+  assert.equal(bill.base,60+Math.round(direct/12));
+  assert.equal(board.task().available,bill.total);
+  board.tick(.1,p);
+  p.health-=1;
+  board.tick(.1,p);
+  assert.equal(board.task().available,bill.base+bill.onTime);
+  board.tick(bill.seconds,p);
+  assert.equal(board.task().available,bill.base);
+  visit(board,p);
+  const amount=board.task().available;
+  visit(board,p);
+  assert.equal(board.data.last,amount);
 });

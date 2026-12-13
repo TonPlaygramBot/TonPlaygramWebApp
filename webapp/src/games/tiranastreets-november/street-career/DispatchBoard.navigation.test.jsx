@@ -62,3 +62,70 @@ test('dispatch HUD reflects actual simulation condition, boarding and optional d
     expect(container.querySelector('time').dataset.urgent).toBe('true');
   } finally {act(()=>root.unmount());}
 });
+
+test('the journal compares both road orders before committing to the chosen drop',()=>{
+  const container=document.createElement('div'),root=createRoot(container);
+  const board=new DistrictDispatch(), player={x:-65.87,z:96.19,cash:0,health:100};
+  const draw=()=>act(()=>root.render(<DispatchBoard board={board} player={player}
+    onSelect={choice=>choice==='swap'?board.swap():board.start(choice,player)}/>));
+  const click=label=>act(()=>[...container.querySelectorAll('button')].find(b=>b.textContent.includes(label)).click());
+  try {
+    draw();
+    expect(container.textContent).toContain('397 m · Walking route');
+    click('Local');
+    board.visit(board.targetId,player);
+    draw();
+    expect(container.textContent).toContain('Parku Rinia first adds 116 m');
+    const target=board.targetId, bill=board.task().bill;
+    click('Drive');
+    expect(container.textContent).toContain('Parku Rinia first saves 77 m');
+    expect(board.targetId).toBe(target);
+    click('Parku Rinia first');
+    draw();
+    expect(board.task().location).toBe('Parku Rinia');
+    expect(board.task().bill).toEqual(bill);
+    expect(container.querySelector('[aria-pressed=true]').textContent).toContain('Drive559 m');
+    Object.assign(player,board.target);
+    board.visit(board.targetId,player);
+    draw();
+    expect(container.querySelectorAll('li')).toHaveLength(1);
+    expect(container.textContent).not.toContain('From pickup');
+  } finally {act(()=>root.unmount());}
+});
+
+test('the active delivery strip guides driving, arrival and handoff, with a two-leg estimate',()=>{
+  const container=document.createElement('div'),root=createRoot(container);
+  const board=new DistrictDispatch(), player={x:-65.87,z:96.19,cash:0,health:100};
+  board.start('local',player);
+  board.visit(board.targetId,player);
+  const draw=(route,ready=false)=>act(()=>root.render(<DispatchStatus task={board.task()} player={player}
+    route={route} riding={!!player.carId} ready={ready}/>));
+  try {
+    player.carId='ride';
+    draw([{...player},board.target]);
+    expect(container.textContent).not.toContain('Exit first');
+    expect(container.textContent).toContain('Est. to finish');
+    const time=container.querySelector('time');
+    expect(time.dataset.urgent).toBe('false');
+    board.tick(90,player);
+    draw([{...player},board.target]);
+    expect(time.dataset.urgent).toBe('true');
+    draw([]);
+    expect(container.textContent).not.toContain('Est. to finish');
+    Object.assign(player,board.target,{speed:4});
+    draw([]);
+    expect(container.textContent).toContain('Stop nearby');
+    player.speed=0;
+    draw([]);
+    expect(container.textContent).toContain('Exit first');
+    player.carId=null;
+    draw([]);
+    expect(container.textContent).toContain('Face marker');
+    draw([],true);
+    expect(container.textContent).toContain('Hand over');
+    player.health-=5;
+    board.tick(50,player);
+    draw([],true);
+    expect(container.textContent).toContain('Up to $'+board.task().bill.base);
+  } finally {act(()=>root.unmount());}
+});

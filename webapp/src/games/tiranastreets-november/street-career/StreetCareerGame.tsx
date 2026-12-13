@@ -363,7 +363,8 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
             </section>}
             {!mission&&!storyPreview&&!view.paused&&!view.economy.robbery&&dispatchTask&&
               view.destination?.id===dispatchTask.followStopId&&
-              <DispatchStatus task={dispatchTask} riding={driving||riding||flying}/>}
+              <DispatchStatus task={dispatchTask} riding={driving||riding||flying} player={p} route={view.route}
+                ready={context?.enabled&&context.targetId===dispatchTask.followStopId}/>}
             {!mission&&!storyPreview&&!view.paused&&marketTask?.point&&view.destination?.id===marketTask.followStopId&&
               marketTask.phase!=='pickup'&&<section className="tsc-objective" aria-label="Dërgesë te Lana" role="status">
               <strong>{marketTask.phase==='park'?(driving?'Parko dhe dil nga makina':'Gjej një makinë'):'Dorëzo porosinë në këmbë'}</strong>
