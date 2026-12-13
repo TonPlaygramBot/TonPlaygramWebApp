@@ -75,18 +75,27 @@ vec4 apartmentInterior(vec2 pane, vec3 eye, float code, vec2 pixel, vec3 base){
   return vec4(room*occlusion,light*occlusion);
 }`;
 
-function roomGlass(base:T.MeshStandardMaterial){
-  const m=base.clone();
-  m.name='Tirana:apartment-panes';
+/** The Blender kit has local vertices and instance transforms. The older
+ * apartment blocks bake each pane's yaw and position into one merged mesh. */
+export function roomGlass(m:T.MeshStandardMaterial,layout:'kit'|'housing'){
+  const merged=layout==='housing';
+  m.name=merged?'Tirana:aged-apartment-panes':'Tirana:apartment-panes';
   m.userData.environmentWindow=true;
-  m.customProgramCacheKey=()=>'tirana-apartment-panes-v1';
+  m.customProgramCacheKey=()=>merged?'tirana-aged-apartment-panes-v1':'tirana-apartment-panes-v1';
   m.onBeforeCompile=shader=>{
     shader.vertexShader=shader.vertexShader
       .replace('#include <common>',`#include <common>
         attribute float cityBay;
         varying vec3 vTiranaPane;
         varying vec3 vRoomEye;`)
-      .replace('#include <project_vertex>',`#include <project_vertex>
+      .replace('#include <project_vertex>',merged?`#include <project_vertex>
+        vTiranaPane=vec3(uv,cityBay);
+        vRoomEye=vec3(0.,0.,1.);
+        if(cityBay>.5){
+          vec3 across=vec3(normal.z,0.,-normal.x);
+          mat3 localFrame=mat3(modelViewMatrix)*mat3(across,vec3(0.,1.,0.),normal);
+          vRoomEye=-mvPosition.xyz*mat3(normalize(localFrame[0]),normalize(localFrame[1]),normalize(localFrame[2]));
+        }`:`#include <project_vertex>
         vTiranaPane=vec3(position.xy/vec2(1.34,1.51)+.5,cityBay*step(.9,normal.z));
         mat3 localFrame=mat3(modelViewMatrix)*mat3(instanceMatrix);
         vRoomEye=-mvPosition.xyz*mat3(normalize(localFrame[0]),normalize(localFrame[1]),normalize(localFrame[2]));`);
@@ -99,7 +108,7 @@ function roomGlass(base:T.MeshStandardMaterial){
         ${flatGLSL}`)
       .replace('#include <color_fragment>',`#include <color_fragment>
         vec2 panePixel=max(fwidth(vTiranaPane.xy),vec2(.001));
-        float paneLight=0.;
+        float paneLight=${merged?'1.':'0.'};
         if(vTiranaPane.z>.5) {
           float detail=1.-smoothstep(38.,82.,length(vViewPosition));
           paneLight=.52;
@@ -182,7 +191,7 @@ export class HomeWindows {
 
   bind(mesh:T.InstancedMesh){
     if(!(mesh.material instanceof T.MeshStandardMaterial))return;
-    this.material??=roomGlass(mesh.material);
+    this.material??=roomGlass(mesh.material.clone(),'kit');
     mesh.material=this.material;
     this.codes=new T.InstancedBufferAttribute(new Uint8Array(mesh.instanceMatrix.count),1);
     this.codes.setUsage(T.DynamicDrawUsage);

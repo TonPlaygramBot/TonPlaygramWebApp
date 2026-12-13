@@ -12,10 +12,11 @@ const appearance={sourceBuildingColour:()=>new T.Color(.7,.7,.7),windowRows:()=>
 let shell, wallWindows, facadeDeps, urbanDaylight;
 const upper = load('tirana-neighbourhood/upperFacade.ts', {});
 const drape=load('tirana-east/drapeGeometry.ts',{three:T,'./terrainCore.mjs':terrain});
-let CellWorkQueue,roadCore,corridorMaterials;
+let CellWorkQueue,roadCore,corridorMaterials,asphaltWear;
 test.before(async()=>{
  ({CellWorkQueue}=await import('../webapp/src/games/tirana-neighbourhood/cellWorkQueue.mjs'));
  roadCore=await import('../webapp/src/games/tirana-environment/roadSurfaceCore.mjs');
+ asphaltWear=await import('../webapp/src/games/tirana-environment/asphaltWear.mjs');
  corridorMaterials=await import('../webapp/src/games/tirana-neighbourhood/streetCorridorMaterial.mjs');
  wallWindows=await import('../webapp/src/games/tirana-neighbourhood/wallWindows.mjs');
  urbanDaylight=await import('../webapp/src/games/tirana-environment/urbanDaylight.mjs');
@@ -43,6 +44,7 @@ function buildings(rows){
 }
 function roads(rows){
  const {UrbanRoadCells}=load('tirana-neighbourhood/UrbanRoadCells.ts',{
+  '../tirana-environment/asphaltWear.mjs':asphaltWear,
   three:T,'../tirana-environment/urbanDaylight.mjs':urbanDaylight,'./streetCorridorMaterial.mjs':corridorMaterials,'../tiranastreets/renderSettings':settings,'../tirana-east/drapeGeometry':drape,'./cellWorkQueue.mjs':{CellWorkQueue},
   '../tirana-east/terrainCore.mjs':terrain,
   '../tirana-environment/EnvironmentMaterials':{EnvironmentMaterials:Finish},'../tiranastreets/shared/world.mjs':{WORLD:{roads:rows}},
@@ -112,4 +114,18 @@ test('closest street is paved before distant segments, with no extra settled mes
   assert.equal(district.children.length,2,'same two batches as 301 original roads');
   assert.ok(roofAt(layer,0,0).length && roofAt(layer,509,12).length);
  } finally {layer.dispose();}
+});
+test('asphalt packs its wear into the existing stream while concrete and pavement retain exact materials',()=>{
+ const road={a:[0,-10],b:[0,20],w:6.2,name:'Rruga Todi Shkurti',tags:{surface:'asphalt',lanes:'2'}};
+ const layer=roads([road,{...road,a:[10,-10],b:[10,20],name:'',tags:{surface:'concrete'}},
+  {...road,a:[20,-10],b:[20,20],walk:true}]);
+ try{
+  drain(layer,()=>layer.update(0,{x:0,z:0},true));
+  const style=x=>roofAt(layer,x,0)[0].object.geometry.attributes.corridorMaterial;
+  assert.equal(style(0).itemSize,2);
+  assert.equal(style(0).getX(0),8+32*2);
+  assert.equal(style(10).getX(6),19);
+  assert.equal(style(20).getX(0),8);
+  assert.equal(roofAt(layer,0,0)[0].object.parent.children.length,2,'one road mesh and one existing walkway mesh');
+ }finally{layer.dispose();}
 });

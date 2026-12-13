@@ -60,7 +60,7 @@ import {attachRaceRainRoad} from './RaceRainRoad';
 import {raceWeatherFromSearch,useRainRoad,type RaceWeather} from './raceRainProfile.mjs';
 import { TiranaScenery } from './tiranaScenery';
 import { RaceEffects } from './raceEffects';
-import { createRaceSurfaceGeometry } from './RaceSurface';
+import { applyRaceAsphalt, createRaceSurfaceGeometry } from './RaceSurface';
 import { createBoostPadLayer } from './BoostPadLayer';
 import { createRoadBumpLayer } from './RoadBumpLayer';
 import { createKerbLayer } from './KerbLayer';
@@ -872,6 +872,7 @@ export class KartRenderer {
     surface.name = 'Rounded closed-event race surface'; surface.receiveShadow = true;
     if(useRainRoad(this.roadWeather,{network:this.network,freeDriving:!!this.freeDriving,surface:track.surface}))
       this.wetRoad=attachRaceRainRoad(surface.material);
+    applyRaceAsphalt(track,surface.material);
     this.world.add(surface);
     this.world.add(createRacingRoadside(track));
     // TiranaCityScene already renders the city's mapped and bridge railings.

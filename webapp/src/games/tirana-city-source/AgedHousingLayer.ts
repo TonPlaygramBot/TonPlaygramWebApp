@@ -9,6 +9,10 @@ import {allowsFacadeAirConditioner} from './shopfrontClimate.mjs';
 import {housingSeed} from './housingCore.mjs';
 import {apartmentDoors} from './housingEntranceSites';
 import {apartmentEntrance,apartmentGrille} from './housingEntrance';
+import {HousingMetal} from './housingMetal';
+import {roomGlass} from '../tirana-city-completion/homeWindows';
+import {districtFacadeCharacter} from '../tirana-neighbourhood/districtFacadeCharacter.mjs';
+import {facadeFinish,paneCode} from '../tirana-neighbourhood/upperFacade';
 import {ECONOMY_RESIDENCE_IDS} from '../tiranastreets/street-career/cityEconomyDefinitions.mjs';
 
 /** Shared source-frame details. At most 24 nearby buildings / 36 cached models.
@@ -35,18 +39,20 @@ export class AgedHousingLayer {
         vec2 brickUV=housingUV*vec2(12.0,26.0);brickUV.x+=mod(floor(brickUV.y),2.0)*.5;
         vec2 bf=fract(brickUV);float mortar=1.0-smoothstep(.025,.075,min(bf.x,bf.y));
         vec3 brick=mix(vec3(.39,.19,.11)*(0.8+0.3*housingHash(floor(brickUV))),vec3(.53,.49,.40),mortar);
-        float wear=housingNoise(housingUV*2.3)+.25*housingNoise(housingUV*13.0);
-        float exposed=smoothstep(.78,.88,wear);
+        float grit=housingNoise(housingUV*23.0);
+        float wear=housingNoise(housingUV*2.3)+.27*grit;
+        float exposed=smoothstep(.97,1.025,wear);
+        float lip=smoothstep(.909,.97,wear)-exposed;
         vec2 panel=floor(housingUV*vec2(1.0,1.25));float repair=housingHash(panel);
         vec3 repairedPlaster=repair>.78?vec3(.77,.73,.65):repair>.64?vec3(.94,.86,.72):vec3(1.);
         float streak=pow(max(0.,sin(housingUV.x*14.)),18.)*smoothstep(.12,.8,fract(housingUV.y*1.25))*.13;
-        diffuseColor.rgb*=repairedPlaster*(1.-streak);
-        diffuseColor.rgb=mix(diffuseColor.rgb*(.76+.24*housingNoise(housingUV*8.0)),brick,exposed);
+        diffuseColor.rgb*=repairedPlaster*(1.-streak-.25*lip);
+        diffuseColor.rgb=mix(diffuseColor.rgb*(.83+.17*grit),brick,exposed);
       `);
     };
-    plaster.customProgramCacheKey=()=> 'tirana-aged-plaster-v3';
+    plaster.customProgramCacheKey=()=> 'tirana-aged-plaster-v4';
     this.materials=[plaster,new T.MeshStandardMaterial({color:0xe0dacc,roughness:.88}),new T.MeshStandardMaterial({color:0x314851,roughness:.35,metalness:.15}),new T.MeshStandardMaterial({vertexColors:true,roughness:.55,metalness:.55}),new T.MeshStandardMaterial({color:0x292d2c,roughness:.83})];
-    this.materials[2].userData.environmentWindow=true;
+    roomGlass(this.materials[2],'housing');
     if(loadTextures)for(const [file,key] of [['plastered_wall_02-diff.jpg','map'],['plastered_wall_02-nor_gl.jpg','normalMap']] as const){
       new T.TextureLoader().load('/assets/tirana-streets/materials/'+file,t=>{
         if(this.dead){t.dispose();return;}t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=2;
@@ -57,6 +63,7 @@ export class AgedHousingLayer {
   }
   private build(b:any){
     const group=new T.Group(),parts:T.BufferGeometry[][]=this.materials.map(()=>[]);
+    const metal=new HousingMetal();
     const rows:{y:number;windows:number;units:number}[]=[];
     group.name='Housing:'+b.id;group.userData={rows,era:b.era,tanks:b.tanks.length,windows:0,airConditioners:0,entrances:0,grilles:0};
     const door=apartmentDoors.get(String(b.id));
@@ -72,8 +79,19 @@ export class AgedHousingLayer {
       }
       parts[m].push(g);
     };
-    const box=(m:number,x:number,y:number,z:number,w:number,h:number,d:number,yaw=0,color?:number)=>add(m,new T.BoxGeometry(w,h,d).rotateY(yaw).translate(x,y,z),color);
+    const box=(m:number,x:number,y:number,z:number,w:number,h:number,d:number,yaw=0,color?:number,room=0)=>{
+      const geometry=new T.BoxGeometry(w,h,d);
+      if(m===2){
+        // Only the outward front of residential glazing gets an interior.
+        // Set this before yaw, while the local normal is still +Z.
+        const normal=geometry.getAttribute('normal'),codes=new Uint8Array(normal.count);
+        if(room)for(let i=0;i<codes.length;i++)if(normal.getZ(i)>.9)codes[i]=room;
+        geometry.setAttribute('cityBay',new T.BufferAttribute(codes,1));
+      }
+      add(m,geometry.rotateY(yaw).translate(x,y,z),color);
+    };
     const seed=housingSeed(b.id);
+    const finish=facadeFinish(b,districtFacadeCharacter(b)??{id:'city-apartment'});
     // Photo-informed faded ochre, cream, rose and grey. Exact facade colours
     // remain estimated unless the mapped building supplies a colour tag.
     const palette=[0xc5b69e,0xd3c7af,0xc5b5a9,0xbcb8aa,0xd8c3ad,0xd0bbb0];
@@ -81,6 +99,8 @@ export class AgedHousingLayer {
     for(const [edgeIndex,e] of facadeEdges(b.p).entries()){
       const yaw=Math.atan2(e.nx,e.nz);
       const wall=(m:number,u:number,y:number,w:number,h:number,d:number,offset:number,color?:number)=>box(m,e.a[0]+e.ux*u+e.nx*offset,y,e.a[1]+e.uz*u+e.nz*offset,w,h,d,yaw,color);
+      const glass=(u:number,y:number,w:number,h:number,d:number,offset:number,room:number)=>
+        box(2,e.a[0]+e.ux*u+e.nx*offset,y,e.a[1]+e.uz*u+e.nz*offset,w,h,d,yaw,undefined,room);
       const g=new T.PlaneGeometry(e.length,b.h).rotateY(yaw).translate(e.a[0]+e.ux*e.length/2+e.nx*.045,b.h/2,e.a[1]+e.uz*e.length/2+e.nz*.045);
       const uv=g.getAttribute('uv');for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*e.length/4+seed%29,uv.getY(i)*b.h/4);
       const colors=new Float32Array(g.getAttribute('position').count*3);for(let i=0;i<colors.length;i+=3){colors[i]=tint.r;colors[i+1]=tint.g;colors[i+2]=tint.b;}g.setAttribute('color',new T.BufferAttribute(colors,3));add(0,g);
@@ -104,7 +124,12 @@ export class AgedHousingLayer {
             group.userData.grilles++;
           }
         }
-        wall(1,u,y,w+.22,1.8,.09,.10);wall(2,u,y,w,1.56,.05,.18);
+        const balcony=j%3===1&&row>0;
+        const enclosed=balcony&&(seed+j+row)%3===0;
+        const residential=row>0&&allowsFacadeAirConditioner(b,y-1.1);
+        const room=residential?paneCode(finish,j+edgeIndex*5,row):0;
+        wall(1,u,y,w+.22,1.8,.09,.10);
+        glass(u,y,w,1.56,.05,.18,enclosed?0:room);
         wall(1,u,y,.065,1.56,.05,.23);wall(1,u,y-.91,w+.42,.12,.42,.22);
         rows[row]??={y,windows:0,units:0};
         rows[row].windows++;
@@ -114,19 +139,27 @@ export class AgedHousingLayer {
           const acU=Math.min(e.length-.5,u+w/2+.47),acY=y-.6;
           if(row===0&&atShop(acU,.72))continue;
           wall(1,acU,acY,.72,.48,.38,.29);
-          const x=e.a[0]+e.ux*acU+e.nx*.5,z=e.a[1]+e.uz*acU+e.nz*.5;
-          add(4,new T.CircleGeometry(.16,10).rotateY(yaw).translate(x,acY,z));
-          for(const dy of [-.1,0,.1])wall(3,acU,acY+dy,.62,.022,.02,.51);
+          const x=e.a[0]+e.ux*acU+e.nx*.49-e.nz*.094,z=e.a[1]+e.uz*acU+e.nz*.49+e.nx*.094;
+          add(4,new T.CircleGeometry(.176,12).rotateY(yaw).translate(x,acY,z));
+          metal.grille(e,acU,acY,seed+j+row);
           wall(3,acU,acY-.3,.62,.045,.45,.28);group.userData.airConditioners++;rows[row].units++;
         }
-        if(j%3===1&&row>0){
+        if(balcony){
           wall(1,u,y-1.1,w+.65,.13,1,.53);
-          if((seed+j+row)%3===0){wall(2,u,y-.16,w+.55,1.72,.035,1.015);for(const k of [-1,0,1])wall(1,u+k*(w+.55)/3,y-.16,.045,1.72,.06,1.05);}
-          else if((seed+row)%4===0){wall(1,u,y+.78,w+.65,.08,1.05,.55);}wall(4,u,y-.56,w+.65,.05,.06,1);
-          for(let rail=-2;rail<=2;rail++)wall(4,u+rail*.3,y-.8,.035,.5,.04,1);
+          if(enclosed){
+            glass(u,y-.16,w+.55,1.72,.035,1.015,room);
+            for(const k of [-1,0,1])wall(1,u+k*(w+.55)/3,y-.16,.045,1.72,.06,1.05);
+          }else if((seed+row)%4===0)wall(1,u,y+.78,w+.65,.08,1.05,.55);
+          if(residential)metal.balcony(e,u,y-1.035,w+.65,seed+edgeIndex*7+Math.floor(j/3),enclosed);
+          else{
+            wall(4,u,y-.56,w+.65,.05,.06,1);
+            for(let rail=-2;rail<=2;rail++)wall(4,u+rail*.3,y-.8,.035,.5,.04,1);
+          }
         }
       }
     }
+    group.userData.balconyRails=metal.balconies;
+    if(metal.balconies||group.userData.airConditioners)parts[3].push(metal.geometry());
     for(const [i,t] of b.tanks.entries()){
       const m=t.black?4:3,y=b.h+.22+t.height/2;
       box(3,t.x,b.h+.11,t.z,1.45,.22,1.45);
