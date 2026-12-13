@@ -4,8 +4,8 @@ import { vehicleZ } from './formation.mjs';
 
 // A scene change on the final approach. The two parked hatchbacks retain
 // the original vehicle meshes and livery, including the actual glass shape.
-function fracturedGlass(car: THREE.Group, index: number) {
-  const pane = car.getObjectByName('glass');
+export function fracturedGlass(car: THREE.Group, index: number, name = 'glass') {
+  const pane = car.getObjectByName(name);
   if (!(pane instanceof THREE.Mesh)) return;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 512;
@@ -46,8 +46,12 @@ function fracturedGlass(car: THREE.Group, index: number) {
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
   map.anisotropy = 4;
-  car.updateMatrixWorld(true);
-  const geometry = pane.geometry.clone().applyMatrix4(pane.matrixWorld);
+  // The overlay is a sibling of the vehicle, including when the GLB
+  // already belongs to a translated district group.
+  pane.updateWorldMatrix(true,false);
+  const local = pane.matrixWorld.clone();
+  if (car.parent) local.premultiply(car.parent.matrixWorld.clone().invert());
+  const geometry = pane.geometry.clone().applyMatrix4(local);
   const { position, uv } = geometry.attributes;
   for (let i=0;i<position.count;i++) {
     const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
@@ -64,7 +68,7 @@ function fracturedGlass(car: THREE.Group, index: number) {
 
 // Two layers of turbulent, backlit smoke. Soft camera-facing edges keep
 // the silhouettes continuous as the camera passes from side to front.
-function plume(noise: THREE.DataTexture, seed: number) {
+export function plume(noise: THREE.DataTexture, seed: number) {
   const time = { value: 0 }, heat = { value: 0 }, strength = { value: 0 };
   const material = new THREE.ShaderMaterial({
     uniforms: { grain: {value:noise}, time, heat, strength, seed: { value:seed } },
@@ -139,14 +143,19 @@ function makeUnit(car: THREE.Group, side: number, index: number) {
   return { group, glass, side };
 }
 
-export function createPatrolScene(vehicle: () => THREE.Group, shadow: THREE.Mesh) {
-  const group = new THREE.Group();
+export function plumeNoise() {
   let seed = 931;
   const noise = new THREE.DataTexture(Uint8Array.from({length:128*128},
     () => (seed = Math.imul(seed,16807) >>> 0) >>> 24),128,128,THREE.RedFormat);
   noise.wrapS = noise.wrapT = THREE.RepeatWrapping;
   noise.magFilter = noise.minFilter = THREE.LinearFilter;
   noise.needsUpdate = true;
+  return noise;
+}
+
+export function createPatrolScene(vehicle: () => THREE.Group, shadow: THREE.Mesh) {
+  const group = new THREE.Group();
+  const noise = plumeNoise();
   const units = [-1,1].map((side,i) => {
     const unit = makeUnit(vehicle(),side,i);
     const shade = shadow.clone();

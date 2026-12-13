@@ -34,6 +34,7 @@ type ArcadeFrame = {
   session?: { camera: Position & { kind: string; yaw: number } } | null;
   duel?: {
     player: { facing: number; action?: { kind: string } | null }; sounds: ArcadeCue[];
+    drone?: Position & { landedAt: number };
     light?: { chime: Position & { kind: string } | null };
   } | null;
 };
@@ -249,6 +250,14 @@ function arcadeClip(ctx: AudioContext, noise: AudioBuffer, texture: string) {
       sweep(0, 222, 71, .049, .37);
       rustle(.44, .046, .57);
       break;
+    case 'landing':
+      // A short clatter followed by the quieter second contact of the skids.
+      sweep(0, 97, 118, .072, .51);
+      sweep(.014, 706, 113, .084, .24);
+      rustle(.43, .049, .65);
+      sweep(.234, 163, 81, .038, .24);
+      sweep(.247, 719, 39, .053, .13);
+      break;
     case 'asphalt':
       rustle(.51, .058, .83);
       sweep(0, 141, 91, .024, .27);
@@ -334,6 +343,7 @@ export class MarchAudio {
   private arcadeVoices = new Map<AudioBufferSourceNode, () => void>();
   private recent = new Set<string>();
   private nextResponse = 0;
+  private lastLanding = -Infinity;
   private currentDuel?: ArcadeFrame['duel'];
   private art?: AudioBuffer;
   private artRequest?: AbortController;
@@ -429,6 +439,7 @@ export class MarchAudio {
       this.recent.clear();
       this.nextResponse = 0;
       this.currentDuel = duel;
+      this.lastLanding = duel?.drone?.landedAt ?? -Infinity;
       this.pulse = 0;
     }
     if (!frame || !duel) return;
@@ -438,6 +449,11 @@ export class MarchAudio {
     if (duel.light?.chime) {
       cues = [{...duel.light.chime, material:'', result:'chime'}, ...cues];
       duel.light.chime = null;
+    }
+    const drone = duel.drone;
+    if (drone && drone.landedAt > this.lastLanding) {
+      this.lastLanding = drone.landedAt;
+      cues = [{x:drone.x, z:drone.z, material:'', result:'chime', kind:'landing', author:-1}, ...cues];
     }
     if (!cues.length) return;
     const ctx = this.ctx;

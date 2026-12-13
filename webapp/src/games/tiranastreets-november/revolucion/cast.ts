@@ -8,6 +8,7 @@ import { humanoidBones, solveHumanoidLimb } from '../street-career/humanoidRig.m
 import { disposeWeaponResources as releaseModels } from '../weaponModelResources';
 import { createCheerBat } from './cheerBat';
 import { cheerDuration, cheerPulse } from './cheer.mjs';
+import { droneRestY, type createDroneState } from './streetStatus.mjs';
 
 type Role = 'marcher' | 'reporter' | 'deputy';
 type Point = [number, number, number];
@@ -356,13 +357,51 @@ export function createDrone() {
   box(0x117eba,[0,0,.231],[.394,.179,.032]);
   for (const x of [-1,1]) {
     box(ink,[0,0,0],[1.624,.079,.081],[0,x*.726,0]);
+    box(ink,[x*.264,.039-droneRestY,0],[.064,.078,.642]);
+    box(0x83c9e3,[x*.264,.047-droneRestY,.268],[.067,.05,.069]);
     for (const z of [-1,1]) {
       round(ink,[x*.598,.062,z*.527],[.197,.167,.197]);
-      box(0xc4d8ec,[x*.598,.172,z*.527],[.764,.027,.06],[0,x*z*.77,0]);
+      round(cream,[x*.598,.168,z*.527],[.082,.074,.082]);
+      box(ink,[x*.234,-.231,z*.184],[.04,.29,.053],[0,0,x*.207]);
       round(z < 0 ? 0x48d4ff : scarlet,[x*.598,-.029,z*.527],[.162,.049,.162]);
     }
   }
   round(ink,[0,-.244,0],[.284,.279,.284]);
   round(0x65c9e7,[0,-.267,-.133],[.163,.045,.163],1,[Math.PI/2,0,0]);
-  return prop();
+  const body=prop();
+  const blades=new THREE.InstancedMesh(new THREE.BoxGeometry(.764,.027,.06),
+    new THREE.MeshLambertMaterial({color:0xc4d8ec}),4);
+  body.add(blades);
+  const matrix=new THREE.Matrix4();
+  let previous=NaN;
+  function spin(angle:number) {
+    if (angle===previous) return;
+    previous=angle;
+    for (let i=0; i<4; i++) {
+      const x=i&1 ? 1 : -1, z=i&2 ? 1 : -1;
+      blades.setMatrixAt(i,matrix.makeRotationY(x*z*(.77+angle)).setPosition(x*.598,.172,z*.527));
+    }
+    blades.instanceMatrix.needsUpdate=true;
+  }
+  spin(0);
+  return Object.assign(body,{spin});
+}
+
+// Derive motion from the sampled simulation pose. A paused frame, low
+// render rate or a district reload never advances the landing animation.
+export function poseDrone(body:ReturnType<typeof createDrone>, air:ReturnType<typeof createDroneState>,
+    time:number, calm:boolean) {
+  body.visible &&= air.active || air.flight!=='hover';
+  if (!body.visible) return;
+  body.position.set(air.x,air.y,air.z);
+  if (air.flight==='hover') {
+    body.rotation.set(0,air.yaw,calm ? 0 : .12*Math.sin(time*3));
+    body.spin(calm || air.painted ? 0 : air.yaw*36);
+    return;
+  }
+  const t=air.flight==='falling' ? THREE.MathUtils.clamp(
+    (air.dropHeight-air.y)/Math.max(.001,air.dropHeight-droneRestY),0,1) : 1;
+  const tilt=calm ? 0 : Math.sin(t*Math.PI);
+  body.rotation.set(.37*tilt,air.yaw+(calm ? 0 : 1.9*t),-.76*tilt,'YXZ');
+  body.spin(calm ? 0 : air.yaw*36 + 3.4*(1-Math.exp(-air.dropAge*6)));
 }

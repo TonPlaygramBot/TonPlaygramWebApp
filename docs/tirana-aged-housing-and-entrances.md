@@ -1,5 +1,17 @@
 # Tirana Streets: apartment details and entrance corrections
 
+## Upper floors in Tirana 27 and Racing
+
+Both games stream the same `AgedHousingLayer`. It now uses the room shader from the Blender window kit on its own merged upper glass. Local normals orient each room so curtains, roller blinds, lamps and furnishings stay behind the window as the camera moves. The outer pane owns the room on enclosed balconies. The room code also controls occupancy wherever city night lighting is active. Ground floors and identified upper retail tiers keep their previous glazing.
+
+The current map has 544 eligible apartment blocks after excluding dedicated Career residences. Following the layer's wall, floor and shop-height checks yields 55,009 residential upper openings. On 541 of those buildings, 16,731 existing balconies receive open steel or painted enamel railings, including 5,624 enclosed balconies. These totals describe eligible positions across the map. Local streaming still selects up to 24 buildings or 12 on battery.
+
+The railings and condenser grilles share the existing steel draw. Each railing uses at most 56 triangles in place of 72. The fan and grille together use 46 triangles. The façade still needs at most five draws per building. The panels, grille patterns and more localized plaster wear are original illustrative finishes on the existing [OpenStreetMap footprints](https://www.openstreetmap.org/copyright). Individual apartment details are artistic estimates.
+
+Run `npm run test:navigation --prefix webapp -- HousingBalconies HousingEntrances HousingShopfronts HomeWindows --maxWorkers=1` to check fit on both polygon windings, triangle limits, deterministic room assignment, night lighting hooks and the existing ground-level work.
+
+## Original survey notes
+
 Work in progress against `main`, 12 September 2026. This is a partial implementation of the requested city realism update, not a completed city survey or district expansion.
 
 ## Implemented

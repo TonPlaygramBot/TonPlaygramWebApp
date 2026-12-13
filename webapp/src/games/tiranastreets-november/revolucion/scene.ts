@@ -30,7 +30,7 @@ import { cheerDuration, cheerPulse } from './cheer.mjs';
 import { crowdSize } from './contact.mjs';
 import { CityRenderer } from '../renderer';
 import { environmentAt } from '../../tirana-environment/weatherCore.mjs';
-import { loadCrowd, createDrone } from './cast';
+import { loadCrowd, createDrone, poseDrone } from './cast';
 import { createAmbientCity } from './ambientCity';
 import { begin, effects, goal, radius, distance, prints, slipDuration } from './campaign.mjs';
 import { loadTuri } from './turi';
@@ -267,7 +267,18 @@ function buildMarch(
 
   const drone = createDrone();
   drone.position.set(5, 5.1, -16);
-  scene.add(drone);
+  const landingShade = shadeTemplate.clone();
+  landingShade.visible = false;
+  landingShade.scale.set(.59, 1, .46);
+  scene.add(drone, landingShade);
+  function drawFlyer(air: March['duel']['drone'], elapsed:number, calm:boolean) {
+    poseDrone(drone,air,elapsed,calm);
+    landingShade.visible = drone.visible && air.y < 1.9;
+    if (landingShade.visible) {
+      landingShade.position.set(air.x,.032,air.z);
+      landingShade.rotation.y = drone.rotation.y;
+    }
+  }
   const hazards = Array.from({ length: 4 }, () => createEffect(scene));
   const ripples = createFootRipples();
   const stepSpray = createStepSpray();
@@ -356,10 +367,11 @@ function buildMarch(
       traffic.group.visible = false;
       if (!march.tour?.walking && march.tour?.traffic.leaving) traffic.update(march,dt,reduceMotion.matches);
     }
+    landingShade.visible = false;
     journey.visible = !!march.tour?.walking;
     if (walking !== journey.visible) {
       walking = journey.visible;
-      (walking ? journey : scene).add(turi.group);
+      (walking ? journey : scene).add(turi.group, drone, landingShade);
       for (const actor of castActors) (walking ? streetCast : scene).add(actor.group);
       (walking ? streetCast : scene).add(shadows);
       dynamic?.reset();
@@ -482,6 +494,8 @@ function buildMarch(
     const p = march.player, friend = march.companion;
     if (session && march.tour?.walking) {
       const t = march.tour, calm = reduceMotion.matches;
+      drone.visible = session.mode === 'free';
+      if (drone.visible) drawFlyer(march.duel.drone, march.elapsed, calm);
       const driving = (t.ride?.active ?? -1) >= 0;
       const first = session.camera.kind === 'first';
       if (!traffic) {
@@ -731,19 +745,15 @@ function buildMarch(
     breeze.visible = !previewRows && !eyeView && session?.camera.kind !== 'first';
     drone.visible = !previewRows && !civic && !ending;
     if (session?.mode === 'free') {
-      const air = duel.drone;
-      drone.visible &&= air.active;
-      drone.position.set(air.x, air.y, air.z);
-      drone.rotation.y = air.yaw;
+      drawFlyer(duel.drone, march.elapsed, calm);
     } else {
       const overhead = march.hazards.find(h => h.type === 'drone');
       const follow = 1 - Math.exp(-dt * (overhead ? 3 : 1.6));
       drone.position.x += ((overhead?.x ?? 6 * Math.sin(time * .47)) - drone.position.x) * follow;
       drone.position.z += ((overhead?.z ?? p.z - 16) - drone.position.z) * follow;
       drone.position.y = 5.1 + .28 * Math.sin(time * 2);
-      drone.rotation.y = time * .56;
+      drone.rotation.set(0, time * .56, calm ? 0 : .12 * Math.sin(time * 3));
     }
-    drone.rotation.z = .12 * Math.sin(time * 3);
     hazards.forEach((area, i) => area.update(march.hazards[i], time, reduceMotion.matches));
     ripples.update(march.slip, reduceMotion.matches);
     stepSpray.group.position.copy(turi.group.position);

@@ -5,6 +5,7 @@ import {preset} from '../webapp/src/games/tiranastreets-november/revolucion/sess
 import {commandArcade, finishArcade, prepareArcade} from '../webapp/src/games/tiranastreets-november/revolucion/arcade.mjs';
 import {stepWard, thinkArcade} from '../webapp/src/games/tiranastreets-november/revolucion/arcadeMind.mjs';
 import {sweep} from '../webapp/src/games/tiranastreets-november/revolucion/arcadePhysics.mjs';
+import {sampleStreetPose,streetPose} from '../webapp/src/games/tiranastreets-november/revolucion/ensemblePose.mjs';
 import {tick} from '../webapp/src/games/tiranastreets-november/revolucion/fixedClock.mjs';
 
 // Fix the two actors at the centre of a clear street. The controller,
@@ -103,6 +104,33 @@ test('the pose and the actual moving panel agree on forward, rear and level cont
   assert.equal(sweep(s,{...from,y:4.25},{...to,y:4.25}).material,'shield');
 });
 
+test('support officers lift their arms for visible lights without gaining a panel collider',()=>{
+  for (const unit of ['shqiponjat','operacionalja']) {
+    const {s,officer:a}=scene();
+    a.unit=unit;
+    const token=cue();
+    s.duel.shots.push(token);
+    observe(s,20);
+    assert.equal(a.duel.brain.ward.phase,'idle');
+    token.kind='nova';
+    const frame=streetPose();
+    for (let i=0;i<24;i++) {
+      observe(s,1);
+      sampleStreetPose(frame,a,s.duel.actors,s.contact,i*tick,tick,false);
+    }
+    assert.ok(frame.cover>.8);
+    assert.equal(a.duel.brain.ward.phase,'hold');
+    assert.equal(a.duel.guard,0);
+    assert.equal(a.shield,0);
+    assert.equal(sweep(s,{x:0,y:1.25,z:-1},{x:0,y:1.25,z:-7}).material,'body');
+    s.duel.shots.length=0;
+    observe(s,90);
+    assert.equal(a.duel.brain.ward.phase,'idle');
+    assert.equal(a.duel.brain.ward.level,0);
+    assert.equal(a.duel.stamina,96);
+  }
+});
+
 test('taking a turn, losing balance, having the panel rest or starting an encounter cancels the raised pose',()=>{
   for(const reason of ['turn','fall','tired','rest','paired','arrest','paint']){
     const {s,officer:a}=scene();
@@ -161,12 +189,17 @@ for(const kind of ['chalk','nova','flare']){
 
 test('a continuous display has both visible blocks and open recovery beats, without double contacts',()=>{
   const {s,officer:a}=scene(),d=s.duel;
+  a.resolve=90;
+  let braces=0, reactions=0;
   const marks=[];
   for(const cmd of [{type:'select',kind:'nova'},{type:'down'},{type:'up'}])commandArcade(s,cmd);
   for(let i=0;i<285;i++){
+    const {novaBrace,panelHit}=a.duel;
     s.elapsed+=tick;
     prepareArcade(s,{x:0,y:0},tick);
     finishArcade(s,tick);
+    if(a.duel.novaBrace>novaBrace) braces++;
+    if(a.duel.panelHit>panelHit) reactions++;
     for(const effect of d.sounds){
       if(effect.author!==-1 || effect.kind!=='nova')continue;
       marks.push({effect,level:a.shield,phase:a.duel.brain.ward.phase});
@@ -177,6 +210,11 @@ test('a continuous display has both visible blocks and open recovery beats, with
   assert.equal(new Set(marks.map(m=>m.effect.id)).size,marks.length);
   assert.ok(marks.some(m=>m.effect.result==='blocked' && m.level>.2));
   assert.ok(marks.some(m=>m.effect.result==='hit' && !m.level && m.phase==='recover'));
+  assert.equal(braces,1);
+  assert.equal(reactions,1);
+  assert.equal(a.duel.novaBrace,0);
+  assert.equal(a.resolve,78);
+  assert.equal(d.score,0);
   assert.equal(a.duel.health,100);
   assert.equal(a.duel.armor,20);
 });

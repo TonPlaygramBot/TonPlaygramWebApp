@@ -6,8 +6,28 @@ import { preset } from '../webapp/src/games/tiranastreets-november/revolucion/se
 import { mistLifetime, mistRadius, sampleLight, stepLight } from '../webapp/src/games/tiranastreets-november/revolucion/mistLight.mjs';
 import { createStarMist } from '../webapp/src/games/tiranastreets-november/revolucion/starMistView.ts';
 import { MarchAudio } from '../webapp/src/games/tiranastreets-november/revolucion/sound.ts';
+import { markStreet } from '../webapp/src/games/tiranastreets-november/revolucion/streetStatus.mjs';
 
 const play = () => begin(0,false,preset('free'));
+
+test('a falling drone loses its pending signal without erasing a star that has already departed',()=>{
+  for (const departed of [false,true]) {
+    const s=play(), light=s.duel.light;
+    stepLight(s,{},8.4);
+    if (departed) stepLight(s,{},.65);
+    assert.ok(markStreet(s,{kind:'nova',author:-1},{drone:true}));
+    if (departed) {
+      assert.equal(light.phase,'arrive');
+      stepLight(s,{},1.65);
+      assert.equal(light.phase,'cloud');
+    } else {
+      assert.equal(light.phase,'idle');
+      assert.equal(light.chime,null);
+      stepLight(s,{},8.4);
+      assert.equal(light.source,'fnsh');
+    }
+  }
+});
 
 test('the signal tracks a single visible source until departure and cancels if it disappears', () => {
   const s = play(), {light,drone,actors} = s.duel;

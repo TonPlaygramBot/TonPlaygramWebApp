@@ -1,0 +1,75 @@
+// The bottom five bits of the existing material byte name the finish. The
+// remaining bits can identify a polishing pattern without adding any vertices,
+// district attributes, decals or lane paint. Pattern 7 is a wide single lane.
+export function streetWearBands(road,style) {
+ if(road.walk || road.cycle || road.bridge || road.tunnel || Number(road.layer??road.tags?.layer??0)!==0 ||
+    style===12 || style===13 || (style>=17 && style!==23)) return 0;
+ const w=road.w, surface=road.tags?.surface??road.surface;
+ if(!Number.isFinite(w)||w<2.5||w>21)return 0;
+ // The compact central map has no source tags. Its existing named asphalt
+ // strips were authored in 3.1 m multiples. Leave other unknown surfaces alone.
+ if(surface!=='asphalt' && (surface!=null || road.tags || !road.name || Math.abs(w/3.1-Math.round(w/3.1))>.001))return 0;
+ const lanes=road.tags?.lanes;
+ const n=lanes==null ? Math.max(1,Math.round(w/3.1)) : Number(lanes);
+ if(n===1 && w>=5 && w<=6.5)return 7;
+ // Several archive records use class-based widths far narrower than their
+ // tagged lane count implies. Never squeeze a row of tracks into those strips.
+ return Number.isInteger(n)&&n>=1&&n<=6&&w/n>=2.5&&w/n<=4.25 ? n : 0;
+}
+
+// Both renderers use the same world-metre patch field. Broad, soft paths
+// follow the interpolated road edges through bends. Only the resurfacing
+// patches use fixed map axes, so a repair doesn't move at a district seam.
+// Return diffuse and roughness multipliers. Derivatives precede early outs.
+export const ASPHALT_WEAR_GLSL=`
+vec2 tiranaAsphaltWear(vec2 metres, float across, float bands) {
+ vec2 footprint=fwidth(metres);
+ float pixel=max(footprint.x,footprint.y);
+ if(bands<.5 || pixel>=.46)return vec2(1.);
+ vec2 wave=abs(fract(vec2(dot(metres,vec2(.067,.049)),
+                          dot(metres,vec2(-.038,.12))))-.5);
+ float mottling=wave.x+wave.y-.5;
+ bool wide=bands>6.5;
+ // Keep the tracks centred as an event ribbon narrows or widens.
+ float lateral=wide?abs(across):abs(fract(across*.5*bands)-.5);
+ float path=abs(lateral-.25+.053*mottling);
+ float polish=(1.-smoothstep(.018,.135,path))*(.84+.4*mottling);
+ float fade=1.-smoothstep(.09,.46,pixel);
+ float diffuseGain=1.+.14*mottling-.225*polish;
+ float gloss=.23*polish;
+ if(pixel<.2){
+  // Saw-cut infill and a narrow, tar-darkened seam. The fine seal fades
+  // before the patch so driving past it at speed does not produce sparkle.
+  vec2 uv=mat2(.98,.2,-.2,.98)*metres/vec2(9.,6.);
+  vec2 seed=fract(floor(uv)*mat2(.377,.739,-.857,.219)+.413);
+  if(seed.x>.54){
+   vec2 local=(fract(uv)-.33-.34*seed)*vec2(9.,6.);
+   vec2 side=abs(local)-vec2(.56+seed.y,.44+.57*seed.x);
+   float d=max(side.x,side.y)+.035*mottling;
+   float fill=1.-smoothstep(-.025,.025+pixel,d);
+   float seam=(1.-smoothstep(.012,.047+pixel,abs(d)))*(1.-smoothstep(.02,.085,pixel));
+   float coverage=1.-smoothstep(.075,.2,pixel);
+   diffuseGain-=coverage*(fill*(.13+.1*seed.y)+.28*seam);
+   gloss+=coverage*(.08*fill+.16*seam);
+  }
+ }
+ return mix(vec2(1.),vec2(diffuseGain,1.-gloss),fade);
+}
+`;
+
+// The five-metre CC0 asphalt tile includes a long crack. Shift all three
+// channels together by a smooth world-space field to break up the straight
+// repeated fissures without new texture taps. Never distort street markings.
+export function warpAsphaltUV(fragment,chunks,metres,bands){
+ const warp=`
+  vec2 asphaltPoint=${metres};
+  vec2 asphaltPhase=abs(fract(vec2(dot(asphaltPoint,vec2(.042,.076)),
+                                   dot(asphaltPoint,vec2(-.071,.019))))*2.-1.);
+  vec2 asphaltOffset=(asphaltPhase*asphaltPhase*(3.-2.*asphaltPhase)-.5)*.123*step(.5,${bands});
+ `;
+ const sample=(chunk,uv)=>chunk.replaceAll(uv,'('+uv+'+asphaltOffset)');
+ return fragment
+  .replace('#include <map_fragment>',warp+sample(chunks.map_fragment,'vMapUv'))
+  .replace('#include <normal_fragment_maps>',sample(chunks.normal_fragment_maps,'vNormalMapUv'))
+  .replace('#include <roughnessmap_fragment>',sample(chunks.roughnessmap_fragment,'vRoughnessMapUv'));
+}

@@ -4,6 +4,8 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { loadCityAssetBytes } from '../cityAssetBytes.mjs';
 import { FORCE_ASSET_BY_ID } from '../shared/albanianForces.mjs';
 import { COLLECTION_BY_ID } from '../shared/vehicleCollection.mjs';
+import { vanBay, vanLit, vanLightSeconds, supportRange, type VanState } from './parkedVan.mjs';
+import { fracturedGlass, plume, plumeNoise } from './patrolScene';
 import { prepareVehicleMaterials } from '../vehicleMaterials';
 import { disposeWeaponResources as disposeModels } from '../weaponModelResources';
 
@@ -11,17 +13,66 @@ import { disposeWeaponResources as disposeModels } from '../weaponModelResources
 // vehicle enters the playable strip (|x| <= 8.7) or a moving truck's bay.
 // Both GLBs keep their original scale, livery, embedded maps and attribution.
 const spaces = [
-  { name: 'FNSH', x: -11.65, z: -9.5, yaw: Math.PI + .29,
-    url: FORCE_ASSET_BY_ID.get('fnsh_armored_van')!.url },
+  { name: 'FNSH', ...vanBay, url: FORCE_ASSET_BY_ID.get(vanBay.id)!.url },
   { name: 'Operacionalja', x: 11.45, z: -6.3, yaw: Math.PI - .29,
     url: COLLECTION_BY_ID.get('benz')!.url }
 ];
 
-type Frame = { elapsed: number; session?: { mode: string } | null };
+type Frame = { elapsed: number; session?: { mode: string } | null; duel?: { van?: VanState } };
 type Display = {
   root: THREE.Group; shade: THREE.Mesh;
-  light?: ReturnType<typeof addBeacon>;
+  light?: ReturnType<typeof addBeacon>; van?: ReturnType<typeof vanDisplay>;
 };
+
+// The GLB is reused across districts. Only this view owns the decals and
+// smoke, and the clock and condition always come from the current street.
+function vanDisplay(root: THREE.Group, model: THREE.Group) {
+  let glass: ReturnType<typeof fracturedGlass>;
+  let grain: THREE.DataTexture | undefined;
+  const wisps: ReturnType<typeof plume>[] = [];
+  return {
+    update(state: VanState | undefined, time: number, calm: boolean) {
+      if (state?.cracked && !glass) {
+        glass = fracturedGlass(model,2,'Sprinter_windows');
+        if (glass) {
+          glass.name = 'FNSH · frosted cracks';
+          root.add(glass);
+        }
+      }
+      if (glass) glass.visible = !!state?.cracked;
+      if (!state || !vanLit(state,time)) {
+        for (const w of wisps) w.mesh.visible = false;
+        return;
+      }
+      if (!grain) {
+        grain = plumeNoise();
+        for (let i=0;i<3;i++) {
+          const w = plume(grain,.28*i);
+          w.mesh.name = 'FNSH · festival plume';
+          w.mesh.position.set(i===1 ? 0 : -1.11, i===1 ? 2.3 : .48, (i-1)*1.85);
+          root.add(w.mesh);
+          wisps.push(w);
+        }
+      }
+      const age = time-state.litAt;
+      const fade = THREE.MathUtils.smoothstep(vanLightSeconds-age,0,1.8);
+      for (const w of wisps) {
+        w.mesh.visible = true;
+        w.strength.value = fade*(calm ? .72 : 1);
+        w.time.value = calm ? .6 : age;
+        w.heat.value = THREE.MathUtils.smoothstep(vanLightSeconds-age,.9,3.4);
+      }
+    },
+    dispose() { grain?.dispose(); }
+  };
+}
+
+function insideVan(eye: THREE.Vector3) {
+  const {x,z,yaw,height,halfWidth,halfDepth} = vanBay;
+  if (eye.y > height) return false;
+  const dx = eye.x-x, dz = eye.z-z, c = Math.cos(yaw), sn = Math.sin(yaw);
+  return Math.abs(dx*c-dz*sn) < halfWidth && Math.abs(dx*sn+dz*c) < halfDepth;
+}
 
 // A single ribbed blue lens and a rotating highlight. No extra scene lights
 // or shadow passes, and the highlight freezes with the simulation clock.
@@ -102,7 +153,8 @@ export function createSupportFleet(shadeTemplate: THREE.Mesh) {
       shade.position.set(0,.035,0);
       shade.scale.set(size.x*.68,1,size.z*.59);
       root.add(shade);
-      displays.push({root,shade,light});
+      const van = space.name === 'FNSH' ? vanDisplay(root,model) : undefined;
+      displays.push({root,shade,light,van});
       group.add(root);
       owned = undefined;
     } catch (error) {
@@ -124,8 +176,8 @@ export function createSupportFleet(shadeTemplate: THREE.Mesh) {
     }
   }
 
-  function update({session,elapsed}: Frame, calm: boolean, eye?: THREE.Vector3,
-      district?: {x:number; y:number; z:number; yaw:number}) {
+  function update({session,elapsed,duel}: Frame, calm: boolean, eye?: THREE.Vector3,
+      district?: {x:number; y:number; z:number; yaw:number; van?:VanState}) {
     const active = session?.mode === 'free' || session?.mode === 'sandbox';
     group.visible = active && !controller.signal.aborted;
     if (!group.visible) return;
@@ -134,9 +186,11 @@ export function createSupportFleet(shadeTemplate: THREE.Mesh) {
     group.position.set(district?.x ?? 0, district?.y ?? 0, district?.z ?? 0);
     group.rotation.y = district?.yaw ?? 0;
     pending ??= load();
-    for (const { root,light } of displays) {
+    for (const { root,light,van } of displays) {
       const distance = eye ? eye.distanceToSquared(root.position) : 0;
-      root.visible = !eye || (distance < 34*34 && (distance > 3.3*3.3 || eye.y > 3.3));
+      root.visible = !eye || (distance < supportRange*supportRange &&
+        (van ? !insideVan(eye) : distance > 3.3*3.3 || eye.y > 3.3));
+      if (van && root.visible) van.update(district ? district.van : duel?.van,elapsed,calm);
       if (light) light.value = calm ? .75 : elapsed*4.4;
     }
   }
@@ -148,7 +202,10 @@ export function createSupportFleet(shadeTemplate: THREE.Mesh) {
       group.removeFromParent();
       // Shadows borrow the shared city texture and geometry. The GLB scenes
       // and beacon decorations are owned by this layer alone.
-      for (const {shade} of displays) shade.removeFromParent();
+      for (const {shade,van} of displays) {
+        shade.removeFromParent();
+        van?.dispose();
+      }
       disposeModels([group]);
       group.clear();
       displays.length = 0;

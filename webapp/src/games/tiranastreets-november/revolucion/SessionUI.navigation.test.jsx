@@ -141,3 +141,15 @@ test('one-tap zoom changes the same lens used by pinch and restores framing', ()
   show(s);
   expect(host.querySelector('.rv-focus')).toBeNull();
 });
+
+test('the street name follows the walking HUD and the event returns on entering the gathering', () => {
+  const s = begin(0, false, preset('free'));
+  const street = 'Bulevardi Dëshmorët e Kombit';
+  const view = sessionHUD(s);
+  const render = state => act(() => root.render(<LiveHUD view={state} street={street} camera={s.session.camera} travel={vi.fn()} />));
+  walkOut(s);
+  render(sessionHUD(s));
+  expect(host.querySelector('.rv-live-score strong').textContent).toBe(street);
+  render(view);
+  expect(host.querySelector('.rv-live-score strong').textContent).toBe(view.event);
+});

@@ -43,6 +43,12 @@ function endLight(l) {
   l.source=l.source==='drone'?'fnsh':'drone';
 }
 
+// A signal still attached to the actor is cancelled on the contact tick.
+// Once the star has departed it completes its own independent animation.
+export function cancelDroneSignal(l) {
+  if (l?.source==='drone' && l.phase==='signal') endLight(l);
+}
+
 const available = a => a.unit==='fnsh' && !a.hidden && !a.dispersing && !a.duel.painted && !a.duel.fall;
 
 export function stepLight(s,input,dt) {

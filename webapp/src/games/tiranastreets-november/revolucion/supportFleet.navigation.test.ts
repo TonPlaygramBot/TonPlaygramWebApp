@@ -111,3 +111,60 @@ test('support units retain their GLBs and contact shadows across a travel frame 
   shadow.geometry.dispose();
   shadow.material.dispose();
 });
+
+test('the van reuses the imported panes and a bounded smoke pass on both sides of a street transition', async () => {
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(),new THREE.MeshBasicMaterial());
+  vi.mocked(loadCityAssetBytes).mockResolvedValue(new ArrayBuffer(0));
+  vi.spyOn(GLTFLoader.prototype,'parseAsync').mockImplementation(async () => {
+    const glb = vehicle();
+    glb.scene.children[0].name = 'Sprinter_windows';
+    return glb;
+  });
+  vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue({
+    fillRect:vi.fn(), moveTo:vi.fn(), lineTo:vi.fn(), beginPath:vi.fn(), stroke:vi.fn(), fill:vi.fn()
+  } as unknown as CanvasRenderingContext2D);
+  const fleet = createSupportFleet(shadow);
+  const van = {cracked:true,litAt:1};
+  const state = {elapsed:1.5, session:{mode:'free'}, duel:{van}};
+  const transit = {x:60,y:.1,z:90,yaw:1.06,van};
+  fleet.update(state,false);
+  await fleet.whenIdle();
+  fleet.update(state,false,undefined,transit);
+  const root = fleet.group.getObjectByName('FNSH')!;
+  const glass = root.getObjectByName('FNSH · frosted cracks') as THREE.Mesh<THREE.BufferGeometry,THREE.MeshBasicMaterial>;
+  const original = root.getObjectByName('Sprinter_windows')!;
+  expect(!!glass?.visible).toBe(true);
+  expect(glass.geometry).not.toBe((original as THREE.Mesh).geometry);
+  const center = (part: THREE.Object3D) => new THREE.Box3().setFromObject(part).getCenter(new THREE.Vector3());
+  expect(center(glass).distanceTo(center(original))).toBeLessThan(.001);
+  const smoke = root.getObjectsByProperty('name','FNSH · festival plume') as THREE.Mesh<THREE.PlaneGeometry,THREE.ShaderMaterial>[];
+  expect(smoke).toHaveLength(3);
+  expect(smoke.every(w => w.visible)).toBe(true);
+  const uniforms = smoke[0].material.uniforms;
+  const releaseNoise = vi.spyOn(uniforms.grain.value,'dispose');
+  const releaseMap = vi.spyOn(glass.material.map!,'dispose');
+  expect(uniforms.time.value).toBe(.5);
+  fleet.update(state,false,undefined,{...transit,van:undefined});
+  expect(glass.visible).toBe(false);
+  expect(smoke.some(w => w.visible)).toBe(false);
+  fleet.update(state,true);
+  expect(glass.visible).toBe(true);
+  expect(center(glass).distanceTo(center(original))).toBeLessThan(.001);
+  const still = uniforms.time.value;
+  state.elapsed += 1;
+  fleet.update(state,true);
+  expect(uniforms.time.value).toBe(still);
+  expect(smoke.every(w => w.visible)).toBe(true);
+  state.elapsed += 10;
+  fleet.update(state,false,root.position.clone().add(new THREE.Vector3(1.8,1,0)));
+  expect(root.visible).toBe(true);
+  expect(glass.visible).toBe(true);
+  expect(smoke.some(w => w.visible)).toBe(false);
+  fleet.update(state,false,root.position);
+  expect(root.visible).toBe(false);
+  fleet.dispose();
+  expect(releaseNoise).toHaveBeenCalledTimes(1);
+  expect(releaseMap).toHaveBeenCalledTimes(1);
+  shadow.geometry.dispose();
+  shadow.material.dispose();
+});

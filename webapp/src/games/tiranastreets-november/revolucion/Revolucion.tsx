@@ -67,18 +67,20 @@ function ContactWarning({ contact }: { contact: ReturnType<typeof hud>['contact'
   if (risk <= 0 && contact.distress <= 0) return null;
   const urgent = risk >= warningTime / arrestTime;
   const phase = personal ? contact.phase : contact.marcherPhase;
-  const label = (personal ? contact.nearby : 'Marcher') +
-    (phase === 'hold' ? ' · Hold' : phase === 'reach' ? ' · Reaching' : ' · Warning');
-  return <div className="rv-contact" data-urgent={urgent}>
+  // Bystanders have their own contest. Only show a player prompt when
+  // the encounter actually belongs to Turi.
+  const label = phase === 'hold' ? 'Ndalim' : phase === 'reach' ? 'Përpjekje për kapje' : 'Paralajmërim';
+  const prompt = contact.braced ? 'Në mbrojtje' : contact.contested ? 'Përballje' : urgent ? 'Rezisto' : 'Mbaj distancë';
+  return <div className="rv-contact" lang="sq" data-urgent={urgent} data-phase={phase}>
     {risk > 0 && <>
-      <strong>{label} · {personal && contact.braced ? 'Në mbrojtje' : personal && contact.contested ? 'Përballje' : 'Step back'}</strong>
+      <strong>{personal ? contact.nearby : 'Protestues'} · {label}{personal && ' · ' + prompt}</strong>
       <div className="rv-arrest-risk" role="meter" aria-live="off"
         aria-label={personal ? 'Turi arrest risk' : 'Marcher arrest risk'}
         aria-valuenow={Math.round(risk * 100)} aria-valuemin={0} aria-valuemax={100}>
         <i style={{ width: risk * 100 + '%' }} />
       </div>
     </>}
-    {contact.distress > 0 && <small><Eye size={14} aria-hidden="true" /> Eyes stinging</small>}
+    {contact.distress > 0 && <small><Eye size={14} aria-hidden="true" /> Djegie në sy</small>}
   </div>;
 }
 
@@ -692,7 +694,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       move={(x,y)=>{touch.current.x=x; touch.current.y=y;}}
       park={()=>{controls.current.drive=true;}}
       press={(key,on)=>{controls.current[key]=on;}}/>}
-    {playing && march.session && view.live && !view.ride?.driving && <LiveHUD view={view.live} camera={march.session.camera}
+    {playing && march.session && view.live && !view.ride?.driving && <LiveHUD view={view.live} street={view.ride?.street} camera={march.session.camera}
       travel={travel} stamp={() => { controls.current.stamp = true; }} changeCamera={toggleView} queue={e => controls.current.event = e}
       use={useBall} dodge={() => controls.current.dodge = true}
       tools={<>{soundButton}{pauseButton}{!view.live.city?.walking && <TankLevels trucks={view.trucks} />}</>}>

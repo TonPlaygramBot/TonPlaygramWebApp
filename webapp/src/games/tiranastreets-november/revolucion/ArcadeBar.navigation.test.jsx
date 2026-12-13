@@ -320,3 +320,18 @@ test('stowing still works with no second kit left to quick swap', () => {
   click('.rv-kit-sheet header button');
   expect(send).toHaveBeenLastCalledWith({type:'select',kind:null});
 });
+
+test('contact shapes reflect the simulation result and expire on the game clock', () => {
+  state.elapsed = 8;
+  player.selected = 'chalk';
+  for (const [result,shape] of [['blocked','block'],['hit','tag'],['miss','surface']]) {
+    state.duel.last = { time:8, author:-1, material:'wall', result };
+    render(false);
+    expect(host.querySelector('.rv-tag-ring [data-contact]').dataset.contact).toBe(shape);
+  }
+  for (const override of [{ time:7 }, { author:1 }, { material:'' }, { result:'interrupted' }]) {
+    state.duel.last = { time:8, author:-1, material:'wall', result:'miss', ...override };
+    render(false);
+    expect(host.querySelector('.rv-tag-ring [data-contact]')).toBeNull();
+  }
+});

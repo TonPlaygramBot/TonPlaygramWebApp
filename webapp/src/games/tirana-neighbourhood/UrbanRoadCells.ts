@@ -8,6 +8,7 @@ import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {cutChannels,surfaceGeometry} from '../tirana-environment/riverGeometry';
 import {roadBendCaps,roadRing,generatedPavingRing,splitRoadCells,clipRingToBounds,type Road} from '../tirana-environment/roadSurfaceCore.mjs';
+import {ASPHALT_WEAR_GLSL,streetWearBands,warpAsphaltUV} from '../tirana-environment/asphaltWear.mjs';
 import {URBAN_ASPHALT} from '../tirana-environment/urbanDaylight.mjs';
 import {cutRoads,prepareRoadSurfaceIndex} from '../tirana-environment/roadSurfaceRegistry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -26,12 +27,21 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
  material.onBeforeCompile=shader=>{
   shader.uniforms.urbanWear={value:amount};
   shader.vertexShader=shader.vertexShader
-   .replace('#include <common>','#include <common>\nvarying vec2 vUrbanSurface;\nattribute vec2 corridorMaterial;\nvarying vec2 vCorridorMaterial;')
-   .replace('#include <begin_vertex>','#include <begin_vertex>\nvUrbanSurface=position.xz;vCorridorMaterial=corridorMaterial;');
+   .replace('#include <common>',`#include <common>
+    varying vec2 vUrbanSurface;
+    attribute vec2 corridorMaterial;
+    varying vec2 vCorridorMaterial;
+    ${pavement?'':'varying float vStreetBands;'}`)
+   .replace('#include <begin_vertex>',`#include <begin_vertex>
+    vUrbanSurface=position.xz;
+    vCorridorMaterial=corridorMaterial;
+    ${pavement?'':`vStreetBands=floor(corridorMaterial.x/32.);
+    vCorridorMaterial.x-=32.*vStreetBands;`}`);
   shader.fragmentShader=shader.fragmentShader
    .replace('#include <common>',`#include <common>
     varying vec2 vUrbanSurface;
     uniform float urbanWear;
+    ${pavement?'':'varying float vStreetBands;'+ASPHALT_WEAR_GLSL}
     varying vec2 vCorridorMaterial;
     vec2 stoneBond(vec2 metres,vec2 metresAA,vec2 tile,float stagger){
      vec2 uv=metres/tile;
@@ -170,7 +180,7 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
       vec2 delta=abs(fract(uv)-.29-.42*key);
       vec2 size=vec2(.123,.083)+.056*key;
       float d=max(delta.x-size.x,delta.y-size.y)+.014*(fine-.5);
-      float repair=(1.-smoothstep(-.003,.007+pixel*.08,d))*step(.63,key.y);
+      float repair=(1.-smoothstep(-.003,.007+pixel*.08,d))*step(.63,key.y)*step(vStreetBands,.5);
       finish+=(.20*dust-.135*repair+.095*(fine-.5))*(1.-smoothstep(.07,.31,pixel));
      }
      return tone*finish;`}
@@ -193,8 +203,17 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
     }
     float weathering=urbanMottle(vUrbanSurface);
     diffuseColor.rgb*=(1.0+urbanWear*(weathering-.60))*urbanCorridorTone(vUrbanSurface);`);
+  if(!pavement){
+   shader.fragmentShader=shader.fragmentShader
+   .replace('#include <color_fragment>',`#include <color_fragment>
+    vec2 trafficWear=tiranaAsphaltWear(vUrbanSurface,vCorridorMaterial.y/127.-1.,vStreetBands);
+    diffuseColor.rgb*=trafficWear.x;`)
+   .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+    roughnessFactor*=trafficWear.y;`);
+   shader.fragmentShader=warpAsphaltUV(shader.fragmentShader,T.ShaderChunk,'vUrbanSurface','vStreetBands');
+  }
  };
- material.customProgramCacheKey=()=> `tirana-shared-street-weathering-v8-${pavement?'pavement':'asphalt'}`;
+ material.customProgramCacheKey=()=> `tirana-shared-street-weathering-v9-${pavement?'pavement':'asphalt'}`;
 }
 
 /** One surface owner for the complete city. Cheap asphalt reaches the horizon;
@@ -299,9 +318,10 @@ export class UrbanRoadCells {
      const r=roads[index],ring=roadRing(r,r.w,.06,this.bends),style=streetSurfaceStyle(r);
      if(ring){const positions=r.walk?walk:drive,y=r.bridge?.16:r.walk?.071:.09;
       const lateral=streetProjection(r,style);
+      const packedStyle=style+32*streetWearBands(r,style);
       for(let i=1;i<ring.length-1;i++){
        const [a,b,c]=[ring[0],ring[i],ring[i+1]],face=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])>0?[a,c,b]:[a,b,c];
-       yield* this.appendSurface(root,positions,!!r.walk,face[0],face[1],face[2],y,r.walk?walkStyles:driveStyles,style,lateral);
+       yield* this.appendSurface(root,positions,!!r.walk,face[0],face[1],face[2],y,r.walk?walkStyles:driveStyles,packedStyle,lateral);
       }
      }
      // Publish the first short batch while the rest is tessellating.

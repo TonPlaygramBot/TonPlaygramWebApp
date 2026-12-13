@@ -1,4 +1,7 @@
+import { markVan, vanLabel } from './parkedVan.mjs';
 import { serviceTruck, suspendTruck, truckFlashSeconds, truckStatus } from './waterCycle.mjs';
+import { cancelDroneSignal } from './mistLight.mjs';
+import { landingOffset } from './streetObstacles.mjs';
 
 // Free Protest uses one arcade meter per entity, independent of its mesh,
 // paint material, model and orientation. Never infer real component state.
@@ -6,12 +9,48 @@ export const novaStock = 9;
 export const novaPulses = 20;
 export const pulseInterval = .18;
 
+// Local height of the runners on the cast mesh. Land in the same street
+// frame the camera and contacts use, even after leaving the district.
+export const droneRestY = .43;
+const descent = .88;
+const settle = .24;
+
 export function createDroneState(live) {
-  return { x:0, y:5.1, z:-14, yaw:0, active:live, painted:false, energy:3 };
+  return {
+    x:0, y:5.1, z:-14, yaw:0, active:live, painted:false, energy:3,
+    flight:'hover', dropHeight:0, dropAge:0, dropX:0, drift:0, landedAt:-Infinity
+  };
+}
+
+// Stop following the crowd and leave the contact set immediately. Keep
+// rendering the same mesh throughout the drop and its single small bounce.
+function advanceDrop(d,dt) {
+  if (d.flight==='grounded') return;
+  d.dropAge=Math.min(descent+settle,d.dropAge+dt);
+  // Ease clear of a temporary street bin before reaching its top.
+  if (d.drift) d.x=d.dropX+d.drift*(1-Math.max(0,1-d.dropAge/.66)**2);
+  if (d.dropAge<descent) {
+    d.flight='falling';
+    d.y=d.dropHeight-(d.dropHeight-droneRestY)*(d.dropAge/descent)**2;
+  } else if (d.dropAge<descent+settle) {
+    d.flight='settling';
+    const t=(d.dropAge-descent)/settle;
+    d.y=droneRestY+.52*t*(1-t);
+  } else {
+    d.flight='grounded';
+    d.y=droneRestY;
+  }
 }
 
 export function moveDrone(s,dt) {
+  if (!(dt>0)) return;
   const d=s.duel.drone;
+  if (d.flight!=='hover') {
+    const descending=d.flight==='falling';
+    advanceDrop(d,dt);
+    if (descending && d.flight!=='falling') d.landedAt=s.elapsed;
+    return;
+  }
   if (!d.active || !d.energy || d.painted) return;
   const focus=s.session.director.focus;
   const follow=1-Math.exp(-dt*1.45);
@@ -19,6 +58,10 @@ export function moveDrone(s,dt) {
   d.z+=(Math.max(-62,Math.min(-8,focus.z-4))-d.z)*follow;
   d.y=5.1+.28*Math.sin(s.elapsed*2);
   d.yaw=s.elapsed*.56;
+  // Turi can still see this flight when stepping just outside a gathering.
+  // Keep its district copy current until the player joins another street.
+  const record=s.tour?.walking && s.tour.status[s.tour.district];
+  if (record) Object.assign(record.drone,d);
 }
 
 // One mark per actor, independent of the short-lived impact particle pool.
@@ -29,14 +72,22 @@ export function rememberStreet(s) {
     actors: s.duel.actors.filter(a=>a.duel.painted).map(a=>a.id),
     trucks: s.trucks.map(({id, painted, energy, colour, recovery, reserve, exitZ, scored}) =>
       ({id, painted, energy, colour, recovery, reserve, exitZ, scored})),
-    drone:{painted:s.duel.drone.painted,energy:s.duel.drone.energy}
+    drone:{...s.duel.drone}, departed:s.elapsed
   };
 }
 
 export function restoreStreet(s,record) {
   if (!record) return;
-  Object.assign(s.duel.drone,record.drone);
-  s.duel.drone.active=record.drone.energy>0;
+  const drone=Object.assign(s.duel.drone,record.drone);
+  drone.active=drone.energy>0;
+  if (!drone.active) {
+    // Older records had only a condition meter. A depleted one has landed.
+    const elapsed=Math.max(0,s.elapsed-record.departed);
+    if (drone.flight==='falling' && elapsed+drone.dropAge>=descent) {
+      drone.landedAt=record.departed+descent-drone.dropAge;
+    }
+    advanceDrop(drone,record.drone.flight ? elapsed : descent+settle);
+  }
   for (const {id,ammo} of record.supplies ?? []) {
     const actor=s.duel.actors[id];
     if (actor?.faction==='marcher') Object.assign(actor.duel.ammo,ammo);
@@ -61,6 +112,7 @@ export function restoreStreet(s,record) {
 export function markStreet(state,action,hit) {
   if (state.session?.mode!=='free') return false;
   const d=state.duel;
+  if (hit.van) return markVan(d.van,state.elapsed,action,hit);
   const truck=hit.vehicle!=null ? state.trucks[hit.vehicle] : null;
   if (truck && (truck.visible===false || truck.offStreet || truck.state==='refill')) return false;
   // Per-unit caps. Later pulses still collide but cannot repeatedly spend
@@ -88,6 +140,7 @@ export function markStreet(state,action,hit) {
     if (bin) return true;
   }
   if (!prop) return false;
+  if (hit.drone && !prop.active) return false;
   if (truck) {
     truck.flash=truckFlashSeconds;
     // The player earns festival livery in arcade. Support adds colour
@@ -99,18 +152,25 @@ export function markStreet(state,action,hit) {
     if (truck.painted || truck.recovery>0) return true;
   }
   const before=prop.energy;
-  // Both mineral sizes use the same bounded condition effect. Historical
-  // marks may still be restored, but new contacts cannot leave paint.
+  // Drone and truck use different arcade rules. A valid player chip or
+  // Nova collision retires the drone in a single contact.
   const chip = action.kind==='chalk' || action.kind==='ink';
-  if (action.kind==='flare' || chip ||
-    (truck && (action.kind==='pad' || action.kind==='nova'))) {
-    // Keep group echoes and drone contacts on their own smaller meters.
-    const cost = action.group ? 1 : action.kind === 'flare' ? (truck ? 3 : 2)
-      : chip && truck ? 2 : 1;
+  if (!truck && (chip || action.kind==='nova')) {
+    prop.energy=0;
+  } else if (action.kind==='flare' || chip || (truck && (action.kind==='pad' || action.kind==='nova'))) {
+    const cost = action.group ? 1 : action.kind === 'flare' ? (truck ? 3 : 2) : chip ? 2 : 1;
     prop.energy = Math.max(0,prop.energy-cost);
   } else return false;
   if (truck && (!truck.energy || truck.painted)) suspendTruck(truck,state.hazards);
-  else if (!prop.energy) prop.active=false;
+  else if (!prop.energy) {
+    prop.active=false;
+    prop.flight='falling';
+    prop.dropHeight=prop.y;
+    prop.dropX=prop.x;
+    const below=d.obstacles[0];
+    if (below) prop.drift=landingOffset(prop.x,prop.z,below);
+    cancelDroneSignal(d.light);
+  }
   if (before && !prop.energy && !action.group && !truck?.scored && !action.volley?.scored) {
     if (truck) truck.scored=true;
     if (action.volley) action.volley.scored=true;
@@ -132,10 +192,13 @@ export function followBursts(d,trucks) {
 }
 
 export function statusLabel(s,c) {
+  if (c.van && s.duel.van) return vanLabel(s.duel.van,s.elapsed);
   const truck=c.vehicle!=null && s.trucks?.[c.vehicle];
   if (truck) return 'Ujë · '+truckStatus(truck);
   if (c.drone) {
     const unit=s.duel.drone;
+    if (unit.flight==='falling') return 'Dron · Po bie';
+    if (unit.flight==='settling' || unit.flight==='grounded') return 'Dron · Në tokë';
     return 'Dron · '+(!unit.energy?'Jashtë loje':unit.painted?'Me bojë':unit.energy+'/3');
   }
   if (c.obstacle!=null) return 'Kosh';
@@ -143,7 +206,8 @@ export function statusLabel(s,c) {
   if (actor?.duel?.painted) return 'Me bojë';
   if (s.session?.mode==='free' && actor?.faction==='police' && actor.duel) {
     if (actor.duel.withdraw>0) return 'Tërheqje';
-    if (actor.duel.guard>.2 && c.material==='shield') return 'Mburojë';
+    if (actor.duel.guard>.2 && c.material==='shield')
+      return c.kind==='nova' || actor.duel.novaBrace ? 'Mburojë · Qëndresa '+Math.round(actor.resolve)+'%' : 'Mburojë';
     if (actor.resolve<65 && c.material==='body') return 'Qëndresa · '+Math.round(actor.resolve)+'%';
   }
   return '';

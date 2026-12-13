@@ -186,3 +186,26 @@ test('pebbles reuse the chalk contact sound and keep legacy colour pop separate'
   assert.equal(voices[1].buffer,voices[3].buffer);
   assert.notEqual(voices[3].buffer,voices[5].buffer);
 });
+
+test('the drone landing makes one spatial clatter, even across repeated draws, mute and district re-entry',t=>{
+  const {audio,frame,voices}=record(t);
+  frame.duel.drone={x:2,z:-4,landedAt:-Infinity};
+  audio.arcade(frame);
+  assert.equal(voices.length,0);
+  frame.duel.drone.landedAt=4;
+  audio.arcade(frame);
+  audio.arcade(frame);
+  assert.equal(voices.length,1);
+  const clip=signal(voices[0]);
+  assert.ok(clip.every(n=>Number.isFinite(n)&&Math.abs(n)<=1));
+  assert.ok(rms(clip)>.02);
+  frame.duel={...frame.duel};
+  audio.arcade(frame);
+  assert.ok(voices[0].stopped);
+  audio.enabled=false;
+  frame.duel.drone.landedAt=6;
+  audio.arcade(frame);
+  audio.enabled=true;
+  audio.arcade(frame);
+  assert.equal(voices.length,1);
+});

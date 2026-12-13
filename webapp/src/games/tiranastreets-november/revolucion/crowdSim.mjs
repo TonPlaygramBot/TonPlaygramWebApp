@@ -71,7 +71,8 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0) {
       state: /** @type {CrowdState} */ ('idle'), stateTime: 0,
       shield: 0, wet: 0, distress: 0, balance: 100, touching: false,
       danger: 10, neighbours: 0, cooldown: 0, impact: 0, slipping: false,
-      surge: 0, regroup: 0, challenge: false, nearX: x, nearZ: z,
+      surge: 0, regroup: 0, challenge: false, nearX: x, nearZ: z, closing: false,
+      nearId: -1, contactId: -1, contactTime: 0, playerPress: 0, playerTouch: false,
       chanting: false, dispersing: false, starBreak: 0, cell: 0, startled: false,
       held: false, heldTime: 0, paired: false
     };
@@ -94,7 +95,7 @@ function change(a, state) {
 
 // Each character has an independent destination on the street, a walking pace,
 // and a different phase of the chant. The two groups meet at the event focus.
-function decide(a, frame, distance2, dt) {
+function decide(a, frame, distance2, dt, free) {
   const { event, time, action, focus } = frame;
   const police = a.side < 0;
   const influence = distance2 < 4.8 ** 2 && action && !police;
@@ -102,11 +103,18 @@ function decide(a, frame, distance2, dt) {
   const retreating = a.lightStep && a.lightStep.end > time;
   a.dispersing = retreating || !!a.duel?.withdraw || a.held || a.starBreak > 0 ||
     event === 'disperse' || a.resolve < 24 || a.stamina < (a.dispersing ? 36 : 12);
-  const close = !a.dispersing && event !== 'calm' && (event === 'clash' || a.tension > 72);
+  // Pressure travels across neighbouring slots. Only a small part of the
+  // front of each crowd steps forward at once. The rest leave a gap, even
+  // after the first arcade turn and while the shared destination moves.
+  const chorus = frame.blockers?.duel?.chorus;
+  const close = !a.dispersing && event !== 'calm' && (event === 'clash' || a.tension > 72 ||
+    free && chorus?.until > time && chorus.contacts >= 2);
+  a.closing = close && (!free || a.depth < 1.1 && a.balance > 25 && a.stamina > 25 &&
+    !a.duel?.rejoin && !a.regroup && Math.cos(1.45*a.offset + .58*time) > .13);
   const grouping = event === 'gather' || event === 'arrival';
   const spread = a.dispersing ? 1.21 : grouping ? .89 : 1;
-  const gap = a.dispersing ? 4.4 + 1.7 * sway : close ? -.24 :
-    event === 'calm' ? 3.35 : event === 'march' ? 1.04 : 1.72;
+  const spacing = event === 'march' ? (free ? 1.74 : 1.04) : (free ? 2.04 : 1.72);
+  const gap = a.dispersing ? 4.4 + 1.7 * sway : a.closing ? -.24 : event === 'calm' ? 3.35 : spacing;
   const swayWidth = a.swayWidth;
   const joining = event === 'arrival' && a.id % 4 === 1;
   const lane = a.offset * (joining ? .43 : spread);
@@ -165,11 +173,10 @@ function senseStreet(a, frame, dt) {
 // A brief response to a nearby encounter alternates with time back in the
 // group. Use the last grid sample so all reactions see the same tick. Leave
 // the actor's own moving goal intact for the return trip.
-function respond(a, frame, dt, busy) {
+function respond(a, dt, busy) {
   a.regroup = Math.max(0, a.regroup - dt);
   if (a.regroup) return;
-  const canJoin = a.challenge && !busy && !a.duel?.painted && !a.dispersing && !a.distress && a.balance > 25 &&
-    frame.event !== 'calm' && (frame.event === 'clash' || a.tension > 72) &&
+  const canJoin = a.challenge && a.closing && !busy && !a.duel?.painted && !a.dispersing && !a.distress && a.balance > 25 &&
     (a.x - a.goal.x) ** 2 + (a.z - a.goal.z) ** 2 < 2.6 ** 2;
   if (a.surge > 0) {
     a.surge = canJoin ? Math.max(0, a.surge - dt) : 0;
@@ -184,7 +191,7 @@ function move(a, frame, dt) {
   const duel = a.duel;
   const intent = duel?.brain;
   const fallen = a.state === 'stumble' || a.state === 'recover' || duel?.fall > 0 || duel?.stun > 0;
-  respond(a, frame, dt, intent || fallen || duel?.action || duel?.reach);
+  respond(a, dt, intent || fallen || duel?.action || duel?.reach);
   const light = a.lightStep && lightTarget(a,frame.time);
   const target = light ?? (intent?.moving ? intent : a.goal);
   let dx = target.x - a.x, dz = target.z - a.z;
@@ -193,8 +200,8 @@ function move(a, frame, dt) {
     // avoidance, street, vehicle and building constraints.
     dx = a.goal.x - a.x;
     dz = Math.min(0, Math.max(-69.5,frame.focus.z - a.depth - 4.5) - a.z);
-  } else if (frame.blockers?.contact?.alert && frame.blockers.contact.ownerId === a.id &&
-      !a.dispersing && !fallen && clearPath(frame.blockers,a,frame.player)) {
+  } else if (frame.blockers?.session?.mode === 'free' && frame.blockers.contact?.ownerId === a.id &&
+      !a.dispersing && !fallen && openContact(frame.blockers,a,frame.player)) {
     // The warning has a short visible approach. Stay in the ordinary
     // locomotion and separation solver and stop at arm's length.
     const x = frame.player.x-a.x, z = frame.player.z-a.z;
@@ -235,16 +242,27 @@ function shield(a, nx, nz) {
   return .24 * a.shield * Math.max(0, front);
 }
 
-function notice(a, other, distance) {
+function notice(a, other, distance, touching = false) {
   if (distance >= a.danger) return;
   a.danger = distance;
   a.challenge = !other.dispersing && other.state !== 'stumble' && other.state !== 'recover' &&
     !other.duel?.fall && !other.duel?.reach;
   a.nearX = other.x;
   a.nearZ = other.z;
+  a.nearId = touching ? other.id : -1;
 }
 
-function collide(a, b, dt, metrics, blockers) {
+// Use the same sample for body contact and visible NPC decisions. Most of
+// the lane is flat, so the normal path needs no temporary points.
+export function openContact(s, a, b) {
+  if (a.hidden || b.hidden || a.visible === false || b.visible === false ||
+      Math.abs((a.level ?? 0) - (b.level ?? 0)) >= .38) return false;
+  if (!s?.duel) return true;
+  if (!a.level && !b.level) return clearPath(s,a,b);
+  return clearPath(s, {x:a.x,y:(a.level ?? 0)+1,z:a.z}, {x:b.x,y:(b.level ?? 0)+1,z:b.z});
+}
+
+function collide(a, b, dt, metrics, blockers, free) {
   const dx = b.x - a.x, dz = b.z - a.z;
   const d2 = dx * dx + dz * dz;
   if (d2 > cell * cell) return;
@@ -252,11 +270,12 @@ function collide(a, b, dt, metrics, blockers) {
   const nx = distance > 0 ? dx / distance : 1, nz = distance > 0 ? dz / distance : 0;
   const opposing = a.side !== b.side;
   const reach = body + (opposing ? shield(a, nx, nz) + shield(b, -nx, -nz) : 0);
-  if (blockers && d2 < 1.65 ** 2 && !clearPath(blockers, a, b)) return;
+  if ((opposing || d2 < 1.65 ** 2) && !openContact(blockers,a,b)) return;
   if (opposing && !a.held && !b.held) {
-    notice(a, b, distance);
-    notice(b, a, distance);
-    if (distance < reach + .08) {
+    const touching = distance < reach + .08;
+    notice(a, b, distance, touching);
+    notice(b, a, distance, touching);
+    if (touching) {
       a.touching = b.touching = true;
       metrics.contacts++;
     }
@@ -272,12 +291,16 @@ function collide(a, b, dt, metrics, blockers) {
     b.vx -= dvx; b.vz -= dvz;
   }
   const overlap = reach - distance;
-  if (overlap < -.32) return;
+  // A quiet encounter yields space instead of dragging both groups into
+  // the same spot. An owned contest keeps the usual body separation.
+  const apart = free && opposing && !a.paired && !b.paired && !(a.closing && b.closing);
+  const cushion = apart ? 1.94-reach : .32;
+  if (overlap < -cushion) return;
   const separation = Math.max(0, overlap) * .5;
   a.x -= nx * separation; a.z -= nz * separation;
   b.x += nx * separation; b.z += nz * separation;
   const speed = (a.vx - b.vx) * nx + (a.vz - b.vz) * nz;
-  const impulse = dt * (overlap + .32) * 9 + (overlap > 0 ? Math.max(0, speed * .62) : 0);
+  const impulse = dt * (overlap + cushion) * 9 + (overlap > 0 ? Math.max(0, speed * .62) : 0);
   a.vx -= impulse * nx; a.vz -= impulse * nz;
   b.vx += impulse * nx; b.vz += impulse * nz;
   if (overlap > 0 && speed > 1.15) {
@@ -294,13 +317,28 @@ export function facesContact(yaw, from, to) {
   return dx * Math.sin(yaw) - dz * Math.cos(yaw) >= .32 * Math.hypot(dx, dz);
 }
 
-function meetPlayer(a, frame, metrics, responder) {
+// Dwell belongs to a continuous, eligible contact. Time spent in a truce,
+// interruption, other encounter or inactive district cannot bank a later one.
+function canPress(a, frame) {
+  const s = frame.blockers, v = a.duel;
+  return s?.session?.mode === 'free' && frame.event !== 'calm' && frame.event !== 'disperse' &&
+    s.session.camera?.kind !== 'spectator' && s.session.camera?.kind !== 'overview' &&
+    a.id !== s.contact?.ownerId && !a.held && !a.paired && !a.dispersing &&
+    a.state !== 'stumble' && a.state !== 'recover' && !v?.stun && !v?.fall &&
+    !v?.painted && !v?.rejoin && !v?.withdraw && !v?.action;
+}
+
+function meetPlayer(a, frame, metrics, responder, dt) {
   const p = frame.player;
   const dx = p.x - a.x, dz = p.z - a.z;
   const d2 = dx * dx + dz * dz;
   const ally = a.side > 0;
   if (ally && !a.held && d2 < 3.6 ** 2) metrics.nearby++;
-  if (d2 > 4 || frame.blockers && !clearPath(frame.blockers,a,p)) return;
+  const pressing = a.playerPress;
+  const touching = a.playerTouch;
+  a.playerPress = 0;
+  a.playerTouch = false;
+  if (d2 > 4 || !openContact(frame.blockers,a,p)) return;
   const distance = Math.sqrt(d2);
   const nx = distance > 0 ? dx / distance : 0, nz = distance > 0 ? dz / distance : -a.side;
   const reach = body + (ally ? 0 : shield(a, nx, nz));
@@ -315,6 +353,14 @@ function meetPlayer(a, frame, metrics, responder) {
     }
     if (distance < reach + .14) {
       metrics.touching = a.touching = true;
+      a.playerTouch = touching;
+      // Only Turi's own continued forward motion counts. Standing still,
+      // brushing past, or being approached by an officer is not a push.
+      const s = frame.blockers;
+      if (canPress(a,frame) && !frame.guard && !s.session.dash && !s.contact?.risk &&
+          !s.contact?.respite && !s.contact?.alertRest && !s.contact?.replyTime &&
+          !s.duel?.player?.fall && !s.duel?.player?.stun &&
+          p.vx*nx + p.vz*nz < -.55) a.playerPress = pressing + dt;
       // One shared impulse on a fresh action. Both bodies give ground.
       // Holding through a tight crowd cannot repeat the impulse.
       if (frame.push && !metrics.pushed && a.state !== 'stumble' && a.state !== 'recover' &&
@@ -331,7 +377,8 @@ function meetPlayer(a, frame, metrics, responder) {
     }
   }
   if (distance >= reach) return;
-  const share = guarded ? .06 : ally ? .13 : .36;
+  const live = !ally && frame.blockers?.session?.mode === 'free';
+  const share = guarded ? .06 : ally ? .13 : live ? .72 : .36;
   const overlap = reach - distance;
   p.x += nx * overlap * share; p.z += nz * overlap * share;
   a.x -= nx * overlap * (1 - share); a.z -= nz * overlap * (1 - share);
@@ -339,7 +386,10 @@ function meetPlayer(a, frame, metrics, responder) {
   const impulse = Math.min(4, speed * 1.08);
   p.vx += nx * impulse * share; p.vz += nz * impulse * share;
   a.vx -= nx * impulse * (1 - share); a.vz -= nz * impulse * (1 - share);
-  a.impact = Math.max(a.impact, impulse * (ally ? 11 : 28));
+  // The two bodies exchange momentum every step, but sustaining a push
+  // must not spend the officer's full balance again on every fixed tick.
+  if (!live || !touching) a.impact = Math.max(a.impact, impulse * (ally ? 11 : 28));
+  a.playerTouch = live;
 }
 
 function react(a, frame, dt) {
@@ -352,6 +402,9 @@ function react(a, frame, dt) {
   a.balance = Math.max(0, Math.min(100, a.balance + dt * (a.touching ? -9 : 29)) - a.impact);
   a.cooldown = Math.max(0, a.cooldown - dt);
   const duel = a.duel;
+  const id = a.side < 0 && a.touching && a.challenge && canPress(a,frame) ? a.nearId : -1;
+  a.contactTime = id < 0 ? 0 : id === a.contactId ? a.contactTime + dt : dt;
+  a.contactId = id;
   const ready = !duel?.withdraw && a.unit === 'fnsh' && !a.dispersing && !a.cooldown
     ? (duel?.brain ? duel.guard : shieldReadiness(a.danger)) : 0;
   a.shield += (ready - a.shield) * (1 - Math.exp(-7 * dt));
@@ -387,6 +440,7 @@ export function stepCrowd(crowd, frame, dt) {
   if (!(dt > 0)) return;
   const { agents, heads, next, metrics } = crowd;
   const camera = frame.camera ?? frame.player;
+  const free = frame.mode === 'free' || frame.blockers?.session?.mode === 'free';
   readLightCues(crowd,frame,nearbyActors);
   heads.fill(-1);
   metrics.contacts = metrics.nearby = metrics.stumbles = metrics.tension = metrics.meanMorale = 0;
@@ -407,7 +461,7 @@ export function stepCrowd(crowd, frame, dt) {
     const interval = viewDistance < 9 ** 2 ? 1 : viewDistance < 21 ** 2 ? 3 : 7;
     const playerDistance = (a.x - frame.player.x) ** 2 + (a.z - frame.player.z) ** 2;
     if (a.lightStep || crowd.event !== frame.event || (crowd.tick + a.id) % interval === 0 || playerDistance < 25) {
-      decide(a, frame, playerDistance, dt);
+      decide(a, frame, playerDistance, dt, free);
       metrics.decisions++;
     }
     senseStreet(a, frame, dt);
@@ -431,11 +485,11 @@ export function stepCrowd(crowd, frame, dt) {
         // Lists are descending by id. Stop on self to visit a pair only once.
         for (let i = heads[key]; i > a.id; i = next[i]) {
           metrics.pairs++;
-          collide(a, agents[i], dt, metrics, frame.blockers);
+          collide(a, agents[i], dt, metrics, frame.blockers, free);
         }
       }
     }
-    meetPlayer(a, frame, metrics, responder);
+    meetPlayer(a, frame, metrics, responder, dt);
     constrain(a, frame);
     react(a, frame, dt);
     if (a.state === 'stumble') metrics.stumbles++;
