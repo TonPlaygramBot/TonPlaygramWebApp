@@ -1,6 +1,7 @@
+import type {JunctionNameRow} from './junctionNameData.mjs';
 export type Decal={kind:string;x:number;z:number;w:number;d:number;yaw:number;evidence?:string;node?:number|string};
 export type Post={id:string;x:number;z:number;radius:number;height:number;evidence:string};
-export type RoadDetails={decals:readonly Decal[];posts:readonly Post[];cycles:readonly any[];accuracy:string};
+export type RoadDetails={junctionNames?:readonly JunctionNameRow[];decals:readonly Decal[];posts:readonly Post[];cycles:readonly any[];accuracy:string};
 export const POST_RADIUS:number,POST_HEIGHT:number;
 export function segmentDistance(x:number,z:number,a:readonly number[],b:readonly number[]):number;
 export function cyclingSide(road:any,river?:readonly any[]):null|{sides:number[];evidence:string;width:number};
