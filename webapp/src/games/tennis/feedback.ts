@@ -81,19 +81,29 @@ export type MatchStats = {
   lastEvent: number;
   shots: [number, number];
   points: [number, number];
+  strokes: Record<Shot | 'serve', [number, number]>;
 };
 export const freshStats = (): MatchStats => ({
   lastEvent: 0,
   shots: [0, 0],
-  points: [0, 0]
+  points: [0, 0],
+  strokes: {
+    serve: [0, 0], flat: [0, 0], topspin: [0, 0], slice: [0, 0], lob: [0, 0]
+  }
 });
 /** Event IDs prevent duplicate counts across repeated online snapshots. */
 export function collectStats(stats: MatchStats, state: MatchState) {
   for (const event of state.events) {
     if (event.id <= stats.lastEvent) continue;
     stats.lastEvent = event.id;
-    if (event.type === 'hit' || event.type === 'serve')
+    if (event.type === 'hit' || event.type === 'serve') {
       stats.shots[event.seat]++;
+      // The engine calls a service event 'flat' irrespective of the stroke
+      // selector. A fault is still an attempted serve, never a rally drive.
+      const kind = event.type === 'serve' ? 'serve' :
+        STROKES.find(option => option.value === event.label)?.value;
+      if (kind) stats.strokes[kind][event.seat]++;
+    }
     if (event.type === 'point' || event.type === 'win')
       stats.points[event.seat]++;
   }

@@ -48,9 +48,17 @@ The engine snapshots each queued shot's direction, power and spin, including ser
 
 Five stops each teach three skills. Land the ball in a target that moves after a hit, defend against feeds with in-bounds returns, then score points against Pro. The next drill unlocks when you reach its goal within the attempt limit. Unlocked drills stay available for practice, and each new clear awards skill points once. Existing accounts keep their stop, round and upgrades.
 
-## Pro AI
+## Rally replay and shot comparison
 
-Exhibition, career point challenges and the standalone preview use the Pro opponent. Lobby links from older releases also start at Pro. The deterministic opponent predicts reachable contact points through a surface-specific bounce, has level-specific reaction intervals and movement speeds, waits for a useful contact height, recovers according to court position, attacks open space and sometimes plays behind a recovering opponent. It selects a lob against a net player, a drop against a deep player, and safer strokes under pressure. It never teleports or awards itself points.
+After a completed point, select **Replay best point** in the solo pause menu or on the results screen. Online results offer the same control after the match ends. This is an optional local replay of the exchange with the most strokes witnessed during this session. A tie selects the most recent exchange. The court and player rigs are reused. Choose **Wide**, **Close** or **POV** and scrub the timeline at ¼×, ½× or 1×. The chart puts your baseline on the right and traces the ball up to the selected time. The line in 3D traces the current stroke only.
+
+The recorder samples public motion at up to 24 Hz plus contact and phase transitions. It retains the final 12 seconds of the active point and one completed highlight, each capped at 336 samples. Online recording uses received snapshots and interpolates between them. A gap longer than 550 ms starts a fresh segment. A room joined at the results screen has no local rally to replay. The replay runs on a separate cursor with no engine advancement or input submission. It cannot update scores, trigger a second line review, award a drill again or settle stakes. Returning preserves the gameplay camera and hint setting. Leaving or rematching discards the recording.
+
+The results compare both players’ serves, drives, topspin shots, slices and lobs. Each contact is counted once by event ID. First faults still count as serves. The bars share a scale based on the larger of the two shot totals. Online counts cover events received since joining.
+
+## Exhibition opponents
+
+Exhibition, career point challenges and the standalone preview start with the Pro opponent. Lobby links from older releases also start at Pro. Pause an exhibition and choose Club, Tour or Pro to change the existing reaction, speed and placement policy. This choice carries into rematches on the current page. The selector is unavailable in career and online matches. The deterministic opponent predicts reachable contact points through a surface-specific bounce, has level-specific reaction intervals and movement speeds, waits for a useful contact height, recovers according to court position, attacks open space and sometimes plays behind a recovering opponent. It selects a lob against a net player, a drop against a deep player, and safer strokes under pressure. It never teleports or awards itself points.
 
 This is a tuned game AI policy, not a newly trained neural model. A reproducible 30-seed benchmark uses an assisted reference player hitting right at 55% power every 1.25 seconds. With the corrected bounce response, Club/Tour/Pro win 0/27/30 matches respectively. This is a regression/calibration fixture, not a claim about win rates against real players.
 
@@ -75,6 +83,12 @@ Online snapshots carry the same review for both seats. The authoritative clock p
 `node scripts/buildTennisPreview.mjs /workspace/tennis-bounce-fixed.html` builds a playable conversation fragment from the actual game, renderer and engine. It embeds the existing reduced Quaternius meshes and uses in-memory AI/career services. The full app retains its full meshes and account/online services.
 
 ## Validation
+
+### Local rally replay
+
+Run `node test/tennisRallyReplay.test.mjs` and `node_modules/.bin/tsc -p tsconfig.tennis.json`. The focused tests exercise complete seeded matches, sparse snapshot capture, point boundaries, time and frame limits, seek and playback controls, the single trajectory buffer, exhibition-only level changes and stroke-count deduplication.
+
+In local Chromium at 390 × 844, a scripted test switched exhibition to Tour, stepped the shared match simulation to completion, replayed the final eight-shot point, scrubbed the timeline, changed the camera and playback speed, and verified that the winner, score and event counter were preserved. A rematch kept Tour and cleared the previous recording. This was a software WebGL check. A physical phone and live stake accounts were not used.
 
 ### Portrait play and feedback update
 
