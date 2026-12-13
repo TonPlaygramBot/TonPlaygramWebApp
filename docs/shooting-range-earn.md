@@ -18,3 +18,7 @@ npm run test:navigation --prefix webapp -- rangeChallenge --maxWorkers=1 --minWo
 ```
 
 Set `RANGE_TEST_MONGOD` to a local mongod executable to include the database concurrency test. The test uses a temporary local database. Browser checks should cover an interrupted round, the reward dialog and returning to the countdown in Earn.
+
+## Resuming on a phone
+
+Earn refreshes when a hidden tab becomes visible or the device reconnects. The card distinguishes time remaining to finish a partial round from the cooldown after credit. On the final confirmation or expiry, the page unmounts the 3D game to release the scene while the account screen is open. A pending confirmation can complete across the deadline. The confirmation screen offers another status check after the countdown. Only the server can authorize a new round. The five-attempt limit and 70 TPG reward are unchanged.
