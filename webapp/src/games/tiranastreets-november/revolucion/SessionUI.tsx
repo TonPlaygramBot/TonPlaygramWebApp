@@ -60,7 +60,7 @@ export function ballAvailable(s: March) {
 export function sessionHUD(s: March) {
   const u = s.session;
   if (!u) return null;
-  const { agents, metrics } = u.crowd;
+  const { agents, metrics, rhythm } = u.crowd;
   const star = lightPrompt(s);
   const r = s.duel.chorus;
   const chorus = r && r.until>s.elapsed && !s.tour?.walking
@@ -75,7 +75,9 @@ export function sessionHUD(s: March) {
     city: cityReadings(s), traffic: s.tour?.walking ? trafficReadings(s) : null, stars: starStatus(s), light: lightReadings(s),
     equipped: { ...s.equipped }, armor: s.armor, boost: Math.ceil(s.boost),
     zoom: u.camera.zoom, sprinting: !!s.sprinting, kit: s.duel.player.selected, tags: s.duel.score,
-    mode: u.mode, event: eventNames[u.director.event as EventKey], tension: Math.round(u.tension),
+    mode: u.mode, event: rhythm.phase==='spread' ? 'Shpërndarje' :
+      rhythm.phase==='return' ? `Rigrupim · ${rhythm.returned}/${rhythm.participants}` :
+      eventNames[u.director.event as EventKey], tension: Math.round(u.tension),
     retreat: agents.reduce((n,a) => n + (a.duel?.withdraw ? 1 : 0),0),
     marchers, officers: agents.length - marchers, contacts: metrics.contacts,
     push: metrics.touching && !u.pushTime && s.stamina >= 12, guard: u.guard, action: u.action,

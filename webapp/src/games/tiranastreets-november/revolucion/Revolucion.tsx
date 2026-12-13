@@ -157,7 +157,7 @@ function ResistanceButton({ input, progress }: { input: { tap: boolean, held: bo
 }
 
 export default function Revolucion({ onExit }: { onExit: () => void }) {
-  const [setup, setSetup] = useState(() => preset('free'));
+  const [setup, setSetup] = useState(() => ({ ...preset('free'), count:60 }));
   const [run, setRun] = useState<SessionConfig | null>(null);
   const controls = useRef<{drive?:boolean, gas?:boolean, brake?:boolean, rear?:boolean, guard?: boolean, dodge?: boolean, use?: boolean, stamp?: boolean, event?: EventKey}>({});
   const [attempt, setAttempt] = useState(0);

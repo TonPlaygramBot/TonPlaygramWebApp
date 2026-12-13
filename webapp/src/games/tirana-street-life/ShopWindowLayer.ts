@@ -55,7 +55,8 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms) {
       vec2 t = edge / max(abs(slope),vec2(.001));
       float depth = min(.93,min(t.x,t.y));
       vec2 tile = .5 + (vShopUV + depth*slope - .5) / (1.0 + .24*depth);
-      tile.x = mix(tile.x,1.0-tile.x,vRoom.y);
+      float flags=floor(vRoom.y+.5);
+      tile.x = mix(tile.x,1.0-tile.x,mod(flags,2.));
       // Guard texels at every edge keep adjacent businesses out of mip samples.
       tile = mix(vec2(.032),vec2(.968),tile);
       // Raster interpolation can put 4.0 or 8.0 one ULP below the next
@@ -63,6 +64,36 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms) {
       float roomID = floor(vRoom.x+.5);
       vec2 tileID = vec2(mod(roomID,4.),2.-floor(roomID/4.));
       vec3 interior = texture2D(map,(tileID+tile)/vec2(4.,3.)).rgb;
+      // A case at the front has its own parallax. Use actual metres for
+      // shelf spacing. The panel is clipped by both the room and the door.
+      float fitting=floor(flags*.5);
+      vec2 panel=(vShopUV+.24*slope)*vRoom.zw-vec2(.09,.43);
+      float footprint=max(fwidth(panel.x),fwidth(panel.y));
+      float span=min(vRoom.z*.36,1.68);
+      if(fitting>.5&&depth>.24&&panel.x>0.&&panel.x<span&&panel.y>0.&&panel.y<1.24){
+        float level=panel.y/.4;
+        float row=floor(level);
+        bool books=fitting==2.;
+        bool brass=fitting==3.;
+        vec2 grid=vec2(panel.x/(books?.068:brass?.202:.171),level);
+        vec2 cell=fract(grid);
+        float variety=fract(dot(floor(grid),vec2(.319,.697))+mod(flags,2.)*.27);
+        float shelf=1.-smoothstep(.071,.085,cell.y);
+        float top=books?.62+.34*variety:brass?.35+.19*variety:.59;
+        float inset=books?.044:brass?.19:.23;
+        vec3 stock=mix(vec3(.052,.093,.135),vec3(.576,.216,.095),variety);
+        if(books)stock=mix(stock,vec3(.66,.60,.39),step(.76,variety));
+        else if(brass)stock=mix(vec3(.95,.58,.23),vec3(.41,.47,.51),variety);
+        else if(abs(cell.x-.5)<.226&&cell.y>.147&&cell.y<.54)
+          stock=mix(vec3(.035,.13,.21),vec3(.08,.69,.91),cell.y+variety*.48);
+        float product=step(inset,min(cell.x,1.-cell.x))*step(.08,cell.y)*step(cell.y,top)*step(row,2.);
+        vec3 backing=brass?vec3(.08,.045,.04):vec3(.056,.072,.083);
+        vec3 strip=brass?vec3(.62,.41,.19):vec3(.59,.59,.56);
+        vec3 goods=mix(backing,stock,product*(1.-smoothstep(.009,.055,footprint)));
+        vec3 display=mix(goods,strip,shelf);
+        float fade=1.-smoothstep(.026,.077,footprint);
+        interior=mix(interior,display,.92*fade);
+      }
       vec2 seal = min(vMapUv,1.-vMapUv);
       float shade = .72+.28*smoothstep(.0,.045,min(seal.x,seal.y));
       float fresnel = pow(1.-clamp(eye.z,0.,1.),3.);
@@ -98,7 +129,7 @@ export class ShopWindowLayer {
     material.userData.environmentLight='business';
     material.userData.nightIntensity=.55;
     material.onBeforeCompile=glassShader;
-    material.customProgramCacheKey=()=> 'tirana-shop-room-v3';
+    material.customProgramCacheKey=()=> 'tirana-shop-room-v4';
     this.mesh=new T.InstancedMesh(geometry,material,capacity);
     this.mesh.name='Tirana · street window displays';
     this.mesh.frustumCulled=false;
@@ -128,7 +159,7 @@ export class ShopWindowLayer {
       this.transform.makeScale(p.w,p.h,1).setPosition(p.x,p.y,p.z);
       mesh.setMatrixAt(i,this.transform.premultiply(parent));
       this.opening.setXYZW(i,p.u,p.v,p.du,p.dv);
-      this.room.setXYZW(i,plan.tile,Number(plan.flip),plan.width,plan.height);
+      this.room.setXYZW(i,plan.tile,Number(plan.flip)+2*(plan.fitting??0),plan.width,plan.height);
     }
   }
 

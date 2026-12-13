@@ -153,3 +153,18 @@ test('the street name follows the walking HUD and the event returns on entering 
   render(view);
   expect(host.querySelector('.rv-live-score strong').textContent).toBe(view.event);
 });
+
+test('the gathering score shows local dispersal and return counts until Turi walks away',()=>{
+  const s=begin(0,false,{...preset('free'),count:60});
+  const rhythm=s.session.crowd.rhythm;
+  rhythm.phase='spread';
+  show(s);
+  const label=()=>host.querySelector('.rv-live-score strong').textContent;
+  expect(label()).toBe('Shpërndarje');
+  Object.assign(rhythm,{phase:'return',returned:16,participants:39});
+  show(s);
+  expect(label()).toBe('Rigrupim · 16/39');
+  walkOut(s);
+  show(s);
+  expect(label()).not.toContain('Rigrupim');
+});

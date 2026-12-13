@@ -270,7 +270,7 @@ it('carries both fleets through a rotated district boundary using shared instanc
   ]);
   expect(supportUpdate.mock.calls[0][3]).toBe(next);
   const shades = batch('Contact shadows');
-  expect(shades.count).toBe(6);
+  expect(shades.count).toBe(8);
   expect(shades.geometry).toBe(shadow.geometry);
   for (const [i,t] of [...first.trucks,...next.trucks].entries()) {
     const pos = at(shades,i);
@@ -280,10 +280,10 @@ it('carries both fleets through a rotated district boundary using shared instanc
   }
   for (const model of ['white','black'] as const) {
     const body = batch(model+' · body');
-    expect(body.count).toBe(3);
+    expect(body.count).toBe(4);
     expect(body.geometry).toBe(fleet.roadParts[model].body.geometry);
     expect(body.material).toBe(fleet.roadParts[model].body.material);
-    expect(batch(model+' · axles').count).toBe(3*fleet.roadParts[model].wheels.length);
+    expect(batch(model+' · axles').count).toBe(4*fleet.roadParts[model].wheels.length);
     expect(body.castShadow).toBe(false);
   }
   const oldCenter = shades.boundingSphere!.center.clone();

@@ -7,6 +7,46 @@ import {RAILINGS,MAPPED_ROADSIDE_GUARD_RAILS} from '../tiranastreets/shared/land
 import {EnvironmentMaterials} from './EnvironmentMaterials';
 import {WATER_PATHS, BED_LEVEL} from './riverGeometry';
 import {segmentDistance} from '../tiranastreets/shared/streetLayout.mjs';
+import {PEDESTRIAN_RAILS} from './pedestrianRailData.mjs';
+
+// Both LODs stop at the source endpoints. The rail heads, narrow pickets
+// and zinc collars share one vertex-colour draw per level.
+function pedestrianPanel(close:boolean) {
+  const positions:number[]=[],colors:number[]=[];
+  const color=new T.Color();
+  const part=(x:number,y:number,w:number,h:number,d:number,paint:number,axis:'x'|'y')=>{
+    color.setHex(paint);
+    const box=new T.BoxGeometry(w,h,d).translate(x,y,0);
+    const p=box.attributes.position, n=box.attributes.normal, index=box.index!;
+    for(let i=0;i<index.count;i++) {
+      const k=index.getX(i);
+      // Ends concealed in the frame and feet against paving.
+      if(axis==='x'?n.getX(k)!==0:n.getY(k)<0||n.getY(k)>0&&y+h/2<.99)continue;
+      positions.push(p.getX(k),p.getY(k),p.getZ(k));
+      const shade=.77+.23*p.getY(k);
+      colors.push(color.r*shade,color.g*shade,color.b*shade);
+    }
+    box.dispose();
+  };
+  for(const x of [-.481,.481]){
+    part(x,.5,.038,1,.073,0x344344,'y');
+    if(close) {
+      part(x,.121,.037,.091,.096,0x495457,'y');
+      part(x,.91,.037,.026,.088,0xc3a66f,'y');
+    }
+  }
+  part(0,.214,.94,.043,.048,0x324345,'x');
+  part(0,.961,.946,.064,.077,0x657977,'x');
+  if(close)part(0,.82,.94,.028,.044,0x435354,'x');
+  const count=close?9:3;
+  for(let i=1;i<=count;i++)
+    part(.94*(i/(count+1)-.5),.585,close?.014:.02,.724,.028,0x465b59,'y');
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  g.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  g.computeVertexNormals();
+  return g;
+}
 
 type Road = typeof WORLD.roads[number];
 type Cell = {x:number;z:number;roads:Road[];object?:T.Group;used:number};
@@ -29,6 +69,9 @@ export class InfrastructureLayer {
   private mappedGuards:T.InstancedMesh;
   private guardGeometry:T.BufferGeometry;
   private guardSteel=new T.MeshStandardMaterial({color:0x8a9292,metalness:.55,roughness:.47});
+  private pedestrianSteel=new T.MeshStandardMaterial({vertexColors:true,metalness:.42,roughness:.53});
+  private pedestrianBays:T.Matrix4[]=[];
+  private pedestrianMeshes:T.InstancedMesh[]=[];
   private dead=false;private last=-Infinity;private tick=0;
   private railBins=new Map<string,RailPiece[]>();
   constructor(loadAssets=true, private blocked?: (x:number,z:number,pad:number)=>boolean){
@@ -72,6 +115,28 @@ export class InfrastructureLayer {
     this.mappedGuards.name='OSM mapped steel guardrails';this.group.add(this.mappedGuards);
     this.rails.name='Lana bank safety railings';
     this.group.userData.mappedGuardRailPieces=MAPPED_ROADSIDE_GUARD_RAILS.length;
+    // Standalone visual fixtures. Keep them out of the ground collision
+    // inventory and the instance limits used by Lana and the steel beams.
+    for(const [,,ax,az,bx,bz,height] of PEDESTRIAN_RAILS){
+      const dx=bx-ax,dz=bz-az,len=Math.hypot(dx,dz);
+      const x=(ax+bx)/2,z=(az+bz)/2;
+      if(blocked?.(x,z,len/2+.08))continue;
+      this.dummy.position.set(x,0,z);
+      this.dummy.rotation.set(0,Math.atan2(-dz,dx),0);
+      this.dummy.scale.set(len,height,1);
+      this.dummy.updateMatrix();
+      this.pedestrianBays.push(this.dummy.matrix.clone());
+    }
+    this.group.userData.pedestrianBays=this.pedestrianBays.length;
+    for(const close of [true,false]){
+      const mesh=new T.InstancedMesh(pedestrianPanel(close),this.pedestrianSteel,this.pedestrianBays.length);
+      mesh.name='OSM pedestrian railings '+(close?'near':'far');
+      mesh.count=0;mesh.visible=false;mesh.receiveShadow=true;mesh.frustumCulled=false;
+      mesh.raycast=()=>{};
+      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      this.group.add(mesh);
+      this.pedestrianMeshes.push(mesh);
+    }
     for(const r of [...RAILINGS,...MAPPED_ROADSIDE_GUARD_RAILS]){if(blocked?.(r.x,r.z,r.length/2+.08))continue;const key=`${Math.floor(r.x/64)}:${Math.floor(r.z/64)}`;if(!this.railBins.has(key))this.railBins.set(key,[]);this.railBins.get(key)!.push(r);}
     if(loadAssets)new GLTFLoader().load('/assets/tirana-streets/environment/roadside-rail.glb',g=>{
       const mesh=g.scene.getObjectByName('roadside-rail') as T.Mesh|undefined;
@@ -127,7 +192,23 @@ export class InfrastructureLayer {
       this.dummy.position.set(r.x,r.y??.03,r.z);this.dummy.rotation.set(0,r.yaw-Math.PI/2,0);this.dummy.scale.set(r.length/2.6,1,1);this.dummy.updateMatrix();target.setMatrixAt(target.count++,this.dummy.matrix);
     }
     for(const target of [this.rails,this.mappedGuards]){target.instanceMatrix.needsUpdate=true;target.castShadow=!battery;}
+    const detail=battery?22:47;
+    const [close,far]=this.pedestrianMeshes;
+    close.count=far.count=0;
+    for(const matrix of this.pedestrianBays){
+      const e=matrix.elements,d2=(e[12]-viewer.x)**2+(e[14]-viewer.z)**2;
+      if(d2>=radius*radius)continue;
+      const target=d2<detail*detail?close:far;
+      target.setMatrixAt(target.count++,matrix);
+    }
+    for(const mesh of this.pedestrianMeshes){
+      mesh.visible=mesh.count>0;
+      if(mesh.visible)mesh.instanceMatrix.needsUpdate=true;
+    }
   }
   private release(cell:Cell){cell.object?.traverse(o=>{if(o instanceof T.InstancedMesh)o.dispose();});cell.object?.removeFromParent();cell.object?.clear();cell.object=undefined;}
-  dispose(){if(this.dead)return;this.dead=true;this.cells.forEach(c=>this.release(c));this.rails.dispose();this.mappedGuards.dispose();this.guardGeometry.dispose();this.guardSteel.dispose();this.group.clear();this.group.removeFromParent();this.railGeometry.dispose();this.unit.dispose();this.steel.dispose();this.reflectors.dispose();this.surfaces.dispose();this.cells=[];this.railBins.clear();}
+  dispose(){if(this.dead)return;this.dead=true;
+    for(const mesh of this.pedestrianMeshes){mesh.geometry.dispose();mesh.dispose();}
+    this.pedestrianSteel.dispose();this.pedestrianBays=[];this.pedestrianMeshes=[];
+    this.cells.forEach(c=>this.release(c));this.rails.dispose();this.mappedGuards.dispose();this.guardGeometry.dispose();this.guardSteel.dispose();this.group.clear();this.group.removeFromParent();this.railGeometry.dispose();this.unit.dispose();this.steel.dispose();this.reflectors.dispose();this.surfaces.dispose();this.cells=[];this.railBins.clear();}
 }

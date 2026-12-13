@@ -58,6 +58,15 @@ describe('Free Protest press crew',()=>{
       expect(shirt.customProgramCacheKey()).toContain('|press-print');
       expect(turi.group.getObjectsByProperty('isSkinnedMesh',true).some(printed)).toBe(false);
       expect(camera.getObjectByName('Viewfinder')).toBeDefined();
+      for(const side of [artwork, camera.getObjectByName('Viewfinder') as typeof artwork]) {
+        // Test the world orientation after rig posing, not just the texture size.
+        const {width,height}=side.geometry.parameters;
+        const top=side.localToWorld(new T.Vector3(0,height/2,0));
+        const bottom=side.localToWorld(new T.Vector3(0,-height/2,0));
+        expect(top.y-bottom.y).toBeGreaterThan(width*2);
+        const image=side.material.map!.image as HTMLCanvasElement;
+        expect(image.height).toBeGreaterThan(image.width*2);
+      }
       expect(artwork.position.x).toBe(0);
       expect(artwork.position.z).toBeLessThan(0);
       expect(view.group.getObjectByName('Field camera 4')!.getObjectByName('Reporter camera')!.visible).toBe(true);
@@ -67,9 +76,9 @@ describe('Free Protest press crew',()=>{
       }
       expect(camera.getObjectByName('On air')!.visible).toBe(true);
       const height=camera.position.y;
-      const cameraHand=camera.localToWorld(new T.Vector3(.124,-.056,.009));
+      const cameraHand=camera.localToWorld(new T.Vector3(.09,-.07,.034));
       expect(humanoidPalmPoint(arms,'right').distanceTo(cameraHand)).toBeLessThan(.035);
-      const support=camera.localToWorld(new T.Vector3(-.124,-.032,.009));
+      const support=camera.localToWorld(new T.Vector3(-.09,-.056,.034));
       expect(humanoidPalmPoint(arms,'left').distanceTo(support)).toBeLessThan(.06);
       actor.filming=false;
       view.update(frame,.33,2.15,false);

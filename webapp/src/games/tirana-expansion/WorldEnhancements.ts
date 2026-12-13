@@ -5,7 +5,7 @@ import {MappedPerimeterWalls} from '../tirana-environment/MappedPerimeterWalls';
 import {BoulevardLights} from '../tirana-environment/BoulevardLights';
 import {BoulevardPlanterLayer} from '../tirana-environment/BoulevardPlanterLayer';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
-import {StreetKioskPilotLayer} from '../tirana-city-source/StreetKioskPilotLayer';
+import {StreetKioskPilotLayer,StreetKiosks} from '../tirana-city-source/StreetKioskPilotLayer';
 import {PublicWaterPointLayer} from '../tirana-environment/PublicWaterPointLayer';
 import { CANOPY_TREES, type CanopyTree } from '../tirana-street-life/canopyRegistry.mjs';
 import {UrbanMonumentLayer} from '../tirana-landmarks/UrbanMonumentLayer';
@@ -87,6 +87,7 @@ export class WorldEnhancements extends ExistingEnhancements {
   readonly cityCompletion: CityCompletionLayer;
   readonly publicWaterPoints: PublicWaterPointLayer;
   readonly streetKioskPilot:StreetKioskPilotLayer;
+  readonly streetKiosks:StreetKiosks;
   readonly myslymKiosk:StreetKioskPilotLayer;
   readonly facadeCompletion: FacadeCompletionLayer;
   readonly tabakeve: TabakeveQuarterLayer;
@@ -112,6 +113,8 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.yards=new ResidentialYards(raceRibbon,undefined,groundWorld.buildings);
     this.publicWaterPoints=new PublicWaterPointLayer(raceRibbon);
     this.streetKioskPilot=new StreetKioskPilotLayer(groundWorld,NEIGHBOURHOOD.places,raceRibbon);
+    this.streetKiosks=new StreetKiosks(NEIGHBOURHOOD.places,raceRibbon);
+    this.group.add(this.streetKiosks.group);
     this.myslymKiosk=new StreetKioskPilotLayer(groundWorld,NEIGHBOURHOOD.places,raceRibbon,'myslym-shyri');
     this.group.add(this.cityCompletion.group,this.facadeCompletion.group,this.publicWaterPoints.group,this.streetKioskPilot.group,this.myslymKiosk.group);
     this.neighbourhood=new NeighbourhoodLayer({...options,todiSparOwned:this.tabakeve.ownsTodiSpar,lejLajOwned:this.tabakeve.ownsLejLaj,bigLondonOwned:this.tabakeve.ownsBigLondon,lamceOwned:this.tabakeve.ownsLamce,vjosaOwned:this.tabakeve.ownsVjosa});
@@ -198,6 +201,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.kavajaRacks.update(seconds,viewer,battery);this.publicWaterPoints.update(seconds,viewer,battery);
     this.urbanLife.update(seconds, viewer, battery);
     this.streetKioskPilot.update(viewer,battery);
+    this.streetKiosks.update(viewer,battery);
     this.myslymKiosk.update(viewer,battery);
     this.streetLife.update(seconds,viewer,battery);
     this.matureTrees.update(seconds,viewer,battery,false,camera);
@@ -241,7 +245,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.institutions.dispose();
     this.buildingBrands.dispose();
     this.attractions.dispose();
-    this.kavajaRacks.dispose();this.publicWaterPoints.dispose();this.streetKioskPilot.dispose();this.myslymKiosk.dispose();
+    this.kavajaRacks.dispose();this.publicWaterPoints.dispose();this.streetKioskPilot.dispose();this.myslymKiosk.dispose();this.streetKiosks.dispose();
     this.ground.dispose();
     this.streets.dispose();
     this.boulevardLights.dispose();

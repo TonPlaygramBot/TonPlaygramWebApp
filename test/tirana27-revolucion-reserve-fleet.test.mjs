@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { CITY_COMPLETION } from '../webapp/src/games/tirana-city-completion/data.mjs';
+import { SOLO_SIGNAL_FIXTURES, onCarriageway } from '../webapp/src/games/tiranastreets-november/shared/streetLayout.mjs';
+import { supplySites } from '../webapp/src/games/tiranastreets-november/revolucion/streetSupplies.mjs';
 import { collide } from '../webapp/src/games/tiranastreets-november/shared/engine.mjs';
 import { begin } from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
 import { districts, toWorld } from '../webapp/src/games/tiranastreets-november/revolucion/cityWalk.mjs';
@@ -9,7 +12,8 @@ import {
   createTrucks, moveTrucks, nextTruck, previewTrucks, refillSpan, retireTruck, supplyWave
 } from '../webapp/src/games/tiranastreets-november/revolucion/waterCycle.mjs';
 
-const civic = [0, 4, 5];
+const paired = [0, 1, 4, 5];
+const withReserves = [...paired, 2];
 test('sessions choose the local fleet without carrying festival markings into a restart, story or practice', () => {
   for (const mode of ['free','sandbox']) {
     for (const district of districts.keys()) {
@@ -25,13 +29,13 @@ test('sessions choose the local fleet without carrying festival markings into a 
   assert.equal(begin(0, true).trucks.length, 0);
 });
 
-test('large civic gatherings add a second white and black pair, other streets and gallery keep two', () => {
+test('reserve counts match available bays and the gallery keeps its original pair', () => {
   for (const i of districts.keys()) {
     const trucks = createTrucks(0, i);
-    assert.equal(trucks.length, civic.includes(i) ? 4 : 2);
+    assert.equal(trucks.length, paired.includes(i) ? 4 : i === 2 ? 3 : 2);
     assert.equal(new Set(trucks.map(t => t.id)).size, trucks.length);
-    assert.deepEqual(trucks.map(t => t.model), civic.includes(i)
-      ? ['black', 'white', 'white', 'black'] : ['black', 'white']);
+    assert.deepEqual(trucks.map(t => t.model), paired.includes(i)
+      ? ['black', 'white', 'white', 'black'] : i === 2 ? ['black', 'white', 'black'] : ['black', 'white']);
     assert.equal(trucks.filter(t => !t.reserveUnit).length, 2);
   }
   for (let stage = 0; stage < 5; stage++) {
@@ -61,13 +65,13 @@ test('reserve vehicles cannot become duplicate sources or inherit a refill cycle
 });
 
 test('each full vehicle footprint and visible refill run fits the city with a clear centre aisle', () => {
-  for (const district of civic) {
+  for (const district of withReserves) {
     const trucks = createTrucks(0, district);
     for (const truck of trucks) {
       const c = Math.cos(truck.yaw), s = Math.sin(truck.yaw);
       const span = refillSpan(truck);
       const other = trucks.find(t => t !== truck && t.x * truck.x > 0);
-      assert.ok(Math.abs(truck.homeZ - span - other.homeZ) > 8);
+      if (other) assert.ok(Math.abs(truck.homeZ - span - other.homeZ) > 8);
       for (let travel = 0; travel <= span; travel += .5) {
         for (let dx = -1.28; dx <= 1.28; dx += .64) {
           for (let dz = -3.5; dz <= 3.5; dz += .5) {
@@ -89,6 +93,38 @@ test('each full vehicle footprint and visible refill run fits the city with a cl
           keepInLane(centre, 0, trucks);
           assert.equal(centre.x, x);
         }
+      }
+    }
+  }
+});
+
+test('boulevard additions fit the road and leave fixtures, parked karts and pickups accessible', () => {
+  const fixtures = [
+    ...CITY_COMPLETION.trees, ...CITY_COMPLETION.shrubs,
+    ...CITY_COMPLETION.fixtures, ...SOLO_SIGNAL_FIXTURES
+  ];
+  for (const district of [1, 2]) {
+    const s = begin(0, false, {...preset('free'), district});
+    assert.deepEqual(s.trucks.slice(0, 2), createTrucks(0));
+    const reserve = s.trucks.filter(t => t.reserveUnit);
+    assert.equal(reserve.length, district === 1 ? 2 : 1);
+    for (const truck of reserve) {
+      assert.equal(truck.yaw, Math.PI);
+      if (district === 2) assert.ok(truck.x > 0, 'leave the cycle strip clear');
+      assert.equal(refillSpan(truck), 0);
+      assert.equal(supplyWave(truck, 1, 1), false);
+      const centre = toWorld(district, truck);
+      const away = p => Math.hypot(p.x - centre.x, p.z - centre.z);
+      assert.ok(fixtures.every(p => away(p) > 5));
+      assert.ok(s.tour.ride.parked.every(p => away(p) > 6));
+      for (const item of [...s.gearPickups, ...supplySites[district]]) {
+        const dx = Math.max(0, Math.abs(item.x - truck.x) - 1.28);
+        const dz = Math.max(0, Math.abs(item.z - truck.z) - 3.5);
+        assert.ok(Math.hypot(dx, dz) >= 1.15);
+      }
+      for (const dx of [-1.28, 1.28]) for (const dz of [-3.5, 3.5]) {
+        const corner = toWorld(district, {x:truck.x+dx, z:truck.z+dz});
+        assert.ok(onCarriageway(corner.x, corner.z));
       }
     }
   }

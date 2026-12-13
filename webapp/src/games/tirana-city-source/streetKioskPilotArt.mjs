@@ -52,3 +52,50 @@ export function kioskPilotArt(variant='nena-tereza'){
  }
  return out;
 }
+
+// Kiosk stock sits behind the outer frame. Shape, fixtures and colours are
+// local artwork. A single matrix batch holds the cases and their contents.
+export function compactKioskArt(id) {
+ const seed=Number(id.slice(-5)),news=id==='node/11129833538'||seed%3===1;
+ const shell=[0x387888,0x356259,0x784738,0x345570,0x54636c][seed%5];
+ const brass=0xc8ab78,trim=0xe0dcd1,dark=0x253338,parts=[];
+ const box=(color,x,y,z,w,h,d,rx=0,layer='solid')=>parts.push({color,x,y,z,w,h,d,rx,layer});
+ box(dark,0,.075,0,1.95,.15,1.18);
+ box(shell,0,1.13,-.527,1.88,2,.10);
+ box(shell,0,.52,.49,1.88,.84,.1);
+ for(const side of [-1,1]){
+  box(shell,side*.91,1.13,0,.08,2,1.08);
+  box(dark,side*.873,1.53,.528,.067,1.22,.079);
+  box(trim,side*.873,1.52,.569,.019,1.15,.015);
+  box(trim,side*.954,1.56,0,.022,.93,.85);
+  box(shell,side*.966,1.55,0,.013,.85,.77);
+  for(let j=0;j<4;j++)box(dark,side*.977,1.29+.055*j,0,.016,.026,.51);
+ }
+ for(let i=-6;i<=6;i++)box(dark,i*.14,.53,.546,.012,.72,.012);
+ box(dark,0,1.55,-.417,1.76,1.29,.067);
+ const tones=[0xb46d46,0xf0e3c0,0x427996,0xc5ad50,0x888d53,0x923636];
+ for(let row=0;row<3;row++){
+  const y=.98+row*.325;
+  box(trim,0,y,-.215,1.76,.03,.345);
+  for(let col=0;col<7;col++){
+   const x=(col-3)*.231,number=seed+row*7+col;
+   const h=(news?.212:.159)+(number%4)*.017;
+   box(tones[number%6],x,y+.015+h/2,-.13,news?.21:.168,h,.121);
+   box(trim,x,y+.015+h*.68,-.065,.144,news?.035:.068,.011);
+   if(news)box(dark,x,y+.015+h*.4,-.065,.086,.022,.01);
+  }
+ }
+ box(trim,0,.94,.421,2,.064,.47);
+ box(brass,0,.931,.66,1.96,.031,.02);
+ box(dark,.325,1.49,.562,.048,1.065,.056);
+ box(0xb1d4db,-.276,1.5,.534,1.125,1.056,.009,0,'glass');
+ box(brass,.248,1.27,.557,.025,.26,.024);
+ box(dark,0,2.104,0,2.08,.19,1.34);
+ box(trim,0,2.227,-.008,2.12,.072,1.38);
+ box(shell,0,2.117,.68,2.03,.146,.025);
+ box(0xffe7b6,0,1.993,.362,1.61,.032,.09,0,'light');
+ // Shallow striped fabric hood and metal drip channel.
+ for(let i=-4;i<=4;i++)box(i%2===0?shell:trim,.217*i,2.106,.605,.218,.035,.381,.255);
+ box(dark,0,2.06,.789,1.97,.032,.024);
+ return parts;
+}

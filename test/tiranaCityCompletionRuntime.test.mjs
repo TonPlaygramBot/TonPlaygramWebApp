@@ -16,6 +16,13 @@ const {T,CityCompletionLayer,FacadeCompletionLayer,CITY_COMPLETION:C}=api;
 globalThis.document={createElement:()=>({width:0,height:0,getContext:()=>new Proxy({},{get:(o,k)=>o[k]??(()=>{}),set:(o,k,v)=>(o[k]=v,true)})})};
 test('actual Blender batches remain bounded, finite and disposable across city/quality changes',()=>{
  const streets=new CityCompletionLayer(),facades=new FacadeCompletionLayer();
+ const material=streets.signs.material;
+ const shader={...T.ShaderLib.standard};
+ material.onBeforeCompile(shader);
+ assert.equal(material.side,T.DoubleSide);
+ assert.ok(material.alphaTest>0);
+ assert.match(shader.fragmentShader,/#include <map_fragment>\s+if \(!gl_FrontFacing\) diffuseColor\.rgb = vec3/);
+ assert.ok(shader.fragmentShader.indexOf('gl_FrontFacing')<shader.fragmentShader.indexOf('#include <alphatest_fragment>'));
  let tick=0;for(const p of [{x:1182,z:201},{x:-550,z:-320},...C.fixtures.filter(p=>p.kind==='direction').slice(0,3),{x:8000,z:8000}])for(const battery of [false,true]){
   streets.update(++tick,p,battery);facades.update(tick,p,battery);
   for(const layer of [streets,facades])layer.group.traverse(o=>{if(!(o instanceof T.InstancedMesh))return;assert.ok(o.count<=o.instanceMatrix.count,o.name);assert.ok(o.count>=0);const a=o.instanceMatrix.array;for(let i=0;i<o.count*16;i++)assert.ok(Number.isFinite(a[i]));});

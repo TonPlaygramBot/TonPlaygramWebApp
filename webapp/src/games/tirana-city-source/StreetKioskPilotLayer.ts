@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
-import {selectStreetKioskPilot} from './streetKioskPilotPlacement.mjs';
-import {kioskPilotArt} from './streetKioskPilotArt.mjs';
+import {selectStreetKioskPilot,mappedKiosks} from './streetKioskPilotPlacement.mjs';
+import {kioskPilotArt,compactKioskArt} from './streetKioskPilotArt.mjs';
 
 export class StreetKioskPilotLayer {
  readonly group=new T.Group();
@@ -49,5 +49,79 @@ export class StreetKioskPilotLayer {
   if(this.dead)return;this.dead=true;
   for(const mesh of this.meshes){mesh.dispose();(mesh.material as T.Material).dispose();}
   this.geometry?.dispose();this.meshes=[];this.group.clear().removeFromParent();
+ }
+}
+
+type Booth={id:string;x:number;z:number;yaw:number};
+const MAX_VISIBLE=4,MAX_PARTS=128;
+
+/** One shared pool for all additional shop nodes. Stay allocation-free
+ * between visibility changes and defer GPU allocation until first use. */
+export class StreetKiosks {
+ readonly group=new T.Group();
+ private sites:Booth[];
+ private active:Booth[]=[];
+ private geometry?:T.BoxGeometry;
+ private batches=new Map<string,T.InstancedMesh>();
+ private dead=false;
+ private x=Infinity;
+ private z=Infinity;
+ private battery=false;
+
+ constructor(places:Parameters<typeof mappedKiosks>[0],exclude?:(x:number,z:number,pad:number)=>boolean){
+  this.sites=mappedKiosks(places,exclude);
+  this.group.name='Tirana · mapped street kiosks';
+  this.group.visible=false;
+ }
+
+ update(viewer?:{x:number;z:number},battery=false){
+  if(this.dead||!viewer){this.group.visible=false;this.x=Infinity;return;}
+  if(this.battery===battery&&(this.x-viewer.x)**2+(this.z-viewer.z)**2<16)return;
+  this.x=viewer.x;this.z=viewer.z;this.battery=battery;
+  const distance=(site:Booth)=>(site.x-this.x)**2+(site.z-this.z)**2;
+  const radius=battery?52:110;
+  const near=this.sites.filter(site=>distance(site)<radius*radius)
+   .sort((a,b)=>distance(a)-distance(b)).slice(0,MAX_VISIBLE);
+  this.group.visible=!!near.length;
+  if(near.length===this.active.length&&near.every((v,i)=>v===this.active[i]))return;
+  this.active=near;
+  if(!near.length)return;
+  if(!this.geometry){
+   this.geometry=new T.BoxGeometry();
+   const add=(name:string,material:T.Material,capacity:number)=>{
+    const mesh=new T.InstancedMesh(this.geometry!,material,capacity);
+    mesh.name=name;mesh.receiveShadow=name==='solid';
+    mesh.renderOrder=name==='glass'?2:0;
+    this.group.add(mesh);this.batches.set(name,mesh);
+   };
+   add('solid',new T.MeshStandardMaterial({roughness:.7,metalness:.16}),MAX_VISIBLE*MAX_PARTS);
+   add('glass',new T.MeshStandardMaterial({roughness:.19,transparent:true,opacity:.19,depthWrite:false}),MAX_VISIBLE);
+   add('light',new T.MeshStandardMaterial({emissive:0xffe4bb,emissiveIntensity:.62}),MAX_VISIBLE);
+  }
+  this.batches.forEach(mesh=>mesh.count=0);
+  const d=new T.Object3D(),tint=new T.Color();
+  for(const site of near){
+   const {x,z,yaw}=site,c=Math.cos(yaw),s=Math.sin(yaw),base=groundHeight(x,z)+.075;
+   for(const part of compactKioskArt(site.id)){
+    const mesh=this.batches.get(part.layer)!;
+    d.position.set(x+c*part.x+s*part.z,base+part.y,z-s*part.x+c*part.z);
+    d.rotation.set(part.rx,yaw,0,'YXZ');
+    d.scale.set(part.w,part.h,part.d);d.updateMatrix();
+    mesh.setMatrixAt(mesh.count,d.matrix);mesh.setColorAt(mesh.count++,tint.setHex(part.color));
+   }
+  }
+  this.batches.forEach(mesh=>{
+   mesh.instanceMatrix.needsUpdate=true;
+   if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+   mesh.computeBoundingSphere();
+  });
+ }
+
+ dispose(){
+  if(this.dead)return;
+  this.dead=true;
+  this.batches.forEach(mesh=>{mesh.dispose();(mesh.material as T.Material).dispose();});
+  this.batches.clear();this.geometry?.dispose();this.active=[];this.sites=[];
+  this.group.clear().removeFromParent();
  }
 }

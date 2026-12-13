@@ -5,6 +5,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { disposeWeaponResources as releaseModels } from '../weaponModelResources';
 import { crowdWardrobe } from './crowdWardrobe';
+import { frontRowPalette } from './marchPalette.mjs';
 import { createGearModels } from './gearModels';
 import { loadCrowd } from './cast';
 
@@ -24,6 +25,23 @@ function marcher(create:ReturnType<typeof crowdWardrobe>) {
   return {group,frame,head,wrist, outfit:create(group,frame,new Map([['head',head],['righthand',wrist]]))};
 }
 
+function mockLocalModels() {
+  vi.stubGlobal('window',{location:{href:'https://example.test/'}});
+  vi.stubGlobal('Image',class {async decode(){}});
+  const context=new Proxy({}, {get:()=>()=>({addColorStop(){}})});
+  vi.stubGlobal('document',{createElement:()=>({getContext:()=>context})});
+  vi.stubGlobal('fetch',async (href:string)=>{
+    const file=new URL(href,window.location.href).pathname;
+    const data=readFileSync(new URL('../../../../public'+file,import.meta.url));
+    return new Response(data);
+  });
+  const parse=GLTFLoader.prototype.parseAsync;
+  vi.spyOn(GLTFLoader.prototype,'parseAsync').mockImplementation(function(this:GLTFLoader,bytes,path){
+    this.register(()=>({name:'NO_TEXTURES',loadTexture:async()=>new T.Texture()}));
+    return parse.call(this,bytes,path);
+  });
+}
+
 describe('Marcher wardrobe and aid poses',()=>{
   it('retains both scarves if the optional GLB is missing',()=>{
     const owned:T.Object3D[]=[];
@@ -38,20 +56,7 @@ describe('Marcher wardrobe and aid poses',()=>{
   });
 
   it('fits the actual player gear on both hair variants, sharing graphics but not poses or ownership',async()=>{
-    vi.stubGlobal('window',{location:{href:'https://example.test/'}});
-    vi.stubGlobal('Image',class {async decode(){}});
-    const context=new Proxy({}, {get:()=>()=>({addColorStop(){}})});
-    vi.stubGlobal('document',{createElement:()=>({getContext:()=>context})});
-    vi.stubGlobal('fetch',async (href:string)=>{
-      const file=new URL(href,window.location.href).pathname;
-      const data=readFileSync(new URL('../../../../public'+file,import.meta.url));
-      return new Response(data);
-    });
-    const parse=GLTFLoader.prototype.parseAsync;
-    vi.spyOn(GLTFLoader.prototype,'parseAsync').mockImplementation(function(this:GLTFLoader,bytes,path){
-      this.register(()=>({name:'NO_TEXTURES',loadTexture:async()=>new T.Texture()}));
-      return parse.call(this,bytes,path);
-    });
+    mockLocalModels();
     const crowd=await loadCrowd(new AbortController().signal);
     const source=createGearModels(true);
     crowd.shareHeadgear(source);
@@ -99,6 +104,77 @@ describe('Marcher wardrobe and aid poses',()=>{
     releaseModels(Object.values(source));
     expect(cleanLens).toHaveBeenCalledOnce();
     expect(cleanShell).toHaveBeenCalledOnce();
+  });
+
+  it('fits the dark front row on recycled rigs and leaves player gear, helpers and palette ownership intact',async()=>{
+    mockLocalModels();
+    const crowd=await loadCrowd(new AbortController().signal);
+    const source=createGearModels(true);
+    crowd.shareHeadgear(source);
+    const dark=frontRowPalette();
+    const darkDispose=vi.spyOn(dark,'dispose');
+    const player=source.motorbike.getObjectByName('Pearl racing shell') as T.Mesh;
+    const lens=source.motorbike.getObjectByName('Panoramic ice mirror') as T.Mesh;
+    const playerMap=vi.spyOn((lens.material as T.MeshPhongMaterial).map!,'dispose');
+    const originalFinish=player.material;
+    const helmetGeometry=vi.spyOn(player.geometry,'dispose');
+    source.motorbike.visible=false;
+    const actor=crowd.createPerson('marcher',1);
+    const body=actor.group.getObjectByName('Marcher') as T.SkinnedMesh;
+    const original=body.geometry, ordinary=body.material;
+    const outfit=actor.outfit!;
+    body.material=dark;
+    outfit.assign(12,false,0);
+    const fitted=body.geometry;
+    const release=vi.spyOn(fitted,'dispose');
+    expect(fitted!==original).toBe(true);
+    expect(fitted.index!.count).toBeLessThan(original.index!.count);
+    expect(fitted.getAttribute('skinWeight').count).toBe(original.getAttribute('skinWeight').count);
+    const helmet=actor.group.getObjectByName('Marcher · black motorcycle helmet')!;
+    expect(helmet.visible).toBe(true);
+    expect(helmet.parent?.name).toBe('Head');
+    expect(actor.group.getObjectByName('Marcher · hoodie collar')?.parent?.name).toBe('Chest');
+    const shell=helmet.getObjectByName(player.name) as T.Mesh;
+    expect(shell.geometry===player.geometry).toBe(true);
+    expect(shell.material!==originalFinish).toBe(true);
+    const darkPaint=vi.spyOn(shell.material as T.Material,'dispose');
+    expect(source.motorbike.visible).toBe(false);
+    expect(player.material===originalFinish).toBe(true);
+
+    outfit.assign(12,false,4,'light');
+    const light=actor.group.getObjectByName('Marcher · light band')!;
+    expect(light.parent).toBeTruthy();
+    outfit.assign(12,false,17,'voice');
+    expect(light.parent).toBeNull();
+    expect(helmet.parent).toBeNull();
+    expect(body.geometry===fitted).toBe(true);
+    const hood=actor.group.getObjectByName('Marcher · raised hood')!;
+    expect(hood.parent?.name).toBe('Head');
+    const goggles=actor.group.getObjectByName('Skyline mirror') as T.Mesh;
+    expect(goggles.material===(source.goggles.getObjectByName(goggles.name) as T.Mesh).material).toBe(true);
+    actor.animate(2,.81,0,-1,0,true);
+    expect(goggles.getWorldPosition(new T.Vector3()).distanceTo(hood.getWorldPosition(new T.Vector3()))).toBeLessThan(.25);
+
+    body.material=ordinary;
+    outfit.assign(12,true,0);
+    expect(hood.parent).toBeNull();
+    expect(helmet.parent).toBeNull();
+    expect(outfit.volunteer).toBeDefined();
+    expect(body.geometry===original).toBe(true);
+    outfit.assign(0,false,null);
+    expect(outfit.volunteer).toBeUndefined();
+    expect(actor.group.getObjectByName('Marcher · hoodie collar')).toBeUndefined();
+    crowd.dispose();
+    expect(release).toHaveBeenCalledOnce();
+    expect(darkPaint).toHaveBeenCalledOnce();
+    expect(darkDispose).not.toHaveBeenCalled();
+    expect(playerMap).not.toHaveBeenCalled();
+    expect(helmetGeometry).not.toHaveBeenCalled();
+    releaseModels(Object.values(source));
+    expect(playerMap).toHaveBeenCalledOnce();
+    expect(helmetGeometry).toHaveBeenCalledOnce();
+    dark.map!.dispose();
+    dark.dispose();
   });
 
   it('animates independent GLB helpers, fits both scarves, keeps hair aligned and reuses released rigs',async()=>{

@@ -24,10 +24,13 @@ const ease = t => t * t * (3 - 2 * t);
 
 /** @typedef {'parked' | 'flow' | 'leaving' | 'refill' | 'returning' | 'draining' | 'offline'} TruckState */
 
-// The largest gatherings have a second, parked pair beyond the refill
-// runs. Each value is [left depth, right depth] in the local street frame.
-// The ordinary streets, story chapters and gallery keep the original cast.
-const reserveBays = new Map([[0, [55, 46]], [4, [43, 39]], [5, [56, 47]]]);
+// Parked scenery beyond the existing runs, [left depth, right depth].
+// The boulevard bays run parallel to the kerb. Leave the Dajti cycle
+// strip, the theatre's trees and the narrow Durrësit street clear.
+const reserveBays = new Map([
+  [0, [55, 46]], [1, [57, 48]], [2, [null, 51]],
+  [4, [43, 39]], [5, [56, 47]]
+]);
 
 /** @param {number} stage @param {number} [district] */
 export function createTrucks(stage, district = -1) {
@@ -39,10 +42,12 @@ export function createTrucks(stage, district = -1) {
     ...bay, reserveUnit: false, travelLimit: extra && district === 4 ? (bay.x < 0 ? 11 : 7) : 23
   }));
   if (extra) extra.forEach((depth, i) => {
+    if (depth == null) return;
     const side = i ? 1 : -1;
+    const parallel = district === 1 || district === 2;
     slots.push({
       model: bays[1 - i].model, reserveUnit: true, travelLimit: 0,
-      x: side * 8.35, z: -depth, yaw: Math.PI - side * .1
+      x: side * (parallel ? 7.84 : 8.35), z: -depth, yaw: parallel ? Math.PI : Math.PI - side * .1
     });
   });
   return slots.map(bay => ({

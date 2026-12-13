@@ -58,6 +58,13 @@ test('crowd uses a bounded pose atlas, camera culling and borrowed rigs across r
   const camera = new T.PerspectiveCamera(61,.45,.01,260);
   camera.position.set(0,32,-9);
   const march = {elapsed:0,player:{x:0,z:-14,vx:0,vz:0}};
+  march.session=startSession({...preset('free'),count:60});
+  cast.draw(march,camera,1/60,0,false);
+  const black=scene.children.find(o => o.isInstancedMesh && o.material.name==='Marcher · black cotton');
+  assert.equal(black.count,18);
+  const fabric=black.material;
+  let releasedMap=0;
+  fabric.map.addEventListener('dispose',()=>releasedMap++);
   for (const requested of [30,60,100,200]) {
     march.session = startSession({...preset('sandbox'),count:requested});
     // Retired session sizes normalize to the supported mobile ceiling.
@@ -66,6 +73,7 @@ test('crowd uses a bounded pose atlas, camera culling and borrowed rigs across r
     cast.draw(march,camera,1/60,0,false);
     const bodies = scene.children.filter(o => o.isInstancedMesh && o.morphTexture);
     assert.equal(bodies.length,11);
+    assert.notEqual(black.material,fabric);
     assert.equal(bodies.reduce((sum,b) => sum+b.count,0),count);
     assert.equal(cast.shadows.length,count);
     for (const mesh of bodies) {
@@ -143,6 +151,7 @@ test('crowd uses a bounded pose atlas, camera culling and borrowed rigs across r
   assert.equal(released,true);
   assert.equal(scene.children.length,owned);
   assert.equal(pending.size,0);
+  assert.equal(releasedMap,1);
 });
 
 const action = (kind, fraction=1) => ({

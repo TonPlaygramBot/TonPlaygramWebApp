@@ -1,3 +1,5 @@
+import { frontRowPalette } from './marchPalette.mjs';
+import { frontBeat } from './crowdRhythm.mjs';
 import type { District } from './districtLife.mjs';
 import { ensembleYaw, joinWeight, panelFrame, sampleStreetPose, streetPose } from './ensemblePose.mjs';
 import { fallPose, posing } from './arcadeGrip.mjs';
@@ -144,7 +146,7 @@ function bakeBody(actor: Person | Officer) {
   return body;
 }
 
-function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]) {
+function createBatches(scene: THREE.Group, people: Person[], officers: Officer[], dark: THREE.Material) {
   const meshes: THREE.InstancedMesh[] = [];
   const bodies = new Set<THREE.BufferGeometry>();
   const materials = new Set<THREE.Material>();
@@ -180,6 +182,11 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
     const source = group.getObjectByName('Marcher') as THREE.SkinnedMesh;
     palette.set(seed%8,batch(civilian,(source.material as THREE.Material).clone()));
   }
+  // Keep the original eight civilian pose textures. One palette slot is
+  // reserved for the dark jackets only while this cast is on the street.
+  const jackets = palette.get(7);
+  const ordinary = jackets?.material;
+  let featured = false;
   const units = new Map<string, THREE.InstancedMesh>();
   for (const actor of officers) {
     if (units.has(actor.group.name)) continue;
@@ -189,7 +196,9 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
   const glass = officers[0].group.getObjectByName('FNSH shield')!.children[0] as THREE.Mesh;
   const shields = batch(glass.geometry, glass.material as THREE.Material, true);
   return {
-    clear() {
+    clear(front = false) {
+      featured = front && !!jackets;
+      if (jackets && ordinary) jackets.material = featured ? dark : ordinary;
       for (const mesh of meshes) {
         mesh.visible = false;
         mesh.count = 0;
@@ -197,7 +206,8 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
     },
     add(a: Agent, colour: number, floor: number, pitch: number, roll: number, stride: number, rally: number,
         phase: number, yaw: number, calm: boolean, cue: ReturnType<typeof streetPose>, x=a.x, z=a.z) {
-      const actor = a.faction === 'marcher' ? palette.get(a.helper ? 1 : colour)! : units.get(a.unit)!;
+      const tone = a.helper ? 1 : !featured ? colour : a.frontRow != null ? 7 : colour===7 ? 6 : colour;
+      const actor = a.faction === 'marcher' ? palette.get(tone)! : units.get(a.unit)!;
       // A unit shared by several streets can fill its own batch before
       // the combined budget. Near actors are submitted first.
       if (actor.count >= capacity) return;
@@ -422,6 +432,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
   const marker = playerMarker();
   const fade = cameraFade();
   scene.add(marker);
+  const dark = frontRowPalette();
   const wardrobe = new Map(people.map((p,i) => [p.seed%8, roster[i].wardrobe!]));
   const colour = (id:number) => Math.imul(id ^ (id >>> 3), 0x9e3779b9) >>> 29;
   const frustum = new THREE.Frustum();
@@ -490,8 +501,8 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
     const cos = Math.cos(yawOffset), sin = Math.sin(yawOffset);
     floor += near?.y ?? 0;
     active = s;
-    batches ??= createBatches(scene, people, officers);
-    batches.clear();
+    batches ??= createBatches(scene, people, officers, dark);
+    batches.clear(s.mode==='free');
     fade.restore();
     for (const entry of roster) {
       entry.balance?.restore();
@@ -540,7 +551,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       pose.beacon = !travelling && a.unit === 'fnsh' ? starGesture(march.duel?.light,a.id) : 0;
       // Keep nearby volunteers and the people receiving help in the rig
       // budget. Beyond the street, their red silhouette uses the atlas.
-      const priority = a.helper ? .065 : a.injury || a.eyeSting ? .24 : 1;
+      const priority = a.helper ? .065 : a.injury || a.eyeSting ? .24 : a.frontRow===0 ? .25 : a.frontRow!=null ? .68 : 1;
       pose.distance = pose.beacon ? -1 : Math.min(distance,eye) *
         Math.min(priority,involved ? .18 : performing ? .34 : pose.slot ? .72 : 1);
       order.push(a);
@@ -565,14 +576,22 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
     for (const a of order) {
       const pose = poses[a.id];
       if (pose.selected && !pose.slot) {
-        const actor = roster.find(e => e.owner < 0 && (
+        // Each borrowed rig already has one fixed prop socket. Prefer a
+        // matching rig without increasing the number of skinned actors.
+        const prop = a.part==='flag' ? 0 : a.part==='sign' ? 2 : -1;
+        const matching = a.frontRow==null ? undefined : roster.find(e => {
+          if (e.owner>=0 || !('seed' in e.actor)) return false;
+          const socket=e.actor.seed%6;
+          return prop>=0 ? socket===prop : socket!==0 && socket!==2;
+        });
+        const actor = matching ?? roster.find(e => e.owner < 0 && (
           'seed' in e.actor ? a.faction === 'marcher' : a.unit === e.actor.group.name));
         if (actor) {
           pose.slot = actor;
           actor.owner = a.id;
           actor.elapsed = .12;
-          if (actor.skin) actor.skin.material = wardrobe.get(a.helper ? 1 : pose.colour)!;
-          if ('seed' in actor.actor) actor.actor.outfit?.assign(a.id,!!a.helper);
+          if (actor.skin) actor.skin.material = a.frontRow!=null && !a.helper ? dark : wardrobe.get(a.helper ? 1 : pose.colour)!;
+          if ('seed' in actor.actor) actor.actor.outfit?.assign(a.id,!!a.helper,a.frontRow,a.part);
         }
       }
       const cue = pose.street;
@@ -611,7 +630,8 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       }
       const speed = Math.min(1,Math.hypot(a.vx,a.vz)/1.75);
       pose.stride = damp(pose.stride,speed*(1-fall-down),12,dt);
-      pose.rally = damp(pose.rally,a.state === 'chant' ? 1 : press ? .62 : 0,8,dt);
+      const chanting = a.part ? (calm ? .72 : frontBeat(a,march.elapsed)) : 1;
+      pose.rally = damp(pose.rally,a.state === 'chant' ? chanting : press ? .62 : 0,8,dt);
       // Outcomes can move an officer backward while the shield is still
       // facing the gathering. Reverse the walk cycle on both detail tiers.
       const retreat = a.faction === 'police' && !!(a.duel?.yieldTime || cue.retreat > .01) &&
@@ -636,7 +656,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       const x = pose.x-march.player.x, z = pose.z-march.player.z;
       const ahead = x*forward-z*right;
       const side = Math.abs(x*right+z*forward);
-      const hideProp = !!a.helper || engaged || (first ? ahead < 2.8 && side < 1.9 : follow && ahead < 1.5 && side < 1.9);
+      const hideProp = !!a.helper || a.scattered || engaged || (first ? ahead < 2.8 && side < 1.9 : follow && ahead < 1.5 && side < 1.9);
       const between = follow && ahead < -.1 && ahead > -boom && side < .56 &&
         1.1 - ahead*(camera.position.y-1.1)/boom < 1.96;
       const ally = a.faction === 'marcher';
@@ -718,6 +738,8 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
     marker.geometry.dispose();
     marker.material.dispose();
     batches?.dispose();
+    dark.map?.dispose();
+    dark.dispose();
     batches = undefined;
   }
   return { reset, draw, shadows, wet, dispose };

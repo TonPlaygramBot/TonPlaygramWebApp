@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { Box3 } from 'three';
+import { Group, Box3 } from 'three';
+import { createPressFlight } from './pressFlight';
+import { createPress } from './newsroom.mjs';
 import { createDrone, poseDrone } from './cast';
 import { begin } from './campaign.mjs';
 import { preset } from './session.mjs';
@@ -36,4 +38,29 @@ it('keeps the drone visible through contact, clears the street bin and settles o
   body.visible=false;
   poseDrone(body,air,s.elapsed+2,false);
   expect(body.visible).toBe(false);
+});
+
+it('shares the field crew frame, with two stable aerial views across pause, motion settings and travel',()=>{
+  const flight=createPressFlight(), press=createPress(), crew=new Group();
+  const sample=(t:number, calm:boolean)=>{
+    flight.update(press,crew,t,calm);
+    flight.group.updateMatrixWorld(true);
+    return flight.group.children.map(a=>a.matrixWorld.toArray());
+  };
+  const initial=sample(0,false);
+  expect(initial).toHaveLength(2);
+  expect(initial[0]).not.toEqual(initial[1]);
+  expect(sample(0,false)).toEqual(initial);
+  expect(sample(2,false)).not.toEqual(initial);
+  expect(sample(9,true)).toEqual(sample(3,true));
+  const before=sample(4,false);
+  press.focus.x+=2;
+  expect(sample(4,false)).not.toEqual(before);
+  expect(sample(4,false)[0].slice(12,15)).toEqual(before[0].slice(12,15));
+  crew.position.set(18,.4,-35);
+  crew.rotation.y=1.2;
+  const after=sample(4,false);
+  expect(after[0].slice(12,15)).not.toEqual(before[0].slice(12,15));
+  expect(after.flat().every(Number.isFinite)).toBe(true);
+  for (const camera of flight.group.children) expect(camera.children.length).toBe(2);
 });

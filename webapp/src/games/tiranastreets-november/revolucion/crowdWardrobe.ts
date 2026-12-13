@@ -71,7 +71,7 @@ function wristRibbon() {
 // Borrow Turi's original scene-owned shells, paint and skyline texture.
 // Only the transforms belong to this rig. The Quaternius head is broader
 // than Turi's and has a higher hairline, including the long-hair variation.
-type Headgear=Record<'mask'|'goggles'|'helmet',T.Group>;
+type Headgear=Record<'mask'|'goggles'|'helmet',T.Group> & {motorbike?:T.Group};
 // Stable per marcher across changes to the active animation budget.
 const headwearById=[0,3,4,7,0,1,6,2];
 function protectiveWear(source:Headgear) {
@@ -94,6 +94,78 @@ function protectiveWear(source:Headgear) {
     goggles.visible=!!(flags&2);
     helmet.visible=!!(flags&4);
   }};
+}
+
+// Keep the skinned seam shading and weights of the original CC0 operator.
+// Tuck away the whole hair primitive (including the long ponytail) instead
+// of scaling the head or permanently editing a geometry shared with others.
+function hoodedBody(original:T.BufferGeometry) {
+  const fitted=original.clone();
+  const range=original.userData.hair;
+  const index=original.getIndex();
+  if (range && index) {
+    const visible=[];
+    for(let i=0;i<index.count;i+=3) {
+      const a=index.getX(i);
+      if(a<range.start || a>=range.start+range.count) visible.push(a,index.getX(i+1),index.getX(i+2));
+    }
+    fitted.setIndex(visible);
+  }
+  const {position,uv}=fitted.attributes;
+  for(let i=0;i<position.count;i++) {
+    const slot=Math.floor(uv.getX(i)*8);
+    if(slot!==1 && slot!==4 && slot!==5) continue;
+    const x=position.getX(i), y=position.getY(i), z=position.getZ(i);
+    const fall=(1-smoothstep(Math.abs(x),.14,.19))*(1-smoothstep(y,1.35,1.51));
+    const rib=.052*cos(y*60+x*18);
+    position.setXYZ(i,x*(1+.075*fall),y,z+fall*(z-.045)*(.059+rib));
+    uv.setXY(i,1.5/8,uv.getY(i)+rib*fall);
+  }
+  return fitted;
+}
+
+// The hood follows the head while the lower cowl, cord tips and stitching
+// follow the chest. Their overlapping rims remain closed as the neck turns.
+function raisedHood() {
+  const {panel,finish}=accessory('Marcher · raised hood');
+  function hood(u:number,v:number,offset=0):[number,number,number] {
+    const brow=smoothstep(v,.566,.714);
+    const opening=(.65+.42*smoothstep(v,.25,.53))*(1-brow);
+    const a=opening+(2*PI-2*opening)*u;
+    const dome=Math.max(0,(v-.58)/.42)*PI*.5;
+    const radius=cos(dome)*(.66+.34*smoothstep(v,0,.24))*(1+.034*sin(a*8+v*7)*(1-v)+offset);
+    const height=-.082+.375*Math.min(v,.58)+.136*sin(dome)-.005*cos(a*3)*(1-v);
+    return [.143*sin(a)*radius, height, (.171+.018*brow)*cos(a)*radius-.017];
+  }
+  panel(28,18,0x222329,(u,v)=>hood(u,v));
+  for(const side of [-1,1]) {
+    const edge=(u:number)=>side===1?u:1-u;
+    panel(2,16,0x454448,(u,v)=>hood(edge(u*.016),v*.715,.016));
+    panel(1,16,0x131418,(u,v)=>hood(edge(.018+u*.011),v*.715,.011));
+  }
+  panel(1,16,0x39383c,(u,v)=>hood(.496+.008*u,v,.01));
+  return finish();
+}
+
+function sweatshirtCollar() {
+  const {panel,finish}=accessory('Marcher · hoodie collar');
+  function foldAt(u:number,v:number,extra=0):[number,number,number] {
+    const a=2*PI*u, depth=cos(a);
+    const radius=1+.19*sin(PI*v)+.04*cos(a*6+v*7)+extra;
+    return [.147*sin(a)*radius,.063+.127*v-.056*depth-.069*(1-v)*depth*depth,.134*depth*radius];
+  }
+  panel(28,8,0x222329,(u,v)=>foldAt(u,v));
+  panel(28,1,0x3c3c40,(u,v)=>foldAt(u,.77+.053*v,.011));
+  for(const side of [-1,1]) {
+    function cord(u:number,v:number,width:number):[number,number,number] {
+      const a=PI*2*u;
+      return [side*(.044+.012*sin(v*4)) + width*sin(a),
+        .077-(side<0?.206:.174)*v,.153+.017*sin(v*PI)-.026*v+width*cos(a)];
+    }
+    panel(6,7,0x96938e,(u,v)=>cord(u,v,.0034));
+    panel(6,1,0xb3222c,(u,v)=>cord(u,.88+.12*v,.0051));
+  }
+  return finish();
 }
 
 // Tailor the local copy in bind space. The athlete's normalized, quantized
@@ -244,6 +316,16 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
   const face=faceScarf(), ribbon=wristRibbon();
   let shared:Headgear | undefined;
   const borrowed=new Set<T.Group>();
+  const hood=raisedHood(), collar=sweatshirtCollar();
+  const blackShell=new T.MeshPhongMaterial({color:0x111217, specular:0x474753, shininess:57, side:T.DoubleSide});
+  const smokedGlass=new T.MeshPhongMaterial({color:0x3b414e, specular:0x8d9aab, shininess:86});
+  const coveredBody=new Map<T.BufferGeometry,T.BufferGeometry>();
+  // Three small luminous wristbands share one unlit material. They read
+  // clearly at dusk without adding a point light or a flashing effect.
+  const band=new T.Mesh(new T.CylinderGeometry(.047,.048,.035,14,1,true).translate(0,-.022,0),
+    new T.MeshBasicMaterial({color:0xffe4a1, toneMapped:false, side:T.DoubleSide}));
+  band.name='Marcher · light band';
+  owned.push(hood,collar,band);
   const coveredHair=new Map<T.BufferGeometry,T.BufferGeometry>();
   const pool:ReturnType<typeof volunteer>[]=[];
   owned.push(face,ribbon);
@@ -255,19 +337,25 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
     let gear:ReturnType<typeof protectiveWear>|undefined;
     let scarf:T.Mesh|undefined;
     let wrist:T.Mesh|undefined;
+    let lightBand:T.Mesh|undefined;
+    let hoodTop:T.Mesh|undefined, neck:T.Mesh|undefined, helmet:T.Group|undefined;
     function clear() {
       frame.visible=true;
       if (body && original) body.geometry=original;
       gear?.rig.removeFromParent();
       scarf?.removeFromParent();
       wrist?.removeFromParent();
+      lightBand?.removeFromParent();
+      hoodTop?.removeFromParent();
+      neck?.removeFromParent();
+      helmet?.removeFromParent();
       if (helper) {
         helper.model.removeFromParent();
         pool.push(helper);
         helper=undefined;
       }
     }
-    function assign(id:number, isHelper:boolean) {
+    function assign(id:number, isHelper:boolean, frontRow?:number|null, part?:string) {
       clear();
       if (isHelper && source) {
         helper=pool.pop();
@@ -290,7 +378,51 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
         bones.get('righthand')!.add(wrist);
         return;
       }
-      const flags=headwearById[id%headwearById.length];
+      const featured=frontRow!=null && Number.isInteger(frontRow) && frontRow>=0;
+      if(featured) {
+        if (body && original) {
+          let fitted=coveredBody.get(original);
+          if (!fitted) {
+            fitted=hoodedBody(original);
+            coveredBody.set(original,fitted);
+            // Only retain geometry. The active palette is borrowed from
+            // dynamicCast and is released there when the tiers reset.
+            owned.push(new T.Mesh(fitted,hood.material),new T.Mesh(original,hood.material));
+          }
+          body.geometry=fitted;
+        }
+        neck ??= collar.clone();
+        bones.get('chest')?.add(neck);
+        if(frontRow===0 && shared?.motorbike) {
+          if(!helmet) {
+            // Borrow the game's original visor, hinges and vents. Only the
+            // finish changes. Never repaint the collectible or own its map.
+            helmet=shared.motorbike.clone();
+            helmet.name='Marcher · black motorcycle helmet';
+            helmet.visible=true;
+            helmet.position.set(0,.107,.009);
+            helmet.rotation.set(-.056,0,0);
+            helmet.scale.set(1.055,1,1.036);
+            const shell=helmet.getObjectByName('Pearl racing shell');
+            const visor=helmet.getObjectByName('Panoramic ice mirror');
+            if (shell instanceof T.Mesh) shell.material=blackShell;
+            if (visor instanceof T.Mesh) {
+              smokedGlass.map=visor.material.map;
+              visor.material=smokedGlass;
+            }
+            borrowed.add(helmet);
+          }
+          head.add(helmet);
+          return;
+        }
+        if (part==='light') {
+          lightBand ??= band.clone();
+          bones.get('righthand')?.add(lightBand);
+        }
+        hoodTop ??= hood.clone();
+        head.add(hoodTop);
+      }
+      const flags=featured ? 2 : headwearById[id%headwearById.length];
       if (!flags || !shared) return;
       if (!gear) {
         gear=protectiveWear(shared);
@@ -325,6 +457,10 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
     for (const rig of borrowed) rig.removeFromParent();
     borrowed.clear();
     coveredHair.clear();
+    coveredBody.clear();
+    blackShell.dispose();
+    smokedGlass.map=null;
+    smokedGlass.dispose();
     pool.length=0;
     shared=undefined;
   };
