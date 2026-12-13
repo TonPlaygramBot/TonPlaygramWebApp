@@ -7,6 +7,7 @@ import {ShopWindowLayer} from './ShopWindowLayer';
 import {shopTrim,windowPlan, type WindowPlan} from './shopWindows.mjs';
 import {reviewedMyslymModels} from './reviewedMyslymFronts.mjs';
 import {ARTERIAL_FRONTAGES} from './arterialFrontageData.mjs';
+import {LOCAL_SHOPS} from './districtShops.mjs';
 import {arterialFrontageModel} from './arterialFrontageModel.mjs';
 import {regionalMarketFrontage} from '../tirana-neighbourhood/marketFrontages.mjs';
 import {artistiTerraceModel,isArtistiTerraceSite} from './artistiTerrace.mjs';
@@ -90,7 +91,7 @@ export class StreetLifeLayer {
    else if(artisti)terraces=generic(false);
    models.push(...mottaGardenModels(WORLD,{clear:clearCafe,blocked:blocked??undefined,
     avoid:(x,z,pad)=>avoidCafe(x,z,pad)||terraces.some(t=>Math.hypot(x-t.x,z-t.z)<pad+t.radius)}));
-   models.push(...todiVenues(NEIGHBOURHOOD,[...stores,...ARTERIAL_FRONTAGES,...NEIGHBOURHOOD.storefronts],{
+   models.push(...todiVenues(NEIGHBOURHOOD,[...stores,...ARTERIAL_FRONTAGES,...LOCAL_SHOPS,...NEIGHBOURHOOD.storefronts],{
     clear:clearCafe,blocked,avoid:(x,z,pad)=>avoidCafe(x,z,pad)||terraces.some(t=>Math.hypot(x-t.x,z-t.z)<pad+t.radius)
    }).filter(m=>pointInUrbanBounds(m,5)));
    counters=coffeeCounters(candidates,{
@@ -171,7 +172,7 @@ export class StreetLifeLayer {
   // Mount exactly once, through existing atlas and frame batches in both games.
   // Trade-only and labels-only overlays cannot duplicate these boards.
   const reviewedFronts=data===STREET_LIFE&&!tradesOnly&&!this.labelsOnly
-   ?reviewedMyslymModels(WORLD,[...stores,...ARTERIAL_FRONTAGES],blocked).filter(s=>pointInUrbanBounds(s,4)):[];
+   ?reviewedMyslymModels(WORLD,[...stores,...ARTERIAL_FRONTAGES,...LOCAL_SHOPS],blocked).filter(s=>pointInUrbanBounds(s,4)):[];
   models.push(...reviewedFronts);
   if(data===STREET_LIFE&&!tradesOnly&&!this.labelsOnly)
    models.push(...facadeBillboardModels(WORLD,data.advertising,blocked).filter(s=>pointInUrbanBounds(s,4)));
@@ -181,7 +182,7 @@ export class StreetLifeLayer {
   }
   // These verified-host slots use the same batches, but a small independent
   // nearby allowance means a busy junction cannot hide original stores.
-  const arterial=(data===STREET_LIFE&&!tradesOnly&&!this.labelsOnly?ARTERIAL_FRONTAGES:[])
+  const arterial=(data===STREET_LIFE&&!tradesOnly&&!this.labelsOnly?ARTERIAL_FRONTAGES.concat(LOCAL_SHOPS):[])
    .filter(s=>pointInUrbanBounds(s,4)&&(!blocked||!blocked(s.x,s.z,Math.max(4,s.width))))
    .map(arterialFrontageModel);
   if (this.tradeSigns || regionalMarkets) {

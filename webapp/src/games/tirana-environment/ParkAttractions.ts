@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
+import {OperaFountain,operaPond} from './OperaFountain';
 import {RiniaFountain} from '../tirana-city-source/RiniaFountain';
 import {LANDMARK_DATA} from '../tirana-city-source/landmarkData.mjs';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
@@ -110,6 +111,7 @@ export class ParkAttractions {
  readonly frasheri:FrasheriParkDetails;
  readonly cathedralRailings:CathedralRailings;
  private fountain?:RiniaFountain;
+ private opera?:OperaFountain;
  private karlTopia?:KarlTopiaWaterGarden;
  private dead=false;
  constructor(world:typeof WORLD,options:StreetDetailOptions={}){
@@ -124,6 +126,11 @@ export class ParkAttractions {
   const radius=Math.max(...points.map(p=>Math.hypot(p[0]-x,p[1]-z)))+2;
   // Do not just set visibility once: the fountain updates its own visibility.
   if(!options.track||!ribbonExclusion(options.track)(x,z,radius))this.fountain=new RiniaFountain();
+  const pond=operaPond(world,options.track?ribbonExclusion(options.track):undefined);
+  if(pond){
+   this.opera=new OperaFountain(pond);
+   this.group.add(this.opera.group);
+  }
   const island=karlTopiaIsland(world);
   if(island&&(!options.track||!ribbonExclusion(options.track)(island.x,island.z,island.radius))){
    this.karlTopia=new KarlTopiaWaterGarden(island);this.group.add(this.karlTopia.group);
@@ -132,7 +139,7 @@ export class ParkAttractions {
   this.group.add(this.parks.group,this.etcCorridor.group,this.frasheri.group,this.cathedralRailings.group);
   if(this.fountain)this.group.add(this.fountain.group);
  }
- update(seconds:number,viewer?:{x:number;z:number},battery=false){if(this.dead)return;this.fountain?.update(seconds,viewer,battery);this.karlTopia?.update(seconds,viewer,battery);if(viewer){this.parks.update(seconds,viewer,battery);this.etcCorridor.update(viewer,battery);this.frasheri.update(viewer,battery);this.cathedralRailings.update(viewer,battery);}}
+ update(seconds:number,viewer?:{x:number;z:number},battery=false){if(this.dead)return;this.fountain?.update(seconds,viewer,battery);this.karlTopia?.update(seconds,viewer,battery);this.opera?.update(seconds,viewer,battery);if(viewer){this.parks.update(seconds,viewer,battery);this.etcCorridor.update(viewer,battery);this.frasheri.update(viewer,battery);this.cathedralRailings.update(viewer,battery);}}
  retire(){}
- dispose(){if(this.dead)return;this.dead=true;this.parks.dispose();this.etcCorridor.dispose();this.frasheri.dispose();this.cathedralRailings.dispose();this.fountain?.dispose();this.karlTopia?.dispose();this.group.removeFromParent();this.group.clear();}
+ dispose(){if(this.dead)return;this.dead=true;this.parks.dispose();this.etcCorridor.dispose();this.frasheri.dispose();this.cathedralRailings.dispose();this.fountain?.dispose();this.karlTopia?.dispose();this.opera?.dispose();this.group.removeFromParent();this.group.clear();}
 }

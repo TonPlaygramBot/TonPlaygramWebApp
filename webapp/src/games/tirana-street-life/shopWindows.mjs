@@ -1,3 +1,5 @@
+import {BAR_WEST_ID} from './boulevardBusinesses.mjs';
+
 // Art direction by mapped use. No tenant identity, coordinates or guessed
 // opening times in the texture. Unrelated and bespoke fronts keep their art.
 const kinds = new Map([
@@ -8,7 +10,10 @@ const kinds = new Map([
   [['pastry','confectionery','ice_cream','chocolate'], [5]],
   [['greengrocer','marketplace'], [6]],
   [['supermarket','convenience','grocery','beverages'], [7]],
-  [['pharmacy','chemist'], [8]],
+  [['pharmacy'], [8]],
+  // OSM chemist sells personal care products. Keep prescription crosses
+  // out of both the back room and the close-up counter for this trade.
+  [['chemist'], [7]],
   [['clothes','fashion','boutique','shoes','baby_goods','fashion_accessories'], [9]],
   [['hairdresser','barber','beauty'], [10]],
   [['office','bank','bureau_de_change','clinic','dentist','doctors','optician','travel_agency',
@@ -23,6 +28,15 @@ const displays=new Map([
   [['books','stationery','gift','variety_store','copyshop'],7,2],
   [['jewelry','watches','perfumery','cosmetics'],9,3]
 ].flatMap(([uses,tile,fitting])=>uses.map(use=>[use,{tile,fitting}])));
+
+// Cell order matches shopDisplaySVG. Use the recorded trade, never a
+// substring from the shop's name or a guess from a neighbour.
+const showcases=new Map([
+  ['cafe','coffee'], ['restaurant','food_court','fast_food'],
+  ['bakery','pastry','confectionery','chocolate'], ['greengrocer','marketplace'],
+  ['supermarket','convenience','grocery','beverages'], ['pharmacy','chemist'],
+  ['hairdresser','barber'], ['bar','pub']
+].flatMap((uses,i)=>uses.map(use=>[use,i])));
 
 export function shopRoom(site) {
   if (!site.buildingId || site.visualStyle || site.facadeEntrance ||
@@ -59,7 +73,15 @@ export function windowPlan(site, parts, room = shopRoom(site)) {
     x, y, z:z+d/2+.003, w, h,
     u:(x-left-w/2)/width, v:(y-bottom-h/2)/height, du:w/width, dv:h/height
   }));
-  return {...room, width:parts ? width : width*site.width/4, height, panes};
+  const plan={...room, width:parts ? width : width*site.width/4, height, panes};
+  // The standard kits all end with the door. West's two fixed panes and
+  // the Laguna serving hatch are bespoke openings with their own dressing.
+  if (panes.length>1 && !room.fitting && site.id!==BAR_WEST_ID && !site.visualStyle) {
+    const showcase=showcases.get(site.shop||site.kind);
+    if (showcase!==undefined) plan.showcase=showcase;
+    if ((site.shop||site.kind)==='chemist') plan.shelvesOnly=true;
+  }
+  return plan;
 }
 
 // Narrow shop frames in timber, painted aluminium or bronze. Only detail

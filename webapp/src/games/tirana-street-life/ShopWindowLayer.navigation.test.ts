@@ -98,3 +98,89 @@ it('packs each retail fitting and flip in the existing room attribute without ch
     expect(rooms.getZ(0)).toBe(Math.fround(plan.width));
   }
 });
+
+it('shares one deferred local display texture, leaves the door clear and resets reused slots',()=>{
+  vi.useFakeTimers();
+  const create=vi.fn(()=>'blob:stock'),revoke=vi.fn();
+  const image=new Image();
+  const request=vi.spyOn(T.ImageLoader.prototype,'load').mockImplementation(()=>new Image());
+  const street=layer(),district=layer();
+  draw(street);draw(district);
+  request.mock.calls[0][1]!(new Image());
+  vi.stubGlobal('URL',class extends URL {static createObjectURL=create; static revokeObjectURL=revoke;});
+  vi.stubGlobal('Image',class {constructor(){return image;}});
+  try {
+    draw(street,43);draw(district,22,true);
+    vi.runOnlyPendingTimers();
+    expect(create).not.toHaveBeenCalled();
+    draw(street); draw(district);
+    vi.runOnlyPendingTimers();
+    expect(create).toHaveBeenCalledTimes(1);
+    const slots=street.mesh.geometry.getAttribute('windowDisplay');
+    expect(slots.getX(0)).toBe(0);
+    image.onload!(new Event('load'));
+    expect(revoke).toHaveBeenCalledWith('blob:stock');
+    draw(street);draw(district);
+    expect(slots.getX(0)).toBe(1);
+    expect(slots.getY(0)).toBeCloseTo(plan.width*plan.panes[0].du);
+    expect(slots.getX(1)).toBe(0);
+    const shader={...T.ShaderLib.standard,uniforms:{}} as T.WebGLProgramParametersWithUniforms;
+    street.mesh.material.onBeforeCompile(shader,{} as T.WebGLRenderer);
+    const map=shader.uniforms.shopGoods.value as T.Texture;
+    expect(map.image).toBe(image);
+    expect(map.colorSpace).toBe(T.SRGBColorSpace);
+    const dispose=vi.spyOn(map,'dispose');
+    street.begin();
+    street.add({...plan,showcase:5,panes:[plan.panes[0],plan.panes[0],plan.panes[1]]},origin,1,false);
+    street.end();
+    expect([0,1,2].map(i=>slots.getX(i))).toEqual([6,-6,0]);
+    street.begin();
+    street.add({...plan,showcase:5,shelvesOnly:true,panes:[plan.panes[0],plan.panes[0],plan.panes[1]]},origin,1,false);
+    street.end();
+    expect([0,1,2].map(i=>slots.getX(i))).toEqual([-6,-6,0]);
+    draw(street,35,true);
+    expect(slots.getX(0)).toBe(0);
+    expect(slots.getX(1)).toBe(0);
+    street.dispose();
+    expect(dispose).not.toHaveBeenCalled();
+    district.dispose();
+    expect(dispose).toHaveBeenCalledTimes(1);
+  }finally{
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('keeps the original room on SVG failure and releases pending work on scene exit',()=>{
+  vi.useFakeTimers();
+  const create=vi.fn(()=>'blob:local'),revoke=vi.fn();
+  const image=new Image();
+  const request=vi.spyOn(T.ImageLoader.prototype,'load').mockImplementation(()=>new Image());
+  vi.stubGlobal('URL',class extends URL {static createObjectURL=create; static revokeObjectURL=revoke;});
+  vi.stubGlobal('Image',class {constructor(){return image;}});
+  try {
+    for(const phase of ['deferred','decoding','failed']){
+      const display=layer();
+      draw(display);
+      request.mock.calls.at(-1)![1]!(image);
+      draw(display);
+      if(phase!=='deferred')vi.runOnlyPendingTimers();
+      if(phase==='failed'){
+        image.onerror!(new Event('error'));
+        draw(display);draw(display);
+        vi.runOnlyPendingTimers();
+        expect(display.mesh.visible).toBe(true);
+        expect(display.mesh.geometry.getAttribute('windowDisplay').getX(0)).toBe(0);
+      }
+      display.dispose();
+      vi.runOnlyPendingTimers();
+      expect(image.onload).toBeNull();
+      expect(image.onerror).toBeNull();
+    }
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(revoke).toHaveBeenCalledTimes(2);
+  }finally{
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
+});

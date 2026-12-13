@@ -9,6 +9,7 @@ const shopTones=[0x505f5c,0x635d50,0x535c68,0x58614f];
 const trimTones=[0xb2a79b,0x8d938b,0xaca095,0x8f8c84];
 const corridorTrim={
  westCorridor:{frame:0xa89d8e,transom:1.98,plinth:.145,mullion:true},
+ dibra:{frame:0xc2aa87,transom:2.04,plinth:.185,mullion:true},
  northCorridor:{frame:0xafa99b,transom:2.09,plinth:.183,mullion:false},
  eastCorridor:{frame:0xae9b87,transom:2.15,plinth:.158,mullion:true},
 };
@@ -26,6 +27,15 @@ export function arterialFrontageModel(site){
  const palette=site.food?foodTones:shopTones,accent=palette[h%palette.length];
  const profile=corridorTrim[style];
  const frame=profile?.frame??trimTones[(h>>>4)%trimTones.length],glass=[0x4c6365,0x4b6064,0x445961][(h>>>7)%3];
+ // Narrow brass-coloured dividers below the existing fascia. Keep all
+ // three glass bays and the door order used by the shared window pass.
+ if(style==='dibra'&&w>=2.8){
+  for(const side of [-1,1]){
+   const x=side*w*.287;
+   trim.push({shape:'box',color:0x294a4a,p:[x,2.205,.112],s:[sw,.028,.038]});
+   for(const mullion of [-1,1])trim.push({shape:'box',color:frame,p:[x+mullion*sw*.25,2.21,.112],s:[.018,.285,.038]});
+  }
+ }
  box(0x444846,0,1.40,.033,w,2.77,.058);
  box(accent,0,2.62,.069,w-.05,.38,.069);
  box(frame,0,.16,.068,w-.11,.21,.065);

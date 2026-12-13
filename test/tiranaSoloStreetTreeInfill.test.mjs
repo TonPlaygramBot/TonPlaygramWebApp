@@ -87,5 +87,8 @@ test('only the solo renderer opts in, using existing mature tree instancing',()=
  const shared=readFileSync(new URL('tirana-expansion/WorldEnhancements.ts',game),'utf8');
  assert.match(solo,/supplementalTrees:\s*SOLO_STREET_TREE_INFILL/);
  assert.doesNotMatch(racing,/supplementalTrees|SOLO_STREET_TREE_INFILL/);
- assert.match(shared,/new MatureTreeLayer\([\s\S]{0,150}\? \[\.\.\.CANOPY_TREES, \.\.\.options.supplementalTrees\] : undefined/);
+ // Both cities now share river and square trees. The optional solo inventory
+ // still has to reach the same renderer, including when metadata is applied.
+ assert.match(shared,/const matureTrees=\[\.\.\.seatBankTrees\(CANOPY_TREES\),\.\.\.SQUARE_GARDEN_TREES,\.\.\.LANA_TREES,\.\.\.\(options.supplementalTrees\?\?\[\]\)\]/);
+ assert.match(shared,/new MatureTreeLayer\(options.mapTree\?matureTrees.map\(options.mapTree\):matureTrees,/);
 });

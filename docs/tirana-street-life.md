@@ -17,7 +17,7 @@ recreation, not a survey, photogrammetric scan, or promise of identical facades.
 | Open petrol canopies | 2 | Explicit OSM `building=roof` polygons, replacing the old solid 9 m / 21 m shells |
 | Mature tree replacements | 929 | Existing mapped trunk positions, 156 along Bulevardi Dëshmorët e Kombit and 773 in/around the square's peripheral gardens |
 | Roadside poster frames | 24 | Authored placements checked against roads/buildings/other fixtures; original TIRANË posters |
-| Skanderbeg monument | 1 | New photo-informed sculpture with a 31,672-triangle near mesh and 3,210-triangle distant mesh |
+| Skanderbeg monument | 1 | Photo-informed sculpture with a 29,562-triangle near mesh and 2,826-triangle distant mesh |
 
 ## Source data and reproducibility
 
@@ -70,6 +70,29 @@ Both retain their respective licenses; credits appear beside the review images.
 No Google Street View or satellite imagery is redistributed. Public photos and
 OSM were sufficient for source-backed placement and visible design cues, but
 not for survey-level dimensions. No licensed exact Skanderbeg 3D scan was found.
+
+## Skënderbej Square surface and monument details
+
+The static bronze retains the original [monument anchor](https://www.openstreetmap.org/node/13137823114),
+orientation, three grounded hooves and 10.94 m overall height. The two reference
+photos credited above inform the irregular four courses of split limestone,
+horse mane and tail, collar ornament, tunic and sash. The live renderer bakes
+weathering and bronze patina into normalized RGB bytes at mesh creation and
+shares three materials across both LODs. Near and distant geometry use three
+and two draw calls respectively. Relief and patina are artistic estimates.
+
+The detailed pedestrian paving follows the existing plaza polygon containing
+the square anchor. A deterministic 1,024 px repeat of 256 veined stone slabs
+uses one quarter of the previous texel allocation. Track and base-paving
+profiles retain their own surface owners.
+
+Behind the Opera, the fountain uses the existing pond boundary
+[way 236569957](https://www.openstreetmap.org/way/236569957) and centre
+[node 10169960819](https://www.openstreetmap.org/node/10169960819),
+© OpenStreetMap contributors, ODbL. The low stone coping, stream pattern
+and spray height are original interpretations. The attraction requires a
+matching pond and clearance from the active racing ribbon. The spray uses
+a single 504-point reusable buffer, with distance and battery limits.
 
 ## Interpretation and remaining precision limits
 

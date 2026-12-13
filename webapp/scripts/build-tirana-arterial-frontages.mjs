@@ -16,20 +16,38 @@ import {pointInUrbanBounds} from '../src/games/tiranastreets/shared/urbanBounds.
 import {facadeEdges,segmentDistance} from '../src/games/tirana-city-source/sourceCore.mjs';
 import {bounds,inside,nearestPoint,spatialIndex} from '../src/games/tirana-city-completion/placementCore.mjs';
 
-const dir=resolve(process.argv[2]||'assets-source/tirana-urban');
-const sha=v=>createHash('sha256').update(v).digest('hex');
-const manifest=JSON.parse(await readFile(join(dir,'source.osm.json.gz.parts.json'),'utf8'));
-const packed=Buffer.concat(await Promise.all(manifest.parts.map(async x=>{
- if(!/^source\.osm\.json\.gz\.\d{3}$/.test(x.file))throw Error('Unexpected source file');
- const b=await readFile(join(dir,x.file));if(b.length!==x.bytes||sha(b)!==x.sha256)throw Error('Source part mismatch');
- return b;
-})));
-if(packed.length!==manifest.bytes||sha(packed)!==manifest.sha256)throw Error('OSM snapshot mismatch');
-const elements=JSON.parse(gunzipSync(packed)).elements;
+// Keep the pinned arterial run reproducible. The optional second pass
+// accepts named POIs on local streets after reserving the original bays.
+const local=process.argv[2]==='--neighbourhood';
+async function pinnedSource(){
+ const dir=resolve(process.argv[2]||'assets-source/tirana-urban');
+ const sha=v=>createHash('sha256').update(v).digest('hex');
+ const manifest=JSON.parse(await readFile(join(dir,'source.osm.json.gz.parts.json'),'utf8'));
+ const packed=Buffer.concat(await Promise.all(manifest.parts.map(async x=>{
+  if(!/^source\.osm\.json\.gz\.\d{3}$/.test(x.file))throw Error('Unexpected source file');
+  const b=await readFile(join(dir,x.file));if(b.length!==x.bytes||sha(b)!==x.sha256)throw Error('Source part mismatch');
+  return b;
+ })));
+ if(packed.length!==manifest.bytes||sha(packed)!==manifest.sha256)throw Error('OSM snapshot mismatch');
+ return {elements:JSON.parse(gunzipSync(packed)).elements,sha256:manifest.sha256};
+}
+const manifest=local?JSON.parse(await readFile(process.argv[3],'utf8')):await pinnedSource();
+const {elements}=manifest;
 const nodes=new Map(elements.filter(e=>e.type==='node').map(o=>[o.id,o]));
 const project=({lat,lon})=>[(lon-WORLD.origin[1])*111320*Math.cos(WORLD.origin[0]*Math.PI/180),(WORLD.origin[0]-lat)*111320];
 const central=boulevardStorefronts([...STREET_LIFE.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES]);
 const existing=[...central,...reviewedPetroFrontage(WORLD,central),...NEIGHBOURHOOD.storefronts.map(withVerifiedNeighbourhoodStorefront),...EAST.storefronts,...BUSINESS_SIGNS];
+const reserved=new Set();
+if(local){
+ const {ARTERIAL_FRONTAGES}=await import('../src/games/tirana-street-life/arterialFrontageData.mjs');
+ const {REVIEWED_MYSLYM_FRONTAGE_HOSTS}=await import('../src/games/tirana-street-life/reviewedMyslymFronts.mjs');
+ const {AGED_HOUSING_IDS}=await import('../src/games/tirana-city-source/housingRegistry.mjs');
+ const {COMPLETED_BUILDING_IDS}=await import('../src/games/tirana-city-completion/buildingRegistry.mjs');
+ const {resolveNativeLandmarks}=await import('../src/games/tirana-landmarks/nativeLocations.mjs');
+ for(const id of [...REVIEWED_MYSLYM_FRONTAGE_HOSTS,...AGED_HOUSING_IDS,...COMPLETED_BUILDING_IDS,
+  ...resolveNativeLandmarks(WORLD).landmarks.map(l=>l.buildingId)])reserved.add(String(id));
+ existing.push(...ARTERIAL_FRONTAGES);
+}
 const sourceId=s=>s.source?.match(/openstreetmap\.org\/((?:node|way|relation)\/\d+)$/)?.[1]??s.id?.match(/^(?:node|way|relation)\/\d+/)?.[0];
 const owned=new Set(existing.map(sourceId).filter(Boolean));
 const occupied=existing.filter(s=>Number.isFinite(s.x)&&Number.isFinite(s.z));
@@ -65,6 +83,7 @@ const normalized=s=>(s||'').normalize('NFKC').trim().replace(/\s+/g,' ').toLower
 const knownShopKeys=new Set();
 const mounted=[],pending=[];
 const totals={mappedCandidates:0,existingOwner:0,missingHost:0,ineligibleHost:0,noClearArterialBay:0,nearDuplicate:0,mounted:0};
+if(local)totals.unnamed=0;
 const signature=(name,category)=>normalized(name)||category;
 function anchorFor(e){
  if(e.type==='node'&&Number.isFinite(e.lat)&&Number.isFinite(e.lon))return project(e);
@@ -87,7 +106,8 @@ for(const e of elements){
  totals.mappedCandidates++;
  if(owned.has(id)){totals.existingOwner++;continue;}
  const n=t.name?.trim(),name=n&&n.length<=85&&!/[\u0000-\u001f]/.test(n)?n:null;
- pending.push({id,p,category,name,building:kinds.has(t.building)});
+ if(local&&!name){totals.unnamed++;continue;}
+ pending.push({id,p,category,name,building:kinds.has(t.building),version:e.version});
 }
 pending.sort((a,b)=>Number(!!b.name)-Number(!!a.name)||Number(a.building)-Number(b.building)||a.id.localeCompare(b.id,'en'));
 const assignedByHost=new Map();
@@ -98,6 +118,10 @@ for(const item of pending){
  const contains=exact?[exact]:buildingsNear(...p,1).filter(b=>inside(...p,b.p,b.holes||[]));
  if(contains.length!==1){totals.missingHost++;continue;}
  const b=contains[0],bid=String(b.id),keys=assignedByHost.get(bid)||[];
+ if(local&&(reserved.has(bid)||b.tags?.historic||b.tags?.religion||b.tags?.military||
+    ['house','detached','semidetached_house','villa','terrace'].includes(b.tags?.building))){
+   totals.ineligibleHost++;continue;
+ }
  if(b.h<3.05||b.special||b.source&&!b.source.includes('openstreetmap.org')||REFERENCE_BUILDINGS[bid]||b.minHeight>.3||bannedBuildings.has(b.tags?.building)||keys.length>=3){
   totals.ineligibleHost++;continue;
  }
@@ -111,23 +135,27 @@ for(const item of pending){
   totals.nearDuplicate++;continue;
  }
  const candidates=[];
- for(const edge of facadeEdges(b.p)){
+ const edges=facadeEdges(b.p);
+ const entrance=local&&edges.reduce((a,e)=>!a||e.length>a.length?e:a,null);
+ for(const edge of edges){
   if(edge.length<3.0||(!exact&&segmentDistance(...p,edge.a,edge.b)>(name?10:8)))continue;
   const width=Math.min(category==='retail'?5.0:4.15,edge.length-.44);
   if(width<2.55)continue;
   const offset=(p[0]-edge.a[0])*edge.ux+(p[1]-edge.a[1])*edge.uz;
   const u=Math.max(width/2+.22,Math.min(edge.length-width/2-.22,offset));
+  // Keep the existing centre door on the longest facade accessible.
+  if(edge===entrance&&edge.length>5&&Math.abs(u-edge.length/2)<width/2+1.6)continue;
   const x=edge.a[0]+edge.ux*u+edge.nx*.13,z=edge.a[1]+edge.uz*u+edge.nz*.13;
   if(!pointInUrbanBounds({x,z},4))continue;
   const near=roadsNear(x,z,37);
   const closeMain=near.filter(r=>isMain(r)&&segmentDistance(x,z,r.a,r.b)<r.w/2+22);
-  if(!closeMain.length)continue;
+  if(!local&&!closeMain.length)continue;
   const fronts=near.filter(canFace).map(r=>{
    const d=segmentDistance(x,z,r.a,r.b),ahead=segmentDistance(x+edge.nx*2,z+edge.nz*2,r.a,r.b);
    return {r,d,ahead,verge:d-r.w/2};
   }).filter(q=>q.verge>=1.15&&q.verge<=18&&q.ahead<q.d-.90);
-  // A side street qualifies only beside a distinct major-road junction.
-  const approach=fronts.filter(q=>isMain(q.r)||closeMain.some(r=>r.name!==q.r.name&&
+  // Only the original arterial sample requires a major junction for side streets.
+  const approach=fronts.filter(q=>local?(!['private','no'].includes(q.r.access??q.r.tags?.access)):isMain(q.r)||closeMain.some(r=>r.name!==q.r.name&&
     [q.r.a,q.r.b].some(e=>segmentDistance(...e,r.a,r.b)<1.8&&nearest([x,z],e)<21)))
    .sort((a,c)=>(a.verge+Number(!isMain(a.r))*2)-(c.verge+Number(!isMain(c.r))*2))[0];
   if(!approach)continue;
@@ -159,7 +187,7 @@ for(const item of pending){
  }
  const winner=candidates.sort((a,b)=>a.score-b.score||Number(b.corner)-Number(a.corner))[0];
  if(!winner){totals.noClearArterialBay++;continue;}
- const site={id:'arterial/'+id,buildingId:bid,name,kind:category,food:food.has(category),x:round(winner.x),z:round(winner.z),
+ const site={version:item.version,anchor:p.map(round),id:(local?'district/':'arterial/')+id,buildingId:bid,name,kind:category,food:food.has(category),x:round(winner.x),z:round(winner.z),
    width:round(winner.width),yaw:round(winner.yaw),street:winner.street,corner:winner.corner,
    source:'https://www.openstreetmap.org/'+id,hostSource:b.source||null,placement:'Approximate street-facing wall; not surveyed hardware or entry'};
  if(knownShopKeys.has(id))throw Error('Duplicate source');
@@ -171,15 +199,27 @@ for(const item of pending){
 const summary={...totals,named:mounted.filter(s=>!!s.name).length,corners:mounted.filter(s=>s.corner).length,
  streets:new Set(mounted.map(s=>s.street)).size,cells:new Set(mounted.map(s=>Math.floor(s.x/500)+':'+Math.floor(s.z/500))).size,
  archiveSha256:manifest.sha256,attribution:'© OpenStreetMap contributors',license:'ODbL-1.0'};
-const path=new URL('../src/games/tirana-street-life/arterialFrontageData.mjs',import.meta.url);
-const shards=Array.from({length:8},()=>[]);
-for(const s of mounted)shards[Number(s.source.split('/').at(-1))%shards.length].push(s);
-const files=shards.map((_,i)=>'arterialFrontageData0'+i+'.mjs');
-await Promise.all(files.map((file,i)=>writeFile(new URL(file,path),'// Generated from ODbL OpenStreetMap data.\nexport const records=[\n'+shards[i].map(s=>JSON.stringify([s.id.slice(9),s.buildingId,s.name,s.kind,Number(s.food),s.x,s.z,s.width,s.yaw,s.street,Number(s.corner),s.hostSource?.split('openstreetmap.org/')[1]||null])).join(',\n')+'\n];\n')));
-await writeFile(path,'// Generated; see build-tirana-arterial-frontages.mjs. ODbL-1.0.\n'+
- files.map((file,i)=>"import {records as s"+i+"} from './"+file+"';").join('\n')+'\n'+
- 'export const ARTERIAL_FRONTAGE_SUMMARY='+JSON.stringify(summary)+';\n'+
- 'export const ARTERIAL_FRONTAGES=['+files.map((_,i)=>'...s'+i).join(',')+
- '].map(([sourceId,buildingId,name,kind,food,x,z,width,yaw,street,corner,hostId])=>({id:"arterial/"+sourceId,buildingId,name,kind,food:!!food,x,z,width,yaw,street,corner:!!corner,source:"https://www.openstreetmap.org/"+sourceId,hostSource:hostId?"https://www.openstreetmap.org/"+hostId:null,placement:"Approximate street-facing wall; not surveyed hardware or entry"}));\n'+
- 'export const ARTERIAL_FRONTAGE_HOSTS=new Set(ARTERIAL_FRONTAGES.map(s=>s.buildingId));\n');
+if(local){
+ if(!mounted.length||!manifest.timestamp)throw Error('Expected a versioned extract and mounted frontages');
+ const rows=mounted.map(s=>JSON.stringify([s.id.split('/').at(-1),s.version,...s.anchor,s.buildingId,s.name,s.kind,
+   +s.food,s.x,s.z,s.width,s.yaw,s.street,+s.corner]));
+ const header='// © OpenStreetMap contributors, ODbL 1.0. Estimated display sites.\n'+
+  '// Generated by build-tirana-arterial-frontages.mjs --neighbourhood.\n'+
+  '// Node, version, source X/Z, host, name, type, food, display X/Z, width, yaw, street, corner.\n';
+ await writeFile(new URL('../src/games/tirana-street-life/districtShopData.mjs',import.meta.url),header+
+  'export const DISTRICT_SOURCE='+JSON.stringify({timestamp:manifest.timestamp,sha256:manifest.sha256})+';\n'+
+  'export const DISTRICT_SHOPS=[\n'+rows.join(',\n')+'\n];\n');
+}else{
+ const path=new URL('../src/games/tirana-street-life/arterialFrontageData.mjs',import.meta.url);
+ const shards=Array.from({length:8},()=>[]);
+ for(const s of mounted)shards[Number(s.source.split('/').at(-1))%shards.length].push(s);
+ const files=shards.map((_,i)=>'arterialFrontageData0'+i+'.mjs');
+ await Promise.all(files.map((file,i)=>writeFile(new URL(file,path),'// Generated from ODbL OpenStreetMap data.\nexport const records=[\n'+shards[i].map(s=>JSON.stringify([s.id.slice(9),s.buildingId,s.name,s.kind,Number(s.food),s.x,s.z,s.width,s.yaw,s.street,Number(s.corner),s.hostSource?.split('openstreetmap.org/')[1]||null])).join(',\n')+'\n];\n')));
+ await writeFile(path,'// Generated; see build-tirana-arterial-frontages.mjs. ODbL-1.0.\n'+
+  files.map((file,i)=>"import {records as s"+i+"} from './"+file+"';").join('\n')+'\n'+
+  'export const ARTERIAL_FRONTAGE_SUMMARY='+JSON.stringify(summary)+';\n'+
+  'export const ARTERIAL_FRONTAGES=['+files.map((_,i)=>'...s'+i).join(',')+
+  '].map(([sourceId,buildingId,name,kind,food,x,z,width,yaw,street,corner,hostId])=>({id:"arterial/"+sourceId,buildingId,name,kind,food:!!food,x,z,width,yaw,street,corner:!!corner,source:"https://www.openstreetmap.org/"+sourceId,hostSource:hostId?"https://www.openstreetmap.org/"+hostId:null,placement:"Approximate street-facing wall; not surveyed hardware or entry"}));\n'+
+  'export const ARTERIAL_FRONTAGE_HOSTS=new Set(ARTERIAL_FRONTAGES.map(s=>s.buildingId));\n');
+}
 console.log(summary);

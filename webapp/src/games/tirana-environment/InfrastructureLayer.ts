@@ -1,4 +1,5 @@
 import {bridgeRailSections} from './infrastructureCore.mjs';
+import {CHANNEL_LINER_RUN} from './riverShapeCore.mjs';
 import * as T from 'three';
 import {clearRoadSegment} from '../tiranastreets/shared/streetSafety.mjs';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -49,6 +50,37 @@ function pedestrianPanel(close:boolean) {
 }
 
 type Road = typeof WORLD.roads[number];
+const lanaSpans=WATER_PATHS.filter(p=>p.lana).flatMap(p=>p.line.slice(1).map((b,i)=>({a:p.line[i],b,radius:p.width/2+CHANNEL_LINER_RUN})));
+
+// A bridge in the map can consist of several short road segments.
+// Their shared nodes may lie in open water. Locate each full-width
+// abutment on the dry bank instead of closing the channel at those nodes.
+export function lanaBridgeSupports(r:Road) {
+  const dx=r.b[0]-r.a[0],dz=r.b[1]-r.a[1],length=Math.hypot(dx,dz);
+  if(length<1.5)return [];
+  const half=r.w/2+(r.walk?.12:1.25),steps=Math.ceil(half/.7);
+  const near=lanaSpans.filter(({a,b,radius})=>segmentDistance(r.a[0]+dx*.5,r.a[1]+dz*.5,a,b)<length/2+half+radius+1);
+  const dry=(t:number)=>{
+    // Include the full 70 cm depth and the interval between samples.
+    for(let j=0;j<=steps;j++){
+      const lateral=(2*j/steps-1)*half/length;
+      const x=r.a[0]+dx*t+dz*lateral,z=r.a[1]+dz*t-dx*lateral;
+      for(const s of near)if(segmentDistance(x,z,s.a,s.b)<s.radius+.8)return false;
+    }
+    return true;
+  };
+  const result:number[]=[];
+  for(const end of [0,1]){
+    const start=end ? .965 : .035;
+    if(!dry(start))continue;
+    let t=start;
+    const increment=(end?-1:1)*.6/length;
+    while(Math.abs(t-.5)>.1+Math.abs(increment)&&dry(t+increment))t+=increment;
+    result.push(t);
+  }
+  return result;
+}
+
 type Cell = {x:number;z:number;roads:Road[];object?:T.Group;used:number};
 /** All mapped bridge segments are represented. Street simulation still uses its
  * flat datum: no unverified flyover elevation is applied to a driveable lane. */
@@ -60,6 +92,7 @@ export class InfrastructureLayer {
   private paving:T.MeshStandardMaterial;
   private wood:T.MeshStandardMaterial;
   private steel=new T.MeshStandardMaterial({color:0x465352,metalness:.72,roughness:.42});
+  private bridgeFinish=new T.MeshStandardMaterial({metalness:.27,roughness:.64});
   private reflectors=new T.MeshStandardMaterial({color:0xd5cbb5,roughness:.35});
   private unit=new T.BoxGeometry(1,1,1);
   private dummy=new T.Object3D();
@@ -150,6 +183,11 @@ export class InfrastructureLayer {
       this.dummy.position.set(x,y,z);this.dummy.rotation.set(0,yaw,0);this.dummy.scale.set(w,h,d);this.dummy.updateMatrix();
       if(!batches.has(material))batches.set(material,[]);batches.get(material)!.push(this.dummy.matrix.clone());
     };
+    const details:{paint:number;matrix:T.Matrix4}[]=[];
+    const detail=(paint:number,x:number,y:number,z:number,w:number,h:number,d:number,yaw:number)=>{
+      this.dummy.position.set(x,y,z);this.dummy.rotation.set(0,yaw,0);this.dummy.scale.set(w,h,d);this.dummy.updateMatrix();
+      details.push({paint,matrix:this.dummy.matrix.clone()});
+    };
     for(const r of cell.roads){
       const dx=r.b[0]-r.a[0],dz=r.b[1]-r.a[1],length=Math.hypot(dx,dz),yaw=Math.atan2(dx,dz),nx=dz/length,nz=-dx/length;
       const x=(r.a[0]+r.b[0])/2,z=(r.a[1]+r.b[1])/2,sidewalk=r.walk?.12:1.25,half=r.w/2+sidewalk;
@@ -158,21 +196,59 @@ export class InfrastructureLayer {
       for(const side of [-1,1]){
         if(!r.walk)box(this.paving,x+nx*side*(r.w/2+.64),.19,z+nz*side*(r.w/2+.64),1.24,.1,length,yaw);
       }
+      const river=WATER_PATHS.find(p=>p.line.some((b,i)=>i>0&&segmentDistance(x,z,p.line[i-1],b)<p.width/2+8));
       for(const rail of bridgeRailSections(r,clearRoadSegment)){
         const [px,pz]=rail.a,[qx,qz]=rail.b;
         if(this.blocked?.((px+qx)/2,(pz+qz)/2,rail.length/2+.08))continue;
         for(const height of [.67,1.32])box(this.steel,(px+qx)/2,height,(pz+qz)/2,.065,.065,rail.length,rail.yaw);
         for(const [x,z] of [rail.a,rail.b])box(this.steel,x,.79,z,.075,1.08,.075,rail.yaw);
         if(rail.index%3===0)box(this.reflectors,px,1.05,pz,.085,.15,.045,rail.yaw);
+        if(river?.lana){
+          // Fine rails use the very same accepted runs as collision and
+          // racing exclusions. Leave gaps in front of every road entrance.
+          const cx=(px+qx)*.5,cz=(pz+qz)*.5;
+          detail(0x657876,cx,1.36,cz,.09,.032,rail.length,rail.yaw);
+          detail(0x344848,cx,.356,cz,.047,.055,rail.length,rail.yaw);
+          detail(0x394645,px,.28,pz,.136,.116,.14,rail.yaw);
+          const posts=Math.floor(rail.length/.29);
+          for(let i=1;i<=posts;i++){
+            const t=i/(posts+1);
+            detail(0x455e5c,px+(qx-px)*t,.832,pz+(qz-pz)*t,.026,.945,.024,rail.yaw);
+          }
+        }
       }
-      const river=WATER_PATHS.find(p=>p.line.slice(1).some((b,i)=>segmentDistance(x,z,p.line[i],b)<p.width/2+8));
       if(river){
         const base=river.lana?BED_LEVEL:-1.55,height=-.46-base;
-        for(const t of [.035,.965])box(this.concrete,r.a[0]+dx*t,base+height/2,r.a[1]+dz*t,half*2,height,.7,yaw);
+        const supports=river.lana?lanaBridgeSupports(r):[.035,.965];
+        for(const t of supports)box(this.concrete,r.a[0]+dx*t,base+height/2,r.a[1]+dz*t,half*2,height,.7,yaw);
         for(const side of [-1,1])box(this.concrete,x+nx*side*half*.65,-.59,z+nz*side*half*.65,.42,.3,length,yaw);
+        if(river.lana){
+          // Overhang coping, recessed shadow course, flanged stringers
+          // and cross members remain underneath the existing deck.
+          for(const side of [-1,1]){
+            const fx=x+nx*side*half,fz=z+nz*side*half;
+            detail(0xbebcae,fx,.048,fz,.122,.17,length,yaw);
+            detail(0x555c58,fx,-.064,fz,.04,.045,length,yaw);
+            const sx=x+nx*side*half*.87,sz=z+nz*side*half*.87;
+            detail(0x505d5c,sx,-.599,sz,.065,.29,length,yaw);
+            detail(0x697472,sx,-.754,sz,.253,.052,length,yaw);
+          }
+          const panels=Math.min(12,Math.ceil(length/4.1));
+          for(let j=0;j<panels;j++){
+            const t=(j+.5)/panels;
+            detail(0x717973,r.a[0]+dx*t,-.567,r.a[1]+dz*t,half*1.78,.196,.16,yaw);
+          }
+        }
       }
     }
     for(const [material,matrices] of batches){const mesh=new T.InstancedMesh(this.unit,material,matrices.length);matrices.forEach((m,i)=>mesh.setMatrixAt(i,m));mesh.computeBoundingSphere();mesh.receiveShadow=true;mesh.castShadow=true;root.add(mesh);}
+    if(details.length){
+      const mesh=new T.InstancedMesh(this.unit,this.bridgeFinish,details.length),color=new T.Color();
+      mesh.name='Lana · bridge fascia and metalwork';
+      details.forEach(({paint,matrix},i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,color.setHex(paint));});
+      mesh.computeBoundingSphere();mesh.receiveShadow=true;mesh.raycast=()=>{};
+      root.add(mesh);
+    }
     return root;
   }
   update(viewer:{x:number;z:number},seconds:number,battery=false){
@@ -180,7 +256,15 @@ export class InfrastructureLayer {
     const distance=(c:Cell)=>Math.hypot(c.x-viewer.x,c.z-viewer.z);
     const selected=this.cells.filter(c=>distance(c)<(battery?650:1100)).sort((a,b)=>distance(a)-distance(b)).slice(0,battery?18:36),keep=new Set(selected);let budget=3;
     for(const c of selected){if(!c.object&&budget-->0){c.object=this.build(c);this.group.add(c.object);}c.used=this.tick;}
-    for(const c of this.cells)if(c.object){c.object.visible=keep.has(c);c.object.traverse(o=>{if(o instanceof T.Mesh)o.castShadow=!battery&&distance(c)<200;});}
+    for(const c of this.cells)if(c.object){
+      c.object.visible=keep.has(c);
+      const d=distance(c);
+      c.object.traverse(o=>{
+        if(!(o instanceof T.Mesh))return;
+        if(o.material===this.bridgeFinish)o.visible=d<(battery?235:410);
+        else o.castShadow=!battery&&d<200;
+      });
+    }
     const cached=this.cells.filter(c=>c.object).sort((a,b)=>a.used-b.used);while(cached.length>48){const c=cached.shift()!;this.release(c);}
     const near:RailPiece[]=[];const radius=battery?80:160;
     for(let x=Math.floor((viewer.x-radius)/64);x<=Math.floor((viewer.x+radius)/64);x++)for(let z=Math.floor((viewer.z-radius)/64);z<=Math.floor((viewer.z+radius)/64);z++)for(const r of this.railBins.get(`${x}:${z}`)||[])if(Math.hypot(r.x-viewer.x,r.z-viewer.z)<radius)near.push(r);
@@ -210,5 +294,5 @@ export class InfrastructureLayer {
   dispose(){if(this.dead)return;this.dead=true;
     for(const mesh of this.pedestrianMeshes){mesh.geometry.dispose();mesh.dispose();}
     this.pedestrianSteel.dispose();this.pedestrianBays=[];this.pedestrianMeshes=[];
-    this.cells.forEach(c=>this.release(c));this.rails.dispose();this.mappedGuards.dispose();this.guardGeometry.dispose();this.guardSteel.dispose();this.group.clear();this.group.removeFromParent();this.railGeometry.dispose();this.unit.dispose();this.steel.dispose();this.reflectors.dispose();this.surfaces.dispose();this.cells=[];this.railBins.clear();}
+    this.cells.forEach(c=>this.release(c));this.rails.dispose();this.mappedGuards.dispose();this.guardGeometry.dispose();this.guardSteel.dispose();this.group.clear();this.group.removeFromParent();this.railGeometry.dispose();this.unit.dispose();this.bridgeFinish.dispose();this.steel.dispose();this.reflectors.dispose();this.surfaces.dispose();this.cells=[];this.railBins.clear();}
 }
