@@ -1,9 +1,11 @@
 import type {GuideSignRow} from './guideSignsData.mjs';
 import type {UrbanSignRow} from './urbanSignsData.mjs';
 import type {JunctionNameRow} from './junctionNameData.mjs';
-export type Decal={kind:string;x:number;z:number;w:number;d:number;yaw:number;evidence?:string;node?:number|string};
+export type CrossingArea={x:number;z:number;dx:number;dz:number;length:number;half:number;kerb?:string};
+export type Decal={kind:string;x:number;z:number;w:number;d:number;yaw:number;evidence?:string;node?:number|string;reserved?:CrossingArea};
 export type Post={id:string;x:number;z:number;radius:number;height:number;evidence:string};
 export type RoadDetails={
+  crossingZones?:readonly CrossingArea[];
   junctionNames?:readonly JunctionNameRow[];
   streetNames?:readonly JunctionNameRow[];
   guideSigns?:readonly GuideSignRow[];

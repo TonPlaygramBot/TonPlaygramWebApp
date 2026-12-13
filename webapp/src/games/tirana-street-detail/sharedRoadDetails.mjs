@@ -9,15 +9,26 @@ import {buildRoadDetails,createPostCollider} from './roadDetailCore.mjs';
 import {MAPPED_CYCLING} from '../tirana-city-source/registry.mjs';
 import {cyclingDecals} from '../tirana-city-source/sourceCore.mjs';
 import {detailedPath,reconcileCycling} from './centralCycleways.mjs';
+import {dashAtCrossing,trimPaint} from './nodeZebras.mjs';
+import {spatialIndex} from '../tirana-city-completion/placementCore.mjs';
 const cycles=Object.freeze(reconcileCycling(MAPPED_CYCLING.segments));
 const exclude=(x,z)=>Math.hypot(x-SHOP.x,z-SHOP.z)<12;
 const existing=buildRoadDetails(WORLD,{signals:SIGNALS,river:RIVER_PATHS,exclude,includeCycling:false,includePosts:false});
+const nearbyZone=spatialIndex(existing.crossingZones,c=>{
+  const r=c.length+c.half+1;
+  return [c.x-r,c.z-r,c.x+r,c.z+r];
+},24);
+export const coversCrossing=(a,b,width,extension)=>dashAtCrossing(nearbyZone,a,b,width,extension);
+const cyclePaint=cyclingDecals(cycles.filter(s=>!detailedPath(s)),WORLD,exclude).flatMap(p=>{
+  const zones=nearbyZone(p.x,p.z,Math.hypot(p.w,p.d)/2);
+  return zones.length?trimPaint(p,zones):p;
+});
 export const STREET_DETAILS={...existing,
   junctionNames:JUNCTION_NAMES,streetNames:STREET_NAMES,
   guideSigns:GUIDE_SIGNS,urbanSigns:URBAN_SIGNS,
   // Remove visible concrete bollards and their physics from every city mode.
   posts:Object.freeze([]),
-  decals:Object.freeze([...existing.decals,...cyclingDecals(cycles.filter(s=>!detailedPath(s)),WORLD,exclude)]),
+  decals:Object.freeze([...existing.decals,...cyclePaint]),
   cycles,
   accuracy:'OSM cycling centrelines and side tags; missing widths and marking style are authored. Metal roadside railings retained; concrete bollards removed.'};
 export const collideDetailPosts=createPostCollider(STREET_DETAILS.posts);

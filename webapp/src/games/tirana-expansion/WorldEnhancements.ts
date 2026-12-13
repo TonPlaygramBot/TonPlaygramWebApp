@@ -1,5 +1,6 @@
 import {LanaBanks,LANA_TREES,seatBankTrees} from '../tirana-environment/LanaBanks';
 import {SquareGardenLayer} from '../tirana-landmarks/SquareGardenLayer';
+import {keepRiniaTree} from '../tirana-environment/riniaGardens.mjs';
 import {SQUARE_GARDEN_TREES} from '../tirana-landmarks/squareGarden.mjs';
 import {NorthernTransitLayer} from '../tirana-street-life/NorthernTransitLayer';
 import {LEJ_LAJ_ID} from '../tirana-tabakeve/lejLajFrontage.mjs';
@@ -132,7 +133,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.group.add(this.cityCompletion.group,this.facadeCompletion.group,this.publicWaterPoints.group,this.streetKioskPilot.group,this.myslymKiosk.group);
     this.neighbourhood=new NeighbourhoodLayer({...options,todiSparOwned:this.tabakeve.ownsTodiSpar,lejLajOwned:this.tabakeve.ownsLejLaj,bigLondonOwned:this.tabakeve.ownsBigLondon,lamceOwned:this.tabakeve.ownsLamce,vjosaOwned:this.tabakeve.ownsVjosa});
     this.streetLife=new StreetLifeLayer(undefined,options);
-    const matureTrees=[...seatBankTrees(CANOPY_TREES),...SQUARE_GARDEN_TREES,...LANA_TREES,...(options.supplementalTrees??[])];
+    const matureTrees=[...seatBankTrees(CANOPY_TREES).filter(keepRiniaTree),...SQUARE_GARDEN_TREES,...LANA_TREES,...(options.supplementalTrees??[])];
     this.kavajaRacks=new KavajaRackLayer(groundWorld,matureTrees,options);
     this.matureTrees=new MatureTreeLayer(options.mapTree?matureTrees.map(options.mapTree):matureTrees,options.matureTreeFoliage?{...options,...options.matureTreeFoliage}:options);
     // Photo-informed full façades now replace these three generic bay kits.

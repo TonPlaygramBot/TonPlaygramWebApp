@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {museumDistanceMaterial,museumFinish,museumMaterial,museumTile} from './MuseumFinish';
 import {landmarkNearDistance} from './landmarkVisibility.mjs';
 import {buildNativeModel, MATERIALS} from './nativeModels.mjs';
 import type {NativeLandmark} from './nativeLocations.mjs';
@@ -36,6 +37,8 @@ export class NativeLandmarkLayer {
   private disposed = false;
   private racing = false;
   private battery = false;
+  private museumTile?:THREE.DataTexture;
+  private museumDistance?:THREE.MeshStandardMaterial;
   constructor(readonly locations: readonly NativeLandmark[]) {
     this.group.name = 'Tirana:original-landmark-recreations';
     this.group.userData.provenance = 'Original approximate meshes; not Google Earth scans';
@@ -49,20 +52,28 @@ export class NativeLandmarkLayer {
       for (const detail of ['near', 'far'] as const) {
         const data = buildNativeModel(l.id, detail), group = new THREE.Group();
         group.name = `${l.id}:${detail}`;
+        if (l.id === 'museum' && detail === 'near') this.museumDistance ??= museumDistanceMaterial(data);
         for (const part of data.meshes) {
           const bronze = part.material === 'bronze';
           const sculpture = l.id === 'skanderbeg' && (bronze || part.material === 'pale');
-          const key = sculpture ? 'skanderbeg:' + part.material : part.material;
+          const museum = l.id === 'museum';
+          const key = sculpture || museum ? l.id + ':' + part.material : part.material;
+          if (museum && !materials.has(key)) {
+            this.museumTile ??= museumTile();
+            materials.set(key,museumMaterial(part.material,this.museumTile));
+          }
           if (!materials.has(key)) materials.set(key, new THREE.MeshStandardMaterial(sculpture
             ? {vertexColors:true, metalness:bronze ? .54 : .01, roughness:bronze ? .48 : .87}
             : MATERIALS[part.material]));
           const geometry = new THREE.BufferGeometry();
           geometry.setAttribute('position', new THREE.Float32BufferAttribute(part.positions, 3));
           geometry.setAttribute('normal', new THREE.Float32BufferAttribute(part.normals, 3));
+          if (museum) museumFinish(geometry,part,detail === 'far');
           if (sculpture) geometry.setAttribute('color', sculptureFinish(part.positions, part.normals, bronze));
           geometry.computeBoundingBox();
           geometry.computeBoundingSphere();
-          const mesh = new THREE.Mesh(geometry, materials.get(key)!);
+          const material = museum && detail === 'far' ? this.museumDistance! : materials.get(key)!;
+          const mesh = new THREE.Mesh(geometry, material);
           mesh.name = `${l.id}:${detail}:${part.material}`;
           mesh.castShadow = detail === 'near';
           mesh.receiveShadow = true;
@@ -101,6 +112,8 @@ export class NativeLandmarkLayer {
     });
     geos.forEach(g => g.dispose());
     materials.forEach(m => m.dispose());
+    this.museumTile?.dispose();
+    this.museumDistance?.map?.dispose();
     this.group.clear();
   }
 }

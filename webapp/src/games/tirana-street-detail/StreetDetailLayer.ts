@@ -85,7 +85,7 @@ export class StreetDetailLayer {
     // the remaining stripes cannot direct a pedestrian onto the barrier.
     const excludedRuns=new Set<string|number>();
     if(blockedByRace)for(const p of details.decals){
-      if(p.kind==='way-zebra'&&p.node!=null&&blockedByRace(p.x,p.z,Math.hypot(p.w,p.d)/2))excludedRuns.add(p.node);
+      if((p.kind==='way-zebra'||p.kind==='node-zebra')&&p.node!=null&&blockedByRace(p.x,p.z,Math.hypot(p.w,p.d)/2))excludedRuns.add(p.node);
     }
     // The original race ribbon, barrier and start-grid take priority. City props
     // never sit inside that driveable ribbon and do not alter race collision.
@@ -95,8 +95,8 @@ export class StreetDetailLayer {
       // FPS StreetVisuals owns white crossings; the drive/combat renderer does not.
       // Both city renderers already own their centre dashes.
       if(streetDetailProfile(this.profile).skipPaint.includes(kind))continue;
-      // Archived crossings and the four centre references share one draw.
-      const items=details.decals.filter(p=>(p.kind===kind||(kind==='mapped-zebra'&&p.kind==='way-zebra'&&p.node!=null&&!excludedRuns.has(p.node)))&&
+      // Surveyed node and way crossings share the existing draw.
+      const items=details.decals.filter(p=>(p.kind===kind||(kind==='mapped-zebra'&&(p.kind==='way-zebra'||p.kind==='node-zebra')&&p.node!=null&&!excludedRuns.has(p.node)))&&
         offTrack(p.x,p.z,Math.hypot(p.w,p.d)/2));
       if(!items.length)continue;
       // Reuse the crossing batches to avoid a second scan of all city paint.

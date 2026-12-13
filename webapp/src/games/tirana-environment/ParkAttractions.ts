@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {RiniaGardens} from './RiniaGardens';
 import {DurresGardens} from './DurresGardens';
 import {OperaFountain,operaPond} from './OperaFountain';
 import {RiniaFountain} from '../tirana-city-source/RiniaFountain';
@@ -19,6 +20,7 @@ export class ParkAttractions {
  readonly group=new T.Group();
  readonly parks:MappedParkLife;
  readonly durres:DurresGardens;
+ readonly rinia:RiniaGardens;
  readonly etcCorridor:EtcCorridorDetails;
  readonly frasheri:FrasheriParkDetails;
  readonly cathedralRailings:CathedralRailings;
@@ -29,6 +31,7 @@ export class ParkAttractions {
   const blocked=options.track?ribbonExclusion(options.track):undefined;
   this.parks=new MappedParkLife(options);
   this.durres=new DurresGardens(blocked);
+  this.rinia=new RiniaGardens(blocked);
   this.etcCorridor=new EtcCorridorDetails(world,options);
   this.frasheri=new FrasheriParkDetails(world,options);
   this.cathedralRailings=new CathedralRailings(options);
@@ -45,7 +48,7 @@ export class ParkAttractions {
    this.group.add(this.opera.group);
   }
   this.group.name='Tirana:mapped-park-attractions';
-  this.group.add(this.durres.group,this.parks.group,this.etcCorridor.group,this.frasheri.group,this.cathedralRailings.group);
+  this.group.add(this.rinia.group,this.durres.group,this.parks.group,this.etcCorridor.group,this.frasheri.group,this.cathedralRailings.group);
   if(this.fountain)this.group.add(this.fountain.group);
  }
  update(seconds:number,viewer?:{x:number;z:number},battery=false){
@@ -54,6 +57,7 @@ export class ParkAttractions {
   this.opera?.update(seconds,viewer,battery);
   if(!viewer)return;
   this.durres.update(seconds,viewer,battery);
+  this.rinia.update(viewer,battery);
   this.parks.update(seconds,viewer,battery);
   this.etcCorridor.update(viewer,battery);
   this.frasheri.update(viewer,battery);
@@ -64,6 +68,7 @@ export class ParkAttractions {
   if(this.dead)return;
   this.dead=true;
   this.durres.dispose();
+  this.rinia.dispose();
   this.parks.dispose();
   this.etcCorridor.dispose();
   this.frasheri.dispose();

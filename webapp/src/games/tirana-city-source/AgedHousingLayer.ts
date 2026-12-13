@@ -10,6 +10,8 @@ import {housingSeed} from './housingCore.mjs';
 import {apartmentDoors} from './housingEntranceSites';
 import {apartmentEntrance,apartmentGrille} from './housingEntrance';
 import {HousingMetal} from './housingMetal';
+import {westSites} from './housingWestSites';
+import {westFinishes} from './housingWestBays';
 import {fitTextiles} from './housingTextiles';
 import {roomGlass} from '../tirana-city-completion/homeWindows';
 import {districtFacadeCharacter} from '../tirana-neighbourhood/districtFacadeCharacter.mjs';
@@ -36,8 +38,8 @@ export class AgedHousingLayer {
     // Analytic chipped-plaster / exposed-brick finish layered over the existing
     // CC0 plaster map. This is an authored material, never a site photograph.
     plaster.onBeforeCompile=shader=>{
-      shader.vertexShader='varying vec2 housingUV;\n'+shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\nhousingUV=uv;');
-      shader.fragmentShader='varying vec2 housingUV;\nfloat housingHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}\nfloat housingNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(housingHash(i),housingHash(i+vec2(1,0)),f.x),mix(housingHash(i+vec2(0,1)),housingHash(i+vec2(1,1)),f.x),f.y);}\n'+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+      shader.vertexShader='attribute vec4 housingWash; varying vec4 vHousingWash; varying vec2 housingUV;\n'+shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\nhousingUV=uv;vHousingWash=housingWash;');
+      shader.fragmentShader='varying vec4 vHousingWash; varying vec2 housingUV;\nfloat housingHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}\nfloat housingNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(housingHash(i),housingHash(i+vec2(1,0)),f.x),mix(housingHash(i+vec2(0,1)),housingHash(i+vec2(1,1)),f.x),f.y);}\n'+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
         vec2 brickUV=housingUV*vec2(12.0,26.0);brickUV.x+=mod(floor(brickUV.y),2.0)*.5;
         vec2 bf=fract(brickUV);float mortar=1.0-smoothstep(.025,.075,min(bf.x,bf.y));
         vec3 brick=mix(vec3(.39,.19,.11)*(0.8+0.3*housingHash(floor(brickUV))),vec3(.53,.49,.40),mortar);
@@ -50,9 +52,25 @@ export class AgedHousingLayer {
         float streak=pow(max(0.,sin(housingUV.x*14.)),18.)*smoothstep(.12,.8,fract(housingUV.y*1.25))*.13;
         diffuseColor.rgb*=repairedPlaster*(1.-streak-.25*lip);
         diffuseColor.rgb=mix(diffuseColor.rgb*(.83+.17*grit),brick,exposed);
+        // A tint per stack, a painted sash band and a weathered drip edge
+        // beneath the sill. Fade thin lines when the camera pulls back.
+        float fy=4.*housingUV.y;
+        float pixel=fwidth(fy);
+        if(vHousingWash.r>0. && fy>3.48) {
+          float course=mod(fy-3.45,3.2);
+          float u=vHousingWash.a;
+          float strip=1.-smoothstep(.12,.17,abs(course-.24));
+          float seam=1.-smoothstep(.009,.033,abs(course-.08));
+          float stack=1.-smoothstep(.21,.28,abs(fract(u)-.5));
+          float grime=stack*(1.-smoothstep(.05,.60,abs(course-.66)))*(.08+.17*grit);
+          float detail=1.-smoothstep(.04,.22,pixel);
+          float bayWash=step(.58,housingHash(vec2(floor(u),2.)));
+          vec3 colour=mix(vec3(1.),vHousingWash.rgb,.16+.38*bayWash+.35*strip);
+          diffuseColor.rgb*=colour*(1.-grime-seam*.29*detail);
+        }
       `);
     };
-    plaster.customProgramCacheKey=()=> 'tirana-aged-plaster-v4';
+    plaster.customProgramCacheKey=()=> 'tirana-aged-plaster-v5';
     this.materials=[plaster,new T.MeshStandardMaterial({color:0xe0dacc,roughness:.88}),new T.MeshStandardMaterial({color:0x314851,roughness:.35,metalness:.15}),new T.MeshStandardMaterial({vertexColors:true,roughness:.55,metalness:.55}),new T.MeshStandardMaterial({color:0x292d2c,roughness:.83})];
     roomGlass(this.materials[2],'housing');
     this.clothClock=fitTextiles(this.materials[3]);
@@ -70,6 +88,8 @@ export class AgedHousingLayer {
     const rows:{y:number;windows:number;units:number}[]=[];
     group.name='Housing:'+b.id;group.userData={rows,era:b.era,tanks:b.tanks.length,windows:0,airConditioners:0,entrances:0,grilles:0};
     const door=apartmentDoors.get(String(b.id));
+    const west=westSites.get(String(b.id));
+    const wash=west?new T.Color(westFinishes[west.style].wash):null;
     const tintMetal = new T.Color();
     const add=(m:number,g:T.BufferGeometry,color=0x9ba2a0)=>{
       if(g.index){const old=g;g=g.toNonIndexed();old.dispose();}
@@ -101,10 +121,20 @@ export class AgedHousingLayer {
     const tint=new T.Color(b.tags?.['building:colour']||palette[seed%palette.length]);
     for(const [edgeIndex,e] of facadeEdges(b.p).entries()){
       const yaw=Math.atan2(e.nx,e.nz);
+      const style=west?.edges.includes(edgeIndex)&&!this.blocked?.(e.x,e.z,1.35)?west.style:null;
       const wall=(m:number,u:number,y:number,w:number,h:number,d:number,offset:number,color?:number)=>box(m,e.a[0]+e.ux*u+e.nx*offset,y,e.a[1]+e.uz*u+e.nz*offset,w,h,d,yaw,color);
       const glass=(u:number,y:number,w:number,h:number,d:number,offset:number,room:number)=>
         box(2,e.a[0]+e.ux*u+e.nx*offset,y,e.a[1]+e.uz*u+e.nz*offset,w,h,d,yaw,undefined,room);
       const g=new T.PlaneGeometry(e.length,b.h).rotateY(yaw).translate(e.a[0]+e.ux*e.length/2+e.nx*.045,b.h/2,e.a[1]+e.uz*e.length/2+e.nz*.045);
+      // Keep plaster grain in metres and the colour wash in bay units.
+      // Zero attributes leave every unselected wall on the original shader.
+      const finishUV=new T.BufferAttribute(new Float32Array(g.getAttribute('uv').count*4),4);
+      if(style&&wash){
+        const count=Math.floor(e.length/3.4);
+        for(let i=0;i<finishUV.count;i++)
+          finishUV.setXYZW(i,wash.r,wash.g,wash.b,g.getAttribute('uv').getX(i)*count+edgeIndex*47);
+      }
+      g.setAttribute('housingWash',finishUV);
       const uv=g.getAttribute('uv');for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*e.length/4+seed%29,uv.getY(i)*b.h/4);
       const colors=new Float32Array(g.getAttribute('position').count*3);for(let i=0;i<colors.length;i+=3){colors[i]=tint.r;colors[i+1]=tint.g;colors[i+2]=tint.b;}g.setAttribute('color',new T.BufferAttribute(colors,3));add(0,g);
       wall(1,e.length/2,b.h+.12,e.length,.24,.3,.06);
@@ -147,6 +177,8 @@ export class AgedHousingLayer {
           metal.grille(e,acU,acY,seed+j+row);
           wall(3,acU,acY-.3,.62,.045,.45,.28);group.userData.airConditioners++;rows[row].units++;
         }
+        const dress=residential&&style&&!this.blocked?.(e.a[0]+e.ux*u,e.a[1]+e.uz*u,1.35);
+        if(dress&&!balcony)metal.westBay(e,u,y,style,seed,edgeIndex,j,row,false);
         if(balcony){
           wall(1,u,y-1.1,w+.65,.13,1,.53);
           if(enclosed){
@@ -155,7 +187,11 @@ export class AgedHousingLayer {
           }else if((seed+row)%4===0)wall(1,u,y+.78,w+.65,.08,1.05,.55);
           if(residential){
             metal.balcony(e,u,y-1.035,w+.65,seed+edgeIndex*7+Math.floor(j/3),enclosed);
-            if(!enclosed)metal.openBalcony(e,u,y-1.035,seed,edgeIndex,j,row);
+            if(!enclosed){
+              const textile=metal.openBalcony(e,u,y-1.035,seed,edgeIndex,j,row);
+              if(dress&&!textile&&(seed+row)%4!==0)
+                metal.westBay(e,u,y-1.035,style,seed,edgeIndex,j,row,true);
+            }
           }else{
             wall(4,u,y-.56,w+.65,.05,.06,1);
             for(let rail=-2;rail<=2;rail++)wall(4,u+rail*.3,y-.8,.035,.5,.04,1);
@@ -165,7 +201,8 @@ export class AgedHousingLayer {
     }
     group.userData.balconyRails=metal.balconies;
     group.userData.textiles=metal.textiles;
-    if(metal.balconies||group.userData.airConditioners)parts[3].push(metal.geometry());
+    group.userData.west=metal.west;
+    if(metal.balconies||group.userData.airConditioners||metal.west.triangles)parts[3].push(metal.geometry());
     for(const [i,t] of b.tanks.entries()){
       const m=t.black?4:3,y=b.h+.22+t.height/2;
       box(3,t.x,b.h+.11,t.z,1.45,.22,1.45);

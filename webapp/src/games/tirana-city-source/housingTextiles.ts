@@ -99,23 +99,35 @@ export function drawTextile(plan:Plan,cloth:Panel,metal:Panel){
 export function fitTextiles(m:MeshStandardMaterial){
   const clock={value:0},wind={value:0};
   const motion=typeof matchMedia==='function'?matchMedia('(prefers-reduced-motion: reduce)'):null;
-  m.customProgramCacheKey=()=>'tirana-older-balcony-cloth-v1';
+  m.customProgramCacheKey=()=>'tirana-older-balcony-cloth-v2';
   m.onBeforeCompile=shader=>{
     shader.uniforms.clothClock=clock;
     shader.uniforms.clothWind=wind;
     shader.vertexShader=shader.vertexShader
-      .replace('#include <common>','#include <common>\nvarying float vLinen; uniform float clothClock,clothWind;')
+      .replace('#include <common>','#include <common>\nvarying float vLinen; varying vec2 vHousingBlind; uniform float clothClock,clothWind;')
       .replace('#include <begin_vertex>',`#include <begin_vertex>
         vLinen=step(.5,-uv.x);
+        vHousingBlind=uv;
         if(vLinen>0. && clothWind>0. && uv.y>0.){
           float gust=sin(clothClock*1.8+position.x*1.62+position.z*1.24);
           transformed.xz+=vec2(.016,.021)*gust*uv.y;
         }`);
     shader.fragmentShader=shader.fragmentShader
-      .replace('#include <common>','#include <common>\nvarying float vLinen;')
+      .replace('#include <common>','#include <common>\nvarying float vLinen; varying vec2 vHousingBlind;')
       .replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
         metalnessFactor*=1.-vLinen;
-        roughnessFactor=mix(roughnessFactor,.92,vLinen);`);
+        roughnessFactor=mix(roughnessFactor,.92,vLinen);
+        // Bevelled louvres without a draw per slat. Filter the repeated
+        // pattern to its mean as the blades become subpixel.
+        float blindWidth=fwidth(vHousingBlind.y);
+        if(vHousingBlind.x>1.5) {
+          float blade=fract(vHousingBlind.y);
+          float relief=.64+.42*smoothstep(.03,.23,blade)-.44*smoothstep(.64,.96,blade);
+          float lip=.22*(1.-smoothstep(.03,.12,abs(blade-.23)));
+          diffuseColor.rgb*=mix(relief+lip,.85,smoothstep(.15,.72,blindWidth));
+          roughnessFactor=.81;
+          metalnessFactor=.11;
+        }`);
   };
   return (seconds:number,battery:boolean)=>{
     clock.value=seconds;

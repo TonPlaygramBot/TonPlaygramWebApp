@@ -1,3 +1,4 @@
+import {coversCrossing} from '../tirana-street-detail/sharedRoadDetails.mjs';
 import {CityRelief} from '../tirana-east/CityRelief';
 import {facadeFinish,installUpperGlass,paneCode} from '../tirana-neighbourhood/upperFacade';
 import {facadeTextureUV,facadeTextureVariant} from '../tirana-environment/buildingSurfaceUV.mjs';
@@ -307,7 +308,7 @@ export class CityRenderer {
             const n = Math.min(d + 3, len),
               a = r.a.map((v, i) => v + ((r.b[i] - v) * d) / len),
               b = r.a.map((v, i) => v + ((r.b[i] - v) * n) / len);
-            paintGeo.push(this.strip(a, b, 0.13, 0.18));
+            if (r.bridge || !coversCrossing(a,b,.13,.2)) paintGeo.push(this.strip(a, b, 0.13, 0.18));
           }
       }
     }

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { DESTINATIONS, ONWARD, PLATFORMS, STOP_NAMES } from './transitBoards.mjs';
 import { TaxiRankLayer } from './TaxiRankLayer';
 import { groundHeight } from '../tirana-east/terrainCore.mjs';
 import { nearbyIndex } from './streetModels.mjs';
@@ -9,13 +10,15 @@ type Site = Point & { row: SiteRow };
 type Blocked = (x: number, z: number, radius: number) => boolean;
 const radius = { shelter: 1.96, post: .67, rack: 1.34 };
 const signLimit = 16, rackLimit = 8;
+const atlasWidth=704, atlasHeight=signLimit*128;
+const byLineNumber=new Intl.Collator('en',{numeric:true});
 const ink = 0x213742, stainless = 0xb1bdba, trim = 0x729795;
 
 function drawPanel(ctx: CanvasRenderingContext2D, row: SiteRow, i: number) {
-  const post = row[4] === 'post', name = row[5], lines = String(row[6]).split(' ').filter(Boolean);
+  const post = row[4] === 'post', name = row[5], lines = String(row[6]).split(' ').filter(Boolean).sort(byLineNumber.compare);
   const width = post ? 240 : 512, icon = post ? 43 : 65;
   ctx.save();
-  ctx.translate(0, 96 * i);
+  ctx.translate(0, 128 * i);
   ctx.scale(512 / width, 1);
   ctx.fillStyle = '#143650';
   ctx.fillRect(0, 0, width, 96);
@@ -48,6 +51,53 @@ function drawPanel(ctx: CanvasRenderingContext2D, row: SiteRow, i: number) {
     ctx.fillStyle = '#0a2538'; ctx.fillText(ref, x + (space - 3) / 2, 72, space - 7);
   });
   ctx.restore();
+  // The destination card shares the fascia atlas and material. Each row is
+  // printed from this exact platform's own directed route relation.
+  const routes=PLATFORMS[row[0]]?.[0];
+  if (!routes?.length) return;
+  ctx.save();
+  ctx.translate(512,128*i);
+  ctx.fillStyle='#f8f5e9';
+  ctx.fillRect(0,0,192,128);
+  ctx.fillStyle='#18364c';
+  ctx.fillRect(0,0,192,20);
+  ctx.textBaseline='middle';
+  ctx.font='bold 11px Arial, sans-serif';
+  ctx.fillStyle='#ffffff';
+  ctx.fillText('LINJAT',6,10);
+  ctx.fillText('DREJTIMI',56,10);
+  const step=Math.min(26,104/routes.length);
+  routes.forEach((rid,j)=>{
+    const [ref,to]=DESTINATIONS[rid], y=21+j*step;
+    ctx.fillStyle=j%2?'#deebe8':'#f8f5e9';
+    ctx.fillRect(0,y,192,step);
+    ctx.fillStyle=LINE_COLOURS[ref]??'#619aaa';
+    ctx.fillRect(3,y,5,step-1);
+    ctx.fillStyle='#153441';
+    ctx.font='bold '+Math.min(14,step-2)+'px Arial, sans-serif';
+    ctx.fillText(ref,12,y+step*.52,36);
+    ctx.fillText(to,56,y+step*.52,131);
+  });
+  const onward=ONWARD[row[0]];
+  if(onward?.length){
+    const [ref]=DESTINATIONS[routes[0]];
+    const colour=LINE_COLOURS[ref]??'#619aaa';
+    ctx.fillStyle=colour;
+    ctx.fillRect(17,45,3,9+17*(onward.length-1));
+    onward.forEach((id,j)=>{
+      const y=54+j*17;
+      ctx.beginPath();ctx.arc(18.5,y,4,0,Math.PI*2);
+      ctx.fillStyle=colour;ctx.fill();
+      ctx.fillStyle='#193341';ctx.font='bold 12px Arial, sans-serif';
+      ctx.fillText(STOP_NAMES[id],31,y+1,154);
+    });
+  }
+  if(routes.length<=3){
+    ctx.fillStyle='#147976';ctx.fillRect(0,104,192,24);
+    ctx.fillStyle='#ffffff';ctx.font='bold 12px Arial, sans-serif';
+    ctx.fillText(name,7,116,178);
+  }
+  ctx.restore();
 }
 
 /** Bounded shared extension to the central Street Life stops. Only existing
@@ -61,11 +111,11 @@ export class NorthernTransitLayer {
   private glazing = new T.MeshStandardMaterial({ color: 0x72adc0, transparent: true, opacity: .31,
     depthWrite: false, roughness: .25, metalness: .17 });
   private print = new T.MeshStandardMaterial({ roughness: .65 });
-  private boxes = this.batch('Frames, seats and posts', new T.BoxGeometry(), this.matte, 640);
+  private boxes = this.batch('Frames, seats and posts', new T.BoxGeometry(), this.matte, signLimit*96);
   private panes = this.batch('Shelter glazing', new T.BoxGeometry(), this.glazing, signLimit * 4);
-  private rods = this.batch('Cycle stands and frames', new T.CylinderGeometry(1, 1, 1, 6), this.matte, 384);
+  private rods = this.batch('Cycle stands and frames', new T.CylinderGeometry(1, 1, 1, 6), this.matte, 512);
   private tyres = this.batch('Bicycle wheels', new T.TorusGeometry(.328, .025, 6, 24), this.matte, rackLimit * 2);
-  private panels = this.batch('Mapped stops and line references', new T.PlaneGeometry(), this.print, signLimit);
+  private panels = this.batch('Mapped stops and line references', new T.PlaneGeometry(), this.print, signLimit*4);
   private batches = [this.boxes, this.panes, this.rods, this.tyres, this.panels];
   private texture?: T.CanvasTexture;
   private labels: number[] = [];
@@ -93,14 +143,14 @@ export class NorthernTransitLayer {
     this.print.userData.environmentLight = 'business';
     // All slots are fixed. Reordering or replacing a stop only redraws the
     // affected slot in the nearby atlas, with no city-sized text texture.
-    const slot = new T.InstancedBufferAttribute(new Float32Array(signLimit), 1);
-    for (let i = 0; i < signLimit; i++) slot.setX(i, signLimit - 1 - i);
-    this.panels.geometry.setAttribute('panelRow', slot);
+    const rect = new T.InstancedBufferAttribute(new Float32Array(signLimit*4*4),4);
+    rect.setUsage(T.DynamicDrawUsage);
+    this.panels.geometry.setAttribute('panelRect',rect);
     this.print.onBeforeCompile = shader => {
-      shader.vertexShader = 'attribute float panelRow;\n' + shader.vertexShader.replace('#include <uv_vertex>',
-        '#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv.y = (panelRow + .02 + .96 * vMapUv.y) / 16.;\n#endif');
+      shader.vertexShader = 'attribute vec4 panelRect;\n' + shader.vertexShader.replace('#include <uv_vertex>',
+        '#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv = panelRect.xy + panelRect.zw * vMapUv;\n#endif');
     };
-    this.print.customProgramCacheKey = () => 'tirana-transit-panel-v1';
+    this.print.customProgramCacheKey = () => 'tirana-transit-panel-v2';
   }
 
   private batch(name: string, geo: T.BufferGeometry, material: T.Material, count: number) {
@@ -115,7 +165,7 @@ export class NorthernTransitLayer {
     if (!stops.length || stops.every((s, i) => s.row[0] === this.labels[i])) return;
     if (!this.texture) {
       const canvas = document.createElement('canvas');
-      canvas.width = 512; canvas.height = signLimit * 96;
+      canvas.width = atlasWidth; canvas.height = atlasHeight;
       this.texture = new T.CanvasTexture(canvas);
       this.texture.colorSpace = T.SRGBColorSpace;
       this.texture.anisotropy = 4;
@@ -139,19 +189,46 @@ export class NorthernTransitLayer {
     this.dummy.position.set(x,y,z); this.dummy.quaternion.identity(); this.dummy.scale.set(w,h,d);
     this.put(mesh, mesh === this.boxes ? color : undefined);
   }
-  private stop(row: SiteRow) {
+  private label(slot:number,card:boolean,x:number,y:number,z:number,w:number,h:number,back=false) {
+    const panel=this.panels;
+    // Inset every UV rectangle to keep the neighbour's ink out of the edge.
+    const high=card?128:96;
+    panel.geometry.getAttribute('panelRect').setXYZW(panel.count,
+      (card?514:2)/atlasWidth,1-(128*slot+high-2)/atlasHeight,
+      (card?188:508)/atlasWidth,(high-4)/atlasHeight);
+    this.dummy.position.set(x,y,z);this.dummy.rotation.set(0,back?Math.PI:0,0);
+    this.dummy.scale.set(w,h,1);this.put(panel);
+  }
+
+  private stop(row: SiteRow,slot:number,detail:boolean) {
+    const data=PLATFORMS[row[0]], card=!!data?.[0].length;
     if (row[4] === 'post') {
       this.box(stainless,0,1.25,0,.085,2.5,.085);
       this.box(ink,0,.29,0,.15,.57,.15);
       this.box(ink,0,2.46,0,1.24,.56,.1);
-      this.box(0,0,2.46,.052,1.2,.51,1,this.panels);
-      this.box(0x5092ab,0,1.54,.045,.1,.15,.016);
+      this.label(slot,false,0,2.46,.053,1.2,.51);
+      this.label(slot,false,0,2.46,-.053,1.2,.51,true);
+      this.box(trim,0,.58,0,.15,.036,.15);
+      this.box(ink,0,2.13,0,.112,.1,.112);
+      if (card) {
+        this.box(ink,0,1.48,0,.974,.682,.125);
+        this.box(stainless,0,1.48,0,.938,.64,.132);
+        this.label(slot,true,0,1.48,.069,.908,.612);
+        this.label(slot,true,0,1.48,-.069,.908,.612,true);
+      }
       return;
     }
+    // A narrow verge can end between the shelter and the separate footway.
+    // Keep the seat and feet on one plinth, inside the existing roof envelope.
+    const floor=row[10]-.045, top=floor+.012;
+    this.box(0x77736b,0,(top-.055)/2,0,3.536,top+.055,1.50);
+    if(detail)for(const seam of [-1,0,1])
+      this.box(0x4e5050,.884*seam,top+.001,0,.009,.002,1.49);
     for (const side of [-1,1]) {
       for (const z of [-.66,.53]) {
         this.box(ink,side*1.64,1.29,z,.077,2.58,.077);
         this.box(stainless,side*1.64,.24,z,.116,.45,.116);
+        if(detail)this.box(0x445155,side*1.64,.125,z,.155,.25,.155);
       }
       this.box(0,side*1.64,1.35,-.06,.019,2.1,1.11,this.panes);
       this.box(trim,side*1.64,1.18,-.06,.027,.053,1.12);
@@ -159,23 +236,57 @@ export class NorthernTransitLayer {
       this.box(trim,side*.82,1.18,-.66,1.57,.061,.027);
       this.box(stainless,side*.82,1.26,-.66,1.57,.015,.027);
       this.box(ink,side*1.64,2.39,-.05,.083,.105,1.41);
+      this.box(ink,side*1.64,.315,-.06,.052,.065,1.13);
+      if(detail) {
+        this.box(stainless,side*1.64,1.26,-.06,.027,.015,1.12);
+        this.box(ink,side*.82,.315,-.66,1.57,.065,.065);
+        this.rod(stainless,.037,side*1.64,1.96,.53,side*1.64,2.39,.07);
+        for(const z of [-.52,.39])for(const y of [.465,2.11])
+          this.box(stainless,side*1.64,y,z,.049,.063,.066);
+      }
     }
     this.box(ink,0,1.24,-.66,.052,2.48,.06);
     this.box(ink,0,2.51,0,3.51,.11,1.47);
     this.box(0x8e9f9e,0,2.58,0,3.55,.045,1.5);
-    this.box(0xffefc8,0,2.445,-.17,2.93,.025,.07);
+    if(detail) for(let x=-1.4;x<1.5;x+=.35) {
+      this.box(stainless,x,2.607,0,.018,.017,1.45);
+      this.box(0x7b8682,x,2.448,-.04,.03,.02,1.35);
+    }
+    if(data?.[1])for(const x of [-.78,.78]) {
+      this.box(0x526566,x,2.42,-.13,1.46,.053,.159);
+      this.box(0xfff0d7,x,2.387,-.13,1.396,.028,.116);
+    }
     // Keep the full fascia ahead of the .75 m roof lip.
     this.box(ink,0,2.4,.722,3.53,.58,.084);
-    this.box(0,0,2.4,.767,3.46,.535,1,this.panels);
+    this.box(stainless,0,2.688,.719,3.548,.022,.09);
+    this.box(0x394956,0,2.112,.719,3.548,.023,.09);
+    this.label(slot,false,0,2.4,.767,3.46,.535);
+    if (card) {
+      this.box(ink,-.82,1.626,-.59,1.46,1.027,.067);
+      this.box(stainless,-.82,1.626,-.549,1.403,.97,.022);
+      this.label(slot,true,-.82,1.626,-.53,1.36,.918);
+      this.label(slot,true,-.82,1.626,-.626,1.36,.918,true);
+    }
     if (row[7]) {
-      const y = row[10] + .42;
+      const y = floor + .46;
       for (const x of [-.94,.94]) {
         this.box(ink,x,y/2,-.34,.071,y,.35);
         this.box(ink,x,y+.14,-.613,.041,.46,.048);
         this.box(ink,x,y-.05,-.388,.064,.054,.483);
+        if(detail){
+          this.rod(ink,.019,x,y,-.19,x,y+.228,-.19);
+          this.rod(ink,.019,x,y+.228,-.19,x,y+.228,-.55);
+        }
       }
       for (let i=0;i<4;i++) this.box(i%2?0x996240:0xb47b50,0,y,-.52+i*.113,2.24,.052,.098);
       for (const offset of [.19,.322]) this.box(0xa9744c,0,y+offset,-.57,2.24,.11,.045);
+    }
+    if(data?.[2]){
+      // Keep the receptacle inside the surveyed shelter envelope.
+      this.box(ink,1.401,floor+.385,-.036,.356,.768,.401);
+      this.box(trim,1.401,floor+.731,-.036,.378,.07,.424);
+      this.box(0x131c22,1.401,floor+.772,-.036,.286,.018,.304);
+      if(detail)for(let i=-2;i<=2;i++)this.box(0x5f7479,1.401+i*.061,floor+.38,.169,.028,.54,.012);
     }
   }
   private rod(color: number, width: number, x: number,y: number,z: number, a: number,b: number,c: number) {
@@ -230,13 +341,16 @@ export class NorthernTransitLayer {
     const bus = this.stops(viewer,battery?95:185,battery?8:signLimit);
     const racks = this.stands(viewer,battery?53:95,battery?4:rackLimit);
     this.refresh(bus);
+    let slot=0;
     for (const {x,z,row} of [...bus,...racks]) {
       const rack = row[4] === 'rack';
       this.frame.makeRotationY(row[3]);
       this.frame.setPosition(x,groundHeight(x,z)+(rack ? row[10] : .045),z);
       if (rack) this.rack(row,Math.hypot(viewer.x-x,viewer.z-z)<(battery?34:62));
-      else this.stop(row);
+      else this.stop(row,slot++,Math.hypot(viewer.x-x,viewer.z-z)<(battery?34:62));
     }
+    this.panels.geometry.getAttribute('panelRect').needsUpdate=true;
+    this.boxes.castShadow=!battery;
     for (const mesh of this.batches) {
       mesh.visible = !!mesh.count;
       if (!mesh.visible) continue;

@@ -1,6 +1,8 @@
 import * as T from 'three';
 import type {FacadeEdge} from './sourceCore.mjs';
 import {drawTextile,textilePlan} from './housingTextiles';
+import {dressWestWindow,dressPlanter,westBayPlan,type BayPanels} from './housingWestBays';
+import type {WestStyle} from './housingWestSites';
 
 // Paint, frame and porcelain trim. Vary the finish by stack, then let flats
 // differ in how much of the opening has been glazed or screened.
@@ -15,6 +17,8 @@ export class HousingMetal {
   private colours:number[]=[];
   private colour=new T.Color();
   private clothFaces:number[]=[];
+  private shutterFaces:number[]=[];
+  readonly west={open:0,half:0,closed:0,roller:0,shade:0,bare:0,planters:0,triangles:0};
   readonly textiles={line:0,rug:0,awning:0};
   balconies=0;
   private panels(e:FacadeEdge,u:number,floor:number){
@@ -106,15 +110,41 @@ export class HousingMetal {
     }
   }
 
+  westBay(e:FacadeEdge,u:number,y:number,style:WestStyle,seed:number,edge:number,bay:number,row:number,balcony:boolean){
+    // Reserve the largest possible window (58 blind and 42 planter
+    // triangles) before emitting anything. No half cases on long walls.
+    if(this.west.triangles+100>2304)return;
+    const plan=westBayPlan(seed,edge,bay,row);
+    if(balcony&&!plan.flowers)return;
+    const start=this.positions.length;
+    const {face,quad}=this.panels(e,u,y);
+    const slats:BayPanels['slats']=(l,r,b,t,d,colour,pitch)=>{
+      this.shutterFaces.push(this.positions.length/3,Math.round((t-b)/pitch));
+      face(l,r,b,t,d,colour);
+    };
+    const panels={face,quad,slats};
+    if(!balcony){
+      this.west[plan.kind]++;
+      const side=e.ux*e.nz-e.uz*e.nx>0?-1:1;
+      dressWestWindow(panels,style,plan,side);
+    }
+    if(plan.flowers){
+      this.west.planters++;
+      dressPlanter(panels,plan.variant,balcony);
+    }
+    this.west.triangles+=(this.positions.length-start)/9;
+  }
+
   openBalcony(e:FacadeEdge,u:number,floor:number,seed:number,edge:number,bay:number,row:number){
     const plan=textilePlan(seed,edge,bay,row,e.nz);
-    if(!plan)return;
+    if(!plan)return false;
     this.textiles[plan.kind]++;
     const {quad}=this.panels(e,u,floor);
     drawTextile(plan,(a,b,c,d,tint,hem=0,top=0)=>{
       this.clothFaces.push(this.positions.length/3,hem,top);
       quad(a,b,c,d,tint);
     },quad);
+    return true;
   }
 
   geometry(){
@@ -125,6 +155,12 @@ export class HousingMetal {
       const start=this.clothFaces[i],hem=this.clothFaces[i+1],top=this.clothFaces[i+2];
       // Each panel writes two triangles in the order ABC, ACD.
       for(let j=0;j<6;j++)uv.setXY(start+j,-1,j<2||j===3?hem:top);
+    }
+    for(let i=0;i<this.shutterFaces.length;i+=2){
+      const start=this.shutterFaces[i],rows=this.shutterFaces[i+1];
+      // U > 1 is reserved for slatted enamel. Ordinary box UVs and
+      // animated textiles (U = -1) keep their existing interpretation.
+      for(let j=0;j<6;j++)uv.setXY(start+j,2,j<2||j===3?0:rows);
     }
     g.setAttribute('uv',uv);
     g.setAttribute('color',new T.Uint8BufferAttribute(this.colours,3,true));

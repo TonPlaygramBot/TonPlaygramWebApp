@@ -45,9 +45,13 @@ export class CrossingSlopes {
     // Signal crossing beds already encode the setback from the stop line.
     // The four retained central zebra ways have bars, but no walking ways
     // in the older snapshot. Join only the bars with the same source way.
-    const bars=new Map<string,Decal[]>();
+    const bars=new Map<string,Decal[]>(),nodes=new Set<string|number>();
     for(const p of paint){
-      if(p.kind==='crossing-bed'){
+      if(p.kind==='node-zebra'&&p.reserved&&p.node!=null&&!nodes.has(p.node)){
+        // Use the same kerb-to-kerb rectangle for both lips, even where
+        // the transition crosses a pavement cell boundary.
+        nodes.add(p.node);if(p.reserved.kerb!=='raised')add(p.reserved);
+      }else if(p.kind==='crossing-bed'){
         add({x:p.x,z:p.z,dx:Math.cos(p.yaw),dz:-Math.sin(p.yaw),length:p.w/2+.6,half:p.d/2});
       }else if(p.kind==='mapped-zebra'&&p.evidence){
         const list=bars.get(p.evidence);
