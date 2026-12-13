@@ -93,3 +93,44 @@ test('specialty merchandise keeps the existing room atlas IDs and opening restri
   const rows=[...STREET_LIFE.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES,...ARTERIAL_FRONTAGES];
   assert.ok(rows.filter(s=>shopRoom(s)?.fitting).length>=200);
 });
+
+test('near-window stock follows the recorded trade and keeps custom entrances, offices and specialty bays clear',()=>{
+  const uses=['cafe','restaurant','bakery','greengrocer','supermarket','pharmacy','barber','bar'];
+  for(const [cell,shop] of uses.entries()) {
+    const site={...cafe,shop,name:'Do not classify from the shop name'};
+    assert.equal(windowPlan(site).showcase,cell);
+    assert.equal(windowPlan(site,buildStreetModel(site,'storefront').parts).showcase,cell);
+  }
+  const chemist=windowPlan({...cafe,shop:'chemist'});
+  assert.equal(chemist.tile,7);
+  assert.equal(chemist.showcase,5);
+  assert.equal(chemist.shelvesOnly,true);
+  assert.equal(windowPlan({...cafe,shop:'pharmacy'}).shelvesOnly,undefined);
+  assert.equal(windowPlan({...cafe,shop:'office'}).showcase,undefined);
+  assert.equal(windowPlan({...cafe,shop:'mobile_phone'}).showcase,undefined);
+  assert.equal(windowPlan({...cafe,id:'node/12779107687'}).showcase,undefined);
+  assert.equal(windowPlan({...cafe,visualStyle:'laguna-kiosk'},undefined,{tile:5,flip:false}).showcase,undefined);
+  assert.equal(windowPlan(cafe,[{shape:'glass',p:[0,1,0],s:[2,2,.1]}]).showcase,undefined);
+  const market={...cafe,kind:'supermarket',shop:'supermarket'};
+  assert.equal(windowPlan(market,regionalMarketFrontage(market,4.2).parts).showcase,4);
+});
+
+test('the procedural atlas renders stock and a counter per trade, with transparent borders',async()=>{
+  const {shopDisplaySVG}=await import('../webapp/src/games/tirana-street-life/shopDisplayArt.mjs');
+  const {createRequire}=await import('node:module');
+  const sharp=createRequire(new URL('../webapp/package.json',import.meta.url))('sharp');
+  const svg=shopDisplaySVG();
+  assert.equal(svg,shopDisplaySVG());
+  assert.doesNotMatch(svg,/href=|<image|<script|NaN|undefined/);
+  const {data,info}=await sharp(Buffer.from(svg)).ensureAlpha().raw().toBuffer({resolveWithObject:true});
+  assert.deepEqual([info.width,info.height,info.channels],[1024,1024,4]);
+  const counts=new Uint32Array(16);
+  for(let y=0;y<1024;y++)for(let x=0;x<1024;x++){
+    const alpha=data[(y*1024+x)*4+3];
+    if(!alpha) continue;
+    const u=x%256,v=y%256;
+    if (u<8||u>=248||v<8||v>=248) assert.fail('unprotected edge at '+x+','+y);
+    counts[(y>>8)*4+(x>>8)]++;
+  }
+  for(const [index,pixels] of counts.entries())assert.ok(pixels>3000,'missing display cell '+index);
+});

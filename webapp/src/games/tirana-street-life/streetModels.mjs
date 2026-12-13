@@ -84,6 +84,7 @@ const DISTRICT_FRONTS = Object.freeze({
  blloku:{frame:0x68574b, base:0x939185, metal:0x333937, transom:2.23, plinth:.16, panels:1},
  myslym:{frame:0x777a73, base:0xb0a58e, metal:0x41443f, transom:2.37, plinth:.15, panels:2},
  westCorridor:{frame:0x65706a,base:0xa89d8e,metal:0x3e4947,transom:2.31,plinth:.17,panels:2},
+ dibra:{frame:0x6c766e,base:0xc2aa87,metal:0x294a4a,transom:2.13,plinth:.20,panels:2},
  northCorridor:{frame:0x77796f,base:0xafa99b,metal:0x484b45,transom:2.26,plinth:.19,panels:1},
  eastCorridor:{frame:0x7f736a,base:0xae9b87,metal:0x4c4841,transom:2.34,plinth:.16,panels:2}
 });
@@ -96,6 +97,7 @@ export function districtFrontageStyle(site){
   case 'Rruga Myslym Shyri':return 'myslym';
   case 'Rruga e Durrësit':
   case 'Rruga e Kavajës':return 'westCorridor';
+  case 'Rruga e Dibrës':return 'dibra';
   case 'Bulevardi Zogu i Parë':
   case 'Rruga Mine Peza':
   case 'Rruga Bardhyl':return 'northCorridor';

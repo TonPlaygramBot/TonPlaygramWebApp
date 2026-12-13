@@ -1,3 +1,4 @@
+import {LanaEngineering} from '../tirana-environment/LanaEngineering';
 import {refineSurface} from '../tirana-east/refineSurface';
 import {TerrainGround} from '../tirana-environment/TerrainGround';
 import * as T from 'three';
@@ -22,6 +23,7 @@ export class LandscapeVisuals {
   readonly aprons: PavementAprons;
   readonly lakes: MappedLakes;
   private dead = false;
+  private readonly drainage:LanaEngineering;
   private readonly terrain:TerrainGround;
   private time = {value:0};
   private water: T.MeshPhysicalMaterial;
@@ -37,15 +39,18 @@ export class LandscapeVisuals {
     this.aprons=new PavementAprons(WORLD,paving);this.group.add(this.aprons.group);
     this.water=createRiverWater(this.time);
     styleRiverLiner(concrete);
+    this.drainage=new LanaEngineering(WATER_PATHS,WORLD.roads,WATER_LEVEL,this.time);
+    this.group.add(this.drainage.group);
     const flowOrigins=riverFlowOrigins(WATER_PATHS);
     const surfaces:T.BufferGeometry[]=[],beds:T.BufferGeometry[]=[],slopes:T.BufferGeometry[]=[],banks:T.BufferGeometry[]=[];
     for(const path of WATER_PATHS){
       const level=path.lana?WATER_LEVEL:-1.15, bottom=path.lana?BED_LEVEL:-1.55;
       const shoulder=path.lana?-1.6:-.65;
-      surfaces.push(flowSurface(path,level,bottom,shoulder,flowOrigins.get(path.id)??0));
+      const origin=flowOrigins.get(path.id)??0;
+      surfaces.push(flowSurface(path,level,bottom,shoulder,origin));
       beds.push(surfaceGeometry([riverRing(path,.2)],bottom));
       for(const side of [-1,1]){
-        slopes.push(bankGeometry(path,side*path.width/2,bottom,side*(path.width/2+CHANNEL_LINER_RUN),shoulder,level));
+        slopes.push(bankGeometry(path,side*path.width/2,bottom,side*(path.width/2+CHANNEL_LINER_RUN),shoulder,level,origin,path.lana));
         banks.push(bankGeometry(path,side*(path.width/2+CHANNEL_LINER_RUN),shoulder,side*(path.width/2+BANK_WIDTH),BANK_LEVEL));
       }
     }
@@ -60,18 +65,18 @@ export class LandscapeVisuals {
   }
   private addMerged(parts:T.BufferGeometry[],material:T.Material,name:string){
     if(!parts.length)return;
-    // ShapeGeometry is indexed; banks are triangles. Each batch has one layout.
+    // Each indexed batch shares one vertex layout.
     const geometry=mergeGeometries(parts,false);parts.forEach(p=>p.dispose());
     if(!geometry)throw Error(`Cannot build ${name}`);
     refineSurface(geometry);
     const mesh=new T.Mesh(geometry,material);mesh.name=name;mesh.receiveShadow=true;this.group.add(mesh);
   }
   update(viewer:{x:number;z:number},seconds:number,battery:boolean,lighting?:{hour:number;night:number;daylight:number}){
-    if(this.dead)return;this.time.value=seconds;this.lakes.update(viewer,seconds,battery);this.infrastructure.update(viewer,seconds,battery);this.lighting.update(viewer,seconds,battery,lighting);this.aprons.update(viewer,seconds,battery);
+    if(this.dead)return;this.time.value=seconds;this.drainage.update(viewer,battery);this.lakes.update(viewer,seconds,battery);this.infrastructure.update(viewer,seconds,battery);this.lighting.update(viewer,seconds,battery,lighting);this.aprons.update(viewer,seconds,battery);
   }
   dispose(){
     if(this.dead)return;this.dead=true;
-    this.terrain.dispose();this.lakes.dispose();
+    this.drainage.dispose();this.terrain.dispose();this.lakes.dispose();
     this.infrastructure.dispose();
     this.lighting.dispose();this.aprons.dispose();
     this.group.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});

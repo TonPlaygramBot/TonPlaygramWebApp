@@ -99,6 +99,7 @@ export class BoulevardLights {
     this.group.name='Dëshmorët e Kombit · Dritat e fundvitit';
     this.group.visible=false;
   }
+  get darkness(){return this.night;}
   setNight(night:number) { this.night=night; }
   private init() {
     const pool=this.pool=createBatches();

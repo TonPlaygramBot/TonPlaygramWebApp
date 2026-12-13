@@ -1,3 +1,7 @@
+import {LanaBanks,LANA_TREES,seatBankTrees} from '../tirana-environment/LanaBanks';
+import {SquareGardenLayer} from '../tirana-landmarks/SquareGardenLayer';
+import {SQUARE_GARDEN_TREES} from '../tirana-landmarks/squareGarden.mjs';
+import {NorthernTransitLayer} from '../tirana-street-life/NorthernTransitLayer';
 import {LEJ_LAJ_ID} from '../tirana-tabakeve/lejLajFrontage.mjs';
 import {LAMCE_ID} from '../tirana-tabakeve/lamceFrontage';
 import {ResidentialYards} from '../tirana-environment/ResidentialYards';
@@ -76,6 +80,9 @@ export class WorldEnhancements extends ExistingEnhancements {
   readonly buildingBrands:BuildingBrandLayer;
   readonly streets: StreetDetailLayer;
   readonly boulevardLights=new BoulevardLights();
+  readonly lanaBanks:LanaBanks;
+  readonly squareGardens:SquareGardenLayer;
+  readonly transit:NorthernTransitLayer;
   readonly boulevardPlanters:BoulevardPlanterLayer;
   readonly perimeterWalls:MappedPerimeterWalls;
   readonly yards:ResidentialYards;
@@ -112,6 +119,10 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.junctionDetails=new UrbanJunctionDetails(options.track);
     this.group.add(this.tabakeve.group,this.monuments.group,this.junctionDetails.group);
     const raceRibbon=options.track?ribbonExclusion(options.track):undefined;
+    this.lanaBanks=new LanaBanks(raceRibbon);
+    this.squareGardens=new SquareGardenLayer(raceRibbon);
+    this.transit=new NorthernTransitLayer(raceRibbon);
+    this.group.add(this.lanaBanks.group,this.squareGardens.group,this.transit.group);
     this.yards=new ResidentialYards(raceRibbon,undefined,groundWorld.buildings);
     this.publicWaterPoints=new PublicWaterPointLayer(raceRibbon);
     this.streetKioskPilot=new StreetKioskPilotLayer(groundWorld,NEIGHBOURHOOD.places,raceRibbon);
@@ -121,7 +132,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.group.add(this.cityCompletion.group,this.facadeCompletion.group,this.publicWaterPoints.group,this.streetKioskPilot.group,this.myslymKiosk.group);
     this.neighbourhood=new NeighbourhoodLayer({...options,todiSparOwned:this.tabakeve.ownsTodiSpar,lejLajOwned:this.tabakeve.ownsLejLaj,bigLondonOwned:this.tabakeve.ownsBigLondon,lamceOwned:this.tabakeve.ownsLamce,vjosaOwned:this.tabakeve.ownsVjosa});
     this.streetLife=new StreetLifeLayer(undefined,options);
-    const matureTrees=options.supplementalTrees?.length ? [...CANOPY_TREES, ...options.supplementalTrees] : CANOPY_TREES;
+    const matureTrees=[...seatBankTrees(CANOPY_TREES),...SQUARE_GARDEN_TREES,...LANA_TREES,...(options.supplementalTrees??[])];
     this.kavajaRacks=new KavajaRackLayer(groundWorld,matureTrees,options);
     this.matureTrees=new MatureTreeLayer(options.mapTree?matureTrees.map(options.mapTree):matureTrees,options.matureTreeFoliage?{...options,...options.matureTreeFoliage}:options);
     // Photo-informed full façades now replace these three generic bay kits.
@@ -196,6 +207,9 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.shopfronts.update(seconds, viewer, battery);
     this.streets.update(seconds, viewer, battery);
     this.boulevardLights.update(viewer,battery);
+    this.lanaBanks.update(seconds,viewer,battery,this.boulevardLights.darkness);
+    this.squareGardens.update(viewer,battery);
+    this.transit.update(seconds,viewer,battery);
     this.boulevardPlanters.update(viewer,battery);
     this.perimeterWalls.update(viewer,battery);
     this.yards.update(viewer,battery);
@@ -227,6 +241,9 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.kavajaRacks.retire();this.publicWaterPoints.retire();
     this.streets.retire();
     this.boulevardLights.retire();
+    this.lanaBanks.retire();
+    this.squareGardens.retire();
+    this.transit.retire();
     this.boulevardPlanters.retire();
     this.perimeterWalls.retire();
     this.yards.retire();
@@ -254,6 +271,9 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.ground.dispose();
     this.streets.dispose();
     this.boulevardLights.dispose();
+    this.lanaBanks.dispose();
+    this.squareGardens.dispose();
+    this.transit.dispose();
     this.boulevardPlanters.dispose();
     this.perimeterWalls.dispose();
     this.yards.dispose();

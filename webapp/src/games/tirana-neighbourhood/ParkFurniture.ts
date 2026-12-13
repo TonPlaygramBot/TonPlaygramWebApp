@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {SQUARE_GARDEN_BENCH_IDS} from '../tirana-landmarks/squareGarden.mjs';
 import {curateMappedBenches} from '../tirana-environment/publicRealmCore.mjs';
 import {RIVER_PATHS} from '../tiranastreets/shared/landscape.mjs';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
@@ -12,7 +13,8 @@ import {disposeWeaponResources} from '../tiranastreets/weaponModelResources';
 /** Benches use mapped OSM points. No invented bust likeness or monument name. */
 const mappedBenches=curateMappedBenches(NEIGHBOURHOOD.places
  .filter(p=>p.point&&p.tags.amenity==='bench')
- .map(p=>({id:p.id,x:p.point[0],z:p.point[1],heading:Number(p.tags.direction)||0})),RIVER_PATHS[0]?.line??[]);
+ .map(p=>({id:p.id,x:p.point[0],z:p.point[1],heading:Number(p.tags.direction)||0})),RIVER_PATHS[0]?.line??[])
+ .filter(p=>!SQUARE_GARDEN_BENCH_IDS.has(p.id));
 export class ParkFurniture {
  readonly group=new T.Group();
  private near:ReturnType<typeof nearbyIndex<(typeof mappedBenches)[number]>>;

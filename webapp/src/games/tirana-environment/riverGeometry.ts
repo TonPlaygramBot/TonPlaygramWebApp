@@ -37,20 +37,57 @@ export function surfaceGeometry(rings: number[][][], y: number, metres = 3) {
   for(let i=0;i<p.count;i++)uv.setXY(i,p.getX(i)/metres,p.getZ(i)/metres);
   return geometry;
 }
-export function bankGeometry(path: WaterPath, inner: number, y0: number, outer: number, y1: number, waterLevel?: number) {
-  const a=offsetRiver(path.line,inner),b=offsetRiver(path.line,outer),positions:number[]=[],uv:number[]=[];
-  let distance=0;
-  for(let i=1;i<a.length;i++){
-    const length=Math.hypot(path.line[i][0]-path.line[i-1][0],path.line[i][1]-path.line[i-1][1]);
-    const corners=[[a[i-1][0],y0,a[i-1][1]],[b[i-1][0],y1,b[i-1][1]],[a[i][0],y0,a[i][1]],[b[i][0],y1,b[i][1]]];
-    const order=outer>inner?[0,2,1,2,3,1]:[0,1,2,2,1,3];
-    const across=Math.hypot(outer-inner,y1-y0)/2.5;
-    for(const j of order){positions.push(...corners[j]);uv.push((distance+(j>1?length:0))/2.5,j%2?across:0);}
-    distance+=length;
+// A single 1.1 km source segment used to produce long sliver triangles
+// across the relief grid. Split *along* each mapped span, interpolating the
+// original miter instead of recomputing it at the additional vertices.
+export function riverStations(path:WaterPath,origin=0) {
+  const points:{i:number;t:number;distance:number}[]=[];
+  let start=origin;
+  for(let i=1;i<path.line.length;i++){
+    const a=path.line[i-1],b=path.line[i];
+    const length=Math.hypot(b[0]-a[0],b[1]-a[1]);
+    const steps=path.lana ? Math.max(1,Math.ceil(length/6)) : 1;
+    for(let j=i===1?0:1;j<=steps;j++)points.push({i,t:j/steps,distance:start+length*j/steps});
+    start+=length;
+  }
+  return points;
+}
+
+export function bankGeometry(path:WaterPath,inner:number,y0:number,outer:number,y1:number,
+  waterLevel?:number,origin=0,cap=false) {
+  // Five independently shaded facets on the Lana liner. Keep its original
+  // foot, upper shoulder and full slope below the higher of the waterlines.
+  const profile=[[inner,y0]],side=Math.sign(outer-inner);
+  if(cap && path.lana && Math.abs(outer-inner)>1){
+    profile.push([outer-side*.26,y1-(y1-y0)*.26/Math.abs(outer-inner)],
+      [outer-side*.25,y1+.053],[outer-side*.213,y1+.094],[outer-side*.012,y1+.094]);
+  }
+  profile.push([outer,y1]);
+  const positions:number[]=[],uv:number[]=[],indices:number[]=[];
+  const stations=riverStations(path,origin);
+  const lines=profile.map(([offset])=>offsetRiver(path.line,offset));
+  let across=0;
+  for(let k=1;k<profile.length;k++){
+    const width=Math.hypot(profile[k][0]-profile[k-1][0],profile[k][1]-profile[k-1][1]);
+    const begin=positions.length/3;
+    for(const {i,t,distance} of stations){
+      const at=positions.length/3;
+      for(let j=k-1;j<=k;j++){
+        const a=lines[j][i-1],b=lines[j][i];
+        positions.push(a[0]+t*(b[0]-a[0]),profile[j][1],a[1]+t*(b[1]-a[1]));
+        uv.push(distance/2.5,(across+(j===k?width:0))/2.5);
+      }
+      if(at!==begin){
+        if(side>0)indices.push(at-2,at,at-1,at,at+1,at-1);
+        else indices.push(at-2,at-1,at,at,at-1,at+1);
+      }
+    }
+    across+=width;
   }
   const geometry=new T.BufferGeometry();
-  if(waterLevel!==undefined) geometry.setAttribute('linerWaterLevel',new T.Float32BufferAttribute(new Float32Array(positions.length/3).fill(waterLevel),1));
+  if(waterLevel!==undefined)geometry.setAttribute('linerWaterLevel',new T.BufferAttribute(new Float32Array(positions.length/3).fill(waterLevel),1));
   geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
-  geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geometry.computeVertexNormals();
+  geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  geometry.setIndex(indices);geometry.computeVertexNormals();
   return geometry;
 }

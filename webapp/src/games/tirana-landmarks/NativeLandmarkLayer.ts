@@ -3,6 +3,31 @@ import {landmarkNearDistance} from './landmarkVisibility.mjs';
 import {buildNativeModel, MATERIALS} from './nativeModels.mjs';
 import type {NativeLandmark} from './nativeLocations.mjs';
 
+/** Bake a continuous local-space finish once. Shared edge positions receive
+ * the same grain, with patina in sheltered recesses and brighter high points. */
+function sculptureFinish(p: number[], n: number[], bronze: boolean) {
+  const rgb = new Uint8Array(p.length);
+  for (let i=0; i<p.length; i+=3) {
+    const x=p[i], y=p[i+1], z=p[i+2];
+    const grain = Math.sin(9*x+3*y+5*z)*Math.sin(7*y+17*z)+.4*Math.sin(25*x+31*y+7*z);
+    const wash = Math.sin(2*x+1.3*z+3.7*y+.45*grain);
+    if (bronze) {
+      const patina = .48+.24*wash+.13*grain-.12*n[i+1];
+      const level = 1+.13*grain+.12*n[i+1];
+      rgb[i]   = level*(37-21*patina);
+      rgb[i+1] = level*(28+7*patina);
+      rgb[i+2] = level*(20+10*patina);
+    } else {
+      const bed = Math.abs(y/.85-Math.round(y/.85));
+      const level = .96+.075*grain+.037*wash-.16*Math.max(0,1-7*bed);
+      rgb[i]   = level*188;
+      rgb[i+1] = level*(168+4*wash);
+      rgb[i+2] = level*(144+9*wash);
+    }
+  }
+  return new THREE.Uint8BufferAttribute(rgb, 3, true);
+}
+
 /** Synchronous, self-contained meshes: no download, decoder, credential or load
  * race. Each landmark is batched by material with near/far camera-selected LOD. */
 export class NativeLandmarkLayer {
@@ -25,14 +50,19 @@ export class NativeLandmarkLayer {
         const data = buildNativeModel(l.id, detail), group = new THREE.Group();
         group.name = `${l.id}:${detail}`;
         for (const part of data.meshes) {
-          if (!materials.has(part.material)) materials.set(part.material,
-            new THREE.MeshStandardMaterial(MATERIALS[part.material]));
+          const bronze = part.material === 'bronze';
+          const sculpture = l.id === 'skanderbeg' && (bronze || part.material === 'pale');
+          const key = sculpture ? 'skanderbeg:' + part.material : part.material;
+          if (!materials.has(key)) materials.set(key, new THREE.MeshStandardMaterial(sculpture
+            ? {vertexColors:true, metalness:bronze ? .54 : .01, roughness:bronze ? .48 : .87}
+            : MATERIALS[part.material]));
           const geometry = new THREE.BufferGeometry();
           geometry.setAttribute('position', new THREE.Float32BufferAttribute(part.positions, 3));
           geometry.setAttribute('normal', new THREE.Float32BufferAttribute(part.normals, 3));
+          if (sculpture) geometry.setAttribute('color', sculptureFinish(part.positions, part.normals, bronze));
           geometry.computeBoundingBox();
           geometry.computeBoundingSphere();
-          const mesh = new THREE.Mesh(geometry, materials.get(part.material)!);
+          const mesh = new THREE.Mesh(geometry, materials.get(key)!);
           mesh.name = `${l.id}:${detail}:${part.material}`;
           mesh.castShadow = detail === 'near';
           mesh.receiveShadow = true;
