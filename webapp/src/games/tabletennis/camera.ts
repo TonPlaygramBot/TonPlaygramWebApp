@@ -20,7 +20,9 @@ export function tableCamera(
   );
   camera.up.set(0, 1, 0);
   camera.near = 0.06;
-  camera.position.set(player.x, 1.62, player.z + 0.32);
+  // Keep the elbow crop outside the portrait frame in the ready pose.
+  // The same camera projects the ball and unprojects screen touches.
+  camera.position.set(player.x, 1.62, player.z + 0.21);
   camera.lookAt(player.x * 0.22, 0.92, -0.4);
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
