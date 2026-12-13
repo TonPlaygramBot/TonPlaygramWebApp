@@ -16,7 +16,14 @@ const {T,GLTFLoader,NeighbourhoodLayer,NEIGHBOURHOOD:n}=api;
 // Canvas text is stubbed; actual Three geometry/GLTF parsing/lifecycle executes.
 // The shared sign atlas now also requests the already-verified local logo.
 globalThis.Image=class { set src(_value){} };
-globalThis.document={createElement:()=>({width:0,height:0,getContext:()=>({fillRect(){},fillText(){}})})};
+// Keep the headless canvas compatible with the shared sign atlas and its
+// scaled text, icons and measured captions. Geometry assertions use real GLTF.
+globalThis.document={createElement:()=>({width:0,height:0,getContext:()=>({
+ fillRect(){},fillText(){},strokeRect(){},arc(){},ellipse(){},beginPath(){},
+ closePath(){},bezierCurveTo(){},rect(){},clip(){},lineTo(){},moveTo(){},
+ fill(){},stroke(){},drawImage(){},scale(){},save(){},translate(){},rotate(){},restore(){},
+ measureText(text){return {width:text.length*12}}
+})})};
 // Geometry/lifecycle test has no DOM image decoder. Real texture files are
 // validated separately; complete texture loads still exercise resource ownership.
 T.TextureLoader.prototype.load=function(_url,onLoad){const texture=new T.Texture();queueMicrotask(()=>onLoad?.(texture));return texture;};

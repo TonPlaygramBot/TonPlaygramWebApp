@@ -1,3 +1,5 @@
+import {ShopAwnings,cafeFascia,finishCafeArms} from '../tirana-street-life/ShopAwnings';
+import {cafeKitCover} from '../tirana-street-life/awningPlan';
 import {buildDistrictTwo, districtTwoSites, TOWN_HALL_2} from './DistrictTwo';
 import {LEJ_LAJ_ID} from '../tirana-tabakeve/lejLajFrontage.mjs';
 import {PETRO_VJOSA_ID} from '../tirana-tabakeve/petroMarketRow.mjs';
@@ -32,6 +34,7 @@ export class NeighbourhoodLayer {
  private districtSites:ReturnType<typeof districtTwoSites>;
  private district?:T.Group;
  private labels:StreetLifeLayer;
+ private covers?:ShopAwnings;
  private loader=new GLTFLoader();
  private near:(p:{x:number;z:number},r:number,n:number)=>Site[];
  private kits=new Map<string,T.InstancedMesh[]>();
@@ -88,7 +91,17 @@ export class NeighbourhoodLayer {
     });
     const instances:T.InstancedMesh[]=[];
     for(const [material,geos] of parts){const geo=mergeGeometries(geos,false);geos.forEach(g=>g.dispose());if(!geo)throw Error('Kit merge failed');
+     if(asset==='cafe'&&material.name==='Red canvas'&&cafeFascia(geo)){
+       // The fascia stays on its original mesh. The matching cloth batch
+       // has the same 48 slots as the kit, including its distant instances.
+       this.covers=new ShopAwnings(this.group,true);
+     }
      this.geometries.add(geo);const mesh=new T.InstancedMesh(geo,material,48);mesh.count=0;mesh.frustumCulled=false;mesh.castShadow=true;mesh.receiveShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);instances.push(mesh);this.group.add(mesh);
+    }
+    if(asset==='cafe'&&this.covers){
+      for(const mesh of instances){
+        if((mesh.material as T.Material).name==='Dark steel')finishCafeArms(mesh.geometry);
+      }
     }
     this.kits.set(asset,instances);
    }
@@ -114,15 +127,18 @@ export class NeighbourhoodLayer {
   const sites=this.near(viewer,battery?100:185,battery?24:48).filter(s=>!['greengrocer','supermarket','convenience','marketplace'].includes(s.shop||s.kind));
   for(const site of sites)if(KIT_IDS.includes(site.model))this.request(site.model);
   this.kits.forEach(meshes=>meshes.forEach(mesh=>mesh.count=0));
+  this.covers?.begin();
   for(const site of sites){const meshes=this.kits.get(site.model);if(!meshes)continue;
    this.dummy.position.set(site.x,.12,site.z);this.dummy.rotation.set(0,site.yaw,0);this.dummy.scale.set(site.width/4,1,1);this.dummy.updateMatrix();
+   if(site.model==='cafe')this.covers?.add([cafeKitCover(site.id)],this.dummy.matrix);
    for(const mesh of meshes)if(mesh.count<48)mesh.setMatrixAt(mesh.count++,this.dummy.matrix);
   }
   this.kits.forEach(meshes=>meshes.forEach(mesh=>mesh.instanceMatrix.needsUpdate=true));
+  this.covers?.end();
   this.labels.update(seconds,viewer,battery,true,this.kits);
  }
  setNightRetail(){this.labels.setNightRetail();}
  retire(){this.dead=true;this.labels.retire();this.oldTown.retire();}
- dispose(){if(this.disposed)return;this.disposed=true;this.retire();this.labels.dispose();this.mapped.dispose();this.parkFurniture.dispose();this.oldTown.dispose();this.geometries.forEach(g=>g.dispose());this.materials.forEach(m=>m.dispose());new Set(this.textures.values()).forEach(t=>t.dispose());this.group.clear();this.group.removeFromParent();}
+ dispose(){if(this.disposed)return;this.disposed=true;this.retire();this.labels.dispose();this.covers?.dispose();this.mapped.dispose();this.parkFurniture.dispose();this.oldTown.dispose();this.geometries.forEach(g=>g.dispose());this.materials.forEach(m=>m.dispose());new Set(this.textures.values()).forEach(t=>t.dispose());this.group.clear();this.group.removeFromParent();}
 }
 function disposeLoaded(root:T.Object3D){const textures=new Set<T.Texture>();root.traverse(o=>{if(!(o instanceof T.Mesh))return;o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material]){for(const v of Object.values(m))if(v instanceof T.Texture)textures.add(v);m.dispose();}});textures.forEach(t=>t.dispose());}
