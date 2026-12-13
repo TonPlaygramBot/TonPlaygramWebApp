@@ -99,6 +99,7 @@ export class DistrictDispatch {
   constructor(raw) { this.restore(raw); }
   restore(raw) {
     this.data=normalizeDispatch(raw);
+    this.receipt=null;
     this.clearReadings();
   }
   clearReadings() {
@@ -111,6 +112,7 @@ export class DistrictDispatch {
   start(kind,player) {
     const offer=dispatchOffers(this.data,player).find(o=>o.kind===kind);
     if (!offer) return false;
+    this.receipt=null;
     this.data.active={kind,stops:offer.stops,stage:0,time:0,condition:100,reversed:false,network:true};
     this.clearReadings();
     return true;
@@ -166,7 +168,7 @@ export class DistrictDispatch {
     this.health=player.health;
     job.condition=Math.max(0,job.condition-Math.max(loss,fall));
   }
-  visit(id,player) {
+  visit(id,player,elapsed=0) {
     const job=this.active;
     if(!job || id!==this.targetId || player.carId || player.aircraftId ||
        player.health<=0 || player.arrest || !(distance(this.target,player)<4)) return '';
@@ -184,6 +186,12 @@ export class DistrictDispatch {
     const clean=job.condition===100;
     const reward=payment(job,bill);
     const paid=Math.max(0,Math.min(reward,10_000_000-player.cash));
+    // Session-only receipt, entirely derived from the settled contract.
+    // Keep the actual cash credit separate when the wallet ceiling applies.
+    const plan=dispatchPlan(job);
+    this.receipt={paid,earned:reward,bill,onTime,intact:clean,
+      from:plan.pickup,via:plan.first,to:plan.last,seconds:Math.floor(job.time),
+      condition:Math.floor(job.condition),until:elapsed+9};
     player.cash+=paid;
     this.data.last=paid;
     this.data.completed=count(this.data.completed+1);

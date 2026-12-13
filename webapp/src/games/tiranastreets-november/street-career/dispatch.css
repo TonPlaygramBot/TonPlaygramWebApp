@@ -36,3 +36,12 @@
 .tsc-shift-status {flex-wrap:wrap;row-gap:4px}
 .tsc-shift-status small {width:100%;color:#bcd9d7;font-size:10px;font-variant-numeric:tabular-nums}
 @media(max-height:520px) and (orientation:landscape){.tsc-shift-status small {display:none}}
+.tsc-courier .tsc-dispatch-last {background:#0c2730;padding:0 9px;border-radius:9px;font-size:12px}
+.tsc-courier .tsc-dispatch-last[open] {padding-bottom:8px}
+.tsc-dispatch-last>div {margin-top:3px;color:#d4e5df}
+.tsc-dispatch-last .tsc-dispatch-bonuses {margin-top:7px;padding-top:5px;border-top:1px solid #b8d6bf40;font-size:11px}
+.tsc-dispatch-result {display:flex;align-items:center;gap:8px;justify-content:space-between;padding:7px 8px 7px 10px;border-radius:12px;background:#102933f2;color:#e7f0df;border:1px solid #bde7a14a}
+.tsc-dispatch-result strong,.tsc .tsc-dispatch-result button {display:flex;align-items:center;gap:5px}
+.tsc-dispatch-result strong {font-size:13px;color:#d0efad}
+.tsc-dispatch-result span {display:block;margin-top:3px;font-size:11px;font-variant-numeric:tabular-nums}
+.tsc .tsc-dispatch-result button {pointer-events:auto;min-height:44px;font-size:12px;font-weight:700;background:#d0efad;color:#142c32;white-space:nowrap}

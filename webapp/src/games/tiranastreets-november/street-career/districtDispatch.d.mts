@@ -6,6 +6,10 @@ export type DispatchStats={
   active:null|{kind:DispatchKind;stops:string[];stage:number;time:number;condition:number;reversed:boolean;network?:boolean};
 };
 type Bill={label:string;seconds:number;base:number;intact:number;onTime:number;loyalty:number;total:number};
+export type DispatchReceipt={
+  paid:number;earned:number;bill:Bill;onTime:boolean;intact:boolean;
+  from:string;via:string;to:string;seconds:number;condition:number;until:number
+};
 export type DispatchTask={
   name:string;location:string;detail:string;point:Stop;followStopId:string;
   bill:Bill;remaining:number;condition:number;stage:number;next:string;available:number;nextWalk:number;nextDrive:number;
@@ -22,6 +26,7 @@ export function dispatchOffers(stats:DispatchStats,player:Point):Array<Bill&{
 export class DistrictDispatch {
   constructor(raw?:unknown);
   data:DispatchStats;
+  receipt:DispatchReceipt|null;
   readonly level:string;
   readonly active:DispatchStats['active'];
   readonly target:Stop|null;
@@ -33,6 +38,6 @@ export class DistrictDispatch {
   cancel():boolean;
   swap():boolean;
   tick(dt:number,player:Player,car?:Car):void;
-  visit(id:string,player:Player):string;
+  visit(id:string,player:Player,elapsed?:number):string;
 }
 export type DispatchCommand=DispatchKind|'cancel'|'swap'|'track';

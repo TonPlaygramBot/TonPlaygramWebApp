@@ -14,8 +14,16 @@ Select **Walk** or **Drive** to preview both legs. From Skënderbej, visiting Qe
 
 The HUD shows the amount still available and estimates travel time for all remaining stops using the current transport. The estimate excludes time spent parking and handing over parcels. It disappears while off route or without valid guidance. At the stop, slow down, exit and turn towards the marker to hand over the parcel.
 
+## Arriving at a stop
+
+A package pin appears within 26 m of the active stop. On foot, follow the turn and distance prompts. A green tick means the context action is ready. An orange warning means the handoff is blocked or on a different floor.
+
+When a vehicle covers the exact stop, the pin can move to a clear spot on its edge. The player must still be within 4 m of the original stop, on the same level and facing the handoff. The game checks the interaction again before accepting the parcel. The map, quoted route and payout stay unchanged.
+
+After both deliveries, **Next job** opens the Jobs & Progress menu. The nine-second result shows the amount added to the wallet. The last receipt lists the actual delivery order, time, parcel condition and earned or missed bonuses. It stays in the journal until the next acceptance or session reload. The existing career save retains earnings, rank and streak.
+
 ## Verification
 
 - After changing stops or road data, run `node webapp/scripts/compile-tirana-courier-routes.mjs` from the repository root. Add `--check` to compare all 312 directed trips with the bundled distances without writing. The game reads the tables directly when showing offers. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0.
-- `node --test test/tiranaDistrictDispatch.test.mjs` checks reachable stops on the city walking graph, interaction gates, route order, payout, saves, pause and isolation.
-- `npm run test:navigation --prefix webapp -- DispatchBoard` exercises the React offer, tracking, route change, cancellation and HUD states.
+- `node --test test/tiranaDistrictDispatch.test.mjs test/tiranaCourierArrival.test.mjs` checks the city routes, curb handoff, blocked approaches, interaction gates, order, payout, saves and pause.
+- `npm run test:navigation --prefix webapp -- DispatchBoard DispatchMarker` exercises offers, tracking, order changes, cancellation, receipts, HUD states and marker cleanup.

@@ -1,5 +1,5 @@
 import {TerrainCredit} from '../../tirana-east/TerrainMap';
-import {DispatchBoard,DispatchStatus} from './DispatchBoard';
+import {DispatchBoard,DispatchStatus,DispatchResult} from './DispatchBoard';
 import {armorCapacity} from '../shared/equipment.mjs';
 import {streetOpticalView} from './streetOpticalView.mjs';
 import {operationTarget} from './operationRoute.mjs';
@@ -210,6 +210,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
   });
   const board=runtime.current?.simulation.dispatch;
   const dispatchTask=runtime.current?.simulation.dispatchTask?.();
+  const arrival=runtime.current?.simulation.dispatchArrival;
   const marketTask=runtime.current?.simulation.marketDeliveryTask();
   const skiTask=runtime.current?.simulation.lanaSkiMapTask();
   const context = view?.actions.find(a=>a.id==='interact'&&a.visible);
@@ -364,7 +365,12 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
             {!mission&&!storyPreview&&!view.paused&&!view.economy.robbery&&dispatchTask&&
               view.destination?.id===dispatchTask.followStopId&&
               <DispatchStatus task={dispatchTask} riding={driving||riding||flying} player={p} route={view.route}
+                hint={arrival?.id===dispatchTask.followStopId?arrival.hint:undefined}
+                exitBlocked={context?.kind==='exit'&&!context.enabled}
                 ready={context?.enabled&&context.targetId===dispatchTask.followStopId}/>}
+            {!mission&&!storyPreview&&!view.paused&&!view.economy.robbery&&board?.receipt&&
+              !board.active&&view.state.elapsed<board.receipt.until&&p.health>0&&!p.arrest&&
+              <DispatchResult receipt={board.receipt} onNext={()=>open('journal')}/>}
             {!mission&&!storyPreview&&!view.paused&&marketTask?.point&&view.destination?.id===marketTask.followStopId&&
               marketTask.phase!=='pickup'&&<section className="tsc-objective" aria-label="Dërgesë te Lana" role="status">
               <strong>{marketTask.phase==='park'?(driving?'Parko dhe dil nga makina':'Gjej një makinë'):'Dorëzo porosinë në këmbë'}</strong>

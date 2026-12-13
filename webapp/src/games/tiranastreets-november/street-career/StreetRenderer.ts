@@ -3,6 +3,7 @@ import {isRoyaleCanopy,royaleParachuteCameraRadius} from '../battle-royale/royal
 import type {RoyaleInsertionSample} from '../battle-royale/royaleInsertion.mjs';
 import {LANA_SKI_Y} from './lanaJetSki.mjs';
 import { GameplayFrameStats } from './gameplayFrameStats.mjs';
+import {DispatchMarker} from './DispatchMarker';
 import {AliDemiPitchLayer} from './AliDemiPitchLayer';
 import {WORLD} from '../shared/world.mjs';
 import {EquipmentVisuals} from './EquipmentVisuals';
@@ -47,6 +48,7 @@ export class StreetRenderer extends CityRenderer {
     this.royaleWeather=choice;
     this.atmosphere.setPresentation(choice?ambient=>withRoyaleWeather(ambient,choice):undefined);
   }
+  private dispatchMarker?:DispatchMarker;
   private royaleRelayMarker?:RoyaleRelayMarker;
   setRoyaleRelay(view:RoyaleRelayView|null){
     if(view&&!this.royaleRelayMarker){
@@ -435,6 +437,13 @@ export class StreetRenderer extends CityRenderer {
   }
   protected override beforeDraw(_state: State | null, _id: string, dt: number) {
     const sim=this.simulation;
+    const delivery=sim?.dispatchArrival;
+    const marker=delivery&&delivery.id===sim?.dispatch?.targetId ? delivery : undefined;
+    if(marker&&!this.dispatchMarker){
+      this.dispatchMarker=new DispatchMarker();
+      this.scene.add(this.dispatchMarker.group);
+    }
+    this.dispatchMarker?.update(marker,this.camera);
     if(sim){
       this.buildingAccess.update(sim.state.elapsed,sim,this.quality==='battery'?120:320);
       if(this.effectState!==sim.state){this.combatEffects.reset();this.impactMarks.reset();this.clearWrecks();this.effectState=sim.state;this.cutCount=0;}
@@ -524,6 +533,8 @@ export class StreetRenderer extends CityRenderer {
   }
   override destroy() {
     if (this.disposed) return;
+    this.dispatchMarker?.dispose();
+    this.dispatchMarker=undefined;
     this.aliDemiPitches.dispose();
     this.bodyRig.dispose();
     this.royaleRelayMarker?.dispose();

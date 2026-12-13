@@ -1,5 +1,6 @@
 import {LanaJetSki,LANA_JET_SKI_DOCKS} from './lanaJetSki.mjs';
 import {LanaBridgeWalk} from './lanaBridgeWalk.mjs';
+import {courierArrival} from './dispatchArrival.mjs';
 import {DistrictDispatch} from './districtDispatch.mjs';
 import {MarketDelivery} from './marketDelivery.mjs';
 import {BuildingAccessSimulation} from './BuildingAccessSimulation.mjs';
@@ -574,6 +575,7 @@ export class StreetSimulation {
       point:{id:dock.id,x:dock.x,z:dock.z,name:'Jet ski në Lanë'},followStopId:dock.id}:undefined;
   }
   candidates() {
+    this.dispatchArrival=this.dispatch?.active?courierArrival(this):undefined;
     if(this.lanaSki?.current){
       const reason=this.lanaSki.exitReason();
       return [{id:'interact',label:'ZBRIT NGA JET SKI',kind:'lana-ski-exit',targetId:this.lanaSki.current.dock.id,
@@ -715,13 +717,10 @@ export class StreetSimulation {
       const entrance = {x:shop.x,z:shop.z+(inside?0:3),y:inside?(shop.y??groundHeight(shop.x,shop.z))+.9:groundHeight(shop.x,shop.z+3)+.9};
       add(shop.id || 'arsenal', 'SHOP · WEAPONS & AMMO', entrance, 6, 50, 'arsenal');
     }
-    const delivery=this.mission.type==='free' && this.dispatch?.target;
-    if(delivery && !b.aim && b.grounded && p.health>0 && !p.arrest && dist(p,delivery)<4) {
-      const y=this.world.surface(delivery.x,delivery.z);
-      if(Math.abs(b.y-y)<1.5) {
-        add(this.dispatch.targetId,this.dispatch.active.stage ? 'DORËZO PAKON' : 'MERR PAKOT',
-          {...delivery,y:y+1.2},4,92,'courier');
-      }
+    const arrival=this.dispatchArrival;
+    if(arrival&&!arrival.blocked&&!b.aim&&b.grounded&&dist(p,this.dispatch.target)<4) {
+      add(arrival.id,this.dispatch.active.stage ? 'DORËZO PAKON' : 'MERR PAKOT',
+        arrival.point,4,92,'courier');
     }
     // Civic observation never takes priority over a car, store or job.
     const walkStop=this.mission.type==='free'?this.lanaBridgeWalk?.stop:null;
@@ -856,6 +855,11 @@ export class StreetSimulation {
     }
     if(!this.lanaSki?.current)list.push(...this.access.actions().map(action=>({...action,enabled:!reason,disabledReason:reason})));
     const focus = this.focus();
+    const arrival=this.dispatchArrival;
+    if(arrival&&focus?.targetId===arrival.id){
+      arrival.ready=!!focus.enabled&&!reason;
+      if(!arrival.ready)arrival.hint='Wait';
+    }
     if (focus)
       list.push({
         ...focus,
@@ -1287,9 +1291,10 @@ export class StreetSimulation {
       return;
     }
     if (live.kind === 'courier') {
-      const notice=this.dispatch?.visit(live.targetId,this.player);
+      const notice=this.dispatch?.visit(live.targetId,this.player,this.state.elapsed);
       if(notice) {
-        this.body.notice=notice;
+        this.body.notice=this.dispatch.active?notice:'';
+        this.dispatchArrival=undefined;
         this.event('checkpoint',{targetId:live.targetId});
       }
       return;

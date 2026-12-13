@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect,test } from 'vitest';
-import { DispatchBoard, DispatchStatus } from './DispatchBoard';
+import { DispatchBoard, DispatchStatus, DispatchResult } from './DispatchBoard';
 import { DistrictDispatch } from './districtDispatch.mjs';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT=true;
@@ -127,5 +127,46 @@ test('the active delivery strip guides driving, arrival and handoff, with a two-
     board.tick(50,player);
     draw([],true);
     expect(container.textContent).toContain('Up to $'+board.task().bill.base);
+  } finally {act(()=>root.unmount());}
+});
+
+test('handoff guidance, receipt and the next-job button use one actual settlement',()=>{
+  const container=document.createElement('div'),root=createRoot(container);
+  const board=new DistrictDispatch({completed:3,streak:2,clean:3});
+  const p={x:-65.87,z:96.19,cash:0,health:100,carId:'ride',speed:0};
+  const render=element=>act(()=>root.render(element));
+  const handoff=()=>{
+    Object.assign(p,board.target);
+    board.visit(board.targetId,p,110);
+  };
+  try {
+    board.start('local',p);
+    render(<DispatchStatus task={board.task()} player={p} riding exitBlocked/>);
+    expect(container.textContent).toContain('Check exit');
+    p.carId=null;
+    render(<DispatchStatus task={board.task()} player={p} riding={false} hint="Try another side"/>);
+    expect(container.textContent).toContain('Try another side');
+    render(<DispatchStatus task={board.task()} player={p} riding={false} ready hint="Look down"/>);
+    expect(container.textContent).toContain('Pick up');
+    expect(container.textContent).not.toContain('Look down');
+    handoff();
+    board.swap();
+    const bill=board.task().bill;
+    board.tick(39,{...p,health:91});
+    handoff();handoff();
+    let opened=false;
+    render(<DispatchResult receipt={board.receipt} onNext={()=>{opened=true;}}/>);
+    expect(container.textContent).toContain('+$'+(bill.base+bill.onTime));
+    expect(container.textContent).toContain('0:39 · On time · 91% intact');
+    act(()=>container.querySelector('button').click());
+    expect(opened).toBe(true);
+    const journal=()=>render(<DispatchBoard board={board} player={p} onSelect={choice=>board.start(choice,p)}/>);
+    journal();
+    expect(container.textContent).toContain('Skënderbej → Parku Rinia → Qendër');
+    expect(container.querySelectorAll('[data-lost=true]')).toHaveLength(2);
+    act(()=>container.querySelector('.tsc-shift-offers button').click());
+    journal();
+    expect(container.textContent).not.toContain('Delivery receipt');
+    expect(p.cash).toBe(bill.base+bill.onTime);
   } finally {act(()=>root.unmount());}
 });
