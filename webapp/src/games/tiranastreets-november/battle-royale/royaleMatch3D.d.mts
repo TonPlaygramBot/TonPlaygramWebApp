@@ -15,5 +15,5 @@ export class RoyaleMatch3D{
  cueAlly():boolean;
  zone():{x:number;z:number;radius:number;anchorX:number;anchorZ:number};
  zoneBrief():RoyaleZoneBrief;
- snapshot():{relay:import('./royaleRelay.mjs').RoyaleRelayView|null;relayCount:number;relayShares:number;mode:'solo'|'duo';ally:{id:string;health:number;x:number;z:number}|null;allyCue:{canCall:boolean;active:boolean;cooldown:number}|null;opponentsRemaining:number;remaining:number;result:string|null;winnerId:string|null;playerEliminated:boolean;playerExit:'rival'|'zone'|null;elapsed:number};
+ snapshot():{trail:import('./royaleTrail.mjs').RoyaleTrailView;relay:import('./royaleRelay.mjs').RoyaleRelayView|null;relayCount:number;relayShares:number;mode:'solo'|'duo';ally:{id:string;health:number;x:number;z:number}|null;allyCue:{canCall:boolean;active:boolean;cooldown:number}|null;opponentsRemaining:number;remaining:number;result:string|null;winnerId:string|null;playerEliminated:boolean;playerExit:'rival'|'zone'|null;elapsed:number};
 }

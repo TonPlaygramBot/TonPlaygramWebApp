@@ -5,6 +5,8 @@ import {royaleRecap} from './royaleRecap.mjs';
 import {royaleWeatherForRound} from './royaleWeather.mjs';
 import RoyaleWeeklyChallenges from './RoyaleWeeklyChallenges';
 import {RelayReadout} from './RelayReadout';
+import {RoyaleSprint,RoyaleTrailReview} from './RoyaleTrail';
+import {SECOND_WIND,STRIDE_METERS} from './royaleTrail.mjs';
 import {RoyaleMiniMap} from './RoyaleMiniMap';
 import {CarriedWeaponHud} from '../CarriedWeaponHud';
 import {WEAPON_BY_ID} from '../shared/weapons.mjs';
@@ -149,6 +151,7 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
     <small>{matchMode==='duo'?'One AI teammate and 28 rivals':'Turi alone against 29 rivals'}</small>
    </fieldset>
    <small className="tsc-relay-tip">Up to three timed relays appear as mint chevrons. Stay in the circle on foot for 1.5 s to restore HP, then armor.{matchMode==='duo'?' Nearby teammates also recover HP.':''}</small>
+   <small>Cover {STRIDE_METERS} m on foot in the zone for a second wind. Your next low-stamina sprint restores {SECOND_WIND} stamina once.</small>
    <small>Next conditions: {royaleWeatherForRound(nextWeatherRound.current)?.name}</small>
    <button type="button" onClick={start} disabled={!validRoyaleLoadout(loadout)}>Start match</button>
 
@@ -223,6 +226,7 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
      {recap.survivors!==null&&<div><dt>Opponents left</dt><dd>{recap.survivors}</dd></div>}
     </dl>
     {!!view?.royale?.relayCount&&<p>Relays secured · {view.royale.relayCount}/3{view.royale.relayShares>0?` · Ally heals ${view.royale.relayShares}`:''}</p>}
+    {view?.royale?.trail&&<RoyaleTrailReview trail={view.royale.trail} roads={WORLD.roads}/>}
     <button type="button" className="tsc-recap-primary" onClick={()=>restart(true)}>Play again · same loadout</button>
     <button type="button" onClick={()=>restart()}>Return to loadout</button>
     {recapReplayAvailable&&<button type="button" onClick={playRecapReplay}>Watch replay again</button>}
@@ -236,7 +240,10 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
    </div>:<MovementStick className="tsc-stick" label="Move or steer" disabled={false} deadzone={view.settings.joystickDeadzone}
     claim={(id,x,y)=>runtime.current?.input.pointerDown(id,'move',x,y)??false}
     release={id=>runtime.current?.input.pointerUp(id)}
-    move={(x,y)=>{if(runtime.current){runtime.current.input.touch.x=x;runtime.current.input.touch.y=y;}}}/>}
+    move={(x,y)=>{if(runtime.current){runtime.current.input.touch.x=x;runtime.current.input.touch.y=y;}}}>
+    {activeMatch&&onFoot&&view.royale?.trail&&<RoyaleSprint trail={view.royale.trail} stamina={view.body.stamina}
+     active={view.body.sprint} enabled={!!action('sprint')?.enabled} toggle={()=>runtime.current?.action('sprint')}/>}
+   </MovementStick>}
    {(interact||onFoot&&action('vault')?.enabled)&&<div className="tsc-context-action">
     {interact&&<button type="button" onClick={()=>runtime.current?.action('interact',interact.targetId)}>{interact.label}</button>}
     {onFoot&&action('vault')?.enabled&&<button type="button" onClick={()=>runtime.current?.action('vault')}>VAULT</button>}
@@ -266,7 +273,8 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
       <button type="button" className="tsc-slot-primary" disabled={!primary?.enabled} {...press('fire')}>{primary?.label??'FIRE'}</button>
     </div>
    </>}
-   {car&&<div className="tsc-actions"><button className="tsc-slot-primary" {...press('gas')}>Gas</button><button className="tsc-slot-jump" {...press('brake')}>Brake</button></div>}
+   {car&&<div className="tsc-actions"><button className="tsc-slot-primary" {...press('gas')}>Gas</button><button className="tsc-slot-jump" {...press('brake')}>Brake</button>
+    <button className="tsc-slot-secondary" {...press('reverse')}>Reverse</button></div>}
   </>}
  </main>;
 }

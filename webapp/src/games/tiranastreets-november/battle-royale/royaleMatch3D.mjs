@@ -1,5 +1,6 @@
 // Rules for computer entrants inside Tirana 27's local 3D arcade match.
 // Uses virtual game distances, the existing character controller and pickup state.
+import {RoyaleTrail} from './royaleTrail.mjs';
 import {RoyaleRelays} from './royaleRelay.mjs';
 import {RingCompass} from './royaleWalk.mjs';
 import {travelToRing} from './royaleTravel.mjs';
@@ -321,6 +322,7 @@ export class RoyaleMatch3D{
    if(ally)this.ally=bot;
   }
   sim.state.npcs=this.bots;
+  this.trail=new RoyaleTrail(sim,this.zone());
   if(!this.bots.some(b=>b!==this.ally)||this.mode==='duo'&&!this.ally)this.result='No valid opponent spawn points';
  }
  step(dt){
@@ -501,6 +503,7 @@ export class RoyaleMatch3D{
    // Use the live ring for re-entry and the approaching ring while safe.
    this.compass.step(sim,gap(p,center)>radius?{x,z,radius}:gap(p,future)>future.radius?future:null,this.time);
   }
+  this.trail.step(sim,{x,z,radius},this.time,this.relays.count,!!this.result||p.health<=0);
  }
  cueAlly(){
   if(!this.allyCueState()?.canCall)return false;
@@ -543,7 +546,9 @@ export class RoyaleMatch3D{
  }
  snapshot(){
   const p=this.sim.player,ally=this.ally,opponentsRemaining=this.bots.filter(b=>b!==ally&&b.health>0).length;
-  return {relay:this.relays.view,relayCount:this.relays.count,relayShares:this.relays.shared,
+  // An elimination can land between two match ticks, just before the runtime pauses.
+  if(this.result||p.health<=0)this.trail.step(this.sim,this.zone(),this.time,this.relays.count,true);
+  return {trail:this.trail.view,relay:this.relays.view,relayCount:this.relays.count,relayShares:this.relays.shared,
    mode:this.mode,remaining:opponentsRemaining+Number(p.health>0)+Number(!!ally&&ally.health>0),
    opponentsRemaining,ally:ally?{id:ally.id,health:ally.health,x:ally.x,z:ally.z}:null,allyCue:this.allyCueState(),
    result:this.result,winnerId:this.winnerId,playerEliminated:p.health<=0,playerExit:this.playerExit,elapsed:this.time};
