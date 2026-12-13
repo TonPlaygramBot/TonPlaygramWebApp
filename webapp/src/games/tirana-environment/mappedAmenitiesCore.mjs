@@ -1,3 +1,4 @@
+import {JASHARI} from './durresGardens.mjs';
 import {LOCAL_LIFE} from './localLifeData.mjs';
 import {insideRing} from './surfaceCore.mjs';
 import {STREET_LIFE} from '../tirana-street-life/streetLifeData.mjs';
@@ -15,4 +16,6 @@ export const LOCAL_FUEL=LOCAL_LIFE.sites.filter(s=>s.category==='fuel'&&!origina
  }
  return {...s,x,z,yaw,kind:'fuel-sign',width:3.2,signHeight:.85,mountHeight};
 });
-export const MAPPED_PARKS=LOCAL_LIFE.sites.filter(s=>s.category==='park'||s.category==='playground');
+// The generic centre-fit lands inside the mapped fountain at Sheshi Adem Jashari.
+export const MAPPED_PARKS=LOCAL_LIFE.sites.filter(s=>s.category==='park'||s.category==='playground')
+ .map(s=>s.id===JASHARI.park ? {...s,furnishingAnchor:JASHARI.bench} : s);

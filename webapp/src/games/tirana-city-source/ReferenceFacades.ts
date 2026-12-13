@@ -1,3 +1,4 @@
+import {operaPalace,OPERA_WAY} from './OperaPalace';
 import {centralArchitecture} from './CentralArchitecture';
 import {shallvaretFacadeDetails} from './ShallvaretFacadeDetails';
 import {pyramidKioskDetails} from './PyramidKioskDetails';
@@ -26,7 +27,8 @@ import {cityBusinessDetails} from './CityBusinessDetails';
 export class ReferenceFacades {
   readonly group=new T.Group();
   private entries:{group:T.Group;x:number;z:number}[]=[];
-  private materials=new Map<number,T.MeshStandardMaterial>();
+  private materials=new Map<number|string,T.MeshStandardMaterial>();
+  private opera?:ReturnType<typeof operaPalace>;
   private disposed=false;
   private mosque?:BlenderMosque;
   private parliament?:ParliamentEntrance;
@@ -49,6 +51,18 @@ export class ReferenceFacades {
       const group=new T.Group(),height=b.visualHeightSource?b.h:profile.height??b.h;
       group.name=profile.name;group.userData={osmWay:b.id,site:b.site,reference:profile.source,referenceDate:profile.date,
         geometryAccuracy:'Original interpretation on retained footprint; dimensions not surveyed'};
+      if(b.id===OPERA_WAY){
+        this.opera=operaPalace(b.p,height);
+        if(this.opera){
+          for(const mesh of this.opera.meshes){
+            this.materials.set(mesh.name,mesh.material);
+            group.add(mesh);
+          }
+          this.group.add(group);
+          this.entries.push({group,...this.opera.centre});
+          continue;
+        }
+      }
       if(profile.style==='namazgja'){
         this.mosque=new BlenderMosque(group,b.p);this.group.add(group);
         this.entries.push({group,x:b.p.reduce((s,p)=>s+p[0],0)/b.p.length,z:b.p.reduce((s,p)=>s+p[1],0)/b.p.length});continue;
@@ -195,33 +209,6 @@ export class ReferenceFacades {
           }
           continue;
         }
-        if(profile.style==='culture'&&e.nx<-.7&&e.length>30){
-          // Two-storey public portico: separate bays, tall ground glass and
-          // the stone spandrel. Keep the colonnade on this retained OSM edge.
-          const count=Math.max(2,Math.round(e.length/5)),pitch=e.length/count;
-          const glass=0x425864,bronze=0x635747;
-          wall(e,0x927c70,e.length/2,height*.46,e.length,height*.84,.08,.09);
-          wall(e,profile.trim,e.length/2,.20,e.length,.40,.40,.25);
-          wall(e,profile.trim,e.length/2,height*.43,e.length,.56,.18,.16);
-          wall(e,profile.trim,e.length/2,height-.7,e.length,1.4,1.7,.7);
-          for(let i=0;i<count;i++){
-            const u=(i+.5)*pitch,w=pitch-.85;
-            wall(e,glass,u,height*.20,w,height*.33,.08,.17);
-            wall(e,glass,u,height*.62,w,height*.21,.08,.17);
-            for(const d of [-.25,0,.25]){
-              wall(e,bronze,u+d*w,height*.20,.055,height*.33,.055,.24);
-              wall(e,bronze,u+d*w,height*.62,.045,height*.21,.055,.24);
-            }
-            wall(e,bronze,u,height*.28,w,.055,.055,.24);
-            wall(e,profile.trim,u,height*.512,w+.12,.18,.22,.18);
-          }
-          for(let i=0;i<=count;i++){
-            const u=Math.max(.44,Math.min(e.length-.44,i*pitch));
-            wall(e,profile.trim,u,height*.464,.70,height*.928,.76,.8);
-            wall(e,profile.trim,u,.30,.86,.28,.94,.8);
-          }
-          continue;
-        }
         const count=Math.max(1,Math.round(e.length/(profile.style==='police'?3.1:3.8)));
         const pitch=e.length/count;
         for(let y=1.9;y<height-1;y+=profile.floor){
@@ -280,6 +267,14 @@ export class ReferenceFacades {
       this.group.add(group);this.entries.push({group,x:b.p.reduce((s,p)=>s+p[0],0)/b.p.length,z:b.p.reduce((s,p)=>s+p[1],0)/b.p.length});
     }
   }
-  update(viewer?:{x:number;z:number},battery=false){if(!viewer||this.disposed)return;this.podium?.update(viewer,battery);this.mosque?.update(viewer,battery);for(const entry of this.entries)entry.group.visible=Math.hypot(entry.x-viewer.x,entry.z-viewer.z)<2400;}
-  dispose(){if(this.disposed)return;this.disposed=true;this.podium?.dispose();this.mosque?.dispose();this.parliament?.dispose();this.group.removeFromParent();this.group.traverse(o=>{if(o instanceof T.Mesh||o instanceof T.LineSegments){o.geometry.dispose();if(o instanceof T.LineSegments)(o.material as T.Material).dispose();}});this.materials.forEach(m=>m.dispose());this.group.clear();}
+  update(viewer?:{x:number;z:number},battery=false){
+    if(!viewer||this.disposed)return;
+    this.podium?.update(viewer,battery);this.mosque?.update(viewer,battery);
+    if(this.opera){
+      const {centre,fine}=this.opera;
+      fine.visible=Math.hypot(centre.x-viewer.x,centre.z-viewer.z)<(battery?105:245);
+    }
+    for(const entry of this.entries)entry.group.visible=Math.hypot(entry.x-viewer.x,entry.z-viewer.z)<2400;
+  }
+  dispose(){if(this.disposed)return;this.disposed=true;this.opera?.grain.dispose();this.podium?.dispose();this.mosque?.dispose();this.parliament?.dispose();this.group.removeFromParent();this.group.traverse(o=>{if(o instanceof T.Mesh||o instanceof T.LineSegments){o.geometry.dispose();if(o instanceof T.LineSegments)(o.material as T.Material).dispose();}});this.materials.forEach(m=>m.dispose());this.group.clear();}
 }

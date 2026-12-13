@@ -1,7 +1,7 @@
 import {pikLotiUpperParts} from '../tirana-tabakeve/pikLotiVolume.mjs';
 import {OBSERVED_HEIGHTS} from '../tirana-city-source/neighbourhoodProfiles.mjs';
 import * as T from 'three';
-import {cutChannels,surfaceGeometry} from '../tirana-environment/riverGeometry';
+import {neighbourhoodCover} from './lanaBankCover';
 import {MappedBuildingCells} from './MappedBuildingCells';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {petroGorenjeUpperParts} from '../tirana-tabakeve/petroGorenjeUpperParts.mjs';
@@ -51,10 +51,8 @@ export class MappedNeighbourhood {
    const p=feature.p,t=feature.tags;
    if(p.every((v:number[])=>v[0]>=-805&&v[0]<=660&&v[1]>=-380&&v[1]<=1150))continue;
    const cover=t.man_made==='reservoir_covered',c=cover?0xb0b2a6:t.leisure==='pitch'?0x536f4d:t.amenity==='marketplace'?0xb5aa8d:0x788360;
-   const shape=new T.Shape(p.map((v:number[])=>new T.Vector2(v[0],-v[1])));
-   for(const h of feature.holes??[])shape.holes.push(new T.Path(h.map((v:number[])=>new T.Vector2(v[0],-v[1]))));
    if(!surfaces.has(c))surfaces.set(c,[]);
-   for(const rings of cutChannels(p,feature.holes??[]))surfaces.get(c)!.push(surfaceGeometry(rings,cover?.18:.05));
+   surfaces.get(c)!.push(...neighbourhoodCover(feature.id,p,feature.holes??[],cover?.18:.05));
   }
   for(const [color,parts] of surfaces){const geo=mergeGeometries(parts);parts.forEach(p=>p.dispose());if(!geo)continue;const mat=new T.MeshStandardMaterial({color,roughness:.95});this.materials.push(mat);const mesh=new T.Mesh(geo,mat);mesh.receiveShadow=true;this.group.add(mesh);}
   const waterMaterial=new T.MeshStandardMaterial({color:0x557a70,roughness:.3,metalness:.2});this.materials.push(waterMaterial);

@@ -11,3 +11,4 @@ export function bridgeRailSections(road, clear=()=>true) {
   }
   return sections;
 }
+export {lanaBridgeDeck} from './lanaBridgeDecks.mjs';

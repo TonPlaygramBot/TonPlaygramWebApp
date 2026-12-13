@@ -214,29 +214,70 @@ function pyramidGroundPavilion(b,detail,x,z,w,h,d,material,yaw,style){
     }else face(material,a,low+.07,c,low+.12,trim);
   }
 }
+// Each stair has two exposed quads and two triangular returns. The sloping
+// shell closes the underside. Continuous skirts meet it along diagonal edges.
+function pyramidFlight(b,yaw,width,steps){
+  const diagonal=Math.max(Math.abs(Math.sin(yaw)),Math.abs(Math.cos(yaw)));
+  const at=(side,i,top=i)=>turn([side*width/2,18*top/steps+.192,(29-22*i/steps)/diagonal],yaw);
+  for(let i=0;i<steps;i++){
+    const a=at(-1,i),d=at(1,i),left=at(-1,i,i+1),right=at(1,i,i+1);
+    const backLeft=at(-1,i+1),backRight=at(1,i+1);
+    b.quad('pale',a,d,right,left);
+    b.quad('pale',left,right,backRight,backLeft);
+    b.tri('pale',a,left,backLeft);
+    b.tri('pale',d,backRight,right);
+  }
+  if(diagonal<.9){
+    const seam=(side,t)=>turn([side*width/2,.18+18*t,(29-22*t)/diagonal-width/2-.03],yaw);
+    for(const side of [-1,1]){
+      const a=at(side,0),d=at(side,steps),lo=seam(side,0),hi=seam(side,1);
+      if(side>0)b.quad('pale',lo,hi,d,a);
+      else b.quad('pale',lo,a,d,hi);
+    }
+  }
+}
+
+// All muntins taper with their glazed roof bay, on the same sloping plane.
+// Separate depths keep the intersections stable when circling the building.
+function pyramidRoofBay(b,yaw,sign,detail){
+  const point=(u,t,lift)=>turn([sign*(14-10.62*t)+u*(4-3.03*t),.22+18*t+lift,29.04-22*t],yaw);
+  function panel(material,l,r,start,end,lift){
+    b.quad(material,point(l,start,lift),point(r,start,lift),point(r,end,lift),point(l,end,lift));
+  }
+  panel('glass',-1,1,0,1,0);
+  // Raised concrete returns keep the eight lanterns distinct in silhouette,
+  // even when the distant mesh drops the thin glazing bars.
+  for(const side of [-1,1]){
+    const inner=side*.98,outer=side*1.055;
+    panel('pale',Math.min(inner,outer),Math.max(inner,outer),0,1,.18);
+    for(const u of [inner,outer]){
+      const t=(u===inner)===(side===1)?1:0;
+      b.quad('pale',point(u,t,-.09),point(u,1-t,-.09),point(u,1-t,.18),point(u,t,.18));
+    }
+  }
+  if(!detail)return;
+  for(const u of [-.94,0,.94])panel('pale',u-.017,u+.017,0,1,.061);
+  for(let i=1;i<=12;i++){
+    const t=i/13;
+    panel('pale',-1,1,t-.0021,t+.0021,.032);
+  }
+}
+
 function pyramid(b,detail){
   b.frustum('pale',58,58,.18,18,14,14);
-  for(let side=0;side<4;side++)for(const sign of [-1,1]){
-    const yaw=side*Math.PI/2;
-    b.quad('glass',...[[sign*14-4,.22,29.04],[sign*14+4,.22,29.04],[sign*3.38+.97,18.22,7.04],[sign*3.38-.97,18.22,7.04]].map(p=>turn(p,yaw)));
-  }
+  for(let side=0;side<4;side++)for(const sign of [-1,1])pyramidRoofBay(b,side*Math.PI/2,sign,detail);
   b.box('pale',15,.6,15,0,18.5,0);
   // MVRDV's public renovation retains one uninterrupted slide slope and
   // places separate coloured rooms in/above the concrete shell. Approximate
   // local composition, not a claim of a measured pavilion plan.
   for(let side=0;side<8;side++){
-    const yaw=side*Math.PI/4,diagonal=Math.max(Math.abs(Math.sin(yaw)),Math.abs(Math.cos(yaw)));
+    const yaw=side*Math.PI/4;
     if(side===2){
       const slope=(x,y,z)=>turn([x,y,z],yaw);
       b.quad('pale',slope(-1.9,.30,29.2),slope(1.9,.30,29.2),slope(1.9,18.30,7.1),slope(-1.9,18.30,7.1));
       continue;
     }
-    const steps=detail?46:12;
-    for(let n=0;n<steps;n++){
-      const t=n/steps;
-      const p=turn([0,.3+18*t+(18/steps)/2,(29-22*t)/diagonal+.17],yaw);
-      b.box('pale',side%2?3.1:5.7,18/steps+.03,22/(steps*diagonal)+.1,...p,yaw);
-    }
+    pyramidFlight(b,yaw,side%2?3.1:5.7,detail?86:18);
   }
   // Cool shaded glass inside the upper deck replaces the blank roof top.
   b.box('glass',5.1,.09,4.1,0,18.86,1.2);
@@ -253,6 +294,14 @@ function pyramid(b,detail){
     const face=(u,v,q)=>add(turn([u,v,q],yaw),[x,y,z]);
     const depth=d/2+.065;
     b.box('glass',w*.73,h*.68,.08,...face(0,h*.48,depth),yaw);
+    // Side lights face the two adjacent flights, with narrow reveals in
+    // the same painted frame. Keep the back of each room solid.
+    for(const side of [-1,1]){
+      const pane=(u,v,offset)=>face(side*(w/2+offset),h*v,-side*d*u);
+      for(const [l,r] of [[-.32,-.011],[.011,.32]])
+        b.quad('glass',pane(l,.24,.016),pane(r,.24,.016),pane(r,.81,.016),pane(l,.81,.016));
+      b.quad(m,pane(-.34,.24,.12),pane(.34,.24,.12),pane(.34,.24,0),pane(-.34,.24,0));
+    }
     if(detail){
       for(const offset of [-.23,0,.23])b.box(m,.065,h*.68,.075,...face(w*offset,h*.48,depth+.042),yaw);
       b.box(m,w*.74,.08,.10,...face(0,h*.145,depth+.042),yaw);

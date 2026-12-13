@@ -68,7 +68,7 @@ export class LandscapeVisuals {
     const mapped=WORLD.waterAreas?.filter((area):area is typeof area & {id:string}=>
       'id' in area && typeof area.id==='string');
     this.lakes=new MappedLakes(mapped);this.group.add(this.lakes.group);
-    this.infrastructure=new InfrastructureLayer(loadTextures,blocked);
+    this.infrastructure=new InfrastructureLayer(loadTextures,blocked).useLandscapeMaterials(this.materials);
     this.lighting=new UrbanLighting(blocked);
     this.group.add(this.infrastructure.group,this.lighting.group);
     if(loadTextures){this.watercraft=new LanaWatercraft();this.group.add(this.watercraft.group);}
@@ -82,7 +82,7 @@ export class LandscapeVisuals {
     const mesh=new T.Mesh(geometry,material);mesh.name=name;mesh.receiveShadow=true;this.group.add(mesh);
   }
   update(viewer:{x:number;z:number},seconds:number,battery:boolean,environment?:{night?:number;daylight?:number;hour?:number}){
-    if(this.dead)return;this.time.value=seconds;this.drainage.update(viewer,battery);this.lakes.update(viewer,seconds,battery);this.infrastructure.update(viewer,seconds,battery);this.lighting.update(viewer,seconds,battery,environment);this.aprons.update(viewer,seconds,battery);this.watercraft?.update(viewer,seconds,battery);
+    if(this.dead)return;this.time.value=seconds;this.drainage.update(viewer,battery);this.lakes.update(viewer,seconds,battery);this.infrastructure.update(viewer,seconds,battery,environment?.night);this.lighting.update(viewer,seconds,battery,environment);this.aprons.update(viewer,seconds,battery);this.watercraft?.update(viewer,seconds,battery);
   }
   dispose(){
     if(this.dead)return;this.dead=true;

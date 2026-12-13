@@ -1,4 +1,4 @@
-import {bridgeRailSections} from './infrastructureCore.mjs';
+import {bridgeRailSections,lanaBridgeDeck} from './infrastructureCore.mjs';
 import {CHANNEL_LINER_RUN} from './riverShapeCore.mjs';
 import * as T from 'three';
 import {clearRoadSegment} from '../tiranastreets/shared/streetSafety.mjs';
@@ -81,6 +81,43 @@ export function lanaBridgeSupports(r:Road) {
   return result;
 }
 
+/** The unit cube UVs otherwise stretch one board or tile over a 30 m
+ * span. Keep all PBR channels aligned in metres, including the soffit,
+ * headwalls and side faces. Terrain displacement happens afterwards. */
+function bridgeSurface(material:T.MeshStandardMaterial,repeat:number){
+  material.userData.bridgeRepeat=repeat;
+  material.customProgramCacheKey=()=>'bridge-metres-v1';
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.bridgeRepeat={value:repeat};
+    shader.vertexShader='uniform float bridgeRepeat;\n'+shader.vertexShader.replace('#include <uv_vertex>',`
+      #include <uv_vertex>
+      #ifdef USE_INSTANCING
+        vec3 bridgeSize=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
+        vec2 bridgeUV=uv*(abs(normal.y)>.5?bridgeSize.xz:abs(normal.x)>.5?bridgeSize.zy:bridgeSize.xy)/bridgeRepeat;
+        #ifdef USE_MAP
+          vMapUv=bridgeUV;
+        #endif
+        #ifdef USE_NORMALMAP
+          vNormalMapUv=bridgeUV;
+        #endif
+        #ifdef USE_ROUGHNESSMAP
+          vRoughnessMapUv=bridgeUV;
+        #endif
+      #endif
+    `);
+  };
+  return material;
+}
+
+function bridgeMaterials(source:EnvironmentMaterials,loadAssets:boolean){
+  return {
+    concrete:bridgeSurface(source.create('rough_concrete',0xb7b9b0),2.45),
+    paving:bridgeSurface(source.create('concrete_pavement',loadAssets?0xffffff:0x988d7e),1.8),
+    wood:bridgeSurface(source.create('weathered_brown_planks',loadAssets?0xffffff:0x816045),3),
+    asphalt:bridgeSurface(source.create('asphalt_02',loadAssets?0xffffff:0x676663),3.7),
+  };
+}
+
 type Cell = {x:number;z:number;roads:Road[];object?:T.Group;used:number};
 /** All mapped bridge segments are represented. Street simulation still uses its
  * flat datum: no unverified flyover elevation is applied to a driveable lane. */
@@ -88,9 +125,8 @@ type RailPiece=(typeof RAILINGS)[number]&{y?:number};
 export class InfrastructureLayer {
   readonly group=new T.Group();
   private surfaces:EnvironmentMaterials;
-  private concrete:T.MeshStandardMaterial;
-  private paving:T.MeshStandardMaterial;
-  private wood:T.MeshStandardMaterial;
+  private finishes?:ReturnType<typeof bridgeMaterials>;
+  private marker=new T.MeshStandardMaterial({color:0xf0deae,emissive:0xffbc72,emissiveIntensity:0,roughness:.27});
   private steel=new T.MeshStandardMaterial({color:0x465352,metalness:.72,roughness:.42});
   private bridgeFinish=new T.MeshStandardMaterial({metalness:.27,roughness:.64});
   private reflectors=new T.MeshStandardMaterial({color:0xd5cbb5,roughness:.35});
@@ -107,12 +143,10 @@ export class InfrastructureLayer {
   private pedestrianMeshes:T.InstancedMesh[]=[];
   private dead=false;private last=-Infinity;private tick=0;
   private railBins=new Map<string,RailPiece[]>();
-  constructor(loadAssets=true, private blocked?: (x:number,z:number,pad:number)=>boolean){
+  constructor(private loadAssets=true, private blocked?: (x:number,z:number,pad:number)=>boolean){
     this.group.name='Tirana:mapped-bridges-and-roadside-ironwork';
     this.surfaces=new EnvironmentMaterials(loadAssets);
-    this.concrete=this.surfaces.create('rough_concrete',0xb7b9b0);
-    this.paving=this.surfaces.create('concrete_pavement');
-    this.wood=this.surfaces.create('weathered_brown_planks');
+    this.marker.name='Lana · recessed bridge markers';
     const bins=new Map<string,Cell>();
     const roads=WORLD.roads.filter(r=>r.bridge&&!r.tunnel&&Math.hypot(r.b[0]-r.a[0],r.b[1]-r.a[1])>.2);
     for(const road of roads){
@@ -177,7 +211,14 @@ export class InfrastructureLayer {
       g.scene.traverse(o=>{if(o instanceof T.Mesh){if(o.geometry!==this.railGeometry)o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])m.dispose();}});
     },undefined,()=>{if(!this.dead)this.group.userData.railAssetError=true;});
   }
+  /** Share the landscape's texture cache when present. It already loads
+   * the same asphalt, concrete and pavement maps for the river and aprons. */
+  useLandscapeMaterials(source:EnvironmentMaterials){
+    this.finishes??=bridgeMaterials(source,this.loadAssets);
+    return this;
+  }
   private build(cell:Cell){
+    const {concrete,paving,wood,asphalt}=this.finishes??=bridgeMaterials(this.surfaces,this.loadAssets);
     const root=new T.Group(),batches=new Map<T.Material,T.Matrix4[]>();
     const box=(material:T.Material,x:number,y:number,z:number,w:number,h:number,d:number,yaw:number)=>{
       this.dummy.position.set(x,y,z);this.dummy.rotation.set(0,yaw,0);this.dummy.scale.set(w,h,d);this.dummy.updateMatrix();
@@ -191,37 +232,88 @@ export class InfrastructureLayer {
     for(const r of cell.roads){
       const dx=r.b[0]-r.a[0],dz=r.b[1]-r.a[1],length=Math.hypot(dx,dz),yaw=Math.atan2(dx,dz),nx=dz/length,nz=-dx/length;
       const x=(r.a[0]+r.b[0])/2,z=(r.a[1]+r.b[1])/2,sidewalk=r.walk?.12:1.25,half=r.w/2+sidewalk;
-      box(this.concrete,x,-.16,z,half*2,.6,length+.06,yaw);
-      if(r.walk)box((r as any).tags?.surface==='wood'?this.wood:this.paving,x,.155,z,r.w,.03,length,yaw);
+      box(concrete,x,-.16,z,half*2,.6,length+.06,yaw);
+      const deck=lanaBridgeDeck(r);
+      if(r.walk){
+        const finish=deck?.surface??('tags' in r?(r.tags as {surface?:string}|undefined)?.surface:undefined);
+        const material=finish==='wood'?wood:finish==='concrete'?concrete:finish==='asphalt'?asphalt:paving;
+        box(material,x,.155,z,r.w,.03,length,yaw);
+      }
       for(const side of [-1,1]){
-        if(!r.walk)box(this.paving,x+nx*side*(r.w/2+.64),.19,z+nz*side*(r.w/2+.64),1.24,.1,length,yaw);
+        if(!r.walk)box(paving,x+nx*side*(r.w/2+.64),.19,z+nz*side*(r.w/2+.64),1.24,.1,length,yaw);
       }
       const river=WATER_PATHS.find(p=>p.line.some((b,i)=>i>0&&segmentDistance(x,z,p.line[i-1],b)<p.width/2+8));
+      // Metal landing strips sit entirely within these two continuous
+      // shared paths, never on the parallel cycleways or over an approach.
+      const timber=deck?.way===459034652,etc=deck?.way===176211265;
+      if(timber||etc){
+        for(const side of [-1,1]){
+          const across=side*(r.w/2-.063),along=side*(length/2-.14);
+          detail(timber?0x664934:0xb0a691,x+nx*across,.174,z+nz*across,.126,.012,length,yaw);
+          for(const k of [-.035,.035]){
+            detail(k<0?0x747b79:0x3c4343,x+dx*(along+k)/length,.176,z+dz*(along+k)/length,r.w-.26,.016,.052,yaw);
+          }
+        }
+      }
+      // The bridge parapet is centred on the concrete slab edge for a
+      // walk, and on the raised sidewalk edge for a vehicle bridge.
+      const baseY=r.walk?.14:.24;
+      let previous:number[]|undefined;
       for(const rail of bridgeRailSections(r,clearRoadSegment)){
         const [px,pz]=rail.a,[qx,qz]=rail.b;
         if(this.blocked?.((px+qx)/2,(pz+qz)/2,rail.length/2+.08))continue;
         for(const height of [.67,1.32])box(this.steel,(px+qx)/2,height,(pz+qz)/2,.065,.065,rail.length,rail.yaw);
-        for(const [x,z] of [rail.a,rail.b])box(this.steel,x,.79,z,.075,1.08,.075,rail.yaw);
+        // Consecutive bays share their end post. Test actual coordinates
+        // so a clipped bay or a road entrance always keeps its end shoe.
+        const joined=previous&&previous[0]===px&&previous[1]===pz;
+        for(const [x,z] of joined?[rail.b]:[rail.a,rail.b]){
+          box(this.steel,x,(baseY+1.33)/2,z,.075,1.33-baseY,.075,rail.yaw);
+          if(river?.lana||deck)detail(0x394645,x,baseY+.058,z,.136,.116,.14,rail.yaw);
+        }
+        previous=rail.b;
         if(rail.index%3===0)box(this.reflectors,px,1.05,pz,.085,.15,.045,rail.yaw);
-        if(river?.lana){
+        if(river?.lana||deck){
           // Fine rails use the very same accepted runs as collision and
           // racing exclusions. Leave gaps in front of every road entrance.
           const cx=(px+qx)*.5,cz=(pz+qz)*.5;
-          detail(0x657876,cx,1.36,cz,.09,.032,rail.length,rail.yaw);
+          detail(timber?0x966e4a:etc?0xb0302c:0x657876,cx,1.36,cz,timber?.124:.09,timber?.072:.032,rail.length,rail.yaw);
           detail(0x344848,cx,.356,cz,.047,.055,rail.length,rail.yaw);
-          detail(0x394645,px,.28,pz,.136,.116,.14,rail.yaw);
+          if(deck?.lit&&rail.index%3===1&&rail.length>.95){
+            // A shielded warm insert under the rail. No point lights,
+            // freestanding poles or extra interaction/collision shapes.
+            detail(0x31393a,cx,1.255,cz,.077,.074,.62,rail.yaw);
+            box(this.marker,cx,1.247,cz,.081,.032,.53,rail.yaw);
+          }
+          if(timber||etc){
+            // Fillet under the cap, nested end collars, plus a
+            // transverse wooden lower rail or ETC arch-coloured spindles.
+            detail(timber?0x825a3b:0x922621,cx,.674,cz,.081,.09,rail.length,rail.yaw);
+            detail(0x89918a,px,1.29,pz,.114,.104,.088,rail.yaw);
+          }
           const posts=Math.floor(rail.length/.29);
           for(let i=1;i<=posts;i++){
             const t=i/(posts+1);
-            detail(0x455e5c,px+(qx-px)*t,.832,pz+(qz-pz)*t,.026,.945,.024,rail.yaw);
+            detail(etc?0x95312c:timber?0x544d42:0x455e5c,px+(qx-px)*t,.832,pz+(qz-pz)*t,.026,.945,.024,rail.yaw);
           }
         }
       }
       if(river){
         const base=river.lana?BED_LEVEL:-1.55,height=-.46-base;
         const supports=river.lana?lanaBridgeSupports(r):[.035,.965];
-        for(const t of supports)box(this.concrete,r.a[0]+dx*t,base+height/2,r.a[1]+dz*t,half*2,height,.7,yaw);
-        for(const side of [-1,1])box(this.concrete,x+nx*side*half*.65,-.59,z+nz*side*half*.65,.42,.3,length,yaw);
+        for(const t of supports){
+          const ax=r.a[0]+dx*t,az=r.a[1]+dz*t;
+          box(concrete,ax,base+height/2,az,half*2,height,.7,yaw);
+          if(deck&&river.lana){
+            // Within the existing end support's footprint, under the
+            // fascia. Expose only the end faces of the bearing course.
+            for(const side of [-1,1]){
+              const ex=ax+nx*side*half,ez=az+nz*side*half;
+              detail(0x4a514f,ex,-.525,ez,.042,.128,.6,yaw);
+              detail(0x98978b,ex,-.664,ez,.067,.15,.68,yaw);
+            }
+          }
+        }
+        for(const side of [-1,1])box(concrete,x+nx*side*half*.65,-.59,z+nz*side*half*.65,.42,.3,length,yaw);
         if(river.lana){
           // Overhang coping, recessed shadow course, flanged stringers
           // and cross members remain underneath the existing deck.
@@ -241,7 +333,10 @@ export class InfrastructureLayer {
         }
       }
     }
-    for(const [material,matrices] of batches){const mesh=new T.InstancedMesh(this.unit,material,matrices.length);matrices.forEach((m,i)=>mesh.setMatrixAt(i,m));mesh.computeBoundingSphere();mesh.receiveShadow=true;mesh.castShadow=true;root.add(mesh);}
+    for(const [material,matrices] of batches){const mesh=new T.InstancedMesh(this.unit,material,matrices.length);matrices.forEach((m,i)=>mesh.setMatrixAt(i,m));mesh.computeBoundingSphere();mesh.receiveShadow=true;mesh.castShadow=material!==this.marker;
+      if(material===this.marker){mesh.name=this.marker.name;mesh.raycast=()=>{};}
+      root.add(mesh);
+    }
     if(details.length){
       const mesh=new T.InstancedMesh(this.unit,this.bridgeFinish,details.length),color=new T.Color();
       mesh.name='Lana · bridge fascia and metalwork';
@@ -251,8 +346,9 @@ export class InfrastructureLayer {
     }
     return root;
   }
-  update(viewer:{x:number;z:number},seconds:number,battery=false){
+  update(viewer:{x:number;z:number},seconds:number,battery=false,night=0){
     if(this.dead||seconds>=this.last&&seconds-this.last<.25)return;this.last=seconds;this.tick++;
+    this.marker.emissiveIntensity=1.7*T.MathUtils.clamp(night,0,1);
     const distance=(c:Cell)=>Math.hypot(c.x-viewer.x,c.z-viewer.z);
     const selected=this.cells.filter(c=>distance(c)<(battery?650:1100)).sort((a,b)=>distance(a)-distance(b)).slice(0,battery?18:36),keep=new Set(selected);let budget=3;
     for(const c of selected){if(!c.object&&budget-->0){c.object=this.build(c);this.group.add(c.object);}c.used=this.tick;}
@@ -261,7 +357,7 @@ export class InfrastructureLayer {
       const d=distance(c);
       c.object.traverse(o=>{
         if(!(o instanceof T.Mesh))return;
-        if(o.material===this.bridgeFinish)o.visible=d<(battery?235:410);
+        if(o.material===this.bridgeFinish||o.material===this.marker)o.visible=d<(battery?235:410);
         else o.castShadow=!battery&&d<200;
       });
     }
@@ -294,5 +390,5 @@ export class InfrastructureLayer {
   dispose(){if(this.dead)return;this.dead=true;
     for(const mesh of this.pedestrianMeshes){mesh.geometry.dispose();mesh.dispose();}
     this.pedestrianSteel.dispose();this.pedestrianBays=[];this.pedestrianMeshes=[];
-    this.cells.forEach(c=>this.release(c));this.rails.dispose();this.mappedGuards.dispose();this.guardGeometry.dispose();this.guardSteel.dispose();this.group.clear();this.group.removeFromParent();this.railGeometry.dispose();this.unit.dispose();this.bridgeFinish.dispose();this.steel.dispose();this.reflectors.dispose();this.surfaces.dispose();this.cells=[];this.railBins.clear();}
+    this.cells.forEach(c=>this.release(c));this.rails.dispose();this.mappedGuards.dispose();this.guardGeometry.dispose();this.guardSteel.dispose();this.group.clear();this.group.removeFromParent();this.railGeometry.dispose();this.unit.dispose();this.marker.dispose();this.bridgeFinish.dispose();this.steel.dispose();this.reflectors.dispose();this.surfaces.dispose();this.finishes=undefined;this.cells=[];this.railBins.clear();}
 }

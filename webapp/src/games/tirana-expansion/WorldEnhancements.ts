@@ -116,7 +116,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.group.add(this.dimensionalSigns.group,this.regionalArchitecture.group,this.housing.group,this.eastern.group);
     this.cityCompletion=new CityCompletionLayer(options, undefined, options.soloSignals, options.mapTree);
     this.facadeCompletion=new FacadeCompletionLayer(undefined,groundWorld.buildings);
-    this.junctionDetails=new UrbanJunctionDetails(options.track);
+    this.junctionDetails=new UrbanJunctionDetails(options.track,WORLD);
     this.group.add(this.tabakeve.group,this.monuments.group,this.junctionDetails.group);
     const raceRibbon=options.track?ribbonExclusion(options.track):undefined;
     this.lanaBanks=new LanaBanks(raceRibbon);
@@ -228,7 +228,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.facadeCompletion.update(seconds,viewer,battery);
     this.tabakeve.update(seconds,viewer,battery);
     this.monuments.update(viewer,battery);
-    this.junctionDetails.update(viewer,battery);
+    this.junctionDetails.update(viewer,battery,seconds);
   }
   override retire() {
     this.regionalArchitecture.retire();
