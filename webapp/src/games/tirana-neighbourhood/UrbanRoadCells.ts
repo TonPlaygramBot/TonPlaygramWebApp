@@ -1,3 +1,6 @@
+import {attachedSide,CrossingSlopes,CurbBatch,CURB_STYLE,PATH_LEVEL} from './sidewalkLevels';
+import {SIDEWALK_HEIGHT} from '../tiranastreets/shared/streetLayout.mjs';
+import {STREET_DETAILS} from '../tirana-street-detail/sharedRoadDetails.mjs';
 import {CITY_RADIUS, CITY_CACHE, runCityWork} from '../tiranastreets/renderSettings';
 import {appendGroundTriangle,drapeGeometry} from '../tirana-east/drapeGeometry';
 import {urbanDistance} from '../tirana-east/terrainCore.mjs';
@@ -83,6 +86,17 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
      vec3 palette; vec2 tile; float stagger;
      float across=vCorridorMaterial.y;
      float aa=clamp(fwidth(across),.001,.5);
+     if(style>${(CURB_STYLE-.5).toFixed(1)}){
+      // Carry the 96 cm top joints over the bevel and down the face.
+      float along=vPaving.x/.96;
+      float cut=abs(fract(along+.5)-.5)*.96;
+      float spread=clamp(fwidth(vPaving.x),.001,.16);
+      float joint=1.-smoothstep(.004,.014+spread,cut);
+      float fade=1.-smoothstep(.02,.11,spread);
+      float wash=smoothstep(.032,.16,vPaving.y);
+      float hue=fract(floor(along)*.38197)-.5;
+      return vec3(1.42,1.43,1.41)*(1.-.42*wash+fade*(.18*hue-.48*joint));
+     }
      if(style>25.5){
       // Surface selection is per clipped side. Asphalt paths and verge
       // strips have no regular joints. Pavers retain the granite edge.
@@ -304,7 +318,7 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
    shader.fragmentShader=warpAsphaltUV(shader.fragmentShader,T.ShaderChunk,'vUrbanSurface','vStreetBands');
   }
  };
- material.customProgramCacheKey=()=> `tirana-shared-street-weathering-v11-${pavement?'pavement':'asphalt'}`;
+ material.customProgramCacheKey=()=> `tirana-shared-street-weathering-v12-${pavement?'pavement':'asphalt'}`;
 }
 
 /** One surface owner for the complete city. Cheap asphalt reaches the horizon;
@@ -321,6 +335,7 @@ export class UrbanRoadCells {
  private viewer={x:Infinity,z:Infinity};private battery?:boolean;
  private jobs=new CellWorkQueue();
  private roadTurns=0;
+ private slopes?:CrossingSlopes;
  private opening?:{district:District;mesh:T.Mesh};
  private asphalt=new T.MeshStandardMaterial({color:0x777b78,roughness:URBAN_ASPHALT.roughness,metalness:URBAN_ASPHALT.metalness});
  private pavement=new T.MeshStandardMaterial({color:0xb5afa3,roughness:.92});
@@ -524,20 +539,32 @@ export class UrbanRoadCells {
  private clip(ring:number[][],cell:Cell){
   const clipped=clipRingToBounds(ring,cell.bounds);return clipped.length>=3?[[clipped]]:[];
  }
+ // Visible geometry for the shared presentation-height sampler. Only
+ // corridorMaterial profile 1 (codes 32–63) is an attached sidewalk top.
+ raisedPavingAt(x:number,z:number):T.BufferGeometry|undefined {
+  const cell=this.cells.get(`${Math.floor(x/240)}:${Math.floor(z/240)}`);
+  if(cell?.root?.visible && cell.paving?.visible && cell.paving.geometry.hasAttribute('position'))return cell.paving.geometry;
+ }
  private *buildPaving(cell:Cell):Generator<void,void>{
   const parts:T.BufferGeometry[]=[];
   try{
    prepareRoadSurfaceIndex();
+   const sides=new CurbBatch(cell.bounds,PAVEMENT_REPEAT_METRES,
+    this.slopes??=new CrossingSlopes(WORLD.roads,STREET_DETAILS.decals));
    for(const r of cell.roads){
     // InfrastructureLayer owns elevated bridge sidewalks and pedestrian decks.
-    {const ring=generatedPavingRing(r,this.bends),frame=ring&&pavementFrame(r);if(ring)
+    const ring=generatedPavingRing(r,this.bends);
+    if(ring){
+     const frame=pavementFrame(r),base=streetSurfaceStyle(r,true),projection=streetProjection(r,base);
      for(const polygon of this.clip(ring,cell))for(const dry of cutChannels(polygon[0],polygon.slice(1)))
       for(const cleared of cutRoads(dry)){
-       const geometry=drapeGeometry(surfaceGeometry(cleared,.075,PAVEMENT_REPEAT_METRES),PAVEMENT_REPEAT_METRES);
+       const first=cleared[0][0];
+       const right=projection&&first?first[0]*projection.x+first[1]*projection.z+projection.bias>0:undefined;
+       const raised=attachedSide(frame,right);
+       const geometry=drapeGeometry(surfaceGeometry(cleared,raised?SIDEWALK_HEIGHT:PATH_LEVEL,PAVEMENT_REPEAT_METRES),PAVEMENT_REPEAT_METRES);
        if(cleared[0].every(p=>urbanDistance(p[0],p[1])===0))samplePaving(geometry,PAVEMENT_REPEAT_METRES);
-       const styles=new Uint8Array(geometry.getAttribute('position').count*2),base=streetSurfaceStyle(r,true);
-       const pos=geometry.getAttribute('position'),projection=streetProjection(r,base);
-       const right=projection&&pos.count?pos.getX(0)*projection.x+pos.getZ(0)*projection.z+projection.bias>0:undefined;
+       if(raised&&projection)sides.add(geometry,r.w,projection);
+       const pos=geometry.getAttribute('position'),styles=new Uint8Array(pos.count*2);
        const style=pavementFinish(r,base,right);
        for(let v=0;v<pos.count;v++){
         styles[2*v]=style;
@@ -555,6 +582,8 @@ export class UrbanRoadCells {
     yield;
    }
    if(cell.root){
+    const curb=yield* sides.geometry();
+    if(curb)parts.push(curb);
     const geo=parts.length?mergeGeometries(parts,false):new T.BufferGeometry();
     if(geo){cell.paving=new T.Mesh(geo,this.pavement);cell.paving.name='Pavement outside carriageways';cell.paving.receiveShadow=true;cell.root.add(cell.paving);}
    }
@@ -598,5 +627,5 @@ export class UrbanRoadCells {
    ready:loadedDistricts===this.selectedDistricts.size,radius:SURFACE_RADIUS};
  }
  private release(c:Cell){c.root?.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});c.root?.removeFromParent();c.root=undefined;c.paving=undefined;this.cache.delete(c);}
- dispose(){if(this.dead)return;this.dead=true;this.releaseOpening();this.districtJobs.dispose();this.jobs.dispose();this.materials.dispose();for(const d of this.districtCache)this.releaseDistrict(d);this.districts=[];this.selectedDistricts.clear();for(const c of this.cache)this.release(c);this.textures.forEach(t=>t.dispose());this.asphalt.dispose();this.pavement.dispose();this.group.clear();this.group.removeFromParent();}
+ dispose(){if(this.dead)return;this.dead=true;this.releaseOpening();this.districtJobs.dispose();this.jobs.dispose();this.slopes=undefined;this.materials.dispose();for(const d of this.districtCache)this.releaseDistrict(d);this.districts=[];this.selectedDistricts.clear();for(const c of this.cache)this.release(c);this.textures.forEach(t=>t.dispose());this.asphalt.dispose();this.pavement.dispose();this.group.clear();this.group.removeFromParent();}
 }

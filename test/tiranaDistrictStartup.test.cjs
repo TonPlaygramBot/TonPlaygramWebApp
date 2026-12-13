@@ -24,7 +24,15 @@ test.before(async()=>{
  urbanDaylight=await import('../webapp/src/games/tirana-environment/urbanDaylight.mjs');
  facadeDeps={
   './upperFacade':upper,
-  './facadePhotomaterials':load('tirana-neighbourhood/facadePhotomaterials.ts',{three:T,'./upperFacade':upper,'./wallWindows.mjs':wallWindows}),
+  // These synthetic shells have no tags and no window rows. Keep the
+  // release/streaming fixture independent from the full map registries.
+  './lowRiseFacade':{lowRiseFinish:()=>0},
+  './upperWallFinish':{upperWallEligible:()=>false,UPPER_WALL:16},
+  './facadePhotomaterials':load('tirana-neighbourhood/facadePhotomaterials.ts',{
+   three:T,'./upperFacade':upper,'./wallWindows.mjs':wallWindows,
+   './upperWallRelief':load('tirana-neighbourhood/upperWallRelief.ts',{}),
+   './lowRiseRelief':load('tirana-neighbourhood/lowRiseRelief.ts',{})
+  }),
   './districtFacadeCharacter.mjs':await import('../webapp/src/games/tirana-neighbourhood/districtFacadeCharacter.mjs'),
   './gorenjeBalconyParts.mjs':await import('../webapp/src/games/tirana-neighbourhood/gorenjeBalconyParts.mjs'),
   '../tirana-city-source/neighbourhoodProfiles.mjs':{OBSERVED_HEIGHTS:{}}
@@ -45,7 +53,10 @@ function buildings(rows){
  return new MappedBuildingCells(rows,new T.MeshStandardMaterial(),new T.MeshStandardMaterial(),false,false);
 }
 function roads(rows){
+ const layout={'../tiranastreets/shared/streetLayout.mjs':{SIDEWALK_HEIGHT:.23}};
  const {UrbanRoadCells}=load('tirana-neighbourhood/UrbanRoadCells.ts',{
+  ...layout,'../tirana-street-detail/sharedRoadDetails.mjs':{STREET_DETAILS:{decals:[]}},
+  './sidewalkLevels':load('tirana-neighbourhood/sidewalkLevels.ts',{three:T,...layout}),
   './streetSampling':streetSampling,
   '../tirana-environment/pavementFinish.mjs':pavementFinish,
   '../tirana-environment/asphaltWear.mjs':asphaltWear,

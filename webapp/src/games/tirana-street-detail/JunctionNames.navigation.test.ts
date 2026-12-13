@@ -5,16 +5,18 @@ import type {JunctionNameRow} from './junctionNameData.mjs';
 
 afterEach(()=>vi.restoreAllMocks());
 
-function setup(){
+function setup(labels?:[string,string][]){
   const print=vi.fn();
   const noop=()=>{};
   const ctx={
+    measureText:(s:string)=>({width:19*s.length}),
     createLinearGradient:()=>({addColorStop:noop}),save:noop,restore:noop,translate:noop,
     fillRect:noop,strokeRect:noop,fillText:print,arc:noop,fill:noop,beginPath:noop,moveTo:noop,lineTo:noop,closePath:noop
   };
   vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
-  const sites=Array.from({length:12},(_,i)=>{
-    const row:JunctionNameRow=['source'+i,i*10,8,'Rruga e Çelësave '+i,'Bulevardi Bajram Curri '+i,0,Math.PI*.5];
+  const sites=Array.from({length:labels?.length??12},(_,i)=>{
+    const [first,second]=labels?.[i]??['Rruga e Çelësave '+i,'Bulevardi Bajram Curri '+i];
+    const row:JunctionNameRow=['source'+i,i*10,8,first,second,second?0:.7,second?Math.PI*.5:0];
     return {x:row[1],z:row[2],row};
   });
   const near=vi.fn((viewer:{x:number;z:number},radius:number,limit:number)=>
@@ -57,7 +59,7 @@ it('limits battery draw distance and retires each GPU resource once after travel
   const {layer,near,tube,blades,atlas}=setup();
   const viewer={x:15,z:8};
   layer.update(viewer,true);
-  expect(near).toHaveBeenCalledWith(viewer,54,4);
+  expect(near).toHaveBeenCalledWith(viewer,54,12);
   expect(blades.count).toBe(8);
   layer.update({x:600,z:0},false);
   expect(layer.group.visible).toBe(false);
@@ -67,4 +69,71 @@ it('limits battery draw distance and retires each GPU resource once after travel
   layer.update(viewer,true);
   expect(near).toHaveBeenCalledTimes(2);
   for(const dispose of spies)expect(dispose).toHaveBeenCalledTimes(1);
+});
+
+it('keeps one correctly aligned plate on a short post and two on the original tall post',()=>{
+  const {layer,tube,blades,atlas,print}=setup([['Rruga Myslym Shyri','Rruga Reshit Çollaku'],['Rruga Myslym Shyri','']]);
+  layer.update({x:0,z:8},false);
+  expect(tube.count).toBe(2);
+  expect(blades.count).toBe(3);
+  expect(print.mock.calls.filter(([s])=>s==='Myslym Shyri')).toHaveLength(1);
+  expect(print.mock.calls.every(([s])=>s.length>0)).toBe(true);
+  const matrix=new T.Matrix4();
+  const tiles=blades.geometry.getAttribute('tile');
+  expect([tiles.getX(0),tiles.getY(0)]).toEqual([tiles.getX(2),tiles.getY(2)]);
+  for(const [index,y] of [2.585,3.195,2.585].entries()){
+    blades.getMatrixAt(index,matrix);
+    expect(matrix.elements[13]).toBeCloseTo(y,4);
+  }
+  expect(matrix.elements[12]).toBe(10);
+  expect(matrix.elements[0]).toBeCloseTo(Math.cos(.7));
+  expect(matrix.elements[2]).toBeCloseTo(-Math.sin(.7));
+  tube.geometry.computeBoundingBox();
+  for(const [index,top] of [3.526,2.916].entries()){
+    tube.getMatrixAt(index,matrix);
+    const box=tube.geometry.boundingBox!.clone().applyMatrix4(matrix);
+    expect(box.min.y).toBeLessThan(0);
+    expect(box.max.y).toBeCloseTo(top,4);
+    expect(box.max.x-box.min.x).toBeLessThan(.26);
+  }
+  const version=atlas.version;
+  layer.update({x:100,z:8},false);
+  expect(blades.count).toBe(0);
+  layer.update({x:99,z:8},false);
+  expect(blades.count).toBe(1);
+  expect(atlas.version).toBe(version);
+  layer.dispose();
+});
+
+it('preserves unprefixed spellings, recognises Albanian street types and wraps long names at words',()=>{
+  const {layer,print}=setup([
+    ['Balla',''],['Abedin D. Çiçi',''],['Shëtitorja e Katedrales',''],['Sheshi Nënë Tereza',''],
+    ['Rruga Haxhi Dede Reshat Bardhi',''],['Gjeneral Rrahman Parllaku','']
+  ]);
+  layer.update({x:20,z:8},false);
+  const words=print.mock.calls.map(([s])=>s).filter(s=>s!=='TIRANË');
+  for(const text of ['Balla','Abedin D. Çiçi','SHËTITORJA','e Katedrales','SHESHI','Nënë Tereza',
+    'RRUGA','Haxhi Dede','Reshat Bardhi','Gjeneral','Rrahman Parllaku'])expect(words).toContain(text);
+  expect(words).toHaveLength(11);
+  layer.dispose();
+});
+
+it('fits more single plates in the same atlas while protecting existing pairs in a dense district',()=>{
+  const names=Array.from({length:16},(_,i):[string,string]=>['Rruga '+i,'']);
+  const {layer,tube,blades,atlas}=setup(names);
+  layer.update({x:75,z:8},false);
+  expect([tube.count,blades.count]).toEqual([12,12]);
+  expect(atlas.image).toMatchObject({width:768,height:768});
+  const version=atlas.version;
+  layer.update({x:0,z:8},true);
+  expect([tube.count,blades.count]).toEqual([6,6]);
+  expect(atlas.version).toBe(version+1);
+  layer.dispose();
+
+  const dense=setup(names.map(([a],i)=>[a,i%2?'Sheshi '+i:'']));
+  dense.layer.update({x:75,z:8},false);
+  expect([dense.tube.count,dense.blades.count]).toEqual([8,16]);
+  dense.layer.update({x:35,z:8},true);
+  expect([dense.tube.count,dense.blades.count]).toEqual([4,8]);
+  dense.layer.dispose();
 });

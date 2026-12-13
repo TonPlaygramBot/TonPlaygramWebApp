@@ -9,8 +9,9 @@ const eligible=r=>r.w>=3&&r.w<=15&&!r.bridge&&!r.tunnel&&Number(r.layer??r.tags?
   !r.tags?.junction&&r.tags?.covered!=='yes'&&r.tags?.sidewalk!=='no'&&
   typeof r.name==='string'&&/^(Rruga|Bulevardi|Rrugica) .+/u.test(r.name);
 
-// Reserve current street furniture in advance. In the FPS mode many of these
-// candidates fail a later spacing test, so this is deliberately conservative.
+// Preserve the original, conservative exclusions in the first pass so
+// other street furniture keeps its clearance. Shared infill then uses the
+// actual placed signs. Neither renderer instantiates the old sample posts.
 export function previousPlates(roads){
  const out=[];
  roads.forEach((r,i)=>{

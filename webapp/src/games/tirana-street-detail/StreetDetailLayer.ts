@@ -1,3 +1,5 @@
+import {GuideSigns} from './GuideSigns';
+import {UrbanSigns} from './UrbanSigns';
 import {JunctionNames} from './JunctionNames';
 import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -57,7 +59,7 @@ export class StreetDetailLayer {
   private sources:T.Group[]=[];private replacements=new Map<T.Material,T.MeshStandardMaterial>();
   private targets:{root:T.Object3D;excluded:readonly T.Object3D[]}[]=[];private upgraded=new WeakSet<T.Mesh>();
   private corners:Set<string>;private profile:'fps'|'street'|'racing';
-  private names?:JunctionNames;
+  private signs:(JunctionNames|UrbanSigns|GuideSigns)[]=[];
   private glyph?:T.Texture;
   constructor(world:any,details:RoadDetails,private errors:string[]=[],options:StreetDetailOptions={}){
     this.profile=options.profile||'street';this.group.name='Tirana:shared-road-markings-concrete-and-PBR';
@@ -65,13 +67,17 @@ export class StreetDetailLayer {
     this.corners=new Set((world.buildings||[]).flatMap((b:any)=>b.p.map((p:number[])=>corner(p[0],p[1]))));
     const blockedByRace=options.track?ribbonExclusion(options.track):undefined;
     const offTrack=(x:number,z:number,pad:number)=>!blockedByRace||!blockedByRace(x,z,pad);
-    if(details.junctionNames?.length){
-      const sites=details.junctionNames.map(row=>({row,x:row[1],z:row[2]})).filter(p=>offTrack(p.x,p.z,1.2));
-      if(sites.length){
-        this.names=new JunctionNames(nearbyIndex(sites));
-        this.group.add(this.names.group);
-      }
-    }
+    // The three atlases use the same world frame and index. Reject an
+    // entire mount when its widest part could reach a race barrier.
+    const sites=<R extends readonly [string,number,number,...unknown[]]>(rows:readonly R[],pad:number)=>
+      rows.filter(row=>offTrack(row[1],row[2],pad)).map(row=>({row,x:row[1],z:row[2]}));
+    const names=sites([...(details.junctionNames??[]),...(details.streetNames??[])],1.2);
+    const guides=sites(details.guideSigns??[],1.5);
+    const controls=sites(details.urbanSigns??[],1);
+    if(names.length)this.signs.push(new JunctionNames(nearbyIndex(names)));
+    if(guides.length)this.signs.push(new GuideSigns(nearbyIndex(guides)));
+    if(controls.length)this.signs.push(new UrbanSigns(nearbyIndex(controls)));
+    for(const signs of this.signs)this.group.add(signs.group);
     // A ribbon can graze one end of a crossing. Drop that entire run, so
     // the remaining stripes cannot direct a pedestrian onto the barrier.
     const excludedRuns=new Set<string|number>();
@@ -146,7 +152,7 @@ export class StreetDetailLayer {
   }
   update(time:number,viewer?:{x:number;z:number},battery=false){
     if(this.dead||!viewer||![time,viewer.x,viewer.z].every(Number.isFinite)||time>=this.last&&time-this.last<.25)return;this.last=time;
-    this.names?.update(viewer,battery);
+    for(const signs of this.signs)signs.update(viewer,battery);
     const radius=battery?100:220,profile=streetDetailProfile(this.profile),base=profile.roadY;
     for(const b of this.batches){const visible=b.near(viewer,radius,Math.min(b.mesh.instanceMatrix.count,battery?400:1200));let n=0;
       for(const p of visible){const y=base+(b.kind==='crossing-bed'?.01:b.kind==='cycle-bed'?.011:.016);this.dummy.position.set(p.x,y,p.z);this.dummy.rotation.set(0,p.yaw,0);this.dummy.scale.set(p.w,1,p.d);this.dummy.updateMatrix();b.mesh.setMatrixAt(n++,this.dummy.matrix);}b.mesh.count=n;b.mesh.instanceMatrix.needsUpdate=true;b.mesh.visible=n>0;
@@ -156,6 +162,10 @@ export class StreetDetailLayer {
     for(const p of posts){this.dummy.position.set(p.x,profile.postY,p.z);this.dummy.rotation.set(0,0,0);this.dummy.scale.set(1,1,1);this.dummy.updateMatrix();this.postMesh.setMatrixAt(n++,this.dummy.matrix);}this.postMesh.count=n;this.postMesh.instanceMatrix.needsUpdate=true;
   }
   /** Used by the Racing Royal owner before its scene-resource traversal. */
-  retire(){this.names?.dispose();this.dead=true;this.targets=[];}
+  retire(){
+    for(const signs of this.signs)signs.dispose();
+    this.signs.length=0;
+    this.dead=true;this.targets=[];
+  }
   dispose(){if(this.disposed)return;this.disposed=true;this.retire();release(this.group);this.group.removeFromParent();for(const root of this.sources)release(root);this.material?.dispose();this.glyph?.dispose();for(const material of this.replacements.values())material.dispose();this.replacements.clear();}
 }

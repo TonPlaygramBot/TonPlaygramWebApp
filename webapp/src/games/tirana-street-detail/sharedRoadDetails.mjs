@@ -1,3 +1,6 @@
+import {STREET_NAMES} from './streetNameData.mjs';
+import {GUIDE_SIGNS} from './guideSignsData.mjs';
+import {URBAN_SIGNS} from './urbanSignsData.mjs';
 import {JUNCTION_NAMES} from './junctionNameData.mjs';
 import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {SIGNALS,SHOP} from '../tiranastreets/shared/streetLayout.mjs';
@@ -7,7 +10,9 @@ import {MAPPED_CYCLING} from '../tirana-city-source/registry.mjs';
 import {cyclingDecals} from '../tirana-city-source/sourceCore.mjs';
 const exclude=(x,z)=>Math.hypot(x-SHOP.x,z-SHOP.z)<12;
 const existing=buildRoadDetails(WORLD,{signals:SIGNALS,river:RIVER_PATHS,exclude,includeCycling:false,includePosts:false});
-export const STREET_DETAILS={...existing,junctionNames:JUNCTION_NAMES,
+export const STREET_DETAILS={...existing,
+  junctionNames:JUNCTION_NAMES,streetNames:STREET_NAMES,
+  guideSigns:GUIDE_SIGNS,urbanSigns:URBAN_SIGNS,
   // Remove visible concrete bollards and their physics from every city mode.
   posts:Object.freeze([]),
   decals:Object.freeze([...existing.decals,...cyclingDecals(MAPPED_CYCLING.segments,WORLD,exclude)]),

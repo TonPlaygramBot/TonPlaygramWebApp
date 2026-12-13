@@ -441,28 +441,6 @@ export class CityRenderer {
     );
     this.treePoints = MAPPED_TREES.filter(t=>!MATURE_TREE_IDS.has(t.id)&&keepSquareTree(t));
   }
-  private streetLabel(text: string, parent: THREE.Object3D) {
-    const canvas = document.createElement("canvas");
-    canvas.width = 512;
-    canvas.height = 112;
-    const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = "#14569a";
-    ctx.fillRect(0, 0, 512, 112);
-    ctx.strokeStyle = "#f4f5e9";
-    ctx.lineWidth = 9;
-    ctx.strokeRect(5, 5, 502, 102);
-    ctx.fillStyle = "white";
-    ctx.font = "700 42px sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText(text.replace(/^Rruga /, "Rr. ").slice(0, 22), 256, 71);
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    this.worldTextures.add(texture);
-    const sign = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture }));
-    sign.position.set(0, 2.38, 0.07);
-    sign.scale.set(1.75, 0.38, 1);
-    parent.add(sign);
-  }
   private async loadStreetFurniture(loader: GLTFLoader) {
     const gltf = await loader.loadAsync(ASSETS + "street-furniture.glb");
     const template = (name: string) => gltf.scene.getObjectByName(name);
@@ -519,8 +497,7 @@ export class CityRenderer {
     streets.forEach((r, i) => {
       const dx = r.b[0] - r.a[0], dz = r.b[1] - r.a[1], d = Math.hypot(dx, dz) || 1;
       const x = r.a[0] + (dz / d) * (r.w / 2 + 1.5), z = r.a[1] - (dx / d) * (r.w / 2 + 1.5);
-      const sign = place("street_sign", x, z, Math.atan2(dx, dz));
-      if (sign) this.streetLabel(r.name, sign);
+      // StreetDetailLayer owns the full name plates, including these streets.
       // Traffic lights are handled by the solo WorldEnhancements layer.
       if (i % 3 === 0 && !this.usesSoloSignalControls) place("traffic_light", r.a[0], r.a[1], Math.atan2(dx, dz));
       if (i % 4 === 0) place("road_sign", x + dz / d * 2, z - dx / d * 2, Math.atan2(dx, dz));
@@ -966,6 +943,7 @@ export class CityRenderer {
     this.manualUntil = this.clock + 2.8;
   }
   setFirstPerson(enabled: boolean) { this.firstPerson = enabled; this.pitch = enabled ? 0 : 0.32; }
+  raisedPavingAt(x: number, z: number) { return this.urbanRoads.raisedPavingAt(x, z); }
   /** Optional local presentation seams; the default renderer keeps its contract. */
   protected presentLocalPlayer(_actor: Actor, _state: State, _id: string, _dt: number) { return false; }
   protected presentFirstPerson(_state: State, _id: string, _dt: number) { return false; }
