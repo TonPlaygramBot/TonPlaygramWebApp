@@ -124,3 +124,21 @@ export function compareRacePace(laps,previous){
   return {lap:laps.indexOf(fastest)+1,referenceLap:saved?0:laps.indexOf(other)+1,
     delta:Math.round((fastest.time-other.time)*100)/100,changes};
 }
+
+// The sum is a practice target only. It never enters the circuit book or
+// supplies live comparisons, which must refer to a single measured lap.
+export function sessionSectorPlan(laps) {
+  const valid = laps.filter(legalLap);
+  if (valid.length < 2) return;
+  const best = sectorReference(null, valid);
+  const splits = best.sectors.map((time, i) => {
+    const source = valid.reduce((a, b) => b.sectors[i] < a.sectors[i] ? b : a);
+    return { sector:i + 1, lap:laps.indexOf(source) + 1, time:source.sectors[i],
+      saving:time - source.sectors[i] };
+  });
+  const focus = splits.reduce((a, b) => b.saving > a.saving ? b : a);
+  return {
+    ideal:splits.reduce((sum, s) => sum + s.time, 0),
+    focus:focus.saving >= .005 ? focus : undefined
+  };
+}

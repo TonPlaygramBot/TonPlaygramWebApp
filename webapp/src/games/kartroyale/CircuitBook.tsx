@@ -3,7 +3,7 @@ import {useState} from 'react';
 import {Check, CloudRain, ListFilter, Sun, Flag, Trophy, ShieldCheck} from 'lucide-react';
 import type {TrackConfig} from './simulation.mjs';
 import {formatTime} from './career';
-import {legalLap,recordId,sectorReference,type CircuitBook,type RecordEntry,type Score} from './circuitBook.mjs';
+import {legalLap,recordId,sectorReference,sessionSectorPlan,type CircuitBook,type RecordEntry,type Score} from './circuitBook.mjs';
 import type {RaceTelemetry} from './raceTelemetry.mjs';
 
 export function roadIsWet(track:TrackConfig,weather:string) {
@@ -58,6 +58,7 @@ export function SectorReport({timing,score,stored}:{timing:RaceTelemetry;score?:
   const laps=timing.laps;
   if(!laps?.length)return null;
   const fastest=sectorReference(null,laps);
+  const target=sessionSectorPlan(laps);
   return <section className="rr-lap-review" aria-label="Lap comparison">
     <header><b>{score?.improved?'NEW BEST LAP':'LAP COMPARISON'}</b>{score&&<Badges entry={score.entry}/>}</header>
     {score&&<PaceComparison laps={laps} previous={score.previous}/>}
@@ -67,6 +68,12 @@ export function SectorReport({timing,score,stored}:{timing:RaceTelemetry;score?:
       {[0,1,2,3].map(j=><td key={j} data-best={legalLap(lap)&&laps.every(other=>!legalLap(other)||lap.sectors[j]<=other.sectors[j])}>{lap.sectors[j]?.toFixed(2)??'—'}</td>)}
       <td data-best={lap===fastest}>{legalLap(lap)?formatTime(lap.time):'INVALID'}</td>
     </tr>)}</tbody></table>
+    {target&&<aside className="rr-sector-plan" aria-label="Best sector combination">
+      <b>IDEAL LAP <time>{formatTime(target.ideal)}</time></b>
+      <span>{target.focus
+        ? `S${target.focus.sector} on lap ${target.focus.lap} was ${target.focus.saving.toFixed(2)} s quicker than on your fastest lap.`
+        : 'All four sectors on your fastest lap matched your session bests.'}</span>
+    </aside>}
     {score&&!stored&&<p role="status">Device storage is unavailable. Marks last until you close the garage.</p>}
   </section>;
 }

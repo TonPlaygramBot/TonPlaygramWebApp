@@ -1,3 +1,4 @@
+import { bindColumnPointer } from '../../utils/fourInRowPointer.mjs';
 import { TURI_CHARACTER } from '../../config/playerCharacter.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -97,7 +98,6 @@ const CAMERA_LOOK_UP_LIMIT = THREE.MathUtils.degToRad(10);
 const CAMERA_LOOK_DOWN_LIMIT = THREE.MathUtils.degToRad(6);
 const CAMERA_LOOK_YAW_DRAG_FACTOR = -0.0048;
 const CAMERA_LOOK_PITCH_DRAG_FACTOR = -0.0032;
-const CAMERA_LOOK_TAP_DRAG_THRESHOLD_PX = 10;
 const ARENA_VISUAL_SCALE = 1;
 const TABLE_RADIUS = 3.4 * MODEL_SCALE * TABLE_SCALE;
 const TABLE_HEIGHT =
@@ -649,14 +649,6 @@ export default function FourInRowRoyal() {
   const cameraBaseTargetRef = useRef(new THREE.Vector3());
   const cameraLockedPositionRef = useRef(new THREE.Vector3());
   const cameraLookRef = useRef({ yaw: 0, pitch: 0 });
-  const cameraLookPointerRef = useRef({
-    pointerId: null,
-    startX: 0,
-    startY: 0,
-    lastX: 0,
-    lastY: 0,
-    dragged: false
-  });
   const rayRef = useRef(new THREE.Raycaster());
   const pointerRef = useRef(new THREE.Vector2());
   const venueRef = useRef(null);
@@ -1884,93 +1876,14 @@ export default function FourInRowRoyal() {
       );
     };
 
-    const updateHover = (event) => {
-      const col = getColumnFromEvent(event);
-      setHoverCol(col);
-    };
-
-    const onPointerDown = (event) => {
-      if (event.isPrimary === false || (event.button != null && event.button !== 0)) return;
-      event.preventDefault();
-      cameraLookPointerRef.current = {
-        pointerId: event.pointerId,
-        startX: event.clientX,
-        startY: event.clientY,
-        lastX: event.clientX,
-        lastY: event.clientY,
-        dragged: false
-      };
-      updateHover(event);
-      renderer.domElement.setPointerCapture?.(event.pointerId);
-    };
-
-    const onPointerMove = (event) => {
-      updateHover(event);
-      const state = cameraLookPointerRef.current;
-      if (state.pointerId !== event.pointerId) return;
-      event.preventDefault();
-      const deltaX = event.clientX - state.lastX;
-      const deltaY = event.clientY - state.lastY;
-      const totalDrag = Math.hypot(
-        event.clientX - state.startX,
-        event.clientY - state.startY
-      );
-      state.lastX = event.clientX;
-      state.lastY = event.clientY;
-      if (totalDrag >= CAMERA_LOOK_TAP_DRAG_THRESHOLD_PX) {
-        state.dragged = true;
-      }
-      if (state.dragged) {
-        updateCameraLookDrag(deltaX, deltaY);
-      }
-    };
-
-    const onPointerUp = (event) => {
-      const state = cameraLookPointerRef.current;
-      if (state.pointerId !== event.pointerId) return;
-      event.preventDefault();
-      const wasTap = !state.dragged;
-      cameraLookPointerRef.current = {
-        pointerId: null,
-        startX: 0,
-        startY: 0,
-        lastX: 0,
-        lastY: 0,
-        dragged: false
-      };
-      renderer.domElement.releasePointerCapture?.(event.pointerId);
-      if (wasTap) {
-        const col = getColumnFromEvent(event);
-        if (Number.isInteger(col)) submitColumn(col);
-      }
-    };
-
-    const clearPointerState = (event) => {
-      if (cameraLookPointerRef.current.pointerId === event.pointerId) {
-        cameraLookPointerRef.current = {
-          pointerId: null,
-          startX: 0,
-          startY: 0,
-          lastX: 0,
-          lastY: 0,
-          dragged: false
-        };
-      }
-      setHoverCol(null);
-    };
-
-    renderer.domElement.addEventListener('pointerdown', onPointerDown, { passive: false });
-    renderer.domElement.addEventListener('pointermove', onPointerMove, { passive: false });
-    renderer.domElement.addEventListener('pointerup', onPointerUp, { passive: false });
-    renderer.domElement.addEventListener('pointercancel', clearPointerState);
-    renderer.domElement.addEventListener('pointerleave', clearPointerState);
-    return () => {
-      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
-      renderer.domElement.removeEventListener('pointermove', onPointerMove);
-      renderer.domElement.removeEventListener('pointerup', onPointerUp);
-      renderer.domElement.removeEventListener('pointercancel', clearPointerState);
-      renderer.domElement.removeEventListener('pointerleave', clearPointerState);
-    };
+    return bindColumnPointer(renderer.domElement, {
+      pick: getColumnFromEvent,
+      hover: setHoverCol,
+      turnReady: () => turnRef.current === 'player' && !winnerRef.current &&
+        !presentationBusyRef.current && !movePendingRef.current,
+      submit: submitColumn,
+      rotate: updateCameraLookDrag
+    });
   }, [turn, winner, board, cols, boardWidth, onlineMode, onlineTableId, accountId]);
 
   useEffect(() => {

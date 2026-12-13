@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { MatchState, Seat } from './engine';
+import { matchTotals, pointContext } from './matchReadout';
 
 export type PlayerIdentity = { name: string; avatar?: string };
 function Avatar({ player }: { player: PlayerIdentity }) {
@@ -31,21 +32,17 @@ export function BroadcastScoreboard({
   label: string;
 }) {
   const { score, config } = state;
+  const { game, call, serve } = pointContext(state,seat);
   return (
     <section className="tt-broadcast" aria-label="Match score">
       <div className="tt-broadcast-heading">
-        <span>
-          <i /> {label} · SINGLES
+        <span data-key-point={!!call} aria-live="polite">
+          <i /> {call || `${label} · SINGLES`}
         </span>
         <span>BEST OF {config.gamesToWin * 2 - 1}</span>
       </div>
       <div className="tt-score-columns" aria-hidden="true">
-        <span>
-          GAME{' '}
-          {state.phase === 'over'
-            ? Math.max(1, score.history.length)
-            : score.history.length + 1}
-        </span>
+        <span>GAME {game}{serve && ` · ${serve}`}</span>
         <span>GAMES</span>
         <span>PTS</span>
       </div>
@@ -61,8 +58,8 @@ export function BroadcastScoreboard({
             <span title={players[n].name}>{players[n].name}</span>
             <i
               className="tt-server"
-              data-serving={score.server === n}
-              aria-label={score.server === n ? 'Serving' : undefined}
+              data-serving={!!serve && score.server === n}
+              aria-label={serve && score.server === n ? `Serving · ${serve}` : undefined}
             />
           </div>
           <span
@@ -76,9 +73,30 @@ export function BroadcastScoreboard({
           </strong>
         </div>
       ))}
-      {score.expedite && (
-        <div className="tt-expedite">EXPEDITE · ONE SERVE EACH</div>
-      )}
     </section>
   );
+}
+
+export function MatchReport({ state, seat }: { state: MatchState; seat: Seat }) {
+  const { games, totals, partial } = matchTotals(state);
+  if (!games.length) return null;
+  return <>
+    <table className="tt-match-report" aria-label="Points by game">
+      <thead><tr>
+        <th scope="col">Player</th>
+        {games.map((_,i) => <th key={i} scope="col">G{i+1}{partial && i === games.length-1 && '*'}</th>)}
+        <th scope="col">Pts</th>
+      </tr></thead>
+      <tbody>
+        {[seat, 1-seat].map(n => <tr key={n}>
+          <th scope="row">{n === seat ? 'You' : 'Rival'}</th>
+          {games.map((game,i) => <td key={i}
+            data-won={i < state.score.history.length && game[n] > game[1-n]}>{game[n]}</td>)}
+          <td>{totals[n]}</td>
+        </tr>)}
+      </tbody>
+    </table>
+    {partial && <small>* Unfinished game</small>}
+    <p>Best rally <b>{state.bestRally}</b></p>
+  </>;
 }

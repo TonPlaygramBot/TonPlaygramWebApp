@@ -1,7 +1,7 @@
 import SceneStartupError from '../../components/SceneStartupError.jsx';
 import { TURI_CHARACTER_ID } from '../../config/playerCharacter.js';
 import { createFirstPersonArms } from '../../games/checkers/checkersHumanActors.ts';
-import { bindBoardPointer } from '../../games/chess/boardPointer.mjs';
+import { bindBoardPointer } from '../../utils/boardPointer.mjs';
 import { saveBoneRig, addBoneRot, applySeatedBoardPose } from '../../games/chess/seatedHumanRig.ts';
 import { createSeatedHumanModelLibrary } from '../../games/chess/seatedHumanModel.js';
 import { PHYSICAL_MOVE_DURATION_MS, samplePhysicalMove, updatePhysicalPieceMove } from '../../games/chess/physicalPieceMove.ts';

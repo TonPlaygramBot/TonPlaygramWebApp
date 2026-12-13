@@ -27,6 +27,7 @@ import { TAP_POWER } from '../../../../shared/tabletennis/swipe';
 import { TableTouches, touchShot, type TouchResult } from './touch';
 import {
   BroadcastScoreboard,
+  MatchReport,
   type PlayerIdentity
 } from './BroadcastScoreboard';
 const drillUnits = {
@@ -145,6 +146,7 @@ export default function TableTennisGame({
     );
   }
   function pause() {
+    if (frame.current.phase === 'over') return;
     cancelGesture();
     pauseRef.current = !room.current;
     setPaused(true);
@@ -183,6 +185,8 @@ export default function TableTennisGame({
   }
   async function start(mode = 'ai', taskIndex?: number) {
     if (busy) return;
+    cancelGesture();
+    setFeedbackUntil(0);
     audio.current?.unlock();
     setBusy(true);
     setError('');
@@ -238,6 +242,7 @@ export default function TableTennisGame({
       };
       active.current = true;
       setScore({ ...frame.current });
+      if (view === 'match') court.current?.focus({ preventScroll: true });
       setView('match');
     } catch (e) {
       setError((e as Error).message);
@@ -305,6 +310,8 @@ export default function TableTennisGame({
           (frame.current.phase === 'point' || frame.current.phase === 'over')
         ) {
           cancelGesture();
+          // An online match can finish behind the local pause sheet.
+          if (frame.current.phase === 'over') setPaused(false);
           input.current.direction = null;
           input.current.target = null;
         }
@@ -389,7 +396,7 @@ export default function TableTennisGame({
     raf = requestAnimationFrame(tick);
     const hidden = () => {
       if (document.hidden) cancelGesture();
-      if (document.hidden && !room.current && active.current) {
+      if (document.hidden && !room.current && active.current && frame.current.phase !== 'over') {
         pauseRef.current = true;
         setPaused(true);
       }
@@ -618,7 +625,6 @@ export default function TableTennisGame({
     }
   };
   const r = score,
-    other = 1 - seat,
     online = modeRef.current === 'online' && view === 'match';
   return (
     <div
@@ -715,13 +721,13 @@ export default function TableTennisGame({
       )}
       {view === 'match' && (
         <>
-          <button
+          {r.phase !== 'over' && <button
             className="tt-match-menu"
             aria-label="Pause and settings"
             onClick={pause}
           >
             Ⅱ
-          </button>
+          </button>}
           {trail.length > 1 && (
             <svg className="tt-swipe-trail" aria-hidden="true">
               <polyline
@@ -1101,12 +1107,7 @@ export default function TableTennisGame({
                 {r.practice.attemptsUsed}
               </p>
             ) : (
-              <p>
-                {r.score.history
-                  .map((p) => `${p[seat]}–${p[other]}`)
-                  .join(' · ')}{' '}
-                · Best rally {r.bestRally}
-              </p>
+              <MatchReport state={r} seat={seat}/>
             )}
             {online && (
               <p>
@@ -1136,11 +1137,11 @@ export default function TableTennisGame({
                 </button>
               </>
             ) : (
-              <p className="tt-touch-return">
-                {online
-                  ? 'Tap to return to the lobby'
-                  : 'Tap to play again · two-finger tap for the lobby'}
-              </p>
+              <div className="tt-result-actions">
+                {!online && <button className="tt-primary" type="button" disabled={busy}
+                  onClick={() => void start()}>Play again</button>}
+                <button className="tt-secondary" type="button" onClick={exit}>Back to lobby</button>
+              </div>
             )}
           </div>
         </div>

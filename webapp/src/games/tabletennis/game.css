@@ -114,7 +114,7 @@
   top: max(12px, env(safe-area-inset-top));
 }
 .tt-game[data-view='match'] .tt-call {
-  top: 153px;
+  top: calc(max(12px, env(safe-area-inset-top)) + 141px);
 }
 .tt-game[data-view='match'] .tt-vignette {
   background: linear-gradient(
@@ -380,10 +380,9 @@
 .tt-game .tt-score-row[data-leading='true'] strong {
   background: #d5ff89;
 }
-.tt-game .tt-expedite {
-  padding: 5px 10px;
-  font-size: 10px;
+.tt-game .tt-broadcast-heading [data-key-point='true'] {
   color: #d5ff89;
+  font-weight: 800;
 }
 .tt-game .tt-call {
   position: absolute;
@@ -570,17 +569,27 @@
   color: #cce2d9;
   font-size: 12px;
 }
-.tt-game .tt-touch-return {
-  color: #d5ff89;
-  font-size: 12px;
+.tt-game .tt-match-report {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  text-align: center;
 }
+.tt-game .tt-match-report :is(td,th) { padding: 7px 2px; border-bottom: 1px solid #d7f6e320; }
+.tt-game .tt-match-report tr th:first-child { text-align: left; }
+.tt-game .tt-match-report thead { color: #b1d5d8; font-size: 11px; }
+.tt-game .tt-match-report [data-won='true'] { background: #d5ff891e; color: #d5ff89; font-weight: 800; }
+.tt-game .tt-match-report td:last-child { color: #fff; font-weight: 800; }
+.tt-game .tt-result-actions { display: flex; gap: 8px; }
+.tt-game .tt-result-actions button { justify-content: center; min-height: 46px; padding: 10px 6px; }
 
 /* Portrait player view keeps controls clear of the table and the hitting hand. */
 .tt-game .tt-match-menu {
   position: absolute;
   z-index: 8;
   right: 12px;
-  top: 148px;
+  top: calc(max(12px, env(safe-area-inset-top)) + 136px);
   width: 44px;
   height: 44px;
   border-radius: 50%;

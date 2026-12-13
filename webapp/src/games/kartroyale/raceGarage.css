@@ -71,3 +71,17 @@
 }
 @media(max-width:365px){.rr-remake .rr-circuit-tools button{padding:8px;font-size:10px}}
 @media(prefers-reduced-motion:reduce){.rr-remake .rr-speed .rr-revbar i {transition:none}}
+.rr-sector-plan {
+  display:grid;
+  grid-template-columns:auto 1fr;
+  align-items:center;
+  gap:12px;
+  margin-top:10px;
+  padding:9px;
+  border-radius:9px;
+  color:#cfdeeb;
+  background:#152b3c;
+  font:550 11px/1.4 system-ui,sans-serif;
+}
+.rr-sector-plan b {color:#9edbee;font-size:10px}
+.rr-sector-plan time {display:block;color:white;font-size:15px;font-variant-numeric:tabular-nums}
