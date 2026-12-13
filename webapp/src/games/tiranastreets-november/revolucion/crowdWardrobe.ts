@@ -8,7 +8,7 @@ import { humanoidBoneGroups, solveHumanoidLimb } from '../street-career/humanoid
 const { PI, sin, cos } = Math;
 const { lerp, smoothstep } = T.MathUtils;
 const red = 0xe00f24, seam = 0xff6054, fold = 0x91031b;
-const graphite = 0x222938, enamel = 0x347b89, lens = 0x204462, gold = 0xffb921;
+const graphite = 0x222938;
 const sides = ['left','right'] as const;
 type JointMap = Map<string,T.Bone>;
 type Surface = (u:number,v:number)=>[number,number,number];
@@ -68,49 +68,32 @@ function wristRibbon() {
   return finish();
 }
 
-// The Quaternius street rig has a different head and hair volume from Turi.
-// These smaller wardrobe variants follow that rig without loading pickup art.
-function protectiveWear(flags:number) {
-  const {panel,append,finish}=accessory('Marcher · '+['mask','goggles','helmet']
-    .filter((_,i)=>flags&(1<<i)).join(' + '));
-  if (flags&1) {
-    panel(20,4,graphite,(u,v)=>[.117*sin(u*2*PI),.035+.02*v,.136*cos(u*2*PI)]);
-    panel(14,5,graphite,(u,v)=>{
-      const a=(u-.5)*2.28;
-      return [(.115+.006*v)*sin(a),-.043+.118*v+.016*Math.abs(sin(a)),.148*cos(a)+.019*sin(v*PI)];
-    });
-    for (const s of [-1,1]) {
-      append(new T.CylinderGeometry(.037,.036,.026,10).rotateX(PI/2).rotateY(s*.48)
-        .translate(s*.062,.009,.144),enamel);
-      append(new T.CylinderGeometry(.028,.027,.012,10).rotateX(PI/2).rotateY(s*.48)
-        .translate(s*.071,.009,.161),graphite);
-    }
+// Borrow Turi's original scene-owned shells, paint and skyline texture.
+// Only the transforms belong to this rig. The Quaternius head is broader
+// than Turi's and has a higher hairline, including the long-hair variation.
+type Headgear=Record<'mask'|'goggles'|'helmet',T.Group>;
+// Stable per marcher across changes to the active animation budget.
+const headwearById=[0,3,4,7,0,1,6,2];
+function protectiveWear(source:Headgear) {
+  const rig=new T.Group();
+  rig.name='Marcher · headgear';
+  function fit(item:T.Group, y:number,z:number,w:number,h:number,d:number) {
+    const piece=item.clone();
+    piece.position.set(0,y,z);
+    piece.scale.set(w,h,d);
+    piece.rotation.set(0,0,0);
+    rig.add(piece);
+    return piece;
   }
-  if (flags&2) {
-    panel(18,1,graphite,(u,v)=>[.118*sin(u*2*PI),.092+.035*v,.149*cos(u*2*PI)]);
-    for (const s of [-1,1]) {
-      for (const edge of [true,false]) panel(7,4,edge?graphite:lens,(u,v)=>{
-        const x=s*(.055+(u-.5)*(edge?.109:.093));
-        return [x,.111+(v-.5)*(edge?.084:.067)*(1-.19*(2*u-1)**4),.156-(edge?.006:0)-4.6*x*x];
-      });
-      panel(5,1,0x94d7e6,(u,v)=>{
-        const x=s*(.021+.064*u);
-        return [x,.124+.006*v+.003*u,.158-4.6*x*x];
-      });
-    }
-  }
-  if (flags&4) {
-    panel(20,7,gold,(u,v)=>{
-      const r=cos(v*PI/2);
-      return [.147*sin(u*2*PI)*r,.162+.144*sin(v*PI/2),.174*cos(u*2*PI)*r];
-    });
-    panel(22,2,0xe48516,(u,v)=>[.15*sin(u*2*PI),.156+.027*v,.177*cos(u*2*PI)]);
-    panel(22,1,gold,(u,v)=>[sin(u*2*PI)*(.146+.014*v),.162-.009*v,
-      cos(u*2*PI)*(.171+.017*v+.052*v*Math.max(0,cos(u*2*PI))**4)]);
-    for(const s of [-1,0,1]) panel(3,12,0xffdd78,(u,v)=>[
-      .048*s+.019*(u-.5),.17+(.149-.009*s*s)*sin(v*PI),(.176-.011*s*s)*cos(v*PI)]);
-  }
-  return finish();
+  const mask=fit(source.mask,.052,.022,1.1,1.04,1.08);
+  mask.rotation.x=.19;
+  const goggles=fit(source.goggles,.113,.004,1.12,1.1,1.13);
+  const helmet=fit(source.helmet,.231,.018,1.2,1.12,1.2);
+  return {rig, equip(flags:number) {
+    mask.visible=!!(flags&1);
+    goggles.visible=!!(flags&2);
+    helmet.visible=!!(flags&4);
+  }};
 }
 
 // Tailor the local copy in bind space. The athlete's normalized, quantized
@@ -259,17 +242,24 @@ function volunteer(source:T.Group,face:T.Mesh,ribbon:T.Mesh) {
 // a second concurrent renderer, mixer or crowd simulation for helpers.
 export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
   const face=faceScarf(), ribbon=wristRibbon();
-  const helmets=new Map<number,T.Mesh>();
+  let shared:Headgear | undefined;
+  const borrowed=new Set<T.Group>();
+  const coveredHair=new Map<T.BufferGeometry,T.BufferGeometry>();
   const pool:ReturnType<typeof volunteer>[]=[];
   owned.push(face,ribbon);
   if (source) {uniform(source); owned.push(source);}
-  return (group:T.Group,frame:T.Group,bones:JointMap) => {
+  function outfitFor(group:T.Group,frame:T.Group,bones:JointMap) {
+    const body=frame.getObjectByName('Marcher') as T.SkinnedMesh | undefined;
+    const original=body?.geometry;
     let helper:ReturnType<typeof volunteer> | undefined;
-    let gear:T.Mesh|undefined;
+    let gear:ReturnType<typeof protectiveWear>|undefined;
+    let scarf:T.Mesh|undefined;
     let wrist:T.Mesh|undefined;
     function clear() {
       frame.visible=true;
-      gear?.removeFromParent();
+      if (body && original) body.geometry=original;
+      gear?.rig.removeFromParent();
+      scarf?.removeFromParent();
       wrist?.removeFromParent();
       if (helper) {
         helper.model.removeFromParent();
@@ -290,26 +280,53 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
         frame.visible=false;
         return;
       }
+      const head=bones.get('head')!;
       // A missing optional skin keeps the red scarves on the regular rig.
-      const flags=[0,3,4,7,0,1,6,2][id%8];
-      if (!flags && !isHelper) return;
-      if (!isHelper && !helmets.has(flags)) {
-        const item=protectiveWear(flags);
-        helmets.set(flags,item);
-        owned.push(item);
-      }
-      const item=isHelper ? face : helmets.get(flags)!;
-      if (!gear) gear=item.clone();
-      gear.geometry=item.geometry;
-      gear.material=item.material;
-      gear.name=item.name;
-      gear.scale.setScalar(isHelper?1.15:1);
-      bones.get('head')!.add(gear);
       if (isHelper) {
+        scarf ??= face.clone();
+        scarf.scale.setScalar(1.15);
+        head.add(scarf);
         wrist ??= ribbon.clone();
         bones.get('righthand')!.add(wrist);
+        return;
       }
+      const flags=headwearById[id%headwearById.length];
+      if (!flags || !shared) return;
+      if (!gear) {
+        gear=protectiveWear(shared);
+        borrowed.add(gear.rig);
+      }
+      // Tuck the fringe under the brim instead of scaling up the shell.
+      // The two shared variants retain the authored scalp and longer back.
+      if ((flags&4) && body && original?.userData.hair) {
+        let fitted=coveredHair.get(original);
+        if (!fitted) {
+          fitted=original.clone();
+          const p=fitted.getAttribute('position');
+          const {start,count}=original.userData.hair;
+          for (let i=start;i<start+count;i++) {
+            const u=smoothstep(p.getY(i),1.653,1.745);
+            p.setXYZ(i,p.getX(i)*(1-.17*u),p.getY(i)-.03*u,lerp(p.getZ(i),.052,.21*u));
+          }
+          coveredHair.set(original,fitted);
+          // Both geometries may be detached when scene teardown runs.
+          owned.push(new T.Mesh(fitted,body.material),new T.Mesh(original,body.material));
+        }
+        body.geometry=fitted;
+      }
+      gear.equip(flags);
+      head.add(gear.rig);
     }
     return {assign,clear,get volunteer(){return helper;}};
+  }
+  outfitFor.shareHeadgear=(models:Headgear)=>{shared=models;};
+  outfitFor.detach=()=>{
+    // Remove even active pieces before the crowd's recursive disposal.
+    for (const rig of borrowed) rig.removeFromParent();
+    borrowed.clear();
+    coveredHair.clear();
+    pool.length=0;
+    shared=undefined;
   };
+  return outfitFor;
 }

@@ -1,8 +1,9 @@
+import { paneFractures } from './paneFracture';
 import * as THREE from 'three';
 import { createWetStreet } from './wetStreet';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { createWindSpray } from './windSpray';
+import { createWindSpray, type WaterCue } from './windSpray';
 import { createRunoff } from './runoff';
 import {
   drainSeconds, refillSpan, serviceRestSeconds, serviceSeconds, truckCapacity, truckFlashSeconds, type createTrucks
@@ -193,6 +194,8 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
   const cabGlass: CabGlass[] = [];
   const painted: THREE.Mesh[] = [];
 
+  const cabPanes:THREE.BufferGeometry[][]=[[],[]];
+  const fractures:ReturnType<typeof paneFractures>[]=[];
   const conditions: ReturnType<typeof createTruckCondition>[] = [];
   function condition(slot: number, root: THREE.Group, tank: TankView | undefined, reduced: boolean) {
     if (!conditions[slot] && tank && tank.energy < truckCapacity && !tank.painted) {
@@ -201,6 +204,13 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
       root.add(badge.mesh);
     }
     conditions[slot]?.update(tank, reduced);
+    if (!fractures[slot] && tank?.glassHits?.length) {
+      const i=slot%2;
+      const panes=mergeGeometries(cabPanes[i])!.translate(0,0,-centerZ[i]);
+      const marks=fractures[slot]=paneFractures(panes,'Cab · glass chip');
+      root.add(marks.group);
+    }
+    fractures[slot]?.update(tank?.glassHits??[],tank?.glassTime??0,reduced);
   }
 
   function livery(slot: number, root: THREE.Group, colour = 0, ink = false) {
@@ -269,6 +279,20 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
         (u + 4 + uv.getX(i) * (width - 8)) / 1024,
         1 - (v + 4 + (1 - uv.getY(i)) * (height - 8)) / 1024);
       labels.push(geo.rotateY(yaw).rotateX(pitch).translate(...at));
+      if (row==='glass') {
+        // Split the existing atlas plane at its central post. These small
+        // surfaces are only used to limit the decal to one pane.
+        const split=pitch ? 0 : -.24*Math.sin(yaw);
+        const gap=pitch ? .035 : .029;
+        for (const side of [-1,1]) {
+          const edge=split+side*gap;
+          const outer=side*w/2;
+          const piece=new THREE.PlaneGeometry(Math.abs(outer-edge),h);
+          piece.translate((outer+edge)/2,0,0).rotateY(yaw).rotateX(pitch).translate(...at);
+          cabPanes[tanker?0:1].push(piece);
+          geometries.push(piece);
+        }
+      }
     }
 
     // Frame rails, steps, exposed tanks, tyres and machined hub details.
@@ -512,7 +536,7 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
   const white = truck(true), black = truck(false);
   const surfaces = [createWetStreet(white, false), createWetStreet(black, true)];
   const runoff = [createRunoff(white, false), createRunoff(black, true)];
-  const sprays = [createWindSpray(white, false), createWindSpray(black, true)];
+  const sprays = [createWindSpray(white, false, centerZ[0]), createWindSpray(black, true, centerZ[1])];
   const reserve = new THREE.Group();
   reserve.name = 'Tirana · parked reserve fleet';
   reserve.visible = false;
@@ -580,7 +604,7 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
   const primary: (TankView | undefined)[] = [];
   return {
     white, black, reserve, roadParts: { white: roadParts[0], black: roadParts[1] },
-    update(time: number, reducedMotion: boolean, pair: boolean, trucks: readonly TankView[], night = 0, showReserve = true, warningSource?: string) {
+    update(time: number, reducedMotion: boolean, pair: boolean, trucks: readonly TankView[], night = 0, showReserve = true, warningSource?: string, hazards?: readonly WaterCue[]) {
       if (disposed) return;
       primary[0] = primary[1] = undefined;
       reserve.visible = false;
@@ -612,8 +636,12 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
         const tank = primary[i];
         livery(i, bodies[i], tank?.colour, tank?.painted);
         condition(i, bodies[i], tank, reducedMotion);
-        const age = tank?.state === 'flow' && tank.water > 0 ? tank.flowAge : -1;
-        spray.update(time, reducedMotion, pair, age);
+        // Galleries have no live street cue. In play the stream only exists
+        // while the identified primary truck and its own patch both exist.
+        const flowing = tank?.state === 'flow' && !tank.offStreet && tank.water > 0;
+        const wave = flowing ? hazards?.find(h => h.type === 'water' && h.source === tank.model && h.age >= 0) : undefined;
+        const age = flowing && (!hazards || wave) ? tank.flowAge : -1;
+        spray.update(time, reducedMotion, pair, age, wave);
         const failed = tank?.state === 'draining' || tank?.state === 'offline';
         // A service stop reuses the gallery splash, but the patch must
         // settle before departure and cannot follow a moving vehicle.
@@ -672,6 +700,7 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
       reserve.removeFromParent();
       reserve.clear();
       parked.length = primary.length = painted.length = 0;
+      for (const stamp of fractures) stamp?.dispose();
       for (const badge of conditions) badge?.dispose();
       conditions.length = 0;
       for (const spray of sprays) spray.dispose();

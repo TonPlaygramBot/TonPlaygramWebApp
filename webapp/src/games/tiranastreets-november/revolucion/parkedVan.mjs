@@ -11,6 +11,25 @@ export const vanBay = Object.freeze({
 export const supportRange = 34;
 export const vanLightSeconds = 9;
 
+// Only store the last three local contacts. No render dependencies or
+// world-space references survive a change of district or vehicle pose.
+/** @typedef {{x:number,y:number,z:number,flank:boolean,at:number}} GlassContact */
+export const crackLimit = 3;
+export function localGlassContact(bay, elapsed, hit) {
+  const c=Math.cos(bay.yaw), sn=Math.sin(bay.yaw);
+  const dx=hit.x-bay.x,dz=hit.z-bay.z;
+  const x=dx*c-dz*sn, z=dx*sn+dz*c;
+  if (![x,hit.y,z,elapsed].every(Number.isFinite)) return;
+  return {x, y:hit.y, z, flank: Math.abs(hit.nx*c-hit.nz*sn)>.5, at:elapsed};
+}
+
+export function recordGlass(state, point) {
+  const list=state.glassHits ??= [];
+  if (list.length>=crackLimit) list.shift();
+  list.push(point);
+}
+
+/** @returns {{cracked:boolean,litAt:number,glassHits?:GlassContact[]}} */
 export function createVan() {
   return { cracked: false, litAt: -1 };
 }
@@ -25,7 +44,16 @@ export function vanLit(van, elapsed) {
 export function markVan(van, elapsed, action, contact) {
   if (!van || action.author !== -1 || action.group || !contact.van) return false;
   if (action.kind === 'chalk' || action.kind === 'ink') {
-    if (!van.cracked) contact.material = 'glass';
+    const point=localGlassContact(vanBay,elapsed,contact);
+    if (!point) return false;
+    // Glazing spans only the cabin belt. Leave contacts with solid bodywork
+    // on the existing metal effect, including the gaps between windows.
+    const {x,y,z,flank}=point;
+    if (y<1.19 || y>2.02 || (flank ?
+        z < -2.12 || z > 3.14 || (z > -1.24 && z < -1.01) :
+        Math.abs(x) > (z<0 ? .9 : .82))) return false;
+    recordGlass(van,point);
+    contact.material = 'glass';
     van.cracked = true;
     return true;
   }

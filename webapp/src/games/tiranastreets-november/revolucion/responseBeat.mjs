@@ -33,3 +33,16 @@ export function bodyFrame(out, state, calm) {
   }
   return out;
 }
+
+// A shoulder wince leads the hips. The mouth closes and the gaze returns
+// before the last weight shift. These channels only describe confirmed
+// body reactions. No facial shapes or copies of a player's skin are needed.
+export function expressionFrame(out, body, state, calm) {
+  const vest = state.softContact;
+  const lift = body.lift, catchWeight = body.catch;
+  out.shrug = lift*(vest ? 1.35 : .74);
+  out.fold = catchWeight*(vest ? .31 : .94);
+  out.jaw = calm ? 0 : Math.max(.75*lift, .88*out.fold);
+  out.hand = Math.max(out.shrug, out.fold);
+  return out;
+}

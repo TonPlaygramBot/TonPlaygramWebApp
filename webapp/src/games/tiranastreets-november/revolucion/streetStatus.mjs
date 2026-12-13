@@ -1,4 +1,4 @@
-import { markVan, vanLabel } from './parkedVan.mjs';
+import { localGlassContact, recordGlass, markVan, vanLabel } from './parkedVan.mjs';
 import { serviceTruck, suspendTruck, truckFlashSeconds, truckStatus } from './waterCycle.mjs';
 import { cancelDroneSignal } from './mistLight.mjs';
 import { landingOffset } from './streetObstacles.mjs';
@@ -155,6 +155,10 @@ export function markStreet(state,action,hit) {
   // Drone and truck use different arcade rules. A valid player chip or
   // Nova collision retires the drone in a single contact.
   const chip = action.kind==='chalk' || action.kind==='ink';
+  if (truck && chip && hit.material==='glass') {
+    const point=localGlassContact(truck,truck.glassTime,hit);
+    if (point) recordGlass(truck,point);
+  }
   if (!truck && (chip || action.kind==='nova')) {
     prop.energy=0;
   } else if (action.kind==='flare' || chip || (truck && (action.kind==='pad' || action.kind==='nova'))) {

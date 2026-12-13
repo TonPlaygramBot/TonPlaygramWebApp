@@ -38,29 +38,44 @@ describe('Free Protest press crew',()=>{
     const frame:PressFrame={van,crew:[0,1,2].map(x=>({x,z:0,yaw:.55,vx:0,vz:0,filming:true,wet:0,slipAge:-1}))};
     const reporter=view.group.getObjectByName('Turi Press')!;
     const actor=frame.crew[0];
-    const camera=reporter.getObjectByName('Turi Press · camera')!;
+    const camera=reporter.getObjectByName('Samsung Galaxy S25 Ultra')!;
     const arms=mapTuriHandAnatomy(humanoidBones(reporter));
     const player=humanoidBones(turi.group);
     expect(arms.get('head')).not.toBe(player.get('head'));
     const cleanup=vi.spyOn(shade.geometry,'dispose');
-    const artwork=reporter.getObjectByName('PRESS back') as T.Mesh;
-    const release=vi.spyOn(artwork.geometry,'dispose');
+    const artwork=camera.getObjectByName('UÇK · eagle') as T.Mesh<T.PlaneGeometry,T.MeshBasicMaterial>;
+    const release=vi.spyOn(artwork.material.map!,'dispose');
+    const printed=(mesh:T.Object3D)=>mesh instanceof T.SkinnedMesh &&
+      mesh.material.name==='PRESS · front and back';
+    const clothes=reporter.getObjectsByProperty('isSkinnedMesh',true).find(printed) as T.SkinnedMesh;
+    const shirt=clothes.material as T.MeshStandardMaterial;
+    const releaseShirt=vi.spyOn(shirt,'dispose');
     try {
       turi.animate(.01,0,false,false,-1,-1,-1,false,-1,true);
       view.update(frame,.05,2,false);
       expect(arms.get('head')!.scale.x).toBeGreaterThan(.9);
       expect(player.get('head')!.scale.x).toBeLessThan(.001);
-      expect(reporter.getObjectByName('PRESS front')).toBeTruthy();
+      expect(shirt.customProgramCacheKey()).toContain('|press-print');
+      expect(turi.group.getObjectsByProperty('isSkinnedMesh',true).some(printed)).toBe(false);
+      expect(camera.getObjectByName('Viewfinder')).toBeDefined();
+      expect(artwork.position.x).toBe(0);
+      expect(artwork.position.z).toBeLessThan(0);
+      expect(view.group.getObjectByName('Field camera 4')!.getObjectByName('Reporter camera')!.visible).toBe(true);
       expect(view.group.getObjectByName('Tirana 27 · PRESS')!.position.x).toBe(-2);
       for(const [key,item] of Object.entries(turi.displayModels)) {
-        expect(reporter.getObjectByName(item.name)!.visible).toEqual(key!=='motorbike');
+        expect(reporter.getObjectByName(item.name)!.visible).toEqual(['mask','goggles','helmet'].includes(key));
       }
       expect(camera.getObjectByName('On air')!.visible).toBe(true);
       const height=camera.position.y;
-      const cameraHand=camera.localToWorld(new T.Vector3(.083,-.069,-.019));
+      const cameraHand=camera.localToWorld(new T.Vector3(.124,-.056,.009));
       expect(humanoidPalmPoint(arms,'right').distanceTo(cameraHand)).toBeLessThan(.035);
-      const support=camera.localToWorld(new T.Vector3(-.025,-.068,-.136));
+      const support=camera.localToWorld(new T.Vector3(-.124,-.032,.009));
       expect(humanoidPalmPoint(arms,'left').distanceTo(support)).toBeLessThan(.06);
+      actor.filming=false;
+      view.update(frame,.33,2.15,false);
+      expect(camera.getObjectByName('On air')!.visible).toBe(false);
+      expect(camera.position.y).toBeLessThan(height-.29);
+      actor.filming=true;
       for(const member of frame.crew) Object.assign(member,{slipAge:.82,wet:2});
       view.update(frame,.4,2.4,false);
       expect(camera.getObjectByName('On air')!.visible).toBe(false);
@@ -79,6 +94,8 @@ describe('Free Protest press crew',()=>{
       view.update(frame,.03,6,false,new T.Vector3(129,0,50));
       expect(view.group.visible).toBe(true);
       expect(proxy.visible).toBe(true);
+      expect(proxy.getObjectByName('Reporter camera')!.visible).toBe(false);
+      expect(proxy.getObjectByName('Samsung Galaxy S25 Ultra')).toBeDefined();
       expect(reporter.visible).toBe(false);
       view.update(frame,.03,6.1,false,new T.Vector3(122,0,50));
       expect(proxy.visible).toBe(true);
@@ -87,6 +104,7 @@ describe('Free Protest press crew',()=>{
       expect(reporter.visible).toBe(true);
     } finally {
       view.dispose();view.dispose();
+      expect(releaseShirt).toHaveBeenCalledOnce();
       expect(release).toHaveBeenCalledOnce();
       expect(cleanup).not.toHaveBeenCalled();
       shade.geometry.dispose();shade.material.dispose();

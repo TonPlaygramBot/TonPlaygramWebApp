@@ -1,11 +1,12 @@
 import * as T from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createStreetVehicle } from './streetVehicles';
 
 const blue=0x1051a3, light=0xf5f8fe, dark=0x141e2b, metal=0x758694, red=0xf3323d;
 const half=Math.PI/2;
 
-// One draw for the roof pod, one for the camcorder. Hard fittings and
+// One draw for the roof pod, one for the phone. Hard fittings and
 // lettering never touch the shared street vehicle's cached geometry.
 function fittings() {
   const pieces:T.BufferGeometry[]=[];
@@ -29,30 +30,96 @@ function fittings() {
   return {add,box,finish};
 }
 
-export function broadcastCamera() {
-  const {add,box,finish}=fittings();
-  box(dark,0,0,0,.132,.133,.239);
-  box(0x333947,0,.02,.09,.149,.082,.098);
-  box(blue,0,.023,.089,.151,.04,.09);
-  box(dark,.076,-.068,-.025,.058,.134,.052);
-  box(0x141516,0,.104,0,.026,.021,.143);
-  for (const s of [-1,1]) box(dark,0,.082,s*.061,.022,.04,.018);
-  // Rubber focus rings, matte box and coated front optic.
-  for (const [z,r,d,c] of [[-.138,.059,.055,metal],[-.17,.064,.047,dark],
-      [-.191,.064,.005,red],[-.204,.064,.019,dark],[-.217,.049,.01,0x235586],
-      [-.222,.03,.003,0x143850],[-.224,.014,.003,0x458fc1]]) {
-    add(c,new T.CylinderGeometry(r,r,d,20).rotateX(half),0,0,z);
+// Draw our own case in landscape orientation, keeping the emblem upright
+// between the hands. Reuse the same texture for every frame of recording.
+function phoneSurface(screen:boolean) {
+  const canvas=document.createElement('canvas');
+  canvas.width=1024;canvas.height=496;
+  const c=canvas.getContext('2d')!;
+  const fill=c.createLinearGradient(0,0,1024,496);
+  fill.addColorStop(0,screen?'#385268':'#49515b');
+  fill.addColorStop(1,screen?'#0d1927':'#1d2126');
+  c.fillStyle=fill;
+  c.beginPath();
+  if(c.roundRect)c.roundRect(0,0,1024,496,33);
+  else c.rect(0,0,1024,496);
+  c.fill();
+  c.textAlign='center';
+  if(screen){
+    c.strokeStyle='#a6c0c9';c.lineWidth=1;
+    for(let i=1;i<3;i++){
+      c.beginPath();c.moveTo(i*340,0);c.lineTo(i*340,496);
+      c.moveTo(0,i*165);c.lineTo(1024,i*165);c.stroke();
+    }
+    c.strokeStyle='white';c.lineWidth=5;
+    c.beginPath();c.arc(939,248,44,0,2*Math.PI);c.stroke();
+    c.strokeRect(469,210,86,76);
+    c.fillStyle='black';c.beginPath();c.arc(29,248,13,0,2*Math.PI);c.fill();
+    c.font='bold 24px sans-serif';c.fillStyle='white';c.fillText('UHD   60',252,53);
+  } else {
+    const gold='#ffd06a';
+    c.translate(512,240);c.save();c.scale(.89,.96);
+    c.lineJoin='round';c.lineWidth=10;
+    c.strokeStyle=gold;c.fillStyle='#b0151f';
+    c.beginPath();c.moveTo(-161,-146);c.lineTo(0,-184);c.lineTo(161,-146);
+    c.bezierCurveTo(168,34,143,133,0,194);
+    c.bezierCurveTo(-143,133,-168,34,-161,-146);
+    c.closePath();c.fill();c.stroke();
+    c.font='900 88px sans-serif';c.fillStyle=gold;c.fillText('UÇK',0,-65,229);
+    for(const side of [-1,1]){
+      c.save();c.scale(side,1);c.fillStyle='#0b0c0f';
+      // The curved necks, beaks, stepped wing feathers and split tail are
+      // mirrored around the shield's centre line.
+      c.beginPath();c.moveTo(-2,4);c.lineTo(17,-32);c.lineTo(9,-46);
+      c.lineTo(39,-42);c.quadraticCurveTo(69,-52,65,-24);c.lineTo(55,-30);
+      c.lineTo(37,-22);c.lineTo(27,5);
+      c.quadraticCurveTo(83,2,122,-45);
+      for(let i=0;i<5;i++){
+        c.quadraticCurveTo(127-i*6,-10+i*20,62-i*4,20+i*13);
+        if(i<4)c.lineTo(117-i*6,-12+i*24);
+      }
+      c.lineTo(24,59);c.lineTo(13,84);c.lineTo(47,112);c.lineTo(25,122);
+      c.lineTo(16,105);c.lineTo(0,148);c.lineTo(-3,85);
+      c.closePath();c.fill();
+      c.fillStyle=gold;c.beginPath();c.arc(36,-35,3.6,0,2*Math.PI);c.fill();
+      c.restore();
+    }
+    c.restore();c.translate(235,0);c.rotate(-half);c.fillStyle='#bec3c8';
+    c.font='bold 31px sans-serif';c.fillText('SAMSUNG',0,10);
   }
-  box(dark,0,.057,-.224,.156,.013,.06);
-  box(dark,0,-.062,-.224,.156,.013,.06);
-  for(const sign of [-1,1]) box(dark,sign*.073,0,-.224,.011,.122,.06);
-  box(dark,-.07,.046,.091,.075,.047,.052);
-  box(0x336099,-.084,.046,.118,.039,.025,.004);
-  box(dark,.041,.089,-.069,.023,.051,.029);
-  add(0x394552,new T.CylinderGeometry(.021,.021,.182,9).rotateX(half),.042,.112,-.115);
-  const camera=finish();
-  camera.name='Turi Press · camera';
-  return camera;
+  const map=new T.CanvasTexture(canvas);
+  map.colorSpace=T.SRGBColorSpace;
+  const face=new T.Mesh(new T.PlaneGeometry(.163,.079),new T.MeshBasicMaterial({map,alphaTest:.4}));
+  face.name=screen?'Viewfinder':'UÇK · eagle';
+  face.rotation.y=screen?0:Math.PI;
+  face.position.z=screen?.0047:-.0047;
+  return face;
+}
+
+export function pressPhone() {
+  const {add,box,finish}=fittings();
+  add(0x929399,new RoundedBoxGeometry(.166,.082,.009,3,.0043),0,0,0);
+  box(dark,.012,.041,0,.022,.0016,.0035);
+  box(dark,-.013,.041,0,.012,.0016,.0035);
+  for(const [x,y,r] of [[.069,.027,.0094],[.048,.027,.0094],[.027,.027,.0094],
+    [.068,.008,.0061],[.048,.008,.0061]]) {
+    for(const [depth,size,col] of [[.0053,1,metal],[.0062,.94,0x0d1116],
+      [.0068,.68,0x27405d],[.0072,.47,0x070b16],[.0076,.22,0x294b80]]) {
+      add(col,new T.CylinderGeometry(r*size,r*size,.001,18).rotateX(half),x,y,-depth);
+    }
+    add(0xb2e6ff,new T.CircleGeometry(.0009,7),x+.002,y+.002,-.008);
+  }
+  add(0xffe4bc,new T.CircleGeometry(.0026,12),.032,.015,-.005);
+  const body=finish();
+  body.name='Samsung Galaxy S25 Ultra';
+  const screen=phoneSurface(true),back=phoneSurface(false);
+  body.add(screen,back);
+  return {body,dispose(){
+    body.geometry.dispose();body.material.dispose();
+    for(const surface of [screen,back]){
+      surface.geometry.dispose();surface.material.map!.dispose();surface.material.dispose();
+    }
+  }};
 }
 
 function roof() {
@@ -89,7 +156,7 @@ function roof() {
   return finish();
 }
 
-// A single high-contrast patch for both vest faces and the van livery.
+// A single high-contrast patch for the van livery.
 export function pressBadge() {
   const canvas=document.createElement('canvas');
   canvas.width=512;canvas.height=164;

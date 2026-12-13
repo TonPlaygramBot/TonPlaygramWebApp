@@ -2,9 +2,13 @@
 import { readFileSync } from 'node:fs';
 import * as T from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { disposeWeaponResources as releaseModels } from '../weaponModelResources';
 import { crowdWardrobe } from './crowdWardrobe';
+import { createGearModels } from './gearModels';
+import { loadCrowd } from './cast';
+
+afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks();});
 
 async function athlete() {
   const b = readFileSync(new URL('../../../../public/assets/table-tennis/athlete-female.glb',import.meta.url));
@@ -21,25 +25,80 @@ function marcher(create:ReturnType<typeof crowdWardrobe>) {
 }
 
 describe('Marcher wardrobe and aid poses',()=>{
-  it('switches shared protection on pooled actors and keeps scarves if the optional GLB is missing',()=>{
+  it('retains both scarves if the optional GLB is missing',()=>{
     const owned:T.Object3D[]=[];
     const {head,wrist,outfit}=marcher(crowdWardrobe(undefined,owned));
-    outfit.assign(3,false);
-    const full=head.children[0] as T.Mesh;
-    expect(full.name).toBe('Marcher · mask + goggles + helmet');
-    const original=full.geometry;
-    const dispose=vi.spyOn(original,'dispose');
-    outfit.assign(0,false);
-    expect(head.children.length).toBe(0);
     outfit.assign(3,true);
     expect(head.children[0].name).toContain('shami e kuqe');
     expect(wrist.children[0].name).toContain('lidhëse');
-    outfit.assign(11,false);
+    outfit.assign(0,false);
     expect(wrist.children.length).toBe(0);
-    expect(full.geometry===original).toBe(true);
-    outfit.clear();
+    expect(head.children.length).toBe(0);
     releaseModels(owned);
-    expect(dispose).toHaveBeenCalledOnce();
+  });
+
+  it('fits the actual player gear on both hair variants, sharing graphics but not poses or ownership',async()=>{
+    vi.stubGlobal('window',{location:{href:'https://example.test/'}});
+    vi.stubGlobal('Image',class {async decode(){}});
+    const context=new Proxy({}, {get:()=>()=>({addColorStop(){}})});
+    vi.stubGlobal('document',{createElement:()=>({getContext:()=>context})});
+    vi.stubGlobal('fetch',async (href:string)=>{
+      const file=new URL(href,window.location.href).pathname;
+      const data=readFileSync(new URL('../../../../public'+file,import.meta.url));
+      return new Response(data);
+    });
+    const parse=GLTFLoader.prototype.parseAsync;
+    vi.spyOn(GLTFLoader.prototype,'parseAsync').mockImplementation(function(this:GLTFLoader,bytes,path){
+      this.register(()=>({name:'NO_TEXTURES',loadTexture:async()=>new T.Texture()}));
+      return parse.call(this,bytes,path);
+    });
+    const crowd=await loadCrowd(new AbortController().signal);
+    const source=createGearModels(true);
+    crowd.shareHeadgear(source);
+    const lens=source.goggles.getObjectByName('Skyline mirror') as T.Mesh;
+    const cleanLens=vi.spyOn(lens.material as T.Material,'dispose');
+    const cleanShell=vi.spyOn((source.helmet.children[0] as T.Mesh).geometry,'dispose');
+    const cleanHair=[];
+    source.goggles.visible=false;
+    source.goggles.position.set(10,1,0);
+    for (const seed of [1,2]) {
+      const {group,outfit,animate}=crowd.createPerson('marcher',seed);
+      const body=group.getObjectByName('Marcher') as T.SkinnedMesh;
+      const original=body.geometry;
+      outfit!.assign(3,false);
+      const fitted=body.geometry;
+      cleanHair.push(vi.spyOn(fitted,'dispose'));
+      expect(fitted!==original).toBe(true);
+      expect(fitted.getAttribute('position').count).toBe(original.getAttribute('position').count);
+      expect(fitted.getAttribute('skinWeight').count).toBe(original.getAttribute('skinWeight').count);
+      const mounted=group.getObjectByName('Marcher · headgear')!;
+      expect(mounted.parent?.name).toBe('Head');
+      for(const part of [source.mask,source.goggles,source.helmet]) {
+        const piece=mounted.getObjectByName(part.name)!;
+        expect(piece.visible && piece!==part).toBe(true);
+        expect((piece.children[0] as T.Mesh).geometry===(part.children[0] as T.Mesh).geometry).toBe(true);
+      }
+      animate(1,.75,0,-1,0,true);
+      const mirror=mounted.getObjectByName(lens.name) as T.Mesh;
+      expect(mirror.material===lens.material).toBe(true);
+      expect(mirror.getWorldPosition(new T.Vector3()).distanceTo(mounted.parent!.getWorldPosition(new T.Vector3()))).toBeLessThan(.22);
+      outfit!.assign(1,false);
+      expect(mounted.getObjectByName(source.helmet.name)?.visible).toBe(false);
+      expect(body.geometry===original).toBe(true);
+      outfit!.assign(0,false);
+      expect(mounted.parent).toBeNull();
+      outfit!.assign(11,false);
+      expect(body.geometry===fitted).toBe(true);
+    }
+    expect(source.goggles.position.x).toBe(10);
+    expect(source.goggles.visible).toBe(false);
+    crowd.dispose();
+    for (const dispose of cleanHair) expect(dispose).toHaveBeenCalledOnce();
+    expect(cleanLens).not.toHaveBeenCalled();
+    expect(cleanShell).not.toHaveBeenCalled();
+    releaseModels(Object.values(source));
+    expect(cleanLens).toHaveBeenCalledOnce();
+    expect(cleanShell).toHaveBeenCalledOnce();
   });
 
   it('animates independent GLB helpers, fits both scarves, keeps hair aligned and reuses released rigs',async()=>{

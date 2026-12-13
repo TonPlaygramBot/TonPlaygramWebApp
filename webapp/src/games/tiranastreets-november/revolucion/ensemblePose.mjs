@@ -1,4 +1,4 @@
-import { arrestTime, warningTime } from './contact.mjs';
+import { arrestTime, warningTime, resistRepeat, respiteTime } from './contact.mjs';
 import { lineWeight } from './responseBeat.mjs';
 import { novaBraceTime } from './officerCondition.mjs';
 
@@ -10,6 +10,34 @@ const smooth = t => {
 };
 
 export const warningWeight = risk => smooth(risk / (warningTime / arrestTime * .56));
+
+// Sample both participants from the same encounter. An input pulse carries
+// the recoil, while the slower transfer continues through the sustained
+// hold. With reduced motion, keep the held pose and skip secondary beats.
+export function contestFrame(out, contact, role, calm) {
+  out.hold = out.press = out.turn = out.release = 0;
+  if (!contact || !role) return out;
+  const player = role === 'player' || role === 'owner';
+  if (player && contact.ownerId < 0) {
+    if (!calm && contact.releasedId >= 0 && contact.respite > 0) {
+      const age = (1-contact.respite)*respiteTime;
+      out.release = smooth(age/.14) * smooth((.55-age)/.41);
+    }
+    return out;
+  }
+  const risk = player ? contact.risk : contact.marcherRisk;
+  if (!risk) return out;
+  const warning = warningTime/arrestTime;
+  const progress = Math.min(1,Math.max(0,(risk-warning)/(1-warning)));
+  out.hold = smooth((risk-warning)/.34);
+  if (calm) return out;
+  const pulse = player && contact.resistance > 0 ?
+    Math.sin(Math.PI*smooth(contact.pressAge/resistRepeat))*(.46+.54*contact.resistance) : 0;
+  const strain = player ? Math.max(contact.tug || 0,pulse) : contact.marcherTug || 0;
+  out.press = Math.max(pulse, out.hold * (.24 + .76*strain));
+  out.turn = out.hold * Math.sin(progress*3*Math.PI) * (.32+.68*strain);
+  return out;
+}
 
 export function ensembleYaw(a) {
   const v = a.duel, action = v?.action;

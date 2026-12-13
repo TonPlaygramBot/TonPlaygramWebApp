@@ -7,7 +7,7 @@ import { sweep, clearPath } from './arcadePhysics.mjs';
 import { answer, giveColours, groupContact, invite, newChorus, reprise } from './crowdChorus.mjs';
 import { thinkArcade, stepWard, signalLine } from './arcadeMind.mjs';
 import { applySurgeZone } from './surgeZone.mjs';
-import { cameraInput } from './sessionCamera.mjs';
+import { cameraInput, turnCamera } from './sessionCamera.mjs';
 import { canPlayNeon, linkPaint, neonActive, paintContact } from './neon.mjs';
 
 
@@ -229,8 +229,8 @@ function select(s, kind) {
 export function aimArcade(s, x, y) {
   if (s.session) {
     const c = s.session.camera;
-    // Equipment has its own level shoulder view. Switching back to the
-    // overhead view restores the regular camera's limits.
+    if (c.arcade) return turnCamera(c,x,y);
+    // A preview can still set an angle before equipping an item.
     c.yaw = Math.atan2(Math.sin(c.yaw+x),Math.cos(c.yaw+x));
     c.pitch = Math.min(.72, Math.max(-.94, c.pitch+y));
   } else {

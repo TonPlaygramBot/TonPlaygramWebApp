@@ -195,6 +195,7 @@ function buildMarch(
   let inkArc: ReturnType<typeof createInkArc> | undefined;
   let surge: ReturnType<typeof createSurgeFX> | undefined;
   let obstacles: ReturnType<typeof createStreetObstaclesView> | undefined;
+  crowd.shareHeadgear(turi.displayModels);
   const { createPerson } = crowd;
   const fireworks = createFireworks();
   const festivalGlow = createFestivalGlow();
@@ -538,7 +539,7 @@ function buildMarch(
       turi.wear(march.equipped);
       turi.animate(dt,Math.min(1,Math.hypot(p.vx,p.vz)/7.6),false,false,
         stamp ? .2+(.52-t.traffic.hit)*1.4 : -1,-1,-1,calm,-1,first,march.contact.risk,-1,false,0,march.feedback);
-      turi.arcade(march.duel.player,calm);
+      turi.arcade(march.duel.player,calm,0,march.contact);
       markers.update(t, p, time, calm);
       const eye = driving && t.ride?.rear ? {...session.camera,yaw:session.camera.yaw+Math.PI} : session.camera;
       positionCamera(eye, camera, focus, p, car ? [car] : []);
@@ -631,7 +632,7 @@ function buildMarch(
       first ? -1 : march.slip.age, first || !!eyeView, brace ? .56 : hit ? .52 : contact.risk,
       -1,false,0, play && !equipped && !star && !duel.player.fall && !duel.player.reaction && !session?.item.carried
         ? march.feedback : undefined);
-    if (play) turi.arcade(duel.player, reduceMotion.matches, star);
+    if (play) turi.arcade(duel.player, reduceMotion.matches, star, march.contact);
     if (tossAge >= 0 || session?.item.carried) scene.worldToLocal(turi.handPosition(palm));
     if (session) {
       if (!props) {
@@ -713,7 +714,7 @@ function buildMarch(
       if (tank) truck.position.z = shadow.position.z = tank.z;
     }
     if (!civic) fleet.update(time, calm, false, march.trucks, atmosphere.presentation?.night, !previewRows,
-      session?.field ? march.hazards.find(h=>h.type==='water' && h.age<0)?.source : undefined);
+      session?.field ? march.hazards.find(h=>h.type==='water' && h.age<0)?.source : undefined, march.hazards);
     marcherHalo.visible = false;
     if (!session) marchers.forEach(({ group, animate, arcade: pose }, i) => {
       const side = i % 2 ? 1 : -1;

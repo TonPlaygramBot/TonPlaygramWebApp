@@ -373,3 +373,9 @@
   pointer-events:none;
 }
 .rv .rv-live-score small.rv-assisted {display:block;color:#ffacaa;margin-top:3px}
+.rv-live .rv-live-alert[data-wave=true] {
+  background:#073951ee;
+  color:#ecfbff;
+  border:1px solid #71d8fc;
+  font-variant-numeric:tabular-nums;
+}

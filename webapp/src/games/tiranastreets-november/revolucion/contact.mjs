@@ -46,7 +46,7 @@ export function startContact(stage, firstStop) {
     })),
     surrenderTime: 0, surrender: 0,
     risk: 0, distress: 0, officer: -1, warned: false, stung: false, nextWarning: 0,
-    resistance: 0, pressAge: 0, pressed: false, holdAge: -1, waitForRelease: false,
+    tug: 0, resistance: 0, pressAge: 0, pressed: false, holdAge: -1, waitForRelease: false,
     contested: false, braced: false, replyId: -1, replyTime: 0, replySerial: -1,
     respite: 0, releasedId: -1, alert: false, pressedIn: false, alertRest: 0,
     marcherIndex: -1, marcherRisk: 0, marcherTug: 0, marcherEffort: 0,
@@ -216,7 +216,7 @@ function releasePlayer(c) {
   c.officer = c.ownerId = -1;
   c.phase = 'idle';
   c.risk = c.distress = 0;
-  c.resistance = c.pressAge = 0;
+  c.tug = c.resistance = c.pressAge = 0;
   c.pressed = false;
   c.holdAge = -1;
   c.warned = c.stung = false;
@@ -636,6 +636,22 @@ function advanceContact(s, officer, owner, dt) {
   c.ownerId = officer.id;
   c.risk = clamp01(c.risk + dt * rate / arrestTime);
   c.phase = phase(officer, c.risk);
+  if (s.session?.mode==='free') {
+    // Only the validated pair shares a motion beat. Integrate velocity
+    // through normal movement next tick, never teleport through scenery.
+    const beat=clamp01((c.risk*arrestTime-warningTime)/(arrestTime-warningTime));
+    c.tug=beat>0 && beat<1 ? Math.sin(3*Math.PI*beat)**2 : 0;
+    if (c.tug && !s.tour?.walking) {
+      const p=s.player, dx=officer.x-p.x,dz=officer.z-p.z;
+      const d=Math.hypot(dx,dz);
+      const tension=(c.contested ? 1 : .65)*(c.braced ? .28 : 1)*(1-.78*c.resistance);
+      const impulse=c.tug*tension*clamp01((d-.76)/.35)*Math.min(.06,dt)*10/(d||1);
+      p.vx+=dx*impulse;
+      p.vz+=dz*impulse;
+      officer.vx-=dx*impulse*.4;
+      officer.vz-=dz*impulse*.4;
+    }
+  }
   if (!c.warned && c.risk >= .04) {
     c.warned = true;
     warn(s);

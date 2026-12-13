@@ -8,7 +8,8 @@ import { createSlipPose, slipWeight } from './slipPose';
 import { fallPose } from './arcadeGrip.mjs';
 import type { loadCrowd } from './cast';
 import type { loadTuri } from './turi';
-import { broadcastCamera, pressBadge, pressVan } from './pressKit';
+import { printPressClothing } from './pressPrint';
+import { pressPhone, pressBadge, pressVan } from './pressKit';
 
 type Player=Awaited<ReturnType<typeof loadTuri>>;
 type Crowd=Awaited<ReturnType<typeof loadCrowd>>;
@@ -23,7 +24,7 @@ const sides=['left','right'] as const;
 // Copy the body and skeleton only. The original GLB, cloth textures, gear
 // meshes and animation clips remain owned by the player. Never inherit the
 // player's head visibility, action, mixer, carried objects or camera.
-function pressDouble(turi:Player, badge:T.Mesh, tally:T.Mesh) {
+function pressDouble(turi:Player, tally:T.Mesh) {
   const source=turi.broadcast;
   const group=new T.Group(), model=new T.Group();
   group.name='Turi Press';
@@ -35,17 +36,10 @@ function pressDouble(turi:Player, badge:T.Mesh, tally:T.Mesh) {
   head.scale.copy(source.headScale);
   for (const [key,part] of Object.entries(turi.displayModels)) {
     const item=model.getObjectByName(part.name)!;
-    item.visible=key!=='motorbike';
+    item.visible=key==='mask' || key==='goggles' || key==='helmet';
   }
-  const vest=model.getObjectByName(turi.displayModels.vest.name)!;
-  for(const sign of [-1,1]) {
-    const patch=badge.clone();
-    patch.name=sign>0 ? 'PRESS front' : 'PRESS back';
-    patch.position.set(0,-.004,sign*.218);
-    patch.rotation.y=sign>0 ? 0 : Math.PI;
-    vest.add(patch);
-  }
-
+  const anchor=bones.get('spine2')!;
+  const removePrint=printPressClothing(model);
   const mixer=new T.AnimationMixer(model);
   const still=mixer.clipAction(source.idle).play(), walk=mixer.clipAction(source.walk).play();
   const run=mixer.clipAction(source.run).play();
@@ -54,10 +48,11 @@ function pressDouble(turi:Player, badge:T.Mesh, tally:T.Mesh) {
   const balance=createSlipPose(model,bones);
   const restore=Array.from(bones.values(),bone=>({bone,q:bone.quaternion.clone()}));
   const point=new T.Vector3(), tangent=new T.Vector3(), normal=new T.Vector3(), base=new T.Vector3();
-  const camera=broadcastCamera();
+  const phone=pressPhone(), camera=phone.body;
   group.add(camera);
   camera.add(tally);
-  tally.position.set(0,.08,-.115);
+  tally.position.set(.068,0,.0054);
+  tally.scale.set(.179,.33,.047);
   let initialized=false;
   function update(actor:CameraOperator,speed:number,up:number,time:number,reduced:boolean) {
     balance.restore();
@@ -87,47 +82,51 @@ function pressDouble(turi:Player, badge:T.Mesh, tally:T.Mesh) {
     const impact=reduced ? 0 : clamp(actor.stagger??0,0,1);
     bones.get('spine1')!.rotateX(.095*up-.24*impact);
     bones.get('spine2')!.rotateZ(.055*up+.17*impact);
-    group.worldToLocal(vest.getWorldPosition(point));
-    camera.position.set(.132+.03*up,point.y-.165+.425*up,point.z-.419+.11*up);
-    camera.rotation.set(-.28*(1-up)+.43*slip,.035*(1-up),-.21*impact-.45*slip);
+    head.rotateX(.16*(1-up));
+    group.worldToLocal(anchor.getWorldPosition(point));
+    const tilt=reduced ? 0 : .009*Math.sin(2.35*time)*up;
+    camera.position.set(.007+.008*up,point.y-.121+.396*up,point.z-.397-.064*up);
+    camera.rotation.set(-.64*(1-up)+.46*slip,.11*(1-up)+tilt,-.21*impact-.45*slip-.09*(1-up));
     camera.updateWorldMatrix(true,false);
     for (const side of sides) {
-      const support=side==='left';
-      if (support) {
-        point.set(-.025,-.068,-.136);
-        tangent.set(.69,0,-.72);
-        normal.set(0,1,0);
-      } else {
-        point.set(.083,-.069,-.019);
-        tangent.set(0,.16,-1);
-        normal.set(-1,0,0);
-      }
+      const sign=side==='left'?-1:1;
+      point.set(sign*.124,sign>0?-.056:-.032,.009);
+      tangent.set(sign*.17,.093,-1);
+      normal.set(-sign,0,0);
       camera.localToWorld(point);
       tangent.transformDirection(camera.matrixWorld);
       normal.transformDirection(camera.matrixWorld);
-      solveHumanoidGrip(model,hands,side,point,tangent,normal,.82);
+      solveHumanoidGrip(model,hands,side,point,tangent,normal,.78);
     }
     tally.visible=up>.85;
   }
-  return {group,update,dispose(){
+  return {group,handset:camera,update,dispose(){
     mixer.stopAllAction();
     mixer.uncacheRoot(model);
     releaseClone(model);
-    camera.geometry.dispose();
-    camera.material.dispose();
+    phone.dispose();
+    removePrint();
   }};
 }
 
-function fieldReporter(crowd:Crowd, seed:number, tally:T.Mesh) {
+function fieldReporter(crowd:Crowd, seed:number, tally:T.Mesh, handset?:T.Mesh) {
   const person=crowd.createPerson('reporter',seed);
   const group=person.group, frame=group.children[0];
-  const cam=group.getObjectByName('Reporter camera')!;
+  const broadcast=group.getObjectByName('Reporter camera')!;
+  const cam=handset ?? broadcast;
+  if(handset) {
+    broadcast.visible=false;
+    frame.add(handset);
+  }
   const bones=humanoidBones(group);
   const point=new T.Vector3();
   const reaction={fall:0,reaction:0};
   group.name='Field camera '+seed;
   cam.add(tally);
-  tally.position.set(0,.117,-.115);
+  if(handset){
+    tally.position.set(0,0,.005);
+    tally.scale.setScalar(.24);
+  } else tally.position.set(0,.117,-.115);
   function update(actor:CameraOperator,speed:number,up:number,time:number,reduced:boolean) {
     const remaining=actor.slipAge<0 ? 0 : 1.3*clamp(1-actor.slipAge/slipDuration,0,1);
     const fall=reduced ? 0 : fallPose(remaining);
@@ -135,17 +134,18 @@ function fieldReporter(crowd:Crowd, seed:number, tally:T.Mesh) {
     reaction.fall=remaining;
     reaction.reaction=.35*clamp(actor.stagger??0,0,1);
     person.arcade(reaction,reduced);
-    cam.position.set(.212,1.13+.41*up-.68*fall,-.405+.10*up);
+    cam.position.set(handset ? 0 : .212,1.13+.41*up-.68*fall,-.405+(handset ? -.071 : .10)*up);
     cam.rotation.set(-.31*(1-up),0,-.53*fall);
     for(const side of sides){
       const support=side==='left';
-      point.set(support ? -.1 : .085,-.082,support ? -.062 : .051);
+      if(handset) point.set(support ? -.121 : .121,-.045,.027);
+      else point.set(support ? -.1 : .085,-.082,support ? -.062 : .051);
       solveHumanoidLimb(frame,bones,side,cam.localToWorld(point));
     }
     tally.visible=up>.85;
   }
   // The shared crowd factory owns the reporters' mixers, geometry and badges.
-  return {group,update,dispose(){tally.removeFromParent();group.removeFromParent();}};
+  return {group,update,dispose(){tally.removeFromParent();handset?.removeFromParent();group.removeFromParent();}};
 }
 
 export function createPressView(turi:Player,crowd:Crowd,shadeTemplate:T.Mesh) {
@@ -155,10 +155,11 @@ export function createPressView(turi:Player,crowd:Crowd,shadeTemplate:T.Mesh) {
   const van=pressVan(badge,shadeTemplate);
   const tally=new T.Mesh(new T.BoxGeometry(.046,.025,.021),new T.MeshBasicMaterial({color:0xff3023}));
   tally.name='On air';
-  const people=[pressDouble(turi,badge,tally),fieldReporter(crowd,4,tally.clone()),fieldReporter(crowd,11,tally.clone())];
-  // Keep the on-air light, helmet and moving camera at a distance while
+  const reporter=pressDouble(turi,tally.clone());
+  const people=[reporter,fieldReporter(crowd,4,tally.clone()),fieldReporter(crowd,11,tally.clone())];
+  // Keep the on-air light, helmet and moving phone at a distance while
   // replacing the detailed Turi skin with the existing crowd renderer.
-  const distant=fieldReporter(crowd,17,tally.clone());
+  const distant=fieldReporter(crowd,17,tally.clone(),reporter.handset.clone(false));
   distant.group.name='Turi Press · distance';
   const helmet=turi.displayModels.helmet.clone();
   helmet.position.set(0,1.765,0);

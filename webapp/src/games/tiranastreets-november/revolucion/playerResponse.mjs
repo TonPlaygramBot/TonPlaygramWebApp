@@ -5,7 +5,7 @@ import { inMist } from './mistLight.mjs';
 // of these fixed-step values, never sources of damage or action timers.
 export function createResponse() {
   return {
-    wet:0, mist:0, sting:0, breath:0, haze:false, inCloud:false,
+    wet:0, mist:0, veil:0, sting:0, breath:0, haze:false, inCloud:false,
     contact:0, blocked:false, bearing:0, pulse:0
   };
 }
@@ -35,6 +35,16 @@ export function stepResponse(s,dt) {
   const cloud=s.session?.mode==='free' && inMist(s);
   r.inCloud=!!cloud && !s.starMist.glove.taken;
   const mask=hasBonus(s.equipped,'mask') ? mistFactor : 1;
+  if (s.session?.mode==='free') {
+    // Eye and breathing tracks are independent game bonuses. The old
+    // pickup still clears exposure, and the full helmet covers both.
+    const c=s.session.camera;
+    const exposed=r.inCloud && c.kind!=='overview';
+    const eyes=exposed && !hasBonus(s.equipped,'goggles');
+    const focus=exposed && !hasBonus(s.equipped,'mask');
+    r.veil=eyes ? Math.min(1,r.veil+dt*2.1) : Math.max(0,r.veil-dt*1.35);
+    c.focusLoad=focus ? Math.min(1,c.focusLoad+dt*1.6) : Math.max(0,c.focusLoad-dt*2.3);
+  }
   const mist=Math.max(!r.haze ? ease(s.blur/1.7) : 0, r.inCloud ? 1 : 0)*mask;
   const sting=Math.max(s.contact.distress, r.haze ? ease(s.blur/1.7) : 0);
   r.sting=Math.max(sting, r.sting-dt*3.5);

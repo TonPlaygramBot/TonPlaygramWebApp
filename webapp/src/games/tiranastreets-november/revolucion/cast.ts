@@ -84,11 +84,59 @@ function wardrobe(index: number, formal = false) {
     colors[4] = index === 6 ? 0xe84042 : ink;
     colors[5] = cream;
   }
-  const pixels = new Uint8Array(colors.flatMap(c => [c >> 16, c >> 8 & 255, c & 255, 255]));
-  const map = new THREE.DataTexture(pixels, colors.length, 1);
+  // The shared palette retains its original columns. A small vertical
+  // ramp lets the bind-pose vertices carry soft seams and contact shadows.
+  // The distant crowd atlas samples the unshaded centre row as before.
+  const height=33;
+  const pixels = new Uint8Array(colors.length*height*4);
+  for (let row=0;row<height;row++) {
+    const light=.64+.72*row/(height-1);
+    colors.forEach((c,i)=>{
+      const offset=(row*colors.length+i)*4;
+      for (let k=0;k<3;k++) pixels[offset+k]=Math.min(255,Math.round((c>>(16-8*k)&255)*light));
+      pixels[offset+3]=255;
+    });
+  }
+  const map = new THREE.DataTexture(pixels, colors.length, height);
   map.colorSpace = THREE.SRGBColorSpace;
   map.needsUpdate = true;
-  return new THREE.MeshLambertMaterial({map});
+  return new THREE.MeshPhongMaterial({map, shininess:14, specular:0x10131a});
+}
+
+// Soften the original flat triangles without joining eyes, face or fabric
+// across material boundaries or changing the weights used by animation.
+function shadeGarment(g:THREE.BufferGeometry, slot:string) {
+  const {position:p,uv,normal:n}=g.attributes;
+  const soft=slot==='Skin'?.76:slot==='Hair'?.55:.39;
+  const u=(slots.indexOf(slot)+.5)/slots.length;
+  const merged=new Map<number,THREE.Vector3>();
+  const key=(i:number)=>Math.round(p.getX(i)*10000)+32768*(Math.round(p.getY(i)*10000)+32768*Math.round(p.getZ(i)*10000));
+  const v=new THREE.Vector3();
+  for (let i=0;i<p.count;i++) {
+    const id=key(i);
+    let total=merged.get(id);
+    if (!total) merged.set(id,total=new THREE.Vector3());
+    total.add(v.fromBufferAttribute(n,i));
+  }
+  for (const total of merged.values()) total.normalize();
+  for (let i=0;i<p.count;i++) {
+    const total=merged.get(key(i))!;
+    v.fromBufferAttribute(n,i);
+    if (v.dot(total)>.1) v.lerp(total,soft).normalize();
+    n.setXYZ(i,v.x,v.y,v.z);
+    const y=p.getY(i), x=Math.abs(p.getX(i)), z=p.getZ(i);
+    let shade=.5;
+    if (slot==='Suit' || slot==='White') {
+      const hem=Math.min(1,Math.abs(y-1.033)*18);
+      const collar=y>1.42 && x<.13 ? Math.min(1,(y-1.42)*8) : 0;
+      shade+=.055*Math.cos(y*51+x*12)-.23*(1-hem)-.24*collar;
+    } else if (slot==='Skin') {
+      shade+=.07*v.z-.32*THREE.MathUtils.smoothstep(y,1.703,1.773);
+      if (x<.1 && y<1.573) shade-=.23;
+    } else if (slot==='Hair') shade+=.085*Math.sin(x*132+z*85)+.05*v.y;
+    else if (slot==='Trousers') shade+=.04*Math.sin(y*38+x*19)-.21*THREE.MathUtils.smoothstep(y,.92,1.04);
+    uv.setXY(i,u,shade);
+  }
 }
 
 // The ten Quaternius primitives share one bind pose and skeleton. Combine them
@@ -101,9 +149,7 @@ function prepareBody(source: THREE.Group, owned: THREE.Object3D[]) {
     const slot = mesh.name === 'Suit_Legs' ? 'Trousers' : name === 'Eyebrows' ? 'Hair' : name;
     const geometry = mesh.geometry;
     geometry.deleteAttribute('color');
-    const uv = geometry.getAttribute('uv');
-    const u = (slots.indexOf(slot) + .5) / slots.length;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, u, .5);
+    shadeGarment(geometry,slot);
     mesh.removeFromParent();
     owned.push(mesh);
     return geometry;
@@ -117,6 +163,10 @@ function prepareBody(source: THREE.Group, owned: THREE.Object3D[]) {
 
   // Give some marchers and the reporter longer hair using the same head rig.
   const hairPart = meshes.findIndex(m => (m.material as THREE.Material).name === 'Hair');
+  body.geometry.userData.hair={
+    start:parts.slice(0,hairPart).reduce((n,g)=>n+g.getAttribute('position').count,0),
+    count:parts[hairPart].getAttribute('position').count
+  };
   const longer = parts[hairPart].clone();
   const pos = longer.getAttribute('position');
   for (let i = 0; i < pos.count; i++) {
@@ -127,6 +177,7 @@ function prepareBody(source: THREE.Group, owned: THREE.Object3D[]) {
   }
   parts[hairPart] = longer;
   const longHair = mergeGeometries(parts)!;
+  longHair.userData.hair=body.geometry.userData.hair;
   return (index: number, long: boolean) => {
     const rig = clone(source);
     const human = rig.getObjectByName('Marcher') as THREE.SkinnedMesh;
@@ -148,7 +199,9 @@ export async function loadCrowd(signal: AbortSignal) {
   const {scene, animations} = await new GLTFLoader().parseAsync(bytes, '');
   const owned: THREE.Object3D[] = [scene];
   const actors = new Map<THREE.Group, THREE.AnimationMixer>();
+  let detachGear:(()=>void)|undefined;
   function dispose() {
+    detachGear?.();
     for (const [frame, mixer] of actors) {
       mixer.stopAllAction();
       mixer.uncacheRoot(mixer.getRoot());
@@ -164,6 +217,7 @@ export async function loadCrowd(signal: AbortSignal) {
     // Retain a working, scarfed helper on the regular rig if unavailable.
     const volunteer = await loadVolunteer(signal).catch(() => undefined);
     const outfitFor = crowdWardrobe(volunteer,owned);
+    detachGear=outfitFor.detach;
     signal.throwIfAborted();
     const body = prepareBody(scene, owned);
     const [idle, walk] = ['Idle','Walk'].map(name => {
@@ -371,7 +425,7 @@ export async function loadCrowd(signal: AbortSignal) {
       animate(0,0,0);
       return {group, animate, arcade:extra.arcade, seed, walkDuration: walk.duration, outfit};
     }
-    return {createPerson,dispose};
+    return {createPerson,shareHeadgear:outfitFor.shareHeadgear,dispose};
   } catch (error) {
     dispose();
     throw error;
