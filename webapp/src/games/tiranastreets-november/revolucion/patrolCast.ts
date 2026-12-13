@@ -187,7 +187,7 @@ export function createPatrolCast(police: Awaited<ReturnType<typeof loadPolice>>)
   const group = new THREE.Group(), shadows = groundShadows();
   group.name = 'Street patrol crew';
   group.add(shadows.mesh);
-  const pool = new Map<number,ReturnType<typeof streetMotion>>();
+  const pool = new Map<string,ReturnType<typeof streetMotion>>();
   let disposed = false;
   let activeCar: Traffic['car'] = null;
 
@@ -203,7 +203,8 @@ export function createPatrolCast(police: Awaited<ReturnType<typeof loadPolice>>)
     group.visible = false;
     for (let i=0; i<2; i++) {
       const person = traffic && traffic.crew[i];
-      let rig = pool.get(i);
+      const key = person ? person.unit + i : '';
+      let rig = pool.get(key);
       if (!car || !person || !person.visible || car.phase === 'depart') {
         rig?.hide();
         continue;
@@ -212,7 +213,7 @@ export function createPatrolCast(police: Awaited<ReturnType<typeof loadPolice>>)
         const officer = police.officer(person.id,person.unit);
         group.add(officer.group);
         rig = streetMotion(officer,i);
-        pool.set(i,rig);
+        pool.set(key,rig);
       }
       group.visible = true;
       rig.draw(person,car.kind==='van',s.contact,s.elapsed ?? 0,dt,calm,shadows.add);

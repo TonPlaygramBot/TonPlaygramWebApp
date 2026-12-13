@@ -1,0 +1,64 @@
+.rv-street-bag {
+  position: absolute;
+  left: calc(50% + 14px);
+  bottom: var(--bottom);
+  transform: translateX(-50%);
+  display: flex;
+  gap: 4px;
+  z-index: 4;
+  font: 750 11px/1.25 system-ui,sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.rv .rv-street-bag button {
+  min-width: 44px;
+  height: 52px;
+  display: grid;
+  grid-template-columns: auto auto;
+  align-content: center;
+  justify-content: center;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 14px;
+  border: 1px solid #ffffff52;
+  color: var(--paper);
+  background: var(--glass);
+  touch-action: manipulation;
+  pointer-events: auto;
+}
+.rv .rv-street-bag > button:last-child { width: 62px; }
+.rv-street-bag button span { grid-column: 1/-1; }
+.rv .rv-street-bag button:disabled { opacity: .86; }
+.rv .rv-street-bag button:is([aria-expanded=true],[aria-pressed=true],:active) {
+  border-color: var(--mint);
+  background: #123839;
+}
+.rv-street-bag > div {
+  position: absolute;
+  bottom: 136px;
+  width: min(322px, 100vw - 24px);
+  left: calc(50% - 14px);
+  transform: translateX(-50%);
+  display: grid;
+  gap: 6px;
+  box-sizing: border-box;
+  border-radius: 18px;
+  padding: 12px;
+  border: var(--edge);
+  background: #091625f7;
+  pointer-events: auto;
+  box-shadow: 0 8px 24px #080f1d66;
+}
+.rv-street-bag strong {font-size: 15px; color: var(--mint);}
+.rv-street-bag > div > span {color: #d4e4f2; font-weight: 600;}
+.rv-street-bag > div > div {display:grid; grid-template-columns:repeat(4,1fr); gap:4px;}
+.rv .rv-street-bag > div button {font-size:clamp(9px,2.65vw,11px);background:#192a40;}
+@media(max-height:540px) {
+  .rv-street-bag > div {bottom:60px;max-height:calc(100dvh - 96px);overflow:auto;}
+}
+/* The sheet temporarily owns the prompt area. A parked kart or street
+   challenge must not cover a slot or intercept taps through its panel. */
+.rv-live:has(.rv-street-bag > div) :is(.rv-board,.rv-parking,.rv-walk-guide,.rv-stamp) {
+  visibility: hidden;
+}
+.rv-street-bag:has(> div) { z-index: 6; }

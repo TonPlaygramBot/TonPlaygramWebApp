@@ -1,3 +1,4 @@
+import {lowRiseFinish} from './lowRiseFacade';
 import {facadeFinish,installUpperGlass,paneCode} from './upperFacade';
 import {DEDICATED_ACCESS_BUILDING_IDS,ROOFTOP_HEIGHT_ESTIMATES} from '../tiranastreets/shared/rooftopSiteConfig.mjs';
 import {CITY_RADIUS, CITY_CACHE, runCityWork} from '../tiranastreets/renderSettings';
@@ -151,7 +152,7 @@ export class MappedBuildingCells {
    if(housingProfile(b)||this.aged&&AGED_HOUSING_IDS.has(String(b.id)))continue;
    const character=cityFacadeCharacter(original);
    const storeys=windowRows(original);
-   const finish=this.photoFacades?facadeFinish(original,character,storeys[0]):0;
+   const finish=this.photoFacades ? facadeFinish(original,character,storeys[0]) || lowRiseFinish(original,storeys) : 0;
    for(const edge of facadeEdges(b.p)){
     for(const part of gorenjeBalconyParts(original,edge,storeys)){
      const box=new T.BoxGeometry(part.w,part.h,part.d);

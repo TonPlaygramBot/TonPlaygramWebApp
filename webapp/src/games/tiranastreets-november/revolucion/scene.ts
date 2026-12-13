@@ -1,3 +1,4 @@
+import { createStreetMarks } from './streetMarks';
 import { createAidPost } from './aidPostView';
 import { createSupplyView } from './streetSuppliesView';
 import { createDistrictFleet } from './districtFleet';
@@ -235,6 +236,7 @@ function buildMarch(
   city.scene.add(ambient.group,aidPost.group);
   const fleet = createWaterFleet(shadeTemplate);
   const support = createSupportFleet(shadeTemplate);
+  let marks: ReturnType<typeof createStreetMarks> | undefined;
   let traffic: ReturnType<typeof createStreetTraffic> | undefined;
   const nearbyFleet = createDistrictFleet(fleet,support,shadeTemplate);
   street.add(support.group,nearbyFleet.group);
@@ -387,6 +389,7 @@ function buildMarch(
       press.group.visible=false;
       press.flight.group.visible=false;
     }
+    if (marks) marks.mesh.visible = false;
     if (traffic) {
       traffic.group.visible = false;
       if (!march.tour?.walking && march.tour?.traffic.leaving) traffic.update(march,dt,reduceMotion.matches);
@@ -527,6 +530,14 @@ function buildMarch(
         street.add(traffic.group);
       }
       traffic.update(march,dt,calm);
+      const bag = t.streetKit;
+      if (bag?.marks.length) {
+        if (!marks) {
+          marks = createStreetMarks();
+          street.add(marks.mesh);
+        }
+        marks.update(bag,march.elapsed,calm);
+      }
       const closest = neighbours[0];
       patrol.group.visible = !!closest && closest.distance < 58;
       if (patrol.group.visible) {
@@ -545,8 +556,11 @@ function buildMarch(
       if (driving) turi.group.rotation.y = facing;
       else turi.group.rotation.y += Math.atan2(Math.sin(angle),Math.cos(angle)) * (1-Math.exp(-14*dt));
       turi.wear(march.equipped);
-      turi.animate(dt,Math.min(1,Math.hypot(p.vx,p.vz)/7.6),false,false,
-        stamp ? .2+(.52-t.traffic.hit)*1.4 : -1,-1,-1,calm,-1,first,march.contact.risk,-1,false,0,march.feedback,t.care);
+      const last = bag?.marks.at(-1);
+      const markAge = last && !driving && !stamp && !march.contact.risk ? march.elapsed-last.time : Infinity;
+      const cheer = last?.kind==='cheer';
+      turi.animate(dt,Math.min(1,Math.hypot(p.vx,p.vz)/7.6),!cheer && markAge<.65,false,
+        stamp ? .2+(.52-t.traffic.hit)*1.4 : -1,cheer && markAge<1.5 ? markAge : -1,-1,calm,-1,first,march.contact.risk,-1,false,0,march.feedback,t.care);
       turi.arcade(march.duel.player,calm,0,march.contact);
       markers.update(t, p, time, calm);
       const eye = driving && t.ride?.rear ? {...session.camera,yaw:session.camera.yaw+Math.PI} : session.camera;
@@ -1106,6 +1120,7 @@ function buildMarch(
     nearbyFleet.dispose();
     press?.dispose();
     dynamic?.dispose();
+    marks?.dispose();
     traffic?.dispose();
     aidPost.dispose();
     ambient.dispose();

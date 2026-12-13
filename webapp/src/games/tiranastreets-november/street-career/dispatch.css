@@ -22,3 +22,17 @@
 .tsc-shift-status>span {margin-right:auto;min-width:0}
 .tsc-shift-status time {font-variant-numeric:tabular-nums;color:#d3ecac}
 .tsc-shift-status time[data-urgent=true] {color:#ffc1a7}
+.tsc-dispatch-plan {display:grid;gap:7px;margin:2px 0;padding:7px;border-radius:10px;background:#041e2866}
+.tsc-dispatch-plan [role=group] {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.tsc .tsc-dispatch-plan button {display:flex;gap:4px;align-items:center;justify-content:center;flex-wrap:wrap;font-size:11px;min-height:44px;padding:5px;background:#163b42;border:1px solid #4d696e;color:#eff6eb}
+.tsc .tsc-dispatch-plan button[aria-pressed=true] {background:#2d5049;border-color:#bde7a1;color:#e7ffdb}
+.tsc-dispatch-plan ol {list-style:none;display:grid;gap:5px;padding:0;margin:0}
+.tsc-dispatch-plan li,.tsc-shift-status small {display:flex;align-items:center;justify-content:space-between;gap:5px}
+.tsc-dispatch-plan li {font-size:12px;line-height:1.3}
+.tsc-dispatch-plan li span {white-space:nowrap;font-variant-numeric:tabular-nums}
+.tsc-dispatch-bonuses {display:flex;flex-wrap:wrap;gap:3px 10px}
+.tsc-dispatch-bonuses span[data-lost=true] {text-decoration:line-through;color:#efa493}
+.tsc .tsc-shift-actions button {min-height:44px}
+.tsc-shift-status {flex-wrap:wrap;row-gap:4px}
+.tsc-shift-status small {width:100%;color:#bcd9d7;font-size:10px;font-variant-numeric:tabular-nums}
+@media(max-height:520px) and (orientation:landscape){.tsc-shift-status small {display:none}}

@@ -23,3 +23,13 @@ The simulation searches for a clear walk from the local avatar, checking at most
 Entrants returning to the ring and AI companions following their teammate now keep a short memory of the tangent around an obstruction. They also steer apart on the same level. Each move uses the existing collision world. The relay marker uses three reusable meshes with no new assets or independent timers.
 
 Run the Battle Royale module tests, `node --test test/tirana27-royale-relay.test.mjs` for the real city collision world, and `npm run test:navigation --prefix webapp -- RoyaleRelay` for the HUD and Three.js resource lifecycle.
+
+## Safe-zone compass
+
+Local Solo and Duo now show an amber chevron alongside the white player heading. It follows the existing north-up compass. **GO** points toward the projected ring during the 12-second edge warning and toward the current ring when outside. **TURN** suggests a local detour. The meters shown outside describe the straight-line gap to the current edge. Actual travel can be longer.
+
+Each suggestion checks two 0.9 m walking segments using the same capsule, ground, ceiling and vehicle checks as relay placement. The search checks up to five directions per AI update while a warning is active. It keeps the same side around obstacles where possible. Suggestions disappear when the path is blocked, during jumps or driving, and when the position or level changes before the next check. This is guidance for the first 1.8 m of a walk. It cannot guarantee a complete route through a block. No rival positions are read or shown.
+
+Zoom backs out for a returning player within the cached street view. A final countdown shows the last 25 seconds of the 135-second round, including any last pause in ring movement. The clock follows simulation time and freezes with the match.
+
+Run `node --test --test-isolation=none webapp/src/games/tiranastreets-november/battle-royale/*.test.mjs test/tirana27-royale-relay.test.mjs` for local rules, the real-world collision fixture and compass checks. Run `npm run test:navigation --prefix webapp -- RoyaleRelay` for HUD states.

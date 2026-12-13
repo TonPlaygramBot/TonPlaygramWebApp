@@ -7,7 +7,7 @@ import { statusLabel } from './streetStatus.mjs';
 import { PebbleIcon } from './PebbleIcon';
 import './arcadeBar.css';
 
-const items = {
+export const items = {
   pad: { title: 'Doreza', name: 'Foam pad', icon: Hand, key: 'Z' },
   chalk: { title: 'Guri', name: 'Chalk', icon: CircleDot, key: 'X' },
   ink: { title: 'Llastiqe', name: 'Llastiqe', icon: PebbleIcon, key: 'C' },

@@ -104,6 +104,10 @@ export function openParking() {
   return network().parking;
 }
 
+export function streetLanes(index, localPosition) {
+  return network().lanesAt(toWorld(index, localPosition));
+}
+
 export function openStreetAt(index, localPosition) {
   const r = network().nearest(toWorld(index, localPosition));
   return r && r.gap <= 1e-6 ? r.name : '';

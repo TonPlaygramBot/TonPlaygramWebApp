@@ -10,6 +10,32 @@ function nearbyIndex<A extends {x:number;z:number}>(items:readonly A[]):Nearby<A
   items.forEach((item,order)=>{const key=`${Math.floor(item.x/64)},${Math.floor(item.z/64)}`;if(!bins.has(key))bins.set(key,[]);bins.get(key)!.push({item,order});});
   return(viewer,radius,limit)=>{const hits:{item:A;order:number;d:number}[]=[];for(let x=Math.floor((viewer.x-radius)/64);x<=Math.floor((viewer.x+radius)/64);x++)for(let z=Math.floor((viewer.z-radius)/64);z<=Math.floor((viewer.z+radius)/64);z++)for(const v of bins.get(`${x},${z}`)||[]){const d=Math.hypot(v.item.x-viewer.x,v.item.z-viewer.z);if(d<radius)hits.push({...v,d});}return hits.sort((a,b)=>a.d-b.d||a.order-b.order).slice(0,limit).map(v=>v.item);};
 }
+// Actual street metres, independent of batch slot, district, time and
+// camera. Avoid a repeated eroded edge on every two-metre paint instance.
+function weatherPaint(material:T.MeshStandardMaterial) {
+  material.customProgramCacheKey=()=> 'tirana-weathered-road-paint-v1';
+  material.onBeforeCompile=shader=>{
+    shader.vertexShader=shader.vertexShader
+      .replace('#include <common>','#include <common>\nvarying vec2 vPaintMetres;')
+      .replace('#include <begin_vertex>',`#include <begin_vertex>
+         vPaintMetres=(instanceMatrix*vec4(position,1.)).xz;`);
+    shader.fragmentShader=shader.fragmentShader
+      .replace('#include <common>','#include <common>\nvarying vec2 vPaintMetres;')
+      .replace('#include <color_fragment>',`#include <color_fragment>
+        vec2 px=fwidth(vPaintMetres);
+        float metresPerPixel=max(px.x,px.y);
+        float wear=.16;
+        if(metresPerPixel<.26){
+          vec2 p=vPaintMetres;
+          vec2 paintPatch=abs(fract(vec2(dot(p,vec2(.36,-.19)),dot(p,vec2(.17,.71))))-.5);
+          float grain=fract(dot(fract(floor(p*33.)*.139),vec2(7.19,21.31)));
+          float chip=smoothstep(.77,.94,grain+.24*paintPatch.y)*(1.-smoothstep(.007,.04,metresPerPixel));
+          wear+=((.53-paintPatch.x-paintPatch.y)*.17+.49*chip)*(1.-smoothstep(.1,.26,metresPerPixel));
+        }
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.105,.1,.095),wear);`);
+  };
+}
+
 const corner=(x:number,z:number)=>`${Math.round(x*100)},${Math.round(z*100)}`;
 function release(root:T.Object3D){const g=new Set<T.BufferGeometry>(),m=new Set<T.Material>(),t=new Set<T.Texture>();root.traverse(o=>{if(o instanceof T.Mesh){g.add(o.geometry);for(const a of Array.isArray(o.material)?o.material:[o.material]){m.add(a);for(const v of Object.values(a))if(v instanceof T.Texture)t.add(v);}}});g.forEach(a=>a.dispose());m.forEach(a=>a.dispose());t.forEach(a=>a.dispose());}
 function rasterize(svg:string):Promise<string>{
@@ -37,6 +63,12 @@ export class StreetDetailLayer {
     this.corners=new Set((world.buildings||[]).flatMap((b:any)=>b.p.map((p:number[])=>corner(p[0],p[1]))));
     const blockedByRace=options.track?ribbonExclusion(options.track):undefined;
     const offTrack=(x:number,z:number,pad:number)=>!blockedByRace||!blockedByRace(x,z,pad);
+    // A ribbon can graze one end of a crossing. Drop that entire run, so
+    // the remaining stripes cannot direct a pedestrian onto the barrier.
+    const excludedRuns=new Set<string|number>();
+    if(blockedByRace)for(const p of details.decals){
+      if(p.kind==='way-zebra'&&p.node!=null&&blockedByRace(p.x,p.z,Math.hypot(p.w,p.d)/2))excludedRuns.add(p.node);
+    }
     // The original race ribbon, barrier and start-grid take priority. City props
     // never sit inside that driveable ribbon and do not alter race collision.
     this.posts=details.posts.filter(p=>offTrack(p.x,p.z,1));this.nearPosts=nearbyIndex(this.posts);
@@ -45,9 +77,12 @@ export class StreetDetailLayer {
       // FPS StreetVisuals owns white crossings; the drive/combat renderer does not.
       // Both city renderers already own their centre dashes.
       if(streetDetailProfile(this.profile).skipPaint.includes(kind))continue;
-      const items=details.decals.filter(p=>p.kind===kind&&offTrack(p.x,p.z,Math.hypot(p.w,p.d)/2));
+      // Archived crossings and the four centre references share one draw.
+      const items=details.decals.filter(p=>(p.kind===kind||(kind==='mapped-zebra'&&p.kind==='way-zebra'&&p.node!=null&&!excludedRuns.has(p.node)))&&
+        offTrack(p.x,p.z,Math.hypot(p.w,p.d)/2));
       if(!items.length)continue;
       const material=new T.MeshStandardMaterial({color:colors[kind],roughness:.92,metalness:0,transparent:kind==='bicycle',alphaTest:kind==='bicycle'?.1:0,depthWrite:kind!=='bicycle',polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
+      if(kind==='zebra'||kind==='mapped-zebra'||kind==='stop'||kind==='edge'||kind==='center')weatherPaint(material);
       // A shared plane spans the full width of the broadest crossing.
       // Retain short edge dashes as one quad and the same instance budget.
       let width=1,depth=1;

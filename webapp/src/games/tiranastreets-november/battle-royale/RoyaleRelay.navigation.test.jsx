@@ -55,3 +55,26 @@ describe('Battle Royale recovery relay',()=>{
   expect(map(21,true)).not.toContain('<line');
  });
 });
+
+describe('Battle Royale safe return',()=>{
+ const render=(x,walk,roundSeconds=11)=>renderToStaticMarkup(
+  <RoyaleMiniMap roads={[]} player={{x,z:0,heading:0}} zone={{x:0,z:0,radius:5}}
+    brief={{phase:'showdown',seconds:0,roundSeconds,final:{x:0,z:0,radius:5},walk}}/>);
+ it('keeps distance, remaining time and a local turn readable during final closure',()=>{
+  const html=render(26.1,{degrees:-45,detour:true});
+  expect(html).toContain('OUTSIDE ZONE');
+  expect(html).toContain('TURN NW');
+  expect(html).toContain('rotate(-45)');
+  expect(html).toContain('22 m to edge');
+  expect(html).toContain('0:11');
+  expect(html).toContain('Round ends in 11 seconds');
+ });
+ it('shows only the distance when no walk is clear and clears instructions when safe',()=>{
+  expect(render(14,null)).toContain('9 m to edge');
+  expect(render(14,null)).not.toContain('TURN');
+  const html=render(0,{degrees:90,detour:false},28);
+  expect(html).not.toContain('tsc-royale-return');
+  expect(html).not.toContain('0:28');
+  expect(html).toContain('FINAL ZONE');
+ });
+});

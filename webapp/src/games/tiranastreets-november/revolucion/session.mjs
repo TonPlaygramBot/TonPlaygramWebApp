@@ -55,7 +55,7 @@ export function normalizeConfig(config = {}) {
 export function startSession(config) {
   config = normalizeConfig(config);
   const { mode, seed, count, weather, hour, tension } = config;
-  const crowd = createCrowd(count, seed, tension, config.district ?? 0);
+  const crowd = createCrowd(count, seed, tension, config.district ?? 0, mode === 'free');
   return {
     mode, config, hour, weather, tension,
     camera: startCamera(), director: startDirector(seed), crowd,

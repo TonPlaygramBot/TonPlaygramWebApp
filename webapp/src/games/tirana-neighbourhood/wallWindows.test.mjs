@@ -42,3 +42,14 @@ test('normal bays, center and ends keep their existing packed coordinates',()=>{
  assert.ok(Math.abs(center[0]*24/65535-.5)<.0002);
  assert.ok(Math.abs(center[1]*128/65535-2.5)<.001);
 });
+
+test('narrow upper-only returns may be painted without adding close geometry',()=>{
+ const shell=b({building:'apartments'},10);
+ const upper=[{y:4.7,height:1.65},{y:7.9,height:1.65}];
+ assert.equal(wallWindowProjection(shell,upper,3.1,neutral,true),null);
+ const painted=wallWindowProjection(shell,upper,3.1,neutral,true,true);
+ assert.equal(painted.columns,1);
+ assert.equal(painted.max,2);
+ assert.equal(painted.first,4.7);
+ assert.equal(wallWindowProjection(shell,upper,2.59,neutral,true,true),null);
+});

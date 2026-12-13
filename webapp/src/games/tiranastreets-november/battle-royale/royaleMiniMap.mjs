@@ -14,11 +14,18 @@ export function buildRoyaleMiniMapRoads(roads,center){
 }
 // Roads stay cached at the original scale. Slide the virtual camera off
 // the touchdown point as the ring tightens and magnify the last streets.
-export function royaleMapFrame(zone){
+export function royaleMapFrame(zone,player){
  const anchorX=zone.anchorX??zone.x,anchorZ=zone.anchorZ??zone.z;
  const blend=Math.max(0,Math.min(1,(115-zone.radius)/40));
- const x=anchorX+(zone.x-anchorX)*blend,z=anchorZ+(zone.z-anchorZ)*blend;
- const zoom=Math.max(1,Math.min(9,115/Math.max(zone.radius,1)));
+ const cx=(zone.x-anchorX)*blend,cz=(zone.z-anchorZ)*blend;
+ // Zoom back out when the ring moves away from the player. Within the
+ // street cache, keep the real return distance visible instead of pinning
+ // the player to the rim. Never zoom beyond the cached touchdown view.
+ const extent=player?Math.max(Math.abs(player.x-anchorX-cx),Math.abs(player.z-anchorZ-cz)):0;
+ const zoom=Math.max(1,Math.min(9,115/Math.max(zone.radius,1),51/(Math.max(1,extent)*SCALE)));
+ const travel=RANGE*(1-1/zoom);
+ const x=anchorX+Math.max(-travel,Math.min(travel,cx));
+ const z=anchorZ+Math.max(-travel,Math.min(travel,cz));
  return {x,z,zoom,roadX:CENTER-(CENTER+(x-anchorX)*SCALE)*zoom,roadY:CENTER-(CENTER+(z-anchorZ)*SCALE)*zoom};
 }
 export function projectRoyaleMiniMap(player,zone,frame){

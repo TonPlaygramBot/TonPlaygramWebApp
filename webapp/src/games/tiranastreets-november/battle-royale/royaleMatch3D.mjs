@@ -1,6 +1,7 @@
 // Rules for computer entrants inside Tirana 27's local 3D arcade match.
 // Uses virtual game distances, the existing character controller and pickup state.
 import {RoyaleRelays} from './royaleRelay.mjs';
+import {RingCompass} from './royaleWalk.mjs';
 import {travelToRing} from './royaleTravel.mjs';
 const profiles=Object.freeze([
  {id:'collector',pace:3.4,scan:52,engage:19,delay:1.35,zoneLead:1.8,patrol:.38},
@@ -20,6 +21,7 @@ const SIGHT_CANDIDATES=3;
 const SIGHT_MEMORY=1.5;
 const SIGHT_LEVEL_GAP=3.2;
 const OPENING_RADIUS=115;
+const ROUND_LIMIT=135,EDGE_LOOKAHEAD=12;
 const DEFAULT_OPENING_SECONDS=12;
 const OPENING_EXPLORE_SECONDS=3.2;
 const INITIAL_ZONE_WAIT=23;
@@ -297,6 +299,7 @@ export function chooseRoyaleGoal(bot,profile,arena,pickups,others,index,owners){
 export class RoyaleMatch3D{
  constructor(sim,anchor,{seatCount=30,avatars=[],openingSeconds=DEFAULT_OPENING_SECONDS,zoneSeed,mode='solo'}={}){
   this.relays=new RoyaleRelays();
+  this.compass=new RingCompass();
   this.sim=sim;this.mode=mode==='duo'?'duo':'solo';this.ally=null;this.center={x:anchor.x,z:anchor.z};this.avatars=avatars;
   this.finale=planFinale(sim.world,this.center,Number.isFinite(zoneSeed)?zoneSeed:Math.floor(Math.random()*0x100000000));
   this.time=0;this.acc=0;this.result=null;this.winnerId=null;this.playerExit=null;this.bots=[];this.playerTagTimes=[];this.allyCueUntil=0;this.allyCueReadyAt=0;
@@ -490,9 +493,14 @@ export class RoyaleMatch3D{
    const winner=living[0];
    this.winnerId=winner?.id??null;
    this.result=!winner?'Draw':winner===p?'You win':`AI player ${winner.id.split('-').at(-1)} wins`;
-  }else if(this.time>=135){this.result='Time limit · draw';}
-  if(!this.result&&p.health>0)
-   this.relays.step(sim,this.ally,this.time,elapsed,at=>zoneProgress(this.center,this.finale,at));
+  }else if(this.time>=ROUND_LIMIT){this.result='Time limit · draw';}
+  if(!this.result&&p.health>0){
+   const ringAt=at=>zoneProgress(this.center,this.finale,at);
+   this.relays.step(sim,this.ally,this.time,elapsed,ringAt);
+   const future=ringAt(Math.min(ROUND_LIMIT,this.time+EDGE_LOOKAHEAD));
+   // Use the live ring for re-entry and the approaching ring while safe.
+   this.compass.step(sim,gap(p,center)>radius?center:gap(p,future)>future.radius?future:null);
+  }
  }
  cueAlly(){
   if(!this.allyCueState()?.canCall)return false;
@@ -521,7 +529,7 @@ export class RoyaleMatch3D{
   const outside=gap(this.sim.player,current)>current.radius;
   let cutoff=null;
   if(!outside){
-   let lo=this.time,hi=Math.min(135,this.time+12);
+   let lo=this.time,hi=Math.min(ROUND_LIMIT,this.time+EDGE_LOOKAHEAD);
    const reached=t=>{const r=zoneProgress(this.center,this.finale,t);return gap(this.sim.player,r)>r.radius;};
    if(reached(hi)){
     for(let i=0;i<9;i++){const t=(lo+hi)/2;if(reached(t))hi=t;else lo=t;}
@@ -530,7 +538,8 @@ export class RoyaleMatch3D{
   }
   return {phase,cutoff,seconds:Math.max(0,Math.ceil(next-this.time)),
    final:{...this.finale,...(phase.startsWith('showdown')?{radius:SHOWDOWN_RADIUS}:{})},
-   outside};
+   outside,roundSeconds:Math.max(0,Math.ceil(ROUND_LIMIT-this.time)),
+   walk:!this.result&&(outside||cutoff)?this.compass.read(this.sim):null};
  }
  snapshot(){
   const p=this.sim.player,ally=this.ally,opponentsRemaining=this.bots.filter(b=>b!==ally&&b.health>0).length;

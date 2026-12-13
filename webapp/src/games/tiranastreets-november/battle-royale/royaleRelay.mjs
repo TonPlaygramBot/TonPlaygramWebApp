@@ -1,5 +1,6 @@
 // Match-only pulse beacons. All clocks come from the existing round step.
 // A successful route probe must finish inside the ring at *expiry*, too.
+import {walkSegment} from './royaleWalk.mjs';
 const windows=[[6,23],[30,50],[57,77]];
 const offsets=[0,.55,-.55,1.15,-1.15,1.57,-1.57,2.3,-2.3,Math.PI];
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -21,16 +22,12 @@ function candidate(sim,slot,index,zone){
 // ceilings, walls and vehicles. A blocked route never moves the real player.
 function advanceProbe(sim,probe,zone){
  const {world}=sim,{q,dx,dz}=probe;
- const length=Math.min(probe.left,2.5),x=q.x+length*dx,z=q.z+length*dz;
- const from=raise(q);
- if(world.move(q,length*dx,length*dz,1.78,.28)||Math.hypot(x-q.x,z-q.z)>.08)return false;
- const floor=world.surface(q.x,q.z,q.y+.28);
- if(!Number.isFinite(floor)||Math.abs(q.y-floor)>.32||!world.clearance(q,1.78,.42))return false;
- q.y=floor;
- if(!world.clear(from,raise(q),sim.cars()))return false;
+ const length=Math.min(probe.left,2.5);
+ const cars=sim.cars();
+ if(!walkSegment(world,q,length*dx,length*dz,cars))return false;
  probe.left-=length;
  if(probe.left>0)return true;
- return inside(q,zone,RELAY_RADIUS)&&!sim.cars().some(c=>distance(c,q)<2.6);
+ return inside(q,zone,RELAY_RADIUS)&&!cars.some(c=>distance(c,q)<2.6);
 }
 
 function recover(actor,amount){

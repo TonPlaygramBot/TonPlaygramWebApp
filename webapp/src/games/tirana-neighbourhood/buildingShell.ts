@@ -1,3 +1,4 @@
+import {lowRiseFinish} from './lowRiseFacade';
 import {facadeFinish} from './upperFacade';
 import {buildingGround} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
@@ -18,7 +19,7 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
  const wallFacade=facades ? kodraPlasterWall(b)?CITY_FACADE_HILLSIDE_PLASTER:cityBuildingFacadeClass(b) : 0;
  const rows=windows&&!housingProfile(b)?windowRows(b):[];
  const character=rows.length?cityFacadeCharacter(b):null;
- const finish=facadeFinish(b,character,rows[0]);
+ const finish=facadeFinish(b,character,rows[0]) || (windows && rows.length===1 ? lowRiseFinish(b,rows) : 0);
  const triangle=(a:number[],c:number[],d:number[],shade:number,facade=0,color=roofColor,bays=[0,0,0,0,0,0,0,0,0,0,0,0])=>{
   if(facades)facades.push(facade,facade,facade);
   if(windows)windows.push(...bays);
@@ -34,7 +35,7 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
   const reverse=(area>0)===(index===0);
   for(let i=0;i<ring.length;i++){
    const a=ring[i],c=ring[(i+1)%ring.length],v=[[a[0],low,a[1]],[c[0],low,c[1]],[c[0],high,c[1]],[a[0],high,a[1]]];
-   const span=rows.length?wallWindowProjection(b,rows,Math.hypot(c[0]-a[0],c[1]-a[1]),character,true):null;
+   const span=rows.length?wallWindowProjection(b,rows,Math.hypot(c[0]-a[0],c[1]-a[1]),character,true,true):null;
    const uv=span?v.map((point,j)=>windowVertex(span,j===1||j===2?1:0,point[1]-base)):null;
    // Row count fits in seven bits. Use the spare low bits for a stable
    // finish, keeping the same four normalized shorts per shell vertex.

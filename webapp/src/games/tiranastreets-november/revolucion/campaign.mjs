@@ -5,6 +5,7 @@ import { stepDistricts } from './districtLife.mjs';
 import { startStarMist } from './starMist.mjs';
 import { changeRide, drive, updateParking } from './cityRide.mjs';
 import { stepTraffic, endTraffic, stepDeparture } from './cityTraffic.mjs';
+import { stepStreetKit } from './streetKit.mjs';
 import { startTour, walkOut, tourConfig, tryLeave, stepWalk, scoreTour, joinDistrict } from './cityTour.mjs';
 import { startArcade, prepareArcade, finishArcade } from './arcade.mjs';
 import { updateObstacles, resolveObstacles } from './streetObstacles.mjs';
@@ -477,6 +478,7 @@ export function step(s, input, dt) {
     stepWalk(s, input, dt, begin);
     if (s.tour.walking) {
       stepTraffic(s, input, dt);
+      stepStreetKit(s, input, dt);
       stepResponse(s,dt);
       stepRecovery(s,dt);
     }

@@ -12,7 +12,7 @@ import type { CrowdAgent as Agent } from './crowdSim.mjs';
 import type { loadCrowd } from './cast';
 import type { loadPolice } from './police';
 
-type March = { contact?: OfficerContact; duel?: { light: ReturnType<typeof startLight> }; elapsed: number; player: {x:number, z:number, vx:number, vz:number}; session?: ReturnType<typeof startSession> | null };
+type March = { contact?: OfficerContact & {approachId?:number}; duel?: { light: ReturnType<typeof startLight> }; elapsed: number; player: {x:number, z:number, vx:number, vz:number}; session?: ReturnType<typeof startSession> | null };
 type Person = ReturnType<Awaited<ReturnType<typeof loadCrowd>>['createPerson']>;
 type Officer = ReturnType<Awaited<ReturnType<typeof loadPolice>>['officer']>;
 
@@ -541,7 +541,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       // Keep the actor in the current warning or release on a real rig,
       // even in a dense cluster with many closer bystanders.
       const contact = travelling ? undefined : march.contact;
-      const involved = contact && (a.id === contact.ownerId || a.id === contact.releasedId ||
+      const involved = contact && (a.id === contact.ownerId || a.id === contact.approachId || a.id === contact.releasedId ||
         a.id === contact.attendingId || a.id === contact.marcherId);
       // During a release or block prefer a real IK rig over an idle neighbour.
       // Never allocate beyond the existing tier budget on a busy street.
@@ -625,6 +625,13 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       const eyes = smoothstep(a.eyeSting ?? 0,0,.45);
       const regroupLean = a.relocating ? Math.min(.36,a.regroupAge) : Math.max(0,(a.regroupRest ?? 0)-2.64);
       const hurt = smoothstep(Math.max(a.injury ?? 0,a.condition?.remaining ?? 0,regroupLean),0,.48);
+      // Same simulation weight on the borrowed skeleton and distant body.
+      // Keep the existing raised-arm pose in reduced motion, without sway.
+      const bracing = !travelling && !involved && !down && !fall && !hurt && !cue.beacon ? a.stance : 0;
+      if (bracing && !calm) {
+        pitch -= .076*bracing;
+        roll += .028*bracing*Math.sin(a.phase);
+      }
       if (!calm && hurt && a.faction==='police' && !down && !fall) {
         pitch -= .095*hurt;
         roll += (a.id%2 ? .052 : -.052)*hurt;
@@ -639,7 +646,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       pose.rally = damp(pose.rally,a.state === 'chant' ? chanting : press ? .62 : 0,8,dt);
       // Outcomes can move an officer backward while the shield is still
       // facing the gathering. Reverse the walk cycle on both detail tiers.
-      const retreat = a.faction === 'police' && !!(a.duel?.yieldTime || cue.retreat > .01) &&
+      const retreat = a.faction === 'police' && !!(bracing || a.duel?.yieldTime || cue.retreat > .01) &&
         a.vx*Math.sin(yaw)+a.vz*Math.cos(yaw) > .12;
       const step = dt * (2.2 + 3.4*pose.stride);
       pose.phase = (pose.phase + (retreat ? -step : step) + phases) % phases;

@@ -1,23 +1,30 @@
+import { DISPATCH_STOPS } from './dispatchStops.mjs';
+import { walk, drive } from './dispatchDistances.mjs';
+export { DISPATCH_STOPS };
+
 // Local courier work in free roam. Stops are authored handoff points on the
 // game's walk graph. No coordinates, quotes or prize values come from storage.
 const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
-const stop = (id,name,x,z) => Object.freeze({id,name,x,z});
-export const DISPATCH_STOPS = Object.freeze([
-  stop('square','Skënderbej',-65.87,96.19),
-  stop('rinia','Parku Rinia',-127.81,284.55),
-  stop('pyramid','Piramida',98,516.09),
-  stop('blloku','Blloku',-214.51,827.03),
-  stop('mother','Nënë Tereza',240.93,969.39),
-  stop('lana','Lana',85.38,678.17),
-  stop('delvina','Delvina',-945.21,965.65),
-  stop('pazari','Pazari i Ri',419.12,-282.26),
-  stop('tabaket','Ura e Tabakëve',615.72,127.39),
-  stop('east','Lana Lindore',812.99,715.82),
-  stop('kavaja','Rruga e Kavajës',-670.22,128.47),
-  stop('zogu','Zogu I',-98.25,-622.86),
-  stop('center','Qendër',7.36,177.09)
-]);
 const byId = new Map(DISPATCH_STOPS.map(s=>[s.id,s]));
+const indices = new Map(DISPATCH_STOPS.map((s,i)=>[s.id,i]));
+const leg = (table,from,to)=>table[indices.get(from)][indices.get(to)];
+const trip = (table,from,a,b)=>leg(table,from,a)+leg(table,a,b);
+
+// Both orders start at the collection desk. Keep directed road distances:
+// driving the same delivery in reverse can involve a different street.
+export function dispatchPlan(job) {
+  const [pickup,a,b]=job.stops;
+  const first=job.reversed?b:a, last=job.reversed?a:b;
+  const option=table=>({
+    first:leg(table,pickup,first),last:leg(table,first,last),
+    total:trip(table,pickup,first,last),alternate:trip(table,pickup,last,first)
+  });
+  return {
+    pickup:byId.get(pickup).name,first:byId.get(first).name,last:byId.get(last).name,
+    walk:option(walk),drive:option(drive)
+  };
+}
+
 const count = n => Number.isSafeInteger(n) && n>=0 ? Math.min(999999,n) : 0;
 const products = ['Bakery orders', 'Studio prints', 'Fresh flowers', 'Bookshop orders'];
 const levels = ['Runner','Courier','Dispatcher'];
@@ -42,14 +49,18 @@ export function normalizeDispatch(raw) {
       !Number.isFinite(job.condition) || job.condition<0 || job.condition>100) return result;
   result.active={kind:job.kind,stops:[...job.stops],stage:job.stage,
     time:job.stage ? Math.min(86400,job.time) : 0,
-    condition:job.stage ? job.condition : 100, reversed:job.reversed===true};
+    condition:job.stage ? job.condition : 100, reversed:job.reversed===true,
+    network:job.network===true};
   return result;
 }
 
-function quote(stats,kind,stops) {
-  const [a,b,c]=stops.map(id=>byId.get(id));
-  const length=Math.round(distance(a,b)+distance(b,c));
+function quote(stats,kind,stops,network) {
+  const [pickup,a,b]=stops;
   const priority=kind==='priority';
+  // Active v1 contracts from before the distance tables keep their agreed
+  // fee and clock. Never trust a dollar amount or time limit from a save.
+  const length=network ? trip(priority?drive:walk,pickup,a,b) :
+    Math.round(distance(byId.get(pickup),byId.get(a))+distance(byId.get(a),byId.get(b)));
   const base=Math.round(45+Math.min(150,length/12)) + 15*rank(stats.completed);
   const onTime=priority ? 65 : 20;
   const intact=priority ? 20 : 45;
@@ -61,20 +72,27 @@ function quote(stats,kind,stops) {
   };
 }
 
-// Pick a nearby collection desk, then rotate local demand. Priority work goes
-// farther afield. The same profile and position always produce the same offers.
+function payment(job,bill) {
+  const onTime=job.time<bill.seconds;
+  const clean=job.condition===100;
+  return bill.base+(onTime?bill.onTime:0)+(clean?bill.intact:0)+(onTime&&clean?bill.loyalty:0);
+}
+
+// Keep pickup near the player. Local work is quoted on paths and priority
+// on roads. Compare both complete orders, not just the nearest first stop.
 export function dispatchOffers(stats,player) {
   if (stats.active) return [];
   const [pickup,...area]=[...DISPATCH_STOPS].sort((a,b)=>distance(player,a)-distance(player,b));
-  area.sort((a,b)=>distance(pickup,a)-distance(pickup,b));
-  const offer=(kind,a,b)=>{
+  const offer=(kind,table,i,j)=>{
+    area.sort((a,b)=>leg(table,pickup.id,a.id)-leg(table,pickup.id,b.id)||indices.get(a.id)-indices.get(b.id));
+    let a=area[i],b=area[j];
+    if (trip(table,pickup.id,b.id,a.id)<trip(table,pickup.id,a.id,b.id)) [a,b]=[b,a];
     const stops=[pickup.id,a.id,b.id];
-    return {kind,pickup,a,b,stops,...quote(stats,kind,stops)};
+    return {kind,pickup,a,b,stops,metres:trip(table,pickup.id,a.id,b.id),...quote(stats,kind,stops,true)};
   };
   const first=stats.sequence%3;
-  const far=area.length-1-stats.sequence%3;
-  return [offer('local',area[first],area[(first+1)%3]),
-          offer('priority',area[3],area[far])];
+  return [offer('local',walk,first,(first+1)%3),
+          offer('priority',drive,3,area.length-1-first)];
 }
 
 export class DistrictDispatch {
@@ -93,7 +111,7 @@ export class DistrictDispatch {
   start(kind,player) {
     const offer=dispatchOffers(this.data,player).find(o=>o.kind===kind);
     if (!offer) return false;
-    this.data.active={kind,stops:offer.stops,stage:0,time:0,condition:100,reversed:false};
+    this.data.active={kind,stops:offer.stops,stage:0,time:0,condition:100,reversed:false,network:true};
     this.clearReadings();
     return true;
   }
@@ -124,13 +142,16 @@ export class DistrictDispatch {
     const job=this.active;
     if (!job) return;
     // Reordering the drops never changes the agreed fee or deadline.
-    const bill=quote(this.data,job.kind,job.stops);
+    const bill=quote(this.data,job.kind,job.stops,job.network);
     const name=(job.stage ? 'Deliver · ' : 'Collect · ')+this.target.name;
     const remaining=Math.max(0,Math.ceil(bill.seconds-job.time));
+    const first=job.stops[job.reversed?2:1],last=job.stops[job.reversed?1:2];
     return {name,location:this.target.name,detail:bill.label+' · Stop '+(job.stage+1)+'/3 · Approach on foot',
       point:{...this.target,id:this.targetId,name},followStopId:this.targetId,
       bill,remaining,condition:Math.floor(job.condition),stage:job.stage,
-      next:byId.get(job.stops[job.reversed?1:2]).name};
+      next:byId.get(last).name,available:payment(job,bill),
+      nextWalk:job.stage===1?leg(walk,first,last):0,
+      nextDrive:job.stage===1?leg(drive,first,last):0};
   }
   tick(dt,player,car) {
     const job=this.active;
@@ -158,10 +179,10 @@ export class DistrictDispatch {
       job.stage=2;
       return 'One delivered · Next stop '+this.target.name;
     }
-    const bill=quote(this.data,job.kind,job.stops);
+    const bill=quote(this.data,job.kind,job.stops,job.network);
     const onTime=job.time<bill.seconds;
     const clean=job.condition===100;
-    const reward=bill.base+(onTime?bill.onTime:0)+(clean?bill.intact:0)+(onTime&&clean?bill.loyalty:0);
+    const reward=payment(job,bill);
     const paid=Math.max(0,Math.min(reward,10_000_000-player.cash));
     player.cash+=paid;
     this.data.last=paid;

@@ -13,14 +13,16 @@ function roster(crowd) {
   return [marchers,fnsh];
 }
 
-test('the three denser gatherings keep the selected participant count and both supporting units',()=>{
+test('Free gatherings retain their headcounts and leave Operacionalja to the city',()=>{
   for(const [i,count] of [30,60,100].entries()) {
     const check=(district,expected)=>{
       const {crowd}=startSession({...preset('free'),count,district});
       assert.equal(crowd.agents.length,count);
       assert.deepEqual(roster(crowd),expected);
       assert.equal(expected[0],count-officerCount(count,district));
-      assert.ok(crowd.agents.some(a=>a.unit==='operacionalja'));
+      assert.ok(!crowd.agents.some(a=>a.unit==='operacionalja'));
+      const legacy=startSession({...preset('sandbox'),count,district});
+      assert.ok(legacy.crowd.agents.some(a=>a.unit==='operacionalja'));
       assert.ok(crowd.agents.some(a=>a.unit==='shqiponjat'));
     };
     check(1,[[22,3],[43,7],[72,11]][i]);

@@ -194,7 +194,11 @@ export const WORLD: {
   }[];
   parks: number[][][];
   water: (number[][] | { line: number[][]; width: number })[];
-  waterAreas?:{polygons:{outer:number[][];holes:number[][][]}[]}[];
+  waterAreas: {
+    id: string;
+    source: string;
+    polygons: { outer: number[][]; holes: number[][][] }[];
+  }[];
   regionalSource?:{sha256:string};
   areas: number[][][];
   landmarks: (Point & { id: string; name: string })[];

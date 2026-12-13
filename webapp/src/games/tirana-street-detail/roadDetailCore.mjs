@@ -1,3 +1,4 @@
+import {taggedCrossings} from './taggedCrossings.mjs';
 import {mappedBoulevardZebras} from './mappedBoulevardZebras.mjs';
 import {trackSurface} from '../kartroyale/tyreBarrierCore.mjs';
 /** Decoration in the unchanged city metre frame. Dimensions are authored,
@@ -109,7 +110,9 @@ export function buildRoadDetails(world,{signals=[],river=[],exclude=()=>false,in
   }
   const boulevardPaint=mappedBoulevardZebras(world.origin,roadNear,blocked,occupied);
   for(const {kind,x,z,w,d,yaw,evidence} of boulevardPaint)add(kind,x,z,w,d,yaw,{evidence});
-  const paintNearby=gridIndex(decals.filter(p=>p.kind==='mapped-zebra'),p=>[p.x-2.6,p.z-2.6,p.x+2.6,p.z+2.6]);
+  const crossings=taggedCrossings(roads,roadNear,blocked,occupied,exclude,boulevardPaint);
+  decals.push(...crossings);
+  const paintNearby=gridIndex(decals.filter(p=>p.kind==='mapped-zebra'||p.kind==='way-zebra'),p=>[p.x-2.6,p.z-2.6,p.x+2.6,p.z+2.6]);
   // Cell-bounded sampling makes no new connections across road gaps or bridges.
   for(const r of roads){
     const dx=r.b[0]-r.a[0],dz=r.b[1]-r.a[1],length=Math.hypot(dx,dz);

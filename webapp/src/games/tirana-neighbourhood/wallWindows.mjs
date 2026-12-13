@@ -1,7 +1,7 @@
 // Fallback silhouettes render these approximate bays without adding any meshes.
 // Match the modeled LOD's floor spacing and edge column count; don't imply
 // the number of real windows is known when the map only gives a footprint.
-import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
+import {cityFacadeCharacter,districtFacadeCharacter} from './districtFacadeCharacter.mjs';
 
 // Building parts without a parent type are common on stepped apartment blocks.
 const residential = new Set(['residential','apartments','house','detached','terrace','semidetached_house','villa','dormitory']);
@@ -36,13 +36,19 @@ export function regionalWindowBayDimensions(width,character=null){
 export const regionalWindowHeight = (height,character) =>
  character?.halfHeight==null ? height : Math.min(height,character.halfHeight*2);
 
-export function wallWindowProjection(building, rows, width, character=cityFacadeCharacter(building), regional=false) {
+// Match the owner of each layout when no profile is supplied. Streamed
+// neighbourhoods use city archetypes and the legacy district layout keeps
+// its own defaults. The shell renderer passes its chosen profile. Upper-only queries
+// describe the available physical bays unless the caller is painting the
+// complete wall, which can also carry the narrow, paint-only opening.
+export function wallWindowProjection(building, rows, width, character=building.neighbourhood?cityFacadeCharacter(building):districtFacadeCharacter(building),
+ regional=false, paintNarrow=rows[0]?.y<3.2) {
  if(!rows.length||building.special||!hasCivilianWindowBays(building.tags)) return null;
  const {columns:normalColumns,glassWidth:normalGlassWidth}=(regional?regionalWindowBayDimensions:windowBayDimensions)(width,character);
  const type=civilianBuildingType(building.tags);
  // Preserve existing modeled windows. Narrow faces get one painted bay only:
  // no extra mesh, no thin corner strips, and no inferred storefront windows.
- const narrow=regional&&!normalColumns&&width>=2.6&&
+ const narrow=regional&&paintNarrow&&!normalColumns&&width>=2.6&&
    (residential.has(type)||(type==='yes'&&building.h-(building.minHeight||0)>=6));
  const columns=narrow?1:normalColumns;
  const glassWidth=narrow?windowGlassWidth(width,Math.min(1.08,character?.maxGlass??1.08)):normalGlassWidth;

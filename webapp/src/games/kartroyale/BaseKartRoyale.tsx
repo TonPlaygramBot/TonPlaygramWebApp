@@ -28,6 +28,8 @@ import {
   WifiOff
 } from 'lucide-react';
 import { createHeldRaceInput } from './heldRaceInput.mjs';
+import {MapNeedle,RouteReadout} from './RouteReadout';
+import {recoveryWait} from './raceNavigation.mjs';
 import { KartControls } from './KartControls';
 import {CombatControls,createHeldActionInput} from './ActionControls';
 import { KartRenderer, RACE_GRAPHICS_PAUSED } from './renderer';
@@ -88,10 +90,19 @@ const modes = [
 ] as const;
 function CircuitMap({ id, frame }: { id: string; frame?: Frame | null }) {
   // makeTrack caches geometry; importing the garage must not build every route.
-  const t = frame?.track || makeTrack(id),
-    extent = Math.max(t.x, t.z) + 12;
-  const project = (x: number, z: number) =>
-    `${(((x - t.center.x) / extent) * 42 + 50).toFixed(2)},${(((z - t.center.z) / extent) * 42 + 50).toFixed(2)}`;
+  const t = frame?.track || makeTrack(id);
+  const {place,line}=useMemo(()=>{
+    const scale=42/(Math.max(t.x,t.z)+12);
+    const place=({x,z}:{x:number;z:number})=>({x:(x-t.center.x)*scale+50,y:(z-t.center.z)*scale+50});
+    const line=t.points.concat(t.points[0]).map(point=>{
+      const {x,y}=place(point);
+      return x.toFixed(2)+','+y.toFixed(2);
+    }).join(' ');
+    return {place,line};
+  },[t]);
+  const me=frame?.racers.find(r=>r.id===frame.playerId);
+  const gate=me&&t.points[Math.ceil(me.nextGate*t.points.length/4)];
+  const target=gate&&place(gate);
   return (
     <svg
       className="kr-map"
@@ -100,29 +111,18 @@ function CircuitMap({ id, frame }: { id: string; frame?: Frame | null }) {
       aria-label={`${t.name} circuit map`}
     >
       <polyline
-        points={t.points
-          .filter((_, i) => i % 3 === 0)
-          .map((p) => project(p.x, p.z))
-          .concat(project(t.points[0].x, t.points[0].z))
-          .join(' ')}
+        points={line}
         fill="none"
         stroke="currentColor"
         strokeWidth="4"
         strokeLinejoin="round"
       />
-      {frame?.racers
-        .filter((r) => !r.disconnected)
-        .map((r) => (
-          <circle
-            key={r.id}
-            cx={((r.x - t.center.x) / extent) * 42 + 50}
-            cy={((r.z - t.center.z) / extent) * 42 + 50}
-            r={r.ai ? 2 : 3}
-            fill={r.color}
-            stroke="#101819"
-            strokeWidth=".7"
-          />
-        ))}
+      {target&&<circle cx={target.x} cy={target.y} r="4.7" fill="#182630" stroke="#ffd574" strokeWidth="2.5"/>}
+      {frame?.racers.filter(r=>r!==me&&!r.disconnected).map(r=>{
+        const {x,y}=place(r);
+        return <circle key={r.id} cx={x} cy={y} r="3" fill={r.color} stroke="#101819" strokeWidth="1"/>;
+      })}
+      {me&&<MapNeedle {...place(me)} yaw={me.yaw}/>}
     </svg>
   );
 }
@@ -143,7 +143,7 @@ function SprintMap({frame}:{frame:Frame|null}){
     {frame.openSprint.targetAlternates?.map((point,i)=>{
       const [x,y]=map.place(point);return <circle key={i} cx={x} cy={y} r="4" fill="none" stroke="#ffc56f" strokeWidth="2"/>;
     })}
-    {player&&<circle cx={player[0]} cy={player[1]} r="3" fill="#78e7ff" stroke="#101819" strokeWidth="1"/>}
+    {player&&me&&<MapNeedle x={player[0]} y={player[1]} yaw={me.yaw}/>}
   </svg>;
 }
 export default function KartRoyale({
@@ -405,7 +405,10 @@ export default function KartRoyale({
         e.ctrlKey || e.metaKey || e.altKey
       )
         return;
-      if(formatRef.current==='combat'&&['f','q','r','e'].includes(key)){
+      if(key==='t'){
+        e.preventDefault();
+        if(!e.repeat)engine.current?.queueRecovery();
+      }else if(formatRef.current==='combat'&&['f','q','r','e'].includes(key)){
         e.preventDefault();
         if(key==='e'){if(!e.repeat)engine.current?.queueCombatPulse();}
         else if(key==='r'){combatHeld.current.hold(`key:${key}`,'reload',true);if(!e.repeat)engine.current?.queueCombatReload();}
@@ -763,20 +766,9 @@ export default function KartRoyale({
       }
     }finally{if(mounted.current)setBusy(false);}
   };
-  const touch = (key: 'steer'|'drift'|'boost'|'brake'|'reverse'|'recover', value: number|boolean) => {
-    const release = (e: React.PointerEvent<HTMLButtonElement>) => {
-      heldInput.current.release(`touch:${e.pointerId}`);
-      if(engine.current) Object.assign(engine.current.input,heldInput.current.read());
-    };
-    return {
-      onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
-        e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);audio.current?.unlock();
-        heldInput.current.hold(`touch:${e.pointerId}`,key,value);
-        if(engine.current)Object.assign(engine.current.input,heldInput.current.read());
-      },
-      onPointerUp:release,onPointerCancel:release,onLostPointerCapture:release
-    };
-  };
+  const driver=hud?.racers?.find(r=>r.id===hud.playerId);
+  const cooldown=recoveryWait(driver,hud?.time);
+  const canRecover=!!driver&&!modal&&!hud?.countdown&&!driver.finished&&!driver.retired&&!driver.waterRecovery&&!cooldown;
   const copy = async () => {
     if (!room) return;
     try {
@@ -1272,7 +1264,12 @@ export default function KartRoyale({
             <strong>Karl Topia route split</strong><span><i/> Dritan Hoxha · 7.02 km</span><span><i/> Rruga e Kavajës · 7.22 km</span>
           </aside>}
           <button className="rr-camera" aria-label={`Switch to ${cameraMode==='driver'?'chase':'driver'} camera`} onClick={()=>setCameraMode(v=>v==='driver'?'chase':'driver')}><Camera size={18}/></button>
-          <button className="rr-recover" aria-label="Recover kart on track" {...touch('recover',true)}><RotateCcw size={18}/></button>
+          <button type="button" className="rr-recover" aria-label="Recover kart on track" aria-keyshortcuts="T"
+            disabled={!canRecover} title={sprintActive?'Return to the road':'Recover kart · invalidates the current lap'}
+            onClick={()=>{audio.current?.unlock();engine.current?.queueRecovery();}}>
+            {cooldown>0?<span>{(Math.ceil(cooldown*10)/10).toFixed(1)}</span>:<RotateCcw size={18}/>}
+          </button>
+          {sprintActive&&<RouteReadout frame={hud}/>}
           {hud?.nightShowdown==='ahead'&&<p className="rr-showdown-call" role="status">FINAL LAP · BOOST GATE AHEAD</p>}
           {(hud?.countdown || 0)>0 && <div className="rr-countdown" role="status"><div className="rr-start-lights" aria-hidden="true">{[3,2,1].map(n=><i key={n} className={hud!.countdown<=n?'on':''}/>)}</div><span>READY TO RACE</span><b>{hud!.countdown}</b><p>Hold GAS to accelerate.<br/>Drag the left joystick to steer; slide it up to drift. {sprintActive?'Follow the checkpoints. Choose a route at Karl Topia.':'Collect rockets, shields and boosts on track.'}</p></div>}
           {notice && <div className="rr-notice" role="status"><WifiOff size={16}/>{notice}</div>}
@@ -1589,7 +1586,7 @@ export default function KartRoyale({
                 </div>
                 <p>
                   Keyboard: arrows or A/D to steer, Space to drift, Shift to
-                  boost, E to use your pickup, and hold the down arrow to brake, then reverse after stopping. Tap Recover for a stuck kart without restarting the race.
+                  boost, E to use your pickup, and hold the down arrow to brake, then reverse after stopping. Tap Recover or press T to rejoin the road. Recovery invalidates the current timed lap. The next split is marked in gold on the map.
                 </p>
               </>
             ) : (

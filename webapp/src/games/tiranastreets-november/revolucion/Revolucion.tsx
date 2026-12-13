@@ -4,7 +4,9 @@ import {
   ArrowLeft, Droplet, Eye, Footprints,
   Shield, MapPin, Megaphone, Pause, Play, RotateCcw, Truck, Volume2, VolumeX, Zap
 } from 'lucide-react';
-import { ArcadeBar, arcadeHUD } from './ArcadeBar';
+import { StreetBag } from './StreetBag';
+import { streetBag, type Motif } from './streetKit.mjs';
+import { ArcadeBar, arcadeHUD, items as kitItems } from './ArcadeBar';
 import { aimArcade, commandArcade, cancelArcade } from './arcade.mjs';
 import { MovementStick } from '../MovementStick';
 import { captureCityPointer } from '../captureCityPointer';
@@ -86,6 +88,9 @@ function ContactWarning({ contact }: { contact: ReturnType<typeof hud>['contact'
   </div>;
 }
 
+const kitKeys = new Map((Object.keys(kitItems) as (keyof typeof kitItems)[])
+  .map(id=>['Key'+kitItems[id].key,id] as const));
+
 function hud(s: March) {
   const { risk, marcherRisk, distress, detained, officers, support, officer, attending, surrender, surrenderTime } = s.contact;
   const units = supportUnits.filter(({unit}) => support.some(person => person.visible && person.unit === unit));
@@ -94,7 +99,7 @@ function hud(s: March) {
     s.session ? s.session.crowd.agents[s.contact.ownerId]?.unit : closest?.unit;
   const nearby = supportUnits.find(({unit}) => unit === activeUnit)?.name ?? 'FNSH';
   return {
-    live: sessionHUD(s), ride: rideHUD(s),
+    live: sessionHUD(s), ride: rideHUD(s), bag: streetBag(s),
     arcade: !s.tour?.walking && !s.civic && !s.art && !neonActive(s.neon) && s.cheer.age < 0 &&
       s.session?.item.phase !== 'passing' && s.session?.camera.kind !== 'spectator' &&
       s.session?.camera.kind !== 'overview' ? arcadeHUD(s) : null,
@@ -160,7 +165,7 @@ function ResistanceButton({ input, progress }: { input: { tap: boolean, held: bo
 export default function Revolucion({ onExit }: { onExit: () => void }) {
   const [setup, setSetup] = useState(() => ({ ...preset('free'), count:100 }));
   const [run, setRun] = useState<SessionConfig | null>(null);
-  const controls = useRef<{drive?:boolean, gas?:boolean, brake?:boolean, rear?:boolean, guard?: boolean, dodge?: boolean, use?: boolean, stamp?: boolean, event?: EventKey}>({});
+  const controls = useRef<{drive?:boolean, gas?:boolean, brake?:boolean, rear?:boolean, guard?: boolean, dodge?: boolean, use?: boolean, stamp?: boolean, streetItem?: Motif, mark?:boolean, event?: EventKey}>({});
   const [attempt, setAttempt] = useState(0);
   const [phase, setPhase] = useState<Phase>('loading');
   const [preview, setPreview] = useState<1 | 2 | 3 | keyof typeof truckNames>(1);
@@ -320,6 +325,8 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           }
           if (liveInput) {
             liveInput.dodge = padActions.dodge = liveInput.use = padActions.use = false;
+            liveInput.streetItem = padActions.streetItem = undefined;
+            liveInput.mark = padActions.mark = false;
             liveInput.event = padActions.event = undefined;
             liveInput.drive = padActions.drive = liveInput.stamp = padActions.stamp = false;
             liveInput.art = liveInput.neon = undefined;
@@ -503,6 +510,16 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         if (!e.altKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); keys.current.add(e.code); }
         return;
       }
+      const kitKey = kitKeys.get(e.code);
+      if (march.tour?.walking && march.tour.streetKit && (march.tour.ride?.active ?? -1) < 0 &&
+          (kitKey || e.code === 'KeyB') && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+        if (!e.repeat && !march.contact.risk) {
+          if (kitKey) controls.current.streetItem = kitKey;
+          else controls.current.mark = true;
+        }
+        return;
+      }
       if (march.tour?.walking && e.code === 'KeyF' && !e.ctrlKey && !e.altKey && !e.metaKey) {
         e.preventDefault();
         if (!e.repeat) controls.current.stamp = true;
@@ -521,10 +538,9 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       }
       if (e.code === 'Enter' && e.target instanceof Element && e.target.closest('.rv-kit-sheet,.rv-kit-toggle')) return;
       if (!march.civic && !e.altKey && !e.ctrlKey && !e.metaKey) {
-        const index = ['KeyZ','KeyX','KeyC','KeyG','KeyY','KeyN','KeyT'].indexOf(e.code);
-        if (index !== -1) {
+        if (kitKey || e.code === 'KeyT') {
           e.preventDefault();
-          if (!e.repeat && !request.current && !controls.current.use) commandArcade(march,{type:'select',kind: (['pad','chalk','ink','bloom','nova','flare',null] as const)[index]});
+          if (!e.repeat && !request.current && !controls.current.use) commandArcade(march,{type:'select',kind: kitKey ?? null});
           return;
         }
         if (march.duel.player.selected && ['Enter','KeyQ','KeyR'].includes(e.code)) {
@@ -707,6 +723,8 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       use={useBall} dodge={() => controls.current.dodge = true}
       tools={<>{soundButton}{pauseButton}{!view.live.city?.walking && <TankLevels trucks={view.trucks} />}</>}>
       {liveTuri && classicActions}
+      {view.bag && <StreetBag bag={view.bag} select={kind=>{controls.current.streetItem=kind;}}
+        mark={()=>{controls.current.mark=true;}}/>}
       {livePlayer && !view.contact.risk && view.ride && <KartPrompt ride={view.ride} board={()=>{controls.current.drive=true;}}/>}
       {livePlayer && <ContactWarning contact={view.contact} />}
       <div className="rv-controls">
@@ -749,6 +767,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           <p>Push the stick fully forward to sprint. Follow the arrow to the ring. Tap Push in contact. During an arrest, tap or hold Rezisto (H) to break free.</p>
           <p>Hold E in the ring. F picks up, equips and passes the ball to the turquoise circle. Hold R to guard or tap Q to dodge.</p>
           {view.live.city && <><p>Walk straight out of a gathering and enter the next one on foot. Districts is optional. On a marked route, follow the arrows and tap Join at the ring. Earn five points with Kit, lead two calls or combine a call with a pass or point.</p>
+          <p lang="sq">Në rrugë hap çantën dhe zgjidh një pajisje. Lër tri shenja të ndryshme me butonin Shenjo ose B, të paktën 6 m larg njëra-tjetrës, për 4 sekonda sprint falas. Shenjat nuk konsumojnë rezervat.</p>
           <p>While walking, face the passing Lancia and tap Ngjyros (F) three times for a four-second sprint boost. Hold Rezisto (H) during an arrest. Find the builder’s glove to clear the three mist pockets. A blue or violet cue marks a moving capsule. With the glove, tap Kap kapsulën as it arrives or Merr kapsulën inside its ring. Turn the camera and tap Lësho kapsulën for a sprint bonus. F also works.</p></>}
           {kitHelp}
           <GearBar equipped={view.equipped} armor={view.armor} detailed />
