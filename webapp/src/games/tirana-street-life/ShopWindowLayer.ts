@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {shopFixtures} from './shopFixtures';
 import {shopDisplayParts} from './shopDisplayArt.mjs';
 import type { WindowPlan } from './shopWindows.mjs';
 
@@ -112,7 +113,7 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms) {
     vDisplay = windowDisplay;
     vShopUV = opening.xy + uv * opening.zw;
   `);
-  shader.fragmentShader = varying + `
+  shader.fragmentShader = varying + shopFixtures + `
     uniform sampler2D shopGoods;
     uniform sampler2D shopRetail;
     vec3 counterLayer(vec3 behind, vec2 cell, vec2 uv, float amount, bool retail, float palette) {
@@ -154,7 +155,8 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms) {
       vec3 unfurnished=interior;
       // A case at the front has its own parallax. Use actual metres for
       // shelf spacing. The panel is clipped by both the room and the door.
-      float fitting=floor(flags*.5);
+      float finish=floor(flags/32.);
+      float fitting=floor(mod(flags,32.)*.5);
       vec2 panel=(vShopUV+.24*slope)*vRoom.zw-vec2(.09,.43);
       float footprint=max(fwidth(panel.x),fwidth(panel.y));
       float span=min(vRoom.z*.36,1.68);
@@ -182,12 +184,16 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms) {
         float fade=1.-smoothstep(.026,.077,footprint);
         interior=mix(interior,display,.92*fade);
       }
-      // Low-relief window displays on the two western shopping streets.
-      // Keep the foreground panel inside the left display pane. A ray that
-      // reaches a side wall first must not reveal a floating shop fitting.
-      float bay=min(vRoom.z*.31,1.55);
-      panel.y+=.21;
-      if(fitting>3.5&&depth>.24&&footprint<.068&&panel.x>0.&&panel.x<bay&&panel.y>0.&&panel.y<1.24){
+      // Centre the relief on the primary display, even on scaled Blender
+      // kits. A ray that reaches a side wall first cannot see the fitting.
+      float bay=min(vDisplay.y-.098,1.89);
+      if(roomID==11.&&fitting>3.5&&fitting<9.5&&footprint<.068){
+        vec2 stage=vMapUv*vDisplay.yz+min(.72,depth)*slope*vRoom.zw;
+        vec3 lining=displayStage(stage,vDisplay.yz,fitting,mod(flags,2.));
+        interior=mix(interior,lining,.96*(1.-smoothstep(.023,.068,footprint)));
+      }
+      panel=vMapUv*vDisplay.yz+.24*slope*vRoom.zw-vec2(.5*(vDisplay.y-bay),.13);
+      if(fitting>3.5&&fitting<9.5&&depth>.24&&footprint<.068&&panel.x>0.&&panel.x<bay&&panel.y>0.&&panel.y<1.24){
         vec2 q=panel/vec2(bay,1.24);
         vec3 art=interior;
         float drop=1.-smoothstep(.025,.19,abs(q.y-.08));
@@ -218,6 +224,7 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms) {
           if(r<.343&&(r>.308||spoke<.022||r<.081))
             art=mix(vec3(.073,.084,.095),vec3(.63,.68,.73),smoothstep(.005,.022,spoke))*rimLight;
           if(abs(r-.403)<.006||r<.033)art=vec3(.05)*rimLight;
+          if(length(v-vec2(.037))<.011)art=vec3(.048);
           if(q.y<.106)art=mix(vec3(.043),bronze,step(.085,q.y));
         }else if(fitting==6.){
           // Upholstered showroom seat, stitched cushions and timber feet.
@@ -294,6 +301,32 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms) {
           interior=counterLayer(interior,cell-vec2(0.,2.),frontUV,amount,retail,palette);
         }
       }
+      float lit = smoothstep(0.,.48,totalEmissiveRadiance.r);
+      if(footprint<.066 && roomID>=6.) {
+        float closeUp=1.-smoothstep(.016,.066,footprint);
+        vec2 extent=vRoom.zw;
+        vec2 ray=slope*extent;
+        vec2 glass=vShopUV*extent;
+        vec3 detail=interior;
+        if(fitting>=10. && depth>.19) {
+          vec2 size=vDisplay.yz;
+          vec2 point=vMapUv*size+.19*ray;
+          float counterWidth=clamp(size.x-.072,.01,2.16);
+          vec2 unit=(point-vec2(.5*(size.x-counterWidth),.039))/vec2(counterWidth,1.21);
+          vec2 inset=max(abs(unit-.5)-.5,0.);
+          detail*=.84+.16*smoothstep(.0,.07,length(inset));
+          if(min(unit.x,unit.y)>.0 && max(unit.x,unit.y)<1.)
+            detail=chilledCase(unit,fitting,mod(flags,2.));
+        }
+        if(finish>.5) {
+          vec2 inside=glass+.055*ray;
+          detail=serviceWindow(detail,glass,vec2(inside.x,extent.y-inside.y),finish,mod(flags,2.),depth);
+        }
+        vec2 rail=glass+.135*ray;
+        if(depth>.135 && rail.y>extent.y-1.5)
+          detail=displayRail(detail,vec2(rail.x,extent.y-rail.y),extent.x,lit,finish>.5||roomID==8.||fitting>=10.);
+        interior=mix(interior,detail,closeUp);
+      }
       vec2 seal = min(vMapUv,1.-vMapUv);
       float shade = .72+.28*smoothstep(.0,.045,min(seal.x,seal.y));
       float fresnel = pow(1.-clamp(eye.z,0.,1.),3.);
@@ -303,7 +336,6 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms) {
       vec3 sheen = vec3(.52,.73,.89)*(.035+sky*.105+fresnel*.31+
         .045*(1.-smoothstep(.1,.15,band)));
       float transmission = shade * (1.-.72*fresnel);
-      float lit = smoothstep(0.,.48,totalEmissiveRadiance.r);
       diffuseColor.rgb *= mix(1.,.27,lit)*(.28*transmission*interior + sheen);
     `)
     .replace('#include <emissivemap_fragment>',`
@@ -337,7 +369,7 @@ export class ShopWindowLayer {
       shader.uniforms.shopRetail=this.retail;
       glassShader(shader);
     };
-    material.customProgramCacheKey=()=> 'tirana-shop-room-v7';
+    material.customProgramCacheKey=()=> 'tirana-shop-room-v8';
     this.mesh=new T.InstancedMesh(geometry,material,capacity);
     this.mesh.name='Tirana · street window displays';
     this.mesh.frustumCulled=false;
@@ -387,10 +419,20 @@ export class ShopWindowLayer {
       this.transform.makeScale(p.w,p.h,1).setPosition(p.x,p.y,p.z);
       mesh.setMatrixAt(i,this.transform.premultiply(parent));
       this.opening.setXYZW(i,p.u,p.v,p.du,p.dv);
-      if (show && j<plan.panes.length-1)
+      // The low bit mirrors the room, four bits identify the fixture and
+      // two more carry the fixed pane finish. Sizes use the physical width,
+      // including the parent scale of the four-metre neighbourhood kit.
+      const fixed=j<plan.panes.length-1;
+      const finish=fixed ? plan.finish??0 : 0;
+      const fitting=plan.fitting??0;
+      const chilled=fitting>=10;
+      if (show && fixed)
         this.display.setXYZW(i,(j!==primary||plan.shelvesOnly)?-show:show,p.du*plan.width,p.h,j?-fade:fade);
+      else if(fitting>=4 && fixed) this.display.setXYZW(i,0,p.du*plan.width,p.h,0);
       else this.display.setXYZW(i,0,0,0,0);
-      this.room.setXYZW(i,backing,Number(plan.flip)+2*(plan.fitting??0),plan.width,plan.height);
+      const paneFixture=fitting<4 || (chilled ? fixed : j===0) ? fitting : 0;
+      const flags=Number(plan.flip)+2*paneFixture+32*finish;
+      this.room.setXYZW(i,backing,flags,plan.width,plan.height);
     }
   }
 
