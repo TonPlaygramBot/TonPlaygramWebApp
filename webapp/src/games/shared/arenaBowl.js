@@ -124,6 +124,43 @@ function bayNumber(band,theta,id) {
   }
 }
 
+// Recessed five-cell floods sit directly below the upper ribbon. The
+// curved baffles pass in front of the baked pools along the rear wall.
+// Three centres per terrace match the audience shader's local azimuths.
+function tierLamp(quad,theta,warm) {
+  const tint=warm?0xffbf73:0x58edfc;
+  const lens=warm?0xfff3cf:0xd8fcff;
+  const foot=0x0c1625;
+  // One tangent plane for the housing and inset lenses. Giving each
+  // strip an independent arc lets the curved chords cut the lenses.
+  const sin=Math.sin(theta), cos=Math.cos(theta);
+  const at=(u,y,r)=>[sin*r+cos*u,y,-cos*r+sin*u];
+  const wall=(u,y)=>polar(9.462,theta+u/9.45,y);
+  for(const side of [-1,1]) {
+    const x=side*.586;
+    quad(wall(0,1.53),wall(.68*side,1.53),wall(x,2.97),wall(0,2.97),
+      foot,warm?0xb87438:0x26869a,-1,0,1,foot,warm?0x694124:0x13556d);
+    quad(wall(.68*side,1.53),wall(1.22*side,1.53),wall(1.14*side,2.97),wall(x,2.97),
+      foot,warm?0x694124:0x13556d,-1,0,1,foot,0x183246);
+    quad(at(x,2.922,9.43),at(x,2.922,9.305),at(x,3.105,9.096),at(x,3.105,9.43),
+      0x111924,0x65737e);
+  }
+  const bar=(y,r,h,d,c1,c2)=>{
+    quad(at(-.586,y,r),at(.586,y,r),at(.586,h,d),at(-.586,h,d),c1,c2);
+  };
+  bar(2.922,9.43,2.922,9.305,0x35434c,0x060d13);
+  bar(2.922,9.305,3.105,9.096,0x1b2534,0x090e1a);
+  bar(3.105,9.096,3.134,9.096,0x9da8af,0x1d2b3c);
+  bar(3.134,9.096,3.134,9.29,0x4a5b67,0x223344);
+  for(let j=-2;j<=2;j++){
+    const x=j*.216;
+    quad(at(x-.096,2.938,9.273),at(x+.096,2.938,9.273),at(x+.096,3.08,9.112),at(x-.096,3.08,9.112),
+      0x61717c,tint);
+    quad(at(x-.079,2.96,9.24),at(x+.079,2.96,9.24),at(x+.079,3.058,9.127),at(x-.079,3.058,9.127),
+      tint,lens);
+  }
+}
+
 function tribune(T,material,angle,id,seats,unit) {
   const {band,mesh,quad,wash}=batch(T);
   const half=TAU/16, a=angle-half,b=angle+half;
@@ -181,7 +218,8 @@ function tribune(T,material,angle,id,seats,unit) {
 
   // The upper concourse and acoustic baffles catch the warm step lights.
   band(9.56,-.1,8.6,a,b,0x163755,0x070e1e);
-  band(9.49,1.53,1.92,a,b,0x0b1725,0x2e5369);
+  band(9.49,1.53,1.92,a,b,0x0c1625,0x183246);
+  for(const side of [-1,0,1])tierLamp(quad,angle+side*TAU/24,side===0);
   for(let n=0;n<24;n++){
     const t=a+(b-a)*n/24;
     band(9.42,1.53,6.03,t,t+.014,0x0a1221,0x1a2e48,-1,9.42,1);
@@ -259,7 +297,7 @@ export function buildBowl(T,game,root,tableSize,unit=1) {
   const roof=ceiling.mesh(material,'Suspended lighting');
   root.add(roof);
   const pieces=[floor,roof,...stands.map(s=>s.section)];
-  return {seats,view(eye,age) {
+  return {seats,celebration:finish.celebration,view(eye,age) {
     finish.update(age);
     roof.visible=eye.y<6.42;
     for(const {section,x,z} of stands)section.visible=eye.x*x+eye.z*z<4.8;

@@ -197,6 +197,9 @@ test('a score warms the LEDs and prompts the fans on the same clock, both respec
     const response = scene.getObjectByName('Audience · seated fans').material.uniforms.response;
     const shader = {uniforms:{},vertexShader:T.ShaderLib.basic.vertexShader};
     scene.getObjectByName('Terrace 1').material.onBeforeCompile(shader);
+    const fans = scene.getObjectByName('Audience · seated fans').material;
+    expect(fans.defines.TIER_LAMPS).toBe(1);
+    expect(fans.uniforms.celebration).toBe(shader.uniforms.celebration);
     const lights = shader.uniforms.celebration.value;
     draw(scene,0,1,1);
     expect(lights.length()).toBe(0);
@@ -223,4 +226,50 @@ test('a score warms the LEDs and prompts the fans on the same clock, both respec
     venue.dispose();
     vi.unstubAllGlobals();
   }
+});
+
+test('bank lenses sit behind the last row, above seated heads and line up with each terrace',()=>{
+  const scene = new T.Scene();
+  const venue = installTonPlayGramArena(scene,null);
+  try {
+    const banks = Array(24).fill(0);
+    const lamps = [], fans = scene.getObjectByName('Audience · seated fans');
+    venue.group.traverse(o=>{ if(o.isLight) lamps.push(o); });
+    expect(lamps).toHaveLength(0);
+    const seat=new T.Matrix4();
+    let maxRow=0, headY=0;
+    for(let i=0;i<fans.count;i++){
+      fans.getMatrixAt(i,seat);
+      const y=seat.elements[13];
+      headY=Math.max(headY,y+.9*seat.elements[5]);
+      maxRow=Math.max(maxRow,Math.hypot(seat.elements[12],seat.elements[14]));
+    }
+    for(const section of venue.group.children.filter(m => m.name.startsWith('Terrace '))){
+      const {position,color}=section.geometry.attributes;
+      for(let i=0;i<position.count;i+=4){
+        const top=new T.Color().fromBufferAttribute(color,i+2).getHex();
+        if(top!==0xfff3cf && top!==0xd8fcff)continue;
+        const lens=new T.Vector3().fromBufferAttribute(position,i);
+        lens.lerp(new T.Vector3().fromBufferAttribute(position,i+2),.5);
+        const theta=Math.atan2(lens.x,-lens.z);
+        const bank=Math.round(theta*12/Math.PI);
+        expect(Math.abs(theta-bank*Math.PI/12)).toBeLessThan(.06);
+        expect(top).toBe(bank%3===0 ? 0xfff3cf : 0xd8fcff);
+        banks[(bank+24)%24]++;
+        expect(Math.hypot(lens.x,lens.z)-maxRow).toBeGreaterThan(.30);
+        expect(position.getY(i)).toBeGreaterThan(headY);
+      }
+    }
+    expect(banks).toEqual(Array(24).fill(5));
+  } finally { venue.dispose(); }
+});
+
+test('side galleries without tier floods preserve their own illumination',()=>{
+  const scene=new T.Scene();
+  const venue=installTonPlayGramArena(scene,null,{layout:'gallery'});
+  try{
+    const fans=scene.getObjectByName('Audience · seated fans').material;
+    expect(fans.defines.TIER_LAMPS).toBeUndefined();
+    expect(fans.uniforms.celebration).toBeUndefined();
+  }finally{venue.dispose();}
 });
