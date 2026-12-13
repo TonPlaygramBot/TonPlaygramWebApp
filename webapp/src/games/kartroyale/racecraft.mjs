@@ -19,7 +19,7 @@ export function aiRecoveryPose(r,near,track,racers){
 }
 /** Evaluate both passing lanes before committing. Every rival sees the same
  * pre-step field; no player-distance speed boost or teleporting catch-up. */
-export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=true){
+export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=true,seekTow=false){
  const room=kartPassingRoom(near.width,r.bodyWidth),s=Math.sin(near.yaw),c=Math.cos(near.yaw);
  const traffic=racers.filter(o=>o!==r&&!o.finished&&!o.retired&&!o.disconnected).map(o=>{
   const dx=o.x-r.x,dz=o.z-r.z;
@@ -30,7 +30,7 @@ export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=tr
   return {other:o,ahead:dx*s+dz*c,lane,predictedLane,
    gap:((r.bodyLength||KART_LENGTH)+(o.bodyLength||KART_LENGTH))*.5,
    width:((r.bodyWidth||KART_WIDTH)+(o.bodyWidth||KART_WIDTH))*.5+.35};
- }).filter(o=>o.ahead>-10&&o.ahead<55);
+ }).filter(o=>o.ahead> -Math.max(10,o.gap + 2.5 + (o.other.speed-r.speed)*.7) && o.ahead<55);
  const current=clamp(r.aiLane??near.lane,-room,room);
  const leader=traffic.filter(o=>o.ahead>0&&Math.abs(o.lane-current)<o.width).sort((a,b)=>a.ahead-b.ahead)[0];
  // Evaluate the swept lane-change corridor, not only the destination lane.
@@ -40,7 +40,8 @@ export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=tr
   for(const o of traffic){
    const low=Math.min(current,candidate)-o.width,high=Math.max(current,candidate)+o.width;
    const crossing=o.lane>=low&&o.lane<=high;
-   const predictedCrossing=o.predictedLane>=low&&o.predictedLane<=high;
+   const predictedCrossing=Math.min(o.lane,o.predictedLane)<=high &&
+     Math.max(o.lane,o.predictedLane)>=low;
    const relativeSpeed=o.other.speed-r.speed;
    const predictedAhead=o.ahead+relativeSpeed*.7;
    if(crossing&&Math.abs(o.ahead)<o.gap+2.5)cost+=100;
@@ -57,7 +58,17 @@ export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=tr
   // Hysteresis must never make the AI insist on a pass after the gap closes.
   if(Math.abs(lane-current)>.15&&laneCost(lane)>=80){lane=current;commit=time;}
  }
- if(leader&&leader.other.speed<r.speed+2){
+ // On an open straight the local sprinter can choose a short tow before
+ // pulling out. Only follow a stable leader at a similar speed. The same
+ // collision and braking checks still apply throughout the manoeuvre.
+ const towing=seekTow && allowNewPass && commit<=time && leader &&
+    r.speed>13 && !r.airborne && !r.wallContact && !(r.collision>0) &&
+    !(r.draftCooldown>0) && !(r.turbo>0) && (r.slipstream||0)<1.2 &&
+    leader.ahead>9 && leader.ahead<16 && Math.abs(leader.other.speed-r.speed)<2 &&
+    !leader.other.airborne && !leader.other.braking && Math.cos(leader.other.yaw-r.yaw)>.97 &&
+    Math.abs(leader.lane-leader.predictedLane)<.9 && laneCost(leader.lane)<80;
+ if(towing)lane=clamp(leader.lane,-room,room);
+ else if(leader&&leader.other.speed<r.speed+2){
   // Include a modest clearance lane: on wide roads a safe pass need not swerve
   // all the way to the barrier. Stable sorting supplies deterministic ties.
   const clearance=leader.width+.3;
@@ -69,7 +80,7 @@ export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=tr
  // A rival may establish an inside line ahead of a bend when the
  // trailing kart is still back. Never move across an overlapping/closing
  // opponent, override a committed pass, or defend against a stopped kart.
- if(defensiveSide&&room>=1.7&&commit<=time&&
+ if(!towing&&defensiveSide&&room>=1.7&&commit<=time&&
     traffic.some(o=>o.ahead<-o.gap-2.8&&o.ahead>-9.5&&o.other.speed>5&&Math.abs(o.lane-current)<o.width*1.25)){
   const inside=defensiveSide*Math.min(room-.2,1.25);
   if(laneCost(inside)<18)lane=inside;
@@ -77,7 +88,7 @@ export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=tr
  // The return to a preferred lane must follow the same swept path checks
  // as a pass. Hold station alongside a rival until the path opens.
  if(commit<=time&&Math.abs(lane-current)>.15&&laneCost(lane)>=80)lane=current;
- let speedLimit=Infinity,blocked=false,boostSafe=true;
+ let speedLimit=Infinity,blocked=false,boostSafe=!towing;
  for(const o of traffic){
   if(o.ahead<=0||Math.min(Math.abs(o.lane-current),Math.abs(o.predictedLane-current))>=o.width)continue;
   const free=Math.max(0,o.ahead-o.gap-1.0);

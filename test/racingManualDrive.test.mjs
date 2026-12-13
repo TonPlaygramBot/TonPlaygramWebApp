@@ -6,7 +6,9 @@ import {createHeldRaceInput} from '../webapp/src/games/kartroyale/heldRaceInput.
 import {buildingClearance} from '../webapp/src/games/kartroyale/raceCourse.mjs';
 import {ribbonExclusion,segmentDistance} from '../webapp/src/games/tirana-street-detail/roadDetailCore.mjs';
 import {CANOPY_TREES} from '../webapp/src/games/tirana-street-life/canopyRegistry.mjs';
-import {driverPose,DRIVER_REST} from '../webapp/src/games/kartroyale/driverPose.mjs';
+import {FUTURE_KART_BY_ID} from '../webapp/src/games/kartroyale/futureKartConcepts.mjs';
+import {buildFutureKart} from '../webapp/src/games/kartroyale/futureKartModel.mjs';
+import {driverPose,DRIVER_REST,STEERING_WHEEL_ANGLE} from '../webapp/src/games/kartroyale/driverPose.mjs';
 const track=makeTrack('blloku');
 const run=(r,input,n=60)=>{for(let i=0;i<n;i++)stepRacer(r,input,track,STEP,i*STEP);};
 const distance=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
@@ -85,10 +87,10 @@ test('exported seated drivers keep their hands aligned with each kart wheel afte
  const load=async id=>{const bytes=readFileSync(new URL(`../webapp/public/assets/kart-royale/karts/${id}.glb`,import.meta.url));return (await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'')).scene;};
  const template=await load('race-driver');
  for(const kart of KARTS){
-  const model=await load(kart.id),body=model.getObjectByName('body'),wheel=model.getObjectByName('steering_wheel'),driver=new KartDriver(template,'#44caff',kart.id==='oopi');body.add(driver.root);
+  const model=FUTURE_KART_BY_ID.has(kart.id)?buildFutureKart(kart.id):await load(kart.id),body=model.getObjectByName('body'),wheel=model.getObjectByName('steering_wheel'),driver=new KartDriver(template,'#44caff',kart.id==='oopi');body.add(driver.root);
   model.position.set(10,.13,-20);model.rotation.y=.8;model.scale.setScalar(.93);
   for(const steer of [-1,0,1]){
-   wheel.rotation.z=steer*.65;const r=equipKart(createRacer(track,'you','Driver'),kart.id);Object.assign(r,{steering:steer,speed:25,yawRate:steer,acceleration:10,throttle:1});driver.update(r,1,false);model.updateMatrixWorld(true);
+   wheel.rotation.z=steer*STEERING_WHEEL_ANGLE;const r=equipKart(createRacer(track,'you','Driver'),kart.id);Object.assign(r,{steering:steer,speed:25,yawRate:steer,acceleration:10,throttle:1});driver.update(r,1,false);model.updateMatrixWorld(true);
    for(const [side,x] of [['l',.16],['r',-.16]]){const actual=driver.root.getObjectByName('hand_'+side).getWorldPosition(new T.Vector3()),expected=wheel.localToWorld(new T.Vector3(x,0,0));assert.ok(actual.distanceTo(expected)<1e-6,`${kart.id}/${side} hand slipped off wheel`);}
    driver.update(r,1,true);assert.equal(driver.root.getObjectByName('helmet').visible,false);driver.update(r,1,false);assert.equal(driver.root.getObjectByName('helmet').visible,true);
   }

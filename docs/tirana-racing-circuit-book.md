@@ -1,0 +1,21 @@
+# Tirana Racing Streets
+
+Open `/games/kartroyale` and choose VS AI. The circuit list searches all 20 names, including the Albanian letters ë and ç when typed as e and c. Only the selected circuit is built for preview. Select weather in the garage, or use Settings for graphics, camera and sound.
+
+## Circuit records
+
+Each regular solo circuit has three marks. Finish the race, drive a valid lap without wall or kart contact, and win. Marks accumulate across completed races. Rain and dry asphalt have separate records. One record covers all karts on the circuit. Only local results count. Other events, online rooms and abandoned races never write marks, credits or ghosts through this feature.
+
+The four gates record individual sector times. Green indicates a faster or equal sector and orange indicates a slower one. The signed delta is cumulative through the latest gate, relative to the fastest complete valid lap available on that surface in the current run or from an earlier finish. The results table highlights the best valid sectors of this race. Recovering invalidates a lap and leaves it visible for comparison. The final result keeps up to three laps per player.
+
+Records are local to the device under `tirana.racing.circuits.v1`. Storage failures leave the current garage usable. Existing credits, progression, vehicle selection and online formats use their original storage. An invalid stored lap cannot supply a benchmark.
+
+## Driving and presentation
+
+The slipstream gauge builds most quickly in a moving kart's wake. It checks the actual road distance and elevation so adjacent roads and stationary karts cannot charge the gauge. The boost and its cooldown use the simulation clock. Rivals can follow, wait for space or move alongside. Narrow medians use a smaller physical kerb and fitted tyre barriers.
+
+The presentation uses a new showroom, chase camera, suspension and paired tyre tracks. The chassis, driver and wheels share the kart's airborne motion. Combustion and electric sounds use different voices and the mix includes shifts, surface contact, wet tyres, slipstream and stereo passes. The shared [entrance details](tirana-street-doors.md) also appear in Tirana 27.
+
+## Regression checks
+
+Use `node --test --test-isolation=none test/racingCircuitBook.test.mjs test/racingDraftControl.test.mjs test/racingTouchControls.test.mjs` and `npm run test:navigation --prefix webapp -- BaseKartRoyale.launch KartDriveAudio DrivingPresentation RendererActionModes`. Check the circuit browser, a repeat finish and a change of weather. Check cancellation after a touch, pause, garage return and multiplayer re-entry. Software WebGL measurements do not represent mobile GPU performance.

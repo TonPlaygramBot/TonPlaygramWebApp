@@ -1,6 +1,6 @@
 import type {Racer} from './simulation.mjs';
 export interface LapTiming {time:number;sectors:number[];valid:boolean;clean:boolean;}
-export interface RaceTelemetry {valid:boolean;clean:boolean;sectors:number[];lastLap:LapTiming|null;bestLap:number;completed:number;topSpeed:number;distance:number;driftDistance:number;draftSeconds:number;cleanSeconds:number;drivingSeconds:number;}
+export interface RaceTelemetry {laps?:LapTiming[];valid:boolean;clean:boolean;sectors:number[];lastLap:LapTiming|null;bestLap:number;completed:number;topSpeed:number;distance:number;driftDistance:number;draftSeconds:number;draftActive:boolean;draftCooldown:number;draftBoosts:number;cleanSeconds:number;drivingSeconds:number;}
 export interface Powertrain {gear:number;rpm:number;shift:number;shiftId:number;}
 export interface RivalInterval {id:string;name:string;position:number;meters:number;ahead:boolean;player:boolean;finished:boolean;}
 export function createRaceTelemetry():RaceTelemetry;

@@ -2,7 +2,7 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 export const createRaceTelemetry = () => ({
   valid: true, clean: true, sectors: [], lastLap: null, bestLap: 0,
   completed: 0, topSpeed: 0, distance: 0, driftDistance: 0, draftSeconds: 0,
-  cleanSeconds: 0, drivingSeconds: 0
+  cleanSeconds: 0, drivingSeconds: 0, draftActive: false, draftCooldown: 0, draftBoosts: 0
 });
 
 // Called only by the existing ordered checkpoint gates, on server and client.
@@ -15,6 +15,8 @@ export function recordTimingGate(r, gate, time) {
     if (gate === 0) {
       const valid = timing.valid && timing.sectors.length === 4 && elapsed > 0;
       timing.lastLap = { time: elapsed, sectors: [...timing.sectors], valid, clean: timing.clean };
+      // Keep only the local display history. Never accumulate laps in an endless drive.
+      if (!r.ai && timing.completed < 3) (timing.laps ||= []).push(timing.lastLap);
       timing.completed++;
       if (valid) timing.bestLap = Math.min(timing.bestLap || Infinity, elapsed);
     }
@@ -32,7 +34,6 @@ export function stepRaceTelemetry(r, dt) {
   timing.topSpeed = Math.max(timing.topSpeed, speed);
   timing.distance += speed * dt;
   if (r.drifting) timing.driftDistance += speed * dt;
-  if (r.slipstream > .1) timing.draftSeconds += dt;
   if (r.wallContact || r.collision > 0) timing.clean = false;
   if (speed > 2) {
     timing.drivingSeconds += dt;

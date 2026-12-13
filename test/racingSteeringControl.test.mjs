@@ -61,11 +61,14 @@ test('countersteering reverses the rack promptly and both directions remain symm
 
 test('slower handling starts comparable ghost records without deleting old faster laps', () => {
   const current = ghostKey({ ...track, id: 'test-road' }, 'apex');
-  const previous = current.replace('.handling2.', '.');
-  assert.notEqual(current, previous);
+  assert.match(current, /\.handling3\./);
+  const previous = current.replace('.handling3.', '.handling2.');
+  const original = current.replace('.handling3.', '.');
+  assert.equal(new Set([current, previous, original]).size, 3);
   const oldBest = { version: 1, time: 4, sectors: [1, 1, 1, 1], samples: [[0, 0, 0, 0, 0], [4, 0, 100, 0, 0]] };
-  const saved = new Map([[previous, JSON.stringify(oldBest)]]);
+  const saved = new Map([original, previous].map(key => [key, JSON.stringify(oldBest)]));
   const storage = { getItem: key => saved.get(key) };
   assert.equal(loadGhost(storage, current), null);
   assert.deepEqual(loadGhost(storage, previous), oldBest);
+  assert.deepEqual(loadGhost(storage, original), oldBest);
 });
