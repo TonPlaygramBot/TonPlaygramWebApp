@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createArenaSpectators } from '../shared/arenaSpectators.js';
-import type { Surface } from './engine';
+import { pointLabels, type MatchState, type Surface } from './engine';
 
 /** Small, deterministic textures: no network requests or large stadium assets. */
 export function courtTexture(surface: Surface, surround = false) {
@@ -18,8 +18,8 @@ export function courtTexture(surface: Surface, surround = false) {
           ? '#395e3d'
           : '#4d793c'
         : surround
-          ? '#286456'
-          : '#387e9b';
+          ? '#123455'
+          : '#226db2';
   ctx.fillRect(0, 0, 512, 512);
   let seed = 8423;
   const random = () =>
@@ -31,7 +31,7 @@ export function courtTexture(surface: Surface, surround = false) {
     }
   }
   for (let i = 0; i < 26000; i++) {
-    ctx.fillStyle = random() > 0.5 ? '#f3e4bd16' : '#15281d19';
+    ctx.fillStyle = random() > 0.5 ? '#f3e4bd11' : '#15281d10';
     ctx.fillRect(
       random() * 512,
       random() * 512,
@@ -55,6 +55,21 @@ export function courtTexture(surface: Surface, surround = false) {
       ctx.stroke();
     }
   }
+  // Faint scuffs where players brake and turn, repeated at both baselines.
+  if (!surround) {
+    ctx.lineWidth=1.4;
+    for(let i=0;i<560;i++) {
+      const x=256+(random()-random())*216;
+      const y=Math.pow(random(),2)*53;
+      ctx.strokeStyle=i%2?'#ffffee0b':'#0b204212';
+      ctx.beginPath();
+      ctx.moveTo(x,y);
+      ctx.lineTo(x+random()*11-5,y+random()*3);
+      ctx.moveTo(x,512-y);
+      ctx.lineTo(x+random()*12-6,512-y-random()*3);
+      ctx.stroke();
+    }
+  }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
@@ -71,19 +86,42 @@ function horizon() {
   const g=canvas.getContext('2d');
   if(!g?.createLinearGradient)return;
   const sky=g.createLinearGradient(0,0,0,384);
-  sky.addColorStop(0,'#477cb0');sky.addColorStop(.6,'#92c4df');
-  sky.addColorStop(1,'#ffdfbd');
+  sky.addColorStop(0,'#151e45');
+  sky.addColorStop(.35,'#344f87');
+  sky.addColorStop(.58,'#9ba8d2');
+  sky.addColorStop(.74,'#ffbf9c');
+  sky.addColorStop(1,'#e4b49c');
   g.fillStyle=sky;g.fillRect(0,0,2048,512);
+  let seed=24852;
+  const random=()=>(seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
+  for(let i=0;i<84;i++){
+    const x=random()*2048,y=141+random()*129;
+    for(let c=0;c<13;c++){
+      g.beginPath();
+      g.ellipse(x+random()*134,y+(random()-.5)*7,random()*47,1+random()*3,.02,0,Math.PI*2);
+      g.fillStyle=c%3?'#d6d6f10d':'#ffdbbf14';g.fill();
+    }
+  }
   // All frequencies complete a full number of cycles across the seam.
   for(let layer=0;layer<3;layer++){
     g.beginPath();g.moveTo(0,512);
     for(let x=0;x<=2048;x++){
       const a=x*Math.PI/1024+layer*1.11;
-      const y=288+layer*32+26*Math.cos(5*a)+14*Math.sin(15*a)+
+      const y=261+layer*30+26*Math.cos(5*a)+14*Math.sin(15*a)+
         6*Math.cos(39*a)+2.4*Math.sin(153*a)+1.4*Math.cos(361*a);
       g.lineTo(x,y);
     }
-    g.lineTo(2048,512);g.fillStyle=['#a6b5c6','#7c98ad','#577e8b'][layer];g.fill();
+    g.lineTo(2048,512);g.fillStyle=['#987f94','#646589','#414b6b'][layer];g.fill();
+  }
+  // Local skyline silhouettes and lit office windows. No per-frame drawing.
+  for(let x=0;x<2048;){
+    const w=Math.floor(5+random()*15),y=Math.floor(250+random()*69);
+    g.fillStyle=random()>.5?'#424765':'#383c5b';g.fillRect(x,y,w,99);
+    if(w>13) g.fillRect(x+2,y-3,w-6,3);
+    for(let v=y+3;v<332;v+=4)for(let u=x+1;u<x+w-1;u+=3){
+      if(random()<.37){g.fillStyle=random()<.5?'#fadbb2b5':'#a2b2db80';g.fillRect(u,v,1.6,1.2);}
+    }
+    x+=w+1;
   }
   const map=new THREE.CanvasTexture(canvas);
   map.colorSpace=THREE.SRGBColorSpace;
@@ -113,6 +151,48 @@ function batchStructure(root:THREE.Group,unit:THREE.BoxGeometry){
   }
 }
 
+// One shared scoreboard texture for both back walls. Update only on a change
+// to visible fields, independently of React HUD updates and replay speed.
+function matchBoard() {
+  const canvas=document.createElement('canvas');
+  canvas.width=1024;
+  canvas.height=256;
+  const g=canvas.getContext('2d');
+  if (!g) return null;
+  const texture=new THREE.CanvasTexture(canvas);
+  texture.colorSpace=THREE.SRGBColorSpace;
+  const panel=new THREE.MeshBasicMaterial({map:texture,toneMapped:false});
+  let previous='';
+  function draw(state:MatchState){
+    if (!g) return;
+    const {score}=state;
+    const key=score.totalPoints+':'+score.server+':'+score.points[0]+':'+score.points[1]+':'+
+      score.games[0]+':'+score.games[1]+':'+score.sets[0]+':'+score.sets[1]+':'+score.tie;
+    if(previous===key)return;
+    previous=key;
+    const labels=pointLabels(score);
+    g.fillStyle='#061628';g.fillRect(0,0,1024,256);
+    g.fillStyle='#dfff4f';g.fillRect(0,0,299,256);
+    g.textAlign='center';g.fillStyle='#092141';g.font='900 italic 112px Arial';
+    g.fillText('TPG',147,135);
+    g.font='bold 34px Arial';g.fillText('CENTRE COURT',148,192);
+    for(let i=0;i<2;i++){
+      const y=96+i*118;
+      g.fillStyle=i===0?'#ffffff':'#d0e6ff';
+      g.textAlign='left';g.font='bold 63px Arial';
+      g.fillText('PLAYER '+(i+1),356,y);
+      g.textAlign='center';g.font='bold 78px Arial';
+      g.fillText(String(score.sets[i]),731,y);
+      g.fillText(String(score.games[i]),808,y);
+      g.fillStyle='#dfff4f';g.fillText(labels[i],928,y);
+      if(score.server===i){g.beginPath();g.arc(329,y-24,11,0,Math.PI*2);g.fill();}
+    }
+    g.fillStyle='#92abcb';g.fillRect(318,128,680,2);
+    texture.needsUpdate=true;
+  }
+  return {panel,draw};
+}
+
 export function buildStadium(parent: THREE.Group, low = false) {
   const stadium = new THREE.Group();
   stadium.name = 'Tennis stadium';
@@ -122,11 +202,15 @@ export function buildStadium(parent: THREE.Group, low = false) {
   const audience: {x:number;y:number;z:number;yaw:number}[]=[];
   const material = (color: number, roughness = 0.85, metalness = 0) =>
     new THREE.MeshStandardMaterial({ color, roughness, metalness });
-  const concrete = material(0x9caba6),
-    steel = material(0x50656b, 0.38, 0.6),
-    wall = material(0x153f42),
+  const board=low ? null : matchBoard();
+  const concrete = material(0x8293ac),
+    steel = material(0x7086a5, 0.38, 0.6),
+    wall = material(0x0d2343),
     trim = material(0xe6e8d6),
-    dark = material(0x1a2c31);
+    dark = material(0x121e36);
+  const lamp = new THREE.MeshStandardMaterial({
+    color: 0xf5f8ff, emissive: 0xd9edff, emissiveIntensity: 2.4, roughness: 0.3
+  });
   const unitBox = new THREE.BoxGeometry(1, 1, 1);
   const box = (
     root: THREE.Group,
@@ -190,12 +274,12 @@ export function buildStadium(parent: THREE.Group, low = false) {
     }
     const seats = new THREE.InstancedMesh(
       unitBox,
-      material(0x427079),
+      material(0xffffff),
       positions.length
     );
     const backs = new THREE.InstancedMesh(
       unitBox,
-      material(0x487f89),
+      material(0xffffff),
       positions.length
     );
     const pose = new THREE.Object3D();
@@ -208,7 +292,7 @@ export function buildStadium(parent: THREE.Group, low = false) {
       pose.scale.set(0.45, 0.45, 0.08);
       pose.updateMatrix();
       backs.setMatrixAt(i, pose.matrix);
-      const c = new THREE.Color(i % 11 < 2 ? 0xc4cab9 : 0x38717a);
+      const c = new THREE.Color(i % 11 < 2 ? 0x7294bd : i % 3 ? 0x234471 : 0x15305d);
       seats.setColorAt(i, c);
       backs.setColorAt(i, c);
     });
@@ -224,6 +308,45 @@ export function buildStadium(parent: THREE.Group, low = false) {
     box(root, width, 0.06, 0.06, steel, 0, railY, rows * 0.95 - 0.4);
     for (let x = -width / 2; x <= width / 2; x += 2.4)
       box(root, 0.055, 1.1, 0.055, steel, x, railY - 0.55, rows * 0.95 - 0.4);
+    if(!low){
+      // Aisles, staggered suite windows and the cantilevered roof all use
+      // the existing instancing pass. Depth grows away from the court.
+      for(const x of [-width/4,width/4]) {
+        for(let i=0;i<rows;i++)
+          box(root,.92,.27,.48,concrete,x,.605+i*.54,i*.95+.22);
+        for(const edge of [-.46,.46]){
+          box(root,.045,.045,5.43,steel,x+edge,2.33,1.93).rotation.x=-.515;
+          for(const i of [0,2,4])
+            box(root,.04,.91,.04,steel,x+edge,.88+i*.54,i*.95);
+        }
+      }
+      box(root,width,.72,2.6,wall,0,3.62,5.6);
+      box(root,width,.15,3,steel,0,4.03,5.6);
+      box(root,width,2.65,.32,wall,0,5.37,6.4);
+      for(let x=-width/2+.48;x<width/2;x+=.95){
+        box(root,.085,2.65,.1,steel,x,5.37,5.28);
+        box(root,.72,.075,.18,lamp,x,6.27,5.87);
+        box(root,.84,.4,.2,steel,x,4.68,5.32);
+      }
+      // Roof lip and lower ribs are sloped together. Keep both above the
+      // camera cutaway plane so the near grandstand can still disappear.
+      box(root,width+.4,.24,8.2,concrete,0,7.38,2.62).rotation.x=.115;
+      box(root,width+.5,.55,.18,wall,0,7.68,-1.43);
+      box(root,width+.5,.06,.22,lamp,0,7.48,-1.48);
+      for(let x=-width/2+.6;x<width/2;x+=2.8){
+        box(root,.13,.21,8.1,steel,x,7.12,2.62).rotation.x=.115;
+        box(root,.19,.21,4.2,steel,x,6.17,4.4).rotation.x=.49;
+        for(let i=0;i<5;i++)
+          box(root,.28,.13,.32,lamp,x+.55+i*.39,7.08,-.94).rotation.x=.4;
+      }
+      if(end && board){
+        box(root,10.42,2.79,.25,wall,0,5.36,4.77);
+        const display=new THREE.Mesh(new THREE.PlaneGeometry(10,2.5),board.panel);
+        display.rotation.y=Math.PI;
+        display.position.set(0,5.36,4.62);
+        root.add(display);
+      }
+    }
     batchStructure(root,unitBox);
     return root;
   };
@@ -237,20 +360,22 @@ export function buildStadium(parent: THREE.Group, low = false) {
   stadium.add(...enclosures);
   // Courtside windscreen branding and a slim chain-link enclosure.
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
+  canvas.width = 2048;
   canvas.height = 128;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = '#153f42';
-    ctx.fillRect(0, 0, 1024, 128);
+    ctx.fillStyle = '#0d2343';
+    ctx.fillRect(0, 0, 2048, 128);
     ctx.fillStyle = '#e4ead6';
     ctx.textAlign = 'center';
-    ctx.font = 'bold 58px Arial';
+    ctx.font = 'italic 900 79px Arial';
     ctx.fillStyle = '#dfff4f';
-    ctx.fillText('TPG', 210, 84);
-    ctx.fillRect(308,29,3,70);
+    ctx.fillText('TPG', 167, 94);
+    ctx.fillText('TPG', 1881, 94);
+    ctx.fillRect(317,29,3,70);ctx.fillRect(1728,29,3,70);
+    ctx.font='bold 68px Arial';
     ctx.fillStyle = '#f3f8ec';
-    ctx.fillText('T E N N I S   R O Y A L', 632, 84);
+    ctx.fillText('T E N N I S     R O Y A L', 1024, 88);
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     const bannerMat = new THREE.MeshStandardMaterial({
@@ -260,7 +385,7 @@ export function buildStadium(parent: THREE.Group, low = false) {
     });
     for (const z of [-18.29, 18.29]) {
       const banner = new THREE.Mesh(
-        new THREE.PlaneGeometry(10.6, 0.95),
+        new THREE.PlaneGeometry(21.6, 1.08),
         bannerMat
       );
       banner.position.set(0, 0.62, z);
@@ -283,7 +408,7 @@ export function buildStadium(parent: THREE.Group, low = false) {
         new THREE.LineBasicMaterial({
           color: 0x7e9c96,
           transparent: true,
-          opacity: 0.24
+          opacity: 0.075
         })
       )
     );
@@ -307,18 +432,14 @@ export function buildStadium(parent: THREE.Group, low = false) {
   }
   for (let y = 0.3; y < 1.6; y += 0.3)
     box(stadium, 0.65, 0.035, 0.11, steel, 7.2, y, 0.38);
-  const lamp = new THREE.MeshStandardMaterial({
-    color: 0xf1f3e8,
-    emissive: 0xe5eafa,
-    emissiveIntensity: 0.65,
-    roughness: 0.4
-  });
+  // Raised lighting towers sit beyond the roof line.
   for (const x of [-10.3, 10.3])
     for (const z of [-16, 16]) {
-      box(stadium, 0.14, 9, 0.14, steel, x, 4.5, z);
-      box(stadium, 2.1, 0.14, 0.4, dark, x, 9, z);
-      for (let i = -1; i <= 1; i++)
-        box(stadium, 0.55, 0.3, 0.32, lamp, x + i * 0.65, 8.84, z);
+      box(stadium, .18, 10.5, .18, steel, x, 5.25, z);
+      box(stadium, 2.72, 1.2, .36, dark, x, 10.54, z);
+      for (let i = -3; i <= 3; i++)
+        for (let j = -1; j <= 1; j++)
+          box(stadium,.31,.32,.42,lamp,x+i*.37,10.55+j*.37,z);
     }
   for(const enclosure of enclosures)batchStructure(enclosure,unitBox);
   batchStructure(stadium,unitBox);
@@ -329,5 +450,5 @@ export function buildStadium(parent: THREE.Group, low = false) {
     fans.eye.set(0,3.9,7);
     stadium.add(fans.group);
   }
-  return { ends, enclosures, group: stadium, fans };
+  return { ends, enclosures, group: stadium, fans, board };
 }
