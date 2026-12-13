@@ -1,7 +1,15 @@
 export default {
   content: {relative: true, files: [
     './index.html',
-    './src/**/*.{js,jsx,ts,tsx}'
+    './src/**/*.{js,jsx,ts,tsx}',
+    // These generated modules contain only packed meshes, textures and audio.
+    // Parsing their long numeric arrays as possible utility classes stalls builds.
+    '!./src/pages/Games/shared/cueReachMeshes.ts',
+    '!./src/games/tirana-regional-detail/kitData.ts',
+    '!./src/pages/Games/poolRoyaleShowoodSamples.js',
+    '!./src/games/tabletennis/preview/packed.ts',
+    '!./src/games/tennis/assets.ts',
+    '!./src/assets/{coreSoundData,giftLaughBombSound,soundData}.js'
   ]},
   theme: {
       extend: {
