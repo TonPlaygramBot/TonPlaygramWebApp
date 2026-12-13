@@ -11,8 +11,9 @@ import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { clone as cloneScene } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { addTransaction } from '../../utils/api.js';
-import { getTelegramId } from '../../utils/telegram.js';
+import { Link, useLocation } from 'react-router-dom';
+import { RangeChallenge, type RangeEntry } from '../../components/RangeChallenge';
+import { loadRangeTuri } from './rangeTuri';
 
 type WeaponClass =
   | 'pistol'
@@ -550,9 +551,9 @@ const STATS: Record<WeaponClass, WeaponStats> = {
 
 const CHARACTERS: CharacterSpec[] = [
   {
-    name: 'Soldier',
-    urls: ['https://threejs.org/examples/models/gltf/Soldier.glb'],
-    scale: 1.7,
+    name: 'Turi',
+    urls: [],
+    scale: 1.78,
     yaw: Math.PI,
     fallbackColor: '#e5e7eb'
   },
@@ -2481,6 +2482,17 @@ function disposeObject(object: THREE.Object3D) {
 }
 
 export default function ShootingRange() {
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  const challenge = params.get('challenge');
+  if (params.get('mode') !== 'online' && (challenge === 'earn' || challenge === 'dailyStreak')) {
+    return <RangeChallenge Game={RangeGame} />;
+  }
+  return <RangeGame key={search} />;
+}
+
+function RangeGame({ entry }: { entry?: RangeEntry }) {
+  const roundShots = entry?.remaining ?? SHOTS_PER_PLAYER;
   const mountRef = useRef<HTMLDivElement | null>(null);
 
   const [phase, setPhase] = useState<GamePhase>('loading');
@@ -2491,7 +2503,7 @@ export default function ShootingRange() {
   const [ammo, setAmmo] = useState(STATS[WEAPONS[0].weaponClass].mag);
   const [laneScores, setLaneScores] = useState(() => Array.from({ length: LANE_COUNT }, () => 0));
   const [shotsLeft, setShotsLeft] = useState(() =>
-    Array.from({ length: LANE_COUNT }, () => SHOTS_PER_PLAYER)
+    Array.from({ length: LANE_COUNT }, () => roundShots)
   );
   const [winnerText, setWinnerText] = useState('');
   const [userLane, setUserLane] = useState(USER_LANE);
@@ -2510,13 +2522,11 @@ export default function ShootingRange() {
         scenarioSeed: 'default'
       };
     const params = new URLSearchParams(window.location.search);
-    const parsedPlayers = Number(params.get('players') || LANE_COUNT);
     const requestedDistance = params.get('distance') as RangeDistance | null;
     const distance: RangeDistance =
       requestedDistance && requestedDistance in RANGE_DISTANCE_CONFIG
         ? requestedDistance
         : 'standard';
-    const challenge = params.get('challenge');
     return {
       mode:
         params.get('mode') === 'online'
@@ -2531,17 +2541,15 @@ export default function ShootingRange() {
         params.get('tableId') ||
         params.get('accountId') ||
         `${distance}-${params.get('name') || 'Player'}`,
-      challenge
     };
   }, []);
-  const [challengeReward, setChallengeReward] = useState<number | null>(null);
 
   const phaseRef = useRef<GamePhase>('loading');
   const viewModeRef = useRef<ViewMode>('tables');
   const selectedWeaponRef = useRef(0);
   const ammoRef = useRef(STATS[WEAPONS[0].weaponClass].mag);
   const shotsLeftRef = useRef(
-    Array.from({ length: LANE_COUNT }, () => SHOTS_PER_PLAYER)
+    Array.from({ length: LANE_COUNT }, () => roundShots)
   );
   const laneScoresRef = useRef(Array.from({ length: LANE_COUNT }, () => 0));
   const userLaneRef = useRef(USER_LANE);
@@ -2734,6 +2742,8 @@ export default function ShootingRange() {
     if (!mount) return;
 
     let disposed = false;
+    const playerLoad = new AbortController();
+    let turi: Awaited<ReturnType<typeof loadRangeTuri>> | undefined;
     let raf = 0;
     let pickInterval: number | null = null;
     const rangeConfig = RANGE_DISTANCE_CONFIG[queryConfig.distance];
@@ -3134,7 +3144,23 @@ export default function ShootingRange() {
 
       lanesRef.current = lanes;
 
+      // Assign the protagonist by controller, never by the shuffled lane number.
+      void loadRangeTuri(playerLoad.signal).then(player => {
+        if (disposed) return player.dispose();
+        turi = player;
+        const human = lanes[humanLaneIndex];
+        if (human.visual) {
+          human.visual.removeFromParent();
+          disposeObject(human.visual);
+        }
+        human.root.add(player.model);
+        human.visual = player.model;
+        human.mixer = player.mixer;
+      }).catch(error => {
+        if (!disposed) console.warn('Turi unavailable, keeping the local player placeholder', error);
+      });
       CHARACTERS.forEach((spec, playerId) => {
+        if (playerId === 0) return;
         void loadGLTF(spec.name, spec.urls)
           .then((loaded) => {
             if (disposed) return;
@@ -3401,7 +3427,7 @@ export default function ShootingRange() {
       const forcedWeapon = Math.floor(Math.random() * WEAPONS.length);
       setHeldWeapon(userLaneRef.current, forcedWeapon, true);
       pruneTableForWeapon(forcedWeapon);
-      setPhaseSafe('shoot');
+      if (!entry) setPhaseSafe('shoot');
       setViewMode('range');
       setStatus(`Random weapon ready: ${WEAPONS[forcedWeapon].name}`);
       setPickTimer(0);
@@ -3416,12 +3442,12 @@ export default function ShootingRange() {
       setStatus('Shoot phase started');
 
       const shots = Array.from({ length: LANE_COUNT }, (_, laneIndex) =>
-        lanesRef.current[laneIndex] ? SHOTS_PER_PLAYER : 0
+        lanesRef.current[laneIndex] ? roundShots : 0
       );
       shotsLeftRef.current = shots;
       setShotsLeft([...shots]);
 
-      const scores = [0, 0, 0, 0];
+      const scores = Array.from({ length: LANE_COUNT }, () => 0);
       laneScoresRef.current = scores;
       setLaneScores([...scores]);
       winnerLaneRef.current = null;
@@ -3503,17 +3529,6 @@ export default function ShootingRange() {
           `Lane ${i + 1} · ${target.score}`
         );
       });
-      if (queryConfig.challenge === 'dailyStreak') {
-        const userScore = scores[userLaneRef.current] || 0;
-        const payout = Math.max(70, Math.min(140, Math.round(userScore * 0.24)));
-        setChallengeReward(payout);
-        void (async () => {
-          try {
-            const telegramId = getTelegramId();
-            await addTransaction(telegramId, payout, 'daily');
-          } catch {}
-        })();
-      }
     }
 
     function addLaneScore(laneIndex: number, points: number) {
@@ -3654,6 +3669,7 @@ export default function ShootingRange() {
       }
 
       setShotCount(laneIndex, shotsLeftRef.current[laneIndex] - 1);
+      if (!isAI) entry?.record();
 
       if (!isAI) {
         recoilRef.current = stats.recoil;
@@ -3766,7 +3782,7 @@ export default function ShootingRange() {
     }
 
     function fireUser() {
-      if (phaseRef.current !== 'shoot') return;
+      if (entry?.busy() || phaseRef.current !== 'shoot') return;
       executeShot(userLaneRef.current, false);
     }
 
@@ -4444,6 +4460,15 @@ export default function ShootingRange() {
 
     return () => {
       disposed = true;
+      playerLoad.abort();
+      turi?.dispose();
+      for (const lane of lanesRef.current) {
+        if (lane?.controller === 'AI' && lane.mixer && lane.visual) {
+          lane.mixer.stopAllAction();
+          lane.mixer.uncacheRoot(lane.visual);
+        }
+      }
+      lanesRef.current = [];
       if (pickInterval) window.clearInterval(pickInterval);
 
       cancelAnimationFrame(raf);
@@ -4553,7 +4578,7 @@ export default function ShootingRange() {
       <div
         style={{
           position: 'absolute',
-          top: 12,
+          top: 'max(12px, env(safe-area-inset-top))',
           left: 12,
           right: 12,
           display: 'grid',
@@ -4561,7 +4586,17 @@ export default function ShootingRange() {
           zIndex: 10
         }}
       >
-        <div style={panelStyle}>
+        {entry ? <section className="range-score" style={panelStyle} aria-label="Free round">
+          <div><strong>Turi · Shooting Range</strong><b>+{entry.reward} TPG</b></div>
+          <div className="range-slots" aria-hidden="true">
+            {Array.from({ length: SHOTS_PER_PLAYER }, (_, i) =>
+              <i key={i} data-used={i < SHOTS_PER_PLAYER - shotsLeft[userLane]} />)}
+          </div>
+          <div aria-live="polite">
+            <span>{shotsLeft[userLane]} of {SHOTS_PER_PLAYER} left</span>
+            <span>{phase === 'loading' ? 'Loading…' : entry.busy() ? 'Saving…' : laneScores[userLane] + ' pts'}</span>
+          </div>
+        </section> : <div style={panelStyle}>
           <div
             style={{
               display: 'flex',
@@ -4574,13 +4609,14 @@ export default function ShootingRange() {
               <div style={{ fontSize: 13, fontWeight: 900, color: '#fde68a' }}>
                 {queryConfig.mode === 'online'
                   ? 'Online Shooting Range'
+                  : queryConfig.playerCount === 1 ? 'Turi · Shooting Range'
                   : `${queryConfig.playerName}${queryConfig.playerFlag ? ` ${queryConfig.playerFlag}` : ''} vs AI`}
               </div>
               <div style={{ marginTop: 3, fontSize: 11, opacity: 0.88 }}>
                 {phase === 'pick'
                   ? `Pick a weapon from your Lane ${userLane + 1} table · ${pickTimer}s`
                   : phase === 'shoot'
-                    ? `Lane ${userLane + 1} is yours · ${queryConfig.playerCount} players · ${RANGE_DISTANCE_CONFIG[queryConfig.distance].label} · red dot precision`
+                    ? `Lane ${userLane + 1} is yours · ${queryConfig.playerCount === 1 ? 'Solo' : queryConfig.playerCount + ' players'} · ${RANGE_DISTANCE_CONFIG[queryConfig.distance].label} · red dot precision`
                     : phase === 'results'
                       ? winnerText
                       : 'Loading range...'}
@@ -4652,29 +4688,15 @@ export default function ShootingRange() {
             <span>
               {queryConfig.mode === 'online'
                 ? 'Online stake match'
-                : 'Free vs AI'}
+                : queryConfig.playerCount === 1 ? 'Free practice' : 'Free vs AI'}
             </span>
             <span>{status}</span>
-            {queryConfig.challenge === 'dailyStreak' && (
-              <span style={{ color: '#fde68a' }}>Daily mode: 5 shots then return</span>
-            )}
             {lastHitText && (
               <span style={{ color: '#86efac' }}>{lastHitText}</span>
             )}
           </div>
-        </div>
+        </div>}
       </div>
-      {queryConfig.challenge === 'dailyStreak' && phase === 'results' && (
-        <div style={{ position: 'absolute', inset: 0, zIndex: 20, display: 'grid', placeItems: 'center', background: 'rgba(5,7,12,.72)' }}>
-          <button
-            onClick={() => window.location.assign('/mining')}
-            style={{ padding: '12px 18px', borderRadius: 12, background: '#facc15', color: '#111827', fontWeight: 900 }}
-          >
-            Return to Mining {challengeReward ? `· +${challengeReward} TPG` : ''}
-          </button>
-        </div>
-      )}
-
       {viewMode === 'range' && (
         <div
           style={{
@@ -4810,7 +4832,7 @@ export default function ShootingRange() {
         </div>
       )}
 
-      {(phase === 'pick' || phase === 'shoot') && (
+      {(!entry || visibleWeaponIndices.length > 1) && (phase === 'pick' || phase === 'shoot') && (
         <div
           style={{
             position: 'absolute',
@@ -4868,7 +4890,7 @@ export default function ShootingRange() {
           position: 'absolute',
           left: 12,
           right: 12,
-          bottom: 12,
+          bottom: 'max(12px, env(safe-area-inset-bottom))',
           display: 'grid',
           gridTemplateColumns: '1fr 1fr 1fr',
           gap: 10,
@@ -4876,13 +4898,15 @@ export default function ShootingRange() {
           zIndex: 10
         }}
       >
-        <button
+        {entry && visibleWeaponIndices.length <= 1
+          ? <Link to="/earn#shooting-range" replace className="range-return">‹ Earn</Link>
+          : <button
           onClick={() => actionsRef.current.next()}
           style={buttonStyle}
           disabled={phase !== 'pick' && phase !== 'shoot'}
         >
           Switch
-        </button>
+        </button>}
         <button
           onClick={() => actionsRef.current.reload()}
           style={{
@@ -4895,10 +4919,11 @@ export default function ShootingRange() {
           Reload
         </button>
         <button
+          disabled={Boolean(entry && (entry.busy() || phase !== 'shoot' || !shotsLeft[userLane]))}
           onClick={() => actionsRef.current.fire()}
           style={{ ...fireStyle, height: 64 }}
         >
-          {phase === 'results' ? 'RESTART' : 'SHOOT'}
+          {entry?.busy() ? 'Saving…' : phase === 'results' ? 'RESTART' : 'SHOOT'}
         </button>
       </div>
     </div>

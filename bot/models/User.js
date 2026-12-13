@@ -86,6 +86,14 @@ const userSchema = new mongoose.Schema({
 
   dailyStreak: { type: Number, default: 0 },
   lastCheckIn: { type: Date, default: null },
+  rangeChallenge: {
+    type: new mongoose.Schema({
+      roundId: { type: String, required: true },
+      used: { type: Number, required: true, min: 1, max: 5 },
+      resetsAt: { type: Number, required: true }
+    }, { _id: false }),
+    default: undefined
+  },
 
   balance: { type: Number, default: 0 },
 

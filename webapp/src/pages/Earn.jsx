@@ -1,5 +1,6 @@
-import { Coins, ListChecks, Pickaxe } from 'lucide-react';
+import { Coins, ListChecks, Pickaxe, Target } from 'lucide-react';
 import WelcomeAirdropPreview from '../components/WelcomeAirdropPreview.jsx';
+import { RangeRewardCard } from '../components/RangeChallenge';
 import Mining from './Mining.jsx';
 import Tasks from './Tasks.jsx';
 
@@ -12,10 +13,12 @@ export default function Earn() {
         <p>Mine TPG and complete rewarding tasks from one organised place.</p>
         <nav className="hub-jump-links" aria-label="Earn sections">
           <a href="#airdrop">Welcome Bonus</a>
+          <a href="#shooting-range"><Target size={16} /> Shooting Range</a>
           <a href="#mining"><Pickaxe size={16} /> Mining</a>
           <a href="#tasks"><ListChecks size={16} /> Tasks</a>
         </nav>
       </header>
+      <RangeRewardCard />
       <WelcomeAirdropPreview />
       <section id="mining" className="hub-section">
         <div className="hub-section-title"><Pickaxe /><div><h2>Mining</h2><p>Start cycles, boost earnings and review rewards.</p></div></div>

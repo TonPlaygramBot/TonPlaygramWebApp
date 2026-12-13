@@ -35,6 +35,7 @@ import profileRoutes from './routes/profile.js';
 import twitterAuthRoutes from './routes/twitterAuth.js';
 import airdropRoutes from './routes/airdrop.js';
 import checkinRoutes from './routes/checkin.js';
+import rangeChallengeRoutes from './routes/rangeChallenge.js';
 import socialRoutes from './routes/social.js';
 import socialAdminRoutes from './routes/socialAdmin.js';
 import { queueDueSocialPosts } from './services/socialPublishing.js';
@@ -381,6 +382,7 @@ if (process.env.ENABLE_TWITTER_OAUTH === 'true') {
 }
 app.use('/api/airdrop', airdropRoutes);
 app.use('/api/checkin', checkinRoutes);
+app.use('/api/range-challenge', requireDatabase, rangeChallengeRoutes);
 app.use('/api/social', socialRoutes);
 app.use('/api/admin/social', socialAdminRoutes);
 app.use('/api/broadcast', broadcastRoutes);
