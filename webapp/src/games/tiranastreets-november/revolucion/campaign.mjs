@@ -8,6 +8,7 @@ import { startArcade, prepareArcade, finishArcade } from './arcade.mjs';
 import { updateObstacles, resolveObstacles } from './streetObstacles.mjs';
 import { moveDrone } from './streetStatus.mjs';
 import { stepLight } from './mistLight.mjs';
+import { contactResponse, createResponse, stepResponse, strideScale } from './playerResponse.mjs';
 import { normalizeConfig, startSession, sessionMove, stepSession } from './session.mjs';
 import { stepArt } from './artActions.mjs';
 import { checkpointPush, startClash, stepClash } from './clash.mjs';
@@ -151,7 +152,7 @@ export function begin(stage, bonus = false, config = null) {
     resolve: 100, stamina: 100, boost: 0, stagger: 0, blur: 0, sprinting: false,
     trucks: bonus ? [] : createTrucks(stage, session && !session.config.practice ? session.config.district ?? 0 : undefined), previousTruck: '', wet: 0, patrolAge: -1,
     clash: startClash(), view: startView(), contact, duel, resistTapped: false, resistHeld: false,
-    slip: { age: -1, x: 0, z: 0 },
+    slip: { age: -1, x: 0, z: 0 }, feedback: createResponse(),
     gearPickups: bonus ? [] : gearFor(stage, !!session),
     equipped: { mask: false, goggles: false, helmet: false, vest: false, motorbike: false },
     armor: 0, gearNotice: '', gearNoticeTime: 0,
@@ -224,6 +225,9 @@ function pressure(s, dt) {
       const contact = waterContact(s.player, h, effect);
       if (contact !== 'dry') s.wet = 3.6;
       if (contact !== 'slip') continue;
+      // Overlapping waves still wet the jacket but never replay a fall
+      // in progress, including the last frames of Turi standing back up.
+      if (s.slip.age >= 0) h.hit = true;
     }
     if (h.age < 0) continue;
     if (h.type === 'drone' || h.type === 'mist') h.x += Math.cos(h.age) * dt * .85;
@@ -245,7 +249,11 @@ function pressure(s, dt) {
       s.slip.z = s.player.z;
       notify(s, 'splash');
     }
-    else if (h.type !== 'pulse') s.blur = 1.7 * (hasBonus(s.equipped, 'goggles') ? blurFactor : 1);
+    else if (h.type === 'pulse') contactResponse(s.feedback,dx,dz);
+    else {
+      s.feedback.haze = h.type === 'haze';
+      s.blur = 1.7 * (hasBonus(s.equipped, 'goggles') ? blurFactor : 1);
+    }
     const notice = absorbed ? 'Armor −' + absorbed + (loss ? ' · Resolve −' + loss : '') : effect.label + '  −' + loss;
     notify(s, 'hit', notice);
   }
@@ -255,9 +263,13 @@ function pressure(s, dt) {
 function walk(s, input, dt) {
   const p = s.player, friend = s.companion;
   const magnitude = Math.hypot(input.x, input.y);
-  s.sprinting = input.sprint && magnitude > .1 && (s.boost > 0 || s.stamina > (s.sprinting ? 0 : 18));
-  s.stamina = clamp(s.stamina + (s.sprinting && !s.boost ? -27 : 14) * dt, 0, 100);
-  const speed = (s.stagger ? 1.2 : s.session?.dash || s.duel.player.dash ? 10 : s.sprinting ? 7.6 : 4.2) / Math.max(1, magnitude);
+  const rising = s.slip.age >= 0 && s.slip.age < 1.1;
+  s.sprinting = !s.stagger && !rising && input.sprint && magnitude > .1 && (s.boost > 0 || s.stamina > (s.sprinting ? 0 : 18));
+  // Idle regeneration used to cancel the entire cost of the cloud.
+  const recovery = s.feedback.inCloud ? 0 : 14;
+  s.stamina = clamp(s.stamina + (s.sprinting && !s.boost ? -27 : recovery) * dt, 0, 100);
+  const pace = (s.sprinting ? 7.6 : 4.2) * strideScale(s);
+  const speed = (s.stagger ? 1.2 : s.session?.dash || s.duel.player.dash ? 10 : pace) / Math.max(1, magnitude);
   const ease = 1 - Math.exp(-dt * (s.stagger ? 4 : 12));
   p.vx += (input.x * speed - p.vx) * ease;
   p.vz += (-input.y * speed - p.vz) * ease;
@@ -454,7 +466,10 @@ export function step(s, input, dt) {
   }
   if (s.tour?.walking) {
     stepWalk(s, input, dt, begin);
-    if (s.tour.walking) stepTraffic(s, input, dt);
+    if (s.tour.walking) {
+      stepTraffic(s, input, dt);
+      stepResponse(s,dt);
+    }
     else endTraffic(s);
     return;
   }
@@ -471,6 +486,7 @@ export function step(s, input, dt) {
     stepSession(s, input, dt, effects);
     liveContact(s, dt);
     finishArcade(s, dt);
+    stepResponse(s,dt);
     if (s.tour) resolveObstacles(s,dt);
     if (s.tour?.supplies) collectSupplies(s,dt);
     scoreTour(s);
@@ -490,6 +506,7 @@ export function step(s, input, dt) {
   pressure(s, dt);
   if (s.seconds > 0 && s.resolve > 0) stepContact(s, dt, effects);
   finishArcade(s, dt);
+  stepResponse(s,dt);
   if (s.outcome) return;
   if (s.seconds <= 0 || s.resolve <= 0) {
     s.outcome = s.resolve <= 0 ? 'dispersed' : 'timeout';

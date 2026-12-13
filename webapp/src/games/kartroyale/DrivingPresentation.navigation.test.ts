@@ -1,0 +1,140 @@
+// @vitest-environment node
+import { expect, test } from 'vitest';
+import * as T from 'three';
+import { RaceChase } from './RaceChase';
+import { KartMotion } from './KartMotion';
+import { KartGround, fittedAxles } from './KartGround';
+import { placeGarageCamera } from './KartStage';
+import { combustionKart, KartExhaust } from './KartExhaust';
+import type { Racer } from './simulation.mjs';
+
+const racer=(patch:Partial<Racer>={}):Racer=>({
+  id:'apex-player',kartId:'apex',speed:36,steering:0,yaw:0,velocityYaw:0,yawRate:0,
+  acceleration:0,groundY:0,slot:0,throttle:1,input:{boost:false},...patch
+} as Racer);
+
+test('the chase boom stays near a moving kart, including a hairpin across ±π',()=>{
+  for(const fps of [30,60,120]){
+    const chase=new RaceChase();
+    const kart=new T.Vector3(),target=new T.Vector3();
+    const camera=new T.PerspectiveCamera(60,360/800,.15,700);
+    const r=racer({speed:42,yawRate:1.15,drifting:true});
+    for(let i=0;i<fps*4;i++){
+      r.yaw=2.1+r.yawRate*i/fps;
+      r.velocityYaw=r.yaw-.42;
+      kart.x+=Math.sin(r.velocityYaw)*r.speed/fps;
+      kart.z+=Math.cos(r.velocityYaw)*r.speed/fps;
+      const yaw=Math.atan2(Math.sin(r.yaw),Math.cos(r.yaw));
+      chase.pose(camera.position,target,kart,yaw,r,1/fps,.6,false,true);
+      camera.lookAt(target);
+      camera.rotateZ(chase.bank);
+      camera.updateMatrixWorld();
+      const projected=new T.Vector3(0,.63,0).add(kart).project(camera);
+      expect(Math.abs(projected.x)).toBeLessThan(.32);
+      expect(projected.y).toBeGreaterThan(-.55);
+      expect(camera.position.distanceTo(kart)).toBeLessThan(9.5);
+      expect(Math.abs(chase.bank)).toBeLessThan(.02);
+    }
+  }
+});
+
+test('chase can reset in place and disables all boost and bank cues for reduced motion',()=>{
+  const chase=new RaceChase(), eye=new T.Vector3(),target=new T.Vector3(),p=new T.Vector3();
+  const r=racer({velocityYaw:-.52,yawRate:1.25,acceleration:32});
+  chase.pose(eye,target,p,0,r,1/60,1,false,true);
+  expect(chase.fovExtra).toBeGreaterThan(0);
+  expect(chase.bank).toBeGreaterThan(0);
+  chase.reset();
+  p.set(20,1,100);
+  chase.pose(eye,target,p,Math.PI/2,r,0,1,true,true);
+  expect(eye.z).toBeCloseTo(p.z);
+  expect(target.z).toBeCloseTo(p.z);
+  expect(target.x).toBeGreaterThan(p.x);
+  expect(chase.fovExtra).toBe(0);
+  expect(chase.bank).toBe(0);
+});
+
+test('whole-kart lift and pitch leave the axle springs free to unload, compress and settle',()=>{
+  const motion=new KartMotion();
+  const airborne=Object.freeze(racer({airborne:true,jumpPitch:-.19,hop:0}));
+  for(let i=0;i<16;i++)motion.update(airborne,1/60);
+  expect(motion.deckPitch).toBe(-.19);
+  expect(Math.max(...motion.wheelTravel)).toBeLessThan(-.04);
+  const landing=racer({landingImpact:.9,suspension:{height:0,velocity:0,pitch:0,pitchVelocity:0,
+    roll:0,rollVelocity:0,wheels:[0,0,0,0],grip:1}});
+  motion.update(landing,1/30);
+  expect(motion.height).toBeLessThan(-.03);
+  expect(motion.wheelTravel).toEqual([0,0,0,0]);
+  const y=motion.height;
+  motion.update(landing,0);
+  expect(motion.height).toBe(y);
+  for(let i=0;i<5;i++)motion.update(landing,1/30);
+  expect(motion.height).toBeGreaterThan(0);
+  for(let i=0;i<18;i++)motion.update(landing,1/30);
+  expect(motion.height).toBe(0);
+  const inverted=racer({rollAngle:Math.PI,lift:1.42});
+  motion.update(inverted,1/60);
+  expect(motion.tumble).toBe(Math.PI);
+  expect(motion.lift).toBe(1.42);
+  motion.update(inverted,1/60,.28,true);
+  expect([motion.lift,motion.deckPitch,motion.tumble,motion.height]).toEqual([0,0,0,0]);
+});
+
+test('rear traces diverge in a turn, stop in flight, break across resets and stay in the fixed pool',()=>{
+  const road=new KartGround(),motion=new KartMotion(),visual=new T.Group();
+  const axles=fittedAxles([]), r=racer({drifting:true});
+  visual.position.y=.13;
+  function draw(low=false){
+    road.begin();
+    road.add(r,visual,axles,motion,true,low);
+    road.end();
+  }
+  draw();
+  expect(road.rubber.count).toBe(0);
+  expect(road.shade.count).toBe(5);
+  visual.position.z+=.7;
+  visual.rotation.y=.31;
+  draw();
+  expect(road.rubber.count).toBe(2);
+  const a=new T.Matrix4(),b=new T.Matrix4();
+  road.rubber.getMatrixAt(0,a);road.rubber.getMatrixAt(1,b);
+  const length=(m:T.Matrix4)=>new T.Vector3().setFromMatrixScale(m).z;
+  expect(length(a)).toBeLessThan(length(b));
+  r.airborne=true;
+  draw();
+  expect(road.shade.count).toBe(1);
+  r.airborne=false;
+  visual.position.z+=1;draw(true);
+  expect(road.shade.count).toBe(1);
+  visual.position.z+=123;draw();
+  expect(road.rubber.count).toBe(2);
+  for(let i=0;i<400;i++){visual.position.z+=.8;draw();}
+  expect(road.rubber.count).toBe(512);
+  expect(road.shade.material.map?.userData.ephemeral).toBe(true);
+});
+
+test('electric bodies have no combustion pipe and mobile performance mode skips the puff pool',()=>{
+  expect(combustionKart('apex')).toBe(true);
+  for(const id of ['photon','vortex','aegis','ion-02','forge-06'])expect(combustionKart(id)).toBe(false);
+  const exhaust=new KartExhaust();
+  exhaust.update(racer(),.1,.1,false,true);
+  expect(exhaust.root.children.filter(o=>o.visible)).toHaveLength(2);
+});
+
+test('showroom crops neither the face nor the bumpers at representative canvas sizes',()=>{
+  for(const [width,height] of [[360,242],[390,250],[430,250],[625,660]]){
+    const camera=new T.PerspectiveCamera(45,width/height,.15,700);
+    placeGarageCamera(camera,new T.Vector3());
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    const yAxis=new T.Vector3(0,1,0);
+    for(const angle of [-.62,-.35,-.08]){
+      for(const [x,y,z] of [[0,1.46,-.2],[.78,0,.62],[-.78,0,.62],[.7,0,-.65],[-.7,0,-.65],[0,.12,.99],[0,.12,-.99]]){
+        const screen=new T.Vector3(x,y,z).applyAxisAngle(yAxis,angle).project(camera);
+        expect(Math.abs(screen.x)).toBeLessThan(.94);
+        expect(screen.y).toBeGreaterThan(-.95);
+        expect(screen.y).toBeLessThan(.79);
+      }
+    }
+  }
+});

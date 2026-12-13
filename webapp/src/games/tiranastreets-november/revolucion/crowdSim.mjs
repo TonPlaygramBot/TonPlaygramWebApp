@@ -83,7 +83,7 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0) {
   return {
     agents, tick: 0, event: '', heads: new Int16Array(columns * rows), next: new Int16Array(size),
     metrics: { contacts: 0, nearby: 0, stumbles: 0, tension: scale(tension), meanMorale: 75,
-      pressure: 0, unbraced: false, touching: false, pushed: false, pushedId: -1, pairs: 0, decisions: 0 }
+      pressure: 0, pressureX: 0, pressureZ: 0, unbraced: false, touching: false, pushed: false, pushedId: -1, pairs: 0, decisions: 0 }
   };
 }
 
@@ -354,7 +354,10 @@ function meetPlayer(a, frame, metrics, responder, dt) {
     if (!a.duel?.withdraw && !a.duel?.painted && !a.paired) {
       const pressure = clamp((2 - distance) / (2 - reach), 0, 1) * (a.surge ? 1.16 : 1);
       if (!guarded && pressure > 0) metrics.unbraced = true;
-      metrics.pressure += pressure * (guarded ? .32 : .72);
+      const weight = pressure * (guarded ? .32 : .72);
+      metrics.pressure += weight;
+      metrics.pressureX += weight * nx;
+      metrics.pressureZ += weight * nz;
     }
     if (distance < reach + .14) {
       metrics.touching = a.touching = true;
@@ -450,7 +453,7 @@ export function stepCrowd(crowd, frame, dt) {
   readLightCues(crowd,frame,nearbyActors);
   heads.fill(-1);
   metrics.contacts = metrics.nearby = metrics.stumbles = metrics.tension = metrics.meanMorale = 0;
-  metrics.pressure = metrics.pairs = metrics.decisions = 0;
+  metrics.pressure = metrics.pressureX = metrics.pressureZ = metrics.pairs = metrics.decisions = 0;
   metrics.touching = metrics.pushed = metrics.unbraced = false;
   metrics.pushedId = -1;
   let responder = null, closest = cell * cell;

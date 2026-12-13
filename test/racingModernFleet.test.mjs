@@ -5,6 +5,8 @@ import {build} from '../webapp/node_modules/esbuild/lib/main.js';
 import * as T from '../webapp/node_modules/three/build/three.module.js';
 import {GLTFLoader} from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
 import {KART_ASSETS,vehicleAssetUrl,normaliseVehicleDimensions} from '../webapp/src/games/kartroyale/vehicleAssetConfig.mjs';
+import {FUTURE_KART_BY_ID} from '../webapp/src/games/kartroyale/futureKartConcepts.mjs';
+import {buildFutureKart} from '../webapp/src/games/kartroyale/futureKartModel.mjs';
 import {TRACKS,makeTrack} from '../webapp/src/games/kartroyale/simulation.mjs';
 import {tyreBarrierLayout,trackSurface} from '../webapp/src/games/kartroyale/tyreBarrierCore.mjs';
 import {buildingClearance} from '../webapp/src/games/kartroyale/raceCourse.mjs';
@@ -12,11 +14,17 @@ import {KART_LENGTH} from '../webapp/src/games/kartroyale/racingDimensions.mjs';
 import {TYRE_RADIUS,ROAD_SURFACE_Y} from '../webapp/src/games/kartroyale/roadFeel.mjs';
 const base=new URL('../webapp/public/assets/kart-royale/karts/',import.meta.url);
 const manifest=JSON.parse(readFileSync(new URL('modern-manifest.json',base),'utf8'));
-async function load(id,low=false){const b=readFileSync(new URL(id+(low?'-lod':'')+'.glb',base));return (await new GLTFLoader().parseAsync(b.buffer.slice(b.byteOffset,b.byteOffset+b.length),'')).scene;}
+const fileIds=Object.keys(KART_ASSETS).filter(id=>!FUTURE_KART_BY_ID.has(id));
+async function load(id,low=false){
+  if(FUTURE_KART_BY_ID.has(id))return buildFutureKart(id,low);
+  const b=readFileSync(new URL(id+(low?'-lod':'')+'.glb',base));return (await new GLTFLoader().parseAsync(b.buffer.slice(b.byteOffset,b.byteOffset+b.length),'')).scene;}
 
 test('all eight modern models have valid self-contained geometry and smaller mobile LODs',async()=>{
   assert.equal(manifest.assets.length,16);assert.equal(new Set(manifest.assets.map(m=>m.family)).size,8);
-  for(const id of Object.keys(KART_ASSETS)){
+  assert.equal(fileIds.length,8);
+  assert.deepEqual(new Set(manifest.assets.map(m=>m.id)),new Set(fileIds));
+  assert.equal(Object.keys(KART_ASSETS).length,fileIds.length+FUTURE_KART_BY_ID.size);
+  for(const id of fileIds){
     const pair=[];
     for(const low of [false,true]){
       const entry=manifest.assets.find(m=>m.id===id&&m.lod===low),bytes=readFileSync(new URL(entry.file,base));
@@ -35,13 +43,14 @@ test('all eight modern models have valid self-contained geometry and smaller mob
 
 test('front steering and wheel spin pivots stay aligned across high/low fits',async()=>{
   for(const id of Object.keys(KART_ASSETS)){
-    const high=await load(id),low=await load(id,true),bounds=new T.Box3().setFromObject(high);
+    const procedural=FUTURE_KART_BY_ID.has(id);
+    const high=await load(id),low=await load(id,true),bounds=new T.Box3().setFromObject(high,procedural);
     const fit=normaliseVehicleDimensions({min:bounds.min.toArray(),max:bounds.max.toArray()});
     const sockets=[];
     for(const scene of [high,low]){
       scene.scale.setScalar(fit.scale);scene.position.set(...fit.offset);scene.updateMatrixWorld(true);
-      const box=new T.Box3().setFromObject(scene);assert.ok(Math.abs(box.min.y)<.012,'ground contact');
-      assert.ok(Math.abs(box.max.z-box.min.z-KART_LENGTH)<.01);
+      const box=new T.Box3().setFromObject(scene,procedural);assert.ok(Math.abs(box.min.y)<.012,id+' ground contact');
+      assert.ok(Math.abs(box.max.z-box.min.z-KART_LENGTH)<.01,id+' fitted chassis');
       const wheels=['fl','fr','rl','rr'].map(s=>scene.getObjectByName('wheel_'+s));assert.ok(wheels.every(Boolean));
       const wheelPositions=wheels.map(w=>w.getWorldPosition(new T.Vector3()));
       sockets.push(wheelPositions);
@@ -69,7 +78,7 @@ test('fleet variants change construction, including actual electric drivetrains'
 test('every complete circuit has non-overlapping tyres outside asphalt and building footprints',()=>{
   for(const {id} of TRACKS){
     const track=makeTrack(id),layout=tyreBarrierLayout(track,buildingClearance),surface=trackSurface(track),grid=new Map();
-    assert.ok(layout.positions.length>track.length*1.3,'retain continuous coverage, not just delete the walls');
+    assert.ok(layout.positions.length>track.length*1.3,id+' retain continuous coverage, not just delete the walls');
     for(const p of layout.positions){
       assert.ok(surface.clearance(p.x,p.z)>=TYRE_RADIUS+.039,id+' asphalt clearance');assert.ok(buildingClearance(p.x,p.z)>=TYRE_RADIUS+.039,id+' buildings');
       const ix=Math.floor(p.x/2),iz=Math.floor(p.z/2);

@@ -6,11 +6,11 @@ const blooms = [
   { at: [-2.8, 8.1, -16], accent: 0xffab32, shape: 'peony', count: 60 },
   { at: [2.9, 8.4, -17], accent: 0xff384a, shape: 'ring', count: 54 },
   { at: [-.3, 9.4, -19], accent: 0xfff4bf, shape: 'dahlia', count: 72 },
-  { at: [-2.6, 9, -17], accent: 0xd2fff5, shape: 'star', count: 66 },
+  { at: [-2.6, 9, -17], accent: 0xd2fff5, shape: 'wave', count: 66 },
   { at: [2.6, 9.1, -17], accent: 0xffb6f3, shape: 'ring', count: 54 },
   { at: [.4, 10, -18], accent: 0xffbff1, shape: 'peony', count: 68 },
   { at: [-2.4, 8.3, -17], accent: 0xff6927, shape: 'willow', count: 64 },
-  { at: [2.2, 8.6, -16], accent: 0xfff4c4, shape: 'star', count: 70 },
+  { at: [2.2, 8.6, -16], accent: 0xfff4c4, shape: 'wave', count: 70 },
   { at: [0, 9.2, -17], accent: 0xffc051, shape: 'finale', count: 100 }
 ];
 
@@ -67,10 +67,10 @@ export function createFireworks() {
     for (let i = 0; i < count; i++) {
       const angle = (i + random() * .68) * Math.PI * 2 / count;
       const inner = random() < .28;
-      const depth = shape === 'ring' ? .55 * Math.cos(angle) : shape === 'star' ? .18 * Math.sin(angle) : 2 * random() - 1;
+      const depth = shape === 'ring' ? .55 * Math.cos(angle) : shape === 'wave' ? .18 * Math.sin(angle) : 2 * random() - 1;
       let span = 3.1 + random() * .65;
       if (shape === 'dahlia') span *= .92 + .26 * Math.cos(angle * 6);
-      if (shape === 'star') span *= .84 + .32 * Math.sin(angle * 5);
+      if (shape === 'wave') span *= .86 + .12 * Math.sin(angle * 2);
       if (shape === 'finale') span *= 1.25;
       if (inner) span *= .49 + .2 * random();
       const radius = span * Math.sqrt(1 - depth * depth);

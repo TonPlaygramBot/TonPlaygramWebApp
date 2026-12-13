@@ -30,11 +30,38 @@ export class KartMotion {
   readonly wheelAngles=[0,0,0,0];
   private wheelRates=[0,0,0,0];
   private initialized=false;
+  private landingAge=1;
+  private landingStrength=0;
+  private previousImpact=0;
+  // Motion shared by the seat, wheels, exhaust and steering pivots.
+  lift=0; deckPitch=0; tumble=0;
   pitch=0; roll=0; height=0; wheelSpin=0; leftSteer=0; rightSteer=0; boost=0;
   update(r:Racer,dt:number,radius=.28,reduced=false) {
     dt=clamp(Number.isFinite(dt)?dt:0,0,.1);
     if(dt===0)return;
     const speed=Number.isFinite(r.speed)?r.speed:0;
+    const airborne=r.airborne===true;
+    const hop=clamp(number(r.hop),0,.24);
+    this.lift=reduced?0:clamp(number(r.lift),0,2)+Math.sin(hop/.24*Math.PI)*.18;
+    this.deckPitch=reduced?0:clamp(number(r.jumpPitch),-.6,.6);
+    this.tumble=reduced?0:number(r.rollAngle);
+
+    // Sample each landing once. landingImpact then decays over multiple ticks,
+    // so restarting a pulse for every positive sample would hold the chassis down.
+    const contact=clamp(number(r.landingImpact),0,1);
+    if(!airborne && !reduced && contact>this.previousImpact+.08){
+      this.landingAge=0;
+      this.landingStrength=contact;
+    }
+    this.previousImpact=contact;
+    this.landingAge=airborne||reduced?1:this.landingAge+dt;
+    const landing=this.landingAge<.55 ?
+      this.landingStrength*Math.sin(this.landingAge*22)*Math.exp(-this.landingAge*8) : 0;
+    if(reduced){
+      for(const spring of [this.pitchSpring,this.rollSpring,this.heightSpring]){
+        spring.velocity=spring.position=0;
+      }
+    }
     this.travel=(this.travel+Math.abs(speed)*dt)%10000;
 
     // Visual pose only; damp short mobile taps and online snapshot stair-steps.
@@ -57,20 +84,22 @@ export class KartMotion {
       const follow=1-Math.exp(-dt*(aerial?(r.braking?5:.85):22));
       this.wheelRates[i]=current+(target-current)*follow;
       this.wheelAngles[i]=(this.wheelAngles[i]+this.wheelRates[i]*dt)%(Math.PI*2);
-      const travel=reduced?0:clamp(r.suspension?.wheels?.[i]||0,-.14,.14);
-      this.wheelTravel[i]=reduced?0:this.wheelTravel[i]+(travel-this.wheelTravel[i])*smooth;
+      // Clear of the ramp the unloaded tyres hang below the axles. At
+      // touchdown they regain the contact patch before the sprung body settles.
+      const travel=airborne?-.043:clamp(number(r.suspension?.wheels?.[i]),-.14,.14);
+      this.wheelTravel[i]=reduced?0:this.wheelTravel[i]+(travel-this.wheelTravel[i])*(landing>0?1:smooth);
     }
     this.initialized=true;
     this.wheelSpin=this.wheelAngles[0];
-    const powered=speed>2 && !r.braking && (r.throttle||0)>.1 &&
-      (r.turbo>0 || (r.input?.boost===true && r.boost>1));
+    const powered=speed>2 && !r.braking && (r.boosting===true ||
+      ((r.throttle||0)>.1 && (r.turbo>0 || (r.input?.boost===true && r.boost>1))));
     this.boost+=(Number(powered)-this.boost)*(1-Math.exp(-dt*8));
     const basePitch=r.suspension?.pitch??clamp(-(r.acceleration||0)*.0026,-.07,.095);
     // A brief torque unload on each shift; landing compression stays suspension driven.
     const shift=r.powertrain?.shift||0;
-    const pitch=reduced?0:basePitch+(shift>0?Math.sin(shift/.14*Math.PI)*.009:0);
-    const roll=reduced?0:r.suspension?.roll??clamp((r.yawRate||0)*speed*.0025,-.09,.09);
-    const height=reduced?0:r.suspension?.height??Math.sin(this.travel*3+r.slot)*Math.min(.009,Math.abs(speed)*.0003);
+    const pitch=reduced||airborne?0:basePitch+(shift>0?Math.sin(shift/.14*Math.PI)*.009:0);
+    const roll=reduced||airborne?0:r.suspension?.roll??clamp((r.yawRate||0)*speed*.0025,-.09,.09);
+    const height=reduced||airborne?0:r.suspension?.height??Math.sin(this.travel*3+r.slot)*Math.min(.009,Math.abs(speed)*.0003);
     const spring=(state:Spring,target:number)=>{
       // Bounded substeps keep the damped spring stable on 30/60/120 Hz devices.
       const steps=Math.ceil(dt*120),step=dt/steps;
@@ -80,9 +109,9 @@ export class KartMotion {
       }
       return state.position;
     };
-    this.pitch=spring(this.pitchSpring,pitch);
+    this.pitch=spring(this.pitchSpring,pitch)+landing*.021;
     this.roll=spring(this.rollSpring,roll);
-    this.height=spring(this.heightSpring,height);
+    this.height=spring(this.heightSpring,height)-landing*.093;
   }
 }
 

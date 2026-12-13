@@ -55,6 +55,9 @@ import './kart-mobile.css';
 import './kart-controls.css';
 import './portraitRaceLayout.css';
 import './city-branch-hud.css';
+import {CircuitTools,CircuitList,SectorReport,roadIsWet} from './CircuitBook';
+import {recordId,readBook,scoreCircuit,storeBook,type Score} from './circuitBook.mjs';
+import './raceGarage.css';
 import {LocalRaceChallengePanel,LocalRaceHighlightPanel} from './LocalRaceHighlights';
 import {readLocalRaceHighlights} from './localRaceHighlights.mjs';
 
@@ -158,6 +161,10 @@ export default function KartRoyale({
   const slideDirection = useRef(0);
   const heldInput = useRef(createHeldRaceInput());
   const combatHeld = useRef(createHeldActionInput());
+  const [book,setBook]=useState(()=>readBook());
+  const [score,setScore]=useState<Score>();
+  const [stored,setStored]=useState(true);
+  const regular=useRef(false);
   const [loaded, setLoaded] = useState(false),
     [error, setError] = useState(''),
     [mode, setMode] = useState<Mode>('ai'),
@@ -203,8 +210,13 @@ export default function KartRoyale({
         return false;
       }
     }),
-    [quality, setQuality] = useState<Quality>('auto'),
-    [modal, setModal] = useState<'settings' | 'help' | 'pause' | null>(null);
+    [quality, setQuality] = useState<Quality>(() => {
+      try {
+        const q=localStorage.getItem('racingRoyal.quality');
+        return q==='high'||q==='performance' ? q : 'auto';
+      } catch { return 'auto'; }
+    }),
+    [modal, setModal] = useState<'settings' | 'help' | 'pause' | 'circuits' | null>(null);
   const [roadWeather, setRoadWeather] = useState<RaceWeather>(() => {
     try {
       if(new URLSearchParams(window.location.search).has('weather'))
@@ -240,10 +252,16 @@ export default function KartRoyale({
   modalRef.current = modal;
   const track = (TRACKS.find((t) => t.id === normalizeTrack(trackId)) || TRACKS[0]),
     activeTrack = trackId;
+  const entry=book[recordId(track.id,roadIsWet(track,roadWeather))];
   const finish = useRef<(r: Result) => void>(() => {});
   finish.current = (r) => {
     if (done.current) return;
     done.current = true;
+    const next=regular.current && !sessionRef.current && r.trackId===track.id
+      ? scoreCircuit(book,r,roadIsWet(track,roadWeather)) : undefined;
+    setScore(next);
+    if(next) { setStored(storeBook(next.book)); setBook(next.book); }
+    regular.current=false;
     setResult(r);
     setScreen('results');
     setModal(null);
@@ -351,6 +369,7 @@ export default function KartRoyale({
   }, [kartId, loaded]);
   useEffect(() => {
     engine.current?.setQuality(quality);
+    try { localStorage.setItem('racingRoyal.quality',quality); } catch {}
   }, [quality]);
   useEffect(() => {
     engine.current?.setRoadWeather(roadWeather);
@@ -702,6 +721,7 @@ export default function KartRoyale({
     setBattleEvent(battle);
     setBattleXp(0);
     setBattlePassed(false);
+    regular.current=!duel&&!battle&&!night;
     pendingBattle.current = battle;
     setScreen('race');
     if(battle===DRIFT_BATTLE_MISSION_ID)engine.current.startDriftBattleCareer(LOCAL_RACING_DIFFICULTY);
@@ -717,6 +737,7 @@ export default function KartRoyale({
     if(view.playLocalReplay(clip,()=>setWatchingReplay(false)))setWatchingReplay(true);
   };
   const startSprint=async()=>{
+    regular.current=false;
     if(!loaded||error||busy||mode!=='ai'||roomRef.current||sessionRef.current||!engine.current)return;
     const from=screenRef.current;
     const view=engine.current;
@@ -885,7 +906,7 @@ export default function KartRoyale({
               </div>
             </section>
             <section className="kr-controls-panel">
-              {onCareer&&<button className="kr-mode" disabled={!!room || !!session || busy} onClick={() => {if (!busy && !sessionRef.current && !roomRef.current) onCareer();}}>CAREER · TIRANA STREET SERIES</button>}
+              {onCareer&&<button className="kr-mode rr-career-link" disabled={!!room || !!session || busy} onClick={() => {if (!busy && !sessionRef.current && !roomRef.current) onCareer();}}><Flag size={15}/><span>CAREER · TIRANA STREET SERIES</span><ArrowRight size={16}/></button>}
               <div className="kr-mode-list" aria-label="Race mode">
                 {modes.map((m) => (
                   <button
@@ -920,13 +941,13 @@ export default function KartRoyale({
                       <CircuitMap id={trackId} />
                     </div>
                     <div>
-                      <span className="kr-label">{track.district}</span>
+                      <span className="kr-label">CIRCUIT {String(TRACKS.indexOf(track)+1).padStart(2,'0')} · {(track.surface||'Asphalt').toUpperCase()}</span>
                       <h3>{track.name}</h3>
                       <p>
                         {(makeTrack(trackId).length / 1000).toFixed(2)} km{' '}
                         <span>·</span> 3 laps
                       </p>
-                      {track.routeStats&&<p className="kr-route-width">{Math.round(track.routeStats.broadRoadShare*100)}% broad roads · {track.routeStats.averageSourceWidth.toFixed(1)} m average</p>}
+                      {entry?.best && <p className="rr-track-pb">BEST LAP {formatTime(entry.best.time)}</p>}
                     </div>
                     <div className="kr-track-arrows">
                       {[-1, 1].map((d) => (
@@ -956,6 +977,8 @@ export default function KartRoyale({
                       ))}
                     </div>
                   </div>
+                  <CircuitTools track={track} entry={entry} weather={roadWeather} count={TRACKS.length}
+                    browse={()=>setModal('circuits')} toggle={()=>setRoadWeather(roadWeather==='rain'?'dry':'rain')}/>
                 </div>
               )}
               {mode === 'online' && (
@@ -1253,7 +1276,7 @@ export default function KartRoyale({
           {(hud?.countdown || 0)>0 && <div className="rr-countdown" role="status"><div className="rr-start-lights" aria-hidden="true">{[3,2,1].map(n=><i key={n} className={hud!.countdown<=n?'on':''}/>)}</div><span>READY TO RACE</span><b>{hud!.countdown}</b><p>Hold GAS to accelerate.<br/>Drag the left joystick to steer; slide it up to drift. {sprintActive?'Follow the checkpoints. Choose a route at Karl Topia.':'Collect rockets, shields and boosts on track.'}</p></div>}
           {notice && <div className="rr-notice" role="status"><WifiOff size={16}/>{notice}</div>}
           <div className="rr-speed"><b>{hud?.reversing&&<small>R </small>}{Math.round(Math.abs(hud?.speed||0)*3.6)}</b><span>KM/H</span><RaceRevBar frame={hud}/></div>
-          {!sprintActive&&!hud?.combat&&<RaceTelemetryHud frame={hud}/>}
+          {!sprintActive&&!hud?.combat&&<RaceTelemetryHud frame={hud} benchmark={regular.current&&!session?entry?.best:null}/>}
           {hud?.combat&&<>
             <div className="rr-combat-hud" aria-label="Combat status"><strong>COMBAT RACE</strong><span>{Math.ceil(hud.health)}% CONDITION · {hud.combat.player.kills} DISABLED · {hud.combat.player.score} PTS</span><span>{hud.combat.player.reload>0?`RELOAD ${hud.combat.player.reload.toFixed(1)}s`:`AMMO ${hud.combat.player.ammo} / ${hud.combat.player.reserve}`}</span>{hud.combat.warnings.some(w=>w.targetId===hud.playerId)&&<span className="rr-incoming">INCOMING · STEER CLEAR OR SHIELD</span>}</div>
             <CombatControls disabled={!!modal} reloading={hud.combat.player.reload>0} shield={hud.combat.player.shield} shieldActive={hud.combat.player.shieldActive} pulseCooldown={hud.combat.player.pulseCooldown} disrupted={hud.combat.player.disrupted>0}
@@ -1304,6 +1327,8 @@ export default function KartRoyale({
             {result.openSprint
               ? <p>{result.openSprint.current} / {result.openSprint.total} checkpoints · Local race</p>
               : <RaceDebrief result={result}/>}
+            {!!finishedMe?.telemetry&&!result.online&&!result.openSprint&&!result.combat&&
+              <SectorReport timing={finishedMe.telemetry} score={score} stored={stored}/>}
             {result.localHighlights&&<LocalRaceHighlightPanel result={result.localHighlights} onWatch={watchReplay}/>}
             {result.openSprint&&sprintError&&<p className="kr-notice" role="alert">{sprintError}</p>}
             {result.combat&&<div className="rr-action-summary"><b>{result.combat.player.kills} rival karts disabled · {result.combat.player.hits} hits · {result.combat.player.score||0} points</b><p>{result.combat.player.supplies||0} supply pickups collected. Combat races do not award championship credits or TPG.</p></div>}
@@ -1393,7 +1418,7 @@ export default function KartRoyale({
             role="dialog"
             aria-modal="true"
             aria-label={
-              modal === 'settings'
+              modal === 'circuits' ? 'Circuits' : modal === 'settings'
                 ? 'Game settings'
                 : modal === 'help'
                   ? 'How to play'
@@ -1409,7 +1434,7 @@ export default function KartRoyale({
             </button>
             <div className="kr-eyebrow">TIRANA RACING STREETS</div>
             <h2>
-              {modal === 'settings'
+              {modal === 'circuits' ? 'Tirana circuits' : modal === 'settings'
                 ? 'Make it yours.'
                 : modal === 'help'
                   ? 'Find your racing line.'
@@ -1417,7 +1442,10 @@ export default function KartRoyale({
                     ? 'PIT MENU'
                     : 'TAKE A BREATHER.'}
             </h2>
-            {modal === 'settings' ? (
+            {modal==='circuits' ?
+              <CircuitList tracks={TRACKS} id={trackId} book={book} weather={roadWeather}
+                choose={id=>{setTrackId(id);setModal(null);}}/>
+              : modal === 'settings' ? (
               <>
                 <label className="kr-setting">
                   <span>Camera</span>
@@ -1553,7 +1581,7 @@ export default function KartRoyale({
                   </p>
                   <b>04 · Find extra speed.</b>
                   <p>
-                    Four sector splits show where you gain time. Recovering invalidates that lap. Follow another kart to charge a slipstream boost. Cross the cyan
+                    Four sector splits show where you gain time. Recovering invalidates that lap. Follow a moving rival to charge a slipstream boost. Wait for the meter to refill after the boost. Green sectors beat your previous best lap at that split. Cross the cyan
                     boost strips for turbo and extra boost energy. Collect orange rockets, blue shields and green boosts. Hold one pickup at a time. With a rocket, tap LOCK on a rival ahead, then tap FIRE when ready (or press E for each step). Rivals see the warning before launch and can use a shield. Rockets slow karts without eliminating them. Drop a virtual tire trap with TRAP and clear a puncture with a REPAIR pickup.
                   </p>
                 </div>

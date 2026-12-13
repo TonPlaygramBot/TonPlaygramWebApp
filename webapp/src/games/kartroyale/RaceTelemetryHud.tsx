@@ -1,4 +1,6 @@
 import type {Frame,Result} from './renderer';
+import {liveSplit,sectorReference} from './circuitBook.mjs';
+import type {LapTiming} from './raceTelemetry.mjs';
 import {formatTime} from './career';
 import './raceTelemetry.css';
 import {racePhaseCue, type RacePhase} from './racePhaseCue.mjs';
@@ -13,25 +15,38 @@ const phaseLabels: Record<RacePhase, string> = {
   chase:'RIVAL WITHIN REACH',
 };
 
-export function RaceTelemetryHud({frame}:{frame:Frame|null}){
+export function RaceTelemetryHud({frame,benchmark}:{frame:Frame|null;benchmark?:LapTiming|null}){
   if(!frame||frame.countdown||frame.freeRoam)return null;
-  const timing=frame.telemetry,delta=frame.splitDelta,phase=racePhaseCue(frame);
+  const timing=frame.telemetry,phase=racePhaseCue(frame);
+  const split=!frame.online && !frame.timeTrial ? liveSplit(timing,benchmark) : undefined;
+  const reference=split && sectorReference(benchmark,timing?.laps);
+  const delta=frame.splitDelta ?? split?.delta;
+  const cooldown=timing?.draftCooldown??0;
+  const sectorStyle=(i:number)=>{
+    const size=timing?.sectors.length??0;
+    if(i>=size)return i===size?'rr-now':'';
+    if(!reference || !timing)return 'complete';
+    return timing.sectors[i]<=reference.sectors[i]?'complete rr-gain':'complete rr-loss';
+  };
   return <div className="rr-telemetry" aria-label="Race telemetry">
     <div className="rr-sector-panel">
       <div className="rr-sector-strip" aria-label={`${timing?.sectors.length||0} of 4 timing sectors complete`}>
-        {[0,1,2,3].map(i=><span key={i} className={i<(timing?.sectors.length||0)?'complete':''}>S{i+1}</span>)}
+        {[0,1,2,3].map(i=><span key={i} className={sectorStyle(i)}>S{i+1}</span>)}
       </div>
       {timing?.valid===false?<strong className="rr-invalid">RECOVERY · LAP INVALID</strong>:
-        delta!==undefined&&delta!==null?<strong className={delta<=0?'rr-faster':'rr-slower'}>{delta>0?'+':''}{delta.toFixed(2)}s <small>AT LAST SPLIT</small></strong>:
+        delta!==undefined&&delta!==null?<strong className={delta<=0?'rr-faster':'rr-slower'}>{delta>0?'+':''}{delta.toFixed(2)}s <small>{split?'VS BEST LAP':'AT LAST SPLIT'}</small></strong>:
         <small>{phase?phaseLabels[phase]:frame.timeTrial?'SET YOUR BEST LAP':frame.lap===3?'FINAL LAP':'CHASE THE PODIUM'}</small>}
-      {phase&&delta!==undefined&&delta!==null&&<small>{phaseLabels[phase]}</small>}
+      {phase&&delta!=null&&phase!=='launch'&&phase!=='middle'&&phase!=='final'&&<small>{phaseLabels[phase]}</small>}
       {frame.timeTrial&&<small>{frame.online?'Fastest valid lap wins this session':frame.personalBest?`PERSONAL BEST ${formatTime(frame.personalBest)}`:'Your first valid lap creates a ghost'}</small>}
       {!frame.online&&frame.ghostSaved===false&&<small role="status">Ghost kept for this session; device save unavailable</small>}
     </div>
     {!frame.timeTrial&&<ol className="rr-rival-tower" aria-label="Nearby race positions">
       {frame.rivals?.map(r=><li key={r.id} className={r.player?'you':''}><b>{r.position}</b><span>{r.player?'YOU':r.name}</span><small>{r.player?'':r.finished?'FIN':`${r.ahead?'+':'−'}${r.meters}m`}</small></li>)}
     </ol>}
-    {!!frame.slipstream&&frame.slipstream>.1&&<div className="rr-draft-indicator"><span>SLIPSTREAM</span><progress max={1.5} value={frame.slipstream} aria-label="Slipstream charge"/></div>}
+    {(cooldown>0 || timing?.draftActive || frame.slipstream>.1)&&<div className="rr-draft-indicator" data-cooldown={cooldown>0}>
+      <span>{cooldown>0 ? frame.turbo>0?'DRAFT BOOST':'READY IN '+cooldown.toFixed(1)+'s' : 'SLIPSTREAM'}</span>
+      <progress max={cooldown>0?4:1.5} value={cooldown>0?4-cooldown:frame.slipstream} aria-label={cooldown>0?'Draft recovery':'Slipstream charge'}/>
+    </div>}
   </div>;
 }
 
@@ -43,6 +58,8 @@ export function RaceDebrief({result}:{result:Result}){
     <div><span>TOP SPEED</span><b>{Math.round(timing.topSpeed*3.6)} <small>km/h</small></b></div>
     <div><span>DRIFT DISTANCE</span><b>{Math.round(timing.driftDistance)} <small>m</small></b></div>
     <div><span>SLIPSTREAM</span><b>{timing.draftSeconds.toFixed(1)} <small>s</small></b></div>
+    <div><span>DRAFT BOOSTS</span><b>{timing.draftBoosts??0}</b></div>
+    <div><span>CONTACT-FREE DRIVING</span><b>{timing.drivingSeconds>0?Math.round(100*timing.cleanSeconds/timing.drivingSeconds)+'%':'—'}</b></div>
     {result.timeTrial&&result.online&&<p>Ranked by the fastest valid lap in this session.</p>}
     {result.timeTrial&&!result.online&&<p>{result.newBest?'NEW PERSONAL BEST · GHOST UPDATED':result.personalBest?`PERSONAL BEST ${formatTime(result.personalBest)}`:'Complete a lap without recovering to record a ghost.'}{result.ghostSaved===false?' · Device save unavailable; kept for this session.':''}</p>}
   </section>;

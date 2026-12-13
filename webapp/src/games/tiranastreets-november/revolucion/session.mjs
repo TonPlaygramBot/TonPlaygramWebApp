@@ -6,6 +6,7 @@ import { createInteraction, stepInteraction } from './interaction.mjs';
 import { keepInLane } from './streetLayout.mjs';
 import { hasBonus, staggerFactor } from './gear.mjs';
 import { stepStarMist } from './starMist.mjs';
+import { contactResponse } from './playerResponse.mjs';
 
 /** @typedef {{mode:'free'|'sandbox', count:number, seed:number, tension:number, hour:'day'|'dusk'|'night', weather:'clear'|'rain'|'fog', district?:number, practice?:'contact'|'guard'|'panel'}} SessionConfig */
 
@@ -164,6 +165,7 @@ export function stepSession(s, input, dt, effects) {
   u.impact = Math.max(0, u.impact - dt);
   if (pressure > .65 && (!u.guard || u.crowd.metrics.unbraced) && !u.dash && !u.impact) {
     u.impact = 1.5;
+    if (s.slip.age < 0) contactResponse(s.feedback, u.crowd.metrics.pressureX, u.crowd.metrics.pressureZ);
     const absorbed = Math.min(s.armor, 5);
     s.armor -= absorbed;
     // A second contact cannot shorten recovery from a simultaneous slip.

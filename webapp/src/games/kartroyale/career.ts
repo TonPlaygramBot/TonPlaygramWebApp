@@ -13,4 +13,7 @@ export function recordRace(c:Career,track:string,place:number,time:number,cup:nu
   if(cup!==null&&Number.isInteger(cup)&&CUPS[cup]&&CUPS[cup].track===track&&Number.isInteger(place)&&place>=1&&place<=CUPS[cup].target&&Number.isFinite(time)&&time>0){if(!next.cups[cup])reward=CUPS[cup].reward;next.cups[cup]=Math.max(next.cups[cup],Math.max(1,4-place));next.credits+=reward;}
   let saved=true;try{localStorage.setItem(key,JSON.stringify(next));}catch{saved=false;}return {career:next,reward,saved};
 }
-export const formatTime=(s:number)=>`${Math.floor(s/60)}:${(s%60).toFixed(2).padStart(5,'0')}`;
+export function formatTime(seconds:number) {
+  const ticks=Number.isFinite(seconds)?Math.max(0,Math.round(seconds*100)):0;
+  return Math.floor(ticks/6000)+':'+String(Math.floor(ticks/100)%60).padStart(2,'0')+'.'+String(ticks%100).padStart(2,'0');
+}

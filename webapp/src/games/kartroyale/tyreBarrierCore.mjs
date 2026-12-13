@@ -79,6 +79,20 @@ function offsetBoundary(closed,offset) {
   return out;
 }
 
+// For a long, narrow island 2 * area / perimeter approximates its width.
+// Two opposing rows at the regular offset cannot fit in that space.
+// Tuck the tyres closer to the edge and use a matching shallow kerb.
+// Only the inner rings qualify. Normal city blocks keep the full kerb.
+export function narrowMedian(ring) {
+  let twiceArea=0, perimeter=0;
+  for(let i=1;i<ring.length;i++) {
+    const a=ring[i-1], b=ring[i];
+    twiceArea+=a[0]*b[1]-a[1]*b[0];
+    perimeter+=Math.hypot(b[0]-a[0],b[1]-a[1]);
+  }
+  return twiceArea<0 && -twiceArea < perimeter*2*(TYRE_EDGE_OFFSET+TYRE_RADIUS);
+}
+
 /** Non-overlapping tyre footprints, outside the complete asphalt union. The
  * optional clearance callback accounts for the shared city's building solids. */
 export function tyreBarrierLayout(track,buildingClearance=()=>Infinity) {
@@ -86,7 +100,8 @@ export function tyreBarrierLayout(track,buildingClearance=()=>Infinity) {
   const spacing=TYRE_RADIUS*2+.045,cell=spacing;
   let rejectedRoad=0,rejectedBuilding=0,rejectedOverlap=0;
   for(const polygon of surface.polygons)for(const ring of polygon) {
-    const outline=offsetBoundary(ring,TYRE_EDGE_OFFSET),lengths=outline.map((a,i)=>{
+    const offset=narrowMedian(ring) ? TYRE_RADIUS+.065 : TYRE_EDGE_OFFSET;
+    const outline=offsetBoundary(ring,offset),lengths=outline.map((a,i)=>{
       const b=outline[(i+1)%outline.length];return Math.hypot(b[0]-a[0],b[1]-a[1]);
     });
     const length=lengths.reduce((a,b)=>a+b,0),count=Math.floor(length/spacing);

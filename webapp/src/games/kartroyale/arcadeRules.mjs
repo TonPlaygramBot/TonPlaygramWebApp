@@ -1,4 +1,4 @@
-import { sampleCircuitDistance, cornerSpeedLimit } from './circuitMetrics.mjs';
+import { circuitDistance, sampleCircuitDistance, cornerSpeedLimit } from './circuitMetrics.mjs';
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 export const DRIFT_TIERS = Object.freeze([.55, 1.15, 1.9]);
 export const driftTier = charge => DRIFT_TIERS.filter(t => charge >= t).length;
@@ -69,21 +69,64 @@ export function stepBoostPads(r, track, time, previousX = r.x, previousZ = r.z) 
     r.boostEvent = (r.boostEvent || 0) + 1;
   }
 }
-export function stepSlipstream(racers, dt) {
+// Drafting requires an actual wake. On folded city routes two karts can
+// appear to line up in XZ while racing on different legs of the circuit.
+function moving(r) {
+  return !r.finished && !r.retired && !r.disconnected && !r.airborne &&
+    !r.reversing && !r.wallContact && !(r.collision > 0) && r.speed > 10;
+}
+
+function wakeStrength(r, leader, track) {
+  if (leader === r || !moving(leader) || Math.cos(leader.yaw - r.yaw) < .92 ||
+      Math.abs((leader.groundY ?? 0) - (r.groundY ?? 0)) > 2.5) return 0;
+  const dx = leader.x - r.x, dz = leader.z - r.z;
+  const sin = Math.sin(leader.yaw), cos = Math.cos(leader.yaw);
+  const ahead = dx * sin + dz * cos;
+  const offset = Math.abs(dx * cos - dz * sin);
+  if (ahead <= 4 || ahead >= 20 || offset >= 2.2) return 0;
+  if (track) {
+    const distance = circuitDistance(track, leader) - circuitDistance(track, r);
+    const gap = distance < 0 ? distance + track.length : distance;
+    if (Math.abs(gap - ahead) > 4) return 0;
+  }
+  // Full rate on the centreline, progressively less tow at the sides
+  // and towards the rear of the wake. A pack never stacks multiple tows.
+  const lateral = clamp((offset - .55) / 1.65, 0, 1);
+  const depth = clamp((ahead - 12) / 8, 0, 1);
+  return (1 - .65 * lateral) * (1 - .55 * depth);
+}
+
+export function stepSlipstream(racers, dt, track) {
+  if (!(dt > 0) || !Number.isFinite(dt)) return;
   for (const r of racers) {
-    if (r.finished || r.retired || r.disconnected) continue;
-    const following = r.speed > 10 && racers.some(other => {
-      if (other === r || other.finished || other.retired || other.disconnected) return false;
-      const dx = other.x - r.x, dz = other.z - r.z;
-      const ahead = dx * Math.sin(r.yaw) + dz * Math.cos(r.yaw);
-      return ahead > 4 && ahead < 20 && Math.abs(dx * Math.cos(r.yaw) - dz * Math.sin(r.yaw)) < 2.2 && Math.cos(other.yaw - r.yaw) > .92;
-    });
-    r.slipstream = clamp((r.slipstream || 0) + dt * (following ? 1 : -2), 0, 1.5);
-    if (r.slipstream >= 1.5 && !(r.draftCooldown > 0)) {
-      r.turbo = Math.max(r.turbo, 1.1);
+    const timing = r.telemetry;
+    const eligible = moving(r) && !r.braking;
+    let strength = 0;
+    if (eligible) {
+      for (const leader of racers) {
+        strength = Math.max(strength, wakeStrength(r, leader, track));
+        if (strength === 1) break;
+      }
+    }
+    const active = strength > 0;
+    const cooling = r.draftCooldown > 0;
+    r.draftCooldown = Math.max(0, (r.draftCooldown || 0) - dt);
+    if (r.draftCooldown < 1e-8) r.draftCooldown = 0;
+    // A brief change of line fades charge. A collision, stop or recovery
+    // clears it so that a stale turbo cannot trigger on rejoining.
+    r.slipstream = cooling || !eligible ? 0 :
+      clamp((r.slipstream || 0) + dt * (active ? strength : -2), 0, 1.5);
+    if (r.slipstream >= 1.5 - 1e-8) {
+      r.turbo = Math.max(r.turbo || 0, 1.1);
       r.boostEvent = (r.boostEvent || 0) + 1;
       r.draftCooldown = 4;
+      r.slipstream = 0;
+      if (timing) timing.draftBoosts = (timing.draftBoosts || 0) + 1;
     }
-    r.draftCooldown = Math.max(0, (r.draftCooldown || 0) - dt);
+    if (timing) {
+      timing.draftActive = active;
+      timing.draftCooldown = r.draftCooldown;
+      if (active) timing.draftSeconds += dt;
+    }
   }
 }

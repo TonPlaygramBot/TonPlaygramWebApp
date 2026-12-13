@@ -6,7 +6,7 @@ import { starStatus } from './starMist.mjs';
 import { neonActive } from './neon.mjs';
 import { GearBar } from './GearBar';
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowRight, ArrowUp, Camera, Check, ChevronsRight, Crosshair, Hand, Sparkles, Stamp, Users, X } from 'lucide-react';
+import { ArrowRight, ArrowUp, Camera, Check, ChevronsRight, Crosshair, Hand, CloudFog, Stamp, Users, X } from 'lucide-react';
 import { eventNames } from './director.mjs';
 import { crowdSizes, modes, preset, type SessionConfig } from './session.mjs';
 import { officerCount } from './crowdSim.mjs';
@@ -77,7 +77,7 @@ export function sessionHUD(s: March) {
     rounds: u.rounds, progress: u.progress, near: u.near, camera: u.camera.kind, heading: Math.atan2(dx,-dz) - u.camera.yaw,
     meters: Math.round(Math.hypot(dx,dz)), seconds: Math.floor(s.elapsed),
     stamina: Math.round(s.stamina), resolve: Math.round(s.resolve), dodge: u.cooldown <= 0 && s.stamina >= 18,
-    starReady: !!star, ballReady: ballAvailable(s), prompt: star || u.item.prompt, hint: star ? "★ F · Kamera" : u.item.hint, score: u.item.score,
+    starReady: !!star, ballReady: ballAvailable(s), prompt: star || u.item.prompt, hint: star ? "F · Kamera" : u.item.hint, score: u.item.score,
     hit: s.stagger > 0, wet: !!s.wet, warning: s.hazards.some(h => h.age < 0), message: s.gearNoticeTime ? s.gearNotice : s.noticeTime ? s.notice : ''
   };
 }
@@ -110,9 +110,9 @@ function StreetEncounter({ car }: { car: Traffic }) {
 function MistGuide({ cue }: {cue: NonNullable<Readings['light']>}) {
   const held = cue.phase === 'held', sent = cue.phase === 'return';
   const title = sent ? 'Sprint +2 s' : held ? 'Në dorë' :
-    cue.phase === 'cloud' ? cue.glove ? 'Ylli' : 'Mjegull' : cue.source;
+    cue.phase === 'cloud' ? cue.glove ? 'Kapsula' : 'Mjegull' : cue.source;
   return <div className="rv-mist-guide" lang="sq" data-phase={cue.phase}>
-    <span><Sparkles size={12} aria-hidden="true" />{title}</span>
+    <span><CloudFog size={12} aria-hidden="true" />{title}</span>
     {!sent && <span>{!held && <>
       <ArrowUp size={14} aria-hidden="true" style={{transform:'rotate('+cue.heading+'rad)'}}/>
       {cue.metres} m · </>}{cue.seconds} s</span>}
@@ -120,7 +120,7 @@ function MistGuide({ cue }: {cue: NonNullable<Readings['light']>}) {
   </div>;
 }
 
-function StarGuide({ status }: { status: string }) {
+function MistStatus({ status }: { status: string }) {
   const turn = '↑↗→↘↓↙←↖'.indexOf(status.slice(-1));
   return <small className="rv-star-status" aria-label={status}>
     {turn < 0 ? status : <>{status.slice(0, -1)}
@@ -165,7 +165,7 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
           <span aria-label="Kontakte dhe bllokime">{v.chorus.contacts} prekje · {v.chorus.blocks} pritje</span>
         </div>}
         {!spectator && <GearBar equipped={v.equipped} armor={v.armor} />}
-        {v.stars && !spectator && !v.light?.glove && <StarGuide status={v.stars} />}
+        {v.stars && !spectator && !v.light?.glove && <MistStatus status={v.stars} />}
         {v.light && <MistGuide cue={v.light} />}
         </>}
       </div>
@@ -173,7 +173,7 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
         {tools}
         <button className="rv-back" onClick={changeCamera} aria-label={'Camera · ' + cameras[v.camera]}><Camera size={16}/>{cameras[v.camera]}</button>
         {!walking && v.mode === 'sandbox' && <button className="rv-back" aria-expanded={events} onClick={() => show(!events)}>
-          {events ? <X size={16}/> : <Sparkles size={16}/>}Events
+          {events ? <X size={16}/> : <CloudFog size={16}/>}Events
         </button>}
         {!v.contact && !spectator && (walking || !events) && v.city && <CityPanel view={v.city} choose={travel} enter={() => travel()} leave={() => travel(-1)} />}
       </div>

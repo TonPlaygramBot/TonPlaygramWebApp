@@ -1,3 +1,4 @@
+import { flagCloth } from './flagCloth';
 import { createArcadePose } from './arcadePose';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -139,7 +140,7 @@ function prepareBody(source: THREE.Group, owned: THREE.Object3D[]) {
  * Only the civilian idle and walking animations are used. */
 export async function loadCrowd(signal: AbortSignal) {
   const flag = new Image();
-  flag.src = '/assets/tirana-streets/flags/al.svg';
+  flag.src = '/assets/tirana-streets/revolucion/crest.svg';
   const [bytes] = await Promise.all([
     loadCityAssetBytes('/assets/tirana-streets/living/operator.glb', {signal}), flag.decode()
   ]);
@@ -169,10 +170,13 @@ export async function loadCrowd(signal: AbortSignal) {
     const cloth = document.createElement('canvas');
     cloth.width = 560;
     cloth.height = 400;
-    cloth.getContext('2d')!.drawImage(flag,0,0,560,400);
+    const textile = cloth.getContext('2d')!;
+    textile.fillStyle = '#a20004';
+    textile.fillRect(0,0,560,400);
+    textile.drawImage(flag,85,5,390,390);
     const map = new THREE.CanvasTexture(cloth);
     map.colorSpace = THREE.SRGBColorSpace;
-    const fabric = new THREE.MeshLambertMaterial({map,side:THREE.DoubleSide});
+    const fabric = new THREE.MeshLambertMaterial({map});
     const signs = [
       placard('ZGJEDHJE TË LIRA','#fff3db','#231926',1.38,.43),
       placard('DORËHEQJE','#ce162b','#fff',1.38,.43)
@@ -213,7 +217,7 @@ export async function loadCrowd(signal: AbortSignal) {
       const wave = role === 'marcher' && seed % 6 === 0;
       const sign = role === 'marcher' && seed % 6 === 2 ? signs[Math.floor(seed/6) % 2].clone() : null;
       const mast = wave ? pole.clone() : null;
-      const banner = wave ? new THREE.Mesh(new THREE.PlaneGeometry(1.26,.9,12,2),fabric) : null;
+      const banner = wave ? new THREE.Mesh(flagCloth(),fabric) : null;
       const wrist = bones.get('righthand')!;
       const rest = wrist.quaternion.clone();
       let prop: THREE.Group | undefined;

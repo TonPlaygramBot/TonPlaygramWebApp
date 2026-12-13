@@ -10,7 +10,7 @@ const {sin,cos,PI} = Math;
 // frame, in a single reusable mesh. Width is in scene units.
 export function createInkArc() {
   const group = new THREE.Group();
-  group.name = 'Ink · star arc';
+  group.name = 'Ink · glow arc';
   group.visible = false;
   const geometry = new THREE.BufferGeometry();
   const xyz = new THREE.BufferAttribute(new Float32Array(512*3),3).setUsage(THREE.DynamicDrawUsage);
@@ -50,13 +50,13 @@ export function createInkArc() {
       triangle(k-5,k+1,k-4);
     }
   }
-  function star(x:number,y:number,z:number,size:number,teeth:number,angle:number) {
+  function glow(x:number,y:number,z:number,size:number,teeth:number,angle:number) {
     if (size<.001) return;
     const center = vertices;
     vertex(x,y,z,bright,1);
     for (let j=0;j<=2*teeth;j++) {
       const theta = angle+PI*j/teeth;
-      const length = size*(j%2 ? .39 : 1);
+      const length = size*.75;
       const dx = length*cos(theta), dy = length*sin(theta);
       const tip = vertices;
       vertex(x+dx,y+dy,z,j%2 ? bright : yellow,1);
@@ -97,9 +97,9 @@ export function createInkArc() {
         cross(!j,x+sign*(w*u+.032*bow), y+.082+dy*u,z,
           dy*r,-sign*dx*r,edge.copy(blue).lerp(aqua,u),.96);
       }
-      star(x+sign*w,top,z,.026+.006*charge,4,PI*.5);
+      glow(x+sign*w,top,z,.026+.006*charge,4,PI*.5);
     }
-    // A single strip travels through the moving star. On release the
+    // A single strip travels through the moving light. On release the
     // middle of the strip drifts back to the glyph as the orb departs.
     const live = !a?.spent;
     const gather = live ? 0 : THREE.MathUtils.smoothstep(a.age,a.wind,a.wind+a.active);
@@ -115,10 +115,10 @@ export function createInkArc() {
         -Math.sign(u)*dy*width,Math.abs(dx)*width,edge.copy(berry).lerp(aqua,v*v),glow);
     }
     // Leave the small mineral visible in the centre of the light arc.
-    if (!s.duel.pebbles) star(cx,cy,cz,(.088+.014*charge)*(1-gather),5,PI/2+.09*sin(t*2));
+    if (!s.duel.pebbles) glow(cx,cy,cz,(.088+.014*charge)*(1-gather),5,PI/2+.09*sin(t*2));
     for (let j=0;j<5;j++) {
       const phase = t*.95+2*PI*j/5;
-      star(x+cos(phase)*.16,y+.083+sin(phase)*.14,z,
+      glow(x+cos(phase)*.16,y+.083+sin(phase)*.14,z,
         (.005+.007*charge)*(1-open),4,phase);
     }
     geometry.setDrawRange(0,indices);

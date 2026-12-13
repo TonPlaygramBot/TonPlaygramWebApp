@@ -33,9 +33,9 @@ export default function TiranaStreetsLobby(){
       <button className="tsl-back" onClick={()=>{setShowRoyaleModes(false);setPlayerReady(false);}}>Change player</button>
       <div className="tsl-modes">
         <article className="tsl-card tsl-revolucion">
-          <span className="tsl-tag">NEW STORY · 5 MISSIONS</span>
+          <span className="tsl-tag"><img width="32" height="32" src="/assets/tirana-streets/revolucion/crest.svg" alt="" /> FREE PROTEST</span>
           <h2>Revolucion</h2>
-          <p>Lead Turi’s chants across Tirana. Push FNSH back until they surrender and demand the prime minister’s resignation.</p>
+          <p>Explore Tirana as Turi. Join the crowd and move freely between seven protest areas.</p>
           <Link className="tsl-launch" to="/games/tiranastreets?mode=revolucion">Play Revolucion</Link>
         </article>
         <article className="tsl-card tsl-featured">

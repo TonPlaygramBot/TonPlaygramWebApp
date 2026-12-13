@@ -5,6 +5,7 @@ import {HERO_IDS} from '../tirana-neighbourhood/assets.mjs';
 import {AGED_HOUSING_IDS} from '../tirana-city-source/housingRegistry.mjs';
 import {COMPLETED_BUILDING_IDS} from './buildingRegistry.mjs';
 import {BalconyLife} from './balconyLife';
+import {doorSeed,DoorTrim} from './doorTrim';
 import {HomeWindows} from './homeWindows';
 import {facadeModules} from './facadeCore.mjs';
 import {bakedParts,bakedMaterial} from './bakedGeometry';
@@ -22,6 +23,8 @@ export class FacadeCompletionLayer {
  readonly group=new T.Group();
  private balconies=new BalconyLife(this.group);
  private windows=new HomeWindows(this.group);
+ private trim=new DoorTrim(this.group);
+ private paints=new WeakMap<ReturnType<typeof facadeModules>[number],number>();
  private near:ReturnType<typeof spatialIndex>;
  private cache=new Map<string,ReturnType<typeof facadeModules>>();
  private batches=new Map<string,T.InstancedMesh[]>();private materials=new Map<string,T.Material>();
@@ -93,7 +96,20 @@ export class FacadeCompletionLayer {
   const buildings=nearestFacadeBuildings(this.near(viewer.x,viewer.z,battery?75:130),viewer,battery?80:140,battery?12:32);
   if(buildings.length)this.requestKit();
   const modules=[];
-  for(const b of buildings){if(!this.cache.has(b.id))this.cache.set(b.id,facadeModules(b,{allowEstimatedHeight:true}));modules.push(...this.cache.get(b.id)!);}
+  for(const b of buildings){
+    let bays=this.cache.get(b.id);
+    if(!bays){
+      bays=facadeModules(b,{allowEstimatedHeight:true});
+      this.cache.set(b.id,bays);
+      const door=bays.find(p=>p.model==='entrance_bay');
+      if(door){
+        const seed=doorSeed(b,door);
+        if(seed!=null)this.paints.set(door,seed);
+      }
+    }
+    modules.push(...bays);
+  }
+  this.trim.reset();
   // Nearest bays win regardless of footprint traversal and tall-building order.
   modules.sort((a,b)=>Math.hypot(a.x-viewer.x,a.z-viewer.z)-Math.hypot(b.x-viewer.x,b.z-viewer.z));
   this.batches.forEach(meshes=>meshes.forEach(m=>m.count=0));
@@ -101,14 +117,17 @@ export class FacadeCompletionLayer {
    const capacity=Math.min(batch[0].instanceMatrix.count,battery?(p.model==='window_bay'?320:50):Infinity);if(batch[0].count>=capacity)continue;
    if(p.model==='window_bay')this.windows.include(batch[0].count,p,viewer,battery);
    if(p.model==='balcony_bay')this.balconies.include(p,viewer,battery);
-   this.dummy.position.set(p.x,p.y,p.z);this.dummy.rotation.set(0,p.yaw,0);this.dummy.scale.set(p.model==='window_bay'?(p.scaleX??1):1,p.model==='window_bay'?(p.scaleY??1):1,1);this.dummy.updateMatrix();for(const mesh of batch){const local=this.kitLocals.get(mesh);mesh.setMatrixAt(mesh.count++,local?this.form.multiplyMatrices(this.dummy.matrix,local):this.dummy.matrix);}
+   this.dummy.position.set(p.x,p.y,p.z);this.dummy.rotation.set(0,p.yaw,0);this.dummy.scale.set(p.model==='window_bay'?(p.scaleX??1):1,p.model==='window_bay'?(p.scaleY??1):1,1);this.dummy.updateMatrix();
+   if(p.model==='entrance_bay')this.trim.include(this.paints.get(p),this.dummy.matrix,viewer,battery);
+   for(const mesh of batch){const local=this.kitLocals.get(mesh);mesh.setMatrixAt(mesh.count++,local?this.form.multiplyMatrices(this.dummy.matrix,local):this.dummy.matrix);}
   }
   this.balconies.flush(seconds,battery);
   this.windows.flush();
+  this.trim.flush();
   this.batches.forEach(meshes=>meshes.forEach(m=>{m.visible=m.count>0;m.instanceMatrix.needsUpdate=true;}));
   const keep=new Set(buildings.map((b:any)=>b.id));for(const id of this.cache.keys())if(this.cache.size>64&&!keep.has(id))this.cache.delete(id);
   this.group.userData.visibleBuildings=buildings.length;
  }
  retire(){this.dead=true;}
- dispose(){if(this.dead&&this.batches.size===0)return;this.dead=true;this.balconies.dispose();this.windows.dispose();this.group.removeFromParent();this.batches.forEach(ms=>ms.forEach(m=>{m.dispose();if(!this.kitRoot)m.geometry.dispose();}));if(this.kitRoot)this.releaseKit(this.kitRoot);this.kitRoot=null;this.kitLocals.clear();this.materials.forEach(m=>m.dispose());this.batches.clear();this.cache.clear();this.group.clear();}
+ dispose(){if(this.dead&&this.batches.size===0)return;this.dead=true;this.balconies.dispose();this.windows.dispose();this.trim.dispose();this.group.removeFromParent();this.batches.forEach(ms=>ms.forEach(m=>{m.dispose();if(!this.kitRoot)m.geometry.dispose();}));if(this.kitRoot)this.releaseKit(this.kitRoot);this.kitRoot=null;this.kitLocals.clear();this.materials.forEach(m=>m.dispose());this.batches.clear();this.cache.clear();this.group.clear();}
 }

@@ -71,10 +71,10 @@ test('the star wake samples the real flight, reuses its meshes and retains the t
   const scene = new Group(), draw = createStarMist(scene);
   stepLight(s,{},8.4);
   draw(s,false,false);
-  const star = scene.getObjectByName('Starlight');
-  const glints = star.getObjectByName('Starlight · glints');
-  const fog = star.getObjectByName('Starlight · billows');
-  const ring = star.getObjectByName('Starlight · time');
+  const star = scene.getObjectByName('Mist capsule');
+  const glints = star.getObjectByName('Mist capsule · droplets');
+  const fog = star.getObjectByName('Mist capsule · billows');
+  const ring = star.getObjectByName('Mist capsule · time');
   assert.equal(glints.count,8);
   assert.ok(!fog.visible && !ring.visible);
   stepLight(s,{},.6);

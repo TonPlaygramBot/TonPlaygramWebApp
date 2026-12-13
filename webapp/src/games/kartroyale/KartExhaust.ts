@@ -1,6 +1,11 @@
 import * as T from 'three';
 import type { Racer } from './simulation.mjs';
 
+// Keep electric bodies clear of the combustion pipe. Their existing energy
+// strips and boost trails carry the power cue.
+const electric = new Set(['photon','vortex','aegis','ion-02','forge-06']);
+export function combustionKart(id:string){return !electric.has(id);}
+
 /** Cosmetic only. Fixed particle pool and no dynamic lights keep mobile cost bounded. */
 export class KartExhaust {
   readonly root = new T.Group();
@@ -8,6 +13,7 @@ export class KartExhaust {
   private core: T.Mesh;
   private puffs: T.Mesh[] = [];
   private intensity = 0;
+  private phase = 0;
   constructor() {
     this.root.name = 'kart_exhaust';
     this.root.position.set(.43, .32, -1.08);
@@ -28,18 +34,23 @@ export class KartExhaust {
     }
     this.root.traverse(o=>{if(o instanceof T.Mesh)o.geometry.userData.kartOwned=true;});
   }
-  update(r:Racer,dt:number,time:number,reduced:boolean) {
-    const running=!r.retired&&!r.finished&&!r.disconnected;
+  update(r:Racer,dt:number,time:number,reduced:boolean,lowDetail=false) {
+    const running=!r.retired&&!r.finished&&!r.disconnected&&!(r.rollTime>0);
     const boost=running&&r.speed>2&&!r.braking&&(r.boosting===true||((r.throttle||0)>.1&&(r.turbo>0||(r.input?.boost===true&&r.boost>1))));
     this.intensity+=(Number(boost)-this.intensity)*(1-Math.exp(-Math.max(0,dt)*14));
-    const length=this.intensity*(reduced?.42:.48+Math.sin(time*37)*.08);
+    const length=this.intensity*(reduced?.42:.57+Math.sin(time*37)*.08);
     for(const [mesh,factor] of [[this.flame,1],[this.core,.65]] as const){
       mesh.visible=length>.015;mesh.scale.set(1,length*factor,1);mesh.position.z=-.15-length*factor*.5;
     }
     const throttle=Math.max(0,Math.min(1,r.throttle||0));
+    // Integrate the cycle. Multiplying elapsed time by the current throttle
+    // made puffs jump halfway down the plume after each pedal change.
+    const rpm=Math.min(1,Math.max(0,(r.powertrain?.rpm||0)/10800));
+    this.phase=(this.phase+Math.max(0,dt)*(.65+throttle*.4+rpm*.65))%1;
     for(let i=0;i<this.puffs.length;i++){
-      const puff=this.puffs[i],age=(time*(.65+throttle*.4)+i/this.puffs.length)%1;
-      puff.visible=running&&!reduced&&this.intensity<.2&&throttle>.08;
+      const puff=this.puffs[i],age=(this.phase+i/this.puffs.length)%1;
+      puff.visible=running&&!reduced&&!lowDetail&&this.intensity<.2&&throttle>.08;
+      if(!puff.visible)continue;
       puff.position.set(Math.sin(i*2+time)*age*.035,age*.22,-.18-age*(.35+Math.abs(r.speed)*.025));
       puff.scale.setScalar(.035+age*.10);
       (puff.material as T.MeshBasicMaterial).opacity=(1-age)*.13*throttle;

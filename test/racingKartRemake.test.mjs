@@ -6,6 +6,7 @@ import { KARTS, TRACKS, makeTrack, createRacer, equipKart, normalizeKart, stepRa
 import { stepDrift, boostPads, stepBoostPads, stepSlipstream } from '../webapp/src/games/kartroyale/arcadeRules.mjs';
 import { createHeldRaceInput } from '../webapp/src/games/kartroyale/heldRaceInput.mjs';
 import { damageRacer } from '../webapp/src/games/kartroyale/collisions.mjs';
+import {routeLength} from '../webapp/src/games/kartroyale/grandRouteCore.mjs';
 import { WORLD } from '../webapp/src/games/kartroyale/racingWorld.mjs';
 import { FUTURE_KART_BY_ID } from '../webapp/src/games/kartroyale/futureKartConcepts.mjs';
 const input={steer:0,throttle:false,brake:false,boost:false,drift:false,reverse:false,recover:false,shield:false,fire:false,useItem:false};
@@ -58,15 +59,27 @@ test('bumper damage never retires a kart and stale fire input has no weapon effe
   const r=make();for(let i=0;i<100;i++)damageRacer(r,14);assert.equal(r.retired,false);assert.equal(r.health,50);
   r.input.fire=true;r.ammunition=3;stepRace([r],makeTrack('blloku'),STEP,1);assert.equal(r.ammunition,0);assert.equal(r.missileHits,0);
 });
-test('new compact city circuits retain mapped streets and share one city assembly',()=>{
+test('compact and long arterial circuits retain mapped streets and share one city assembly',()=>{
   const key=(a,b)=>[a.join(','),b.join(',')].sort().join('|');
   const roads=new Set(WORLD.roads.filter(r=>!r.walk).map(r=>key(r.a,r.b)));
   const trails=new Set(WORLD.roads.map(r=>key(r.a,r.b)));
+  // The current catalogue added five longer arterial routes. Pin their
+  // lengths independently and protect the compact limits on the rest.
+  const longLaps = new Map([
+    ['tirana-nesheraku',2513], ['tirana-gjollesha-lana',2171],
+    ['tirana-andrea-kushi',2481], ['tirana-shqiponja',1828], ['tirana-vangjel-noti',2288]
+  ]);
   for(const config of TRACKS){
-    assert.ok(makeTrack(config.id).length>500&&makeTrack(config.id).length<1800);
+    const length=makeTrack(config.id).length, mapped=routeLength(config.points);
+    assert.ok(Math.abs(length-mapped)<mapped*.005,config.id+' follows the source centreline');
+    if(longLaps.has(config.id)){
+      assert.equal(Math.round(length),longLaps.get(config.id),config.id);
+      longLaps.delete(config.id);
+    }else assert.ok(length>500&&length<1800,config.id);
     const edges=config.terrainMode?trails:roads;
     for(let i=0;i<config.points.length;i++)assert.ok(edges.has(key(config.points[i],config.points[(i+1)%config.points.length])),config.id);
   }
+  assert.equal(longLaps.size,0);
   for(const path of ['kartroyale/tiranaScenery.ts'])assert.match(readFileSync(new URL('../webapp/src/games/'+path,import.meta.url),'utf8'),/new TiranaCityScene/);
   const flag=readFileSync(new URL('../webapp/public/assets/kart-royale/albania.svg',import.meta.url),'utf8');assert.match(flag,/viewBox="0 0 980 700"/);
 });

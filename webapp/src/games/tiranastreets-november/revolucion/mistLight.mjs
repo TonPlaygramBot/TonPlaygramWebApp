@@ -2,6 +2,7 @@ import { clearPath } from './arcadePhysics.mjs';
 
 // This optional arcade event shares the clock with the three gold bonuses.
 // Its meeting point is the director's fixed circle, never an actor's future position.
+export const capsuleRestY = .22;
 export const mistRadius = 2;
 export const mistLifetime = 7;
 export const signalDuration = .78;
@@ -38,6 +39,10 @@ function near(s,l) {
   return Math.hypot(p.x-l.x,p.z-l.z)<mistRadius &&
     clearPath(s,{x:p.x,y:1.12,z:p.z},l);
 }
+export function inMist(s) {
+  const l=s.duel.light;
+  return !s.tour?.walking && s.session.camera.kind!=='spectator' && l.phase==='cloud' && near(s,l);
+}
 function catchable(l) {
   return l.phase==='cloud' || l.phase==='arrive' && l.age>=arrivalDuration-.48 && l.y<=2.25;
 }
@@ -45,9 +50,9 @@ export function lightPrompt(s) {
   const l=s.duel.light;
   if (!s.starMist?.glove.taken || s.tour?.walking || s.session.item.phase==='passing' ||
       s.session.camera.kind==='spectator') return '';
-  if (l.phase==='held') return 'Lësho yllin';
+  if (l.phase==='held') return 'Lësho kapsulën';
   if (!catchable(l) || !near(s,l)) return '';
-  return l.phase==='arrive' ? 'Kap yllin' : 'Merr yllin';
+  return l.phase==='arrive' ? 'Kap kapsulën' : 'Merr kapsulën';
 }
 
 // The card replaces the normal star hint only during a timed event. The
@@ -83,7 +88,7 @@ export function sampleLight(l, age, out) {
   out.x=l.fromX+(l.toX-l.fromX)*drift;
   out.z=l.fromZ+(l.toZ-l.fromZ)*drift;
   const lift=l.phase==='return' ? 1.55 : l.source==='drone' ? 0 : 1.34;
-  out.y=l.fromY+(.78-l.fromY)*drift+Math.sin(t*Math.PI)*lift;
+  out.y=l.fromY+((l.phase==='return' ? .78 : capsuleRestY)-l.fromY)*drift+Math.sin(t*Math.PI)*lift;
   return t;
 }
 
@@ -195,11 +200,11 @@ export function stepLight(s,input,dt) {
       // window by repeatedly swapping items.
       l.phase='cloud';
       l.age+=l.cloudAge;
-      l.x=s.player.x; l.y=.78; l.z=s.player.z;
+      l.x=s.player.x; l.y=capsuleRestY; l.z=s.player.z;
     } else if (l.age>=mistLifetime) endLight(l);
   }
   if (l.phase==='cloud') {
-    if (!s.starMist.glove.taken && near(s,l)) s.stamina=Math.max(0,s.stamina-dt*7);
+    if (!s.starMist.glove.taken && inMist(s)) s.stamina=Math.max(0,s.stamina-dt*7);
     if (l.age>=mistLifetime) endLight(l);
   } else if (l.phase==='return' && sampleLight(l,l.age,l)===1) endLight(l);
   return use ? {...input,use:false} : input;

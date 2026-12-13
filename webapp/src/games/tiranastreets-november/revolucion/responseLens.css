@@ -1,0 +1,71 @@
+/* All feedback sits beneath the controls. A hit has one colour and one
+   clock, even when the contact meter and the wet gauge are both active. */
+.rv-response,
+.rv-response > div {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.rv-response[hidden] { display: none; }
+.rv-response:not([hidden]) ~ .rv-live .rv-vignette[data-hit=true] {
+  box-shadow: inset 0 0 85px #29091542;
+}
+.rv-droplets {
+  opacity: var(--splashes);
+  background: radial-gradient(ellipse closest-side, transparent 73%, #4bd0ee18 91%, #239ace4d 125%);
+}
+.rv-droplets i {
+  position: absolute;
+  border-radius: 67% 49% 60% 65%;
+  background: radial-gradient(circle at 35% 22%, #fbfdff 0 6%, transparent 16%),
+    linear-gradient(#0a2a4055, #2d84b12a 45%, #b8fbffaf 95%);
+  box-shadow: 0 1px 1px #102b4580, inset -1px 1px 1px #92d1eb91;
+}
+.rv-mist-rim {
+  opacity: var(--mist);
+  background: radial-gradient(ellipse closest-side, transparent 35%, #e8ecef34 82%, #e2edf78f 134%);
+}
+.rv-response .rv-distress { opacity: var(--sting); }
+.rv-response .rv-contact-rim {
+  color: #ff7d5c;
+  opacity: var(--contact);
+  box-shadow: inset 0 0 9vmin #e843364a;
+}
+.rv-response[data-blocked=true] .rv-contact-rim {
+  color: #83edff;
+  box-shadow: inset 0 0 7vmin #28bad344;
+}
+.rv-contact-rim i {
+  position: absolute;
+  width: clamp(126px, 46vmin, 232px);
+  aspect-ratio: 1;
+  top: 50%;
+  left: 50%;
+  border-radius: 50%;
+  transform: translate(-50%,-50%) rotate(var(--bearing));
+}
+.rv-contact-rim i::before {
+  content: "";
+  display: block;
+  height: 100%;
+  box-sizing: border-box;
+  border: 5px solid transparent;
+  border-top-color: currentColor;
+  border-radius: 50%;
+  clip-path: polygon(9% 13%, 50% 0, 91% 13%, 50% 10%);
+}
+@media (prefers-reduced-motion:no-preference) {
+  .rv-droplets i { transform: translateY(calc((1 - var(--splashes)) * 9vmin)); }
+  .rv-droplets i:nth-child(3n) { transform: translateY(calc((1 - var(--splashes)) * 3vmin)); }
+  .rv-response .rv-distress::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(#56180277, transparent 32% 68%, #56180277);
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  .rv-droplets i { display: none; }
+  .rv-response .rv-contact-rim { box-shadow: none; }
+}

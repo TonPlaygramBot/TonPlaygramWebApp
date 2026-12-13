@@ -29,7 +29,7 @@ export function starStatus(s) {
   else for (const star of mist.stars) {
     if (star.cleared < 0 && (!target || distance2(star, s.player) < distance2(target, s.player))) target = star;
   }
-  const label = mist.glove.taken ? '★ ' + mist.score + '/' + mist.stars.length : 'Glove';
+  const label = mist.glove.taken ? 'Mjegull ' + mist.score + '/' + mist.stars.length : 'Glove';
   if (!target) return label + ' · Mist clear';
   const heading = Math.atan2(target.x - s.player.x, s.player.z - target.z) - view.yaw;
   const arrow = directions[(Math.round(heading * 4 / Math.PI) % 8 + 8) % 8];
@@ -43,7 +43,7 @@ function clearStar(s, mist, star) {
   mist.score++;
   s.boost += starSprint;
   s.events.push('pickup');
-  s.gearNotice = '★ ' + mist.score + '/' + mist.stars.length + ' · Sprint +' + starSprint + 's';
+  s.gearNotice = 'Mjegull ' + mist.score + '/' + mist.stars.length + ' · Sprint +' + starSprint + 's';
   s.gearNoticeTime = 1.8;
   nearbyActors(s.session.crowd, star, radius, a => {
     if (a.id === s.duel.partner || distance2(a, star) > radius ** 2) return;
@@ -61,7 +61,7 @@ export function stepStarMist(s, dt) {
   if (active && !mist.glove.taken && distance2(mist.glove, s.player) <= touch ** 2) {
     mist.glove.taken = true;
     s.events.push('pickup');
-    s.gearNotice = 'Builder’s glove · Touch the stars';
+    s.gearNotice = 'Builder’s glove · Clear the mist';
     s.gearNoticeTime = 2.5;
   }
   // Positions belong to the simulation clock so rendering and touch

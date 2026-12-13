@@ -9,7 +9,7 @@ export {KARTS};
 import { TIRANA_ROUTES } from './tirana-routes.mjs';
 import { resolveWallContact, resolveKartContact, damageRacer } from './collisions.mjs';
 import { resampleCircuit } from './grandRouteCore.mjs';
-import { pointAhead, cornerSpeedLimit, sampleCircuitDistance } from './circuitMetrics.mjs';
+import { circuitDistance, pointAhead, cornerSpeedLimit, sampleCircuitDistance } from './circuitMetrics.mjs';
 import { roadBumps, resetSuspension, stepSuspension } from './roadFeel.mjs';
 import { drivePedals } from './drivePedals.mjs';
 import { resetJump, stepJumps } from './jumpRamps.mjs';
@@ -213,7 +213,7 @@ export function createRacer(track, id, name, slot = 0, ai = false, startPose = n
     nextGate: 0,
     gates: 0,
     index,
-    progress: startPose ? 0 : (index - track.points.length) / track.points.length,
+    progress: startPose ? 0 : p.distance / track.length - 1,
     finished: false,
     finishTime: 0,
     collision: 0,
@@ -256,7 +256,7 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
     ? localTrackRival(r,track.id) : localBattleRival(r,options?.localBattleRivals);
   const localCircuit=options?.localTrackRivals===true&&!options?.localBattleRivals;
   const tactics=planRacecraft(r,{...n,width:n.width??track.width},racers,time,rivalDefensiveSide(role,track,n,r.speed),
-    !localCircuit||rivalMayStartPass(role,track,n,r.speed));
+    !localCircuit||rivalMayStartPass(role,track,n,r.speed),localCircuit&&role==='sprinter');
   const {lane,blocked}=tactics;
   const aiLane = (r.aiLane ?? n.lane) + (lane - (r.aiLane ?? n.lane)) * .055;
   const turn = wrapAngle(
@@ -326,6 +326,8 @@ export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivin
     }
     r.speed = 0; r.yawRate = 0; r.steering = 0; r.drifting = false;
     r.driftCharge = 0; r.turbo = 0; r.recoveryAt = time;
+    r.slipstream = 0;
+    if (r.telemetry) r.telemetry.draftActive = false;
     r.collisionSpin = 0; r.boosting = false; resetSuspension(r);
     r.brakeHold=0;r.reversing=false;r.aiStuckTime=0;resetJump(r,track);
     // Player index stays fixed; AI may retreat. Gates/laps never advance on recovery.
@@ -446,9 +448,12 @@ export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivin
     }
   }
   r.index = near.index;
-  r.progress = r.finished
-    ? LAPS + 1
-    : Math.max(-1, r.lap - 1) + near.index / count;
+  // Use a continuous distance for the timing tower and physical passes.
+  // Reversing over the line just after a lap starts must not add a lap.
+  const fraction = circuitDistance(track, near) / track.length;
+  const backAcrossLine = r.nextGate === 1 && near.index > count / 2;
+  r.progress = r.finished ? LAPS + 1 :
+    Math.max(-1, r.lap - 1) + fraction - (backAcrossLine ? 1 : 0);
 }
 export function stepRace(racers, track, dt, time, difficulty = 'street', options) {
   const localSteeringPolish=options?.localSteeringPolish===true;
@@ -470,7 +475,6 @@ export function stepRace(racers, track, dt, time, difficulty = 'street', options
     );
   }
   stepRaceItems(racers, track, dt, time, previousPositions);
-  stepSlipstream(racers, dt);
   // A second positional pass prevents multi-kart contacts from leaving bodies
   // interpenetrating or pushed through a track barrier.
   for (let pass = 0; pass < 2; pass++) {
@@ -483,6 +487,8 @@ export function stepRace(racers, track, dt, time, difficulty = 'street', options
         resolveWallContact(r, near, near.width ?? track.width, dt, false, localSteeringPolish);
       }
   }
+  // Use final contact state. A bump on the charge tick cancels the reward.
+  stepSlipstream(racers, dt, track);
 }
 export const standings = (racers) =>
   [...racers].sort(

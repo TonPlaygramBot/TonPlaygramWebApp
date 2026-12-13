@@ -12,6 +12,7 @@ import { canPlayNeon, linkPaint, neonActive, paintContact } from './neon.mjs';
 
 
 import { startLight } from './mistLight.mjs';
+import { contactResponse } from './playerResponse.mjs';
 import { createDroneState, markStreet, followBursts, novaPulses, pulseInterval, novaStock, statusLabel } from './streetStatus.mjs';
 export { novaPulses };
 export const chainWindow = 4;
@@ -113,6 +114,8 @@ function report(s, a, result, contact, points = 0) {
     if (d.sounds.length >= 24) d.sounds.shift();
     d.sounds.push(e);
   }
+  if (e.target === -1 && a.kind === 'pad' && (result === 'blocked' || result === 'hit' && a.variant !== 'mist'))
+    contactResponse(s.feedback,e.dx,e.dz,result === 'blocked');
   if (a.author === -1 || e.target === -1) {
     d.last = e;
     const feedback = e.panelReset ? 'Shield resting' :

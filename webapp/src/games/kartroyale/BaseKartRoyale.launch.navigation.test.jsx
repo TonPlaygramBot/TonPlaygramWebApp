@@ -8,7 +8,7 @@ vi.mock('./simulation.mjs',async importOriginal=>{
 });
 vi.mock('./renderer',()=>({KartRenderer:class{
  constructor(_host,onFrame,onFinish){harness.game=this;this.input={};this.combatInput={reload:false};this.onFrame=onFrame;this.onFinish=onFinish;}
- load=vi.fn(async()=>{});setColor=vi.fn();setKart=vi.fn();setQuality=vi.fn();setCameraMode=vi.fn();
+ load=vi.fn(async()=>{});setColor=vi.fn();setKart=vi.fn();setQuality=vi.fn();setRoadWeather=vi.fn();setCameraMode=vi.fn();
  networkInput=vi.fn(()=>this.input);networkState=vi.fn();showGarage=vi.fn();startLocal=vi.fn();startCaptainDuel=vi.fn();startFirstBattleCareer=vi.fn();startDriftBattleCareer=vi.fn();startCombatRace=vi.fn();queueCombatReload=vi.fn();queueCombatPulse=vi.fn();pause=vi.fn();clearInput=vi.fn(()=>{this.input={};this.combatInput={reload:false};});destroy=vi.fn();
 }}));
 vi.mock('./audio',()=>({KartAudio:class{unlock(){}update(){}silence(){}beep(){}destroy(){}setMuted(){}}}));
@@ -228,5 +228,37 @@ it('locks Kthesa te ura until Vija e parë, persists drift XP once, and replays 
   await act(async()=>harness.game.onFinish(result));
   expect(localStorage.getItem(key)).toBe(battle);
   expect(sessionStorage.length).toBe(0);
+ }finally{await act(async()=>root.unmount());host.remove();localStorage.clear();}
+});
+
+it('filters the local circuits without accents, starts the chosen wet race, and keeps marks off the dry card',async()=>{
+ localStorage.clear();
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ try {
+  await act(async()=>root.render(<BaseKartRoyale/>));
+  const click=selector=>act(async()=>host.querySelector(selector).click());
+  await click('[aria-label="Browse circuits"]');
+  const search=host.querySelector('[aria-label="Find a circuit"]');
+  await act(async()=>{
+   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(search,'rruga e kavajes');
+   search.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  const matches=host.querySelectorAll('.rr-circuit-list button');
+  expect(matches.length).toBeGreaterThan(0);expect(matches.length).toBeLessThan(TRACKS.length);
+  await act(async()=>matches[0].click());
+  expect(host.querySelector('.kr-modal')).toBeNull();
+  await click('[aria-label="Rain on asphalt"]');
+  expect(harness.game.setRoadWeather).toHaveBeenLastCalledWith('rain');
+  await click('.rr-local-launch');
+  expect(harness.game.startLocal).toHaveBeenCalledWith('tirana-kavaja-center','pro',false);
+  const lap={valid:true,clean:true,time:40,sectors:[10,10,10,10]};
+  const telemetry={completed:3,laps:[lap,lap,lap],bestLap:40,topSpeed:31,driftDistance:4,draftSeconds:0};
+  const result={trackId:'tirana-kavaja-center',playerId:'me',elapsed:121,racers:[{id:'me',name:'Me',finishTime:121,finished:true,telemetry}]};
+  await act(async()=>harness.game.onFinish(result));
+  expect(host.querySelector('.rr-lap-review tbody').rows.length).toBe(3);
+  await clickText(host,'BACK TO GARAGE');
+  expect(host.querySelector('.rr-circuit-tools [aria-label="3 of 3 marks"]')).not.toBeNull();
+  await click('[aria-label="Rain on asphalt"]');
+  expect(host.querySelector('.rr-circuit-tools [aria-label="0 of 3 marks"]')).not.toBeNull();
  }finally{await act(async()=>root.unmount());host.remove();localStorage.clear();}
 });

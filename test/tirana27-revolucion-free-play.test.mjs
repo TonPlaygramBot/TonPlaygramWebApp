@@ -213,7 +213,7 @@ test('glove and camera-directed star use exclusive F input, then yield to the ra
   Object.assign(s.player,{x:l.x,z:l.z});
   assert.equal(lightPrompt(s),'');
   s.starMist.glove.taken=true;
-  assert.equal(lightPrompt(s),'Merr yllin');
+  assert.equal(lightPrompt(s),'Merr kapsulën');
   assert.equal(stepLight(s,use,1/60).use,false);
   assert.equal(l.phase,'held');
   s.session.camera.yaw=Math.PI/2;

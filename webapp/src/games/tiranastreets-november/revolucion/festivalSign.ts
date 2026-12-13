@@ -3,8 +3,8 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { festivalColors } from './artActions.mjs';
 
-// A festival light stick with nine star-shaped LEDs repeated around all sides.
-// The star faces share a texture and change tint on each skyline beat.
+// A festival light stick with nine circular LEDs repeated around all sides.
+// The lenses share a texture and change tint on each skyline beat.
 function lens() {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 128;
@@ -17,7 +17,7 @@ function lens() {
   c.fillRect(0, 0, 128, 128);
   c.beginPath();
   for (let i = 0; i < 10; i++) {
-    const r = i % 2 ? 22 : 49;
+    const r = 34;
     c.lineTo(64 + r * Math.sin(i * Math.PI / 5), 67 - r * Math.cos(i * Math.PI / 5));
   }
   c.closePath();

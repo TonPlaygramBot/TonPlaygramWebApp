@@ -31,7 +31,7 @@ test('the glove belongs to live Turi, separate from Story, bonus and worn protec
     assert.ok(s.gearPickups.every(p => !p.taken));
     assert.ok(!s.cheer.taken);
     assert.equal(s.session.item.phase,'loose');
-    assert.match(s.gearNotice,/Touch the stars/);
+    assert.match(s.gearNotice,/Clear the mist/);
     visit(s,glove);
     assert.equal(s.events.filter(e => e === 'pickup').length,1);
   }
@@ -53,7 +53,7 @@ test('star hints rotate with the view, and spectators and zero ticks cannot clai
   stepStarMist(s,0);
   assert.deepEqual(s.starMist,paused);
   visit(s,glove);
-  assert.match(starStatus(s),/★ 0\/3/);
+  assert.match(starStatus(s),/Mjegull 0\/3/);
   view.kind = 'spectator';
   visit(s,stars[0]);
   assert.equal(s.starMist.score,0);

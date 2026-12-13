@@ -36,7 +36,7 @@ test('production touch controls preserve two-thumb chords and release every poin
     assert.equal(document.querySelector('.kart-center-control').textContent,'BRAKE');
     assert.equal(document.querySelector('.kart-item').disabled,true);
     await render(false,{raceItem:'rocket'});
-    assert.equal(document.querySelector('.kart-item').getAttribute('aria-label'),'Use rocket pickup');
+    assert.equal(document.querySelector('.kart-item').getAttribute('aria-label'),'Lock arcade rocket on rival ahead');
     await event('.kart-item','pointerdown',19);assert.equal(held.read().useItem,true);
     await event('.kart-item','pointercancel',19);assert.equal(held.read().useItem,false);
     await event('.kart-item','pointerdown',20);assert.equal(held.read().useItem,true);
@@ -58,7 +58,9 @@ test('production touch controls preserve two-thumb chords and release every poin
     assert.ok(document.querySelector('.kart-boost .kart-boost-pickup'));
     assert.equal(document.querySelector('.kart-boost i').style.width,'72%');
     await render(false,{drifting:true,driftCharge:1.2});
-    assert.equal(document.querySelector('.kart-boost span').textContent,'SUPER');
+    assert.equal(document.querySelector('.kart-drift small').textContent,'SUPER');
+    assert.equal(document.querySelector('.kart-drift span').textContent,'RELEASE');
+    assert.equal(document.querySelector('.kart-boost span').textContent,'BOOST');
     await render(false);await event('.kart-gas','pointerdown',4);
     await act(()=>dom.window.dispatchEvent(new dom.window.Event('blur')));assert.equal(held.read().throttle,false);
     await event('.kart-drift','pointerdown',5);await act(()=>root.unmount());assert.equal(held.read().drift,false);

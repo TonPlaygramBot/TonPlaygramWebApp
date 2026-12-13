@@ -1,0 +1,122 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { KartAudio } from './audio';
+import { driveMix, motorFamily, motorWave, rivalMix } from './kartDriveAudio';
+import type { Frame } from './renderer';
+import type { Racer } from './simulation.mjs';
+
+const track = {surface: 'asphalt'} as Frame['track'];
+function racer(fields: Partial<Racer> = {}) {
+  return {id:'p', kartId:'apex', speed:23, x:0, z:0, yaw:0, ...fields} as Racer;
+}
+function frame(fields: Partial<Frame> = {}) {
+  return {track, time:1, speed:23, racers:[racer()], throttle:.75, countdown:0,
+    powertrain:{rpm:7300, gear:4, shift:0, shiftId:2}, boostEvent:0, impactId:0, ...fields} as Frame;
+}
+
+describe('race drivetrain', () => {
+  it('assigns a distinct bounded waveform to each kart family', () => {
+    const ctx = {createPeriodicWave:(real: Float32Array, imag: Float32Array) =>
+      [...real, ...imag]} as unknown as BaseAudioContext;
+    const waves = ['apex','ooli','trail-03','ion-02'].map(id => motorWave(ctx, motorFamily(id)));
+    expect(new Set(waves.map(w => JSON.stringify(w))).size).toBe(4);
+    for (const id of ['photon', 'vortex', 'aegis', 'ion-02', 'forge-06']) expect(motorFamily(id)).toBe('electric');
+  });
+
+  it('keeps electric pitch tied to speed across RPM changes and responds to regeneration', () => {
+    const player = racer({kartId:'photon'});
+    const a = driveMix(frame(), player);
+    const b = driveMix(frame({powertrain:{rpm:4200, gear:5, shift:.11, shiftId:3}}), player);
+    expect(a.pitch).toBe(b.pitch);
+    expect(a.engine).toBe(b.engine);
+    expect(a.flutter).toBe(0);
+    expect(driveMix(frame({speed:34}), player).pitch).toBeGreaterThan(a.pitch);
+    expect(driveMix(frame(), {...player, braking:true}).whine).toBeGreaterThan(a.whine);
+    expect(driveMix(frame({speed:0}), player).engine).toBe(0);
+  });
+
+  it('shapes exhaust and wind from the grid, gear changes, drafting and manual boost', () => {
+    const a = driveMix(frame(), racer());
+    const shift = driveMix(frame({powertrain:{rpm:4200, gear:5, shift:.11, shiftId:3}}), racer());
+    expect(shift.pitch).toBeLessThan(a.pitch);
+    expect(shift.engine).toBeLessThan(a.engine);
+    expect(driveMix(frame({throttle:0}), racer()).filter).toBeLessThan(a.filter);
+    expect(driveMix(frame({countdown:3}), racer()).engine).toBeGreaterThan(0);
+    expect(driveMix(frame({retired:true}), racer()).engine).toBe(0);
+    expect(driveMix(frame({slipstream:1.2}), racer()).wind).toBeLessThan(a.wind);
+    expect(driveMix(frame(), racer({boosting:true})).wind).toBeGreaterThan(a.wind);
+  });
+
+  it('samples puddles only on a wet road, with grounded rear tyres', () => {
+    const wet = frame({wetRoad:true});
+    // At this pose one rear tyre crosses the shader's first wet patch.
+    const through = racer({x:10.5,z:1.5});
+    expect(driveMix(wet, through).water).toBeGreaterThan(.6);
+    expect(driveMix(frame(), through).water).toBe(0);
+    expect(driveMix(wet, through).grit).toBeGreaterThan(driveMix(frame(), through).grit);
+    const flight = driveMix({...wet,airborne:true,tireSlip:1},through);
+    expect([flight.water,flight.grit,flight.rolling,flight.tire]).toEqual([0,0,0,0]);
+  });
+
+  it('pans towards the on-screen side and lowers pitch as a rival recedes', () => {
+    const player = racer();
+    const approach = rivalMix(player,racer({speed:32,x:-1,z:-6}));
+    const departing = rivalMix(player,racer({speed:32,x:-1,z:6}));
+    expect(approach.pan).toBeGreaterThan(0);
+    expect(approach.pitch).toBeGreaterThan(departing.pitch);
+    expect(approach.volume).toBe(departing.volume);
+    expect(rivalMix(racer({yaw:Math.PI}),racer({x:-1,z:0})).pan).toBeLessThan(0);
+    expect(rivalMix(player,racer({x:40})).volume).toBe(0);
+  });
+});
+
+function param() {
+  return {value:0, setValueAtTime:vi.fn(), setTargetAtTime:vi.fn(),
+    linearRampToValueAtTime:vi.fn(), exponentialRampToValueAtTime:vi.fn()};
+}
+function node() {
+  return {connect:vi.fn(), disconnect:vi.fn(), stop:vi.fn(), start:vi.fn(), gain:param(),
+    frequency:param(), detune:param(), playbackRate:param(), Q:param(), setPeriodicWave:vi.fn(),
+    threshold:param(), knee:param(), ratio:param()};
+}
+class TestAudio {
+  // No StereoPanner in this test. A mono-only browser must keep driving audio.
+  currentTime=0; sampleRate=12000; state='running';
+  sources:ReturnType<typeof node>[]=[];
+  createOscillator=()=>{const s=node();this.sources.push(s);return s;};
+  createBufferSource=this.createOscillator;
+  createBuffer=()=>({getChannelData:()=>new Float32Array(this.sampleRate)});
+  createGain=node; createBiquadFilter=node; createDynamicsCompressor=node;
+  createPeriodicWave=vi.fn(()=>({}));
+  close=vi.fn(async()=>{});
+}
+
+afterEach(()=>vi.unstubAllGlobals());
+
+describe('Web Audio lifecycle', () => {
+  it('keeps a fixed driving graph, caps simultaneous effects and suppresses duplicate events across pauses', () => {
+    const ctx=new TestAudio();
+    vi.stubGlobal('AudioContext', function(){return ctx;});
+    const sound = new KartAudio();
+    sound.unlock();
+    const loops=ctx.sources.length;
+    sound.unlock();
+    sound.update(frame(),true);
+    expect(ctx.sources).toHaveLength(loops);
+    const boosted=frame({time:2,boostEvent:1,turbo:1});
+    sound.update(boosted,true);
+    expect(ctx.sources).toHaveLength(loops+3);
+    sound.update(boosted,true);
+    expect(ctx.sources).toHaveLength(loops+3);
+    for(let i=0;i<25;i++)sound.beep();
+    expect(ctx.sources).toHaveLength(loops+12);
+    sound.silence();
+    sound.update(boosted,true);
+    sound.setMuted(true);
+    sound.beep();
+    expect(ctx.sources).toHaveLength(loops+12);
+    expect(ctx.createPeriodicWave).toHaveBeenCalledTimes(1);
+    sound.destroy();
+    expect(ctx.sources.every(source=>source.stop.mock.calls.length)).toBe(true);
+    expect(ctx.close).toHaveBeenCalledTimes(1);
+  });
+});
