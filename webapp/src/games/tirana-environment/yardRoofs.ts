@@ -5,6 +5,7 @@ export type HouseShell = {
   id:string; p:number[][]; h:number; heightSource?:string; roofShape?:string|null;
   roofHeight?:number|null; tags?:Record<string,string>
 };
+export type RoofSite = [HouseShell,number,(readonly number[])?];
 
 const roofs = [0xb35839,0xb55d42,0x954330,0xc26d4c,0x995343,0x8b4634];
 
@@ -40,14 +41,90 @@ export function roofFor(b:HouseShell, seed:number) {
   return {eaves,ends,first,tint:roofs[(seed>>>6)%roofs.length]};
 }
 
+// Each section describes drop, inset toward the wall and relative luminance.
+// Keep the drip edge and the bottom of the soffit identical across LOD changes.
+const plainEave = [[0,0,.21],[.095,0,.13],[.394,1.04,.41]];
+const channel = [[0,0,.24],[.04,.01,.19],[.062,.24,.062],[.079,.24,.041],
+  [.095,0,.47],[.142,.04,.26],[.174,.26,.075],[.394,1.04,.41]];
+
+// The compiler stores the street boundary with the house on its left.
+// Locate its matching eave independently of the building ring's winding.
+function streetEdge(eaves:number[][],row:readonly number[]) {
+  const [ax,az,bx,bz]=row, dx=bx-ax,dz=bz-az,len=Math.hypot(dx,dz);
+  return eaves.findIndex((a,i)=>{
+    const b=eaves[(i+1)%4];
+    const x=b[0]-a[0], z=b[2]-a[2];
+    if (Math.abs(x*dx+z*dz)<.992*len*Math.hypot(x,z)) return false;
+    const gap=((a[2]+b[2]-az-bz)*dx-(a[0]+b[0]-ax-bx)*dz)/(2*len);
+    return gap>1 && gap<4.1;
+  });
+}
+
+/** Small stucco or brick vent on the street slope. Interpolate the flashing
+ * on the actual roof triangle, including for slightly skewed footprints. */
+function appendVent(a:number[],b:number[],peak:number[],seed:number,x0:number,z0:number,
+  points:number[],colors:number[],uv:number[]) {
+  const dx=b[0]-a[0], dz=b[2]-a[2], span=Math.hypot(dx,dz), ux=dx/span, uz=dz/span;
+  // Local u follows the eave. The sign of depth distinguishes the two windings.
+  const along=(peak[0]-a[0])*ux+(peak[2]-a[2])*uz;
+  const depth=(peak[0]-a[0])*uz-(peak[2]-a[2])*ux;
+  const rise=peak[1]-a[1];
+  if (Math.abs(depth)<2 || rise<.6) return;
+  const t=.5+((seed>>>8)%4)*.04, v=t*depth;
+  const u=t*along+(1-t)*span*(.35+((seed>>>11)%7)*.05);
+  // Check both sides of the foot against the inclined hip tiles. Never
+  // bridge two slopes, even on a short, near-square roof.
+  for (const f of [(v-.45)/depth,(v+.45)/depth]) {
+    if (f<=0 || f>=1 || u-.53<f*along || u+.53>f*along+(1-f)*span) return;
+  }
+  const y=a[1]+t*rise, slope=rise/depth;
+  const top=Math.min(a[1]+2.08,y+.88+((seed>>>15)%4)*.09);
+  const masonry=[0xc3ab8c,0xad6045,0xddd0ad,0x94503c][(seed>>>17)%4];
+  const metal=0x545c5c, lip=seed&4 ? 0x9e4831 : 0xe1d3b6;
+  const c=new T.Color();
+  function ring(w:number,d:number,h:number,incline=0) {
+    return [[-w,-d],[w,-d],[w,d],[-w,d]].map(([du,dv])=>[
+      a[0]-x0+ux*(u+du)+uz*(v+dv), h+incline*dv,
+      a[2]-z0+uz*(u+du)-ux*(v+dv)
+    ]);
+  }
+  function emit(q:number[],gain:number) {
+    points.push(q[0],q[1],q[2]);
+    uv.push(.02,.03);
+    colors.push(c.r*gain,c.g*gain,c.b*gain);
+  }
+  let base=ring(.35,.31,y-.018,slope);
+  function course(next:number[][],tint:number,lo=1,hi=1) {
+    c.setHex(tint);
+    for (let i=0;i<4;i++) {
+      const j=(i+1)%4;
+      emit(base[i],lo);emit(base[j],lo);emit(next[j],hi);
+      emit(base[i],lo);emit(next[j],hi);emit(next[i],hi);
+    }
+    base=next;
+  }
+  course(ring(.35,.31,y+.022,slope),metal);
+  course(ring(.232,.19,y+.042,slope),metal,.86,.54);
+  course(ring(.232,.19,top-.32),masonry,.58,1.12);
+  course(ring(.28,.238,top-.285),masonry,.47,1);
+  course(ring(.28,.238,top-.226),lip);
+  course(ring(.211,.17,top-.216),lip);
+  course(ring(.211,.17,top-.115),0x2b2c29,.86,.45);
+  course(ring(.32,.277,top-.101),metal,.32,.66);
+  course(ring(.32,.277,top-.05),lip);
+  course(ring(.247,.207,top),lip);
+  for(const i of [0,1,2,0,2,3]) emit(base[i],1.1);
+}
+
 /** Local metre UVs keep individual clay tiles at a consistent scale. */
-export function roofGeometry(sites:Array<[HouseShell,number]>,x0:number,z0:number,near=false) {
+export function roofGeometry(sites:RoofSite[],x0:number,z0:number,near=false) {
   const points:number[]=[],uv:number[]=[],colors:number[]=[];
   const c=new T.Color();
-  for (const [b,seed] of sites) {
+  for (const [b,seed,gate] of sites) {
     const roof=roofFor(b,seed);
     if (!roof) continue;
     const {eaves,ends,first,tint}=roof;
+    const front=near && gate?.[6] && gate[7]===seed ? streetEdge(eaves,gate) : -1;
     c.setHex(tint);
     for (let i=0;i<4;i++) {
       const k=(first+i)%4;
@@ -96,24 +173,31 @@ export function roofGeometry(sites:Array<[HouseShell,number]>,x0:number,z0:numbe
       };
       cap(ends[0],ends[1]);
       for(let i=0;i<4;i++)cap(eaves[(first+i)%4],ends[i===0||i===3?0:1],.17);
+      if (front>=0 && (seed>>>5)%3===0) {
+        const peak=ends[(front+4-first)%4<2?1:0];
+        appendVent(eaves[front],eaves[(front+1)%4],peak,seed,x0,z0,points,colors,uv);
+      }
     }
     // The fine building cell and its parapet can appear after the yard.
     // Join each eave back to the actual shell, even before the parapet loads.
+    const profile=front>=0 ? channel : plainEave;
     for(let i=0;i<4;i++) {
       const j=(i+1)%4;
       const a=eaves[i], f=eaves[j], inward=eaves[(i+2)%4];
       const cross=(f[0]-a[0])*(inward[2]-a[2])-(f[2]-a[2])*(inward[0]-a[0]);
       const soffit=(k:number, level:number)=>{
         const q=eaves[k], b0=b.p[k];
-        const inset=level===2?1.04:0;
-        points.push(q[0]+(b0[0]-q[0])*inset-x0,q[1]-[0,.095,.394][level],
+        const [drop,inset,shade]=profile[level];
+        points.push(q[0]+(b0[0]-q[0])*inset-x0,q[1]-drop,
           q[2]+(b0[1]-q[2])*inset-z0);
         uv.push(.02,.03);
-        const shade=level===0 ? .21 : level===1 ? .13 : .41;
-        colors.push(shade,shade*.84,shade*.64);
+        if (profile===channel && level>1 && level<6) {
+          if (seed&8) colors.push(shade*.78,shade*.91,shade);
+          else colors.push(shade,shade*.66,shade*.46);
+        } else colors.push(shade,shade*.84,shade*.64);
       };
       const l=cross>0?i:j, r=cross>0?j:i;
-      for(const t of [0,1]) {
+      for(let t=0;t<profile.length-1;t++) {
         soffit(l,t);soffit(r,t);soffit(l,t+1);
         soffit(l,t+1);soffit(r,t);soffit(r,t+1);
       }

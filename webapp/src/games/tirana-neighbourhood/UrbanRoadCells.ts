@@ -8,8 +8,8 @@ import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {cutChannels,surfaceGeometry} from '../tirana-environment/riverGeometry';
 import {roadBendCaps,roadRing,generatedPavingRing,splitRoadCells,clipRingToBounds,type Road} from '../tirana-environment/roadSurfaceCore.mjs';
-import {ASPHALT_WEAR_GLSL,streetWearBands,warpAsphaltUV} from '../tirana-environment/asphaltWear.mjs';
-import {alignPavement,pavementFrame,PAVEMENT_FINISH_GLSL} from '../tirana-environment/pavementFinish.mjs';
+import {asphaltFinish,ASPHALT_WEAR_GLSL,streetWearBands,warpAsphaltUV} from '../tirana-environment/asphaltWear.mjs';
+import {alignPavement,pavementFinish,pavementFrame,PAVEMENT_FINISH_GLSL} from '../tirana-environment/pavementFinish.mjs';
 import {URBAN_ASPHALT} from '../tirana-environment/urbanDaylight.mjs';
 import {cutRoads,prepareRoadSurfaceIndex} from '../tirana-environment/roadSurfaceRegistry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -80,6 +80,39 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
      vec3 palette; vec2 tile; float stagger;
      float across=vCorridorMaterial.y;
      float aa=clamp(fwidth(across),.001,.5);
+     if(style>25.5){
+      // Surface selection is per clipped side. Asphalt paths and verge
+      // strips have no regular joints. Pavers retain the granite edge.
+      if(style<26.5||(style>28.5&&style<29.5)){
+       // Opposing carriageways can share a narrow untiled central verge.
+       // World-space grain gives both donors identical depth-tie colours.
+       float grain=urbanMottle(metres*4.6)-.5;
+       float detail=0.;
+       if(pixel<.023){
+        vec2 uv=metres*79.;
+        vec2 f=fract(uv);
+        f=f*f*(3.-2.*f);
+        vec2 seed=fract(floor(uv)*mat2(.167,.821,-.713,.369));
+        vec4 x=fract(seed.x+vec4(0.,.167,-.713,-.546));
+        vec4 y=fract(seed.y+vec4(0.,.821,.369,1.19));
+        vec4 grit=fract((x*(y+.423)+y*(x+.423))*17.6)-.5;
+        vec2 row=mix(grit.xz,grit.yw,f.x);
+        detail=mix(row.x,row.y,f.y)*(1.-smoothstep(.004,.023,pixel));
+       }
+       if(style<26.5)return vec3(.47,.53,.62)*(1.+.23*grain+.26*detail);
+       return vec3(.79,.725,.64)*(.99+.27*grain+.67*detail);
+      }
+      if(style>29.5){
+       float grain=urbanMottle(metres*4.6);
+       vec2 stone=stoneBond(metres,metresAA,vec2(.09,.075),.5);
+       return vec3(1.04,.97,.87)*(.91+.16*grain-.27*stone.x+.58*stone.y);
+      }
+      bool sett=style<27.5;
+      vec2 unit=sett?vec2(.173,.128):vec2(.28,.14);
+      vec2 bond=stoneBond(metres,metresAA,unit,.5);
+      vec3 stone=sett?vec3(1.09,1.12,1.15):vec3(1.29,1.24,1.17);
+      return stone*(1.-.48*bond.x+(sett?.47:.25)*bond.y);
+     }
      if(style>21.5 && style<22.5){
       float tread=fract(across);
       float face=1.-smoothstep(.06,.09+aa,tread);
@@ -144,6 +177,16 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
      float across=abs((vCorridorMaterial.y-127.0)/127.0);
      float shoulder=smoothstep(.76,1.0,across);
      vec3 tone;
+     if(style>25.5){
+      float grade=style>28.5?style-28.:style-25.;
+      vec3 tint=style>28.5?vec3(1.034,1.019,.992):vec3(1.);
+      if(grade<1.5)return tint*vec3(.85,.88,.925)*(1.-.10*shoulder);
+      if(grade<2.5)return tint*vec3(.97,.99,1.)*(1.-.15*shoulder);
+      // Dust and faded binder are anchored in world metres, so adjacent
+      // segments continue through tile boundaries and daylight changes.
+      float grain=urbanMottle(metres*3.7);
+      return tint*vec3(1.15,1.09,1.025)*(.86+.29*grain-.25*shoulder);
+     }
      if(style<.5)tone=vec3(1.);
      else if(style>24.5)tone=vec3(.92,.946,.975);
      else if(style>23.5)tone=vec3(1.11,1.07,1.02);
@@ -205,31 +248,60 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
     }
     float weathering=urbanMottle(vUrbanSurface);
     ${pavement?`vec2 tilePoint=vPaving.z>.5 && vPaving.z<1.5 ? vec2(vPaving.x,vCorridorMaterial.y/48.-.352) : vUrbanSurface;
+    bool untiled=(surfaceId>25.5&&surfaceId<26.5)||(surfaceId>28.5&&surfaceId<29.5);
     vec2 pavementTilt;
     vec3 tone=tiranaPavingEdge(urbanCorridorTone(tilePoint),vPaving.xy,vPaving.z,vCorridorMaterial.y/48.,pavementTilt);
+    vec2 footprint=fwidth(tilePoint);
+    if(surfaceId>26.5&&surfaceId<28.5&&vCorridorMaterial.y>17.5){
+     // Edge bevels in the same staggered bond as the diffuse joints.
+     vec2 unit=surfaceId<27.5?vec2(.173,.128):vec2(.28,.14);
+     vec2 uv=tilePoint/unit;
+     uv.x+=.5*mod(floor(uv.y),2.);
+     vec2 edge=fract(uv)-.5;
+     float fade=1.-smoothstep(.005,.025,max(footprint.x,footprint.y));
+     pavementTilt-=sign(edge)*smoothstep(vec2(.408),vec2(.49),abs(edge))*.26*fade;
+    }
     #ifdef USE_MAP
-      // Keep the scanned aggregate and soften its baked square grid below
-      // the new road-aligned joints. Leave all other paths untouched.
-      diffuseColor.rgb=mix(diffuseColor.rgb,diffuse*vec3(.315,.294,.267),.39*step(.5,vPaving.z));
+      // Suppress the square grid baked into the original slab texture
+      // beneath smaller stonework and remove it under untiled paths.
+      float coverage=untiled?1.:surfaceId>25.5?.79:.39*step(.5,vPaving.z);
+      diffuseColor.rgb=mix(diffuseColor.rgb,diffuse*vec3(.315,.294,.267),coverage);
     #endif`:
     'vec3 tone=urbanCorridorTone(vUrbanSurface);'}
     diffuseColor.rgb*=(1.0+urbanWear*(weathering-.60))*tone;`);
   if(pavement){
-   shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+   shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',`vec3 pavementUp=normal;
+    #include <normal_fragment_maps>
     #ifdef USE_NORMALMAP_TANGENTSPACE
+     if(surfaceId>25.5)normal=mix(normal,pavementUp,untiled?1.:.74);
      normal=normalize(normal+tbn*vec3(pavementTilt,0.));
-    #endif`);
+    #endif`).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+    if(untiled)roughnessFactor=roughness;`);
   }else{
    shader.fragmentShader=shader.fragmentShader
    .replace('#include <color_fragment>',`#include <color_fragment>
     vec2 trafficWear=tiranaAsphaltWear(vUrbanSurface,vCorridorMaterial.y/127.-1.,vStreetBands);
+    float finishGrade=vCorridorMaterial.x-(vCorridorMaterial.x>28.5?28.:25.);
+    float blend=0.;
+    if(finishGrade>.5){
+     blend=finishGrade<1.5?.72:finishGrade<2.5?.24:0.;
+     #ifdef USE_MAP
+      // Dampen the recurring baked fissure on the smoother surfaces.
+      diffuseColor.rgb=mix(diffuseColor.rgb,diffuse*vec3(.34,.33,.32),blend);
+     #endif
+     trafficWear=mix(trafficWear,vec2(1.),blend*.72);
+     trafficWear.y*=finishGrade<1.5?.91:finishGrade<2.5?.97:1.03;
+    }
     diffuseColor.rgb*=trafficWear.x;`)
+   .replace('#include <normal_fragment_maps>',`vec3 asphaltUp=normal;
+    #include <normal_fragment_maps>
+    if(blend>0.)normal=normalize(mix(normal,asphaltUp,blend*.65));`)
    .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
     roughnessFactor*=trafficWear.y;`);
    shader.fragmentShader=warpAsphaltUV(shader.fragmentShader,T.ShaderChunk,'vUrbanSurface','vStreetBands');
   }
  };
- material.customProgramCacheKey=()=> `tirana-shared-street-weathering-v10-${pavement?'pavement':'asphalt'}`;
+ material.customProgramCacheKey=()=> `tirana-shared-street-weathering-v11-${pavement?'pavement':'asphalt'}`;
 }
 
 /** One surface owner for the complete city. Cheap asphalt reaches the horizon;
@@ -334,7 +406,7 @@ export class UrbanRoadCells {
      const r=roads[index],ring=roadRing(r,r.w,.06,this.bends),style=streetSurfaceStyle(r);
      if(ring){const positions=r.walk?walk:drive,y=r.bridge?.16:r.walk?.071:.09;
       const lateral=streetProjection(r,style);
-      const packedStyle=style+32*streetWearBands(r,style);
+      const packedStyle=r.walk?pavementFinish(r,style):asphaltFinish(r,style)+32*streetWearBands(r,style);
       for(let i=1;i<ring.length-1;i++){
        const [a,b,c]=[ring[0],ring[i],ring[i+1]],face=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])>0?[a,c,b]:[a,b,c];
        yield* this.appendSurface(root,positions,!!r.walk,face[0],face[1],face[2],y,r.walk?walkStyles:driveStyles,packedStyle,lateral);
@@ -389,8 +461,10 @@ export class UrbanRoadCells {
      for(const polygon of this.clip(ring,cell))for(const dry of cutChannels(polygon[0],polygon.slice(1)))
       for(const cleared of cutRoads(dry)){
        const geometry=drapeGeometry(surfaceGeometry(cleared,.075,PAVEMENT_REPEAT_METRES),PAVEMENT_REPEAT_METRES);
-       const styles=new Uint8Array(geometry.getAttribute('position').count*2),style=streetSurfaceStyle(r,true);
-       const pos=geometry.getAttribute('position'),projection=streetProjection(r,style);
+       const styles=new Uint8Array(geometry.getAttribute('position').count*2),base=streetSurfaceStyle(r,true);
+       const pos=geometry.getAttribute('position'),projection=streetProjection(r,base);
+       const right=projection&&pos.count?pos.getX(0)*projection.x+pos.getZ(0)*projection.z+projection.bias>0:undefined;
+       const style=pavementFinish(r,base,right);
        for(let v=0;v<pos.count;v++){
         styles[2*v]=style;
         let encoded=127;

@@ -1,3 +1,20 @@
+// The remaining six asphalt finish IDs encode the three source-backed
+// conditions on the two generic base colours (ordinary and residential).
+// OSM smoothness describes ride quality. It guides our visual wear only.
+export function asphaltFinish(road,style) {
+ const tags=road.tags;
+ if((style!==0&&style!==23)||tags?.surface!=='asphalt'||road.walk||road.cycle||
+    road.bridge||road.tunnel||Number(road.layer??tags.layer??0)!==0||tags.covered==='yes')return style;
+ const condition=tags.smoothness;
+ const start=style===23?29:26;
+ switch(condition){
+  case 'excellent':return start;
+  case 'good':return start+1;
+  case 'intermediate':case 'bad':case 'very_bad':case 'horrible':return start+2;
+  default:return style;
+ }
+}
+
 // The bottom five bits of the existing material byte name the finish. The
 // remaining bits can identify a polishing pattern without adding any vertices,
 // district attributes, decals or lane paint. Pattern 7 is a wide single lane.
