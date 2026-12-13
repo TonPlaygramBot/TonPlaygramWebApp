@@ -116,6 +116,39 @@ test('metadata bodies point only to localized inventory resources', async (t) =>
   assert.equal(manifest.urlMap[`${base}/api/files/data-alias`], manifest.urlMap[`${base}/api/files/data`]);
 });
 
+test('frozen metadata uses the reviewed filtered source before local URL rewrites', async (t) => {
+  const { base, outputDir } = await fixture(t, { '/chair.bin': { body: 'chair' } });
+  const url = `${base}/files/room-chair`;
+  const model = `${base}/chair.bin`;
+  const body = { '1k': { url: model }, '4k': { url: `${base}/unused.bin` } };
+  const inventory = {
+    groups: [{ id: 'chair', candidates: [model] }],
+    metadataRequests: [{ url, body }],
+    filterMetadata: (source, urls) => Object.fromEntries(Object.entries(source).filter(([, item]) => urls.has(item.url)))
+  };
+  const digest = (json) => sha256(`${JSON.stringify(json, null, 2)}\n`);
+  const sourcePins = { [model]: sha256('chair') };
+  const run = () => vendorInventory(inventory, { outputDir, frozenLockfile: true, sourcePins, retries: 0 });
+  const missing = await run();
+  assert.equal(missing.complete, false);
+  assert.match(missing.failures[0].error, /not in the frozen lockfile/);
+
+  sourcePins[url] = digest(body);
+  const stale = await run();
+  assert.equal(stale.complete, false);
+  assert.match(stale.failures[0].error, /Source lock mismatch/);
+  assert.equal(stale.sourcePins[url], digest(body));
+  assert.equal(stale.urlMap[url], undefined);
+
+  sourcePins[url] = digest({ '1k': body['1k'] });
+  const reviewed = await run();
+  assert.equal(reviewed.complete, true);
+  const entry = reviewed.assets.find((asset) => asset.sourceUrl === url);
+  assert.equal(entry.sourceSha256, sourcePins[url]);
+  assert.notEqual(entry.sha256, entry.sourceSha256);
+  assert.equal((await verifyManifest(outputDir, { inventory, sourcePins })).ok, true);
+});
+
 test('uses the final redirect directory for glTF and module dependencies', () => {
   const sourceUrl = 'https://example.com/latest/model.gltf';
   const resolvedUrl = 'https://example.com/releases/v2/model.gltf';

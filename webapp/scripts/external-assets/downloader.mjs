@@ -410,7 +410,7 @@ export async function vendorInventory(inventory, options) {
     if (promises.has(sourceUrl)) return promises.get(sourceUrl);
     const task = (async () => {
       if (resourceFailure) throw resourceFailure;
-      if (options.frozenLockfile && suppliedBody === undefined && !options.sourcePins?.[sourceUrl]) throw new Error(`Source is not in the frozen lockfile: ${sourceUrl}`);
+      if (options.frozenLockfile && !options.sourcePins?.[sourceUrl]) throw new Error(`Source is not in the frozen lockfile: ${sourceUrl}`);
       const old = pinned.get(sourceUrl);
       const local = verifiedLocals.get(sourceUrl);
       const url = local?.url || localAssetUrl(sourceUrl, publicPrefix);
@@ -463,6 +463,11 @@ export async function vendorInventory(inventory, options) {
         dependencySchemaVersion: DEPENDENCY_SCHEMA_VERSION,
         ...(local ? { providedLocal: true, provenance: local.provenance } : {})
       };
+      // Filtered metadata bypasses the HTTP checksum check. Verify the source
+      // before rewriting URLs or updating the in-memory pins.
+      if (options.frozenLockfile && suppliedBody !== undefined && record.sourceSha256 !== options.sourcePins[sourceUrl]) {
+        throw new Error(`Source lock mismatch: ${sourceUrl} (generated SHA-256: ${record.sourceSha256})`);
+      }
       records.set(sourceUrl, record);
       urlMap[sourceUrl] = url;
       sourcePins[sourceUrl] = record.sourceSha256;
@@ -555,7 +560,14 @@ export async function vendorInventory(inventory, options) {
       continue;
     }
     const metadataBody = inventory.filterMetadata ? inventory.filterMetadata(request.body, new Set(Object.keys(urlMap))) : request.body;
-    const record = await acquire(request.url, metadataBody);
+    let record;
+    try {
+      record = await acquire(request.url, metadataBody);
+    } catch (error) {
+      failures.push({ sourceUrl: request.url, essential: true, error: error.message });
+      onProgress({ status: 'failed', sourceUrl: request.url, error: error.message });
+      continue;
+    }
     record.aliases = [...new Set(request.aliases || [])];
     for (const alias of record.aliases) urlMap[normalizeSourceUrl(alias)] = record.url;
     const unresolved = new Set();
