@@ -173,6 +173,11 @@ async function generateSplashLogo() {
     .toBuffer();
 
   await writeFile(join(androidDrawableDir, 'splash_logo.png'), splash);
+}
+
+// Hosted builds skip native postinstall. Produce the web UI independently of
+// the iOS catalog, Android project and full-resolution splash files.
+async function generateWebUi() {
   await ensureDir(generatedIconDir);
   const maskable = await buildBaseIcon(1024);
   await writeFile(join(generatedIconDir, 'app-icon-1024-maskable.png'), maskable);
@@ -182,6 +187,27 @@ async function generateSplashLogo() {
       await writeFile(join(generatedIconDir, `app-icon-${size}.png`), buffer);
     })
   );
+
+  // Pool and Snooker animate this compact marker above the pull label.
+  // Transparent margins leave room for its rotation on narrow phones.
+  const cueDir = join(rootDir, 'public/assets/snooker');
+  await ensureDir(cueDir);
+  const marker = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="112" height="160" viewBox="0 0 56 80">
+    <defs>
+      <linearGradient id="ash">
+        <stop stop-color="#663915"/><stop offset=".4" stop-color="#fff1ca"/><stop offset="1" stop-color="#bd7429"/>
+      </linearGradient>
+      <linearGradient id="grip">
+        <stop stop-color="#071320"/><stop offset=".36" stop-color="#4c6278"/><stop offset="1" stop-color="#060c14"/>
+      </linearGradient>
+    </defs>
+    <path fill="url(#ash)" stroke="#211505" stroke-width=".8" d="M25 6h6l2 66H23Z"/>
+    <rect fill="#20658a" stroke="#102940" x="25" y="2" width="6" height="5" rx="1"/>
+    <path fill="#fffbe9" d="M25 7h6v5h-6Z"/>
+    <path fill="url(#grip)" d="M24 38l4 11 4-11 1.5 37Q28 79 22.5 75Z"/>
+    <path stroke="#f7cf73" stroke-width="2" d="M23 54h10M23 69h10"/>
+  </svg>`);
+  await sharp(marker).webp({ lossless: true }).toFile(join(cueDir, 'cue.webp'));
 }
 
 async function generatePwaSplash() {
@@ -226,6 +252,8 @@ async function generatePwaSplash() {
 
 async function run() {
   await ensureSourceExists(iconSource, 'Icon source');
+  await generateWebUi();
+  if (process.argv.includes('--web-only')) return;
   await ensureSourceExists(splashSource, 'Splash source');
   await generateIosIcons();
   await generateIosSplash();

@@ -55,6 +55,7 @@ const heavyPacks = [
       'snooker-royale-bracket.html',
       'snooker-royale-api.js',
       'lib/poolAi.js',
+      'assets/snooker/cue.webp',
       'game-preloads/pool-royale-preload.txt',
       'game-preloads/snooker-royale-preload.txt',
       'power-slider.js',

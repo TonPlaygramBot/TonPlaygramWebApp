@@ -11,6 +11,34 @@ import sharp from 'sharp';
 const exec = promisify(execFile);
 const webapp = fileURLToPath(new URL('..', import.meta.url));
 
+test('web-only builds provide the PWA icons and the cue slider without native projects or splash art', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'tpg-web-ui-'));
+  try {
+    const script = 'scripts/generate-native-assets.mjs';
+    await mkdir(join(root, 'scripts'));
+    await mkdir(join(root, 'public/assets/icons'), { recursive: true });
+    await copyFile(join(webapp, script), join(root, script));
+    await symlink(join(webapp, 'node_modules'), join(root, 'node_modules'), 'dir');
+    const icon = 'public/assets/icons/TON.webp';
+    await copyFile(join(webapp, icon), join(root, icon));
+    await exec(process.execPath, [join(root, script), '--web-only']);
+    const manifest = JSON.parse(await readFile(join(webapp, 'public/manifest.webmanifest'), 'utf8'));
+    for (const { src, sizes } of manifest.icons) {
+      const meta = await sharp(join(root, 'public', src)).metadata();
+      assert.equal(`${meta.width}x${meta.height}`, sizes);
+    }
+    const { GAME_PACK_DEFINITIONS } = await import('../src/pwa/gamePackDefinitions.js');
+    const pack = GAME_PACK_DEFINITIONS.find(entry => entry.id === 'pool-royale');
+    const cue = 'assets/snooker/cue.webp';
+    assert.ok(pack.files.includes(cue));
+    const marker = await sharp(join(root, 'public', cue)).metadata();
+    assert.equal(marker.format, 'webp');
+    assert.ok(marker.hasAlpha && marker.height > marker.width);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('native assets have unique catalog slots, opaque icons and repeatable manifests', { timeout: 120000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'tpg-native-assets-'));
   try {

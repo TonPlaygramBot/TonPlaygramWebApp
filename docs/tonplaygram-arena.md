@@ -54,6 +54,10 @@ The isolated Snooker table originally requested 73,089,043 bytes across 22 files
 
 See the [Pooltool model source and regeneration notes](../webapp/public/models/pool-royale/showood-seven-foot/README.md) and the [MesXwi licence](../webapp/public/assets/snooker-royal/mesxwi/NOTICE.md). The latter specifies CC BY-NC 4.0. Commercial distribution requires separate rights.
 
+For Pool, the isolated Showood comparison used the same cameras and lighting in Chromium with 128 px cloth, 256 px pocket maps and all material maps ready. The 3D bounds matched. At 640 × 960, 716 pixels differed in the overhead view and 91 in the low view. These checks cover those two views and texture settings only.
+
+The web build prepares the PWA icons and the shared cue marker before collecting game packs, including when CI skips native postinstall. To regenerate just these files, run `node webapp/scripts/generate-native-assets.mjs --web-only`. The cue image belongs to the Pool and Snooker pack, and the cloth worker ships in the shared game runtime.
+
 ```sh
 npm run test:navigation --prefix webapp -- arenaGraphics arenaSpectators tonPlayGramArena
 node --test test/boardArenaLoading.node.mjs test/poolRoyaleProcedural.node.mjs test/poolRoyaleShowoodGeometry.node.mjs test/woodMaterials.node.mjs test/snookerNativeTextures.node.mjs test/snookerUploadedTable.node.mjs

@@ -7,7 +7,10 @@ import gamesCatalog from '../webapp/src/config/gamesCatalog.js';
 import { GAME_PACK_DEFINITIONS, generateGamePackManifests } from '../webapp/scripts/generate-game-pack-manifests.mjs';
 import { TURI_MODEL_URL } from '../webapp/src/config/playerCharacter.js';
 
-test('every Games page entry downloads Turi without depending on the Tirana city', () => {
+test('only character games download Turi and only Racing depends on the shared Tirana city', () => {
+  const withoutPlayer = new Set([
+    'poolroyale', 'snookerroyale', 'airhockey', 'murlanroyale', 'domino-royal', 'texasholdem'
+  ]);
   const definitions = new Map(GAME_PACK_DEFINITIONS.map(pack => [pack.id, pack]));
   function dependencies(id, visited = new Set()) {
     assert.ok(definitions.has(id), `Unknown pack ${id}`);
@@ -18,10 +21,16 @@ test('every Games page entry downloads Turi without depending on the Tirana city
   }
   for (const game of gamesCatalog) {
     const pack = GAME_PACK_DEFINITIONS.find(pack => pack.gameSlugs.includes(game.slug));
+    if (game.slug === 'tiranastreets') {
+      assert.equal(game.offlinePack, false);
+      assert.equal(pack, undefined, 'Tirana 27 runs locally without a pack');
+      continue;
+    }
     assert.ok(pack, game.name);
     const included = dependencies(pack.id);
-    assert.ok(included.has('shared-player-character'), `${game.name} must include Turi`);
-    if (game.slug !== 'tiranastreets') assert.ok(!included.has('tirana-streets'), `${game.name} must not download the city for a character`);
+    assert.equal(included.has('shared-player-character'), !withoutPlayer.has(game.slug), game.name);
+    assert.equal(included.has('shared-tirana-city'), game.slug === 'kartroyale', game.name);
+    assert.ok(!included.has('tirana-streets'), 'The retired city pack must not be restored');
   }
 });
 
