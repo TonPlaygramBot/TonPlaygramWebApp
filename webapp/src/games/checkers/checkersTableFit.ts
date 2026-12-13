@@ -22,7 +22,7 @@ export const CHECKERS_TABLE_FOOTPRINTS = Object.freeze({
 } satisfies Record<string, readonly number[]>);
 
 type Vertex = Record<string, number[]>;
-type FitOptions = { tableId: string; surfaceY: number; imported?: boolean };
+type FitOptions = { tableId: string; surfaceY: number; floorY?: number; imported?: boolean };
 
 // Split a triangle at a height before fitting. Without these cuts, long legs or
 // single-mesh imported tables can bridge the clearance band with a slanted face.
@@ -64,11 +64,18 @@ export function fitCheckersTable(model: THREE.Object3D, options: FitOptions) {
   const center = bounds.getCenter(new THREE.Vector3());
   const footprint = CHECKERS_TABLE_FOOTPRINTS[options.tableId as keyof typeof CHECKERS_TABLE_FOOTPRINTS] || CHECKERS_TABLE_FOOTPRINTS['murlan-default'];
   const sx = footprint[0] / size.x, sz = footprint[1] / size.z;
-  const sy = options.imported ? Math.min(0.30 / Math.max(size.y, 0.001), Math.min(sx, sz)) : 1;
+  const fittedHeight = options.floorY === undefined
+    ? Math.min(0.30, size.y * Math.min(sx, sz))
+    : options.surfaceY - options.floorY;
+  const sy = options.imported ? fittedHeight / Math.max(size.y, 0.001) : 1;
   const yOffset = options.imported ? options.surfaceY - bounds.max.y * sy : 0;
   const neckY = options.surfaceY - 0.050;
   const headY = options.surfaceY - 0.030;
-  const baseX = 0.30 / footprint[0], baseZ = 0.18 / footprint[1];
+  // Twin columns and angled trestles are wider at the feet than the
+  // single turned support. Keep their outer collars between the players.
+  const wideBase = ['twin', 'trestle'].includes(model.userData.arenaPedestal?.style);
+  const baseX = (wideBase ? 0.21 : 0.30) / footprint[0];
+  const baseZ = (wideBase ? 0.14 : 0.18) / footprint[1];
   const retired = new Set<THREE.BufferGeometry>();
   const meshes: THREE.Mesh[] = [];
   model.traverse(node => { if ((node as THREE.Mesh).isMesh) meshes.push(node as THREE.Mesh); });

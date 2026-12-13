@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mountArenaPedestal } from '../games/shared/arenaFurniture.js';
 import { applySRGBColorSpace } from './colorSpace.js';
 import { swatchThumbnail } from '../config/storeThumbnails.js';
 import {
@@ -288,7 +289,8 @@ function getShapeOutlinePoints(shape, divisions = 128) {
   if (!shape?.extractPoints) return [];
   const pointsData = shape.extractPoints(divisions);
   const outline = pointsData?.shape ?? [];
-  return outline.map((pt) => new THREE.Vector2(pt.x, pt.y));
+  // Extrusion rotates -π/2 about X. Local shape Y therefore maps to -Z.
+  return outline.map((pt) => new THREE.Vector2(pt.x, -pt.y));
 }
 
 function createDirectionalRadiusSampler(points, fallbackRadius) {
@@ -613,7 +615,7 @@ export function applyTableMaterials(parts, { woodOption, clothOption, baseOption
     }
   }
 
-  applyWoodSelectionToMaterials(parts.topWoodMat, parts.rimWoodMat, woodOption);
+  if (woodOption) applyWoodSelectionToMaterials(parts.topWoodMat, parts.rimWoodMat, woodOption);
 
   if (parts.surfaceMat && clothOption) {
     parts.velvetTexture?.dispose?.();
@@ -657,6 +659,8 @@ export function createMurlanStyleTable({
   tableRadius = 2.55,
   tableHeight = 0.81,
   pedestalHeightScale = 1.14,
+  pedestalStyle,
+  floorY = 0,
   woodOption = DEFAULT_TABLE_WOOD_OPTION,
   clothOption = DEFAULT_TABLE_CLOTH_OPTION,
   baseOption = DEFAULT_TABLE_BASE_OPTION,
@@ -673,19 +677,8 @@ export function createMurlanStyleTable({
   const topScale = Number.isFinite(topThicknessScale) ? THREE.MathUtils.clamp(topThicknessScale, 0.25, 1) : 1;
   const woodDepth = 0.04 * scaleFactor * topScale;
   const rimDepth = 0.06 * scaleFactor * topScale;
-  const trimHeight = 0.08 * scaleFactor;
-  const trimOffset = 0.06 * scaleFactor;
   const clothRise = 0.07 * scaleFactor * topScale;
-  let baseHeight = 0.38 * scaleFactor;
   const tableY = tableHeight - clothRise;
-  const baseLift = 0.02 * scaleFactor;
-  const minBaseHeight = 0.2 * scaleFactor;
-  const maxBaseHeight = Math.max(minBaseHeight, tableY + baseLift);
-  // Keep table-top height unchanged while trimming the pedestal so the table reads shorter overall.
-  const safePedestalScale = Number.isFinite(pedestalHeightScale)
-    ? Math.max(0.55, Math.min(1.25, pedestalHeightScale))
-    : 1.08;
-  baseHeight = maxBaseHeight * safePedestalScale;
 
   const baseMat = includeBase
     ? new ThreeNamespace.MeshPhysicalMaterial({
@@ -784,6 +777,13 @@ export function createMurlanStyleTable({
   });
   rimGeometry.rotateX(-Math.PI / 2);
   const rimMesh = new ThreeNamespace.Mesh(rimGeometry, rimWoodMat);
+  // Bias the rail at the seam only in the depth buffer. Keep the actual
+  // cloth and rail coplanar for physical pieces and picking.
+  if (flushPlayingSurface) {
+    rimWoodMat.polygonOffset = true;
+    rimWoodMat.polygonOffsetFactor = 1;
+    rimWoodMat.polygonOffsetUnits = 1;
+  }
   // Snake uses one level playing surface so dice and parked models can cross
   // the cloth/wood boundary without floating over the cloth or sinking in the rim.
   rimMesh.position.y = flushPlayingSurface
@@ -841,64 +841,16 @@ export function createMurlanStyleTable({
   tableGroup.add(brandPlate);
 
   if (includeBase) {
-    const baseRadialSegments =
-      shapeOption?.id === 'hexagonTable'
-        ? 6
-        : shapeOption?.id === 'diamondEdge'
-          ? 4
-          : shapeOption?.id === 'classicOctagon'
-            ? 8
-            : 32;
-    const baseRadiusTop =
-      shapeOption?.id === 'diamondEdge' ? 0.56 * scaleFactor : 0.62 * scaleFactor;
-    const baseRadiusBottom =
-      shapeOption?.id === 'diamondEdge' ? 0.78 * scaleFactor : 0.84 * scaleFactor;
-    const baseGeometry = new ThreeNamespace.CylinderGeometry(
-      baseRadiusTop,
-      baseRadiusBottom,
-      baseHeight,
-      baseRadialSegments,
-      1,
-      false
-    );
-    const baseMesh = new ThreeNamespace.Mesh(baseGeometry, baseMat);
-    if (shapeOption?.id === 'diamondEdge') {
-      baseMesh.rotation.y = Math.PI / 4;
-    }
-    baseMesh.position.y = tableY - baseHeight / 2 + baseLift;
-    baseMesh.castShadow = true;
-    baseMesh.receiveShadow = true;
-    tableGroup.add(baseMesh);
-
-    const pedestalFoot = new ThreeNamespace.Mesh(
-      new ThreeNamespace.CylinderGeometry(
-        tableRadius * 0.31,
-        tableRadius * 0.4,
-        0.1 * scaleFactor,
-        Math.max(16, baseRadialSegments * 2)
-      ),
-      trimMat
-    );
-    pedestalFoot.position.y =
-      baseMesh.position.y - baseHeight / 2 + 0.05 * scaleFactor;
-    pedestalFoot.castShadow = true;
-    pedestalFoot.receiveShadow = true;
-    tableGroup.add(pedestalFoot);
-
-    const trimGeometry = new ThreeNamespace.CylinderGeometry(
-      tableRadius * 0.985,
-      tableRadius,
-      trimHeight,
-      64,
-      1,
-      false
-    );
-    const trimMesh = new ThreeNamespace.Mesh(trimGeometry, trimMat);
-    trimMesh.position.y = tableY - trimOffset;
-    trimMesh.castShadow = true;
-    trimMesh.receiveShadow = true;
-    tableGroup.add(trimMesh);
+    mountArenaPedestal(ThreeNamespace, {
+      group: tableGroup, shape: topShape, shapeId: shapeOption?.id, style: pedestalStyle,
+      radius: tableRadius, floorY, underside: tableY - woodDepth * .28,
+      pedestalHeightScale: Number.isFinite(pedestalHeightScale) ? pedestalHeightScale : 1,
+      baseMat, trimMat
+    });
   }
+  // Retain only the builder's meshes. Some hosts reparent a live board
+  // here and its geometry must survive changing the furniture.
+  const owned = tableGroup.children.slice();
 
   const normalizedRotation = Number.isFinite(rotationY) ? rotationY : 0;
   tableGroup.position.y = 0;
@@ -944,8 +896,12 @@ export function createMurlanStyleTable({
   if (textures) applyTableMaterials(tableParts, { woodOption, clothOption, baseOption }, renderer);
   else surfaceMat.color.set(clothOption.feltTop);
 
+  let disposed = false;
   const dispose = () => {
-    tableParts.velvetTexture?.dispose?.();
+    if (disposed) return;
+    disposed = true;
+    for (const mesh of owned) mesh.geometry?.dispose();
+    if (tableParts.surfaceMat?.map !== tableParts.velvetTexture) tableParts.velvetTexture?.dispose?.();
     disposeMaterialWithWood(tableParts.topWoodMat);
     disposeMaterialWithWood(tableParts.rimWoodMat);
     tableParts.baseMat?.dispose?.();

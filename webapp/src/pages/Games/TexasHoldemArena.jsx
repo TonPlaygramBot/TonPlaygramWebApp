@@ -16,13 +16,19 @@ import { createMurlanStyleTable, applyTableMaterials, TABLE_SHAPE_OPTIONS } from
 import {
   createCardGeometry,
   createCardMesh,
-  orientCard,
   setCardFace,
   CARD_THEMES
 } from '../../utils/cards3d.js';
 import { TEXAS_CHAIR_THEME_OPTIONS, TEXAS_TABLE_THEME_OPTIONS } from '../../config/texasHoldemOptions.js';
 import { getTexasHoldemInventory, isTexasOptionUnlocked, texasHoldemAccountId } from '../../utils/texasHoldemInventory.js';
 import { createChipFactory } from '../../utils/chips3d.js';
+import { arenaChairStyle, buildArenaChair } from '../../games/shared/arenaFurniture.js';
+import {
+  TABLE_HEIGHT, TABLE_RADIUS, CARD_W, CARD_H, CARD_D, COMMUNITY_CARD_SCALE, CHIP_PITCH,
+  seatAngle, seatSurface, holePosition, foldPosition, potPilePosition,
+  computePotAnchor, computeCommunitySlotPosition, flatOrientation,
+  cancelCardMotion, placeCard, peekHand
+} from './shared/texasSurface.js';
 import { FLAG_EMOJIS } from '../../utils/flagEmojis.js';
 import { AVATARS } from '../../components/AvatarPickerModal.jsx';
 import { getAvatarUrl } from '../../utils/avatarUtils.js';
@@ -224,17 +230,10 @@ function detectPreferredFrameRateId() {
 
 const MODEL_SCALE = 0.75;
 const ARENA_GROWTH = 1.45;
-const TABLE_RADIUS = 3.4 * MODEL_SCALE;
 const BASE_TABLE_HEIGHT = 1.08 * MODEL_SCALE;
 const ARENA_SCALE = 1.3 * ARENA_GROWTH;
-const BOARD_SIZE = (TABLE_RADIUS * 2 + 1.2 * MODEL_SCALE) * ARENA_SCALE;
 const CHAIR_SIZE_SCALE = 1;
 const STOOL_SCALE = 1.5 * 1.3;
-const CARD_SCALE = 0.95;
-const CARD_W = 0.4 * MODEL_SCALE * CARD_SCALE;
-const CARD_H = 0.56 * MODEL_SCALE * CARD_SCALE;
-const CARD_D = 0.02 * MODEL_SCALE * CARD_SCALE;
-const CARD_SURFACE_OFFSET = CARD_D * 4;
 const SEAT_WIDTH = 0.9 * MODEL_SCALE * STOOL_SCALE;
 const SEAT_DEPTH = 0.95 * MODEL_SCALE * STOOL_SCALE;
 const SEAT_THICKNESS = 0.09 * MODEL_SCALE * STOOL_SCALE;
@@ -260,27 +259,16 @@ const TEXAS_CHARACTER_TABLE_INWARD_OFFSET = 1.2;
 const TEXAS_HUMAN_CHARACTER_TABLE_INWARD_OFFSET = 1.0;
 const TEXAS_HUMAN_CHARACTER_EXTRA_LOWER_OFFSET = 0.24;
 const BACK_THICKNESS = 0.08 * MODEL_SCALE * STOOL_SCALE;
-const ARM_THICKNESS = 0.125 * MODEL_SCALE * STOOL_SCALE;
-const ARM_HEIGHT = 0.3 * MODEL_SCALE * STOOL_SCALE;
-const ARM_DEPTH = SEAT_DEPTH * 0.75;
-const BASE_COLUMN_HEIGHT = 0.5 * MODEL_SCALE * STOOL_SCALE;
-const TARGET_CHAIR_SIZE = new THREE.Vector3(1.3162499970197679, 1.9173749900311232, 1.7001562547683715).multiplyScalar(
-  CHAIR_SIZE_SCALE
+const BOARD_SIZE = (TABLE_RADIUS * 2 + 1.2 * MODEL_SCALE) * ARENA_SCALE;
+const CARD_SURFACE_OFFSET = CARD_D / 2;
+const TARGET_CHAIR_SIZE = new THREE.Vector3(
+  SEAT_WIDTH, BASE_TABLE_HEIGHT + BACK_HEIGHT + BACK_THICKNESS, SEAT_DEPTH + BACK_THICKNESS
 );
-const TARGET_CHAIR_MIN_Y = -0.8570624993294478 * CHAIR_SIZE_SCALE;
 const TARGET_CHAIR_CENTER_Z = -0.1553906416893005 * CHAIR_SIZE_SCALE;
-const BASE_HUMAN_CHAIR_RADIUS = 5.6 * MODEL_SCALE * ARENA_GROWTH * 0.85;
-const HUMAN_CHAIR_PULLBACK = 0.05 * MODEL_SCALE;
-const CHAIR_RADIUS = BASE_HUMAN_CHAIR_RADIUS + HUMAN_CHAIR_PULLBACK;
 const CHAIR_BASE_HEIGHT = BASE_TABLE_HEIGHT - SEAT_THICKNESS * 0.85;
 const STOOL_HEIGHT = CHAIR_BASE_HEIGHT + SEAT_THICKNESS;
-const TABLE_HEIGHT_LIFT = 0.05 * MODEL_SCALE;
-const TABLE_HEIGHT = STOOL_HEIGHT + TABLE_HEIGHT_LIFT;
 const TABLE_MODEL_TARGET_DIAMETER = TABLE_RADIUS * 2;
 const TABLE_MODEL_TARGET_HEIGHT = TABLE_HEIGHT;
-const TABLE_HEIGHT_RAISE = TABLE_HEIGHT - BASE_TABLE_HEIGHT;
-const AI_CHAIR_GAP = CARD_W * 0.65;
-const AI_CHAIR_RADIUS = TABLE_RADIUS + SEAT_DEPTH / 2 + AI_CHAIR_GAP;
 const DEFAULT_PLAYER_COUNT = 6;
 const MIN_PLAYER_COUNT = 2;
 const MAX_PLAYER_COUNT = 8;
@@ -288,42 +276,10 @@ const DIAMOND_SHAPE_ID = 'diamondEdge';
 // Keep betting units aligned with the 2D classic experience (public/texas-holdem.js uses ANTE = 10).
 const CLASSIC_ANTE = 10;
 const ANTE = CLASSIC_ANTE;
-const COMMUNITY_SPACING = CARD_W * 1.08;
-const TABLE_CARD_AREA_FORWARD_SHIFT = 0.72 * MODEL_SCALE;
-const COMMUNITY_CARD_FORWARD_OFFSET = TABLE_CARD_AREA_FORWARD_SHIFT;
-const COMMUNITY_CARD_LIFT = CARD_D * 3.2;
-const COMMUNITY_CARD_LOOK_LIFT = CARD_H * 0.06;
-const COMMUNITY_CARD_TILT = 0;
-const COMMUNITY_CARD_LANDSCAPE_TOP_LIFT = 0.105;
-const COMMUNITY_CARD_PORTRAIT_TOP_LIFT = 0.055;
 const COMMUNITY_ROW_ROTATION = 0;
-const COMMUNITY_CARD_POSITIONS = [-2, -1, 0, 1, 2].map((index) =>
-  new THREE.Vector3(
-    index * COMMUNITY_SPACING,
-    TABLE_HEIGHT + CARD_SURFACE_OFFSET + COMMUNITY_CARD_LIFT,
-    COMMUNITY_CARD_FORWARD_OFFSET
-  )
-);
-const HOLE_SPACING = CARD_W * 1.08;
-const HUMAN_CARD_SPREAD = HOLE_SPACING * 1.22;
-const HUMAN_CARD_FORWARD_OFFSET = CARD_W * 0.46;
-const HUMAN_CARD_VERTICAL_OFFSET = CARD_H * 0.52;
-const HUMAN_CARD_LOOK_LIFT = CARD_H * 0.24;
-const HUMAN_CARD_LOOK_SPLAY = 0;
-const CARD_FORWARD_OFFSET = HUMAN_CARD_FORWARD_OFFSET;
-const CARD_VERTICAL_OFFSET = HUMAN_CARD_VERTICAL_OFFSET;
-const CARD_LOOK_LIFT = HUMAN_CARD_LOOK_LIFT;
-const CARD_LOOK_SPLAY = HUMAN_CARD_LOOK_SPLAY;
 const NAMEPLATE_BACK_TILT = -Math.PI / 14;
-const BET_FORWARD_OFFSET = CARD_W * -0.2;
-const HUMAN_BET_FORWARD_OFFSET = CARD_W * 0.88;
-const HUMAN_BET_CLUSTER_SCALE = 0.88;
-const POT_BELOW_COMMUNITY_OFFSET = 0;
-const POT_RIGHT_ALIGNMENT_SHIFT = 0;
-const POT_LABEL_FORWARD_OFFSET = -CARD_H * 0.06;
-const POT_LABEL_RIGHT_OFFSET = 0;
-const POT_LABEL_VERTICAL_OFFSET = -CARD_H * 0.34;
-const DECK_POSITION = new THREE.Vector3(-TABLE_RADIUS * 0.55, TABLE_HEIGHT + CARD_SURFACE_OFFSET, TABLE_RADIUS * 0.55);
+const HUMAN_BET_CLUSTER_SCALE = 0.96;
+const DECK_POSITION = new THREE.Vector3(-0.82, TABLE_HEIGHT + CARD_SURFACE_OFFSET, -0.28);
 const CAMERA_SETTINGS = buildArenaCameraConfig(BOARD_SIZE);
 const CAMERA_TARGET_LIFT = 0.08 * MODEL_SCALE;
 const CAMERA_FOCUS_CENTER_LIFT = -0.12 * MODEL_SCALE;
@@ -332,17 +288,14 @@ const CAMERA_HEAD_PITCH_UP = THREE.MathUtils.degToRad(21);
 const CAMERA_HEAD_PITCH_DOWN = THREE.MathUtils.degToRad(23);
 const HEAD_YAW_SENSITIVITY = 0.0042;
 const HEAD_PITCH_SENSITIVITY = 0.0032;
-const CAMERA_LATERAL_OFFSETS = Object.freeze({ portrait: -0.05, landscape: 0.6 });
-const CAMERA_RETREAT_OFFSETS = Object.freeze({ portrait: 1.16, landscape: 1.38 });
-const CAMERA_ELEVATION_OFFSETS = Object.freeze({ portrait: 1.32, landscape: 0.62 });
-const CAMERA_LANDSCAPE_LOOK_UP_LIFT = CARD_H * 0.54;
-const CAMERA_PORTRAIT_LOOK_UP_LIFT = CARD_H * 0.6;
+const CAMERA_ELEVATION_OFFSETS = Object.freeze({ portrait: 1.62, landscape: 1.42 });
+const CAMERA_LANDSCAPE_LOOK_UP_LIFT = CARD_H * 0.2;
+const CAMERA_PORTRAIT_LOOK_UP_LIFT = CARD_H * 0.2;
 const CAMERA_LANDSCAPE_LOOK_RIGHT_SHIFT = 0;
 const CAMERA_PORTRAIT_MIN_LOOK_UP = THREE.MathUtils.degToRad(17);
 const CAMERA_PORTRAIT_MAX_LOOK_DOWN = THREE.MathUtils.degToRad(23);
 const CAMERA_LANDSCAPE_MIN_LOOK_UP = THREE.MathUtils.degToRad(15);
 const CAMERA_LANDSCAPE_MAX_LOOK_DOWN = THREE.MathUtils.degToRad(22);
-const HUMAN_SEAT_INWARD_OFFSETS = Object.freeze({ portrait: CARD_W * -0.25, landscape: -CARD_W * 0.55 });
 const OVERHEAD_ZOOM_DEFAULT = 1;
 const OVERHEAD_ZOOM_MIN = 0.82;
 const OVERHEAD_ZOOM_MAX = 1.1;
@@ -350,47 +303,7 @@ const OVERHEAD_PINCH_SENSITIVITY = 0.0025;
 const PORTRAIT_CAMERA_PLAYER_FOCUS_BLEND = 0.48;
 const PORTRAIT_CAMERA_PLAYER_FOCUS_FORWARD_PULL = CARD_W * -0.02;
 const PORTRAIT_CAMERA_PLAYER_FOCUS_HEIGHT = CARD_SURFACE_OFFSET * 0.69;
-const HUMAN_CARD_INWARD_SHIFT = CARD_W * -2.22;
-const HUMAN_CHIP_INWARD_SHIFT = CARD_W * 0.58;
-const HUMAN_CARD_LATERAL_SHIFT = CARD_W * 0.4;
-const HUMAN_CHIP_LATERAL_SHIFT = CARD_W * 0.34;
-const AI_CARD_INWARD_SHIFT = CARD_W * -1.88;
-const AI_CHIP_INWARD_SHIFT = CARD_W * -0.52;
-const AI_CARD_LATERAL_SHIFT = CARD_W * 0.48;
-const AI_CHIP_LATERAL_SHIFT = CARD_W * -0.22;
-const CHIP_STACK_VERTICAL_LIFT = CARD_H * 0.06;
-const OPPONENT_CHIP_STACK_SCREEN_UP_LIFT = CARD_H * 0.42;
-const HUMAN_CARD_CHIP_BLEND = 0;
-const HUMAN_CARD_SCALE = 1;
-const COMMUNITY_CARD_SCALE = 1.08;
-const HUMAN_CHIP_SCALE = 1;
-const HUMAN_CARD_FACE_TILT = Math.PI * 0.08;
-const HUMAN_CARD_LOWER_OFFSET = CARD_H * 0.37;
-const NON_CLASSIC_TABLE_PLAYER_LAYER_DROP = CARD_H * 0.16;
-const NON_CLASSIC_TABLE_PLAYER_LAYER_LOCKED_SHAPES = new Set(['classicOctagon', 'grandOval', 'diamondEdge']);
-const POT_PLAYER_PILE_RADIUS = CARD_W * 1.02;
-const POT_TWO_PILE_SIDE_OFFSET = CARD_W * 0.4;
-const POT_TWO_PILE_FORWARD_STEP = CARD_D * 1.5;
-const POT_PILE_RING_SEAT_SPREAD = Math.PI / 7;
-const POT_DROP_GRID_LAYOUT = Object.freeze([
-  [0, 0],
-  [-1, 0],
-  [1, 0],
-  [-0.5, 1],
-  [0.5, 1],
-  [0, 2]
-]);
-const POT_DROP_GRID_SPACING_X = CARD_W * 0.46;
-const POT_DROP_GRID_SPACING_Z = CARD_D * 2.35;
-const BOTTOM_SIDE_OPPONENT_CARD_OUTWARD_PUSH = CARD_W * 0.22;
 const COMMUNITY_REVEAL_CAMERA_HOLD_MS = 2000;
-const FOLD_PILE_CARD_GAP = CARD_D * 0.9;
-const FOLD_PILE_LATERAL_STEP = CARD_W * 0.1;
-const FOLD_PILE_FORWARD_OFFSET = CARD_H * -1.18;
-const FOLD_PILE_RIGHT_OFFSET = CARD_W * 1.98;
-const CHIP_BUTTON_GRID_RIGHT_SHIFT = 0;
-const CHIP_BUTTON_GRID_OUTWARD_SHIFT = CARD_W * 2.9;
-const CHIP_BUTTON_GRID_VERTICAL_LIFT = CARD_H * 0.64;
 const CHIP_VALUES = [1000, 500, 100, 50, 20, 10, 5, 2, 1];
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const TURN_DURATION = 30;
@@ -401,19 +314,9 @@ const TURN_INDICATOR_HEIGHT = 0.008 * MODEL_SCALE;
 const FRAME_TIME_CATCH_UP_MULTIPLIER = 3;
 const CAMERA_TURN_SNAP_EPSILON = THREE.MathUtils.degToRad(0.25);
 const CAMERA_TURN_DURATION_MS = 240;
-const CARD_PEEK_ANIMATION_MS = 2000;
-const CARD_PEEK_LIFT = 0;
-const CARD_PEEK_OUTER_SWAY = CARD_W * 0.08;
-const CARD_PEEK_TOP_LIFT_ANGLE = THREE.MathUtils.degToRad(74);
-const CARD_PEEK_EDGE_PIVOT_FACTOR = 0.5;
 const FOLD_TO_PILE_ANIMATION_MS = 420;
 const DEAL_CARD_ANIMATION_MS = 340;
 const DEAL_CARD_STEP_DELAY_MS = 90;
-const HIDDEN_CARD_BACK_ALIGNMENT_ROTATION = Math.PI;
-
-const CHAIR_MODEL_URLS = [
-  'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/SheenChair/glTF-Binary/SheenChair.glb',
-];
 
 const DRACO_DECODER_PATH = '/vendor/three/examples/jsm/libs/draco/gltf/';
 const BASIS_TRANSCODER_PATH = '/vendor/three/examples/jsm/libs/basis/';
@@ -521,30 +424,8 @@ const DEFAULT_STOOL_THEME = Object.freeze({ legColor: '#1f1f1f' });
 const LABEL_SIZE = Object.freeze({ width: 1.34 * MODEL_SCALE, height: 0.64 * MODEL_SCALE });
 const LABEL_BASE_HEIGHT = SEAT_THICKNESS + 0.52 * MODEL_SCALE;
 const HUMAN_LABEL_FORWARD = SEAT_DEPTH * 0.12;
-// The layout vector points away from the table. Keep each remote
-// nameplate in front of the seated torso, above the cards and chips.
 const AI_LABEL_FORWARD = -SEAT_DEPTH * 0.43;
-const RAIL_ANCHOR_RATIO = 0.98;
-const RAIL_FORWARD_MARGIN = TABLE_RADIUS * (1 - RAIL_ANCHOR_RATIO);
-const RAIL_SURFACE_FORWARD_SHIFT = RAIL_FORWARD_MARGIN * 0.65;
-const CARD_RAIL_FORWARD_SHIFT = -RAIL_SURFACE_FORWARD_SHIFT * 1.18;
-const CHIP_RAIL_FORWARD_SHIFT = -RAIL_SURFACE_FORWARD_SHIFT * 1.35;
-const CARD_RAIL_LATERAL_SHIFT = CARD_W * 0.88;
-const CHIP_RAIL_LATERAL_SHIFT = CARD_W * 0.66;
-
-const RAIL_FORWARD_MARGIN_RATIO = RAIL_FORWARD_MARGIN / TABLE_RADIUS;
-const CARD_RAIL_FORWARD_SHIFT_RATIO = CARD_RAIL_FORWARD_SHIFT / RAIL_FORWARD_MARGIN;
-const CHIP_RAIL_FORWARD_SHIFT_RATIO = CHIP_RAIL_FORWARD_SHIFT / RAIL_FORWARD_MARGIN;
-const HUMAN_SEAT_RADIUS_OFFSET = CHAIR_RADIUS - TABLE_RADIUS - CARD_W * 0.72;
-const AI_SEAT_RADIUS_OFFSET = AI_CHAIR_RADIUS - TABLE_RADIUS;
-const BET_DISTANCE_RATIO = 0.6;
-
-const RAIL_CHIP_SCALE = 1.08;
-const RAIL_CHIP_SPACING = CARD_W * 0.44;
-const RAIL_HEIGHT_OFFSET = CARD_D * 6.2;
-const RAIL_SURFACE_LIFT = CARD_D * 0.8;
-const RAIL_CHIP_ROW_SPACING = CARD_H * 0.42;
-
+const RAIL_CHIP_SCALE = 1.04;
 const CHIP_SCATTER_LAYOUT = Object.freeze({
   perRow: 5,
   spacing: CARD_W * 0.56,
@@ -554,13 +435,7 @@ const CHIP_SCATTER_LAYOUT = Object.freeze({
 });
 
 const CHIP_RAIL_LAYOUT = Object.freeze({
-  perRow: 3,
-  minCount: 9,
-  maxCount: 9,
-  spacing: CARD_W * 0.46,
-  rowSpacing: CARD_W * 0.42,
-  jitter: CARD_W * 0.06,
-  lift: 0
+  perRow: 3, spacing: CHIP_PITCH, rowSpacing: CHIP_PITCH, jitter: 0, lift: 0
 });
 
 const SHOWDOWN_RESET_DELAY = 9200;
@@ -622,10 +497,6 @@ const CAMERA_PLAYER_FOCUS_BLEND = 0.68;
 const CAMERA_PLAYER_FOCUS_DROP = CARD_H * 0.26;
 const CAMERA_PLAYER_FOCUS_HEIGHT = CARD_SURFACE_OFFSET * 0.46;
 const CAMERA_PLAYER_FOCUS_FORWARD_PULL = CARD_W * 0.12;
-const SHOWDOWN_WINNER_CARD_Y_OFFSET = CARD_H * 0.82;
-const SHOWDOWN_WINNER_NAMEPLATE_Y_OFFSET = CARD_H * 1.62;
-const SHOWDOWN_WINNER_SPACING = HOLE_SPACING * 2.5;
-const SHOWDOWN_CARD_STAND_TILT = THREE.MathUtils.degToRad(10);
 const HUMAN_TURN_RAIL_FOCUS_BLEND = 0.48;
 const HUMAN_TURN_RAIL_FOCUS_DROP = CARD_H * 0.28;
 const CAMERA_WALL_MARGIN = THREE.MathUtils.degToRad(2.5);
@@ -638,7 +509,6 @@ const ARENA_WALL_CENTER_Y = ARENA_WALL_HEIGHT / 2;
 const ARENA_WALL_TOP_Y = ARENA_WALL_CENTER_Y + ARENA_WALL_HEIGHT / 2;
 const ARENA_WALL_INNER_RADIUS = TABLE_RADIUS * ARENA_GROWTH * 2.4;
 const DEFAULT_PITCH_LIMITS = Object.freeze({ min: -CAMERA_HEAD_PITCH_UP, max: CAMERA_HEAD_PITCH_DOWN });
-const HUMAN_SEAT_ROTATION_OFFSET = 0;
 
 const STAGE_SEQUENCE = ['preflop', 'flop', 'turn', 'river'];
 
@@ -658,7 +528,7 @@ function setCardHighlight(mesh, highlighted) {
   if (desired) {
     if (frontMaterial) {
       frontMaterial.emissive.copy(CARD_HIGHLIGHT);
-      frontMaterial.emissiveIntensity = 0.65;
+      frontMaterial.emissiveIntensity = 0.23;
     }
     if (backMaterial) {
       backMaterial.emissive.copy(CARD_HIGHLIGHT);
@@ -720,8 +590,6 @@ const NON_DIAMOND_SHAPE_INDEX = (() => {
 
 const HEXAGON_SHAPE_ID = 'hexagonTable';
 const OCTAGON_SHAPE_ID = 'classicOctagon';
-const LOWERED_TABLE_SHAPE_IDS = new Set([OCTAGON_SHAPE_ID, HEXAGON_SHAPE_ID, 'grandOval']);
-const TABLE_HEIGHT_LOWERING = 0.025 * MODEL_SCALE;
 const HEXAGON_SHAPE_INDEX = (() => {
   const index = TABLE_SHAPE_OPTIONS.findIndex((option) => option.id === HEXAGON_SHAPE_ID);
   return index >= 0 ? index : 0;
@@ -758,14 +626,6 @@ function getEffectiveShapeConfig(shapeIndex, playerCount) {
   // Hexagon and octagon auto-rotation remains enabled for other games only.
   if (option?.id === DIAMOND_SHAPE_ID && playerCount <= 4) rotationY = Math.PI / 4;
   return { option, rotationY, forced };
-}
-
-function resolveTexasProceduralTableHeight(shapeOption) {
-  const shapeId = shapeOption?.id;
-  if (!LOWERED_TABLE_SHAPE_IDS.has(shapeId)) {
-    return TABLE_HEIGHT;
-  }
-  return TABLE_HEIGHT - TABLE_HEIGHT_LOWERING;
 }
 
 const REGION_NAMES = typeof Intl !== 'undefined' ? new Intl.DisplayNames(['en'], { type: 'region' }) : null;
@@ -886,72 +746,6 @@ function buildPlayers(searchOrOptions) {
   return players.slice(0, playerCount);
 }
 
-function buildCardinalSeatAngles(count) {
-  if (!Number.isFinite(count) || count <= 0) {
-    return [];
-  }
-  const baseAngles = [-Math.PI / 2, 0, Math.PI / 2, Math.PI];
-  switch (Math.min(count, baseAngles.length)) {
-    case 1:
-      return [baseAngles[0]];
-    case 2:
-      return [baseAngles[0], baseAngles[2]];
-    case 3:
-      return [baseAngles[0], baseAngles[3], baseAngles[1]];
-    default:
-      return baseAngles.slice(0, Math.min(count, baseAngles.length));
-  }
-}
-
-function buildHexagonSideAngles(count) {
-  if (!Number.isFinite(count) || count <= 0) {
-    return [];
-  }
-  const safeCount = Math.max(1, Math.floor(count));
-  const slotAngles = [Math.PI / 2, Math.PI / 6, -Math.PI / 6, -Math.PI / 2, (-5 * Math.PI) / 6, (5 * Math.PI) / 6];
-  const angles = [];
-  for (let i = 0; i < safeCount; i += 1) {
-    const slotAngle = slotAngles[i];
-    if (slotAngle == null) {
-      const fallbackAngle =
-        Math.PI / 2 - HUMAN_SEAT_ROTATION_OFFSET - (i / safeCount) * Math.PI * 2;
-      angles.push(fallbackAngle);
-    } else {
-      angles.push(slotAngle);
-    }
-  }
-  return angles;
-}
-
-function buildClassicOctagonAngles(count) {
-  if (!Number.isFinite(count) || count <= 0) {
-    return [];
-  }
-  const safeCount = Math.max(1, Math.floor(count));
-  const slotAngles = [
-    Math.PI / 2,
-    Math.PI / 4,
-    0,
-    -Math.PI / 4,
-    -Math.PI / 2,
-    (-3 * Math.PI) / 4,
-    Math.PI,
-    (3 * Math.PI) / 4
-  ];
-  const angles = [];
-  for (let i = 0; i < safeCount; i += 1) {
-    const slotAngle = slotAngles[i];
-    if (slotAngle == null) {
-      const fallbackAngle =
-        Math.PI / 2 - HUMAN_SEAT_ROTATION_OFFSET - (i / safeCount) * Math.PI * 2;
-      angles.push(fallbackAngle);
-    } else {
-      angles.push(slotAngle);
-    }
-  }
-  return angles;
-}
-
 function normalizeAppearance(value = {}) {
   const normalized = { ...DEFAULT_APPEARANCE };
   const entries = [
@@ -979,12 +773,9 @@ function buildSeatAnchors(count) {
   const centerY = 52;
   const radiusX = 38;
   const radiusY = 32;
-  const octagonAngles = buildClassicOctagonAngles(safeCount);
-  const hexagonAngles = buildHexagonSideAngles(safeCount);
-  const preferredAngles = safeCount >= 8 ? octagonAngles : hexagonAngles;
   const anchors = [];
   for (let i = 0; i < safeCount; i += 1) {
-    const angle = preferredAngles?.[i] ?? (Math.PI / 2 + (i / safeCount) * Math.PI * 2);
+    const angle = seatAngle(i, safeCount);
     anchors.push({
       left: `${centerX + Math.cos(angle) * radiusX}%`,
       top: `${centerY + Math.sin(angle) * radiusY}%`
@@ -1223,19 +1014,13 @@ function fitTableModelToArena(model) {
   if (!model) return { surfaceY: TABLE_MODEL_TARGET_HEIGHT, radius: TABLE_RADIUS };
   const box = new THREE.Box3().setFromObject(model);
   const size = box.getSize(new THREE.Vector3());
-  const maxXZ = Math.max(size.x, size.z);
   const targetHeight = TABLE_MODEL_TARGET_HEIGHT;
   const targetDiameter = TABLE_MODEL_TARGET_DIAMETER;
   const targetRadius = targetDiameter / 2;
   const scaleY = size.y > 0 ? targetHeight / size.y : 1;
-  const scaleXZ = maxXZ > 0 ? targetDiameter / maxXZ : 1;
-  if (scaleY !== 1 || scaleXZ !== 1) {
-    model.scale.set(
-      model.scale.x * scaleXZ,
-      model.scale.y * scaleY,
-      model.scale.z * scaleXZ
-    );
-  }
+  model.scale.x *= size.x > 0 ? targetDiameter / size.x : 1;
+  model.scale.y *= scaleY;
+  model.scale.z *= size.z > 0 ? targetDiameter / size.z : 1;
 
   const scaledBox = new THREE.Box3().setFromObject(model);
   const center = scaledBox.getCenter(new THREE.Vector3());
@@ -1339,6 +1124,20 @@ async function loadPolyhavenModel(assetId, renderer = null) {
 
 const shouldPreserveChairMaterials = (theme) => Boolean(theme?.preserveMaterials || theme?.source === 'polyhaven');
 
+function createTexasTable(options) {
+  const info = createMurlanStyleTable({
+    ...options, tableRadius: TABLE_RADIUS, tableHeight: TABLE_HEIGHT, includeBase: true,
+    topThicknessScale: 0.65, flushPlayingSurface: true
+  });
+  // The flush rail overlaps the felt around the inside bevel. Resolve
+  // equal-depth fragments in favour of cloth without lifting the playfield.
+  const rim = info.materials.rimWoodMat;
+  rim.polygonOffset = true;
+  rim.polygonOffsetFactor = 1;
+  rim.polygonOffsetUnits = 2;
+  return info;
+}
+
 async function buildTableForTheme({
   arena,
   renderer,
@@ -1347,8 +1146,7 @@ async function buildTableForTheme({
   clothOption,
   baseOption,
   shapeOption,
-  rotationY,
-  includeBase = false
+  rotationY
 }) {
   const theme = tableTheme || TEXAS_TABLE_THEME_OPTIONS[0];
   let tableInfo = null;
@@ -1387,17 +1185,14 @@ async function buildTableForTheme({
   }
 
   if (!tableInfo) {
-    const procedural = createMurlanStyleTable({
+    const procedural = createTexasTable({
       arena,
       renderer,
-      tableRadius: TABLE_RADIUS,
-      tableHeight: resolveTexasProceduralTableHeight(shapeOption),
       woodOption,
       clothOption,
       baseOption,
       shapeOption,
-      rotationY,
-      includeBase
+      rotationY
     });
     tableInfo = procedural;
     tableInfo.shapeId = shapeOption?.id || tableInfo.shapeId;
@@ -1550,59 +1345,6 @@ function disposeChairMaterial(material) {
   material.dispose();
 }
 
-function createStraightArmrest(side, material) {
-  const sideSign = side === 'right' ? 1 : -1;
-  const group = new THREE.Group();
-
-  const baseHeight = SEAT_THICKNESS / 2;
-  const supportHeight = ARM_HEIGHT + SEAT_THICKNESS * 0.65;
-  const topLength = ARM_DEPTH * 1.1;
-  const topThickness = ARM_THICKNESS * 0.65;
-
-  const top = new THREE.Mesh(new THREE.BoxGeometry(ARM_THICKNESS * 0.95, topThickness, topLength), material);
-  top.position.set(0, baseHeight + supportHeight, -SEAT_DEPTH * 0.05);
-  top.castShadow = true;
-  top.receiveShadow = true;
-  group.add(top);
-
-  const createSupport = (zOffset) => {
-    const support = new THREE.Mesh(
-      new THREE.BoxGeometry(ARM_THICKNESS * 0.6, supportHeight, ARM_THICKNESS * 0.7),
-      material
-    );
-    support.position.set(0, baseHeight + supportHeight / 2, top.position.z + zOffset);
-    support.castShadow = true;
-    support.receiveShadow = true;
-    return support;
-  };
-
-  const frontSupport = createSupport(ARM_DEPTH * 0.4);
-  const rearSupport = createSupport(-ARM_DEPTH * 0.4);
-  group.add(frontSupport, rearSupport);
-
-  const sidePanel = new THREE.Mesh(
-    new THREE.BoxGeometry(ARM_THICKNESS * 0.45, supportHeight * 0.92, ARM_DEPTH * 0.85),
-    material
-  );
-  sidePanel.position.set(0, baseHeight + supportHeight * 0.46, top.position.z - ARM_DEPTH * 0.02);
-  sidePanel.castShadow = true;
-  sidePanel.receiveShadow = true;
-  group.add(sidePanel);
-
-  const handRest = new THREE.Mesh(
-    new THREE.BoxGeometry(ARM_THICKNESS * 0.7, topThickness * 0.7, topLength * 0.8),
-    material
-  );
-  handRest.position.set(0, top.position.y + topThickness * 0.45, top.position.z);
-  handRest.castShadow = true;
-  handRest.receiveShadow = true;
-  group.add(handRest);
-
-  group.position.set(sideSign * (SEAT_WIDTH / 2 + ARM_THICKNESS * 0.7), 0, 0);
-
-  return { group, meshes: [top, frontSupport, rearSupport, sidePanel, handRest] };
-}
-
 function fitChairModelToFootprint(model) {
   const box = new THREE.Box3().setFromObject(model);
   const size = box.getSize(new THREE.Vector3());
@@ -1617,7 +1359,7 @@ function fitChairModelToFootprint(model) {
   const scaledCenter = scaledBox.getCenter(new THREE.Vector3());
   const offset = new THREE.Vector3(
     -scaledCenter.x,
-    TARGET_CHAIR_MIN_Y - scaledBox.min.y,
+    -CHAIR_BASE_HEIGHT - scaledBox.min.y,
     TARGET_CHAIR_CENTER_Z - scaledCenter.z
   );
   model.position.add(offset);
@@ -1648,102 +1390,13 @@ function extractChairMaterials(model) {
   };
 }
 
-async function loadGltfChair(renderer = null) {
-  const loader = createConfiguredGLTFLoader(renderer);
-
-  let gltf = null;
-  let lastError = null;
-  for (const url of CHAIR_MODEL_URLS) {
-    try {
-      gltf = await loader.loadAsync(url);
-      break;
-    } catch (error) {
-      lastError = error;
-    }
-  }
-  if (!gltf) {
-    throw lastError || new Error('Failed to load chair model');
-  }
-
-  const model = gltf.scene || gltf.scenes?.[0];
-  if (!model) {
-    throw new Error('Chair model missing scene');
-  }
-
-  model.traverse((obj) => {
-    if (obj.isMesh) {
-      obj.castShadow = true;
-      obj.receiveShadow = true;
-      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      mats.forEach((mat) => {
-        if (mat?.map) applySRGBColorSpace(mat.map);
-        if (mat?.emissiveMap) applySRGBColorSpace(mat.emissiveMap);
-      });
-    }
+function createProceduralChair(theme) {
+  return buildArenaChair({
+    style: arenaChairStyle(theme?.id), width: SEAT_WIDTH, depth: SEAT_DEPTH,
+    floorY: -CHAIR_BASE_HEIGHT, seatY: SEAT_THICKNESS, backHeight: BACK_HEIGHT,
+    seatColor: theme?.seatColor ?? theme?.primary ?? '#7c3aed',
+    legColor: theme?.legColor ?? DEFAULT_STOOL_THEME.legColor
   });
-
-  fitChairModelToFootprint(model);
-
-  return {
-    chairTemplate: model,
-    materials: extractChairMaterials(model)
-  };
-}
-
-function createProceduralChair(theme, renderer) {
-  const chairMaterial = createChairFabricMaterial(theme, renderer);
-  const legMaterial = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(theme?.legColor ?? DEFAULT_STOOL_THEME.legColor),
-    metalness: 0.42,
-    roughness: 0.38
-  });
-
-  const chair = new THREE.Group();
-
-  const seatMesh = new THREE.Mesh(new THREE.BoxGeometry(SEAT_WIDTH, SEAT_THICKNESS, SEAT_DEPTH), chairMaterial);
-  seatMesh.position.y = SEAT_THICKNESS / 2;
-  seatMesh.castShadow = true;
-  seatMesh.receiveShadow = true;
-  chair.add(seatMesh);
-
-  const backMesh = new THREE.Mesh(new THREE.BoxGeometry(SEAT_WIDTH * 0.98, BACK_HEIGHT, BACK_THICKNESS), chairMaterial);
-  backMesh.position.set(0, SEAT_THICKNESS / 2 + BACK_HEIGHT / 2, -SEAT_DEPTH / 2 + BACK_THICKNESS / 2);
-  backMesh.castShadow = true;
-  backMesh.receiveShadow = true;
-  chair.add(backMesh);
-
-  const armLeft = createStraightArmrest('left', chairMaterial);
-  const armRight = createStraightArmrest('right', chairMaterial);
-  chair.add(armLeft.group);
-  chair.add(armRight.group);
-
-  const legBase = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.16 * MODEL_SCALE * STOOL_SCALE, 0.2 * MODEL_SCALE * STOOL_SCALE, BASE_COLUMN_HEIGHT, 18),
-    legMaterial
-  );
-  legBase.position.y = -SEAT_THICKNESS / 2 - BASE_COLUMN_HEIGHT / 2;
-  legBase.castShadow = true;
-  legBase.receiveShadow = true;
-  chair.add(legBase);
-
-  const foot = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.32 * MODEL_SCALE * STOOL_SCALE, 0.32 * MODEL_SCALE * STOOL_SCALE, 0.08 * MODEL_SCALE, 24),
-    legMaterial
-  );
-  foot.position.y = legBase.position.y - BASE_COLUMN_HEIGHT / 2 - 0.04 * MODEL_SCALE;
-  foot.castShadow = true;
-  foot.receiveShadow = true;
-  chair.add(foot);
-
-  return {
-    chairTemplate: chair,
-    materials: {
-      seat: chairMaterial,
-      leg: legMaterial,
-      upholstery: [chairMaterial],
-      metal: [legMaterial]
-    }
-  };
 }
 
 async function buildChairTemplate(theme, renderer) {
@@ -1762,18 +1415,10 @@ async function buildChairTemplate(theme, renderer) {
       }
       return { chairTemplate: model, materials, preserveOriginal: preserveMaterials };
     }
-    const gltfChair = await loadGltfChair(renderer);
-    if (rotationY && gltfChair?.chairTemplate) {
-      gltfChair.chairTemplate.rotation.y += rotationY;
-    }
-    if (!preserveMaterials) {
-      applyChairThemeMaterials({ chairMaterials: gltfChair.materials }, theme, renderer);
-    }
-    return { ...gltfChair, preserveOriginal: preserveMaterials };
   } catch (error) {
     console.error('Falling back to procedural chair', error);
   }
-  return createProceduralChair(theme, renderer);
+  return createProceduralChair(theme);
 }
 
 function applyChairThemeMaterials(target, theme, renderer) {
@@ -1817,7 +1462,7 @@ function applyChairThemeMaterials(target, theme, renderer) {
 
 function disposeChairMaterials(materials) {
   if (!materials) return;
-  const disposeList = [materials.seat, materials.leg, ...(materials.upholstery ?? []), ...(materials.metal ?? [])];
+  const disposeList = new Set([materials.seat, materials.leg, ...(materials.upholstery ?? []), ...(materials.metal ?? [])]);
   disposeList.forEach((mat) => {
     if (!mat) return;
     try {
@@ -1855,8 +1500,8 @@ function computeCameraPitchLimits(position, baseForward, options = {}) {
     }
   }
   return {
-    min: -safeUp,
-    max: CAMERA_HEAD_PITCH_DOWN
+    min: -CAMERA_HEAD_PITCH_DOWN,
+    max: safeUp
   };
 }
 
@@ -1878,210 +1523,25 @@ function hasSeatAvatar(state, index) {
   return Boolean(player && player.avatar);
 }
 
-function createSeatLayout(count, tableInfo = null, options = {}) {
-  const layout = [];
-  const safeCount = Math.max(0, Math.floor(Number(count) || 0));
-  if (safeCount <= 0) {
-    return layout;
-  }
-  const cardinalForDiamond =
-    tableInfo?.shapeId === DIAMOND_SHAPE_ID && safeCount > 0 && safeCount <= 4;
-  const useCardinal = Boolean(options?.useCardinal) || cardinalForDiamond;
-  const humanSeatInwardOffset = Number.isFinite(options?.humanSeatInwardOffset)
-    ? options.humanSeatInwardOffset
-    : 0;
-  const cardinalAngles = useCardinal ? buildCardinalSeatAngles(safeCount) : null;
-  const hexagonAngles = tableInfo?.shapeId === HEXAGON_SHAPE_ID ? buildHexagonSideAngles(safeCount) : null;
-  const classicAngles =
-    tableInfo?.shapeId === OCTAGON_SHAPE_ID ? buildClassicOctagonAngles(safeCount) : null;
-  const seatLayerDrop = NON_CLASSIC_TABLE_PLAYER_LAYER_LOCKED_SHAPES.has(tableInfo?.shapeId)
-    ? 0
-    : NON_CLASSIC_TABLE_PLAYER_LAYER_DROP;
-  for (let i = 0; i < safeCount; i += 1) {
-    const baseAngle = Math.PI / 2 - HUMAN_SEAT_ROTATION_OFFSET + (i / safeCount) * Math.PI * 2;
-    const angle = classicAngles?.[i] ?? hexagonAngles?.[i] ?? cardinalAngles?.[i] ?? baseAngle;
-    const isHuman = i === 0;
-    const isBottomSideOpponent = !isHuman && (i === 1 || i === safeCount - 1);
-    const forward = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
-    const right = new THREE.Vector3(-Math.sin(angle), 0, Math.cos(angle));
-    const baseRadius = tableInfo?.radius ?? TABLE_RADIUS;
-    const tableSurfaceY = tableInfo?.surfaceY ?? TABLE_HEIGHT;
-    const outerDistance = tableInfo?.getOuterRadius?.(forward) ?? baseRadius;
-    let innerDistance = tableInfo?.getInnerRadius?.(forward);
-    if (!Number.isFinite(innerDistance) || innerDistance <= 0 || innerDistance >= outerDistance) {
-      innerDistance = outerDistance * 0.85;
-    }
-    const railSpan = Math.max(outerDistance - innerDistance, baseRadius * 0.04);
-    let forwardMargin = outerDistance * RAIL_FORWARD_MARGIN_RATIO;
-    const maxForwardMargin = Math.max(railSpan * 0.75, baseRadius * 0.015);
-    forwardMargin = clampValue(forwardMargin, baseRadius * 0.01, maxForwardMargin);
-    const railAnchorDistance = outerDistance - forwardMargin;
-    const railAnchor = forward.clone().multiplyScalar(railAnchorDistance);
-    railAnchor.y = tableSurfaceY + RAIL_HEIGHT_OFFSET;
-    const railSurfaceY = railAnchor.y + RAIL_SURFACE_LIFT;
-    const cardRailBase = railAnchorDistance + forwardMargin * CARD_RAIL_FORWARD_SHIFT_RATIO;
-    const chipRailBase = railAnchorDistance + forwardMargin * CHIP_RAIL_FORWARD_SHIFT_RATIO;
-    const cardRailDistance = clampValue(
-      cardRailBase,
-      innerDistance + railSpan * 0.06,
-      railAnchorDistance - railSpan * 0.05
-    );
-    const chipRailDistance = clampValue(
-      chipRailBase,
-      innerDistance + railSpan * 0.5,
-      outerDistance - railSpan * 0.05
-    );
-    const seatRadius = outerDistance + (isHuman ? HUMAN_SEAT_RADIUS_OFFSET + humanSeatInwardOffset : AI_SEAT_RADIUS_OFFSET);
-    const seatPos = forward.clone().multiplyScalar(seatRadius);
+function createSeatLayout(count, tableInfo) {
+  return Array.from({ length: count }, (_, i) => {
+    const anchors = seatSurface(i, count, tableInfo.surfaceY);
+    const { forward, cardAnchor, chipAnchor, betAnchor } = anchors;
+    const outer = tableInfo.getOuterRadius?.(forward) ?? TABLE_RADIUS;
+    const seatPos = forward.clone().multiplyScalar(outer + SEAT_DEPTH * 0.5 + 0.065);
     seatPos.y = CHAIR_BASE_HEIGHT;
-    const cardRailCenter = forward.clone().multiplyScalar(cardRailDistance);
-    cardRailCenter.y = railSurfaceY;
-    const chipRailCenter = forward.clone().multiplyScalar(chipRailDistance);
-    chipRailCenter.y = railSurfaceY;
-    const cardInwardShift = isHuman ? HUMAN_CARD_INWARD_SHIFT : AI_CARD_INWARD_SHIFT;
-    const chipInwardShift = isHuman ? HUMAN_CHIP_INWARD_SHIFT : AI_CHIP_INWARD_SHIFT;
-    const cardLateralShift = isHuman ? HUMAN_CARD_LATERAL_SHIFT : AI_CARD_LATERAL_SHIFT;
-    const chipLateralShift = isHuman ? HUMAN_CHIP_LATERAL_SHIFT : AI_CHIP_LATERAL_SHIFT;
-    const cardAnchor = cardRailCenter
-      .clone()
-      .addScaledVector(forward, cardInwardShift)
-      .addScaledVector(right, cardLateralShift);
-    cardAnchor.y = tableSurfaceY + CARD_SURFACE_OFFSET - seatLayerDrop;
-    const chipAnchor = chipRailCenter
-      .clone()
-      .addScaledVector(forward, chipInwardShift)
-      .addScaledVector(right, chipLateralShift);
-    chipAnchor.y =
-      railSurfaceY -
-      seatLayerDrop +
-      CHIP_STACK_VERTICAL_LIFT +
-      (isHuman ? 0 : OPPONENT_CHIP_STACK_SCREEN_UP_LIFT);
-    const cardRailAnchor = cardRailCenter
-      .clone()
-      .addScaledVector(forward, cardInwardShift)
-      .addScaledVector(right, cardLateralShift);
-    cardRailAnchor.y = railSurfaceY - seatLayerDrop;
-    const chipRailAnchor = chipRailCenter
-      .clone()
-      .addScaledVector(forward, chipInwardShift)
-      .addScaledVector(right, chipLateralShift);
-    chipRailAnchor.y =
-      railSurfaceY -
-      seatLayerDrop +
-      CHIP_STACK_VERTICAL_LIFT +
-      (isHuman ? 0 : OPPONENT_CHIP_STACK_SCREEN_UP_LIFT);
-    const humanBetForwardOffset = isHuman ? HUMAN_BET_FORWARD_OFFSET : BET_FORWARD_OFFSET;
-    const betAnchor = forward
-      .clone()
-      .multiplyScalar(outerDistance * BET_DISTANCE_RATIO)
-      .addScaledVector(forward, -humanBetForwardOffset);
-    betAnchor.y = tableSurfaceY + CARD_SURFACE_OFFSET;
-    const previewAnchor = betAnchor.clone();
-    previewAnchor.y = betAnchor.y;
-    const stoolAnchor = forward.clone().multiplyScalar(seatRadius);
-    stoolAnchor.y = CHAIR_BASE_HEIGHT + SEAT_THICKNESS / 2;
-    layout.push({
-      angle,
-      forward,
-      right,
-      seatPos,
-      cardAnchor,
-      chipAnchor,
-      cardRailAnchor,
-      chipRailAnchor,
-      betAnchor,
-      previewAnchor,
+    return {
+      ...anchors, seatPos, cardRailAnchor: cardAnchor, chipRailAnchor: chipAnchor,
+      previewAnchor: betAnchor,
       labelOffset: {
-        height: isHuman ? LABEL_BASE_HEIGHT : LABEL_BASE_HEIGHT + CARD_H,
-        forward: isHuman ? HUMAN_LABEL_FORWARD : AI_LABEL_FORWARD
+        height: TABLE_HEIGHT - CHAIR_BASE_HEIGHT + 0.28,
+        forward: i === 0 ? HUMAN_LABEL_FORWARD : AI_LABEL_FORWARD
       },
-      stoolAnchor,
-      stoolHeight: STOOL_HEIGHT,
-      seatLayerDrop,
-      isHuman,
-      isBottomSideOpponent
-    });
-  }
-  return layout;
-}
-
-function getHumanCardAnchor(seatGroup) {
-  if (!seatGroup) return null;
-  const cardBase = (seatGroup.cardAnchor ?? seatGroup.chipAnchor).clone();
-  const chipBase = (seatGroup.chipAnchor ?? cardBase).clone();
-  const blended = cardBase
-    .addScaledVector(seatGroup.forward, HUMAN_CARD_FORWARD_OFFSET)
-    .lerp(chipBase, HUMAN_CARD_CHIP_BLEND);
-  blended.y = TABLE_HEIGHT + HUMAN_CARD_VERTICAL_OFFSET - HUMAN_CARD_LOWER_OFFSET - (seatGroup.seatLayerDrop ?? 0);
-  return blended;
-}
-
-function computeCommunitySlotPosition(index, options = {}) {
-  const rotationY = options.rotationY ?? COMMUNITY_ROW_ROTATION;
-  const surfaceY = options.surfaceY ?? TABLE_HEIGHT;
-  const right = (options.right ?? new THREE.Vector3(1, 0, 0)).clone().normalize();
-  const forward = (options.forward ?? new THREE.Vector3(0, 0, 1)).clone().normalize();
-  if (rotationY) {
-    right.applyAxisAngle(WORLD_UP, rotationY);
-    forward.applyAxisAngle(WORLD_UP, rotationY);
-  }
-  const base = new THREE.Vector3(
-    0,
-    surfaceY + CARD_SURFACE_OFFSET + COMMUNITY_CARD_LIFT,
-    0
-  );
-  base.addScaledVector(forward, COMMUNITY_CARD_FORWARD_OFFSET);
-  base.addScaledVector(right, -2 * COMMUNITY_SPACING);
-  return base.addScaledVector(right, index * COMMUNITY_SPACING);
-}
-
-function computePotAnchor(options = {}) {
-  const surfaceY = options.surfaceY ?? TABLE_HEIGHT;
-  const rotationY = options.rotationY ?? COMMUNITY_ROW_ROTATION;
-  const forward = (options.forward ?? new THREE.Vector3(0, 0, 1)).clone().normalize();
-  const right = (options.right ?? new THREE.Vector3(1, 0, 0)).clone().normalize();
-  const seatLayerDrop = NON_CLASSIC_TABLE_PLAYER_LAYER_LOCKED_SHAPES.has(options?.shapeId)
-    ? 0
-    : NON_CLASSIC_TABLE_PLAYER_LAYER_DROP;
-  if (rotationY) {
-    forward.applyAxisAngle(WORLD_UP, rotationY);
-    right.applyAxisAngle(WORLD_UP, rotationY);
-  }
-  return new THREE.Vector3(0, surfaceY + CARD_SURFACE_OFFSET, 0)
-    .addScaledVector(forward, POT_BELOW_COMMUNITY_OFFSET)
-    .addScaledVector(right, POT_RIGHT_ALIGNMENT_SHIFT)
-    .setY(surfaceY + CARD_SURFACE_OFFSET - seatLayerDrop);
-}
-
-function computeSeatPotPileAnchor(potAnchor, seat, tableSurfaceY = TABLE_HEIGHT, options = {}) {
-  const safePotAnchor = potAnchor?.clone?.() ?? new THREE.Vector3();
-  const seatIndex = Number.isFinite(options?.seatIndex) ? Math.max(0, Math.floor(options.seatIndex)) : 0;
-  const right = (options?.right ?? new THREE.Vector3(1, 0, 0)).clone().setY(0).normalize();
-  const forwardAxis = (options?.forward ?? new THREE.Vector3(0, 0, 1)).clone().setY(0).normalize();
-  const centeredSeatIndex = seatIndex - 2.5;
-  const angleOffset = centeredSeatIndex * POT_PILE_RING_SEAT_SPREAD;
-  const ringRight = right.clone().multiplyScalar(Math.sin(angleOffset));
-  const ringForward = forwardAxis.clone().multiplyScalar(Math.cos(angleOffset));
-  return safePotAnchor
-    .clone()
-    .addScaledVector(right, Math.sign(centeredSeatIndex || 1) * POT_TWO_PILE_SIDE_OFFSET)
-    .addScaledVector(forwardAxis, Math.abs(centeredSeatIndex) * POT_TWO_PILE_FORWARD_STEP * 0.45)
-    .add(ringRight.add(ringForward).multiplyScalar(POT_PLAYER_PILE_RADIUS))
-    .setY(tableSurfaceY + CARD_SURFACE_OFFSET);
-}
-
-function computeSeatPotDropAnchor(potAnchor, seat, tableSurfaceY = TABLE_HEIGHT, options = {}) {
-  const baseAnchor = computeSeatPotPileAnchor(potAnchor, seat, tableSurfaceY, options);
-  const index = Number.isFinite(options?.pileIndex) ? Math.max(0, Math.floor(options.pileIndex)) : 0;
-  const right = (options?.right ?? new THREE.Vector3(1, 0, 0)).clone().setY(0).normalize();
-  const forwardAxis = (options?.forward ?? new THREE.Vector3(0, 0, 1)).clone().setY(0).normalize();
-  const slot = POT_DROP_GRID_LAYOUT[index % POT_DROP_GRID_LAYOUT.length] ?? [0, 0];
-  const ringOffset = Math.floor(index / POT_DROP_GRID_LAYOUT.length);
-  return baseAnchor
-    .clone()
-    .addScaledVector(right, slot[0] * POT_DROP_GRID_SPACING_X)
-    .addScaledVector(forwardAxis, (slot[1] + ringOffset * 2.5) * POT_DROP_GRID_SPACING_Z)
-    .setY(tableSurfaceY + CARD_SURFACE_OFFSET);
+      stoolAnchor: seatPos.clone().setY(STOOL_HEIGHT),
+      stoolHeight: STOOL_HEIGHT, isHuman: i === 0,
+      isBottomSideOpponent: i === 1 || i === count - 1
+    };
+  });
 }
 
 function makeNameplate(name, chips, renderer, avatar) {
@@ -2323,7 +1783,7 @@ function roundRect(ctx, x, y, width, height, radius) {
 
 function createRailTextSprite(initialLines = [], options = {}) {
   const { width = 2.08 * MODEL_SCALE, height = 0.74 * MODEL_SCALE } = options;
-  const resolutionScale = 2;
+  const resolutionScale = 1;
   const canvas = document.createElement('canvas');
   canvas.width = 1024 * resolutionScale;
   canvas.height = 512 * resolutionScale;
@@ -2355,14 +1815,15 @@ function createRailTextSprite(initialLines = [], options = {}) {
     const amountLabel = `${lastPayload.amount.toLocaleString()} ${currencyLabel(lastPayload.token)}`;
     const totalPotLabel = 'TOTAL POT';
     const iconSize = 154 * resolutionScale;
-    const iconY = canvas.height / 2 - iconSize / 2;
+    const iconY = canvas.height / 2 + 75 * resolutionScale - iconSize / 2;
     const amountFont = `900 ${134 * resolutionScale}px "Inter", system-ui, sans-serif`;
-    const totalPotFont = `900 ${136 * resolutionScale}px "Inter", system-ui, sans-serif`;
+    const totalPotFont = `800 ${98 * resolutionScale}px "Inter", system-ui, sans-serif`;
     const iconGap = 34 * resolutionScale;
-    const amountBaseY = canvas.height / 2 + 4 * resolutionScale;
+    const amountBaseY = canvas.height / 2 + 75 * resolutionScale;
     const totalPotY = canvas.height / 2 - 98 * resolutionScale;
     ctx.font = amountFont;
-    const amountWidth = ctx.measureText(amountLabel).width;
+    const available = canvas.width - iconSize - iconGap - 48 * resolutionScale;
+    const amountWidth = Math.min(available, ctx.measureText(amountLabel).width);
     const blockWidth = iconSize + iconGap + amountWidth;
     const blockStartX = canvas.width / 2 - blockWidth / 2;
     const amountX = blockStartX + iconSize + iconGap;
@@ -2379,17 +1840,19 @@ function createRailTextSprite(initialLines = [], options = {}) {
     ctx.textBaseline = 'middle';
     ctx.font = totalPotFont;
     ctx.fillStyle = 'rgba(186,230,253,0.95)';
-    ctx.fillText(totalPotLabel, amountX, totalPotY);
+    ctx.textAlign = 'center';
+    ctx.fillText(totalPotLabel, canvas.width / 2, totalPotY);
+    ctx.textAlign = 'left';
     ctx.font = amountFont;
     ctx.lineJoin = 'round';
     ctx.strokeStyle = 'rgba(2,6,23,0.85)';
     ctx.lineWidth = 18 * resolutionScale;
-    ctx.strokeText(amountLabel, amountX, amountBaseY);
+    ctx.strokeText(amountLabel, amountX, amountBaseY, available);
     const textGradient = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
     textGradient.addColorStop(0, '#f8fafc');
     textGradient.addColorStop(1, '#67e8f9');
     ctx.fillStyle = textGradient;
-    ctx.fillText(amountLabel, amountX, amountBaseY);
+    ctx.fillText(amountLabel, amountX, amountBaseY, available);
   };
 
   tpcIcon.onload = () => {
@@ -2474,18 +1937,7 @@ function createRaiseControls({ arena, seat, chipFactory, tableInfo }) {
   arena.add(group);
   const forward = seat.forward.clone().normalize();
   const axis = seat.right.clone().normalize();
-  const anchorY = seat.cardRailAnchor?.y ?? seat.chipRailAnchor?.y ?? tableInfo.surfaceY + RAIL_HEIGHT_OFFSET + RAIL_SURFACE_LIFT;
-  const fallbackAnchor = forward.clone().multiplyScalar(tableInfo.radius * RAIL_ANCHOR_RATIO);
-  fallbackAnchor.y = anchorY;
-  const cardRailAnchor = seat.cardRailAnchor
-    ? seat.cardRailAnchor.clone()
-    : fallbackAnchor.clone().addScaledVector(forward, CARD_RAIL_FORWARD_SHIFT).addScaledVector(axis, -CARD_RAIL_LATERAL_SHIFT);
-  cardRailAnchor.y = anchorY;
-  const chipCenter = cardRailAnchor
-    .clone()
-    .addScaledVector(forward, CHIP_RAIL_FORWARD_SHIFT - CARD_RAIL_FORWARD_SHIFT + CHIP_BUTTON_GRID_OUTWARD_SHIFT)
-    .addScaledVector(axis, CHIP_BUTTON_GRID_RIGHT_SHIFT);
-  chipCenter.y = anchorY + CHIP_BUTTON_GRID_VERTICAL_LIFT;
+  const chipCenter = seat.chipAnchor;
   const columns = 3;
   const rows = Math.ceil(CHIP_VALUES.length / columns);
   const colOffset = (columns - 1) / 2;
@@ -2494,11 +1946,10 @@ function createRaiseControls({ arena, seat, chipFactory, tableInfo }) {
     const chip = chipFactory.createSingleChip?.(value) ?? chipFactory.createStack(value, { mode: 'stack' });
     const baseScale = RAIL_CHIP_SCALE;
     chip.position.copy(chipCenter);
-    chip.position.y = anchorY + CHIP_BUTTON_GRID_VERTICAL_LIFT + CARD_D * 0.82;
     const row = Math.floor(index / columns);
     const col = index % columns;
-    chip.position.addScaledVector(axis, (col - colOffset) * RAIL_CHIP_SPACING);
-    chip.position.addScaledVector(forward, -(row - rowOffset) * RAIL_CHIP_ROW_SPACING);
+    chip.position.addScaledVector(axis, (col - colOffset) * CHIP_PITCH);
+    chip.position.addScaledVector(forward, -(row - rowOffset) * CHIP_PITCH);
     chip.scale.setScalar(baseScale);
     chip.userData = { type: 'chip-button', value, baseScale };
     group.add(chip);
@@ -2527,6 +1978,12 @@ function createRaiseControls({ arena, seat, chipFactory, tableInfo }) {
   };
 }
 
+function disposeCardMaterials(mesh) {
+  const { edgeMaterials, frontMaterial, backMaterial, hiddenMaterial } = mesh.userData;
+  for (const material of [...edgeMaterials, frontMaterial, backMaterial, hiddenMaterial]) material?.dispose();
+  // The back map is shared by the card theme and cached by cards3d.
+}
+
 function applyCardToMesh(mesh, card, geometry, cache, theme) {
   if (!mesh) return;
   const target = card || mesh.userData?.card;
@@ -2542,12 +1999,10 @@ function applyCardToMesh(mesh, card, geometry, cache, theme) {
     return;
   }
   const fresh = createCardMesh(target, geometry, cache, nextTheme);
-  const existing = mesh.material;
-  if (Array.isArray(existing)) {
-    existing.forEach((mat) => mat?.dispose?.());
-  } else {
-    existing?.dispose?.();
-  }
+  disposeCardMaterials(mesh);
+  // Matte printed stock retains the pip colours under the room lights.
+  fresh.userData.frontMaterial.roughness = 0.8;
+  fresh.userData.frontMaterial.color.setScalar(0.54);
   mesh.material = fresh.material;
   const currentFace = mesh.userData?.cardFace || 'front';
   mesh.userData = { ...mesh.userData, ...fresh.userData, card: target, cardThemeId: nextTheme.id, cardFace: currentFace };
@@ -2976,7 +2431,7 @@ function TexasHoldemArena({ search, onSceneError }) {
   const cameraTurnAnimRef = useRef(null);
   const communityFocusTimeoutRef = useRef(null);
   const communityRevealHoldUntilRef = useRef(0);
-  const peekCardAnimationRef = useRef(new Map());
+  const [sceneReady, setSceneReady] = useState(false);
   const headAnglesRef = useRef({ yaw: 0, pitch: 0 });
   const humanSeatRef = useRef(null);
   const seatTopPointRef = useRef(null);
@@ -3373,7 +2828,6 @@ function TexasHoldemArena({ search, onSceneError }) {
     camera.position.copy(basis.position);
     camera.up.copy(finalUp);
     camera.lookAt(basis.position.clone().add(finalForward));
-    three.orientHumanCards?.();
   }, []);
 
   const stopCameraTurnAnimation = useCallback(() => {
@@ -3386,7 +2840,7 @@ function TexasHoldemArena({ search, onSceneError }) {
   const turnCameraTowardsSeat = useCallback(
     (seatIndex, options = {}) => {
       const three = threeRef.current;
-      if (!three || typeof seatIndex !== 'number' || seatIndex < 0) {
+      if (overheadViewRef.current || !three || typeof seatIndex !== 'number' || seatIndex < 0) {
         return;
       }
       const seat = three.seatGroups?.[seatIndex];
@@ -3437,7 +2891,10 @@ function TexasHoldemArena({ search, onSceneError }) {
         forwardFlat.clone().cross(fromCamera).dot(WORLD_UP),
         forwardFlat.dot(fromCamera)
       );
-      const targetYaw = THREE.MathUtils.clamp(targetOffsetYaw, -CAMERA_HEAD_TURN_LIMIT, CAMERA_HEAD_TURN_LIMIT);
+      // Auto-tracking should never sweep the hand or river off the screen.
+      // Manual dragging retains the full view behind the player's chair.
+      const panLimit = THREE.MathUtils.degToRad(three.camera.aspect < 1 ? 0 : 9);
+      const targetYaw = THREE.MathUtils.clamp(targetOffsetYaw, -panLimit, panLimit);
       const yawDelta = THREE.MathUtils.euclideanModulo(targetYaw - currentYaw + Math.PI, Math.PI * 2) - Math.PI;
 
       if (Math.abs(yawDelta) <= CAMERA_TURN_SNAP_EPSILON || options.animate === false) {
@@ -3482,156 +2939,6 @@ function TexasHoldemArena({ search, onSceneError }) {
       applyHeadOrientation();
     }
   }, [applyHeadOrientation, stopCameraTurnAnimation]);
-
-  const animateCardsPeek = useCallback((seat, seatIndex) => {
-    if (!seat?.cardMeshes?.length || typeof seatIndex !== 'number') return;
-    const key = `seat-${seatIndex}`;
-    const previous = peekCardAnimationRef.current.get(key);
-    if (previous) {
-      cancelAnimationFrame(previous.frame);
-      peekCardAnimationRef.current.delete(key);
-    }
-    const cards = seat.cardMeshes.filter((mesh) => mesh?.visible);
-    if (!cards.length) return;
-    const starts = cards.map((mesh) => ({
-      position: mesh.position.clone(),
-      quaternion: mesh.quaternion.clone()
-    }));
-    const startTime = performance.now();
-
-    const tick = (now) => {
-      const elapsed = now - startTime;
-      const t = Math.min(1, elapsed / CARD_PEEK_ANIMATION_MS);
-      let phase = 0;
-      if (t < 0.3) {
-        phase = t / 0.3;
-      } else if (t < 0.7) {
-        phase = 1;
-      } else {
-        phase = Math.max(0, 1 - (t - 0.7) / 0.3);
-      }
-      cards.forEach((mesh, cardIdx) => {
-        const outwardSign = cardIdx === 0 ? -1 : 1;
-        const standAngle = CARD_PEEK_TOP_LIFT_ANGLE * phase;
-        const pivotAxis = seat.right.clone().normalize();
-        const pivotFromCenter = seat.forward.clone().multiplyScalar(-CARD_H * CARD_PEEK_EDGE_PIVOT_FACTOR);
-        const liftQuaternion = new THREE.Quaternion().setFromAxisAngle(pivotAxis, standAngle);
-        const rotatedPivot = pivotFromCenter.clone().applyQuaternion(liftQuaternion);
-        const hingeCompensation = pivotFromCenter.sub(rotatedPivot);
-        const offset = hingeCompensation
-          .add(seat.right.clone().multiplyScalar(outwardSign * CARD_PEEK_OUTER_SWAY * phase))
-          .add(new THREE.Vector3(0, CARD_PEEK_LIFT * phase, 0));
-
-        mesh.position.copy(starts[cardIdx].position.clone().add(offset));
-        mesh.quaternion.copy(starts[cardIdx].quaternion).premultiply(liftQuaternion);
-      });
-      if (t < 1) {
-        const frame = requestAnimationFrame(tick);
-        peekCardAnimationRef.current.set(key, { frame });
-      } else {
-        cards.forEach((mesh, cardIdx) => {
-          mesh.position.copy(starts[cardIdx].position);
-          mesh.quaternion.copy(starts[cardIdx].quaternion);
-        });
-        peekCardAnimationRef.current.delete(key);
-      }
-    };
-
-    const frame = requestAnimationFrame(tick);
-    peekCardAnimationRef.current.set(key, { frame });
-  }, []);
-
-  const animateFoldCardToPile = useCallback((mesh, targetPosition, lookTarget) => {
-    if (!mesh?.position || !targetPosition?.isVector3) return;
-    const existingFrame = mesh.userData?.foldAnimFrame;
-    if (existingFrame) {
-      cancelAnimationFrame(existingFrame);
-    }
-    const startPosition = mesh.position.clone();
-    const startTime = performance.now();
-    const tick = (now) => {
-      const t = Math.min(1, (now - startTime) / FOLD_TO_PILE_ANIMATION_MS);
-      const eased = t * (2 - t);
-      mesh.position.lerpVectors(startPosition, targetPosition, eased);
-      orientCard(mesh, lookTarget, { face: 'back', flat: true });
-      if (t < 1) {
-        mesh.userData.foldAnimFrame = requestAnimationFrame(tick);
-      } else {
-        mesh.userData.foldAnimFrame = null;
-      }
-    };
-    mesh.userData.foldAnimFrame = requestAnimationFrame(tick);
-  }, []);
-
-  const animateDealCardToSeat = useCallback((mesh, targetPosition, lookTarget, delayMs = 0) => {
-    if (!mesh?.position || !targetPosition?.isVector3) return;
-    const existingFrame = mesh.userData?.dealAnimFrame;
-    if (existingFrame) {
-      cancelAnimationFrame(existingFrame);
-    }
-    const existingDelayTimeout = mesh.userData?.dealDelayTimeout;
-    if (existingDelayTimeout) {
-      clearTimeout(existingDelayTimeout);
-      mesh.userData.dealDelayTimeout = null;
-    }
-
-    const runAnimation = () => {
-      const startPosition = mesh.position.clone();
-      const startTime = performance.now();
-      const tick = (now) => {
-        const t = Math.min(1, (now - startTime) / DEAL_CARD_ANIMATION_MS);
-        const eased = 1 - (1 - t) * (1 - t);
-        mesh.position.lerpVectors(startPosition, targetPosition, eased);
-        orientCard(mesh, lookTarget, { face: 'back', flat: true });
-        if (t < 1) {
-          mesh.userData.dealAnimFrame = requestAnimationFrame(tick);
-        } else {
-          mesh.userData.dealAnimFrame = null;
-        }
-      };
-      mesh.userData.dealAnimFrame = requestAnimationFrame(tick);
-    };
-
-    if (delayMs > 0) {
-      mesh.userData.dealDelayTimeout = setTimeout(() => {
-        mesh.userData.dealDelayTimeout = null;
-        runAnimation();
-      }, delayMs);
-      return;
-    }
-
-    runAnimation();
-  }, []);
-
-  const animateHumanCardPosture = useCallback((mesh, targetTilt) => {
-    if (!mesh) return;
-    const frame = mesh.userData?.postureAnimFrame;
-    if (frame) {
-      cancelAnimationFrame(frame);
-    }
-    const startTilt = Number(mesh.userData?.postureTilt ?? 0);
-    const nextTilt = Number.isFinite(targetTilt) ? targetTilt : 0;
-    if (Math.abs(startTilt - nextTilt) < 0.001) {
-      mesh.userData.postureTilt = nextTilt;
-      if (nextTilt) mesh.rotateX(nextTilt);
-      return;
-    }
-    const start = performance.now();
-    const duration = 280;
-    const tick = (now) => {
-      const t = Math.min(1, (now - start) / duration);
-      const eased = t * (2 - t);
-      const current = THREE.MathUtils.lerp(startTilt, nextTilt, eased);
-      mesh.userData.postureTilt = current;
-      mesh.rotateX(current);
-      if (t < 1) {
-        mesh.userData.postureAnimFrame = requestAnimationFrame(tick);
-      } else {
-        mesh.userData.postureAnimFrame = null;
-      }
-    };
-    mesh.userData.postureAnimFrame = requestAnimationFrame(tick);
-  }, []);
 
   const findSeatWithAvatar = useCallback((startIndex = 0, options = {}) => {
     const state = gameStateRef.current;
@@ -3681,8 +2988,10 @@ function TexasHoldemArena({ search, onSceneError }) {
     const rotationChanged = Number.isFinite(rotationY)
       ? Math.abs((three.tableInfo?.rotationY ?? 0) - rotationY) > 1e-3
       : false;
+    // A fast return to the current option must also invalidate any
+    // previous network request for a model that's still loading.
+    three.pendingTableToken = (three.pendingTableToken || 0) + 1;
     if (three.arenaGroup && (shapeChanged || rotationChanged || three.tableThemeId !== tableTheme.id)) {
-      three.pendingTableToken = (three.pendingTableToken || 0) + 1;
       const token = three.pendingTableToken;
       void (async () => {
         const nextTable = await buildTableForTheme({
@@ -3693,21 +3002,18 @@ function TexasHoldemArena({ search, onSceneError }) {
           clothOption,
           baseOption,
           shapeOption,
-          rotationY,
-          includeBase: false
+          rotationY
         });
-        if (!nextTable || token !== three.pendingTableToken) {
+        if (!nextTable || threeRef.current !== three || token !== three.pendingTableToken) {
           nextTable?.dispose?.();
           return;
         }
         three.tableInfo?.dispose?.();
         three.tableInfo = nextTable;
-        three.tableShapeId = nextTable.shapeId;
+        three.tableShapeId = shapeOption?.id ?? nextTable.shapeId;
+        three.seatGroups.forEach(seat => { seat.tableInfo = nextTable; });
         three.tableThemeId = tableTheme.id;
         three.tableRadius = nextTable.radius;
-        if (nextTable.materials) {
-          applyTableMaterials(nextTable.materials, { woodOption, clothOption, baseOption }, three.renderer);
-        }
         if (three.deckAnchor) {
           const updatedDeckAnchor = DECK_POSITION.clone();
           if (nextTable.rotationY) {
@@ -3761,13 +3067,13 @@ function TexasHoldemArena({ search, onSceneError }) {
     } else if (three.tableInfo?.materials) {
       applyTableMaterials(three.tableInfo.materials, { woodOption, clothOption, baseOption }, three.renderer);
     }
+    three.pendingChairToken = (three.pendingChairToken || 0) + 1;
     if (chairOption && three.chairThemeId !== chairOption.id) {
-      three.pendingChairToken = (three.pendingChairToken || 0) + 1;
       const token = three.pendingChairToken;
       void (async () => {
         const chairBuild = await buildChairTemplate(chairOption, three.renderer);
-        if (!chairBuild || token !== three.pendingChairToken) {
-          chairBuild?.materials && disposeChairMaterials(chairBuild.materials);
+        if (!chairBuild || threeRef.current !== three || token !== three.pendingChairToken) {
+          if (chairBuild?.chairTemplate) disposeObjectResources(chairBuild.chairTemplate);
           return;
         }
         if (three.chairTemplate) {
@@ -3781,7 +3087,7 @@ function TexasHoldemArena({ search, onSceneError }) {
           const group = seat.group;
           if (!group) return;
           // Only the chair changes here. The local player stays mounted.
-          disposeObjectResources(seat.chairModel);
+          // Clones share geometry and materials with the disposed template.
           group.remove(seat.chairModel);
           const clone = chairBuild.chairTemplate.clone(true);
           const chairMeshes = [];
@@ -3840,7 +3146,7 @@ function TexasHoldemArena({ search, onSceneError }) {
         applyThemeToMesh(mesh, { rank: 'A', suit: 'S' });
       }
     });
-  }, [appearance, effectivePlayerCount]);
+  }, [appearance, effectivePlayerCount, sceneReady]);
 
   const renderPreview = useCallback((type, option) => {
     switch (type) {
@@ -4070,7 +3376,7 @@ function TexasHoldemArena({ search, onSceneError }) {
     let disposed = false;
     const venue = installTonPlayGramArena(scene, renderer, {
       game: 'Texas Hold’em', radius: ARENA_WALL_INNER_RADIUS, floorY: 0,
-      unitsPerMetre: TABLE_HEIGHT / 0.76,
+      unitsPerMetre: TEXAS_DOMINO_CHARACTER_PROPORTION_SCALE,
       tableSize: [TABLE_RADIUS * 2, TABLE_RADIUS * 2]
     });
 
@@ -4108,19 +3414,15 @@ function TexasHoldemArena({ search, onSceneError }) {
       initialAppearance.tableShape,
       effectivePlayerCount
     );
-    const tableInfo = createMurlanStyleTable({
+    const tableInfo = createTexasTable({
       arena: arenaGroup,
       renderer,
-      tableRadius: TABLE_RADIUS,
-      tableHeight: resolveTexasProceduralTableHeight(initialShape),
       woodOption: initialWood,
       clothOption: initialCloth,
       baseOption: initialBase,
       shapeOption: initialShape,
-      rotationY: initialRotation,
-      includeBase: false
+      rotationY: initialRotation
     });
-    applyTableMaterials(tableInfo.materials, { woodOption: initialWood, clothOption: initialCloth, baseOption: initialBase }, renderer);
     const initialTableTheme = initialTheme;
     const initialTableThemeId = initialTableTheme?.source === 'polyhaven' ? null : initialTableTheme?.id;
 
@@ -4131,15 +3433,7 @@ function TexasHoldemArena({ search, onSceneError }) {
     const chipFactory = createChipFactory(renderer, { cardWidth: CARD_W });
     const initialPlayers = gameState?.players ?? [];
     const initialPlayerCount = initialPlayers.length || effectivePlayerCount;
-    const useCardinalLayout = initialShape?.id === DIAMOND_SHAPE_ID && initialPlayerCount <= 4;
-    const initialPortrait = mount.clientHeight > mount.clientWidth;
-    const humanSeatInwardOffset = initialPortrait
-      ? HUMAN_SEAT_INWARD_OFFSETS.portrait
-      : HUMAN_SEAT_INWARD_OFFSETS.landscape;
-    const seatLayout = createSeatLayout(initialPlayerCount, tableInfo, {
-      useCardinal: useCardinalLayout,
-      humanSeatInwardOffset
-    });
+    const seatLayout = createSeatLayout(initialPlayerCount, tableInfo);
     seatLayout.forEach((seat, idx) => {
       seat.player = initialPlayers[idx] || null;
     });
@@ -4167,6 +3461,11 @@ function TexasHoldemArena({ search, onSceneError }) {
     const raiseControls = createRaiseControls({ arena: arenaGroup, seat: humanSeat, chipFactory, tableInfo });
     const cameraTarget = new THREE.Vector3(0, TABLE_HEIGHT + CAMERA_TARGET_LIFT, 0);
 
+    let transitionFrame = null;
+    const stopTransition = () => {
+      if (transitionFrame !== null) cancelAnimationFrame(transitionFrame);
+      transitionFrame = null;
+    };
     const smoothCameraTransition = (targetPosition, targetQuaternion, onComplete = null, duration = 260) => {
       const startPosition = camera.position.clone();
       const startQuaternion = camera.quaternion.clone();
@@ -4176,30 +3475,29 @@ function TexasHoldemArena({ search, onSceneError }) {
         const t = Math.min(1, (now - startTime) / duration);
         const eased = t * (2 - t);
         camera.position.lerpVectors(startPosition, targetPosition, eased);
-        THREE.Quaternion.slerp(startQuaternion, targetQuaternion, camera.quaternion, eased);
+        camera.quaternion.slerpQuaternions(startQuaternion, targetQuaternion, eased);
         camera.updateMatrixWorld();
         if (t < 1) {
-          requestAnimationFrame(step);
-        } else if (onComplete) {
-          onComplete();
+          transitionFrame = requestAnimationFrame(step);
+        } else {
+          transitionFrame = null;
+          onComplete?.();
         }
       };
-      requestAnimationFrame(step);
+      transitionFrame = requestAnimationFrame(step);
     };
 
     const applySeatedCamera = (width, height, options = {}) => {
       if (!humanSeat) return;
+      stopTransition();
       const animate = Boolean(options.animate);
       const portrait = height > width;
-      const lateralOffset = portrait ? CAMERA_LATERAL_OFFSETS.portrait : CAMERA_LATERAL_OFFSETS.landscape;
-      const retreatOffset = portrait ? CAMERA_RETREAT_OFFSETS.portrait : CAMERA_RETREAT_OFFSETS.landscape;
+      camera.fov = portrait ? 66 : CAMERA_SETTINGS.fov;
+      camera.updateProjectionMatrix();
       const elevation = portrait ? CAMERA_ELEVATION_OFFSETS.portrait : CAMERA_ELEVATION_OFFSETS.landscape;
-      const position = humanSeat.stoolAnchor
-        .clone()
-        .addScaledVector(humanSeat.forward, -retreatOffset)
-        .addScaledVector(humanSeat.right, lateralOffset);
+      const position = humanSeat.stoolAnchor.clone().addScaledVector(humanSeat.forward, portrait ? 0.36 : -0.1);
       const maxCameraHeight = ARENA_WALL_TOP_Y - CAMERA_WALL_HEIGHT_MARGIN;
-      position.y = Math.min(humanSeat.stoolHeight + elevation, maxCameraHeight);
+      position.y = Math.min(TABLE_HEIGHT + elevation, maxCameraHeight);
       const focusBase = cameraTarget.clone().add(new THREE.Vector3(0, CAMERA_FOCUS_CENTER_LIFT, 0));
       const seatTopPoint = seatTopPointRef.current;
       const focusForwardPull = portrait
@@ -4242,8 +3540,7 @@ function TexasHoldemArena({ search, onSceneError }) {
       const targetUp = WORLD_UP.clone().applyQuaternion(targetQuaternion).normalize();
       const targetForward = focus.clone().sub(position).normalize();
       const targetRight = new THREE.Vector3().crossVectors(targetForward, targetUp).normalize();
-      const computedPitchLimits = computeCameraPitchLimits(position, targetForward, { seatTopPoint });
-      const pitchLimits = { min: 0, max: 0 };
+      const pitchLimits = computeCameraPitchLimits(position, targetForward, { seatTopPoint });
       cameraBasisRef.current = {
         position: position.clone(),
         baseForward: targetForward,
@@ -4276,9 +3573,14 @@ function TexasHoldemArena({ search, onSceneError }) {
     };
 
     const applyOverheadCamera = (options = {}) => {
+      stopTransition();
       const animate = Boolean(options.animate);
       const zoom = THREE.MathUtils.clamp(options.zoom ?? OVERHEAD_ZOOM_DEFAULT, OVERHEAD_ZOOM_MIN, OVERHEAD_ZOOM_MAX);
-      const height = TABLE_HEIGHT + BOARD_SIZE * 0.88 * zoom;
+      camera.fov = CAMERA_SETTINGS.fov;
+      camera.updateProjectionMatrix();
+      const span = 2 * (TABLE_RADIUS + 0.15);
+      const height = TABLE_HEIGHT + span * zoom /
+        (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * Math.min(1, camera.aspect));
       const lateralPull = humanSeat?.forward.clone().setY(0).normalize().multiplyScalar(TABLE_RADIUS * 0.12) ??
         new THREE.Vector3();
       const targetPosition = new THREE.Vector3(lateralPull.x, height, lateralPull.z + 0.001);
@@ -4293,7 +3595,7 @@ function TexasHoldemArena({ search, onSceneError }) {
         new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI)
       );
       const baseForward = focus.clone().sub(targetPosition).normalize();
-      const baseUp = new THREE.Vector3(0, 0, 1).applyQuaternion(rotatedQuaternion).normalize();
+      const baseUp = WORLD_UP.clone().applyQuaternion(rotatedQuaternion).normalize();
       const baseRight = new THREE.Vector3().crossVectors(baseForward, baseUp).normalize();
       cameraBasisRef.current = {
         position: targetPosition.clone(),
@@ -4357,13 +3659,11 @@ function TexasHoldemArena({ search, onSceneError }) {
 
         const cardMeshes = [0, 1].map(() => {
           const mesh = createCardMesh({ rank: 'A', suit: 'S' }, cardGeometry, faceCache, cardTheme);
+          mesh.visible = false;
           mesh.position.copy(deckAnchor);
           mesh.castShadow = true;
           arenaGroup.add(mesh);
           return mesh;
-        });
-        cardMeshes.forEach((mesh) => {
-          mesh.scale.setScalar(HUMAN_CARD_SCALE);
         });
 
         const tableChipClusterScale = seat.isHuman ? HUMAN_BET_CLUSTER_SCALE : 1;
@@ -4398,7 +3698,6 @@ function TexasHoldemArena({ search, onSceneError }) {
         const previewStack = chipFactory.createStack(0, { mode: 'scatter', layout: tableLayout });
         previewStack.position.copy(seat.previewAnchor);
         previewStack.visible = false;
-        previewStack.scale.setScalar(HUMAN_CHIP_SCALE);
         arenaGroup.add(previewStack);
 
         const hoverChip = chipFactory.createStack(0, { mode: 'rail', layout: railLayout });
@@ -4420,6 +3719,7 @@ function TexasHoldemArena({ search, onSceneError }) {
 
         const seatGroup = {
           index: seatIndex,
+          player: seat.player,
           group,
           chairModel,
           seatPos: seat.seatPos,
@@ -4450,8 +3750,6 @@ function TexasHoldemArena({ search, onSceneError }) {
           lastStatus: '',
           tableInfo,
           isBottomSideOpponent: Boolean(seat.isBottomSideOpponent),
-          potDropPiles: [],
-          potDropCount: 0
         };
         seatGroups.push(seatGroup);
         attachTexasDominoCharacterToSeat(seatGroup, seatIndex, renderer);
@@ -4476,72 +3774,11 @@ function TexasHoldemArena({ search, onSceneError }) {
             null,
             null
           );
-          const cardValues = player.hand?.map?.((card) => cardKey(card));
-          const hasCards = cardValues?.length;
-          cardMeshes.forEach((mesh, idx) => {
-            if (hasCards) {
-              const card = player.hand[idx];
-              applyCardToMesh(mesh, card, cardGeometry, faceCache, cardTheme);
-              orientCard(mesh, seat.seatPos.clone().add(new THREE.Vector3(0, CARD_LOOK_LIFT, 0)), {
-                face: seat.isHuman ? 'front' : 'back',
-                flat: false
-              });
-              mesh.rotateX(HUMAN_CARD_FACE_TILT);
-              setCardFace(mesh, seat.isHuman ? 'front' : 'back');
-              mesh.visible = true;
-            } else {
-              mesh.visible = false;
-            }
-          });
-          const initialChips = Math.max(0, Math.round(player.chips ?? 0));
-          chipFactory.setAmount(chipStack, initialChips, { mode: 'scatter', layout: railLayout });
-          chipStack.visible = true;
-          seatGroup.tableLayout = {
-            ...tableLayout,
-            forward: seat.forward.clone().multiplyScalar(player.isHuman ? 1 : -1),
-            right: seat.right.clone().multiplyScalar(player.isHuman ? 1 : -1)
-          };
-          seatGroup.railLayout = {
-            ...railLayout,
-            forward: seat.forward.clone().multiplyScalar(player.isHuman ? 1 : -1),
-            right: seat.right.clone().multiplyScalar(player.isHuman ? 1 : -1)
-          };
-          seatGroup.showRailChips = !player.isHuman;
-          if (player.isHuman) {
-            chipStack.visible = false;
-            cameraTarget.copy((seat.chipRailAnchor ?? seat.chipAnchor ?? seat.seatPos).clone().add(new THREE.Vector3(0, CARD_LOOK_LIFT * 0.3, 0)));
-          }
         }
       });
 
 
-      const initialOpponents = initialPlayers.filter((player) => !player.isHuman);
-      const aiSeats = seatGroups.filter((seat) => !seat.isHuman);
-      initialOpponents.forEach((opponent, index) => {
-        const seat = aiSeats[index];
-        if (!seat) return;
-        seat.player = opponent;
-      });
-
-      const nameplates = seatGroups.map((seat) => seat.nameplate);
-        const humanSeat = seatGroups.find((seat) => seat.isHuman);
-        if (humanSeat) {
-          nameplates.forEach((plate) => {
-            plate.renderOrder = 10;
-          });
-          humanSeat.group.renderOrder = 5;
-          humanSeat.cardMeshes.forEach((mesh) => {
-            mesh.renderOrder = 20;
-          });
-          humanSeat.cardMeshes[1].position.add(new THREE.Vector3(0, HUMAN_CARD_VERTICAL_OFFSET * 1.2, 0));
-          const controls = createRaiseControls({ arena: arenaGroup, seat: humanSeat, chipFactory, tableInfo });
-          if (controls) {
-            threeRef.current = { ...threeRef.current, raiseControls: controls };
-            controls.group.visible = true;
-          }
-        }
-
-      const communityMeshes = COMMUNITY_CARD_POSITIONS.map((pos, idx) => {
+      const communityMeshes = Array.from({ length: 5 }, (_, idx) => {
         const mesh = createCardMesh({ rank: 'A', suit: 'S' }, cardGeometry, faceCache, cardTheme);
         mesh.position.copy(
           computeCommunitySlotPosition(idx, {
@@ -4550,6 +3787,7 @@ function TexasHoldemArena({ search, onSceneError }) {
             ...communityAxes
           })
         );
+        mesh.visible = false;
         mesh.scale.setScalar(COMMUNITY_CARD_SCALE);
         mesh.castShadow = true;
         arenaGroup.add(mesh);
@@ -4577,112 +3815,65 @@ function TexasHoldemArena({ search, onSceneError }) {
       chipFactory.setAmount(potStack, 0, { mode: POT_CHIP_MODE, layout: potLayout });
       const potSeatStacks = seatGroups.map((seat, seatIndex) => {
         const pile = chipFactory.createStack(0, { mode: 'stack' });
-        pile.position.copy(
-          computeSeatPotPileAnchor(potAnchor, seat, tableInfo?.surfaceY ?? TABLE_HEIGHT, {
-            seatIndex,
-            right: potRight,
-            forward: potForward
-          })
-        );
+        pile.position.copy(potPilePosition(potAnchor, potRight, seatIndex, seatGroups.length));
         pile.scale.setScalar(0.96);
         arenaGroup.add(pile);
         return pile;
       });
-      const foldPileAnchor = potAnchor
-        .clone()
-        .addScaledVector(potForward, FOLD_PILE_FORWARD_OFFSET)
-        .addScaledVector(potRight, FOLD_PILE_RIGHT_OFFSET)
-        .setY((tableInfo?.surfaceY ?? TABLE_HEIGHT) + CARD_SURFACE_OFFSET * 0.2);
-        const potLabel = createRailTextSprite({ amount: 0, token: 'TPG' }, {
-          width: (3.4 * MODEL_SCALE) / 3,
-          height: (1.3 * MODEL_SCALE) / 3
-        });
-        potLabel.position.copy(
-          potAnchor
-            .clone()
-            .addScaledVector(potForward, POT_LABEL_FORWARD_OFFSET)
-            .addScaledVector(potRight, POT_LABEL_RIGHT_OFFSET)
-            .add(new THREE.Vector3(0, CARD_H * 0.74 + POT_LABEL_VERTICAL_OFFSET, 0))
-        );
-        const potLabelLook = potLabel.position.clone().add(potForward);
-        orientCard(potLabel, potLabelLook, { face: 'front', flat: true });
-        potLabel.rotateX(HUMAN_CARD_FACE_TILT * 0.7);
-        potLabel.renderOrder = 12;
-        if (potLabel.material) {
-          potLabel.material.depthWrite = false;
-        }
-        arenaGroup.add(potLabel);
+      const foldPileAnchor = potAnchor.clone().addScaledVector(potForward, -0.42).addScaledVector(potRight, 0.68);
+      const potLabel = createRailTextSprite({ amount: 0, token: 'TPG' }, {
+        width: 0.85, height: 0.325
+      });
+      potLabel.position.copy(potAnchor).addScaledVector(potForward, -0.42);
+      potLabel.position.y += 0.001;
+      potLabel.quaternion.copy(flatOrientation(potForward));
+      potLabel.renderOrder = 12;
+      potLabel.material.depthWrite = false;
+      arenaGroup.add(potLabel);
 
-        const turnIndicatorMaterial = new THREE.MeshStandardMaterial({
-          color: new THREE.Color(TURN_INDICATOR_COLOR),
-          emissive: new THREE.Color(TURN_INDICATOR_COLOR).multiplyScalar(0.4),
-          emissiveIntensity: 1.25,
-          roughness: 0.4,
-          metalness: 0.25,
-          side: THREE.DoubleSide
-        });
-        const turnIndicator = new THREE.Mesh(
-          new THREE.RingGeometry(TURN_INDICATOR_INNER_RADIUS, TURN_INDICATOR_OUTER_RADIUS, 48),
-          turnIndicatorMaterial
-        );
-        turnIndicator.rotation.x = -Math.PI / 2;
-        turnIndicator.position.y = TURN_INDICATOR_HEIGHT;
-        turnIndicator.visible = false;
-        arenaGroup.add(turnIndicator);
+      const turnIndicatorMaterial = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(TURN_INDICATOR_COLOR),
+        emissive: new THREE.Color(TURN_INDICATOR_COLOR).multiplyScalar(0.4),
+        emissiveIntensity: 1.25,
+        roughness: 0.4,
+        metalness: 0.25,
+        side: THREE.DoubleSide
+      });
+      const turnIndicator = new THREE.Mesh(
+        new THREE.RingGeometry(TURN_INDICATOR_INNER_RADIUS, TURN_INDICATOR_OUTER_RADIUS, 48),
+        turnIndicatorMaterial
+      );
+      turnIndicator.rotation.x = -Math.PI / 2;
+      turnIndicator.position.y = TURN_INDICATOR_HEIGHT;
+      turnIndicator.visible = false;
+      arenaGroup.add(turnIndicator);
 
-      const orientHumanCards = () => {
-        const humanSeatGroup = seatGroups.find((seat) => seat.isHuman);
-        if (!humanSeatGroup) return;
-
-          const baseAnchor =
-            getHumanCardAnchor(humanSeatGroup) ??
-            humanSeatGroup.cardRailAnchor?.clone() ??
-            humanSeatGroup.chipRailAnchor?.clone() ??
-            humanSeatGroup.chipAnchor.clone();
-          const right = humanSeatGroup.right.clone();
-
-          humanSeatGroup.cardMeshes.forEach((mesh, idx) => {
-            const position = baseAnchor.clone().add(right.clone().multiplyScalar((idx - 0.5) * HOLE_SPACING));
-            mesh.position.copy(position);
-
-            const lookTarget = baseAnchor
-              .clone()
-              .addScaledVector(humanSeatGroup.forward, 2.4 * MODEL_SCALE)
-              .add(right.clone().multiplyScalar((idx - 0.5) * HUMAN_CARD_LOOK_SPLAY));
-            lookTarget.y = position.y;
-            orientCard(mesh, lookTarget, { face: 'front', flat: false });
-            mesh.rotateX(HUMAN_CARD_FACE_TILT);
-            setCardFace(mesh, 'front');
-          });
-        };
-
-        threeRef.current = {
-          renderer,
-          venue,
-          turi,
-          opponents,
-          scene,
-          camera,
-          chipFactory,
-          cardGeometry,
-          faceCache,
-          seatGroups,
-          communityMeshes,
-          potStack,
-          potSeatStacks,
-          potLabel,
-          potLayout,
-          foldPileAnchor,
-          deckAnchor,
-          raiseControls,
-          raycaster,
-          orientHumanCards,
-          frameId: null,
-          chairTemplate,
-          chairMaterials,
-          chairThemeId: initialChairThemeId,
-          chairThemePreserve: initialChairPreserve,
-          arenaGroup,
+      threeRef.current = {
+        renderer,
+        venue,
+        turi,
+        opponents,
+        scene,
+        camera,
+        chipFactory,
+        cardGeometry,
+        faceCache,
+        seatGroups,
+        communityMeshes,
+        potStack,
+        potSeatStacks,
+        potLabel,
+        potLayout,
+        foldPileAnchor,
+        deckAnchor,
+        raiseControls,
+        raycaster,
+        frameId: null,
+        chairTemplate,
+        chairMaterials,
+        chairThemeId: initialChairThemeId,
+        chairThemePreserve: initialChairPreserve,
+        arenaGroup,
         turnIndicator,
         tableInfo,
         tableShapeId: initialShape.id,
@@ -4703,7 +3894,7 @@ function TexasHoldemArena({ search, onSceneError }) {
         chipFactory.setAmount(pile, 0, { mode: 'stack' });
       });
 
-      orientHumanCards();
+      setSceneReady(true);
     })().catch((error) => {
       if (disposed) return;
       console.error("Failed to set up Texas Hold'em arena", error);
@@ -4907,7 +4098,10 @@ function TexasHoldemArena({ search, onSceneError }) {
           -CAMERA_HEAD_TURN_LIMIT,
           CAMERA_HEAD_TURN_LIMIT
         );
-        headAnglesRef.current.pitch = 0;
+        const limits = cameraBasisRef.current.pitchLimits;
+        headAnglesRef.current.pitch = THREE.MathUtils.clamp(
+          state.startPitch - dy * HEAD_PITCH_SENSITIVITY, limits.min, limits.max
+        );
         applyHeadOrientation();
         return;
       }
@@ -4982,7 +4176,7 @@ function TexasHoldemArena({ search, onSceneError }) {
         lastFrameRef.current = time - Math.max(0, deltaMs - appliedMs);
         const deltaSeconds = Math.max(0, Math.min(0.1, appliedMs / 1000));
         three.chipFactory.update(deltaSeconds);
-        applyHeadOrientation();
+        if (transitionFrame === null) applyHeadOrientation();
         turi.update(three.camera, headAnglesRef.current.yaw, time / 1000, overheadViewRef.current);
         opponents.update(time, overheadViewRef.current);
         three.renderer.render(three.scene, three.camera);
@@ -4993,6 +4187,7 @@ function TexasHoldemArena({ search, onSceneError }) {
 
     return () => {
       disposed = true;
+      stopTransition();
       turi.dispose();
       opponents.dispose();
       venue.dispose();
@@ -5004,12 +4199,6 @@ function TexasHoldemArena({ search, onSceneError }) {
         communityFocusTimeoutRef.current = null;
       }
       communityRevealHoldUntilRef.current = 0;
-      peekCardAnimationRef.current.forEach((entry) => {
-        if (entry?.frame) {
-          cancelAnimationFrame(entry.frame);
-        }
-      });
-      peekCardAnimationRef.current.clear();
       lastFrameRef.current = null;
       element.removeEventListener('pointerdown', handlePointerDown);
       element.removeEventListener('pointermove', handlePointerMove);
@@ -5020,7 +4209,6 @@ function TexasHoldemArena({ search, onSceneError }) {
       resetPinchState();
       if (threeRef.current) {
         const {
-          scene: s,
           chipFactory: factory,
           seatGroups: seats,
           communityMeshes: community,
@@ -5031,23 +4219,13 @@ function TexasHoldemArena({ search, onSceneError }) {
         } = threeRef.current;
         seats.forEach((seat) => {
           seat.cardMeshes.forEach((mesh) => {
-            mesh.geometry?.dispose?.();
-            if (Array.isArray(mesh.material)) {
-              mesh.material.forEach((mat) => mat?.dispose?.());
-            } else {
-              mesh.material?.dispose?.();
-            }
-            s.remove(mesh);
+            cancelCardMotion(mesh);
+            disposeCardMaterials(mesh);
+            mesh.removeFromParent();
           });
           factory.disposeStack(seat.chipStack);
           factory.disposeStack(seat.betStack);
           factory.disposeStack(seat.previewStack);
-          if (Array.isArray(seat.potDropPiles)) {
-            seat.potDropPiles.forEach((entry) => {
-              factory.disposeStack(entry.stack);
-              entry.stack?.parent?.remove?.(entry.stack);
-            });
-          }
           seat.chairMeshes?.forEach((mesh) => {
             mesh.geometry?.dispose?.();
             mesh.parent?.remove(mesh);
@@ -5063,14 +4241,13 @@ function TexasHoldemArena({ search, onSceneError }) {
           seat.group?.parent?.remove(seat.group);
         });
         community.forEach((mesh) => {
-          mesh.geometry?.dispose?.();
-          if (Array.isArray(mesh.material)) {
-            mesh.material.forEach((mat) => mat?.dispose?.());
-          } else {
-            mesh.material?.dispose?.();
-          }
-          s.remove(mesh);
+          cancelCardMotion(mesh);
+          disposeCardMaterials(mesh);
+          mesh.removeFromParent();
         });
+        threeRef.current.cardGeometry.dispose();
+        threeRef.current.faceCache.forEach(texture => texture.dispose());
+        threeRef.current.faceCache.clear();
         if (threeRef.current.potLabel) {
           threeRef.current.potLabel.userData?.dispose?.();
           threeRef.current.potLabel.parent?.remove(threeRef.current.potLabel);
@@ -5111,58 +4288,30 @@ function TexasHoldemArena({ search, onSceneError }) {
     three.opponents?.setPlayers(state.players);
     const previous = prevStateRef.current;
     potTargetRef.current = Math.max(0, Math.round(state.pot ?? 0));
-
-    if ((state.pot ?? 0) <= 0) {
-      seatGroups.forEach((seat, seatIndex) => {
+    const newHand = !previous || state.handId !== previous.handId;
+    const enteringShowdown = state.showdown && previous?.stage !== 'showdown';
+    if (newHand || enteringShowdown) {
+      showdownAnimationRef.current.seatPending = {};
+      showdownAnimationRef.current.startingChips = {};
+      chipFactory.cancelTransfers();
+      potDisplayRef.current = 0;
+      potStack.visible = false;
+      seatGroups.forEach((seat, index) => {
         seat.potContribution = 0;
-        const pile = potSeatStacks?.[seatIndex];
-        if (pile) {
-          chipFactory.setAmount(pile, 0, { mode: 'stack' });
-        }
-        if (Array.isArray(seat.potDropPiles) && seat.potDropPiles.length) {
-          seat.potDropPiles.forEach((entry) => {
-            chipFactory.disposeStack(entry.stack);
-            entry.stack.parent?.remove(entry.stack);
-          });
-          seat.potDropPiles = [];
-        }
-        seat.potDropCount = 0;
+        seat.lastBet = 0;
+        chipFactory.setAmount(potSeatStacks[index], 0, { mode: 'stack' });
       });
     }
     if (potLabel?.userData?.update) {
-      potLabel.userData.update({ amount: Math.round(state.pot ?? 0), token: state.token });
+      const shownPot = state.showdown
+        ? (state.winners ?? []).reduce((sum, pot) => sum + pot.amount, 0)
+        : state.pot;
+      potLabel.userData.update({ amount: Math.round(shownPot ?? 0), token: state.token });
       potLabel.userData.texture.needsUpdate = true;
-      const lookForward = (potLayout?.forward ?? three.communityAxes?.forward ?? new THREE.Vector3(0, 0, 1)).clone().normalize();
-      orientCard(potLabel, potLabel.position.clone().add(lookForward), { face: 'front', flat: true });
-      potLabel.rotateX(HUMAN_CARD_FACE_TILT * 0.7);
     }
 
     const showdownState = showdownAnimationRef.current;
     const winningCommunity = new Set(state.winningCommunityCards ?? []);
-    const winnerSeatOrder = [];
-    if (state.showdown && Array.isArray(state.winners)) {
-      state.winners.forEach((potEntry) => {
-        const potWinners = Array.isArray(potEntry?.winners) ? potEntry.winners : [];
-        potWinners.forEach((winnerInfo) => {
-          const seatIndex = winnerInfo?.index;
-          if (typeof seatIndex !== 'number' || seatIndex < 0) return;
-          if (!winnerSeatOrder.includes(seatIndex)) {
-            winnerSeatOrder.push(seatIndex);
-          }
-        });
-      });
-    }
-    const winnerDisplayIndex = new Map(winnerSeatOrder.map((seatIndex, orderIndex) => [seatIndex, orderIndex]));
-    const winnerOffsetDirection = (three.communityAxes?.forward ?? new THREE.Vector3(0, 0, 1)).clone().normalize();
-    if (rowRotation) {
-      winnerOffsetDirection.applyAxisAngle(WORLD_UP, rowRotation);
-    }
-    const winnerDisplayCenter = computePotAnchor({
-      surfaceY: three.tableInfo?.surfaceY,
-      rotationY: rowRotation,
-      ...three.communityAxes
-    }).addScaledVector(winnerOffsetDirection, POT_BELOW_COMMUNITY_OFFSET * 0.92);
-    const winnerSpreadOffset = (winnerSeatOrder.length - 1) * 0.5;
     const foldedSeatOrder = new Map();
     state.players.forEach((entry, seatIdx) => {
       if (entry?.folded) foldedSeatOrder.set(seatIdx, foldedSeatOrder.size);
@@ -5171,16 +4320,7 @@ function TexasHoldemArena({ search, onSceneError }) {
     state.players.forEach((player, idx) => {
       const seat = seatGroups[idx];
       if (!seat) return;
-      const prevPlayer = previous?.players?.[idx];
-      const humanAnchor = getHumanCardAnchor(seat);
-      const baseAnchor =
-        humanAnchor
-        ?? seat.cardRailAnchor?.clone()
-        ?? seat.chipRailAnchor?.clone()
-        ?? seat.cardAnchor?.clone()
-        ?? seat.chipAnchor.clone();
-      const right = seat.right.clone();
-      const forward = seat.forward.clone();
+      const prevPlayer = newHand ? null : previous?.players?.[idx];
 
       seat.folded = player.folded;
       seat.lastStatus = player.status || '';
@@ -5188,104 +4328,39 @@ function TexasHoldemArena({ search, onSceneError }) {
       const winningCardSet = new Set(player.winningCards ?? []);
 
       seat.cardMeshes.forEach((mesh, cardIdx) => {
-        let card = player.hand[cardIdx];
-        if (!card && player.folded) {
-          card = prevPlayer?.hand?.[cardIdx] ?? mesh.userData?.card ?? null;
-        }
+        const card = player.hand[cardIdx];
         if (!card) {
+          cancelCardMotion(mesh);
           mesh.visible = false;
           mesh.position.copy(deckAnchor);
           setCardHighlight(mesh, false);
           return;
         }
-        mesh.visible = true;
         applyCardToMesh(mesh, card, three.cardGeometry, three.faceCache, cardTheme);
-        if (player.folded && !state.showdown) {
-          const foldedOrder = foldedSeatOrder.get(idx) ?? 0;
-          const pileRight = (three.communityAxes?.right ?? new THREE.Vector3(1, 0, 0)).clone().normalize();
-          const pileForward = (three.communityAxes?.forward ?? new THREE.Vector3(0, 0, 1)).clone().normalize();
-          if (rowRotation) {
-            pileRight.applyAxisAngle(WORLD_UP, rowRotation);
-            pileForward.applyAxisAngle(WORLD_UP, rowRotation);
-          }
-          const pilePosition = (foldPileAnchor ?? potStack?.position ?? new THREE.Vector3())
-            .clone()
-            .addScaledVector(pileRight, (cardIdx - 0.5) * FOLD_PILE_LATERAL_STEP)
-            .addScaledVector(pileForward, foldedOrder * FOLD_PILE_CARD_GAP);
-          const pileLookTarget = pilePosition.clone().add(pileForward);
-          if (player.folded && !(prevPlayer?.folded)) {
-            animateFoldCardToPile(mesh, pilePosition, pileLookTarget);
-          } else if (!mesh.userData?.foldAnimFrame) {
-            mesh.position.copy(pilePosition);
-            orientCard(mesh, pileLookTarget, { face: 'back', flat: true });
-          }
-          setCardFace(mesh, 'back');
-          setCardHighlight(mesh, false);
-          return;
-        }
-        const winnerOrderIndex = winnerDisplayIndex.get(idx);
-        const edgeOutwardPush = !seat.isHuman && seat.isBottomSideOpponent ? BOTTOM_SIDE_OPPONENT_CARD_OUTWARD_PUSH : 0;
-        const position = baseAnchor
-          .clone()
-          .addScaledVector(forward, HUMAN_CARD_FORWARD_OFFSET + edgeOutwardPush)
-          .add(right.clone().multiplyScalar((cardIdx - 0.5) * HOLE_SPACING));
-        if (state.showdown && Number.isInteger(winnerOrderIndex)) {
-          position.copy(
-            winnerDisplayCenter
-              .clone()
-              .addScaledVector(humanSeatRef.current?.right ?? right, (winnerOrderIndex - winnerSpreadOffset) * SHOWDOWN_WINNER_SPACING)
-              .addScaledVector(humanSeatRef.current?.right ?? right, (cardIdx - 0.5) * HOLE_SPACING)
-          );
-          position.y = winnerDisplayCenter.y + SHOWDOWN_WINNER_CARD_Y_OFFSET;
-        } else {
-          const clothY = (three.tableInfo?.surfaceY ?? TABLE_HEIGHT) + CARD_D * 0.4;
-          position.y = seat.isHuman ? clothY : clothY + CARD_H * 0.48;
-        }
-        const isNewHandCard = Boolean(card && !prevPlayer?.hand?.[cardIdx]);
-        const cardDealOrder = cardIdx * state.players.length + idx;
-        if (isNewHandCard && !state.showdown) {
-          if (cardIdx === 1) {
-            runTexasCharacterPoseAction(seat, 'CARDS');
-            seat.pokerActionAt += cardDealOrder * DEAL_CARD_STEP_DELAY_MS;
-          }
-          mesh.position.copy(deckAnchor);
-          animateDealCardToSeat(
-            mesh,
-            position,
-            seat.isHuman
-              ? seat.seatPos.clone().add(new THREE.Vector3(0, CARD_LOOK_LIFT, 0))
-              : position.clone().add(seat.forward.clone()),
-            cardDealOrder * DEAL_CARD_STEP_DELAY_MS
-          );
-        } else if (!mesh.userData?.dealAnimFrame && !mesh.userData?.dealDelayTimeout) {
-          mesh.position.copy(position);
-        }
-        const humanActiveTurn = seat.isHuman && state.stage !== 'showdown' && idx === state.actionIndex;
-        const showdownFacing = humanSeatRef.current?.forward
-          ? humanSeatRef.current.forward.clone()
-          : new THREE.Vector3(0, 0, 1);
-        const isShowdownReveal = state.showdown;
-        const lookTarget = isShowdownReveal
-          ? position.clone().add(showdownFacing)
-          : seat.isHuman
-            ? seat.seatPos.clone().add(new THREE.Vector3(0, CARD_LOOK_LIFT, 0))
-            : position.clone().add(seat.forward.clone());
-        const face = seat.isHuman || isShowdownReveal ? 'front' : 'back';
-        orientCard(mesh, lookTarget, { face, flat: !isShowdownReveal });
-        if (!seat.isHuman && face === 'back' && !isShowdownReveal) {
-          mesh.rotateZ(HIDDEN_CARD_BACK_ALIGNMENT_ROTATION);
-        }
-        if (!seat.isHuman && face === 'front' && !isShowdownReveal) {
-          mesh.rotateY(Math.PI);
-        }
-        if (isShowdownReveal) {
-          mesh.rotateX(SHOWDOWN_CARD_STAND_TILT);
-        } else if (seat.isHuman) {
-          animateHumanCardPosture(mesh, humanActiveTurn ? HUMAN_CARD_FACE_TILT : 0);
-        }
+        const folded = player.folded;
+        const face = !folded && (seat.isHuman || state.showdown) ? 'front' : 'back';
         setCardFace(mesh, face);
-        const key = cardKey(card);
-        setCardHighlight(mesh, state.showdown && winningCardSet.has(key));
+        setCardHighlight(mesh, !folded && state.showdown && winningCardSet.has(cardKey(card)));
+        const order = cardIdx * state.players.length + idx;
+        if (folded) {
+          const layer = foldedSeatOrder.get(idx) * 2 + cardIdx;
+          if (mesh.userData.foldLayer !== layer || newHand) {
+            placeCard(mesh, foldPosition(foldPileAnchor, layer), three.communityAxes.forward, {
+              duration: prevPlayer && !prevPlayer.folded ? FOLD_TO_PILE_ANIMATION_MS : 0
+            });
+          }
+          mesh.userData.foldLayer = layer;
+        } else if (!prevPlayer?.hand?.[cardIdx] || prevPlayer.folded || enteringShowdown) {
+          delete mesh.userData.foldLayer;
+          const deal = !state.showdown && !prevPlayer?.hand?.[cardIdx];
+          if (deal && cardIdx === 1) {
+            runTexasCharacterPoseAction(seat, 'CARDS');
+            seat.pokerActionAt += order * DEAL_CARD_STEP_DELAY_MS;
+          }
+          placeCard(mesh, holePosition(seat, cardIdx), seat.forward, deal ? {
+            deck: deckAnchor, duration: DEAL_CARD_ANIMATION_MS, delay: order * DEAL_CARD_STEP_DELAY_MS
+          } : {});
+        }
       });
 
       if (seat.foldBadge) {
@@ -5304,16 +4379,17 @@ function TexasHoldemArena({ search, onSceneError }) {
       const storedStarting = showdownState?.startingChips?.[idx];
       const baseStarting = Math.max(0, Math.round((player.chips ?? 0) - (player.winnings ?? 0)));
       const effectiveStarting = Number.isFinite(storedStarting) ? storedStarting : baseStarting;
-      const shouldHoldChips =
-        state.stage === 'showdown' && (seatPendingValue > 0 || (player.winnings ?? 0) > 0);
+      const shouldHoldChips = state.showdown &&
+        (seatPendingValue > 0 || (enteringShowdown && (player.winnings ?? 0) > 0));
       const displayChips = shouldHoldChips ? Math.max(0, effectiveStarting) : chipsAmount;
-      seat.chipStack.visible = seat.showRailChips !== false;
+      seat.chipStack.visible = !seat.isHuman || !three.raiseControls?.group.visible;
       chipFactory.setAmount(seat.chipStack, displayChips, { mode: 'scatter', layout: seat.railLayout });
 
-      const bet = Math.max(0, Math.round(player.bet));
-      const prevBet = seat.lastBet ?? 0;
-      const betDelta = Math.max(0, bet - prevBet);
-      if (betDelta > 0 && arenaGroup) {
+      // totalBet includes antes and survives street transitions. bet resets
+      // between streets, so it cannot be used as a pot contribution.
+      const bet = Math.max(0, Math.round(player.totalBet ?? 0));
+      const betDelta = Math.max(0, bet - seat.lastBet);
+      if (!state.showdown && betDelta > 0 && arenaGroup) {
         runTexasCharacterPoseAction(seat, 'CHIP');
         const applyPotGain = (value) => {
           potDisplayRef.current = Math.min(potTargetRef.current, potDisplayRef.current + value);
@@ -5323,49 +4399,10 @@ function TexasHoldemArena({ search, onSceneError }) {
             seat.potContribution = nextContribution;
             chipFactory.setAmount(targetPile, nextContribution, { mode: 'stack' });
           }
-          if (!Array.isArray(seat.potDropPiles)) {
-            seat.potDropPiles = [];
-          }
-          const pileIndex = seat.potDropCount ?? 0;
-          const dropStack = chipFactory.createStack(0, { mode: 'stack' });
-          dropStack.position.copy(
-            computeSeatPotDropAnchor(
-              potStack.position,
-              seat,
-              three.tableInfo?.surfaceY ?? TABLE_HEIGHT,
-              {
-                seatIndex: idx,
-                pileIndex,
-                right: potLayout?.right,
-                forward: potLayout?.forward
-              }
-            )
-          );
-          dropStack.scale.setScalar(0.76);
-          arenaGroup.add(dropStack);
-          chipFactory.setAmount(dropStack, Math.max(0, Math.round(value)), { mode: 'stack' });
-          seat.potDropPiles.push({ stack: dropStack, amount: Math.max(0, Math.round(value)) });
-          if (seat.potDropPiles.length > 8) {
-            const removed = seat.potDropPiles.shift();
-            if (removed?.stack) {
-              chipFactory.disposeStack(removed.stack);
-              removed.stack.parent?.remove(removed.stack);
-            }
-          }
-          seat.potDropCount = pileIndex + 1;
         };
-        const chipHeight = chipFactory.chipHeight;
-        const startBase = seat.chipRailAnchor.clone();
-        startBase.y -= chipHeight / 2;
-        const endBase = (potSeatStacks?.[idx]?.position ?? potStack.position).clone();
-        endBase.y -= chipHeight / 2;
-        const midBase = seat.isHuman
-          ? startBase
-            .clone()
-            .lerp(endBase, 0.42)
-            .addScaledVector(seat.forward, CARD_W * 0.28)
-          : startBase.clone().lerp(endBase, 0.65);
-        midBase.y -= chipHeight * (seat.isHuman ? 0.02 : 0.1);
+        const startBase = seat.chipAnchor;
+        const endBase = potSeatStacks[idx].position;
+        const midBase = seat.betAnchor;
         chipFactory.animateTransfer(betDelta, {
           scene: arenaGroup,
           start: startBase,
@@ -5398,26 +4435,6 @@ function TexasHoldemArena({ search, onSceneError }) {
         label.userData.update(player.name, chipsAmount, highlight, status, labelAvatar);
         label.userData.texture.needsUpdate = true;
       }
-      const winnerOrderIndex = winnerDisplayIndex.get(idx);
-      if (label) {
-        if (state.showdown && Number.isInteger(winnerOrderIndex)) {
-          const winnerAnchor = winnerDisplayCenter
-            .clone()
-            .addScaledVector(humanSeatRef.current?.right ?? seat.right, (winnerOrderIndex - winnerSpreadOffset) * SHOWDOWN_WINNER_SPACING);
-          label.position.copy(winnerAnchor.clone().setY(winnerAnchor.y + SHOWDOWN_WINNER_NAMEPLATE_Y_OFFSET));
-          const lookForward = humanSeatRef.current?.forward?.clone() ?? seat.forward.clone();
-          label.lookAt(label.position.clone().add(lookForward));
-          label.rotateX(NAMEPLATE_BACK_TILT);
-        } else {
-          const labelLift = seat.labelOffset?.height ?? LABEL_BASE_HEIGHT;
-          const labelForward = seat.labelOffset?.forward ?? 0;
-          const labelOffset = seat.forward.clone().setLength(labelForward).add(new THREE.Vector3(0, labelLift, 0));
-          label.position.copy(seat.seatPos.clone().add(labelOffset));
-          const seatNameplateFacing = seat.forward.clone().negate().setY(0).normalize();
-          label.lookAt(label.position.clone().add(seatNameplateFacing));
-          label.rotateX(NAMEPLATE_BACK_TILT);
-        }
-      }
 
       if (player.folded && !(prevPlayer?.folded)) {
         runTexasCharacterPoseAction(seat, 'FOLD');
@@ -5445,7 +4462,6 @@ function TexasHoldemArena({ search, onSceneError }) {
       seat.lastStatus = currentStatus;
     });
 
-    three.orientHumanCards?.();
 
     const newlyRevealedCommunity = [];
     communityMeshes.forEach((mesh, idx) => {
@@ -5465,28 +4481,7 @@ function TexasHoldemArena({ search, onSceneError }) {
         surfaceY,
         ...three.communityAxes
       });
-      mesh.position.copy(slotPosition);
-      const forward = (three.communityAxes?.forward ?? new THREE.Vector3(0, 0, 1)).clone().normalize();
-      if (rowRotation) {
-        forward.applyAxisAngle(WORLD_UP, rowRotation);
-      }
-      const lookTarget = slotPosition
-        .clone()
-        .add(new THREE.Vector3(0, COMMUNITY_CARD_LOOK_LIFT, 0))
-        .add(forward);
-      orientCard(mesh, lookTarget, { face: 'front', flat: true });
-      const rendererCanvas = three.renderer?.domElement;
-      const isLandscape =
-        (rendererCanvas?.clientWidth ?? window.innerWidth) >
-        (rendererCanvas?.clientHeight ?? window.innerHeight);
-      if (COMMUNITY_CARD_TILT) {
-        mesh.rotateX(COMMUNITY_CARD_TILT);
-      }
-      if (isLandscape) {
-        mesh.rotateX(COMMUNITY_CARD_LANDSCAPE_TOP_LIFT);
-      } else {
-        mesh.rotateX(COMMUNITY_CARD_PORTRAIT_TOP_LIFT);
-      }
+      placeCard(mesh, slotPosition, three.communityAxes.forward);
       setCardFace(mesh, 'front');
       const communityKey = cardKey(card);
       setCardHighlight(mesh, state.showdown && winningCommunity.has(communityKey));
@@ -5516,7 +4511,7 @@ function TexasHoldemArena({ search, onSceneError }) {
     }
 
     state.players.forEach((player, idx) => {
-      const prevPlayer = previous?.players?.[idx];
+      const prevPlayer = newHand ? null : previous?.players?.[idx];
       player.hand.forEach((card, cardIdx) => {
         if (card && !prevPlayer?.hand?.[cardIdx]) {
           playSound('flip');
@@ -5532,6 +4527,7 @@ function TexasHoldemArena({ search, onSceneError }) {
     }
 
     prevStateRef.current = {
+      handId: state.handId,
       players: state.players.map((p) => ({
         status: p.status || '',
         folded: p.folded,
@@ -5545,9 +4541,7 @@ function TexasHoldemArena({ search, onSceneError }) {
       actionIndex: state.actionIndex
     };
   }, [
-    animateDealCardToSeat,
-    animateFoldCardToPile,
-    animateHumanCardPosture,
+    sceneReady,
     findSeatWithAvatar,
     gameState,
     overheadView,
@@ -5602,13 +4596,13 @@ function TexasHoldemArena({ search, onSceneError }) {
     const seat = three.seatGroups?.[focusIndex];
     if (seat?.isHuman) {
       resetCameraToStartView();
-      animateCardsPeek(seat, focusIndex);
+      peekHand(seat);
       return;
     }
-    animateCardsPeek(seat, focusIndex);
+    peekHand(seat);
     turnCameraTowardsSeat(focusIndex, { animate: true });
   }, [
-    animateCardsPeek,
+    sceneReady,
     currentActionIndex,
     currentStage,
     winnerFocusIndex,
@@ -5618,7 +4612,7 @@ function TexasHoldemArena({ search, onSceneError }) {
   ]);
 
   useEffect(() => {
-    if (!gameState) return;
+    if (!gameState || !threeRef.current) return;
     if (gameState.stage !== 'showdown') {
       showdownAnimationRef.current.active = false;
       return;
@@ -5668,7 +4662,8 @@ function TexasHoldemArena({ search, onSceneError }) {
       return;
     }
 
-    potDisplayRef.current = Math.max(potDisplayRef.current, totalPot);
+    potStack.visible = true;
+    potDisplayRef.current = totalPot;
     chipFactory.setAmount(potStack, Math.round(potDisplayRef.current), { mode: POT_CHIP_MODE, layout: potLayout });
 
     results.forEach((potEntry) => {
@@ -5682,20 +4677,16 @@ function TexasHoldemArena({ search, onSceneError }) {
         if (!seat) return;
         const start = potStack.position.clone();
         const end = seat.chipAnchor.clone();
-        const mid = start.clone().lerp(end, 0.5);
-        mid.y += CARD_SURFACE_OFFSET * 6;
+        const mid = seat.betAnchor;
         const targetChips = seatTargets[seatIndex] ?? Math.max(0, Math.round(gameState.players?.[seatIndex]?.chips ?? 0));
         chipFactory.animateTransfer(shareAmount, {
           scene: arenaGroup,
           start,
           mid,
           end,
-          startLayout: potLayout,
+          startLayout: { ...potLayout, ...POT_TRANSFER_LOCK_LAYOUT },
           midLayout: seat.tableLayout,
           endLayout: seat.railLayout,
-          startLift: CARD_SURFACE_OFFSET,
-          midLift: CARD_SURFACE_OFFSET * 4,
-          endLift: CARD_SURFACE_OFFSET,
           onComplete: (value) => {
             showdownAnimationRef.current.pendingValue = Math.max(
               0,
@@ -5727,7 +4718,7 @@ function TexasHoldemArena({ search, onSceneError }) {
         });
       });
     });
-  }, [gameState, findSeatWithAvatar]);
+  }, [gameState, findSeatWithAvatar, sceneReady]);
 
   useEffect(() => {
     if (timerRef.current) {
@@ -6055,9 +5046,9 @@ function TexasHoldemArena({ search, onSceneError }) {
     const seat = three.seatGroups?.find((s) => s.isHuman);
     if (!seat?.previewStack) return;
     const amount = sliderVisible ? Math.round(raisePreview) : 0;
-    three.chipFactory.setAmount(seat.previewStack, amount, { mode: 'scatter', layout: seat.tableLayout });
+    three.chipFactory.setAmount(seat.previewStack, amount, { mode: 'stack' });
     seat.previewStack.visible = amount > 0;
-  }, [raisePreview, sliderVisible]);
+  }, [raisePreview, sliderVisible, sceneReady]);
 
 
   useEffect(() => {
@@ -6066,6 +5057,8 @@ function TexasHoldemArena({ search, onSceneError }) {
     if (!controls) return;
     const visible = sliderVisible && sliderMax > 0;
     controls.group.visible = visible;
+    const local = three.seatGroups.find(seat => seat.isHuman);
+    if (local) local.chipStack.visible = !visible;
     controls.chipButtons.forEach((chip) => {
       chip.visible = visible;
       if (chip.userData?.baseScale) {
@@ -6078,7 +5071,7 @@ function TexasHoldemArena({ search, onSceneError }) {
       }
       hoverTargetRef.current = null;
     }
-  }, [sliderVisible, sliderMax]);
+  }, [sliderVisible, sliderMax, sceneReady]);
 
   const handleChipClick = (value) => {
     if (!sliderVisible || sliderMax <= 0 || humanPlayer?.folded || humanPlayer?.allIn) return;
@@ -6141,17 +5134,32 @@ function TexasHoldemArena({ search, onSceneError }) {
       three.seatGroups.forEach((seat) => {
         if (seat?.group) {
           seat.group.visible = !overheadView;
+          if (seat.nameplate) {
+            if (overheadView) {
+              const position = seat.forward.clone().multiplyScalar(2.08);
+              seat.nameplate.position.copy(position.setY(TABLE_HEIGHT + 0.012));
+              seat.nameplate.quaternion.copy(flatOrientation(three.communityAxes.forward));
+              seat.nameplate.scale.setScalar(0.76);
+            } else {
+              seat.nameplate.scale.setScalar(1);
+              seat.nameplate.position.copy(seat.seatPos).addScaledVector(seat.forward, seat.labelOffset.forward);
+              seat.nameplate.position.y += seat.labelOffset.height;
+              seat.nameplate.lookAt(seat.nameplate.position.clone().sub(seat.forward));
+              seat.nameplate.rotateX(NAMEPLATE_BACK_TILT);
+            }
+          }
         }
       });
     }
     if (overheadView) {
+      stopCameraTurnAnimation();
       controls.applyOverheadCamera?.({ animate, zoom: overheadZoom });
     } else {
       const width = mount?.clientWidth ?? window.innerWidth;
       const height = mount?.clientHeight ?? window.innerHeight;
       controls.applySeatedCamera?.(width, height, { animate });
     }
-  }, [overheadView, overheadZoom]);
+  }, [overheadView, overheadZoom, sceneReady, stopCameraTurnAnimation]);
 
 
   const triggerLiveAvatarVideo = useCallback(() => {
@@ -6191,6 +5199,18 @@ function TexasHoldemArena({ search, onSceneError }) {
       ) : null}
       <div className="fixed z-20 left-[calc(0.2rem+env(safe-area-inset-left,0px))] bottom-[calc(env(safe-area-inset-bottom,0px)+8.9rem)] landscape:left-[calc(0.2rem+env(safe-area-inset-left,0px))] landscape:bottom-[calc(env(safe-area-inset-bottom,0px)+8.9rem)]">
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            aria-pressed={overheadView}
+            aria-label={overheadView ? 'Return to my seat' : 'View table from above'}
+            onClick={() => setOverheadView(view => !view)}
+            className="pointer-events-auto grid h-11 w-11 place-items-center rounded-full border border-white/20 bg-black/65 text-white"
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+              <path d="M3 9V5h4m10 0h4v4m0 6v4h-4M7 19H3v-4" />
+              <ellipse cx="12" cy="12" rx="7" ry={overheadView ? 2.5 : 4.5} />
+            </svg>
+          </button>
           <button
             type="button"
             onClick={() => setConfigOpen((prev) => !prev)}

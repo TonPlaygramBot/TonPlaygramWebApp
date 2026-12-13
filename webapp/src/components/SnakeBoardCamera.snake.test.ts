@@ -1,8 +1,9 @@
 import { expect, it, vi } from 'vitest';
 import { SNAKE_FINAL_TILE } from '../../../lib/snakeRules.js';
 import * as THREE from 'three';
-import { createSnakeBoardScene, SNAKE_SCENE_DIMENSIONS as sizes, updateSnakeBoardTokens, resolveSnakeFirearmAnimationId } from './SnakeBoard3D';
+import { computeDiceThrowLayout, getSnakeOverheadDistance, createSnakeBoardScene, SNAKE_SCENE_DIMENSIONS as sizes, updateSnakeBoardTokens, resolveSnakeFirearmAnimationId } from './SnakeBoard3D';
 import { createSnakeCameraDirector } from '../utils/snakeCameraDirector';
+import { createMurlanStyleTable } from '../utils/murlanTable';
 
 // Stub canvas before imported material factories run; all meshes/transforms stay real.
 vi.hoisted(() => {
@@ -72,4 +73,76 @@ it('preserves the entry world position and does not reparent a moving token on R
   token.userData.isSliding = false;
   update(1);
   expect(token.parent).toBe(board.boardTokensGroup);
+});
+
+it('rests the whole pyramid inside the felt and supports each rising tile without changing the path', () => {
+  const { root, board } = scene();
+  const arena = new THREE.Group();
+  const table = createMurlanStyleTable({
+    arena, tableRadius: sizes.tableRadius * sizes.tableVisualScale, tableHeight: sizes.tableHeight,
+    floorY: sizes.floorY, topThicknessScale: sizes.topThicknessScale, flushPlayingSurface: true, textures: false
+  });
+  root.position.y = table.surfaceY + sizes.boardFootRise;
+  root.updateMatrixWorld(true);
+  const layers = board.platformGroup.children.slice(0, 5).map(mesh => new THREE.Box3().setFromObject(mesh));
+  expect(layers[0].min.y).toBeCloseTo(table.surfaceY, 6);
+  const width = layers[0].getSize(new THREE.Vector3()).x / sizes.unitsPerMetre;
+  expect(width).toBeGreaterThan(0.55);
+  expect(width).toBeLessThan(0.62);
+  for (const x of [layers[0].min.x, layers[0].max.x]) for (const z of [layers[0].min.z, layers[0].max.z]) {
+    const direction = new THREE.Vector3(x, 0, z);
+    expect(direction.length() + 0.04).toBeLessThan(table.getInnerRadius(direction.clone().normalize()));
+  }
+  for (let i = 1; i < layers.length; i++) expect(layers[i].min.y).toBeLessThanOrEqual(layers[i-1].max.y + 1e-6);
+  for (const [id, tile] of board.tileMeshes) {
+    const box = new THREE.Box3().setFromObject(tile, true);
+    const layer = layers[id < 25 ? 1 : id < 41 ? 2 : id < 49 ? 3 : 4];
+    const center = root.localToWorld(board.indexToPosition.get(id).clone());
+    expect(box.min.y, 'base of tile ' + id).toBeCloseTo(layer.max.y, 5);
+    expect(box.max.y, 'top of tile ' + id).toBeCloseTo(center.y, 5);
+    expect(Math.abs(center.x)).toBeLessThan(layer.max.x);
+    expect(Math.abs(center.z)).toBeLessThan(layer.max.z);
+  }
+  table.dispose();
+});
+
+it('separates all four reserves from the die and preserves space for four pawns sharing a tile', () => {
+  const { board, root } = scene();
+  root.position.y = sizes.tableHeight + sizes.boardFootRise;
+  const seatAnchors = Array.from({ length: 4 }, (_, i) => {
+    const anchor = new THREE.Object3D();
+    anchor.position.set(0, 1, sizes.chairRadius).applyAxisAngle(THREE.Object3D.DEFAULT_UP, i * Math.PI / 2);
+    return anchor;
+  });
+  const tableInfo = { radius: sizes.tableRadius * sizes.tableVisualScale, surfaceY: sizes.tableHeight };
+  const place = (position: number) => updateSnakeBoardTokens(
+    board.boardTokensGroup, board.reserveTokensGroup, seatAnchors.map((_, seatIndex) => ({ position, seatIndex })),
+    board.indexToPosition, board.serpentineIndexToXZ, { seatAnchors, boardRoot: board.root, tableInfo }
+  );
+  place(0);
+  root.updateMatrixWorld(true);
+  const platform = new THREE.Box3().setFromObject(board.platformGroup);
+  for (const [seat, piece] of board.reserveTokensGroup.children.entries()) {
+    const reserve = new THREE.Box3().setFromObject(piece, true);
+    expect(reserve.intersectsBox(platform)).toBe(false);
+    expect(reserve.min.y).toBeCloseTo(tableInfo.surfaceY + 0.001, 6);
+    const local = computeDiceThrowLayout({ ...board, seatAnchors, tableInfo }, seat, 1).basePositions[0];
+    const die = root.localToWorld(local);
+    expect(reserve.distanceToPoint(die)).toBeGreaterThan(0.06);
+    for (const aspect of [360/800, 390/844, 430/932, 16/9]) {
+      const camera = new THREE.PerspectiveCamera(78, aspect, 0.1, 50);
+      camera.position.set(0, sizes.tableHeight + getSnakeOverheadDistance(aspect), 0.06);
+      camera.lookAt(0, sizes.tableHeight, 0);
+      camera.updateMatrixWorld(true);
+      const p = die.clone().project(camera);
+      expect(Math.max(Math.abs(p.x), Math.abs(p.y))).toBeLessThan(0.94);
+    }
+  }
+  place(24);
+  root.updateMatrixWorld(true);
+  const pieces = board.boardTokensGroup.children.map(child => new THREE.Box3().setFromObject(child, true));
+  expect(pieces).toHaveLength(4);
+  for (const [index, piece] of pieces.entries()) {
+    for (const other of pieces.slice(index+1)) expect(piece.intersectsBox(other)).toBe(false);
+  }
 });

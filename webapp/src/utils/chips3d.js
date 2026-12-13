@@ -29,16 +29,16 @@ export function createChipFactory(renderer, { cardWidth }) {
     const topTexture = makeChipTexture(denom.color, denom.value, renderer);
     const topMaterial = new THREE.MeshPhysicalMaterial({
       map: topTexture,
-      roughness: 0.3,
-      metalness: 0.6,
-      clearcoat: 1,
-      reflectivity: 0.8
+      roughness: 0.65,
+      metalness: 0.12,
+      clearcoat: 0.15,
+      clearcoatRoughness: 0.65
     });
     const sideMaterial = new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(denom.color),
-      roughness: 0.2,
-      metalness: 0.8,
-      clearcoat: 1
+      roughness: 0.58,
+      metalness: 0.16,
+      clearcoat: 0.1
     });
     const bottomMaterial = topMaterial.clone();
     const materials = [sideMaterial, topMaterial, bottomMaterial];
@@ -126,7 +126,7 @@ export function createChipFactory(renderer, { cardWidth }) {
     if (count <= 0) return offsets;
     const perRow = Math.max(1, layout.perRow);
     const rows = Math.ceil(count / perRow);
-    const colCenter = (perRow - 1) / 2;
+    const colCenter = (Math.min(count, perRow) - 1) / 2;
     const rowCenter = (rows - 1) / 2;
     for (let index = 0; index < count; index += 1) {
       const row = Math.floor(index / perRow);
@@ -143,6 +143,7 @@ export function createChipFactory(renderer, { cardWidth }) {
   function scatterChips(group, amount, options = {}) {
     const layout = buildLayout(group, options.layout);
     let chips = expandChips(amount);
+    if (!chips.length) return;
     if (layout.maxCount > 0 && chips.length > layout.maxCount) {
       chips = chips.slice(0, layout.maxCount);
     }
@@ -152,14 +153,17 @@ export function createChipFactory(renderer, { cardWidth }) {
         chips.push({ denom: fillerDenom });
       }
     }
-    const offsets = layoutOffsets(chips.length, layout);
+    // A rack has a finite footprint. Additional chips stack on top of
+    // existing ones rather than spilling onto the next player's cards.
+    const capacity = layout.perRow * layout.perRow;
+    const offsets = layoutOffsets(Math.min(capacity, chips.length), layout);
     chips.forEach((chip, index) => {
       const mesh = createChipMesh(chip.denom);
-      const offset = offsets[index] ?? { x: 0, z: 0 };
+      const offset = offsets[index % capacity];
       const position = new THREE.Vector3();
       position.addScaledVector(layout.right, offset.x);
       position.addScaledVector(layout.forward, offset.z);
-      position.y = layout.lift + height / 2;
+      position.y = layout.lift + height * (0.5 + Math.floor(index / capacity));
       mesh.position.copy(position);
       mesh.userData.value = chip.denom.value;
       group.add(mesh);
@@ -188,7 +192,7 @@ export function createChipFactory(renderer, { cardWidth }) {
           const mesh = createChipMesh(denom);
           mesh.position.y = offset + height / 2;
           group.add(mesh);
-          offset += height * 0.95;
+          offset += height;
         }
       });
     }
@@ -306,6 +310,7 @@ export function createChipFactory(renderer, { cardWidth }) {
         chip.elapsed += clampedDelta;
         const t = Math.min(1, chip.elapsed / chip.toMidDuration);
         chip.mesh.position.lerpVectors(chip.start, chip.mid, easeOutCubic(t));
+        chip.mesh.position.y += height * 8 * t * (1 - t);
         if (t >= 1) {
           chip.phase = chip.pause > 0 ? 'pause' : 'toEnd';
           chip.elapsed = 0;
@@ -320,6 +325,7 @@ export function createChipFactory(renderer, { cardWidth }) {
         chip.elapsed += clampedDelta;
         const t = Math.min(1, chip.elapsed / chip.toEndDuration);
         chip.mesh.position.lerpVectors(chip.mid, chip.end, easeOutCubic(t));
+        chip.mesh.position.y += height * 8 * t * (1 - t);
         chip.mesh.rotation.y += clampedDelta * 2;
         if (t >= 1) {
           if (chip.mesh.parent) {
@@ -335,9 +341,7 @@ export function createChipFactory(renderer, { cardWidth }) {
     }
   }
 
-  function dispose() {
-    geometry.dispose();
-    disposeMaterials();
+  function cancelTransfers() {
     movingChips.splice(0, movingChips.length).forEach((chip) => {
       if (chip.mesh?.parent) {
         chip.mesh.parent.remove(chip.mesh);
@@ -346,7 +350,14 @@ export function createChipFactory(renderer, { cardWidth }) {
     });
   }
 
+  function dispose() {
+    cancelTransfers();
+    geometry.dispose();
+    disposeMaterials();
+  }
+
   return {
+    cancelTransfers,
     createStack,
     createSingleChip,
     setAmount: applyAmount,
@@ -382,7 +393,7 @@ function makeChipTexture(color, value, renderer) {
   const ctx = canvas.getContext('2d');
 
   const grad = ctx.createRadialGradient(size / 2, size / 2, 10, size / 2, size / 2, size / 2);
-  grad.addColorStop(0, '#fff');
+  grad.addColorStop(0, color);
   grad.addColorStop(0.3, color);
   grad.addColorStop(1, '#222');
   ctx.fillStyle = grad;
@@ -403,11 +414,17 @@ function makeChipTexture(color, value, renderer) {
   ctx.arc(size / 2, size / 2, size / 3, 0, Math.PI * 2);
   ctx.stroke();
 
+  for (let i = 0; i < 8; i++) {
+    ctx.beginPath();
+    ctx.lineWidth = 48;
+    ctx.arc(size / 2, size / 2, size * 0.42, i * Math.PI / 4, i * Math.PI / 4 + 0.29);
+    ctx.stroke();
+  }
   ctx.font = 'bold 180px sans-serif';
   ctx.fillStyle = '#fff';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(value, size / 2, size / 2);
+  ctx.fillText(value, size / 2, size / 2, size * 0.56);
 
   const tex = new THREE.CanvasTexture(canvas);
   applySRGBColorSpace(tex);

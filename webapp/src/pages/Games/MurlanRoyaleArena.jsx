@@ -14,6 +14,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { arenaChairStyle, buildArenaChair } from '../../games/shared/arenaFurniture.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { applyRendererSRGB, applySRGBColorSpace } from '../../utils/colorSpace.js';
@@ -2790,71 +2791,24 @@ async function loadPolyhavenModel(assetId, renderer = null) {
 }
 
 function createProceduralChair(theme) {
-  const seatMaterial = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(theme?.seatColor || '#7c3aed'),
-    roughness: 0.42,
-    metalness: 0.18
+  const unit = TABLE_HEIGHT / 0.76;
+  const widthScale = CHAIR_VISUAL_SCALE;
+  const floorY = 0;
+  const heightScale = CHAIR_VISUAL_SCALE * 1.08;
+  return buildArenaChair({
+    style: arenaChairStyle(theme?.id ?? theme?.chairId),
+    width: 0.62 * unit / widthScale,
+    depth: 0.58 * unit / widthScale,
+    floorY,
+    seatY: floorY + 0.46 * unit / heightScale,
+    backHeight: 0.55 * unit / heightScale,
+    seatColor: theme?.seatColor,
+    legColor: theme?.legColor
   });
-  const legMaterial = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(theme?.legColor || '#111827'),
-    roughness: 0.55,
-    metalness: 0.38
-  });
-
-  const chair = new THREE.Group();
-
-  const seatMesh = new THREE.Mesh(new THREE.BoxGeometry(SEAT_WIDTH, SEAT_THICKNESS, SEAT_DEPTH), seatMaterial);
-  seatMesh.position.y = SEAT_THICKNESS / 2;
-  seatMesh.castShadow = true;
-  seatMesh.receiveShadow = true;
-  chair.add(seatMesh);
-
-  const backMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(SEAT_WIDTH * 0.96, BACK_HEIGHT, BACK_THICKNESS),
-    seatMaterial
-  );
-  backMesh.position.set(0, SEAT_THICKNESS / 2 + BACK_HEIGHT / 2, -SEAT_DEPTH / 2 + BACK_THICKNESS / 2);
-  backMesh.castShadow = true;
-  backMesh.receiveShadow = true;
-  chair.add(backMesh);
-
-  const armGeometry = new THREE.BoxGeometry(ARM_THICKNESS, ARM_HEIGHT, ARM_DEPTH);
-  const armOffsetX = SEAT_WIDTH / 2 - ARM_THICKNESS / 2;
-  const armOffsetY = SEAT_THICKNESS / 2 + ARM_HEIGHT / 2;
-  const armOffsetZ = -ARM_DEPTH / 2 + ARM_THICKNESS * 0.2;
-  const leftArm = new THREE.Mesh(armGeometry, seatMaterial);
-  leftArm.position.set(-armOffsetX, armOffsetY, armOffsetZ);
-  leftArm.castShadow = true;
-  leftArm.receiveShadow = true;
-  chair.add(leftArm);
-  const rightArm = new THREE.Mesh(armGeometry, seatMaterial);
-  rightArm.position.set(armOffsetX, armOffsetY, armOffsetZ);
-  rightArm.castShadow = true;
-  rightArm.receiveShadow = true;
-  chair.add(rightArm);
-
-  const legMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.16 * MODEL_SCALE * STOOL_SCALE, 0.2 * MODEL_SCALE * STOOL_SCALE, BASE_COLUMN_HEIGHT, 18),
-    legMaterial
-  );
-  legMesh.position.y = -SEAT_THICKNESS / 2 - BASE_COLUMN_HEIGHT / 2;
-  legMesh.castShadow = true;
-  legMesh.receiveShadow = true;
-  chair.add(legMesh);
-
-  return {
-    chairTemplate: chair,
-    materials: {
-      seat: seatMaterial,
-      leg: legMaterial,
-      upholstery: [seatMaterial],
-      metal: [legMaterial]
-    },
-    preserveOriginal: false
-  };
 }
 
 async function buildChairTemplate(theme, renderer = null, textureOptions = {}) {
+  if (!theme?.source) return createProceduralChair(theme);
   const rotationY = theme?.modelRotation || 0;
   const preserveMaterials = shouldPreserveChairMaterials(theme);
   const {
@@ -2928,15 +2882,8 @@ const DISCARD_PILE_OFFSET = Object.freeze({
 });
 const DISCARD_PILE_FORWARD_SHIFT = -CARD_H * 0.14;
 const DISCARD_PILE_RIGHT_SHIFT = 0;
-const SEAT_WIDTH = 0.86 * MODEL_SCALE * STOOL_SCALE;
 const SEAT_DEPTH = 0.95 * MODEL_SCALE * STOOL_SCALE;
 const SEAT_THICKNESS = 0.09 * MODEL_SCALE * STOOL_SCALE;
-const BACK_HEIGHT = 0.74 * MODEL_SCALE * STOOL_SCALE;
-const BACK_THICKNESS = 0.08 * MODEL_SCALE * STOOL_SCALE;
-const ARM_THICKNESS = 0.11 * MODEL_SCALE * STOOL_SCALE;
-const ARM_HEIGHT = 0.3 * MODEL_SCALE * STOOL_SCALE;
-const ARM_DEPTH = SEAT_DEPTH * 0.75;
-const BASE_COLUMN_HEIGHT = 0.56 * MODEL_SCALE * STOOL_SCALE;
 const BASE_TABLE_HEIGHT = 0.94 * MODEL_SCALE;
 const CHAIR_GAP = 0.19 * MODEL_SCALE; // push chairs slightly farther from the table ring.
 const CHAIR_RADIUS = TABLE_RADIUS + SEAT_DEPTH * 0.5 + CHAIR_GAP;
@@ -3034,8 +2981,6 @@ const DEAL_CARD_STEP_DELAY_MS = 60;
 const DEAL_SHUFFLE_LEAD_IN_MS = 220;
 const CHAIR_BASE_HEIGHT = BASE_TABLE_HEIGHT - SEAT_THICKNESS * 1.1;
 const STOOL_HEIGHT = CHAIR_BASE_HEIGHT + SEAT_THICKNESS;
-const CHAIR_GROUND_DROP = 0;
-const CHAIR_SCREEN_LOWER_OFFSET = 0.14 * MODEL_SCALE;
 const HUMAN_CHAIR_EXTRA_OUTWARD_OFFSET = 0.52 * MODEL_SCALE; // pull the human seat a bit closer to the table on portrait framing.
 const TABLE_HEIGHT_LIFT = 0.05 * MODEL_SCALE;
 const TABLE_HEIGHT = STOOL_HEIGHT + TABLE_HEIGHT_LIFT;
@@ -4790,6 +4735,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
           renderer: three.renderer,
           tableRadius: TABLE_RADIUS * TABLE_SIDE_TRIM_SCALE,
           tableHeight: TABLE_HEIGHT,
+          flushPlayingSurface: true,
           pedestalHeightScale: 0.76,
           includeBase: true,
           shapeOption,
@@ -4864,6 +4810,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
           chair.remove(previous);
         }
         const clone = chairBuild.chairTemplate.clone(true);
+        if (!clone.userData.arenaChair) clone.scale.y *= CHAIR_HEIGHT_TRIM_SCALE;
         chair.add(clone);
         chair.userData.chairModel = clone;
       });
@@ -5762,7 +5709,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         );
         const chairModel = chairTemplate.clone(true);
         chair.add(chairModel);
-        chairModel.scale.y *= CHAIR_HEIGHT_TRIM_SCALE;
+        if (!chairModel.userData.arenaChair) chairModel.scale.y *= CHAIR_HEIGHT_TRIM_SCALE;
         chair.userData.chairModel = chairModel;
         threeStateRef.current.chairInstances.push(chair);
 
@@ -5785,7 +5732,6 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         const chairBaseHeight = CHAIR_BASE_HEIGHT - 0.04 * MODEL_SCALE;
         chair.position.set(x, chairBaseHeight, z);
         groundObjectToY(chair, ARENA_GROUND_Y);
-        chair.position.y -= CHAIR_GROUND_DROP + CHAIR_SCREEN_LOWER_OFFSET;
         chair.lookAt(new THREE.Vector3(0, chair.position.y, 0));
         arenaGroup.add(chair);
 
@@ -5808,7 +5754,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         focus.y = TABLE_HEIGHT + CARD_H * (isHumanSeat ? 0.72 : 0.55);
         const stoolPosition = forward.clone().multiplyScalar(seatRadius);
         stoolPosition.y = chair.position.y + SEAT_THICKNESS / 2;
-        const stoolHeight = stoolPosition.y + SEAT_THICKNESS / 2;
+        const stoolHeight = ARENA_GROUND_Y + TABLE_HEIGHT * 0.46 / 0.76;
         seatConfigs.push({
           seatIndex: i,
           chair,

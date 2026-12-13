@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { arenaChairStyle, buildArenaChair } from '../../games/shared/arenaFurniture.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
@@ -110,7 +111,9 @@ const TABLE_HEIGHT =
   TABLE_CHAIR_BOARD_GLOBAL_SCALE_BOOST *
   TABLE_AND_CHAIR_SIZE_MULTIPLIER *
   TABLE_SET_SIZE_BOOST;
-const CHAIR_DISTANCE = TABLE_RADIUS + TABLE_RADIUS * 2.4 * 0.17 + 0.025;
+// createFourInRowHuman advances the pelvis by 17% of standing height.
+// Centre the chair just behind that pelvis rather than its original mark.
+const CHAIR_DISTANCE = TABLE_RADIUS + 0.025 + (TABLE_HEIGHT / 0.76) * 0.08;
 const BOARD_TABLE_CLEARANCE = 0.015 * BOARD_AND_CHIPS_SCALE;
 const BOARD_VERTICAL_LIFT = 0.06 * BOARD_AND_CHIPS_SCALE;
 const BOARD_BASE_THICKNESS = 0.12 * BOARD_AND_CHIPS_SCALE;
@@ -143,7 +146,6 @@ const TARGET_CHAIR_SIZE = new THREE.Vector3(
   1.7001562547683715 * CHAIR_SCALE
 );
 
-const FOUR_IN_ROW_CHAIR_LOAD_TIMEOUT_MS = 5000;
 const FOUR_IN_ROW_MENU_TOP_CLASS = 'four-menu-position';
 
 const GRAPHICS_PRESETS = Object.freeze([
@@ -359,22 +361,6 @@ function getFourInRowRenderableMeshBounds(object) {
   return hasMeshBounds ? box : null;
 }
 
-function createFourInRowChairModelOrFallback(chairTheme, renderer) {
-  let timeoutId = null;
-  const timeoutPromise = new Promise((resolve) => {
-    timeoutId = window.setTimeout(() => {
-      console.warn('Four in Row chair model load timed out; using empty chair fallback.', chairTheme?.id);
-      resolve(new THREE.Group());
-    }, FOUR_IN_ROW_CHAIR_LOAD_TIMEOUT_MS);
-  });
-  return Promise.race([
-    createChairModel(chairTheme, renderer),
-    timeoutPromise
-  ]).finally(() => {
-    if (timeoutId !== null) window.clearTimeout(timeoutId);
-  });
-}
-
 function tintChairModel(model, chairTheme) {
   const seatColor = chairTheme?.seatColor || chairTheme?.primary || '#7f1d1d';
   const legColor = chairTheme?.legColor || '#111827';
@@ -497,8 +483,10 @@ function fitFourInRowTableModelToArena(root) {
   const targetDiameter = TABLE_RADIUS * 2.05;
   const footprint = Math.max(size.x || 1, size.z || 1);
   const height = size.y || 1;
-  const scale = Math.min(targetDiameter / footprint, Math.max(TABLE_HEIGHT * 1.35, 0.01) / height);
-  root.scale.multiplyScalar(Number.isFinite(scale) && scale > 0 ? scale : 1);
+  const scale = targetDiameter / footprint;
+  // A uniform fit let wide imported tops float below the board. Keep the
+  // horizontal aspect, and fit the top and feet to the same planes as the kit.
+  root.scale.multiply(new THREE.Vector3(scale, TABLE_HEIGHT / height, scale));
   root.updateMatrixWorld(true);
   const scaledBox = new THREE.Box3().setFromObject(root);
   const center = scaledBox.getCenter(new THREE.Vector3());
@@ -597,8 +585,8 @@ async function createChairModel(chairTheme, renderer = null) {
     }
   }
 
-  console.warn('Four in Row chair model failed to load; using empty chair fallback.', lastError);
-  return new THREE.Group();
+  console.warn('Four in Row kept the local chair after the model failed to load.', lastError);
+  return null;
 }
 
 const safeThumbnail = (value) => {
@@ -655,7 +643,7 @@ export default function FourInRowRoyal() {
   const pointerRef = useRef(new THREE.Vector2());
   const venueRef = useRef(null);
   const arenaRootRef = useRef(null);
-  const tableGroupRef = useRef(null);
+  const releaseTableRef = useRef(null);
   const tableBuildIdRef = useRef(0);
   const chairBuildIdRef = useRef(0);
   const tablePartsRef = useRef(null);
@@ -1077,35 +1065,39 @@ export default function FourInRowRoyal() {
     const renderer = rendererRef.current;
     if (!arena || !renderer) return;
     const buildId = (tableBuildIdRef.current += 1);
-    if (tableGroupRef.current?.parent) {
-      tableGroupRef.current.parent.remove(tableGroupRef.current);
-    }
-    tableGroupRef.current = null;
+    releaseTableRef.current?.();
+    releaseTableRef.current = null;
     tablePartsRef.current = null;
 
     const tableTheme =
       FOUR_IN_ROW_TABLE_OPTIONS.find((item) => item.id === tableId) ||
       FOUR_IN_ROW_TABLE_OPTIONS[0];
+    const finish = MURLAN_TABLE_FINISHES.find((f) => f.id === appearance.tableFinish)
+      ?? MURLAN_TABLE_FINISHES[0];
     const fallbackTable = createMurlanStyleTable({
       arena,
       renderer,
       tableRadius: TABLE_RADIUS,
-      tableHeight: TABLE_HEIGHT
+      tableHeight: TABLE_HEIGHT,
+      woodOption: finish?.woodOption,
+      flushPlayingSurface: true
     });
-    tableGroupRef.current = fallbackTable.group;
-    tablePartsRef.current = fallbackTable.parts;
-    applyTableMaterials(
-      fallbackTable.parts,
-      MURLAN_TABLE_FINISHES.find((f) => f.id === appearance.tableFinish) ||
-        MURLAN_TABLE_FINISHES[0]
-    );
+    releaseTableRef.current = fallbackTable.dispose;
+    tablePartsRef.current = fallbackTable.materials;
 
     if (tableTheme?.source !== 'polyhaven') return;
     createFourInRowTableModel(tableTheme, renderer).then((model) => {
-      if (!model || tableBuildIdRef.current !== buildId || arenaRootRef.current !== arena) return;
-      if (fallbackTable.group?.parent) fallbackTable.group.parent.remove(fallbackTable.group);
+      if (!model) return;
+      if (tableBuildIdRef.current !== buildId || arenaRootRef.current !== arena) {
+        disposeTokenMesh(model);
+        return;
+      }
+      fallbackTable.dispose();
       tablePartsRef.current = null;
-      tableGroupRef.current = model;
+      releaseTableRef.current = () => {
+        model.removeFromParent();
+        disposeTokenMesh(model);
+      };
       arena.add(model);
     });
   };
@@ -1118,19 +1110,37 @@ export default function FourInRowRoyal() {
       FOUR_IN_ROW_CHAIR_OPTIONS.find((item) => item.id === chairId) ||
       FOUR_IN_ROW_CHAIR_OPTIONS[0];
 
-    createFourInRowChairModelOrFallback(chairTheme, renderer)
-      .then((chairTemplate) => {
-        if (chairBuildIdRef.current !== buildId || !arenaRootRef.current) return;
-        chairMeshesRef.current.forEach((chair) => {
-          chair.clear();
-          chair.userData.seatColor = chairTheme.primary;
-          chair.userData.legColor = chairTheme.legColor;
-          chair.add(chairTemplate.clone(true));
-        });
-      })
-      .catch((error) => {
+    // The seats share one template's geometry and materials. Release it once
+    // when replacing both clones, including a late download after navigation.
+    const install = (template) => {
+      if (!template) return;
+      if (chairBuildIdRef.current !== buildId || !arenaRootRef.current) {
+        disposeTokenMesh(template);
+        return;
+      }
+      disposeTokenMesh(chairMeshesRef.current[0]);
+      chairMeshesRef.current.forEach((chair) => {
+        chair.clear();
+        chair.userData.seatColor = chairTheme.primary;
+        chair.userData.legColor = chairTheme.legColor;
+        chair.add(template.clone(true));
+      });
+    };
+    const unit = TABLE_HEIGHT / 0.76;
+    install(buildArenaChair({
+      style: arenaChairStyle(chairTheme.id),
+      seatColor: chairTheme.seatColor ?? chairTheme.primary,
+      legColor: chairTheme.legColor,
+      width: 0.62 * unit,
+      depth: 0.58 * unit,
+      seatY: 0.46 * unit,
+      backHeight: 0.55 * unit
+    }).chairTemplate);
+    if (chairTheme.source === 'polyhaven') {
+      createChairModel(chairTheme, renderer).then(install).catch((error) => {
         console.warn('Four in Row chair model failed to load.', error);
       });
+    }
   };
 
   loadHumansRef.current = async () => {
@@ -1708,7 +1718,11 @@ export default function FourInRowRoyal() {
       reserveRef.current = {};
       frameCameraRef.current = () => {};
       window.removeEventListener('resize', onResize);
-      tableGroupRef.current = null;
+      tableBuildIdRef.current += 1;
+      chairBuildIdRef.current += 1;
+      releaseTableRef.current?.();
+      releaseTableRef.current = null;
+      if (chairMeshesRef.current[0]) disposeTokenMesh(chairMeshesRef.current[0]);
       tablePartsRef.current = null;
       chairMeshesRef.current = [];
       controls.dispose();
@@ -1934,7 +1948,7 @@ export default function FourInRowRoyal() {
     const finish =
       MURLAN_TABLE_FINISHES.find((f) => f.id === appearance.tableFinish) ||
       MURLAN_TABLE_FINISHES[0];
-    applyTableMaterials(tablePartsRef.current, finish);
+    applyTableMaterials(tablePartsRef.current, finish, rendererRef.current);
   }, [appearance.tableFinish, rows, cols]);
 
   useEffect(() => {

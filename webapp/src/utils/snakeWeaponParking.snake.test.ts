@@ -74,9 +74,9 @@ it.each(TABLE_SHAPE_OPTIONS)('supports all four flat imported firearms on $id wi
   }
 });
 
-it('uses Ludo tabletop dimensions and chair spacing', () => {
+it('retains the Ludo tabletop diameter with a seated 76 cm playing surface', () => {
   expect(D.tableRadius).toBeCloseTo(4.2 * .75 * .72 * .374 * .92, 8);
-  expect(D.tableHeight).toBeCloseTo(.06951806532, 7);
+  expect((D.tableHeight - D.floorY) / D.unitsPerMetre).toBeCloseTo(.76, 7);
   expect(D.chairRadius).toBeGreaterThan(D.tableRadius);
 });
 
@@ -133,7 +133,7 @@ it('keeps every catalog fallback clear of real reserve tokens and other parked w
 it('preserves production die world geometry and table landing height after shrinking the board', () => {
   const { board, root, anchors, table } = fixture(4);
   const die = createSnakeDie(); root.add(die);
-  const originalBoardScale = D.boardScale / 0.9;
+  const originalBoardScale = 3.22 * .72 * .374;
   const originalWorldSize = 0.054 * originalBoardScale;
   expect(D.diceSize * D.boardScale).toBeCloseTo(originalWorldSize, 12);
   expect(die.userData.gripHalfExtent * D.boardScale).toBeCloseTo(originalWorldSize / 2, 12);

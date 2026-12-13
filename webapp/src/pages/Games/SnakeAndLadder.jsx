@@ -3124,6 +3124,14 @@ export default function SnakeAndLadder() {
           appearance={resolvedAppearance}
           appearanceKey={appearanceKey}
           frameRate={frameRateValue}
+          soundEnabled={!muted}
+          onVictoryCheer={() => {
+            const crowd = cheerSoundRef.current;
+            if (crowd?.paused && !isGameMuted()) {
+              crowd.currentTime = 0;
+              crowd.play().catch(() => {});
+            }
+          }}
           cameraViewMode={cameraViewMode}
           cameraResetKey={cameraResetKey}
           camera2dTilt={camera2dTilt}

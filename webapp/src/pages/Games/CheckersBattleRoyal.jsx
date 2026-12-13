@@ -9,6 +9,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
+import { arenaChairStyle, buildArenaChair } from '../../games/shared/arenaFurniture.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import {
@@ -95,15 +96,7 @@ const CHAIR_DISTANCE =
   TABLE_RADIUS + 0.56 * CHECKERS_ARENA_SCALE + CHAIR_OUTWARD_OFFSET;
 const BOTTOM_CHAIR_EXTRA_DISTANCE = 0.025;
 const BOTTOM_CHAIR_DISTANCE = CHAIR_DISTANCE + BOTTOM_CHAIR_EXTRA_DISTANCE;
-const SEAT_WIDTH = 0.9 * MODEL_SCALE * STOOL_SCALE;
 const SEAT_DEPTH = 0.95 * MODEL_SCALE * STOOL_SCALE;
-const SEAT_THICKNESS_SCALED = 0.09 * MODEL_SCALE * STOOL_SCALE;
-const BACK_HEIGHT = 0.68 * MODEL_SCALE * STOOL_SCALE;
-const BACK_THICKNESS = 0.08 * MODEL_SCALE * STOOL_SCALE;
-const ARM_THICKNESS = 0.125 * MODEL_SCALE * STOOL_SCALE;
-const ARM_HEIGHT = 0.3 * MODEL_SCALE * STOOL_SCALE;
-const ARM_DEPTH = SEAT_DEPTH * 0.75;
-const BASE_COLUMN_HEIGHT = 0.5 * MODEL_SCALE * STOOL_SCALE;
 const CHECKERS_ROOM_HALF_SPAN =
   Math.max(CHAIR_DISTANCE, BOTTOM_CHAIR_DISTANCE) + SEAT_DEPTH;
 const CHECKERS_CAMERA_FRAME_COMPENSATION = 1.06;
@@ -260,6 +253,9 @@ const TARGET_CHAIR_MIN_Y = -CHAIR_BASE_HEIGHT;
 const TARGET_CHAIR_CENTER_Z = -0.1553906416893005;
 const CHAIR_GROUNDING_EPSILON = 0.012 * MODEL_SCALE;
 const CHECKERS_TABLE_BASE_FLOOR_Y = -CHAIR_GROUND_SINK - CHAIR_GROUNDING_EPSILON;
+// The seated rig moves forward for reach. Put its cushion under the pelvis
+// without changing the arm animation, board camera or interaction anchors.
+const CUSHION_ADVANCE = TABLE_RADIUS * 2.4 * 0.17 - 0.08 * (TABLE_HEIGHT - CHECKERS_TABLE_BASE_FLOOR_Y) / 0.76;
 const SHADOW_CATCHER_SIZE = CHECKERS_ROOM_HALF_SPAN * 2.9;
 const SHADOW_CATCHER_OPACITY = 0.26;
 const SHADOW_CATCHER_ELEVATION = 0.004;
@@ -1156,17 +1152,19 @@ async function buildChairTemplateForOption(chairOption, renderer = null) {
   if (chairOption?.source === 'polyhaven' && chairOption?.assetId) {
     return buildPolyhavenChairTemplate(chairOption.assetId, renderer);
   }
-  const cacheKey = 'mapped-chair';
+  const cacheKey = chairOption?.source ? 'mapped-chair' : 'arena:' + arenaChairStyle(chairOption?.id);
   if (CHAIR_TEMPLATE_CACHE.has(cacheKey)) {
     return CHAIR_TEMPLATE_CACHE.get(cacheKey).clone(true);
   }
-  const template = await buildChessMappedChairTemplate();
+  const template = chairOption?.source
+    ? await buildChessMappedChairTemplate()
+    : createProceduralChairFallback(chairOption?.primary, chairOption?.legColor, chairOption?.id);
   CHAIR_TEMPLATE_CACHE.set(cacheKey, template.clone(true));
   return template;
 }
 
 function fitTableModelToFootprint(model, tableId) {
-  fitCheckersTable(model, { tableId, surfaceY: TABLE_HEIGHT, imported: true });
+  fitCheckersTable(model, { tableId, surfaceY: TABLE_HEIGHT, floorY: CHECKERS_TABLE_BASE_FLOOR_Y, imported: true });
 }
 
 async function buildPolyhavenTableTemplate(assetId, renderer = null) {
@@ -1242,71 +1240,20 @@ async function buildPolyhavenTableTemplate(assetId, renderer = null) {
   return model;
 }
 
-function createProceduralChairFallback(chairColor, legColor) {
-  const seatMaterial = new THREE.MeshStandardMaterial({
-    color: chairColor,
-    roughness: 0.42,
-    metalness: 0.18
-  });
-  const legMaterial = new THREE.MeshStandardMaterial({
-    color: legColor,
-    roughness: 0.55,
-    metalness: 0.38
-  });
-  const chair = new THREE.Group();
-  const seatMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(SEAT_WIDTH, SEAT_THICKNESS_SCALED, SEAT_DEPTH),
-    seatMaterial
-  );
-  seatMesh.position.y = SEAT_THICKNESS_SCALED / 2;
-  const backMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(SEAT_WIDTH * 0.96, BACK_HEIGHT, BACK_THICKNESS),
-    seatMaterial
-  );
-  backMesh.position.set(
-    0,
-    SEAT_THICKNESS_SCALED / 2 + BACK_HEIGHT / 2,
-    -SEAT_DEPTH / 2 + BACK_THICKNESS / 2
-  );
-  const armGeometry = new THREE.BoxGeometry(
-    ARM_THICKNESS,
-    ARM_HEIGHT,
-    ARM_DEPTH
-  );
-  const armOffsetX = SEAT_WIDTH / 2 - ARM_THICKNESS / 2;
-  const armOffsetY = SEAT_THICKNESS_SCALED / 2 + ARM_HEIGHT / 2;
-  const armOffsetZ = -ARM_DEPTH / 2 + ARM_THICKNESS * 0.2;
-  const leftArm = new THREE.Mesh(armGeometry, seatMaterial);
-  leftArm.position.set(-armOffsetX, armOffsetY, armOffsetZ);
-  const rightArm = new THREE.Mesh(armGeometry, seatMaterial);
-  rightArm.position.set(armOffsetX, armOffsetY, armOffsetZ);
-  const legMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(
-      0.16 * MODEL_SCALE * STOOL_SCALE,
-      0.2 * MODEL_SCALE * STOOL_SCALE,
-      BASE_COLUMN_HEIGHT,
-      18
-    ),
-    legMaterial
-  );
-  legMesh.position.y = -SEAT_THICKNESS_SCALED / 2 - BASE_COLUMN_HEIGHT / 2;
-  const foot = new THREE.Mesh(
-    new THREE.CylinderGeometry(
-      0.32 * MODEL_SCALE * STOOL_SCALE,
-      0.32 * MODEL_SCALE * STOOL_SCALE,
-      0.08 * MODEL_SCALE,
-      24
-    ),
-    legMaterial
-  );
-  foot.position.y =
-    legMesh.position.y - BASE_COLUMN_HEIGHT / 2 - 0.04 * MODEL_SCALE;
-  [seatMesh, backMesh, leftArm, rightArm, legMesh, foot].forEach((mesh) => {
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    chair.add(mesh);
-  });
-  return chair;
+function createProceduralChairFallback(chairColor, legColor, id) {
+  const unit = (TABLE_HEIGHT - CHECKERS_TABLE_BASE_FLOOR_Y) / 0.76;
+  const heightScale = CHAIR_VISUAL_SCALE * CHAIR_VISUAL_HEIGHT_SCALE;
+  const widthScale = CHAIR_VISUAL_SCALE * CHAIR_NON_POLYHAVEN_SIDE_SCALE;
+  return buildArenaChair({
+    style: arenaChairStyle(id),
+    width: 0.60 * unit / widthScale,
+    depth: 0.56 * unit / widthScale,
+    floorY: 0,
+    seatY: 0.46 * unit / heightScale,
+    backHeight: 0.53 * unit / heightScale,
+    seatColor: chairColor,
+    legColor
+  }).chairTemplate;
 }
 
 function groundGroupToFloor(group, floorY = 0) {
@@ -1786,7 +1733,7 @@ export default function CheckersBattleRoyal() {
           CHAIR_VISUAL_SCALE * CHAIR_VISUAL_HEIGHT_SCALE,
           CHAIR_VISUAL_SCALE * chairSideScale
         );
-        g.position.set(0, CHAIR_HEIGHT, z);
+        g.position.set(0, CHAIR_HEIGHT, z - Math.sign(z) * CUSHION_ADVANCE);
         g.rotation.y = ry;
         groundGroupToFloor(g, -CHAIR_GROUNDING_EPSILON - CHAIR_GROUND_SINK);
         scene.add(g);
@@ -1808,13 +1755,13 @@ export default function CheckersBattleRoyal() {
         if (requestId !== chairLoadRequestRef.current) return;
         console.error('Checkers chairs load failed, using fallback:', error);
         const makeFallback = (z, ry) => {
-          const g = createProceduralChairFallback(chairColor, legColor);
+          const g = createProceduralChairFallback(chairColor, legColor, chairOption?.id);
           g.scale.set(
             CHAIR_VISUAL_SCALE * chairSideScale,
             CHAIR_VISUAL_SCALE * CHAIR_VISUAL_HEIGHT_SCALE,
             CHAIR_VISUAL_SCALE * chairSideScale
           );
-          g.position.set(0, CHAIR_HEIGHT, z);
+          g.position.set(0, CHAIR_HEIGHT, z - Math.sign(z) * CUSHION_ADVANCE);
           g.rotation.y = ry;
           groundGroupToFloor(g, -CHAIR_GROUNDING_EPSILON - CHAIR_GROUND_SINK);
           scene.add(g);
@@ -2621,6 +2568,8 @@ export default function CheckersBattleRoyal() {
               renderer,
               tableRadius: TABLE_RADIUS,
               tableHeight: TABLE_HEIGHT,
+              floorY: CHECKERS_TABLE_BASE_FLOOR_Y,
+              flushPlayingSurface: true,
               pedestalHeightScale: 1.14,
               shapeOption: desiredShape
             });
@@ -3225,6 +3174,8 @@ export default function CheckersBattleRoyal() {
           renderer: rendererRef.current,
           tableRadius: TABLE_RADIUS,
           tableHeight: TABLE_HEIGHT,
+          floorY: CHECKERS_TABLE_BASE_FLOOR_Y,
+          flushPlayingSurface: true,
           shapeOption
         });
         rebuilt.userData = { selectedTableId: appearance.tableId };
