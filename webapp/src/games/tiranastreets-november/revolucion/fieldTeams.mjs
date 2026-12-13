@@ -8,12 +8,13 @@ import { createPress, stepPress } from './newsroom.mjs';
 // Patient keys are local to this gathering. Zero and above are existing
 // marcher IDs, -1 is the player and -2..-4 are the three camera operators.
 export const noPatient=-5;
+const visitTime=1.2;
 export function careState() {
   return {injury:0, eyeSting:0, help:0, assigned:-1, immune:0, exposure:0};
 }
 export function volunteerState() {
   return {...careState(), condition:createCondition(), helper:false, aiding:0, patient:noPatient, slipAge:-1,
-    divert:0, helpingGoal:{x:0,z:0}, assistYaw:0, seenFall:false};
+    divert:0, helpingGoal:{x:0,z:0}, assistYaw:0, seenFall:false, receiving:false, careRest:0};
 }
 export function createField(crowd) {
   const marchers=crowd.agents.filter(a=>a.side>0);
@@ -26,12 +27,16 @@ export function createField(crowd) {
   }
   dressFront(crowd);
   return {kart: /** @type {ReturnType<typeof import('./supportKart.mjs').createSupportKart>|undefined} */ (undefined),
-    helpers, press:createPress(), assisted:0, awarded:0,
+    helpers, press:createPress(), assisted:0, awarded:0, mobile:false,
     player:{...careState(), x:0,z:0, seenFall:false, incidentX:0, incidentZ:0, retreat:false}};
 }
 
 function release(h,p) {
-  if (p && p.assigned===h.id) { p.assigned=-1; p.help=0; }
+  if (p && p.assigned===h.id) {
+    p.assigned=-1;
+    p.help=0;
+    if (p.side>0) p.receiving=false;
+  }
   h.patient=noPatient;
   h.aiding=0;
 }
@@ -43,6 +48,12 @@ export function resetField(field,crowd) {
     a.patient=noPatient;
     a.assigned=-1;
     a.help=0;
+    a.receiving=false;
+    a.careRest=0;
+    if (a.side>0) {
+      a.companion=a.supportFor=-1;
+      a.together=0;
+    }
   }
   for (const p of field.press.crew) {
     p.assigned=-1;
@@ -52,6 +63,7 @@ export function resetField(field,crowd) {
   }
   Object.assign(field.player,careState(),{retreat:false,seenFall:false,condition:undefined});
   field.awarded=0;
+  field.mobile=false;
 }
 
 const squareDistance=(a,b)=>(a.x-b.x)**2+(a.z-b.z)**2;
@@ -79,32 +91,50 @@ export function patient(s,key) {
   return key===-1 ? field.player : key<0 ? field.press.crew[-key-2] : s.session.crowd.agents[key];
 }
 
-function selectPatient(s,h) {
-  const u=s.session, field=u.field;
-  let key=noPatient, best=Infinity;
+const available=h=>h.patient===noPatient && canVolunteer(h);
+function canVolunteer(h) {
+  return !h.held && !h.paired && !h.injury && h.slipAge<0 && h.state!=='stumble' &&
+    h.state!=='recover' && !h.duel?.fall && !h.duel?.stun && !h.divert && !h.hidden &&
+    h.visible!==false && !h.duel?.action;
+}
+
+// Compare the whole team at once, not whichever helper gets a turn first.
+// There are at most four volunteers. Reconsider only unreserved patients
+// every six ticks, preserving any existing continuous treatment.
+function dispatch(s,individual=-1) {
+  const {crowd,field}=s.session;
+  let key, worker, best;
   function consider(p,id) {
-    if (!eligible(p) || p.assigned!==-1 || Math.abs((h.level??0)-(p.level??0))>.35) return;
-    const d2=squareDistance(h,p);
-    const score=d2-(id===-1?180:p.injury?8:0);
-    if (d2>20*20 || score>=best || !clearPath(s,h,p)) return;
-    best=score;
-    key=id;
+    if (!eligible(p) || p.assigned!==-1) return;
+    for (const number of field.helpers) {
+      const h=crowd.agents[number];
+      if (individual>=0 && number!==individual) continue;
+      if (!available(h) || Math.abs((h.level??0)-(p.level??0))>.35) continue;
+      const d2=squareDistance(h,p);
+      const score=d2-(id===-1?180:p.injury?8:0);
+      if (d2>20*20 || score>=best || !clearPath(s,h,p)) continue;
+      worker=h;
+      best=score;
+      key=id;
+    }
   }
-  consider(field.player,-1);
-  for (const a of u.crowd.agents) if (a.side>0) consider(a,a.id);
-  for (let i=0;i<field.press.crew.length;i++) consider(field.press.crew[i],-2-i);
-  if (key===noPatient) return;
-  h.patient=key;
-  const p=patient(s,key);
-  p.assigned=h.id;
-  return p;
+  for (let pass=0;pass<field.helpers.length;pass++) {
+    worker=undefined;
+    best=Infinity;
+    consider(field.player,-1);
+    for (const a of crowd.agents) if (a.side>0) consider(a,a.id);
+    for (let i=0;i<field.press.crew.length;i++) consider(field.press.crew[i],-2-i);
+    if (!worker) break;
+    worker.patient=key;
+    patient(s,key).assigned=worker.id;
+    if (individual>=0) return;
+  }
 }
 
 function help(s,h,dt) {
+  const field=s.session.field;
   let p=patient(s,h.patient);
-  if (h.held || h.paired || h.injury || h.slipAge>=0 || h.state==='stumble' ||
-      h.state==='recover' || h.duel?.fall || h.duel?.stun || h.divert>0 || h.hidden ||
-      h.visible===false || h.duel?.action) {
+  if (!canVolunteer(h)) {
     release(h,p);
     return;
   }
@@ -113,7 +143,12 @@ function help(s,h,dt) {
     release(h,p);
     p=undefined;
   }
-  if (!p && (s.session.crowd.tick+h.id)%6===0) p=selectPatient(s,h);
+  // During a moving wave each volunteer checks their own immediate route
+  // on a staggered tick, maintaining support without stopping the march.
+  if (!p && field.mobile && (s.session.crowd.tick+h.id)%6===0) {
+    dispatch(s,h.id);
+    p=patient(s,h.patient);
+  }
   if (!p) return;
   const dx=h.x-p.x,dz=h.z-p.z,d=Math.hypot(dx,dz);
   h.helpingGoal.x=p.x+dx*.91/(d||1);
@@ -121,15 +156,22 @@ function help(s,h,dt) {
   h.assistYaw=Math.atan2(dx,dz);
   h.chanting=h.closing=false;
   h.surge=0;
-  const field=s.session.field;
   const helpingPlayer=h.patient===-1;
-  const ready=d<1.4 && !(p.slipAge>=0) && !p.duel?.fall &&
+  // A volunteer only asks a walker to stop on the last few steps. Turi and
+  // press staff retain their own controls. Urgent movement interrupts care.
+  const stable=!(p.slipAge>=0) && !p.duel?.fall && !p.duel?.stun &&
+    !p.divert && p.state!=='stumble' && p.state!=='recover';
+  if (p.side>0) {
+    p.receiving=!field.mobile && stable && d<1.4;
+    if (p.receiving) p.assistYaw=Math.atan2(-dx,-dz);
+  }
+  const ready=d<1.4 && stable &&
     (!helpingPlayer || (s.slip.age<0 && !s.contact.risk && !field.player.retreat &&
       Math.hypot(s.player.vx,s.player.vz)<1.45 && !s.duel.player.fall));
   h.aiding=Math.min(1,Math.max(0,h.aiding+(ready ? 5 : -7)*dt));
   // Stay together briefly. Walking away breaks the continuous assist.
   p.help=ready ? p.help+dt : 0;
-  if (p.help<1.2) return;
+  if (p.help<visitTime) return;
   p.eyeSting=p.injury=0;
   assist(s,p,helpingPlayer);
   p.immune=4;
@@ -143,6 +185,7 @@ function help(s,h,dt) {
   } else if (p.side>0) {
     p.stamina=Math.min(100,p.stamina+18);
     p.morale=Math.min(100,p.morale+12);
+    if (!field.mobile) p.careRest=1.15;
   }
   release(h,p);
 }
@@ -192,6 +235,7 @@ export function stepField(s,dt,effects) {
   for (const a of u.crowd.agents) {
     tickCondition(a.condition,a,dt);
     if (a.side<0) continue;
+    a.careRest=Math.max(0,a.careRest-dt);
     recover(a,dt);
     if (!a.helper) {
       sampleEyes(a,s.duel.light,s,dt,1);
@@ -204,6 +248,11 @@ export function stepField(s,dt,effects) {
     recover(op,dt);
     tickCondition(op.condition,op,dt);
   }
+  const wave=s.duel.chorus;
+  // Finish one uninterrupted visit on the move after a group cue, then
+  // resume coordinated stationary treatment once the street has settled.
+  f.mobile=u.director.event==='disperse' || !!wave.id && s.elapsed<Math.max(wave.until,wave.hold)+visitTime;
+  if (!f.mobile && u.crowd.tick%6===0) dispatch(s);
   for (const id of f.helpers) help(s,u.crowd.agents[id],dt);
 }
 
@@ -214,7 +263,7 @@ export function aidLabel(s) {
   if (!p.injury && !p.eyeSting && !(p.condition?.remaining && p.assigned>=0)) return f.awarded ? 'Ndihma u dha' : '';
   if (s.slip.age>=0) return 'Po rimerr ekuilibrin';
   if (p.retreat) return 'Largohu pak për ndihmë';
-  if (p.help>0) return 'Po merr ndihmë · '+Math.min(99,Math.floor(p.help/1.2*100))+'%';
+  if (p.help>0) return 'Po merr ndihmë · '+Math.min(99,Math.floor(p.help/visitTime*100))+'%';
   const h=s.session.crowd.agents[p.assigned];
   if (!h) return 'Rimëkëmbje · '+Math.ceil(Math.max(p.injury,p.eyeSting))+' s';
   const yaw=Math.atan2(h.x-p.x,p.z-h.z)-s.session.camera.yaw;
