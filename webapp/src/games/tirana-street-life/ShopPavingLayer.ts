@@ -9,7 +9,7 @@ const MAX_VERTICES=4096, MAX_INDICES=12288;
 // One near-field batch. Coordinates in metres in the shop frame keep the
 // courses parallel to the facade even when the road is on a slight diagonal.
 function limestone(){
- const m=new T.MeshStandardMaterial({color:0xb8b4a9,roughness:.89,flatShading:true});
+ const m=new T.MeshStandardMaterial({color:0x66645e,roughness:.89,flatShading:true});
  m.onBeforeCompile=shader=>{
   shader.vertexShader='varying vec2 vPaver;\n'+shader.vertexShader.replace('#include <uv_vertex>',
    '#include <uv_vertex>\nvPaver=uv;');
@@ -25,7 +25,7 @@ function limestone(){
    float fleck=fract(key.x*key.y);
    float detail=1.-smoothstep(.22,.89,max(aa.x,aa.y));
    float sill=1.-smoothstep(.11,.13,abs(vPaver.y-.065));
-   diffuseColor.rgb*=mix(vec3(1.),vec3(.93+.14*fleck)*(.72+.28*grout.x*grout.y),detail);
+   diffuseColor.rgb*=mix(vec3(1.),vec3(.89+.22*fleck)*(.63+.37*grout.x*grout.y),detail);
    diffuseColor.rgb*=1.-.36*sill*detail;
    diffuseColor.rgb*=.80+.20*smoothstep(.05,.65,vPaver.y);
   `);
