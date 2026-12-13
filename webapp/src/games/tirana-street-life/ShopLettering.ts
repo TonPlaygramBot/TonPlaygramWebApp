@@ -75,16 +75,16 @@ export class ShopLettering{
     if(scale<.01)return;
     if(slot!==undefined){
       const pane=plan.panes[plan.panes.length===3&&plan.flip?1:0];
-      const width=Math.min(pane.w*scale*.69,1.29);
-      if(width>=.49&&pane.h>1.74){
-        const x=pane.x+(plan.flip?-1:1)*.13*(pane.w-width/scale);
+      const width=Math.min(pane.w*scale*(pane.split ? .40 : .69),1.29);
+      if(pane.w*scale*.69>=.49&&pane.h>1.74){
+        const x=pane.x+(plan.flip?-1:1)*(pane.split ? .25*pane.w : .13*(pane.w-width/scale));
         const y=pane.y+Math.min(.28,pane.h*.12);
         this.put(pane,parent,width/scale,width*.5,x,y,slot%4*384,Math.floor(slot/4)*192,384,192);
       }
     }
     if(hours!==undefined&&door.w*scale>.51){
-      const width=Math.min(.405,door.w*scale*.50);
-      this.put(door,parent,width/scale,width*76/96,door.x,door.y+.266,
+      const width=Math.min(.405,door.w*scale*(door.split ? .37 : .50));
+      this.put(door,parent,width/scale,width*76/96,door.x+(door.split ? .25*door.w : 0),door.y+.266,
         hours%16*96,768+Math.floor(hours/16)*76,96,76);
     }
   }

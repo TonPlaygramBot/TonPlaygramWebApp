@@ -80,3 +80,22 @@ it('shares one atlas across active scenes and releases it exactly once',()=>{
   b.dispose();
   expect(clean).toHaveBeenCalledTimes(1);
 });
+
+it('keeps both prints entirely on one side of a central metal divider',()=>{
+  const parts=[-1,1].flatMap(x=>[
+    {shape:'glass',p:[x,1.42,.16],s:[1.8,2.5,.04]},
+    {shape:'box',p:[x,1.42,.24],s:[.05,2.45,.1]}
+  ]);
+  const split=windowPlan(site,parts)!;
+  expect(split.panes.every(p=>p.split)).toBe(true);
+  const layer=new ShopLettering(), print=new T.Matrix4();
+  layer.add(id,split,matrix,1,false);
+  expect(layer.mesh.count).toBe(2);
+  for(const [i,pane] of split.panes.entries()){
+    layer.mesh.getMatrixAt(i,print);
+    const offset=Math.abs(print.elements[12]-pane.x),half=print.elements[0]/2;
+    expect(offset-half).toBeGreaterThan(.025);
+    expect(offset+half).toBeLessThan(pane.w/2);
+  }
+  layer.dispose();
+});
