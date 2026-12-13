@@ -26,11 +26,13 @@ export function createCityMarkers() {
   path.lineTo(.47,-.1);
   path.closePath();
   const chevron = new THREE.ShapeGeometry(path).rotateX(-Math.PI/2);
-  const guides = Array.from({length:6}, () => {
-    const arrow = new THREE.Mesh(chevron,yellow);
-    group.add(arrow);
-    return arrow;
-  });
+  const guides = new THREE.InstancedMesh(chevron,yellow,9);
+  guides.name = 'District directions';
+  guides.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  guides.frustumCulled = false;
+  guides.count = 0;
+  group.add(guides);
+  const transform=new THREE.Matrix4(), size=new THREE.Vector3();
   const shadow = new THREE.Mesh(new THREE.CircleGeometry(.45,22).rotateX(-Math.PI/2),
     new THREE.MeshBasicMaterial({ color:0x151322, transparent:true, opacity:.27, depthWrite:false }));
   group.add(shadow);
@@ -50,15 +52,32 @@ export function createCityMarkers() {
       light.position.set(at.x,at.y+3.4+(calm ? 0 : .18*Math.sin(time*2)),at.z);
       if (!calm) light.rotation.y = time;
     });
-    const span = Math.hypot(t.next.x-p.x,t.next.z-p.z);
-    guides.forEach((arrow,i) => {
-      const ahead = 2.5 + i*2.2;
-      arrow.visible = t.destination >= 0 && ahead < span && t.nearby !== t.destination;
-      if (!arrow.visible) return;
-      arrow.position.set(p.x+Math.sin(t.next.yaw)*ahead, t.y+.1, p.z-Math.cos(t.next.yaw)*ahead);
-      arrow.rotation.y = -t.next.yaw;
-      arrow.scale.setScalar(1+i*.085);
-    });
+    // Carry the spacing across junctions. A short first leg should not
+    // remove the entire guide just as the player reaches a corner.
+    const driving = (t.ride?.active ?? -1) >= 0;
+    let ahead=driving ? 4 : 2.5;
+    let x=p.x,y=t.y,z=p.z;
+    guides.count=0;
+    if (t.destination >= 0 && t.nearby !== t.destination) {
+      for (const point of t.waypoints) {
+        const dx=point.x-x, dz=point.z-z;
+        const span=Math.hypot(dx,dz);
+        const yaw=Math.atan2(-dx,-dz);
+        while (ahead<span && guides.count<9) {
+          const u=ahead/span;
+          const scale=(driving?1.4:1)+guides.count*.045;
+          transform.makeRotationY(yaw).scale(size.setScalar(scale))
+            .setPosition(x+dx*u,y+.1+(point.y-y)*u,z+dz*u);
+          guides.setMatrixAt(guides.count++,transform);
+          ahead+=driving ? 4.3 : 2.3;
+        }
+        if (guides.count===9) break;
+        ahead-=span;
+        x=point.x; y=point.y; z=point.z;
+      }
+    }
+    guides.visible=guides.count>0;
+    if (guides.visible) guides.instanceMatrix.needsUpdate=true;
     return closest;
   }
   return {group, update};

@@ -411,3 +411,24 @@ Run `node --test --test-isolation=none test/tirana27-revolucion*.test.mjs` and `
 At Piramida, lane paint could appear on the terrain while the shared street renderer was still indexing thousands of road segments. Dense central districts now draw up to 16 nearby asphalt strips from the existing road cell during the first streaming turn. They reuse the final material and road geometry. The full batch replaces them and releases their geometry. Cancelling the stream releases the temporary batch as well. The early batch excludes footpaths, tunnels and hillsides. Rapid test teleports within a district can still outrun streaming.
 
 The optional parked van and car retry a timed-out byte transfer once while the scene is still mounted. Exiting the scene cancels the request. Bad models and other errors do not trigger a retry. The support fleet tests cover both timeout and disposal.
+
+### Previewing a route across Tirana
+
+Open **Districts** from an active gathering or while walking. The street map pauses the simulation and audio, releases held inputs and preserves the current destination. Select a numbered site to preview it, then use **Nisu** to start. Choosing a list entry still starts the walk directly. Escape closes the map. Switching to another app still invokes the main pause screen. The map uses the existing central street, park and water layers from the project’s OpenStreetMap extract and makes no tile requests.
+
+The seven labels use short leader lines to keep touch targets distinct. The small dots mark the actual gathering locations. The blue arrow shows the camera bearing with north up. The yellow line, lengths and first significant turn come from the same road graph as the compass. A side street first joins the connected central network. This is the in-game route and may differ from the shortest public street route. The two-dimensional map does not model temporary obstructions such as a parked vehicle.
+
+A single batch of up to nine arrows follows the street ahead, including turns and changes of height. A marked walk survives boarding a kart and parking along the way. Parking in the selected gathering restores the local scene. **Walk freely** still allows automatic entry without a selected destination. Routes and visits remain in the session and never update chapter saves.
+
+### Volunteer visits and regrouping
+
+In Free Protest a volunteer reserves a reachable person. A visit keeps the same volunteer as a moving group settles, as long as contact and availability last. People pause, turn towards each other and receive room from passing marchers. Urgent motion, loss of contact and leaving the district release an interrupted visit. While the group is moving, support can continue on the move.
+
+A tired marcher can also meet a nearby available companion. The pair take a short rest before returning. Only one person can reserve the companion, and a volunteer assignment takes priority. Companionship does not complete a medical visit. The existing spatial grid, fixed simulation step and character rigs also drive these transitions.
+
+Route coverage includes all seven starting districts and the open parking bays. Run the following checks from the repository root.
+
+```sh
+node --test --test-isolation=none test/tirana27-revolucion-{route-map,city-ride,companion-care}.test.mjs
+npm run test:navigation --prefix webapp -- CityPanel.navigation cityMarkers.navigation Revolucion.navigation SessionUI.navigation
+```

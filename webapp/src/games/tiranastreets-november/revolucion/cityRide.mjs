@@ -1,7 +1,7 @@
 import { clearBays } from './districtLife.mjs';
 // Karts live in world coordinates. Their positions survive district frame
 // changes but never enter a chapter save. Angles rotate local -Z in Three.
-import { districts, directionsTo, gatheringAt, openParking, openStreetAt, toLocal, toWorld, walkCity } from './cityWalk.mjs';
+import { districts, directionsTo, refreshGuide, gatheringAt, openParking, openStreetAt, toLocal, toWorld, walkCity } from './cityWalk.mjs';
 import { stepCamera } from './sessionCamera.mjs';
 
 const wrap = angle => Math.atan2(Math.sin(angle),Math.cos(angle));
@@ -58,7 +58,7 @@ export function updateParking(s,dt) {
   r.cooldown=Math.max(0,r.cooldown-dt);
   if ((r.refresh-=dt)<=0) updateBays(r,toWorld(t.district,s.player));
   if (r.active>=0 && t.destination>=0 && (t.time-=dt)<=0) {
-    t.next=directionsTo(t.district,s.player,t.destination,true);
+    refreshGuide(t,s.player);
     t.nearby=t.next.distance<3?t.destination:-1;
     t.time=.1;
   }
@@ -89,7 +89,9 @@ export function rideHUD(s) {
     j!==origin && (best<0 || gap(d,p)<gap(districts[best],p)) ? j : best,-1);
   const course=t.walking && (driving || t.destination<0) && target>=0 ? directionsTo(i,s.player,target,true) : null;
   return {
-    driving, available:!driving && canBoard(s,k,p), distance:k?Math.ceil(gap(k,p)):-1,
+    driving, joinOnPark:destination>=0 && (t.destination<0 || t.destination===destination),
+    bend:driving && t.destination>=0 && t.nearby!==t.destination ? t.bend : null,
+    available:!driving && canBoard(s,k,p), distance:k?Math.ceil(gap(k,p)):-1,
     angle:k?bearing(k):0, speed:Math.round(r.speed*3.6), brake:r.braking,
     message:r.timer>0?r.notice:'', street:destination>=0?districts[destination].short:openStreetAt(i,s.player),
     district:destination>=0?districts[destination].short:'', pursuit:r.chasers.length, contact:r.contact,
@@ -161,7 +163,10 @@ function park(s) {
   p.vx=p.vz=0;
   t.y=exit.y;
   t.leftLane=true;
-  t.destination=-1;
+  // Keep an explicit walk through a short ride and a mid-route stop.
+  // Parking in the selected gathering still resumes the local scene.
+  if (gatheringAt(i,p)===t.destination) t.destination=-1;
+  refreshGuide(t,p);
   r.active=-1;
   r.rear=false;
   r.chasers.length=r.trail.length=0;

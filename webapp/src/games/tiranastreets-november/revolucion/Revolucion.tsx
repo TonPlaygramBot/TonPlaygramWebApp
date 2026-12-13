@@ -167,6 +167,8 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const [run, setRun] = useState<SessionConfig | null>(null);
   const controls = useRef<{drive?:boolean, gas?:boolean, brake?:boolean, rear?:boolean, guard?: boolean, dodge?: boolean, use?: boolean, stamp?: boolean, streetItem?: Motif, mark?:boolean, event?: EventKey}>({});
   const [attempt, setAttempt] = useState(0);
+  const [browsing, setBrowsing] = useState(false);
+  const resumeMapAudio = useRef(false);
   const [phase, setPhase] = useState<Phase>('loading');
   const [preview, setPreview] = useState<1 | 2 | 3 | keyof typeof truckNames>(1);
   const previewRows = phase === 'preview' && typeof preview === 'number' ? preview : undefined;
@@ -248,6 +250,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   }
 
   function start() {
+    resumeMapAudio.current = false;
     audio.enable(!muted);
     setPhase('playing');
   }
@@ -273,7 +276,9 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
 
   useEffect(() => {
     const street = scene.current;
-    if (!street || phase === 'error' || phase === 'loading') return;
+    // Native modal input is inert. Stop fixed steps, world rendering and
+    // the frame clock too, so reading a route cannot cost a gathering.
+    if (!street || phase === 'error' || phase === 'loading' || browsing) return;
     let ticket = 0, previous = performance.now(), updated = 0;
     const draw = (now: number) => {
       const dt = Math.max(0, Math.min((now - previous) / 1000, .15));
@@ -376,7 +381,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       cancelAnimationFrame(ticket);
       window.removeEventListener('resize', resize);
     };
-  }, [audio, march, phase, playing, previewRows, previewTruck, tick, quality]);
+  }, [audio, march, phase, playing, browsing, previewRows, previewTruck, tick, quality]);
 
   useEffect(() => {
     if (phase !== 'preview') return;
@@ -498,6 +503,22 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
 
   useEffect(() => {
     if (!playing) return;
+    if (browsing) {
+      cancelArcade(march);
+      resumeMapAudio.current = true;
+      audio.enable(false);
+      const hide = () => { if (document.hidden) pause(); };
+      window.addEventListener('blur',pause);
+      document.addEventListener('visibilitychange',hide);
+      return () => {
+        window.removeEventListener('blur',pause);
+        document.removeEventListener('visibilitychange',hide);
+      };
+    }
+    if (resumeMapAudio.current) {
+      resumeMapAudio.current = false;
+      audio.enable(!muted);
+    }
     const down = (e: KeyboardEvent) => {
       if (e.target instanceof Element && e.target.closest('.rv-city-sheet')) return;
       if (e.code === 'Escape' || e.code === 'KeyP') return pause();
@@ -608,7 +629,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       actionTap.current = false;
       touch.current = { x: 0, y: 0, action: false, sprint: false };
     };
-  }, [playing, march]);
+  }, [playing, march, browsing]);
 
   const soundButton = <button className="rv-icon" aria-label={muted ? 'Enable sound' : 'Mute sound'}
     onClick={() => { audio.enable(playing && muted); setMuted(!muted); }}>
@@ -719,7 +740,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       park={()=>{controls.current.drive=true;}}
       press={(key,on)=>{controls.current[key]=on;}}/>}
     {playing && march.session && view.live && !view.ride?.driving && <LiveHUD view={view.live} street={view.ride?.street} camera={march.session.camera}
-      travel={travel} stamp={() => { controls.current.stamp = true; }} changeCamera={toggleView} queue={e => controls.current.event = e}
+      browse={setBrowsing} travel={travel} stamp={() => { controls.current.stamp = true; }} changeCamera={toggleView} queue={e => controls.current.event = e}
       use={useBall} dodge={() => controls.current.dodge = true}
       tools={<>{soundButton}{pauseButton}{!view.live.city?.walking && <TankLevels trucks={view.trucks} />}</>}>
       {liveTuri && classicActions}

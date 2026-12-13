@@ -810,3 +810,28 @@ test('walking exposes the live street bag, single-use taps, and cancels queued m
   expect(s.tour.streetKit.marks.at(-1).kind).toBe('bloom');
   expect(localStorage.getItem(saveKey)).toBe(save);
 });
+
+test('the district map suspends the simulation, discards motion and resumes without catching up',async()=>{
+  const s=await launchFree();
+  const elapsed=s.elapsed;
+  const point=[s.player.x,s.player.z];
+  key('KeyW');
+  click('.rv-city-toggle');
+  click('[data-site="6"]');
+  await frame(5000);
+  expect(s.elapsed).toBe(elapsed);
+  expect(s.tour.walking).toBe(false);
+  act(()=>host.querySelector('dialog').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));
+  expect(host.querySelector('dialog')).toBeNull();
+  await frame();
+  expect(s.elapsed).toBeCloseTo(elapsed+.1);
+  expect(s.tour.walking).toBe(false);
+  click('.rv-city-toggle');
+  click('[data-site="6"]');
+  click('.rv-map-start');
+  expect(s.tour.destination).toBe(6);
+  await frame();
+  expect(s.elapsed).toBeCloseTo(elapsed+.2);
+  expect(Math.hypot(s.player.x-point[0],s.player.z-point[1])).toBe(0);
+  expect(localStorage.getItem(saveKey)).toBe(save);
+});
