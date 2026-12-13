@@ -2,6 +2,7 @@
 // rally ball, and the save file. Positions are in the local street frame.
 import { pressureOfficer, recoverOfficer } from './officerCondition.mjs';
 import { arcadeGrip } from './arcadeGrip.mjs';
+import { createVan } from './parkedVan.mjs';
 import { sweep, clearPath } from './arcadePhysics.mjs';
 import { answer, giveColours, groupContact, invite, newChorus, reprise } from './crowdChorus.mjs';
 import { thinkArcade, stepWard } from './arcadeMind.mjs';
@@ -28,7 +29,7 @@ export const kits = {
 /** @typedef {{id:number,author:number,kind:Kit,age:number,phase:'wind'|'active'|'follow'|'recover',charge:number,wind:number,active:number,follow:number,recovery:number,spent:boolean,resolved:boolean,targets:number[],time:number,hand:Spot|null,group?:boolean,round?:number,lead?:boolean,point?:Spot,combo?:number,pulses?:number,volley?:{id:number,scored:boolean},variant?:'press'|'jab'|'feint'|'mist'}} Action */
 /** @typedef {ReturnType<typeof pose>} ArcadePose */
 /** @typedef {{x:number,z:number,facing:number,life:number,panelZ?:number}} PaintMark */
-/** @typedef {{id:number,author:number,age:number,kind:Kit,material:string,result:string,dx:number,dz:number,target:number|null,time:number,points:number,group?:boolean,pebble?:boolean,paint?:PaintMark,variant?:'press'|'jab'|'feint'|'mist',vehicle?:number,drone?:boolean,obstacle?:number,panelReset?:boolean} & Spot} Effect */
+/** @typedef {{id:number,author:number,age:number,kind:Kit,material:string,result:string,dx:number,dz:number,target:number|null,time:number,points:number,group?:boolean,pebble?:boolean,paint?:PaintMark,variant?:'press'|'jab'|'feint'|'mist',vehicle?:number,van?:boolean,drone?:boolean,obstacle?:number,panelReset?:boolean} & Spot} Effect */
 /** @typedef {{age:number,kind:Kit,vx:number,vy:number,vz:number,gravity:number,life:number,action:Action,resting:boolean} & Spot} Shot */
 /** @typedef {{type:string,kind?:Kit|null,x?:number,y?:number}} Command */
 const clamp = n => Math.max(0, Math.min(100, n));
@@ -41,7 +42,7 @@ export function pose(facing) {
     brain: /** @type {import('./arcadeMind.mjs').ArcadeBrain|undefined} */ (undefined),
     surge: /** @type {import('./surgeZone.mjs').Surge | undefined} */ (undefined),
     withdraw:0, flareCue:0, rejoin:0, groupLoad:0, volleyLoad:0,
-    panelHit:0, lastRound:0, yieldTime:0, yieldX:0, yieldZ:0,
+    panelHit:0, novaBrace:0, lastRound:0, yieldTime:0, yieldX:0, yieldZ:0,
     painted: false, turn: 0, panelTags: 0, panelRest: 0, guard: 0, panelDown: false, reach: 0, reaction: 0, dx: 0, dz: 0, stun: 0, fall: 0, immunity: 0,
     dash: 0, cooldown: 0, slow: 0, rest: 0, facing, pitch: 0, health: 100, armor: 0, stamina: 100, balance: 100, morale: 80,
     prevX: /** @type {number|undefined} */ (undefined), prevZ: /** @type {number|undefined} */ (undefined),
@@ -72,6 +73,7 @@ export function startArcade(session, contact) {
     // Free Protest keeps the existing inventory slot and grip animation.
     // Older challenges retain their colour tokens and paint objectives.
     pebbles: session?.mode === 'free',
+    van: session?.mode === 'free' ? createVan() : undefined,
     player: pose(0), chorus:newChorus(), light:startLight(), drone:createDroneState(session?.mode==='free'), actors, engaged: false, partner, walls, practice,
     serial: 0, score: 0, message: '', messageTime: 0, held: false, defending: false,
     chain: 0, bestChain: 0, chainTime: 0,
@@ -363,7 +365,10 @@ function impact(s, action, c) {
     report(s,action,blocked ? 'blocked' : target || marked ? 'hit' : 'miss',c);
     return;
   }
-  if (target) target.panelHit=blocked ? .24 : 0;
+  // The volley shares its target list. Later sparks still have a contact
+  // effect and sound but cannot restart or erase the first panel reaction.
+  if (target && !(s.session?.mode==='free' && action.volley && action.targets.includes(c.target)))
+    target.panelHit=blocked ? .24 : 0;
   // A volley can trace independent paths, but each character reacts
   // only once and the whole charge earns at most one district point.
   const power = action.kind === 'nova' || action.kind === 'flare';
@@ -384,7 +389,7 @@ function impact(s, action, c) {
       }
     }
     // A playable ring only exists on the ground. Attached bursts are scenery.
-    if (action.kind === 'flare' && c.material === 'asphalt') {
+    if (action.kind === 'flare' && c.material === 'asphalt' && Math.abs(c.x)<=8.7) {
       if (d.zones.length >= (s.session?.mode==='free'?6:3)) d.zones.shift();
       d.zones.push({id:action.id,author:action.author,kind:'flare',x:c.x,y:.015,z:c.z,age:0,life:s.session?.mode === 'free' ? 5.5 : 3.2,radius:1.8});
     }
@@ -571,6 +576,7 @@ function animate(s, actor, p, dt) {
 
 function recover(p,dt) {
   p.panelHit = approach(p.panelHit,dt);
+  p.novaBrace = approach(p.novaBrace,dt);
   p.yieldTime = approach(p.yieldTime,dt);
   p.panelRest = approach(p.panelRest,dt);
   p.stun = approach(p.stun,dt);

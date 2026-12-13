@@ -32,6 +32,14 @@
   letter-spacing: .04em;
   text-transform: uppercase;
 }
+.rv-live[data-walking=true] .rv-live-score > div:first-child strong {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-transform: none;
+  letter-spacing: normal;
+}
 .rv-live-score time { font: bold 12px ui-monospace, monospace; }
 .rv-live-score meter { margin: 3px 0; height: 4px; }
 .rv-live-score small { color: #dceaf9; }

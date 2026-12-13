@@ -5,6 +5,7 @@ const fatigue = { pad:22, chalk:36, ink:36, bloom:16, flare:44, nova:24 };
 // 66 resolve, with a separate grace period and a lower exit threshold.
 const floor = 45;
 export const flareRetreat = 5.6;
+export const novaBraceTime = .58;
 
 export function pressureOfficer(s, actor, action, blocked) {
   if (s.session?.mode !== 'free' || actor?.faction !== 'police' || actor.held ||
@@ -28,14 +29,19 @@ export function pressureOfficer(s, actor, action, blocked) {
       v.guard = actor.shield = 0;
       v.panelRest = Math.max(v.panelRest,.85);
     }
-    return false;
+    // A Nova block absorbs half the strain. The volley/round latch above
+    // covers every light, even when the panel lowers between two pulses.
+    if (action.kind !== 'nova') return false;
+    v.novaBrace = novaBraceTime;
   }
   if (v.rejoin > 0) return false;
-  const loss = fatigue[action.kind] * (action.group ? .45 : 1);
+  const loss = fatigue[action.kind] * (action.group ? .45 : 1) * (blocked ? .5 : 1);
   actor.resolve = Math.max(0,actor.resolve - loss);
-  v.stamina = Math.max(0,v.stamina - loss * .35);
-  v.morale = Math.max(0,v.morale - loss * .18);
-  v.reaction = Math.max(v.reaction,.26);
+  if (!blocked) {
+    v.stamina = Math.max(0,v.stamina - loss * .35);
+    v.morale = Math.max(0,v.morale - loss * .18);
+    v.reaction = Math.max(v.reaction,.26);
+  }
   // A personal Flaka contact signals an immediate, longer retreat. Group
   // echoes still use the normal fatigue threshold. Neither refreshes a retreat.
   const flare = !action.group && action.kind === 'flare';
@@ -43,6 +49,7 @@ export function pressureOfficer(s, actor, action, blocked) {
 
   v.withdraw = flare ? flareRetreat : 3.2;
   v.flareCue = flare ? v.withdraw : 0;
+  v.novaBrace = 0;
   v.guard = actor.shield = actor.surge = v.yieldTime = 0;
   v.reach = 0;
   v.panelRest = v.withdraw;

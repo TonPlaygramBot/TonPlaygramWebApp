@@ -116,8 +116,8 @@ function StarGuide({ status }: { status: string }) {
   </small>;
 }
 
-export function LiveHUD({view:v, camera, changeCamera, queue, use, dodge, tools, children, travel, stamp}: {
-  travel: (destination?:number) => void, view: Readings, camera: SessionCamera, changeCamera: () => void, queue: (event: EventKey) => void,
+export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge, tools, children, travel, stamp}: {
+  street?: string, travel: (destination?:number) => void, view: Readings, camera: SessionCamera, changeCamera: () => void, queue: (event: EventKey) => void,
   use: () => void, dodge: () => void, tools: ReactNode, children: ReactNode, stamp?: () => void
 }) {
   const [events, show] = useState(false);
@@ -132,7 +132,7 @@ export function LiveHUD({view:v, camera, changeCamera, queue, use, dodge, tools,
     <div className="rv-vignette" data-hit={v.hit} />
     <div className="rv-live-top">
       <div className="rv-live-score">
-        <div><strong>{walking ? 'Tirana' : v.event}</strong><time>{Math.floor(v.seconds/60)}:{String(v.seconds%60).padStart(2,'0')}</time></div>
+        <div><strong title={walking ? street : undefined}>{walking ? street || 'Tirana' : v.event}</strong><time>{Math.floor(v.seconds/60)}:{String(v.seconds%60).padStart(2,'0')}</time></div>
         {walking ? <>
           <small lang="sq">{v.city!.completed.length}/7 tubime të përfunduara</small>
           {traffic && <StreetEncounter car={traffic} />}

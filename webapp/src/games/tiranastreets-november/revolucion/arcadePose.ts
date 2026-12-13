@@ -13,7 +13,7 @@ type Action = {
   charge?: number, pulses?:number, variant?: import('./arcade.mjs').Action['variant']
 };
 export type ArcadePose = {
-  pitch?: number, panelHit?: number, selected?: string | null, action?: Action | null, guard?: number, panelDown?: boolean, reach?: number,
+  pitch?: number, panelHit?: number, novaBrace?: number, selected?: string | null, action?: Action | null, guard?: number, panelDown?: boolean, reach?: number,
   stun?: number, fall?: number, reaction?: number, dx?: number, dz?: number
 };
 type State = ArcadePose | undefined | null;

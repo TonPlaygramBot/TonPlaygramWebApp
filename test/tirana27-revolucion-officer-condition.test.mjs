@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {begin,step} from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
 import {preset} from '../webapp/src/games/tiranastreets-november/revolucion/session.mjs';
 import {commandArcade,finishArcade,prepareArcade} from '../webapp/src/games/tiranastreets-november/revolucion/arcade.mjs';
-import {pressureOfficer,recoverOfficer,flareRetreat} from '../webapp/src/games/tiranastreets-november/revolucion/officerCondition.mjs';
+import {pressureOfficer,recoverOfficer,flareRetreat,novaBraceTime} from '../webapp/src/games/tiranastreets-november/revolucion/officerCondition.mjs';
+import {groupContact} from '../webapp/src/games/tiranastreets-november/revolucion/crowdChorus.mjs';
+import {walkOut} from '../webapp/src/games/tiranastreets-november/revolucion/cityTour.mjs';
 import {statusLabel} from '../webapp/src/games/tiranastreets-november/revolucion/streetStatus.mjs';
 import {fixedClock,tick} from '../webapp/src/games/tiranastreets-november/revolucion/fixedClock.mjs';
 
@@ -21,7 +23,7 @@ for(const kind of ['chalk','ink','nova','flare','pad','bloom']){
     const {s,a,v}=gathering();
     const action={kind,author:-1};
     assert.equal(pressureOfficer(s,a,action,true),false);
-    assert.equal(a.resolve,90);
+    assert.equal(a.resolve,kind==='nova'?78:90);
     assert.equal(pressureOfficer(s,a,action,false),kind==='flare');
     assert.ok(a.resolve<90 && a.resolve>29);
     if(kind!=='flare'){
@@ -57,6 +59,64 @@ test('one cost per shared turn and one per personal volley, independent of actor
   assert.equal(a.resolve,before);
   pressureOfficer(s,a,{author:1,group:true,round:9,kind:'nova'},false);
   assert.ok(a.resolve<before);
+});
+
+test('a blocked Nova uses half resolve cost once for the player and once for the whole chorus',()=>{
+  const {s,a,v}=gathering();
+  const personal={author:-1,kind:'nova',volley:{id:8}};
+  const shared={author:1,kind:'nova',group:true,round:8};
+  const shield={material:'shield',dx:0,dz:-1};
+  const {health,armor,morale}=v;
+  v.guard=a.shield=1;
+  assert.equal(pressureOfficer(s,a,personal,true),false);
+  assert.equal(v.novaBrace,novaBraceTime);
+  assert.equal(v.stamina,93);
+  assert.equal(statusLabel(s,{...shield,target:a.id}),'Mburojë · Qëndresa 78%');
+  groupContact(s,shared,shield,a);
+  assert.equal(pressureOfficer(s,a,shared,true),false);
+  const remaining=78-24*.45*.5;
+  assert.equal(a.resolve,remaining);
+  assert.equal(v.stamina,89);
+  v.novaBrace=.1;
+  v.panelHit=0;
+  for(const round of [8,7]) {
+    groupContact(s,{...shared,round},shield,a);
+    pressureOfficer(s,a,{...shared,round},true);
+    pressureOfficer(s,a,personal,false);
+  }
+  assert.equal(v.novaBrace,.1);
+  assert.equal(v.panelHit,0);
+  assert.equal(a.resolve,remaining);
+  assert.equal(v.stamina,89);
+  assert.deepEqual([v.health,v.armor,v.morale],[health,armor,morale]);
+  assert.ok(walkOut(s));
+  assert.equal(v.novaBrace,0);
+  assert.equal(a.resolve,remaining);
+});
+
+test('exhaustion on a Nova block triggers a single retreat with protected recovery',()=>{
+  const {s,a,v}=gathering();
+  a.resolve=55;
+  v.guard=a.shield=1;
+  const block=id=>pressureOfficer(s,a,{author:-1,kind:'nova',volley:{id}},true);
+  assert.equal(block(1),true);
+  assert.equal(a.resolve,43);
+  assert.equal(v.withdraw,3.2);
+  assert.equal(v.novaBrace,0);
+  assert.equal(v.guard,0);
+  assert.equal(a.shield,0);
+  recoverOfficer(a,1);
+  assert.equal(block(2),false);
+  assert.equal(v.withdraw,2.2);
+  recoverOfficer(a,v.withdraw);
+  assert.equal(block(3),false);
+  assert.equal(a.resolve,66);
+  assert.equal(v.withdraw,0);
+  recoverOfficer(a,v.rejoin);
+  assert.equal(block(3),false);
+  assert.equal(a.resolve,66);
+  assert.equal(block(4),false);
+  assert.equal(a.resolve,54);
 });
 
 test('a withdrawal uses normal movement and finishes once on the simulation clock',()=>{

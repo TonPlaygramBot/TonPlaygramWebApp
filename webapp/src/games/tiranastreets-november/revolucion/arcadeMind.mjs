@@ -1,7 +1,7 @@
 // Short, local rounds of foam tag. A player invitation activates the game.
 // All clocks and random streams belong to the attempt for replay and pause.
 import { clearPath } from './arcadePhysics.mjs';
-import { nearbyActors } from './crowdSim.mjs';
+import { nearbyActors, openContact } from './crowdSim.mjs';
 
 const sight = 4.6;
 const reach = 1.65;
@@ -21,7 +21,7 @@ function createBrain(a, seed) {
     response: /** @type {'press'|'jab'|'feint'|'mist'|undefined} */ (undefined),
     lastCue: -1, challenge: 0, answered: -1,
     pressure: 0, pressureHeading: 0, lastPressure: -1,
-    ward: a.unit === 'fnsh' ? { active:false, phase:'idle', age:0, initial:0, rest:0, delay:0, hold:0 } : undefined
+    ward: a.faction === 'police' ? { active:false, phase:'idle', age:0, initial:0, rest:0, delay:0, hold:0, level:0 } : undefined
   };
   b.next = random(b) * .32;
   return b;
@@ -153,7 +153,7 @@ function notice(s, a, b, playerOpen) {
       !stats.stun && !stats.fall && !(s.slip?.age >= 0 && s.slip.age < 1.1);
     if (ally ? !down && stats.morale > 28 : (down && !pause) || stats.health <= 0) return;
     if (d2 > 1 && dx * sin - dz * cos < .12 * Math.sqrt(d2)) return;
-    if (!clearPath(s, a, other)) return;
+    if (!openContact(s,a,other)) return;
     if (ally) {
       friend = other;
       aidDistance = d2;
@@ -180,6 +180,15 @@ function notice(s, a, b, playerOpen) {
     return;
   }
   if (person) {
+    // Equipping a kit activates perception for everyone. It must not turn
+    // every nearby marcher and officer into a pair chasing one another.
+    // Watch from the moving group until a local wave or actual contact.
+    if (id !== playerId && s.session?.mode === 'free' &&
+        !(a.closing && person.closing) && closest > 1.1 ** 2) {
+      reset(b,'watch');
+      look(a,b,person);
+      return;
+    }
     if (b.target !== id) {
       reset(b, 'warn');
       b.target = id;
@@ -245,13 +254,16 @@ function windingPalm(a) {
 
 function wardCue(s,a,crowdPad) {
   const d = s.duel;
+  const panel = a.unit === 'fnsh';
   for (const token of d.shots) {
+    if (!panel && token.kind !== 'nova') continue;
     if (token.resting || token.action.resolved || token.age >= token.life ||
         token.kind === 'bloom' || token.y < (a.level || 0) || token.y > (a.level || 0) + 3.4) continue;
     const author = token.action.author;
     if (author !== playerId && d.actors[author]?.faction !== 'marcher') continue;
     if (frontCue(s,a,token,7.5,token.vx,token.vz)) return token;
   }
+  if (!panel) return;
   // The palm tag has no flight. Its visible wind-up is the cue, and
   // recovery cannot retrigger a raise. Nearby co-players use the same test.
   function padCue(actor,pose) {
@@ -268,23 +280,27 @@ function wardCue(s,a,crowdPad) {
   return actor;
 }
 
-// One finite animation per panel. The clock drives the same strength for
-// contacts, full rigs and batched characters. The usual guard drain still
-// runs once in finishArcade. More cues cannot extend the current window.
+// One finite animation per officer. FNSH move the panel and its collider
+// together. The other units lift just their arms for incoming festival
+// lights. They cannot gain a panel collider from that pose.
 export function stepWard(s,dt) {
   const game = s.duel;
   if (!(dt > 0) || s.session?.mode !== 'free' || !game?.engaged || s.outcome ||
       s.tour?.walking || s.contact?.surrenderTime) return;
   const crowdPad = s.session.crowd?.tick && game.actors.some(windingPalm);
   const hasCue = game.shots.length || crowdPad || game.player.action?.kind === 'pad';
+  const lights = game.shots.some(token => token.kind === 'nova');
   for (const a of game.actors) {
-    if (a.unit !== 'fnsh' || a.faction !== 'police') continue;
+    if (a.faction !== 'police') continue;
     const d = a.duel, b = d?.brain;
     if (!b?.ward) continue;
     const w = b.ward;
+    const panel = a.unit === 'fnsh';
+    if (!panel && !w.active && !w.rest && (!lights || d.guard)) continue;
     if (d.withdraw > 0) {
       d.guard = a.shield = b.pressure = 0;
       w.active = false;
+      w.level = 0;
       w.phase = 'recover';
       w.rest = .42;
       continue;
@@ -300,6 +316,7 @@ export function stepWard(s,dt) {
         s.contact?.replyId === a.id || d.stamina < 10 || d.balance < 20 || d.morale < 20) {
       if (w.active) {
         w.active = false;
+        w.level = 0;
         w.phase = 'recover';
         w.rest = .42;
         if (b.mode === 'cover') reset(b,'recover');
@@ -312,7 +329,7 @@ export function stepWard(s,dt) {
       const cue = hasCue && wardCue(s,a,crowdPad);
       // A resolved contact can trigger a late defensive pose after a
       // reaction. It cannot revoke that contact or retrigger during rest.
-      if (!cue && (!b.pressure || Math.cos(b.pressureHeading - d.facing) <= .32)) continue;
+      if (!cue && (!panel || !b.pressure || Math.cos(b.pressureHeading - d.facing) <= .32)) continue;
       reset(b,'cover');
       if (cue) look(a,b,cue);
       else {
@@ -333,6 +350,7 @@ export function stepWard(s,dt) {
     const lower = (w.age - w.delay - .19 - w.hold) / .19;
     if (lower >= 1) {
       w.active = false;
+      w.level = 0;
       w.rest = .42 + random(b)*.18;
       w.phase = 'recover';
       reset(b,'recover');
@@ -343,7 +361,8 @@ export function stepWard(s,dt) {
     w.phase = rise < 1 ? 'raise' : lower < 0 ? 'hold' : 'lower';
     const blend = Math.max(0, Math.min(1, lower < 0 ? rise : 1 - lower));
     const eased = blend * blend * (3 - 2 * blend);
-    d.guard = a.shield = rise < 1 ? w.initial + (1 - w.initial)*eased : eased;
+    w.level = rise < 1 ? w.initial + (1 - w.initial)*eased : eased;
+    if (panel) d.guard = a.shield = w.level;
   }
 }
 
@@ -362,7 +381,7 @@ export function thinkArcade(s, dt, start) {
     readChallenge(s,a,b,dt);
     if (!b.ward?.active && b.challenge && !b.rest && !a.dispersing && !d.stun && !d.fall && !d.action &&
         available(s,a) && Math.hypot(s.player.x-a.x,s.player.z-a.z) <= (s.session?.mode === 'free' ? sight : 3) &&
-        clearPath(s,a,s.player) && (!invited || b.lastCue > invited.duel.brain.lastCue)) invited = a;
+        openContact(s,a,s.player) && (!invited || b.lastCue > invited.duel.brain.lastCue)) invited = a;
     // Invited crowd poses already have a per-round cap. Do not let a
     // full chorus consume the one turn reserved for a player reply.
     if (d.action && !d.action.group) active++;

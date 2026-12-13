@@ -1,7 +1,9 @@
+import { vanBay, supportRange } from './parkedVan.mjs';
+
 // All tests run in the march's local frame. A sweep spans exactly one simulation
 // tick. Times are fractions of the segment, including contacts at both ends.
 /** @typedef {'body'|'shield'|'asphalt'|'metal'|'glass'|'wall'} Material */
-/** @typedef {{t:number,x:number,y:number,z:number,dx:number,dz:number,nx:number,nz:number,material:Material,target:number|null,vehicle?:number,obstacle?:number,drone?:boolean}} Contact */
+/** @typedef {{t:number,x:number,y:number,z:number,dx:number,dz:number,nx:number,nz:number,material:Material,target:number|null,vehicle?:number,van?:boolean,obstacle?:number,drone?:boolean}} Contact */
 
 const miss = Infinity;
 const epsilon = 1e-9;
@@ -58,7 +60,12 @@ function trace(s, from, to, r, authorId) {
   let target = /** @type {number|null} */ (null);
   // Inward horizontal normals let a spent chalk piece skip along the face.
   let nx = 0, nz = 0;
-  const side = Math.min(edge(8.7 - r - x, dx), edge(8.7 - r + x, -dx));
+  // Free Protest's left verge is outside the walking strip. Turi's central
+  // ray and token sweeps share the wider boundary, but movement, separation
+  // and camera probes retain their normal limits.
+  const verge = authorId === -1 && !!s.duel?.van &&
+    ((s.player?.x ?? x)-vanBay.x)**2 + ((s.player?.z ?? z)-vanBay.z)**2 < supportRange**2;
+  const side = Math.min(edge(8.7 - r - x, dx), edge((verge ? 14.5 : 8.7) - r + x, -dx));
   const wall = Math.min(side,
     edge(3 - r - z, dz), edge(72 - r + z, -dz));
   if (wall < t) {
@@ -118,6 +125,23 @@ function trace(s, from, to, r, authorId) {
     const level = y + t*dy;
     material = level > (white ? 1.9 : 1.825) && level < roof-.2 && v + t*dv < (white ? -1.15 : -.7)
       ? 'glass' : 'metal';
+  }
+
+  let van = false;
+  if (verge && Math.min(x, x+dx) - r < -8.7) {
+    const {x:bx,z:bz,yaw,halfWidth:w,halfDepth:d,height} = vanBay;
+    const c = Math.cos(yaw), sn = Math.sin(yaw);
+    const u = (x-bx)*c - (z-bz)*sn, v = (x-bx)*sn + (z-bz)*c;
+    const du = dx*c - dz*sn, dv = dx*sn + dz*c;
+    const hit = box(u,y,v,du,dy,dv,-w,w,0,height,-d,d,r);
+    if (hit < t) {
+      t = hit;
+      van = true;
+      material = 'metal';
+      const sideFace = Math.abs(u+t*du) >= w + r - epsilon;
+      nx = sideFace ? c * Math.sign(du) : sn * Math.sign(dv);
+      nz = sideFace ? -sn * Math.sign(du) : c * Math.sign(dv);
+    }
   }
 
   // Single game volume. Its pose and visibility come from the fixed clock.
@@ -181,7 +205,7 @@ function trace(s, from, to, r, authorId) {
   if (t === miss) return null;
   const length = Math.hypot(dx, dz);
   return { t, x: x + t*dx, y: y + t*dy, z: z + t*dz, material, target, nx, nz,
-    ...(target!==null ? {} : drone ? {drone} : vehicle!==undefined ? {vehicle} : obstacle!==undefined ? {obstacle} : {}),
+    ...(target!==null ? {} : drone ? {drone} : van ? {van} : vehicle!==undefined ? {vehicle} : obstacle!==undefined ? {obstacle} : {}),
     dx: length ? dx / length : 0, dz: length ? dz / length : 0 };
 }
 

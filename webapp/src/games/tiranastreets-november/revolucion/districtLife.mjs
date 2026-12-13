@@ -4,6 +4,7 @@ import { districts, toLocal, toWorld, walkCity } from './cityWalk.mjs';
 import { createCrowd, stepCrowd } from './crowdSim.mjs';
 import { startDirector, direct } from './director.mjs';
 import { createTrucks, moveTrucks } from './waterCycle.mjs';
+import { vanBay } from './parkedVan.mjs';
 import { recoverOfficer } from './officerCondition.mjs';
 
 const openings = ['gather', 'march', 'chant', 'arrival', 'clash', 'gather', 'march'];
@@ -15,6 +16,7 @@ export function opening(director, index) {
 function district(index, session, trucks) {
   const { crowd, director, config, tension, weather } = session;
   return { index, crowd, director, config, tension, weather, trucks, mode:'free',
+    van:/** @type {import('./parkedVan.mjs').VanState | undefined} */ (undefined),
     x:0, y:0, z:0, yaw:0, distance:0, pending:0, patrolAge:-1, action:false };
 }
 
@@ -41,12 +43,17 @@ export function leaveGathering(s) {
   if (!t.life) return;
   const record = t.life.records[t.district] = district(t.district,s.session,s.trucks);
   record.patrolAge = s.patrolAge;
+  record.van = s.duel.van;
   for (const a of record.crowd.agents) {
     a.paired = a.challenge = false;
+    a.contactId = a.nearId = -1;
+    a.contactTime = a.playerPress = 0;
+    a.playerTouch = false;
     const v = a.duel;
     v.action = null;
     v.brain = v.surge = undefined;
     v.reach = v.guard = v.yieldTime = v.panelHit = v.stun = v.fall = v.reaction = v.slow = 0;
+    v.novaBrace = 0;
     v.prevX = v.prevZ = undefined;
     v.panelDown = false;
   }
@@ -84,6 +91,7 @@ export function resumeGathering(next, record) {
   }
   next.duel.actors = u.crowd.agents;
   next.trucks = record.trucks;
+  if (record.van) next.duel.van = record.van;
   next.patrolAge = record.patrolAge;
   for (const truck of next.trucks) truck.lastRound = -1;
 }
@@ -114,7 +122,7 @@ function advance(record, time, delta, visitor, driving) {
     a.vx -= shift * visitor.dz;
     a.vz += shift * visitor.dx;
   }
-  stepCrowd(crowd,{stage:0,player:absent,camera:visitor,trucks,hazards:dry,
+  stepCrowd(crowd,{mode:'free',stage:0,player:absent,camera:visitor,trucks,hazards:dry,
     focus:director.focus,event:director.event,tension:record.tension,time},delta);
   direct(record,undefined,delta);
 }
@@ -175,6 +183,26 @@ export function visibleDistricts(s) {
   return visible.sort((a,b)=>a.distance-b.distance || a.index-b.index);
 }
 
+const vanCos = Math.cos(vanBay.yaw), vanSin = Math.sin(vanBay.yaw);
+function aroundVan(t, index, from, p, kart) {
+  const margin = kart ? .78 : .34;
+  const side = vanBay.halfWidth + margin, end = vanBay.halfDepth + margin;
+  const dx = p.x-vanBay.x, dz = p.z-vanBay.z;
+  let x = vanCos*dx - vanSin*dz, z = vanSin*dx + vanCos*dz;
+  if (Math.abs(x)>=side || Math.abs(z)>=end) return;
+  const prev = toLocal(index,toWorld(t.district,from));
+  const px = prev.x-vanBay.x, pz = prev.z-vanBay.z;
+  const u = vanCos*px-vanSin*pz, v = vanSin*px+vanCos*pz;
+  // Slide along the rotated body, keeping the tangent of the input step.
+  // Allow the player to escape if the bay streamed in around them.
+  if (Math.abs(u)>=side-1e-6) x = Math.sign(u)*side;
+  else if (Math.abs(v)>=end-1e-6) z = Math.sign(v)*end;
+  else return;
+  p.x = vanBay.x + vanCos*x + vanSin*z;
+  p.z = vanBay.z - vanSin*x + vanCos*z;
+  return walkCity(t.district,from,toLocal(t.district,toWorld(index,p)),true);
+}
+
 // Keep the visible parked bodies solid while the camera is in a different
 // district frame. Use the same shoulder clearance as the active lane, but
 // allow passing around the outside when the pavement actually continues.
@@ -184,7 +212,12 @@ export function clearBays(t, from, next, kart=false) {
   for (const r of t.life.records) {
     if (!r) continue;
     const p = toLocal(r.index,world);
-    if (Math.abs(p.x)>12 || Math.abs(p.y)>1 || p.z>2 || p.z< -78) continue;
+    if (Math.abs(p.y)>1 || p.z>2 || p.z< -78) continue;
+    if (Math.abs(p.x-vanBay.x)<6 && Math.abs(p.z-vanBay.z)<6) {
+      const moved = aroundVan(t,r.index,from,p,kart);
+      if (moved) return moved;
+    }
+    if (Math.abs(p.x)>12) continue;
     const width = kart ? 2.65 : 2.35, depth = kart ? 4.7 : 4.1;
     for (const car of r.trucks) {
       if (car.offStreet || car.state==='refill' || car.visible===false ||

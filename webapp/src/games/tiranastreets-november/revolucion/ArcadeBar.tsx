@@ -24,14 +24,23 @@ type Send = (command: ArcadeCommand) => void;
 
 // The HUD refreshes less often than the simulation. Never expose mutable
 // action or inventory references to React while a gesture is in progress.
-export function arcadeHUD(s: {session?: {camera: {zoom: number}} | null; duel?: ReturnType<typeof startArcade> | null; stagger?: number; slip?: {age: number}}) {
+export function arcadeHUD(s: {elapsed?: number; session?: {camera: {zoom: number}} | null; duel?: ReturnType<typeof startArcade> | null; stagger?: number; slip?: {age: number}}) {
   const d = s.duel;
   if (!d) return null;
   const p = d.player, a = p.action;
+  // A HUD refresh can span several simulation steps. A confirmed contact
+  // briefly takes priority over the current gaze, even if the camera moved.
+  const e = d.last, now = s.elapsed ?? 0;
+  const contact = e && e.author === -1 && e.material && now-e.time < .4 && e.result !== 'interrupted'
+    ? e.result === 'blocked' ? 'block' : e.result === 'hit' ? 'tag' : 'surface' : '';
+  const drop = d.drone && (d.drone.flight === 'falling' || now - d.drone.landedAt < .8);
   const slipping = s.slip && s.slip.age >= 0 && s.slip.age < 1.1;
   return {
     zoom: s.session?.camera.zoom ?? 1,
-    focus: p.selected && d.drone && s.session ? statusLabel(s,arcadeCamera(s).center) : '',
+    contact,
+    focus: p.selected && d.drone && s.session
+      ? (contact && e && statusLabel(s,e)) || (drop && statusLabel(s,{drone:true})) || statusLabel(s,arcadeCamera(s).center)
+      : '',
     selected: p.selected, ammo: { ...p.ammo },
     action: a && { phase: a.phase, charge: a.charge, age: a.age, wind: a.wind, active: a.active,
       follow: a.follow, recovery: a.recovery, pulses: a.pulses ?? 0 },
@@ -129,6 +138,10 @@ function TagMeter({ view }: { view: View }) {
       {pulses !== null && Array.from({length: novaPulses}, (_, i) =>
         <path key={i} transform={'rotate(' + (i * 360 / novaPulses) + ')'} d="M-2 -21h4"
           stroke={i < pulses ? 'currentColor' : '#190f19b3'} strokeLinecap="round" />)}
+      {view.contact && <path data-contact={view.contact} strokeLinecap="round" strokeLinejoin="round"
+        strokeWidth="2.55" stroke={view.contact === 'block' ? '#ffc763' : view.contact === 'tag' ? '#66ffe2' : '#fff'}
+        d={view.contact === 'block' ? 'M-10 -7L0 -12L10 -7M-10 5Q-9 10 0 13Q9 10 10 5' :
+          view.contact === 'tag' ? 'M7 7l3 3M-7 7l-3 3M7 -7l3 -3M-7 -7l-3 -3' : 'M-11 0h3M8 0h3'} />}
       <circle r="3.3" fill="currentColor" stroke="#190f19" strokeWidth="1.5" />
     </svg>
     {view.chain > 0 && view.chainTime > 0 && <div className="rv-tag-chain">

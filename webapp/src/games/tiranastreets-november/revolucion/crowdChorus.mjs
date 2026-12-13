@@ -145,7 +145,7 @@ export function groupContact(s,action,c,a) {
     if (blocked) r.blocks++;
     else r.contacts++;
   }
-  if (v.lastRound===action.round) return;
+  if (action.round<=v.lastRound) return;
   v.lastRound=action.round;
   v.dx=c.dx; v.dz=c.dz;
   v.panelHit=blocked ? .24 : 0;

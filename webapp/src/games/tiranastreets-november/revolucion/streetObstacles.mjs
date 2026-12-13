@@ -9,6 +9,14 @@ const epsilon = 1e-8;
 const warning = 'Smoke ahead · Go around the bin';
 const close = (a,b,r) => (a.x-b.x)**2 + (a.z-b.z)**2 < r*r;
 
+// The drone's footprint includes the rotated blades. Bin sites always
+// have open pavement on the side facing the centre of the street.
+export function landingOffset(x,z,bin) {
+  const margin=halfWidth+1.2;
+  if (Math.abs(x-bin.x)>=margin || Math.abs(z-bin.z)>=halfDepth+1.2) return 0;
+  return bin.x-Math.sign(bin.x)*(margin+.01)-x;
+}
+
 function gathering(s) {
   return s.tour && !s.tour.walking && !s.outcome && !s.session.config.practice &&
     (s.session.mode === 'free' || s.session.mode === 'sandbox');
@@ -31,6 +39,8 @@ export function resetObstacles(s) {
 // painted circle or a newly repositioned ball station needs this space.
 function reserved(s,b) {
   const {target,item} = s.session;
+  const d=s.duel.drone;
+  if (d && d.flight!=='hover' && landingOffset(d.dropX+d.drift,d.z,b)) return true;
   return close(b,target,4.1) || close(b,item.pad,2.55) ||
     item.phase === 'loose' && close(b,item.ball,1.75);
 }

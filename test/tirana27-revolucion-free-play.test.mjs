@@ -5,7 +5,7 @@ import { preset } from '../webapp/src/games/tiranastreets-november/revolucion/se
 import { arcadeCamera, commandArcade } from '../webapp/src/games/tiranastreets-november/revolucion/arcade.mjs';
 import { sweep } from '../webapp/src/games/tiranastreets-november/revolucion/arcadePhysics.mjs';
 import { suspendTruck } from '../webapp/src/games/tiranastreets-november/revolucion/waterCycle.mjs';
-import { moveDrone, markStreet, statusLabel, followBursts } from '../webapp/src/games/tiranastreets-november/revolucion/streetStatus.mjs';
+import { moveDrone, markStreet, statusLabel, followBursts, droneRestY } from '../webapp/src/games/tiranastreets-november/revolucion/streetStatus.mjs';
 import { stepLight, lightPrompt } from '../webapp/src/games/tiranastreets-november/revolucion/mistLight.mjs';
 import { walkOut, joinDistrict } from '../webapp/src/games/tiranastreets-november/revolucion/cityTour.mjs';
 const play = () => begin(0,false,preset('free'));
@@ -64,9 +64,7 @@ test('moving drone uses the same clock and first-surface occlusion as the reticl
   assert.ok(!blocked.drone);
   assert.equal(markStreet(s,{kind:'ink',author:-1},blocked),false);
   assert.equal(d.painted,false);
-  markStreet(s,{kind:'ink',author:-1},c);
-  assert.equal(statusLabel(s,c),'Dron · 2/3');
-  assert.equal(d.painted,false);
+  s.duel.walls.pop();
   const before=d.x;
   s.elapsed++;
   moveDrone(s,1);
@@ -78,6 +76,88 @@ test('moving drone uses the same clock and first-surface occlusion as the reticl
   s.elapsed++;
   moveDrone(s,1);
   assert.deepEqual(d,copy);
+  d.painted=false;
+  const fresh=sweep(s,eye,d);
+  assert.ok(fresh.drone);
+  assert.ok(markStreet(s,{kind:'ink',author:-1},fresh));
+  assert.equal(statusLabel(s,fresh),'Dron · Po bie');
+  assert.equal(d.painted,false);
+  assert.equal(d.active,false);
+  assert.ok(!sweep(s,eye,d)?.drone);
+});
+
+for (const kind of ['chalk','ink','nova']) test(kind+' contact retires one visible drone, with no repeated points',()=>{
+  const s=play(), d=s.duel.drone;
+  commandArcade(s,{type:'select',kind});
+  advance(s,1);
+  // Use the existing frozen legacy pose for a repeatable contact with
+  // the real release, sweep, score, impact and message path.
+  Object.assign(d,{painted:true,x:0,z:-8});
+  s.session.camera.pitch=Math.atan2(d.y-arcadeCamera(s).eye.y,-d.z);
+  const {center}=arcadeCamera(s);
+  assert.ok(center.drone);
+  commandArcade(s,{type:'down'});
+  commandArcade(s,{type:'up'});
+  for (let i=0; !s.duel.last && i<90; i++) advance(s,1);
+  assert.equal(s.duel.last?.drone,true);
+  assert.equal(s.duel.last.result,'hit');
+  assert.equal(s.duel.message,'Dron · Po bie');
+  assert.equal(d.energy,0);
+  assert.equal(d.flight,'falling');
+  assert.equal(s.duel.score,1);
+  const atContact={...d};
+  assert.equal(markStreet(s,{kind,author:-1},center),false);
+  moveDrone(s,0);
+  assert.deepEqual(d,atContact);
+  advance(s,24);
+  assert.ok(d.y<atContact.y && d.y>droneRestY);
+  assert.equal(d.landedAt,-Infinity);
+  assert.equal(d.x,atContact.x);
+  assert.equal(d.z,atContact.z);
+  advance(s,30);
+  assert.equal(d.flight,'settling');
+  const contactTime=d.landedAt;
+  assert.ok(contactTime<=s.elapsed && contactTime>=s.elapsed-.04);
+  advance(s,20);
+  assert.equal(d.y,droneRestY);
+  assert.equal(d.landedAt,contactTime);
+  assert.equal(d.flight,'grounded');
+  assert.equal(statusLabel(s,center),'Dron · Në tokë');
+  const grounded={...d};
+  advance(s,45);
+  assert.deepEqual(d,grounded);
+  assert.equal(s.duel.score,1);
+});
+
+test('district departure during descent preserves location and finishes landing on the tour clock',()=>{
+  const s=play(), d=s.duel.drone;
+  advance(s,12);
+  assert.ok(markStreet(s,{kind:'chalk',author:-1},{drone:true}));
+  advance(s,23);
+  const departure={...d};
+  assert.equal(walkOut(s),true);
+  assert.equal(joinDistrict(s,begin),true);
+  assert.deepEqual(s.duel.drone,departure);
+  assert.equal(walkOut(s,1),true);
+  advance(s,90);
+  assert.equal(joinDistrict(s,begin),true);
+  const landed=s.duel.drone;
+  assert.equal(landed.flight,'grounded');
+  assert.equal(landed.y,droneRestY);
+  assert.equal(landed.x,departure.x);
+  assert.equal(landed.z,departure.z);
+  assert.equal(s.duel.score,1);
+  assert.equal(play().duel.drone.flight,'hover');
+});
+
+test('a walk and immediate re-entry do not rewind a flying drone',()=>{
+  const s=play();
+  assert.equal(walkOut(s,1),true);
+  advance(s,60);
+  const visible={...s.duel.drone};
+  assert.notEqual(visible.x,0);
+  assert.equal(joinDistrict(s,begin),true);
+  assert.deepEqual(s.duel.drone,visible);
 });
 
 test('pebble contact uses the Guri condition meter, while legacy marks survive district re-entry',()=>{

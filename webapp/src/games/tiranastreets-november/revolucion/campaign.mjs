@@ -440,6 +440,8 @@ export function step(s, input, dt) {
   for (const field of ['stagger', 'boost', 'blur', 'noticeTime', 'gearNoticeTime', 'pulse', 'wet']) s[field] = Math.max(0, s[field] - dt);
   if (!s.gearNoticeTime) s.gearNotice = '';
   s.elapsed += dt;
+  // Leaving the lane or boarding a kart must not freeze a drop midair.
+  if (s.session?.mode === 'free') moveDrone(s,dt);
   if (s.tour?.ride && dt>0) {
     stepDeparture(s.tour.traffic,dt);
     stepDistricts(s,dt);
@@ -458,7 +460,6 @@ export function step(s, input, dt) {
   }
   if (!s.session && !s.civic?.elapsedAtFinish) s.seconds = Math.max(0, s.seconds - dt);
   moveTrucks(s.trucks, dt);
-  if (s.session?.mode === 'free') moveDrone(s,dt);
   if (s.tour) updateObstacles(s,dt);
   input = prepareArcade(s, input, dt);
   if (s.session) {

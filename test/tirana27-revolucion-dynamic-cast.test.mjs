@@ -220,6 +220,17 @@ test('panel reaction follows the contact clock with no added lift or reduced-mot
   actor.arcade(impact,true);
   assert.equal(shield.rotation.y,0);
   assert.equal(shield.position.z,-.366);
+  // The short initial deflection is over. A sustained brace is still
+  // visible in the same shoulder and wrist frame as the distant panel.
+  const brace={guard:1,novaBrace:.29};
+  actor.arcade(brace,false);
+  const settled=panelFrame({},brace,false,0);
+  assert.ok(settled.seat>0 && settled.z>-.366);
+  assert.ok(Math.abs(settled.z-shield.position.z)<1e-6);
+  assert.ok(wrist.distanceTo(read('wristL'))>.01);
+  assert.ok(foot.distanceTo(read('footL'))<.02);
+  actor.arcade(brace,true);
+  assert.equal(shield.position.z,-.366);
   actor.arcade({guard:1},false);
   assert.ok(read('wristL').distanceTo(wrist)<1e-7);
   actor.arcade(null,false);

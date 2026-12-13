@@ -1,4 +1,5 @@
 import { arrestTime, warningTime } from './contact.mjs';
+import { novaBraceTime } from './officerCondition.mjs';
 
 // This layer only samples the simulation. The close rig and the instanced
 // silhouettes share a clock even when a player pauses or changes camera.
@@ -28,19 +29,22 @@ export function joinWeight(action) {
 
 // Write to a persistent per-rig scratch frame. Panel contact has a sharp
 // but small initial deflection, then a slower return through the torso.
-// The .24 s countdown belongs to the accepted block, never a frame callback.
+// A Nova block also shifts weight through the legs after the initial spring.
+// Both countdowns belong to accepted contacts, never to a frame callback.
 export function panelFrame(out, state, calm, lateral, signal = 0, carry = 0) {
   const guard = (state?.guard ?? 0) * (1-signal);
   const age = .24 - (state?.panelHit || 0);
   const spring = calm ? 0 : smooth(age/.038) * (1-smooth((age-.038)/.175));
-  const seat = calm ? 0 : smooth(age/.084) * (1-smooth((age-.084)/.156));
+  const brace = state?.novaBrace || 0;
+  const weight = calm || !brace ? 0 : guard * smooth((novaBraceTime-brace)/.16) * smooth(brace/.36);
+  const seat = calm ? 0 : Math.max(.72*weight,smooth(age/.084) * (1-smooth((age-.084)/.156)));
   const free = Math.max(signal,carry,1-smooth(guard/.20))*(1-guard);
   out.seat = seat;
   out.x = -.35*free + .025*lateral*spring;
   out.y = .77 + .34*guard - .027*seat;
-  out.z = -.366 + .066*free + .034*spring;
+  out.z = -.366 + .066*free + Math.max(.034*spring,.033*weight);
   out.yaw = .84*free + .10*lateral*spring;
-  out.pitch = .041*(1-guard) + .102*spring - .044*seat;
+  out.pitch = .041*(1-guard) + .102*spring - .044*seat - .029*weight;
   out.roll = -.056*free - .099*lateral*spring;
   return out;
 }
@@ -91,7 +95,8 @@ export function sampleStreetPose(out, a, agents, contact, elapsed, dt, calm) {
   const mode = !busy && officer && !v?.withdraw ? v?.brain?.mode : '';
   out.warn = owner ? warningWeight(contact.risk) : busy || v?.guard ? 0 : ease(out.warn,mode === 'warn' ? 1 : 0,blend);
   out.advance = busy ? 0 : ease(out.advance,mode === 'approach' ? 1 : 0,blend);
-  out.cover = busy ? 0 : ease(out.cover,mode === 'cover' ? 1 : 0,blend);
+  const cover = mode === 'cover' ? v.brain.ward?.level ?? 1 : 0;
+  out.cover = busy ? 0 : ease(out.cover,cover,blend);
   out.retreat = ease(out.retreat,officer && v?.withdraw > 0 ? smooth(v.withdraw/.46) : 0,blend);
   // Free Protest uses 0..100 for both effort budgets. Keep these independent
   // of the 0..1 Story cast and never spend stamina from a render callback.

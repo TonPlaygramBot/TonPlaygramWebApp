@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { districts } from './cityWalk.mjs';
+import type { VanState } from './parkedVan.mjs';
 import type { createWaterFleet } from './waterFleet';
 import type { createSupportFleet } from './supportFleet';
 import { type createTrucks } from './waterCycle.mjs';
 
 type Street = {
   x: number; y: number; z: number; yaw: number;
+  van?: VanState;
   trucks: Readonly<ReturnType<typeof createTrucks>>;
 };
 

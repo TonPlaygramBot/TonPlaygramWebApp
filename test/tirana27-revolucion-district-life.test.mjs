@@ -132,3 +132,26 @@ test('streamed movement is deterministic across rendering rates, far districts s
   assert.equal(begin(0).tour,null);
   assert.equal(begin(0,false,preset('sandbox')).tour.life,null);
 });
+
+test('Turi and the kart slide past the rotated van while walking out of an event', async ()=>{
+  const {vanBay:bay} = await import('../webapp/src/games/tiranastreets-november/revolucion/parkedVan.mjs');
+  const s=play(0);
+  const a=s.duel.actors[0];
+  Object.assign(a,{nearId:4,contactId:4,contactTime:.27,playerPress:.4,playerTouch:true});
+  assert.ok(walkOut(s));
+  assert.equal(a.playerPress,0);
+  assert.equal(a.contactId,-1);
+  assert.equal(a.contactTime,0);
+  assert.equal(a.nearId,-1);
+  assert.ok(!a.playerTouch);
+  const at=(x,z)=>transform({...bay}, {x,z});
+  for(const kart of [false,true]){
+    const side=bay.halfWidth+(kart?.78:.34);
+    const from=at(-side-.12,0), into=at(-side+.18,.05);
+    const stop=clearBays(s.tour,from,into,kart);
+    assert.ok(gap(stop,at(-side,.05))<1e-6);
+    const outside=at(-side-.13,.1);
+    assert.equal(clearBays(s.tour,stop,outside,kart),outside);
+    assert.equal(clearBays(s.tour,into,outside,kart),outside);
+  }
+});
