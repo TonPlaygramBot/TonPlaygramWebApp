@@ -1,3 +1,4 @@
+import {normalizeDispatch} from './districtDispatch.mjs';
 import {normalizeCarriedSlots} from '../shared/carriedLoadout.mjs';
 import {ACTION_CHAPTER_IDS} from './actionChapters.mjs';
 import {OPERATION_IDS} from '../shared/streetOperations.mjs';
@@ -51,7 +52,7 @@ export function createCampaign(missions, weapons, starter) {
     const holsteredWeapon=carriedSlots.includes(raw?.holsteredWeapon)?raw.holsteredWeapon:weapon;
     return {cash: Math.floor(number(raw?.cash, 750, 10000000)), inventory, weapon, holsteredWeapon, carriedSlots};
   }
-  function fresh() { return {version: 1, completed: [], best: {}, records: {}, loadout: loadout(null), active: null, explore:null, economy:normalizeCityEconomy(null),worldPickups:normalizePickupState(null)}; }
+  function fresh() { return {version: 1, completed: [], dispatch:normalizeDispatch(null), best: {}, records: {}, loadout: loadout(null), active: null, explore:null, economy:normalizeCityEconomy(null),worldPickups:normalizePickupState(null)}; }
   function normalize(raw) {
     const p = fresh();
     if (!plain(raw) || raw.version !== 1) return p;
@@ -64,6 +65,7 @@ export function createCampaign(missions, weapons, starter) {
       if (plain(record) && ['gold','silver','bronze'].includes(record.grade))
         p.records[id] = {grade:record.grade,runs:Math.floor(number(record.runs,1,100000)),integrity:number(record.integrity,100,100)};
     }
+    p.dispatch=normalizeDispatch(raw.dispatch);
     p.loadout = loadout(raw.loadout);
     p.economy = normalizeCityEconomy(raw.economy);
     p.worldPickups = normalizePickupState(raw.worldPickups || raw.active?.phase || raw.explore);

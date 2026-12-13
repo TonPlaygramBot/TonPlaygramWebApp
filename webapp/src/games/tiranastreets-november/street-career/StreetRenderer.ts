@@ -17,6 +17,8 @@ import {alignVehicle} from '../../tirana-east/terrainTransforms';
 import {groundHeight} from '../../tirana-east/terrainCore.mjs';
 import { driverEye, driverFov, driverDirection, driverUp } from '../shared/driverView.mjs';
 import * as T from 'three';
+import {RoyaleRelayMarker} from '../battle-royale/RoyaleRelayMarker';
+import type {RoyaleRelayView} from '../battle-royale/royaleRelay.mjs';
 import type {RoyaleSupplyView} from '../battle-royale/royaleSupply.mjs';
 import type { Actor } from '../cityBaseRenderer';
 import { FirstPersonBody } from './FirstPersonBody';
@@ -44,6 +46,14 @@ export class StreetRenderer extends CityRenderer {
     if(choice===this.royaleWeather)return;
     this.royaleWeather=choice;
     this.atmosphere.setPresentation(choice?ambient=>withRoyaleWeather(ambient,choice):undefined);
+  }
+  private royaleRelayMarker?:RoyaleRelayMarker;
+  setRoyaleRelay(view:RoyaleRelayView|null){
+    if(view&&!this.royaleRelayMarker){
+      this.royaleRelayMarker=new RoyaleRelayMarker();
+      this.scene.add(this.royaleRelayMarker.group);
+    }
+    this.royaleRelayMarker?.set(view);
   }
   private royaleSupplyModel?:T.Group;
   private royaleSupplyReady=false;
@@ -449,6 +459,7 @@ export class StreetRenderer extends CityRenderer {
   }
   override render(state: State | null, id: string, dt: number, lobby: boolean) {
     if(this.royaleWeather&&state?.mode&&state.mode!=='royale-local-3d')this.setRoyaleWeather(undefined);
+    this.royaleRelayMarker?.update(this.camera,state?.mode==='royale-local-3d'&&!this.royaleReplay&&!lobby);
     if(this.royaleSupplyModel)this.royaleSupplyModel.visible=this.royaleSupplyReady&&!this.royaleReplay&&!lobby;
     if (this.disposed) return;
     this.airMobility.pilotAircraftId=this.simulation?.flight.view==='pilot'?this.simulation.flight.current?.id??null:null;
@@ -515,6 +526,8 @@ export class StreetRenderer extends CityRenderer {
     if (this.disposed) return;
     this.aliDemiPitches.dispose();
     this.bodyRig.dispose();
+    this.royaleRelayMarker?.dispose();
+    this.royaleRelayMarker=undefined;
     this.royaleSupplyModel?.traverse(o=>{if(o instanceof T.Mesh){o.geometry.dispose();(o.material as T.Material).dispose();}});
     this.royaleSupplyModel?.removeFromParent();
     this.royaleSupplyModel=undefined;

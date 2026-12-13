@@ -1,0 +1,24 @@
+.tsc-courier { margin:12px 0; padding:12px; background:linear-gradient(120deg,#163b42,#112c34); border:1px solid #426e70; border-radius:15px; color:#f3f6df; }
+.tsc-courier-heading,.tsc-courier-paid,.tsc-courier button b,.tsc-shift-actions,.tsc-shift-actions button,.tsc-shift-status,.tsc-shift-status>span {display:flex;align-items:center;gap:6px}
+.tsc-courier-heading svg,.tsc-courier .tsc-courier-paid,.tsc-shift-status svg {color:#bde7a1}
+.tsc-courier-heading h3,.tsc-courier p {margin:0}
+.tsc-courier-heading>span {margin-left:auto;color:#c4edaf;letter-spacing:.08em;font-weight:700;text-transform:uppercase;font-size:10px}
+.tsc .tsc-courier p {font-size:12px;margin:6px 0}
+.tsc .tsc-courier details {margin:6px 0 0}
+.tsc .tsc-courier summary {padding:8px 0;font-size:12px;color:#bbdad7;cursor:pointer}
+.tsc-shift-offers {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:10px 0}
+.tsc .tsc-shift-offers button {display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:9px 8px;gap:6px;background:#0e2932;border-color:#466870}
+.tsc .tsc-shift-offers button:active,.tsc .tsc-shift-offers button:hover {border-color:#bfe2a9;background:#1e4144}
+.tsc-shift-offers span,.tsc-shift-ticket span {font-size:11px;line-height:1.45;color:#c7dfdd}
+.tsc-shift-offers span:first-child,.tsc-shift-ticket b {font-weight:700;color:#d0efad}
+.tsc-shift-offers button:nth-child(2) span:first-child {color:#ffd597}
+.tsc-shift-offers b {margin-top:auto;color:#fff;font-size:12px;font-variant-numeric:tabular-nums}
+.tsc-shift-ticket {display:grid;gap:6px;border-block:1px solid #ffffff20;padding-block:10px}
+.tsc-shift-ticket>div:first-child {display:flex;justify-content:space-between;font-size:12px}
+.tsc .tsc-shift-actions button {flex:1;justify-content:center;font-size:12px;padding:7px}
+.tsc .tsc-shift-actions button:first-child {background:#d3ecac;color:#142c32;font-weight:750}
+.tsc .tsc-stop-shift {min-height:44px;color:#ffd3bc;background:none;border:none;font-size:12px;padding:5px 0}
+.tsc-shift-status {padding:7px 9px;border-radius:10px;background:#102933ef;color:#fff;gap:8px;font-size:11px;line-height:1.3}
+.tsc-shift-status>span {margin-right:auto;min-width:0}
+.tsc-shift-status time {font-variant-numeric:tabular-nums;color:#d3ecac}
+.tsc-shift-status time[data-urgent=true] {color:#ffc1a7}

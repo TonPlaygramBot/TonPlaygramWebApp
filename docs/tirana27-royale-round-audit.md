@@ -11,3 +11,15 @@ Tested baseline: 55b58bf (#26547), layered on public 899a41c. Nothing in this ch
 | Recovery/rematch | WebGL loss prohibits Resume, while the mode previously showed the loading screen behind a stale resume state. Rematch rebuilt the world/runtime. | Show a clear return-to-loadout action on renderer loss. Full runtime reuse for instant rematch needs an isolated reset of input, simulation, audio, replay and persistence, not a shortcut that leaks previous state. |
 
 Verification boundaries: focused game tests and real-map headless paths do not verify render performance, physical touch/audio, or online networking. Retest the entire flow on the S25 Ultra before claiming a device FPS or latency result. Existing 135-second hard cap remains a valid draw if competitors are still tied; the game does not invent a winner.
+
+## Street relays and ring movement
+
+In the existing Solo and Duo VS AI route, three optional recovery windows run from seconds 6–23, 30–50 and 57–77 after touchdown. Follow the mint chevrons on the map to the corresponding 3D circle. Stay inside on foot for 1.5 seconds. Leaving the circle, switching floors, losing contact through an obstruction or getting in a vehicle breaks the hold.
+
+The three stages award 15, 20 and 25 points respectively. They refill health first and then armor, both capped at 100. A nearby living Duo ally on the same level can recover health on the same completion. The recap reports secured relays and successful ally heals. Progress lasts one match and never writes to Career or weekly rewards.
+
+The simulation searches for a clear walk from the local avatar, checking at most one 2.5 m segment per AI update. Each destination must remain in the future ring through the window's end. A window can expire without a relay when the player is airborne, driving or in an unsuitable area. The mini-map zooms in as the zone shrinks, tracking the existing north-up street paths. EDGE IN estimates the next 12 seconds at the player's current location and updates while moving. The outside warning takes priority.
+
+Entrants returning to the ring and AI companions following their teammate now keep a short memory of the tangent around an obstruction. They also steer apart on the same level. Each move uses the existing collision world. The relay marker uses three reusable meshes with no new assets or independent timers.
+
+Run the Battle Royale module tests, `node --test test/tirana27-royale-relay.test.mjs` for the real city collision world, and `npm run test:navigation --prefix webapp -- RoyaleRelay` for the HUD and Three.js resource lifecycle.
