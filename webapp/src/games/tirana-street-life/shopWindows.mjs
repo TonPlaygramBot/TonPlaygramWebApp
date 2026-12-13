@@ -63,6 +63,14 @@ const showcases=new Map([
   ['books','stationery','copyshop'], ['jewelry','watches']
 ].flatMap((uses,i)=>uses.map(use=>[use,i])));
 
+// The drawing behind the glass may be shared by related businesses.
+// Only print a trade name where the mapped use actually supports it.
+const glassTrades = new Set([
+  'cafe','coffee','restaurant','bakery','greengrocer','supermarket','pharmacy',
+  'hairdresser','bar','pub','clothes','fashion','boutique','shoes','mobile_phone',
+  'electronics','florist','beauty','books','jewelry'
+]);
+
 function shopSeed(id) {
   let seed = 2166136261;
   for (const ch of id) seed = Math.imul(seed ^ ch.charCodeAt(0), 16777619);
@@ -113,6 +121,7 @@ export function windowPlan(site, parts, customRoom) {
     const showcase=showcases.get(use);
     if (showcase!==undefined) {
       plan.showcase=showcase;
+      if (glassTrades.has(use)) plan.etching=showcase;
       // High bits are independent of the existing left/right flip.
       if (showcase>=8) plan.palette=shopSeed(site.id)>>>30;
     }

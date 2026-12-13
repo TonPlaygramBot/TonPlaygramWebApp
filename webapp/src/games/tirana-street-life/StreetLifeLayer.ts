@@ -1,3 +1,4 @@
+import {ShopLettering} from './ShopLettering';
 import {NEIGHBOURHOOD} from '../tirana-neighbourhood/data.mjs';
 import {todiVenues,kingsTrim} from './todiVenues.mjs';
 import {drawTodiSign} from './todiSigns';
@@ -52,6 +53,7 @@ type Data=Pick<StreetLifeData,'storefronts'|'stops'|'fuel'|'advertising'>;
 export class StreetLifeLayer {
  readonly group=new T.Group();
  private windows?:ShopWindowLayer;
+ private lettering?:ShopLettering;
  private counters?:CoffeeCounterLayer;
  private tradeSigns?:TradeSignLayer;
  private shopPaving?:ShopPavingLayer;
@@ -193,7 +195,8 @@ export class StreetLifeLayer {
    .map(arterialFrontageModel);
   if (this.tradeSigns || regionalMarkets) {
     this.windows=new ShopWindowLayer(regionalMarkets?48:96);
-    this.group.add(this.windows.mesh);
+    this.lettering=new ShopLettering();
+    this.group.add(this.windows.mesh,this.lettering.mesh);
   }
   const signs:Sign[]=[],signIndex=new Map<string,number>();
   for(const sign of [...models,...arterial].flatMap<Sign>(m=>m.signs)){
@@ -345,6 +348,7 @@ export class StreetLifeLayer {
  }
  setNightRetail(){
   this.windows?.setNightRetail();
+  this.lettering?.setNightRetail();
   this.counters?.setNightRetail();
   this.tradeSigns?.setNightRetail();
   // Racing Night Boulevard has no CinematicAtmosphere material registry.
@@ -361,6 +365,7 @@ export class StreetLifeLayer {
   const selected=this.near(viewer,battery?100:185,this.labelsOnly?(battery?24:48):(battery?40:96));
    if(this.nearArterial)selected.push(...this.nearArterial(viewer,battery?76:145,battery?4:12));
   this.windows?.begin();
+  this.lettering?.begin();
   this.counters?.begin(seconds,battery);
   this.tradeSigns?.begin();this.outdoorCafes?.update(viewer,battery);
   this.shopPaving?.update(viewer,battery);
@@ -379,7 +384,9 @@ export class StreetLifeLayer {
      this.parent.scale.x=model.kit.width/4;
      this.parent.updateMatrix();
     }
-    this.windows?.add(model.display,this.parent.matrix,Math.hypot(model.x-viewer.x,model.z-viewer.z),battery);
+    const distance=Math.hypot(model.x-viewer.x,model.z-viewer.z);
+    this.windows?.add(model.display,this.parent.matrix,distance,battery);
+    this.lettering?.add(model.id,model.display,this.parent.matrix,distance,battery);
     if(model.kit){
      this.parent.position.y=groundHeight(model.x,model.z)+.12;
      this.parent.scale.x=1;
@@ -453,6 +460,7 @@ export class StreetLifeLayer {
    }
   }
   this.windows?.end();
+  this.lettering?.end();
   this.counters?.end();
   this.tradeSigns?.end();
   if(this.awning){this.awning.visible=this.awning.count>0;this.awning.instanceMatrix.needsUpdate=true;
@@ -463,7 +471,7 @@ export class StreetLifeLayer {
   this.meshes.forEach(m=>{m.visible=m.count>0;m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;});this.labels.instanceMatrix.needsUpdate=true;uv.needsUpdate=true;
  }
  retire(){this.dead=true;}
- dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.brandRequests.clear();this.requestedBrands.clear();this.group.removeFromParent();this.windows?.dispose();this.counters?.dispose();this.tradeSigns?.dispose();this.outdoorCafes?.dispose();this.shopPaving?.dispose();
+ dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.brandRequests.clear();this.requestedBrands.clear();this.group.removeFromParent();this.windows?.dispose();this.lettering?.dispose();this.counters?.dispose();this.tradeSigns?.dispose();this.outdoorCafes?.dispose();this.shopPaving?.dispose();
   if(this.west){
    this.west.geometry.dispose();
    this.west.material.dispose();

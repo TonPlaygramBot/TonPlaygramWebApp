@@ -4,7 +4,7 @@ export type ShopSite = {
 };
 type Room = {tile:number; flip:boolean; fitting?:number};
 export type WindowPlan = Room & {
-  width:number; height:number; finish?:1|2|3; showcase?:number; palette?:number; shelvesOnly?:boolean;
+  width:number; height:number; finish?:1|2|3; showcase?:number; etching?:number; palette?:number; shelvesOnly?:boolean;
   panes:{x:number;y:number;z:number;w:number;h:number;u:number;v:number;du:number;dv:number}[];
 };
 export function shopRoom(site:ShopSite):Room|null;

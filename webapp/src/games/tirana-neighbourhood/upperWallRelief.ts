@@ -56,7 +56,34 @@ vec3 upperWallRelief(vec3 plaster,vec2 bay,float y,float floors,vec2 pane,vec2 a
     float side=mod(floor(bay.x)+offset,2.)-.5;
     panel=trimStrip(cell.x+side*.113,.4435,aa.x)*trimStrip(cell.y,.37,aa.y);
   }
+  // Retain the local panel pattern and vary how the coloured infill is
+  // built. Red stretcher bond, blue ceramic, ochre perforated friezes
+  // and sage panels each follow the projected window and floor pitch.
+  float detail=1.-smoothstep(.009,.036,max(aa.x,aa.y));
   vec3 wall=plaster*mix(vec3(1.),accent,panel);
+  if(panel>0. && detail>0.){
+    vec2 repeatCount=style<.5 ? vec2(11.,17.) :
+                     style<1.5 ? vec2(9.,7.) :
+                     style<2.5 ? vec2(12.,10.) : vec2(4.,3.);
+    vec2 tile=bay*repeatCount;
+    if(style<.5)tile.x+=.5*mod(floor(tile.y),2.);
+    vec2 pos=fract(tile)-.5;
+    vec2 fuzz=max(aa*repeatCount,vec2(.005));
+    vec2 gap=smoothstep(.479-fuzz,.479+fuzz,abs(pos));
+    float joint=max(gap.x,gap.y);
+    float grain=fract(dot(floor(tile),vec2(.637,.279))+.39*seed);
+    vec3 fired=wall*(.86+.27*grain-.29*joint);
+    if(style<.5)fired+=plaster*.25*joint;
+    if(style>1.5 && style<2.5){
+      // A narrow band of diamond-shaped reliefs above the slab.
+      float edge=abs(pos.x)+abs(pos.y);
+      float width=max(fuzz.x,fuzz.y);
+      float channel=trimStrip(edge-.338,.065,width);
+      float shadow=1.-smoothstep(.267-width,.267+width,edge);
+      fired*=1.+channel*(.13+.58*pos.y)-.52*shadow;
+    }
+    wall=mix(wall,fired,panel*detail);
+  }
   // A pale reveal around the glass, shadow under the head and projecting
   // sill. Keep these outside the existing pane, including on narrow edges.
   float rim=max(outside.x,outside.y);
@@ -66,7 +93,12 @@ vec3 upperWallRelief(vec3 plaster,vec2 bay,float y,float floors,vec2 pane,vec2 a
   float jamb=trimStrip(rim-.071,.008,pixel);
   float sill=trimStrip(cell.y+pane.y+.056,.019,aa.y)
     *(1.-smoothstep(.065,.092+aa.x,outside.x));
-  wall*=1.-.22*jamb+.26*sill;
+  // Rain streaks drain from the outer corners of projecting sills.
+  // The wash fades before it reaches the head of the next window.
+  float trail=trimStrip(outside.x-.064,.012,aa.x)+.38*trimStrip(outside.x-.023,.006,aa.x);
+  float below=1.-smoothstep(-pane.y-.12,-pane.y-.05,cell.y);
+  float runoff=trail*below*smoothstep(.026,.174,cell.y+.5);
+  wall*=1.-.22*jamb+.26*sill-.24*runoff*detail;
   // Slab edges and top cornice. Height is the local wall fraction, so
   // identical profiles stay aligned on sloping terrain and oblique faces.
   float top=(1.-y)*floors;

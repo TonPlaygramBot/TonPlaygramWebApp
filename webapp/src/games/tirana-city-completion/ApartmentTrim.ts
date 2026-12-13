@@ -114,8 +114,8 @@ export class ApartmentTrim {
       return m;
     });
   }
-  register(b:Building,bays:Bay[]){
-    for(const p of apartmentMounts(b,bays))this.mounts.set(p.bay,p);
+  register(b:Building,bays:Bay[],vacant?:(p:Bay)=>void){
+    for(const p of apartmentMounts(b,bays,vacant))this.mounts.set(p.bay,p);
   }
   reset(){this.batches.forEach(m=>m.count=0);}
   include(p:Bay,matrix:T.Matrix4,viewer:{x:number;z:number},battery:boolean){

@@ -1,51 +1,72 @@
 import * as T from 'three';
-import {SQUARE_GARDEN_BENCH_IDS} from '../tirana-landmarks/squareGarden.mjs';
-import {curateMappedBenches} from '../tirana-environment/publicRealmCore.mjs';
-import {RIVER_PATHS} from '../tiranastreets/shared/landscape.mjs';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
-import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
-import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import {NEIGHBOURHOOD} from './data.mjs';
 import {nearbyIndex} from '../tirana-street-life/streetModels.mjs';
-import {disposeWeaponResources} from '../tiranastreets/weaponModelResources';
+import {groundHeight} from '../tirana-east/terrainCore.mjs';
+import {BENCHES} from './benchSites.mjs';
+import {benchKit,BENCH_FINISHES,BENCH_WIDTH} from './BenchKits';
 
-/** Benches use mapped OSM points. No invented bust likeness or monument name. */
-const mappedBenches=curateMappedBenches(NEIGHBOURHOOD.places
- .filter(p=>p.point&&p.tags.amenity==='bench')
- .map(p=>({id:p.id,x:p.point[0],z:p.point[1],heading:Number(p.tags.direction)||0})),RIVER_PATHS[0]?.line??[])
- .filter(p=>!SQUARE_GARDEN_BENCH_IDS.has(p.id));
+const sites=BENCHES.map(([id,x,z,yaw,width,style,pavement])=>({
+  id,x,z,yaw,width:width/100,style,pavement:pavement/100
+}));
+
+/** Shared city benches. The original nearby cap and race clearance are
+ * unchanged. Every selected seat can appear on the first visible frame. */
 export class ParkFurniture {
- readonly group=new T.Group();
- private near:ReturnType<typeof nearbyIndex<(typeof mappedBenches)[number]>>;
- private meshes:T.InstancedMesh[]=[];
- private source?:T.Group;
- private dead=false;
- private requested=false;
- private dummy=new T.Object3D();
- constructor(options:StreetDetailOptions={}){
-  this.group.name='Tirana:OSM-park-benches';
-  const blocked=options.track?ribbonExclusion(options.track):null;
-  this.near=nearbyIndex(blocked?mappedBenches.filter(p=>!blocked(p.x,p.z,1.1)):mappedBenches);
- }
- update(viewer:{x:number;z:number},battery:boolean){
-  const points=this.near(viewer,battery?110:200,battery?24:48);
-  if(points.length&&!this.requested){this.requested=true;void this.load();}
-  for(const mesh of this.meshes){mesh.count=0;for(const p of points){this.dummy.position.set(p.x,.07,p.z);this.dummy.rotation.set(0,-p.heading*Math.PI/180,0);this.dummy.updateMatrix();mesh.setMatrixAt(mesh.count++,this.dummy.matrix);}mesh.instanceMatrix.needsUpdate=true;}
- }
- private async load(){
-  try{
-   const gltf=await new GLTFLoader().loadAsync('/assets/tirana-streets/realism/park-bench.glb');
-   if(this.dead){disposeWeaponResources([gltf.scene]);return;}this.source=gltf.scene;gltf.scene.updateMatrixWorld(true);
-   const parts=new Map<T.Material,T.BufferGeometry[]>();
-   gltf.scene.traverse(o=>{if(!(o instanceof T.Mesh)||Array.isArray(o.material))return;
-    const g=o.geometry.clone().applyMatrix4(o.matrixWorld),geo=g.index?g.toNonIndexed():g;if(geo!==g)g.dispose();
-    if(!parts.has(o.material))parts.set(o.material,[]);parts.get(o.material)!.push(geo);
-   });
-   for(const [material,geos] of parts){const geometry=mergeGeometries(geos,false);geos.forEach(g=>g.dispose());if(!geometry)continue;
-    const mesh=new T.InstancedMesh(geometry,material,48);mesh.count=0;mesh.frustumCulled=false;mesh.castShadow=true;mesh.receiveShadow=true;this.meshes.push(mesh);this.group.add(mesh);
-   }
-  }catch(error){if(!this.dead)console.warn('Park furniture unavailable',error);}
- }
- dispose(){this.dead=true;this.meshes.forEach(m=>m.geometry.dispose());if(this.source)disposeWeaponResources([this.source]);this.group.clear();this.group.removeFromParent();}
+  readonly group=new T.Group();
+  private near:ReturnType<typeof nearbyIndex<(typeof sites)[number]>>;
+  private meshes=new Map<number,T.InstancedMesh>();
+  private material=new T.MeshStandardMaterial({vertexColors:true,roughness:.77});
+  private dead=false;
+  private pose=new T.Object3D();
+  private tone=new T.Color();
+
+  constructor(options:StreetDetailOptions={}){
+    this.group.name='Tirana:OSM-park-benches';
+    const blocked=options.track?ribbonExclusion(options.track):null;
+    const eligible=blocked?sites.filter(p=>!blocked(p.x,p.z,1.1)):sites;
+    this.near=nearbyIndex(eligible);
+    this.group.userData={sites:eligible.length,source:'OpenStreetMap contributors',orientation:'Fitted to rows and adjacent paths'};
+  }
+
+  private kit(style:number){
+    let mesh=this.meshes.get(style);
+    if(mesh)return mesh;
+    mesh=new T.InstancedMesh(benchKit(style),this.material,48);
+    mesh.name='Mapped bench · '+BENCH_FINISHES[style];
+    mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;
+    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    this.group.add(mesh);this.meshes.set(style,mesh);
+    return mesh;
+  }
+
+  update(viewer:{x:number;z:number},battery:boolean){
+    if(this.dead)return;
+    const points=this.near(viewer,battery?110:200,battery?24:48);
+    for(const mesh of this.meshes.values())mesh.count=0;
+    for(const p of points){
+      const mesh=this.kit(p.style);
+      this.pose.position.set(p.x,groundHeight(p.x,p.z)+p.pavement,p.z);
+      this.pose.rotation.set(0,p.yaw,0);
+      this.pose.scale.set(p.width/BENCH_WIDTH,1,1);
+      this.pose.updateMatrix();
+      this.tone.setScalar(.86+(p.id%11)*.017);
+      mesh.setColorAt(mesh.count,this.tone);
+      mesh.setMatrixAt(mesh.count++,this.pose.matrix);
+    }
+    for(const mesh of this.meshes.values()){
+      mesh.visible=mesh.count>0;mesh.castShadow=!battery;
+      if(!mesh.visible)continue;
+      mesh.instanceMatrix.needsUpdate=true;
+      if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+    }
+  }
+
+  dispose(){
+    if(this.dead)return;
+    this.dead=true;
+    for(const mesh of this.meshes.values()){mesh.geometry.dispose();mesh.dispose();}
+    this.material.dispose();
+    this.meshes.clear();this.group.clear();this.group.removeFromParent();
+  }
 }
