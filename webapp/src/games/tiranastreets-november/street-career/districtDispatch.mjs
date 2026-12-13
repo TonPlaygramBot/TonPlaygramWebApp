@@ -1,3 +1,6 @@
+import {
+  beginCircuit, chooseCircuitStop, circuitTask, normalizeCircuitJob, normalizeCircuitRecords, recordCircuit
+} from './districtCircuits.mjs';
 import { DISPATCH_STOPS } from './dispatchStops.mjs';
 import { walk, drive } from './dispatchDistances.mjs';
 export { DISPATCH_STOPS };
@@ -34,6 +37,7 @@ export function normalizeDispatch(raw) {
   const completed=count(raw?.completed);
   const result={
     completed,
+    records:normalizeCircuitRecords(raw?.records),
     streak:Math.min(completed,count(raw?.streak)),
     clean:Math.min(completed,count(raw?.clean)),
     earnings:Number.isSafeInteger(raw?.earnings) ? Math.max(0,Math.min(10_000_000,raw.earnings)) : 0,
@@ -42,6 +46,10 @@ export function normalizeDispatch(raw) {
     active:null
   };
   const job=raw?.active;
+  if(job?.kind==='circuit'){
+    result.active=normalizeCircuitJob(job);
+    return result;
+  }
   if (!job || !Array.isArray(job.stops) || job.stops.length!==3 ||
       !job.stops.every(id=>byId.has(id)) || new Set(job.stops).size!==3 ||
       !['local','priority'].includes(job.kind) || ![0,1,2].includes(job.stage) ||
@@ -72,10 +80,11 @@ function quote(stats,kind,stops,network) {
   };
 }
 
-function payment(job,bill) {
+function payment(job,bill,rush) {
   const onTime=job.time<bill.seconds;
   const clean=job.condition===100;
-  return bill.base+(onTime?bill.onTime:0)+(clean?bill.intact:0)+(onTime&&clean?bill.loyalty:0);
+  return bill.base+(onTime?bill.onTime:0)+(clean?bill.intact:0)+(onTime&&clean?bill.loyalty:0)
+    +(rush==='earned'||rush==='open'?bill.rush:0);
 }
 
 // Keep pickup near the player. Local work is quoted on paths and priority
@@ -110,6 +119,15 @@ export class DistrictDispatch {
   get level(){ return levels[rank(this.data.completed)]; }
   get active(){return this.data.active;}
   start(kind,player) {
+    if(this.active || typeof kind!=='string')return false;
+    if(kind.startsWith('circuit:')){
+      const job=beginCircuit(kind.slice(8));
+      if(!job)return false;
+      this.receipt=null;
+      this.data.active=job;
+      this.clearReadings();
+      return true;
+    }
     const offer=dispatchOffers(this.data,player).find(o=>o.kind===kind);
     if (!offer) return false;
     this.receipt=null;
@@ -125,15 +143,18 @@ export class DistrictDispatch {
     this.clearReadings();
     return true;
   }
+  chooseNext(id){
+    return this.active?.kind==='circuit'&&chooseCircuitStop(this.active,id);
+  }
   swap() {
-    if (this.active?.stage!==1) return false;
+    if (this.active?.stage!==1||this.active.kind==='circuit') return false;
     this.active.reversed=!this.active.reversed;
     return true;
   }
   get target() {
     const job=this.active;
     if(!job)return null;
-    const index=job.stage===0||!job.reversed?job.stage:3-job.stage;
+    const index=job.kind==='circuit'||job.stage===0||!job.reversed?job.stage:3-job.stage;
     return byId.get(job.stops[index]);
   }
   get targetId(){
@@ -143,6 +164,10 @@ export class DistrictDispatch {
   task(){
     const job=this.active;
     if (!job) return;
+    if(job.kind==='circuit'){
+      const task=circuitTask(this.data,job,{...this.target,id:this.targetId});
+      return {...task,available:payment(job,task.bill,task.circuit.rush)};
+    }
     // Reordering the drops never changes the agreed fee or deadline.
     const bill=quote(this.data,job.kind,job.stops,job.network);
     const name=(job.stage ? 'Deliver · ' : 'Collect · ')+this.target.name;
@@ -175,23 +200,36 @@ export class DistrictDispatch {
     if(job.stage===0) {
       this.health=player.health;
       job.stage=1;
-      return 'Collected both orders · First stop '+this.target.name;
+      return (job.kind==='circuit'?job.stops.length-2+' orders collected':'Collected both orders')+
+        ' · First stop '+this.target.name;
+    }
+    if(job.kind==='circuit'&&job.stage<job.stops.length-1) {
+      const task=this.task();
+      job.splits.push(job.time);
+      job.stage++;
+      const message=task.location===task.circuit.urgent&&task.circuit.rush==='open'
+        ? 'Express +$'+task.bill.rush+' secured' : 'Signed · '+job.splits.length+'/'+task.circuit.drops;
+      return message+(job.stage===job.stops.length-1?' · Return receipts to ':' · Next stop ')+this.target.name;
     }
     if(job.stage===1) {
       job.stage=2;
       return 'One delivered · Next stop '+this.target.name;
     }
-    const bill=quote(this.data,job.kind,job.stops,job.network);
+    const task=this.task();
+    const {bill}=task;
     const onTime=job.time<bill.seconds;
     const clean=job.condition===100;
-    const reward=payment(job,bill);
+    const reward=task.available;
     const paid=Math.max(0,Math.min(reward,10_000_000-player.cash));
     // Session-only receipt, entirely derived from the settled contract.
     // Keep the actual cash credit separate when the wallet ceiling applies.
-    const plan=dispatchPlan(job);
+    const plan=job.kind==='circuit'
+      ? {pickup:this.target.name,first:job.stops.slice(1,-1).map(id=>byId.get(id).name).join(' → '),last:this.target.name}
+      : dispatchPlan(job);
     this.receipt={paid,earned:reward,bill,onTime,intact:clean,
       from:plan.pickup,via:plan.first,to:plan.last,seconds:Math.floor(job.time),
       condition:Math.floor(job.condition),until:elapsed+9};
+    if(job.kind==='circuit')this.receipt.circuit=recordCircuit(this.data,job,task,onTime,clean);
     player.cash+=paid;
     this.data.last=paid;
     this.data.completed=count(this.data.completed+1);

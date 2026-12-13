@@ -9,6 +9,11 @@ export function courierArrival(sim) {
   const floor=world.surface(stop.x,stop.z);
   const point={x:stop.x,z:stop.z,y:floor+1.2};
   const view={id:sim.dispatch.targetId,point,ready:false,hint:'',blocked:false};
+  const job=sim.dispatch.active;
+  if(job?.kind==='circuit') {
+    view.desk=job.stage===0?'collect':job.stage===job.stops.length-1?'return':'deliver';
+    view.packages=Math.max(0,job.stops.length-1-Math.max(job.stage,1));
+  }
   if(p.carId||gap>=10)return view;
   if(!b.grounded || b.aim){
     view.hint=!b.grounded?'Land first':'Lower aim';

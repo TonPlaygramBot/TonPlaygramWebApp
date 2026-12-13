@@ -140,7 +140,9 @@ export class StreetCareerRuntime {
       return true;
     }
     const accepted=command==='track' ? !!board.active
-      : command==='swap' ? board.swap() : board.start(command,p);
+      : command==='swap' ? board.swap()
+      : command.startsWith('next:') ? board.chooseNext(command.slice(5))
+      : board.start(command,p);
     if(!accepted) return false;
     this.trackDispatch();
     this.updateNavigation();

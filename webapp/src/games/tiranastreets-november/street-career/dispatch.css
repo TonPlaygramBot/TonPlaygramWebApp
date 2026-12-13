@@ -45,3 +45,51 @@
 .tsc-dispatch-result strong {font-size:13px;color:#d0efad}
 .tsc-dispatch-result span {display:block;margin-top:3px;font-size:11px;font-variant-numeric:tabular-nums}
 .tsc .tsc-dispatch-result button {pointer-events:auto;min-height:44px;font-size:12px;font-weight:700;background:#d0efad;color:#142c32;white-space:nowrap}
+
+/* The journal holds the planner. The active strip stays clear of both
+   thumb controls and uses the same muted green as the map destination. */
+.tsc-courier-jobs,.tsc-circuit-select {display:grid;grid-template-columns:1fr 1.35fr;gap:5px}
+.tsc-courier-jobs {margin:10px 0;padding:3px;border-radius:12px;background:#091e28}
+.tsc-circuit-select {grid-template-columns:repeat(3,minmax(0,1fr))}
+.tsc .tsc-courier-jobs button,.tsc .tsc-circuit-select button {font-size:12px;font-weight:650;min-height:44px;padding:5px 3px;line-height:1.3;background:transparent;border:1px solid transparent;border-radius:9px;color:#bbd1d1}
+.tsc .tsc-courier-jobs button[aria-pressed=true] {background:#285054;color:#efffe3}
+.tsc .tsc-courier-jobs button b {display:inline-flex;margin-left:3px;font-size:10px;color:#c6f0ac}
+.tsc .tsc-circuit-select button {background:#122f39;border-color:#40636e}
+.tsc .tsc-circuit-select button[aria-pressed=true] {background:#294e45;color:#e4ffc9;border-color:#afd999}
+.tsc-circuit-select span {display:block;margin-top:2px;font-size:10px;opacity:.86;font-weight:500}
+.tsc-circuit-preview {display:grid;grid-template-columns:42% minmax(0,1fr);gap:12px;align-items:center;margin:11px 0 2px}
+.tsc-circuit-map {display:block;width:100%;height:auto;border-radius:10px;border:1px solid #496d73}
+.tsc-circuit-preview small {font-size:9px;letter-spacing:.16em;color:#b8e8c7;font-weight:750}
+.tsc-circuit-preview strong {display:block;font-size:15px;line-height:1.25;margin:3px 0 7px}
+.tsc-circuit-preview span,.tsc-circuit-rush,.tsc-circuit-record,.tsc-circuit-receipt strong,.tsc-circuit-progress,.tsc-circuit-progress b,.tsc-circuit-receipt li {display:flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums}
+.tsc-circuit-preview span {font-size:11px;line-height:1.7;color:#d6e6e3}
+.tsc-circuit-preview svg:not(.tsc-circuit-map) {color:#8fc3c0;flex:none}
+.tsc-circuit-credit {font-size:9px;color:#a6c4c7}
+.tsc-circuit-line {margin:9px 0;font-size:12px;line-height:1.55;color:#e4f1ed}
+.tsc-circuit-rush {background:#423831;color:#ffdb9c;font-size:12px;border-radius:8px;padding:7px 9px;line-height:1.4}
+.tsc-circuit-rush b {margin-left:auto;color:inherit}
+.tsc-circuit-rush[data-rush=earned] {background:#183f39;color:#b3f4c0}
+.tsc-circuit-rush[data-rush=missed],.tsc-circuit-progress b[data-rush=missed] {color:#f1baa7}
+.tsc-circuit-rush[data-rush=missed] b {text-decoration:line-through}
+.tsc-circuit-record,.tsc-circuit-receipt strong {color:#cef3ac;font-size:12px;margin-top:9px}
+.tsc .tsc-courier .tsc-circuit-start {display:flex;justify-content:space-between;align-items:center;width:100%;gap:5px;background:#d3edac;color:#132f32;border:none;font-weight:750;font-size:13px;margin-top:10px}
+.tsc-circuit-start b {font-size:11px;margin-left:auto}
+.tsc .tsc-circuits p,.tsc .tsc-circuit-itinerary p {color:#bfd4d3;font-size:11px;line-height:1.45}
+.tsc-circuit-itinerary ol,.tsc-circuit-receipt ol {margin:8px 0;list-style:none;padding:0}
+.tsc-circuit-itinerary li {display:flex;align-items:center;gap:8px;min-height:31px;font-size:12px;padding:2px 0}
+.tsc-circuit-itinerary li i {border-radius:50%;display:grid;place-items:center;font-style:normal;width:22px;height:22px;background:#0c2831;color:#bbd3d3;border:1px solid #517278;flex:none}
+.tsc-circuit-itinerary li[aria-current=step] i {background:#cbe8a7;color:#143139;border-color:#cbe8a7}
+.tsc-circuit-itinerary li[data-done=true] i {color:#83d9bd}
+.tsc-circuit-itinerary li span {margin-right:auto;color:#d5e7e4;font-size:12px}
+.tsc-circuit-itinerary li[aria-current=step] span {color:#d8f7a9;font-weight:700}
+.tsc-circuit-itinerary li b {font-size:11px}
+.tsc .tsc-circuit-itinerary li button {display:flex;align-items:center;justify-content:space-between;padding:6px 8px;gap:7px;min-height:44px;font-size:11px;flex-wrap:wrap;text-align:left;border-radius:9px;flex:none}
+.tsc-circuit-itinerary li time,.tsc-circuit-receipt time {margin-left:auto;font-size:11px;color:#a5cdcd;font-variant-numeric:tabular-nums}
+.tsc-circuit-receipt li {font-size:12px;margin-top:3px}
+.tsc-circuit-progress {width:100%;gap:8px;justify-content:space-between;font-size:10px}
+.tsc-circuit-progress>span {display:flex;gap:4px;flex:1;max-width:40%}
+.tsc-circuit-progress i {height:4px;flex:1;background:#405e64;border-radius:4px}
+.tsc-circuit-progress i[data-signed=true] {background:#a6e1b5}
+.tsc-circuit-progress b {font-weight:600;color:#ffd5a0}
+.tsc-circuit-progress b[data-rush=earned] {color:#bbecaa}
+@media(max-width:380px){.tsc .tsc-circuit-select button {font-size:11px}.tsc-circuit-preview{gap:8px}.tsc-circuit-preview strong {font-size:14px}.tsc .tsc-circuit-itinerary li button {font-size:10px;gap:4px}}
