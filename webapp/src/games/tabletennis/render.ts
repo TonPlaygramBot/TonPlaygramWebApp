@@ -7,6 +7,7 @@ import { buildArena, FRONT_ROW_RADIUS } from './arena';
 import { installTonPlayGramArena } from '../shared/tonPlayGramArena.js';
 import { CHARACTERS } from './options';
 import { MatchState, Seat, side, clamp, HALF_LENGTH, HALF_WIDTH } from './engine';
+import { RADIUS, type ReturnLab } from './returnLab';
 import { drillTarget } from './career';
 import {
   SCENE_SCALE,
@@ -49,6 +50,7 @@ export class TableTennisRenderer {
   ball: THREE.Mesh;
   shadow: THREE.Mesh;
   target: THREE.Mesh;
+  landing: THREE.Mesh;
   resize: ResizeObserver;
   dead = false;
   seat: Seat = 0;
@@ -141,7 +143,13 @@ export class TableTennisRenderer {
       })
     );
     this.target.rotation.x = -Math.PI / 2;
-    this.stage.add(this.target);
+    this.landing = new THREE.Mesh(
+      new THREE.CircleGeometry(.046, 24),
+      new THREE.MeshBasicMaterial({ color: '#fffcec', side: THREE.DoubleSide })
+    );
+    this.landing.rotation.x = -Math.PI / 2;
+    this.landing.visible = false;
+    this.stage.add(this.target, this.landing);
     for (let i = 0; i < 2; i++) {
       const root = new THREE.Group(),
         paddle = this.paddle();
@@ -419,7 +427,7 @@ export class TableTennisRenderer {
       })
     ]);
   }
-  draw(s: MatchState, seat: Seat, playing: boolean) {
+  draw(s: MatchState, seat: Seat, playing: boolean, lab?: ReturnLab | null) {
     if (this.dead) return;
     this.seat = seat;
     this.stage.rotation.y = side(seat, s) < 0 ? Math.PI : 0;
@@ -442,7 +450,15 @@ export class TableTennisRenderer {
     this.target.visible = Boolean(
       playing && practice?.drill.kind === 'target' && s.phase !== 'over'
     );
-    if (this.target.visible && practice) {
+    const landing = lab?.landing;
+    this.landing.visible = Boolean(landing);
+    if (landing) this.landing.position.set(landing.x, .768, landing.z);
+    if (playing && lab && !lab.menu) {
+      const { ring } = lab.feed;
+      this.target.visible = true;
+      this.target.position.set(ring.x, .765, ring.z);
+      this.target.scale.set(RADIUS, RADIUS, 1);
+    } else if (this.target.visible && practice) {
       const zone = drillTarget(practice.drill, practice.score);
       const end = side(seat, s);
       this.target.position.set(

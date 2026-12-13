@@ -162,6 +162,7 @@ const LOCAL_BATTLE_RIVALS=Object.freeze({localBattleRivals:true,localSteeringPol
 const LOCAL_TRACK_RIVALS=Object.freeze({localTrackRivals:true,localSteeringPolish:true});
 
 export interface Result {
+  recordedLaps?:GhostRecorder["review"];
   bestPace?:PaceTrace;
   localHighlights?:LocalRaceHighlightResult;
   openSprint?:OpenSprintStatus;
@@ -1293,7 +1294,7 @@ export class KartRenderer {
   private installGhost(key:string){
     let storage:Storage|undefined;
     try { storage=window.localStorage; } catch {}
-    this.ghostRecorder=new GhostRecorder(storage,key,this.ghostMemory.get(key));
+    this.ghostRecorder=new GhostRecorder(storage,key,this.ghostMemory.get(key),!this.timeTrial);
     // One render-only low-detail clone. It never enters racers, physics or standings.
     const visual=this.cloneKart(0,true,this.kartId);
     visual.name='Personal best ghost · non-colliding';
@@ -1426,6 +1427,7 @@ export class KartRenderer {
       {mode:this.branchSprint?'branch':'circuit',route:this.branchSprint?.drivers[0].timing.route}):undefined;
     this.onFinish({
       bestPace:this.circuitPace?.best,
+      recordedLaps:!this.network && !this.timeTrial ? this.ghostRecorder?.review : undefined,
       localHighlights:localHighlights??undefined,
       openSprint:this.sprintStatus(),
       online:this.network,

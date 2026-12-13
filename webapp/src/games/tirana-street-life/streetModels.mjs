@@ -391,6 +391,10 @@ export function buildStreetModel(site,type){
   box(0xe8d3a3,0,2.69,.174,.54,.025,.009);
   box(0x35474e,0,.135,.12,.13,.17,.094);
   sign(site.name,0,2.16,.18,.53,.21,'#21578a');
+  // Raised rain cap and metal rails around the pole sign. Keep both rails
+  // outside its printed area and every fitting inside the original footprint.
+  box(0x334f66,0,2.744,.128,.606,.028,.096);
+  for(const side of [-1,1])box(0xc8d5d2,.282*side,2.344,.159,.014,.737,.029);
   if(site.shelter){
    for(const x of [-1.75,1.75]){pole(x,.05,-1.23,2.42,.045);pole(x,.05,-.15,2.39,.045);}
    box(C.metal,0,2.43,-.71,3.72,.13,1.7);
@@ -411,6 +415,15 @@ export function buildStreetModel(site,type){
    // High-contrast safety strip on the rear glazing, interruption at the
    // vertical mullions. No invented route numbers or arrival times.
    for(const x of [-1.11,0,1.11])box(0x659091,x,1.083,-1.21,1.046,.082,.016);
+   // Raised aluminium seams, metal glass clamps and lower kick rails.
+   for(let i=-4;i<=4;i++)box(0xa5b7b8,.389*i,2.549,-.71,.016,.023,1.567);
+   for(const side of [-1,1]){
+    box(0x3f5760,1.75*side,.322,-.737,.054,.082,1.01);
+    box(0x73948f,1.75*side,1.18,-.737,.042,.023,1.01);
+    for(const z of [-1.148,-.35])for(const y of [.5,2.118])
+     box(0xa7b6b7,1.75*side,y,z,.061,.086,.066);
+    box(0x41525a,.858*side,.315,-1.236,1.696,.063,.048);
+   }
    sign(site.name,-1.047,2.413,.166,1.448,.154,'#244460','#fff5d6');
   }
   // All route references belong to this exact platform, never its namesake.
@@ -419,6 +432,7 @@ export function buildStreetModel(site,type){
   if(refs){
    const [x,y,z,w,h]=site.shelter?[1.117,1.46,-1.178,1.032,.404]:[0,1.484,.158,.568,.444];
    box(0x203e52,x,y,z,w,h,.037);
+   for(const side of [-1,1])box(0xb2bdbd,x,y+side*(h*.5-.009),z,w,.018,.046);
    sign(refs,x,y,z+.021,w-.032,h-.032,'#eef3ed','#173b51');
    signs.at(-1).caption='LINJAT';
   }

@@ -1,3 +1,5 @@
+import { ReturnLab, type Pace } from './returnLab';
+import { ReturnPanel } from './ReturnPanel';
 import { ArcadeCareer } from '../ArcadeCareer';
 import React, { useEffect, useRef, useState } from 'react';
 import { TableTennisRenderer } from './render';
@@ -37,6 +39,7 @@ const drillUnits = {
 };
 export type Launch = {
   mode: string;
+  returns?: boolean;
   arena: string;
   format: string;
   character: string;
@@ -64,6 +67,7 @@ export default function TableTennisGame({
     host = useRef<HTMLDivElement>(null),
     renderer = useRef<TableTennisRenderer | null>(null),
     audio = useRef<TableTennisAudio | null>(null);
+  const lab = useRef<ReturnLab | null>(null);
   const frame = useRef<MatchState>(createMatch()),
     input = useRef<Input>(neutralInput()),
     room = useRef<RoomSnapshot | null>(null),
@@ -146,7 +150,7 @@ export default function TableTennisGame({
     );
   }
   function pause() {
-    if (frame.current.phase === 'over') return;
+    if (frame.current.phase === 'over' || lab.current?.menu) return;
     cancelGesture();
     pauseRef.current = !room.current;
     setPaused(true);
@@ -194,6 +198,7 @@ export default function TableTennisGame({
     setPaused(false);
     pauseRef.current = false;
     const generation = ++epoch.current;
+    lab.current = null;
     try {
       let config = {
         ai: true,
@@ -227,7 +232,8 @@ export default function TableTennisGame({
         setNetwork(r.joined ? 'Connected' : 'Waiting for opponent');
       } else {
         room.current = null;
-        frame.current = createMatch(config, drill);
+        if (mode === 'returns') lab.current = new ReturnLab();
+        frame.current = lab.current?.state ?? createMatch(config, drill);
       }
       saveStarted.current = false;
       setSaveStatus('idle');
@@ -238,7 +244,7 @@ export default function TableTennisGame({
         shot,
         aim: 0,
         power,
-        autoHit: !drill && auto
+        autoHit: !lab.current && !drill && auto
       };
       active.current = true;
       setScore({ ...frame.current });
@@ -260,6 +266,7 @@ export default function TableTennisGame({
     cancelGesture();
     epoch.current++;
     active.current = false;
+    lab.current = null;
     pauseRef.current = false;
     setPaused(false);
     if (room.current) {
@@ -270,11 +277,22 @@ export default function TableTennisGame({
     else if (onLobby) onLobby();
     else setView('home');
   }
-  function hit() {
+  function beginReturns(pace: Pace, retry = false) {
+    if (!lab.current?.menu) return;
+    cancelGesture();
+    audio.current?.unlock();
+    lab.current.start(pace, retry);
+    frame.current = lab.current.state;
+    input.current = { ...neutralInput(), autoHit: false };
+    setFeedbackUntil(0);
+    setScore({ ...frame.current });
+    court.current?.focus({ preventScroll: true });
+  }
+  function hit(target: Input['target'] = null) {
     if (!canSwing()) return;
     audio.current?.unlock();
     input.current.direction = null;
-    input.current.target = null;
+    input.current.target = target;
     input.current.power = TAP_POWER;
     input.current.shot = 'drive';
     setShot('drive');
@@ -343,6 +361,14 @@ export default function TableTennisGame({
                 syncing.current = false;
               });
           }
+        } else if (lab.current && !pauseRef.current) {
+          const stage = lab.current.stage;
+          lab.current.advance(dt, input.current);
+          frame.current = lab.current.state;
+          if (stage !== lab.current.stage) {
+            if (lab.current.stage === 'result') cancelGesture();
+            setScore({ ...frame.current });
+          }
         } else if (!pauseRef.current) {
           setInput(frame.current, 0, input.current);
           for (let elapsed = dt; elapsed > 0; elapsed -= 0.1)
@@ -350,7 +376,10 @@ export default function TableTennisGame({
         }
         for (const e of frame.current.events)
           if (e.id > lastEvent.current) {
-            if (e.type === 'point' || e.type === 'win') renderer.current?.cheer();
+            if (e.type === 'point' || e.type === 'win') {
+              if (!lab.current || lab.current.attempts.at(-1)?.score === 3)
+                renderer.current?.cheer();
+            }
             const eventState = frame.current;
             const cameraSide = (room.current?.seat ?? 0) === 0 ? 1 : -1;
             const end = eventState.endsSwapped ? -1 : 1;
@@ -378,7 +407,8 @@ export default function TableTennisGame({
       renderer.current?.draw(
         frame.current,
         room.current?.seat ?? 0,
-        active.current
+        active.current,
+        lab.current
       );
       if (t - ui > 100) {
         ui = t;
@@ -396,7 +426,7 @@ export default function TableTennisGame({
     raf = requestAnimationFrame(tick);
     const hidden = () => {
       if (document.hidden) cancelGesture();
-      if (document.hidden && !room.current && active.current && frame.current.phase !== 'over') {
+      if (document.hidden && !room.current && active.current && !lab.current?.menu && frame.current.phase !== 'over') {
         pauseRef.current = true;
         setPaused(true);
       }
@@ -441,7 +471,7 @@ export default function TableTennisGame({
           if (alive) setError(e.message);
         });
     } else if (launch) {
-      void start(launch.mode);
+      void start(launch.mode === 'ai' && launch.returns ? 'returns' : launch.mode);
     }
     return () => {
       alive = false;
@@ -505,7 +535,7 @@ export default function TableTennisGame({
   }
   const pointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (
-      view !== 'match' ||
+      view !== 'match' || lab.current?.menu ||
       e.button !== 0 ||
       (e.target as HTMLElement).closest('input,select,option,label,a,button')
     )
@@ -612,7 +642,8 @@ export default function TableTennisGame({
     ) return;
     if (e.key === 'Escape') {
       e.preventDefault();
-      paused ? resume() : pause();
+      if (lab.current?.menu) exit();
+      else paused ? resume() : pause();
     }
     // The court's shortcut must not replace the native action of a focused
     // menu button, result control or link.
@@ -630,10 +661,11 @@ export default function TableTennisGame({
     <div
       className={`tt-game ${inline ? 'tt-inline' : ''}`}
       data-view={view}
+      data-lab={lab.current ? 'returns' : undefined}
       ref={court}
       tabIndex={view === 'match' ? 0 : undefined}
       aria-label="Table tennis touch court"
-      aria-describedby="tt-touch-help"
+      aria-describedby={lab.current ? undefined : 'tt-touch-help'}
       onPointerDown={pointerDown}
       onPointerMove={pointerMove}
       onPointerUp={pointerUp}
@@ -713,6 +745,7 @@ export default function TableTennisGame({
             </div>
             <div className="tt-links">
               <button onClick={() => setView('setup')}>Players & arena</button>
+              <button disabled={busy || !graphics} onClick={() => start('returns')}>Return Lab</button>
               <button onClick={() => setHelp(true)}>How to play</button>
               <button onClick={() => setView('credits')}>Credits</button>
             </div>
@@ -721,12 +754,16 @@ export default function TableTennisGame({
       )}
       {view === 'match' && (
         <>
-          {r.phase !== 'over' && <button
+          {r.phase !== 'over' && !lab.current?.menu && <button
             className="tt-match-menu"
             aria-label="Pause and settings"
             onClick={pause}
           >
-            Ⅱ
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"
+              fill="currentColor" style={{ display: 'block', margin: 'auto' }}>
+              <rect x="2" y="1" width="4" height="14" rx="1" />
+              <rect x="10" y="1" width="4" height="14" rx="1" />
+            </svg>
           </button>}
           {trail.length > 1 && (
             <svg className="tt-swipe-trail" aria-hidden="true">
@@ -746,7 +783,9 @@ export default function TableTennisGame({
               />
             </svg>
           )}
-          {r.practice ? (
+          {lab.current ? (
+            <ReturnPanel lab={lab.current} start={beginReturns} leave={exit} aim={hit}/>
+          ) : r.practice ? (
             <div className="tt-broadcast tt-drill-score" aria-live="polite">
               <strong>{r.practice.drill.name}</strong>
               <span>
@@ -772,22 +811,24 @@ export default function TableTennisGame({
               }
             />
           )}
-          <div className="tt-call" role="status">
-            {r.phase === 'serve'
-              ? r.score.server === seat
-                ? 'Your serve · tap softly or swipe'
-                : 'Opponent serves'
-              : r.message}
-            {r.phase === 'rally' && <small>{r.rally} shot rally</small>}
-          </div>
-          <p
-            id="tt-touch-help"
-            className="tt-touch-help"
-            data-visible={r.time < 8 || paused}
-          >
-            Tap a spot on the far half to place the ball · swipe for power
-          </p>
-          {(touchActive || r.time < feedbackUntil) &&
+          {!lab.current && <>
+            <div className="tt-call" role="status">
+              {r.phase === 'serve'
+                ? r.score.server === seat
+                  ? 'Your serve · tap softly or swipe'
+                  : 'Opponent serves'
+                : r.message}
+              {r.phase === 'rally' && <small>{r.rally} shot rally</small>}
+            </div>
+            <p
+              id="tt-touch-help"
+              className="tt-touch-help"
+              data-visible={r.time < 8 || paused}
+            >
+              Tap a spot on the far half to place the ball · swipe for power
+            </p>
+          </>}
+          {(touchActive || r.time < feedbackUntil) && !lab.current?.menu &&
             !paused &&
             r.phase !== 'over' && (
               <output className="tt-touch-feedback" aria-live="off">

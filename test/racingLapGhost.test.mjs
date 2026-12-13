@@ -46,3 +46,56 @@ test('the translucent lap ghost fades around the pack and hides inside any live 
   assert.equal(ghostOpacity(pose,[pose]),0);
   assert.equal(ghostOpacity(pose,[player,{...rival,disconnected:true}]),far);
 });
+
+test('grid review keeps whole valid laps and the previous ghost without overwriting slower targets',()=>{
+  const previous={version:1,time:9,sectors:[2,2,2,3],samples:[[0,10,0,0,0],[9,10,0,0,0]]};
+  const writes=[];
+  const storage={getItem:()=>JSON.stringify(previous),setItem:(_key,value)=>writes.push(JSON.parse(value))};
+  const recorder=new GhostRecorder(storage,dry,undefined,true);
+  const racer={lap:1,lapStartedAt:0,x:10,z:0,yaw:0,telemetry:{}};
+  recorder.update(racer,0);
+  for(const [time,valid] of [[8,true],[4,false],[12,true]]){
+    racer.z=30;
+    recorder.update(racer,racer.lapStartedAt+time/2);
+    racer.z=0;
+    racer.lap++;
+    racer.lapStartedAt+=time;
+    racer.finished=racer.lap>3;
+    racer.telemetry.lastLap={time,sectors:[time/4,time/4,time/4,time/4],valid};
+    recorder.update(racer,racer.lapStartedAt);
+  }
+  assert.deepEqual(recorder.review.map(e=>[e.lap,e.ghost.time]),[[0,9],[1,8],[3,12]]);
+  assert.deepEqual(recorder.review[0].ghost,previous);
+  assert.equal(recorder.review[1].ghost,recorder.best);
+  assert.deepEqual(recorder.review[2].ghost.samples.map(p=>p[0]),[0,6,12]);
+  assert.deepEqual(writes,[recorder.best]);
+  assert.equal(new GhostRecorder(storage,dry).review,undefined);
+});
+
+test('a complete local three-lap race exposes exact fixed-clock replays through the final crossing',async()=>{
+  const {makeTrack,createRacer,stepRace,STEP}=await import('../webapp/src/games/kartroyale/simulation.mjs');
+  const circuit=makeTrack('tirana-prokop-mima');
+  const grid=Array.from({length:6},(_,i)=>createRacer(circuit,'kart'+i,'Driver '+i,i,true));
+  const me=grid[0];
+  const recorder=new GhostRecorder(undefined,raceGhostKey(circuit,me.kartId,false),undefined,true);
+  for(let time=STEP;time<500&&!me.finished;time+=STEP){
+    stepRace(grid,circuit,STEP,time,'pro',{localTrackRivals:true,localSteeringPolish:true});
+    recorder.update(me,time);
+  }
+  assert.ok(me.finished);
+  assert.equal(recorder.review.length,3);
+  assert.equal(recorder.review.at(-1).ghost.time,me.telemetry.lastLap.time);
+  for(const {ghost} of recorder.review){
+    assert.equal(ghost.samples[0][0],0);
+    assert.equal(ghost.samples.at(-1)[0],ghost.time);
+    assert.ok(ghost.samples.every((p,i)=>i===0||p[0]>ghost.samples[i-1][0]));
+  }
+});
+
+test('a legacy record without a complete fourth sector stays out of the review',()=>{
+  const prior={version:1,time:10,sectors:[5,4,1,.01],samples:[[0,0,0,0,0],[10,0,0,0,0]]};
+  const storage={getItem:()=>JSON.stringify(prior)};
+  const recorder=new GhostRecorder(storage,dry,undefined,true);
+  assert.equal(recorder.reference.time,10);
+  assert.deepEqual(recorder.review,[]);
+});

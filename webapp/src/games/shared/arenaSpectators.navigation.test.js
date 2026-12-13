@@ -217,3 +217,41 @@ test('applause narrows to a palm-width gap across shoulder variations and reduce
     expect(fan.material.uniforms.response.value).toBe(0);
   } finally {crowd.dispose();}
 });
+
+test('each palm ends in four separate tapered fingertips mirrored across both forearms',()=>{
+  const crowd=createArenaSpectators(THREE,seats.slice(0,1));
+  try {
+    const {geometry}=crowd.group.children[0];
+    const {position,part,normal}=geometry.attributes;
+    const hand=bone=>{
+      const tips=[];
+      for(let i=0;i<position.count;i++){
+        if(part.getX(i)!==bone || position.getY(i)>-.35)continue;
+        const point=new THREE.Vector3().fromBufferAttribute(position,i);
+        expect(new THREE.Vector3().fromBufferAttribute(normal,i).length()).toBeCloseTo(1);
+        expect(part.getY(i)).toBe(2);
+        tips.push(point);
+      }
+      const centres=[];
+      for(let i=0;i<tips.length;i+=2){
+        const width=tips[i+1].z-tips[i].z;
+        expect(width).toBeGreaterThan(.01);
+        expect(width).toBeLessThan(.02);
+        expect(tips[i].y).toBe(tips[i+1].y);
+        if(i)expect(tips[i].z).toBeGreaterThan(tips[i-1].z);
+        centres.push(tips[i].clone().lerp(tips[i+1],.5));
+      }
+      expect(centres).toHaveLength(4);
+      const [index,middle,ring,little]=centres.map(point=>-point.y);
+      expect(middle).toBeGreaterThan(index);
+      expect(middle).toBeGreaterThan(ring);
+      expect(ring).toBeGreaterThan(little);
+      return centres;
+    };
+    const left=hand(4),right=hand(6);
+    for(let i=0;i<4;i++){
+      left[i].x*=-1;
+      expect(left[i].distanceTo(right[i])).toBeCloseTo(0);
+    }
+  } finally { crowd.dispose(); }
+});

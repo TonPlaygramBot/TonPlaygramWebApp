@@ -29,3 +29,18 @@ Recording uses the existing ordered gates and fixed simulation clock. The record
 The opt-in preference uses `racingRoyal.lapGhost`. Personal laps use the separate local `racingRoyal.gridGhost` namespace, scoped by wet or dry road, kart, circuit geometry and handling revision. No recording goes to a server. When storage is unavailable, up to eight recent targets can stay in memory until leaving Racing. Multiplayer, special races and career do not record these ghosts. Switching the option off retains existing recordings.
 
 Run `node --test --test-concurrency=1 test/racingLapGhost.test.mjs test/racingCompetition.test.mjs test/racingGhostHandlingRevision.test.mjs` and `npm run test:navigation --prefix webapp -- BaseKartRoyale.launch RendererActionModes --maxWorkers=1 --minWorkers=1` to verify recording, playback, visibility and session boundaries.
+
+## Compare recorded laps
+
+Turn on **Lap ghost** in **VS AI**. Complete at least one valid lap and open **Review lap replay** on the results screen. The initial selection compares the fastest valid lap with the ghost at the start of the race, or with the first other valid lap when there was no previous record. Even a single valid lap supports playback. Each selector can switch recordings. Choosing the other driver's lap swaps the two.
+
+The green arrow follows the selected recording and the cyan ring follows its comparison. A white square marks the finish and three small circles mark the sector gates on a full lap. Tap **S1** through **S4** to zoom in. Each kart starts at its own crossing of that gate. Both advance by equal elapsed time and the first kart to finish waits at the exit. The signed values show the selected lap's time minus the comparison time. Drag the estimated ground speed chart to seek or play at 0.5×, 1×, 2× or 4×. Playback starts paused, pauses on focus loss and releases its animation frame when the dialog closes.
+
+The two-dimensional map draws the actual recorded driving lines. Speed is estimated from the horizontal change in position across at most 0.2 seconds of interpolated samples. Charts use at most 1,001 points per lap. The results screen reuses local recording arrays for up to three complete valid laps plus the incoming benchmark. Only the usual personal best is persisted. Review adds no storage keys or network messages and cannot change race results, circuit marks or rewards.
+
+The automated tests cover all three lap crossings with the six-kart simulation, exclusion of invalid laps, an unchanged prior record, clock alignment, stationary recordings, swapping, seeking, focus loss and returning to the garage.
+
+```sh
+node --test --test-isolation=none test/racingLapGhost.test.mjs test/racingCompetition.test.mjs test/racingGhostHandlingRevision.test.mjs
+npm run test:navigation --prefix webapp -- BaseKartRoyale.launch RendererActionModes ReplayCurves --maxWorkers=1 --minWorkers=1
+```

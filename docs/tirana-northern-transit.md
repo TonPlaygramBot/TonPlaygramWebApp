@@ -49,3 +49,22 @@ node webapp/scripts/tirana/compileTransitBoards.mjs /tmp/tirana-transit.jsonl
 node --test test/tiranaStreetLife.test.mjs
 npm run test:navigation --prefix webapp -- NorthernTransitLayer --maxWorkers=1 --minWorkers=1
 ```
+
+## Boarding maps and legibility
+
+All 58 shelters in the extension now carry a double-sided local network diagram on the existing back wall. A red **Këtu** marker uses the original boarding node, before the small pavement offset. Coloured links indicate relations containing that exact node at 50 shelters. Eight shelters without a matching route reference keep the neutral context and location marker. Of the 58, 47 also show the existing direction list alongside the diagram. The outer print clears the back mullion and the glazing. The maps show straight links between consecutive retained boarding nodes. They represent neither scheduled service nor the roads followed by a bus.
+
+The archived extract above supplies 428 distinct boarding points across 45 route relations with at least two mapped stops. Points are rounded to the nearest game metre. North is up and each diagram pixel represents 20 m horizontally and vertically before perspective projection. Links longer than the half-width of the diagram (1,920 m) are omitted to limit spurious joins at the edge of coverage. At [Ekonomiku](https://www.openstreetmap.org/node/3883760502), L9A's adjacent mapped platforms are about 1,378 and 1,630 m away, so the boarding diagram retains both links.
+
+The 309 slim posts have capped two-way sign frames, with coloured collars on the 279 carrying line references. The 44 central fixtures retain their own supports and locations. The 29 central shelters receive roof seams and glass clamps, and all 38 central plates with known service display individual chips. A neutral accent is used for references without a mapped colour. Frames, finishes, diagram styling and lighting are original estimates.
+
+The 704 × 2048 atlas uses a 320-pixel fascia and two adjoining 192-pixel card sections for shelters. Posts keep the wider 512-pixel fascia. Geometry and printed text remain within the existing five instanced draws and the separate central Street Life budget. The print also supplies night illumination, using the same texture and no additional point lights. The existing road, bike-lane, race, dwell and boarding logic is unchanged.
+
+Generate the source JSONL as above. The extraction checksum is verified before writing the diagram.
+
+```sh
+node webapp/scripts/tirana/compileTransitDiagram.mjs /tmp/tirana-transit.jsonl
+node webapp/scripts/tirana/compileTransitDiagram.mjs /tmp/tirana-transit.jsonl --check
+npm run test:navigation --prefix webapp -- NorthernTransitLayer --maxWorkers=1 --minWorkers=1
+node --test --test-isolation=none test/tiranaStreetLife.test.mjs test/tiranaMappedBusDwell.test.mjs test/tiranaCentralShopping.test.mjs
+```

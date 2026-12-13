@@ -197,10 +197,13 @@ export function spectatorAtlas(T) {
       oval(0,8,17,10,'#e9e2d9');
       oval(0,8,14,8,'#24283c');
       stroke('M-6 11 L0 8 V3','#f0f4fa',1.68);
-      // Finger separations and creases follow the articulated hand.
-      for (let x=-22;x<=22;x+=22) {
-        stroke('M' + x + ' 67 l-2 29', '#472527a8', 2.42);
-        stroke('M' + (x+5) + ' 69 l-2 25', '#ffffff54', 1.6);
+      // The four mesh fingers share a warm knuckle and a creased
+      // palm. Each base is spaced by 18 mm across a 90 mm hand.
+      for (const x of [-29,-9,11,31]) {
+        shade(x,55,10,13,'#f18a7066');
+        shade(x,48,7,5,'#fff4ea65');
+        stroke('M'+(x-5)+' 68 q5 2 10 0','#8c58456f',1.2);
+        stroke('M'+(x-5)+' 79 q5 2 10 0','#7b4e414b',1);
       }
       stroke('M-34 39 Q0 43 34 38', '#68434a66', 1.5);
     } else if (tile === 15) {

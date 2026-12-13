@@ -263,3 +263,47 @@ it('yields between trade drawings on a slow frame and cancels the remaining atla
     vi.unstubAllGlobals();
   }
 });
+
+it('keeps chilled cases inside each scaled pane and clears their slot for the next door',()=>{
+  const request=vi.spyOn(T.ImageLoader.prototype,'load').mockImplementation(()=>new Image());
+  const storefront=layer(3);
+  const fish=windowPlan({id:'fish',buildingId:'8',kind:'seafood',width:5.2})!;
+  const scaled=new T.Matrix4().makeScale(5.2/4,1,1);
+  storefront.add(fish,scaled,1,false);
+  request.mock.calls[0][1]!(new Image());
+  const {room,windowDisplay}=storefront.mesh.geometry.attributes;
+  const drawCase=(p:typeof fish)=>{
+    storefront.begin();
+    storefront.add(p,scaled,1,false);
+    storefront.end();
+  };
+  drawCase(fish);
+  expect(room.getY(0)).toEqual(22+Number(fish.flip));
+  expect(windowDisplay.getX(0)).toBe(0);
+  expect(windowDisplay.getY(0)).toBeCloseTo(fish.panes[0].w*5.2/4);
+  expect(windowDisplay.getZ(0)).toBeCloseTo(fish.panes[0].h);
+  expect(room.getY(1)).toBe(Number(fish.flip));
+  expect(windowDisplay.getY(1)).toBe(0);
+  const clinic=windowPlan({id:'clinic',buildingId:'23',kind:'dentist',width:5.2})!;
+  drawCase({...clinic,panes:[clinic.panes[0],clinic.panes[0],clinic.panes[1]]});
+  expect([0,1,2].map(i=>room.getY(i))).toEqual([32,32,0].map(f=>f+Number(clinic.flip)));
+  expect(windowDisplay.getY(0)).toBe(0);
+  drawCase({...clinic,finish:undefined});
+  expect(room.getY(0)).toBe(Number(clinic.flip));
+  const shader={...T.ShaderLib.standard,uniforms:{}} as T.WebGLProgramParametersWithUniforms;
+  storefront.mesh.material.onBeforeCompile(shader,{} as T.WebGLRenderer);
+  expect(shader.uniforms.shopRetail.value).toBeNull();
+  expect(shader.uniforms.shopGoods.value).toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it('centres relief on one fixed bay, leaving the paired pane and the entrance clear',()=>{
+  const request=vi.spyOn(T.ImageLoader.prototype,'load').mockImplementation(()=>new Image());
+  const storefront=layer();
+  const room=windowPlan({id:'lounge',buildingId:'10',kind:'furniture',width:5})!;
+  storefront.add(room,origin,2,false);
+  request.mock.calls[0][1]!(new Image());
+  storefront.add({...room,panes:[room.panes[0],room.panes[0],room.panes[1]]},origin,2,false);
+  const flags=storefront.mesh.geometry.attributes.room;
+  expect([0,1,2].map(i=>flags.getY(i))).toEqual([12,0,0].map(f=>f+Number(room.flip)));
+});

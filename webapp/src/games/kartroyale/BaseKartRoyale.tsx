@@ -50,6 +50,7 @@ import {firstBattleEvent,secondBattleEvent,recordFirstBattleFinish,recordSecondB
 import {readBattleCareer,saveBattleCareer} from './kartBattleCareer.mjs';
 
 import { KartAudio } from './audio';
+import {LapReplay} from './LapReplay';
 import {KartRadar} from './KartRadar';
 import {RaceTelemetryHud,RaceRevBar,RaceDebrief} from './RaceTelemetryHud';
 import { request, saveSession, loadSession } from './network';
@@ -993,7 +994,7 @@ export default function KartRoyale({
                       try { localStorage.setItem('racingRoyal.lapGhost',lapGhost?'off':'on'); } catch {}
                     }}>
                     <Ghost size={19} aria-hidden/>
-                    <span>Lap ghost<small id="rr-ghost-help">Chase your fastest lap in this kart.</small></span>
+                    <span>Lap ghost<small id="rr-ghost-help">Chase your best and replay valid laps.</small></span>
                     <b>{lapGhost?'ON':'OFF'}</b>
                   </button>
                 </div>
@@ -1355,6 +1356,8 @@ export default function KartRoyale({
             {result.openSprint
               ? <p>{result.openSprint.current} / {result.openSprint.total} checkpoints · Local race</p>
               : <RaceDebrief result={result}/>}
+            {result.lapGhost && !session && !result.online && result.recordedLaps?.some(entry=>entry.lap>0) &&
+              <LapReplay entries={result.recordedLaps} circuit={track.name}/>}
             {!!finishedMe?.telemetry&&!result.online&&!result.openSprint&&!result.combat&&
               <SectorReport timing={finishedMe.telemetry} score={score} stored={stored}/>}
             {result.localHighlights&&<LocalRaceHighlightPanel result={result.localHighlights} onWatch={watchReplay}/>}

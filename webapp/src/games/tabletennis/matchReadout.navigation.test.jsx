@@ -129,3 +129,35 @@ it('replaces the online pause sheet with the actual result after the server ends
   await act(async()=>button('Back to lobby').click());
   expect(onLobby).toHaveBeenCalledOnce();
 });
+
+it('plays a manual return in the local lab, pauses on hide and exits without a career save or network join',async()=>{
+  const onLobby=vi.fn();
+  const services={startCareer:vi.fn(),finishCareer:vi.fn(),joinRoom:vi.fn()};
+  await render(<TableTennisGame launch={{mode:'ai',returns:true}} inline services={services} onLobby={onLobby}/>);
+  let now=performance.now()+200;
+  const steps=async count=>{
+    for(let i=0;i<count;i++) await frame(now+=250);
+  };
+  await frame(now);
+  expect(host.querySelector('.tt-lab-options')).not.toBeNull();
+  act(()=>host.querySelector('.tt-lab-options button').click());
+  await steps(4);
+  const map=()=>host.querySelector('.tt-lab-map');
+  expect(map().disabled).toBe(false);
+  const time=display.state.time;
+  const hidden=vi.spyOn(document,'hidden','get').mockReturnValue(true);
+  act(()=>document.dispatchEvent(new Event('visibilitychange')));
+  hidden.mockRestore();
+  await steps(8);
+  expect(display.state.time).toBe(time);
+  expect(host.querySelector('.tt-modal').textContent).not.toContain('Automatic hitting');
+  act(()=>button('RESUME').click());
+  act(()=>map().click());
+  await steps(10);
+  expect(host.querySelector('.tt-lab-count b').textContent).toBe('1 pts');
+  expect(host.querySelector('.tt-lab-tip').textContent).toContain('aim right');
+  act(()=>host.querySelector('.tt-match-menu').click());
+  act(()=>button('Return to lobby').click());
+  expect(onLobby).toHaveBeenCalledOnce();
+  for(const spy of Object.values(services))expect(spy).not.toHaveBeenCalled();
+});

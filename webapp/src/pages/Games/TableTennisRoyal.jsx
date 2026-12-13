@@ -40,6 +40,7 @@ export default function TableTennisRoyal() {
     const requestedCharacter = p.get('character') || savedCharacter;
     const requestedArena = p.get('arena') || savedArena;
     return {
+      returns: p.get('mode') === 'returns',
       mode: ['online', 'career'].includes(p.get('mode')) ? p.get('mode') : 'ai',
       arena: choices.arenas.some((a) => a.id === requestedArena)
         ? requestedArena

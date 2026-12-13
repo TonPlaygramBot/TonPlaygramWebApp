@@ -58,6 +58,7 @@ export function arenaFinish(T, tableSize) {
   const size=tableSize?.length===2 && tableSize.every(d=>Number.isFinite(d)&&d>0)
     ? tableSize : [1,1];
   return {
+    celebration,
     floor(map) {
       if(!map)return new T.MeshBasicMaterial({toneMapped:false,fog:false,color:0x172335});
       return new T.ShaderMaterial({

@@ -19,7 +19,9 @@ const kinds = new Map([
   [['florist'], [11]],
   [['office','bank','bureau_de_change','clinic','dentist','doctors','optician','travel_agency',
     'office_insurance','office_lawyer','office_estate_agent','office_notary','office_travel_agent',
-    'post_office','money_transfer','car_rental','driving_school','office_company','office_telecommunication'], [11]]
+    'post_office','money_transfer','car_rental','driving_school','office_company','office_telecommunication',
+    'office_it','office_accountant','office_courier','office_graphic_design','office_water_utility',
+    'office_energy_supplier','coworking_space','language_school'], [11]]
 ].flatMap(([uses,tiles]) => uses.map(use => [use,tiles])));
 
 // Reuse the lit back room, then add the correct merchandise in a second
@@ -27,8 +29,25 @@ const kinds = new Map([
 const displays=new Map([
   [['mobile_phone','computer','electronics','telecommunication','camera','video_games'],11,1],
   [['books','stationery','gift','variety_store','copyshop'],7,2],
-  [['jewelry','watches','perfumery','cosmetics'],9,3]
+  [['jewelry','watches','perfumery','cosmetics'],9,3],
+  // Reuse the western streets' fitted cases behind ordinary shop glass.
+  [['dry_cleaning','tailor'],11,4],
+  [['car_parts','tyres','car'],11,5],
+  [['furniture','bed','interior_decoration'],11,6],
+  [['photo','art'],11,7],
+  [['shoe_repair','craft_shoemaker'],11,9],
+  [['butcher','deli'],7,10],
+  [['seafood'],7,11],
+  [['dairy','cheese'],7,12]
 ].flatMap(([uses,tile,fitting])=>uses.map(use=>[use,{tile,fitting}])));
+
+// Applied only to the fixed panes of an ordinary mapped service window.
+// Keep doors, special shop kits and custom openings clear.
+const finishes = new Map([
+  [['clinic','doctors','dentist','optician'],1],
+  [['bank','bureau_de_change','money_transfer','post_office'],2],
+  [['office','travel_agency','car_rental','driving_school','language_school','coworking_space'],3]
+].flatMap(([uses,finish])=>uses.map(use=>[use,finish])));
 
 // Cell order matches shopDisplaySVG. Use the recorded trade, never a
 // substring from the shop's name or a guess from a neighbour.
@@ -88,7 +107,10 @@ export function windowPlan(site, parts, customRoom) {
   // The standard kits all end with the door. West's two fixed panes and
   // the Laguna serving hatch are bespoke openings with their own dressing.
   if (panes.length>1 && !customRoom && site.id!==BAR_WEST_ID && !site.visualStyle) {
-    const showcase=showcases.get(site.shop||site.kind);
+    const use=site.shop||site.kind;
+    const finish=finishes.get(use)??(use?.startsWith('office_')?3:0);
+    if (finish) plan.finish=finish;
+    const showcase=showcases.get(use);
     if (showcase!==undefined) {
       plan.showcase=showcase;
       // High bits are independent of the existing left/right flip.

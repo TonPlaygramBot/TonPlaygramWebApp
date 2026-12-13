@@ -1,3 +1,4 @@
+import {cloudMap,skyFragment} from './skyDome';
 import {EnvironmentMaterialRegistry} from './EnvironmentMaterialRegistry';
 import {shadowAnchor} from './shadowAnchor';
 import {RainPuddles} from './RainPuddles';
@@ -47,26 +48,9 @@ export class CinematicAtmosphere {
     this.sun.shadow.autoUpdate=false;
     this.sky=new T.Mesh(new T.SphereGeometry(1,24,12),new T.ShaderMaterial({
       side:T.BackSide,depthWrite:false,depthTest:false,
-      uniforms:{top:{value:this.top},horizon:{value:this.horizon},cloud:{value:0},night:{value:0},twilight:{value:0},time:{value:0},sunDirection:{value:this.direction}},
+      uniforms:{economy:{value:false},densityMap:{value:cloudMap()},top:{value:this.top},horizon:{value:this.horizon},cloud:{value:0},night:{value:0},twilight:{value:0},time:{value:0},sunDirection:{value:this.direction}},
       vertexShader:'varying vec3 ray;void main(){ray=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader:`varying vec3 ray;uniform vec3 top,horizon,sunDirection;uniform float cloud,night,twilight,time;
-        float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-        float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
-        void main(){vec3 d=normalize(ray);float h=max(d.y,0.);vec3 color=mix(horizon,top,smoothstep(-.06,.8,d.y));
-          vec2 p=d.xz/(.22+h)*2.8+vec2(time*.003,time*.001);
-          float n=noise(p)*.6+noise(p*2.1)*.27+noise(p*4.3)*.13;
-          float cover=smoothstep(.88-cloud*.68,1.04-cloud*.62,n)*smoothstep(0.,.16,d.y);
-          vec3 cloudColor=mix(vec3(.88,.9,.88),vec3(.045,.065,.10),night);
-          color=mix(color,cloudColor,cover*(.7+cloud*.2));
-          float sunFacing=max(0.,dot(d,normalize(sunDirection)));
-          float lowScatter=pow(sunFacing,9.)*(1.-smoothstep(.01,.32,abs(d.y)));
-          color+=vec3(.65,.235,.062)*lowScatter*.46*twilight;
-          float disk=smoothstep(.99945,.9998,sunFacing);
-          color+=vec3(1.,.72,.38)*disk*(1.-cloud*.93)*(1.-night);
-          gl_FragColor=vec4(color,1.);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }`
+      fragmentShader:skyFragment
     }));
     this.sky.name='Moving cloud sky';this.sky.frustumCulled=false;this.sky.renderOrder=-1000;
     const points:number[]=[],tips:number[]=[];
@@ -101,7 +85,7 @@ export class CinematicAtmosphere {
     const angle=(p.hour-6)/24*Math.PI*2;
     this.direction.set(Math.cos(angle),p.sunHeight,Math.sin(angle)*.65).normalize();
     this.sky.position.copy(camera.position);this.sky.scale.setScalar(camera.far*.8);
-    const u=this.sky.material.uniforms;u.cloud.value=p.cloud;u.night.value=p.night;u.twilight.value=twilight.warm;u.time.value=seconds;
+    const u=this.sky.material.uniforms;u.economy.value=battery;u.cloud.value=p.cloud;u.night.value=p.night;u.twilight.value=twilight.warm;u.time.value=seconds;
     const fog=this.scene.fog as T.FogExp2;fog.color.copy(this.horizon);fog.density=p.fog*(.85+p.night*.2)*Math.max(.09,1-Math.max(0,camera.position.y-100)/650);
     const light=urbanDaylight(p);
     this.hemisphere.color.copy(this.top).lerp(this.temp.set(URBAN_DAY_COLORS.skyFill),.66);
@@ -161,6 +145,7 @@ export class CinematicAtmosphere {
     if(this.dead)return;this.dead=true;
     for(const [m,dry] of this.surfaces){m.roughness=dry.roughness;m.color.copy(dry.color);m.emissive.copy(dry.emissive);m.emissiveIntensity=dry.intensity;if(dry.road)m.normalScale.copy(dry.normal);}this.surfaces.clear();
     this.puddles.dispose();
+    this.sky.material.uniforms.densityMap.value.dispose();
     this.sky.geometry.dispose();this.sky.material.dispose();this.rain.geometry.dispose();this.rain.material.dispose();
     this.registry.dispose();this.group.removeFromParent();this.group.clear();
     if(this.ownSun){this.sun.removeFromParent();this.sun.target.removeFromParent();this.sun.dispose();}

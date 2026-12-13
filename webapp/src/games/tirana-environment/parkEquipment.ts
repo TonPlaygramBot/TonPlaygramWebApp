@@ -5,7 +5,7 @@ export type ParkKit = 'bench' | 'rocker' | 'lookout' | 'swings';
 
 // One indexed, vertex-coloured buffer per kit. Parts are assembled once,
 // independently of the number of playgrounds or park seats in view.
-class Parts {
+export class Parts {
   private positions: number[] = [];
   private normals: number[] = [];
   private colors: number[] = [];

@@ -113,18 +113,29 @@ function fanGeometry(T) {
       [-.004,.071,.076,0,shirt,-s*.009],
       [.047,.047,.054,0,shirt,-s*.033,-.006]
     ],true);
-    const tip=vertices.length / 3;
+    const palm=vertices.length / 3;
     sections(upper+1,5,[
-      [-.378,.012,.023,.002,skin,-s*.014],
-      [-.353,.019,.041,.002,skin,-s*.006],
-      [-.307,.025,.045,.002,skin],
+      [-.315,.022,.047,.001,skin],
       [-.247,.024,.03,0,skin],
       [-.237,.031,.034,0,sleeve],
       [-.091,.046,.05,0,sleeve],
       [.014,.043,.046,0,sleeve]
     ]);
-    for (let i=1;i<4;i++) faces.push(tip,tip+i+1,tip+i);
-    ridge(upper+1,skin,[-s*.027,-.321,-.045],[0,-.303,-.04],[0,-.257,-.016],[-s*.03,-.291,-.011]);
+    for (let i=1;i<4;i++) faces.push(palm,palm+i+1,palm+i);
+    // Twenty triangles previously rounded the end of a mitten. Four
+    // separate tapered fingers tuck into the palm on a staggered arc.
+    for(let k=0;k<4;k++){
+      const z=-.026+k*.018;
+      const y=[-.381,-.388,-.377,-.361][k];
+      const base=vertex(upper+1,skin,s*.012,-.304,z-.009);
+      vertex(upper+1,skin,s*.012,-.304,z+.009);
+      vertex(upper+1,skin,-s*.013,-.304,z);
+      vertex(upper+1,skin,-s*.006,y,z-.007);
+      vertex(upper+1,skin,-s*.006,y,z+.007);
+      const triangles=[[0,1,3],[1,4,3],[2,3,4],[2,4,1],[0,3,2]];
+      for(const [a,b,c] of triangles)faces.push(base+a,base+(s>0?b:c),base+(s>0?c:b));
+    }
+    ridge(upper+1,skin,[-s*.025,-.321,-.055],[0,-.302,-.032],[0,-.257,-.016],[-s*.026,-.287,-.021]);
   }
   const geo = new T.BufferGeometry();
   geo.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
@@ -139,6 +150,9 @@ const vertexShader = /* glsl */ `
   attribute vec4 kit, complexion, haircut, detail;
   attribute vec4 gesture, armL, armR, reach;
   uniform vec3 arenaEye;
+  #ifdef TIER_LAMPS
+  uniform vec3 celebration;
+  #endif
   uniform float scaleUnit, roomUnit, showTime, response;
   varying vec3 shaded, pattern;
   varying vec2 expression;
@@ -185,6 +199,12 @@ const vertexShader = /* glsl */ `
     if (dye == 5.) colour = mix(vec3(.055,.064,.08),vec3(.65,.68,.69),step(.45,detail.a));
     if (dye == 6.) colour = style == 0. || style == 2. ? skin : kit.rgb;
     if (dye == 7. || dye == 9.) colour = skin * vec3(.96,.89,.87);
+    if (dye == 7.) {
+      // Mirrored folds need mirrored outer normals to avoid bright
+      // ear lobes along one side of every head.
+      n = normalize(vec3(sign(position.x),.08,.25));
+      colour *= .75;
+    }
     if (dye == 9.) {
       n = normalize(vec3(position.x*54.,position.y < .697 ? -.31 : .08,1.));
       colour = skin * (position.y < .697 ? .65 : .99);
@@ -219,7 +239,12 @@ const vertexShader = /* glsl */ `
       transformed.z *= 1. + waist*build*.49;
       if (style == 3. && dye == 0.) transformed.xz *= 1.07;
       paint(8.+style,vec2(.5+position.x/.358,(.606-position.y)/.48),dye == 0. ? step(.04,position.z) : 0.);
-      if (dye == 2.) colour = skin*(position.y>.63 ? .36 : .72);
+      // The chin shades the collar. Follow the head turn so the shadow
+      // rolls off one shoulder as a neighbour catches the viewer's eye.
+      float neckShade = smoothstep(.414,.576,position.y)
+        * (1.-smoothstep(.035,.19,abs(position.x-.053*gesture.y)));
+      if (dye == 2.) colour = skin*vec3(.45,.36,.32);
+      else colour *= 1.-neckShade*.46;
     } else if (bone == 2.) {
       if (dye == 10.) {
         colour = kit.rgb*.59;
@@ -265,7 +290,13 @@ const vertexShader = /* glsl */ `
       } else if (dye == 2.) {
         if (position.z < .012) colour = dark;
         paint(floor(gesture.w),vec2(.5+position.x/.166,(.802-position.y)/.181),smoothstep(.031,.066,position.z));
-        transformed.x *= 1.+build*.33*(1.-smoothstep(.642,.727,position.y));
+        // The lower jaw narrows on some faces while the temples stay
+        // full. Feather the shadow at the fringe and under a cap.
+        float chin=1.-smoothstep(.63,.708,position.y);
+        transformed.x *= 1.+(build*.37-.066)*chin;
+        float brow = smoothstep(.722,.788,position.y);
+        colour*=1.-brow*(hairstyle==3. && !beanie ? .51 : .26);
+        n = normalize(n+vec3(0.,-.145*chin,.12*chin));
         if (position.y < .635) colour *= .68;
         // Distinguish long, angular and high-cheeked faces. Keep the
         // bridge anchored while the chin lowers during a crowd response.
@@ -275,7 +306,6 @@ const vertexShader = /* glsl */ `
         if (position.y>.698 && position.y<.72) transformed.z += .006*(1.-abs(position.x)*10.);
         expression.y=response*(.56+.44*sin(12.*showTime+gesture.w*8.))*smoothstep(.06,.43,cut);
         transformed.y -= jaw*.011*expression.y;
-        if (hairstyle == 3. && position.y > .744) colour *= .69;
         // Each spectator blinks on a distinct cadence. Compress only the
         // eye detail in the atlas, leaving glasses, jaw and brows in place.
         if (showTime > 0.) {
@@ -301,7 +331,13 @@ const vertexShader = /* glsl */ `
         vec2 tilt = side < 0. ? reach.xy : reach.zw;
         // Turn palms down on relaxed laps and inward on applause.
         if (dye == 2.) {
-          float palm = .91*side*smoothstep(-.28,.02,angles.z);
+          // Opening a wave fans the fingertips and turns the palm
+          // towards the court. Applause keeps both wrists facing in.
+          float wave=1.-smoothstep(-.42,.22,angles.x);
+          float tips=smoothstep(.317,.362,-position.y);
+          transformed.z*=1.+tips*wave*.44;
+          transformed.x-=side*tips*(1.-wave)*.009;
+          float palm = side*(.91*smoothstep(-.28,.02,angles.z)-(.86+.16*angles.w)*wave);
           transformed.xz = rotatePair(transformed.xz,headRotation(palm));
           n.xz = rotatePair(n.xz,headRotation(palm));
         }
@@ -319,6 +355,12 @@ const vertexShader = /* glsl */ `
         if (style == 2. && fabric>.60 && dye==1.) colour=detail.rgb*.65;
         if (style == 3. && dye == 1.) colour*=.55;
         if (style == 3.) transformed.xz *= 1.08;
+        // Pack a sleeve style and shoulder-to-elbow distance into the
+        // same varying as the chest. The piping moves with each arm.
+        float trimStyle = style==1. ? 5. : (style==2. ? 6. : 4.);
+        if (style!=3. || fabric>.42) {
+          outfit=vec4(detail.rgb,trimStyle+.25-position.y);
+        }
         transformed.yz = rotatePair(transformed.yz,angles.xy);
         n.yz = rotatePair(n.yz,angles.xy);
       }
@@ -337,14 +379,24 @@ const vertexShader = /* glsl */ `
     }
     // A broad front key and cool upper rim stay readable in games with
     // different exposure settings. Darken where the body meets the seat.
-    vec3 keyDirection=vec3(.42*standNormal.y,.71,.55);
+    vec3 keyDirection=normalize(vec3(.51*standNormal.y-.23*standNormal.x,.74,.58));
     float key = max(0.,dot(n,keyDirection));
     float rim = max(0.,dot(n,vec3(-.59*standNormal.y,.58,-.58)));
-    float ao = .52 + .48 * smoothstep(.04,.4,transformed.y);
+    // Seat contact, the shadow between the legs and a slight bounce
+    // from the front rail all use the animated local position.
+    float ao = .35 + .65 * smoothstep(.06,.43,transformed.y);
+    if(bone==0.) {
+      ao+=.31*smoothstep(.14,.41,transformed.z);
+      ao*=.72+.28*smoothstep(.015,.093,abs(transformed.x));
+    }
+    if (bone>2.) {
+      float gap=abs(transformed.x)+.52*max(0.,transformed.z);
+      ao*=.63+.37*smoothstep(.104,.242,gap);
+    }
     float fill = .86 + .14 * n.y;
     float tier = smoothstep(6.,9.,length(instanceMatrix[3].xz)/roomUnit);
-    float lamp = .95+.05*standNormal.x-.26*tier;
-    shaded = ao * lamp * (colour * (vec3(.31,.345,.426)*fill + vec3(.94,.84,.72) * key)
+    float lamp = .93+.05*standNormal.x-.28*tier;
+    shaded = ao * lamp * (colour * (vec3(.231,.276,.373)*fill + vec3(1.10,.96,.795) * key)
                           + (.048 + .26 * colour) * vec3(.38,.74,1.) * rim);
     // Local fill from the fascia gives faces modelling even on the
     // upper tiers. A narrow moving glint follows the viewer across hair,
@@ -364,6 +416,28 @@ const vertexShader = /* glsl */ `
       shaded+=lamp*ao*(gloss*spec*spec+silhouette*silhouette*rim*vec3(.033,.059,.085));
       shaded+=response*ao*colour*vec3(.17,.094,.03)*max(0.,n.z);
     }
+    #ifdef TIER_LAMPS
+    // Project the seat on the terrace tangent. The three lamp banks
+    // sit at -15, 0 and +15 degrees. Use their sine to pick a pool,
+    // so changing seat scale or culling order cannot change the tint.
+    vec2 radial=normalize(instanceMatrix[3].xz);
+    float lateral=dot(radial,vec2(-standNormal.y,standNormal.x));
+    float centre=clamp(floor(lateral/.258819+.5),-1.,1.);
+    float offset=(centre*.258819-lateral)*7.6;
+    float pool=1./(1.+offset*offset);
+    float sweep=dot(radial,celebration.xy);
+    float gold=celebration.z*sweep*sweep;
+    vec3 source=mix(vec3(1.,.60,.236),vec3(.16,.77,1.),abs(centre)*(1.-gold));
+    // Hair and the raised outer sleeve pick up the most back light.
+    // The same sweep that travels along the plinth warms the rim.
+    vec3 back=normalize(vec3(offset,.93,-1.));
+    float skim=max(0.,dot(n,back));
+    float bounce=max(0.,n.y-.23*n.z);
+    float spread=(.44+.56*pool)*(.49+.83*tier)*(.98+.69*gold);
+    vec3 reflected=source*spread*(skim*skim+.19*bounce);
+    shaded+=ao*reflected*(.145+.49*colour);
+    outfit.rgb*=1.+.45*reflected;
+    #endif
     outfit.rgb*=ao*lamp*(.34+.58*key);
     #include <project_vertex>
   }
@@ -393,7 +467,21 @@ const fragmentShader = /* glsl */ `
     }
     vec3 highlight = max(vec3(0.),dye - .83) * 1.71;
     vec3 albedo = mix(shaded,shaded * min(vec3(1.),dye*dye*1.502) + highlight,pattern.z);
-    if (outfit.w>.5 && pattern.z>.0) {
+    if (outfit.w>4.) {
+      float y=fract(outfit.w)-.25;
+      // Contrast bands around jersey cuffs, knit stripes on tees and
+      // twin piping at the shoulders of track jackets.
+      if (outfit.w<5.) {
+        float cuff=1.-smoothstep(.007,.012,abs(y-.128));
+        albedo=mix(albedo,outfit.rgb*.76,cuff);
+      } else if (outfit.w<6.) {
+        float piping=1.-smoothstep(.004,.009,abs(abs(y-.026)-.013));
+        albedo=mix(albedo,outfit.rgb*.82,piping);
+      } else {
+        float stitch=1.-smoothstep(.011,.017,abs(y-.093));
+        albedo*=1.-.54*stitch;
+      }
+    } else if (outfit.w>.5 && pattern.z>.0) {
       vec2 p = (fract(pattern.xy*4.)-.0625)/.875;
       float x=abs(p.x-.5);
       if (outfit.w<1.5) {
@@ -409,7 +497,9 @@ const fragmentShader = /* glsl */ `
         // Follow the opening between the lapels with a contrasting tee.
         float opening=.188*max(0.,1.-p.y/.76);
         float shirt=1.-smoothstep(opening-.032,opening,x);
-        albedo=mix(albedo,outfit.rgb*.69,shirt*pattern.z);
+        float collar=smoothstep(.006,.021,abs(length(vec2(x,.84*p.y))-.146));
+        float under=mix(.4,.76,collar)*(.66+.34*smoothstep(.054,.19,p.y));
+        albedo=mix(albedo,outfit.rgb*under,shirt*pattern.z);
       } else {
         float stripe=1.-smoothstep(.03,.049,abs(p.y+.079*x-.45));
         albedo=mix(albedo,outfit.rgb*.85,stripe*pattern.z);
@@ -430,15 +520,15 @@ const hair = [0x272329,0x3c2821,0x52382b,0x231c1a,0x9e6536,0x211d19,0x26252a,0x5
 const trims = [0xf3e8cf,0xd8ffff,0x5cdddc,0xfabe63,0xadc9f3];
 
 /** Centres are cushion tops. A wide court may use a larger room than chair scale. */
-export function createArenaSpectators(THREE, seats, unit = 1, roomUnit = unit) {
+export function createArenaSpectators(THREE, seats, unit = 1, roomUnit = unit, celebration) {
   const group = new THREE.Group();
   group.name = 'TonPlayGram · spectators';
   const eye = new THREE.Vector3();
   const geometry = fanGeometry(THREE);
   const atlas = spectatorAtlas(THREE);
   const material = new THREE.ShaderMaterial({
-    defines: atlas ? { FAN_ATLAS:1 } : {},
-    uniforms: {arenaEye:{value:eye}, scaleUnit:{value:unit}, roomUnit:{value:roomUnit}, response:{value:0}, portraitMap:{value:atlas}, showTime:{value:0}},
+    defines: {...(atlas && {FAN_ATLAS:1}), ...(celebration && {TIER_LAMPS:1})},
+    uniforms: {...(celebration && {celebration}),arenaEye:{value:eye}, scaleUnit:{value:unit}, roomUnit:{value:roomUnit}, response:{value:0}, portraitMap:{value:atlas}, showTime:{value:0}},
     vertexShader, fragmentShader, side:THREE.DoubleSide, toneMapped:false
   });
   const mesh = new THREE.InstancedMesh(geometry,material,seats.length);

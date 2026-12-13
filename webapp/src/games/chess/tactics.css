@@ -1,0 +1,369 @@
+.chess-mode-grid .lobby-option-card {
+  min-width: 0;
+  padding-inline: 4px;
+}
+.chess-mode-grid .lobby-option-thumb {
+  width: min(100%, 6rem);
+  height: auto;
+  aspect-ratio: 1;
+}
+.chess-mode-grid .lobby-option-icon {
+  width: 100%;
+  height: 100%;
+}
+.chess-mode-grid .lobby-option-card:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+dialog.chess-tactics {
+  --gold: #efc486;
+  --edge: #31404b;
+  --muted: #b4c4cf;
+  padding: 0;
+  position: fixed;
+  inset: 0;
+  color: #fff9ea;
+  font:
+    15px/1.4 system-ui,
+    sans-serif;
+  margin: auto;
+  background: radial-gradient(
+    130% 85% at 5% 10%,
+    #1c3039,
+    #101c27 55%,
+    #09131e
+  );
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+  width: min(100vw, 500px);
+  max-width: 100vw;
+  max-height: 100vh;
+  max-height: 100dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-tap-highlight-color: transparent;
+}
+.chess-tactics::backdrop {
+  background: #030911e8;
+}
+.chess-tactics *,
+.chess-tactics *::after {
+  box-sizing: border-box;
+}
+.chess-tactics :is(h2, h3, p) {
+  margin: 0;
+}
+.chess-tactics button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  height: 42px;
+  cursor: pointer;
+  width: 42px;
+  color: inherit;
+  font: inherit;
+  background: #162532;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  touch-action: manipulation;
+}
+.chess-tactics button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.chess-tactics button:enabled:active {
+  background: #26384c;
+}
+.chess-tactics button:focus-visible,
+.chess-tactics label:focus-within {
+  outline: 3px solid var(--gold);
+  z-index: 1;
+}
+.chess-tactics .ct-body {
+  width: min(100%, max(322px, 100dvh - 372px));
+  margin: auto;
+  padding: 20px 16px;
+}
+.chess-tactics header,
+.chess-tactics nav,
+.ct-turn,
+.ct-progress,
+.ct-actions,
+.ct-promote > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.chess-tactics header div {
+  margin-right: auto;
+}
+.chess-tactics h2 {
+  font:
+    bold 29px/1.1 Georgia,
+    serif;
+  letter-spacing: -0.025em;
+}
+.chess-tactics header small {
+  color: var(--gold);
+  font-weight: 700;
+  font-size: 10px;
+  letter-spacing: 0.15em;
+}
+.chess-tactics header span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  margin-right: 4px;
+}
+.ct-progress {
+  gap: 4px;
+  margin: 14px 0 16px;
+}
+.ct-progress i {
+  height: 4px;
+  border-radius: 3px;
+  background: #334554;
+  flex: 1;
+}
+.ct-progress i[data-mark='1'] {
+  background: #62c8b5;
+}
+.ct-progress i[data-mark='2'] {
+  background: var(--gold);
+}
+.ct-progress i.current {
+  outline: 1px solid white;
+  outline-offset: 2px;
+}
+.chess-tactics nav label {
+  display: flex;
+  justify-content: center;
+  gap: 7px;
+  align-items: center;
+  text-align: center;
+  font-size: clamp(13px, 4vw, 16px);
+  line-height: 1.2;
+  font-weight: 700;
+  flex: 1;
+  height: 42px;
+  position: relative;
+}
+.chess-tactics label b,
+.ct-results b {
+  color: var(--gold);
+  font: 600 13px monospace;
+}
+.chess-tactics nav select {
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+  opacity: 0;
+  width: 100%;
+  font: 16px system-ui;
+}
+.ct-turn {
+  justify-content: space-between;
+  margin: 16px 0 9px;
+  font-size: 12px;
+}
+.ct-turn b {
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+.ct-turn span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+}
+.ct-turn i {
+  background: #0e1623;
+  border: 1px solid #fff1dc;
+  border-radius: 50%;
+  width: 12px;
+  height: 12px;
+}
+.ct-turn i.white {
+  background: #fff1dc;
+}
+
+.ct-field {
+  position: relative;
+  border-radius: 11px;
+  box-shadow:
+    0 14px 24px #02060a55,
+    0 0 0 2px #a4875d;
+}
+.ct-board {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  grid-template-rows: repeat(8, 1fr);
+  aspect-ratio: 1;
+  border-radius: inherit;
+  overflow: hidden;
+  user-select: none;
+}
+.chess-tactics .ct-board button {
+  width: 100%;
+  height: 100%;
+  border: none;
+  border-radius: 0;
+  position: relative;
+  background: var(--tile);
+  color: var(--label);
+  opacity: 1;
+  outline-offset: -3px;
+}
+.ct-board .light {
+  --tile: #efe1be;
+  --label: #3b625f;
+}
+.ct-board .dark {
+  --tile: #558785;
+  --label: #fff4d7;
+}
+.ct-board .recent {
+  --tile: #bbbf79;
+  --label: #234744;
+}
+.ct-board .check {
+  --tile: #f18a71;
+  --label: #582e25;
+}
+.ct-board .source {
+  --tile: #f6bf5d;
+  --label: #523e30;
+}
+.ct-board .hint {
+  box-shadow: inset 0 0 0 4px #ffad33;
+}
+.ct-board svg {
+  width: 87%;
+  height: 87%;
+  filter: drop-shadow(0 2px 1px #0e152335);
+}
+.ct-board small {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  font: 700 clamp(8px, 2.15vw, 10px)/1 system-ui;
+}
+.ct-board .file {
+  inset: auto 2px 2px auto;
+}
+.ct-board .take::after,
+.ct-board .to::after {
+  content: '';
+  position: absolute;
+  width: 31%;
+  aspect-ratio: 1;
+  background: #0d3b39aa;
+  border-radius: 50%;
+}
+.ct-board .take::after {
+  width: 96%;
+  background: transparent;
+  border: 3px solid #c54c1d;
+}
+.ct-promote {
+  background: #061320a1;
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.ct-promote > div {
+  background: #101f2b;
+  padding: 10px;
+  border-radius: 16px;
+}
+.ct-promote svg {
+  width: 90%;
+}
+.ct-note {
+  margin: 19px 0 14px;
+  min-height: 85px;
+}
+.ct-note strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--gold);
+}
+.ct-note.won strong {
+  color: #80e1c2;
+}
+.ct-note.retry strong {
+  color: #ffad93;
+}
+.ct-note p,
+.ct-results p {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.chess-tactics .ct-actions button {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  gap: 9px;
+  font-size: 14px;
+  font-weight: 650;
+  height: 46px;
+}
+.chess-tactics .ct-actions button.next {
+  flex: 1.4;
+  background: var(--gold);
+  color: #241d16;
+}
+.ct-results h3 {
+  font-size: 19px;
+  font-weight: 700;
+}
+.ct-results p {
+  margin-bottom: 12px;
+}
+.chess-tactics .ct-results button {
+  padding: 0 10px;
+  display: flex;
+  width: 100%;
+  gap: 9px;
+  margin-bottom: 6px;
+  text-align: left;
+  font-weight: 600;
+  font-size: 14px;
+}
+.ct-results span {
+  color: var(--gold);
+  margin-left: auto;
+  font-size: 12px;
+}
+@media (max-width: 500px) {
+  dialog.chess-tactics {
+    height: 100vh;
+    height: 100dvh;
+    border: none;
+    border-radius: 0;
+  }
+  .chess-tactics .ct-body {
+    padding: max(env(safe-area-inset-top), 16px) 14px
+      max(env(safe-area-inset-bottom), 16px);
+  }
+}
+@media (max-height: 750px) {
+  .chess-tactics .ct-body {
+    padding-block: max(env(safe-area-inset-top), 8px)
+      max(env(safe-area-inset-bottom), 8px);
+  }
+  .ct-progress {
+    margin-block: 8px;
+  }
+  .ct-turn {
+    margin-block: 6px;
+  }
+  .ct-note {
+    margin-block: 10px 6px;
+  }
+}
