@@ -1,3 +1,4 @@
+import {groundHeight} from '../webapp/src/games/tirana-east/terrainCore.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DISPATCH_STOPS, DistrictDispatch, dispatchOffers, normalizeDispatch} from '../webapp/src/games/tiranastreets-november/street-career/districtDispatch.mjs';
@@ -38,6 +39,7 @@ test('13 stops have a clear standing spot, a walking route and a nearby collecti
   assert.equal(DISPATCH_STOPS.length,13);
   for (const stop of DISPATCH_STOPS) {
     const y=sim.world.surface(stop.x,stop.z)+.08;
+    assert.ok(Math.abs(y-groundHeight(stop.x,stop.z))<.5,stop.name+" must be at street level");
     assert.ok(sim.world.clearance({...stop,y},1.78,.36),stop.name);
     const route=findMapRoute(walk,sim.player,stop);
     assert.ok(route.reachable,stop.name);

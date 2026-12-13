@@ -3,7 +3,7 @@
 const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
 const stop = (id,name,x,z) => Object.freeze({id,name,x,z});
 export const DISPATCH_STOPS = Object.freeze([
-  stop('square','Skënderbej',-61.57,95.39),
+  stop('square','Skënderbej',-65.87,96.19),
   stop('rinia','Parku Rinia',-127.81,284.55),
   stop('pyramid','Piramida',98,516.09),
   stop('blloku','Blloku',-214.51,827.03),
