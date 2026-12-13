@@ -51,7 +51,7 @@ test('only eligible profile buffers are allocated and Racing explicitly enables 
  const profiles=distanceTreeProfiles([{shape:'column'},{shape:'garden'},{shape:'column'}]);
  assert.deepEqual(Array.from(profiles,x=>[x.profileId,x.mesh.instanceMatrix.count]),[['broadleaf',1],['column',2]]);
  profiles.forEach(x=>x.dispose());
- assert.match(get('kartroyale/tiranaScenery.ts'),/new TiranaCityScene\(true, freeRoam\?undefined:track, true\)/);
+ assert.match(get('kartroyale/tiranaScenery.ts'),/new TiranaCityScene\(true, freeRoam\?undefined:track, true,nightBoulevard\)/);
  assert.match(get('tiranastreets/TiranaCityScene.ts'),/matureTreeFoliage: {[\s\S]{0,140}cullFarTrees:true[\s\S]{0,140}sourceDistantBroadleaf:true/);
  assert.match(get('tiranastreets-november/renderer.ts'),/sourceDistantBroadleaf:true/);
 });

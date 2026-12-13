@@ -66,7 +66,7 @@ export class DistantBroadleafLayer {
  private color=new T.Color();
  private tiles?:T.InstancedBufferAttribute;
  private texturePixels={value:new T.Vector2(256,256)};
- constructor(private load?:()=>Promise<T.Texture>,private profile:Profile=BROADLEAF){
+ constructor(private load?:()=>Promise<T.Texture>,private profile:Profile=BROADLEAF,crown?:T.Texture){
   const geometry=new T.PlaneGeometry(1,1);
   if(profile.atlas){
    this.tiles=new T.InstancedBufferAttribute(new Float32Array(profile.capacity*2),2);
@@ -78,6 +78,29 @@ export class DistantBroadleafLayer {
    if(profile.atlas)shader.vertexShader=shader.vertexShader
     .replace('#include <common>','#include <common>\nattribute vec2 treeTile;')
     .replace('#include <uv_vertex>','#include <uv_vertex>\n#ifdef USE_MAP\n vMapUv=vMapUv*.5+treeTile;\n#endif');
+   if(crown){
+    // Project the same crown as the close instanced sprays. Keep source
+    // trunk and branch shading, filling the leafless portions at distance.
+    shader.uniforms.crownMap={value:crown};
+    shader.vertexShader=shader.vertexShader
+      .replace('#include <common>','#include <common>\nvarying vec2 vCrownUv;')
+      .replace('#include <uv_vertex>',`#include <uv_vertex>
+       vCrownUv=uv*.5+vec2(0.,${profile.atlas?'.5':'0.'});
+       #ifdef USE_INSTANCING_COLOR
+         vCrownUv.x+=.5*step(.932,instanceColor.r);
+       #endif`);
+    shader.fragmentShader=shader.fragmentShader
+      .replace('#include <common>','#include <common>\nuniform sampler2D crownMap; varying vec2 vCrownUv;')
+      .replace('#include <map_fragment>',`#ifdef USE_MAP
+        vec4 treeBase=texture2D(map,vMapUv);
+        vec4 foliage=texture2D(crownMap,vCrownUv);
+        // Straight alpha levels averaged against clear texels go dark
+        // at the outline. Recover the leaf colour at coarse mip levels.
+        vec3 leaf=foliage.rgb/max(.33,foliage.a)*${profile.atlas?'.94':'.54'};
+        vec3 shade=mix(treeBase.rgb,leaf,clamp(foliage.a*(1.26-.46*treeBase.a),0.,1.));
+        diffuseColor*=vec4(shade,max(treeBase.a,foliage.a));
+       #endif`);
+   }
    shader.fragmentShader=shader.fragmentShader
     .replace('#include <common>','#include <common>\nuniform vec2 treeTexturePixels;')
     .replace('#include <alphatest_fragment>',`#ifdef USE_ALPHATEST
@@ -91,7 +114,7 @@ export class DistantBroadleafLayer {
       if(diffuseColor.a<foliageCutoff)discard;
      #endif`);
   };
-  this.material.customProgramCacheKey=()=>profile.atlas?'tirana-tree-card-4-view-v2':'tirana-tree-card-v2';
+  this.material.customProgramCacheKey=()=>'tirana-tree-card-v3-'+Number(!!profile.atlas)+'-'+Number(!!crown);
   this.mesh=new T.InstancedMesh(geometry,this.material,profile.capacity);
   this.mesh.name='Tirana:source-'+profile.id+'-distance';
   this.mesh.count=0;this.mesh.frustumCulled=false;
@@ -169,11 +192,11 @@ export const distanceTreeMinDistance=(shape:string,battery:boolean,wasCard?:bool
 
 // Each registered tree belongs to at most one profile. A scene without column
 // trees does not allocate an unused instance buffer or request the cypress art.
-export function distanceTreeProfiles(trees:readonly Pick<ImportedTree,'shape'>[]){
+export function distanceTreeProfiles(trees:readonly Pick<ImportedTree,'shape'>[],crown?:T.Texture){
  const counts=new Map<string,number>();
  for(const tree of trees)counts.set(tree.shape,(counts.get(tree.shape)??0)+1);
  return [BROADLEAF,UPRIGHT,COLUMN].flatMap(profile=>{
   const capacity=Math.min(profile.capacity,profile.shapes.reduce((n,shape)=>n+(counts.get(shape)??0),0));
-  return capacity?[new DistantBroadleafLayer(undefined,{...profile,capacity})]:[];
+  return capacity?[new DistantBroadleafLayer(undefined,{...profile,capacity},profile.id==='column'?undefined:crown)]:[];
  });
 }

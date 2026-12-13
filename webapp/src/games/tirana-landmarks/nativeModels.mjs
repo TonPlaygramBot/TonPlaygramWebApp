@@ -1,3 +1,4 @@
+import {museum} from './museumModel.mjs';
 import {skanderbeg} from './skanderbegModel.mjs';
 /** Original game meshes, not Google/Sketchfab extracts. All lengths are metres.
  * Tessellation is dependency-free so the exact runtime vertices can be tested
@@ -306,45 +307,6 @@ function pyramid(b,detail){
       for(const offset of [-.23,0,.23])b.box(m,.065,h*.68,.075,...face(w*offset,h*.48,depth+.042),yaw);
       b.box(m,w*.74,.08,.10,...face(0,h*.145,depth+.042),yaw);
     }
-  }
-}
-function museum(b,detail){
-  // Symmetrical courtyard, projecting portico and original abstract relief panel.
-  b.box('pale',92,18,17,0,9,21.5);b.box('pale',92,18,15,0,9,-22.5);
-  b.box('pale',18,18,30,-37,9,0);b.box('pale',18,18,30,37,9,0);
-  b.box('stone',94,.75,18.2,0,18.25,21.5);
-  b.box('stone',94,.75,16,0,18.25,-22.5);
-  b.box('stone',18.8,.75,30,-37,18.25,0);b.box('stone',18.8,.75,30,37,18.25,0);
-  // Interpret the public museum frontage as a dark, glazed arcade below
-  // the upper relief. The real artwork is not included in this model.
-  b.box('shadow',49,5,.10,0,3.1,30.06);
-  b.box('stone',53,2,5,0,7.2,31);
-  b.box('gold',42,7.7,.35,0,12.7,30.23);
-  for(let i=0;i<6;i++){const x=-22.5+i*9;b.box('stone',.65,5.1,1,x,3.15,31.8);}
-  b.box('pale',49,.21,.40,0,.72,30.21);
-  b.box('pale',49,.28,.45,0,5.51,30.23);
-  for(let i=0;i<5;i++){
-    const x=(i-2)*9;
-    b.box('glass',8.2,4.28,.055,x,3.08,30.16);
-    if(detail){
-      // Share the arcade's dark metal with the mullions (five batches).
-      for(let j=-2;j<=2;j++)b.box('shadow',.075,4.28,.075,x+j*1.38,3.08,30.23);
-      b.box('shadow',8.2,.09,.075,x,4.46,30.23);
-      b.box('pale',8.3,.14,.17,x,1.01,30.30);
-    }
-  }
-  if(detail){
-    for(let x=-42;x<=42;x+=3.5){
-      b.box('stone',.24,16.5,.18,x,9,30.18);
-      b.box('shadow',1.65,2.6,.09,x,7,-30.05);b.box('shadow',1.65,2.6,.09,x,12,-30.05);
-    }
-    // A non-replica abstract civic relief, deliberately not a copy of "The Albanians" mosaic.
-    for(let i=0;i<15;i++){
-      const x=-18+i*2.57,h=2.4+(i%4)*.4;
-      b.box(i%2?'gold':'pale',.9,h,.12,x,11.2+h/2,30.47);
-      b.sphere('gold',[x,11.5+h,30.53],[.42,.46,.1],8,5);
-    }
-    for(let n=0;n<4;n++)b.box('stone',53+n*1.2,.18,1.3,0,.1+n*.18,34.6-n*1.1);
   }
 }
 function eyes(b,detail){

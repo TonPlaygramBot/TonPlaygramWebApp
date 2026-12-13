@@ -1,3 +1,4 @@
+import {CrownFoliage} from './CrownFoliage';
 import {keepSquareTree} from '../tirana-environment/publicRealmCore.mjs';
 import {withKavajeCanopy} from './kavajeCanopy.mjs';
 import {useMediumTree,importedTreeBudget,selectImportedTree} from './treeLodPolicy.mjs';
@@ -21,6 +22,7 @@ type Batch={shape:string;lod:number;wood:T.InstancedMesh;leaves:T.InstancedMesh}
  * become oversized spherical bushes. Every replaced source ID has one owner. */
 export class MatureTreeLayer {
  readonly group=new T.Group();private disposed=false;private dead=false;private last=-Infinity;
+ private crown?:CrownFoliage;
  private distanceIds?:Set<string>;
  private distanceLayers?:DistantBroadleafLayer[];private distanceReady?:number;private eye=new T.Vector3();
  private imported:ImportedTreeLayer;private importedReady=false;
@@ -51,25 +53,29 @@ export class MatureTreeLayer {
     this.plane.group.name='Tirana:Kiln-plane-upright-3D';
     this.group.add(this.plane.group);
    }
-   this.distanceLayers=distanceTreeProfiles(eligible);
+   if(eligible.some(t=>t.shape!=='column'))this.crown=new CrownFoliage(this.group);
+   this.distanceLayers=distanceTreeProfiles(eligible,this.crown?.atlas);
    for(const layer of this.distanceLayers)this.group.add(layer.mesh);
   }
   this.group.userData={mappedTrunks:eligible.filter(t=>t.zone!=='estimated-area-canopy').length,estimatedAreaTrunks:eligible.filter(t=>t.zone==='estimated-area-canopy').length,accuracy:'Mapped trunks, interpolated rows and estimated canopy within mapped green spaces; not satellite verified'};
   // Original clustered leaf cutout. Repeated small cards leave daylight gaps;
   // opacity is tested instead of sorted transparency on mobile.
-  const canvas=document.createElement('canvas');canvas.width=128;canvas.height=128;const ctx=canvas.getContext('2d')!;
-  for(let i=0;i<48;i++){
-   const x=16+hash(i*5+1)*96,y=16+hash(i*5+2)*96;
-   ctx.fillStyle=`rgb(${125+Math.floor(hash(i)*85)},${146+Math.floor(hash(i)*80)},${98+Math.floor(hash(i)*76)})`;
-   ctx.beginPath();ctx.ellipse(x,y,4+hash(i+9)*6,2+hash(i+4)*3,hash(i+8)*Math.PI,0,Math.PI*2);ctx.fill();
+  if(this.crown)this.texture=this.crown.twig;
+  else{
+   const canvas=document.createElement('canvas');canvas.width=128;canvas.height=128;const ctx=canvas.getContext('2d')!;
+   for(let i=0;i<48;i++){
+    const x=16+hash(i*5+1)*96,y=16+hash(i*5+2)*96;
+    ctx.fillStyle=`rgb(${125+Math.floor(hash(i)*85)},${146+Math.floor(hash(i)*80)},${98+Math.floor(hash(i)*76)})`;
+    ctx.beginPath();ctx.ellipse(x,y,4+hash(i+9)*6,2+hash(i+4)*3,hash(i+8)*Math.PI,0,Math.PI*2);ctx.fill();
+   }
+   this.texture=new T.CanvasTexture(canvas);this.texture.colorSpace=T.SRGBColorSpace;
   }
-  this.texture=new T.CanvasTexture(canvas);this.texture.colorSpace=T.SRGBColorSpace;
   const wood=new T.MeshStandardMaterial({color:0x8b8170,roughness:1});
-  const leafNear=new T.MeshStandardMaterial({map:this.texture,color:0x71815b,roughness:.94,alphaTest:.45,side:T.DoubleSide});
+  const leafNear=new T.MeshStandardMaterial({map:this.texture,color:this.crown?0xf7ffe6:0x71815b,roughness:.94,alphaTest:this.crown?.24:.45,side:T.DoubleSide});
   const leafFar=new T.MeshStandardMaterial({color:0x526945,roughness:1,flatShading:true});this.materials.push(wood,leafNear,leafFar);
   for(const shape of ['upright','umbrella','column','garden'])for(const lod of [0,1,2]){
-   const detail=lod===0,geometry=lod===2?distantTreeGeometry(shape):treeGeometry(shape,detail),capacity=lod===0?64:lod===1?384:6000;
-   const trunk=new T.InstancedMesh(geometry.wood,wood,capacity),leaves=new T.InstancedMesh(geometry.leaves,detail?leafNear:leafFar,capacity);
+   const detail=lod===0,geometry=lod===2?distantTreeGeometry(shape):treeGeometry(shape,detail,!!this.crown),capacity=lod===0?64:lod===1?384:6000;
+   const trunk=new T.InstancedMesh(geometry.wood,wood,capacity),leaves=new T.InstancedMesh(geometry.leaves,(detail||lod===1&&this.crown)?leafNear:leafFar,capacity);
    for(const mesh of [trunk,leaves]){mesh.count=0;mesh.frustumCulled=false;mesh.castShadow=detail;mesh.receiveShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(mesh);}
    this.batches.push({shape,lod,wood:trunk,leaves});
   }
@@ -106,6 +112,7 @@ export class MatureTreeLayer {
   // Spend the existing original-model budget on what is visible on the phone.
   // Trees behind the camera must not force visible broadleaf trees to use the
   // generated canopy; cypress/upright profiles keep their existing proportions.
+  this.crown?.begin();
   const originalIds=new Set<string>(),nextMediumIds=new Set<string>();let bridged=0,planeTrunks=0;
   for(const t of trees){
    const distance=Math.hypot(t.x-viewer.x,t.z-viewer.z);
@@ -121,12 +128,12 @@ export class MatureTreeLayer {
    if(originalIds.size>=importedTreeBudget(battery))break;
    if(isPlane){
     this.plane?.request();
-    if(this.plane?.add(t,battery)){originalIds.add(t.id);planeTrunks++;}
+    if(this.plane?.add(t,battery)){originalIds.add(t.id);this.crown?.add(t);planeTrunks++;}
     continue;
    }
    const useMedium=useMediumTree(distance,this.mediumIds.has(t.id),battery);
    const level=selectImportedTree(t,battery,useMedium,this.bridgeCloseTreeDetail,this.imported,this.mediumImported);
-   if(level)originalIds.add(t.id);
+   if(level){originalIds.add(t.id);this.crown?.add(t);}
    if(level==='medium')nextMediumIds.add(t.id);
    if(level==='bridge')bridged++;
   }
@@ -159,13 +166,18 @@ export class MatureTreeLayer {
    if(b.wood.count>=b.wood.instanceMatrix.count)continue;
    this.dummy.position.set(t.x,t.y??.12,t.z);this.dummy.scale.set(t.crown,t.height,t.crown);this.dummy.rotation.set(0,t.seed*2.399,0);this.dummy.updateMatrix();
    b.wood.setMatrixAt(b.wood.count++,this.dummy.matrix);b.leaves.setMatrixAt(b.leaves.count,this.dummy.matrix);
-   this.color.setHSL(.235+(t.seed%5)*.008,.2+(t.seed%4)*.02,.62+(t.seed%6)*.025);b.leaves.setColorAt(b.leaves.count++,this.color);
+   // The painted sprays already carry their own shade. Avoid applying the
+   // darker, plain-geometry tint a second time at the 3D/card transition.
+   const lightness=this.crown&&lod<2?.84:.62;
+   this.color.setHSL(.235+(t.seed%5)*.008,.2+(t.seed%4)*.02,lightness+(t.seed%6)*.025);
+   b.leaves.setColorAt(b.leaves.count++,this.color);
   }
   this.distanceIds=nextDistanceIds;
   this.distanceLayers?.forEach(layer=>layer.end());
   this.group.userData.sourceDistantBroadleafTrunks=this.distanceLayers?.reduce((count,layer)=>count+layer.mesh.count,0)??0;
   if(this.distanceLayers)this.group.userData.sourceDistantProfiles=Object.fromEntries(
     this.distanceLayers.map(layer=>[layer.profileId,layer.mesh.count]));
+  this.crown?.end();
   this.imported.end();this.mediumImported.end();this.plane?.end();this.mediumIds=nextMediumIds;
   this.group.userData.importedTrunks=originalIds.size;
   this.group.userData.planeProfileTrunks=planeTrunks;
@@ -178,10 +190,10 @@ export class MatureTreeLayer {
   }
  }
  retire(){this.dead=true;}
- dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.distanceLayers?.forEach(layer=>layer.dispose());this.imported.dispose();this.mediumImported.dispose();this.plane?.dispose();this.mediumIds.clear();this.group.removeFromParent();this.batches.forEach(b=>{b.wood.dispose();b.leaves.dispose();b.wood.geometry.dispose();b.leaves.geometry.dispose();});this.materials.forEach(m=>m.dispose());this.texture.dispose();this.group.clear();}
+ dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.distanceLayers?.forEach(layer=>layer.dispose());this.imported.dispose();this.mediumImported.dispose();this.plane?.dispose();this.mediumIds.clear();this.group.removeFromParent();this.batches.forEach(b=>{b.wood.dispose();b.leaves.dispose();b.wood.geometry.dispose();b.leaves.geometry.dispose();});this.materials.forEach(m=>m.dispose());if(this.crown)this.crown.dispose();else this.texture.dispose();this.group.clear();}
 }
 
-function treeGeometry(shape:string,detail:boolean){
+function treeGeometry(shape:string,detail:boolean,leafSprays:boolean){
  const wood:T.BufferGeometry[]=[],leaves:T.BufferGeometry[]=[];
  const umbrella=shape==='umbrella',column=shape==='column',garden=shape==='garden';
  const trunkTop=umbrella?.77:column?.8:garden?.49:.64;
@@ -203,6 +215,14 @@ function treeGeometry(shape:string,detail:boolean){
     const theta=hash(i*81+j*3)*Math.PI*2,sy=hash(i*57+j*7)*2-1,sr=Math.sqrt(1-sy*sy),rr=.45+hash(i*45+j)*.55;
     const g=new T.PlaneGeometry(rx*.77,ry*.8);g.rotateX(hash(i*23+j)*Math.PI);g.rotateY(theta);g.rotateZ(hash(j*19+i)*Math.PI);
     g.translate(x+Math.cos(theta)*rx*rr*sr,y+sy*ry*rr,z+Math.sin(theta)*rx*rr*sr);leaves.push(g);
+   }
+  }else if(leafSprays){
+   // Mid-range and battery crowns use three angled sprays instead of
+   // opaque polyhedra. Six triangles per cluster, down from twenty.
+   for(let j=0;j<3;j++){
+    const g=new T.PlaneGeometry(rx*1.96,ry*1.9);
+    g.rotateX(j*.55-.55);g.rotateY(a+j*Math.PI/3);
+    g.translate(x,y,z);leaves.push(g);
    }
   }else{
    const g=new T.IcosahedronGeometry(1,0);g.scale(rx,ry,rx*.86);g.translate(x,y,z);leaves.push(g);
