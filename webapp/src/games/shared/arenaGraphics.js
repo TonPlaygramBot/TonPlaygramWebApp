@@ -1,5 +1,40 @@
-// Both surfaces are generated once at mount. Text stays in the world and
-// shares depth with the spectators, even in the games with orbit cameras.
+// Use the same artwork as RoomSelector. The two canvas atlases share a single
+// pending decode and never hold up the first playable frame.
+export const TPG_ICON = '/assets/icons/file_00000000362481f7978631c42572193f.png';
+let pending;
+function applyLogo(texture, ctx, marks) {
+  if (!marks.length || typeof Image === 'undefined') return;
+  const icon = pending || new Image();
+  const detach = () => {
+    icon.removeEventListener('load', stamp);
+    icon.removeEventListener('error', detach);
+    texture.removeEventListener('dispose', detach);
+  };
+  function stamp() {
+    detach();
+    ctx.save();
+    for (const { transform, size, alpha } of marks) {
+      ctx.setTransform(transform);
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(icon, -size/2, -size/2, size, size);
+    }
+    ctx.restore();
+    texture.needsUpdate = true;
+  }
+  icon.addEventListener('load', stamp);
+  icon.addEventListener('error', detach);
+  texture.addEventListener('dispose', detach);
+  if (!pending) {
+    pending = icon;
+    const release = () => { if (pending === icon) pending = null; };
+    icon.onload = icon.onerror = release;
+    icon.decoding = 'async';
+    icon.src = TPG_ICON;
+  }
+}
+
+// Branding and architectural finishes are baked once per scene. The offset
+// white corner of the atlas stays unprinted for untextured vertex colours.
 const tau = 2 * Math.PI;
 function drawMap(T, width, height, draw) {
   const canvas = typeof document !== 'undefined' && document.createElement('canvas');
@@ -7,100 +42,121 @@ function drawMap(T, width, height, draw) {
   if (!ctx || !ctx.createRadialGradient) return null;
   canvas.width = width;
   canvas.height = height;
-  draw(ctx);
+  const marks = [];
+  function emblem(x, y, size) {
+    ctx.save();
+    ctx.translate(x, y);
+    const glow = ctx.createRadialGradient(0,0,0,0,0,.77*size);
+    glow.addColorStop(.45,'#ffbe473d');
+    glow.addColorStop(1,'#ffb33500');
+    ctx.fillStyle = glow;
+    ctx.fillRect(-size,-size,size*2,size*2);
+    ctx.beginPath();
+    ctx.arc(0,0,.44*size,0,tau);
+    ctx.fillStyle = '#073644';
+    ctx.fill();
+    ctx.strokeStyle = '#fdc458';
+    ctx.lineWidth = .04*size;
+    ctx.stroke();
+    ctx.fillStyle = '#ffdc78';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '900 '+(.7*size)+'px Arial, sans-serif';
+    ctx.fillText('G',0,.045*size);
+    marks.push({transform:ctx.getTransform(),size,alpha:ctx.globalAlpha});
+    ctx.restore();
+  }
+  draw(ctx, emblem);
   const texture = new T.CanvasTexture(canvas);
   texture.colorSpace = T.SRGBColorSpace;
   texture.anisotropy = 4;
+  applyLogo(texture, ctx, marks);
   return texture;
 }
 
-function emblem(c,x,y,scale) {
-  c.save();
-  c.translate(x,y);
-  c.scale(scale,scale);
-  c.fillStyle='#55ffdf';
-  c.beginPath();
-  c.moveTo(-46,-33); c.lineTo(46,-33); c.lineTo(33,-13);
-  c.lineTo(7,-13); c.lineTo(-17,28); c.closePath(); c.fill();
-  c.fillStyle='#fff';
-  c.beginPath();
-  c.moveTo(10,-5); c.lineTo(30,-5); c.lineTo(-4,46); c.lineTo(-14,31);
-  c.closePath(); c.fill();
-  c.restore();
-}
-
-function brand(c,x,y,size) {
+function brand(c,emblem,x,y,size) {
   c.save();
   c.translate(x,y);
   c.scale(size,size);
-  emblem(c,-409,-5,1.46);
+  emblem(-402,-4,122);
   c.textAlign='left';
   c.textBaseline='middle';
   c.font='italic 900 106px Arial, sans-serif';
   c.fillStyle='#f7ffff';
-  c.fillText('TonPlayGram',-330,0,729);
+  c.fillText('TonPlayGram',-320,0,729);
   c.restore();
 }
 
 export function ribbonMap(T,game) {
-  // Four 1024x128 strips share a sampler. The unused corner is a white
-  // texel for all the baked vertex colours in the same draw call.
-  return drawMap(T,1024,512,c=>{
+  return drawMap(T,1024,512,(c,emblem)=>{
     for (let i=0;i<4;i++) {
       c.save();
       c.translate(0,128*i);
       const g=c.createLinearGradient(0,0,1024,0);
-      for (const [v,t] of [[0,'#09192b'],[.34,'#16334a'],[.7,'#0e2039'],[1,'#102336']])g.addColorStop(v,t);
+      for (const [v,t] of [[0,'#061620'],[.28,'#124057'],[.7,'#0c253f'],[1,'#05151f']])g.addColorStop(v,t);
       c.fillStyle=g;
       c.fillRect(0,0,1024,128);
-      c.fillStyle='#468bb13d';
+      c.fillStyle='#7baaca32';
       for(let x=0;x<1024;x+=8) for(let y=0;y<128;y+=8)c.fillRect(x,y,2,2);
-      for(const sign of [-1,1]){
-        c.save();
-        c.translate(sign>0?0:1024,64);
-        c.scale(sign,1);
-        for(let j=0;j<4;j++){
-          c.strokeStyle=['#d8fffb','#51decb','#199fad','#145e72'][j];
-          c.lineWidth=8;
-          c.beginPath(); c.moveTo(18+j*17,-36); c.lineTo(33+j*17,0);
-          c.lineTo(18+j*17,36); c.stroke();
-        }
-        c.restore();
+      emblem(90,64,112);
+      c.fillStyle='#e4ba72';
+      c.fillRect(173,29,3,70);
+      for(let j=0;j<3;j++) {
+        c.fillStyle=['#197178','#37b4ab','#9bffeb'][j];
+        c.fillRect(939+j*16,32+j*7,6,64-j*14);
       }
       c.textAlign='center'; c.textBaseline='middle';
-      if(i===0) brand(c,541,67,.93);
-      if(i===1) {
-        c.fillStyle='#f8ce83';c.font='800 72px Arial, sans-serif';
-        c.fillText(game.toUpperCase(),512,68,788);
-      }
-      if(i===2) {
-        brand(c,398,67,.61);
-        c.fillStyle='#5bffe1';
-        c.font='900 60px Arial, sans-serif';
-        c.fillText('ARENA',776,67,230);
-      }
-      if(i===3) {
-        c.fillStyle='#9affee'; c.font='900 76px Arial, sans-serif';
-        c.fillText('A  R  E  N  A',512,67);
+      if (i===0 || i===2) {
+        c.fillStyle='#fff';
+        c.font=i===0?'italic 900 102px Arial, sans-serif':'italic 900 72px Arial, sans-serif';
+        c.fillText('TonPlayGram',i===0?552:440,69,i===0?696:454);
+        if (i===2) {
+          c.font='900 62px Arial, sans-serif';
+          c.fillStyle='#7affe4';
+          c.fillText('ARENA',796,68,207);
+        }
+      } else {
+        c.fillStyle=i===1?'#ffe0a0':'#edffff';
+        c.font='900 78px Arial, sans-serif';
+        c.fillText(i===1?game.toUpperCase():'A  R  E  N  A',552,68,690);
       }
       c.restore();
     }
     c.fillStyle='#fff';c.fillRect(0,0,11,11);
   });
 }
-
 export function floorMap(T,game) {
-  return drawMap(T,1024,1024,c=>{
+  return drawMap(T,1024,1024,(c,emblem)=>{
     c.translate(512,512);
     const g=c.createRadialGradient(-30,-42,25,0,0,512);
     for(const [v,t] of [[0,'#101522'],[.36,'#202c3c'],[.76,'#222f40'],[.88,'#111c2b'],[1,'#0b1727']])g.addColorStop(v,t);
     c.fillStyle=g;c.fillRect(-512,-512,1024,1024);
-    let seed=194;
-    for(let i=0;i<34000;i++) {
-      seed=(Math.imul(seed,1664525)+1013904223)>>>0;
-      c.fillStyle=i%2?'#ffffff0a':'#00000018';
-      c.fillRect((seed&1023)-512,((seed>>10)&1023)-512,1+((seed>>20)&3),1);
+    // Pools of light beneath the two suspended rings and amber stair lamps.
+    // Remain part of the competition floor even without dynamic shadows.
+    for(let i=0;i<16;i++){
+      c.rotate(tau/16);
+      c.save();
+      c.translate(0,442);
+      c.scale(.64,1.5);
+      const spill=c.createRadialGradient(0,0,0,0,0,119);
+      spill.addColorStop(0,i%2?'#ffbf622e':'#71e8ff34');
+      spill.addColorStop(1,'#42829b00');
+      c.fillStyle=spill;
+      c.fillRect(-120,-120,240,240);
+      c.restore();
     }
+    // A tiled grain avoids tens of thousands of canvas calls on entry.
+    const grain=document.createElement('canvas');
+    grain.width=grain.height=128;
+    const gc=grain.getContext('2d');
+    let seed=194;
+    for(let i=0;i<532;i++) {
+      seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+      gc.fillStyle=i%2?'#ffffff0a':'#00000018';
+      gc.fillRect(seed&127,(seed>>10)&127,1+((seed>>20)&3),1);
+    }
+    c.fillStyle=c.createPattern(grain,'repeat');
+    c.fillRect(-512,-512,1024,1024);
     function ring(r,line,colour,span=tau) {
       c.strokeStyle=colour;c.lineWidth=line;
       c.beginPath();c.arc(0,0,r,0,span);c.stroke();
@@ -117,7 +173,7 @@ export function floorMap(T,game) {
       if(i%2) {
         c.textBaseline='middle'; c.textAlign='center'; c.font='800 30px Arial, sans-serif';
         c.fillStyle='#94b2c6'; c.fillText(game.toUpperCase(),0,350,268);
-      } else brand(c,8,350,.315);
+      } else brand(c,emblem,8,350,.34);
     }
     c.globalAlpha=1;
     ring(489,28,'#071122');

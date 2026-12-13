@@ -6710,9 +6710,6 @@ async function loadSeatedHumanTemplate(renderer = null, humanOption = HUMAN_CHAR
         const imageCache = new Map();
         for (const url of urls) {
           try {
-            // Give remote GLB/GLTF + textures a little extra time before switching to fallback URL.
-            // eslint-disable-next-line no-await-in-loop
-            await new Promise((resolve) => globalThis.setTimeout(resolve, 120));
             // The May 11 texture-safe path loads the authored GLB/GLTF first.
             // That keeps ReadyPlayer/Poly Haven material slots, UV transforms,
             // texture color spaces, and WebGL sampler settings unchanged.
@@ -6769,7 +6766,33 @@ async function loadSeatedHumanTemplate(renderer = null, humanOption = HUMAN_CHAR
       })()
     );
   }
-  return seatedHumanTemplatePromiseById.get(optionId);
+  const pending = seatedHumanTemplatePromiseById.get(optionId);
+  try {
+    return await pending;
+  } catch (error) {
+    // A transient load failure must not poison the next match.
+    if (seatedHumanTemplatePromiseById.get(optionId) === pending) {
+      seatedHumanTemplatePromiseById.delete(optionId);
+    }
+    throw error;
+  }
+}
+
+function loadLudoSeats(renderer, indices, isCancelled) {
+  // Start each distinct model with the chair. Repeated selections share
+  // a cached promise, and Promise.all keeps the physical seat order.
+  return Promise.all(indices.map(async (humanIndex, playerIndex) => {
+    const humanOption = HUMAN_CHARACTER_OPTIONS[humanIndex] ?? HUMAN_CHARACTER_OPTIONS[0];
+    try {
+      const humanTemplate = await loadSeatedHumanTemplate(renderer, humanOption);
+      return humanTemplate;
+    } catch (error) {
+      if (isCancelled()) return null;
+      console.warn('Ludo seat unavailable', playerIndex, humanOption?.id, error);
+      if (humanOption === HUMAN_CHARACTER_OPTIONS[0]) return null;
+      return loadSeatedHumanTemplate(renderer, HUMAN_CHARACTER_OPTIONS[0]).catch(() => null);
+    }
+  }));
 }
 
 function spinDice(
@@ -6983,6 +7006,44 @@ function disposeBoardGroup(group) {
       });
     }
   });
+}
+
+function paintTurnIndicator(indicator, color) {
+  const material = Array.isArray(indicator?.material) ? indicator.material[0] : indicator?.material;
+  if (!material) return;
+  material.color.set(color);
+  material.emissive?.copy(material.color).multiplyScalar(0.3);
+}
+
+// A cosmetic change must not replace the live match, invalidate online
+// callbacks, start a new roll, or jump a moving token back to its rail.
+function applyPendingBoardSkin(arena, state, die, busy) {
+  if (!arena?.pendingBoardSkin || !state || !die || busy || state.animation || die.userData.isRolling) return false;
+  const { group, data } = arena.pendingBoardSkin;
+  arena.pendingBoardSkin = null;
+  const previous = arena.boardGroup;
+  group.position.copy(previous.position);
+  group.quaternion.copy(previous.quaternion);
+  group.scale.copy(previous.scale);
+  data.tokens.forEach((row, player) => row.forEach((token, index) => {
+    const current = state.tokens[player][index];
+    token.position.copy(current.position);
+    if (current.userData.isSelectable) setTokenHighlight(token, true);
+  }));
+
+  // Preserve the same die, including its physical face, transition and
+  // per-seat transforms. Dispose the unused new die with the retired board.
+  previous.add(data.dice);
+  group.add(die);
+  previous.removeFromParent();
+  arena.tableInfo.group.add(group);
+  arena.boardGroup = group;
+  state.tokens = data.tokens;
+  state.trackTiles = data.trackTiles;
+  state.homeColumnTiles = data.homeColumnTiles;
+  state.turnIndicator = data.turnIndicator;
+  disposeBoardGroup(previous);
+  return true;
 }
 
 function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlineContext = null, onlinePlayers = [] }) {
@@ -7847,11 +7908,6 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       if (!arena?.arenaGroup || !renderer) return null;
       const token = ++tableBuildTokenRef.current;
       const previous = arena.tableInfo;
-      const boardGroup = arena.boardGroup;
-      if (boardGroup && previous?.group) {
-        previous.group.remove(boardGroup);
-      }
-      previous?.dispose?.();
 
       let tableInfo = null;
 
@@ -7898,6 +7954,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
             getInnerRadius: () => radius * 0.72
           };
         } catch (error) {
+          if (tableBuildTokenRef.current !== token) return null;
           console.warn('Failed to load Poly Haven table', error);
         }
       }
@@ -7929,11 +7986,15 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       arena.tableThemeId = tableTheme?.id || 'murlan-default';
       updateTokenSurfaceOffset(arena.tableThemeId);
 
+      // Keep the previous table visible throughout the download. Reparent
+      // the live board before releasing its old table's GPU resources.
+      const boardGroup = arena.boardGroup;
       if (boardGroup) {
         boardGroup.position.set(0, tableInfo.surfaceY + BOARD_GROUP_SURFACE_OFFSET, 0);
         applyBoardGroupScale(boardGroup, tableInfo);
         tableInfo.group.add(boardGroup);
       }
+      previous?.dispose?.();
 
       groundArenaToFloor({ preserveView: true });
       return tableInfo;
@@ -7955,7 +8016,10 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       };
       const token = ++chairBuildTokenRef.current;
       const chairBuild = await buildChairTemplate(stoolTheme, renderer, textureOptions);
-      if (chairBuildTokenRef.current !== token || !chairBuild) return;
+      if (chairBuildTokenRef.current !== token || !chairBuild) {
+        disposeChairAssets(chairBuild?.chairTemplate, chairBuild?.materials);
+        return;
+      }
 
       arena.chairs.forEach(({ group }) => {
         const previous = group?.userData?.chairModel;
@@ -7987,6 +8051,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         group.userData.chairModel = clone;
       });
       groundArenaToFloor({ preserveView: true });
+      return true;
     },
     [groundArenaToFloor, textureResolutionStack]
   );
@@ -8379,18 +8444,8 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
   };
 
   const updateTurnIndicator = (player, immediate = false) => {
-    const indicator = turnIndicatorRef.current;
-    if (!indicator) return;
-    const material = Array.isArray(indicator.material)
-      ? indicator.material[0]
-      : indicator.material;
-    if (!material) return;
     const activeColors = playerColorsRef.current || DEFAULT_PLAYER_COLORS;
-    const color = new THREE.Color(activeColors[player]);
-    material.color.set(color);
-    if (material.emissive) {
-      material.emissive.set(color.clone().multiplyScalar(0.3));
-    }
+    paintTurnIndicator(turnIndicatorRef.current, activeColors[player]);
     moveDiceToRail(player, immediate);
   };
 
@@ -8749,61 +8804,35 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     const tableFinishChanged = previousAppearance.tableFinish !== safe.tableFinish;
     const tableClothChanged = previousAppearance.tableCloth !== safe.tableCloth;
     const stoolChanged = qualityChanged || arena.chairThemeId !== stoolTheme.id || !arena.chairs?.length;
-    const refreshBoardTokens = async () => {
-      const arenaState = arenaRef.current;
-      if (!arenaState?.tableInfo?.group) return;
-      const nextBoardGroup = new THREE.Group();
-      nextBoardGroup.position.set(0, arenaState.tableInfo.surfaceY + BOARD_GROUP_SURFACE_OFFSET, 0);
-      applyBoardGroupScale(nextBoardGroup, arenaState.tableInfo);
-      nextBoardGroup.rotation.y = BOARD_ROTATION_Y;
-      arenaState.tableInfo.group.add(nextBoardGroup);
-
-      const boardData = await buildLudoBoard(
-        nextBoardGroup,
-        activePlayerCount,
-        nextColors,
-        tokenStyleOption,
-        tokenPieceByPlayer,
-        rendererRef.current
-      );
-      if (arenaState.boardGroup) {
-        arenaState.tableInfo.group.remove(arenaState.boardGroup);
-        disposeBoardGroup(arenaState.boardGroup);
-      }
-      arenaState.boardGroup = nextBoardGroup;
-      diceRef.current = boardData.dice;
-      turnIndicatorRef.current = boardData.turnIndicator;
-      configureDiceAnchors({
-        dice: boardData.dice,
-        boardGroup: nextBoardGroup,
-        chairs: arenaState.chairs,
-        tableInfo: arenaState.tableInfo
-      });
-      moveDiceToRail(0, true);
-      updateTurnIndicator(0, true);
-      stateRef.current = {
-        paths: boardData.paths,
-        startPads: boardData.startPads,
-        homeColumns: boardData.homeColumns,
-        goalSlots: boardData.goalSlots,
-        tokens: boardData.tokens,
-        turnIndicator: boardData.turnIndicator,
-        trackTiles: boardData.trackTiles,
-        homeColumnTiles: boardData.homeColumnTiles,
-        progress: Array.from({ length: activePlayerCount }, () => Array(4).fill(-1)),
-        turn: 0,
-        winner: null,
-        animation: null
-      };
-      setUi({ turn: 0, status: 'Your turn — dice rolling soon', dice: null, winner: null, turnCycle: 0 });
-      updateTokenStacks();
-      applyRailLayout();
-      if (!onlineContextRef.current?.tableId) scheduleHumanAutoRoll();
-      else if (pendingOnlineStateRef.current) applyOnlineStateRef.current(pendingOnlineStateRef.current);
-    };
+    if (paletteChanged || tokenStyleChanged || tokenPieceChanged) {
+      // Build off-scene. Resolve competing menu choices in selection order,
+      // even if an older request is still fetching its token models.
+      const request = {};
+      arena.boardSkinRequest = request;
+      disposeBoardGroup(arena.pendingBoardSkin?.group);
+      arena.pendingBoardSkin = null;
+      const group = new THREE.Group();
+      buildLudoBoard(group, activePlayerCount, nextColors, tokenStyleOption, tokenPieceByPlayer, rendererRef.current)
+        .then((data) => {
+          if (arenaRef.current !== arena || arena.boardSkinRequest !== request) {
+            disposeBoardGroup(group);
+            return;
+          }
+          arena.pendingBoardSkin = { group, data };
+        })
+        .catch((error) => {
+          disposeBoardGroup(group);
+          console.warn('Unable to change Ludo token appearance', error);
+        });
+    }
 
     playerColorsRef.current = nextColors;
     appearanceRef.current = safe;
+
+    // A user can switch back to the displayed model before its replacement
+    // resolves. Invalidate pending changes even when no rebuild is needed.
+    tableBuildTokenRef.current += 1;
+    chairBuildTokenRef.current += 1;
 
     const woodOption = tableFinish?.woodOption ?? DEFAULT_WOOD_OPTION;
     const clothOption = tableCloth;
@@ -8822,8 +8851,8 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
           : null;
 
       if (tableChanged) {
-        await rebuildTable(tableTheme, tableFinish, tableCloth);
-        arena.textureResolutionKey = textureResolutionKey;
+        const table = await rebuildTable(tableTheme, tableFinish, tableCloth);
+        if (!table || arenaRef.current !== arena) return;
         if (arena.tableInfo) {
           if (!arena.boardLookTarget) {
             arena.boardLookTarget = new THREE.Vector3();
@@ -8835,7 +8864,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
           applyBoardGroupScale(arena.boardGroup, arena.tableInfo);
           configureDiceAnchors({ tableInfo: arena.tableInfo, boardGroup: arena.boardGroup, chairs: arena.chairs });
           const currentTurn = stateRef.current?.turn ?? 0;
-          moveDiceToRail(currentTurn, true);
+          if (!diceRef.current?.userData.isRolling) moveDiceToRail(currentTurn, true);
         }
       } else if (arena.tableInfo?.materials && (tableFinishChanged || tableClothChanged)) {
         applyTableMaterials(arena.tableInfo.materials, { woodOption, clothOption, baseOption }, rendererRef.current);
@@ -8845,12 +8874,11 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         const lockedSeatCameraBeforeSwap = cameraSeatLockPositionRef.current?.isVector3
           ? cameraSeatLockPositionRef.current.clone()
           : null;
-        const preservedTurn = stateRef.current?.turn ?? 0;
-        await rebuildChairs(stoolTheme);
-        arena.textureResolutionKey = textureResolutionKey;
+        const updated = await rebuildChairs(stoolTheme);
+        if (!updated || arenaRef.current !== arena) return;
+        const currentTurn = stateRef.current?.turn ?? 0;
         configureDiceAnchors({ tableInfo: arena.tableInfo, boardGroup: arena.boardGroup, chairs: arena.chairs });
-        moveDiceToRail(preservedTurn, true);
-        updateTurnIndicator(preservedTurn, true);
+        if (!diceRef.current?.userData.isRolling) moveDiceToRail(currentTurn, true);
         if (LUDO_CAMERA_SEAT_LOCK_ENABLED) {
           cameraSeatLockPositionRef.current = lockedSeatCameraBeforeSwap || cameraRef.current?.position?.clone?.() || null;
         }
@@ -8877,29 +8905,23 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       }
 
       if (qualityChanged) {
+        arena.textureResolutionKey = textureResolutionKey;
         seatedHumanActorsRef.current?.forEach((entry) => applyModelQualityToObject(entry?.actor));
         parkedCaptureVehiclesRef.current?.forEach((entry) => {
           applyModelQualityToObject(entry?.weaponRack);
           applyModelQualityToObject(entry?.weaponHolder);
         });
       }
-
-      if (paletteChanged || tokenStyleChanged || tokenPieceChanged) {
-        await refreshBoardTokens();
-      }
     })();
   }, [
     appearance,
     activePlayerCount,
     aiLoadoutByPlayer,
-    applyRailLayout,
+    configureDiceAnchors,
     ensureAppearanceUnlocked,
     rebuildChairs,
     rebuildTable,
-    players,
-    scheduleHumanAutoRoll,
-    textureResolutionKey,
-    updateTurnIndicator
+    textureResolutionKey
   ]);
 
   useEffect(() => {
@@ -9065,6 +9087,10 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
           renderer,
           textureOptions
         );
+        if (cancelled) {
+          disposeObjectResources(model);
+          return;
+        }
         stripTableBase(model);
         const tableGroup = new THREE.Group();
         tableGroup.add(model);
@@ -9087,6 +9113,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
           getInnerRadius: () => radius * 0.72
         };
       } catch (error) {
+        if (cancelled) return;
         console.warn('Failed to load Poly Haven table', error);
       }
     }
@@ -9160,8 +9187,18 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     fit();
     applyCameraViewMode(false);
 
-    const chairBuild = await buildChairTemplate(stoolTheme, renderer, textureOptions);
-    if (cancelled || !chairBuild) return;
+    const seatIndices = Array.from({ length: activePlayerCount }, (_, playerIndex) =>
+      playerIndex > 0 ? aiLoadoutByPlayer[playerIndex]?.humanCharacterIndex ?? 0 : initialAppearance.humanCharacter ?? 0
+    );
+    const [chairBuild, humanTemplates] = await Promise.all([
+      buildChairTemplate(stoolTheme, renderer, textureOptions),
+      loadLudoSeats(renderer, seatIndices, () => cancelled)
+    ]);
+    if (cancelled || !chairBuild) {
+      disposeChairAssets(chairBuild?.chairTemplate, chairBuild?.materials);
+      tableInfo.dispose?.();
+      return;
+    }
     const chairTemplate = chairBuild.chairTemplate;
     const chairMaterials = chairBuild.materials;
     const preserveChairMats = chairBuild.preserveOriginal ?? shouldPreserveChairMaterials(stoolTheme);
@@ -9203,18 +9240,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         (SEATED_HUMAN_TARGET_HEIGHT / Math.max(SEATED_HUMAN_BASE_HEIGHT, 0.01)) * SEATED_HUMAN_VISUAL_SCALE_MULTIPLIER;
       for (let playerIndex = 0; playerIndex < chairs.length; playerIndex += 1) {
         const chair = chairs[playerIndex];
-        const humanIndex =
-          playerIndex > 0 ? aiLoadoutByPlayer[playerIndex]?.humanCharacterIndex ?? 0 : appearanceRef.current?.humanCharacter ?? 0;
-        const humanOption = HUMAN_CHARACTER_OPTIONS[humanIndex] ?? HUMAN_CHARACTER_OPTIONS[0];
-        let humanTemplate = null;
-        try {
-          // eslint-disable-next-line no-await-in-loop
-          humanTemplate = await loadSeatedHumanTemplate(renderer, humanOption);
-        } catch (error) {
-          console.warn('AI/human seat model failed, falling back to default seated avatar', playerIndex, humanOption?.id, error);
-          // eslint-disable-next-line no-await-in-loop
-          humanTemplate = await loadSeatedHumanTemplate(renderer, HUMAN_CHARACTER_OPTIONS[0]);
-        }
+        const humanTemplate = humanTemplates[playerIndex];
         if (!humanTemplate) continue;
         const actor = cloneSkeleton(humanTemplate);
         actor.scale.setScalar(baseScale);
@@ -9585,6 +9611,14 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       }
 
       const state = stateRef.current;
+      if (arenaRef.current?.pendingBoardSkin && applyPendingBoardSkin(
+        arenaRef.current, state, diceRef.current,
+        captureFxRef.current || seatedHumanActionRef.current.capturePlayer != null
+      )) {
+        turnIndicatorRef.current = state.turnIndicator;
+        paintTurnIndicator(state.turnIndicator, playerColorsRef.current[state.turn]);
+        updateTokenStacks();
+      }
       // Pulses outlive the movement so the final landing remains visible.
       state?.trackTiles?.forEach((tile) => updateLudoTileGlow(tile, delta));
       state?.homeColumnTiles?.forEach((tiles) => tiles.forEach((tile) => updateLudoTileGlow(tile, delta)));
@@ -9912,6 +9946,8 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
 
     return () => {
       cancelled = true;
+      tableBuildTokenRef.current += 1;
+      chairBuildTokenRef.current += 1;
       onlinePresentationVersionRef.current += 1;
       clearHumanRollTimeout();
       clearTurnAdvanceTimeout();
@@ -9976,6 +10012,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
           }
         });
         disposeChairAssets(arena.chairTemplate, arena.chairMaterials);
+        disposeBoardGroup(arena.pendingBoardSkin?.group);
         arena.venue.dispose();
         arena.tableInfo?.dispose?.();
       }

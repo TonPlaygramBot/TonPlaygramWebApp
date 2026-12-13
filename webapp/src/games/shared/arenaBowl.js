@@ -12,16 +12,18 @@ function batch(T) {
     if(!palette.has(hex)) palette.set(hex,new T.Color(hex).toArray());
     return palette.get(hex);
   }
-  function quad(a,b,c,d,bottom,top=bottom,strip=-1,start=0,stop=1) {
+  function quad(a,b,c,d,bottom,top=bottom,strip=-1,start=0,stop=1,right=bottom,topRight=top) {
     const n=vertices.length/3;
     vertices.push(...a,...b,...c,...d);
-    colours.push(...colour(bottom),...colour(bottom),...colour(top),...colour(top));
+    colours.push(...colour(bottom),...colour(right),...colour(topRight),...colour(top));
     indices.push(n,n+1,n+2,n,n+2,n+3);
     if(strip<0) {
       for(let i=0;i<4;i++) uvs.push(5/1024,1-5/512);
     } else {
       const y=1-strip*.25;
-      uvs.push(start,y-.245,stop,y-.245,stop,y-.006,start,y-.006);
+      // Leave a gutter around the white architecture texel at the top left.
+      const u=.016+start*.968, v=.016+stop*.968;
+      uvs.push(u,y-.245,v,y-.245,v,y-.006,u,y-.006);
     }
   }
   function band(radius,y,height,a,b,base,tip=base,strip=-1,out=radius,steps=12) {
@@ -41,14 +43,27 @@ function batch(T) {
     m.name=name;
     return m;
   }
-  return {quad,band,mesh};
+  // Bake the falloff of a recessed downlight into the wall panels. Each
+  // source has a bright neck and a wider, softer pool at the bottom.
+  function wash(r, y, h, centre, width, warm) {
+    const neck=warm?0xffdfae:0xbdefff, edge=0x112337;
+    const spill=warm?0x744527:0x17536c;
+    for (const sign of [-1,1]) {
+      const mid=centre+sign*width*.53, end=centre+sign*width;
+      quad(polar(r,centre,y),polar(r,mid,y),polar(r,centre+sign*.009,y+h),polar(r,centre,y+h),
+        spill,neck,-1,0,1,warm?0x492f24:0x17445a,neck);
+      quad(polar(r,mid,y),polar(r,end,y),polar(r,end,y+h),polar(r,centre+sign*.009,y+h),
+        warm?0x492f24:0x17445a,neck,-1,0,1,edge,edge);
+    }
+  }
+  return {quad,band,mesh,wash};
 }
 
 function tribune(T,material,angle,id,seats) {
-  const {band,mesh,quad}=batch(T);
+  const {band,mesh,quad,wash}=batch(T);
   const half=TAU/16, a=angle-half,b=angle+half;
   // Perimeter fascia with a recessed toe kick and two fine LED edges.
-  band(5.38,0,.13,a,b,0x101725,0x225664);
+  band(5.38,0,.13,a,b,0x081729,0x216065);
   band(5.38,.13,.025,a,b,0x50ffe4);
   band(5.38,.155,.52,a,b,0xffffff,0xffffff,id%2,5.38);
   band(5.38,.675,.036,a,b,0x76fbe7);
@@ -65,7 +80,7 @@ function tribune(T,material,angle,id,seats) {
     band(r-.46,level,0,a,b,0x405167,0x0d1422,-1,r+.47);
     for(const side of [a,b]) {
       const l=side-edge*.9, h=side+edge*.9;
-      band(r-.46,level,.22,l,h,0x172539,0x445062,-1,r-.46,1);
+      band(r-.46,level,.22,l,h,0x131f2d,0x715339,-1,r-.46,1);
       band(r-.46,level+.22,0,l,h,0x41556b,0x182537,-1,r,1);
       band(r-.47,level+.185,.022,l+.022,h-.022,0xffcf82,0xffebc4,-1,r-.47,1);
     }
@@ -92,11 +107,15 @@ function tribune(T,material,angle,id,seats) {
   band(9.29,3.04,.115,a,b,0x146870,0x8fffee);
   band(9.22,3.16,1.04,a,b,0xffffff,0xffffff,id%2?3:2);
   band(9.22,4.2,.048,a,b,0xffbf6a,0xfff0c4);
-  band(9.21,4.25,1.26,a,b,0x493324,0x0b1526);
+  band(9.21,4.25,1.26,a,b,0x765236,0x0b1526);
   for(let j=0;j<9;j++){
     const t=a+(j+.5)*(b-a)/9;
-    band(9.16,4.36,.93,t-.039,t+.039,0x101a29,0x263b51,-1,9.16,2);
-    band(9.15,5.23,.036,t-.032,t+.032,0xa1cbe1,0xcdf4ff,-1,9.15,1);
+    const warm=j%3===1;
+    band(9.16,4.36,.93,t-.039,t+.039,0x122337,0x172b41,-1,9.16,2);
+    wash(9.14,4.38,.82,t,.038,warm);
+    band(9.11,5.20,.052,t-.016,t+.016,0xffffff,warm?0xffdaa0:0x9adcf2,-1,9.11,1);
+    band(9.08,4.32,.06,t-.042,t+.042,0x142236,0x9ca7ad,-1,9.08,2);
+    band(9.06,4.61,.027,t-.042,t+.042,0x26374b,0x697b8a,-1,9.06,2);
   }
   for(let j=0;j<4;j++){
     const t=a+(b-a)*j/4;
@@ -175,12 +194,14 @@ export function buildGalleries(T,game,root) {
     panel(0,2.8,4.2,4.2,-49,13,0x164052);
     panel(-.01,-.01,1.17,1.22,-49,13,0x57f8e5);
     panel(-.01,-.01,4.04,4.13,-49,13,0xbfe7ff);
-    panel(0,0,4.13,5.25,-49,13,0x182a42,0x081320);
+    panel(0,0,4.13,5.25,-49,13,0x284c65,0x081320);
     panel(0,0,-.08,.32,-49,13,0x101e32,0x2e4059);
     for(let k=0;k<10;k++){
       const left=-49+6.2*k;
       panel(0,0,.32,1.17,left,left+6.2,0xffffff,0xffffff,k%2?2:1);
       panel(-.02,-.02,1.2,4.05,left,left+.13,0x2c4252,0x4c6981);
+      panel(.15,1.9,3.99,3.99,left+.32,left+5.88,0x98c5cf,0xffedc8);
+      panel(2.78,2.78,2.45,4.17,left+.12,left+6.2,0x0e1927,0x365271);
       // Preserve the enclosed end bays. Alternate recessed light boxes.
       if(k<4 || k>8){
         panel(.04,.04,1.2,4.05,left,left+6.2,0x133448,0x0e1927);

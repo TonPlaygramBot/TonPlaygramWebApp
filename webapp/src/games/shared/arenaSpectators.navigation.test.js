@@ -63,3 +63,51 @@ test('gestures are deterministic and applause, cheering and reduced motion reuse
   expect(parent.children).toHaveLength(0);
   for(const release of releases)expect(release).toHaveBeenCalledTimes(1);
 });
+
+test('the full audience varies faces and outfits without exceeding mobile attribute limits',()=>{
+  const crowd = createArenaSpectators(THREE,seats);
+  try {
+    const [mesh] = crowd.group.children;
+    const {attributes} = mesh.geometry;
+    // The instance transform also consumes four attribute locations.
+    expect(Object.keys(attributes).length + 4).toBeLessThanOrEqual(15);
+    const {gesture,detail,complexion} = attributes;
+    const field = (attribute,scale) => Array.from(seats, (_,i)=>Math.floor(attribute.getW(i)*scale));
+    const profiles = field(gesture,1);
+    expect(new Set(profiles)).toEqual(new Set([0,1,2,3,4,5,6,7]));
+    expect(new Set(field(detail,4)).size).toBe(4);
+    expect(new Set(field(complexion,4)).size).toBe(4);
+    const idlePitch = Array.from(seats,(_,i)=>gesture.getZ(i));
+    crowd.update(2,1);
+    expect(field(gesture,1)).toEqual(profiles);
+    expect(Array.from(seats,(_,i)=>gesture.getZ(i))).not.toEqual(idlePitch);
+    expect(gesture.data.array.every(Number.isFinite)).toBe(true);
+    expect(gesture.data.array.byteLength).toBe(240*16*4);
+  } finally { crowd.dispose(); }
+});
+
+test('venue creates one shared portrait atlas and releases its texture once',()=>{
+  const ctx = {
+    addColorStop(){}, createRadialGradient(){ return this; }, fillRect(){}, save(){}, restore(){},
+    translate(){}, scale(){}, beginPath(){}, rect(){}, clip(){}, ellipse(){}, fill(){}, stroke(){}
+  };
+  const canvas = vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(ctx);
+  vi.stubGlobal('Path2D', class {});
+  try {
+    const crowd = createArenaSpectators(THREE,seats);
+    const binding = crowd.group.children[0].material.uniforms.portraitMap;
+    expect(binding.value.isCanvasTexture).toBe(true);
+    expect(binding.value.image.width).toBe(512);
+    const release = vi.spyOn(binding.value,'dispose');
+    crowd.update(2,1);
+    crowd.update(3,0);
+    expect(canvas).toHaveBeenCalledTimes(1);
+    crowd.dispose();
+    crowd.dispose();
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(binding.value).toBeNull();
+  } finally {
+    canvas.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});

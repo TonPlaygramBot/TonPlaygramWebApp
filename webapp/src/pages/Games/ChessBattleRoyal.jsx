@@ -7425,6 +7425,10 @@ function Chess3D({
 
     const normalized = normalizeAppearance(appearance);
     const previousAppearance = arena.lastAppliedAppearance ?? normalized;
+    // Keep the active board in play until its replacement is ready. A second
+    // appearance change may finish before the first model download.
+    let superseded = false;
+    const isCurrentAppearance = () => !superseded && arenaRef.current === arena;
     const boardOrPieceAppearanceChanged =
       previousAppearance.boardColor !== normalized.boardColor ||
       previousAppearance.whitePieceStyle !== normalized.whitePieceStyle ||
@@ -7464,9 +7468,6 @@ function Chess3D({
 
       const rebuildTable = async () => {
         const { boardGroup } = arena;
-        if (boardGroup && arena.tableInfo?.group) {
-          arena.tableInfo.group.remove(boardGroup);
-        }
         const nextTable = await buildTableFromTheme(tableTheme, {
           arena: arena.arenaGroup,
           renderer: arena.renderer,
@@ -7482,7 +7483,7 @@ function Chess3D({
           textureCache: arena.textureCache,
           fallbackTexture: arena.fallbackTexture
         });
-        if (!arenaRef.current) {
+        if (!isCurrentAppearance()) {
           nextTable?.dispose?.();
           return;
         }
@@ -7543,7 +7544,9 @@ function Chess3D({
       };
 
       if (themeChanged || shapeChanged || rotationChanged || !arena.tableInfo) {
-        void rebuildTable();
+        void rebuildTable().catch((error) => {
+          if (isCurrentAppearance()) console.warn('Chess Battle Royal: failed to switch tables', error);
+        });
       } else if (arena.tableInfo?.materials && tableTheme?.source !== 'polyhaven') {
         applyTableMaterials(arena.tableInfo.materials, { woodOption, clothOption, baseOption }, arena.renderer);
       }
@@ -7570,7 +7573,7 @@ function Chess3D({
           fallbackTexture: arena.fallbackTexture
         })
           .then((chairBuild) => {
-            if (!arenaRef.current) {
+            if (!isCurrentAppearance()) {
               disposeChessChairMaterials(chairBuild?.materials);
               return;
             }
@@ -7617,7 +7620,7 @@ function Chess3D({
         )
       )
         .then((templates) => {
-          if (!arenaRef.current) return;
+          if (!isCurrentAppearance()) return;
           const nextActors = [];
           (arena.chairs || []).forEach((chair, playerIndex) => {
             if (!chair?.group) return;
@@ -7686,8 +7689,8 @@ function Chess3D({
     if (shouldSwapPieces) {
       loadPieceSet(RAW_BOARD_SIZE)
         .then((assets) => {
-          if (!arenaRef.current) return;
-          arenaRef.current.applyPieceSetAssets?.(assets, nextPieceSetId, pieceStyleOption);
+          if (!isCurrentAppearance()) return;
+          arena.applyPieceSetAssets?.(assets, nextPieceSetId, pieceStyleOption);
         })
         .catch((error) => {
           console.warn('Chess Battle Royal: failed to swap piece set', error);
@@ -7777,6 +7780,7 @@ function Chess3D({
       arenaRef.current.aiFlag = effectiveAiFlag;
       arenaRef.current.sandTimer = arena.sandTimer;
     }
+    return () => { superseded = true; };
   }, [appearance]);
 
   useEffect(() => {
@@ -7904,12 +7908,15 @@ function Chess3D({
       const playLaughSound = () => playAudio(laughSoundRef, { maxDurationMs: 6000 });
       const chairTheme = mapChairOptionToTheme(chairOption);
       const chairBuild = await buildChessChairTemplate(chairTheme);
-      if (cancelled) return;
+      if (cancelled) {
+        disposeChessChairMaterials(chairBuild?.materials);
+        return;
+      }
       const chairTemplate = chairBuild?.chairTemplate ?? null;
       const chairMaterials = chairBuild?.materials ?? null;
       applyChairThemeMaterials({ chairMaterials }, chairTheme);
       disposers.push(() => {
-        disposeChessChairMaterials(chairMaterials);
+        if (!arenaRef.current) disposeChessChairMaterials(chairMaterials);
       });
 
     // ----- Build scene -----
@@ -8016,6 +8023,12 @@ function Chess3D({
     arena.roomHalfWidth = roomHalfWidth;
     arena.roomHalfDepth = roomHalfDepth;
 
+    aiHumanCharacterOptionRef.current = pickRandomAiHumanCharacterOption(humanCharacterOption);
+    const seatModels = Promise.allSettled(
+      [humanCharacterOption, aiHumanCharacterOptionRef.current].map((option) =>
+        loadSeatedHumanTemplate(option || humanCharacterOption, renderer, maxAnisotropy)
+      )
+    );
     const tableInfo = await buildTableFromTheme(tableTheme, {
       arena,
       renderer,
@@ -8041,6 +8054,8 @@ function Chess3D({
     }
     if (tableInfo?.dispose) {
       disposers.push(() => {
+        // Once published, the arena owns the current table, including swaps.
+        if (arenaRef.current) return;
         try {
           tableInfo.dispose();
         } catch (error) {
@@ -8100,13 +8115,16 @@ function Chess3D({
     seatedHumanMoveActionsRef.current.forEach((action) => disposeSeatedHumanMoveAction(action));
     seatedHumanMoveActionsRef.current.clear();
     try {
-      aiHumanCharacterOptionRef.current = pickRandomAiHumanCharacterOption(humanCharacterOption);
-      const perSeatOptions = [humanCharacterOption, aiHumanCharacterOptionRef.current];
+      const seats = await seatModels;
+      if (cancelled) return;
       for (let playerIndex = 0; playerIndex < chairs.length; playerIndex += 1) {
         const chair = chairs[playerIndex];
-        const option = perSeatOptions[playerIndex] || humanCharacterOption;
-        const humanTemplate = await loadSeatedHumanTemplate(option, renderer, maxAnisotropy || 1);
-        if (cancelled) return;
+        const seat = seats[playerIndex];
+        if (seat.status === 'rejected') {
+          console.warn('Chess Battle Royal: seat unavailable', playerIndex, seat.reason);
+          continue;
+        }
+        const humanTemplate = seat.value;
         const baseScale =
           humanTemplate?.userData?.seatedHumanScale ?? computeSeatedHumanScale(humanTemplate);
         const seatedYawOffset = Number.isFinite(humanTemplate?.userData?.seatedYawOffset)
@@ -9060,6 +9078,8 @@ function Chess3D({
         arenaGroup: arena,
         tableInfo,
         tableShapeId: tableInfo.shapeId,
+        tableThemeId: arena.tableThemeId,
+        selectedHumanCharacterId: arena.selectedHumanCharacterId,
         boardGroup,
         boardLookTarget,
         chairMaterials,
@@ -10330,6 +10350,9 @@ function Chess3D({
       }
       cameraViewRef.current = null;
       controlsRef.current = null;
+      if (renderer && window.__CHESS_DEBUG__?.renderer === renderer) {
+        delete window.__CHESS_DEBUG__;
+      }
       controls?.dispose();
       renderer?.dispose();
       controls = null;
