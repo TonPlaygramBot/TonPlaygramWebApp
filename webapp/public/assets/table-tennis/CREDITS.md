@@ -1,14 +1,8 @@
 # Table Tennis Royal asset credits
 
-## Shared arenas — CC0
+## TonPlayGram Arena
 
-The same Poly Haven environments selected from `poolRoyaleInventoryConfig.js`:
-
-- Dancing Hall: https://polyhaven.com/a/dancing_hall
-- Colorful Studio: https://polyhaven.com/a/colorful_studio
-- Neon Photostudio: https://polyhaven.com/a/neon_photostudio
-
-Bundled 1K Radiance HDR originals downloaded from `dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/`. License: https://polyhaven.com/license (CC0). The conversation preview embeds reduced 128 × 64 HDR versions.
+The game builds the seating, audience, LED ribbons and reflections locally with Three.js. The three court options select accent colours.
 
 ## New athletes — CC0
 

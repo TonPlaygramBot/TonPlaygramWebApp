@@ -50,15 +50,20 @@ await build({
         (globalThis as any).__ttProbe = {
           read: () => ({ state: structuredClone(frame.current), input: structuredClone(input.current),
             visual: renderer.current?.ball.position.toArray(), webgl: renderer.current?.renderer.constructor.name,
-            models: renderer.current?.actors.map(a => Boolean(a.model)), nativeEnvironment: renderer.current?.scene.environment === null && Boolean(renderer.current?.arena.root), env: renderer.current?.envId,
-            floorOrRail: Boolean(renderer.current?.arena.root.children.some((m:any) => m.geometry?.parameters?.width === 16)),
+            models: renderer.current?.actors.map(a => Boolean(a.model)),
+            nativeEnvironment: Boolean(renderer.current?.arena.root) && (${software}
+              ? renderer.current?.scene.environment === null
+              : renderer.current?.scene.getObjectByName('Audience · seated fans')?.count === 240 && Boolean(renderer.current?.scene.environment)),
+            env: arena,
+            accent: renderer.current?.arena.root.children.find((m:any) => m.geometry?.parameters?.height === 0.025)?.material.color.getHexString(),
+            floorOrRail: Boolean(renderer.current?.arena.root.children.some((m:any) => m.geometry?.parameters?.width === 6.6)),
             backgroundRotation: renderer.current?.scene.backgroundRotation.toArray().slice(0,3),
             arms: renderer.current?.actors.map(a => a.rig?.bones.rightUpperArm?.quaternion.toArray()),
             distinctArms: renderer.current?.actors.map(a => Boolean(a.rig?.right && a.rig?.left && a.rig.right.upper !== a.rig.left.upper)),
             hairFollows: renderer.current?.actors.map(a => a.rig?.followers.length),
             torso: renderer.current?.actors.map(a => a.rig?.bones.spine?.quaternion.toArray()),
             held: renderer.current?.actors.map(a => a.rig?.bones.rightHand ? renderer.current!.stage.worldToLocal(a.rig.bones.rightHand.getWorldPosition(a.paddle.position.clone())).distanceTo(a.paddle.position) : null),
-            envLoaded: renderer.current?.environment?.uuid, actorModels: renderer.current?.actors.map(a => a.model?.uuid) }),
+            envLoaded: renderer.current?.scene.environment?.uuid, actorModels: renderer.current?.actors.map(a => a.model?.uuid) }),
           fresh: (config: any) => createMatch(config),
           load: (s: MatchState) => { cancelGesture(); frame.current = s; input.current = { ...neutralInput(), autoHit: false };
             room.current = null; active.current = true; pauseRef.current = false; setPaused(false); setAuto(false); setView('match'); setScore({ ...s }); },
@@ -164,6 +169,7 @@ try {
   await page.clock.pauseAt(new Date(clockStart.getTime() + 60_000));
   await page.route('http://table-tennis.test/**', async (route) => {
     const p = new URL(route.request().url()).pathname;
+    if (/\.(hdr|exr)$/i.test(p)) errors.push('Unexpected panorama request ' + p);
     try {
       const file = p.startsWith('/assets/')
         ? path.join(root, 'webapp/public') + p
@@ -176,9 +182,7 @@ try {
             ? 'text/css'
             : p.endsWith('.glb')
               ? 'model/gltf-binary'
-              : p.endsWith('.hdr')
-                ? 'application/octet-stream'
-                : 'text/html'
+              : 'text/html'
       });
     } catch {
       await route.fulfill({ status: 404, body: 'Not found' });
@@ -505,6 +509,9 @@ try {
       );
     await page.keyboard.press('Escape');
     await page.clock.runFor(120);
+    const theme = await page.evaluate(() => __ttProbe.read());
+    assert.equal(theme.envLoaded, previous.loaded, 'Changing court colours keeps the same reflection map');
+    assert.equal(theme.accent, {dancingHall:'37d5bc', colorfulStudio:'ffb34b', neonPhotostudio:'ab92ff'}[arena]);
     await capture(`arena-${arena}.png`);
   }
   await load();

@@ -25,3 +25,12 @@ for (const file of games) {
     assert.doesNotMatch(source, /RGBELoader|EXRLoader|\/HDRIs\/|[\w.-]+\.(?:hdr|exr)\b|environmentHdri/i);
   });
 }
+
+test('Tirana reflections and the compact table tennis preview need no panorama', () => {
+  const outdoor = read('src/games/tirana-environment/OutdoorEnvironment.ts');
+  assert.match(outdoor, /pmrem\.fromScene\(/);
+  assert.doesNotMatch(outdoor, /RGBELoader|EXRLoader|\.hdr\b|\.exr\b/i);
+  const packed = read('src/games/tabletennis/preview/packed.ts');
+  assert.match(packed, /export const models:/);
+  assert.equal(packed.includes('export const environments:'), false);
+});
