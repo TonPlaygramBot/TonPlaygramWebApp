@@ -1,7 +1,7 @@
 import { CityPanel, DistrictChoice } from './CityPanel';
 import { actionGoal, cityReadings, supportsWalk } from './cityTour.mjs';
 import { trafficReadings } from './cityTraffic.mjs';
-import { lightPrompt } from './mistLight.mjs';
+import { lightPrompt, lightReadings } from './mistLight.mjs';
 import { starStatus } from './starMist.mjs';
 import { neonActive } from './neon.mjs';
 import { GearBar } from './GearBar';
@@ -67,7 +67,7 @@ export function sessionHUD(s: March) {
   const dx = u.target.x - s.player.x, dz = u.target.z - s.player.z;
   return {
     chorus, contact: s.contact.risk > 0 || (!!s.tour?.walking && (s.contact.distress > 0 || s.contact.marcherRisk > 0)),
-    city: cityReadings(s), traffic: s.tour?.walking ? trafficReadings(s) : null, stars: starStatus(s),
+    city: cityReadings(s), traffic: s.tour?.walking ? trafficReadings(s) : null, stars: starStatus(s), light: lightReadings(s),
     equipped: { ...s.equipped }, armor: s.armor, boost: Math.ceil(s.boost),
     zoom: u.camera.zoom, sprinting: !!s.sprinting, kit: s.duel.player.selected, tags: s.duel.score,
     mode: u.mode, event: eventNames[u.director.event as EventKey], tension: Math.round(u.tension),
@@ -77,7 +77,7 @@ export function sessionHUD(s: March) {
     rounds: u.rounds, progress: u.progress, near: u.near, camera: u.camera.kind, heading: Math.atan2(dx,-dz) - u.camera.yaw,
     meters: Math.round(Math.hypot(dx,dz)), seconds: Math.floor(s.elapsed),
     stamina: Math.round(s.stamina), resolve: Math.round(s.resolve), dodge: u.cooldown <= 0 && s.stamina >= 18,
-    ballReady: ballAvailable(s), prompt: star || u.item.prompt, hint: star ? "★ F · Kamera" : u.item.hint, score: u.item.score,
+    starReady: !!star, ballReady: ballAvailable(s), prompt: star || u.item.prompt, hint: star ? "★ F · Kamera" : u.item.hint, score: u.item.score,
     hit: s.stagger > 0, wet: !!s.wet, warning: s.hazards.some(h => h.age < 0), message: s.gearNoticeTime ? s.gearNotice : s.noticeTime ? s.notice : ''
   };
 }
@@ -105,6 +105,19 @@ function StreetEncounter({ car }: { car: Traffic }) {
         car.canStamp ? 'Gati për ngjyrosje' : Math.cos(car.heading) < .9 ? 'Kthehu nga makina' : 'Afrohu te makina'}
     </small>}
   </aside>;
+}
+
+function MistGuide({ cue }: {cue: NonNullable<Readings['light']>}) {
+  const held = cue.phase === 'held', sent = cue.phase === 'return';
+  const title = sent ? 'Sprint +2 s' : held ? 'Në dorë' :
+    cue.phase === 'cloud' ? cue.glove ? 'Ylli' : 'Mjegull' : cue.source;
+  return <div className="rv-mist-guide" lang="sq" data-phase={cue.phase}>
+    <span><Sparkles size={12} aria-hidden="true" />{title}</span>
+    {!sent && <span>{!held && <>
+      <ArrowUp size={14} aria-hidden="true" style={{transform:'rotate('+cue.heading+'rad)'}}/>
+      {cue.metres} m · </>}{cue.seconds} s</span>}
+    <i style={{transform:'scaleX('+cue.progress+')'}} />
+  </div>;
 }
 
 function StarGuide({ status }: { status: string }) {
@@ -152,7 +165,8 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
           <span aria-label="Kontakte dhe bllokime">{v.chorus.contacts} prekje · {v.chorus.blocks} pritje</span>
         </div>}
         {!spectator && <GearBar equipped={v.equipped} armor={v.armor} />}
-        {v.stars && !spectator && <StarGuide status={v.stars} />}
+        {v.stars && !spectator && !v.light?.glove && <StarGuide status={v.stars} />}
+        {v.light && <MistGuide cue={v.light} />}
         </>}
       </div>
       <div className="rv-live-tools">
@@ -183,7 +197,7 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
         <span>Resolve {v.resolve}</span><i><b style={{width:v.resolve+'%'}} /></i>
         <span>{v.boost ? 'Sprint +' + v.boost + 's' : 'Stamina ' + v.stamina}</span><i><b style={{width:v.stamina+'%'}} /></i>
       </div>
-      <div className="rv-live-items">
+      <div className="rv-live-items" data-star={v.starReady || undefined}>
         {v.prompt && <button disabled={!v.ballReady} onClick={use} aria-keyshortcuts="F"><Hand size={17} />{v.prompt}</button>}
         <small>{v.hint}</small>
       </div>

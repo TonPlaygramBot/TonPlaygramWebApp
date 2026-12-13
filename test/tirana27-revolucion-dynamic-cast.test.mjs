@@ -8,6 +8,7 @@ import { createArcadePose } from '../webapp/src/games/tiranastreets-november/rev
 import { kits, pose } from '../webapp/src/games/tiranastreets-november/revolucion/arcade.mjs';
 import { arcadeGrip } from '../webapp/src/games/tiranastreets-november/revolucion/arcadeGrip.mjs';
 import { ensembleYaw, panelFrame, sampleStreetPose, streetPose } from '../webapp/src/games/tiranastreets-november/revolucion/ensemblePose.mjs';
+import { startLight, signalDuration } from '../webapp/src/games/tiranastreets-november/revolucion/mistLight.mjs';
 import { createDynamicCast } from '../webapp/src/games/tiranastreets-november/revolucion/dynamicCast.ts';
 import { preset, startSession } from '../webapp/src/games/tiranastreets-november/revolucion/session.mjs';
 
@@ -377,7 +378,7 @@ test('Free Protest samples the same officer gestures at distance with bounded no
   const make=await source('albanian-forces/glb/fnsh_officer.glb');
   const officers=['fnsh','shqiponjat','operacionalja'].map(unit=>make(unit));
   const people=Array.from({length:8},(_,i)=>citizen('civilian',i));
-  for (const actor of officers) attachRig(actor,'police');
+  const [read]=officers.map(actor=>attachRig(actor,'police'));
   const scene=new T.Group();
   for (const actor of [...officers,...people]) scene.add(actor.group);
   const march={elapsed:1,player:{x:0,z:0,vx:0,vz:0},session:startSession(preset('free'))};
@@ -417,6 +418,35 @@ test('Free Protest samples the same officer gestures at distance with bounded no
   assert.ok(render(.3)[2]>.9);
   march.session=startSession(preset('free'));
   assert.deepEqual(render(.05),[0,0,0]);
+  // One visible signal borrows a rig even in overview. No ninth key or
+  // second skeleton should be needed to distinguish the event source.
+  const emitter=march.session.crowd.agents.filter(a=>a.unit==='fnsh').at(-1);
+  emitter.duel=pose(-emitter.yaw);
+  const light={...startLight(),phase:'signal',source:'fnsh',emitterId:emitter.id,age:signalDuration};
+  march.duel={light};
+  const before=structuredClone(march);
+  render(.02);
+  assert.equal(officers.filter(rig=>rig.group.visible).length,1);
+  const presenter=officers[0].group;
+  assert.ok(presenter.visible);
+  assert.equal(presenter.position.x,emitter.x);
+  assert.equal(presenter.position.z,emitter.z);
+  const hand=read('wristL');
+  assert.ok(hand.y>read('head').y+.21);
+  render(0);
+  assert.ok(hand.distanceTo(read('wristL'))<1e-7);
+  assert.deepEqual(march,before);
+  light.phase='arrive'; light.age=.1;
+  render(.1);
+  assert.ok(presenter.visible && read('wristL').y>read('head').y);
+  light.age=.5;
+  render(.1);
+  assert.equal(presenter.visible,false);
+  const batches=scene.children.filter(mesh=>mesh.isInstancedMesh && mesh.morphTexture);
+  assert.equal(batches.reduce((n,mesh)=>n+mesh.count,0),march.session.crowd.agents.length);
+  light.phase='signal'; light.source='drone'; light.age=signalDuration;
+  render(.1);
+  assert.equal(presenter.visible,false);
   cast.dispose();
 });
 

@@ -721,3 +721,35 @@ test('M buffers a short kart interaction until the next simulation step and igno
   expect(active()).toBe(-1);
   expect(host.querySelector('.rv-live')).toBeTruthy();
 });
+
+test('Free Protest collects a moving star with a kit selected and returns it once after pause', async () => {
+  const s = await launchFree();
+  key('KeyX');
+  await frame();
+  expect(s.duel.player.selected).toBe('chalk');
+  const before = {...s.duel.player.ammo};
+  s.starMist.glove.taken = true;
+  const l = s.duel.light;
+  Object.assign(l,{phase:'arrive', age:1.29, fromX:0, fromY:4, fromZ:-3, toX:0, toZ:-1});
+  await frame();
+  expect(host.querySelector('.rv-mist-guide').textContent).toContain('Dron');
+  expect(host.querySelector('.rv-live-items button').textContent).toContain('Kap yllin');
+  click('.rv-live-items button');
+  await frame();
+  expect(s.duel.player.selected).toBeNull();
+  expect(l.phase).toBe('held');
+  expect(host.querySelector('.rv-live-items button').textContent).toContain('Lësho yllin');
+  click('[aria-label="Pause"]');
+  const frozen = {...l};
+  await frame(500);
+  expect({...l}).toEqual(frozen);
+  click('.rv-live-pause .rv-primary');
+  await frame();
+  key('KeyF');
+  await frame();
+  expect(l.phase).toBe('return');
+  expect(s.boost).toBeGreaterThan(1.8);
+  expect(s.duel.player.ammo).toEqual(before);
+  expect(s.session.item.phase).toBe('loose');
+  expect(localStorage.getItem(saveKey)).toBe(save);
+});

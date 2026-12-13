@@ -1,6 +1,7 @@
 import type { District } from './districtLife.mjs';
 import { ensembleYaw, joinWeight, panelFrame, sampleStreetPose, streetPose } from './ensemblePose.mjs';
 import { fallPose, posing } from './arcadeGrip.mjs';
+import { starGesture, type startLight } from './mistLight.mjs';
 import type { OfficerContact } from './arcadePose';
 import * as THREE from 'three';
 import { humanoidBones, solveHumanoidLimb } from '../street-career/humanoidRig.mjs';
@@ -9,7 +10,7 @@ import type { CrowdAgent as Agent } from './crowdSim.mjs';
 import type { loadCrowd } from './cast';
 import type { loadPolice } from './police';
 
-type March = { contact?: OfficerContact; elapsed: number; player: {x:number, z:number, vx:number, vz:number}; session?: ReturnType<typeof startSession> | null };
+type March = { contact?: OfficerContact; duel?: { light: ReturnType<typeof startLight> }; elapsed: number; player: {x:number, z:number, vx:number, vz:number}; session?: ReturnType<typeof startSession> | null };
 type Person = ReturnType<Awaited<ReturnType<typeof loadCrowd>>['createPerson']>;
 type Officer = ReturnType<Awaited<ReturnType<typeof loadPolice>>['officer']>;
 
@@ -419,7 +420,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
   const bounds = new THREE.Sphere(new THREE.Vector3(),1.22);
   const poses = Array.from({length:capacity}, (_, i) => ({
     x:0, z:0, phase: i * .618, distance: 0, colour: colour(i), rally: 0, stride: 0, street:streetPose(),
-    slot: undefined as Slot | undefined, selected: false
+    slot: undefined as Slot | undefined, selected: false, beacon: 0
   }));
   const order: Agent[] = [];
   const shadows: {x:number,z:number}[] = [];
@@ -524,14 +525,17 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       // During a release or block prefer a real IK rig over an idle neighbour.
       // Never allocate beyond the existing tier budget on a busy street.
       const performing = a.duel?.action || a.duel?.panelHit || a.duel?.yieldTime;
-      pose.distance = Math.min(distance,eye) * (involved ? .18 : performing ? .34 : pose.slot ? .72 : 1);
+      // The single visible emitter borrows a normal FNSH slot even in
+      // overview. Keep the eight-key atlas and the existing rig budget.
+      pose.beacon = !travelling && a.unit === 'fnsh' ? starGesture(march.duel?.light,a.id) : 0;
+      pose.distance = pose.beacon ? -1 : Math.min(distance,eye) * (involved ? .18 : performing ? .34 : pose.slot ? .72 : 1);
       order.push(a);
     }
     order.sort((a,b) => poses[a.id].distance - poses[b.id].distance);
     const budget = {civilian: light ? 9 : 16, fnsh: light ? 3 : 7, shqiponjat: 2, operacionalja: 2};
     for (const a of order) {
       const pose = poses[a.id];
-      if (farView || pose.distance > (light ? 81 : 196)) break;
+      if ((farView && !pose.beacon) || pose.distance > (light ? 81 : 196)) break;
       if (budget[a.unit] > 0) {
         budget[a.unit]--;
         pose.selected = true;
@@ -556,10 +560,10 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         }
       }
       const cue = pose.street;
-      if (s.mode === 'free' && !travelling) sampleStreetPose(cue,a,s.crowd.agents,march.contact,march.elapsed,dt,calm);
+      if (s.mode === 'free' && !travelling) sampleStreetPose(cue,a,s.crowd.agents,march.contact,march.elapsed,dt,calm,pose.beacon);
       else cue.yaw = ensembleYaw(a);
       const involved = !travelling && (a.id === march.contact?.ownerId || a.id === march.contact?.releasedId || cue.pair || cue.held);
-      const engaged = !!involved || posing(a.duel) || !!a.duel?.panelHit;
+      const engaged = !!involved || !!cue.beacon || posing(a.duel) || !!a.duel?.panelHit;
       const down = calm ? 0 : fallPose(a.duel?.fall);
       const fall = calm || down ? 0 : a.state === 'stumble' ? smoothstep(a.stateTime,0,.42) :
         a.state === 'recover' ? 1 - smoothstep(a.stateTime,.08,.82) : 0;

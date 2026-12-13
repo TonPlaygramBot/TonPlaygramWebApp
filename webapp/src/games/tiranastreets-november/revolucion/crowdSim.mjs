@@ -5,6 +5,7 @@ import { waterContact } from './waterCycle.mjs';
 import { clearPath } from './arcadePhysics.mjs';
 import { readLightCues, lightTarget, limitStep } from './crowdLights.mjs';
 import { crowdCount, crowdLayout, officerCount } from './crowdLayout.mjs';
+import { chooseVisitors, visitBay } from './bayWalk.mjs';
 export { crowdCount, officerCount };
 
 /** @typedef {'idle'|'walk'|'gather'|'chant'|'react'|'contact'|'stumble'|'recover'|'disperse'} CrowdState */
@@ -73,10 +74,12 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0) {
       danger: 10, neighbours: 0, cooldown: 0, impact: 0, slipping: false,
       surge: 0, regroup: 0, challenge: false, nearX: x, nearZ: z, closing: false,
       nearId: -1, contactId: -1, contactTime: 0, playerPress: 0, playerTouch: false,
+      baySide: 0, bayIndex: -1,
       chanting: false, dispersing: false, starBreak: 0, cell: 0, startled: false,
       held: false, heldTime: 0, paired: false
     };
   });
+  chooseVisitors(agents);
   return {
     agents, tick: 0, event: '', heads: new Int16Array(columns * rows), next: new Int16Array(size),
     metrics: { contacts: 0, nearby: 0, stumbles: 0, tension: scale(tension), meanMorale: 75,
@@ -193,7 +196,9 @@ function move(a, frame, dt) {
   const fallen = a.state === 'stumble' || a.state === 'recover' || duel?.fall > 0 || duel?.stun > 0;
   respond(a, dt, intent || fallen || duel?.action || duel?.reach);
   const light = a.lightStep && lightTarget(a,frame.time);
-  const target = light ?? (intent?.moving ? intent : a.goal);
+  const visiting = a.bayIndex >= 0;
+  const bay = a.baySide ? visitBay(a,frame) : undefined;
+  const target = light ?? bay ?? (intent?.moving ? intent : a.goal);
   let dx = target.x - a.x, dz = target.z - a.z;
   if (duel?.withdraw > 0) {
     // Ease into a space behind the moving line without leaving the regular
@@ -227,7 +232,7 @@ function move(a, frame, dt) {
   const blend = 1 - Math.exp(-(fallen ? 3.5 : 6.2) * dt);
   a.vx += (dx * step - a.vx) * blend;
   a.vz += (dz * step - a.vz) * blend;
-  if (light && frame.blockers) limitStep(a,frame.blockers,dt);
+  if ((light || bay || visiting) && frame.blockers) limitStep(a,frame.blockers,dt);
   a.x += a.vx * dt;
   a.z += a.vz * dt;
   constrain(a, frame);
@@ -426,12 +431,13 @@ function react(a, frame, dt) {
   else if (a.dispersing) change(a, 'disperse');
   else if (a.touching || a.paired || duel?.action) change(a, 'contact');
   else if (a.chanting) change(a, 'chant');
-  else if (frame.event === 'gather' || frame.event === 'arrival') change(a, 'gather');
+  else if (a.bayIndex < 0 && (frame.event === 'gather' || frame.event === 'arrival')) change(a, 'gather');
   else change(a, speed2 > .08 ? 'walk' : 'idle');
   const facing = a.lightStep && a.lightStep.end > frame.time && speed2 > .23 ? Math.atan2(-a.vx,-a.vz) :
     duel?.withdraw > 0 ? Math.PI : duel?.action ? -duel.facing : duel?.brain?.looking ? -duel.brain.heading :
     a.surge && a.challenge ? Math.atan2(a.x - a.nearX, a.z - a.nearZ) :
-    speed2 > .23 && !a.touching ? Math.atan2(-a.vx, -a.vz) : a.side < 0 ? Math.PI : 0;
+    speed2 > .23 && !a.touching ? Math.atan2(-a.vx, -a.vz) :
+    a.bayIndex >= 0 ? Math.PI-a.baySide*(.65+.26*Math.sin(frame.time+a.phase)) : a.side < 0 ? Math.PI : 0;
   const turn = facing - a.yaw;
   a.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-6 * dt));
 }

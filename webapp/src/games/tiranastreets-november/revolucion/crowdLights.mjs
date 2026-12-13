@@ -1,3 +1,4 @@
+import {mistRadius} from './mistLight.mjs';
 import {clearPath, sweep} from './arcadePhysics.mjs';
 
 /** @typedef {{x:number,z:number,radius:number,start:number,end:number,ready:number,ring:boolean}} LightStep */
@@ -9,7 +10,8 @@ export function readLightCues(crowd, frame, nearby) {
   const s = frame.blockers;
   if (s?.session?.mode !== 'free' || !s.duel || s.tour?.walking || s.paused || s.outcome) return;
   const d = s.duel, now = frame.time;
-  if (!d.zones.length && !d.effects.length && !d.shots.length) return;
+  const cloud = d.light?.phase==='cloud' && d.light.age<.65 && (d.light.age===0 || crowd.tick%6===0);
+  if (!cloud && !d.zones.length && !d.effects.length && !d.shots.length) return;
   function cue(source, radius, ring) {
     // Effect IDs and actor IDs are different namespaces. In particular
     // the point supplied to the grid must have no observer ID.
@@ -43,6 +45,9 @@ export function readLightCues(crowd, frame, nearby) {
     if (crowd.tick) nearby(crowd,point,radius+.5,watch);
     else for (const a of crowd.agents) watch(a);
   }
+  // A soft gap opens around the glowing ring, then the original goals
+  // resume. Reuse the same local grid, visibility and sidestep budget.
+  if (cloud) cue({x:d.light.x,y:.22,z:d.light.z},mistRadius+.65,true);
   for (const z of d.zones) {
     if (z.kind === 'flare' && !z.cosmetic && z.age >= 0 && z.age < z.life && z.radius > 0 &&
         (!z.age || crowd.tick % 6 === 0)) cue(z,z.radius+.85,true);

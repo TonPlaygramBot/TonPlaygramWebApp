@@ -1,6 +1,7 @@
 import { driverPose } from '../../kartroyale/driverPose.mjs';
 import { solveHumanoidGrip, mapTuriHandAnatomy, calibrateHumanoidFist } from '../street-career/humanoidHands.mjs';
 import { createArcadePose } from './arcadePose';
+import { streetPose } from './ensemblePose.mjs';
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -319,12 +320,15 @@ function player(gltf: GLTF, original: boolean) {
   }
 
   const extra = createArcadePose(group,model,'turi',undefined,curled);
+  const starPose = streetPose();
   let engaged = false, readiness = 0;
-  function arcade(state: Parameters<typeof extra.arcade>[0], calm: boolean) {
+  function arcade(state: Parameters<typeof extra.arcade>[0], calm: boolean, star = 0) {
     if (riding) return;
-    engaged = !!(state?.selected || state?.action || state?.guard);
-    extra.arcade(state,calm);
-    if (state?.selected || state?.action) fitCuffs(1.08,false,0);
+    starPose.beacon = state?.selected || state?.action || state?.guard || state?.fall || state?.stun ? 0 : star;
+    starPose.active = starPose.beacon > 0;
+    engaged = !!(state?.selected || state?.action || state?.guard || starPose.active);
+    extra.arcade(state,calm,undefined,-1,starPose);
+    if (state?.selected || state?.action || starPose.active) fitCuffs(1.08,false,0);
   }
   let lift = 0;
   function animate(dt: number, stride: number, rally: boolean, briefing = false, tossAge = -1, cheerAge = -1, showAge = -1, reduced = false, slipAge = -1, firstPerson = false, risk = 0, slingAge = -1, tall = false, lookPitch = 0) {

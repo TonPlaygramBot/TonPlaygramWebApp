@@ -160,6 +160,9 @@ export function createArcadePose(
     const warning = Math.max(cue?.warn ?? 0,warningWeight(risk))*(1-reach);
     const paired = rig === 'marcher' ? cue?.pair ?? 0 : 0;
     const held = cue?.held ?? 0;
+    const beacon = cue?.beacon ?? 0;
+    const crown = rig === 'police' ? beacon : 0;
+    const palm = rig === 'turi' ? beacon : 0;
     const effort = cue?.effort ?? 0;
     const stretch = cue ? cue.reach*smoothstep(cue.span,.34,.575) : 0;
     const advance = cue?.advance ?? 0, cover = cue?.cover ?? 0;
@@ -254,6 +257,16 @@ export function createArcadePose(
       (-.055*wind*(1-release)+.074*cover-.056*retreat)*motion-.046*transfer);
     tilt(head,lean*.4-z*recoil*.35-.067*seat-motion*(.12*held+.095*fatigue),
       (-.11*swing-.081*warning+.14*retreat+.095*paired)*motion, .15*x*recoil-.8*balance);
+    if (crown && !calm) {
+      tilt(chest,.092*crown,0,0);
+      tilt(head,.28*crown,0,0);
+    }
+    if (palm) {
+      // Rotate the shoulder into reach without stretching the rig.
+      tilt(back,-.12*palm,.16*palm,0);
+      tilt(chest,-.06*palm,.14*palm,0);
+      tilt(head,-.14*palm,-.48*palm,.031*palm);
+    }
 
     const grip = carry && !variant ? glyph?.orb ?? arcadeGrip(state,calm) : undefined;
     if (shield && panelActive) {
@@ -263,10 +276,19 @@ export function createArcadePose(
         panelPose.z+motion*(-.055*press+.044*released*separate));
       shield.rotation.set(panelPose.pitch-.32*fall*motion,panelPose.yaw,panelPose.roll,'YXZ');
     }
+    if (shield && crown) {
+      // Set the panel upright beside the foot before the supporting
+      // fingers open. Retrace the same motion as the signal fades.
+      const rest = smoothstep(crown,0,.26);
+      shield.position.lerp(point.set(-.42,.588,-.34),rest);
+      shield.quaternion.slerp(turn.setFromEuler(angles.set(.028,.61,0,'YXZ')),rest);
+    }
     if (stick) lightFrame.setFromEuler(angles.set(stick.pitch,stick.yaw,0,'YXZ'));
     for (const arm of limbs) {
       const {side,sign,upper,lower,hand,a,b,c} = arm;
       const support = sign < 0;
+      const lift = smoothstep(crown,support ? .23 : .065,1);
+      const catching = support ? 0 : palm;
       const hold = support && !(ink || nova) ? 0 : carry;
       const lit = rig === 'turi' && stick && hold && !guard && !signal && !fall;
       // A lowered panel stays on the support arm. The other arm rejoins
@@ -274,7 +296,7 @@ export function createArcadePose(
       const stance = Math.max(.66*advance,.92*cover,.85*retreat);
       const panelHand = shield && !hold && (support || !signal && (guard || stance < .01));
       const second = panelActive && !support ? smoothstep(guard,0,.20) : 1;
-      const weight = panelHand ? 1 : Math.max(hold,guard,signal,react,fall,paired,held,stance,variant ? carry : 0,
+      const weight = panelHand ? 1 : Math.max(lift,catching,hold,guard,signal,react,fall,paired,held,stance,variant ? carry : 0,
         support ? .68*wind*(1-release) : 0);
       if (!weight) continue;
       a.copy(upper.quaternion);
@@ -338,7 +360,15 @@ export function createArcadePose(
         if (guard) point.lerp(aim.set(sign*.21,1.46,-.31),guard);
         if (react && !lit) point.lerp(aim.set(sign*.39,1.34,-.23),react);
         if (fall) point.lerp(aim.set(sign*.37,calm ? 1.35 : .27,-.25),fall);
+        // The held star uses the camera-aligned local point (.37,1.12,-.54).
+        // Set Turi's wrist just behind and beneath its centre.
+        if (catching) point.set(.35,1.04,-.452);
         group.localToWorld(point);
+      }
+      if (lift) {
+        const arc = Math.sin(Math.PI*lift);
+        point.lerp(group.localToWorld(aim.set(sign*.30,1.99,-.14)),lift);
+        point.addScaledVector(axis.set(.13*sign,0,-.27).applyQuaternion(orientation),arc);
       }
       solveHumanoidLimb(model,bones,side,point);
       upper.quaternion.slerp(a,1-weight);
@@ -358,12 +388,15 @@ export function createArcadePose(
         if (warning && !support) aim.set(.09-.19*reach,1,-.09-.58*reach);
         if (paired || held) aim.set(-sign*(held ? .69 : .19),held ? -.14 : .71,-.57);
         if (variant === 'jab' && !support) aim.set(-.12,.28,-1);
+        if (lift) aim.lerp(point.set(-sign*.39,1,.075),lift);
+        if (catching) aim.set(.15,.32,-1);
         aim.normalize().applyQuaternion(orientation);
         goal.premultiply(turn.setFromUnitVectors(axis,aim));
       }
       hand.quaternion.copy(hand.parent!.getWorldQuaternion(inverse).invert().multiply(goal)).slerp(c,1-weight);
       if (panelHand) {
-        if (second<1) for (const finger of arm.fingers) finger.bone.quaternion.slerp(finger.open,1-second);
+        const open = Math.max(1-second,lift);
+        if (open) for (const finger of arm.fingers) finger.bone.quaternion.slerp(finger.open,open);
         continue;
       }
       const open = 1-.86*active*(1-release);
