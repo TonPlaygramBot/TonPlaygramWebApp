@@ -1,6 +1,7 @@
 // Surface navigation for Free Protest. Source geometry is the same central
 // street snapshot used by the rendered roads and ambient traffic.
 import { WORLD } from '../shared/centralWorld.mjs';
+import { streetLabel } from '../../tirana-street-detail/streetLabels.mjs';
 import { inside } from '../../tirana-city-completion/placementCore.mjs';
 
 const cellSize = 16;
@@ -137,6 +138,8 @@ export function createStreets(corridors, lanes) {
   }
 
   function add(source, radius) {
+    // Resolve the archived endpoints before making a safety inset.
+    const name = streetLabel(source);
     let width = safe(source, radius);
     if (!width && !source.walk && !source.bridge && source.w / 2 >= body + minRadius + insetDistance &&
         (nearLane(source.a, 35) || nearLane(source.b, 35))) {
@@ -146,7 +149,7 @@ export function createStreets(corridors, lanes) {
     if (!width) return;
     const a = node(source.a), b = node(source.b), length = distance(a, b);
     if (length < .03) return;
-    const { name, bridge, walk } = source;
+    const { bridge, walk } = source;
     const r = { a, b, name, bridge, walk, length, radius: width, dx: b.x - a.x, dz: b.z - a.z };
     a.edges.push(r);
     b.edges.push(r);

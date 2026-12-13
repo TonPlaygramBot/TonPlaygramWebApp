@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {signRoads} from '../webapp/src/games/tirana-street-detail/streetLabels.mjs';
 import {WORLD} from '../webapp/src/games/tiranastreets/shared/world.mjs';
 import {clearStreetPoint} from '../webapp/src/games/tiranastreets/shared/streetSafety.mjs';
 import {pointInUrbanBounds} from '../webapp/src/games/tiranastreets/shared/urbanBounds.mjs';
@@ -42,13 +43,14 @@ test('no invented intersections on hidden roads, mixed grades, name changes, clo
 test('the shipped name pairs match the shared world, the two directed arms and prior furniture exclusions',t=>{
   assert.equal(STREET_DETAILS.junctionNames,JUNCTION_NAMES);
   const ids=new Map(JUNCTION_NAMES.map(([key])=>[key,[]]));
-  for(const road of WORLD.roads){
+  const roads=signRoads(WORLD.roads);
+  for(const road of roads){
     for(const [a,b,id] of [[road.a,road.b,road.nodeA],[road.b,road.a,road.nodeB]]){
       const key=id==null?'centre:'+a.join(','):'osm:'+id;
       ids.get(key)?.push({a,b,name:road.name});
     }
   }
-  const near=spatialIndex(previousPlates(WORLD.roads),p=>[p.x,p.z,p.x,p.z]);
+  const near=spatialIndex(previousPlates(roads),p=>[p.x,p.z,p.x,p.z]);
   const names=new Set();
   for(const [id,x,z,a,b,u,v] of JUNCTION_NAMES){
     assert.ok(pointInUrbanBounds({x,z},3));

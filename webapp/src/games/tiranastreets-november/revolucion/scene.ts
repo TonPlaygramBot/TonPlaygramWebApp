@@ -1,4 +1,5 @@
 import { createStreetMarks } from './streetMarks';
+import { WalkingPavement } from '../WalkingPavement';
 import { createAidPost } from './aidPostView';
 import { createSupplyView } from './streetSuppliesView';
 import { createDistrictFleet } from './districtFleet';
@@ -186,6 +187,7 @@ function buildMarch(
   crowd: Awaited<ReturnType<typeof loadCrowd>>, art: ReturnType<typeof createStreetArt>
 ) {
   const { camera } = city;
+  const pavement = new WalkingPavement(city), feet = new THREE.Vector3();
   const sampleResolution = streetResolution(city.renderer);
   let sharpCity = false;
   // Mission offsets are in metres relative to the start of each route.
@@ -457,6 +459,7 @@ function buildMarch(
     }
     scene.visible = !gallery && !walking;
     if (gallery) {
+      pavement.reset();
       galleryTime += dt;
       if (gallery === 'patrol') patrol.update(reduceMotion.matches ? 4 : galleryTime % 14 - .85, reduceMotion.matches, true);
       else if (gallery === 'leak') previewBreakdown(displayTrucks, galleryTime, reduceMotion.matches);
@@ -519,11 +522,17 @@ function buildMarch(
     time += dt;
     const tall = camera.aspect < .9;
     const p = march.player, friend = march.companion;
+    const driving = (march.tour?.ride?.active ?? -1) >= 0;
+    // Both the open streets and each gathering use local metres. Sample
+    // once in city space, then apply the same rise to Turi and his view.
+    feet.set(p.x, march.tour?.walking ? march.tour.y : 0, p.z).applyMatrix4(street.matrixWorld);
+    const rise = session?.mode === 'free' && !intro && !previewRows && !driving
+      ? pavement.update(feet.x, feet.y, feet.z, dt) : pavement.reset();
+    const viewRise = session?.camera.kind === 'spectator' || session?.camera.kind === 'overview' ? 0 : rise;
     if (session && march.tour?.walking) {
       const t = march.tour, calm = reduceMotion.matches;
       drone.visible = session.mode === 'free';
       if (drone.visible) drawFlyer(march.duel.drone, march.elapsed, calm);
-      const driving = (t.ride?.active ?? -1) >= 0;
       const first = session.camera.kind === 'first';
       if (!traffic) {
         traffic = createStreetTraffic(police, shadeTemplate);
@@ -548,7 +557,7 @@ function buildMarch(
       truckShadows.white.visible = truckShadows.black.visible = fleet.white.visible = fleet.black.visible = false;
       festivalGlow.group.visible = false;
       turi.group.visible = !first;
-      turi.group.position.set(p.x,t.y,p.z);
+      turi.group.position.set(p.x,t.y + rise,p.z);
       const car = t.traffic.car;
       const stamp = car && t.traffic.hit > 0;
       const facing = stamp ? Math.atan2(p.x-car.x,p.z-car.z) : session.playerYaw;
@@ -565,7 +574,7 @@ function buildMarch(
       markers.update(t, p, time, calm);
       const eye = driving && t.ride?.rear ? {...session.camera,yaw:session.camera.yaw+Math.PI} : session.camera;
       positionCamera(eye, camera, focus, p, car ? [car] : []);
-      const lift = t.y - (driving && first ? .52 : 0);
+      const lift = t.y + viewRise - (driving && first ? .52 : 0);
       camera.position.y += lift;
       focus.y += lift;
       camera.updateProjectionMatrix();
@@ -573,6 +582,10 @@ function buildMarch(
       dynamic ??= createDynamicCast(streetCast,marchers,unit.officers);
       dynamic.draw(march,camera,dt,0,calm,focus,neighbours,true);
       let castCount = 0;
+      if (turi.group.visible && !driving) {
+        shadows.setMatrixAt(castCount++, matrix.makeScale(.57, 1, .74)
+          .setPosition(p.x + .05, turi.group.position.y + .03, p.z + .09));
+      }
       const shadowY = (neighbours[0]?.y ?? 0) + .03;
       for (const person of castActors) {
         if (person.group.visible) {
@@ -613,7 +626,7 @@ function buildMarch(
     }
     const speed = Math.hypot(p.vx, p.vz);
     const stride = Math.min(1, speed / 4);
-    turi.group.position.set(p.x, 0, p.z);
+    turi.group.position.set(p.x, rise, p.z);
     const action = march.art;
     const tossAge = action && action.kind !== 'fireworks' ? action.age : session?.item.poseAge ?? -1;
     const exhibit = action && isPrint(action.kind) ? action : null;
@@ -897,6 +910,8 @@ function buildMarch(
         else focus.set(center.x,center.y+floor,center.z);
       } else if (session) positionCamera(session.camera, camera, focus, p, march.trucks);
       if (session) {
+        camera.position.y += viewRise;
+        focus.y += viewRise;
         if (session.mode === 'free') nearbyFleet.update(neighbours,camera.position,march.elapsed,calm,false,district);
         dynamic ??= createDynamicCast(streetCast, marchers, unit.officers);
         dynamic.draw(march, camera, dt, floor, calm, focus, neighbours);

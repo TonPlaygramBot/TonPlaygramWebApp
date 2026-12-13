@@ -77,7 +77,6 @@ export class StreetVisuals {
     );
     const occupied=treeOccupancy([],22);
     const signRows:StreetSign[]=[];
-    const namedSigns=new Map<string,Point[]>();
     roads.forEach((r, i) => {
       const dx = r.b[0] - r.a[0],
         dz = r.b[1] - r.a[1],
@@ -106,13 +105,7 @@ export class StreetVisuals {
           z2 = r.a[1] + dz * 0.5 + rz * (r.w / 2 - 0.28);
         add('drain', x2, z2, yaw);
       }
-      // Keep source names and place another board only after 240 m on the
-      // same street. Array-index sampling used to omit entire named roads.
-      if (r.name && !(namedSigns.get(r.name)||[]).some(p=>Math.hypot(p.x-x,p.z-z)<240) && add('street_sign', x, z, yaw)) {
-        if(!namedSigns.has(r.name))namedSigns.set(r.name,[]);
-        namedSigns.get(r.name)!.push({x,z});
-        signRows.push({x,z,y:groundHeight(x,z)+2.485+pavementHeight(x,z),yaw,text:r.name.replace(/^Rruga /,'Rr. '),w:2.35,h:.46,bg:'#165591',fg:'#f4f5ed'});
-      }
+      // StreetDetailLayer now owns street names in both city renderers.
       // Sparse, deterministic social terraces and roadside advertising add
       // recognizable activity without blocking lanes or flooding mobile GPUs.
       if (i % 17 === 0) {

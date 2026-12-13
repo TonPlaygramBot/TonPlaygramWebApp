@@ -27,6 +27,7 @@ import type { StreetSimulation } from './StreetSimulation.mjs';
 import { DEFAULT_SETTINGS, type StreetSettings } from './settings';
 import { direction3 } from './spatialCore.mjs';
 import { CityRenderer } from '../renderer';
+import { WalkingPavement } from '../WalkingPavement';
 import type { State } from '../shared/engine.mjs';
 import type { attachEnhancements } from '../../tirana-expansion/WorldEnhancements';
 import { SharedHumans } from './SharedHumans';
@@ -130,6 +131,8 @@ export class StreetRenderer extends CityRenderer {
   private followCamera = new FollowCamera();
   royaleReplay?: import('../battle-royale/royaleReplay.mjs').RoyaleReplayFrame;
   private cameraInsidePlayer = false;
+  private readonly pavement = new WalkingPavement(this);
+  private readonly walkingEye = new T.Vector3();
   private get eyeView() { return !['shoulder','wide'].includes(this.settings.walkingView) || !!this.simulation?.body.aim || !!this.simulation?.access?.binoculars; }
   protected override get cockpitCamera(){return this.vehicleView==='cockpit';}
   royaleInsertion?:RoyaleInsertionSample;
@@ -222,6 +225,7 @@ export class StreetRenderer extends CityRenderer {
     const p = state.players[id],
       car = state.cars.find((c) => c.id === p.carId);
     const replay=this.royaleReplay;
+    if (replay || this.royaleInsertion || p.aircraftId || sim.lanaSki?.current) this.pavement.reset();
     if(replay){
       if(car){actor.group.visible=false;this.bodyRig.weapon.visible=false;return true;}
       this.bodyRig.update(actor,{...p,weapon:''},{...sim.body,y:replay.target.y},state.elapsed,0,undefined,false);
@@ -237,7 +241,10 @@ export class StreetRenderer extends CityRenderer {
     }
     const chute=sim.access.parachute as {open:boolean;steer?:number;brake?:number};
     const glide=isRoyaleCanopy(state.mode,chute.open);
-    this.bodyRig.update(actor, p, sim.body, state.elapsed, dt, car,
+    const rise = !car && !p.carId && !chute.open && sim.body.grounded
+      ? this.pavement.update(p.x, sim.body.y, p.z, dt) : this.pavement.reset();
+    const pose = rise ? { ...sim.body, y: sim.body.y + rise } : sim.body;
+    this.bodyRig.update(actor, p, pose, state.elapsed, dt, car,
       car ? this.vehicleView==='cockpit' : !glide&&(this.eyeView||this.cameraInsidePlayer),undefined,glide?chute:undefined,state.mode==='royale-local-3d',this.royalePickupTimes.get(state));
     const sight=streetOpticalView(p,sim.body,sim.access,!!car);
     if(sight.hideHeldProp||sim.access.parachute.open)this.bodyRig.weapon.visible=false;
@@ -332,28 +339,31 @@ export class StreetRenderer extends CityRenderer {
       }
     } else {
       this.flightHeading = undefined;this.flightId=undefined;
+      const rise = this.pavement?.lift ?? 0;
       if(this.eyeView){
         this.followCamera?.reset();
         this.cameraInsidePlayer=false;
-        this.camera.position.set(p.x, b.y + b.eye, p.z);
+        this.camera.position.set(p.x, b.y + b.eye + rise, p.z);
         const look = direction3(this.yaw, this.pitch);
-        this.camera.lookAt(p.x + look.x, b.y + b.eye + look.y, p.z + look.z);
+        this.camera.lookAt(p.x + look.x, b.y + b.eye + rise + look.y, p.z + look.z);
       }else{
         const cars=sim.cars(),wide=this.settings.walkingView==='wide';
         const eye=sim.eye(),direction=direction3(this.yaw,this.pitch);
         const range=Math.min(250,WEAPON_BY_ID.get(p.weapon)?.range||60);
         const aimTarget=traceShot(sim.world,eye,direction,range,cars,state.npcs).hit.point;
+        // Raise the visual anchor before camera collision probes.
+        const anchor = rise ? this.walkingEye.set(eye.x, eye.y + rise, eye.z) : eye;
         this.followCamera.update(this.camera,{
           key:`walk:${this.settings.walkingView}`,
-          anchor:eye,yaw:this.yaw,pitch:this.pitch-.10,lookPitch:this.pitch,aimTarget,
+          anchor,yaw:this.yaw,pitch:this.pitch-.10,lookPitch:this.pitch,aimTarget,
           distance:wide?4.8:2.8,shoulder:wide?.35:.48,dt,
           cast:(origin,direction,distance)=>sim.world.cast(origin,direction,distance,cars).distance,
           ground:(x,z)=>sim.world.surface(x,z,b.y)
         });
-        this.cameraInsidePlayer=Math.hypot(this.camera.position.x-eye.x,this.camera.position.y-eye.y,this.camera.position.z-eye.z)<.7;
+        this.cameraInsidePlayer=Math.hypot(this.camera.position.x-anchor.x,this.camera.position.y-anchor.y,this.camera.position.z-anchor.z)<.7;
         if(this.cameraInsidePlayer){
-          this.camera.position.set(eye.x,eye.y,eye.z);
-          this.camera.lookAt(eye.x+direction.x,eye.y+direction.y,eye.z+direction.z);
+          this.camera.position.set(anchor.x, anchor.y, anchor.z);
+          this.camera.lookAt(anchor.x + direction.x, anchor.y + direction.y, anchor.z + direction.z);
         }
       }
     }

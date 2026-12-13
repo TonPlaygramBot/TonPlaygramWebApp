@@ -14,7 +14,10 @@ test('one long hillside road yields within tessellation and bounded meshes retai
  const drape=load('tirana-east/drapeGeometry.ts',{three:T,'./terrainCore.mjs':terrain});
  const rows=[{a:[8000,0],b:[8400,20],w:8},{a:[8000,40],b:[8350,60],w:3,walk:true}];
  let emitted=0;
+ const layout={'../tiranastreets/shared/streetLayout.mjs':{SIDEWALK_HEIGHT:.23}};
  const {UrbanRoadCells}=load('tirana-neighbourhood/UrbanRoadCells.ts',{
+  ...layout,'../tirana-street-detail/sharedRoadDetails.mjs':{STREET_DETAILS:{decals:[]}},
+  './sidewalkLevels':load('tirana-neighbourhood/sidewalkLevels.ts',{three:T,...layout}),
   './streetSampling':load('tirana-neighbourhood/streetSampling.ts',{three:T}),
   '../tirana-environment/asphaltWear.mjs':await import('../webapp/src/games/tirana-environment/asphaltWear.mjs'),
   '../tirana-environment/pavementFinish.mjs':await import('../webapp/src/games/tirana-environment/pavementFinish.mjs'),
