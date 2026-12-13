@@ -1,3 +1,4 @@
+import {cityFleet} from '../../tirana-city-source/trafficFleet.mjs';
 import {roundaboutGap} from './junctionControl.mjs';
 import {scheduledActorStep} from './actorSchedule.mjs';
 import {mappedBusDwell} from './mappedBusDwell.mjs';
@@ -132,6 +133,7 @@ export function trafficRouteCost(car,start,end,vehicles){
   return cost;
 }
 export function populateTraffic(state,spawn){
+  const fleet=cityFleet(CITY_POPULATION.vehicles-3,BIKE_TYPES);
   const g=roadGraph(),occupied=new TrafficGrid([...state.cars,...state.traffic]);
   const local=[...g.edges].sort((a,b)=>Math.hypot(g.nodes[a.from][0]-spawn.x,g.nodes[a.from][1]-spawn.z)-Math.hypot(g.nodes[b.from][0]-spawn.x,g.nodes[b.from][1]-spawn.z));
   const ids=new Set([...state.traffic,...state.cars].map(c=>c.id));
@@ -150,9 +152,9 @@ export function populateTraffic(state,spawn){
     }
     if(!p)throw Error(`No safe traffic spawn for ${id}`);
     const heading=Math.atan2(g.nodes[edge.from][0]-g.nodes[edge.to][0],g.nodes[edge.from][1]-g.nodes[edge.to][1]);
-    const model=bus?'tirana-bus':i%8===0?'motorbike':(i<96?i%19===0:i%211===0)?'police':i%5===0?'taxi':i%7===0?'sedan-sports':i%11===0?'city-car':'sedan';
+    const {model,bike}=bus?{model:'tirana-bus'}:fleet[i];
     const c={id,...p,heading,model,speed:0,vx:0,vz:0,steering:0,driver:null,npcDriver:true,node:edge.from,next:edge.to,seed:11+i*29,cruise:bus?7:5+(i%6),lane:edge.lane,edgeWidth:edge.w};
-    if(model==='motorbike'){const bike=BIKE_TYPES[Math.floor(i/8)%5];c.bikeType=bike.id;c.cruise=bike.speed;c.w=bike.width;c.d=bike.length;}
+    if(bike){c.bikeType=bike.id;c.cruise=bike.speed;c.w=bike.width;c.d=bike.length;}
     if(['sedan','sedan-sports','taxi'].includes(model)&&i%10===1)c.collectionVehicle=VEHICLE_COLLECTION[Math.floor(i/10)%VEHICLE_COLLECTION.length].id;
     if(model==='police'){c.forceVehicle=i%2?'traffic_bike':'patrol_sedan';c.forceCharacter=i%2?'traffic_officer':'patrol_officer';}
     if(bus){c.passengers=Array.from({length:12+i%9},(_,seat)=>({seat,face:(i+seat*3)%8,shirt:(i+seat)%6}));c.routeName=['UNAZA','KOMBINAT – KINOSTUDIO','TIRANË – KAMËZ'][i%3];c.livery=i%3;c.busStopAt=20+i*3;c.trailerHeading=heading;}
@@ -160,7 +162,7 @@ export function populateTraffic(state,spawn){
   };
   // Reserve articulated-bus clearance before filling ordinary traffic lanes.
   for(let i=0;i<CITY_POPULATION.buses;i++)make(i,true);
-  for(let i=0;i<CITY_POPULATION.vehicles-3;i++)make(i,false);
+  for(let i=0;i<fleet.length;i++)make(i,false);
 }
 // The ordinary NPC brakes at 3 m/s². Abruptly clamping its speed at
 // amber is only avoidable if its front can clear before the next red.

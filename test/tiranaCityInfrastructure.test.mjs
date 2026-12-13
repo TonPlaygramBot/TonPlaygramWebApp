@@ -4,7 +4,8 @@ import {createState,nearestNode,route,stepState,interact} from '../webapp/src/ga
 import {dispatchPolice,nearestAvailableUnit,POLICE_RESPONSE_DELAY} from '../webapp/src/games/tiranastreets/shared/policeDispatch.mjs';
 import {BIKE_TYPES,bikeFor} from '../webapp/src/games/tiranastreets/shared/bikeCatalog.mjs';
 import {pedestrianIntent} from '../webapp/src/games/tiranastreets/shared/pedestrianBehavior.mjs';
-import {ROUNDABOUTS} from '../webapp/src/games/tiranastreets/shared/roundabouts.mjs';
+import {pointInUrbanBounds} from '../webapp/src/games/tiranastreets/shared/urbanBounds.mjs';
+import {MAPPED_ROUNDABOUTS,ROUNDABOUTS} from '../webapp/src/games/tiranastreets/shared/roundabouts.mjs';
 import {junctionPhase,roundaboutGap} from '../webapp/src/games/tiranastreets/shared/junctionControl.mjs';
 import {ArrestSimulation} from '../webapp/src/games/tiranastreets/street-career/ArrestSimulation.mjs';
 const original=createState([{id:'local',name:'You'}],'free-roam'),env={nearestNode,route};
@@ -57,4 +58,37 @@ test('roundabout controllers release one approach then allow a clearance interva
  const red=Array.from({length:28},(_,i)=>i).find(t=>junctionPhase(s,t)==='clear');
  assert.equal(roundaboutGap(car,green),Infinity);assert.ok(Number.isFinite(roundaboutGap(car,red)));
  car.z=s.z+s.radius;assert.equal(roundaboutGap(car,red),Infinity);
+});
+
+test('restoring the five two-wheeler groups keeps the traffic budget and established slots',()=>{
+ // City initialization transfers service cars into the unit registry.
+ const traffic=[...original.traffic,...original.units].filter(c=>c.id.startsWith('traffic-'));
+ assert.equal(traffic.length,2397);
+ assert.equal(new Set(traffic.map(c=>c.id)).size,traffic.length);
+ const counts=new Map(BIKE_TYPES.map(b=>[b.id,0]));
+ for(const c of traffic){
+  const index=Number(c.id.slice('traffic-'.length));
+  if(index%8===0)assert.equal(c.bikeType,BIKE_TYPES[(index/8)%BIKE_TYPES.length].id);
+  const bike=bikeFor(c);
+  if(!bike)continue;
+  counts.set(bike.id,counts.get(bike.id)+1);
+  assert.equal(c.collectionVehicle,undefined);
+  if(index%8!==0){
+   assert.ok(index%5!==0&&index%7!==0&&index%11!==0&&index%10!==1);
+   assert.ok(index<96?index%19!==0:index%211!==0);
+  }
+  assert.deepEqual([c.w,c.d,c.cruise],[bike.width,bike.length,bike.speed]);
+ }
+ assert.deepEqual([...counts.values()],[100,100,100,100,100]);
+});
+
+test('both maps retain the 33 source circles and only schedule traffic at the 27 playable junctions',async()=>{
+ const city=await import('../webapp/src/games/tiranastreets-november/shared/roundabouts.mjs');
+ assert.deepEqual(city.MAPPED_ROUNDABOUTS,MAPPED_ROUNDABOUTS);
+ assert.deepEqual(city.ROUNDABOUTS,ROUNDABOUTS);
+ assert.equal(MAPPED_ROUNDABOUTS.length,33);
+ assert.equal(ROUNDABOUTS.length,27);
+ assert.deepEqual(ROUNDABOUTS,MAPPED_ROUNDABOUTS.filter(s=>pointInUrbanBounds(s,s.radius)));
+ const ids=original.npcs.filter(n=>n.role==='traffic-controller').map(n=>n.junctionId);
+ assert.deepEqual(ids,ROUNDABOUTS.map(s=>s.id));
 });
