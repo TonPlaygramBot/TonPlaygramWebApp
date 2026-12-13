@@ -1,4 +1,4 @@
-export type Decal={kind:string;x:number;z:number;w:number;d:number;yaw:number;evidence?:string};
+export type Decal={kind:string;x:number;z:number;w:number;d:number;yaw:number;evidence?:string;node?:number|string};
 export type Post={id:string;x:number;z:number;radius:number;height:number;evidence:string};
 export type RoadDetails={decals:readonly Decal[];posts:readonly Post[];cycles:readonly any[];accuracy:string};
 export const POST_RADIUS:number,POST_HEIGHT:number;

@@ -15,12 +15,17 @@ const commercialTop=new Map([
  ['443994901',6.4], // Big London / Dhoma Britanike existing commercial frontage
 ]);
 
-/** bottomY is relative to the building base and includes the unit's casing,
- * not its window row center. Leave upper housing hardware and other art alone. */
-export function allowsFacadeAirConditioner(building,bottomY,renderedRetailTop=0){
+/** Existing owners of the ground-level facade, in building-local metres. */
+export function groundRetailHeight(building){
  const id=String(building.id);
  const tags=building.tags||{};
  const groundRetail=storefronts.has(id)||(!!tags.shop&&tags.shop!=='no'&&tags.shop!=='vacant')||['retail','commercial','supermarket','kiosk','hotel'].includes(tags.building);
- const top=Math.max(groundRetail?3.2:0,commercialTop.get(id)??0,renderedRetailTop);
+ return Math.max(groundRetail?3.2:0,commercialTop.get(id)??0);
+}
+
+/** bottomY is relative to the building base and includes the unit's casing,
+ * not its window row center. Leave upper housing hardware and other art alone. */
+export function allowsFacadeAirConditioner(building,bottomY,renderedRetailTop=0){
+ const top=Math.max(groundRetailHeight(building),renderedRetailTop);
  return !top||bottomY>=top;
 }

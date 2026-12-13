@@ -100,6 +100,15 @@ vec3 tiranaPavingEdge(vec3 base,vec2 p,float profile,float lateral,out vec2 tilt
   vec3 amber=vec3(2.24,1.42,.38)*(1.+relief);
   return mix(base,amber,band*(1.-smoothstep(.10,.29,pixel)));
  }
+ // A low, uneven tide line follows the kerb on the pavement side.
+ // Use the same tangent and physical metres as the joints, so reversing
+ // a way or moving between streamed tiles cannot restart the weathering.
+ if(lateral>.85||pixel>=.21)return base;
+ vec2 wave=abs(fract(vec2(.072*p.x+.17*p.y,.293*p.x-.27*p.y))-.5);
+ float wash=.12+.44*wave.x+.16*wave.y;
+ float stain=1.-smoothstep(.04,.49+delta.y,abs(lateral-wash));
+ base*=1.-vec3(.19,.15,.11)*stain*(1.-smoothstep(.36,.85,lateral))*
+   (1.-smoothstep(.07,.21,pixel));
  if(lateral>.46)return base;
  float detail=1.-smoothstep(.023,.11,pixel);
  float kerb=1.-smoothstep(.19,.20+delta.y,lateral);
@@ -117,7 +126,18 @@ vec3 tiranaPavingEdge(vec3 base,vec2 p,float profile,float lateral,out vec2 tilt
  float hue=fract(floor(along)*.38197)-.5;
  vec3 granite=vec3(1.62,1.63,1.59)*(1.+.19*roll-.28*(1.-smoothstep(.023,.052,lateral)));
  vec3 sett=vec3(.74,.72,.69);
- vec3 edge=mix(sett,granite,kerb)*(1.+detail*(.23*hue-.52*seam+.16*bevel));
+ // Small surface chips cluster on the most exposed corners. Preserve
+ // full-width kerb contrast well after the fine grains fade from view.
+ float chip=0.;
+ if(pixel<.035){
+  vec2 grit=fract(vec2(dot(p,vec2(31.2,10.4)),dot(p,vec2(-8.7,39.7))))-.5;
+  float rim=1.-smoothstep(.012,.066+delta.x,cut);
+  float grain=1.-smoothstep(.035,.16+pixel*7.,dot(grit,grit));
+  chip=grain*(.18+.67*rim)*(.7+.6*hue)*(1.-smoothstep(.004,.035,pixel));
+  tilt+=grit*chip*.9*course;
+ }
+ vec3 edge=mix(sett,granite,kerb)*(1.+detail*(.23*hue-.52*seam+.16*bevel)-.52*chip);
+ edge*=1.-vec3(.12,.10,.07)*stain*(.32+wave.x+joint);
  return mix(base,mix(base,edge,course)*(1.-.48*joint*detail),1.-smoothstep(.075,.21,pixel));
 }
 `;
