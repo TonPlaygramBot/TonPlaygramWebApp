@@ -238,3 +238,41 @@ it('rotates offline race styles and preserves the validated Battle Career policy
  expect(tick).not.toHaveBeenCalled();
  tick.mockRestore();
 });
+
+it('delivers a recovery once at a fixed step, clears pending taps and preserves steering',()=>{
+ game.startLocal('skanderbeg','rookie');
+ const me=game.racers[0];
+ game.queueRecovery();game.countdown=0;game.state='racing';advance(.05);
+ expect(me.recoveryAt).toBeLessThan(0);
+ game.queueRecovery();game.pause(true);game.pause(false);advance(.05);
+ expect(me.recoveryAt).toBeLessThan(0);
+ game.input.throttle=true;
+ game.queueRecovery();game.queueRecovery();
+ Object.assign(game.input,{steer:.24,recover:false});
+ advance(.05);
+ const at=me.recoveryAt;
+ expect(at).toBeGreaterThan(0);
+ expect(me.telemetry.valid).toBe(false);
+ expect(game.input).toMatchObject({steer:.24,throttle:true,recover:false});
+ expect(me.speed).toBeGreaterThan(0);
+ game.queueRecovery();advance(3.1);
+ expect(me.recoveryAt).toBe(at);
+ game.queueRecovery();advance(.05);
+ expect(me.recoveryAt).toBeGreaterThan(at+3);
+ game.queueRecovery();game.showGarage();
+ game.startLocal('skanderbeg','rookie');game.state='racing';advance(.05);
+ expect(game.racers[0].recoveryAt).toBeLessThan(0);
+});
+
+it('sends a recovery in one online input packet regardless of the prediction frame',()=>{
+ game.startLocal('skanderbeg','rookie');
+ const racers=structuredClone(game.racers);
+ game.networkState({trackId:'skanderbeg',raceFormat:'race',status:'racing',racers,elapsed:8,startsAt:0,serverNow:8000,results:[]},'you');
+ game.queueRecovery();advance(.05);
+ expect(game.racers[0].recoveryAt).toBeGreaterThanOrEqual(8);
+ expect(game.networkInput().recover).toBe(true);
+ expect(game.networkInput().recover).toBe(false);
+ game.networkState({trackId:'skanderbeg',raceFormat:'race',status:'racing',racers,elapsed:20,startsAt:0,serverNow:20000,results:[]},'you');
+ game.queueRecovery();game.clearInput();
+ expect(game.networkInput().recover).toBe(false);
+});

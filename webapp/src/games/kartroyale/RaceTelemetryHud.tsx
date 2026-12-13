@@ -3,6 +3,7 @@ import {liveSplit,sectorReference} from './circuitBook.mjs';
 import type {LapTiming} from './raceTelemetry.mjs';
 import {formatTime} from './career';
 import './raceTelemetry.css';
+import {RouteReadout} from './RouteReadout';
 import {racePhaseCue, type RacePhase} from './racePhaseCue.mjs';
 
 const phaseLabels: Record<RacePhase, string> = {
@@ -33,6 +34,7 @@ export function RaceTelemetryHud({frame,benchmark}:{frame:Frame|null;benchmark?:
       <div className="rr-sector-strip" aria-label={`${timing?.sectors.length||0} of 4 timing sectors complete`}>
         {[0,1,2,3].map(i=><span key={i} className={sectorStyle(i)}>S{i+1}</span>)}
       </div>
+      <RouteReadout frame={frame}/>
       {timing?.valid===false?<strong className="rr-invalid">RECOVERY · LAP INVALID</strong>:
         delta!==undefined&&delta!==null?<strong className={delta<=0?'rr-faster':'rr-slower'}>{delta>0?'+':''}{delta.toFixed(2)}s <small>{split?'VS BEST LAP':'AT LAST SPLIT'}</small></strong>:
         <small>{phase?phaseLabels[phase]:frame.timeTrial?'SET YOUR BEST LAP':frame.lap===3?'FINAL LAP':'CHASE THE PODIUM'}</small>}

@@ -9,7 +9,7 @@ vi.mock('./simulation.mjs',async importOriginal=>{
 vi.mock('./renderer',()=>({KartRenderer:class{
  constructor(_host,onFrame,onFinish){harness.game=this;this.input={};this.combatInput={reload:false};this.onFrame=onFrame;this.onFinish=onFinish;}
  load=vi.fn(async()=>{});setColor=vi.fn();setKart=vi.fn();setQuality=vi.fn();setRoadWeather=vi.fn();setCameraMode=vi.fn();
- networkInput=vi.fn(()=>this.input);networkState=vi.fn();showGarage=vi.fn();startLocal=vi.fn();startCaptainDuel=vi.fn();startFirstBattleCareer=vi.fn();startDriftBattleCareer=vi.fn();startCombatRace=vi.fn();queueCombatReload=vi.fn();queueCombatPulse=vi.fn();pause=vi.fn();clearInput=vi.fn(()=>{this.input={};this.combatInput={reload:false};});destroy=vi.fn();
+ networkInput=vi.fn(()=>this.input);networkState=vi.fn();showGarage=vi.fn();startLocal=vi.fn();startCaptainDuel=vi.fn();startFirstBattleCareer=vi.fn();startDriftBattleCareer=vi.fn();startCombatRace=vi.fn();queueRecovery=vi.fn();queueCombatReload=vi.fn();queueCombatPulse=vi.fn();pause=vi.fn();clearInput=vi.fn(()=>{this.input={};this.combatInput={reload:false};});destroy=vi.fn();
 }}));
 vi.mock('./audio',()=>({KartAudio:class{unlock(){}update(){}silence(){}beep(){}destroy(){}setMuted(){}}}));
 import BaseKartRoyale from './BaseKartRoyale';
@@ -261,4 +261,36 @@ it('filters the local circuits without accents, starts the chosen wet race, and 
   await click('[aria-label="Rain on asphalt"]');
   expect(host.querySelector('.rr-circuit-tools [aria-label="0 of 3 marks"]')).not.toBeNull();
  }finally{await act(async()=>root.unmount());host.remove();localStorage.clear();}
+});
+
+it('shows the current kart above rivals, a turn cue and a one-shot recovery control',async()=>{
+ localStorage.clear();const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ try{
+  await act(async()=>root.render(<BaseKartRoyale/>));
+  await act(async()=>host.querySelector('button.kr-start').click());
+  const track={id:firstTrack,name:'Test',width:10,length:400,x:50,z:50,center:{x:50,z:50},
+    points:[{x:0,z:0},{x:0,z:100},{x:100,z:100},{x:100,z:0}]};
+  const me={id:'me',x:0,z:81,index:0,lap:1,nextGate:1,speed:37,yaw:0,velocityYaw:0,recoveryAt:-10};
+  const frame={track,playerId:'me',time:10,racers:[me,{...me,id:'other',color:'#eee'}],speed:37,
+    lap:1,position:1,lapTime:11,boost:24,slipstream:0,driftCharge:0};
+  await act(async()=>harness.game.onFrame(frame));
+  expect(host.querySelector('.rr-map svg').lastElementChild.getAttribute('aria-label')).toBe('Your kart');
+  expect(host.querySelector('.rr-map polyline').getAttribute('points').split(' ')).toHaveLength(5);
+  const cue=host.querySelector('[aria-label="Route guidance"]');
+  expect(cue.textContent).toContain('Sharp left');
+  expect(cue.textContent).toContain('19 m');
+  const recover=host.querySelector('[aria-label="Recover kart on track"]');
+  await act(async()=>recover.click());
+  await act(async()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'t'})));
+  await act(async()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'t',repeat:true})));
+  expect(harness.game.queueRecovery).toHaveBeenCalledTimes(2);
+  await act(async()=>harness.game.onFrame({...frame,time:11.5,racers:[{...me,recoveryAt:10}]}));
+  expect(recover.disabled).toBe(true);
+  expect(recover.textContent).toBe('1.5');
+  await act(async()=>recover.click());
+  expect(harness.game.queueRecovery).toHaveBeenCalledTimes(2);
+  await act(async()=>harness.game.onFrame({...frame,time:13,racers:[{...me,recoveryAt:10,velocityYaw:Math.PI}]}));
+  expect(recover.disabled).toBe(false);
+  expect(cue.textContent).toContain('Wrong way');
+ }finally{await act(async()=>root.unmount());host.remove();}
 });

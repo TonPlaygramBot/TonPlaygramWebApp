@@ -1,3 +1,4 @@
+import {recoveryWait} from './raceNavigation.mjs';
 import {CityRelief} from '../tirana-east/CityRelief';
 import {LOCAL_RACING_DIFFICULTY} from './localRacingPolicy';
 import {firstBattleEvent,secondBattleEvent,createBattleDriftMeter,DRIFT_BATTLE_MISSION_ID,FIRST_BATTLE_COURSE_ID,FIRST_BATTLE_MISSION_ID} from './battleCareerClassic.mjs';
@@ -236,6 +237,8 @@ export const RACE_GRAPHICS_PAUSED = 'Graphics paused. Restoring the 3D view with
 export class KartRenderer {
   readonly input = neutral();
   readonly combatInput = {reload:false};
+  private localRecovery=false;
+  private sendRecovery=false;
   private combatReloadPulse=false;
   private combatEmpPulse=false;
   readonly actionInput:ActionInput = {moveX:0,moveZ:0,turn:0,sprint:false,fire:false,jump:false,interact:false,reload:false};
@@ -1346,9 +1349,11 @@ export class KartRenderer {
       this.finish();
     } else if (next.status !== 'finished') this.state = next.status;
   }
-  /** Consume short combat taps at the packet boundary, not the render step. */
+  /** Input packets and local prediction consume short taps independently. */
   networkInput(): Input & CombatInput {
     const input = { ...this.input, reload: false, pulse: false };
+    if (this.sendRecovery && !this.paused && this.state==='racing') input.recover=true;
+    this.sendRecovery=false;
     if (!this.paused && this.state === 'racing' && this.combat) {
       input.reload = this.combatInput.reload || this.combatReloadPulse;
       input.pulse = this.combatEmpPulse;
@@ -1418,7 +1423,15 @@ export class KartRenderer {
   queueCombatPulse(){
     if(!this.paused&&this.state==='racing'&&this.combat)this.combatEmpPulse=true;
   }
+  queueRecovery(){
+    if(this.state!=='racing'||this.paused||this.actionCareer?.mode==='onfoot')return;
+    const me=this.racers.find(r=>r.id===this.me);
+    if(!me||me.retired||me.finished||me.waterRecovery||recoveryWait(me,this.time)>0)return;
+    this.localRecovery=true;
+    this.sendRecovery=this.network;
+  }
   clearInput() {
+    this.localRecovery=this.sendRecovery=false;
     Object.assign(this.input, neutral());
     this.combatInput.reload=false;
     this.combatReloadPulse=false;
@@ -1532,7 +1545,11 @@ export class KartRenderer {
             this.time += STEP;
             const me = this.racers.find((r) => r.id === this.me);
             if(this.canRecordLocalHighlights())this.localHighlights.sample(this.time,this.racers,this.me);
-            if (me) me.input = this.input;
+            // Preserve the other fingers' controls. A quick tap cannot be
+            // overwritten by steering updates before the fixed step runs.
+            const drivingInput=this.localRecovery?{...this.input,recover:true}:this.input;
+            this.localRecovery=false;
+            if (me) me.input = drivingInput;
             if(this.branchSprint){
               const {drivers,rivals}=this.branchSprint;
               const inputs=rivals.map((policy,i)=>{
@@ -1542,7 +1559,7 @@ export class KartRenderer {
                 return Object.assign(neutral(),policy.next(driver.racer,this.time,this.racers,STEP,gate));
               });
               for(let i=0;i<drivers.length;i++){
-                const racer=drivers[i].racer,control=i?inputs[i-1]:this.input;
+                const racer=drivers[i].racer,control=i?inputs[i-1]:drivingInput;
                 racer.input=control;drivers[i].step(control,STEP);
               }
               for(let i=0;i<this.racers.length;i++)for(let j=i+1;j<this.racers.length;j++){
@@ -1553,7 +1570,7 @@ export class KartRenderer {
                 this.state='finished';this.clearInput();this.accumulator=0;this.finish();break;
               }
             } else if(this.openSprint){
-              const state=this.openSprint.driver.step(this.input,STEP);
+              const state=this.openSprint.driver.step(drivingInput,STEP);
               if(state.finished||me?.retired||this.time>=RACE_LIMIT){
                 this.state='finished';this.clearInput();this.accumulator=0;this.finish();break;
               }
@@ -1561,9 +1578,9 @@ export class KartRenderer {
               // The parked kart remains exactly where it was left. Foot motion
               // owns a separate collider and cannot advance lap/vehicle state.
             } else if(this.freeDriving){
-              if(me)stepRacer(me,this.input,this.track,STEP,this.time,this.difficulty,this.freeDriving,!this.network);
+              if(me)stepRacer(me,drivingInput,this.track,STEP,this.time,this.difficulty,this.freeDriving,!this.network);
             } else if (this.network) {
-              if (me) stepRacer(me, this.input, this.track, STEP, this.time);
+              if (me) stepRacer(me, drivingInput, this.track, STEP, this.time);
             } else
               stepRace(
                 this.racers,
