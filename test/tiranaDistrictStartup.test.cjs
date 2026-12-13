@@ -207,3 +207,29 @@ test('paving subdivision preserves clipped holes, upward winding and metre UVs f
   assert.ok(roofAt(layer,8,0).length>0);
  }finally{source.dispose();geo.dispose();layer.group.material.dispose();}
 });
+
+test('a dense boulevard has asphalt on frame one and releases its opening batch on cancellation or replacement',()=>{
+ const rows=Array.from({length:1300},(_,i)=>({a:[306+i%300,430],b:[306+i%300,455],w:5}));
+ rows.push({a:[89,464],b:[89,539],w:10});
+ const layer=roads(rows),eye={x:87,z:491};
+ try {
+  layer.update(0,eye,true);
+  const hit=roofAt(layer,89,500)[0];
+  assert.ok(hit,'road under the Piramida camera is present before the partition yields');
+  assert.ok(Math.abs(hit.point.y-.09)<.00001);
+  assert.equal(layer.group.userData.loadedDistricts,0);
+  let disposed=0;
+  hit.object.geometry.addEventListener('dispose',()=>disposed++);
+  layer.update(1,{x:14000,z:14000},true);
+  assert.equal(disposed,1);
+  assert.equal(roofAt(layer,89,500).length,0);
+  layer.update(2,eye,true);
+  const preview=roofAt(layer,89,500)[0].object;
+  preview.geometry.addEventListener('dispose',()=>disposed++);
+  drain(layer,()=>layer.update(2,eye,true));
+  assert.equal(disposed,2);
+  assert.equal(preview.parent,null);
+  assert.equal(layer.group.children.find(g=>g.name.startsWith('Complete road')).children.length,6);
+  assert.ok(roofAt(layer,89,500).length);
+ }finally{layer.dispose();}
+});
