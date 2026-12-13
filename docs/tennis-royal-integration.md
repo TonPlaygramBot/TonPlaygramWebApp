@@ -44,6 +44,23 @@ The engine snapshots each queued shot's direction, power and spin, including ser
 - The player holds the ball at the left hand before the toss. The animation joins the simulated path before contact. The racket follows the right hand, with separate high serve, forehand, backhand and spin-dependent follow-through. These poses use the existing arcade reach checks. The racket mesh is visual and the game does not run mesh collision.
 - On a 390 × 844 CSS-pixel match viewport with zero safe insets, the active canvas now measures 620 px vertically. The former layout reserved 182 px above and 116 px below the court, leaving 546 px.
 
+## Serve challenge
+
+Start **Serve challenge** from the Tennis Royal career screen, a paused solo exhibition, or an exhibition result. Eight balls train body, wide, centre-line and short-angle placements, once from each side. The challenge uses the current court and its normal toss, gravity, net and rebound. Practice uses a separate ball in the same renderer. Closing the challenge returns to the previous screen with the exhibition still paused or finished. No account points, room inputs or career attempts are consumed.
+
+Tap the far court or adjust the white crosshair on the service-box diagram. Hold the serve button and release as the marker crosses the green band. With keyboard focus on that button, use the arrow keys to adjust the crosshair and hold Space or Enter to serve. If a well-aimed serve misses the centre, feedback identifies a low or high release. The first sweep takes 1.46 seconds. Each new pair of targets shortens the sweep by 140 ms. The marker travels back and forth while held. A release in the middle delivers the intended depth, a low reading shortens the placement and a high reading lengthens it. The numbered results use the actual first bounce. A let repeats that target for free.
+
+| First contact | Points |
+| --- | ---: |
+| Within 42 cm of target centre | 100 |
+| Within the outer 1.05 m ring | 50 |
+| Elsewhere in the correct service box | 10 |
+| Fault | 0 |
+
+The coloured strip records all eight attempts. Successive inner or outer hits build a streak. The summary plots bounces, shows serves in, target hits, best streak and the high score for this surface during the current mounted session. The high score resets on leaving the game. The exercise is available offline through exhibition and stays outside multiplayer matches.
+
+Run `node test/tennisServeChallenge.test.mjs` to check service and flight parity, first-contact placement, surface and frame-rate consistency, let retries, interruption handling and target geometry reuse.
+
 ## Arcade career
 
 Five stops each teach three skills. Land the ball in a target that moves after a hit, defend against feeds with in-bounds returns, then score points against Pro. The next drill unlocks when you reach its goal within the attempt limit. Unlocked drills stay available for practice, and each new clear awards skill points once. Existing accounts keep their stop, round and upgrades.

@@ -6,6 +6,8 @@ import { TennisRenderer } from './render';
 import { CAMERA_VIEWS, type CameraView } from './camera';
 import { TennisAudio } from './audio';
 import { launchSpeed, nextSwingId } from './courtRead';
+import { ServeSchool } from './ServeSchool';
+import { ServeChallenge } from './serveChallenge';
 import { RallyReplay } from './RallyReplay';
 import { AI_LEVELS, RallyPlayback, RallyRecorder, setExhibitionLevel } from './replay';
 import { LineReview } from './LineReview';
@@ -94,6 +96,8 @@ export default function TennisGame({
     stats = useRef(freshStats()),
     recorder = useRef(new RallyRecorder()),
     playback = useRef<RallyPlayback | null>(null),
+    practice = useRef<ServeChallenge | null>(null),
+    bestServes = useRef<Record<Surface,number>>({hard:0,clay:0,grass:0}),
     exhibitionLevel = useRef(2),
     nextSwing = useRef(0);
   const [screen, setScreen] = useState<
@@ -109,6 +113,7 @@ export default function TennisGame({
     [hints, setHints] = useState(true),
     [eco, setEco] = useState(false),
     [cameraView, setCameraView] = useState<CameraView>('close'),
+    [practicing, setPracticing] = useState(false),
     [replaying, setReplaying] = useState(false),
     [replayView, setReplayView] = useState<CameraView>('wide'),
     [, setRevision] = useState(0),
@@ -126,7 +131,7 @@ export default function TennisGame({
     [onlineStatus, setOnlineStatus] = useState(''),
     [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
   const launched = useRef(false);
-  const refreshReplay = () => setRevision(n => n + 1);
+  const refreshOverlay = () => setRevision(n => n + 1);
   const clearTouch = () => {
     charging.current = false;
     pointer.current = null;
@@ -201,13 +206,30 @@ export default function TennisGame({
       reportedError = '';
     const tick = (now: number) => {
       const replay = playback.current;
-      const idle = replay ? !replay.playing : !running.current || pausedRef.current;
+      const drill = practice.current;
+      const idle = drill ? drill.paused || drill.done :
+        replay ? !replay.playing : !running.current || pausedRef.current;
       if (idle && now - last < 1000 / 30) {
         raf = requestAnimationFrame(tick);
         return;
       }
       const dt = last ? Math.min((now - last) / 1000, 0.06) : 0;
       last = now;
+      if (drill) {
+        // Keep the exhibition suspended, including its input and event IDs.
+        const wasPlaying = !drill.done && !drill.paused;
+        const result = drill.feedback;
+        drill.advance(dt);
+        view.draw(drill.state,dt,false,undefined,drill);
+        if (wasPlaying && (drill.done || result !== drill.feedback || now - lastHud > 90)) {
+          if (drill.done) bestServes.current[drill.surface] =
+            Math.max(bestServes.current[drill.surface],drill.score);
+          refreshOverlay();
+          lastHud = now;
+        }
+        raf = requestAnimationFrame(tick);
+        return;
+      }
       if (replay) {
         // The room may still publish settlement snapshots while viewing a
         // finished match. Only the render cursor advances here.
@@ -215,7 +237,7 @@ export default function TennisGame({
         replay.tick(dt);
         view.draw(replay.state, replay.playing ? dt * replay.rate : 0, false, replay);
         if (wasPlaying && (!replay.playing || now - lastHud > 66)) {
-          refreshReplay();
+          refreshOverlay();
           lastHud = now;
         }
         raf = requestAnimationFrame(tick);
@@ -278,10 +300,20 @@ export default function TennisGame({
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
+    const suspendPractice = () => {
+      if (!practice.current) return false;
+      practice.current.suspend();
+      refreshOverlay();
+      return true;
+    };
+    const blur = () => {
+      clearTouch();
+      suspendPractice();
+    };
     const suspendReplay = () => {
       if (playback.current?.playing) {
         playback.current.playing = false;
-        refreshReplay();
+        refreshOverlay();
       }
     };
     const hidden = () => {
@@ -291,7 +323,7 @@ export default function TennisGame({
         acc = 0;
         clearTouch();
         suspendReplay();
-        if (running.current && !roomRef.current && frame.current.phase !== 'over') {
+        if (!suspendPractice() && running.current && !roomRef.current && frame.current.phase !== 'over') {
           pausedRef.current = true;
           setPaused(true);
         }
@@ -305,7 +337,7 @@ export default function TennisGame({
       event.preventDefault();
       clearTouch();
       suspendReplay();
-      if (running.current && !roomRef.current && frame.current.phase !== 'over') {
+      if (!suspendPractice() && running.current && !roomRef.current && frame.current.phase !== 'over') {
         pausedRef.current = true;
         setPaused(true);
       }
@@ -318,13 +350,13 @@ export default function TennisGame({
       'webglcontextrestored',
       contextRestored
     );
-    window.addEventListener('blur', clearTouch);
+    window.addEventListener('blur', blur);
     document.addEventListener('visibilitychange', hidden);
     return () => {
       cancelAnimationFrame(raf);
       view.dispose();
       audio.current?.dispose();
-      window.removeEventListener('blur', clearTouch);
+      window.removeEventListener('blur', blur);
       document.removeEventListener('visibilitychange', hidden);
       view.renderer.domElement.removeEventListener(
         'webglcontextlost',
@@ -486,6 +518,44 @@ export default function TennisGame({
     frame.current = createMatch({ surface });
     updateHud();
   };
+  const openPractice = () => {
+    if (!ready || busy || roomRef.current || playback.current ||
+        (running.current && !pausedRef.current && frame.current.phase !== 'over')) return;
+    clearTouch();
+    unlock();
+    const surfaceForPractice = screen === 'match' ? frame.current.config.surface : surface;
+    practice.current = new ServeChallenge(surfaceForPractice, kind => {
+      const a = audio.current;
+      if (!a) return;
+      if (kind === 'serve') a.sample('hit',1.27);
+      else if (kind === 'bounce') a.sample('bounce', surfaceForPractice === 'grass' ? .89 :
+        surfaceForPractice === 'clay' ? 1.07 : 1.3);
+      else if (kind === 'done') a.crowd();
+      else if (kind === 'fault') a.tone(185,.18);
+      else {
+        a.tone(622,.16);
+        a.tone(kind === 'bull' ? 988 : 740,.21,.09);
+      }
+    });
+    renderer.current?.setCameraView('wide');
+    setPracticing(true);
+    refreshOverlay();
+  };
+  const closePractice = () => {
+    practice.current?.cancel();
+    practice.current = null;
+    setPracticing(false);
+    renderer.current?.setCameraView(cameraView);
+  };
+  const practiceButton = !room && !hud.drill && (
+    <button className="tr-watch-rally tr-practice-link" disabled={!ready || busy}
+      type="button" onClick={openPractice}>
+      <svg viewBox="0 0 24 24" aria-hidden width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7">
+        <circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/>
+      </svg>
+      Serve challenge <small>8 balls</small>
+    </button>
+  );
   const changeReplayView = (view: CameraView) => {
     setReplayView(view);
     renderer.current?.setCameraView(view);
@@ -664,7 +734,8 @@ export default function TennisGame({
     controls()[0]?.focus();
     const keydown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        if (playback.current) closeReplay();
+        if (practice.current) closePractice();
+        else if (playback.current) closeReplay();
         else if (confirmExit) setConfirmExit(false);
         else if (pausedRef.current) pause();
       }
@@ -688,16 +759,17 @@ export default function TennisGame({
       document.removeEventListener('keydown', keydown);
       if (previous?.isConnected) previous.focus();
     };
-  }, [paused, confirmExit, screen, hud.phase, reviewActive(hud), replaying]);
+  }, [paused, confirmExit, screen, hud.phase, reviewActive(hud), replaying, practicing, practice.current?.done, practice.current?.paused]);
   return (
     <div
       className={`tr-game ${inline ? 'tr-inline' : ''}`}
-      data-screen={screen}
+      data-screen={practicing ? 'match' : screen}
+      data-practice={practicing}
       data-drill={!!drill}
       data-online={!!room}
       data-replay={replaying}
     >
-      {onLobby && screen !== 'match' && (
+      {!practicing && onLobby && screen !== 'match' && (
         <button className="tr-app-lobby" onClick={onLobby}>
           ← Games lobby
         </button>
@@ -708,6 +780,7 @@ export default function TennisGame({
         onPointerDown={(e) => {
           if (
             e.button !== 0 ||
+            practice.current ||
             playback.current ||
             screen !== 'match' ||
             pausedRef.current ||
@@ -765,12 +838,17 @@ export default function TennisGame({
         }}
       />
       <div className="tr-vignette" />
+      {practicing && practice.current && (
+        <ServeSchool run={practice.current} best={bestServes.current[practice.current.surface]}
+          place={(x,y)=>renderer.current?.placementAt(x,y)??null}
+          close={closePractice} retry={openPractice} update={refreshOverlay} />
+      )}
       {replaying && playback.current && (
         <RallyReplay replay={playback.current} own={own} view={replayView}
-          setView={changeReplayView} refresh={refreshReplay}
+          setView={changeReplayView} refresh={refreshOverlay}
           result={hud.phase === 'over'} close={closeReplay} />
       )}
-      {!replaying && <header className="tr-top">
+      {!practicing && !replaying && <header className="tr-top">
         <button
           className="tr-brand"
           onClick={() => {
@@ -838,7 +916,7 @@ export default function TennisGame({
           </Button>
         </div>
       </header>}
-      {!replaying && screen === 'match' && (
+      {!practicing && !replaying && screen === 'match' && (
         <>
           {drill ? (
             <div className="tr-scoreboard tr-drill-board" aria-label="Training progress">
@@ -1081,7 +1159,7 @@ export default function TennisGame({
           </div>
         </div>
       )}
-      {screen === 'career' && (
+      {!practicing && screen === 'career' && (
         <div className="tr-panel">
           <Button
             variant="ghost"
@@ -1090,6 +1168,7 @@ export default function TennisGame({
           >
             ← Court
           </Button>
+          {practiceButton}
           <ArcadeCareer
             career={career}
             stops={TOUR}
@@ -1298,7 +1377,7 @@ export default function TennisGame({
           </small>
         </div>
       )}
-      {!replaying && paused && screen === 'match' && (
+      {!practicing && !replaying && paused && screen === 'match' && (
         <div
           className="tr-modal"
           role="dialog"
@@ -1308,6 +1387,7 @@ export default function TennisGame({
           <div className="tr-modal-card">
             <span className="tr-eyebrow">TAKE A BREATHER</span>
             <h2>Match paused.</h2>
+            {practiceButton}
             {watchRally}
             <div className="tr-settings">
               {!drill && !room && hud.config.ai && (
@@ -1379,7 +1459,7 @@ export default function TennisGame({
           </div>
         </div>
       )}
-      {!replaying && hud.phase === 'over' && !reviewActive(hud) && screen === 'match' && (
+      {!practicing && !replaying && hud.phase === 'over' && !reviewActive(hud) && screen === 'match' && (
         <div className="tr-modal" role="dialog" aria-modal="true" aria-label="Match results">
           <div className="tr-modal-card tr-results">
             <span className="tr-eyebrow">{drill ? drill.task.name : 'GAME. SET. MATCH.'}</span>
@@ -1461,6 +1541,7 @@ export default function TennisGame({
               <Button className="tr-secondary" onClick={saveDrillResult}>Retry save</Button>
             )}
             {watchRally}
+            {practiceButton}
             <Button className="tr-primary" disabled={awaitingSave} onClick={exit}>
               {modeRef.current === 'career'
                 ? 'BACK TO CAREER'
@@ -1478,7 +1559,7 @@ export default function TennisGame({
           </div>
         </div>
       )}
-      {!replaying && room && !room.joined && screen === 'match' && (
+      {!practicing && !replaying && room && !room.joined && screen === 'match' && (
         <div className="tr-wait">
           <b>{onLobby ? 'Match found' : room.code}</b>
           <p>
@@ -1491,7 +1572,7 @@ export default function TennisGame({
           </Button>
         </div>
       )}
-      {!replaying && room && room.joined && (
+      {!practicing && !replaying && room && room.joined && (
         <button
           className="tr-leave-online"
           onClick={() => { clearTouch(); setConfirmExit(true); }}
