@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { humanoidBones, solveHumanoidLimb } from '../street-career/humanoidRig.mjs';
 import { arcadeGrip, fallPose, inkGesture, novaFrame, posing } from './arcadeGrip.mjs';
+import { bodyFrame } from './responseBeat.mjs';
 import { joinWeight, panelFrame, warningWeight, type streetPose } from './ensemblePose.mjs';
 import { respiteTime, resistRepeat, type startContact } from './contact.mjs';
 
@@ -14,6 +15,7 @@ type Action = {
 };
 export type ArcadePose = {
   pitch?: number, panelHit?: number, novaBrace?: number, selected?: string | null, action?: Action | null, guard?: number, panelDown?: boolean, reach?: number,
+  contactSpan?: number, softContact?: boolean,
   stun?: number, fall?: number, reaction?: number, dx?: number, dz?: number
 };
 type State = ArcadePose | undefined | null;
@@ -105,6 +107,7 @@ export function createArcadePose(
   const point = new THREE.Vector3(), axis = new THREE.Vector3(), aim = new THREE.Vector3();
   const angles = new THREE.Euler();
   const lightFrame = new THREE.Quaternion(), wristFrame = new THREE.Quaternion();
+  const contactPose = {lift:0,settle:0,catch:0};
   const panelPose = {x:0,y:0,z:0,roll:0,pitch:0,yaw:0,seat:0};
   let applied = false;
   function restore() {
@@ -175,8 +178,10 @@ export function createArcadePose(
     const guard = (state.guard ?? 0)*(1-signal);
     const fall = fallPose(state.fall);
     const recovering = 1-smoothstep(state.fall ?? 0,.4,.85);
-    const react = state.panelHit ? 0 : Math.max(Math.sin(Math.PI*smoothstep(state.reaction ?? 0,0,.4)),
-      .48*Math.sin(Math.PI*smoothstep(state.stun ?? 0,0,.35)));
+    const body = bodyFrame(contactPose,state,calm);
+    const react = state.panelHit ? 0 : state.contactSpan ? body.lift :
+      Math.max(Math.sin(Math.PI*smoothstep(state.reaction ?? 0,0,.4)),
+        .48*Math.sin(Math.PI*smoothstep(state.stun ?? 0,0,.35)));
     const motion = calm ? 0 : 1;
     const yaw = group.rotation.y;
     const x = (state.dx ?? 0)*Math.cos(yaw) - (state.dz ?? 0)*Math.sin(yaw);
@@ -211,8 +216,8 @@ export function createArcadePose(
       nova ? .38*carry+.17*anticipate-.12*light :
       toss ? -.96*anticipate+.87*wind*(1-release) :
       anticipate - .82*Math.sin(Math.PI*(active+release)*.5);
-    const recoil = motion * (react*.30 + fall*.38);
-    const drop = motion * (.64*fall + .065*guard + .035*react + .045*anticipate + .04*seat) + brace + .019*join;
+    const recoil = motion * (react*.30 + fall*.38 - .079*body.settle);
+    const drop = motion * (.64*fall + .065*guard + .035*react + .042*body.catch + .045*anticipate + .04*seat) + brace + .019*join;
     group.getWorldQuaternion(orientation);
     if (drop) {
       for (const {foot,anchor,shoe,ankle,shin} of limbs) {
@@ -252,8 +257,8 @@ export function createArcadePose(
       balance-x*(recoil+.068*seat)+.104*feint+.04*transfer);
     // The two torsos counter-rotate on the shared resistance beat. The
     // hand targets below move together even as the shoulders turn away.
-    tilt(chest,.025*guard+.042*seat-.035*breath,
-      motion*(swing*.14+.08*reach+.126*warning-.15*retreat+(paired ? -.22 : .13)*effort)+.074*x*seat,
+    tilt(chest,.025*guard+.042*seat-.035*breath-.058*body.catch,
+      motion*(swing*.14+.08*reach+.126*warning-.15*retreat+(paired ? -.22 : .13)*effort+.151*x*(body.catch-body.settle))+.074*x*seat,
       (-.055*wind*(1-release)+.074*cover-.056*retreat)*motion-.046*transfer);
     tilt(head,lean*.4-z*recoil*.35-.067*seat-motion*(.12*held+.095*fatigue),
       (-.11*swing-.081*warning+.14*retreat+.095*paired)*motion, .15*x*recoil-.8*balance);
@@ -358,7 +363,11 @@ export function createArcadePose(
         if (held) point.set(sign*.108,1.03,-.27);
         if (released) point.set(sign*(.24+.18*separate),1.32+.105*separate,-.53+.32*separate);
         if (guard) point.lerp(aim.set(sign*.21,1.46,-.31),guard);
-        if (react && !lit) point.lerp(aim.set(sign*.39,1.34,-.23),react);
+        if (react && !lit) {
+          // The wrists follow the shoulder turn and release before the feet.
+          const offset = .056*sign*x*body.catch;
+          point.lerp(aim.set(sign*.39,1.34+offset,-.23-offset),react);
+        }
         if (fall) point.lerp(aim.set(sign*.37,calm ? 1.35 : .27,-.25),fall);
         // The held star uses the camera-aligned local point (.37,1.12,-.54).
         // Set Turi's wrist just behind and beneath its centre.

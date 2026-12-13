@@ -243,6 +243,7 @@ function pressure(s, dt) {
     s.stagger = .65 * (hasBonus(s.equipped, 'helmet') ? staggerFactor : 1);
     if (h.type === 'water') {
       s.player.vz = 8;
+      if (s.session?.field) s.player.vx+=dx*3;
       // The recovery pose and splash share one clock and a fixed wet spot.
       s.slip.age = 0;
       s.slip.x = s.player.x;
@@ -268,7 +269,9 @@ function walk(s, input, dt) {
   // Idle regeneration used to cancel the entire cost of the cloud.
   const recovery = s.feedback.inCloud ? 0 : 14;
   s.stamina = clamp(s.stamina + (s.sprinting && !s.boost ? -27 : recovery) * dt, 0, 100);
-  const pace = (s.sprinting ? 7.6 : 4.2) * strideScale(s);
+  const care=s.session?.field?.player;
+  const limp=care?.injury ? .56 : care?.eyeSting ? .82 : 1;
+  const pace = (s.sprinting ? 7.6 : 4.2) * strideScale(s)*limp;
   const speed = (s.stagger ? 1.2 : s.session?.dash || s.duel.player.dash ? 10 : pace) / Math.max(1, magnitude);
   const ease = 1 - Math.exp(-dt * (s.stagger ? 4 : 12));
   p.vx += (input.x * speed - p.vx) * ease;

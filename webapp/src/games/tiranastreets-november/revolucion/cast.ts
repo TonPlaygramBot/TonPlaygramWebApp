@@ -1,3 +1,4 @@
+import { crowdWardrobe, loadVolunteer } from './crowdWardrobe';
 import { flagCloth } from './flagCloth';
 import { createArcadePose } from './arcadePose';
 import * as THREE from 'three';
@@ -159,6 +160,11 @@ export async function loadCrowd(signal: AbortSignal) {
   }
   try {
     signal.throwIfAborted();
+    // The volunteer skin is optional for installations with older city packs.
+    // Retain a working, scarfed helper on the regular rig if unavailable.
+    const volunteer = await loadVolunteer(signal).catch(() => undefined);
+    const outfitFor = crowdWardrobe(volunteer,owned);
+    signal.throwIfAborted();
     const body = prepareBody(scene, owned);
     const [idle, walk] = ['Idle','Walk'].map(name => {
       const clip = THREE.AnimationClip.findByName(animations, name);
@@ -204,6 +210,7 @@ export async function loadCrowd(signal: AbortSignal) {
       owned.push(frame);
 
       const bones = humanoidBones(rig);
+      const outfit = role === 'marcher' ? outfitFor(group,frame,bones) : undefined;
       const mixer = new THREE.AnimationMixer(rig);
       actors.set(frame, mixer);
       const stand = mixer.clipAction(idle).play();
@@ -241,6 +248,7 @@ export async function loadCrowd(signal: AbortSignal) {
       if (sign) frame.add(sign);
       if (reporter) {
         const cam = camera.clone(), press = badge.clone();
+        cam.name = 'Reporter camera';
         cam.position.set(.216,1.54,-.305);
         press.position.set(0,-.079,-.105);
         press.rotation.y = Math.PI;
@@ -250,17 +258,21 @@ export async function loadCrowd(signal: AbortSignal) {
       }
 
       const offset = seed * 2.41;
-      let last = -1;
-      function animate(time: number, stride: number, rally: number, cheerAge = -1, risk = 0, hideProp = false) {
+      let last = -1, wasCaring = false;
+      function animate(time: number, stride: number, rally: number, cheerAge = -1, risk = 0, hideProp = false, aid = 0, eyes = 0, hurt = 0) {
         extra.restore();
         if (!group.visible) return;
         const stopped = risk > .3;
+        const caring = aid > 0 || eyes > 0 || hurt > 0;
+        if (wasCaring !== caring) last=-1;
+        wasCaring=caring;
+        if (caring) hideProp = true;
         if (sign) sign.visible = !stopped && !hideProp;
         if (mast) mast.visible = !stopped && !hideProp;
-        const cheering = !stopped && role === 'marcher' && !mast && !sign && cheerAge >= 0 && cheerAge < cheerDuration;
+        const cheering = !caring && !stopped && role === 'marcher' && !mast && !sign && cheerAge >= 0 && cheerAge < cheerDuration;
         const wasCheering = !!prop?.visible;
         // Background spectators only need a low-frequency idle update.
-        if (!cheering && !wasCheering && !stride && rally < .15 && time >= last && time - last < .1) return;
+        if (!cheering && !wasCheering && !stride && !caring && rally < .15 && time >= last && time - last < .1) return;
         last = time;
         if (cheering !== wasCheering) {
           if (!prop) {
@@ -287,7 +299,19 @@ export async function loadCrowd(signal: AbortSignal) {
         for (const arm of arms) {
           const {side,direction,upper,lower,a,b} = arm;
           let amount = 1;
-          if (stopped) {
+          if (eyes && direction > 0) {
+            amount = eyes;
+            point.set(.07,1.59,-.287);
+          }
+          else if (aid) {
+            amount = aid;
+            point.set(direction*.17,1.24+direction*.15,-.51);
+          }
+          else if (hurt) {
+            amount = hurt;
+            point.set(direction*.11,1.14+direction*.08,-.28);
+          }
+          else if (stopped) {
             const handsUp = THREE.MathUtils.smoothstep(risk, .58, .88);
             amount = THREE.MathUtils.smoothstep(risk, .3, .45);
             point.set(direction * (.12 + handsUp * .26), 1.52 + handsUp * .27, -.24);
@@ -345,7 +369,7 @@ export async function loadCrowd(signal: AbortSignal) {
         }
       }
       animate(0,0,0);
-      return {group, animate, arcade:extra.arcade, seed, walkDuration: walk.duration};
+      return {group, animate, arcade:extra.arcade, seed, walkDuration: walk.duration, outfit};
     }
     return {createPerson,dispose};
   } catch (error) {

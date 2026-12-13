@@ -1,4 +1,5 @@
 import { arrestTime, warningTime } from './contact.mjs';
+import { lineWeight } from './responseBeat.mjs';
 import { novaBraceTime } from './officerCondition.mjs';
 
 // This layer only samples the simulation. The close rig and the instanced
@@ -98,7 +99,7 @@ export function sampleStreetPose(out, a, agents, contact, elapsed, dt, calm, bea
   out.beacon = !busy && officer && a.unit==='fnsh' && !v?.withdraw && !v?.reach &&
     !v?.guard && !a.dispersing && !a.paired && !a.held ? beacon : 0;
   out.warn = owner ? warningWeight(contact.risk) : busy || v?.guard ? 0 : ease(out.warn,mode === 'warn' ? 1 : 0,blend);
-  out.advance = busy ? 0 : ease(out.advance,mode === 'approach' ? 1 : 0,blend);
+  out.advance = busy ? 0 : ease(out.advance,mode === 'approach' ? 1 : officer ? lineWeight(a,elapsed) : 0,blend);
   const cover = mode === 'cover' ? v.brain.ward?.level ?? 1 : 0;
   out.cover = busy ? 0 : ease(out.cover,cover,blend);
   out.retreat = ease(out.retreat,officer && v?.withdraw > 0 ? smooth(v.withdraw/.46) : 0,blend);

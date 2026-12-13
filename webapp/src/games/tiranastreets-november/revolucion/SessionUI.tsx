@@ -1,3 +1,4 @@
+import { aidLabel } from './fieldTeams.mjs';
 import { CityPanel, DistrictChoice } from './CityPanel';
 import { actionGoal, cityReadings, supportsWalk } from './cityTour.mjs';
 import { trafficReadings } from './cityTraffic.mjs';
@@ -66,7 +67,7 @@ export function sessionHUD(s: March) {
   const marchers = agents.reduce((n, agent) => agent.faction === 'marcher' ? n + 1 : n, 0);
   const dx = u.target.x - s.player.x, dz = u.target.z - s.player.z;
   return {
-    chorus, contact: s.contact.risk > 0 || (!!s.tour?.walking && (s.contact.distress > 0 || s.contact.marcherRisk > 0)),
+    care:aidLabel(s), assisted:u.field?.assisted??0, chorus, contact: s.contact.risk > 0 || (!!s.tour?.walking && (s.contact.distress > 0 || s.contact.marcherRisk > 0)),
     city: cityReadings(s), traffic: s.tour?.walking ? trafficReadings(s) : null, stars: starStatus(s), light: lightReadings(s),
     equipped: { ...s.equipped }, armor: s.armor, boost: Math.ceil(s.boost),
     zoom: u.camera.zoom, sprinting: !!s.sprinting, kit: s.duel.player.selected, tags: s.duel.score,
@@ -139,7 +140,7 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
   const traffic = walking && !spectator && !v.contact ? v.traffic : null;
   // A player can now walk out of a Sandbox gathering with Events still open.
   useEffect(() => { if (walking) show(false); }, [walking]);
-  const alert = v.warning ? 'Water wave' : v.message || (v.wet ? 'Wet' : '');
+  const alert = v.care || (v.warning ? 'Water wave' : v.message || (v.wet ? 'Wet' : ''));
   return <section className="rv-hud rv-live" data-walking={!!walking} data-sprint={v.sprinting}>
     <SessionLook camera={camera} />
     <div className="rv-vignette" data-hit={v.hit} />
@@ -166,6 +167,7 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
         </div>}
         {!spectator && <GearBar equipped={v.equipped} armor={v.armor} />}
         {v.stars && !spectator && !v.light?.glove && <MistStatus status={v.stars} />}
+        {!!v.assisted && !v.light && !v.chorus && <small lang="sq" className="rv-assisted">✚ Ndihma të dhëna · {v.assisted}</small>}
         {v.light && <MistGuide cue={v.light} />}
         </>}
       </div>
@@ -187,7 +189,7 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
     {!walking && events && <div className="rv-direct" role="group" aria-label="Trigger event">
       {list(eventNames).map(key => <button key={key} onClick={() => {queue(key);show(false)}}>{eventNames[key]}</button>)}
     </div>}
-    {!walking && !v.contact && alert && <div className="rv-live-alert" role="status">{alert}</div>}
+    {!walking && !v.contact && alert && <div className="rv-live-alert" data-aid={!!v.care} role="status">{alert}</div>}
     {walking ? null : spectator ? <div className="rv-live-hint">Spectator · Move to explore</div> : <>
       {!v.kit && <div className="rv-live-hint" data-ready={v.near}>
         {v.near ? v.push ? 'Tap Push' : 'Hold Rally' :

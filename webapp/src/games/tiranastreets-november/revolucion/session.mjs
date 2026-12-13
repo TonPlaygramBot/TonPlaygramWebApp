@@ -1,3 +1,5 @@
+import { createField, stepField } from './fieldTeams.mjs';
+import { keepByVan } from './newsroom.mjs';
 import { createCrowd, crowdCount, stepCrowd } from './crowdSim.mjs';
 import { districts } from './cityWalk.mjs';
 import { startCamera, stepCamera } from './sessionCamera.mjs';
@@ -52,9 +54,11 @@ export function normalizeConfig(config = {}) {
 export function startSession(config) {
   config = normalizeConfig(config);
   const { mode, seed, count, weather, hour, tension } = config;
+  const crowd = createCrowd(count, seed, tension, config.district ?? 0);
   return {
     mode, config, hour, weather, tension,
-    camera: startCamera(), director: startDirector(seed), crowd: createCrowd(count, seed, tension, config.district ?? 0),
+    camera: startCamera(), director: startDirector(seed), crowd,
+    field: mode==='free' ? createField(crowd) : null,
     item: createInteraction(), action: false, guard: false, playerYaw: 0,
     push: false, pushTime: 0, dash: 0, cooldown: 0, dashX: 0, dashY: 0, impact: 0, recovering: false,
     target: { x: 0, z: -8 }, near: false, progress: 0, rounds: 0, relief: 0
@@ -136,6 +140,7 @@ export function stepSession(s, input, dt, effects) {
   const frame = propFrame(s);
   const chorus=s.duel.chorus;
   if (s.elapsed>chorus.hold) chorus.ground=Math.max(0,chorus.ground-dt*.52);
+  stepField(s,dt,effects);
   stepCrowd(u.crowd, {
     ground:chorus.ground,
     player: s.player, push: u.push, action: u.action, guard: u.guard,
@@ -145,6 +150,7 @@ export function stepSession(s, input, dt, effects) {
     camera: spectator ? camera : s.player
   }, dt);
   keepInLane(s.player, s.stage, s.trucks);
+  if (u.field) keepByVan(s.player);
   s.player.z = Math.max(-72, Math.min(3, s.player.z));
   const cue = stepInteraction(u.item, frame, !!input.use && !spectator && !s.stagger, dt);
   if (cue) s.events.push(cue);

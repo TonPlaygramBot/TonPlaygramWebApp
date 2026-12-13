@@ -503,7 +503,13 @@ function player(gltf: GLTF, original: boolean) {
     release();
     disposeModel([model]);
   }
-  return { group, animate, arcade, drive, handPosition, festivalPosition, souvenir: ornament, wear, displayModels, dispose };
+  // The press double clones only the dressed skeleton. World pickups,
+  // effects and the playable camera stay on the original outer group.
+  const broadcast = {
+    body: model.getObjectByName('player-authored-transform')!, headScale,
+    idle: idle.getClip(), walk: walk.getClip(), run: run.getClip(), origin
+  };
+  return { group, animate, arcade, drive, handPosition, festivalPosition, souvenir: ornament, wear, displayModels, broadcast, dispose };
 }
 
 // Same Turi selection, fallback and byte cache as Street Career. Both GLBs embed

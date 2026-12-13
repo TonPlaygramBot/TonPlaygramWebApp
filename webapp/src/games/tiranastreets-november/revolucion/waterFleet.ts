@@ -580,7 +580,7 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
   const primary: (TankView | undefined)[] = [];
   return {
     white, black, reserve, roadParts: { white: roadParts[0], black: roadParts[1] },
-    update(time: number, reducedMotion: boolean, pair: boolean, trucks: readonly TankView[], night = 0, showReserve = true) {
+    update(time: number, reducedMotion: boolean, pair: boolean, trucks: readonly TankView[], night = 0, showReserve = true, warningSource?: string) {
       if (disposed) return;
       primary[0] = primary[1] = undefined;
       reserve.visible = false;
@@ -651,7 +651,11 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
           else if (tank.state === 'offline') bulb.setHex(0x493c33);
           else bulb.setRGB(1, .36 + .21*pulse, .02);
         }
-        meters[i].material = failed ? warning : glowBlue;
+        // The amber tank indicator belongs to the same vehicle as the
+        // upcoming patch. Its fill length still reports the actual supply.
+        const pending = tank?.state === 'parked' && tank.model === warningSource;
+        meters[i].material = failed || pending ? warning : glowBlue;
+        meters[i].scale.y = pending ? (reducedMotion ? 1.55 : 1.55 + .24*Math.sin(time*5)) : 1;
         meters[i].scale.x = tank?.water ?? 0;
         meters[i].visible = meters[i].scale.x > .001;
         const roll = reducedMotion ? 0 : travel / .465;

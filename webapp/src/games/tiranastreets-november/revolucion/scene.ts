@@ -10,6 +10,7 @@ import { createStreetObstaclesView } from './streetObstaclesView';
 import * as THREE from 'three';
 import { createCityKarts } from './cityKarts';
 import { streetResolution, type StreetQuality } from './frameBudget';
+import { createPressView } from './pressView';
 import { createDynamicCast } from './dynamicCast';
 import { createSessionEffects } from './sessionEffects';
 import { createInteractionProps } from './interactionProps';
@@ -244,6 +245,7 @@ function buildMarch(
   street.add(streetCast);
   const castActors = [...marchers,...unit.officers];
   let dynamic: ReturnType<typeof createDynamicCast> | undefined;
+  let press: ReturnType<typeof createPressView> | undefined;
   let props: ReturnType<typeof createInteractionProps> | undefined;
   const atmosphere = createSessionEffects();
   scene.add(atmosphere.group);
@@ -364,6 +366,18 @@ function buildMarch(
     support.group.visible = nearbyFleet.group.visible = false;
     supplies.group.visible = false;
     const neighbours = visibleDistricts(march);
+    const remote=march.tour?.walking ? neighbours[0] : null;
+    const crew=remote ? remote.distance<62 && remote.field.press :
+      !march.tour?.walking && session?.field?.press;
+    if (crew && !intro && !previewRows && !previewTruck) {
+      if (!press) {
+        press=createPressView(turi,crowd,shadeTemplate);
+        street.add(press.group);
+      }
+      press.group.position.set(remote?.x??0,remote?.y??0,remote?.z??0);
+      press.group.rotation.y=remote?.yaw??0;
+      press.update(crew,dt,march.elapsed,reduceMotion.matches,camera.position);
+    } else if (press) press.group.visible=false;
     if (traffic) {
       traffic.group.visible = false;
       if (!march.tour?.walking && march.tour?.traffic.leaving) traffic.update(march,dt,reduceMotion.matches);
@@ -698,7 +712,8 @@ function buildMarch(
       truck.visible = shadow.visible = !!tank && !tank.offStreet && tank.state !== 'refill' && !previewRows && !civic;
       if (tank) truck.position.z = shadow.position.z = tank.z;
     }
-    if (!civic) fleet.update(time, calm, false, march.trucks, atmosphere.presentation?.night, !previewRows);
+    if (!civic) fleet.update(time, calm, false, march.trucks, atmosphere.presentation?.night, !previewRows,
+      session?.field ? march.hazards.find(h=>h.type==='water' && h.age<0)?.source : undefined);
     marcherHalo.visible = false;
     if (!session) marchers.forEach(({ group, animate, arcade: pose }, i) => {
       const side = i % 2 ? 1 : -1;
@@ -1077,6 +1092,7 @@ function buildMarch(
     obstacles?.dispose();
     supplies.dispose();
     nearbyFleet.dispose();
+    press?.dispose();
     dynamic?.dispose();
     traffic?.dispose();
     ambient.dispose();

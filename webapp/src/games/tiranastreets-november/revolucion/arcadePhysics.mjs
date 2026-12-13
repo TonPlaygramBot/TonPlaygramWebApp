@@ -73,6 +73,19 @@ function trace(s, from, to, r, authorId) {
     if (wall === side) nx = Math.sign(dx);
     else nz = Math.sign(dz);
   }
+  // Opaque scenery, including for line-of-sight and camera probes.
+  const media = s.session?.field?.press.van;
+  if (media && Math.max(x, x + dx) + r >= media.x - media.halfWidth) {
+    const {x:bx,z:bz,halfWidth:w,halfDepth:d}=media;
+    const hit=box(x-bx,y,z-bz,dx,dy,dz,-w,w,0,2.55,-d,d,r);
+    if (hit<t) {
+      t=hit;
+      material='metal';
+      const flank=Math.abs(x-bx+t*dx)>=w+r-epsilon;
+      nx=flank ? Math.sign(dx) : 0;
+      nz=flank ? 0 : Math.sign(dz);
+    }
+  }
   const panels = s.duel?.walls;
   if (panels) {
     for (const panel of panels) {
