@@ -1,3 +1,4 @@
+import {westernRetail} from './westernRetail.mjs';
 import {windowPlan} from './shopWindows.mjs';
 import {districtFrontageStyle} from './streetModels.mjs';
 
@@ -14,11 +15,16 @@ const corridorTrim={
 function seed(s){let h=5381;for(const c of s)h=Math.imul(33,h)^c.codePointAt(0);return h>>>0;}
 
 export function arterialFrontageModel(site){
- const h=seed(site.id),parts=[],signs=[];
+ const h=seed(site.id),parts=[],signs=[],trim=[];
+ const style=districtFrontageStyle(site);
+ if(style==='westCorridor'||style==='myslym'){
+  const local=westernRetail(site,h);
+  if(local)return local;
+ }
  const box=(color,x,y,z,w,sy,sz)=>parts.push({shape:'box',color,p:[x,y,z],s:[w,sy,sz]});
  const w=site.width,sw=(w-.28)*.40;
  const palette=site.food?foodTones:shopTones,accent=palette[h%palette.length];
- const profile=corridorTrim[districtFrontageStyle(site)];
+ const profile=corridorTrim[style];
  const frame=profile?.frame??trimTones[(h>>>4)%trimTones.length],glass=[0x4c6365,0x4b6064,0x445961][(h>>>7)%3];
  box(0x444846,0,1.40,.033,w,2.77,.058);
  box(accent,0,2.62,.069,w-.05,.38,.069);
@@ -34,7 +40,12 @@ export function arterialFrontageModel(site){
   }
   box(frame,side*(w*.488-.021),1.30,.103,.042,2.317,.048);
   box(site.food?0x786553:0x737b76,x,.51,.116,sw*.83,.09,.038);
-  if(site.food)for(let i=-1;i<=1;i++)box(i%2?0x806d4e:0x918574,x+i*sw*.26,.56,.118,sw*.15,.074,.024);
+  // The extra transoms and plinths use the primary 24-part allowance.
+  // Keep countertop items in the close-detail pass for those shop kits.
+  if(site.food)for(let i=-1;i<=1;i++){
+   box(i%2?0x806d4e:0x918574,x+i*sw*.26,.56,.118,sw*.15,.074,.024);
+   if(profile)trim.push(parts.pop());
+  }
  }
  box(0x415358,0,1.239,.101,w*.23,2.047,.048);
  parts.at(-1).shopGlass=true;
@@ -45,5 +56,5 @@ export function arterialFrontageModel(site){
  box(frame,0,2.366,.122,w-.15,.047,.055);
  if(site.name) signs.push({text:site.name,p:[0,2.62,.115],s:[w-.19,.274,1],
    bg:'#'+accent.toString(16).padStart(6,'0'),fg:'#f6f0e1',yaw:0,plain:true,frontage:true});
- return {id:site.id,x:site.x,z:site.z,yaw:site.yaw,type:'arterial-storefront',parts,signs,display:windowPlan(site,parts)};
+ return {id:site.id,x:site.x,z:site.z,yaw:site.yaw,type:'arterial-storefront',parts,signs,trim:trim.length?trim:undefined,display:windowPlan(site,parts)};
 }

@@ -1,3 +1,4 @@
+import { conditionStride, stepRecovery } from './recovery.mjs';
 import { nextWave, scheduleWater, waveSpeed } from './waveCue.mjs';
 import { collectSupplies } from './streetSupplies.mjs';
 import { stepDistricts } from './districtLife.mjs';
@@ -275,7 +276,7 @@ function walk(s, input, dt) {
   s.stamina = clamp(s.stamina + (s.sprinting && !s.boost ? -27 : recovery) * dt, 0, 100);
   const care=s.session?.field?.player;
   const limp=care?.injury ? .56 : care?.eyeSting ? .82 : 1;
-  const pace = (s.sprinting ? 7.6 : 4.2) * strideScale(s)*limp;
+  const pace = (s.sprinting ? 7.6 : 4.2) * strideScale(s)*Math.min(limp,conditionStride(s.tour?.care));
   const speed = (s.stagger ? 1.2 : s.session?.dash || s.duel.player.dash ? 10 : pace) / Math.max(1, magnitude);
   const ease = 1 - Math.exp(-dt * (s.stagger ? 4 : 12));
   p.vx += (input.x * speed - p.vx) * ease;
@@ -468,6 +469,7 @@ export function step(s, input, dt) {
     if (input.drive && changeRide(s,walkOut,endTraffic)) return;
     if (s.tour.ride.active >= 0) {
       drive(s,input,dt);
+      stepRecovery(s,dt);
       return;
     }
   }
@@ -476,6 +478,7 @@ export function step(s, input, dt) {
     if (s.tour.walking) {
       stepTraffic(s, input, dt);
       stepResponse(s,dt);
+      stepRecovery(s,dt);
     }
     else endTraffic(s);
     return;
@@ -495,6 +498,7 @@ export function step(s, input, dt) {
     finishArcade(s, dt);
     stepResponse(s,dt);
     if (s.tour) resolveObstacles(s,dt);
+    stepRecovery(s,dt);
     if (s.tour?.supplies) collectSupplies(s,dt);
     scoreTour(s);
     return;

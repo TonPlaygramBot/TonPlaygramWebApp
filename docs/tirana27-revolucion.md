@@ -360,6 +360,16 @@ Each district keeps a separate crew, van, crowd and assistance count. A single p
 - Helper reservations are local to a district and require clear sight, the same ground level and a reachable distance. Interrupted contact cancels the current progress. Leaving the gathering clears outstanding assignments. Restart clears the crew and care counters. The Story save remains independent.
 - Nearby officers respond at different times and return to their individual positions. Already accepted game contacts drive the body and shoulder animation. Recovery and existing arcade damage values stay on the simulation clock.
 
+### Free Protest in the park district
+
+- The red and cream first-aid canopy stands at the edge of Parku Rinia across from the former Hotel Dajti. The HUD gives the straight-line distance and bearing in the active camera frame. Follow the short pedestrian crossing and stand still on foot inside the bay for two uninterrupted simulation seconds. A completed visit restores health, balance and stamina. Movement, boarding a kart, contact and leaving the bay cancel progress. Pause freezes the timer.
+- Turi’s current condition belongs to the tour. A street transition releases local helpers while the remaining recovery time and his health follow him. Restart starts a fresh tour. The contact solver still owns the health calculation. Each accepted contact is sampled once for the recovery animation. Repeated samples cannot restart a limp indefinitely. The effects are temporary game states, with no permanent injuries or medical diagnoses.
+- Red-scarf volunteers can now assist a participant with a temporary condition. A completed helper visit can also restore up to 15 health and 20 balance. An unarmed two-seat FNSH kart pauses for pedestrians and parked vehicles. The passenger signals support for an existing volunteer visit. The volunteer owns its progress and reward.
+- At high tension, one visible officer can approach from within three game units. The approach cue does not advance arrest progress. An actual encounter still requires a valid close contact, unobstructed movement and the warning phase. The approach expires and cools down if the gap stays open.
+- The black-clad group now uses a face wrap, reflective goggles and gloves following the existing hand rig. On later busy streets, up to three bins can roll into a row along a single curb. Their warning, collision, ambient smoke and glow use the same fixed clock. The street centre stays open. Crossing a warning cancels that footprint or the whole event before it can obstruct Turi. Reduced motion keeps static hazard cues.
+
+The city exterior changes are shared with Racing. See [central architecture](tirana-central-architecture.md), [Bar West](tirana-bar-west.md) and [Myslym Shyri and Kavaja](tirana-western-retail.md) for references and limits.
+
 Run `node --test --test-isolation=none test/tirana27-revolucion*.test.mjs` for the simulation and `npm run test:navigation --prefix webapp -- pressView crowdWardrobe paneFracture supportFleet waterFleet ResponseLens` for the animated rigs, equipment, street effects and disposal.
 
 ## Checks

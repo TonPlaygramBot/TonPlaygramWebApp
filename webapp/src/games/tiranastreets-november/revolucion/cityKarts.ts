@@ -11,6 +11,8 @@ import { createCivilianCar } from './civilianCars';
 import { createStreetVehicle } from './streetVehicles';
 import { districts, toLocal } from './cityWalk.mjs';
 import type { KartSeat } from './turi';
+import { createSupportKartView } from './supportKartView';
+import type { createSupportKart } from './supportKart.mjs';
 
 type Vehicle = { x:number; y:number; z:number; yaw:number };
 type Patrol = Vehicle & {
@@ -19,7 +21,11 @@ type Patrol = Vehicle & {
 type Ride = {
   parked:Vehicle[]; near:number[]; active:number; steer:number; speed:number; distance:number; braking?:boolean; chasers:Patrol[];
 };
-type Frame = { tour?:{district:number; ride?:Ride|null}|null; elapsed:number; player:{x:number; z:number} };
+type Frame = {
+  session?:{field?:{kart?:ReturnType<typeof createSupportKart>}|null}|null;
+  tour?:{district:number; ride?:Ride|null; walking?:boolean}|null;
+  elapsed:number; player:{x:number; z:number};
+};
 type Pilot = { drive(seat: KartSeat | null):void };
 
 // Racing's sculpted Aero uses a +Z nose and the original steering and pedal
@@ -179,7 +185,7 @@ function patrolVehicle(kind:Patrol['kind'], template:T.Group) {
 }
 
 const paint = [0xe8412a,0x147965,0xfbad19,0x6955ba,0x2879ce];
-export function createCityKarts(turi:Pilot) {
+export function createCityKarts(turi:Pilot, police?:{responder():T.Group}) {
   const group = new T.Group();
   group.name = 'Revolucion · open street karts';
   const stock = new T.Group();
@@ -198,6 +204,7 @@ export function createCityKarts(turi:Pilot) {
   const abort = new AbortController();
   const pool:{rig:ReturnType<typeof kart>; symbol:typeof icon}[] = [];
   const pursuit = new Map<string,ReturnType<typeof patrolVehicle>>();
+  let aid:ReturnType<typeof createSupportKartView>|undefined;
   let last:Ride|undefined, metres=0, roll=0, previousSpeed=0;
   function update(frame:Frame,dt:number,calm:boolean) {
     if (abort.signal.aborted) return;
@@ -245,6 +252,19 @@ export function createCityKarts(turi:Pilot) {
       }
       if (active) turi.drive(rig.seat);
     }
+    // One borrowed crew for the current district. Keep the same parked
+    // shuttle in view when leaving the gathering, without a stale aid cue.
+    const state = frame.session?.field?.kart;
+    if (aid) aid.root.visible = false;
+    if (police && state && (state.x-frame.player.x)**2+(state.z-frame.player.z)**2<70**2) {
+      if (!aid) {
+        aid = createSupportKartView(kart(template ??= racingTemplate(),true),police);
+        shade(aid.root,true);
+        group.add(aid.root);
+      }
+      aid.root.visible = true;
+      aid.update(state,frame.elapsed,calm,!!tour.walking);
+    }
     if (ride.active < 0) return;
     if (!ready) ready = patrolDriver(abort.signal).then(source => {
       if (source && abort.signal.aborted) releaseModels([source]);
@@ -271,6 +291,8 @@ export function createCityKarts(turi:Pilot) {
     abort.abort();
     turi.drive(null);
     group.removeFromParent();
+    aid?.detach();
+    aid = undefined;
     for (const vehicle of pursuit.values()) vehicle.dispose();
     if (template) stock.add(template);
     if (driver) stock.add(driver);

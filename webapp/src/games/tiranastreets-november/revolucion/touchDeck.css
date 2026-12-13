@@ -15,6 +15,8 @@
   color: var(--paper);
 }
 .rv .rv-live-score {
+  box-sizing: border-box;
+  min-width: 0;
   padding: 6px 9px;
   border-radius: 4px 12px 12px 4px;
   width: min(52vw,232px);
@@ -45,6 +47,7 @@
 .rv-live-score small { color: #dceaf9; }
 .rv .rv-live-top .rv-live-tools {
   grid-template-columns: repeat(3, minmax(44px,1fr));
+  flex: 0 0 144px;
   width: 144px;
   gap: 4px;
 }

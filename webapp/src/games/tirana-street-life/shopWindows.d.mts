@@ -8,7 +8,7 @@ export type WindowPlan = Room & {
   panes:{x:number;y:number;z:number;w:number;h:number;u:number;v:number;du:number;dv:number}[];
 };
 export function shopRoom(site:ShopSite):Room|null;
-export function windowPlan(site:ShopSite,parts?:{shape:string;p:number[];s:number[];shopGlass?:boolean}[]):WindowPlan|undefined;
+export function windowPlan(site:ShopSite,parts?:{shape:string;p:number[];s:number[];shopGlass?:boolean}[],room?:Room):WindowPlan|undefined;
 import type {StreetPart} from './streetModels.mjs';
 export function shopTrim(site:ShopSite & {shallowMount?:boolean},plan:WindowPlan,parts:StreetPart[]):StreetPart[];
 export function storefrontOpenings(

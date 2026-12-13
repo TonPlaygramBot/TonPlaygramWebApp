@@ -171,8 +171,13 @@ export function markStreet(state,action,hit) {
     prop.flight='falling';
     prop.dropHeight=prop.y;
     prop.dropX=prop.x;
-    const below=d.obstacles[0];
-    if (below) prop.drift=landingOffset(prop.x,prop.z,below);
+    if (d.obstacles.length) {
+      prop.drift=0;
+      for (const below of d.obstacles) {
+        prop.drift=landingOffset(prop.x,prop.z,below);
+        if (prop.drift) break;
+      }
+    }
     cancelDroneSignal(d.light);
   }
   if (before && !prop.energy && !action.group && !truck?.scored && !action.volley?.scored) {

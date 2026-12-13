@@ -278,14 +278,26 @@ export async function loadPolice(signal = new AbortController().signal) {
       return group;
     }
 
+    function uniformInstance(unit: OfficerUnit) {
+      const { root, lod, idle, walk } = unit === 'shqiponjat' ? supportRig : fnsh;
+      const group = instance(root);
+      group.name = unit;
+      if (lod) applyForceLOD(group, lod, true);
+      dress(group,unit);
+      prepareOfficerRig(group);
+      return {group, idle, walk};
+    }
+
     return {
+      // The two first-aid seats drive their own IK. Borrow only the
+      // uniform and retain skeleton ownership in this shared model pool.
+      responder() {
+        const {group} = uniformInstance('fnsh');
+        instances.set(group,null);
+        return group;
+      },
       officer(seed: number, unit: OfficerUnit = 'fnsh') {
-        const { root, lod, idle, walk } = unit === 'shqiponjat' ? supportRig : fnsh;
-        const group = instance(root);
-        group.name = unit;
-        if (lod) applyForceLOD(group, lod, true);
-        dress(group,unit);
-        prepareOfficerRig(group);
+        const { group, idle, walk } = uniformInstance(unit);
         const mixer = new THREE.AnimationMixer(group);
         instances.set(group, mixer);
         const stand = mixer.clipAction(idle).play();

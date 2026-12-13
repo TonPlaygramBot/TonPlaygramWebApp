@@ -1,5 +1,6 @@
 // Color clash is opt-in. Its IDs are independent of street art, the shared
 // rally ball, and the save file. Positions are in the local street frame.
+import { noteIncident } from './recovery.mjs';
 import { pressureOfficer, recoverOfficer } from './officerCondition.mjs';
 import { arcadeGrip } from './arcadeGrip.mjs';
 import { createVan } from './parkedVan.mjs';
@@ -119,6 +120,7 @@ function report(s, a, result, contact, points = 0) {
     }
   }
   const e = { id:a.id, kind:a.kind, author:a.author, variant:a.variant, age:0, time:s.elapsed, points, ...(a.group ? {group:true} : {}), ...contact, result };
+  if (first) noteIncident(s,e);
   if (d.pebbles && a.kind === 'ink') e.pebble = true;
   if (result !== 'interrupted') {
     if (e.material) {

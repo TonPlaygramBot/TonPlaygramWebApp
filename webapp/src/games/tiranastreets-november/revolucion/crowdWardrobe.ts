@@ -114,8 +114,28 @@ function hoodedBody(original:T.BufferGeometry) {
   const {position,uv}=fitted.attributes;
   for(let i=0;i<position.count;i++) {
     const slot=Math.floor(uv.getX(i)*8);
-    if(slot!==1 && slot!==4 && slot!==5) continue;
     const x=position.getX(i), y=position.getY(i), z=position.getZ(i);
+    const reach=Math.abs(x);
+    // Both cuffs and all ten fingers come from the original operator's
+    // outstretched hands. Pad those surfaces in bind space, keeping every
+    // joint weight and shared seam intact as the fingers curl.
+    if ((slot===0 || slot===5) && reach>.55) {
+      const cuff=1-smoothstep(reach,.581,.616);
+      const loft=1.055+.094*cuff;
+      const knuckle=smoothstep(reach,.663,.699)*(1-smoothstep(reach,.707,.726));
+      const back=smoothstep(y,1.434,1.461);
+      const knit=.045*cos(490*reach+39*z);
+      position.setXYZ(i,x,1.435+(y-1.435)*loft+.002*knuckle*back,.085+(z-.085)*(1.018+.11*cuff));
+      uv.setXY(i,4.5/8,slot===5 ? .53+knit : .35+back*(.29+.24*knuckle)-.25*cuff+knit);
+      continue;
+    }
+    if(slot!==1 && slot!==4 && slot!==5) continue;
+    if (slot===5 && reach>.51) {
+      // The cuff shares its inner rim with the sleeve and its outer rim
+      // with the glove. Preserve coincident vertices at both joins.
+      uv.setXY(i,4.5/8,.27+.11*cos(460*reach));
+      continue;
+    }
     const fall=(1-smoothstep(Math.abs(x),.14,.19))*(1-smoothstep(y,1.35,1.51));
     const rib=.052*cos(y*60+x*18);
     position.setXYZ(i,x*(1+.075*fall),y,z+fall*(z-.045)*(.059+rib));
@@ -144,6 +164,30 @@ function raisedHood() {
     panel(1,16,0x131418,(u,v)=>hood(edge(.018+u*.011),v*.715,.011));
   }
   panel(1,16,0x39383c,(u,v)=>hood(.496+.008*u,v,.01));
+
+  // A separate inner knit surface smooths over the jaw, lips and nose
+  // beneath the mirrored lens. Both layers share the hood's head socket
+  // and draw. The long lower edge tucks into the moving chest collar.
+  function wrap(u:number,v:number,padding=0):[number,number,number] {
+    const a=(u-.5)*3.53, front=Math.max(0,cos(a));
+    const bridge=front**17, cheek=smoothstep(v,.15,.86);
+    const gather=sin(24*v+3*front+.45*sin(4*a))*.0045*(1-.55*cheek);
+    const depth=.098+.027*smoothstep(v,.08,.54)+gather+padding;
+    const nose=.017*bridge*smoothstep(v,.58,.85);
+    return [(.085+.021*cheek+gather+padding)*sin(a),
+      -.117+v*(.205+.018*bridge+.007*(1-front))+.004*sin(2*a)*(1-v),
+      .012+depth*cos(a)+nose];
+  }
+  panel(24,13,0x1b1c22,(u,v)=>wrap(u,v));
+  panel(24,1,0x393b42,(u,v)=>wrap(u,.956+.021*v,.0013));
+  for (const sign of [-1,1]) {
+    // Double-stitched diagonal darts shape the panels over the cheeks.
+    panel(1,8,0x292b32,(u,v)=>wrap(.5+sign*(.29-.202*v+.005*u),.33+.59*v,.0015));
+  }
+  panel(20,5,0x1b1c22,(u,v)=>{
+    const a=(u-.5)*3.45, r=1-.18*v*v;
+    return [.108*sin(a)*r,.135+.086*v+.003*cos(a*3),.009+.132*cos(a)*r];
+  });
   return finish();
 }
 

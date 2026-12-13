@@ -1,3 +1,4 @@
+import { assist, createCondition, tickCondition } from './recovery.mjs';
 import { dressFront } from './crowdRhythm.mjs';
 import { clearPath } from './arcadePhysics.mjs';
 import { hasBonus } from './gear.mjs';
@@ -11,7 +12,7 @@ export function careState() {
   return {injury:0, eyeSting:0, help:0, assigned:-1, immune:0, exposure:0};
 }
 export function volunteerState() {
-  return {...careState(), helper:false, aiding:0, patient:noPatient, slipAge:-1,
+  return {...careState(), condition:createCondition(), helper:false, aiding:0, patient:noPatient, slipAge:-1,
     divert:0, helpingGoal:{x:0,z:0}, assistYaw:0, seenFall:false};
 }
 export function createField(crowd) {
@@ -24,7 +25,8 @@ export function createField(crowd) {
     helpers.push(a.id);
   }
   dressFront(crowd);
-  return {helpers, press:createPress(), assisted:0, awarded:0,
+  return {kart: /** @type {ReturnType<typeof import('./supportKart.mjs').createSupportKart>|undefined} */ (undefined),
+    helpers, press:createPress(), assisted:0, awarded:0,
     player:{...careState(), x:0,z:0, seenFall:false, incidentX:0, incidentZ:0, retreat:false}};
 }
 
@@ -46,14 +48,15 @@ export function resetField(field,crowd) {
     p.assigned=-1;
     p.injury=p.help=p.stagger=p.rest=p.wet=0;
     p.slipAge=-1;
+    p.condition=createCondition();
   }
-  Object.assign(field.player,careState(),{retreat:false,seenFall:false});
+  Object.assign(field.player,careState(),{retreat:false,seenFall:false,condition:undefined});
   field.awarded=0;
 }
 
 const squareDistance=(a,b)=>(a.x-b.x)**2+(a.z-b.z)**2;
-const eligible=p=>p && !p.hidden && p.visible!==false && !p.held && !p.paired &&
-  !p.helper && !p.duel?.action && (p.injury>0 || p.eyeSting>0);
+export const eligible=p=>p && !p.hidden && p.visible!==false && !p.held && !p.paired &&
+  !p.helper && !p.duel?.action && (p.injury>0 || p.eyeSting>0 || p.condition?.remaining>0);
 
 function recover(p,dt) {
   p.immune=Math.max(0,p.immune-dt);
@@ -71,7 +74,7 @@ function sampleEyes(p,cloud,s,dt,rate) {
   }
 }
 
-function patient(s,key) {
+export function patient(s,key) {
   const field=s.session.field;
   return key===-1 ? field.player : key<0 ? field.press.crew[-key-2] : s.session.crowd.agents[key];
 }
@@ -128,6 +131,7 @@ function help(s,h,dt) {
   p.help=ready ? p.help+dt : 0;
   if (p.help<1.2) return;
   p.eyeSting=p.injury=0;
+  assist(s,p,helpingPlayer);
   p.immune=4;
   field.assisted++;
   if (helpingPlayer) {
@@ -170,6 +174,7 @@ export function stepField(s,dt,effects) {
   f.awarded=Math.max(0,f.awarded-dt);
   const p=f.player;
   p.x=s.player.x; p.z=s.player.z;
+  p.condition=s.tour?.care;
   recover(p,dt);
   const falling=s.slip.age>=0 || s.duel.player.fall>0;
   if (falling && !p.seenFall && !p.immune && !p.injury) {
@@ -185,6 +190,7 @@ export function stepField(s,dt,effects) {
     sampleEyes(p,s.duel.light,s,dt,hasBonus(s.equipped,'goggles')?.25:1);
   } else p.exposure=0;
   for (const a of u.crowd.agents) {
+    tickCondition(a.condition,a,dt);
     if (a.side<0) continue;
     recover(a,dt);
     if (!a.helper) {
@@ -194,7 +200,10 @@ export function stepField(s,dt,effects) {
       a.seenFall=fallen;
     }
   }
-  for (const op of f.press.crew) recover(op,dt);
+  for (const op of f.press.crew) {
+    recover(op,dt);
+    tickCondition(op.condition,op,dt);
+  }
   for (const id of f.helpers) help(s,u.crowd.agents[id],dt);
 }
 
@@ -202,7 +211,7 @@ export function aidLabel(s) {
   const f=s.session?.field;
   if (!f || s.tour?.walking || s.session.camera.kind==='spectator') return '';
   const p=f.player;
-  if (!p.injury && !p.eyeSting) return f.awarded ? 'Ndihma u dha' : '';
+  if (!p.injury && !p.eyeSting && !(p.condition?.remaining && p.assigned>=0)) return f.awarded ? 'Ndihma u dha' : '';
   if (s.slip.age>=0) return 'Po rimerr ekuilibrin';
   if (p.retreat) return 'Largohu pak për ndihmë';
   if (p.help>0) return 'Po merr ndihmë · '+Math.min(99,Math.floor(p.help/1.2*100))+'%';

@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
-import {selectStreetKioskPilot,mappedKiosks} from './streetKioskPilotPlacement.mjs';
+import {selectStreetKioskPilot,mappedKiosks,type Booth} from './streetKioskPilotPlacement.mjs';
 import {kioskPilotArt,compactKioskArt} from './streetKioskPilotArt.mjs';
 
 export class StreetKioskPilotLayer {
@@ -52,7 +52,6 @@ export class StreetKioskPilotLayer {
  }
 }
 
-type Booth={id:string;x:number;z:number;yaw:number};
 const MAX_VISIBLE=4,MAX_PARTS=128;
 
 /** One shared pool for all additional shop nodes. Stay allocation-free

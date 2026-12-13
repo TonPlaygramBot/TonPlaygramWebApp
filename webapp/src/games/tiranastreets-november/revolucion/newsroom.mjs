@@ -1,3 +1,4 @@
+import { createCondition } from './recovery.mjs';
 // A single pooled field crew covers the closest gathering. Each district
 // retains its own camera positions and story between visits.
 import { clearPath } from './arcadePhysics.mjs';
@@ -14,7 +15,7 @@ export function keepByVan(a) {
 export function createPress() {
   const crew=[-2.5,-5.55,5.65].map((x,index)=>({
     x,z:index===0 ? -4.95 : -7.65, vx:0, vz:0, yaw:0, filming:false,
-    slipAge:-1, wet:0, rest:0, stagger:0, injury:0, immune:0,
+    condition:createCondition(), slipAge:-1, wet:0, rest:0, stagger:0, injury:0, immune:0,
     eyeSting:0, assigned:-1, help:0, filmTime:0, falls:0
   }));
   return { van:mediaBay, crew, focus:{x:0,z:-10}, story:'gather', hold:0 };

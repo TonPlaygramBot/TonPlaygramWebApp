@@ -70,7 +70,7 @@ export class LanaWatercraft {
       if(!(object instanceof T.Mesh)||Array.isArray(object.material))return;
       const g=(object.geometry.index?object.geometry.toNonIndexed():object.geometry.clone()).applyMatrix4(object.matrixWorld);
       const key=object.material.uuid+':'+Object.keys(g.attributes).sort().join(',');
-      const set=sets.get(key)??{material:object.material,geometries:[]};
+      const set=sets.get(key)??{material:object.material,geometries:new Array<T.BufferGeometry>()};
       set.geometries.push(g);sets.set(key,set);
     });
     if(!sets.size)throw Error('No watercraft material groups');

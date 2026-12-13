@@ -101,8 +101,10 @@ function trace(s, from, to, r, authorId) {
   }
 
   let obstacle;
-  const obstruction = s.duel?.obstacles?.[0];
-  if (obstruction?.active) {
+  const obstacles=s.duel?.obstacles;
+  for (let i=0;obstacles && i<obstacles.length;i++) {
+    const obstruction=obstacles[i];
+    if (!obstruction.active) continue;
     const ox = x-obstruction.x, oz = z-obstruction.z;
     const hit = box(ox,y,oz,dx,dy,dz,-.725,.725,0,1.4,-.56,.56,r);
     if (hit < t) {

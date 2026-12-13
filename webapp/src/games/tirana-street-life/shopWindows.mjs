@@ -43,8 +43,7 @@ const blenderGlass = [
   {p:[1.04,1.46,.09],s:[1.17,2.55,.06]}
 ];
 
-export function windowPlan(site, parts) {
-  const room = shopRoom(site);
+export function windowPlan(site, parts, room = shopRoom(site)) {
   if (!room) return;
   const windows = parts ? parts.filter(p => p.shape === 'glass' || p.shopGlass) : blenderGlass;
   if (!windows.length) return;

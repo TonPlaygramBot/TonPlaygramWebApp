@@ -81,9 +81,16 @@ for (const k of nodes.keys()) {
   }
 }
 
-const corridors = paths.map(({ a, b, width }) => ({
-  a, b, dx: b.x - a.x, dz: b.z - a.z, radius: width / 2, lengthSq: length(a, b) ** 2
-}));
+function corridor({a,b,width}) {
+  return {
+    a, b, dx: b.x - a.x, dz: b.z - a.z, radius: width / 2, lengthSq: length(a, b) ** 2
+  };
+}
+const corridors=paths.map(corridor);
+// A short pedestrian spur, excluded from the vehicle network, traffic
+// seeds and district route graph. It rejoins the park boulevard at x=7.
+const firstAidPath=corridor({width:3.6,a:toWorld(2,{x:7,z:-32.8}),b:toWorld(2,{x:18.4,z:-32.8,y:-.03})});
+const walks=[...corridors,firstAidPath];
 
 /** @type {ReturnType<typeof createStreets> | undefined} */
 let openNetwork;
@@ -146,9 +153,9 @@ export function gatheringAt(index, position, skipOrigin = false) {
 
 // Project to the nearest edge only if the step left the union of all paths.
 // Moving diagonally into a kerb keeps the component along the pavement.
-function constrain(p, open = false, fromX = p.x, fromZ = p.z, limitSq = Infinity) {
+function constrain(p, open = false, fromX = p.x, fromZ = p.z, limitSq = Infinity, pedestrian = true) {
   let best = Infinity, x = p.x, z = p.z, y = p.y;
-  for (const edge of corridors) {
+  for (const edge of open && pedestrian ? walks : corridors) {
     const { a, b, dx, dz, radius } = edge;
     const t = projection(p, edge);
     const rx = p.x - a.x - t * dx, rz = p.z - a.z - t * dz;
@@ -183,7 +190,7 @@ function constrain(p, open = false, fromX = p.x, fromZ = p.z, limitSq = Infinity
   return p;
 }
 
-export function walkCity(index, from, to, open = false) {
+export function walkCity(index, from, to, open = false, pedestrian = true) {
   const p = toWorld(index, from);
   // Normal fixed steps use one projection. Split longer displacements so a
   // single step cannot skip pavement corners or jump between parallel roads.
@@ -198,7 +205,7 @@ export function walkCity(index, from, to, open = false) {
     const x = p.x, z = p.z;
     p.x += dx;
     p.z += dz;
-    constrain(p, open, x, z, limitSq);
+    constrain(p, open, x, z, limitSq, pedestrian);
   }
   return toLocal(index, p);
 }
@@ -212,7 +219,9 @@ export function directionsTo(index, from, targetIndex, open = false) {
   if (gap > 1e-6) {
     // At a parallel footway the graph junction may be a block away.
     // Prefer the nearby kerb only where all intervening surfaces meet.
-    const link = gap < 9 && network().crosses(world, p)
+    const spur=firstAidPath, t=projection(world,spur);
+    const onSpur=(world.x-spur.a.x-t*spur.dx)**2+(world.z-spur.a.z-t*spur.dz)**2<=spur.radius**2+1e-6;
+    const link = onSpur || gap < 9 && network().crosses(world, p)
       ? { next: p, exit: p, distance: gap }
       : network().route(world);
     if (link) {

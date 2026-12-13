@@ -623,7 +623,11 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         roll = (dz*Math.sin(yaw)-dx*Math.cos(yaw))*impact;
       }
       const eyes = smoothstep(a.eyeSting ?? 0,0,.45);
-      const hurt = smoothstep(a.injury ?? 0,0,.48);
+      const hurt = smoothstep(Math.max(a.injury ?? 0,a.condition?.remaining ?? 0),0,.48);
+      if (!calm && hurt && a.faction==='police' && !down && !fall) {
+        pitch -= .095*hurt;
+        roll += (a.id%2 ? .052 : -.052)*hurt;
+      }
       if (!calm && a.faction === 'marcher' && !a.helper && !down && !fall) {
         pitch -= .07*hurt + .075*eyes;
         roll += .04*eyes;

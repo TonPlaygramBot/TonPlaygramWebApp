@@ -60,7 +60,9 @@ export class LandscapeVisuals {
     this.addMerged(slopes,concrete,'Concrete channel slopes');
     this.addMerged(banks,grass,'Planted river embankments');
     this.addMerged(surfaces,this.water,'Recessed water');
-    this.lakes=new MappedLakes(WORLD.waterAreas);this.group.add(this.lakes.group);
+    const mapped=WORLD.waterAreas?.filter((area):area is typeof area & {id:string}=>
+      'id' in area && typeof area.id==='string');
+    this.lakes=new MappedLakes(mapped);this.group.add(this.lakes.group);
     this.infrastructure=new InfrastructureLayer(loadTextures,blocked);
     this.lighting=new UrbanLighting(blocked);
     this.group.add(this.infrastructure.group,this.lighting.group);

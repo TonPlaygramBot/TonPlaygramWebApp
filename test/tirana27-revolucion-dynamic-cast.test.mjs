@@ -63,6 +63,15 @@ test('crowd uses a bounded pose atlas, camera culling and borrowed rigs across r
   const black=scene.children.find(o => o.isInstancedMesh && o.material.name==='Marcher · black cotton');
   assert.equal(black.count,18);
   const fabric=black.material;
+  // The same pose atlas serves ordinary and hooded marchers. At distance
+  // its centre row must retain cloth hands, covered faces and cool lenses.
+  const {width,height,data}=fabric.map.image;
+  const pixel=column=>{
+    const offset=(Math.floor(height/2)*width+column)*4;
+    return data.slice(offset,offset+3);
+  };
+  assert.ok(Math.max(...pixel(0))<50 && Math.max(...pixel(4))<50);
+  assert.ok(pixel(6)[2]>pixel(6)[0]+60);
   let releasedMap=0;
   fabric.map.addEventListener('dispose',()=>releasedMap++);
   for (const requested of [30,60,100,200]) {

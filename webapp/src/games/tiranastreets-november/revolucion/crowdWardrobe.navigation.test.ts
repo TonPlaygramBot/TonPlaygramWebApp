@@ -177,6 +177,76 @@ describe('Marcher wardrobe and aid poses',()=>{
     dark.dispose();
   });
 
+  it('keeps a cloth opening behind the lens and both gloves welded through motion',async()=>{
+    mockLocalModels();
+    const crowd=await loadCrowd(new AbortController().signal);
+    const gear=createGearModels(true);
+    crowd.shareHeadgear(gear);
+    const fabric=frontRowPalette();
+    const releases=new Set<ReturnType<typeof vi.spyOn>>();
+    for(const seed of [1,2]) {
+      const actor=crowd.createPerson('marcher',seed);
+      const skin=actor.group.getObjectByName('Marcher') as T.SkinnedMesh;
+      const ordinary=skin.material, source=skin.geometry;
+      const {uv,position}=source.attributes;
+      const originalUV=uv.array.slice();
+      skin.material=fabric;
+      actor.outfit!.assign(seed,false,seed);
+      const gloved=skin.geometry;
+      releases.add(vi.spyOn(gloved,'dispose'));
+      const hood=actor.group.getObjectByName('Marcher · raised hood') as T.Mesh;
+      const local=hood.clone();
+      local.updateMatrixWorld(true);
+      // The lower mask and brow overlap the goggles without covering the
+      // lens opening. The back wall of the hood is behind the eye plane.
+      const front=(x:number,y:number)=>new T.Raycaster(new T.Vector3(x,y,.3),new T.Vector3(0,0,-1))
+        .intersectObject(local)[0]?.point.z ?? -1;
+      expect(front(0,.058)).toBeGreaterThan(.135);
+      for(const side of [-1,1]){
+        expect(front(.052*side,.021)).toBeGreaterThan(.101);
+        expect(front(.035*side,.158)).toBeGreaterThan(.115);
+        expect(front(.035*side,.111)).toBeLessThan(.05);
+      }
+      const seams=new Map<string,Map<number,number>>();
+      const fingers=[0,0];
+      for(let i=0;i<position.count;i++){
+        const slot=Math.floor(uv.getX(i)*8);
+        const x=position.getX(i);
+        if(Math.abs(x)<.53) continue;
+        if(slot===0){
+          fingers[x<0?0:1]++;
+          if(Math.floor(gloved.attributes.uv.getX(i)*8)!==4)throw Error('Uncovered hand');
+        }
+        if(Math.abs(x)>.59) continue;
+        const key=[x,position.getY(i),position.getZ(i)].join(',');
+        if(!seams.has(key))seams.set(key,new Map());
+        seams.get(key)!.set(slot,i);
+      }
+      expect(Math.min(...fingers)).toBeGreaterThan(1000);
+      const joins=[...seams.values()].filter(r=>r.has(5)&&(r.has(0)||r.has(1)));
+      expect(joins.length).toBeGreaterThan(20);
+      for(const [time,stride] of [[0,0],[.37,1],[.96,.75]]){
+        actor.animate(time,stride,0,-1,0,true);
+        actor.group.updateMatrixWorld(true);
+        for(const pair of joins) {
+          const a=skin.getVertexPosition(pair.get(5)!,new T.Vector3());
+          const b=skin.getVertexPosition((pair.get(0)??pair.get(1))!,new T.Vector3());
+          expect(a.distanceTo(b)).toBeLessThan(.0001);
+        }
+      }
+      actor.outfit!.clear();
+      skin.material=ordinary;
+      expect(skin.geometry===source).toBe(true);
+      expect(hood.parent).toBeNull();
+      expect(uv.array.every((n,i)=>n===originalUV[i])).toBe(true);
+    }
+    crowd.dispose();
+    for(const release of releases)expect(release).toHaveBeenCalledOnce();
+    releaseModels(Object.values(gear));
+    fabric.map!.dispose();
+    fabric.dispose();
+  });
+
   it('animates independent GLB helpers, fits both scarves, keeps hair aligned and reuses released rigs',async()=>{
     const owned:T.Object3D[]=[];
     const make=crowdWardrobe(await athlete(),owned);

@@ -201,7 +201,8 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.yards.update(viewer,battery);
     this.ground.update(viewer, battery);
     this.attractions.update(seconds, viewer, battery);
-    this.kavajaRacks.update(seconds,viewer,battery);this.publicWaterPoints.update(seconds,viewer,battery);
+    this.kavajaRacks.update(seconds,viewer,battery);
+    if(viewer)this.publicWaterPoints.update(seconds,viewer,battery);
     this.urbanLife.update(seconds, viewer, battery);
     this.streetKioskPilot.update(viewer,battery);
     this.streetKiosks.update(viewer,battery);

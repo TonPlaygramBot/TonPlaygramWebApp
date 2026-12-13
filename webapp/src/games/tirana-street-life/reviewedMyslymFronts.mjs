@@ -1,3 +1,5 @@
+import {windowPlan} from './shopWindows.mjs';
+
 // Merchant/Street View photos were consulted visually only. All parts and
 // lettering are original. Host edges come from the existing © OSM WORLD.
 export const REVIEWED_MYSLYM_FRONTS=Object.freeze([
@@ -58,7 +60,25 @@ export function reviewedMyslymModels(world,occupied=[],blocked=null){
     // inner lower sill and mullion detail give it daylight depth, not a decal.
     box(site.plinth,[0,.285,.088],[w-.15,.049,.08]);
     if(site.host==='405505337')box(0xc4a471,[0,2.542,.146],[w*.86,.035,.032]);
-    const signs=[{text:site.name,p:[0,2.737,.15],s:[w*.91,.285],bg:site.face,fg:site.text,yaw:0,plain:true}];
-    return [{id:'reviewed-front/'+site.id,type:'reviewed-storefront',x,z,yaw:Math.atan2(nx,nz),width:w,parts,signs}];
+    const signs=[{text:site.name,p:[0,2.737,.155],s:[w*.91,.285,1],bg:site.face,fg:site.text,yaw:0,plain:true}];
+    const burger=site.host==='405505337';
+    const display=windowPlan({id:site.id,kind:burger?'fast_food':'cosmetics',buildingId:site.host,width:w},parts);
+    const trim=[];
+    const detail=(color,x,y,z,width,height,depth)=>trim.push({shape:'box',color,p:[x,y,z],s:[width,height,depth]});
+    const hardware=burger?0xc4a471:0xe5ded7;
+    for(const side of [-1,1]){
+      const handle=w*.125+side*.071;
+      detail(hardware,handle,1.17,.188,.026,.68,.024);
+      for(const y of [.87,1.47])detail(site.frame,handle,y,.148,.023,.025,.08);
+      detail(hardware,side*(w*.49-.04),1.304,.123,.012,2.225,.016);
+      detail(site.frame,side*w*.3,2.1,.101,w*.35,.033,.046);
+    }
+    detail(site.frame,w*.125,1.295,.103,.031,2.18,.044);
+    detail(hardware,w*.125,.34,.115,w*.25-.055,.062,.025);
+    // Segmented under-fascia strips, kept inside the reviewed bay clearance.
+    for(const offset of [-1,0,1]){
+      detail(burger?0xffcf88:0xffebe1,w*offset*.31,2.426,.202,w*.26,.022,.074);
+    }
+    return [{id:'reviewed-front/'+site.id,type:'reviewed-storefront',x,z,yaw:Math.atan2(nx,nz),width:w,parts,signs,trim,display}];
   });
 }

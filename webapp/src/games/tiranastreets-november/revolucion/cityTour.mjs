@@ -1,3 +1,4 @@
+import { conditionStride, createCondition } from './recovery.mjs';
 import { createSupplies, supplyLimits } from './streetSupplies.mjs';
 import { clearBays, createDistrictLife, leaveGathering, resumeGathering, opening } from './districtLife.mjs';
 import { createRide } from './cityRide.mjs';
@@ -33,6 +34,7 @@ export function startTour(session, seed) {
   const district = session.config.district ?? 0;
   opening(session.director,district);
   return {
+    care:session.mode === 'free' ? createCondition() : null,
     life:session.mode === 'free' ? createDistrictLife() : null,
     supplies:session.mode === 'free' ? createSupplies() : null,
     ride:session.mode === 'free' ? createRide(district) : null,
@@ -133,7 +135,7 @@ export function stepWalk(s, input, dt, create) {
   const magnitude = Math.hypot(x,y);
   s.sprinting = input.sprint && magnitude > .1 && (s.boost > 0 || s.stamina > (s.sprinting ? 0 : 18));
   s.stamina = Math.min(100, Math.max(0, s.stamina + dt * (s.sprinting && !s.boost ? -9 : 17)));
-  const speed = (s.sprinting ? 7.6 : 4.2) / Math.max(1,magnitude);
+  const speed = conditionStride(t.care) * (s.sprinting ? 7.6 : 4.2) / Math.max(1,magnitude);
   const ease = 1 - Math.exp(-12*dt);
   const vx = p.vx + (x*speed - p.vx) * ease, vz = p.vz + (-y*speed - p.vz) * ease;
   const moved = clearBays(t,p,walkCity(t.district, p, {x:p.x+vx*dt, z:p.z+vz*dt},!!t.ride));

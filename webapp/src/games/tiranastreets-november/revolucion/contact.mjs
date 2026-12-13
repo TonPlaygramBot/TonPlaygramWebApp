@@ -48,7 +48,7 @@ export function startContact(stage, firstStop) {
     risk: 0, distress: 0, officer: -1, warned: false, stung: false, nextWarning: 0,
     tug: 0, resistance: 0, pressAge: 0, pressed: false, holdAge: -1, waitForRelease: false,
     contested: false, braced: false, replyId: -1, replyTime: 0, replySerial: -1,
-    respite: 0, releasedId: -1, alert: false, pressedIn: false, alertRest: 0,
+    respite: 0, releasedId: -1, alert: false, pressedIn: false, alertRest: 0, approachId: -1, approachTime: 0,
     marcherIndex: -1, marcherRisk: 0, marcherTug: 0, marcherEffort: 0,
     attending: -1, detained: 0, recovery: 0,
     phase: 'idle', marcherPhase: 'idle', ownerId: -1, attendingId: -1, marcherId: -1,
@@ -402,7 +402,8 @@ export function resetLiveContact(s) {
   c.replyId = -1;
   c.replyTime = 0;
   releasePlayer(c);
-  c.alertRest = 0;
+  c.alertRest = c.approachTime = 0;
+  c.approachId = -1;
 }
 
 // The crowd owns the 0–100 stamina values until finishArcade copies them
@@ -535,27 +536,42 @@ function crowdAttempt(s, dt) {
 // At high tension a nearby FNSH character can initiate the ordinary
 // warning/attempt on sight. An existing turn or reply takes priority.
 // Keep bystanders at a calm gathering free to pass.
-function alertOwner(s) {
+function alertOwner(s,dt) {
   const u = s.session, c = s.contact, p = s.player;
-  if (u.mode !== 'free' || c.alertRest || c.replyId >= 0 || !u.crowd.metrics.pressure ||
+  const tense = tenseScene(u);
+  if (u.mode !== 'free' || c.alertRest || c.replyId >= 0 || (!tense && !u.crowd.metrics.pressure) ||
       u.director.event === 'calm' || u.director.event === 'disperse' ||
       u.camera.kind === 'spectator' || u.camera.kind === 'overview' || u.dash ||
       unavailable(s.duel.player) || s.slip.age >= 0 && s.slip.age < 1.1) return -1;
   if (s.duel.engaged && u.crowd.agents.some(a => a.duel.brain?.playerRest > 0)) return -1;
-  let best = 1.45 ** 2, id = -1;
-  const tense = tenseScene(u);
-  nearbyActors(u.crowd,p,1.45,a => {
+  // A visible approach is separate from contact. No reach, progress or
+  // distress until the original close-range test passes on a later tick.
+  let best = 1.45 ** 2, id = -1, candidate = -1, nearest = 9;
+  nearbyActors(u.crowd,p,tense ? 3 : 1.45,a => {
     const v = a.duel, b = v.brain;
     const pressedIn = a.playerPress >= .42;
     if ((!pressedIn && (!tense || a.unit !== 'fnsh')) || a.held || a.paired || a.stamina < 22 || v.rejoin > 0 ||
         v.action || v.reach || b?.rest || b?.challenge || b?.ward?.active ||
         b?.target != null && b.target !== -1) return;
     const d = (p.x-a.x)**2 + (p.z-a.z)**2;
-    if (d >= best || !facesContact(-a.yaw,a,p) || !validPair(s,a,p)) return;
+    if (d>=1.45**2) {
+      if (tense && a.unit==='fnsh' && d<=nearest && a.id!==c.attendingId &&
+          facesContact(-a.yaw,a,p) && validPair(s,a,p,3)) {
+        candidate=a.id;
+        nearest=d;
+      }
+      return;
+    }
+    if (!u.crowd.metrics.pressure || d >= best || !facesContact(-a.yaw,a,p) || !validPair(s,a,p)) return;
     best = d;
     id = a.id;
     c.pressedIn = pressedIn;
   });
+  if (id<0 && candidate>=0) {
+    c.approachTime+=dt;
+    if (c.approachTime<1.8) c.approachId=candidate;
+    else c.alertRest=respiteTime;
+  }
   return id;
 }
 
@@ -565,16 +581,18 @@ export function liveContact(s, dt) {
   const c = s.contact, u = s.session;
   if (!s.tour || s.tour.walking || s.outcome || !(dt > 0)) return;
   c.alertRest = Math.max(0,c.alertRest-dt);
+  c.approachId=-1;
   crowdAttempt(s, dt);
   if (recovering(s, dt)) return;
   const pushed = u.crowd.metrics.pushedId;
   const reply = c.ownerId < 0 && pushed < 0 ? replyOwner(s,dt) : -1;
   let id = c.ownerId >= 0 ? c.ownerId : pushed >= 0 ? pushed : reply;
   if (id < 0) {
-    id = alertOwner(s);
+    id = alertOwner(s,dt);
     c.alert = id >= 0;
   }
   const a = u.crowd.agents[id];
+  if (c.approachId<0) c.approachTime=0;
   // A mist cue can land between attempts. Give the HUD time to show it
   // even when the contact clock is idle, without inventing an owner.
   if (!a && c.ownerId < 0 && !c.risk && c.distress) return fadeDistress(s,dt);

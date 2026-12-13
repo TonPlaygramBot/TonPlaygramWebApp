@@ -1,3 +1,4 @@
+import {centralArchitecture} from './CentralArchitecture';
 import {shallvaretFacadeDetails} from './ShallvaretFacadeDetails';
 import {pyramidKioskDetails} from './PyramidKioskDetails';
 import {vila31Details} from './Vila31Details';
@@ -98,7 +99,7 @@ export class ReferenceFacades {
         box(color,e.a[0]+e.ux*u+e.nx*offset,y,e.a[1]+e.uz*u+e.nz*offset,w,h,d,-Math.atan2(e.uz,e.ux));
       };
       const centre={x:b.p.reduce((s,p)=>s+p[0],0)/b.p.length,z:b.p.reduce((s,p)=>s+p[1],0)/b.p.length};
-      const detailed=pyramidKioskDetails(profile,edges,wall)||vila31Details(profile,edges,height,wall)||westernFacadeDetails(profile,edges,height,add,wall)||cityBusinessDetails(profile,edges,height,add,wall)||businessBuildingDetails(profile,edges,height,add,wall)||neighbourhoodBuildingDetails(profile,edges,height,add,wall)||civicBuildingDetails(profile,edges,height,b.p,b.holes??[],add,box,wall)||landmarkDetails(profile,edges,height,add,box,wall,centre);
+      const detailed=centralArchitecture(profile,edges,height,add)||pyramidKioskDetails(profile,edges,wall)||vila31Details(profile,edges,height,wall)||westernFacadeDetails(profile,edges,height,add,wall)||cityBusinessDetails(profile,edges,height,add,wall)||businessBuildingDetails(profile,edges,height,add,wall)||neighbourhoodBuildingDetails(profile,edges,height,add,wall)||civicBuildingDetails(profile,edges,height,b.p,b.holes??[],add,box,wall)||landmarkDetails(profile,edges,height,add,box,wall,centre);
       hotelMunicipalEntrances(profile,edges,add,wall);
       if(profile.style==='stadium'&&b.holes?.length){
         const hole=b.holes[0],pitch=new T.Shape(hole.map(p=>new T.Vector2(p[0],-p[1])));
@@ -224,7 +225,7 @@ export class ReferenceFacades {
         const count=Math.max(1,Math.round(e.length/(profile.style==='police'?3.1:3.8)));
         const pitch=e.length/count;
         for(let y=1.9;y<height-1;y+=profile.floor){
-          if(profile.style==='hotel'||profile.style==='taivani'){
+          if(profile.style==='hotel'){
             wall(e,0x345663,e.length/2,y,e.length-.3,1.55,.13,.12);
             wall(e,profile.trim,e.length/2,y-.99,e.length,.4,.22,.13);
             for(let u=.5;u<e.length;u+=1.75)wall(e,profile.trim,u,y,.065,1.65,.16,.23);
@@ -271,14 +272,6 @@ export class ReferenceFacades {
           for(const e of curved){if(distance>e.length){distance-=e.length;continue;}
             wall(e,profile.trim,distance,height*.47,.66,height*.89,.55,.38);break;}
         }
-      }
-      if(profile.style==='taivani'){
-        const x=b.p.reduce((s,p)=>s+p[0],0)/b.p.length,z=b.p.reduce((s,p)=>s+p[1],0)/b.p.length;
-        // Faceted glazed cupola with a restrained frame; diameter is authored.
-        const dome=new T.SphereGeometry(4.4,12,5,0,Math.PI*2,0,Math.PI/2).translate(x,height,z);
-        add(0x749094,dome);
-        const wire=new T.WireframeGeometry(dome);const frame=new T.LineSegments(wire,new T.LineBasicMaterial({color:0xced4cd}));group.add(frame);
-        for(const e of edges.filter(e=>e.length>4&&e.nx>.5))wall(e,profile.trim,e.length/2,height*.66,e.length,.65,.4,.26);
       }
       for(const [color,geometries] of parts){
         const geometry=mergeGeometries(geometries,false);geometries.forEach(g=>g.dispose());if(!geometry)continue;
