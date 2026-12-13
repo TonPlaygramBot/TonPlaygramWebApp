@@ -421,18 +421,23 @@ function fault(s: MatchState, reason: string) {
   });
   s.message = `${reason} · second serve`;
 }
-function trajectory(s: MatchState, seat: Seat, input: Input, isServe: boolean) {
-  const b = s.ball,
-    sign = side(seat),
-    ai = seat === 1 && s.config.ai;
-  const power = clamp(input.power, 0.1, 1),
+/** Shared landing geometry for the shot and its local preview. Pure even
+ * when the match has an AI. Only the simulation draws execution error. */
+export function shotPlan(
+  s: MatchState,
+  seat: Seat,
+  input: Input,
+  isServe: boolean,
+  origin: { x: number; z: number } = s.ball,
+  spread = 0
+) {
+  const sign = side(seat),
+    ai = seat === 1 && s.config.ai,
+    power = clamp(input.power, 0.1, 1),
     shot = isServe ? 'flat' : input.shot;
-  if (isServe) {
-    b.x = s.players[seat].x;
-    b.serverX = b.x;
-    b.z = s.players[seat].z - 0.5 * sign;
-    b.y = 2.7;
-  }
+  const b = isServe
+    ? { x: s.players[seat].x, z: s.players[seat].z - 0.5 * sign }
+    : origin;
   let depth = isServe ? 2.6 + power * 2.9 : 1.8 + power * 8.4;
   if (!isServe && input.depth !== undefined) depth = 1.8 + input.depth * 8.8;
   if (shot === 'slice') depth = Math.min(depth, 5.5);
@@ -443,7 +448,7 @@ function trajectory(s: MatchState, seat: Seat, input: Input, isServe: boolean) {
   const z = -sign * depth;
   // Legacy/button shots retain placement. Human finger shots have no random aim error.
   if (ai && !isServe)
-    x += (random(s) - 0.5) * [0.65, 0.28, 0.09][s.config.difficulty];
+    x += spread * [0.65, 0.28, 0.09][s.config.difficulty];
   const placement = input.placement;
   let dx = (placement?.x ?? x) - b.x,
     dz = (placement?.z ?? z) - b.z;
@@ -459,6 +464,20 @@ function trajectory(s: MatchState, seat: Seat, input: Input, isServe: boolean) {
     dx = direction.x * length;
     dz = direction.z * length;
   }
+  return { power, shot, length, dx, dz, x: b.x + dx, z: b.z + dz };
+}
+
+function trajectory(s: MatchState, seat: Seat, input: Input, isServe: boolean) {
+  const b = s.ball,
+    ai = seat === 1 && s.config.ai;
+  if (isServe) {
+    b.x = s.players[seat].x;
+    b.serverX = b.x;
+    b.z = s.players[seat].z - 0.5 * side(seat);
+    b.y = 2.7;
+  }
+  const spread = ai && !isServe ? random(s) - 0.5 : 0;
+  const { power, shot, length, dx, dz } = shotPlan(s, seat, input, isServe, b, spread);
   const pace =
     (shot === 'lob' ? 7.5 : shot === 'slice' ? 8.5 : 9) +
     power * (isServe ? 11 : 16);
@@ -511,6 +530,24 @@ function trajectory(s: MatchState, seat: Seat, input: Input, isServe: boolean) {
           : 'Rally';
   emit(s, isServe ? 'serve' : 'hit', seat, shot);
 }
+// Do not spend the return buffer while a high lob is still above racket
+// height. A volley that is already playable uses the regular window. This
+// changes only the expiry of a deliberate input, never its contact checks.
+export function returnDelay(s: MatchState, seat: Seat) {
+  if (s.phase === 'toss') return Math.max(0, TOSS_SECONDS - (s.time - s.phaseAt));
+  const b = s.ball;
+  if (s.phase !== 'rally' || b.last === seat || b.bounces > 0) return 0;
+  const floor = groundTime(b);
+  if (b.serve) return floor;
+  const speed = b.vz * side(seat);
+  if (speed <= 0) return 0;
+  const entry = Math.max(0, (0.7 - b.z * side(seat)) / speed);
+  if (entry >= floor || b.y + b.vy * entry - GRAVITY * entry * entry / 2 <= 2.7)
+    return 0;
+  const descent = (b.vy + Math.sqrt(b.vy * b.vy + 2 * GRAVITY * (b.y - 2.7))) / GRAVITY;
+  return Math.min(1.8, floor, descent);
+}
+
 export function setInput(s: MatchState, seat: Seat, input: Input) {
   const p = s.players[seat];
   const swing = Number.isFinite(input.swing)
@@ -551,16 +588,7 @@ export function setInput(s: MatchState, seat: Seat, input: Input) {
     p.swingId = swing;
     if (canQueueSwing(s, seat)) {
       // A return may be prepared before contact, but a serve must bounce first.
-      const wait =
-        s.phase === 'toss'
-          ? Math.max(0, TOSS_SECONDS - (s.time - s.phaseAt))
-          : s.phase === 'rally' &&
-              s.ball.serve &&
-              s.ball.last !== seat &&
-              s.ball.bounces === 0
-            ? groundTime(s.ball)
-            : 0;
-      p.queued = s.time + wait + SWING_WINDOW;
+      p.queued = s.time + returnDelay(s, seat) + SWING_WINDOW;
       p.queuedInput = { ...s.inputs[seat] };
     }
   }

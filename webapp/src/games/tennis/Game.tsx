@@ -5,6 +5,7 @@ import { Button } from './Button';
 import { TennisRenderer } from './render';
 import { CAMERA_VIEWS, type CameraView } from './camera';
 import { TennisAudio } from './audio';
+import { launchSpeed, nextSwingId } from './courtRead';
 import { LineReview } from './LineReview';
 import {
   STROKES,
@@ -108,6 +109,15 @@ export default function TennisGame({
     [onlineStatus, setOnlineStatus] = useState(''),
     [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
   const launched = useRef(false);
+  const clearTouch = () => {
+    charging.current = false;
+    pointer.current = null;
+    gesture.current = null;
+    touches.current.clear();
+    input.current.moveX = input.current.moveZ = null;
+    if (renderer.current) renderer.current.intent = null;
+    setCharge(0);
+  };
   useEffect(() => {
     if (!ready || !launch || launched.current) return;
     launched.current = true;
@@ -186,8 +196,19 @@ export default function TennisGame({
           acc -= 1 / 120;
         }
       }
+      if (gesture.current && (reviewActive(frame.current) ||
+          ['over','fault','point'].includes(frame.current.phase))) clearTouch();
+      view.intent = null;
       if (charging.current && gesture.current) {
-        const { power, dx } = readSwipe(gesture.current, now);
+        const { power, dx, dy } = readSwipe(gesture.current, now);
+        if (view.guides) {
+          const points = gesture.current.samples, finger = points[points.length-1];
+          view.intent = {
+            ...input.current, aim: dx*side(view.seat), power,
+            direction: view.shotDirection(dx,dy,frame.current),
+            placement: dx || dy ? null : view.placementAt(finger.x,finger.y)
+          };
+        }
         if (now - lastHud > 80) {
           setCharge(power);
           setAim(dx);
@@ -196,7 +217,7 @@ export default function TennisGame({
       view.draw(frame.current, dt, !!roomRef.current);
       collectStats(stats.current, frame.current);
       if (audio.current) audio.current.seat = roomRef.current?.seat ?? 0;
-      audio.current?.events(frame.current.events);
+      audio.current?.events(frame.current.events,frame.current.config.surface);
       if (
         running.current &&
         frame.current.phase === 'rally' &&
@@ -228,13 +249,7 @@ export default function TennisGame({
         cancelAnimationFrame(raf);
         last = 0;
         acc = 0;
-        charging.current = false;
-        pointer.current = null;
-        gesture.current = null;
-        touches.current.clear();
-        input.current.moveX = null;
-        input.current.moveZ = null;
-        setCharge(0);
+        clearTouch();
         if (running.current && !roomRef.current) {
           pausedRef.current = true;
           setPaused(true);
@@ -247,12 +262,7 @@ export default function TennisGame({
     };
     const contextLost = (event: Event) => {
       event.preventDefault();
-      charging.current = false;
-      pointer.current = null;
-      gesture.current = null;
-      touches.current.clear();
-      input.current.moveX = input.current.moveZ = null;
-      setCharge(0);
+      clearTouch();
       if (running.current && !roomRef.current) {
         pausedRef.current = true;
         setPaused(true);
@@ -266,11 +276,13 @@ export default function TennisGame({
       'webglcontextrestored',
       contextRestored
     );
+    window.addEventListener('blur', clearTouch);
     document.addEventListener('visibilitychange', hidden);
     return () => {
       cancelAnimationFrame(raf);
       view.dispose();
       audio.current?.dispose();
+      window.removeEventListener('blur', clearTouch);
       document.removeEventListener('visibilitychange', hidden);
       view.renderer.domElement.removeEventListener(
         'webglcontextlost',
@@ -372,11 +384,7 @@ export default function TennisGame({
   };
   const reset = () => {
     input.current = { ...neutralInput(), assist };
-    charging.current = false;
-    pointer.current = null;
-    gesture.current = null;
-    touches.current.clear();
-    setCharge(0);
+    clearTouch();
     stats.current = freshStats();
     setStrokeMenu(false);
     setConfirmExit(false);
@@ -442,18 +450,13 @@ export default function TennisGame({
     setStrokeMenu(false);
     setConfirmExit(false);
     if (!next) unlock();
-    charging.current = false;
-    pointer.current = null;
-    gesture.current = null;
-    touches.current.clear();
-    input.current.moveX = null;
-    input.current.moveZ = null;
-    setCharge(0);
+    clearTouch();
   };
   const release = (power: number) => {
     charging.current = false;
     input.current.power = power;
-    input.current.swing = ++nextSwing.current;
+    nextSwing.current = nextSwingId(frame.current, own, nextSwing.current);
+    input.current.swing = nextSwing.current;
     // Keep the released power visible until the next gesture.
     setCharge(power);
   };
@@ -522,7 +525,9 @@ export default function TennisGame({
   const scores = pointLabels(hud.score),
     op = own === 0 ? 1 : 0,
     opponentName = room ? room.players?.[op]?.name || 'Online player' : 'Pro AI';
+  const speed = launchSpeed(hud);
   const drill = hud.drill;
+  const moment = drill ? '' : scoreMoment(hud, own);
   const drillUnit = drill?.task.kind === 'target' ? 'Targets hit'
     : drill?.task.kind === 'defend' ? 'Returns in' : 'Points won';
   const canHit = () =>
@@ -612,6 +617,8 @@ export default function TennisGame({
     <div
       className={`tr-game ${inline ? 'tr-inline' : ''}`}
       data-screen={screen}
+      data-drill={!!drill}
+      data-online={!!room}
     >
       {onLobby && screen !== 'match' && (
         <button className="tr-app-lobby" onClick={onLobby}>
@@ -690,7 +697,10 @@ export default function TennisGame({
           }}
           aria-label="Tennis Royal home"
         >
-          <span className="tr-brand-ball">◉</span> TENNIS <b>ROYAL</b>
+          <svg viewBox="0 0 24 24" width="23" height="23" className="tr-brand-ball" aria-hidden>
+            <circle cx="12" cy="12" r="11" fill="currentColor" />
+            <path d="M3 6Q15 7 12 23M12 1Q9 17 21 18" fill="none" stroke="#0b292e" strokeWidth="1.8"/>
+          </svg> TENNIS <b>ROYAL</b>
         </button>
         <div className="tr-top-actions">
           {screen === 'match' && (
@@ -725,7 +735,10 @@ export default function TennisGame({
               setMuted(!muted);
             }}
           >
-            {muted ? '♪̸' : '♪'}
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" fill="none">
+              <path d="M3 9h4l5-4v14l-5-4H3z"/>
+              <path d={muted ? 'M16 9l6 6m0-6l-6 6' : 'M16 8q3 4 0 8m3-11q6 7 0 14'}/>
+            </svg>
           </Button>
           <Button
             variant="ghost"
@@ -734,7 +747,11 @@ export default function TennisGame({
             disabled={screen === 'match' && (!!room || hud.phase === 'over')}
             onClick={() => (screen === 'match' ? pause() : setScreen('help'))}
           >
-            {screen === 'match' ? 'Ⅱ' : '?'}
+            {screen === 'match' ? (
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden>
+                <path fill="currentColor" d="M5 4h5v16H5zm9 0h5v16h-5z"/>
+              </svg>
+            ) : '?'}
           </Button>
         </div>
       </header>
@@ -796,22 +813,23 @@ export default function TennisGame({
               </div>
             </div>
           )}
-          {!drill && scoreMoment(hud, own) &&
+          {moment &&
             !reviewActive(hud) &&
             (hud.phase === 'serve' ||
               hud.phase === 'rally' ||
               hud.phase === 'toss') && (
               <div className="tr-moment" role="status">
-                {scoreMoment(hud, own)}
+                {moment}
               </div>
             )}
           {room && (
             <div className="tr-network" role="status">
-              {onLobby ? 'ONLINE MATCH' : 'ROOM'}{' '}
+              {onLobby ? 'LIVE' : 'ROOM'}{' '}
               {!onLobby && <b>{room.code}</b>} · {onlineStatus}
             </div>
           )}
-          <div className="tr-call" role="status" hidden={reviewActive(hud)}>
+          <div className="tr-call" role="status" hidden={reviewActive(hud) || hud.phase === 'over'}>
+            <span>
             {drill && (hud.phase === 'point' || hud.phase === 'fault')
               ? hud.message
               : hud.phase === 'serve'
@@ -830,7 +848,9 @@ export default function TennisGame({
                       ? ''
                       : hud.rally > 1
                         ? `${hud.rally} shot rally`
-                        : 'Return the serve'}
+                        : hud.ball.last === own ? 'Serve in play' : 'Return the serve'}
+            </span>
+            {speed && <span className="tr-pace">{speed} km/h</span>}
           </div>
           <div className="tr-touch-hud" hidden={reviewActive(hud)}>
             {hints && (
@@ -878,7 +898,8 @@ export default function TennisGame({
                 }
                 onClick={quickHit}
               >
-                {hud.phase === 'serve' && hud.score.server === own ? 'Serve' : 'Quick hit'}
+                {hud.phase === 'serve' && hud.score.server === own ? 'Serve' :
+                  hud.players[own].queued > hud.time ? 'Queued' : 'Quick hit'}
               </button>
               <span className="tr-power-value">
                 {aim < -0.15 ? 'Left' : aim > 0.15 ? 'Right' : 'Centre'}
@@ -895,7 +916,7 @@ export default function TennisGame({
             >
               <i style={{ width: `${charge * 100}%` }} />
             </div>
-            <p className="tr-control-note">
+            <p className="tr-control-note" hidden={hints}>
               {assist ? 'Auto movement' : 'Drag to move'} · tap to place or swipe to hit
             </p>
           </div>
@@ -1217,7 +1238,7 @@ export default function TennisGame({
               </label>
               <label>
                 <span>
-                  Coaching hints<small>Tips during the rally</small>
+                  Coaching hints<small>Blue marks the bounce. Lime shows your aim.</small>
                 </span>
                 <input
                   type="checkbox"
@@ -1352,7 +1373,7 @@ export default function TennisGame({
       {room && room.joined && (
         <button
           className="tr-leave-online"
-          onClick={() => setConfirmExit(true)}
+          onClick={() => { clearTouch(); setConfirmExit(true); }}
         >
           Leave
         </button>

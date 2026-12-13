@@ -1,6 +1,6 @@
 import { assets } from './assets';
 import { decode } from './render';
-import type { Event, Seat } from './engine';
+import type { Event, Seat, Surface } from './engine';
 export class TennisAudio {
   ctx: AudioContext | null = null;
   gain: GainNode | null = null;
@@ -92,13 +92,17 @@ export class TennisAudio {
     filter.connect(this.gain);
     src.start();
   }
-  events(events: Event[]) {
+  events(events: Event[], surface: Surface = 'hard') {
     for (const e of events) {
       if (e.id <= this.lastEvent) continue;
       this.lastEvent = e.id;
-      if (e.type === 'hit' || e.type === 'serve')
-        this.sample('hit', e.type === 'serve' ? 1.3 : 1);
-      if (e.type === 'bounce') this.sample('bounce', 1.3);
+      if (e.type === 'hit' || e.type === 'serve') {
+        const pitch = e.type === 'serve' ? 1.27 : e.label === 'slice' ? .86 :
+          e.label === 'lob' ? .94 : e.label === 'topspin' ? 1.12 : 1;
+        this.sample('hit', pitch);
+      }
+      if (e.type === 'bounce')
+        this.sample('bounce', surface === 'clay' ? 1.07 : surface === 'grass' ? .89 : 1.3);
       if (e.type === 'fault') this.tone(180, 0.12);
       if (e.type === 'point') {
         this.crowd();
@@ -106,7 +110,7 @@ export class TennisAudio {
       }
       if (e.type === 'win') {
         this.crowd();
-        [523, 659, 784, 1046].forEach((n, i) =>
+        (e.seat === this.seat ? [523, 659, 784, 1046] : [392, 330, 262]).forEach((n, i) =>
           this.tone(n, 0.3, i * 0.14, 0.1)
         );
       }

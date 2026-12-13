@@ -1,7 +1,9 @@
 import * as THREE from 'three';
+import { incomingBounce, placementGuide } from './courtRead';
+import type { Input } from './engine';
 import { SoftwareRenderer } from './software';
 import { athleteUrl, loadAthlete } from './assetLoader';
-import { dressAthlete, poseAthlete, disposeAthlete } from './athlete';
+import { dressAthlete, poseAthlete, disposeAthlete, holdOffset } from './athlete';
 import { buildStadium, courtTexture } from './stadium';
 import {
   BALL_RADIUS,
@@ -29,6 +31,7 @@ type Actor = {
   lastZ: number;
   marker: THREE.Mesh;
   racket: THREE.Group;
+  hoop: THREE.MeshStandardMaterial;
   asset: string;
 };
 export class TennisRenderer {
@@ -54,12 +57,47 @@ export class TennisRenderer {
   resize: ResizeObserver;
   ready: Promise<void>;
   guides = true;
+  intent: Input | null = null;
+  private readonly reducedMotion = typeof matchMedia !== 'undefined' &&
+    matchMedia('(prefers-reduced-motion: reduce)').matches;
+  private readonly landing = this.guide('Incoming bounce',0x73faff);
+  private readonly aim = this.guide('Your placement',0xe8ff56);
+  private readonly renderPosition = new THREE.Vector3();
+
+  private guide(name:string,color:number) {
+    const mat = new THREE.MeshBasicMaterial({color,transparent:true,opacity:.95,depthWrite:false});
+    const ring = new THREE.Mesh(new THREE.RingGeometry(.39,.46,36),mat);
+    ring.name=name;
+    ring.rotation.x=-Math.PI/2;
+    ring.renderOrder=2;
+    const centre=new THREE.Mesh(new THREE.CircleGeometry(.077,12),mat);
+    centre.renderOrder=2;
+    ring.add(centre);
+    ring.visible=false;
+    return ring;
+  }
+
+  private updateGuides(s:MatchState) {
+    const bounce=this.guides && incomingBounce(s,this.seat);
+    this.landing.visible=!!bounce;
+    if(bounce){
+      this.landing.position.set(bounce.x,.065,bounce.z);
+      const radius=this.reducedMotion ? 1 : .7+Math.min(1,bounce.seconds)*.92;
+      this.landing.scale.setScalar(radius);
+    }
+    const aim=this.guides && placementGuide(s,this.seat,this.intent);
+    this.aim.visible=!!aim;
+    if(aim){
+      this.aim.position.set(aim.x,.075,aim.z);
+      this.aim.material.color.setHex(aim.inside?0xe8ff56:0xff754a);
+    }
+  }
   serviceBox = new THREE.Mesh(
     new THREE.PlaneGeometry(4.06, 6.32),
     new THREE.MeshBasicMaterial({
       color: 0xdfff4f,
       transparent: true,
-      opacity: 0.14,
+      opacity: 0.24,
       depthWrite: false
     })
   );
@@ -121,7 +159,13 @@ export class TennisRenderer {
     this.scene.add(this.root);
     this.serviceBox.rotation.x = -Math.PI / 2;
     this.serviceBox.visible = false;
-    this.root.add(this.serviceBox);
+    this.root.add(this.serviceBox,this.landing,this.aim);
+    const outline = new THREE.LineSegments(
+      new THREE.EdgesGeometry(this.serviceBox.geometry),
+      new THREE.LineBasicMaterial({color:0xddff4a,transparent:true,opacity:.92})
+    );
+    outline.renderOrder=1;
+    this.serviceBox.add(outline);
     this.target.rotation.x = -Math.PI / 2;
     this.target.visible = false;
     const rim = new THREE.Mesh(
@@ -431,6 +475,7 @@ export class TennisRenderer {
       lastZ: 0,
       marker,
       racket,
+      hoop: head.material,
       asset: ''
     };
     this.actors[seat] = actor;
@@ -439,9 +484,27 @@ export class TennisRenderer {
   }
   setLocalSeat(seat: Seat) {
     if (seat === this.seat) return;
+    // The online assignment arrives after loading the court. Move Turi's
+    // already decoded rig across the net instead of loading the GLB again.
+    const previous = this.actors[this.seat], local = this.actors[seat];
+    if (previous?.model && previous.rig && local &&
+        previous.asset === athleteUrl(seat, seat)) {
+      if (local.model) {
+        local.root.remove(local.model);
+        disposeAthlete(local.model);
+      }
+      local.root.add(previous.model);
+      local.model = previous.model;
+      local.rig = previous.rig;
+      local.rig.contact = undefined;
+      local.asset = previous.asset;
+      previous.asset = '';
+      previous.model = previous.rig = null;
+    }
     this.seat = seat;
     this.snapCamera = true;
     this.actors.forEach((actor, n) => {
+      actor.hoop.color.setHex(n === seat ? 0xdcff47 : 0xff8168);
       (actor.marker.material as THREE.MeshBasicMaterial).color.setHex(
         n === seat ? 0xddff47 : 0xff8772
       );
@@ -477,6 +540,7 @@ export class TennisRenderer {
   draw(s: MatchState, dt: number, smooth = false) {
     this.clock += dt;
     const review = reviewActive(s) ? s.review : null;
+    this.updateGuides(s);
     this.serviceBox.visible =
       this.guides && !review && (s.phase === 'serve' || s.phase === 'toss');
     if (this.serviceBox.visible) {
@@ -562,6 +626,14 @@ export class TennisRenderer {
     this.ball.visible = this.ballShadow.visible = true;
     this.setSurface(s.config.surface);
     // Keep the stand closest to the camera from hiding the playable court.
+    const fans=this.stadium.fans;
+    if(fans){
+      fans.group.visible=this.quality!=='low';
+      fans.group.rotation.y=this.seat*Math.PI;
+      const reaction=s.phase==='point' || s.phase==='over'
+        ? Math.max(0,1-Math.max(0,s.time-s.phaseAt)*.6):0;
+      if(fans.group.visible)fans.update(s.time,reaction,this.reducedMotion);
+    }
     this.stadium.ends[0].visible = this.seat === 0;
     this.stadium.ends[1].visible = this.seat === 1;
     this.stadium.enclosures[0].visible = this.seat === 0;
@@ -575,17 +647,18 @@ export class TennisRenderer {
       if (a.model)
         a.model.visible = this.cameraView !== 'eyes' || i !== this.seat;
       a.marker.visible = this.cameraView !== 'eyes' || i !== this.seat;
-      const speed =
-        Math.hypot(p.x - a.lastX, p.z - a.lastZ) / Math.max(0.001, dt);
-      a.lastX = p.x;
-      a.lastZ = p.z;
       if (smooth && s.phase === 'rally')
         a.root.position.lerp(
-          new THREE.Vector3(p.x, 0, p.z),
+          this.renderPosition.set(p.x, 0, p.z),
           1 - Math.exp(-dt * 22)
         );
       else a.root.position.set(p.x, 0, p.z);
-      const distance = Math.min(0.2, speed * dt);
+      // Base gait on visible travel, including interpolated online positions.
+      const distance = s.phase==='rally' ? Math.min(.4,Math.hypot(
+        a.root.position.x-a.lastX, a.root.position.z-a.lastZ)) : 0;
+      const speed = distance / Math.max(.001,dt);
+      a.lastX = a.root.position.x;
+      a.lastZ = a.root.position.z;
       a.stride += distance * 8;
       if (a.rig)
         poseAthlete(a.rig, a.root, a.racket, s, i as Seat, a.stride, speed);
@@ -605,33 +678,39 @@ export class TennisRenderer {
     this.snapCamera = this.reviewing = false;
     if (smooth && s.phase === 'rally')
       this.ball.position.lerp(
-        new THREE.Vector3(s.ball.x, s.ball.y, s.ball.z),
+        this.renderPosition.set(s.ball.x, s.ball.y, s.ball.z),
         1 - Math.exp(-dt * 22)
       );
     else this.ball.position.set(s.ball.x, s.ball.y, s.ball.z);
+    // Keep the held ball visible beside the body, then converge on the
+    // simulation's toss before the racket contacts it.
+    this.ball.position.x -= side(s.score.server)*holdOffset(s);
     this.ball.rotation.z += s.ball.vx * dt;
     this.ball.rotation.x += s.ball.vz * dt;
-    this.ballShadow.position.set(s.ball.x, 0.045, s.ball.z);
+    const shown = this.ball.position;
+    this.ballShadow.position.set(shown.x, 0.045, shown.z);
     this.ballShadow.scale.setScalar(0.7 + s.ball.y * 0.17);
     (this.ballShadow.material as THREE.MeshBasicMaterial).opacity =
       0.48 / (1 + s.ball.y * 0.18);
     this.trail.forEach((t, i) => {
       const lag = (i + 1) * 0.012;
       t.position.set(
-        s.ball.x - s.ball.vx * lag,
-        s.ball.y - s.ball.vy * lag,
-        s.ball.z - s.ball.vz * lag
+        shown.x - s.ball.vx * lag,
+        shown.y - s.ball.vy * lag,
+        shown.z - s.ball.vz * lag
       );
-      t.visible = s.phase === 'rally';
+      t.visible = !this.reducedMotion && s.phase === 'rally' && t.position.y > BALL_RADIUS && lag <= s.time-s.phaseAt;
     });
     this.renderer.render(this.scene, this.camera);
   }
   dispose() {
     this.disposed = true;
     this.resize.disconnect();
+    this.stadium.fans?.dispose();
     this.surfaceMaps.forEach((maps) => maps.forEach((map) => map?.dispose()));
     this.scene.traverse((o) => {
       if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments) {
+        if(o instanceof THREE.InstancedMesh)o.dispose();
         o.geometry?.dispose();
         if (o instanceof THREE.SkinnedMesh) o.skeleton.dispose();
         const ms = Array.isArray(o.material) ? o.material : [o.material];
