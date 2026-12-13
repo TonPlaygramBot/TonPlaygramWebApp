@@ -1,5 +1,6 @@
 // The player and all agents use the march's local street coordinates. The caller
 // advances this plain data on the campaign clock, including during camera changes.
+import { marchRhythm, rhythmGoal, stepRhythm } from './crowdRhythm.mjs';
 import { keepInLane, shieldReadiness } from './streetLayout.mjs';
 import { avoidWave, noPatient, volunteerState } from './fieldTeams.mjs';
 import { keepByVan } from './newsroom.mjs';
@@ -74,6 +75,8 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0) {
       tension: scale(tension + (random() - .5) * 18), resolve: 70 + random() * 30,
       state: /** @type {CrowdState} */ ('idle'), stateTime: 0,
       ...volunteerState(),
+      frontRow: /** @type {number | undefined} */ (undefined), part: '',
+      scattered:false, returning:false, scatter:0, pauseStep:0, returnDelay:0,
       shield: 0, wet: 0, distress: 0, balance: 100, touching: false,
       danger: 10, neighbours: 0, cooldown: 0, impact: 0, slipping: false,
       surge: 0, regroup: 0, challenge: false, nearX: x, nearZ: z, closing: false,
@@ -85,7 +88,7 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0) {
   });
   chooseVisitors(agents);
   return {
-    agents, tick: 0, event: '', heads: new Int16Array(columns * rows), next: new Int16Array(size),
+    agents, rhythm:marchRhythm(), tick: 0, event: '', heads: new Int16Array(columns * rows), next: new Int16Array(size),
     metrics: { contacts: 0, nearby: 0, stumbles: 0, tension: scale(tension), meanMorale: 75,
       pressure: 0, pressureX: 0, pressureZ: 0, unbraced: false, touching: false, pushed: false, pushedId: -1, pairs: 0, decisions: 0 }
   };
@@ -109,7 +112,7 @@ function decide(a, frame, distance2, dt, free) {
   const sway = Math.sin(time * .7 + a.phase);
   const retreating = a.lightStep && a.lightStep.end > time;
   a.dispersing = retreating || !!a.duel?.withdraw || a.held || a.starBreak > 0 ||
-    event === 'disperse' || a.resolve < 24 || a.stamina < (a.dispersing ? 36 : 12);
+    (a.scattered ? a.scatter>.1 : event === 'disperse') || a.resolve < 24 || a.stamina < (a.dispersing ? 36 : 12);
   // Pressure travels across neighbouring slots. Only a small part of the
   // front of each crowd steps forward at once. The rest leave a gap, even
   // after the first arcade turn and while the shared destination moves.
@@ -122,7 +125,7 @@ function decide(a, frame, distance2, dt, free) {
   if (free && chorus?.until > time && chorus.contacts >= 2 && a.closing &&
       a.danger < 2.1 && a.challenge && a.duel?.brain) a.duel.brain.followUntil = chorus.until + .85;
   const follow = free && a.duel?.brain?.followUntil > time && a.challenge;
-  const close = !a.helper && !a.injury && !a.eyeSting && !a.dispersing && event !== 'calm' && (event === 'clash' || a.tension > 72 ||
+  const close = !a.scattered && !a.helper && !a.injury && !a.eyeSting && !a.dispersing && event !== 'calm' && (event === 'clash' || a.tension > 72 ||
     follow || free && chorus?.until > time && chorus.contacts >= 2);
   a.closing = close && (!free || a.depth < 1.1 && a.balance > 25 && a.stamina > 25 &&
     !a.duel?.rejoin && !a.regroup && (reply > .5 || Math.cos(1.45*a.offset + .58*time) > .13));
@@ -147,7 +150,8 @@ function decide(a, frame, distance2, dt, free) {
     a.goal.x *= .69 + .31 * edge;
   }
   a.chanting = !police && (influence || event === 'chant' || grouping && sway > .4);
-  if (influence) {
+  rhythmGoal(a,frame);
+  if (influence && !a.scattered) {
     a.morale = Math.min(100, a.morale + 18 * dt);
     a.goal.z -= a.side * .55;
   }
@@ -219,7 +223,7 @@ function move(a, frame, dt) {
   const visiting = a.bayIndex >= 0;
   const bay = a.baySide ? visitBay(a,frame) : undefined;
   const diverted = a.divert>0 || a.patient!==noPatient;
-  const target = diverted ? a.helpingGoal : light ?? bay ?? (intent?.moving ? intent : a.goal);
+  const target = diverted ? a.helpingGoal : light ?? bay ?? (intent?.moving && !a.scattered ? intent : a.goal);
   let dx = target.x - a.x, dz = target.z - a.z;
   if (duel?.withdraw > 0) {
     // Ease into a space behind the moving line without leaving the regular
@@ -247,14 +251,14 @@ function move(a, frame, dt) {
     dz = dz * .16 + rz * weight;
   }
   const gap = Math.sqrt(dx * dx + dz * dz);
-  const pace = a.pace * (a.dispersing ? 1.38 : a.surge ? 1.28 : 1) * (.55 + .0045 * a.stamina);
+  const pace = a.pace * (a.dispersing ? 1.38 + a.scatter*.29 : a.returning ? 1.24 : a.surge ? 1.28 : 1) * (.55 + .0045 * a.stamina);
   const speed = a.divert>0 ? 1.45 : a.patient!==noPatient ? 1.75 :
     duel?.slow > 0 || a.eyeSting>0 || a.injury>0 ? .46 : 1;
   const step = fallen || a.paired || gap < .16 || duel?.action ? 0 : speed * Math.min(1.8, pace / gap);
   const blend = 1 - Math.exp(-(fallen ? 3.5 : 6.2) * dt);
   a.vx += (dx * step - a.vx) * blend;
   a.vz += (dz * step - a.vz) * blend;
-  if ((diverted || light || bay || visiting) && frame.blockers) limitStep(a,frame.blockers,dt);
+  if ((diverted || light || bay || visiting || a.scattered) && frame.blockers) limitStep(a,frame.blockers,dt);
   a.x += a.vx * dt;
   a.z += a.vz * dt;
   constrain(a, frame);
@@ -472,6 +476,7 @@ export function stepCrowd(crowd, frame, dt) {
   const { agents, heads, next, metrics } = crowd;
   const camera = frame.camera ?? frame.player;
   const free = frame.mode === 'free' || frame.blockers?.session?.mode === 'free';
+  stepRhythm(crowd,frame,dt);
   readLightCues(crowd,frame,nearbyActors);
   heads.fill(-1);
   metrics.contacts = metrics.nearby = metrics.stumbles = metrics.tension = metrics.meanMorale = 0;

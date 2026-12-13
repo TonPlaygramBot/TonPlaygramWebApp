@@ -51,7 +51,7 @@ function pressDouble(turi:Player, tally:T.Mesh) {
   const phone=pressPhone(), camera=phone.body;
   group.add(camera);
   camera.add(tally);
-  tally.position.set(.068,0,.0054);
+  tally.position.set(0,-.067,.0054);
   tally.scale.set(.179,.33,.047);
   let initialized=false;
   function update(actor:CameraOperator,speed:number,up:number,time:number,reduced:boolean) {
@@ -90,8 +90,8 @@ function pressDouble(turi:Player, tally:T.Mesh) {
     camera.updateWorldMatrix(true,false);
     for (const side of sides) {
       const sign=side==='left'?-1:1;
-      point.set(sign*.124,sign>0?-.056:-.032,.009);
-      tangent.set(sign*.17,.093,-1);
+      point.set(sign*.09,sign>0?-.07:-.056,.034);
+      tangent.set(sign*.17,.01,-1);
       normal.set(-sign,0,0);
       camera.localToWorld(point);
       tangent.transformDirection(camera.matrixWorld);
@@ -124,7 +124,7 @@ function fieldReporter(crowd:Crowd, seed:number, tally:T.Mesh, handset?:T.Mesh) 
   group.name='Field camera '+seed;
   cam.add(tally);
   if(handset){
-    tally.position.set(0,0,.005);
+    tally.position.set(0,-.067,.005);
     tally.scale.setScalar(.24);
   } else tally.position.set(0,.117,-.115);
   function update(actor:CameraOperator,speed:number,up:number,time:number,reduced:boolean) {
@@ -138,7 +138,7 @@ function fieldReporter(crowd:Crowd, seed:number, tally:T.Mesh, handset?:T.Mesh) 
     cam.rotation.set(-.31*(1-up),0,-.53*fall);
     for(const side of sides){
       const support=side==='left';
-      if(handset) point.set(support ? -.121 : .121,-.045,.027);
+      if(handset) point.set(support ? -.08 : .08,support ? -.024 : -.055,.027);
       else point.set(support ? -.1 : .085,-.082,support ? -.062 : .051);
       solveHumanoidLimb(frame,bones,side,cam.localToWorld(point));
     }

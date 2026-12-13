@@ -78,3 +78,18 @@ test('Racing reserves the matching wall for the salon, leaving other sills and c
   assert.ok(!overlaps('other',x,z,nx,nz,2));
   assert.ok(!storefrontOpenings([salon],()=>true)(id,x,z,nx,nz,2));
 });
+
+test('specialty merchandise keeps the existing room atlas IDs and opening restrictions',()=>{
+  for (const [shop,tile,fitting] of [['mobile_phone',11,1],['books',7,2],['jewelry',9,3]]) {
+    const site={...cafe,shop};
+    const plan=windowPlan(site);
+    assert.equal(plan.tile,tile);
+    assert.equal(plan.fitting,fitting);
+    assert.deepEqual(windowPlan(site),plan);
+    assert.equal(shopRoom({...site,placementMatch:'estimated-adjacent-footprint'}),null);
+    assert.equal(shopRoom({...site,visualStyle:'custom'}),null);
+  }
+  assert.equal(shopRoom(cafe).fitting,undefined);
+  const rows=[...STREET_LIFE.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES,...ARTERIAL_FRONTAGES];
+  assert.ok(rows.filter(s=>shopRoom(s)?.fitting).length>=200);
+});

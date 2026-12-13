@@ -59,8 +59,15 @@ export class CityCompletionLayer {
   keys.forEach((key,i)=>{const [kind,...values]=key.split('|'),text=values.join('|'),x=i%8*256,y=Math.floor(i/8)*128;ctx.save();ctx.translate(x,y);drawSign(ctx,kind,text);ctx.restore();});
   this.signTexture=new T.CanvasTexture(canvas);this.signTexture.colorSpace=T.SRGBColorSpace;this.signTexture.anisotropy=2;
   const material=new T.MeshStandardMaterial({map:this.signTexture,roughness:.52,alphaTest:.2,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1});
-  material.onBeforeCompile=shader=>{shader.vertexShader='attribute vec4 instanceAtlas;\n'+shader.vertexShader;shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv=vMapUv*instanceAtlas.zw+instanceAtlas.xy;\n#endif');};
-  material.customProgramCacheKey=()=> 'tirana-completion-signs-v1';
+  material.onBeforeCompile=shader=>{
+   shader.vertexShader='attribute vec4 instanceAtlas;\n'+shader.vertexShader;
+   shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv=vMapUv*instanceAtlas.zw+instanceAtlas.xy;\n#endif');
+   // Read the same cutout for both faces. The galvanized back keeps the
+   // sign outline without reversing the lettering or adding a second draw.
+   shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
+    '#include <map_fragment>\nif (!gl_FrontFacing) diffuseColor.rgb = vec3(0.24, 0.265, 0.28);');
+  };
+  material.customProgramCacheKey=()=> 'tirana-completion-signs-v2';
   const geo=new T.PlaneGeometry(1,1);geo.setAttribute('instanceAtlas',new T.InstancedBufferAttribute(new Float32Array(128*4),4));
   this.signs=new T.InstancedMesh(geo,material,128);this.signs.count=0;this.signs.frustumCulled=false;this.group.add(this.signs);
   this.lenses=new T.InstancedMesh(new T.CircleGeometry(.122,12),new T.MeshBasicMaterial({color:0xffffff}),96*3);this.lenses.count=0;this.lenses.frustumCulled=false;this.group.add(this.lenses);

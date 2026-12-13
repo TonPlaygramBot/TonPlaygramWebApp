@@ -1,3 +1,4 @@
+import { dressFront } from './crowdRhythm.mjs';
 import { clearPath } from './arcadePhysics.mjs';
 import { hasBonus } from './gear.mjs';
 import { mistRadius } from './mistLight.mjs';
@@ -22,6 +23,7 @@ export function createField(crowd) {
     a.helper=true;
     helpers.push(a.id);
   }
+  dressFront(crowd);
   return {helpers, press:createPress(), assisted:0, awarded:0,
     player:{...careState(), x:0,z:0, seenFall:false, incidentX:0, incidentZ:0, retreat:false}};
 }

@@ -9,20 +9,31 @@ const kinds = new Map([
   [['greengrocer','marketplace'], [6]],
   [['supermarket','convenience','grocery','beverages'], [7]],
   [['pharmacy','chemist'], [8]],
-  [['clothes','fashion','boutique'], [9]],
+  [['clothes','fashion','boutique','shoes','baby_goods','fashion_accessories'], [9]],
   [['hairdresser','barber','beauty'], [10]],
   [['office','bank','bureau_de_change','clinic','dentist','doctors','optician','travel_agency',
-    'office_insurance','office_lawyer','office_estate_agent','office_notary','office_travel_agent'], [11]]
+    'office_insurance','office_lawyer','office_estate_agent','office_notary','office_travel_agent',
+    'post_office','money_transfer','car_rental','driving_school','office_company','office_telecommunication'], [11]]
 ].flatMap(([uses,tiles]) => uses.map(use => [use,tiles])));
+
+// Reuse the lit back room, then add the correct merchandise in a second
+// depth plane. Keep all fittings behind the glazing and clear of the door.
+const displays=new Map([
+  [['mobile_phone','computer','electronics','telecommunication','camera','video_games'],11,1],
+  [['books','stationery','gift','variety_store','copyshop'],7,2],
+  [['jewelry','watches','perfumery','cosmetics'],9,3]
+].flatMap(([uses,tile,fitting])=>uses.map(use=>[use,{tile,fitting}])));
 
 export function shopRoom(site) {
   if (!site.buildingId || site.visualStyle || site.facadeEntrance ||
       site.placementMatch === 'estimated-adjacent-footprint') return null;
-  const options = kinds.get(site.shop || site.kind);
-  if (!options) return null;
+  const use=site.shop||site.kind;
+  const display=displays.get(use),options=kinds.get(use);
+  if (!options&&!display) return null;
   let seed = 2166136261;
   for (const ch of site.id) seed = Math.imul(seed ^ ch.charCodeAt(0), 16777619);
-  return {tile:options[(seed >>> 8) % options.length], flip: (seed & 32) !== 0};
+  const flip=(seed&32)!==0;
+  return display ? {...display,flip} : {tile:options[(seed >>> 8) % options.length],flip};
 }
 
 // The 4m Blender insert uses the same two panes in each trade kit. Values

@@ -10,6 +10,7 @@ import { createStreetObstaclesView } from './streetObstaclesView';
 import * as THREE from 'three';
 import { createCityKarts } from './cityKarts';
 import { streetResolution, type StreetQuality } from './frameBudget';
+import { createPressFlight } from './pressFlight';
 import { createPressView } from './pressView';
 import { createDynamicCast } from './dynamicCast';
 import { createSessionEffects } from './sessionEffects';
@@ -246,7 +247,7 @@ function buildMarch(
   street.add(streetCast);
   const castActors = [...marchers,...unit.officers];
   let dynamic: ReturnType<typeof createDynamicCast> | undefined;
-  let press: ReturnType<typeof createPressView> | undefined;
+  let press: (ReturnType<typeof createPressView> & { flight: ReturnType<typeof createPressFlight> }) | undefined;
   let props: ReturnType<typeof createInteractionProps> | undefined;
   const atmosphere = createSessionEffects();
   scene.add(atmosphere.group);
@@ -372,13 +373,17 @@ function buildMarch(
       !march.tour?.walking && session?.field?.press;
     if (crew && !intro && !previewRows && !previewTruck) {
       if (!press) {
-        press=createPressView(turi,crowd,shadeTemplate);
-        street.add(press.group);
+        press={...createPressView(turi,crowd,shadeTemplate),flight:createPressFlight()};
+        street.add(press.group,press.flight.group);
       }
       press.group.position.set(remote?.x??0,remote?.y??0,remote?.z??0);
       press.group.rotation.y=remote?.yaw??0;
       press.update(crew,dt,march.elapsed,reduceMotion.matches,camera.position);
-    } else if (press) press.group.visible=false;
+      press.flight.update(crew,press.group,march.elapsed,reduceMotion.matches);
+    } else if (press) {
+      press.group.visible=false;
+      press.flight.group.visible=false;
+    }
     if (traffic) {
       traffic.group.visible = false;
       if (!march.tour?.walking && march.tour?.traffic.leaving) traffic.update(march,dt,reduceMotion.matches);

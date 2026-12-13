@@ -82,3 +82,19 @@ it('leaves the base glazing alone on a failed request without retrying every upd
   expect(display.mesh.visible).toBe(false);
   expect(request).toHaveBeenCalledTimes(1);
 });
+
+it('packs each retail fitting and flip in the existing room attribute without changing the atlas',()=>{
+  const request=vi.spyOn(T.ImageLoader.prototype,'load').mockImplementation(()=>new Image());
+  const display=layer();
+  draw(display);
+  request.mock.calls[0][1]!(new Image());
+  const rooms=display.mesh.geometry.getAttribute('room');
+  for(const fitting of [1,2,3])for(const flip of [false,true]){
+    display.begin();
+    display.add({...plan,fitting,flip},origin,2,false);
+    display.end();
+    expect(rooms.getX(0)).toBe(plan.tile);
+    expect(rooms.getY(1)).toBe(fitting*2+Number(flip));
+    expect(rooms.getZ(0)).toBe(Math.fround(plan.width));
+  }
+});

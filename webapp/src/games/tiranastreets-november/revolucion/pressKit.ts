@@ -30,66 +30,87 @@ function fittings() {
   return {add,box,finish};
 }
 
-// Draw our own case in landscape orientation, keeping the emblem upright
+// The reference patch on Turi's original shirt crosses two UV islands.
+// Redraw its round border, curved lettering and eagle on the existing map
+// so the print stays sharp, even on outfits with a different texture atlas.
+function drawCaseBadge(c:CanvasRenderingContext2D) {
+  const gold='#ffdb37';
+  c.save();
+  c.translate(248,531);
+  c.strokeStyle=gold;c.lineWidth=5;c.fillStyle='#d40c16';
+  c.beginPath();c.arc(0,0,122,0,2*Math.PI);c.fill();c.stroke();
+  c.lineWidth=3;
+  c.beginPath();c.arc(0,0,92,0,2*Math.PI);c.stroke();
+  const sweep=.82;
+  c.beginPath();c.arc(0,0,150,-half-sweep,-half+sweep);
+  c.arc(0,0,92,-half+sweep,-half-sweep,true);c.closePath();c.fill();c.stroke();
+  c.fillStyle=gold;c.textBaseline='middle';
+  function letters(text:string,radius:number,step:number){
+    for(let i=0;i<text.length;i++){
+      c.save();c.rotate((i-(text.length-1)/2)*step);
+      c.fillText(text[i],0,-radius);c.restore();
+    }
+  }
+  c.font='900 49px sans-serif';
+  letters('UÇK',120,.386);
+  c.font='bold 20px sans-serif';
+  letters('USHTRIA ÇLIRIMTARE E KOSOVËS',-107,-.136);
+  c.fillStyle='#09090c';
+  for(const sign of [-1,1]){
+    c.save();c.scale(sign,1);
+    // Two heads, hooked beaks, feathered wings, talons and split tail.
+    c.beginPath();c.moveTo(-1,-4);c.lineTo(9,-32);c.lineTo(4,-49);
+    c.quadraticCurveTo(10,-46,14,-49);c.quadraticCurveTo(30,-52,31,-40);
+    c.lineTo(24,-43);c.lineTo(16,-38);c.lineTo(15,-21);
+    c.quadraticCurveTo(35,-21,60,-51);
+    for(let i=0;i<7;i++){
+      c.quadraticCurveTo(72-i,-35+i*12,28-i*2,-13+i*7);
+      if(i<6)c.lineTo(69-i*2,-35+i*12);
+    }
+    c.lineTo(11,27);c.lineTo(8,35);c.lineTo(33,43);
+    c.lineTo(44,40);c.lineTo(39,47);c.lineTo(42,55);
+    c.lineTo(32,48);c.lineTo(9,43);c.lineTo(22,62);c.lineTo(9,57);
+    c.lineTo(0,77);c.lineTo(-2,43);c.closePath();c.fill();
+    c.fillStyle=gold;c.beginPath();c.arc(18,-45,2,0,2*Math.PI);c.fill();
+    c.restore();
+  }
+  c.restore();
+}
+
+// Draw our own case in portrait orientation, keeping the emblem upright
 // between the hands. Reuse the same texture for every frame of recording.
 function phoneSurface(screen:boolean) {
   const canvas=document.createElement('canvas');
-  canvas.width=1024;canvas.height=496;
+  canvas.width=496;canvas.height=1024;
   const c=canvas.getContext('2d')!;
-  const fill=c.createLinearGradient(0,0,1024,496);
+  const fill=c.createLinearGradient(0,0,496,1024);
   fill.addColorStop(0,screen?'#385268':'#49515b');
   fill.addColorStop(1,screen?'#0d1927':'#1d2126');
   c.fillStyle=fill;
   c.beginPath();
-  if(c.roundRect)c.roundRect(0,0,1024,496,33);
-  else c.rect(0,0,1024,496);
+  if(c.roundRect)c.roundRect(0,0,496,1024,33);
+  else c.rect(0,0,496,1024);
   c.fill();
   c.textAlign='center';
   if(screen){
     c.strokeStyle='#a6c0c9';c.lineWidth=1;
     for(let i=1;i<3;i++){
-      c.beginPath();c.moveTo(i*340,0);c.lineTo(i*340,496);
-      c.moveTo(0,i*165);c.lineTo(1024,i*165);c.stroke();
+      c.beginPath();c.moveTo(i*165,0);c.lineTo(i*165,1024);
+      c.moveTo(0,i*340);c.lineTo(496,i*340);c.stroke();
     }
     c.strokeStyle='white';c.lineWidth=5;
-    c.beginPath();c.arc(939,248,44,0,2*Math.PI);c.stroke();
-    c.strokeRect(469,210,86,76);
-    c.fillStyle='black';c.beginPath();c.arc(29,248,13,0,2*Math.PI);c.fill();
-    c.font='bold 24px sans-serif';c.fillStyle='white';c.fillText('UHD   60',252,53);
+    c.beginPath();c.arc(248,933,44,0,2*Math.PI);c.stroke();
+    c.strokeRect(205,474,86,76);
+    c.fillStyle='black';c.beginPath();c.arc(248,29,13,0,2*Math.PI);c.fill();
+    c.font='bold 24px sans-serif';c.fillStyle='white';c.fillText('UHD   60',90,53);
   } else {
-    const gold='#ffd06a';
-    c.translate(512,240);c.save();c.scale(.89,.96);
-    c.lineJoin='round';c.lineWidth=10;
-    c.strokeStyle=gold;c.fillStyle='#b0151f';
-    c.beginPath();c.moveTo(-161,-146);c.lineTo(0,-184);c.lineTo(161,-146);
-    c.bezierCurveTo(168,34,143,133,0,194);
-    c.bezierCurveTo(-143,133,-168,34,-161,-146);
-    c.closePath();c.fill();c.stroke();
-    c.font='900 88px sans-serif';c.fillStyle=gold;c.fillText('UÇK',0,-65,229);
-    for(const side of [-1,1]){
-      c.save();c.scale(side,1);c.fillStyle='#0b0c0f';
-      // The curved necks, beaks, stepped wing feathers and split tail are
-      // mirrored around the shield's centre line.
-      c.beginPath();c.moveTo(-2,4);c.lineTo(17,-32);c.lineTo(9,-46);
-      c.lineTo(39,-42);c.quadraticCurveTo(69,-52,65,-24);c.lineTo(55,-30);
-      c.lineTo(37,-22);c.lineTo(27,5);
-      c.quadraticCurveTo(83,2,122,-45);
-      for(let i=0;i<5;i++){
-        c.quadraticCurveTo(127-i*6,-10+i*20,62-i*4,20+i*13);
-        if(i<4)c.lineTo(117-i*6,-12+i*24);
-      }
-      c.lineTo(24,59);c.lineTo(13,84);c.lineTo(47,112);c.lineTo(25,122);
-      c.lineTo(16,105);c.lineTo(0,148);c.lineTo(-3,85);
-      c.closePath();c.fill();
-      c.fillStyle=gold;c.beginPath();c.arc(36,-35,3.6,0,2*Math.PI);c.fill();
-      c.restore();
-    }
-    c.restore();c.translate(235,0);c.rotate(-half);c.fillStyle='#bec3c8';
-    c.font='bold 31px sans-serif';c.fillText('SAMSUNG',0,10);
+    drawCaseBadge(c);
+    c.fillStyle='#bec3c8';
+    c.font='bold 31px sans-serif';c.fillText('SAMSUNG',248,933);
   }
   const map=new T.CanvasTexture(canvas);
   map.colorSpace=T.SRGBColorSpace;
-  const face=new T.Mesh(new T.PlaneGeometry(.163,.079),new T.MeshBasicMaterial({map,alphaTest:.4}));
+  const face=new T.Mesh(new T.PlaneGeometry(.079,.163),new T.MeshBasicMaterial({map,alphaTest:.4}));
   face.name=screen?'Viewfinder':'UÇK · eagle';
   face.rotation.y=screen?0:Math.PI;
   face.position.z=screen?.0047:-.0047;
@@ -98,18 +119,18 @@ function phoneSurface(screen:boolean) {
 
 export function pressPhone() {
   const {add,box,finish}=fittings();
-  add(0x929399,new RoundedBoxGeometry(.166,.082,.009,3,.0043),0,0,0);
-  box(dark,.012,.041,0,.022,.0016,.0035);
-  box(dark,-.013,.041,0,.012,.0016,.0035);
-  for(const [x,y,r] of [[.069,.027,.0094],[.048,.027,.0094],[.027,.027,.0094],
-    [.068,.008,.0061],[.048,.008,.0061]]) {
+  add(0x929399,new RoundedBoxGeometry(.082,.166,.009,3,.0043),0,0,0);
+  box(dark,.041,.012,0,.0016,.022,.0035);
+  box(dark,.041,-.013,0,.0016,.012,.0035);
+  for(const [x,y,r] of [[.027,.069,.0094],[.027,.048,.0094],[.027,.027,.0094],
+    [.008,.068,.0061],[.008,.048,.0061]]) {
     for(const [depth,size,col] of [[.0053,1,metal],[.0062,.94,0x0d1116],
       [.0068,.68,0x27405d],[.0072,.47,0x070b16],[.0076,.22,0x294b80]]) {
       add(col,new T.CylinderGeometry(r*size,r*size,.001,18).rotateX(half),x,y,-depth);
     }
     add(0xb2e6ff,new T.CircleGeometry(.0009,7),x+.002,y+.002,-.008);
   }
-  add(0xffe4bc,new T.CircleGeometry(.0026,12),.032,.015,-.005);
+  add(0xffe4bc,new T.CircleGeometry(.0026,12),.015,.032,-.005);
   const body=finish();
   body.name='Samsung Galaxy S25 Ultra';
   const screen=phoneSurface(true),back=phoneSurface(false);

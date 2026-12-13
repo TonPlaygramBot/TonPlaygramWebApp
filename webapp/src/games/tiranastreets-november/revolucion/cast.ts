@@ -1,4 +1,6 @@
+import { marchPalette } from './marchPalette.mjs';
 import { crowdWardrobe, loadVolunteer } from './crowdWardrobe';
+import { marcherFaces } from './marcherFace';
 import { flagCloth } from './flagCloth';
 import { createArcadePose } from './arcadePose';
 import * as THREE from 'three';
@@ -84,23 +86,7 @@ function wardrobe(index: number, formal = false) {
     colors[4] = index === 6 ? 0xe84042 : ink;
     colors[5] = cream;
   }
-  // The shared palette retains its original columns. A small vertical
-  // ramp lets the bind-pose vertices carry soft seams and contact shadows.
-  // The distant crowd atlas samples the unshaded centre row as before.
-  const height=33;
-  const pixels = new Uint8Array(colors.length*height*4);
-  for (let row=0;row<height;row++) {
-    const light=.64+.72*row/(height-1);
-    colors.forEach((c,i)=>{
-      const offset=(row*colors.length+i)*4;
-      for (let k=0;k<3;k++) pixels[offset+k]=Math.min(255,Math.round((c>>(16-8*k)&255)*light));
-      pixels[offset+3]=255;
-    });
-  }
-  const map = new THREE.DataTexture(pixels, colors.length, height);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.needsUpdate = true;
-  return new THREE.MeshPhongMaterial({map, shininess:14, specular:0x10131a});
+  return marchPalette(colors);
 }
 
 // Soften the original flat triangles without joining eyes, face or fabric
@@ -141,7 +127,7 @@ function shadeGarment(g:THREE.BufferGeometry, slot:string) {
 
 // The ten Quaternius primitives share one bind pose and skeleton. Combine them
 // into one draw per person. Palette UVs keep the geometry shared across outfits.
-function prepareBody(source: THREE.Group, owned: THREE.Object3D[]) {
+function prepareBody(source: THREE.Group, owned: THREE.Object3D[], volunteer?: THREE.Group) {
   const meshes: THREE.SkinnedMesh[] = [];
   source.traverse(o => { if (o instanceof THREE.SkinnedMesh) meshes.push(o); });
   const parts = meshes.map(mesh => {
@@ -175,14 +161,20 @@ function prepareBody(source: THREE.Group, owned: THREE.Object3D[]) {
     pos.setY(i, pos.getY(i) - .245 * fall);
     pos.setZ(i, pos.getZ(i) - .066 * fall);
   }
+  const portraits = marcherFaces(volunteer,body.skeleton,parts,
+    meshes.map(mesh => (mesh.material as THREE.Material).name), longer);
+  for (const geometry of [portraits?.short, portraits?.long]) {
+    if (geometry) owned.push(new THREE.Mesh(geometry,palette[0]));
+  }
   parts[hairPart] = longer;
   const longHair = mergeGeometries(parts)!;
   longHair.userData.hair=body.geometry.userData.hair;
-  return (index: number, long: boolean) => {
+  return (index: number, long: boolean, marcher: boolean) => {
     const rig = clone(source);
     const human = rig.getObjectByName('Marcher') as THREE.SkinnedMesh;
     human.material = palette[index];
-    if (long) human.geometry = longHair;
+    if (long) human.geometry = (marcher && portraits?.long) || longHair;
+    else if (marcher && portraits?.short) human.geometry = portraits.short;
     rig.rotation.y = Math.PI;
     return rig;
   };
@@ -219,7 +211,7 @@ export async function loadCrowd(signal: AbortSignal) {
     const outfitFor = crowdWardrobe(volunteer,owned);
     detachGear=outfitFor.detach;
     signal.throwIfAborted();
-    const body = prepareBody(scene, owned);
+    const body = prepareBody(scene, owned, volunteer);
     const [idle, walk] = ['Idle','Walk'].map(name => {
       const clip = THREE.AnimationClip.findByName(animations, name);
       if (!clip) throw Error(`Missing crowd animation: ${name}`);
@@ -251,7 +243,7 @@ export async function loadCrowd(signal: AbortSignal) {
       const reporter = role === 'reporter', deputy = role === 'deputy';
       const long = reporter || seed % 3 === 1;
       const group = new THREE.Group(), frame = new THREE.Group();
-      const rig = body(reporter ? 8 : seed % 8, long);
+      const rig = body(reporter ? 8 : seed % 8, long, role === 'marcher');
       if (deputy) {
         const suit = rig.getObjectByName('Marcher') as THREE.SkinnedMesh;
         suit.material = wardrobe(seed % 8, true);
@@ -432,11 +424,11 @@ export async function loadCrowd(signal: AbortSignal) {
   }
 }
 
-export function createDrone() {
+export function createDrone(media=false) {
   const {box, round, prop} = model();
   box(ink,[0,0,0],[.556,.277,.457]);
-  box(cream,[0,.139,0],[.541,.089,.439]);
-  box(0x117eba,[0,0,.231],[.394,.179,.032]);
+  box(media ? 0xffb23a : cream,[0,.139,0],[.541,.089,.439]);
+  box(media ? 0xffb23a : 0x117eba,[0,0,.231],[.394,.179,.032]);
   for (const x of [-1,1]) {
     box(ink,[0,0,0],[1.624,.079,.081],[0,x*.726,0]);
     box(ink,[x*.264,.039-droneRestY,0],[.064,.078,.642]);
@@ -448,8 +440,16 @@ export function createDrone() {
       round(z < 0 ? 0x48d4ff : scarlet,[x*.598,-.029,z*.527],[.162,.049,.162]);
     }
   }
-  round(ink,[0,-.244,0],[.284,.279,.284]);
-  round(0x65c9e7,[0,-.267,-.133],[.163,.045,.163],1,[Math.PI/2,0,0]);
+  if (media) {
+    // Mirrorless camera and gold wrap, baked into the body draw.
+    box(ink,[0,-.25,-.065],[.36,.2,.21]);
+    round(cream,[0,-.25,-.194],[.22,.084,.22],1,[Math.PI/2,0,0]);
+    round(0x18465b,[0,-.25,-.244],[.17,.048,.17],1,[Math.PI/2,0,0]);
+    box(scarlet,[.137,-.2,-.18],[.047,.039,.025]);
+  } else {
+    round(ink,[0,-.244,0],[.284,.279,.284]);
+    round(0x65c9e7,[0,-.267,-.133],[.163,.045,.163],1,[Math.PI/2,0,0]);
+  }
   const body=prop();
   const blades=new THREE.InstancedMesh(new THREE.BoxGeometry(.764,.027,.06),
     new THREE.MeshLambertMaterial({color:0xc4d8ec}),4);

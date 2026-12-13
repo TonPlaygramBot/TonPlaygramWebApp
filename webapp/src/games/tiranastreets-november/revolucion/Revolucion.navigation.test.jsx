@@ -94,6 +94,7 @@ async function launchFree() {
 
 test('Free Protest uses the same street, pauses the whole clock and resets without changing story', async () => {
   const select = host.querySelector('.rv-setup select');
+  expect(select.value).toBe('60');
   expect(Array.from(select.options, o => o.value)).toEqual(['30','60','100']);
   const [, weather, hour] = host.querySelectorAll('.rv-setup select');
   change(select, '100');

@@ -4,9 +4,19 @@ Open **Games → Tirana 27 → Play Revolucion** or visit `/games/tiranastreets?
 
 ## Starting a run
 
-Choose 30, 60 or 100 total participants. The roster shows the split between protesters and officers. Pick a weather preset, time of day and starting district. The two galleries still preview vehicles and formations. Start Free Protest, join a ring and hold Rally or earn points with Kit. **Restart simulation** resets the current run. It leaves the older campaign save `tirana27.revolucion.v1` untouched.
+The launch screen starts with 60 participants. Choose 30, 60 or 100. The roster shows the split between protesters and officers. Pick a weather preset, time of day and starting district. The two galleries still preview vehicles and formations. Start Free Protest, join a ring and hold Rally or earn points with Kit. **Restart simulation** resets the current run. It leaves the older campaign save `tirana27.revolucion.v1` untouched.
 
 The shared city uses the same street geometry and model libraries as Career. Outside the active gathering, a local pool can show three civilian cars, one articulated bus and eight pedestrians. The routes span 27 traffic streams and 351 stretches of pavement. Sixty pairs of pedestrians can chat and walk together. Seven passengers wait near mapped bus stops. Both use the regular pool. Traffic yields to Turi and follows mapped stops. These vehicles are scenery with independent movement. They have no player driving controls or physical impact response.
+
+### Recognising the group
+
+Look for the black motorcycle helmet near the centre of the first row. Up to 18 marchers wear black hoodies or the helmet. The rest of the group wears mirrored ski goggles. The closest available marchers take these roles after the volunteers are assigned. A full group has one lead, three flag gestures, four placard gestures, four chant leaders, three light bands and three responses. Flags and signs depend on the nearby rig pool and are lowered on close camera passes. Clothing and gesture timing stay with the participant when changing camera or walking away. Distant views use the dark jacket palette and a shared pose atlas.
+
+**Shpërndarje** appears during a dispersal. A director cue or sustained crowd pressure can start a wave. People move at staggered intervals. Individuals who need help and those already in an encounter have priority over the group motion. **Rigrupim** shows how many participants are back near their own place. The counter uses local position and can change while people move. The wave ends once most have returned or after a bounded recovery period. Each of the seven gatherings keeps its own state. Pause stops this clock and restart clears it.
+
+The two new face profiles borrow facial geometry from the bundled [Quaternius Universal Base Characters](../webapp/public/assets/table-tennis/CREDITS.md) on the [modular character rig](../webapp/public/assets/tirana-streets/living/ATTRIBUTION.md). Both are CC0. The meshes use the existing body palette, hair variants and animation clips. If the optional athlete model cannot load, the original faces remain available. This change leaves playable Turi and his clothing intact.
+
+The city shared with Racing adds [mapped kiosks and specialty shop displays](tirana-kiosks-and-specialty-windows.md) and 440 metal railing panels along 803.32 metres of 19 mapped ways. Their placement uses the archived OpenStreetMap extract. Height and finish are estimates where tags are missing. Regenerate these decorative panels with `node webapp/scripts/compile-tirana-pedestrian-rails.mjs`. They use two levels of detail and do not change the walking or racing surface.
 
 ### Walking between gatherings
 
@@ -59,7 +69,7 @@ The van and saloon are original models inspired by a grey Volkswagen Transporter
 
 The roster shows **Protestues** and **Policë** separately. The total excludes Turi and is capped at 100. Previous officer settings open with Turi. The spectator camera remains available.
 
-The fictional square and plaza scenarios have larger FNSH groups with support officers. Skënderbej, Toptani and Bashkia each add two parked reserves to the two active water trucks. Only the active pair has tank gauges and refill cycles. Street scenarios feature more Shqiponjat and Operacionalja characters. During a surge, individuals can respond to nearby contacts before regrouping.
+The fictional square and plaza scenarios have larger FNSH groups with support officers. Skënderbej, Piramida, Toptani and Bashkia each add two parked reserves to the two active water trucks. Dajti has one extra vehicle to keep the cycle lane clear. This gives 23 vehicles across all seven gatherings. Only the active pair has tank gauges and refill cycles. Street scenarios feature more Shqiponjat and Operacionalja characters. During a surge, individuals can respond to nearby contacts before regrouping.
 
 ### Controls in Free Protest
 
@@ -334,7 +344,8 @@ Each district keeps a separate crew, van, crowd and assistance count. A single p
 
 ### Reading the street
 
-- The main reporter holds an original Galaxy S25 Ultra-style prop with a centered, stylized UÇK eagle on the case. The viewfinder is a drawn texture with an animated recording light. The other operators keep their cameras. Players and reporters use separate materials so the PRESS print cannot appear on the player.
+- Two gold camera drones move above the nearest gathering. They follow the media crew’s subject on separate paths. Their poses follow the simulation clock. Reduced motion removes bob, orbit and rotor spin. They are visual press equipment, independent of the interactive drone and its state.
+- The main reporter films in portrait with both hands on the lower corners of his Galaxy S25 Ultra-style phone. The smaller round UÇK emblem on the case is a procedural interpretation of the patch on his clothing. The viewfinder is a drawn texture with an animated recording light. The other operators keep their cameras. Players and reporters use separate materials so the PRESS print cannot appear on the player.
 - Equipped marchers share the player’s existing gear models and materials. Mask, goggles and hard hat follow each head. The red-scarf helpers remain identifiable.
 - In Free Protest a cloud gradually obscures the street if the player has no goggles. Without the mask, camera corrections take more input while aiming. The amber ring indicates reduced focus. The camera never turns on its own. Goggles and the mask clear their respective effects independently. The full-face helmet supplies both bonuses. The existing glove pickup retains its arcade immunity. Both effects fade on leaving the cloud and pause with the simulation. Reduced motion omits the extra blur.
 - A blue countdown and camera-relative arrow announce a wave. During a group event, confirmed contacts can bring the next cue forward. The director selects one of three scene lanes once. The warning, stream, street splash and slip test share the same truck and moving patch. A moving player cannot drag the cue across the street. An unavailable truck cannot leave a live patch behind.

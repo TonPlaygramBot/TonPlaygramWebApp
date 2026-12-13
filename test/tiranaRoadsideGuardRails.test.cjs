@@ -2,20 +2,21 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const web=require('node:module').createRequire(path.resolve(__dirname,'../webapp/package.json'));
 const ts=web('typescript'),T=web('three');
 const src=path.resolve(__dirname,'../webapp/src/games');
-let landscape,world,safety,infrastructure,street,verified;
+let landscape,world,safety,infrastructure,street,verified,pedestrian;
 test.before(async()=>{
- [landscape,world,safety,infrastructure,street,verified]=await Promise.all([
+ [landscape,world,safety,infrastructure,street,verified,pedestrian]=await Promise.all([
   import('../webapp/src/games/tiranastreets/shared/landscape.mjs'),
   import('../webapp/src/games/tiranastreets/shared/world.mjs'),
   import('../webapp/src/games/tiranastreets/shared/streetSafety.mjs'),
   import('../webapp/src/games/tirana-environment/infrastructureCore.mjs'),
   import('../webapp/src/games/tiranastreets/shared/streetLayout.mjs'),
-  import('../webapp/src/games/tiranastreets-november/shared/verifiedStreetDecorData.mjs')
+  import('../webapp/src/games/tiranastreets-november/shared/verifiedStreetDecorData.mjs'),
+  import('../webapp/src/games/tirana-environment/pedestrianRailData.mjs')
  ]);
 });
 function infrastructureLayer(blocked){
  const module={exports:{}},dependencies={
-  three:T,'../tiranastreets/shared/streetSafety.mjs':safety,
+  three:T,'./pedestrianRailData.mjs':pedestrian,'../tiranastreets/shared/streetSafety.mjs':safety,
   '../tiranastreets/shared/world.mjs':world,'../tiranastreets/shared/landscape.mjs':landscape,
   '../tiranastreets/shared/streetLayout.mjs':street,'./infrastructureCore.mjs':infrastructure,
   './riverGeometry':{WATER_PATHS:[],BED_LEVEL:-1.6},'three/examples/jsm/loaders/GLTFLoader.js':{},
@@ -60,4 +61,49 @@ test('common Three renderer separates verified low steel rails from bank pickets
  layer.update(landscape.RAILINGS[0],2,true);assert.ok(bank.count>0);
  let destroyed=0;guard.addEventListener('dispose',()=>destroyed++);
  layer.dispose();blocked.dispose();assert.equal(destroyed,1);
+});
+test('pedestrian bays regenerate from tagged OSM ways with both game maps checked',async()=>{
+ const {compilePedestrianRails}=await import('../webapp/scripts/compile-tirana-pedestrian-rails.mjs');
+ const rows=pedestrian.PEDESTRIAN_RAILS;
+ assert.deepEqual(rows,compilePedestrianRails());
+ assert.equal(rows.length,440);
+ assert.equal(new Set(rows.map(r=>r[0])).size,19);
+ for(const [,,ax,az,bx,bz,h] of rows){
+  const length=Math.hypot(bx-ax,bz-az);
+  assert.ok(length>=.65&&length<=2.12&&h>=.45&&h<=1.4);
+  assert.ok(safety.clearRoadSegment([ax,az],[bx,bz],.32));
+ }
+});
+test('pedestrian metalwork follows source endpoints and switches detail without changing collision or course access',()=>{
+ const rows=pedestrian.PEDESTRIAN_RAILS;
+ const layer=infrastructureLayer(),blocked=infrastructureLayer(()=>true);
+ assert.equal(blocked.group.userData.pedestrianBays,0);
+ assert.equal(layer.group.userData.pedestrianBays,rows.length);
+ const near=layer.group.getObjectByName('OSM pedestrian railings near');
+ const far=layer.group.getObjectByName('OSM pedestrian railings far');
+ assert.equal(near.visible,false);
+ assert.ok(near.geometry.attributes.position.count>far.geometry.attributes.position.count);
+ assert.strictEqual(near.material,far.material);
+ const [,,ax,az,bx,bz]=rows[0],viewer={x:ax,z:az};
+ const numberWithin=r=>rows.filter(([,,x,z,u,v])=>Math.hypot((x+u)/2-ax,(z+v)/2-az)<r).length;
+ layer.update(viewer,1,false);
+ assert.ok(near.count&&far.count);
+ assert.equal(near.count,numberWithin(47));
+ assert.equal(near.count+far.count,numberWithin(160));
+ const mat=new T.Matrix4();near.getMatrixAt(0,mat);
+ near.geometry.computeBoundingBox();
+ const {min,max}=near.geometry.boundingBox;
+ assert.equal(min.y,0);assert.equal(max.y,1);
+ for(const [x,u,v] of [[min.x,ax,az],[max.x,bx,bz]]){
+  const point=new T.Vector3(x,0,0).applyMatrix4(mat);
+  assert.ok(Math.hypot(point.x-u,point.z-v)<.001);
+ }
+ layer.update(viewer,2,true);
+ assert.equal(near.count,numberWithin(22));
+ assert.equal(near.count+far.count,numberWithin(80));
+ layer.update({x:30000,z:30000},3,false);
+ assert.equal(near.visible||far.visible,false);
+ let destroyed=0;
+ for(const asset of [near,far,near.geometry,far.geometry,near.material])asset.addEventListener('dispose',()=>destroyed++);
+ layer.dispose();layer.dispose();blocked.dispose();assert.equal(destroyed,5);
 });

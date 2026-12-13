@@ -69,3 +69,54 @@ export function selectStreetKioskPilot(world,places,exclude=()=>false,variant='n
  return {...pilot,radii:[SIZES.kioskRadius,COOLER.radius],cabinet,kioskClearance,coolerClearance,
   accuracy:'Mapped kiosk pin and visually corroborated type; pose, size and drinks cooler are estimated'};
 }
+
+// Curated shop=kiosk nodes in the archived ODbL data. Small enclosures omit
+// the external cooler. Orientations face nearby streets and are estimates.
+// Check the whole set against both worlds and all tracks offline instead
+// of walking the 99k road array for every booth during a scene transition.
+export const BOOTH_RADIUS=1.3;
+export const BOOTH_PINS=[
+ ["node/5922575595", -182.62, -911.69, -1.382], // Sheshi Ferenc Nopçka
+ ["node/11117937487", -411.14, 474.74, -1.371], // Bulevardi Gjergj Fishta
+ ["node/11129833538", 175.43, -349.85, -2.187], // Shtypi Periodik Rruga e Dibrës
+ ["node/11129846678", -133.74, -494.17, 1.775], // Bulevardi Zogu i Parë
+ ["node/11147007857", -766.24, 1318.85, -1.84], // Rruga Liman Kaba
+ ["node/11147220116", -1631.17, 842.65, 0.179], // Rruga Irfan Tomini
+ ["node/11163965818", -12.19, 722.67, 1.779], // Rruga Ismail Qemali
+ ["node/11186831807", -1079.61, -543.93, -2.051], // Rruga e Durrësit
+ ["node/11196859474", 628.24, 201.41, -0.626], // Rruga Petro Nini Luarasi
+ ["node/11200859743", -2829.35, -172.33, 1.961], // Rruga Teodor Keko
+ ["node/11215357370", 211.61, -278.12, -2.729], // Rruga Qemal Stafa
+ ["node/11220643564", -3547.57, -1795.17, -2.221], // Rruga Kastriotët
+ ["node/11349433122", 163.25, -81.98, -2.887], // Sita Rruga Luigj Gurakuqi
+ ["node/11395209529", 1487.22, -1866.39, 2.314], // Kioske Rruga Metush Luli
+ ["node/11413562831", -1246.78, 199.85, -2.365], // Rruga e Kavajës
+ ["node/11421716098", -2344.02, 625.52, -2.781], // Rruga e Kavajës
+ ["node/11421745170", -2893.33, 858.12, -2.696], // Rruga Konferenca e Pezës
+ ["node/11514675898", -3742.15, 284.7, 1.925], // Rruga Tre Dëshmorët
+ ["node/11514836321", -4331.52, 1497.73, 2.06], // Rruga Shaban Bardhoshi
+ ["node/11544090949", -776.54, -801.08, -1.356], // Rruga Kongresi i Tiranës
+ ["node/11548247472", -1001.51, 893.22, 2.567], // Rruga Sulejman Delvina
+ ["node/11561491251", 998.25, -1468.39, -2.573], // Rruga e Dibrës
+ ["node/11565605938", 1445.17, -831.62, -1.015], // Rruga Odhise Paskali
+ ["node/11571431000", -633.47, 609.9, 1.788], // Rruga Gjin Bue Shpata
+ ["node/11669753093", 1433.61, -1311.88, 0.549], // Rruga Kongresi i Manastirit
+ ["node/11678896652", 1569.07, -436.05, 0.516], // Bulevardi Bajram Curri
+ ["node/11678951426", 1458.61, -48.25, -2.435], // Rruga Ali Demi
+ ["node/11914268811", 1675.1, -580.89, -2.323], // Kiosk Rruga Sitki Çiço
+ ["node/12476120268", -2691.17, -1266.47, -2.137], // Rruga Teodor Keko
+ ["node/13615694564", -3564.21, -2110.06, 2.972], // Rruga Kastriotët
+].map(([id,x,z,yaw])=>({id,x,z,yaw}));
+
+export function boothClearance(site,world,exclude=()=>false){
+ return clearance(site,BOOTH_RADIUS,world,exclude,1.3);
+}
+
+export function mappedKiosks(places,exclude=()=>false) {
+ const pins=new Map();
+ for(const place of places)if(place.tags?.shop==='kiosk')pins.set(place.id,place.point??place.p);
+ return BOOTH_PINS.filter(({id,x,z})=>{
+  const pin=pins.get(id);
+  return pin&&pin[0]===x&&pin[1]===z&&!exclude(x,z,BOOTH_RADIUS);
+ });
+}
