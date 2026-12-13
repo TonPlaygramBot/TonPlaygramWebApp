@@ -15,7 +15,7 @@ const svgPrefix = 'data:image/svg+xml;base64,';
 // The bundled SVGs define a viewBox but no intrinsic size. Give the browser
 // a definite raster size before decoding for WebGL, keeping the original
 // artwork, viewBox and per-country texture sharing.
-function bundledFlagUrl(country:string) {
+export function bundledFlagUrl(country:string) {
   const url = FLAG_ARTWORK[country] || `${flagBase}${country.toLowerCase()}.svg`;
   if (!url.startsWith(svgPrefix) || !FLAG_RATIOS[country]) return url;
   const svg = atob(url.slice(svgPrefix.length));

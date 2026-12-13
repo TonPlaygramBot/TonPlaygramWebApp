@@ -69,6 +69,7 @@ export class CityRenderer extends BaseCityRenderer {
   override render(state:State|null,playerId:string,dt:number,lobby:boolean,view?:CityView) {
     if(this.ownDetailUpdate)beginCityFrame(this.targetFps);
     if(state){const viewer=state.players[playerId];if(viewer){this.buses?.update(state,viewer,dt,this.quality==='battery',this.cockpitCamera&&!lobby?viewer.carId:undefined);this.cityStores.update(state,viewer);}}
+    this.cityDetails.boulevardLights.setNight(this.atmosphere.current.night);
     if(this.ownDetailUpdate)this.cityDetails.update(view?.elapsed ?? state?.elapsed ?? 0,this.camera,view?.target ?? state?.players[playerId],this.quality==='battery');
     if(this.detailQuality!==this.quality){this.detailQuality=this.quality;
       this.nativeLandmarks.setBatteryMode(this.quality==='battery');

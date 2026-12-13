@@ -1,5 +1,6 @@
 import * as T from 'three';
 import type {FacadeEdge} from './sourceCore.mjs';
+import {drawTextile,textilePlan} from './housingTextiles';
 
 // Paint, frame and porcelain trim. Vary the finish by stack, then let flats
 // differ in how much of the opening has been glazed or screened.
@@ -13,6 +14,8 @@ export class HousingMetal {
   private positions:number[]=[];
   private colours:number[]=[];
   private colour=new T.Color();
+  private clothFaces:number[]=[];
+  readonly textiles={line:0,rug:0,awning:0};
   balconies=0;
   private panels(e:FacadeEdge,u:number,floor:number){
     const x=e.a[0]+e.ux*u,z=e.a[1]+e.uz*u;
@@ -103,10 +106,27 @@ export class HousingMetal {
     }
   }
 
+  openBalcony(e:FacadeEdge,u:number,floor:number,seed:number,edge:number,bay:number,row:number){
+    const plan=textilePlan(seed,edge,bay,row,e.nz);
+    if(!plan)return;
+    this.textiles[plan.kind]++;
+    const {quad}=this.panels(e,u,floor);
+    drawTextile(plan,(a,b,c,d,tint,hem=0,top=0)=>{
+      this.clothFaces.push(this.positions.length/3,hem,top);
+      quad(a,b,c,d,tint);
+    },quad);
+  }
+
   geometry(){
     const g=new T.BufferGeometry();
     g.setAttribute('position',new T.Float32BufferAttribute(this.positions,3));
-    g.setAttribute('uv',new T.BufferAttribute(new Float32Array(this.positions.length/3*2),2));
+    const uv=new T.BufferAttribute(new Float32Array(this.positions.length/3*2),2);
+    for(let i=0;i<this.clothFaces.length;i+=3){
+      const start=this.clothFaces[i],hem=this.clothFaces[i+1],top=this.clothFaces[i+2];
+      // Each panel writes two triangles in the order ABC, ACD.
+      for(let j=0;j<6;j++)uv.setXY(start+j,-1,j<2||j===3?hem:top);
+    }
+    g.setAttribute('uv',uv);
     g.setAttribute('color',new T.Uint8BufferAttribute(this.colours,3,true));
     g.computeVertexNormals();
     return g;

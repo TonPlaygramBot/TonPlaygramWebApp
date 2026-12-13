@@ -9,6 +9,7 @@ import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {cutChannels,surfaceGeometry} from '../tirana-environment/riverGeometry';
 import {roadBendCaps,roadRing,generatedPavingRing,splitRoadCells,clipRingToBounds,type Road} from '../tirana-environment/roadSurfaceCore.mjs';
 import {ASPHALT_WEAR_GLSL,streetWearBands,warpAsphaltUV} from '../tirana-environment/asphaltWear.mjs';
+import {alignPavement,pavementFrame,PAVEMENT_FINISH_GLSL} from '../tirana-environment/pavementFinish.mjs';
 import {URBAN_ASPHALT} from '../tirana-environment/urbanDaylight.mjs';
 import {cutRoads,prepareRoadSurfaceIndex} from '../tirana-environment/roadSurfaceRegistry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -31,17 +32,18 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
     varying vec2 vUrbanSurface;
     attribute vec2 corridorMaterial;
     varying vec2 vCorridorMaterial;
-    ${pavement?'':'varying float vStreetBands;'}`)
+    ${pavement?'varying vec3 vPaving;':'varying float vStreetBands;'}`)
    .replace('#include <begin_vertex>',`#include <begin_vertex>
     vUrbanSurface=position.xz;
     vCorridorMaterial=corridorMaterial;
-    ${pavement?'':`vStreetBands=floor(corridorMaterial.x/32.);
+    ${pavement?`vPaving=vec3(uv*${PAVEMENT_REPEAT_METRES.toFixed(1)},floor(corridorMaterial.x/32.));
+    vCorridorMaterial.x-=32.*vPaving.z;`:`vStreetBands=floor(corridorMaterial.x/32.);
     vCorridorMaterial.x-=32.*vStreetBands;`}`);
   shader.fragmentShader=shader.fragmentShader
    .replace('#include <common>',`#include <common>
     varying vec2 vUrbanSurface;
     uniform float urbanWear;
-    ${pavement?'':'varying float vStreetBands;'+ASPHALT_WEAR_GLSL}
+    ${pavement?'varying vec3 vPaving;'+PAVEMENT_FINISH_GLSL:'varying float vStreetBands;'+ASPHALT_WEAR_GLSL}
     varying vec2 vCorridorMaterial;
     vec2 stoneBond(vec2 metres,vec2 metresAA,vec2 tile,float stagger){
      vec2 uv=metres/tile;
@@ -202,8 +204,22 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
      diffuseColor.rgb=mix(diffuseColor.rgb,diffuse,soften);
     }
     float weathering=urbanMottle(vUrbanSurface);
-    diffuseColor.rgb*=(1.0+urbanWear*(weathering-.60))*urbanCorridorTone(vUrbanSurface);`);
-  if(!pavement){
+    ${pavement?`vec2 tilePoint=vPaving.z>.5 && vPaving.z<1.5 ? vec2(vPaving.x,vCorridorMaterial.y/48.-.352) : vUrbanSurface;
+    vec2 pavementTilt;
+    vec3 tone=tiranaPavingEdge(urbanCorridorTone(tilePoint),vPaving.xy,vPaving.z,vCorridorMaterial.y/48.,pavementTilt);
+    #ifdef USE_MAP
+      // Keep the scanned aggregate and soften its baked square grid below
+      // the new road-aligned joints. Leave all other paths untouched.
+      diffuseColor.rgb=mix(diffuseColor.rgb,diffuse*vec3(.315,.294,.267),.39*step(.5,vPaving.z));
+    #endif`:
+    'vec3 tone=urbanCorridorTone(vUrbanSurface);'}
+    diffuseColor.rgb*=(1.0+urbanWear*(weathering-.60))*tone;`);
+  if(pavement){
+   shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+    #ifdef USE_NORMALMAP_TANGENTSPACE
+     normal=normalize(normal+tbn*vec3(pavementTilt,0.));
+    #endif`);
+  }else{
    shader.fragmentShader=shader.fragmentShader
    .replace('#include <color_fragment>',`#include <color_fragment>
     vec2 trafficWear=tiranaAsphaltWear(vUrbanSurface,vCorridorMaterial.y/127.-1.,vStreetBands);
@@ -213,7 +229,7 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
    shader.fragmentShader=warpAsphaltUV(shader.fragmentShader,T.ShaderChunk,'vUrbanSurface','vStreetBands');
   }
  };
- material.customProgramCacheKey=()=> `tirana-shared-street-weathering-v9-${pavement?'pavement':'asphalt'}`;
+ material.customProgramCacheKey=()=> `tirana-shared-street-weathering-v10-${pavement?'pavement':'asphalt'}`;
 }
 
 /** One surface owner for the complete city. Cheap asphalt reaches the horizon;
@@ -369,7 +385,7 @@ export class UrbanRoadCells {
    prepareRoadSurfaceIndex();
    for(const r of cell.roads){
     // InfrastructureLayer owns elevated bridge sidewalks and pedestrian decks.
-    {const ring=generatedPavingRing(r,this.bends);if(ring)
+    {const ring=generatedPavingRing(r,this.bends),frame=ring&&pavementFrame(r);if(ring)
      for(const polygon of this.clip(ring,cell))for(const dry of cutChannels(polygon[0],polygon.slice(1)))
       for(const cleared of cutRoads(dry)){
        const geometry=drapeGeometry(surfaceGeometry(cleared,.075,PAVEMENT_REPEAT_METRES),PAVEMENT_REPEAT_METRES);
@@ -384,6 +400,7 @@ export class UrbanRoadCells {
         }
         styles[2*v+1]=Math.round(Math.max(0,Math.min(254,encoded)));
        }
+       if(frame)alignPavement(frame,projection,pos,geometry.getAttribute('uv'),styles,PAVEMENT_REPEAT_METRES);
        geometry.setAttribute('corridorMaterial',new T.BufferAttribute(styles,2));parts.push(geometry);
       }
     }
