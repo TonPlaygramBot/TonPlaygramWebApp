@@ -21,7 +21,7 @@ import './touchDeck.css';
 
 type March = ReturnType<typeof begin>;
 export type EventKey = keyof typeof eventNames;
-const walkTip = 'Përdor levën majtas për të ecur nëpër Tiranë. Shtyje deri në fund për të vrapuar. Hyr në zonën e një tubimi për t’u bashkuar automatikisht.';
+const walkTip = 'Fito 4 nga 7 zonat. Përdor levën majtas për të ecur nëpër Tiranë. Shtyje deri në fund për të vrapuar. Hyr në zonën e një tubimi për t’u bashkuar automatikisht.';
 const cameras = { follow: 'Follow', first: '1P', orbit: 'Orbit', overview: 'Map', spectator: 'Spectate' };
 const list = <T extends object>(o: T) => Object.keys(o) as (keyof T)[];
 
@@ -71,6 +71,7 @@ export function sessionHUD(s: March) {
   const dx = u.target.x - s.player.x, dz = u.target.z - s.player.z;
   return {
     wave:waveNotice(s), approaching: s.contact.approachId>=0,
+    unit: agents[s.contact.approachId]?.unit, health:Math.ceil(s.duel.player.health),
     sight:attached && s.feedback.veil>.25, unsteady:attached && u.camera.arcade && u.camera.focusLoad>.25,
     care:aidLabel(s) || recoveryLabel(s), assisted:u.field?.assisted??0, chorus, contact: s.contact.risk > 0 || (!!s.tour?.walking && (s.contact.distress > 0 || s.contact.marcherRisk > 0)),
     city: cityReadings(s), traffic: s.tour?.walking ? trafficReadings(s) : null, stars: starStatus(s), light: lightReadings(s),
@@ -157,7 +158,9 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
   useEffect(() => { if (walking) show(false); }, [walking]);
   const exposure = v.sight && v.unsteady ? 'Shikim dhe fokus i kufizuar' :
     v.sight ? 'Shikim i kufizuar' : v.unsteady ? 'Fokus i dobësuar' : '';
-  const approach = v.approaching ? 'FNSH po afrohet' : '';
+  const board=v.city?.contest;
+  const approach = !v.approaching ? '' : v.unit==='shqiponjat' ? 'Shqiponjat po afrohen' :
+    v.unit==='operacionalja' ? 'Operacionalja po afrohet' : 'FNSH po afrohet';
   const alert = v.wave || approach || exposure || (v.warning ? 'Water wave' : v.message || v.care || (v.wet ? 'Wet' : ''));
   return <section className="rv-hud rv-live" data-walking={!!walking} data-sprint={v.sprinting}>
     <SessionLook camera={camera} />
@@ -165,12 +168,21 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
     <div className="rv-live-top">
       <div className="rv-live-score">
         <div><strong title={walking ? street : undefined}>{walking ? street || 'Tirana' : v.event}</strong><time>{Math.floor(v.seconds/60)}:{String(v.seconds%60).padStart(2,'0')}</time></div>
+        {board && !spectator && <section className="rv-contest" lang="sq" aria-label="Rezultati i qytetit">
+          <span>Protestuesit <b>{v.city!.completed.length}</b></span>
+          <span aria-label="Shëndeti i Turit">♥ {v.health}</span>
+          <span><b>{board.police.length}</b> Policia</span>
+          {!walking && <i role="meter" aria-label="Kontrolli i zonës" aria-valuemin={-100} aria-valuemax={100} aria-valuenow={board.lead}>
+            <i style={{width:(50+board.lead/2)+'%'}}/>
+          </i>}
+        </section>}
         {walking ? <>
           {v.care && !v.contact ? <small lang="sq" role="status"><CareCue label={v.care}/></small> :
-            <small lang="sq">{v.city!.completed.length}/7 tubime të përfunduara</small>}
+            <small lang="sq">{v.city!.completed.length+(board?.police.length??0)}/7 tubime të përfunduara</small>}
           {traffic && <StreetEncounter car={traffic} />}
         </> : <>
-        {v.kit && v.city ? <>
+        {board?.owner ? <small lang="sq" className="rv-owner">{board.owner==='police' ? 'Zona e policisë' : 'Zona u fitua'} · {v.city!.completed.length+board.police.length}/7</small> :
+        v.kit && v.city ? <>
           <div lang="sq"><span>{v.city.completed.includes(v.city.district) ? 'Zona u fitua' : 'Pikë për zonën'}</span><span>{Math.min(actionGoal,v.tags)}/{actionGoal}</span></div>
           <meter min={0} max={actionGoal} value={Math.min(v.tags,actionGoal)} aria-label="Pikë për zonën" />
         </> : <>
@@ -179,7 +191,8 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
         </>}
         <div><span>Tension {v.tension}%</span><small>{v.contacts} {v.contacts === 1 ? "contact" : "contacts"}</small></div>
         <meter min={0} max={100} value={v.tension} aria-label="Tension" />
-        <small lang="sq">{v.marchers} Protestues · {v.officers} Policë{v.retreat > 0 && ' · ↩ ' + v.retreat}</small>
+        <small lang="sq">{v.marchers} Protestues · {v.officers} Policë{!board && v.retreat > 0 && ' · ↩ ' + v.retreat}</small>
+        {board && !board.owner && (board.marchAway>0 || board.policeAway>0) && <small className="rv-returning" lang="sq">Në rikuperim · {board.marchAway} / {board.policeAway}</small>}
         {v.chorus && <div className="rv-chorus" lang="sq">
           <span>+{v.chorus.count} në grup</span>
           <span aria-label="Kontakte dhe bllokime">{v.chorus.contacts} prekje · {v.chorus.blocks} pritje</span>

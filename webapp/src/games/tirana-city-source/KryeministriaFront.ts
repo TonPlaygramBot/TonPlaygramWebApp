@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {Exterior,face} from './CentralArchitecture';
 import type {FacadeEdge} from './sourceCore.mjs';
 import type {ReferenceProfile} from './profiles.mjs';
 
@@ -41,9 +42,32 @@ export function kryeministriaFront(e:FacadeEdge,profile:ReferenceProfile,add:Add
   const entry=e.length*.7,stone=profile.trim,glass=0x354e58,timber=0x655246;
   const span=entry-7;
   const count=7;
+  const o=new Exterior(),f=face(e),mid=e.length/2,limestone=0xc5bfaa;
+  // Staggered courses of the pale ashlar and the lower dressed plinth.
+  // Keep the mortar behind the applied frames even on the split runs.
+  for(let row=0;row<16;row++){
+    const y=row*.931+.4;
+    o.pane(f,limestone,0,y,e.length,.026,.013);
+    for(let x=-mid+.97+(row%2)*.931;x<mid;x+=1.862)
+      o.pane(f,limestone,x,y+.463,.026,.926,.014);
+  }
+  o.ledge(f,limestone,0,15.308,e.length,.265,.19);
+  o.ledge(f,stone,0,15.578,e.length,.155,.336);
+  o.ledge(f,stone,0,.731,e.length,1.18,.146);
+  o.ledge(f,limestone,0,1.409,e.length,.176,.298);
+  for(let i=0;i<25;i++){
+    const x=e.length*((i+.5)/25-.5);
+    o.pane(f,profile.color,x,15.316,.047,.24,.208);
+    o.pane(f,limestone,x,.744,.027,1.201,.17);
+  }
   for(let i=0;i<count;i++){
     const u=(i+.5)*span/count;
     for(const y of [3.75,8.21,12.67]){
+      // Return the stone reveals to the wall, recessing the window inside.
+      for(const side of [-1,1]){
+        o.ledge(f,stone,u-mid+side*.968,y,.216,3.429,.389,.061);
+        o.pane(f,limestone,u-mid+side*.882,y,.039,3.303,.403);
+      }
       wall(e,stone,u,y,2.05,3.41,.12,.10);
       wall(e,glass,u,y,1.63,3.03,.09,.19);
       wall(e,stone,u,y,.065,3.07,.06,.25);
@@ -57,10 +81,30 @@ export function kryeministriaFront(e:FacadeEdge,profile:ReferenceProfile,add:Add
   }
   for(let row=0;row<3;row++){
     const u=entry+(row-1)*3.8;
+    // The upper openings have partly drawn pale shades in the reference.
+    const drop=[.78,.391,1.035][row];
+    o.ledge(f,limestone,u-mid,14.147-drop/2,2.535,drop,.61,.59);
+    o.ledge(f,stone,u-mid,14.141-drop,2.556,.074,.661,.494);
+    for(const side of [-1,1]){
+      o.ledge(f,stone,u-mid+side*1.531,10.506,.317,7.684,.628);
+      o.pane(f,limestone,u-mid+side*1.379,10.506,.038,7.644,.645);
+    }
     for(const [y,h,steps] of [[3.04,3.56,4],[10.35,7.48,8]]){
       wall(e,stone,u,y,3.33,h+.62,.36,.2);
       wall(e,timber,u,y,2.64,h+.08,.12,.43);
       wall(e,glass,u,y,2.37,h-.12,.09,.48);
+      if(h<4){
+        for(let cell=0;cell<4;cell++){
+          const cy=y-h/2+(cell+.5)*h/4;
+          for(const sign of [-1,1]){
+            // Wrapping wood rails, paired leaf panels and a narrow brass pull.
+            o.pane(f,timber,u-mid+sign*.593,cy,1.161,.819,.59);
+            o.pane(f,glass,u-mid+sign*.593,cy,.93,.586,.608);
+            o.pane(f,limestone,u-mid+sign*.593,cy+.099,.922,.028,.618);
+          }
+        }
+        for(const sign of [-1,1])o.ledge(f,limestone,u-mid+sign*.08,2.62,.036,.459,.694,.609);
+      }
       for(let i=1;i<steps;i++)wall(e,timber,u,y-h/2+i*h/steps,2.45,.10,.09,.535);
       for(const d of [-.65,0,.65])wall(e,timber,u+d,y,.093,h,.085,.54);
     }
@@ -77,6 +121,13 @@ export function kryeministriaFront(e:FacadeEdge,profile:ReferenceProfile,add:Add
   const centre=Math.min(e.length-3.8,entry+11);
   wall(e,0xc5bfaa,centre,10.5,6,8,.25,.28);
   for(const y of [6.51,9.25,14.49])wall(e,stone,centre,y,6.09,.112,.42,.47);
+  for(const side of [-1,1])o.ledge(f,stone,centre-mid+side*3.01,10.5,.113,8.035,.591,.28);
+  // Shadow lines across the returns of the stepped landing.
+  for(let i=0;i<7;i++){
+    const y=.177*(7-i);
+    o.pane(f,limestone,entry-mid,y-.087,15.98+i*.70,.042,1.179+i*.62);
+  }
+  o.finish(add);
   add(stone,limestoneRelief().rotateY(e.yaw).translate(
     e.a[0]+e.ux*centre+e.nx*.42,10.5,e.a[1]+e.uz*centre+e.nz*.42));
 }

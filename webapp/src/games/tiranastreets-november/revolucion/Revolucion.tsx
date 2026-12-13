@@ -10,7 +10,7 @@ import { MovementStick } from '../MovementStick';
 import { captureCityPointer } from '../captureCityPointer';
 import { KartPrompt, RideControls } from './RideControls';
 import { rideHUD } from './cityRide.mjs';
-import { walkOut } from './cityTour.mjs';
+import { continueTour, walkOut } from './cityTour.mjs';
 import { begin, joinTour, step } from './campaign.mjs';
 import { arrestTime, warningTime } from './contact.mjs';
 import { supportUnits, unitSizes } from './formation.mjs';
@@ -158,7 +158,7 @@ function ResistanceButton({ input, progress }: { input: { tap: boolean, held: bo
 }
 
 export default function Revolucion({ onExit }: { onExit: () => void }) {
-  const [setup, setSetup] = useState(() => ({ ...preset('free'), count:60 }));
+  const [setup, setSetup] = useState(() => ({ ...preset('free'), count:100 }));
   const [run, setRun] = useState<SessionConfig | null>(null);
   const controls = useRef<{drive?:boolean, gas?:boolean, brake?:boolean, rear?:boolean, guard?: boolean, dodge?: boolean, use?: boolean, stamp?: boolean, event?: EventKey}>({});
   const [attempt, setAttempt] = useState(0);
@@ -192,6 +192,8 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const [view, setView] = useState(() => hud(march));
   const { chapter } = march;
   const playing = phase === 'playing', won = view.outcome === 'win';
+  const board=view.live?.city?.contest;
+  const cityResult=phase==='result' && board?.winner && !board.acknowledged;
   const scene = useRef<Awaited<ReturnType<typeof createStreet>>>();
 
   useEffect(() => {
@@ -337,13 +339,13 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         audio.tick(march.elapsed, march.session ? march.session.tension / 100 : 0, march.clash.active);
         for (const event of march.events) audio.cue(event, event === 'stone' ? march.view.surface : undefined);
         march.events.length = 0;
-        if (now - updated > (march.session ? 85 : march.clash.active ? 25 : 55) || march.outcome) {
+        const responsive = march.contact.risk > 0 || march.session?.camera.kind === 'first';
+        const hudDelay = march.session ? (responsive ? 50 : 85) : (march.clash.active ? 25 : 55);
+        if (now - updated > hudDelay || march.outcome) {
           updated = now;
           setView(hud(march));
         }
-        if (march.outcome) {
-          setPhase('result');
-        }
+        if (march.outcome) setPhase('result');
       }
       try {
         const frameTime = phase === 'paused' || phase === 'result' ? 0 : dt;
@@ -708,7 +710,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       {livePlayer && !view.contact.risk && view.ride && <KartPrompt ride={view.ride} board={()=>{controls.current.drive=true;}}/>}
       {livePlayer && <ContactWarning contact={view.contact} />}
       <div className="rv-controls">
-        <MovementStick className="rv-stick" label={view.live.camera === 'spectator' ? 'Move camera' : 'Move Turi'}
+        <MovementStick fastInput className="rv-stick" label={view.live.camera === 'spectator' ? 'Move camera' : 'Move Turi'}
           disabled={false} deadzone={.08} claim={() => true} release={() => {}}
           move={(x, y) => { touch.current.x = x; touch.current.y = y; }} />
         <HoldButton sprint label="Sprint" touch={v => touch.current.sprint = v} />
@@ -733,13 +735,16 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     {(phase === 'paused' || phase === 'result') && march.session && view.live && <section className="rv-overlay">
       <div className="rv-panel rv-live-pause">
         <div className="rv-kicker">{modes.free} · {phase === 'paused' ? 'Paused' : view.outcome === 'arrested' ? 'Encounter ended' : 'Gathering ended'}</div>
-        <h2>{phase === 'paused' ? view.live.event : view.outcome === 'arrested' ? 'Turi was arrested' : won ? 'Gathering complete' : view.outcome === 'dispersed' ? 'The crowd dispersed' : 'Time ran out'}</h2>
+        <h2>{cityResult ? won ? 'Protestuesit fituan Tiranën' : 'Policia fitoi Tiranën' : phase === 'paused' ? view.live.event : view.outcome === 'arrested' ? 'Turi was arrested' : won ? 'Gathering complete' : view.outcome === 'dispersed' ? 'The crowd dispersed' : 'Time ran out'}</h2>
+        {cityResult && view.outcome==='arrested' && <p lang="sq">Turi u arrestua.</p>}
+        {board && <p lang="sq" className="rv-city-total">Protestuesit {view.live.city!.completed.length} · {board.police.length} Policia</p>}
         <p>{view.live.rounds} calls · {view.live.score} passes · {view.live.tension}% tension</p>
         {phase === 'paused' && <>
           {march.session.mode === 'free' && <div className="rv-kit-help">
             <label><input type="checkbox" name="sharp" checked={quality === 'sharp'}
               onChange={e => setQuality(saveStreetQuality(e.target.checked ? 'sharp' : 'auto'))}/> Sharp resolution</label>
           </div>}
+          {board && <p lang="sq">Pala e parë që fiton {board.goal} zona fiton Tiranën. Mbaje grupin pranë rrethit. Kur njëra palë tërhiqet, tjetra fiton terren. Nëse Turi rrëzohet pa shëndet, humbet vendosmërinë ose arrestohet, policia fiton zonën e hapur.</p>}
           <p>Tap Drive kart or press M near a kart. Steer with the stick or A/D. Use Gas or W to accelerate, S to reverse, Space to brake and R for a rear view. Park with M to rejoin a gathering.</p>
           <p>Push the stick fully forward to sprint. Follow the arrow to the ring. Tap Push in contact. During an arrest, tap or hold Rezisto (H) to break free.</p>
           <p>Hold E in the ring. F picks up, equips and passes the ball to the turquoise circle. Hold R to guard or tap Q to dodge.</p>
@@ -750,7 +755,11 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           <p>V cycles cameras. Drag or use I J K L to look around. Pinch or use + / − to zoom. Spectator moves the camera independently.</p>
           <button className="rv-primary" onClick={start}><Play size={18} /> Resume</button>
         </>}
-        <button className={phase === 'paused' ? 'rv-back' : 'rv-primary'} onClick={launch}><RotateCcw size={16}/>Restart simulation</button>
+        {phase==='result' && board && <button type="button" className="rv-primary" lang="sq"
+          onClick={()=>{ if (continueTour(march)) { setView(hud(march)); start(); } }}>
+          <Footprints size={17}/> Vazhdo në qytet
+        </button>}
+        <button className={phase === 'paused' || board ? 'rv-back' : 'rv-primary'} onClick={launch}><RotateCcw size={16}/>Restart simulation</button>
         <button className="rv-back" onClick={briefing}><ArrowLeft size={16}/>Free Protest</button>
         {lobby}
       </div>

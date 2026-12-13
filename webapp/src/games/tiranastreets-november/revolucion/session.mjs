@@ -62,7 +62,7 @@ export function startSession(config) {
     field: mode==='free' ? createField(crowd) : null,
     item: createInteraction(), action: false, guard: false, playerYaw: 0,
     push: false, pushTime: 0, dash: 0, cooldown: 0, dashX: 0, dashY: 0, impact: 0, recovering: false,
-    target: { x: 0, z: -8 }, near: false, progress: 0, rounds: 0, relief: 0
+    exhausted:false, target: { x: 0, z: -8 }, near: false, progress: 0, rounds: 0, relief: 0
   };
 }
 
@@ -183,8 +183,9 @@ export function stepSession(s, input, dt, effects) {
     s.events.push('hit');
   }
   if (u.action || u.guard) s.stamina = bound(s.stamina - (u.guard ? 21 : 19) * dt);
-  if (pressure < .1 && !s.stagger) s.resolve = bound(s.resolve + 1.8 * dt);
-  if (!s.resolve) {
+  u.exhausted=s.resolve<=0;
+  if (!u.exhausted && pressure < .1 && !s.stagger) s.resolve = bound(s.resolve + 1.8 * dt);
+  if (u.exhausted) {
     s.resolve = 50;
     s.stagger = 1.3;
     u.action = false;

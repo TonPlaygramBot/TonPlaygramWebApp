@@ -54,7 +54,7 @@
   border: 1px solid #ffce7488;
   background: #ffce741a;
 }
-.rv .rv-city .rv-city-join, .rv .rv-city .rv-city-leave {
+.rv .rv-city .rv-city-join, .rv .rv-city .rv-city-next, .rv .rv-city .rv-city-leave {
   color: var(--ink);
   background: var(--mint);
   font-weight: 850;

@@ -1,3 +1,4 @@
+import {centralFinishes,centralStreets,lagunaCounter} from './centralShopfronts.mjs';
 import {reviewedCafeAwning} from './outdoorCafeCore.mjs';
 import {roadsideBillboard} from './billboardFixtures.mjs';
 
@@ -77,6 +78,7 @@ function commercialDetails(site,use,box){
 // Design language only: source evidence identifies streets and tenants, not
 // existing hardware, actual entrances, or shop opening hours.
 const DISTRICT_FRONTS = Object.freeze({
+ ...centralFinishes,
  petro:{frame:0x8d7965, base:0x918779, metal:0x3c413e, transom:2.17, plinth:.21, panels:1},
  lana:{frame:0x6f7b7b, base:0x989b91, metal:0x404e51, transom:2.42, plinth:.12, panels:1},
  blloku:{frame:0x68574b, base:0x939185, metal:0x333937, transom:2.23, plinth:.16, panels:1},
@@ -109,7 +111,7 @@ export function districtFrontageStyle(site){
   case 'Rruga Fatmir Haxhiu':
   case 'Bulevardi Dëshmorët e Kombit':
    return site.x>=35&&site.x<=620&&site.z>=215&&site.z<=600?'lana':null;
-  default:return null;
+  default:return centralStreets.get(site.street)??null;
  }
 }
 
@@ -151,6 +153,8 @@ export function buildStreetModel(site,type){
   box(0x796555,windowCenter,.66,.178,windowWidth,.46,.10);
   for(let i=0;i<4;i++)box(i%2?0xa6d1c2:0xd4ab7f,windowCenter+(i-1.5)*windowWidth*.21,1.065,.262,.31,.075,.13);
   box(0x285859,0,2.69,.24,w,.56,.21);
+  lagunaCounter(w,box);
+  parts.at(-1).awningGlow=true;
   sign('Laguna  ·  PIZZA & ICE CREAM',0,2.69,.351,w-.1,.43,'#285859','#f4f3e9');
  }else if(type==='storefront'&&site.visualStyle==='bar-west-terrace'){
   // Twin Towers podium. Keep the door clear between the parasols and
@@ -250,9 +254,12 @@ export function buildStreetModel(site,type){
   sign(site.name,0,h-.28,.255,w-.11,.37,'#294b50','#f2f3eb');
   Object.assign(signs.at(-1),{caption:'LAVAZH',frontage:true,plain:true});
   box(0xe7dbb4,0,h-.52,.13,w-.42,.035,.055);
-  // Narrow drain cover inset below the portal, not a new wash floor.
-  box(0x3f4948,0,.023,.131,w-.4,.023,.16);
-  for(let i=0;i<7;i++)box(0x717b77,(i-3)*w/8,.039,.131,.025,.012,.123);
+  // Recessed drains at each post leave the centre of the driveway clear.
+  for(const side of [-1,1]){
+   const x=side*w*.442;
+   box(0x3f4948,x,.023,.131,w*.053,.023,.16);
+   for(const i of [-1,0,1])box(0x717b77,x+i*w*.016,.039,.131,.025,.012,.123);
+  }
  }else if(type==='storefront'||type==='store-detail'){
   const w=site.width,food=['cafe','restaurant','bar','pub','fast_food'].includes(site.kind),mulliri=/mulliri/i.test(site.name),sophie=/sophie/i.test(site.name);
   const use=site.shop||site.kind;
@@ -260,12 +267,12 @@ export function buildStreetModel(site,type){
   const medical=['pharmacy','chemist','optician','clinic','doctors','dentist','veterinary'].includes(use),grocery=['supermarket','convenience','greengrocer','marketplace'].includes(use);
   const specialty=['clothes','shoes','jewelry','books','gift','florist','bakery','pastry'].includes(use);
   const phone=['mobile_phone','telecommunication'].includes(use);
-  const accent=mulliri?C.red:food?0x4d4d3b:civic?0x42505c:medical?0x607a71:grocery?0x38534c:phone?0x354651:specialty?0x5b493e:0x566365;
+  const style=type==='storefront'&&districtFrontageStyle(site);
+  const district=style?DISTRICT_FRONTS[style]:null;
+  const accent=district?.accent??(mulliri?C.red:food?0x4d4d3b:civic?0x42505c:medical?0x607a71:grocery?0x38534c:phone?0x354651:specialty?0x5b493e:0x566365);
   // Vary the doorway/window proportions without changing footprint or
   // implying interactive access. Storefronts already own these positions.
   const centerDoor=(medical||grocery||civic)&&w>=3.25,doorX=centerDoor?0:w*.30,doorW=w*(centerDoor?.35:.27);
-  const style=type==='storefront'&&districtFrontageStyle(site);
-  const district=style?DISTRICT_FRONTS[style]:null;
   const frame=district?.frame??(civic?0x95969a:medical?0xa9bab3:phone?0x8d9ba0:specialty?0xa39480:C.light);
   const surface=retailSurfaceEligible(site,type);
   box(district?.metal??C.metal,0,1.5,.015,w,2.9,.075);
@@ -285,7 +292,8 @@ export function buildStreetModel(site,type){
    const paneWidth=centerDoor?(w-doorW)*.5-.18:w*.55-.1;
    const panes=centerDoor?[-(w+doorW)*.25,(w+doorW)*.25]:[-w*.17];
    for(const x of panes){
-    box(district.base,x,.13,.281,paneWidth,district.plinth,.029);
+    // Keep even the deeper masonry bases above the original sill line.
+    box(district.base,x,Math.max(.13,.045+district.plinth/2),.281,paneWidth,district.plinth,.029);
     box(frame,x,district.transom,.289,paneWidth,.04,.023);
    }
    if(district.panels===2&&!centerDoor)box(frame,-w*.17,1.45,.29,.033,2.43,.029);
@@ -295,10 +303,11 @@ export function buildStreetModel(site,type){
    const paneW=centerDoor?(w-doorW)*.5-.17:w*.54-.10;
    const panes=centerDoor?[-(w+doorW)*.25,(w+doorW)*.25]:[-w*.17];
    // A partly exposed housing/slat strip over the display, not a closed storefront.
-   // The two appearance-only planes remain inside the old frame depth/width.
+   // Record the finish thickness instead of a unit Z extent. Both inserts
+   // render as XY planes and must remain inside the shallow frame bounds.
    for(const x of panes){
-    parts.push({shape:'frontage-surface',surface:0,color:0xa7adae,p:[x,2.698,.314],s:[paneW,.20,1]});
-    parts.push({shape:'frontage-surface',surface:1,color:0xd9c9af,p:[x,.162,.261],s:[paneW,.15,1]});
+    parts.push({shape:'frontage-surface',surface:0,color:0xa7adae,p:[x,2.698,.314],s:[paneW,.20,.012]});
+    parts.push({shape:'frontage-surface',surface:1,color:0xd9c9af,p:[x,.162,.261],s:[paneW,.15,.012]});
    }
   }
   for(const side of [-1,1]){
@@ -372,7 +381,10 @@ export function buildStreetModel(site,type){
   if(type==='store-detail'){parts.splice(tradeEnd);parts.splice(0,tradeStart);signs.length=0;}
  }else if(type==='stop'){
   pole(0,.05,.12,2.7,.045,C.light);box(0x21578a,0,2.35,.13,.58,.76,.08);
-  sign('BUS',0,2.46,.18,.48,.25,'#21578a');
+  sign('BUS',0,2.46,.18,.51,.31,'#21578a');
+  signs.at(-1).busMark=true;
+  box(0xe8d3a3,0,2.69,.174,.54,.025,.009);
+  box(0x35474e,0,.135,.12,.13,.17,.094);
   sign(site.name,0,2.16,.18,.53,.21,'#21578a');
   if(site.shelter){
    for(const x of [-1.75,1.75]){pole(x,.05,-1.23,2.42,.045);pole(x,.05,-.15,2.39,.045);}
@@ -381,7 +393,20 @@ export function buildStreetModel(site,type){
    box(C.glass,0,1.32,-1.24,3.4,2.05,.035);
    for(const x of [-1.75,1.75])box(C.glass,x,1.33,-.75,.035,2,1);
    for(const y of [.45,1.7])box(C.light,0,y,-1.215,3.42,.03,.015);
-   sign(site.name,0,2.43,.16,3.25,.14,'#333c3d');
+   // Reuse the existing shelter, bench and roof envelope. The header is
+   // offset so the stop pole never cuts through the station name.
+   box(0x244460,0,2.408,.146,3.685,.199,.026);
+   box(0x98c6ce,0,2.315,.155,3.66,.018,.012);
+   for(const side of [-1,1]){
+    box(0xc0c5bf,side*.549,1.312,-1.211,.034,2.019,.041);
+    box(0x26363d,side*1.741,1.086,-.747,.045,.104,.993);
+    box(0xf6dfa6,side*.873,2.348,-.802,1.371,.03,.146);
+    parts.at(-1).awningGlow=true;
+   }
+   // High-contrast safety strip on the rear glazing, interruption at the
+   // vertical mullions. No invented route numbers or arrival times.
+   for(const x of [-1.11,0,1.11])box(0x659091,x,1.083,-1.21,1.046,.082,.016);
+   sign(site.name,-1.047,2.413,.166,1.448,.154,'#244460','#fff5d6');
   }
   if(site.bench)bench(0,-1.02);
  }else if(type==='fuel'){

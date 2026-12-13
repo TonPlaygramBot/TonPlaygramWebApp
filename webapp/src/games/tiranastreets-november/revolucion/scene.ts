@@ -883,7 +883,7 @@ function buildMarch(
         else focus.set(center.x,center.y+floor,center.z);
       } else if (session) positionCamera(session.camera, camera, focus, p, march.trucks);
       if (session) {
-        if (session.mode === 'free') nearbyFleet.update(neighbours,camera.position,march.elapsed,calm);
+        if (session.mode === 'free') nearbyFleet.update(neighbours,camera.position,march.elapsed,calm,false,district);
         dynamic ??= createDynamicCast(streetCast, marchers, unit.officers);
         dynamic.draw(march, camera, dt, floor, calm, focus, neighbours);
       }

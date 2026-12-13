@@ -1,5 +1,6 @@
 // The player and all agents use the march's local street coordinates. The caller
 // advances this plain data on the campaign clock, including during camera changes.
+import { regroupState, stepRegroup } from './regroup.mjs';
 import { conditionStride } from './recovery.mjs';
 import { marchRhythm, rhythmGoal, stepRhythm } from './crowdRhythm.mjs';
 import { keepInLane, shieldReadiness } from './streetLayout.mjs';
@@ -75,7 +76,7 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0) {
       stamina: 75 + random() * 25, morale: 60 + random() * 30,
       tension: scale(tension + (random() - .5) * 18), resolve: 70 + random() * 30,
       state: /** @type {CrowdState} */ ('idle'), stateTime: 0,
-      ...volunteerState(),
+      ...volunteerState(), ...regroupState(),
       frontRow: /** @type {number | undefined} */ (undefined), part: '',
       scattered:false, returning:false, scatter:0, pauseStep:0, returnDelay:0,
       shield: 0, wet: 0, distress: 0, balance: 100, touching: false,
@@ -112,7 +113,7 @@ function decide(a, frame, distance2, dt, free) {
   const influence = distance2 < 4.8 ** 2 && action && !police;
   const sway = Math.sin(time * .7 + a.phase);
   const retreating = a.lightStep && a.lightStep.end > time;
-  a.dispersing = retreating || !!a.duel?.withdraw || a.held || a.starBreak > 0 ||
+  a.dispersing = a.relocating || retreating || !!a.duel?.withdraw || a.held || a.starBreak > 0 ||
     (a.scattered ? a.scatter>.1 : event === 'disperse') || a.resolve < 24 || a.stamina < (a.dispersing ? 36 : 12);
   // Pressure travels across neighbouring slots. Only a small part of the
   // front of each crowd steps forward at once. The rest leave a gap, even
@@ -150,7 +151,7 @@ function decide(a, frame, distance2, dt, free) {
     const edge = clamp((Math.abs(a.z - truck.z) - 4) / 2, 0, 1);
     a.goal.x *= .69 + .31 * edge;
   }
-  a.chanting = !police && (influence || event === 'chant' || grouping && sway > .4);
+  a.chanting = !a.relocating && !police && (influence || event === 'chant' || grouping && sway > .4);
   rhythmGoal(a,frame);
   if (influence && !a.scattered) {
     a.morale = Math.min(100, a.morale + 18 * dt);
@@ -226,7 +227,10 @@ function move(a, frame, dt) {
   const diverted = a.divert>0 || a.patient!==noPatient;
   const target = diverted ? a.helpingGoal : light ?? bay ?? (intent?.moving && !a.scattered ? intent : a.goal);
   let dx = target.x - a.x, dz = target.z - a.z;
-  if (duel?.withdraw > 0) {
+  if (a.relocating && !diverted) {
+    dx=a.regroupGoal.x-a.x;
+    dz=a.regroupGoal.z-a.z;
+  } else if (duel?.withdraw > 0) {
     // Ease into a space behind the moving line without leaving the regular
     // avoidance, street, vehicle and building constraints.
     dx = a.goal.x - a.x;
@@ -261,7 +265,7 @@ function move(a, frame, dt) {
   const blend = 1 - Math.exp(-(fallen ? 3.5 : 6.2) * dt);
   a.vx += (dx * step - a.vx) * blend;
   a.vz += (dz * step - a.vz) * blend;
-  if ((diverted || light || bay || visiting || a.scattered) && frame.blockers) limitStep(a,frame.blockers,dt);
+  if ((diverted || light || bay || visiting || a.scattered || a.relocating) && frame.blockers) limitStep(a,frame.blockers,dt);
   a.x += a.vx * dt;
   a.z += a.vz * dt;
   constrain(a, frame);
@@ -305,7 +309,7 @@ function collide(a, b, dt, metrics, blockers, free) {
   const opposing = a.side !== b.side;
   const reach = body + (opposing ? shield(a, nx, nz) + shield(b, -nx, -nz) : 0);
   if ((opposing || d2 < 1.65 ** 2) && !openContact(blockers,a,b)) return;
-  if (opposing && !a.held && !b.held && !a.helper && !b.helper && !a.injury && !b.injury && !a.eyeSting && !b.eyeSting) {
+  if (opposing && !a.relocating && !b.relocating && !a.held && !b.held && !a.helper && !b.helper && !a.injury && !b.injury && !a.eyeSting && !b.eyeSting) {
     const touching = distance < reach + .08;
     notice(a, b, distance, touching);
     notice(b, a, distance, touching);
@@ -357,7 +361,7 @@ function canPress(a, frame) {
   const s = frame.blockers, v = a.duel;
   return s?.session?.mode === 'free' && frame.event !== 'calm' && frame.event !== 'disperse' &&
     s.session.camera?.kind !== 'spectator' && s.session.camera?.kind !== 'overview' &&
-    a.id !== s.contact?.ownerId && !a.injury && !a.held && !a.paired && !a.dispersing &&
+    a.id !== s.contact?.ownerId && !a.relocating && !a.injury && !a.held && !a.paired && !a.dispersing &&
     a.state !== 'stumble' && a.state !== 'recover' && !v?.stun && !v?.fall &&
     !v?.painted && !v?.rejoin && !v?.withdraw && !v?.action;
 }
@@ -367,7 +371,7 @@ function meetPlayer(a, frame, metrics, responder, dt) {
   const dx = p.x - a.x, dz = p.z - a.z;
   const d2 = dx * dx + dz * dz;
   const ally = a.side > 0;
-  if (ally && !a.held && d2 < 3.6 ** 2) metrics.nearby++;
+  if (ally && !a.relocating && !a.held && d2 < 3.6 ** 2) metrics.nearby++;
   const pressing = a.playerPress;
   const touching = a.playerTouch;
   a.playerPress = 0;
@@ -377,7 +381,7 @@ function meetPlayer(a, frame, metrics, responder, dt) {
   const nx = distance > 0 ? dx / distance : 0, nz = distance > 0 ? dz / distance : -a.side;
   const reach = body + (ally ? 0 : shield(a, nx, nz));
   const guarded = frame.guard && facesContact(frame.playerFacing,p,a);
-  if (!ally) {
+  if (!ally && !a.relocating) {
     if (responder === a) notice(a, p, distance);
     else a.danger = Math.min(a.danger, distance);
     if (!a.duel?.withdraw && !a.duel?.painted && !a.paired) {
@@ -452,6 +456,13 @@ function react(a, frame, dt) {
   }
   if (a.state === 'recover' && a.stateTime < recover) return;
   if (!a.balance && !a.cooldown) {
+    // Charge a fall in sustained body contact once, on the transition.
+    // The separate action solver owns any simultaneous hit reaction.
+    if (frame.blockers?.tour?.contest && a.touching && duel?.health>0 && !duel.reaction &&
+        !duel.stun && !duel.fall && !duel.withdraw && !a.relocating && !a.regroupRest) {
+      duel.health=Math.max(1,duel.health-(a.stamina<25 ? 16 : 10));
+      a.resolve=scale(a.resolve-8);
+    }
     a.cooldown = 3;
     a.balance = 100;
     change(a, 'stumble');
@@ -481,6 +492,7 @@ export function stepCrowd(crowd, frame, dt) {
   const free = frame.mode === 'free' || frame.blockers?.session?.mode === 'free';
   stepRhythm(crowd,frame,dt);
   readLightCues(crowd,frame,nearbyActors);
+  if (free) stepRegroup(crowd,frame,dt,nearbyActors,openContact);
   heads.fill(-1);
   metrics.contacts = metrics.nearby = metrics.stumbles = metrics.tension = metrics.meanMorale = 0;
   metrics.pressure = metrics.pressureX = metrics.pressureZ = metrics.pairs = metrics.decisions = 0;

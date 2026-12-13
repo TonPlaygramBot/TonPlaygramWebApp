@@ -6,10 +6,25 @@ import type { createSupportFleet } from './supportFleet';
 import { type createTrucks } from './waterCycle.mjs';
 
 type Street = {
+  index?: number;
   x: number; y: number; z: number; yaw: number;
   van?: VanState;
   trucks: Readonly<ReturnType<typeof createTrucks>>;
 };
+
+type Vehicle = Pick<Street['trucks'][number], 'model'|'x'|'z'|'yaw'>;
+type Frame = Pick<Street, 'x'|'y'|'z'|'yaw'>;
+
+// Scenic only. The whole silhouette sits outside every walkable corridor,
+// beyond the existing parked karts and service runs. These authored slots
+// never enter the shared simulation, so cannot supply water or make contact.
+export const districtParking: ReadonlyMap<number,readonly Vehicle[]> = new Map<number,readonly Vehicle[]>([
+  [1, [{model:'white',x:-17.5,z:-37,yaw:Math.PI}, {model:'white',x:-17.5,z:-47,yaw:Math.PI}]],
+  [4, [{model:'black',x:14.3,z:-64,yaw:Math.PI}]],
+  [5, [{model:'black',x:-13.3,z:-26,yaw:Math.PI}, {model:'black',x:-13.5,z:-62,yaw:0}]]
+]);
+const origin = {x:0,y:0,z:0,yaw:0};
+const extraSlots = [...districtParking.values()].reduce((n,row)=>n+row.length,0);
 
 // Keep the same bodies, wheel centres, decals and contact shadows on the
 // approach to a gathering. Per-district copies of the full fleet would also
@@ -21,7 +36,7 @@ export function createDistrictFleet(
   group.name = 'Free Protest · neighbouring fleets';
   group.visible = false;
   const batches: THREE.InstancedMesh[] = [];
-  const capacity = districts.length * 2; // one primary and one reserve per model
+  const capacity = districts.length * 2 + extraSlots;
   const lampFinish = new THREE.MeshBasicMaterial({ toneMapped:false });
   const colour = new THREE.Color();
   const localEye = new THREE.Vector3();
@@ -53,8 +68,52 @@ export function createDistrictFleet(
   const lamps = batch('Roof lights', types.white.source.lamps[0], capacity * 4, lampFinish);
   const shadows = batch('Contact shadows', shade, capacity * 2);
 
-  function update(streets: readonly Street[], eye: THREE.Vector3, elapsed: number, calm: boolean, travelling = false) {
+  function place(t: Vehicle, street: Frame, c: number, s: number, offline: boolean, pulse: number|null, lift = 0) {
+    const x = street.x + c*t.x + s*t.z, z = street.z - s*t.x + c*t.z;
+    const {body, decals, wheels, source} = types[t.model];
+    pose.makeRotationY(street.yaw + t.yaw).setPosition(x,street.y+lift,z);
+    const sink = offline ? .145 : 0;
+    part.makeTranslation(0,-sink,source.body.position.z).premultiply(pose);
+    body.setMatrixAt(body.count++,part);
+    decals.setMatrixAt(decals.count++,part);
+    for (const wheel of source.wheels) {
+      // Only the Z locations are immutable on the live suspension.
+      part.makeScale(1,1-sink/.465,1).setPosition(0,.465-sink,wheel.position.z).premultiply(pose);
+      wheels.setMatrixAt(wheels.count++,part);
+    }
+    for (const lamp of source.lamps) {
+      const p = lamp.position;
+      part.makeTranslation(p.x,p.y-sink,p.z).premultiply(pose);
+      if (offline) colour.setHex(0x493c33);
+      else if (pulse === null) colour.setHex(0x254569);
+      else colour.setRGB(.026,.35-Math.sign(p.x)*pulse,1);
+      lamps.setColorAt(lamps.count,colour);
+      lamps.setMatrixAt(lamps.count++,part);
+    }
+    part.makeScale(1.77,1,t.model === 'white' ? 4.05 : 3.85).setPosition(0,.035,0).premultiply(pose);
+    shadows.setMatrixAt(shadows.count++,part);
+  }
+
+  function park(index:number, street:Frame, c:number, s:number) {
+    const row = districtParking.get(index);
+    if (!row) return;
+    // The side aprons sit below the road. Apply this difference in either
+    // frame to keep tyre contacts still during a walk into the district.
+    const lift = .08 - districts[index].y;
+    for (const t of row) place(t,street,c,s,false,null,lift);
+  }
+
+  let staticDistrict: number | undefined;
+  function update(streets: readonly Street[], eye: THREE.Vector3, elapsed: number, calm: boolean, travelling = false, activeDistrict = -1) {
     if (disposed) return;
+    // The host hides this group at the start of each frame. A district with
+    // no visible neighbours needs neither new matrices nor another bounds pass.
+    const stationary = !travelling && !streets.length;
+    if (stationary && activeDistrict === staticDistrict) {
+      group.visible = shadows.count > 0;
+      return;
+    }
+    staticDistrict = stationary ? activeDistrict : undefined;
     for (const mesh of batches) mesh.count = 0;
     let nearest: Street | undefined;
     let best = Infinity;
@@ -67,32 +126,14 @@ export function createDistrictFleet(
       }
       for (const t of street.trucks) {
         if (t.offStreet || t.state === 'refill') continue;
-        const x = street.x + c*t.x + s*t.z, z = street.z - s*t.x + c*t.z;
-        const {body, decals, wheels, source} = types[t.model];
-        pose.makeRotationY(street.yaw + t.yaw).setPosition(x,street.y,z);
-        const offline = t.state === 'offline';
-        const sink = offline ? .145 : 0;
-        part.makeTranslation(0,-sink,source.body.position.z).premultiply(pose);
-        body.setMatrixAt(body.count++,part);
-        decals.setMatrixAt(decals.count++,part);
-        for (const wheel of source.wheels) {
-          // Only the Z locations are immutable on the live suspension.
-          part.makeScale(1,1-sink/.465,1).setPosition(0,.465-sink,wheel.position.z).premultiply(pose);
-          wheels.setMatrixAt(wheels.count++,part);
-        }
         const pulse = calm ? 0 : .25 * Math.sin(elapsed * 5 + (t.model === 'black' ? 1.3 : 0));
-        for (const lamp of source.lamps) {
-          const p = lamp.position;
-          part.makeTranslation(p.x,p.y-sink,p.z).premultiply(pose);
-          if (offline) colour.setHex(0x493c33);
-          else colour.setRGB(.026,.35-Math.sign(p.x)*pulse,1);
-          lamps.setColorAt(lamps.count,colour);
-          lamps.setMatrixAt(lamps.count++,part);
-        }
-        part.makeScale(1.77,1,t.model === 'white' ? 4.05 : 3.85).setPosition(0,.035,0).premultiply(pose);
-        shadows.setMatrixAt(shadows.count++,part);
+        place(t,street,c,s,t.state === 'offline',pulse);
+      }
+      if (street.index !== undefined && (travelling || street.index !== activeDistrict)) {
+        park(street.index,street,c,s);
       }
     }
+    if (!travelling) park(activeDistrict,origin,1,0);
     group.visible = shadows.count > 0;
     for (const mesh of batches) {
       mesh.visible = mesh.count > 0;

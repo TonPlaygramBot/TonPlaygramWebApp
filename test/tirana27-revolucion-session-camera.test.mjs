@@ -110,3 +110,26 @@ test('a nearby roof raises the orbit camera without shifting screen right', () =
   positionCamera(view, camera, focus, near, [{ ...truck, state: 'refill' }]);
   assert.deepEqual(camera.position, original);
 });
+
+test('orbit lift tracks visible geometry only and immediately reverses with the view',()=>{
+  const camera=new PerspectiveCamera(60,390/844);
+  const view=startCamera();
+  view.kind='orbit';
+  view.pitch=-.24;
+  const focus=new Vector3();
+  const truck={x:player.x+2.45,z:player.z+3};
+  const height=(items)=>{
+    positionCamera(view,camera,focus,player,items);
+    return camera.position.y;
+  };
+  const base=height([]);
+  const partial=height([truck]);
+  assert.ok(partial>base);
+  assert.equal(height([{...truck,visible:false}]),base);
+  assert.equal(height([{...truck,offStreet:true}]),base);
+  const high=height([{...truck,x:player.x}]);
+  assert.ok(high>partial);
+  assert.equal(height([truck]),partial);
+  view.kind='first';
+  assert.equal(height([truck]),1.605);
+});

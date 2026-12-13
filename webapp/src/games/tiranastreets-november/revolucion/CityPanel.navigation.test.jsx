@@ -98,3 +98,23 @@ test('Escape dismisses the picker without pausing, and a nearby event needs an e
   render(s);
   expect(host.querySelector('.rv-city-join')).toBeNull();
 });
+
+test('directions after a result skip decided districts without moving Turi or opening the menu',()=>{
+  const s=begin(0,false,preset('free'));
+  render(s);
+  expect(host.querySelector('.rv-city-next')).toBeNull();
+  const position={...s.player};
+  const {distances}=cityReadings(s);
+  const remaining=[1,2,3,4,5,6].sort((a,b)=>distances[a]-distances[b]);
+  s.tour.completed.push(0,remaining[0]);
+  s.tour.contest.police.push(remaining[1]);
+  render(s);
+  expect(host.querySelector('.rv-city-next').textContent).toContain(districts[remaining[2]].short);
+  click('.rv-city-next');
+  expect(s.tour.destination).toBe(remaining[2]);
+  expect(s.tour.walking).toBe(true);
+  expect(s.player).toEqual(position);
+  expect(host.querySelector('.rv-city-sheet')).toBeNull();
+  render(s);
+  expect(host.querySelector('.rv-city-next')).toBeNull();
+});

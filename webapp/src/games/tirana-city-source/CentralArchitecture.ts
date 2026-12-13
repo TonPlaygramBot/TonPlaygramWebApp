@@ -3,19 +3,19 @@ import type {FacadeEdge} from './sourceCore.mjs';
 import type {ReferenceProfile} from './profiles.mjs';
 
 type Point=[number,number,number];
-type Face=(u:number,y:number,out:number)=>Point;
+export type Face=(u:number,y:number,out:number)=>Point;
 type Add=(color:number,geometry:T.BufferGeometry)=>void;
 const tau=Math.PI*2;
 const glass=0x345663,sky=0x435c68,dark=0x28434a,bronze=0x97754e;
 
 // Local +u always reads left to right from outside, on either ring winding.
-function face({x,z,nx,nz}:Pick<FacadeEdge,'x'|'z'|'nx'|'nz'>):Face {
+export function face({x,z,nx,nz}:Pick<FacadeEdge,'x'|'z'|'nx'|'nz'>):Face {
   return (u,y,d)=>[x+nz*u+nx*d,y,z-nx*u+nz*d];
 }
 
 /** One flat-shaded stream per colour. Emit the visible faces of a ribbon
  * instead of building hundreds of transient box geometries per storey. */
-class Exterior {
+export class Exterior {
   private readonly byColour=new Map<number,number[]>();
   triangle(c:number,a:Point,b:Point,d:Point){
     let p=this.byColour.get(c);

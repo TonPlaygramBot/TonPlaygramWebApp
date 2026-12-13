@@ -79,7 +79,7 @@ export function RideControls({ride, camera, change, park, move, press, tools}: {
       {ride.contact>0 && <i><b style={{width:ride.contact*100+'%'}}/></i>}
     </div>}
     <div className="rv-pedals">
-      <MovementStick className="rv-stick" label="Steer kart" disabled={false}
+      <MovementStick fastInput className="rv-stick" label="Steer kart" disabled={false}
         deadzone={.1} claim={()=>true} release={()=>{}} move={move}/>
       <Hold name="brake" label="Brake" press={press}><CirclePause size={23}/>Brake</Hold>
       <Hold name="gas" label="Accelerate" press={press}><ChevronsUp size={30}/>Gas</Hold>

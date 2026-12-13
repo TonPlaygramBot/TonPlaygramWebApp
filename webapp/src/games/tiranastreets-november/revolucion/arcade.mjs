@@ -708,7 +708,7 @@ export function finishArcade(s,dt) {
     if (u) v.balance = a.balance;
     if (v.action?.group && (a.dispersing || a.paired || a.distress || a.starBreak || a.slipping || a.hidden))
       interrupt(s,a,v);
-    if (a.helper || a.injury || a.eyeSting || v.withdraw || v.stun || v.fall || v.reach || a.held || a.visible === false || a.state === 'stumble' || a.state === 'recover')
+    if (a.relocating || a.helper || a.injury || a.eyeSting || v.withdraw || v.stun || v.fall || v.reach || a.held || a.visible === false || a.state === 'stumble' || a.state === 'recover')
       interrupt(s,a,v);
     if (!v.action) v.facing = -a.yaw;
     if (!v.brain) v.guard = a.shield || 0;

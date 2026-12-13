@@ -4,9 +4,18 @@ Open **Games → Tirana 27 → Play Revolucion** or visit `/games/tiranastreets?
 
 ## Starting a run
 
-The launch screen starts with 60 participants. Choose 30, 60 or 100. The roster shows the split between protesters and officers. Pick a weather preset, time of day and starting district. The two galleries still preview vehicles and formations. Start Free Protest, join a ring and hold Rally or earn points with Kit. **Restart simulation** resets the current run. It leaves the older campaign save `tirana27.revolucion.v1` untouched.
+The launch screen starts with 100 participants, including 70 marchers at Skënderbej. Choose 30, 60 or 100. The roster shows the split between protesters and officers. Pick a weather preset, time of day and starting district. The two galleries still preview vehicles and formations. Start Free Protest, join a ring and hold Rally or earn points with Kit. **Restart simulation** resets the current run. It leaves the older campaign save `tirana27.revolucion.v1` untouched.
 
 The shared city uses the same street geometry and model libraries as Career. Outside the active gathering, a local pool can show three civilian cars, one articulated bus and eight pedestrians. The routes span 27 traffic streams and 351 stretches of pavement. Sixty pairs of pedestrians can chat and walk together. Seven passengers wait near mapped bus stops. Both use the regular pool. Traffic yields to Turi and follows mapped stops. These vehicles are scenery with independent movement. They have no player driving controls or physical impact response.
+
+### Winning the city
+
+The first side to win four of seven districts wins the tour. The upper left shows both tallies, Turi’s health and a local control strip. Green represents the marchers and blue represents the police. The two recovery counts follow that same order. Each street gets one result per run.
+
+- Join a gathering near its ring. Both groups can gain control as the other side tires, falls or retreats. The game compares each side’s average readiness. It counts health, resolve and morale on the live 0–100 scale and excludes helpers. A brief stumble can tip a close contest but cannot decide it alone. Walking, watching from Spectator or Overview, and visiting a different district freeze local progress.
+- In Free Protest, a contact stumble costs health and resolve once, with a cooldown. Low health or resolve can send people from either group away from contact. They look for a reachable group nearby, recover sooner beside a teammate and return with partial health. An isolated participant can also recover alone. Existing help from volunteers and the Parku Rinia post still works.
+- The original district objectives also count. If Turi runs out of health or resolve, or is arrested in an undecided gathering, police win that district. An arrest during travel never flips the district he left. **Drejt** offers directions to the nearest undecided gathering after a result. Turi stays where he is until you move him.
+- Choose **Vazhdo në qytet** to resume after the city result or an arrest. District results last until you restart. They live only in this tour and leave the campaign save untouched. The city result appears once even if you finish the other streets afterward.
 
 ### Recognising the group
 
@@ -32,7 +41,7 @@ Start Free Protest. Turi starts at Skënderbej unless you change the optional **
 | Bashkia | Bashkia dhe rruga e Kalasë | Gathering |
 | Durrësit | Rruga e Durrësit, Ministria e Arsimit | Moving march |
 
-1. **Complete a district** by earning five Kit points, leading two calls, or combining one call with a successful rally ball pass or a scoring tag. A check appears beside each completed district. You can leave before finishing.
+1. **Complete a district** by holding local control, earning five Kit points, leading two calls, or combining one call with a successful rally ball pass or a scoring tag. A check appears beside each completed district. You can leave before finishing.
 2. **Walk out** with the stick or WASD. Cross either end of the gathering or a side street connected to the pavement. Walk into another gathering to join it automatically. Turi carries his velocity, view direction, equipment, rally ball and selected Kit across the transition. A small gap between entry and exit prevents repeated switches at the edge.
 3. **Districts** is optional. Choose a destination for a compass and gold arrows. A marked route lets you pass through intermediate gatherings without joining. Tap **Join** at the desired ring, or **Walk freely** to return to automatic entry. A pending arrest temporarily prevents district changes.
 
@@ -69,9 +78,11 @@ The van and saloon are original models inspired by a grey Volkswagen Transporter
 
 The roster shows **Protestues** and **Policë** separately. The total excludes Turi and is capped at 100. Previous officer settings open with Turi. The spectator camera remains available.
 
-The fictional square and plaza scenarios have larger FNSH groups with support officers. Skënderbej, Piramida, Toptani and Bashkia each add two parked reserves to the two active water trucks. Dajti has one extra vehicle to keep the cycle lane clear. This gives 23 vehicles across all seven gatherings. Only the active pair has tank gauges and refill cycles. Street scenarios feature more Shqiponjat and Operacionalja characters. During a surge, individuals can respond to nearby contacts before regrouping.
+The fictional square and plaza scenarios have larger FNSH groups with support officers. Skënderbej, Piramida, Toptani and Bashkia each add two parked reserves to the two active water trucks. Dajti has one extra vehicle to keep the cycle lane clear. Five additional parked models appear in the shared street scenery, two at Piramida, one at Toptani and two at Bashkia. This gives 28 water vehicles across the seven gatherings. The five new models stay outside the playable lanes and share the existing draw batches. Only the active pair has tank gauges and refill cycles. Street scenarios feature more Shqiponjat and Operacionalja characters. During a surge, individuals can respond to nearby contacts before regrouping.
 
 ### Controls in Free Protest
+
+On portrait screens a thumb sweep turns the first-person view faster during free look. Reduced motion and precise Kit aiming keep their original sensitivity. The movement stick and camera can track separate touches. Losing focus, cancelling the gesture or changing orientation clears stale input. The HUD refresh interval drops from 85 to 50 ms in first person and during arrest risk. The simulation clock remains at 60 Hz.
 
 Move with the left stick, WASD or arrows. Push the stick fully forward or hold Shift to sprint. Hold E or Space to lead a call and R to guard. A fresh tap on Push when Turi is in contact gives both characters a brief physical reaction. It costs stamina. Tap Dodge or Q for a quick sidestep, or move and dodge together to choose a direction. Use Pause or Escape to freeze the simulation.
 
@@ -79,7 +90,7 @@ The camera button or V cycles through Follow, first person, Orbit, overhead Map 
 
 The **rally ball** starts beside the player. Use the context button or F to pick it up, equip it and pass it to the turquoise BASHKË circle. If the circle is too far away, follow the distance hint. The inflatable carries momentum and can bounce off the ground, vehicles or other characters. A successful pass restores up to 15 resolve, reduces tension and helps nearby participants recover. The ball returns after a score or miss. This interaction has its own object state. It does not spend campaign souvenirs.
 
-A **Push** can trigger a visible warning and an attempted arrest. In a tense scene, nearby FNSH officers can also start the warning without a Push. A marcher can enter a separate encounter while Turi watches. Calm and contested encounters have different timing. Only one officer owns a given attempt. Separation, a blocked path or an officer’s withdrawal can interrupt the encounter. A full arrest meter ends the run. During an encounter the district picker is unavailable.
+A **Push** can trigger a visible warning and an attempted arrest. In a tense scene, a nearby officer from FNSH, Shqiponjat or Operacionalja can also start the warning without a Push. The same officer must maintain the approach for earlier warning credit. A marcher can enter a separate encounter while Turi watches. Calm and contested encounters have different timing. Only one officer owns a given attempt. Separation, a blocked path or an officer’s withdrawal can interrupt the encounter. A full arrest meter ends the encounter. During an encounter the district picker is unavailable.
 
 **Rezisto** appears during Turi’s encounter in Free Protest. Tap several times or hold the button or **H** to fill the green bar. Success breaks contact and starts a 1.6-second reprieve. Release and press again for the next encounter. Pause, pointer cancellation and loss of focus clear held input.
 
@@ -381,3 +392,8 @@ Run `npm run test:navigation --prefix webapp -- Revolucion.navigation CityPanel 
 For a local simulation benchmark run `RV_BENCH=1 node test/tirana27-revolucion-crowdSim.test.mjs`. It reports candidate pairs and tick timings after warmup. Frame rates require a separate WebGL test on the intended device. For visual checks try 360×800, 390×844 and 430×932. Try a pass, a surge and a camera change at each density, then restart and return to Story.
 
 Run `npm run test:navigation --prefix webapp -- ArcadeBar` for touch ownership, pointer cancellation and stock feedback. Run `RV_BENCH=1 node test/tirana27-revolucion-arcade-loop.test.mjs` for the complete Sandbox simulation, including crowd exchanges and the four kit items. This uses the same 600 warm-up ticks and 2,400 timed ticks as the crowd benchmark. Neither benchmark renders frames.
+
+
+### Local checks for city outcomes
+
+Run `node --test --test-isolation=none test/tirana27-revolucion*.test.mjs` and `npm run test:navigation --prefix webapp -- tiranastreets-november/revolucion/ MovementStick BoulevardFronts`. The district tests cover both outcomes, travel, restarting, control at 30/60/120 display updates, contact recovery and density settings. See [civic buildings](tirana-civic-frontages.md) and [central shopfronts](tirana-central-shopping.md) for the shared city changes and visual reference limits.

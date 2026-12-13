@@ -81,23 +81,25 @@ export function stepCamera(view, player, input, dt) {
 // rotate screen right relative to the movement stick.
 function clearance(trucks, player, sin, cos, reach) {
   let raise = 0;
+  const along = 2 * Math.abs(sin) + 4 * Math.abs(cos);
+  const across = 2 * Math.abs(cos) + 4 * Math.abs(sin);
   for (const truck of trucks) {
-    if (truck.offStreet || truck.state === 'refill') continue;
+    if (truck.visible === false || truck.offStreet || truck.state === 'refill') continue;
     const dx = truck.x - player.x, dz = truck.z - player.z;
     const depth = -dx * sin + dz * cos;
     const side = Math.abs(dx * cos + dz * sin);
-    const along = 2 * Math.abs(sin) + 4 * Math.abs(cos);
-    const across = 2 * Math.abs(cos) + 4 * Math.abs(sin);
     const overlap = Math.min(reach - depth + along, depth + along, across - side);
     raise = Math.max(raise, clamp((overlap + .95) / 1.6, 0, 1));
   }
-  return raise;
+  // Ease into and out of the lift by spatial overlap. This stays reversible
+  // on a fast turn, with no trailing camera motion on release or pause.
+  return raise * raise * (3 - 2 * raise);
 }
 
 /**
  * Set the same local camera and focus that scene.ts transforms into Tirana.
  * @param {SessionCamera} view
- * @param {Array<{x:number,z:number,state?:string,offStreet?:boolean}>} trucks
+ * @param {Array<{x:number,z:number,state?:string,offStreet?:boolean,visible?:boolean}>} trucks
  */
 export function positionCamera(view, camera, focus, player, trucks = []) {
   const { yaw, pitch, kind, zoom } = view;
