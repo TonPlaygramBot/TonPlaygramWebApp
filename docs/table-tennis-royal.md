@@ -12,6 +12,23 @@ Portrait React / TypeScript / Three.js game at `/games/tabletennisroyal`, with i
 - Tap Pause or use a two-finger tap to open settings. Explicit Resume and Return to lobby controls are available. Tap empty space to resume; swipe down with two fingers while in settings to return to the lobby (online, this retires from the staked match). Sound, automatic hitting and owned appearance choices are available there. After an exhibition match, tap to rematch or two-finger tap for the lobby. Space plays a soft shot; Escape opens/resumes settings. Normal lobby/setup menus retain their controls.
 - A two-row broadcast scoreboard shows account usernames, avatars with initials as a fallback, points, games and the serving indicator. Identity stays attached to the seat when ends change. Long usernames truncate without moving score columns. The camera uses the local player’s eye-height perspective; the opponent and net remain visible, with the local character’s actual skinned forearms and hands in the foreground.
 
+## Return Lab
+
+Open **Return Lab** in the Table Tennis Royal lobby, or open `/games/tabletennisroyal?mode=returns`. Choose the arena and player as usual. The standalone development preview also offers Return Lab on its home screen.
+
+The opponent plays pairs of drives, backspin shots, topspin shots and smashes. The green ring moves independently of the incoming angle. Tap a position on the table or the enlarged far-half diagram, or use the normal swipe controls. In Guided mode only the ball exchange runs at 0.4× speed. Match pace plays at normal speed. Both settings use manual strokes and assisted footwork.
+
+The first legal return bounce earns three points inside the ring, one elsewhere on the far half and zero for a miss. A dot shows the measured placement. The round ends with a map of legal returns and a breakdown of all eight balls. **Retry off-target balls** keeps only the misses and one-point shots, in the same order and at the selected pace. Either speed button starts a fresh eight-ball round.
+
+The lab uses the current renderer, rigged swings, gestures, audio and 240 Hz match engine. Each feed begins with a ball the opponent can legally hit following a bounce. The shared engine computes the racket strike and subsequent contacts. A scratch copy of the last physics step recovers the exact contact point for placement scoring. The trial is local and never enters the online queue, writes career progress, spends stakes or awards currency. Pausing or hiding the tab freezes the feed and cancels unfinished gestures.
+
+Run the dedicated checks from the repository root.
+
+```sh
+node --test --test-isolation=none test/tableTennisReturnLab.test.mjs
+npm run test:navigation --prefix webapp -- matchReadout --minWorkers=1 --maxWorkers=1
+```
+
 ## Scale, ball and singles rules
 
 The table is 2.74 × 1.525 m with its playing surface at 0.76 m. The net is 0.1525 m above it; the ball diameter is 40 mm. Human models are normalized to 1.75 m. The camera stays at 1.62 m eye height and follows the player’s position. Its portrait lens retains the full net width at 320, 390 and 480 px without scaling the table or placing the camera above the court. The closest table corners can extend beyond the portrait frame, as expected from player perspective.

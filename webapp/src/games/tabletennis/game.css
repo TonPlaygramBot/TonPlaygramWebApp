@@ -692,3 +692,203 @@
   width: 100%;
   margin: 0.75rem 0;
 }
+
+/* The return drill shares the court, leaving the centre open for swipes. */
+.tt-game[data-lab] .tt-match-menu {
+  top: max(14px, env(safe-area-inset-top));
+}
+.tt-game[data-lab] .tt-toast {
+  top: auto;
+  bottom: max(8px, env(safe-area-inset-bottom));
+  right: auto;
+  width: 45%;
+  padding: 6px 10px;
+  pointer-events: none;
+  font-size: 10px;
+}
+.tt-game[data-lab] .tt-touch-feedback {
+  left: 14px;
+  transform: none;
+}
+.tt-game .tt-lab-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  background: linear-gradient(#061e29a1, transparent 29%, #061e2955 68%, #061e29);
+  padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+}
+.tt-game .tt-lab-header,
+.tt-game .tt-lab-count {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.tt-game .tt-lab-header span {
+  margin-left: 6px;
+  font-weight: 900;
+  color: #d5ff89;
+  letter-spacing: 1.6px;
+  text-shadow: 0 2px 6px #071c26;
+}
+.tt-game .tt-lab-header button {
+  background: #102b36e8;
+  padding: 0 17px;
+  min-height: 44px;
+  border-radius: 22px;
+}
+.tt-game .tt-lab-card,
+.tt-game .tt-lab-status {
+  border-radius: 18px;
+  padding: 18px;
+  border: 1px solid #7bc1bd62;
+  background: linear-gradient(140deg, #103846f7, #071d2dfc);
+  box-shadow: 0 6px 22px #02172044;
+}
+.tt-game .tt-lab-tag {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #8cd5ce;
+  letter-spacing: 1px;
+}
+.tt-game .tt-lab-card h2 {
+  margin: 6px 0;
+  font-size: 27px;
+  letter-spacing: -.6px;
+}
+.tt-game .tt-lab-card p {
+  color: #d2e6e8;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.tt-game .tt-lab-legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  margin: 12px 0 16px;
+}
+.tt-game .tt-lab-legend b {
+  background: #d5ff891f;
+  border-radius: 6px;
+  color: #d5ff89;
+  padding: 5px 8px;
+}
+.tt-game .tt-lab-legend b + b {
+  margin-left: 10px;
+  color: white;
+  background: #ffffff1c;
+}
+.tt-game .tt-lab-options {
+  display: flex;
+  gap: 8px;
+}
+.tt-game .tt-lab-options button,
+.tt-game .tt-lab-retry {
+  flex: 1;
+  background: #284e5b;
+  border-radius: 11px;
+  min-height: 52px;
+  font-weight: bold;
+}
+.tt-game .tt-lab-options button:first-child,
+.tt-game .tt-lab-retry {
+  background: #d5ff89;
+  color: #102b36;
+}
+.tt-game .tt-lab-options small {
+  display: block;
+  font-size: 11px;
+  margin-top: 3px;
+  opacity: .8;
+}
+.tt-game .tt-lab-retry {
+  width: 100%;
+  margin: 0 0 10px;
+  min-height: 44px;
+}
+.tt-game .tt-lab-review {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin: 12px 0;
+}
+.tt-game .tt-lab-review svg {
+  width: 32%;
+  max-width: 140px;
+}
+.tt-game .tt-lab-review > div {
+  display: grid;
+  gap: 8px;
+}
+.tt-game .tt-lab-review strong,
+.tt-game .tt-lab-count b {
+  color: #d5ff89;
+}
+.tt-game .tt-lab-status {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  left: 10px;
+  right: 66px;
+  z-index: 3;
+  pointer-events: none;
+  padding: 12px 14px;
+  border-radius: 13px;
+}
+.tt-game .tt-lab-count {
+  font-size: 17px;
+  margin: 6px 0 9px;
+  text-transform: capitalize;
+}
+.tt-game .tt-lab-count b {
+  font-size: 15px;
+  text-transform: none;
+}
+.tt-game .tt-lab-progress {
+  display: flex;
+  gap: 4px;
+}
+.tt-game .tt-lab-progress span {
+  height: 5px;
+  background: #4a6572;
+  border-radius: 5px;
+  flex: 1;
+}
+.tt-game .tt-lab-progress [data-current=true] { background: #7fdde1; }
+.tt-game .tt-lab-progress [data-score="3"] { background: #d5ff89; }
+.tt-game .tt-lab-progress [data-score="1"] { background: white; }
+.tt-game .tt-lab-progress [data-score="0"] { background: #ff956e; }
+.tt-game .tt-lab-tip {
+  position: absolute;
+  top: calc(max(12px, env(safe-area-inset-top)) + 103px);
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 13px;
+  width: max-content;
+  max-width: 94%;
+  text-align: center;
+  padding: 8px 15px;
+  border-radius: 20px;
+  pointer-events: none;
+  background: #0f2934ed;
+  font-weight: 700;
+  z-index: 2;
+}
+.tt-game .tt-lab-tip[data-stage=incoming] { background: #d5ff89; color: #102b36; }
+.tt-game .tt-lab-map {
+  bottom: max(13px, env(safe-area-inset-bottom));
+  right: 13px;
+  position: absolute;
+  width: min(43%, 18dvh, 182px);
+  background: transparent;
+  padding: 0;
+  z-index: 4;
+  box-shadow: 0 0 0 5px #102b36df;
+  border-radius: 5px;
+}
+.tt-game .tt-lab-map svg { display: block; width: 100%; }
+.tt-game .tt-lab-map:disabled { opacity: .84; }

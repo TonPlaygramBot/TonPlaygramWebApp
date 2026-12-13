@@ -15,6 +15,7 @@ import { socket } from '../../utils/socket.js';
 
 const modes = [
   ['ai', 'Vs AI', 'Pro exhibition'],
+  ['returns', 'Return Lab', 'Eight spin feeds'],
   ['career', 'Career', 'Arcade training circuit'],
   ['online', 'Online', 'Same-stake opponent']
 ];
@@ -90,7 +91,7 @@ export default function TableTennisRoyalLobby() {
     }
   };
   const choices = (items, value, setter) => (
-    <div className="grid grid-cols-3 gap-2">
+    <div className={items === modes ? 'grid grid-cols-2 gap-2' : 'grid grid-cols-3 gap-2'}>
       {items.map(([id, label, detail]) => (
         <button
           type="button"
@@ -139,15 +140,24 @@ export default function TableTennisRoyalLobby() {
           <section className="space-y-3 rounded-2xl border border-white/10 bg-white/5 p-4">
             <h3 className="font-semibold">Arena</h3>
             {choices(arenas, arena, setSurface)}
-            <h3 className="pt-2 font-semibold">Match length</h3>
-            {choices(formats, format, setFormat)}
-            <p className="text-xs text-white/60">
-              {format === 'full'
-                ? 'Best of five games to 11, win by two.'
-                : format === 'set'
-                  ? 'Best of three games to 11, win by two.'
-                  : 'One game to 11, win by two.'}
-            </p>
+            {mode === 'returns' ? (
+              <p className="pt-2 text-xs text-white/70">
+                Read the spin and return eight balls into the rings. Try guided
+                slow motion or match pace. Practice stays local.
+              </p>
+            ) : (
+              <>
+                <h3 className="pt-2 font-semibold">Match length</h3>
+                {choices(formats, format, setFormat)}
+                <p className="text-xs text-white/60">
+                  {format === 'full'
+                    ? 'Best of five games to 11, win by two.'
+                    : format === 'set'
+                      ? 'Best of three games to 11, win by two.'
+                      : 'One game to 11, win by two.'}
+                </p>
+              </>
+            )}
           </section>
         )}
         {mode === 'career' && (
@@ -203,7 +213,9 @@ export default function TableTennisRoyalLobby() {
               ? 'Find same-stake match'
               : mode === 'career'
                 ? 'Continue career'
-                : 'Play vs AI'}
+                : mode === 'returns'
+                  ? 'Open Return Lab'
+                  : 'Play vs AI'}
         </button>
         {matching && (
           <button
@@ -216,7 +228,7 @@ export default function TableTennisRoyalLobby() {
         )}
         <p className="text-center text-xs text-white/50">
           Tap the far side to place a shot · swipe for pace · use two fingers for
-          backspin · turn on automatic hitting in settings
+          backspin{mode === 'ai' && ' · turn on automatic hitting in settings'}
         </p>
       </div>
     </main>
