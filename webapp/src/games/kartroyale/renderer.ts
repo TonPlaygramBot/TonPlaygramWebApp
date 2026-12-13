@@ -13,7 +13,7 @@ import { RaceChase } from './RaceChase';
 import { createKartStage, placeGarageCamera } from './KartStage';
 import * as T from 'three';
 import {createCaptainGrid} from './captainDuel.mjs';
-import {GhostRecorder,ghostKey,sampleGhost,type GhostLap} from './ghostLap.mjs';
+import {GhostRecorder,ghostKey,ghostOpacity,raceGhostKey,sampleGhost,type GhostLap} from './ghostLap.mjs';
 import {trialStandings} from './raceFormats.mjs';
 import {rivalIntervals,type RivalInterval,type RaceTelemetry,type Powertrain} from './raceTelemetry.mjs';
 import {createCityJob,stepCityJob,type CityJobState} from './cityJobs.mjs';
@@ -115,6 +115,7 @@ export interface Frame {
   personalBest?:number;
   splitDelta?:number|null;
   ghostSaved?:boolean;
+  lapGhost?:boolean;
   airborne?:boolean;
   wetRoad?:boolean;
   landingImpact?:number;
@@ -173,6 +174,7 @@ export interface Result {
   personalBest?:number;
   newBest?:boolean;
   ghostSaved?:boolean;
+  lapGhost?:boolean;
   cityJob?:CityJobState;
   combat?:RaceCombatState;
   actionCareer?:ActionCareerState;
@@ -293,6 +295,7 @@ export class KartRenderer {
   private battleDriftMeter?: ReturnType<typeof createBattleDriftMeter>;
   private ghostRecorder:GhostRecorder|null = null;
   private ghostVisual:T.Group|null = null;
+  private ghostMaterial?:T.MeshBasicMaterial;
   private ghostMemory=new Map<string,{ghost:GhostLap;saved:boolean}>();
   private freeDriving:DrivingWorld|null = null;
   private cityJob:CityJobState|null=null;
@@ -852,7 +855,7 @@ export class KartRenderer {
     this.wetRoad=undefined;
     this.combatEffects?.dispose();this.combatEffects=null;
     this.actionWorld?.dispose();this.actionWorld=null;
-    if(this.ghostVisual){this.world.remove(this.ghostVisual);this.release(this.ghostVisual,false);this.ghostVisual=null;}
+    this.clearGhost();
     for (const v of this.visuals.values()) {
       this.world.remove(v);
       this.release(v, false);
@@ -1140,19 +1143,7 @@ export class KartRenderer {
     }
     this.createWorld(this.track);
     this.addRacers();
-    if(this.timeTrial){
-      let storage:Storage|undefined;try{storage=window.localStorage;}catch{}
-      const key=ghostKey(this.track,this.kartId);
-      this.ghostRecorder=new GhostRecorder(storage,key,this.ghostMemory.get(key));
-      this.ghostVisual=this.cloneKart(0,true,this.kartId);
-      this.ghostVisual.name='Personal best ghost · non-colliding';
-      const material=new T.MeshBasicMaterial({color:'#76e7ff',transparent:true,opacity:.22,depthWrite:false});
-      this.ghostVisual.traverse(o=>{if(o instanceof T.Mesh){
-        for(const m of Array.isArray(o.material)?o.material:[o.material])m.dispose();
-        o.material=material;o.castShadow=false;o.receiveShadow=false;
-      }});
-      this.ghostVisual.visible=false;this.world.add(this.ghostVisual);
-    }
+    if(this.timeTrial)this.installGhost(ghostKey(this.track,this.kartId));
     this.state = freeRoam?'racing':'countdown';
     this.clearInput();
     this.snapCamera();
@@ -1294,7 +1285,40 @@ export class KartRenderer {
     if(this.state==='countdown'&&this.canRecordLocalHighlights()&&!this.branchSprint&&!this.openSprint)
       this.circuitPace=createCircuitPace(this.track,entry);
   }
+  enableLapGhost(){
+    // Only the normal six-kart local start passes through followCircuitPace.
+    if(this.state!=='countdown'||!this.circuitPace||this.ghostRecorder||!this.canRecordLocalHighlights())return;
+    this.installGhost(raceGhostKey(this.track,this.kartId,!!this.wetRoad));
+  }
+  private installGhost(key:string){
+    let storage:Storage|undefined;
+    try { storage=window.localStorage; } catch {}
+    this.ghostRecorder=new GhostRecorder(storage,key,this.ghostMemory.get(key));
+    // One render-only low-detail clone. It never enters racers, physics or standings.
+    const visual=this.cloneKart(0,true,this.kartId);
+    visual.name='Personal best ghost · non-colliding';
+    const material=new T.MeshBasicMaterial({color:'#76e7ff',transparent:true,opacity:.22,depthWrite:false});
+    const originals=new Set<T.Material>();
+    visual.traverse(o=>{
+      if(!(o instanceof T.Mesh))return;
+      for(const m of Array.isArray(o.material)?o.material:[o.material])originals.add(m);
+      o.material=material;o.castShadow=false;o.receiveShadow=false;
+    });
+    originals.forEach(m=>m.dispose());
+    visual.visible=false;
+    this.ghostVisual=visual;this.ghostMaterial=material;
+    this.world.add(visual);
+  }
+  private clearGhost(){
+    if(this.ghostVisual){
+      this.world.remove(this.ghostVisual);
+      this.release(this.ghostVisual,false);
+      this.ghostVisual=null;this.ghostMaterial=undefined;
+    }
+    this.ghostRecorder=null;
+  }
   private resetActionModes(){
+    this.clearGhost();
     this.circuitPace=undefined;
     this.openSprint=undefined;this.branchSprint=undefined;this.localReplay=undefined;this.localHighlights=createLocalRaceHighlights();
     this.nightBoulevard=false;this.nightShowdown=undefined;this.nightShowdownCues=undefined;
@@ -1411,6 +1435,7 @@ export class KartRenderer {
       battleDriftPoints:this.battleDriftMeter?.points,
       timeTrial:this.timeTrial,personalBest:this.ghostRecorder?.best?.time,
       newBest:this.ghostRecorder?.improved,ghostSaved:this.ghostRecorder?.saved,
+      lapGhost:!!this.ghostRecorder&&!this.timeTrial,
       cityJob:this.cityJob?{...this.cityJob}:undefined,
       combat:this.combat?structuredClone(this.combat):undefined,
       actionCareer:this.actionCareer?structuredClone(this.actionCareer):undefined,
@@ -1706,14 +1731,15 @@ export class KartRenderer {
       const me = visualRacers.find((r) => r.id === this.me);
       if (me) {
         this.updateSprintMarker(me);this.updateBranchGuide(me);
-        if(this.ghostVisual){
-          const pose=me.lap>0&&!me.finished?sampleGhost(this.ghostRecorder?.reference||null,this.time-me.lapStartedAt):null;
-          this.ghostVisual.visible=!!pose;
-          if(pose){
-            this.ghostVisual.position.set(pose.x,.13+pose.y,pose.z);this.ghostVisual.rotation.y=pose.yaw;
-            // Fade the ghost when inside the player's cockpit; it never obscures the road.
-            const opacity=Math.min(.24,Math.hypot(pose.x-me.x,pose.z-me.z)*.055);
-            this.ghostVisual.traverse(o=>{if(o instanceof T.Mesh)(o.material as T.MeshBasicMaterial).opacity=opacity;});
+        if(this.ghostVisual&&this.ghostMaterial){
+          const pose=this.state==='racing'&&me.lap>0&&!me.finished&&!me.retired
+            ? sampleGhost(this.ghostRecorder?.reference||null,this.time-me.lapStartedAt) : null;
+          const opacity=pose?ghostOpacity(pose,this.racers):0;
+          this.ghostVisual.visible=opacity>0;
+          if(pose&&opacity>0){
+            this.ghostVisual.position.set(pose.x,.13+pose.y,pose.z);
+            this.ghostVisual.rotation.y=pose.yaw;
+            this.ghostMaterial.opacity=opacity;
           }
         }
         const v = this.visuals.get(me.id)!;
@@ -1836,7 +1862,10 @@ export class KartRenderer {
             telemetry:me.telemetry?{...me.telemetry,sectors:[...me.telemetry.sectors]}:undefined,
             powertrain:me.powertrain?{...me.powertrain}:undefined,
             rivals:rivalIntervals(this.racers,this.me,this.track.length),
-            personalBest:this.ghostRecorder?.best?.time,splitDelta:this.ghostRecorder?.split(me),ghostSaved:this.ghostRecorder?.saved,
+            personalBest:this.ghostRecorder?.best?.time,ghostSaved:this.ghostRecorder?.saved,
+            lapGhost:!!this.ghostRecorder&&!this.timeTrial,
+            // Circuit sectors still compare against the circuit book across karts.
+            splitDelta:this.timeTrial?this.ghostRecorder?.split(me):undefined,
             airborne:me.airborne,landingImpact:me.landingImpact,
             wetRoad:!!this.wetRoad,
             tireSlip:Math.abs(wrapAngle(me.yaw-me.velocityYaw)),
@@ -1920,6 +1949,7 @@ export class KartRenderer {
   destroy() {
     this.disposed = true;
     this.resetActionModes();
+    this.ghostMemory.clear();
     cancelAnimationFrame(this.raf);
     document.removeEventListener('visibilitychange', this.visibility);
     this.observer.disconnect();

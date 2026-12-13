@@ -19,3 +19,13 @@ The presentation uses a new showroom, chase camera, suspension and paired tyre t
 ## Regression checks
 
 Use `node --test --test-isolation=none test/racingCircuitBook.test.mjs test/racingDraftControl.test.mjs test/racingTouchControls.test.mjs` and `npm run test:navigation --prefix webapp -- BaseKartRoyale.launch KartDriveAudio DrivingPresentation RendererActionModes`. Check the circuit browser, a repeat finish and a change of weather. Check cancellation after a touch, pause, garage return and multiplayer re-entry. Software WebGL measurements do not represent mobile GPU performance.
+
+## Optional personal lap ghost
+
+Choose **VS AI** and switch **Lap ghost** on under the circuit selector. The default is off. Complete a valid lap without using recovery. On the next crossing the translucent cyan kart follows your fastest valid recorded lap. The lap timer labels the ghost target for this kart. Sector comparisons continue to use the circuit book across all karts, so those two times can differ. The race report shows whether the target improved and whether it was saved.
+
+Recording uses the existing ordered gates and fixed simulation clock. The recorder samples at about 10 Hz, including the exact start and finish, and replays position, height and heading between samples. It keeps completed valid laps even if you subsequently leave a race. Pausing freezes playback. The ghost fades near real karts and disappears after its recorded lap time, then restarts at your next lap. It is absent from collisions, slipstream, radar, standings and highlight replays.
+
+The opt-in preference uses `racingRoyal.lapGhost`. Personal laps use the separate local `racingRoyal.gridGhost` namespace, scoped by wet or dry road, kart, circuit geometry and handling revision. No recording goes to a server. When storage is unavailable, up to eight recent targets can stay in memory until leaving Racing. Multiplayer, special races and career do not record these ghosts. Switching the option off retains existing recordings.
+
+Run `node --test --test-concurrency=1 test/racingLapGhost.test.mjs test/racingCompetition.test.mjs test/racingGhostHandlingRevision.test.mjs` and `npm run test:navigation --prefix webapp -- BaseKartRoyale.launch RendererActionModes --maxWorkers=1 --minWorkers=1` to verify recording, playback, visibility and session boundaries.

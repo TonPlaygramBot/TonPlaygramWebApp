@@ -4,6 +4,7 @@ import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {RaceTelemetryHud,RaceDebrief} from './RaceTelemetryHud';
 import {KartRenderer} from './renderer';
+import {raceGhostKey} from './ghostLap.mjs';
 import {ACTION_MISSIONS} from './actionCareer.mjs';
 
 // Exercise the production renderer's session lifecycle and fixed-step dispatch.
@@ -294,4 +295,53 @@ it('observes fixed steps only during an opted-in circuit race and clears the pac
  game.networkState({trackId:'tirana-brryli',raceFormat:'race',status:'racing',racers:structuredClone(game.racers),
   elapsed:5,startsAt:0,serverNow:5000,results:[]},'you');
  game.followCircuitPace();expect(game.circuitPace).toBeUndefined();
+});
+
+
+it('plays a six-kart AI ghost on the lap clock, keeps it out of results and clears it on exit',()=>{
+ game.startLocal('skanderbeg','pro');
+ const me=game.racers[0],track=game.track;
+ const key=raceGhostKey(track,game.kartId,false);
+ const samples=[[0,me.x+10,me.z,0,1],[40,me.x+50,me.z,.5,3]];
+ localStorage.setItem(key,JSON.stringify({version:1,time:40,sectors:[10,10,10,10],samples}));
+ try {
+  game.enableLapGhost();
+  expect(game.ghostRecorder).toBeNull();
+  game.followCircuitPace();
+  const clone=game.cloneKart;
+  game.cloneKart=(...args:unknown[])=>{
+    const mesh=clone(...args);
+    mesh.add(new T.Mesh(new T.BoxGeometry(),new T.MeshBasicMaterial()));return mesh;
+  };
+  game.enableLapGhost();
+  const ghost=game.ghostVisual,dispose=vi.spyOn(game.ghostMaterial,'dispose');
+  game.enableLapGhost();
+  expect(game.ghostVisual).toBe(ghost);
+  expect(game.racers).toHaveLength(6);expect(game.visuals.size).toBe(6);
+  expect(ghost.visible).toBe(false);
+  game.countdown=0;game.state='racing';game.time=3;
+  me.lap=1;me.lapStartedAt=1;
+  advance(.2);
+  expect(ghost.visible).toBe(true);
+  expect(ghost.position.x).toBeCloseTo(samples[0][1]+game.time-1,4);
+  expect(frame.mock.lastCall?.[0]).toMatchObject({lapGhost:true,personalBest:40,timeTrial:false,splitDelta:undefined});
+  game.pause(true);
+  const pausedX=ghost.position.x;
+  advance(.15);expect(ghost.position.x).toBe(pausedX);
+  game.pause(false);
+  me.finished=true;
+  advance(.1);
+  expect(ghost.visible).toBe(false);
+  const result=finish.mock.lastCall?.[0];
+  expect(result).toMatchObject({lapGhost:true,personalBest:40,timeTrial:false,online:false});
+  expect(result.racers).toHaveLength(6);
+  const report=renderToStaticMarkup(createElement(RaceDebrief,{result}));
+  expect(report).toContain('LAP GHOST · 0:40.00');
+  game.showGarage();
+  expect(ghost.parent).toBeNull();expect(dispose).toHaveBeenCalledOnce();expect(game.ghostRecorder).toBeNull();
+  game.startLocal('skanderbeg','pro');game.followCircuitPace();
+  expect(game.ghostVisual).toBeNull();
+  game.networkState({trackId:track.id,status:'countdown',racers:structuredClone(game.racers),elapsed:0,startsAt:3000,serverNow:0},'you');
+  game.followCircuitPace();game.enableLapGhost();expect(game.ghostRecorder).toBeNull();
+ } finally { localStorage.removeItem(key); }
 });
