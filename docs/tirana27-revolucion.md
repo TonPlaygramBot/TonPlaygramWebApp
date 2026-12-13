@@ -397,3 +397,9 @@ Run `npm run test:navigation --prefix webapp -- ArcadeBar` for touch ownership, 
 ### Local checks for city outcomes
 
 Run `node --test --test-isolation=none test/tirana27-revolucion*.test.mjs` and `npm run test:navigation --prefix webapp -- tiranastreets-november/revolucion/ MovementStick BoulevardFronts`. The district tests cover both outcomes, travel, restarting, control at 30/60/120 display updates, contact recovery and density settings. See [civic buildings](tirana-civic-frontages.md) and [central shopfronts](tirana-central-shopping.md) for the shared city changes and visual reference limits.
+
+### First frame and optional parked vehicles
+
+At Piramida, lane paint could appear on the terrain while the shared street renderer was still indexing thousands of road segments. Dense central districts now draw up to 16 nearby asphalt strips from the existing road cell during the first streaming turn. They reuse the final material and road geometry. The full batch replaces them and releases their geometry. Cancelling the stream releases the temporary batch as well. The early batch excludes footpaths, tunnels and hillsides. Rapid test teleports within a district can still outrun streaming.
+
+The optional parked van and car retry a timed-out byte transfer once while the scene is still mounted. Exiting the scene cancels the request. Bad models and other errors do not trigger a retry. The support fleet tests cover both timeout and disposal.

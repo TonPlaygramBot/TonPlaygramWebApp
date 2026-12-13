@@ -125,7 +125,16 @@ export function createSupportFleet(shadeTemplate: THREE.Mesh) {
     const { signal } = controller;
     let owned: THREE.Group | undefined;
     try {
-      const bytes = await loadCityAssetBytes(space.url, { signal });
+      let bytes: ArrayBuffer;
+      try {
+        bytes = await loadCityAssetBytes(space.url, { signal });
+      } catch (error) {
+        // The shared transfer has its own timeout. A long first render can
+        // exhaust it even when the scene is still open. Rejoin the cache
+        // once, with the same cancellation signal, before giving up.
+        if (signal.aborted || (error as Error)?.name !== 'AbortError') throw error;
+        bytes = await loadCityAssetBytes(space.url, { signal });
+      }
       if (signal.aborted) return;
       const model = (await loader.parseAsync(bytes,'')).scene;
       const root = owned = new THREE.Group();
