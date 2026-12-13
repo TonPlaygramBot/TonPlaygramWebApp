@@ -14,6 +14,7 @@ Both games use the same visual layer in `WorldEnhancements`. Existing road coord
 | Paved approaches toward the street | 4,825 |
 | Modeled house entrances matching a façade bay | 4,769 |
 | Planted frontages, including 2,254 with flowers | 3,974 |
+| Gate canopies with climbing plants | 2,243 |
 | Hipped tile roofs on ordinary shells with no recorded roof or height | 3,312 |
 | Apartment entrances and ground-level grilles | 223 and 313 |
 | Road and walking segments receiving a new fallback finish | 40,013 and 14,680 |
@@ -27,6 +28,14 @@ The 978 mapped panels remain on their source lines. The additional yards are a s
 The planner tries a complete enclosure first. It keeps just the street wall where there is a clear frontage but insufficient room on other sides. It rejects ambiguous hosts, trade frontages, authored sites, overlaps, blocked approaches and unsuitable terrain. The offline pass checks both worlds, walking routes, actual track triangles and all 20 race routes. A custom ribbon is rechecked locally before drawing. Some properties and streets intentionally remain undecorated.
 
 Original house detail uses four families of finishes, with limewash, masonry, iron lattice, horizontal slats, gate hardware, a threshold, weathering, and light tied to the city night cycle. Doors replace or sit between generic painted bays. Existing authored house doors take precedence. The tile hip is restricted to simple four-sided shells with unknown height and roof. The return below the eaves joins the base shell while its façade detail is still loading.
+
+## Courtyard gates
+
+The two worlds share 1,128 timber pergolas and 1,115 metal arches over existing gateposts. The climbing plants include 767 grapevines, 718 bougainvilleas and 758 jasmines. There are 24 canopies within 1 km of the map origin, 1,029 from 1 to 3 km and 1,190 farther out. They span 1,600 residential cells. The plant species, colours and supports are artistic variations seeded by the existing home ID. Individual properties have not been surveyed.
+
+`gateArbour.ts` uses the two post heights to seat the uprights. It skips narrow gates and steep thresholds, keeps the pedestrian opening clear and contributes at most 1,000 triangles per gate to the nearby garden mesh. There is at most one such mesh per cell, with no new textures, lights or per-frame plant updates. The 52 m near range drops to 26 m on battery, measured from the cell boundary. The garden buffer is freed on downgrade. A custom course which excludes a yard also excludes its canopy.
+
+Run `node --test test/tiranaResidentialYardArbours.test.mjs test/tiranaResidentialYardStreaming.test.cjs` to check counts, clearances, the 6,000 triangle per-cell canopy budget, track filtering and recreation after disposal. Street-level checks in the shared map use the gate on Rruga Todi Shkurti at world (1759.035, 427.405) and the arch on Rruga Sheh Rexhep Kubati at (−266.015, −476.765).
 
 ## Streaming and streets
 

@@ -122,3 +122,31 @@ test('house roof and garden stream with the gate and release their buffers on re
   layer.retire();
   assert.equal(released,5);
 });
+
+test('the canopy shares its garden draw, respects track filtering and is released outside near range',async()=>{
+  const {ResidentialYards}=await bundle;
+  const {RESIDENTIAL_YARD_ROWS:rows}=await import('../webapp/src/games/tirana-environment/residentialYardData.mjs');
+  const gate=rows.find(r=>r[7]===682371989&&r[6]);
+  const [ax,az,bx,bz]=gate,x=(ax+bx)*.5,z=(az+bz)*.5;
+  const house={id:'405907470',p:[],tags:{building:'yes'},h:6};
+  const yards=new ResidentialYards(undefined,[gate],[house]);
+  const race=new ResidentialYards(()=>true,[gate],[house]);
+  try{
+    race.update({x,z});
+    assert.equal(race.group.children.length,0);
+    yards.update({x,z});
+    const mesh=yards.group.children[0],garden=mesh.getObjectByName('Tirana:yard-garden');
+    assert.equal(mesh.children.length,1);
+    const {position,normal,color}=garden.geometry.attributes;
+    assert.ok(position.count>2000&&position.count===color.count&&normal.count===color.count);
+    assert.ok(normal.array.every(Number.isFinite));
+    const expected=position.array.slice();
+    let released=0;
+    garden.geometry.addEventListener('dispose',()=>released++);
+    yards.update({x:mesh.position.x-41,z},true);
+    assert.equal(released,1);
+    assert.equal(yards.group.getObjectByName('Tirana:yard-garden'),undefined);
+    yards.update({x,z});
+    assert.deepEqual(yards.group.getObjectByName('Tirana:yard-garden').geometry.attributes.position.array,expected);
+  } finally {yards.dispose();race.dispose();}
+});
