@@ -22,6 +22,7 @@ import { FLAG_EMOJIS } from '../../utils/flagEmojis.js';
 import { socket, refreshSocketAuthIdentity } from '../../utils/socket.js';
 import OptionIcon from '../../components/OptionIcon.jsx';
 import { getLobbyIcon } from '../../config/gameAssets.js';
+import TacticsBoard from '../../games/chess/TacticsBoard.jsx';
 import GameLobbyHeader from '../../components/GameLobbyHeader.jsx';
 
 const DEV_ACCOUNT = import.meta.env.VITE_DEV_ACCOUNT_ID;
@@ -301,7 +302,9 @@ async function ensureSocketRegistered(
 export default function ChessBattleRoyalLobby() {
   const navigate = useNavigate();
   const { search } = useLocation();
-  useTelegramBackButton();
+  const [tactics, setTactics] = useState(false);
+  const [checkingSeat, setCheckingSeat] = useState(false);
+  useTelegramBackButton(tactics ? () => setTactics(false) : undefined);
   const searchParams = new URLSearchParams(search);
   const { requestedTableId, requestedHostCode, requestedMode } =
     resolveInitialOnlineQueue(searchParams);
@@ -571,10 +574,11 @@ export default function ChessBattleRoyalLobby() {
 
   const startGame = async () => {
     const isOnline = mode === 'online';
-    if (matching) return;
+    if (matching || checkingSeat || tactics) return;
     let tgId;
     let trackedAccountId;
     if (isOnline) {
+      setCheckingSeat(true);
       try {
         trackedAccountId = await ensureAccountId();
         trackedAccountId = getTpcAccountId() || trackedAccountId;
@@ -593,7 +597,9 @@ export default function ChessBattleRoyalLobby() {
           return;
         }
         tgId = getTelegramId();
-      } catch {}
+      } catch {} finally {
+        setCheckingSeat(false);
+      }
 
       if (!trackedAccountId) {
         setMatchError(
@@ -1016,7 +1022,7 @@ export default function ChessBattleRoyalLobby() {
               Queue
             </span>
           </div>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="chess-mode-grid grid grid-cols-3 gap-3">
             {[
               {
                 key: 'ai',
@@ -1040,6 +1046,7 @@ export default function ChessBattleRoyalLobby() {
                 <button
                   key={key}
                   type="button"
+                  disabled={matching || checkingSeat}
                   onClick={() => setMode(key)}
                   className={`lobby-option-card ${
                     active
@@ -1066,10 +1073,31 @@ export default function ChessBattleRoyalLobby() {
                 </button>
               );
             })}
+            <button
+              type="button"
+              className="lobby-option-card lobby-option-card-inactive"
+              disabled={matching || checkingSeat}
+              aria-haspopup="dialog"
+              onClick={() => setTactics(true)}
+            >
+              <div className="lobby-option-thumb bg-gradient-to-br from-amber-400/40 to-transparent">
+                <div className="lobby-option-thumb-inner">
+                  <OptionIcon
+                    src={getLobbyIcon('chessbattleroyal', 'mode-ai')}
+                    alt=""
+                    fallback="♞"
+                    className="lobby-option-icon"
+                  />
+                </div>
+              </div>
+              <div className="text-center">
+                <p className="lobby-option-label">Tactics</p>
+                <p className="lobby-option-subtitle">12 puzzles</p>
+              </div>
+            </button>
           </div>
           <p className="text-xs text-white/60 text-center">
-            AI matches stay offline. Online mode uses your TPG stake and pairs
-            you with another player.
+            AI matches and tactics are free to play offline. Online matches use your TPG stake.
           </p>
         </div>
 
@@ -1235,7 +1263,7 @@ export default function ChessBattleRoyalLobby() {
 
         <button
           onClick={startGame}
-          disabled={matching}
+          disabled={matching || checkingSeat}
           className="w-full rounded-2xl bg-primary px-4 py-3 text-base font-semibold text-background shadow-[0_16px_30px_rgba(14,165,233,0.35)] transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60"
         >
           {mode === 'online'
@@ -1244,6 +1272,8 @@ export default function ChessBattleRoyalLobby() {
               : 'Find Online Match'
             : 'Play vs AI'}
         </button>
+
+        {tactics && <TacticsBoard onClose={() => setTactics(false)} />}
 
         <FlagPickerModal
           open={showFlagPicker}
