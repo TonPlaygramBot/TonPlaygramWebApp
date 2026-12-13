@@ -101,8 +101,9 @@ test('the mobile game exposes the watercraft map task, steering, brake, and dism
   const renderer=await get('street-career/StreetRenderer.ts');
   assert.match(game,/skiTask=runtime.current\?\.simulation.lanaSkiMapTask/);
   assert.match(game,/pointer\('brake'\)\}>FRENO/);
-  assert.match(game,/!riding && <WeaponSwitcher/);
+  assert.match(game,/!driving && !flying && !riding && <CarriedWeaponHud\b/);
   assert.match(game,/label=\{riding \? 'Drejto jet ski/);
-  assert.match(runtime,/readStreet\(this.renderer.yaw, this.renderer.pitch, !!p.carId\)/);
+  // The parachute input override must stay behind the Royale mode gate.
+  assert.match(runtime,/readStreet\(this\.renderer\.yaw, this\.renderer\.pitch, !!p\.carId,\s*this\.royalePreview&&this\.simulation\.access\.parachute\.royale===true&&this\.simulation\.access\.parachute\.open\)/);
   assert.match(renderer,/this.landscape.setLanaRider\(craft\?\?null,state\.elapsed\)/);
 });

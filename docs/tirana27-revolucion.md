@@ -326,6 +326,22 @@ The campaign is fiction set in 2027. Its election count, reporter, characters an
 - [DW, 9 July 2019](https://www.dw.com/en/protesters-in-albania-again-demand-prime-minister-rama-quit/a-49518402) described the chants and calls for fresh elections that inspired the signs and the closing call and response.
 - [51N4E’s Skanderbeg Square project](https://www.51n4e.com/projects/skanderbeg-square) describes the public plaza where the march begins.
 
+## Field teams in Free Protest
+
+Open `/games/tiranastreets?mode=revolucion`. Turi is still the playable character. The broadcast reporter with the yellow helmet and PRESS vest is a separate instance of Turi with an independent skeleton, animation mixer, camera prop and head visibility. Two other camera operators alternate between wider views and closer shots. They look at events including crowd contact, falls, people receiving help and weather. Filming is an animation and simulation state. The game does not save video or access the device camera.
+
+Each district keeps a separate crew, van, crowd and assistance count. A single press rig group renders at the nearest visible gathering. The van blocks walking, kart travel and line of sight. The main press rig switches to a cheaper model beyond 24 game units and returns inside 20. The other operators and the van reuse the existing street roster and vehicle geometry. The scarves, volunteer clothing, cameras and PRESS markings are original procedural geometry and materials. The volunteer body is the project's existing CC0 Quaternius female athlete. Missing optional model data falls back to the regular marcher rig with scarves.
+
+### Movement and care
+
+- The 30, 60 and 100 character settings reserve two, three and four existing marcher slots for volunteers. The three media visitors are separate from the participant count. Helpers wear green reflective jackets with a red scarf and a matching wrist ribbon. They step out of group contests to provide assistance.
+- The amber gauge identifies the vehicle associated with the current water warning. Individuals can change course, get wet, lose balance, stand up and resume their activity. A camera operator who falls stops filming until recovered. The scheduled wave shares its timing with the existing vehicle supply, departure and refill cycle.
+- A fall temporarily slows Turi. Move at least 1.8 game units from the fall and pause beside a helper for 1.2 seconds. A single uninterrupted assist restores up to 12 resolve and 22 stamina. An eye irritation event can also call a helper. Injury and irritation expire automatically if nobody can reach Turi. A short immunity period prevents immediate repetition.
+- Helper reservations are local to a district and require clear sight, the same ground level and a reachable distance. Interrupted contact cancels the current progress. Leaving the gathering clears outstanding assignments. Restart clears the crew and care counters. The Story save remains independent.
+- Nearby officers respond at different times and return to their individual positions. Already accepted game contacts drive the body and shoulder animation. Recovery and existing arcade damage values stay on the simulation clock.
+
+Run `node --test --test-isolation=none test/tirana27-revolucion*.test.mjs` for the simulation and `npm run test:navigation --prefix webapp -- pressView crowdWardrobe` for the animated rigs, equipment and disposal.
+
 ## Checks
 
 From the repository root, run `node --test test/tirana27-revolucion*.test.mjs` for campaign rules, animation timing, landmark placement and walkability on the shared map and `npm run test:navigation --prefix webapp -- TiranaStreetsLobbyNovember retiredGames` for lobby and catalog navigation.
