@@ -426,3 +426,20 @@
     white-space:normal;
   }
 }
+
+/* Keep the middle of a portrait view open. The same control folds the
+   secondary readings without taking input away from the look surface. */
+.rv .rv-live .rv-stats-toggle {
+  display:flex; align-items:center; justify-content:space-between; gap:5px;
+  pointer-events:auto; touch-action:manipulation; box-sizing:border-box;
+  width:calc(100% + 12px); margin:-5px -6px -3px; min-height:36px; padding:0 6px;
+  background:transparent; color:inherit; border:0; border-radius:6px;
+}
+.rv .rv-live .rv-stats-toggle strong {
+  min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.rv-stats-toggle svg { flex:none; color:var(--mint); }
+.rv-stats-toggle time { margin-left:auto; }
+.rv-stats-toggle[aria-expanded=true] svg { transform:rotate(180deg); }
+.rv-live-score .rv-walk-pace { align-items:center; font-size:11px; font-weight:700; margin:4px 0; }
+.rv .rv-walk-pace meter { flex:1; min-width:0; max-width:50%; accent-color:var(--mint); }

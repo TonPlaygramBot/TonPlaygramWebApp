@@ -169,7 +169,7 @@ export const MURLAN_TABLE_THEMES = [
     source: 'procedural',
     price: 0,
     thumbnail: polyHavenThumb('CoffeeTable_01'),
-    description: 'Standard Murlan Royale table with a streamlined, pedestal-free setup.'
+    description: 'Octagonal Murlan Royale table with a fluted pedestal and stepped metal trim.'
   },
   ...POLYHAVEN_TABLE_THEMES
 ];

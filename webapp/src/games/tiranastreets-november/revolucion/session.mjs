@@ -176,6 +176,13 @@ export function stepSession(s, input, dt, effects) {
     if (s.slip.age < 0) contactResponse(s.feedback, u.crowd.metrics.pressureX, u.crowd.metrics.pressureZ);
     const absorbed = Math.min(s.armor, 5);
     s.armor -= absorbed;
+    // Only an actual collision can reduce health. Ambient pressure and
+    // successive overlap frames still use the ordinary resolve response.
+    const collision=u.crowd.metrics.collision;
+    if (collision>2.5 && s.tour?.contest && s.slip.age<0 && !s.duel.player.fall && !s.duel.player.stun) {
+      const loss=Math.round((collision-2.5)*(5-absorbed));
+      s.duel.player.health=Math.max(0,s.duel.player.health-loss);
+    }
     // A second contact cannot shorten recovery from a simultaneous slip.
     const duration = .24 * (hasBonus(s.equipped, 'helmet') ? staggerFactor : 1);
     s.stagger = Math.max(s.stagger, duration);

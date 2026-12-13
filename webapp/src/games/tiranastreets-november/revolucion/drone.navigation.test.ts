@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { Group, Box3 } from 'three';
+import { Group, Box3, InstancedMesh } from 'three';
 import { createPressFlight } from './pressFlight';
 import { createPress } from './newsroom.mjs';
 import { createDrone, poseDrone } from './cast';
@@ -16,6 +16,8 @@ it('keeps the drone visible through contact, clears the street bin and settles o
   air.x=bin.x;
   poseDrone(body,air,s.elapsed,false);
   expect(markStreet(s,{kind:'chalk',author:-1},{drone:true})).toBe(true);
+  const blades=body.children.find(c=>c instanceof InstancedMesh) as InstancedMesh;
+  expect(blades.count).toBe(4);
   const bounds=new Box3();
   const before={...air};
   poseDrone(body,air,s.elapsed,true);
@@ -32,9 +34,14 @@ it('keeps the drone visible through contact, clears the street bin and settles o
   }
   expect(bounds.min.y).toBeCloseTo(0,4);
   expect(air.flight).toBe('grounded');
+  expect(blades.count).toBe(8);
+  const parts=blades.instanceMatrix.array.slice();
   const rotation=body.quaternion.clone();
   poseDrone(body,air,s.elapsed+2,false);
   expect(body.quaternion.equals(rotation)).toBe(true);
+  expect(blades.instanceMatrix.array).toEqual(parts);
+  poseDrone(body,{...air,flight:'hover',active:true},0,true);
+  expect(blades.count).toBe(4);
   body.visible=false;
   poseDrone(body,air,s.elapsed+2,false);
   expect(body.visible).toBe(false);

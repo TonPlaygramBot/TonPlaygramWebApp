@@ -41,6 +41,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { arenaChairStyle, buildArenaChair } from '../../games/shared/arenaFurniture.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {
@@ -3616,16 +3617,9 @@ const TABLE_SIDE_EXPANSION_FACTOR = 1;
 const TABLE_EDGE_INSET = TABLE_RADIUS * (1 - TABLE_VISUAL_SCALE);
 const CHAIR_GLOBAL_SCALE = 0.66;
 const STOOL_SCALE = 1.5 * 1.3 * CHAIR_GLOBAL_SCALE;
-const SEAT_WIDTH = 0.9 * MODEL_SCALE * STOOL_SCALE;
 const SEAT_DEPTH = 0.95 * MODEL_SCALE * STOOL_SCALE;
 const SEAT_THICKNESS = 0.09 * MODEL_SCALE * STOOL_SCALE;
 const BACK_HEIGHT = 0.68 * MODEL_SCALE * STOOL_SCALE;
-const BACK_THICKNESS = 0.08 * MODEL_SCALE * STOOL_SCALE;
-const ARM_THICKNESS = 0.125 * MODEL_SCALE * STOOL_SCALE;
-const ARM_HEIGHT = 0.3 * MODEL_SCALE * STOOL_SCALE;
-const ARM_DEPTH = SEAT_DEPTH * 0.75;
-const CHAIR_LEG_TRIM_FACTOR = 0.64;
-const BASE_COLUMN_HEIGHT = 0.5 * MODEL_SCALE * STOOL_SCALE * CHAIR_LEG_TRIM_FACTOR;
 const CARD_SCALE = 0.95;
 const CARD_W = 0.4 * MODEL_SCALE * CARD_SCALE;
 const HUMAN_SEAT_ROTATION_OFFSET = Math.PI / 8;
@@ -3683,6 +3677,10 @@ const SEATED_HUMAN_BASE_HEIGHT = 1.74;
 const SEATED_HUMAN_TARGET_HEIGHT = BACK_HEIGHT * 2.42;
 // Slightly upscale seated humans so they read better on portrait/mobile gameplay.
 const SEATED_HUMAN_VISUAL_SCALE_MULTIPLIER = 4.2;
+// Board and animation targets stay in their existing coordinates. Extend
+// the furniture down to a common floor, measured from the seated cast.
+const LUDO_FURNITURE_UNIT = SEATED_HUMAN_TARGET_HEIGHT * SEATED_HUMAN_VISUAL_SCALE_MULTIPLIER / 1.78;
+const LUDO_TABLE_FLOOR_Y = TABLE_HEIGHT - 0.76 * LUDO_FURNITURE_UNIT;
 // Push seated humans dramatically lower so they sit much deeper on portrait/mobile camera framing.
 const SEATED_HUMAN_SEAT_Y_OFFSET = -6.75 * MODEL_SCALE * STOOL_SCALE;
 // Shift seated humans into the chair; the local bottom avatar gets a forward/inward correction toward the table.
@@ -3765,7 +3763,7 @@ const TARGET_CHAIR_SIZE = new THREE.Vector3(1.3162499970197679, 1.91737499003112
 );
 const CHAIR_BOTTOM_TRIM_SCALE = 0.74;
 TARGET_CHAIR_SIZE.y *= 0.84;
-const TARGET_CHAIR_MIN_Y = -0.8570624993294478 * CHAIR_SIZE_SCALE + 0.07 * CHAIR_SIZE_SCALE;
+const TARGET_CHAIR_MIN_Y = LUDO_TABLE_FLOOR_Y - CHAIR_BASE_HEIGHT;
 const TARGET_CHAIR_CENTER_Z = -0.1553906416893005 * CHAIR_SIZE_SCALE;
 
 const stabilizeChairModelRenderState = (root) => {
@@ -3921,7 +3919,6 @@ function createAiUniqueLoadout(activePlayerCount, appearance = DEFAULT_APPEARANC
   return byPlayer;
 }
 const TABLE_MODEL_TARGET_HEIGHT = TABLE_HEIGHT;
-const TABLE_LEG_EXTENSION_FACTOR = 1.22;
 const BASIS_TRANSCODER_PATH = '/vendor/three/examples/jsm/libs/basis/';
 const DRACO_DECODER_PATH = '/vendor/three/examples/jsm/libs/draco/gltf/';
 const PREFERRED_TEXTURE_SIZES = ['4k', '2k', '1k'];
@@ -4547,7 +4544,7 @@ function tableFloorY(tableInfo, chairs) {
     bounds.expandByObject(group);
   };
   include(tableInfo?.group);
-  chairs?.forEach((chair) => include(chair.group));
+  chairs?.forEach((chair) => include(chair.group?.userData?.chairModel ?? chair.group));
   return Number.isFinite(bounds.min.y) ? bounds.min.y : ARENA_GROUND_ALIGNMENT_OFFSET;
 }
 
@@ -4575,27 +4572,13 @@ function fitTableModelToArena(model, tableThemeId = null) {
   const targetDiameter =
     TABLE_MODEL_TARGET_DIAMETER * TABLE_SIDE_EXPANSION_FACTOR * getTableWidthScale(tableThemeId);
   const targetRadius = targetDiameter / 2;
-  const scaleY = size.y > 0 ? targetHeight / size.y : 1;
+  const scaleY = size.y > 0 ? (targetHeight - LUDO_TABLE_FLOOR_Y) / size.y : 1;
   const scaleXZ = maxXZ > 0 ? targetDiameter / maxXZ : 1;
-  if (scaleY !== 1 || scaleXZ !== 1) {
-    model.scale.set(model.scale.x * scaleXZ, model.scale.y * scaleY, model.scale.z * scaleXZ);
-  }
-  if (TABLE_LEG_EXTENSION_FACTOR !== 1) {
-    const stretchedScaleY = model.scale.y * TABLE_LEG_EXTENSION_FACTOR;
-    model.scale.set(model.scale.x, stretchedScaleY, model.scale.z);
-  }
-  const scaledBox = new THREE.Box3().setFromObject(model);
-  const center = scaledBox.getCenter(new THREE.Vector3());
-  const topAfterStretch = scaledBox.max.y;
-  const topCorrection = targetHeight - topAfterStretch;
-  model.position.add(new THREE.Vector3(-center.x, -scaledBox.min.y + topCorrection, -center.z));
-  const recenteredBox = new THREE.Box3().setFromObject(model);
-  void recenteredBox;
-  const radius = targetRadius;
-  return {
-    surfaceY: targetHeight,
-    radius
-  };
+  model.scale.multiply(new THREE.Vector3(scaleXZ, scaleY, scaleXZ));
+  const scaled = new THREE.Box3().setFromObject(model);
+  const center = scaled.getCenter(new THREE.Vector3());
+  model.position.add(new THREE.Vector3(-center.x, targetHeight - scaled.max.y, -center.z));
+  return { surfaceY: targetHeight, radius: targetRadius };
 }
 
 function getTableWidthScale(tableThemeId) {
@@ -4618,21 +4601,7 @@ function applyBoardGroupScale(boardGroup, tableInfo) {
   }
 }
 
-function stripTableBase(model) {
-  if (!model) return;
-  const toRemove = [];
-  model.traverse((obj) => {
-    if (!obj.isMesh) return;
-    const name = (obj.name || '').toLowerCase();
-    if (name.includes('base') || name.includes('pedestal') || name.includes('stand')) {
-      toRemove.push(obj);
-    }
-  });
-  toRemove.forEach((mesh) => {
-    disposeObjectResources(mesh);
-    mesh.parent?.remove(mesh);
-  });
-}
+
 
 const shouldPreserveChairMaterials = (theme) => Boolean(theme?.preserveMaterials || theme?.source === 'polyhaven');
 
@@ -4798,79 +4767,22 @@ async function loadGltfChair() {
 }
 
 function createProceduralChair(theme) {
-  const seatMaterial = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(theme?.seatColor || '#7c3aed'),
-    roughness: 0.42,
-    metalness: 0.18
+  const unit = LUDO_FURNITURE_UNIT;
+  const floorY = TARGET_CHAIR_MIN_Y;
+  return buildArenaChair({
+    style: arenaChairStyle(theme?.id ?? theme?.chairId),
+    width: 0.62 * unit,
+    depth: 0.58 * unit,
+    floorY,
+    seatY: floorY + 0.46 * unit,
+    backHeight: 0.55 * unit,
+    seatColor: theme?.seatColor,
+    legColor: theme?.legColor
   });
-  const legMaterial = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(theme?.legColor || '#111827'),
-    roughness: 0.55,
-    metalness: 0.38
-  });
-
-  const chair = new THREE.Group();
-
-  const seatMesh = new THREE.Mesh(new THREE.BoxGeometry(SEAT_WIDTH, SEAT_THICKNESS, SEAT_DEPTH), seatMaterial);
-  seatMesh.position.y = SEAT_THICKNESS / 2;
-  seatMesh.castShadow = true;
-  seatMesh.receiveShadow = true;
-  chair.add(seatMesh);
-
-  const backMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(SEAT_WIDTH * 0.96, BACK_HEIGHT, BACK_THICKNESS),
-    seatMaterial
-  );
-  backMesh.position.set(0, SEAT_THICKNESS / 2 + BACK_HEIGHT / 2, -SEAT_DEPTH / 2 + BACK_THICKNESS / 2);
-  backMesh.castShadow = true;
-  backMesh.receiveShadow = true;
-  chair.add(backMesh);
-
-  const armGeometry = new THREE.BoxGeometry(ARM_THICKNESS, ARM_HEIGHT, ARM_DEPTH);
-  const armOffsetX = SEAT_WIDTH / 2 - ARM_THICKNESS / 2;
-  const armOffsetY = SEAT_THICKNESS / 2 + ARM_HEIGHT / 2;
-  const armOffsetZ = -ARM_DEPTH / 2 + ARM_THICKNESS * 0.2;
-  const leftArm = new THREE.Mesh(armGeometry, seatMaterial);
-  leftArm.position.set(-armOffsetX, armOffsetY, armOffsetZ);
-  leftArm.castShadow = true;
-  leftArm.receiveShadow = true;
-  chair.add(leftArm);
-  const rightArm = new THREE.Mesh(armGeometry, seatMaterial);
-  rightArm.position.set(armOffsetX, armOffsetY, armOffsetZ);
-  rightArm.castShadow = true;
-  rightArm.receiveShadow = true;
-  chair.add(rightArm);
-
-  const legMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.16 * MODEL_SCALE * STOOL_SCALE, 0.2 * MODEL_SCALE * STOOL_SCALE, BASE_COLUMN_HEIGHT, 18),
-    legMaterial
-  );
-  legMesh.position.y = -SEAT_THICKNESS / 2 - BASE_COLUMN_HEIGHT / 2;
-  legMesh.castShadow = true;
-  legMesh.receiveShadow = true;
-  chair.add(legMesh);
-
-  const foot = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.32 * MODEL_SCALE * STOOL_SCALE, 0.32 * MODEL_SCALE * STOOL_SCALE, 0.08 * MODEL_SCALE, 24),
-    legMaterial
-  );
-  foot.position.y = legMesh.position.y - BASE_COLUMN_HEIGHT / 2 - 0.04 * MODEL_SCALE;
-  foot.castShadow = true;
-  foot.receiveShadow = true;
-  chair.add(foot);
-
-  return {
-    chairTemplate: chair,
-    materials: {
-      seat: seatMaterial,
-      leg: legMaterial,
-      upholstery: [seatMaterial],
-      metal: [legMaterial]
-    }
-  };
 }
 
 function inferChairSupportsArmrest(stoolTheme) {
+  if (!stoolTheme?.source) return arenaChairStyle(stoolTheme?.id) !== 'classic';
   const label = `${stoolTheme?.id || ''} ${stoolTheme?.label || ''}`.toLowerCase();
   if (!label) return true;
   if (/school|dining|plastic|monobloc|painted|gallinera/.test(label)) return false;
@@ -4879,6 +4791,7 @@ function inferChairSupportsArmrest(stoolTheme) {
 }
 
 async function buildChairTemplate(theme, renderer = null, textureOptions = {}) {
+  if (!theme?.source) return createProceduralChair(theme);
   const preserve = shouldPreserveChairMaterials(theme);
   try {
     if (theme?.source === 'polyhaven' && theme?.assetId) {
@@ -7928,14 +7841,13 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
             renderer,
             textureOptions
           );
-          stripTableBase(model);
           if (tableBuildTokenRef.current !== token) {
             disposeObjectResources(model);
             return null;
           }
           const tableGroup = new THREE.Group();
           tableGroup.add(model);
-          const { surfaceY, radius } = fitTableModelToArena(tableGroup, tableTheme?.id);
+          const { surfaceY, radius } = fitTableModelToArena(model, tableTheme?.id);
           arena.arenaGroup.add(tableGroup);
           tableInfo = {
             group: tableGroup,
@@ -7968,12 +7880,13 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
           renderer,
           tableRadius: TABLE_RADIUS * TABLE_VISUAL_SCALE,
           tableHeight: TABLE_HEIGHT,
+          floorY: LUDO_TABLE_FLOOR_Y,
+          flushPlayingSurface: true,
           woodOption,
           clothOption,
           baseOption,
           includeBase: true
         });
-        applyTableMaterials(procedural.materials, { woodOption, clothOption, baseOption }, renderer);
         tableInfo = { ...procedural, themeId: tableTheme?.id || procedural.shapeId };
       }
 
@@ -8044,7 +7957,11 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       arena.chairThemePreserve = preserve;
       arena.chairThemeId = stoolTheme?.id;
 
-      arena.chairs.forEach(({ group }) => {
+      const supportsArmrest = inferChairSupportsArmrest(stoolTheme);
+      seatedHumanActorsRef.current.forEach((entry) => { entry.chairSupportsArmrest = supportsArmrest; });
+      arena.chairs.forEach((chair) => {
+        chair.supportsArmrest = supportsArmrest;
+        const { group } = chair;
         const clone = chairBuild.chairTemplate.clone(true);
         stabilizeChairModelRenderState(clone);
         group.add(clone);
@@ -9091,10 +9008,9 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
           disposeObjectResources(model);
           return;
         }
-        stripTableBase(model);
         const tableGroup = new THREE.Group();
         tableGroup.add(model);
-        const { surfaceY, radius } = fitTableModelToArena(tableGroup, tableTheme?.id);
+        const { surfaceY, radius } = fitTableModelToArena(model, tableTheme?.id);
         arenaGroup.add(tableGroup);
         tableInfo = {
           group: tableGroup,
@@ -9127,12 +9043,13 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         renderer,
         tableRadius: TABLE_RADIUS * TABLE_VISUAL_SCALE,
         tableHeight: TABLE_HEIGHT,
+        floorY: LUDO_TABLE_FLOOR_Y,
+        flushPlayingSurface: true,
         woodOption,
         clothOption,
         baseOption,
         includeBase: true
       });
-      applyTableMaterials(procedural.materials, { woodOption, clothOption, baseOption }, renderer);
       tableInfo = { ...procedural, themeId: tableTheme?.id || procedural.shapeId };
     }
     updateTokenSurfaceOffset(tableInfo.themeId || tableTheme?.id || 'murlan-default');
@@ -9251,7 +9168,8 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         const rig = saveBoneRig(actor);
         const diceHand = createLudoDiceHand(rig);
         applySeatedHumanPose(rig, 'idle', 1, 0, {}, {}, chair.supportsArmrest !== false);
-        alignSeatedHumanFeetToGroundPlane(actor, rig);
+        const shoeClearance = (rig.characterId === 'turi' ? 0.21 : 0.13) * LUDO_FURNITURE_UNIT;
+        alignSeatedHumanFeetToGroundPlane(actor, rig, LUDO_TABLE_FLOOR_Y + shoeClearance);
         const actionHelpers = createSeatedHumanActionHelpers(actor, rig);
         seatedHumanActorsRef.current.push({
           playerIndex,
@@ -9344,7 +9262,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       venue: installTonPlayGramArena(scene, renderer, {
         game: 'Ludo Battle Royal',
         radius: TABLE_RADIUS * 2.25,
-        unitsPerMetre: (SEATED_HUMAN_TARGET_HEIGHT * SEATED_HUMAN_VISUAL_SCALE_MULTIPLIER) / 1.78,
+        unitsPerMetre: LUDO_FURNITURE_UNIT,
         tableSize: [TABLE_RADIUS * 2, TABLE_RADIUS * 2],
         floorY: tableFloorY(tableInfo, chairs)
       }),

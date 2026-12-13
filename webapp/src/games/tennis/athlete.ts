@@ -7,7 +7,7 @@ type Rig = {
   rest: Map<THREE.Bone, THREE.Quaternion>;
   floorY: number;
   authored: boolean;
-  contact?: { at:number; wing:number; height:number; spin:number; serve:boolean };
+  contact?: { at:number; wing:number; height:number; spin:number; serve:boolean; across:number; ahead:number };
 };
 const vec = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
@@ -322,6 +322,27 @@ export function holdOffset(state: MatchState) {
   return .43 * (1-clamp((state.time-state.phaseAt)/.18,0,1));
 }
 
+// Local X points to the player's left and local Z toward the net. A distance
+// clock keeps footfalls tied to travel in a live point and in slow replays.
+export function courtStep(
+  stride:number, foot:1|-1, across:number, ahead:number,
+  split=0, stance=0, extension=0
+) {
+  const pace=Math.min(1,Math.hypot(across,ahead)/5);
+  const travel=Math.max(.01,Math.hypot(across,ahead));
+  const weight=Math.sin(stride)*pace*foot;
+  const lift=Math.max(0,Math.cos(stride)*foot)*pace;
+  const lateral=across/travel;
+  const straight=ahead/travel;
+  return {
+    x:foot*(.19 + pace*.052 + split*.062 + stance*.035)
+      + lateral*weight*.134,
+    z:straight*weight*.27 + foot*(stance*.125-extension*.112),
+    y:.105 + lift*.14 + split*.047,
+    toe:foot*.044 + lateral*pace*.067
+  };
+}
+
 export function poseAthlete(
   rig: Rig,
   root: THREE.Group,
@@ -329,7 +350,8 @@ export function poseAthlete(
   state: MatchState,
   seat: Seat,
   stride: number,
-  speed: number
+  across: number,
+  ahead = 0
 ) {
   for (const [bone, q] of rig.rest) bone.quaternion.copy(q);
   const player = state.players[seat];
@@ -346,6 +368,8 @@ export function poseAthlete(
     rig.contact={
       at:player.swingAt,
       wing:(b.x-b.vx*age-player.x)*sign < -.15 ? 1 : -1,
+      across:clamp((player.x-b.x+b.vx*age)*sign,-1.7,1.7),
+      ahead:clamp((player.z-b.z+b.vz*age)*sign,.19,1.7),
       height:clamp(b.y-b.vy*age-GRAVITY*age*age/2,.5,2.35),
       spin:b.spin,
       serve:b.serve && b.last===seat
@@ -356,25 +380,45 @@ export function poseAthlete(
   const incoming=state.phase==='rally' && b.last!==seat;
   const ready=incoming && player.queued>state.time;
   const wing=contact?.wing??((b.x-player.x)*sign<-.15?1:-1);
-  const loading=ready?clamp(1.35-Math.hypot(b.x-player.x,b.z-player.z)*.1,0,1):0;
+  const distance=Math.hypot(b.x-player.x,b.z-player.z);
+  const load=ready?1-THREE.MathUtils.smoothstep(distance,3.5,12):0;
+  const reach=ready?1-THREE.MathUtils.smoothstep(distance,2,4.2):0;
+  const loading=load*(1-reach);
+  const serving=(state.phase==='serve'||toss) && state.score.server===seat;
+  const wait=!serving && (state.phase==='serve'||state.phase==='toss');
+  const arrival=state.time-state.phaseAt;
+  const split=incoming && arrival<.28 ? Math.sin(Math.max(0,arrival)*Math.PI/.28) : 0;
   const tossTime=toss?Math.min(1,(state.time-state.phaseAt)/.6):0;
   const lift=Math.sin(tossTime*Math.PI*.92);
   const follow=Math.sin(progress*Math.PI);
   const drive=Math.min(1,progress*1.63);
   const reset=THREE.MathUtils.smoothstep(progress,.55,1);
-  const moving = clamp(speed / 5, 0, 1);
+  const moving = clamp(Math.hypot(across,ahead)/5,0,1);
   const step = Math.sin(stride) * moving;
   const breathe = Math.sin(state.time * 2.6) * 0.008;
   const low = contact ? clamp(1-contact.height,0,.5)*(1-reset) : 0;
-  rig.model.position.y = rig.floorY - .075 + Math.abs(step)*.035 + breathe - low*.15;
+  const extension = contact ? (1-reset)*clamp(contact.ahead-.65,0,1) : 0;
+  const stance = serving ? 1 : contact?.serve ? 1-reset : 0;
+  const spring = toss ? THREE.MathUtils.smoothstep(tossTime,.76,1)
+    : contact?.serve ? 1-THREE.MathUtils.smoothstep(progress,0,.45) : 0;
+  const settle = (wait ? .52 : 0) + loading*.48 + lift*.85;
+  rig.model.position.y = rig.floorY - .076 + Math.abs(step)*.023 + breathe -
+    low*.15 - settle*.08 + split*.038 + spring*.15 - extension*.048;
+  const twist=wing*(loading*.46-follow*.61)-stance*.28;
   const torso = rig.bones.get('spine_02');
   if (torso) {
     torso.quaternion.multiply(
       new THREE.Quaternion().setFromEuler(
-        new THREE.Euler(-.08+lift*.16-low*.15, wing*(loading*.35-follow*.46),wing*(loading*.075-follow*.09))
+        new THREE.Euler(-.08+lift*.16-low*.15-settle*.08-extension*.18,
+          twist,wing*(loading*.105-follow*.13)-clamp(across/6,-1,1)*.14)
       )
     );
   }
+  // Keep the head tracking play while the shoulders turn for a stroke.
+  const look = clamp((player.x-b.x)*sign / Math.max(3,distance),-.57,.57);
+  rig.bones.get('Head')?.quaternion.multiply(
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(-lift*.34,look*.62-twist*.67,0))
+  );
   root.updateWorldMatrix(true, true);
   const world = (x: number, y: number, z: number) =>
     root.localToWorld(vec(x, y, z));
@@ -384,45 +428,52 @@ export function poseAthlete(
     ['l', 1],
     ['r', -1]
   ] as const) {
-    const phase = step * sign;
+    const foot=courtStep(stride,sign,across,ahead,split,stance,extension);
+    const ankle=foot.y+spring*.15;
     limb(
       rig,
       [`thigh_${suffix}`, `calf_${suffix}`, `foot_${suffix}`],
-      world(
-        sign * (0.19 + moving * 0.04),
-        0.105 + Math.max(0, phase) * 0.14,
-        phase * 0.26
-      ),
-      pole(0, 0, 1)
+      world(foot.x,ankle,foot.z),
+      pole(foot.toe*2.2,0,1)
     );
-    // Keep each shoe planted through the stance half of the running cycle.
     aimBone(
       rig,
       `foot_${suffix}`,
       `ball_${suffix}`,
-      world(sign * 0.19, 0.065 + Math.max(0, phase) * 0.14, 0.19 + phase * 0.26)
+      world(foot.x+foot.toe,ankle-.04,foot.z+.19)
     );
   }
-  const wrist = vec(-.32,1.13+breathe,.34);
-  const direction = vec(-.65,.65,.25);
+  const wrist = vec(-.17,1.04+breathe-step*.05,.43);
+  const direction = vec(.12,.78,.39);
+  if (serving) {
+    wrist.set(-.27,.98+breathe,.34);
+    direction.set(-.57,.54,.46);
+  }
   if(toss){
     const wind=THREE.MathUtils.smoothstep(tossTime,0,.68);
     const rise=THREE.MathUtils.smoothstep(tossTime,.67,1);
-    wrist.lerp(vec(-.49,1.58,-.25),wind).lerp(vec(-.16,1.98,.32),rise);
+    wrist.lerp(vec(-.49,1.58,-.25),wind).lerp(vec(-.16,2.16,.32),rise);
     direction.lerp(vec(-.28,.64,-.67),wind).lerp(vec(.12,.97,.23),rise);
   } else if(contact?.serve) {
-    wrist.lerp(vec(-.16+drive*.39,1.98-drive*.89,.32+follow*.32),1-reset);
+    wrist.lerp(vec(-.16+drive*.39,2.16-drive*1.07,.32+follow*.32),1-reset);
     direction.lerp(vec(.12+drive*.66,.97-drive*1.23,.23+follow*.54),1-reset);
   } else if(contact) {
     const slice=contact.spin<0;
     const height=clamp(contact.height,.86,1.67);
     const finish=slice?.91:contact.spin>0?1.64:1.37;
-    wrist.lerp(vec(wing*(.43-drive*.72),height+(finish-height)*drive,.38+follow*.21),1-reset);
-    direction.lerp(vec(wing*(.88-drive*1.42),
-      (contact.height-height)*1.5+(slice?-.36:.76)*drive,.25+follow*.24),1-reset);
+    const sideReach=clamp(Math.abs(contact.across)*.66,.26,.66);
+    const front=clamp(contact.ahead*.53,.33,.73);
+    wrist.lerp(vec(wing*(sideReach-drive*(sideReach+.29)),
+      height+(finish-height)*drive,front+follow*.15),1-reset);
+    direction.lerp(vec(wing*(.89-drive*1.53),
+      (contact.height-height)*1.5+(slice?-.36:.76)*drive,
+      clamp(contact.ahead-front,.15,.87)+follow*.12),1-reset);
   } else if(ready) {
-    wrist.lerp(vec(.49*wing,player.queuedInput?.shot==='slice'?1.37:1.02,.14),loading);
-    direction.lerp(vec(.92*wing,.49,-.23),loading);
+    const slice=player.queuedInput?.shot==='slice';
+    wrist.lerp(vec(.48*wing,slice?1.38:.98,.07),loading)
+      .lerp(vec(.43*wing,clamp(b.y,.86,1.67),.53),reach);
+    direction.lerp(vec(.92*wing,slice?.65:.34,-.42),loading)
+      .lerp(vec(.89*wing,clamp(b.y-1.18,-.64,.64),.43),reach);
   }
   limb(
     rig,
@@ -433,9 +484,11 @@ export function poseAthlete(
   limb(
     rig,
     ['upperarm_l', 'lowerarm_l', 'hand_l'],
-    (toss || state.phase==='serve') && state.score.server===seat
+    serving
       ? world(.12+holdOffset(state)*.7,1.18+Math.min(.8,lift*1.21),.31)
-      : world(.28+follow*.17,1.15-step*.05-follow*.12,.3+loading*.12),
+      : wing>0 && (ready || contact && !contact.serve)
+        ? world(wrist.x+direction.x*.105,wrist.y+direction.y*.105,wrist.z+direction.z*.105)
+        : world(.21+follow*.24+loading*.16,1.12+step*.06-follow*.17,.34+loading*.17),
     pole(1, -0.4, 0)
   );
   // Wrap the fingers around the grip instead of leaving a flat open hand.

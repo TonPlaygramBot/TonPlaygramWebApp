@@ -1,0 +1,120 @@
+import * as THREE from 'three';
+
+// Arena coordinates. Card positions describe mesh centres, chip positions
+// describe the bottom of a stack. Never add the chip half-height twice.
+export const TABLE_RADIUS = 2.55;
+export const TABLE_HEIGHT = 1.82 * 0.745;
+export const CARD_W = 0.285;
+export const CARD_H = 0.399;
+export const CARD_D = 0.004;
+export const COMMUNITY_CARD_SCALE = 1.08;
+export const CHIP_PITCH = CARD_W * 0.415;
+const UP = new THREE.Vector3(0, 1, 0);
+const FLAT = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+
+export function seatAngle(index, count) {
+  return Math.PI / 2 - index * Math.PI * 2 / count;
+}
+
+export function seatSurface(index, count, surfaceY = TABLE_HEIGHT) {
+  const angle = seatAngle(index, count);
+  const forward = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
+  const right = new THREE.Vector3(-forward.z, 0, forward.x);
+  // Fit the whole hand and a 3x3 rack inside the hexagon's inscribed
+  // circle, including the short sides. A seventh player gets a full seat.
+  const anchor = forward.clone().multiplyScalar(1.43).setY(surfaceY);
+  const cardAnchor = anchor.clone().addScaledVector(right, 0.17);
+  cardAnchor.y += CARD_D / 2;
+  const chipAnchor = anchor.clone().addScaledVector(right, -0.33);
+  const betAnchor = forward.clone().multiplyScalar(0.97).setY(surfaceY);
+  return { angle, forward, right, cardAnchor, chipAnchor, betAnchor };
+}
+
+export function holePosition(seat, index) {
+  return seat.cardAnchor.clone().addScaledVector(seat.right, (index - 0.5) * CARD_W * 1.08);
+}
+
+export function computeCommunitySlotPosition(index, { forward, right, surfaceY = TABLE_HEIGHT }) {
+  return new THREE.Vector3(0, surfaceY + CARD_D * COMMUNITY_CARD_SCALE / 2, 0)
+    .addScaledVector(forward, 0.39)
+    .addScaledVector(right, (index - 2) * CARD_W * 1.15);
+}
+
+export function computePotAnchor({ surfaceY = TABLE_HEIGHT } = {}) {
+  return new THREE.Vector3(0, surfaceY, -0.04);
+}
+
+export function potPilePosition(anchor, right, index, count) {
+  return anchor.clone().addScaledVector(right, (index - (count - 1) / 2) * CHIP_PITCH);
+}
+
+export function foldPosition(anchor, index) {
+  return anchor.clone().setY(anchor.y + (index + 0.5) * CARD_D);
+}
+
+export function flatOrientation(forward) {
+  return new THREE.Quaternion().setFromAxisAngle(UP, Math.atan2(forward.x, forward.z)).multiply(FLAT);
+}
+
+// A card can have exactly one writer. A fold supersedes a peek or deal,
+// while a camera update or a change of fabric never moves a resting card.
+const frames = new WeakMap();
+export function cancelCardMotion(mesh) {
+  if (frames.has(mesh)) cancelAnimationFrame(frames.get(mesh));
+  frames.delete(mesh);
+}
+
+function animate(mesh, duration, update, delay = 0) {
+  cancelCardMotion(mesh);
+  const start = performance.now() + delay;
+  const tick = now => {
+    const t = Math.min(1, Math.max(0, (now - start) / duration));
+    if (now >= start) update(t);
+    if (t < 1) frames.set(mesh, requestAnimationFrame(tick));
+    else frames.delete(mesh);
+  };
+  frames.set(mesh, requestAnimationFrame(tick));
+}
+
+export function placeCard(mesh, position, facing, { duration = 0, delay = 0, deck } = {}) {
+  cancelCardMotion(mesh);
+  const flat = flatOrientation(facing);
+  if (!duration) {
+    mesh.position.copy(position);
+    mesh.quaternion.copy(flat);
+    mesh.visible = true;
+    return;
+  }
+  if (deck) {
+    mesh.position.copy(deck);
+    mesh.quaternion.copy(flat);
+    mesh.visible = false;
+  }
+  const origin = mesh.position.clone();
+  const startRotation = mesh.quaternion.clone();
+  animate(mesh, duration, t => {
+    mesh.visible = true;
+    const progress = t * (2 - t);
+    mesh.position.lerpVectors(origin, position, progress);
+    mesh.position.y += 0.28 * t * (1 - t);
+    mesh.quaternion.slerpQuaternions(startRotation, flat, progress);
+  }, delay);
+}
+
+export function peekHand(seat) {
+  if (!seat || seat.folded || seat.cardMeshes.some(mesh => !mesh.visible || frames.has(mesh))) return;
+  seat.cardMeshes.forEach(mesh => {
+    const origin = mesh.position.clone();
+    const flat = mesh.quaternion.clone();
+    // Rotate about the edge across from the owner, not the card centre.
+    const pivot = seat.forward.clone().multiplyScalar(-CARD_H / 2);
+    const hinge = new THREE.Quaternion();
+    const offset = new THREE.Vector3();
+    animate(mesh, 1700, t => {
+      const phase = Math.min(1, t / 0.3, (1 - t) / 0.3);
+      hinge.setFromAxisAngle(seat.right, phase * Math.PI / 3);
+      mesh.position.copy(origin).add(pivot).sub(offset.copy(pivot).applyQuaternion(hinge));
+      mesh.quaternion.copy(flat).premultiply(hinge);
+    });
+  });
+}

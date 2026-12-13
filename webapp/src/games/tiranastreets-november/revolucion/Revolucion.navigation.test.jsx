@@ -93,6 +93,8 @@ async function launchFree() {
 }
 
 test('Free Protest uses the same street, pauses the whole clock and resets without changing story', async () => {
+  const start = host.querySelector('.rv-district-choice select');
+  expect(start.selectedOptions[0].textContent).toBe('Piramida');
   const select = host.querySelector('.rv-setup select');
   expect(select.value).toBe('100');
   expect(Array.from(select.options, o => o.value)).toEqual(['30','60','100']);
@@ -103,6 +105,7 @@ test('Free Protest uses the same street, pauses the whole clock and resets witho
   change(weather, 'rain');
   change(hour, 'night');
   const state = await launchFree();
+  expect(state.tour.district).toBe(1);
   expect(state.session.crowd.agents).toHaveLength(100);
   expect(state.session).toMatchObject({ weather: 'rain', hour: 'night' });
   expect(host.querySelector('.rv-direct')).toBeNull();
@@ -657,7 +660,7 @@ test('kart pedals release on lost capture, pause freezes a pursuit and park rest
   const ride = s.tour.ride;
   click('.rv-board');
   await frame();
-  expect(ride.active).toBe(0);
+  expect(ride.active).toBe(2); // First kart parked at the Pyramid
   expect(host.querySelector('.rv-drive')).toBeTruthy();
   expect(host.querySelector('.rv-quick,.rv-action,.rv-kit-toggle')).toBeNull();
   function touch(control,type,pointerId=9) {
@@ -715,10 +718,10 @@ test('M buffers a short kart interaction until the next simulation step and igno
   await frame(2);
   expect(active()).toBe(-1);
   await frame();
-  expect(active()).toBe(0);
+  expect(active()).toBe(2);
   key('KeyM','keydown',{repeat:true});
   await frame();
-  expect(active()).toBe(0);
+  expect(active()).toBe(2);
   key('KeyM');
   await frame();
   expect(active()).toBe(-1);
@@ -761,10 +764,10 @@ test.each(['marchers','police'])('a fourth district ends the contest for %s, the
   const s=await launchFree();
   const board=s.tour.contest;
   if (winner==='marchers') {
-    s.tour.completed.push(1,2,3);
+    s.tour.completed.push(0,2,3);
     s.session.rounds=2;
   } else {
-    board.police.push(1,2,3);
+    board.police.push(0,2,3);
     s.duel.player.health=0;
     s.duel.player.fall=.6;
   }
@@ -834,4 +837,18 @@ test('the district map suspends the simulation, discards motion and resumes with
   expect(s.elapsed).toBeCloseTo(elapsed+.2);
   expect(Math.hypot(s.player.x-point[0],s.player.z-point[1])).toBe(0);
   expect(localStorage.getItem(saveKey)).toBe(save);
+});
+
+test('first person keeps the scoreboard compact until details are requested',async()=>{
+  const s=await launchFree();
+  s.session.camera.kind='first';
+  await frame();
+  const toggle=host.querySelector('.rv-stats-toggle');
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(host.querySelector('.rv-live-score [aria-label="Tension"]')).toBeNull();
+  expect(host.querySelector('.rv-contest [aria-label="Shëndeti i Turit"]')).toBeTruthy();
+  click('.rv-stats-toggle');
+  expect(host.querySelector('.rv-live-score [aria-label="Tension"]')).toBeTruthy();
+  click('.rv-stats-toggle');
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
 });

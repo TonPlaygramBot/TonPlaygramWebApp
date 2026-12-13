@@ -14,7 +14,10 @@ type House=Building & {
 };
 type Point={x:number;z:number};
 export type Mount=Point & {yaw:number;y:number;width:number;height:number;tint:number;depth?:number};
-export type RoofEdge=Mount & {profile:0|1;pipe?:Mount;shades:Mount[]};
+export type Sill=Mount & {design:0|1};
+export type RoofEdge=Mount & {profile:0|1;pipe?:Mount;shades:Mount[];sills:Sill[]};
+const iron=[0x323333,0x39524e,0x54423a,0x374757];
+const bloom=[0xe83c40,0xdb455f,0xf0d4c1,0xff785e];
 const clay=[0xcc714f,0xbd5532,0xca734c,0xb26855];
 const cornice=[0xd0caba,0xceafa0,0xe2c297,0xb7c7bc];
 const cloth=[0xbc4937,0x336659,0x38617a,0xb97634,0xa89982,0xc7b194,0xc8ab91,0x9caa9a];
@@ -48,7 +51,7 @@ export function rooflineLayout(b:House,door?:Point,blocked?:Ribbon) {
       if(cut)continue;
     }
     const {x,z,yaw}=e;
-    const edge:RoofEdge={x,y,z,yaw,width:e.length-.055,height:1,tint,profile,shades:[]};
+    const edge:RoofEdge={x,y,z,yaw,width:e.length-.055,height:1,tint,profile,shades:[],sills:[]};
     const shift=(u:number)=>({x:e.a[0]+e.ux*u,z:e.a[1]+e.uz*u});
     const away=(p:Point,r:number)=>!door||Math.hypot(p.x-door.x,p.z-door.z)>=1.59+r;
     // Connect a downpipe to one end of selected gutters. It occupies the
@@ -58,19 +61,23 @@ export function rooflineLayout(b:House,door?:Point,blocked?:Ribbon) {
       if(away(p,.18))edge.pipe={...p,y,yaw,width:1,height:b.h/3.2,tint:zinc[(mixed>>>5)&3]};
     }
     const {columns,glassWidth}=regionalWindowBayDimensions(e.length,null);
-    if((mixed>>>4)%3!==0 && shadeY>=2.87 && shadeY+.11<b.h-.15){
-      const width=glassWidth+.6;
-      for(let j=0;j<columns;j++){
-        if((mixed+i+j)%4===1)continue;
-        const p=shift((j+.5)*e.length/columns);
-        if(!away(p,width*.5))continue;
-        // A neighbour may have left the same fabric rolled most of the
-        // way back. Shortening both the pitch and the drop keeps it above
-        // the existing pane without changing the attachment to the wall.
-        const fold=((mixed>>>13)+i*3+j*5)%7;
-        const depth=fold===0 ? .29 : fold<3 ? .64 : 1;
-        edge.shades.push({...p,y:datum+shadeY,yaw,width,depth,height:.51+.49*depth,tint:cloth[(mixed>>>8)&7]});
+    const shaded=(mixed>>>4)%3!==0 && shadeY>=2.87 && shadeY+.11<b.h-.15;
+    const width=glassWidth+.6;
+    for(let j=0;j<columns;j++){
+      const p=shift((j+.5)*e.length/columns);
+      // The same pane controls the fabric above and the ironwork or
+      // flower box below. A corner pipe is never closer than 1.68 m.
+      if(away(p,glassWidth*.61)){
+        const roll=Math.imul((mixed>>>8)+i*59+j*223,0x9e3779b1)>>>0;
+        const design=(roll>>>29)<3?1:0;
+        edge.sills.push({...p,y:datum+rows[0].y,yaw,width:glassWidth,height:rows[0].height,
+          design,tint:design?bloom[(roll>>>18)&3]:iron[(mixed>>>15)&3]});
       }
+      if(!shaded||(mixed+i+j)%4===1||!away(p,width*.5))continue;
+      // A partially rolled shade keeps its attachment above the pane.
+      const fold=((mixed>>>13)+i*3+j*5)%7;
+      const depth=fold===0 ? .29 : fold<3 ? .64 : 1;
+      edge.shades.push({...p,y:datum+shadeY,yaw,width,depth,height:.51+.49*depth,tint:cloth[(mixed>>>8)&7]});
     }
     edges.push(edge);
   }

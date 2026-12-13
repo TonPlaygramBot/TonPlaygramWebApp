@@ -3,6 +3,7 @@
 import {ADDITIONAL_COMMERCIAL_FRONTAGES} from '../tirana-street-life/additionalCommercialFrontages.mjs';
 import {ARTERIAL_FRONTAGE_HOSTS} from '../tirana-street-life/arterialFrontageData.mjs';
 import {LOCAL_HOSTS} from '../tirana-street-life/districtShops.mjs';
+import {CIVIC_EXTERIORS} from '../tirana-city-source/CivicExteriorSites';
 import {groundRetailHeight} from '../tirana-city-source/shopfrontClimate.mjs';
 import {AGED_HOUSING_IDS} from '../tirana-city-source/housingRegistry.mjs';
 import {HERO_IDS} from './assets.mjs';
@@ -40,7 +41,7 @@ export const LOW_WALL = 256;
 export function lowRiseFinish(b:Building, rows:readonly {y:number;height:number}[]) {
   if (!(b.h>=2.9 && b.h<=4.45) || Number(b.tags?.['building:levels'])>1 ||
     rows.length!==1 || rows[0].y-rows[0].height/2<.53 ||
-    b.h-rows[0].y-rows[0].height/2<.36 || !plainCivilianWall(b)) return 0;
+    b.h-rows[0].y-rows[0].height/2<.36 || !plainCivilianWall(b) || CIVIC_EXTERIORS.has(String(b.id))) return 0;
   // Reuse the existing low-rise pane proportions and blind palette on the
   // one existing tier. No residential use is assigned to generic outlines.
   return LOW_WALL + facadeFinish(b,{id:'city-low-rise'});

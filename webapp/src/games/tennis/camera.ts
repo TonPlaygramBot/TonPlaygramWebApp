@@ -33,7 +33,7 @@ export function playerCamera(
 ) {
   camera.up.set(0, 1, 0);
   const sign = side(seat);
-  const fov = view === 'eyes' ? 72 : view === 'wide' ? 55 : 64;
+  const fov = view === 'eyes' ? 72 : view === 'wide' ? 55 : 60;
   const blend = 1 - Math.exp(-dt * 5.5);
   if (view === 'eyes') {
     // Follow the rendered player's position at eye height, without head bob.
@@ -45,9 +45,9 @@ export function playerCamera(
   } else {
     const depth = Math.max(7, Math.abs(player.z)) + 6.1;
     camera.position.x += (player.x * 0.68 - camera.position.x) * blend;
-    camera.position.y += (3.9 - camera.position.y) * blend;
+    camera.position.y += (4.45 - camera.position.y) * blend;
     camera.position.z += (sign * depth - camera.position.z) * blend;
-    camera.lookAt(camera.position.x, 0.8, camera.position.z - sign * 16);
+    camera.lookAt(camera.position.x, 0.06, camera.position.z - sign * 15);
   }
   if (camera.fov !== fov) {
     camera.fov = fov;

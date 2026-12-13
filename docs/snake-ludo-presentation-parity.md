@@ -2,6 +2,8 @@
 
 Local implementation based on main `9a472aa02afd12f8dd7977d4a888dd775c5f277b`. Not published or deployed.
 
+For the current furniture scale and board placement, see [Snake board and camera](snake-camera-board-review.md). The notes below describe the earlier shared presentation baseline.
+
 ## Aligned presentation
 
 - Ludo world/model scale, table radius/height/model fit and leg extension, board footprint, chair dimensions/radius/pushback, seated human target height/offsets, dice size and bounce.

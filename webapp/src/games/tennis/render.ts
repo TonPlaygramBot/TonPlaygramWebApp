@@ -31,6 +31,8 @@ type Actor = {
   stride: number;
   lastX: number;
   lastZ: number;
+  across: number;
+  ahead: number;
   marker: THREE.Mesh;
   racket: THREE.Group;
   hoop: THREE.MeshStandardMaterial;
@@ -183,7 +185,7 @@ export class TennisRenderer {
     new THREE.LineBasicMaterial({
       color: 0xf9f4d9,
       transparent: true,
-      opacity: 0.65
+      opacity: 0.42
     })
   );
   constructor(
@@ -215,8 +217,8 @@ export class TennisRenderer {
     this.renderer.domElement.style.cssText =
       'display:block;width:100%;height:100%;touch-action:none';
     mount.appendChild(this.renderer.domElement);
-    this.scene.background = new THREE.Color(0x9bbbc8);
-    this.scene.fog = new THREE.Fog(0x9bbbc8, 58, 120);
+    this.scene.background = new THREE.Color(0x43578c);
+    this.scene.fog = new THREE.Fog(0x43578c, 58, 120);
     this.scene.add(this.root);
     this.serviceBox.rotation.x = -Math.PI / 2;
     this.serviceBox.visible = false;
@@ -241,9 +243,9 @@ export class TennisRenderer {
     this.reviewMark.visible = false;
     this.reviewPath.visible = false;
     this.root.add(this.reviewMark, this.reviewPath);
-    this.scene.add(new THREE.HemisphereLight(0xd9edfa, 0x526a52, 1.65));
-    const sun = new THREE.DirectionalLight(0xffedcf, 2.5);
-    sun.position.set(-13, 25, 12);
+    this.scene.add(new THREE.HemisphereLight(0xd8eaff, 0x8196bd, 1.48));
+    const sun = new THREE.DirectionalLight(0xfff5e2, 2.24);
+    sun.position.set(-13, 20, 12);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
     sun.shadow.camera.left = -20;
@@ -253,7 +255,7 @@ export class TennisRenderer {
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 0.035;
     this.scene.add(sun);
-    const cool = new THREE.DirectionalLight(0x87c6ff, 0.8);
+    const cool = new THREE.DirectionalLight(0x95cfff, 1.25);
     cool.position.set(10, 8, -15);
     this.scene.add(cool);
     const box = (
@@ -274,7 +276,7 @@ export class TennisRenderer {
       this.root.add(m);
       return m;
     };
-    this.surround = box(23, 0.22, 38, 0xffffff, 0, -0.15, 0);
+    this.surround = box(23, 0.22, 38, 0xffffff, 0, -0.099, 0);
     this.court = box(10.97, 0.03, 23.77, 0xffffff, 0, 0, 0);
     this.setSurface('hard');
     this.surround.renderOrder = -100;
@@ -294,20 +296,30 @@ export class TennisRenderer {
       const p = box(0.12, 1.14, 0.12, 0x152129, x, 0.57, 0);
       p.castShadow = true;
     }
+    // Every strand follows the tape. A flat top row would poke through its
+    // centre and a dense opaque grid hides the incoming ball on small screens.
     const netPts: number[] = [];
-    for (let x = -5.6; x <= 5.6; x += 0.14) {
-      const top = 0.92 + 0.13 * Math.pow(Math.abs(x) / 5.6, 2);
-      netPts.push(x, 0.08, 0, x, top, 0);
+    const strand=(x:number,ratio:number)=>
+      .055 + (.84 + .12 * (x/5.6)**2)*ratio;
+    for (let col=0;col<=100;col++) {
+      const x=col*.112-5.6;
+      netPts.push(x,.055,0,x,strand(x,1),0);
     }
-    for (let y = 0.08; y < 1; y += 0.115) netPts.push(-5.6, y, 0, 5.6, y, 0);
+    for(let row=0;row<10;row++){
+      for(let col=0;col<20;col++){
+        const x=col*.56-5.6;
+        netPts.push(x,strand(x,row/10),0,x+.56,strand(x+.56,row/10),0);
+      }
+    }
     const ng = new THREE.BufferGeometry();
     ng.setAttribute('position', new THREE.Float32BufferAttribute(netPts, 3));
     const net = new THREE.LineSegments(
       ng,
       new THREE.LineBasicMaterial({
-        color: 0x162a27,
+        color: 0x04101e,
         transparent: true,
-        opacity: 0.8
+        depthWrite: false,
+        opacity: .41
       })
     );
     this.root.add(net);
@@ -422,6 +434,9 @@ export class TennisRenderer {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    // ResizeObserver runs after the frame. setSize clears the canvas, so
+    // present the last pose again without stepping simulation or audio.
+    if (this.clock > 0 && !this.disposed) this.renderer.render(this.scene,this.camera);
   }
   setCameraView(view: CameraView) {
     this.cameraView = view;
@@ -466,7 +481,7 @@ export class TennisRenderer {
     group.rotation.y = seat === 0 ? Math.PI : 0;
     this.root.add(group);
     const marker = new THREE.Mesh(
-      new THREE.RingGeometry(0.49, 0.59, 32),
+      new THREE.RingGeometry(0.49, 0.515, 48, 1, Math.PI*.12, Math.PI*.76),
       new THREE.MeshBasicMaterial({
         color: seat === this.seat ? 0xddff47 : 0xff8772,
         transparent: true,
@@ -480,25 +495,33 @@ export class TennisRenderer {
     group.add(marker);
     const racket = new THREE.Group();
     const head = new THREE.Mesh(
-      new THREE.TorusGeometry(0.22, 0.028, 7, 22),
+      new THREE.TorusGeometry(0.181, 0.017, 8, 32),
       new THREE.MeshStandardMaterial({
         color: seat === this.seat ? 0xdcff47 : 0xff8168,
         metalness: 0.4,
         roughness: 0.3
       })
     );
-    head.scale.y = 1.26;
+    head.scale.y = 1.22;
     head.position.y = 0.5;
     racket.add(head);
+    for (const edge of [-1,1]) {
+      const throat = new THREE.Mesh(
+        new THREE.CylinderGeometry(.013,.016,.235,7), head.material
+      );
+      throat.position.set(edge*.058,.234,0);
+      throat.rotation.z=-edge*.51;
+      racket.add(throat);
+    }
     const grip = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.025, 0.033, 0.33, 8),
+      new THREE.CylinderGeometry(0.024, 0.029, 0.235, 8),
       new THREE.MeshStandardMaterial({ color: 0xeeeeeb })
     );
-    grip.position.y = 0.1;
+    grip.position.y = .04;
     racket.add(grip);
     const strings: number[] = [];
-    for (let n = -0.16; n <= 0.17; n += 0.055) {
-      const len = Math.sqrt(0.22 * 0.22 - n * n);
+    for (let n = -0.16; n <= 0.17; n += 0.04) {
+      const len = Math.sqrt(0.181 * 0.181 - n * n);
       strings.push(
         n,
         -len * 1.2,
@@ -523,7 +546,7 @@ export class TennisRenderer {
         new THREE.LineBasicMaterial({
           color: 0xe6eada,
           transparent: true,
-          opacity: 0.65
+          opacity: 0.42
         })
       )
     );
@@ -534,6 +557,8 @@ export class TennisRenderer {
       stride: 0,
       lastX: 0,
       lastZ: 0,
+      across: 0,
+      ahead: 0,
       marker,
       racket,
       hoop: head.material,
@@ -687,7 +712,7 @@ export class TennisRenderer {
       return;
     }
     this.reviewMark.visible = this.reviewPath.visible = false;
-    this.ball.scale.setScalar(1);
+    this.ball.scale.setScalar(s.phase==='serve' ? .52 : s.phase==='toss' ? .52+.48*THREE.MathUtils.smoothstep(s.time-s.phaseAt,0,.4) : 1);
     this.ball.visible = this.ballShadow.visible = true;
     this.setSurface(s.config.surface);
     // Keep the stand closest to the camera from hiding the playable court.
@@ -699,6 +724,7 @@ export class TennisRenderer {
         ? Math.max(0,1-Math.max(0,s.time-s.phaseAt)*.6):0;
       if(fans.group.visible)fans.update(s.time,reaction,this.reducedMotion);
     }
+    this.stadium.board?.draw(s);
     this.stadium.ends[0].visible = this.seat === 0;
     this.stadium.ends[1].visible = this.seat === 1;
     this.stadium.enclosures[0].visible = this.seat === 0;
@@ -719,14 +745,20 @@ export class TennisRenderer {
         );
       else a.root.position.set(p.x, 0, p.z);
       // Base gait on visible travel, including interpolated online positions.
-      const distance = s.phase==='rally' ? Math.min(.4,Math.hypot(
-        a.root.position.x-a.lastX, a.root.position.z-a.lastZ)) : 0;
-      const speed = distance / Math.max(.001,dt);
+      const dx=a.root.position.x-a.lastX, dz=a.root.position.z-a.lastZ;
+      const travel=Math.hypot(dx,dz);
+      // Discontinuous repositions (serve reset, replay seek) are not steps.
+      const walking=s.phase==='rally' && travel<.9;
+      const distance=walking && dt>0 ? travel : 0;
+      const blend=walking ? 1-Math.exp(-dt*23) : 1;
+      const velocity=walking ? -side(i as Seat)/Math.max(.001,dt,travel/9) : 0;
+      a.across+=(dx*velocity-a.across)*blend;
+      a.ahead+=(dz*velocity-a.ahead)*blend;
       a.lastX = a.root.position.x;
       a.lastZ = a.root.position.z;
-      a.stride += distance * 8;
+      a.stride += distance * 4.55;
       if (a.rig)
-        poseAthlete(a.rig, a.root, a.racket, s, i as Seat, a.stride, speed);
+        poseAthlete(a.rig, a.root, a.racket, s, i as Seat, a.stride, a.across, a.ahead);
       if (a.marker.material instanceof THREE.MeshBasicMaterial) {
         a.marker.material.opacity =
           s.phase === 'serve' && s.score.server === i ? 0.9 : 0.55;
@@ -754,7 +786,7 @@ export class TennisRenderer {
     this.ball.rotation.x += s.ball.vz * dt;
     const shown = this.ball.position;
     this.ballShadow.position.set(shown.x, 0.045, shown.z);
-    this.ballShadow.scale.setScalar(0.7 + s.ball.y * 0.17);
+    this.ballShadow.scale.setScalar((0.7 + s.ball.y * 0.17)*this.ball.scale.x);
     (this.ballShadow.material as THREE.MeshBasicMaterial).opacity =
       0.48 / (1 + s.ball.y * 0.18);
     this.trail.forEach((t, i) => {

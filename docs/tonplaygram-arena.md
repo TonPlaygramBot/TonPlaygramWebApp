@@ -103,3 +103,23 @@ The web build prepares the PWA icons and the shared cue marker before collecting
 npm run test:navigation --prefix webapp -- arenaFinish arenaGraphics arenaSpectators arenaVisibility tonPlayGramArena
 node --test test/boardArenaLoading.node.mjs test/poolRoyaleProcedural.node.mjs test/poolRoyaleShowoodGeometry.node.mjs test/woodMaterials.node.mjs test/snookerNativeTextures.node.mjs test/snookerUploadedTable.node.mjs
 ```
+
+## Board and card furniture
+
+The shared furniture in `games/shared/arenaFurniture.js` generates its profiles locally. Each chair uses one indexed upholstery mesh and one indexed frame mesh. Clones share the two geometries. The cushion sits at `seatY`, the feet rest at `floorY`, and local positive Z points toward play. Parent scales and seating directions remain under each game's control.
+
+| Existing selection | Generated profile |
+| --- | --- |
+| Ruby and Violet | Upholstered club chair with a channelled back, armrests and swivel column |
+| Teal, Slate and Frost | Curved open back, padded arms and sled runners |
+| Amber and Leather | Open lumbar panel and four splayed legs |
+| Classic Octagon | Fluted centre column with four collars |
+| Grand Oval | Twin turned columns |
+| Diamond Edge | Paired angled trestles with a crossbeam |
+| Hexagon Table | Faceted centre column |
+
+Chess, Checkers, Murlan and Ludo use the chair profiles for colour themes. Four in Row keeps local seating visible while an imported chair loads. Imported selections retain their original models. The table options available in each game still follow its inventory. A support uses two meshes, including trim that follows the actual tabletop outline. The host supplies the floor and preserves the playable surface height. Changing the furniture releases only the geometry owned by that table.
+
+Ludo fits the imported model inside an unscaled board parent so a change of table cannot scale the dice or pieces. Checkers keeps the underframe away from the players' legs. Its fixture uses the active floor and rail heights, two skinned actors and 8 mm clearance in game coordinates. The checks cover the four procedural profiles and an imported mesh fixture. Remote chair and table models vary in shape and have not all been visually verified. Domino's standalone furniture and the surfaces of the cue sports keep their separate geometry.
+
+Run `node --test --test-isolation=none test/arenaFurniture.node.mjs test/checkersTableClearance.node.mjs test/boardArenaLoading.node.mjs test/murlanArenaLightingLifecycle.node.mjs` to check dimensions, directional support, material edits, board persistence, actor clearance and cleanup.

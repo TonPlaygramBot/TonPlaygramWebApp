@@ -564,8 +564,26 @@ export function createArcadeEffects() {
     }
   }
 
+  function publish() {
+    group.visible = false;
+    for (const batch of batches) {
+      batch.visible = batch.count > 0;
+      if (!batch.visible) continue;
+      group.visible = true;
+      batch.instanceMatrix.needsUpdate = true;
+      if (batch.instanceColor) batch.instanceColor.needsUpdate = true;
+    }
+  }
+
   return {
     group,
+    // Travel shares the display batches, never old walls, targets or effects.
+    carry(player: Actor, pose: ArcadePose, small: boolean, calm: boolean) {
+      for (const mesh of batches) mesh.count = 0;
+      pebbles = small;
+      held(player,pose,calm);
+      publish();
+    },
     update({duel,player}: Frame, calm: boolean) {
       for (const mesh of batches) mesh.count = 0;
       group.visible = !!duel;
@@ -604,14 +622,7 @@ export function createArcadeEffects() {
         pose.scale.set(wall.maxX-wall.minX, wall.maxY-wall.minY, wall.maxZ-wall.minZ);
         put(wall.material === 'glass' ? pane : solid);
       }
-      group.visible = false;
-      for (const batch of batches) {
-        batch.visible = batch.count > 0;
-        if (!batch.visible) continue;
-        group.visible = true;
-        batch.instanceMatrix.needsUpdate = true;
-        if (batch.instanceColor) batch.instanceColor.needsUpdate = true;
-      }
+      publish();
     },
     dispose() {
       group.removeFromParent();

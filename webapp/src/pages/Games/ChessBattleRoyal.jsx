@@ -15,6 +15,7 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { arenaChairStyle, buildArenaChair } from '../../games/shared/arenaFurniture.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
 import { applyRendererSRGB, applySRGBColorSpace } from '../../utils/colorSpace.js';
 import {
@@ -231,15 +232,9 @@ const TABLE_SIZE_FACTOR = 0.8 * LAYOUT_SCALE_FACTOR * TABLE_LAYOUT_SCALE_FACTOR;
 const CHAIR_SIZE_FACTOR = 0.8 * LAYOUT_SCALE_FACTOR * TABLE_LAYOUT_SCALE_FACTOR;
 const CHAIR_FOOTPRINT_SHRINK = 0.9; // Make chair bodies slightly bigger while preserving overall style.
 const TABLE_RADIUS = 2.74 * MODEL_SCALE * TABLE_SIZE_FACTOR;
-const SEAT_WIDTH = 0.9 * MODEL_SCALE * STOOL_SCALE * CHAIR_SIZE_FACTOR * CHAIR_FOOTPRINT_SHRINK;
 const SEAT_DEPTH = 0.95 * MODEL_SCALE * STOOL_SCALE * CHAIR_SIZE_FACTOR * CHAIR_FOOTPRINT_SHRINK;
 const SEAT_THICKNESS = 0.09 * MODEL_SCALE * STOOL_SCALE * CHAIR_SIZE_FACTOR;
 const BACK_HEIGHT = 0.68 * MODEL_SCALE * STOOL_SCALE * CHAIR_SIZE_FACTOR;
-const BACK_THICKNESS = 0.08 * MODEL_SCALE * STOOL_SCALE * CHAIR_SIZE_FACTOR * CHAIR_FOOTPRINT_SHRINK;
-const ARM_THICKNESS = 0.125 * MODEL_SCALE * STOOL_SCALE * CHAIR_SIZE_FACTOR * CHAIR_FOOTPRINT_SHRINK;
-const ARM_HEIGHT = 0.3 * MODEL_SCALE * STOOL_SCALE * CHAIR_SIZE_FACTOR;
-const ARM_DEPTH = SEAT_DEPTH * 0.75;
-const BASE_COLUMN_HEIGHT = 0.5 * MODEL_SCALE * STOOL_SCALE * CHAIR_SIZE_FACTOR;
 const BASE_TABLE_HEIGHT = 1.08 * MODEL_SCALE;
 const CHAIR_BASE_HEIGHT = BASE_TABLE_HEIGHT - SEAT_THICKNESS * 0.85;
 const STOOL_HEIGHT = CHAIR_BASE_HEIGHT + SEAT_THICKNESS;
@@ -1811,7 +1806,7 @@ function computeGroupFloorY(objects = []) {
   let hasObject = false;
   objects.forEach((obj) => {
     if (!obj) return;
-    box.expandByObject(obj);
+    box.expandByObject(obj.children?.find((child) => child.userData.arenaChair) ?? obj);
     hasObject = true;
   });
   if (!hasObject) return 0;
@@ -2190,80 +2185,38 @@ function mapChairOptionToTheme(chairOption) {
   };
 }
 
+function alignChessHips(chair, actor, rig, customY) {
+  if (!rig.hips || !chair.group) return;
+  const unit = TABLE_HEIGHT / 0.76;
+  const hips = chair.group.worldToLocal(rig.hips.getWorldPosition(new THREE.Vector3()));
+  const restingY = TARGET_CHAIR_MIN_Y + 0.57 * unit / CHAIR_SCALE;
+  actor.position.y += restingY + customY - hips.y;
+  actor.updateMatrixWorld(true);
+}
+
 function createProceduralChair(theme) {
-  const seatMaterial = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(theme?.seatColor || '#7c3aed'),
-    roughness: 0.42,
-    metalness: 0.18
+  const unit = TABLE_HEIGHT / 0.76;
+  const widthScale = CHAIR_SCALE * CHAIR_WIDTH_SCALE;
+  const floorY = TARGET_CHAIR_MIN_Y;
+  const heightScale = CHAIR_SCALE;
+  return buildArenaChair({
+    style: arenaChairStyle(theme?.id ?? theme?.chairId),
+    width: 0.62 * unit / widthScale,
+    depth: 0.58 * unit / widthScale,
+    floorY,
+    seatY: floorY + 0.46 * unit / heightScale,
+    backHeight: 0.55 * unit / heightScale,
+    seatColor: theme?.seatColor,
+    legColor: theme?.legColor
   });
-  const legMaterial = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(theme?.legColor || '#111827'),
-    roughness: 0.55,
-    metalness: 0.38
-  });
-
-  const chair = new THREE.Group();
-
-  const seatMesh = new THREE.Mesh(new THREE.BoxGeometry(SEAT_WIDTH, SEAT_THICKNESS, SEAT_DEPTH), seatMaterial);
-  seatMesh.position.y = SEAT_THICKNESS / 2;
-  seatMesh.castShadow = true;
-  seatMesh.receiveShadow = true;
-  chair.add(seatMesh);
-
-  const backMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(SEAT_WIDTH * 0.96, BACK_HEIGHT, BACK_THICKNESS),
-    seatMaterial
-  );
-  backMesh.position.set(0, SEAT_THICKNESS / 2 + BACK_HEIGHT / 2, -SEAT_DEPTH / 2 + BACK_THICKNESS / 2);
-  backMesh.castShadow = true;
-  backMesh.receiveShadow = true;
-  chair.add(backMesh);
-
-  const armGeometry = new THREE.BoxGeometry(ARM_THICKNESS, ARM_HEIGHT, ARM_DEPTH);
-  const armOffsetX = SEAT_WIDTH / 2 - ARM_THICKNESS / 2;
-  const armOffsetY = SEAT_THICKNESS / 2 + ARM_HEIGHT / 2;
-  const armOffsetZ = -ARM_DEPTH / 2 + ARM_THICKNESS * 0.2;
-  const leftArm = new THREE.Mesh(armGeometry, seatMaterial);
-  leftArm.position.set(-armOffsetX, armOffsetY, armOffsetZ);
-  leftArm.castShadow = true;
-  leftArm.receiveShadow = true;
-  chair.add(leftArm);
-  const rightArm = new THREE.Mesh(armGeometry, seatMaterial);
-  rightArm.position.set(armOffsetX, armOffsetY, armOffsetZ);
-  rightArm.castShadow = true;
-  rightArm.receiveShadow = true;
-  chair.add(rightArm);
-
-  const legMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.16 * MODEL_SCALE * STOOL_SCALE, 0.2 * MODEL_SCALE * STOOL_SCALE, BASE_COLUMN_HEIGHT, 18),
-    legMaterial
-  );
-  legMesh.position.y = -SEAT_THICKNESS / 2 - BASE_COLUMN_HEIGHT / 2;
-  legMesh.castShadow = true;
-  legMesh.receiveShadow = true;
-  chair.add(legMesh);
-
-  const foot = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.32 * MODEL_SCALE * STOOL_SCALE, 0.32 * MODEL_SCALE * STOOL_SCALE, 0.08 * MODEL_SCALE, 24),
-    legMaterial
-  );
-  foot.position.y = legMesh.position.y - BASE_COLUMN_HEIGHT / 2 - 0.04 * MODEL_SCALE;
-  foot.castShadow = true;
-  foot.receiveShadow = true;
-  chair.add(foot);
-
-  return {
-    chairTemplate: chair,
-    materials: {
-      seat: seatMaterial,
-      leg: legMaterial,
-      upholstery: [seatMaterial],
-      metal: [legMaterial]
-    }
-  };
 }
 
 async function buildChessChairTemplate(theme, options = {}) {
+  if (!theme?.source) {
+    const build = createProceduralChair(theme);
+    build.materials.chairId = theme?.chairId ?? 'default';
+    return build;
+  }
   try {
     if (theme?.source === 'polyhaven' && theme?.assetId) {
       const textureLoader = options.textureLoader || new THREE.TextureLoader();
@@ -2365,6 +2318,7 @@ async function buildTableFromTheme(theme, options = {}) {
       renderer,
       tableRadius,
       tableHeight,
+      flushPlayingSurface: true,
       pedestalHeightScale: getPedestalHeightScaleForShape(shapeOption?.id),
       woodOption,
       clothOption,
@@ -7562,6 +7516,7 @@ function Chess3D({
       const currentChairSource = arena.chairSource ?? null;
       const nextChairSource = chairTheme.source ?? null;
       const shouldRebuildChairModel =
+        (!nextChairSource && arenaChairStyle(currentId) !== arenaChairStyle(nextId)) ||
         currentChairAssetId !== nextChairAssetId ||
         currentChairSource !== nextChairSource;
 
@@ -7648,6 +7603,7 @@ function Chess3D({
             chair.group.add(actor);
             const rig = saveBoneRig(actor);
             applySeatedHumanPose(rig, 'idle', 1, 0);
+            alignChessHips(chair, actor, rig, seatedYOffset);
             const fpvMeshes = collectChessFirstPersonMeshes(actor);
             positionSeatedHumanChestAvatarAnchor(chair, actor);
             nextActors.push({ playerIndex, chair, actor, rig, fpvMeshes });
@@ -8148,6 +8104,7 @@ function Chess3D({
         chair.group.add(actor);
         const rig = saveBoneRig(actor);
         applySeatedHumanPose(rig, 'idle', 1, 0);
+        alignChessHips(chair, actor, rig, seatedYOffset);
         const fpvMeshes = collectChessFirstPersonMeshes(actor);
         positionSeatedHumanChestAvatarAnchor(chair, actor);
         seatedHumanActorsRef.current.push({ playerIndex, chair, actor, rig, fpvMeshes });
@@ -8174,7 +8131,7 @@ function Chess3D({
     const venue = installTonPlayGramArena(scene, renderer, {
       game: 'Chess Battle Royal',
       radius: TABLE_RADIUS * 2.2,
-      unitsPerMetre: (SEATED_HUMAN_TARGET_HEIGHT * SEATED_HUMAN_VISUAL_SCALE_MULTIPLIER) / 1.78,
+      unitsPerMetre: TABLE_HEIGHT / 0.76,
       tableSize: [TABLE_RADIUS * 2, TABLE_RADIUS * 2],
       floorY: environmentFloorY,
       x: tablePlacementOffset.x,

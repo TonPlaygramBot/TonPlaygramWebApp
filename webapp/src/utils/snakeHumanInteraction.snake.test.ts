@@ -266,7 +266,7 @@ it.each([
   const model = (await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '')).scene;
   model.userData.playerCharacterId = id;
   const { scene, chair, boardRoot, pickup } = fixture(0);
-  const entry = attachSnakeSeatActor(model, chair, 0)!;
+  const entry = attachSnakeSeatActor(model, chair, id === 'turi' ? 0 : 1)!;
   expect(entry.actor.parent).toBe(chair);
   expect(entry.diceHand.rig.rightHand?.isBone).toBe(true);
 
@@ -281,6 +281,11 @@ it.each([
     visibility: { update() {}, dispose() {} }
   });
   const handAtRest = worldPoint(entry.rig.rightHand!);
+  if (id === 'rpm-current') {
+    const span = handAtRest.distanceTo(worldPoint(entry.rig.leftHand!));
+    expect(span / entry.actor.scale.x).toBeGreaterThan(0);
+    expect(span).toBeLessThan(entry.interaction.unit);
+  }
   motion.update(startedAt + LUDO_DICE_TIMING.reach);
   expect(die.position.distanceTo(pickup)).toBeLessThan(1e-6);
   expect(worldPoint(entry.rig.rightHand!).distanceTo(handAtRest)).toBeGreaterThan(0.02);
@@ -306,6 +311,8 @@ it('keeps Ludo fixed lens and real eye anchor at narrow portrait widths', async 
   });
   const { chair, boardRoot } = fixture(0);
   const actor = attachSnakeSeatActor(model, chair, 0)!;
+  expect(new THREE.Box3().setFromObject(actor.actor, true).min.y).toBeCloseTo(D.floorY, 5);
+  expect(chair.worldToLocal(worldPoint(actor.rig.hips)).z).toBeCloseTo(D.humanSeatOffset, 6);
   const head = worldPoint(actor.rig.head);
   const target = new THREE.Vector3(0, D.tableHeight + 0.08, 0);
   const board = { root: boardRoot, baseLevelTop: 0.05 };
@@ -322,7 +329,11 @@ it('keeps Ludo fixed lens and real eye anchor at narrow portrait widths', async 
     resolveSeatedPlayerEyePosition(actor.rig.head, target, unlifted);
     expect(eye.distanceTo(unlifted)).toBeCloseTo(0.12, 12);
     expect(eye.y).toBeCloseTo(unlifted.y + 0.12, 12);
-    // Ludo does not enlarge the lens to fit every board corner on narrow phones.
+    // The fixed lens fits the entire playable spiral on portrait displays.
+    for (const x of [-0.26, 0.26]) for (const z of [-0.26, 0.26]) {
+      const projected = new THREE.Vector3(x, D.tableHeight + 0.064, z).project(camera);
+      expect(Math.abs(projected.x)).toBeLessThan(0.95);
+    }
     expect(fov).toBe(78);
     const screen = target.clone().project(camera);
     expect(Math.abs(screen.x)).toBeLessThan(1e-7);

@@ -25,6 +25,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { SNAKE_CAPTURE_WEAPON_OPTIONS, SNAKE_SHARED_CAPTURE_WEAPON_OPTIONS } from '../config/snakeWeaponCatalog.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { arenaChairStyle, buildArenaChair } from '../games/shared/arenaFurniture.js';
 import { installTonPlayGramArena } from '../games/shared/tonPlayGramArena.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -59,71 +60,36 @@ const DRACO_DECODER_PATH = '/vendor/three/examples/jsm/libs/draco/gltf/';
 const BASIS_TRANSCODER_PATH = '/vendor/three/examples/jsm/libs/basis/';
 
 const BASE_ARENA_SCALE = 0.85;
-// Keep the exact layout, but make the full table setup (table + board + chairs + attached animations)
-// slightly smaller in world space while preserving the exact relative layout.
 const LUDO_ARENA_SHRINK_FACTOR = 0.374;
 const ARENA_SCALE = 0.72 * LUDO_ARENA_SHRINK_FACTOR;
 const ARENA_SCALE_RATIO = ARENA_SCALE / BASE_ARENA_SCALE;
 const MODEL_SCALE = 0.75 * ARENA_SCALE;
 const TABLE_SIDE_SHRINK_FACTOR = 0.92;
 const TABLE_RADIUS = 4.2 * MODEL_SCALE * TABLE_SIDE_SHRINK_FACTOR;
-const TABLE_HEIGHT_SCALE = 0.56;
-const BASE_TABLE_HEIGHT = 1.03 * MODEL_SCALE * TABLE_HEIGHT_SCALE;
 const TABLE_VISUAL_SCALE = 0.9;
-const TABLE_SIDE_EXPANSION_FACTOR = 1;
-const TABLE_EDGE_INSET = TABLE_RADIUS * (1 - TABLE_VISUAL_SCALE);
-const CHAIR_GLOBAL_SCALE = 0.66;
-const STOOL_SCALE = 1.5 * 1.3 * CHAIR_GLOBAL_SCALE;
-const SEAT_WIDTH = 0.9 * MODEL_SCALE * STOOL_SCALE;
-const SEAT_DEPTH = 0.95 * MODEL_SCALE * STOOL_SCALE;
-const SEAT_THICKNESS = 0.09 * MODEL_SCALE * STOOL_SCALE;
-const BACK_HEIGHT = 0.68 * MODEL_SCALE * STOOL_SCALE;
-const BACK_THICKNESS = 0.08 * MODEL_SCALE * STOOL_SCALE;
-const ARM_THICKNESS = 0.125 * MODEL_SCALE * STOOL_SCALE;
-const ARM_HEIGHT = 0.3 * MODEL_SCALE * STOOL_SCALE;
-const ARM_DEPTH = SEAT_DEPTH * 0.75;
-const CHAIR_LEG_TRIM_FACTOR = 0.64;
-const BASE_COLUMN_HEIGHT = 0.5 * MODEL_SCALE * STOOL_SCALE * CHAIR_LEG_TRIM_FACTOR;
-const CARD_SCALE = 0.95;
-const CARD_W = 0.4 * MODEL_SCALE * CARD_SCALE;
-const SEAT_ROTATION_OFFSET = Math.PI / 8;
-const AI_CHAIR_GAP = CARD_W * 0.74;
-const CHAIR_BASE_HEIGHT = BASE_TABLE_HEIGHT - SEAT_THICKNESS * 1.1;
-const STOOL_HEIGHT = CHAIR_BASE_HEIGHT + SEAT_THICKNESS;
-const TABLE_VERTICAL_LOWERING = 0.198 * MODEL_SCALE;
-const TABLE_EXTRA_LOWERING = 0.048 * MODEL_SCALE;
-const TABLE_HEIGHT_LIFT = 0.025 * MODEL_SCALE - TABLE_VERTICAL_LOWERING - TABLE_EXTRA_LOWERING;
-const TABLE_HEIGHT = STOOL_HEIGHT + TABLE_HEIGHT_LIFT;
-const CHAIR_OUTWARD_OFFSET = 0.31 * MODEL_SCALE;
-const CHAIR_INWARD_PULL = 0.22 * MODEL_SCALE;
-const AI_CHAIR_RADIUS =
-  TABLE_RADIUS +
-  SEAT_DEPTH / 2 +
-  AI_CHAIR_GAP +
-  0.19 * MODEL_SCALE +
-  CHAIR_OUTWARD_OFFSET -
-  TABLE_EDGE_INSET -
-  CHAIR_INWARD_PULL;
-// Keep shared chair spacing readable, while the local bottom chair gets pulled inward toward the table.
-const CHAIR_GLOBAL_PUSHBACK = 0.68 * MODEL_SCALE;
-// Move the bottom/local-player chair closer to the table for portrait-first gameplay framing.
-const SELF_BOTTOM_CHAIR_EXTRA_PUSHBACK = -0.18 * MODEL_SCALE;
-
-const SEATING_TABLE_RADIUS = TABLE_RADIUS;
-const CHAIR_SIZE_SCALE = CHAIR_GLOBAL_SCALE;
-const CHAIR_TABLE_CLEARANCE = SELF_BOTTOM_CHAIR_EXTRA_PUSHBACK;
-const TABLE_TOP_THICKNESS_SCALE = 1;
 const TABLE_MODEL_TARGET_DIAMETER = TABLE_RADIUS * 2 * TABLE_VISUAL_SCALE;
-const TABLE_MODEL_TARGET_HEIGHT = TABLE_HEIGHT;
-const TABLE_LEG_EXTENSION_FACTOR = 1.22;
+const TABLE_TOP_THICKNESS_SCALE = 0.58;
+
+// Keep the imported Ludo rigs at their authored size. The arena, furniture
+// and floor share one scale anchored to the adult avatar's standing height.
+const STOOL_SCALE = 1.5 * 1.3 * 0.66;
+const BACK_HEIGHT = 0.68 * MODEL_SCALE * STOOL_SCALE;
+const SEATED_HUMAN_TARGET_HEIGHT = BACK_HEIGHT * 2.42;
+const SEATED_HUMAN_VISUAL_SCALE_MULTIPLIER = 4.2;
+const UNITS_PER_METRE = SEATED_HUMAN_TARGET_HEIGHT * SEATED_HUMAN_VISUAL_SCALE_MULTIPLIER / 1.78;
+const FLOOR_Y = 0;
+const TABLE_HEIGHT = FLOOR_Y + 0.76 * UNITS_PER_METRE;
+const SEAT_WIDTH = 0.56 * UNITS_PER_METRE;
+const SEAT_DEPTH = 0.54 * UNITS_PER_METRE;
+const SEAT_HEIGHT = 0.46 * UNITS_PER_METRE;
+const CHAIR_BACK_HEIGHT = 0.48 * UNITS_PER_METRE;
+const CHAIR_BASE_HEIGHT = FLOOR_Y + SEAT_HEIGHT;
+const SEATED_HUMAN_SEAT_Z_OFFSET = -0.065 * UNITS_PER_METRE;
+const SEATING_TABLE_RADIUS = TABLE_RADIUS;
+const AI_CHAIR_RADIUS = TABLE_MODEL_TARGET_DIAMETER / 2 + SEAT_DEPTH / 2 + 0.055 * UNITS_PER_METRE;
+const SELF_BOTTOM_CHAIR_EXTRA_PUSHBACK = -0.01 * UNITS_PER_METRE;
 
 const DEFAULT_PLAYER_COUNT = 4;
-const CUSTOM_CHAIR_ANGLES = [
-  THREE.MathUtils.degToRad(90),
-  THREE.MathUtils.degToRad(0),
-  THREE.MathUtils.degToRad(270),
-  THREE.MathUtils.degToRad(180)
-];
 const DEFAULT_CHAIR_OPTION = Object.freeze({
   id: 'crimsonVelvet',
   primary: '#8b1538',
@@ -133,31 +99,13 @@ const DEFAULT_CHAIR_OPTION = Object.freeze({
 });
 const DEFAULT_STOOL_THEME = Object.freeze({ legColor: '#1f1f1f' });
 
-const CHAIR_MODEL_URLS = [
-  'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/SheenChair/glTF-Binary/SheenChair.glb',
-];
-const CHAIR_GROUND_Y = -0.91 * MODEL_SCALE * STOOL_SCALE;
 const WEAPON_ANCHOR_X = SEAT_WIDTH * 0.47;
 const WEAPON_ANCHOR_Z = -SEAT_DEPTH * 0.2;
-// The imported Ludo rigs are fitted to Snake's larger table and chairs.
 const DEFAULT_SEATED_OPPONENT = {
   ...HUMAN_CHARACTER_OPTIONS[0],
   modelUrls: [READY_PLAYER_ME_MODEL_URL],
   preserveMaterials: true
 };
-const SEATED_HUMAN_TARGET_HEIGHT = BACK_HEIGHT * 2.42;
-const SEATED_HUMAN_VISUAL_SCALE_MULTIPLIER = 4.2;
-const SEATED_HUMAN_SEAT_Z_OFFSET = -SEAT_DEPTH * 0.42;
-const SEATED_HUMAN_SEAT_Y_OFFSET = -6.75 * MODEL_SCALE * STOOL_SCALE;
-const SEATED_HUMAN_FOOT_GROUND_CLEARANCE = -1.55 * MODEL_SCALE * STOOL_SCALE;
-const SELF_BOTTOM_HUMAN_EXTRA_Z_OFFSET = SEAT_DEPTH * 0.12;
-const TARGET_CHAIR_SIZE = new THREE.Vector3(1.3162499970197679, 1.9173749900311232, 1.7001562547683715).multiplyScalar(
-  CHAIR_SIZE_SCALE
-);
-const CHAIR_BOTTOM_TRIM_SCALE = 0.74;
-TARGET_CHAIR_SIZE.y *= 0.84;
-const TARGET_CHAIR_MIN_Y = -0.8570624993294478 * CHAIR_SIZE_SCALE + 0.07 * CHAIR_SIZE_SCALE;
-
 const POLYHAVEN_TEXTURE_CACHE = new Map();
 const SNAKE_TOKEN_PROTOTYPE_CACHE = { promise: null, pieces: null };
 const SNAKE_CAPTURE_VEHICLE_MODEL_CACHE = new Map();
@@ -187,7 +135,7 @@ const SNAKE_CAPTURE_POLYHAVEN_TEXTURE_ASSETS = Object.freeze({
   javelin: 'green_metal_rust',
   supportTruck: 'green_metal_rust'
 });
-const TARGET_CHAIR_CENTER_Z = -0.1553906416893005 * CHAIR_SIZE_SCALE;
+
 
 const PYRAMID_LEVELS = [8, 5, 3];
 const TARGET_PLAYABLE_TILES = 50;
@@ -204,12 +152,16 @@ const LEVEL_TILE_COUNTS = (() => {
 const BASE_LEVEL_TILES = PYRAMID_LEVELS[0];
 const TOTAL_BOARD_TILES = LEVEL_TILE_COUNTS.reduce((sum, count) => sum + count, 0);
 const RAW_BOARD_SIZE = 1.125;
-// Keep the table, seats and lens at Ludo scale; only shrink the Snake pyramid.
-const BOARD_PRESENTATION_SCALE = 0.9;
+// A ~60 cm square leaves a clear lane for each die and reserve piece.
+const BOARD_PRESENTATION_SCALE = 0.52;
 const BOARD_SCALE = 3.22 * ARENA_SCALE * BOARD_PRESENTATION_SCALE;
 const BOARD_FOOTPRINT_SCALE = BOARD_SCALE;
 const BOARD_DISPLAY_SIZE = RAW_BOARD_SIZE * BOARD_FOOTPRINT_SCALE;
 const BOARD_RADIUS = BOARD_DISPLAY_SIZE / 2;
+const PRECISE_BOARD_SCALE = RAW_BOARD_SIZE / 10.2;
+const BASE_DEPTH = 0.57 * PRECISE_BOARD_SCALE;
+const BOARD_FOOT_RISE = BASE_DEPTH * BOARD_SCALE;
+const BOARD_FOCUS_RISE = BOARD_FOOT_RISE + 1.2 * PRECISE_BOARD_SCALE * BOARD_SCALE;
 
 const TILE_GAP = 0.015;
 const TILE_SIZE = RAW_BOARD_SIZE / BASE_LEVEL_TILES;
@@ -241,8 +193,6 @@ const CAMERA_FAR = ARENA_CAMERA_DEFAULTS.far;
 const CAMERA_TARGET_LIFT = 0.028 * MODEL_SCALE;
 // Portrait framing calibration: aim the camera at the physical board surface center,
 // not above the table, so the Snake board center projects to the exact phone center.
-const BOARD_SURFACE_CENTER_LIFT = BOARD_SCALE * (((0.07 + 0.26) * RAW_BOARD_SIZE) / 10.2) - 0.01;
-const CAMERA_TARGET_EXTRA = (0.06 - 0.062) * MODEL_SCALE;
 const CAMERA_LOOK_TARGET_FORWARD_BIAS = -0.02 * 3.22 * ARENA_SCALE;
 const CAMERA_BASE_RADIUS = Math.max(SEATING_TABLE_RADIUS, BOARD_RADIUS);
 const CAM = {
@@ -283,34 +233,13 @@ const PYRAMID_LEVEL_GAP = TILE_SIZE * 0.12 * PYRAMID_HEIGHT_MULTIPLIER;
 
 
 function getSeatAngle(seatIndex, activePlayerCount = DEFAULT_PLAYER_COUNT) {
-  const fallbackAngle = Math.PI / 2 - SEAT_ROTATION_OFFSET - (seatIndex / activePlayerCount) * Math.PI * 2;
-  return CUSTOM_CHAIR_ANGLES[seatIndex] ?? fallbackAngle;
+  // Keep seat zero at the bottom and face the opponent in two-player games.
+  return Math.PI / 2 - seatIndex * 2 * Math.PI / Math.max(1, activePlayerCount);
 }
 
 function getSeatRadius(baseChairRadius, seatIndex = 0) {
   return baseChairRadius + (seatIndex === 0 ? SELF_BOTTOM_CHAIR_EXTRA_PUSHBACK : 0);
 }
-
-function measureMinYRelativeToParent(object) {
-  const parent = object?.parent;
-  if (!object?.isObject3D || !parent?.isObject3D) return null;
-  parent.updateMatrixWorld(true);
-  object.updateMatrixWorld(true);
-  const box = snakeParkingBounds(object);
-  if (!Number.isFinite(box.min.y)) return null;
-  return box.min.y - parent.getWorldPosition(new THREE.Vector3()).y;
-}
-
-function alignChairLegsToGround(chair) {
-  const group = chair?.group;
-  const model = chair?.model;
-  if (!group?.isObject3D || !model?.isObject3D) return;
-  const localMinY = measureMinYRelativeToParent(model);
-  if (!Number.isFinite(localMinY)) return;
-  group.position.y = CHAIR_GROUND_Y - localMinY;
-}
-
-
 
 const BOARD_TILE_HEIGHT = TILE_SIZE * 0.14 * PYRAMID_HEIGHT_MULTIPLIER;
 const TILE_SIDE_COLOR = new THREE.Color('#334155');
@@ -325,10 +254,8 @@ const BENTONITE_EXTRA_SHRINK = [0.85, 0.92];
 const TILE_100_SUPPORT_RADIUS = TILE_SIZE * 0.58;
 const TILE_100_SUPPORT_HEIGHT_EXTRA = TILE_SIZE * 0.25;
 
-const TOKEN_RADIUS_SCALE = 1.19;
-const TOKEN_SCALE_MULTIPLIER = 1.62;
-const TOKEN_RADIUS = TILE_SIZE * 0.3 * TOKEN_RADIUS_SCALE * TOKEN_SCALE_MULTIPLIER;
-const TOKEN_HEIGHT = 0.09 * TOKEN_SCALE_MULTIPLIER;
+const TOKEN_RADIUS = TILE_SIZE * 0.18;
+const TOKEN_HEIGHT = TILE_SIZE * 0.78;
 const CHESS_TOKEN_HEIGHT_SCALE = 1;
 const TOKEN_ACCENT_TARGET = new THREE.Color('#f8fafc');
 const TILE_LABEL_OFFSET = TILE_SIZE * 0.0012;
@@ -337,58 +264,11 @@ const TILE_EDGE_INSET = TILE_SIZE * 0.22;
 const GROUND_FLOOR_OUTWARD_SCALE = 1.08;
 const BASE_PLATFORM_EXTRA_MULTIPLIER = 1.72;
 const FIRST_LEVEL_PLATFORM_EXTRA = TILE_SIZE * 0.9;
-const TOKEN_MULTI_OCCUPANT_RADIUS = TILE_SIZE * 0.24 * TOKEN_RADIUS_SCALE * TOKEN_SCALE_MULTIPLIER;
+const TOKEN_MULTI_OCCUPANT_RADIUS = TILE_SIZE * 0.245;
 const DICE_PLAYER_EXTRA_OFFSET = TILE_SIZE * 1.8;
 const TOP_TILE_EXTRA_LEVELS = 1;
-const TOP_SEAT_TOKEN_REST_RAIL_INSET = TILE_SIZE * 0.02;
-const TOKEN_REST_RAIL_INSET_BY_SEAT = Object.freeze(new Array(DEFAULT_PLAYER_COUNT).fill(TOP_SEAT_TOKEN_REST_RAIL_INSET));
-const TOKEN_REST_MIN_RADIUS = BOARD_RADIUS + TILE_SIZE * 2.08;
-const TOKEN_REST_LATERAL_BY_SEAT = Object.freeze(new Array(DEFAULT_PLAYER_COUNT).fill(0));
-// Seat order: 0=bottom, 1=right, 2=top, 3=left (portrait screen orientation).
-// Pull bottom/side reserve tokens inwards so they sit on the wooden rim near each seat.
-const TOKEN_REST_EXTRA_RADIAL_BY_SEAT = Object.freeze([
-  -TILE_SIZE * 0.26,
-  -TILE_SIZE * 0.24,
-  -TILE_SIZE * 0.32,
-  -TILE_SIZE * 0.24
-]);
-const SEAT_RAIL_DICE_GAP = Math.max(DICE_SIZE * 0.95, TOKEN_RADIUS * 2.75);
-const SEAT_RAIL_SLOT_OFFSET = SEAT_RAIL_DICE_GAP * 0.16;
-const SEAT_RAIL_FORWARD_BIAS = TILE_SIZE * 0.08;
-// Seat-aware slot signs (portrait): 0=bottom, 1=right, 2=top, 3=left.
-const TOKEN_SLOT_SIDE_SIGN_BY_SEAT = Object.freeze([-1, 1, -1, 1]);
-const TOKEN_SLOT_LATERAL_NUDGE_BY_SEAT = Object.freeze([
-  TILE_SIZE * 0.08,
-  TILE_SIZE * 0.08,
-  TILE_SIZE * 0.08,
-  TILE_SIZE * 0.08
-]);
 // Slightly enlarge parked/capture weapon displays while per-model overrides keep AK47/FPS guns smaller.
 const WEAPON_DISPLAY_SIZE_MULTIPLIER = 1.72;
-
-// Portrait phone calibration (seat order: 0=bottom, 1=right, 2=top, 3=left).
-// Positive radial moves items visually toward each chair/edge on screen.
-const TOKEN_PORTRAIT_SCREEN_SHIFT_BY_SEAT = Object.freeze([
-  // Bottom seat (yellow): bottom-left marker near logo plate.
-  Object.freeze({ radial: TILE_SIZE * 0.18, lateral: TILE_SIZE * 0.64, y: TILE_SIZE * 0.5 }),
-  // Right seat (yellow): upper marker above side-center.
-  Object.freeze({ radial: TILE_SIZE * 0.08, lateral: -TILE_SIZE * 0.7, y: TILE_SIZE * 0.5 }),
-  // Top seat (yellow): push toward top player while nudging inward toward board center.
-  Object.freeze({ radial: TILE_SIZE * 0.52, lateral: -TILE_SIZE * 0.42, y: TILE_SIZE * 0.56 }),
-  // Left seat (yellow): upper marker above side-center.
-  Object.freeze({ radial: TILE_SIZE * 0.08, lateral: TILE_SIZE * 0.7, y: TILE_SIZE * 0.5 })
-]);
-// Portrait phone calibration: visually move only parked items for selected
-// seats higher on the screen without changing the side players' slots.
-const TOKEN_TOP_SCREEN_SHIFT_BY_SEAT = Object.freeze([
-  // Bottom/self player: lift the reserve token farther up from the bottom UI/logo area.
-  TILE_SIZE * 2.08,
-  0,
-  0,
-  0
-]);
-const PARKING_TOP_SCREEN_WORLD_SHIFT = TILE_SIZE * 0.78;
-const PARKING_VERTICAL_LIFT = TILE_SIZE * 0.08;
 
 const PAVEMENT_EXTRA_SCALE = 1.18;
 const PAVEMENT_THICKNESS = TILE_SIZE * 0.4;
@@ -443,12 +323,12 @@ const LANDSCAPE_CAMERA_TUNING = Object.freeze({
 const SHOW_BOARD_RAILS = false;
 const COIN_RAISE = TILE_SIZE * 0.24;
 const COIN_LOCAL_LIFT = TILE_SIZE * 0.05;
-const AVATAR_ANCHOR_HEIGHT = SEAT_THICKNESS / 2 + BACK_HEIGHT * 0.85;
+const AVATAR_ANCHOR_HEIGHT = CHAIR_BACK_HEIGHT * 0.85;
 
 const TEMP_SEAT_VECTOR = new THREE.Vector3();
 const TEMP_NDC_VECTOR = new THREE.Vector3();
 const DICE_CENTER_VECTOR = new THREE.Vector3();
-const BOARD_FRONT_VECTOR = new THREE.Vector3(0, 0, 1);
+
 
 
 
@@ -1745,25 +1625,13 @@ function prepareLoadedModel(model) {
   });
 }
 
-function fitChairModelToFootprint(model) {
+function fitFurniture(model, width, height, depth, floorY) {
+  const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
+  if (!(Math.min(size.x, size.y, size.z) > 0)) throw new Error('Empty furniture model');
+  model.scale.multiply(new THREE.Vector3(width / size.x, height / size.y, depth / size.z));
   const box = new THREE.Box3().setFromObject(model);
-  const size = box.getSize(new THREE.Vector3());
-  const targetMax = Math.max(TARGET_CHAIR_SIZE.x, TARGET_CHAIR_SIZE.y, TARGET_CHAIR_SIZE.z);
-  const currentMax = Math.max(size.x, size.y, size.z);
-  if (currentMax > 0) {
-    const scale = targetMax / currentMax;
-    model.scale.multiplyScalar(scale);
-  }
-
-  model.scale.y *= CHAIR_BOTTOM_TRIM_SCALE;
-  const scaledBox = new THREE.Box3().setFromObject(model);
-  const scaledCenter = scaledBox.getCenter(new THREE.Vector3());
-  const offset = new THREE.Vector3(
-    -scaledCenter.x,
-    TARGET_CHAIR_MIN_Y - scaledBox.min.y,
-    TARGET_CHAIR_CENTER_Z - scaledCenter.z
-  );
-  model.position.add(offset);
+  const center = box.getCenter(new THREE.Vector3());
+  model.position.add(new THREE.Vector3(-center.x, floorY - box.min.y, -center.z));
 }
 
 function extractChairMaterials(model) {
@@ -1827,76 +1695,12 @@ async function loadPolyhavenModel(assetId, renderer = null) {
   return root;
 }
 
-function fitTableModelToArena(model, tableThemeId = null) {
-  if (!model) return { surfaceY: TABLE_MODEL_TARGET_HEIGHT, radius: TABLE_RADIUS };
-  const box = new THREE.Box3().setFromObject(model);
-  const size = box.getSize(new THREE.Vector3());
-  const maxXZ = Math.max(size.x, size.z);
-  const targetHeight = TABLE_MODEL_TARGET_HEIGHT;
-  const targetDiameter =
-    TABLE_MODEL_TARGET_DIAMETER * TABLE_SIDE_EXPANSION_FACTOR * getTableWidthScale(tableThemeId);
-  const targetRadius = targetDiameter / 2;
-  const scaleY = size.y > 0 ? targetHeight / size.y : 1;
-  const scaleXZ = maxXZ > 0 ? targetDiameter / maxXZ : 1;
-  if (scaleY !== 1 || scaleXZ !== 1) {
-    model.scale.set(model.scale.x * scaleXZ, model.scale.y * scaleY, model.scale.z * scaleXZ);
-  }
-  if (TABLE_LEG_EXTENSION_FACTOR !== 1) {
-    const stretchedScaleY = model.scale.y * TABLE_LEG_EXTENSION_FACTOR;
-    model.scale.set(model.scale.x, stretchedScaleY, model.scale.z);
-  }
-  const scaledBox = new THREE.Box3().setFromObject(model);
-  const center = scaledBox.getCenter(new THREE.Vector3());
-  const topAfterStretch = scaledBox.max.y;
-  const topCorrection = targetHeight - topAfterStretch;
-  model.position.add(new THREE.Vector3(-center.x, -scaledBox.min.y + topCorrection, -center.z));
-  const recenteredBox = new THREE.Box3().setFromObject(model);
-  void recenteredBox;
-  const radius = targetRadius;
-  return {
-    surfaceY: targetHeight,
-    radius
-  };
+function fitTableModelToArena(model) {
+  // Keep both axes wide enough for the rotating board on narrow imports.
+  const diameter = TABLE_MODEL_TARGET_DIAMETER;
+  fitFurniture(model, diameter, TABLE_HEIGHT - FLOOR_Y, diameter, FLOOR_Y);
+  return { surfaceY: TABLE_HEIGHT, radius: diameter / 2 };
 }
-
-async function loadGltfChair(renderer = null) {
-  const loader = createConfiguredGLTFLoader(renderer);
-
-  let gltf = null;
-  let lastError = null;
-  for (const url of CHAIR_MODEL_URLS) {
-    try {
-      gltf = await loader.loadAsync(url);
-      break;
-    } catch (error) {
-      lastError = error;
-    }
-  }
-  if (!gltf) {
-    throw lastError || new Error('Failed to load chair model');
-  }
-
-  const model = gltf.scene || gltf.scenes?.[0];
-  if (!model) {
-    throw new Error('Chair model missing scene');
-  }
-
-  prepareLoadedModel(model);
-  fitChairModelToFootprint(model);
-
-  return {
-    chairTemplate: model,
-    materials: extractChairMaterials(model)
-  };
-}
-
-function getTableWidthScale(tableThemeId) {
-  const id = String(tableThemeId || '').toLowerCase();
-  if (!id) return 1;
-  if (id.includes('octagon')) return 1;
-  return 1.03;
-}
-
 
 function applyChairThemeMaterials(three, theme) {
   const mats = three?.chairMaterials;
@@ -1925,163 +1729,27 @@ function applyChairThemeMaterials(three, theme) {
   });
 }
 
-function disposeChairMaterials(materials) {
-  if (!materials) return;
-  const mats = [materials.seat, materials.leg, ...(materials.upholstery ?? []), ...(materials.metal ?? [])];
-  mats.forEach((mat) => {
-    if (!mat) return;
-    if (mat.map) mat.map.dispose?.();
-    if (mat.emissiveMap) mat.emissiveMap.dispose?.();
-    mat.dispose?.();
+function disposeFurniture(template) {
+  const resources = new Set();
+  template?.traverse(node => {
+    if (!node.isMesh) return;
+    resources.add(node.geometry);
+    for (const material of [node.material].flat()) {
+      for (const property of Object.values(material)) {
+        if (property?.isTexture) resources.add(property);
+      }
+      resources.add(material);
+    }
   });
+  resources.forEach(resource => resource?.dispose());
 }
 
 function createProceduralChair(theme) {
-  const seatMaterial = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(theme?.seatColor || DEFAULT_CHAIR_OPTION.primary),
-    roughness: 0.42,
-    metalness: 0.18
+  return buildArenaChair({
+    style: arenaChairStyle(theme.id), width: SEAT_WIDTH, depth: SEAT_DEPTH,
+    floorY: -SEAT_HEIGHT, seatY: 0, backHeight: CHAIR_BACK_HEIGHT,
+    seatColor: theme.seatColor, legColor: theme.legColor
   });
-  const legMaterial = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(theme?.legColor || DEFAULT_STOOL_THEME.legColor),
-    roughness: 0.55,
-    metalness: 0.38
-  });
-
-  const chair = new THREE.Group();
-
-  const seatMesh = new THREE.Mesh(new THREE.BoxGeometry(SEAT_WIDTH, SEAT_THICKNESS, SEAT_DEPTH), seatMaterial);
-  seatMesh.position.y = SEAT_THICKNESS / 2;
-  seatMesh.castShadow = true;
-  seatMesh.receiveShadow = true;
-  chair.add(seatMesh);
-
-  const backMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(SEAT_WIDTH * 0.96, BACK_HEIGHT, BACK_THICKNESS),
-    seatMaterial
-  );
-  backMesh.position.set(0, SEAT_THICKNESS / 2 + BACK_HEIGHT / 2, -SEAT_DEPTH / 2 + BACK_THICKNESS / 2);
-  backMesh.castShadow = true;
-  backMesh.receiveShadow = true;
-  chair.add(backMesh);
-
-  const armGeometry = new THREE.BoxGeometry(ARM_THICKNESS, ARM_HEIGHT, ARM_DEPTH);
-  const armOffsetX = SEAT_WIDTH / 2 - ARM_THICKNESS / 2;
-  const armOffsetY = SEAT_THICKNESS / 2 + ARM_HEIGHT / 2;
-  const armOffsetZ = -ARM_DEPTH / 2 + ARM_THICKNESS * 0.2;
-  const leftArm = new THREE.Mesh(armGeometry, seatMaterial);
-  leftArm.position.set(-armOffsetX, armOffsetY, armOffsetZ);
-  leftArm.castShadow = true;
-  leftArm.receiveShadow = true;
-  chair.add(leftArm);
-  const rightArm = new THREE.Mesh(armGeometry, seatMaterial);
-  rightArm.position.set(armOffsetX, armOffsetY, armOffsetZ);
-  rightArm.castShadow = true;
-  rightArm.receiveShadow = true;
-  chair.add(rightArm);
-
-  const legMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.16 * MODEL_SCALE * STOOL_SCALE, 0.2 * MODEL_SCALE * STOOL_SCALE, BASE_COLUMN_HEIGHT, 18),
-    legMaterial
-  );
-  legMesh.position.y = -SEAT_THICKNESS / 2 - BASE_COLUMN_HEIGHT / 2;
-  legMesh.castShadow = true;
-  legMesh.receiveShadow = true;
-  chair.add(legMesh);
-
-  const foot = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.32 * MODEL_SCALE * STOOL_SCALE, 0.32 * MODEL_SCALE * STOOL_SCALE, 0.08 * MODEL_SCALE, 24),
-    legMaterial
-  );
-  foot.position.y = legMesh.position.y - BASE_COLUMN_HEIGHT / 2 - 0.04 * MODEL_SCALE;
-  foot.castShadow = true;
-  foot.receiveShadow = true;
-  chair.add(foot);
-
-  return {
-    chairTemplate: chair,
-    materials: {
-      seat: seatMaterial,
-      leg: legMaterial,
-      upholstery: [seatMaterial],
-      metal: [legMaterial]
-    }
-  };
-}
-
-async function loadChairTemplate(theme, renderer = null) {
-  try {
-    if (theme?.source === 'polyhaven' && theme?.assetId) {
-      const polyhaven = await loadPolyhavenModel(theme.assetId, renderer);
-      fitChairModelToFootprint(polyhaven);
-      const mats = extractChairMaterials(polyhaven);
-      if (!theme?.preserveMaterials) {
-        applyChairThemeMaterials({ chairMaterials: mats }, theme);
-      }
-      return { chairTemplate: polyhaven, materials: mats };
-    }
-    const gltfChair = await loadGltfChair(renderer);
-    if (!theme?.preserveMaterials) {
-      applyChairThemeMaterials({ chairMaterials: gltfChair.materials }, theme);
-    }
-    return gltfChair;
-  } catch (error) {
-    console.error('Falling back to procedural chair', error);
-  }
-  return createProceduralChair(theme);
-}
-
-function createStraightArmrest(side, material) {
-  const sideSign = side === 'right' ? 1 : -1;
-  const group = new THREE.Group();
-
-  const baseHeight = SEAT_THICKNESS / 2;
-  const supportHeight = ARM_HEIGHT + SEAT_THICKNESS * 0.65;
-  const topLength = ARM_DEPTH * 1.1;
-  const topThickness = ARM_THICKNESS * 0.65;
-
-  const top = new THREE.Mesh(new THREE.BoxGeometry(ARM_THICKNESS * 0.95, topThickness, topLength), material);
-  top.position.set(0, baseHeight + supportHeight, -SEAT_DEPTH * 0.05);
-  top.castShadow = true;
-  top.receiveShadow = true;
-  group.add(top);
-
-  const createSupport = (zOffset) => {
-    const support = new THREE.Mesh(
-      new THREE.BoxGeometry(ARM_THICKNESS * 0.6, supportHeight, ARM_THICKNESS * 0.7),
-      material
-    );
-    support.position.set(0, baseHeight + supportHeight / 2, top.position.z + zOffset);
-    support.castShadow = true;
-    support.receiveShadow = true;
-    return support;
-  };
-
-  const frontSupport = createSupport(ARM_DEPTH * 0.4);
-  const rearSupport = createSupport(-ARM_DEPTH * 0.4);
-  group.add(frontSupport, rearSupport);
-
-  const sidePanel = new THREE.Mesh(
-    new THREE.BoxGeometry(ARM_THICKNESS * 0.45, supportHeight * 0.92, ARM_DEPTH * 0.85),
-    material
-  );
-  sidePanel.position.set(0, baseHeight + supportHeight * 0.46, top.position.z - ARM_DEPTH * 0.02);
-  sidePanel.castShadow = true;
-  sidePanel.receiveShadow = true;
-  group.add(sidePanel);
-
-  const handRest = new THREE.Mesh(
-    new THREE.BoxGeometry(ARM_THICKNESS * 0.7, topThickness * 0.7, topLength * 0.8),
-    material
-  );
-  handRest.position.set(0, top.position.y + topThickness * 0.45, top.position.z);
-  handRest.castShadow = true;
-  handRest.receiveShadow = true;
-  group.add(handRest);
-
-  group.position.set(sideSign * (SEAT_WIDTH / 2 + ARM_THICKNESS * 0.7), 0, 0);
-
-  return { group, meshes: [top, frontSupport, rearSupport, sidePanel, handRest] };
 }
 
 const easeInOut = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
@@ -2311,23 +1979,31 @@ export function computeDiceThrowLayout(board, seatIndex, count) {
   return result;
 }
 
-function attachSnakeSeatActor(model, chair, seatIndex) {
+function attachSnakeSeatActor(model, chair, seatIndex = 0) {
   const restored = createRestoredSeatedHumanActor(model, chair, {
-    seatHeight: SEAT_THICKNESS * 0.65,
-    seatedZOffset: SEATED_HUMAN_SEAT_Z_OFFSET + (seatIndex === 0 ? SELF_BOTTOM_HUMAN_EXTRA_Z_OFFSET : 0)
+    seatHeight: 0, seatedZOffset: SEATED_HUMAN_SEAT_Z_OFFSET
   });
   if (!restored) return null;
   const { actor, rig } = restored;
-  // Use Ludo's authored root placement, armrest pose and foot grounding.
-  actor.position.set(0, SEATED_HUMAN_SEAT_Y_OFFSET,
-    SEATED_HUMAN_SEAT_Z_OFFSET + (seatIndex === 0 ? SELF_BOTTOM_HUMAN_EXTRA_Z_OFFSET : 0));
   actor.rotation.set(0, 0, 0);
   applyLudoSeatedHumanPose(rig, 'idle', 1, 0, {}, { idleBreathAmp: 0 }, chair.userData.supportsArmrest !== false);
-  alignLudoHumanFeet(actor, rig);
+  // Foot bones are above the soles by a different amount on each rig.
+  // Measure the posed mesh once on attachment, never in the frame loop.
+  chair.updateWorldMatrix(true, true);
+  alignLudoHumanFeet(actor, rig, FLOOR_Y);
+  const soles = new THREE.Box3().setFromObject(actor, true).min.y;
+  const hips = chair.worldToLocal(rig.hips.getWorldPosition(new THREE.Vector3()));
+  if (Number.isFinite(soles)) actor.position.y += FLOOR_Y - soles;
+  actor.position.z += SEATED_HUMAN_SEAT_Z_OFFSET - hips.z;
+  // Update skinned meshes' inverse bind matrices before the first render.
+  actor.updateMatrixWorld(true);
+  // Turi already has a lap pose. Bring the opponents' hands inside the
+  // chair width before capturing the rest pose used after a die throw.
+  const interaction = createSnakeHumanInteraction(actor, { relaxArms: seatIndex !== 0 });
   const rest = [...rig.saved.keys()].map(bone => [bone, bone.position.clone(), bone.quaternion.clone()]);
   return {
     actor, rig, headScale: rig.head?.scale.clone(),
-    interaction: createSnakeHumanInteraction(actor, { relaxArms: false }),
+    interaction,
     diceHand: createLudoDiceHand(rig),
     reset() {
       rest.forEach(([bone, position, rotation]) => {
@@ -2337,6 +2013,19 @@ function attachSnakeSeatActor(model, chair, seatIndex) {
       actor.updateWorldMatrix(true, true);
     }
   };
+}
+
+// Frame all four reserve slots and the die at phone widths. On wide displays
+// use the short side, so switching cameras never leaves a tiny board.
+export function getSnakeOverheadDistance(aspect) {
+  if (!(aspect > 0)) return CAMERA_BASE_RADIUS * CAMERA_TOPDOWN_RADIUS_FACTOR;
+  const lane = TABLE_MODEL_TARGET_DIAMETER / 2 - 0.10 * UNITS_PER_METRE;
+  const halfFov = THREE.MathUtils.degToRad(CAMERA_FOV / 2);
+  return clamp(
+    lane / (Math.tan(halfFov) * Math.min(aspect, 1)) + BOARD_FOCUS_RISE,
+    CAMERA_BASE_RADIUS * CAMERA_TOPDOWN_MIN_RADIUS_FACTOR,
+    CAMERA_BASE_RADIUS * CAMERA_TOPDOWN_MAX_RADIUS_FACTOR
+  );
 }
 
 function fitSnakeSeatedView(head, _board, target, _aspect, eye) {
@@ -2826,10 +2515,10 @@ function buildArena(
 
   const venue = installTonPlayGramArena(scene, renderer, {
     game: 'Snake & Ladder',
-    radius: (AI_CHAIR_RADIUS + CHAIR_GLOBAL_PUSHBACK + TARGET_CHAIR_SIZE.z / 2) * 1.7,
-    unitsPerMetre: (SEATED_HUMAN_TARGET_HEIGHT * SEATED_HUMAN_VISUAL_SCALE_MULTIPLIER) / 1.78,
-    tableSize: [TABLE_RADIUS * 2, TABLE_RADIUS * 2],
-    floorY: CHAIR_BASE_HEIGHT + TARGET_CHAIR_MIN_Y
+    radius: (AI_CHAIR_RADIUS + SEAT_DEPTH / 2) * 1.7,
+    unitsPerMetre: UNITS_PER_METRE,
+    tableSize: [TABLE_MODEL_TARGET_DIAMETER, TABLE_MODEL_TARGET_DIAMETER],
+    floorY: FLOOR_Y
   });
 
   const arenaGroup = new THREE.Group();
@@ -2868,6 +2557,8 @@ function buildArena(
     clothOption,
     baseOption,
     includeBase: true,
+    floorY: FLOOR_Y,
+    flushPlayingSurface: true,
     topThicknessScale: TABLE_TOP_THICKNESS_SCALE,
     shapeOption,
     rotationY: 0
@@ -2882,45 +2573,35 @@ function buildArena(
   const initialCameraDistanceFactor = isPortrait
     ? PORTRAIT_INITIAL_CAMERA_DISTANCE_FACTOR
     : LANDSCAPE_INITIAL_CAMERA_DISTANCE_FACTOR;
-  const targetLift = isPortrait ? cameraTuning.targetLift : CAMERA_TARGET_LIFT;
-
   const boardGroup = new THREE.Group();
   boardGroup.scale.set(BOARD_FOOTPRINT_SCALE, BOARD_SCALE, BOARD_FOOTPRINT_SCALE);
-  const boardLookTarget = new THREE.Vector3(
-    0,
-    tableInfo.surfaceY + targetLift + CAMERA_TARGET_EXTRA,
-    CAMERA_LOOK_TARGET_FORWARD_BIAS
-  );
+  const boardLookTarget = new THREE.Vector3();
   const attachBoard = (info, group) => {
-    boardGroup.position.set(0, info.surfaceY - 0.0025, 0);
-    boardLookTarget.set(0, info.surfaceY + targetLift + CAMERA_TARGET_EXTRA, CAMERA_LOOK_TARGET_FORWARD_BIAS);
+    boardGroup.position.set(0, info.surfaceY + BOARD_FOOT_RISE, 0);
+    boardLookTarget.set(0, info.surfaceY + BOARD_FOCUS_RISE, CAMERA_LOOK_TARGET_FORWARD_BIAS);
     group.add(boardGroup);
-    boardGroup.userData.onTableChanged?.();
   };
   attachBoard(tableInfo, activeTableGroup);
 
   if (tableTheme?.source === 'polyhaven' && tableTheme?.assetId) {
     loadPolyhavenModel(tableTheme.assetId, renderer)
       .then((model) => {
-        if (!model || disposed) return;
-        const fitted = fitTableModelToArena(model, tableTheme?.id);
+        if (disposed) return disposeFurniture(model);
+        const fitted = fitTableModelToArena(model);
         const themed = new THREE.Group();
         themed.add(model);
         activeTableGroup.remove(boardGroup);
         tableRoot.remove(activeTableGroup);
+        tableInfo.dispose?.();
         activeTableGroup = themed;
         tableRoot.add(activeTableGroup);
-        tableInfo = { ...fitted, group: themed, themeId: tableTheme.id };
+        tableInfo = { ...fitted, group: themed, themeId: tableTheme.id, dispose: () => disposeFurniture(model) };
         attachBoard(tableInfo, activeTableGroup);
       })
       .catch(() => {});
   }
 
-  const chairRadius =
-    SEATING_TABLE_RADIUS +
-    SEAT_DEPTH / 2 +
-    AI_CHAIR_GAP +
-    CHAIR_GLOBAL_PUSHBACK;
+  const chairRadius = AI_CHAIR_RADIUS;
   const camera = new THREE.PerspectiveCamera(CAM.fov, 1, CAM.near, CAM.far);
   const cameraSeatAngle = Math.PI / 2;
   const cameraBackOffset = cameraTuning.backOffset;
@@ -2970,8 +2651,14 @@ function buildArena(
     const w = Math.max(1, host.clientWidth);
     const h = Math.max(1, host.clientHeight);
     renderer.setSize(w, h, false);
+    const oldAspect = camera.aspect;
     camera.aspect = w / h || 1;
     camera.updateProjectionMatrix();
+    if (oldAspect !== camera.aspect && controls.maxPolarAngle === CAMERA_TOPDOWN_MAX_POLAR) {
+      const zoom = camera.position.distanceTo(controls.target) / getSnakeOverheadDistance(oldAspect);
+      camera.position.sub(controls.target).setLength(getSnakeOverheadDistance(camera.aspect) * zoom).add(controls.target);
+      controls.update();
+    }
     if (!initial) return;
     const tableSpan = SEATING_TABLE_RADIUS * 2.6;
     const boardSpan = RAW_BOARD_SIZE * BOARD_SCALE * 1.6;
@@ -2991,6 +2678,7 @@ function buildArena(
   cameraRef.current = camera;
 
   const chairTheme = {
+    id: stoolTheme.id,
     seatColor: stoolTheme.seatColor || stoolTheme.primary || chairOption.primary,
     legColor: stoolTheme.legColor || chairOption.legColor || DEFAULT_STOOL_THEME.legColor,
     primary: stoolTheme.primary || stoolTheme.seatColor,
@@ -3002,7 +2690,6 @@ function buildArena(
   };
   const initialChair = createProceduralChair(chairTheme);
   let chairTemplate = initialChair.chairTemplate;
-  let chairMaterials = initialChair.materials;
   const chairs = [];
   const activePlayerCount = clamp(Math.trunc(Number(playerCount) || 0), 0, DEFAULT_PLAYER_COUNT);
   const refreshChairInstances = () => {
@@ -3014,14 +2701,13 @@ function buildArena(
         const model = chairTemplate.clone(true);
         chair.group.add(model);
         chair.model = model;
-        // Match Ludo: chair roots retain the authored seat height.
       }
     });
   };
   for (let i = 0; i < activePlayerCount; i += 1) {
     const angle = getSeatAngle(i, activePlayerCount);
     const forward = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
-    const seatRadius = getSeatRadius(AI_CHAIR_RADIUS + CHAIR_GLOBAL_PUSHBACK, i);
+    const seatRadius = getSeatRadius(AI_CHAIR_RADIUS, i);
     const seatPos = forward.clone().multiplyScalar(seatRadius);
     seatPos.y = CHAIR_BASE_HEIGHT;
     const group = new THREE.Group();
@@ -3044,22 +2730,23 @@ function buildArena(
 
     arenaGroup.add(group);
     const chair = { group, anchor: avatarAnchor, model: chairModel, weaponAnchor };
-    // Match Ludo: chair roots retain the authored seat height.
     chairs.push(chair);
   }
 
-  loadChairTemplate(chairTheme, renderer)
-    .then((nextBuild) => {
-      if (!nextBuild || disposed) return;
-      const prevMaterials = chairMaterials;
-      chairTemplate = nextBuild.chairTemplate;
-      chairMaterials = nextBuild.materials;
-      applyChairThemeMaterials({ chairMaterials }, chairTheme);
+  // Only replace the local chair if the player explicitly selected an import.
+  if (chairTheme.source === 'polyhaven' && chairTheme.assetId) {
+    loadPolyhavenModel(chairTheme.assetId, renderer).then(model => {
+      if (disposed) return disposeFurniture(model);
+      fitFurniture(model, SEAT_WIDTH, SEAT_HEIGHT + CHAIR_BACK_HEIGHT, SEAT_DEPTH, -SEAT_HEIGHT);
+      if (!chairTheme.preserveMaterials) {
+        applyChairThemeMaterials({ chairMaterials: extractChairMaterials(model) }, chairTheme);
+      }
+      const previous = chairTemplate;
+      chairTemplate = model;
       refreshChairInstances();
-      if (prevMaterials !== chairMaterials) disposeChairMaterials(prevMaterials);
-    })
-    .catch(() => {});
-
+      disposeFurniture(previous);
+    }).catch(() => {}); // The local, fitted chair remains available offline.
+  }
 
   const seatedActors = new Map();
   const loadAvatar = option => loadSeatedHumanTemplate({
@@ -3101,7 +2788,7 @@ function buildArena(
       actor.removeFromParent();
     });
     seatedActors.clear();
-    disposeChairMaterials(chairMaterials);
+    disposeFurniture(chairTemplate);
     chairs.forEach(({ group }) => {
       group.parent?.remove(group);
     });
@@ -3156,7 +2843,7 @@ function buildSnakeBoard(
 
   const tileMeshes = new Map();
   const indexToPosition = new Map();
-  const preciseBoardScale = (BASE_LEVEL_TILES * TILE_SIZE) / 10.2;
+  const preciseBoardScale = PRECISE_BOARD_SCALE;
   const tileHeight = 0.26 * preciseBoardScale;
 
   const labelGroup = new THREE.Group();
@@ -3225,31 +2912,21 @@ function buildSnakeBoard(
     levelDimensions[0].sizeX * 1.03,
     0.42 * preciseBoardScale,
     levelDimensions[0].sizeZ * 1.03,
-    -0.36 * preciseBoardScale,
+    -BASE_DEPTH + 0.21 * preciseBoardScale,
     PYRAMID_CONCRETE_BASE
   );
   addLayer(levelDimensions[0].sizeX, 0.24 * preciseBoardScale, levelDimensions[0].sizeZ, -0.05 * preciseBoardScale, PYRAMID_WALL_DARK);
-  addLayer(
-    levelDimensions[1].sizeX * UPPER_FLOOR_SIDE_SCALE,
-    0.24 * preciseBoardScale,
-    levelDimensions[1].sizeZ * UPPER_FLOOR_SIDE_SCALE,
-    0.76 * preciseBoardScale,
-    PYRAMID_CONCRETE_SHADOW
+  // Join the tiers at their exact elevations. A tile's rising tread has
+  // its own riser, so the spiral stays supported from every camera angle.
+  const floors = [0.07, 0.88 + LEVEL_ONE_TILE_VERTICAL_OFFSET, 1.66 + LEVEL_TWO_TILE_VERTICAL_OFFSET,
+    2.46 + LEVEL_TWO_TILE_VERTICAL_OFFSET - 0.13].map(y => y * preciseBoardScale);
+  const tier = (level, width, depth, color) => addLayer(
+    width * UPPER_FLOOR_SIDE_SCALE, floors[level] - floors[level - 1], depth * UPPER_FLOOR_SIDE_SCALE,
+    (floors[level] + floors[level - 1]) / 2, color
   );
-  addLayer(
-    levelDimensions[2].sizeX * UPPER_FLOOR_SIDE_SCALE,
-    0.24 * preciseBoardScale,
-    levelDimensions[2].sizeZ * UPPER_FLOOR_SIDE_SCALE,
-    1.54 * preciseBoardScale,
-    PYRAMID_WALL_LIGHT
-  );
-  addLayer(
-    levelDimensions[2].sizeX * 0.62 * UPPER_FLOOR_SIDE_SCALE,
-    0.24 * preciseBoardScale,
-    levelDimensions[2].sizeZ * 0.44 * UPPER_FLOOR_SIDE_SCALE,
-    2.22 * preciseBoardScale,
-    PYRAMID_CONCRETE_ACCENT
-  );
+  tier(1, levelDimensions[1].sizeX, levelDimensions[1].sizeZ, PYRAMID_CONCRETE_SHADOW);
+  tier(2, levelDimensions[2].sizeX, levelDimensions[2].sizeZ, PYRAMID_WALL_LIGHT);
+  tier(3, levelDimensions[2].sizeX * 0.62, levelDimensions[2].sizeZ * 0.44, PYRAMID_CONCRETE_ACCENT);
   const spiralPathMaterial = new THREE.MeshStandardMaterial({
     color: SPIRAL_PATH_COLOR,
     roughness: 0.42,
@@ -3273,15 +2950,17 @@ function buildSnakeBoard(
       ? SPIRAL_REFERENCE_COLORS[(tileSpec.id - 1) % SPIRAL_REFERENCE_COLORS.length]
       : new THREE.Color(tileSpec.color);
     const materialSet = createTileMaterialSet(baseColor, boardTheme);
+    const baseY = floors[tileSpec.id >= 49 ? 3 : getTileLevelById(tileSpec.id)];
+    const treadY = tileSpec.y + tileHeight / 2;
     const tileGeo = makeRoundedBoxGeometry(
       tileSpec.size,
-      tileHeight,
+      treadY - baseY,
       tileSpec.size,
       Math.min(tileSpec.size, tileHeight) * 0.12,
       5
     );
     const tile = new THREE.Mesh(tileGeo, materialSet.materials);
-    tile.position.set(tileSpec.x, tileSpec.y, tileSpec.z);
+    tile.position.set(tileSpec.x, (treadY + baseY) / 2, tileSpec.z);
     tile.castShadow = true;
     tile.receiveShadow = true;
     tile.userData.index = tileSpec.id;
@@ -3470,7 +3149,7 @@ function buildSnakeBoard(
 
   if (boardLookTarget) {
     boardGroup.updateMatrixWorld(true);
-    const bounds = new THREE.Box3().setFromObject(boardRoot);
+    const bounds = new THREE.Box3().setFromObject(boardRotationRoot);
     const center = new THREE.Vector3();
     bounds.getCenter(center);
     const targetY = Number.isFinite(boardLookTarget.y) ? boardLookTarget.y : center.y;
@@ -3526,51 +3205,16 @@ function updateTilesHighlight(tileMeshes, highlight, trail, highlightColors = DE
   }
 }
 
-function getSeatRailLayout(board, seatIndex, fallbackRadiusOffset = 0, customInset = null) {
-  const anchor = board?.seatAnchors?.[seatIndex];
-  const boardLookTarget = board?.boardLookTarget;
-  const boardRoot = board?.boardRoot;
-  if (!anchor || !boardLookTarget || !boardRoot) return null;
-
-  const seatWorld = new THREE.Vector3();
-  anchor.getWorldPosition(seatWorld);
-  const seatDirection = seatWorld.clone().sub(boardLookTarget).setY(0);
-  if (seatDirection.lengthSq() < 0.0001) return null;
-  seatDirection.normalize();
-  const lateral = new THREE.Vector3(-seatDirection.z, 0, seatDirection.x);
-  const tableInfo = board?.tableInfo;
-  const outerRadius = tableInfo?.getOuterRadius?.(seatDirection);
-  const innerRadius = tableInfo?.getInnerRadius?.(seatDirection);
-  const fallbackInner = BOARD_RADIUS + TILE_SIZE * 1.05;
-  const fallbackOuter = TOKEN_REST_MIN_RADIUS + TILE_SIZE * 0.95;
-  const rimInner = Number.isFinite(innerRadius) ? innerRadius : fallbackInner;
-  const rimOuter = Number.isFinite(outerRadius) ? outerRadius : fallbackOuter;
-  const rimMin = Math.min(rimInner, rimOuter);
-  const rimMax = Math.max(rimInner, rimOuter);
-
-  // Keep parked items on the wooden rim (not on chairs), centered in portrait.
-  const rimBlendBySeat = [0.58, 0.56, 0.52, 0.56];
-  let restRadius = rimMin + (rimMax - rimMin) * (rimBlendBySeat[seatIndex] ?? 0.56);
-  restRadius += TOKEN_REST_EXTRA_RADIAL_BY_SEAT[seatIndex] ?? 0;
-
-  const inset = Number.isFinite(customInset)
-    ? customInset
-    : TOKEN_REST_RAIL_INSET_BY_SEAT[seatIndex] ?? 0;
-  restRadius -= inset * 0.08;
-  restRadius += fallbackRadiusOffset * 0.25;
-  restRadius = THREE.MathUtils.clamp(restRadius, rimMin + 0.04, rimMax - 0.05);
-
-  const railSpread = TOKEN_REST_LATERAL_BY_SEAT[seatIndex] ?? 0;
-  const railWorld = boardLookTarget
-    .clone()
-    .addScaledVector(seatDirection, restRadius)
-    .addScaledVector(lateral, railSpread)
-    .addScaledVector(seatDirection, -SEAT_RAIL_FORWARD_BIAS);
-  const railLocal = railWorld.clone();
-  boardRoot.worldToLocal(railLocal);
-  const railHeightY = TOKEN_HEIGHT * 0.28;
-  railLocal.y = railHeightY;
-  return { railLocal, railHeightY, seatDirection, lateral };
+function getReservePosition(boardRoot, anchor, tableInfo) {
+  if (!boardRoot || !anchor) return null;
+  const center = boardRoot.getWorldPosition(new THREE.Vector3());
+  const outward = anchor.getWorldPosition(new THREE.Vector3()).sub(center).setY(0).normalize();
+  const side = new THREE.Vector3(-outward.z, 0, outward.x);
+  const edge = tableInfo?.getOuterRadius?.(outward) ?? tableInfo?.radius ?? TABLE_MODEL_TARGET_DIAMETER / 2;
+  const world = center.addScaledVector(outward, Math.min(edge - 0.10, 0.52 * UNITS_PER_METRE))
+    .addScaledVector(side, 0.11 * UNITS_PER_METRE);
+  world.y = (tableInfo?.surfaceY ?? TABLE_HEIGHT) + 0.001;
+  return boardRoot.worldToLocal(world);
 }
 
 function updateTokens(
@@ -3587,7 +3231,6 @@ function updateTokens(
     tokenShape = null,
     tokenPrototypes = null,
     seatAnchors = [],
-    boardLookTarget = null,
     boardRoot = null,
     tableInfo = null
   } = {}
@@ -3836,10 +3479,11 @@ function updateTokens(
       let offsetX = 0;
       let offsetZ = 0;
       if (occupantCount > 1) {
-        const radius = Math.min(TOKEN_MULTI_OCCUPANT_RADIUS, TOKEN_RADIUS * 1.15);
+        const radius = TOKEN_MULTI_OCCUPANT_RADIUS;
         const offsetIndex = tilePlayers.indexOf(index);
         const indexForAngle = offsetIndex >= 0 ? offsetIndex : 0;
-        const angle = (indexForAngle / occupantCount) * Math.PI * 2;
+        // Four pawns use the four corners of the square tile.
+        const angle = (indexForAngle / occupantCount) * Math.PI * 2 + (occupantCount === 4 ? Math.PI / 4 : 0);
         offsetX = Math.cos(angle) * radius;
         offsetZ = Math.sin(angle) * radius;
       }
@@ -3851,28 +3495,7 @@ function updateTokens(
       worldPos = baseVector;
     } else {
       if (Number.isFinite(seatIndex)) {
-        const railLayout = getSeatRailLayout(
-          { seatAnchors, boardLookTarget, boardRoot, tableInfo },
-          seatIndex
-        );
-        if (railLayout) {
-          const sideSign = TOKEN_SLOT_SIDE_SIGN_BY_SEAT[seatIndex] ?? (seatIndex % 2 === 0 ? -1 : 1);
-          const lateralNudge = TOKEN_SLOT_LATERAL_NUDGE_BY_SEAT[seatIndex] ?? 0;
-          const portraitShift = TOKEN_PORTRAIT_SCREEN_SHIFT_BY_SEAT[seatIndex] ?? null;
-          worldPos = railLayout.railLocal
-            .clone()
-            .addScaledVector(railLayout.lateral, sideSign * SEAT_RAIL_SLOT_OFFSET + lateralNudge);
-          if (portraitShift) {
-            worldPos
-              .addScaledVector(railLayout.seatDirection, portraitShift.radial ?? 0)
-              .addScaledVector(railLayout.lateral, portraitShift.lateral ?? 0);
-          }
-          worldPos.addScaledVector(
-            BOARD_FRONT_VECTOR,
-            -(PARKING_TOP_SCREEN_WORLD_SHIFT + (TOKEN_TOP_SCREEN_SHIFT_BY_SEAT[seatIndex] ?? 0))
-          );
-          worldPos.y = railLayout.railHeightY + (portraitShift?.y ?? 0) + PARKING_VERTICAL_LIFT;
-        }
+        worldPos = getReservePosition(boardRoot, seatAnchors[seatIndex], tableInfo);
       }
       if (!worldPos) {
         const fallbackIndex = Number.isFinite(rawPosition) ? rawPosition : 0;
@@ -3887,6 +3510,7 @@ function updateTokens(
     }
 
     if (!token.userData.isSliding && worldPos) {
+      token.scale.setScalar(occupancy.get(rawPosition)?.length > 1 ? 0.52 : 1);
       token.position.copy(worldPos);
     }
   });
@@ -5024,6 +4648,8 @@ export default function SnakeBoard3D({
   appearance = {},
   appearanceKey,
   frameRate = 90,
+  soundEnabled = true,
+  onVictoryCheer,
   cameraViewMode = '3d',
   camera2dTilt = 0.2,
   cameraResetKey = 0,
@@ -5047,6 +4673,8 @@ export default function SnakeBoard3D({
   const seatCallbackRef = useRef(null);
   const diceAnchorCallbackRef = useRef(null);
   const diceTapCallbackRef = useRef(null);
+  const victoryCheerRef = useRef(null);
+  victoryCheerRef.current = soundEnabled ? onVictoryCheer : null;
   const lastSeatPositionsRef = useRef([]);
   const lastDiceAnchorRef = useRef(null);
   const cameraRestoreRef = useRef(null);
@@ -5669,7 +5297,7 @@ export default function SnakeBoard3D({
       }
       const topDownTarget = boardLookTarget.clone();
       topDownTarget.y = board?.tableInfo?.surfaceY ?? boardLookTarget.y;
-      const topDownDistance = CAMERA_BASE_RADIUS * CAMERA_TOPDOWN_RADIUS_FACTOR;
+      const topDownDistance = getSnakeOverheadDistance(camera.aspect);
       const topDownPosition = topDownTarget.clone().add(new THREE.Vector3(0, topDownDistance, 0.0001));
       const clampedTopDownPosition = topDownPosition.clone().sub(topDownTarget);
       const spherical = new THREE.Spherical().setFromVector3(clampedTopDownPosition);
@@ -5763,7 +5391,6 @@ export default function SnakeBoard3D({
       tokenShape,
       tokenPrototypes: board.tokenPrototypes,
       seatAnchors: board.seatAnchors,
-      boardLookTarget: board.boardLookTarget,
       boardRoot: board.root,
       tableInfo: board.tableInfo
     });
@@ -5890,7 +5517,9 @@ export default function SnakeBoard3D({
           token.scale.copy(originalScale);
           token.position.copy(endBase);
           board.cameraDirector?.finish(cameraShotId, now, 900);
-          if (slide.type === 'ladder' || slide.to === 100) board.venue.cheer();
+          const finished = slide.to === TOTAL_BOARD_TILES;
+          if (slide.type === 'ladder' || finished) board.venue.cheer();
+          if (finished) victoryCheerRef.current?.();
           onSlideComplete?.(slide.id, true);
           return true;
         }
@@ -6067,7 +5696,7 @@ export default function SnakeBoard3D({
 export {
   makeDice as createSnakeDie, getDiceOrientationQuaternion, attachSnakeSeatActor, fitSnakeSeatedView,
   createDiceRollAnimation as createSnakeDiceRollAnimation,
-  buildSnakeBoard as createSnakeBoardScene,
+  buildArena as createSnakeArena, buildSnakeBoard as createSnakeBoardScene,
   updateTokens as updateSnakeBoardTokens,
   updateSeatWeaponDisplays as updateSnakeSeatWeapons,
   updateLadders as updateSnakeBoardLadders,
@@ -6075,8 +5704,8 @@ export {
 };
 // Shared review data from the production portrait camera configuration.
 export function getSnakePortraitCameraState() {
-  const target = new THREE.Vector3(0, TABLE_HEIGHT + PORTRAIT_CAMERA_TUNING.targetLift + CAMERA_TARGET_EXTRA, CAMERA_LOOK_TARGET_FORWARD_BIAS);
-  const chairRadius = SEATING_TABLE_RADIUS + SEAT_DEPTH / 2 + AI_CHAIR_GAP + CHAIR_GLOBAL_PUSHBACK;
+  const target = new THREE.Vector3(0, TABLE_HEIGHT + BOARD_FOCUS_RISE, CAMERA_LOOK_TARGET_FORWARD_BIAS);
+  const chairRadius = AI_CHAIR_RADIUS;
   const z = chairRadius + PORTRAIT_CAMERA_TUNING.backOffset - PORTRAIT_CAMERA_TUNING.forwardOffset;
   const y = TABLE_HEIGHT + PORTRAIT_CAMERA_TUNING.heightOffset + CAMERA_EXTRA_LIFT;
   const polar = clamp(Math.atan2(z, y - target.y), CAM.phiMin, CAM.phiMax);
@@ -6086,11 +5715,12 @@ export function getSnakePortraitCameraState() {
 }
 export const SNAKE_SCENE_DIMENSIONS = Object.freeze({
   humanHeight: SEATED_HUMAN_TARGET_HEIGHT, humanScale: SEATED_HUMAN_VISUAL_SCALE_MULTIPLIER,
-  humanSeatOffset: SEATED_HUMAN_SEAT_Z_OFFSET + SELF_BOTTOM_HUMAN_EXTRA_Z_OFFSET,
+  humanSeatOffset: SEATED_HUMAN_SEAT_Z_OFFSET,
+  unitsPerMetre: UNITS_PER_METRE, floorY: FLOOR_Y, boardFootRise: BOARD_FOOT_RISE, boardFocusRise: BOARD_FOCUS_RISE,
   boardScale: BOARD_SCALE, footprintScale: BOARD_FOOTPRINT_SCALE,
   tileSize: TILE_SIZE, tokenHeight: TOKEN_HEIGHT, diceSize: DICE_SIZE,
   tableHeight: TABLE_HEIGHT, tableRadius: TABLE_RADIUS, tableVisualScale: TABLE_VISUAL_SCALE, topThicknessScale: TABLE_TOP_THICKNESS_SCALE,
-  chairRadius: AI_CHAIR_RADIUS + CHAIR_GLOBAL_PUSHBACK,
-  bottomChairExtra: CHAIR_TABLE_CLEARANCE, seatClearance: CHAIR_TABLE_CLEARANCE, chairBaseHeight: CHAIR_BASE_HEIGHT,
-  seatHeight: SEAT_THICKNESS * 0.65, avatarAnchorHeight: AVATAR_ANCHOR_HEIGHT
+  chairRadius: AI_CHAIR_RADIUS,
+  bottomChairExtra: SELF_BOTTOM_CHAIR_EXTRA_PUSHBACK, seatClearance: SELF_BOTTOM_CHAIR_EXTRA_PUSHBACK, chairBaseHeight: CHAIR_BASE_HEIGHT,
+  seatHeight: 0, chairDepth: SEAT_DEPTH, avatarAnchorHeight: AVATAR_ANCHOR_HEIGHT
 });

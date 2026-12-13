@@ -51,7 +51,7 @@ export function startContact(stage, firstStop) {
     respite: 0, releasedId: -1, alert: false, pressedIn: false, alertRest: 0, approachId: -1, approachTime: 0,
     marcherIndex: -1, marcherRisk: 0, marcherTug: 0, marcherEffort: 0,
     attending: -1, detained: 0, recovery: 0,
-    phase: 'idle', marcherPhase: 'idle', ownerId: -1, attendingId: -1, marcherId: -1,
+    phase: 'idle', marcherPhase: 'idle', stepX:0, stepZ:0, ownerId: -1, attendingId: -1, marcherId: -1,
     cohesion: 0, tension: 0,
     followers: Array.from({ length: crowdSize }, (_, i) => ({
       ...actor(i + formation.members.length + supportSlots.length, 'marcher'),
@@ -272,6 +272,7 @@ function resist(s, officer, dt) {
 
 function releaseMarcher(c) {
   c.attending = c.attendingId = c.marcherIndex = c.marcherId = -1;
+  c.stepX = c.stepZ = 0;
   c.marcherPhase = 'idle';
   c.marcherRisk = c.marcherTug = c.marcherEffort = 0;
 }
@@ -429,7 +430,11 @@ function contestMarcher(s, a, p, before) {
   // Close a small gap with equal and opposite motion, keeping normal
   // collision and street constraints in charge of the next movement.
   const dx = p.x-a.x, dz = p.z-a.z;
-  const stretch = Math.max(0,Math.hypot(dx,dz) - .93);
+  const gap = Math.hypot(dx,dz);
+  const pace = c.marcherPhase === 'hold' ? (.23 + .57*c.marcherTug)/Math.max(.6,gap) : 0;
+  c.stepX = -dx*pace;
+  c.stepZ = -dz*pace;
+  const stretch = Math.max(0,gap - .93);
   const pull = stretch * gain * (9 + 5*c.marcherTug);
   a.vx += dx*pull;
   a.vz += dz*pull;

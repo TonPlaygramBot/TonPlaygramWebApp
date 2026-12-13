@@ -12,13 +12,13 @@ import {
 const bundle = await build({
   stdin: {
     contents: `export * from './courtRead'; export {holdOffset} from './athlete';
-      export {TennisAudio} from './audio'; export {buildStadium} from './stadium';
+      export {TennisAudio,courtMix} from './audio'; export {buildStadium} from './stadium';
       export {Group,Mesh} from 'three'; export {TennisRenderer} from './render'; export {athleteUrl} from './assetLoader';`,
     resolveDir: fileURLToPath(new URL('../webapp/src/games/tennis', import.meta.url))
   },
   bundle: true, platform: 'node', format: 'esm', write: false
 });
-const { incomingBounce, placementGuide, launchSpeed, nextSwingId, holdOffset, TennisAudio,
+const { incomingBounce, placementGuide, launchSpeed, nextSwingId, holdOffset, TennisAudio, courtMix,
   buildStadium, Group, Mesh, TennisRenderer, athleteUrl } = await import('data:text/javascript;base64,' +
     Buffer.from(bundle.outputFiles[0].text).toString('base64'));
 
@@ -168,4 +168,20 @@ test('online seat assignment moves the decoded Turi rig, disposes the previous o
   assert.equal(actors[1].hoop.color.getHex(),0xdcff47);
   assert.equal(actors[0].hoop.color.getHex(),0xff8168);
   assert.deepEqual(loads,[0]);
+});
+
+
+test('positional court audio follows the local end and only plays one sound per contact',()=>{
+  const right=courtMix(0,{x:3,z:11});
+  assert.ok(right.pan>0);
+  assert.deepEqual(courtMix(1,{x:-3,z:-11}),right);
+  const far=courtMix(0,{x:-3,z:-11});
+  assert.ok(far.gain<right.gain && far.pan<0);
+  const audio=new TennisAudio(), contacts=[];
+  audio.sample=(name,rate,position)=>contacts.push([name,position]);
+  const state=createMatch();
+  const events=[{type:'serve',seat:0,id:1,label:'flat'},{type:'bounce',seat:0,id:2,label:''}];
+  audio.events(events,'grass',state);
+  audio.events(events,'grass',state);
+  assert.deepEqual(contacts,[['hit',state.players[0]],['bounce',state.ball]]);
 });

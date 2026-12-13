@@ -197,6 +197,7 @@ function buildMarch(
   street.add(scene,karts.group);
   scene.add(turi.group);
   let arcade: ReturnType<typeof createArcadeEffects> | undefined;
+  let carried: March['duel']['player'] | undefined;
   let inkArc: ReturnType<typeof createInkArc> | undefined;
   let surge: ReturnType<typeof createSurgeFX> | undefined;
   let obstacles: ReturnType<typeof createStreetObstaclesView> | undefined;
@@ -556,13 +557,15 @@ function buildMarch(
       }
       truckShadows.white.visible = truckShadows.black.visible = fleet.white.visible = fleet.black.visible = false;
       festivalGlow.group.visible = false;
-      turi.group.visible = !first;
+      const carrying = t.kit && !driving && !march.contact.risk && session.camera.kind !== 'overview' &&
+        session.camera.kind !== 'spectator' && !(t.traffic.hit > 0) && !march.stagger;
+      turi.group.visible = !first || !!carrying;
       turi.group.position.set(p.x,t.y + rise,p.z);
       const car = t.traffic.car;
       const stamp = car && t.traffic.hit > 0;
       const facing = stamp ? Math.atan2(p.x-car.x,p.z-car.z) : session.playerYaw;
       const angle = facing - turi.group.rotation.y;
-      if (driving) turi.group.rotation.y = facing;
+      if (driving || first) turi.group.rotation.y = facing;
       else turi.group.rotation.y += Math.atan2(Math.sin(angle),Math.cos(angle)) * (1-Math.exp(-14*dt));
       turi.wear(march.equipped);
       const last = bag?.marks.at(-1);
@@ -570,7 +573,18 @@ function buildMarch(
       const cheer = last?.kind==='cheer';
       turi.animate(dt,Math.min(1,Math.hypot(p.vx,p.vz)/7.6),!cheer && markAge<.65,false,
         stamp ? .2+(.52-t.traffic.hit)*1.4 : -1,cheer && markAge<1.5 ? markAge : -1,-1,calm,-1,first,march.contact.risk,-1,false,0,march.feedback,t.care);
-      turi.arcade(march.duel.player,calm,0,march.contact);
+      if (carrying) {
+        // Pose the existing rig, without mutating the inactive encounter.
+        carried ??= { ...march.duel.player };
+        Object.assign(carried,march.duel.player);
+        carried.selected = t.kit;
+        carried.facing = -turi.group.rotation.y;
+        turi.arcade(carried,calm,0,march.contact);
+        arcade ??= createArcadeEffects();
+        if (arcade.group.parent !== journey) journey.add(arcade.group);
+        arcade.group.position.y = t.y + rise;
+        arcade.carry(p,carried,march.duel.pebbles,calm);
+      } else turi.arcade(march.duel.player,calm,0,march.contact);
       markers.update(t, p, time, calm);
       const eye = driving && t.ride?.rear ? {...session.camera,yaw:session.camera.yaw+Math.PI} : session.camera;
       positionCamera(eye, camera, focus, p, car ? [car] : []);
@@ -1069,10 +1083,8 @@ function buildMarch(
       obstacles.update(march,calm);
     }
     if (play && (equipped || duel.engaged || duel.walls.length > 0)) {
-      if (!arcade) {
-        arcade = createArcadeEffects();
-        scene.add(arcade.group);
-      }
+      arcade ??= createArcadeEffects();
+      if (arcade.group.parent !== scene) scene.add(arcade.group);
       arcade.group.position.y = floor;
       arcade.update(march, calm);
       if (duel.player.selected === 'ink') {

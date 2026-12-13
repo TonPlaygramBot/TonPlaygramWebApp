@@ -118,6 +118,10 @@ test('gear follows Turi, while calls, passes, stars, cheer and neon rewards stay
   assert.equal(s.starMist.score, 0);
   assert.equal(cheerStatus(s), 'ready');
   assert.equal(s.neon.usedAt, -1);
+  // Join keeps the previous selection. Put it away for the hands-free call.
+  assert.equal(s.duel.player.selected,'ink');
+  commandArcade(s, { type:'select', kind:null });
+  tap(s,{});
   cheerAndNeon(s);
   assert.equal(s.cheer.usedAt, 0);
   assert.equal(s.neon.usedAt, 0);

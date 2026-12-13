@@ -86,15 +86,23 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, f
       nearId: -1, contactId: -1, contactTime: 0, playerPress: 0, playerTouch: false,
       baySide: 0, bayIndex: -1,
       chanting: false, dispersing: false, starBreak: 0, cell: 0, startled: false,
-      held: false, heldTime: 0, paired: false
+      held: false, heldTime: 0, paired: false, fleetSlot: -1
     };
   });
-  if (free) assignPosts(agents,officers,layout);
+  if (free) {
+    assignPosts(agents,officers,layout);
+    // Assign once by stable actor ID. Keep the centre of the existing
+    // formation available for the director, even in the smallest session.
+    const crew = agents.filter(a=>a.unit==='fnsh');
+    const count = Math.min(4, Math.ceil(crew.length/4));
+    crew.sort((a,b)=>b.depth-a.depth);
+    for (let i=0;i<count;i++) crew[i].fleetSlot=i;
+  }
   chooseVisitors(agents);
   return {
     agents, rhythm:marchRhythm(), barrier:{observer:-1, age:0}, tick: 0, event: '', heads: new Int16Array(columns * rows), next: new Int16Array(size),
     metrics: { contacts: 0, nearby: 0, stumbles: 0, tension: scale(tension), meanMorale: 75,
-      pressure: 0, pressureX: 0, pressureZ: 0, unbraced: false, touching: false, pushed: false, pushedId: -1, pairs: 0, decisions: 0 }
+      collision: 0, pressure: 0, pressureX: 0, pressureZ: 0, unbraced: false, touching: false, pushed: false, pushedId: -1, pairs: 0, decisions: 0 }
   };
 }
 
@@ -178,6 +186,14 @@ function decide(a, frame, distance2, dt, free) {
   const grouping = event === 'gather' || event === 'arrival';
   const spread = a.dispersing ? 1.21 : grouping ? .89 : 1;
   const spacing = event === 'march' ? (free ? 1.74 : 1.04) : (free ? 2.04 : 1.72);
+  // A moving crowd has a wider front than a stationary chant. The gap
+  // reopens progressively behind the few actors with a contact animation.
+  // Once a gathering is active the extra space persists between calls.
+  // In a quiet gathering, keep the field crews' original arrival paths.
+  const engaged = frame.blockers?.duel?.engaged;
+  const active = engaged || event==='march' || event==='chant' || event==='clash' || event==='arrival';
+  const margin = free && !police && !a.closing && !a.dispersing && active && event!=='calm'
+    ? (event==='march' ? 1.32 : .97) + .26*sway : 0;
   // The group briefly takes a firmer step without chasing a moving actor.
   // Retain the quiet gap, independent slot width and normal body solver.
   const gap = a.dispersing ? 4.4 + 1.7 * sway : a.closing ? -.24 : event === 'calm' ? 3.35 : spacing - reply*.81;
@@ -185,7 +201,13 @@ function decide(a, frame, distance2, dt, free) {
   const joining = event === 'arrival' && a.id % 4 === 1;
   const lane = a.offset * (joining ? .43 : spread);
   a.goal.x = clamp(focus.x + lane + swayWidth * sway, -8.3, 8.3);
-  a.goal.z = clamp(focus.z - (frame.ground || 0) * (police ? 1 : .68) + a.side * (a.depth * (joining ? .4 : 1) + gap + swayWidth * Math.cos(time * .92 + a.phase)), -69.7, 2.8);
+  a.goal.z = clamp(focus.z - (frame.ground || 0) * (police ? 1 : .68) + a.side * (a.depth * (joining ? .4 : 1) + gap + margin + swayWidth * Math.cos(time * .92 + a.phase)), -69.7, 2.8);
+  // Front-row offsets are signed. A negative one must not cancel the
+  // minimum space for a walking bystander on an inward sway.
+  if (margin && event==='march') {
+    const edge = focus.z - (frame.ground || 0)*.68 + 2.05;
+    a.goal.z = Math.max(a.goal.z,Math.min(2.8,edge));
+  }
   if (free && police && (!a.duel?.brain || a.stance) && !a.dispersing && !a.paired && !a.injury && !a.eyeSting) {
     if (a.unit === 'fnsh') {
       const weight = .64+.36*a.stance;
@@ -195,6 +217,17 @@ function decide(a, frame, distance2, dt, free) {
       if (event !== 'calm') a.goal.z = clamp(a.goal.z+(z-a.goal.z)*weight,-69.7,2.8);
     } else if (!a.closing) {
       a.goal.z = Math.max(-69.7,a.goal.z-(a.postDepth-a.depth));
+    }
+  }
+  if (free && a.fleetSlot>=0 && !a.paired && !a.injury && !a.dispersing &&
+      !a.eyeSting && !a.relocating && !a.duel?.action && !a.duel?.reach) {
+    const truck=frame.trucks[a.fleetSlot];
+    if (truck && !truck.offStreet && (truck.state==='parked' || truck.state==='flow')) {
+      // Parked vehicles are part of the gathering. Keep a nearby actor
+      // within its lane. Departures, service and returns get a clear bay.
+      a.goal.x = Math.sign(truck.x)*(4.84+.16*sway);
+      a.goal.z = clamp(truck.z+.36*sway,-69.7,2.8);
+      a.closing = false;
     }
   }
   // Steer away from the vehicle envelope before contact. A returning
@@ -319,6 +352,19 @@ function move(a, frame, dt) {
     dx = dx * .16 + rx * weight;
     dz = dz * .16 + rz * weight;
   }
+  // Use the last completed neighbourhood sample. A bystander slows and
+  // steps out of personal space instead of crowding an existing encounter.
+  if (a.side>0 && (frame.mode==='free' || frame.blockers?.session?.mode==='free') &&
+      a.danger<2 && !a.closing && !a.surge && !a.paired && !diverted && !light &&
+      !a.relocating && !a.dispersing && !a.duel?.action && !a.duel?.reach) {
+    const ux=a.x-a.nearX, uz=a.z-a.nearZ;
+    const d=Math.hypot(ux,uz);
+    if (d>.001 && d<2) {
+      const excess=Math.max(0,-(dx*ux+dz*uz)/d)+2.2*(2-d);
+      dx+=ux*excess/d;
+      dz+=uz*excess/d;
+    }
+  }
   const gap = Math.sqrt(dx * dx + dz * dz);
   const pace = a.pace * (a.dispersing ? 1.38 + a.scatter*.29 : a.returning ? 1.24 : a.surge ? 1.28 : 1) * (.55 + .0045 * a.stamina);
   const speed = a.divert>0 ? 1.45 : a.patient!==noPatient ? 1.75 :
@@ -329,9 +375,14 @@ function move(a, frame, dt) {
   const ease = a.careRest && !diverted && !light ? 1-.68*a.careRest/1.15 : 1;
   const step = fallen || waiting || a.paired || gap < .16 || duel?.action ? 0 : ease * speed * Math.min(1.8, pace / gap);
   const blend = 1 - Math.exp(-(fallen ? 3.5 : 6.2) * dt);
-  a.vx += (dx * step - a.vx) * blend;
-  a.vz += (dz * step - a.vz) * blend;
-  if ((diverted || waiting || a.careRest || light || bay || visiting || a.scattered || a.relocating || a.stance) && frame.blockers) limitStep(a,frame.blockers,dt);
+  // Paired footsteps only after the validated transition into hold.
+  // Both actors sample the same velocity on the same fixed step.
+  const contact = frame.blockers?.contact;
+  const linked = a.paired && !fallen && !waiting && contact?.marcherPhase==='hold' &&
+    (a.id===contact.attendingId || a.id===contact.marcherId);
+  a.vx += (dx * step + (linked ? contact.stepX : 0) - a.vx) * blend;
+  a.vz += (dz * step + (linked ? contact.stepZ : 0) - a.vz) * blend;
+  if ((linked || diverted || waiting || a.careRest || light || bay || visiting || a.scattered || a.relocating || a.stance) && frame.blockers) limitStep(a,frame.blockers,dt);
   a.x += a.vx * dt;
   a.z += a.vz * dt;
   constrain(a, frame);
@@ -511,6 +562,11 @@ function meetPlayer(a, frame, metrics, responder, dt) {
   // The two bodies exchange momentum every step, but sustaining a push
   // must not spend the officer's full balance again on every fixed tick.
   if (!live || !touching) a.impact = Math.max(a.impact, impulse * (ally ? 11 : 28));
+  // Retain the peak only. Overlapping neighbours cannot charge the
+  // same collision again in one step or during sustained contact.
+  if (live && !touching && !guarded && !a.paired && !a.relocating && !a.duel?.withdraw) {
+    metrics.collision=Math.max(metrics.collision,impulse);
+  }
   a.playerTouch = live;
 }
 
@@ -580,7 +636,7 @@ export function stepCrowd(crowd, frame, dt) {
   }
   heads.fill(-1);
   metrics.contacts = metrics.nearby = metrics.stumbles = metrics.tension = metrics.meanMorale = 0;
-  metrics.pressure = metrics.pressureX = metrics.pressureZ = metrics.pairs = metrics.decisions = 0;
+  metrics.collision = metrics.pressure = metrics.pressureX = metrics.pressureZ = metrics.pairs = metrics.decisions = 0;
   metrics.touching = metrics.pushed = metrics.unbraced = false;
   metrics.pushedId = -1;
   let responder = null, closest = cell * cell;

@@ -31,7 +31,7 @@ export function createTable(tableId) {
   const shapeId = tableId === 'murlan-default' ? 'classicOctagon' : tableId;
   return createMurlanStyleTable({
     arena: new THREE.Group(), tableRadius: radius, tableHeight: tableY,
-    pedestalHeightScale: 1.14,
+    pedestalHeightScale: 1.14, floorY: -0.44 - 0.012 * modelScale, flushPlayingSurface: true,
     shapeOption: TABLE_SHAPE_OPTIONS.find(shape => shape.id === shapeId)
   });
 }

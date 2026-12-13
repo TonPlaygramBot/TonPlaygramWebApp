@@ -1,4 +1,5 @@
-import {groundHeight} from '../tirana-east/terrainCore.mjs';
+import {CIVIC_EXTERIORS} from './CivicExteriorSites';
+import {buildingGround,groundHeight} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
 import { FLAG_RATIOS } from './flagRatios.mjs';
 import { FLAG_ARTWORK } from './flagArtwork.mjs';
@@ -62,16 +63,22 @@ export class InstitutionLayer {
     items.forEach(({site,edge},i)=>{
       let nameSign:T.Mesh|undefined;
       const group=new T.Group();group.name=site.name||site.category;group.userData={...site};
-      group.position.set(edge.x+edge.nx*.26,groundHeight(edge.x,edge.z),edge.z+edge.nz*.26);group.rotation.y=edge.yaw;
+      const dressed=CIVIC_EXTERIORS.has(site.buildingId);
+      const base=dressed?buildingGround({p:site.footprint}):groundHeight(edge.x,edge.z);
+      group.position.set(edge.x+edge.nx*.26,base,edge.z+edge.nz*.26);group.rotation.y=edge.yaw;
       if(site.name&&!businessOwnsName(site)){
-        const width=Math.min(edge.length-.6,4.6),height=width/4;
+        const width=Math.min(edge.length-.6,4.6);
+        // Fit the whole plaque above the projecting entrance canopy on
+        // single-storey schools without changing the mapped wall height.
+        const height=dressed?Math.min(width/4,Math.max(.23,site.height-2.76),.88):width/4;
         const geometry=new T.PlaneGeometry(width,height),uv=geometry.getAttribute('uv');
         const col=i%8,row=Math.floor(i/8),rows=Math.ceil(items.length/8);
         for(let v=0;v<uv.count;v++)uv.setXY(v,(col+uv.getX(v))/8,1-(row+1-uv.getY(v))/rows);
         this.geometries.add(geometry);
         const sign=new T.Mesh(geometry,signMaterial);sign.name='Institution name';
         nameSign=sign;
-        sign.position.set(0,Math.min(site.height-.6,3.35),.04);group.add(sign);
+        const y=dressed?Math.min(3.19,site.height-height/2-.028):Math.min(site.height-.6,3.35);
+        sign.position.set(0,y,.04);group.add(sign);
       }
       if(site.country){
         const country=site.country;
@@ -98,7 +105,8 @@ export class InstitutionLayer {
         const pole=new T.Mesh(poleGeometry,poleMaterial);
         pole.position.set(-Math.min(2.7,edge.length*.34),4.35,1.55);group.add(pole);
         const bracketGeometry=new T.BoxGeometry(.075,.075,1.5);this.geometries.add(bracketGeometry);
-        for(const y of [3,4.6]){const bracket=new T.Mesh(bracketGeometry,poleMaterial);bracket.position.set(pole.position.x,y,.8);group.add(bracket);}
+        const brackets=dressed&&site.height<4.78?[2.78,site.height-.12]:[3,4.6];
+        for(const y of brackets){const bracket=new T.Mesh(bracketGeometry,poleMaterial);bracket.position.set(pole.position.x,y,.8);group.add(bracket);}
         const cloth=new T.Mesh(clothGeometry,flagMaterials.get(country)!);
         const width=2.15,height=width/FLAG_RATIOS[country];
         cloth.position.set(pole.position.x,5.94,1.59);cloth.scale.set(width,height,1);cloth.rotation.y=-.18;
@@ -138,7 +146,7 @@ export class InstitutionLayer {
     const radius=battery?180:420;
     const nearby=this.entries.map(entry=>({entry,distance:(entry.x-viewer.x)**2+(entry.z-viewer.z)**2}));
     const detailed=new Set(nearby.filter(({entry,distance})=>entry.sign&&entry.site.name&&
-      ['school','university','government','police','townhall','college'].includes(entry.site.category)&&distance<(battery?55:100)**2)
+      ['school','university','government','police','townhall','college','kindergarten'].includes(entry.site.category)&&distance<(battery?55:100)**2)
       .sort((a,b)=>a.distance-b.distance).slice(0,battery?4:10).map(v=>v.entry));
     let built=0;
     for(const {entry,distance} of nearby){

@@ -30,7 +30,10 @@ export function StreetBag({bag, select, mark}: {
       <span>Shenjat nuk konsumojnë rezervat e tubimit.</span>
     </div>}
     <button type="button" aria-expanded={open} aria-label="Pajisjet në rrugë" onClick={()=>setOpen(!open)}>
-      {open ? <X size={20}/> : <Backpack size={20}/>}
+      {open ? <X size={20}/> : <>
+        <Backpack size={17}/><b>{count(bag.current)}</b>
+        <span>{choices[bag.current].title}</span>
+      </>}
     </button>
     <button type="button" aria-label={'Shenjo · '+choices[bag.current].title} aria-keyshortcuts="B"
       disabled={!!bag.remaining || !!bag.delay} onClick={()=>{ setOpen(false); mark(); }}>

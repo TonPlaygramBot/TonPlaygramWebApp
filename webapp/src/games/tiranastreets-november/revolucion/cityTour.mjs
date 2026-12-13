@@ -254,9 +254,9 @@ function enter(s, create, i, automatic) {
   const c = Math.cos(angle), sn = Math.sin(angle);
   const {vx,vz} = s.player;
   Object.assign(next.player, {x:p.x,z:p.z, vx:c*vx+sn*vz, vz:c*vz-sn*vx});
-  // A deliberate Join starts with free hands, as before. During an
-  // uninterrupted walk Turi returns to the item he was carrying.
-  const kit = automatic ? t.kit : null;
+  // A manual entry should retain the same inventory selection as crossing
+  // the ring on foot. Never carry over a pressed button or an action.
+  const kit = automatic || t.streetKit ? t.kit : null;
   Object.assign(live.camera, u.camera, {yaw:wrap(u.camera.yaw-angle), arcade:!!kit});
   if (kit && t.aim?.kind === u.camera.kind && t.aim.travelPitch === u.camera.pitch) {
     live.camera.pitch = t.aim.pitch;
