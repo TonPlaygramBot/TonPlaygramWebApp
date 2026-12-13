@@ -59,7 +59,47 @@ function batch(T) {
   return {quad,band,mesh,wash};
 }
 
-function tribune(T,material,angle,id,seats) {
+// The cushion is the avatar's origin and +Z faces the playing area. Bake
+// the upholstery, cast-metal brackets and contact shade into the sector
+// rather than adding a scene object (or a material) per chair.
+function chair(quad, seats, seat, variant, unit) {
+  seats.push(seat);
+  const {x,y,z,yaw}=seat, c=Math.cos(yaw), s=Math.sin(yaw);
+  const p=(u,h,v)=>[x+unit*(c*u+s*v),y+unit*h,z+unit*(-s*u+c*v)];
+  const blue=variant%5!==0;
+  const cloth=blue?0x285c83:0x216876, edge=blue?0x5689a4:0x569b9c;
+  const dark=blue?0x0e2742:0x113b4c;
+  const span=(w,h,v)=>[p(-w,h,v),p(w,h,v)];
+  function face(lo,hi,base,tip) {
+    quad(lo[0],lo[1],hi[1],hi[0],base,tip);
+  }
+  face(span(.18,-.446,.20),span(.24,-.446,-.23),0x182438,0x090f1c);
+  face(span(.145,-.45,.05),span(.118,-.08,.05),0x354253,0x080f18);
+  // Rolled waterfall edge, piping, seat pad and lower back.
+  const front=span(.235,-.085,.20), lip=span(.24,-.04,.24);
+  const pad=span(.23,0,.22), back=span(.234,0,-.19);
+  face(front,lip,dark,cloth);
+  face(lip,pad,cloth,edge);
+  face(pad,back,cloth,dark);
+  const shoulder=span(.235,.45,-.249), crest=span(.201,.56,-.26);
+  face(back,shoulder,dark,cloth);
+  face(shoulder,crest,cloth,edge);
+  face(crest,span(.206,.56,-.30),edge,0x9baebb);
+  face(span(.225,-.084,-.225),span(.206,.56,-.30),0x08182c,0x274860);
+  for(const side of [-1,1]){
+    const i=side===1?1:0;
+    const at=(u,h,v)=>p(side*u,h,v);
+    quad(front[i],at(.235,-.085,-.19),back[i],pad[i],dark,cloth);
+    quad(back[i],shoulder[i],at(.246,.466,-.195),at(.245,.01,-.13),cloth,edge);
+    quad(shoulder[i],crest[i],at(.205,.53,-.235),at(.246,.466,-.195),edge,cloth);
+    quad(at(.235,-.085,-.19),at(.225,-.084,-.225),at(.206,.56,-.30),shoulder[i],0x091524,dark);
+    quad(at(.24,-.095,.12),at(.24,-.095,-.2),at(.24,.163,-.20),at(.24,.163,.058),0x0e1c28,0x39495a);
+    quad(at(.22,.147,.17),at(.27,.147,.17),at(.27,.194,.17),at(.22,.194,.17),0x172431,0x567280);
+    quad(at(.22,.194,.17),at(.27,.194,.17),at(.27,.194,-.207),at(.22,.194,-.207),0x658193,0x253d4b);
+  }
+}
+
+function tribune(T,material,angle,id,seats,unit) {
   const {band,mesh,quad,wash}=batch(T);
   const half=TAU/16, a=angle-half,b=angle+half;
   // Perimeter fascia with a recessed toe kick and two fine LED edges.
@@ -75,38 +115,48 @@ function tribune(T,material,angle,id,seats) {
     const count=[6,7,8,9][row];
     const arc=(2*half-1.02/r)/count;
     const edge=(2*half-count*arc)*.5;
-    const height=level+.45;
-    band(r-.46,level-.43,.43,a,b,0x070e1c,0x22364b);
-    band(r-.46,level,0,a,b,0x405167,0x0d1422,-1,r+.47);
-    for(const side of [a,b]) {
-      const l=side-edge*.9, h=side+edge*.9;
-      band(r-.46,level,.22,l,h,0x131f2d,0x715339,-1,r-.46,1);
-      band(r-.46,level+.22,0,l,h,0x41556b,0x182537,-1,r,1);
-      band(r-.47,level+.185,.022,l+.022,h-.022,0xffcf82,0xffebc4,-1,r-.47,1);
+    const height=level+.45*unit;
+    const rise=row ? .42 : level;
+    band(r-.46,level-rise,rise,a,b,0x070e1c,0x22364b);
+    band(r-.46,level,0,a,b,0x405167,0x0d1422,-1,row===3 ? 9.56 : r+.47);
+    // Half a stair on each side of the section seam. The intermediate
+    // step rises toward the next tier, leaving the fan's footwell clear.
+    if(row<3)for(const [l,h] of [[a,a+edge*.9],[b-edge*.9,b]]) {
+      band(r,level,.21,l,h,0x131f2d,0x715339,-1,r,1);
+      band(r,level+.21,0,l,h,0x52677a,0x182537,-1,r+.47,1);
+      band(r-.008,level+.162,.022,l+.007,h-.007,0xffba63,0xffebc4,-1,r-.008,1);
+      band(r+.455,level+.37,.022,l+.007,h-.007,0xf8b358,0xffebc4,-1,r+.455,1);
     }
     for(let j=0;j<count;j++){
       const theta=a+edge+arc*(j+.5);
-      const l=theta-.26/r,h=theta+.26/r;
-      const tint=(row+j+id)%5?0x185070:0x236577;
-      band(r-.23,height-.105,.1,l,h,0x0b182a,tint,-1,r-.23,1);
-      band(r-.23,height,0,l,h,tint,0x122c46,-1,r+.19,1);
-      band(r+.205,height-.07,.64,l,h,0x0b172c,tint,-1,r+.30,1);
-      band(r+.30,height+.57,.034,l+.007,h-.007,0x4b8795,0x245269,-1,r+.30,1);
       const [x,y,z]=polar(r,theta,height);
-      seats.push({x,y,z,yaw:-theta,sectionAngle:angle});
+      chair(quad,seats,{x,y,z,yaw:-theta,sectionAngle:angle},row+j+id,unit);
     }
+  }
+
+  // A single brushed brass handrail follows each staircase. The rail
+  // has a dark underside and a lit cap, like the trim on the box fronts.
+  const rail=(r,y,offset=0)=>polar(r,a+offset/r,y);
+  for(let i=0;i<4;i++) {
+    const r=5.79+i*.93, y=.27+i*.42;
+    quad(rail(r,y,-.022),rail(r,y,.022),rail(r,y+.82,.022),rail(r,y+.82,-.022),
+      0x473828,0xdec49a,-1,0,1,0x2d2a2c,0x906c43);
+    if(i===3)continue;
+    quad(rail(r,y+.42),rail(r+.93,y+.84),rail(r+.93,y+.868),rail(r,y+.448),0x423627,0xbda77d);
+    quad(rail(r,y+.79),rail(r+.93,y+1.21),rail(r+.93,y+1.256),rail(r,y+.836),0x644933,0xc59358);
+    quad(rail(r,y+.836,-.026),rail(r+.93,y+1.256,-.026),rail(r+.93,y+1.256,.026),rail(r,y+.836,.026),0xf5dfab,0xad895e);
   }
 
   // The upper concourse and acoustic baffles catch the warm step lights.
   band(9.56,-.1,8.6,a,b,0x163755,0x070e1e);
-  band(9.49,2.65,.8,a,b,0x0b1725,0x2e5369);
+  band(9.49,1.53,1.92,a,b,0x0b1725,0x2e5369);
   for(let n=0;n<24;n++){
     const t=a+(b-a)*n/24;
-    band(9.42,2.78,4.78,t,t+.014,0x0a1221,0x1a2e48,-1,9.42,1);
+    band(9.42,1.53,6.03,t,t+.014,0x0a1221,0x1a2e48,-1,9.42,1);
   }
-  band(9.29,3.04,.115,a,b,0x146870,0x8fffee);
+  band(9.29,3.04,.12,a,b,0x146870,0x8fffee,-1,9.22);
   band(9.22,3.16,1.04,a,b,0xffffff,0xffffff,id%2?3:2);
-  band(9.22,4.2,.048,a,b,0xffbf6a,0xfff0c4);
+  band(9.22,4.2,.05,a,b,0xffbf6a,0xfff0c4,-1,9.21);
   band(9.21,4.25,1.26,a,b,0x765236,0x0b1526);
   for(let j=0;j<9;j++){
     const t=a+(j+.5)*(b-a)/9;
@@ -114,19 +164,33 @@ function tribune(T,material,angle,id,seats) {
     band(9.16,4.36,.93,t-.039,t+.039,0x122337,0x172b41,-1,9.16,2);
     wash(9.14,4.38,.82,t,.038,warm);
     band(9.11,5.20,.052,t-.016,t+.016,0xffffff,warm?0xffdaa0:0x9adcf2,-1,9.11,1);
-    band(9.08,4.32,.06,t-.042,t+.042,0x142236,0x9ca7ad,-1,9.08,2);
-    band(9.06,4.61,.027,t-.042,t+.042,0x26374b,0x697b8a,-1,9.06,2);
+    band(9.08,4.32,.06,t-.0437,t+.0437,0x142236,0x9ca7ad,-1,9.08,2);
+    band(9.06,4.61,.027,t-.0437,t+.0437,0x26374b,0x697b8a,-1,9.06,2);
+    band(9.06,4.34,.30,t-.0437,t-.041,0x2e3b49,0x7d9da6,-1,9.06,1);
   }
   for(let j=0;j<4;j++){
     const t=a+(b-a)*j/4;
     quad(polar(9.31,t-.012,5.34),polar(9.31,t+.012,5.34),polar(8.98,t+.009,8.32),polar(8.98,t-.009,8.32),0x4ca8ab,0x163749);
     band(9.12,5.5,.033,t+.029,t+.163,0x70ffea,0xbffff9,-1,9.12,2);
   }
+  // Recessed clerestory glazing and walnut fins. Vary the illuminated
+  // panels across banks without adding dynamic point lights.
+  for(let bay=0;bay<12;bay++){
+    const l=a+(b-a)*bay/12, h=l+(b-a)/12;
+    const amber=(id+bay)%4===1;
+    band(9.27,5.62,1.29,l,h,0x0b1c2d,amber?0x694732:0x214667,-1,9.27,1);
+    band(9.24,6.6,.24,l+.004,h-.004,amber?0x805738:0x285673,amber?0xffdda4:0xa9dce5,-1,9.24,1);
+    band(9.21,5.62,1.3,l,l+.008,0x251f1c,0x926446,-1,9.21,1);
+    band(9.21,5.62,1.3,l+.008,l+.013,0x131b25,0x3c302a,-1,9.21,1);
+  }
+  band(9.07,5.53,.09,a,b,0x4f3423,0x906c4c);
+  band(9.07,5.62,0,a,b,0xc9aa7b,0x463e35,-1,9.4);
+  band(9.08,6.88,.14,a,b,0x674b31,0x1b202b);
   return mesh(material,'Terrace '+(id+1));
 }
 
-export function buildBowl(T,game,root) {
-  const art=ribbonMap(T,game), surface=floorMap(T,game);
+export function buildBowl(T,game,root,tableSize,unit=1) {
+  const art=ribbonMap(T,game), surface=floorMap(T,game,tableSize);
   const basic={toneMapped:false,fog:false};
   const material=new T.MeshBasicMaterial({...basic,vertexColors:true,side:T.DoubleSide,map:art});
   const floor=new T.Mesh(new T.CircleGeometry(5.6,96),new T.MeshBasicMaterial({
@@ -139,7 +203,7 @@ export function buildBowl(T,game,root) {
   const stands=[],seats=[];
   for(let i=0;i<8;i++){
     const angle=TAU*i/8;
-    const section=tribune(T,material,angle,i,seats);
+    const section=tribune(T,material,angle,i,seats,unit);
     stands.push({section,x:Math.sin(angle),z:-Math.cos(angle)});
     root.add(section);
   }
@@ -149,6 +213,12 @@ export function buildBowl(T,game,root) {
   for(let i=0;i<24;i++) {
     const a=i*TAU/24;
     quad(polar(2,a-.025,7.8),polar(2,a+.025,7.8),polar(9.6,a+.01,6.8),polar(9.6,a-.01,6.8),0x334459,0x1a324b);
+    // Recess the two luminous rings in dark aluminium housings.
+    band(3.80,6.83,.17,a,a+TAU/24,0x466477,0x101d30,-1,3.80,4);
+    band(3.80,6.83,0,a,a+TAU/24,0x6d8997,0x233647,-1,3.86,4);
+    band(4.14,6.83,0,a,a+TAU/24,0x6d8997,0x233647,-1,4.2,4);
+    band(6.24,6.6,.17,a,a+TAU/24,0x8c8067,0x20252e,-1,6.24,4);
+    band(6.24,6.6,0,a,a+TAU/24,0x908b7d,0x334657,-1,6.3,4);
     band(3.86,6.85,0,a+.014,a+.243,0x83e0e5,0xf6ffff,-1,4.14,4);
     band(6.3,6.64,0,a+.01,a+.25,0xffffff,0xffda9d,-1,6.58,4);
     band(6.58,6.64,.16,a,a+TAU/24,0x324963,0x0c1622,-1,6.58,4);
@@ -171,7 +241,7 @@ export function buildBowl(T,game,root) {
 
 // A narrow rectangular room keeps its existing roof and end walls. Its
 // spectators sit in raised, glazed galleries outside the play space.
-export function buildGalleries(T,game,root) {
+export function buildGalleries(T,game,root,_tableSize,unit=1) {
   const map=ribbonMap(T,game);
   const material=new T.MeshBasicMaterial({map,vertexColors:true,toneMapped:false,fog:false,side:T.DoubleSide});
   const {quad,mesh}=batch(T);
@@ -208,10 +278,14 @@ export function buildGalleries(T,game,root) {
         continue;
       }
       for(let row=0;row<2;row++){
-        const dist=.84+row*.93, y=1.65+.48*row;
-        panel(dist-.24,dist-.24,1.2,y,left,left+6.2,0x091426,0x24435a);
-        panel(dist+.26,dist+.26,y-.08,y+.51,left,left+6.2,0x102b40,0x185070);
-        for(let n=0;n<9;n++)seats.push({x:x+side*dist,y,z:left+.57+n*.64,yaw:-side*Math.PI/2});
+        const dist=.84+row*.93, level=1.2+.48*row, y=level+.45*unit;
+        if(row){
+          panel(dist-.46,dist-.46,1.2,level,left,left+6.2,0x091426,0x324963);
+          panel(dist-.46,2.8,level,level,left,left+6.2,0x344e62,0x0c1728);
+        }
+        for(let n=0;n<9;n++){
+          chair(quad,seats,{x:x+side*dist,y,z:left+.57+n*.64,yaw:-side*Math.PI/2},n+k+row,unit);
+        }
       }
     }
   }

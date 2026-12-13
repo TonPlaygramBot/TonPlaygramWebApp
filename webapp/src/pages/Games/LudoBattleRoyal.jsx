@@ -9344,6 +9344,8 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       venue: installTonPlayGramArena(scene, renderer, {
         game: 'Ludo Battle Royal',
         radius: TABLE_RADIUS * 2.25,
+        unitsPerMetre: (SEATED_HUMAN_TARGET_HEIGHT * SEATED_HUMAN_VISUAL_SCALE_MULTIPLIER) / 1.78,
+        tableSize: [TABLE_RADIUS * 2, TABLE_RADIUS * 2],
         floorY: tableFloorY(tableInfo, chairs)
       }),
       renderer,

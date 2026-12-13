@@ -2827,6 +2827,8 @@ function buildArena(
   const venue = installTonPlayGramArena(scene, renderer, {
     game: 'Snake & Ladder',
     radius: (AI_CHAIR_RADIUS + CHAIR_GLOBAL_PUSHBACK + TARGET_CHAIR_SIZE.z / 2) * 1.7,
+    unitsPerMetre: (SEATED_HUMAN_TARGET_HEIGHT * SEATED_HUMAN_VISUAL_SCALE_MULTIPLIER) / 1.78,
+    tableSize: [TABLE_RADIUS * 2, TABLE_RADIUS * 2],
     floorY: CHAIR_BASE_HEIGHT + TARGET_CHAIR_MIN_Y
   });
 

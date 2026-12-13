@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import useTelegramBackButton from '../../hooks/useTelegramBackButton.js';
 import DominoRoyalArena from './DominoRoyalArena.jsx';
 import { socket } from '../../utils/socket.js';
@@ -8,6 +8,7 @@ import { ensureAccountId, getTelegramUsername } from '../../utils/telegram.js';
 export default function DominoRoyal() {
   useTelegramBackButton();
   const { search } = useLocation();
+  const navigate = useNavigate();
 
   useEffect(() => {
     const params = new URLSearchParams(search);
@@ -44,7 +45,7 @@ export default function DominoRoyal() {
 
   return (
     <div className="relative w-full h-screen">
-      <DominoRoyalArena />
+      <DominoRoyalArena key={search} onLobby={() => navigate('/games/domino-royal/lobby')} />
     </div>
   );
 }

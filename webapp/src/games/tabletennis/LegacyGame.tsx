@@ -1465,7 +1465,9 @@ export default function MobileRealisticTableTennisGame() {
     const scene = new THREE.Scene();
     scene.fog = null;
     const venue = installTonPlayGramArena(scene, renderer, {
-      game: "Table Tennis Royal", radius: CFG.tableL * 1.36, floorY: 0
+      game: "Table Tennis Royal", radius: CFG.tableL * 1.36, floorY: 0,
+      unitsPerMetre: CFG.playerHeight / 1.78,
+      tableSize: [CFG.tableW, CFG.tableL]
     });
 
     const camera = new THREE.PerspectiveCamera(46, 1, 0.03, 36);

@@ -103,3 +103,85 @@ test('gallery lettering reads left to right from the playing area on both sides'
   expect(ribbons).toBe(20);
   venue.dispose();
 });
+
+test('host metre scale calibrates the audience and floor as one rig', () => {
+  const scene = new T.Scene();
+  const scale = 47 / 0.78;
+  const venue = installTonPlayGramArena(scene, null, {
+    game: 'Pool Royale', radius: 146, floorY: -43,
+    unitsPerMetre: scale, tableSize: [65, 95]
+  });
+  expect(venue.group.scale.toArray()).toEqual([scale, scale, scale]);
+  draw(scene, 0, -43 + scale * 1.6, 5 * scale);
+  expect(scene.getObjectByName('Terrace 5').visible).toBe(false);
+  draw(scene, 0, -43 + scale * 1.6, 3 * scale);
+  expect(scene.getObjectByName('Terrace 5').visible).toBe(true);
+  expect(scene.getObjectByName('Competition floor').getWorldPosition(new T.Vector3()).y).toBe(-43);
+  venue.dispose();
+});
+
+test('an established minimum radius still protects the host furniture and rejects invalid scales', () => {
+  const scene = new T.Scene();
+  const wide = installTonPlayGramArena(scene, null, {radius: 9, unitsPerMetre: 1});
+  expect(wide.group.scale.x).toBe(1.5);
+  const fans = wide.group.getObjectByName('Audience · seated fans');
+  const first = new T.Matrix4();
+  fans.getMatrixAt(0, first);
+  const unit = new T.Vector3().setFromMatrixScale(first).z;
+  expect(unit * wide.group.scale.z).toBeCloseTo(1);
+  expect((first.elements[13] - 0.27) * wide.group.scale.y).toBeCloseTo(0.45);
+  expect(fans.material.uniforms.roomUnit.value).toBe(1);
+  expect(fans.material.uniforms.scaleUnit.value).toBeCloseTo(2 / 3);
+  draw(scene, 0, 1, 6.5);
+  expect(scene.getObjectByName('Terrace 5').visible).toBe(true);
+  wide.dispose();
+  for (const unitsPerMetre of [0, -1, NaN, Infinity]) {
+    expect(() => installTonPlayGramArena(scene, null, {unitsPerMetre})).toThrow(RangeError);
+  }
+  expect(scene.children).toHaveLength(0);
+});
+
+test.each([['bowl', 10, 23000], ['gallery', 3, 9000]])(
+  '%s upholstery and lighting stay in the static batches and use 16-bit geometry',
+  (layout, meshes, triangleBudget) => {
+    const scene = new T.Scene();
+    const venue = installTonPlayGramArena(scene, null, {layout});
+    const pieces = venue.group.children.filter(m => m.isMesh && !m.isInstancedMesh);
+    expect(pieces).toHaveLength(meshes);
+    let triangles = 0;
+    for (const {geometry} of pieces) {
+      expect(geometry.index.array.BYTES_PER_ELEMENT).toBe(2);
+      expect(geometry.attributes.position.array.every(Number.isFinite)).toBe(true);
+      triangles += geometry.index.count / 3;
+    }
+    expect(triangles).toBeLessThan(triangleBudget);
+    venue.dispose();
+  }
+);
+
+test('all four competition court corners clear the curved front fascia', async () => {
+  const {buildArena, FRONT_ROW_RADIUS} = await import('../tabletennis/arena.ts');
+  const court = buildArena(false).root;
+  const bounds = new T.Box3().setFromObject(court);
+  const corner = Math.hypot(
+    Math.max(Math.abs(bounds.min.x), Math.abs(bounds.max.x)),
+    Math.max(Math.abs(bounds.min.z), Math.abs(bounds.max.z))
+  );
+  const scene = new T.Scene();
+  const venue = installTonPlayGramArena(scene, null, {radius: FRONT_ROW_RADIUS, unitsPerMetre: 1});
+  // Check the midpoints of the actual chords, where the round wall is
+  // closest to the playing area, not just the nominal seat positions.
+  let nearest = Infinity;
+  for (const section of venue.group.children.filter(m => m.name.startsWith('Terrace '))) {
+    const pos = section.geometry.getAttribute('position');
+    for (let i = 0; i < pos.count; i += 4) {
+      const x = (pos.getX(i) + pos.getX(i + 1)) / 2;
+      const z = (pos.getZ(i) + pos.getZ(i + 1)) / 2;
+      nearest = Math.min(nearest, Math.hypot(x, z) * venue.group.scale.x);
+    }
+  }
+  expect(Number.isFinite(nearest)).toBe(true);
+  expect(nearest - corner).toBeGreaterThan(0.35);
+  court.traverse(m => { if (m.isMesh) { m.geometry.dispose(); m.material.dispose(); } });
+  venue.dispose();
+});

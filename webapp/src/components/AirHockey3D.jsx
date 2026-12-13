@@ -20,6 +20,7 @@ import { AIR_HOCKEY_CUSTOMIZATION } from '../config/airHockeyInventoryConfig.js'
 import { AIR_HOCKEY_DIMENSIONS, SOURCE_FIELD, loadAirHockeyModel, fitAirHockeyPiece, disposeAirHockeyModel } from './airHockey/model';
 import { AirHockeyControls, AirHockeySettingsSheet } from './airHockey/AirHockeyControls';
 import { resolveAirHockeyRails } from './airHockey/collisions';
+import { createMatchRelay } from './airHockey/matchRelay.mjs';
 import { createAirHockeyTableSounds } from './airHockey/tableSounds.mjs';
 import {
   airHockeyAccountId,
@@ -353,7 +354,7 @@ export default function AirHockey3D({
   const postTimeoutRef = useRef(null);
   const restartTimeoutRef = useRef(null);
   const lastTouchRef = useRef(null);
-  const onlineSyncRef = useRef({ remoteInput: null, snapshot: null, inputSeq: 0, lastSentAt: 0, revision: 0 });
+  const onlineSyncRef = useRef({ remoteInput: null, snapshot: null, revision: 0 });
   const topLiveVideoRef = useRef(null);
   const materialsRef = useRef({
     tableSurface: null,
@@ -890,8 +891,18 @@ export default function AirHockey3D({
     const playGoal = () => tableSounds.play('goal');
 
     let venue = null;
-    const recordGoal = (playerScored) => {
+    const showGoal = (playerScored, score) => {
       venue?.cheer();
+      playGoal();
+      setGoalPopup({
+        scorer: playerScored ? player.name : ai.name,
+        scoreLine: `${score.left} - ${score.right}`,
+        isPlayer: playerScored
+      });
+      clearTimeout(goalTimeoutRef.current);
+      goalTimeoutRef.current = setTimeout(() => setGoalPopup(null), 1500);
+    };
+    const recordGoal = (playerScored) => {
       const prevLeft = scoreRef.current.left;
       const prevRight = scoreRef.current.right;
       const prevLeader =
@@ -901,13 +912,7 @@ export default function AirHockey3D({
         right: scoreRef.current.right + (playerScored ? 0 : 1)
       };
       setUi({ ...scoreRef.current });
-      setGoalPopup({
-        scorer: playerScored ? player.name : ai.name,
-        scoreLine: `${scoreRef.current.left} - ${scoreRef.current.right}`,
-        isPlayer: playerScored
-      });
-      clearTimeout(goalTimeoutRef.current);
-      goalTimeoutRef.current = setTimeout(() => setGoalPopup(null), 1500);
+      showGoal(playerScored, scoreRef.current);
       const targetScore = targetRef.current;
       const scoreline = resolveScoreline(scoreRef.current.left, scoreRef.current.right);
       const scorerName = playerScored ? playerNameRef.current : aiNameRef.current;
@@ -1087,9 +1092,12 @@ export default function AirHockey3D({
       loadedModel = model;
       // The model's origin is on the playing surface. Anchor the venue
       // to its fitted feet without changing the table or pointer plane.
+      const fittedSize = model.table.boundingBox.getSize(new THREE.Vector3());
       venue = installTonPlayGramArena(scene, renderer, {
         game: 'Air Hockey',
         radius: PLAYFIELD.h * 0.95,
+        unitsPerMetre: -model.table.boundingBox.min.y / 0.8,
+        tableSize: [fittedSize.x, fittedSize.z],
         floorY: elevatedTableSurfaceY + model.table.boundingBox.min.y,
         z: tableCenterZ
       });
@@ -1107,7 +1115,7 @@ export default function AirHockey3D({
       const malletHeight = model.mallets[0].boundingBox.max.y;
       malletDimensionsRef.current = { radius: MALLET_RADIUS, knobRadius: MALLET_RADIUS * 0.48, height: 0, knobHeight: malletHeight };
       modelLoaded = true;
-      reset();
+      reset(false, !online || seatIndex === 0);
       physicsAccumulatorRef.current = 0;
       setTableReady(true);
     }).catch((error) => {
@@ -1228,43 +1236,33 @@ export default function AirHockey3D({
       }
       return {
         x: clamp(hit.x, -PLAYFIELD.w / 2 + MALLET_RADIUS, PLAYFIELD.w / 2 - MALLET_RADIUS),
-        z: clamp(hit.z, 0, PLAYFIELD.h / 2 - MALLET_RADIUS)
+        z: clamp(hit.z, online ? MALLET_RADIUS : 0, PLAYFIELD.h / 2 - MALLET_RADIUS)
       };
     };
 
-    const onMove = (e) => {
+    const relay = online && tableId && accountId
+      ? createMatchRelay({ socket, tableId, accountId, seatIndex })
+      : null;
+    const readState = () => ({
+      puck: { x: puck.position.x, z: puck.position.z, vx: S.vel.x, vz: S.vel.z },
+      host: { x: you.position.x, z: you.position.z },
+      guest: { x: aiMallet.position.x, z: aiMallet.position.z },
+      score: scoreRef.current,
+      winnerSeat: scoreRef.current.left >= targetRef.current ? 0 : 1
+    });
+
+    const onMove = (event) => {
+      if (event.isPrimary === false || gameOverRef.current) return;
       primeAudio();
-      const t = e.touches ? e.touches[0] : e;
-      if (e.cancelable) {
-        e.preventDefault();
-      }
-      if (!isLowerHalfTouch(t.clientY)) return;
-      const { x, z } = touchToXZ(t.clientX, t.clientY);
+      if (!modelLoaded || !isLowerHalfTouch(event.clientY)) return;
+      if (event.cancelable) event.preventDefault();
+      const { x, z } = touchToXZ(event.clientX, event.clientY);
       you.position.set(x, 0, z);
-      if (online && seatIndex === 1 && tableId && accountId) {
-        const sync = onlineSyncRef.current;
-        const now = performance.now();
-        if (now - sync.lastSentAt >= 33) {
-          sync.lastSentAt = now;
-          sync.inputSeq += 1;
-          // The guest sees their own goal at the visually lower edge. Rotate
-          // only the network coordinates so both phones retain that portrait view.
-          socket.emit('airHockeyInput', {
-            tableId,
-            accountId,
-            input: { x: -x, z: -z, seq: sync.inputSeq }
-          });
-        }
-      }
+      relay?.guestMove(performance.now(), x, z);
     };
 
-    renderer.domElement.addEventListener('touchstart', onMove, {
-      passive: false
-    });
-    renderer.domElement.addEventListener('touchmove', onMove, {
-      passive: false
-    });
-    renderer.domElement.addEventListener('mousemove', onMove);
+    renderer.domElement.addEventListener('pointerdown', onMove);
+    renderer.domElement.addEventListener('pointermove', onMove);
 
     const SPEED_BOOST = 1.25;
     const PUCK_SPEED_TUNING = 0.82;
@@ -1385,8 +1383,11 @@ export default function AirHockey3D({
           aiMallet.position.z += (-Number(snapshot.host?.z || 0) - aiMallet.position.z) * 0.65;
           const nextScore = { left: Number(snapshot.score?.right || 0), right: Number(snapshot.score?.left || 0) };
           if (nextScore.left !== scoreRef.current.left || nextScore.right !== scoreRef.current.right) {
-            if (nextScore.left > scoreRef.current.left || nextScore.right > scoreRef.current.right) {
-              venue?.cheer();
+            // A resync may jump several goals. Don't invent a scorer in that case.
+            const ownGoal = nextScore.left - scoreRef.current.left;
+            const awayGoal = nextScore.right - scoreRef.current.right;
+            if ((ownGoal === 1 && awayGoal === 0) || (ownGoal === 0 && awayGoal === 1)) {
+              showGoal(ownGoal === 1, nextScore);
             }
             scoreRef.current = nextScore;
             setUi(nextScore);
@@ -1397,6 +1398,7 @@ export default function AirHockey3D({
             setWinner(snapshot.winnerSeat === 1 ? player.name : ai.name);
           }
         }
+        if (!gameOverRef.current) relay?.flushGuestMove(timestamp);
         renderer.render(scene, camera);
         if (!gameOverRef.current) raf.current = requestAnimationFrame(tick);
         return;
@@ -1408,6 +1410,9 @@ export default function AirHockey3D({
         aiMallet.position.z += (clamp(remote.z, -PLAYFIELD.h / 2 + MALLET_RADIUS, -MALLET_RADIUS) - aiMallet.position.z) * 0.8;
       }
 
+      // Keep the puck at centre during the goal celebration. A mallet can
+      // otherwise knock it into play before the serve, even on the scoring tick.
+      if (restartTimeoutRef.current != null) physicsAccumulatorRef.current = 0;
       let physicsSteps = 0;
       while (
         physicsAccumulatorRef.current >= AIR_HOCKEY_FIXED_STEP_SECONDS &&
@@ -1425,13 +1430,17 @@ export default function AirHockey3D({
         if (railContact === 'north-goal' || railContact === 'south-goal') {
           const atTop = railContact === 'north-goal';
           const ended = recordGoal(atTop);
-          playGoal();
           S.vel.set(0, 0, 0);
           clearTimeout(restartTimeoutRef.current);
           if (!ended) {
             reset(atTop, false);
-            restartTimeoutRef.current = setTimeout(() => servePuck(atTop), GOAL_RESET_DELAY);
+            restartTimeoutRef.current = setTimeout(() => {
+              restartTimeoutRef.current = null;
+              servePuck(atTop);
+            }, GOAL_RESET_DELAY);
           }
+          physicsAccumulatorRef.current = 0;
+          break;
         } else if (railContact === 'rail') {
           playHit();
         }
@@ -1441,21 +1450,7 @@ export default function AirHockey3D({
         physicsAccumulatorRef.current -= AIR_HOCKEY_FIXED_STEP_SECONDS;
         physicsSteps += 1;
       }
-      if (online && seatIndex === 0 && timestamp - onlineSyncRef.current.lastSentAt >= 50) {
-        onlineSyncRef.current.lastSentAt = timestamp;
-        socket.emit('airHockeyState', {
-          tableId,
-          accountId,
-          state: {
-            puck: { x: puck.position.x, z: puck.position.z, vx: S.vel.x, vz: S.vel.z },
-            host: { x: you.position.x, z: you.position.z },
-            guest: { x: aiMallet.position.x, z: aiMallet.position.z },
-            score: scoreRef.current,
-            gameOver: gameOverRef.current,
-            winnerSeat: scoreRef.current.left >= targetRef.current ? 0 : 1
-          }
-        });
-      }
+      relay?.publishHost(timestamp, gameOverRef.current, readState);
       renderer.render(scene, camera);
       if (!gameOverRef.current) {
         raf.current = requestAnimationFrame(tick);
@@ -1480,11 +1475,11 @@ export default function AirHockey3D({
       goalMaterial.dispose();
       tableGroup.traverse((object) => { if (object.isMesh) object.geometry?.dispose(); });
       clearTimeout(restartTimeoutRef.current);
+      restartTimeoutRef.current = null;
       cancelAnimationFrame(raf.current);
       window.removeEventListener('resize', onResize);
-      renderer.domElement.removeEventListener('touchstart', onMove);
-      renderer.domElement.removeEventListener('touchmove', onMove);
-      renderer.domElement.removeEventListener('mousemove', onMove);
+      renderer.domElement.removeEventListener('pointerdown', onMove);
+      renderer.domElement.removeEventListener('pointermove', onMove);
       rendererRef.current = null;
       lastFrameTimeRef.current = 0;
       frameAccumulatorRef.current = 0;

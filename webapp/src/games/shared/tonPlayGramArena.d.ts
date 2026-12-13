@@ -3,8 +3,12 @@ import type * as THREE from 'three';
 export interface ArenaOptions {
   game?: string;
   layout?: 'bowl' | 'gallery';
-  /** Horizontal distance from the play centre to the first row. */
+  /** Minimum horizontal distance from the play centre to the first row. */
   radius?: number;
+  /** Local scene units per metre, e.g. fitted surface height / real height. */
+  unitsPerMetre?: number;
+  /** Width on X and depth on Z for a baked contact pool, in scene units. */
+  tableSize?: [number, number];
   floorY?: number;
   x?: number;
   z?: number;

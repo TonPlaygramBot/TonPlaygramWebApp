@@ -27,21 +27,27 @@ export function applyTuriSeatedPose(root, { arms = true } = {}) {
   }
   root.updateWorldMatrix(true, true);
   const hips = root.worldToLocal(rig.bones.get('hips').getWorldPosition(rig.point));
-  const hipsY = hips.y, hipsZ = hips.z;
+  const hipsX = hips.x, hipsY = hips.y, hipsZ = hips.z;
   for (const side of ['left', 'right']) {
     const leg = rig.lengths.get(side + 'upleg');
     if (leg) {
       const target = rig.targets.get(side + 'upleg');
       root.worldToLocal(rig.bones.get(side + 'upleg').getWorldPosition(target));
+      // A little outward splay and one foot drawn back keep the seated
+      // stance relaxed. Rebuild from the hip each frame to avoid drift.
+      target.x += (target.x - hipsX) * 0.36;
       target.y -= leg[1] * 0.96;
-      target.z += leg[0] * 0.96;
+      target.z += leg[0] * (side === 'left' ? 0.98 : 0.89);
       solveHumanoidLimb(root, rig.bones, side, root.localToWorld(target), true);
     }
     const arm = rig.lengths.get(side + 'arm');
     if (arms && arm) {
       const target = rig.targets.get(side + 'arm');
       root.worldToLocal(rig.bones.get(side + 'arm').getWorldPosition(target));
-      target.y = hipsY + (arm[0] + arm[1]) * 0.15;
+      // Hands rest over the thighs rather than outside the knees. Games
+      // that animate their own arms still opt out of the whole arm pass.
+      target.x = hipsX + (target.x - hipsX) * 0.7;
+      target.y = hipsY + (arm[0] + arm[1]) * 0.13;
       target.z = hipsZ + (arm[0] + arm[1]) * 0.62;
       solveHumanoidLimb(root, rig.bones, side, root.localToWorld(target));
     }

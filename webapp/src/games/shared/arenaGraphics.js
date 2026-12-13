@@ -125,12 +125,28 @@ export function ribbonMap(T,game) {
     c.fillStyle='#fff';c.fillRect(0,0,11,11);
   });
 }
-export function floorMap(T,game) {
+export function floorMap(T,game,tableSize) {
   return drawMap(T,1024,1024,(c,emblem)=>{
     c.translate(512,512);
     const g=c.createRadialGradient(-30,-42,25,0,0,512);
-    for(const [v,t] of [[0,'#101522'],[.36,'#202c3c'],[.76,'#222f40'],[.88,'#111c2b'],[1,'#0b1727']])g.addColorStop(v,t);
+    for(const [v,t] of [[0,'#243447'],[.36,'#37485b'],[.76,'#293c4f'],[.88,'#1d3041'],[1,'#091725']])g.addColorStop(v,t);
     c.fillStyle=g;c.fillRect(-512,-512,1024,1024);
+    // Smoked timber sports flooring under a satin varnish. Stagger the
+    // boards and keep seams quiet at portrait resolution.
+    const tones=['#56371d23','#dfc29d0d','#49372918','#f4ece311','#070b1612'];
+    for(let row=0;row<57;row++){
+      const y=row*18-512;
+      for(let i=0;i<8;i++){
+        const x=i*160-672+(row*59%160);
+        c.fillStyle=tones[(row*7+i*3)%tones.length];
+        c.fillRect(x,y,160,18);
+        c.fillStyle='#0f131f39';
+        c.fillRect(x,y,160,1);
+        c.fillRect(x,y,1,18);
+        c.fillStyle='#e0c2a114';
+        c.fillRect(x,y+1,160,1);
+      }
+    }
     // Pools of light beneath the two suspended rings and amber stair lamps.
     // Remain part of the competition floor even without dynamic shadows.
     for(let i=0;i<16;i++){
@@ -143,6 +159,20 @@ export function floorMap(T,game) {
       spill.addColorStop(1,'#42829b00');
       c.fillStyle=spill;
       c.fillRect(-120,-120,240,240);
+      c.restore();
+    }
+    // Broad, soft contact pool sized from the host's actual footprint.
+    // No shadow camera or extra render pass for the competition floor.
+    if(tableSize?.length===2&&tableSize.every(d=>Number.isFinite(d)&&d>0)){
+      c.save();
+      c.scale(...tableSize.map(d=>(d*.78+.14)*1024/11.2));
+      const shade=c.createRadialGradient(0,0,0,0,0,1);
+      shade.addColorStop(0,'#000512e6');
+      shade.addColorStop(.45,'#000512ac');
+      shade.addColorStop(.72,'#00051249');
+      shade.addColorStop(1,'#00051200');
+      c.fillStyle=shade;
+      c.fillRect(-1,-1,2,2);
       c.restore();
     }
     // A tiled grain avoids tens of thousands of canvas calls on entry.
@@ -166,7 +196,8 @@ export function floorMap(T,game) {
       c.fillStyle='#0b121e85';c.fillRect(282,0,230,1);
       ring(462,3,i%3?'#29928f':'#eac689',.172);
     }
-    ring(280,2,'#537082'); ring(286,1,'#101c2c');ring(436,1.5,'#547884');
+    ring(276,1,'#0c1d2b'); ring(280,2,'#b79771'); ring(286,1,'#101c2c');
+    ring(431,1,'#142839');ring(436,1.5,'#849998');
     c.globalAlpha=.73;
     for(let i=0;i<4;i++) {
       c.rotate(tau/4);

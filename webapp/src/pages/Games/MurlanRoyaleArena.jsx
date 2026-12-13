@@ -3348,7 +3348,7 @@ function resolveCardTextureSize(frameOption) {
 const GAME_CONFIG = { ...BASE_CONFIG };
 const DEFAULT_START_CARD = { rank: '3', suit: '♠' };
 
-export default function MurlanRoyaleArena({ search }) {
+export default function MurlanRoyaleArena({ search, onSceneError }) {
   const mountRef = useRef(null);
   const onlineContext = useMemo(() => resolveMurlanOnlineContext(search), [search]);
   const players = useMemo(() => buildPlayers(search, onlineContext), [search, onlineContext]);
@@ -5672,7 +5672,9 @@ export default function MurlanRoyaleArena({ search }) {
       const floorRadius = Math.max(innerHalfWidth, innerHalfDepth) * 1.35;
       // Keep the scoreboard just inside the front row and the card camera bounds unchanged.
       venue = installTonPlayGramArena(scene, renderer, {
-        game: 'Murlan Royale', radius: innerHalfWidth * 1.1, floorY: ARENA_GROUND_Y
+        game: 'Murlan Royale', radius: innerHalfWidth * 1.1, floorY: ARENA_GROUND_Y,
+        unitsPerMetre: TABLE_HEIGHT / 0.76,
+        tableSize: [TABLE_RADIUS * 2, TABLE_RADIUS * 2]
       });
       threeStateRef.current.venue = venue;
 
@@ -6128,7 +6130,11 @@ export default function MurlanRoyaleArena({ search }) {
       dom.addEventListener('pointerdown', handlePointerDown);
     };
 
-    setup().catch((error) => console.error('Failed to set up Murlan Royale arena', error));
+    setup().catch((error) => {
+      if (disposed) return;
+      console.error('Failed to set up Murlan Royale arena', error);
+      onSceneError?.();
+    });
 
     return () => {
       disposed = true;

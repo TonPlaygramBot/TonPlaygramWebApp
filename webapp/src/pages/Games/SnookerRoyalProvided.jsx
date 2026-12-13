@@ -2146,6 +2146,8 @@ export default function SnookerRoyalProvided({ gameTitle = 'Snooker Royal Provid
     const arena = installTonPlayGramArena(scene, renderer, {
       game: gameTitle,
       radius: CFG.tableL * 1.6,
+      unitsPerMetre: SNOOKER_PLAYFIELD_SCALE,
+      tableSize: [CFG.tableW, CFG.tableL],
       floorY: -0.005 * CFG.scale
     });
     const { tableGroup, pocketPositions, disposeTableLoader } = addTable(scene, renderer, {

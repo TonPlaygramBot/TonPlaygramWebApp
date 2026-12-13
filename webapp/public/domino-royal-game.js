@@ -4457,7 +4457,9 @@ scene.add(arenaG);
 // The wrapper injects the shared factory. Keep every mesh, shader and
 // reflection target in the same Three namespace as the public runtime.
 const venue = installTonPlayGramArena(scene, renderer, {
-  three: THREE, game: 'Domino Royal', radius: TABLE_RADIUS * 2.85, floorY: -.01
+  three: THREE, game: 'Domino Royal', radius: TABLE_RADIUS * 2.85, floorY: -.01,
+  unitsPerMetre: TABLE_HEIGHT / 0.76,
+  tableSize: [TABLE_RADIUS * 2, TABLE_RADIUS * 2]
 });
 
 const TABLE_OCTAGON_ROTATION = Math.PI / 8;
