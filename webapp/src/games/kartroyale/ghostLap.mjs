@@ -57,13 +57,29 @@ export function sampleGhost(ghost, time) {
   return { x: a[1] + (b[1] - a[1]) * t, z: a[2] + (b[2] - a[2]) * t,
     yaw: a[3] + yawDelta * t, y: a[4] + (b[4] - a[4]) * t };
 }
+// Legacy whole-lap playback tolerates rounded times. A sector review needs
+// every gate strictly inside its sample timeline, including the final split.
+function canReview(ghost) {
+  if (!ghost || ghost.sectors.length !== 4 ||
+      ghost.samples[0]?.[0] !== 0 || ghost.samples.at(-1)?.[0] !== ghost.time) return false;
+  let at = 0;
+  for (let i = 0; i < 3; i++) {
+    const next = at + ghost.sectors[i];
+    if (!(next > at && next < ghost.time)) return false;
+    at = next;
+  }
+  return ghost.sectors[3] > 0 && Math.abs(at + ghost.sectors[3] - ghost.time) <= .02;
+}
 export class GhostRecorder {
-  constructor(storage, key, sessionBest) {
+  constructor(storage, key, sessionBest, review = false) {
     this.storage = storage; this.key = key; this.best = loadGhost(storage, key);
     this.reference = this.best; this.samples = []; this.lap = 0; this.saved = true; this.improved = false;
     if(sessionBest&&(!this.best||sessionBest.ghost.time<this.best.time)){
       this.best=this.reference=sessionBest.ghost;this.saved=sessionBest.saved;
     }
+    // A review retains references to this grid's three finished laps and the
+    // original benchmark. Only a new best ever enters persistent storage.
+    if (review) this.review = canReview(this.best) ? [{lap:0, ghost:this.best}] : [];
   }
   sample(r, time, force = false) {
     const elapsed = Math.max(0, time - r.lapStartedAt), previous = this.samples.at(-1);
@@ -78,8 +94,12 @@ export class GhostRecorder {
       if (this.lap > 0 && completed?.valid && this.samples.length > 1 && this.samples.length < MAX_SAMPLES) {
         const end = [completed.time, r.x, r.z, r.yaw, (r.groundY || 0) + (r.jumpHeight || 0)];
         if (end[0] > this.samples.at(-1)[0]) this.samples.push(end);
+        const ghost = { version: GHOST_VERSION, time: completed.time, sectors: [...completed.sectors], samples: this.samples };
+        if (this.review && this.lap <= 3 && r.lap === this.lap + 1 &&
+            canReview(ghost) && !this.review.some(item => item.lap === this.lap))
+          this.review.push({lap:this.lap, ghost});
         if (!this.best || completed.time < this.best.time) {
-          this.best = { version: GHOST_VERSION, time: completed.time, sectors: [...completed.sectors], samples: this.samples };
+          this.best = ghost;
           this.improved = true;
           try { if (!this.storage) throw Error('Storage unavailable'); this.storage.setItem(this.key, JSON.stringify(this.best)); this.saved = true; }
           catch { this.saved = false; }

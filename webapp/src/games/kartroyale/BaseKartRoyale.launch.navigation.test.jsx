@@ -382,3 +382,48 @@ it('remembers the optional AI lap ghost and shows its own benchmark without chan
   expect(host.querySelector('.rr-lap-ghost').textContent).toContain('GHOST 1:03.25');
  }finally{await act(async()=>root.unmount());host.remove();localStorage.clear();}
 });
+
+it('opens the recorded local lap comparison, resets both clocks and closes without changing results',async()=>{
+ localStorage.clear();
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ const prototype=HTMLDialogElement.prototype;
+ const original={showModal:prototype.showModal,close:prototype.close};
+ prototype.showModal=function(){this.open=true;};
+ prototype.close=function(){this.open=false;};
+ try {
+  await act(async()=>root.render(<BaseKartRoyale/>));
+  const click=selector=>act(async()=>host.querySelector(selector).click());
+  await click('.rr-ghost-switch');
+  await click('.rr-local-launch');
+  const recordedLaps=[12,8].map((time,i)=>({lap:i+1,ghost:{
+    version:1,time,sectors:[time/4,time/4,time/4,time/4],samples:[[0,0,0,0,0],[time,0,50,0,0]]
+  }}));
+  const result={trackId:firstTrack,lapGhost:true,recordedLaps,playerId:'me',elapsed:40,
+    racers:[{id:'me',name:'Me',finishTime:40,finished:true}]};
+  await act(async()=>harness.game.onFinish(result));
+  const saved=JSON.stringify(localStorage);
+  await click('.rr-open-replay');
+  const dialog=host.querySelector('dialog[open]');
+  expect(dialog.querySelector('[aria-label="Selected lap"]').value).toBe('2');
+  expect(dialog.querySelector('time').textContent).toContain('0:12.00');
+  await click('.rr-trace-splits button:nth-child(3)');
+  expect(dialog.querySelector('time').textContent).toContain('0:03.00');
+  const select=dialog.querySelector('[aria-label="Comparison lap"]');
+  await act(async()=>{select.value='2';select.dispatchEvent(new Event('change',{bubbles:true}));});
+  expect(dialog.querySelector('[aria-label="Selected lap"]').value).toBe('1');
+  await click('[aria-label="Playback speed"]');
+  expect(dialog.querySelector('[aria-label="Playback speed"]').textContent).toBe('2×');
+  await click('[aria-label="Play replay"]');
+  expect(dialog.querySelector('[aria-label="Pause replay"]')).not.toBeNull();
+  await act(async()=>window.dispatchEvent(new Event('blur')));
+  expect(dialog.querySelector('[aria-label="Play replay"]')).not.toBeNull();
+  await click('[aria-label="Close lap replay"]');
+  expect(host.querySelector('dialog')).toBeNull();
+  expect(JSON.stringify(localStorage)).toBe(saved);
+  await clickText(host,'BACK TO GARAGE');
+  expect(host.querySelector('.rr-open-replay')).toBeNull();
+ }finally{
+  await act(async()=>root.unmount());host.remove();localStorage.clear();
+  for(const [key,fn] of Object.entries(original))if(fn)prototype[key]=fn;else delete prototype[key];
+ }
+});
