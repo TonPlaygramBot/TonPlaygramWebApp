@@ -210,13 +210,14 @@ export function createStreets(corridors, lanes) {
       if (cost >= other.cost) continue;
       other.cost = cost;
       other.exit = n.exit;
+      other.via = n;
       if (!other.queued) {
         queue.push(other);
         other.queued = true;
       }
     }
   }
-  // Only the scalar distance and first crossing are needed by the HUD.
+  // Keep one downhill link per node to draw a walking route on demand.
   // Drop temporary adjacency lists before retaining the surface index.
   for (const n of nodes.values()) n.edges = null;
 

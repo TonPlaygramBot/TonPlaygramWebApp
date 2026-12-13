@@ -551,7 +551,8 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       pose.beacon = !travelling && a.unit === 'fnsh' ? starGesture(march.duel?.light,a.id) : 0;
       // Keep nearby volunteers and the people receiving help in the rig
       // budget. Beyond the street, their red silhouette uses the atlas.
-      const priority = a.helper ? .065 : a.injury || a.eyeSting ? .24 : a.frontRow===0 ? .25 : a.frontRow!=null ? .68 : 1;
+      const priority = a.helper ? .065 : a.receiving || a.together ? .12 :
+        a.injury || a.eyeSting ? .24 : a.frontRow===0 ? .25 : a.frontRow!=null ? .68 : 1;
       pose.distance = pose.beacon ? -1 : Math.min(distance,eye) *
         Math.min(priority,involved ? .18 : performing ? .34 : pose.slot ? .72 : 1);
       order.push(a);
@@ -599,8 +600,10 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       else cue.yaw = ensembleYaw(a);
       const involved = !travelling && (a.id === march.contact?.ownerId || a.id === march.contact?.releasedId || cue.pair || cue.held);
       const waterFall = (a.slipAge ?? -1) >= 0 ? 1.3-a.slipAge : 0;
+      const steadying = a.supportFor>=0 && !a.duel?.action && !involved && !waterFall ?
+        smoothstep(a.together,0,.34) : 0;
       const engaged = !!involved || !!cue.beacon || posing(a.duel) || !!a.duel?.panelHit ||
-        !!(a.aiding || a.eyeSting || a.injury || waterFall);
+        !!(a.aiding || a.eyeSting || a.injury || waterFall || a.receiving || steadying || a.careRest);
       const down = calm ? 0 : fallPose(waterFall || a.duel?.fall);
       const fall = calm || down ? 0 : a.state === 'stumble' ? smoothstep(a.stateTime,0,.42) :
         a.state === 'recover' ? 1 - smoothstep(a.stateTime,.08,.82) : 0;
@@ -624,7 +627,8 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       }
       const eyes = smoothstep(a.eyeSting ?? 0,0,.45);
       const regroupLean = a.relocating ? Math.min(.36,a.regroupAge) : Math.max(0,(a.regroupRest ?? 0)-2.64);
-      const hurt = smoothstep(Math.max(a.injury ?? 0,a.condition?.remaining ?? 0,regroupLean),0,.48);
+      const hurt = smoothstep(Math.max(a.injury ?? 0,a.condition?.remaining ?? 0,regroupLean,
+        Math.max(0,(a.careRest ?? 0)-.65)),0,.48);
       // Same simulation weight on the borrowed skeleton and distant body.
       // Keep the existing raised-arm pose in reduced motion, without sway.
       const bracing = !travelling && !involved && !down && !fall && !hurt && !cue.beacon ? a.stance : 0;
@@ -637,7 +641,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         roll += (a.id%2 ? .052 : -.052)*hurt;
       }
       if (!calm && a.faction === 'marcher' && !a.helper && !down && !fall) {
-        pitch -= .07*hurt + .075*eyes;
+        pitch -= .07*hurt + .075*eyes + .085*steadying;
         roll += .04*eyes;
       }
       const speed = Math.min(1,Math.hypot(a.vx,a.vz)/1.75);
@@ -688,7 +692,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         if ('seed' in actor) {
           const handsFree = a.duel?.action ? 1-joinWeight(a.duel.action) : 1-Math.max(cue.pair,cue.held);
           actor.animate(march.elapsed,pose.stride,pose.rally*handsFree,-1,.57*Math.max(fall,flinch,press*handsFree),
-            hideProp,a.aiding,eyes,hurt);
+            hideProp,Math.max(a.aiding,.9*steadying),eyes,hurt);
         }
         else actor.animate(entry.elapsed,pose.stride,Math.max(a.shield,flinch,press),0,retreat);
         entry.hideProp = hideProp;

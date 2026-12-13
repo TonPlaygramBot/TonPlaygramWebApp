@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, ChevronDown, Footprints, MapPin, Navigation2, Users, X } from 'lucide-react';
 import { districts } from './cityWalk.mjs';
 import './cityPanel.css';
+import { RouteMap, type MapPosition } from './RouteMap';
 
 export function DistrictChoice({ value, onChange }: { value: number, onChange: (id: number) => void }) {
   return <label className="rv-district-choice">
@@ -12,14 +13,15 @@ export function DistrictChoice({ value, onChange }: { value: number, onChange: (
   </label>;
 }
 
-type CityView = {
+type CityView = MapPosition & {
+  bend?: {direction:string, meters:number}|null,
   contest?: {police:number[], goal:number} | null,
   district: number, walking: boolean, destination: number, nearby: number,
   heading: number, distance: number, distances: number[], completed: number[], rounds: number
 };
 
 type CityProps = {
-  view: CityView, choose: (id: number) => void, enter: () => void, leave: () => void
+  onBrowse?: (active:boolean)=>void, view: CityView, choose: (id: number) => void, enter: () => void, leave: () => void
 };
 
 const meters = (distance: number) => Math.ceil(distance) + ' m';
@@ -38,7 +40,7 @@ function stopActivation(event: KeyboardEvent<HTMLButtonElement>) {
   if (event.code === 'Enter' || event.code === 'Space') event.stopPropagation();
 }
 
-export function CityPanel({ view: v, choose, enter, leave }: CityProps) {
+export function CityPanel({ view: v, choose, enter, leave, onBrowse }: CityProps) {
   const [open, setOpen] = useState(false);
   const sheet = useRef<HTMLDialogElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -50,9 +52,10 @@ export function CityPanel({ view: v, choose, enter, leave }: CityProps) {
   const decided = (id: number) => v.completed.includes(id) || v.contest?.police.includes(id);
   // Offer directions only after a result. Never change course automatically.
   let next = -1;
-  if (v.contest && !v.walking && decided(v.district)) {
+  const suggest = v.contest && !v.walking && decided(v.district);
+  if (suggest || open) {
     for (let i=0;i<v.distances.length;i++) {
-      if (!decided(i) && (next<0 || v.distances[i]<v.distances[next])) next=i;
+      if (i!==(v.walking?v.nearby:v.district) && !decided(i) && (next<0 || v.distances[i]<v.distances[next])) next=i;
     }
   }
 
@@ -65,8 +68,12 @@ export function CityPanel({ view: v, choose, enter, leave }: CityProps) {
       el.setAttribute('open', '');
       el.querySelector('button')?.focus();
     }
-    return () => el.close?.();
-  }, [open]);
+    onBrowse?.(true);
+    return () => {
+      el.close?.();
+      onBrowse?.(false);
+    };
+  }, [open,onBrowse]);
 
   function close() {
     sheet.current?.close?.();
@@ -74,16 +81,22 @@ export function CityPanel({ view: v, choose, enter, leave }: CityProps) {
     toggle.current?.focus({ preventScroll: true });
   }
 
+  function go(id:number) {
+    close();
+    choose(id);
+  }
   return <div className="rv-city">
     <button type="button" ref={toggle} className="rv-city-toggle" aria-haspopup="dialog" title="Districts"
       aria-expanded={open} onKeyDown={stopActivation} onClick={() => setOpen(true)}>
       {target && !arrived ? <Compass heading={v.heading} /> : <MapPin size={17} aria-hidden="true" />}
       <span><strong>{target?.short ?? (v.walking ? 'Explore' : current.short)}</strong>
         <small>{arrived ? 'Arrived' : target ? meters(v.distance) : 'Districts'}</small>
+        {target && !arrived && v.bend && v.bend.meters<80 &&
+          <small className="rv-bend" lang="sq">{v.bend.direction} · {v.bend.meters} m</small>}
       </span>
       <ChevronDown size={15} aria-hidden="true" />
     </button>
-    {next >= 0 && <button type="button" className="rv-city-next" lang="sq"
+    {suggest && next >= 0 && <button type="button" className="rv-city-next" lang="sq"
       title={districts[next].name} onKeyDown={stopActivation} onClick={()=>choose(next)}>
       <Footprints size={17} aria-hidden="true"/><span>Drejt {districts[next].short}</span>
     </button>}
@@ -105,8 +118,10 @@ export function CityPanel({ view: v, choose, enter, leave }: CityProps) {
           </div>
           <button type="button" aria-label="Close districts" onClick={close}><X size={19} /></button>
         </header>
-        <p lang="sq">Mund të ecësh lirshëm. Për udhëzime, zgjidh një lagje e ndiq shigjetën.
-          Kur të mbërrish, prek “Join”. Distancat në listë janë në vijë të drejtë.</p>
+        {v.origin && <RouteMap position={v} initial={target?v.destination:next>=0?next:v.district}
+          won={v.completed} lost={v.contest?.police??[]} travel={go}/>}
+        <p lang="sq">Për udhëzime, prek një numër dhe pastaj “Nisu”, ose zgjidh një lagje nga lista.
+          Mund të ecësh edhe pa zgjedhur një rrugë.</p>
         {v.contest && <p lang="sq" className="rv-city-total">Protestuesit {v.completed.length} · {v.contest.police.length} Policia · Fiton pala me {v.contest.goal} zona</p>}
         <ol>
           {districts.map(({ name, short }, id) => {
@@ -115,7 +130,7 @@ export function CityPanel({ view: v, choose, enter, leave }: CityProps) {
             const here = v.walking ? id === v.nearby : id === v.district;
             return <li key={id}>
               <button type="button" data-district={id} aria-pressed={v.walking && id === v.destination}
-                aria-current={here ? 'location' : undefined} onClick={() => { close(); choose(id); }}>
+                aria-current={here ? 'location' : undefined} onClick={() => go(id)}>
                 {done ? <Check size={18} role="img" aria-label="Completed" /> :
                   lost ? <span className="rv-police-zone" aria-label="Policia">P</span> :
                   <span aria-hidden="true">{String(id + 1).padStart(2, '0')}</span>}

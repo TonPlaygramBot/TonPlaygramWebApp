@@ -118,3 +118,23 @@ test('directions after a result skip decided districts without moving Turi or op
   render(s);
   expect(host.querySelector('.rv-city-next')).toBeNull();
 });
+
+test('a map pin previews an itinerary without walking until the player confirms',()=>{
+  const s = begin(0,false,{...preset('free'),district:1});
+  render(s);
+  click('.rv-city-toggle');
+  const sheet=host.querySelector('dialog');
+  expect(sheet.querySelectorAll('[data-site]')).toHaveLength(districts.length);
+  const route=sheet.querySelector('polyline');
+  const original=route.getAttribute('points');
+  click('[data-site="6"]');
+  expect(route.getAttribute('points')).not.toBe(original);
+  expect(sheet.querySelector('[data-site="6"]').getAttribute('aria-current')).toBe('true');
+  const number=sheet.querySelector('[data-district="6"] small').textContent;
+  expect(sheet.querySelector('.rv-map-caption').textContent).toContain(number);
+  expect(s.tour.walking).toBe(false);
+  click('.rv-map-start');
+  expect(s.tour.walking).toBe(true);
+  expect(s.tour.destination).toBe(6);
+  expect(host.querySelector('dialog')).toBeNull();
+});

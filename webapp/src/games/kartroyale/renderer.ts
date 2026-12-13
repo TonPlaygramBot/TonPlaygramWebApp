@@ -1,3 +1,4 @@
+import {createCircuitPace,type PaceTrace,type PaceGap,type RecordEntry} from './circuitBook.mjs';
 import {recoveryWait} from './raceNavigation.mjs';
 import {CityRelief} from '../tirana-east/CityRelief';
 import {LOCAL_RACING_DIFFICULTY} from './localRacingPolicy';
@@ -102,6 +103,7 @@ type BranchDriver=ReturnType<typeof createCityBranchDriver>;
 type BranchGate=BranchDriver['gates'][number];
 type CityRival=ReturnType<typeof createCitySprintRivalPolicy>;
 export interface Frame {
+  pace?:PaceGap;
   openSprint?:OpenSprintStatus;
   careerSupplies?: {rocket:number;shield:number};
   online?:boolean;
@@ -159,6 +161,7 @@ const LOCAL_BATTLE_RIVALS=Object.freeze({localBattleRivals:true,localSteeringPol
 const LOCAL_TRACK_RIVALS=Object.freeze({localTrackRivals:true,localSteeringPolish:true});
 
 export interface Result {
+  bestPace?:PaceTrace;
   localHighlights?:LocalRaceHighlightResult;
   openSprint?:OpenSprintStatus;
   nightBoulevard?: boolean;
@@ -1286,7 +1289,13 @@ export class KartRenderer {
       this.snapCamera();
     }catch(error){this.showGarage();throw error;}
   }
+  private circuitPace?:ReturnType<typeof createCircuitPace>;
+  followCircuitPace(entry?:RecordEntry){
+    if(this.state==='countdown'&&this.canRecordLocalHighlights()&&!this.branchSprint&&!this.openSprint)
+      this.circuitPace=createCircuitPace(this.track,entry);
+  }
   private resetActionModes(){
+    this.circuitPace=undefined;
     this.openSprint=undefined;this.branchSprint=undefined;this.localReplay=undefined;this.localHighlights=createLocalRaceHighlights();
     this.nightBoulevard=false;this.nightShowdown=undefined;this.nightShowdownCues=undefined;
     this.combatEffects?.dispose();this.combatEffects=null;this.combat=null;
@@ -1392,6 +1401,7 @@ export class KartRenderer {
     const localHighlights=this.canRecordLocalHighlights()?this.localHighlights.finish(this.time,this.racers,this.me,
       {mode:this.branchSprint?'branch':'circuit',route:this.branchSprint?.drivers[0].timing.route}):undefined;
     this.onFinish({
+      bestPace:this.circuitPace?.best,
       localHighlights:localHighlights??undefined,
       openSprint:this.sprintStatus(),
       online:this.network,
@@ -1616,6 +1626,7 @@ export class KartRenderer {
                 this.state='finished';this.clearInput();this.accumulator=0;this.finish();break;
               }
             }
+            if(me)this.circuitPace?.sample(me,this.time);
             if(this.ghostRecorder&&me){
               const recorder=this.ghostRecorder;recorder.update(me,this.time);
               if(recorder.best&&this.ghostMemory.get(recorder.key)?.ghost!==recorder.best){
@@ -1821,6 +1832,7 @@ export class KartRenderer {
             openSprint:this.sprintStatus(),
             online:this.network,
             playerId:this.me,timeTrial:this.timeTrial,
+            pace:this.circuitPace?.live,
             telemetry:me.telemetry?{...me.telemetry,sectors:[...me.telemetry.sectors]}:undefined,
             powertrain:me.powertrain?{...me.powertrain}:undefined,
             rivals:rivalIntervals(this.racers,this.me,this.track.length),

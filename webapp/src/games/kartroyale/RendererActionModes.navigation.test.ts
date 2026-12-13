@@ -276,3 +276,22 @@ it('sends a recovery in one online input packet regardless of the prediction fra
  game.queueRecovery();game.clearInput();
  expect(game.networkInput().recover).toBe(false);
 });
+
+it('observes fixed steps only during an opted-in circuit race and clears the pace trace on session changes',()=>{
+ game.startLocal('tirana-brryli','rookie');
+ game.followCircuitPace();
+ const sample=vi.spyOn(game.circuitPace,'sample');
+ game.countdown=0;game.state='racing';advance(.1);
+ expect(sample.mock.calls.length).toBeGreaterThan(2);
+ expect(sample.mock.calls[0][0]).toBe(game.racers[0]);
+ const count=sample.mock.calls.length;
+ game.pause(true);advance(.1);
+ expect(sample).toHaveBeenCalledTimes(count);
+ game.showGarage();expect(game.circuitPace).toBeUndefined();
+ game.startLocal('tirana-brryli','rookie',false,true);
+ game.followCircuitPace();expect(game.circuitPace).toBeUndefined();
+ game.startLocal('tirana-brryli','rookie');game.followCircuitPace();
+ game.networkState({trackId:'tirana-brryli',raceFormat:'race',status:'racing',racers:structuredClone(game.racers),
+  elapsed:5,startsAt:0,serverNow:5000,results:[]},'you');
+ game.followCircuitPace();expect(game.circuitPace).toBeUndefined();
+});

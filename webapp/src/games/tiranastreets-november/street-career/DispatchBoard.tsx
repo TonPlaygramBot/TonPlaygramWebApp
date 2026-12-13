@@ -2,7 +2,7 @@ import {useState} from 'react';
 import {ArrowRight, BadgeCheck, Car, Footprints, Package, Repeat2} from 'lucide-react';
 import type {Point} from '../shared/engine.mjs';
 import {
-  dispatchOffers, dispatchPlan, type DispatchCommand, type DispatchTask, type DistrictDispatch
+  dispatchOffers, dispatchPlan, type DispatchCommand, type DispatchTask, type DispatchReceipt, type DistrictDispatch
 } from './districtDispatch.mjs';
 import {formatRouteDistance as metres, navigationGuidance} from '../map/navigationGuidance.mjs';
 import './dispatch.css';
@@ -57,12 +57,7 @@ export function DispatchBoard({board,player,onSelect}:{
         <span>Stop {task.stage+1} of 3 · {task.stage===0 ? 'Collect both orders on foot' :
           task.condition+'% intact · '+(task.remaining ? clock(task.remaining)+' for bonus' : 'Late')}</span>
         {board.active&&<DispatchRoute job={board.active}/>}
-        {task.stage>0&&<div className="tsc-dispatch-bonuses" aria-label="Delivery fee">
-          <span>Base ${task.bill.base}</span>
-          <span data-lost={!task.remaining}>Time +${task.bill.onTime}</span>
-          <span data-lost={task.condition<100}>Intact +${task.bill.intact}</span>
-          {task.bill.loyalty>0&&<span data-lost={!task.remaining||task.condition<100}>Streak +${task.bill.loyalty}</span>}
-        </div>}
+        {task.stage>0&&<Bonuses bill={task.bill} onTime={!!task.remaining} intact={task.condition===100}/>}
         <div className="tsc-shift-actions">
           <button type="button" onClick={()=>select('track')}>Follow route <ArrowRight size={15}/></button>
           {task.stage===1&&<button type="button" onClick={()=>select('swap')}><Repeat2 size={15}/> {task.next} first</button>}
@@ -77,6 +72,13 @@ export function DispatchBoard({board,player,onSelect}:{
       </> : <button type="button" className="tsc-stop-shift" onClick={()=>setConfirm(true)}>Cancel route</button>}
     </> : <>
       {data.completed>0&&<p className="tsc-courier-paid"><BadgeCheck size={15}/> Last +${data.last} · ${data.earnings} earned</p>}
+      {board.receipt&&<details className="tsc-dispatch-last" open>
+        <summary>Delivery receipt · {board.receipt.bill.label}</summary>
+        <div>{board.receipt.from} → {board.receipt.via} → {board.receipt.to}</div>
+        <div>{clock(board.receipt.seconds)} of {clock(board.receipt.bill.seconds)} · {board.receipt.condition}% intact</div>
+        <Bonuses {...board.receipt}/>
+        {board.receipt.earned>board.receipt.paid&&<div>Cash limit reached · ${board.receipt.earned} earned</div>}
+      </details>}
       <div className="tsc-shift-offers">{dispatchOffers(data,player).map(offer=>
         <button type="button" key={offer.kind} onClick={()=>select(offer.kind)}>
           <span>{offer.kind==='local'?'Local':'Priority'} · up to ${offer.total}</span>
@@ -97,9 +99,28 @@ export function DispatchBoard({board,player,onSelect}:{
   </section>;
 }
 
-export function DispatchStatus({task,riding,player,route,ready}:{
+function Bonuses({bill,onTime,intact}:Pick<DispatchReceipt,'bill'|'onTime'|'intact'>){
+  return <div className="tsc-dispatch-bonuses" aria-label="Delivery fee">
+    <span>Base ${bill.base}</span>
+    <span data-lost={!onTime}>Time +${bill.onTime}</span>
+    <span data-lost={!intact}>Intact +${bill.intact}</span>
+    {bill.loyalty>0&&<span data-lost={!onTime||!intact}>Streak +${bill.loyalty}</span>}
+  </div>;
+}
+
+export function DispatchResult({receipt,onNext}:{receipt:DispatchReceipt;onNext:()=>void}){
+  return <section className="tsc-dispatch-result" aria-label="Delivery complete">
+    <div role="status">
+      <strong><BadgeCheck size={16} aria-hidden/> {receipt.to} · +${receipt.paid}</strong>
+      <span>{clock(receipt.seconds)} · {receipt.onTime?'On time':'Late'} · {receipt.condition}% intact</span>
+    </div>
+    <button type="button" onClick={onNext}>Next job <ArrowRight size={14} aria-hidden/></button>
+  </section>;
+}
+
+export function DispatchStatus({task,riding,player,route,ready,hint,exitBlocked}:{
   task:DispatchTask; riding:boolean; player?:Point&{carId?:string|null;aircraftId?:string|null;speed?:number};
-  route?:Point[]; ready?:boolean;
+  route?:Point[]; ready?:boolean; hint?:string; exitBlocked?:boolean;
 }){
   const gap=player?Math.hypot(player.x-task.point.x,player.z-task.point.z):Infinity;
   const driver=!!player?.carId;
@@ -109,9 +130,10 @@ export function DispatchStatus({task,riding,player,route,ready}:{
     if(!player)prompt='Exit first';
     else if(flying)prompt='Land first';
     else if(!driver)prompt='Dock first';
-    else if(gap<=12)prompt=Math.abs(player.speed??0)>2?'Stop nearby':'Exit first';
+    else if(gap<=12)prompt=Math.abs(player.speed??0)>2.5?'Stop nearby':exitBlocked?'Check exit':'Exit first';
     else if(!task.stage)prompt='Drive';
   } else if(ready)prompt=task.stage?'Hand over':'Pick up';
+  else if(hint)prompt=hint;
   else if(gap<4)prompt='Face marker';
   else if(gap<10)prompt='Move closer';
 

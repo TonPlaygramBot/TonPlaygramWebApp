@@ -74,10 +74,18 @@ for (const { a, b } of paths) {
   const i = nodes.indexOf(a), j = nodes.indexOf(b);
   costs[i][j] = costs[j][i] = length(a, b);
 }
+// Retain the first hop of each shortest path as well as its cost. The
+// map can then trace exactly the same junctions as the existing compass.
+const hops = costs.map(row=>row.map((_,i)=>i));
 for (const k of nodes.keys()) {
-  for (const row of costs) {
+  for (const [i,row] of costs.entries()) {
     if (row[k] === Infinity) continue;
-    for (const j of nodes.keys()) row[j] = Math.min(row[j], row[k] + costs[k][j]);
+    for (const j of nodes.keys()) {
+      const candidate = row[k] + costs[k][j];
+      if (candidate >= row[j]) continue;
+      row[j] = candidate;
+      hops[i][j] = hops[i][k];
+    }
   }
 }
 
@@ -214,8 +222,16 @@ export function walkCity(index, from, to, open = false, pedestrian = true) {
   return toLocal(index, p);
 }
 
-export function directionsTo(index, from, targetIndex, open = false) {
+/** @typedef {{x:number,z:number}} MapPoint */
+function appendPoint(line, point) {
+  const last = line.at(-1);
+  if (!last || length(last,point) > 1e-6) line.push({x:point.x,z:point.z});
+}
+
+/** @param {MapPoint[]} [trace] */
+export function directionsTo(index, from, targetIndex, open = false, trace) {
   const world = toWorld(index, from);
+  if (trace) appendPoint(trace,world);
   const p = constrain({...world}), target = districts[targetIndex];
   // A marked walk off the seven original paths first rejoins the nearest
   // connected crossing. Heading stays in the player's current district.
@@ -229,7 +245,10 @@ export function directionsTo(index, from, targetIndex, open = false) {
       ? { next: p, exit: p, distance: gap }
       : network().route(world);
     if (link) {
-      const tail = directionsTo(index,toLocal(index,link.exit),targetIndex);
+      if (trace) {
+        for (let at=link.next; at; at=at.via) appendPoint(trace,at);
+      }
+      const tail = directionsTo(index,toLocal(index,link.exit),targetIndex,false,trace);
       const waypoint = toLocal(index,link.next);
       return {...waypoint,distance:link.distance+tail.distance,
         yaw:Math.atan2(waypoint.x-from.x,from.z-waypoint.z)};
@@ -250,6 +269,63 @@ export function directionsTo(index, from, targetIndex, open = false) {
       stride = leg;
     }
   }
+  if (trace && Number.isFinite(distance)) {
+    const goal=nodes.indexOf(target);
+    let at=nodes.indexOf(next);
+    appendPoint(trace,next);
+    while (at!==goal) {
+      at=hops[at][goal];
+      appendPoint(trace,nodes[at]);
+    }
+  }
   const waypoint = toLocal(index, next);
   return { ...waypoint, distance, yaw: stride < 1e-6 ? 0 : Math.atan2(waypoint.x - from.x, from.z - waypoint.z) };
+}
+
+// North is -Z. Positive signed turns follow the clockwise camera bearing.
+// Ignore sub-metre joins and gentle changes in the street centreline.
+export function firstBend(points) {
+  let run=0, previous;
+  for (let i=1; i<points.length; i++) {
+    const a=points[i-1], b=points[i], meters=length(a,b);
+    if (meters>=.6) {
+      const yaw=Math.atan2(b.x-a.x,a.z-b.z);
+      if (previous!=null) {
+        const delta=Math.atan2(Math.sin(yaw-previous),Math.cos(yaw-previous));
+        if (Math.abs(delta)>=Math.PI/6) {
+          const direction=Math.abs(delta)>Math.PI*.84?'Kthehu':delta>0?'Djathtas':'Majtas';
+          return {direction, meters:Math.ceil(run)};
+        }
+      }
+      previous=yaw;
+    }
+    run+=meters;
+  }
+  return null;
+}
+
+export function routePreview(index,from,target,open=true) {
+  const points=/** @type {MapPoint[]} */ ([]);
+  const guide=directionsTo(index,from,target,open,points);
+  return {points,guide,bend:firstBend(points)};
+}
+
+// Sample the same route for the on-foot and kart guides at the existing
+// navigation cadence. Retain only the part that the player can see ahead.
+export function refreshGuide(t,player) {
+  const way=t.waypoints;
+  way.length=0;
+  t.bend=null;
+  if (t.destination<0) return;
+  const open=!!t.ride;
+  const {points,guide,bend}=routePreview(t.district,player,t.destination,open);
+  t.next=guide;
+  t.bend=bend;
+  let span=0;
+  for (let i=1;i<points.length && span<44;i++) {
+    const local=toLocal(t.district,points[i]);
+    const {y}=walkCity(t.district,local,local,open);
+    way.push({x:local.x,y,z:local.z});
+    span+=length(points[i-1],points[i]);
+  }
 }

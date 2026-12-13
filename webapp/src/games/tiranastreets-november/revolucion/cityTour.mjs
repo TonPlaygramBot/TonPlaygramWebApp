@@ -3,7 +3,7 @@ import { conditionStride, createCondition } from './recovery.mjs';
 import { createSupplies, supplyLimits } from './streetSupplies.mjs';
 import { clearBays, createDistrictLife, leaveGathering, resumeGathering, opening } from './districtLife.mjs';
 import { createRide } from './cityRide.mjs';
-import { districts, toWorld, toLocal, directionsTo, walkCity, leavesLane, gatheringAt } from './cityWalk.mjs';
+import { districts, toWorld, toLocal, directionsTo, refreshGuide, walkCity, leavesLane, gatheringAt } from './cityWalk.mjs';
 import { startStreetKit } from './streetKit.mjs';
 import { createTraffic } from './cityTraffic.mjs';
 import { novaStock, rememberStreet, restoreStreet } from './streetStatus.mjs';
@@ -51,6 +51,8 @@ export function startTour(session, seed) {
     passes: districts.map(() => 0), tags: districts.map(() => 0),
     status: districts.map(()=>null),
     stars: districts.map(() => null), cheerAt: districts.map(() => -1), neonAt: districts.map(() => -1),
+    waypoints: /** @type {Array<{x:number,y:number,z:number}>} */ ([]),
+    bend: /** @type {{direction:string,meters:number}|null} */ (null),
     nearby: -1, time: 0, next: { x:0, z:0, distance:0, yaw:0 }
   };
 }
@@ -58,18 +60,26 @@ export function startTour(session, seed) {
 function refresh(s) {
   const t = s.tour, world = toWorld(t.district, s.player);
   t.nearby = districts.findIndex(r => Math.hypot(world.x - r.x, world.z - r.z) < 3);
-  if (t.destination >= 0) t.next = directionsTo(t.district, s.player, t.destination,!!t.ride);
+  refreshGuide(t,s.player);
   t.time = .1;
 }
 
 export function cityReadings(s) {
   const t = s.tour;
   if (!t) return null;
-  const p = toWorld(t.district, s.player);
+  const district=t.district, open=!!t.ride;
+  const origin={x:s.player.x,z:s.player.z};
+  // Most HUD refreshes need one bearing only. Compute list distances
+  // lazily from this snapshot when opening the map or suggesting a walk.
+  let distances;
   return {
     district: t.district, destination: t.destination, walking: t.walking,
     nearby: t.nearby, heading: t.next.yaw - s.session.camera.yaw, distance: t.next.distance,
-    distances: districts.map(r => Math.hypot(p.x - r.x, p.z - r.z)),
+    origin, open, yaw:s.session.camera.yaw-districts[district].yaw,
+    bend:t.walking && t.destination>=0 ? t.bend : null,
+    get distances() {
+      return distances ??= districts.map((_,i)=>directionsTo(district,origin,i,open).distance);
+    },
     contest: contestReadings(t), completed: [...t.completed], rounds: t.rounds[t.district]
   };
 }
@@ -285,6 +295,7 @@ function enter(s, create, i, automatic) {
   next.duel.shake = s.duel.shake;
   Object.assign(t,{walking:false, district:i, y:0, destination:-1, nearby:-1, leftLane:false, kit:null, aim:null});
   if (t.streetKit) t.streetKit.marks.length = 0;
+  refreshGuide(t,next.player);
   t.joinSerial++;
   next.tour = t;
   next.notice = districts[i].short + ' · 5 pikë ose 2 thirrje';

@@ -1,3 +1,4 @@
+import {PaceComparison} from './RacePace';
 import {useState} from 'react';
 import {Check, CloudRain, ListFilter, Sun, Flag, Trophy, ShieldCheck} from 'lucide-react';
 import type {TrackConfig} from './simulation.mjs';
@@ -59,13 +60,13 @@ export function SectorReport({timing,score,stored}:{timing:RaceTelemetry;score?:
   const fastest=sectorReference(null,laps);
   return <section className="rr-lap-review" aria-label="Lap comparison">
     <header><b>{score?.improved?'NEW BEST LAP':'LAP COMPARISON'}</b>{score&&<Badges entry={score.entry}/>}</header>
+    {score&&<PaceComparison laps={laps} previous={score.previous}/>}
     <table><thead><tr><th>Lap</th>{[1,2,3,4].map(i=><th key={i}>S{i}</th>)}<th>Time</th></tr></thead>
     <tbody>{laps.map((lap,i)=><tr key={i} data-valid={legalLap(lap)}>
       <th scope="row">{i+1}</th>
       {[0,1,2,3].map(j=><td key={j} data-best={legalLap(lap)&&laps.every(other=>!legalLap(other)||lap.sectors[j]<=other.sectors[j])}>{lap.sectors[j]?.toFixed(2)??'—'}</td>)}
       <td data-best={lap===fastest}>{legalLap(lap)?formatTime(lap.time):'INVALID'}</td>
     </tr>)}</tbody></table>
-    {score?.previous && fastest && <p>{formatTime(score.previous.time)} previous best · {fastest.time<=score.previous.time?'−':'+'}{Math.abs(fastest.time-score.previous.time).toFixed(2)} s this race</p>}
     {score&&!stored&&<p role="status">Device storage is unavailable. Marks last until you close the garage.</p>}
   </section>;
 }

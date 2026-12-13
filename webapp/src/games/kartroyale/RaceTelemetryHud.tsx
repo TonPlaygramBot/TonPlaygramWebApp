@@ -3,6 +3,7 @@ import {liveSplit,sectorReference} from './circuitBook.mjs';
 import type {LapTiming} from './raceTelemetry.mjs';
 import {formatTime} from './career';
 import './raceTelemetry.css';
+import {LivePace,gapLabel} from './RacePace';
 import {RouteReadout} from './RouteReadout';
 import {racePhaseCue, type RacePhase} from './racePhaseCue.mjs';
 
@@ -21,6 +22,7 @@ export function RaceTelemetryHud({frame,benchmark}:{frame:Frame|null;benchmark?:
   const timing=frame.telemetry,phase=racePhaseCue(frame);
   const split=!frame.online && !frame.timeTrial ? liveSplit(timing,benchmark) : undefined;
   const reference=split && sectorReference(benchmark,timing?.laps);
+  const pace=!frame.online&&!frame.timeTrial&&!frame.retired&&!frame.reversing&&timing?.valid?frame.pace:undefined;
   const delta=frame.splitDelta ?? split?.delta;
   const cooldown=timing?.draftCooldown??0;
   const sectorStyle=(i:number)=>{
@@ -32,13 +34,19 @@ export function RaceTelemetryHud({frame,benchmark}:{frame:Frame|null;benchmark?:
   return <div className="rr-telemetry" aria-label="Race telemetry">
     <div className="rr-sector-panel">
       <div className="rr-sector-strip" aria-label={`${timing?.sectors.length||0} of 4 timing sectors complete`}>
-        {[0,1,2,3].map(i=><span key={i} className={sectorStyle(i)}>S{i+1}</span>)}
+        {[0,1,2,3].map(i=>{
+          const label='S'+(i+1);
+          const change=pace&&reference&&timing&&i<timing.sectors.length?
+            gapLabel(timing.sectors[i]-reference.sectors[i]):null;
+          return <span key={i} className={sectorStyle(i)}
+            aria-label={change?`${label} ${change} seconds`:label}>{change||label}</span>;
+        })}
       </div>
       <RouteReadout frame={frame}/>
       {timing?.valid===false?<strong className="rr-invalid">RECOVERY · LAP INVALID</strong>:
-        delta!==undefined&&delta!==null?<strong className={delta<=0?'rr-faster':'rr-slower'}>{delta>0?'+':''}{delta.toFixed(2)}s <small>{split?'VS BEST LAP':'AT LAST SPLIT'}</small></strong>:
+        pace?<LivePace gap={pace}/>:delta!==undefined&&delta!==null?<strong className={delta<=0?'rr-faster':'rr-slower'}>{delta>0?'+':''}{delta.toFixed(2)}s <small>{split?'VS BEST LAP':'AT LAST SPLIT'}</small></strong>:
         <small>{phase?phaseLabels[phase]:frame.timeTrial?'SET YOUR BEST LAP':frame.lap===3?'FINAL LAP':'CHASE THE PODIUM'}</small>}
-      {phase&&delta!=null&&phase!=='launch'&&phase!=='middle'&&phase!=='final'&&<small>{phaseLabels[phase]}</small>}
+      {phase&&(delta!=null||pace)&&phase!=='launch'&&phase!=='middle'&&phase!=='final'&&<small>{phaseLabels[phase]}</small>}
       {frame.timeTrial&&<small>{frame.online?'Fastest valid lap wins this session':frame.personalBest?`PERSONAL BEST ${formatTime(frame.personalBest)}`:'Your first valid lap creates a ghost'}</small>}
       {!frame.online&&frame.ghostSaved===false&&<small role="status">Ghost kept for this session; device save unavailable</small>}
     </div>

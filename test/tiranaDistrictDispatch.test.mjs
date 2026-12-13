@@ -268,3 +268,30 @@ test('old v1 jobs retain the original terms, with the same live bonus calculatio
   visit(board,p);
   assert.equal(board.data.last,amount);
 });
+
+test('a vehicle parked across the stop allows an unobstructed curb handoff with the same validated interaction',()=>{
+  const sim=new StreetSimulation(simState());
+  const stop=DISPATCH_STOPS[0], p=sim.player, board=sim.dispatch;
+  board.start('local',stop);
+  // Stand to the right of a single parked vehicle occupying the delivery pin.
+  Object.assign(p,{x:stop.x+3.2,z:stop.z});
+  Object.assign(sim.body,{y:sim.world.surface(p.x,p.z),yaw:Math.PI/2,pitch:0,grounded:true,aim:false});
+  const car={...sim.state.cars[0],id:'parked',x:stop.x,z:stop.z,heading:0,w:2,d:4.5,speed:0,driver:null};
+  sim.state.cars=[car];sim.state.traffic=[];sim.state.units=[];
+  const marker={x:stop.x,y:sim.world.surface(stop.x,stop.z)+1.2,z:stop.z};
+  assert.equal(sim.world.clear(sim.eye(),marker,sim.cars()),false);
+  const action=sim.resolve().find(candidate=>candidate.kind==='courier');
+  assert.equal(action?.enabled,true);
+  assert.equal(sim.dispatchArrival.ready,true);
+  assert.ok(sim.world.clear(sim.eye(),sim.dispatchArrival.point,sim.cars()));
+  assert.deepEqual(board.target,stop);
+  sim.body.y+=7;
+  sim.finishInteract(action);
+  assert.equal(board.active.stage,0);
+  sim.body.y-=7;
+  sim.finishInteract(action);
+  assert.equal(board.active.stage,1);
+  assert.equal(sim.dispatchArrival,undefined);
+  sim.finishInteract(action);
+  assert.equal(board.active.stage,1);
+});

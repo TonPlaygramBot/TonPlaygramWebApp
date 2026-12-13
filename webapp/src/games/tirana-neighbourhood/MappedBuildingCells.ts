@@ -1,3 +1,4 @@
+import {upperWallEligible,parapetTrim} from './upperWallFinish';
 import {lowRiseFinish} from './lowRiseFacade';
 import {facadeFinish,installUpperGlass,paneCode} from './upperFacade';
 import {DEDICATED_ACCESS_BUILDING_IDS,ROOFTOP_HEIGHT_ESTIMATES} from '../tiranastreets/shared/rooftopSiteConfig.mjs';
@@ -144,8 +145,10 @@ export class MappedBuildingCells {
    // A missing surveyed height is not an unfinished/under-construction building.
    if(b.tags?.building==='construction'||b.tags?.construction)continue;
    const roof=surfaceGeometry([b.p,...(b.holes??[])],b.h+.018,3).toNonIndexed();roofs.push(roof);
+   const coping=this.photoFacades && upperWallEligible(original);
    for(const edge of facadeEdges(b.p)){
      if(edge.length<1)continue;
+     if(coping){roofs.push(parapetTrim(edge,b.h));continue;}
      const trim=new T.BoxGeometry(edge.length,.32,.18).rotateY(-Math.atan2(edge.uz,edge.ux)).translate((edge.a[0]+edge.b[0])/2,b.h+.16,(edge.a[1]+edge.b[1])/2).toNonIndexed();
      roofs.push(trim);
    }

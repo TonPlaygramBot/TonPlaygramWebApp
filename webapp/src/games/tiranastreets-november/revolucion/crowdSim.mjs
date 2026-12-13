@@ -275,12 +275,18 @@ function move(a, frame, dt) {
   const duel = a.duel;
   const intent = duel?.brain;
   const fallen = a.state === 'stumble' || a.state === 'recover' || duel?.fall > 0 || duel?.stun > 0;
+  const withPeer = a.supportFor>=0;
+  const waiting = a.receiving && !a.divert && !a.lightStep;
+  if (withPeer || waiting || a.careRest || a.patient!==noPatient) {
+    a.chanting=a.closing=false;
+    a.surge=0;
+  }
   respond(a, dt, intent || fallen || duel?.action || duel?.reach);
   const light = a.lightStep && lightTarget(a,frame.time);
   const visiting = a.bayIndex >= 0;
   const bay = a.baySide && !a.stance ? visitBay(a,frame) : undefined;
   if (a.stance) a.bayIndex = -1;
-  const diverted = a.divert>0 || a.patient!==noPatient;
+  const diverted = a.divert>0 || a.patient!==noPatient || withPeer;
   const target = diverted ? a.helpingGoal : light ?? bay ?? (intent?.moving && !a.scattered &&
     (!a.stance || intent.challenge || intent.mode === 'avoid' || frame.blockers?.contact?.replyId === a.id) ? intent : a.goal);
   let dx = target.x - a.x, dz = target.z - a.z;
@@ -318,11 +324,14 @@ function move(a, frame, dt) {
   const speed = a.divert>0 ? 1.45 : a.patient!==noPatient ? 1.75 :
     duel?.slow > 0 || a.eyeSting>0 || a.injury>0 ? .46 :
     frame.blockers?.contact?.approachId===a.id ? 1.34 : conditionStride(a.condition);
-  const step = fallen || a.paired || gap < .16 || duel?.action ? 0 : speed * Math.min(1.8, pace / gap);
+  // Stay on the ordinary movement and collision clock. Let the patient
+  // ease to a stop for the last step of care, then walk back into the group.
+  const ease = a.careRest && !diverted && !light ? 1-.68*a.careRest/1.15 : 1;
+  const step = fallen || waiting || a.paired || gap < .16 || duel?.action ? 0 : ease * speed * Math.min(1.8, pace / gap);
   const blend = 1 - Math.exp(-(fallen ? 3.5 : 6.2) * dt);
   a.vx += (dx * step - a.vx) * blend;
   a.vz += (dz * step - a.vz) * blend;
-  if ((diverted || light || bay || visiting || a.scattered || a.relocating || a.stance) && frame.blockers) limitStep(a,frame.blockers,dt);
+  if ((diverted || waiting || a.careRest || light || bay || visiting || a.scattered || a.relocating || a.stance) && frame.blockers) limitStep(a,frame.blockers,dt);
   a.x += a.vx * dt;
   a.z += a.vz * dt;
   constrain(a, frame);
@@ -379,8 +388,23 @@ function collide(a, b, dt, metrics, blockers, free) {
     b.neighbours++;
     if (a.state === 'stumble') b.startled = true;
     if (b.state === 'stumble') a.startled = true;
+    // Give a stationary care pair breathing room. Only a bystander yields,
+    // so a busy street cannot carry the two participants apart. Retain the
+    // ordinary body solver for actual overlap and for the pair itself.
+    const aidingA = free && a.side>0 && (a.receiving || a.together>0 || a.aiding>0 && !blockers?.session?.field?.mobile);
+    const aidingB = free && b.side>0 && (b.receiving || b.together>0 || b.aiding>0 && !blockers?.session?.field?.mobile);
+    if (aidingA!==aidingB && distance<1.6) {
+      const walker=aidingA ? b : a;
+      if (!walker.helper && !walker.held && !walker.paired && !walker.duel?.action &&
+          !walker.divert && !walker.injury && !walker.eyeSting && !walker.relocating &&
+          walker.supportFor<0 && walker.slipAge<0) {
+        const yieldStep=(aidingA ? 1 : -1)*(1.6-distance)*dt*12;
+        walker.vx+=nx*yieldStep;
+        walker.vz+=nz*yieldStep;
+      }
+    }
     // Local alignment eases crowd flow without locking anyone to a leader.
-    const flow = .6 * dt;
+    const flow = aidingA || aidingB ? 0 : .6 * dt;
     const dvx = (b.vx - a.vx) * flow, dvz = (b.vz - a.vz) * flow;
     a.vx += dvx; a.vz += dvz;
     b.vx -= dvx; b.vz -= dvz;
@@ -534,6 +558,7 @@ function react(a, frame, dt) {
   else if (a.bayIndex < 0 && (frame.event === 'gather' || frame.event === 'arrival')) change(a, 'gather');
   else change(a, speed2 > .08 ? 'walk' : 'idle');
   const facing = a.lightStep && a.lightStep.end > frame.time && speed2 > .23 ? Math.atan2(-a.vx,-a.vz) :
+    (a.receiving || a.supportFor>=0 || a.together) && !a.divert ? a.assistYaw :
     duel?.withdraw > 0 ? Math.PI : duel?.action ? -duel.facing : duel?.brain?.looking ? -duel.brain.heading :
     a.stance > .15 ? Math.PI : a.surge && a.challenge ? Math.atan2(a.x - a.nearX, a.z - a.nearZ) :
     speed2 > .23 && !a.touching ? Math.atan2(-a.vx, -a.vz) :

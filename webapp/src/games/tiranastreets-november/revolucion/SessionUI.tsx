@@ -146,8 +146,8 @@ function CareCue({label}:{label:string}) {
     style={{verticalAlign:'middle',transform:'rotate('+turn*45+'deg)'}}/></>;
 }
 
-export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge, tools, children, travel, stamp}: {
-  street?: string, travel: (destination?:number) => void, view: Readings, camera: SessionCamera, changeCamera: () => void, queue: (event: EventKey) => void,
+export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge, tools, children, travel, stamp, browse}: {
+  browse?: (active:boolean)=>void, street?: string, travel: (destination?:number) => void, view: Readings, camera: SessionCamera, changeCamera: () => void, queue: (event: EventKey) => void,
   use: () => void, dodge: () => void, tools: ReactNode, children: ReactNode, stamp?: () => void
 }) {
   const [events, show] = useState(false);
@@ -211,7 +211,7 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
         {!walking && v.mode === 'sandbox' && <button className="rv-back" aria-expanded={events} onClick={() => show(!events)}>
           {events ? <X size={16}/> : <CloudFog size={16}/>}Events
         </button>}
-        {!v.contact && !spectator && (walking || !events) && v.city && <CityPanel view={v.city} choose={travel} enter={() => travel()} leave={() => travel(-1)} />}
+        {!v.contact && !spectator && (walking || !events) && v.city && <CityPanel onBrowse={browse} view={v.city} choose={travel} enter={() => travel()} leave={() => travel(-1)} />}
       </div>
     </div>
     {traffic?.lancia && traffic.colour < 3 && traffic.canStamp && stamp &&

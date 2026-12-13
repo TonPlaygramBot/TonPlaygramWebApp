@@ -70,6 +70,8 @@ export function RideControls({ride, camera, change, park, move, press, tools}: {
     {ride.guide && <div className="rv-next-stop">
       <ArrowUp size={16} style={{transform:'rotate('+ride.guide.angle+'rad)'}}/>
       {ride.guide.name} · {ride.guide.meters} m
+      {ride.bend && ride.bend.meters<100 &&
+        <span lang="sq" className="rv-drive-bend">{ride.bend.direction} · {ride.bend.meters} m</span>}
     </div>}
     {(chasing || ride.message) && <div className="rv-chasing" data-hot={chasing}>
       <strong><Siren size={15}/> {ride.message || (ride.contact>0 ? 'Patrol stop' : 'Pursuit')}</strong>
@@ -84,7 +86,7 @@ export function RideControls({ride, camera, change, park, move, press, tools}: {
       <Hold name="brake" label="Brake" press={press}><CirclePause size={23}/>Brake</Hold>
       <Hold name="gas" label="Accelerate" press={press}><ChevronsUp size={30}/>Gas</Hold>
       <button className="rv-park" type="button" onClick={park} aria-keyshortcuts="M" disabled={ride.brake}>
-        <LogOut size={17}/>{ride.brake?'Parking…':ride.district?'Park & join':'Park & exit'}
+        <LogOut size={17}/>{ride.brake?'Parking…':ride.joinOnPark?'Park & join':'Park & exit'}
       </button>
     </div>
   </section>;
