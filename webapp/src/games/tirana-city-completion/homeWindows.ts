@@ -22,7 +22,14 @@ vec4 apartmentInterior(vec2 pane, vec3 eye, float code, vec2 pixel, vec3 base){
   float draw=fract(seed*.28125);
   float aa=max(pixel.x,pixel.y);
   vec2 ray=eye.xy/max(.45,eye.z);
-  vec2 back=pane-.28*ray;
+  #ifdef TIRANA_KIT_ROOM
+    // Project the same view ray to the rear wall and the first surface
+    // it intersects. This keeps prints and shelves behind the window reveal.
+    vec2 back=pane-.51*ray;
+    vec2 sideT=(.5+sign(ray)*(pane-.5)+vec2(.20,.25))/max(abs(ray),vec2(.001));
+  #else
+    vec2 back=pane-.28*ray;
+  #endif
   if(mod(seed,2.)<1.)back.x=1.-back.x;
   float wall=1.-smoothstep(.58-aa,.58+aa,max(abs(back.x-.5),abs(back.y-.5)));
   vec3 plaster=draw>.5 ? vec3(.231,.174,.105) : vec3(.098,.151,.158);
@@ -52,6 +59,27 @@ vec4 apartmentInterior(vec2 pane, vec3 eye, float code, vec2 pixel, vec3 base){
       }else if(abs(pendant.x)<.005) {room*=.25;light*=.2;}
     }
   }
+  #ifdef TIRANA_KIT_ROOM
+    float depth=min(sideT.x,sideT.y);
+    if(depth<.51+aa){
+      vec2 hit=pane-depth*ray;
+      float reveal=1.-smoothstep(.51-aa,.51+aa,depth);
+      vec3 plane;
+      if(sideT.x<sideT.y){
+        float baseboard=1.-smoothstep(-.19-aa,-.19+aa,hit.y);
+        plane=plaster*(.75-depth*.87)*(1.-.62*baseboard);
+      }else if(ray.y<0.){
+        plane=vec3(.168,.156,.133)*(.84-.82*depth);
+        float fillet=1.-smoothstep(.016,.034+aa,abs(.46-depth));
+        plane*=1.-.3*fillet;
+      }else{
+        float joint=abs(fract(hit.x*6.)-.5);
+        plane=vec3(.135,.078,.043)*(.94-depth)*(1.-.35*smoothstep(.42,.49,joint));
+      }
+      room=mix(room,plane,reveal);
+      light=mix(light,.28,reveal);
+    }
+  #endif
   // View-dependent reflection, drawn in front of the room.
   float sky=smoothstep(.04,.91,pane.y-.53*eye.y);
   room+=base*(.08+.41*sky)+vec3(.028,.051,.076)*sky;
@@ -81,7 +109,7 @@ export function roomGlass(m:T.MeshStandardMaterial,layout:'kit'|'housing'){
   const merged=layout==='housing';
   m.name=merged?'Tirana:aged-apartment-panes':'Tirana:apartment-panes';
   m.userData.environmentWindow=true;
-  m.customProgramCacheKey=()=>merged?'tirana-aged-apartment-panes-v1':'tirana-apartment-panes-v1';
+  m.customProgramCacheKey=()=>merged?'tirana-aged-apartment-panes-v1':'tirana-apartment-panes-v2';
   m.onBeforeCompile=shader=>{
     shader.vertexShader=shader.vertexShader
       .replace('#include <common>',`#include <common>
@@ -105,6 +133,7 @@ export function roomGlass(m:T.MeshStandardMaterial,layout:'kit'|'housing'){
         #define TIRANA_UPPER_PANES
         varying vec3 vTiranaPane;
         varying vec3 vRoomEye;
+        ${merged?'':'#define TIRANA_KIT_ROOM'}
         ${flatGLSL}`)
       .replace('#include <color_fragment>',`#include <color_fragment>
         vec2 panePixel=max(fwidth(vTiranaPane.xy),vec2(.001));

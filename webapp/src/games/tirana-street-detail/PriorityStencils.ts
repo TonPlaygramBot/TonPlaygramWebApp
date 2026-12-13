@@ -9,7 +9,7 @@ export function paintBatches(paint:readonly Decal[],skip:readonly string[],
   blocked?:(x:number,z:number,pad:number)=>boolean){
   const groups=new Map<string,Decal[]>(),excluded=new Set<ReturnType<typeof crossingKey>>();
   for(const p of paint){
-    const run=p.kind==='way-zebra'||p.kind==='node-zebra';
+    const run=p.kind==='way-zebra'||p.kind==='node-zebra'||p.kind==='marked-walk';
     if(run&&p.node==null)continue;
     const kind=run?'mapped-zebra':p.kind==='stop-stencil'&&p.w>4?'stop-wide':p.kind;
     if(skip.includes(kind))continue;

@@ -101,7 +101,7 @@ export function installTonPlayGramArena(scene,renderer,options={}) {
     const age=seconds-cheerAt;
     bowl.view(crowd.eye,reduced?.matches ? 0 : age);
     const cheer=Math.max(0,Math.min(1,age*3,(2.9-age)*1.35));
-    crowd.update(seconds,cheer,!!reduced?.matches);
+    crowd.update(seconds,cheer,!!reduced?.matches,camera,group.matrixWorld);
   };
   scene.onBeforeRender=before;
   return {group,cheer(){

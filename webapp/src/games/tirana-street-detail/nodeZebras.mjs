@@ -1,3 +1,4 @@
+import {spatialIndex} from '../tirana-city-completion/placementCore.mjs';
 import {NODE_ZEBRAS} from './nodeZebraData.mjs';
 
 const at=(a,x,z)=>a[0]===x&&a[1]===z;
@@ -42,43 +43,64 @@ function section(r,x,z){
 
 // Match both original arms exactly. The legacy centre retains only geometry
 // and name. Extended neighbourhood arms must match the node ID as well.
-export function nodeZebras(origin,near,blocked,occupied,exclude,existing,rows=NODE_ZEBRAS){
+export function streetFrame(node,x,z,name,kerb,near,bandDepth){
+  const close=near(x,z,10).filter(ground);
+  const arms=close.filter(r=>at(r.a,x,z)||at(r.b,x,z));
+  if(arms.length!==2||arms.some(r=>!paved(r)||(name!=null&&r.name!==name))||arms[0].w!==arms[1].w)return;
+  const [a,b]=arms.map(r=>section(r,x,z));
+  if(!a||!b||[a,b].some(s=>s.id!=null&&String(s.id)!==node))return;
+  const span=arms[0].w/2,depth=bandDepth??(span<2.8?2.28:2.72);
+  if(Math.min(a.length,b.length)<depth/2+.25||a.dx*b.dx+a.dz*b.dz>-.996)return;
+  const magnitude=Math.hypot(a.dx-b.dx,a.dz-b.dz);
+  const dx=(b.dz-a.dz)/magnitude,dz=(a.dx-b.dx)/magnitude;
+  // The existing strips have a 6 cm cap. A sharp bend would leave a
+  // sliver of paint unsupported even when its four corners fit.
+  if(Math.abs(a.dx*dx+a.dz*dz)*span>.055)return;
+  const zone=Object.freeze({x,z,dx,dz,length:bandDepth?span-.42:span+.63,half:depth/2,kerb});
+  // A side street or parallel carriageway can own a corner of the
+  // proposed return. Reject the run rather than painting over the join.
+  if(close.some(r=>{
+    if(arms.includes(r))return false;
+    const s=section(r,x,z);
+    return s&&overlap(zone,(r.a[0]+r.b[0])/2,(r.a[1]+r.b[1])/2,
+      s.dx,s.dz,s.length/2,r.w/2,.18);
+  }))return;
+  return {arms,dx,dz,span,depth,zone};
+}
+
+export function nodeZebras(origin,near,blocked,occupied,exclude,existing,rows=NODE_ZEBRAS,parallel=false){
   const bars=[],zones=[],ends=new Map();
   if(!origin||!at(origin,41.3275,19.8188))return {bars,zones,ends};
+  const paint=spatialIndex(existing,p=>{
+    const reach=Math.hypot(p.w,p.d)/2+.45;
+    return [p.x-reach,p.z-reach,p.x+reach,p.z+reach];
+  },24);
   for(const [node,x,z,name,kerb] of rows){
-    const close=near(x,z,10).filter(ground);
-    const arms=close.filter(r=>at(r.a,x,z)||at(r.b,x,z));
-    if(arms.length!==2||arms.some(r=>!paved(r)||r.name!==name)||arms[0].w!==arms[1].w)continue;
-    const [a,b]=arms.map(r=>section(r,x,z));
-    if(!a||!b||[a,b].some(s=>s.id!=null&&String(s.id)!==node))continue;
-    const span=arms[0].w/2,depth=span<2.8?2.28:2.72;
-    if(Math.min(a.length,b.length)<depth/2+.25||a.dx*b.dx+a.dz*b.dz>-.996)continue;
-    const magnitude=Math.hypot(a.dx-b.dx,a.dz-b.dz);
-    const dx=(b.dz-a.dz)/magnitude,dz=(a.dx-b.dx)/magnitude;
-    // The existing strips have a 6 cm cap. A sharp bend would leave a
-    // sliver of paint unsupported even when its four corners fit.
-    if(Math.abs(a.dx*dx+a.dz*dz)*span>.055)continue;
-    const zone=Object.freeze({x,z,dx,dz,length:span+.63,half:depth/2,kerb});
+    const frame=streetFrame(node,x,z,name,kerb,near);
+    if(!frame)continue;
+    const {arms,dx,dz,span,depth,zone}=frame;
     if(blocked(x,z,span)||occupied(x,z,span+.2)||
       zones.some(c=>overlap(c,x,z,dx,dz,zone.length,zone.half,.25))||
-      existing.some(p=>touchesCrossing(zone,p,.45)))continue;
-    // A side street or parallel carriageway can own a corner of the
-    // proposed return. Reject the run rather than painting over the join.
-    if(close.some(r=>{
-      if(arms.includes(r))return false;
-      const s=section(r,x,z);
-      return s&&overlap(zone,(r.a[0]+r.b[0])/2,(r.a[1]+r.b[1])/2,
-        s.dx,s.dz,s.length/2,r.w/2,.18);
-    }))continue;
+      paint(x,z,zone.length+zone.half).some(p=>touchesCrossing(zone,p,.45)))continue;
     const yaw=Math.atan2(-dz,dx),count=Math.max(2,Math.round((span-.29)/.87));
     const pitch=(span-.26)/(count-.25),width=pitch/2,run=[];
     const pad=Math.hypot(depth,width)/2;
-    for(let i=-count;i<count;i++){
+    if(parallel){
+      // The survey confirms paint at this point but gives no stripe
+      // pattern. Keep an open centre between two transverse limit lines.
+      const w=2*span-.64,d=.215,offset=(depth-d)/2;
+      for(const side of [-1,1]){
+        const bx=x-side*dz*offset,bz=z+side*dx*offset;
+        const radius=Math.hypot(w,d)/2;
+        if(blocked(bx,bz,radius)||occupied(bx,bz,radius)||exclude(bx,bz,radius))break;
+        run.push({kind:'marked-walk',node,evidence:'osm-node:'+node,x:bx,z:bz,w,d,yaw,reserved:zone});
+      }
+    }else for(let i=-count;i<count;i++){
       const along=pitch*(i+.5),bx=x+dx*along,bz=z+dz*along;
       if(blocked(bx,bz,pad)||occupied(bx,bz,pad)||exclude(bx,bz,pad))break;
       run.push({kind:'node-zebra',node,evidence:'osm-node:'+node,x:bx,z:bz,w:width,d:depth,yaw,reserved:zone});
     }
-    if(run.length!==2*count)continue;
+    if(run.length!==(parallel?2:2*count))continue;
     bars.push(...run);zones.push(zone);
     for(const r of arms){
       const gap=ends.get(r)??[0,0];

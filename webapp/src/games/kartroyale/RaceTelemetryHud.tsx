@@ -70,6 +70,12 @@ export function RaceDebrief({result}:{result:Result}){
     <div><span>SLIPSTREAM</span><b>{timing.draftSeconds.toFixed(1)} <small>s</small></b></div>
     <div><span>DRAFT BOOSTS</span><b>{timing.draftBoosts??0}</b></div>
     <div><span>CONTACT-FREE DRIVING</span><b>{timing.drivingSeconds>0?Math.round(100*timing.cleanSeconds/timing.drivingSeconds)+'%':'—'}</b></div>
+    {result.lapGhost&&!result.online&&<p className="rr-ghost-report">
+      {result.personalBest
+        ? `${result.newBest?'NEW LAP GHOST':'LAP GHOST'} · ${formatTime(result.personalBest)}`
+        : 'Finish a lap without using recovery to set your first ghost.'}
+      {result.personalBest&&(result.ghostSaved===false?' · Session only. Device storage unavailable.':' · Saved on this device.')}
+    </p>}
     {result.timeTrial&&result.online&&<p>Ranked by the fastest valid lap in this session.</p>}
     {result.timeTrial&&!result.online&&<p>{result.newBest?'NEW PERSONAL BEST · GHOST UPDATED':result.personalBest?`PERSONAL BEST ${formatTime(result.personalBest)}`:'Complete a lap without recovering to record a ghost.'}{result.ghostSaved===false?' · Device save unavailable; kept for this session.':''}</p>}
   </section>;

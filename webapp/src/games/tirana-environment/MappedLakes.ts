@@ -1,3 +1,4 @@
+import {LakeEdges} from './LakeEdges';
 import {refineSurface} from '../tirana-east/refineSurface';
 import * as T from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -7,7 +8,7 @@ import {lakeShoreTexture,selectMappedLakes,type LakeSource,type MappedLake} from
 // Same render-only datum as the established ornamental water surfaces. Not
 // a surveyed lake height and not used by movement/water collision.
 const LAKE_SCENE_DATUM=.075;
-type LakeEntry = {lake:MappedLake;bounds:number[];mesh?:T.Mesh<T.BufferGeometry,T.MeshPhysicalMaterial>;data?:T.DataTexture};
+type LakeEntry = {lake:MappedLake;bounds:number[];edges?:LakeEdges;mesh?:T.Mesh<T.BufferGeometry,T.MeshPhysicalMaterial>;data?:T.DataTexture};
 type Point = {x:number;z:number};
 
 export class MappedLakes {
@@ -15,7 +16,7 @@ export class MappedLakes {
  private readonly entries:LakeEntry[];
  private readonly time={value:0};
 
- constructor(raw:readonly LakeSource[] = []) {
+ constructor(raw:readonly LakeSource[] = [],private blocked?:(x:number,z:number,pad:number)=>boolean) {
   this.group.name='Tirana:exact-mapped-lakes';
   this.entries=selectMappedLakes(raw).map(lake=>{
    const p=lake.polygons.flatMap(p=>p.outer);
@@ -29,7 +30,7 @@ export class MappedLakes {
   tex.magFilter=tex.minFilter=T.LinearFilter;tex.needsUpdate=true;
   const material=new T.MeshPhysicalMaterial({color:profile.color,roughness:.34,metalness:.015,clearcoat:.65,clearcoatRoughness:.26});
   material.name=profile.name;
-  material.customProgramCacheKey=()=> 'tirana-lake-shallow-shore-v1';
+  material.customProgramCacheKey=()=> 'tirana-lake-shallow-shore-v2';
   material.onBeforeCompile=shader=>{
    shader.uniforms.lakeShoreField={value:tex};
    shader.uniforms.lakeShoreBounds={value:new T.Vector4(raster.minX,raster.minZ,raster.width,raster.depth)};
@@ -48,9 +49,12 @@ export class MappedLakes {
       float brokenBank=.05*sin(dot(vLakePosition,vec2(.29,.47)));
       float shallow=1.0-smoothstep(.04,.77,edge+brokenBank);
       diffuseColor.rgb=mix(diffuseColor.rgb,lakeShoreTint,shallow*.68);
-      diffuseColor.rgb*=1.0+.045*lakeA+.025*lakeB;`)
+      float glass=sin(dot(vLakePosition,vec2(.83,2.9))+1.9*lakeTime+lakeB);
+      float wash=(.5+.5*glass)*(1.-smoothstep(.02,.24,edge));
+      diffuseColor.rgb*=1.0+.045*lakeA+.025*lakeB+.065*wash;
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.19,.39,.47),.27*pow(1.-clamp(dot(normalize(vViewPosition),normalize(vNormal)),0.,1.),4.));`)
     .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
-      normal=normalize(normal+vec3(lakeA*.023,lakeB*.019,0.0)*(1.0-shallow*.59));`);
+      normal=normalize(normal+vec3(lakeA*.023+glass*.013,lakeB*.019+glass*.025,0.0)*(1.0-shallow*.59));`);
   };
   const parts=polygons.map(p=>surfaceGeometry([p.outer,...(p.holes||[])],LAKE_SCENE_DATUM));
   const geometry=parts.length===1?parts[0]:mergeGeometries(parts);
@@ -70,11 +74,19 @@ export class MappedLakes {
    const visible=distance<(battery?420:820);
    if(visible&&!entry.mesh)this.build(entry);
    if(entry.mesh)entry.mesh.visible=visible;
+   if(distance<215&&!entry.edges){
+     entry.edges=new LakeEdges(entry.lake.id==='way/249196321',LAKE_SCENE_DATUM,this.blocked);
+     this.group.add(entry.edges.group);
+   }
+   if(entry.edges){
+     entry.edges.group.visible=distance<215;
+     if(entry.edges.group.visible)entry.edges.update(viewer,seconds,battery);
+   }
   }
  }
 
  dispose() {
-  for(const e of this.entries){e.mesh?.geometry.dispose();e.mesh?.material.dispose();e.data?.dispose();}
+  for(const e of this.entries){e.edges?.dispose();e.mesh?.geometry.dispose();e.mesh?.material.dispose();e.data?.dispose();}
   this.entries.length=0;this.group.clear();this.group.removeFromParent();
  }
 }

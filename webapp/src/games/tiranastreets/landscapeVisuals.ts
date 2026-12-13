@@ -58,7 +58,7 @@ export class LandscapeVisuals {
     this.addMerged(slopes,concrete,'Concrete channel slopes');
     this.addMerged(banks,grass,'Planted river embankments');
     this.addMerged(surfaces,this.water,'Recessed water');
-    this.lakes=new MappedLakes(WORLD.waterAreas);this.group.add(this.lakes.group);
+    this.lakes=new MappedLakes(WORLD.waterAreas,blocked);this.group.add(this.lakes.group);
     this.infrastructure=new InfrastructureLayer(loadTextures,blocked).useLandscapeMaterials(this.materials);
     this.lighting=new UrbanLighting(blocked);
     this.group.add(this.infrastructure.group,this.lighting.group);

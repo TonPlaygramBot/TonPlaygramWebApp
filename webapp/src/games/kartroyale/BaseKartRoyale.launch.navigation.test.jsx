@@ -9,7 +9,7 @@ vi.mock('./simulation.mjs',async importOriginal=>{
 vi.mock('./renderer',()=>({KartRenderer:class{
  constructor(_host,onFrame,onFinish){harness.game=this;this.input={};this.combatInput={reload:false};this.onFrame=onFrame;this.onFinish=onFinish;}
  load=vi.fn(async()=>{});setColor=vi.fn();setKart=vi.fn();setQuality=vi.fn();setRoadWeather=vi.fn();setCameraMode=vi.fn();
- networkInput=vi.fn(()=>this.input);networkState=vi.fn();showGarage=vi.fn();startLocal=vi.fn();followCircuitPace=vi.fn();startCaptainDuel=vi.fn();startFirstBattleCareer=vi.fn();startDriftBattleCareer=vi.fn();startCombatRace=vi.fn();queueRecovery=vi.fn();queueCombatReload=vi.fn();queueCombatPulse=vi.fn();pause=vi.fn();clearInput=vi.fn(()=>{this.input={};this.combatInput={reload:false};});destroy=vi.fn();
+ networkInput=vi.fn(()=>this.input);networkState=vi.fn();showGarage=vi.fn();startLocal=vi.fn();followCircuitPace=vi.fn();enableLapGhost=vi.fn();startCaptainDuel=vi.fn();startFirstBattleCareer=vi.fn();startDriftBattleCareer=vi.fn();startCombatRace=vi.fn();queueRecovery=vi.fn();queueCombatReload=vi.fn();queueCombatPulse=vi.fn();pause=vi.fn();clearInput=vi.fn(()=>{this.input={};this.combatInput={reload:false};});destroy=vi.fn();
 }}));
 vi.mock('./audio',()=>({KartAudio:class{unlock(){}update(){}silence(){}beep(){}destroy(){}setMuted(){}}}));
 import BaseKartRoyale from './BaseKartRoyale';
@@ -34,6 +34,7 @@ it('opens the real garage, prepares only the shown circuit and starts an AI race
   expect(launch).toBeTruthy();expect(launch.disabled).toBe(false);
   await act(async()=>launch.click());
   expect(harness.game.startLocal).toHaveBeenCalledWith(firstTrack,'pro',false);
+  expect(harness.game.enableLapGhost).not.toHaveBeenCalled();
  }finally{await act(async()=>root.unmount());host.remove();}
  expect(harness.game.destroy).toHaveBeenCalledOnce();
 });
@@ -354,4 +355,30 @@ it('shows a nearby passing kart on the active driving HUD and respects the saved
   await act(async()=>harness.game.onFrame(frame));
   expect(host.querySelector('.rr-kart-radar')).toBeNull();
  } finally {await act(async()=>root.unmount());host.remove();localStorage.clear();}
+});
+
+
+it('remembers the optional AI lap ghost and shows its own benchmark without changing the grid',async()=>{
+ localStorage.clear();
+ const host=document.createElement('div');document.body.append(host);let root=createRoot(host);
+ const toggle=()=>host.querySelector('[aria-label="Personal lap ghost"]');
+ try{
+  await act(async()=>root.render(<BaseKartRoyale getSocket={async()=>testSocket()}/>));
+  expect(toggle().getAttribute('aria-pressed')).toBe('false');
+  await act(async()=>toggle().click());
+  expect(localStorage.getItem('racingRoyal.lapGhost')).toBe('on');
+  await act(async()=>host.querySelectorAll('.kr-mode-list .kr-mode')[1].click());
+  expect(toggle()).toBeNull();
+  await act(async()=>root.unmount());root=createRoot(host);
+  await act(async()=>root.render(<BaseKartRoyale/>));
+  expect(toggle().getAttribute('aria-pressed')).toBe('true');
+  await act(async()=>host.querySelector('.rr-local-launch').click());
+  expect(harness.game.startLocal).toHaveBeenCalledWith(firstTrack,'pro',false);
+  expect(harness.game.followCircuitPace).toHaveBeenCalledBefore(harness.game.enableLapGhost);
+  expect(harness.game.enableLapGhost).toHaveBeenCalledOnce();
+  const frame={playerId:'you',racers:[{id:'you',x:0,z:0,yaw:0}],lap:2,position:1,lapTime:7,boost:0,driftCharge:0,
+    speed:20,slipstream:0,lapGhost:true,bestLap:66,personalBest:63.25};
+  await act(async()=>harness.game.onFrame(frame));
+  expect(host.querySelector('.rr-lap-ghost').textContent).toContain('GHOST 1:03.25');
+ }finally{await act(async()=>root.unmount());host.remove();localStorage.clear();}
 });

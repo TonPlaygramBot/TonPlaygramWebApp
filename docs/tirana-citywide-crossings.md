@@ -43,3 +43,5 @@ Suggested camera checks use local X, Y, Z metres, adding the scene's terrain hei
 | [Kavaja](https://www.openstreetmap.org/node/10925292450) | −1292.25, 2.2, 241.75 | −1283.32, 0.65, 236.47 |
 | [Qemal Stafa](https://www.openstreetmap.org/node/12989310894) | 1157.45, 2.2, −782.35 | 1166.32, 0.65, −787.50 |
 | [Muhamet Malo](https://www.openstreetmap.org/node/6317533344) | 598.99, 2.2, −1229.29 | 598.29, 0.65, −1218.94 |
+
+For later additions and revised totals, see [painted crossing approaches and traffic calming](tirana-crossing-approaches.md).

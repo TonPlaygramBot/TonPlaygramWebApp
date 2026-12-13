@@ -24,6 +24,17 @@
 .rr-remake .rr-circuit-tools button {display:flex;gap:6px;align-items:center;justify-content:center;padding:9px 11px;min-height:40px;background:#213c4d;color:#f2f8ff;border:1px solid #83b9ca3b;border-radius:10px;letter-spacing:.05em;font:bold 11px system-ui}
 .rr-remake .rr-circuit-tools button:first-child {background:#92ea5220;color:#bdff90;border-color:#a5f47751}
 .rr-remake .rr-circuit-tools button[aria-pressed=true]{background:#0a4c67;color:#bcf7ff}
+.rr-remake .rr-ghost-switch {
+  display:flex;align-items:center;gap:10px;width:100%;min-height:47px;padding:8px 11px;
+  border-radius:11px;border:1px solid #719ab642;color:#cdddea;background:#0b1926;text-align:left
+}
+.rr-remake .rr-ghost-switch span {font-size:12px;font-weight:750}
+.rr-remake .rr-ghost-switch small {display:block;font:500 11px/1.45 system-ui;color:#b6c7d3}
+.rr-remake .rr-ghost-switch b {margin-left:auto;min-width:38px;text-align:center;background:#213c4d;border-radius:16px;padding:5px 0;font-size:10px}
+.rr-remake .rr-ghost-switch[aria-pressed=true] {background:#0a3548;border-color:#71e5fc82;color:#a6f6ff}
+.rr-remake .rr-ghost-switch[aria-pressed=true] b {background:#84e6fa;color:#073745}
+.rr-remake .rr-lap .rr-lap-ghost,.rr-remake .rr-debrief .rr-ghost-report {color:#95eaff}
+.rr-remake .rr-lap-ghost {display:flex;align-items:center;gap:3px}
 .rr-remake .rr-marks {display:inline-flex;align-items:center;gap:5px;color:#728694}
 .rr-remake .rr-marks [data-on=true]{color:#bcf98a}
 .rr-remake .rr-marks [data-on=true]:last-of-type{color:#ffcf69}

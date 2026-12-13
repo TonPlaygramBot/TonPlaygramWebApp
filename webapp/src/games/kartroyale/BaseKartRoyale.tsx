@@ -8,6 +8,7 @@ import {
   ArrowRight,
   ChevronLeft,
   ChevronRight,
+  Ghost,
   Flag,
   LockKeyhole,
   Trophy,
@@ -204,6 +205,10 @@ export default function KartRoyale({
     } catch {
       return 'chase';
     }
+  });
+  const [lapGhost, setLapGhost] = useState(() => {
+    try { return localStorage.getItem('racingRoyal.lapGhost') === 'on'; }
+    catch { return false; }
   });
   const [radar, setRadar] = useState(() => {
     try { return localStorage.getItem('racingRoyal.radar') !== 'off'; }
@@ -740,6 +745,7 @@ export default function KartRoyale({
     else {
       engine.current.startLocal(trackId,LOCAL_RACING_DIFFICULTY,false);
       engine.current.followCircuitPace(entry);
+      if(lapGhost)engine.current.enableLapGhost();
     }
   };
   const [watchingReplay,setWatchingReplay]=useState(false);
@@ -980,6 +986,16 @@ export default function KartRoyale({
                   </div>
                   <CircuitTools track={track} entry={entry} weather={roadWeather} count={TRACKS.length}
                     browse={()=>setModal('circuits')} toggle={()=>setRoadWeather(roadWeather==='rain'?'dry':'rain')}/>
+                  <button type="button" className="rr-ghost-switch" aria-pressed={lapGhost}
+                    aria-label="Personal lap ghost" aria-describedby="rr-ghost-help"
+                    onClick={()=>{
+                      setLapGhost(!lapGhost);
+                      try { localStorage.setItem('racingRoyal.lapGhost',lapGhost?'off':'on'); } catch {}
+                    }}>
+                    <Ghost size={19} aria-hidden/>
+                    <span>Lap ghost<small id="rr-ghost-help">Chase your fastest lap in this kart.</small></span>
+                    <b>{lapGhost?'ON':'OFF'}</b>
+                  </button>
                 </div>
               )}
               {mode === 'online' && (
@@ -1264,7 +1280,12 @@ export default function KartRoyale({
         <div className={`rr-race-ui${hud?.combat?" rr-race-ui--combat":""}`}>
           <div className="rr-race-top">
             {sprintActive?<div className="rr-place"><b>{hud?.position||1}</b><span>/{hud?.racers.length||6}<small>POSITION</small></span></div>:<div className="rr-place"><b>{hud?.position || 1}</b><span>/{hud?.racers.length || (captainDuel?2:6)}<small>{driftEvent?`DRIFT ${hud?.battleDriftPoints??0}/${driftTarget}`:battleEvent?'BATTLE CAREER':captainDuel?'CAPTAIN DUEL':hud?.timeTrial?'TIME TRIAL':'POSITION'}</small></span></div>}
-            <div className="rr-lap"><span>{sprintActive?'TO ASTIR':<>LAP <b>{hud?.lap || 1}</b> / 3</>}</span><time aria-label="Current lap time">{formatTime(hud?.lapTime || 0)}</time>{!!hud?.bestLap && <small>BEST {formatTime(hud.bestLap)}</small>}</div>
+            <div className="rr-lap"><span>{sprintActive?'TO ASTIR':<>LAP <b>{hud?.lap || 1}</b> / 3</>}</span><time aria-label="Current lap time">{formatTime(hud?.lapTime || 0)}</time>
+              {hud?.lapGhost?<small className="rr-lap-ghost">
+                <Ghost size={11} aria-hidden/> {hud.personalBest?'GHOST '+formatTime(hud.personalBest)
+                  :hud.telemetry?.valid===false?'NO RECORD':hud.lap===1&&hud.countdown?'LAP GHOST':'RECORDING'}
+              </small>:!!hud?.bestLap && <small>BEST {formatTime(hud.bestLap)}</small>}
+            </div>
             <button className="kr-icon" aria-label="Pause menu" onClick={()=>setModal('pause')}><Pause size={22}/></button>
           </div>
           <div className="rr-map">{sprintActive?<SprintMap frame={hud}/>:<CircuitMap id={trackId} frame={hud}/>}</div>

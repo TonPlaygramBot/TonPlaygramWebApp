@@ -151,7 +151,7 @@ export function* cycleContext(world,paths,paint,transit=[],cycles=[]){
  for(let i=0;i<paint.length;i++){
   if(i%1024===0)yield;
   const p=paint[i];
-  if((p.kind==='crossing-bed'||p.kind==='mapped-zebra'||p.kind==='way-zebra'||p.kind==='node-zebra'||p.kind==='stop'||p.kind==='stop-stencil'||p.kind==='yield-stencil')&&
+  if((p.kind==='crossing-bed'||p.kind==='mapped-zebra'||p.kind==='way-zebra'||p.kind==='node-zebra'||p.kind==='marked-walk'||p.kind==='road-bump'||p.kind==='rumble-strip'||p.kind==='stop'||p.kind==='stop-stencil'||p.kind==='yield-stencil')&&
      near([p.x-12,p.z-12,p.x+12,p.z+12]))crossings.push({...p,radius:Math.hypot(p.w,p.d)/2});
  }
  const fixtures=[];

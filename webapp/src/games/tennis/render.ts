@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BULL, OUTER, type ServeChallenge } from './serveChallenge';
 import type { RallyPlayback } from './replay';
 import { incomingBounce, placementGuide } from './courtRead';
 import type { Input } from './engine';
@@ -64,6 +65,30 @@ export class TennisRenderer {
   private readonly landing = this.guide('Incoming bounce',0x73faff);
   private readonly aim = this.guide('Your placement',0xe8ff56);
   private readonly renderPosition = new THREE.Vector3();
+  private practiceBull?: THREE.Mesh;
+  private placeServeTarget(run:ServeChallenge) {
+    if (!this.practiceBull) {
+      const bull = new THREE.Mesh(
+        new THREE.CircleGeometry(BULL / OUTER, 32),
+        new THREE.MeshBasicMaterial({ color: 0xffd25b, depthWrite:false })
+      );
+      bull.position.z = .009;
+      bull.renderOrder = 1;
+      this.target.add(bull);
+      this.practiceBull = bull;
+    }
+    this.practiceBull.visible = true;
+    this.target.visible = true;
+    this.target.position.set(run.target.x,.052,run.target.z);
+    this.target.scale.set(OUTER,OUTER,1);
+    const marker = run.feedback ? run.feedback.mark : run.aim;
+    this.aim.visible = !!marker;
+    if (marker) {
+      this.aim.position.set(marker.x,.086,marker.z);
+      this.aim.material.color.setHex(!run.feedback ? 0xffffff :
+        run.feedback.points >= 50 ? 0xe3ff37 : run.feedback.points ? 0x7cffff : 0xff7360);
+    }
+  }
 
   private replayTrack?: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>;
 
@@ -573,13 +598,14 @@ export class TennisRenderer {
       console.error(e);
     }
   }
-  draw(s: MatchState, dt: number, smooth = false, replay?: RallyPlayback) {
+  draw(s: MatchState, dt: number, smooth = false, replay?: RallyPlayback,
+      practice?: ServeChallenge) {
     this.traceReplay(replay);
     this.clock += dt;
     const review = reviewActive(s) ? s.review : null;
     this.updateGuides(s);
     this.serviceBox.visible =
-      this.guides && !review && (s.phase === 'serve' || s.phase === 'toss');
+      !!practice || this.guides && !review && (s.phase === 'serve' || s.phase === 'toss');
     if (this.serviceBox.visible) {
       this.serviceBox.position.set(
         -Math.sign(s.players[s.score.server].x) * 2.0575,
@@ -594,6 +620,8 @@ export class TennisRenderer {
       this.target.position.set(zone.x * HALF_WIDTH, 0.052, -zone.depth * HALF_LENGTH);
       this.target.scale.set(zone.radiusX * HALF_WIDTH, zone.radiusDepth * HALF_LENGTH, 1);
     }
+    if (practice) this.placeServeTarget(practice);
+    else if (this.practiceBull) this.practiceBull.visible = false;
     this.stadium.group.visible = !review;
     if (review) {
       const elapsed = s.time - review.startedAt;

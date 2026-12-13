@@ -1,3 +1,4 @@
+import {roadBandGeometry} from './RoadBandGeometry';
 import {crossingKey,paintBatches,priorityTexture} from './PriorityStencils';
 import {CentralCycleways} from './CentralCycleways';
 import {GuideSigns} from './GuideSigns';
@@ -63,7 +64,7 @@ function weatherPaint(material:T.MeshStandardMaterial) {
 }
 
 const corner=(x:number,z:number)=>`${Math.round(x*100)},${Math.round(z*100)}`;
-function release(root:T.Object3D){const g=new Set<T.BufferGeometry>(),m=new Set<T.Material>(),t=new Set<T.Texture>();root.traverse(o=>{if(o instanceof T.Mesh){g.add(o.geometry);for(const a of Array.isArray(o.material)?o.material:[o.material]){m.add(a);for(const v of Object.values(a))if(v instanceof T.Texture)t.add(v);}}});g.forEach(a=>a.dispose());m.forEach(a=>a.dispose());t.forEach(a=>a.dispose());}
+function release(root:T.Object3D){const g=new Set<T.BufferGeometry>(),m=new Set<T.Material>(),t=new Set<T.Texture>();root.traverse(o=>{if(o instanceof T.InstancedMesh)o.dispose();if(o instanceof T.Mesh){g.add(o.geometry);for(const a of Array.isArray(o.material)?o.material:[o.material]){m.add(a);for(const v of Object.values(a))if(v instanceof T.Texture)t.add(v);}}});g.forEach(a=>a.dispose());m.forEach(a=>a.dispose());t.forEach(a=>a.dispose());}
 function rasterize(svg:string):Promise<string>{
   return new Promise((resolve,reject)=>{const blob=new Blob([svg],{type:'image/svg+xml'}),url=URL.createObjectURL(blob),image=new Image();let done=false;
     const finish=(error?:unknown)=>{if(done)return;done=true;clearTimeout(timer);URL.revokeObjectURL(url);if(error)reject(error);};
@@ -107,23 +108,25 @@ export class StreetDetailLayer {
     // The original race ribbon, barrier and start-grid take priority. City props
     // never sit inside that driveable ribbon and do not alter race collision.
     this.posts=details.posts.filter(p=>offTrack(p.x,p.z,1));this.nearPosts=nearbyIndex(this.posts);
-    const colors:Record<string,number>={'crossing-bed':0x813f39,'cycle-bed':0x56634a,'cycle-edge':0xe6e2cc,edge:0xf1efe7,center:0xf1efe7,zebra:0xf4f1e8,'mapped-zebra':0xf4f1e8,stop:0xf4f1e8,'stop-stencil':0xf4f1e8,'stop-wide':0xf4f1e8,'yield-stencil':0xf4f1e8,bicycle:0xffffff};
+    const colors:Record<string,number>={'crossing-bed':0x813f39,'cycle-bed':0x56634a,'cycle-edge':0xe6e2cc,edge:0xf1efe7,center:0xf1efe7,zebra:0xf4f1e8,'mapped-zebra':0xf4f1e8,stop:0xf4f1e8,'stop-stencil':0xf4f1e8,'stop-wide':0xf4f1e8,'yield-stencil':0xf4f1e8,'road-bump':0xffffff,'rumble-strip':0xffffff,bicycle:0xffffff};
     for(const kind of Object.keys(colors)){
       const items=paint.get(kind);
       if(!items?.length)continue;
+      const band=kind==='road-bump'||kind==='rumble-strip';
       const control=kind==='stop-stencil'||kind==='stop-wide'||kind==='yield-stencil';
       const map=control?priorityTexture(kind):null;
       if(control&&!map)continue;
       // Reuse the crossing batches to avoid a second scan of all city paint.
-      if(kind==='crossing-bed'||kind==='mapped-zebra'||kind==='stop'||control)for(const p of items)crossingPaint.push(p);
-      const material=new T.MeshStandardMaterial({color:colors[kind],map:map??null,roughness:.92,metalness:0,transparent:kind==='bicycle',alphaTest:control?.32:kind==='bicycle'?.1:0,depthWrite:kind!=='bicycle',polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
-      if(control||kind==='zebra'||kind==='mapped-zebra'||kind==='stop'||kind==='edge'||kind==='center')weatherPaint(material);
+      if(kind==='crossing-bed'||kind==='mapped-zebra'||kind==='stop'||control||band)for(const p of items)crossingPaint.push(p);
+      const material=new T.MeshStandardMaterial({color:colors[kind],vertexColors:band,map:map??null,roughness:.92,metalness:0,transparent:kind==='bicycle',alphaTest:control?.32:kind==='bicycle'?.1:0,depthWrite:kind!=='bicycle',polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
+      if(control||band||kind==='zebra'||kind==='mapped-zebra'||kind==='stop'||kind==='edge'||kind==='center')weatherPaint(material);
       // A shared plane spans the full width of the broadest crossing.
       // Retain short edge dashes as one quad and the same instance budget.
       let width=1,depth=1;
       for(const p of items){width=Math.max(width,p.w);depth=Math.max(depth,p.d);}
-      const plane=new T.PlaneGeometry(1,1,Math.min(16,Math.ceil(width/6)),Math.min(16,Math.ceil(depth/6)));
-      const mesh=new T.InstancedMesh(plane.rotateX(-Math.PI/2),material,Math.min(1200,items.length));
+      const geometry=band?roadBandGeometry(kind==='road-bump'):
+        new T.PlaneGeometry(1,1,Math.min(16,Math.ceil(width/6)),Math.min(16,Math.ceil(depth/6))).rotateX(-Math.PI/2);
+      const mesh=new T.InstancedMesh(geometry,material,Math.min(1200,items.length));
       mesh.name=`Street paint:${kind}`;mesh.count=0;mesh.receiveShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);mesh.frustumCulled=false;
       this.batches.push({kind,mesh,near:kind==='mapped-zebra'?nearbyRuns(items):nearbyIndex(items)});this.group.add(mesh);
     }
@@ -181,7 +184,7 @@ export class StreetDetailLayer {
     for(const signs of this.signs)signs.update(viewer,battery);
     const radius=battery?100:220,profile=streetDetailProfile(this.profile),base=profile.roadY;
     for(const b of this.batches){const visible=b.near(viewer,radius,Math.min(b.mesh.instanceMatrix.count,battery?400:1200));let n=0;
-      for(const p of visible){const y=base+(b.kind==='crossing-bed'?.01:b.kind==='cycle-bed'?.011:.016);this.dummy.position.set(p.x,y,p.z);this.dummy.rotation.set(0,p.yaw,0);this.dummy.scale.set(p.w,1,p.d);this.dummy.updateMatrix();b.mesh.setMatrixAt(n++,this.dummy.matrix);}b.mesh.count=n;b.mesh.instanceMatrix.needsUpdate=true;b.mesh.visible=n>0;
+      for(const p of visible){const y=base+(b.kind==='road-bump'||b.kind==='rumble-strip'?.002:b.kind==='crossing-bed'?.01:b.kind==='cycle-bed'?.011:.016);this.dummy.position.set(p.x,y,p.z);this.dummy.rotation.set(0,p.yaw,0);this.dummy.scale.set(p.w,1,p.d);this.dummy.updateMatrix();b.mesh.setMatrixAt(n++,this.dummy.matrix);}b.mesh.count=n;b.mesh.instanceMatrix.needsUpdate=true;b.mesh.visible=n>0;
       if(b.kind==='bicycle'&&!this.glyph)b.mesh.visible=false;
     }
     const posts=this.nearPosts(viewer,radius,Math.min(this.postMesh.instanceMatrix.count,battery?96:256));let n=0;
