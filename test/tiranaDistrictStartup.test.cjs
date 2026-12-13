@@ -216,7 +216,7 @@ test('a dense boulevard has asphalt on frame one and releases its opening batch 
   layer.update(0,eye,true);
   const hit=roofAt(layer,89,500)[0];
   assert.ok(hit,'road under the Piramida camera is present before the partition yields');
-  assert.ok(Math.abs(hit.point.y-.09)<.00001);
+  assert.ok(Math.abs(hit.point.y-.08)<.00001);
   assert.equal(layer.group.userData.loadedDistricts,0);
   let disposed=0;
   hit.object.geometry.addEventListener('dispose',()=>disposed++);
@@ -232,4 +232,33 @@ test('a dense boulevard has asphalt on frame one and releases its opening batch 
   assert.equal(layer.group.children.find(g=>g.name.startsWith('Complete road')).children.length,6);
   assert.ok(roofAt(layer,89,500).length);
  }finally{layer.dispose();}
+});
+
+test('first-frame asphalt follows a changed viewpoint even when other layers use the whole work budget',()=>{
+ const rows=Array.from({length:700},(_,i)=>({a:[350,300+i*.5],b:[355,300+i*.5],w:5}));
+ rows.push({a:[89,464],b:[89,539],w:10},{a:[55,58],b:[55,122],w:7});
+ const layer=roads(rows), run=settings.runCityWork;
+ try{
+  // Begin an old district job before moving from the lobby to the street.
+  layer.update(0,{x:55,z:72},true);
+  const old=roofAt(layer,55,72)[0].object;
+  let released=0;
+  old.geometry.addEventListener('dispose',()=>released++);
+  settings.runCityWork=()=>{};
+  const eye={x:87,z:491};
+  layer.update(0,eye,true);
+  assert.equal(released,1);
+  assert.equal(roofAt(layer,55,72).length,0);
+  const arrival=roofAt(layer,89,500)[0].object;
+  assert.equal(arrival.name,'Opening road surface');
+  arrival.geometry.addEventListener('dispose',()=>released++);
+  layer.update(0,eye,true);
+  assert.equal(roofAt(layer,89,500)[0].object,arrival);
+  assert.equal(layer.group.userData.loadedDistricts,0);
+  settings.runCityWork=run;
+  drain(layer,()=>layer.update(0,eye,true));
+  assert.equal(released,2);
+  assert.equal(layer.group.getObjectByName('Opening road surface'),undefined);
+  assert.ok(Math.abs(roofAt(layer,89,500)[0].point.y-.09)<.00001);
+ }finally{settings.runCityWork=run;layer.dispose();}
 });
