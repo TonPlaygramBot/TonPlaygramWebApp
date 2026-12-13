@@ -30,7 +30,7 @@ function createBrain(a, seed) {
 /** @typedef {ReturnType<typeof createBrain>} ArcadeBrain */
 
 function available(s, actor) {
-  return !actor.helper && !actor.injury && !actor.eyeSting && actor.visible !== false && !actor.hidden && !actor.held && !actor.paired &&
+  return !actor.relocating && !actor.helper && !actor.injury && !actor.eyeSting && actor.visible !== false && !actor.hidden && !actor.held && !actor.paired &&
     actor.id !== s.duel.partner && actor.id !== s.contact?.ownerId && actor.state !== 'surrender' &&
     actor.duel && actor.duel.health > 0 && !actor.duel.reach && !(actor.duel.withdraw > 0);
 }

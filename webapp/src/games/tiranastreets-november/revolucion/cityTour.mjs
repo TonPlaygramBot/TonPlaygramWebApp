@@ -1,3 +1,4 @@
+import { contestReadings, decideDistrict, startContest } from './districtContest.mjs';
 import { conditionStride, createCondition } from './recovery.mjs';
 import { createSupplies, supplyLimits } from './streetSupplies.mjs';
 import { clearBays, createDistrictLife, leaveGathering, resumeGathering, opening } from './districtLife.mjs';
@@ -34,6 +35,7 @@ export function startTour(session, seed) {
   const district = session.config.district ?? 0;
   opening(session.director,district);
   return {
+    contest:session.mode==='free' ? startContest(districts.length) : null,
     care:session.mode === 'free' ? createCondition() : null,
     life:session.mode === 'free' ? createDistrictLife() : null,
     supplies:session.mode === 'free' ? createSupplies() : null,
@@ -66,7 +68,7 @@ export function cityReadings(s) {
     district: t.district, destination: t.destination, walking: t.walking,
     nearby: t.nearby, heading: t.next.yaw - s.session.camera.yaw, distance: t.next.distance,
     distances: districts.map(r => Math.hypot(p.x - r.x, p.z - r.z)),
-    completed: [...t.completed], rounds: t.rounds[t.district]
+    contest: contestReadings(t), completed: [...t.completed], rounds: t.rounds[t.district]
   };
 }
 
@@ -79,6 +81,10 @@ export function walkOut(s, destination = -1) {
   if (u.camera.kind === 'spectator' || s.contact.risk > 0) return false;
   if (!t.walking) {
     scoreTour(s);
+    if (s.outcome) return false;
+    // Leaving clears the fall timer. Apply its normal recovery once, so
+    // the same exhaustion cannot cost another street on arrival.
+    if (t.contest && s.duel.player.health<=0) s.duel.player.health=65;
     t.leftLane = false;
     t.status[t.district] = rememberStreet(s);
     resetLiveContact(s);
@@ -159,7 +165,7 @@ export function stepWalk(s, input, dt, create) {
 // Five points is a full alternative to the two call-based routes.
 export const actionGoal = 5;
 // Save partial progress in this run only, even if Turi revisits a street.
-export function scoreTour(s) {
+export function scoreTour(s,dt=0) {
   const t = s.tour;
   if (!t || t.walking) return;
   const u = s.session, i = t.district;
@@ -168,7 +174,16 @@ export function scoreTour(s) {
   t.passes[i] = u.item.score;
   t.tags[i] = s.duel.score;
   const calls = u.rounds >= 2 || u.rounds >= 1 && (u.item.score || s.duel.score);
-  if ((!calls && s.duel.score < actionGoal) || t.completed.includes(i)) return;
+  if (t.completed.includes(i)) return;
+  const previous=t.contest?.zones[i].owner;
+  if (!decideDistrict(s,!!calls || s.duel.score>=actionGoal,dt)) {
+    if (!previous && t.contest?.zones[i].owner==='police') {
+      s.notice=districts[i].short+' · Zona e policisë · Rigrupohu';
+      s.noticeTime=3;
+      if (!s.outcome) s.events.push('clashCounter');
+    }
+    return;
+  }
   t.completed.push(i);
   // One refill per district, never on repeat entries.
   if (s.duel.score >= actionGoal) {
@@ -180,7 +195,26 @@ export function scoreTour(s) {
   }
   s.notice = districts[i].short + ' ✓  ·  ' + t.completed.length + '/' + districts.length;
   s.noticeTime = 3;
-  s.events.push('encore');
+  if (!s.outcome) s.events.push('encore');
+}
+
+// Retain the city, supplies and results when the player chooses to roam
+// after a result. A failed encounter can be resumed outside the gathering.
+export function continueTour(s) {
+  if (!s.tour?.contest || !s.outcome) return false;
+  if (s.tour.contest.winner) s.tour.contest.acknowledged=true;
+  const arrested=s.outcome==='arrested';
+  s.outcome='';
+  cancelArcade(s);
+  resetLiveContact(s);
+  s.session.exhausted=false;
+  if (arrested) {
+    s.contact.respite=1;
+    s.resolve=Math.max(50,s.resolve);
+    s.stamina=Math.max(45,s.stamina);
+    if (!s.tour.walking) walkOut(s);
+  }
+  return true;
 }
 
 export function joinDistrict(s, create) {

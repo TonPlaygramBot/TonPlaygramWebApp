@@ -94,9 +94,11 @@ async function launchFree() {
 
 test('Free Protest uses the same street, pauses the whole clock and resets without changing story', async () => {
   const select = host.querySelector('.rv-setup select');
-  expect(select.value).toBe('60');
+  expect(select.value).toBe('100');
   expect(Array.from(select.options, o => o.value)).toEqual(['30','60','100']);
   const [, weather, hour] = host.querySelectorAll('.rv-setup select');
+  change(select, '60');
+  expect(select.value).toBe('60');
   change(select, '100');
   change(weather, 'rain');
   change(hour, 'night');
@@ -752,5 +754,30 @@ test('Free Protest collects a moving star with a kit selected and returns it onc
   expect(s.boost).toBeGreaterThan(1.8);
   expect(s.duel.player.ammo).toEqual(before);
   expect(s.session.item.phase).toBe('loose');
+  expect(localStorage.getItem(saveKey)).toBe(save);
+});
+
+test.each(['marchers','police'])('a fourth district ends the contest for %s, then allows a continuing tour',async winner=>{
+  const s=await launchFree();
+  const board=s.tour.contest;
+  if (winner==='marchers') {
+    s.tour.completed.push(1,2,3);
+    s.session.rounds=2;
+  } else {
+    board.police.push(1,2,3);
+    s.duel.player.health=0;
+    s.duel.player.fall=.6;
+  }
+  await frame();
+  expect(board.winner).toBe(winner);
+  expect(host.querySelector('.rv-live-pause h2').textContent).toMatch(winner==='marchers'?/Protestuesit fituan/:/Policia fitoi/);
+  expect(host.querySelector('.rv-live-pause .rv-primary').textContent).toContain('Vazhdo');
+  await frame();
+  click('.rv-live-pause .rv-primary');
+  await frame();
+  expect(last()).toBe(s);
+  expect(s.outcome).toBe('');
+  expect(s.tour.contest.winner).toBe(winner);
+  expect(host.querySelector('.rv-contest')).toBeTruthy();
   expect(localStorage.getItem(saveKey)).toBe(save);
 });

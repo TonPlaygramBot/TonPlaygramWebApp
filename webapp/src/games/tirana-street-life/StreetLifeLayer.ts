@@ -29,7 +29,8 @@ import {loadBrandArtwork} from './brandArtworkCache';
 import {STREET_LIFE,type StreetLifeData,type Storefront} from './registry.mjs';
 import {buildStreetModel,nearbyIndex,type StreetPart,type StreetSign} from './streetModels.mjs';
 import {reviewedPetroFrontage} from './reviewedPetroFrontage.mjs';
-import {BAR_WEST_ID,boulevardStorefronts} from './boulevardBusinesses.mjs';
+import {centralTrim,drawBusMark} from './centralShopfronts.mjs';
+import {BAR_WEST_ID,LAGUNA_BOULEVARD_ID,boulevardStorefronts} from './boulevardBusinesses.mjs';
 import {createWestTerrace,drawWestSign} from './BarWestTerrace';
 import {storefrontBoard} from './verifiedStorefrontBoards.mjs';
 import {mappedBusinessFascia,fasciaAtlasLayout} from './mappedBusinessFascia.mjs';
@@ -122,8 +123,12 @@ export class StreetLifeLayer {
     if(isEntrance)authoredEntrances++;
     if (store && !isEntrance) {
       if (this.tradeSigns) {
-        model.display=windowPlan(store,model.parts);
-        if(model.display) {
+        if(store.id===LAGUNA_BOULEVARD_ID){
+          // Only this kiosk owns these service openings. Keep the generic
+          // full-height door trim off its counter and use the dessert room.
+          model.display=windowPlan(store,model.parts,{tile:5,flip:false});
+        }else model.display=windowPlan(store,model.parts);
+        if(model.display&&store.id!==LAGUNA_BOULEVARD_ID) {
           model.trim=shopTrim(store,model.display,model.parts);
           if(model.display.tile<=5){
             foodWindows++;
@@ -131,6 +136,10 @@ export class StreetLifeLayer {
             model.trim.push(...counterTrim(store,model.display,model.counter));
           }
         }
+      }
+      if(this.tradeSigns&&store.street){
+        const detail=centralTrim(store,model.parts);
+        if(detail.length)(model.trim??=[]).push(...detail);
       }
       if (regionalMarkets && store.model &&
           !['greengrocer','supermarket','convenience','marketplace'].includes(store.shop||store.kind)) {
@@ -182,7 +191,7 @@ export class StreetLifeLayer {
   const signs:Sign[]=[],signIndex=new Map<string,number>();
   for(const sign of [...models,...arterial].flatMap<Sign>(m=>m.signs)){
    sign.brand=sign.plain?undefined:signReferenceFor(sign.text)?.id;
-   const key=JSON.stringify([sign.text,sign.todiMark,sign.westMark,sign.caption,sign.plain,sign.frontage,sign.bg,sign.fg,Math.round(sign.s[0]/sign.s[1]*10)]);
+   const key=JSON.stringify([sign.text,sign.todiMark,sign.westMark,sign.busMark,sign.caption,sign.plain,sign.frontage,sign.bg,sign.fg,Math.round(sign.s[0]/sign.s[1]*10)]);
    if(!signIndex.has(key)){signIndex.set(key,signs.length);signs.push(sign);}
    sign.atlas=signIndex.get(key)!;
   }
@@ -203,6 +212,7 @@ export class StreetLifeLayer {
    const x=(i%this.columns)*256,y=Math.floor(i/this.columns)*48;
    ctx.fillStyle=s.bg;ctx.fillRect(x,y,256,48);ctx.fillStyle=s.fg;
    ctx.font='600 27px Arial';ctx.textAlign='center';ctx.textBaseline='middle';
+   if(s.busMark){drawBusMark(ctx,x,y,s.bg,s.fg);return;}
    if(s.westMark){drawWestSign(ctx,x,y);return;}
    if(s.todiMark){drawTodiSign(ctx,x,y,s.todiMark,s.text);return;}
    if(s.caption){

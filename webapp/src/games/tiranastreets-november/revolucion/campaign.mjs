@@ -500,7 +500,7 @@ export function step(s, input, dt) {
     if (s.tour) resolveObstacles(s,dt);
     stepRecovery(s,dt);
     if (s.tour?.supplies) collectSupplies(s,dt);
-    scoreTour(s);
+    scoreTour(s,dt);
     return;
   }
   walk(s, input, dt);

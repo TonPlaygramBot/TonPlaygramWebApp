@@ -382,3 +382,47 @@
   border:1px solid #71d8fc;
   font-variant-numeric:tabular-nums;
 }
+
+.rv .rv-contest {
+  display:grid;
+  grid-template-columns:auto 1fr auto;
+  align-items:center;
+  column-gap:4px;
+  font:700 clamp(9px,2.55vw,11px)/1.5 system-ui;
+  font-variant-numeric:tabular-nums;
+  color:#84efce;
+}
+.rv .rv-contest > span:nth-child(2) { color:#fff1e9; text-align:center }
+.rv .rv-contest > span:nth-child(3), .rv .rv-police-zone { color:#a3c5ff }
+.rv .rv-contest > i {
+  grid-column:1/-1;
+  height:4px;
+  margin:2px 0 4px;
+  background:#759fe6;
+  border-radius:3px;
+  overflow:hidden;
+}
+.rv .rv-contest > i > i { display:block;height:100%;background:#64e4bc;border-right:2px solid #0c1728 }
+.rv .rv-live-score .rv-owner,.rv .rv-city-total { font-weight:800; color:#ffdc8b }
+.rv .rv-live-score .rv-returning { display:block; color:#ffdc8b }
+
+/* Gear, assistance and regrouping change the number of rows on the fly.
+   Let alerts follow the actual scorecard height in portrait. */
+@media (orientation: portrait) and (min-height: 551px) {
+  .rv .rv-live[data-walking=false] > .rv-live-top {
+    position:relative;
+    inset:auto;
+    margin:var(--top) var(--x) 0;
+  }
+  .rv .rv-live[data-walking=false] > :is(.rv-live-alert, .rv-contact) {
+    position:relative;
+    inset:auto;
+    transform:none;
+    margin:7px auto 0;
+    box-sizing:border-box;
+    width:fit-content;
+    max-width:calc(100% - 2 * var(--x));
+    text-align:center;
+    white-space:normal;
+  }
+}

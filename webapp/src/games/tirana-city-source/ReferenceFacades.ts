@@ -100,7 +100,7 @@ export class ReferenceFacades {
       };
       const centre={x:b.p.reduce((s,p)=>s+p[0],0)/b.p.length,z:b.p.reduce((s,p)=>s+p[1],0)/b.p.length};
       const detailed=centralArchitecture(profile,edges,height,add)||pyramidKioskDetails(profile,edges,wall)||vila31Details(profile,edges,height,wall)||westernFacadeDetails(profile,edges,height,add,wall)||cityBusinessDetails(profile,edges,height,add,wall)||businessBuildingDetails(profile,edges,height,add,wall)||neighbourhoodBuildingDetails(profile,edges,height,add,wall)||civicBuildingDetails(profile,edges,height,b.p,b.holes??[],add,box,wall)||landmarkDetails(profile,edges,height,add,box,wall,centre);
-      hotelMunicipalEntrances(profile,edges,add,wall);
+      const municipalFacade=hotelMunicipalEntrances(profile,edges,add,wall,height);
       if(profile.style==='stadium'&&b.holes?.length){
         const hole=b.holes[0],pitch=new T.Shape(hole.map(p=>new T.Vector2(p[0],-p[1])));
         add(0x4f7846,new T.ShapeGeometry(pitch).rotateX(-Math.PI/2).translate(0,.08,0));
@@ -113,7 +113,7 @@ export class ReferenceFacades {
       }
       if(profile.style==='laguna-kiosk')for(const e of edges)
         wall(e,profile.trim,e.length/2,shellHeight-.085,e.length+.04,.17,.15,.09);
-      for(const e of detailed||profile.style==='laguna-kiosk'||market?[]:edges){
+      for(const e of detailed||municipalFacade||profile.style==='laguna-kiosk'||market?[]:edges){
         if(profile.style==='shallvaret-east'&&shallvaretFacadeDetails(e,height,add,wall))continue;
         if(profile.style==='nine-storey-dibra'){
           wall(e,profile.trim,e.length/2,height-.16,e.length,.29,.29);
@@ -237,25 +237,11 @@ export class ReferenceFacades {
             wall(e,0x28434a,u,y,w,h,.06,.17);
             wall(e,profile.trim,u,y-h/2-.13,w+.42,.12,.34,.19);
             wall(e,profile.trim,u,y,.06,h,.09,.22);
-            if(profile.style==='city-hall'){
-              for(const side of [-1,1]){
-                const shutter=u+side*(w/2+.27);
-                wall(e,0x2d503e,shutter,y,.43,h,.1,.21);
-                for(let slat=0;slat<8;slat++)wall(e,0x516552,shutter,y-h/2+.13+slat*h/8,.41,.035,.035,.27);
-              }
-            }
             if(profile.style==='rogner'&&y<height-4){
               wall(e,0x363c3a,u,y-.55,w+.1,.035,.035,.36);
               for(let rail=0;rail<5;rail++)wall(e,0x363c3a,u-w/2+rail*w/4,y-.74,.025,.4,.035,.36);
             }
           }
-        }
-        if(profile.style==='city-hall'){
-          for(let i=1;i<count;i++){
-            wall(e,0xa66046,i*pitch,height/2,.6,height-1,.08,.065);
-            for(const side of [-1,1])wall(e,profile.trim,i*pitch+side*.39,height/2,.18,height-1,.13,.13);
-          }
-          wall(e,profile.trim,e.length/2,height-2.25,e.length,.25,.24,.16);
         }
         if(profile.style==='police'){
           for(const u of [.25,e.length-.25])for(let y=.8;y<height-.5;y+=.42)wall(e,profile.trim,u,y,.48,.32,.18,.15);

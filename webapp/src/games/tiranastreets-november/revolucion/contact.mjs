@@ -377,7 +377,8 @@ function replyOwner(s, dt) {
 }
 
 function validPair(s, a, p, radius = 1.5) {
-  return a.faction === 'police' && !a.dispersing && !a.duel.painted && !a.hidden &&
+  return a.faction === 'police' && !a.relocating && !p.relocating &&
+    !a.held && !a.injury && !a.eyeSting && !a.dispersing && !a.duel.painted && !a.hidden &&
     a.visible !== false && a.state !== 'stumble' && a.state !== 'recover' && !unavailable(a.duel) &&
     (s.session.mode !== 'free' || a.stamina > 8 && a.balance > 8) &&
     !p.held && !p.helper && !p.injury && !p.eyeSting && (p.x-a.x)**2 + (p.z-a.z)**2 <= radius**2 && openContact(s,a,p);
@@ -477,7 +478,7 @@ function crowdAttempt(s, dt) {
     if (!u.crowd.metrics.contacts || u.crowd.tick % 6) return;
     let best = 1.15 ** 2;
     for (const officer of agents) {
-      if (officer.faction !== 'police' || officer.id === c.ownerId || officer.id === c.releasedId ||
+      if (officer.faction !== 'police' || officer.id === c.ownerId || officer.id === c.approachId || officer.id === c.releasedId ||
           officer.id === c.replyId || officer.id === u.crowd.metrics.pushedId || officer.duel.painted || !officer.touching ||
           officer.duel.brain?.target === -1 || !available(officer)) continue;
       // Continuous contact is measured for one pair. Passing a neighbour
@@ -533,10 +534,10 @@ function crowdAttempt(s, dt) {
   clearPair(s);
 }
 
-// At high tension a nearby FNSH character can initiate the ordinary
-// warning/attempt on sight. An existing turn or reply takes priority.
-// Keep bystanders at a calm gathering free to pass.
-function alertOwner(s,dt) {
+// All three groups share one visible approach on a tense street. Before
+// that point, an elevated local mood only shortens the continuous push
+// needed to invite a warning. Passing by or standing still is insufficient.
+function alertOwner(s,dt,previous) {
   const u = s.session, c = s.contact, p = s.player;
   const tense = tenseScene(u);
   if (u.mode !== 'free' || c.alertRest || c.replyId >= 0 || (!tense && !u.crowd.metrics.pressure) ||
@@ -546,31 +547,36 @@ function alertOwner(s,dt) {
   if (s.duel.engaged && u.crowd.agents.some(a => a.duel.brain?.playerRest > 0)) return -1;
   // A visible approach is separate from contact. No reach, progress or
   // distress until the original close-range test passes on a later tick.
-  let best = 1.45 ** 2, id = -1, candidate = -1, nearest = 9;
-  nearbyActors(u.crowd,p,tense ? 3 : 1.45,a => {
+  const approachRange = 3, warningRange = 1.45;
+  let best = warningRange ** 2, id = -1, candidate = -1, nearest = approachRange ** 2;
+  nearbyActors(u.crowd,p,tense ? approachRange : warningRange,a => {
+    if (a.faction !== 'police' || a.id === c.attendingId) return;
     const v = a.duel, b = v.brain;
-    const pressedIn = a.playerPress >= .42;
-    if ((!pressedIn && (!tense || a.unit !== 'fnsh')) || a.held || a.paired || a.stamina < 22 || v.rejoin > 0 ||
+    const pressedIn = a.playerPress >= (u.tension >= 60 && a.tension >= 60 ? .28 : .42);
+    if ((!pressedIn && !tense) || a.paired || a.stamina < 22 || v.rejoin > 0 ||
         v.action || v.reach || b?.rest || b?.challenge || b?.ward?.active ||
         b?.target != null && b.target !== -1) return;
     const d = (p.x-a.x)**2 + (p.z-a.z)**2;
-    if (d>=1.45**2) {
-      if (tense && a.unit==='fnsh' && d<=nearest && a.id!==c.attendingId &&
-          facesContact(-a.yaw,a,p) && validPair(s,a,p,3)) {
-        candidate=a.id;
-        nearest=d;
-      }
+    // Reserve the original walker if still eligible. A closer neighbour
+    // entering actual warning range has priority over a distant approach.
+    const priority = a.id === previous ? -1 : d;
+    if (d >= warningRange ** 2) {
+      if (!tense || id >= 0 || priority > nearest ||
+          !facesContact(-a.yaw,a,p) || !validPair(s,a,p,approachRange)) return;
+      candidate = a.id;
+      nearest = priority;
       return;
     }
-    if (!u.crowd.metrics.pressure || d >= best || !facesContact(-a.yaw,a,p) || !validPair(s,a,p)) return;
-    best = d;
+    if (!u.crowd.metrics.pressure || priority >= best ||
+        !facesContact(-a.yaw,a,p) || !validPair(s,a,p)) return;
+    best = priority;
     id = a.id;
     c.pressedIn = pressedIn;
   });
-  if (id<0 && candidate>=0) {
-    c.approachTime+=dt;
-    if (c.approachTime<1.8) c.approachId=candidate;
-    else c.alertRest=respiteTime;
+  if (id < 0 && candidate >= 0) {
+    c.approachTime = candidate === previous ? c.approachTime + dt : dt;
+    if (c.approachTime < 1.8) c.approachId = candidate;
+    else c.alertRest = respiteTime;
   }
   return id;
 }
@@ -581,18 +587,22 @@ export function liveContact(s, dt) {
   const c = s.contact, u = s.session;
   if (!s.tour || s.tour.walking || s.outcome || !(dt > 0)) return;
   c.alertRest = Math.max(0,c.alertRest-dt);
-  c.approachId=-1;
+  const previous = c.approachId;
   crowdAttempt(s, dt);
-  if (recovering(s, dt)) return;
+  c.approachId = -1;
+  if (recovering(s, dt)) {
+    c.approachTime = 0;
+    return;
+  }
   const pushed = u.crowd.metrics.pushedId;
   const reply = c.ownerId < 0 && pushed < 0 ? replyOwner(s,dt) : -1;
   let id = c.ownerId >= 0 ? c.ownerId : pushed >= 0 ? pushed : reply;
   if (id < 0) {
-    id = alertOwner(s,dt);
+    id = alertOwner(s,dt,previous);
     c.alert = id >= 0;
   }
   const a = u.crowd.agents[id];
-  if (c.approachId<0) c.approachTime=0;
+  if (c.approachId < 0) c.approachTime = 0;
   // A mist cue can land between attempts. Give the HUD time to show it
   // even when the contact clock is idle, without inventing an owner.
   if (!a && c.ownerId < 0 && !c.risk && c.distress) return fadeDistress(s,dt);
@@ -617,7 +627,7 @@ export function liveContact(s, dt) {
 export function walkingContact(s, a, dt) {
   if (!s.tour?.walking || s.outcome || !(dt > 0) || recovering(s, dt)) return;
   const c = s.contact;
-  if (!a?.visible || a.hidden || a.duel.painted || a.finished || (c.ownerId >= 0 && c.ownerId !== a.id) ||
+  if (!a?.visible || a.hidden || a.relocating || a.duel.painted || a.finished || (c.ownerId >= 0 && c.ownerId !== a.id) ||
       s.session.camera.kind === 'spectator' || unavailable(a.duel) || unavailable(s.duel.player) ||
       Math.abs((a.y ?? 0)-(s.tour.y ?? 0)) >= .38 ||
       Math.hypot(s.player.x - a.x, s.player.z - a.z) > 1.5) return releasePlayer(c);

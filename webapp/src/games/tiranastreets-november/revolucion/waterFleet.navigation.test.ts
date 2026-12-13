@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { createTrucks, moveTrucks, previewBreakdown, previewTrucks, serviceRestSeconds, suspendTruck } from './waterCycle.mjs';
 import { createWaterFleet } from './waterFleet';
 import { createSupportFleet } from './supportFleet';
-import { createDistrictFleet } from './districtFleet';
+import { createDistrictFleet, districtParking } from './districtFleet';
+import { districts, toLocal, toWorld } from './cityWalk.mjs';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -369,4 +370,69 @@ it('attaches the live spray to the current patch in the rotated district, indepe
   fleet.dispose();
   shadow.geometry.dispose();
   shadow.material.dispose();
+});
+
+it('retains the extra scenery in both street frames without touching the simulation or rebuilding static batches',()=>{
+  const {fleet, shadow}=fixture();
+  const support=createSupportFleet(shadow);
+  vi.spyOn(support,'update').mockImplementation(()=>{});
+  const road=createDistrictFleet(fleet,support,shadow);
+  try {
+    const eye=new THREE.Vector3();
+    const batch=(label:string)=>road.group.getObjectByName(label) as THREE.InstancedMesh;
+    const shades=batch('Contact shadows');
+    const matrix=new THREE.Matrix4();
+    const read=(i:number)=>{
+      shades.getMatrixAt(i,matrix);
+      return new THREE.Vector3().setFromMatrixPosition(matrix);
+    };
+    const districtsInView=districts.map((d,index)=>({
+      index,...toLocal(0,d),yaw:d.yaw-districts[0].yaw,trucks:createTrucks(0,index)
+    }));
+    const saved=JSON.stringify(districtsInView);
+    const extras=[...districtParking.values()].flat().length;
+    road.update(districtsInView,eye,0,false,true);
+    expect(road.group.children).toHaveLength(8);
+    expect(shades.count).toBe(districtsInView.reduce((n,d)=>n+d.trucks.length,0)+extras);
+    for (const obj of road.group.children) {
+      const mesh=obj as THREE.InstancedMesh;
+      expect(mesh.count).toBeLessThanOrEqual(mesh.instanceMatrix.count);
+    }
+    for(const [index,row] of districtParking) {
+      const district=districtsInView[index];
+      road.update([district],eye,1,false,true);
+      const offset=district.trucks.length;
+      expect(shades.count).toBe(offset+row.length);
+      const approach=row.map((_,n)=>toWorld(0,read(offset+n)));
+      road.update([],eye,2,false,false,index);
+      expect(shades.count).toBe(row.length);
+      for(const [n,p] of row.entries()) {
+        const q=read(n);
+        expect(q.x).toBeCloseTo(p.x);
+        expect(q.z).toBeCloseTo(p.z);
+        const world=toWorld(index,q);
+        expect(world.y).toBeCloseTo(.115,5);
+        expect(world.x).toBeCloseTo(approach[n].x,4);
+        expect(world.y).toBeCloseTo(approach[n].y,4);
+        expect(world.z).toBeCloseTo(approach[n].z,4);
+        expect(batch(p.model+' · body').geometry).toBe(fleet.roadParts[p.model].body.geometry);
+      }
+      const version=shades.instanceMatrix.version;
+      for(let frame=0;frame<120;frame++){
+        road.group.visible=false;
+        road.update([],eye,3+frame/60,frame>60,false,index);
+        expect(road.group.visible).toBe(true);
+      }
+      expect(shades.instanceMatrix.version).toBe(version);
+    }
+    for(const index of [-1,0,2,3,6]) {
+      road.update([],eye,4,true,false,index);
+      expect(road.group.visible).toBe(false);
+      expect(shades.count).toBe(0);
+    }
+    expect(JSON.stringify(districtsInView)).toBe(saved);
+  } finally {
+    road.dispose();support.dispose();fleet.dispose();
+    shadow.geometry.dispose();shadow.material.dispose();
+  }
 });
