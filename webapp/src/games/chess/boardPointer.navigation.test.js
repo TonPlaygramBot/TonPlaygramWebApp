@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { bindBoardPointer } from './boardPointer.mjs';
+import { bindBoardPointer } from '../../utils/boardPointer.mjs';
 
 let canvas, callbacks, dispose;
 beforeEach(() => {

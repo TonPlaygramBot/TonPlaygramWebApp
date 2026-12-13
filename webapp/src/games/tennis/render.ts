@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { RallyPlayback } from './replay';
 import { incomingBounce, placementGuide } from './courtRead';
 import type { Input } from './engine';
 import { SoftwareRenderer } from './software';
@@ -63,6 +64,41 @@ export class TennisRenderer {
   private readonly landing = this.guide('Incoming bounce',0x73faff);
   private readonly aim = this.guide('Your placement',0xe8ff56);
   private readonly renderPosition = new THREE.Vector3();
+
+  private replayTrack?: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+
+  /** One reusable buffer for the current shot. No trajectory is drawn ahead
+   * of the recorded ball and a new stroke never joins the previous one. */
+  private traceReplay(replay?: RallyPlayback) {
+    if (!replay || replay.state.phase === 'toss') {
+      if (this.replayTrack) this.replayTrack.visible = false;
+      return;
+    }
+    if (!this.replayTrack) {
+      const geometry = new THREE.BufferGeometry();
+      const positions = new THREE.BufferAttribute(new Float32Array(3 * 64), 3);
+      geometry.setAttribute('position', positions.setUsage(THREE.DynamicDrawUsage));
+      const material = new THREE.LineBasicMaterial({transparent:true, opacity:.86, depthWrite:false});
+      this.replayTrack = new THREE.Line(geometry,material);
+      this.replayTrack.frustumCulled = false;
+      this.replayTrack.name = 'Recorded stroke';
+      this.root.add(this.replayTrack);
+    }
+    const line = this.replayTrack;
+    const b = replay.state.ball;
+    line.material.color.setHex(b.last === this.seat ? 0xe2ff62 : 0x76ffff);
+    const pos = line.geometry.getAttribute('position') as THREE.BufferAttribute;
+    pos.setXYZ(0,b.x,b.y,b.z);
+    let n = 1;
+    for (let i = replay.index; i >= 0 && n < pos.count; i--) {
+      const sample = replay.clip.frames[i];
+      if (sample.rally !== replay.state.rally) break;
+      pos.setXYZ(n++,sample.ball.x,sample.ball.y,sample.ball.z);
+    }
+    line.geometry.setDrawRange(0,n);
+    pos.needsUpdate = true;
+    line.visible = n > 1;
+  }
 
   private guide(name:string,color:number) {
     const mat = new THREE.MeshBasicMaterial({color,transparent:true,opacity:.95,depthWrite:false});
@@ -537,7 +573,8 @@ export class TennisRenderer {
       console.error(e);
     }
   }
-  draw(s: MatchState, dt: number, smooth = false) {
+  draw(s: MatchState, dt: number, smooth = false, replay?: RallyPlayback) {
+    this.traceReplay(replay);
     this.clock += dt;
     const review = reviewActive(s) ? s.review : null;
     this.updateGuides(s);
@@ -709,7 +746,7 @@ export class TennisRenderer {
     this.stadium.fans?.dispose();
     this.surfaceMaps.forEach((maps) => maps.forEach((map) => map?.dispose()));
     this.scene.traverse((o) => {
-      if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments) {
+      if (o instanceof THREE.Mesh || o instanceof THREE.Line) {
         if(o instanceof THREE.InstancedMesh)o.dispose();
         o.geometry?.dispose();
         if (o instanceof THREE.SkinnedMesh) o.skeleton.dispose();

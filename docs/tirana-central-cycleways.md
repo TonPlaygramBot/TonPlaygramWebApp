@@ -1,5 +1,7 @@
 # Central Tirana cycle paths
 
+This page describes the original nine paths. The [district expansion](tirana-district-cycleways.md) applies the same treatment to 39 more mapped routes and extends clearance checks.
+
 Tirana 27 and Racing share the same street detail layer. Changes here concern scenery only. Road centre lines, route finding, collision and the archived source registry stay intact.
 
 ## Luigj Gurakuqi

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { humanoidBones } from '../../../games/tiranastreets/street-career/humanoidRig.mjs';
+import { releaseModel, cushionHeight, texasActionPhase, applyTexasHandAction } from './texasSeatAssets.js';
 import { TURI_CHARACTER } from '../../../config/playerCharacter.js';
 import { createRestoredSeatedHumanActor } from './seatedHumanActors.js';
 
@@ -10,45 +12,12 @@ async function loadTuri(option) {
   return gltf.scene;
 }
 
-function releaseModel(...roots) {
-  const resources = new Set();
-  for (const root of roots) {
-    root?.removeFromParent();
-    root?.traverse(obj => {
-      if (!obj.isMesh) return;
-      resources.add(obj.geometry);
-      if (obj.skeleton) resources.add(obj.skeleton);
-      for (const mat of [obj.material].flat()) {
-        if (!mat) continue;
-        resources.add(mat);
-        for (const value of Object.values(mat)) {
-          if (value?.isTexture) resources.add(value);
-        }
-      }
-    });
-  }
-  for (const resource of resources) resource.dispose();
-}
-
-// Imported chairs share an outer footprint, but their cushion heights
-// differ. Probe only chair meshes on a centre line away from the backrest.
-function cushionHeight(seat, fallback) {
-  const { group, chairMeshes } = seat;
-  if (!chairMeshes?.length) return fallback;
-  group.updateWorldMatrix(true,true);
-  const from = group.localToWorld(new THREE.Vector3(0,1.5,.12));
-  const down = new THREE.Vector3(0,-1,0).transformDirection(group.matrixWorld);
-  const probe = new THREE.Raycaster(from,down);
-  for (const hit of probe.intersectObjects(chairMeshes,false)) {
-    const y = group.worldToLocal(hit.point).y;
-    if (y > -.28 && y < .47) return y;
-  }
-  return fallback;
-}
-
 export function createTexasTuriSeat({
   chairWidth,
   seatTop,
+  seatHeight = chairWidth*.274,
+  seatedZOffset = chairWidth*.073,
+  scaleBoost = 0,
   load = loadTuri,
   saveData = globalThis.navigator?.connection?.saveData === true
 }) {
@@ -82,8 +51,8 @@ export function createTexasTuriSeat({
       // Texas chairs are about twice life size. Align hip and knee joints
       // in chair coordinates so the feet clear the leading cushion edge.
       model = createRestoredSeatedHumanActor(template,mount,{
-        targetHeight:chairWidth*2.71, visualScaleMultiplier:1,
-        seatHeight:chairWidth*.274, seatedZOffset:chairWidth*.073
+        targetHeight:chairWidth*2.71, visualScaleMultiplier:1+scaleBoost,
+        seatHeight, seatedZOffset
       });
       if (!model?.rig.head) throw new Error('Missing Turi skeleton');
       model.actor.traverse(obj => {
@@ -92,6 +61,7 @@ export function createTexasTuriSeat({
         obj.frustumCulled = false;
         obj.raycast = () => {};
       });
+      model.hands = applyTexasHandAction(model.actor,humanoidBones(model.actor));
       mount.visible = false;
       refit();
       return model;
@@ -142,6 +112,7 @@ export function createTexasTuriSeat({
     lastFrame = frame;
     const {rig} = model;
     const t = frame/24;
+    model.hands(current.pokerAction,texasActionPhase(current,seconds*1000,reduced?.matches),mount);
     rig.head.rotation.x = rig.saved.get(rig.head).rotation.x + .074 + .021*Math.sin(t*1.54);
     rig.head.rotation.y = rig.saved.get(rig.head).rotation.y + .12*Math.sin(t*.94);
   }

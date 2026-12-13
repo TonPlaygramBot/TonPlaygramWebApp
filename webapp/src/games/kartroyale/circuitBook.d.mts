@@ -20,3 +20,7 @@ export function createCircuitPace(track:Track,entry?:RecordEntry):{
   readonly best:PaceTrace|undefined;
 };
 export function compareRacePace(laps:LapTiming[],previous?:LapTiming|null):(PaceGap&{lap:number;changes:number[]})|undefined;
+export function sessionSectorPlan(laps:LapTiming[]):{
+  ideal:number;
+  focus?:{sector:number;lap:number;time:number;saving:number};
+}|undefined;

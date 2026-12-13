@@ -32,7 +32,9 @@ The front row sits six local metres from the centre. The venue scales its archit
 
 These are visual reference sizes. Each host keeps its own physics units and any stylised player proportions. Pass `tableSize: [width, depth]` in host units to bake an elliptical contact shade into the varnished floor texture. The atlas includes the local TPG artwork. A segmented overhead light ring contributes highlights to the reflection map during setup. It adds no lights to the running game.
 
-The circular room includes 240 individual padded chairs, stepped aisles with handrails, recessed panels and overhead light housings. Baked vertex colours and one shared material keep the room in ten static meshes, including the floor and ceiling, with 21,232 triangles. The side galleries use three static meshes and 8,532 triangles. These counts exclude the spectators and host game.
+The circular room includes 240 individual padded chairs, illuminated aisle numbers, tread lighting, handrails, recessed panels and overhead light housings. All eight terraces and the ceiling share one material. The ten static meshes including the floor contain 21,866 triangles. The side galleries use three static meshes and 8,532 triangles. These counts exclude the spectators and host game.
+
+The satin floor shader calculates the reflection of both ceiling rings and the perimeter lighting from the camera ray. The table footprint dims the reflected light beneath the feet. The floor and LED edges share a brief amber sweep on a score. This uses the existing render pass, with no extra cameras or framebuffer. The printed lettering, game lighting and controls stay unchanged. The floor uses a solid finish if canvas rendering is unavailable.
 
 ## Store and downloads
 
@@ -56,13 +58,17 @@ In a browser try an angled view at `/games/fourinrowroyale`, the 2D and 3D camer
 
 The arena uses the TPG currency artwork from RoomSelector. The ribbons and floor share one pending image decode. Their fallback coin is drawn immediately and a released scene detaches its image listeners. Warm and cool light pools are baked into the original concourse mesh and floor atlas so the light budget for balls, tables and playing pieces stays unchanged.
 
-One instanced draw serves either audience size. Each seated person has 620 triangles, including a curved cap bill and articulated hands. A shared 512 × 512 canvas atlas draws eight portraits, four outfits, hair, caps, watch straps and fingers. The audience shader uses 15 attribute locations, including the instance matrix. Each animation update writes 64 bytes per seat in one interleaved buffer.
+One instanced draw serves either audience size. Each seated person has 619 triangles, including a contoured brow, cheekbones, recessed eye sockets, a curved cap bill and articulated hands. The front of the head uses more detail than the area covered by hair. A shared 512 × 512 canvas atlas draws eight portraits, four outfits, hair, caps, watch straps and fingers. The audience shader uses 15 attribute locations, including the instance matrix. Each animation update writes 64 bytes per seat in one interleaved buffer.
 
-Seat origins are cushion tops. The local positive Z axis faces the playing area. Seat height and lateral offset guide each viewer’s gaze toward play. Head turns, blinks, breathing, folded arms, applause and waves vary between spectators with a repeatable seed. Reduced motion freezes both the pose buffer and the eyelid clock. The table games that seat Turi use a separate skeletal adapter that keeps his feet slightly apart and his hands over his thighs. Passing `{ arms: false }` preserves the host game’s hand animation.
+Seat origins are cushion tops. The local positive Z axis faces the playing area. Seat height and lateral offset guide each viewer’s gaze toward play. Head turns, blinks, breathing, folded arms, applause and waves vary between spectators with a repeatable seed. Shoulder width determines how far the hands travel when clapping. Score reactions include staggered arm lifts, toe taps and facial movement. Reduced motion freezes the pose buffer, facial animation and lighting sweep. The table games that seat Turi use a separate skeletal adapter that keeps his feet slightly apart and his hands over his thighs. Passing `{ arms: false }` preserves the host game’s hand animation.
 
 ### Texas Hold’em
 
-Drag around from the table toward your own chair to see Turi. The view widens as you turn back. Normal play and overhead shots omit his mesh. The avatar button still starts live video. Texas mounts the local player's original GLB asynchronously, adjusting his seat height when the chair changes. On Save Data connections Texas waits until the first turn past the side of the table before requesting the model. The opponent seats retain their existing labels and avatars.
+Drag around from the table toward your own chair to see Turi. The view widens as you turn back. Normal play and overhead shots omit his mesh. The avatar button still starts live video. Texas mounts the local player's original GLB asynchronously, adjusting his seat height when the chair changes. On Save Data connections Texas waits until the first turn past the side of the table before requesting the model.
+
+Seven opponent profiles reuse the Domino wardrobe IDs on three local bodies. The original Ready Player Me Chess avatar and both CC0 Quaternius characters retain the [existing credits and terms](../webapp/public/assets/table-tennis/CREDITS.md). The other historical avatar downloads have been replaced with local variations, so each profile can have different clothing without requesting seven high-resolution GLBs. Their appearances differ from those historical models. The table loads each base model once, outside the deal loop. A player who changes seats keeps the on-screen labels and live avatar controls.
+
+The seated models use two-hand card inspection, a folding sweep, a chip reach and a checking tap. Each begins from the real game action. Reduced motion keeps the resting pose. The opponents update at most 24 times per second, with half-rate idle motion on smaller GPUs. Run `node test/texasOpponents.node.mjs` to verify real skeletons, the seat layout, wardrobe and hair alignment, gestures, online seat changes and resource cleanup.
 
 Run `node test/turiCardPlayers.node.mjs` for real model, seat ownership, camera, material and cleanup checks.
 
@@ -84,6 +90,6 @@ For Pool, the isolated Showood comparison used the same cameras and lighting in 
 The web build prepares the PWA icons and the shared cue marker before collecting game packs, including when CI skips native postinstall. To regenerate just these files, run `node webapp/scripts/generate-native-assets.mjs --web-only`. The cue image belongs to the Pool and Snooker pack, and the cloth worker ships in the shared game runtime.
 
 ```sh
-npm run test:navigation --prefix webapp -- arenaGraphics arenaSpectators tonPlayGramArena
+npm run test:navigation --prefix webapp -- arenaFinish arenaGraphics arenaSpectators tonPlayGramArena
 node --test test/boardArenaLoading.node.mjs test/poolRoyaleProcedural.node.mjs test/poolRoyaleShowoodGeometry.node.mjs test/woodMaterials.node.mjs test/snookerNativeTextures.node.mjs test/snookerUploadedTable.node.mjs
 ```

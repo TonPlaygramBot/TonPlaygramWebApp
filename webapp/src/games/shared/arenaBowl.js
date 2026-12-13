@@ -1,4 +1,5 @@
 import { floorMap, ribbonMap } from './arenaGraphics.js';
+import { arenaFinish } from './arenaFinish.js';
 
 const TAU = Math.PI * 2;
 const polar = (r, a, y) => [Math.sin(a)*r,y,-Math.cos(a)*r];
@@ -93,9 +94,33 @@ function chair(quad, seats, seat, variant, unit) {
     quad(back[i],shoulder[i],at(.246,.466,-.195),at(.245,.01,-.13),cloth,edge);
     quad(shoulder[i],crest[i],at(.205,.53,-.235),at(.246,.466,-.195),edge,cloth);
     quad(at(.235,-.085,-.19),at(.225,-.084,-.225),at(.206,.56,-.30),shoulder[i],0x091524,dark);
-    quad(at(.24,-.095,.12),at(.24,-.095,-.2),at(.24,.163,-.20),at(.24,.163,.058),0x0e1c28,0x39495a);
+    quad(at(.24,-.095,.12),at(.24,-.095,-.2),at(.24,.194,-.20),at(.24,.194,.17),0x0e1c28,0x39495a);
     quad(at(.22,.147,.17),at(.27,.147,.17),at(.27,.194,.17),at(.22,.194,.17),0x172431,0x567280);
     quad(at(.22,.194,.17),at(.27,.194,.17),at(.27,.194,-.207),at(.22,.194,-.207),0x658193,0x253d4b);
+  }
+}
+
+// Luminous bay identifiers above the stair landings. The seven strokes
+// live in the same indexed sector as the wall, even without a canvas.
+const digits=['abcdef','bc','abged','abgcd','fgbc','afgcd','afgcde','abc','abcdefg'];
+function bayNumber(band,theta,id) {
+  // Leave headroom above the last handrail at seated eye height.
+  const centre=9.33, railClearance=.20;
+  const plate=(r,y,x,w,h,bottom,top=bottom)=>{
+    band(r,y+railClearance,h,theta+(x-w/2)/centre,theta+(x+w/2)/centre,bottom,top,-1,r,1);
+  };
+  plate(9.36,2.115,0,.758,.69,0x334353,0x9eb1b4);
+  plate(9.34,2.135,0,.72,.65,0x0a1521,0x112b3c);
+  plate(9.31,2.167,0,.546,.017,0x52d1c3,0xc3fff6);
+  for(const side of [-1,1]){
+    const code=digits[side<0 ? 0 : id+1];
+    const x=side*.144;
+    for(const [segment,level] of [['a',2],['g',1],['d',0]]){
+      if(code.includes(segment))plate(9.32,2.255+.2*level,x,.164,.032,0xfac574,0xfff2c9);
+    }
+    for(const [segment,dir,level] of [['f',-1,1],['b',1,1],['e',-1,0],['c',1,0]]){
+      if(code.includes(segment))plate(9.32,2.287+.2*level,x+.091*dir,.032,.168,0xfac574,0xfff2c9);
+    }
   }
 }
 
@@ -124,6 +149,9 @@ function tribune(T,material,angle,id,seats,unit) {
     if(row<3)for(const [l,h] of [[a,a+edge*.9],[b-edge*.9,b]]) {
       band(r,level,.21,l,h,0x131f2d,0x715339,-1,r,1);
       band(r,level+.21,0,l,h,0x52677a,0x182537,-1,r+.47,1);
+      band(r-.004,level+.03,.13,l,h,0x191e26,0x9b6536,-1,r-.004,1);
+      band(r,level+.215,0,l,h,0x9a896b,0x3e4143,-1,r+.046,1);
+      band(r+.417,level+.21,.16,l,h,0x171e2a,0x875f3d,-1,r+.45,1);
       band(r-.008,level+.162,.022,l+.007,h-.007,0xffba63,0xffebc4,-1,r-.008,1);
       band(r+.455,level+.37,.022,l+.007,h-.007,0xf8b358,0xffebc4,-1,r+.455,1);
     }
@@ -139,6 +167,8 @@ function tribune(T,material,angle,id,seats,unit) {
   const rail=(r,y,offset=0)=>polar(r,a+offset/r,y);
   for(let i=0;i<4;i++) {
     const r=5.79+i*.93, y=.27+i*.42;
+    quad(rail(r-.068,y+.004,-.073),rail(r-.068,y+.004,.073),rail(r+.068,y+.004,.073),rail(r+.068,y+.004,-.073),0x242731,0x191d25);
+    quad(rail(r-.041,y+.01,-.045),rail(r-.041,y+.01,.045),rail(r+.041,y+.01,.045),rail(r+.041,y+.01,-.045),0xd7b785,0x5d4a37);
     quad(rail(r,y,-.022),rail(r,y,.022),rail(r,y+.82,.022),rail(r,y+.82,-.022),
       0x473828,0xdec49a,-1,0,1,0x2d2a2c,0x906c43);
     if(i===3)continue;
@@ -146,6 +176,8 @@ function tribune(T,material,angle,id,seats,unit) {
     quad(rail(r,y+.79),rail(r+.93,y+1.21),rail(r+.93,y+1.256),rail(r,y+.836),0x644933,0xc59358);
     quad(rail(r,y+.836,-.026),rail(r+.93,y+1.256,-.026),rail(r+.93,y+1.256,.026),rail(r,y+.836,.026),0xf5dfab,0xad895e);
   }
+
+  bayNumber(band,a,id);
 
   // The upper concourse and acoustic baffles catch the warm step lights.
   band(9.56,-.1,8.6,a,b,0x163755,0x070e1e);
@@ -191,11 +223,9 @@ function tribune(T,material,angle,id,seats,unit) {
 
 export function buildBowl(T,game,root,tableSize,unit=1) {
   const art=ribbonMap(T,game), surface=floorMap(T,game,tableSize);
-  const basic={toneMapped:false,fog:false};
-  const material=new T.MeshBasicMaterial({...basic,vertexColors:true,side:T.DoubleSide,map:art});
-  const floor=new T.Mesh(new T.CircleGeometry(5.6,96),new T.MeshBasicMaterial({
-    ...basic,map:surface,color:surface?0xffffff:0x172335
-  }));
+  const finish=arenaFinish(T,tableSize);
+  const material=finish.architecture(art);
+  const floor=new T.Mesh(new T.CircleGeometry(5.6,96),finish.floor(surface));
   floor.name='Competition floor';
   floor.rotation.x=-Math.PI/2;
   root.add(floor);
@@ -229,7 +259,8 @@ export function buildBowl(T,game,root,tableSize,unit=1) {
   const roof=ceiling.mesh(material,'Suspended lighting');
   root.add(roof);
   const pieces=[floor,roof,...stands.map(s=>s.section)];
-  return {seats,view(eye) {
+  return {seats,view(eye,age) {
+    finish.update(age);
     roof.visible=eye.y<6.42;
     for(const {section,x,z} of stands)section.visible=eye.x*x+eye.z*z<4.8;
   },dispose(){
@@ -243,7 +274,8 @@ export function buildBowl(T,game,root,tableSize,unit=1) {
 // spectators sit in raised, glazed galleries outside the play space.
 export function buildGalleries(T,game,root,_tableSize,unit=1) {
   const map=ribbonMap(T,game);
-  const material=new T.MeshBasicMaterial({map,vertexColors:true,toneMapped:false,fog:false,side:T.DoubleSide});
+  const finish=arenaFinish(T);
+  const material=finish.architecture(map);
   const {quad,mesh}=batch(T);
   const seats=[];
   const glazing=new T.MeshBasicMaterial({color:0x6cbbdb,opacity:.115,transparent:true,depthWrite:false,side:T.DoubleSide});
@@ -291,7 +323,7 @@ export function buildGalleries(T,game,root,_tableSize,unit=1) {
   }
   const wall=mesh(material,'Glazed spectator boxes');
   root.add(wall);
-  return {seats,view(){},dispose(){
+  return {seats,view(_eye,age){finish.update(age);},dispose(){
     pane.dispose();glazing.dispose();wall.geometry.dispose();material.dispose();map?.dispose();
   }};
 }

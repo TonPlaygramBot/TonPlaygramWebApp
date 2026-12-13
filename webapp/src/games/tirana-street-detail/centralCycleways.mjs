@@ -1,6 +1,6 @@
 // © OpenStreetMap contributors, ODbL. Albania extract and projection in
 // docs/tirana-central-cycleways.md. Keep the traffic graph and source snapshot intact.
-import {bounds,inside,spatialIndex} from '../tirana-city-completion/placementCore.mjs';
+import {bounds,inside} from '../tirana-city-completion/placementCore.mjs';
 import {pavementFrame} from '../tirana-environment/pavementFinish.mjs';
 import {generatedPavingRing,roadRing} from '../tirana-environment/roadSurfaceCore.mjs';
 import {segmentDistance} from './roadDetailCore.mjs';
@@ -26,7 +26,7 @@ export function reconcileCycling(segments){
 // from a street name. Short junction links retain their existing markings.
 const detailed=new Set([way,'way/670005929','way/733619423','way/670005947',
  'way/674375224','way/674375220','way/1056181380','way/459034659','way/727041327']);
-export const detailedPath=s=>detailed.has(s.way)&&s.kind==='path'&&s.surface==='asphalt';
+export const detailedPath=s=>(s.district||detailed.has(s.way))&&s.kind==='path'&&s.surface==='asphalt';
 
 const boundsOfRoad=r=>[Math.min(r.a[0],r.b[0])-r.w/2-2,Math.min(r.a[1],r.b[1])-r.w/2-2,
  Math.max(r.a[0],r.b[0])+r.w/2+2,Math.max(r.a[1],r.b[1])+r.w/2+2];
@@ -68,17 +68,68 @@ export function cyclePaths(segments){
   if(!paths.has(s.way))paths.set(s.way,[]);
   paths.get(s.way).push(frame(s));
  }
- return Array.from(paths,([way,sections])=>({way,sections,twoWay:sections[0].oneway===0,
+ return Array.from(paths,([way,sections])=>({way,sections,district:!!sections[0].district,twoWay:sections[0].oneway===0,
   box:bounds(sections.flatMap(s=>[s.a,s.b]))}));
 }
 
-export function* cycleContext(world,paths,paint){
+// Keep the work around actual centre lines. A single 1.8 km diagonal path
+// would otherwise retain every street and building in its enclosing rectangle.
+function corridorCells(paths){
+ const cells=new Set(),key=(x,z)=>x*65536+z;
+ for(const path of paths)for(const s of path.sections){
+  const x0=Math.floor((Math.min(s.a[0],s.b[0])-10)/32),x1=Math.floor((Math.max(s.a[0],s.b[0])+10)/32);
+  const z0=Math.floor((Math.min(s.a[1],s.b[1])-10)/32),z1=Math.floor((Math.max(s.a[1],s.b[1])+10)/32);
+  for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++)cells.add(key(x,z));
+ }
+ return ([a,b,c,d])=>{
+  const x1=Math.floor(c/32),z1=Math.floor(d/32);
+  for(let x=Math.floor(a/32);x<=x1;x++)for(let z=Math.floor(b/32);z<=z1;z++)
+   if(cells.has(key(x,z)))return true;
+  return false;
+ };
+}
+export function pathDistance(path,viewer,radius){
+ const [l,t,r,b]=path.box;
+ if(viewer.x<l-radius||viewer.x>r+radius||viewer.z<t-radius||viewer.z>b+radius)return Infinity;
+ let distance=Infinity;
+ for(const segment of path.sections)
+  distance=Math.min(distance,segmentDistance(viewer.x,viewer.z,segment.a,segment.b));
+ return distance;
+}
+
+// Indexing all populated districts in one generator step causes a stall on
+// approach. Bound this part of the shared scheduler just like the geometry.
+function* cycleIndex(items,box){
+ const cells=new Map();
+ function visit(a,b,c,d,accept){
+  const x1=Math.floor(c/24),z1=Math.floor(d/24);
+  for(let x=Math.floor(a/24);x<=x1;x++)for(let z=Math.floor(b/24);z<=z1;z++)accept(x*65536+z);
+ }
+ for(let i=0;i<items.length;i++){
+  if(i%192===0)yield;
+  const item=items[i];
+  visit(...box(item),key=>{
+   const cell=cells.get(key);
+   if(cell)cell.push(item);else cells.set(key,[item]);
+  });
+ }
+ return (x,z,pad=0)=>{
+  const found=new Set();
+  visit(x-pad,z-pad,x+pad,z+pad,key=>{
+   const rows=cells.get(key);
+   if(rows)for(const item of rows)found.add(item);
+  });
+  return [...found];
+ };
+}
+
+export function* cycleContext(world,paths,paint,transit=[],cycles=[]){
  const [x0,z0,x1,z1]=bounds(paths.flatMap(p=>p.sections.flatMap(s=>[s.a,s.b])));
  const local=([a,b,c,d])=>c>x0-8&&d>z0-8&&a<x1+8&&b<z1+8;
  const roads=[],buildings=[],crossings=[];
  // Tighten the prefilter to the individual path bounds before allocating
  // apron masks. Work in batches under the common city streaming allowance.
- const near=([a,b,c,d])=>paths.some(p=>p.box[2]>=a-8&&p.box[3]>=b-8&&p.box[0]<=c+8&&p.box[1]<=d+8);
+ const near=corridorCells(paths);
  for(let i=0;i<world.roads.length;i++){
   if(i%512===0)yield;
   const r=world.roads[i];
@@ -89,7 +140,7 @@ export function* cycleContext(world,paths,paint){
   const box=boundsOfRoad(r);
   if(!local(box)||!near(box))continue;
   const f=pavementFrame(r);
-  roads.push({...r,asphalt:r.walk?null:roadRing(r,r.w+.04,.1),
+  roads.push({a:r.a,b:r.b,w:r.w,walk:r.walk,tags:r.tags,asphalt:r.walk?null:roadRing(r,r.w+.04,.1),
    apron:f?.profile===1&&f.left&&f.right?generatedPavingRing(r):null});
  }
  for(let i=0;i<world.buildings.length;i++){
@@ -100,11 +151,38 @@ export function* cycleContext(world,paths,paint){
  for(let i=0;i<paint.length;i++){
   if(i%1024===0)yield;
   const p=paint[i];
-  if((p.kind==='crossing-bed'||p.kind==='mapped-zebra'||p.kind==='way-zebra'||p.kind==='node-zebra'||p.kind==='stop')&&
+  if((p.kind==='crossing-bed'||p.kind==='mapped-zebra'||p.kind==='way-zebra'||p.kind==='node-zebra'||p.kind==='stop'||p.kind==='stop-stencil'||p.kind==='yield-stencil')&&
      near([p.x-12,p.z-12,p.x+12,p.z+12]))crossings.push({...p,radius:Math.hypot(p.w,p.d)/2});
  }
- return {roads:spatialIndex(roads,boundsOfRoad,24),buildings:spatialIndex(buildings,b=>bounds(b.p),24),
-  crossings:spatialIndex(crossings,p=>[p.x-p.radius,p.z-p.radius,p.x+p.radius,p.z+p.radius],24)};
+ const fixtures=[];
+ if(paths.some(p=>p.district)){
+  const protect=(x,z,radius)=>{
+   if(near([x-radius,z-radius,x+radius,z+radius]))fixtures.push({x,z,radius});
+  };
+  for(const p of BUS_STOPS)protect(p.x,p.z,p.shelter?2.65:.72);
+  for(const [,x,z,,kind] of transit)protect(x,z,kind==='shelter'?2.15:kind==='rack'?1.45:.72);
+  let i=0;
+  for(const p of CITY_COMPLETION.fixtures){
+   if(i++%512===0)yield;
+   protect(p.x,p.z,p.kind==='waste_container'?1.04:.43);
+  }
+  for(const p of CITY_COMPLETION.trees){
+   if(i++%512===0)yield;
+   protect(p.x,p.z,.55);
+  }
+  for(const p of CITY_SOURCE.trees){
+   if(i++%512===0)yield;
+   protect(p.p[0],p.p[1],.55);
+  }
+ }
+ const circle=p=>[p.x-p.radius,p.z-p.radius,p.x+p.radius,p.z+p.radius];
+ return {
+  obstructions:yield* cycleIndex(fixtures,circle),
+  adjacent:yield* cycleIndex(cycles.filter(s=>!s.district),s=>boundsOfRoad({...s,w:s.width})),
+  roads:yield* cycleIndex(roads,boundsOfRoad),
+  buildings:yield* cycleIndex(buildings,b=>bounds(b.p)),
+  crossings:yield* cycleIndex(crossings,circle)
+ };
 }
 
 // 9 Katëshet: the mapped point for the shelter is on its front edge.
@@ -125,7 +203,18 @@ function nearFurniture(p,tile){
 export function* buildCyclePath(path,context,blocked=()=>false,roadY=.09){
  const positions=[],uv=[],kerbs=[];
  const furniture=path.way==='way/670005929'?stopClearances():[];
- let chain=0,skipped=0,tiles=0;
+ let chain=0,skipped=0,tiles=0,run=0,start=0;
+ // A painted symbol is almost four metres long. Phase the 20 m repeat
+ // once per uninterrupted strip so a driveway never cuts an arrow in half.
+ // Tiny fragments between gaps get edge lines and no partial symbol.
+ function closeRun(end){
+  if(!path.district||run===uv.length)return;
+  const length=end-start;
+  const groups=length<6?0:Math.max(1,Math.round(length/20));
+  const offset=(groups%2?.5:0)-(start+end)/40;
+  for(let i=run+1;i<uv.length;i+=2)uv[i]+=offset;
+  run=uv.length;
+ }
  function emit(p,y){
   if(!visible(p))return;
   for(let i=2;i<p.length;i++)for(const [x,z,u,v] of [p[0],p[i-1],p[i]]){
@@ -147,11 +236,18 @@ export function* buildCyclePath(path,context,blocked=()=>false,roadY=.09){
    const pad=Math.max(...tile.map(([a,b])=>Math.hypot(x-a,z-b)))+.24;
    const roads=context.roads(x,z,pad+5).filter(r=>segmentDistance(x,z,r.a,r.b)<r.w/2+pad+5);
    const across=r=>Math.abs((r.b[0]-r.a[0])*uz-(r.b[1]-r.a[1])*ux)>.5*Math.hypot(r.b[0]-r.a[0],r.b[1]-r.a[1]);
-   if(furniture.some(p=>nearFurniture(p,tile))||blocked(x,z,pad)||context.crossings(x,z,pad+1.3).some(c=>Math.hypot(x-c.x,z-c.z)<c.radius+pad+1.3)||
+   // Additional corridors use the original physical positions, including
+   // on roads with a second, previously rendered lane. Leave a gap at
+   // street furniture or an older lane rather than painting both.
+   if((path.district&&(
+    context.obstructions(x,z,pad).some(p=>nearFurniture(p,tile))||
+    context.adjacent(x,z,pad).some(p=>segmentDistance(x,z,p.a,p.b)<p.width/2+pad)
+   ))||furniture.some(p=>nearFurniture(p,tile))||blocked(x,z,pad)||context.crossings(x,z,pad+1.3).some(c=>Math.hypot(x-c.x,z-c.z)<c.radius+pad+1.3)||
     context.buildings(x,z,pad).some(b=>inside(x,z,b.p,b.holes)||b.p.some((a,i)=>segmentDistance(x,z,a,b.p[(i+1)%b.p.length])<pad))||
     roads.some(r=>(!r.walk||r.tags?.footway==='crossing')&&across(r)&&segmentDistance(x,z,r.a,r.b)<r.w/2+pad+.6)){
-    skipped++;continue;
+    closeRun(chain+j*step);skipped++;continue;
    }
+   if(run===uv.length)start=chain+j*step;
    tiles++;
    // The paint must win against the existing shoulder stripe. Do not
    // cover a crossing. Road masks take precedence over front pavements.
@@ -162,7 +258,7 @@ export function* buildCyclePath(path,context,blocked=()=>false,roadY=.09){
     for(const p of pending)emit(claim(p,r[key],outside),key==='asphalt'?roadY+.021:.235);
     pending=outside;
    }
-   for(const p of pending)emit(p,roadY+.008);
+   for(const p of pending)emit(p,Math.max(.075,roadY)+.008);
 
    // Low, broken visual edging only where a parallel carriageway leaves
    // room. Clear pedestrian accesses, service drives and the race ribbon.
@@ -173,6 +269,7 @@ export function* buildCyclePath(path,context,blocked=()=>false,roadY=.09){
    const side=margin(x-uz,z+ux)<margin(x+uz,z-ux)?1:-1;
    const kx=x-uz*side*(half+.11),kz=z+ux*side*(half+.11);
    const samples=[-.47,0,.47].map(f=>margin(kx+ux*step*f,kz+uz*step*f));
+   if(path.district&&context.obstructions(kx,kz,step/2+.3).some(p=>Math.hypot(kx-p.x,kz-p.z)<p.radius+step/2+.12))continue;
    if(Math.min(...samples)<.3||Math.max(...samples)>3.8||blocked(kx,kz,step/2+.1))continue;
    // Avoid bridging the outer edge of the sidewalk with a floating kerb.
    if(Math.min(...samples)<2.05&&Math.max(...samples)>1.75)continue;
@@ -181,5 +278,6 @@ export function* buildCyclePath(path,context,blocked=()=>false,roadY=.09){
   }
   chain+=length;
  }
+ closeRun(chain);
  return {positions,uv,kerbs,skipped,tiles};
 }

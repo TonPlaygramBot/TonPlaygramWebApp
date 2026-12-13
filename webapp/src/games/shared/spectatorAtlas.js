@@ -46,6 +46,12 @@ export function spectatorAtlas(T) {
     shade(-8, 14, 21, 11, '#fff3e52d');
     shade(0, 60, 13, 21, '#77372748');
     shade(0, 80, 16, 5, '#5b363867');
+    // Fine folds below the bottom lip and along the philtrum.
+    shade(-1,64,3,5,'#74483863');
+    stroke('M-8 81 Q0 84 7 81', '#90605760', .9);
+    if (style === 0 || style === 5) {
+      stroke('M-19 14 Q-8 11 10 14 M-9 9 Q5 8 14 10','#77383242', .85);
+    }
     shade(1, 88, 12, 6, '#fff7ea5a');
     if (beard) {
       c.fillStyle = style === 5 ? '#21191ac7' : '#34253367';
@@ -61,15 +67,25 @@ export function spectatorAtlas(T) {
       shade(34, 53, 18, 16, '#de675d55');
       shade(27, 46, 12, 5, '#fff8ee4a');
       shade(28, 70, 11, 13, '#4a2b2d45');
+      shade(40,76,14,24,'#49232958');
+      shade(19,52,12,6,style%2 ? '#f190654c' : '#ee92522c');
+      if (style===3 || style===6) {
+        for(let i=0;i<22;i++){
+          const x=11+(i*17%28),y=46+(i*7+Math.sin(i*3)*5)%9;
+          oval(x,y,.61,.58,'#61312561');
+        }
+      }
       shade(17, 32, 20, 13, '#4d272481');
       shade(20, 39, 16, 5, '#652f2749');
+      shade(13,29,12,5,'#4e291d5d');
       shade(8, 48, 6, 11, '#6a393238');
       // Lid, iris, pupil and a small reflected arena light.
       c.fillStyle = '#f1e9e2';
       c.fill(new Path2D('M9 35 Q17 28 28 33 Q21 38 9 35'));
       const iris=18+side*gaze;
-      oval(iris, 33.7, 3.6, 3.17, style % 3 ? '#685143' : '#66777b');
-      oval(iris, 33.8, 2.14, 2.53, '#19181d');
+      oval(iris, 33.7, 3.55, 3.15, '#262933');
+      oval(iris, 33.9, 3, 2.85, style % 3 ? '#735744' : '#66939b');
+      oval(iris, 33.8, 1.94, 2.32, '#19181d');
       oval(iris-side, 32.9, .93, .97, 'white');
       stroke('M9 35 Q17 28 29 33', '#37252a', style % 2 ? 1.45 : 1.04);
       stroke('M10 31 Q16 26 27 30', '#74504d96', .85);
@@ -78,12 +94,19 @@ export function spectatorAtlas(T) {
       c.fill(new Path2D('M7 23 Q23 '+arch+' 32 24 Q25 '+(arch+5)+' 7 26Z'));
       if (specs) {
         stroke('M0 31 H5 C5 25 34 25 34 30 C34 47 6 48 5 31 M34 30 L46 25', '#22202a', style===3 ? 1.25 : 2.1);
-        stroke('M9 31 L13 29', '#ffffffa0', 1.5);
+        c.fillStyle='#70b4c029';
+        c.fill(new Path2D('M6 30 Q20 25 33 29 L32 36 Q19 40 7 36 Z'));
+        stroke('M9 31 L13 29 M24 29 L30 29', '#ffffffa0', 1.5);
+        stroke('M12 42 Q26 46 31 39','#41333e95',1.2);
       }
       if (style===5 || style===0) {
         stroke('M29 39 L34 41 M30 36 L36 37 M10 60 Q17 64 17 74', '#67443866', .94);
       }
       shade(9, 57, 7, 5, '#a96458a0');
+      stroke('M11 54 Q15 61 8 62','#96635388',1.1);
+      if (style===4 || style===7) {
+        stroke('M9 35 Q20 27 31 32 L34 30','#3c202b',1.7);
+      }
       oval(5, 60, 2.8, 1.4, '#57322a');
       if (beard) stroke('M1 67 Q11 65 15 74', '#302429bd', 3);
       c.restore();
@@ -100,6 +123,12 @@ export function spectatorAtlas(T) {
 
   function top(style) {
     shade(0, 2, 26, 20, '#161927e0');
+    // Slightly offset yarn highlights survive a low-angle view of
+    // the front row while the mip chain smooths them in distant tiers.
+    for(let x=-50;x<=50;x+=2) {
+      c.fillStyle=x%4 ? '#1519250b' : '#f5f9fa0f';
+      c.fillRect(x,0,.9,100);
+    }
     for (const side of [-1, 1]) {
       c.save();
       c.scale(side, 1);
@@ -120,6 +149,8 @@ export function spectatorAtlas(T) {
         stroke('M20 0 Q5 28 0 76 L0 100', '#1e2231', 2.8);
         stroke('M20 0 Q5 28 0 76 L0 100', '#f6f7fa', .79);
         stroke('M33 65 L20 84', '#474456', 2.5);
+        for(let y=31;y<=70;y+=4)stroke('M'+(13-y*.18)+' '+y+' h1.1','#ece8daaf',.88);
+        oval(4,53,1.3,3,'#dfdfd8');
         stroke('M34 65 L21 84', '#e9e5de', .93);
         stroke('M19 0 Q20 13 30 23 M17 0 Q19 14 27 24', '#494c5b85', 1.1);
       } else if (style === 2) {
@@ -136,6 +167,8 @@ export function spectatorAtlas(T) {
         oval(10,17,1.67,1.33,'#23283a');
         stroke('M10 17 L11 '+(33+side*2), '#f5f7f7', 1.3);
         stroke('M0 66 L14 66 L28 83 H0', '#737376', 1.1);
+        stroke('M13 67 C16 79 27 80 25 85','#21233790',2.55);
+        stroke('M12 66 C15 78 26 79 24 84','#f5f5fe4d',1.64);
       }
       c.restore();
     }
@@ -171,8 +204,16 @@ export function spectatorAtlas(T) {
       }
       stroke('M-34 39 Q0 43 34 38', '#68434a66', 1.5);
     } else if (tile === 15) {
-      stroke('M-45 78 Q0 68 45 78 M0 0 V69', '#525561', 1.45);
-      stroke('M-14 32 L0 54 L14 32 M-8 30 H8', '#f2f2f2', 4);
+      stroke('M-45 78 Q0 68 45 78 M0 0 V69 M-39 76 Q-30 26 -9 9 M39 76 Q30 26 9 9', '#525561', 1.45);
+      stroke('M-45 76 Q0 66 45 76', '#fffffe78', .92);
+      for(const x of [-29,29]) {
+        oval(x,41,2.6,2.3,'#5c616d');
+        oval(x,41,1.3,1.1,'#232535');
+      }
+      // Embroidered G in a circular medallion on the cap.
+      oval(0,42,15,17,'#ffffff');
+      oval(0,42,12.8,14.3,'#4a5563');
+      stroke('M6 37 C-2 28 -12 41 -5 48 Q1 53 6 47 V43 H1', '#ffffff', 3.2);
     } else {
       shade(0, 96, 58, 21, '#311d2085');
       shade(13, 33, 29, 22, '#ffeed535');

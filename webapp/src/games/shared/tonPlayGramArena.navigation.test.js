@@ -185,3 +185,42 @@ test('all four competition court corners clear the curved front fascia', async (
   court.traverse(m => { if (m.isMesh) { m.geometry.dispose(); m.material.dispose(); } });
   venue.dispose();
 });
+
+test('a score warms the LEDs and prompts the fans on the same clock, both respecting reduced motion', () => {
+  const preference = {matches:false};
+  vi.stubGlobal('matchMedia', () => preference);
+  let now = 100;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const scene = new T.Scene();
+  const venue = installTonPlayGramArena(scene, null);
+  try {
+    const response = scene.getObjectByName('Audience · seated fans').material.uniforms.response;
+    const shader = {uniforms:{},vertexShader:T.ShaderLib.basic.vertexShader};
+    scene.getObjectByName('Terrace 1').material.onBeforeCompile(shader);
+    const lights = shader.uniforms.celebration.value;
+    draw(scene,0,1,1);
+    expect(lights.length()).toBe(0);
+    expect(response.value).toBe(0);
+    venue.cheer();
+    for(let i=0;i<6;i++) {
+      now += 100;
+      draw(scene,0,1,1);
+    }
+    expect(lights.z).toBe(1);
+    expect(response.value).toBe(1);
+    preference.matches = true;
+    draw(scene,0,1,1);
+    expect(lights.length()).toBe(0);
+    expect(response.value).toBe(0);
+    preference.matches = false;
+    for(let i=0;i<30;i++) {
+      now += 100;
+      draw(scene,0,1,1);
+    }
+    expect(lights.length()).toBe(0);
+    expect(response.value).toBe(0);
+  } finally {
+    venue.dispose();
+    vi.unstubAllGlobals();
+  }
+});

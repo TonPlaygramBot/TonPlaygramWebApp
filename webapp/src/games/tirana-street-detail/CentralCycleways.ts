@@ -1,7 +1,8 @@
 import * as T from 'three';
 import {CellWorkQueue} from '../tirana-neighbourhood/cellWorkQueue.mjs';
 import {runCityWork} from '../tiranastreets/renderSettings';
-import {buildCyclePath,cycleContext,cyclePaths,type CycleContext,type CyclePath} from './centralCycleways.mjs';
+import {TRANSIT_SITES} from '../tirana-street-life/transitSites';
+import {buildCyclePath,cycleContext,cyclePaths,pathDistance,type CycleContext,type CyclePath} from './centralCycleways.mjs';
 import type {RoadDetails} from './roadDetailCore.mjs';
 
 type Viewer={x:number;z:number};
@@ -77,7 +78,7 @@ export class CentralCycleways {
   this.group.name='Tirana: surveyed cycle paths';
  }
  private *prepare(){
-  this.context=yield* cycleContext(this.world,this.paths,this.details.decals);
+  this.context=yield* cycleContext(this.world,this.paths,this.details.decals,TRANSIT_SITES,this.details.cycles);
  }
  private *build(path:CyclePath){
   if(!this.context)return;
@@ -108,11 +109,13 @@ export class CentralCycleways {
  select(viewer:Viewer,battery:boolean){
   if(this.retired)return;
   const radius=battery?115:230;
-  const distance=(p:CyclePath)=>Math.hypot(Math.max(p.box[0]-viewer.x,viewer.x-p.box[2],0),
-    Math.max(p.box[1]-viewer.z,viewer.z-p.box[3],0));
-  for(const [path,root] of this.loaded)root.visible=distance(path)<radius;
-  const paths=this.paths.filter(p=>!this.loaded.has(p)&&distance(p)<radius)
-   .sort((a,b)=>distance(a)-distance(b));
+  const distances=new Map<CyclePath,number>();
+  for(const path of this.paths){
+   const distance=pathDistance(path,viewer,radius),group=this.loaded.get(path);
+   if(group)group.visible=distance<radius;
+   else if(distance<radius)distances.set(path,distance);
+  }
+  const paths=Array.from(distances.keys()).sort((a,b)=>distances.get(a)!-distances.get(b)!);
   const tasks=paths.map(path=>({key:path.way,create:()=>this.build(path)}));
   if(paths.length&&!this.context)tasks.unshift({key:'context',create:()=>this.prepare()});
   this.jobs.sync(tasks);

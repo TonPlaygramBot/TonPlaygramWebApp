@@ -1,3 +1,4 @@
+import {overParkApron} from './parkAprons';
 import * as T from 'three';
 import {squarePavingTexture} from './SquarePaving';
 import {ParkGroundCover} from './ParkGroundCover';
@@ -39,7 +40,7 @@ export class GroundDetailLayer {
     const trackBlocked=options.track?ribbonExclusion(options.track):()=>false;
     // The racing ribbon must remain visually unobstructed as well as collision-free.
     if(options.track){const ribbon=options.track.points.map((p:any,i:number)=>roadCorridor({a:[p.x,p.z],b:[options.track!.points[(i+1)%options.track!.points.length].x,options.track!.points[(i+1)%options.track!.points.length].z],w:options.track!.width},1)).filter(Boolean).map(p=>[p!]);try{parks=parks.flatMap(p=>polygonClipping.difference(p as any,...ribbon as any) as Polygon[]);}catch{parks=[];}}
-    this.cover=new ParkGroundCover(errors,trackBlocked);
+    this.cover=new ParkGroundCover(errors,(x,z,r)=>trackBlocked(x,z,r)||overParkApron(x,z,r));
     this.group.add(this.cover.group);
     if(stableParks&&parks.length){
       // A numerically recovered park should not cost a draw per fragment.

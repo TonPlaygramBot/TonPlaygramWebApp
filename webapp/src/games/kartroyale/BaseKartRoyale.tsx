@@ -49,6 +49,7 @@ import {firstBattleEvent,secondBattleEvent,recordFirstBattleFinish,recordSecondB
 import {readBattleCareer,saveBattleCareer} from './kartBattleCareer.mjs';
 
 import { KartAudio } from './audio';
+import {KartRadar} from './KartRadar';
 import {RaceTelemetryHud,RaceRevBar,RaceDebrief} from './RaceTelemetryHud';
 import { request, saveSession, loadSession } from './network';
 import { bestTrialLap, type RaceFormat } from './raceFormats.mjs';
@@ -203,6 +204,10 @@ export default function KartRoyale({
     } catch {
       return 'chase';
     }
+  });
+  const [radar, setRadar] = useState(() => {
+    try { return localStorage.getItem('racingRoyal.radar') !== 'off'; }
+    catch { return true; }
   });
   const [muted, setMuted] = useState(() => {
       try {
@@ -1277,6 +1282,7 @@ export default function KartRoyale({
           {(hud?.countdown || 0)>0 && <div className="rr-countdown" role="status"><div className="rr-start-lights" aria-hidden="true">{[3,2,1].map(n=><i key={n} className={hud!.countdown<=n?'on':''}/>)}</div><span>READY TO RACE</span><b>{hud!.countdown}</b><p>Hold GAS to accelerate.<br/>Drag the left joystick to steer; slide it up to drift. {sprintActive?'Follow the checkpoints. Choose a route at Karl Topia.':'Collect rockets, shields and boosts on track.'}</p></div>}
           {notice && <div className="rr-notice" role="status"><WifiOff size={16}/>{notice}</div>}
           <div className="rr-speed"><b>{hud?.reversing&&<small>R </small>}{Math.round(Math.abs(hud?.speed||0)*3.6)}</b><span>KM/H</span><RaceRevBar frame={hud}/></div>
+          {radar&&!sprintActive&&!notice&&<KartRadar frame={hud}/>}
           {!sprintActive&&!hud?.combat&&<RaceTelemetryHud frame={hud} benchmark={regular.current&&!session?entry?.best:null}/>}
           {hud?.combat&&<>
             <div className="rr-combat-hud" aria-label="Combat status"><strong>COMBAT RACE</strong><span>{Math.ceil(hud.health)}% CONDITION · {hud.combat.player.kills} DISABLED · {hud.combat.player.score} PTS</span><span>{hud.combat.player.reload>0?`RELOAD ${hud.combat.player.reload.toFixed(1)}s`:`AMMO ${hud.combat.player.ammo} / ${hud.combat.player.reserve}`}</span>{hud.combat.warnings.some(w=>w.targetId===hud.playerId)&&<span className="rr-incoming">INCOMING · STEER CLEAR OR SHIELD</span>}</div>
@@ -1496,6 +1502,16 @@ export default function KartRoyale({
                     </>
                   )}
                 </button>
+                <button className="kr-setting" type="button" aria-pressed={radar}
+                  onClick={()=>{
+                    setRadar(!radar);
+                    try { localStorage.setItem('racingRoyal.radar',radar?'off':'on'); } catch {}
+                  }}>
+                  <span>Kart proximity radar</span>{radar?'On':'Off'}
+                </button>
+                <p>
+                  Radar shows nearby karts beside and behind you. An arrow marks a closing rival.
+                </p>
                 <p>
                   Adaptive graphics adjusts resolution during a race to keep
                   controls responsive.

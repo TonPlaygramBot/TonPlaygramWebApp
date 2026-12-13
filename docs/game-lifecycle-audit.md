@@ -22,3 +22,27 @@ node --test --test-concurrency=1 webapp/src/components/airHockey/*.test.mjs test
 ```
 
 The UI tests dispatch DOM events and simulate failures. The relay tests inspect emitted packets with a test socket. On-device QA still needs two connected players finishing a match, changing rooms and rematching, plus real rotation and multi-touch checks inside Telegram.
+
+## Race awareness, point scores and board gestures
+
+**Tirana Racing Streets.** The portrait view hides the full standings during a race. A small driver-relative display below the map shows karts immediately alongside and up to 10 m behind. The green arrow is the player. Orange markers indicate overlapping kart lengths. A chevron highlights a rival closing quickly from the rear. The display uses positions, headings, track progress and elevation from the existing race frame. Distance and heading checks filter other decks and nearby bends. This is a proximity estimate, with no raycast or new simulation or network updates. The display disappears when clear. Disable *Kart proximity radar* in Game settings. This choice is local to the device.
+
+For a race with at least two valid measured laps, the results now show an ideal lap assembled from that session's four quickest splits and the sector with the largest gain over the fastest full lap. Invalid or incomplete laps are excluded. Only completed laps remain eligible for the existing records and awards.
+
+**Table Tennis Royal.** The score strip identifies deuce, game point and match point from each player's perspective. It follows the two-serve rotation, changes to one serve each at deuce and labels expedite play. The finish panel compares games and points from the recorded scoreboard, marks partial games on early exits, and offers explicit play-again and lobby controls. If an online game finishes behind the pause sheet, the result replaces the retirement prompt.
+
+**Four in Row.** A primary tap must begin and end in the same playable column on the player's turn. Camera drags, pinches, board changes, capture loss, hidden tabs and focus loss cancel the gesture. Chess and Four in Row share the low-level pointer handling.
+
+```sh
+node --test --test-concurrency=1 webapp/src/games/kartroyale/kartRadar.test.mjs webapp/src/games/kartroyale/racePhaseCue.test.mjs test/racingCircuitBook.test.mjs
+npm run test:navigation --prefix webapp -- BaseKartRoyale.launch matchReadout boardPointer fourInRowPointer --maxWorkers=1 --minWorkers=1
+npm run test:fourinrow --prefix webapp -- --maxWorkers=1 --minWorkers=1
+node_modules/.bin/tsc -p tsconfig.tabletennis.json
+webapp/node_modules/.bin/tsc -p webapp/tsconfig.kart.json
+```
+
+These tests use synthetic race frames, the actual singles scoring rules, simulated service responses and DOM input events. On-device layout and multiplayer timing still need live checks.
+
+### Racing type checks
+
+Run `cd webapp && node_modules/.bin/tsc -p tsconfig.kart.json`. The Kart project uses JavaScript modules for vehicle definitions, scenery and shared simulation data. Enabling `allowJs` in this no-emit project lets TypeScript infer their exports where there is no handwritten declaration. The strict TypeScript options remain inherited. This check does not turn on diagnostics inside every JavaScript file.

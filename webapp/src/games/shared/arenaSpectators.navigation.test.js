@@ -168,3 +168,52 @@ test('applause unfolds arms, preserves unit rotations and freezes blink timing o
     expect(folded().length).toBeGreaterThan(10);
   } finally { crowd.dispose(); }
 });
+
+test('front-row profiles include recessed eye sockets and keep both shoes on the tread',()=>{
+  const crowd=createArenaSpectators(THREE,seats.slice(0,1));
+  try {
+    const [fan]=crowd.group.children;
+    const {position,part}=fan.geometry.attributes;
+    const contours=[];
+    let toes=0;
+    for(let i=0;i<position.count;i++){
+      const joint=part.getX(i),material=part.getY(i);
+      if(joint===2 && material===2 && position.getZ(i)>0 && Math.abs(position.getX(i))<1e-4){
+        contours.push([position.getY(i),position.getZ(i)]);
+      }
+      if(joint===0 && position.getY(i)<-.44)toes=Math.max(toes,position.getZ(i));
+    }
+    const brow=contours.findIndex(([y])=>y>.76);
+    expect(brow).toBeGreaterThan(2);
+    expect(contours[brow][1]).toBeGreaterThan(contours[brow-1][1]);
+    expect(contours[brow-2][1]).toBeGreaterThan(contours[brow-1][1]);
+    expect(toes).toBeGreaterThan(.4);
+    expect(toes).toBeLessThan(.46);
+  } finally {crowd.dispose();}
+});
+
+test('applause narrows to a palm-width gap across shoulder variations and reduced motion clears expressions',()=>{
+  const crowd=createArenaSpectators(THREE,seats.slice(0,32));
+  try {
+    const [fan]=crowd.group.children;
+    const {gesture,armL,armR,reach}=fan.geometry.attributes;
+    const gaps=new Map();
+    for(let frame=0;frame<48;frame++){
+      crowd.update(1+frame/24,1);
+      for(let i=0;i<fan.count;i++){
+        if(Math.abs(armL.getX(i)-Math.cos(.83))>.0001 || Math.abs(armR.getX(i)-Math.cos(.83))>.0001)continue;
+        const shoulder=.17+.022*(gesture.getW(i)%1-.5);
+        const gap=2*shoulder-.321*(reach.getW(i)-reach.getY(i));
+        gaps.set(i,Math.min(gaps.get(i)??Infinity,gap));
+      }
+    }
+    expect(gaps.size).toBeGreaterThan(6);
+    for(const gap of gaps.values()) {
+      expect(gap).toBeGreaterThan(.05);
+      expect(gap).toBeLessThan(.056);
+    }
+    expect(fan.material.uniforms.response.value).toBe(1);
+    crowd.update(4,1,true);
+    expect(fan.material.uniforms.response.value).toBe(0);
+  } finally {crowd.dispose();}
+});

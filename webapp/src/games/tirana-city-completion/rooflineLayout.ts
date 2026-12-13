@@ -1,0 +1,78 @@
+import {buildingGround} from '../tirana-east/terrainCore.mjs';
+import {housingProfile} from '../tirana-east/housingCore.mjs';
+import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
+import {windowRows} from '../tirana-neighbourhood/buildingAppearance';
+import {lowRiseFinish,type Building} from '../tirana-neighbourhood/lowRiseFacade';
+import {streetLevelFit} from '../tirana-neighbourhood/upperWallFinish';
+import {regionalWindowBayDimensions} from '../tirana-neighbourhood/wallWindows.mjs';
+import {eastOwnsWall} from '../tirana-tabakeve/eastAnchors.mjs';
+import type {Ribbon} from './GroundBays';
+import {hash} from './placementCore.mjs';
+
+type House=Building & {
+  neighbourhood?:boolean;eastern?:boolean;roofShape?:string|null;roofHeight?:number|null;
+};
+type Point={x:number;z:number};
+export type Mount=Point & {yaw:number;y:number;width:number;height:number;tint:number;depth?:number};
+export type RoofEdge=Mount & {profile:0|1;pipe?:Mount;shades:Mount[]};
+const clay=[0xcc714f,0xbd5532,0xca734c,0xb26855];
+const cornice=[0xd0caba,0xceafa0,0xe2c297,0xb7c7bc];
+const cloth=[0xbc4937,0x336659,0x38617a,0xb97634,0xa89982,0xc7b194,0xc8ab91,0x9caa9a];
+const zinc=[0x696668,0x776858,0x6a7270,0x727d86];
+
+/** Fit the flat top already present on short mapped shells. Keep all
+ * separately authored roofs and entrances, including the yard roof kit. */
+export function rooflineLayout(b:House,door?:Point,blocked?:Ribbon) {
+  const edges:RoofEdge[]=[];
+  if(!b.neighbourhood||b.eastern||b.h<3.1||b.h>4.45||b.roofShape||b.roofHeight!=null||
+    !b.tags||Object.keys(b.tags).some(k=>k.startsWith('roof:'))||housingProfile(b))return edges;
+  const rows=windowRows(b);
+  if(!lowRiseFinish(b,rows)||!streetLevelFit(b))return edges;
+  const seed=hash(String(b.id)),mixed=Math.imul(seed^(seed>>>16),0x85ebca6b)>>>0;
+  const profile=mixed&1?1:0, tint=(profile?cornice:clay)[(mixed>>>7)&3];
+  const datum=buildingGround(b),y=datum+b.h;
+  // Existing windows on these low shells use the default four metre pitch.
+  const shadeY=rows[0].y+rows[0].height*.5+.52;
+  for(const [i,e] of facadeEdges(b.p).entries()){
+    if(e.length<4||e.length>48||eastOwnsWall(b,e))continue;
+    // A bounding circle around each short span includes both the front
+    // projection and the end caps. The longer edges are divided to avoid
+    // excluding the whole street when the course runs parallel to a wall.
+    if(blocked){
+      const count=Math.ceil(e.length/4),step=e.length/count;
+      let cut=false;
+      for(let j=0;j<count;j++){
+        const u=(j+.5)*step;
+        if(blocked(e.a[0]+e.ux*u,e.a[1]+e.uz*u,Math.hypot(step*.5,.85))){cut=true;break;}
+      }
+      if(cut)continue;
+    }
+    const {x,z,yaw}=e;
+    const edge:RoofEdge={x,y,z,yaw,width:e.length-.055,height:1,tint,profile,shades:[]};
+    const shift=(u:number)=>({x:e.a[0]+e.ux*u,z:e.a[1]+e.uz*u});
+    const away=(p:Point,r:number)=>!door||Math.hypot(p.x-door.x,p.z-door.z)>=1.59+r;
+    // Connect a downpipe to one end of selected gutters. It occupies the
+    // corner pier, outside the sash, the opening shutters and the doorway.
+    if(e.length>=6&&(mixed+i)%3!==0){
+      const p=shift(((mixed>>>6)&1) ? .32 : e.length-.32);
+      if(away(p,.18))edge.pipe={...p,y,yaw,width:1,height:b.h/3.2,tint:zinc[(mixed>>>5)&3]};
+    }
+    const {columns,glassWidth}=regionalWindowBayDimensions(e.length,null);
+    if((mixed>>>4)%3!==0 && shadeY>=2.87 && shadeY+.11<b.h-.15){
+      const width=glassWidth+.6;
+      for(let j=0;j<columns;j++){
+        if((mixed+i+j)%4===1)continue;
+        const p=shift((j+.5)*e.length/columns);
+        if(!away(p,width*.5))continue;
+        // A neighbour may have left the same fabric rolled most of the
+        // way back. Shortening both the pitch and the drop keeps it above
+        // the existing pane without changing the attachment to the wall.
+        const fold=((mixed>>>13)+i*3+j*5)%7;
+        const depth=fold===0 ? .29 : fold<3 ? .64 : 1;
+        edge.shades.push({...p,y:datum+shadeY,yaw,width,depth,height:.51+.49*depth,tint:cloth[(mixed>>>8)&7]});
+      }
+    }
+    edges.push(edge);
+  }
+  return edges;
+}

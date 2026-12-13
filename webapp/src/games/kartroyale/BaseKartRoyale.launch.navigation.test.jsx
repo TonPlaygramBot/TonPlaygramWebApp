@@ -320,6 +320,38 @@ it('compares the live race against a measured lap and shows only legal laps in t
   const panel=host.querySelector('[aria-label="Sector gains and losses"]');
   expect(panel.textContent).toContain('Lap 2 vs lap 1');
   expect(panel.textContent).toContain('S2 cost 0.25 s');
+  expect(host.querySelector(".rr-sector-plan").textContent).toContain("0:39.50");
   expect(panel.querySelectorAll('li')).toHaveLength(4);
  }finally{await act(async()=>root.unmount());host.remove();localStorage.clear();}
+});
+
+it('shows a nearby passing kart on the active driving HUD and respects the saved radar setting',async()=>{
+ localStorage.clear();
+ const host=document.createElement('div');document.body.append(host);
+ let root=createRoot(host);
+ const me={id:'me',name:'Driver',x:0,z:70,yaw:0,lap:2,nextGate:2,index:0,speed:15};
+ const rival={...me,id:'rival',x:-2};
+ const frame={playerId:me.id,racers:[me,rival],lap:2,position:1,lapTime:12,boost:10,driftCharge:0,speed:15,slipstream:0};
+ try {
+  await act(async()=>root.render(<BaseKartRoyale/>));
+  await act(async()=>host.querySelector('.rr-local-launch').click());
+  await act(async()=>harness.game.onFrame(frame));
+  expect(host.querySelector('.rr-kart-radar').textContent).toContain('ON RIGHT');
+  await act(async()=>harness.game.onFrame({...frame,racers:[me]}));
+  expect(host.querySelector('.rr-kart-radar')).toBeNull();
+  await act(async()=>root.unmount());
+  root=createRoot(host);
+  await act(async()=>root.render(<BaseKartRoyale/>));
+  await act(async()=>host.querySelector('[aria-label="Game settings"]').click());
+  const radar=[...host.querySelectorAll('button.kr-setting')].find(b=>b.textContent.includes('Kart proximity radar'));
+  await act(async()=>radar.click());
+  expect(radar.getAttribute('aria-pressed')).toBe('false');
+  expect(localStorage.getItem('racingRoyal.radar')).toBe('off');
+  await act(async()=>root.unmount());
+  root=createRoot(host);
+  await act(async()=>root.render(<BaseKartRoyale/>));
+  await act(async()=>host.querySelector('.rr-local-launch').click());
+  await act(async()=>harness.game.onFrame(frame));
+  expect(host.querySelector('.rr-kart-radar')).toBeNull();
+ } finally {await act(async()=>root.unmount());host.remove();localStorage.clear();}
 });

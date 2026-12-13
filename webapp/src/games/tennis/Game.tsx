@@ -6,6 +6,8 @@ import { TennisRenderer } from './render';
 import { CAMERA_VIEWS, type CameraView } from './camera';
 import { TennisAudio } from './audio';
 import { launchSpeed, nextSwingId } from './courtRead';
+import { RallyReplay } from './RallyReplay';
+import { AI_LEVELS, RallyPlayback, RallyRecorder, setExhibitionLevel } from './replay';
 import { LineReview } from './LineReview';
 import {
   STROKES,
@@ -49,6 +51,15 @@ import {
   TOUR
 } from './career';
 
+function ForwardIcon() {
+  return (
+    <svg width="19" height="19" viewBox="0 0 20 20"
+      aria-hidden stroke="currentColor" strokeWidth="2" fill="none">
+      <path d="M3 10H17M10 3L17 10L10 17"/>
+    </svg>
+  );
+}
+
 export default function TennisGame({
   services,
   inline = false,
@@ -81,6 +92,9 @@ export default function TennisGame({
     charging = useRef(false),
     gesture = useRef<Swipe | null>(null),
     stats = useRef(freshStats()),
+    recorder = useRef(new RallyRecorder()),
+    playback = useRef<RallyPlayback | null>(null),
+    exhibitionLevel = useRef(2),
     nextSwing = useRef(0);
   const [screen, setScreen] = useState<
       'home' | 'career' | 'online' | 'match' | 'help' | 'credits'
@@ -95,6 +109,9 @@ export default function TennisGame({
     [hints, setHints] = useState(true),
     [eco, setEco] = useState(false),
     [cameraView, setCameraView] = useState<CameraView>('close'),
+    [replaying, setReplaying] = useState(false),
+    [replayView, setReplayView] = useState<CameraView>('wide'),
+    [, setRevision] = useState(0),
     [strokeMenu, setStrokeMenu] = useState(false),
     [confirmExit, setConfirmExit] = useState(false),
     [surface, setSurface] = useState<Surface>(launch?.surface ?? 'hard'),
@@ -109,6 +126,7 @@ export default function TennisGame({
     [onlineStatus, setOnlineStatus] = useState(''),
     [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
   const launched = useRef(false);
+  const refreshReplay = () => setRevision(n => n + 1);
   const clearTouch = () => {
     charging.current = false;
     pointer.current = null;
@@ -182,12 +200,27 @@ export default function TennisGame({
       lastStep = 0,
       reportedError = '';
     const tick = (now: number) => {
-      if ((!running.current || pausedRef.current) && now - last < 1000 / 30) {
+      const replay = playback.current;
+      const idle = replay ? !replay.playing : !running.current || pausedRef.current;
+      if (idle && now - last < 1000 / 30) {
         raf = requestAnimationFrame(tick);
         return;
       }
       const dt = last ? Math.min((now - last) / 1000, 0.06) : 0;
       last = now;
+      if (replay) {
+        // The room may still publish settlement snapshots while viewing a
+        // finished match. Only the render cursor advances here.
+        const wasPlaying = replay.playing;
+        replay.tick(dt);
+        view.draw(replay.state, replay.playing ? dt * replay.rate : 0, false, replay);
+        if (wasPlaying && (!replay.playing || now - lastHud > 66)) {
+          refreshReplay();
+          lastHud = now;
+        }
+        raf = requestAnimationFrame(tick);
+        return;
+      }
       if (running.current && !pausedRef.current && !roomRef.current) {
         setInput(frame.current, 0, input.current);
         acc += dt;
@@ -214,6 +247,7 @@ export default function TennisGame({
           setAim(dx);
         }
       }
+      if (running.current && !pausedRef.current) recorder.current.record(frame.current);
       view.draw(frame.current, dt, !!roomRef.current);
       collectStats(stats.current, frame.current);
       if (audio.current) audio.current.seat = roomRef.current?.seat ?? 0;
@@ -244,13 +278,20 @@ export default function TennisGame({
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
+    const suspendReplay = () => {
+      if (playback.current?.playing) {
+        playback.current.playing = false;
+        refreshReplay();
+      }
+    };
     const hidden = () => {
       if (document.hidden) {
         cancelAnimationFrame(raf);
         last = 0;
         acc = 0;
         clearTouch();
-        if (running.current && !roomRef.current) {
+        suspendReplay();
+        if (running.current && !roomRef.current && frame.current.phase !== 'over') {
           pausedRef.current = true;
           setPaused(true);
         }
@@ -263,7 +304,8 @@ export default function TennisGame({
     const contextLost = (event: Event) => {
       event.preventDefault();
       clearTouch();
-      if (running.current && !roomRef.current) {
+      suspendReplay();
+      if (running.current && !roomRef.current && frame.current.phase !== 'over') {
         pausedRef.current = true;
         setPaused(true);
       }
@@ -386,6 +428,7 @@ export default function TennisGame({
     input.current = { ...neutralInput(), assist };
     clearTouch();
     stats.current = freshStats();
+    recorder.current = new RallyRecorder();
     setStrokeMenu(false);
     setConfirmExit(false);
     nextSwing.current = 0;
@@ -416,6 +459,7 @@ export default function TennisGame({
       } else careerId.current = '';
       const config = matchConfig(mode, c, surface);
       if (task) config.surface = TOUR[task.tour].surface;
+      if (!task) config.difficulty = exhibitionLevel.current;
       frame.current = createMatch(config, task);
       running.current = true;
       roomRef.current = null;
@@ -441,6 +485,27 @@ export default function TennisGame({
     if (modeRef.current !== 'career') onLobby?.();
     frame.current = createMatch({ surface });
     updateHud();
+  };
+  const changeReplayView = (view: CameraView) => {
+    setReplayView(view);
+    renderer.current?.setCameraView(view);
+  };
+  const openReplay = () => {
+    const clip = recorder.current.best;
+    if (!clip || (!pausedRef.current && frame.current.phase !== 'over')) return;
+    clearTouch();
+    if (renderer.current) renderer.current.guides = false;
+    playback.current = new RallyPlayback(clip);
+    changeReplayView('wide');
+    setReplaying(true);
+  };
+  const closeReplay = () => {
+    playback.current = null;
+    setReplaying(false);
+    if (renderer.current) {
+      renderer.current.guides = hints;
+      renderer.current.setCameraView(cameraView);
+    }
   };
   const pause = () => {
     if (roomRef.current || frame.current.phase === 'over') return;
@@ -524,7 +589,17 @@ export default function TennisGame({
   };
   const scores = pointLabels(hud.score),
     op = own === 0 ? 1 : 0,
-    opponentName = room ? room.players?.[op]?.name || 'Online player' : 'Pro AI';
+    opponentName = room ? room.players?.[op]?.name || 'Online player' : AI_LEVELS[hud.config.difficulty] + ' AI';
+  const best = recorder.current.best;
+  const watchRally = best && (
+    <button type="button" className="tr-watch-rally" onClick={openReplay}>
+      <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden>
+        <path d="M4 2v16l13-8z" fill="currentColor" />
+      </svg>
+      Replay best point
+      <small>Point {best.point}</small>
+    </button>
+  );
   const speed = launchSpeed(hud);
   const drill = hud.drill;
   const moment = drill ? '' : scoreMoment(hud, own);
@@ -589,7 +664,8 @@ export default function TennisGame({
     controls()[0]?.focus();
     const keydown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        if (confirmExit) setConfirmExit(false);
+        if (playback.current) closeReplay();
+        else if (confirmExit) setConfirmExit(false);
         else if (pausedRef.current) pause();
       }
       if (event.key !== 'Tab') return;
@@ -612,13 +688,14 @@ export default function TennisGame({
       document.removeEventListener('keydown', keydown);
       if (previous?.isConnected) previous.focus();
     };
-  }, [paused, confirmExit, screen, hud.phase, reviewActive(hud)]);
+  }, [paused, confirmExit, screen, hud.phase, reviewActive(hud), replaying]);
   return (
     <div
       className={`tr-game ${inline ? 'tr-inline' : ''}`}
       data-screen={screen}
       data-drill={!!drill}
       data-online={!!room}
+      data-replay={replaying}
     >
       {onLobby && screen !== 'match' && (
         <button className="tr-app-lobby" onClick={onLobby}>
@@ -631,6 +708,7 @@ export default function TennisGame({
         onPointerDown={(e) => {
           if (
             e.button !== 0 ||
+            playback.current ||
             screen !== 'match' ||
             pausedRef.current ||
             confirmExit ||
@@ -687,7 +765,12 @@ export default function TennisGame({
         }}
       />
       <div className="tr-vignette" />
-      <header className="tr-top">
+      {replaying && playback.current && (
+        <RallyReplay replay={playback.current} own={own} view={replayView}
+          setView={changeReplayView} refresh={refreshReplay}
+          result={hud.phase === 'over'} close={closeReplay} />
+      )}
+      {!replaying && <header className="tr-top">
         <button
           className="tr-brand"
           onClick={() => {
@@ -754,8 +837,8 @@ export default function TennisGame({
             ) : '?'}
           </Button>
         </div>
-      </header>
-      {screen === 'match' && (
+      </header>}
+      {!replaying && screen === 'match' && (
         <>
           {drill ? (
             <div className="tr-scoreboard tr-drill-board" aria-label="Training progress">
@@ -943,7 +1026,7 @@ export default function TennisGame({
               onClick={() => start(format)}
             >
               {!ready ? 'Loading court…' : 'PLAY VS AI'}
-              <span>↗</span>
+              <ForwardIcon />
             </Button>
             <div className="tr-secondary-row">
               <Button className="tr-mode" onClick={() => setScreen('career')}>
@@ -1064,7 +1147,7 @@ export default function TennisGame({
                 disabled={busy}
                 onClick={() => openRoom(false)}
               >
-                CREATE ROOM<span>↗</span>
+                CREATE ROOM<ForwardIcon />
               </Button>
               <div className="tr-or">OR JOIN A FRIEND</div>
               <label className="tr-room-label">
@@ -1160,7 +1243,7 @@ export default function TennisGame({
             six-game sets.
           </p>
           <Button className="tr-primary" onClick={() => start(format)}>
-            LET’S PLAY<span>↗</span>
+            LET’S PLAY<ForwardIcon />
           </Button>
         </div>
       )}
@@ -1215,7 +1298,7 @@ export default function TennisGame({
           </small>
         </div>
       )}
-      {paused && screen === 'match' && (
+      {!replaying && paused && screen === 'match' && (
         <div
           className="tr-modal"
           role="dialog"
@@ -1225,7 +1308,23 @@ export default function TennisGame({
           <div className="tr-modal-card">
             <span className="tr-eyebrow">TAKE A BREATHER</span>
             <h2>Match paused.</h2>
+            {watchRally}
             <div className="tr-settings">
+              {!drill && !room && hud.config.ai && (
+                <label>
+                  <span>Opponent<small>Changes pace and reactions</small></span>
+                  <select aria-label="Exhibition opponent" value={hud.config.difficulty}
+                    onChange={e => {
+                      const level = Number(e.currentTarget.value);
+                      if (setExhibitionLevel(frame.current, level)) {
+                        exhibitionLevel.current = level;
+                        updateHud();
+                      }
+                    }}>
+                    {AI_LEVELS.map((level,i) => <option key={level} value={i}>{level}</option>)}
+                  </select>
+                </label>
+              )}
               <label>
                 <span>
                   Auto movement<small>Player follows the ball</small>
@@ -1269,7 +1368,7 @@ export default function TennisGame({
               </label>
             </div>
             <Button className="tr-primary" onClick={pause}>
-              BACK TO COURT<span>↗</span>
+              BACK TO COURT<ForwardIcon />
             </Button>
             <Button
               className="tr-secondary"
@@ -1280,18 +1379,17 @@ export default function TennisGame({
           </div>
         </div>
       )}
-      {hud.phase === 'over' && !reviewActive(hud) && screen === 'match' && (
-        <div className="tr-modal">
-          <div className="tr-modal-card">
+      {!replaying && hud.phase === 'over' && !reviewActive(hud) && screen === 'match' && (
+        <div className="tr-modal" role="dialog" aria-modal="true" aria-label="Match results">
+          <div className="tr-modal-card tr-results">
             <span className="tr-eyebrow">{drill ? drill.task.name : 'GAME. SET. MATCH.'}</span>
-            <div className="tr-trophy">{hud.winner === own ? '✦' : '◉'}</div>
             <h2>
               {drill ? (hud.winner === 0 ? 'Task complete.' : 'Try again.')
                 : room && hud.winner === null
                 ? 'Match closed.'
                 : hud.winner === own
                   ? 'You win.'
-                  : 'Keep swinging.'}
+                  : 'Opponent wins.'}
             </h2>
             {room && (
               <p>
@@ -1303,9 +1401,8 @@ export default function TennisGame({
               </p>
             )}
             <p>
-              {drill ? `${drillUnit} · ${drill.score}/${drill.task.goal}` : (
-                <>{hud.score.history.map((s) => `${s[own]}–${s[op]}`).join(' · ')} · Best rally: {hud.bestRally} shots</>
-              )}
+              {drill ? `${drillUnit} · ${drill.score}/${drill.task.goal}` :
+                [opponentName, ...hud.score.history.map((s) => `${s[own]}–${s[op]}`)].join(' · ')}
             </p>
             <div
               className="tr-result-stats"
@@ -1326,6 +1423,29 @@ export default function TennisGame({
                 <span>Best rally</span>
               </div>
             </div>
+            {stats.current.shots[0] + stats.current.shots[1] > 0 && (
+              <div className="tr-stroke-report" aria-label="Strokes by player">
+                <div className="tr-report-title">
+                  <span>You</span><span>Shots played</span><span>Opponent</span>
+                </div>
+                {[{value:'serve' as const,label:'Serve'}, ...STROKES].map(({value,label}) => {
+                  const counts = stats.current.strokes[value];
+                  const total = counts[own] + counts[op];
+                  if (!total) return null;
+                  const width = (seat: Seat) => (100 * counts[seat] /
+                    Math.max(...stats.current.shots, 1)) + '%';
+                  return (
+                    <div key={value} className="tr-report-row" aria-label={label}>
+                      <b>{counts[own]}</b>
+                      <i><span style={{width:width(own)}}/></i>
+                      <span>{label}</span>
+                      <i><span style={{width:width(op)}}/></i>
+                      <b>{counts[op]}</b>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
             {room && (
               <small className="tr-session-note">
                 Shot and point stats since joining
@@ -1340,11 +1460,12 @@ export default function TennisGame({
             {drill && saveState === 'failed' && (
               <Button className="tr-secondary" onClick={saveDrillResult}>Retry save</Button>
             )}
+            {watchRally}
             <Button className="tr-primary" disabled={awaitingSave} onClick={exit}>
               {modeRef.current === 'career'
                 ? 'BACK TO CAREER'
                 : 'BACK TO COURT'}
-              <span>↗</span>
+              <ForwardIcon />
             </Button>
             {modeRef.current !== 'career' && !room && (
               <Button
@@ -1357,7 +1478,7 @@ export default function TennisGame({
           </div>
         </div>
       )}
-      {room && !room.joined && screen === 'match' && (
+      {!replaying && room && !room.joined && screen === 'match' && (
         <div className="tr-wait">
           <b>{onLobby ? 'Match found' : room.code}</b>
           <p>
@@ -1370,7 +1491,7 @@ export default function TennisGame({
           </Button>
         </div>
       )}
-      {room && room.joined && (
+      {!replaying && room && room.joined && (
         <button
           className="tr-leave-online"
           onClick={() => { clearTouch(); setConfirmExit(true); }}
