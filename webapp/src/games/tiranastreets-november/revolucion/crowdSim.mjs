@@ -9,7 +9,7 @@ import { keepByVan } from './newsroom.mjs';
 import { waterContact } from './waterCycle.mjs';
 import { clearPath } from './arcadePhysics.mjs';
 import { readLightCues, lightTarget, limitStep } from './crowdLights.mjs';
-import { crowdCount, crowdLayout, officerCount } from './crowdLayout.mjs';
+import { assignPosts, crowdCount, crowdLayout, gatheringUnit, officerCount } from './crowdLayout.mjs';
 import { lineWeight } from './responseBeat.mjs';
 import { chooseVisitors, visitBay } from './bayWalk.mjs';
 export { crowdCount, officerCount };
@@ -45,7 +45,7 @@ export function nearbyActors(crowd, observer, radius, visit) {
   }
 }
 
-export function createCrowd(count = 60, seed = 27, tension = 45, district = 0) {
+export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, free = false) {
   const size = crowdCount(count);
   const officers = officerCount(size, district);
   const layout = crowdLayout(district);
@@ -65,12 +65,13 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0) {
     const depth = row * spacing + (random() - .5) * (police ? .19 : Math.min(.6, spacing - .8));
     const x = offset;
     const z = -10 + side * (1.75 + depth);
-    const unit = police ? layout.units[index % layout.units.length] : 'civilian';
+    const unit = police ? gatheringUnit(layout,index,free) : 'civilian';
     return {
       id, faction: /** @type {'marcher'|'police'} */ (police ? 'police' : 'marcher'),
       lightStep: /** @type {import('./crowdLights.mjs').LightStep | undefined} */ (undefined),
       duel: /** @type {import('./arcade.mjs').ArcadePose | undefined} */ (undefined),
       unit: /** @type {CrowdUnit} */ (unit), side, offset, depth, swayWidth: police ? layout.sway : .87,
+      postX:offset, postDepth:depth, stance:0,
       x, z, vx: 0, vz: 0, yaw: police ? Math.PI : 0,
       goal: { x, z }, phase: random() * Math.PI * 2, pace: 1.45 + random() * 1.15,
       stamina: 75 + random() * 25, morale: 60 + random() * 30,
@@ -88,9 +89,10 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0) {
       held: false, heldTime: 0, paired: false
     };
   });
+  if (free) assignPosts(agents,officers,layout);
   chooseVisitors(agents);
   return {
-    agents, rhythm:marchRhythm(), tick: 0, event: '', heads: new Int16Array(columns * rows), next: new Int16Array(size),
+    agents, rhythm:marchRhythm(), barrier:{observer:-1, age:0}, tick: 0, event: '', heads: new Int16Array(columns * rows), next: new Int16Array(size),
     metrics: { contacts: 0, nearby: 0, stumbles: 0, tension: scale(tension), meanMorale: 75,
       pressure: 0, pressureX: 0, pressureZ: 0, unbraced: false, touching: false, pushed: false, pushedId: -1, pairs: 0, decisions: 0 }
   };
@@ -102,6 +104,48 @@ function change(a, state) {
   if (a.state !== state) {
     a.state = state;
     a.stateTime = 0;
+  }
+}
+
+function availableForRow(a) {
+  const v = a.duel;
+  return a.unit === 'fnsh' && !a.hidden && a.visible !== false && !a.paired && !a.held &&
+    !a.relocating && !a.dispersing && !a.injury && !a.eyeSting && !a.distress && !a.slipping &&
+    a.balance > 22 && a.stamina > 22 && a.state !== 'stumble' && a.state !== 'recover' &&
+    !v?.stun && !v?.fall && !v?.action && !v?.withdraw && !v?.rejoin && !v?.painted && !v?.panelRest;
+}
+
+// One observer cues a weight shift in nearby members. Read the last complete
+// positions before moving anybody. Neighbours see the character giving the
+// cue, never a hidden player position or a copied arrest target.
+function stepBarrier(crowd, frame, dt) {
+  const {agents,barrier} = crowd, s = frame.blockers, p = frame.player;
+  const view = s?.session?.camera?.kind;
+  let observer, best = 4.2 ** 2;
+  if (s?.session?.mode === 'free' && !s.tour?.walking && !s.contact?.respite &&
+      view !== 'spectator' && view !== 'overview' && frame.event !== 'calm' && frame.event !== 'disperse') {
+    for (const a of agents) {
+      if (a.side > 0) break;
+      const d = (a.x-p.x)**2 + (a.z-p.z)**2;
+      if (d > best || !availableForRow(a) || !facesContact(-a.yaw,a,p) || !openContact(s,a,p)) continue;
+      observer = a;
+      best = d;
+    }
+  }
+  barrier.observer = observer?.id ?? -1;
+  barrier.age = observer ? Math.min(1,barrier.age+dt) : 0;
+  for (const a of agents) {
+    if (a.side > 0) break;
+    if (!availableForRow(a) || a.id === s?.contact?.ownerId || a.id === s?.contact?.approachId) {
+      a.stance = 0;
+      continue;
+    }
+    let active = false;
+    if (observer) {
+      const d = (a.x-observer.x)**2 + (a.z-observer.z)**2;
+      active = a === observer || (d < 4.4**2 && barrier.age > .045 + .018*a.phase && openContact(s,observer,a));
+    }
+    a.stance = clamp(a.stance + dt*(active ? 3.4 : -2.5),0,1);
   }
 }
 
@@ -142,6 +186,17 @@ function decide(a, frame, distance2, dt, free) {
   const lane = a.offset * (joining ? .43 : spread);
   a.goal.x = clamp(focus.x + lane + swayWidth * sway, -8.3, 8.3);
   a.goal.z = clamp(focus.z - (frame.ground || 0) * (police ? 1 : .68) + a.side * (a.depth * (joining ? .4 : 1) + gap + swayWidth * Math.cos(time * .92 + a.phase)), -69.7, 2.8);
+  if (free && police && (!a.duel?.brain || a.stance) && !a.dispersing && !a.paired && !a.injury && !a.eyeSting) {
+    if (a.unit === 'fnsh') {
+      const weight = .64+.36*a.stance;
+      const x = focus.x+a.postX+.075*sway;
+      const z = focus.z-(frame.ground||0)-a.postDepth-(a.closing ? -.24 : spacing-.23*a.stance-.81*reply);
+      a.goal.x = clamp(a.goal.x+(x-a.goal.x)*weight,-8.3,8.3);
+      if (event !== 'calm') a.goal.z = clamp(a.goal.z+(z-a.goal.z)*weight,-69.7,2.8);
+    } else if (!a.closing) {
+      a.goal.z = Math.max(-69.7,a.goal.z-(a.postDepth-a.depth));
+    }
+  }
   // Steer away from the vehicle envelope before contact. A returning
   // tanker gives walkers time to clear its parking space during the last
   // part of the refill, without reactivating the collider prematurely.
@@ -223,9 +278,11 @@ function move(a, frame, dt) {
   respond(a, dt, intent || fallen || duel?.action || duel?.reach);
   const light = a.lightStep && lightTarget(a,frame.time);
   const visiting = a.bayIndex >= 0;
-  const bay = a.baySide ? visitBay(a,frame) : undefined;
+  const bay = a.baySide && !a.stance ? visitBay(a,frame) : undefined;
+  if (a.stance) a.bayIndex = -1;
   const diverted = a.divert>0 || a.patient!==noPatient;
-  const target = diverted ? a.helpingGoal : light ?? bay ?? (intent?.moving && !a.scattered ? intent : a.goal);
+  const target = diverted ? a.helpingGoal : light ?? bay ?? (intent?.moving && !a.scattered &&
+    (!a.stance || intent.challenge || intent.mode === 'avoid' || frame.blockers?.contact?.replyId === a.id) ? intent : a.goal);
   let dx = target.x - a.x, dz = target.z - a.z;
   if (a.relocating && !diverted) {
     dx=a.regroupGoal.x-a.x;
@@ -250,7 +307,7 @@ function move(a, frame, dt) {
     const w = Math.min(1,duel.yieldTime*4);
     dx += (duel.yieldX - dx)*w;
     dz += (duel.yieldZ - dz)*w;
-  } else if (a.surge && !diverted) {
+  } else if (a.surge && !diverted && !a.stance) {
     const rx = a.nearX - a.x, rz = a.nearZ - a.z;
     const weight = 1 - .62 / Math.max(.62, Math.sqrt(rx * rx + rz * rz));
     dx = dx * .16 + rx * weight;
@@ -265,7 +322,7 @@ function move(a, frame, dt) {
   const blend = 1 - Math.exp(-(fallen ? 3.5 : 6.2) * dt);
   a.vx += (dx * step - a.vx) * blend;
   a.vz += (dz * step - a.vz) * blend;
-  if ((diverted || light || bay || visiting || a.scattered || a.relocating) && frame.blockers) limitStep(a,frame.blockers,dt);
+  if ((diverted || light || bay || visiting || a.scattered || a.relocating || a.stance) && frame.blockers) limitStep(a,frame.blockers,dt);
   a.x += a.vx * dt;
   a.z += a.vz * dt;
   constrain(a, frame);
@@ -447,7 +504,7 @@ function react(a, frame, dt) {
   a.contactTime = id < 0 ? 0 : id === a.contactId ? a.contactTime + dt : dt;
   a.contactId = id;
   const ready = !duel?.withdraw && a.unit === 'fnsh' && !a.dispersing && !a.cooldown
-    ? (duel?.brain ? duel.guard : shieldReadiness(a.danger)) : 0;
+    ? (duel?.brain ? duel.guard : Math.max(a.stance,shieldReadiness(a.danger))) : 0;
   a.shield += (ready - a.shield) * (1 - Math.exp(-7 * dt));
   a.stateTime += dt;
   if (a.state === 'stumble') {
@@ -478,7 +535,7 @@ function react(a, frame, dt) {
   else change(a, speed2 > .08 ? 'walk' : 'idle');
   const facing = a.lightStep && a.lightStep.end > frame.time && speed2 > .23 ? Math.atan2(-a.vx,-a.vz) :
     duel?.withdraw > 0 ? Math.PI : duel?.action ? -duel.facing : duel?.brain?.looking ? -duel.brain.heading :
-    a.surge && a.challenge ? Math.atan2(a.x - a.nearX, a.z - a.nearZ) :
+    a.stance > .15 ? Math.PI : a.surge && a.challenge ? Math.atan2(a.x - a.nearX, a.z - a.nearZ) :
     speed2 > .23 && !a.touching ? Math.atan2(-a.vx, -a.vz) :
     a.bayIndex >= 0 ? Math.PI-a.baySide*(.65+.26*Math.sin(frame.time+a.phase)) : a.side < 0 ? Math.PI : 0;
   const turn = facing - a.yaw;
@@ -492,7 +549,10 @@ export function stepCrowd(crowd, frame, dt) {
   const free = frame.mode === 'free' || frame.blockers?.session?.mode === 'free';
   stepRhythm(crowd,frame,dt);
   readLightCues(crowd,frame,nearbyActors);
-  if (free) stepRegroup(crowd,frame,dt,nearbyActors,openContact);
+  if (free) {
+    stepRegroup(crowd,frame,dt,nearbyActors,openContact);
+    stepBarrier(crowd,frame,dt);
+  }
   heads.fill(-1);
   metrics.contacts = metrics.nearby = metrics.stumbles = metrics.tension = metrics.meanMorale = 0;
   metrics.pressure = metrics.pressureX = metrics.pressureZ = metrics.pairs = metrics.decisions = 0;

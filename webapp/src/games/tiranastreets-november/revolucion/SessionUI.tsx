@@ -180,6 +180,8 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
           {v.care && !v.contact ? <small lang="sq" role="status"><CareCue label={v.care}/></small> :
             <small lang="sq">{v.city!.completed.length+(board?.police.length??0)}/7 tubime të përfunduara</small>}
           {traffic && <StreetEncounter car={traffic} />}
+          {v.mode==='free' && !v.contact && !spectator && Object.values(v.equipped).some(Boolean) &&
+            <GearBar equipped={v.equipped} armor={v.armor}/>}
         </> : <>
         {board?.owner ? <small lang="sq" className="rv-owner">{board.owner==='police' ? 'Zona e policisë' : 'Zona u fitua'} · {v.city!.completed.length+board.police.length}/7</small> :
         v.kit && v.city ? <>

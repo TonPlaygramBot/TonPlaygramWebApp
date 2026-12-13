@@ -28,3 +28,37 @@ export function crowdCount(count = 60) {
 export function officerCount(count, district = 0) {
   return Math.round(crowdCount(count) * crowdLayout(district).share);
 }
+
+// Keep all original identifiers, headcounts and FNSH totals. Free Protest
+// has a separate Operacionalja cast on the walk between gatherings.
+export function gatheringUnit(layout, index, free) {
+  const unit = layout.units[index % layout.units.length];
+  return free && unit === 'operacionalja' ? 'shqiponjat' : unit;
+}
+
+// Keep each row's original left-to-right order. A shared local centre lets
+// separated members walk back to their own place, even after the focus moves.
+export function assignPosts(agents, count, layout) {
+  let first = 0;
+  while (first < count) {
+    const row = Math.round(agents[first].depth / layout.spacing);
+    let end = first, members = 0;
+    while (end < count && Math.round(agents[end].depth / layout.spacing) === row) {
+      if (agents[end].unit === 'fnsh') members++;
+      end++;
+    }
+    let place = 0;
+    for (let i = first; i < end; i++) {
+      const a = agents[i];
+      if (a.unit === 'fnsh') {
+        a.postX = (place++ - (members - 1) / 2) * .98;
+        a.postDepth = row * 1.05;
+      } else if (Math.abs(a.offset) < members * .5 + .5) {
+        // Support characters retain space to move without walking across
+        // stationary bodies while the row comes together.
+        a.postDepth += 1.25;
+      }
+    }
+    first = end;
+  }
+}

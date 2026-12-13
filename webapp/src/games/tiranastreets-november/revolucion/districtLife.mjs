@@ -35,7 +35,7 @@ function arrive(t, config, index) {
   const seed = (t.seed + 4099 * index) >>> 0;
   const director = startDirector(seed);
   opening(director,index);
-  const crowd = createCrowd(config.count,seed,config.tension,index);
+  const crowd = createCrowd(config.count,seed,config.tension,index,true);
   return district(index,{crowd,director,config,tension:config.tension,weather:config.weather},createTrucks(0,index));
 }
 

@@ -277,5 +277,19 @@ export function createStreets(corridors, lanes) {
     }
     return next ? { next, distance: best, exit: next.exit } : null;
   }
-  return { nearest, route, crosses, parking: parking(active, lanes) };
+  // Reuse the clearance-tested grid. Return coordinates only, without
+  // leaking graph nodes or allocating a second index for street traffic.
+  function lanesAt({x,z}) {
+    const lanes = [];
+    for (const r of grid.at(x,z)) {
+      if (r.walk || r.bridge || r.radius < 3.5 || r.length < 23) continue;
+      if (gapSq(x,z,r.a.x,r.a.z,r.b.x,r.b.z) > (r.radius+2)**2) continue;
+      lanes.push({
+        a:{x:r.a.x,z:r.a.z,y:.11}, b:{x:r.b.x,z:r.b.z,y:.11},
+        width:2*(r.radius-.7)
+      });
+    }
+    return lanes;
+  }
+  return { nearest, route, crosses, lanesAt, parking: parking(active, lanes) };
 }

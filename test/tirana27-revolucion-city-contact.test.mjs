@@ -83,7 +83,7 @@ function ownedEncounter() {
   const s = session();
   const {agents, metrics} = s.session.crowd;
   const owner = agents.find(a => a.unit === 'shqiponjat');
-  const other = agents.find(a => a.unit === 'operacionalja');
+  const other = agents.find(a => a.unit === 'fnsh');
   standBy(s, owner);
   metrics.pushedId = owner.id;
   liveContact(s, warningTime + .25);

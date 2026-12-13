@@ -9,7 +9,9 @@ const idle = { x:0, y:0 };
 function street(unit, tension = 78, gap = 2.55) {
   const s = begin(0, false, { ...preset('free'), district:2, tension });
   s.nextEffect = Infinity;
-  const a = s.duel.actors.find(actor => actor.unit === unit);
+  // Model the city-only unit in isolation using a support slot.
+  const a = s.duel.actors.find(actor => actor.unit === (unit === 'operacionalja' ? 'shqiponjat' : unit));
+  a.unit = unit;
   for (const actor of s.duel.actors) actor.visible = actor === a;
   Object.assign(s.player, { x:a.x, z:a.z + gap });
   return { s, a, c:s.contact };

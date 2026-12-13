@@ -781,3 +781,32 @@ test.each(['marchers','police'])('a fourth district ends the contest for %s, the
   expect(host.querySelector('.rv-contest')).toBeTruthy();
   expect(localStorage.getItem(saveKey)).toBe(save);
 });
+
+test('walking exposes the live street bag, single-use taps, and cancels queued marks on pause', async()=>{
+  const s=await launchFree();
+  click('.rv-city-toggle');
+  click('.rv-city-leave');
+  click('.rv-street-bag > button');
+  expect(host.querySelectorAll('.rv-street-bag [aria-pressed]').length).toBeGreaterThanOrEqual(7);
+  click('.rv-street-bag [aria-pressed]:nth-child(3)');
+  await frame();
+  expect(s.tour.streetKit.current).toBe('ink');
+  click('.rv-street-bag > button:last-child');
+  await frame();
+  expect(s.tour.streetKit.marks).toHaveLength(1);
+  expect(host.querySelector('.rv-street-bag > button:last-child').disabled).toBe(true);
+  s.elapsed+=2;
+  s.player.z-=7;
+  key('KeyB');
+  click('[aria-label="Pause"]');
+  await frame(1000);
+  click('.rv-live-pause .rv-primary');
+  await frame();
+  expect(s.tour.streetKit.marks).toHaveLength(1);
+  key('KeyG');
+  key('KeyB');
+  await frame();
+  expect(s.tour.streetKit.marks).toHaveLength(2);
+  expect(s.tour.streetKit.marks.at(-1).kind).toBe('bloom');
+  expect(localStorage.getItem(saveKey)).toBe(save);
+});

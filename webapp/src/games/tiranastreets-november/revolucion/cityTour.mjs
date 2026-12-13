@@ -4,6 +4,7 @@ import { createSupplies, supplyLimits } from './streetSupplies.mjs';
 import { clearBays, createDistrictLife, leaveGathering, resumeGathering, opening } from './districtLife.mjs';
 import { createRide } from './cityRide.mjs';
 import { districts, toWorld, toLocal, directionsTo, walkCity, leavesLane, gatheringAt } from './cityWalk.mjs';
+import { startStreetKit } from './streetKit.mjs';
 import { createTraffic } from './cityTraffic.mjs';
 import { novaStock, rememberStreet, restoreStreet } from './streetStatus.mjs';
 import { resetLiveContact } from './contact.mjs';
@@ -39,9 +40,10 @@ export function startTour(session, seed) {
     care:session.mode === 'free' ? createCondition() : null,
     life:session.mode === 'free' ? createDistrictLife() : null,
     supplies:session.mode === 'free' ? createSupplies() : null,
+    streetKit:session.mode === 'free' ? startStreetKit() : null,
     ride:session.mode === 'free' ? createRide(district) : null,
     district, seed, destination: -1, walking: false, y: 0,
-    leftLane: false, joinSerial: 0, traffic: createTraffic(session.config.seed),
+    leftLane: false, joinSerial: 0, traffic: createTraffic(session.config.seed,session.mode === 'free'),
     kit: /** @type {import('./arcade.mjs').Kit | null} */ (null),
     aim: /** @type {{kind:string,pitch:number,travelPitch:number}|null} */ (null),
     progress: districts.map(() => 0),
@@ -93,6 +95,7 @@ export function walkOut(s, destination = -1) {
     t.cheerAt[t.district] = s.cheer.usedAt;
     t.neonAt[t.district] = s.neon.usedAt;
     t.kit = s.duel.player.selected;
+    if (t.streetKit && t.kit) t.streetKit.current = t.kit;
     cancelArcade(s);
     resetObstacles(s);
     Object.assign(s.duel.light,startLight());
@@ -281,6 +284,7 @@ function enter(s, create, i, automatic) {
   next.duel.bob = s.duel.bob;
   next.duel.shake = s.duel.shake;
   Object.assign(t,{walking:false, district:i, y:0, destination:-1, nearby:-1, leftLane:false, kit:null, aim:null});
+  if (t.streetKit) t.streetKit.marks.length = 0;
   t.joinSerial++;
   next.tour = t;
   next.notice = districts[i].short + ' · 5 pikë ose 2 thirrje';

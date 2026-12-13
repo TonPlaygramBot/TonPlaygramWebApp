@@ -380,7 +380,7 @@ function validPair(s, a, p, radius = 1.5) {
   return a.faction === 'police' && !a.relocating && !p.relocating &&
     !a.held && !a.injury && !a.eyeSting && !a.dispersing && !a.duel.painted && !a.hidden &&
     a.visible !== false && a.state !== 'stumble' && a.state !== 'recover' && !unavailable(a.duel) &&
-    (s.session.mode !== 'free' || a.stamina > 8 && a.balance > 8) &&
+    (s.session.mode !== 'free' || a.stamina > 8 && a.balance > 8 && !a.duel.rejoin) &&
     !p.held && !p.helper && !p.injury && !p.eyeSting && (p.x-a.x)**2 + (p.z-a.z)**2 <= radius**2 && openContact(s,a,p);
 }
 

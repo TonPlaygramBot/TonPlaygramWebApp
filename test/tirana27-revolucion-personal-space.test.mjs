@@ -46,7 +46,9 @@ for (const count of [30,60,100]) {
 
 function near(unit) {
   const s = gathering();
-  const a = s.duel.actors.find(a=>a.unit===unit);
+  // Exercise all three unit types even though the third is now city-only.
+  const a = s.duel.actors.find(a=>a.unit===(unit==='operacionalja'?'shqiponjat':unit));
+  a.unit = unit;
   Object.assign(s.player,{x:a.x,z:a.z+.95});
   return {s,a,c:s.contact};
 }
@@ -115,7 +117,7 @@ test('interrupted movement cannot bank time for the next warning',()=>{
 
 test('a held crowd contact belongs to one pair and is cancelled by an intervening surface',()=>{
   const s = gathering();
-  const officer = s.duel.actors.find(a=>a.unit==='operacionalja');
+  const officer = s.duel.actors.find(a=>a.unit==='shqiponjat');
   const [a,b] = s.duel.actors.filter(a=>a.faction==='marcher');
   // Keep the poses in contact to isolate encounter timing from locomotion.
   function press(marcher,ticks) {

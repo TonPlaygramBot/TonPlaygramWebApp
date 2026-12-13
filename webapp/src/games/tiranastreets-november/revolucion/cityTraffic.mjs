@@ -1,6 +1,6 @@
 // Only the open street layer owns this traffic. Actors, camera and cars
 // all use the current gathering's local coordinates until the next join.
-import { paths, districts, toLocal, walkCity } from './cityWalk.mjs';
+import { paths, streetLanes, districts, toLocal, walkCity } from './cityWalk.mjs';
 import { createFoot, stepFoot } from './patrolFoot.mjs';
 
 /** @typedef {'hatch'|'sedan'|'van'|'lancia'} Model */
@@ -12,11 +12,11 @@ const clamp = (x,low,high) => Math.max(low,Math.min(x,high));
 const unit = x => clamp(x,0,1);
 const smooth = x => unit(x)**2 * (3 - 2 * unit(x));
 
-export function createTraffic(seed) {
+export function createTraffic(seed, dedicated = false) {
   return {
     car: /** @type {Vehicle|null} */ (null),
     leaving: /** @type {Vehicle|null} */ (null), frame:0,
-    crew: createFoot(), wait:1.25, arrival:0,
+    dedicated, crew: createFoot(dedicated), wait:1.25, arrival:0,
     cursor:(seed >>> 0) % fleet.length,
     nextLancia:true, completed:0, hit:0, pressed:false
   };
@@ -25,10 +25,10 @@ export function createTraffic(seed) {
 // Use the same authored corridor endpoints and bridge heights as Turi.
 // Select a nearby paved stretch long enough for the full vehicle. Only
 // re-evaluate on entry or after a car has left the encounter.
-function findRoad(index,p,camera) {
+function findRoad(index,p,camera,open = false, mapped = false) {
   let best = -Infinity, road;
   const eyeX = Math.sin(camera.yaw), eyeZ = -Math.cos(camera.yaw);
-  for (const edge of paths) {
+  for (const edge of mapped ? streetLanes(index,p) : paths) {
     const a = toLocal(index,edge.a), b = toLocal(index,edge.b);
     const length = Math.hypot(b.x-a.x,b.z-a.z);
     if (length < 23) continue;
@@ -46,12 +46,16 @@ function findRoad(index,p,camera) {
       const origin = sign === 1 ? a : b;
       const side = Math.min(2.32,edge.width/2-2.04);
       road = {
-        x:origin.x - sign*dz*side, y:origin.y, z:origin.z + sign*dx*side,
+        mapped, x:origin.x - sign*dz*side, y:origin.y, z:origin.z + sign*dx*side,
         dx:sign*dx, dz:sign*dz, dy:sign*(b.y-a.y)/length,
         position:Math.max(2.6,at-31), end:Math.min(length-2.6,at+32), at
       };
     }
   }
+  // Prefer authored traffic lanes. A secondary street ends exactly at
+  // its mapped junction. Don't extrapolate across a plaza or a footway.
+  if (mapped) return road;
+  if (!road && open) return findRoad(index,p,camera,false,true);
   if (road) {
     // A graph edge can end at a junction or in the middle of a plaza.
     // Continue the selected lane across connected paving so a pass does
@@ -117,7 +121,7 @@ export function trafficReadings(s) {
     v.opacity > .9 && distance < 20 && camera.kind !== 'spectator' &&
     (camera.kind === 'overview' || Math.cos(angle) > .72);
   return {
-    title: lancia ? 'Lancia' : names[v.kind] + ' · ' + labels[v.phase],
+    title: lancia ? 'Lancia' : (traffic.dedicated ? 'Operacionalja' : names[v.kind]) + ' · ' + labels[v.phase],
     distance:Math.round(distance), heading:Math.atan2(Math.sin(angle), Math.cos(angle)),
     phase:v.phase, colour:v.colour, completed:traffic.completed, lancia, canStamp, hit:traffic.hit > 0
   };
@@ -230,7 +234,7 @@ export function stepTraffic(s,input,dt) {
   t.pressed = !!input.stamp;
   t.hit = Math.max(0,t.hit-dt);
   if (!t.car && !t.leaving && (t.wait -= dt) <= 0) {
-    const road = findRoad(s.tour.district,s.player,s.session.camera);
+    const road = findRoad(s.tour.district,s.player,s.session.camera,t.dedicated);
     t.wait = .6;
     if (road) {
       const kind = t.nextLancia ? 'lancia' : fleet[t.cursor++ % fleet.length];

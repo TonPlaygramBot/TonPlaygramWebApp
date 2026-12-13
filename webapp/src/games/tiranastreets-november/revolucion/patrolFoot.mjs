@@ -12,8 +12,9 @@ function ease(value) {
   return n*n*(3-2*n);
 }
 
-export function createFoot() {
-  return units.map((unit, i) => ({
+export function createFoot(dedicated = false) {
+  const pair = dedicated ? /** @type {const} */ (['operacionalja','operacionalja']) : units;
+  return pair.map((unit, i) => ({
     id:100+i, unit, side:i ? 1 : -1, faction: /** @type {const} */ ('police'),
     x:0,y:0,z:0,vx:0,vz:0,yaw:0,visible:false,
     exit:0, finished:false, stamina:100, resolve:100, morale:80, duel:pose(0)
@@ -52,7 +53,7 @@ function route(district, car, a, goal) {
   const z = car.kind==='van' ? 2.97 : 2.72;
   for (const x of [-1.44,1.44]) for (const end of [-z,z]) {
     const corner = point(car,x,end);
-    if (gap(corner,walkCity(district,corner,corner)) < .01) corners.push(corner);
+    if (gap(corner,walkCity(district,corner,corner,car.road?.mapped)) < .01) corners.push(corner);
   }
   let next = null, length = Infinity;
   for (const first of corners) {
@@ -107,7 +108,7 @@ function follow(s, car, a, partner, door, dt) {
   // A player running straight at the actor cannot propel it across the
   // road in one tick. Clamp the separation correction as well as the run.
   const ratio = Math.min(1,Math.max(speed,4)*dt/Math.max(.0001,gap(a,p)));
-  const moved = walkCity(district,a,{x:a.x+(p.x-a.x)*ratio,z:a.z+(p.z-a.z)*ratio});
+  const moved = walkCity(district,a,{x:a.x+(p.x-a.x)*ratio,z:a.z+(p.z-a.z)*ratio},car.road?.mapped);
   if (blocked(car,a,moved) || (!home && gap(car,moved)>limit)) return;
   a.vx = (moved.x-a.x)/dt;
   a.vz = (moved.z-a.z)/dt;
@@ -157,7 +158,7 @@ export function stepFoot(s, car, dt) {
         continue;
       }
       // The parked vehicle may be next to a kerb on only one side.
-      a.finished = gap(door,walkCity(s.tour.district,door,door))>.01;
+      a.finished = gap(door,walkCity(s.tour.district,door,door,car.road?.mapped))>.01;
       if (a.finished) { a.visible=false; continue; }
       seated(a,car,pursuing ? 1 : ease((car.age-.4)/.8),false,dt);
       if (!pursuing) continue;
@@ -175,7 +176,7 @@ export function stepFoot(s, car, dt) {
     const d = gap(a,s.player);
     if (d > nearest || blocked(car,a,s.player,0)) continue;
     const mid = {x:(a.x+s.player.x)*.5,z:(a.z+s.player.z)*.5};
-    if (gap(mid,walkCity(s.tour.district,mid,mid))>.01) continue;
+    if (gap(mid,walkCity(s.tour.district,mid,mid,car.road?.mapped))>.01) continue;
     nearest = d;
     candidate = a;
   }
