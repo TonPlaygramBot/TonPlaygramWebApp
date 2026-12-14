@@ -89,3 +89,46 @@ cmp /tmp/barrikadaData.mjs webapp/src/games/tirana-street-life/barrikadaData.mjs
 node --test test/tiranaRetailReview.test.mjs
 npm run test:navigation --prefix webapp -- NineShopFinish ShopPavingLayer ShopAwnings SourceFoliage --maxWorkers=1 --minWorkers=1
 ```
+
+## Door and tenant review after the first pass
+
+The second pass in `reviewRetail.mjs` uses the same 12 December 2026 extract and
+checks the combined result of the first pass. It keeps the source registers
+unchanged. Of 17 records absent from that extract, 14 carried a business
+name. The clients withhold these 14 outdated shopfronts, including the former
+Vodafone and Luara labels on Luigj Gurakuqi. This is insufficient evidence to
+declare a closure or identify a replacement. Three anonymous inserts are
+unchanged. The two Nalu restaurant points map to the same building less than
+four metres apart. The model uses the one with the smaller displacement to
+the façade, node 13106545966. Distinct trades sharing an operator, such as
+the Xhangolli supermarket and bakery, retain their separate openings.
+
+For ordinary unreserved doors the compiler checks a 0.96 m strip from 30 cm to
+1.55 m in front of the opening against solid walls, including inner rings. It
+checks each display band separately against the ground carriageway mask.
+It tries the widest usable span first, allowing at most 1.2 m of translation
+along the original edge. When a passage remains blocked, only a single clear
+wall on the same host facing the mapped address can replace the old wall.
+The 36 repaired road overlaps and four repaired approaches are regression-tested
+on both cities. The two changed wall directions are Market Klejdi on Korabi
+and Barber Shop Paris on Hoxha Tahsin. The other two doors, Kolonat and Fast
+Food Gerti, stay on their original walls. Eight other obstructed approach
+envelopes and 70 road conflicts in the eligible set have no conservative fit
+under these rules. The checks do not prove street accessibility or establish
+the actual door locations. Bespoke entrances, terraces and kiosks use separate
+placement rules.
+
+[Elinikon](https://www.openstreetmap.org/node/6177290870) is mapped inside
+[the Delijorgji block](https://www.openstreetmap.org/way/659792494) with
+an explicit Rruga e Kavajës address. Its display follows the corresponding
+edge, just outside the procedural relief. Both games reserve that opening.
+The store is a pastry shop in version 3 of the extract. The fitted window,
+size and colours are estimates. No pavement seating is inferred from coffee
+service. A café POI inside the Namazgja mosque outline was left unmounted
+because its public entrance is unverified.
+
+The slender illuminated lintel and pale piers at PizzArte use two IrdiIs views
+from February 2026, [1044f71a](https://panoramax.xyz/#pic=1044f71a-8525-4ffb-a937-bfdb0f0ac5ce)
+and [b2dacee3](https://panoramax.xyz/#pic=b2dacee3-12ac-489b-93a7-e67310ada5f6).
+Only the matching Luigj Gurakuqi frontage receives those details. The source
+photographs remain external. Reproduce with the commands above.

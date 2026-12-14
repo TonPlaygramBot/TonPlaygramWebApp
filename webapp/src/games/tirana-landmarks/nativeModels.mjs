@@ -85,27 +85,75 @@ class Builder {
     return {id,lod,meshes,bounds:{min,max},triangles};
   }
 }
+// Profile observations and scale assumptions are in docs/tirana-square-gardens.md.
+// Both LODs keep an open belfry and the native 5.6 m square shaft collider.
 function clock(b,detail){
-  for(let i=0;i<3;i++)b.box('stone',7.4-i*.45,.3,7.4-i*.45,0,.15+i*.3,0);
-  b.box('stone',6,23.8,6,0,12.8,0);
-  if(detail)for(let y=1.5;y<24.5;y+=1.15)b.box('pale',6.04,.055,6.04,0,y,0);
-  b.box('pale',7.7,.65,7.7,0,25.05,0);
-  b.box('pale',6.45,5.2,6.45,0,27.9,0);
-  b.box('stone',7.5,.5,7.5,0,30.75,0);
-  b.frustum('roof',7.5,7.5,31,3.7,.2,.2);
-  b.tube('gold',[0,34.65,0],[0,35.2,0],.08,.035,8);
+  b.box('stone',5.6,19.45,5.6,0,9.725,0);
+  b.frustum('stone',5.6,5.6,19.45,.35,6.42,6.42);
+  b.box('pale',6.48,.2,6.48,0,19.9,0);
+  b.box('pale',5.06,6.94,5.06,0,23.47,0);
+  b.box('stone',5.35,.13,5.35,0,23.06,0);
+  b.box('pale',5.56,.2,5.56,0,26.99,0);
+  b.box('pale',5.65,.21,5.65,0,29.495,0);
+  b.frustum('slate',5.66,5.66,29.6,5.03,.19,.19);
+  b.tube('gold',[0,34.63,0],[0,35,0],.09,.043,8);
   for(let side=0;side<4;side++){
     const yaw=side*Math.PI/2, p=(x,y,z)=>turn([x,y,z],yaw);
-    b.tube('gold',p(0,28.55,3.24),p(0,28.55,3.30),1.24,1.24,detail?32:16);
-    b.tube('pale',p(0,28.55,3.30),p(0,28.55,3.34),1.12,1.12,detail?32:16);
-    const hand=(x,y,w,h)=>{const c=p(x,y,3.4);b.box('shadow',w,h,.06,...c,yaw);};
-    hand(0,28.9,.10,.74);hand(.3,28.55,.68,.11);
-    if(detail){
-      for(let i=0;i<12;i++){const a=i*Math.PI/6,c=p(Math.sin(a)*.97,28.55+Math.cos(a)*.97,3.39);b.box('shadow',.08,.15,.05,...c,yaw);}
-      for(let x=-3.5;x<=3.5;x+=.7){const c=p(x,25.85,3.6);b.box('roof',.10,.95,.10,...c,yaw);}
-      const c=p(0,26.3,3.6);b.box('roof',7.2,.1,.12,...c,yaw);
-      for(const y of [7,13,19]){const c=p(0,y,3.03);b.box('shadow',.65,1.6,.07,...c,yaw);}
+    const box=(key,x,y,z,w,h,d)=>b.box(key,w,h,d,...p(x,y,z),yaw);
+    // Flat relief on the face. Local X is right when the viewer faces this dial.
+    function line(key,x1,y1,x2,y2,width,z){
+      const k=width*.5/Math.hypot(x2-x1,y2-y1), dx=(y2-y1)*k, dy=(x1-x2)*k;
+      b.quad(key,p(x1+dx,y1+dy,z),p(x2+dx,y2+dy,z),p(x2-dx,y2-dy,z),p(x1-dx,y1-dy,z));
     }
+    // Four corner piers and two round columns per open face.
+    box('pale',2.3,28.24,2.3,.5,2.3,.5);
+    for(const x of [-.76,.76]){
+      b.tube('pale',p(x,27.09,2.32),p(x,29.39,2.32),.158,.137,detail?10:6);
+      if(detail)for(const y of [27.17,29.31])box('stone',x,y,2.32,.42,.16,.42);
+    }
+    if(detail){
+      // The metal rail sits above a light stone balustrade.
+      for(let i=0;i<13;i++){
+        const x=-2.88+i*.48;
+        box('pale',x,20.45,3.06,.125,.9,.125);
+        for(const y of [20.13,20.81])box('pale',x,y,3.06,.215,.18,.215);
+      }
+      for(const x of [-3.05,-1.53,0,1.53])box('shadow',x,20.96,3.05,.049,.36,.049);
+      box('shadow',0,21.15,3.05,6.15,.047,.047);
+      for(const x of [-2.32,2.32])box('pale',x,21.52,2.57,.36,3.04,.17);
+    }
+    box('shadow',0,20.92,3.05,6.26,.11,.16);
+    // Arched balcony doors, with the reveal and rounded fanlight kept in both LODs.
+    box('shadow',0,20.9,2.56,1.32,1.8,.085);
+    for(const x of [-.73,.73])box('stone',x,20.9,2.6,.14,1.8,.15);
+    const count=detail?16:6;
+    const arch=(i,r,z)=>p(r*Math.cos(i*Math.PI/count),21.8+r*Math.sin(i*Math.PI/count),z);
+    for(let i=0;i<count;i++){
+      b.tri('shadow',p(0,21.8,2.6025),arch(i,.66,2.6025),arch(i+1,.66,2.6025));
+      b.quad('stone',arch(i,.66,2.675),arch(i,.8,2.675),arch(i+1,.8,2.675),arch(i+1,.66,2.675));
+    }
+    const y=24.98;
+    b.tube('stone',p(0,y,2.53),p(0,y,2.595),1.415,1.38,detail?40:16);
+    b.tube('shadow',p(0,y,2.595),p(0,y,2.626),1.27,1.27,detail?40:16);
+    b.tube('pale',p(0,y,2.626),p(0,y,2.637),1.205,1.205,detail?40:16);
+    if(detail){
+      for(let i=0;i<24;i++){
+        const a=i*Math.PI/12, dx=Math.sin(a), dy=Math.cos(a);
+        const d=Math.min(2.51/Math.abs(dx),1.835/Math.abs(dy));
+        line('stone',dx*1.4,y+dy*1.4,dx*d,y+dy*d,.026,2.535);
+        if(i%2===0&&i%6!==0)line('shadow',dx*.88,y+dy*.88,dx*1.105,y+dy*1.105,.052,2.645);
+      }
+      const digit=(x,h,points)=>{
+        for(let i=2;i<points.length;i+=2)line('shadow',x+points[i-2]*.08,h+points[i-1]*.08,x+points[i]*.08,h+points[i+1]*.08,.041,2.646);
+      };
+      digit(-.145,y+.975,[-.9,1,0,2,0,-2]);
+      digit(.086,y+.975,[-1,1,0,2,1,1,1,.25,-1,-2,1.25,-2]);
+      digit(.965,y,[-1,2,1,2,-.35,.25,1,-.2,1,-1.5,0,-2,-1,-1.6]);
+      digit(0,y-.97,[.85,2,-.75,.8,-1,-1,0,-2,1,-1,1,0,0,.5,-1,0]);
+      digit(-.965,y,[-.85,-2,.75,-.8,1,1,0,2,-1,1,-1,0,0,-.5,1,0]);
+    }
+    line('shadow',.056,y-.062,-.435,y+.52,.105,2.66);
+    line('shadow',.043,y+.096,-.404,y-.903,.068,2.67);
   }
 }
 // The porch shares its six original columns and roof with both LODs.

@@ -1,4 +1,5 @@
 import clipping from 'polygon-clipping';
+import {occupiedCorners} from './occupiedCorners.mjs';
 import {drives} from '../tirana-city-source/centralRelationData.mjs';
 
 // The archived central lanes have a uniform visual width, including two
@@ -14,34 +15,70 @@ function serviceWallLimit(road) {
   return item&&item.a[1]===road.a[1]&&item.b[0]===road.b[0]&&item.b[1]===road.b[1]?item.limit:0;
 }
 
-/** Consecutive segments of a mapped local street share an outer corner.
- * Keep the source centreline and existing inner overlap. A signed tangent
- * of half the turn lets asphalt, its clipping mask and the wider footway
- * meet at their own widths. Never join independent ways or sharp turns. */
-export function roadBendCaps(roads) {
-  const caps = new WeakMap();
+const arterialClasses=new Set(['tertiary','secondary','primary','trunk','motorway',
+  'tertiary_link','secondary_link','primary_link','trunk_link','motorway_link']);
+const archived=r=>!r.highway&&!r.way&&!r.tags&&!r.walk&&!r.bridge&&!r.tunnel;
+const specialApron=r=>isShallvaretFrontage(r)||BRRYLI_APRON_IDS.has(r.id)||
+  (r.name==='Rruga e Elbasanit'&&r.tags?.sidewalk==='no'&&
+    (String(r.way)==='624942332'||String(r.way)==='624942344'));
+
+/** [start tangent, end tangent, optional shared-end bits]. Local streets
+ * retain their outer-only bend treatment. On through roads, share both
+ * edges of the bisector, including straight joins. Scale by each strip's
+ * half width so the road, cutting mask and paving use the same cross-section.
+ * The generator lets streamed consumers budget the network scans. */
+export function* roadBendSteps(roads, exclusions=occupiedCorners) {
+  const caps=new WeakMap(),degree=new Map();
+  // Legacy central records lack way IDs. Exclude ambiguous junctions even
+  // if the adjoining array records happen to share a name.
+  for(let i=0;i<roads.length;i++){
+    if(i%1024===0)yield;
+    const r=roads[i];
+    if(!archived(r))continue;
+    for(const p of [r.a,r.b]){
+      const key=p.join(':');
+      degree.set(key,(degree.get(key)||0)+1);
+    }
+  }
   for (let i=1; i<roads.length; i++) {
+    if(i%1024===0)yield;
     const a=roads[i-1], b=roads[i];
-    if (!a.way || a.way!==b.way || a.w!==b.w || !(a.w>0 && a.w<=8) ||
+    if (a.way!==b.way || a.w!==b.w || !(a.w>0 && a.w<=15) ||
         a.walk || b.walk || a.tunnel || b.tunnel || a.bridge || b.bridge ||
         a.layer!==b.layer || a.highway!==b.highway ||
-        (a.highway!=='residential' && a.highway!=='living_street' && a.highway!=='service') ||
         a.b[0]!==b.a[0] || a.b[1]!==b.a[1] || a.nodeB!==b.nodeA) continue;
+    const local=a.way&&a.w<=8&&
+      (a.highway==='residential'||a.highway==='living_street'||a.highway==='service');
+    if(!local){
+      const sameWay=a.way&&arterialClasses.has(a.highway);
+      const centre=archived(a)&&archived(b)&&a.name&&a.name===b.name&&degree.get(a.b.join(':'))===2;
+      if(!(sameWay||centre)||Number(a.layer??a.tags?.layer??0)!==0||Number(b.layer??b.tags?.layer??0)!==0||
+        specialApron(a)||specialApron(b)||exclusions.has(a.b.join(':')))continue;
+    }
     const ax=a.b[0]-a.a[0], az=a.b[1]-a.a[1], bx=b.b[0]-b.a[0], bz=b.b[1]-b.a[1];
     const lengthA=Math.hypot(ax,az), lengthB=Math.hypot(bx,bz);
     const dot=ax*bx+az*bz;
     if (dot<=0 || Math.min(lengthA,lengthB)<.5) continue;
     const turn=(ax*bz-az*bx)/(lengthA*lengthB+dot);
-    // Bound the reach at the outside of even the widest apron. On very
-    // short runs leave the original cap rather than projecting past it.
+    // At most 40% from either end, even at the widest outside corner.
+    // An inner edge always keeps at least 20% of its original length.
     const reach=Math.abs(turn)*(a.w/2+1.9);
-    if (!(reach>.06 && reach<=Math.min(1.9,lengthA*.7,lengthB*.7))) continue;
-    const start=caps.get(a);
-    if (start) start[1]=turn;
-    else caps.set(a,[0,turn]);
-    caps.set(b,[turn,0]);
+    const fraction=local ? .7 : .4;
+    if (!(reach<=Math.min(1.9,lengthA*fraction,lengthB*fraction))||(local&&reach<=.06))continue;
+    const start=caps.get(a)??[0,0];
+    start[1]=turn;
+    if(!local)start[2]=(start[2]||0)|2;
+    caps.set(a,start);
+    caps.set(b,local?[turn,0]:[turn,0,1]);
   }
   return caps;
+}
+
+export function roadBendCaps(roads, exclusions) {
+  const steps=roadBendSteps(roads, exclusions);
+  let step=steps.next();
+  while(!step.done)step=steps.next();
+  return step.value;
 }
 
 export function roadRing(road, width = road.w, extension = .06, caps) {
@@ -52,8 +89,9 @@ export function roadRing(road, width = road.w, extension = .06, caps) {
   const nx = -uz * width / 2, nz = ux * width / 2;
   const bend=caps?.get(road);
   const start=bend ? bend[0]*width/2 : 0, end=bend ? bend[1]*width/2 : 0;
-  const al=Math.max(extension,-start), ar=Math.max(extension,start);
-  const bl=Math.max(extension,-end), br=Math.max(extension,end);
+  const joinStart=bend?.[2]&1,joinEnd=bend?.[2]&2;
+  const al=joinStart?-start:Math.max(extension,-start), ar=joinStart?start:Math.max(extension,start);
+  const bl=joinEnd?-end:Math.max(extension,-end), br=joinEnd?end:Math.max(extension,end);
   const ring=[[ax-ux*al+nx,az-uz*al+nz], [bx+ux*bl+nx,bz+uz*bl+nz],
     [bx+ux*br-nx,bz+uz*br-nz], [ax-ux*ar-nx,az-uz*ar-nz]];
   // Restrict only asphalt and its 2 cm mask, never the wider footway donor.

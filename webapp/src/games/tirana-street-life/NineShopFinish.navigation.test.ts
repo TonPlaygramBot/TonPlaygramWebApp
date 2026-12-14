@@ -148,3 +148,14 @@ it('keeps the cloth below the Harli lettering at both distances and clear of oth
   expect(span.color).toBe(0x672330);
  }
 });
+
+it('keeps the PizzArte stonework within its own jambs, with no lamp posts across the frontage',()=>{
+ const site=ADDITIONAL_COMMERCIAL_FRONTAGES.find(s=>s.id==='commercial-frontage/node/4568877869')!;
+ const model=buildStreetModel(site,'storefront'),trim:StreetPart[]=[];
+ finishNineShop(site,{...model,trim});
+ const piers=trim.filter(p=>p.color===0xe3dfd6);
+ expect(piers).toHaveLength(2);
+ expect(piers[0].p[0]).toBe(-piers[1].p[0]);
+ for(const p of piers)expect(Math.abs(p.p[0])+p.s[0]/2).toBeCloseTo(site.width/2,4);
+ expect(trim.filter(p=>p.color===0xffedcb)).toHaveLength(1);
+});

@@ -5,7 +5,7 @@ import {CITY_RADIUS, CITY_CACHE, runCityWork} from '../tiranastreets/renderSetti
 import {appendGroundTriangle,drapeGeometry} from '../tirana-east/drapeGeometry';
 import {urbanDistance} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
-import {streetSurfaceStyle,streetProjection} from './streetCorridorMaterial.mjs';
+import {streetSurfaceStyle,streetProjection,reviewedSurface} from './streetCorridorMaterial.mjs';
 import {appendStreetStrip,samplePaving} from './streetSampling';
 import {CellWorkQueue} from './cellWorkQueue.mjs';
 import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
@@ -193,6 +193,27 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
      // Soft darker shoulders are surface weathering, not paint or lanes.
      float across=abs((vCorridorMaterial.y-127.0)/127.0);
      float shoulder=smoothstep(.76,1.0,across);
+     // Drive material 22 is independent of stair treads in the path batch.
+     // The two boulevard directions share a fixed metric herringbone grid.
+     if(style>21.5&&style<22.5){
+      vec3 bed=vec3(1.60,1.57,1.51)*(1.-.11*shoulder);
+      if(pixel>.11)return bed;
+      vec2 q=mat2(.838,.546,-.546,.838)*metres/.108;
+      vec2 tile=floor(q),local=fract(q);
+      float part=mod(tile.x-tile.y,4.);
+      // Two horizontal cells, then two vertical cells. Their common
+      // internal edge stays ungrouted across triangle and cell seams.
+      vec2 brick=part<2.?vec2(local.x+part,local.y):vec2(local.y+3.-part,local.x);
+      vec2 edge=min(brick,vec2(2.,1.)-brick)*.108;
+      float joint=min(edge.x,edge.y);
+      float aa=clamp(pixel,.001,.06);
+      float mortar=1.-smoothstep(.001,.004+aa,joint);
+      float bevel=1.-smoothstep(.001,.005+aa,abs(joint-.006));
+      vec2 id=tile-(part<2.?vec2(part,0.):vec2(0.,3.-part));
+      float grain=fract(dot(id,vec2(.1397,.6431)))-.5;
+      float fade=1.-smoothstep(.018,.09,pixel);
+      return bed*(1.+fade*(.21*grain-.38*mortar+.09*bevel));
+     }
      vec3 tone;
      if(style>25.5){
       float grade=style>28.5?style-28.:style-25.;
@@ -421,8 +442,8 @@ export class UrbanRoadCells {
   }
   candidates.sort((a,b)=>a.distance-b.distance);
   const batch=flatBatch();
-  for(const {road:r} of candidates.slice(0,16)){
-   const ring=roadRing(r,r.w,.06,this.bends);
+  for(const {road} of candidates.slice(0,16)){
+   const ring=roadRing(road,road.w,.06,this.bends),r=reviewedSurface(road);
    if(!ring||ring.some(p=>urbanDistance(p[0],p[1])>0))continue;
    const style=streetSurfaceStyle(r);
    // The full batch may overlap while the district finishes streaming.
@@ -472,7 +493,8 @@ export class UrbanRoadCells {
      batch.positions.length=batch.styles.length=batch.indices.length=0;
     };
     for(let index=start;index<Math.min(start+256,roads.length);index++){
-     const r=roads[index],ring=roadRing(r,r.w,.06,this.bends),style=streetSurfaceStyle(r);
+     const record=roads[index],ring=roadRing(record,record.w,.06,this.bends);
+     const r=reviewedSurface(record),style=streetSurfaceStyle(r);
      if(ring){const positions=r.walk?walk:drive,y=r.bridge?.16:r.walk?.071:.09;
       const lateral=streetProjection(r,style);
       const packedStyle=r.walk?pavementFinish(r,style):asphaltFinish(r,style)+32*streetWearBands(r,style);

@@ -1,5 +1,7 @@
 // Run after the paired junction, traffic and guide sign generators.
 import {writeFileSync} from 'node:fs';
+import {BENCHES} from '../tirana-neighbourhood/benchSites.mjs';
+import {TRANSIT_SITES} from '../tirana-street-life/transitSites.ts';
 import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {JUNCTION_NAMES} from './junctionNameData.mjs';
 import {GUIDE_SIGNS} from './guideSignsData.mjs';
@@ -8,7 +10,11 @@ import {clearNameSite} from './nameSiteClearance.mjs';
 import {signRoads} from './streetLabels.mjs';
 import {namedPublicWay,planStreetNames} from './streetNamePlan.mjs';
 
+// Keep the 12.6 cm flanged post socket clear of seating and transit
+// hardware. Only the authored mount can change, never the OSM waypoint.
 const fixtures=[
+  ...BENCHES.map(([,x,z,,width])=>({x,z,pad:Math.hypot(width/200,.42)+.14})),
+  ...TRANSIT_SITES.map(([,x,z,,kind])=>({x,z,pad:({shelter:1.96,post:.67,rack:1.34})[kind]+.14})),
   ...GUIDE_SIGNS.map(([,x,z])=>({x,z,pad:4})),
   ...URBAN_SIGNS.map(([,x,z])=>({x,z,pad:2.5}))
 ];

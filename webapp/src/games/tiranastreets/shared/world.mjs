@@ -1,3 +1,4 @@
+import {reviewFootprint} from '../../tirana-city-source/reviewedFootprints.mjs';
 import {CENTRAL_RELATION_SHELLS} from '../../tirana-city-source/centralRelationShells.mjs';
 import {pikLotiUpperParts} from '../../tirana-tabakeve/pikLotiVolume.mjs';
 import {petroGorenjeUpperParts} from '../../tirana-tabakeve/petroGorenjeUpperParts.mjs';
@@ -17,7 +18,8 @@ import {reviewedBuildingHeight} from '../../tirana-city-source/reviewedBuildingH
 import {VERIFIED_LANDMARK_HEIGHTS} from '../../tirana-city-source/verifiedLandmarkHeights.mjs';
 import {EAST} from '../../tirana-east/data.mjs';
 import {OSM_SOUTH_NEIGHBOUR_ROOF_INFILL} from '../../tirana-city-source/osmSouthNeighbourRoofInfill.mjs';
-export const WORLD=extendNeighbourhood(extendNeighbourhood(CENTRAL_WORLD,NEIGHBOURHOOD),EAST);
+const centre={...CENTRAL_WORLD,buildings:CENTRAL_WORLD.buildings.map(reviewFootprint)};
+export const WORLD=extendNeighbourhood(extendNeighbourhood(centre,NEIGHBOURHOOD),EAST);
 WORLD.graph=urbanTrafficGraph(WORLD.graph);
 // Keep rendering and collision on the same visual height; preserve raw source
 // provenance instead of changing or inventing an OSM measured-height tag.

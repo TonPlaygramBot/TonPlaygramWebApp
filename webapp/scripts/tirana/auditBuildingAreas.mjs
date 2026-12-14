@@ -7,8 +7,11 @@ import {WORLD as november} from '../../src/games/tiranastreets-november/shared/w
 import {WORLD as racing} from '../../src/games/kartroyale/racingWorld.mjs';
 import {bounds,signedArea} from '../../src/games/tirana-environment/roadSurfaceCore.mjs';
 
+import {FOOTPRINTS} from '../../src/games/tirana-city-source/reviewedFootprintData.mjs';
+import {compareArea,rings} from './areaIdentity.mjs';
+
 const source=JSON.parse(readFileSync(process.argv[2],'utf8'));
-const rings=b=>[b.p,...b.holes??[]];
+
 const area=polygon=>polygon.reduce((s,ring,i)=>s+(i?-1:1)*Math.abs(signedArea(ring)),0);
 const [left,top,right,bottom]=streets.bounds;
 const current=new Map(streets.buildings.map(b=>[String(b.id),b]));
@@ -22,17 +25,6 @@ for(const world of [november,racing]){
  }
 }
 
-// The order of OSM inner rings, winding direction and initial vertex may
-// change between assemblers. Never compare unordered bags of coordinates.
-function key(ring){
- const vs=ring.map(p=>p.join(','));
- let min=0;
- for(let i=1;i<vs.length;i++)if(vs[i]<vs[min])min=i;
- const reordered=[...vs.slice(min),...vs.slice(0,min)];
- const a=reordered.join(';'),b=[reordered[0],...reordered.slice(1).reverse()].join(';');
- return a<b?a:b;
-}
-const shape=([outer,...holes])=>[key(outer),...holes.map(key).sort()].join('|');
 const bins=new Map();
 function *cells(p){
  const [x,z,u,v]=bounds(p);
@@ -54,24 +46,31 @@ function classify(polygon){
  return 'separate';
 }
 
-const stats=()=>({exact:0,changed:0,overlap:0,separate:0});
-const counts={ways:stats(),relations:stats()},confirmed=[],queue=[];
+const stats=()=>({exact:0,precision:0,changed:0,overlap:0,separate:0});
+const counts={ways:stats(),relations:stats()},confirmed=[],revised=[],precisionOnly=[],queue=[];
 for(const [id,[tags,components,version]] of Object.entries(source)){
  for(const [index,polygon] of components.entries()){
   if(!polygon[0].every(([x,z])=>x>=left&&z>=top&&x<=right&&z<=bottom))continue;
   const component=components.length>1?id+'/'+index:id;
   const b=current.get(component);
-  const result=b?(shape(polygon)===shape(rings(b))?'exact':'changed'):classify(polygon);
+  const result=b?compareArea(polygon,b):classify(polygon);
   counts[id.startsWith('relation/')?'relations':'ways'][result]++;
   if(b?.reviewedCentralRelation){
    assert.equal(result,'exact',component);
    assert.equal(version,b.sourceVersion);
    for(const k of ['building','building:levels','height'])assert.equal(b.tags[k],tags[k],component);
    confirmed.push(component);
+  }else if(b?.footprintVersion){
+   assert.equal(result,'exact',component);
+   assert.equal(version,b.footprintVersion,component);
+   revised.push(component);
+  }else if(result==='precision'){
+   precisionOnly.push(component);
   }else if(result!=='exact'){
    queue.push({component,result,version,squareMetres:Math.round(area(polygon)),tags});
   }
  }
 }
 assert.equal(confirmed.length,4);
-console.log(JSON.stringify({buildings:current.size,counts,confirmed,queue},null,2));
+assert.deepEqual(new Set(revised),new Set(Object.keys(FOOTPRINTS)));
+console.log(JSON.stringify({buildings:current.size,counts,confirmed,revised,precisionOnly,queue},null,2));

@@ -80,6 +80,16 @@ export function rackIntersectsSegment(site,a,b,margin){
  }
  return true;
 }
+// Kavaja and citywide parking share one model envelope. The optional
+// height is the paving surface under a newly admitted site.
+export function rackFootprint([id,x,z,kind,capacity,yaw,surface]){
+  const shape=KAVAJA_RACK_SHAPES[kind];
+  const count=Math.min(shape.maxCount,Math.ceil(Number(capacity)/(kind==='stands'?2:1)));
+  const halfWidth=shape.halfWidth+(count-1)*shape.spacing/2,halfDepth=shape.halfDepth;
+  const radius=Math.hypot(halfWidth,halfDepth);
+  return {id:'node/'+id,x,z,yaw,surface,kind,count,capacity:Number(capacity),spacing:shape.spacing,halfWidth,halfDepth,radius,
+   source:'https://www.openstreetmap.org/node/'+id};
+}
 const nearBounds=(x,z,r,a,b)=>x>=Math.min(a[0],b[0])-r&&x<=Math.max(a[0],b[0])+r&&z>=Math.min(a[1],b[1])-r&&z<=Math.max(a[1],b[1])+r;
 export function kavajaRackPlacements(world,trees,excluded=()=>false,points=KAVAJA_RACK_POINTS){
  const roads=world.roads.filter(r=>r.name==='Rruga e Kavajës'&&!r.walk&&!r.bridge&&!r.tunnel);
@@ -92,11 +102,8 @@ export function kavajaRackPlacements(world,trees,excluded=()=>false,points=KAVAJ
   // Racks follow a canonical roadway tangent; the exact surveyed fixture azimuth
   // is not in OSM. Each Sheffield-style stand is visually used from both sides.
   const yaw=Math.atan2(nearest.a[1]-nearest.b[1],nearest.b[0]-nearest.a[0]);
-  const count=Math.min(shape.maxCount,Math.ceil(Number(capacity)/(kind==='stands'?2:1)));
-  const halfWidth=shape.halfWidth+(count-1)*shape.spacing/2,halfDepth=shape.halfDepth;
-  const radius=Math.hypot(halfWidth,halfDepth);
-  const site={id:'node/'+id,x,z,yaw,kind,count,capacity:Number(capacity),spacing:shape.spacing,halfWidth,halfDepth,radius,
-   source:'https://www.openstreetmap.org/node/'+id};
+  const site=rackFootprint([id,x,z,kind,capacity,yaw]);
+  const {radius}=site;
   if(excluded(x,z,radius+.3))return [];
   if(world.roads.some(r=>{
    const m=r.w*.5+(r.walk?.27:.48);

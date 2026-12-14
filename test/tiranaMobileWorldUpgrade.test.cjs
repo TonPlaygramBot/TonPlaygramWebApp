@@ -28,6 +28,7 @@ test('a 120 FPS cap on a healthy 60 Hz display does not downgrade quality',()=>{
 const upper=load('tirana-neighbourhood/upperFacade.ts');
 const wallWindows=require('../webapp/src/games/tirana-neighbourhood/wallWindows.mjs');
 const surfaces={
+ './partyWalls.mjs':require('../webapp/src/games/tirana-neighbourhood/partyWalls.mjs'),
  '../tirana-environment/buildingSurfaceUV.mjs':require('../webapp/src/games/tirana-environment/buildingSurfaceUV.mjs'),
  '../tirana-city-source/reviewedBuildingHeights.mjs':require('../webapp/src/games/tirana-city-source/reviewedBuildingHeights.mjs'),
  './buildingAppearance':{resolveExterior:b=>b,sourceBuildingColour:()=>new T.Color(.7,.7,.7),windowRows:()=>[]},

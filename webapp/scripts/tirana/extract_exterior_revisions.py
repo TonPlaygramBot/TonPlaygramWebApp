@@ -23,7 +23,7 @@ def main(path):
         'node', '--input-type=module', '-e', """
         import {NEIGHBOURHOOD} from './src/games/tirana-neighbourhood/data.mjs';
         console.log(JSON.stringify(NEIGHBOURHOOD.buildings.filter(b =>
-           /^\\d+$/.test(b.id) && !b.holes?.length && !b.tags?.construction &&
+           /^\\d+$/.test(b.id) && !b.footprintVersion && !b.holes?.length && !b.tags?.construction &&
            b.tags?.building !== 'construction'
         ).map(b => [b.id, b.tags, b.p])));
         """

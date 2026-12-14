@@ -409,11 +409,11 @@ function planter({body,trim,variant,close}:Kit){
  }
 }
 
-function terrace(index:number,close:boolean){
+function terrace(index:number,close:boolean,shade=true){
  const variant:Finish=index===1?1:index===2?2:0;
  const kit={body:new Surface(),trim:new Surface(),variant,close};
  const {body,trim}=kit;
- parasol(kit);
+ if(shade)parasol(kit);
  table(kit);
  for(const side of [-1,1]){
   chair(kit,side);
@@ -427,6 +427,7 @@ function terrace(index:number,close:boolean){
  return {body:body.geometry(),trim:trim.geometry()};
 }
 
+export function coveredCafeGeometry(){return terrace(0,false,false);}
 export function cafeCloseGeometry(variant=0){return terrace(variant,true);}
 export function cafeMidGeometry(variant=0){return terrace(variant,false);}
 

@@ -238,3 +238,10 @@ export const SQUARE_GARDEN_TREES = [
   seed: id % 65521, height: 7 + (id % 4), crown: 4 + (id % 5) * .4,
   dimensionsAccuracy: 'estimated', speciesAccuracy: 'generic-canopy'
 }));
+
+// OSM national flagpoles. Original source coordinates and tagged heights in metres.
+// Cloth width is a visual estimate, not a surveyed dimension.
+export const SQUARE_FLAGS = [
+  { id: 10039390126, x: 5.13, z: -177.14, height: 30, width: 7.5 },
+  { id: 13137818893, x: -6.6, z: -34.26, height: 17, width: 4.5 }
+];

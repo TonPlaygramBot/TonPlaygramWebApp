@@ -38,3 +38,14 @@ node webapp/scripts/tirana/compileTerraces.mjs /tmp/tirana-terraces.json
 node --test test/tiranaDistrictTerraces.test.mjs
 npm run test:navigation --prefix webapp -- coffeeCounters.navigation OutdoorCafeLayer OutdoorCafeModel ShopAwnings
 ```
+
+### Wall awnings and table parasols
+
+The same door index tracks the visible forward reach of the standard shop and
+regional café awnings. For a table within 75 cm of its host awning in plan,
+the client keeps the deck, paired seats and drink service but omits the
+parasol. The 75 cm envelope allows for the width of the cloth at awning
+height, slope and deck offset. It is a rendering clearance. The sheltered
+geometry is shared and loaded on demand. It stays visible across the LOD
+transition so a distant parasol does not pop back through the wall canopy.
+The source seating positions and pedestrian clearance are unchanged.

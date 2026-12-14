@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {clockStone,clockUVs} from './ClockFinish';
 import {museumDistanceMaterial,museumFinish,museumMaterial,museumTile} from './MuseumFinish';
 import {landmarkNearDistance} from './landmarkVisibility.mjs';
 import {buildNativeModel, MATERIALS} from './nativeModels.mjs';
@@ -37,6 +38,7 @@ export class NativeLandmarkLayer {
   private disposed = false;
   private racing = false;
   private battery = false;
+  private clockTile?:THREE.DataTexture;
   private museumTile?:THREE.DataTexture;
   private museumDistance?:THREE.MeshStandardMaterial;
   constructor(readonly locations: readonly NativeLandmark[]) {
@@ -57,7 +59,12 @@ export class NativeLandmarkLayer {
           const bronze = part.material === 'bronze';
           const sculpture = l.id === 'skanderbeg' && (bronze || part.material === 'pale');
           const museum = l.id === 'museum';
-          const key = sculpture || museum ? l.id + ':' + part.material : part.material;
+          const shaft = l.id === 'clock' && part.material === 'stone';
+          const key = sculpture || museum || shaft ? l.id + ':' + part.material : part.material;
+          if (shaft && !materials.has(key)) {
+            this.clockTile ??= clockStone();
+            materials.set(key, new THREE.MeshStandardMaterial({map:this.clockTile, color:0xdac3a9, roughness:.89}));
+          }
           if (museum && !materials.has(key)) {
             this.museumTile ??= museumTile();
             materials.set(key,museumMaterial(part.material,this.museumTile));
@@ -68,6 +75,7 @@ export class NativeLandmarkLayer {
           const geometry = new THREE.BufferGeometry();
           geometry.setAttribute('position', new THREE.Float32BufferAttribute(part.positions, 3));
           geometry.setAttribute('normal', new THREE.Float32BufferAttribute(part.normals, 3));
+          if (shaft) geometry.setAttribute('uv',clockUVs(part));
           if (museum) museumFinish(geometry,part,detail === 'far');
           if (sculpture) geometry.setAttribute('color', sculptureFinish(part.positions, part.normals, bronze));
           geometry.computeBoundingBox();
@@ -112,6 +120,7 @@ export class NativeLandmarkLayer {
     });
     geos.forEach(g => g.dispose());
     materials.forEach(m => m.dispose());
+    this.clockTile?.dispose();
     this.museumTile?.dispose();
     this.museumDistance?.map?.dispose();
     this.group.clear();

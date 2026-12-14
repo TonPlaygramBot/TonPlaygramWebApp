@@ -109,8 +109,11 @@ it('serves the full renderer only, excludes track incursions and retains the com
     }
     expect(sites).toHaveLength(185);
     expect(new Set(sites.map(t=>t.id)).size).toBe(117);
-    // 363 reviewed base windows and 6 in the updated nine-storey block, including Manna.
-    expect(layer.group.userData).toMatchObject({coffeeCounters:102,foodWindows:369});
+    // No second parasol through Roma's awning. Keep the table and both seats.
+    expect(sites.find(t=>t.id==='node/9124938763')?.underAwning).toBe(true);
+    expect(sites.find(t=>t.id==='node/7791466843')?.underAwning).toBe(false);
+    // Withhold Luara and Grand Cafe, add the Delijorgji pastry display.
+    expect(layer.group.userData).toMatchObject({coffeeCounters:101,foodWindows:368});
     layer.update(0,store);
     const counter=layer.group.getObjectByName('Espresso counter') as T.InstancedMesh;
     expect(counter.count).toBeGreaterThan(0);

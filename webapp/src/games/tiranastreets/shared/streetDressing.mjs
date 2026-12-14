@@ -122,7 +122,7 @@ for (const s of SIGNALS)
 export const STREET_PROPS = candidates.filter(keepStreetObject);
 export const streetPropCandidates = () => candidates.flatMap(p => {
   const size = dimensions[p.name];
-  return size ? [{...p, radius:Math.hypot(...size)}] : [];
+  return size ? [{...p, halfWidth:size[0], halfDepth:size[1], radius:Math.hypot(...size)}] : [];
 });
 export const STREET_SOLIDS = [];
 for (const p of STREET_PROPS) {

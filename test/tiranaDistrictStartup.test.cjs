@@ -23,6 +23,7 @@ test.before(async()=>{
  wallWindows=await import('../webapp/src/games/tirana-neighbourhood/wallWindows.mjs');
  urbanDaylight=await import('../webapp/src/games/tirana-environment/urbanDaylight.mjs');
  facadeDeps={
+  './partyWalls.mjs':await import('../webapp/src/games/tirana-neighbourhood/partyWalls.mjs'),
   '../tirana-environment/buildingSurfaceUV.mjs':await import('../webapp/src/games/tirana-environment/buildingSurfaceUV.mjs'),
   '../tirana-city-source/reviewedBuildingHeights.mjs':await import('../webapp/src/games/tirana-city-source/reviewedBuildingHeights.mjs'),
   './siteFormwork':load('tirana-neighbourhood/siteFormwork.ts',{three:T,'../tirana-city-source/sourceCore.mjs':{}}),

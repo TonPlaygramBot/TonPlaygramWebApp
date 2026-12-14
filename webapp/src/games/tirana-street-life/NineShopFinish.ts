@@ -113,6 +113,24 @@ export function finishNineShop(site:Storefront,model:Model){
  rail.color=bg;
  sign.bg=code(bg);sign.fg=code(fg);sign.arcade=use;
  sign.s[1]=.405;
+ // February 2026 Panoramax views 1044f71a and b2dacee3 show a
+ // recessed dark face, pale stone piers and a slim lit lintel. Keep
+ // these inside this tenant's jambs and off the adjacent shopfronts.
+ if(site.id==='commercial-frontage/node/4568877869'&&site.name==='PizzArte'&&site.shallowMount){
+   sign.plain=true;
+   const trim=model.trim??=[];
+   const pier=Math.min(.245,w*.05);
+   for(const side of [-1,1]){
+     const x=side*(w-pier)*.5;
+     trim.push({shape:'box',color:0xe3dfd6,p:[x,1.734,.182],s:[pier,3.4,.172]});
+     trim.push({shape:'box',color:0xc4bfb3,p:[x,.16,.19],s:[pier,.24,.182]});
+     trim.push({shape:'box',color:0xb9b5ad,p:[x-side*pier*.45,1.788,.272],s:[.018,3.02,.012]});
+   }
+   trim.push({shape:'box',color:0x282726,p:[0,2.88,.181],s:[w*.74,.14,.07]});
+   trim.push({shape:'box',color:0xffedcb,p:[0,2.835,.223],s:[w*.71,.033,.018]});
+   sign.s[0]=w*.8;
+   return;
+ }
  const monCheri=site.id==='node/7791466843';
  if(monCheri){
   // Keep the round red plaque on the charcoal panel even when the
@@ -121,7 +139,7 @@ export function finishNineShop(site:Storefront,model:Model){
   sign.s[0]=.735;sign.s[1]=.735;sign.p[1]=3.31;
   rail.p[1]=3.29;rail.s[1]=.87;
  }
- if(site.id==='node/4357686092'||site.id==='commercial-frontage/node/4568877869')sign.plain=true;
+ if(site.id==='node/4357686092')sign.plain=true;
  if(site.id==='node/5590861421'){
    rail.color=0xe4dfd9;sign.bg='#f5f2ec';sign.plain=true;
  }

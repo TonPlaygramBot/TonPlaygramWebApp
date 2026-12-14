@@ -6,14 +6,15 @@ import { auditInventory } from './tirana-street-coverage.mjs';
 import { asphaltFinish } from '../webapp/src/games/tirana-environment/asphaltWear.mjs';
 import { pavementFinish } from '../webapp/src/games/tirana-environment/pavementFinish.mjs';
 import { generatedPavingRing } from '../webapp/src/games/tirana-environment/roadSurfaceCore.mjs';
-import { streetProjection, streetSurfaceStyle } from '../webapp/src/games/tirana-neighbourhood/streetCorridorMaterial.mjs';
+import { reviewedSurface, streetProjection, streetSurfaceStyle } from '../webapp/src/games/tirana-neighbourhood/streetCorridorMaterial.mjs';
 
 export function auditSurfaces(world) {
   const { totals } = auditInventory(world);
   const changed = [];
   const byFinish = { asphalt: {}, paths: {}, left: {}, right: {} };
   let plainBefore = 0, plainAfter = 0, rendered = 0;
-  for (const road of world.roads) {
+  for (const source of world.roads) {
+    const road = reviewedSurface(source);
     if (road.bridge || road.tunnel || !(road.w > 0)) continue;
     rendered++;
     const base = streetSurfaceStyle(road);
@@ -31,7 +32,7 @@ export function auditSurfaces(world) {
       const apron = streetSurfaceStyle(road,true);
       const left = pavementFinish(road,apron,false), right = pavementFinish(road,apron,true);
       if (left !== apron || right !== apron) {
-        const ring = generatedPavingRing(road);
+        const ring = generatedPavingRing(source);
         const projection = streetProjection(road,apron);
         if (ring && projection) {
           // A reviewed asymmetric donor can omit one or both sides.
@@ -41,7 +42,7 @@ export function auditSurfaces(world) {
         }
       }
     }
-    if (upgraded) changed.push(road);
+    if (upgraded) changed.push(source);
   }
   function stats({inputRows,uniqueSegments,distinctStreetLabels,cells}) {
     return {inputRows,uniqueSegments,distinctStreetLabels,cells};
