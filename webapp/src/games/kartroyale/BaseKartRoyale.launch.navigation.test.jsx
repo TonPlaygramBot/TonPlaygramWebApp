@@ -9,7 +9,7 @@ vi.mock('./simulation.mjs',async importOriginal=>{
 vi.mock('./renderer',()=>({KartRenderer:class{
  constructor(_host,onFrame,onFinish){harness.game=this;this.input={};this.combatInput={reload:false};this.onFrame=onFrame;this.onFinish=onFinish;}
  load=vi.fn(async()=>{});setColor=vi.fn();setKart=vi.fn();setQuality=vi.fn();setRoadWeather=vi.fn();setCameraMode=vi.fn();
- setRearView=vi.fn();playLocalReplay=vi.fn(()=>true);stopLocalReplay=vi.fn();
+ setDrivingLine=vi.fn();setRearView=vi.fn();playLocalReplay=vi.fn(()=>true);stopLocalReplay=vi.fn();
  startSectorPractice=vi.fn(()=>true);endSectorPractice=vi.fn();
  networkInput=vi.fn(()=>this.input);networkState=vi.fn();showGarage=vi.fn();startLocal=vi.fn();followCircuitPace=vi.fn();enableLapGhost=vi.fn();startCaptainDuel=vi.fn();startFirstBattleCareer=vi.fn();startDriftBattleCareer=vi.fn();startCombatRace=vi.fn();queueRecovery=vi.fn();queueCombatReload=vi.fn();queueCombatPulse=vi.fn();pause=vi.fn();clearInput=vi.fn(()=>{this.input={};this.combatInput={reload:false};});destroy=vi.fn();
 }}));
@@ -491,5 +491,23 @@ it('holds rear view alongside the pedals, clears it on pause and keeps the finis
   expect(host.querySelector('.rr-branch-replay')).toBeNull();
   expect(host.querySelector('.kr-local-replay-button')).not.toBeNull();
   expect(JSON.stringify(localStorage)).toBe(stored);
+ }finally{await act(async()=>root.unmount());host.remove();localStorage.clear();}
+});
+
+it('persists the local racing line and allows changing it during a paused AI race',async()=>{
+ localStorage.clear();
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ const choices=()=>host.querySelectorAll('[aria-label="Racing line"] button');
+ try{
+  await act(async()=>root.render(<BaseKartRoyale/>));
+  expect(choices()[1].getAttribute('aria-pressed')).toBe('true');
+  await act(async()=>choices()[2].click());
+  expect(localStorage.getItem('racingRoyal.drivingLine')).toBe('full');
+  await act(async()=>host.querySelector('.rr-local-launch').click());
+  expect(harness.game.setDrivingLine).toHaveBeenCalledWith('full');
+  await act(async()=>host.querySelector('[aria-label="Pause menu"]').click());
+  await act(async()=>choices()[0].click());
+  expect(harness.game.setDrivingLine).toHaveBeenLastCalledWith('off');
+  expect(localStorage.getItem('racingRoyal.drivingLine')).toBe('off');
  }finally{await act(async()=>root.unmount());host.remove();localStorage.clear();}
 });

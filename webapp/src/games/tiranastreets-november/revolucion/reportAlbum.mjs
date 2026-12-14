@@ -3,7 +3,7 @@ import { stories } from './reportage.mjs';
 // No profile data, camera permission, uploads, or writes to story saves.
 // Keep the highest scoring two-frame spread for each neighbourhood.
 export const albumKey='tirana27.revolucion.press.v1';
-const validImage=s=>typeof s==='string' && s.length<=56000 &&
+export const validImage=s=>typeof s==='string' && s.length<=56000 &&
   /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(s);
 
 export function readAlbum(storage) {
@@ -35,8 +35,13 @@ function thumbnail(source) {
     if (!ctx) return '';
     const w=source.width*scale,h=source.height*scale;
     ctx.drawImage(source,(stamp.width-w)/2,(stamp.height-h)/2,w,h);
-    const image=stamp.toDataURL('image/jpeg',.76);
-    return validImage(image) ? image : '';
+    // A detailed street at dusk can exceed the save cap on some devices.
+    // Retain both frames by retrying once at a smaller JPEG quality.
+    for (const quality of [.76,.52]) {
+      const image=stamp.toDataURL('image/jpeg',quality);
+      if (validImage(image))return image;
+    }
+    return '';
   } catch { return ''; }
 }
 

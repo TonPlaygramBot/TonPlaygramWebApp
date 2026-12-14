@@ -1095,6 +1095,12 @@ export default function AirHockey3D({
       const fittedSize = model.table.boundingBox.getSize(new THREE.Vector3());
       venue = installTonPlayGramArena(scene, renderer, {
         game: 'Air Hockey',
+        readout(show) {
+          const { left, right } = scoreRef.current;
+          const done = gameOverRef.current;
+          show(done && left > right ? 'WIN' : 'YOU', left,
+            done && right > left ? 'WIN' : 'RIVAL', right, left === right ? -1 : left > right ? 0 : 1);
+        },
         radius: PLAYFIELD.h * 0.95,
         unitsPerMetre: -model.table.boundingBox.min.y / 0.8,
         tableSize: [fittedSize.x, fittedSize.z],

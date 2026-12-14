@@ -8,6 +8,8 @@ export type RoyaleWalkGuide={
  trail?:{points:{x:number;z:number}[];meters:number;next:{degrees:number;meters:number}|null};
 };
 export type RoyaleZoneBrief={cutoff?:number|null;phase:'waiting'|'closing'|'final'|'showdown-wait'|'showdown';seconds:number;final:{x:number;z:number;radius:number};outside:boolean;roundSeconds?:number;walk?:RoyaleWalkGuide|null};
+export type RoyaleAlly={id:string;health:number;x:number;z:number;y:number;
+ intent:string;effort:string;stamina:number;blocked:boolean};
 export class RoyaleMatch3D{
  constructor(sim:StreetSimulation,anchor:{x:number;z:number},options?:{seatCount?:number;avatars?:readonly string[];openingSeconds?:number;zoneSeed?:number;mode?:'solo'|'duo'});
  onPlayerEliminatedBy?:(bot:NPC)=>void;
@@ -15,5 +17,5 @@ export class RoyaleMatch3D{
  cueAlly():boolean;
  zone():{x:number;z:number;radius:number;anchorX:number;anchorZ:number};
  zoneBrief():RoyaleZoneBrief;
- snapshot():{trail:import('./royaleTrail.mjs').RoyaleTrailView;relay:import('./royaleRelay.mjs').RoyaleRelayView|null;relayCount:number;relayShares:number;mode:'solo'|'duo';ally:{id:string;health:number;x:number;z:number}|null;allyCue:{canCall:boolean;active:boolean;cooldown:number}|null;opponentsRemaining:number;remaining:number;result:string|null;winnerId:string|null;playerEliminated:boolean;playerExit:'rival'|'zone'|null;elapsed:number};
+ snapshot():{trail:import('./royaleTrail.mjs').RoyaleTrailView;relay:import('./royaleRelay.mjs').RoyaleRelayView|null;relayCount:number;relayShares:number;mode:'solo'|'duo';ally:RoyaleAlly|null;allyCue:{canCall:boolean;active:boolean;cooldown:number}|null;opponentsRemaining:number;remaining:number;result:string|null;winnerId:string|null;playerEliminated:boolean;playerExit:'rival'|'zone'|null;elapsed:number};
 }

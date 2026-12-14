@@ -63,6 +63,7 @@
 .tsc-circuit-preview strong {display:block;font-size:15px;line-height:1.25;margin:3px 0 7px}
 .tsc-circuit-preview span,.tsc-circuit-rush,.tsc-circuit-record,.tsc-circuit-receipt strong,.tsc-circuit-progress,.tsc-circuit-progress b,.tsc-circuit-receipt li {display:flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums}
 .tsc-circuit-preview span {font-size:11px;line-height:1.7;color:#d6e6e3}
+.tsc-circuit-preview .tsc-circuit-late {color:#ffd59f;font-weight:700}
 .tsc-circuit-preview svg:not(.tsc-circuit-map) {color:#8fc3c0;flex:none}
 .tsc-circuit-credit {font-size:9px;color:#a6c4c7}
 .tsc-circuit-line {margin:9px 0;font-size:12px;line-height:1.55;color:#e4f1ed}
@@ -93,3 +94,9 @@
 .tsc-circuit-progress b {font-weight:600;color:#ffd5a0}
 .tsc-circuit-progress b[data-rush=earned] {color:#bbecaa}
 @media(max-width:380px){.tsc .tsc-circuit-select button {font-size:11px}.tsc-circuit-preview{gap:8px}.tsc-circuit-preview strong {font-size:14px}.tsc .tsc-circuit-itinerary li button {font-size:10px;gap:4px}}
+
+.tsc-circuit-mode {grid-template-columns:repeat(2,minmax(0,1fr));margin-top:9px}
+.tsc .tsc-circuit-mode button[aria-pressed=true] {background:#254659;border-color:#76bada;color:#dcf5ff}
+.tsc-circuit-forecast {font-size:11px;color:#ffe7c7;font-variant-numeric:tabular-nums}
+.tsc-circuit-itinerary li small {display:block;color:#a7c2cc;font-size:10px;line-height:1.35}
+.tsc-circuit-itinerary li span {min-width:0;overflow-wrap:anywhere}

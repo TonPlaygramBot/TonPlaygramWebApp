@@ -25,20 +25,41 @@ function shortest(mode,from,pending,depot) {
   return best;
 }
 
+const speedFor=mode=>mode==='walk'?4.1:8.3;
+const handlingFor=mode=>mode==='walk'?7:16;
+
+// Both options use the same directed distance table. Smoothest travel is
+// never guaranteed. This forecast only compares contracts at the depot.
+function forecast(mode,order,urgent) {
+  const expressIndex=order.indexOf(urgent);
+  const toRush=distance(mode,order.slice(0,expressIndex+1));
+  const metres=distance(mode,order);
+  const estimate=(length,handled)=>Math.ceil(length/speedFor(mode))+handlingFor(mode)*handled;
+  return Object.freeze({order,metres,
+    rushArrival:estimate(toRush,expressIndex-1),
+    finish:estimate(metres,order.length-2)});
+}
+
 function define(id,label,parcel,mode,depot,drops,urgent) {
   const plan=shortest(mode,depot,drops,depot);
-  const speed=mode==='walk'?4.1:8.3;
-  const limit=Math.ceil(plan.metres/speed)+drops.length*(mode==='walk'?7:16)+15;
+  const speed=speedFor(mode);
+  const limit=Math.ceil(plan.metres/speed)+drops.length*handlingFor(mode)+15;
   const rushLimit=Math.ceil(metres(mode,depot,urgent)/speed)+ (mode==='walk'?22:36);
   const order=Object.freeze([depot,...plan.ids]);
-  return Object.freeze({id,label,parcel,mode,depot,urgent,order,rushLimit,limit,
+  const after=shortest(mode,urgent,drops.filter(id=>id!==urgent),depot);
+  const express=forecast(mode,Object.freeze([depot,urgent,...after.ids]),urgent);
+  const shortestTrip=forecast(mode,order,urgent);
+  return Object.freeze({id,label,parcel,mode,depot,urgent,order,rushLimit,limit,express,shortestTrip,
     metres:plan.metres,base:Math.round(110+plan.metres/15),rush:30+10*drops.length});
 }
 
 export const DISTRICT_CIRCUITS=Object.freeze([
   define('avenue','Boulevard','Concert passes','walk','square',['center','rinia','pyramid'],'pyramid'),
   define('market','Pazari i Ri','Market hampers','drive','pazari',['tabaket','east','mother','lana'],'east'),
-  define('crosscity','Across Tirana','Exhibition prints','drive','blloku',['delvina','kavaja','zogu','square','pyramid'],'zogu')
+  define('crosscity','Across Tirana','Exhibition prints','drive','blloku',['delvina','kavaja','zogu','square','pyramid'],'zogu'),
+  define('eastside','Njësia 2','Café supplies','drive','todi',['petro','ali','xhani'],'xhani'),
+  define('northwest','Don Bosko','Pastry boxes','drive','agon',['bosko','vokshi','durres','kavajaW'],'vokshi'),
+  define('south','Komuna','Flower baskets','drive','komuna',['medar','kristo','sami','myslym'],'kristo')
 ]);
 const catalog=new Map(DISTRICT_CIRCUITS.map(c=>[c.id,c]));
 export const circuitStop=id=>stops.get(id);
@@ -74,9 +95,9 @@ export function normalizeCircuitJob(job) {
     splits:[...job.splits],time:job.stage?job.time:0,condition:job.stage?job.condition:100};
 }
 
-export function beginCircuit(id) {
+export function beginCircuit(id,expressFirst=false) {
   const circuit=catalog.get(id);
-  return circuit?{kind:'circuit',circuit:id,stops:[...circuit.order],stage:0,splits:[],time:0,condition:100}:null;
+  return circuit?{kind:'circuit',circuit:id,stops:[...(expressFirst?circuit.express.order:circuit.order)],stage:0,splits:[],time:0,condition:100}:null;
 }
 
 export function circuitBill(data,circuit) {
@@ -111,7 +132,7 @@ export function circuitChoices(job) {
   const current=distance(mode,job.stops,from);
   return job.stops.map((id,i)=>{
     const alternative=i>job.stage&&i<job.stops.length-1?reroute(job,id):undefined;
-    return {stop:stops.get(id),split:job.splits[i-1],
+    return {stop:stops.get(id),split:job.splits[i-1],leg:i?metres(mode,job.stops[i-1],id):null,
       delta:alternative?distance(mode,alternative,from)-current:null};
   });
 }

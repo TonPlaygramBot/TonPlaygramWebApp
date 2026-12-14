@@ -23,3 +23,15 @@ npm run test:navigation --prefix webapp -- ShopPavingLayer --minWorkers=1 --maxW
 ```
 
 For visual checks, use the game camera at (313, 2.3, −142) facing (342, 0.6, −150) and a 58 degree vertical field of view. Look for joints by the shop windows and a continuous verge at the adjacent cycling lane.
+
+## Door landings and terrace levels
+
+A second offline pass adds a short landing where the frontage has no emitted road connection. Each polygon must retain its own entrance, with a clear 68 cm centre strip at three sample depths and at least 95 cm of reach. The same building, road, path, park, tree, water, parking, boundary and neighbour exclusions apply. The landing ends in front of the store. A nearby outdoor seating record can extend it up to 6.2 m from the facade. A landing alone makes no claim that the remaining way to a particular road is walkable.
+
+The December 2026 build retains all 1,806 original road connections and adds 898 such landings in the 3,232 eligible source frontages. Across both datasets, 364 distinct street names are recorded. Unresolved frontages keep their existing ground. The three procedural finishes share one geometry and shader. The narrow transverse border, brick pattern, terrazzo or limestone are artistic choices assigned by block.
+
+The same generator identifies 330 possible terracotta pots at the outer jamb of a window. The square around each pot must lie inside the paved patch, away from the centre of the entrance, planting wells, benches and street fixtures. The shared layer then excludes competing counters and tables. The unblocked street view admits 305 placements. Distance caps are 24 per view or eight on battery, in one additional instanced batch. Racing omissions apply to the pad and its pot as a unit.
+
+Near tables the renderer samples the actual ramp triangles and the game's sidewalk profile under the platform. It uses one height for the chairs, parasol, deck and seated visitors. In the unblocked city this raises 74 of 258 groups above their previous level. All placement checks run when generating the data or creating the scene. The existing collision, pedestrian navigation and vehicle rules are unchanged.
+
+For regression checks run the commands above and inspect Mulliri at (−151.502, 314.095), Bar Kafe Moni at (462.41, −159.523) and New Bulevard at (−149.564, −984.139). The shared game map and the terrace record are the location sources. No street photography was added.

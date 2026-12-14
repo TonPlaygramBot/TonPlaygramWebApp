@@ -123,3 +123,13 @@ Chess, Checkers, Murlan and Ludo use the chair profiles for colour themes. Four 
 Ludo fits the imported model inside an unscaled board parent so a change of table cannot scale the dice or pieces. Checkers keeps the underframe away from the players' legs. Its fixture uses the active floor and rail heights, two skinned actors and 8 mm clearance in game coordinates. The checks cover the four procedural profiles and an imported mesh fixture. Remote chair and table models vary in shape and have not all been visually verified. Domino's standalone furniture and the surfaces of the cue sports keep their separate geometry.
 
 Run `node --test --test-isolation=none test/arenaFurniture.node.mjs test/checkersTableClearance.node.mjs test/boardArenaLoading.node.mjs test/murlanArenaLightingLifecycle.node.mjs` to check dimensions, directional support, material edits, board persistence, actor clearance and cleanup.
+
+## Match displays on the arena ribbons
+
+Twelve WebGL hosts supply a small `readout(show)` callback. It reads the current public match data before a visible frame. The two panels use the fourth row of the existing ribbon texture. They face the main camera axes on the upper tier and the diagonal views on the lower tier. The sponsor artwork and TPG icon remain separate. Games without a callback and the gallery layout keep their original branding.
+
+- Air Hockey, Table Tennis, Snooker and Albanian 61 Pool show points. Table Tennis highlights service and switches to games won at match end. Other Pool variants indicate the turn. Practice and replay can replace the live labels.
+- Chess, Checkers and Four in Row show turns and results. Snake & Ladder shows the active tile. Ludo counts pieces home.
+- Domino and Murlan show the active seat and remaining hand size. Texas Hold’em shows the hand number and stage. The panels receive no card identities.
+
+The renderer skips canvas painting and texture upload for unchanged values. The callback shares the existing render and disposal hooks. Run `npm run test:navigation --prefix webapp -- arenaReadout tonPlayGramArena` to check seat mapping, replay, scoring, cached draws, hidden arenas and cleanup.

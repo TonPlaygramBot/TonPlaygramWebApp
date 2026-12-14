@@ -14,6 +14,7 @@ export function RelayReadout({relay,player,driving}:Props){
  return <div className="tsc-royale-relay">
   <strong>RELAY {relay.stage}/3{!relay.claimed&&' · '+relay.seconds+'s'}</strong>
   <span>{status}</span>
+  {!relay.claimed&&relay.shareReady!=null&&<span>{relay.shareReady?'ALLY LINKED':'ALLY NOT LINKED'}</span>}
   {relay.near&&!relay.claimed&&<progress aria-label="Securing relay" max={1} value={relay.progress}/>}
  </div>;
 }

@@ -186,3 +186,34 @@ it('seats two citizens with stable hips, idle motion and no extra asset requests
  layer.dispose();layer.dispose();
  expect(dispose).toHaveBeenCalledTimes(1);
 });
+
+it('guests take turns speaking, change wardrobe by venue and respect motion preferences',async()=>{
+ const [glb,a,b]=await Promise.all([originalFurniture(),citizen(0),citizen(1)]);
+ vi.spyOn(GLTFLoader.prototype,'loadAsync').mockResolvedValueOnce(glb)
+  .mockResolvedValueOnce(a).mockResolvedValueOnce(b);
+ const reduced={matches:false};
+ vi.stubGlobal('matchMedia',()=>reduced);
+ const layer=new OutdoorCafeLayer([sites[0],{...sites[1],x:50,deckLevel:.237}],true);
+ try{
+  layer.update(viewer,false);await Promise.resolve();
+  const guests=layer.group.getObjectByName('Terrace · seated guests')!;
+  const [left,right]=guests.children;
+  const arms=[left.getObjectByName('LeftForeArm')!,right.getObjectByName('RightForeArm')!];
+  const idle=arms.map(bone=>bone.quaternion.clone());
+  const jacket=left.getObjectByName('Wolf3D_Outfit_Top') as T.SkinnedMesh<T.BufferGeometry,T.MeshStandardMaterial>;
+  const color=jacket.material.color.getHex(),speakers=new Set<number>();
+  for(let frame=0;frame<110;frame++){
+   layer.time(frame*.1);
+   const active=arms.map((b,i)=>b.quaternion.angleTo(idle[i])>.025);
+   expect(active.filter(Boolean).length).toBeLessThanOrEqual(1);
+   if(active.some(Boolean))speakers.add(active.indexOf(true));
+  }
+  expect(speakers.size).toBe(2);
+  reduced.matches=true;layer.time(12);
+  expect(arms.every((b,i)=>b.quaternion.angleTo(idle[i])<1e-6)).toBe(true);
+  layer.update({x:50,z:0},false);
+  expect(guests.position.y).toBeCloseTo(.237,4);
+  expect(jacket.material.color.getHex()).not.toBe(color);
+  expect(guests.children[0]).toBe(left);
+ }finally{layer.dispose();vi.unstubAllGlobals();}
+});

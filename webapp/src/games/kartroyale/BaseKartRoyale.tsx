@@ -52,6 +52,8 @@ import {readBattleCareer,saveBattleCareer} from './kartBattleCareer.mjs';
 import { KartAudio } from './audio';
 import {LapReplay} from './LapReplay';
 import {RearView} from './RearView';
+import {DrivingLineControl,drivingLineKey,readDrivingLine} from './DrivingLineControl';
+import type {LineMode} from './drivingLine.mjs';
 import type {RecordedLap} from './ghostLap.mjs';
 import {SectorHud,PracticeReport,type Attempt} from './SectorChallenge';
 import {KartRadar} from './KartRadar';
@@ -217,6 +219,12 @@ export default function KartRoyale({
     }
   });
   const [practice,setPractice]=useState<Attempt|null>(null);
+  const [lineMode,setLineMode]=useState(readDrivingLine);
+  const selectLine=(choice:LineMode)=>{
+    setLineMode(choice);
+    if(screen==='race'&&regular.current&&!session)engine.current?.setDrivingLine(choice);
+    try { localStorage.setItem(drivingLineKey,choice); } catch {}
+  };
   const [lapGhost, setLapGhost] = useState(() => {
     try { return localStorage.getItem('racingRoyal.lapGhost') === 'on'; }
     catch { return false; }
@@ -757,6 +765,7 @@ export default function KartRoyale({
     else {
       engine.current.startLocal(trackId,LOCAL_RACING_DIFFICULTY,false);
       engine.current.followCircuitPace(entry);
+      engine.current.setDrivingLine(lineMode);
       if(lapGhost)engine.current.enableLapGhost();
     }
   };
@@ -1026,6 +1035,7 @@ export default function KartRoyale({
                   </div>
                   <CircuitTools track={track} entry={entry} weather={roadWeather} count={TRACKS.length}
                     browse={()=>setModal('circuits')} toggle={()=>setRoadWeather(roadWeather==='rain'?'dry':'rain')}/>
+                  <DrivingLineControl mode={lineMode} select={selectLine}/>
                   <button type="button" className="rr-ghost-switch" aria-pressed={lapGhost}
                     aria-label="Personal lap ghost" aria-describedby="rr-ghost-help"
                     onClick={()=>{
@@ -1660,6 +1670,7 @@ export default function KartRoyale({
                     Hold GAS to accelerate; release it to coast. Use left and right to
                     steer. Brake before tight corners.
                   </p>
+                  <p>In a regular VS AI race, select Corners for turn guidance or Full to follow the entire lap. Blue arrows show the line, yellow suggests lifting and double red suggests braking. You still steer and brake. Change the guide from pause.</p>
                   <b>02 · Turn a drift into speed.</b>
                   <p>
                     Hold DRIFT while steering. Charge the meter, then release
@@ -1692,6 +1703,7 @@ export default function KartRoyale({
                 <button className="kr-start" onClick={() => setModal(null)}>
                   <Play size={20} /> BACK TO RACING
                 </button>
+                {!session&&regular.current&&!practice&&<DrivingLineControl mode={lineMode} select={selectLine}/>}
                 {practice&&<>
                   <button className="kr-secondary kr-full" onClick={()=>practiceSector(practice.entry,practice.sector)}>Restart sector</button>
                   <button className="kr-secondary kr-full" onClick={exitPractice}>Back to race results</button>

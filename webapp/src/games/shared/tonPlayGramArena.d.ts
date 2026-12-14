@@ -1,6 +1,9 @@
 import type * as THREE from 'three';
 
+export type ArenaReadout = (left:string, leftValue:string|number, right:string, rightValue:string|number, active?:number)=>void;
 export interface ArenaOptions {
+  /** Pass the current public match state to the physical LED ribbons. */
+  readout?: (display:ArenaReadout)=>void;
   game?: string;
   layout?: 'bowl' | 'gallery';
   /** Minimum horizontal distance from the play centre to the first row. */

@@ -1,3 +1,5 @@
+import type {LineCue,LineMode} from './drivingLine.mjs';
+import {DrivingLineLayer} from './DrivingLineLayer';
 import {createCircuitPace,type PaceTrace,type PaceGap,type RecordEntry} from './circuitBook.mjs';
 import {recoveryWait} from './raceNavigation.mjs';
 import {CityRelief} from '../tirana-east/CityRelief';
@@ -107,6 +109,7 @@ type BranchDriver=ReturnType<typeof createCityBranchDriver>;
 type BranchGate=BranchDriver['gates'][number];
 type CityRival=ReturnType<typeof createCitySprintRivalPolicy>;
 export interface Frame {
+  drivingCue?:LineCue;
   practice?:SectorStatus;
   pace?:PaceGap;
   openSprint?:OpenSprintStatus;
@@ -1293,6 +1296,25 @@ export class KartRenderer {
       this.snapCamera();
     }catch(error){this.showGarage();throw error;}
   }
+  private drivingLine?:DrivingLineLayer;
+  private lineMode:LineMode='off';
+  setDrivingLine(mode:LineMode){
+    // Only a local, ordinary grid owns circuitPace. Keep other races and
+    // recorded-line practice independent, including a change from pause.
+    if(!this.circuitPace||!this.canRecordLocalHighlights()||
+      (this.state!=='countdown'&&this.state!=='racing'))return;
+    this.lineMode=mode;
+    if(mode==='off')this.releaseDrivingLine();
+    else if(!this.drivingLine){
+      this.drivingLine=new DrivingLineLayer(this.track);
+      this.world.add(this.drivingLine.mesh);
+    }
+  }
+  private releaseDrivingLine(){
+    this.drivingLine?.dispose();
+    this.drivingLine=undefined;
+    this.lineMode='off';
+  }
   private circuitPace?:ReturnType<typeof createCircuitPace>;
   followCircuitPace(entry?:RecordEntry){
     if(this.state==='countdown'&&this.canRecordLocalHighlights()&&!this.branchSprint&&!this.openSprint)
@@ -1331,6 +1353,7 @@ export class KartRenderer {
     this.ghostRecorder=null;
   }
   private resetActionModes(){
+    this.releaseDrivingLine();
     this.rearView=false;
     if(this.practice){
       this.releasePracticeGuide(this.practice.guide);
@@ -1427,6 +1450,7 @@ export class KartRenderer {
     if(!player)return false;
     const run=createSectorPractice(this.track,entry,sector,player);
     if(!run)return false;
+    this.releaseDrivingLine();
     const guide=createSectorGuide(this.track,run);
     const raceTime=this.practice?.raceTime??this.time;
     if(this.practice)this.releasePracticeGuide(this.practice.guide);
@@ -1507,6 +1531,7 @@ export class KartRenderer {
     this.snapCamera();done();
   }
   private finish() {
+    this.releaseDrivingLine();
     const localHighlights=this.canRecordLocalHighlights()?this.localHighlights.finish(this.time,this.racers,this.me,
       {mode:this.branchSprint?'branch':'circuit',route:this.branchSprint?.drivers[0].timing.route}):undefined;
     this.onFinish({
@@ -1826,6 +1851,9 @@ export class KartRenderer {
       this.contacts?.end();
       const me = visualRacers.find((r) => r.id === this.me);
       if (me) {
+        const lineActive=!this.rearView&&!this.localReplay&&!this.practice&&
+          (this.state==='racing'||this.state==='countdown');
+        const drivingCue=this.drivingLine?.update(me,lineActive?this.lineMode:'off');
         this.updateSprintMarker(me);this.updateBranchGuide(me);
         if(this.ghostVisual&&this.ghostMaterial){
           const pose=this.state==='racing'&&me.lap>0&&!me.finished&&!me.retired
@@ -1954,7 +1982,7 @@ export class KartRenderer {
         if (now - this.uiAt > 90) {
           this.uiAt = now;
           this.onFrame({
-            openSprint:this.sprintStatus(),
+            drivingCue,openSprint:this.sprintStatus(),
             online:this.network,
             playerId:this.me,timeTrial:this.timeTrial,
             practice:this.practice?.run.status(this.time),

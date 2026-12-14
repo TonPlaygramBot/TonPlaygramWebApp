@@ -120,8 +120,8 @@ export class DistrictDispatch {
   get active(){return this.data.active;}
   start(kind,player) {
     if(this.active || typeof kind!=='string')return false;
-    if(kind.startsWith('circuit:')){
-      const job=beginCircuit(kind.slice(8));
+    if(kind.startsWith('circuit:')||kind.startsWith('express:')){
+      const job=beginCircuit(kind.slice(8),kind.startsWith('express:'));
       if(!job)return false;
       this.receipt=null;
       this.data.active=job;

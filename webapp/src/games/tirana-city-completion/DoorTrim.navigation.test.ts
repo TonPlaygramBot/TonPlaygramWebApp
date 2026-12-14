@@ -92,3 +92,100 @@ it('uses the identical hinge reference on baked and loaded Blender entrances and
     expect(matrices()).toEqual(ref);
   }finally{layer.dispose();load.mockRestore();}
 });
+
+const halls=(root:T.Group)=>root.getObjectByName('Tirana:entrance-halls') as T.InstancedMesh<T.BufferGeometry,T.MeshStandardMaterial>;
+
+it('keeps the carved portal and lobby glazing inside the original kit without covering the intercom',()=>{
+  const root=new T.Group(),trim=new DoorTrim(root),batch=halls(root);
+  try{
+    const geometry=batch.geometry;
+    const {min,max}=geometry.boundingBox!;
+    expect(min.x).toBeGreaterThan(-1.375);
+    expect(max.x).toBeLessThan(1.375);
+    expect(min.y).toBeGreaterThanOrEqual(-1.231);
+    expect(max.y).toBeLessThan(1.27);
+    expect(max.z).toBeLessThan(.845);
+    expect(geometry.index!.count/3).toBeLessThan(400);
+    expect(batch.material.transparent).toBe(false);
+    expect(batch.material.userData.environmentLight).toBe('apartment');
+    const pane=geometry.getAttribute('finish'),xyz=geometry.getAttribute('position');
+    let glassCount=0;
+    for(let i=0;i<xyz.count;i++){
+      if(pane.getX(i)!==1)continue;
+      glassCount++;
+      // Both leaves clear the centre bar and the address plaque's front face.
+      expect(Math.abs(xyz.getX(i))).toBeGreaterThan(.0325);
+      expect(Math.abs(xyz.getX(i))).toBeLessThan(.94);
+      expect(xyz.getZ(i)).toBeGreaterThan(.1525);
+      expect(xyz.getZ(i)).toBeLessThan(.16);
+    }
+    expect(glassCount).toBe(8);
+    // Cast at the installed bell's centre. Only the recessed back may lie
+    // behind that position, even when the two meshes are viewed head-on.
+    const probe=new T.Mesh(geometry,batch.material);
+    const ray=new T.Raycaster(new T.Vector3(1.199,.074,1),new T.Vector3(0,0,-1));
+    const hit=ray.intersectObject(probe,false)[0];
+    expect(hit.point.z).toBeLessThan(.081);
+  }finally{trim.dispose();}
+});
+
+it('reuses door selection, style and pose in one draw, and retires every hall resource once',()=>{
+  const root=new T.Group(),trim=new DoorTrim(root),batch=halls(root);
+  const codes=batch.geometry.getAttribute('entryCode');
+  const frame=(battery:boolean,n:number)=>{
+    trim.reset();
+    trim.include(undefined,new T.Matrix4(),{x:0,z:0},battery);
+    for(let i=0;i<n;i++){
+      const transform=new T.Matrix4().makeRotationY(.01*i).setPosition(i,1.25,1);
+      trim.include(i*16+i%2,transform,{x:0,z:0},battery);
+    }
+    trim.flush();
+    const expected=Math.min(n,battery?6:18);
+    expect(batch.visible).toBe(expected>0);
+    expect(batch.count).toBe(expected);
+    const ref=new T.Matrix4(),pose=new T.Matrix4();
+    for(let i=0;i<expected;i++){
+      expect(codes.getX(i)).toBe(i%16);
+      active(root)[i%2].getMatrixAt(Math.floor(i/2),ref);
+      batch.getMatrixAt(i,pose);
+      expect(pose.equals(ref)).toBe(true);
+    }
+  };
+  frame(false,40);frame(true,40);frame(false,0);frame(false,2);
+  const events=[batch,batch.material,batch.geometry].map(v=>vi.spyOn(v,'dispose'));
+  trim.dispose();trim.dispose();
+  for(const event of events)expect(event).toHaveBeenCalledTimes(1);
+});
+
+it('projects the same lobby through both panes and keeps the dusk light mask outside the stonework',()=>{
+  const root=new T.Group(),trim=new DoorTrim(root);
+  try{
+    const shader={...T.ShaderLib.standard};
+    halls(root).material.onBeforeCompile(shader as Parameters<T.MeshStandardMaterial['onBeforeCompile']>[0],{} as T.WebGLRenderer);
+    expect(shader.vertexShader).toContain('mat3(modelViewMatrix)*mat3(instanceMatrix)');
+    expect(shader.fragmentShader).toContain('vec2 uv=pane+dir*depth');
+    expect(shader.fragmentShader).toContain('totalEmissiveRadiance*=hallLight');
+    expect(shader.fragmentShader).toContain('smoothstep(18.,42.');
+  }finally{trim.dispose();}
+});
+
+it('avoids superimposing different door leaves at a duplicate footprint but keeps opposite faces',()=>{
+  const root=new T.Group(),trim=new DoorTrim(root);
+  const pose=new T.Matrix4();
+  try{
+    for(const id of ['1110752433','1183048126']){
+      const b=address(id),door=entrance(b);
+      pose.makeRotationY(door.yaw).setPosition(door.x,door.y,door.z);
+      const seed=doorSeed(b,door);
+      expect(seed).toBeDefined();
+      trim.include(seed,pose,door,false);
+    }
+    trim.flush();
+    expect(halls(root).count).toBe(1);
+    expect(active(root).map(m=>m.count)).toEqual([1,0]);
+    const viewer=new T.Vector3().setFromMatrixPosition(pose);
+    trim.include(1,pose.multiply(new T.Matrix4().makeRotationY(Math.PI)),viewer,false);
+    trim.flush();
+    expect(halls(root).count).toBe(2);
+  }finally{trim.dispose();}
+});

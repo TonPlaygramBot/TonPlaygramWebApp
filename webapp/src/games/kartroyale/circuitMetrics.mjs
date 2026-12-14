@@ -46,9 +46,11 @@ export function pointAhead(track, near, metres) {
 }
 /** Existing arcade braking envelope, evaluated at real upcoming corner distances
  * rather than an average sample length. Does not alter track or player physics. */
-export function cornerSpeedLimit(track, near, horizon=45) {
+export function cornerSpeedLimit(track, near, horizon=45, ceiling=43) {
   const m=metrics(track), count=track.points.length, at=circuitDistance(track,near);
-  let limit=43;
+  // Driving cues use an open ceiling so a boost on a straight never
+  // triggers a spurious lift message. AI retains its existing speed cap.
+  let limit=ceiling;
   for(let step=1;step<=count;step++){
     const index=(near.index+step)%count;
     const ahead=wrap(m.distance[index]-at,m.length);

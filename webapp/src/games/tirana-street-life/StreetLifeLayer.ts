@@ -115,8 +115,10 @@ export class StreetLifeLayer {
    const extra=districtTerraces(blocked,terraces,queue);
    const seating=[...terraces,...extra];
    seating.push(...courtyardTerraces(blocked,seating,queue));
-   this.outdoorCafes=new OutdoorCafeLayer(seating,true);
-   this.shopPaving=new ShopPavingLayer(blocked);
+   const paving=this.shopPaving=new ShopPavingLayer(blocked,(x,z)=>
+    seating.some(t=>Math.hypot(x-t.x,z-t.z)<t.radius+.32)||
+    queue.some(t=>Math.hypot(x-t.x,z-t.z)<1.78));
+   this.outdoorCafes=new OutdoorCafeLayer(seating.map(t=>({...t,deckLevel:paving.support(t)})),true);
    this.group.add(this.outdoorCafes.group,this.shopPaving.mesh);
   }
   for(const [key,type] of [['storefronts','storefront'],['stops','stop'],['fuel','fuel'],['advertising','advertising']] as const)

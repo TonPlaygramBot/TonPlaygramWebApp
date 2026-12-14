@@ -894,3 +894,64 @@ test('Reportazh follows the actual travel controls, suspends with the map, publi
   expect(last().tour.report.district).toBe(-1);
   expect(localStorage.getItem(saveKey)).toEqual(save);
 });
+
+test('a photo itinerary pauses on the map, then changes the on-foot compass after two exposures', async()=>{
+  const {framing}=await import('./reportage.mjs');
+  const s=await launchFree(),r=s.tour.report;
+  click('.rv-report-link');
+  click('.rv-walk-tabs button:nth-child(2)');
+  const menu=host.querySelector('.rv-photo-walk select');
+  expect(menu.options).toHaveLength(4);
+  change(menu,'3');
+  expect(host.querySelectorAll('.rv-walk-stops span')).toHaveLength(7);
+  change(menu,'0');
+  expect([...host.querySelectorAll('.rv-walk-stops span')].map(node=>node.textContent))
+    .toEqual(['2 Piramida','3 Dajti','6 Bashkia']);
+  click('.rv-start-walk');
+  expect(r.walk.stops).toEqual([1,2,5]);
+  expect(host.querySelector('.rv-report-toggle').textContent).toContain('1/3');
+  click('.rv-report-toggle');
+  for(let i=0;i<64 && !r.published;i++){
+    const f=framing(s);
+    s.session.camera.yaw+=f.heading;
+    s.session.camera.pitch+=f.tilt;
+    await frame();
+  }
+  expect(r.walk.pages).toHaveLength(1);
+  expect(host.querySelector('.rv-report-result').textContent).toContain('Më pas · Dajti');
+  click('.rv-report-link');
+  expect(host.querySelector('.rv-photo-walk [role=status]').textContent).toContain('1 / 3');
+  const before=r.walk.wait;
+  await frame(9000);
+  expect(r.walk.wait).toBe(before);
+  click('[aria-label="Close districts"]');
+  for(let i=0;i<32&&r.published;i++)await frame();
+  expect(r.district).toBe(2);
+  expect(s.tour.destination).toBe(2);
+  expect(s.session.camera.kind).toBe('follow');
+  expect(host.querySelector('.rv-city-toggle').textContent).toContain('Dajti');
+  expect(host.querySelector('.rv-report-away').textContent).toContain('2/3');
+  click('.rv-city-toggle');
+  click('.rv-stop-story');
+  expect(r.walk).toBeNull();
+  expect(r.album[1].score).toBe(200);
+  expect(localStorage.getItem(saveKey)).toEqual(save);
+});
+
+test('the newspaper uses local game frames only and still renders a damaged pair',async()=>{
+  const {edition}=await import('./PhotoEdition');
+  const decoded=[];
+  vi.stubGlobal('Image',class {async decode(){decoded.push(this.src);}});
+  const pen={fillRect:vi.fn(),fillText:vi.fn(),drawImage:vi.fn()};
+  vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(pen);
+  const url='data:image/jpeg;base64,AAAA';
+  vi.spyOn(HTMLCanvasElement.prototype,'toDataURL').mockReturnValue(url);
+  const row={score:178,prints:[{score:82,image:'https://invalid.example/untrusted.jpg'},{score:96,image:url}]};
+  expect(await edition('Reportazh',[1],[row])).toBe(url);
+  expect(decoded).toEqual([url]);
+  expect(pen.drawImage).toHaveBeenCalledOnce();
+  expect(pen.fillText.mock.calls.flat()).toContain('Pa pamje');
+  row.prints[1].image='';
+  await expect(edition('Reportazh',[1],[row])).rejects.toThrow('Missing pictures');
+  expect(decoded).toEqual([url]);
+});

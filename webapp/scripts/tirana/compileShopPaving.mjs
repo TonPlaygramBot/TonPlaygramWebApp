@@ -1,6 +1,7 @@
 import {STREET_LIFE} from '../../src/games/tirana-street-life/registry.mjs';
 import {ADDITIONAL_COMMERCIAL_FRONTAGES} from '../../src/games/tirana-street-life/additionalCommercialFrontages.mjs';
 import {ARTERIAL_FRONTAGES} from '../../src/games/tirana-street-life/arterialFrontageData.mjs';
+import {OUTDOOR_ROWS} from '../../src/games/tirana-street-life/outdoorRows.mjs';
 import {LOCAL_SHOPS} from '../../src/games/tirana-street-life/districtShops.mjs';
 import {NEIGHBOURHOOD} from '../../src/games/tirana-neighbourhood/data.mjs';
 import {CITY_COMPLETION} from '../../src/games/tirana-city-completion/data.mjs';
@@ -13,7 +14,9 @@ import {pointInUrbanBounds} from '../../src/games/tiranastreets/shared/urbanBoun
 import {writeFileSync} from 'node:fs';
 import clipping from 'polygon-clipping';
 import {Earcut} from 'three/src/extras/Earcut.js';
-import {bounds,inside,spatialIndex} from '../../src/games/tirana-city-completion/placementCore.mjs';
+import {BENCHES} from '../../src/games/tirana-neighbourhood/benchSites.mjs';
+import {LAMPS} from '../../src/games/tirana-environment/urbanLampRegistry.mjs';
+import {bounds,inside,spatialIndex,hash} from '../../src/games/tirana-city-completion/placementCore.mjs';
 import {roadRing,roadBendCaps,generatedPavingRing} from '../../src/games/tirana-environment/roadSurfaceCore.mjs';
 import {pavementFrame} from '../../src/games/tirana-environment/pavementFinish.mjs';
 import {SKENDERBEJ_GREEN_RINGS} from '../../src/games/tirana-environment/skenderbejGardenData.mjs';
@@ -91,10 +94,24 @@ function candidate(f,local){
 // leave near-duplicates on opposite sides of a segment. Use a common mm grid.
 const snap=ring=>ring.map(([x,z])=>[Math.round(x*1000),Math.round(z*1000)]);
 const metres=ring=>ring.map(([x,z])=>[x/1000,z/1000]);
-function apron(f){
+// When the frontage cannot be joined to a road, build only a landing
+// supported by the door or its existing terrace. Never extend to an assumed
+// road or garden. Retain every road connection before reserving these sites.
+const services=new Set(['cafe','bar','restaurant','fast_food','pub','bakery','pastry','ice_cream']);
+const seating=new Map();
+for(const [id,,,,x,z,yaw,fx,fz] of OUTDOOR_ROWS){
+ const depth=(x-fx)*Math.sin(yaw)+(z-fz)*Math.cos(yaw);
+ seating.set(id,Math.max(depth+.98,seating.get(id)??0));
+}
+function landingDepth(f){
+ const open=services.has(f.kind);
+ const minimum=open?2.25:Math.min(1.82,.7+f.width*.18);
+ return Math.min(6.2,Math.max(minimum,seating.get(f.id)??(f.terrace?3.45:0)));
+}
+function apron(f,landing=false){
  const {x,z,yaw,width}=f,s=Math.sin(yaw),c=Math.cos(yaw);
  const local=nearby(x,z,14).filter(({box:[a,b,h,k]})=>x+14>a&&z+14>b&&x-14<h&&z-14<k);
- const target=candidate(f,local);
+ const target=landing?{d:landingDepth(f),slope:0,high:false}:candidate(f,local);
  if(!target)return;
  const {d,slope,high}=target;
  const world=(u,v)=>[x+c*u+s*v,z-s*u+c*v];
@@ -129,13 +146,21 @@ function apron(f){
   // Discard slivers and islands. Require an actual joint to the chosen
   // public paving, and a clear path from this joint back towards the door.
   const coords=poly[0].map(([h,k])=>[(h-x)*c-(k-z)*s,(h-x)*s+(k-z)*c]);
-  const ends=coords.filter(([u,v])=>Math.abs(v-at(u))<.002).map(p=>p[0]);
-  if(Math.max(...ends)-Math.min(...ends)<.7)continue;
-  const mid=(Math.max(...ends)+Math.min(...ends))/2;
-  const end=world(mid,at(mid)-.04);
-  if(!inside(...end,poly[0],poly.slice(1)))continue;
-  if(local.some(({road,mask})=>!road&&mask[0]!==host.get(f.buildingId).p&&
-    mask[0].some((p,i,ring)=>intersects(world(mid,.03),end,p,ring[(i+1)%ring.length]))))continue;
+  if(landing){
+   // The apron must actually start at this door. Discard islands beyond
+   // another path, well or garden and require room to pass through.
+   const connects=(u,v)=>inside(...world(u,v),poly[0],poly.slice(1));
+   if(![-.34,0,.34].every(u=>[.18,.48,.78].every(v=>connects(u,v))))continue;
+   if(!coords.some(([,v])=>v>=.95))continue;
+  }else{
+   const ends=coords.filter(([u,v])=>Math.abs(v-at(u))<.002).map(p=>p[0]);
+   if(Math.max(...ends)-Math.min(...ends)<.7)continue;
+   const mid=(Math.max(...ends)+Math.min(...ends))/2;
+   const end=world(mid,at(mid)-.04);
+   if(!inside(...end,poly[0],poly.slice(1)))continue;
+   if(local.some(({road,mask})=>!road&&mask[0]!==host.get(f.buildingId).p&&
+     mask[0].some((p,i,ring)=>intersects(world(mid,.03),end,p,ring[(i+1)%ring.length]))))continue;
+  }
   const points=[],holes=[];
   for(const ring of poly){
    if(points.length)holes.push(points.length/2);
@@ -169,9 +194,50 @@ function reserve(p,x,z){
  if(!used.has(key))used.set(key,[]);
  used.get(key).push(p);
 }
-const rows=valid.map(apron).filter(Boolean);
+const rows=[],pending=[];
+for(const f of valid){
+ const join=apron(f);
+ if(join)rows.push(join);
+ else pending.push(f);
+}
+// Recessed pots stay against the outer window jamb. A clearance square
+// must fit entirely on this shop's landing, away from doors and fixtures.
+const furniture=[
+ ...BENCHES.map(([,x,z,,w])=>({x,z,r:Math.hypot(w/200,.45)})),
+ ...LAMPS.map(({x,z})=>({x,z,r:.34})),
+ ...[...CITY_COMPLETION.fixtures,...STREET_LIFE.stops,...STREET_LIFE.advertising].map(({x,z})=>({x,z,r:1.5}))
+];
+const obstacles=spatialIndex(furniture,t=>[t.x-t.r,t.z-t.r,t.x+t.r,t.z+t.r],24);
+const planted=[],landings=[];
+function greenery(f,row){
+ if(f.width<3.9||f.shallowMount||f.facadeEntrance||f.terrace||
+    !(services.has(f.kind)||['pharmacy','florist','hairdresser','clothes','beauty','shoes','hotel'].includes(f.kind)))return;
+ const [x,z,yaw,,,,[[points,holes]]]=row;
+ const s=Math.sin(yaw),c=Math.cos(yaw),cx=(u,v)=>[c*u+s*v,c*v-s*u];
+ const pts=[];
+ for(let i=0;i<points.length;i+=2)pts.push([points[i]*.001,points[i+1]*.001]);
+ const rings=[0,...holes].map((i,k)=>pts.slice(i,holes[k]));
+ const first=hash(f.id)%2===0?1:-1;
+ for(const sign of [first,-first]){
+  const u=sign*(f.width*.5-.32),v=.685;
+  const [dx,dz]=cx(u,v),a=dx+x,b=dz+z,r=.29;
+  if(obstacles(a,b,r).some(o=>Math.hypot(o.x-a,o.z-b)<o.r+r))continue;
+  if(planted.some(([px,pz])=>Math.hypot(px-a,pz-b)<.8))continue;
+  const box=[[-r,-r],[r,-r],[r,r],[-r,r]].map(([h,k])=>cx(u+h,v+k));
+  if(!box.every(p=>inside(...p,rings[0],rings.slice(1))))continue;
+  if(rings.some(ring=>ring.some((p,i)=>inside(...p,box)||box.some((q,j)=>intersects(p,ring[(i+1)%ring.length],q,box[(j+1)%4])))))continue;
+  planted.push([+a.toFixed(3),+b.toFixed(3),yaw,landings.length-1]);
+  break;
+ }
+}
+for(const f of pending){
+ const row=apron(f,true);
+ if(row){landings.push(row);greenery(f,row);}
+}
 const data='// © OpenStreetMap contributors, ODbL 1.0. Inferred joints, not surveyed pavement.\n'+
  '// Generated by webapp/scripts/tirana/compileShopPaving.mjs. Offsets are millimetres.\n'+
- 'export const SHOP_PAVING=[\n'+rows.map(row=>JSON.stringify(row)).join(',\n')+'\n];\n';
+ 'export const SHOP_PAVING=[\n'+rows.map(row=>JSON.stringify(row)).join(',\n')+'\n];\n'+
+ 'export const SHOP_LANDINGS=[\n'+landings.map(row=>JSON.stringify(row)).join(',\n')+'\n];\n'+
+ 'export const SHOP_PLANTERS=[\n'+planted.map(row=>JSON.stringify(row)).join(',\n')+'\n];\n';
 writeFileSync(new URL('../../src/games/tirana-street-life/shopPavingData.mjs',import.meta.url),data);
-console.log(valid.length,'eligible entrances,',rows.length,'connections,',data.length,'bytes');
+console.log(valid.length,'eligible entrances,',rows.length,'connections,',landings.length,'door landings,',planted.length,'planters,',data.length,'bytes');

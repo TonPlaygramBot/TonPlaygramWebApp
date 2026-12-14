@@ -1,4 +1,4 @@
-import { assignReport, closeLens, stopReport, toggleLens } from './reportage.mjs';
+import { assignReport, closeLens, startPhotoWalk, stopReport, toggleLens } from './reportage.mjs';
 import { readAlbum, finishExposure } from './reportAlbum.mjs';
 import type { ReportAction } from './Reportage';
 import {TerrainCredit} from '../../tirana-east/TerrainMap';
@@ -446,7 +446,9 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const reporting: ReportAction = action => {
     if (action === 'lens') toggleLens(march);
     else if (action === 'stop') stopReport(march);
-    else if (!assignReport(march, action, walkOut)) return;
+    else if (typeof action==='object') {
+      if (!startPhotoWalk(march,action.walk,action.distances,walkOut)) return;
+    } else if (!assignReport(march, action, walkOut)) return;
     releaseDisplay();
     request.current = undefined;
     actionTap.current = touch.current.action = false;

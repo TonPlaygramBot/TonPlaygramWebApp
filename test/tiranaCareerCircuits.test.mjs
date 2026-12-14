@@ -21,8 +21,9 @@ function complete(d,p,seconds) {
   }
 }
 
-test('three closed circuits cover all handoffs and only settle once at the desk',()=>{
+test('six closed circuits cover all handoffs and only settle once at the desk',()=>{
   const coverage=new Set();
+  assert.equal(DISTRICT_CIRCUITS.length,6);
   for(const c of DISTRICT_CIRCUITS){
     c.order.forEach(id=>coverage.add(id));
     const d=new DistrictDispatch(),p=runner();
@@ -65,7 +66,7 @@ test('three closed circuits cover all handoffs and only settle once at the desk'
     assert.equal(d.data.records[c.id].runs,1);
     assert.equal(d.receipt.circuit.personalBest,true);
   }
-  assert.equal(coverage.size,13);
+  assert.equal(coverage.size,27);
 });
 
 test('late and damaged orders give the correct fee and never erase a better medal or best time',()=>{
@@ -183,4 +184,41 @@ test('real Career fixed steps, physical handoffs, signed receipts and checkpoint
   assert.equal(d.active,null);
   assert.equal(p.cash,initial+d.data.last);
   assert.equal(sim.events.filter(e=>e.kind==='checkpoint'&&e.targetId?.startsWith('dispatch:')).length,5);
+});
+
+test('express-first orders forecast and persist a real alternative without changing the quote',()=>{
+  const p=runner(),d=new DistrictDispatch();
+  for (const c of DISTRICT_CIRCUITS) {
+    assert.ok(c.shortestTrip.metres<=c.express.metres);
+    assert.equal(c.shortestTrip.metres,c.metres);
+    assert.ok(c.express.rushArrival<c.rushLimit&&c.express.rushArrival<c.shortestTrip.rushArrival);
+    assert.equal(c.express.order[1],c.urgent);
+    assert.deepEqual([...c.express.order].sort(),[...c.order].sort());
+    assert.ok(d.start('circuit:'+c.id,p));
+    const bill=d.task().bill;
+    const records=structuredClone(d.data.records);
+    assert.ok(d.cancel());
+    assert.ok(d.start('express:'+c.id,p));
+    assert.deepEqual(d.task().bill,bill);
+    assert.equal(d.target.id,c.depot);
+    visit(d,p);
+    assert.equal(d.target.id,c.urgent);
+    const choices=circuitChoices(d.active);
+    assert.equal(choices[0].leg,null);
+    assert.equal(choices.reduce((s,r)=>s+(r.leg??0),0),c.express.metres);
+    d.tick(c.express.rushArrival,p);
+    visit(d,p);
+    const resumed=new DistrictDispatch(JSON.parse(JSON.stringify(d.data)));
+    assert.deepEqual(resumed.data.records,records);
+    assert.deepEqual(resumed.active.stops,c.express.order);
+    assert.equal(resumed.task().circuit.rush,'earned');
+    assert.equal(resumed.active.stage,2);
+    const before=p.cash;
+    complete(resumed,p,8);
+    assert.equal(p.cash,before+bill.total);
+    assert.equal(resumed.receipt.circuit.stamps[0].name,circuitStop(c.urgent).name);
+    assert.equal(resumed.data.records[c.id].runs,1);
+    assert.ok(d.cancel());
+  }
+  assert.equal(d.start('express:bogus',p),false);
 });

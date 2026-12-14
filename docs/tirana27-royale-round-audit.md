@@ -78,3 +78,34 @@ node --test --test-isolation=none --test-concurrency=1 \
   webapp/src/games/tiranastreets-november/battle-royale/royaleEntrants.test.mjs \
   webapp/src/games/tiranastreets-november/battle-royale/royaleMatch3D.test.mjs
 ```
+
+## Round map and Duo feedback
+
+Open **Map** after touchdown in Solo or Duo. The runtime pauses the
+match, clears held controls and shows the round map. Switch to **Street**
+to center on Turi at four times the scale. Both views keep north at the
+top and include footpaths. The nearest named surface road within 35 m
+supplies a location hint. Bridges, tunnels and distant road extensions
+are excluded. **Resume** continues the same match.
+
+- The Duo panel gives distance, compass bearing, elevation difference,
+  activity and stamina. A call can be acknowledged while the teammate
+  is returning to the zone. When a preferred meetup point is blocked,
+  the teammate now tests alternate positions. Movement still runs through
+  the city collision solver. A cyan halo keeps nearby allies visible.
+- During a relay charge, **ALLY LINKED** indicates an injured teammate
+  is currently eligible for recovery. The game checks distance, floor,
+  line of sight and health again on completion.
+- **Review route** after a Duo round adds a cyan teammate path and a
+  cumulative time together. This counts simultaneous on-foot proximity
+  within seven metres at a similar height, regardless of intervening
+  walls. It grants no rewards. Position corrections break the trail.
+  Rewinding shows health at the selected sample. The local replay omits
+  rival paths and is cleared with the match.
+
+Run the focused regression checks from the repository root.
+
+```sh
+node --test webapp/src/games/tiranastreets-november/battle-royale/royaleDuo.test.mjs
+npm run test:navigation --prefix webapp -- RoyaleDuo RoyaleTrail RoyaleRelay --minWorkers=1 --maxWorkers=1
+```

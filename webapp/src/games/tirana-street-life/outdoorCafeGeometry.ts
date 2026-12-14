@@ -434,7 +434,7 @@ export function cafeMidGeometry(variant=0){return terrace(variant,false);}
 // ends before the table. The skirt also covers the allowed cross slope.
 // The entire platform stays inside the clearance of its own pair of chairs.
 export function cafeDeckGeometry(){
- const deck=new Surface(),top=-.002,low=-.211;
+ const deck=new Surface(),top=-.002,low=-.255;
  const colors=[0xa78462,0x997653,0xad8e6f,0x967656,0xa07f61];
  const edge=(z:number)=>Math.min(.941,Math.sqrt(1.004**2-z*z));
  for(let i=0;i<10;i++){
@@ -451,4 +451,36 @@ export function cafeDeckGeometry(){
   deck.quad(0x876546,[-r,low,z],[r,low,z],[r,top,z],[-r,top,z],.58,.58,1,1);
  }
  return deck.geometry();
+}
+
+// Planted pots for storefronts. The lip, soil and leaves share a single
+// vertex-colour material and fit the 58 cm clearance square in the importer.
+export function shopPlanterGeometry(){
+ const pot=new Surface();
+ pot.turned(0x9e553c,0,0,[[.117,0],[.129,.038],[.131,.066],[.168,.306],[.181,.31],[.184,.361],[.158,.37]],12);
+ pot.turned(0x643e2c,0,0,[[.158,.37],[.153,.335],[0,.335]],12);
+ pot.turned(0xcb8d68,0,0,[[.164,.259],[.167,.27]],12);
+ for(let i=0;i<44;i++){
+  const a=i*2.3999632,r=.054+.012*(i%16);
+  const edge=.385+.29*(1-r/.248)+.047*Math.sin(i*8);
+  const mid=radial(0,0,.76*r,edge+.058,a);
+  const low=radial(0,0,r*.3,.333,a);
+  const tip=radial(0,0,r,edge,a+.1);
+  const leaf=(side:number)=>radial(mid[0],mid[2],.04,mid[1]-.038,a+side*Math.PI/2);
+  const green=[0x51682d,0x789343,0x3c592d,0x607e3f][i%4];
+  pot.quad(green,low,leaf(-1),tip,mid,.43,.86,.93,1.13);
+  pot.quad(green,low,mid,tip,leaf(1),.45,1,.87,.71);
+ }
+ for(let i=0;i<8;i++){
+  const a=i*2.3999632,r=.06+.017*i;
+  const p=radial(0,0,r,.685-.14*(r/.19)+.052*Math.sin(i*6.8),a);
+  pot.rail(0x517531,[p[0]*.48,.37,p[2]*.48],p,.005,3);
+  for(let j=0;j<7;j++){
+   const d=j*tau/7;
+   pot.triangle(i%3?0xd34348:0xffbaaa,p,
+    radial(p[0],p[2],.048,p[1]+.033,d-.55),
+    radial(p[0],p[2],.046,p[1]+.021,d+.55),.54,1.1,1);
+  }
+ }
+ return pot.geometry();
 }

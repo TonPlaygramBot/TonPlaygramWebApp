@@ -6,6 +6,7 @@ import {DEDICATED_ACCESS_BUILDING_IDS} from '../tiranastreets/shared/rooftopSite
 import {regionAt} from '../tirana-regional-detail/layout';
 import {eastOwnsWall} from '../tirana-tabakeve/eastAnchors.mjs';
 import {hash} from './placementCore.mjs';
+import {EntranceHalls} from './entranceHall';
 import type {facadeModules} from './facadeCore.mjs';
 
 type Bay=ReturnType<typeof facadeModules>[number];
@@ -100,7 +101,10 @@ export class DoorTrim{
   private material=new T.MeshStandardMaterial({vertexColors:true,roughness:.49,metalness:.33});
   private batches:T.InstancedMesh[]=[];
   private used=0;
+  private poses=Array.from({length:18},()=>new T.Matrix4());
+  private halls:EntranceHalls;
   constructor(root:T.Group){
+    this.halls=new EntranceHalls(root);
     this.material.customProgramCacheKey=()=> 'tirana-door-enamel-v1';
     this.material.onBeforeCompile=s=>{
       s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nattribute float enamel;')
@@ -120,12 +124,18 @@ export class DoorTrim{
     if(seed==null||this.used>=(battery?6:18))return;
     const pos=transform.elements;
     if(Math.hypot(viewer.x-pos[12],viewer.z-pos[14])>(battery?27:58))return;
+    // Overlapping source shells can submit the same doorway with two
+    // incompatible panel patterns. Keep opposite faces of party walls.
+    for(let i=0;i<this.used;i++)if(this.poses[i].equals(transform))return;
+    this.poses[this.used].copy(transform);
     const mesh=this.batches[seed&1];
     mesh.setMatrixAt(mesh.count,transform);
     mesh.setColorAt(mesh.count++,paint[(seed>>>1)%paint.length]);
+    this.halls.include(seed,transform);
     this.used++;
   }
   flush(){
+    this.halls.flush();
     for(const mesh of this.batches){
       mesh.visible=mesh.count>0;
       if(mesh.visible){
@@ -134,9 +144,10 @@ export class DoorTrim{
       }
     }
   }
-  reset(){this.used=0;for(const m of this.batches)m.count=0;}
+  reset(){this.halls.reset();this.used=0;for(const m of this.batches)m.count=0;}
   dispose(){
     if(!this.batches.length)return;
+    this.halls.dispose();
     for(const m of this.batches){m.removeFromParent();m.geometry.dispose();m.dispose();}
     this.batches.length=0;
     this.material.dispose();

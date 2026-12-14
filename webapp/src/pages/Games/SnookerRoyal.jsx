@@ -25,6 +25,7 @@ import {
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
+import { cueReadout } from '../../games/shared/arenaReadout.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import {
   resolveSnookerGlbFitTransform,
@@ -15617,6 +15618,9 @@ const shotPowerRef = useRef(0);
       // the table, tripod cameras and players. The table owns the direct lights.
       const roomDepth = TABLE.H * 3.05;
       arena = installTonPlayGramArena(scene, renderer, {
+        readout: show => cueReadout(show, frameRef.current, localSeatRef.current,
+          true, replayPlaybackRef.current,
+          isTraining && trainingModeRef.current === 'solo'),
         game: 'Snooker Royal',
         radius: roomDepth / 2,
         unitsPerMetre: (TABLE_Y - floorY) / 0.84,

@@ -76,6 +76,11 @@ export class RoyaleRelays {
   this.charge=inRange?Math.min(DURATION,this.charge+dt):0;
   const view={...site,stage:slot+1,seconds:Math.ceil(this.until-now),meters:Math.ceil(dist),
    progress:this.charge/DURATION,near:inRange,claimed:false,health:0,armor:0,ally:0};
+  // Show eligibility only while the player is charging. Use exactly the
+  // same level and clear-path result at award time, without a second ray.
+  const sharing=inRange&&ally?.health>0&&ally.health<100;
+  if(sharing)view.shareReady=distance(ally,site)<=7&&Math.abs(ally.y-site.y)<1.2&&
+   sim.world.clear(raise(ally),raise(site),sim.cars());
   this.view=view;
   if(this.charge<DURATION)return;
   this.claimed=true;this.count++;this.dismissAt=now+2.5;
@@ -85,8 +90,7 @@ export class RoyaleRelays {
   const armor=Number.isFinite(player.armor)?player.armor:0;
   view.armor=Math.max(0,Math.min(100-armor,amount-view.health));
   if(view.armor)player.armor=armor+view.armor;
-  if(ally?.health>0&&distance(ally,site)<=7&&Math.abs(ally.y-site.y)<1.2&&
-     sim.world.clear(raise(ally),raise(site),sim.cars())){
+  if(view.shareReady){
    view.ally=recover(ally,amount);
    if(view.ally>0)this.shared++;
   }
