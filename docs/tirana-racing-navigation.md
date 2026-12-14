@@ -20,3 +20,18 @@ The local renderer samples the simulation's existing continuous progress at each
 Only a complete regular local race can save a new trace, using the existing wet or dry circuit record. No inputs, kart positions or online data are stored. The results panel compares the fastest legal lap with the previous personal best, or with the second fastest legal lap on a first visit. It highlights the largest sector loss. A single valid lap without an earlier reference shows the regular timing table alone.
 
 Run `node --test --test-isolation=none test/racingCircuitBook.test.mjs test/racingCircuitPace.test.mjs` for timing, previous records, storage compatibility and invalid laps.
+
+## Optional 3D racing line
+
+In the regular local VS AI garage, choose **Off**, **Corners** (default) or **Full**. The same control is available in the pause menu. The setting is stored locally in `racingRoyal.drivingLine` and remains usable for the session if storage is unavailable. Personal records, ghosts, results and race physics are unchanged.
+
+Cyan chevrons suggest a line. Yellow means lift and double red means brake. The panel names the nearest action. This is guidance only. Rivals and changing traffic still require the driver's attention. The course profile follows the circuit's signed turns, variable road widths and existing braking model. It uses the same pace rules in cosmetic rain. The AI speed cap is excluded from both the line and the panel so a boost on an open straight cannot generate a false lift warning.
+
+A cached plan per track uses world-space samples at about 4.25 m intervals. One instanced mesh displays up to 24 stations and hides markers over start checks, pads, humps and jumps. The final straight ignores corners after the finish. Reverse, rear view, off-course recovery, replays, online races, sector practice, other formats and free driving do not use this line.
+
+Run these checks from the repository root.
+
+```sh
+node --test webapp/src/games/kartroyale/drivingLine.test.mjs test/racingNavigation.test.mjs test/racingRacecraftTactics.test.mjs
+npm run test:navigation --prefix webapp -- BaseKartRoyale.launch RendererActionModes --maxWorkers=1 --minWorkers=1
+```

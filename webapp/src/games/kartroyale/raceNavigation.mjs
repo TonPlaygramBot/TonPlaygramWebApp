@@ -108,7 +108,7 @@ export function routeCue(frame){
     const tight=Math.abs(bend.change)>1.12;
     const hairpin=Math.abs(bend.change)>2.35;
     return {kind:'corner',label:hairpin?'Hairpin '+direction.toLowerCase():tight?'Sharp '+direction.toLowerCase():direction,metres:ahead,
-      direction:direction.toLowerCase(),lift:speed>10&&ahead>3&&speed>cornerSpeedLimit(track,near,ahead+12)+1.5};
+      direction:direction.toLowerCase(),lift:speed>10&&ahead>3&&speed>cornerSpeedLimit(track,near,ahead+12,Infinity)+1.5};
   }
   if(!Number.isFinite(remaining))return null;
   return {kind:finish?'finish':'sector',label:gate?`Split ${gate}`:racer.lap===0?'Start':finish?'Finish':'Lap line',metres:remaining};

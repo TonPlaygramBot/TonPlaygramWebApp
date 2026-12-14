@@ -345,3 +345,28 @@ it('plays a six-kart AI ghost on the lap clock, keeps it out of results and clea
   game.followCircuitPace();game.enableLapGhost();expect(game.ghostRecorder).toBeNull();
  } finally { localStorage.removeItem(key); }
 });
+
+it('shows one bounded racing line ahead of the local kart and releases it on change of session',()=>{
+ game.startLocal('tirana-brryli','rookie');
+ game.followCircuitPace();game.setDrivingLine('full');
+ const mesh=game.drivingLine.mesh,dispose=vi.spyOn(mesh,'dispose');
+ game.countdown=0;game.state='racing';advance(.1);
+ expect(mesh.count).toBeGreaterThan(0);
+ expect(mesh.count).toBeLessThanOrEqual(48);
+ expect(mesh.parent).toBe(game.world);
+ game.setRearView(true);advance(.1);
+ expect(mesh.visible).toBe(false);
+ game.setRearView(false);advance(.1);
+ expect(mesh.visible).toBe(true);
+ game.pause(true);game.setDrivingLine('off');
+ expect(dispose).toHaveBeenCalledOnce();
+ expect(mesh.parent).toBeNull();
+ game.setDrivingLine('corners');
+ const replacement=game.drivingLine.mesh;
+ game.showGarage();
+ expect(replacement.parent).toBeNull();
+ expect(game.drivingLine).toBeUndefined();
+ game.startLocal('tirana-brryli','rookie',false,true);
+ game.followCircuitPace();game.setDrivingLine('full');
+ expect(game.drivingLine).toBeUndefined();
+});

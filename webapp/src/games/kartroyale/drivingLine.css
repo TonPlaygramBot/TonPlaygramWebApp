@@ -1,0 +1,26 @@
+.rr-remake .rr-path-setting{
+ box-sizing:border-box; width:100%; padding:6px 9px 9px; margin:8px 0;
+ border:1px solid #a3d4ff38; border-radius:14px; color:#f1f7ff;
+ background:#0b1d2c; font:700 12px/1.15 system-ui,sans-serif;
+}
+.rr-remake .rr-path-picker,.rr-remake .rr-path-key{
+ display:flex; align-items:center; justify-content:space-between; gap:4px;
+}
+.rr-remake .rr-path-picker strong{margin-right:auto}
+.rr-remake .rr-path-picker button{
+ appearance:none; cursor:pointer; touch-action:manipulation; padding:5px 10px;
+ min-height:44px; min-width:44px; border:1px solid transparent; border-radius:9px;
+ background:#182e3f; color:#c2d5e1; font:inherit;
+}
+.rr-remake .rr-path-picker button[aria-pressed=true]{background:#9becff; color:#092c3c}
+.rr-remake .rr-path-picker button:focus-visible{outline:2px solid #fff; outline-offset:2px}
+.rr-remake .rr-path-key{margin-top:8px;justify-content:space-evenly;color:#c8dae8;font-size:11px}
+.rr-remake .rr-path-key span{display:flex;align-items:center;gap:7px}
+.rr-remake .rr-path-key span::before{
+ content:"";width:7px;height:7px;border:solid #63ecff;border-width:3px 3px 0 0;transform:translateY(2px) rotate(-45deg);
+}
+.rr-remake .rr-path-key span:nth-child(2)::before{border-color:#ffd158}
+.rr-remake .rr-path-key span:last-child::before{border-color:#ff645a;box-shadow:3px -3px #0b1d2c,6px -6px #ff645a;transform:translateY(5px) rotate(-45deg)}
+.rr-remake .rr-route-readout[data-action=brake]{--route-accent:#ff9686}
+.rr-remake .rr-route-readout[data-action=brake] em{color:#34110d;text-shadow:none}
+@media(max-width:359px){.rr-remake .rr-path-picker button{padding-inline:5px}}
