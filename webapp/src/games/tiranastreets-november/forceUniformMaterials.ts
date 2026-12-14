@@ -7,6 +7,28 @@ const UNITS = new Set(['shqiponja_officer', 'fnsh_officer', 'renea_officer']);
  * resolutions. Positions, indices, UVs, fabric maps and skinning stay intact.
  * See docs/tirana-uniform-markings.md for the photographed uniform variants. */
 export function prepareForceUniform(root: T.Object3D, id: string) {
+  if (id === 'patrol_officer') {
+    // The outer ends on this GLB were left on the rectangular construction
+    // plane. Fold both bands back around the vest, preserving skin and UVs.
+    root.traverse(mesh => {
+      if (!(mesh instanceof T.SkinnedMesh) || mesh.material.name !== 'Reflective marking') return;
+      const p=mesh.geometry.getAttribute('position');
+      let changed=false;
+      for(let i=0;i<p.count;i++){
+        const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+        if(y<1.16||y>1.38||Math.abs(Math.abs(x)-.185)>.0001||Math.abs(Math.abs(z)-.205)>.0001)continue;
+        // The nearest stitched point along the same hem has the actual
+        // front/back curvature. Tuck the very last edge just under the cloth.
+        for(let j=0;j<p.count;j++){
+          if(Math.abs(p.getX(j)-Math.sign(x)*.14)>.0001||Math.abs(p.getY(j)-y)>.0001||p.getZ(j)*z<=0)continue;
+          p.setXYZ(i,Math.sign(x)*.16,y,p.getZ(j)-.035*Math.sign(z));
+          changed=true;break;
+        }
+      }
+      if(changed){p.needsUpdate=true;mesh.geometry.computeVertexNormals();mesh.geometry.computeBoundingSphere();}
+    });
+    return;
+  }
   if (!UNITS.has(id) || root.userData.forceUniformMarkings === 1) return;
   root.userData.forceUniformMarkings = 1;
   const materials = new Set<T.MeshStandardMaterial>();

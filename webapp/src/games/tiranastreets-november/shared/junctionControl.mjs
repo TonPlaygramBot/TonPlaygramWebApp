@@ -26,8 +26,36 @@ export function roundaboutGap(car,time){
  }
  return gap;
 }
-export function directTraffic(n,time){
- const s=ROUNDABOUTS.find(s=>s.id===n.junctionId);if(!s)return;
- n.trafficPhase=junctionPhase(s,time);n.heading=n.trafficPhase==='east-west'?Math.PI/2:0;
- n.speed=0;n.anim='direct';
+const junctions=new Map(ROUNDABOUTS.map(s=>[s.id,s]));
+const queues=new WeakMap();
+export function directTraffic(n,time,grid){
+ const s=junctions.get(n.junctionId);if(!s)return;
+ const phase=junctionPhase(s,time);
+ n.trafficPhase=phase;
+ n.speed=0;
+ if(phase==='clear'){
+  // Face the last active approach throughout the clearance interval.
+  n.behavior='all-stop';n.anim='signal-stop';n.lookYaw=0;
+  return;
+ }
+ const axis=phase==='east-west'?Math.PI/2:0;
+ let q=queues.get(n);
+ if(!q||time<q.time||q.phase!==phase||time-q.time>=.35||q.near!==!!grid){
+  const counts=[0,0];
+  if(grid)for(const car of grid.near(s.x,s.z,s.radius+36)){
+   if(car.destroyed||car.burning||(!car.driver&&!car.npcDriver&&!(car.speed>.1)))continue;
+   const dx=car.x-s.x,dz=car.z-s.z,d=Math.hypot(dx,dz);
+   if(d<s.radius+4||d>s.radius+36||(dx*Math.sin(car.heading)+dz*Math.cos(car.heading))/d<.7)continue;
+   if((Math.abs(dx)>Math.abs(dz))!==(phase==='east-west'))continue;
+   counts[(phase==='east-west'?dx:dz)>0?1:0]++;
+  }
+  // Keep a stable view when counts tie while cars enter and leave the ring.
+  const side=counts[0]===counts[1]?(q?.side||0):Number(counts[1]>counts[0]);
+  q={time,phase,side,near:!!grid,flow:counts[0]+counts[1]};
+  queues.set(n,q);
+ }
+ n.heading=axis+q.side*Math.PI;
+ n.behavior=q.flow?'guide':'observe';
+ n.anim=q.flow?'direct':'idle';
+ n.lookYaw=q.flow?.16*Math.sin(time*1.5):.55*Math.sin(time*.89+Number(s.id)%7);
 }

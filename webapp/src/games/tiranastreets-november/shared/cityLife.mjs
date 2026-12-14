@@ -14,6 +14,10 @@ import {shopLayout} from './shopLayout.mjs';
 import {registerPedestrianDefense,pedestrianDefenseIntent} from './pedestrianDefense.mjs';
 import {steerNPC,friendlyInFiringLane} from './npcNavigation.mjs';
 import {createFootPatrols} from './patrols.mjs';
+import {footDuty,noticePassersby} from './streetDuty.mjs';
+import {clearRoadSegment} from './streetSafety.mjs';
+import {onCarriageway} from './streetLayout.mjs';
+import {WORLD} from './world.mjs';
 import {vehicleSize,citySpatialGrids} from './trafficSimulation.mjs';
 import { CITY_POPULATION, initCityPopulation, nearestShop, dropWeapon, collectWeapon } from './cityPopulation.mjs';
 import { WEAPON_BY_ID, STARTER_WEAPON, ensureStarterWeapons, difficultyOf } from "./weapons.mjs";
@@ -22,6 +26,7 @@ import { FORCE_VEHICLE_BOUNDS } from "./albanianForces.mjs";
 import { tacticalGoal, vehicleBlocks, avoidVehicles, forceBehavior, tacticalFireReady, recordTacticalShot } from "./forceTactics.mjs";
 
 // Gameplay-only, bounded systems. The server owns these values in connected runs.
+const clearPavement=(a,b)=>clearRoadSegment([a.x,a.z],[b.x,b.z],.37);
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const bounded = (n, a, b) => Math.max(a, Math.min(b, n));
 const armed = (n) => ["gang", "police", "soldier"].includes(n.kind);
@@ -495,11 +500,16 @@ export function updateCityLife(state, dt, env, mission) {
       continue;
     }
     if(n.kind==='dealer'){n.y??=shopLayout(n).standingY;continue;}
+    if (n.lookYaw) n.lookYaw=0;
     if (n.custody) continue;
     if (env.managedNPC?.(n,npcDt)) continue;
-    if(n.role==='traffic-controller'){directTraffic(n,state.elapsed);continue;}
+    if(n.role==='traffic-controller'){
+      const here=players.some(p=>(p.x-n.x)**2+(p.z-n.z)**2<170**2);
+      directTraffic(n,state.elapsed,here?vehicleGrid:null);
+      continue;
+    }
     if (env.recovering?.(n)) { n.speed=0; n.anim='hit'; continue; }
-    const nearVehicles=n.kind==='civilian'?vehicleGrid.near(n.x,n.z,32):[];
+    const nearVehicles=n.kind==='civilian'||n.patrol?vehicleGrid.near(n.x,n.z,32):[];
     const parked=nearVehicles.filter(parkedVehicleObstacle).map(c=>{
       const size=vehicleSize(c);
       return {x:c.x,z:c.z,heading:c.heading,vx:0,vz:0,halfWidth:size.width/2+.5,halfLength:size.length/2+.5};
@@ -588,9 +598,19 @@ export function updateCityLife(state, dt, env, mission) {
     if (!p) {
       if(n.guardPost){
         if(dist(n,n.guardPost)>(n.cordon ? .12 : 1)){walkTo(n.guardPost,1.45);n.anim='walk';}
-        else {if(n.cordon){n.x=n.guardPost.x;n.z=n.guardPost.z;}n.speed=0;n.anim='idle';n.heading=n.guardPost.heading;}
+        else {
+          if(n.cordon){n.x=n.guardPost.x;n.z=n.guardPost.z;}
+          n.speed=0;n.anim='idle';n.heading=n.guardPost.heading;
+          if(!distant&&n.kind==='police')noticePassersby(n,peopleGrid.near(n.x,n.z,5),state.elapsed,env.clear);
+        }
       }
-      else if(n.patrol&&n.path?.length){walkTo(n.path[n.pathIndex],1.45);n.anim='walk';if(dist(n,n.path[n.pathIndex])<.6)n.pathIndex=1-n.pathIndex;}
+      else if(n.patrol&&n.path?.length){
+        const streetClear=env.world===WORLD?clearPavement:env.clear;
+        const canStand=(from,to)=>vehicleClear(from,to)&&
+          (env.world!==WORLD||!onCarriageway(to.x,to.z,.37)||onCarriageway(from.x,from.z,.37));
+        footDuty(n,state.elapsed,npcDt,peopleGrid.near(n.x,n.z,15),nearVehicles,vehicleSize,walkTo,
+          env.clear,streetClear,canStand,walkClear);
+      }
       else {n.speed=0;n.anim='idle';}
       continue;
     }

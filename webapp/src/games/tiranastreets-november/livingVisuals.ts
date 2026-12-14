@@ -216,7 +216,8 @@ export class LivingVisuals {
     }
     if (name && !this.models.has(name)) void this.load(name);
     // Never display yesterday's gun using the newly selected weapon's stats.
-    holder.group.visible = !!name && holder.weapon === name && entity.health > 0 && !("motion" in entity && entity.motion === "drive");
+    const handsBusy='anim' in entity&&(entity.anim==='assist'||entity.anim==='check-in');
+    holder.group.visible = !handsBusy && !!name && holder.weapon === name && entity.health > 0 && !("motion" in entity && entity.motion === "drive");
     const reload = "reloadAt" in entity && entity.reloadAt > time;
     const pose=heldDisplayPose??npcWeaponPose({...entity,anim:reload?'reload':'anim' in entity?entity.anim:'aim'});
     holder.group.scale.setScalar(['punch','egg','tomato','pepper-spray'].includes(name)?1:pose.length);

@@ -17,7 +17,7 @@ import {forceVehicleFor, forceCharacterFor, type ForceAsset} from './shared/alba
 import type {Point, NPC, Car} from './shared/engine.mjs';
 
 export type ForceCar = Pick<Car, 'id' | 'x' | 'z' | 'heading' | 'speed' | 'steering' | 'steerAngle' | 'model' | 'forceVehicle' | 'responding'>;
-export type ForceNPC = Pick<NPC, 'id' | 'x' | 'z' | 'heading' | 'speed' | 'kind' | 'motion' | 'health' | 'forceCharacter' | 'anim'> & Partial<Pick<NPC,'weapon'|'aimPitch'|'hitUntil'>> & {cordon?:string; y?:number};
+export type ForceNPC = Pick<NPC, 'id' | 'x' | 'z' | 'heading' | 'speed' | 'kind' | 'motion' | 'health' | 'forceCharacter' | 'anim'> & Partial<Pick<NPC,'weapon'|'aimPitch'|'hitUntil'|'lookYaw'>> & {cordon?:string; y?:number};
 export type ForceFrame = {cars: ForceCar[]; traffic: ForceCar[]; units: ForceCar[]; npcs: ForceNPC[]};
 type Candidate = {key: string; asset: ForceAsset; entity: ForceCar | ForceNPC; distance: number; flashing: boolean};
 type Source = {gltf: GLTF; frame: T.Group; used: number; lod?:ForceLOD;releaseMaterials?:()=>void};
@@ -197,8 +197,8 @@ export class AlbanianForcesVisuals {
         const measured=relocated||dt<=0?0:Math.min(7,Math.hypot(actor.root.position.x-oldX,actor.root.position.z-oldZ)/dt);
         actor.gaitSpeed=relocated?0:(actor.gaitSpeed||0)+(measured-(actor.gaitSpeed||0))*(1-Math.exp(-dt*12));
         const moving=actor.gaitSpeed>(actor.moving?.08:.18)&&npc.health>0&&!riding;
-        const height=riding?.38:npc.anim==='cover'?-.32:.06;
-        actor.height=(actor.height??height)+(height-(actor.height??height))*(1-Math.exp(-dt*12));
+        const height=riding?.38:npc.anim==='cover'?-.32:npc.anim==='assist'?-.21:.06;
+        actor.height=(actor.height??height)+(height-(actor.height??height))*(1-Math.exp(-dt*(npc.anim==='assist'?8:12)));
         actor.root.position.y=ground+actor.height;
         actor.root.rotation.x = npc.health <= 0 ? -Math.PI / 2 : 0;
         if (actor.moving !== moving) {
@@ -216,7 +216,8 @@ export class AlbanianForcesVisuals {
           actor.walk?.setEffectiveTimeScale(moving?Math.min(2.8,Math.max(.15,actor.gaitSpeed/1.4)):1);
           actor.idle?.setEffectiveTimeScale(1);
           if(npc.health>0)actor.mixer?.update(poseDt);
-          poseForce(actor.root,npc.anim||(moving?'walk':'idle'),npc.health>0,poseDt,npc.aimPitch||0,npc.weapon??undefined,time,npc.hitUntil);
+          poseForce(actor.root,npc.anim||(moving?'walk':'idle'),npc.health>0,poseDt,npc.aimPitch||0,npc.anim==='assist'||npc.anim==='check-in'?undefined:npc.weapon??undefined,
+            time,npc.hitUntil,npc.lookYaw);
         }
       } else {
         const car = e as ForceCar;
