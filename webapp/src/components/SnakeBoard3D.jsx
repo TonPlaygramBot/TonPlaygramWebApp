@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import {
   createLudoDiceContact, createLudoDiceFlight, createLudoDiceHand, createLudoDiceThrow,
-  LUDO_DICE_PRESENTATION_MS, LUDO_DICE_TIMING, updateLudoDiceThrow
+  LUDO_DICE_PRESENTATION_MS, LUDO_DICE_FLIGHT_MS, LUDO_DICE_TIMING, updateLudoDiceThrow
 } from '../utils/ludoDiceMotion';
 import { createSnakeHumanInteraction } from '../utils/snakeHumanInteraction';
 import { TURI_CHARACTER, READY_PLAYER_ME_MODEL_URL } from '../config/playerCharacter.js';
@@ -19,6 +19,7 @@ import { FIREARM_CAPTURE_ANIMATION_IDS } from '../utils/ludoFirearmPresentation'
 import { createSnakeCameraDirector } from '../utils/snakeCameraDirector';
 import { createSnakeDiceVisibility } from '../utils/snakeDiceVisibility';
 import { createSnakeFrameClock } from '../utils/snakeRenderTiming';
+import { createSnakeDicePass, SNAKE_DICE_PASS_MS } from '../utils/snakeDicePass';
 import { SNAKE_DICE_READ_MS } from '../utils/snakeDiceInteraction';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -152,8 +153,8 @@ const LEVEL_TILE_COUNTS = (() => {
 const BASE_LEVEL_TILES = PYRAMID_LEVELS[0];
 const TOTAL_BOARD_TILES = LEVEL_TILE_COUNTS.reduce((sum, count) => sum + count, 0);
 const RAW_BOARD_SIZE = 1.125;
-// A ~60 cm square leaves a clear lane for each die and reserve piece.
-const BOARD_PRESENTATION_SCALE = 0.52;
+// A ~64 cm square leaves a clear lane for each die and reserve piece.
+const BOARD_PRESENTATION_SCALE = 0.565;
 const BOARD_SCALE = 3.22 * ARENA_SCALE * BOARD_PRESENTATION_SCALE;
 const BOARD_FOOTPRINT_SCALE = BOARD_SCALE;
 const BOARD_DISPLAY_SIZE = RAW_BOARD_SIZE * BOARD_FOOTPRINT_SCALE;
@@ -168,7 +169,7 @@ const TILE_SIZE = RAW_BOARD_SIZE / BASE_LEVEL_TILES;
 const PYRAMID_HEIGHT_MULTIPLIER = 0.92; // portrait calibration: shorter, lower pyramid tiers
 const MAX_DICE = 1;
 // Dice live under the board root. Compensate locally so their world size,
-// pips, grip bounds and landing layout stay unchanged when the board shrinks.
+// pips, grip bounds and landing layout stay unchanged as the board changes size.
 const DICE_SIZE = 0.054 / BOARD_PRESENTATION_SCALE;
 const DICE_CORNER_RADIUS = DICE_SIZE * 0.18;
 const DICE_PIP_RADIUS = DICE_SIZE * 0.093;
@@ -186,7 +187,7 @@ const BOARD_BASE_EXTRA = RAW_BOARD_SIZE * (0.36 / 3.4);
 const BOARD_BASE_HEIGHT = RAW_BOARD_SIZE * (0.24 / 3.4);
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 
-const SEATED_CAMERA_HEIGHT_LIFT = 0.12;
+const SEATED_CAMERA_HEIGHT_LIFT = 0.18;
 const CAMERA_FOV = SEATED_PLAYER_VIEW.fov;
 const CAMERA_NEAR = ARENA_CAMERA_DEFAULTS.near;
 const CAMERA_FAR = ARENA_CAMERA_DEFAULTS.far;
@@ -1959,21 +1960,24 @@ export function computeDiceThrowLayout(board, seatIndex, count) {
   const outward = seat.clone().sub(center).setY(0).normalize();
   const lateral = new THREE.Vector3(-outward.z, 0, outward.x);
   const tableRadius = board.tableInfo?.radius ?? TABLE_RADIUS;
-  // The result belongs in the open strip directly between the board and the
-  // receiving player's torso. Keep it away from hands resting on the rim.
+  // Roll inward from the pickup point in front of this seat. Allow more
+  // room near a corner (the two diagonal seats in a three-player game).
   const worldScale = board.root.getWorldScale(new THREE.Vector3());
   const edgeRadius = board.tableInfo?.getOuterRadius?.(outward) ?? tableRadius;
   const dieMargin = DICE_SIZE * Math.max(worldScale.x, worldScale.z) * 0.5 + 0.008;
-  const radius = Math.min(SEATING_TABLE_RADIUS * 0.83, tableRadius - 0.16, edgeRadius - dieMargin);
+  const radius = Math.min(SEATING_TABLE_RADIUS * 0.83, tableRadius - 0.14, edgeRadius - dieMargin);
+  const boardEdge = BOARD_RADIUS * 1.16 / Math.max(Math.abs(outward.x), Math.abs(outward.z), 0.7);
+  const run = Math.max(0, Math.min(0.09, radius - boardEdge - dieMargin * 2));
   const surfaceY = board.tableInfo?.surfaceY ?? TABLE_HEIGHT;
   for (let i = 0; i < count; i++) {
     const offset = (i - (count - 1) / 2) * DICE_SIZE * worldScale.x * 1.35;
     const radial = Math.sqrt(Math.max(0, radius * radius - offset * offset));
     const world = center.clone().addScaledVector(outward, radial).addScaledVector(lateral, offset);
     world.y = surfaceY + DICE_SIZE * worldScale.y * 0.5 + 0.002;
-    const base = board.root.worldToLocal(world);
+    const base = board.root.worldToLocal(world.clone());
+    const landing = board.root.worldToLocal(world.addScaledVector(outward, -run));
     result.basePositions.push(base); result.startPositions.push(base.clone());
-    result.bouncePoints.push(base.clone()); result.travelVectors.push(new THREE.Vector3());
+    result.bouncePoints.push(landing); result.travelVectors.push(landing.clone().sub(base));
     result.retreatVectors.push(new THREE.Vector3()); result.edgeNormals.push(outward.clone());
   }
   return result;
@@ -2019,7 +2023,7 @@ function attachSnakeSeatActor(model, chair, seatIndex = 0) {
 // use the short side, so switching cameras never leaves a tiny board.
 export function getSnakeOverheadDistance(aspect) {
   if (!(aspect > 0)) return CAMERA_BASE_RADIUS * CAMERA_TOPDOWN_RADIUS_FACTOR;
-  const lane = TABLE_MODEL_TARGET_DIAMETER / 2 - 0.10 * UNITS_PER_METRE;
+  const lane = TABLE_MODEL_TARGET_DIAMETER / 2 - 0.08 * UNITS_PER_METRE;
   const halfFov = THREE.MathUtils.degToRad(CAMERA_FOV / 2);
   return clamp(
     lane / (Math.tan(halfFov) * Math.min(aspect, 1)) + BOARD_FOCUS_RISE,
@@ -2039,8 +2043,7 @@ function fitSnakeSeatedView(head, _board, target, _aspect, eye) {
   return SEATED_PLAYER_VIEW.fov;
 }
 
-function createDiceRollAnimation(diceArray, { basePositions, values = [], rollId, actor, visibility }) {
-  const startedAt = performance.now();
+function createDiceRollAnimation(diceArray, { basePositions, values = [], rollId, actor, visibility, startedAt = performance.now() }) {
   const releaseAt = startedAt + LUDO_DICE_TIMING.release;
   const reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const contact = actor && createLudoDiceContact(actor.diceHand, diceArray[0], DICE_SIZE);
@@ -2079,6 +2082,16 @@ function createDiceRollAnimation(diceArray, { basePositions, values = [], rollId
           startedAt: releaseAt, bounceHeight: DICE_BOUNCE_HEIGHT, reducedMotion
         }));
         landed = flights.map(flight => flight.update(now)).every(Boolean);
+        // Ease out of the tumble onto the resolved face. Rolling onto a
+        // corner raises the die so the lower edges cannot cut through felt.
+        const faceBlend = THREE.MathUtils.smoothstep(now - releaseAt, LUDO_DICE_FLIGHT_MS - 290, LUDO_DICE_FLIGHT_MS);
+        diceArray.forEach((die, index) => {
+          const value = targetValues[index] ?? targetValues[0];
+          if (value && faceBlend > 0) die.quaternion.slerp(getDiceOrientationQuaternion(value), faceBlend);
+          const { x, y, z, w } = die.quaternion;
+          const height = Math.abs(2 * (x*y + z*w)) + Math.abs(1 - 2 * (x*x + z*z)) + Math.abs(2 * (y*z - x*w));
+          die.position.y = Math.max(die.position.y, basePositions[index].y + (height - 1) * DICE_SIZE * .5);
+        });
         if (landed) applyFaces();
       }
       visibility.update(now);
@@ -2608,7 +2621,7 @@ function buildArena(
   const cameraSeatAngle = Math.PI / 2;
   const cameraBackOffset = cameraTuning.backOffset;
   const cameraForwardOffset = cameraTuning.forwardOffset;
-  const cameraHeightOffset = cameraTuning.heightOffset + CAMERA_EXTRA_LIFT;
+  const cameraHeightOffset = cameraTuning.heightOffset + CAMERA_EXTRA_LIFT + .06;
   const cameraRadius = chairRadius + cameraBackOffset - cameraForwardOffset;
   camera.position.set(
     Math.cos(cameraSeatAngle) * cameraRadius,
@@ -4819,7 +4832,14 @@ export default function SnakeBoard3D({
       show => {
         const index = currentTurnRef.current;
         const player = playersRef.current[index];
-        if (player) show('TURN', index + 1, 'TILE', Number(player.position) || 0, 0);
+        if (!player) return;
+        const event = diceEventRef.current;
+        const elapsed = event ? performance.now() - event.startedAt : Infinity;
+        if (event?.phase === 'end' && elapsed < SNAKE_DICE_READ_MS) {
+          show('TURN', (player.seatIndex ?? index) + 1, 'ROLL', event.values?.[0], 1);
+        } else if (event?.phase === 'pass' && elapsed < SNAKE_DICE_PASS_MS) {
+          show('PASS', event.seatIndex + 1, 'TO', event.toSeat + 1, 1);
+        } else show('TURN', (player.seatIndex ?? index) + 1, 'TILE', Number(player.position) || 0, 0);
       }
     );
     const board = buildSnakeBoard(
@@ -5077,12 +5097,16 @@ export default function SnakeBoard3D({
       const deltaSeconds = frameClockRef.current.next(now, frameRateRef.current);
       if (deltaSeconds === null) return;
       const activeBoard = boardRef.current;
-      if (activeBoard && !diceStateRef.current.initialized && diceStateRef.current.currentId == null) {
-        const seat = playersRef.current[currentTurnRef.current]?.seatIndex ?? currentTurnRef.current ?? 0;
+      const seat = playersRef.current[currentTurnRef.current]?.seatIndex ?? currentTurnRef.current ?? 0;
+      // New table, restored game or a roster update with no preceding roll.
+      // Never take ownership away from an active throw or pass.
+      if (activeBoard && diceStateRef.current.currentId == null &&
+          diceStateRef.current.lastSeatIndex !== seat && !animationsRef.current.some(a => a?.type === 'dicePass')) {
         const layout = computeDiceThrowLayout(activeBoard, seat, 1);
         if (layout.basePositions[0]) {
           activeBoard.diceSet[0].position.copy(layout.basePositions[0]);
           diceStateRef.current.initialized = true;
+          diceStateRef.current.lastSeatIndex = seat;
         }
       }
       const active = animationsRef.current;
@@ -5547,7 +5571,32 @@ export default function SnakeBoard3D({
     board.lastDiceEventKey = eventKey;
     const diceBaseY = board.diceBaseY ?? 0;
     const diceAnchorZ = board.diceAnchorZ ?? 0;
-    if (diceEvent.phase === 'start') {
+    if (diceEvent.phase === 'pass') {
+      const die = diceSet[0];
+      const target = computeDiceThrowLayout(board, diceEvent.toSeat, 1).basePositions[0];
+      if (!target) return;
+      removeAnimationsByType(animationsRef.current, 'diceRoll');
+      removeAnimationsByType(animationsRef.current, 'diceSettle');
+      removeAnimationsByType(animationsRef.current, 'dicePass');
+      // Restoring mid-pass uses the same original lane and the same clock.
+      const from = computeDiceThrowLayout(board, diceEvent.seatIndex, 1).bouncePoints[0];
+      if (from) die.position.copy(from);
+      if (diceEvent.values?.[0]) die.userData.setValue?.(diceEvent.values[0]);
+      const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const startedAt = diceEvent.startedAt ?? performance.now();
+      animationsRef.current.push(createSnakeDicePass(die, target, startedAt, reduced));
+      // Keep the same eye point and lens. Look toward the receiving lane
+      // instead of holding on the previous seat during a side-to-side pass.
+      if (!reduced && startedAt + SNAKE_DICE_PASS_MS > performance.now()) {
+        const destination = die.parent.localToWorld(target.clone());
+        board.startCameraShot?.({
+          id: `pass:${diceEvent.id}`, priority: 1, ludoFraming: true,
+          until: startedAt + SNAKE_DICE_PASS_MS + 220,
+          points: () => [board.cameraHomeTarget.clone().lerp(destination, .6)]
+        });
+      }
+      diceStateRef.current = { initialized: true, currentId: null, lastSeatIndex: diceEvent.toSeat };
+    } else if (diceEvent.phase === 'start') {
       if (diceStateRef.current.currentId === diceEvent.id) return;
       removeAnimationsByType(animationsRef.current, 'diceRoll');
       removeAnimationsByType(animationsRef.current, 'diceSettle');
@@ -5564,13 +5613,11 @@ export default function SnakeBoard3D({
         : 0;
       const seatCount = Array.isArray(board.seatAnchors) ? board.seatAnchors.length : 0;
       const seatIndex = seatCount > 0 ? Math.max(0, Math.min(seatCount - 1, rawSeatIndex)) : Math.max(0, rawSeatIndex);
-      const receiverSeatIndex = Number.isInteger(diceEvent.receiverSeatIndex) ? Math.max(0, Math.min(seatCount - 1, diceEvent.receiverSeatIndex)) : seatIndex;
-      const layout = computeDiceThrowLayout(board, receiverSeatIndex, count);
-      if (!prevState.initialized) {
-        const pickup = computeDiceThrowLayout(board, seatIndex, count);
+      removeAnimationsByType(animationsRef.current, 'dicePass');
+      const layout = computeDiceThrowLayout(board, seatIndex, count);
+      if (!prevState.initialized || prevState.lastSeatIndex !== seatIndex) {
         diceSet.slice(0, count).forEach((die, index) => {
-          const start = pickup.basePositions[index];
-          if (start) die.position.copy(start);
+          if (layout.basePositions[index]) die.position.copy(layout.basePositions[index]);
         });
       }
       const spacing = DICE_SIZE * 1.35;
@@ -5583,7 +5630,7 @@ export default function SnakeBoard3D({
         die.visible = visible;
         if (!visible) return;
         const fallbackBase = new THREE.Vector3((index - centerOffset) * spacing, diceBaseY, diceAnchorZ);
-        const base = layout.basePositions?.[visibleIndex] ?? fallbackBase;
+        const base = layout.bouncePoints?.[visibleIndex] ?? fallbackBase;
         // Keep the real resting transform; the hand reaches this die before lifting it.
         basePositions.push(base.clone());
         startPositions.push(die.position.clone());
@@ -5596,14 +5643,14 @@ export default function SnakeBoard3D({
         baseY: diceBaseY,
         count,
         seatIndex,
-        lastSeatIndex: receiverSeatIndex
+        lastSeatIndex: seatIndex
       };
       const active = diceSet.filter((_, idx) => idx < count);
       if (active.length) {
-        const dieWorldPositions = active.map(() => new THREE.Vector3());
+        const startedAt = diceEvent.startedAt ?? performance.now();
         board.startCameraShot?.({
           id: `dice:${diceEvent.id}`, priority: 1, ludoFraming: true,
-          until: performance.now() + LUDO_DICE_PRESENTATION_MS + LUDO_CAMERA_PRESENTATION.diceResultHoldMs,
+          until: startedAt + LUDO_DICE_PRESENTATION_MS + LUDO_CAMERA_PRESENTATION.diceResultHoldMs,
           points: () => {
             const seat = board.seatAnchors?.[seatIndex]?.getWorldPosition(new THREE.Vector3());
             return [seat ? resolveLudoDiceCameraTarget(board.cameraHomeTarget, seat, seatIndex,
@@ -5614,7 +5661,7 @@ export default function SnakeBoard3D({
         });
 
         const rollAnimation = createDiceRollAnimation(active, {
-          basePositions,
+          startedAt, basePositions,
           values: diceEvent.values || [],
           rollId: diceEvent.id,
           actor: board.seatedActors.get(seatIndex),
@@ -5623,6 +5670,16 @@ export default function SnakeBoard3D({
         if (rollAnimation) animationsRef.current.push(rollAnimation);
       }
     } else if (diceEvent.phase === 'end') {
+      // A graphics recovery or appearance change during the reading hold
+      // rebuilds the board without a start event. Restore the shown value.
+      if (!diceStateRef.current.initialized && diceEvent.values?.length) {
+        const landing = computeDiceThrowLayout(board, diceEvent.seatIndex, 1).bouncePoints[0];
+        if (landing) {
+          diceSet[0].position.copy(landing);
+          diceSet[0].userData.setValue?.(diceEvent.values[0]);
+          diceStateRef.current = { initialized: true, currentId: null, lastSeatIndex: diceEvent.seatIndex };
+        }
+      }
       if (diceStateRef.current.currentId !== diceEvent.id) return;
       const values = diceEvent.values || [];
       const active = diceSet.filter((die) => die.visible);

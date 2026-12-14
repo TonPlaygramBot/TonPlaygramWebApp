@@ -19,7 +19,7 @@ test('both games import the exact same actor pose and grounding implementation',
 test('shared idle pose uses Ludo armrest and folded-leg calibration',()=>{const saved=new Map(),rig={saved};for(const name of ['hips','spine','chest','neck','head','leftUpperLeg','leftLowerLeg','leftFoot','rightUpperLeg','rightLowerLeg','rightFoot','leftUpperArm','leftForeArm','leftHand','rightUpperArm','rightForeArm','rightHand']){const bone=new THREE.Bone();rig[name]=bone;saved.set(bone,{rotation:bone.rotation.clone(),position:bone.position.clone()});}applyLudoSeatedHumanPose(rig,'idle',1,0,{}, {idleBreathAmp:0},true);assert.equal(rig.hips.position.y,-.62);assert.equal(rig.leftUpperLeg.rotation.x,-1.58);assert.equal(rig.leftForeArm.rotation.x,-.62);assert.equal(rig.rightUpperArm.rotation.x,-.2);applyLudoSeatedHumanPose(rig,'idle',1,0,{}, {idleBreathAmp:0},false);assert.equal(rig.leftUpperArm.rotation.x,-.96);assert.equal(rig.rightUpperArm.rotation.x,-.98);});
 
 test('Snake board fits the centre of the felt while the die keeps its original world size',()=>{
-  assert.equal(snake.get('BOARD_SCALE'),ludo.get('BOARD_SCALE')*0.52);
+  assert.equal(snake.get('BOARD_SCALE'),ludo.get('BOARD_SCALE')*0.565);
   assert.equal(snake.get('BOARD_FOOTPRINT_SCALE'),snake.get('BOARD_SCALE'));
   assert.ok(Math.abs(snake.get('DICE_SIZE')*snake.get('BOARD_SCALE')-ludo.get('DICE_SIZE')*ludo.get('BOARD_SCALE'))<1e-12);
 });

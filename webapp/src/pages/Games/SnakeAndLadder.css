@@ -6,3 +6,20 @@
 .snake-leave-button { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid #fca5a540; border-radius: 10px; color: #fecaca; background: #ef444414; }
 .snake-appearance-section summary { min-height: 44px; color: #f1f5f9; font-size: 14px; font-weight: 600; }
 .snake-appearance-section summary > span { display: block; margin-top: 4px; color: #94a3b8; font-size: 12px; font-weight: 400; }
+.snake-die-reading {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, calc(-100% - 22px));
+  min-width: 32px;
+  padding: 2px 8px;
+  pointer-events: none;
+  border: 1px solid #f9e2a6;
+  border-radius: 11px;
+  background: #102537ef;
+  box-shadow: 0 2px 10px #0007;
+  color: #fff2cd;
+  text-align: center;
+  font: 800 19px/1.35 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}

@@ -327,8 +327,8 @@ it('keeps Ludo fixed lens and real eye anchor at narrow portrait widths', async 
     expect(eye.z).toBeLessThan(head.z);
     const unlifted = new THREE.Vector3();
     resolveSeatedPlayerEyePosition(actor.rig.head, target, unlifted);
-    expect(eye.distanceTo(unlifted)).toBeCloseTo(0.12, 12);
-    expect(eye.y).toBeCloseTo(unlifted.y + 0.12, 12);
+    expect(eye.distanceTo(unlifted)).toBeCloseTo(0.18, 12);
+    expect(eye.y).toBeCloseTo(unlifted.y + 0.18, 12);
     // The fixed lens fits the entire playable spiral on portrait displays.
     for (const x of [-0.26, 0.26]) for (const z of [-0.26, 0.26]) {
       const projected = new THREE.Vector3(x, D.tableHeight + 0.064, z).project(camera);
@@ -348,7 +348,7 @@ it('raises the seated camera once and preserves fallback through repeated missin
   fitSnakeSeatedView(head, {}, target, 1, eye);
   const expected = new THREE.Vector3();
   resolveSeatedPlayerEyePosition(head, target, expected);
-  expect(eye.y - expected.y).toBeCloseTo(0.12, 12);
+  expect(eye.y - expected.y).toBeCloseTo(0.18, 12);
   expect(eye.x).toBe(expected.x); expect(eye.z).toBe(expected.z);
   // Compare with the shared resolver rather than duplicating its eye offsets.
   const stable = eye.clone();
