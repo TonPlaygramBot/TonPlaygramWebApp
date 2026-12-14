@@ -3,10 +3,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import { KartRenderer, type Frame, type Result } from './renderer';
 import { KartAudio } from './audio';
 import { KartControls } from './KartControls';
-import { TRACKS, KARTS } from './simulation.mjs';
+import { KARTS } from './simulation.mjs';
+import { CAREER_COURSES } from './careerCourses.mjs';
+import { DrivingLineControl, drivingLineKey, readDrivingLine } from './DrivingLineControl';
+import { CareerInRace, CareerLeague, nextEvent, RecoverButton, stages } from './CareerLeague';
 import { createHeldRaceInput } from './heldRaceInput.mjs';
 import {
-  careerStages,
   loadStreetCareer,
   normalizeStreetCareer,
   saveStreetCareer,
@@ -19,6 +21,7 @@ import { Package, Pause } from 'lucide-react';
 import './kart-controls.css';
 import './streetCareer.css';
 import './portraitRaceLayout.css';
+import './careerLeague.css';
 const storage = () => {
   try {
     return window.localStorage;
@@ -26,14 +29,13 @@ const storage = () => {
     return undefined;
   }
 };
-const stages = careerStages(TRACKS);
 export function StreetCareerGame({ onExit }: { onExit: () => void }) {
   const host = useRef<HTMLDivElement>(null),
     engine = useRef<KartRenderer | null>(null),
     audio = useRef<KartAudio | null>(null),
     held = useRef(createHeldRaceInput());
   const [profile, setProfile] = useState(() =>
-      loadStreetCareer(storage(), TRACKS, KARTS)
+      loadStreetCareer(storage(), CAREER_COURSES, KARTS)
     ),
     profileRef = useRef(profile);
   const [ready, setReady] = useState(false),
@@ -43,7 +45,9 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
   const [racing, setRacing] = useState(false),
     [paused, setPaused] = useState(false),
     [suppliesOpen, setSuppliesOpen] = useState(false),
-    [summary, setSummary] = useState(''),
+    [summary, setSummary] = useState<{id:string;title:string;detail:string}|null>(null),
+    [selected,select] = useState(()=>nextEvent(profile,'series')),
+    [line, setLine] = useState(readDrivingLine),
     [muted, setMuted] = useState(false),
     [camera, setCamera] = useState<'driver' | 'chase'>('driver');
   const active = useRef<string | null>(null),
@@ -90,15 +94,22 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
           sound.silence();
           const out = finishStreetStage(
             profileRef.current,
-            TRACKS,
+            CAREER_COURSES,
             KARTS,
             active.current,
             result
           );
+          const stage = stages.find(s=>s.id===active.current)!;
+          const me = result.racers.find(r=>r.id===result.playerId);
+          const place = me?.finished ? 'P'+(result.racers.indexOf(me)+1)+' · '+formatTime(me.finishTime) : 'DNF';
+          const challenge = !profileRef.current.challenges[stage.id] && out.profile.challenges[stage.id];
           persist(out.profile);
-          setSummary(
-            `${out.completed ? 'Stage completed' : 'Stage not cleared'} · +${out.bonus} career XP`
-          );
+          setSummary({
+            id:stage.id,
+            title:`${out.completed ? 'Stage completed' : 'Stage not cleared'} · +${out.bonus} career XP`,
+            detail:`${stage.name} · ${place}${challenge?' · Skill earned':''}`
+          });
+          select(out.completed?nextEvent(out.profile,stage.series):stage);
           setRacing(false);
           setPaused(false);
           pausedRef.current = false;
@@ -186,7 +197,7 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
         ...profileRef.current,
         loadout: { ...profileRef.current.loadout, [key]: value }
       },
-      TRACKS,
+      CAREER_COURSES,
       KARTS
     );
     persist(next);
@@ -204,7 +215,7 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
       return;
     clear();
     setError('');
-    setSummary('');
+    setSummary(null);
     setHud(null);
     setSuppliesOpen(false);
     pausedRef.current = false;
@@ -220,6 +231,8 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
         LOCAL_RACING_DIFFICULTY,
         profileRef.current.loadout
       );
+      engine.current!.setDrivingLine?.(line);
+      select(stage);
       setRacing(true);
     } catch (e) {
       done.current = true;
@@ -271,20 +284,23 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
       )}
       {!racing ? (
         <section className="sc-board">
-          <p>
-            {Object.keys(profile.completed).length}/{stages.length} stages ·{' '}
-            {profile.xp} XP
-          </p>
-          <p className="sc-note">
-            Local practice career. XP, supplies and bonuses are not TPG and
-            cannot be withdrawn. Progress saves only on this device.
-          </p>
+          <div className="sc-progress-line">
+            <span>{Object.keys(profile.completed).length}/{stages.length} races cleared</span>
+            <span>{Object.keys(profile.challenges).length} skills</span>
+            <b>{profile.xp} XP</b>
+          </div>
           {!saved && (
             <p role="alert">
               Device save unavailable. Progress remains only in this session.
             </p>
           )}
-          {summary && <p role="status">{summary}</p>}
+          {summary && <div className="sc-summary" role="status">
+            <div><strong>{summary.title}</strong><span>{summary.detail}</span></div>
+            <button onClick={()=>start(summary.id)} disabled={!ready}>Retry</button>
+          </div>}
+          <CareerLeague selected={selected} select={select} ready={ready} profile={profile} start={start}/>
+          <details>
+          <summary>Driver & kart · {profile.loadout.driver==='turi'?'Turi':'Helmet'} · {KARTS.find(k=>k.id===profile.loadout.kart)?.name}</summary>
           <fieldset>
             <legend>Driver & kart</legend>
             <label>
@@ -351,19 +367,22 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
               </select>
             </label>
           </fieldset>
+          </details>
           {!ready && !error && <p role="status">Loading the city and karts…</p>}
-          <p>
-            Each stage: finish, podium, win, and finish with at least 90%
-            condition. Each task pays 25 XP once. Stage completion adds its
-            bonus once.
+          <p className="sc-note">
+            {selected.series==='return'?'Clear the matching Street series stage to race in reverse.':
+              selected.series==='cup'?'Six new street circuits. Finish at the required rank to open the next round.':
+                'Clear a stage to open its return leg and the next street race.'}
+            {' '}Finish, podium, win and 90% condition each earn 25 XP once. Complete the skill and finish for another 50 XP once.
           </p>
+          <p className="sc-note">Progress saves only on this device. Local XP and bonuses cannot be withdrawn.</p>
           <div className="sc-stages">
-            {stages.map((s) => (
+            {stages.filter(s=>s.series===selected.series).map((s) => (
               <article key={s.id}>
-                <small>STAGE {s.number}</small>
+                <small>{s.series==='return'?'RETURN':s.series==='cup'?'ROUND':'STAGE'} {s.number} {profile.completed[s.id]&&'· CLEARED'}</small>
                 <h2>{s.name}</h2>
                 <p>
-                  Top {s.target} · {s.reward} XP bonus
+                  {s.target===1?'Win':'Top '+s.target} · {s.reward} XP bonus
                 </p>
                 <p>
                   {profile.tasks[s.id]?.length || 0}/4 tasks
@@ -371,6 +390,7 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
                     ? ` · Best ${formatTime(profile.best[s.id])}`
                     : ''}
                 </p>
+                <p>{profile.challenges[s.id]?'✓':'☆'} {s.challenge.label}</p>
                 <button
                   disabled={!ready || !stageUnlocked(profile, stages, s.id)}
                   onClick={() => start(s.id)}
@@ -412,6 +432,10 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
                 </button>
               </div>
             )}
+            {!paused&&!suppliesOpen&&<>
+              <CareerInRace stage={selected} frame={hud}/>
+              <RecoverButton frame={hud} recover={()=>engine.current?.queueRecovery()}/>
+            </>}
             <div id="sc-race-supplies" className="sc-supplies" hidden={!suppliesOpen || paused}>
               <small>Load an empty pickup slot. With a rocket, tap LOCK then FIRE when ready (or press E for each step).</small>
               {(['rocket', 'shield'] as const).map((kind) => (
@@ -460,6 +484,12 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
                   {muted ? 'UNMUTE' : 'MUTE'}
                 </button>
               </div>
+              <DrivingLineControl mode={line} select={mode=>{
+                setLine(mode);
+                engine.current?.setDrivingLine?.(mode);
+                try { storage()?.setItem(drivingLineKey,mode); } catch { /* Session preference */ }
+              }}/>
+              <button onClick={()=>{ done.current=true; start(selected.id); }}>RESTART RACE</button>
               <button onClick={board}>RETURN TO CAREER</button>
               <button onClick={exit}>EXIT TO GARAGE</button>
               <p>Leaving an unfinished race earns no stage rewards.</p>

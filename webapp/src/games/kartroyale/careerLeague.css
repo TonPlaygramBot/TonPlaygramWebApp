@@ -1,0 +1,50 @@
+.street-career .sc-board { background:#0b1925fa; box-sizing:border-box; padding:10px clamp(10px,3vw,20px) 38px; }
+.street-career > header { background:#0b1925; border-bottom:1px solid #253d4d; padding-top:max(10px,env(safe-area-inset-top)); }
+.street-career > header small { color:#9ce4e9; font-size:10px; letter-spacing:1.5px; }
+.street-career > header h1 { font-size:20px; }
+.street-career .sc-board fieldset { min-inline-size:0; }
+.street-career .sc-board select { width:100%; }
+.sc-board summary { cursor:pointer; color:#b9f6fc; padding:13px 4px; font-size:14px; font-weight:700; }
+.sc-progress-line,.sc-switch,.sc-series,.sc-facts,.sc-objective,.sc-best,.sc-drive-line,.sc-skill,.sc-summary {
+  display:flex; align-items:center; gap:7px;
+}
+.sc-progress-line { justify-content:space-between; margin:0 0 10px; font-size:13px; font-variant-numeric:tabular-nums; }
+.sc-progress-line b { color:#b9ff48; }
+.sc-series { margin-bottom:10px; }
+.sc-series button { flex:1; font-size:12px; font-weight:700; padding:6px 2px; color:#ccdae4; background:#132738; border-color:#29485f; }
+.sc-series button span { display:block; font-size:11px; opacity:.82; font-variant-numeric:tabular-nums; }
+.sc-series button[aria-pressed=true] { background:#b9ff48; border-color:#b9ff48; color:#0e2319; }
+.sc-selected { padding:11px; background:#102635; border:1px solid #34546b; border-radius:16px; }
+.sc-switch { justify-content:space-between; text-align:center; }
+.sc-switch button { min-width:44px; display:grid; place-items:center; background:#203c4f; border-color:#355165; }
+.sc-switch small { font-weight:800; font-size:10px; color:#aff5fa; letter-spacing:.6px; }
+.sc-selected h2 { margin:3px 0; font-size:17px; line-height:1.2; }
+.sc-selected > svg { display:block; width:100%; max-height:190px; margin:9px 0; background-color:#071622; background-image:radial-gradient(#83c5f322 1px,transparent 1px); background-size:12px 12px; border-radius:10px; }
+.sc-facts { font-weight:600; color:#bad3de; justify-content:space-evenly; gap:4px; font-size:12px; }
+.sc-objective,.sc-best { color:#c9f3f9; padding:8px 3px; font-size:13px; }
+.sc-objective { margin-top:7px; border-top:1px solid #c9f3f920; }
+.sc-objective svg,.sc-objective b { color:#ffce72; }
+.sc-selected b { margin-left:auto; }
+.sc-selected .sc-cta { display:flex; align-items:center; justify-content:center; width:100%; gap:8px; margin-top:3px; background:#b9ff48; border-color:#b9ff48; color:#092415; font-weight:800; font-size:15px; }
+.sc-selected .sc-cta:disabled { opacity:.85; background:#233d50; color:#c1d3df; border-color:#365669; font-size:13px; }
+.sc-stages article { background:#132738; border-color:#29485f; padding:12px; min-width:0; }
+.sc-stages article small { color:#9aeaf7; font-size:10px; letter-spacing:1px; }
+.sc-stages article p { font-size:12px; margin:5px 0; }
+.sc-stages article button { margin-top:6px; }
+.sc-stages article button:disabled { background:#344958; color:#e2eaf4; opacity:.9; }
+.sc-drive { position:absolute; top:calc(100% + 6px); left:0; display:grid; justify-items:start; gap:4px; }
+.sc-drive-line,.sc-skill { background:#081927de; border-radius:7px; padding:4px 7px; font:650 11px/1.1 system-ui; font-variant-numeric:tabular-nums; }
+.sc-drive-line span+span { color:#b2faff; }
+.sc-skill { color:#ffd085; }
+.sc-skill[data-met=true] { color:#b9ff48; }
+.sc-drive .rr-route-readout[data-action=brake] em { background:#ff907d; }
+.street-career .sc-recover { position:absolute; top:calc(100% + 6px); right:0; background:#14231ee8; font:700 12px system-ui; pointer-events:auto; }
+.sc-summary { padding:10px; border-radius:10px; margin:8px 0; background:#183d37; justify-content:space-between; font-size:13px; }
+.sc-summary span { display:block; color:#bbdfd5; font-size:12px; }
+.sc-summary button { min-width:68px; }
+.street-career .sc-pause .rr-path-picker { display:flex; align-items:center; gap:5px; font-size:12px; }
+.street-career .sc-pause .rr-path-picker strong { margin-right:auto; }
+.street-career .sc-pause .rr-path-picker button { min-width:44px; padding:6px 8px; }
+.street-career .sc-pause .rr-path-picker button[aria-pressed=true] { background:#b9ff48; color:#081825; }
+.street-career .sc-pause .rr-path-key { display:none; }
+@media (max-height:480px){ .sc-skill { display:none; } .sc-drive-line { display:none; } }
