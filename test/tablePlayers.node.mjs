@@ -1,0 +1,240 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import * as T from '../webapp/node_modules/three/build/three.module.js';
+import { GLTFLoader } from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
+import { createTablePlayers, fitSeatModel } from '../webapp/src/pages/Games/shared/tablePlayers.js';
+import { TURI_MODEL_URL } from '../webapp/src/config/playerCharacter.js';
+
+const vector = () => new T.Vector3();
+const loader = new GLTFLoader();
+loader.register(() => ({ name: 'TEST_TEXTURES', loadTexture: async () => new T.Texture() }));
+async function glb(url) {
+  const data = readFileSync(new URL('../webapp/public' + url, import.meta.url));
+  return (
+    await loader.parseAsync(
+      data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength),
+      ''
+    )
+  ).scene;
+}
+
+function table({ kind = 'murlan', human = 0, count = 4, load = glb, deferLocal = false } = {}) {
+  const parent = new T.Group();
+  parent.position.set(4, 0.056, -8);
+  parent.rotation.y = 0.48;
+  const chairs = Array.from({ length: count }, (_, i) => {
+    const chair = new T.Group();
+    chair.rotation.y = i * Math.PI * 0.5;
+    chair.position.set(-2.45 * Math.sin(chair.rotation.y), 0, -2.45 * Math.cos(chair.rotation.y));
+    chair.scale.set(1.28, 1.38, 1.28);
+    parent.add(chair);
+    return chair;
+  });
+  const motion = { matches: false };
+  const controller = createTablePlayers({
+    parent,
+    chairs,
+    kind,
+    tableHeight: 0.725,
+    human,
+    load,
+    motion,
+    deferLocal
+  });
+  return { controller, parent, chairs, motion };
+}
+
+for (const kind of ['murlan', 'domino']) {
+  test(
+    kind + ' · four original Texas rigs sit on the pad and play the real piece from the hand',
+    async () => {
+      const urls = [];
+      const human = kind === 'murlan' ? 0 : 2;
+      const {
+        controller: c,
+        parent,
+        chairs,
+        motion
+      } = table({
+        kind,
+        human,
+        load: (url) => {
+          urls.push(url);
+          return glb(url);
+        }
+      });
+      const actors = await c.ready;
+      assert.equal(new Set(urls).size, 4);
+      assert.equal(urls[human], TURI_MODEL_URL);
+      const seen = new Set();
+      const target = new T.Vector3(0, 0.728, 0.27);
+      for (const [i, { root, bones }] of actors.entries()) {
+        const frame = root.parent;
+        const bone = (k) => frame.worldToLocal(bones.get(k).getWorldPosition(vector()));
+        const time = 1000 + i * 1600;
+        assert.equal(frame.parent, parent);
+        assert.ok(Math.abs(frame.position.y - (0.46 * 0.725) / 0.76) < 0.00001);
+        assert.ok(Math.abs(frame.scale.y - frame.scale.x) < 0.0001);
+        assert.ok(bone('hips').y > 0.08 && bone('hips').y < 0.2);
+        for (const side of ['left', 'right']) {
+          assert.ok(bone(side + 'leg').z > 0.29);
+          assert.ok(bone(side + 'foot').y < -0.33);
+        }
+        root.traverse((o) => {
+          if (!o.isSkinnedMesh || seen.has(o.skeleton)) return;
+          seen.add(o.skeleton);
+        });
+        const origin = vector();
+        const count = kind === 'murlan' ? 13 : 7;
+        const slot = c.slot(i, 1, count, origin);
+        if (i === human) {
+          assert.equal(slot, null);
+          origin.set(-0.12, 0.421, 0.37).applyMatrix4(frame.matrix);
+        } else {
+          assert.ok(slot.scale > 0);
+          const end = vector();
+          c.slot(i, count - 1, count, end);
+          assert.ok(end.distanceTo(origin) > 0.16);
+        }
+        c.update(time, null, i);
+        const before = bone('righthandmiddle1'),
+          pelvis = bone('hips');
+        const move = c.begin(i, origin, target, time, 1000);
+        const point = vector();
+        assert.ok(c.place(move, 0, point).distanceTo(origin) < 1e-6);
+        for (const phase of [0.2, 0.31, 0.405, 0.48]) {
+          c.update(time + phase * 1000, null, i);
+          c.place(move, phase, point);
+          frame.worldToLocal(parent.localToWorld(point));
+          assert.ok(
+            point.distanceTo(bone('righthandmiddle1')) < 0.079,
+            root.name + ' contact at ' + phase
+          );
+          assert.ok(pelvis.distanceTo(bone('hips')) < 1e-5);
+        }
+        assert.ok(before.distanceTo(bone('righthandmiddle1')) > 0.08);
+        assert.ok(c.place(move, 0.69, point).y > target.y + 0.04);
+        assert.ok(c.place(move, 1, point).distanceTo(target) < 1e-7);
+        c.update(time + 1100, null, i);
+        assert.ok(before.distanceTo(bone('righthandmiddle1')) < 0.02);
+      }
+      assert.ok(seen.size >= 4);
+      motion.matches = true;
+      assert.equal(c.begin(0, vector(), target, 8000, 1000), null);
+      c.update(8100, null, 0, true);
+      assert.ok(actors.every((a) => !a.root.parent.visible));
+      c.update(8200, null, 0);
+      assert.ok(actors.every((a) => a.root.parent.visible));
+      let disposedMeshes = 0;
+      const geometry = new Set();
+      parent.traverse((o) => {
+        if (o.isMesh && !geometry.has(o.geometry)) {
+          geometry.add(o.geometry);
+          o.geometry.addEventListener('dispose', () => disposedMeshes++);
+        }
+      });
+      c.dispose();
+      c.dispose();
+      assert.deepEqual(parent.children, chairs);
+      assert.equal(disposedMeshes, geometry.size);
+    }
+  );
+}
+
+test('a closed table releases late rigs without contaminating another mount', async () => {
+  const requests = [];
+  const { controller, parent, chairs } = table({
+    count: 2,
+    load: () => new Promise((resolve) => requests.push(resolve))
+  });
+  assert.equal(requests.length, 2);
+  controller.dispose();
+  let disposed = 0;
+  for (const resolve of requests) {
+    const mesh = new T.Mesh();
+    mesh.geometry.addEventListener('dispose', () => disposed++);
+    resolve(mesh);
+  }
+  await controller.ready;
+  assert.equal(disposed, 2);
+  assert.deepEqual(parent.children, chairs);
+});
+
+test('portrait self-view never fetches hidden Turi, orbit mounts that seat at most once', async () => {
+  const urls = [];
+  const { controller, parent } = table({
+    deferLocal: true,
+    load: (url) => {
+      urls.push(url);
+      return glb(url);
+    }
+  });
+  await controller.ready;
+  const camera = new T.PerspectiveCamera();
+  camera.position.copy(parent.localToWorld(new T.Vector3(0, 1, -3)));
+  controller.update(0, camera, 0);
+  assert.equal(urls.length, 3);
+  assert.ok(!urls.includes(TURI_MODEL_URL));
+  camera.position.copy(parent.localToWorld(new T.Vector3(0, 1, 3)));
+  controller.update(1, camera, 0);
+  controller.update(2, camera, 0);
+  assert.equal(urls.filter((url) => url === TURI_MODEL_URL).length, 1);
+  controller.dispose();
+});
+
+test('imported chairs line up with the same cushion even with a shifted model origin', () => {
+  const chair = new T.Group(),
+    wrapper = new T.Group();
+  wrapper.scale.set(1.28, 1.38, 1.28);
+  const back = new T.Mesh(new T.BoxGeometry(1, 1, 0.2));
+  const pad = new T.Mesh(new T.BoxGeometry(1, 0.2, 1));
+  const leg = new T.Mesh(new T.BoxGeometry(0.1, 0.6, 0.1));
+  back.position.set(0.4, 1.1, -0.9);
+  pad.position.set(0.4, 0.7, -0.4);
+  leg.position.set(0.4, 0.3, -0.4);
+  chair.add(back, pad, leg);
+  chair.position.set(1, -0.56, -1);
+  chair.scale.setScalar(0.53);
+  fitSeatModel(chair, 0.76, wrapper.scale);
+  wrapper.add(chair);
+  wrapper.updateMatrixWorld(true);
+  const box = new T.Box3().setFromObject(wrapper);
+  assert.ok(Math.abs(box.min.y) < 1e-6);
+  assert.ok(Math.abs(box.getCenter(vector()).x) < 1e-6);
+  assert.ok(Math.abs(new T.Box3().setFromObject(pad).max.y - 0.46) < 1e-6);
+});
+
+test('a remote play animates one departing tile, ignoring initial sync, local echo and resync', () => {
+  const source = readFileSync(
+    new URL('../webapp/public/domino-royal-game.js', import.meta.url),
+    'utf8'
+  );
+  const helper = (name) => {
+    const start = source.indexOf('function ' + name + '(');
+    assert.notEqual(start, -1);
+    return source.slice(start, source.indexOf('\n}', start) + 2);
+  };
+  const load = new Function(
+    'dominoOnlineHasState',
+    'human',
+    'players',
+    'chain',
+    'takeTileMeshForAnimation',
+    ['isValidTile', 'canonTile', 'tileKey', 'takeIncomingDominoPlay'].map(helper).join('\n') +
+      '\nreturn takeIncomingDominoPlay;'
+  );
+  const mesh = new T.Group();
+  const hand = [{ a: 2, b: 5, mesh }];
+  const players = [{ hand: [] }, { hand }];
+  const board = [{ tile: { a: 2, b: 2 } }];
+  const next = [...board, { tile: { a: 5, b: 2 } }];
+  const take = (t) => t.mesh;
+  assert.equal(load(false, 0, players, board, take)(next), undefined);
+  assert.equal(load(true, 1, players, board, take)(next), undefined);
+  const receive = load(true, 0, players, board, take);
+  assert.equal(receive(board), undefined);
+  assert.equal(receive([...next, ...board]), undefined);
+  assert.equal(receive([next[1], next[1]]), undefined);
+  assert.deepEqual(receive(next), { sourceSeat: 1, mesh });
+});

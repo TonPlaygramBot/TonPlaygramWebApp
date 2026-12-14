@@ -6,7 +6,7 @@ import { releaseModel, cushionHeight, texasActionPhase, applyTexasHandAction } f
 
 // Only three local files across up to seven opponents. Keep the bundled
 // Chess rig and the CC0 Quaternius meshes under their existing game terms.
-const models = {
+export const texasModels = {
   chess: '/assets/table-tennis/chess-human.glb',
   man: '/assets/table-tennis/athlete-male.glb',
   woman: '/assets/table-tennis/athlete-female.glb'
@@ -48,7 +48,7 @@ function outfit(mesh, theme) {
   mesh.material = new THREE.MeshStandardMaterial({vertexColors:true,roughness:.84});
 }
 
-function createOpponent(source,theme,layout) {
+export function createOpponent(source,theme,layout) {
   const root = cloneSkeleton(source);
   root.name = 'Texas · ' + theme.id;
   root.updateMatrixWorld(true);
@@ -59,6 +59,7 @@ function createOpponent(source,theme,layout) {
     if (!obj.isMesh) return;
     obj.raycast = () => {};
     obj.frustumCulled = false;
+    if (theme.preserveMaterials) return;
     // Quaternius hair has its own Head_1 joint. Bind that slot to the
     // animated skull in the clone, leaving the template inverses intact.
     const slot = obj.skeleton?.bones.findIndex(b=>b.name==='Head_1');
@@ -84,7 +85,7 @@ function createOpponent(source,theme,layout) {
   const pelvis = hips.getWorldPosition(new THREE.Vector3());
   // The legacy Murlan offsets use a standing origin. Constrain their exit
   // height to the actual cushion and a seated pelvis for each body shape.
-  const lift = THREE.MathUtils.clamp(pelvis.y + layout.lower - layout.seatTop,.135,.216);
+  const lift = layout.pelvisLift ?? THREE.MathUtils.clamp(pelvis.y + layout.lower - layout.seatTop,.135,.216);
   root.position.set(-pelvis.x, lift-pelvis.y, layout.inward-pelvis.z);
   root.updateMatrixWorld(true);
   const point = new THREE.Vector3();
@@ -128,7 +129,7 @@ function createOpponent(source,theme,layout) {
     spine.rotation.x = spineRest.x+.058+breathe+(peek ? .09 : .26)*effort;
     hands(seat.pokerAction,phase,seat.group,root.position.y-baseY);
   }
-  return {root,pose};
+  return {root,bones,pose};
 }
 
 export function createTexasOpponents({themes, layout, load}) {
@@ -140,7 +141,7 @@ export function createTexasOpponents({themes, layout, load}) {
   let disposed = false, lastFrame = -1, slowIdle = false;
   function request(model) {
     if (!templates.has(model)) {
-      const pending = (load ? load(models[model]) : new GLTFLoader().loadAsync(models[model]).then(g=>g.scene))
+      const pending = (load ? load(texasModels[model]) : new GLTFLoader().loadAsync(texasModels[model]).then(g=>g.scene))
         .then(source=>{
           if (disposed) { releaseModel(source); return null; }
           loaded.push(source);

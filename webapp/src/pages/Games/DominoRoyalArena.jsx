@@ -1,3 +1,4 @@
+import { createTablePlayers, fitSeatModel } from './shared/tablePlayers.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
 import { useEffect, useState } from 'react';
 import SceneStartupError from '../../components/SceneStartupError.jsx';
@@ -41,9 +42,8 @@ export default function DominoRoyalArena({ loadRuntime = importRuntime, onLobby 
     loadRuntime(runtimeUrl)
       .then(({ startDominoRoyal }) => {
         if (!active || !appRoot) return;
-        window.__DOMINO_ROYAL_ENABLE_SEATED_HUMANS = false;
         window.__DOMINO_ROYAL_SOCKET__ = socket;
-        stopGame = startDominoRoyal(installTonPlayGramArena);
+        stopGame = startDominoRoyal(installTonPlayGramArena, createTablePlayers, fitSeatModel);
         // Keep any status the game already set for its opening animation or turn.
         if (statusNode?.textContent === 'Loading Domino Royal…') statusNode.textContent = 'Ready';
       })
@@ -62,7 +62,6 @@ export default function DominoRoyalArena({ loadRuntime = importRuntime, onLobby 
         // The legacy CSS also targets html, body, every button and every canvas.
         // Only its owner should remove it when navigating to another game.
         if (!existingStyle) styleTag.remove();
-        delete window.__DOMINO_ROYAL_ENABLE_SEATED_HUMANS;
         delete window.__DOMINO_ROYAL_SOCKET__;
         appRoot?.replaceChildren();
       }

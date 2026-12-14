@@ -9,7 +9,7 @@ import { clone as cloneSkeleton } from '/vendor/three/examples/jsm/utils/Skeleto
 import './flag-emojis.js';
 
 // Keep one game instance per mount even when the browser caches this module.
-export function startDominoRoyal(installTonPlayGramArena) {
+export function startDominoRoyal(installTonPlayGramArena, createTablePlayers, fitSeatModel) {
 const instanceListeners = new AbortController();
 const listenerSignal = instanceListeners.signal;
 const urlParams = new URLSearchParams(window.location.search);
@@ -1292,6 +1292,13 @@ function seatBasisForAngle(angle, radius = CHAIR_RADIUS) {
   return { position, forward, right };
 }
 
+// Keep network turn order intact. Only the presentation rotates to put
+// the local player at the touch rack, with a lone opponent opposite.
+function visualSeat(index) {
+  const slot = (index - human + N) % N;
+  return N === 2 ? slot * 2 : slot;
+}
+
 function seatBasisForIndex(index = 0) {
   const safeIndex = Number.isFinite(index) ? index : 0;
   const angle =
@@ -1383,6 +1390,7 @@ function applyCameraZoomScale(zoomScale = 1) {
     .clone()
     .add(camera.position.clone().sub(activeTarget).multiplyScalar(zoomScale));
   camera.position.copy(clampCameraPosition(nextPosition, activeTarget));
+  if (cameraViewMode === VIEW_MODES.threeD) seatedCameraLockedPosition.copy(camera.position);
   controls.target.copy(activeTarget);
   turnFocusTarget.copy(activeTarget);
   controls.update();
@@ -1438,6 +1446,17 @@ function computeDesiredCameraPosition() {
     .addScaledVector(seat.forward, -retreat)
     .addScaledVector(seat.right, lateral);
   desiredPosition.y = seatHeight + elevation;
+  if (createTablePlayers && isPortrait) {
+    // A seven-tile rack needs more width on tall phones. Moving back and
+    // up together keeps its near edge and the far chair inside the frustum.
+    const extra = THREE.MathUtils.clamp((0.47 - camera.aspect) * 4, 0, 0.55);
+    desiredPosition.addScaledVector(seat.forward, -0.75 - extra);
+    desiredPosition.y += 0.36 + extra * 0.45;
+  } else if (createTablePlayers) {
+    // Keep the upright touch rack below the chain after a rotation.
+    desiredPosition.addScaledVector(seat.forward, -0.23);
+    desiredPosition.y = seatHeight + 2.74;
+  }
   return desiredPosition;
 }
 
@@ -1592,10 +1611,14 @@ function updateTurnCameraFocus() {
     return;
   }
 
-  const focusSeat = seatBasisForIndex(current % Math.max(1, N));
+  const focusSeat = seatBasisForIndex(visualSeat(current));
   const focusCenter = getActiveCameraTarget();
   const isSideSeat = Math.abs(focusSeat.position.x) > Math.abs(focusSeat.position.z);
-  const seatWeight = CAMERA_TURN_SEAT_WEIGHT + (isSideSeat ? CAMERA_TURN_SIDE_SEAT_EXTRA_WEIGHT : 0);
+  // Stay near the centre on the local turn so the opposite face remains
+  // visible. The old large downward tilt only framed the table and chair.
+  const seatWeight = createTablePlayers
+    ? (isSideSeat ? 0.69 : 0.115)
+    : CAMERA_TURN_SEAT_WEIGHT + (isSideSeat ? CAMERA_TURN_SIDE_SEAT_EXTRA_WEIGHT : 0);
   turnSeatTarget.copy(focusCenter).lerp(focusSeat.position, seatWeight);
   if (isSideSeat) {
     turnSeatTarget.x +=
@@ -2577,7 +2600,7 @@ async function ensureChairTemplateForTheme(theme) {
         console.warn('Poly Haven chair load failed, falling back', error);
       }
     }
-    return ensureMurlanChairTemplate(theme);
+    return ensureMurlanChairTemplate();
   })();
   chairTemplateCache.set(key, promise);
   return promise;
@@ -5461,6 +5484,11 @@ async function applyTableTheme(
 
 const tableParts = {};
 const chairs = [];
+let seatedPlayers = null;
+let occupiedChairs = 0;
+function updateTablePlayers(now) {
+  seatedPlayers?.update(now, camera, current, cameraViewMode === VIEW_MODES.twoD);
+}
 
 function centerFurnitureInRoom() {
   const centerCandidates = [];
@@ -5751,8 +5779,9 @@ function updateSeatBadgePositions() {
   seatBadges.forEach((badge) =>
     badge?.style?.setProperty?.('--timer-gradient', gradient)
   );
-  chairs.forEach((wrapper, idx) => {
-    const badge = seatBadges[idx];
+  seatBadges.forEach((badge, idx) => {
+    const wrapper = chairs[visualSeat(idx)];
+    if (!wrapper) return;
     if (!badge) return;
     const world = wrapper.getWorldPosition(projectedSeatTarget);
     world.y +=
@@ -6171,6 +6200,7 @@ const SHARED_DOMINO_PIP_GEOMETRY = new THREE.SphereGeometry(
   DOMINO_PIP_SEGMENTS
 );
 const dominoPipRingGeometryCache = new Map();
+const sharedDominoGeometry = new Set([SHARED_DOMINO_PIP_GEOMETRY]);
 
 function getDominoPipRingGeometry(innerRadius, outerRadius) {
   const inner = Number(innerRadius.toFixed(4));
@@ -6181,6 +6211,7 @@ function getDominoPipRingGeometry(innerRadius, outerRadius) {
       key,
       new THREE.RingGeometry(inner, outer, DOMINO_PIP_RING_SEGMENTS)
     );
+    sharedDominoGeometry.add(dominoPipRingGeometryCache.get(key));
   }
   return dominoPipRingGeometryCache.get(key);
 }
@@ -6581,9 +6612,6 @@ const PLACE_ANIM_ARC = 0.075;
 // Placement now uses the seated character rigs directly; no procedural contact hand overlay.
 const CPU_PLAY_DELAY = 2600;
 
-const TMP_WORLD_POS = new THREE.Vector3();
-const TMP_WORLD_QUAT = new THREE.Quaternion();
-const TMP_WORLD_SCALE = new THREE.Vector3();
 
 function disposeDominoMesh(mesh) {
   if (!mesh) return;
@@ -6591,7 +6619,7 @@ function disposeDominoMesh(mesh) {
   try {
     mesh.traverse((child) => {
       if (!child.isMesh) return;
-      if (child.geometry?.dispose) {
+      if (child.geometry?.dispose && !sharedDominoGeometry.has(child.geometry)) {
         try {
           child.geometry.dispose();
         } catch {}
@@ -6622,6 +6650,7 @@ function clearExistingDominoMeshes() {
       });
     });
   }
+  activeHandMeshes.clear();
   if (Array.isArray(chain)) {
     chain.forEach((segment) => {
       if (segment?.mesh) {
@@ -8033,6 +8062,19 @@ async function loadDominoSeatCharacterTemplate(seatIndex) {
 }
 
 async function rebuildDominoCharactersForChairs() {
+  // Socket snapshots change hands frequently. Reuse the same skinned actors
+  // unless the chair layout or the number of occupied seats really changed.
+  if (createTablePlayers) {
+    if (!chairs.length || (seatedPlayers && occupiedChairs === N)) return;
+    seatedPlayers?.dispose();
+    occupiedChairs = N;
+    seatedPlayers = createTablePlayers({
+      parent: tableG, chairs: Array.from({length: N}, (_, i) => chairs[visualSeat(i)]),
+      human, tableHeight: TABLE_HEIGHT, kind: 'domino',
+      load: async url => (await new GLTFLoader().loadAsync(url)).scene
+    });
+    return;
+  }
   const token = ++dominoCharacterBuildToken;
   clearDominoCharacters();
   if (!ENABLE_DOMINO_SEATED_HUMANS || !chairs.length) return;
@@ -8048,6 +8090,10 @@ async function rebuildDominoCharactersForChairs() {
 }
 
 function runDominoCharacterAction(seatIndex, type = 'PLAY') {
+  if (seatedPlayers) {
+    seatedPlayers.gesture(seatIndex, type, performance.now());
+    return;
+  }
   const rig = dominoCharacterRigs.get(seatIndex);
   if (!rig?.seatedPose) return;
   const now = performance.now();
@@ -8178,8 +8224,9 @@ function disposeChairResources(root) {
 }
 
 function placeChairsWithOption(option, chairData, token) {
-  if (token !== chairBuildToken || !chairData) return;
-
+  if (token !== chairBuildToken || !chairData || isGameShuttingDown) return;
+  // Changing chair materials or the graphics preset keeps each independent
+  // actor frame in place, including a play that is already in progress.
   disposeSeatLabel({ persistPreference: false });
   disposeSeatAvatars();
   disposeSeatNameTags();
@@ -8197,15 +8244,21 @@ function placeChairsWithOption(option, chairData, token) {
   const seatAvatarSources = buildSeatAvatarSources(N);
 
   CHAIR_SEAT_ANGLES.forEach((angle, index) => {
-    const radius = CHAIR_SEAT_RADII[index] ?? CHAIR_RADIUS;
+    const radius = createTablePlayers
+      ? TABLE_OUTER_RADIUS * (index % 2 ? TABLE_LEFT_RIGHT_SHRINK_FACTOR : 1) + .365 * TABLE_HEIGHT / .76
+      : CHAIR_SEAT_RADII[index] ?? CHAIR_RADIUS;
     const basis = seatBasisForAngle(angle, radius);
     const wrapper = new THREE.Group();
     wrapper.position.set(basis.position.x, 0, basis.position.z);
     wrapper.lookAt(new THREE.Vector3(0, wrapper.position.y, 0));
 
     const chair = cloneChairWithTheme(chairData, option);
-    chair.scale.multiplyScalar(CHAIR_VISUAL_SCALE);
-    chair.position.y = -seatBottomOffset - CHAIR_VERTICAL_DROP;
+    if (fitSeatModel) {
+      fitSeatModel(chair, TABLE_HEIGHT);
+    } else {
+      chair.scale.multiplyScalar(CHAIR_VISUAL_SCALE);
+      chair.position.y = -seatBottomOffset - CHAIR_VERTICAL_DROP;
+    }
     wrapper.add(chair);
     wrapper.userData.dominoCharacterChair = chair;
     wrapper.userData.dominoCharacterSeatLift = TABLE_HEIGHT - 0.06 * MODEL_SCALE;
@@ -8229,6 +8282,7 @@ function placeChairsWithOption(option, chairData, token) {
   refreshSeatBadges(seatAvatarSources, buildSeatNames(N));
   syncArenaGroundToFurniture();
   rebuildDominoCharactersForChairs();
+  if (seatedPlayers && players.length) renderHands();
 }
 
 async function buildChairs(
@@ -8724,7 +8778,7 @@ function layoutSeat(idx) {
   const north = [0, -(EDGE - MARGIN), Math.PI];
   const west = [-(horizontalEdge - horizontalMargin), 0, -Math.PI / 2];
   const seats = [south, east, north, west];
-  return seats[idx % seats.length];
+  return seats[visualSeat(idx)];
 }
 
 function computeHandSlotPosition(
@@ -8735,7 +8789,8 @@ function computeHandSlotPosition(
 ) {
   const [x0, z0] = layoutSeat(seatIndex);
   const isHuman = seatIndex === human;
-  const isSide = seatIndex === 1 || seatIndex === 3;
+  const visual = visualSeat(seatIndex);
+  const isSide = visual === 1 || visual === 3;
   const openFlat = isTopDown && isHuman;
 
   const EDGE_SPAN = CLOTH_RADIUS - 0.28;
@@ -8759,7 +8814,7 @@ function computeHandSlotPosition(
   const handOutwardOffset = isHuman && !openFlat
     ? HUMAN_PLAYER_HAND_OUTWARD_OFFSET
     : PLAYER_HAND_OUTWARD_OFFSET + PLAYER_HAND_OPPONENT_OUTWARD_EXTRA +
-      (seatIndex === 2 ? PLAYER_HAND_TOP_OUTWARD_EXTRA : 0) +
+      (visual === 2 ? PLAYER_HAND_TOP_OUTWARD_EXTRA : 0) +
       (isSide ? PLAYER_HAND_SIDE_OUTWARD_EXTRA + PLAYER_HAND_SIDE_EDGE_OUTWARD_EXTRA : 0);
   const outwardX = (x0 / seatLength) * handOutwardOffset;
   const outwardZ = (z0 / seatLength) * handOutwardOffset;
@@ -8809,8 +8864,9 @@ function computeHandSlotPosition(
 }
 
 function renderHands() {
+  clearSelectedHighlight();
   activeHandMeshes.forEach((mesh) => {
-    piecesG.remove(mesh);
+    disposeDominoMesh(mesh);
   });
   activeHandMeshes.clear();
   players.forEach((p) => {
@@ -8818,7 +8874,6 @@ function renderHands() {
       h.mesh = null;
     });
   });
-  clearSelectedHighlight();
 
   const isTopDown = cameraViewMode === VIEW_MODES.twoD;
 
@@ -8836,12 +8891,12 @@ function renderHands() {
         flat: openFlat,
         faceUp: faceUp || openFaceUpHand
       });
-      m.scale.multiplyScalar(
-        isHuman ? HUMAN_PLAYER_HAND_TILE_SCALE : PLAYER_HAND_TILE_SCALE
-      );
       const slotPosition = computeHandSlotPosition(pi, hi, count, {
         isTopDown
       });
+      const grip = !isTopDown && seatedPlayers?.slot(pi, hi, count, slotPosition);
+      const scale = grip ? grip.scale : (isHuman ? HUMAN_PLAYER_HAND_TILE_SCALE : PLAYER_HAND_TILE_SCALE);
+      m.scale.multiplyScalar(scale);
       m.position.copy(slotPosition);
       const yawTowardCenter = Math.atan2(-x0, -z0);
       if (openFlat) {
@@ -8893,7 +8948,7 @@ function orientDominoFlat(domino, yawAngle = 0) {
 function renderChain() {
   chain.forEach((c) => {
     if (c.mesh) {
-      piecesG.remove(c.mesh);
+      disposeDominoMesh(c.mesh);
       c.mesh = null;
     }
   });
@@ -8960,6 +9015,7 @@ function spawnDrawAnimation(startWorld, seatIndex = human) {
   const start = startWorld.clone
     ? startWorld.clone()
     : new THREE.Vector3().copy(startWorld);
+  piecesG.worldToLocal(start);
   const domino = makeDomino(0, 0, { flat: true, faceUp: false });
   const drawEndScale = domino.scale.clone().multiplyScalar(PLAYER_HAND_TILE_SCALE);
   orientDominoFlat(domino, Math.PI / 2);
@@ -8974,6 +9030,10 @@ function spawnDrawAnimation(startWorld, seatIndex = human) {
   const end = computeHandSlotPosition(seatIndex, slotIndex, handCount, {
     isTopDown: cameraViewMode === VIEW_MODES.twoD
   });
+  if (cameraViewMode === VIEW_MODES.threeD) {
+    const grip = seatedPlayers?.slot(seatIndex, slotIndex, handCount, end);
+    if (grip) drawEndScale.copy(domino.scale).multiplyScalar(grip.scale);
+  }
   drawAnimations.push({
     mesh: domino,
     start,
@@ -9064,7 +9124,7 @@ function showWinnerHighlight(index) {
   if (!Number.isInteger(index) || index < 0 || index >= chairs.length) {
     return;
   }
-  const seat = chairs[index];
+  const seat = chairs[visualSeat(index)];
   if (!seat) {
     return;
   }
@@ -9089,15 +9149,7 @@ function attachMeshPreserveWorld(mesh) {
   if (!mesh) {
     return;
   }
-  mesh.updateMatrixWorld(true);
-  mesh.matrixWorld.decompose(TMP_WORLD_POS, TMP_WORLD_QUAT, TMP_WORLD_SCALE);
-  if (mesh.parent) {
-    mesh.parent.remove(mesh);
-  }
-  piecesG.add(mesh);
-  mesh.position.copy(TMP_WORLD_POS);
-  mesh.quaternion.copy(TMP_WORLD_QUAT);
-  mesh.scale.copy(TMP_WORLD_SCALE);
+  if (mesh.parent !== piecesG) piecesG.attach(mesh);
 }
 
 function takeTileMeshForAnimation(tile) {
@@ -9135,10 +9187,12 @@ function spawnPlacementAnimation(
       flat: cameraViewMode === VIEW_MODES.twoD,
       faceUp: true
     });
-    mesh.scale.multiplyScalar(PLAYER_HAND_TILE_SCALE);
     const sourcePos = computeHandSlotPosition(sourceSeat, sourceSlot, sourceCount, {
       isTopDown: cameraViewMode === VIEW_MODES.twoD
     });
+    const grip = cameraViewMode === VIEW_MODES.threeD &&
+      seatedPlayers?.slot(sourceSeat, sourceSlot, sourceCount, sourcePos);
+    mesh.scale.multiplyScalar(grip ? grip.scale : PLAYER_HAND_TILE_SCALE);
     mesh.position.copy(sourcePos);
     const [seatX, seatZ] = layoutSeat(sourceSeat);
     const yawTowardCenter = Math.atan2(-seatX, -seatZ);
@@ -9168,6 +9222,21 @@ function spawnPlacementAnimation(
     return;
   }
 
+  // Only a played tile is revealed. Hidden racks contain no pip geometry.
+  // Preserve the oriented segment value so the handoff matches the chain.
+  if (selectedHighlightHost === mesh) clearSelectedHighlight();
+  const played = makeDomino(segment.tile.a, segment.tile.b, {
+    flat: true, faceUp: true, preserveOrder: true
+  });
+  const landingScale = played.scale.clone();
+  played.position.copy(mesh.position);
+  played.quaternion.copy(mesh.quaternion);
+  played.scale.copy(mesh.scale);
+  played.userData.animating = true;
+  activeHandMeshes.delete(mesh);
+  disposeDominoMesh(mesh);
+  mesh = played;
+  piecesG.add(mesh);
   mesh.renderOrder = 6;
   mesh.traverse((child) => {
     if (child.isMesh) {
@@ -9183,15 +9252,18 @@ function spawnPlacementAnimation(
   orientDominoFlat(orientTarget, segment.rot ?? 0);
   const endQuat = orientTarget.quaternion.clone();
 
+  const startTime = performance.now();
+  const move = cameraViewMode === VIEW_MODES.threeD &&
+    seatedPlayers?.begin(sourceSeat, start, end, startTime, duration || PLACE_ANIM_DURATION);
   placementAnimations.push({
-    mesh,
+    move, mesh,
     start,
     end,
     startQuat,
     endQuat,
     startScale,
-    endScale: startScale.clone().divideScalar(PLAYER_HAND_TILE_SCALE),
-    startTime: performance.now(),
+    endScale: landingScale,
+    startTime,
     duration: duration || PLACE_ANIM_DURATION,
     arc: PLACE_ANIM_ARC,
     segment,
@@ -10354,10 +10426,25 @@ function hydrateRuntimeTile(tile) {
   return clean ? { ...clean } : null;
 }
 
+// A single authoritative append can reuse the exact outgoing hand tile.
+// Never replay a local echo, a repeated snapshot or a multi-move resync.
+function takeIncomingDominoPlay(incoming) {
+  if (!dominoOnlineHasState || !Array.isArray(incoming) || incoming.length !== chain.length + 1) return;
+  if (chain.some((part, i) => tileKey(part.tile) !== tileKey(incoming[i]?.tile))) return;
+  const key = tileKey(incoming[incoming.length - 1]?.tile);
+  if (!key) return;
+  const seat = players.findIndex(player => player.hand.some(tile => tileKey(tile) === key));
+  if (seat < 0 || seat === human) return;
+  const tile = players[seat].hand.find(tile => tileKey(tile) === key);
+  if (tile?.mesh) return { sourceSeat: seat, mesh: takeTileMeshForAnimation(tile) };
+}
+
 function applyDominoOnlineState(remoteState = {}) {
   if (!remoteState || typeof remoteState !== 'object') return;
   const incomingSeq = Number(remoteState.seq) || 0;
   if (incomingSeq && incomingSeq < dominoOnlineStateSeq) return;
+  const incoming = remoteState.chain;
+  const outgoing = takeIncomingDominoPlay(incoming);
   dominoApplyingRemoteState = true;
   dominoOnlineStateSeq = Math.max(dominoOnlineStateSeq, incomingSeq);
   clearMarkers();
@@ -10398,6 +10485,13 @@ function applyDominoOnlineState(remoteState = {}) {
   rebuildDominoCharactersForChairs();
   renderBoneyardStack();
   renderHands();
+  if (outgoing) {
+    const segment = chain[chain.length - 1];
+    if (segment && chain.length === incoming.length) {
+      segment.animating = true;
+      spawnPlacementAnimation(segment.tile, segment, outgoing);
+    } else disposeDominoMesh(outgoing.mesh);
+  }
   renderChain();
   updateInteractivity();
   if (gameFinished) {
@@ -11207,7 +11301,7 @@ function updateDrawAnimations(now) {
       anim.mesh.scale.copy(anim.startScale.clone().lerp(anim.endScale, ease));
     }
     if (t >= 1) {
-      piecesG.remove(anim.mesh);
+      disposeDominoMesh(anim.mesh);
       drawAnimations.splice(i, 1);
     }
   }
@@ -11269,7 +11363,8 @@ function updatePlacementAnimations(now) {
     const t = duration > 0 ? Math.min(1, elapsed / duration) : 1;
     const rotateT = smoothPlacementStep(PLACE_ANIM_LIFT_END, PLACE_ANIM_LOWER_END, t);
 
-    anim.mesh.position.copy(resolvePrecisionPlacementPosition(anim, t));
+    if (anim.move && seatedPlayers) seatedPlayers.place(anim.move, t, anim.mesh.position);
+    else anim.mesh.position.copy(resolvePrecisionPlacementPosition(anim, t));
     if (anim.endQuat && anim.startQuat) {
       const quat = anim.startQuat.clone().slerp(anim.endQuat, rotateT);
       anim.mesh.quaternion.copy(quat);
@@ -11388,6 +11483,13 @@ function shutdownDominoRoyal(reason = 'unknown') {
   isGameShuttingDown = true;
   instanceListeners.abort();
   venue.dispose();
+  ++chairBuildToken;
+  seatedPlayers?.dispose();
+  seatedPlayers = null;
+  clearExistingDominoMeshes();
+  sharedDominoGeometry.forEach(geometry => geometry.dispose());
+  sharedDominoGeometry.clear();
+  dominoPipRingGeometryCache.clear();
   clearContextLossTimer();
   clearTimeout(cpuMoveTimeout);
   clearTimeout(pendingTurnAdvanceTimeout);
@@ -11458,6 +11560,7 @@ function tick(now) {
       controls.update(deltaSeconds);
     }
     enforceSeatedCameraLock();
+    updateTablePlayers(current);
     renderer.render(scene, camera);
   } catch (error) {
     console.error('Domino Royal render loop failed', error);
@@ -11496,7 +11599,7 @@ function onResize() {
       controls.target.copy(targetPoint);
     }
   } else {
-    positionCameraForViewport();
+    positionCameraForViewport({force: cameraViewMode === VIEW_MODES.threeD});
   }
   updateSeatBadgePositions();
   updateLeaderboardVisibility();
