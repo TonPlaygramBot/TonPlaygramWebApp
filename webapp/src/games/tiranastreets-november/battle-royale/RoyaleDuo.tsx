@@ -8,7 +8,10 @@ type Position={x:number;z:number;y:number};
 
 function activity(ally:RoyaleAlly,signal:Signal){
  if(ally.intent==='zone')return 'Returning to zone';
- if(ally.blocked)return 'Finding a route';
+ if(ally.blocked||ally.navigation==='route')return 'Finding a route';
+ if(ally.navigation==='yield'||ally.navigation==='pass')return 'Making room';
+ if(ally.navigation==='trail')return 'Following trail';
+ if(ally.navigation==='pace')return 'Keeping pace';
  if(ally.intent==='recover'||ally.effort==='recover')return 'Catching breath';
  if(ally.intent==='buddy'||ally.intent==='regroup'){
   if(ally.effort==='rest')return 'Standing by';

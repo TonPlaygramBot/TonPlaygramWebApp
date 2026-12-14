@@ -109,3 +109,53 @@ Run the focused regression checks from the repository root.
 node --test webapp/src/games/tiranastreets-november/battle-royale/royaleDuo.test.mjs
 npm run test:navigation --prefix webapp -- RoyaleDuo RoyaleTrail RoyaleRelay --minWorkers=1 --maxWorkers=1
 ```
+
+## Street movement, turns and moving together
+
+In Solo and Duo, each decision starts from a snapshot of the entrants
+and Turi. It records actual displacement between completed steps. A
+position correction, jump, boarding a kart or changing level clears the
+relevant velocity. Within five metres a runner tests the closest expected
+approach over the next 0.64 seconds. A visible crossing can slow a runner
+or cause a sidestep. A deterministic tie-break gives one seat priority at
+a crossing. Turi always controls their own pace. Occlusion, different
+floors and eliminated entrants suppress this response. Spacing is a
+steering preference, so overlaps can still occur in confined spaces.
+
+A runner now remembers the **world direction** of a successful move
+around an obstruction. On an abrupt reversal they can stop briefly to
+turn instead of switching direction at full speed. Each new movement
+still goes through the existing world sweep and stride limit.
+
+The projected ring eight seconds ahead gives tired runners and those
+turning a corner extra time to move. A separate release threshold prevents
+toggling between exploration and return at the edge. Entrants share one
+set of at most three candidate landing points per AI update. A chosen
+point can persist for 3.4 seconds while still inside the forecast. The
+existing local path search retains its separate four-edge budget. A
+clear destination alone does not guarantee a continuous path to it.
+
+**Duo** can keep pace at one shoulder of a walking player. If that slot
+becomes unsuitable, the companion checks the other side, then single
+file. On arrival the companion can turn to face Turi. A wall prevents
+successful arrival purely from horizontal proximity. The Duo panel can
+report **Keeping pace**, **Making room**, **Following trail** or **Finding
+a route**. The existing cooldown, recovery relay rules and ring limits
+still apply.
+
+Braking, accelerating or turning on the spot affects the local skeleton.
+Hip compression, ankle placement, an opposing shoulder turn and gaze are
+blended over the existing gait. A camera discontinuity clears the movement
+impulses. The renderer never moves the avatar's simulation position from
+these poses. The five bundled avatars keep their original skeletons and
+materials.
+
+From the repository root, run the following focused checks.
+
+```sh
+node --test --test-isolation=none --test-concurrency=1 \
+  webapp/src/games/tiranastreets-november/battle-royale/royaleFootTraffic.test.mjs \
+  test/tirana27-royale-presence.test.mjs \
+  test/tirana27-royale-entrants.test.mjs
+npm run test:navigation --prefix webapp -- RoyaleDuo RoyaleRelay RoyaleTrail --minWorkers=1 --maxWorkers=1
+```
