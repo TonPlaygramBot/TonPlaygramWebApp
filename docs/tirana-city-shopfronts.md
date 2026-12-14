@@ -4,7 +4,7 @@
 
 A follow-up to the [Nëntëkatëshet review](tirana-nine-storey-shopfronts.md).
 The shared Tirana 27 and Racing renderer now uses local colours, lettering,
-trim and selected cloth finishes for 106 existing bays. The game keeps the
+trim and selected cloth finishes for 116 existing bays. The game keeps the
 original tenant, road, facade orientation, door, collision and opening hours.
 The shopfronts and text are drawn procedurally. No photos, new image
 requests, imported logos or new map points are involved.
@@ -144,7 +144,7 @@ name and coordinates when the directory is reloaded.
 The current directory has 3,001 named locations. Of those, 2,097 carry a
 street name, covering 398 distinct street labels. The other 904 can still
 be found by name or type. These counts reflect the game data. Only the
-106 shopfront finishes listed here have this specific photo review.
+116 shopfront finishes listed here have this specific photo review.
 
 | Category | Locations |
 | --- | ---: |
@@ -285,3 +285,26 @@ batch. The daytime limit is eight people within 48 metres, or three within
 from 23:00 until 05:00 game time. Reduced motion disables the glances.
 See the population attribution file for the two character sources and bake
 command. No external requests are needed for the book or its pages.
+
+## Wilson, Barrikadave, Vaso Pasha, Durrësit and Elbasanit
+
+These ten street-level signs use [Panoramax](https://panoramax.xyz/) images
+by **IrdiIs**, February 2026, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+The lettering, colours and shapes are original approximations. The signs reuse
+the existing building, opening and sidewalk clearance. Neither an exact survey
+of the entrances nor the current tenancy can be inferred from these images.
+Where neighbouring openings appeared in a different order, only one sign in
+the pair was used. Parking plates alone were excluded.
+
+| Street in game | Shop | Map record | Street photograph | Reference cues |
+| --- | --- | --- | --- | --- |
+| Rruga Sami Frashëri | Comodita Home | [10887539101](https://www.openstreetmap.org/node/10887539101) | [2026-02-24](https://panoramax.xyz/#pic=14dfecfc-0ec8-4da4-bfbc-3f44acdce5c3) | White Comodita script and smaller HOME lettering repeated on dark glazing beneath the projecting upper storey. |
+| — | Vodafone | [4479412790](https://www.openstreetmap.org/node/4479412790) | [2026-02-24](https://panoramax.xyz/#pic=b99a87a9-1af7-45dd-8c2e-3051819d92d4) | White Vodafone lettering and roundel on a scarlet band beneath a yellow sale banner, with a matching red awning. |
+| Rruga Sulejman Delvina | Klisenko | [11511437391](https://www.openstreetmap.org/node/11511437391) | [2026-02-24](https://panoramax.xyz/#pic=9e7cf866-3a9a-4c82-a2ae-8691e4496b43) | Raised blue Klisenko letters and a light circular emblem on charcoal above a grey shutter beside the exchange. |
+| Rruga e Barrikadave | MFM Barbershop | [13975199320](https://www.openstreetmap.org/node/13975199320) | [2026-02-13](https://panoramax.xyz/#pic=669ea98f-ef5b-44e0-9a58-80e4a37a9179) | Tall pale MFM lettering and small BARBERSHOP line on black, with a striped barber pole beside the glazing. |
+| Rruga Vaso Pasha | A Royal Brand | [13938507257](https://www.openstreetmap.org/node/13938507257) | [2026-02-27](https://panoramax.xyz/#pic=89a41ce9-7818-42d1-82d5-2cc35b101246) | Gold crown over A ROYAL BRAND lettering on a flat charcoal panel immediately beside Mastercutz. |
+| Rruga Vaso Pasha | Mastercutz | [13938507258](https://www.openstreetmap.org/node/13938507258) | [2026-02-27](https://panoramax.xyz/#pic=071abd0f-8c64-4502-801c-fb791cdfff72) | Narrow silver MASTERCUTZ capitals raised on a projecting dark rectangular panel above a striped barber pole. |
+| Rruga Vaso Pasha | Billionaire Turkish Salon | [13938485798](https://www.openstreetmap.org/node/13938485798) | [2026-02-27](https://panoramax.xyz/#pic=73e553de-75ff-4850-89cd-1b6ba81f1cc4) | Black decorative Billionaire script and small TURKISH SALON on gold beside a yellow exchange sign, partly screened by a taxi sign. |
+| Rruga e Elbasanit | Mon Cheri coffee shop | [4557811617](https://www.openstreetmap.org/node/4557811617) | [2026-02-27](https://panoramax.xyz/#pic=fbc9d4b7-c90c-496f-b119-b17876a7d343) | Pale Mon Cheri Coffee Shop script with a dark red outline along the burgundy awning above a raised terrace and amber lamps. |
+| Rruga e Durrësit | Zen diamond | [9128749469](https://www.openstreetmap.org/node/9128749469) | [2026-02-13](https://panoramax.xyz/#pic=d7ea4994-3877-4b49-b4f7-8a4f72abcabe) | Angular white ZEN letters above a small red diamond strip on both faces of a charcoal corner fascia under a yellow apartment block. |
+| Rruga Vaso Pasha | Pure Perfume | [13938485799](https://www.openstreetmap.org/node/13938485799) | [2026-02-27](https://panoramax.xyz/#pic=f1ce0f4e-4e64-4fea-8ef8-5fac0313878e) | Illuminated warm gold Pure Perfume script on a dark fascia beside helma blloku, with recessed warm lights underneath. |

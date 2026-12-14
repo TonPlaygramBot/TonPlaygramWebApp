@@ -3,7 +3,7 @@
 export type ShopPaint = {
   id:string;host:string;name:string;x:number;z:number;yaw:number;width:number;
   bg:string;fg:string;edge:string;canvas?:string;mark?:string;
-  style?:'cross'|'clock'|'outline'|'script'|'light'|'italic'|'optics'|'flower'|'curl'|'roundel'|'one'|'oval';
+  style?:'cross'|'clock'|'outline'|'script'|'light'|'italic'|'optics'|'flower'|'curl'|'roundel'|'one'|'oval'|'crown'|'medallion';
   label?:string;subtitle?:string;caps?:boolean;stripe?:boolean;outline?:boolean;underline?:boolean;accent?:boolean;split?:number;accentAt?:number;
 };
 
@@ -334,4 +334,35 @@ export const observedShops:readonly ShopPaint[] = [
   {id:"commercial-frontage/node/5807155979",host:"934087925",name:"One",
     x:-265.208,z:-936.583,yaw:0.289,width:4.8,
     bg:"#56375f",fg:"#fff7fa",edge:"#ec922e",label:"one",style:"one"},
+  // Wilson, Barrikadave, Vaso Pasha, Durrësit and Elbasanit.
+  {id:"node/10887539101",host:"1113052113",name:"Comodita Home",
+    x:-377.091,z:952.251,yaw:1.762,width:4.8,
+    bg:"#212123",fg:"#f4f2ed",edge:"#4c4a49",label:"Comodita",subtitle:"HOME",style:"script"},
+  {id:"commercial-frontage/node/4479412790",host:"1113047143",name:"Vodafone",
+    x:-389.623,z:999.037,yaw:1.767,width:4.8,
+    bg:"#cf182e",fg:"#fff9f2",edge:"#a11630",label:"vodafone",style:"roundel",canvas:"#bc1926"},
+  {id:"commercial-frontage/node/11511437391",host:"1113050553",name:"Klisenko",
+    x:-431.779,z:1016.792,yaw:0.201,width:4.8,
+    bg:"#22242c",fg:"#396edb",edge:"#e6e5d5",style:"medallion"},
+  {id:"node/13975199320",host:"795458429",name:"MFM Barbershop",
+    x:146.196987,z:-403.238772,yaw:-1.112537,width:5,
+    bg:"#1d1c20",fg:"#e8e2d4",edge:"#8a8686",label:"MFM",subtitle:"BARBERSHOP",style:"light"},
+  {id:"node/13938507257",host:"400645218",name:"A Royal Brand",
+    x:-192.356,z:899.738,yaw:-1.359,width:4.8,
+    bg:"#242429",fg:"#d3c49b",edge:"#947647",style:"crown",caps:true},
+  {id:"node/13938507258",host:"400645218",name:"Mastercutz",
+    x:-191.124,z:905.467,yaw:-1.359,width:4.8,
+    bg:"#293037",fg:"#e6e5de",edge:"#737e8e",caps:true,style:"light"},
+  {id:"commercial-frontage/node/13938485798",host:"346578040",name:"Billionaire Turkish Salon",
+    x:-197.917,z:926.977,yaw:1.77,width:4.8,
+    bg:"#c69d58",fg:"#291c18",edge:"#68422a",label:"Billionaire",subtitle:"TURKISH SALON",style:"script"},
+  {id:"node/4557811617",host:"344111201",name:"Mon Cheri coffee shop",
+    x:760.133912,z:914.684811,yaw:-0.429975,width:5,
+    bg:"#6d3036",fg:"#ffe4ba",edge:"#be8d70",label:"Mon Cheri Coffee Shop",style:"script",canvas:"#6d3036"},
+  {id:"node/9128749469",host:"318665798",name:"Zen diamond",
+    x:-267.504,z:-168.483,yaw:2.721,width:4.8,
+    bg:"#343438",fg:"#f0eeea",edge:"#ad3446",label:"ZEN",subtitle:"DIAMOND",style:"light",accent:true},
+  {id:"node/13938485799",host:"400645218",name:"Pure Perfume",
+    x:-188.582,z:917.289,yaw:-1.359,width:4.8,
+    bg:"#252830",fg:"#f3c68d",edge:"#b88e66",style:"script"},
 ];

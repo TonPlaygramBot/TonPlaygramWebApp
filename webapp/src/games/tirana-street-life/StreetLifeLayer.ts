@@ -1,3 +1,4 @@
+import {finish,transitFinish} from './TransitFinish';
 import type {PublicSeat} from './SeatedResidents';
 import {retailCapacity,uploadRetailBatch} from './retailBatches';
 import {reviewedRetailSites} from './reviewedRetailSites.mjs';
@@ -76,6 +77,7 @@ export class StreetLifeLayer {
  private disposed=false;private dead=false;private last=-Infinity;
  private near:(p:Point,r:number,n:number)=>Model[];
  private nearArterial?:(p:Point,r:number,n:number)=>Model[];
+ private surfaces?:ReturnType<typeof transitFinish>;
  private meshes=new Map<string,T.InstancedMesh>();
  private labels:T.InstancedMesh;private atlas:T.CanvasTexture;
  private dummy=new T.Object3D();private parent=new T.Object3D();private color=new T.Color();
@@ -354,6 +356,7 @@ export class StreetLifeLayer {
    const geo=shape==='cylinder'?new T.CylinderGeometry(1,1,1,8):shape==='cone'?new T.ConeGeometry(1,1,8):new T.BoxGeometry(1,1,1);
    const limit=this.labelsOnly?(authoredEntrances||regionalMarketCount?48*24:48):6720+(shape==='box'?boxExtra:0);
    const mesh=new T.InstancedMesh(geo,shape==='glass'?this.glassMaterial:this.material,capacity(shape,limit));
+   if(shape==='box'&&data.stops.length&&!labelsOnly)this.surfaces=transitFinish(mesh,this.material);
    mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.castShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.meshes.set(shape,mesh);this.group.add(mesh);
   }
   if(models.some(model=>model.parts.some(p=>p.awningGlow))){
@@ -526,6 +529,8 @@ export class StreetLifeLayer {
       distance<(battery?34:58);
     const mesh=closeAwning?this.awning!:this.meshes.get(p.shape)!;if(mesh.count>=mesh.instanceMatrix.count)continue;
     this.dummy.position.fromArray(p.p);this.dummy.scale.fromArray(p.s);this.dummy.rotation.set(p.pitch||0,0,0);this.dummy.updateMatrix();
+    if(p.shape==='box'&&!closeAwning&&this.surfaces)
+      this.surfaces.tags.setX(mesh.count,finish[p.transitFinish??'plain']);
     mesh.setMatrixAt(mesh.count,this.dummy.matrix.premultiply(this.parent.matrix));mesh.setColorAt(mesh.count++,this.color.setHex(p.color));
    }
    for(const s of model.signs){
@@ -571,6 +576,7 @@ export class StreetLifeLayer {
      if(model.clothVisible&&model.cover?.replace.has(part))continue;
      this.dummy.position.fromArray(part.p);this.dummy.scale.fromArray(part.s);
      this.dummy.rotation.set(part.pitch||0,0,0);this.dummy.updateMatrix();
+     this.surfaces?.tags.setX(boxes.count,finish.plain);
      boxes.setMatrixAt(boxes.count,this.dummy.matrix.premultiply(this.parent.matrix));
      boxes.setColorAt(boxes.count++,this.color.setHex(part.color));
     }
@@ -585,11 +591,15 @@ export class StreetLifeLayer {
   this.cloth?.end();
   if(this.awning)uploadRetailBatch(this.awning);
   if(this.surface)uploadRetailBatch(this.surface,this.surface.geometry.getAttribute('instanceSurface') as T.InstancedBufferAttribute);
-  this.meshes.forEach(m=>uploadRetailBatch(m));
+  this.meshes.forEach((mesh,shape)=>{
+    if(shape==='box'&&this.surfaces)uploadRetailBatch(mesh,this.surfaces.tags);
+    else uploadRetailBatch(mesh);
+  });
   uploadRetailBatch(this.labels,uv,power);
  }
  retire(){this.dead=true;}
  dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.brandRequests.clear();this.requestedBrands.clear();this.group.removeFromParent();this.windows?.dispose();this.lettering?.dispose();this.counters?.dispose();this.tradeSigns?.dispose();this.outdoorCafes?.dispose();this.shopPaving?.dispose();
+  this.surfaces?.material.dispose();
   this.projecting?.dispose();
   this.cloth?.dispose();
   if(this.west){

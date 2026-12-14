@@ -1,0 +1,70 @@
+import * as T from 'three';
+
+// Tags are explicit. A shop fitting with the same dimensions as a seat must
+// never inherit wood grain or platform markings. Use the existing box draw.
+export const finish = { plain:0, deck:1, bed:2, slat:3, bin:4 } as const;
+export function transitFinish(mesh:T.InstancedMesh, base:T.MeshStandardMaterial) {
+  const tags=new T.InstancedBufferAttribute(new Uint8Array(mesh.instanceMatrix.count),1);
+  tags.setUsage(T.DynamicDrawUsage);
+  mesh.geometry.setAttribute('transitFinish',tags);
+  const material=base.clone();
+  mesh.material=material;
+  material.customProgramCacheKey=()=> 'tirana-transit-boxes';
+  material.onBeforeCompile=shader=>{
+    const varyings='varying vec3 vUnit; varying vec3 vExtent; varying float vFinish;\n';
+    shader.vertexShader=varyings+'attribute float transitFinish;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>',`
+      #include <begin_vertex>
+      vUnit=position;
+      vExtent=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
+      vFinish=transitFinish;
+    `);
+    shader.fragmentShader=varyings+shader.fragmentShader.replace('#include <color_fragment>',`
+      #include <color_fragment>
+      if(vFinish>.5) {
+        vec3 m=vUnit*vExtent;
+        vec3 aa=max(fwidth(m),vec3(.0003));
+        float pixel=max(aa.x,max(aa.y,aa.z));
+        float detail=1.-smoothstep(.009,.042,pixel);
+        if(vFinish<2.5) {
+          bool deck=vFinish<1.5;
+          bool top=vUnit.y>.4999;
+          // Align pairs of flags with the physical expansion joints.
+          vec2 grid=vec2(vUnit.x*(deck?8.:5.),(top?vUnit.z:vUnit.y)*(deck && top?5.:3.));
+          vec2 key=floor(grid);
+          vec2 edge=abs(fract(grid)-.5);
+          float joint=smoothstep(.48-pixel,.50,max(edge.x,edge.y))*detail;
+          float tone=fract(dot(fract(key*vec2(.413,.357)),vec2(3.17,4.23)));
+          float fleck=fract(52.982*fract(dot(floor((m.xz+m.y)*270.),vec2(.0671,.00584))));
+          diffuseColor.rgb*=.98+tone*.13+(fleck-.5)*.26*(1.-smoothstep(.002,.008,pixel))-.38*joint;
+          if(top && deck) {
+            float lip=vExtent.z*.5-m.z;
+            float stripe=(1.-smoothstep(.108,.114+pixel,abs(lip-.163)))*smoothstep(.03,.06,lip);
+            vec2 stud=fract(vec2(m.x,lip-.163)/.054+.5)-.5;
+            float rim=1.-smoothstep(.19,.26+pixel*4.,length(stud));
+            float shine=(.17-.56*stud.y)*rim*detail;
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.66,.418,.119)*(.86+shine-.18*joint),stripe);
+            // Soft foot shadows under the supports, in local metres.
+            vec2 delta=vec2(abs(m.x)-(vExtent.x>3.6?1.75:1.64),abs(m.z)-.55);
+            diffuseColor.rgb*=.68+.32*smoothstep(.03,.29,length(delta));
+          } else if(!top) diffuseColor.rgb*=.82+vUnit.y*.29;
+        } else if(vFinish<3.5) {
+          float front=abs(vUnit.z)>.4999 ? 1. : 0.;
+          float t=mix(m.z,m.y,front);
+          float fiber=t*376.+1.4*sin(m.x*9.+t*29.)+.67*sin(m.x*19.);
+          float grain=.073*sin(fiber)+.049*sin(fiber*2.1)+.032*sin(fiber*3.7);
+          float bevel=smoothstep(.43,.5,abs(mix(vUnit.z,vUnit.y,front)));
+          diffuseColor.rgb*=1.+detail*(grain+.23*bevel);
+          float bolt=length(vec2(abs(m.x)-(vExtent.x>2.?.94:.612),t));
+          float head=(1.-smoothstep(.007,.01+pixel,bolt))*detail;
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.27,.253,.223)*(.8+23.*t),head);
+        } else {
+          vec2 hole=fract(vec2(m.x+m.z,m.y)/.036)-.5;
+          float slot=1.-smoothstep(.188,.28+pixel*3.,length(hole));
+          diffuseColor.rgb*=1.-.68*detail*slot*step(abs(m.y),.29);
+        }
+      }
+    `);
+  };
+  return {tags,material};
+}
