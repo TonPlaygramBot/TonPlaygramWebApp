@@ -386,7 +386,8 @@ function buildMarch(
       }
       press.group.position.set(remote?.x??0,remote?.y??0,remote?.z??0);
       press.group.rotation.y=remote?.yaw??0;
-      press.update(crew,dt,march.elapsed,reduceMotion.matches,camera.position);
+      const interview=!!remote && !!march.tour?.report?.lens && march.tour.report.district===remote.index;
+      press.update(crew,dt,march.elapsed,reduceMotion.matches,camera.position,interview);
       press.flight.update(crew,press.group,march.elapsed,reduceMotion.matches);
     } else if (press) {
       press.group.visible=false;
@@ -557,7 +558,7 @@ function buildMarch(
       }
       truckShadows.white.visible = truckShadows.black.visible = fleet.white.visible = fleet.black.visible = false;
       festivalGlow.group.visible = false;
-      const carrying = t.kit && !driving && !march.contact.risk && session.camera.kind !== 'overview' &&
+      const carrying = !t.report?.lens && t.kit && !driving && !march.contact.risk && session.camera.kind !== 'overview' &&
         session.camera.kind !== 'spectator' && !(t.traffic.hit > 0) && !march.stagger;
       turi.group.visible = !first || !!carrying;
       turi.group.position.set(p.x,t.y + rise,p.z);

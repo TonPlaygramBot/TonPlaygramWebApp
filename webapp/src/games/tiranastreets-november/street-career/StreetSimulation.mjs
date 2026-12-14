@@ -719,7 +719,7 @@ export class StreetSimulation {
     }
     const arrival=this.dispatchArrival;
     if(arrival&&!arrival.blocked&&!b.aim&&b.grounded&&dist(p,this.dispatch.target)<4) {
-      add(arrival.id,this.dispatch.active.stage ? 'DORËZO PAKON' : 'MERR PAKOT',
+      add(arrival.id,arrival.desk==='return'?'KTHE FATURAT':this.dispatch.active.stage ? 'DORËZO PAKON' : 'MERR PAKOT',
         arrival.point,4,92,'courier');
     }
     // Civic observation never takes priority over a car, store or job.

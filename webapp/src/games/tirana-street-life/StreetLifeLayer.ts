@@ -1,3 +1,6 @@
+import {ShopAwnings} from './ShopAwnings';
+import {awningPlan,type Cover} from './awningPlan';
+import {ShopLettering} from './ShopLettering';
 import {NEIGHBOURHOOD} from '../tirana-neighbourhood/data.mjs';
 import {todiVenues,kingsTrim} from './todiVenues.mjs';
 import {drawTodiSign} from './todiSigns';
@@ -14,7 +17,7 @@ import {artistiTerraceModel,isArtistiTerraceSite} from './artistiTerrace.mjs';
 import {mottaGardenModels} from './mottaGarden.mjs';
 import {ShopPavingLayer} from './ShopPavingLayer';
 import {OutdoorCafeLayer} from './OutdoorCafeLayer';
-import {districtTerraces} from './districtTerraces.mjs';
+import {courtyardTerraces,districtTerraces} from './districtTerraces.mjs';
 import {cafeTerraceSites,reviewedCafeAwning,sourceTerrace} from './outdoorCafeCore.mjs';
 import {clearStreetPoint} from '../tiranastreets/shared/streetSafety.mjs';
 import {MAPPED_TREES} from '../tirana-city-source/registry.mjs';
@@ -44,7 +47,7 @@ type Point={x:number;z:number};
 type Part=StreetPart & {barberFallback?:boolean};
 type Sign=StreetSign & {brand?:string;caption?:string;plain?:boolean;frontage?:boolean;poster?:string;todiMark?:string};
 type TradeSign=NonNullable<ReturnType<typeof tradeSignFor>>;
-type Model=Point&{counter?:Counter;trim?:Part[];display?:WindowPlan;kit?:{name:string;width:number};tradeSign?:TradeSign;id:string;yaw:number;type:string;parts:Part[];signs:Sign[]};
+type Model=Point&{cover?:Cover;clothVisible?:boolean;counter?:Counter;trim?:Part[];display?:WindowPlan;kit?:{name:string;width:number};tradeSign?:TradeSign;id:string;yaw:number;type:string;parts:Part[];signs:Sign[]};
 type Data=Pick<StreetLifeData,'storefronts'|'stops'|'fuel'|'advertising'>;
 
 /** Three standard geometry draws, one optional parasol batch and a sign-atlas draw. Packaged brand artwork
@@ -52,6 +55,7 @@ type Data=Pick<StreetLifeData,'storefronts'|'stops'|'fuel'|'advertising'>;
 export class StreetLifeLayer {
  readonly group=new T.Group();
  private windows?:ShopWindowLayer;
+ private lettering?:ShopLettering;
  private counters?:CoffeeCounterLayer;
  private tradeSigns?:TradeSignLayer;
  private shopPaving?:ShopPavingLayer;
@@ -67,6 +71,7 @@ export class StreetLifeLayer {
  private posters:ReturnType<typeof billboardAtlas>;
  private brandRequests=new Map<string,()=>void>();private requestedBrands=new Set<string>();
  private awning?:T.InstancedMesh;
+ private cloth?:ShopAwnings;
  private surface?:T.InstancedMesh;private surfaceMap?:T.Texture;private surfacePhoto?:T.Texture[];private surfaceRequested=false;
  private material:T.MeshStandardMaterial;private glassMaterial:T.MeshStandardMaterial;private signMaterial:T.MeshStandardMaterial;
  constructor(data:Data=STREET_LIFE,options:StreetDetailOptions={},private labelsOnly=false,tradesOnly=false,regionalMarkets?:ReadonlyMap<string,number>){
@@ -106,8 +111,11 @@ export class StreetLifeLayer {
     this.counters=new CoffeeCounterLayer();
     this.group.add(this.counters.group);
    }
-   const extra=districtTerraces(blocked,terraces,[...counters.values()]);
-   this.outdoorCafes=new OutdoorCafeLayer([...terraces,...extra]);
+   const queue=[...counters.values()];
+   const extra=districtTerraces(blocked,terraces,queue);
+   const seating=[...terraces,...extra];
+   seating.push(...courtyardTerraces(blocked,seating,queue));
+   this.outdoorCafes=new OutdoorCafeLayer(seating,true);
    this.shopPaving=new ShopPavingLayer(blocked);
    this.group.add(this.outdoorCafes.group,this.shopPaving.mesh);
   }
@@ -173,6 +181,7 @@ export class StreetLifeLayer {
      const board=storefrontBoard(s);
      if(board){model.parts.push(...board.parts);model.signs.push(...board.signs);}
     }
+    if(store&&!this.labelsOnly&&!tradesOnly)model.cover=awningPlan(model,store);
     models.push(model);
    }
   // Mount exactly once, through existing atlas and frame batches in both games.
@@ -190,10 +199,19 @@ export class StreetLifeLayer {
   // nearby allowance means a busy junction cannot hide original stores.
   const arterial=(data===STREET_LIFE&&!tradesOnly&&!this.labelsOnly?ARTERIAL_FRONTAGES.concat(LOCAL_SHOPS):[])
    .filter(s=>pointInUrbanBounds(s,4)&&(!blocked||!blocked(s.x,s.z,Math.max(4,s.width))))
-   .map(arterialFrontageModel);
+   .map(s=>{
+     const model:Model=arterialFrontageModel(s);
+     model.cover=awningPlan(model,s);
+     return model;
+   });
+  for(const model of models){
+    if(model.type==='todi-venue'||model.type==='cafe-outdoor')model.cover=awningPlan(model);
+  }
+  if(models.some(m=>m.cover)||arterial.some(m=>m.cover))this.cloth=new ShopAwnings(this.group);
   if (this.tradeSigns || regionalMarkets) {
     this.windows=new ShopWindowLayer(regionalMarkets?48:96);
-    this.group.add(this.windows.mesh);
+    this.lettering=new ShopLettering();
+    this.group.add(this.windows.mesh,this.lettering.mesh);
   }
   const signs:Sign[]=[],signIndex=new Map<string,number>();
   for(const sign of [...models,...arterial].flatMap<Sign>(m=>m.signs)){
@@ -345,6 +363,7 @@ export class StreetLifeLayer {
  }
  setNightRetail(){
   this.windows?.setNightRetail();
+  this.lettering?.setNightRetail();
   this.counters?.setNightRetail();
   this.tradeSigns?.setNightRetail();
   // Racing Night Boulevard has no CinematicAtmosphere material registry.
@@ -357,16 +376,19 @@ export class StreetLifeLayer {
  }
  update(seconds:number,viewer?:Point,battery=false,force=false,loadedKits?:ReadonlyMap<string,unknown>){
   this.counters?.time(seconds);
+  this.outdoorCafes?.time(seconds);
   if(this.dead||!viewer||(!force&&seconds>=this.last&&seconds-this.last<.2))return;this.last=seconds;
   const selected=this.near(viewer,battery?100:185,this.labelsOnly?(battery?24:48):(battery?40:96));
    if(this.nearArterial)selected.push(...this.nearArterial(viewer,battery?76:145,battery?4:12));
   this.windows?.begin();
+  this.lettering?.begin();
   this.counters?.begin(seconds,battery);
   this.tradeSigns?.begin();this.outdoorCafes?.update(viewer,battery);
   this.shopPaving?.update(viewer,battery);
   this.meshes.forEach(m=>m.count=0);this.labels.count=0;
   if(this.surface)this.surface.count=0;
   if(this.awning)this.awning.count=0;
+  this.cloth?.begin();
   const uv=this.labels.geometry.getAttribute('instanceAtlas') as T.InstancedBufferAttribute;
   if(this.west)this.west.visible=false;
   for(const model of selected){
@@ -379,7 +401,9 @@ export class StreetLifeLayer {
      this.parent.scale.x=model.kit.width/4;
      this.parent.updateMatrix();
     }
-    this.windows?.add(model.display,this.parent.matrix,Math.hypot(model.x-viewer.x,model.z-viewer.z),battery);
+    const distance=Math.hypot(model.x-viewer.x,model.z-viewer.z);
+    this.windows?.add(model.display,this.parent.matrix,distance,battery);
+    this.lettering?.add(model.id,model.display,this.parent.matrix,distance,battery);
     if(model.kit){
      this.parent.position.y=groundHeight(model.x,model.z)+.12;
      this.parent.scale.x=1;
@@ -395,7 +419,12 @@ export class StreetLifeLayer {
     this.west.rotation.y=model.yaw;
     this.west.visible=true;
    }
+   if(model.cover&&this.cloth){
+    model.clothVisible=Math.hypot(model.x-viewer.x,model.z-viewer.z)<(battery?38:83)
+      &&this.cloth.add(model.cover.spans,this.parent.matrix,battery);
+   }
    for(const p of model.parts){
+    if(model.clothVisible&&model.cover?.replace.has(p))continue;
     if(westClose&&p.westFurniture)continue;
     if(custom&&p.barberFallback)continue;
     if(p.surface!==undefined){
@@ -444,6 +473,7 @@ export class StreetLifeLayer {
     this.parent.rotation.set(0,model.yaw,0);
     this.parent.updateMatrix();
     for(const part of model.trim) {
+     if(model.clothVisible&&model.cover?.replace.has(part))continue;
      this.dummy.position.fromArray(part.p);this.dummy.scale.fromArray(part.s);
      this.dummy.rotation.set(part.pitch||0,0,0);this.dummy.updateMatrix();
      boxes.setMatrixAt(boxes.count,this.dummy.matrix.premultiply(this.parent.matrix));
@@ -453,8 +483,10 @@ export class StreetLifeLayer {
    }
   }
   this.windows?.end();
+  this.lettering?.end();
   this.counters?.end();
   this.tradeSigns?.end();
+  this.cloth?.end();
   if(this.awning){this.awning.visible=this.awning.count>0;this.awning.instanceMatrix.needsUpdate=true;
     if(this.awning.instanceColor)this.awning.instanceColor.needsUpdate=true;}
   if(this.surface){this.surface.visible=this.surface.count>0;this.surface.instanceMatrix.needsUpdate=true;
@@ -463,7 +495,8 @@ export class StreetLifeLayer {
   this.meshes.forEach(m=>{m.visible=m.count>0;m.instanceMatrix.needsUpdate=true;if(m.instanceColor)m.instanceColor.needsUpdate=true;});this.labels.instanceMatrix.needsUpdate=true;uv.needsUpdate=true;
  }
  retire(){this.dead=true;}
- dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.brandRequests.clear();this.requestedBrands.clear();this.group.removeFromParent();this.windows?.dispose();this.counters?.dispose();this.tradeSigns?.dispose();this.outdoorCafes?.dispose();this.shopPaving?.dispose();
+ dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.brandRequests.clear();this.requestedBrands.clear();this.group.removeFromParent();this.windows?.dispose();this.lettering?.dispose();this.counters?.dispose();this.tradeSigns?.dispose();this.outdoorCafes?.dispose();this.shopPaving?.dispose();
+  this.cloth?.dispose();
   if(this.west){
    this.west.geometry.dispose();
    this.west.material.dispose();

@@ -42,3 +42,95 @@ export function driverPose(steer=0,acceleration=0,yawRate=0,speed=0,time=0,reduc
  }
  return {arms,legs,lean,recoil,breath,wheelAngle:angle,headYaw:clamp(-steer*.18-yawRate*.055,-.24,.24),headPitch:reduced?0:clamp(acceleration*.0012-(feedback.landing||0)*.025,-.055,.04)};
 }
+
+const finite=(v,fallback=0)=>Number.isFinite(v)?v:fallback;
+
+/** Look only at a kart alongside on the same carriageway. Coordinates in
+ * driver space have +X on the left and +Z in front. No opponent targeting,
+ * steering input, or visibility through stacked roads. */
+export function passingSide(r,field){
+ if(!field||r.speed<4||r.airborne||r.drifting||Math.abs(r.steering)>.38)return 0;
+ const sin=Math.sin(r.yaw),cos=Math.cos(r.yaw);
+ let nearest=22,side=0;
+ for(const other of field){
+  if(other.id===r.id||other.disconnected||other.retired||other.speed<3)continue;
+  const dx=other.x-r.x,dz=other.z-r.z,d2=dx*dx+dz*dz;
+  if(d2>=nearest||Math.cos(other.yaw-r.yaw)<.75)continue;
+  const height=finite(other.groundY)+finite(other.jumpHeight)-finite(r.groundY)-finite(r.jumpHeight);
+  const along=dx*sin+dz*cos,lateral=dx*cos-dz*sin;
+  if(Math.abs(height)>.85||Math.abs(lateral)<1.05||along< -1.3||along>2.1)continue;
+  nearest=d2;side=Math.sign(lateral);
+ }
+ return side;
+}
+
+/** Local visual state per driver. Read only sampled controls/loads. The head
+ * responds to steering before the torso loads up. A collision and a landing
+ * each create a single decaying pulse, even with repeated network snapshots. */
+export class DriverDynamics {
+ constructor(){this.reset();}
+ reset(){
+  this.time=undefined;
+  this.lean=this.pitch=this.twist=this.gaze=this.roll=this.nod=0;
+  this.impactId=0;this.hitAt=this.downAt=this.glanceAt=-10;
+  this.side=this.forward=this.down=this.lastLoad=this.look=0;
+  this.neighbour=0;
+ }
+ sample(r,time,reduced=false,motion,nearby=0){
+  time=finite(time);
+  if(time<this.time||time-this.time>.4)this.reset();
+  const initial=this.time===undefined,dt=initial?0:time-this.time;
+  this.time=time;
+  const steer=clamp(finite(motion?.steering,finite(r.steering)),-1,1);
+  const speed=finite(r.speed),yaw=finite(r.yaw),yawRate=finite(r.yawRate);
+  const brake=finite(motion?.brake,r.braking?1:0);
+  const throttle=finite(motion?.throttle,finite(r.throttle));
+  const slip=Math.sin(finite(r.velocityYaw,yaw)-yaw);
+  const moving=clamp(Math.abs(speed)/8,0,1);
+  const load=r.airborne?0:clamp(speed*yawRate/32,-1,1);
+  const accel=r.airborne?0:clamp(finite(r.acceleration)/28,-1,1);
+  const contact=clamp(Math.max(finite(r.landingImpact),finite(r.bumpImpact)*.48),0,1);
+  if(!reduced&&!r.airborne&&contact>this.lastLoad+.08){
+   this.downAt=time;this.down=contact;
+  }
+  this.lastLoad=contact;
+  const id=finite(r.impactId);
+  if(!reduced&&id>this.impactId){
+   const x=finite(r.impactNx),z=finite(r.impactNz),size=clamp(finite(r.impact),0,1);
+   this.hitAt=time;
+   this.side=(Math.cos(yaw)*x-Math.sin(yaw)*z)*size;
+   this.forward=(Math.sin(yaw)*x+Math.cos(yaw)*z)*size;
+  }
+  this.impactId=id;
+  if(!reduced&&nearby&&nearby!==this.neighbour&&time-this.glanceAt>1.8){
+   this.glanceAt=time;this.look=nearby;
+  }
+  this.neighbour=nearby;
+  if(reduced)this.hitAt=this.downAt=this.glanceAt=-10;
+  const hit=time-this.hitAt,down=time-this.downAt,glance=time-this.glanceAt;
+  const bump=down<.55?this.down*Math.sin(down*19)*Math.exp(-down*6):0;
+  const impulse=hit<.65?Math.sin(hit*18)*Math.exp(-hit*6):0;
+  const check=glance<.52&&Math.abs(steer)<.48?this.look*Math.sin(glance*Math.PI/.52):0;
+  // Exponential damping gives the same time constants at 30/60/120 Hz.
+  const blend=(value,target,rate)=>reduced?0:initial?target:value+(target-value)*(1-Math.exp(-rate*dt));
+  const turn=clamp(load-.28*steer*moving,-1,1);
+  const slide=r.drifting?slip:0;
+  this.lean=blend(this.lean,clamp(turn*.14+slide*.085+this.side*impulse*.17,-.18,.18),9);
+  this.pitch=blend(this.pitch,clamp(-accel*.083+brake*moving*.035+
+   (r.airborne ? .065:0)+bump*.18+this.forward*impulse*.22,-.095,.17),12);
+  this.twist=blend(this.twist,turn*.084+check*.065,11);
+  this.gaze=blend(this.gaze,clamp(-steer*(.11+.13*moving)+load*.075+slide*.20+check*.49,-.52,.52),17);
+  this.roll=blend(this.roll,-turn*.067-finite(motion?.roll)*.6+impulse*this.side*.12,15);
+  this.nod=blend(this.nod,clamp(bump*.20-accel*.045-finite(motion?.pitch)*.52,-.09,.14),16);
+  const result=driverPose(steer,0,0,0,time+finite(r.slot)*.71,reduced,
+   {side:this.lean*.30,forward:this.pitch*.25,brake,throttle});
+  result.headYaw=this.gaze;
+  result.headPitch=this.nod;
+  result.headRoll=this.roll;
+  result.torsoRoll=-this.lean;
+  result.torsoYaw=this.twist;
+  result.torsoPitch=this.pitch+result.breath*1.65;
+  result.breath-=bump*.022;
+  return result;
+ }
+}

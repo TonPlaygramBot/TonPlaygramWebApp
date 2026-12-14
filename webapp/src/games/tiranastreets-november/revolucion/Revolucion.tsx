@@ -1,3 +1,6 @@
+import { assignReport, closeLens, stopReport, toggleLens } from './reportage.mjs';
+import { readAlbum, finishExposure } from './reportAlbum.mjs';
+import type { ReportAction } from './Reportage';
 import {TerrainCredit} from '../../tirana-east/TerrainMap';
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import {
@@ -193,6 +196,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   const march = useMemo(() => {
     const s = begin(0, false, run);
     s.view.enabled = firstPerson.current;
+    if (s.tour?.report) s.tour.report.album = readAlbum();
     return s;
   }, [attempt, run]);
   const tick = useMemo(() => fixedClock(), [march]);
@@ -362,6 +366,10 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       try {
         const frameTime = phase === 'paused' || phase === 'result' ? 0 : dt;
         const tanks = street.draw(march, frameTime, phase === 'briefing', previewRows, previewTruck, quality);
+        if (playing && march.tour?.report?.pending) {
+          finishExposure(march.tour.report, host.current?.querySelector('canvas'));
+          setView(hud(march));
+        }
         if (tanks && now - updated > 90) {
           updated = now;
           setDemo(tankReadings(tanks));
@@ -435,6 +443,18 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     press.current = undefined;
   }
 
+  const reporting: ReportAction = action => {
+    if (action === 'lens') toggleLens(march);
+    else if (action === 'stop') stopReport(march);
+    else if (!assignReport(march, action, walkOut)) return;
+    releaseDisplay();
+    request.current = undefined;
+    actionTap.current = touch.current.action = false;
+    controls.current = {};
+    keys.current.clear();
+    setView(hud(march));
+  };
+
   function travel(destination?: number) {
     const changed = destination == null ? joinTour(march) : walkOut(march, destination);
     if (!changed) return;
@@ -447,6 +467,11 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
   }
 
   function toggleView() {
+    if (march.tour?.report?.lens) {
+      closeLens(march);
+      setView(hud(march));
+      return;
+    }
     cancelArcade(march);
     releaseDisplay();
     if (march.session) {
@@ -522,6 +547,12 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
     const down = (e: KeyboardEvent) => {
       if (e.target instanceof Element && e.target.closest('.rv-city-sheet')) return;
       if (e.code === 'Escape' || e.code === 'KeyP') return pause();
+      if (e.code === 'KeyO' && march.tour?.walking && !e.ctrlKey && !e.altKey && !e.metaKey &&
+          march.tour.report && march.tour.report.district>=0) {
+        e.preventDefault();
+        if (!e.repeat) reporting('lens');
+        return;
+      }
       if (e.code === 'KeyM' && !e.altKey && !e.ctrlKey && !e.metaKey && march.tour?.ride) {
         e.preventDefault();
         if (!e.repeat) controls.current.drive = true;
@@ -740,13 +771,13 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
       park={()=>{controls.current.drive=true;}}
       press={(key,on)=>{controls.current[key]=on;}}/>}
     {playing && march.session && view.live && !view.ride?.driving && <LiveHUD view={view.live} street={view.ride?.street} camera={march.session.camera}
-      browse={setBrowsing} travel={travel} stamp={() => { controls.current.stamp = true; }} changeCamera={toggleView} queue={e => controls.current.event = e}
+      reporting={reporting} browse={setBrowsing} travel={travel} stamp={() => { controls.current.stamp = true; }} changeCamera={toggleView} queue={e => controls.current.event = e}
       use={useBall} dodge={() => controls.current.dodge = true}
       tools={<>{soundButton}{pauseButton}{!view.live.city?.walking && <TankLevels trucks={view.trucks} />}</>}>
       {liveTuri && classicActions}
-      {view.bag && <StreetBag bag={view.bag} select={kind=>{controls.current.streetItem=kind;}}
+      {view.bag && !view.live.report?.lens && <StreetBag bag={view.bag} select={kind=>{controls.current.streetItem=kind;}}
         mark={()=>{controls.current.mark=true;}}/>}
-      {livePlayer && !view.contact.risk && view.ride && <KartPrompt ride={view.ride} board={()=>{controls.current.drive=true;}}/>}
+      {livePlayer && !view.live.report?.lens && !view.contact.risk && view.ride && <KartPrompt ride={view.ride} board={()=>{controls.current.drive=true;}}/>}
       {livePlayer && <ContactWarning contact={view.contact} />}
       <div className="rv-controls">
         <MovementStick fastInput className="rv-stick" label={view.live.camera === 'spectator' ? 'Move camera' : 'Move Turi'}
@@ -787,6 +818,7 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
           <p>Tap Drive kart or press M near a kart. Steer with the stick or A/D. Use Gas or W to accelerate, S to reverse, Space to brake and R for a rear view. Park with M to rejoin a gathering.</p>
           <p>Push the stick fully forward to sprint. Follow the arrow to the ring. Tap Push in contact. During an arrest, tap or hold Rezisto (H) to break free.</p>
           <p>Hold E in the ring. F picks up, equips and passes the ball to the turquoise circle. Hold R to guard or tap Q to dodge.</p>
+          {view.live.report && <p lang="sq">Prek Reportazh dhe zgjidh lagjen. Ndiq shigjetat deri te unaza, hap kamerën me O ose me prekje dhe mbaji të dyja pamjet në qendër. Albumi ruan rezultatin më të mirë për çdo lagje.</p>}
           {view.live.city && <><p>Walk straight out of a gathering and enter the next one on foot. Districts is optional. On a marked route, follow the arrows and tap Join at the ring. Earn five points with Kit, lead two calls or combine a call with a pass or point.</p>
           <p lang="sq">Në rrugë hap çantën dhe zgjidh një pajisje. Lër tri shenja të ndryshme me butonin Shenjo ose B, të paktën 6 m larg njëra-tjetrës, për 4 sekonda sprint falas. Shenjat nuk konsumojnë rezervat.</p>
           <p>While walking, face the passing Lancia and tap Ngjyros (F) three times for a four-second sprint boost. Hold Rezisto (H) during an arrest. Find the builder’s glove to clear the three mist pockets. A blue or violet cue marks a moving capsule. With the glove, tap Kap kapsulën as it arrives or Merr kapsulën inside its ring. Turn the camera and tap Lësho kapsulën for a sprint bonus. F also works.</p></>}

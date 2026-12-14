@@ -13,7 +13,7 @@ const paint=[0x4f756e,0x89604a,0x53697c,0x688354,0xa39378,0x70685e];
 /** Pair original kit entries before the distance sort. A side rail belongs to
  * a specific balcony. A shutter or guard belongs to a specific unobstructed
  * window. Never infer either from two unrelated, nearby world positions. */
-export function apartmentMounts(b:Building,bays:Bay[]):Mount[]{
+export function apartmentMounts(b:Building,bays:Bay[],vacant?:(p:Bay)=>void):Mount[]{
   const t=b.tags;
   const result:Mount[]=[];
   if(!t||!['apartments','residential'].includes(t.building)||t.brand||t.government||t.healthcare||
@@ -41,6 +41,9 @@ export function apartmentMounts(b:Building,bays:Bay[]):Mount[]{
     const choice=(stack+flat.row*3)%7;
     if(choice<2)result.push({bay,fitting:'guard',tint:0xbdbbb1});
     else if(choice<4)result.push({bay,fitting:'shutters',tint:paint[(mix>>>4)%paint.length]});
+    // The space above an open sill or low metal guard is still free.
+    // Shutter leaves, balconies and service bays have separate owners.
+    if(choice<2||choice>=4)vacant?.(bay);
   }
   return result;
 }

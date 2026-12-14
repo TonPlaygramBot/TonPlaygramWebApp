@@ -184,7 +184,7 @@ export function createPressView(turi:Player,crowd:Crowd,shadeTemplate:T.Mesh) {
     group.add(person.group);
   }
   let last:PressFrame|null|undefined, previous=0, dead=false;
-  function update(press:PressFrame|null|undefined,dt:number,time:number,reduced:boolean,viewer?:T.Vector3) {
+  function update(press:PressFrame|null|undefined,dt:number,time:number,reduced:boolean,viewer?:T.Vector3,interview=false) {
     if(dead)return;
     group.visible=!!press;
     if(!press) { last=null; return; }
@@ -209,8 +209,15 @@ export function createPressView(turi:Player,crowd:Crowd,shadeTemplate:T.Mesh) {
       person.group.visible=!!actor;
       if (!actor) continue;
       person.group.position.set(actor.x,0,actor.z);
-      person.group.rotation.y=actor.yaw;
-      const up=actor.filming && actor.slipAge<0 && !(actor.stagger && actor.stagger>.3) ? 1 : 0;
+      // During a field report Turi Press turns and raises his phone to
+      // film the player. Keep the district's own idle pose untouched.
+      const responding=interview && i===0 && !!viewer && actor.slipAge<0 && !actor.stagger;
+      const yaw=responding ? Math.atan2(actor.x-eye.x,actor.z-eye.z) : actor.yaw;
+      const delta=yaw-person.group.rotation.y;
+      if (responding && !reset && !reduced)
+        person.group.rotation.y+=Math.atan2(Math.sin(delta),Math.cos(delta))*(1-Math.exp(-6*dt));
+      else person.group.rotation.y=yaw;
+      const up=(actor.filming || responding) && actor.slipAge<0 && !(actor.stagger && actor.stagger>.3) ? 1 : 0;
       lift[i]=reduced || reset ? up : damp(lift[i],up,12,dt);
       if (!far || time>=nextSample || actor.slipAge>=0 || actor.stagger) {
         person.update(actor,Math.hypot(actor.vx,actor.vz),lift[i],time,reduced);

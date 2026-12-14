@@ -40,174 +40,415 @@ export function alignCafeFurniture(geo:T.BufferGeometry,material:string){
  geo.computeBoundingSphere();
 }
 
-// Original in-project close-up art, in metres. Bake colours and normals once
-// so the saucers, stems, timber, cushions and cloth need no per-object draws.
+// Two opaque vertex-colour batches. The layer multiplies trim by the venue
+// colour. Close and middle distance share metre dimensions and silhouettes.
+type Finish=0|1|2;
+const taupe=0x786052,oak=0x764026,honey=0xb87541,brass=0xc99851,iron=0x263738;
+const ivory=0xfff2d6,linen=0xf5dec1,porcelain=0xfff6e9;
+const palettes=[
+ {frame:oak,edge:honey,metal:brass,flower:0xc02a54},
+ {frame:0xa76d3c,edge:0xdfaa60,metal:0xd1aa79,flower:0xe76f32},
+ {frame:iron,edge:0x43625a,metal:0xb3935b,flower:0xcf4352}
+];
+
 class Surface {
  private positions:number[]=[];
  private colors:number[]=[];
  private rgb=new T.Color();
- triangle(color:number,a:Point,b:Point,c:Point){
+ private latheBands:[number,number,number,number][]=[];
+ triangle(color:number,a:Point,b:Point,c:Point,r=1,s=r,t=r){
   this.positions.push(...a,...b,...c);
-  const {r,g,b:blue}=this.rgb.setHex(color);
-  this.colors.push(r,g,blue,r,g,blue,r,g,blue);
+  const rgb=this.rgb.setHex(color);
+  for(const light of [r,s,t])this.colors.push(rgb.r*light,rgb.g*light,rgb.b*light);
  }
- quad(color:number,a:Point,b:Point,c:Point,d:Point){
-  this.triangle(color,a,b,d);this.triangle(color,b,c,d);
+ quad(color:number,a:Point,b:Point,c:Point,d:Point,r=1,s=r,t=r,u=r){
+  this.triangle(color,a,b,d,r,s,u);this.triangle(color,b,c,d,s,t,u);
  }
- // Profile order goes from the base up the outside and over the rim.
+ // Curved profile in the vertical plane, spun around a local Y axis.
  turned(color:number,x:number,z:number,profile:Profile[],n=12){
-  for(let i=0;i<n;i++){
-   const a=tau*i/n,b=tau*(i+1)/n;
-   for(let j=1;j<profile.length;j++){
-    const [r,y]=profile[j-1],[s,v]=profile[j];
+  for(let j=1;j<profile.length;j++){
+   const [r,y]=profile[j-1],[s,v]=profile[j];
+   const start=this.positions.length/3;
+   for(let i=0;i<n;i++){
+    const a=tau*i/n,b=tau*(i+1)/n;
     const p=radial(x,z,r,y,a),q=radial(x,z,r,y,b);
     const t=radial(x,z,s,v,a),u=radial(x,z,s,v,b);
-    if(r)this.triangle(color,p,q,t);
-    if(s)this.triangle(color,q,u,t);
+    if(r)this.triangle(color,p,q,t,.86,.86,1);
+    if(s)this.triangle(color,q,u,t,.86,1,1);
    }
+   if(r&&s&&v!==y)this.latheBands.push([start,this.positions.length/3,x,z]);
   }
  }
- // Open ends terminate inside the next joint.
- rail(color:number,a:Point,b:Point,r:number,n=5){
-  const start=new T.Vector3(...a),end=new T.Vector3(...b);
-  const axis=end.clone().sub(start).normalize();
-  const u=new T.Vector3(0,1,0);
-  if(Math.abs(axis.y)>.95)u.set(1,0,0);
-  u.cross(axis).normalize().multiplyScalar(r);
-  const v=axis.clone().cross(u);
-  const at=(p:T.Vector3,i:number)=>p.clone()
-   .addScaledVector(u,Math.cos(tau*i/n)).addScaledVector(v,Math.sin(tau*i/n)).toArray() as Point;
-  for(let i=0;i<n;i++)this.quad(color,at(start,i),at(start,i+1),at(end,i+1),at(end,i));
+ // Carry the previous ring along a bent rail. A continuous elbow avoids
+ // gaps between independent straight cylinders on the chair silhouettes.
+ tube(color:number,points:Point[],radius:number,n=4){
+  let prev:Point[]=[];
+  const axis=new T.Vector3(),u=new T.Vector3(),v=new T.Vector3();
+  for(let i=0;i<points.length;i++){
+   const p=points[i],a=points[Math.max(0,i-1)],b=points[Math.min(i+1,points.length-1)];
+   axis.set(b[0]-a[0],b[1]-a[1],b[2]-a[2]).normalize();
+   if(!i)u.set(Math.abs(axis.y)>.95?1:0,Math.abs(axis.y)>.95?0:1,0).cross(axis);
+   u.addScaledVector(axis,-axis.dot(u)).normalize();
+   v.crossVectors(axis,u);
+   const ring:Point[]=[];
+   for(let k=0;k<n;k++){
+    const c=Math.cos(k*tau/n)*radius,s=Math.sin(k*tau/n)*radius;
+    ring.push([p[0]+u.x*c+v.x*s,p[1]+u.y*c+v.y*s,p[2]+u.z*c+v.z*s]);
+   }
+   if(i)for(let k=0;k<n;k++)this.quad(color,prev[k],prev[(k+1)%n],ring[(k+1)%n],ring[k]);
+   prev=ring;
+  }
  }
+ rail(color:number,a:Point,b:Point,r:number,n=4){this.tube(color,[a,b],r,n);}
  geometry(){
   const g=new T.BufferGeometry();
   g.setAttribute('position',new T.Float32BufferAttribute(this.positions,3));
   g.setAttribute('color',new T.Float32BufferAttribute(this.colors,3));
-  g.computeVertexNormals();g.computeBoundingSphere();
+  g.computeVertexNormals();
+  // Smooth each spun course around the central axis, keeping sharp breaks
+  // around cup rims and table edges. Adjacent colours can still differ.
+  const p=g.getAttribute('position'),n=g.getAttribute('normal');
+  for(const [start,end,cx,cz] of this.latheBands){
+   for(let i=start;i<end;i++){
+    const x=p.getX(i)-cx,z=p.getZ(i)-cz,ny=n.getY(i);
+    const r=Math.hypot(x,z);
+    if(r<1e-6)continue;
+    const sign=Math.sign(x*n.getX(i)+z*n.getZ(i));
+    const s=sign*Math.sqrt(Math.max(0,1-ny*ny))/r;
+    n.setXYZ(i,x*s,ny,z*s);
+   }
+  }
+  g.computeBoundingSphere();
   return g;
  }
 }
 
-const iron=0x353335,oak=0x935c36,honey=0xbe8951,brass=0xbd955b,ivory=0xfff1d3;
+type Kit={body:Surface;trim:Surface;variant:Finish;close:boolean};
 
-function chair(body:Surface,trim:Surface,side:number){
- const x=.595*side,z=side>0?.04:-.034;
- // A pair of inward-facing bentwood chairs. Open backs avoid a solid slab
- // at eye level and leave the two place settings visible from the street.
- const local=(u:number,y:number,v:number):Point=>[
-  x+side*(u*.985-v*.17),y,z+side*(v*.985+u*.17)
- ];
- body.turned(oak,x,z,[[0,.411],[.205,.411],[.212,.447],[.20,.456],[0,.456]],14);
- trim.turned(0xd4c6b3,x,z,[[.19,.456],[.194,.476],[.175,.49],[0,.49]],14);
- for(const u of [-1,1])for(const v of [-1,1]){
-  body.rail(iron,local(u*.174,-.11,v*.153),local(u*.126,.42,v*.112),.016);
-  if(u>0)body.rail(oak,local(.126,.42,v*.112),local(.155,.87,v*.168),.019);
+/** A 1.95 m canopy over a 71 cm table. Open centre vent, overlapping fly,
+ * curved seams, folded bias edge and metal stretchers under each gore. */
+function parasol({body,trim,variant,close}:Kit){
+ const {frame,metal}=palettes[variant];
+ const gores=variant===0?10:8;
+ const cuts=close?(variant===2?8:6):(variant===2?4:3);
+ const span=tau/gores;
+ body.turned(frame,0,0,[[.022,.758],[.022,2.799]],close?8:5);
+ body.turned(metal,0,0,[[.035,1.903],[.044,1.958],[.021,1.991]],close?8:5);
+ if(close){
+  body.turned(metal,0,0,[[.052,2.792],[.048,2.834],[.025,2.86],[0,2.868]],9);
+  // Short cast crank and dark wooden grip.
+  body.tube(metal,[[0,1.29,0],[.066,1.29,0],[.066,1.224,0],[.121,1.224,0]],.009);
+  body.rail(frame,[.077,1.224,0],[.128,1.224,0],.016,6);
  }
- body.turned(iron,x,z,[[.192,.191],[.192,.208]],12);
- const back=(i:number,y:number)=>local(.227-.072*(i/3)**2+.10*(y-.84),y,i*.057);
- for(let i=-3;i<3;i++){
-  body.quad(i%2?0xa87343:honey,back(i,.763),back(i+1,.763),back(i+1,.862),back(i,.862));
-  body.rail(oak,back(i,.862),back(i+1,.862),.016,4);
- }
- for(const i of [-2,0,2])body.rail(oak,back(i,.44),back(i,.78),.009,4);
-}
-
-function espresso(body:Surface,side:number){
- const x=side*.226,z=side*.049;
- const china=0xfff7ea;
- body.turned(0x734a2d,x,z,[[.096,.775],[0,.775]]);
- body.turned(china,x,z,[[.067,.777],[.092,.787],[.086,.791],[.071,.782],[0,.782]]);
- body.turned(china,x,z,[[.027,.782],[.044,.806],[.051,.866],[.045,.866],[.043,.855]]);
- body.turned(0xc68344,x,z,[[.046,.858],[.037,.858]]);
- body.turned(0x4b2819,x,z,[[.037,.858],[0,.858]]);
- const grip=(y:number,d:number):Point=>[x,y,z+d*side];
- body.rail(china,grip(.803,.037),grip(.808,.067),.007,4);
- body.rail(china,grip(.808,.067),grip(.847,.068),.007,4);
- body.rail(china,grip(.847,.068),grip(.849,.045),.007,4);
- // Folded napkin and teaspoon alongside the demitasse.
- const u=x-.044*side,v=z-.171*side;
- body.quad(0xf9ebcf,[u-.072,.776,v-.044],[u-.072,.776,v+.044],[u+.072,.776,v+.044],[u+.072,.776,v-.044]);
- body.rail(0xd6d6cb,[u-.062,.781,v],[u+.032,.781,v],.005,4);
- body.turned(0x9c9fa1,u+.045,v,[[.013,.78],[.017,.785],[0,.784]],7);
-}
-
-function planter(body:Surface){
- const x=.37,z=-.548;
- body.turned(0xad5639,x,z,[[.124,-.11],[.166,.317],[.175,.33]],12);
- body.turned(0xd78356,x,z,[[.172,.305],[.183,.316],[.183,.352],[.152,.352]],12);
- body.turned(0x402e23,x,z,[[.153,.339],[0,.339]]);
- const greens=[0x3c6231,0x719244,0x365336,0x8e9b51,0x527439];
- for(let i=0;i<30;i++){
-  const a=i*2.39996,r=.20-.035*(i%5);
-  const h=.48+.081*(i%5)+.07*Math.sin(a);
-  const root=radial(x,z,.034,.332,a);
-  const tip=radial(x,z,r+.078,h,a);
-  const mid=radial(x,z,r*.78,.176+h*.61,a);
-  const l=radial(mid[0],mid[2],.041,mid[1]-.016,a-.5*Math.PI);
-  const b=radial(mid[0],mid[2],.041,mid[1]-.016,a+.5*Math.PI);
-  body.triangle(greens[i%5],root,l,mid);
-  body.triangle(greens[(i+1)%5],root,mid,b);
-  body.triangle(greens[(i+1)%5],mid,l,tip);
-  body.triangle(greens[(i+2)%5],mid,tip,b);
- }
- for(let i=0;i<6;i++){
-  const [u,y,v]=radial(x,z,.124,.695+.071*Math.sin(i*9),i*2.4);
-  body.rail(0x526d35,[x,.35,z],[u,y,v],.005,3);
-  body.turned(i%2?0xec6f55:0xcd3c49,u,v,[[.009,y],[.043,y+.042],[0,y+.058]],5);
- }
-}
-
-function parasol(body:Surface,trim:Surface){
- body.turned(0x765537,0,0,[[.021,.772],[.021,2.73]],9);
- body.turned(brass,0,0,[[.043,1.966],[.043,2.023],[.022,2.034]]);
- body.turned(brass,0,0,[[.052,2.762],[.048,2.81],[0,2.846]]);
- // Twelve shaped gores, stitched hems and a shallow scallop on each valance.
- // The pole, ribs and collar are real geometry visible from underneath.
- const radius=.975;
- for(let i=0;i<12;i++){
-  const a=i*tau/12;
-  const cloth=i%2?body:trim, pale=i%2?ivory:0xfff9e9;
-  body.rail(0x7f613d,[0,2.52,0],radial(0,0,radius,2.303,a),.011,4);
-  body.rail(brass,[0,1.997,0],radial(0,0,.52,2.404,a),.009,4);
-  for(let j=0;j<4;j++){
-   const edge=(k:number,y:number,sag:number)=>radial(0,0,radius,y-sag*Math.sin(k*Math.PI/4),a+k*tau/48);
-   const fabric=(k:number,r:number,y:number)=>radial(0,0,r,y-.028*Math.sin(k*Math.PI/4),a+k*tau/48);
-   const lo=edge(j,2.32,.029),hi=edge(j+1,2.32,.029);
-   const p=fabric(j,.58,2.557),q=fabric(j+1,.58,2.557);
-   cloth.triangle(pale,[0,2.8,0],p,q);
-   cloth.quad(pale,p,lo,hi,q);
-   cloth.quad(i%2?0xd3b88c:0xd9c7b0,lo,edge(j,2.228,.047),edge(j+1,2.228,.047),hi);
-   body.quad(0xe5d1a8,edge(j,2.228,.047),edge(j,2.211,.047),edge(j+1,2.211,.047),edge(j+1,2.228,.047));
+ for(let i=0;i<gores;i++){
+  const a=i*span;
+  const panel=variant===1||i%2===0?trim:body;
+  const cap=variant===1?body:panel;
+  const thread=variant===1?body:(i%2===0?body:trim);
+  const at=(t:number,r:number,y:number)=>radial(0,0,r,y,a+span*t);
+  if(close){
+   body.tube(frame,[[0,2.705,0],at(0,.527,2.554),at(0,.968,2.31)],.011,3);
+   body.rail(metal,[0,1.945,0],at(0,.527,2.554),.009,3);
+   // Thin raised seam across the cloth from vent to rib tip.
+   for(const t of [0,1]){
+    const r=t?.534:.16,y=t?2.579:2.688;
+    const d=t?.975:.534,h=t?2.33:2.579;
+    body.quad(0xd2bb8e,at(0,r,y),at(0,d,h),at(.016,d,h-.0004),at(.022,r,y-.0004));
+   }
+  }else if(i%2===0)body.rail(frame,[0,1.945,0],at(0,.66,2.446),.014,3);
+  if(i%2===0)body.rail(metal,[0,2.775,0],at(0,.18,2.67),.007,3);
+  // The raised cap overlaps the opening without touching its lower rim.
+  const fly=close?2:1;
+  for(let k=0;k<fly;k++){
+   const t=k/fly,v=(k+1)/fly;
+   cap.triangle(0xfff5df,[0,2.817,0],at(t,.218,2.713),at(v,.218,2.713),1.16,.86,.94);
+   if(close)cap.quad(0xdac6a4,at(t,.218,2.713),at(t,.218,2.696),at(v,.218,2.696),at(v,.218,2.713));
+  }
+  const sag=(t:number)=>Math.sin(t*Math.PI);
+  const roof=(t:number)=>at(t,.975-.017*sag(t),2.326-.036*sag(t));
+  const valance=(t:number,lift=0,offset=0)=>{
+   const wave=variant===2?Math.abs(Math.sin(t*Math.PI*2)):sag(t);
+   const y=variant===1?2.178-.016*wave:2.207-(variant===0?.074:.087)*wave;
+   return at(t,.976+offset-.018*sag(t)+.007*Math.sin(4*Math.PI*t),y+lift);
+  };
+  for(let k=0;k<cuts;k++){
+   const t=k/cuts,v=(k+1)/cuts;
+   const p=roof(t),q=roof(v);
+   const top=(u:number)=>at(u,.16,2.683-.007*sag(u));
+   const mid=(u:number)=>at(u,.534,2.575-.023*sag(u));
+   const colour=variant===2&&k>=cuts/2?(panel===body?trim:body):panel;
+   if(close){
+    colour.quad(0xfff5dd,top(t),mid(t),mid(v),top(v),.6,1,.9,.56);
+    colour.quad(0xfff7e4,mid(t),p,q,mid(v),1,.85+.13*sag(t),.85+.13*sag(v),.92);
+   }else colour.quad(0xfff5dd,top(t),p,q,top(v),.68,.95,.87,.57);
+   // A contrast strip follows the hem rather than crossing the scallops.
+   const seam=variant===1?.035:.015;
+   colour.quad(0xf1dec2,p,valance(t,seam),valance(v,seam),q,.68,.97,1,.75);
+   if(variant===1&&close){
+    body.quad(0xdcb16a,valance(t,.061,.004),valance(t,.054,.004),valance(v,.054,.004),valance(v,.061,.004));
+   }
+   thread.quad(ivory,valance(t,seam),valance(t),valance(v),valance(v,seam),1.08,.75,.78,1.1);
   }
  }
 }
 
-export function cafeCloseGeometry(){
- const body=new Surface(),trim=new Surface();
- body.turned(iron,0,0,[[.179,-.108],[.179,.033],[.103,.051],[.043,.074],[.043,.699],[.14,.723]],14);
- body.turned(oak,0,0,[[0,.712],[.348,.712],[.357,.72],[.357,.761]],22);
- body.turned(brass,0,0,[[.357,.761],[.354,.773],[.333,.773]],22);
- // Oak slats end at matching vertices of the brass surround. The middle
- // board has a diamond inlay around the parasol pole.
- const edge=(i:number)=>radial(0,0,.333,.773,tau*i/22);
- const timber=[0xc69460,0xd2a674,0xe0b47c,0xcf9e6c,0xddaf79];
- body.triangle(timber[0],edge(0),edge(1),edge(-1));
- for(let i=1;i<10;i++){
-  const tint=timber[i%timber.length];
-  if(i===5){
-   const mid:Point=[0,.773,0];
-   body.triangle(tint,edge(i),edge(i+1),mid);
-   body.triangle(timber[1],edge(i+1),edge(-i-1),mid);
-   body.triangle(tint,edge(-i-1),edge(-i),mid);
-   body.triangle(timber[1],edge(-i),edge(i),mid);
-  }else body.quad(tint,edge(i),edge(i+1),edge(-i-1),edge(-i));
+// The same seat anchors are used by the City's seated citizen rigs. The
+// local U axis goes towards the chair back, positive V along the edge.
+function chair({body,trim,variant,close}:Kit,side:number){
+ const x=.595*side,z=side>0?.04:-.034;
+ const {frame,edge,metal}=palettes[variant];
+ const local=(u:number,y:number,v:number):Point=>[
+  x+side*(u*.985-v*.17),y,z+side*(v*.985+u*.17)
+ ];
+ const n=close?12:7;
+ body.turned(frame,x,z,[[0,.407],[.207,.407],[.216,.455]],n);
+ const pad=variant===0?trim:body;
+ pad.turned(variant===2?0xb3784c:ivory,x,z,close?
+  [[.216,.455],[.212,.477],[.186,.489],[0,.49]]:
+  [[.216,.455],[0,.49]],n);
+ if(close&&variant!==2)body.turned(metal,x,z,[[.213,.468],[.214,.474]],n);
+ for(const u of [-1,1])for(const v of [-1,1]){
+  const foot=local(u*.17,-.11,v*.152),top=local(u*.128,.416,v*.116);
+  const radius=variant===2?.013:.018;
+  if(close&&variant===0){
+   body.tube(frame,[foot,local(u*.139,.21,v*.124),top],radius);
+  }else body.rail(frame,foot,top,radius,close?4:3);
  }
- body.triangle(timber[0],edge(10),edge(11),edge(-10));
- for(const side of [-1,1]){chair(body,trim,side);espresso(body,side);}
- // A blue-green glass carafe with a pale paper label.
- body.turned(0x326868,-.07,-.214,[[.042,.774],[.042,.911],[.021,.946],[.021,1.01],[0,1.01]],9);
- body.turned(0xfcf1cc,-.07,-.214,[[.043,.81],[.043,.874]],9);
- body.turned(brass,-.07,-.214,[[.022,.995],[.022,1.013],[0,1.013]],9);
- planter(body);parasol(body,trim);
+ if(close){
+  if(variant===0)body.turned(frame,x,z,[[.185,.187],[.185,.205]],12);
+  else for(const v of [-1,1])body.rail(edge,local(-.151,.185,v*.136),local(.151,.185,v*.136),.01,3);
+ }
+ const back=(v:number,y:number)=>local(.187+.086*(y-.5)-.059*(v/.199)**2,y,v);
+ const atSide=(sign:number,y:number)=>back(sign*.188,y);
+ if(variant===0){
+  // Bentwood hoop and the smaller loop nest behind the cushion.
+  const bow=(w:number,top:number):Point[]=>[
+   back(-w,.425),back(-w,.71),back(-w*.86,top-.074),back(-w*.54,top-.018),back(0,top),
+   back(w*.54,top-.018),back(w*.86,top-.074),back(w,.71),back(w,.425)
+  ];
+  body.tube(frame,bow(.187,.905),.021,close?5:3);
+  if(close){
+   body.tube(edge,bow(.125,.823),.013,4);
+   body.rail(metal,back(-.066,.883),back(.066,.883),.009);
+  }
+ }else{
+  body.tube(frame,[atSide(-1,.43),atSide(-1,.825),back(-.153,.875),
+   back(0,.889),back(.153,.875),atSide(1,.825),atSide(1,.43)],.018,close?5:3);
+  if(variant===1){
+   // Curved two-tone cane panel, woven in alternating chevron rows.
+   const cols=close?8:4,rows=close?6:2;
+   const point=(i:number,j:number)=>{
+    const v=(i/cols-.5)*.379;
+    return back(v,.58+.278*j/rows+.015*(1-Math.abs(v)/.19));
+   };
+   for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+    const k=(j+Math.min(i,cols-1-i))%4;
+    (k===0||k===3?trim:body).quad(k%2?ivory:0xe6c291,
+     point(i,j),point(i+1,j),point(i+1,j+1),point(i,j+1),.69,.81,1,.96);
+   }
+   body.rail(edge,atSide(-1,.58),atSide(1,.58),.013,3);
+  }else{
+   // Blackened steel crossed back with timber lumbar and crest slats.
+   for(const v of [-1,1])body.rail(frame,atSide(v,.443),atSide(-v,.779),.012,4);
+   for(const j of [-1,0]){
+    const a=j*.186,b=a+.186;
+    body.quad(honey,back(a,.771),back(b,.771),back(b,.86),back(a,.86),.88,.84,1,1);
+   }
+   if(close){
+    for(const v of [-1,1]){
+     const p=atSide(v,.482),q=atSide(v,.511);
+     body.rail(metal,p,q,.022,6);
+    }
+   }
+  }
+ }
+}
+
+function table({body,trim,close,variant}:Kit){
+ const {metal,edge}=palettes[variant];
+ const n=close?10:7;
+ body.turned(iron,0,0,close?
+  [[.196,-.11],[.196,.035],[.16,.052],[.068,.074],[.045,.135],[.044,.674],[.14,.711]]:
+  [[.184,-.11],[.184,.047],[.045,.089],[.045,.676],[.14,.711]],n);
+ if(close){
+  body.turned(metal,0,0,[[.049,.124],[.049,.156]],n);
+  body.turned(metal,0,0,[[.049,.623],[.049,.653]],n);
+ }
+ const steps=close?18:12;
+ body.turned(variant===1?taupe:edge,0,0,[[0,.709],[.349,.709],[.357,.755]],steps);
+ body.turned(metal,0,0,[[.357,.755],[.356,.772],[.333,.773]],steps);
+ const at=(i:number,r=.333,y=.773)=>radial(0,0,r,y,tau*i/steps);
+ if(variant===0){
+  const timber=[0xc68d56,0xdda873,0xd49962,0xe4b97e];
+  const h=steps/2;
+  body.triangle(timber[1],at(0),at(1),at(-1));
+  for(let j=1;j<h-1;j++){
+   body.quad(timber[j%4],at(j),at(j+1),at(-j-1),at(-j),.86,1,.98,.91);
+  }
+  body.triangle(timber[0],at(h),at(h-1),at(1-h));
+ }else{
+  const band=variant===1?.31:.271;
+  for(let i=0;i<steps;i++){
+   const j=i+1;
+   const ring=variant===2&&i%2===0?trim:body;
+   ring.quad(variant===1?0x536961:ivory,at(i),at(j),at(j,band),at(i,band));
+   body.triangle(variant===1?0xe1d6bf:0xf0deba,at(i,band),at(j,band),[0,.773,0],1,.95,.87);
+  }
+ }
+ if(close)body.turned(metal,0,0,[[.057,.773],[.054,.782],[.022,.782]],9);
+}
+
+function napkin(body:Surface,side:number,variant:Finish){
+ const x=side*(variant===2?.158:.181),z=-side*(variant===2?.174:.123);
+ const at=(u:number,h:number,v:number):Point=>[x+u*side,h,z+v*side];
+ body.quad(linen,at(-.076,.775,-.04),at(-.076,.775,.04),at(.076,.775,.04),at(.076,.775,-.04));
+ body.triangle(0xfffaf0,at(-.071,.778,-.04),at(-.071,.778,.04),at(.076,.778,.04));
+ body.rail(0xb6b0a7,at(-.062,.784,0),at(.04,.784,0),.006);
+ if(variant===2){
+  for(const t of [-.009,0,.009])body.rail(0xd7d5ca,at(.032,.784,0),at(.067,.784,t),.0025,3);
+ }else body.turned(0xcfcbc1,x+.05*side,z,[[.01,.78],[.015,.788],[0,.784]],6);
+}
+
+function espresso(body:Surface,side:number,close:boolean){
+ const x=side*.226,z=side*.049;
+ body.turned(porcelain,x,z,close?
+  [[.065,.774],[.091,.786],[.078,.791],[0,.781]]:
+  [[.084,.774],[0,.786]],close?8:6);
+ body.turned(porcelain,x,z,close?
+  [[.029,.781],[.045,.811],[.051,.868],[.045,.868],[.043,.858]]:
+  [[.032,.782],[.051,.868]],close?8:6);
+ body.turned(0x502917,x,z,[[close?.044:.051,close?.859:.869],[0,close?.859:.869]],close?8:6);
+ if(!close)return;
+ body.turned(0xcd8849,x,z,[[.045,.86],[.035,.86]],8);
+ const at=(y:number,d:number):Point=>[x,y,z+d*side];
+ body.tube(porcelain,[at(.803,.037),at(.806,.064),at(.825,.073),at(.849,.066),at(.85,.045)],.007);
+ body.turned(0xd7b371,x,z,[[.05,.846],[.051,.85]],8);
+}
+
+function cooler({body,close}:Kit,side:number){
+ const x=side*.203,z=side*.069,n=close?9:6;
+ body.turned(0x84b5b4,x,z,[[.039,.774],[.046,.923],[0,.925]],n);
+ body.turned(side>0?0xe3ab31:0xc94f35,x,z,[[.042,.791],[.047,.889]],n);
+ if(!close)return;
+ body.turned(0xe1ede5,x,z,[[.048,.915],[.048,.923],[.039,.924]],n);
+ body.rail(ivory,[x,.916,z],[x+.038*side,.99,z+.012],.0035);
+ // A citrus wheel, clipped onto the rim.
+ const fruit:Point=[x-.036*side,.924,z];
+ const slice=(j:number,r:number):Point=>[fruit[0]+r*Math.cos(tau*j/9),fruit[1]+r*Math.sin(tau*j/9),z+.001];
+ for(let i=0;i<9;i++){
+  body.quad(0xebcb43,slice(i,.036),slice(i+1,.036),slice(i+1,.031),slice(i,.031));
+  body.triangle(i%2?0xffed90:0xf4da70,slice(i,.031),slice(i+1,.031),fruit);
+ }
+}
+
+function supper(body:Surface,side:number,close:boolean){
+ const x=.192*side,z=.01*side,n=close?12:7;
+ body.turned(porcelain,x,z,close?
+  [[.086,.774],[.124,.793],[.119,.797],[.076,.783],[0,.783]]:
+  [[.112,.774],[.124,.791],[0,.79]],n);
+ if(close)body.turned(0x576d75,x,z,[[.115,.797],[.109,.796]],n);
+ const a=.095*side,b=.181*side;
+ body.turned(0x85a0a6,a,b,close?
+  [[.037,.776],[.006,.785],[.006,.852],[.038,.887],[.033,.952],[0,.952]]:
+  [[.016,.776],[.036,.94],[0,.94]],close?7:5);
+ if(close)body.turned(0x923448,a,b,[[.018,.86],[.04,.889],[.039,.909]],7);
+}
+
+function centerpiece({body,close,variant}:Kit){
+ // Keep both place settings and their glasses clear of the central pole.
+ const x=variant===2?.004:-.045,z=-.247;
+ if(variant===0){
+  body.turned(0x326868,x,z,[[.042,.774],[.042,.911],[.019,.955],[.019,1.014],[0,1.014]],close?9:5);
+  if(close){
+   body.turned(0xfaf0dc,x,z,[[.043,.815],[.043,.874]],9);
+   body.turned(brass,x,z,[[.022,.994],[.022,1.018],[0,1.018]],7);
+  }
+ }else{
+  body.turned(variant===1?0x2b594c:porcelain,x,z,[[.035,.773],[.042,.854],[.019,.884],[0,.884]],close?8:5);
+  for(let i=0;i<(close?5:2);i++){
+   const a=tau*i/5;
+   const p=radial(x,z,.055,.95+.034*Math.sin(2*a),a);
+   body.rail(0x335236,[x,.88,z],p,.0027,3);
+   body.turned(i%2?palettes[variant].flower:0xe47665,p[0],p[2],[[.008,p[1]-.008],[.024,p[1]+.019],[0,p[1]+.026]],4);
+  }
+ }
+}
+
+function planter({body,trim,variant,close}:Kit){
+ const x=.325,z=-.529;
+ const n=close?10:6;
+ const pottery=variant===1?trim:body;
+ pottery.turned(variant===0?0xb45635:variant===1?linen:0x65665b,x,z,
+  [[.116,-.11],[.163,.307],[.179,.327],[.176,.365]],n);
+ if(close)body.turned(variant===2?brass:0xd99562,x,z,[[.179,.334],[.179,.351]],n);
+ body.turned(0x423329,x,z,[[.176,.36],[0,.354]],n);
+ const greens=[0x3d6736,0x799841,0x456c31,0x8d9a4a,0x477046];
+ const leaves=close?24:11;
+ for(let i=0;i<leaves;i++){
+  const a=i*2.39996,r=.214-.025*(i%5);
+  const h=.5+.067*(i%5)+.055*Math.sin(a);
+  const root=radial(x,z,.063,.345,a);
+  const tip=radial(x,z,r+.068,h,a);
+  const mid=radial(x,z,r*.82,.18+h*.63,a);
+  const l=radial(mid[0],mid[2],.051,mid[1]-.017,a-.5*Math.PI);
+  const b=radial(mid[0],mid[2],.051,mid[1]-.017,a+.5*Math.PI);
+  if(close){
+   body.quad(greens[i%5],root,l,mid,b,.27,.86,.74,.92);
+   body.quad(greens[(i+1)%5],l,tip,b,mid,.86,1.25,.92,.7);
+  }else body.quad(greens[i%5],root,l,tip,b,.36,.86,1.03,.91);
+ }
+ for(let i=0;i<(close?6:3);i++){
+  const a=i*2.4;
+  const [u,y,v]=radial(x,z,.133,.661+.047*Math.sin(i*9),a);
+  body.rail(0x526d35,[x,.35,z],[u,y,v],.005,3);
+  for(let j=0;j<(close?5:3);j++){
+   const edge=(index:number)=>radial(u,v,.055,y+.032,index*tau/(close?5:3)+a);
+   const petal=radial(u,v,.052,y+.067,(j+.5)*tau/(close?5:3)+a);
+   body.quad((i+j)%2?palettes[variant].flower:0xf08172,[u,y,v],edge(j),petal,edge(j+1),.65,1,1.17,1);
+  }
+ }
+}
+
+function terrace(index:number,close:boolean){
+ const variant:Finish=index===1?1:index===2?2:0;
+ const kit={body:new Surface(),trim:new Surface(),variant,close};
+ const {body,trim}=kit;
+ parasol(kit);
+ table(kit);
+ for(const side of [-1,1]){
+  chair(kit,side);
+  if(variant===0)espresso(body,side,close);
+  else if(variant===1)cooler(kit,side);
+  else supper(body,side,close);
+  if(close)napkin(body,side,variant);
+ }
+ centerpiece(kit);
+ planter(kit);
  return {body:body.geometry(),trim:trim.geometry()};
+}
+
+export function cafeCloseGeometry(variant=0){return terrace(variant,true);}
+export function cafeMidGeometry(variant=0){return terrace(variant,false);}
+
+// A narrow timber plinth meets the terrain where the raised sidewalk mesh
+// ends before the table. The skirt also covers the allowed cross slope.
+// The entire platform stays inside the clearance of its own pair of chairs.
+export function cafeDeckGeometry(){
+ const deck=new Surface(),top=-.002,low=-.211;
+ const colors=[0xa78462,0x997653,0xad8e6f,0x967656,0xa07f61];
+ const edge=(z:number)=>Math.min(.941,Math.sqrt(1.004**2-z*z));
+ for(let i=0;i<10;i++){
+  const a=(i-5)*.112,b=a+.112,x=edge(a),y=edge(b);
+  const color=colors[i%colors.length];
+  for(const side of [-1,1]){
+   // Darken the centre below the tabletop even when sun shadows are off.
+   deck.quad(color,[0,top,a],[0,top,b],[side*y,top,b],[side*x,top,a],.58,.6,1,.91);
+   deck.quad(0x72553b,[side*x,low,a],[side*y,low,b],[side*y,top,b],[side*x,top,a],.45,.45,.93,.93);
+  }
+ }
+ for(const z of [-.56,.56]){
+  const r=edge(z);
+  deck.quad(0x876546,[-r,low,z],[r,low,z],[r,top,z],[-r,top,z],.58,.58,1,1);
+ }
+ return deck.geometry();
 }

@@ -51,6 +51,9 @@ import {readBattleCareer,saveBattleCareer} from './kartBattleCareer.mjs';
 
 import { KartAudio } from './audio';
 import {LapReplay} from './LapReplay';
+import {RearView} from './RearView';
+import type {RecordedLap} from './ghostLap.mjs';
+import {SectorHud,PracticeReport,type Attempt} from './SectorChallenge';
 import {KartRadar} from './KartRadar';
 import {RaceTelemetryHud,RaceRevBar,RaceDebrief} from './RaceTelemetryHud';
 import { request, saveSession, loadSession } from './network';
@@ -94,15 +97,19 @@ const modes = [
 function CircuitMap({ id, frame }: { id: string; frame?: Frame | null }) {
   // makeTrack caches geometry; importing the garage must not build every route.
   const t = frame?.track || makeTrack(id);
-  const {place,line}=useMemo(()=>{
+  const sector=frame?.practice?.sector;
+  const {place,line,section}=useMemo(()=>{
     const scale=42/(Math.max(t.x,t.z)+12);
     const place=({x,z}:{x:number;z:number})=>({x:(x-t.center.x)*scale+50,y:(z-t.center.z)*scale+50});
     const line=t.points.concat(t.points[0]).map(point=>{
       const {x,y}=place(point);
       return x.toFixed(2)+','+y.toFixed(2);
     }).join(' ');
-    return {place,line};
-  },[t]);
+    const n=t.points.length;
+    const section=sector?line.split(' ').slice(Math.ceil((sector-1)*n/4),Math.ceil(sector*n/4)+1).join(' '):null;
+    return {place,line,section};
+  },[t,sector]);
+  const ghost=frame?.practice?.ghost&&place(frame.practice.ghost);
   const me=frame?.racers.find(r=>r.id===frame.playerId);
   const gate=me&&t.points[Math.ceil(me.nextGate*t.points.length/4)];
   const target=gate&&place(gate);
@@ -120,6 +127,8 @@ function CircuitMap({ id, frame }: { id: string; frame?: Frame | null }) {
         strokeWidth="4"
         strokeLinejoin="round"
       />
+      {section&&<polyline points={section} fill="none" stroke="#73f1ff" strokeWidth="4" strokeLinejoin="round"/>}
+      {ghost&&<circle cx={ghost.x} cy={ghost.y} r="4" fill="#73f1ff" stroke="#182630" strokeWidth="1"/>}
       {target&&<circle cx={target.x} cy={target.y} r="4.7" fill="#182630" stroke="#ffd574" strokeWidth="2.5"/>}
       {frame?.racers.filter(r=>r!==me&&!r.disconnected).map(r=>{
         const {x,y}=place(r);
@@ -207,6 +216,7 @@ export default function KartRoyale({
       return 'chase';
     }
   });
+  const [practice,setPractice]=useState<Attempt|null>(null);
   const [lapGhost, setLapGhost] = useState(() => {
     try { return localStorage.getItem('racingRoyal.lapGhost') === 'on'; }
     catch { return false; }
@@ -702,6 +712,7 @@ export default function KartRoyale({
     audio.current?.silence();
   };
   const garage = () => {
+    setPractice(null);
     heldInput.current.clear();combatHeld.current.clear();
     if (session) {
       leave();
@@ -750,10 +761,38 @@ export default function KartRoyale({
     }
   };
   const [watchingReplay,setWatchingReplay]=useState(false);
+  const [driverReplay,setDriverReplay]=useState(false);
+  const practiceSector=(entry:RecordedLap,sector:number)=>{
+    const view=engine.current;
+    if(!view||sessionRef.current||roomRef.current||!result?.recordedLaps?.includes(entry)||busy||error)return false;
+    const started=view.startSectorPractice(entry,sector,report=>{
+      if(!mounted.current)return;
+      heldInput.current.clear();combatHeld.current.clear();
+      audio.current?.silence();
+      setPractice(prev=>prev&&{...prev,report,best:report.outcome==='finished'
+        ?Math.min(prev.best??Infinity,report.elapsed):prev.best});
+      setScreen('results');setModal(null);
+    });
+    if(!started)return false;
+    heldInput.current.clear();combatHeld.current.clear();
+    audio.current?.unlock();
+    setPractice(prev=>{
+      const same=prev?.entry===entry&&prev.sector===sector;
+      return {entry,sector,attempts:same?prev.attempts+1:1,best:same?prev.best:undefined};
+    });
+    setModal(null);setHud(null);setScreen('race');
+    return true;
+  };
+  const exitPractice=()=>{
+    engine.current?.endSectorPractice();
+    heldInput.current.clear();combatHeld.current.clear();
+    audio.current?.silence();
+    setPractice(null);setHud(null);setModal(null);setScreen('results');
+  };
   const watchReplay=()=>{
     const clip=result?.localHighlights?.replay,view=engine.current;
     if(!clip||!view||watchingReplay)return;
-    if(view.playLocalReplay(clip,()=>setWatchingReplay(false)))setWatchingReplay(true);
+    if(view.playLocalReplay(clip,()=>{setWatchingReplay(false);setDriverReplay(false);}))setWatchingReplay(true);
   };
   const startSprint=async()=>{
     regular.current=false;
@@ -994,7 +1033,7 @@ export default function KartRoyale({
                       try { localStorage.setItem('racingRoyal.lapGhost',lapGhost?'off':'on'); } catch {}
                     }}>
                     <Ghost size={19} aria-hidden/>
-                    <span>Lap ghost<small id="rr-ghost-help">Chase your best and replay valid laps.</small></span>
+                    <span>Lap ghost<small id="rr-ghost-help">Chase your best, replay laps and practise sectors.</small></span>
                     <b>{lapGhost?'ON':'OFF'}</b>
                   </button>
                 </div>
@@ -1278,8 +1317,13 @@ export default function KartRoyale({
         </>
       )}
       {screen === 'race' && (
-        <div className={`rr-race-ui${hud?.combat?" rr-race-ui--combat":""}`}>
+        <div className={`rr-race-ui${hud?.combat?" rr-race-ui--combat":""}${practice?" rr-practice-ui":""}`}>
           <div className="rr-race-top">
+            {practice?<><div className="rr-place"><b>S{practice.sector}</b><span><small>RUN {practice.attempts}</small></span></div>
+            <div className="rr-lap"><span>PRACTICE</span>
+              <time>{formatTime(hud?.practice?.elapsed??0)}</time>
+              <small>GHOST {formatTime(practice.entry.ghost.sectors[practice.sector-1])}</small>
+            </div></>:<>
             {sprintActive?<div className="rr-place"><b>{hud?.position||1}</b><span>/{hud?.racers.length||6}<small>POSITION</small></span></div>:<div className="rr-place"><b>{hud?.position || 1}</b><span>/{hud?.racers.length || (captainDuel?2:6)}<small>{driftEvent?`DRIFT ${hud?.battleDriftPoints??0}/${driftTarget}`:battleEvent?'BATTLE CAREER':captainDuel?'CAPTAIN DUEL':hud?.timeTrial?'TIME TRIAL':'POSITION'}</small></span></div>}
             <div className="rr-lap"><span>{sprintActive?'TO ASTIR':<>LAP <b>{hud?.lap || 1}</b> / 3</>}</span><time aria-label="Current lap time">{formatTime(hud?.lapTime || 0)}</time>
               {hud?.lapGhost?<small className="rr-lap-ghost">
@@ -1287,6 +1331,7 @@ export default function KartRoyale({
                   :hud.telemetry?.valid===false?'NO RECORD':hud.lap===1&&hud.countdown?'LAP GHOST':'RECORDING'}
               </small>:!!hud?.bestLap && <small>BEST {formatTime(hud.bestLap)}</small>}
             </div>
+            </>}
             <button className="kr-icon" aria-label="Pause menu" onClick={()=>setModal('pause')}><Pause size={22}/></button>
           </div>
           <div className="rr-map">{sprintActive?<SprintMap frame={hud}/>:<CircuitMap id={trackId} frame={hud}/>}</div>
@@ -1294,18 +1339,20 @@ export default function KartRoyale({
             <strong>Karl Topia route split</strong><span><i/> Dritan Hoxha · 7.02 km</span><span><i/> Rruga e Kavajës · 7.22 km</span>
           </aside>}
           <button className="rr-camera" aria-label={`Switch to ${cameraMode==='driver'?'chase':'driver'} camera`} onClick={()=>setCameraMode(v=>v==='driver'?'chase':'driver')}><Camera size={18}/></button>
-          <button type="button" className="rr-recover" aria-label="Recover kart on track" aria-keyshortcuts="T"
-            disabled={!canRecover} title={sprintActive?'Return to the road':'Recover kart · invalidates the current lap'}
+          <button type="button" className="rr-recover" aria-label={practice?'End sector attempt':'Recover kart on track'} aria-keyshortcuts="T"
+            disabled={!canRecover} title={practice?'End sector attempt':sprintActive?'Return to the road':'Recover kart · invalidates the current lap'}
             onClick={()=>{audio.current?.unlock();engine.current?.queueRecovery();}}>
             {cooldown>0?<span>{(Math.ceil(cooldown*10)/10).toFixed(1)}</span>:<RotateCcw size={18}/>}
           </button>
+          {!modal&&!session&&!hud?.combat&&<RearView onLook={active=>engine.current?.setRearView(active)}/>}
           {sprintActive&&<RouteReadout frame={hud}/>}
           {hud?.nightShowdown==='ahead'&&<p className="rr-showdown-call" role="status">FINAL LAP · BOOST GATE AHEAD</p>}
-          {(hud?.countdown || 0)>0 && <div className="rr-countdown" role="status"><div className="rr-start-lights" aria-hidden="true">{[3,2,1].map(n=><i key={n} className={hud!.countdown<=n?'on':''}/>)}</div><span>READY TO RACE</span><b>{hud!.countdown}</b><p>Hold GAS to accelerate.<br/>Drag the left joystick to steer; slide it up to drift. {sprintActive?'Follow the checkpoints. Choose a route at Karl Topia.':'Collect rockets, shields and boosts on track.'}</p></div>}
+          {(hud?.countdown || 0)>0 && <div className="rr-countdown" role="status"><div className="rr-start-lights" aria-hidden="true">{[3,2,1].map(n=><i key={n} className={hud!.countdown<=n?'on':''}/>)}</div><span>READY TO RACE</span><b>{hud!.countdown}</b>{practice?<p>Follow the cyan arrows. Amber marks a slower section.<br/>Beat your ghost to the gate.</p>:<p>Hold GAS to accelerate.<br/>Drag the left joystick to steer; slide it up to drift. {sprintActive?'Follow the checkpoints. Choose a route at Karl Topia.':'Collect rockets, shields and boosts on track.'}</p>}</div>}
           {notice && <div className="rr-notice" role="status"><WifiOff size={16}/>{notice}</div>}
           <div className="rr-speed"><b>{hud?.reversing&&<small>R </small>}{Math.round(Math.abs(hud?.speed||0)*3.6)}</b><span>KM/H</span><RaceRevBar frame={hud}/></div>
-          {radar&&!sprintActive&&!notice&&<KartRadar frame={hud}/>}
-          {!sprintActive&&!hud?.combat&&<RaceTelemetryHud frame={hud} benchmark={regular.current&&!session?entry?.best:null}/>}
+          {practice&&hud?.practice&&!hud.countdown&&<SectorHud live={hud.practice}/>}
+          {!practice&&radar&&!sprintActive&&!notice&&<KartRadar frame={hud}/>}
+          {!practice&&!sprintActive&&!hud?.combat&&<RaceTelemetryHud frame={hud} benchmark={regular.current&&!session?entry?.best:null}/>}
           {hud?.combat&&<>
             <div className="rr-combat-hud" aria-label="Combat status"><strong>COMBAT RACE</strong><span>{Math.ceil(hud.health)}% CONDITION · {hud.combat.player.kills} DISABLED · {hud.combat.player.score} PTS</span><span>{hud.combat.player.reload>0?`RELOAD ${hud.combat.player.reload.toFixed(1)}s`:`AMMO ${hud.combat.player.ammo} / ${hud.combat.player.reserve}`}</span>{hud.combat.warnings.some(w=>w.targetId===hud.playerId)&&<span className="rr-incoming">INCOMING · STEER CLEAR OR SHIELD</span>}</div>
             <CombatControls disabled={!!modal} reloading={hud.combat.player.reload>0} shield={hud.combat.player.shield} shieldActive={hud.combat.player.shieldActive} pulseCooldown={hud.combat.player.pulseCooldown} disrupted={hud.combat.player.disrupted>0}
@@ -1315,13 +1362,18 @@ export default function KartRoyale({
           <KartControls raceItem={hud?.raceItem} itemShield={hud?.itemShield} tireDamage={hud?.tireDamage} raceItemCues={hud?.raceItemCues} boost={hud?.boost||0} drifting={hud?.drifting} driftCharge={hud?.driftCharge} turbo={hud?.turbo} boostEvent={hud?.boostEvent} reversing={hud?.reversing} disabled={!!modal}
             hold={(id,key,value)=>{audio.current?.unlock();heldInput.current.hold(id,key,value);if(engine.current)Object.assign(engine.current.input,heldInput.current.read());}}
             release={id=>{heldInput.current.release(id);if(engine.current)Object.assign(engine.current.input,heldInput.current.read());}}/>
-          <div className="rr-key-hint">{hud?.combat?'F FIRE · Q SHIELD · R RELOAD · E EMP · ↑ GAS · ← → STEER':'↑ GAS · ← → STEER · SPACE DRIFT · SHIFT BOOST · E USE PICKUP · HOLD ↓ BRAKE / REVERSE'}</div>
+          <div className="rr-key-hint">{practice?'↑ GAS · ← → STEER · SPACE DRIFT · SHIFT BOOST · ↓ BRAKE · T END RUN':hud?.combat?'F FIRE · Q SHIELD · R RELOAD · E EMP · ↑ GAS · ← → STEER':'↑ GAS · ← → STEER · SPACE DRIFT · SHIFT BOOST · E USE PICKUP · HOLD ↓ BRAKE / REVERSE'}</div>
         </div>
       )}
       {screen==='results'&&watchingReplay&&<aside className="rr-branch-replay" aria-label="Finish replay">
-        FINAL PASS <button onClick={()=>engine.current?.stopLocalReplay()} type="button">Stop replay</button>
+        FINAL PASS
+        <button type="button" aria-pressed={driverReplay} onClick={()=>{
+          engine.current?.setRearView(!driverReplay);setDriverReplay(!driverReplay);
+        }}>Driver cam</button>
+        <button onClick={()=>engine.current?.stopLocalReplay()} type="button">Stop replay</button>
       </aside>}
-      {screen === 'results' && result && !watchingReplay && (
+      {screen==='results'&&practice?.report&&<PracticeReport attempt={practice} start={practiceSector} back={exitPractice}/>}
+      {screen === 'results' && result && !watchingReplay && !practice && (
         <div className="kr-results-backdrop">
           <section className="kr-results">
             <div className="kr-eyebrow">
@@ -1357,7 +1409,7 @@ export default function KartRoyale({
               ? <p>{result.openSprint.current} / {result.openSprint.total} checkpoints · Local race</p>
               : <RaceDebrief result={result}/>}
             {result.lapGhost && !session && !result.online && result.recordedLaps?.some(entry=>entry.lap>0) &&
-              <LapReplay entries={result.recordedLaps} circuit={track.name}/>}
+              <LapReplay onPractice={practiceSector} entries={result.recordedLaps} circuit={track.name}/>}
             {!!finishedMe?.telemetry&&!result.online&&!result.openSprint&&!result.combat&&
               <SectorReport timing={finishedMe.telemetry} score={score} stored={stored}/>}
             {result.localHighlights&&<LocalRaceHighlightPanel result={result.localHighlights} onWatch={watchReplay}/>}
@@ -1628,7 +1680,7 @@ export default function KartRoyale({
                   </p>
                 </div>
                 <p>
-                  Keyboard: arrows or A/D to steer, Space to drift, Shift to
+                  Hold REAR or V for a look back in solo races. Use arrows or A/D to steer, Space to drift, Shift to
                   boost, E to use your pickup, and hold the down arrow to brake, then reverse after stopping. Tap Recover or press T to rejoin the road. Recovery invalidates the current timed lap. The next split is marked in gold on the map.
                 </p>
               </>
@@ -1640,6 +1692,10 @@ export default function KartRoyale({
                 <button className="kr-start" onClick={() => setModal(null)}>
                   <Play size={20} /> BACK TO RACING
                 </button>
+                {practice&&<>
+                  <button className="kr-secondary kr-full" onClick={()=>practiceSector(practice.entry,practice.sector)}>Restart sector</button>
+                  <button className="kr-secondary kr-full" onClick={exitPractice}>Back to race results</button>
+                </>}
                 <button className="kr-secondary kr-full" onClick={garage}>
                   <ArrowLeft size={18} />
                   {session ? 'LEAVE RACE' : 'RETURN TO GARAGE'}

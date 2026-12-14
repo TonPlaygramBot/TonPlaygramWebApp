@@ -1,3 +1,4 @@
+import { createReportage, stopReport } from './reportage.mjs';
 import { contestReadings, decideDistrict, startContest } from './districtContest.mjs';
 import { conditionStride, createCondition } from './recovery.mjs';
 import { createSupplies, supplyLimits } from './streetSupplies.mjs';
@@ -36,6 +37,7 @@ export function startTour(session, seed) {
   const district = session.config.district ?? 0;
   opening(session.director,district);
   return {
+    report:session.mode==='free' ? createReportage() : null,
     contest:session.mode==='free' ? startContest(districts.length) : null,
     care:session.mode === 'free' ? createCondition() : null,
     life:session.mode === 'free' ? createDistrictLife() : null,
@@ -127,6 +129,7 @@ export function walkOut(s, destination = -1) {
     s.duel.sounds.length = s.hazards.length = 0;
     t.walking = true;
   }
+  if (t.report && t.report.district!==destination) stopReport(s);
   t.destination = destination;
   refresh(s);
   return true;
@@ -246,6 +249,7 @@ function enter(s, create, i, automatic) {
   const record = t.life?.records[i];
   keepInLane(p,0,record?.trucks ?? parked[i]);
   if (x !== p.x) return false;
+  stopReport(s);
   const next = create(0, false, {...u.config, seed:t.seed, district:i});
   const live = next.session;
   // Positions use both translation and rotation. Velocity and facing use

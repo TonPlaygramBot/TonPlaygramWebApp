@@ -335,6 +335,18 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms) {
       float sky = smoothstep(-.42,.46,-eye.y);
       vec3 sheen = vec3(.52,.73,.89)*(.035+sky*.105+fresnel*.31+
         .045*(1.-smoothstep(.1,.15,band)));
+      // Reflect a soft row of opposite balconies. Derive position from the
+      // view ray so panes on the same frontage carry a continuous silhouette.
+      vec2 street=-eye.xy/max(.33,eye.z)*vec2(5.8,4.8);
+      vec2 blur=clamp(fwidth(street),.018,.26);
+      float roof=2.7+.48*sin(floor(street.x*.31)*4.1);
+      float block=1.-smoothstep(roof-blur.y,roof+blur.y,street.y);
+      vec2 bayEdge=abs(fract(street)-.5);
+      vec2 bayMask=1.-smoothstep(vec2(.27,.29)-blur,vec2(.27,.29)+blur,bayEdge);
+      float ledge=1.-smoothstep(.035,.035+blur.y,abs(fract(street.y)-.11));
+      float reflection=block*smoothstep(-1.1,-.28,street.y)*(1.-smoothstep(.05,.13,footprint));
+      sheen=mix(sheen,vec3(.22,.17,.13)*(.61-.44*bayMask.x*bayMask.y+.29*ledge),
+                reflection*(.32+.22*fresnel)*(1.-.8*lit));
       float transmission = shade * (1.-.72*fresnel);
       diffuseColor.rgb *= mix(1.,.27,lit)*(.28*transmission*interior + sheen);
     `)
@@ -369,7 +381,7 @@ export class ShopWindowLayer {
       shader.uniforms.shopRetail=this.retail;
       glassShader(shader);
     };
-    material.customProgramCacheKey=()=> 'tirana-shop-room-v8';
+    material.customProgramCacheKey=()=> 'tirana-shop-room-v9';
     this.mesh=new T.InstancedMesh(geometry,material,capacity);
     this.mesh.name='Tirana · street window displays';
     this.mesh.frustumCulled=false;

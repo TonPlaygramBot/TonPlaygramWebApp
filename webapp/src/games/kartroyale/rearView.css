@@ -1,0 +1,16 @@
+.rr-remake .rr-race-ui .rr-rear{
+  pointer-events:auto;position:absolute;top:220px;right:16px;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:2px;width:44px;height:44px;padding:0;
+  touch-action:none;user-select:none;-webkit-touch-callout:none;background:#102435db;
+  color:#ebf8ff;border:1px solid #cbf6ff61;border-radius:50%;font:800 8px/1 system-ui;
+}
+.rr-remake .rr-race-ui .rr-rear[aria-pressed=true],
+.rr-remake .rr-branch-replay button[aria-pressed=true]{background:#bbf576;color:#13212c}
+.rr-remake .rr-branch-replay{width:max-content;max-width:calc(100% - 16px);font-size:11px}
+.rr-remake .rr-branch-replay button{min-height:44px;padding:0 8px}
+@media(max-width:599px) and (orientation:portrait){
+  .rr-remake .rr-race-ui .rr-rear{top:calc(var(--rr-safe-top) + 161px);right:var(--rr-portrait-right)}
+}
+@media(max-height:520px) and (orientation:landscape){
+  .rr-remake .rr-race-ui .rr-rear{top:12px;right:76px}
+}

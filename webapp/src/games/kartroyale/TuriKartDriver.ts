@@ -6,8 +6,8 @@ import {
   normalizePlayableHuman,
   solveHumanoidLimb
 } from '../tiranastreets/street-career/humanoidRig.mjs';
-import { solveHumanoidGrip } from '../tiranastreets/street-career/humanoidHands.mjs';
-import { driverPose } from './driverPose.mjs';
+import { solveHumanoidGrip, curlHumanoidFingers } from '../tiranastreets/street-career/humanoidHands.mjs';
+import { DriverDynamics } from './driverPose.mjs';
 import type { Racer } from './simulation.mjs';
 import type { KartMotion } from './KartMotion';
 import { DRIVER_HEIGHT } from './racingDimensions.mjs';
@@ -29,10 +29,17 @@ export class TuriKartDriver {
     eyes: T.BufferGeometry;
   }[] = [];
   private disposed = false;
-  private lastImpact = 0;
-  private impactTime = -10;
-  private impactSide = 0;
-  private impactForward = 0;
+  readonly movement = new DriverDynamics();
+  private spine: { bone:T.Bone; frame:T.Quaternion; inverse:T.Quaternion; weight:number; neck:boolean }[]=[];
+  private rotation = new T.Quaternion();
+  private euler = new T.Euler();
+  private point = new T.Vector3();
+  private palmAxis = new T.Vector3();
+  private normal = new T.Vector3();
+  private eyeOffset = new T.Vector3();
+  private pedal = new T.Vector3();
+  private toeAxis = new T.Vector3();
+  private footBasis = new T.Quaternion();
   constructor(source: T.Group, _color: string, raised = false) {
     this.root.name = 'Turi kart driver';
     this.root.position.y = raised ? 0.1 : 0;
@@ -91,6 +98,17 @@ export class TuriKartDriver {
       eyes.setIndex(keep);
       this.masks.push({ mesh: o, full, eyes });
     });
+    // Cache each authored parent frame once. Mixamo rolls differ across
+    // vertebrae, so a local Euler angle cannot represent a common kart lean.
+    for(const [key,weight,neck] of [
+      ['spine',.46,false],['spine1',.33,false],['spine2',.21,false],
+      ['neck',.48,true],['head',.52,true]
+    ] as const){
+      const bone=this.bones.get(key);
+      if(!bone?.parent)continue;
+      const frame=bone.parent.getWorldQuaternion(new T.Quaternion());
+      this.spine.push({bone,frame,inverse:frame.clone().invert(),weight,neck});
+    }
     this.root.userData.releaseKartDriver = () => this.dispose();
     // The garage has no racer simulation yet; show the seated pose immediately.
     this.update(
@@ -107,7 +125,7 @@ export class TuriKartDriver {
       true
     );
   }
-  update(r: Racer, time: number, firstPerson: boolean, reduced = false, motion?: KartMotion) {
+  update(r: Racer, time: number, firstPerson: boolean, reduced = false, motion?: KartMotion, nearby=0) {
     // A two-metre kart is fitted from a larger authored GLB. Its seated adult
     // must retain the same stature as the on-foot player instead of inheriting
     // the chassis shrink. Control sockets still use the kart's authored space.
@@ -119,57 +137,42 @@ export class TuriKartDriver {
         -0.08 * parentScale - this.hip.z);
     }
     for (const [bone, q] of this.rest) bone.quaternion.copy(q);
-    if ((r.impactId || 0) > this.lastImpact) {
-      this.lastImpact = r.impactId;
-      this.impactTime = time;
-      this.impactSide =
-        (Math.cos(r.yaw) * r.impactNx - Math.sin(r.yaw) * r.impactNz) *
-        r.impact *
-        0.035;
-      this.impactForward =
-        (Math.sin(r.yaw) * r.impactNx + Math.cos(r.yaw) * r.impactNz) *
-        r.impact *
-        0.045;
+    const pose=this.movement.sample(r,time,reduced,motion,nearby);
+    // The pelvis stays planted. The neck counters the trunk so looking
+    // through a corner does not roll the driver's horizon with the chassis.
+    this.body.position.copy(this.base);
+    for(const {bone,frame,inverse,weight,neck} of this.spine){
+      const x=neck?pose.headPitch-pose.torsoPitch:pose.torsoPitch;
+      const y=neck?pose.headYaw-pose.torsoYaw:pose.torsoYaw;
+      const z=neck?pose.headRoll-pose.torsoRoll:pose.torsoRoll;
+      this.euler.set(x*weight,y*weight,z*weight,'YXZ');
+      this.rotation.setFromEuler(this.euler).premultiply(inverse).multiply(frame);
+      bone.quaternion.premultiply(this.rotation);
     }
-    const age = Math.max(0, time - this.impactTime),
-      impulse = Math.sin(age * 18) * Math.exp(-age * 7);
-    const pose = driverPose(
-      motion?.steering ?? r.steering,
-      r.acceleration,
-      r.yawRate,
-      r.speed,
-      time,
-      reduced,
-      {
-        side: this.impactSide * impulse,
-        forward: this.impactForward * impulse,
-        throttle: motion?.throttle ?? r.throttle,
-        brake: motion?.brake ?? (r.braking ? 1 : 0),
-        landing: r.landingImpact || 0
-      }
-    );
-    this.body.position
-      .copy(this.base)
-      .add(new T.Vector3(pose.lean * 0.5, pose.breath, pose.recoil * 0.5));
-    this.root.updateWorldMatrix(true, true);
-    const world = (p: number[]) => this.root.localToWorld(new T.Vector3(...p).multiplyScalar(this.authoredScale));
-    const direction = (x: number, y: number, z: number) =>
-      new T.Vector3(x, y, z).transformDirection(this.root.matrixWorld);
+    this.root.updateWorldMatrix(true,true);
+    const world=(p:number[])=>this.point.set(p[0],p[1],p[2])
+      .multiplyScalar(this.authoredScale).applyMatrix4(this.root.matrixWorld);
+    this.palmAxis.set(0,0,1).transformDirection(this.root.matrixWorld);
     for (const [side, key] of [
       ['left', 'l'],
       ['right', 'r']
     ] as const) {
       const sign = side === 'left' ? 1 : -1;
-      // Tangent follows the same wheel angle used by the visible steering rim.
+      // Both index fingers sit above the little fingers on the vertical
+      // rim. The metacarpals reach forward and curl inward on opposite sides.
+      // Using the tangent as the finger axis makes one palm face the camera.
+      this.normal.set(Math.cos(pose.wheelAngle),Math.sin(pose.wheelAngle),0)
+        .transformDirection(this.root.matrixWorld);
       solveHumanoidGrip(
         this.root,
         this.bones,
         side,
         world(pose.arms[key].hand),
-        direction(-Math.sin(pose.wheelAngle), Math.cos(pose.wheelAngle), 0),
-        direction(0, 0, -sign),
-        0.85
+        this.palmAxis,
+        this.normal,
+        sign<0 ? 1 : 0
       );
+      if(sign>0)curlHumanoidFingers(this.root,this.bones,side,this.normal.negate(),1);
       solveHumanoidLimb(
         this.root,
         this.bones,
@@ -177,14 +180,23 @@ export class TuriKartDriver {
         world(pose.legs[key].ankle),
         true
       );
+      // Ankle position alone leaves both shoes pointing outward when the
+      // knees fold under a compact wheel. Aim the sole along the hinged pad.
+      const foot=this.bones.get(side+'foot'),toe=this.bones.get(side+'toebase');
+      if(foot?.parent&&toe){
+        const tilt=pose.legs[key].pedal*.23;
+        this.pedal.set(sign*.176,.22+.044*Math.cos(tilt)-.067*Math.sin(tilt),
+          .72+.067*Math.cos(tilt)+.044*Math.sin(tilt))
+          .multiplyScalar(this.authoredScale).applyMatrix4(this.root.matrixWorld);
+        foot.getWorldPosition(this.point);
+        toe.getWorldPosition(this.toeAxis);
+        foot.parent.getWorldQuaternion(this.footBasis).invert();
+        this.toeAxis.sub(this.point).applyQuaternion(this.footBasis).normalize();
+        this.pedal.sub(this.point).applyQuaternion(this.footBasis).normalize();
+        foot.quaternion.premultiply(this.rotation.setFromUnitVectors(this.toeAxis,this.pedal));
+        foot.updateWorldMatrix(false,true);
+      }
     }
-    const head = this.bones.get('head');
-    if (head)
-      head.quaternion.multiply(
-        new T.Quaternion().setFromEuler(
-          new T.Euler(pose.headPitch, pose.headYaw, 0)
-        )
-      );
     for (const mask of this.masks)
       mask.mesh.geometry = firstPerson ? mask.eyes : mask.full;
   }
@@ -194,7 +206,7 @@ export class TuriKartDriver {
     head.getWorldPosition(out);
     // The head joint is at the base of the skull. Offset in the driver's frame
     // so banking the kart does not move the eye away from the face.
-    return out.add(new T.Vector3(0, .105, .075).transformDirection(this.root.matrixWorld).multiplyScalar(Math.hypot(.105, .075)));
+    return out.add(this.eyeOffset.set(0, .105, .075).transformDirection(this.root.matrixWorld).multiplyScalar(Math.hypot(.105, .075)));
   }
   dispose() {
     if (this.disposed) return;

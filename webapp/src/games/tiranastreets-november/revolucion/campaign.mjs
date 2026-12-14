@@ -1,3 +1,4 @@
+import { closeLens, stepReport } from './reportage.mjs';
 import { conditionStride, stepRecovery } from './recovery.mjs';
 import { nextWave, scheduleWater, waveSpeed } from './waveCue.mjs';
 import { collectSupplies } from './streetSupplies.mjs';
@@ -143,7 +144,7 @@ export function begin(stage, bonus = false, config = null) {
   const chapter = bonus ? civicChapter : chapters[stage];
   /** @type {Array<{type: keyof typeof effects, x: number, z: number, age: number, hit: boolean, source?: 'white'|'black'}>} */
   const hazards = [];
-  /** @type {Array<'objective' | 'rally' | 'pickup' | 'warning' | 'hit' | 'splash' | 'surrender' | 'win' | 'lose' | 'cheer' | 'encore' | 'clashBeat' | 'clashCall' | 'clashCounter' | 'clashBreak' | 'lineWarning' | 'disoriented' | 'marcherHeld' | 'drain' | 'crackle' | 'brake' | 'carDoor' | 'passBy' | 'novaPulse' | import('./artActions.mjs').ArtCue | import('./neon.mjs').NeonCue>} */
+  /** @type {Array<'shutter' | 'objective' | 'rally' | 'pickup' | 'warning' | 'hit' | 'splash' | 'surrender' | 'win' | 'lose' | 'cheer' | 'encore' | 'clashBeat' | 'clashCall' | 'clashCounter' | 'clashBreak' | 'lineWarning' | 'disoriented' | 'marcherHeld' | 'drain' | 'crackle' | 'brake' | 'carDoor' | 'passBy' | 'novaPulse' | import('./artActions.mjs').ArtCue | import('./neon.mjs').NeonCue>} */
   const events = [];
   const contact = startContact(stage, chapter.stops[0]);
   const duel = startArcade(session, contact);
@@ -467,7 +468,7 @@ export function step(s, input, dt) {
     stepDeparture(s.tour.traffic,dt);
     stepDistricts(s,dt);
     updateParking(s,dt);
-    if (input.drive && changeRide(s,walkOut,endTraffic)) return;
+    if (input.drive && changeRide(s,walkOut,endTraffic)) { closeLens(s); return; }
     if (s.tour.ride.active >= 0) {
       drive(s,input,dt);
       stepRecovery(s,dt);
@@ -479,6 +480,7 @@ export function step(s, input, dt) {
     if (s.tour.walking) {
       stepTraffic(s, input, dt);
       stepStreetKit(s, input, dt);
+      stepReport(s, dt);
       stepResponse(s,dt);
       stepRecovery(s,dt);
     }

@@ -1,3 +1,4 @@
+import { reportSubject } from './reportage.mjs';
 import * as THREE from 'three';
 import { districts, toLocal } from './cityWalk.mjs';
 import type { begin } from './campaign.mjs';
@@ -32,11 +33,27 @@ export function createCityMarkers() {
   guides.frustumCulled = false;
   guides.count = 0;
   group.add(guides);
+  // A second ring identifies the current shot without borrowing the route
+  // arrow or district colour. Hide all map props during the exposure.
+  const photoMat = new THREE.MeshBasicMaterial({color:0xf9b678,toneMapped:false,side:THREE.DoubleSide});
+  const subjectRing = new THREE.Mesh(new THREE.RingGeometry(.39,.45,28),photoMat);
+  subjectRing.name='Reportage subject';
+  subjectRing.visible=false;
+  group.add(subjectRing);
   const transform=new THREE.Matrix4(), size=new THREE.Vector3();
   const shadow = new THREE.Mesh(new THREE.CircleGeometry(.45,22).rotateX(-Math.PI/2),
     new THREE.MeshBasicMaterial({ color:0x151322, transparent:true, opacity:.27, depthWrite:false }));
   group.add(shadow);
   function update(t:Tour, p:{x:number,z:number}, time:number, calm:boolean) {
+    const filming=!!t.report?.lens;
+    group.visible=!filming;
+    if (filming) return -1;
+    const subject=reportSubject(t);
+    subjectRing.visible=!!subject && (t.ride?.active??-1)<0 && Math.hypot(subject.x-p.x,subject.z-p.z)<32;
+    if (subject && subjectRing.visible) {
+      subjectRing.position.set(subject.x,subject.height+1.13+(calm?0:.09*Math.sin(time*3)),subject.z);
+      subjectRing.rotation.y=Math.atan2(p.x-subject.x,p.z-subject.z);
+    }
     shadow.visible = (t.ride?.active ?? -1) < 0;
     shadow.position.set(p.x,t.y+.027,p.z);
     let closest = -1, range = 60;

@@ -6,6 +6,7 @@ import {BUSINESS_SIGNS} from '../tirana-city-source/businessSignRegistry.mjs';
 import {BUSINESS_SITES} from '../tirana-city-source/businessSites.mjs';
 import {DimensionalSigns} from './DimensionalSigns';
 import {createWestTerrace} from './BarWestTerrace';
+import {finishes} from './westFabric';
 import {BAR_WEST_ID,boulevardStorefronts} from './boulevardBusinesses.mjs';
 import {buildStreetModel,type StreetModel} from './streetModels.mjs';
 import {clearStreetPoint} from '../tiranastreets/shared/streetSafety.mjs';
@@ -52,6 +53,47 @@ it('fits the podium bay and protects the central door and the walking path in bo
    for(const z of [.64,1.865,3.03])expect(clearStreetPoint(fromLocal(x,z),.2)).toBe(true);
   }
  }finally{terrace.geometry.dispose();terrace.material.dispose();}
+});
+
+it('maps the new curved furniture and café service to a single local atlas with no extra draws',()=>{
+ const words:string[]=[];
+ vi.stubGlobal('CanvasRenderingContext2D',class {});
+ const ctx=vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockImplementation(
+  (()=>new Proxy({fillText:(word:string)=>words.push(word)},
+    {get:(o,key)=>Reflect.has(o,key)?Reflect.get(o,key):()=>{}})) as unknown as typeof HTMLCanvasElement.prototype.getContext);
+ try{
+  const mesh=createWestTerrace();
+  const texture=mesh.material.map!;
+  const release=vi.spyOn(texture,'dispose');
+  try{
+   expect(texture.image).toBeInstanceOf(HTMLCanvasElement);
+   expect(texture.image).toMatchObject({width:512,height:512});
+   expect(mesh.material.transparent).toBe(false);
+   expect(mesh.children).toHaveLength(0);
+   expect(words).toContain('Çaj mali');
+   expect(words).toContain('Limonatë');
+   const {position,uv,normal}=mesh.geometry.attributes;
+   expect(uv.array).toBeInstanceOf(Uint16Array);
+   expect(uv.normalized).toBe(true);
+   expect(uv.count).toBe(position.count);
+   // Every baked finish must actually be on the mesh. The original
+   // furniture used 14,328 vertices with positions, normals and colours.
+   expect(position.count*40).toBeLessThan(14328*36);
+   const used=new Set<string>();
+   const cells=Object.entries(finishes);
+   let curved=0;
+   for(let i=0;i<uv.count;i++){
+    const x=uv.getX(i)*512,y=(1-uv.getY(i))*512;
+    const found=cells.find(([, [l,t,w,h]])=>x>=l-.01 && x<=l+w+.01 && y>=t-.01 && y<=t+h+.01);
+    if(!found)throw new Error('Texture outside West swatches');
+    used.add(found[0]);
+    if(found[0]==='cane' && Math.abs(normal.getX(i))>.22)curved++;
+   }
+   expect(used).toEqual(new Set(Object.keys(finishes)));
+   expect(curved).toBeGreaterThan(16);
+  }finally{mesh.geometry.dispose();mesh.material.dispose();}
+  expect(release).toHaveBeenCalledTimes(1);
+ }finally{ctx.mockRestore();vi.unstubAllGlobals();}
 });
 
 it('keeps the entire West terrace away from every accepted racing ribbon',()=>{

@@ -1,3 +1,5 @@
+import { reportReadings } from './reportage.mjs';
+import { Viewfinder, type ReportAction } from './Reportage';
 import { recoveryLabel } from './recovery.mjs';
 import { waveNotice } from './waveCue.mjs';
 import { aidLabel } from './fieldTeams.mjs';
@@ -74,7 +76,7 @@ export function sessionHUD(s: March) {
     unit: agents[s.contact.approachId]?.unit, health:Math.ceil(s.duel.player.health),
     sight:attached && s.feedback.veil>.25, unsteady:attached && u.camera.arcade && u.camera.focusLoad>.25,
     care:aidLabel(s) || recoveryLabel(s), assisted:u.field?.assisted??0, chorus, contact: s.contact.risk > 0 || (!!s.tour?.walking && (s.contact.distress > 0 || s.contact.marcherRisk > 0)),
-    city: cityReadings(s), traffic: s.tour?.walking ? trafficReadings(s) : null, stars: starStatus(s), light: lightReadings(s),
+    report: reportReadings(s), city: cityReadings(s), traffic: s.tour?.walking ? trafficReadings(s) : null, stars: starStatus(s), light: lightReadings(s),
     equipped: { ...s.equipped }, armor: s.armor, boost: Math.ceil(s.boost),
     zoom: u.camera.zoom, sprinting: !!s.sprinting, kit: s.duel.player.selected, tags: s.duel.score,
     mode: u.mode, event: rhythm.phase==='spread' ? 'Shpërndarje' :
@@ -146,7 +148,8 @@ function CareCue({label}:{label:string}) {
     style={{verticalAlign:'middle',transform:'rotate('+turn*45+'deg)'}}/></>;
 }
 
-export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge, tools, children, travel, stamp, browse}: {
+export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge, tools, children, travel, stamp, browse, reporting}: {
+  reporting?:ReportAction,
   browse?: (active:boolean)=>void, street?: string, travel: (destination?:number) => void, view: Readings, camera: SessionCamera, changeCamera: () => void, queue: (event: EventKey) => void,
   use: () => void, dodge: () => void, tools: ReactNode, children: ReactNode, stamp?: () => void
 }) {
@@ -155,7 +158,7 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
   const detail = expanded ?? v.camera!=='first';
   const spectator = v.camera === 'spectator';
   const walking = v.city?.walking;
-  const traffic = walking && !spectator && !v.contact ? v.traffic : null;
+  const traffic = walking && !spectator && !v.contact && !v.report?.lens ? v.traffic : null;
   // A player can now walk out of a Sandbox gathering with Events still open.
   useEffect(() => { if (walking) show(false); }, [walking]);
   const exposure = v.sight && v.unsteady ? 'Shikim dhe fokus i kufizuar' :
@@ -164,8 +167,9 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
   const approach = !v.approaching ? '' : v.unit==='shqiponjat' ? 'Shqiponjat po afrohen' :
     v.unit==='operacionalja' ? 'Operacionalja po afrohet' : 'FNSH po afrohet';
   const alert = v.wave || approach || exposure || (v.warning ? 'Water wave' : v.message || v.care || (v.wet ? 'Wet' : ''));
-  return <section className="rv-hud rv-live" data-camera={v.camera} data-walking={!!walking} data-sprint={v.sprinting}>
+  return <section className="rv-hud rv-live" data-report={!!v.report?.lens} data-camera={v.camera} data-walking={!!walking} data-sprint={v.sprinting}>
     <SessionLook camera={camera} />
+    {v.report?.lens && <Viewfinder report={v.report}/>}
     <div className="rv-vignette" data-hit={v.hit} />
     <div className="rv-live-top">
       <div className="rv-live-score">
@@ -226,7 +230,7 @@ export function LiveHUD({view:v, street, camera, changeCamera, queue, use, dodge
         {!walking && v.mode === 'sandbox' && <button className="rv-back" aria-expanded={events} onClick={() => show(!events)}>
           {events ? <X size={16}/> : <CloudFog size={16}/>}Events
         </button>}
-        {!v.contact && !spectator && (walking || !events) && v.city && <CityPanel onBrowse={browse} view={v.city} choose={travel} enter={() => travel()} leave={() => travel(-1)} />}
+        {!v.contact && !spectator && (walking || !events) && v.city && <CityPanel reporting={reporting} report={v.report} onBrowse={browse} view={v.city} choose={travel} enter={() => travel()} leave={() => travel(-1)} />}
       </div>
     </div>
     {traffic?.lancia && traffic.colour < 3 && traffic.canStamp && stamp &&

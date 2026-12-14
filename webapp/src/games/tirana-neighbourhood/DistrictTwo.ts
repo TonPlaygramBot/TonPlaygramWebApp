@@ -21,9 +21,9 @@ function signage(){
   if(!ctx)return;
   ctx.fillStyle='#13324a';ctx.fillRect(0,0,1024,512);
   ctx.textAlign='center';
-  function text(s:string,x:number,y:number,h:number,w:number,fill='#fff'){
+  const text=(s:string,x:number,y:number,h:number,w:number,fill='#fff')=>{
     ctx.fillStyle=fill;ctx.font='bold '+h+'px sans-serif';ctx.fillText(s,x,y,w);
-  }
+  };
   ctx.fillStyle='#bc2630';ctx.fillRect(10,8,106,112);
   text('02',63,90,70,95);
   text('B A S H K I A    T I R A N Ë',569,43,29,844,'#e2c492');

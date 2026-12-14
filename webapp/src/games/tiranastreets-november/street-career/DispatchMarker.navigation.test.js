@@ -27,3 +27,30 @@ test('courier badge follows the validated anchor, reuses its meshes and retires 
   expect(scene.children).toHaveLength(0);
   expect(disposed.size).toBe(7);
 });
+
+test('one shared parcel batch follows the live order count and swaps to the return desk',()=>{
+  const marker=new DispatchMarker(),camera=new Camera();
+  const view={id:'job',point:{x:1,y:2,z:3},ready:false,blocked:false,hint:'',desk:'collect',packages:5};
+  marker.update(view,camera);
+  const parcels=marker.group.children.find(object=>object.isInstancedMesh);
+  const initial=parcels.count;
+  expect(initial).toBeGreaterThan(0);
+  expect(initial).toBeLessThanOrEqual(parcels.instanceMatrix.count);
+  const version=parcels.instanceMatrix.version;
+  marker.update(view,camera);
+  expect(parcels.instanceMatrix.version).toBe(version);
+  marker.update({...view,desk:'deliver',packages:3},camera);
+  expect(parcels.count).toBeLessThan(initial);
+  marker.update({...view,desk:'return',packages:0},camera);
+  expect(parcels.count).toBeGreaterThan(0);
+  expect(parcels.boundingSphere.radius).toBeLessThan(1);
+  marker.update({...view,blocked:true},camera);
+  expect(parcels.visible).toBe(false);
+  marker.update({...view,desk:undefined},camera);
+  expect(parcels.visible).toBe(false);
+  const events=[];
+  for(const target of [parcels,parcels.geometry,parcels.material])target.addEventListener('dispose',()=>events.push(target));
+  marker.dispose();
+  expect(events.length).toBe(3);
+  expect(parcels.parent).toBeNull();
+});

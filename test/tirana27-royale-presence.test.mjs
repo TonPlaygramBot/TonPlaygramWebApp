@@ -1,0 +1,103 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import * as T from '../webapp/node_modules/three/build/three.module.js';
+import { GLTFLoader } from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
+import { clone } from '../webapp/node_modules/three/examples/jsm/utils/SkeletonUtils.js';
+import { fitRoyaleWardrobe } from '../webapp/src/games/tiranastreets-november/battle-royale/royaleWardrobe.mjs';
+import { RoyalePresence } from '../webapp/src/games/tiranastreets-november/battle-royale/royalePresence.mjs';
+import { ROYALE_HUMANS } from '../webapp/src/games/tiranastreets-november/battle-royale/royaleHumanRoster.mjs';
+import { HumanoidAnimation } from '../webapp/src/games/tiranastreets-november/street-career/humanoidAnimation.mjs';
+import { humanoidBones } from '../webapp/src/games/tiranastreets-november/street-career/humanoidRig.mjs';
+
+const loader = new GLTFLoader();
+loader.register(()=>({name:'SKIP_IMAGE_DECODE',loadTexture:async()=>new T.Texture()}));
+async function source(asset) {
+  const bytes=await readFile(new URL('../webapp/public'+asset.url,import.meta.url));
+  return loader.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'');
+}
+function instance(g) {
+  const root=new T.Group(), model=clone(g.scene), facing=new T.Group(), scale=new T.Group();
+  const bones=humanoidBones(model);
+  facing.add(model);
+  const loc=name=>bones.get(name).getWorldPosition(new T.Vector3());
+  if(loc('leftarm').x<loc('rightarm').x)facing.rotation.y=Math.PI;
+  const bounds=new T.Box3().setFromObject(facing),center=bounds.getCenter(new T.Vector3());
+  const factor=1.76/(bounds.max.y-bounds.min.y);
+  scale.position.set(-center.x*factor,-bounds.min.y*factor,-center.z*factor);
+  scale.scale.setScalar(factor);
+  root.add(scale);scale.add(facing);root.updateMatrixWorld(true);
+  return {model,root,bones,loc};
+}
+
+test('travel, recovery and step rhythm use elapsed time and reset across discontinuities',()=>{
+  const fatigue=[];
+  for(const hz of [10,30,60,120]){
+    const motion=new RoyalePresence(45);
+    for(let i=1;i<=hz;i++) {
+      motion.travel(1/hz,0,0,1/hz,false);
+      motion.step({royaleExertion:'recover'},1,i/hz,1/hz,0);
+    }
+    assert.ok(motion.side>.99 && motion.forward<.01);
+    assert.ok(motion.fatigue>.98);
+    fatigue.push([motion.phase,motion.fatigue]);
+    motion.travel(0,0,0,0,true);
+    assert.deepEqual([motion.side,motion.forward,motion.turn],[0,1,0]);
+  }
+  for(const [phase,f] of fatigue)assert.ok(Math.abs(phase-fatigue[0][0])+Math.abs(f-fatigue[0][1])<1e-10);
+});
+
+for(const asset of ROYALE_HUMANS) test(asset.label+' keeps its bind pose, stable movement and independent materials', async()=>{
+  const g=await source(asset),a=instance(g),b=instance(g);
+  const {root,model,bones,loc}=a;
+  const template=[];
+  g.scene.traverse(o=>{if(o.isMesh)template.push([o,o.geometry,o.material]);});
+  const restore=fitRoyaleWardrobe(root,model,asset.id,7);
+  const release=fitRoyaleWardrobe(b.root,b.model,asset.id,8,true);
+  assert.notEqual(root.userData.royaleKit,b.root.userData.royaleKit);
+  let originalDress;
+  model.traverse(o=>{if(o.geometry?.attributes.kitRest)originalDress=o.geometry;});
+  let disposed=0;
+  if(asset.id==='royale-adrian'||asset.id==='royale-maya'){
+    assert.ok(originalDress);
+    const hair=model.getObjectByName(asset.id==='royale-adrian'?'Hair_Buzzed':'Hair_Buns');
+    assert.ok(hair.skeleton.bones.includes(bones.get('head')),'hair follows the same head as the eyes');
+    assert.equal(originalDress.attributes.kitRest.count,originalDress.attributes.position.count);
+    assert.ok(originalDress.attributes.kitRest.array.every(Number.isFinite));
+    originalDress.addEventListener('dispose',()=>disposed++);
+    let shared=false;
+    b.model.traverse(o=>{if(o.geometry===originalDress)shared=true;});
+    assert.equal(shared,true);
+  }
+  const animation=new HumanoidAnimation(root,model,g.animations,42);
+  animation.royaleTravel(0,0,0,0,true);
+  const bot={avatarId:asset.id,kind:'royale-opponent',health:100};
+  const start=bones.get('head').quaternion.clone();
+  let low=Infinity,high=-Infinity;
+  for(let i=0;i<54;i++){
+    const run=i<24,lowPose=i>=42;
+    bot.anim=run?'run':lowPose?'crouch':'idle';
+    bot.royaleExertion=run?'burst':'recover';
+    animation.royaleTravel(run?.12:0,0,0,1/30,false);
+    animation.update(bot,i/30,1/30,run?4.2:0,lowPose?1:0);
+    const foot=loc('leftfoot');
+    low=Math.min(low,foot.x);high=Math.max(high,foot.x);
+    assert.ok(foot.toArray().every(Number.isFinite));
+    assert.ok(loc('head').y>loc('hips').y+.22);
+    assert.deepEqual(root.position.toArray(),[0,0,0]);
+  }
+  assert.ok(high-low>.025);
+  assert.ok(start.angleTo(bones.get('head').quaternion)>.008);
+  assert.ok(animation.presence.fatigue>.9);
+  animation.dispose();
+  assert.equal(root.getObjectByName('Royale · ankle endpoint'),undefined);
+  restore();restore();
+  assert.equal(disposed,0);
+  release();release();
+  if(originalDress)assert.equal(disposed,1);
+  for(const [o,geometry,material] of template){
+    assert.equal(o.geometry,geometry);
+    assert.equal(o.material,material);
+    assert.equal(o.geometry.attributes.kitRest,undefined);
+  }
+});

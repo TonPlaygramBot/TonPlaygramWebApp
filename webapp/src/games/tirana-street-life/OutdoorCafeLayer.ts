@@ -2,12 +2,14 @@ import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {cafeFabric,type CafeTerraceSite} from './outdoorCafeCore.mjs';
-import {alignCafeFurniture,cafeCloseGeometry} from './outdoorCafeGeometry';
+import {alignCafeFurniture,cafeCloseGeometry,cafeDeckGeometry,cafeMidGeometry} from './outdoorCafeGeometry';
 import {nearbyIndex} from './streetModels.mjs';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
+import {hash} from '../tirana-city-completion/placementCore.mjs';
+import {TerraceGuests} from './TerraceGuests';
 
 const ASSET='/assets/tirana-streets/completion/cafe-terrace.glb';
-const CAP=22,CLOSE_CAP=4;
+const CAP=22,CLOSE_CAP=4,MID_CAP=10;
 type Geometry={body:T.BufferGeometry;trim:T.BufferGeometry};
 type Batches={body:T.InstancedMesh;trim:T.InstancedMesh};
 type View={x:number;z:number};
@@ -54,7 +56,10 @@ function releaseSource(root:T.Group) {
 export class OutdoorCafeLayer {
  readonly group=new T.Group();
  private distant?:Batches;
- private close?:Batches;
+ private decks?:T.InstancedMesh;
+ private detailed=new Map<number,Batches>();
+ private guests?:TerraceGuests;
+ private midSites=new Set<CafeTerraceSite>();
  private closeSites=new Set<CafeTerraceSite>();
  private dummy=new T.Object3D();
  private color=new T.Color();
@@ -62,7 +67,8 @@ export class OutdoorCafeLayer {
  private dead=false;
  private requested=false;
  private near:(viewer:View,radius:number,limit:number)=>CafeTerraceSite[];
- constructor(readonly sites:readonly CafeTerraceSite[]){
+ constructor(readonly sites:readonly CafeTerraceSite[],withGuests=false){
+  if(withGuests){this.guests=new TerraceGuests();this.group.add(this.guests.group);}
   this.near=nearbyIndex([...sites]);
   this.group.name='Tirana · mapped café terrace furniture';
   this.group.userData={eligible:sites.length,accuracy:'Mapped outdoor seating; game furniture layout estimated'};
@@ -90,55 +96,87 @@ export class OutdoorCafeLayer {
    } finally { releaseSource(scene); }
   }).catch(()=>{if(!this.dead)this.group.userData.assetUnavailable=true;});
  }
+ time(seconds:number){this.guests?.time(seconds);}
+ private local(site:CafeTerraceSite,close:boolean){
+  const variant=hash(site.id)%3,key=variant+(close?0:3);
+  let pair=this.detailed.get(key);
+  if(!pair){
+   pair=close?this.batches(cafeCloseGeometry(variant),CLOSE_CAP,'close'):
+    this.batches(cafeMidGeometry(variant),MID_CAP,'mid');
+   this.detailed.set(key,pair);
+  }
+  return pair;
+ }
  update(viewer:View,battery:boolean){
   if(this.dead)return;
   const near=this.near(viewer,battery?72:128,battery?10:CAP);
-  if(!this.distant){if(near.length)this.load();return;}
-  const detailed=new Set<CafeTerraceSite>();
-  for(const pair of [this.distant,this.close]){
-   if(pair)pair.body.count=pair.trim.count=0;
-  }
+  if(!this.distant&&near.length)this.load();
+  const detailed=new Set<CafeTerraceSite>(),medium=new Set<CafeTerraceSite>();
+  const clear=(pair:Batches)=>{pair.body.count=pair.trim.count=0;};
+  if(this.distant)clear(this.distant);
+  this.detailed.forEach(clear);
+  if(this.decks)this.decks.count=0;
   for(const site of near){
    const d=(site.x-viewer.x)**2+(site.z-viewer.z)**2;
-   // A small hysteresis band keeps detail stable near the switch distance.
-   const range=(battery?14:29)+(this.closeSites.has(site)?3:0);
-   const close=d<range*range&&detailed.size<(battery?2:CLOSE_CAP);
-   let pair=this.distant;
-   if(close){
-    detailed.add(site);
-    pair=this.close??=this.batches(cafeCloseGeometry(),CLOSE_CAP,'close');
-   }
+   const closeRange=(battery?14:29)+(this.closeSites.has(site)?3:0);
+   const midRange=(battery?30:54)+(this.midSites.has(site)?5:0);
+   const close=d<closeRange**2&&detailed.size<(battery?2:CLOSE_CAP);
+   const mid=d<midRange**2&&medium.size+detailed.size<(battery?5:MID_CAP);
+   // Procedural seats remain available during the asynchronous GLB load.
+   const pair=close||mid?this.local(site,close):this.distant;
+   if(!pair)continue;
+   if(close)detailed.add(site);else if(mid)medium.add(site);
    this.dummy.position.set(site.x,groundHeight(site.x,site.z)+.125,site.z);
    this.dummy.rotation.set(0,site.yaw,0);
-   this.dummy.scale.set(close?1:site.scale,1,close?1:site.scale);
+   if(!this.decks){
+    this.decks=new T.InstancedMesh(cafeDeckGeometry(),this.material,CAP);
+    this.decks.name='Terrace · timber plinths';
+    this.decks.receiveShadow=true;
+    this.decks.count=0;
+    this.decks.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    this.group.add(this.decks);
+   }
+   this.dummy.scale.setScalar(1);
+   this.dummy.updateMatrix();
+   this.decks.setMatrixAt(this.decks.count++,this.dummy.matrix);
+   const scale=pair===this.distant?site.scale:1;
+   this.dummy.scale.set(scale,1,scale);
    this.dummy.updateMatrix();
    pair.body.setMatrixAt(pair.body.count++,this.dummy.matrix);
    pair.trim.setColorAt(pair.trim.count,this.color.setHex(cafeFabric(site.id)));
    pair.trim.setMatrixAt(pair.trim.count++,this.dummy.matrix);
   }
-  this.closeSites=detailed;
-  for(const pair of [this.distant,this.close]){
-   if(!pair)continue;
+  if(this.decks){
+   this.decks.visible=this.decks.count>0;
+   this.decks.instanceMatrix.needsUpdate=true;
+   if(this.decks.visible)this.decks.computeBoundingSphere();
+  }
+  this.closeSites=detailed;this.midSites=medium;
+  this.guests?.update(detailed,viewer,battery);
+  const flush=(pair:Batches,key:number)=>{
    for(const mesh of [pair.body,pair.trim]){
     mesh.visible=mesh.count>0;
-    // Use the game's existing local sun map only for nearby furniture.
-    mesh.castShadow=pair===this.close&&!battery&&mesh.visible;
+    mesh.castShadow=key<3&&!battery&&mesh.visible;
     if(!mesh.visible)continue;
     mesh.instanceMatrix.needsUpdate=true;
     if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
     mesh.computeBoundingSphere();
    }
-  }
+  };
+  if(this.distant)flush(this.distant,6);
+  this.detailed.forEach(flush);
  }
  dispose(){
   if(this.dead)return;
   this.dead=true;
-  for(const pair of [this.distant,this.close]){
+  this.guests?.dispose();
+  this.decks?.geometry.dispose();this.decks?.dispose();this.decks=undefined;
+  for(const pair of [this.distant,...this.detailed.values()]){
    if(pair)for(const mesh of [pair.body,pair.trim]){
     mesh.dispose();mesh.geometry.dispose();
    }
   }
-  this.closeSites.clear();this.distant=this.close=undefined;
+  this.closeSites.clear();this.midSites.clear();this.detailed.clear();this.distant=undefined;
   this.material.dispose();this.group.clear();this.group.removeFromParent();
  }
 }

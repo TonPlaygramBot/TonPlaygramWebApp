@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {CircuitParcels} from './CircuitParcels';
 import type {StreetSimulation} from './StreetSimulation.mjs';
 
 function polygon(points:[number,number][]) {
@@ -12,6 +13,7 @@ function polygon(points:[number,number][]) {
 export class DispatchMarker {
   readonly group=new T.Group();
   private readonly badge=new T.Group();
+  private parcels?:CircuitParcels;
   private readonly parcel=new T.ShapeGeometry([
     polygon([[-.145,.080],[-.008,.148],[.142,.077],[.008,.013]]),
     polygon([[-.151,.057],[-.012,-.008],[-.012,-.157],[-.151,-.086]]),
@@ -47,6 +49,11 @@ export class DispatchMarker {
   update(view:StreetSimulation['dispatchArrival'],camera:T.Camera){
     this.group.visible=!!view;
     if(!view)return;
+    if(view.desk&&!this.parcels){
+      this.parcels=new CircuitParcels();
+      this.group.add(this.parcels.mesh);
+    }
+    this.parcels?.update(view);
     const {point,blocked,ready}=view;
     this.group.position.set(point.x,point.y,point.z);
     this.badge.quaternion.copy(camera.quaternion);
@@ -58,6 +65,7 @@ export class DispatchMarker {
 
   dispose(){
     this.group.removeFromParent();
+    this.parcels?.dispose();
     this.parcel.dispose();
     this.tick.dispose();
     this.warning.dispose();

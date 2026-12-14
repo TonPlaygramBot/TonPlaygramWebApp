@@ -6,6 +6,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
+import { finishTexasControlTap, movedOffTexasControl } from './texasControlTap.mjs';
 import { createTexasTuriSeat } from './shared/texasTuriSeat.js';
 import { createTexasOpponents, runTexasCharacterPoseAction } from './shared/texasOpponents.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -2452,7 +2453,7 @@ function TexasHoldemArena({ search, onSceneError }) {
     startY: 0,
     startYaw: 0,
     startPitch: 0,
-    buttonAction: null,
+    target: null,
     dragged: false
   });
   const activePointersRef = useRef(new Map());
@@ -3954,7 +3955,7 @@ function TexasHoldemArena({ search, onSceneError }) {
         startY: 0,
         startYaw: 0,
         startPitch: 0,
-        buttonAction: null,
+        target: null,
         dragged: false
       };
     };
@@ -3986,9 +3987,6 @@ function TexasHoldemArena({ search, onSceneError }) {
         startDistance,
         startZoom: overheadZoomRef.current
       };
-      resetPointerState();
-      applyHoverTarget(null);
-      element.style.cursor = 'grab';
     };
 
     const updatePinchZoom = () => {
@@ -4010,13 +4008,18 @@ function TexasHoldemArena({ search, onSceneError }) {
     };
 
     const handlePointerDown = (event) => {
+      if (event.button !== 0) return;
       event.preventDefault();
+      element.setPointerCapture(event.pointerId);
       activePointersRef.current.set(event.pointerId, {
         pointerId: event.pointerId,
         x: event.clientX,
         y: event.clientY
       });
-      if (overheadViewRef.current && activePointersRef.current.size >= 2) {
+      if (activePointersRef.current.size >= 2) {
+        resetPointerState();
+        applyHoverTarget(null);
+        element.style.cursor = 'grab';
         beginPinchZoom();
         return;
       }
@@ -4037,15 +4040,11 @@ function TexasHoldemArena({ search, onSceneError }) {
           startY: event.clientY,
           startYaw: headAnglesRef.current.yaw,
           startPitch: headAnglesRef.current.pitch,
-          buttonAction: target.userData?.action ?? null,
+          target,
           dragged: false
         };
-        element.setPointerCapture(event.pointerId);
-        if (type === 'chip-button') {
-          interactionsRef.current.onChip?.(target.userData.value);
-        } else if (type === 'button') {
-          element.style.cursor = 'pointer';
-        }
+        applyHoverTarget(target);
+        element.style.cursor = 'pointer';
         return;
       }
       pointerStateRef.current = {
@@ -4056,10 +4055,9 @@ function TexasHoldemArena({ search, onSceneError }) {
         startY: event.clientY,
         startYaw: headAnglesRef.current.yaw,
         startPitch: headAnglesRef.current.pitch,
-        buttonAction: null,
+        target: null,
         dragged: false
       };
-      element.setPointerCapture(event.pointerId);
       element.style.cursor = 'grabbing';
     };
 
@@ -4106,13 +4104,14 @@ function TexasHoldemArena({ search, onSceneError }) {
         return;
       }
       if (state.mode === 'button' || state.mode === 'chip-button') {
-        const distance = Math.hypot(event.clientX - state.startX, event.clientY - state.startY);
-        state.dragged = distance > 10;
+        state.dragged = movedOffTexasControl(state, event);
+        if (state.dragged) applyHoverTarget(null);
       }
     };
 
     const handlePointerUp = (event) => {
-      activePointersRef.current.delete(event.pointerId);
+      if (!activePointersRef.current.delete(event.pointerId)) return;
+      if (element.hasPointerCapture(event.pointerId)) element.releasePointerCapture(event.pointerId);
       if (pinchZoomRef.current.active) {
         if (activePointersRef.current.size >= 2 && overheadViewRef.current) {
           beginPinchZoom();
@@ -4122,19 +4121,28 @@ function TexasHoldemArena({ search, onSceneError }) {
       }
       const state = pointerStateRef.current;
       if (state.pointerId === event.pointerId) {
-        if (element.hasPointerCapture(event.pointerId)) {
-          element.releasePointerCapture(event.pointerId);
-        }
-        if (event.type === 'pointerup' && state.mode === 'button' && !state.dragged) {
-          if (state.buttonAction === 'undo') {
-            interactionsRef.current.onUndo?.();
-          }
-        }
         resetPointerState();
         element.style.cursor = 'grab';
+        finishTexasControlTap(state, event, pickInteractive, interactionsRef.current);
         applyHoverTarget(null);
       }
     };
+    const cancelTableInput = () => {
+      const pointers = [...activePointersRef.current.keys()];
+      activePointersRef.current.clear();
+      resetPointerState();
+      resetPinchState();
+      applyHoverTarget(null);
+      element.style.cursor = 'grab';
+      for (const id of pointers) {
+        if (element.hasPointerCapture(id)) element.releasePointerCapture(id);
+      }
+    };
+    viewControlsRef.current.cancelTableInput = cancelTableInput;
+    const visibilityChanged = () => { if (document.hidden) cancelTableInput(); };
+    window.addEventListener('blur', cancelTableInput);
+    document.addEventListener('visibilitychange', visibilityChanged);
+    element.addEventListener('lostpointercapture', handlePointerUp);
     element.addEventListener('pointerdown', handlePointerDown);
     element.addEventListener('pointermove', handlePointerMove);
     element.addEventListener('pointerup', handlePointerUp);
@@ -4205,8 +4213,11 @@ function TexasHoldemArena({ search, onSceneError }) {
       element.removeEventListener('pointerup', handlePointerUp);
       element.removeEventListener('pointercancel', handlePointerUp);
       element.removeEventListener('pointerleave', handlePointerUp);
-      activePointersRef.current.clear();
-      resetPinchState();
+      element.removeEventListener('lostpointercapture', handlePointerUp);
+      window.removeEventListener('blur', cancelTableInput);
+      document.removeEventListener('visibilitychange', visibilityChanged);
+      cancelTableInput();
+      viewControlsRef.current.cancelTableInput = null;
       if (threeRef.current) {
         const {
           chipFactory: factory,
@@ -5056,6 +5067,7 @@ function TexasHoldemArena({ search, onSceneError }) {
     const controls = three?.raiseControls;
     if (!controls) return;
     const visible = sliderVisible && sliderMax > 0;
+    if (!visible && pointerStateRef.current.target) viewControlsRef.current.cancelTableInput?.();
     controls.group.visible = visible;
     const local = three.seatGroups.find(seat => seat.isHuman);
     if (local) local.chipStack.visible = !visible;
@@ -5122,13 +5134,9 @@ function TexasHoldemArena({ search, onSceneError }) {
     const controls = viewControlsRef.current;
     const mount = mountRef.current;
     const three = threeRef.current;
-    if (!overheadView) {
-      activePointersRef.current.clear();
-      pinchZoomRef.current.active = false;
-      pinchZoomRef.current.pointerIds = [];
-    }
     if (!three?.camera) return;
     const animate = lastViewRef.current !== overheadView;
+    if (animate) controls.cancelTableInput?.();
     lastViewRef.current = overheadView;
     if (Array.isArray(three.seatGroups)) {
       three.seatGroups.forEach((seat) => {

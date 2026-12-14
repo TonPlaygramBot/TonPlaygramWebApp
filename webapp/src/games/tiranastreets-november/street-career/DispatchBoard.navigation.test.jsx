@@ -170,3 +170,43 @@ test('handoff guidance, receipt and the next-job button use one actual settlemen
     expect(p.cash).toBe(bill.base+bill.onTime);
   } finally {act(()=>root.unmount());}
 });
+
+test('City circuits turn the selected address into the new active route and retain signed receipts',()=>{
+  const container=document.createElement('div'),root=createRoot(container);
+  const board=new DistrictDispatch(),player={x:0,z:0,cash:0,health:100};
+  const draw=()=>act(()=>root.render(<DispatchBoard board={board} player={player}
+    onSelect={choice=>choice.startsWith('next:')?board.chooseNext(choice.slice(5)):board.start(choice,player)}/>));
+  const click=text=>act(()=>[...container.querySelectorAll('button')].find(b=>b.textContent.includes(text)).click());
+  const stamp=()=>{board.tick(40,player);board.visit(board.targetId,Object.assign(player,board.target));draw();};
+  try {
+    draw();
+    click('City circuits');
+    expect(container.querySelectorAll('svg[role=img] polyline').length).toBe(2);
+    click('Across Tirana');
+    expect(container.textContent).toContain('Exhibition prints');
+    click('Start circuit');
+    draw();
+    expect(board.active.kind).toBe('circuit');
+    expect(container.querySelectorAll('li').length).toBe(7);
+    expect(container.querySelector('[aria-current=step]').textContent).toContain('Blloku');
+    stamp();
+    const next=container.querySelector('[aria-label="Go to Zogu I next"]');
+    act(()=>next.click());draw();
+    expect(board.target.id).toBe('zogu');
+    stamp();
+    expect(container.textContent).toContain('Secured');
+    expect(container.querySelector('li time').textContent).toBe('0:40');
+    while(board.active&&!board.task().circuit.back) stamp();
+    act(()=>root.render(<DispatchStatus task={board.task()} player={player} ready riding={false}/>));
+    expect(container.textContent).toContain('Check in');
+    expect(container.querySelectorAll('i[data-signed=true]').length).toBe(5);
+    stamp();
+    expect(container.textContent).toContain('Gold · Across Tirana');
+    expect(container.textContent).toContain('New best');
+    expect(container.querySelectorAll('.tsc-circuit-receipt li').length).toBe(5);
+    click('Across Tirana');
+    expect(container.textContent).toContain('Replay circuit');
+    click('Nearby');
+    expect(container.querySelectorAll('.tsc-shift-offers button')).toHaveLength(2);
+  } finally {act(()=>root.unmount());}
+});

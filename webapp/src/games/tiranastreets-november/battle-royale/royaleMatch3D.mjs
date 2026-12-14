@@ -1,8 +1,10 @@
 // Rules for computer entrants inside Tirana 27's local 3D arcade match.
 // Uses virtual game distances, the existing character controller and pickup state.
+import {RoyaleTrail} from './royaleTrail.mjs';
 import {RoyaleRelays} from './royaleRelay.mjs';
 import {RingCompass} from './royaleWalk.mjs';
-import {travelToRing} from './royaleTravel.mjs';
+import {EntrantRoutes,separateHeading,travelToRing} from './royaleTravel.mjs';
+import {BuddyTrail,createRunner,exploreGoal,resetAfterContest,runnerPace,startRunnerTick} from './royaleEntrants.mjs';
 const profiles=Object.freeze([
  {id:'collector',pace:3.4,scan:52,engage:19,delay:1.35,zoneLead:1.8,patrol:.38},
  {id:'explorer',pace:3.9,scan:43,engage:22,delay:1.50,zoneLead:2.8,patrol:.62},
@@ -11,7 +13,7 @@ const profiles=Object.freeze([
 ]);
 const gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const FALLBACK_ITEM='polyPistol01Attack';
-const DETOUR_RADIANS=[Math.PI/3,-Math.PI/3,Math.PI/2,-Math.PI/2];
+const DETOUR_RADIANS=[Math.PI/3,-Math.PI/3,Math.PI/2,-Math.PI/2,Math.PI];
 const MAX_TURI_TAGS_PER_WINDOW=2;
 const PLAYER_RECOVERY_WINDOW=.56;
 const TAG_POINTS=9;
@@ -129,11 +131,11 @@ function retreatPoint(floor,bot,opponent,opponentHeight,arena,cars){
  return repath;
 }
 
-// Reuse the game's swept movement: one straight attempt, up to four alternates
+// Reuse the game's swept movement: one straight attempt, up to five alternates
 // only on contact. Keep the successful side briefly so it does not oscillate.
-function moveToward(floor,bot,point,stride,now){
+function moveToward(floor,bot,point,stride,now,neighbors){
  const escaping=now<(bot.escapeUntil??0);
- const heading=Math.atan2(point.z-bot.z,point.x-bot.x);
+ const heading=separateHeading(bot,Math.atan2(point.z-bot.z,point.x-bot.x),neighbors);
  const attempt=offset=>{
   const q={x:bot.x,z:bot.z,y:bot.y};
   floor.move(q,Math.cos(heading+offset)*stride,Math.sin(heading+offset)*stride,1.78,.28);
@@ -176,14 +178,17 @@ function duoNearbyPoint(world,anchor){
  }
  return null;
 }
-function buddyGoal(ally,player,arena,world){
+const cueMargin=radius=>Math.min(6,radius*.25);
+function buddyGoal(ally,player,arena,world,checkpoint){
  // The ally follows the local avatar when idle, but keeps personal space and
  // avoids trying to match the avatar's roof/vehicle height.
- if(gap(player,arena.center)>arena.radius-6)return null;
+ if(gap(player,arena.center)>arena.radius-cueMargin(arena.radius))return null;
+ if(checkpoint)return {type:'buddy',point:checkpoint};
  const separation=gap(ally,player);
- if(separation<5)return {type:'buddy',point:{x:ally.x,z:ally.z}};
+ const spacing=Math.min(4,arena.radius*.42);
+ if(separation<spacing+1&&separation>=1.25)return {type:'buddy',point:{x:ally.x,z:ally.z}};
  const angle=Math.atan2(ally.z-player.z,ally.x-player.x)+(ally.buddyTurn??0)*.69;
- const x=player.x+Math.cos(angle)*4,z=player.z+Math.sin(angle)*4;
+ const x=player.x+Math.cos(angle)*spacing,z=player.z+Math.sin(angle)*spacing;
  if(Math.hypot(x-arena.center.x,z-arena.center.z)>arena.radius-2)return null;
  const y=world.surface(x,z,-Infinity);
  if(!Number.isFinite(y)||!world.clearance({x,z,y:y+.08},1.78,.36))
@@ -246,7 +251,7 @@ function pickupOwners(bots,pickups,arena){
  const owners=new Map();
  const nominees=[];
  for(let i=0;i<bots.length;i++){
-  const bot=bots[i],profile=profiles[i%profiles.length];
+  const bot=bots[i],profile=bot.role==='duo-ally'?DUO_PROFILE:profiles[i%profiles.length];
   if(bot.health<=0||bot.weapon||inZoneTransition(bot,profile,arena))continue;
   for(const p of available){
    if(p.id===bot.skipPickup||!samePickupLevel(bot,p))continue;
@@ -263,8 +268,13 @@ function pickupOwners(bots,pickups,arena){
 }
 const samePickupLevel=(bot,p)=>!Number.isFinite(bot.y)||!Number.isFinite(p.y)||Math.abs(p.y-bot.y)<=2.6;
 function inZoneTransition(bot,profile,arena){
- const padding=6+(arena.shrinkSpeed??0)*(profile.zoneLead??0)+(bot.zoneCommitted?3.5:0);
- return gap(bot,arena.center)>arena.radius-padding;
+ // Scale both thresholds during the final close. A constant 6 m inset
+ // would otherwise trap every contestant in return mode in the 5 m ring.
+ const pad=6+(arena.shrinkSpeed??0)*(profile.zoneLead??0);
+ const padding=Math.min(pad,arena.radius*.25)+(bot.zoneCommitted?Math.min(3.5,arena.radius*.12):0);
+ if(gap(bot,arena.center)>arena.radius-padding)return true;
+ // The ring also translates. Start a little earlier on the receding edge.
+ return !!arena.future&&gap(bot,arena.future)>arena.future.radius-Math.min(4,arena.future.radius*.16);
 }
 function zoneGoal(bot,arena,index){
  // Project inside the shrinking ring along the entrant's current bearing,
@@ -273,7 +283,7 @@ function zoneGoal(bot,arena,index){
  const {center,radius}=arena;
  const direct=Math.atan2(bot.z-center.z,bot.x-center.x);
  const angle=direct+((index%5)-2)*.11+(bot.zoneRepath??0)*(bot.side===1?-.44:.44);
- const inner=Math.max(2,radius*.53);
+ const inner=radius*(radius<20?.38:.53);
  return {x:center.x+Math.cos(angle)*inner,z:center.z+Math.sin(angle)*inner};
 }
 export function chooseRoyaleGoal(bot,profile,arena,pickups,others,index,owners){
@@ -300,8 +310,11 @@ export class RoyaleMatch3D{
  constructor(sim,anchor,{seatCount=30,avatars=[],openingSeconds=DEFAULT_OPENING_SECONDS,zoneSeed,mode='solo'}={}){
   this.relays=new RoyaleRelays();
   this.compass=new RingCompass();
+  this.routes=new EntrantRoutes();
+  this.buddyTrail=mode==='duo'?new BuddyTrail():null;
   this.sim=sim;this.mode=mode==='duo'?'duo':'solo';this.ally=null;this.center={x:anchor.x,z:anchor.z};this.avatars=avatars;
-  this.finale=planFinale(sim.world,this.center,Number.isFinite(zoneSeed)?zoneSeed:Math.floor(Math.random()*0x100000000));
+  const seed=Number.isFinite(zoneSeed)?zoneSeed:Math.floor(Math.random()*0x100000000);
+  this.finale=planFinale(sim.world,this.center,seed);
   this.time=0;this.acc=0;this.result=null;this.winnerId=null;this.playerExit=null;this.bots=[];this.playerTagTimes=[];this.allyCueUntil=0;this.allyCueReadyAt=0;
   const opening=Number.isFinite(openingSeconds)?Math.min(12,Math.max(0,openingSeconds)):DEFAULT_OPENING_SECONDS;
   const n=Math.min(29,Math.max(0,(Number.isFinite(seatCount)?Math.trunc(seatCount):30)-1));
@@ -314,6 +327,7 @@ export class RoyaleMatch3D{
    if(!point)continue;
    const bot={...point,id:ally?ROYALE_DUO_ALLY_ID:'royale-player-'+(i+1),kind:ROYALE_ACTOR_KIND,
     role:ally?'duo-ally':'contestant',avatarId:avatars.length?avatars[this.bots.length%avatars.length]:undefined,
+    runner:createRunner(seed,i),royaleExertion:'rest',royaleIntent:'roam',royaleStamina:100,
     motion:'idle',heading:0,speed:0,health:100,weapon:null,downUntil:0,turn:0,nextTag:0,goal:null,side:i%2,
     start:point,openingUntil:opening>0?opening+(i%5)*1.2:0,
     rivalReadyAt:Math.min(opening,1.65+(i%5)*.30)};
@@ -321,6 +335,7 @@ export class RoyaleMatch3D{
    if(ally)this.ally=bot;
   }
   sim.state.npcs=this.bots;
+  this.trail=new RoyaleTrail(sim,this.zone());
   if(!this.bots.some(b=>b!==this.ally)||this.mode==='duo'&&!this.ally)this.result='No valid opponent spawn points';
  }
  step(dt){
@@ -337,7 +352,9 @@ export class RoyaleMatch3D{
   const elapsed=this.acc;this.acc=0;this.time+=elapsed;
   const {x,z,radius}=this.zone(),center={x,z},arena={center,radius,shrinkSpeed:this.time>=INITIAL_ZONE_WAIT&&radius>this.finale.radius?ZONE_SHRINK_PER_SECOND:
    hasShowdown(this.finale)&&this.time>=SHOWDOWN_AT&&radius>SHOWDOWN_RADIUS?SHOWDOWN_RATE:0};
-  if(gap(p,center)>radius-6)this.allyCueUntil=0;
+  arena.future=zoneProgress(this.center,this.finale,this.time+3.5);
+  if(gap(p,center)>radius-cueMargin(radius))this.allyCueUntil=0;
+  this.buddyTrail?.record(sim,this.time);
   // Only the existing isolated preview's entities participate.
   const actors=[...bots,p],rivals=this.ally?bots.filter(b=>b!==this.ally):bots;const floor=sim.world;
   for(const b of bots){
@@ -353,7 +370,8 @@ export class RoyaleMatch3D{
   const playerPursuits=reservePlayerPursuits(rivals,p,sim.body,arena,this.time);
   for(let i=0;i<bots.length;i++){
    const b=bots[i],isAlly=b===this.ally,profile=isAlly?DUO_PROFILE:profiles[i%profiles.length];
-   if(b.health<=0){b.speed=0;continue;}
+   if(b.health<=0){b.speed=0;b.motion='idle';b.royaleExertion='rest';b.anim='idle';continue;}
+   startRunnerTick(b,elapsed);
    b.speed=0;b.motion='idle';b.anim='idle';
    // The city was built for exploration: some drop pockets have no nearby
    // pickups. Give stranded entrants a standard game item after a brief search.
@@ -362,7 +380,8 @@ export class RoyaleMatch3D{
    // entrant explores its own spawn area, with a staggered end to this phase.
    const opening=this.time<b.openingUntil;
    let goal=chooseRoyaleGoal(b,profile,arena,pickups,[],i,owners);
-   if(this.time>=b.rivalReadyAt&&goal.type==='roam'&&b.weapon){
+   const resetting=resetAfterContest(b,arena,this.time,elapsed);
+   if(!resetting&&this.time>=b.rivalReadyAt&&goal.type==='roam'&&b.weapon){
     // Let the city come alive before Turi's touchdown protection expires.
     const nearby=isAlly?rivals:opening?bots:actors;
     const seen=awareness(b,profile,arena,nearby,p,sim.body,floor,()=>cars??=sim.cars(),this.time,i,playerPursuits.has(b.id));
@@ -377,13 +396,18 @@ export class RoyaleMatch3D{
     }
    }
    const called=isAlly&&p.health>0&&this.time<this.allyCueUntil&&goal.type!=='zone';
-   if(isAlly&&p.health>0&&(goal.type==='roam'||called)){
-    const follow=buddyGoal(b,p,arena,floor);
-    if(follow){goal=follow;if(called)b.retreat=null;}
+   if(isAlly&&p.health>0&&goal.type!=='zone'){
+    const checkpoint=this.buddyTrail.follow(b,p,arena,this.relays.view,called);
+    if(goal.type==='roam'||b.runner.regroup){
+     const follow=buddyGoal(b,p,arena,floor,checkpoint);
+     if(follow){goal=follow;if(called)b.retreat=null;}
+    }
    }
    if(opening&&this.time<OPENING_EXPLORE_SECONDS&&goal.type==='roam'){
     const angle=i*2.399963+b.turn*.94;
     goal={type:'roam',point:{x:b.start.x+Math.cos(angle)*6,z:b.start.z+Math.sin(angle)*6}};
+   }else if(goal.type==='roam'){
+    goal=exploreGoal(b,profile,arena,floor,this.time);
    }
    b.zoneCommitted=goal.type==='zone';
    if(!b.zoneCommitted)b.zoneRepath=0;
@@ -402,11 +426,14 @@ export class RoyaleMatch3D{
    if(b.retreat)goal={type:'retreat',point:b.retreat};
    b.goal=goal;
    const {point,type}=goal,d=gap(b,point);
+   b.royaleIntent=goal.resting||resetting&&type==='roam'?'recover':type==='buddy'&&b.runner.regroup?'regroup':type;
+   if(goal.resting)b.royaleExertion='recover';
    const nextOpponent=type==='contest'?point.id:null;
    b.contestId=nextOpponent;
    const inRange=type==='contest'&&(!isAlly||point!==p)&&d<TAG_RANGE&&point.health>0&&(point!==p||sim.body.grounded);
    const visible=inRange; // Fresh sightline was checked when this contest goal was picked.
    const recovering=this.time<(b.recoverUntil??0);
+   if(visible&&recovering)b.royaleExertion='recover';
    if(!visible||recovering)b.aimTarget=null;
    else if(b.aimTarget!==point.id){
     // No instant score after emerging, changing opponent or regain of sight.
@@ -430,9 +457,11 @@ export class RoyaleMatch3D{
      if(point===p){this.playerTagTimes.push(this.time);playerTagSources.push(b);}
      tags.set(point,(tags.get(point)||0)+TAG_POINTS);
     }
-   }else if(d<(type==='retreat'?.55:1.9)&&type!=='contest'&&type!=='pickup'){
+   }else if(d<(type==='retreat'?.55:type==='zone'?Math.min(1.9,radius*.1):type==='buddy'?.85:1.9)&&type!=='contest'&&type!=='pickup'){
     // Hold the reached game position until the retreat window ends.
-    if(type!=='retreat')b.turn=(b.turn+1)%16;
+    if(type!=='retreat'){
+     if(type==='roam'&&!goal.resting)b.turn=(b.turn+1)%16;
+    }
     else {
      const opponent=point.coverTargetId?actors.find(actor=>actor.id===point.coverTargetId):null;
      if(opponent?.health>0&&!floor.clear(raised(b),raised(opponent,opponent===p?sim.body.y:opponent.y),cars??=sim.cars()))b.anim='cover';
@@ -441,24 +470,32 @@ export class RoyaleMatch3D{
     const goalKey=type==='contest'||type==='pickup'||type==='search'?type+':'+point.id:type;
     if(b.goalKey!==goalKey){b.wallRun=null;b.goalKey=goalKey;b.blocked=0;b.detour=0;b.escapeUntil=0;}
     const x0=b.x,z0=b.z;
-    const running=type==='zone'||type==='retreat'||((type==='contest'||type==='search')&&d>5&&profile.id!=='survivor')||(type==='roam'&&!opening&&profile.id==='sprinter');
-    const stride=Math.min(Math.max(.075,d),profile.pace*elapsed*(running?1.16:type==='roam'?opening&&this.time<OPENING_EXPLORE_SECONDS?.64:.82:1));
-    const inbound=type==='zone'||type==='buddy';
+    const waypoint=this.routes.waypoint(b,point,goalKey,this.time,floor,()=>cars??=sim.cars());
+    if(waypoint===b){b.royaleExertion='rest';continue;}
+    const destination=waypoint??point;
+    const {effort,stride}=runnerPace(b,profile,type,waypoint?gap(b,destination):d,this.time,elapsed,opening&&this.time<OPENING_EXPLORE_SECONDS);
+    const inbound=type==='zone'||type==='buddy'||!!waypoint;
     const q=inbound&&!(this.time<b.escapeUntil)
-      ?travelToRing(floor,b,point,stride,this.time,bots)
-      :moveToward(floor,b,point,stride,this.time);
-    const moved=called&&type==='buddy'&&gap(q,center)>radius-2?0:gap(q,b);
-    const progressed=d-gap(q,point)>stride*.12||inbound&&b.wallRun&&moved>stride*.4||this.time<(b.escapeUntil??0)&&moved>stride*.18;
+      ?travelToRing(floor,b,destination,stride,this.time,bots)
+      :moveToward(floor,b,destination,stride,this.time,bots);
+    // Never turn a world correction, bad height or unsafe cue into a stride.
+    const distance=gap(q,b);
+    const valid=distance<=stride+.04&&Math.abs(q.y-b.y)<=1.2&&
+     !(called&&type==='buddy'&&gap(q,center)>radius-2);
+    const moved=valid?distance:0;
+    const progressed=valid&&(gap(b,destination)-gap(q,destination)>stride*.12||
+     inbound&&b.wallRun&&moved>stride*.4||this.time<(b.escapeUntil??0)&&moved>stride*.18);
     b.blocked=progressed?0:(b.blocked??0)+1;
     if(moved>.015){
      b.x=q.x;b.z=q.z;b.y=q.y;face(b,Math.atan2(q.x-x0,q.z-z0),elapsed);
-     b.speed=moved/elapsed;b.motion='walk';b.anim=running&&b.speed>2.5?'run':'walk';
+     b.speed=moved/elapsed;b.motion='walk';b.royaleExertion=effort;
+     b.anim=(effort==='run'||effort==='burst')&&b.speed>2.5?'run':'walk';
     }
     if(b.blocked===4&&type!=='buddy')b.escapeUntil=this.time+.54;
     if(b.blocked>=9){
      if(type==='pickup'){b.skipPickup=point.id;b.retryPickupAt=this.time+4;}
      else if(type==='contest'||type==='search'){b.skipContest=point.id;b.retryContestAt=this.time+2.2;b.observed=null;}
-     else if(type==='roam')b.turn=(b.turn+1)%16;
+     else if(type==='roam'){b.turn=(b.turn+1)%16;b.runner.waypoint=null;}
      else if(type==='buddy')b.buddyTurn=((b.buddyTurn??0)+1)%9;
      else if(type==='retreat')b.retreat=null;
      else {b.zoneRepath=((b.zoneRepath??0)+1)%6;b.side=1-(b.side??0);}
@@ -501,6 +538,7 @@ export class RoyaleMatch3D{
    // Use the live ring for re-entry and the approaching ring while safe.
    this.compass.step(sim,gap(p,center)>radius?{x,z,radius}:gap(p,future)>future.radius?future:null,this.time);
   }
+  this.trail.step(sim,{x,z,radius},this.time,this.relays.count,!!this.result||p.health<=0);
  }
  cueAlly(){
   if(!this.allyCueState()?.canCall)return false;
@@ -511,7 +549,7 @@ export class RoyaleMatch3D{
  allyCueState(){
   if(!this.ally)return null;
   const p=this.sim.player,ring=this.zone(),cooldown=Math.max(0,this.allyCueReadyAt-this.time);
-  const available=!this.result&&this.ally.health>0&&p.health>0&&gap(p,ring)<=ring.radius-6;
+  const available=!this.result&&this.ally.health>0&&p.health>0&&gap(p,ring)<=ring.radius-cueMargin(ring.radius);
   return {canCall:available&&cooldown===0,active:available&&this.time<this.allyCueUntil,cooldown};
  }
  zone(){return zoneProgress(this.center,this.finale,this.time);}
@@ -543,7 +581,9 @@ export class RoyaleMatch3D{
  }
  snapshot(){
   const p=this.sim.player,ally=this.ally,opponentsRemaining=this.bots.filter(b=>b!==ally&&b.health>0).length;
-  return {relay:this.relays.view,relayCount:this.relays.count,relayShares:this.relays.shared,
+  // An elimination can land between two match ticks, just before the runtime pauses.
+  if(this.result||p.health<=0)this.trail.step(this.sim,this.zone(),this.time,this.relays.count,true);
+  return {trail:this.trail.view,relay:this.relays.view,relayCount:this.relays.count,relayShares:this.relays.shared,
    mode:this.mode,remaining:opponentsRemaining+Number(p.health>0)+Number(!!ally&&ally.health>0),
    opponentsRemaining,ally:ally?{id:ally.id,health:ally.health,x:ally.x,z:ally.z}:null,allyCue:this.allyCueState(),
    result:this.result,winnerId:this.winnerId,playerEliminated:p.health<=0,playerExit:this.playerExit,elapsed:this.time};

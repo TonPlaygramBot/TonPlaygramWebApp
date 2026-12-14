@@ -16,6 +16,9 @@ const sites:CafeTerraceSite[]=Array.from({length:32},(_,i)=>({
 }));
 const viewer={x:0,z:0};
 const get=(layer:OutdoorCafeLayer,part:string)=>layer.group.getObjectByName('Terrace · '+part) as T.InstancedMesh;
+const list=(layer:OutdoorCafeLayer,part:string)=>layer.group.children.filter(
+ mesh=>mesh.name==='Terrace · '+part) as T.InstancedMesh[];
+const total=(layer:OutdoorCafeLayer,level:string)=>list(layer,level+' · furniture').reduce((sum,m)=>sum+m.count,0);
 const matrix=new T.Matrix4();
 const vertex=new T.Vector3();
 
@@ -29,9 +32,16 @@ it('keeps the GLB at distance and all close-up vertices inside the verified circ
  await Promise.resolve();
  layer.update(viewer,false);
  expect(load).toHaveBeenCalledTimes(1);
- expect(layer.group.children).toHaveLength(4);
+ expect(layer.group.children.length).toBeLessThanOrEqual(15);
+ const decks=get(layer,'timber plinths');
+ expect(decks.count).toBe(22);
+ const floor=decks.geometry.getAttribute('position');
+ for(let i=0;i<floor.count;i++)expect(Math.hypot(floor.getX(i),floor.getZ(i))).toBeLessThan(1.05);
+ decks.geometry.computeBoundingBox();
+ expect(decks.geometry.boundingBox!.min.y).toBeLessThan(-.205);
+ expect(decks.geometry.boundingBox!.max.y).toBeCloseTo(0,2);
  const near=get(layer,'close · furniture'),far=get(layer,'distant · furniture');
- expect([near.count,far.count]).toEqual([4,18]);
+ expect([total(layer,'close'),total(layer,'mid'),far.count]).toEqual([4,6,12]);
  expect(near.castShadow).toBe(true);
  expect(far.castShadow).toBe(false);
  const fabric=get(layer,'distant · fabric').geometry;
@@ -39,33 +49,44 @@ it('keeps the GLB at distance and all close-up vertices inside the verified circ
  // Both halves of each distant canopy panel now have a real surface.
  expect(Array.from({length:normals.count},(_,i)=>vertex.fromBufferAttribute(normals,i).length())
   .every(length=>length>.99)).toBe(true);
- for(const level of ['close','distant']){
-  let triangles=0;
-  for(const part of ['furniture','fabric']){
-   const mesh=get(layer,level+' · '+part);
-   const geo=mesh.geometry,pos=geo.attributes.position;
-   triangles+=(geo.index?.count??pos.count)/3;
-   mesh.getMatrixAt(0,matrix);
-   const origin=new T.Vector3().setFromMatrixPosition(matrix);
-   let radius=0;
-   for(let i=0;i<pos.count;i++){
-    vertex.fromBufferAttribute(pos,i).applyMatrix4(matrix).sub(origin);
-    radius=Math.max(radius,Math.hypot(vertex.x,vertex.z));
+ const unique=new Set<number>();
+ for(const level of ['close','mid','distant']){
+  const furniture=list(layer,level+' · furniture'),cloth=list(layer,level+' · fabric');
+  expect(furniture.length).toBe(cloth.length);
+  for(let k=0;k<furniture.length;k++){
+   const body=furniture[k],canopy=cloth[k];
+   expect(body.count).toEqual(canopy.count);
+   let triangles=0;
+   for(const mesh of [body,canopy]){
+    const geo=mesh.geometry,pos=geo.attributes.position;
+    triangles+=(geo.index?.count??pos.count)/3;
+    mesh.getMatrixAt(0,matrix);
+    const origin=new T.Vector3().setFromMatrixPosition(matrix);
+    let radius=0;
+    for(let i=0;i<pos.count;i++){
+     vertex.fromBufferAttribute(pos,i).applyMatrix4(matrix).sub(origin);
+     radius=Math.max(radius,Math.hypot(vertex.x,vertex.z));
+    }
+    expect(radius).toBeLessThan(sites[0].radius);
+    expect(radius).toBeGreaterThan(.9);
    }
-   expect(radius).toBeLessThan(sites[0].radius);
-   expect(radius).toBeGreaterThan(.9);
-   if(part==='fabric'){
-    const color=new T.Color();
-    mesh.getColorAt(0,color);
-    expect(color.getHex()).toBe(cafeFabric(sites[level==='close'?0:4].id));
+   if(level==='distant')expect(triangles).toBe(272);
+   else expect(triangles).toBeLessThan(level==='close'?2800:960);
+   for(let i=0;i<body.count;i++){
+    const canopyMatrix=new T.Matrix4();
+    body.getMatrixAt(i,matrix);canopy.getMatrixAt(i,canopyMatrix);
+    expect(matrix.equals(canopyMatrix)).toBe(true);
+    const x=matrix.elements[12],color=new T.Color();
+    unique.add(x);canopy.getColorAt(i,color);
+    expect(color.getHex()).toBe(cafeFabric(sites[x/2.5].id));
    }
   }
-  if(level==='close')expect(triangles).toBeLessThan(2800);
-  else expect(triangles).toBe(272);
  }
+ expect([...unique].sort((a,b)=>a-b)).toEqual(sites.slice(0,22).map(s=>s.x));
  layer.update(viewer,true);
- expect([near.count,far.count]).toEqual([2,8]);
+ expect([total(layer,'close'),total(layer,'mid'),far.count]).toEqual([2,3,5]);
  expect(near.castShadow).toBe(false);
+ expect(decks.count).toBe(10);
  layer.update({x:0,z:-200},true);
  expect(layer.group.children.every(m=>!m.visible)).toBe(true);
  const dispose=vi.spyOn(near.geometry,'dispose');
@@ -78,16 +99,17 @@ it('keeps the GLB at distance and all close-up vertices inside the verified circ
  expect(layer.group.children).toHaveLength(0);
 });
 
-it('holds one level around the transition, never draws both sets or loads a substitute when unavailable',async()=>{
+it('holds one level around the transition, never doubles a table and keeps local assets visible offline',async()=>{
  const glb=await originalFurniture();
  const load=vi.spyOn(GLTFLoader.prototype,'loadAsync').mockResolvedValueOnce(glb).mockRejectedValueOnce(Error('offline'));
  const first=new OutdoorCafeLayer(sites.slice(0,1));
  first.update(viewer,false);
  await Promise.resolve();
- for(const [z,count] of [[28,1],[31,1],[33,0],[31,0],[26,1]]){
+ for(const [z,count,mid] of [[28,1,0],[31,1,0],[33,0,1],[31,0,1],[26,1,0],[52,0,1],[58,0,1],[60,0,0],[56,0,0]]){
   first.update({x:0,z},false);
   expect(get(first,'close · furniture').count).toBe(count);
-  expect(get(first,'distant · furniture').count).toBe(1-count);
+  expect(total(first,'mid')).toBe(mid);
+  expect(get(first,'distant · furniture').count).toBe(1-count-mid);
  }
  first.dispose();
  const missing=new OutdoorCafeLayer(sites);
@@ -96,7 +118,7 @@ it('holds one level around the transition, never draws both sets or loads a subs
  missing.update(viewer,false);
  expect(load).toHaveBeenCalledTimes(2);
  expect(missing.group.userData.assetUnavailable).toBe(true);
- expect(missing.group.children).toHaveLength(0);
+ expect([total(missing,'close'),total(missing,'mid'),total(missing,'distant')]).toEqual([4,6,0]);
  missing.dispose();
 });
 
@@ -112,4 +134,55 @@ it('disposes a late GLB and never remounts a retired terrace',async()=>{
  layer.update(viewer,false);
  expect(drop).toHaveBeenCalledTimes(1);
  expect(layer.group.children).toHaveLength(0);
+});
+
+// Drop embedded textures only. The original skin, mesh and authored joint axes
+// are parsed by Three in the test runner without a browser image decoder.
+async function citizen(id:number){
+ const data=readFileSync('public/assets/tirana-streets/population/citizen-'+id+'.glb');
+ const size=data.readUInt32LE(12),json=JSON.parse(data.toString('utf8',20,20+size));
+ json.materials=json.materials.map(()=>({}));
+ const encoded=new TextEncoder().encode(JSON.stringify(json));
+ const copy=new Uint8Array(data);
+ copy.fill(32,20,20+size);copy.set(encoded,20);
+ return new GLTFLoader().parseAsync(copy.buffer,'');
+}
+
+it('seats two citizens with stable hips, idle motion and no extra asset requests in battery mode',async()=>{
+ const [glb,a,b]=await Promise.all([originalFurniture(),citizen(0),citizen(1)]);
+ const load=vi.spyOn(GLTFLoader.prototype,'loadAsync').mockResolvedValueOnce(glb)
+  .mockResolvedValueOnce(a).mockResolvedValueOnce(b);
+ const layer=new OutdoorCafeLayer(sites,true);
+ layer.update(viewer,true);
+ expect(load).toHaveBeenCalledTimes(1);
+ layer.update(viewer,false);await Promise.resolve();
+ const guests=layer.group.getObjectByName('Terrace · seated guests')!;
+ expect(guests.children.length).toBe(2);
+ expect(guests.visible).toBe(true);
+ for(const pose of guests.children){
+  const hips=pose.getObjectByName('Hips')!;
+  const p=guests.worldToLocal(hips.getWorldPosition(new T.Vector3()));
+  expect(Math.abs(p.x)).toBeCloseTo(.61,2);
+  expect(p.y).toBeCloseTo(.588,2);
+  for(const side of ['Left','Right']){
+   const ankle=pose.getObjectByName(side+'Foot')!;
+   const q=guests.worldToLocal(ankle.getWorldPosition(new T.Vector3()));
+   expect(q.y).toBeCloseTo(.098,2);
+   expect(Math.abs(q.x)).toBeLessThan(.35);
+  }
+ }
+ const head=guests.getObjectByName('Head')!;
+ const start=head.quaternion.clone();
+ layer.time(7);
+ expect(start.angleTo(head.quaternion)).toBeGreaterThan(.01);
+ layer.update({x:2.5,z:0},false);
+ expect(guests.position.x).toBe(0);
+ layer.update(viewer,true);
+ expect(guests.visible).toBe(false);
+ layer.update(viewer,false);
+ expect(load).toHaveBeenCalledTimes(3);
+ const body=guests.getObjectByProperty('isSkinnedMesh',true) as T.SkinnedMesh;
+ const dispose=vi.spyOn(body.skeleton,'dispose');
+ layer.dispose();layer.dispose();
+ expect(dispose).toHaveBeenCalledTimes(1);
 });

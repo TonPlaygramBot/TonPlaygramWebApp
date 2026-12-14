@@ -1,0 +1,51 @@
+/* Match controls share the career safe-area insets and handedness. */
+.tsc.tsc-royale > .tsc-header {grid-template-columns:minmax(0,1fr) auto}
+.tsc.tsc-royale > .tsc-header > button {min-height:44px;pointer-events:auto}
+.tsc.tsc-royale .tsc-royale-sprint {
+ position:absolute;bottom:calc(100% + 8px);left:0;width:100%;min-height:50px;
+ background:#0d222ce8;border-color:#9fbdbd9e;border-radius:14px;padding:5px 8px;
+ display:grid;align-content:center;gap:4px;font-size:11px;line-height:1.05;touch-action:none;
+}
+.tsc.tsc-royale .tsc-royale-sprint[aria-pressed=true] {border-color:#82efc6;background:#124439ed}
+.tsc-royale-sprint b {letter-spacing:.05em}
+.tsc-royale-sprint small {font-size:10px;font-weight:650;color:#caf4e3}
+.tsc-royale-sprint:is([data-reserve=boosted],[data-reserve=ready]) small {color:#ffe187}
+.tsc-royale-sprint i {display:block;border-radius:5px;height:4px;background:#4c676e}
+.tsc-royale-sprint i i {background:#6cecc1}
+.tsc.tsc-royale.is-driving .tsc-slot-secondary {font-size:10px;padding:1px}
+.tsc-royale .tsc-trail {min-width:0}
+.tsc-royale .tsc-trail > button {
+ display:flex;align-items:center;justify-content:space-between;width:100%;gap:6px;
+ background:#0d222c;border-color:#659989;font-size:13px;color:#a2f8d8;
+}
+.tsc-royale .tsc-trail > button span {font-size:11px;color:#dcf3e5;font-weight:500}
+.tsc-royale .tsc-trail > button[aria-expanded=true] {border-radius:10px 10px 0 0}
+.tsc-trail-player {border:1px solid #659989;border-top:none;border-radius:0 0 10px 10px;background:#0d222c;padding:8px}
+.tsc-trail-view {display:grid;grid-template-columns:minmax(0,1fr) 36%;align-items:center;gap:10px}
+.tsc-trail-view svg {width:100%;max-height:192px;background:#0d1b24;border-radius:6px;overflow:hidden}
+.tsc-trail-stats {display:grid;font-variant-numeric:tabular-nums;font-size:12px;color:#eafaff}
+.tsc-trail-stats b {font-size:20px;line-height:1.05}
+.tsc-trail-stats strong {color:#ceedda;margin:4px 0;font-size:12px;line-height:1.15}
+.tsc-trail-stats small {font-size:11px;font-weight:600}
+.tsc-trail-stats small:first-of-type {color:#62efc7;margin-top:5px}
+.tsc-trail-stats small:nth-of-type(2) {color:#ff9989}
+.tsc-trail-stats small:last-of-type {color:#ffcf76}
+.tsc-trail-player input[type=range] {display:block;cursor:pointer;accent-color:#6cecc1;width:100%;height:44px;margin:0}
+.tsc-trail-controls {display:grid;grid-template-columns:1fr 1.25fr 1fr;gap:6px}
+.tsc-trail .tsc-trail-controls button {font-size:12px;min-height:44px;padding:3px;border-radius:6px}
+.tsc-trail .tsc-trail-controls button:nth-child(2) {color:#0d222c;background:#82efc6}
+@media (orientation:landscape) and (max-height:450px){
+ .tsc.tsc-royale .tsc-royale-sprint {bottom:0;left:calc(100% + 8px)}
+ .tsc.tsc-royale.is-left-handed .tsc-royale-sprint {left:auto;right:calc(100% + 8px)}
+}
+@media (min-width:660px) and (max-height:670px){
+ .tsc-royale .tsc-recap-card:has(.tsc-trail-player) {
+  width:min(100%,690px);grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);
+  padding:10px;gap:5px 12px;align-items:center;
+ }
+ .tsc-royale .tsc-trail:has(.tsc-trail-player) {grid-column:2;grid-row:1 / span 8}
+ .tsc-trail-view svg {max-height:clamp(120px,36dvh,186px)}
+ .tsc-trail-stats {line-height:1.25}
+ .tsc-trail-view {grid-template-columns:minmax(0,1fr) 39%}
+ .tsc-trail-player {padding:6px}
+}
