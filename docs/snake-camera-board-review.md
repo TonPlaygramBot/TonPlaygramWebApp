@@ -18,6 +18,14 @@ The release sound is scheduled 1,040 ms after the start. The die settles at 2,14
 
 Local turns use the game’s reverse order. A six or a bonus that preserves ownership skips the pass. Online the confirmed turn or state snapshot determines the destination after remapping the seats to the local view. A predicted receiver is only a hint. Back-to-back server rolls wait for the handoff, and duplicate turn updates do not replay it. The turn panel and die tap stay locked until the receiver gets the die.
 
+## Reading the pyramid
+
+Tap a square in either camera view to see its number, its occupants and any route or reward. Both ends of a jump light up together. Tap the same tile again to clear it. The preview also clears after 3.6 seconds or when the turn, camera or move changes. Moving the camera and pinching to zoom leave the game state untouched.
+
+A green upward triangle marks a climb, a red downward triangle marks a slide, and a gold die marks a single-use bonus. The existing label textures carry these symbols. Spending a bonus updates its texture in place. Online play uses the room's rewards, even if there are none. A late HTTP response cannot put a spent reward back on the board after a live update.
+
+The route readout also appears automatically while a pawn rides a snake or ladder. Pawn travel follows distance along the visible curve, with a smooth lift and landing. The height of an entry hop depends on the distance from the player's chair. Reduced motion keeps the short transition without the arc or climbing motion.
+
 ## Verification
 
 Run `npm run test:snake --prefix webapp -- --maxWorkers=1 --minWorkers=1` and `node --test test/snake*node.mjs`. Geometry checks use Three.js meshes, the default felt outline, actual Turi and opponent rigs, and portrait camera projections. Imported furniture may have different cushion profiles. Check unusual models visually before treating the bounding-box fit as exact.

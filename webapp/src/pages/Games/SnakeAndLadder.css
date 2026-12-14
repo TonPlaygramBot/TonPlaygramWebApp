@@ -23,3 +23,39 @@
   font: 800 19px/1.35 system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
 }
+
+.snake-tile-guide {
+  position: absolute;
+  z-index: 2;
+  top: max(3.35rem, calc(env(safe-area-inset-top) + 2.75rem));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: min(72vw, 310px);
+  padding: 6px 11px;
+  pointer-events: none;
+  color: #fff;
+  background: #081524f2;
+  border: 1px solid var(--cue-color);
+  border-radius: 12px;
+  box-shadow: 0 4px 15px #0006;
+  font: 650 13px/1.25 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.snake-tile-guide span {
+  color: var(--cue-color);
+  font-size: 11px;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+.snake-tile-guide strong { font-size: 16px; }
+.snake-tile-guide small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: #deebf4;
+}

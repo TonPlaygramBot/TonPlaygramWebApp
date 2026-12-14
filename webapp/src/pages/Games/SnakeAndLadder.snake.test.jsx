@@ -20,7 +20,7 @@ vi.mock('../../utils/api.js', async (original) => ({ ...(await original()),
   getProfileByAccount: async () => ({}), pingOnline: async () => ({}), unseatTable: async () => ({}),
   depositAccount: async (...args) => { testState.deposits.push(args); return {}; },
   addTransaction: async () => ({}),
-  getSnakeBoard: async () => ({ snakes: { 9: 2 }, ladders: { 3: 8 }, diceCells: {} })
+  getSnakeBoard: vi.fn(async () => ({ snakes: { 9: 2 }, ladders: { 3: 8 }, diceCells: {} }))
 }));
 vi.mock('../../components/SnakeBoard3D.jsx', () => ({ default: (props) => {
   testState.board = props;
@@ -427,4 +427,36 @@ it('passes a missed local entry in local turn order after displaying its face', 
   await act(async () => vi.advanceTimersByTimeAsync(5));
   expect(testState.board.diceEvent).toMatchObject({phase:'pass',seatIndex:0,toSeat:3,values:[2]});
   expect(testState.board.currentTurn).toBe(3);
+});
+
+it('renders only authoritative bonus stamps online and removes spent bonuses without changing the turn', async () => {
+  window.history.replaceState({}, '', '/games/snake?table=snake-2&capacity=2');
+  await act(async () => root.render(<BrowserRouter><SnakeAndLadder /></BrowserRouter>));
+  expect(testState.board.diceCells).toEqual({});
+  await emit('snakeState', {
+    status: 'playing', roomId: 'snake-2', currentPlayerId: 'p1', maxPlayers: 2,
+    snakes: { 9: 2 }, ladders: { 3: 8 }, diceCells: { 8: '2' },
+    players: [{ playerId: 'p1', name: 'You', position: 1 }, { playerId: 'p2', name: 'Ada', position: 7 }]
+  });
+  expect(testState.board.diceCells).toEqual({ 8: 2 });
+  expect(testState.board.players.map(p => p.name)).toEqual(['You', 'Ada']);
+  await emit('diceCellsUpdate', { diceCells: {} });
+  expect(testState.board.diceCells).toEqual({});
+  expect(testState.board.currentTurn).toBe(0);
+  expect(testState.board.players.map(p => p.position)).toEqual([1, 7]);
+  expect(testState.board.diceEvent).toBeFalsy();
+});
+
+it('does not restore a spent reward or obsolete route when HTTP finishes behind the socket', async () => {
+  const { getSnakeBoard } = await import('../../utils/api.js');
+  let completeRequest;
+  getSnakeBoard.mockReturnValueOnce(new Promise(resolve => { completeRequest = resolve; }));
+  window.history.replaceState({}, '', '/games/snake?table=snake-2&capacity=2');
+  await act(async () => root.render(<BrowserRouter><SnakeAndLadder /></BrowserRouter>));
+  await emit('boardData', { snakes: { 12: 7 }, ladders: { 4: 9 }, diceCells: { 9: 1 } });
+  await emit('diceCellsUpdate', { diceCells: {} });
+  await act(async () => completeRequest({ snakes: {}, ladders: {}, diceCells: { 9: 1 } }));
+  expect(testState.board.diceCells).toEqual({});
+  expect(testState.board.snakes).toEqual({ 12: 7 });
+  expect(testState.board.ladders).toEqual({ 4: 9 });
 });
