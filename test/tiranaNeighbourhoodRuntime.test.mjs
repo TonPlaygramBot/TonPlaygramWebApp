@@ -19,7 +19,7 @@ globalThis.Image=class { set src(_value){} };
 // Keep the headless canvas compatible with the shared sign atlas and its
 // scaled text, icons and measured captions. Geometry assertions use real GLTF.
 globalThis.document={createElement:()=>({width:0,height:0,getContext:()=>({
- fillRect(){},fillText(){},strokeRect(){},arc(){},ellipse(){},beginPath(){},
+ fillRect(){},fillText(){},strokeText(){},strokeRect(){},arc(){},ellipse(){},beginPath(){},
  closePath(){},bezierCurveTo(){},rect(){},clip(){},lineTo(){},moveTo(){},
  fill(){},stroke(){},drawImage(){},scale(){},save(){},translate(){},rotate(){},restore(){},
  measureText(text){return {width:text.length*12}}

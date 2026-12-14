@@ -1,4 +1,4 @@
-import React, { Suspense, useMemo } from 'react';
+import React, { useMemo } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { TonConnectUIProvider } from '@tonconnect/ui-react';
 
@@ -25,6 +25,7 @@ import SocialPostDetails from './pages/SocialPostDetails.jsx';
 import LegalPage from './pages/LegalPage.jsx';
 import DeleteAccount from './pages/DeleteAccount.jsx';
 import Layout from './components/Layout.jsx';
+import GameRouteBoundary from './components/GameRouteBoundary.jsx';
 import BackNavigationProvider from './components/BackNavigationProvider.jsx';
 import TonConnectSync from './components/TonConnectSync.jsx';
 import GameLiveAvatarOverlay from './components/GameLiveAvatarOverlay.jsx';
@@ -202,11 +203,7 @@ export default function App() {
       >
         <TonConnectSync />
         <Layout>
-          <Suspense
-            fallback={
-              <div className="p-4 text-center">Loading TonPlaygram…</div>
-            }
-          >
+          <GameRouteBoundary>
             <Routes>
               <Route path="/" element={<Home />} />
               <Route path="/presale" element={<Presale />} />
@@ -497,7 +494,7 @@ export default function App() {
                 element={<StoreThumbnailStudioPoolRoyale />}
               />
             </Routes>
-          </Suspense>
+          </GameRouteBoundary>
         </Layout>
       </TonConnectUIProvider>
       </BackNavigationProvider>

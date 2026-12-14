@@ -13,7 +13,7 @@ import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {surfaceGeometry} from '../tirana-environment/riverGeometry';
 import {roadBendCaps,roadRing,splitRoadCells,type Road} from '../tirana-environment/roadSurfaceCore.mjs';
 import {asphaltFinish,ASPHALT_WEAR_GLSL,streetWearBands,warpAsphaltUV} from '../tirana-environment/asphaltWear.mjs';
-import {alignPavement,grassMedian,pavementFinish,PAVEMENT_FINISH_GLSL} from '../tirana-environment/pavementFinish.mjs';
+import {alignPavement,grassMedian,pavementFinish,pathAggregate,PAVEMENT_FINISH_GLSL} from '../tirana-environment/pavementFinish.mjs';
 import {URBAN_ASPHALT} from '../tirana-environment/urbanDaylight.mjs';
 import {pavingCell,prepareRoadSurfaceIndex} from '../tirana-environment/roadSurfaceRegistry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -72,7 +72,25 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
      if(style>18.5 && style<21.5){
       if(style>19.5 && style<20.5){
        float grain=urbanMottle(metres*3.9);
-       return ${pavement?'vec3(1.16,.97,.71)':'vec3(1.67,1.35,1.04)'}*(.88+.24*grain);
+       ${pavement?`
+       float code=vCorridorMaterial.y;
+       bool soil=code<63., gravel=code>158., fine=code>222.;
+       vec3 bed=soil?vec3(.92,.745,.56):gravel?vec3(1.21,1.19,1.14):vec3(1.16,.97,.71);
+       float variation=.83+.34*grain;
+       // Small irregular facets register at walking distance, disappearing
+       // before the pixel footprint is wide enough to shimmer at speed.
+       float scale=fine?32.:gravel?14.:21.;
+       if(pixel*scale<.54){
+        vec2 uv=mat2(.8,.6,-.6,.8)*metres*scale;
+        vec2 seed=fract(floor(uv)*mat2(.167,.821,-.713,.369));
+        vec2 d=fract(uv)-.5-.39*(seed-.5);
+        d.y+=.32*d.x;
+        float fleck=1.-smoothstep(.10,.29,length(d));
+        float facet=fract(dot(seed,vec2(7.17,19.47)))-.5+.87*d.y;
+        variation+=fleck*facet*(gravel?1.08:.61)*(1.-smoothstep(.07,.54,pixel*scale));
+       }
+       return bed*variation;
+       `:'return vec3(1.67,1.35,1.04)*(.88+.24*grain);'}
       }
       bool pavers=style>20.5;
       vec2 bond=stoneBond(metres,metresAA,pavers?vec2(.34,.18):vec2(1.65,1.12),pavers ? .5 : 0.);
@@ -290,7 +308,7 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
     }
     float weathering=urbanMottle(vUrbanSurface);
     ${pavement?`vec2 tilePoint=vPaving.z>.5 && vPaving.z<1.5 ? vec2(vPaving.x,vCorridorMaterial.y/48.-.352) : vUrbanSurface;
-    bool untiled=(surfaceId>25.5&&surfaceId<26.5)||(surfaceId>28.5&&surfaceId<29.5);
+    bool untiled=(surfaceId>19.5&&surfaceId<20.5)||(surfaceId>25.5&&surfaceId<26.5)||(surfaceId>28.5&&surfaceId<29.5);
     vec2 pavementTilt;
     vec3 tone=tiranaPavingEdge(urbanCorridorTone(tilePoint),vPaving.xy,vPaving.z,vCorridorMaterial.y/48.,pavementTilt);
     vec2 footprint=fwidth(tilePoint);
@@ -315,7 +333,7 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
    shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',`vec3 pavementUp=normal;
     #include <normal_fragment_maps>
     #ifdef USE_NORMALMAP_TANGENTSPACE
-     if(surfaceId>25.5)normal=mix(normal,pavementUp,untiled?1.:.74);
+     if(untiled||surfaceId>25.5)normal=mix(normal,pavementUp,untiled?1.:.74);
      normal=normalize(normal+tbn*vec3(pavementTilt,0.));
     #endif`).replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
     if(untiled)roughnessFactor=roughness;`);
@@ -343,7 +361,7 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
    shader.fragmentShader=warpAsphaltUV(shader.fragmentShader,T.ShaderChunk,'vUrbanSurface','vStreetBands');
   }
  };
- material.customProgramCacheKey=()=> `tirana-shared-street-weathering-v13-${pavement?'pavement':'asphalt'}`;
+ material.customProgramCacheKey=()=> `tirana-shared-street-weathering-v14-${pavement?'pavement':'asphalt'}`;
 }
 
 /** One surface owner for the complete city. Cheap asphalt reaches the horizon;
@@ -500,7 +518,7 @@ export class UrbanRoadCells {
      const record=roads[index],ring=roadRing(record,record.w,.06,this.bends);
      const r=reviewedSurface(record),style=streetSurfaceStyle(r);
      if(ring){const positions=r.walk?walk:drive,y=r.bridge?.16:r.walk?.071:.09;
-      const lateral=streetProjection(r,style);
+      const lateral=r.walk&&style===20?pathAggregate(r):streetProjection(r,style);
       const packedStyle=r.walk?pavementFinish(r,style):asphaltFinish(r,style)+32*streetWearBands(r,style);
       if(ring.every(p=>urbanDistance(p[0],p[1])===0)){
        const batch=r.walk?path:road;
@@ -582,9 +600,10 @@ export class UrbanRoadCells {
     if(raised&&projection)sides.add(geometry,r.w,projection);
     const pos=geometry.getAttribute('position'),styles=new Uint8Array(pos.count*2);
     const style=pavementFinish(r,base,right),grass=style===29&&grassMedian(r,right);
+    const aggregate=r.walk&&style===20?pathAggregate(r):undefined;
     for(let v=0;v<pos.count;v++){
      styles[2*v]=style;
-     let encoded=127;
+     let encoded=127+127*(aggregate?.bias??0);
      if(projection){
       const u=pos.getX(v)*projection.x+pos.getZ(v)*projection.z+projection.bias;
       encoded=r.walk?127+127*u:Math.min(127,24*r.w*(Math.abs(u)-1));

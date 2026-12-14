@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {expect,it,vi,afterEach} from 'vitest';
 import * as T from 'three';
-import {shopOpen,weeklyIntervals,weekMinute,shutterTravel} from './retailClock';
+import {shopOpen,weeklyIntervals,weekMinute,shutterTravel,signPower} from './retailClock';
 import {doorHours,schedules} from './shopHours';
 import {ShopLettering} from './ShopLettering';
 import {ProjectingSigns,projectingSign} from './ProjectingSigns';
@@ -106,4 +106,13 @@ it('moves shutters only in the minute before an actual change, including overnig
  const bike={...cafe,kind:'shop',shop:'bicycle'};
  expect(projectingSign(bike,windowPlan(bike),false)?.slot).toBe(16);
  expect(projectingSign({...bike,shallowMount:true},windowPlan(bike),false)).toBeUndefined();
+});
+
+it('dims the emissive sign with its shutter and leaves unrecorded hours alone',()=>{
+ expect(signPower(undefined,0)).toBe(1);
+ expect(signPower(true,0)).toBe(1);
+ expect(signPower(false,0)).toBeCloseTo(.06);
+ for(const t of [0,.25,.5,.75,1]){
+  expect(signPower(false,t)).toBeCloseTo(signPower(true,1-t));
+ }
 });

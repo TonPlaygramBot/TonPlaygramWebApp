@@ -9,6 +9,7 @@ import * as royaleStarter from '../webapp/src/games/tiranastreets-november/battl
 import * as startingLoadout from '../webapp/src/games/tiranastreets-november/startingLoadout.mjs';
 import * as engine from '../webapp/src/games/tiranastreets-november/shared/engine.mjs';
 import * as simulation from '../webapp/src/games/tiranastreets-november/street-career/StreetSimulation.mjs';
+import * as careerStorage from '../webapp/src/games/tiranastreets-november/street-career/careerStorage.mjs';
 import {LANA_WALK_STOPS} from '../webapp/src/games/tiranastreets-november/street-career/lanaBridgeWalk.mjs';
 import * as mapCore from '../webapp/src/games/tiranastreets-november/map/mapCore.mjs';
 import * as world from '../webapp/src/games/tiranastreets-november/shared/world.mjs';
@@ -29,6 +30,7 @@ function loadRuntime(){
     '../battle-royale/royaleStarter.mjs':royaleStarter,
     '../shared/engine.mjs':engine,
     './StreetSimulation.mjs':simulation,
+    './careerStorage.mjs':careerStorage,
     './campaignCore.mjs':{createCampaign:()=>({
       load:()=>({completed:[],loadout:{inventory:{}}}),apply:noop,abandon:p=>p,saveExplore:p=>p
     })},
@@ -69,6 +71,23 @@ function atObservation(runtime,point){
 }
 
 const atFirstObservation=runtime=>atObservation(runtime,LANA_WALK_STOPS[0]);
+
+test('a framing reset keeps the current heading and only applies to a running city',()=>{
+  const runtime=new (loadRuntime())({},noop);
+  const renderer=runtime.renderer;
+  renderer.yaw=1.42;
+  renderer.pitch=-.8;
+  runtime.ready=true;
+  for(const flag of ['paused','graphicsError','disposed']){
+    runtime[flag]=true;
+    runtime.levelCamera();
+    assert.equal(renderer.pitch,-.8);
+    runtime[flag]=false;
+  }
+  runtime.levelCamera();
+  assert.equal(renderer.pitch,0);
+  assert.equal(renderer.yaw,1.42);
+});
 
 test('the actual runtime never enables the Lana prompt on preview mount or full-world replacement',()=>{
   const Runtime=loadRuntime();

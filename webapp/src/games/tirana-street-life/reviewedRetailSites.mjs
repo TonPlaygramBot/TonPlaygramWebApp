@@ -18,3 +18,15 @@ export function reviewedRetailSites(sites){
  }
  return result;
 }
+
+// Some places also survive in the original neighbourhood POI layer.
+// Withholding a façade for geometry reasons does not retire the tenant.
+const retired=new Map();
+for(const [id,,name,,,,,patch,,reasons] of retailReview){
+ if(!patch&&reasons.some(r=>r==='tenant-moved'||r==='absent-in-extract'||r==='duplicate-trade')){
+  retired.set(id.match(/(?:node|way|relation)\/\d+$/)?.[0]??id,name);
+ }
+}
+export function retiredShopPlace(place){
+ return !!place.id&&retired.get(place.id)===place.name;
+}

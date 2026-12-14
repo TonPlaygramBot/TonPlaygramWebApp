@@ -1,5 +1,6 @@
 /* Match controls share the career safe-area insets and handedness. */
-.tsc.tsc-royale > .tsc-header {grid-template-columns:minmax(0,1fr) auto}
+/* The title flexes while camera, map and leave keep their touch sizes. */
+.tsc.tsc-royale > .tsc-header {display:flex}
 .tsc.tsc-royale > .tsc-header > button {min-height:44px;pointer-events:auto}
 .tsc.tsc-royale .tsc-royale-sprint {
  position:absolute;bottom:calc(100% + 8px);left:0;width:100%;min-height:50px;

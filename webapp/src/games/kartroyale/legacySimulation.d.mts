@@ -1,6 +1,6 @@
 export interface Input {
   useItem?: boolean;
-  aiRecovery?:{x:number;z:number;yaw:number;index:number}|null;
+  aiRecovery?:{x:number;z:number;yaw:number;index:number;lane?:number}|null;
   aiLane?: number;
   aiPassLane?: number;
   aiPassUntil?: number;

@@ -176,6 +176,21 @@ it('keeps keyboard driving and Escape pause available after using the HUD', asyn
   expect(harness.game.input.throttle).not.toBe(true);
 });
 
+it('shows the closest active rival and disables recovery while the kart is unavailable',async()=>{
+  await press(host.querySelector('.sc-cta'));
+  const update=async(patch={})=>act(async()=>harness.frame({
+    time:10,playerId:'you',racers:[{id:'you',...patch}],
+    rivals:[{name:'Leader',meters:45,ahead:true},{player:true,meters:0},{name:'Chaser',meters:6,ahead:false}]
+  }));
+  await update();
+  expect(host.querySelector('.sc-drive-line').textContent).toContain('Chaser · 6 m back');
+  expect(label('Recover kart').disabled).toBe(false);
+  for(const state of [{waterRecovery:1},{disconnected:true},{finished:true},{recoveryAt:9}]){
+    await update(state);
+    expect(label('Recover kart').disabled).toBe(true);
+  }
+});
+
 it('browses City Cup, races for a live goal, and resumes the correct independent round', async()=>{
   await press(host.querySelectorAll('.sc-series button')[2]);
   expect(host.querySelectorAll('.sc-stages article')).toHaveLength(6);

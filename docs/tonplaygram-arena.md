@@ -149,3 +149,70 @@ Twelve WebGL hosts supply a small `readout(show)` callback. It reads the current
 - Domino and Murlan show the active seat and remaining hand size. Texas Hold’em shows the hand number and stage. The panels receive no card identities.
 
 The renderer skips canvas painting and texture upload for unchanged values. While all score strips are outside the submitted ranges, the callback waits. It reads current scores before the first returning frame. The callback shares the existing render and disposal hooks. Run `npm run test:navigation --prefix webapp -- arenaReadout tonPlayGramArena` to check seat mapping, replay, scoring, cached draws, hidden arenas and cleanup.
+
+## Mobile rendering and input
+
+Texas Hold’em, Murlan, Ludo, Chess, Air Hockey, Pool and Snooker use
+`createArenaFramePacer` to retain fractional display intervals across draws.
+A return value of zero draws the first frame. A return value of `null` skips
+the draw. A long pause discards excess elapsed time. Pool and Snooker run
+physics and network updates independently of the drawing cap and use a fresh
+clock for each replay.
+
+With ten seconds of synthetic 90 Hz callbacks and a 60 fps cap, the previous
+elapsed-time threshold allowed 450 draws and the deadline scheduler allows
+600. At 120 Hz with a 90 fps cap the respective counts are 600 and 900.
+These counts measure scheduling only. Device frame rates depend on the cost
+of each frame.
+
+The arena restores its GPU reflection texture when WebGL returns, preserving
+the current game, spectators and any environment replacement made by the host.
+Three releases the arena's GL handles during the loss event, before a new
+context can receive invalid deletion calls. The canvas pixels, pending logo
+decode and CPU geometry survive. In a local Chromium SwiftShader run with
+`WEBGL_lose_context`, the Snooker Royal arena kept 240 seats and its score.
+After restoring the context and again after disposal, `getError()` returned
+`NO_ERROR`. A failed lighting bake leaves the host lighting in place. On a real device,
+check glossy rails and pieces before and after a context loss and verify that
+the active turn survives. Games that remount on loss retain their own reset
+policy.
+
+Ludo claims a board press before OrbitControls and releases the camera on
+pointer cancellation, focus loss or page hide. Chess and Four in Row commit
+a tap on release. The focused checks run with these commands.
+
+```sh
+node --test --test-isolation=none test/arenaFramePacer.node.mjs test/ludoBoardGestures.node.mjs
+npm run test:navigation --prefix webapp -- games/shared/tonPlayGramArena games/shared/arena boardPointer fourInRowPointer
+```
+
+## Audience attention during play
+
+The optional `focusObject` callback supplies the public object currently visible
+on the playing surface. The arena samples its world transform at most once per
+24 Hz crowd tick, in the same coordinates as the audience. Each head turns
+according to the seat, eye height and one of three easing times. The original
+instanced mesh, portrait atlas, applause animation and joint upload are reused.
+Hidden and detached objects release the audience's attention. Reduced motion
+leaves the spectator poses stationary and skips the callback.
+
+| Game | What the spectators follow |
+| --- | --- |
+| Air Hockey | Puck |
+| Pool Royale and Snooker Royal | Cue ball |
+| Texas Hold’em | Active seat marker |
+| Murlan Royale and Domino Royal | Played card or domino during placement |
+| Chess Battle Royal and Checkers Battle Royal | Last chess piece or checker in motion |
+| Four in Row Royal | Falling chip |
+| Ludo Battle Royal | Moving token or die |
+| Snake & Ladder | Sliding token or first die |
+
+Checkers now shares the fractional frame scheduler. The landing particles
+use their starting point and the elapsed fraction of their lifetime, so the
+same move on a slow display travels the same distance as on a fast one.
+
+For a local WebGL inspection the shared venue was rendered from a fixed
+960 × 648 spectator camera with a separate focus marker at cue-ball height.
+Both revisions drew 30 of 240 fans in the near view, with six calls for
+the venue. This comparison covers the isolated arena. It does not measure
+full-game performance on a phone.

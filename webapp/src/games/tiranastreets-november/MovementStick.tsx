@@ -26,8 +26,7 @@ export function MovementStick(props:Props){
     return()=>{window.removeEventListener('blur',reset);document.removeEventListener('visibilitychange',hidden);reset();};
   },[]);
   useEffect(()=>{if(props.disabled)reset();},[props.disabled]);
-  // Revolucion's fixed thumb pads can cache their screen rect for a drag.
-  // Career and Battle Royale retain their per-event layout and claims.
+  // Fixed thumb pads cache their rect until the viewport or layout changes.
   useEffect(()=>{
     if(!props.fastInput)return;
     const invalidate=()=>{bounds.current=null;};
@@ -50,7 +49,7 @@ export function MovementStick(props:Props){
     if(fast && bounds.current && !isNewSample(last.current,e))return;
     const rect=fast && bounds.current ? bounds.current : surface.current.getBoundingClientRect();
     if(fast){
-      bounds.current=rect;
+      bounds.current=rect.width>0&&rect.height>0?rect:null;
       last.current.x=e.clientX;
       last.current.y=e.clientY;
       last.current.stamp=e.timeStamp;

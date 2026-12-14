@@ -4,8 +4,9 @@ const gamesCatalog = [
     route: '/games/tabletennisroyal/lobby',
     slug: 'tabletennisroyal',
     image: '/assets/icons/table-tennis-royal.svg',
+    modes: ['Career drills', 'Return Lab'],
     description:
-      'Spin rallies, arcade training drills and TPG online matches.'
+      'Human players, spin rallies, a career tour and TPG online matches.'
   },
   {
     name: 'Tennis Royal',
@@ -22,8 +23,7 @@ const gamesCatalog = [
     badge: 'Beta',
     modes: ['VS AI', 'TPG Multiplayer', 'Local Career'],
     launchLabel: 'Enter Racing Lobby',
-    description:
-      'Enter your racing lobby for TPG matchmaking, private races, free AI races and a local circuit career with earned loadouts.'
+    description: 'Race friends or AI on city circuits.'
   },
   {
     name: 'Tirana 27',
@@ -35,7 +35,7 @@ const gamesCatalog = [
     offlinePack: false,
     modes: ['Local 3D Free Roam', 'Revolucion'],
     launchLabel: 'Explore Tirana',
-    description: 'Explore Tirana on foot or by car, or lead Turi’s march in Revolucion.'
+    description: 'Career, Battle Royale and Revolucion.'
   },
   {
     name: "Texas Hold'em",

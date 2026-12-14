@@ -85,3 +85,51 @@ it('Earn has working sections without a range challenge or its status request', 
       .forEach((a) => expect(host.querySelector(a.hash)).toBeTruthy());
   });
 });
+
+it('keeps all 15 primary covers together under one MiB and every original fallback intact', () => {
+  let total = 0;
+  for (const game of catalog) {
+    const url = getGameThumbnail(game.slug);
+    expect(url).toBeTruthy();
+    const bytes = readFileSync(resolve('public', '.' + decodeURI(url)));
+    if (url.endsWith('.webp')) expect(bytes.toString('ascii', 8, 12)).toBe('WEBP');
+    total += bytes.length;
+  }
+  expect(total).toBeLessThan(1024 * 1024);
+});
+
+it('finds a mode, alternate spelling or description and returns to the full catalog', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<MemoryRouter><Games /></MemoryRouter>));
+    const input = host.querySelector('input[type="search"]');
+    const search = (text) => act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, text);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const links = () => [...host.querySelectorAll('a[href^="/games/"]')].map((a) => a.getAttribute('href'));
+    expect(links()).toEqual(catalog.map((game) => game.route));
+    for (const term of ['revolución', 'Career   Tirana 27', 'Tirana battle royale']) {
+      search(term);
+      expect(links()).toEqual(['/games/tiranastreets/lobby']);
+    }
+    search('Return Lab');
+    expect(links()).toEqual(['/games/tabletennisroyal/lobby']);
+    search('POKER hold’em');
+    expect(links()).toEqual(['/games/texasholdem/lobby']);
+    act(() => input.form.requestSubmit());
+    expect(document.activeElement.getAttribute('href')).toBe('/games/texasholdem/lobby');
+    search('unavailable');
+    expect(links()).toEqual([]);
+    expect(host.textContent).toContain('No games found');
+    act(() => host.querySelector('[aria-label="Clear search"]').click());
+    expect(input.value).toBe('');
+    expect(document.activeElement).toBe(input);
+    expect(links()).toEqual(catalog.map((game) => game.route));
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});

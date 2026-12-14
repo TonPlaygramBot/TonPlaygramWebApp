@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { installTonPlayGramArena } from '../games/shared/tonPlayGramArena.js';
+import { createArenaFramePacer } from '../games/shared/arenaFramePacer.js';
 import { bombSound } from '../assets/coreSoundData.js';
 import GiftPopup from './GiftPopup.jsx';
 import { giftSounds } from '../utils/giftSounds.js';
@@ -392,7 +393,6 @@ export default function AirHockey3D({
     pixelRatioScale: initialProfile.pixelRatioScale ?? RENDER_PIXEL_RATIO_SCALE
   });
   const lastFrameTimeRef = useRef(0);
-  const frameAccumulatorRef = useRef(0);
   const physicsAccumulatorRef = useRef(0);
   const selectionsRef = useRef(selections);
   const chatAvatar = useMemo(() => getAvatarUrl(player.avatar), [player.avatar]);
@@ -594,7 +594,6 @@ export default function AirHockey3D({
       pixelRatioScale: profile.pixelRatioScale ?? RENDER_PIXEL_RATIO_SCALE
     };
     lastFrameTimeRef.current = 0;
-    frameAccumulatorRef.current = 0;
     updateRendererSettings();
   }, [activeGraphicsOption, updateRendererSettings]);
 
@@ -1094,6 +1093,7 @@ export default function AirHockey3D({
       // to its fitted feet without changing the table or pointer plane.
       const fittedSize = model.table.boundingBox.getSize(new THREE.Vector3());
       venue = installTonPlayGramArena(scene, renderer, {
+        focusObject: () => puck,
         game: 'Air Hockey',
         readout(show) {
           const { left, right } = scoreRef.current;
@@ -1352,26 +1352,24 @@ export default function AirHockey3D({
     reset(false, false);
     fitCameraToTable();
 
-    const tick = (timestamp = performance.now()) => {
+    const frames = createArenaFramePacer();
+    const tick = (timestamp) => {
       if (lastFrameTimeRef.current === 0) {
+        frames.reset();
         lastFrameTimeRef.current = timestamp;
-        frameAccumulatorRef.current = 0;
       }
 
       const elapsedMs = Math.min(100, timestamp - lastFrameTimeRef.current);
       lastFrameTimeRef.current = timestamp;
-      frameAccumulatorRef.current += elapsedMs;
       physicsAccumulatorRef.current = Math.min(
         AIR_HOCKEY_FIXED_STEP_SECONDS * AIR_HOCKEY_MAX_PHYSICS_STEPS,
         physicsAccumulatorRef.current + elapsedMs / 1000
       );
       const targetInterval = renderSettingsRef.current.targetFrameIntervalMs || 16.67;
-      if (frameAccumulatorRef.current < targetInterval * 0.92) {
+      if (frames.take(timestamp, targetInterval) === null) {
         raf.current = requestAnimationFrame(tick);
         return;
       }
-
-      frameAccumulatorRef.current = Math.max(0, frameAccumulatorRef.current - targetInterval);
 
       if (!modelLoaded) {
         physicsAccumulatorRef.current = 0;
@@ -1463,7 +1461,7 @@ export default function AirHockey3D({
       }
     };
 
-    tick();
+    raf.current = requestAnimationFrame(tick);
 
     const onResize = () => {
       fitCameraToTable();
@@ -1488,7 +1486,6 @@ export default function AirHockey3D({
       renderer.domElement.removeEventListener('pointermove', onMove);
       rendererRef.current = null;
       lastFrameTimeRef.current = 0;
-      frameAccumulatorRef.current = 0;
       physicsAccumulatorRef.current = 0;
       Object.keys(audioRef.current).forEach((key) => {
         const audio = audioRef.current[key];

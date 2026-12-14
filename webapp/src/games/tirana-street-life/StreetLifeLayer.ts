@@ -1,5 +1,6 @@
 import {retailCapacity,uploadRetailBatch} from './retailBatches';
 import {reviewedRetailSites} from './reviewedRetailSites.mjs';
+import {finishShop,paintShopFace,type ShopFace} from './ReviewedShopFinish';
 import {finishNineShop,paintNineSign,signSlots} from './NineShopFinish';
 import {kavajeShops,nineShops} from './nineShops';
 import {ShopAwnings} from './ShopAwnings';
@@ -11,7 +12,7 @@ import {todiVenues,kingsTrim} from './todiVenues.mjs';
 import {drawTodiSign} from './todiSigns';
 import {CoffeeCounterLayer} from './CoffeeCounterLayer';
 import {coffeeCounters,counterTrim,type Counter} from './coffeeCounters.mjs';
-import {shopOpen,weekMinute,shutterTravel} from './retailClock';
+import {shopOpen,weekMinute,shutterTravel,signPower} from './retailClock';
 import {ShopWindowLayer} from './ShopWindowLayer';
 import {shopTrim,windowPlan, type WindowPlan} from './shopWindows.mjs';
 import {reviewedMyslymModels} from './reviewedMyslymFronts.mjs';
@@ -40,7 +41,7 @@ import * as T from 'three';
 import {signReferenceFor,referencedAdvertising,SIGN_REFERENCES} from './signReferences.mjs';
 import {loadBrandArtwork} from './brandArtworkCache';
 import {STREET_LIFE,type StreetLifeData,type Storefront} from './registry.mjs';
-import {buildStreetModel,nearbyIndex,type StreetPart,type StreetSign} from './streetModels.mjs';
+import {buildStreetModel,nearbyIndex,type StreetPart} from './streetModels.mjs';
 import {reviewedPetroFrontage} from './reviewedPetroFrontage.mjs';
 import {drawCentralLines} from './transitDiagram';
 import {centralTrim,drawBusMark} from './centralShopfronts.mjs';
@@ -52,7 +53,7 @@ import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
 type Point={x:number;z:number};
 type Part=StreetPart & {barberFallback?:boolean};
-type Sign=StreetSign & {arcade?:string;brand?:string;caption?:string;plain?:boolean;frontage?:boolean;poster?:string;todiMark?:string};
+type Sign=ShopFace & {brand?:string;poster?:string;todiMark?:string};
 type TradeSign=NonNullable<ReturnType<typeof tradeSignFor>>;
 type Model=Point&{projecting?:ReturnType<typeof projectingSign>;cover?:Cover;clothVisible?:boolean;counter?:Counter;trim?:Part[];display?:WindowPlan;kit?:{name:string;width:number};tradeSign?:TradeSign;id:string;yaw:number;type:string;parts:Part[];signs:Sign[]};
 type Data=Pick<StreetLifeData,'storefronts'|'stops'|'fuel'|'advertising'>;
@@ -149,7 +150,10 @@ export class StreetLifeLayer {
     const store=type==='storefront' ? s as Storefront & {model?:string} : undefined;
     if(regionalMarketWidth){
      const market:Model=regionalMarketFrontage(s,regionalMarketWidth);
-     if (store) market.display=windowPlan(store,market.parts);
+     if (store) {
+       market.display=windowPlan(store,market.parts);
+       finishShop(store,market);
+     }
      models.push(market);
      regionalMarketCount++;
      continue;
@@ -205,6 +209,7 @@ export class StreetLifeLayer {
     }
     if(store&&!store.wallPlaque&&!this.labelsOnly&&!tradesOnly)model.cover=awningPlan(model,store);
     if(this.tradeSigns&&store&&!store.wallPlaque&&!isEntrance)finishNineShop(store,model);
+    if(store&&!tradesOnly&&!store.wallPlaque&&!isEntrance)finishShop(store,model,this.labelsOnly);
     if(this.projecting&&store&&!store.wallPlaque&&!store.lowGallery&&!model.tradeSign&&store.id!==LAGUNA_BOULEVARD_ID&&store.id!==BAR_WEST_ID)
       model.projecting=projectingSign(store,model.display,!!model.cover);
     models.push(model);
@@ -227,6 +232,7 @@ export class StreetLifeLayer {
    .map(s=>{
      const model:Model=arterialFrontageModel(s);
      model.cover=awningPlan(model,s);
+     finishShop(s,model);
      return model;
    });
   for(const model of models){
@@ -241,7 +247,7 @@ export class StreetLifeLayer {
   const signs:Sign[]=[],signIndex=new Map<string,number>();
   for(const sign of [...models,...arterial].flatMap<Sign>(m=>m.signs)){
    sign.brand=sign.plain?undefined:signReferenceFor(sign.text)?.id;
-   const key=JSON.stringify([sign.text,sign.arcade,sign.todiMark,sign.westMark,sign.busMark,sign.caption,sign.plain,sign.frontage,sign.bg,sign.fg,Math.round(sign.s[0]/sign.s[1]*10)]);
+   const key=JSON.stringify([sign.text,sign.arcade,sign.observed?.id,sign.fitted,sign.todiMark,sign.westMark,sign.busMark,sign.caption,sign.plain,sign.frontage,sign.bg,sign.fg,Math.round(sign.s[0]/sign.s[1]*10)]);
    if(!signIndex.has(key)){signIndex.set(key,signs.length);signs.push(sign);}
    sign.atlas=signIndex.get(key)!;
   }
@@ -266,6 +272,9 @@ export class StreetLifeLayer {
    const x=(slot%columns)*256,y=Math.floor(slot/columns)*48;
    ctx.fillStyle=s.bg;ctx.fillRect(x,y,256*span,48*span);ctx.fillStyle=s.fg;
    ctx.font='600 27px Arial';ctx.textAlign='center';ctx.textBaseline='middle';
+   if(s.observed||s.fitted){
+    ctx.save();ctx.translate(x,y);ctx.scale(span,span);paintShopFace(ctx,0,0,s);ctx.restore();return;
+   }
    if(s.arcade){ctx.save();ctx.translate(x,y);ctx.scale(span,span);paintNineSign(ctx,0,0,s);ctx.restore();return;}
    if(s.busMark){drawBusMark(ctx,x,y,s.bg,s.fg);return;}
    if(s.westMark){drawWestSign(ctx,x,y);return;}
@@ -346,11 +355,14 @@ export class StreetLifeLayer {
   this.signMaterial.userData.environmentLight='business';
   this.signMaterial.userData.nightIntensity=1.4;
   this.signMaterial.onBeforeCompile=shader=>{
-   shader.vertexShader='attribute vec4 instanceAtlas;\n'+shader.vertexShader;
-   shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv=vMapUv*instanceAtlas.zw+instanceAtlas.xy;\n#endif\n#ifdef USE_EMISSIVEMAP\nvEmissiveMapUv=vEmissiveMapUv*instanceAtlas.zw+instanceAtlas.xy;\n#endif');
+   shader.vertexShader='attribute vec4 instanceAtlas; attribute float instanceShopPower; varying float vShopPower;\n'+shader.vertexShader;
+   shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\nvShopPower=instanceShopPower;\n#ifdef USE_MAP\nvMapUv=vMapUv*instanceAtlas.zw+instanceAtlas.xy;\n#endif\n#ifdef USE_EMISSIVEMAP\nvEmissiveMapUv=vEmissiveMapUv*instanceAtlas.zw+instanceAtlas.xy;\n#endif');
+   shader.fragmentShader='varying float vShopPower;\n'+shader.fragmentShader.replace(
+    '#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance*=vShopPower;');
   };
-  this.signMaterial.customProgramCacheKey=()=> 'tirana-street-atlas-v1';
+  this.signMaterial.customProgramCacheKey=()=> 'tirana-street-atlas-v2';
   const geometry=new T.PlaneGeometry(1,1);geometry.setAttribute('instanceAtlas',new T.InstancedBufferAttribute(new Float32Array(384*4),4).setUsage(T.DynamicDrawUsage));
+  geometry.setAttribute('instanceShopPower',new T.InstancedBufferAttribute(new Float32Array(384),1).setUsage(T.DynamicDrawUsage));
   this.labels=new T.InstancedMesh(geometry,this.signMaterial,384);this.labels.count=0;this.labels.frustumCulled=false;this.labels.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(this.labels);
   this.near=nearbyIndex(models);if(arterial.length)this.nearArterial=nearbyIndex(arterial);
   this.group.userData={coffeeCounters:counters?.size??0,foodWindows,arterialFrontages:arterial.length,reviewedFrontages:reviewedFronts.length,storefronts:stores.length,stops:data.stops.length,fuel:data.fuel.length,authoredEntrances,regionalMarketCount,facadeBillboards:models.filter(m=>m.type==='facade-billboard').map(m=>FACADE_BILLBOARD_PROVENANCE.find(p=>p.id===m.id)),accuracy:'OSM locations and names; original approximate exteriors. Advertising locations authored.'};
@@ -438,6 +450,7 @@ export class StreetLifeLayer {
   if(this.surface)this.surface.count=0;
   if(this.awning)this.awning.count=0;
   this.cloth?.begin();
+  const power=this.labels.geometry.getAttribute('instanceShopPower') as T.InstancedBufferAttribute;
   const uv=this.labels.geometry.getAttribute('instanceAtlas') as T.InstancedBufferAttribute;
   if(this.west)this.west.visible=false;
   for(const model of selected){
@@ -445,6 +458,7 @@ export class StreetLifeLayer {
    const height=groundHeight(model.x,model.z)+.12;
    this.parent.position.set(model.x,height,model.z);this.parent.rotation.set(0,model.yaw,0);this.parent.updateMatrix();
    const open=model.display?shopOpen(model.id,this.retailMinute):undefined;
+   const travel=shutterTravel(model.id,this.retailMinute,open,this.minuteFraction);
    if(model.counter&&open!==false)this.counters?.add(model.counter,this.parent.matrix,distance,battery);
    if(model.display && (!model.kit || loadedKits?.has(model.kit.name))){
     // Blender inserts follow NeighbourhoodLayer's ground transform and scale.
@@ -454,8 +468,7 @@ export class StreetLifeLayer {
      this.parent.updateMatrix();
     }
     if(model.projecting)this.projecting?.add(model.projecting,this.parent.matrix,distance,battery,open);
-    this.windows?.add(model.display,this.parent.matrix,distance,battery,open,
-     shutterTravel(model.id,this.retailMinute,open,this.minuteFraction));
+    this.windows?.add(model.display,this.parent.matrix,distance,battery,open,travel);
     this.lettering?.add(model.id,model.display,this.parent.matrix,distance,battery,open);
     if(model.kit){
      this.parent.position.y=height;
@@ -507,6 +520,7 @@ export class StreetLifeLayer {
     else this.dummy.scale.fromArray(s.s);
     this.dummy.rotation.set(0,s.yaw,tile?.turned?Math.PI/2:0);this.dummy.updateMatrix();
     this.labels.setMatrixAt(n,this.dummy.matrix.premultiply(this.parent.matrix));
+    power.setX(n,s.poster?1:signPower(open,travel));
     if(tile)uv.setXYZW(n,...tile.uv);
     else {
      const u=this.posters.u/this.columns,v=this.posters.v/this.rows;
@@ -545,7 +559,7 @@ export class StreetLifeLayer {
   if(this.awning)uploadRetailBatch(this.awning);
   if(this.surface)uploadRetailBatch(this.surface,this.surface.geometry.getAttribute('instanceSurface') as T.InstancedBufferAttribute);
   this.meshes.forEach(m=>uploadRetailBatch(m));
-  uploadRetailBatch(this.labels,uv);
+  uploadRetailBatch(this.labels,uv,power);
  }
  retire(){this.dead=true;}
  dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.brandRequests.clear();this.requestedBrands.clear();this.group.removeFromParent();this.windows?.dispose();this.lettering?.dispose();this.counters?.dispose();this.tradeSigns?.dispose();this.outdoorCafes?.dispose();this.shopPaving?.dispose();

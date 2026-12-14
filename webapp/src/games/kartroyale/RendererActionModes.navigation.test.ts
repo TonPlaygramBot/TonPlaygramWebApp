@@ -458,3 +458,33 @@ it('upgrades a live kart without replaying an old impact or resetting the suspen
  advance(.10);
  expect(crash).toHaveBeenCalledTimes(1);
 });
+
+it('mounts the optional line on the live city sprint and hides it on a missed gate, rear view and exit',async()=>{
+ const {loadAliDemiAstirSprint}=await import('./aliDemiAstirSprint.mjs');
+ const {planCityBranchSprint}=await import('./cityBranchSprint.mjs');
+ const routes=loadAliDemiAstirSprint()!.routes,plan=planCityBranchSprint(routes)!;
+ // Skip the asset-heavy city collision bake. Keep the real mapped route,
+ // six drivers, HUD frame, step dispatch and instanced arrows.
+ game.branchCache={routes,plan,collisions:{move(){},recover(){}}};
+ game.decorateForkGate=()=>{};
+ game.startBranchSprint(routes);
+ game.setDrivingLine('full');
+ game.state='racing';game.countdown=0;
+ advance(.2);
+ const mesh=game.drivingLine.mesh;
+ expect(mesh.visible).toBe(true);
+ expect(mesh.count).toBeGreaterThan(0);
+ expect(mesh.count).toBeLessThanOrEqual(48);
+ expect(frame.mock.lastCall?.[0].openSprint.guide).toBeTruthy();
+ game.setRearView(true);advance(.15);
+ expect(mesh.visible).toBe(false);
+ game.setRearView(false);
+ const gate=plan.commonGates[0];
+ Object.assign(game.racers[0],{x:gate.x+gate.dx*3,z:gate.z+gate.dz*3});
+ advance(.2);
+ expect(mesh.visible).toBe(false);
+ expect(frame.mock.lastCall?.[0].openSprint.guide.label).toBe('Missed gate');
+ game.showGarage();
+ expect(game.drivingLine).toBeUndefined();
+ expect(mesh.parent).toBeNull();
+},60000);

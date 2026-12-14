@@ -50,3 +50,9 @@ export function shutterTravel(id:string,minute:number|undefined,open:boolean|und
  const t=Math.min(fraction,1);
  return t*t*(3-2*t);
 }
+
+// Keep the printed face visible in daylight. Only its backlight follows
+// the shutter, including the smooth transition on either side of midnight.
+export function signPower(open:boolean|undefined,travel:number){
+ return open===undefined?1:0.06+0.94*(open?1-travel:travel);
+}

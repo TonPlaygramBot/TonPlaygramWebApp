@@ -1,3 +1,4 @@
+import { bindBoardPointer } from '../../utils/boardPointer.mjs';
 import { ludoParkedWeaponLength } from '../../utils/ludoParkedWeaponScale.js';
 import { resolveLudoFirearmCameraPose, applyLudoCinematicPose, resolveLudoDiceCameraTarget, LUDO_CAMERA_PRESENTATION, resolveLudoBroadcastDuration } from '../../utils/ludoCameraPresentation';
 import { applyLudoSeatedHumanPose as applySeatedHumanPose, alignLudoHumanFeet as alignSeatedHumanFeetToGroundPlane } from '../../utils/ludoSeatedPose.js';
@@ -43,6 +44,7 @@ import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { arenaChairStyle, buildArenaChair } from '../../games/shared/arenaFurniture.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
+import { createArenaFramePacer } from '../../games/shared/arenaFramePacer.js';
 import { ludoReadout } from '../../games/shared/arenaReadout.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {
@@ -8873,9 +8875,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     const raycaster = new THREE.Raycaster();
 
     let cancelled = false;
-    let onPointerDown = null;
-    let onPointerMove = null;
-    let onPointerUp = null;
+    let releaseBoardGestures = null;
     let onResize = null;
 
   const setupScene = async () => {
@@ -9261,6 +9261,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
 
     arenaRef.current = {
       venue: installTonPlayGramArena(scene, renderer, {
+        focusObject: () => stateRef.current?.animation?.token ?? diceRef.current,
         readout: show => ludoReadout(show, stateRef.current, GOAL_PROGRESS),
         game: 'Ludo Battle Royal',
         radius: TABLE_RADIUS * 2.25,
@@ -9412,8 +9413,9 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       camera.lookAt(target);
     };
 
-    let pointerLocked = false;
-    onPointerDown = (event) => {
+    let controlsWereEnabled;
+    const onPointerDown = (event) => {
+      controlsWereEnabled = controls?.enabled;
       const { clientX, clientY } = event;
       if (clientX == null || clientY == null) return;
       let handled = attemptWeaponQuickSwap(clientX, clientY);
@@ -9424,10 +9426,9 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         handled = attemptDiceRoll(clientX, clientY);
       }
       if (handled) {
-        pointerLocked = true;
         if (controls) controls.enabled = false;
         event.preventDefault();
-        return;
+        return true;
       }
       if (
         LUDO_CAMERA_CUSTOM_LOOK_ENABLED &&
@@ -9443,9 +9444,11 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         // Freeze OrbitControls while using custom look so drag only rotates view
         // and never shifts/lifts camera position.
         controls.enabled = false;
+        return true;
       }
+      return false;
     };
-    onPointerMove = (event) => {
+    const onPointerMove = (event) => {
       const lookState = cameraLookStateRef.current;
       if (
         !LUDO_CAMERA_CUSTOM_LOOK_ENABLED ||
@@ -9477,28 +9480,20 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       }
       // Keep OrbitControls from applying any orbit/pan deltas while custom look is active.
     };
-    onPointerUp = (event) => {
-      const lookState = cameraLookStateRef.current;
-      if (lookState.pointerId === event?.pointerId) {
+    releaseBoardGestures = bindBoardPointer(renderer.domElement, {
+      claimOnPress: true,
+      start: onPointerDown,
+      move: onPointerMove,
+      end() {
+        const lookState = cameraLookStateRef.current;
         lookState.pointerId = null;
         lookState.active = false;
         lookState.lockedPosition = null;
+        if (controls) controls.enabled = controlsWereEnabled;
       }
-      if (pointerLocked) {
-        pointerLocked = false;
-        if (controls) controls.enabled = true;
-        return;
-      }
-      if (lookState.active === false && controls) {
-        controls.enabled = true;
-      }
-    };
-    renderer.domElement.addEventListener('pointerdown', onPointerDown, { passive: false });
-    renderer.domElement.addEventListener('pointermove', onPointerMove, { passive: true });
-    window.addEventListener('pointerup', onPointerUp, { passive: true });
-    window.addEventListener('pointercancel', onPointerUp, { passive: true });
+    });
 
-    let lastRenderTime = performance.now();
+    const frames = createArenaFramePacer();
     const animTemp = new THREE.Vector3();
     const animDir = new THREE.Vector3();
     const animLook = new THREE.Vector3();
@@ -9506,24 +9501,13 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     const seatNdc = new THREE.Vector3();
     const handContactTarget = new THREE.Vector3();
 
-    const step = () => {
-      const now = performance.now();
-      const frameTiming = frameTimingRef.current;
-      const targetFrameTime =
-        frameTiming && Number.isFinite(frameTiming.targetMs)
-          ? frameTiming.targetMs
-          : 1000 / 60;
-      const maxFrameTime =
-        frameTiming && Number.isFinite(frameTiming.maxMs)
-          ? frameTiming.maxMs
-          : targetFrameTime * FRAME_TIME_CATCH_UP_MULTIPLIER;
-      const deltaMs = now - lastRenderTime;
-      if (deltaMs < targetFrameTime - 0.5) {
+    const step = (now) => {
+      const timing = frameTimingRef.current;
+      const appliedDeltaMs = frames.take(now, timing.targetMs, timing.maxMs);
+      if (appliedDeltaMs === null) {
         animationId = requestAnimationFrame(step);
         return;
       }
-      const appliedDeltaMs = Math.min(deltaMs, maxFrameTime);
-      lastRenderTime = now - Math.max(0, deltaMs - appliedDeltaMs);
       const delta = appliedDeltaMs / 1000;
       // Keep parked aircraft static; rotor/propeller animation only runs during active strikes.
       if (weaponAnimationMixersRef.current.size > 0) {
@@ -9901,16 +9885,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       if (onResize) {
         window.removeEventListener('resize', onResize);
       }
-      if (renderer?.domElement && onPointerDown) {
-        renderer.domElement.removeEventListener('pointerdown', onPointerDown);
-      }
-      if (renderer?.domElement && onPointerMove) {
-        renderer.domElement.removeEventListener('pointermove', onPointerMove);
-      }
-      if (onPointerUp) {
-        window.removeEventListener('pointerup', onPointerUp);
-        window.removeEventListener('pointercancel', onPointerUp);
-      }
+      releaseBoardGestures?.();
       cameraLookStateRef.current.pointerId = null;
       cameraLookStateRef.current.active = false;
       cameraLookStateRef.current.yaw = 0;

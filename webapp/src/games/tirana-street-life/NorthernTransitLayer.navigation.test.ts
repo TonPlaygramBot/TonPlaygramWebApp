@@ -1,10 +1,10 @@
 import * as T from 'three';
 import {groundHeight} from "../tirana-east/terrainCore.mjs";
 import { afterEach, expect, test, vi } from 'vitest';
-import { diagramLinks, drawCentralLines } from './transitDiagram';
-import { DIAGRAM_LINES, DIAGRAM_STOPS } from './transitDiagramData';
+import { diagramLinks, diagramMarkers, drawCentralLines } from './transitDiagram';
+import { DIAGRAM_LINES, DIAGRAM_PLATFORM_SETS, DIAGRAM_STOPS } from './transitDiagramData';
 import { NorthernTransitLayer, TRANSIT_INK } from './NorthernTransitLayer';
-import { DESTINATIONS, ONWARD, PLATFORMS, STOP_NAMES, CENTRAL_LINES } from './transitBoards.mjs';
+import { ACCESSIBLE_PLATFORMS, DESTINATIONS, ONWARD, PLATFORMS, STOP_NAMES, CENTRAL_LINES } from './transitBoards.mjs';
 import { LINE_RELATIONS, TRANSIT_SITES } from './transitSites';
 import { STREET_LIFE } from './registry.mjs';
 import { ARTERIAL_FRONTAGES } from './arterialFrontageData.mjs';
@@ -115,8 +115,39 @@ test('Dibrës trim preserves glass order, inset depth and the primary 24-part bu
   }
 });
 
+test('accessibility pictograms use explicit platform tags, never names or partial access',()=>{
+  expect([...ACCESSIBLE_PLATFORMS]).toEqual([4216274637,4316949917,4668094755,12053148491,12053257380]);
+  expect(ACCESSIBLE_PLATFORMS.has(5304542704)).toBe(false); // Different Stacioni i Trenit.
+  expect(ACCESSIBLE_PLATFORMS.has(9700369979)).toBe(false); // Limited.
+});
+
+test('crossing between the two Hoxha Tahsim shelters keeps their UVs and avoids an atlas upload',()=>{
+  const text=canvas();
+  const pair=[5291441149,5291859728].map(id=>TRANSIT_SITES.find(row=>row[0]===id)!);
+  const layer=new NorthernTransitLayer((x,z)=>!pair.some(row=>row[1]===x&&row[2]===z));
+  const batch=layer.group.getObjectByName('Mapped stops and line references') as
+    T.InstancedMesh<T.BufferGeometry,T.MeshStandardMaterial>;
+  const rect=batch.geometry.getAttribute('panelRect');
+  const at=(i:number)=>({x:pair[i][1],z:pair[i][2]});
+  layer.update(1,at(0));
+  const texture=batch.material.map!, version=texture.version;
+  const sideA=rect.getY(0), sideB=rect.getY(3);
+  expect(sideA).not.toBe(sideB);
+  expect(text.mock.calls.filter(([word])=>word==='L11').length).toBeGreaterThanOrEqual(2);
+  text.mockClear();
+  layer.update(2,at(1),true);
+  expect(batch.count).toBe(6);
+  expect(rect.getY(0)).toBe(sideB);
+  expect(rect.getY(3)).toBe(sideA);
+  expect(text).not.toHaveBeenCalled();
+  expect(texture.version).toBe(version);
+  layer.dispose();
+});
+
 test('direction cards remain specific to a single relation and the correct side of the street',()=>{
-  expect(Object.keys(CENTRAL_LINES)).toHaveLength(38);
+  expect(Object.keys(CENTRAL_LINES)).toHaveLength(40);
+  expect(CENTRAL_LINES[6841232586]).toBe('L11');
+  expect(CENTRAL_LINES[5291859724]).toBe('L11');
   for(const id of Object.keys(CENTRAL_LINES)){
     expect(STREET_LIFE.stops.some(p=>p.id==='node/'+id)).toBe(true);
     for(const ref of CENTRAL_LINES[+id]!.split(' '))expect(LINE_RELATIONS[ref]).toBeTruthy();
@@ -138,6 +169,10 @@ test('direction cards remain specific to a single relation and the correct side 
     }
   }
   const route=(id:number,line:string)=>PLATFORMS[id]![0].map(rid=>DESTINATIONS[rid]).find(([ref])=>ref===line)?.[1];
+  expect(route(5291441149,'L11')).toBe('Porcelan');
+  expect(route(5291859728,'L11')).toBe('Qendër');
+  expect(route(5295814286,'L15A')).toBe('Kombinat');
+  expect(route(5295814286,'L15B')).toBe('Kombinat');
   expect(route(5295449527,'L12A')).toBe('Uzina Dinamo');
   expect(route(5295845235,'L12A')).toBe('Karburanti (Vaqarr)');
   expect(ONWARD[4483045893]).toEqual([4483045891,4483045892,3828722599]);
@@ -204,8 +239,9 @@ test('shelter seats on verges have a plinth below their feet at the local paveme
 
 test('diagram uses the boarding node, not a matching street name or the displaced shelter',()=>{
   expect(DIAGRAM_LINES).toHaveLength(45);
-  expect(Object.keys(DIAGRAM_STOPS)).toHaveLength(428);
-  for(const [id,ref,stops] of DIAGRAM_LINES){
+  expect(DIAGRAM_PLATFORM_SETS).toHaveLength(4);
+  expect(Object.keys(DIAGRAM_STOPS)).toHaveLength(465);
+  for(const [id,ref,stops] of [...DIAGRAM_LINES,...DIAGRAM_PLATFORM_SETS]){
     expect(LINE_RELATIONS[ref]).toContain(id);
     expect(stops.every(n=>DIAGRAM_STOPS[n]?.every(Number.isFinite))).toBe(true);
   }
@@ -216,7 +252,14 @@ test('diagram uses the boarding node, not a matching street name or the displace
   expect(active(5295449527)).not.toContain(9384264);
   expect(active(5295845235)).toContain(9384264);
   expect(active(5295845235)).not.toContain(7842960);
+  // L11 relation members are not in travel order. Show only surveyed
+  // boarding points, never claim a next stop or join them by an edge.
   expect(active(5291441149).size).toBe(0);
+  expect(ONWARD[5291441149]).toBeUndefined();
+  const markers=diagramMarkers(shelter(5291441149));
+  expect(markers.length).toBeGreaterThan(1);
+  expect(markers.every(m=>m.relation===7516807)).toBe(true);
+  expect(diagramMarkers(shelter(5291859728)).some(m=>m.relation===7517386)).toBe(true);
   expect(active(3883760502)).toContain(7924404);
   const all=TRANSIT_SITES.filter(r=>r[4]==='shelter');
   expect(all).toHaveLength(58);
@@ -232,11 +275,14 @@ test('diagram uses the boarding node, not a matching street name or the displace
     }
   }
   expect(marked).toBe(50);
+  const markerOnly=all.filter(row=>!active(row[0]).size);
+  expect(markerOnly).toHaveLength(8);
+  for(const row of markerOnly)expect(diagramMarkers(row).some(m=>m.x===96&&m.y===65)).toBe(true);
 });
 
 test('shelter maps share the existing print and UV slots through post swaps, night and disposal',()=>{
   const text=canvas();
-  const rows=[5304542704,10906083591,5291441149].map(id=>TRANSIT_SITES.find(row=>row[0]===id)!);
+  const rows=[5304542704,10906083591,11198605553].map(id=>TRANSIT_SITES.find(row=>row[0]===id)!);
   const layer=new NorthernTransitLayer((x,z)=>!rows.some(row=>row[1]===x&&row[2]===z));
   layer.setNightRetail();
   const batch=layer.group.getObjectByName('Mapped stops and line references') as

@@ -4481,7 +4481,9 @@ const arenaG = new THREE.Group();
 scene.add(arenaG);
 // The wrapper injects the shared factory. Keep every mesh, shader and
 // reflection target in the same Three namespace as the public runtime.
+const placementAnimations = [];
 const venue = installTonPlayGramArena(scene, renderer, {
+  focusObject: () => placementAnimations[0]?.mesh,
   three: THREE, game: 'Domino Royal', radius: TABLE_RADIUS * 2.85, floorY: -.01,
   readout(show) {
     const won = gameFinished ? winnerIndex ?? lastHandWinnerIndex : null;
@@ -6624,7 +6626,6 @@ const DRAW_ANIM_DURATION = 760;
 const OPENING_SHUFFLE_ANIM_DURATION = 620;
 const OPENING_DEAL_ANIM_DURATION = 560;
 const OPENING_DEAL_STEP_DELAY = 76;
-const placementAnimations = [];
 const PLACE_ANIM_DURATION = 1450;
 const PLACE_ANIM_PICK_HOLD = 0.18;
 const PLACE_ANIM_LIFT_END = 0.34;

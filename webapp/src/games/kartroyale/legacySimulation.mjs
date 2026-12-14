@@ -326,7 +326,11 @@ export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivin
     else {
       const point=r.ai&&input.aiRecovery?input.aiRecovery:track.points[r.index];
       r.x=point.x;r.z=point.z;r.yaw=r.velocityYaw=point.yaw;
-      if(r.ai&&input.aiRecovery)r.index=point.index;
+      if(r.ai&&input.aiRecovery){
+        r.index=point.index;
+        // A retreat invalidates the passing line committed at the old position.
+        r.aiLane=point.lane;r.aiPassLane=point.lane;r.aiPassUntil=time;
+      }
     }
     r.speed = 0; r.yawRate = 0; r.steering = 0; r.drifting = false;
     r.driftCharge = 0; r.turbo = 0; r.recoveryAt = time;
@@ -437,9 +441,11 @@ export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivin
   // Sequential quarter-track gates reject shortcuts and finish-line oscillation.
   const count = track.points.length;
   const delta = ((near.index - r.index + count * 1.5) % count) - count / 2;
+  let verifiedGate = false;
   if (delta > 0 && delta < 24) {
     const crossed = (r.nextGate * (count / 4) - r.index + count) % count;
     if (crossed > 0 && crossed <= delta) {
+      verifiedGate = true;
       recordTimingGate(r,r.nextGate,time);
       r.gates++;
       if (r.nextGate === 0) {
@@ -456,12 +462,12 @@ export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivin
     }
   }
   r.index = near.index;
-  // Use a continuous distance for the timing tower and physical passes.
-  // Reversing over the line just after a lap starts must not add a lap.
-  const fraction = circuitDistance(track, near) / track.length;
-  const backAcrossLine = r.nextGate === 1 && near.index > count / 2;
-  r.progress = r.finished ? LAPS + 1 :
-    Math.max(-1, r.lap - 1) + fraction - (backAcrossLine ? 1 : 0);
+  // Unwrap the projection around the last tick, including long reversals
+  // past the start line. A valid gate reanchors the lap. A nearby track
+  // segment can never promote a driver to a lap they haven't earned.
+  const projected = r.lap - 1 + circuitDistance(track, near) / track.length;
+  const offset = verifiedGate ? 0 : Math.min(0, Math.round(r.progress - projected));
+  r.progress = r.finished ? LAPS : projected + offset;
 }
 export function stepRace(racers, track, dt, time, difficulty = 'street', options) {
   const localSteeringPolish=options?.localSteeringPolish===true;
@@ -481,6 +487,12 @@ export function stepRace(racers, track, dt, time, difficulty = 'street', options
       null,
       localSteeringPolish
     );
+    // Recovery is a discontinuity. Only the landing pose can touch
+    // a track hazard, never the space between the two poses.
+    if(r.recoveryAt===time){
+      previousPositions[i].x=r.x;
+      previousPositions[i].z=r.z;
+    }
   }
   stepRaceItems(racers, track, dt, time, previousPositions);
   // A second positional pass prevents multi-kart contacts from leaving bodies

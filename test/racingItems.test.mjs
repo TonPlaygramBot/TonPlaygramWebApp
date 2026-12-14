@@ -140,3 +140,15 @@ test('punctured tires lower pace without changing lap and gate progress',()=>{
  for(let i=0;i<240;i++){stepRace([healthy],track,STEP,5+i*STEP);stepRace([punctured],track,STEP,5+i*STEP);}
  assert.ok(punctured.speed<healthy.speed*.85);assert.equal(healthy.lap,punctured.lap);assert.equal(healthy.nextGate,punctured.nextGate);
 });
+
+test('returning to the track skips hazards between recovery poses but respects the landing position',()=>{
+ for(const onRoad of [false,true]){
+  const r=make('recover'),other=make('other'),p=track.points[r.index];
+  Object.assign(r,{x:p.x+8,z:p.z,input:{recover:true}});
+  other.tireHazard={x:p.x+(onRoad?0:4),z:p.z,y:0,expiresAt:20};
+  stepRace([r,other],track,STEP,6);
+  assert.equal(r.recoveryAt,6);
+  assert.equal(r.tireDamage>0,onRoad);
+  assert.equal(other.tireHazard===null,onRoad);
+ }
+});

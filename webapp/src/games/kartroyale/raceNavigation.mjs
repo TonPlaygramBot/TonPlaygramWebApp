@@ -69,6 +69,7 @@ export function routeCue(frame){
     // both legitimate route choices rather than pointing at only one.
     if(sprint.forkDistance!==undefined||!sprint.target)return null;
     if(sprint.targetAlternates?.length)return {kind:'fork',label:'Choose route'};
+    if(sprint.guide)return sprint.guide;
     const dx=sprint.target.x-x,dz=sprint.target.z-z;
     const metres=Math.hypot(dx,dz);
     if(!Number.isFinite(metres)||sprint.current>=sprint.total)return null;
@@ -81,7 +82,13 @@ export function routeCue(frame){
   const near={index,x,z},distance=circuitDistance(track,near),length=track.length;
   const sample=sampleCircuitDistance(track,distance);
   const width=track.points[index].width??track.width;
-  if(Math.hypot(x-sample.x,z-sample.z)>width*.75)return {kind:'off',label:'Off track'};
+  if(Math.hypot(x-sample.x,z-sample.z)>width*.75){
+    // A short lookahead follows the current branch at a hairpin. Express
+    // the bearing in the same chase-camera coordinates as sprint gates.
+    const rejoin=sampleCircuitDistance(track,distance+Math.min(9,width));
+    const rotation=angle(yaw-Math.atan2(rejoin.x-x,rejoin.z-z))*180/Math.PI;
+    return {kind:'off',label:'Off track',rotation};
+  }
   // Compare the real travel direction with the route on both sides of
   // the projection. One sideways frame at an apex is not a wrong turn.
   const motion=(racer.velocityYaw??yaw)+(speed<0?Math.PI:0);
@@ -89,7 +96,7 @@ export function routeCue(frame){
     Math.cos(motion-sample.yaw)<-.58&&
     Math.cos(motion-sampleCircuitDistance(track,distance-5).yaw)<-.28&&
     Math.cos(motion-sampleCircuitDistance(track,distance+5).yaw)<-.28)
-    return {kind:'wrong',label:'Wrong way'};
+    return {kind:'wrong',label:'Wrong way',rotation:angle(yaw-sample.yaw)*180/Math.PI};
 
   const {turns,gates}=circuitNotes(track);
   let lo=0,hi=turns.length;

@@ -1,3 +1,4 @@
+import {centralStoreys} from '../tirana-city-source/centralStoreys.mjs';
 import * as THREE from "three";
 import {VisibilityIndex,selectVisibilityBands} from './shared/visibilityIndex.mjs';
 import {AGED_HOUSING_IDS} from '../tirana-city-source/housingRegistry.mjs';
@@ -17,6 +18,9 @@ export const CITY_DETAILS: Placement[] = WORLD.buildings.flatMap((b, i) => {
   if(ECONOMY_RESIDENCE_IDS.has(String(b.id)))return [];
   if(AGED_HOUSING_IDS.has(String(b.id))||ROCK_REPLACEMENT_IDS.has(String(b.id)))return [];
   if(b.neighbourhood)return []; // Source shells/Blender assets own these footprints.
+  // A scaled generic block replaces both the mapped plan and the floor grid.
+  // Keep verified storeys on their full shell at every LOD instead.
+  if(centralStoreys(b)!==null)return [];
   if (INSTITUTION_BUILDING_IDS.has(String(b.id)) || REAL_STOREFRONT_BUILDING_IDS.has(String(b.id)) || FUEL_CANOPY_IDS.has(String(b.id)) || replacedLandmarkIds.has(String(b.id)) || b.special || b.h < 6 || b.h > 60) return [];
   let longest = 0, angle = 0;
   for (let j = 0; j < b.p.length; j++) {

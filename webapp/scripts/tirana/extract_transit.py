@@ -18,7 +18,16 @@ class Transit(osmium.SimpleHandler):
         print(json.dumps([node.id, round(x, 3), round(z, 3), dict(tags)], ensure_ascii=False))
 
     def relation(self, rel):
-        if rel.tags.get("route") == "bus" and rel.tags.get("network") == "Tirana Bus":
+        # Four Tirana city services carry the alternate network name. Keep
+        # exact identities so an identically named service elsewhere cannot
+        # leak into the game as new Albania extracts are reviewed.
+        alternate = (
+            rel.tags.get("network") == "Transporti Publik Urban"
+            and rel.tags.get("operator") == "Shoqata Kombëtare e Transportit Qytetës"
+            and rel.tags.get("ref") == {7516807:"L11", 7517386:"L11", 7826235:"L15A", 14759853:"L15B"}.get(rel.id)
+            and rel.tags.get("ref") is not None
+        )
+        if rel.tags.get("route") == "bus" and (rel.tags.get("network") == "Tirana Bus" or alternate):
             print(json.dumps([rel.id, dict(rel.tags), [m.ref for m in rel.members if m.type == "n"]], ensure_ascii=False))
 
 

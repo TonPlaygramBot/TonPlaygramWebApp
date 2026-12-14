@@ -12,6 +12,7 @@ export interface OpenSprintTiming {nextGate:number;finished:boolean;finishTime:n
 export function createOpenSprintSampler(course:OpenSprintCourse):Readonly<{
   length:number;
   sample(metres:number):OpenSprintSample;
+  project(x:number,z:number,from:number,to:number,roadOnly?:boolean):number;
 }>;
 export function createOpenSprintDriver(course:OpenSprintCourse,world:DrivingWorld,options?:{
   id?:string;

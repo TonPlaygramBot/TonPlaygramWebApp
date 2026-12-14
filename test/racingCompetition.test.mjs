@@ -87,10 +87,13 @@ test('rival tower reports distance, ordered position and excludes disconnected r
 
 test('jammed AI recovers backwards into a clear lane without earning gates',()=>{
  const r=createRacer(track,'ai','AI',2,true),near={...track.points[100],index:100},other={...r,id:'other',x:near.x,z:near.z};
- Object.assign(r,{x:near.x,z:near.z,index:100,yaw:near.yaw,aiStuckTime:4,lap:1,gates:2});
+ Object.assign(r,{x:near.x,z:near.z,index:100,yaw:near.yaw,aiStuckTime:4,lap:1,gates:2,aiPassUntil:15,aiLane:2,aiPassLane:2});
  const pose=aiRecoveryPose(r,near,track,[r,other]);assert.ok(pose);
  assert.ok(circuitDistance(track,pose)<circuitDistance(track,near));
  assert.ok(Math.hypot(pose.x-other.x,pose.z-other.z)>3);
  stepRacer(r,{recover:true,aiRecovery:pose},track,STEP,10);
+ assert.ok(Number.isFinite(pose.lane));
+ assert.equal(r.aiLane,pose.lane);assert.equal(r.aiPassLane,pose.lane);
+ assert.equal(r.aiPassUntil,10);
  assert.equal(r.gates,2);assert.equal(r.lap,1);assert.equal(r.telemetry.valid,false);
 });

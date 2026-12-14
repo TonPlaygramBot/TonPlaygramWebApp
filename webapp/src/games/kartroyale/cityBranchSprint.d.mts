@@ -35,3 +35,4 @@ export function createCityBranchDriver(plan:CityBranchPlan,drivingWorld:DrivingW
  id?:string;name?:string;slot?:number;terrainMode?:'regional';
 }):CityBranchDriver;
 export function cityBranchCollisionRoads<T extends {id?:string;name?:string;bridge?:boolean;a:readonly number[];b:readonly number[]}>(plan:CityBranchPlan,roads:T[]):T[];
+export function lastBranchGateDistance(plan:CityBranchPlan,state:CityBranchTiming):number;

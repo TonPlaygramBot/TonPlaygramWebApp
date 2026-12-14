@@ -1,3 +1,7 @@
+import {retiredShopPlace} from '../../tirana-street-life/reviewedRetailSites.mjs';
+import {ShopFilters,ShopPins,ShopDetails,useShopAtlas} from '../../tirana-city-source/ShopAtlas';
+import {AtlasSearch,AtlasStreets,mapPick} from '../../tirana-city-source/AtlasStreets';
+import {selectedStreet,streetIndex} from '../../tirana-city-source/streetAtlas.mjs';
 import {BankPins,bankPins,mappedBankPlaces,replacesOldPlace} from '../../tirana-city-source/BankServiceMap';
 import {TerrainMap,TerrainKey,TerrainReading,TerrainCredit} from '../../tirana-east/TerrainMap';
 import {balletSchoolMapPlace} from '../soloCivilianLandmarks.mjs';
@@ -83,11 +87,11 @@ function ExplorerMap(props:Props) {
   const [serviceFilter,setServiceFilter]=useState('all');
   const svg=useRef<SVGSVGElement>(null), pointers=useRef(new Map<number,{x:number;y:number}>());
   const [view,setView]=useState<View>(()=>player?{x:player.x-450,z:player.z-450,w:900,h:900}:fitView(WORLD.bounds,1)), liveView=useRef(view), measured=useRef(false);
-  const [width,setWidth]=useState(390),[selected,setSelected]=useState<Place|null>(destination||null),[query,setQuery]=useState(''),[tab,setTab]=useState('places');
+  const [width,setWidth]=useState(390),[selected,setSelected]=useState<Place|null>(destination||null),[tab,setTab]=useState('places');
   // Route ownership is selection intent, never a property of a saved place.
   const [followStopId,setFollowStopId]=useState<string>();
   const [favorites,setFavorites]=useState<Place[]>(()=>readFavorites(storage(),WORLD)),[saveMessage,setSaveMessage]=useState('');
-  const gesture=useRef<{view:View;points:{x:number;y:number}[];moved:boolean;multi:boolean}|null>(null);
+  const gesture=useRef<{view:View;points:{x:number;y:number}[];moved:boolean;multi:boolean;label?:string}|null>(null);
   const change=(next:View)=>{liveView.current=next;setView(next);};
   useEffect(()=>{
     const el=svg.current;if(!el)return;
@@ -102,12 +106,15 @@ function ExplorerMap(props:Props) {
     if(TOPTANI_PARKING)list.unshift(TOPTANI_PARKING);
     for(const ref of [...NEIGHBOURHOOD.districts,...EAST.districts].filter((p:any)=>/^(Kinostudio|Ali Demi|Kombinat|Lapraka|Sauk|Astir|Shkozë|Fresku)$/.test(p.name)))list.push({id:ref.id,name:ref.name,x:ref.point[0],z:ref.point[1],available:true});
     for(const site of civicSites(WORLD))if(!list.some(p=>p.name===site.name))list.push({id:site.id,name:site.name,x:site.x,z:site.z});
-    for(const b of WORLD.buildings)if(b.name?.trim()&&!list.some(p=>p.name===b.name))list.push({id:`building:${b.id}`,name:b.name,x:b.p.reduce((s,p)=>s+p[0],0)/b.p.length,z:b.p.reduce((s,p)=>s+p[1],0)/b.p.length});
+    const knownNames=new Set(list.map(p=>p.name));
+    for(const b of WORLD.buildings)if(b.name?.trim()&&!knownNames.has(b.name)){
+      knownNames.add(b.name);list.push({id:`building:${b.id}`,name:b.name,x:b.p.reduce((s,p)=>s+p[0],0)/b.p.length,z:b.p.reduce((s,p)=>s+p[1],0)/b.p.length});
+    }
     const ids=new Set(list.map(p=>p.id));
     const ballet=balletSchoolMapPlace(WORLD,list);
     if(ballet)list.push(ballet);
-    for(const p of [...NEIGHBOURHOOD.places,...EAST.places])if(p.name?.trim()&&!ids.has(p.id)){list.push({id:p.id,name:p.name,x:p.point[0],z:p.point[1]});ids.add(p.id);}
-    return list.filter(p=>!replacesOldPlace(p.id)&&inBounds(p,WORLD.bounds));
+    for(const p of [...NEIGHBOURHOOD.districts,...EAST.districts,...NEIGHBOURHOOD.places,...EAST.places])if(p.name?.trim()&&!ids.has(p.id)){list.push({id:p.id,name:p.name,x:p.point[0],z:p.point[1]});ids.add(p.id);}
+    return list.filter(p=>!replacesOldPlace(p.id)&&!retiredShopPlace(p)&&inBounds(p,WORLD.bounds));
   },[]);
   const services=useMemo<Place[]>(()=>{
     const shops=props.state?.shops||(props.state?.shop?[props.state.shop]:[]);
@@ -117,14 +124,31 @@ function ExplorerMap(props:Props) {
   const nearest=nearbyServices<Place>([...services,...mappedBankPlaces].filter(p=>serviceFilter==='all'||p.category===serviceFilter||
     (serviceFilter==='atm'&&p.atm)),player,6);
   const pinFilter=tab==='nearby'?serviceFilter:'all';
-  const pins=useMemo(()=>bankPins(view,view.w/width,pinFilter),[view,width,pinFilter]);
-  const normalized=(s:string)=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const retail=useShopAtlas(WORLD,places,favorites,tab,view,width,MAP_LANDMARKS,player,selected);
+  const cashPins=useMemo(()=>bankPins(view,view.w/width,pinFilter),[view,width,pinFilter]);
+  const pins=useMemo(()=>{
+    const visible=retail.group?retail.pins:cashPins;
+    return retail.selected?[retail.selected,...visible]:visible;
+  },[retail.group,retail.pins,retail.selected,cashPins]);
   const tasks=[...(props.task?[props.task]:[]),...(props.extraTasks??[])];
-  const needle=normalized(query.trim()).replace(/^bankomat(e|et)?\b/,'atm');
-  const found=(tab==='favorites'?favorites:places).filter(p=>normalized(p.name).includes(needle)).slice(0,needle?320:40);
+  const found=tab==='favorites'?favorites:retail.group?retail.visible.slice(0,40):places.slice(0,40);
+  const streets=useMemo(()=>streetIndex(WORLD),[]);
+  const activeStreet=selectedStreet(streets,selected);
+  const region=mapCellWindow(view).join(',');
+  const showNames=view.w/width<=4.5;
+  const visibleRoads=useMemo(()=>{
+    if(!showNames)return [];
+    const index=geometryIndex??=createIndex();
+    return index.road(region.split(',').map(Number) as ReturnType<typeof mapCellWindow>);
+  },[region,showNames]);
   const select=(p:Place,taskStopId?:string)=>{setSelected(p);setFollowStopId(taskStopId);if(!inBounds(p,ATLAS_BOUNDS))return;pointers.current.clear();gesture.current=null;const v=liveView.current,w=Math.min(v.w,360),h=w*v.h/v.w;change(constrainView({x:p.x-w/2,z:p.z-h/2,w,h},ATLAS_BOUNDS));};
   const resetGesture=()=>{const points=[...pointers.current.values()];gesture.current=points.length?{view:{...liveView.current},points,moved:false,multi:points.length>1}:null;};
-  const down=(e:PE<SVGSVGElement>)=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});const multi=!!gesture.current?.multi;resetGesture();if(multi&&gesture.current)gesture.current.multi=true;};
+  const down=(e:PE<SVGSVGElement>)=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});const multi=!!gesture.current?.multi;resetGesture();
+    if(gesture.current){
+      if(multi)gesture.current.multi=true;
+      if(e.target instanceof Element)gesture.current.label=e.target.getAttribute('data-street')??undefined;
+    }
+  };
   const move=(e:PE<SVGSVGElement>)=>{
     if(!pointers.current.has(e.pointerId)||!gesture.current)return;
     pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});const g=gesture.current,now=[...pointers.current.values()],r=e.currentTarget.getBoundingClientRect();
@@ -133,7 +157,14 @@ function ExplorerMap(props:Props) {
   };
   const up=(e:PE<SVGSVGElement>,cancel=false)=>{
     const g=gesture.current;if(!pointers.current.has(e.pointerId))return;
-    if(!cancel&&g&&!g.moved&&!g.multi){const p=screenPoint(liveView.current,{x:e.clientX,y:e.clientY},e.currentTarget.getBoundingClientRect());if(inBounds(p,ATLAS_BOUNDS)){const pin=pins.find(q=>Math.hypot(q.x-p.x,q.z-p.z)<10*liveView.current.w/width);const nearby=pin||places.map(q=>({q,d:Math.hypot(q.x-p.x,q.z-p.z)})).filter(v=>v.d<14*liveView.current.w/width).sort((a,b)=>a.d-b.d)[0]?.q;setFollowStopId(undefined);setSelected(atlasPin(nearby||{...p,name:'Dropped pin',id:`pin:${Math.round(p.x)}:${Math.round(p.z)}`},WORLD.bounds));}}
+    if(!cancel&&g&&!g.moved&&!g.multi){
+      const p=screenPoint(liveView.current,{x:e.clientX,y:e.clientY},e.currentTarget.getBoundingClientRect());
+      if(inBounds(p,ATLAS_BOUNDS)){
+        setFollowStopId(undefined);
+        const label=g.label?streets.keys.get(g.label):undefined;
+        setSelected(atlasPin(mapPick(p,liveView.current.w/width,pins,retail.group?[...MAP_LANDMARKS,...services]:places,activeStreet,label),WORLD.bounds));
+      }
+    }
     pointers.current.delete(e.pointerId);resetGesture();if(gesture.current){gesture.current.moved=true;gesture.current.multi=true;}
   };
   const save=()=>{
@@ -150,19 +181,25 @@ function ExplorerMap(props:Props) {
   const fit=(bounds:readonly number[])=>{pointers.current.clear();gesture.current=null;change(fitView(bounds,view.w/view.h));};
   return <div className="ts-explorer-map">
     <NavigationGuidance route={props.route} player={player} destination={destination} onClear={clearRoute}/>
-    <div className="ts-map-search"><input type="search" value={query} maxLength={80} placeholder="Search places or favourites" aria-label="Search Tirana places" onChange={e=>setQuery(e.target.value)}/></div>
+    <AtlasSearch key={tab+retail.group} group={retail.group} index={tab==='favorites'||retail.group?null:streets}
+      list={tab==='favorites'?retail.saved:retail.search}
+      anchor={player??{x:view.x+view.w/2,z:view.z+view.h/2}} select={select}/>
     <div className="ts-map-tabs ts-map-layers" role="group" aria-label="Map view"><button aria-pressed={layer==='map'} onClick={()=>setLayer('map')}>Map</button><button aria-pressed={layer==='satellite'} onClick={()=>{setImageryError(false);setLayer('satellite');}}>Satellite</button><button aria-pressed={layer==='relief'} onClick={()=>setLayer('relief')}>Relief</button><button onClick={()=>fit(ATLAS_BOUNDS)}>Whole map</button></div>
     <div className="ts-map-tabs" role="tablist" aria-label="Map activities">{['places','nearby','favorites','jobs','tasks'].map(t=><button key={t} role="tab" aria-selected={tab===t} onClick={()=>setTab(t)}>{t==='favorites'?`Favorites (${favorites.length})`:t[0].toUpperCase()+t.slice(1)}</button>)}</div>
+    {tab==='places'&&<ShopFilters group={retail.group} choose={retail.choose}/>}
     <div className="ts-map-viewport">
       <svg ref={svg} viewBox={`${view.x} ${view.z} ${view.w} ${view.h}`} preserveAspectRatio="none" role="application" aria-label="Interactive Tirana map. Drag to pan, pinch or use plus and minus to zoom. Tap to drop a pin." tabIndex={0}
         onPointerDown={down} onPointerMove={move} onPointerUp={e=>up(e)} onPointerCancel={e=>up(e,true)} onLostPointerCapture={e=>up(e,true)}
         onKeyDown={e=>{const delta=60;let next:View|undefined;if(e.key==='+'||e.key==='='){zoom(1.4);e.preventDefault();}else if(e.key==='-'){zoom(1/1.4);e.preventDefault();}else if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){const dx=e.key==='ArrowLeft'?-delta:e.key==='ArrowRight'?delta:0,dy=e.key==='ArrowUp'?-delta:e.key==='ArrowDown'?delta:0;next=panView(view,dx,dy,width,width*view.h/view.w,ATLAS_BOUNDS);change(next);e.preventDefault();}}}>
-        <Geometry region={mapCellWindow(view).join(',')}/>
+        <Geometry region={region}/>
         {layer==='relief'&&<TerrainMap/>}
         {layer==='satellite'&&!imageryError&&<SatelliteLayer view={view} width={width} onError={()=>setImageryError(true)}/>}
+        <AtlasStreets index={streets} roads={visibleRoads} view={view} width={width} selected={activeStreet}
+          landmarks={MAP_LANDMARKS} pins={pins} player={player} marker={selected}/>
         {MAP_LANDMARKS.map(p=><g key={p.id}><circle cx={p.x} cy={p.z} r={4*scale} fill="#f49268"/>{view.w<1100&&<text x={p.x+8*scale} y={p.z-7*scale} fontSize={11*scale} fill="#fff">{p.name}</text>}</g>)}
         {favorites.filter(p=>inBounds(p,ATLAS_BOUNDS)).map(p=><text key={p.id} x={p.x} y={p.z} textAnchor="middle" fontSize={17*scale} fill="#ffe19b">★</text>)}
-        <BankPins pins={pins} scale={scale} filter={pinFilter}/>
+        {!retail.group&&<BankPins pins={cashPins} scale={scale} filter={pinFilter}/>}
+        {(retail.group||retail.selected)&&<ShopPins pins={retail.pins} selected={retail.selected} scale={scale}/>}
         <Markers {...props} scale={scale}/>
         {selected&&inBounds(selected,ATLAS_BOUNDS)&&<circle cx={selected.x} cy={selected.z} r={11*scale} fill="none" stroke="#fff" strokeWidth={2*scale}/>}
       </svg>
@@ -171,6 +208,10 @@ function ExplorerMap(props:Props) {
       {layer==='relief'&&<TerrainKey/>}
       <span className="ts-map-scale">{Math.round(scale*70)} m<i aria-hidden="true"/></span>
     </div>
+    {activeStreet&&selected&&<div className="tr-street-pick">
+      <div><strong>{activeStreet.name}</strong><small>Tap the blue line to move your pin.</small></div>
+      {onDestination&&player&&selected.available!==false&&<button disabled={!selected.name.trim()} onClick={()=>onDestination(selected)}>Route</button>}
+    </div>}
     {layer==='relief'&&<TerrainCredit/>}
     {layer==='satellite'&&<SatelliteCredit failed={imageryError}/>}
     {tab==='nearby'&&<section className="ts-map-nearby" aria-label="Nearby services">
@@ -181,8 +222,9 @@ function ExplorerMap(props:Props) {
     {tab==='jobs'&&<div className="ts-map-jobs" role="tabpanel" aria-label="Jobs">{props.jobs?.map(job=><article key={job.id}><strong>{job.name}</strong><small>{job.active?'In progress':job.completed?'Completed · replay available':job.available?'Available':'Complete earlier jobs to unlock'}</small><p>{job.detail}</p><div><button disabled={!job.point} onClick={()=>job.point&&select({...job.point,name:job.name,id:job.id})}>Show location</button><button disabled={!job.available||job.active||!props.onStartJob||props.jobs?.some(j=>j.active)} onClick={()=>props.onStartJob?.(job.id)}>{job.active?'Active':job.completed?'Replay':'Start job'}</button></div></article>)}{!props.jobs?.length&&<p>Jobs are available in Street Career.</p>}</div>}
     {tab==='tasks'&&<div className="ts-map-jobs" role="tabpanel" aria-label="Tasks">{tasks.length?tasks.map(task=><article key={task.name}><strong>{task.name}</strong><p>{task.detail}</p>{task.point&&<button onClick={()=>task.point&&select({...task.point,name:task.name},task.followStopId)}>Show task</button>}</article>):<p>No active task. Choose a job to get started.</p>}</div>}
     {selected&&<section className="ts-map-selection" aria-label="Selected place">
+      <ShopDetails shop={retail.byId.get(selected.id||'')}/>
       <input value={selected.name} maxLength={80} aria-label="Place name" onChange={e=>setSelected({...selected,name:e.target.value})}/>
-      <div><button disabled={!onDestination||!selected.name.trim()||selected.available===false||selected.id===TOPTANI_PARKING_ID||!player} onClick={()=>onDestination?.(selected,followStopId)}>Set destination</button><button disabled={!selected.name.trim()} onClick={save}>★ Save favourite</button></div>
+      <div className={activeStreet?'tr-street-save':undefined}>{!activeStreet&&<button disabled={!onDestination||!selected.name.trim()||selected.available===false||selected.id===TOPTANI_PARKING_ID||!player} onClick={()=>onDestination?.(selected,followStopId)}>Set destination</button>}<button disabled={!selected.name.trim()} onClick={save}>★ Save favourite</button></div>
       {selected.id===TOPTANI_PARKING_ID&&<small>Parkim nëntokësor. Pika tregon qendrën Toptani, jo hyrjen për makina.</small>}
       {selected.available===false&&<small>This place is outside the current playable district. You can save it, but directions are unavailable.</small>}
       <small>{unproject(WORLD.origin,selected).latitude.toFixed(7)}° N · {unproject(WORLD.origin,selected).longitude.toFixed(7)}° E</small>
@@ -192,6 +234,6 @@ function ExplorerMap(props:Props) {
     </section>}
     {destination&&<div className="ts-map-route-status"><span>To {destination.name}<small>{props.routeNotice}</small></span><button onClick={clearRoute}>Clear route</button></div>}
     <p className="ts-map-save-status" role="status">{saveMessage||'Drag to pan · Pinch to zoom · Tap a place or drop a pin'}</p>
-    <div className="ts-map-place-list" hidden={tab!=='places'&&tab!=='favorites'} role="tabpanel">{found.map(p=><div key={p.id}><button onClick={()=>select(p)}>{p.name}{p.available===false&&' · Outside district'}</button>{tab==='favorites'&&<button aria-label={`Remove ${p.name} from favourites`} onClick={()=>remove(p)}>×</button>}</div>)}{!found.length&&<p>No places found.</p>}</div>
+    <div className="ts-map-place-list" hidden={tab!=='places'&&tab!=='favorites'} role="tabpanel">{found.map(p=><div key={p.id}><button onClick={()=>select(p)}>{p.name}{retail.group&&<small className="tr-shop-address">{retail.byId.get(p.id||'')?.street}</small>}{p.available===false&&' · Outside district'}</button>{tab==='favorites'&&<button aria-label={`Remove ${p.name} from favourites`} onClick={()=>remove(p)}>×</button>}</div>)}{!found.length&&<p>{retail.group?'No matches in view. Move the map or zoom out.':'No places found.'}</p>}</div>
   </div>;
 }

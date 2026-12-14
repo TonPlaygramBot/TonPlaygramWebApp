@@ -68,10 +68,10 @@ export class StreetInput extends CityInput {
     this.syncHeld();
     return true;
   }
-  pointerMove(id: number, x: number, y: number) {
+  pointerMove(id: number, x: number, y: number, rebase = false) {
     const owner = this.owners.get(id);
     if (!owner) return;
-    if (owner.kind === 'look' || owner.kind === 'fire' && ![...this.owners.values()].some(v => v.kind === 'look'))
+    if (!rebase && (owner.kind === 'look' || owner.kind === 'fire' && ![...this.owners.values()].some(v => v.kind === 'look')))
       this.look(x - owner.x, y - owner.y);
     owner.x = x;
     owner.y = y;

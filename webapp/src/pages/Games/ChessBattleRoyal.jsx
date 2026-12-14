@@ -17,6 +17,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { arenaChairStyle, buildArenaChair } from '../../games/shared/arenaFurniture.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
+import { createArenaFramePacer } from '../../games/shared/arenaFramePacer.js';
 import { duelReadout } from '../../games/shared/arenaReadout.js';
 import { applyRendererSRGB, applySRGBColorSpace } from '../../utils/colorSpace.js';
 import {
@@ -8130,6 +8131,7 @@ function Chess3D({
     arena.environmentFloorY = environmentFloorY;
     shadowCatcher.position.y = environmentFloorY + 0.002;
     const venue = installTonPlayGramArena(scene, renderer, {
+      focusObject: () => lastMoveRef.current?.pieceMesh,
       readout(show) {
         if (isReplayingRef.current) return show('MOVE', '↻', 'REPLAY', '●');
         const ui = uiRef.current;
@@ -10018,9 +10020,8 @@ function Chess3D({
 
     // Loop
     let lastTime = performance.now();
-    let lastRender = lastTime;
-    const step = () => {
-      const now = performance.now();
+    const frames = createArenaFramePacer();
+    const step = (now) => {
       const rawDt = Math.max(0, (now - lastTime) / 1000);
       const dt = Math.min(0.1, rawDt);
       const animDt = Math.min(0.5, rawDt);
@@ -10251,13 +10252,12 @@ function Chess3D({
         controls?.update();
       }
       const targetInterval = renderSettingsRef.current.targetFrameIntervalMs || targetFrameIntervalMs;
-      if (now - lastRender >= targetInterval) {
+      if (frames.take(now, targetInterval) !== null) {
         renderer.render(scene, camera);
-        lastRender = now;
       }
       rafRef.current = requestAnimationFrame(step);
     };
-    step();
+    rafRef.current = requestAnimationFrame(step);
 
     // Resize
     onResize = () => {

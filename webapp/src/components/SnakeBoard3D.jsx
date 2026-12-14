@@ -2532,7 +2532,8 @@ function buildArena(
   disposeHandlers,
   appearanceOptions = {},
   playerCount = DEFAULT_PLAYER_COUNT,
-  readout
+  readout,
+  focusObject
 ) {
   const arenaTheme = appearanceOptions.arena ?? {};
   const tableTheme = appearanceOptions.tableTheme || {};
@@ -2545,6 +2546,7 @@ function buildArena(
   const venue = installTonPlayGramArena(scene, renderer, {
     game: 'Snake & Ladder',
     readout,
+    focusObject,
     radius: (AI_CHAIR_RADIUS + SEAT_DEPTH / 2) * 1.7,
     unitsPerMetre: UNITS_PER_METRE,
     tableSize: [TABLE_MODEL_TARGET_DIAMETER, TABLE_MODEL_TARGET_DIAMETER],
@@ -4875,6 +4877,11 @@ export default function SnakeBoard3D({
         } else if (event?.phase === 'pass' && elapsed < SNAKE_DICE_PASS_MS) {
           show('PASS', event.seatIndex + 1, 'TO', event.toSeat + 1, 1);
         } else show('TURN', (player.seatIndex ?? index) + 1, 'TILE', Number(player.position) || 0, 0);
+      },
+      () => {
+        const active = boardRef.current;
+        return active?.boardTokensGroup?.children.find(token => token.userData.isSliding)
+          ?? active?.diceSet?.[0];
       }
     );
     const board = buildSnakeBoard(

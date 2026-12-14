@@ -564,6 +564,10 @@ export class StreetCareerRuntime {
     this.pause();
     window.location.assign('/wallet');
   }
+  levelCamera() {
+    if(!this.ready || this.paused || this.disposed || this.graphicsError) return;
+    this.renderer.pitch=0;
+  }
   cycleCamera() {
     if(this.state.players.local.aircraftId){
       this.simulation.flight.view=this.simulation.flight.view==='pilot'?'chase':'pilot';

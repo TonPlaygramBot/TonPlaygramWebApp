@@ -36,11 +36,13 @@ test('only eligible front gates receive a canopy, with an open walk and the orig
     }
     assert.ok(valid,'gate '+row[7]);
   }
-  assert.deepEqual(totals,{vine:767,bougainvillea:718,jasmine:758});
-  assert.equal(arches,1115);
-  assert.deepEqual(zones,[24,1029,1190]);
+  // The two additional frontages in acca560 included one jasmine arch
+  // in the 1–3 km band. The new compact gates have no overhead canopies.
+  assert.deepEqual(totals,{vine:767,bougainvillea:718,jasmine:759});
+  assert.equal(arches,1116);
+  assert.deepEqual(zones,[24,1030,1190]);
   assert.equal(cells.size,65);
-  assert.equal(cost.size,1600);
+  assert.equal(cost.size,1601);
   assert.ok(Math.max(...cost.values())<=6000);
 });
 
