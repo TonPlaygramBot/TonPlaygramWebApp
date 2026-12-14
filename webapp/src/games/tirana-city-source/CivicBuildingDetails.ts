@@ -96,12 +96,12 @@ export function civicBuildingDetails(p:ReferenceProfile,edges:FacadeEdge[],heigh
   }
   if(style==='twin-towers'){
    // The public ground floor has its own glass and storefronts. In
-   // particular the two old full-height fins crossed the Bar West sign.
+   // particular the two old full-height fins crossed the restaurant sign.
    const sill=3.54;
    wall(e,0x38525a,e.length/2,sill/2,e.length-.04,sill,.035,.002);
-   // Leave the café's authored door, signs and window atlas unobstructed.
-   const west=Math.hypot(e.x-69.135,e.z-529.505)<.12;
-   const first=west?5.42:0, span=e.length-first, middle=first+span/2;
+   // Leave the restaurant's authored door, signs and window atlas unobstructed.
+   const sushi=Math.hypot(e.x-69.135,e.z-529.505)<.12;
+   const first=sushi?5.42:0, span=e.length-first, middle=first+span/2;
    wall(e,0x302f2e,middle,3.08,span,.9,.07,.038);
    wall(e,0xb6b9b0,middle,.22,span,.4,.075,.04);
    const panes=Math.max(1,Math.round(span/1.24));

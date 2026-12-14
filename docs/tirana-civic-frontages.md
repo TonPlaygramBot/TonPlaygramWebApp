@@ -9,3 +9,5 @@ Tirana 27 and Racing use the same `ReferenceFacades` geometry. The city layer ke
 The proportions, counts, colours and surface treatments are interpretations of the project’s dated exterior references. See the [public buildings register](tirana-public-buildings.md) for the 2017 Kuvendi and 2014 Kryeministria photographs. No new imagery or model files are distributed. Map data © OpenStreetMap contributors, ODbL 1.0.
 
 Run `npm run test:navigation --prefix webapp -- BoulevardFronts --maxWorkers=1` for the mapped positions, height and triangle budgets, geometry disposal and footprint preservation checks.
+
+The [later boulevard review](tirana-rogner-civic-review.md) covers the metal canopy at Kryeministria and the shield and raised inscription at Kuvendi.

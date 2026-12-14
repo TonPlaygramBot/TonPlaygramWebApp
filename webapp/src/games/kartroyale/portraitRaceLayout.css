@@ -68,7 +68,7 @@
   .rr-remake .rr-rival-tower { display: none; }
   .rr-remake .rr-draft-indicator {
     top: auto;
-    bottom: calc(var(--rr-pad-bottom) + 111px);
+    bottom: calc(var(--rr-pad-bottom) + clamp(104px, 32vw, 126px));
     left: var(--rr-portrait-left);
     width: clamp(81px, 26vw, 116px);
   }
@@ -80,18 +80,19 @@
     bottom: var(--rr-pad-bottom);
     left: var(--rr-portrait-left);
     right: var(--rr-portrait-right);
-    grid-template-columns: minmax(90px, 1fr) clamp(48px, 14vw, 58px) minmax(96px, 1fr);
+    grid-template-columns: minmax(0, 1fr) clamp(52px, 15vw, 64px) clamp(112px, 33vw, 142px);
     gap: 5px;
   }
   .rr-remake .kart-steering-stick, .street-career .kart-steering-stick {
-    width: clamp(80px, 26vw, 104px);
-    height: clamp(80px, 26vw, 104px);
+    width: min(100%, clamp(96px, 29vw, 116px));
+    height: auto;
+    aspect-ratio: 1;
   }
   .rr-remake .kart-right-controls, .street-career .kart-right-controls {
-    width: clamp(96px, 31vw, 124px);
+    width: 100%;
     gap: 6px;
   }
-  .rr-remake .kart-controls .kart-center-control, .street-career .kart-controls .kart-center-control { min-height: 50px; height: 56px; }
+  .rr-remake .kart-controls .kart-center-control, .street-career .kart-controls .kart-center-control { min-height: 52px; height: 64px; }
   .rr-remake .kart-pedal-controls button, .street-career .kart-pedal-controls button { height: 64px; min-width: 44px; }
   .rr-remake .kart-controls .kart-boost, .street-career .kart-controls .kart-boost { height: 44px; }
   .rr-remake .rr-speed { bottom: calc(var(--rr-pad-bottom) + 72px); }

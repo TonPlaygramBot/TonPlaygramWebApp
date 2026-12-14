@@ -65,7 +65,7 @@
      the main account receives 9% and this account receives 2%.
    - Never place `API_AUTH_TOKEN` or any other server credential in a `VITE_`
      variable. Vite values are public in browser, Android, and iOS bundles.
-   - `VITE_LAUNCHER_URL` – HTTPS link to the signed `tonplaygram-launcher.apk` hosted on your CDN/object storage (or GitHub Releases) so `Home.jsx` links to the correct binary.
+   - `VITE_LAUNCHER_URL` and `VITE_LAUNCHER_SHA256` enable the Android download on Home. Supply the public HTTPS URL of an approved signed APK and its 64-digit hexadecimal SHA-256 together. Leave both blank until distribution is approved.
 
    This value is required for the Google button to appear on the login and
    profile pages. When provided, the webapp lets users sign in with Google and
@@ -103,7 +103,7 @@ The server honors a few extra environment variables when building or serving the
 - `WEBAPP_API_BASE_URL` – overrides the API base used during the webapp build. Set this when the bot API is hosted on another domain or port. If left empty the webapp assumes it is served from the same origin.
 - `SKIP_WEBAPP_BUILD` – set to any value to skip the automatic webapp build that normally runs when `npm start` is executed. Useful if you built the assets manually.
 - `ALLOWED_ORIGINS` – list of origins allowed for CORS and socket.io when serving the API. Separate multiple origins with commas.
-- `LAUNCHER_URL` / `LAUNCHER_SHA256` – (optional) set these before running `npm --prefix webapp run fetch:launcher` to download the signed launcher APK into `webapp/public/tonplaygram-launcher.apk` without committing binaries. `LAUNCHER_SHA256` is verified when provided.
+- For an optional local mirror, set `LAUNCHER_URL` and `LAUNCHER_SHA256` and run `npm --prefix webapp run fetch:launcher`. The script checks the archive header and checksum before replacing `webapp/public/tonplaygram-launcher.apk`. Verify the original signature separately.
 
 5. Copy `scripts/.env.example` to `scripts/.env` and set:
    - `MNEMONIC` – wallet seed phrase used to deploy the Jetton
@@ -174,6 +174,12 @@ Store submission is not ready yet. See the [Android/iOS readiness review](docs/m
 - Android deep links are verified for `https://tonplaygram.com`, `https://tonplaygram.app` and `https://api.tonplaygram.com`, plus the custom schemes `tonplaygram://` and `tonconnect://tonplaygram.com`.
 - iOS universal links rely on the Associated Domains entitlement (`applinks:tonplaygram.com`, `applinks:tonplaygram.app`, `applinks:api.tonplaygram.com`). Keep the entitlement list in sync with production domains.
 - Native calls require camera/microphone consent. iOS also declares photo-library and biometric usage descriptions. Verify actual permission requests and data handling on devices before completing store privacy declarations.
+
+### Android launcher and TPG presale
+
+See the [Android launcher instructions](webapp/android/RELEASE.md) for the smaller network-dependent APK, signing checks and controlled distribution. The manual launcher workflow only produces a review artifact.
+
+Home and Tokenomics link to `/presale`. This page is informational. Purchases remain closed and no payment details are collected. See [TPG presale readiness](docs/tpg-presale-readiness.md) for scope and outstanding reviews.
 
 ### CI for native packages
 

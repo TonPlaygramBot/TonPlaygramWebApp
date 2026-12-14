@@ -1,15 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'fs';
 import { spawn } from 'child_process';
 import { setTimeout as delay } from 'timers/promises';
 import { io } from 'socket.io-client';
 
-const distDir = new URL('../webapp/dist/', import.meta.url);
 const apiToken = 'test-token';
+const startupMs = Number(process.env.LOBBY_TEST_STARTUP_MS) || 10000;
 
-async function startServer(env) {
+async function startServer(env, t) {
   const server = spawn('node', ['bot/server.js'], { env, stdio: 'pipe' });
+  t.after(() => {
+    if (!server.killed) server.kill();
+  });
   server.stdout.on('data', (chunk) => process.stdout.write(chunk));
   server.stderr.on('data', (chunk) => process.stderr.write(chunk));
   await new Promise((resolve) => {
@@ -24,9 +26,7 @@ async function startServer(env) {
   return server;
 }
 
-test('joinRoom waits until table full', { concurrency: false, timeout: 20000 }, async () => {
-  fs.mkdirSync(new URL('assets', distDir), { recursive: true });
-  fs.writeFileSync(new URL('index.html', distDir), '');
+test('joinRoom waits until table full', { concurrency: false, timeout: startupMs + 10000 }, async (t) => {
   const env = {
     ...process.env,
     PORT: '3203',
@@ -36,7 +36,7 @@ test('joinRoom waits until table full', { concurrency: false, timeout: 20000 }, 
     SKIP_WEBAPP_BUILD: '1',
     SKIP_BOT_LAUNCH: '1'
   };
-  const server = await startServer(env);
+  const server = await startServer(env, t);
   try {
     await fetch('http://localhost:3203/api/snake/table/seat', {
       method: 'POST',
@@ -45,6 +45,7 @@ test('joinRoom waits until table full', { concurrency: false, timeout: 20000 }, 
     });
 
     const s1 = io('http://localhost:3203', { auth: { token: apiToken } });
+    t.after(() => s1.disconnect());
     const errors = [];
     await new Promise((resolve) => s1.on('connect', resolve));
     s1.on('error', (e) => errors.push(e));
@@ -63,7 +64,6 @@ test('joinRoom waits until table full', { concurrency: false, timeout: 20000 }, 
     s1.emit('joinRoom', { roomId: 'snake-2-100', playerId: 'p1', name: 'A' });
     await delay(200);
     assert.equal(errors.length, 0, 'should join when table full');
-    s1.disconnect();
   } finally {
     server.kill();
   }

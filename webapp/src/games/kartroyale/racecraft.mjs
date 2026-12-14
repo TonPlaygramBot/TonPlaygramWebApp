@@ -87,7 +87,14 @@ export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=tr
  }
  // The return to a preferred lane must follow the same swept path checks
  // as a pass. Hold station alongside a rival until the path opens.
- if(commit<=time&&Math.abs(lane-current)>.15&&laneCost(lane)>=80)lane=current;
+ if(commit<=time&&Math.abs(lane-current)>.15){
+  // A driver can already be alongside the passing line at a bend. Avoid
+  // steering back behind a slower kart before the closing gap is safe.
+  const mergingBehind=traffic.some(o=>o.ahead>0&&o.other.speed<=r.speed&&
+    o.ahead<o.gap+4+(r.speed-o.other.speed)*.8&&
+    Math.abs(o.lane-current)>=o.width&&Math.abs(o.lane-lane)<o.width);
+  if(mergingBehind||laneCost(lane)>=80)lane=current;
+ }
  let speedLimit=Infinity,blocked=false,boostSafe=!towing;
  for(const o of traffic){
   if(o.ahead<=0||Math.min(Math.abs(o.lane-current),Math.abs(o.predictedLane-current))>=o.width)continue;

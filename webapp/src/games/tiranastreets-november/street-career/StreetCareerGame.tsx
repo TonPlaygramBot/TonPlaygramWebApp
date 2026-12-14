@@ -35,6 +35,7 @@ import {FrameRateControl} from '../FrameRateControl';
 import { difficultyOf, WEAPON_BY_ID } from '../shared/weapons.mjs';
 import { wantedStars } from '../shared/cityLife.mjs';
 import { MISSION_REQUIREMENTS } from './campaignCore.mjs';
+import {selectedCareerAccount} from './careerStorage.mjs';
 import {missionElapsed} from '../shared/engine.mjs';
 import {LegacyStoryHistory} from './LegacyStoryHistory';
 import {loadLegacyStoryHistory} from './legacyStoryHistory.mjs';
@@ -43,7 +44,7 @@ import {FlightControls,FlightInstruments} from './FlightControls';
 import { readReturnPreview, returnWorldStorage, saveReturnPreview, stepReturnPreview } from './storyReturnPreview.mjs';
 import { readMissingFriendPreview, saveMissingFriendPreview, stepMissingFriendPreview } from './storyMissingFriendPreview.mjs';
 import { readSilentPhonePreview, saveSilentPhonePreview, stepSilentPhonePreview } from './storySilentPhonePreview.mjs';
-import { MISSIONS } from '../shared/engine.mjs';
+import { FREE_ROAM, MISSIONS } from '../shared/engine.mjs';
 const previewCourierStops = MISSIONS.find(m=>m.id==='first-shift')?.stops ?? [];
 const returnStops = previewCourierStops.slice(1,3);
 const friendStop = previewCourierStops[0] ?? null;
@@ -152,8 +153,24 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     } catch (e) {
       setError(String(e));
     }
+    const changeAccount=()=>{
+      if(g&&!cancelled&&selectedCareerAccount(storage())!==g.owner)setSession(s=>s+1);
+    };
+    const changedInTab=(event:StorageEvent)=>{
+      if(!event.key||event.key==='accountId')changeAccount();
+    };
+    if(!storyPreview){
+      window.addEventListener('accountUpdated',changeAccount);
+      window.addEventListener('googleProfileUpdated',changeAccount);
+      window.addEventListener('focus',changeAccount);
+      window.addEventListener('storage',changedInTab);
+    }
     return () => {
       cancelled = true;
+      window.removeEventListener('accountUpdated',changeAccount);
+      window.removeEventListener('googleProfileUpdated',changeAccount);
+      window.removeEventListener('focus',changeAccount);
+      window.removeEventListener('storage',changedInTab);
       g?.dispose();
       runtime.current = undefined;
     };
@@ -751,7 +768,10 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                     player={p}
                     state={view.state}
                     onAction={(a) => runtime.current?.action(a)}
-                    onOwned={(ids) => runtime.current?.grantWeapons(ids)}
+                    owner={runtime.current?.owner}
+                    onOwned={(ids,accountId) => runtime.current?.grantWeapons(ids,accountId)}
+                    onPack={(pack,accountId) => runtime.current?.receivePack(pack,accountId) ?? false}
+                    canSave={view.storageOK&&!view.profile.active&&view.state.missionId===FREE_ROAM.id}
                   />
                 ) : !storyPreview && panel === 'economy' ? (
                   <PropertyBankPanel economy={view.economy}

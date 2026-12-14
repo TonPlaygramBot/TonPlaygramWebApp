@@ -64,10 +64,10 @@ Provide the signed launcher APK at a stable URL and set:
 
 ```
 LAUNCHER_URL=<https-url-to-signed-launcher-apk>
-LAUNCHER_SHA256=<optional-expected-sha256>
+LAUNCHER_SHA256=<verified-64-digit-hex-sha256>
 ```
 
-Then run `npm --prefix webapp run fetch:launcher` to download it into `webapp/public/tonplaygram-launcher.apk` (gitignored). Do not commit the APK; publish it to a durable store such as S3 or a release asset.
+For an optional local mirror, run `npm --prefix webapp run fetch:launcher`. It verifies the supplied checksum before writing `webapp/public/tonplaygram-launcher.apk` (gitignored). For the web download button, configure both `VITE_LAUNCHER_URL` and `VITE_LAUNCHER_SHA256` as described in the [Android launcher instructions](../webapp/android/RELEASE.md).
 
 ### Deep link testing
 

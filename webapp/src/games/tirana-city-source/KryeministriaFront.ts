@@ -60,6 +60,14 @@ export function kryeministriaFront(e:FacadeEdge,profile:ReferenceProfile,add:Add
     o.pane(f,profile.color,x,15.316,.047,.24,.208);
     o.pane(f,limestone,x,.744,.027,1.201,.17);
   }
+  // Variation in the dressed limestone is visible in the February 2026
+  // street view. Keep the irregular warm blocks behind the mortar lines.
+  for(let row=2;row<16;row++)for(let col=1;col<27;col++){
+    const u=.97+(row%2)*.931+(col-.5)*1.862;
+    const grain=(row*17+col*29+row*col)%11;
+    if(grain>3||u+.91>e.length)continue;
+    o.pane(f,grain<2?0xc9c1ae:0xd9d0bc,u-mid,row*.931+.863,1.827,.897,.009);
+  }
   for(let i=0;i<count;i++){
     const u=(i+.5)*span/count;
     for(const y of [3.75,8.21,12.67]){
@@ -74,7 +82,7 @@ export function kryeministriaFront(e:FacadeEdge,profile:ReferenceProfile,add:Add
       wall(e,stone,u,y-.74,1.63,.07,.055,.25);
       wall(e,stone,u,y-1.7,2.13,.14,.43,.23);
       // Recessed pale roller shades, with different amounts of exposed glass.
-      const shade=[1.93,.29,2.55,1.38,.06][(i+Math.round(y*.45))%5];
+      const shade=y<4 ? .08 : [1.93,.29,2.55,1.38,.06][(i+Math.round(y*.45))%5];
       wall(e,0xc5bfaa,u,y+1.52-shade/2,1.62,shade,.04,.3);
       if(shade>.2)wall(e,stone,u,y+1.52-shade,1.62,.052,.051,.317);
     }
@@ -82,9 +90,11 @@ export function kryeministriaFront(e:FacadeEdge,profile:ReferenceProfile,add:Add
   for(let row=0;row<3;row++){
     const u=entry+(row-1)*3.8;
     // The upper openings have partly drawn pale shades in the reference.
-    const drop=[.78,.391,1.035][row];
+    const drop=[4.52,5.10,4.81][row];
     o.ledge(f,limestone,u-mid,14.147-drop/2,2.535,drop,.61,.59);
     o.ledge(f,stone,u-mid,14.141-drop,2.556,.074,.661,.494);
+    for(let j=.114;j<drop;j+=.119)
+      o.pane(f,profile.color,u-mid,14.147-j,2.517,.023,.617);
     for(const side of [-1,1]){
       o.ledge(f,stone,u-mid+side*1.531,10.506,.317,7.684,.628);
       o.pane(f,limestone,u-mid+side*1.379,10.506,.038,7.644,.645);
@@ -109,11 +119,30 @@ export function kryeministriaFront(e:FacadeEdge,profile:ReferenceProfile,add:Add
       for(const d of [-.65,0,.65])wall(e,timber,u+d,y,.093,h,.085,.54);
     }
   }
+  // Later imagery (KartaView 1289942689 and Panoramax 958e96cc)
+  // shows the ribbed metal canopy projecting in front of the balcony.
+  // Its angled hangers land on the stone piers between the tall windows.
+  const steel=0x9c9d99;
   wall(e,stone,entry,5.25,13,.55,2.1,1);
   wall(e,stone,entry,5.92,13,.8,.28,2.02);
   wall(e,stone,entry,6.36,13.22,.15,.41,2.02);
-  for(let i=-3;i<=3;i++)wall(e,profile.color,entry+i*1.8,5.92,.034,.78,.05,2.17);
   for(const d of [-6.35,6.35])wall(e,stone,entry+d,5.92,.3,.8,2.1,1);
+  wall(e,steel,entry,5.34,14.72,.704,4.64,2.32);
+  for(const y of [5.026,5.668])o.ledge(f,stone,entry-mid,y,14.76,.041,4.676,4.614);
+  for(let i=-3;i<=3;i++)o.pane(f,limestone,entry-mid+i*1.832,5.34,.032,.61,4.656);
+  for(let i=-24;i<=24;i++){
+    const a=entry-mid+i*.298;
+    o.quad(steel,f(a-.042,4.96,.18),f(a+.042,4.96,.18),f(a+.042,4.96,4.61),f(a-.042,4.96,4.61));
+  }
+  const hang=(u:number)=>{
+    const point=(x:number,y:number,d:number)=>new T.Vector3(...f(entry-mid+x,y,d));
+    const from=point(u,5.675,4.45),to=point(u,10.42,.42),delta=to.clone().sub(from);
+    const rotation=new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),delta.clone().normalize());
+    add(steel,new T.CylinderGeometry(.043,.043,delta.length(),7).applyQuaternion(rotation)
+      .translate(...from.lerp(to,.5).toArray()));
+    o.ledge(f,steel,entry-mid+u,10.42,.199,.56,.472,.01);
+  };
+  for(const side of [-1,1])for(const u of [1.89,5.69,7.21])hang(side*u);
   for(let i=0;i<7;i++){
     const rise=.177*(7-i);
     wall(e,stone,entry,rise/2,16+i*.7,rise,1.16+i*.62,(1.16+i*.62)/2);

@@ -33,6 +33,7 @@ export class TyreSmoke {
   private seeds = Float32Array.from({length: COUNT}, (_,i) => ((i*31+7)%127)/127);
   private cursor = 0;
   private airborne = new Set<string>();
+  private electricBoost = new Set<string>();
   private landing = new Uint8Array(COUNT);
   private credits = new Map<string, number>();
   private wetCredits = new Map<string,[number,number]>();
@@ -89,6 +90,8 @@ export class TyreSmoke {
     }
     for (const id of this.airborne)
       if (!present.has(id)) this.airborne.delete(id);
+    for (const id of this.electricBoost)
+      if (!present.has(id)) this.electricBoost.delete(id);
     for (const r of racers) {
       const count = landingPuffCount(this.airborne.has(r.id), r, this.reducedMotion);
       if (r.airborne === true) this.airborne.add(r.id);
@@ -131,8 +134,16 @@ export class TyreSmoke {
         this.wetCredits.delete(r.id);this.wetTyres.delete(r.id);
       }
       const normalCue=kartSmokeCue(r,this.reducedMotion);
-      const cue=wet&&normalCue?.kind===0?null:normalCue;
-      let credit=cue?(this.credits.get(r.id)||0)+dt*cue.rate:0;
+      // Electric torque produces one short pair of rear tyre puffs at
+      // boost onset. A held boost must never emit a continuous exhaust.
+      const torque=r.boosting===true&&electric.has(r.kartId)&&r.speed>3&&r.throttle>.1&&
+        !r.airborne&&!r.braking&&!r.retired&&!r.finished&&!r.disconnected&&!(r.rollTime>0)&&
+        [r.x,r.z,r.yaw,r.speed].every(Number.isFinite);
+      const puff=torque&&!this.electricBoost.has(r.id)&&!normalCue&&!wet&&!this.reducedMotion;
+      if(torque)this.electricBoost.add(r.id);
+      else this.electricBoost.delete(r.id);
+      const cue=puff?{kind:0,rate:0}:wet&&normalCue?.kind===0?null:normalCue;
+      let credit=puff?2:cue?(this.credits.get(r.id)||0)+dt*cue.rate:0;
       while(cue&&credit>=1){
         credit--;
         const i=this.cursor++%COUNT, side=i%2?1:-1, k=i*3;
@@ -175,7 +186,7 @@ export class TyreSmoke {
     this.alpha.fill(0);
     this.geometry.attributes.opacity.needsUpdate = true;
     this.credits.clear();this.wetCredits.clear();this.wetTyres.clear();
-    this.airborne.clear();
+    this.airborne.clear();this.electricBoost.clear();
   }
   dispose() {
     this.mesh.removeFromParent();

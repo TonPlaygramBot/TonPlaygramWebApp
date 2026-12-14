@@ -49,3 +49,11 @@ test('checks rear traffic before returning to its preferred lane',()=>{
  assert.equal(planRacecraft(me,{...near,lane:2},[me,rear],1).lane,2);
  assert.equal(planRacecraft(me,{...near,lane:2},[me],1).lane,-.65);
 });
+
+test('holds the clear lane until a slower rival on the preferred line is safely behind',()=>{
+ const me={...racer('me',-1.6,0,30),aiLane:1.6};
+ const slower=racer('slower',.6,9,24);
+ const road={...near,lane:1.6};
+ assert.equal(planRacecraft(me,road,[me,slower],2).lane,1.6);
+ assert.equal(planRacecraft(me,road,[me,{...slower,z:-8}],3).lane,-.65);
+});

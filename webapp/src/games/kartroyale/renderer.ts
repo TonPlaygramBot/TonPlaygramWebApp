@@ -37,7 +37,7 @@ import {STEERING_WHEEL_ANGLE,passingSide} from './driverPose.mjs';
 import {driverCamera} from './DriverCamera';
 import { KartDriver } from './KartDriver';
 import { TuriKartDriver } from './TuriKartDriver';
-import { TURI_MODEL_URL } from '../../config/playerCharacter.js';
+import { prepareHumanMaterials } from '../tiranastreets-november/street-career/humanMaterials.mjs';
 import { KartMotion, chassisImpactPose, chassisImpactTravel } from './KartMotion';
 import { isolateKartWheelContacts } from './KartContactAnchors';
 import { RacingCockpit } from './RacingCockpit';
@@ -45,7 +45,7 @@ import { createWebGLRenderer } from '../tiranastreets/createWebGLRenderer';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { isMilitaryVehicle } from './militaryVehicleCatalog.mjs';
 import { KART_ASSETS, cockpitStyle, COCKPIT_URL } from './vehicleAssetConfig.mjs';
-import { loadRacingKartScene, loadRaceModel, raceRigLoads } from './loadRacingKartAsset';
+import { loadRacingKartScene, loadRaceModel, loadRacingTuri, raceRigLoads } from './loadRacingKartAsset';
 import { RacePresentation, type Quality } from './RacePresentation';
 import { defaultKartForSlot } from './vehicleCatalog.mjs';
 import { prepareVehicleAsset } from './vehicleAssetAdapter';
@@ -236,7 +236,7 @@ interface KartRig {
   aero?: T.Object3D;
   lights: T.MeshStandardMaterial[];
   exhaust?: KartExhaust;
-  chassisScale: T.Vector3;
+  inverseBodyScale: number;
   bodyPosition: T.Vector3;
   bodyRotation: T.Euler;
   lastImpact: number;
@@ -276,6 +276,7 @@ export class KartRenderer {
   private kartId = 'apex';
   private scenery: TiranaScenery | null = null;
   private driverModels: T.Group[] = [];
+  private releaseTuriSurface?: () => void;
   private streetDriver = false;
   private streetSupplies: {rocket:number;shield:number}|null = null;
   private effects: RaceEffects | null = null;
@@ -444,7 +445,7 @@ export class KartRenderer {
     // The race stays locked until Turi and every opponent rig are ready.
     const first = this.loadDetail(this.kartId,signal);
     const assets = [
-      loadRaceModel(loader,TURI_MODEL_URL,signal),
+      loadRacingTuri(loader,signal),
       loadRaceModel(loader,'/assets/kart-royale/karts/race-driver-lod.glb',signal),
       loadRaceModel(loader,COCKPIT_URL + 'kart.glb',signal),
       ...raceRigLoads(loader,KARTS.map(k => k.id),signal)
@@ -472,6 +473,11 @@ export class KartRenderer {
       this.kartLowModels.set(id,scene);
     });
     for (const model of models) if (model.status === 'fulfilled') this.collectTextures(model.value.scene);
+    // Prepare the atlas once for the garage and race skeletons. Keep the
+    // original textures registered above for cleanup when the scene closes.
+    this.releaseTuriSurface = prepareHumanMaterials(turi, {
+      maxAnisotropy: this.renderer.capabilities.getMaxAnisotropy()
+    });
     this.roadMaps = roads.map(r => (r as PromiseFulfilledResult<T.Texture>).value);
     this.roadMaps.forEach((texture,i) => {
       texture.wrapS = texture.wrapT = T.RepeatWrapping;
@@ -580,7 +586,7 @@ export class KartRenderer {
             ...(source.userData.driverEye as [number, number, number])
           )
         : undefined,
-      chassisScale: new T.Vector3(1, 1, 1),
+      inverseBodyScale: 1,
       bodyPosition: new T.Vector3(),
       bodyRotation: new T.Euler(),
       lastImpact: previous?.lastImpact ?? 0,
@@ -603,7 +609,7 @@ export class KartRenderer {
         rig.exhaust.root.position.set(0,0,0);
       }else platform.add(rig.exhaust.root);
     }
-    rig.chassisScale.copy(rig.body.scale);
+    rig.inverseBodyScale = 1 / (rig.body.parent?.getWorldScale(this.vector).y || 1);
     rig.bodyPosition.copy(rig.body.position);
     rig.bodyRotation.copy(rig.body.rotation);
     model.traverse((o) => {
@@ -672,7 +678,8 @@ export class KartRenderer {
       rig.driver = previous?.driver ?? (helmet
         ? new KartDriver(driverModel, slot===0?this.color:COLORS[slot % 6], kartId === 'oopi')
         : new TuriKartDriver(driverModel, COLORS[slot % 6], kartId === 'oopi'));
-      rig.body.add(rig.driver.root);
+      if (rig.driver instanceof TuriKartDriver) rig.driver.mount(rig.body, rig.steeringWheel);
+      else rig.body.add(rig.driver.root);
     }
     const cabin=this.cockpitModels.get(cockpitStyle(kartId));
     if(!rig.driver && !low && cabin && rig.driverEye)rig.cockpit=new RacingCockpit(cabin,model,rig.body,rig.driverEye);
@@ -1097,7 +1104,7 @@ export class KartRenderer {
       spring * rig.kickPitch;
     rig.body.position.copy(rig.bodyPosition);
     rig.body.position.y +=
-      compression * rig.kickSize + rig.motion.height;
+      compression * rig.kickSize + rig.motion.height * rig.inverseBodyScale;
     rig.body.position.x += spring * rig.kickRoll * .4;
     rig.body.position.z += spring * rig.kickPitch * .36;
     rig.driver?.update(r, this.motionTime, driver, this.reducedMotion, rig.motion, this.reducedMotion?0:passingSide(r,field));
@@ -2121,6 +2128,7 @@ export class KartRenderer {
     if (!this.world.parent) this.release(this.world,true);
     if (!this.garage.parent) this.release(this.garage,true);
     this.release(this.scene, true);
+    this.releaseTuriSurface?.();
     this.driverModels.forEach((model) => this.release(model, true));
     this.cockpitModels.forEach((model) => this.release(model, true));
     this.kartModels.forEach((model) => this.release(model, true));

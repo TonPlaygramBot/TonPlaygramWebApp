@@ -9,7 +9,7 @@ import {pointInUrbanBounds} from '../webapp/src/games/tiranastreets/shared/urban
 test('shared map source has unique identities and original captions for every requested mapped trade category',()=>{
  const eligible=[...STREET_LIFE.storefronts,...NEIGHBOURHOOD.storefronts,...BUSINESS_SIGNS].filter(s=>pointInUrbanBounds(s,4));
  assert.equal(eligible.length,new Set(eligible.map(s=>s.id)).size);
- assert.equal(eligible.length,2218);
+ assert.equal(eligible.length,2220); // +5 banks, −2 superseded records and −1 dedicated gallery bay.
  const counts={};
  for(const site of eligible){
   const face={text:site.name};

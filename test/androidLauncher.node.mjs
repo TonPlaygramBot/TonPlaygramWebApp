@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { stageLauncher, verifyHostedMedia } from '../webapp/scripts/android-launcher.mjs';
+import { fetchLauncher } from '../webapp/scripts/fetch-launcher.mjs';
+import { generateBuiltAppPack } from '../webapp/scripts/generate-app-pack-manifest.mjs';
+import { androidLauncher } from '../webapp/src/config/androidLauncher.js';
+
+const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+const release = 'https://downloads.example.org/launcher-v3.apk';
+const temp = async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'launcher-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  return root;
+};
+
+test('launcher links require a public HTTPS APK and a complete SHA-256 digest', () => {
+  const hash = sha('test');
+  assert.deepEqual(androidLauncher(release, hash.toUpperCase()), { href: release, sha256: hash });
+  for (const url of [undefined, 'http://site.test/file.apk', 'javascript:pay.apk', 'https://user:pw@site.test/a.apk',
+    'https://site.test/file.apk?token=s', 'https://site.test/file.apk#anchor', 'https://site.test/file.aab']) {
+    assert.equal(androidLauncher(url, hash), null);
+  }
+  for (const digest of ['', undefined, hash.slice(1), 'q'.repeat(64)]) assert.equal(androidLauncher(release, digest), null);
+});
+
+test('stage only external data listed in the complete download for network access', async t => {
+  const root = await temp(t);
+  const dist = path.join(root, 'dist');
+  const assets = path.join(root, 'assets');
+  const stage = path.join(assets, 'public');
+  const entries = {
+    'assets/external/tiles/road sign.jpg': 'image',
+    'assets/external/vehicles/taxi.glb': 'model',
+    'assets/external/library.mjs': 'export const x = 1;',
+    'assets/external/url-map.js': 'self.__TONPLAYGRAM_EXTERNAL_ASSETS__={};',
+    'assets/icons/app.jpg': 'app icon',
+    'assets/runtime.js': 'export {};',
+    'index.html': '<script type="module" src="/assets/runtime.js"></script>',
+    'version.json': JSON.stringify({ build: 'fixture' }),
+    'pwa/game-packs/index.json': JSON.stringify({ packs: [] }),
+    'tonplaygram-launcher.apk': 'old APK'
+  };
+  for (const [file, contents] of Object.entries(entries)) {
+    const target = path.join(dist, file);
+    await mkdir(path.dirname(target), { recursive: true });
+    await writeFile(target, contents);
+  }
+  const { manifest } = await generateBuiltAppPack(dist);
+  assert.ok(!manifest.assets.some(asset => asset.url.endsWith('.apk')));
+  // The pack generator updates the catalog before launcher staging begins.
+  entries['pwa/game-packs/index.json'] = await readFile(path.join(dist, 'pwa/game-packs/index.json'), 'utf8');
+  assert.equal(await stageLauncher(dist, stage), 2);
+  for (const file of Object.keys(entries)) {
+    const read = dir => readFile(path.join(dir, file), 'utf8');
+    assert.equal(await read(dist), entries[file]);
+    if (/road sign.jpg|taxi.glb|launcher.apk/.test(file)) await assert.rejects(read(stage), { code: 'ENOENT' });
+    else assert.equal(await read(stage), entries[file]);
+  }
+  const paths = await readFile(path.join(stage, 'pwa/game-packs/android-media.txt'), 'utf8');
+  assert.deepEqual(paths.trim().split('\n'), ['/assets/external/tiles/road sign.jpg', '/assets/external/vehicles/taxi.glb']);
+  const server = { hostname: 'app.example.org', androidScheme: 'https' };
+  await writeFile(path.join(assets, 'capacitor.config.json'), JSON.stringify({ server }));
+  const request = async (url, options) => {
+    assert.equal(url, 'https://app.example.org/pwa/game-packs/tonplaygram-app.json');
+    assert.equal(options.redirect, 'error');
+    return Response.json(manifest);
+  };
+  assert.equal(await verifyHostedMedia(assets, request), 2);
+  manifest.assets.find(asset => asset.url.endsWith('.glb')).sha256 = sha('changed');
+  await assert.rejects(verifyHostedMedia(assets, request), /missing or changed/);
+  await assert.rejects(verifyHostedMedia(assets, async () => new Response('', { status: 404 })), /unavailable/);
+  await writeFile(path.join(stage, 'pwa/game-packs/android-media.txt'), '/assets/external/url-map.js');
+  await assert.rejects(verifyHostedMedia(assets, request), /media list differs/);
+});
+
+test('launcher download streams into place only after verification and preserves the previous version on failure', async t => {
+  const root = await temp(t);
+  const apk = Buffer.from([0x50, 0x4b, 3, 4, 5, 6]);
+  const run = (payload, expectedHash, url = release) => fetchLauncher({
+    root,
+    env: { LAUNCHER_URL: release, LAUNCHER_SHA256: expectedHash },
+    fetchImpl: async () => ({
+      status: 200, url, body: [payload.subarray(0, 1), payload.subarray(1)]
+    })
+  });
+  const target = await run(apk, sha(apk));
+  await assert.rejects(run(apk, sha('bad')), /mismatch/);
+  const html = Buffer.from('<body>404</body>');
+  await assert.rejects(run(html, sha(html)), /archive/);
+  await assert.rejects(run(apk, sha(apk), 'http://insecure.test/file.apk'), /download failed/);
+  assert.deepEqual(await readFile(target), apk);
+  assert.deepEqual(await readdir(root), ['public']);
+});

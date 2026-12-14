@@ -1,6 +1,7 @@
 import { spawn } from 'child_process';
+import { createHash } from 'crypto';
 import { createWriteStream } from 'fs';
-import { mkdir, readFile, rename, rm, stat } from 'fs/promises';
+import { mkdir, readFile, rename, rm } from 'fs/promises';
 import { dirname } from 'path';
 import https from 'https';
 import { fileURLToPath } from 'url';
@@ -10,21 +11,13 @@ const WRAPPER_PATH = fileURLToPath(
 );
 const WRAPPER_TMP_PATH = `${WRAPPER_PATH}.tmp`;
 const WRAPPER_URL =
-  'https://raw.githubusercontent.com/gradle/gradle/v8.2.1/gradle/wrapper/gradle-wrapper.jar';
+  'https://raw.githubusercontent.com/gradle/gradle/v8.11.1/gradle/wrapper/gradle-wrapper.jar';
+// https://services.gradle.org/distributions/gradle-8.11.1-wrapper.jar.sha256
+const WRAPPER_SHA256 = '2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046';
 
-async function hasValidWrapperJar() {
+async function hasValidWrapperJar(file) {
   try {
-    const [{ size }, header] = await Promise.all([
-      stat(WRAPPER_PATH),
-      readFile(WRAPPER_PATH, { encoding: null })
-    ]);
-    return (
-      size > 0 &&
-      header[0] === 0x50 &&
-      header[1] === 0x4b &&
-      header[2] === 0x03 &&
-      header[3] === 0x04
-    );
+    return createHash('sha256').update(await readFile(file)).digest('hex') === WRAPPER_SHA256;
   } catch {
     return false;
   }
@@ -97,11 +90,12 @@ async function downloadJar() {
     await downloadWithCurl();
   }
 
+  if (!(await hasValidWrapperJar(WRAPPER_TMP_PATH))) throw new Error('Gradle wrapper SHA-256 mismatch.');
   await rename(WRAPPER_TMP_PATH, WRAPPER_PATH);
 }
 
 async function ensureWrapper() {
-  if (await hasValidWrapperJar()) return;
+  if (await hasValidWrapperJar(WRAPPER_PATH)) return;
 
   await downloadJar();
 }
@@ -112,4 +106,5 @@ ensureWrapper().catch(async (error) => {
     'Gradle wrapper jar could not be downloaded automatically. Please download it manually if you need the Android build tools.'
   );
   console.warn(formatError(error));
+  process.exitCode = 1;
 });

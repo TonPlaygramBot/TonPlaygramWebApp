@@ -28,7 +28,7 @@ function Scene({ entry }) {
 }
 const button = text => [...host.querySelectorAll('button')].find(b => b.textContent.includes(text));
 
-it('Earn shows resumed progress and a direct, stake-free route', async () => {
+it('The standalone challenge card shows resumed progress and a direct, stake-free route', async () => {
   post.mockResolvedValue(snapshot(2));
   await render(<RangeRewardCard />);
   expect(host.querySelector('a').getAttribute('href')).toBe('/games/shootingrange?challenge=earn');
@@ -55,7 +55,7 @@ it('direct game links do not start an already credited or unauthenticated round'
   await act(async () => button('Check again').click());
   expect(button('Play')).toBeUndefined();
   expect(host.textContent).toContain('already collected');
-  expect(host.querySelector('a').getAttribute('href')).toBe('/earn#shooting-range');
+  expect(host.querySelector('a').getAttribute('href')).toBe('/games/shootingrange/lobby');
 });
 
 it('locks on duplicate taps, retries the same ordinal and only confirms after server credit', async () => {

@@ -15,3 +15,8 @@ export function exteriorFrontage(edges,direction=[-1,0]){
     .sort((a,b)=>(b.x*direction[0]+b.z*direction[1])-(a.x*direction[0]+a.z*direction[1])||b.length-a.length)[0];
 }
 export const ROGNER_MAIN_ENTRANCE={node:'6498475597',lat:41.3207042,lon:19.8208973,source:'https://www.openstreetmap.org/node/6498475597'};
+
+// The campus polygon matched five buildings including the canopy and
+// outbuildings. Keep the records for lookup. Only the hotel facade and
+// canopy render their photographed letters, in place of estimated panels.
+export const automaticBusinessPanel=site=>site.sourceId!=='way/470258643'||site.match!=='campus-contained-footprint';

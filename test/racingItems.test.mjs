@@ -7,18 +7,11 @@ import {getRaceItemCues,raceItemPickups,stepRaceItems,shouldAIUseRaceItem,RACE_I
 const track={...resampleCircuit([[0,0],[0,2000],[2000,2000],[2000,0]],720),width:20};
 const make=(id='a')=>Object.assign(createRacer(track,id,id),{x:0,z:300,yaw:0,velocityYaw:0,speed:20,groundY:0,index:11});
 const tick=(rs,time=5)=>stepRaceItems(rs,track,STEP,time);
-const fireAt=5+RACE_ITEM_RULES.lockTime+STEP;
-function arm(racers,...launchers){
- for(const r of launchers){r.raceItem='rocket';r.input.useItem=true;}
- tick(racers);
- for(const r of launchers)r.input.useItem=false;
- tick(racers,5+STEP);
-}
+const fireAt=5;
 function fire(racers,...launchers){
- for(const r of launchers)r.input.useItem=true;
+ for(const r of launchers){r.raceItem='rocket';r.input.useItem=true;}
  tick(racers,fireAt);
 }
-
 test('pickup layout is bounded, deterministic, evenly includes all supplies and snapshots have no shared state',()=>{
  const a=raceItemPickups(track),b=raceItemPickups(JSON.parse(JSON.stringify(track)));
  assert.deepEqual(a,b);assert.ok(a.length<=RACE_ITEM_RULES.maxPickups);
@@ -49,32 +42,32 @@ test('use is rising-edge only, boost temporary, shields expire and empty presses
  r.input.useItem=false;for(let i=0;i<241;i++)tick([r]);assert.equal(r.itemShield,0);
  r.input.useItem=true;tick([r]);assert.equal(r.itemRocket,null);
 });
-test('rocket travels visibly, hits earliest target, slows without damaging or retiring, and cannot hit owner',()=>{
+test('rocket travels visibly, hits earliest target, costs condition without retiring, and cannot hit owner',()=>{
  const a=make(),b=Object.assign(make('b'),{z:320}),c=Object.assign(make('c'),{z:330});
- arm([a,b,c],a);fire([a,b,c],a);assert.equal(a.itemRocket.targetId,b.id);assert.equal(b.speed,20);
+ fire([a,b,c],a);assert.ok(a.itemRocket);assert.equal(b.speed,20);
  for(let i=0;i<30;i++)tick([a,b,c],fireAt+(i+1)*STEP);
  assert.equal(a.itemRocket,null);assert.equal(a.speed,20);assert.ok(Math.abs(b.speed-13.6)<1e-10);assert.equal(c.speed,20);
- assert.equal(b.health,100);assert.equal(b.retired,false);assert.equal(b.progress,make('x').progress);
+ assert.equal(b.health,100-RACE_ITEM_RULES.hitDamage);assert.equal(b.damageRear,RACE_ITEM_RULES.hitDamage);assert.equal(b.retired,false);assert.equal(b.progress,make('x').progress);
 });
-test('rival receives a persisted pre-launch warning and can activate a shield on the launch tick',()=>{
+test('one tap is immediate, a saved active cue resumes, and shield blocks all impact',()=>{
  const a=make(),b=Object.assign(make('b'),{z:308,raceItem:'shield'});
- arm([a,b],a);
- assert.deepEqual(getRaceItemCues(a,[a,b],5+STEP),{lock:'targeting',incoming:null});
- const [restoredA,restoredB]=JSON.parse(JSON.stringify([a,b]));
- assert.equal(getRaceItemCues(restoredB,[restoredA,restoredB],5+STEP).incoming,'targeted');
- assert.equal(getRaceItemCues(a,[a,b],fireAt).lock,'ready');
  b.input.useItem=true;
  fire([a,b],a);
- assert.equal(getRaceItemCues(b,[a,b],fireAt).incoming,'rocket');
+ assert.equal(a.raceItem,null);
+ const [restoredA,restoredB]=JSON.parse(JSON.stringify([a,b]));
+ assert.equal(getRaceItemCues(restoredB,[restoredA,restoredB],5+STEP).incoming,'rocket');
  for(let i=0;i<20;i++)tick([a,b],fireAt+(i+1)*STEP);
  assert.equal(b.speed,20);assert.equal(b.itemEventKind,'blocked');assert.equal(a.itemRocket,null);
+ assert.equal(b.health,100);assert.equal(b.itemHitImmunity,0);assert.equal(b.impactId||0,0);
  assert.equal(getRaceItemCues(b,[a,b],fireAt+.5).incoming,null);
 });
 test('multiple rockets do not stack speed punishment and finished/disconnected racers are excluded',()=>{
  const target=Object.assign(make('target'),{z:307}),a=Object.assign(make(),{x:-.6}),b=Object.assign(make('b'),{x:.6});
- arm([a,b,target],a,b);fire([a,b,target],a,b);
+ fire([a,b,target],a,b);
  for(let i=0;i<14;i++)tick([a,b,target],fireAt+(i+1)*STEP);
  assert.ok(Math.abs(target.speed-13.6)<1e-10, 'simultaneous hits do not stack');
+ assert.equal(target.health,100-RACE_ITEM_RULES.hitDamage);
+ assert.equal(target.impactId,1);
  const done=Object.assign(make('done'),{finished:true,raceItem:'shield',input:{useItem:true}});tick([done]);assert.equal(done.itemShield,0);
  const gone=Object.assign(make('gone'),{disconnected:true,itemRocket:{x:0,y:.65,z:300,vx:0,vz:52,life:1,id:1}});tick([gone]);assert.equal(gone.itemRocket,null);
 });
@@ -94,26 +87,21 @@ test('fixed-step integrated race uses item input and serializable state; server 
  assert.doesNotMatch(server,/raceItem:\s*d\./);
 });
 
-test('a held button, an early second tap and a missing target never launch or spend the rocket',()=>{
- const a=make(),b=Object.assign(make('b'),{z:320});a.raceItem='rocket';a.input.useItem=true;
- tick([a]);assert.equal(a.itemRocketLock,null);
- a.input.useItem=false;tick([a,b],4.99);a.input.useItem=true;tick([a,b],5);
- assert.equal(a.itemRocketLock.targetId,b.id);
- a.input.useItem=false;tick([a,b],5+STEP);a.input.useItem=true;tick([a,b],5+STEP*2);
- assert.equal(a.itemRocket,null);
- tick([a,b],fireAt);assert.equal(a.itemRocket,null);assert.equal(a.raceItem,'rocket');
- a.input.useItem=false;tick([a,b],fireAt+STEP);
- a.input.useItem=true;tick([a,b],fireAt+STEP*2);assert.equal(a.raceItem,null);
+test('a single tap also works on an empty straight, holding does not drain the next pickup',()=>{
+ const a=make();a.itemRocketLock={targetId:'stale',readyAt:10,expiresAt:12};
+ fire([a],a);
+ assert.ok(a.itemRocket);assert.equal(a.raceItem,null);assert.ok(!a.itemRocketLock);
+ a.raceItem='shield';tick([a]);
+ assert.equal(a.itemShield,0);assert.equal(a.raceItem,'shield');
+ const b=Object.assign(make('b'),{airborne:true});fire([b],b);
+ assert.equal(b.itemRocket,null);assert.equal(b.raceItem,'rocket');
 });
-test('an expired lock or a dodging rival clears the defender warning without spending the pickup',()=>{
+test('a rival leaving the lane clears the warning immediately and suffers no damage',()=>{
  const a=make(),b=Object.assign(make('b'),{z:320});
- arm([a,b],a);b.x=12;tick([a,b],5+.23);
- assert.equal(a.itemRocketLock,null);assert.equal(getRaceItemCues(b,[a,b],5+.23).incoming,null);
- b.x=0;arm([a,b],a);
- const expired=5+RACE_ITEM_RULES.lockTime+RACE_ITEM_RULES.lockWindow+STEP;
- tick([a,b],expired);
- assert.equal(a.itemRocketLock,null);assert.equal(a.raceItem,'rocket');
- assert.equal(getRaceItemCues(b,[a,b],expired).incoming,null);
+ fire([a,b],a);assert.equal(getRaceItemCues(b,[a,b]).incoming,'rocket');
+ b.x=7;tick([a,b],5+STEP);assert.equal(getRaceItemCues(b,[a,b]).incoming,null);
+ for(let i=0;i<112;i++)tick([a,b],5+STEP*(i+2));
+ assert.equal(a.itemRocket,null);assert.equal(b.health,100);assert.equal(b.speed,20);
 });
 test('projectiles remain bounded by lane geometry',()=>{
  const r=make();

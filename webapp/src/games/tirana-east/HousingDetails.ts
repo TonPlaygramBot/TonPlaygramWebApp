@@ -3,6 +3,7 @@ import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
 import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {CellWorkQueue} from '../tirana-neighbourhood/cellWorkQueue.mjs';
+import {studentEntrance,residenceNumber,studentPlinth} from './studentResidences';
 import {housingProfile} from './housingCore.mjs';
 import {RURAL_HOUSE_IDS} from './ruralData.mjs';
 import {buildingGround} from './terrainCore.mjs';
@@ -14,20 +15,36 @@ export function housingGeometry(b:any){
  const place=(id:string,x:number,y:number,z:number,yaw=0,scale=1)=>{const g=modelGeometry(id);g.scale(scale,1,1).rotateY(yaw).translate(x,y+base,z);parts.push(g);};
  const roof=ROOFS[b.id];if(roof)place('roof-'+b.id,roof.x,0,roof.z);
  const edges=facadeEdges(b.p),front=edges.filter(e=>e.length>4).sort((a,b)=>b.length-a.length)[0];
+ const campus=profile.kind==='campus';
+ const entry=campus?studentEntrance(b.id,edges):undefined;
+ const doorway=entry??front;
  for(const edge of edges){
   const cols=Math.floor(edge.length/profile.spacing);if(!cols)continue;
   const levels=Math.max(1,Math.round(b.levels||b.h/3.2)),floor=b.h/levels;
+  // Godina 16 has a grey ground storey beneath pale upper walls.
+  if(String(b.id)==='174188545')parts.push(studentPlinth(edge,floor).translate(0,base,0));
   for(let j=0;j<levels;j++)for(let i=0;i<cols;i++){
    const u=(i+.5)*edge.length/cols,y=j*floor+profile.windowHeight;
    if(y+1.3>b.h)continue;
-   if(j===0&&i===Math.floor(cols/2)&&edge===front)continue;
+   if(j===0){
+    if(!campus&&i===Math.floor(cols/2)&&edge===front)continue;
+    // An entrance can split a wall into two edges. Leave space on both
+    // of them, also when an even number of bays straddles the canopy.
+    if(campus&&doorway&&Math.hypot(edge.a[0]+edge.ux*u-doorway.x,
+       edge.a[1]+edge.uz*u-doorway.z)<1.75+(profile.modern?1.52:.9))continue;
+   }
    const bay=profile.colourful?['campus-yellow-bay','campus-red-bay','campus-green-bay'][(i+j)%3]:profile.bay;
    place(bay,edge.a[0]+edge.ux*u+edge.nx*.04,y,edge.a[1]+edge.uz*u+edge.nz*.04,Math.atan2(edge.nx,edge.nz));
    if(RURAL_HOUSE_IDS.has(String(b.id))&&edge===front&&j===1&&i%2===0&&edge.length/cols>3.2)
     place('villa-balcony',edge.a[0]+edge.ux*u,j*floor,edge.a[1]+edge.uz*u,Math.atan2(edge.nx,edge.nz));
   }
  }
- if(front){const u=front.length*.5;place(profile.kind==='campus'?'campus-entry':'house-door',front.a[0]+front.ux*u,0,front.a[1]+front.uz*u,Math.atan2(front.nx,front.nz));}
+ if(doorway){
+  const {x,z,yaw}=doorway;
+  place(campus?'campus-entry':'house-door',x,0,z,yaw);
+  const sign=entry&&residenceNumber(b.name??'');
+  if(sign)parts.push(sign.rotateY(yaw).translate(x,base,z));
+ }
  const merged=parts.length?mergeGeometries(parts,false):new T.BufferGeometry();parts.forEach(g=>g.dispose());return merged||new T.BufferGeometry();
 }
 /** One batch per nearby 240 m cell; distant massing uses the building shells. */

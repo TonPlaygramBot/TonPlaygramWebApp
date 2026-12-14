@@ -25,6 +25,7 @@ const isApplicationFile = relative =>
   !CONTROL_FILES.has(relative) &&
   !relative.startsWith(`${PACK_DIRECTORY}/`) &&
   !relative.split('/').some(segment => segment.startsWith('.')) &&
+  !relative.toLowerCase().endsWith('.apk') &&
   !relative.toLowerCase().endsWith('.map');
 
 async function collectFiles(directory, root = directory) {

@@ -36,7 +36,8 @@ test('production touch controls preserve two-thumb chords and release every poin
     assert.equal(document.querySelector('.kart-center-control').textContent,'BRAKE');
     assert.equal(document.querySelector('.kart-item').disabled,true);
     await render(false,{raceItem:'rocket'});
-    assert.equal(document.querySelector('.kart-item').getAttribute('aria-label'),'Lock arcade rocket on rival ahead');
+    assert.equal(document.querySelector('.kart-item').getAttribute('aria-label'),'Shoot arcade pickup');
+    assert.equal(document.querySelector('.kart-item b').textContent,'SHOOT');
     await event('.kart-item','pointerdown',19);assert.equal(held.read().useItem,true);
     await event('.kart-item','pointercancel',19);assert.equal(held.read().useItem,false);
     await event('.kart-item','pointerdown',20);assert.equal(held.read().useItem,true);

@@ -56,7 +56,7 @@ export default function Games() {
             : getOnlineReadiness(game.slug, readinessMap);
           const badgeTone =
             BADGE_STYLES[readiness.label] || BADGE_STYLES['Coming Soon'];
-          const packRequired = REQUIRE_GAME_PACKS && !appReady;
+          const packRequired = REQUIRE_GAME_PACKS && game.offlinePack !== false && !appReady;
           const cardClass = `group relative flex w-full flex-col overflow-hidden rounded-2xl border bg-surface/90 text-left shadow-lg transition hover:-translate-y-0.5 hover:border-primary/60 ${game.featured ? 'col-span-2 sm:col-span-1 border-lime-400/40' : 'border-border'}`;
           const cardContent = (
             <>
@@ -69,7 +69,14 @@ export default function Games() {
                   loading={game.featured ? 'eager' : 'lazy'}
                   className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                   onError={(event) => {
-                    event.currentTarget.src = game.image;
+                    const cover = event.currentTarget;
+                    // An unavailable fallback must not cause an endless request loop.
+                    if (!cover.dataset.retried && cover.getAttribute('src') !== game.image) {
+                      cover.dataset.retried = '1';
+                      cover.src = game.image;
+                    } else {
+                      cover.hidden = true;
+                    }
                   }}
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />

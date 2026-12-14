@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { TonConnectUIProvider } from '@tonconnect/ui-react';
 
 import Home from './pages/Home.jsx';
+import Presale from './pages/Presale.jsx';
 import Earn from './pages/Earn.jsx';
 import Social from './pages/Social.jsx';
 import Wallet from './pages/Wallet.jsx';
@@ -208,6 +209,7 @@ export default function App() {
           >
             <Routes>
               <Route path="/" element={<Home />} />
+              <Route path="/presale" element={<Presale />} />
               <Route path="/ecosystem" element={<EcosystemGuide />} />
               <Route path="/achievements" element={<EcosystemTopic topic="achievements" />} />
               <Route path="/roadmap" element={<EcosystemTopic topic="roadmap" />} />

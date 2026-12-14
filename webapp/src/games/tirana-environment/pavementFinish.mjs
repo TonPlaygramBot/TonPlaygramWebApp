@@ -18,10 +18,26 @@ function taggedFinish(surface,base){
  }
 }
 
+// Rruga Petro Nini Luarasi shares palette 5. Keep that treatment outside
+// the nine Ali Demi ways with surveyed side-specific paver tags.
+const aliDemiPavers=new Set(['173324904','173324906','459205851','459205854',
+ '555456536','560044814','560044815','727576426','727576427']);
+
+// Only the two opposing carriageways alongside the February 2026
+// Panoramax sequence towards Sauk. The center in town is hard surfaced.
+export function grassMedian(road,right){
+ return right===false&&road.name==='Rruga e Elbasanit'&&road.oneway===true&&
+  (road.way==='358955883'||road.way==='358955890')&&road.tags?.sidewalk==='right'&&
+  !road.bridge&&!road.tunnel&&!road.cycle&&!road.walk&&
+  Math.min(road.a[1],road.b[1])>=1203&&Math.max(road.a[1],road.b[1])<=1599;
+}
+
 export function pavementFinish(road,base,right){
  const tags=road.tags;
  if(!tags||road.bridge||road.tunnel||road.cycle||Number(road.layer??tags.layer??0)!==0||
-    tags.covered==='yes'||(base>0&&base<19&&(!road.reviewedSurface||base===18)))return base;
+    tags.covered==='yes')return base;
+ if(base>0&&base<19&&(!road.reviewedSurface||base===18)&&
+    !(base===5&&!road.walk&&road.name==='Rruga Ali Demi'&&aliDemiPavers.has(road.way)))return base;
  if(road.walk){
   // A marked crossing, a bicycle lane and a flight of steps each have
   // separate owners. Never reclassify them from the sidewalk underneath.

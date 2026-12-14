@@ -381,7 +381,9 @@ export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivin
     : throttle ? drive - drag : -Math.sign(r.speed) * drag;
   // Turbo expiry should coast back to cruise speed, never snap down by 50 km/h.
   const speedCeiling = previousSpeed > max ? Math.max(max, previousSpeed - 9 * dt) : max;
-  const hill=!r.airborne&&!input.brake&&(drivingWorld||track.mapVersion?.startsWith('tirana-urban-routes-'))
+  // An open driving world can supply collisions on a flat course too.
+  // Only mapped terrain should apply a slope to the forward acceleration.
+  const hill=!r.airborne&&!input.brake&&((drivingWorld&&track.terrainMode==='regional')||track.mapVersion?.startsWith('tirana-urban-routes-'))
     ? gradeAcceleration(r.x,r.z,Math.sin(r.yaw),Math.cos(r.yaw),previousSpeed) : 0;
   r.speed = clamp(r.speed + (acceleration+hill) * dt, input.reverse || r.speed < 0 ? -7 : 0, speedCeiling);
   if (!throttle && !input.reverse && Math.sign(r.speed) !== Math.sign(previousSpeed)) r.speed = 0;

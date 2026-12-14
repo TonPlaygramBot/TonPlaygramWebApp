@@ -44,7 +44,7 @@ import {buildStreetModel,nearbyIndex,type StreetPart,type StreetSign} from './st
 import {reviewedPetroFrontage} from './reviewedPetroFrontage.mjs';
 import {drawCentralLines} from './transitDiagram';
 import {centralTrim,drawBusMark} from './centralShopfronts.mjs';
-import {BAR_WEST_ID,LAGUNA_BOULEVARD_ID,boulevardStorefronts} from './boulevardBusinesses.mjs';
+import {BAR_WEST_ID,LAGUNA_BOULEVARD_ID,TOWER_SUSHI,boulevardStorefronts} from './boulevardBusinesses.mjs';
 import {createWestTerrace,drawWestSign} from './BarWestTerrace';
 import {storefrontBoard} from './verifiedStorefrontBoards.mjs';
 import {mappedBusinessFascia,fasciaAtlasLayout} from './mappedBusinessFascia.mjs';
@@ -95,6 +95,11 @@ export class StreetLifeLayer {
   const baseStores=data===STREET_LIFE?reviewedRetailSites(boulevardStorefronts(tradesOnly||labelsOnly?data.storefronts:[...data.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES])):data.storefronts;
   const stores=data===STREET_LIFE&&!labelsOnly&&!tradesOnly?[...baseStores,...reviewedPetroFrontage(WORLD,baseStores),...nineShops(),...kavajeShops()]:baseStores;
   if(!labelsOnly&&!tradesOnly&&data===STREET_LIFE){
+   if(!blocked?.(TOWER_SUSHI.x,TOWER_SUSHI.z,TOWER_SUSHI.width)){
+    const restaurant:Model=buildStreetModel(TOWER_SUSHI,'storefront');
+    restaurant.display=windowPlan(TOWER_SUSHI,restaurant.parts,{tile:2,flip:false});
+    models.push(restaurant);
+   }
    const clearCafe=(point:Point,pad:number)=>pointInUrbanBounds(point,pad)&&clearStreetPoint(point,pad);
    const avoidCafe=(x:number,z:number,pad:number)=>data.stops.some(site=>Math.hypot(x-site.x,z-site.z)<pad+1.3)||MAPPED_TREES.some(tree=>Math.hypot(x-tree.x,z-tree.z)<pad+.45);
    const candidates=stores.filter(s=>pointInUrbanBounds(s,4)&&(!blocked||!blocked(s.x,s.z,Math.max(4,s.width))));

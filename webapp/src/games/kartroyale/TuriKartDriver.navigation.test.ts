@@ -3,6 +3,9 @@ import { it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import * as T from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { selectedPlayerUrl } from '../tiranastreets-november/playerCatalog.mjs';
+import { prepareVehicleAsset } from './vehicleAssetAdapter';
 import { TuriKartDriver } from './TuriKartDriver';
 import { driverPose } from './driverPose.mjs';
 import { humanoidPalmPoint } from '../tiranastreets/street-career/humanoidHands.mjs';
@@ -145,4 +148,47 @@ it('banks Turi through the spine while the hips, palms and shoes keep their cont
   driver.update(race,2,true,true);
   expect(point('head').distanceTo(head)).toBeLessThan(.003);
   driver.dispose();
+});
+
+
+it('mounts Revolución Turi on each fitted seat and keeps both grips fixed to the actual rotating wheel', async () => {
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  loader.register(() => ({name:'EXT_texture_webp', loadTexture: async () => new T.Texture()}));
+  const load = async (url:string) => {
+    const data = readFileSync(new URL('../../../public' + url, import.meta.url));
+    return (await loader.parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), '')).scene;
+  };
+  const source = await load(selectedPlayerUrl());
+  for (const kart of ['apex', 'oopi']) {
+    const model = prepareVehicleAsset(await load('/assets/kart-royale/karts/'+kart+'.glb'), kart);
+    const body = model.getObjectByName('body')!, wheel = model.getObjectByName('steering_wheel')!;
+    const driver = new TuriKartDriver(source,'#fff',kart === 'oopi');
+    driver.mount(body,wheel);
+    const bone = (name:string) => body.worldToLocal(driver.bones.get(name)!.getWorldPosition(new T.Vector3()));
+    const grip = (side:'left'|'right') => wheel.worldToLocal(humanoidPalmPoint(driver.bones,side));
+    const hips = bone('hips'), left = grip('left'), right = grip('right');
+    expect(hips.z).toBeCloseTo(-.26, 2);
+    expect(hips.y).toBeGreaterThan(kart === 'oopi' ? .65 : .55);
+    expect(left.x).toBeGreaterThan(.18);
+    expect(right.x).toBeCloseTo(-left.x, 4);
+    expect(bone('leftleg').x - bone('rightleg').x).toBeGreaterThan(.35);
+    const clothes:T.MeshStandardMaterial[] = [];
+    driver.root.traverse(o => {
+      if(o instanceof T.Mesh && o.material.name === 'model') clothes.push(o.material);
+    });
+    expect(clothes[0].customProgramCacheKey()).toContain('turi-clothing-v1');
+    for (let i=0; i<=45; i++) {
+      const turn = Math.cos(i*Math.PI/15);
+      model.position.set(17,5,-27);
+      model.rotation.set(.19,turn*2.4,-.23);
+      // The rendered rack can lag raw controls during a countersteer.
+      wheel.rotation.z = -.86 * turn;
+      driver.update({steering:turn,speed:28,acceleration:turn*25,yawRate:-2*turn,
+        airborne:i<15,jumpVelocity:6-i,landingImpact:i===15?.95:0} as any,i/60,i%2===0);
+      expect(hips.distanceTo(bone('hips'))).toBeLessThan(.0001);
+      expect(grip('left').distanceTo(left)).toBeLessThan(.001);
+      expect(grip('right').distanceTo(right)).toBeLessThan(.001);
+    }
+    driver.dispose();
+  }
 });

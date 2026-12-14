@@ -1,3 +1,4 @@
+import {RACE_ITEM_RULES} from './raceItems.mjs';
 import type { Racer } from './simulation.mjs';
 
 type Spring = { position:number; velocity:number };
@@ -45,6 +46,16 @@ export class KartMotion {
     this.lift=reduced?0:clamp(number(r.lift),0,2)+Math.sin(hop/.24*Math.PI)*.18;
     this.deckPitch=reduced?0:clamp(number(r.jumpPitch),-.6,.6);
     this.tumble=reduced?0:number(r.rollAngle);
+    // Read the authoritative race clock. A replay or dropped render frame
+    // cannot start another tumble, shift the kart or tilt the chase camera.
+    const age=RACE_ITEM_RULES.hitImmunity-number(r.itemHitImmunity);
+    if(!reduced && age>=0 && age<RACE_ITEM_RULES.tumbleDuration && !r.rollTime){
+      const u=age/RACE_ITEM_RULES.tumbleDuration;
+      const angle=2*Math.PI*u*u*(3-2*u);
+      const clearance=.88*Math.abs(Math.sin(angle))+1.42*Math.max(0,-Math.cos(angle));
+      this.tumble=angle;
+      this.lift+=clearance+.42*Math.sin(Math.PI*u);
+    }
 
     // Sample each landing once. landingImpact then decays over multiple ticks,
     // so restarting a pulse for every positive sample would hold the chassis down.
@@ -86,8 +97,11 @@ export class KartMotion {
       this.wheelAngles[i]=(this.wheelAngles[i]+this.wheelRates[i]*dt)%(Math.PI*2);
       // Clear of the ramp the unloaded tyres hang below the axles. At
       // touchdown they regain the contact patch before the sprung body settles.
-      const travel=airborne?-.043:clamp(number(r.suspension?.wheels?.[i]),-.14,.14);
-      this.wheelTravel[i]=reduced?0:this.wheelTravel[i]+(travel-this.wheelTravel[i])*(landing>0?1:smooth);
+      // A crest can be 27 cm high and pass under one axle in a few
+      // frames. Limit lag to 12 mm so the tyre cannot sink into the mesh.
+      const travel=airborne?-.043:clamp(number(r.suspension?.wheels?.[i]),-.28,.28);
+      const followRoad=this.wheelTravel[i]+(travel-this.wheelTravel[i])*(landing>0?1:smooth);
+      this.wheelTravel[i]=reduced?0:airborne?followRoad:clamp(followRoad,travel-.012,travel+.012);
     }
     this.initialized=true;
     this.wheelSpin=this.wheelAngles[0];
@@ -109,9 +123,21 @@ export class KartMotion {
       }
       return state.position;
     };
-    this.pitch=spring(this.pitchSpring,pitch)+landing*.021;
-    this.roll=spring(this.rollSpring,roll);
-    this.height=spring(this.heightSpring,height)-landing*.093;
+    // Suspension samples already contain the physical springs. A second
+    // slow spring on those samples used to pitch the nose up *after* a hump.
+    // Let the body follow when axle travel runs out, keeping the suspension
+    // free to work over the first few centimetres of road displacement.
+    const [fl,fr,rl,rr]=this.wheelTravel;
+    const crest=!airborne&&!reduced&&!!r.suspension;
+    const axlePitch=Math.atan((rl+rr-fl-fr)/(2*clamp(number(r.bodyLength,2)*.67,1,2)));
+    const axleRoll=Math.atan((fl+rl-fr-rr)/(2*clamp(number(r.bodyWidth,1.48)*.83,.8,1.5)));
+    const deck=(fl+fr+rl+rr)*.25;
+    const bodyPitch=spring(this.pitchSpring,pitch);
+    const bodyRoll=spring(this.rollSpring,roll);
+    const bodyHeight=spring(this.heightSpring,height);
+    this.pitch=(crest?clamp(bodyPitch,axlePitch-.095,axlePitch+.095):bodyPitch)+landing*.021;
+    this.roll=crest?clamp(bodyRoll,axleRoll-.10,axleRoll+.10):bodyRoll;
+    this.height=(crest?clamp(bodyHeight,deck-.047,deck+.047):bodyHeight)-landing*.093;
   }
 }
 

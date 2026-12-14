@@ -1,64 +1,95 @@
-name: Android APK (launcher)
+name: Android launcher (signed APK for review)
 
 on:
   workflow_dispatch:
     inputs:
-      tag:
-        description: "Release tag (e.g. launcher-v1)"
+      version_code:
+        description: "Unused Android version code above the last distributed build"
+        type: string
         required: true
-        default: "launcher-latest"
-      prerelease:
-        description: "Mark as prerelease"
-        required: false
-        default: "true"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build-and-release:
+  signed-launcher:
     runs-on: ubuntu-latest
-
+    environment: mobile-store-release
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-
-      - name: Install dependencies
-        run: npm run install-all
-
-      - name: Build webapp
-        run: npm --prefix webapp run build
-
-      - name: Setup Java
-        uses: actions/setup-java@v4
+          cache-dependency-path: webapp/package-lock.json
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 21
-
-      - name: Sync Capacitor
-        working-directory: webapp
-        run: npx --no-install cap sync android
-
-      - name: Build debug APK
-        working-directory: webapp/android
-        run: ./gradlew assembleDebug
-
-      - name: Prepare APK
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - name: Install Android 16 SDK
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Install dependencies
+        run: npm ci --prefix webapp --ignore-scripts
+      - name: Check launcher and presale
         run: |
-          cp webapp/android/app/build/outputs/apk/debug/app-debug.apk tonplaygram-launcher.apk
-          ls -la tonplaygram-launcher.apk
-
-      - name: Create/Update GitHub Release
-        uses: softprops/action-gh-release@v2
+          node --test test/androidLauncher.node.mjs
+          npm --prefix webapp run test:navigation -- ReleaseReadiness PwaDownloadFrame
+      - name: Build and synchronize Android launcher
+        env:
+          VITE_API_BASE_URL: ${{ secrets.VITE_API_BASE_URL }}
+          VITE_SOCKET_URL: ${{ secrets.VITE_SOCKET_URL }}
+          VITE_SOCKET_PATH: ${{ secrets.VITE_SOCKET_PATH }}
+          VITE_GOOGLE_CLIENT_ID: ${{ secrets.VITE_GOOGLE_CLIENT_ID }}
+        run: |
+          node --input-type=module <<'NODE'
+          const api = new URL(process.env.VITE_API_BASE_URL);
+          if (api.protocol !== 'https:' || api.username || api.password || api.search || api.hash) {
+            throw new Error('VITE_API_BASE_URL must be an HTTPS API URL without credentials, query or fragment.');
+          }
+          NODE
+          npm --prefix webapp run android:sync:launcher
+          node webapp/scripts/android-launcher.mjs --check-host
+      - name: Test Android launcher
+        working-directory: webapp/android
+        run: ./gradlew --no-daemon testDebugUnitTest lintDebug
+      - name: Sign and verify launcher
+        working-directory: webapp/android
+        env:
+          ANDROID_VERSION_CODE: ${{ inputs.version_code }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${ANDROID_KEYSTORE_BASE64:?}" "${ANDROID_KEYSTORE_PASSWORD:?}" "${ANDROID_KEY_ALIAS:?}" "${ANDROID_KEY_PASSWORD:?}"
+          umask 077
+          export ANDROID_KEYSTORE_PATH="$(mktemp)"
+          trap 'rm -f "$ANDROID_KEYSTORE_PATH"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
+          unset ANDROID_KEYSTORE_BASE64
+          ./gradlew --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk tonplaygram-launcher.apk
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/aapt" dump badging tonplaygram-launcher.apk > badging.txt
+          grep -F "package: name='com.tonplaygram.app' versionCode='$ANDROID_VERSION_CODE'" badging.txt
+          if grep -q '^application-debuggable' badging.txt; then exit 1; fi
+          list=assets/public/pwa/game-packs/android-media.txt
+          unzip -p tonplaygram-launcher.apk "$list" | cmp - "app/src/main/$list"
+          digest="$(keytool -exportcert -keystore "$ANDROID_KEYSTORE_PATH" -alias "$ANDROID_KEY_ALIAS" -storepass:env ANDROID_KEYSTORE_PASSWORD | sha256sum | cut -d' ' -f1)"
+          "$tools/apksigner" verify --verbose --print-certs tonplaygram-launcher.apk | tee certificate.txt
+          grep -Fx "Signer #1 certificate SHA-256 digest: $digest" certificate.txt
+          sha256sum tonplaygram-launcher.apk > tonplaygram-launcher.apk.sha256
+      - uses: actions/upload-artifact@v4
         with:
-          tag_name: ${{ inputs.tag }}
-          name: TonPlaygram Android Launcher
-          prerelease: ${{ inputs.prerelease }}
-          files: tonplaygram-launcher.apk
-          fail_on_unmatched_files: true
+          name: tonplaygram-signed-launcher
+          path: |
+            webapp/android/tonplaygram-launcher.apk
+            webapp/android/tonplaygram-launcher.apk.sha256
+            webapp/android/certificate.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

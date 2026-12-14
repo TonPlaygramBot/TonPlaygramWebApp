@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'fs';
 import { spawn } from 'child_process';
 import { io } from 'socket.io-client';
 import net from 'node:net';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import User from '../bot/models/User.js';
 
 const apiToken = 'all-games-test-token';
-const distDir = new URL('../webapp/dist/', import.meta.url);
+const startupMs = Number(process.env.LOBBY_TEST_STARTUP_MS) || 10000;
 
 const games = [
   { gameType: 'chess', maxPlayers: 2, matchMeta: {} },
@@ -52,15 +53,28 @@ async function getFreePort() {
   return port;
 }
 
-test('Test 1 through Test 8 receive identical lobby and game-start state in every online game', { timeout: 60000 }, async () => {
+test('Test 1 through Test 8 receive identical lobby and game-start state in every online game', { timeout: startupMs + 50000 }, async (t) => {
+  // Deposits require an existing user. Create the accounts in a private local
+  // database and pass the same address to the child, regardless of MONGO_URI.
+  const mongo = await MongoMemoryServer.create({ instance: { ip: '127.0.0.1' } });
+  t.after(() => mongo.stop());
+  const uri = mongo.getUri();
+  assert.match(uri, /^mongodb:\/\/127\.0\.0\.1:\d+\/$/);
+  const connection = User.base.createConnection(uri);
+  try {
+    await connection.asPromise();
+    const TestUser = connection.model('User', User.schema);
+    await TestUser.create(Array.from({ length: 8 }, (_, index) => ({ accountId: `test-${index + 1}` })));
+  } finally {
+    await connection.close();
+  }
+
   const port = await getFreePort();
-  fs.mkdirSync(new URL('assets', distDir), { recursive: true });
-  fs.writeFileSync(new URL('index.html', distDir), '');
   const server = spawn('node', ['bot/server.js'], {
     env: {
       ...process.env,
       PORT: String(port),
-      MONGO_URI: 'memory',
+      MONGO_URI: uri,
       BOT_TOKEN: 'dummy',
       API_AUTH_TOKEN: apiToken,
       SKIP_WEBAPP_BUILD: '1',
@@ -69,11 +83,15 @@ test('Test 1 through Test 8 receive identical lobby and game-start state in ever
     },
     stdio: ['ignore', 'pipe', 'pipe']
   });
+  // Also stop the child if startup or test-account funding fails.
+  t.after(() => {
+    if (!server.killed) server.kill();
+  });
   const output = [];
   server.stdout.on('data', (chunk) => output.push(chunk.toString()));
   server.stderr.on('data', (chunk) => output.push(chunk.toString()));
   await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(output.join(''))), 10000);
+    const timer = setTimeout(() => reject(new Error(output.join('') || 'Server startup timed out')), startupMs);
     server.stdout.on('data', (chunk) => {
       if (chunk.toString().includes('Server running on port')) {
         clearTimeout(timer);

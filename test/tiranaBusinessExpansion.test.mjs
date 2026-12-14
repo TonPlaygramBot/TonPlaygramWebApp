@@ -1,3 +1,4 @@
+import {reviewFootprint} from '../webapp/src/games/tirana-city-source/reviewedFootprints.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile,mkdtemp,rm} from 'node:fs/promises';
@@ -7,7 +8,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {build} from '../webapp/node_modules/esbuild/lib/main.js';
 import polygonClipping from '../webapp/node_modules/polygon-clipping/dist/polygon-clipping.esm.js';
-import {WORLD} from '../webapp/src/games/tiranastreets/shared/world.mjs';
+import {reviewWorld as WORLD} from './tiranaBusinessReviewWorld.mjs';
 import {BUSINESS_SITES} from '../webapp/src/games/tirana-city-source/businessSites.mjs';
 import {BUSINESS_SIGNS} from '../webapp/src/games/tirana-city-source/businessSignRegistry.mjs';
 import {BUSINESS_BUILDING_PROFILES,BUSINESS_BUILDING_PARTS} from '../webapp/src/games/tirana-city-source/businessBuildingProfiles.mjs';
@@ -31,7 +32,7 @@ test('all 27 new brands have packaged, bounded, checksum-verified original artwo
 test('businesses keep source identities, real footprints, in-wall-height mounts and separate shared-facade boards',()=>{
  assert.equal(BUSINESS_SITES.sites.length,402);assert.equal(new Set(BUSINESS_SIGNS.map(s=>s.id)).size,BUSINESS_SIGNS.length);
  const buildings=new Map(WORLD.buildings.map(b=>[b.id,b]));
- for(const s of BUSINESS_SITES.sites){const b=buildings.get(s.buildingId);assert.ok(b);assert.deepEqual(s.footprint,b.p);assert.ok(s.sourceId&&s.tags.name);assert.equal(s.name,s.tags.name);assert.ok(s.mountHeight+s.signHeight/2<=b.h+.01);assert.ok(s.mountHeight-s.signHeight/2>0);assert.ok(s.width>0);}
+ for(const s of BUSINESS_SITES.sites){const b=buildings.get(s.buildingId);assert.ok(b);assert.deepEqual(reviewFootprint({id:s.buildingId,p:s.footprint}).p,b.p);assert.ok(s.sourceId&&s.tags.name);assert.equal(s.name,s.tags.name);assert.ok(s.mountHeight+s.signHeight/2<=b.h+.01);assert.ok(s.mountHeight-s.signHeight/2>0);assert.ok(s.width>0);}
  for(const group of Map.groupBy(BUSINESS_SITES.sites,s=>s.buildingId).values())for(let i=0;i<group.length;i++)for(let j=i+1;j<group.length;j++){
   const a=group[i],b=group[j],dx=a.x-b.x,dz=a.z-b.z,nx=Math.sin(a.yaw),nz=Math.cos(a.yaw);
   if(Math.cos(a.yaw-b.yaw)<.99||Math.abs(dx*nx+dz*nz)>.1)continue;
@@ -63,7 +64,7 @@ test('bank/hotel atlas is bounded and loads artwork only for selected nearby sig
   assert.ok(images.length>0&&images.length<=4);assert.ok(images.some(i=>i.url.includes('mondial-logo')));
   for(let i=0;i<images.length;i++)images[i].onload?.();await Promise.resolve();
   assert.ok(draws.length>0);assert.equal(new Set(images.map(i=>i.url)).size,images.length);
-  const mesh=layer.group.children.find(o=>o.isInstancedMesh);assert.ok(mesh.count>0&&mesh.count<=48);
+  const mesh=layer.group.children.find(o=>o.isInstancedMesh&&o.geometry.hasAttribute('instanceAtlas'));assert.ok(mesh.count>0&&mesh.count<=48);
   const uv=mesh.geometry.getAttribute('instanceAtlas');for(let i=0;i<mesh.count;i++){assert.ok(uv.getX(i)>=0&&uv.getY(i)>=0);assert.ok(uv.getX(i)+uv.getZ(i)<=1&&uv.getY(i)+uv.getW(i)<=1);}
   layer.update(2,BUSINESS_SIGNS.find(s=>s.name==='Hotel Opera'),false,true);
   const outstanding=images.filter(i=>i.onload);assert.ok(outstanding.length>0);

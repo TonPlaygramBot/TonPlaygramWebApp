@@ -3,7 +3,9 @@ import * as T from 'three';
 import {it,expect,vi} from 'vitest';
 import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {facadeEdges} from './sourceCore.mjs';
-import {exteriorFrontage} from './entranceCore.mjs';
+import {BUSINESS_SIGNS} from './businessSignRegistry.mjs';
+import {ROGNER_RED} from './RognerRoof';
+import {automaticBusinessPanel,exteriorFrontage} from './entranceCore.mjs';
 import {ReferenceFacades} from './ReferenceFacades';
 import {landmarkBuildings} from './landmarkCatalog.mjs';
 
@@ -12,8 +14,6 @@ it('aligns the limestone frieze, curved hotel windows and assembly pediment to t
   const buildings=landmarkBuildings(WORLD).filter(b=>ids.has(b.id));
   const before=JSON.stringify(buildings);
   const edges=(id:string)=>facadeEdges(buildings.find(b=>b.id===id)!.p);
-  const texture=vi.spyOn(T.TextureLoader.prototype,'load').mockReturnValue(new T.Texture());
-  const canvas=vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(null);
   const layer=new ReferenceFacades(WORLD,ids);
   try{
     const count=(id:string,predicate:(x:number,y:number,z:number)=>boolean)=>{
@@ -45,10 +45,29 @@ it('aligns the limestone frieze, curved hotel windows and assembly pediment to t
     });
     expect(joints).toBeGreaterThan(1900);
 
-    const bow=edges('249185545').filter(e=>e.nx<-.25).sort((a,b)=>a.x-b.x)[0];
-    const panes=count('249185545',(x,y,z)=>y>4.5 && y<13.65 &&
-      Math.abs(Math.hypot(x-bow.x,z-bow.z)-1.878)<.0002);
-    expect(panes).toBeGreaterThan(270);
+    const canopy=count('384505310',(x,y,z)=>{
+      const dx=x-prime.a[0],dz=z-prime.a[1];
+      return y>4.9 && y<5.8 && dx*prime.nx+dz*prime.nz>4.4;
+    });
+    expect(canopy).toBeGreaterThan(140);
+    // The actual projecting corner, between five short segments of the
+    // north-west arc, is well north of the widest part of the crescent.
+    const panes=count('249185545',(x,y,z)=>y>4.4 && y<15.1 &&
+      Math.abs(Math.hypot(x-177.63,z-723.96)-2.205)<.0002);
+    expect(panes).toBeGreaterThan(500);
+    const arms=layer.group.getObjectByName('KUVENDI I REPUBLIKËS SË SHQIPËRISË') as T.Mesh;
+    const colors=arms.geometry.getAttribute('color'),vertices=arms.geometry.getAttribute('position');
+    const shield=new T.Box3(),letters=new T.Box3();
+    for(let i=0;i<vertices.count;i++){
+      const v=new T.Vector3().fromBufferAttribute(vertices,i);
+      if(colors.getX(i)>.35&&colors.getY(i)<.04)shield.expandByPoint(v);
+      if(v.y>12 && colors.getX(i)>.7)letters.expandByPoint(v);
+    }
+    expect(shield.min.y).toBeGreaterThan(7.6);
+    expect(shield.max.y-shield.min.y).toBeGreaterThan(3);
+    expect(shield.max.x-shield.min.x).toBeLessThan(2.5);
+    expect(letters.max.x-letters.min.x).toBeCloseTo(17.46,2);
+    expect(letters.max.z-letters.min.z).toBeGreaterThan(.08);
     const cornice=layer.group.getObjectByName('Kuvendi · pediment and window surrounds') as T.Mesh;
     expect(cornice.parent!.name).toBe('Kuvendi: public plenary entrance');
     cornice.geometry.computeBoundingBox();
@@ -66,7 +85,7 @@ it('aligns the limestone frieze, curved hotel windows and assembly pediment to t
     expect(dispose).toHaveBeenCalledOnce();
     expect(JSON.stringify(buildings)).toBe(before);
   }finally{
-    layer.dispose();texture.mockRestore();canvas.mockRestore();
+    layer.dispose();
   }
 });
 
@@ -114,5 +133,47 @@ it('keeps Bashkia’s curved portal separate from the ten shuttered bays and bat
     expect(calls).toBeLessThanOrEqual(8);
     expect(triangles).toBeLessThan(10000);
     expect(JSON.stringify(source)).toBe(before);
+  }finally{layer.dispose();}
+});
+
+
+it('separates the two roof words and the mapped lobby canopy, keeping a clear view of the glazed entrance',()=>{
+  const ids=new Set(['249185545','692292410']);
+  const hotel=WORLD.buildings.find(b=>b.id==='249185545')!;
+  const canopy=WORLD.buildings.find(b=>b.id==='692292410')!;
+  const before=JSON.stringify([hotel,canopy]);
+  const layer=new ReferenceFacades(WORLD,ids);
+  try{
+    layer.group.updateMatrixWorld(true);
+    const group=(id:string)=>layer.group.children.find(g=>g.userData.osmWay===id)!;
+    const letters=(id:string)=>(group(id).children.find(o=>o instanceof T.Mesh&&o.material.color.getHex()===ROGNER_RED) as T.Mesh).geometry.getAttribute('position');
+    const roof=letters(hotel.id),entry=letters(canopy.id);
+    const words=[new T.Box3(),new T.Box3()];
+    for(let i=0;i<roof.count;i++){
+      const p=new T.Vector3().fromBufferAttribute(roof,i);
+      words[Number(p.z>724)].expandByPoint(p);
+    }
+    for(const word of words){
+      expect(word.min.y).toBeGreaterThan(hotel.h);
+      expect(word.max.y-word.min.y).toBeGreaterThan(1);
+    }
+    expect(words[0].max.z).toBeLessThan(722.4);
+    expect(words[1].min.z).toBeGreaterThan(725);
+    const front=facadeEdges(canopy.p).find(e=>e.nx<-.95 && e.length>7)!;
+    const mounted=new T.Box3().setFromBufferAttribute(entry as T.BufferAttribute);
+    expect(mounted.min.y).toBeGreaterThan(4.15);
+    expect(mounted.max.y).toBeLessThan(5);
+    expect(new T.Box3().setFromObject(group(canopy.id)).max.y).toBeLessThan(5);
+    const eye=new T.Vector3(front.x+front.nx*4,1.55,front.z+front.nz*4);
+    const view=new T.Vector3(-front.nx,0,-front.nz);
+    const ray=new T.Raycaster(eye,view);
+    expect(ray.intersectObject(group(canopy.id),true)).toHaveLength(0);
+    const hit=ray.intersectObject(group(hotel.id),true)[0];
+    expect(hit.distance).toBeGreaterThan(8);
+    expect(hit.distance).toBeLessThan(11);
+    const panels=BUSINESS_SIGNS.filter(site=>!automaticBusinessPanel(site));
+    expect(panels).toHaveLength(5);
+    expect(panels.every(s=>s.name==='Rogner Hotel')).toBe(true);
+    expect(JSON.stringify([hotel,canopy])).toBe(before);
   }finally{layer.dispose();}
 });

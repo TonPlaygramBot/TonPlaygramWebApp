@@ -11,6 +11,12 @@ import {WORLD} from '../tiranastreets/shared/world.mjs';
 import './landmarkExplorer.css';
 
 const EMPTY_PHOTOS:Record<string,string>={};
+function facadeIds(site:string){
+ const ids=new Set(LANDMARK_DATA.buildings.filter(b=>b.site===site).map(b=>b.id));
+ // The mapped canopy is a roof, so it is absent from the building count.
+ if(site==='rogner')ids.add('692292410');
+ return ids;
+}
 
 /** Uses the same meshes as gameplay. Never teleports players outside WORLD.
  * Camera fitting uses the current portrait aspect ratio and the whole campus. */
@@ -43,7 +49,7 @@ export default function LandmarkExplorer({photos=EMPTY_PHOTOS}:{photos?:Record<s
   let selectedId=selection.current;
   const fit=()=>{
    const bounds=new T.Box3();
-   const wanted=new Set(LANDMARK_DATA.buildings.filter(b=>b.site===selectedId).map(b=>b.id));
+   const wanted=facadeIds(selectedId);
    layer?.group.children.forEach(g=>{if(wanted.has(g.userData.osmWay))bounds.expandByObject(g);});
    fountain.group.visible=selectedId==='taivani';if(fountain.group.visible)bounds.expandByObject(fountain.group);
    if(bounds.isEmpty())return;
@@ -58,9 +64,9 @@ export default function LandmarkExplorer({photos=EMPTY_PHOTOS}:{photos?:Record<s
   select.current=id=>{
    if(selectedId===id&&layer)return;
    selectedId=id;layer?.dispose();identities?.dispose();
-   layer=new ReferenceFacades(undefined,new Set(LANDMARK_DATA.buildings.filter(b=>b.site===id).map(b=>b.id)));
+   const ids=facadeIds(id);
+   layer=new ReferenceFacades(undefined,ids);
    scene.add(layer.group);
-   const ids=new Set(LANDMARK_DATA.buildings.filter(b=>b.site===id).map(b=>b.id));
    identities=new InstitutionLayer(CITY_PLACES.sites.filter(s=>ids.has(s.buildingId)),[],country=>photos['flag-'+country]||`/assets/tirana-streets/flags/${country.toLowerCase()}.svg`);
    scene.add(identities.group);identities.group.children.forEach(g=>g.visible=true);fit();
   };

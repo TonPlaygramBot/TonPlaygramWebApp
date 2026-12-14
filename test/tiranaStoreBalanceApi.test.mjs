@@ -51,6 +51,10 @@ test('the old Wallet route and new game Store balance use one handler; the game 
   assert.match(code('../bot/routes/account.js'),/router\.get\('\/self-tpg-balance', selfTpgBalance\)/);
   const store = code('../bot/routes/store.js');
   assert.match(store,/router\.get\('\/tirana-streets\/balance', selfTpgBalance\)/);
-  assert.doesNotMatch(store,/router\.(post|put|patch)\('\/tirana-streets/);
+  assert.doesNotMatch(store,/router\.(post|put|patch)\('\/tirana-streets\/balance/);
+  assert.match(store,/router\.use\('\/tirana-streets', careerStore\(\)\)/);
+  const orders=code('../bot/routes/careerStore.js');
+  assert.match(orders,/router\.post\('\/checkout'/);
+  assert.doesNotMatch(orders,/router\.(post|put|patch)\('\/balance/);
   assert.match(code('../webapp/src/games/tiranastreets-november/weaponStoreApi.ts'),/await get\('\/api\/store\/tirana-streets\/balance'\)/);
 });

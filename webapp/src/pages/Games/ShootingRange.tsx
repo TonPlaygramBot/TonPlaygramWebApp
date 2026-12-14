@@ -4899,7 +4899,7 @@ function RangeGame({ entry }: { entry?: RangeEntry }) {
         }}
       >
         {entry && visibleWeaponIndices.length <= 1
-          ? <Link to="/earn#shooting-range" replace className="range-return">‹ Earn</Link>
+          ? <Link to="/games/shootingrange/lobby" replace className="range-return">‹ Lobby</Link>
           : <button
           onClick={() => actionsRef.current.next()}
           style={buttonStyle}

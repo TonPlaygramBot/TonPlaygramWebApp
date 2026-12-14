@@ -1,8 +1,9 @@
+import {damageRacer} from './collisions.mjs';
 import { sampleCircuitDistance, cornerSpeedLimit } from './circuitMetrics.mjs';
 
 export const RACE_ITEM_RULES = Object.freeze({ pickupRadius: 2.25, pickupCooldown: 12,
   shieldDuration: 4, boostDuration: 1.8, rocketSpeed: 52, rocketLife: 1.7,
-  rocketRadius: 1.1, lockTime: .75, lockWindow: 2.75, hazardLifetime: 12, tireDamageDuration: 10, hitSpeedFactor: .68, hitImmunity: 1.5, maxPickups: 24 });
+  rocketRadius: 1.1, hitDamage: 12, tumbleDuration: .92, hazardLifetime: 12, tireDamageDuration: 10, hitSpeedFactor: .68, hitImmunity: 1.5, maxPickups: 24 });
 const active = r => !r.finished && !r.retired && !r.disconnected;
 const layouts = new WeakMap();
 /** Geometry only is cached; race state lives entirely on racers and survives snapshots.
@@ -23,7 +24,8 @@ export function initializeRaceItems(r) {
   r.itemCooldowns ??= {};
   r.itemShield ??= 0;
   r.itemRocket ??= null;
-  r.itemRocketLock ??= null;
+  // Old snapshots may still contain the retired two-tap input state.
+  if(r.itemRocketLock) delete r.itemRocketLock;
   r.tireHazard ??= null;
   r.tireDamage ??= 0;
   r.itemUseHeld ??= false;
@@ -53,7 +55,7 @@ function rocketOnRoad(p, track) {
   return true;
 }
 // The race authority chooses the closest valid rival in the normal arcade lane.
-// Lock controls the warning/launch sequence, not projectile steering.
+// Only the AI consults this before choosing to spend the pickup.
 function targetDistance(r, o) {
   if (!o || o === r || !active(o) || o.airborne) return Infinity;
   const s = Math.sin(r.yaw), c = Math.cos(r.yaw);
@@ -71,26 +73,25 @@ function targetAhead(r, racers) {
   }
   return target;
 }
-export function getRaceItemCues(r, racers, time) {
-  if (!active(r)) return { lock: null, incoming: null };
-  const own = r.itemRocketLock;
-  const lock = own && time < own.expiresAt ? (time < own.readyAt ? 'targeting' : 'ready') : null;
-  let incoming = null;
-  for (const other of racers) {
-    if (other.id === r.id || !active(other)) continue;
-    if (other.itemRocket?.targetId === r.id) return { lock, incoming: 'rocket' };
-    if (other.itemRocketLock?.targetId === r.id && time < other.itemRocketLock.expiresAt) incoming = 'targeted';
+// The warning follows the moving pickup. It clears when a kart moves away
+// or passes it. No targeting state survives a change of lane.
+export function getRaceItemCues(r, racers) {
+  if (active(r) && !r.airborne) for (const other of racers) {
+    const p = other.itemRocket;
+    if (!p || other.id === r.id || !active(other)) continue;
+    const dx=r.x-p.x, dz=r.z-p.z;
+    const along=(dx*p.vx+dz*p.vz)/RACE_ITEM_RULES.rocketSpeed;
+    const across=Math.abs(dx*p.vz-dz*p.vx)/RACE_ITEM_RULES.rocketSpeed;
+    if(along>0 && along<45 && across<2.4 && Math.abs((r.groundY||0)+.65-(p.y??.65))<2.5)
+      return {incoming:'rocket'};
   }
-  return { lock, incoming };
+  return {incoming:null};
 }
-/** AI uses the same two inputs, warning and supplies as a human. */
+/** The AI uses the same single input and supplies as a human. */
 export function shouldAIUseRaceItem(r, racers, track, time) {
   if (!r.raceItem || !active(r) || r.itemUseHeld || time < 2) return false;
   if (r.raceItem === 'rocket') {
     if (r.airborne || r.itemRocket) return false;
-    const lock = r.itemRocketLock;
-    if (lock && time < lock.expiresAt)
-      return time >= lock.readyAt && Number.isFinite(targetDistance(r, racers.find(o => o.id === lock.targetId)));
     return !!targetAhead(r, racers);
   }
   if (r.raceItem === 'tireRepair') return (r.tireDamage || 0) > 0;
@@ -100,14 +101,7 @@ export function shouldAIUseRaceItem(r, racers, track, time) {
     const back=-(dx*s+dz*c);
     return back>4 && back<18 && Math.abs(dx*c-dz*s)<2.2 && Math.abs((o.groundY||0)-(r.groundY||0))<1;
   });
-  if (r.raceItem === 'shield') return r.itemShield <= 0 && (
-    !!getRaceItemCues(r, racers, time).incoming || racers.some(o => {
-      const p = o.itemRocket;
-      if (o === r || !p) return false;
-      const dx = r.x - p.x, dz = r.z - p.z;
-      return Math.hypot(dx, dz) < 32 && dx * p.vx + dz * p.vz > 0;
-    })
-  );
+  if (r.raceItem === 'shield') return r.itemShield <= 0 && !!getRaceItemCues(r, racers).incoming;
   const p = track.points[r.index];
   return r.raceItem === 'boost' && !r.airborne && r.speed > 10 &&
     !r.braking && Math.abs(r.steering || 0) < .18 &&
@@ -129,10 +123,7 @@ export function stepRaceItems(racers, track, dt, time, previousPositions = []) {
     const pressed = r.input?.useItem === true;
     const rising = pressed && !r.itemUseHeld;
     r.itemUseHeld = pressed;
-    if (!active(r)) { r.itemRocket = null; r.itemRocketLock = null; r.itemShield = 0; r.tireHazard = null; r.tireDamage = 0; continue; }
-    const lock = r.itemRocketLock;
-    if (lock && (r.raceItem !== 'rocket' || r.airborne || time >= lock.expiresAt ||
-        !Number.isFinite(targetDistance(r, racers.find(o => o.id === lock.targetId))))) r.itemRocketLock = null;
+    if (!active(r)) { r.itemRocket = null; r.itemShield = 0; r.tireHazard = null; r.tireDamage = 0; continue; }
     if (!r.raceItem && time > 1 && !r.airborne && r.speed > 1) {
       const old = previousPositions[i] || r;
       for (const p of pickups) {
@@ -146,20 +137,7 @@ export function stepRaceItems(racers, track, dt, time, previousPositions = []) {
     }
     if (!rising || !r.raceItem) continue;
     const kind = r.raceItem;
-    let targetId;
-    if (kind === 'rocket') {
-      if (r.itemRocket || r.airborne) continue;
-      const pending = r.itemRocketLock;
-      if (!pending) {
-        const target = targetAhead(r, racers);
-        if (target) r.itemRocketLock = { targetId: target.id, readyAt: time + RACE_ITEM_RULES.lockTime,
-          expiresAt: time + RACE_ITEM_RULES.lockTime + RACE_ITEM_RULES.lockWindow };
-        continue;
-      }
-      if (time < pending.readyAt) continue;
-      targetId = pending.targetId;
-      r.itemRocketLock = null;
-    }
+    if (kind === 'rocket' && (r.itemRocket || r.airborne)) continue;
     if (kind === 'tireRepair' && r.tireDamage <= 0) continue;
     if (kind === 'hazard') {
       if (r.tireHazard || r.airborne || r.speed <= 2) continue;
@@ -180,7 +158,7 @@ export function stepRaceItems(racers, track, dt, time, previousPositions = []) {
     } else if(kind === 'rocket') {
       const s = Math.sin(r.yaw), c = Math.cos(r.yaw);
       const offset = (r.bodyLength || 2) * .5 + .5;
-      r.itemRocket = { id: r.itemEvent, targetId, x: r.x + s * offset, z: r.z + c * offset,
+      r.itemRocket = { id: r.itemEvent, x: r.x + s * offset, z: r.z + c * offset,
         y: (r.groundY || 0) + .65, index: r.index, vx: s * RACE_ITEM_RULES.rocketSpeed,
         vz: c * RACE_ITEM_RULES.rocketSpeed, life: RACE_ITEM_RULES.rocketLife };
     }
@@ -225,16 +203,25 @@ export function stepRaceItems(racers, track, dt, time, previousPositions = []) {
       if (test.distance <= RACE_ITEM_RULES.rocketRadius + (target.bodyWidth || 1.27) * .35 &&
           (!hit || test.t < hit.t || (test.t === hit.t && String(target.id) < String(hit.target.id)))) hit = { target, t: test.t };
     }
-    if (hit) { hits.push({ owner, target: hit.target }); owner.itemRocket = null; }
+    if (hit) { hits.push({ owner, target: hit.target, pickup:p }); owner.itemRocket = null; }
     else { p.x = nx; p.z = nz; p.life -= dt; if (p.life <= 0) owner.itemRocket = null; }
   }
   const impacted = new Set();
-  for (const { owner, target } of hits) {
+  for (const { owner, target, pickup } of hits) {
     event(owner, 'hit');
     if (target.itemShield > 0) { event(target, 'blocked'); continue; }
     if (target.itemHitImmunity > 0 || impacted.has(target)) continue;
     impacted.add(target);
+    const loss=damageRacer(target,RACE_ITEM_RULES.hitDamage);
+    target.damageRear=Math.min(100,(target.damageRear||0)+loss);
     target.speed *= RACE_ITEM_RULES.hitSpeedFactor;
+    target.turbo=0;
+    target.impactId=(target.impactId||0)+1;
+    target.impactMaterial='metal';
+    target.impact=.94;
+    target.impactNx=pickup.vx/RACE_ITEM_RULES.rocketSpeed;
+    target.impactNz=pickup.vz/RACE_ITEM_RULES.rocketSpeed;
+    target.impactCooldown=.3;
     target.hitFlash = Math.max(target.hitFlash || 0, .3);
     target.itemHitImmunity = RACE_ITEM_RULES.hitImmunity;
     event(target, 'hit');

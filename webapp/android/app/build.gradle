@@ -13,8 +13,20 @@ def isReleaseTask = gradle.startParameter.taskNames.any { name ->
     lowered.contains('release') || ['bundle', 'assemble', 'build'].contains(task)
 }
 
-if (keystorePropertiesFile.exists()) {
+def signingPath = System.getenv('ANDROID_KEYSTORE_PATH')
+def hasSigningConfig = signingPath || keystorePropertiesFile.exists()
+if (signingPath) {
+    keystoreProperties.setProperty('storeFile', signingPath)
+    keystoreProperties.setProperty('storePassword', System.getenv('ANDROID_KEYSTORE_PASSWORD'))
+    keystoreProperties.setProperty('keyAlias', System.getenv('ANDROID_KEY_ALIAS'))
+    keystoreProperties.setProperty('keyPassword', System.getenv('ANDROID_KEY_PASSWORD'))
+} else if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+}
+
+def launcherCode = System.getenv('ANDROID_VERSION_CODE')
+if (launcherCode != null && (!(launcherCode ==~ /[1-9][0-9]{0,9}/) || launcherCode.toLong() <= 2 || launcherCode.toLong() > 2100000000L)) {
+    throw new GradleException('ANDROID_VERSION_CODE must be a new positive Android version code above 2.')
 }
 
 android {
@@ -24,7 +36,7 @@ android {
         applicationId "com.tonplaygram.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 2
+        versionCode (launcherCode == null ? 2 : launcherCode.toInteger())
         versionName "1.1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
@@ -35,7 +47,7 @@ android {
     }
     signingConfigs {
         release {
-            if (keystorePropertiesFile.exists()) {
+            if (hasSigningConfig) {
                 storeFile file(keystoreProperties['storeFile'])
                 storePassword keystoreProperties['storePassword']
                 keyAlias keystoreProperties['keyAlias']
@@ -48,7 +60,7 @@ android {
     buildTypes {
         release {
             minifyEnabled false
-            if (keystorePropertiesFile.exists()) {
+            if (hasSigningConfig) {
                 signingConfig signingConfigs.release
             } else if (isReleaseTask) {
                 throw new FileNotFoundException("Release signing requires keystore.properties. Populate it using keystore.properties.example.")

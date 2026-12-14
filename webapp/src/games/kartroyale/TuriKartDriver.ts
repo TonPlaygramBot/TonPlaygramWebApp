@@ -5,8 +5,9 @@ import {
   headBoneIndices,
   normalizePlayableHuman,
   solveHumanoidLimb
-} from '../tiranastreets/street-career/humanoidRig.mjs';
-import { solveHumanoidGrip, curlHumanoidFingers } from '../tiranastreets/street-career/humanoidHands.mjs';
+} from '../tiranastreets-november/street-career/humanoidRig.mjs';
+import { solveHumanoidGrip, mapTuriHandAnatomy, calibrateHumanoidFist } from '../tiranastreets-november/street-career/humanoidHands.mjs';
+import { prepareTuriWardrobe, selectedTuriOutfit } from '../tiranastreets-november/turiWardrobe.mjs';
 import { DriverDynamics } from './driverPose.mjs';
 import type { Racer } from './simulation.mjs';
 import type { KartMotion } from './KartMotion';
@@ -52,7 +53,12 @@ export class TuriKartDriver {
   private rest = new Map<T.Bone, T.Quaternion>();
   private base = new T.Vector3();
   private hip = new T.Vector3();
-  private authoredScale = 1;
+  private authoredScale = 0;
+  private wheel?: T.Object3D;
+  private kneeAxis = new T.Vector3();
+  private kneeBend = new T.Vector3();
+  private kneePole = new T.Vector3();
+  private thighFrame = new T.Quaternion();
   private scale = new T.Vector3();
   private masks: {
     mesh: T.SkinnedMesh;
@@ -77,15 +83,14 @@ export class TuriKartDriver {
     this.root.userData.characterId = 'turi';
     this.body = normalizePlayableHuman(clone(source), DRIVER_HEIGHT);
     this.root.add(this.body);
-    this.bones = humanoidBones(this.body);
+    this.bones = mapTuriHandAnatomy(humanoidBones(this.body));
+    calibrateHumanoidFist(this.bones, 'left');
+    calibrateHumanoidFist(this.bones, 'right');
     this.root.updateMatrixWorld(true);
     const hip = this.root.worldToLocal(
       this.bones.get('hips')!.getWorldPosition(new T.Vector3())
     );
     this.hip.copy(hip);
-    // Sit toward the cushion front so Turi's original leg lengths reach the pedals.
-    this.body.position.set(-hip.x, 0.47 - hip.y, -0.08 - hip.z);
-    this.base.copy(this.body.position);
     this.body.traverse((o) => {
       if (o instanceof T.Bone) this.rest.set(o, o.quaternion.clone());
       if (!(o instanceof T.Mesh)) return;
@@ -97,6 +102,9 @@ export class TuriKartDriver {
       o.frustumCulled = false;
       this.masks.push({mesh: o, full: o.geometry});
     });
+    // Material.clone does not copy shader hooks. Install the selected outfit
+    // on this instance after cloning so the garage and race match Revolución.
+    prepareTuriWardrobe(this.body, selectedTuriOutfit());
     // Cache each authored parent frame once. Mixamo rolls differ across
     // vertebrae, so a local Euler angle cannot represent a common kart lean.
     for(const [key,weight,neck] of [
@@ -109,7 +117,29 @@ export class TuriKartDriver {
       this.spine.push({bone,frame,inverse:frame.clone().invert(),weight,neck});
     }
     this.root.userData.releaseKartDriver = () => this.dispose();
-    // The garage has no racer simulation yet; show the seated pose immediately.
+  }
+  /** Fit the adult driver after the kart has its final scale. The steering
+   * boss extends above the stock short column to clear bent knees. */
+  mount(body: T.Object3D, wheel?: T.Object3D) {
+    if (this.root.parent === body && this.wheel === wheel) return;
+    const firstMount = !this.root.parent;
+    body.add(this.root);
+    this.wheel = wheel;
+    this.authoredScale = 0;
+    if (wheel?.parent) {
+      const extension = new T.Vector3(0, .14, -.05);
+      const stem = new T.Mesh(new T.CylinderGeometry(.022, .03, extension.length(), 12),
+        new T.MeshStandardMaterial({color:0x30373d,metalness:.55,roughness:.45}));
+      stem.name = 'Raised steering column';
+      stem.geometry.userData.kartOwned = true;
+      stem.position.copy(wheel.position).addScaledVector(extension,.5);
+      stem.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),extension.clone().normalize());
+      wheel.parent.add(stem);
+      wheel.position.add(extension);
+    }
+    // Only the garage and initial grid need the resting pose. A detail
+    // upgrade reuses the live skeleton and the next frame's wheel transform.
+    if (!firstMount) return;
     this.update(
       {
         steering: 0,
@@ -124,6 +154,23 @@ export class TuriKartDriver {
       true
     );
   }
+  // Rotate the solved thigh around the hip-to-ankle axis. The heels stay
+  // planted, while knees track outside the column instead of folding inward.
+  private openKnee(side: 'left' | 'right', sign: number) {
+    const thigh = this.bones.get(side+'upleg')!;
+    const knee = this.bones.get(side+'leg')!;
+    const foot = this.bones.get(side+'foot')!;
+    thigh.getWorldPosition(this.point);
+    const axis = foot.getWorldPosition(this.kneeAxis).sub(this.point).normalize();
+    const bend = knee.getWorldPosition(this.kneeBend).sub(this.point).projectOnPlane(axis);
+    const pole = this.kneePole.set(sign*.58,1,0).transformDirection(this.root.matrixWorld).projectOnPlane(axis);
+    if (bend.lengthSq()<1e-8 || pole.lengthSq()<1e-8) return;
+    thigh.parent!.getWorldQuaternion(this.thighFrame).invert();
+    this.rotation.setFromUnitVectors(bend.normalize().applyQuaternion(this.thighFrame),
+      pole.normalize().applyQuaternion(this.thighFrame));
+    thigh.quaternion.premultiply(this.rotation);
+    thigh.updateWorldMatrix(false,true);
+  }
   update(r: Racer, time: number, firstPerson: boolean, reduced = false, motion?: KartMotion, nearby=0) {
     // A two-metre kart is fitted from a larger authored GLB. Its seated adult
     // must retain the same stature as the on-foot player instead of inheriting
@@ -132,8 +179,11 @@ export class TuriKartDriver {
     if (Math.abs(parentScale - this.authoredScale) > 1e-6) {
       this.authoredScale = parentScale;
       this.root.scale.setScalar(1 / parentScale);
-      this.base.set(-this.hip.x, 0.47 * parentScale - this.hip.y,
-        -0.08 * parentScale - this.hip.z);
+      // The cushion top scales with the chassis, but the distance from
+      // Turi's pelvis to the seat surface is measured in adult metres.
+      const seatY = .44 * parentScale + (this.wheel ? .12 : .03);
+      const seatZ = this.wheel ? Math.max(-.26 * parentScale, .65 * parentScale - .688) : -.08 * parentScale;
+      this.base.set(-this.hip.x, seatY - this.hip.y, seatZ - this.hip.z);
     }
     for (const [bone, q] of this.rest) bone.quaternion.copy(q);
     const pose=this.movement.sample(r,time,reduced,motion,nearby);
@@ -141,7 +191,8 @@ export class TuriKartDriver {
     // through a corner does not roll the driver's horizon with the chassis.
     this.body.position.copy(this.base);
     for(const {bone,frame,inverse,weight,neck} of this.spine){
-      const x=neck?pose.headPitch-pose.torsoPitch:pose.torsoPitch;
+      const trunk = pose.torsoPitch + (this.wheel ? .085 : 0);
+      const x=neck?pose.headPitch-trunk:trunk;
       const y=neck?pose.headYaw-pose.torsoYaw:pose.torsoYaw;
       const z=neck?pose.headRoll-pose.torsoRoll:pose.torsoRoll;
       this.euler.set(x*weight,y*weight,z*weight,'YXZ');
@@ -151,41 +202,42 @@ export class TuriKartDriver {
     this.root.updateWorldMatrix(true,true);
     const world=(p:number[])=>this.point.set(p[0],p[1],p[2])
       .multiplyScalar(this.authoredScale).applyMatrix4(this.root.matrixWorld);
-    this.palmAxis.set(0,0,1).transformDirection(this.root.matrixWorld);
+    const wheel = this.wheel;
+    wheel?.updateWorldMatrix(true,false);
+    this.palmAxis.set(0,0,1).transformDirection(wheel?.matrixWorld ?? this.root.matrixWorld);
     for (const [side, key] of [
       ['left', 'l'],
       ['right', 'r']
     ] as const) {
       const sign = side === 'left' ? 1 : -1;
-      // Both index fingers sit above the little fingers on the vertical
-      // rim. The metacarpals reach forward and curl inward on opposite sides.
-      // Using the tangent as the finger axis makes one palm face the camera.
-      this.normal.set(Math.cos(pose.wheelAngle),Math.sin(pose.wheelAngle),0)
+      // Solve against the rotating mesh, including its hierarchy and scale.
+      // The rim tube is centred at 17 cm. The measured mid-palm lies outside
+      // the tube, with the knuckles ahead of it and fingers curling inward.
+      const hand = wheel
+        ? this.point.set(sign*(.17+.025/this.authoredScale),.012,-.022).applyMatrix4(wheel.matrixWorld)
+        : world(pose.arms[key].hand);
+      if (wheel) this.normal.set(-sign,0,0).transformDirection(wheel.matrixWorld);
+      else this.normal.set(-sign*Math.cos(pose.wheelAngle),-sign*Math.sin(pose.wheelAngle),0)
         .transformDirection(this.root.matrixWorld);
-      solveHumanoidGrip(
-        this.root,
-        this.bones,
-        side,
-        world(pose.arms[key].hand),
-        this.palmAxis,
-        this.normal,
-        sign<0 ? 1 : 0
-      );
-      if(sign>0)curlHumanoidFingers(this.root,this.bones,side,this.normal.negate(),1);
-      solveHumanoidLimb(
-        this.root,
-        this.bones,
-        side,
-        world(pose.legs[key].ankle),
-        true
-      );
+      solveHumanoidGrip(this.root,this.bones,side,hand,this.palmAxis,this.normal,.97);
+      const ankle=world(pose.legs[key].ankle);
+      if (wheel) {
+        // The boot length stays constant as the kart is scaled. Rest the
+        // heel behind the pad, leaving the toe room to pivot under load.
+        ankle.add(this.toeAxis.set(0,0,-1).transformDirection(this.root.matrixWorld)
+          .multiplyScalar(.123-.07*this.authoredScale));
+      }
+      solveHumanoidLimb(this.root,this.bones,side,ankle,true);
+      this.openKnee(side, sign);
       // Ankle position alone leaves both shoes pointing outward when the
       // knees fold under a compact wheel. Aim the sole along the hinged pad.
       const foot=this.bones.get(side+'foot'),toe=this.bones.get(side+'toebase');
       if(foot?.parent&&toe){
         const tilt=pose.legs[key].pedal*.23;
-        this.pedal.set(sign*.176,.22+.044*Math.cos(tilt)-.067*Math.sin(tilt),
-          .72+.067*Math.cos(tilt)+.044*Math.sin(tilt))
+        const rise=wheel ? .105 : .044;
+        const forward=wheel ? -.008 : .067;
+        this.pedal.set(sign*.176,.22+rise*Math.cos(tilt)-forward*Math.sin(tilt),
+          .72+forward*Math.cos(tilt)+rise*Math.sin(tilt))
           .multiplyScalar(this.authoredScale).applyMatrix4(this.root.matrixWorld);
         foot.getWorldPosition(this.point);
         toe.getWorldPosition(this.toeAxis);

@@ -67,7 +67,7 @@ export const CITY_BUILDING_CATALOG = {
       -1,
       0
     ],
-    "features": "Pale stone, three tall entrance windows and projecting balcony. Both mapped courtyards remain open. The stone panel carries an original low-relief interpretation in two registers.",
+    "features": "Three tall windows and a two-tier stone relief frame the entrance. The suspended metal canopy follows street photographs from 2020 and 2026. Both mapped courtyards remain open.",
     "height": 16,
     "flagCountry": "AL",
     "source": "https://commons.wikimedia.org/wiki/File:Nd%C3%ABrtesa_e_Kryeministris%C3%AB%2C_Tiran%C3%AB._The_Building_of_the_Prime_Ministry_of_Albania._Foto_by_Dritan_Mardodaj..jpg",
@@ -105,7 +105,7 @@ export const CITY_BUILDING_CATALOG = {
       -1,
       0
     ],
-    "features": "Assembly hall near Namazgja: four pale pilasters with gold capitals, shallow pediment and timber entrance. Exact inscriptions are not invented.",
+    "features": "Four pale pilasters with gold capitals frame the timber entrance. The red shield and raised lettering follow the 2017 photograph of the assembly hall near Namazgja.",
     "height": 12,
     "flagCountry": "AL",
     "source": "https://commons.wikimedia.org/wiki/File:Kuvendi_i_Shqip%C3%ABris%C3%AB.jpg",

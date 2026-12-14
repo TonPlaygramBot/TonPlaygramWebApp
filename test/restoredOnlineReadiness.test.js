@@ -37,6 +37,6 @@ describe('restored online game readiness', () => {
 
     expect(onlineOption).toBeDefined();
     expect(onlineOption).not.toContain('disabled: true');
-    expect(onlineOption).not.toContain('Temporarily unavailable');
+    expect(source).not.toContain('Temporarily unavailable');
   });
 });
