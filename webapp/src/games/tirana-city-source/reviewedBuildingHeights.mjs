@@ -1,0 +1,31 @@
+// © OpenStreetMap contributors, ODbL 1.0. Reviewed against the archived
+// September centre and Geofabrik Albania 2026-12-12T21:21:21Z. See
+// docs/tirana-reviewed-building-heights.md for retained / newer outlines.
+// Only the explicit IDs below participate. A named building is an estimate,
+// never a general rule for parsing an address, entrance or house number.
+export const REVIEWED_BUILDING_HEIGHTS=Object.freeze({
+ '404972899':{previous:12,anchor:[288.24,-222.82],vertices:65,version:4,levels:17,
+  method:'name',label:'17 katëshi',evidence:'Mapped apartment name “17 katëshi”, no numeric height or levels tag'},
+ '405763973':{previous:3,anchor:[-471.67,134.13],vertices:8,version:6,levels:3,
+  method:'levels',label:'Lois Apartment',evidence:'Archived building:levels=3, unusable height=0, same count in version 7'},
+ '838247433':{previous:1,anchor:[-2050.26,-1165.98],vertices:4,version:2,levels:8,
+  method:'levels',label:'Rruga Tahir Sinani',evidence:'building:levels=8 conflicts with height=1 for the entire building'},
+ '1210631491':{previous:3.2,anchor:[-1086.29,1355.7],vertices:7,version:4,levels:7,
+  method:'levels',label:'Rruga Medar Shtylla 40',evidence:'building:levels=7 on the same apartment footprint and address'},
+ '1512253127':{previous:3.2,anchor:[2370.06,106.24],vertices:6,version:5,levels:8,
+  method:'levels',label:'Shkalla 7, 8 Rezidenca Kadiu',evidence:'building:levels=8 on the same named staircase pair, retained earlier outline'}
+});
+
+export function reviewedBuildingHeight(b){
+ const row=REVIEWED_BUILDING_HEIGHTS[b.id];
+ if(!row||b.h!==row.previous||b.originalHeight!=null||b.part||b.minHeight>0||
+  b.p?.length!==row.vertices||b.p[0][0]!==row.anchor[0]||b.p[0][1]!==row.anchor[1])return b;
+ // A future source refresh with vertical data takes precedence. Preserve
+ // the conflicting Tahir Sinani pair only while it is still exactly 1 / 8.
+ const height=b.tags?.height,levels=b.tags?.['building:levels'];
+ if(row.previous===1?height!=='1'||levels!=='8':height!=null||levels!=null)return b;
+ if(row.method==='name'&&b.name!==row.label)return b;
+ return {...b,originalHeight:b.h,h:row.levels*32/10,visualLevels:row.levels,
+  heightBasis:row.evidence+' · '+row.levels+' × 3.2 m visual estimate',
+  visualHeightSource:'https://www.openstreetmap.org/way/'+b.id+'/history/'+row.version};
+}

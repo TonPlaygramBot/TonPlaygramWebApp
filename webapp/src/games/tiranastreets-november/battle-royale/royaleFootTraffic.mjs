@@ -1,3 +1,5 @@
+import {ROYALE_FOOT_MOTION} from '../street-career/playerCore.mjs';
+
 // One match-owned snapshot, shared by all the runners in this decision.
 // Velocities are measured from completed steps, including slides and stops.
 // No actor gets a head start from being earlier in the simulation array.
@@ -16,12 +18,17 @@ export class FootTraffic {
   for(let i=0;i<this.length;i++){
    const local=i===bots.length,actor=local?sim.player:bots[i],seat=this.seats[i];
    const y=local?sim.body.y:actor.y;
-   const active=actor.health>0&&Number.isFinite(y)&&(!local||sim.body.grounded&&!actor.carId&&!actor.aircraftId);
+   const active=actor.health>0&&Number.isFinite(actor.x)&&Number.isFinite(actor.z)&&Number.isFinite(y)&&(!local||sim.body.grounded&&!actor.carId&&!actor.aircraftId);
    const dx=actor.x-seat.x,dz=actor.z-seat.z;
+   // Turi has already advanced over this interval. The AI seats still
+   // contain the displacement completed in the preceding decision.
+   const seconds=local?elapsed:this.elapsed;
+   // Normal Royale sprinting exceeds the original 10 m/s cutoff.
+   const reach=seconds*(local?ROYALE_FOOT_MOTION.sprint:10)+.001;
    const continuous=active&&seat.active&&seat.actor===actor&&Math.abs(seat.y-y)<1.2&&
-    this.elapsed>0&&dx*dx+dz*dz<=(this.elapsed*10)**2;
-   seat.vx=continuous?dx/this.elapsed:0;
-   seat.vz=continuous?dz/this.elapsed:0;
+    seconds>0&&dx*dx+dz*dz<=reach*reach;
+   seat.vx=continuous?dx/seconds:0;
+   seat.vz=continuous?dz/seconds:0;
    seat.x=actor.x;seat.z=actor.z;seat.y=y;
    seat.active=active;seat.actor=actor;
   }

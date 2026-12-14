@@ -172,7 +172,7 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
     player={{x:player.x,z:player.z,y:view.body.y}} ally={view.royale.ally} signal={view.royale.allyCue}
     call={()=>runtime.current?.action('royale-cue-ally')}/>}
   {activeMatch&&map&&view&&player&&<aside className="tsc-royale-info-rail" aria-label="Zone and supplies">
-   <RoyaleMiniMap {...map}/>
+   <RoyaleMiniMap {...map} playerY={view.body.y}/>
    {view.royale?.relay&&<RelayReadout relay={view.royale.relay} player={player} driving={!!car}/>}
   {view?.royaleSupply&&<div className={`tsc-royale-supply ${view.royaleSupply.kind==='bonus'?'is-bonus':''}`}>
    {view.royaleSupply.canClaim?<button type="button" onClick={()=>runtime.current?.action('royale-supply')}>{view.royaleSupply.kind==='roof'?'OPEN ROOFTOP MEDKIT':view.royaleSupply.cache==='gear'?'OPEN GEAR + MEDS':'OPEN MEDICAL SUPPLY'}</button>:

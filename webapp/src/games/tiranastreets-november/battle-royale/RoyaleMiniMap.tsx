@@ -2,7 +2,7 @@ import {useMemo} from 'react';
 import type {RoyaleZoneBrief} from './royaleMatch3D.mjs';
 import type {RoyaleSupplyView} from './royaleSupply.mjs';
 import type {RoyaleRelayView} from './royaleRelay.mjs';
-import {buildRoyaleMiniMapRoads,projectRoyaleMiniMap,royaleMapFrame} from './royaleMiniMap.mjs';
+import {buildRoyaleMiniMapRoads,projectDuoMarker,projectRoyaleMiniMap,royaleMapFrame} from './royaleMiniMap.mjs';
 
 const compass=['N','NE','E','SE','S','SW','W','NW'];
 const bearing=(degrees:number)=>compass[(Math.round(degrees/45)+8)%8];
@@ -12,12 +12,13 @@ export type RoyaleMapProps={
  supply?:RoyaleSupplyView;
  brief?:RoyaleZoneBrief;
  relay?:RoyaleRelayView|null;
- ally?:{x:number;z:number;health:number}|null;
+ ally?:{x:number;z:number;y?:number;health:number}|null;
+ playerY?:number;
  player:{x:number;z:number;heading:number};
  roads:readonly (Parameters<typeof buildRoyaleMiniMapRoads>[0][number]&{name?:string;bridge?:boolean})[];
 };
 
-export function RoyaleMiniMap({zone,player,roads,supply,ally,brief,relay,scale}:RoyaleMapProps){
+export function RoyaleMiniMap({zone,player,playerY,roads,supply,ally,brief,relay,scale}:RoyaleMapProps){
  const street=scale==='street';
  const x=street?player.x:zone.anchorX??zone.x,z=street?player.z:zone.anchorZ??zone.z;
  // Manual scales live only in pause. Rebuild cached paths around Turi for
@@ -42,7 +43,7 @@ export function RoyaleMiniMap({zone,player,roads,supply,ally,brief,relay,scale}:
   brief?.phase==='final'||brief?.phase==='showdown'?'FINAL ZONE':'SAFE ZONE';
  const cache=supply?projectRoyaleMiniMap({...supply,heading:0},zone,frame):undefined;
  const cacheTint=supply?.kind==='bonus'?'#82f0d6':'#ffc251';
- const teammate=ally&&ally.health>0?projectRoyaleMiniMap({...ally,heading:0},zone,frame):undefined;
+ const teammate=projectDuoMarker(player,playerY,ally,zone,frame,marker);
  return <aside className={'tsc-royale-minimap'+(marker.outside||cutoff?' is-outside':'')}
   aria-label={marker.outside?'Mini-map · outside safe zone':'Mini-map · inside safe zone'}>
   <svg viewBox="0 0 120 120" aria-hidden="true">
@@ -65,9 +66,15 @@ export function RoyaleMiniMap({zone,player,roads,supply,ally,brief,relay,scale}:
     {!endpoint.offMap&&<circle cx={endpoint.x} cy={endpoint.y} r="3.4" fill="#19232a" stroke="#ffce88" strokeWidth="1.6"/>}
    </g>}
    {cache&&<path transform={`translate(${cache.x} ${cache.y})`} d="M0-5 5 0 0 5-5 0Z" fill={supply?.status==='ready'?cacheTint:'#27383d'} stroke={cacheTint} strokeWidth="1.4"/>}
-   {teammate&&Math.hypot(teammate.x-marker.x,teammate.y-marker.y)<6?
-    <circle cx={marker.x} cy={marker.y} r="6.1" fill="none" stroke="#91e7ff" strokeWidth="1.4"/>:
-    teammate&&<circle cx={teammate.x} cy={teammate.y} r="3.5" fill={teammate.offMap?'#153d55':'#91e7ff'} stroke={teammate.offMap?'#91e7ff':'#153d55'} strokeWidth="1"/>}
+   {teammate&&<g data-ally={teammate.kind} transform={`translate(${teammate.x} ${teammate.y})`}>
+    {teammate.kind==='near'?<circle r="6.1" fill="none" stroke="#91e7ff" strokeWidth="1.4"/>:
+     teammate.kind==='dot'?<circle r="3.5" fill="#91e7ff" stroke="#153d55" strokeWidth="1"/>:
+     <g transform={`rotate(${teammate.angle})`}>
+      <circle r="5.3" fill="#153d55" stroke="#91e7ff" strokeWidth="1"/>
+      {teammate.kind==='bearing'?<path d="M0-4 3 3 0 1-3 3Z" fill="#91e7ff"/>:
+       <path d="M-2.5-.6 0-3 2.5-.6M-2.5 2.6 0 .2 2.5 2.6" fill="none" stroke="#91e7ff" strokeWidth="1.4"/>}
+     </g>}
+   </g>}
    {expanded&&<g transform="translate(3 103)" fill="#effdf8">
     <rect width="30" height="15" rx="1.5" fill="#10232e" opacity=".9"/>
     <path d={'M2 10v2h'+(60/146*zoom*(street?15:60))+'v-2'} stroke="#fff" strokeWidth=".7" fill="none"/>

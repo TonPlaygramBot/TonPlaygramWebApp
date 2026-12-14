@@ -18,6 +18,7 @@ const maxShots = 32, maxCarriers = 9, maxZones = 6;
 const spriteBudget = 672, sparkBudget = 528;
 const sparkColors = [white, sun, rose, ember, sun, aqua];
 const novaColors = [0xff384b, 0x31d7ff, 0xfeac26, 0xc84dff];
+const willow = (spread:number, age:number, rise:number) => 4*rise*spread*(1-spread) - 3.2*age*age;
 
 // A festival light and a blown-glass flask with a round seal. Pack all
 // opaque metalwork and gems of a given prop into one vertex-coloured draw.
@@ -93,12 +94,19 @@ export function crystal(capacity = maxShots + maxCarriers) {
         float streak = smoothstep(.96,.995,dot(ray,normalize(vec3(-.62,.66,.35))));
         float glint = (1.-smoothstep(.03,.12,abs(ray.x-.79))) * smoothstep(-.37,.19,ray.y);
         float fillet = 1.-smoothstep(.001,.004,abs(local.y+.097));
+        // Tall reflections break into panes as the glass turns. Fresnel
+        // edges stay cool while the inner pool picks up a warm caustic.
+        float window = 1.-smoothstep(.045,.082,abs(ray.x+.48));
+        float pane = smoothstep(.03,.16,abs(fract(ray.y*3.)-.5));
+        window *= pane*smoothstep(-.26,-.19,ray.y)*(1.-smoothstep(.62,.67,ray.y));
         float spiral = sin(local.y*72.+local.x*41.+local.z*23.);
         float plume = (1.-smoothstep(-.061,.05,local.y+.012*spiral))*(1.-edge);
         vec3 tint = mix(vec3(.015,.29,.22),vec3(.21,.84,.72),edge);
         tint = mix(tint,vec3(1.,.205+.12*spiral,.014),plume);
-        float reflectance = .92*streak+.72*glint+.43*fillet;
-        gl_FragColor = vec4(tint + reflectance, min(1.,.44+.48*edge+reflectance+.35*plume));
+        float caustic = 1.-smoothstep(.001,.007,abs(local.y+.012*spiral+.015));
+        tint += vec3(1.,.57,.04)*(.49*caustic+.32*fillet);
+        float reflectance = .92*streak+.72*glint+.32*fillet+.43*window;
+        gl_FragColor = vec4(tint + vec3(.76,.94,1.)*reflectance, min(1.,.44+.48*edge+reflectance+.35*plume));
         #include <colorspace_fragment>
       }`
   });
@@ -125,9 +133,15 @@ function sprites(grain: T.DataTexture) {
         tint = instanceColor;
         if (mode > 3.5 && mode < 4.5) {
           vec4 tail = modelViewMatrix * vec4(instanceMatrix[0].xyz,1.);
-          vec2 axis = tail.xy*eye.z-eye.xy*tail.z;
-          vec2 side = vec2(-axis.y,axis.x)/max(length(axis),.0001);
+          vec4 tangent = eye-tail;
           eye = mix(tail,eye,uv.x);
+          // Follow a curved ribbon in world up, keeping the width
+          // perpendicular to the projected tangent through its crest.
+          vec4 bend = modelViewMatrix[1]*instanceMatrix[1].x;
+          eye += bend*(1.-p.x*p.x);
+          tangent -= bend*(4.*p.x);
+          vec2 axis = eye.xy*tangent.z-tangent.xy*eye.z;
+          vec2 side = vec2(-axis.y,axis.x)/max(length(axis),.0001);
           eye.xy += p.y * side * instanceMatrix[1].y;
         } else {
           eye.xy += p * vec2(instanceMatrix[0].x,instanceMatrix[1].y);
@@ -168,9 +182,15 @@ function sprites(grain: T.DataTexture) {
           float f = length(vec2(x*(1.+1.18*t), (t-.32)*1.51));
           f += t*.20*sin(9.*x+phase+3.*p.y) + .063*sin(17.*x+5.*p.y-4.*phase);
           f += n*(.21+.57*t);
-          a = (1.-smoothstep(tip-.26,tip,f))*feather;
-          c = mix(tint,vec3(1.,.35,.009),1.-smoothstep(.33,.74,f));
-          c = mix(c,vec3(1.,.97,.54),1.-smoothstep(.09,.46,f+.41*t));
+          // A secondary tongue peels away as the hot core rises. Reuse
+          // the two grain samples above for the thin turbulent boundary.
+          float fork = x+.31*sin(phase*.81+2.*t)+.42*n;
+          float tongue = length(vec2(fork*3.7,(t-.43)*1.96))+.28*n;
+          f = min(f,tongue+.10);
+          a = (1.-smoothstep(tip-.25,tip,f))*feather;
+          c = mix(tint,vec3(1.,.48,.019),1.-smoothstep(.28,.79,f));
+          c = mix(c,vec3(1.,.99,.69),1.-smoothstep(.11,.55,f+.37*t));
+          c *= 1.-.43*smoothstep(.49,.98,t);
         } else if (mode < 2.5) {
           a = exp(-4.8*d) * feather;
         } else if (mode < 3.5) {
@@ -198,7 +218,7 @@ function sprites(grain: T.DataTexture) {
         #include <colorspace_fragment>
       }`
   });
-  return new T.InstancedMesh(new T.PlaneGeometry(2, 2), m,
+  return new T.InstancedMesh(new T.PlaneGeometry(2, 2, 6, 1), m,
     spriteBudget);
 }
 
@@ -278,10 +298,11 @@ function buildPool(group: T.Group) {
   }
 
   function trail(x: number, y: number, z: number, tx: number, ty: number, tz: number,
-    width: number, fade: number, hue: number) {
+    width: number, fade: number, hue: number, bend = 0) {
     card.makeScale(tx, width, fade).setPosition(x, y, z);
     card.elements[1] = ty;
     card.elements[2] = tz;
+    card.elements[4] = bend;
     card.elements[6] = streak;
     emit(sprite, card, color.setHex(hue));
   }
@@ -371,13 +392,25 @@ function buildPool(group: T.Group) {
     const fade = 1 - smoothstep(age, .085, .56);
     const spread = calm ? .43 : 1 - Math.exp(-7 * age);
     const shade = flare ? ember : novaColors[id % novaColors.length];
+    // The same event ID selects the timbre in MarchAudio. Shape and tint
+    // cycle separately, so neighbouring blooms have distinct silhouettes.
+    const style = id % 3;
     const blocked = e.material === 'shield';
     const strength = (flare && e.material === 'metal' ? 1.28 : blocked ? .83 : 1) * (e.group ? .72 : 1);
     if (fade > 0) {
       const r = (.235 + spread * (flare ? 1.1 : .92)) * strength;
       light(halo, x, y, z, r, r, .85 * fade, 0, shade);
-      light(gleam, x, y, z, .54 * r, .77 * r, fade, 0, sun);
-      if (!calm) light(bloom, x, y, z, r, r, fade * .9, age*2.1, shade);
+      light(gleam, x, y, z, .42 * r, .52 * r, fade, 0, sun);
+      if (!calm) {
+        if (flare || style === 0) light(bloom, x, y, z, r, r, fade * (flare ? .9 : .54), age*2.1, shade);
+        else if (style === 1) {
+          light(bloom,x,y,z,r*1.38,r*.94,fade*.8,age*2.1,shade);
+          if (age > .092) {
+            const inner = strength*(1-Math.exp(-8*(age-.092)));
+            light(bloom,x,y,z,inner*.94,inner*1.04,fade*.78,age*2.1,white);
+          }
+        }
+      }
     }
     if (calm) return;
     if (!flare && !e.group) {
@@ -406,25 +439,63 @@ function buildPool(group: T.Group) {
           .62*smoothstep(age,.02,.24)*(1-smoothstep(age,.31,.7)), a+age, 0x4a3543);
       }
     }
-    for (let i = 0; i < (e.group ? 8 : 24); i++) {
-      const a = i * 2.39996 + id * 1.1;
+    const sparks = e.group ? 8 : 24;
+    const shrink = 1 - smoothstep(age, .32, .7);
+    for (let i = 0; i < sparks; i++) {
+      let a = i * 2.39996 + id * 1.1;
       const glass = flare && i % 3 !== 0;
-      const r = spread * (.4 + .13 * (i % 5));
-      const height = spread * ((flare ? .19 : -.52) + .115 * (i % 13)) - age * age * (glass ? 4.5 : 2.1);
-      const size = (glass ? .041 : .021) * (1 - smoothstep(age, .32, .7));
-      const hue = glass ? (i % 2 ? aqua : 0xffefe0) : !flare && i % 3 ? shade : sparkColors[i % sparkColors.length];
+      let r = spread * (.4 + .13 * (i % 5));
+      let height = spread * (.19 + .115 * (i % 13)) - age * age * (glass ? 4.5 : 2.1);
+      let hue = glass ? (i % 2 ? aqua : 0xffefe0) : sparkColors[i % sparkColors.length];
+      let rise = 0;
+      if (!flare) {
+        if (style === 0) {
+          // Evenly distribute the points over an expanding chrysanthemum.
+          const latitude = 2*(i+.5)/sparks - 1;
+          r = spread * Math.sqrt(1-latitude*latitude);
+          height = spread * latitude - 1.32*age*age;
+          hue = i % 4 ? shade : white;
+        } else if (style === 1) {
+          // Offset the second ring to match the answering pop.
+          const inner = i % 2;
+          const t = Math.max(0, age - inner*.092);
+          if (inner && !t) continue;
+          a = tau*i/sparks + id*.37;
+          r = (1-Math.exp(-8*t))*(inner ? .78 : 1.16);
+          height = r*((inner ? .83 : -.49)*cos(a)+.17*sin(a)) - 1.12*t*t;
+          hue = inner ? white : shade;
+        } else {
+          // Golden willow. Longer trailing droplets settle below the crown.
+          r = spread * (1.12 + .31*sin(i*1.7));
+          rise = .85+.32*cos(3*a);
+          height = willow(spread,age,rise);
+          hue = i % 3 === 0 ? shade : i % 2 ? white : sun;
+        }
+      }
+      const size = (glass ? .041 : .021) * shrink;
       // A block fans the lights over the face of the panel. Keep the
       // first pop on the sim contact, and its tail on the arrival side.
       const along = .54 * r * sin(a), lift = r*(.18 + .14*cos(a));
       const dx = blocked ? along*e.dz - lift*e.dx : r*sin(a);
       const dz = blocked ? -along*e.dx - lift*e.dz : r*cos(a);
       const py = Math.max(.028, y + height*(blocked ? .64 : 1));
-      if (!flare && i % 2 === 0 && age < .56) {
+      if (rise && !e.group && age < .56) {
+        // Sample two earlier points on the same arch. The head descends
+        // while the middle of the tail is still bright above it.
+        const back = .11 + .68*age, mid = (back+1)*.5;
+        const h = blocked ? .64 : 1;
+        const by = Math.max(.028,y+willow(back*spread,back*age,rise)*h);
+        const my = Math.max(.028,y+willow(mid*spread,mid*age,rise)*h);
+        trail(x+dx,py,z+dz,x+back*dx,by,z+back*dz,.046,fade,hue,Math.max(0,my-(py+by)*.5));
+      } else if (!flare && (style === 1 ? i % 4 < 2 : i % 2 === 0) && age < .56) {
         // Shift from a dense burst to fine curved streaks as sparks fall.
         const f = .14 + age;
-        const fall = age*age*(1-f)*1.62;
         const width = .061*(1-.71*age);
-        trail(x + dx, py, z + dz, x + f * dx, y + f * (py - y) + fall, z + f * dz, width, fade, hue);
+        trail(x + dx, py, z + dz, x + f * dx, y + f * (py - y) + age*age*(1-f)*1.62,
+          z + f * dz, width, fade, hue);
+      } else if (glass && !e.group && i % 2 && fade > 0) {
+        const glint = Math.max(0,cos(a*3 + age*23));
+        if (glint > .5) light(gleam,x+dx,py,z+dz,.093,.14,glint*fade,0,white);
       }
       spark(x + dx, py, z + dz, a + age * 6, size, glass ? 1.89 : 1.74, hue, glass);
     }
@@ -483,7 +554,13 @@ function buildPool(group: T.Group) {
         const w = .26 + .58 * u;
         light(smoke, x + r * sin(a) + u * .28, y + .31 + 1.23 * u, z + r * cos(a),
           w, w, fade * .62 * (1 - u), t + i, 0x402d41);
-        spark(x + r * cos(a), y + .34 + u, z + r * sin(a), a, .016 * fade * (1 - u), 2, sun);
+        // Curl tiny coal trails through the smoke. The phase wraps at
+        // zero opacity, so there is no visible reset above the flame.
+        const wind = .42*u + .12*sin(7*u+i);
+        const sx = x + r*cos(a) + wind, sy = y+.27+u*(.87+.68*sin(a+1)**2), sz = z+r*sin(a);
+        const heat = fade * 4*u*(1-u);
+        spark(sx,sy,sz,a,.015*heat,2,sun);
+        trail(sx,sy,sz,sx-.12*wind,sy-.19,sz,.025,heat*.83,ember);
       }
     }
     const n = calm ? 10 : 18;

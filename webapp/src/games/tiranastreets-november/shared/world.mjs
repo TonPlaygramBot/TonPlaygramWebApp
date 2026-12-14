@@ -12,6 +12,7 @@ import {WORLD as CENTRAL_WORLD} from './centralWorld.mjs';
 import {NEIGHBOURHOOD} from '../../tirana-neighbourhood/data.mjs';
 import {extendNeighbourhood} from '../../tirana-neighbourhood/worldExtension.mjs';
 import {OBSERVED_HEIGHTS} from '../../tirana-city-source/neighbourhoodProfiles.mjs';
+import {reviewedBuildingHeight} from '../../tirana-city-source/reviewedBuildingHeights.mjs';
 import {VERIFIED_LANDMARK_HEIGHTS} from '../../tirana-city-source/verifiedLandmarkHeights.mjs';
 import {EAST} from '../../tirana-east/data.mjs';
 import {OSM_SOUTH_NEIGHBOUR_ROOF_INFILL} from '../../tirana-city-source/osmSouthNeighbourRoofInfill.mjs';
@@ -19,7 +20,7 @@ export const WORLD=extendNeighbourhood(extendNeighbourhood(CENTRAL_WORLD,NEIGHBO
 WORLD.graph=urbanTrafficGraph(WORLD.graph);
 // Keep rendering and collision on the same visual height; preserve raw source
 // provenance instead of changing or inventing an OSM measured-height tag.
-WORLD.buildings=WORLD.buildings.map(b=>{const observed=VERIFIED_LANDMARK_HEIGHTS[b.id]||OBSERVED_HEIGHTS[b.id]||ROOFTOP_HEIGHT_ESTIMATES[b.id];return observed?{...b,h:observed.height,originalHeight:b.h,heightBasis:observed.basis,visualHeightSource:observed.source}:b;});
+WORLD.buildings=WORLD.buildings.map(b=>{const observed=VERIFIED_LANDMARK_HEIGHTS[b.id]||OBSERVED_HEIGHTS[b.id]||ROOFTOP_HEIGHT_ESTIMATES[b.id];return observed?{...b,h:observed.height,originalHeight:b.h,heightBasis:observed.basis,visualHeightSource:observed.source}:reviewedBuildingHeight(b);});
 
 WORLD.buildings.push(...BUSINESS_BUILDING_PARTS, ...ROOF_CORROBORATED_BUILDINGS, ...OSM_SOUTH_ROOF_INFILL, ...OSM_NORTH_WEST_ROOF_INFILL);
 

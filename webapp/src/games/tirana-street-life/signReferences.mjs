@@ -8,7 +8,7 @@ export const SIGN_REFERENCES = Object.freeze([
   ...CITY_BUSINESS_SIGN_REFERENCES,
   ...BUSINESS_SIGN_REFERENCES,
   {id:'spar',match:/^spar(?: express)?$/i,logo:'/assets/tirana-streets/signs/spar-logo.png',source:'https://spar.al/',background:'#ffffff',foreground:'#008844',crop:[74,96,1074,178]},
-  {id:'mon-cheri',match:/^mon ch[eé]ri(?: caffee? ?shop| coffee(?: shop)?)?$/i,logo:'/assets/tirana-streets/signs/mon-cheri-logo.jpg',source:'https://toptani.com.al/en/content/132-mon-cheri',background:'#ffffff',foreground:'#222222',crop:null},
+  {id:'mon-cheri',match:/^mon ch[eé]ri(?: caffee? ?shop| coffee(?: shop)?)?$/i,logo:'/assets/tirana-streets/signs/mon-cheri-logo.jpg',source:'https://toptani.com.al/en/content/132-mon-cheri',background:'#ffffff',foreground:'#222222',crop:[21,78,670,198]},
   {id:'mulliri',match:/mulliri/i,logo:'/assets/tirana-streets/signs/mulliri-logo.png',
    source:'https://mullirivjeter.al/',background:'#faf5eb',foreground:'#d91505',
    crop:[74,37,915,279]}

@@ -41,3 +41,28 @@ export function projectRoyaleMiniMap(player,zone,frame){
  return {x:CENTER+(x-CENTER)*fit,y:CENTER+(y-CENTER)*fit,heading:-player.heading*180/Math.PI,
   radius:zone.radius*scale,ringX,ringY,outside:d>zone.radius,offMap:fit<1};
 }
+
+// Two positions can clip to the same edge pixel while the players are on
+// different streets. Establish proximity in the world before applying zoom.
+// The small offset badges indicate direction, never a substitute map position.
+export function projectDuoMarker(player,playerY,ally,zone,frame,marker){
+ if(!ally||!(ally.health>0)||!Number.isFinite(ally.x)||!Number.isFinite(ally.z)||
+    ally.y!=null&&!Number.isFinite(ally.y))return null;
+ const point=projectRoyaleMiniMap({x:ally.x,z:ally.z,heading:0},zone,frame);
+ const dx=ally.x-player.x,dz=ally.z-player.z;
+ const distance=Math.hypot(dx,dz),pixels=Math.hypot(point.x-marker.x,point.y-marker.y);
+ const level=ally.y-playerY;
+ const angle=Math.atan2(dx,-dz)*180/Math.PI;
+ if(pixels>=9)return {x:point.x,y:point.y,kind:point.offMap?'bearing':'dot',angle};
+ if(distance<=7){
+  if(Math.abs(level)>=1.2){
+   const y=marker.y>18?marker.y-12:marker.y+12;
+   return {x:marker.x,y,kind:level>0?'above':'below',angle:level>0?0:180};
+  }
+  return {x:marker.x,y:marker.y,kind:'near',angle:0};
+ }
+ // Keep a bearing visible even when looking straight out from a map corner.
+ const x=marker.x+12*dx/distance,y=marker.y+12*dz/distance;
+ if(x>=6&&x<=114&&y>=6&&y<=114)return {x,y,kind:'bearing',angle};
+ return {x:marker.x+(marker.x>60?-12:12),y:marker.y,kind:'bearing',angle};
+}

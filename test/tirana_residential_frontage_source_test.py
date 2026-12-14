@@ -34,11 +34,16 @@ class ResidentialFrontageTest(unittest.TestCase):
 
     def test_retained_panels_stay_on_their_source_edges_after_clipping(self):
         source = C.read_pin(C.ROOT / 'assets-source/tirana-urban')
-        draft = C.prepare(source, C.PIN, residential_frontage=True)
+        for name, returns in [('Frontage', False), ('Return', True)]:
+            with self.subTest(name=name):
+                self.assert_source_edges(source, name, returns)
+
+    def assert_source_edges(self, source, name, returns):
+        draft = C.prepare(source, C.PIN, residential_frontage=not returns, residential_returns=returns)
         eligible = {}
         for row in draft['rows']:
             eligible.setdefault(tuple(row[:2]), []).append(row)
-        data = C.ROOT / 'webapp/src/games/tirana-environment/mappedResidentialFrontageData.mjs'
+        data = C.ROOT / f'webapp/src/games/tirana-environment/mappedResidential{name}Data.mjs'
         lines = data.read_text().splitlines()
         stats = json.loads(lines[1].split('=', 1)[1][:-1])
         self.assertEqual(stats['sha256'], C.PIN)
@@ -59,6 +64,21 @@ class ResidentialFrontageTest(unittest.TestCase):
                 self.assertEqual(row[6:], [1.25, .18, 'metal-rail', False])
             else:
                 self.assertEqual(row[6:], matches[0][6:])
+
+    def test_return_zone_excludes_old_frontage_and_respects_gate_and_school_buffers(self):
+        def returns(distance, *extras):
+            return C.prepare(fixture(
+                node(1, 0, 0), node(2, 15, 0), way(100, [1, 2], {'highway': 'residential'}),
+                node(3, 1, distance), node(4, 13, distance), way(101, [3, 4], {'barrier': 'wall'}),
+                node(5, 7, distance, {'barrier': 'gate', 'width': '4 m'}), *extras),
+                C.PIN, residential_returns=True)['rows']
+        self.assertEqual(returns(24), [])
+        self.assertEqual(returns(56), [])
+        self.assertEqual(returns(33, node(6, 7, 42, {'amenity': 'school'})), [])
+        panels = returns(33)
+        self.assertEqual(len(panels), 2)
+        self.assertLessEqual(panels[0][4], 4.82)
+        self.assertGreaterEqual(panels[1][2], 9.18)
 
     def test_tagged_gate_keeps_width_inside_the_new_street_context(self):
         records = [node(1, 0, 0), node(2, 15, 0), way(100, [1, 2], {'highway': 'residential'}),

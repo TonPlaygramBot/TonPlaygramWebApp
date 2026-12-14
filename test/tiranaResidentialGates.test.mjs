@@ -42,11 +42,16 @@ test('both driveway leaves survive distance culling, with a separate threshold a
     const length=Math.hypot(bx-ax,bz-az),ux=(bx-ax)/length,uz=(bz-az)/length;
     const gatePlan=yardGatePlan(length,gate,seed)?.wicket;
     for(const near of [false,true]){
-      let leaves=0,count=0,sills=0,grips=0,doors=0;
+      let leaves=0,count=0,sills=0,grips=0,doors=0,drains=0,facets=0;
       paintYard(row,near,(x,y,z,w,h,d)=>{
         const u=(x-ax)*ux+(z-az)*uz, v=(z-az)*ux-(x-ax)*uz;
         count++;
         if(v>.18 && y>.1)leaves|=u<length/2?1:2;
+        if(d===.122 && h===.012 && v<0){
+          assert.ok(Math.abs(u-length/2)<1e-5);
+          assert.ok(w<gate && y+h/2<.07);
+          drains++;
+        }
         if(!gatePlan) return;
         const {center,width}=gatePlan;
         if(Math.abs(u-center)<1e-5){
@@ -56,10 +61,13 @@ test('both driveway leaves survive distance culling, with a separate threshold a
         // No filler strip should be drawn through a closed pedestrian gate.
         if(Math.abs(u-center)<width/2){
           assert.ok(d<.15 || h<=.055);
+          if(h===.018 && d===.018 && v<-.03)facets++;
           if(v<-.06 && w===.137 && h===.032)grips++;
         }
       });
       assert.equal(leaves,3);
+      assert.equal(drains,near?1:0);
+      assert.equal(facets,near&&gatePlan?8:0);
       if(!near)assert.ok(count<=9);
       if(gatePlan)assert.deepEqual([doors,sills,grips],near?[0,1,1]:[1,0,0]);
     }

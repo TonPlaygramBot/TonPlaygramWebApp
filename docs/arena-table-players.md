@@ -25,3 +25,13 @@ Murlan projects the local 3D cards into a fan that follows the camera. The fan l
 Domino draws reference the tile object through the opening shuffle. The current mesh is rebound on each rack layout so a camera or chair change doesn't duplicate a tile. The starting tile has no hand animation. During a draw the opponent's wrist moves to receive the tile, which stays private. The placement markers resolve taps on their child meshes to the parent carrying the side. The controls lock while a play, draw or pass is settling. The player can deselect a tile by tapping it again.
 
 Run `node --test --test-isolation=none test/tableHand.node.mjs test/tablePlayers.node.mjs` to exercise the rigs, touch gestures, drawing and projection. The checks include 360×800, 390×844, 430×932 and 844×390 views, two camera rotations and hand sizes from one to eighteen.
+
+## Choosing a move without aiming at a small mesh
+
+Murlan exposes the active player's `Hand` and `Hint` once the local 3D fan has settled. Open Hand for individually labelled card buttons. Press Space to toggle a focused card and Escape to return to the Hand button. Hint selects a legal combination without playing it. Repeat to cycle through alternatives, then press Play to commit. Opponents use the same move generator and must include the announced opening spade. The generator enumerates same-rank groups and consecutive rank runs directly. The optional five-card rules also enumerate five-card hands. The tests compare the ordered results against exhaustive enumeration.
+
+In Domino, tap a tile and then a highlighted end. The native tile picker and end buttons are an alternative input to the same 3D move. Disabled picker entries have no matching end. Controls show the remaining stock. Draw is available only with no match and at least one tile in stock. It stops on the first playable tile. Pass becomes available when there is no match and no stock. These checks apply in the local runtime. Online validation on the server is unchanged.
+
+A Domino tap commits only on release over the original object. A camera drag, second finger, interruption or changed tile invalidates the pending tap. Verify two-finger zoom on both camera views and confirm that lifting one finger keeps the other available for camera movement.
+
+Run `node --test --test-isolation=none test/murlan.test.js test/tableHand.node.mjs test/dominoSeatCamera.node.mjs` and `npm run test:navigation --prefix webapp -- MurlanPlayAssist gameTextChat TexasSurface --maxWorkers=1 --minWorkers=1` for the rule, input and accessibility regressions.

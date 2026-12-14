@@ -65,12 +65,16 @@ export function createMurlanHand(
     const px = (2 * depth) / (height * camera.projectionMatrix.elements[5]);
     const size = (cardWidth * px) / cardW;
     const midpoint = (fan.length - 1) * 0.5;
+    let settled = true;
     for (let i = 0; i < fan.length; i++) {
       const mesh = fan[i],
         item = mesh.userData.fan;
       // Keep undealt ranks private until they leave the deck.
       mesh.visible = !item.source || reduce?.matches || now >= item.at;
-      if (!mesh.visible) continue;
+      if (!mesh.visible) {
+        settled = false;
+        continue;
+      }
       const offset = i - midpoint;
       const edge = offset / Math.max(midpoint, 3);
       const blend = reduce?.matches ? 1 : 1 - Math.exp(-Math.max(0, now - item.last) / 48);
@@ -87,6 +91,7 @@ export function createMurlanHand(
       mesh.quaternion.copy(turn).multiply(aim.setFromAxisAngle(z, -edge * 0.087));
       mesh.scale.setScalar(size);
       if (item.source && !reduce?.matches && now < item.at + 325) {
+        settled = false;
         mesh.position.lerpVectors(
           item.source,
           target,
@@ -97,6 +102,7 @@ export function createMurlanHand(
         mesh.position.copy(target);
       }
     }
+    return settled;
   }
   return { resize, reset, add, update };
 }
@@ -130,6 +136,8 @@ export function bindHandStroke(node, read, pick, select) {
   }
   function end(e) {
     if (!stroke || stroke.pointer !== e.pointerId) return;
+    // Coalesced touches may arrive at the last card without a move event.
+    if (e.type === 'pointerup') move(e);
     e.stopImmediatePropagation();
     stroke = null;
     if (node.hasPointerCapture(e.pointerId)) node.releasePointerCapture(e.pointerId);

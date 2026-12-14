@@ -112,7 +112,8 @@ export class BuddyTrail{
 
  record(sim,now){
   const {player:p,body}=sim;
-  const valid=body.grounded&&!p.carId&&!p.aircraftId&&p.health>0&&Number.isFinite(body.y);
+  const valid=body.grounded&&!p.carId&&!p.aircraftId&&p.health>0&&
+   Number.isFinite(p.x)&&Number.isFinite(p.z)&&Number.isFinite(body.y);
   if(!valid||this.#prior&&(gap(p,this.#prior)>4||Math.abs(body.y-this.#prior.y)>1.1)){
    this.#steps.length=0;
    this.#prior=null;

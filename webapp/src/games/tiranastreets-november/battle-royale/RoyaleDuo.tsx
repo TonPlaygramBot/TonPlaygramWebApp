@@ -30,7 +30,8 @@ function activity(ally:RoyaleAlly,signal:Signal){
 
 const compass=['N','NE','E','SE','S','SW','W','NW'];
 export function RoyaleDuo({ally,signal,player,call}:{ally:RoyaleAlly;signal:Signal;player:Position;call?:()=>void}){
- if(ally.health<=0)return null;
+ if(!(ally.health>0)||!Number.isFinite(ally.x)||!Number.isFinite(ally.z)||
+   !Number.isFinite(ally.y)||!Number.isFinite(player.x)||!Number.isFinite(player.z))return null;
  const dx=ally.x-player.x,dz=ally.z-player.z;
  const distance=Math.hypot(dx,dz),angle=Math.atan2(dx,-dz)*180/Math.PI;
  const level=ally.y-player.y;
@@ -45,8 +46,8 @@ export function RoyaleDuo({ally,signal,player,call}:{ally:RoyaleAlly;signal:Sign
     <circle r="9" stroke="currentColor" strokeWidth=".85" fill="none" />
     {distance<.5?<circle r="3" fill="currentColor"/>:<path transform={'rotate('+angle+')'} d="M0-7 5 4 0 2-5 4Z" fill="currentColor"/>}
    </svg>
-   <strong>{distance<.5?'Here':Math.round(distance)+' m · '+bearing}</strong>
-   {height&&<span>{height}</span>}
+   <strong>{distance<.5?(height?Math.round(Math.abs(level))+' m':'Here'):Math.round(distance)+' m · '+bearing}</strong>
+   {height&&<span>{' '+height}</span>}
   </div>
   <span>{status}</span>
   <meter min="0" max="100" value={ally.stamina} aria-label="Ally stamina"/>
@@ -81,7 +82,7 @@ export function RoyaleMapBreak({map,ally,signal,y,resume}:{
     <small>PAUSED · NORTH UP</small>
     <strong>{street?'Near '+street:'Tirana · Round map'}</strong>
    </div>
-   <RoyaleMiniMap {...map} scale={close?'street':'round'}/>
+   <RoyaleMiniMap {...map} playerY={y} scale={close?'street':'round'}/>
    <div className="tsc-map-options">
     <div className="tsc-map-scales" role="group" aria-label="Map scale">
      <button type="button" aria-pressed={!close} onClick={()=>setClose(false)}>Round</button>

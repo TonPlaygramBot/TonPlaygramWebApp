@@ -1,3 +1,4 @@
+import {resolveConstruction} from './constructionStatus.mjs';
 import {UPPER_WALL,UPPER_ONLY,upperWallEligible,streetLevelFit} from './upperWallFinish';
 import {lowRiseFinish} from './lowRiseFacade';
 import {facadeFinish} from './upperFacade';
@@ -11,6 +12,7 @@ import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
 import {wallWindowProjection,windowVertex} from './wallWindows.mjs';
 /** Direct footprint walls/roofs: no extrusion objects, window planes or trim boxes. */
 export function appendBuildingShell(b:any,positions:number[],colors:number[],facades?:number[],windows?:number[]){
+ b=resolveConstruction(b);
  const outer=b.p.map((p:number[])=>new T.Vector2(p[0],p[1]));
  const holes=(b.holes||[]).map((ring:number[][])=>ring.map(p=>new T.Vector2(p[0],p[1])));
  const faces=T.ShapeUtils.triangulateShape(outer,holes);

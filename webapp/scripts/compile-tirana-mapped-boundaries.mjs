@@ -58,7 +58,7 @@ const ribbonProbe=(p,track,exclude)=>{
  return false;
 };
 
-export function compile(input,{streets=STREETS,racing=RACING,tracks=TRACKS.map(({id})=>makeTrack(id)),established=ESTABLISHED,limits=BOUNDARY_LIMITS,clearFixtures}={}){
+export function compile(input,{streets=STREETS,racing=RACING,tracks=TRACKS.map(({id})=>makeTrack(id)),established=ESTABLISHED,limits=BOUNDARY_LIMITS,clearFixtures,reserveEstablished=false}={}){
  if(input.provenance.sha256!==PIN)throw new Error('Unexpected intermediate archive pin');
  if(!input.rows.every(r=>Array.isArray(r)&&r.length===10&&[...r.slice(0,8)].every(Number.isFinite)&&(fence.has(r[8])||wall.has(r[8]))&&typeof r[9]==='boolean'))throw new Error('Invalid mapped boundary tuple');
  const good=new Map(), cutoff={racingWorld:0,rounding:0,activeRibbons:0,existingOrParallel:0,perCell:0,cityTotal:0};
@@ -78,20 +78,26 @@ export function compile(input,{streets=STREETS,racing=RACING,tracks=TRACKS.map((
  }
  const keys=[...good.keys()].sort((a,b)=>{const [x,z]=a.split(':').map(Number),[x2,z2]=b.split(':').map(Number);return x-x2||z-z2;});
  const rank=(a,b)=>Number(b[9])-Number(a[9])||Math.hypot(b[4]-b[2],b[5]-b[3])-Math.hypot(a[4]-a[2],a[5]-a[3])||a[0]-b[0]||a[1]-b[1];
+ const reserved=new Map();
+ if(reserveEstablished)for(const r of established){
+  const cell=key({x:(r[2]+r[4])/2,z:(r[3]+r[5])/2});
+  reserved.set(cell,(reserved.get(cell)??0)+1);
+ }
  let available=0;
  for(const c of keys){
   const group=good.get(c).sort(rank),accepted=[];
   for(const row of group){
    if(conflictsWithExisting(row.slice(2,4),row.slice(4,6),row[7],accepted)){cutoff.existingOrParallel++;continue;}
-   if(accepted.length>=limits.perCell){cutoff.perCell++;continue;}
+   if(accepted.length+(reserved.get(c)??0)>=limits.perCell){cutoff.perCell++;continue;}
    accepted.push(row);
   }
   good.set(c,accepted);available+=accepted.length;
  }
  const rows=[];
  // Balance spatial coverage first instead of favouring the first source way IDs.
- for(let i=0;i<limits.perCell&&rows.length<limits.cityTotal;i++)
-  for(const c of keys){const row=good.get(c)[i];if(row)rows.push(row);if(rows.length>=limits.cityTotal)break;}
+ const budget=limits.cityTotal-(reserveEstablished?established.length:0);
+ for(let i=0;i<limits.perCell&&rows.length<budget;i++)
+  for(const c of keys){const row=good.get(c)[i];if(row)rows.push(row);if(rows.length>=budget)break;}
  cutoff.cityTotal=available-rows.length;
  return {rows,stats:{...input.provenance,streetMaskedPieces:open.length,bothWorldPieces:both,cutoff,
   testedRaceRoutes:tracks.length,limits,renderCompatible:byKind(rows),renderedLength:totalLength(rows),

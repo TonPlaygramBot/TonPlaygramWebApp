@@ -6,6 +6,7 @@ import React, {
   useState
 } from 'react';
 import * as THREE from 'three';
+import MurlanPlayAssist from './shared/MurlanPlayAssist.jsx';
 import { bindHandStroke, createMurlanHand } from './shared/murlanHand.js';
 import { createTablePlayers, fitSeatModel } from './shared/tablePlayers.js';
 import { applyTuriSeatedPose } from '../../games/shared/turiSeatedPose.js';
@@ -38,6 +39,7 @@ import {
   aiChooseAction,
   canBeat,
   detectCombo,
+  legalCombosFromHand,
   resolveOpeningCard,
   sortHand
 } from '../../../../lib/murlan.js';
@@ -3281,6 +3283,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
   const [uiState, setUiState] = useState(() => computeUiState(gameState));
   const [actionError, setActionError] = useState('');
   const [rematchWaitSeconds, setRematchWaitSeconds] = useState(0);
+  const [dealing, setDealing] = useState(true);
   const [threeReady, setThreeReady] = useState(false);
   const [seatAnchors, setSeatAnchors] = useState([]);
   const [discardHudAnchor, setDiscardHudAnchor] = useState(null);
@@ -4264,26 +4267,24 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     context.textBaseline = 'alphabetic';
     context.fillStyle = 'rgba(226, 232, 240, 0.82)';
     context.font = '700 64px "Inter", "Segoe UI", sans-serif';
-    context.fillText('Results', padding + 24, 120);
-    context.font = '500 28px "Inter", "Segoe UI", sans-serif';
-    context.fillStyle = 'rgba(148, 163, 184, 0.8)';
-    context.fillText('Cards remaining', padding + 24, 160);
+    context.fillText('Cards remaining', padding + 24, 104);
 
-    const rowHeight = 76;
-    const rowGap = 12;
+    const rowTop = 122;
+    const rowGap = 8;
+    const rowHeight = Math.floor((height - padding - 18 - rowTop - 3 * rowGap) / 4);
     const rowWidth = innerWidth - 48;
     const rowX = padding + 24;
     const maxRows = Math.min(entries.length, 4);
 
     for (let i = 0; i < maxRows; i += 1) {
       const entry = entries[i];
-      const rowY = 168 + i * (rowHeight + rowGap);
+      const rowY = rowTop + i * (rowHeight + rowGap);
       const isActive = Boolean(entry?.isActive);
       const finished = Boolean(entry?.finished);
       const displayName = typeof entry?.name === 'string' ? entry.name : 'Player';
       const trimmedName = displayName.trim();
       const fallbackInitial = trimmedName ? trimmedName.charAt(0).toUpperCase() : '🂠';
-      const avatar = entry?.avatar && !entry.avatar.startsWith('http') ? entry.avatar : fallbackInitial;
+      const avatar = entry?.avatar && !/^(?:https?:|data:|\/)/i.test(entry.avatar) ? entry.avatar : fallbackInitial;
 
       context.fillStyle = isActive ? 'rgba(255, 255, 255, 0.2)' : 'rgba(255, 255, 255, 0.08)';
       roundRect(context, rowX, rowY, rowWidth, rowHeight, 28);
@@ -4301,7 +4302,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
 
       context.save();
       context.beginPath();
-      context.rect(rowX + 110, rowY + 18, rowWidth - 220, rowHeight - 36);
+      context.rect(rowX + 110, rowY + 7, rowWidth - 220, rowHeight - 14);
       context.clip();
       context.font = '600 40px "Inter", "Segoe UI", sans-serif';
       context.fillStyle = '#e2e8f0';
@@ -4373,6 +4374,10 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
           if (mesh.userData.animation) {
             mesh.userData.animation.cancelled = true;
             mesh.userData.animation = null;
+          }
+          if (deal && !three.dealing) {
+            three.dealing = true;
+            setDealing(true);
           }
           three.fan.add(mesh, selectionSet.has(card.id), deal, delay, handTime);
           if (humanTurn) three.selectionTargets.push(mesh);
@@ -5949,7 +5954,11 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
           stepAnimations(time);
           controls.update();
           enforceRotationOnlyCamera();
-          fan.update(camera, arenaGroup, time);
+          const settled = fan.update(camera, arenaGroup, time);
+          if (settled && threeStateRef.current.dealing) {
+            threeStateRef.current.dealing = false;
+            setDealing(false);
+          }
           threeStateRef.current.people?.update(time, camera, gameStateRef.current.activePlayer);
           updateSeatAnchors();
           renderer.render(scene, camera);
@@ -5974,7 +5983,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
 
       removeHandStroke = bindHandStroke(
         dom,
-        () => ({ targets: threeStateRef.current.selectionTargets, selected: selectedRef.current }),
+        () => ({ targets: threeStateRef.current.dealing ? [] : threeStateRef.current.selectionTargets, selected: selectedRef.current }),
         (event, selectionTargets) => pickMostPreciseCardAtPointer({
           event, rect: dom.getBoundingClientRect(), camera, selectionTargets
         }),
@@ -6154,7 +6163,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
   }, [activeTextureResolutionOrder, applyRendererQuality, applyStateToScene, clearCameraPlayCardFocusTimeout, clearCameraPlayFollowTimeout, enforceRotationOnlyCamera, ensureCardMeshes, getVisualSeatIndex, players, rebuildTable, stopCameraPlayTrackAnimation, stopCameraTurnAnimation, changeSelection, updateScoreboardDisplay, updateSeatAnchors]);
 
   useEffect(() => {
-    if (!threeReady) return;
+    if (!threeReady || dealing) return;
     const state = gameState;
     if (state.status !== 'PLAYING') return;
     const active = state.players[state.activePlayer];
@@ -6166,9 +6175,17 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         if (!current || current.isHuman || current.isOnlineRemote) return prev;
         return runAiTurn(prev);
       });
-    }, AI_TURN_DELAY);
+    }, state.firstMove ? 720 : AI_TURN_DELAY);
     return () => clearTimeout(timer);
-  }, [gameState, threeReady]);
+  }, [gameState, threeReady, dealing]);
+
+  const handleHint = useCallback(() => {
+    const state = gameStateRef.current;
+    if (!humanTurnRef.current || threeStateRef.current.dealing) return;
+    const cards = nextMurlanHint(state, selectedRef.current);
+    setSelectedIds(cards.map(card => card.id));
+    setActionError(cards.length ? '' : 'No legal play. Press Pass.');
+  }, []);
 
   const handlePlay = useCallback(() => {
     const state = gameStateRef.current;
@@ -6523,15 +6540,19 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         </div>
         <div className="mt-auto px-3 pb-2 pointer-events-none">
           <div className="mx-auto w-full max-w-2xl pointer-events-auto">
-            {uiState.humanTurn && (
-              <div role="status" className="pointer-events-none absolute inset-x-0 z-10 flex justify-center"
-                style={{ bottom: 'calc(clamp(187px, 34vh, 237px) + env(safe-area-inset-bottom, 0px))' }}>
-                <span className={`max-w-[92vw] rounded-full px-3 py-1 text-center text-xs font-bold shadow-lg ${actionError ? 'bg-red-950 text-red-100' : 'bg-slate-950/90 text-amber-100'}`}>
-                  {actionError || (selectedIds.length
-                    ? extractSelectedCards(humanPlayer.hand, selectedIds).map(cardLabel).join('  ')
-                    : gameState.firstMove ? `Open with ${cardLabel(gameState.openingCard)}` : 'Tap or slide to select')}
-                </span>
-              </div>
+            {uiState.humanTurn && humanPlayer && !dealing && (
+              <MurlanPlayAssist
+                hand={humanPlayer.hand}
+                selected={selectedIds}
+                label={cardLabel}
+                error={actionError}
+                message={selectedIds.length
+                  ? extractSelectedCards(humanPlayer.hand, selectedIds).map(cardLabel).join('  ')
+                  : gameState.firstMove ? `Open with ${cardLabel(gameState.openingCard)}`
+                    : uiState.tableSummary || 'Tap or slide to select'}
+                onToggle={changeSelection}
+                onHint={handleHint}
+              />
             )}
             <div className="absolute left-1/2 z-20 flex -translate-x-1/2 items-center justify-center gap-1 rounded-xl border border-white/20 bg-slate-950/90 p-1 pointer-events-auto"
               style={{ bottom: 'calc(5px + env(safe-area-inset-bottom, 0px))' }}>
@@ -6539,7 +6560,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
                 type="button"
                 onClick={handlePass}
                 className="rounded-lg bg-gradient-to-r from-red-600 to-red-500 min-h-10 px-3 text-xs font-semibold uppercase tracking-wide text-white shadow-lg transition hover:shadow-xl disabled:cursor-not-allowed disabled:from-red-900/70 disabled:to-red-800/70 disabled:opacity-60 disabled:shadow-none"
-                disabled={!uiState.humanTurn || !gameState.tableCombo}
+                disabled={dealing || !uiState.humanTurn || !gameState.tableCombo}
               >
                 Pass
               </button>
@@ -6555,7 +6576,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
                 type="button"
                 onClick={handlePlay}
                 className="rounded-lg bg-gradient-to-r from-green-500 to-green-600 min-h-10 px-4 text-xs font-bold uppercase tracking-wide text-white shadow-lg transition hover:shadow-xl disabled:cursor-not-allowed disabled:from-green-800/60 disabled:to-green-700/60 disabled:opacity-60 disabled:shadow-none"
-                disabled={!uiState.humanTurn || !selectedIds.length}
+                disabled={dealing || !uiState.humanTurn || !selectedIds.length}
               >
                 Play
               </button>
@@ -6708,26 +6729,28 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
   );
 }
 
+// Suggestions use only this player's hand, the public table and the
+// announced opener. Repeated hints cycle without committing the play.
+function nextMurlanHint(state, selectedIds) {
+  const hand = state.players[state.activePlayer].hand;
+  const opening = state.firstMove ? state.openingCard : null;
+  const moves = legalCombosFromHand(hand, state.tableCombo, GAME_CONFIG).filter(combo =>
+    !opening || combo.cards.some(card => card.rank === opening.rank && card.suit === opening.suit)
+  );
+  if (!moves.length) return [];
+  const current = moves.findIndex(combo => combo.cards.length === selectedIds.length &&
+    combo.cards.every(card => selectedIds.includes(card.id)));
+  return moves[(current + 1) % moves.length].cards;
+}
+
 function runAiTurn(state) {
   const active = state.players[state.activePlayer];
   if (!active || active.isHuman) return state;
-  const action = aiChooseAction(active.hand, state.tableCombo, GAME_CONFIG);
-  if (action.type === 'PLAY' && action.cards?.length) {
+  const opening = state.firstMove ? state.openingCard : null;
+  const action = aiChooseAction(active.hand, state.tableCombo, GAME_CONFIG, opening);
+  if (action.type === 'PLAY') {
     const combo = detectCombo(action.cards, GAME_CONFIG);
-    if (combo) {
-      const openingCard = state.openingCard || DEFAULT_START_CARD;
-      const includesStart = action.cards.some(
-        (card) => card.rank === openingCard.rank && card.suit === openingCard.suit
-      );
-      if (!state.firstMove || includesStart) {
-        return buildPlayState(state, action.cards, combo);
-      }
-    }
-  }
-  if (!state.tableCombo && active.hand.length) {
-    const card = active.hand[0];
-    const combo = detectCombo([card], GAME_CONFIG);
-    if (combo) return buildPlayState(state, [card], combo);
+    if (combo) return buildPlayState(state, action.cards, combo);
   }
   return buildPassState(state);
 }
@@ -6842,7 +6865,10 @@ function initializeGame(playersInfo) {
     hand: sortHand(hands[idx], GAME_CONFIG),
     finished: false
   }));
-  const openingCard = resolveOpeningCard(playerStates, GAME_CONFIG);
+  // A two-player game leaves one hand undealt. In the exceptional case
+  // that all spades are in stock, announce an opener the first player owns.
+  const openingCard = resolveOpeningCard(playerStates, GAME_CONFIG) ??
+    { ...playerStates[0].hand[0], playerIndex: 0 };
   const active = openingCard?.playerIndex ?? 0;
   return {
     players: playerStates,
@@ -6983,7 +7009,7 @@ function describeSimpleCombo(combo, cards) {
 
 function cardLabel(card) {
   if (!card) return '';
-  if (card.rank === 'JR' || card.rank === 'JB') return '🃏';
+  if (card.rank === 'JR' || card.rank === 'JB') return card.rank === 'JR' ? 'J●' : 'J○';
   return `${card.rank}${card.suit || ''}`;
 }
 

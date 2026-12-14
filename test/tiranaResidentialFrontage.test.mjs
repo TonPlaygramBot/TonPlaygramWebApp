@@ -10,6 +10,7 @@ import {CLIPPED_WALL_PANELS} from '../webapp/src/games/tirana-environment/clippe
 import {ORDINARY_BOUNDARY_PANELS} from '../webapp/src/games/tirana-environment/mappedOrdinaryBoundaryData.mjs';
 import {RESIDENTIAL_AREA_BOUNDARY_PANELS} from '../webapp/src/games/tirana-environment/mappedResidentialAreaBoundaryData.mjs';
 import {RESIDENTIAL_FRONTAGE_SOURCE as source,RESIDENTIAL_FRONTAGE_PANELS as rows} from '../webapp/src/games/tirana-environment/mappedResidentialFrontageData.mjs';
+import {RESIDENTIAL_RETURN_SOURCE as returns,RESIDENTIAL_RETURN_PANELS as extra} from '../webapp/src/games/tirana-environment/mappedResidentialReturnData.mjs';
 import {buildWallCells} from '../webapp/src/games/tirana-environment/perimeterWallCore.mjs';
 
 const previous=[...CLIPPED_WALL_PANELS,...ORDINARY_BOUNDARY_PANELS,...RESIDENTIAL_AREA_BOUNDARY_PANELS];
@@ -50,15 +51,49 @@ test('residential fence styles extend existing ways consistently across all quad
   assert.equal(Math.round(length*100)/100,source.renderedLength);
 });
 
+test('additional mapped returns preserve earlier way finishes and the combined streaming budgets',()=>{
+  const earlier=[...previous,...rows], combined=cells([...earlier,...extra],streets);
+  assert.equal(extra.length,150);
+  assert.equal(total(combined),1595);
+  assert.equal(returns.testedRaceRoutes,TRACKS.length);
+  assert.equal(returns.sha256,source.sha256);
+  assert.equal(returns.streamCells,cells(extra,streets).size);
+  assert.ok(total(combined)<=returns.limits.cityTotal);
+  const styles=new Map(earlier.map(r=>[r[0],r[8]])), additionalWays=new Set();
+  let length=0,estimated=0;
+  const prior=cells(earlier,streets);
+  // A legacy cell was already above the current ceiling. No additional
+  // geometry may be appended there or in any other full cell.
+  for(const [key,list] of combined){
+    const before=prior.get(key)?.length??0;
+    assert.ok(list.length<=Math.max(returns.limits.perCell,before));
+  }
+  for(const panel of [...cells(extra,streets).values()].flat()){
+    assert.ok(!conflictsWithExisting(panel.a,panel.b,panel.depth,earlier));
+    if(styles.has(panel.id))assert.equal(panel.style,styles.get(panel.id));
+    else additionalWays.add(panel.id);
+    if(returns.estimatedPickets.ways.includes(panel.id)){
+      assert.equal(panel.style,'metal-rail');
+      assert.equal(panel.surveyedHeight,false);
+      estimated++;
+    }
+    length+=panel.len;
+  }
+  assert.equal(estimated,returns.estimatedPickets.panels);
+  assert.equal(additionalWays.size,returns.additionalWays);
+  assert.equal(Math.round(length*100)/100,returns.renderedLength);
+});
+
 test('frontage stays clear of kiosks, gate aprons, existing railings, pedestrian paths and all racing triangles',()=>{
+  const all=[...rows,...extra];
   const tracks=TRACKS.map(t=>makeTrack(t.id)),clear=fixtureClearance(tracks);
   for(const world of [streets,racing]){
-    const panels=[...cells(rows,world).values()].flat();
-    assert.equal(panels.length,rows.length);
+    const panels=[...cells(all,world).values()].flat();
+    assert.equal(panels.length,all.length);
     for(const panel of panels)assert.ok(clear(panel),panel.id+' / '+panel.edgeIndex);
   }
   for(const track of tracks){
-    assert.equal(total(cells(rows,racing,track)),rows.length);
-    assert.ok(rows.every(r=>!stripTouchesTrack(r.slice(2,4),r.slice(4,6),r[7]+.055,track)));
+    assert.equal(total(cells(all,racing,track)),all.length);
+    assert.ok(all.every(r=>!stripTouchesTrack(r.slice(2,4),r.slice(4,6),r[7]+.055,track)));
   }
 });

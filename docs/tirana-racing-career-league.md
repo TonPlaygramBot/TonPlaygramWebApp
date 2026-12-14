@@ -98,7 +98,9 @@ npm run test:navigation --prefix webapp -- StreetCareerGame StreetCareerRenderer
 ## Personal ghost and sector practice
 
 In Career, enable **Lap ghost** below the course card and start any of the
-46 races. The first valid lap becomes the reference for the next one.
+46 races. The lap timer waits for your own kart to cross the start line.
+The race clock still includes the grid start. The first valid lap becomes
+the reference for the next one.
 The cyan kart is a visual comparison only. It uses the existing lap clock,
 fades near real karts and stays out of collisions and positions. At each
 gate the lap clock shows the cumulative difference against the best complete
@@ -108,7 +110,9 @@ After a race the fastest legal lap is compared against the prior record or,
 on a first visit, the next fastest lap. The four sector buttons show elapsed
 seconds and the split difference. An amber outline marks the largest loss.
 Choose **Review lap replay** to compare two lines, scrub the speed trace,
-change playback speed or select a different lap. Tapping a sector on the
+change playback speed or select a different lap. The replay opens with the
+same comparison shown on the card. The suggested sector follows the largest
+loss of at least 0.005 seconds. Tapping a sector on the
 results card starts a playable rolling run against that recording on the
 loaded circuit. The coach shows pace and distance to the exit. Pause to
 restart or return to the race results. Practice awards no XP and cannot

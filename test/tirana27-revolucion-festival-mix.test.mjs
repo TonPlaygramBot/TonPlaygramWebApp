@@ -36,6 +36,49 @@ function record(t,rate=48000) {
 const rms=wave=>Math.sqrt(wave.reduce((sum,v)=>sum+v*v,0)/wave.length);
 const signal=v=>v.buffer.getChannelData();
 
+test('a distant material and bloom share air filtering and pan until their last sample or pause',t=>{
+  const {audio,ctx,voices,impact}=record(t);
+  const filters=[], pans=[];
+  const joint=()=>({
+    connect(next){this.next=next;return next;},
+    disconnect(){assert.ok(!this.closed);this.closed=true;}
+  });
+  ctx.createBiquadFilter=()=>{
+    const f={...joint(),frequency:{},Q:{}};
+    filters.push(f);
+    return f;
+  };
+  ctx.createStereoPanner=()=>{
+    const p={...joint(),pan:{}};
+    pans.push(p);
+    return p;
+  };
+  impact(1,'flare',1);
+  assert.equal(filters.length,0);
+  impact(2,'nova',-12);
+  impact(3,'flare',19);
+  assert.equal(filters.length,2);
+  assert.equal(filters[0].type,'lowpass');
+  assert.equal(filters[0].next,pans[1]);
+  assert.equal(filters[1].next,pans[2]);
+  assert.ok(pans[1].pan.value<0 && pans[2].pan.value>0);
+  assert.ok(filters[0].frequency.value>filters[1].frequency.value);
+  voices[2].onended();
+  assert.ok(!filters[0].closed);
+  voices[3].onended();
+  assert.ok(filters[0].closed && pans[1].closed);
+  audio.arcade();
+  assert.ok(filters.every(f=>f.closed) && pans.every(p=>p.closed));
+});
+
+test('the twin ring answer and descending shimmer have distinct temporal envelopes',t=>{
+  const {voices,impact}=record(t,24000);
+  for(let i=0;i<3;i++) impact(i,'nova');
+  const window=(v,begin,end)=>rms(signal(voices[2*v+1]).subarray(24*begin,24*end));
+  assert.ok(window(1,92,115)>window(0,92,115));
+  assert.ok(window(2,245,305)>window(0,245,305));
+});
+
 test('a full Nova charge alternates four cached whistles and three spatial responses',t=>{
   const {audio,voices,ctx,impact}=record(t);
   const whistles=new Set(), pops=new Set();

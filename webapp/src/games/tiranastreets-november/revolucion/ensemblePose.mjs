@@ -1,3 +1,4 @@
+import { officerCue } from './officerMotion.mjs';
 import { arrestTime, warningTime, resistRepeat, respiteTime } from './contact.mjs';
 import { lineWeight } from './responseBeat.mjs';
 import { novaBraceTime } from './officerCondition.mjs';
@@ -82,6 +83,7 @@ export function panelFrame(out, state, calm, lateral, signal = 0, carry = 0) {
 // borrowed skeleton. No animation callbacks advance the two-person sequence.
 export function streetPose() {
   return {
+    sprint:0,gait:0,cycle:0,brace:0,unwind:0,settle:0,pivot:0,lateral:0,
     active:false, warn:0, advance:0, cover:0, retreat:0, fatigue:0, breath:0, beacon:0,
     pair:0, held:0, reach:0, effort:0, tug:0, span:0, yaw:0, glance:0, nod:0, lean:0
   };
@@ -141,5 +143,6 @@ export function sampleStreetPose(out, a, agents, contact, elapsed, dt, calm, bea
   out.nod=flow?.nod ?? 0;
   out.lean=flow?.lean ?? 0;
   out.active = Math.max(Math.abs(out.glance),out.nod,Math.abs(out.lean),out.warn,out.advance,out.cover,out.retreat,out.fatigue,out.pair,out.held,out.beacon)>.01;
+  officerCue(out,a,contact,elapsed,calm);
   return out;
 }

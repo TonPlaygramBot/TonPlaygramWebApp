@@ -41,7 +41,12 @@ export function wallFinish(style:StoneStyle){
       if(joint)value*=concrete ? .82 : stone ? .6 : .74;
       else if(dy===1||dx===1)value+=.065;
       if(concrete && Math.hypot(Math.min(dx,block-dx)-12,Math.min(dy,course-dy)-10)<1.8)value*=.65;
-      // Darken porous masonry at the foot and in the reveal below the cap.
+      // Porous sections wick up moisture to different heights. Thin runnels
+      // under the coping and a rough darker foot keep the centre legible.
+      const damp=11+4*Math.sin(x*Math.PI/32)+3*Math.cos(x*Math.PI/8)+2*hash(x,y);
+      const run=Math.max(0,Math.cos(x*Math.PI/16)+.25*Math.sin(x*Math.PI/4)-.81);
+      value*=1-.18*(1-T.MathUtils.smoothstep(y,damp-5,damp+4))
+                -.28*run*T.MathUtils.smoothstep(y,58,95);
       value*=.78+.22*T.MathUtils.smoothstep(Math.min(y,95-y),0,13);
     }
     const i=4*(y*width+x);

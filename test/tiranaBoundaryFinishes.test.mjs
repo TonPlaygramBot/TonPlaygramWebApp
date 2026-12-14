@@ -95,6 +95,13 @@ test('streamed near piers preserve every mapped endpoint, the far shell and the 
     assert.ok(cell.far.every(m=>m.visible) && cell.near.every(m=>!m.visible));
     layer.selectDetail(cell,x+WALL_CELL+35,z,false);
     assert.ok(cell.near.every(m=>m.visible) && cell.far.every(m=>!m.visible));
+    // A viewer moving briefly back and forth across the threshold sees
+    // the same surface until they leave the small transition band.
+    for (const [distance,detailed] of [[64,true],[68,false],[64,false],[60,true]]){
+      layer.selectDetail(cell,x+WALL_CELL+distance,z,false);
+      assert.ok(cell.near.every(m=>m.visible===detailed));
+      assert.ok(cell.far.every(m=>m.visible!==detailed));
+    }
   }
   assert.deepEqual(checked,new Set(Object.keys(stoneTones)));
   const shared=new Set(),instances=new Set();

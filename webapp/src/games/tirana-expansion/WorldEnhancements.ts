@@ -23,6 +23,7 @@ import {EasternDistricts} from '../tirana-east/EasternDistricts';
 import {NEIGHBOURHOOD} from '../tirana-neighbourhood/data.mjs';
 import {withVerifiedNeighbourhoodStorefront} from '../tirana-neighbourhood/verifiedStorefrontAnchors.mjs';
 import {STREET_LIFE} from '../tirana-street-life/registry.mjs';
+import {nineShops} from '../tirana-street-life/nineShops';
 import {storefrontOpenings} from '../tirana-street-life/shopWindows.mjs';
 import {ADDITIONAL_COMMERCIAL_FRONTAGES} from '../tirana-street-life/additionalCommercialFrontages.mjs';
 import {ARTERIAL_FRONTAGES} from '../tirana-street-life/arterialFrontageData.mjs';
@@ -111,7 +112,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     // Do not reserve a window where the active race already excluded the shop.
     const raceRibbon=options.track?ribbonExclusion(options.track):undefined;
     const overlapsShop=storefrontOpenings([...STREET_LIFE.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES,
-      ...ARTERIAL_FRONTAGES,...LOCAL_SHOPS,...NEIGHBOURHOOD.storefronts],raceRibbon);
+      ...ARTERIAL_FRONTAGES,...LOCAL_SHOPS,...NEIGHBOURHOOD.storefronts,...nineShops().filter(s=>s.kind!=='building-sign')],raceRibbon);
     this.regionalArchitecture=new RegionalArchitecture(undefined,undefined,overlapsShop);
     this.tabakeve=new TabakeveQuarterLayer(options);
     this.cullFarTrees=!!options.cullFarTrees;

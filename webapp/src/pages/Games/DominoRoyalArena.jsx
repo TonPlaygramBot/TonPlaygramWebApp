@@ -122,21 +122,44 @@ export default function DominoRoyalArena({ loadRuntime = importRuntime, onLobby 
           right: calc(0.75rem + env(safe-area-inset-right, 0px)) !important;
           width: auto !important;
           transform: none !important;
-          justify-content: space-between !important;
-          gap: 0.5rem !important;
+          display: grid !important;
+          grid-template-columns: 1fr minmax(92px, 1.1fr) 1fr;
+          align-items: center;
+          gap: 0.4rem !important;
           bottom: calc(env(safe-area-inset-bottom, 0px) + clamp(4.1rem, 10vh, 5rem)) !important;
-          background: transparent !important;
-          border: 0 !important;
-          box-shadow: none !important;
-          padding: 0 !important;
-          backdrop-filter: none !important;
+          max-width: 28rem;
+          margin-inline: auto;
+          background: rgba(5, 14, 30, .94) !important;
+          border: 1px solid rgba(203, 213, 225, 0.2) !important;
+          border-radius: 18px !important;
+          padding: 5px !important;
         }
-        #railControls button {
-          min-width: clamp(5.5rem, 26vw, 7.2rem) !important;
-          background: transparent !important;
-          border: 1px solid rgba(226, 232, 240, 0.92) !important;
-          color: #f8fafc !important;
+        #railControls button, #railControls select {
+          min-width: 0;
+          min-height: 44px;
+          padding: 0 .3rem !important;
+          font: 700 clamp(.8rem, 3.6vw, .95rem) system-ui !important;
+          border-radius: 12px;
+          text-align: center;
+          background: #f5c65f !important;
+          border: 1px solid rgba(250, 221, 166, .45) !important;
+          color: #171c2d !important;
           box-shadow: none !important;
+        }
+        #railControls button[hidden] { display: none; }
+        #railControls select {
+          background: #225048 !important;
+          color: #e1fff4 !important;
+          font-size: 1rem !important;
+        }
+        #railControls :disabled {
+          background: #182337 !important;
+          border-color: #28364a !important;
+          color: #99a9c2 !important;
+        }
+        #railControls :focus-visible { outline: 3px solid #fff; }
+        @media (max-height: 540px) and (orientation: landscape) {
+          #railControls { bottom: calc(env(safe-area-inset-bottom, 0px) + 4px) !important; }
         }
         #quickActions {
           position: static !important;
@@ -150,8 +173,11 @@ export default function DominoRoyalArena({ loadRuntime = importRuntime, onLobby 
         }
         #status {
           display: block !important;
-          opacity: 0;
+          opacity: 1;
           pointer-events: none;
+          width: max-content;
+          max-width: min(90vw, 30rem);
+          text-align: center;
           background: linear-gradient(
             145deg,
             rgba(8, 18, 40, 0.96),
@@ -180,6 +206,10 @@ export default function DominoRoyalArena({ loadRuntime = importRuntime, onLobby 
         }
         .seat-badge-name {
           font-size: 0.69rem !important;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          max-width: min(96px, 27vw);
         }
         @media (orientation: portrait) {
           #configButton {
@@ -190,15 +220,6 @@ export default function DominoRoyalArena({ loadRuntime = importRuntime, onLobby 
               env(safe-area-inset-bottom, 0px) + clamp(1.2rem, 7vh, 2.2rem) +
                 clamp(2.8rem, 8vh, 3.4rem) + 3.1rem
             ) !important;
-          }
-          #status {
-            top: auto !important;
-            bottom: calc(
-              env(safe-area-inset-bottom, 0px) + clamp(6.9rem, 15vh, 8.8rem)
-            ) !important;
-            left: 50% !important;
-            transform: translateX(-50%) !important;
-            z-index: 7 !important;
           }
         }
         #winnerOverlay {
@@ -271,9 +292,14 @@ export default function DominoRoyalArena({ loadRuntime = importRuntime, onLobby 
           <span id="muteLabel" className="visually-hidden">Mute</span>
         </button>
       </div>
-      <div id="railControls" aria-label="Game controls">
-        <button id="draw" type="button">Draw</button>
-        <button id="pass" type="button">Pass</button>
+      <div id="railControls" role="group" aria-label="Game controls">
+        <button id="draw" type="button" disabled>Draw</button>
+        <button id="playEndA" type="button" hidden disabled />
+        <select id="rackChoice" aria-label="Choose a tile from your hand" disabled>
+          <option value="">Your tiles</option>
+        </select>
+        <button id="playEndB" type="button" hidden disabled />
+        <button id="pass" type="button" disabled>Pass</button>
       </div>
       <div id="quickActions" aria-label="Quick actions">
         <button className="quick-action" type="button" data-action="gift">

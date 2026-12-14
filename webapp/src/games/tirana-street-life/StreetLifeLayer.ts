@@ -1,3 +1,5 @@
+import {finishNineShop,paintNineSign,signSlots} from './NineShopFinish';
+import {nineShops} from './nineShops';
 import {ShopAwnings} from './ShopAwnings';
 import {awningPlan,type Cover} from './awningPlan';
 import {ProjectingSigns,projectingSign} from './ProjectingSigns';
@@ -47,7 +49,7 @@ import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
 type Point={x:number;z:number};
 type Part=StreetPart & {barberFallback?:boolean};
-type Sign=StreetSign & {brand?:string;caption?:string;plain?:boolean;frontage?:boolean;poster?:string;todiMark?:string};
+type Sign=StreetSign & {arcade?:string;brand?:string;caption?:string;plain?:boolean;frontage?:boolean;poster?:string;todiMark?:string};
 type TradeSign=NonNullable<ReturnType<typeof tradeSignFor>>;
 type Model=Point&{projecting?:ReturnType<typeof projectingSign>;cover?:Cover;clothVisible?:boolean;counter?:Counter;trim?:Part[];display?:WindowPlan;kit?:{name:string;width:number};tradeSign?:TradeSign;id:string;yaw:number;type:string;parts:Part[];signs:Sign[]};
 type Data=Pick<StreetLifeData,'storefronts'|'stops'|'fuel'|'advertising'>;
@@ -71,6 +73,7 @@ export class StreetLifeLayer {
  private labels:T.InstancedMesh;private atlas:T.CanvasTexture;
  private dummy=new T.Object3D();private parent=new T.Object3D();private color=new T.Color();
  private columns=8;private rows=1;
+ private readonly cells:ReturnType<typeof signSlots>['cells'];
  private posters:ReturnType<typeof billboardAtlas>;
  private brandRequests=new Map<string,()=>void>();private requestedBrands=new Set<string>();
  private awning?:T.InstancedMesh;
@@ -87,7 +90,7 @@ export class StreetLifeLayer {
   // Keep the source registry immutable; only the one shared full renderer
   // mounts the reviewed public façade/terrace interpretations.
   const baseStores=data===STREET_LIFE?boulevardStorefronts(tradesOnly||labelsOnly?data.storefronts:[...data.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES]):data.storefronts;
-  const stores=data===STREET_LIFE&&!labelsOnly&&!tradesOnly?[...baseStores,...reviewedPetroFrontage(WORLD,baseStores)]:baseStores;
+  const stores=data===STREET_LIFE&&!labelsOnly&&!tradesOnly?[...baseStores,...reviewedPetroFrontage(WORLD,baseStores),...nineShops()]:baseStores;
   if(!labelsOnly&&!tradesOnly&&data===STREET_LIFE){
    const clearCafe=(point:Point,pad:number)=>pointInUrbanBounds(point,pad)&&clearStreetPoint(point,pad);
    const avoidCafe=(x:number,z:number,pad:number)=>data.stops.some(site=>Math.hypot(x-site.x,z-site.z)<pad+1.3)||MAPPED_TREES.some(tree=>Math.hypot(x-tree.x,z-tree.z)<pad+.45);
@@ -187,6 +190,7 @@ export class StreetLifeLayer {
      if(board){model.parts.push(...board.parts);model.signs.push(...board.signs);}
     }
     if(store&&!this.labelsOnly&&!tradesOnly)model.cover=awningPlan(model,store);
+    if(this.tradeSigns&&store&&!isEntrance)finishNineShop(store,model);
     if(this.projecting&&store&&!model.tradeSign&&store.id!==LAGUNA_BOULEVARD_ID&&store.id!==BAR_WEST_ID)
       model.projecting=projectingSign(store,model.display,!!model.cover);
     models.push(model);
@@ -223,13 +227,16 @@ export class StreetLifeLayer {
   const signs:Sign[]=[],signIndex=new Map<string,number>();
   for(const sign of [...models,...arterial].flatMap<Sign>(m=>m.signs)){
    sign.brand=sign.plain?undefined:signReferenceFor(sign.text)?.id;
-   const key=JSON.stringify([sign.text,sign.todiMark,sign.westMark,sign.busMark,sign.caption,sign.plain,sign.frontage,sign.bg,sign.fg,Math.round(sign.s[0]/sign.s[1]*10)]);
+   const key=JSON.stringify([sign.text,sign.arcade,sign.todiMark,sign.westMark,sign.busMark,sign.caption,sign.plain,sign.frontage,sign.bg,sign.fg,Math.round(sign.s[0]/sign.s[1]*10)]);
    if(!signIndex.has(key)){signIndex.set(key,signs.length);signs.push(sign);}
    sign.atlas=signIndex.get(key)!;
   }
   // The full neighbourhood has more than 1,300 unique boards: eight columns
   // exceeded 4096 pixels vertically and could disappear on mobile GPUs.
-  const {columns,rows,cellHeight}=fasciaAtlasLayout(signs.length);
+  const {columns}=fasciaAtlasLayout(signs.length);
+  const {cells,rows}=signSlots(signs,columns);
+  this.cells=cells;
+  const cellHeight=Math.min(48,Math.floor(4096/rows));
   this.columns=columns;this.rows=rows;
   // Citywide labels use 192 physical pixels per slot (256 logical units).
   // This avoids a 4096-wide mobile texture while keeping the existing UV packing.
@@ -241,9 +248,11 @@ export class StreetLifeLayer {
   paintBillboards(ctx,this.posters);
   ctx.scale(cellWidth/256,cellHeight/48);
   signs.forEach((s,i)=>{
-   const x=(i%this.columns)*256,y=Math.floor(i/this.columns)*48;
-   ctx.fillStyle=s.bg;ctx.fillRect(x,y,256,48);ctx.fillStyle=s.fg;
+   const {slot,span}=cells[i];
+   const x=(slot%columns)*256,y=Math.floor(slot/columns)*48;
+   ctx.fillStyle=s.bg;ctx.fillRect(x,y,256*span,48*span);ctx.fillStyle=s.fg;
    ctx.font='600 27px Arial';ctx.textAlign='center';ctx.textBaseline='middle';
+   if(s.arcade){ctx.save();ctx.translate(x,y);ctx.scale(span,span);paintNineSign(ctx,0,0,s);ctx.restore();return;}
    if(s.busMark){drawBusMark(ctx,x,y,s.bg,s.fg);return;}
    if(s.westMark){drawWestSign(ctx,x,y);return;}
    if(s.todiMark){drawTodiSign(ctx,x,y,s.todiMark,s.text);return;}
@@ -274,15 +283,23 @@ export class StreetLifeLayer {
     if(this.dead||!image)return;
     signs.forEach((sign,i)=>{
      if(sign.brand!==reference.id)return;
-     const x=(i%this.columns)*256,y=Math.floor(i/this.columns)*48;
-     ctx.fillStyle=reference.background;ctx.fillRect(x,y,256,48);
      const [sx,sy,sw,sh]=reference.crop??[0,0,image.naturalWidth,image.naturalHeight];
      if(!sw||!sh)return;
+     const {slot,span}=cells[i];
+     const x=(slot%columns)*256/span,y=Math.floor(slot/columns)*48/span;
+     ctx.save();ctx.scale(span,span);
+     ctx.fillStyle=reference.background;ctx.fillRect(x,y,256,48);
      const physicalRatio=sign.s[0]/sign.s[1],ratio=(sw/sh)*256/48/physicalRatio;
      const h=Math.min(40,232/ratio),w=h*ratio;
-     if('keepName' in reference&&reference.keepName){
-      const iw=Math.min(48,w);ctx.drawImage(image,sx,sy,sw,sh,x+10,y+4,iw,40);ctx.fillStyle=reference.foreground;ctx.font='bold 24px Arial';ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText(sign.text,x+68,y+24,178);
+     if(('keepName' in reference&&reference.keepName)||(sign.arcade&&sw/sh<2.25&&physicalRatio>6)){
+      const iw=Math.min(48,w),ih=iw/ratio;
+      ctx.save();
+      ctx.drawImage(image,sx,sy,sw,sh,x+15,y+24-ih/2,iw,ih);
+      ctx.fillStyle=reference.foreground;ctx.font='bold 25px Arial';ctx.textAlign='left';ctx.textBaseline='middle';
+      ctx.fillText(sign.text,x+28+iw,y+24,205-iw);
+      ctx.restore();
      }else ctx.drawImage(image,sx,sy,sw,sh,x+(256-w)/2,y+(48-h)/2,w,h);
+     ctx.restore();
     });
     this.atlas.needsUpdate=true;
    });});
@@ -475,7 +492,8 @@ export class StreetLifeLayer {
     if(tile)uv.setXYZW(n,...tile.uv);
     else {
      const u=this.posters.u/this.columns,v=this.posters.v/this.rows;
-     uv.setXYZW(n,(a%this.columns+.025)*u,1-(Math.floor(a/this.columns)+.97)*v,.95*u,.94*v);
+     const {slot,span}=this.cells[a];
+     uv.setXYZW(n,(slot%this.columns+.025*span)*u,1-(Math.floor(slot/this.columns)+.97*span)*v,.95*span*u,.94*span*v);
     }
    }
   }

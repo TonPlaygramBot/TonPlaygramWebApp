@@ -1,3 +1,5 @@
+import {resolveConstruction} from './constructionStatus.mjs';
+import {siteFormwork} from './siteFormwork';
 import {upperWallEligible,streetLevelFit,parapetTrim} from './upperWallFinish';
 import {lowRiseFinish} from './lowRiseFacade';
 import {facadeFinish,installUpperGlass,paneCode,streetPaneCode} from './upperFacade';
@@ -17,6 +19,7 @@ import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {surfaceGeometry} from '../tirana-environment/riverGeometry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
+import {reviewedBuildingHeight} from '../tirana-city-source/reviewedBuildingHeights.mjs';
 import {OBSERVED_HEIGHTS} from '../tirana-city-source/neighbourhoodProfiles.mjs';
 import {AGED_HOUSING_IDS} from '../tirana-city-source/housingRegistry.mjs';
 type Bucket={x:number;z:number;buildings:any[];root?:T.Group;detail?:T.Group;used:number};
@@ -50,7 +53,7 @@ export class MappedBuildingCells {
   buildings=buildings.map(b=>{
    const observed=b.id==='651919189'||b.id==='415633438'||b.id==='1210708943'?OBSERVED_HEIGHTS[b.id]:undefined;
    const estimate=observed??ROOFTOP_HEIGHT_ESTIMATES[b.id as keyof typeof ROOFTOP_HEIGHT_ESTIMATES];
-   return estimate?{...b,h:estimate.height,visualHeightSource:estimate.source,heightBasis:estimate.basis}:b;
+   return estimate?{...b,h:estimate.height,visualHeightSource:estimate.source,heightBasis:estimate.basis}:reviewedBuildingHeight(b);
   });
   const mapped=buildings.filter(b=>!DEDICATED_ACCESS_BUILDING_IDS.has(String(b.id)));
   for(const b of buildings)if(DEDICATED_ACCESS_BUILDING_IDS.has(String(b.id))){const accessShell=this.build([b]);accessShell.userData.osmWay=String(b.id);accessShell.name='Accessible mapped shell: '+b.id;this.dedicatedRoots.push(accessShell);this.group.add(accessShell);}
@@ -118,8 +121,10 @@ export class MappedBuildingCells {
  private releaseDistrict(d:District){if(d.root)this.release(d.root);d.root=undefined;d.ready=false;this.districtCache.delete(d);}
  build(buildings:any[],detailOnly=false){
   const group=new T.Group(),shells:T.BufferGeometry[]=[],windows:T.BufferGeometry[]=[],roofs:T.BufferGeometry[]=[],balconyTrim:T.BufferGeometry[]=[];
+  const siteParts:T.BufferGeometry[]=[];
   const windowPositions:number[]=[],windowNormals:number[]=[],windowUvs:number[]=[],bayCodes:number[]=[];
-  for(const original of buildings){
+  for(const source of buildings){
+   const original=resolveConstruction(source);
    const base=buildingGround(original),b={...original,h:original.h+base,minHeight:(original.minHeight||0)+base};
    if(!detailOnly){
    const shape=new T.Shape(b.p.map((p:number[])=>new T.Vector2(p[0],-p[1])));
@@ -143,6 +148,10 @@ export class MappedBuildingCells {
    }
    // Finish the existing authored shell height without changing source metadata.
    // A missing surveyed height is not an unfinished/under-construction building.
+   if(b.siteUnderConstruction){
+    const work=siteFormwork(b);if(work)siteParts.push(work);
+    continue;
+   }
    if(b.tags?.building==='construction'||b.tags?.construction)continue;
    const roof=surfaceGeometry([b.p,...(b.holes??[])],b.h+.018,3).toNonIndexed();roofs.push(roof);
    const coping=this.photoFacades && upperWallEligible(original);
@@ -184,6 +193,10 @@ export class MappedBuildingCells {
    if(!parts.length)continue;const geo=mergeGeometries(parts,false);parts.forEach(g=>g.dispose());
    if(!geo)throw Error('Mapped building cell merge failed');
    const mesh=new T.Mesh(geo,material);mesh.castShadow=!detail;mesh.receiveShadow=true;mesh.userData.windows=detail;group.add(mesh);
+  }
+  if(siteParts.length){
+   const geo=mergeGeometries(siteParts,false)!;siteParts.forEach(part=>part.dispose());
+   const mesh=new T.Mesh(geo,this.balconyMaterial);mesh.receiveShadow=true;mesh.name='Tirana construction formwork';group.add(mesh);
   }
   if(balconyTrim.length){
    const geo=mergeGeometries(balconyTrim,false)!;balconyTrim.forEach(part=>part.dispose());
