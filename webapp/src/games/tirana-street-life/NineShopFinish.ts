@@ -254,13 +254,13 @@ export function paintNineSign(c:CanvasRenderingContext2D,x:number,y:number,s:Nin
 
 // Put double-resolution lettering in paired rows, leaving compact cells
 // together. The normal and enlarged faces share one upload and draw call.
-export function signSlots(signs:readonly {arcade?:string}[],columns:number){
- const wide=signs.filter(s=>s.arcade).length;
+export function signSlots(signs:readonly {arcade?:string;observed?:unknown}[],columns:number){
+ const wide=signs.filter(s=>s.arcade||s.observed).length;
  const perRow=Math.floor(columns/2);
  const firstCompact=2*columns*Math.ceil(wide/perRow);
  let large=0,next=firstCompact;
  const cells=signs.map(s=>{
-  if(!s.arcade)return {slot:next++,span:1};
+  if(!s.arcade&&!s.observed)return {slot:next++,span:1};
   const i=large++;
   return {slot:2*(i%perRow+columns*Math.floor(i/perRow)),span:2};
  });
