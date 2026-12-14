@@ -424,3 +424,37 @@ it('records a private Career benchmark and split clock without writing an abando
   expect(localStorage.getItem(careerArchive)).toBe(original);
  } finally {localStorage.removeItem(careerArchive);}
 });
+
+it('upgrades a live kart without replaying an old impact or resetting the suspension and driver', () => {
+ // Use the production cloning and swapping path with lightweight rig sources.
+ delete game.cloneKart;
+ game.driverModels=[new T.Group(),new T.Group()];
+ const chassis=new T.Group(),body=new T.Group();
+ body.name='body';chassis.add(body);
+ game.kartLowModels.set('apex',chassis);
+ game.startStreetCareer('cup-llagami','pro',{driver:'helmet'});
+ const me=game.racers[0],old=game.visuals.get(me.id),before=game.rigs.get(old);
+ const crash=vi.fn();
+ game.effects={crash,update:vi.fn(),dispose:vi.fn()};
+ me.impactId=7;
+ before.lastImpact=7;before.crashAge=.21;before.kickSize=.53;
+ before.motion.steering=.41;before.motion.wheelAngles[2]=1.25;
+ const release=vi.fn();before.driver.root.userData.releaseKartDriver=release;
+ game.kartModels.set('apex',chassis.clone());
+ advance(.05);
+ const current=game.visuals.get(me.id),after=game.rigs.get(current);
+ expect(current).not.toBe(old);
+ expect(after.motion).toBe(before.motion);
+ expect(after.motion.steering).toBe(.41);
+ expect(after.motion.wheelAngles[2]).toBe(1.25);
+ expect(after.driver).toBe(before.driver);
+ expect(after.driver.root.parent).toBe(after.body);
+ expect(after.exhaust).toBe(before.exhaust);
+ expect(release).not.toHaveBeenCalled();
+ expect(after.crashAge).toBe(.21);
+ expect(after.kickSize).toBe(.53);
+ expect(crash).not.toHaveBeenCalled();
+ me.impactId++;
+ advance(.10);
+ expect(crash).toHaveBeenCalledTimes(1);
+});

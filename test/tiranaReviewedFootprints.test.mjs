@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
+import {ADDITIONAL_COMMERCIAL_FRONTAGES} from '../webapp/src/games/tirana-street-life/additionalCommercialFrontages.mjs';
+import {ARTERIAL_FRONTAGES} from '../webapp/src/games/tirana-street-life/arterialFrontageData.mjs';
+import {LOCAL_SHOPS} from '../webapp/src/games/tirana-street-life/districtShops.mjs';
+import {SITE_STATUS} from '../webapp/src/games/tirana-neighbourhood/constructionStatusData.mjs';
 import {BUSINESS_SITES} from '../webapp/src/games/tirana-city-source/businessSites.mjs';
 import {FOOTPRINTS} from '../webapp/src/games/tirana-city-source/reviewedFootprintData.mjs';
 import {reviewFootprint} from '../webapp/src/games/tirana-city-source/reviewedFootprints.mjs';
@@ -56,11 +60,39 @@ test('the only edited business-sign host preserves its complete sign bay and ten
  }
 });
 
+test('the reviewed shopfront hosts keep each occupied wall and the neighbouring facade clearance',()=>{
+ const sites=[...ADDITIONAL_COMMERCIAL_FRONTAGES,...ARTERIAL_FRONTAGES,...LOCAL_SHOPS,...NEIGHBOURHOOD.storefronts]
+  .filter(site=>FOOTPRINTS[site.buildingId]);
+ assert.deepEqual(sites.map(site=>String(site.buildingId)).sort(),
+  ['1227695392','369730249','369730249','534559998','534559998','824830862']);
+ for(const {x,z,width,buildingId:id} of sites){
+  const {from,to}=FOOTPRINTS[id];
+  const occupiedEdges=p=>p.map((a,i)=>[a,p[(i+1)%p.length]])
+   .filter(([a,b])=>distance([x,z],a,b)<=width/2+1);
+  const original=occupiedEdges(from);
+  assert.ok(original.length>0,id);
+  assert.deepEqual(occupiedEdges(to),original,id);
+ }
+});
+
+test('the named residential towers and active construction sites retain their height and classification',()=>{
+ const tower=WORLD.buildings.find(b=>b.id==='909192284');
+ assert.equal(tower.name,'Tirana Vertical Forest');
+ assert.equal(tower.h,75);
+ assert.equal(tower.p.length,5);
+ assert.equal(tower.footprintVersion,5);
+ assert.equal(WORLD.buildings.find(b=>b.id==='474595616').name,'Siri');
+ const sites=NEIGHBOURHOOD.buildings.filter(b=>FOOTPRINTS[b.id]&&SITE_STATUS[b.id]==='construction');
+ assert.deepEqual(sites.map(b=>b.id).sort(),
+  ['1222816987','1348780535','1482331510','1484758309','1549379005','1551634603']);
+ for(const b of sites)assert.equal(b.tags.building,'construction');
+});
+
 test('both worlds, their collision geometry, racing and streamed regional meshes use the reviewed outlines once',()=>{
- assert.equal(ids.length,102);
+ assert.equal(ids.length,115);
  for(const rows of [WORLD.buildings,november.buildings,racing.buildings,collisionSolids,novemberSolids,NEIGHBOURHOOD.buildings]){
   const covered=rows.filter(b=>FOOTPRINTS[b.id]);
-  const expected=rows===NEIGHBOURHOOD.buildings?96:102;
+  const expected=rows===NEIGHBOURHOOD.buildings?107:115;
   assert.equal(covered.length,expected);
   assert.equal(new Set(covered.map(b=>b.id)).size,expected);
   for(const b of covered){

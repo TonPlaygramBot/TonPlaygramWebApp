@@ -134,7 +134,7 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
       engine.current = game;
       game.setCameraMode('driver');
       void game
-        .load()
+        .load(profileRef.current.loadout.kart)
         .then(() => {
           if (alive) {
             game.setKart(profileRef.current.loadout.kart);

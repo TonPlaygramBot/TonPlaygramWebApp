@@ -93,7 +93,6 @@ export function installTonPlayGramArena(scene,renderer,options={}) {
   const before=function(...args) {
     previous?.apply(this,args);
     if(disposed||!group.visible)return;
-    if(bowl.readout)readout(bowl.readout);
     const camera=args[2];
     inverse.copy(group.matrixWorld).invert();
     crowd.eye.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(inverse);
@@ -101,7 +100,8 @@ export function installTonPlayGramArena(scene,renderer,options={}) {
     seconds+=last?Math.min(.1,(now-last)/1000):0;
     last=now;
     const age=seconds-cheerAt;
-    bowl.view(crowd.eye,reduced?.matches ? 0 : age);
+    const showScore=bowl.view(crowd.eye,reduced?.matches ? 0 : age,camera);
+    if(showScore)readout(bowl.readout);
     const cheer=Math.max(0,Math.min(1,age*3,(2.9-age)*1.35));
     crowd.update(seconds,cheer,!!reduced?.matches,camera,group.matrixWorld);
   };

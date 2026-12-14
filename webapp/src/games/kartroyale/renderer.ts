@@ -43,12 +43,10 @@ import { isolateKartWheelContacts } from './KartContactAnchors';
 import { RacingCockpit } from './RacingCockpit';
 import { createWebGLRenderer } from '../tiranastreets/createWebGLRenderer';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
-import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { isMilitaryVehicle } from './militaryVehicleCatalog.mjs';
 import { KART_ASSETS, cockpitStyle, COCKPIT_URL } from './vehicleAssetConfig.mjs';
-import { loadRacingKartScene } from './loadRacingKartAsset';
+import { loadRacingKartScene, loadRaceModel, raceRigLoads } from './loadRacingKartAsset';
+import { RacePresentation, type Quality } from './RacePresentation';
 import { defaultKartForSlot } from './vehicleCatalog.mjs';
 import { prepareVehicleAsset } from './vehicleAssetAdapter';
 import { applyRacingKartFinish } from './kartSurfaceFinish.mjs';
@@ -92,7 +90,7 @@ import { freeRoamWorld } from './freeRoam.mjs';
 import {createDrivingWorld,type DrivingWorld} from './freeRoamCore.mjs';
 import {drivingWorldData} from './roamObstacles.mjs';
 export type CameraMode = 'driver' | 'chase';
-export type Quality = 'auto' | 'high' | 'performance';
+export type { Quality } from './RacePresentation';
 export type OpenSprintId='direct'|'alternate';
 export interface OpenSprintStatus {
   route:OpenSprintId|null;
@@ -268,8 +266,9 @@ export class KartRenderer {
   private showroom = new T.Group();
   private readonly stage = createKartStage();
   private readonly chase = new RaceChase();
-  private full: T.Group | null = null;
-  private low: T.Group | null = null;
+  private readonly loading = new AbortController();
+  private detailRequest?: { id: string; controller: AbortController };
+  private ready = false;
   private kartModels = new Map<string, T.Group>();
   private kartLowModels = new Map<string, T.Group>();
   private cockpitModels = new Map<string,T.Group>();
@@ -328,14 +327,20 @@ export class KartRenderer {
   private frames = 0;
   private fps = 60;
   private quality: Quality = 'auto';
-  private ratio = 1.5;
+  private readonly presentation = new RacePresentation();
   private disposed = false;
   private observer: ResizeObserver;
   private color = COLORS[0];
   private vector = new T.Vector3();
   private cameraTarget = new T.Vector3();
   private lookTarget = new T.Vector3();
+  private resetPresentation() {
+    this.presentation.resetWindow();
+    this.frames = 0;
+    this.fpsAt = performance.now();
+  }
   private visibility = () => {
+    this.resetPresentation();
     this.last = performance.now();
     this.accumulator = 0;
     if (document.hidden) this.clearInput();
@@ -369,8 +374,8 @@ export class KartRenderer {
       room.dispose();
       pmrem.dispose();
     }
-    this.fpsAt = this.last = performance.now();
-    this.frames = 0;
+    this.resetPresentation();
+    this.last = performance.now();
     this.accumulator = 0;
     this.graphicsPaused = false;
     this.onError('');
@@ -387,7 +392,6 @@ export class KartRenderer {
     this.renderer.toneMappingExposure = 1.3;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = T.PCFSoftShadowMap;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
     host.appendChild(this.renderer.domElement);
     this.renderer.domElement.setAttribute(
       'aria-label',
@@ -432,116 +436,93 @@ export class KartRenderer {
     document.addEventListener('visibilitychange', this.visibility);
     this.raf = requestAnimationFrame(this.animate);
   }
-  async load() {
-    const draco = new DRACOLoader()
-      .setWorkerLimit(1)
-      .setDecoderPath('/assets/tirana-streets/imported/draco/');
-    const basis=new KTX2Loader().setTranscoderPath('/vendor/three/examples/jsm/libs/basis/').setWorkerLimit(1).detectSupport(this.renderer);
-    const loader = new GLTFLoader().setDRACOLoader(draco).setKTX2Loader(basis).setMeshoptDecoder(MeshoptDecoder);
-    const textures = new T.TextureLoader();
-    const cockpitStyles = ['kart'];
-    const results = await Promise.allSettled([
-      loadRacingKartScene(loader,'apex'),
-      loadRacingKartScene(loader,'apex',true),
-      textures.loadAsync('/assets/kart-royale/asphalt-diff.jpg'),
-      textures.loadAsync('/assets/kart-royale/asphalt-nor_gl.jpg'),
-      textures.loadAsync('/assets/kart-royale/asphalt-rough.jpg'),
-      ...KARTS.slice(1).map((k) => loadRacingKartScene(loader,k.id,false,true)),
-      ...KARTS.filter((k) => k.id !== 'apex').map((k) =>
-        loadRacingKartScene(loader,k.id,true,true)
-      ),
-      ...cockpitStyles.map(style => loader.loadAsync(COCKPIT_URL + style + '.glb')),
-      loader.loadAsync(TURI_MODEL_URL),
-      loader.loadAsync('/assets/kart-royale/karts/race-driver-lod.glb')
+  async load(initialKart = this.kartId) {
+    this.kartId = normalizeKart(initialKart);
+    const { signal } = this.loading;
+    const loader = new GLTFLoader(), textures = new T.TextureLoader();
+    // Show the selected paint and chassis first, even on a slow connection.
+    // The race stays locked until Turi and every opponent rig are ready.
+    const first = this.loadDetail(this.kartId,signal);
+    const assets = [
+      loadRaceModel(loader,TURI_MODEL_URL,signal),
+      loadRaceModel(loader,'/assets/kart-royale/karts/race-driver-lod.glb',signal),
+      loadRaceModel(loader,COCKPIT_URL + 'kart.glb',signal),
+      ...raceRigLoads(loader,KARTS.map(k => k.id),signal)
+    ];
+    const maps = ['diff','nor_gl','rough'].map(name =>
+      textures.loadAsync('/assets/kart-royale/asphalt-' + name + '.jpg'));
+    const [, models, roads] = await Promise.all([
+      first, Promise.allSettled(assets), Promise.allSettled(maps)
     ]);
-    draco.dispose();
-    basis.dispose();
-    const failed = results.find((r) => r.status === 'rejected');
-    if (this.disposed || failed) {
-      for (const r of results)
-        if (r.status === 'fulfilled') {
-          if (r.value instanceof T.Texture) r.value.dispose();
-          else {
-            this.collectTextures(r.value.scene);
-            this.release(r.value.scene, true);
-          }
-        }
-      this.textures.forEach((t) => t.dispose());
-      this.textures.clear();
-      if (failed && !this.disposed)
-        throw new Error(
-          'The racing assets could not load. Check your connection and reload.'
-        );
+    if (this.disposed || [...models,...roads].some(r => r.status === 'rejected')) {
+      for (const r of models) {
+        if (r.status === 'fulfilled') this.discardModel(r.value.scene);
+      }
+      for (const r of roads) if (r.status === 'fulfilled') r.value.dispose();
+      if (!this.disposed) throw new Error('The racing assets could not load. Check your connection and reload.');
       return;
     }
-    // The successful branches are checked above; keep asset types distinct.
-    this.full = (
-      results[0] as PromiseFulfilledResult<
-        import('three/examples/jsm/loaders/GLTFLoader.js').GLTF
-      >
-    ).value.scene;
-    this.low = (
-      results[1] as PromiseFulfilledResult<
-        import('three/examples/jsm/loaders/GLTFLoader.js').GLTF
-      >
-    ).value.scene;
-    applyRacingKartFinish(prepareVehicleAsset(this.full, 'apex'));
-    applyRacingKartFinish(prepareVehicleAsset(this.low, 'apex', this.full.userData.vehicleFit), true);
-    KARTS.slice(1).forEach((k, i) => {
-      const scene = (
-        results[i + 5] as PromiseFulfilledResult<
-          import('three/examples/jsm/loaders/GLTFLoader.js').GLTF
-        >
-      ).value.scene;
-      // One adapter owns fitting, seat mounts and wheel radii for imported cars.
-      applyRacingKartFinish(prepareVehicleAsset(scene, k.id));
-      this.kartModels.set(k.id, scene);
-      this.collectTextures(scene);
+
+    const [turi, driver, cockpit, ...rigs] = models.map(r => (r as PromiseFulfilledResult<{ scene:T.Group }>).value.scene);
+    this.driverModels = [turi,driver];
+    this.cockpitModels.set('kart',cockpit);
+    KARTS.forEach(({id},i) => {
+      const scene = rigs[i];
+      applyRacingKartFinish(prepareVehicleAsset(scene,id,this.kartModels.get(id)?.userData.vehicleFit),true);
+      this.kartLowModels.set(id,scene);
     });
-    KARTS.filter((k) => k.id !== 'apex').forEach((k, i) => {
-      const scene = (
-        results[4 + KARTS.length + i] as PromiseFulfilledResult<
-          import('three/examples/jsm/loaders/GLTFLoader.js').GLTF
-        >
-      ).value.scene;
-      applyRacingKartFinish(prepareVehicleAsset(
-        scene,
-        k.id,
-        this.kartModels.get(k.id)!.userData.vehicleFit
-      ), true);
-      this.kartLowModels.set(k.id, scene);
-      this.collectTextures(scene);
-    });
-    cockpitStyles.forEach((style,i) => {
-      const model = (results[results.length-2-cockpitStyles.length+i] as PromiseFulfilledResult<import('three/examples/jsm/loaders/GLTFLoader.js').GLTF>).value.scene;
-      this.cockpitModels.set(style,model);this.collectTextures(model);
-    });
-    this.driverModels = results.slice(-2).map(r => (r as PromiseFulfilledResult<import('three/examples/jsm/loaders/GLTFLoader.js').GLTF>).value.scene);
-    this.driverModels.forEach(model => this.collectTextures(model));
-    this.roadMaps = results
-      .slice(2, 5)
-      .map((r) => (r as PromiseFulfilledResult<T.Texture>).value);
-    this.roadMaps.forEach((texture, i) => {
+    for (const model of models) if (model.status === 'fulfilled') this.collectTextures(model.value.scene);
+    this.roadMaps = roads.map(r => (r as PromiseFulfilledResult<T.Texture>).value);
+    this.roadMaps.forEach((texture,i) => {
       texture.wrapS = texture.wrapT = T.RepeatWrapping;
-      texture.anisotropy = Math.min(
-        8,
-        this.renderer.capabilities.getMaxAnisotropy()
-      );
+      texture.anisotropy = Math.min(8,this.renderer.capabilities.getMaxAnisotropy());
       if (i === 0) texture.colorSpace = T.SRGBColorSpace;
       this.textures.add(texture);
     });
-    for (const group of [this.full, this.low]) this.collectTextures(group);
-    this.showroom.add(this.cloneKart(0, false, this.kartId));
-    this.setColor(this.color);
+    this.ready = true;
+    this.setKart(this.kartId);
   }
-  private cloneKart(slot: number, low = false, kartId = 'apex') {
-    const source =
-      kartId === 'apex'
-        ? low
-          ? this.low
-          : this.full
-        : (low ? this.kartLowModels.get(kartId) : undefined) ||
-          this.kartModels.get(kartId);
+  private discardModel(scene: T.Group) {
+    const textures = new Set<T.Texture>();
+    this.collectTextures(scene,textures);
+    this.release(scene,true);
+    textures.forEach(t => t.dispose());
+  }
+  private async loadDetail(id: string, signal: AbortSignal) {
+    let scene: T.Group | undefined;
+    try {
+      scene = (await loadRacingKartScene(new GLTFLoader(),id,false,true,signal)).scene;
+      if (signal.aborted || this.disposed) {
+        this.discardModel(scene);
+        return false;
+      }
+      // Whichever variant arrived first owns the fit. Switching resolution
+      // must not move the steering pivots, driver eye or wheel contacts.
+      applyRacingKartFinish(prepareVehicleAsset(scene,id,this.kartLowModels.get(id)?.userData.vehicleFit));
+      this.kartModels.set(id,scene);
+      this.collectTextures(scene);
+      if (id === this.kartId && this.state === 'garage') this.showKart(0);
+      return true;
+    } catch (e) {
+      if (scene && !this.kartModels.has(id)) this.discardModel(scene);
+      if (!signal.aborted) console.warn('Racing detail unavailable',id,e);
+      return false;
+    }
+  }
+  private requestDetail(id: string) {
+    if (this.detailRequest?.id === id) return;
+    this.detailRequest?.controller.abort();
+    this.detailRequest = undefined;
+    if (this.disposed || !this.ready || this.kartModels.has(id)) return;
+    const controller = new AbortController();
+    this.detailRequest = { id,controller };
+    void this.loadDetail(id,controller.signal).finally(() => {
+      if (this.detailRequest?.controller === controller) this.detailRequest = undefined;
+    });
+  }
+  private cloneKart(slot: number, low = false, kartId = 'apex', previous?: KartRig) {
+    const close = this.kartModels.get(kartId), race = this.kartLowModels.get(kartId);
+    const source = low ? race || close : close || race;
     const model = new T.Group();
     // Moving this parent carries every rigid part through jumps and flips.
     // Independent suspension still only moves the body relative to its wheels.
@@ -552,6 +533,8 @@ export class KartRenderer {
     // same final length by vehicleAssetAdapter.
 
     model.userData.kartId = kartId;
+    model.userData.waitingForDetail = !low && !close;
+    model.userData.hasDriver = this.ready;
     model.traverse((o) => {
       if (o instanceof T.Mesh) {
         o.castShadow = true;
@@ -579,7 +562,7 @@ export class KartRenderer {
       }
     });
     const rig: KartRig = {
-      motion: new KartMotion(),
+      motion: previous?.motion ?? new KartMotion(),
       platform,
       axles: [],
       body: model.getObjectByName('body') || platform.children[0] || platform,
@@ -590,7 +573,7 @@ export class KartRenderer {
       wheels: [],
       front: [],
       rolling: [],
-      spin: 0,
+      spin: previous?.spin ?? 0,
       wheelRadius: source?.userData.wheelRadius || 0.28,
       driverEye: source?.userData.driverEye
         ? new T.Vector3(
@@ -600,18 +583,21 @@ export class KartRenderer {
       chassisScale: new T.Vector3(1, 1, 1),
       bodyPosition: new T.Vector3(),
       bodyRotation: new T.Euler(),
-      lastImpact: 0,
-      crashAge: 10,
-      kickPitch: 0,
-      kickRoll: 0,
-      kickSize: 0,
+      lastImpact: previous?.lastImpact ?? 0,
+      crashAge: previous?.crashAge ?? 10,
+      kickPitch: previous?.kickPitch ?? 0,
+      kickRoll: previous?.kickRoll ?? 0,
+      kickSize: previous?.kickSize ?? 0,
       driverParts: [],
       aero: model.getObjectByName('aero_wing'),
       lights: []
     };
+    // A detail upgrade changes only the shell. Reparent the live driver and
+    // exhaust before releasing the old hierarchy to keep all animation state.
+    if (rig.aero && previous?.aero) rig.aero.rotation.copy(previous.aero.rotation);
     if(combustionKart(kartId)){
       const mount=model.getObjectByName('exhaust_mount');
-      rig.exhaust=new KartExhaust();
+      rig.exhaust=previous?.exhaust ?? new KartExhaust();
       if(mount){
         mount.add(rig.exhaust.root);
         rig.exhaust.root.position.set(0,0,0);
@@ -673,7 +659,7 @@ export class KartRenderer {
       }
     }
     if(KART_ASSETS[kartId]) isolateKartWheelContacts(platform,rig.body,rig.wheels,rig.front);
-    rig.axles=fittedAxles(rig.wheels);
+    rig.axles=previous?.axles ?? fittedAxles(rig.wheels);
     // LOD transforms and asset fit are fixed after cloning.
     for(const wheel of rig.wheels){
       const index=['fl','fr','rl','rr'].findIndex(suffix=>wheel.name.endsWith(suffix));
@@ -683,8 +669,9 @@ export class KartRenderer {
     const helmet = low || (slot === 0 && this.streetDriver);
     const driverModel = this.driverModels[helmet ? 1 : 0];
     if (driverModel) {
-      rig.driver = helmet ? new KartDriver(driverModel, slot===0?this.color:COLORS[slot % 6], kartId === 'oopi')
-        : new TuriKartDriver(driverModel, COLORS[slot % 6], kartId === 'oopi');
+      rig.driver = previous?.driver ?? (helmet
+        ? new KartDriver(driverModel, slot===0?this.color:COLORS[slot % 6], kartId === 'oopi')
+        : new TuriKartDriver(driverModel, COLORS[slot % 6], kartId === 'oopi'));
       rig.body.add(rig.driver.root);
     }
     const cabin=this.cockpitModels.get(cockpitStyle(kartId));
@@ -694,13 +681,21 @@ export class KartRenderer {
   }
   setKart(id: string, slideDirection = 0) {
     this.kartId = normalizeKart(id);
-    if (!this.full) return;
+    if (!this.ready) return;
+    this.requestDetail(this.kartId);
+    const current = this.showroom.children[0]?.userData;
+    if (current?.kartId === this.kartId && current.hasDriver &&
+        (!current.waitingForDetail || !this.kartModels.has(this.kartId))) return;
+    this.showKart(slideDirection);
+  }
+  private showKart(slideDirection: number) {
     for (const child of [...this.showroom.children]) {
       this.release(child, false);
       this.showroom.remove(child);
     }
     const model = this.cloneKart(0, false, this.kartId);
     this.showroom.add(model);
+    this.resetPresentation();
     if (
       slideDirection &&
       !matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -716,6 +711,7 @@ export class KartRenderer {
   }
   setColor(color: string) {
     this.color = color;
+    if (this.state === 'garage') this.presentation.resetWindow();
     this.stage.trim.color.set(color);
     this.showroom.traverse((o) => {
       if (o instanceof T.Mesh && (o.material as T.Material).name === 'paint')
@@ -735,25 +731,26 @@ export class KartRenderer {
   }
   setQuality(q: Quality) {
     this.quality = q;
-    this.ratio = Math.min(
-      devicePixelRatio || 1,
-      q === 'high' ? 2 : q === 'performance' ? 1 : 1.5
-    );
-    this.renderer.setPixelRatio(this.ratio);
     this.renderer.shadowMap.enabled = q !== 'performance';
     this.cityAt = 0;
     this.resize();
   }
   private resize() {
-    const w = this.host.clientWidth,
-      h = this.host.clientHeight;
+    const w = this.host.clientWidth, h = this.host.clientHeight;
     if (!w || !h) return;
-    this.renderer.setSize(w, h, false);
+    const ratio = this.presentation.resize(w,h,window.devicePixelRatio,this.quality);
+    if (this.renderer.setDrawingBufferSize) this.renderer.setDrawingBufferSize(w,h,ratio);
+    else {
+      this.renderer.setPixelRatio(ratio);
+      this.renderer.setSize(w,h,false);
+    }
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.resetPresentation();
   }
   showGarage() {
     this.state = 'garage';
+    if (this.ready) this.setKart(this.kartId);
     this.captainDuel = false;
     this.battleCareerMission = undefined;
     this.battleDriftMeter = undefined;
@@ -767,8 +764,13 @@ export class KartRenderer {
     this.paused = false;
     this.clearInput();
     this.effects?.clear();
+    // Invisible Group descendants still pay Three's full matrix traversal.
+    // Remove the inactive tree, preserving its resources for owned teardown.
+    this.world.removeFromParent();
     this.world.visible = false;
+    this.scene.add(this.garage);
     this.garage.visible = true;
+    this.resetPresentation();
     this.renderer.toneMappingExposure = 1.03;
     this.scene.environmentIntensity = .83;
     this.skyFill.color.set(0xdbeaff);this.skyFill.groundColor.set(0x56616a);this.skyFill.intensity=1.62;
@@ -1035,7 +1037,10 @@ export class KartRenderer {
     }
     this.camera.far = 2800;
     this.garage.visible = false;
+    this.garage.removeFromParent();
+    this.scene.add(this.world);
     this.world.visible = true;
+    this.resetPresentation();
   }
   private animateKart(v: T.Group, r: Racer, dt: number, now: number, field:readonly Racer[]=this.racers) {
     const rig = this.rigs.get(v);
@@ -1103,6 +1108,7 @@ export class KartRenderer {
 
   private addRacers() {
     for (const r of this.racers) {
+      if (r.id === this.me) this.requestDetail(r.kartId || this.kartId);
       const v = this.cloneKart(
         r.slot,
         r.id !== this.me,
@@ -1568,6 +1574,7 @@ export class KartRenderer {
     });
   }
   pause(p: boolean) {
+    if (this.paused !== p) this.resetPresentation();
     this.paused = p;
     this.clearInput();
   }
@@ -1667,19 +1674,24 @@ export class KartRenderer {
     const dt = Math.max(0, Math.min((now - this.last) / 1000, 0.1));
     this.last = now;
     if (document.hidden || this.graphicsPaused || this.renderer.getContext().isContextLost()) return;
-    this.frames++;
-    if (now - this.fpsAt >= 1500) {
-      this.fps = (this.frames * 1000) / (now - this.fpsAt);
-      this.frames = 0;
-      this.fpsAt = now;
-      if (
-        this.quality === 'auto' &&
-        this.state !== 'garage' &&
-        this.fps < 43 &&
-        this.ratio > 1
-      ) {
-        this.ratio = Math.max(1, this.ratio - 0.15);
-        this.renderer.setPixelRatio(this.ratio);
+    const garage = this.state === 'garage';
+    const resting = !this.network && !this.localReplay &&
+      (this.paused || this.state === 'finished' || (garage && this.reducedMotion));
+    const slowPan = garage && !this.showroom.children.some(o => o.position.lengthSq() > .00001);
+    // While downloads are pending the loading overlay needs only a single
+    // view of the chosen chassis. Avoid compiling/drawing an empty stage.
+    const preview = garage && !this.ready;
+    if (preview && !this.showroom.children.length) return;
+    if (!this.presentation.paint(now,resting,slowPan,preview)) return;
+    if (!garage && !resting) {
+      this.frames++;
+      if (now - this.fpsAt >= 1500) {
+        this.fps = (this.frames * 1000) / (now - this.fpsAt);
+        this.frames = 0;
+        this.fpsAt = now;
+        const ratio = this.presentation.ratio;
+        const next = this.presentation.sample(this.fps);
+        if (next !== ratio) this.renderer.setPixelRatio(next);
       }
     }
     if (this.state === 'garage') {
@@ -1824,9 +1836,12 @@ export class KartRenderer {
       for (const r of visualRacers) {
         let v = this.visuals.get(r.id);
         if (!v) continue;
-        if (v.userData.kartId !== r.kartId && r.kartId) {
+        const id = r.kartId || v.userData.kartId;
+        const changed = id !== v.userData.kartId;
+        if (changed || (v.userData.waitingForDetail && this.kartModels.has(id))) {
+          if (changed && r.id === this.me) this.requestDetail(id);
           const old = v;
-          v = this.cloneKart(r.slot, r.id !== this.me, r.kartId);
+          v = this.cloneKart(r.slot, r.id !== this.me, id, changed ? undefined : this.rigs.get(old));
           v.traverse((o) => {
             if (
               o instanceof T.Mesh &&
@@ -1883,7 +1898,7 @@ export class KartRenderer {
         const viewer=foot||me;
         if (now - this.cityAt > 180) {
           this.cityAt = now;
-          this.scenery?.update(viewer.x, viewer.z, this.quality === 'performance', this.camera);
+          this.scenery?.update(viewer.x, viewer.z, this.presentation.battery, this.camera);
         }
         if(this.cityJob)this.jobGuide?.update(this.cityJob,this.track,me);
         const running = this.state === 'racing' && !this.paused;
@@ -2058,12 +2073,12 @@ export class KartRenderer {
       if (!this.renderer.getContext().isContextLost()) throw error;
     }
   };
-  private collectTextures(group: T.Object3D) {
+  private collectTextures(group: T.Object3D, target = this.textures) {
     group.traverse((o) => {
       if (!(o instanceof T.Mesh)) return;
       for (const mat of Array.isArray(o.material) ? o.material : [o.material])
         for (const value of Object.values(mat))
-          if (value instanceof T.Texture) this.textures.add(value);
+          if (value instanceof T.Texture) target.add(value);
     });
   }
   private release(group: T.Object3D, geometry: boolean) {
@@ -2086,7 +2101,10 @@ export class KartRenderer {
     });
   }
   destroy() {
+    if (this.disposed) return;
     this.disposed = true;
+    this.loading.abort();
+    this.detailRequest?.controller.abort();
     this.resetActionModes();
     this.ghostMemory.clear();
     cancelAnimationFrame(this.raf);
@@ -2100,10 +2118,10 @@ export class KartRenderer {
     this.itemEffects?.dispose();this.itemEffects=null;
     this.effects?.dispose();
     this.scenery?.dispose();
+    if (!this.world.parent) this.release(this.world,true);
+    if (!this.garage.parent) this.release(this.garage,true);
     this.release(this.scene, true);
     this.driverModels.forEach((model) => this.release(model, true));
-    if (this.full) this.release(this.full, true);
-    if (this.low) this.release(this.low, true);
     this.cockpitModels.forEach((model) => this.release(model, true));
     this.kartModels.forEach((model) => this.release(model, true));
     this.kartLowModels.forEach((model) => this.release(model, true));

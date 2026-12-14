@@ -1,5 +1,6 @@
 import { floorMap, ribbonMap } from './arenaGraphics.js';
 import { createArenaReadout } from './arenaReadout.js';
+import { createBowlVisibility } from './arenaVisibility.js';
 import { arenaFinish } from './arenaFinish.js';
 
 const TAU = Math.PI * 2;
@@ -7,25 +8,38 @@ const polar = (r, a, y) => [Math.sin(a)*r,y,-Math.cos(a)*r];
 
 // Batch the static architecture by sector. Seeing a table from above or
 // orbiting outside its enclosing bowl must never put a wall in the way.
-function batch(T) {
+function batch(T,display) {
   const vertices=[], colours=[], uvs=[], indices=[];
+  // Preserve full position precision; the linear palette and atlas UVs
+  // are unit values. UNORM16 shifts UVs by < .008 px on the 1024 atlas.
+  const pack=value=>Math.round(65535*value);
+  const plainU=pack(5/1024), plainV=pack(1-5/512);
   const palette=new Map();
   function colour(hex) {
-    if(!palette.has(hex)) palette.set(hex,new T.Color(hex).toArray());
+    if(!palette.has(hex)) palette.set(hex,new T.Color(hex).toArray().map(pack));
     return palette.get(hex);
+  }
+  function vertex(point,tint) {
+    const rgb=colour(tint);
+    vertices.push(point[0],point[1],point[2]);
+    colours.push(rgb[0],rgb[1],rgb[2]);
   }
   function quad(a,b,c,d,bottom,top=bottom,strip=-1,start=0,stop=1,right=bottom,topRight=top) {
     const n=vertices.length/3;
-    vertices.push(...a,...b,...c,...d);
-    colours.push(...colour(bottom),...colour(right),...colour(topRight),...colour(top));
+    vertex(a,bottom); vertex(b,right); vertex(c,topRight); vertex(d,top);
+    if(display && strip===3) {
+      display.start??=indices.length;
+      display.end=indices.length+6;
+    }
     indices.push(n,n+1,n+2,n,n+2,n+3);
     if(strip<0) {
-      for(let i=0;i<4;i++) uvs.push(5/1024,1-5/512);
+      for(let i=0;i<4;i++) uvs.push(plainU,plainV);
     } else {
       const y=1-strip*.25;
       // Leave a gutter around the white architecture texel at the top left.
-      const u=.016+start*.968, v=.016+stop*.968;
-      uvs.push(u,y-.245,v,y-.245,v,y-.006,u,y-.006);
+      const u=pack(.016+start*.968), v=pack(.016+stop*.968);
+      const low=pack(y-.245),high=pack(y-.006);
+      uvs.push(u,low,v,low,v,high,u,high);
     }
   }
   function band(radius,y,height,a,b,base,tip=base,strip=-1,out=radius,steps=12) {
@@ -37,9 +51,9 @@ function batch(T) {
   }
   function mesh(material,name){
     const g=new T.BufferGeometry();
-    for(const [key,data,size] of [['position',vertices,3],['color',colours,3],['uv',uvs,2]]) {
-      g.setAttribute(key,new T.Float32BufferAttribute(data,size));
-    }
+    g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+    g.setAttribute('color',new T.Uint16BufferAttribute(colours,3,true));
+    g.setAttribute('uv',new T.Uint16BufferAttribute(uvs,2,true));
     g.setIndex(indices);
     const m=new T.Mesh(g,material);
     m.name=name;
@@ -162,15 +176,15 @@ function tierLamp(quad,theta,warm) {
   }
 }
 
-function tribune(T,material,angle,id,seats,unit,live) {
-  const {band,mesh,quad,wash}=batch(T);
+function tribune(T,material,angle,id,seats,unit,display) {
+  const {band,mesh,quad,wash}=batch(T,display);
   const half=TAU/16, a=angle-half,b=angle+half;
   // Perimeter fascia with a recessed toe kick and two fine LED edges.
   band(5.38,0,.13,a,b,0x081729,0x216065);
   band(5.38,.13,.025,a,b,0x50ffe4);
   // Face the upper readout down the main axes. Between them a lower
   // readout helps angled cameras without placing anything on the table.
-  band(5.38,.155,.52,a,b,0xffffff,0xffffff,live?(id%2?3:1):id%2,5.38);
+  band(5.38,.155,.52,a,b,0xffffff,0xffffff,display?(id%2?3:1):id%2,5.38);
   band(5.38,.675,.036,a,b,0x76fbe7);
   band(5.38,.711,0,a,b,0x537888,0x162333,-1,5.56);
   // Visible aisle treads alternate with vertical risers. Each seat has its
@@ -228,7 +242,7 @@ function tribune(T,material,angle,id,seats,unit,live) {
     band(9.42,1.53,6.03,t,t+.014,0x0a1221,0x1a2e48,-1,9.42,1);
   }
   band(9.29,3.04,.12,a,b,0x146870,0x8fffee,-1,9.22);
-  band(9.22,3.16,1.04,a,b,0xffffff,0xffffff,live?(id%2?2:3):(id%2?3:2));
+  band(9.22,3.16,1.04,a,b,0xffffff,0xffffff,display?(id%2?2:3):(id%2?3:2));
   band(9.22,4.2,.05,a,b,0xffbf6a,0xfff0c4,-1,9.21);
   band(9.21,4.25,1.26,a,b,0x765236,0x0b1526);
   for(let j=0;j<9;j++){
@@ -275,8 +289,9 @@ export function buildBowl(T,game,root,tableSize,unit=1,live=false) {
   const stands=[],seats=[];
   for(let i=0;i<8;i++){
     const angle=TAU*i/8;
-    const section=tribune(T,material,angle,i,seats,unit,!!readout);
-    stands.push({section,x:Math.sin(angle),z:-Math.cos(angle)});
+    const display=readout?{}:null;
+    const section=tribune(T,material,angle,i,seats,unit,display);
+    stands.push({section,display,x:Math.sin(angle),z:-Math.cos(angle)});
     root.add(section);
   }
   const ceiling=batch(T);
@@ -301,10 +316,22 @@ export function buildBowl(T,game,root,tableSize,unit=1,live=false) {
   const roof=ceiling.mesh(material,'Suspended lighting');
   root.add(roof);
   const pieces=[floor,roof,...stands.map(s=>s.section)];
-  return {seats,readout,celebration:finish.celebration,view(eye,age) {
+  const clip=createBowlVisibility(T,pieces.slice(1));
+  return {seats,readout,celebration:finish.celebration,view(eye,age,camera) {
+    clip(camera,root.matrixWorld);
     finish.update(age);
     roof.visible=eye.y<6.42;
-    for(const {section,x,z} of stands)section.visible=eye.x*x+eye.z*z<4.8;
+    let showScore=false;
+    for(const {section,display,x,z} of stands) {
+      section.visible=eye.x*x+eye.z*z<4.8;
+      if(!showScore && display && section.visible) {
+        // A score change dirties the entire atlas. Defer that work until
+        // at least one fourth-row strip is back in a submitted range.
+        const {start,count}=section.geometry.drawRange;
+        showScore=count>0 && start<display.end && start+count>display.start;
+      }
+    }
+    return showScore;
   },dispose(){
     for(const piece of pieces)piece.geometry.dispose();
     material.dispose();floor.material.dispose();

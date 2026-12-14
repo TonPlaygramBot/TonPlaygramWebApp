@@ -9,7 +9,7 @@ import {loadCityAssetBytes} from './cityAssetBytes.mjs';
 export class CityAssetLoader extends GLTFLoader {
   private draco = new DRACOLoader().setDecoderPath('/vendor/three/examples/jsm/libs/draco/gltf/').setWorkerLimit(1);
   private basis = new KTX2Loader().setTranscoderPath('/vendor/three/examples/jsm/libs/basis/').setWorkerLimit(1);
-  constructor() {
+  constructor(private readonly owner?:AbortSignal) {
     super();
     this.setDRACOLoader(this.draco);
     this.setMeshoptDecoder(MeshoptDecoder);
@@ -23,7 +23,9 @@ export class CityAssetLoader extends GLTFLoader {
     // incremental progress. GLBs share only compressed bytes across owners.
     if(!/\.glb(?:[?#]|$)/i.test(url)||onProgress)return super.loadAsync(url,onProgress);
     const resolved=new URL(this.path+url,typeof window==='undefined'?'http://localhost/':window.location.href);
-    const bytes=await loadCityAssetBytes(resolved.href);
+    const bytes=await loadCityAssetBytes(resolved.href,{signal:this.owner,priority:resolved.pathname.endsWith('/city.glb')});
+    // The owner can exit while a ready-cache promise is awaiting its turn.
+    if(this.owner?.aborted)throw new DOMException('City scene closed','AbortError');
     return this.parseAsync(bytes,this.resourcePath||new URL('.',resolved).href);
   }
   dispose() { this.draco.dispose(); this.basis.dispose(); }

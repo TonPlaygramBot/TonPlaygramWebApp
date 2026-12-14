@@ -382,7 +382,7 @@ export class UrbanRoadCells {
   this.group.userData={ready:false,pendingDistricts:0,loadedDistricts:0,radius:SURFACE_RADIUS};
   if(loadTextures)for(const [file,key] of [['diff','map'],['nor_gl','normalMap'],['rough','roughnessMap']] as const){
    new T.TextureLoader().load('/assets/tirana-streets/asphalt-'+file+'.jpg',t=>{
-    if(this.dead){t.dispose();return;}t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=4;if(key==='map')t.colorSpace=T.SRGBColorSpace;
+    if(this.dead){t.dispose();return;}t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=key==='map'?8:key==='normalMap'?4:2;if(key==='map')t.colorSpace=T.SRGBColorSpace;
     this.textures.add(t);this.asphalt[key]=t;this.asphalt.needsUpdate=true;
   });
   }

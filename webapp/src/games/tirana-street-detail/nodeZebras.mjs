@@ -1,3 +1,4 @@
+import {paintDepth} from './paintJoins.mjs';
 import {spatialIndex} from '../tirana-city-completion/placementCore.mjs';
 import {NODE_ZEBRAS} from './nodeZebraData.mjs';
 
@@ -19,7 +20,7 @@ function overlap(c,x,z,dx,dz,length,half,margin){
 }
 
 export function touchesCrossing(c,p,margin=.08){
-  return overlap(c,p.x,p.z,Math.cos(p.yaw),-Math.sin(p.yaw),p.w/2,p.d/2,margin);
+  return overlap(c,p.x,p.z,Math.cos(p.yaw),-Math.sin(p.yaw),p.w/2,paintDepth(p)/2,margin);
 }
 
 // The two legacy road painters build longer quads than their endpoints.
@@ -138,7 +139,17 @@ export function trimPaint(p,zones){
     parts=next;
     if(!parts.length)return [];
   }
-  return parts.map(([lo,hi])=>({...p,x:p.x+tx*(lo+hi)/2,z:p.z+tz*(lo+hi)/2,d:hi-lo}));
+  return parts.flatMap(([lo,hi])=>{
+    const q={...p,x:p.x+tx*(lo+hi)/2,z:p.z+tz*(lo+hi)/2,d:hi-lo};
+    if(p.startSlope||p.endSlope){
+      if(lo!==-p.d/2)q.startSlope=0;
+      if(hi!==p.d/2)q.endSlope=0;
+      if(q.d<=q.w*Math.abs(q.startSlope-q.endSlope)/2)return [];
+      // An oblique cap alone can enter a crossing beyond the old rectangle.
+      if(zones.some(c=>touchesCrossing(c,q)))q.startSlope=q.endSlope=0;
+    }
+    return [q];
+  });
 }
 
 export const footprint=p=>({x:p.x,z:p.z,dx:Math.cos(p.yaw),dz:-Math.sin(p.yaw),length:p.w/2,half:p.d/2});

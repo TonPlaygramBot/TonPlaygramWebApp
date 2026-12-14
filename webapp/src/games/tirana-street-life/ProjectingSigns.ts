@@ -1,3 +1,4 @@
+import {uploadRetailBatch} from './retailBatches';
 import * as T from 'three';
 import {emblems,words} from './shopGlassArt';
 import type {WindowPlan} from './shopWindows.mjs';
@@ -153,7 +154,7 @@ export class ProjectingSigns{
    if(map){mesh.material.map=map;mesh.material.needsUpdate=true;}
   }
   mesh.visible=mesh.count>0&&!!mesh.material.map;
-  if(mesh.visible){mesh.instanceMatrix.needsUpdate=this.fields.needsUpdate=true;mesh.computeBoundingSphere();}
+  if(mesh.visible){uploadRetailBatch(mesh,this.fields);mesh.computeBoundingSphere();}
  }
  dispose(){
   this.mesh.removeFromParent();this.mesh.material.map?.dispose();this.mesh.material.dispose();

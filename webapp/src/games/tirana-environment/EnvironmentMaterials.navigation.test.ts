@@ -1,0 +1,66 @@
+import {afterEach,expect,it,vi} from 'vitest';
+import * as T from 'three';
+import {EnvironmentMaterials} from './EnvironmentMaterials';
+
+afterEach(()=>vi.restoreAllMocks());
+
+function delayedImages() {
+  const requests: {url:string;finish:()=>void;fail:()=>void}[]=[];
+  vi.spyOn(T.TextureLoader.prototype, 'load').mockImplementation((url,loaded,_,error)=>{
+    const texture=new T.Texture<HTMLImageElement>();
+    requests.push({url,finish(){
+      texture.image=new Image(2,2);
+      loaded?.(texture);
+    },fail(){error?.(new Error(url));}});
+    return texture;
+  });
+  return requests;
+}
+
+it('shares decoded imagery while each terrain layer owns its transforms and texture lifetime',()=>{
+  const queue=delayedImages(),a=new EnvironmentMaterials(),b=new EnvironmentMaterials();
+  const roof=a.create('roof'),second=a.create('roof'),street=b.create('roof');
+  expect(queue).toHaveLength(3);
+  expect(second.map).toBe(roof.map);
+  expect(street.map).not.toBe(roof.map);
+  expect(street.map?.source).toBe(roof.map?.source);
+  roof.map!.repeat.set(4,7);
+  expect(street.map?.repeat.toArray()).toEqual([1,1]);
+  expect(street.map?.colorSpace).toBe(T.SRGBColorSpace);
+  expect(street.normalMap?.colorSpace).toBe(T.NoColorSpace);
+  expect(street.roughnessMap?.colorSpace).toBe(T.NoColorSpace);
+  const disposed=vi.fn();
+  roof.map!.addEventListener('dispose',disposed);
+  a.dispose();a.dispose();
+  expect(disposed).toHaveBeenCalledTimes(1);
+  expect(street.map?.version).toBe(0);
+  queue.forEach(req=>req.finish());
+  expect(street.map?.version).toBe(1);
+  expect(roof.map?.version).toBe(0);
+  const c=new EnvironmentMaterials();
+  expect(c.create('roof').map?.version).toBe(1);
+  expect(queue).toHaveLength(3);
+  b.dispose();c.dispose();
+  const d=new EnvironmentMaterials();
+  d.create('roof');
+  expect(queue).toHaveLength(6);
+  d.dispose();
+});
+
+it('retries only a failed channel and ignores late completions after disposal',()=>{
+  const queue=delayedImages(),a=new EnvironmentMaterials(),b=new EnvironmentMaterials(),c=new EnvironmentMaterials();
+  const first=a.create('street'),second=a.create('street');
+  queue[0].fail();
+  expect(first.userData.textureError).toBe(queue[0].url);
+  expect(second.userData.textureError).toBe(queue[0].url);
+  const replacement=b.create('street');
+  expect(queue).toHaveLength(4);
+  expect(queue[3].url).toBe(queue[0].url);
+  expect(replacement.map?.source).not.toBe(first.map?.source);
+  a.dispose();
+  expect(c.create('street').map?.source).toBe(replacement.map?.source);
+  expect(queue).toHaveLength(4);
+  b.dispose();c.dispose();
+  queue[3].finish();
+  expect(replacement.map?.version).toBe(0);
+});

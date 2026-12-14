@@ -364,7 +364,7 @@ export default function KartRoyale({
       );
       engine.current = view;
       view
-        .load()
+        .load(kartId)
         .then(() => {
           if (active) setLoaded(true);
         })

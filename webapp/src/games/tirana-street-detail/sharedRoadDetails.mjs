@@ -1,3 +1,4 @@
+import {paintDepth} from './paintJoins.mjs';
 import {CITY_COMPLETION} from '../tirana-city-completion/data.mjs';
 import {STREET_NAMES} from './streetNameData.mjs';
 import {GUIDE_SIGNS} from './guideSignsData.mjs';
@@ -24,7 +25,7 @@ const nearbyZone=spatialIndex([...existing.crossingZones,...existing.priorityZon
 },24);
 export const coversCrossing=(a,b,width,extension)=>dashAtCrossing(nearbyZone,a,b,width,extension);
 const cyclePaint=cyclingDecals(cycles.filter(s=>!detailedPath(s)),WORLD,exclude).flatMap(p=>{
-  const zones=nearbyZone(p.x,p.z,Math.hypot(p.w,p.d)/2);
+  const zones=nearbyZone(p.x,p.z,Math.hypot(p.w,paintDepth(p))/2);
   return zones.length?trimPaint(p,zones):p;
 });
 export const STREET_DETAILS={...existing,

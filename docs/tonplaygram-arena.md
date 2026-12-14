@@ -58,7 +58,7 @@ In a browser try an angled view at `/games/fourinrowroyale`, the 2D and 3D camer
 
 ## TPG branding and spectators
 
-The arena uses the TPG currency artwork from RoomSelector. The ribbons and floor share one pending image decode. Their fallback coin is drawn immediately and a released scene detaches its image listeners. Warm and cool light pools are baked into the original concourse mesh and floor atlas so the light budget for balls, tables and playing pieces stays unchanged.
+The arena uses the TPG currency artwork from RoomSelector. The ribbons and floor share one pending image decode. Their fallback coin is drawn immediately and a released scene detaches its image listeners. If the final texture is disposed during a stalled decode, the next venue retries the image. A late response from the retired venue cannot replace the new request. Warm and cool light pools are baked into the original concourse mesh and floor atlas so the light budget for balls, tables and playing pieces stays unchanged.
 
 At most one instanced draw serves either audience size. Each seated person has 619 triangles, including a contoured brow, cheekbones, recessed eye sockets, a curved cap bill and articulated hands. The front of the head uses more detail than the area covered by hair. A shared 512 × 512 canvas atlas draws eight portraits, four base outfits, hair, caps, watch straps and fingers. Seeded variations add open jackets with contrasting tees, shirt stripes, knit hats, multiple hair lengths and scarves with folded collars and two hanging ends. The scarf and knit cuff reuse the cap bill vertices when the person has no visor. Fans shift their weight from the pelvis while the shoes stay planted. The audience shader uses 15 attribute locations, including the instance matrix. Each animation update writes 64 bytes per submitted seat in one interleaved buffer.
 
@@ -124,6 +124,22 @@ Ludo fits the imported model inside an unscaled board parent so a change of tabl
 
 Run `node --test --test-isolation=none test/arenaFurniture.node.mjs test/checkersTableClearance.node.mjs test/boardArenaLoading.node.mjs test/murlanArenaLightingLifecycle.node.mjs` to check dimensions, directional support, material edits, board persistence, actor clearance and cleanup.
 
+## Circular stand rendering
+
+The eight terraces and the roof keep their original 22,730 indexed triangles. A camera change tests the bounds of consecutive groups of 24 quads in local space and trims invisible ends of each draw range. Each mesh still uses at most one range. The renderer keeps full ranges for stereo and restores them when no camera is supplied. Moving the parent or changing the projection refreshes the bounds test. The floor, table and players use their own geometry.
+
+The table compares Three.js sphere culling alone with the additional range test. All rows use a 48° vertical field of view with near and far planes of 0.01 and 45 in venue units. The counts include the terraces and roof only. These are CPU geometry checks. They do not measure browser frame rates, GPU timings or total draw calls.
+
+| View | Camera → target | Previous triangles | Current triangles |
+| --- | --- | ---: | ---: |
+| Portrait orbit, 390 × 844 | (2.35, 1.96, 2.74) → (0, 0.99, 0) | 17,596 | 4,224 |
+| Overhead, 390 × 844 | (0, 4, 0) → (0, 0, 0) | 12,476 | 0 |
+| Landscape orbit, 16:9 | (2.35, 1.96, 2.74) → (0, 0.99, 0) | 22,730 | 8,592 |
+
+The same nine meshes now use 1,000,120 bytes of vertex data, down from 1,454,720. Their 136,380 bytes of indices and 32-bit positions are unchanged. Normalized 16-bit colour and UV attributes keep the maximum UV rounding below 0.008 pixels on the original 1024 × 512 atlas. The lamp background uses an 8 × 8 repeating tile and four strip fills in browsers with canvas patterns. The fallback paints the original 8,192 dots.
+
+Run `npm run test:navigation --prefix webapp -- arenaBowlVisibility arenaVisibility arenaReadout arenaGraphics tonPlayGramArena` for camera changes, clipping, packing, score updates, sightlines and cleanup. The visibility test checks that every omitted triangle lies entirely outside at least one camera plane.
+
 ## Match displays on the arena ribbons
 
 Twelve WebGL hosts supply a small `readout(show)` callback. It reads the current public match data before a visible frame. The two panels use the fourth row of the existing ribbon texture. They face the main camera axes on the upper tier and the diagonal views on the lower tier. The sponsor artwork and TPG icon remain separate. Games without a callback and the gallery layout keep their original branding.
@@ -132,4 +148,4 @@ Twelve WebGL hosts supply a small `readout(show)` callback. It reads the current
 - Chess, Checkers and Four in Row show turns and results. Snake & Ladder shows the active tile. Ludo counts pieces home.
 - Domino and Murlan show the active seat and remaining hand size. Texas Hold’em shows the hand number and stage. The panels receive no card identities.
 
-The renderer skips canvas painting and texture upload for unchanged values. The callback shares the existing render and disposal hooks. Run `npm run test:navigation --prefix webapp -- arenaReadout tonPlayGramArena` to check seat mapping, replay, scoring, cached draws, hidden arenas and cleanup.
+The renderer skips canvas painting and texture upload for unchanged values. While all score strips are outside the submitted ranges, the callback waits. It reads current scores before the first returning frame. The callback shares the existing render and disposal hooks. Run `npm run test:navigation --prefix webapp -- arenaReadout tonPlayGramArena` to check seat mapping, replay, scoring, cached draws, hidden arenas and cleanup.

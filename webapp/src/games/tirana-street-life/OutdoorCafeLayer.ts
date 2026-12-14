@@ -1,3 +1,4 @@
+import {uploadRetailBatch} from './retailBatches';
 import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -160,19 +161,16 @@ export class OutdoorCafeLayer {
    pair.trim.setMatrixAt(pair.trim.count++,this.dummy.matrix);
   }
   if(this.decks){
-   this.decks.visible=this.decks.count>0;
-   this.decks.instanceMatrix.needsUpdate=true;
+   uploadRetailBatch(this.decks);
    if(this.decks.visible)this.decks.computeBoundingSphere();
   }
   this.closeSites=detailed;this.midSites=medium;
   this.guests?.update(detailed,viewer,battery,minute);
   const flush=(pair:Batches,key:number)=>{
    for(const mesh of [pair.body,pair.trim]){
-    mesh.visible=mesh.count>0;
+    uploadRetailBatch(mesh);
     mesh.castShadow=key<3&&!battery&&mesh.visible;
     if(!mesh.visible)continue;
-    mesh.instanceMatrix.needsUpdate=true;
-    if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
     mesh.computeBoundingSphere();
    }
   };

@@ -4,8 +4,9 @@ import {it,expect,vi} from 'vitest';
 import {RearView} from './RearView';
 
 it('the rear camera preserves independent touch and key ownership and releases on blur and unmount',async()=>{
-  const prior=globalThis.IS_REACT_ACT_ENVIRONMENT;
-  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+  const globals = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  const prior=globals.IS_REACT_ACT_ENVIRONMENT;
+  globals.IS_REACT_ACT_ENVIRONMENT=true;
   const host=document.createElement('div'),root=createRoot(host),look=vi.fn();
   document.body.append(host);
   try{
@@ -29,7 +30,7 @@ it('the rear camera preserves independent touch and key ownership and releases o
     expect(button.getAttribute('aria-pressed')).toBe('false');
     await key('keydown');
   }finally{
-    await act(async()=>root.unmount());host.remove();globalThis.IS_REACT_ACT_ENVIRONMENT=prior;
+    await act(async()=>root.unmount());host.remove();globals.IS_REACT_ACT_ENVIRONMENT=prior;
   }
   expect(look).toHaveBeenLastCalledWith(false);
 });

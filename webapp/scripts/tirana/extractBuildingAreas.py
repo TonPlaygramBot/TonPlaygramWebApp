@@ -12,7 +12,7 @@ import osmium
 
 
 EAST = 111320 * math.cos(math.radians(41.3275))
-KEYS = {"building", "building:part", "height", "building:levels",
+KEYS = {"name", "building", "building:part", "height", "building:levels",
         "building:min_level", "min_height", "location", "layer"}
 
 

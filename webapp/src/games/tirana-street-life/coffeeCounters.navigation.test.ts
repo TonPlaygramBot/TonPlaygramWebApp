@@ -112,11 +112,26 @@ it('serves the full renderer only, excludes track incursions and retains the com
     // No second parasol through Roma's awning. Keep the table and both seats.
     expect(sites.find(t=>t.id==='node/9124938763')?.underAwning).toBe(true);
     expect(sites.find(t=>t.id==='node/7791466843')?.underAwning).toBe(false);
-    // Withhold Luara and Grand Cafe, add the Delijorgji pastry display.
-    expect(layer.group.userData).toMatchObject({coffeeCounters:101,foodWindows:368});
+    // Dea, CAMELLIA, Andi and Pallati 58 now keep wall signs without a ground window.
+    expect(layer.group.userData).toMatchObject({coffeeCounters:101,foodWindows:364});
     layer.update(0,store);
     const counter=layer.group.getObjectByName('Espresso counter') as T.InstancedMesh;
     expect(counter.count).toBeGreaterThan(0);
+    const {meshes,labels}=layer as unknown as {meshes:Map<string,T.InstancedMesh>;labels:T.InstancedMesh};
+    const capacity=[...meshes.values()].reduce((n,m)=>n+m.instanceMatrix.count,0);
+    const previous=6720*meshes.size+288;
+    expect(capacity).toBeLessThan(previous*.6);
+    for(const [battery,viewer] of [[false,{x:214,z:-235}],[true,{x:214,z:-235}],[false,{x:6000,z:6000}]] as const){
+      layer.update(1,viewer,battery,true);
+      for(const mesh of [...meshes.values(),labels]){
+        expect(mesh.count).toBeLessThanOrEqual(mesh.instanceMatrix.count);
+        for(const field of [mesh.instanceMatrix,mesh.instanceColor])if(field)
+          expect(field.updateRanges).toEqual(mesh.count?[{start:0,count:mesh.count*field.itemSize}]:[]);
+      }
+    }
+    const released=[...meshes.values(),labels].map(mesh=>vi.spyOn(mesh,'dispose'));
+    layer.dispose();layer.dispose();
+    for(const release of released)expect(release).toHaveBeenCalledTimes(1);
     const candidates=STREET_LIFE.storefronts.filter(s=>s.kind==='cafe'&&s.width>=4.2);
     for(const spec of TRACKS){
       const track=makeTrack(spec.id)!;

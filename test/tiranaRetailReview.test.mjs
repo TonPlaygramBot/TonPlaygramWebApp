@@ -14,7 +14,8 @@ import {boulevardStorefronts} from '../webapp/src/games/tirana-street-life/boule
 import {reviewedPetroFrontage} from '../webapp/src/games/tirana-street-life/reviewedPetroFrontage.mjs';
 import {nineFrontages} from '../webapp/src/games/tirana-street-life/nineFrontages.mjs';
 import {retailReview} from '../webapp/src/games/tirana-street-life/retailReviewData.mjs';
-import {retailDoor} from '../webapp/src/games/tirana-street-life/streetModels.mjs';
+import {storefrontOpenings,windowPlan} from '../webapp/src/games/tirana-street-life/shopWindows.mjs';
+import {buildStreetModel,retailDoor} from '../webapp/src/games/tirana-street-life/streetModels.mjs';
 import {reviewedKavajeFrontage} from '../webapp/src/games/tirana-street-life/reviewedKavajeFrontage.mjs';
 import {reviewedRetailSites} from '../webapp/src/games/tirana-street-life/reviewedRetailSites.mjs';
 import {shopPavingRows,shopPavingMasks} from '../webapp/src/games/tirana-street-life/barrikadaPaving.mjs';
@@ -139,5 +140,35 @@ test('repaired bays and the pastry shop leave their glass clear of asphalt and t
     if(lane)assert.ok(net(clip.intersection([face],[lane]))<=.0005,f.id+' vs '+r.name);
    }
   }
+ }
+});
+
+
+test('an obstructed entrance keeps its mapped identity above head height without a ground-floor kit',()=>{
+ const existing=new Map(raw.map(s=>[s.id,s]));
+ const cases=retailReview.filter(row=>row[7]?.wallPlaque);
+ assert.equal(cases.filter(row=>row[9].includes('plaque-door')).length,8);
+ assert.equal(cases.filter(row=>row[9].includes('plaque-asphalt')).length,51);
+ const hosts=new Map(WORLD.buildings.map(b=>[b.id,b]));
+ for(const [id,buildingId,,,,,,,version] of cases){
+  assert.ok(version>0);
+  const original=existing.get(id);
+  const [site]=reviewedRetailSites([original]);
+  assert.equal(site.name,original.name);
+  assert.equal(site.buildingId,buildingId);
+  assert.equal(site.kind,'building-sign');
+  assert.deepEqual([site.x,site.z,site.yaw],[original.x,original.z,original.yaw]);
+  const model=buildStreetModel(site,'storefront');
+  assert.equal(model.signs.length,1);
+  assert.equal(model.signs[0].text,site.name);
+  assert.equal(model.parts.length,1);
+  assert.equal(windowPlan(site,model.parts),undefined);
+  for(const piece of [...model.signs,...model.parts]){
+   assert.ok(piece.p[1]+.12-piece.s[1]/2>2.45,id);
+   assert.ok(piece.p[1]+.12+piece.s[1]/2<hosts.get(buildingId).h,id);
+   assert.ok(piece.s[0]<=site.width,id);
+  }
+  const occupied=storefrontOpenings([original]);
+  assert.ok(!occupied(buildingId,site.x,site.z,Math.sin(site.yaw),Math.cos(site.yaw),1),id);
  }
 });

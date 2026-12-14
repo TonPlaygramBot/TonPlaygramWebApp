@@ -105,13 +105,19 @@ export class CinematicAtmosphere {
     this.rain.geometry.setDrawRange(0,battery?360:1440);this.rain.material.uniforms.time.value=seconds;this.rain.material.uniforms.opacity.value=p.rain*.36;this.rain.material.uniforms.wind.value.set(p.windX,p.windZ);
     // The light frustum follows the current level (street or roof), preserving
     // shadow precision near the viewer while refreshes stay bounded on phones.
-    if(seconds<this.shadowAt||seconds-this.shadowAt>(battery?.25:.075)){
+    // A stationary viewer does not need a second, competing shadow clock.
+    // Keep moving shadows responsive at street speed and after camera cuts.
+    const focus=this.sun.target.position;
+    const distanceSq=(focus.x-camera.position.x)**2+(focus.y-camera.position.y+1.6)**2+(focus.z-camera.position.z)**2;
+    const interval=battery?.25:distanceSq>.35*.35?1/24:.075;
+    if(seconds<this.shadowAt||seconds-this.shadowAt>=interval||distanceSq>64||(this.renderer.shadowMap?.enabled && this.sun.shadow.needsUpdate)){
       this.shadowDirection.copy(this.direction);
       if(this.shadowDirection.y<.12)this.shadowDirection.set(-this.shadowDirection.x,.3,-this.shadowDirection.z).normalize();
       const span=this.sun.shadow.camera.right-this.sun.shadow.camera.left;
       const anchor=shadowAnchor({x:camera.position.x,y:camera.position.y-1.6,z:camera.position.z},this.shadowDirection,span,this.sun.shadow.mapSize.x);
       this.sun.target.position.set(anchor.x,anchor.y,anchor.z);
       this.sun.position.copy(this.sun.target.position).addScaledVector(this.shadowDirection,200);
+      this.sun.target.updateMatrixWorld();
       this.sun.shadow.needsUpdate=true;this.shadowAt=seconds;
     }
     this.registry.update(seconds,battery?192:384);
