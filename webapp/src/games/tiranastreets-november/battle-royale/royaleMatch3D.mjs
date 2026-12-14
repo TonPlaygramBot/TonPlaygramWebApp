@@ -179,6 +179,7 @@ function duoNearbyPoint(world,anchor){
  return null;
 }
 const cueMargin=radius=>Math.min(6,radius*.25);
+const RENDEZVOUS_TURNS=[0,Math.PI/3,-Math.PI/3,Math.PI];
 function buddyGoal(ally,player,arena,world,checkpoint){
  // The ally follows the local avatar when idle, but keeps personal space and
  // avoids trying to match the avatar's roof/vehicle height.
@@ -187,13 +188,17 @@ function buddyGoal(ally,player,arena,world,checkpoint){
  const separation=gap(ally,player);
  const spacing=Math.min(4,arena.radius*.42);
  if(separation<spacing+1&&separation>=1.25)return {type:'buddy',point:{x:ally.x,z:ally.z}};
- const angle=Math.atan2(ally.z-player.z,ally.x-player.x)+(ally.buddyTurn??0)*.69;
- const x=player.x+Math.cos(angle)*spacing,z=player.z+Math.sin(angle)*spacing;
- if(Math.hypot(x-arena.center.x,z-arena.center.z)>arena.radius-2)return null;
- const y=world.surface(x,z,-Infinity);
- if(!Number.isFinite(y)||!world.clearance({x,z,y:y+.08},1.78,.36))
-  return {type:'buddy',point:{x:ally.x,z:ally.z}};
- return {type:'buddy',point:{x,z}};
+ const bearing=Math.atan2(ally.z-player.z,ally.x-player.x)+(ally.buddyTurn??0)*.69;
+ // An invalid preferred seat used to pin the ally in place forever, since
+ // a zero-length goal never counted as blocked. Test a short arc of alternatives.
+ for(const turn of RENDEZVOUS_TURNS){
+  const x=player.x+Math.cos(bearing+turn)*spacing,z=player.z+Math.sin(bearing+turn)*spacing;
+  if(Math.hypot(x-arena.center.x,z-arena.center.z)>arena.radius-Math.min(2,cueMargin(arena.radius)))continue;
+  const y=world.surface(x,z,-Infinity);
+  if(!Number.isFinite(y)||!world.clearance({x,z,y:y+.08},1.78,.36))continue;
+  return {type:'buddy',point:{x,z}};
+ }
+ return {type:'buddy',point:{x:ally.x,z:ally.z},resting:true};
 }
 
 // Awareness samples a small nearby shortlist on staggered simulation clocks.
@@ -335,7 +340,7 @@ export class RoyaleMatch3D{
    if(ally)this.ally=bot;
   }
   sim.state.npcs=this.bots;
-  this.trail=new RoyaleTrail(sim,this.zone());
+  this.trail=new RoyaleTrail(sim,this.zone(),this.ally);
   if(!this.bots.some(b=>b!==this.ally)||this.mode==='duo'&&!this.ally)this.result='No valid opponent spawn points';
  }
  step(dt){
@@ -481,7 +486,7 @@ export class RoyaleMatch3D{
     // Never turn a world correction, bad height or unsafe cue into a stride.
     const distance=gap(q,b);
     const valid=distance<=stride+.04&&Math.abs(q.y-b.y)<=1.2&&
-     !(called&&type==='buddy'&&gap(q,center)>radius-2);
+     !(called&&type==='buddy'&&gap(q,center)>radius-Math.min(2,cueMargin(radius)));
     const moved=valid?distance:0;
     const progressed=valid&&(gap(b,destination)-gap(q,destination)>stride*.12||
      inbound&&b.wallRun&&moved>stride*.4||this.time<(b.escapeUntil??0)&&moved>stride*.18);
@@ -538,7 +543,7 @@ export class RoyaleMatch3D{
    // Use the live ring for re-entry and the approaching ring while safe.
    this.compass.step(sim,gap(p,center)>radius?{x,z,radius}:gap(p,future)>future.radius?future:null,this.time);
   }
-  this.trail.step(sim,{x,z,radius},this.time,this.relays.count,!!this.result||p.health<=0);
+  this.trail.step(sim,{x,z,radius},this.time,this.relays.count,!!this.result||p.health<=0,this.ally);
  }
  cueAlly(){
   if(!this.allyCueState()?.canCall)return false;
@@ -582,10 +587,12 @@ export class RoyaleMatch3D{
  snapshot(){
   const p=this.sim.player,ally=this.ally,opponentsRemaining=this.bots.filter(b=>b!==ally&&b.health>0).length;
   // An elimination can land between two match ticks, just before the runtime pauses.
-  if(this.result||p.health<=0)this.trail.step(this.sim,this.zone(),this.time,this.relays.count,true);
+  if(this.result||p.health<=0)this.trail.step(this.sim,this.zone(),this.time,this.relays.count,true,this.ally);
   return {trail:this.trail.view,relay:this.relays.view,relayCount:this.relays.count,relayShares:this.relays.shared,
    mode:this.mode,remaining:opponentsRemaining+Number(p.health>0)+Number(!!ally&&ally.health>0),
-   opponentsRemaining,ally:ally?{id:ally.id,health:ally.health,x:ally.x,z:ally.z}:null,allyCue:this.allyCueState(),
+   opponentsRemaining,ally:ally?{id:ally.id,health:ally.health,x:ally.x,z:ally.z,y:ally.y,
+    intent:ally.royaleIntent,effort:ally.royaleExertion,stamina:ally.royaleStamina,
+    blocked:ally.blocked>=2||!!ally.goal?.resting&&ally.goal.type==='buddy'}:null,allyCue:this.allyCueState(),
    result:this.result,winnerId:this.winnerId,playerEliminated:p.health<=0,playerExit:this.playerExit,elapsed:this.time};
  }
 }

@@ -3,6 +3,14 @@ export const STRIDE_METERS=40;
 export const SECOND_WIND=35;
 const SAMPLE_SECONDS=.6;
 const outside=(p,zone)=>Math.hypot(p.x-zone.x,p.z-zone.z)>zone.radius;
+const partnerFrame=(sim,ally,prior,dt)=>{
+ if(!ally)return null;
+ const {x,y,z,health}=ally;
+ const together=health>0&&sim.player.health>0&&sim.body?.grounded&&!vehicle(sim.player)&&
+  Math.hypot(x-sim.player.x,z-sim.player.z)<=7&&Math.abs(y-sim.body.y)<1.2;
+ return Object.freeze({x,z,health:Math.max(0,Math.ceil(health)),together:!!together,
+  breakBefore:!!prior&&Math.hypot(prior.x-x,prior.z-z)>dt*8+.1});
+};
 const vehicle=p=>!!(p.carId||p.aircraftId);
 
 export class RoyaleTrail{
@@ -11,18 +19,22 @@ export class RoyaleTrail{
  #distance=0;
  #meters=0;
  #outsideSeconds=0;
+ #together=0;
+ #separatedAt=null;
  #usedAt=null;
  #view;
 
- constructor(sim,zone){
+ constructor(sim,zone,ally=null){
   const p=sim.player;
-  this.#last={x:p.x,z:p.z,time:0,outside:outside(p,zone),vehicle:vehicle(p),grounded:!!sim.body?.grounded,relays:0};
+  this.#last={x:p.x,z:p.z,time:0,outside:outside(p,zone),vehicle:vehicle(p),grounded:!!sim.body?.grounded,relays:0,partner:partnerFrame(sim,ally)};
+  if(ally&&!this.#last.partner.together)this.#separatedAt=0;
   this.#record(p,zone,'Touchdown',false);
  }
 
  #record(p,zone,event,breakBefore){
   const {time,x,z,outside,vehicle}=this.#last;
   this.#frames.push(Object.freeze({
+   ...(this.#last.partner?{partner:this.#last.partner,togetherSeconds:Math.floor(this.#together+1e-7)}:{}),
    time,x,z,outside,vehicle,breakBefore,event,health:Math.max(0,Math.ceil(p.health)),
    ringX:zone.x,ringZ:zone.z,radius:zone.radius,distance:Math.round(this.#distance),
   }));
@@ -30,7 +42,7 @@ export class RoyaleTrail{
 
  // Driven by the match clock. A fixed .12s minimum update and a 135s
  // round cap bound the trail, even with continuous zone edge crossings.
- step(sim,zone,time,relays,finished=false){
+ step(sim,zone,time,relays,finished=false,ally=null){
   const {player:p,body={}}=sim,prev=this.#last;
   const dt=time-prev.time;
   if(Object.isFrozen(this.#frames)||dt<0||(!finished&&dt===0))return;
@@ -55,8 +67,18 @@ export class RoyaleTrail{
     event='Second wind +'+SECOND_WIND;
    }
   }
-  this.#last={x:p.x,z:p.z,time,outside:away,vehicle:riding,grounded:body.grounded,relays};
-  if(finished||event||discontinuity||time-this.#frames.at(-1).time>=SAMPLE_SECONDS){
+  const partner=partnerFrame(sim,ally,prev.partner,dt);
+  if(partner&&prev.partner){
+   if(partner.health===0&&prev.partner.health>0)event||='Ally out';
+   if(!partner.together)this.#separatedAt??=time;
+   else{
+    if(prev.partner.together&&!partner.breakBefore&&!discontinuity)this.#together+=dt;
+    if(this.#separatedAt!==null&&time-this.#separatedAt>=2)event||='Together';
+    this.#separatedAt=null;
+   }
+  }
+  this.#last={x:p.x,z:p.z,time,outside:away,vehicle:riding,grounded:body.grounded,relays,partner};
+  if(finished||event||discontinuity||partner?.breakBefore||time-this.#frames.at(-1).time>=SAMPLE_SECONDS){
    this.#record(p,zone,finished?'Finish':event,discontinuity);
   }
   if(finished)Object.freeze(this.#frames);

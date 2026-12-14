@@ -8,6 +8,7 @@ import {RelayReadout} from './RelayReadout';
 import {RoyaleSprint,RoyaleTrailReview} from './RoyaleTrail';
 import {SECOND_WIND,STRIDE_METERS} from './royaleTrail.mjs';
 import {RoyaleMiniMap} from './RoyaleMiniMap';
+import {RoyaleDuo,RoyaleMapBreak} from './RoyaleDuo';
 import {CarriedWeaponHud} from '../CarriedWeaponHud';
 import {WEAPON_BY_ID} from '../shared/weapons.mjs';
 import {touchAction} from '../touchActions';
@@ -120,6 +121,8 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
  const player=view?.state.players.local,car=player?.carId;
  const graphicsError=view?.graphicsError;
  const activeMatch=started&&!!view?.royale&&!gameOver&&!view?.paused&&!view?.royaleReplay&&!graphicsError;
+ const map=view?.royaleZone&&player?{zone:view.royaleZone,player,roads:WORLD.roads,brief:view.royaleZoneBrief,
+  supply:view.royaleSupply,ally:view.royale?.ally,relay:view.royale?.relay}:undefined;
  const onFoot=!!(view?.royale&&player&&!car);
  const action=(id:string)=>view?.actions.find(a=>a.id===id&&a.visible);
  const primary=action(player?.weapon?'fire':'punch'), reload=action('reload');
@@ -128,7 +131,9 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
  return <main className={`tsc tsc-royale ${car?'is-driving':'is-on-foot'}${view?.settings.leftHanded?' is-left-handed':''}`} style={{'--action-size':`${view?.settings.buttonSize??54}px`,'--control-opacity':view?.settings.opacity??.85} as CSSProperties}
   aria-label="Tirana 27 · Battle Royale VS AI">
   <div ref={root} className="tsc-world"/>
-  <header className="tsc-header"><strong>TIRANA 27 <small>{`BATTLE ROYALE · ${matchMode.toUpperCase()} VS AI${view?.royaleWeather?` · ${view.royaleWeather.toUpperCase()}`:''}`}</small></strong><button type="button" onClick={onExit}>Leave match</button></header>
+  <header className="tsc-header"><strong>TIRANA 27 <small>{`BATTLE ROYALE · ${matchMode.toUpperCase()} VS AI${view?.royaleWeather?` · ${view.royaleWeather.toUpperCase()}`:''}`}</small></strong>
+   {activeMatch&&map&&<button type="button" aria-label="Pause and open map" onClick={()=>runtime.current?.pause()}>Map</button>}
+   <button type="button" onClick={onExit}>Leave match</button></header>
   {!view?.ready&&!error&&!graphicsError&&<div className="tsc-loading" role="status">{message}…</div>}
   {(error||graphicsError)&&<div className="tsc-error" role="alert">
    {graphicsError||error}
@@ -163,12 +168,11 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
    </span>}
    <label>HP {Math.ceil(player?.health??0)} <meter min={0} max={100} value={player?.health??0}/></label>
   </div>}
-  {activeMatch&&view?.royale?.allyCue&&<button type="button" className="tsc-royale-buddy-cue"
-    disabled={!view.royale.allyCue.canCall} onClick={()=>runtime.current?.action('royale-cue-ally')}>
-    {view.royale.allyCue.active?'ALLY FOLLOWING':view.royale.allyCue.cooldown>0?`COME HERE · ${Math.ceil(view.royale.allyCue.cooldown)}s`:'COME HERE'}
-  </button>}
-  {activeMatch&&view?.royaleZone&&player&&<aside className="tsc-royale-info-rail" aria-label="Zone and supplies">
-   <RoyaleMiniMap zone={view.royaleZone} brief={view.royaleZoneBrief} player={player} roads={WORLD.roads} supply={view.royaleSupply} ally={view.royale?.ally} relay={view.royale?.relay}/>
+  {activeMatch&&player&&view?.royale?.ally&&view.royale.allyCue&&<RoyaleDuo
+    player={{x:player.x,z:player.z,y:view.body.y}} ally={view.royale.ally} signal={view.royale.allyCue}
+    call={()=>runtime.current?.action('royale-cue-ally')}/>}
+  {activeMatch&&map&&view&&player&&<aside className="tsc-royale-info-rail" aria-label="Zone and supplies">
+   <RoyaleMiniMap {...map}/>
    {view.royale?.relay&&<RelayReadout relay={view.royale.relay} player={player} driving={!!car}/>}
   {view?.royaleSupply&&<div className={`tsc-royale-supply ${view.royaleSupply.kind==='bonus'?'is-bonus':''}`}>
    {view.royaleSupply.canClaim?<button type="button" onClick={()=>runtime.current?.action('royale-supply')}>{view.royaleSupply.kind==='roof'?'OPEN ROOFTOP MEDKIT':view.royaleSupply.cache==='gear'?'OPEN GEAR + MEDS':'OPEN MEDICAL SUPPLY'}</button>:
@@ -209,7 +213,9 @@ export default function RoyaleCityPreview({onExit}:{onExit:()=>void}){
   {view?.royaleGlide&&!view.paused&&!graphicsError&&<aside className="tsc-royale-glide" aria-label="Parachute controls">
    <strong>{view.royaleGlide.altitude} m</strong> · One hand steers · Hold both to slow down
   </aside>}
-  {started&&view?.paused&&!view.insertion&&!gameOver&&!graphicsError&&<div className="tsc-loading"><button type="button" onClick={()=>runtime.current?.resume()}>Resume</button></div>}
+  {started&&view?.paused&&!view.insertion&&!gameOver&&!graphicsError&&(map&&view.royale?
+   <RoyaleMapBreak map={map} ally={view.royale.ally} signal={view.royale.allyCue} y={view.body.y} resume={()=>runtime.current?.resume()}/>:
+   <div className="tsc-loading"><button type="button" onClick={()=>runtime.current?.resume()}>Resume</button></div>)}
   {gameOver&&!graphicsError&&view?.royaleReplay&&<div className="tsc-royale-replay" aria-label="Elimination replay">
    <p role="status">REPLAY · OPPONENT VIEW</p>
    {view.royaleReplay.impact&&<i className="tsc-royale-replay-impact" aria-hidden="true"/>}

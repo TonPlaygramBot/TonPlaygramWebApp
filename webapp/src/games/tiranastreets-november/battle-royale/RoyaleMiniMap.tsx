@@ -6,21 +6,26 @@ import {buildRoyaleMiniMapRoads,projectRoyaleMiniMap,royaleMapFrame} from './roy
 
 const compass=['N','NE','E','SE','S','SW','W','NW'];
 const bearing=(degrees:number)=>compass[(Math.round(degrees/45)+8)%8];
-type Props={
+export type RoyaleMapProps={
+ scale?:'street'|'round';
  zone:{x:number;z:number;radius:number;anchorX?:number;anchorZ?:number};
  supply?:RoyaleSupplyView;
  brief?:RoyaleZoneBrief;
  relay?:RoyaleRelayView|null;
  ally?:{x:number;z:number;health:number}|null;
  player:{x:number;z:number;heading:number};
- roads:Parameters<typeof buildRoyaleMiniMapRoads>[0];
+ roads:readonly (Parameters<typeof buildRoyaleMiniMapRoads>[0][number]&{name?:string;bridge?:boolean})[];
 };
 
-export function RoyaleMiniMap({zone,player,roads,supply,ally,brief,relay}:Props){
- const x=zone.anchorX??zone.x,z=zone.anchorZ??zone.z;
- // The road layer depends only on the match anchor, not player or zone animation.
- const paths=useMemo(()=>buildRoyaleMiniMapRoads(roads,{x,z}),[roads,x,z]);
- const frame=royaleMapFrame(zone,player);
+export function RoyaleMiniMap({zone,player,roads,supply,ally,brief,relay,scale}:RoyaleMapProps){
+ const street=scale==='street';
+ const x=street?player.x:zone.anchorX??zone.x,z=street?player.z:zone.anchorZ??zone.z;
+ // Manual scales live only in pause. Rebuild cached paths around Turi for
+ // street view, even when the player walked beyond the touchdown map.
+ const expanded=!!scale;
+ const paths=useMemo(()=>buildRoyaleMiniMapRoads(roads,{x,z},146,expanded),[roads,x,z,expanded]);
+ const zoom=street?4:1;
+ const frame=scale?{x,z,zoom,roadX:60*(1-zoom),roadY:60*(1-zoom)}:royaleMapFrame(zone,player);
  const marker=projectRoyaleMiniMap(player,zone,frame);
  const beacon=relay&&!relay.claimed?projectRoyaleMiniMap({...relay,heading:0},zone,frame):null;
  const cutoff=brief?.cutoff;
@@ -43,6 +48,7 @@ export function RoyaleMiniMap({zone,player,roads,supply,ally,brief,relay}:Props)
   <svg viewBox="0 0 120 120" aria-hidden="true">
    <rect width="120" height="120" fill="#13272c"/>
    <g transform={`translate(${frame.roadX} ${frame.roadY}) scale(${frame.zoom})`}>
+   {paths.footpaths&&<path vectorEffect="non-scaling-stroke" d={paths.footpaths} stroke="#618071" strokeWidth=".7" strokeDasharray="2 2" fill="none"/>}
    <path vectorEffect="non-scaling-stroke" d={paths.local} stroke="#547077" strokeWidth=".8" fill="none"/>
    <path vectorEffect="non-scaling-stroke" d={paths.major} stroke="#8ca8a6" strokeWidth="1.3" fill="none"/>
    </g>
@@ -59,7 +65,14 @@ export function RoyaleMiniMap({zone,player,roads,supply,ally,brief,relay}:Props)
     {!endpoint.offMap&&<circle cx={endpoint.x} cy={endpoint.y} r="3.4" fill="#19232a" stroke="#ffce88" strokeWidth="1.6"/>}
    </g>}
    {cache&&<path transform={`translate(${cache.x} ${cache.y})`} d="M0-5 5 0 0 5-5 0Z" fill={supply?.status==='ready'?cacheTint:'#27383d'} stroke={cacheTint} strokeWidth="1.4"/>}
-   {teammate&&<circle cx={teammate.x} cy={teammate.y} r="3.5" fill="#91e7ff" stroke="#153d55" strokeWidth="1"/>}
+   {teammate&&Math.hypot(teammate.x-marker.x,teammate.y-marker.y)<6?
+    <circle cx={marker.x} cy={marker.y} r="6.1" fill="none" stroke="#91e7ff" strokeWidth="1.4"/>:
+    teammate&&<circle cx={teammate.x} cy={teammate.y} r="3.5" fill={teammate.offMap?'#153d55':'#91e7ff'} stroke={teammate.offMap?'#91e7ff':'#153d55'} strokeWidth="1"/>}
+   {expanded&&<g transform="translate(3 103)" fill="#effdf8">
+    <rect width="30" height="15" rx="1.5" fill="#10232e" opacity=".9"/>
+    <path d={'M2 10v2h'+(60/146*zoom*(street?15:60))+'v-2'} stroke="#fff" strokeWidth=".7" fill="none"/>
+    <text x="15" y="8" textAnchor="middle" fontSize="5.5">{street?'15 m':'60 m'}</text>
+   </g>}
    <g transform={`translate(${marker.x} ${marker.y}) rotate(${marker.heading})`}>
     <path d="M0-5 4 4 0 2-4 4Z" fill={marker.offMap?'#ffbc72':'#fff'} stroke="#0d2026" strokeWidth="1"/>
    </g>
