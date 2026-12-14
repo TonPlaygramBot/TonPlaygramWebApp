@@ -1,3 +1,4 @@
+import {uploadRetailBatch} from './retailBatches';
 import * as T from 'three';
 import type {WindowPlan} from './shopWindows.mjs';
 import {doorHours,schedules} from './shopHours';
@@ -107,7 +108,7 @@ export class ShopLettering{
       }
     }
     mesh.visible=!this.dead && mesh.count>0 && !!mesh.material.map;
-    if(mesh.visible)mesh.instanceMatrix.needsUpdate=this.atlas.needsUpdate=true;
+    if(mesh.visible)uploadRetailBatch(mesh,this.atlas);
   }
   dispose(){
     if(this.dead)return;

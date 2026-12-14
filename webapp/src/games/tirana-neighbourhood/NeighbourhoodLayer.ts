@@ -1,3 +1,4 @@
+import {uploadRetailBatch} from '../tirana-street-life/retailBatches';
 import {reviewedRetailSites} from '../tirana-street-life/reviewedRetailSites.mjs';
 import {ShopAwnings,cafeFascia,finishCafeArms} from '../tirana-street-life/ShopAwnings';
 import {cafeKitCover} from '../tirana-street-life/awningPlan';
@@ -125,7 +126,7 @@ export class NeighbourhoodLayer {
    if(Math.hypot(p[0]-viewer.x,p[1]-viewer.z)<(hero.asset==='grand'?(battery?200:350):COMPLETED_BUILDING_IDS.has(hero.id)?(battery?120:240):1000))this.request(hero.asset,hero);
   }
   for(const [id,h] of this.heroes){h.object.visible=Math.hypot(h.x-viewer.x,h.z-viewer.z)<(id==='548100908'?(battery?240:420):(battery?720:1100));const fallback=this.mapped.heroFallbacks.get(id);if(fallback)fallback.visible=!h.object.visible;}
-  const sites=this.near(viewer,battery?100:185,battery?24:48).filter(s=>!['greengrocer','supermarket','convenience','marketplace'].includes(s.shop||s.kind));
+  const sites=this.near(viewer,battery?100:185,battery?24:48).filter(s=>!s.wallPlaque&&!['greengrocer','supermarket','convenience','marketplace'].includes(s.shop||s.kind));
   for(const site of sites)if(KIT_IDS.includes(site.model))this.request(site.model);
   this.kits.forEach(meshes=>meshes.forEach(mesh=>mesh.count=0));
   this.covers?.begin();
@@ -134,13 +135,13 @@ export class NeighbourhoodLayer {
    if(site.model==='cafe')this.covers?.add([cafeKitCover(site.id)],this.dummy.matrix);
    for(const mesh of meshes)if(mesh.count<48)mesh.setMatrixAt(mesh.count++,this.dummy.matrix);
   }
-  this.kits.forEach(meshes=>meshes.forEach(mesh=>mesh.instanceMatrix.needsUpdate=true));
+  this.kits.forEach(meshes=>meshes.forEach(mesh=>uploadRetailBatch(mesh)));
   this.covers?.end();
   this.labels.update(seconds,viewer,battery,true,this.kits);
  }
  setRetailTime(hour:number,weekday:number){this.labels.setRetailTime(hour,weekday);}
  setNightRetail(){this.labels.setNightRetail();}
  retire(){this.dead=true;this.labels.retire();this.oldTown.retire();}
- dispose(){if(this.disposed)return;this.disposed=true;this.retire();this.labels.dispose();this.covers?.dispose();this.mapped.dispose();this.parkFurniture.dispose();this.oldTown.dispose();this.geometries.forEach(g=>g.dispose());this.materials.forEach(m=>m.dispose());new Set(this.textures.values()).forEach(t=>t.dispose());this.group.clear();this.group.removeFromParent();}
+ dispose(){if(this.disposed)return;this.disposed=true;this.retire();this.labels.dispose();this.covers?.dispose();this.kits.forEach(meshes=>meshes.forEach(mesh=>mesh.dispose()));this.kits.clear();this.mapped.dispose();this.parkFurniture.dispose();this.oldTown.dispose();this.geometries.forEach(g=>g.dispose());this.materials.forEach(m=>m.dispose());new Set(this.textures.values()).forEach(t=>t.dispose());this.group.clear();this.group.removeFromParent();}
 }
 function disposeLoaded(root:T.Object3D){const textures=new Set<T.Texture>();root.traverse(o=>{if(!(o instanceof T.Mesh))return;o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material]){for(const v of Object.values(m))if(v instanceof T.Texture)textures.add(v);m.dispose();}});textures.forEach(t=>t.dispose());}

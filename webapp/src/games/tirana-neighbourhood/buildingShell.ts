@@ -11,8 +11,15 @@ import {resolveExterior,sourceBuildingColour,windowRows} from './buildingAppeara
 import {housingProfile} from '../tirana-east/housingCore.mjs';
 import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
 import {wallWindowProjection,windowVertex} from './wallWindows.mjs';
+// A district batch shares roof vertices inside each ring and four vertices
+// per planar wall only. Corners, courtyard sides, split floors and material
+// transitions remain separate so no normal or pane can bleed across them.
+export type ShellBatch={indices:number[];normals:number[];uv:number[]};
+const short=(v:number)=>Math.round(32767*v);
+const channel=(v:number)=>Math.round(65535*v);
+
 /** Direct footprint walls/roofs: no extrusion objects, window planes or trim boxes. */
-export function appendBuildingShell(b:any,positions:number[],colors:number[],facades?:number[],windows?:number[],partyWalls?:PartyWalls){
+export function appendBuildingShell(b:any,positions:number[],colors:number[],facades?:number[],windows?:number[],partyWalls?:PartyWalls,batch?:ShellBatch){
  b=resolveExterior(b);
  const outer=b.p.map((p:number[])=>new T.Vector2(p[0],p[1]));
  const holes=(b.holes||[]).map((ring:number[][])=>ring.map(p=>new T.Vector2(p[0],p[1])));
@@ -33,11 +40,23 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
   if(windows)windows.push(...bays);
   positions.push(...a,...c,...d);for(let i=0;i<3;i++)colors.push(color.r*shade,color.g*shade,color.b*shade);
  };
- for(const face of faces){
-  const [a,c,d]=face.map(i=>points[i]);
-  if((c.x-a.x)*(d.y-a.y)-(c.y-a.y)*(d.x-a.x)>0)triangle([a.x,high,a.y],[d.x,high,d.y],[c.x,high,c.y],.72,roofFacade);
+ const roofStart=positions.length/3;
+ if(batch){
+  const r=channel(roofColor.r*.72),g=channel(roofColor.g*.72),b=channel(roofColor.b*.72);
+  for(const point of points){
+   positions.push(point.x,high,point.y);colors.push(r,g,b);
+   batch.normals.push(0,32767,0);batch.uv.push(point.x/4,point.y/4);
+   facades?.push(roofFacade);windows?.push(0,0,0,0);
+  }
+ }
+ for(const [i,j,k] of faces){
+  const a=points[i],c=points[j],d=points[k];
+  const flip=(c.x-a.x)*(d.y-a.y)-(c.y-a.y)*(d.x-a.x)>0;
+  if(batch)batch.indices.push(roofStart+i,roofStart+(flip?k:j),roofStart+(flip?j:k));
+  else if(flip)triangle([a.x,high,a.y],[d.x,high,d.y],[c.x,high,c.y],.72,roofFacade);
   else triangle([a.x,high,a.y],[c.x,high,c.y],[d.x,high,d.y],.72,roofFacade);
  }
+ const red=channel(wallColor.r*.95),green=channel(wallColor.g*.95),blue=channel(wallColor.b*.95);
  for(const [index,ring] of [b.p,...(b.holes||[])].entries()){
   const area=ring.reduce((n:number,a:number[],i:number)=>{const c=ring[(i+1)%ring.length];return n+a[0]*c[1]-c[0]*a[1];},0);
   const reverse=(area>0)===(index===0);
@@ -45,29 +64,57 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
    const a=ring[i],c=ring[(i+1)%ring.length];
    const other=index===0&&rows.length?partyWalls?.get(a):undefined;
    const first=other?firstExposedRow(rows,coveredTo(other,base)):0;
-   const span=first<rows.length?wallWindowProjection(b,rows,Math.hypot(c[0]-a[0],c[1]-a[1]),character,true,true):null;
+   const dx=c[0]-a[0],dz=c[1]-a[1],length=Math.hypot(dx,dz);
+   const span=first<rows.length?wallWindowProjection(b,rows,length,character,true,true):null;
    // Keep the original projection and floor indices above the neighbour.
    // Split only partially covered walls, at the inter-storey boundary.
    const split=span&&first ? base+(rows[first-1].y+rows[first].y)*.5 : low;
+   const uv=span?[windowVertex(span,0,split-base),windowVertex(span,1,split-base),
+    windowVertex(span,1,high-base),windowVertex(span,0,high-base)]:null;
+   // Keep the same four normalized shorts per vertex for projected panes.
+   if(span&&uv)for(const vertex of uv)vertex[2]=Math.min(127,span.max)*512+finish;
+   const facade=wallFacade+(span&&index===0 ? articulated : 0);
+   if(batch){
+    const inv=(reverse?1:-1)/(length||1),nx=dz*inv,nz=-dx*inv;
+    const u=(-nz*a[0]+nx*a[1])/4,v=(-nz*c[0]+nx*c[1])/4;
+    const sx=short(nx),sz=short(nz);
+    for(let strip=split>low?0:1;strip<2;strip++){
+     const index=positions.length/3,bottom=strip?split:low,top=strip?high:split;
+     positions.push(a[0],bottom,a[1],c[0],bottom,c[1],c[0],top,c[1],a[0],top,a[1]);
+     batch.uv.push(u,bottom/4,v,bottom/4,v,top/4,u,top/4);
+     for(let j=0;j<4;j++){
+      batch.normals.push(sx,0,sz);colors.push(red,green,blue);facades?.push(strip?facade:wallFacade);
+      if(windows){
+       if(uv&&strip)windows.push(...uv[j]);
+       else windows.push(0,0,0,0);
+      }
+     }
+     if(reverse)batch.indices.push(index,index+2,index+1,index,index+3,index+2);
+     else batch.indices.push(index,index+1,index+2,index,index+2,index+3);
+    }
+    continue;
+   }
    const v=[[a[0],split,a[1]],[c[0],split,c[1]],[c[0],high,c[1]],[a[0],high,a[1]]];
    const order=reverse?[[0,2,1],[0,3,2]]:[[0,1,2],[0,2,3]];
    if(split>low){
     const blank=[[a[0],low,a[1]],[c[0],low,c[1]],v[1],v[0]];
     for(const [i,j,k] of order)triangle(blank[i],blank[j],blank[k],.95,wallFacade,wallColor);
    }
-   const uv=span?v.map((point,j)=>windowVertex(span,j===1||j===2?1:0,point[1]-base)):null;
-   // Row count fits in seven bits. Use the spare low bits for a stable
-   // finish, keeping the same four normalized shorts per shell vertex.
-   if(span&&uv)for(const vertex of uv)vertex[2]=Math.min(127,span.max)*512+finish;
-   const facade=wallFacade+(span&&index===0 ? articulated : 0);
-   for(const face of order)triangle(v[face[0]],v[face[1]],v[face[2]],.95,facade,wallColor,uv?[...uv[face[0]],...uv[face[1]],...uv[face[2]]]:undefined);
+   for(const [i,j,k] of order)triangle(v[i],v[j],v[k],.95,facade,wallColor,uv?[...uv[i],...uv[j],...uv[k]]:undefined);
   }
  }
 }
-export function shellGeometry(positions:number[],colors:number[],facades?:number[],windows?:number[]){
- const geo=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(positions,3)).setAttribute('color',new T.Float32BufferAttribute(colors,3));
+export function shellGeometry(positions:number[],colors:number[],facades?:number[],windows?:number[],batch?:ShellBatch){
+ const geo=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(positions,3)).setAttribute('color',batch?new T.Uint16BufferAttribute(colors,3,true):new T.Float32BufferAttribute(colors,3));
  if(facades)geo.setAttribute('cityFacadeClass',new T.Uint8BufferAttribute(facades,1));
  if(windows)geo.setAttribute('cityWindow',new T.Uint16BufferAttribute(windows,4,true));
+ if(batch){
+  geo.setIndex(batch.indices);
+  geo.setAttribute('normal',new T.Int16BufferAttribute(batch.normals,3,true));
+  geo.setAttribute('uv',new T.Float32BufferAttribute(batch.uv,2));
+  geo.computeBoundingSphere();
+  return geo;
+ }
  geo.computeVertexNormals();const p=geo.getAttribute('position'),n=geo.getAttribute('normal'),uv=new Float32Array(p.count*2);
  // Match the actual tangent even along oblique or courtyard walls.
  for(let i=0;i<p.count;i++){

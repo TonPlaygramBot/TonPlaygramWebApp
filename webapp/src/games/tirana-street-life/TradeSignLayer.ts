@@ -1,3 +1,4 @@
+import {uploadRetailBatch} from './retailBatches';
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {TRADE_SIGN_LIMIT} from './tradeSignStyle.mjs';
@@ -87,7 +88,7 @@ export class TradeSignLayer {
   }
   this.counts[sign.kind]=n+1;return true;
  }
- end(){for(const {mesh} of this.batches){mesh.visible=mesh.count>0;mesh.instanceMatrix.needsUpdate=true;}}
+ end(){for(const {mesh} of this.batches){uploadRetailBatch(mesh);}}
  dispose(){
   this.dead=true;this.group.removeFromParent();
   this.batches.forEach(x=>x.mesh.dispose());this.batches=[];

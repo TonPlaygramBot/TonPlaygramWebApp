@@ -11,7 +11,7 @@ import {buildingGround} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
 import {CellWorkQueue} from './cellWorkQueue.mjs';
 import {sourceSurfaceClass,installFacadePhotomaterials} from './facadePhotomaterials';
-import {appendBuildingShell,shellGeometry} from './buildingShell';
+import {appendBuildingShell,shellGeometry,type ShellBatch} from './buildingShell';
 import {allRoof,resolveExterior,sourceBuildingColour,windowRows,taggedRoofColour} from './buildingAppearance';
 import {gorenjeBalconyParts} from './gorenjeBalconyParts.mjs';
 import {regionalWindowBayDimensions,regionalWindowHeight} from './wallWindows.mjs';
@@ -19,15 +19,79 @@ import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
 import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {surfaceGeometry} from '../tirana-environment/riverGeometry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
+import {facadeEdges,type FacadeEdge} from '../tirana-city-source/sourceCore.mjs';
 import {reviewedBuildingHeight} from '../tirana-city-source/reviewedBuildingHeights.mjs';
 import {OBSERVED_HEIGHTS} from '../tirana-city-source/neighbourhoodProfiles.mjs';
 import {AGED_HOUSING_IDS} from '../tirana-city-source/housingRegistry.mjs';
 type Bucket={x:number;z:number;buildings:any[];root?:T.Group;detail?:T.Group;used:number};
-type Footprint={building:any;bounds:number[]};
+type Footprint={building:any;bounds:number[];order:number};
 type District={key:string;buildings:Footprint[];bounds:number[];root?:T.Group;ready?:boolean;used:number};
 const SHELL_RADIUS=2200, RETAIN_RADIUS=2700, DISTRICT_CACHE=64;
 const distanceToBounds=(viewer:{x:number;z:number},b:number[])=>Math.hypot(Math.max(b[0]-viewer.x,0,viewer.x-b[2]),Math.max(b[1]-viewer.z,0,viewer.z-b[3]));
+
+// Interleave six local cell bits per axis for compact, camera-independent
+// groups. Using distance alone formed rings with huge culling spheres.
+function spread(value:number){
+ let v=Math.floor(value/15)&63;
+ v=(v|(v<<4))&0x0f0f;
+ v=(v|(v<<2))&0x3333;
+ return (v|(v<<1))&0x5555;
+}
+function shellOrder(district:District,viewer:{x:number;z:number}){
+ const list=district.buildings.map(({building,bounds,order})=>({building,order,distance:distanceToBounds(viewer,bounds)}))
+  .sort((a,b)=>a.distance-b.distance);
+ // Publish the same closest 128 right away. Preserve draw and work budgets.
+ if(list.length<=256)return list;
+ const rest=list.splice(128).sort((a,b)=>a.order-b.order);
+ const groups:{start:number;distance:number}[]=[];
+ for(let i=0;i<rest.length;i+=128){
+  let distance=Infinity;
+  for(let k=i;k<Math.min(i+128,rest.length);k++)distance=Math.min(distance,rest[k].distance);
+  groups.push({start:i,distance});
+ }
+ // Keep the short tail last so no two spatial clusters share a draw.
+ const tail=rest.length%128?groups.pop():undefined;
+ groups.sort((a,b)=>a.distance-b.distance);
+ if(tail)groups.push(tail);
+ for(const {start} of groups)for(let i=start;i<Math.min(start+128,rest.length);i++)list.push(rest[i]);
+ return list;
+}
+
+// Direct-mode bay geometry also serves non-streamed consumers. The district
+// pass shares the two repeated corners without changing UVs or triangle order.
+const indexedPane=[[-1,1,0,1],[-1,-1,0,0],[1,1,1,1],[1,-1,1,0]];
+const expandedPane=[0,1,2,1,3,2].map(i=>indexedPane[i]);
+
+// Same six faces as BoxGeometry, evaluated in the wall's local frame. Use
+// metric concrete coordinates instead of stretching one tile across a block.
+function copingTemplate(){
+ const box=new T.BoxGeometry(1,1,1),flat=box.toNonIndexed();
+ const points=flat.getAttribute('position'),normals=flat.getAttribute('normal');
+ const vertices=Array.from({length:points.count},(_,i)=>({
+  x:points.getX(i),y:points.getY(i),z:points.getZ(i),
+  nx:normals.getX(i),ny:normals.getY(i),nz:normals.getZ(i)
+ }));
+ box.dispose();flat.dispose();
+ return vertices;
+}
+let copingCorners:ReturnType<typeof copingTemplate>|undefined;
+function appendCoping(e:FacadeEdge,top:number,p:number[],n:number[],uv:number[]){
+ const template=copingCorners??=copingTemplate();
+ for(const v of template){
+  const x=e.length*v.x,y=.32*v.y,z=.18*v.z;
+  p.push(e.x+e.ux*x-e.uz*z,top+.16+y,e.z+e.uz*x+e.ux*z);
+  n.push(e.ux*v.nx-e.uz*v.nz,v.ny,e.uz*v.nx+e.ux*v.nz);
+  uv.push(v.nx?z/3:x/3,v.ny?z/3:y/3);
+ }
+}
+
+function combine(parts:T.BufferGeometry[]){
+ if(parts.length===1)return parts[0];
+ const geometry=mergeGeometries(parts,false);
+ for(const part of parts)part.dispose();
+ if(!geometry)throw Error('Mapped building cell merge failed');
+ return geometry;
+}
 
 /** Render nearby, complete footprints before their ornament. Indexing the map
  * must not allocate/triangulate the whole region before the first frame. */
@@ -61,22 +125,23 @@ export class MappedBuildingCells {
   this.partyWalls=indexPartyWalls(mapped);
   for(const b of buildings)if(DEDICATED_ACCESS_BUILDING_IDS.has(String(b.id))){const accessShell=this.build([b]);accessShell.userData.osmWay=String(b.id);accessShell.name='Accessible mapped shell: '+b.id;this.dedicatedRoots.push(accessShell);this.group.add(accessShell);}
   const map=new Map<string,Bucket>();
-  for(const b of mapped){
-   const x=Math.floor(b.p.reduce((s:number,p:number[])=>s+p[0]/b.p.length,0)/240)*240+120;
-   const z=Math.floor(b.p.reduce((s:number,p:number[])=>s+p[1]/b.p.length,0)/240)*240+120,key=`${x}:${z}`;
-   if(!map.has(key))map.set(key,{x,z,buildings:[],used:0});map.get(key)!.buildings.push(b);
-  }
   const districts=new Map<string,District>();
   for(const b of mapped){
-   const x=b.p.reduce((sum:number,p:number[])=>sum+p[0]/b.p.length,0),z=b.p.reduce((sum:number,p:number[])=>sum+p[1]/b.p.length,0);
-   const key=`${Math.floor(x/960)}:${Math.floor(z/960)}`;
+   const bounds=[Infinity,Infinity,-Infinity,-Infinity];
+   let x=0,z=0;
+   for(const p of b.p){
+    x+=p[0]/b.p.length;z+=p[1]/b.p.length;
+    bounds[0]=Math.min(bounds[0],p[0]);bounds[1]=Math.min(bounds[1],p[1]);
+    bounds[2]=Math.max(bounds[2],p[0]);bounds[3]=Math.max(bounds[3],p[1]);
+   }
+   const bx=Math.floor(x/240)*240+120,bz=Math.floor(z/240)*240+120,cell=bx+':'+bz;
+   if(!map.has(cell))map.set(cell,{x:bx,z:bz,buildings:[],used:0});map.get(cell)!.buildings.push(b);
+   const key=Math.floor(x/960)+':'+Math.floor(z/960);
    if(!districts.has(key))districts.set(key,{key,buildings:[],used:0,bounds:[Infinity,Infinity,-Infinity,-Infinity]});
    const d=districts.get(key)!;
-   const bounds=[Infinity,Infinity,-Infinity,-Infinity];
-   for(const p of b.p){bounds[0]=Math.min(bounds[0],p[0]);bounds[1]=Math.min(bounds[1],p[1]);bounds[2]=Math.max(bounds[2],p[0]);bounds[3]=Math.max(bounds[3],p[1]);}
    d.bounds[0]=Math.min(d.bounds[0],bounds[0]);d.bounds[1]=Math.min(d.bounds[1],bounds[1]);
    d.bounds[2]=Math.max(d.bounds[2],bounds[2]);d.bounds[3]=Math.max(d.bounds[3],bounds[3]);
-   d.buildings.push({building:b,bounds});
+   d.buildings.push({building:b,bounds,order:spread(x)|(spread(z)<<1)});
   }
   this.districts=[...districts.values()];
   this.lookup=map;this.buckets=[...map.values()];this.group.name='Tirana:streamed-building-cells';
@@ -86,19 +151,19 @@ export class MappedBuildingCells {
   const root=new T.Group();root.name=`Mapped block silhouettes ${d.key}`;
   // Freeze the anchor per job: changing camera position must not reorder or
   // duplicate an in-progress batch. Never split the polygon or its courtyard.
-  const viewer=this.viewer;
-  const footprints=d.buildings.map(({building,bounds})=>({building,distance:distanceToBounds(viewer,bounds)}))
-   .sort((a,b)=>a.distance-b.distance);
+  const footprints=shellOrder(d,this.viewer);
   try{
    // Same maximum geometry size and completed draw count as before. Publish
    // each finished batch now, rather than leaving the whole district empty
    // until its farthest buildings finish generating.
    for(let start=0;start<footprints.length;start+=128){
     const positions:number[]=[],colors:number[]=[],facades=this.photoFacades?[]:undefined,windows=this.photoFacades?[]:undefined;
+    // Keep isolated singletons on the direct path.
+    const batch:ShellBatch|undefined=footprints.length-start>1?{indices:[],normals:[],uv:[]}:undefined;
     for(let i=start;i<Math.min(start+128,footprints.length);i++){
-     appendBuildingShell(footprints[i].building,positions,colors,facades,windows,this.partyWalls);if((i-start)%8===7)yield;
+     appendBuildingShell(footprints[i].building,positions,colors,facades,windows,this.partyWalls,batch);if((i-start)%8===7)yield;
     }
-    const mesh=new T.Mesh(shellGeometry(positions,colors,facades,windows),this.wall);mesh.receiveShadow=true;root.add(mesh);
+    const mesh=new T.Mesh(shellGeometry(positions,colors,facades,windows,batch),this.wall);mesh.receiveShadow=true;root.add(mesh);
     if(!d.root){d.root=root;root.visible=this.selectedDistricts.has(d);this.group.add(root);this.districtCache.add(d);}
     yield;
    }
@@ -122,9 +187,11 @@ export class MappedBuildingCells {
   while(this.districtCache.size>DISTRICT_CACHE&&stale.length)this.releaseDistrict(stale.shift()!);
  }
  private releaseDistrict(d:District){if(d.root)this.release(d.root);d.root=undefined;d.ready=false;this.districtCache.delete(d);}
- build(buildings:any[],detailOnly=false){
+ build(buildings:any[],detailOnly=false,indexGlass=false){
   const group=new T.Group(),shells:T.BufferGeometry[]=[],windows:T.BufferGeometry[]=[],roofs:T.BufferGeometry[]=[],balconyTrim:T.BufferGeometry[]=[];
   const siteParts:T.BufferGeometry[]=[];
+  const copingPositions:number[]=[],copingNormals:number[]=[],copingUvs:number[]=[];
+  const indices:number[]=[],pane=indexGlass?indexedPane:expandedPane;
   const windowPositions:number[]=[],windowNormals:number[]=[],windowUvs:number[]=[],bayCodes:number[]=[];
   for(const source of buildings){
    const original=resolveExterior(source);
@@ -168,18 +235,18 @@ export class MappedBuildingCells {
    }
    const coping=this.photoFacades && upperWallEligible(original);
    const shapeTag=b.tags?.['roof:shape']||b.roofShape;
-   if(!shapeTag||shapeTag==='flat')for(const edge of facadeEdges(b.p)){
+   const edges=facadeEdges(b.p);
+   if(!shapeTag||shapeTag==='flat')for(const edge of edges){
      if(edge.length<1||coveredTo(this.partyWalls.get(edge.a),base)>=original.h-.02)continue;
      if(coping){roofs.push(parapetTrim(edge,b.h));continue;}
-     const trim=new T.BoxGeometry(edge.length,.32,.18).rotateY(-Math.atan2(edge.uz,edge.ux)).translate((edge.a[0]+edge.b[0])/2,b.h+.16,(edge.a[1]+edge.b[1])/2).toNonIndexed();
-     roofs.push(trim);
+     appendCoping(edge,b.h,copingPositions,copingNormals,copingUvs);
    }
    if(housingProfile(b)||this.aged&&AGED_HOUSING_IDS.has(String(b.id)))continue;
    const character=cityFacadeCharacter(original);
    const storeys=windowRows(original);
    const finish=this.photoFacades ? facadeFinish(original,character,storeys[0]) || lowRiseFinish(original,storeys) : 0;
    const street=coping && storeys.length>1 && (finish&16) && streetLevelFit(original);
-   for(const edge of facadeEdges(b.p)){
+   for(const edge of edges){
     for(const part of gorenjeBalconyParts(original,edge,storeys)){
      const box=new T.BoxGeometry(part.w,part.h,part.d);
      const trim=box.toNonIndexed();box.dispose();
@@ -196,25 +263,32 @@ export class MappedBuildingCells {
      const u=(j+.5)*edge.length/columns;
      const x=edge.a[0]+edge.ux*u+edge.nx*.055,z=edge.a[1]+edge.uz*u+edge.nz*.055,y=base+row.y,halfW=glassWidth/2,halfH=regionalWindowHeight(row.height,character)/2;
      // One buffer for the cell, instead of a geometry and merge per window.
-     for(const [sx,sy,tu,tv] of [[-1,1,0,1],[-1,-1,0,0],[1,1,1,1],[-1,-1,0,0],[1,-1,1,0],[1,1,1,1]]){
+     if(indexGlass){
+      const k=bayCodes.length;
+      indices.push(k,k+1,k+2,k+1,k+3,k+2);
+     }
+     for(const [sx,sy,tu,tv] of pane){
        windowPositions.push(x+edge.nz*sx*halfW,y+sy*halfH,z-edge.nx*sx*halfW);
        windowNormals.push(edge.nx,0,edge.nz);windowUvs.push(tu,tv);bayCodes.push(code);
      }
     }
    }
   }
-  if(windowPositions.length)windows.push(new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(windowPositions,3)).setAttribute('normal',new T.Float32BufferAttribute(windowNormals,3)).setAttribute('uv',new T.Uint8BufferAttribute(windowUvs,2)).setAttribute('cityBay',new T.Uint8BufferAttribute(bayCodes,1)));
+  if(copingPositions.length)roofs.push(new T.BufferGeometry()
+   .setAttribute('position',new T.Float32BufferAttribute(copingPositions,3))
+   .setAttribute('normal',new T.Float32BufferAttribute(copingNormals,3))
+   .setAttribute('uv',new T.Float32BufferAttribute(copingUvs,2)));
+  if(windowPositions.length)windows.push(new T.BufferGeometry().setIndex(indexGlass?indices:null).setAttribute('position',new T.Float32BufferAttribute(windowPositions,3)).setAttribute('normal',new T.Float32BufferAttribute(windowNormals,3)).setAttribute('uv',new T.Uint8BufferAttribute(windowUvs,2)).setAttribute('cityBay',new T.Uint8BufferAttribute(bayCodes,1)));
   for(const [parts,material,detail] of [[shells,this.wall,false],[windows,this.glass,true],[roofs,this.roof,false]] as const){
-   if(!parts.length)continue;const geo=mergeGeometries(parts,false);parts.forEach(g=>g.dispose());
-   if(!geo)throw Error('Mapped building cell merge failed');
+   if(!parts.length)continue;const geo=combine(parts);
    const mesh=new T.Mesh(geo,material);mesh.castShadow=!detail;mesh.receiveShadow=true;mesh.userData.windows=detail;group.add(mesh);
   }
   if(siteParts.length){
-   const geo=mergeGeometries(siteParts,false)!;siteParts.forEach(part=>part.dispose());
+   const geo=combine(siteParts);
    const mesh=new T.Mesh(geo,this.balconyMaterial);mesh.receiveShadow=true;mesh.name='Tirana construction formwork';group.add(mesh);
   }
   if(balconyTrim.length){
-   const geo=mergeGeometries(balconyTrim,false)!;balconyTrim.forEach(part=>part.dispose());
+   const geo=combine(balconyTrim);
    const mesh=new T.Mesh(geo,this.balconyMaterial);mesh.receiveShadow=true;mesh.name='Petro Nini street balconies';group.add(mesh);
   }
   return group;
@@ -227,11 +301,13 @@ export class MappedBuildingCells {
   // Each sub-batch limits work and bounds allocations to a few building walls.
   const root=new T.Group();
   try{
-   for(let i=0;i<bucket.buildings.length;i+=3){root.add(this.build(bucket.buildings.slice(i,i+3),true));yield;}
+   for(let i=0;i<bucket.buildings.length;i+=3){root.add(this.build(bucket.buildings.slice(i,i+3),true,true));yield;}
    const batches=new Map<T.Material,T.BufferGeometry[]>();
    root.traverse(o=>{if(o instanceof T.Mesh){const material=o.material as T.Material;if(!batches.has(material))batches.set(material,[]);batches.get(material)!.push(o.geometry);}});
    root.clear();
-   for(const [material,parts] of batches){const geometry=mergeGeometries(parts,false);parts.forEach(g=>g.dispose());if(geometry){const mesh=new T.Mesh(geometry,material);mesh.receiveShadow=true;root.add(mesh);}}
+   for(const [material,parts] of batches){
+    const mesh=new T.Mesh(combine(parts),material);mesh.receiveShadow=true;root.add(mesh);
+   }
    bucket.detail=root;bucket.root?.add(root);
   }finally{if(bucket.detail!==root)this.release(root);}
  }

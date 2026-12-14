@@ -1,5 +1,6 @@
 // Source geometry stays in WORLD metres. This module never changes gameplay data.
 import { containsPoint, distanceToPolygon } from '../tirana-landmarks/nativeLocations.mjs';
+import {cycleBends,cycleStrip} from '../tirana-street-detail/paintJoins.mjs';
 import {footprintIndex} from './footprintIndex.mjs';
 import {spatialIndex} from '../tirana-city-completion/placementCore.mjs';
 const frontageRoadIndexes=new WeakMap();
@@ -200,16 +201,14 @@ export function cyclingDecals(segments,world,exclude=()=>false) {
   const decals=[];
   const candidates=footprintIndex(world.buildings);
   const occupied=(x,z)=>candidates(x,z).some(b=>containsPoint(x,z,b.p)&&!(b.holes||[]).some(h=>containsPoint(x,z,h)));
-  const push=(kind,x,z,w,d,yaw,s)=>{if(!exclude(x,z)&&!occupied(x,z))decals.push({kind,x,z,w,d,yaw,evidence:s.evidence,source:s.way});};
+  const bends=cycleBends(segments);
+  const push=p=>{if(!exclude(p.x,p.z)&&!occupied(p.x,p.z))decals.push(p);};
   for(const s of segments){
-    const dx=s.b[0]-s.a[0],dz=s.b[1]-s.a[1],length=Math.hypot(dx,dz),ux=dx/length,uz=dz/length,yaw=Math.atan2(dx,dz);
-    for(let start=0;start<length;start+=4){
-      const d=Math.min(4,length-start),x=s.a[0]+ux*(start+d/2),z=s.a[1]+uz*(start+d/2);
-      push('cycle-bed',x,z,s.width,d,yaw,s);
-      for(const side of [-1,1])push('cycle-edge',x-uz*side*(s.width/2-.05),z+ux*side*(s.width/2-.05),.08,d,yaw,s);
-    }
+    const f=bends.get(s),{length,ux,uz}=f,yaw=Math.atan2(ux,uz);
+    const count=Math.ceil(length/4);
+    for(let i=0;i<count;i++)for(const side of [0,-1,1])push(cycleStrip(s,f,side,i,count));
     if(length>9){const x=(s.a[0]+s.b[0])/2,z=(s.a[1]+s.b[1])/2;
-      push('bicycle',x,z,Math.min(1.05,s.width*.7),2.1,yaw+(s.oneway<0?0:Math.PI),s);}
+      push({kind:'bicycle',x,z,w:Math.min(1.05,s.width*.7),d:2.1,yaw:yaw+(s.oneway<0?0:Math.PI),evidence:s.evidence,source:s.way});}
   }
   return decals;
 }

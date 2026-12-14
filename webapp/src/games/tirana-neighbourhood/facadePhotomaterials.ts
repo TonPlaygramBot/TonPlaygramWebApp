@@ -71,7 +71,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   const responseReady = {value: 0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v10';
+  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v11';
   material.onBeforeCompile = (shader, renderer) => {
     oldCompile.call(material, shader, renderer);
     shader.uniforms.cityFacadeAtlas = atlas;
@@ -98,28 +98,42 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
           : 0.0;
         float concreteResponse = (vCityFacade.z > 2.5 && vCityFacade.z < 3.5) ||
           (vCityFacade.z > 4.5 && vCityFacade.z < 5.5) ? 1.0 : 0.0;
-        vec2 detailUv = vCityFacade.xy * mix(2.08, 1.55, concreteResponse);
+        vec2 wallDx = dFdx(vCityFacade.xy), wallDy = dFdy(vCityFacade.xy);
+        float detailRepeat = mix(2.08, 1.55, concreteResponse);
+        vec2 detailUv = vCityFacade.xy * detailRepeat;
+        vec2 uvDx = wallDx * detailRepeat, uvDy = wallDy * detailRepeat;
         vec3 responseTexel = vec3(.5,.5,.86);
         vec2 detailMirror = mod(detailUv, 2.0);
         vec2 detailFlip = vec2(1.0) - 2.0 * step(vec2(1.0), detailMirror);
         vec2 scaleAtlas = 239.0 / vec2(512.0,256.0) * detailFlip;
-        vec2 atlasDx = dFdx(detailUv)*scaleAtlas, atlasDy = dFdy(detailUv)*scaleAtlas;
+        vec2 atlasDx = uvDx*scaleAtlas, atlasDy = uvDy*scaleAtlas;
+        // Fade the normal response before a footprint reaches the neighbouring
+        // atlas slot. Do not let a mirrored seam collapse the UV derivative.
+        float responseSpan = max(dot(uvDx,uvDx),dot(uvDy,uvDy)) * (239.*239.);
+        responseWeight *= 1.-smoothstep(25.,196.,responseSpan);
         if (responseWeight > 0.0) {
           vec2 mirroredTile = 1.0 - abs(detailMirror - 1.0);
           vec2 uvAtlas = vec2(.5 * concreteResponse, 0.0) +
             (vec2(8.5) + mirroredTile * 239.0) / vec2(512.0,256.0);
           responseTexel = textureGrad(cityFacadeResponse, uvAtlas, atlasDx, atlasDy).rgb;
         }
-        if (!taggedExterior && vCityFacade.z > 0.5 && cityFacadeAtlasReady > 0.5) {
+        // The 512-pixel colour atlas has 24 texels of gutter per side.
+        // For sub-pixel masonry, retain the wall tint and avoid an atlas fetch.
+        float wallSpan = max(dot(wallDx,wallDx),dot(wallDy,wallDy)) * (208.*208.);
+        float wallDetail = 1.-smoothstep(64.,324.,wallSpan);
+        if (!taggedExterior && vCityFacade.z > 0.5 && cityFacadeAtlasReady > 0.5 && wallDetail > 0.) {
           float c = vCityFacade.z;
           vec2 slot = c < 1.5 ? vec2(0.,1.) : c < 2.5 || c > 5.5 ? vec2(1.,1.) :
             c < 3.5 || c > 4.5 ? vec2(0.,0.) : vec2(1.,0.);
           vec2 repeat = c < 1.5 ? vec2(2.3, 2.5) : c < 2.5 ? vec2(2.2,1.8) : vec2(1.9);
-          vec2 tile = 1.0 - abs(mod(vCityFacade.xy * repeat, 2.0)-1.0);
+          vec2 cycle = mod(vCityFacade.xy * repeat, 2.0);
+          vec2 tile = 1.0 - abs(cycle-1.0);
+          vec2 mirror = 1.-2.*step(vec2(1.),cycle);
+          vec2 gradient = mirror * repeat * (208./512.);
           vec2 atlasUv = .5 * slot + (24.0 + tile * 208.0) / 512.0;
-          vec3 photo = texture2D(cityFacadeAtlas, atlasUv).rgb;
+          vec3 photo = textureGrad(cityFacadeAtlas,atlasUv,wallDx*gradient,wallDy*gradient).rgb;
           float strength = c > 7.5 ? .54 : c > 6.5 ? .43 : c > 5.5 ? .22 : c > 3.5 ? .30 : .56;
-          diffuseColor.rgb *= mix(vec3(1.), min(photo * 2.15, vec3(1.30)), strength);
+          diffuseColor.rgb *= mix(vec3(1.), min(photo * 2.15, vec3(1.30)), strength*wallDetail);
         }
         // Low plaster skirt: ground-floor depth cue follows the existing
         // wall projection only. Roof, silhouette, road and windows stay put.
@@ -205,7 +219,6 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
         #include <normal_fragment_maps>
         if (taggedExterior) normal = surfaceNormal;
         vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition);
-        vec2 uvDx = dFdx(detailUv), uvDy = dFdy(detailUv);
         if (responseWeight > 0.0) {
           vec3 q1Perp = cross(q1, normal), q0Perp = cross(normal, q0);
           vec3 u = q1Perp * uvDx.x + q0Perp * uvDy.x;

@@ -1,3 +1,4 @@
+import {uploadRetailBatch} from './retailBatches';
 import * as T from 'three';
 import {shopFixtures} from './shopFixtures';
 import {shopDisplayParts} from './shopDisplayArt.mjs';
@@ -483,7 +484,7 @@ export class ShopWindowLayer {
     const mesh=this.mesh;
     mesh.visible=!this.dead && mesh.count>0;
     if (!mesh.visible) return;
-    mesh.instanceMatrix.needsUpdate=this.opening.needsUpdate=this.room.needsUpdate=this.display.needsUpdate=true;
+    uploadRetailBatch(mesh,this.opening,this.room,this.display);
   }
 
   dispose() {

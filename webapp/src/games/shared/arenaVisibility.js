@@ -1,8 +1,69 @@
+// Camera planes in the venue's own units. Hosts can scale, rotate or move
+// their playing area. Even a static camera may need a new visibility pass.
+function localView(T) {
+  const projection=new T.Matrix4(), previous=new T.Matrix4(), planes=new T.Frustum();
+  let coordinates;
+  return {frustum:null,update(camera,world) {
+    // Stereo has multiple frusta. Keep all data there and for previews
+    // without a camera, including when switching from a filtered view.
+    if(!camera?.projectionMatrix || !camera.matrixWorldInverse || !world || camera.isArrayCamera) {
+      const changed=!!this.frustum;
+      this.frustum=null;
+      return changed;
+    }
+    projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(world);
+    if(this.frustum && coordinates===camera.coordinateSystem && previous.equals(projection))return false;
+    previous.copy(projection);
+    coordinates=camera.coordinateSystem;
+    this.frustum=planes.setFromProjectionMatrix(projection,coordinates);
+    return true;
+  }};
+}
+
+// Terrace and roof batches each span several storeys. Their usual bounding
+// spheres can touch the board camera even if the entire stand is behind it.
+// Each static quad owns four consecutive positions and six indices. Clip
+// only whole runs at the ends so the original one-draw batch, face order,
+// sightline visibility flags and immutable GPU buffers remain intact.
+export function createBowlVisibility(T,meshes) {
+  const view=localView(T);
+  const quads=24, indices=quads*6, components=quads*4*3;
+  const spans=meshes.map(({geometry})=>{
+    const xyz=geometry.attributes.position.array;
+    const bounds=new T.Box3(), runs=[];
+    for(let i=0;i<xyz.length;i+=components) {
+      const run=new T.Box3().setFromArray(xyz.subarray(i,i+components)).expandByScalar(.001);
+      bounds.union(run);
+      runs.push(run);
+    }
+    return {geometry,bounds,runs};
+  });
+  return (camera,world)=>{
+    if(!view.update(camera,world))return;
+    const {frustum}=view;
+    for(const {geometry,bounds,runs} of spans) {
+      if(!frustum) {
+        geometry.setDrawRange(0,Infinity);
+        continue;
+      }
+      if(!frustum.intersectsBox(bounds)) {
+        geometry.setDrawRange(0,0);
+        continue;
+      }
+      let first=0, end=runs.length;
+      while(first<end && !frustum.intersectsBox(runs[first]))first++;
+      while(end>first && !frustum.intersectsBox(runs[end-1]))end--;
+      const start=Math.min(first*indices,geometry.index.count);
+      geometry.setDrawRange(start,Math.min(end*indices,geometry.index.count)-start);
+    }
+  };
+}
+
 // Compact the visible seats into the leading slots of the existing
 // InstancedMesh. Keep immutable placement and outfit data indexed by seat.
 // Moving the camera must never cause a fan to change clothes or reset pose.
 export function createAudienceVisibility(T, seats, unit, mesh, palette) {
-  const projection=new T.Matrix4(), previous=new T.Matrix4(), frustum=new T.Frustum();
+  const view=localView(T);
   const slots=Uint32Array.from(seats,(_,i)=>i);
   const fields=[mesh.instanceMatrix,...palette];
   const source=fields.map(attribute=>attribute.clone());
@@ -21,24 +82,12 @@ export function createAudienceVisibility(T, seats, unit, mesh, palette) {
     );
   });
 
-  let filtered=false;
   function select(camera,world) {
-    // An array camera has multiple frusta. Keep the complete audience for
-    // stereo and callers which do not provide the render camera.
-    const useFrustum=camera?.projectionMatrix && camera.matrixWorldInverse && world && !camera.isArrayCamera;
-    if(useFrustum) {
-      projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(world);
-      if(filtered && previous.equals(projection))return false;
-      previous.copy(projection);
-      frustum.setFromProjectionMatrix(projection,camera.coordinateSystem);
-      filtered=true;
-    } else {
-      if(!filtered)return false;
-      filtered=false;
-    }
+    if(!view.update(camera,world))return false;
+    const {frustum}=view;
     let changed=false, count=0;
     for(let i=0;i<boxes.length;i++) {
-      if(filtered && !frustum.intersectsBox(boxes[i]))continue;
+      if(frustum && !frustum.intersectsBox(boxes[i]))continue;
       if(slots[count]!==i) {
         slots[count]=i;
         for(let j=0;j<fields.length;j++)fields[j].copyAt(count,source[j],i);

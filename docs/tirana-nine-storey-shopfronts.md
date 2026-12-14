@@ -109,11 +109,11 @@ checks each display band separately against the ground carriageway mask.
 It tries the widest usable span first, allowing at most 1.2 m of translation
 along the original edge. When a passage remains blocked, only a single clear
 wall on the same host facing the mapped address can replace the old wall.
-The 36 repaired road overlaps and four repaired approaches are regression-tested
+The original 36 repaired road overlaps and four repaired approaches are tested
 on both cities. The two changed wall directions are Market Klejdi on Korabi
 and Barber Shop Paris on Hoxha Tahsin. The other two doors, Kolonat and Fast
 Food Gerti, stay on their original walls. Eight other obstructed approach
-envelopes and 70 road conflicts in the eligible set have no conservative fit
+envelopes and 70 road conflicts in the eligible set initially had no safe fit
 under these rules. The checks do not prove street accessibility or establish
 the actual door locations. Bespoke entrances, terraces and kiosks use separate
 placement rules.
@@ -132,3 +132,32 @@ from February 2026, [1044f71a](https://panoramax.xyz/#pic=1044f71a-8525-4ffb-a93
 and [b2dacee3](https://panoramax.xyz/#pic=b2dacee3-12ac-489b-93a7-e67310ada5f6).
 Only the matching Luigj Gurakuqi frontage receives those details. The source
 photographs remain external. Reproduce with the commands above.
+
+### Rechecking the 78 unresolved entrances and displays
+
+The follow-up pass accepts the existing 12 cm and 13 cm mounting planes.
+[AB Salon](https://www.openstreetmap.org/node/12122764221) now fits on its
+original wall. The compiler checks the remaining cases against the glazing
+depth of each kit and the width register for market inserts. Thirteen had
+lettering only. Five more involve the outer trim band, with no pane crossing
+the road. These five still need a trim review.
+
+For eight blocked door approaches and 51 displays crossing the roadway, a
+raised plaque retains the exact mapped name on the original host. A plaque
+requires a matching source name and host polygon. Its bottom edge is above
+2.45 m. It reserves no doorway and contributes no ground-level shop kit.
+These markers represent businesses whose precise entrances remain unknown.
+The plaque design and height are game artwork. The two clients still share
+the same source register. The terrace and counter checks remain separate.
+
+### Street detail budget
+
+The full renderer now reserves enough instances for the heaviest possible
+selection of each shape and its close trim, subject to the existing limits.
+The four main batches reserve 6,365 matrices in the city test fixture,
+previously 27,168. At local x 214, z −235 their active ranges contain 1,886
+matrices in normal mode and 603 in battery mode. The first GPU allocation
+still creates complete buffers. Subsequent changes mark only the populated
+prefix of each matrix, colour or per-instance attribute for upload. These
+are Three.js allocation and dirty-range counts, independent of device FPS.
+See `retailBatches.navigation.test.ts` and `coffeeCounters.navigation.test.ts`.

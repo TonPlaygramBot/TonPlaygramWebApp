@@ -198,7 +198,7 @@ export function shopTrim(site, plan, parts) {
 export function storefrontOpenings(sites, blocked) {
   const byHost = new Map();
   for (const site of reviewedRetailSites(sites)) {
-    if (!site.buildingId || blocked?.(site.x,site.z,Math.max(4,site.width))) continue;
+    if (!site.buildingId || site.wallPlaque || blocked?.(site.x,site.z,Math.max(4,site.width))) continue;
     const id=String(site.buildingId);
     if (!byHost.has(id)) byHost.set(id,[]);
     byHost.get(id).push({x:site.x,z:site.z,nx:Math.sin(site.yaw),nz:Math.cos(site.yaw),half:site.width/2});

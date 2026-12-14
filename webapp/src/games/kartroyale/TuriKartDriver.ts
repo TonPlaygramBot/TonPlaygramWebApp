@@ -12,6 +12,37 @@ import type { Racer } from './simulation.mjs';
 import type { KartMotion } from './KartMotion';
 import { DRIVER_HEIGHT } from './racingDimensions.mjs';
 
+// Build the cockpit cutout only on the first driver-view frame. Each vertex
+// has the same head weight in every triangle, so classify it exactly once.
+function driverViewGeometry(mesh: T.SkinnedMesh, full: T.BufferGeometry) {
+  const weights = full.getAttribute('skinWeight'), joints = full.getAttribute('skinIndex');
+  const head = headBoneIndices(mesh.skeleton);
+  const hidden = new Uint8Array(weights.count);
+  for (let i = 0; i < weights.count; i++) {
+    let influence = 0;
+    for (let j = 0; j < 4; j++) {
+      if (head.has(joints.getComponent(i,j))) influence += weights.getComponent(i,j);
+    }
+    if (influence > .3) hidden[i] = 1;
+  }
+  const eyes = full.clone(), index = full.getIndex(), keep: number[] = [];
+  const count = index?.count ?? weights.count;
+  eyes.clearGroups();
+  for (let i = 0; i < count; i += 3) {
+    const a = index ? index.getX(i) : i;
+    const b = index ? index.getX(i+1) : i+1;
+    const c = index ? index.getX(i+2) : i+2;
+    if (hidden[a] || hidden[b] || hidden[c]) continue;
+    const material = full.groups.find(g => i >= g.start && i < g.start + g.count)?.materialIndex ?? 0;
+    const previous = eyes.groups.at(-1);
+    if (previous?.materialIndex === material) previous.count += 3;
+    else eyes.addGroup(keep.length,3,material);
+    keep.push(a,b,c);
+  }
+  eyes.setIndex(keep);
+  return eyes;
+}
+
 /** Turi's original skin follows the same steering/pedal contacts as the kart.
  * Each car owns its skeleton/material instances; the embedded atlas is shared. */
 export class TuriKartDriver {
@@ -26,7 +57,7 @@ export class TuriKartDriver {
   private masks: {
     mesh: T.SkinnedMesh;
     full: T.BufferGeometry;
-    eyes: T.BufferGeometry;
+    eyes?: T.BufferGeometry;
   }[] = [];
   private disposed = false;
   readonly movement = new DriverDynamics();
@@ -64,39 +95,7 @@ export class TuriKartDriver {
         : o.material.clone();
       if (!(o instanceof T.SkinnedMesh)) return;
       o.frustumCulled = false;
-      const full = o.geometry,
-        weights = full.getAttribute('skinWeight'),
-        joints = full.getAttribute('skinIndex');
-      const head = headBoneIndices(o.skeleton),
-        index = full.getIndex(),
-        keep: number[] = [];
-      const isHead = (vertex: number) =>
-        [0, 1, 2, 3].reduce(
-          (sum, j) =>
-            sum +
-            (head.has(joints.getComponent(vertex, j))
-              ? weights.getComponent(vertex, j)
-              : 0),
-          0
-        ) > 0.3;
-      const eyes = full.clone(),
-        count = index?.count || full.getAttribute('position').count;
-      eyes.clearGroups();
-      for (let i = 0; i < count; i += 3) {
-        const ids = [0, 1, 2].map((j) => (index ? index.getX(i + j) : i + j));
-        if (ids.some(isHead)) continue;
-        const materialIndex =
-          full.groups.find(
-            (g: { start: number; count: number; materialIndex?: number }) =>
-              i >= g.start && i < g.start + g.count
-          )?.materialIndex || 0;
-        const previous = eyes.groups.at(-1);
-        if (previous?.materialIndex === materialIndex) previous.count += 3;
-        else eyes.addGroup(keep.length, 3, materialIndex);
-        keep.push(...ids);
-      }
-      eyes.setIndex(keep);
-      this.masks.push({ mesh: o, full, eyes });
+      this.masks.push({mesh: o, full: o.geometry});
     });
     // Cache each authored parent frame once. Mixamo rolls differ across
     // vertebrae, so a local Euler angle cannot represent a common kart lean.
@@ -197,8 +196,11 @@ export class TuriKartDriver {
         foot.updateWorldMatrix(false,true);
       }
     }
-    for (const mask of this.masks)
-      mask.mesh.geometry = firstPerson ? mask.eyes : mask.full;
+    for (const mask of this.masks) {
+      mask.mesh.geometry = firstPerson
+        ? (mask.eyes ??= driverViewGeometry(mask.mesh, mask.full))
+        : mask.full;
+    }
   }
   /** Actual adult eye position; unaffected by the chassis asset's fit scale. */
   eye(out: T.Vector3) {
@@ -213,7 +215,7 @@ export class TuriKartDriver {
     this.disposed = true;
     for (const { mesh, full, eyes } of this.masks) {
       mesh.geometry = full;
-      eyes.dispose();
+      eyes?.dispose();
       mesh.skeleton.dispose();
     }
     this.masks = [];

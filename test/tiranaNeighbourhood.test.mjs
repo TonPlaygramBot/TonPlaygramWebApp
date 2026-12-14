@@ -21,7 +21,7 @@ test('frozen source checksum, complete records and audited central metre geometr
  const ids=new Set(raw.elements.map(e=>`${e.type}/${e.id}`));assert.equal(ids.size,raw.elements.length);
  assert.deepEqual(WORLD.origin,core.origin);assert.deepEqual(WORLD.roads.slice(0,core.roads.length),core.roads);
  const reviewed=core.buildings.filter(b=>FOOTPRINTS[b.id]);
- assert.deepEqual(reviewed.map(b=>b.id),['397522195','519143463','551279504','568911997','576999927','1210631465']);
+ assert.deepEqual(reviewed.map(b=>b.id),['369730249','397522195','519143463','551279504','568911997','576999927','909192284','1210631465']);
  for(const b of reviewed)assert.deepEqual(b.p,FOOTPRINTS[b.id].from,b.id);
  assert.deepEqual(WORLD.buildings.slice(0,core.buildings.length).map(({id,p,holes})=>({id,p,holes})),
   core.buildings.map(({id,p,holes})=>({id,p:FOOTPRINTS[id]?.to??p,holes})));

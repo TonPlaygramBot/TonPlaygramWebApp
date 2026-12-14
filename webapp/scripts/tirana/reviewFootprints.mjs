@@ -51,7 +51,32 @@ const regeneratedYards=new Set(['1307739956','1345208440']);
 const yards=new Set(RESIDENTIAL_YARD_ROWS.map(r=>r[7]));
 const shops=[...STREET_LIFE.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES,...ARTERIAL_FRONTAGES,
  ...LOCAL_SHOPS,...NEIGHBOURHOOD.storefronts,...EAST.storefronts];
-const hosts=new Set([...shops.map(f=>f.buildingId),...HERO_IDS,...COMPLETED_BUILDING_IDS,
+// These four hosts have revised walls away from their businesses. Preserve
+// the exact directed edge supporting each tenant, not merely its midpoint.
+const stableFrontages=new Set(['369730249','534559998','824830862','1227695392']);
+const namedSites=new Map([
+ ['909192284','Tirana Vertical Forest'],['474595616','Siri']
+]);
+function keepsFrontages(id,from,to){
+ const sites=shops.filter(site=>String(site.buildingId)===id);
+ const nearest=(ring,x,z)=>ring.map((a,i)=>{
+  const b=ring[(i+1)%ring.length];
+  return {a,b,d:distance([x,z],a,b)};
+ }).sort((a,b)=>a.d-b.d)[0];
+ const same=([x,z],[u,v])=>x===u&&z===v;
+ const forward=signedArea(from)*signedArea(to)>0;
+ const oriented=forward?to:[...to].reverse();
+ const edges=ring=>ring.map((a,i)=>[a,ring[(i+1)%ring.length]]);
+ const old=edges(from),updated=edges(oriented);
+ const absent=other=>([a,b])=>!other.some(([u,v])=>same(a,u)&&same(b,v));
+ const moved=[...old.filter(absent(updated)),...updated.filter(absent(old))];
+ return sites.length>0&&sites.every(({x,z,width})=>{
+  const a=nearest(from,x,z), b=nearest(oriented,x,z);
+  return a.d<.5&&same(a.a,b.a)&&same(a.b,b.b)&&
+   moved.every(([u,v])=>distance([x,z],u,v)>width/2+1);
+ });
+}
+const hosts=new Set([...shops.map(f=>f.buildingId).filter(id=>!stableFrontages.has(String(id))),...HERO_IDS,...COMPLETED_BUILDING_IDS,
  ...DEDICATED_ACCESS_BUILDING_IDS,...PLAYABLE_FOYERS.keys(),...Object.keys(NEIGHBOURHOOD_REFERENCE_PROFILES),
  ...NEIGHBOURHOOD.places.map(p=>p.buildingId),...Object.keys(REFERENCE_BUILDINGS),...Object.keys(REVIEWED_BUILDING_HEIGHTS)].map(String));
 // Additional ID-indexed TS façade treatments pin entrances to numbered
@@ -76,7 +101,7 @@ const routes=spatialIndex(URBAN_RACE_ROUTES.flatMap(({points:p})=>p.map((a,i)=>r
 const reserves=spatialIndex([...WORLD.parks,...WORLD.areas,...WORLD.water.filter(Array.isArray),
  ...WORLD.waterAreas.flatMap(a=>a.polygons.map(p=>p.outer))].map(p=>p.p||p).filter(Array.isArray),bounds);
 const fixtures=spatialIndex([...CANOPY_TREES,...CITY_COMPLETION.trees,...BUS_STOPS,...LAMPS,
- ...shops.map(p=>({...p,pad:Number(p.width)/2+1||5}))].filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.z)),
+ ...shops.map(p=>({...p,shopHost:String(p.buildingId),pad:Number(p.width)/2+1||5}))].filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.z)),
  ({x,z,pad=1})=>[x-pad,z-pad,x+pad,z+pad]);
 const panels=[...CLIPPED_WALL_PANELS,...RESIDENTIAL_AREA_BOUNDARY_PANELS,...RESIDENTIAL_RETURN_PANELS,
  ...RESIDENTIAL_FRONTAGE_PANELS,...ORDINARY_BOUNDARY_PANELS];
@@ -101,10 +126,13 @@ for(const b of buildings){
  results.push(row);
  function check(){
   if(match==='precision')return 'precision';
-  if(b.part||b.special||b.originalHeight||b.minHeight||b.name||tags['building:part']||tags.min_height||tags['building:min_level']||b.polygons||hosts.has(id))return 'host';
+  if(b.name&&(namedSites.get(id)!==b.name||tags.name!==b.name))return 'host';
+  if(stableFrontages.has(id)&&!keepsFrontages(id,b.p,p))return 'host';
+  if(b.part||b.special||b.originalHeight||b.minHeight||tags['building:part']||tags.min_height||tags['building:min_level']||b.polygons||hosts.has(id))return 'host';
   if(yards.has(hash(id))&&!regeneratedYards.has(id))return 'yard';
   if(holes.length||b.holes?.length)return 'holes';
-  if(!['yes','house','apartments','residential','commercial'].includes(tags.building))return 'type';
+  if(tags.building==='construction'&&SITE_STATUS[id]!=='construction')return 'type';
+  if(!['yes','house','apartments','residential','commercial','construction','hospital','retail'].includes(tags.building))return 'type';
   const archived=b.tags??coreTags.get('way/'+id);
   if(!archived||['building:levels','height'].some(k=>archived[k]!==tags[k]))return 'tags';
   if(archived.building!==tags.building&&!(archived.building==='construction'&&SITE_STATUS[id]===tags.building))return 'tags';
@@ -113,7 +141,10 @@ for(const b of buildings){
   if(roads(...args).some(q=>overlap(polygon,[q])>1e-6))return 'road';
   if(routes(...args).some(q=>overlap(polygon,[q])>1e-6))return 'race';
   if(reserves(...args).some(q=>overlap(polygon,[q])>1e-6))return 'reserve';
-  if(fixtures(...args).some(({x,z,pad=.4})=>inside(x,z,p)||p.some((a,i)=>distance([x,z],a,p[(i+1)%p.length])<pad)))return 'fixture';
+  if(fixtures(...args).some(({x,z,pad=.4,shopHost})=>{
+   if(shopHost===id&&stableFrontages.has(id))return false;
+   return inside(x,z,p)||p.some((a,i)=>distance([x,z],a,p[(i+1)%p.length])<pad);
+  }))return 'fixture';
   const neighbours=blocks(...args).filter(other=>other!==b&&overlap(polygon,rings(other))>1e-6).map(other=>other.id);
   pending.set(id,{id,neighbours,row,version,from:b.p,p});
   return 'eligible';

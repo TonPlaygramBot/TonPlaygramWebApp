@@ -10,11 +10,34 @@ import {buildFinishGltf,finishSVG,bicycleSVG,surfaceUV} from './finishAssets.mjs
 import {ribbonExclusion,streetDetailProfile,type RoadDetails,type Decal,type Post} from './roadDetailCore.mjs';
 export type StreetDetailOptions={profile?:'fps'|'street'|'racing';textureSize?:1024|2048; stableParkSurfaces?:boolean; useBasePaving?:boolean;track?:{points:readonly any[];width:number}};
 type Nearby<A>=(viewer:{x:number;z:number},radius:number,limit:number)=>A[];
-type Batch={kind:string;mesh:T.InstancedMesh;near:Nearby<Decal>};
+type Batch={kind:string;mesh:T.InstancedMesh;near:Nearby<Decal>;caps?:T.InstancedBufferAttribute};
 function nearbyIndex<A extends {x:number;z:number}>(items:readonly A[]):Nearby<A>{
-  const bins=new Map<string,{item:A;order:number}[]>();
-  items.forEach((item,order)=>{const key=`${Math.floor(item.x/64)},${Math.floor(item.z/64)}`;if(!bins.has(key))bins.set(key,[]);bins.get(key)!.push({item,order});});
-  return(viewer,radius,limit)=>{const hits:{item:A;order:number;d:number}[]=[];for(let x=Math.floor((viewer.x-radius)/64);x<=Math.floor((viewer.x+radius)/64);x++)for(let z=Math.floor((viewer.z-radius)/64);z<=Math.floor((viewer.z+radius)/64);z++)for(const v of bins.get(`${x},${z}`)||[]){const d=Math.hypot(v.item.x-viewer.x,v.item.z-viewer.z);if(d<radius)hits.push({...v,d});}return hits.sort((a,b)=>a.d-b.d||a.order-b.order).slice(0,limit).map(v=>v.item);};
+  // Preserve source order for ties. Cell coordinates are in Tirana's
+  // local metre frame, with well under 65536 bins per axis.
+  type Row={item:A;order:number;d:number};
+  const bins=new Map<number,Row[]>();
+  const key=(x:number,z:number)=>x*65536+z;
+  items.forEach((item,order)=>{
+    const cell=key(Math.floor(item.x/64),Math.floor(item.z/64));
+    let rows=bins.get(cell);
+    if(!rows)bins.set(cell,rows=[]);
+    rows.push({item,order,d:0});
+  });
+  return(viewer,radius,limit)=>{
+    const hits:Row[]=[];
+    for(let x=Math.floor((viewer.x-radius)/64);x<=Math.floor((viewer.x+radius)/64);x++){
+      for(let z=Math.floor((viewer.z-radius)/64);z<=Math.floor((viewer.z+radius)/64);z++){
+        const rows=bins.get(key(x,z));
+        if(!rows)continue;
+        for(const row of rows){
+          const dx=row.item.x-viewer.x,dz=row.item.z-viewer.z;
+          row.d=dx*dx+dz*dz;
+          if(row.d<radius*radius)hits.push(row);
+        }
+      }
+    }
+    return hits.sort((a,b)=>a.d-b.d||a.order-b.order).slice(0,limit).map(v=>v.item);
+  };
 }
 // Select the complete crossing at its centre, including when a camera is
 // right on a view-radius boundary or the battery budget runs out.
@@ -45,7 +68,7 @@ function weatherPaint(material:T.MeshStandardMaterial) {
     shader.vertexShader=shader.vertexShader
       .replace('#include <common>','#include <common>\nvarying vec2 vPaintMetres;')
       .replace('#include <begin_vertex>',`#include <begin_vertex>
-         vPaintMetres=(instanceMatrix*vec4(position,1.)).xz;`);
+         vPaintMetres=(instanceMatrix*vec4(transformed,1.)).xz;`);
     shader.fragmentShader=shader.fragmentShader
       .replace('#include <common>','#include <common>\nvarying vec2 vPaintMetres;')
       .replace('#include <color_fragment>',`#include <color_fragment>
@@ -61,6 +84,24 @@ function weatherPaint(material:T.MeshStandardMaterial) {
         }
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.105,.1,.095),wear);`);
   };
+}
+
+// A pair of end slopes turns the shared unit plane into a trapezoid.
+// This keeps the original batch and material and also works on subdivided
+// planes. Only the three longitudinal marking batches need the attribute.
+function joinPaint(mesh:T.InstancedMesh,material:T.MeshStandardMaterial){
+  const caps=new T.InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.count*2),2);
+  mesh.geometry.setAttribute('paintCaps',caps.setUsage(T.DynamicDrawUsage));
+  const previous=material.onBeforeCompile,cache=material.customProgramCacheKey();
+  material.customProgramCacheKey=()=>cache+'-joined-v1';
+  material.onBeforeCompile=(shader,renderer)=>{
+    previous.call(material,shader,renderer);
+    shader.vertexShader=shader.vertexShader
+      .replace('#include <common>','#include <common>\nattribute vec2 paintCaps;')
+      .replace('#include <begin_vertex>',`#include <begin_vertex>
+        transformed.z+=position.x*mix(paintCaps.x,paintCaps.y,position.z+.5);`);
+  };
+  return caps;
 }
 
 const corner=(x:number,z:number)=>`${Math.round(x*100)},${Math.round(z*100)}`;
@@ -128,7 +169,8 @@ export class StreetDetailLayer {
         new T.PlaneGeometry(1,1,Math.min(16,Math.ceil(width/6)),Math.min(16,Math.ceil(depth/6))).rotateX(-Math.PI/2);
       const mesh=new T.InstancedMesh(geometry,material,Math.min(1200,items.length));
       mesh.name=`Street paint:${kind}`;mesh.count=0;mesh.receiveShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);mesh.frustumCulled=false;
-      this.batches.push({kind,mesh,near:kind==='mapped-zebra'?nearbyRuns(items):nearbyIndex(items)});this.group.add(mesh);
+      const caps=kind==='edge'||kind==='cycle-edge'||kind==='cycle-bed'?joinPaint(mesh,material):undefined;
+      this.batches.push({kind,mesh,caps,near:kind==='mapped-zebra'?nearbyRuns(items):nearbyIndex(items)});this.group.add(mesh);
     }
     this.cycling=new CentralCycleways(world,{...details,decals:crossingPaint},blockedByRace,streetDetailProfile(this.profile).roadY);
     this.group.add(this.cycling.group);
@@ -184,7 +226,16 @@ export class StreetDetailLayer {
     for(const signs of this.signs)signs.update(viewer,battery);
     const radius=battery?100:220,profile=streetDetailProfile(this.profile),base=profile.roadY;
     for(const b of this.batches){const visible=b.near(viewer,radius,Math.min(b.mesh.instanceMatrix.count,battery?400:1200));let n=0;
-      for(const p of visible){const y=base+(b.kind==='road-bump'||b.kind==='rumble-strip'?.002:b.kind==='crossing-bed'?.01:b.kind==='cycle-bed'?.011:.016);this.dummy.position.set(p.x,y,p.z);this.dummy.rotation.set(0,p.yaw,0);this.dummy.scale.set(p.w,1,p.d);this.dummy.updateMatrix();b.mesh.setMatrixAt(n++,this.dummy.matrix);}b.mesh.count=n;b.mesh.instanceMatrix.needsUpdate=true;b.mesh.visible=n>0;
+      const y=base+(b.kind==='road-bump'||b.kind==='rumble-strip' ? .002 :
+        b.kind==='crossing-bed' ? .01 : b.kind==='cycle-bed' ? .011 : .016);
+      for(const p of visible){
+        this.dummy.position.set(p.x,y,p.z);this.dummy.rotation.set(0,p.yaw,0);
+        this.dummy.scale.set(p.w,1,p.d);this.dummy.updateMatrix();
+        b.caps?.setXY(n,(p.startSlope||0)*p.w/p.d,(p.endSlope||0)*p.w/p.d);
+        b.mesh.setMatrixAt(n++,this.dummy.matrix);
+      }
+      b.mesh.count=n;b.mesh.instanceMatrix.needsUpdate=true;b.mesh.visible=n>0;
+      if(b.caps)b.caps.needsUpdate=true;
       if(b.kind==='bicycle'&&!this.glyph)b.mesh.visible=false;
     }
     const posts=this.nearPosts(viewer,radius,Math.min(this.postMesh.instanceMatrix.count,battery?96:256));let n=0;

@@ -1,3 +1,4 @@
+import {uploadRetailBatch} from './retailBatches';
 import * as T from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type {Counter} from './coffeeCounters.mjs';
@@ -198,8 +199,7 @@ export class CoffeeCounterLayer {
   }
   end(){
     const ready=(mesh:T.InstancedMesh)=>{
-      mesh.visible=mesh.count>0;
-      if(mesh.visible)mesh.instanceMatrix.needsUpdate=true;
+      uploadRetailBatch(mesh);
     };
     this.batches.forEach(ready);
     if(this.wisps)ready(this.wisps);

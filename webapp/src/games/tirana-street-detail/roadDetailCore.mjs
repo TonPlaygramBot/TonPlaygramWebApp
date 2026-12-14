@@ -1,3 +1,5 @@
+import {roadBendCaps} from '../tirana-environment/roadSurfaceCore.mjs';
+import {cycleShoulders,meetEdges} from './paintJoins.mjs';
 import {roadBands} from './roadBands.mjs';
 import {PAINTED_CROSSINGS} from './nodeZebraData.mjs';
 import {priorityMarks} from './priorityMarks.mjs';
@@ -147,8 +149,16 @@ export function buildRoadDetails(world,{signals=[],river=[],exclude=()=>false,in
     const span=p.reserved&&p.kind!=='node-zebra'?p.reserved.length+2.8:Math.max(2.6,Math.hypot(p.w,p.d)/2+1.2);
     return [p.x-span,p.z-span,p.x+span,p.z+span];
   });
-  // Cell-bounded sampling makes no new connections across road gaps or bridges.
+  const bends=roadBendCaps(roads),cycleSides=cycleShoulders(priority?.cycles);
+  const paintStats={samples:0,cycleOwned:0,combined:0,joins:0};
+  const protectedEnd=(x,z,pad)=>blocked(x,z,pad)||occupied(x,z,pad)||exclude(x,z,pad)||
+    paintNearby(x,z,pad).some(p=>touchesCrossing(p.reserved??footprint(p),{x,z,w:2*pad,d:2*pad,yaw:0}));
+  let previous;
+  // Keep all original two-metre clearance checks. Coalesce only consecutive
+  // surviving edge samples on the same side of a single source segment.
   for(const r of roads){
+    const prior=previous;
+    previous=undefined;
     const dx=r.b[0]-r.a[0],dz=r.b[1]-r.a[1],length=Math.hypot(dx,dz);
     if(length<1||r.bridge||r.tunnel||['private','no'].includes(r.access))continue;
     const ux=dx/length,uz=dz/length,rx=-uz,rz=ux,yaw=Math.atan2(dx,dz),cycle=includeCycling?cyclingSide(r,river):null;
@@ -156,6 +166,19 @@ export function buildRoadDetails(world,{signals=[],river=[],exclude=()=>false,in
     const paint=!r.walk&&r.w>=6&&r.tags?.lane_markings!=='no';
     const from=paint&&edgeEnds(roadNear,r,true,ux,uz),to=paint&&edgeEnds(roadNear,r,false,ux,uz);
     const zebra=paint&&marked.ends.get(r);
+    const owned=paint&&cycleSides(r);
+    const first=[],last=[];
+    function edge(i,x,z,d){
+      if(exclude(x,z,Math.hypot(edgeWidth,d)/2))return;
+      paintStats.samples++;
+      if(owned&(1<<i)){paintStats.cycleOwned++;return;}
+      const p=last[i];
+      if(p&&p.d+d<=6.000001&&Math.abs(x-p.x-ux*(p.d+d)/2)<1e-6&&Math.abs(z-p.z-uz*(p.d+d)/2)<1e-6){
+        p.x+=ux*d/2;p.z+=uz*d/2;p.d+=d;paintStats.combined++;return;
+      }
+      last[i]={kind:'edge',x,z,w:edgeWidth,d,yaw};
+      first[i]??=last[i];decals.push(last[i]);
+    }
     for(let d=1;d<length-1;d+=2){
       const take=Math.min(2,length-1-d),x=r.a[0]+ux*(d+take/2),z=r.a[1]+uz*(d+take/2);
       if(blocked(x,z,1)||occupied(x,z))continue;
@@ -169,8 +192,8 @@ export function buildRoadDetails(world,{signals=[],river=[],exclude=()=>false,in
           const ex=x+rx*offset+ux*shift,ez=z+rz*offset+uz*shift;
           if(boulevardRoads.has(r)){
             for(const p of trimPaint({x:ex,z:ez,yaw,w:edgeWidth,d:span},boulevardAreas))
-              add('edge',p.x,p.z,edgeWidth,p.d,yaw);
-          }else add('edge',ex,ez,edgeWidth,span,yaw);
+              edge(i,p.x,p.z,p.d);
+          }else edge(i,ex,ez,span);
         }
         if(Math.floor(d/4)%2===0&&!paintNearby(x,z).some(p=>
           p.reserved&&p.kind!=='node-zebra'?touchesCrossing(p.reserved,{x,z,w:.12,d:take,yaw}):
@@ -184,6 +207,20 @@ export function buildRoadDetails(world,{signals=[],river=[],exclude=()=>false,in
         add('cycle-bed',cx,cz,cycle.width,take,yaw,{evidence:cycle.evidence});
         if(side!==0)add('cycle-edge',x+rx*(off-side*cycle.width/2),z+rz*(off-side*cycle.width/2),.12,take,yaw);
       }
+    }
+    if(paint){
+      const bend=bends.get(r);
+      // A through-road join is not a license to paint across an actual
+      // side street. Skip both ends if another ground carriageway meets it.
+      if(prior&&(bend?.[2]&1)&&!roadNear(r.a[0],r.a[1]).some(branch=>branch!==r&&branch!==prior.road&&
+        !branch.walk&&!branch.bridge&&!branch.tunnel&&
+        ((branch.a[0]===r.a[0]&&branch.a[1]===r.a[1])||(branch.b[0]===r.a[0]&&branch.b[1]===r.a[1])))){
+        for(let i=0;i<2;i++){
+          const offset=(i===0?-1:1)*(r.w/2-edgeInset);
+          if(meetEdges(prior.last[i],first[i],bend[0],offset,protectedEnd))paintStats.joins++;
+        }
+      }
+      previous={road:r,last};
     }
     if(cycle&&length>=12){
       const d=length/2,x=r.a[0]+ux*d,z=r.a[1]+uz*d;
@@ -200,7 +237,7 @@ export function buildRoadDetails(world,{signals=[],river=[],exclude=()=>false,in
       keys.add(key);posts.push({id:`post:${key}`,x,z,radius:POST_RADIUS,height:POST_HEIGHT,evidence:'authored-pedestrian-edge'});
     }
   }
-  return {priorityZones:freeze(priorityZones),crossingZones:freeze(crossingZones),decals:freeze(decals),posts:freeze(posts),cycles:freeze(cycles),accuracy:'Authored dimensions on stored roads; not a surveyed city inventory'};
+  return {paintStats:Object.freeze(paintStats),priorityZones:freeze(priorityZones),crossingZones:freeze(crossingZones),decals:freeze(decals),posts:freeze(posts),cycles:freeze(cycles),accuracy:'Authored dimensions on stored roads; not a surveyed city inventory'};
 }
 /** Stable grid broad phase, bounded to existing occupied cells. */
 export function createPostCollider(posts){

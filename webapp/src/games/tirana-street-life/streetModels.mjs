@@ -272,7 +272,13 @@ export function buildStreetModel(site,type){
   // The authored panel and 3D relief share a ground-relative center.
   // StreetLifeLayer applies a 12 cm pavement lift to this batch.
   const y=site.panelDepth===undefined?site.mountHeight:site.mountHeight-.12;
-  sign(site.name,0,y,site.panelDepth??.8,site.width,site.signHeight,'#ffffff','#202526');
+  if(site.wallPlaque){
+   // A thin raised sign preserves a mapped identity above a disputed
+   // opening. Keep the entire assembly above head height and inside its span.
+   box(0x262f32,0,y,.087,site.width,site.signHeight+.085,.108);
+   sign(site.name,0,y,site.panelDepth,site.width-.09,site.signHeight,'#f4f1e9','#202526');
+   signs.at(-1).frontage=true;
+  }else sign(site.name,0,y,site.panelDepth??.8,site.width,site.signHeight,'#ffffff','#202526');
  }else if(type==='storefront'&&site.kind==='kiosk'&&Number.isFinite(site.hostHeight)){
   const w=site.width,h=Math.min(2.64,site.hostHeight-.11);
   box(C.metal,0,h*.49,.027,w,h*.98,.065);

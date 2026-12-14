@@ -10,7 +10,6 @@ import {StreetBasketVisuals} from './streetBasketVisuals.mjs';
 import {aliDemiFurnitureVisible, buildAliDemiFurniture} from './aliDemiFurniture.mjs';
 import { addClockPortalPhoto } from './clockPortalPhoto';
 import { loadSoloFacadeTextures } from './soloFacadeTextures';
-import {LocalShadowBudget} from './LocalShadowBudget';
 import {updateNavigationLine,navigationLineEnd} from './NavigationLine';
 import {renderPixelRatio} from './renderSettings';
 import {nearestActors} from './shared/frameBudget.mjs';
@@ -133,7 +132,6 @@ export class CityRenderer {
   private models = new Map<string, THREE.Group>();
   private actors = new Map<string, Actor>();
   private animations: THREE.AnimationClip[] = [];
-  private localShadows = new LocalShadowBudget();
   private sunlight = new THREE.DirectionalLight(0xffe3a4, 3.4);
   private routeLine: THREE.Line | null = null;
   private beacon = new THREE.Group();
@@ -692,9 +690,10 @@ export class CityRenderer {
     this.collectionFleet.update([...state.cars,...state.traffic],viewer,0);
   }
   async load(onProgress?: (message: string) => void) {
-    const loader = new CityAssetLoader();loader.configure(this.renderer);
-    const humanLoader = new HumanModelLoader();humanLoader.configure(this.renderer);
+    if(this.disposed)return;
     const playerAbort = new AbortController();this.playerAbort = playerAbort;
+    const loader = new CityAssetLoader(playerAbort.signal);loader.configure(this.renderer);
+    const humanLoader = new HumanModelLoader();humanLoader.configure(this.renderer);
     const pending: Promise<unknown>[] = [];
     let releaseFacadeStage: (apply: boolean) => void = () => {};
     const facadeGate = new Promise<boolean>(resolve => { releaseFacadeStage = resolve; });
@@ -842,7 +841,7 @@ export class CityRenderer {
           const texture = original.clone();
           texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
           texture.repeat.set(1, 1);
-          texture.anisotropy = Math.min(4,this.renderer.capabilities.getMaxAnisotropy());
+          texture.anisotropy = Math.min(8,this.renderer.capabilities.getMaxAnisotropy());
           texture.needsUpdate = true;
           material[key] = texture;
           this.worldTextures.add(texture);
@@ -977,7 +976,10 @@ export class CityRenderer {
   private resize() {
     const w = this.root.clientWidth || 390,
       h = this.root.clientHeight || 800;
-    const ratio=renderPixelRatio(w,h,window.devicePixelRatio||1,GRAPHICS_PROFILES[this.quality].pixelRatio)
+    // Manual High can use the same native budget as the sharp street view.
+    // Auto retains its reversible, device-specific ceiling and battery fallback.
+    const requested=this.qualitySetting==='high'?2.5:GRAPHICS_PROFILES[this.quality].pixelRatio;
+    const ratio=renderPixelRatio(w,h,window.devicePixelRatio||1,requested)
       * (this.qualitySetting === 'auto' ? this.dynamicResolution.scale : 1);
     if(w===this.viewportWidth && h===this.viewportHeight && Math.abs(ratio-this.dpr)<.001)return;
     this.viewportWidth=w;this.viewportHeight=h;this.dpr=ratio;
@@ -1300,8 +1302,8 @@ export class CityRenderer {
       this.camera.position.x, this.camera.position.z, this.quality === "battery",
     );
     this.beforeDraw(state, playerId, dt);
-    if(this.renderer.shadowMap.enabled) this.localShadows.update(this.sunlight,
-      {x:this.camera.position.x,y:this.camera.position.y-1.5,z:this.camera.position.z},dt,this.quality==='high');
+    // The atmosphere already schedules and texel-snaps the sun. Repositioning
+    // it here would replace the actual daylight angle with a fixed offset.
     // Opaque original windows/cab roofs must not cover the active interior.
     // Hide only this viewer's exterior during this draw, restoring it afterward.
     const exterior=drivenCar

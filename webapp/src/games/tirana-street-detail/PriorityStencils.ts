@@ -1,3 +1,4 @@
+import {paintDepth} from './paintJoins.mjs';
 import * as T from 'three';
 import type {Decal} from './roadDetailCore.mjs';
 
@@ -13,7 +14,7 @@ export function paintBatches(paint:readonly Decal[],skip:readonly string[],
     if(run&&p.node==null)continue;
     const kind=run?'mapped-zebra':p.kind==='stop-stencil'&&p.w>4?'stop-wide':p.kind;
     if(skip.includes(kind))continue;
-    if(blocked?.(p.x,p.z,Math.hypot(p.w,p.d)/2)){
+    if(blocked?.(p.x,p.z,Math.hypot(p.w,paintDepth(p))/2)){
       if(kind==='mapped-zebra')excluded.add(crossingKey(p));
       continue;
     }

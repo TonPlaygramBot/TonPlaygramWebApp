@@ -43,7 +43,7 @@ export function createCityAssetByteCache({maxBytes = 40 * MiB, maxEntries = 6, m
       });
     }
   }
-  function load(url, {signal, reload = false} = {}) {
+  function load(url, {signal, reload = false, priority = false} = {}) {
     if (signal?.aborted) return Promise.reject(aborted());
     const key = String(url), cached = ready.get(key);
     if (reload || cached?.expires <= now()) drop(key);
@@ -56,6 +56,17 @@ export function createCityAssetByteCache({maxBytes = 40 * MiB, maxEntries = 6, m
         item.settled=true;if(pending.get(key)===item)pending.delete(key);
       });
       pending.set(key,item);queue.push(item);
+    }
+    // A Play request can promote an already queued warm-up. Do not interrupt
+    // active transfers, and retain FIFO ordering within both priority bands.
+    if(priority&&!request.priority){
+      const position=queue.indexOf(request);
+      if(position>=0){
+        request.priority=true;
+        queue.splice(position,1);
+        const next=queue.findIndex(entry=>!entry.priority);
+        queue.splice(next<0?queue.length:next,0,request);
+      }
     }
     request.users++;
     const result = new Promise((resolve,reject) => {

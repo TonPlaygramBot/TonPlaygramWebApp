@@ -1,6 +1,7 @@
 // Run offline only. The two game clients share a small, guarded change list.
 // Retail nodes and building edges © OpenStreetMap contributors, ODbL 1.0.
 import fs from 'node:fs';
+import {MARKET_FRONTAGE_WIDTHS} from '../../src/games/tirana-neighbourhood/marketFrontagesData.mjs';
 import {roadBendCaps,roadRing} from '../../src/games/tirana-environment/roadSurfaceCore.mjs';
 import {retailDoor} from '../../src/games/tirana-street-life/streetModels.mjs';
 import clip from 'polygon-clipping';
@@ -186,8 +187,10 @@ for(const original of raw){
  const before=failures(s);
  if(!before.road&&!before.wall)continue;
  bump(before.wall?'door-conflicts':'road-conflicts');
- const matching=facadeEdges(host.p).find(e=>e.nx*t+e.nz*c>.999&&distance([s.x,s.z],e.a,e.b)<.12);
- if(!matching)continue;
+ // Original wide inserts stand 12 cm off the wall, shallow ones 13 cm.
+ // Accept both mounting planes with a centimetre of rounding tolerance.
+ const matching=facadeEdges(host.p).find(e=>e.nx*t+e.nz*c>.999&&distance([s.x,s.z],e.a,e.b)<.14);
+ if(!matching){bump('unmatched-edge');continue;}
  const {a,b,length}=matching;
  let best;
  // Keep the projected POI and both jambs on the original edge, retaining
@@ -220,9 +223,33 @@ for(const original of raw){
    }
   }
  }
- if(!best)continue;
- reserved.push({...s,...best});
- const reason=remounted?'clear-approach':before.wall?'clear-door':'clear-asphalt';
+ let signOnly=false;
+ if(!best){
+  // A supermarket POI without an approved market insert already gets
+  // lettering only. Do not mistake its catalogue width for an actual pane.
+  const market=s.model&&['greengrocer','supermarket','convenience','marketplace'].includes(s.shop||s.kind);
+  if(market&&!MARKET_FRONTAGE_WIDTHS.has(s.id)){bump('existing-label');continue;}
+  // The original conservative neighbourhood test uses the entire 33 cm
+  // trim band. Measure the glass itself before withholding a deployed kit.
+  const glazing=market?.114:s.model?.12:s.shallowMount?.173:.278;
+  const edge=box({...s,width:MARKET_FRONTAGE_WIDTHS.get(s.id)??s.width});
+  const front=edge.map(([x,z],i)=>i<2?[x,z]:[edge[3-i][0]+t*(glazing-.05),edge[3-i][1]+c*(glazing-.05)]);
+  const glass=lanes.some(lane=>overlaps(front,[lane]));
+  if(!before.wall&&!glass){bump('trim-only');continue;}
+  // Keep the mapped identity at its original host. Never invent a door
+  // across the carriageway or an arbitrary second entrance in a back alley.
+  const [point,tags]=source[key(s)]??[null,{}];
+  if(!s.name||host.h<3.15||s.name!==tags.name||district.has(s.id)||
+     !(key(s)==='way/'+host.id||point&&inside(...point,host.p,host.holes))){
+   bump('uncertain-host');continue;
+  }
+  best={kind:'building-sign',shop:null,mountHeight:Math.min(host.h-.38,3.21),
+   signHeight:.405,panelDepth:.153,reliefDepth:.22,wallPlaque:true,
+   placementAccuracy:'Mapped business. A clear street-level entrance could not be established.'};
+  signOnly=true;
+ }
+ if(!signOnly)reserved.push({...s,...best});
+ const reason=signOnly?(before.wall?'plaque-door':'plaque-asphalt'):remounted?'clear-approach':before.wall?'clear-door':'clear-asphalt';
  bump(reason);
  if(row){Object.assign(row[7],best);row[9].push(reason);}
  else rows.push([s.id,s.buildingId,s.name,s.x,s.z,s.yaw,s.width,best,source[key(s)]?.[2]??null,[reason]]);

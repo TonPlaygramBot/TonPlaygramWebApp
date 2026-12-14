@@ -4,8 +4,16 @@ export const TPG_ICON = '/assets/icons/file_00000000362481f7978631c42572193f.png
 let pending;
 function applyLogo(texture, ctx, marks) {
   if (!marks.length || typeof Image === 'undefined') return;
-  const icon = pending || new Image();
+  const job = pending || {icon:new Image(), clients:0};
+  const {icon} = job;
+  job.clients++;
+  let attached = true;
   const detach = () => {
+    if (!attached) return;
+    attached = false;
+    // A webview can suspend a decode indefinitely when a game is closed.
+    // Once its last texture retires the next venue can start a fresh job.
+    if (--job.clients === 0 && pending === job) pending = null;
     icon.removeEventListener('load', stamp);
     icon.removeEventListener('error', detach);
     texture.removeEventListener('dispose', detach);
@@ -25,8 +33,8 @@ function applyLogo(texture, ctx, marks) {
   icon.addEventListener('error', detach);
   texture.addEventListener('dispose', detach);
   if (!pending) {
-    pending = icon;
-    const release = () => { if (pending === icon) pending = null; };
+    pending = job;
+    const release = () => { if (pending === job) pending = null; };
     icon.onload = icon.onerror = release;
     icon.decoding = 'async';
     icon.src = TPG_ICON;
@@ -89,6 +97,19 @@ function brand(c,emblem,x,y,size) {
 
 export function ribbonMap(T,game) {
   return drawMap(T,1024,512,(c,emblem)=>{
+    // The four strips share the exact same 8px pitch. Bake one lamp
+    // instead of submitting thousands of identical rectangles on entry.
+    const tile=c.canvas?.ownerDocument?.createElement('canvas');
+    let lamps;
+    if(tile && c.createPattern) {
+      tile.width=tile.height=8;
+      const light=tile.getContext('2d');
+      if(light) {
+        light.fillStyle='#7baaca32';
+        light.fillRect(0,0,2,2);
+        lamps=c.createPattern(tile,'repeat');
+      }
+    }
     for (let i=0;i<4;i++) {
       c.save();
       c.translate(0,128*i);
@@ -96,8 +117,9 @@ export function ribbonMap(T,game) {
       for (const [v,t] of [[0,'#061620'],[.28,'#124057'],[.7,'#0c253f'],[1,'#05151f']])g.addColorStop(v,t);
       c.fillStyle=g;
       c.fillRect(0,0,1024,128);
-      c.fillStyle='#7baaca32';
-      for(let x=0;x<1024;x+=8) for(let y=0;y<128;y+=8)c.fillRect(x,y,2,2);
+      c.fillStyle=lamps || '#7baaca32';
+      if(lamps)c.fillRect(0,0,1024,128);
+      else for(let x=0;x<1024;x+=8) for(let y=0;y<128;y+=8)c.fillRect(x,y,2,2);
       emblem(90,64,112);
       c.fillStyle='#e4ba72';
       c.fillRect(173,29,3,70);
