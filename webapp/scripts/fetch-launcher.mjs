@@ -1,46 +1,44 @@
-import { mkdir, writeFile } from 'fs/promises';
-import { createHash } from 'crypto';
-import path from 'path';
-import { fileURLToPath } from 'url';
+import { createHash } from 'node:crypto';
+import { createWriteStream } from 'node:fs';
+import { mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
+import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { androidLauncher } from '../src/config/androidLauncher.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const projectRoot = path.resolve(__dirname, '..');
-const outputPath = path.join(projectRoot, 'public', 'tonplaygram-launcher.apk');
+export async function fetchLauncher({ env = process.env, root = fileURLToPath(new URL('../', import.meta.url)), fetchImpl = fetch } = {}) {
+  const launcher = androidLauncher(env.LAUNCHER_URL || env.VITE_LAUNCHER_URL, env.LAUNCHER_SHA256 || env.VITE_LAUNCHER_SHA256);
+  if (!launcher) throw new Error('Set LAUNCHER_URL to a public HTTPS .apk URL and LAUNCHER_SHA256 to its SHA-256 digest.');
 
-const launcherUrl = process.env.LAUNCHER_URL || process.env.VITE_LAUNCHER_URL;
-const expectedSha = (process.env.LAUNCHER_SHA256 || '').trim().toLowerCase();
-
-if (!launcherUrl) {
-  console.error('Set LAUNCHER_URL (or VITE_LAUNCHER_URL) to the signed launcher APK before running this script.');
-  process.exitCode = 1;
-  process.exit();
-}
-
-async function main() {
-  console.info(`Downloading launcher from ${launcherUrl}…`);
-  const response = await fetch(launcherUrl);
-
-  if (!response.ok) {
-    throw new Error(`Failed to download launcher: ${response.status} ${response.statusText}`);
+  const response = await fetchImpl(launcher.href);
+  if (response.status !== 200 || !response.body || !response.url.startsWith('https://')) {
+    throw new Error(`APK download failed (${response.status}).`);
   }
 
-  const arrayBuffer = await response.arrayBuffer();
-  const buffer = Buffer.from(arrayBuffer);
-
-  if (expectedSha) {
-    const hash = createHash('sha256').update(buffer).digest('hex');
-    if (hash !== expectedSha) {
-      throw new Error(`SHA-256 mismatch. Expected ${expectedSha} but got ${hash}`);
-    }
+  // A launcher can be hundreds of MB. Stream outside public/ until verified.
+  const temp = await mkdtemp(path.join(root, '.launcher-'));
+  const output = path.join(root, 'public', 'tonplaygram-launcher.apk');
+  try {
+    const file = path.join(temp, 'launcher.apk');
+    const hash = createHash('sha256');
+    let header = Buffer.alloc(0);
+    await pipeline(response.body, async function* (chunks) {
+      for await (const chunk of chunks) {
+        if (header.length < 4) header = Buffer.concat([header, chunk.subarray(0, 4 - header.length)]);
+        hash.update(chunk);
+        yield chunk;
+      }
+    }, createWriteStream(file));
+    if (header.toString('hex') !== '504b0304') throw new Error('Expected an APK archive.');
+    if (hash.digest('hex') !== launcher.sha256) throw new Error('Launcher SHA-256 mismatch.');
+    await mkdir(path.dirname(output), { recursive: true });
+    await rename(file, output);
+  } finally {
+    await rm(temp, { recursive: true, force: true });
   }
-
-  await mkdir(path.dirname(outputPath), { recursive: true });
-  await writeFile(outputPath, buffer);
-  const sizeMb = (buffer.length / (1024 * 1024)).toFixed(2);
-  console.info(`Saved launcher to ${outputPath} (${sizeMb} MiB).`);
+  return output;
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exitCode = 1;
-});
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  console.info(`Saved launcher to ${await fetchLauncher()}`);
+}

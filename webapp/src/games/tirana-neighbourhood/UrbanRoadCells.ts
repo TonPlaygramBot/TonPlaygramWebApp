@@ -13,7 +13,7 @@ import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {surfaceGeometry} from '../tirana-environment/riverGeometry';
 import {roadBendCaps,roadRing,splitRoadCells,type Road} from '../tirana-environment/roadSurfaceCore.mjs';
 import {asphaltFinish,ASPHALT_WEAR_GLSL,streetWearBands,warpAsphaltUV} from '../tirana-environment/asphaltWear.mjs';
-import {alignPavement,pavementFinish,PAVEMENT_FINISH_GLSL} from '../tirana-environment/pavementFinish.mjs';
+import {alignPavement,grassMedian,pavementFinish,PAVEMENT_FINISH_GLSL} from '../tirana-environment/pavementFinish.mjs';
 import {URBAN_ASPHALT} from '../tirana-environment/urbanDaylight.mjs';
 import {pavingCell,prepareRoadSurfaceIndex} from '../tirana-environment/roadSurfaceRegistry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -117,6 +117,10 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
         detail=mix(row.x,row.y,f.y)*(1.-smoothstep(.004,.023,pixel));
        }
        if(style<26.5)return vec3(.47,.53,.62)*(1.+.23*grain+.26*detail);
+       // Untiled verges don't use lateral distance. Reserve byte 255
+       // for the planted median so opposite donors share world-space grain.
+       if(across>254.5)return mix(vec3(.28,.45,.13),vec3(.55,.64,.24),
+        urbanMottle(metres*1.7))*(1.+.52*grain+.76*detail);
        return vec3(.79,.725,.64)*(.99+.27*grain+.67*detail);
       }
       if(style>29.5){
@@ -339,7 +343,7 @@ function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pav
    shader.fragmentShader=warpAsphaltUV(shader.fragmentShader,T.ShaderChunk,'vUrbanSurface','vStreetBands');
   }
  };
- material.customProgramCacheKey=()=> `tirana-shared-street-weathering-v12-${pavement?'pavement':'asphalt'}`;
+ material.customProgramCacheKey=()=> `tirana-shared-street-weathering-v13-${pavement?'pavement':'asphalt'}`;
 }
 
 /** One surface owner for the complete city. Cheap asphalt reaches the horizon;
@@ -577,7 +581,7 @@ export class UrbanRoadCells {
     if(cleared[0].every(p=>urbanDistance(p[0],p[1])===0))samplePaving(geometry,PAVEMENT_REPEAT_METRES);
     if(raised&&projection)sides.add(geometry,r.w,projection);
     const pos=geometry.getAttribute('position'),styles=new Uint8Array(pos.count*2);
-    const style=pavementFinish(r,base,right);
+    const style=pavementFinish(r,base,right),grass=style===29&&grassMedian(r,right);
     for(let v=0;v<pos.count;v++){
      styles[2*v]=style;
      let encoded=127;
@@ -585,7 +589,7 @@ export class UrbanRoadCells {
       const u=pos.getX(v)*projection.x+pos.getZ(v)*projection.z+projection.bias;
       encoded=r.walk?127+127*u:Math.min(127,24*r.w*(Math.abs(u)-1));
      }
-     styles[2*v+1]=Math.round(Math.max(0,Math.min(254,encoded)));
+     styles[2*v+1]=grass?255:Math.round(Math.max(0,Math.min(254,encoded)));
     }
     if(frame)alignPavement(frame,projection,pos,geometry.getAttribute('uv'),styles,PAVEMENT_REPEAT_METRES);
     geometry.setAttribute('corridorMaterial',new T.BufferAttribute(styles,2));parts.push(geometry);

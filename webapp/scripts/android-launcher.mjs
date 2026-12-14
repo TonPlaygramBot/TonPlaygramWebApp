@@ -1,0 +1,81 @@
+import { execFileSync } from 'node:child_process';
+import { cp, readFile, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const manifestPath = 'pwa/game-packs/tonplaygram-app.json';
+const mediaList = 'pwa/game-packs/android-media.txt';
+const readJson = async file => JSON.parse(await readFile(file, 'utf8'));
+
+// The app manifest remains complete. WebView can request these exact media
+// paths from its HTTPS origin. All entry points, scripts and maps stay local.
+function launcherMedia(manifest) {
+  if (manifest.id !== 'tonplaygram-app' || !manifest.assets?.length) {
+    throw new Error('Build the complete app before preparing the Android launcher.');
+  }
+  const media = new Map();
+  for (const asset of manifest.assets) {
+    const url = decodeURIComponent(asset.url);
+    if (!/^\/assets\/external\/.+\.(?:jpe?g|png|webp|avif|glb|bin|ktx2|dds|basis)$/i.test(url)) continue;
+    if (/[\\\r\n?#]/.test(url) || path.posix.normalize(url) !== url ||
+        asset.sourceUrl !== asset.url || !/^[a-f0-9]{64}$/.test(asset.sha256) || !(asset.size > 0)) {
+      throw new Error(`Invalid Android media entry: ${asset.url}`);
+    }
+    media.set(url, asset);
+  }
+  if (!media.size) throw new Error('No external media found in the complete application manifest.');
+  return media;
+}
+
+export async function stageLauncher(distDir, stageDir) {
+  const media = launcherMedia(await readJson(path.join(distDir, manifestPath)));
+  await cp(distDir, stageDir, {
+    recursive: true,
+    filter: file => {
+      const url = '/' + path.relative(distDir, file).split(path.sep).join('/');
+      return !media.has(url) && !/\.apk$/i.test(url);
+    }
+  });
+  await writeFile(path.join(stageDir, mediaList), [...media.keys()].join('\n') + '\n');
+  return media.size;
+}
+
+export async function verifyHostedMedia(assetsDir, fetchImpl = fetch) {
+  const { server } = await readJson(path.join(assetsDir, 'capacitor.config.json'));
+  if (server?.androidScheme !== 'https' || !/^[\w.-]+$/.test(server.hostname || '') || server.url) {
+    throw new Error('Android launcher requires a local shell with an HTTPS origin.');
+  }
+  const local = launcherMedia(await readJson(path.join(assetsDir, 'public', manifestPath)));
+  const paths = await readFile(path.join(assetsDir, 'public', mediaList), 'utf8');
+  if (paths !== [...local.keys()].join('\n') + '\n') {
+    throw new Error('Android media list differs from the synchronized manifest.');
+  }
+  const response = await fetchImpl(`https://${server.hostname}/${manifestPath}`, {
+    redirect: 'error', signal: AbortSignal.timeout(30000)
+  });
+  if (!response.ok) throw new Error(`Hosted app manifest unavailable (${response.status}).`);
+  const hosted = launcherMedia(await response.json());
+  for (const [url, asset] of local) {
+    const remote = hosted.get(url);
+    if (remote?.sha256 !== asset.sha256 || remote.size !== asset.size) {
+      throw new Error(`Hosted media missing or changed: ${url}`);
+    }
+  }
+  return local.size;
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  if (process.argv.includes('--check-host')) {
+    const count = await verifyHostedMedia(path.join(root, 'android/app/src/main/assets'));
+    console.info(`Matched ${count} media hashes in the hosted manifest.`);
+  } else {
+    const stageDir = path.join(root, 'android/build/launcher');
+    await rm(stageDir, { recursive: true, force: true });
+    const count = await stageLauncher(path.join(root, 'dist'), stageDir);
+    console.info(`Android launcher will load ${count} media files from the web origin.`);
+    execFileSync(process.execPath, ['node_modules/@capacitor/cli/bin/capacitor', 'sync', 'android'], {
+      cwd: root, env: { ...process.env, ANDROID_LAUNCHER: 'true' }, stdio: 'inherit'
+    });
+  }
+}

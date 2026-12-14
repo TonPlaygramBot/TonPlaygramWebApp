@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Check, CloudDownload, Pause, RefreshCw, Smartphone } from 'lucide-react';
+import AndroidLauncherDownload from './AndroidLauncherDownload.jsx';
 import useAppDownload from '../hooks/useAppDownload.js';
 import usePwaInstallPrompt from '../hooks/usePwaInstallPrompt.js';
 import { formatBytes, GAME_PACK_STORAGE_ERROR_MESSAGE } from '../pwa/gamePackManager.js';
@@ -166,6 +167,8 @@ export default function PwaDownloadFrame() {
             {telegramDetected && !canPrompt && !offerBrowserDownload && <button type="button" onClick={openExternalInstall} className="min-h-11 text-left text-sm font-semibold text-primary">Open in browser to install</button>}
           </div>
         )}
+
+        <AndroidLauncherDownload />
 
         <p className="text-sm leading-5 text-slate-400">Saved files reduce repeat loading. Game performance depends on your device. Online matches, accounts and live content still need internet.</p>
         <details className="border-t border-white/10 pt-3 text-sm text-slate-400">

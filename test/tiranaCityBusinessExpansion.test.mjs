@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {build} from '../webapp/node_modules/esbuild/lib/main.js';
-import {WORLD} from '../webapp/src/games/tiranastreets/shared/world.mjs';
+import {reviewWorld as WORLD} from './tiranaBusinessReviewWorld.mjs';
 import {CITY_BUSINESS_BUILDING_PROFILES,CITY_BUSINESS_OBSERVED_HEIGHTS} from '../webapp/src/games/tirana-city-source/cityBusinessProfiles.mjs';
 import {NEIGHBOURHOOD_REFERENCE_PROFILES} from '../webapp/src/games/tirana-city-source/neighbourhoodProfiles.mjs';
 import {BUSINESS_SIGNS} from '../webapp/src/games/tirana-city-source/businessSignRegistry.mjs';
@@ -29,8 +29,8 @@ test('33 additional identities have original packaged artwork, exact mapped matc
   assert.equal(createHash('sha256').update(b).digest('hex'),m.sha256);assert.equal(b.subarray(1,4).toString(),'PNG');
   assert.ok(b.readUInt32BE(16)<=256&&b.readUInt32BE(20)<=128);assert.match(m.sourceUrl,/^https:\/\//);assert.match(m.usage,/not CC0/);
  }
- assert.equal(placements,67);assert.ok(bytes<150000);console.log('City expansion artwork bytes / placements',bytes,placements);
- const allCount=signs.filter(s=>signReferenceFor(s.name)).length;assert.equal(allCount,375);
+ assert.equal(placements,66);assert.ok(bytes<150000);console.log('City expansion artwork bytes / placements',bytes,placements);
+ const allCount=signs.filter(s=>signReferenceFor(s.name)).length;assert.equal(allCount,377);
  for(const name of ['Starlight Hotel','Diamond Coffee','Diamond Dental','Bar Ilirian','Oz Lighting Studio by deluxe','One Hotel','Residence Inn by Marriott','ALDI','Supermarket Xhangolli','KMY'])assert.equal(signReferenceFor(name),undefined,name);
  assert.equal(signReferenceFor('  MÔNCAFÉ BOUTIQUE HOTEL & SPA ').id,'moncafe');assert.equal(signReferenceFor('Residence Inn Hotel').id,'residence-inn');
 });

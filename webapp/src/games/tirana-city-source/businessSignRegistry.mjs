@@ -1,3 +1,4 @@
+import {reconcileBankSigns} from './bankFrontages.mjs';
 import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {landmarkBuildings} from './landmarkCatalog.mjs';
 import {REFERENCE_BUILDINGS} from './profiles.mjs';
@@ -16,7 +17,7 @@ function podiumSign(site){
  return {...site,yaw,x:(a[0]+b[0])/2+10.4*Math.cos(yaw),z:(a[1]+b[1])/2-10.4*Math.sin(yaw),
   width:4.55,signHeight:.79,mountHeight:3.08,panelDepth:.54,reliefDepth:.61};
 }
-export const BUSINESS_SIGNS=BUSINESS_SITES.sites.map(podiumSign);
+export const BUSINESS_SIGNS=reconcileBankSigns(BUSINESS_SITES.sites,WORLD.buildings).map(podiumSign);
 for(const b of landmarkBuildings(WORLD)){
  const p=REFERENCE_BUILDINGS[b.id];if(!p||!['mall','hotel','bank'].includes(p.category||''))continue;
  if(BUSINESS_SIGNS.some(s=>s.buildingId===b.id))continue;

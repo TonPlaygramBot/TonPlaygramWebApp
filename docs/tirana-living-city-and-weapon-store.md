@@ -20,21 +20,47 @@ Vegetation zones are based on the existing OSM-derived geography. Both Lana bank
 
 `WeaponStoreInterior` places an original open-front TonPlaygram shop at the existing Arben interaction point. It contains a floor, three walls, counter, display wall, shelves, seven physical displays, shopkeeper position and local lighting. The open threshold keeps the existing player controller and city scene active. The Arsenal overlay is portrait-safe and can only purchase while the player is on foot, alive, nearby and not wanted.
 
-`weaponStoreCatalog.mjs` is imported by both WebGL client and Express backend. It is the only authority for item availability, delivery weapon id, 3D model URL and TPG price:
+## Career wallet
 
-| Weapon | Price |
-| --- | ---: |
-| Glock Sidearm | 850 TPG |
-| Uzi Spray | 1,750 TPG |
-| AK-47 Volley | 2,500 TPG |
-| KRSV Burst | 2,850 TPG |
-| Tactical Shotgun | 2,200 TPG |
-| Mosin Marksman | 3,400 TPG |
-| Grenade Launcher | 4,800 TPG |
+The active November Career client and Express import the shared offer list in
+`careerProducts.mjs`. It contains 23 account unlocks from the existing catalog
+(including its free entry) and 43 single-use refills. The provisional price of
+one full refill in TPG is the existing single-pack price, with no exchange
+between TPG and street cash. Check this pricing decision before release.
 
-## Authoritative TPG transaction flow
+The shop reads `GET /api/store/tirana-streets/inventory` when opened. Only the
+verified Telegram or Google identity with the selected account can check out.
+The in-game shop requires proximity and normal shopping conditions. These
+are local gameplay rules. The server enforces identity, catalog, price,
+wallet and ownership independently.
 
-The client sends only catalog item id and an idempotency key. `POST /api/tirana-store/purchase` requires the existing authentication middleware, resolves the authoritative catalog price, and performs one conditional MongoDB update that checks sufficient `balance`, prevents ownership duplication, debits TPG, adds the inventory unlock, and appends a delivered ledger transaction. A repeated idempotency key returns the original result without charging again. Insufficient balance, duplicate ownership, invalid item, missing account and network errors have distinct responses. Only a successful server receipt is mirrored into the active local run; persistent ownership and balance remain server-owned.
+1. Selecting an offer opens a confirmation showing the price and resulting
+   wallet balance. A cancellation sends no debit. The local street-cash
+   buttons continue to use the existing save.
+2. `POST /api/store/tirana-streets/checkout` checks the expected price,
+   selected account, item and unique order key. One conditional MongoDB
+   update debits the balance, records the ledger receipt and stores the
+   unlock or pending refill. An ambiguous client retry reuses its key.
+   Another concurrent wallet change returns a conflict for refresh.
+3. Permanent unlocks return on a signed inventory read. The Career runtime
+   isolates accounts on this device. The first selected profile can inherit
+   the previous guest save once. The original guest save remains available.
+4. A refill requires Free Roam, an owned item, space for the full pack and
+   writable local storage. Only one refill can be pending per account.
+   The client saves the receipt and inventory in the same checkpoint before
+   calling `POST /api/store/tirana-streets/received`. A storage error leaves
+   the paid pack available. An interrupted acknowledgement can be retried
+   on the same save without adding the same quantity twice.
+5. Free Roam progress and collected refills remain local. Clearing local
+   storage removes them. Simultaneous use of the same offline save on
+   separate devices has no cross-device inventory synchronization. Do not
+   treat local quantities as transferable or redeemable assets.
+
+For release QA run the Career tests with a disposable MongoDB instance and
+check sign-in, cancellation, restored unlocks, storage errors, and retries
+after disconnecting on a physical phone. Keep staging separate from live
+wallets. The local purchase suite uses a test identity verifier and the real
+Mongoose schema and database writes.
 
 ## Quality and performance configuration
 
@@ -46,4 +72,4 @@ No new third-party binary assets were introduced. The store is original runtime 
 
 ## Known limitations
 
-The store uses an open-front seamless interior rather than door animation. Display meshes are deliberately low-cost silhouettes while thumbnails and held weapons use the shipped GLBs. MongoDB transaction behavior requires the deployed database and authenticated TPG account; automated tests cover catalog validation, while a physical portrait device and production database purchase should be included in release QA.
+The store uses an open-front seamless interior rather than door animation. Display meshes are deliberately low-cost silhouettes while thumbnails and held weapons use the shipped GLBs.

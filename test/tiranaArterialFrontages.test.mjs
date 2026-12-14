@@ -74,7 +74,7 @@ test('existing generic fiction does not compete with narrower source-backed shop
  assert.ok(sites.length>0);
  assert.ok(sites.every(s=>!hostIds.has(s.id)));
  const source=readFileSync(new URL('../webapp/src/games/tirana-street-life/StreetLifeLayer.ts',import.meta.url),'utf8');
- assert.match(source,/data===STREET_LIFE&&!tradesOnly&&!this\.labelsOnly\?ARTERIAL_FRONTAGES/);
+ assert.match(source,/data===STREET_LIFE&&!tradesOnly&&!this\.labelsOnly\?reviewedRetailSites\(ARTERIAL_FRONTAGES\.concat\(LOCAL_SHOPS\)\)/);
  assert.match(source,/\.filter\(s=>pointInUrbanBounds\(s,4\)&&\(!blocked\|\|!blocked\(s\.x,s\.z,Math\.max\(4,s\.width\)\)\)\)\s+\.map\(s=>\{\s+const model:Model=arterialFrontageModel\(s\);\s+model\.cover=awningPlan\(model,s\);\s+return model;/);
  assert.match(source,/nearArterial\(viewer,battery\?76:145,battery\?4:12\)/);
 });

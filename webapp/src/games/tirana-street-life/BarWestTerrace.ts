@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {WEST_TABLES} from './boulevardBusinesses.mjs';
 import {finishes,westFabric,type Finish} from './westFabric';
 
 // Original lettering in a single existing 256×48 logical slot. The brass
@@ -31,8 +32,7 @@ const iron=0x273438, cane=0xc89c61, brass=0xc39b64, linen=0xf6efdf;
 const woods=[0x95623e,0xc38c56,0xbd7d4d,0x985e35,0xb8804e];
 const greens=[0x426039,0x829847,0x2d4c33,0x537540,0xa1ac51];
 
-// One static, vertex-coloured draw, made on first approach only. The shade
-// ribs, chair frames and crockery share a material even at walking distance.
+// One static shell and an instanced set of tables use the same close atlas.
 export function createWestTerrace(){
   // Bake repeated details directly from a few indexed templates. This avoids
   // creating a scene node and a geometry per slat, rib or leaf on approach.
@@ -94,12 +94,13 @@ export function createWestTerrace(){
   sail.computeVertexNormals();
   skirt.computeVertexNormals();
   binding.computeVertexNormals();
-  const z=1.865;
   function shade(x:number) {
+    const z=5.79;
     turn(x,.994,z,.024,.036,2.242,linen);
     turn(x,2.199,z,.066,.052,.337,linen);
     turn(x,2.375,z,.042,.079,.06,brass);
     // Alternating canvas sails, a bound scalloped edge and exposed ribs.
+    setting=new T.Matrix4().makeScale(1.44,1,1.44).setPosition(-.44*x,0,-.44*z);
     const step=Math.PI/6;
     for(let i=0;i<12;i++){
       const a=i*step, s=Math.sin(a),c=Math.cos(a);
@@ -108,6 +109,7 @@ export function createWestTerrace(){
       add(binding,0x465c52,x,2.106,z,0,0,1,1,1,a);
       add(rib,linen,x+s*.57,2.257,z+c*.57,0,0,1,1,1,a);
     }
+    setting=undefined;
   }
   // A woven panel follows the bowed top rail. Both faces share the
   // opaque furniture pass.
@@ -126,7 +128,7 @@ export function createWestTerrace(){
     new T.Vector3(.176,.89,.252),new T.Vector3(.21,.84,.235),new T.Vector3(.21,.4,.17)],.017,13);
   const arm=arch([new T.Vector3(0,.393,-.129),new T.Vector3(0,.612,-.129),
     new T.Vector3(0,.651,-.096),new T.Vector3(0,.644,.206)],.016,6);
-  function chair(x:number,side:number){
+  function chair(x:number,z:number,side:number){
     // Different angles and pull-out distances keep the two bays lived in.
     // Every part including the back and armrests shares the same pivot.
     const cz=z+side*(x*side>0?.703:.621);
@@ -147,7 +149,7 @@ export function createWestTerrace(){
     box(0,.456,0,.435,.05,.404,texture?0xffffff:0x28584c,0,'cushion');
     setting=undefined;
   }
-  function table(x:number) {
+  function table(x:number,z:number) {
     turn(x,-.028,z,.194,.238,.12,iron);
     turn(x,.348,z,.04,.066,.703,iron);
     turn(x,.658,z,.174,.059,.074,iron);
@@ -225,14 +227,42 @@ export function createWestTerrace(){
     }
   }
 
+  function bake(){
+    const geometry=new T.BufferGeometry();
+    geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+    geometry.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
+    geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+    geometry.setAttribute('uv',new T.Uint16BufferAttribute(uv,2,true));
+    geometry.setIndex(indices);
+    geometry.computeBoundingSphere();
+    positions.length=normals.length=colors.length=uv.length=indices.length=0;
+    return geometry;
+  }
+
+  // Two settings with different crockery, pull-out and newspaper details.
+  // Each side of each of the three rows reuses this pair in a single draw.
+  for(const x of [-.87,.87]){
+    chair(x,0,-1);
+    chair(x,0,1);
+    table(x,0);
+  }
+  const pair=bake();
+  // Stitched, pitched awning with an exposed leading beam and bound hem.
+  for(let i=0;i<12;i++){
+    const x=(i-5.5)*.75;
+    box(x,2.559,2.079,.75,.043,3.812,i%2?0xf3e6cc:linen,.059,'canvas');
+    box(x,2.354,3.98,.75,.193,.036,texture?0xffffff:linen,0,'valance');
+    if(i%3===0)box(x-.375,2.502,2.079,.043,.073,3.81,iron,.059);
+  }
+  box(4.485,2.502,2.079,.043,.073,3.81,iron,.059);
+  box(0,2.448,3.892,9,.079,.068,iron);
+  // Paving joints mark the clear entrance between the two banks of tables.
+  for(let i=0;i<9;i++)box(0,0,.37+i*.837,9.1,.006,.012,0x8e8676);
+  for(let i=-5;i<=5;i++)box(i*.837,0,3.739,.012,.006,7.314,0x8e8676);
+
   for(const side of [-1,1]){
-    const x=side*1.21;
-    shade(x);
-    chair(x,-1);
-    chair(x,1);
-    table(x);
-    planter(side*2.052,1.59);
-    planter(side*2.052,2.514);
+    shade(side*2.19);
+    for(const z of [1.47,3.21,5.02,6.76])planter(side*4.19,z);
     // The glazed shopfront stays behind this fluted brass wall lamp and
     // upright dark menu frame. The central path is unobstructed.
     const end=side*2.287;
@@ -260,16 +290,19 @@ export function createWestTerrace(){
     box(side*1.434,.477,.187,1.528,.038,.148,brass);
     box(side*1.434,2.253,.191,1.528,.045,.054,iron);
   }
-  const geometry=new T.BufferGeometry();
-  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
-  geometry.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
-  geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
-  geometry.setAttribute('uv',new T.Uint16BufferAttribute(uv,2,true));
-  geometry.setIndex(indices);
-  geometry.computeBoundingSphere();
+  const geometry=bake();
   const material=new T.MeshStandardMaterial({map:texture,vertexColors:true,roughness:.74,side:T.DoubleSide});
   if(texture) material.addEventListener('dispose',()=>texture.dispose());
   const mesh=new T.Mesh(geometry,material);
+  const tables=new T.InstancedMesh(pair,material,WEST_TABLES.length/2);
+  tables.name='Tirana:Bar West · seating';
+  for(let i=0;i<WEST_TABLES.length;i+=2){
+    const a=WEST_TABLES[i],b=WEST_TABLES[i+1];
+    tables.setMatrixAt(i/2,transform.makeTranslation((a.x+b.x)/2,0,a.z));
+  }
+  tables.castShadow=tables.receiveShadow=true;
+  mesh.add(tables);
+  geometry.addEventListener('dispose',()=>{tables.dispose();pair.dispose();});
   mesh.name='Tirana:Bar West · terrace';
   mesh.castShadow=mesh.receiveShadow=true;
   return mesh;

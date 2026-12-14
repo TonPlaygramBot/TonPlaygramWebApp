@@ -20,6 +20,7 @@
     "native:sync": "npm run build && cap sync",
     "native:sync:lite": "npm run build:native-lite && cap sync",
     "android:sync": "npm run build && cap sync android",
+    "android:sync:launcher": "npm run fetch:gradle-wrapper && npm run generate:native-assets && npm run build && node scripts/android-launcher.mjs",
     "android:sync:lite": "npm run build:native-lite && cap sync android",
     "android:debug": "npm run android:sync && cd android && ./gradlew assembleDebug",
     "android:debug:lite": "npm run android:sync:lite && cd android && ./gradlew assembleDebug",

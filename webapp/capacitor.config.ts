@@ -3,7 +3,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 const config: CapacitorConfig = {
   appId: 'com.tonplaygram.app',
   appName: 'TonPlaygram',
-  webDir: 'dist',
+  webDir: process.env.ANDROID_LAUNCHER === 'true' ? 'android/build/launcher' : 'dist',
   cordova: {
     preferences: {
       Orientation: 'portrait'

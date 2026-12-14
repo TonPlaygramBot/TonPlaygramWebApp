@@ -266,13 +266,14 @@ export default function TexasHoldemLobby() {
               <p className="text-xs text-white/60">Choose local AI or stake-based online matchmaking.</p>
             </div>
           </div>
-          <div className="mt-4 grid grid-cols-3 gap-3">
+          <div className="mt-4 grid grid-cols-2 gap-3">
             {[
-              { id: 'local', label: 'Local (AI)', iconKey: 'mode-ai' },
+              { id: 'local', label: 'Local (AI)', iconKey: 'mode-local' },
               { id: 'online', label: 'Online', iconKey: 'mode-online' }
             ].map(({ id, label, iconKey, disabled }) => (
               <div key={id} className="relative">
                 <button
+                  aria-pressed={mode === id}
                   onClick={() => !disabled && setMode(id)}
                   className={`lobby-option-card ${
                     mode === id ? 'lobby-option-card-active' : 'lobby-option-card-inactive'
@@ -282,7 +283,7 @@ export default function TexasHoldemLobby() {
                   <div className="lobby-option-thumb bg-gradient-to-br from-yellow-400/30 via-orange-500/10 to-transparent">
                     <div className="lobby-option-thumb-inner">
                       <OptionIcon
-                        src={getLobbyIcon('poolroyale', iconKey)}
+                        src={getLobbyIcon('texasholdem', iconKey)}
                         alt={label}
                         fallback={id === 'local' ? '🤖' : '🌐'}
                         className="lobby-option-icon"
@@ -291,7 +292,6 @@ export default function TexasHoldemLobby() {
                   </div>
                   <div className="text-center">
                     <p className="lobby-option-label">{label}</p>
-                    {id === 'online' && <p className="lobby-option-subtitle">Temporarily unavailable</p>}
                   </div>
                 </button>
               </div>

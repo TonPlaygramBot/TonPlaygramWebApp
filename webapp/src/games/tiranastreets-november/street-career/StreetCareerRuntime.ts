@@ -25,7 +25,9 @@ import {
   type NPC
 } from '../shared/engine.mjs';
 import { WEAPONS, WEAPON_BY_ID, STARTER_WEAPON, ensureStarterWeapons } from '../shared/weapons.mjs';
-import {loadWeaponStoreAccount} from '../weaponStoreApi';
+import {loadWeaponStoreAccount,type PackReceipt} from '../weaponStoreApi';
+import {saveCareerPack} from './packDelivery.mjs';
+import {careerStorage,matchesCareerAccount,selectedCareerAccount} from './careerStorage.mjs';
 import {applyStartingLoadout,selectedStartingLoadout,DEFAULT_LOADOUT} from '../startingLoadout.mjs';
 import { collideDetailPosts } from '../../tirana-street-detail/sharedRoadDetails.mjs';
 import { CityAudio } from '../audio';
@@ -215,6 +217,7 @@ export class StreetCareerRuntime {
     }
     this.renderer.setRoute(this.route,!p.carId&&!p.aircraftId);
   }
+  readonly owner?:string;
   private ownedWeapons = new Set<string>();
   private disposed = false;
   private raf = 0;
@@ -236,7 +239,11 @@ export class StreetCareerRuntime {
     this.state=createState([{id:'local',name:'You'}],FREE_ROAM.id,royalePreview?'royale-local-3d':'solo');
     this.radio = new VehicleRadio(royalePreview?undefined:storage);
     this.simulation = this.createSimulation();
-    this.profile = royalePreview?campaign.fresh():campaign.load(storage);
+    if(!storyPreview&&!royalePreview){
+      this.owner=selectedCareerAccount(storage);
+      this.storage=careerStorage(storage,this.owner);
+    }
+    this.profile = royalePreview?campaign.fresh():campaign.load(this.storage);
     this.simulation.dispatch?.restore(this.profile.dispatch);
     this.settings = loadSettings(storage);
     this.audio.volume = this.settings.volume;
@@ -264,7 +271,7 @@ export class StreetCareerRuntime {
       ensureStarterWeapons(this.state.players.local);
     }
     let savedCareer=true;
-    try{savedCareer=!!storage?.getItem(STREET_SAVE_KEY);}catch{/* preserve uncertain saves */}
+    try{savedCareer=!!this.storage?.getItem(STREET_SAVE_KEY);}catch{/* preserve uncertain saves */}
     const freshKit=!royalePreview&&!savedCareer&&!this.storyPreview&&!this.profile.active&&!this.profile.explore&&!this.profile.completed.length;
     if(freshKit)applyStartingLoadout(this.state.players.local,selectedStartingLoadout()||DEFAULT_LOADOUT,true);
     this.profile.loadout=campaign.saveExplore(this.profile,this.state.players.local).loadout;
@@ -291,11 +298,9 @@ export class StreetCareerRuntime {
     this.raf = requestAnimationFrame(this.loop);
   }
   async load(progress: (message: string) => void) {
-    if (!this.storyPreview&&!this.royalePreview) void loadWeaponStoreAccount().then(a=>{
-      const chosen=selectedStartingLoadout();
-      // The account API includes the legacy free AK for everyone. Do not turn
-      // a new three-gun kit into four; an AK already carried in a save survives.
-      this.grantWeapons(a.ownedWeaponIds.filter(id=>id!==STARTER_WEAPON||!chosen||chosen.includes(id)||!!this.state.players.local.inventory[id]));
+    if (this.owner) void loadWeaponStoreAccount().then(a=>{
+      // The signed endpoint returns explicit account unlocks only.
+      this.grantWeapons(a.ownedWeaponIds,a.accountId);
     }).catch(()=>{});
     await Promise.all([this.renderer.load(progress), this.renderer.bodyRig.prepare(this.state.players.local.weapon)]);
     if (this.disposed || this.graphicsError) return;
@@ -372,7 +377,7 @@ export class StreetCareerRuntime {
       const restored = restoreCheckpoint(this.simulation,phase,campaign.apply);
       rollbackPickupState(this.simulation,restored ? phase : this.profile.active.worldPickups);
     }
-    this.grantWeapons([...this.ownedWeapons]);
+    if(this.owner)this.grantWeapons([...this.ownedWeapons],this.owner);
     if (!restore) {
       ensureStarterWeapons(this.state.players.local);
       this.simulation.body.combat = this.state.players.local.weapon ? 'ready' : 'unarmed';
@@ -426,6 +431,7 @@ export class StreetCareerRuntime {
     if(this.state.players.local.health<=0 || this.state.players.local.arrest)this.newRun(FREE_ROAM.id,'normal');
     else this.switchMission(FREE_ROAM.id,'normal');
     campaign.apply(this.state.players.local,this.profile.loadout);
+    if(this.owner)this.grantWeapons([...this.ownedWeapons],this.owner);
     rollbackPickupState(this.simulation,this.profile.worldPickups);
     this.persist();
     this.resume();
@@ -508,8 +514,23 @@ export class StreetCareerRuntime {
     }
     this.emit();
   }
-  grantWeapons(ids: string[]) {
-    if (this.disposed) return;
+  receivePack(pack:PackReceipt,accountId:string) {
+    // An active mission can be abandoned back to a pre-purchase checkpoint.
+    if (this.profile.active || this.state.missionId!==FREE_ROAM.id ||
+        !matchesCareerAccount(this.storage,this.owner,accountId)) return false;
+    if (this.disposed || this.storyPreview || this.royalePreview || !this.ready ||
+        !this.storage || this.state.phase!=='active' || !this.paused) return false;
+    const previous=this.profile;
+    const success=saveCareerPack(this.state.players.local,previous,pack,()=>{
+      this.persist();
+      return this.storageOK;
+    });
+    if (!success) this.profile=previous;
+    this.emit();
+    return success;
+  }
+  grantWeapons(ids: string[],accountId:string) {
+    if (this.disposed || !matchesCareerAccount(this.storage,this.owner,accountId)) return;
     for (const id of ids) {
       const w=WEAPON_BY_ID.get(id);if(!w||id==='fpsGunAttack')continue;
       this.ownedWeapons.add(id);

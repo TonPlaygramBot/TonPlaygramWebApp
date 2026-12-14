@@ -1,8 +1,6 @@
 import fs from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { createCanvas, loadImage } from 'canvas';
-import sharp from 'sharp';
 import { fetchTelegramInfo } from './telegram.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -118,6 +116,7 @@ async function safeLoadImage(assetPath, options = {}) {
   const resolved = normalizeAssetPath(assetPath);
   if (!resolved) return null;
 
+  const { loadImage } = await import('canvas');
   const attempts = Math.max(1, Number(options.attempts) || RECEIPT_IMAGE_RETRY_ATTEMPTS);
   const delayMs = Math.max(0, Number(options.delayMs) || RECEIPT_IMAGE_RETRY_DELAY_MS);
 
@@ -133,6 +132,7 @@ async function safeLoadImage(assetPath, options = {}) {
         } else {
           sourceBuffer = await fs.readFile(resolved);
         }
+        const { default: sharp } = await import('sharp');
         const pngBuffer = await sharp(sourceBuffer).png().toBuffer();
         return await loadImage(pngBuffer);
       }
@@ -264,6 +264,8 @@ export async function generateReceiptImage({
 }) {
   const width = 900;
   const height = 1280;
+  // Lobby invitations can start without loading native receipt renderers.
+  const { createCanvas } = await import('canvas');
   const canvas = createCanvas(width, height);
   const ctx = canvas.getContext('2d');
 

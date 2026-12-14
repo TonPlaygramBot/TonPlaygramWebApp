@@ -1,3 +1,4 @@
+import {BankPins,bankPins,mappedBankPlaces,replacesOldPlace} from '../../tirana-city-source/BankServiceMap';
 import {TerrainMap,TerrainKey,TerrainReading,TerrainCredit} from '../../tirana-east/TerrainMap';
 import {balletSchoolMapPlace} from '../soloCivilianLandmarks.mjs';
 import {aliDemiPlaces,aliDemiSurfaces} from '../shared/aliDemiRecreation.mjs';
@@ -18,7 +19,7 @@ import {nearbyServices,formatRouteDistance} from './navigationGuidance.mjs';
 import {SatelliteLayer, SatelliteCredit} from './SatelliteLayer';
 import {atlasPin} from './atlasExtent.mjs';
 import {civicSites,referenceLinks,unproject,REFERENCES,project} from '../../tirana-expansion/geography.mjs';
-export type Place = Point & {id?:string; name:string; available?:boolean;category?:'weapon'|'bank'|'property'};
+export type Place = Point & {id?:string; name:string; available?:boolean;category?:'weapon'|'bank'|'property'|'atm'|'finance'|'central'|'facility';atm?:boolean};
 export type MapJob = {id:string;name:string;detail:string;available:boolean;completed:boolean;active:boolean;point?:Point};
 type MapTask = {name:string;detail:string;point?:Point;followStopId?:string};
 type Props = {jobs?:MapJob[];onStartJob?:(id:string)=>void;task?:MapTask;extraTasks?:MapTask[];player?:Point & {heading:number};state:State|null;route:Point[];large?:boolean;destination?:Place|null;onDestination?:(p:Place|null,followStopId?:string)=>void;routeNotice?:string};
@@ -63,7 +64,7 @@ function Markers({player,state,route,scale,destination}:Props & {scale:number}) 
   </g>}{economyPlaces.map(place=><g key={place.id} transform={`translate(${place.x} ${place.z}) scale(${scale})`}><rect x="-9" y="-9" width="18" height="18" rx="4" fill={place.category==='bank'?'#f3c86c':'#b9b8ff'} stroke="#142a30" strokeWidth="1.5"/><text y="4" textAnchor="middle" fill="#142a30" fontSize="12" fontWeight="bold">{place.category==='bank'?'B':'H'}</text><title>{place.name}</title></g>)}{[...(state?.helicopters||[state?.helicopter]),state?.jet].filter(Boolean).map(a=>a&&<g key={a.id} transform={`translate(${a.kind==='helicopter'&&!a.pilot?a.stairX:a.x} ${a.kind==='helicopter'&&!a.pilot?a.stairZ:a.z}) scale(${scale})`}><circle r="9" fill="#97dce4" stroke="#142a30" strokeWidth="2"/><text y="4" textAnchor="middle" fill="#142a30" fontSize="12" fontWeight="bold">{a.kind==='jet'?'J':'H'}</text><title>{a.kind==='jet'?'Fighter jet':'Helicopter access'}</title></g>)}{route.length>1&&<polyline points={route.map(p=>`${p.x},${p.z}`).join(' ')} fill="none" stroke="#d8fa69" strokeWidth={3*scale} strokeLinejoin="round"/>}
     {state?.cars.filter(c=>!c.driver).map(c=><rect key={c.id} x={c.x-3*scale} y={c.z-5*scale} width={6*scale} height={10*scale} fill="#80cad6"/>)}
     {state&&Object.values(state.players).map(p=><circle key={p.id} cx={p.x} cy={p.z} r={4*scale} fill="#f49268"/>)}
-    {state&&<>{(state.shops||[state.shop]).map(s=><g key={s.id||s.name} transform={`translate(${s.x} ${s.z}) scale(${scale})`} aria-label={`Weapons · ${s.name}`}><circle r="11" fill="#d8fa69" stroke="#142a30" strokeWidth="1.5"/><path d="M-7 -5H7V-1H1L-1 1L-2 7H-6L-4 0H-7Z M0 0V3H3V0" fill="#142a30" stroke="#142a30" strokeWidth="1"/><title>WEAPONS · {s.name}</title></g>)}{state.traffic.filter(c=>c.model==='tirana-bus').map(c=><rect key={c.id} x={c.x-3*scale} y={c.z-6*scale} width={6*scale} height={12*scale} fill="#64cc8a"><title>{c.routeName}</title></rect>)}
+    {state&&<>{(state.shops??(state.shop?[state.shop]:[])).map(s=><g key={s.id||s.name} transform={`translate(${s.x} ${s.z}) scale(${scale})`} aria-label={`Weapons · ${s.name}`}><circle r="11" fill="#d8fa69" stroke="#142a30" strokeWidth="1.5"/><path d="M-7 -5H7V-1H1L-1 1L-2 7H-6L-4 0H-7Z M0 0V3H3V0" fill="#142a30" stroke="#142a30" strokeWidth="1"/><title>WEAPONS · {s.name}</title></g>)}{state.traffic.filter(c=>c.model==='tirana-bus').map(c=><rect key={c.id} x={c.x-3*scale} y={c.z-6*scale} width={6*scale} height={12*scale} fill="#64cc8a"><title>{c.routeName}</title></rect>)}
       {state.units.map(u=><circle key={u.id} cx={u.x} cy={u.z} r={4*scale} fill={u.model==='military-suv'?'#e0ac59':'#60adff'}/>)}
       {state.npcs.filter(n=>n.kind==='gang'&&n.health>0).map(n=><circle key={n.id} cx={n.x} cy={n.z} r={3*scale} fill={'#f77b6a'}/>)}</>}
     {destination&&<g><circle cx={destination.x} cy={destination.z} r={8*scale} fill="#ed9168" stroke="#fff" strokeWidth={2*scale}/><circle cx={destination.x} cy={destination.z} r={2*scale} fill="#fff"/></g>}
@@ -106,17 +107,21 @@ function ExplorerMap(props:Props) {
     const ballet=balletSchoolMapPlace(WORLD,list);
     if(ballet)list.push(ballet);
     for(const p of [...NEIGHBOURHOOD.places,...EAST.places])if(p.name?.trim()&&!ids.has(p.id)){list.push({id:p.id,name:p.name,x:p.point[0],z:p.point[1]});ids.add(p.id);}
-    return list.filter(p=>inBounds(p,WORLD.bounds));
+    return list.filter(p=>!replacesOldPlace(p.id)&&inBounds(p,WORLD.bounds));
   },[]);
   const services=useMemo<Place[]>(()=>{
     const shops=props.state?.shops||(props.state?.shop?[props.state.shop]:[]);
     return [...shops.map(s=>({id:s.id||`shop:${s.x}:${s.z}`,name:`Weapons · ${s.name}`,x:s.x,z:s.z+3,available:true,category:'weapon' as const})),...economyPlaces];
   },[props.state?.shops,props.state?.shop]);
-  const places=useMemo(()=>[...services,...basePlaces.filter(p=>!services.some(s=>s.id===p.id))],[services,basePlaces]);
-  const nearest=nearbyServices(services.filter(p=>serviceFilter==='all'||p.category===serviceFilter),player,6);
+  const places=useMemo<Place[]>(()=>[...services,...basePlaces.filter(p=>!services.some(s=>s.id===p.id)),...mappedBankPlaces],[services,basePlaces]);
+  const nearest=nearbyServices<Place>([...services,...mappedBankPlaces].filter(p=>serviceFilter==='all'||p.category===serviceFilter||
+    (serviceFilter==='atm'&&p.atm)),player,6);
+  const pinFilter=tab==='nearby'?serviceFilter:'all';
+  const pins=useMemo(()=>bankPins(view,view.w/width,pinFilter),[view,width,pinFilter]);
   const normalized=(s:string)=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
   const tasks=[...(props.task?[props.task]:[]),...(props.extraTasks??[])];
-  const found=(tab==='favorites'?favorites:places).filter(p=>normalized(p.name).includes(normalized(query))).slice(0,40);
+  const needle=normalized(query.trim()).replace(/^bankomat(e|et)?\b/,'atm');
+  const found=(tab==='favorites'?favorites:places).filter(p=>normalized(p.name).includes(needle)).slice(0,needle?320:40);
   const select=(p:Place,taskStopId?:string)=>{setSelected(p);setFollowStopId(taskStopId);if(!inBounds(p,ATLAS_BOUNDS))return;pointers.current.clear();gesture.current=null;const v=liveView.current,w=Math.min(v.w,360),h=w*v.h/v.w;change(constrainView({x:p.x-w/2,z:p.z-h/2,w,h},ATLAS_BOUNDS));};
   const resetGesture=()=>{const points=[...pointers.current.values()];gesture.current=points.length?{view:{...liveView.current},points,moved:false,multi:points.length>1}:null;};
   const down=(e:PE<SVGSVGElement>)=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});const multi=!!gesture.current?.multi;resetGesture();if(multi&&gesture.current)gesture.current.multi=true;};
@@ -128,7 +133,7 @@ function ExplorerMap(props:Props) {
   };
   const up=(e:PE<SVGSVGElement>,cancel=false)=>{
     const g=gesture.current;if(!pointers.current.has(e.pointerId))return;
-    if(!cancel&&g&&!g.moved&&!g.multi){const p=screenPoint(liveView.current,{x:e.clientX,y:e.clientY},e.currentTarget.getBoundingClientRect());if(inBounds(p,ATLAS_BOUNDS)){const nearby=places.map(q=>({q,d:Math.hypot(q.x-p.x,q.z-p.z)})).filter(v=>v.d<14*liveView.current.w/width).sort((a,b)=>a.d-b.d)[0]?.q;setFollowStopId(undefined);setSelected(atlasPin(nearby||{...p,name:'Dropped pin',id:`pin:${Math.round(p.x)}:${Math.round(p.z)}`},WORLD.bounds));}}
+    if(!cancel&&g&&!g.moved&&!g.multi){const p=screenPoint(liveView.current,{x:e.clientX,y:e.clientY},e.currentTarget.getBoundingClientRect());if(inBounds(p,ATLAS_BOUNDS)){const pin=pins.find(q=>Math.hypot(q.x-p.x,q.z-p.z)<10*liveView.current.w/width);const nearby=pin||places.map(q=>({q,d:Math.hypot(q.x-p.x,q.z-p.z)})).filter(v=>v.d<14*liveView.current.w/width).sort((a,b)=>a.d-b.d)[0]?.q;setFollowStopId(undefined);setSelected(atlasPin(nearby||{...p,name:'Dropped pin',id:`pin:${Math.round(p.x)}:${Math.round(p.z)}`},WORLD.bounds));}}
     pointers.current.delete(e.pointerId);resetGesture();if(gesture.current){gesture.current.moved=true;gesture.current.multi=true;}
   };
   const save=()=>{
@@ -157,6 +162,7 @@ function ExplorerMap(props:Props) {
         {layer==='satellite'&&!imageryError&&<SatelliteLayer view={view} width={width} onError={()=>setImageryError(true)}/>}
         {MAP_LANDMARKS.map(p=><g key={p.id}><circle cx={p.x} cy={p.z} r={4*scale} fill="#f49268"/>{view.w<1100&&<text x={p.x+8*scale} y={p.z-7*scale} fontSize={11*scale} fill="#fff">{p.name}</text>}</g>)}
         {favorites.filter(p=>inBounds(p,ATLAS_BOUNDS)).map(p=><text key={p.id} x={p.x} y={p.z} textAnchor="middle" fontSize={17*scale} fill="#ffe19b">★</text>)}
+        <BankPins pins={pins} scale={scale} filter={pinFilter}/>
         <Markers {...props} scale={scale}/>
         {selected&&inBounds(selected,ATLAS_BOUNDS)&&<circle cx={selected.x} cy={selected.z} r={11*scale} fill="none" stroke="#fff" strokeWidth={2*scale}/>}
       </svg>
@@ -168,7 +174,7 @@ function ExplorerMap(props:Props) {
     {layer==='relief'&&<TerrainCredit/>}
     {layer==='satellite'&&<SatelliteCredit failed={imageryError}/>}
     {tab==='nearby'&&<section className="ts-map-nearby" aria-label="Nearby services">
-      <div className="ts-map-tabs" role="group" aria-label="Service type">{[['all','All'],['weapon','Weapons'],['bank','Banks'],['property','Homes']].map(([key,label])=><button key={key} aria-pressed={serviceFilter===key} onClick={()=>setServiceFilter(key)}>{label}</button>)}</div>
+      <div className="ts-map-tabs" role="group" aria-label="Service type">{[['all','All'],['weapon','Weapons'],['bank','Banks'],['atm','ATMs'],['property','Homes']].map(([key,label])=><button key={key} aria-pressed={serviceFilter===key} onClick={()=>setServiceFilter(key)}>{label}</button>)}</div>
       {nearest.map(place=><div key={place.id}><button onClick={()=>select(place)}><strong>{place.name}</strong><small>{formatRouteDistance(place.distance)} away</small></button><button disabled={!onDestination} onClick={()=>{select(place);onDestination?.(place);}} aria-label={`Navigate to ${place.name}`}>Go</button></div>)}
       {!nearest.length&&<p>{player?'No services of this type nearby.':'Enter the city to find nearby services.'}</p>}
     </section>}

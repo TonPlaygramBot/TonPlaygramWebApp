@@ -78,6 +78,7 @@ export default function Tokenomics() {
     <section className="token-section">
       <div className="token-heading"><span>04</span><div><p>ECONOMIC GUARDRAILS</p><h2>Growth without shortcuts.</h2></div></div>
       <p className="token-intro">The final launch model should pass legal, security and independent economic review. These principles set the standard.</p>
+      <Link className="token-note" to="/presale"><ShieldCheck size={15} /> Check TPG presale status <ArrowRight size={15} /></Link>
       <div className="guard-list">{safeguards.map(([title, text], index) => <button key={title} onClick={() => setOpenGuard(openGuard === index ? -1 : index)} aria-expanded={openGuard === index}><span><CheckCircle2 size={17} /></span><div><strong>{title}</strong>{openGuard === index && <p>{text}</p>}</div><ChevronDown className={openGuard === index ? 'open' : ''} size={17} /></button>)}</div>
     </section>
 

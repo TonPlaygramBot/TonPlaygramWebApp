@@ -65,6 +65,7 @@ export function createCampaign(missions, weapons, starter) {
       if (plain(record) && ['gold','silver','bronze'].includes(record.grade))
         p.records[id] = {grade:record.grade,runs:Math.floor(number(record.runs,1,100000)),integrity:number(record.integrity,100,100)};
     }
+    if(typeof raw.lastPack==='string'&&/^career-[a-f0-9]{64}$/.test(raw.lastPack))p.lastPack=raw.lastPack;
     p.dispatch=normalizeDispatch(raw.dispatch);
     p.loadout = loadout(raw.loadout);
     p.economy = normalizeCityEconomy(raw.economy);

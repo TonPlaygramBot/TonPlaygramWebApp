@@ -31,7 +31,7 @@ test('Laguna service wall points to the actual road junction and not into the ma
  assert.equal(buildStreetModel(fit,'storefront').parts.filter(p=>p.shape==='glass').length,2);
 });
 
-test('West retains its podium and terrace identity and gains an original ground-floor front',()=>{
+test('West faces Frashëri park with a separate awning, outdoor seating and clear aisle',()=>{
  const storefronts=boulevardStorefronts([existingLaguna]);
  const west=storefronts.find(s=>s.id===BAR_WEST_ID);
  assert.deepEqual(west.point,[65.413,529.661]);
@@ -42,9 +42,15 @@ test('West retains its podium and terrace identity and gains an original ground-
  assert.equal(canopies.length,2);
  assert.ok(canopies.every(p=>p.color===0xe7dac1&&p.s[1]<.20));
  const planters=model.parts.filter(p=>p.color===0xe0dfd6);
- assert.equal(planters.length,2);
+ assert.equal(planters.length,8);
+ const roof=model.parts.find(p=>p.pitch&&p.s[2]>3);
+ assert.ok(roof&&roof.s[0]>8.9&&roof.p[1]>2.5);
+ const tables=model.parts.filter(p=>p.color===0x976342);
+ assert.equal(tables.length,12);
+ assert.equal(model.parts.filter(p=>p.color===0x313837).length,24);
+ assert.equal(new Set(tables.map(p=>p.p[2])).size,3);
  assert.ok(planters.every(p=>Math.abs(p.p[0])-p.s[0]/2>1.5&&Math.abs(p.p[0])+p.s[0]/2<west.width/2));
- assert.ok(planters.every(p=>p.p[2]-p.s[2]/2>0.9&&p.p[2]+p.s[2]/2<2.1));
+ assert.ok(planters.every(p=>p.p[2]-p.s[2]/2>0.9&&p.p[2]+p.s[2]/2<7.3));
  assert.equal(boulevardStorefronts(storefronts).filter(s=>s.id===BAR_WEST_ID).length,1);
 });
 

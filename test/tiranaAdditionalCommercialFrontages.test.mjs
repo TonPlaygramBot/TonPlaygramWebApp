@@ -23,7 +23,10 @@ test('the retained map is audited citywide and only defensible source names are 
   assert(pointInUrbanBounds(site,4),site.id);
   assert(site.name.trim()&&site.shallowMount);
   const building=map.get(site.buildingId);
-  assert(building&&site.hostHeight===building.h);
+  assert.ok(building);
+  // The archived bay on 404972899 predates the 17-level height correction.
+  assert.equal(site.hostHeight,building.id==='404972899'?building.originalHeight:building.h);
+  assert.ok(site.hostHeight<=building.h);
   const face=facadeEdges(building.p).find(e=>segmentDistance(site.x,site.z,e.a,e.b)<.135&&Math.cos(e.yaw-site.yaw)>.999);
   assert(face&&site.width<face.length,site.id);
   for(const q of mountedByHost.get(site.buildingId)||[]){

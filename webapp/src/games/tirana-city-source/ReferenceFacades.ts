@@ -16,6 +16,7 @@ import { facadeEdges, type FacadeEdge } from './sourceCore.mjs';
 import { landmarkBuildings } from './landmarkCatalog.mjs';
 import { civicBuildingDetails } from './CivicBuildingDetails';
 import { landmarkDetails } from './LandmarkDetails';
+import {ROGNER_RED} from './RognerRoof';
 import {hotelMunicipalEntrances} from './HotelMunicipalEntrances';
 import {NEIGHBOURHOOD_REFERENCE_PROFILES} from './neighbourhoodProfiles.mjs';
 import {neighbourhoodBuildingDetails} from './NeighbourhoodBuildingDetails';
@@ -102,6 +103,9 @@ export class ReferenceFacades {
           add(0x40494b,new T.BoxGeometry(w,delta.length(),w)
             .applyQuaternion(rotation).translate(...from.lerp(to,.5).toArray()));
         }
+      }else if(profile.style==='rogner-canopy'){
+        add(profile.color,new T.ExtrudeGeometry(shape,{depth:.103,bevelEnabled:false,steps:1})
+          .rotateX(-Math.PI/2).translate(0,height-.103,0));
       }else add(profile.color,new T.ExtrudeGeometry(shape,{depth:shellHeight,bevelEnabled:false,steps:1}).rotateX(-Math.PI/2));
       const edges=facadeEdges(b.p);
       const wall=(e:FacadeEdge,color:number,u:number,y:number,w:number,h:number,d:number,offset=.04)=>{
@@ -227,10 +231,6 @@ export class ReferenceFacades {
             wall(e,0x28434a,u,y,w,h,.06,.17);
             wall(e,profile.trim,u,y-h/2-.13,w+.42,.12,.34,.19);
             wall(e,profile.trim,u,y,.06,h,.09,.22);
-            if(profile.style==='rogner'&&y<height-4){
-              wall(e,0x363c3a,u,y-.55,w+.1,.035,.035,.36);
-              for(let rail=0;rail<5;rail++)wall(e,0x363c3a,u-w/2+rail*w/4,y-.74,.025,.4,.035,.36);
-            }
           }
         }
         if(profile.style==='police'){
@@ -254,7 +254,9 @@ export class ReferenceFacades {
         const glass=[MARKET_GLAZING,0x28434a,0x345663,0x354349,0x48605f,0x435c68,0x425864].includes(color);
         if(!this.materials.has(color))this.materials.set(color,new T.MeshStandardMaterial({color,roughness:glass?.33:.88,metalness:glass?.22:0}));
         const material=this.materials.get(color)!;
-        if(color===CORNER_GLASS&&corner){
+        if(color===ROGNER_RED){
+          material.emissive.setHex(ROGNER_RED);material.emissiveIntensity=.48;
+        }else if(color===CORNER_GLASS&&corner){
           // Dark commercial glass reflects the scene. It is not an apartment light.
           material.roughness=.17;material.metalness=.36;
         }else if(color===MARKET_GLAZING){

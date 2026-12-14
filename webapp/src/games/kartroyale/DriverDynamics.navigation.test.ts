@@ -2,6 +2,7 @@
 import {it,expect} from 'vitest';
 import * as T from 'three';
 import {DriverDynamics,passingSide} from './driverPose.mjs';
+import {KartMotion} from './KartMotion';
 import {driverCamera} from './DriverCamera';
 import {createLocalRaceHighlights,sampleLocalReplay} from './localRaceHighlights.mjs';
 import type {Racer} from './simulation.mjs';
@@ -99,4 +100,19 @@ it('a final-pass replay interpolates recorded steering, acceleration and slip ac
   expect(Math.abs(pose.velocityYaw!)).toBeGreaterThan(3.12);
   expect(pose.braking).toBe(false);
   expect(sampleLocalReplay(clip,4.9)!.racers[0].braking).toBe(true);
+});
+
+it('tracks the axle climbing the crest and braces for descent without changing the racer',()=>{
+  const motion = new KartMotion();
+  const hump = Object.freeze(racer({suspension:{height:0,velocity:1,pitch:0,pitchVelocity:0,
+    roll:0,rollVelocity:0,grip:1,wheels:[.27,.27,.07,.07]}}));
+  motion.update(hump,1/60);
+  expect(motion.wheelTravel[0]).toBeGreaterThan(.25);
+  expect(motion.pitch).toBeLessThan(-.04);
+  expect(motion.height).toBeGreaterThan(.11);
+  expect(hump.suspension!.height).toBe(0);
+  const pose=(jumpVelocity:number,calm=false)=>new DriverDynamics().sample(
+    racer({airborne:true,jumpVelocity}),0,calm,motion);
+  expect(pose(-5).torsoPitch - pose(5).torsoPitch).toBeGreaterThan(.12);
+  expect(pose(-5,true).torsoPitch).toBe(0);
 });

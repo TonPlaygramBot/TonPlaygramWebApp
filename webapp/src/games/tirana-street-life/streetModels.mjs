@@ -1,3 +1,4 @@
+import {WEST_TABLES} from './boulevardBusinesses.mjs';
 import {CENTRAL_LINES} from './transitBoards.mjs';
 import {centralFinishes,centralStreets,lagunaCounter} from './centralShopfronts.mjs';
 import {reviewedCafeAwning} from './outdoorCafeCore.mjs';
@@ -169,46 +170,71 @@ export function buildStreetModel(site,type){
   lagunaCounter(w,box);
   parts.at(-1).awningGlow=true;
   sign('Laguna  ·  PIZZA & ICE CREAM',0,2.69,.351,w-.1,.43,'#285859','#f4f3e9');
- }else if(type==='storefront'&&site.visualStyle==='bar-west-terrace'){
-  // Twin Towers podium. Keep the door clear between the parasols and
-  // mount the name above their sight line from the opposite pavement.
-  const frame=0x1c3433, brass=0xc69d63;
-  box(frame,0,1.34,.053,4.74,2.78,.094);
+ }else if(type==='storefront'&&site.visualStyle==='tower-sushi'){
+  // Dark fascia and slatted timber reveals on the retained tower bay.
+  const frame=0x232024;
+  box(frame,0,1.63,.054,4.79,3.4,.1);
   for(const side of [-1,1]){
-   box(C.glass,side*1.114,1.374,.133,2.16,2.5,.042);
-   box(0x345049,side*2.283,1.34,.158,.161,2.78,.186);
-   box(brass,side*2.213,1.34,.26,.026,2.78,.016);
-   box(brass,side*.093,1.178,.219,.035,.544,.062);
+   box(C.glass,side*1.092,1.3,.13,2.13,2.46,.04);
+   box(frame,side*.67,1.3,.17,.074,2.55,.084);
+   box(0xd19e69,side*.115,1.13,.221,.038,.584,.057);
+   for(let i=0;i<4;i++)box(0x97563d,side*(2.19+i*.054),1.266,.18,.039,2.57,.092);
+   box(0x6c3e31,side*1.421,.226,.18,1.42,.401,.151);
   }
-  for(const x of [-.647,0,.647])box(frame,x,1.363,.172,.064,2.56,.06);
-  box(0xbcb5a6,0,.01,.185,4.74,.134,.37);
-  box(frame,0,3.002,.132,4.76,.668,.259);
-  for(const y of [2.681,3.326])box(brass,0,y,.162,4.78,.033,.29);
-  box(0x263a36,0,2.615,.437,4.742,.1,.498);
-  box(0xffdda4,0,2.549,.631,4.556,.034,.057);
+  box(frame,0,2.93,.146,4.78,.806,.181);
+  sign(site.name,0,2.939,.246,4.45,.701,'#211f20','#fff7e2');
+  signs[0].plain=true;
+  box(0xffdc9f,0,2.537,.245,4.628,.038,.043);
   parts.at(-1).awningGlow=true;
-  sign('BAR WEST',0,3.00,.274,4.72,.58,'#152f2c','#fff2d6');
+ }else if(type==='storefront'&&site.visualStyle==='bar-west-terrace'){
+  // A separate pavilion with a full-depth return on every side. The
+  // threshold opens onto a central aisle facing the Frashëri memorials.
+  const frame=0x1c3433, brass=0xc69d63;
+  box(0xbdb4a7,0,-.064,2.56,9.16,.126,9.68);
+  box(frame,0,1.59,-.987,9,3.27,2.118);
+  box(0x1d302e,0,3.27,-.927,9.18,.19,2.548);
+  box(0x536666,0,1.49,-2.074,8.79,2.13,.051);
+  for(let i=-4;i<=4;i++)box(frame,i*1.068,1.49,-2.111,.071,2.16,.046);
+  for(const side of [-1,1]){
+   box(C.glass,side*2.196,1.374,.133,4.32,2.5,.042);
+   box(0x4b6264,side*4.518,1.49,-.994,.047,2.13,1.883);
+   box(frame,side*4.55,1.49,-.994,.044,2.21,.074);
+   for(const x of [.647,2.246,3.315,4.385])box(frame,side*x,1.363,.172,.077,2.64,.069);
+   box(brass,side*.093,1.178,.219,.035,.544,.062);
+   box(0x855539,side*3.307,.282,.186,2.072,.473,.081);
+   box(frame,side*4.396,1.22,3.89,.09,2.6,.09);
+  }
+  box(frame,0,1.363,.172,.064,2.56,.06);
+  box(frame,0,3.045,.188,9.07,.754,.228);
+  for(const y of [2.681,3.409])box(brass,0,y,.209,9.08,.033,.23);
+  sign('BAR WEST',0,3.072,.322,4.72,.58,'#152f2c','#fff2d6');
   Object.assign(signs[0],{plain:true,westMark:true});
+  box(0xffdda4,0,2.393,3.846,8.669,.034,.077);
+  parts.at(-1).awningGlow=true;
 
-  // Distant instanced silhouette. The detailed terrace replaces this
-  // whole set together when nearby, never the shared shopfront or sign.
+  // Distant silhouette uses the shared primitive batches. Swap the canopy
+  // cloth, table settings and planting together when the viewer approaches.
   const start=parts.length;
-  for(const x of [-1.21,1.21]){
-   const z=1.865;
+  box(0xf5e9d3,0,2.559,2.079,9,.07,3.812);
+  parts.at(-1).pitch=.059;
+  box(0xeee3c9,0,2.354,3.98,9,.193,.056);
+  for(const {x,z} of WEST_TABLES){
    box(0x976342,x,.732,z,.67,.065,.66);
-   pole(x,-.065,z,2.44,.038,0xf0eadb);
-   box(0x343736,x,-.017,z,.37,.097,.37);
+   box(0x343736,x,.345,z,.113,.701,.113);
    for(const side of [-1,1]){
     const zz=z+side*.634;
-    box(0x293333,x,.426,zz,.46,.079,.43);
-    box(0x9e7c54,x,.669,zz+side*.194,.46,.409,.04);
-    box(0x293333,x,.147,zz,.29,.49,.25);
+    box(0x313837,x,.422,zz,.46,.094,.43);
+    box(0x614936,x,.451,zz+side*.169,.46,.874,.063);
    }
-   parts.push({shape:'cone',color:0xe7dac1,p:[x,2.274,z],s:[1.16,.19,1.16]});
-   const planterX=Math.sign(x)*2.052;
-   box(0xe0dfd6,planterX,.124,1.59,.43,.418,.849);
-   box(0xdad9d0,planterX,.124,2.514,.43,.418,.849);
-   box(0x52643a,planterX,.482,2.04,.402,.344,1.74);
+  }
+  for(const side of [-1,1]){
+   const x=side*2.19;
+   pole(x,-.065,5.79,2.44,.038,0xf0eadb);
+   parts.push({shape:'cone',color:0xe7dac1,p:[x,2.274,5.79],s:[1.672,.19,1.672]});
+   for(const z of [1.47,3.21,5.02,6.76]){
+    box(0xe0dfd6,side*4.19,.163,z,.461,.376,.88);
+    box(0x52643a,side*4.19,.493,z,.402,.311,.818);
+   }
   }
   for(let i=start;i<parts.length;i++)parts[i].westFurniture=true;
  }else if(type==='storefront'&&site.lowGallery&&site.hostHeight===3.2){
@@ -278,6 +304,12 @@ export function buildStreetModel(site,type){
    box(0x262f32,0,y,.087,site.width,site.signHeight+.085,.108);
    sign(site.name,0,y,site.panelDepth,site.width-.09,site.signHeight,'#f4f1e9','#202526');
    signs.at(-1).frontage=true;
+   if(site.atmPlate){
+    const x=(site.width+site.atmPlate)/2;
+    box(0x153f40,x,y,.087,site.atmPlate,site.signHeight+.085,.108);
+    sign('ATM',x,y,site.panelDepth,site.atmPlate-.07,.34,'#00796d','#ffffff');
+    signs.at(-1).plain=true;
+   }
   }else sign(site.name,0,y,site.panelDepth??.8,site.width,site.signHeight,'#ffffff','#202526');
  }else if(type==='storefront'&&site.kind==='kiosk'&&Number.isFinite(site.hostHeight)){
   const w=site.width,h=Math.min(2.64,site.hostHeight-.11);

@@ -5,7 +5,7 @@ import { facadeEdges, type FacadeEdge } from './sourceCore.mjs';
 export const podiumId = '1181044050';
 
 // The boulevard-facing podium is a third footprint between the two towers.
-// Its outer wall runs from north to south. Local +X points to Bar West.
+// Its outer wall runs from north to south. Local +X points to the north tower.
 export function podiumFace(building?: {id:string; p:number[][]; h:number}) {
   if (building?.id !== podiumId || Math.abs(building.h - 16) > .1) return;
   return facadeEdges(building.p).find(e => e.nx > .95 && e.nz < -.16 &&
@@ -105,7 +105,7 @@ function windowAtlas(width:number) {
       letter(x,7.03,.56,'N O A','#45596a');
       letter(x,6.63,.19,'T R A D I N G','#495868');
     } else for(let j=0;j<12;j++) rect(x,5.6+j*.22,4.96,.032,'#cbd9db6f');
-    const label=['Fibank','','', 'Fibank','T W I N   T O W E R S','BKT','','VINOPOLY','AMO SUSHI'][i+4];
+    const label=['Fibank','','', 'Fibank','T W I N   T O W E R S','BKT','','VINOPOLY',''][i+4];
     const fascia=i===2?'#00794b':i===1?'#a6262e':(i===-3 || label==='Fibank')?'#d8d9d7':'#201f20';
     rect(x,2.63,pitch,.91,fascia);
     letter(x,3.07,lobby?.32:.46,label,lobby?'#e5c585':label==='Fibank'?'#253f72':'#eee9de',lobby?500:700);

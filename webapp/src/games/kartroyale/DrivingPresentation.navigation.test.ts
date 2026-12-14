@@ -138,3 +138,18 @@ test('showroom crops neither the face nor the bumpers at representative canvas s
     }
   }
 });
+
+test('arcade contact rolls the whole kart once with road clearance and no camera dependency',()=>{
+  const motion=new KartMotion();
+  const r=racer({itemHitImmunity:1.5-.46});
+  motion.update(r,.016);
+  expect(motion.tumble).toBeCloseTo(Math.PI);
+  expect(motion.lift).toBeGreaterThan(1.42);
+  motion.update(r,.033,.28,true);
+  expect([motion.lift,motion.tumble]).toEqual([0,0]);
+  motion.update(r,.033,.28,false);
+  expect(motion.tumble).toBeCloseTo(Math.PI);
+  r.itemHitImmunity=.25;
+  motion.update(r,.016);
+  expect([motion.lift,motion.tumble]).toEqual([0,0]);
+});

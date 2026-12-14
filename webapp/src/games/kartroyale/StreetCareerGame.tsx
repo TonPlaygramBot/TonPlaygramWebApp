@@ -502,7 +502,7 @@ export function StreetCareerGame({ onExit }: { onExit: () => void }) {
               <RecoverButton frame={hud} recover={()=>engine.current?.queueRecovery()}/>
             </>}
             <div id="sc-race-supplies" className="sc-supplies" hidden={!suppliesOpen || paused}>
-              <small>Load an empty pickup slot. With a rocket, tap LOCK then FIRE when ready (or press E for each step).</small>
+              <small>Load an empty pickup slot. With a rocket, tap SHOOT once or press E.</small>
               {(['rocket', 'shield'] as const).map((kind) => (
                 <button
                   key={kind}

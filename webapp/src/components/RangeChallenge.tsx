@@ -21,7 +21,7 @@ export type RangeEntry = {
   record: () => void;
 };
 
-const earnUrl = '/earn#shooting-range';
+const lobbyUrl = '/games/shootingrange/lobby';
 const rangeUrl = '/games/shootingrange?challenge=earn';
 
 async function requestRound(previous?: Round): Promise<Round> {
@@ -43,8 +43,8 @@ async function requestRound(previous?: Round): Promise<Round> {
 function message(error: unknown) {
   const code = error instanceof Error ? error.message : '';
   if (code === 'reauthentication_required') return 'Sign in again with Telegram or Google to earn TPG.';
-  if (code === 'range_changed') return 'This round has changed. Check your remaining shots in Earn.';
-  return 'Could not sync with Earn. Please try again.';
+  if (code === 'range_changed') return 'This round has changed. Refresh to check the current round.';
+  return 'Could not sync this challenge. Please try again.';
 }
 
 // Only the server can reopen a round. Local time is for the countdown.
@@ -149,7 +149,7 @@ function ActiveRound({ initial, Game, refresh }: {
     const timer = window.setTimeout(() => {
       if (sending.current || saved.current !== current) return;
       blocked.current = true;
-      setError('This round has ended. Check Earn for the next five free shots.');
+      setError('This round has ended. Refresh to check the next round.');
       setState('expired');
     }, timeLeft(current) + 100);
     return () => clearTimeout(timer);
@@ -195,7 +195,7 @@ function ActiveRound({ initial, Game, refresh }: {
           {state === 'error' && <button className="range-cta" onClick={record}>Retry save</button>}
           {state === 'expired' && <button className="range-cta" onClick={refresh}>Check round</button>}
         </>}
-        {!confirming && <Link className="range-return" to={earnUrl} replace>Back to Earn</Link>}
+        {!confirming && <Link className="range-return" to={lobbyUrl} replace>Back to lobby</Link>}
       </section>
     </div>}
   </>;
@@ -209,6 +209,6 @@ export function RangeChallenge({ Game }: { Game: React.ComponentType<{ entry: Ra
     {round ? <><p>You have already collected this round.</p><Progress round={round} /><Countdown round={round} onReady={refresh} /></>
       : error ? <><p role="alert">{error}</p><button className="range-cta" onClick={refresh}>Check again</button></>
       : <p role="status">Checking free shots…</p>}
-    <Link className="range-return" to={earnUrl} replace>Back to Earn</Link>
+    <Link className="range-return" to={lobbyUrl} replace>Back to lobby</Link>
   </section></div>;
 }

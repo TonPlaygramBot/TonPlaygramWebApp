@@ -10,8 +10,8 @@ import {pointInUrbanBounds} from '../webapp/src/games/tiranastreets/shared/urban
 test('regional market storefront recovery round-trips the pinned coverage without runtime geometry indexing',()=>{
  const {selected,counts,gridCells}=buildRegionalMarketFrontageInventory();
  assert.deepEqual(MARKET_FRONTAGE_WIDTHS,selected);
- assert.equal(selected.size,294);
- assert.deepEqual(counts,{convenience:54,supermarket:232,greengrocer:8});
+ assert.equal(selected.size,295);
+ assert.deepEqual(counts,{convenience:54,supermarket:233,greengrocer:8});
  assert.equal(gridCells,107);
  const hosts=new Map();
  for(const s of NEIGHBOURHOOD.storefronts.filter(s=>selected.has(s.id))){
@@ -24,7 +24,7 @@ test('regional market storefront recovery round-trips the pinned coverage withou
   assert.ok(pointInUrbanBounds(s,4));
   assert.match(s.source,/^https:\/\/www\.openstreetmap\.org\/(node|way|relation)\/\d+$/);
  }
- assert.equal(hosts.size,281);
+ assert.equal(hosts.size,282);
 });
 
 test('rejects a carriageway, an unnamed venue, and a mapped owner rather than guessing',()=>{

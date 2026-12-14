@@ -56,7 +56,9 @@ test('live Career is unchanged unless opt-in and account preload is skipped',()=
  assert.match(ui,/!storyPreview && initialOperation/);
  assert.ok(ui.indexOf("const [session, setSession]")<ui.indexOf("story.stop,friend?.stage,phone?.stage,session]"));
  assert.match(ui,/setDestination\(stop\?/);
- assert.match(runtime,/if \(!this.storyPreview\) void loadWeaponStoreAccount\(\)/);
+ assert.match(runtime,/if\s*\(!storyPreview\s*&&\s*!royalePreview\)\s*\{\s*this\.owner=selectedCareerAccount\(storage\)/);
+ assert.match(runtime,/if \(this\.owner\) void loadWeaponStoreAccount\(\)/);
+ assert.equal(runtime.match(/this\.owner\s*=(?!=)/g)?.length,1);
  assert.match(runtime,/economyAction\([^]*?if \(this.storyPreview\) return false/);
  assert.match(runtime,/openWallet\([^]*?if \(this.storyPreview\) return;/);
  assert.match(ui,/onClear=\{storyRouteLocked\?undefined/);
