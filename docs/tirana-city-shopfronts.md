@@ -4,7 +4,7 @@
 
 A follow-up to the [Nëntëkatëshet review](tirana-nine-storey-shopfronts.md).
 The shared Tirana 27 and Racing renderer now uses local colours, lettering,
-trim and selected cloth finishes for 61 existing bays. The game keeps the
+trim and selected cloth finishes for 78 existing bays. The game keeps the
 original tenant, road, facade orientation, door, collision and opening hours.
 The shopfronts and text are drawn procedurally. No photos, new image
 requests, imported logos or new map points are involved.
@@ -144,7 +144,7 @@ name and coordinates when the directory is reloaded.
 The current directory has 3,001 named locations. Of those, 2,097 carry a
 street name, covering 398 distinct street labels. The other 904 can still
 be found by name or type. These counts reflect the game data. Only the
-61 shopfront finishes listed here have this specific photo review.
+78 shopfront finishes listed here have this specific photo review.
 
 | Category | Locations |
 | --- | ---: |
@@ -165,3 +165,45 @@ Where a shop has a display and recorded hours, the sign backlight follows
 its simulated shutter. Unknown hours and posters retain their normal light.
 Only the emissive term varies. The signs use one extra float per instance
 in their existing batch. The game clock and its schedules are for gameplay.
+
+## Laprakë, Fresk, Wilson and the western and northern streets
+
+These 17 shopfronts use 12 photographs by **IrdiIs** on
+[Panoramax](https://panoramax.xyz/) under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+The colours are estimates. The game keeps its horizontal fascia for Emili
+where the photograph shows vertical panels. Pet Shop and Boom Boom use
+the readable text on the boards while the map keeps the full source names.
+The Le Bon corner keeps the existing bay orientation. Its branch name
+does not establish which street the door faces.
+
+| Street in game | Shop | Map record | Street photograph | Reference cues |
+| --- | --- | --- | --- | --- |
+| Rruga Gjergj Legisi | Esseal | [10860326973](https://www.openstreetmap.org/node/10860326973) | [2026-03-02](https://panoramax.xyz/#pic=1e8bf498-9ac2-46a1-a6c0-20f26da11a0d) | Red stylised Esseal and smaller green supermarket lettering on a black panel. The white bay behind has green and red stripes, beside Théros and under Fitbulls. |
+| Rruga Gjergj Legisi | Théros | [10860326974](https://www.openstreetmap.org/node/10860326974) | [2026-03-02](https://panoramax.xyz/#pic=1e8bf498-9ac2-46a1-a6c0-20f26da11a0d) | Gold THÉROS lettering on dark glass immediately to the left of Esseal, with a red strip running above both bays. |
+| — | Salon Fabiano | [11194357897](https://www.openstreetmap.org/node/11194357897) | [2026-02-13](https://panoramax.xyz/#pic=010d5bbf-fa09-4ba2-bf0a-94be302a4ad1) | Thin pale SALOON with much smaller FABIANO and scissors on a black sign. The name is repeated on the frosted door beside a barber pole. |
+| Rruga Muhamed Deliu | Emili | [6806133925](https://www.openstreetmap.org/node/6806133925) | [2026-02-20](https://panoramax.xyz/#pic=0ed89525-6c5a-4f5d-a8e1-2af976e29681) | Vertical EMILI lettering on twin black panels on each side of a glazed entrance below the Premium dental balcony. Small amber lettering below. |
+| — | Valerio Shop | [11511437380](https://www.openstreetmap.org/node/11511437380) | [2026-02-24](https://panoramax.xyz/#pic=1adf9a7d-165a-4d91-a001-40298f0b99f6) | Pale lettering on a wine-red Valerio Shop projecting panel above a red decorated entrance between a dark exchange booth and the yellow pet shop. |
+| — | Pet Shop Kristi | [11511437381](https://www.openstreetmap.org/node/11511437381) | [2026-02-24](https://panoramax.xyz/#pic=1adf9a7d-165a-4d91-a001-40298f0b99f6) | Dark red PET SHOP on a yellow panel directly between Valerio and Boom Boom. The suffix is indistinct, so the position in that row is part of the match. |
+| — | Boom Boom 600L | [11511437382](https://www.openstreetmap.org/node/11511437382) | [2026-02-24](https://panoramax.xyz/#pic=1adf9a7d-165a-4d91-a001-40298f0b99f6) | Boom Boom in cream script on a black panel with a small gold edge and lettering below, immediately to the right of the yellow pet shop. Price suffix not confirmed. |
+| Rruga Myslym Shyri | Farma Net Albania | [6886477077](https://www.openstreetmap.org/node/6886477077) | [2026-02-13](https://panoramax.xyz/#pic=4c9ea809-ffaa-4f8e-97fd-2f7cce68feec) | Lit pale blue FarmaNet and smaller green ALBANIA on dark glazing next to Smell Time and an illuminated cross. Part of the name is behind a tree. |
+| Rruga Myslym Shyri | Luara | [11987175338](https://www.openstreetmap.org/node/11987175338) | [2026-02-13](https://panoramax.xyz/#pic=4c9ea809-ffaa-4f8e-97fd-2f7cce68feec) | Narrow gold LUARA letters with a wheat detail on charcoal, accompanied by a yellow line. Smell Time and FarmaNet are visible to the left. |
+| Rruga Myslym Shyri | Intersport | [6841226786](https://www.openstreetmap.org/node/6841226786) | [2026-02-13](https://panoramax.xyz/#pic=c626eabe-8136-49ff-a552-37130ffb512d) | Red INTER and blue SPORT on a white sign over a deep red portal below tall reflective glazing. The wording also appears on the poster alongside. |
+| — | Wow Juice | [9951308543](https://www.openstreetmap.org/node/9951308543) | [2026-02-13](https://panoramax.xyz/#pic=61e5231e-da54-4a19-adbc-53067489a6d2) | Green WOW lettering with a fruit motif and red fresh juice wording on an off-white panel beside a green script sign. |
+| Rruga Abdyl Frashëri | Mr. Chicken | [4631490290](https://www.openstreetmap.org/node/4631490290) | [2026-02-27](https://panoramax.xyz/#pic=6e3a8c37-3ade-4135-954f-e811ee18083e) | Red script Mr. Chicken on a dark fascia to the left of the red entrance with TUMI on the glass. A road sign stands on the pavement in front. |
+| Rruga Myslym Shyri | Imi Farma | [4539916532](https://www.openstreetmap.org/node/4539916532) | [2026-02-13](https://panoramax.xyz/#pic=d447e164-eef3-4044-ba61-3d83928e72f3) | Raised green Imi Farma lettering on white with a lime strip, next to an illuminated green cross and the grey Someg bakery awning. |
+| Rruga Mine Peza | Le Bon Tirana "Mine Peza" | [6369831134](https://www.openstreetmap.org/node/6369831134) | [2026-02-13](https://panoramax.xyz/#pic=a869eb0d-7bc1-49b2-a38c-c29ef838197d) | Amber LÉ BON lettering repeated on black above full-height glazing at the Mine Peza corner, with black pavement railings. No branch suffix on the board. |
+| — | SmartMobile | [10977224205](https://www.openstreetmap.org/node/10977224205) | [2026-02-13](https://panoramax.xyz/#pic=4adfed41-63d5-4465-8c5b-2ffb33b20f65) | Yellow SM logo with stacked SMART MOBILE text on black immediately before the diamond sign for Deni. |
+| Rruga e Durrësit | Argjendari Deni | [7238449897](https://www.openstreetmap.org/node/7238449897) | [2026-02-13](https://panoramax.xyz/#pic=4adfed41-63d5-4465-8c5b-2ffb33b20f65) | Light copper DENI and a diamond outline on a black fascia beside the yellow SmartMobile board. A pale scalloped awning runs below. |
+| Bulevardi Zogu i Parë | Orange Farmaci | [5922575589](https://www.openstreetmap.org/node/5922575589) | [2026-02-13](https://panoramax.xyz/#pic=b3126e9e-36c7-4859-bf08-7d233624a28c) | Raised coral ORANGE FARMA lettering and flower emblem on the dark band next to Conad. Seen at the right edge of the frame, final letters cropped. |
+
+## One market facade per site
+
+The eastern stall batch previously placed a second full-height Blender
+facade over the shallow neighbourhood model. Its red panel obscured
+the Esseal sign in Laprakë. Of the 362 reviewed market stall candidates,
+291 share a source ID with a recovered supermarket, convenience store or
+produce frontage. These sites now use their neighbourhood windows, sign
+and entrance alone. The 71 remaining sites keep their standalone Blender
+stalls. This uses exact site IDs so neighbouring shops on a single block
+can still have different models. The count refers to mapped game records.
+The visual check at Esseal used the same 3D camera before and after.

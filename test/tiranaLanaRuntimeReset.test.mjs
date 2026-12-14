@@ -12,6 +12,9 @@ import * as simulation from '../webapp/src/games/tiranastreets-november/street-c
 import * as careerStorage from '../webapp/src/games/tiranastreets-november/street-career/careerStorage.mjs';
 import {LANA_WALK_STOPS} from '../webapp/src/games/tiranastreets-november/street-career/lanaBridgeWalk.mjs';
 import * as mapCore from '../webapp/src/games/tiranastreets-november/map/mapCore.mjs';
+import {navigationGuidance} from '../webapp/src/games/tiranastreets-november/map/navigationGuidance.mjs';
+import {DISPATCH_STOPS} from '../webapp/src/games/tiranastreets-november/street-career/dispatchStops.mjs';
+import {STREET_LIFE} from '../webapp/src/games/tirana-street-life/registry.mjs';
 import * as world from '../webapp/src/games/tiranastreets-november/shared/world.mjs';
 import * as refresh from '../webapp/src/games/tiranastreets-november/street-career/streetRouteRefresh.mjs';
 import * as operation from '../webapp/src/games/tiranastreets-november/street-career/operationRoute.mjs';
@@ -71,6 +74,40 @@ function atObservation(runtime,point){
 }
 
 const atFirstObservation=runtime=>atObservation(runtime,LANA_WALK_STOPS[0]);
+
+test('a saved Vila Sass pin keeps counting down after walking beyond the mapped road',()=>{
+  const runtime=new (loadRuntime())({},noop);
+  const player=runtime.state.players.local;
+  const square=DISPATCH_STOPS.find(stop=>stop.id==='square');
+  player.x=square.x;
+  player.z=square.z;
+  const site=STREET_LIFE.storefronts.find(site=>site.id==='node/3836112219');
+  assert.equal(site.name,'Vila Sass');
+  const storage=new Map();
+  const port={setItem:storage.set.bind(storage),getItem:storage.get.bind(storage)};
+  assert.ok(mapCore.writeFavorites(port,[{...site,id:'retail:'+site.id}],world.WORLD));
+  const [saved]=mapCore.readFavorites(port,world.WORLD);
+  runtime.setDestination(saved);
+  const curb=runtime.route.at(-1);
+  const gap=Math.hypot(curb.x-saved.x,curb.z-saved.z);
+  assert.ok(runtime.route.length>2&&gap>23);
+  const guide=()=>navigationGuidance(runtime.route,player,runtime.destination);
+  assert.ok(guide().remaining>gap);
+  for(const metres of [20,15,10,7.5,5]){
+    player.x=saved.x+(curb.x-saved.x)*metres/gap;
+    player.z=saved.z+(curb.z-saved.z)*metres/gap;
+    runtime.updateNavigation();
+    const hint=guide();
+    assert.equal(hint.direction,metres>6?'destination':'arrive');
+    assert.ok(Math.abs(hint.remaining-metres)<.001);
+    assert.equal(hint.offRoute,false);
+    // Directions must not append a fictitious segment through the building.
+    const end=runtime.route.at(-1);
+    assert.ok(Math.hypot(end.x-saved.x,end.z-saved.z)>23);
+  }
+  runtime.setDestination(null);
+  assert.equal(guide(),null);
+});
 
 test('a framing reset keeps the current heading and only applies to a running city',()=>{
   const runtime=new (loadRuntime())({},noop);

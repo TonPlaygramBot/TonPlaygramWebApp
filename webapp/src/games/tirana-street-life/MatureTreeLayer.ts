@@ -10,13 +10,39 @@ import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {CANOPY_TREES} from './canopyRegistry.mjs';
-import {nearbyIndex} from './streetModels.mjs';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
 export type TreeLayerOptions=StreetDetailOptions & {cullFarTrees?:boolean; bridgeCloseTreeDetail?:boolean; compactTreeTransfer?:boolean; sourceDistantBroadleaf?:boolean};
 type Tree={y?:number;baseOffset?:number;id:string;x:number;z:number;shape:string;height:number;crown:number;seed:number;zone:string};
 const hash=(n:number)=>{const x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x);};
 type Batch={shape:string;lod:number;wood:T.InstancedMesh;leaves:T.InstancedMesh};
+const shapes=['upright','umbrella','column','garden'];
+const maxTrees=6000,treeRadius=2200;
+
+// The 2.2 km canopy query covered ~4,900 of the street furniture index's
+// 64 m cells. Keep one private row per static trunk instead. A camera pan or
+// a late model load changes visibility, but never changes this distance order.
+function treeIndex(trees:Tree[]){
+ const rows=trees.map(({id,x,z,baseOffset,height,crown,shape,zone,seed},order)=>({
+  id,x,z,baseOffset,height,crown,shape,zone,seed,y:groundHeight(x,z)+(baseOffset??.12),
+  extent:Math.hypot(crown,height)/2,order,distance:0
+ }));
+ const hits:typeof rows=[];
+ let lastX=Infinity,lastZ=Infinity;
+ return (viewer:{x:number;z:number})=>{
+  if(viewer.x===lastX&&viewer.z===lastZ)return hits;
+  lastX=viewer.x;lastZ=viewer.z;hits.length=0;
+  for(const row of rows){
+   const dx=row.x-lastX,dz=row.z-lastZ;
+   if(Math.abs(dx)>=treeRadius||Math.abs(dz)>=treeRadius)continue;
+   row.distance=Math.hypot(dx,dz);
+   if(row.distance<treeRadius)hits.push(row);
+  }
+  hits.sort((a,b)=>a.distance-b.distance||a.order-b.order);
+  if(hits.length>maxTrees)hits.length=maxTrees;
+  return hits;
+ };
+}
 
 /** Mapped trunks with separate height/crown scaling: tall street trees do not
  * become oversized spherical bushes. Every replaced source ID has one owner. */
@@ -30,7 +56,8 @@ export class MatureTreeLayer {
  private mediumImported:ImportedTreeLayer;
  private mediumReady=false;private mediumUnavailable=false;private mediumIds=new Set<string>();
  private batches:Batch[]=[];private materials:T.Material[]=[];private texture:T.CanvasTexture;
- private near:(p:{x:number;z:number},r:number,n:number)=>Tree[];
+ private batchesByShape?:Map<string,Batch[]>;
+ private near:ReturnType<typeof treeIndex>;
  private dummy=new T.Object3D();private color=new T.Color();
  private viewer={x:Infinity,z:Infinity};private battery?:boolean;
  private cameraMatrix=new T.Matrix4();private cameraProjection=new T.Matrix4();
@@ -46,7 +73,7 @@ export class MatureTreeLayer {
   this.group.name='Tirana:mature-boulevard-and-square-trees';this.group.add(this.imported.group,this.mediumImported.group);
   const blocked=options.track?ribbonExclusion(options.track):null;
   const eligible=trees.map(withKavajeCanopy).filter(t=>keepSquareTree(t)&&pointInUrbanBounds(t,Math.max(1,t.crown/2))&&(!blocked||!blocked(t.x,t.z,Math.max(.8,t.crown*.75))));
-  this.near=nearbyIndex(eligible.map(t=>({...t,y:groundHeight(t.x,t.z)+(t.baseOffset??.12)})));
+  this.near=treeIndex(eligible);
   if(options.sourceDistantBroadleaf){
    if(eligible.some(t=>t.shape==='upright')){
     this.plane=new ImportedTreeLayer(undefined,'/assets/tirana-streets/city-realism/plane-kiln-lod.glb',['upright']);
@@ -73,8 +100,17 @@ export class MatureTreeLayer {
   const wood=new T.MeshStandardMaterial({color:0x8b8170,roughness:1});
   const leafNear=new T.MeshStandardMaterial({map:this.texture,color:this.crown?0xf7ffe6:0x71815b,roughness:.94,alphaTest:this.crown?.24:.45,side:T.DoubleSide});
   const leafFar=new T.MeshStandardMaterial({color:0x526945,roughness:1,flatShading:true});this.materials.push(wood,leafNear,leafFar);
-  for(const shape of ['upright','umbrella','column','garden'])for(const lod of [0,1,2]){
-   const detail=lod===0,geometry=lod===2?distantTreeGeometry(shape):treeGeometry(shape,detail,!!this.crown),capacity=lod===0?64:lod===1?384:6000;
+  // Each trunk can occupy at most one slot in its shape's LOD. Preserve the
+  // upright fallback for unknown profiles, including supplemental race trees.
+  const counts=new Map<string,number>();
+  for(const tree of eligible){
+   const shape=shapes.includes(tree.shape)?tree.shape:'upright';
+   counts.set(shape,(counts.get(shape)??0)+1);
+  }
+  for(const shape of shapes)for(const lod of [0,1,2]){
+   const capacity=Math.min(counts.get(shape)??0,lod===0?64:lod===1?384:maxTrees);
+   if(!capacity)continue;
+   const detail=lod===0,geometry=lod===2?distantTreeGeometry(shape):treeGeometry(shape,detail,!!this.crown);
    const trunk=new T.InstancedMesh(geometry.wood,wood,capacity),leaves=new T.InstancedMesh(geometry.leaves,(detail||lod===1&&this.crown)?leafNear:leafFar,capacity);
    for(const mesh of [trunk,leaves]){mesh.count=0;mesh.frustumCulled=false;mesh.castShadow=detail;mesh.receiveShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(mesh);}
    this.batches.push({shape,lod,wood:trunk,leaves});
@@ -107,19 +143,30 @@ export class MatureTreeLayer {
   this.distanceReady=distanceReady;this.distanceLayers?.forEach(layer=>{layer.request();layer.begin();});
   this.importedReady=this.imported.ready;this.mediumReady=this.mediumImported.ready;this.mediumUnavailable=this.mediumImported.unavailable;this.imported.begin();this.mediumImported.begin();this.planeReady=!!this.plane?.ready;this.plane?.begin();
   this.last=seconds;this.viewer={x:viewer.x,z:viewer.z};this.battery=battery;
-  const trees=this.near(viewer,2200,6000);let detailed=0,medium=0,culled=0;
+  const trees=this.near(viewer);let detailed=0,medium=0,culled=0;
+  if(!this.batchesByShape){
+   this.batchesByShape=new Map();
+   for(const batch of this.batches){
+    const levels=this.batchesByShape.get(batch.shape)??[];
+    levels[batch.lod]=batch;
+    this.batchesByShape.set(batch.shape,levels);
+   }
+  }
   this.batches.forEach(b=>{b.wood.count=0;b.leaves.count=0;});
   // Spend the existing original-model budget on what is visible on the phone.
   // Trees behind the camera must not force visible broadleaf trees to use the
   // generated canopy; cypress/upright profiles keep their existing proportions.
   this.crown?.begin();
   const originalIds=new Set<string>(),nextMediumIds=new Set<string>();let bridged=0,planeTrunks=0;
+  const broadleafRange=battery?75:125,planeRange=this.plane?(battery?70:140):0;
+  const importRange=Math.max(broadleafRange,planeRange);
   for(const t of trees){
-   const distance=Math.hypot(t.x-viewer.x,t.z-viewer.z);
+   const distance=t.distance??Math.hypot(t.x-viewer.x,t.z-viewer.z);
+   if(distance>=importRange)break;
    const isPlane=t.shape==='upright'&&!!this.plane;
-   if(isPlane ? distance>=(battery?70:140) : distance>=(battery?75:125)||!['garden','umbrella'].includes(t.shape))continue;
+   if(isPlane ? distance>=planeRange : distance>=broadleafRange||(t.shape!=='garden'&&t.shape!=='umbrella'))continue;
    if(camera){
-    this.treeBounds.center.set(t.x,(t.y??.12)+t.height/2,t.z);this.treeBounds.radius=Math.hypot(t.crown,t.height)/2;
+    this.treeBounds.center.set(t.x,(t.y??.12)+t.height/2,t.z);this.treeBounds.radius=t.extent??Math.hypot(t.crown,t.height)/2;
     this.treeBounds.applyMatrix4(this.group.matrixWorld);
     if(!this.frustum.intersectsSphere(this.treeBounds))continue;
    }
@@ -140,12 +187,12 @@ export class MatureTreeLayer {
   const nextDistanceIds=this.distanceLayers?.length?new Set<string>():undefined;
   for(const t of trees){
    if(originalIds.has(t.id))continue;
-   const distance=Math.hypot(t.x-viewer.x,t.z-viewer.z);
+   const distance=t.distance??Math.hypot(t.x-viewer.x,t.z-viewer.z);
    // Only cull distant fallbacks; nearby offscreen meshes may still cast
    // visible shadows. The radius expands enough to prefill the screen edge.
    if(camera&&this.cullFarTrees&&distance>(battery?50:70)){
     this.treeBounds.center.set(t.x,(t.y??.12)+t.height/2,t.z);
-    this.treeBounds.radius=Math.hypot(t.crown,t.height)/2+Math.max(10,distance*.26);
+    this.treeBounds.radius=(t.extent??Math.hypot(t.crown,t.height)/2)+Math.max(10,distance*.26);
     this.treeBounds.applyMatrix4(this.group.matrixWorld);
     if(!this.frustum.intersectsSphere(this.treeBounds)){culled++;continue;}
    }
@@ -162,7 +209,7 @@ export class MatureTreeLayer {
    }
    const lod=!battery&&distance<65&&detailed<64?0:distance<(battery?120:240)&&medium<384?1:2;
    if(lod===0)detailed++;if(lod===1)medium++;
-   const b=this.batches.find(b=>b.shape===t.shape&&b.lod===lod)??this.batches.find(b=>b.shape==='upright'&&b.lod===lod)!;
+   const b=(this.batchesByShape.get(t.shape)??this.batchesByShape.get('upright')!)[lod];
    if(b.wood.count>=b.wood.instanceMatrix.count)continue;
    this.dummy.position.set(t.x,t.y??.12,t.z);this.dummy.scale.set(t.crown,t.height,t.crown);this.dummy.rotation.set(0,t.seed*2.399,0);this.dummy.updateMatrix();
    b.wood.setMatrixAt(b.wood.count++,this.dummy.matrix);b.leaves.setMatrixAt(b.leaves.count,this.dummy.matrix);
@@ -183,8 +230,8 @@ export class MatureTreeLayer {
   this.group.userData.planeProfileTrunks=planeTrunks;
   this.group.userData.mediumImportedTrunks=nextMediumIds.size;
    this.group.userData.bridgedCloseTrunks=bridged;
-  this.group.userData.importedRadius=battery?75:125;
-  this.group.userData.visibleTrunks=trees.length-culled;this.group.userData.frustumCulledTrunks=culled;this.group.userData.radius=2200;
+  this.group.userData.importedRadius=broadleafRange;
+  this.group.userData.visibleTrunks=trees.length-culled;this.group.userData.frustumCulledTrunks=culled;this.group.userData.radius=treeRadius;
   for(const {wood,leaves} of this.batches){
    updateActiveTreeInstances(wood);updateActiveTreeInstances(leaves);
   }

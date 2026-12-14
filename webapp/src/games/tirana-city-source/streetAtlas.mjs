@@ -57,10 +57,11 @@ export function streetPoint(street,anchor){
   }
   return {...point,name:street.name,id:street.key+'@'+point.x.toFixed(1)+','+point.z.toFixed(1),available:true};
 }
+const directoryEntry=p=>!!(p?.retail||p?.bus);
 export function placeIndex(places){
   return places.map(point=>{
     const text=searchText(point.name);
-    return {point,text,details:point.retail?' '+text+' '+searchText(point.keywords||''):undefined};
+    return {point,text,details:directoryEntry(point)?' '+text+' '+searchText(point.keywords||'')+' ':undefined};
   });
 }
 function rank(text,needle,words){
@@ -86,15 +87,15 @@ export function atlasResults(index,places,query,anchor,limit=40){
   for(const row of places){
     const priority=input===needle?rank(row.text,needle,words):Math.min(rank(row.text,needle,words),rank(row.text,input,input.split(' ')));
     if(priority<5)buckets[priority].push(row);
-    else if(row.details&&words.every(w=>row.details.includes(' '+w)))buckets[4].push(row);
+    else if(row.details&&words.every(w=>row.details.includes(' '+w+(row.point.bus&&/^(l\d+[a-z]?|q)$/.test(w)?' ':''))))buckets[4].push(row);
   }
   // Preserve exact street and landmark matches. Order branches within a
   // match rank by the player (or the centre of the browsed map).
   const d=p=>(p.x-anchor.x)**2+(p.z-anchor.z)**2;
-  for(const bucket of buckets)if(bucket.some(row=>row.point?.retail)){
+  for(const bucket of buckets)if(bucket.some(row=>directoryEntry(row.point))){
     bucket.sort((a,b)=>{
-      if(!a.point?.retail)return b.point?.retail?-1:0;
-      return b.point?.retail?d(a.point)-d(b.point):1;
+      if(!directoryEntry(a.point))return directoryEntry(b.point)?-1:0;
+      return directoryEntry(b.point)?d(a.point)-d(b.point):1;
     });
   }
   const result=[];

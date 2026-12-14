@@ -1,10 +1,12 @@
+import { bindRoyalSpinDial } from '../webapp/src/pages/Games/royalCuePointer.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { parse } from '@babel/parser';
 import * as THREE from '../webapp/node_modules/three/build/three.module.js';
-import { resolvePoolRoyalAddressState } from '../webapp/src/pages/Games/shared/poolRoyalAddress.ts';
+import { captureRoyalPlayerView } from '../webapp/src/pages/Games/shared/royalCameraControls.ts';
+import { resolvePoolRoyalReleasePower } from '../webapp/src/pages/Games/poolRoyaleShotState.js';
 import { PoolRoyalHumanPlayers } from '../webapp/src/pages/Games/shared/PoolRoyalHumanPlayers.ts';
 import { PoolRoyalShotCamera } from '../webapp/src/pages/Games/shared/poolRoyalShotCamera.ts';
 import { poolRoyalHudLayout, POOL_SPIN_DIAMETER_PX, POOL_AVATAR_SIZE_PX } from '../webapp/src/pages/Games/poolRoyalHudLayout.js';
@@ -30,32 +32,110 @@ const text = node => source.slice(node.start, node.end);
 const variable = name => nodes.find(node => node.type === 'VariableDeclarator' && node.id.name === name);
 const evaluate = (node, context) => vm.runInNewContext(`(${text(node)})`, context);
 const ref = current => ({ current });
-const placementContext = () => ({ resolvePoolRoyalAddressState, stroke: null, ballsMoving: false,
-  hudRef: ref({ inHand: true, over: false }), cueBallPlacedFromHandRef: ref(false),
-  inHandPlacementModeRef: ref(true), inHandDragRef: ref({ active: false }), breakRollStateRef: ref('done') });
-const addressCall = nodes.find(node => node.type === 'CallExpression' && node.callee.name === 'resolvePoolRoyalAddressState');
+// The live game now addresses the cue directly and snapshots the selected view
+// on power release. Execute the actual release path up to the first stroke.
+const fire = variable('fire').init;
+const strokeStart = fire.body.body.find(node => node.type === 'ExpressionStatement' &&
+  text(node.expression) === 'setShootingState(true)');
+const release = source.slice(fire.start, strokeStart.end) + '}';
+const canShowCue = variable('canShowCue').init;
+function shotRig(world = new THREE.Group()) {
+  const hud = { inHand: true, over: false, turn: 0 };
+  const c = {
+    THREE, world, worldScaleFactor: world.scale.x, captureRoyalPlayerView, resolvePoolRoyalReleasePower,
+    now: 1000, performance: { now: () => c.now }, MIN_SHOT_POWER_TO_FIRE: .02, normalizeSpinInput,
+    shotCameraHoldTimeoutRef: ref(null), preShotTopViewRef: ref(false), preShotTopViewLockRef: ref(false),
+    topViewLockedRef: ref(false), shooting: false, shotStartedAt: 0, getNow: () => c.now,
+    window: { setTimeout: () => 1 }, SHOT_CAMERA_HOLD_MS: 1000, clearTimeout() {},
+    hudRef: ref(hud), cueBallPlacedFromHandRef: ref(false), inHandPlacementModeRef: ref(true),
+    inHandDrag: { active: false }, breakRollStateRef: ref('done'), breakWinnerSeatRef: ref(null),
+    frameRef: ref({ activePlayer: 'A', meta: { variant: 'american', state: { ballInHand: true } } }),
+    cue: { active: true }, ballsRef: ref([]), balls: [], allStopped: () => true,
+    isPlayerTurn: true, remoteShotActive: false, previewingAiShot: false, aiCueViewActive: false,
+    shootingRef: ref(false), cueStrokeStateRef: ref(null), pendingImpactRef: ref(null),
+    powerRef: ref(0), replayPlaybackRef: ref(null), allowFullTableInHand: () => true,
+    aiOpponentEnabled: false, chalkAssistEnabledRef: ref(false), activeChalkIndexRef: ref(null),
+    aiShotCueViewRef: ref(false), aiCueViewBlendRef: ref(.5), aimDirRef: ref(new THREE.Vector2(0, 1)),
+    cameraBlendRef: ref(0), spinRequestRef: ref({ x: .2, y: -.3 }), shotContextRef: ref({}),
+    humanShotCamera: new PoolRoyalShotCamera(), topViewRef: ref(false), lookModeRef: ref(false),
+    cueGalleryStateRef: ref(null), localSeatRef: ref('A'), characterShotShooterRef: ref('A'),
+    activeRenderCameraRef: ref(new THREE.PerspectiveCamera(66, 390 / 844)),
+    lastCameraTargetRef: ref(new THREE.Vector3()),
+    ensureOrbitFocus: () => ({ target: new THREE.Vector3() }),
+    setInHandPlacementMode() {}, setHud() {}, setAiShotCueViewActive() {}, setAiShotPreviewActive() {},
+    alignStandingCameraToAim() {}, cancelCameraBlendTween() {}, applyCameraBlend() {},
+    updateCamera() {
+      // Realignment changes the source camera in place. The frozen player view
+      // must have been captured before any of these changes.
+      c.activeRenderCameraRef.current.position.set(17, 88, 45);
+      c.activeRenderCameraRef.current.zoom = 2;
+      c.activeRenderCameraRef.current.fov = 42;
+      c.lastCameraTargetRef.current.set(3, 4, 5);
+    },
+    setShotActive(value) {
+      assert.equal(c.hudRef.current.inHand, false);
+      assert.equal(c.inHandPlacementModeRef.current, false);
+      assert.equal(c.shootingRef.current, value, 'the shot is visible before React updates');
+    }
+  };
+  c.setShootingState = evaluate(variable('setShootingState').init, c);
+  c.fire = vm.runInNewContext(`(${release})`, c);
+  c.resolve = evaluate(variable('resolveActiveHumanEyePose').init, c);
+  c.aiming = () => evaluate(canShowCue, { ...c, currentHud: c.hudRef.current });
+  return c;
+}
 
 test('actual game addresses a placed cue ball before power changes, while preserving ball-in-hand rights', () => {
-  const context = placementContext();
-  assert.equal(evaluate(addressCall, context), 'idle');
-  context.cueBallPlacedFromHandRef.current = true;
-  context.inHandPlacementModeRef.current = false;
-  assert.equal(evaluate(addressCall, context), 'dragging');
-  assert.equal(context.hudRef.current.inHand, true, 'rules still allow repositioning');
-  context.inHandDragRef.current.active = true;
-  assert.equal(evaluate(addressCall, context), 'idle', 'a new drag releases the stance');
+  const c = shotRig();
+  assert.equal(c.aiming(), false);
+  c.cueBallPlacedFromHandRef.current = true;
+  c.inHandPlacementModeRef.current = false;
+  assert.equal(c.aiming(), true);
+  assert.equal(c.powerRef.current, 0);
+  assert.equal(c.hudRef.current.inHand, true, 'rules still allow repositioning');
+  c.inHandDrag.active = true;
+  assert.equal(c.aiming(), false, 'a new drag releases the stance');
 });
 
-test('accepting a full-table ball-in-hand spot cannot deadlock the shot preparation queue', () => {
-  const fire = variable('fire').init;
-  const commit = fire.body.body.find(node => node.type === 'IfStatement' &&
-    text(node.test) === 'fullTableHandPlacement && currentHud?.inHand');
-  assert.ok(commit, 'commit the accepted spot before the readiness gate');
-  const gate = fire.body.body.find(node => node.type === 'IfStatement' && text(node.test) === '!isHumanReadyForShot()');
-  assert.ok(commit.end < gate.start);
-  const context = { ...placementContext(), fullTableHandPlacement: true, currentHud: { inHand: true }, setInHandPlacementMode() {} };
-  vm.runInNewContext(text(commit), context);
-  assert.equal(evaluate(addressCall, context), 'dragging');
+test('power release accepts a full-table spot before starting a stroke and never fires during a drag', () => {
+  const c = shotRig();
+  c.inHandDrag.active = true;
+  c.fire(.8);
+  assert.equal(c.shootingRef.current, false);
+  assert.equal(c.hudRef.current.inHand, true);
+  c.inHandDrag.active = false;
+  c.fire(.8);
+  assert.equal(c.shootingRef.current, true);
+  assert.equal(c.cueBallPlacedFromHandRef.current, true);
+  assert.equal(c.aiming(), true);
+  assert.equal(c.shotContextRef.current.placedFromHand, true);
+  assert.deepEqual({ ...c.shotContextRef.current.spin }, { x: .2, y: -.3 });
+});
+
+test('releasing from standing or intermediate height freezes the pre-alignment camera through impact', () => {
+  for (const height of [12, 40]) {
+    const c = shotRig();
+    const position = new THREE.Vector3(3, height, 25);
+    const target = new THREE.Vector3(-1, 2, 3);
+    c.activeRenderCameraRef.current.position.copy(position);
+    c.activeRenderCameraRef.current.zoom = 1.25;
+    c.lastCameraTargetRef.current.copy(target);
+    c.cameraBlendRef.current = height === 40 ? 1 : .5;
+    c.fire(.7);
+    c.cueStrokeStateRef.current = { phase: 'pullback' };
+    for (const elapsed of [0, 250, 500, 1149]) {
+      c.now = 1000 + elapsed;
+      if (elapsed === 250) c.humanShotCamera.markImpact(c.now);
+      if (elapsed === 500) c.cueStrokeStateRef.current = null;
+      const pose = c.resolve();
+      assert.ok(pose.position.distanceTo(position) < 1e-8);
+      assert.ok(pose.target.distanceTo(target) < 1e-8);
+      assert.equal(pose.fov, 66);
+      assert.equal(pose.zoom, 1.25);
+    }
+    c.now = 2150;
+    assert.equal(c.resolve(), null, 'broadcast takes over after follow-through');
+  }
 });
 
 test('the real 3D button exits Look and overhead modes on phone and desktop', () => {
@@ -74,23 +154,16 @@ test('the real 3D button exits Look and overhead modes on phone and desktop', ()
   }
 });
 
-test('the final JSX render camera stays between the real eyes throughout address and walking, for both seats', async () => {
+test('shots from a selected eye view keep the anatomical midpoint throughout address and walking, for both seats', async () => {
   const m = await readPoolRoyalMetrics();
   const world = new THREE.Group(); world.position.set(11, -4, 5); world.scale.setScalar(.23); world.rotation.y = .7;
   const players = new PoolRoyalHumanPlayers(world, { ...m, model: await loadPoseModel(), realisticMovement: true });
   assert.ok(await players.ready);
-  const eyeRef = ref(null), topViewRef = ref(false);
-  const frameRef = ref({ activePlayer: 'A' }), localSeatRef = ref('A');
-  const characterShotShooterRef = ref('A');
-  const resolveEye = evaluate(variable('resolveActiveHumanEyePose').init, {
-    frameRef, localSeatRef, characterShotShooterRef,
-    humanShotCamera: new PoolRoyalShotCamera(), activeHumanCueViewRef: eyeRef,
-    cueStrokeStateRef: ref(null), shootingRef: ref(false), cameraBlendRef: ref(0),
-    performance: { now: () => 1000 }, topViewRef, lookModeRef: ref(false),
-    replayPlaybackRef: ref(null), cueGalleryStateRef: ref(null), world
-  });
+  const c = shotRig(world);
+  const { frameRef, localSeatRef, topViewRef } = c;
+  const resolveEye = c.resolve;
   const start = source.indexOf('const humanEyePose = resolveActiveHumanEyePose();');
-  const end = source.indexOf('if (!replayPlaybackActive && lookTarget)', start);
+  const end = source.indexOf('if (lookTarget) {', start);
   assert.ok(start > 0 && end > start);
   const applyFinalCamera = vm.runInNewContext(`(renderCamera, lookTarget) => {
     ${source.slice(start, end)}
@@ -102,8 +175,17 @@ test('the final JSX render camera stays between the real eyes throughout address
     const forward = new THREE.Vector3(0, 0, -1).applyAxisAngle(THREE.Object3D.DEFAULT_UP, frame > 90 ? .3 : 0);
     players.update(1 / 60, { activeSeat, state: 'dragging', power: 0, nowMs: frame * 16,
       cueBall: new THREE.Vector3(0, m.ballY, m.tableL * .31), aimForward: forward });
-    eyeRef.current = players.eyeView;
-    assert.ok(eyeRef.current, 'aiming never falls back to a camera outside the face');
+    // Supply the actual walking character's eye view as the selected source.
+    // Each iteration releases a new shot from a different point in the walk.
+    const eye = players.eyeView;
+    assert.ok(eye, 'aiming never falls back to a camera outside the face');
+    c.shooting = c.shootingRef.current = false;
+    c.activeRenderCameraRef.current.position.copy(world.localToWorld(eye.position.clone()));
+    c.activeRenderCameraRef.current.zoom = 1;
+    c.activeRenderCameraRef.current.fov = 66;
+    c.lastCameraTargetRef.current.copy(world.localToWorld(eye.target.clone()));
+    c.fire(.6);
+    assert.equal(c.shootingRef.current, true);
     const human = players.players.find(p => p.seat === activeSeat).human;
     const middle = human.model.getObjectByName('LeftEye').getWorldPosition(new THREE.Vector3())
       .lerp(human.model.getObjectByName('RightEye').getWorldPosition(new THREE.Vector3()), .5);
@@ -113,6 +195,7 @@ test('the final JSX render camera stays between the real eyes throughout address
     assert.ok(final.renderCamera.position.distanceTo(middle) < 1e-8);
     assert.deepEqual(final.renderCamera.up.toArray(), [0, 1, 0]);
     assert.equal(final.renderCamera.zoom, 1);
+    assert.equal(final.renderCamera.fov, 66);
     assert.equal(final.renderCamera.aspect, 390 / 844);
     assert.deepEqual(sourceCamera.position.toArray(), [50, 90, -60], 'broadcast source is untouched');
     final.renderCamera.updateMatrixWorld(true);
@@ -121,10 +204,14 @@ test('the final JSX render camera stays between the real eyes throughout address
     if (players.walking || human.poseT < .95) movingFrames++;
   }
   assert.ok(movingFrames > 30, 'exercise the transition that used to lose the eyes');
+  c.shooting = c.shootingRef.current = false;
   localSeatRef.current = 'A'; frameRef.current.activePlayer = 'B';
+  c.fire(.6);
   assert.equal(resolveEye(), null, 'opponent aiming cannot take over the local player view');
+  c.shooting = c.shootingRef.current = false;
   frameRef.current.activePlayer = 'A';
   topViewRef.current = true;
+  c.fire(.6);
   assert.equal(resolveEye(), null, 'explicit overhead selection still works');
   players.dispose();
 });
@@ -135,8 +222,11 @@ test('avatar bounds reserve a clear spin lane at phone sizes and UI scales', () 
   assert.ok(outer);
   const className = evaluate(outer.attributes.find(a => a.name?.name === 'className').value.expression, {
     bottomHudLayoutClass: evaluate(variable('bottomHudLayoutClass').init, { usePortraitHudLayout: true }),
-    pocketCameraActive: false, replayActive: false
+    hideAvatarHudForShot: evaluate(variable('hideAvatarHudForShot').init, {
+      isOnlineMatch: false, pocketCameraActive: false, replayActive: false
+    })
   });
+  assert.match(className, /opacity-100/, 'avatar and spin controls are both visible for the spacing check');
   assert.doesNotMatch(className, /\bw-full\b/, 'explicit full width would override the reserved right inset');
   assert.equal(text(outer.attributes.find(a => a.name?.name === 'style').value.expression), 'controlLayout.avatars');
   assert.equal(POOL_AVATAR_SIZE_PX, 40);
@@ -161,7 +251,7 @@ test('actual spin pointer handlers keep fixed bounds and preserve screen directi
     addEventListener: (name, fn) => handlers.set(name, fn), removeEventListener: name => handlers.delete(name),
     setPointerCapture: value => captured = value, releasePointerCapture: () => captured = null };
   const spinRef = ref(null), spinRequestRef = ref(null);
-  const cleanup = evaluate(effect.arguments[0], { showSpinController: true, showPlayerControls: true,
+  const cleanup = evaluate(effect.arguments[0], { bindRoyalSpinDial, showSpinController: true, showPlayerControls: true,
     document: { getElementById: name => name === 'spinBox' ? box : {} },
     spinDotElRef: ref(null), resetSpinRef: ref(null), spinRef, spinRequestRef,
     spinLegalityRef: ref(null), shootingRef: ref(false), cueStrokeStateRef: ref(null),

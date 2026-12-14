@@ -126,9 +126,18 @@ export function paintShopFace(c:CanvasRenderingContext2D,x:number,y:number,s:Sho
   if(p?.style==='outline'){
     c.lineJoin='round';c.lineWidth=3;c.strokeStyle=edge;c.strokeText(text,centre,0,room);
   }
-  c.fillStyle=(!emblem&&p?.mark)||s.fg;c.fillText(text,centre,subtitle?-6:0,room);
+  c.fillStyle=(!emblem&&p?.mark)||s.fg;
+  if(p?.split){
+    // Both runs share one measured baseline, also on narrow shop bays.
+    const a=text.slice(0,p.split),b=text.slice(p.split);
+    const aw=c.measureText(a).width,bw=c.measureText(b).width;
+    const stretch=Math.min(1,room/Math.max(1,aw+bw));
+    c.save();c.translate(centre,subtitle?-6:0);c.scale(stretch,1);
+    c.fillText(a,-bw/2,0);
+    c.fillStyle=edge;c.fillText(b,aw/2,0);c.restore();
+  }else c.fillText(text,centre,subtitle?-6:0,room);
   if(subtitle){
-    c.fillStyle=s.fg;c.font='bold 11px Arial, sans-serif';c.fillText(subtitle,centre,12,room);
+    c.fillStyle=p?.accent?edge:s.fg;c.font='bold 11px Arial, sans-serif';c.fillText(subtitle,centre,12,room);
   }
   c.restore();
 }

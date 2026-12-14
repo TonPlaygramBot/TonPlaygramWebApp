@@ -43,7 +43,8 @@ import {loadBrandArtwork} from './brandArtworkCache';
 import {STREET_LIFE,type StreetLifeData,type Storefront} from './registry.mjs';
 import {buildStreetModel,nearbyIndex,type StreetPart} from './streetModels.mjs';
 import {reviewedPetroFrontage} from './reviewedPetroFrontage.mjs';
-import {drawCentralLines} from './transitDiagram';
+import {drawCentralLines,drawPlatformBoard} from './transitDiagram';
+import {platformDirectory} from './platformDirectory';
 import {centralTrim,drawBusMark} from './centralShopfronts.mjs';
 import {BAR_WEST_ID,LAGUNA_BOULEVARD_ID,TOWER_SUSHI,boulevardStorefronts} from './boulevardBusinesses.mjs';
 import {createWestTerrace,drawWestSign} from './BarWestTerrace';
@@ -247,7 +248,7 @@ export class StreetLifeLayer {
   const signs:Sign[]=[],signIndex=new Map<string,number>();
   for(const sign of [...models,...arterial].flatMap<Sign>(m=>m.signs)){
    sign.brand=sign.plain?undefined:signReferenceFor(sign.text)?.id;
-   const key=JSON.stringify([sign.text,sign.arcade,sign.observed?.id,sign.fitted,sign.todiMark,sign.westMark,sign.busMark,sign.caption,sign.plain,sign.frontage,sign.bg,sign.fg,Math.round(sign.s[0]/sign.s[1]*10)]);
+   const key=JSON.stringify([sign.text,sign.platform,sign.arcade,sign.observed?.id,sign.fitted,sign.todiMark,sign.westMark,sign.busMark,sign.caption,sign.plain,sign.frontage,sign.bg,sign.fg,Math.round(sign.s[0]/sign.s[1]*10)]);
    if(!signIndex.has(key)){signIndex.set(key,signs.length);signs.push(sign);}
    sign.atlas=signIndex.get(key)!;
   }
@@ -279,7 +280,14 @@ export class StreetLifeLayer {
    if(s.busMark){drawBusMark(ctx,x,y,s.bg,s.fg);return;}
    if(s.westMark){drawWestSign(ctx,x,y);return;}
    if(s.todiMark){drawTodiSign(ctx,x,y,s.todiMark,s.text);return;}
-   if(s.caption==='LINJAT'){drawCentralLines(ctx,x,y,s.text,s.s[0]/s.s[1]);return;}
+   if(s.caption==='LINJAT'){
+    const stop=s.platform&&platformDirectory().byNode.get(s.platform);
+    const ratio=s.s[0]/s.s[1];
+    ctx.save();ctx.translate(x,y);
+    if(stop)drawPlatformBoard(ctx,stop,ratio);
+    else {ctx.scale(span,span);drawCentralLines(ctx,0,0,s.text,ratio);}
+    ctx.restore();return;
+   }
    if(s.caption){
     // Canvas cells are wide for fascia. Correct the narrow projecting plate's
     // aspect in texture space rather than stretching the finished typography.

@@ -471,6 +471,10 @@ export function buildStreetModel(site,type){
   box(0x334f66,0,2.744,.128,.606,.028,.096);
   for(const side of [-1,1])box(0xc8d5d2,.282*side,2.344,.159,.014,.737,.029);
   if(site.shelter){
+   // Keep the support slab inside the existing canopy. Model origins
+   // are 12 cm above local terrain. Meet the 23 cm pavement at the lip.
+   box(0x938e82,0,-.005,-.71,3.68,.248,1.68);
+   for(const x of [-.92,0,.92])box(0x585750,x,.12,-.71,.009,.002,1.67);
    for(const x of [-1.75,1.75]){pole(x,.05,-1.23,2.42,.045);pole(x,.05,-.15,2.39,.045);}
    box(C.metal,0,2.43,-.71,3.72,.13,1.7);
    box(C.light,0,2.51,-.71,3.52,.055,1.6);
@@ -505,11 +509,12 @@ export function buildStreetModel(site,type){
   // The placard clips to the original pole or the right rear glazing bay.
   const refs=CENTRAL_LINES[Number(site.id?.split('/')[1])];
   if(refs){
-   const [x,y,z,w,h]=site.shelter?[1.117,1.46,-1.178,1.032,.404]:[0,1.484,.158,.568,.444];
+   const [x,y,z,w,h]=site.shelter?[1.117,1.6,-1.178,1.032,.68]:[0,1.484,.158,.568,.444];
    box(0x203e52,x,y,z,w,h,.037);
    for(const side of [-1,1])box(0xb2bdbd,x,y+side*(h*.5-.009),z,w,.018,.046);
    sign(refs,x,y,z+.021,w-.032,h-.032,'#eef3ed','#173b51');
    signs.at(-1).caption='LINJAT';
+   signs.at(-1).platform=Number(site.id.slice(5));
   }
   if(site.bench)bench(0,-1.02);
  }else if(type==='fuel'){

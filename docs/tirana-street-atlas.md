@@ -25,3 +25,28 @@ Array.from(document.querySelectorAll('.ts-map-viewport path'))
 The measured count changed from 6,874,303 to 503,953 for this view. The atlas still loads the world. This metric measures the amount of SVG geometry submitted to the browser. It cannot predict frame rates or download sizes. The local Chromium checks also covered portrait views at 360 × 800 and 430 × 932, saved pins, direct label selection, and five pedestrian routes in the game's graph.
 
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0.
+
+## Arrival and access to the last stretch
+
+Both maps index the walking and driving graphs separately in 128 m cells.
+The lookup checks segment projections in the cells intersecting the
+permitted access radius and examines very long segments separately.
+Original edge order breaks ties. The index is discarded with the graph.
+Walking directions now count down the last stretch between the end of
+the route and the selected destination. Parking and walking time are
+handled separately.
+
+In a local Node 24 comparison on the November map, 68 routes matched the
+previous results. A check of 1,800 access positions agreed with the full
+scan. With indexes warm, the following median CPU-side lookup durations
+were measured under concurrent load. Initial index construction and GPU
+rendering are outside this measurement.
+
+| Query | Full scan | Indexed |
+| --- | ---: | ---: |
+| Short walk | 25.108 ms | 0.300 ms |
+| City walk | 47.825 ms | 10.703 ms |
+| Short drive | 17.179 ms | 0.216 ms |
+| City drive | 20.292 ms | 4.080 ms |
+
+For stop search and onward destinations see [the city transit notes](tirana-northern-transit.md).

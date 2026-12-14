@@ -1,4 +1,4 @@
-import { bindBoardPointer } from '../../utils/boardPointer.mjs';
+import { bindDiceBoardGestures, zoomDiceBoard, recenterDiceBoardYaw } from '../../utils/diceBoardGestures.mjs';
 import { ludoParkedWeaponLength } from '../../utils/ludoParkedWeaponScale.js';
 import { resolveLudoFirearmCameraPose, applyLudoCinematicPose, resolveLudoDiceCameraTarget, LUDO_CAMERA_PRESENTATION, resolveLudoBroadcastDuration } from '../../utils/ludoCameraPresentation';
 import { applyLudoSeatedHumanPose as applySeatedHumanPose, alignLudoHumanFeet as alignSeatedHumanFeetToGroundPlane } from '../../utils/ludoSeatedPose.js';
@@ -3858,7 +3858,6 @@ const CAMERA_LOOK_YAW_DRAG_FACTOR = 0.0055;
 const CAMERA_LOOK_PITCH_LIMIT = THREE.MathUtils.degToRad(12);
 const CAMERA_LOOK_MIN_PITCH = THREE.MathUtils.degToRad(-6);
 const CAMERA_LOOK_PITCH_DRAG_FACTOR = -0.0038;
-const CAMERA_LOOK_YAW_RECENTER_SPEED = 0.055;
 const LUDO_CAMERA_CUSTOM_LOOK_ENABLED = true;
 const CAMERA_TOUCH_PULL_FORWARD_FACTOR = 0;
 const CAMERA_TOUCH_PULL_FORWARD_MAX_RATIO = 0;
@@ -4880,6 +4879,16 @@ const CAMERA_2D_TOPDOWN_MAX_POLAR = THREE.MathUtils.degToRad(18);
 const CAMERA_2D_DISTANCE_FACTOR = 2.56;
 const CAMERA_2D_MIN_DISTANCE_FACTOR = 1.2;
 const CAMERA_2D_MAX_DISTANCE_FACTOR = 4.7;
+const getLudoOverheadDistance = (aspect) => {
+  // Fit the felt and die lane across the narrow axis of a phone.
+  const halfWidth = TABLE_RADIUS * TABLE_VISUAL_SCALE;
+  const span = Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV / 2)) * Math.min(1, aspect);
+  return clamp(
+    span > 0 ? halfWidth / span + PLAYFIELD_HEIGHT * BOARD_SCALE : CAMERA_BASE_RADIUS * CAMERA_2D_DISTANCE_FACTOR,
+    CAMERA_BASE_RADIUS * CAMERA_2D_MIN_DISTANCE_FACTOR,
+    CAMERA_BASE_RADIUS * CAMERA_2D_MAX_DISTANCE_FACTOR
+  );
+};
 const CAMERA_3D_VERTICAL_DROP = 0;
 const CAMERA_3D_HEIGHT_BOOST = 0.26 * MODEL_SCALE;
 const CAMERA_LOOKDOWN_TARGET_OFFSET = 0.062 * MODEL_SCALE;
@@ -7111,6 +7120,9 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
   const [showInfo, setShowInfo] = useState(false);
   const [showGift, setShowGift] = useState(false);
   const [isCamera2d, setIsCamera2d] = useState(false);
+  // The renderer, input listeners and pending turn callbacks outlive a React render.
+  const overheadRef = useRef(false);
+  const boardGesturesRef = useRef(null);
   const settingsRef = useRef({ soundEnabled: true });
   useEffect(() => {
     const handler = () => setSoundEnabled(!isGameMuted());
@@ -7230,10 +7242,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
   const cameraLookStateRef = useRef({
     yaw: 0,
     pitch: 0,
-    pointerId: null,
     active: false,
-    lastX: 0,
-    lastY: 0,
     lockedPosition: null
   });
   const tableBuildTokenRef = useRef(0);
@@ -7374,11 +7383,10 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       cancelCameraViewAnimation();
       cameraTurnStateRef.current.activePriority = -Infinity;
       cameraTurnStateRef.current.followObject = null;
-      const topDownTarget = boardLookTarget.clone();
-      topDownTarget.y = arenaRef.current?.tableInfo?.surfaceY ?? boardLookTarget.y;
+      const topDownTarget = new THREE.Vector3(0, arenaRef.current?.tableInfo?.surfaceY ?? boardLookTarget.y, 0);
       const min2dDistance = CAMERA_BASE_RADIUS * CAMERA_2D_MIN_DISTANCE_FACTOR;
       const max2dDistance = CAMERA_BASE_RADIUS * CAMERA_2D_MAX_DISTANCE_FACTOR;
-      const topDownDistance = clamp(CAMERA_BASE_RADIUS * CAMERA_2D_DISTANCE_FACTOR, min2dDistance, max2dDistance);
+      const topDownDistance = getLudoOverheadDistance(camera.aspect);
       const topDownOffset = new THREE.Vector3(0, topDownDistance, 0.0001);
       const spherical = new THREE.Spherical().setFromVector3(topDownOffset);
       spherical.radius = topDownDistance;
@@ -7408,8 +7416,8 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         saved?.position && saved?.target
           ? saved.position.distanceTo(saved.target)
           : camera.position.distanceTo(controls.target);
-      controls.minDistance = baseRadius;
-      controls.maxDistance = baseRadius;
+      controls.minDistance = saved?.minDistance ?? baseRadius;
+      controls.maxDistance = saved?.maxDistance ?? baseRadius;
       if (saved?.position && saved?.target) {
         camera.position.copy(saved.position);
         controls.target.copy(saved.target);
@@ -7426,11 +7434,10 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
   }, []);
 
   const handleToggleCamera2d = useCallback(() => {
-    setIsCamera2d((current) => {
-      const next = !current;
-      applyCameraViewMode(next);
-      return next;
-    });
+    boardGesturesRef.current?.cancel();
+    overheadRef.current = !overheadRef.current;
+    setIsCamera2d(overheadRef.current);
+    if (arenaRef.current) applyCameraViewMode(overheadRef.current);
   }, [applyCameraViewMode]);
 
   const players = useMemo(() => {
@@ -8762,7 +8769,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       const camera = cameraRef.current;
       const controls = controlsRef.current;
       const preserveCameraState =
-        camera && controls
+        !overheadRef.current && camera && controls
           ? {
               position: camera.position.clone(),
               target: controls.target.clone(),
@@ -8810,7 +8817,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         );
       }
 
-      if (preserveCameraState && !isCamera2d) {
+      if (preserveCameraState && !overheadRef.current) {
         const activeCamera = cameraRef.current;
         const activeControls = controlsRef.current;
         if (activeCamera && activeControls) {
@@ -8875,7 +8882,6 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     const raycaster = new THREE.Raycaster();
 
     let cancelled = false;
-    let releaseBoardGestures = null;
     let onResize = null;
 
   const setupScene = async () => {
@@ -9071,6 +9077,8 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     camera.lookAt(boardLookTarget);
 
     controls = new OrbitControls(camera, renderer.domElement);
+    // Keep constraint updates without competing for pointer capture.
+    controls.enabled = false;
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
     controls.enablePan = false;
@@ -9096,9 +9104,15 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     const fit = () => {
       const w = host.clientWidth;
       const h = host.clientHeight;
+      if (w <= 0 || h <= 0) return;
+      const oldAspect = camera.aspect;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      controls.update();
+      if (saved3dCameraStateRef.current && oldAspect !== camera.aspect) {
+        zoomDiceBoard(camera, controls, getLudoOverheadDistance(camera.aspect) / getLudoOverheadDistance(oldAspect));
+      } else {
+        controls.update();
+      }
       applyRendererQuality();
     };
     fitRef.current = fit;
@@ -9288,6 +9302,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       textureResolutionKey
     };
 
+    if (overheadRef.current) applyCameraViewMode(true);
     void rebuildParkedCaptureVehicles();
     const attemptDiceRoll = (clientX, clientY) => {
       const dice = diceRef.current;
@@ -9396,13 +9411,11 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       }
       return target;
     };
-    const applyCameraLookOffset = ({ recenter = false } = {}) => {
-      if (!controls || !camera || isCamera2d) return;
-      if (recenter) {
-        cameraLookStateRef.current.yaw *= 1 - CAMERA_LOOK_YAW_RECENTER_SPEED;
-        if (Math.abs(cameraLookStateRef.current.yaw) < 1e-4) {
-          cameraLookStateRef.current.yaw = 0;
-        }
+    const applyCameraLookOffset = (recenterSeconds = 0) => {
+      if (!controls || !camera || overheadRef.current) return;
+      if (recenterSeconds > 0) {
+        const look = cameraLookStateRef.current;
+        look.yaw = recenterDiceBoardYaw(look.yaw, recenterSeconds);
       }
       const target = getCameraLookTarget();
       if (!target) return;
@@ -9413,84 +9426,39 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       camera.lookAt(target);
     };
 
-    let controlsWereEnabled;
-    const onPointerDown = (event) => {
-      controlsWereEnabled = controls?.enabled;
-      const { clientX, clientY } = event;
-      if (clientX == null || clientY == null) return;
-      let handled = attemptWeaponQuickSwap(clientX, clientY);
-      if (!handled) {
-        handled = attemptHumanSelection(clientX, clientY);
-      }
-      if (!handled) {
-        handled = attemptDiceRoll(clientX, clientY);
-      }
-      if (handled) {
-        if (controls) controls.enabled = false;
-        event.preventDefault();
-        return true;
-      }
-      if (
-        LUDO_CAMERA_CUSTOM_LOOK_ENABLED &&
-        !isCamera2d &&
-        controls &&
-        event.isPrimary !== false
-      ) {
-        cameraLookStateRef.current.pointerId = event.pointerId;
-        cameraLookStateRef.current.active = true;
-        cameraLookStateRef.current.lastX = clientX;
-        cameraLookStateRef.current.lastY = clientY;
-        cameraLookStateRef.current.lockedPosition = camera.position.clone();
-        // Freeze OrbitControls while using custom look so drag only rotates view
-        // and never shifts/lifts camera position.
-        controls.enabled = false;
-        return true;
-      }
-      return false;
-    };
-    const onPointerMove = (event) => {
-      const lookState = cameraLookStateRef.current;
-      if (
-        !LUDO_CAMERA_CUSTOM_LOOK_ENABLED ||
-        isCamera2d ||
-        !lookState.active ||
-        lookState.pointerId !== event.pointerId
-      ) {
-        return;
-      }
-      const { clientX, clientY } = event;
-      if (clientX == null || clientY == null) return;
-      const deltaX = clientX - lookState.lastX;
-      const deltaY = clientY - lookState.lastY;
-      lookState.lastX = clientX;
-      lookState.lastY = clientY;
-      lookState.yaw = clamp(
-        lookState.yaw + deltaX * CAMERA_LOOK_YAW_DRAG_FACTOR,
-        -CAMERA_LOOK_YAW_LIMIT,
-        CAMERA_LOOK_YAW_LIMIT
-      );
-      lookState.pitch = clamp(
-        lookState.pitch + deltaY * CAMERA_LOOK_PITCH_DRAG_FACTOR,
-        CAMERA_LOOK_MIN_PITCH,
-        CAMERA_LOOK_PITCH_LIMIT
-      );
-      applyCameraLookOffset();
-      if (stateRef.current?.turn === 0) {
-        preserveUserTurnCameraRef.current = true;
-      }
-      // Keep OrbitControls from applying any orbit/pan deltas while custom look is active.
-    };
-    releaseBoardGestures = bindBoardPointer(renderer.domElement, {
-      claimOnPress: true,
-      start: onPointerDown,
-      move: onPointerMove,
-      end() {
-        const lookState = cameraLookStateRef.current;
-        lookState.pointerId = null;
-        lookState.active = false;
-        lookState.lockedPosition = null;
-        if (controls) controls.enabled = controlsWereEnabled;
-      }
+    boardGesturesRef.current = bindDiceBoardGestures(renderer.domElement, {
+      overhead: () => overheadRef.current,
+      tapContext() {
+        const state = stateRef.current;
+        if (!state || state.turn !== 0 || state.winner != null || state.animation) return null;
+        return humanSelectionRef.current ?? uiRef.current?.turnCycle ?? 0;
+      },
+      tap({ clientX, clientY }) {
+        if (attemptWeaponQuickSwap(clientX, clientY)) return;
+        if (attemptHumanSelection(clientX, clientY)) return;
+        attemptDiceRoll(clientX, clientY);
+      },
+      look(dx, dy) {
+        if (!LUDO_CAMERA_CUSTOM_LOOK_ENABLED) return;
+        const look = cameraLookStateRef.current;
+        if (!look.active) look.lockedPosition = camera.position.clone();
+        look.active = true;
+        look.yaw = clamp(
+          look.yaw + dx * CAMERA_LOOK_YAW_DRAG_FACTOR,
+          -CAMERA_LOOK_YAW_LIMIT, CAMERA_LOOK_YAW_LIMIT
+        );
+        look.pitch = clamp(
+          look.pitch + dy * CAMERA_LOOK_PITCH_DRAG_FACTOR,
+          CAMERA_LOOK_MIN_PITCH, CAMERA_LOOK_PITCH_LIMIT
+        );
+        applyCameraLookOffset();
+        if (stateRef.current?.turn === 0) preserveUserTurnCameraRef.current = true;
+      },
+      endLook() {
+        cameraLookStateRef.current.active = false;
+        cameraLookStateRef.current.lockedPosition = null;
+      },
+      zoom(scale) { zoomDiceBoard(camera, controls, scale); }
     });
 
     const frames = createArenaFramePacer();
@@ -9777,7 +9745,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       }
 
       if (
-        !isCamera2d &&
+        !overheadRef.current &&
         cameraTurnStateRef.current.followObject?.isObject3D &&
         controls &&
         (!LUDO_CAMERA_SEAT_LOCK_ENABLED || dynamicFirearmCameraRef.current) &&
@@ -9795,14 +9763,14 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         }
       }
 
-      if (!isCamera2d && camera && controls && dynamicFirearmCameraRef.current && firearmCinematicCameraPoseRef.current) {
+      if (!overheadRef.current && camera && controls && dynamicFirearmCameraRef.current && firearmCinematicCameraPoseRef.current) {
         const pose = firearmCinematicCameraPoseRef.current;
         applyLudoCinematicPose(camera.position, controls.target, pose, delta);
         if (pose.target?.isVector3) cameraTurnStateRef.current.currentTarget = controls.target.clone();
         controls.update();
       }
 
-      if (!isCamera2d && camera && LUDO_CAMERA_SEAT_LOCK_ENABLED && !dynamicFirearmCameraRef.current) {
+      if (!overheadRef.current && camera && LUDO_CAMERA_SEAT_LOCK_ENABLED && !dynamicFirearmCameraRef.current) {
         const bottomActorEntry = seatedHumanActorsRef.current?.find((entry) => entry?.playerIndex === 0);
         const gameplayTarget = boardLookTargetRef.current?.isVector3
           ? boardLookTargetRef.current.clone()
@@ -9823,16 +9791,16 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         }
       }
 
-      if (!isCamera2d && controls) {
+      if (!overheadRef.current && controls) {
         if (LUDO_CAMERA_CUSTOM_LOOK_ENABLED && !dynamicFirearmCameraRef.current) {
-          applyCameraLookOffset({ recenter: !cameraLookStateRef.current.active });
+          applyCameraLookOffset(cameraLookStateRef.current.active ? 0 : delta);
         }
       }
       // Keep OrbitControls from applying any orbit/pan deltas while custom look is active.
       // Hide only the local head in eye view; hands/body and all opponents stay visible.
       const selfActor = seatedHumanActorsRef.current?.find((entry) => entry.playerIndex === 0);
       if (selfActor?.rig?.head && selfActor.headScale) {
-        selfActor.rig.head.scale.copy(selfActor.headScale).multiplyScalar(!isCamera2d && !dynamicFirearmCameraRef.current ? .001 : 1);
+        selfActor.rig.head.scale.copy(selfActor.headScale).multiplyScalar(!overheadRef.current && !dynamicFirearmCameraRef.current ? .001 : 1);
       }
       renderer.render(scene, camera);
       animationId = requestAnimationFrame(step);
@@ -9885,8 +9853,8 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       if (onResize) {
         window.removeEventListener('resize', onResize);
       }
-      releaseBoardGestures?.();
-      cameraLookStateRef.current.pointerId = null;
+      boardGesturesRef.current?.dispose();
+      boardGesturesRef.current = null;
       cameraLookStateRef.current.active = false;
       cameraLookStateRef.current.yaw = 0;
       cameraLookStateRef.current.pitch = 0;
@@ -11336,7 +11304,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     const resolvedDuration = resolveFrameSyncedDuration(duration, { min: 220, max: 1200 });
     const controls = controlsRef.current;
     const camera = cameraRef.current;
-    if (!controls || !camera || !toTarget) return;
+    if (overheadRef.current || !controls || !camera || !toTarget) return;
     const fromPosition = camera.position.clone();
     const lockedSeatPosition = cameraSeatLockPositionRef.current?.isVector3
       ? cameraSeatLockPositionRef.current
@@ -11455,7 +11423,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
   }, []);
 
   const moveCameraToHighestAllowedAngle = useCallback((focusTarget, offset = CAMERA_TARGET_LIFT) => {
-    if (isCamera2d || !LUDO_CAMERA_AUTO_LOOK_ENABLED) return;
+    if (overheadRef.current || !LUDO_CAMERA_AUTO_LOOK_ENABLED) return;
     const camera = cameraRef.current;
     const controls = controlsRef.current;
     const arena = arenaRef.current;
@@ -11481,7 +11449,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       .addScaledVector(horizontal, horizontalDistance)
       .add(new THREE.Vector3(0, verticalDistance, 0));
     animateCameraPose(target, position, 220);
-  }, [animateCameraPose, isCamera2d]);
+  }, [animateCameraPose]);
 
   const resolveTurnLookTarget = useCallback((player, offset = CAMERA_TARGET_LIFT) => {
     const controls = controlsRef.current;
@@ -11521,7 +11489,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
 
   const setCameraViewForTurn = useCallback((player, duration = CAMERA_TURN_VIEW_DURATION_MS, { force = false } = {}) => {
     cancelCameraViewAnimation();
-    if (isCamera2d || !LUDO_CAMERA_AUTO_LOOK_ENABLED) return;
+    if (overheadRef.current || !LUDO_CAMERA_AUTO_LOOK_ENABLED) return;
     if (!force && (preserveUserTurnCameraRef.current || shouldRespectUserCamera(player))) return;
     if (player !== 0) {
       preserveUserTurnCameraRef.current = false;
@@ -11579,7 +11547,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     const nextView = resolveTurnCameraState(player, CAMERA_TARGET_LIFT);
     if (!nextView) return;
     animateCameraPose(nextView.target, nextView.position, duration);
-  }, [animateCameraPose, cancelCameraViewAnimation, isCamera2d, resolveBottomPlayerGameplayTarget, resolveTurnCameraState, shouldRespectUserCamera]);
+  }, [animateCameraPose, cancelCameraViewAnimation, resolveBottomPlayerGameplayTarget, resolveTurnCameraState, shouldRespectUserCamera]);
 
   const resolveDynamicBroadcastDuration = useCallback((target) => {
     const camera = cameraRef.current;
@@ -11592,7 +11560,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
     (focus = {}) => {
       const state = stateRef.current;
       const controls = controlsRef.current;
-      if (!state || !controls || isCamera2d || !LUDO_CAMERA_AUTO_LOOK_ENABLED) return;
+      if (!state || !controls || overheadRef.current || !LUDO_CAMERA_AUTO_LOOK_ENABLED) return;
       if (state.turn === 0 && lockUserTurnSeatViewRef.current && !focus.force && !dynamicFirearmCameraRef.current) return;
       if (!focus.force && !dynamicFirearmCameraRef.current && shouldRespectUserCamera(state.turn)) return;
       const {
@@ -11688,7 +11656,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         }, Math.max(0, ttl * 1000));
       }
     },
-    [animateCameraPose, isCamera2d, resolveDynamicBroadcastDuration, resolveFocusCameraState, resolveTurnCameraState, resolveTurnLookTarget, shouldRespectUserCamera]
+    [animateCameraPose, resolveDynamicBroadcastDuration, resolveFocusCameraState, resolveTurnCameraState, resolveTurnLookTarget, shouldRespectUserCamera]
   );
 
   const getWorldForProgress = (player, progress, tokenIndex) => {
@@ -12703,7 +12671,12 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
                   <button
                     type="button"
                     onClick={() => {
-                      fitRef.current?.();
+                      boardGesturesRef.current?.cancel();
+                      cameraLookStateRef.current.yaw = 0;
+                      cameraLookStateRef.current.pitch = 0;
+                      preserveUserTurnCameraRef.current = false;
+                      if (overheadRef.current) applyCameraViewMode(true);
+                      else setCameraViewForTurn(stateRef.current?.turn ?? 0, 300, { force: true });
                       setConfigOpen(false);
                     }}
                     className="w-full rounded-lg bg-white/10 py-2 text-center text-[0.7rem] font-semibold text-white transition hover:bg-white/20"

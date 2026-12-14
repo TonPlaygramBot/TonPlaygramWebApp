@@ -1,3 +1,4 @@
+import type {Platform} from './platformDirectory';
 import { DIAGRAM_LINES, DIAGRAM_PLATFORM_SETS, DIAGRAM_STOPS } from './transitDiagramData';
 import { LINE_COLOURS, type SiteRow } from './transitSites';
 
@@ -109,4 +110,40 @@ export function drawCentralLines(ctx:CanvasRenderingContext2D,x:number,y:number,
     ctx.fillText(lines[i],0,0,(w-10)/fit);ctx.restore();
   }
   ctx.restore();
+}
+
+
+// 96 logical pixels in height. Work in the physical aspect of the printed
+// panel so round lettering remains round on narrow roadside plates.
+export function drawPlatformBoard(ctx:CanvasRenderingContext2D,platform:Platform,ratio:number){
+ const {lines}=platform;
+ if(lines.length>4||!lines.some(l=>l.to)){
+  ctx.save();ctx.scale(2,2);
+  drawCentralLines(ctx,0,0,lines.map(l=>l.ref).join(' '),ratio);
+  ctx.restore();return;
+ }
+ const w=96*ratio;
+ ctx.save();
+ ctx.scale(512/w,1);
+ ctx.fillStyle='#15334a';ctx.fillRect(0,0,w,96);
+ ctx.textBaseline='middle';ctx.textAlign='left';
+ const left=w*.29;
+ ctx.fillStyle='#beeae9';ctx.font='bold 10px Arial, sans-serif';
+ ctx.fillText('LINJAT',5,10,left-7);
+ ctx.fillText('DREJTIMI',left+3,10,w-left-8);
+ const h=74/lines.length;
+ for(const [i,{ref,to}] of lines.entries()){
+  const y=19+i*h;
+  ctx.fillStyle=i%2?'#d8e9e7':'#faf7ec';
+  ctx.fillRect(3,y,w-6,h-1);
+  ctx.fillStyle=LINE_COLOURS[ref]??'#78bbb5';ctx.fillRect(3,y,5,h-1);
+  ctx.fillStyle='#102d43';ctx.font='bold '+Math.min(19,h*.64)+'px Arial, sans-serif';
+  ctx.fillText(ref,11,y+h*.5,left-14);
+  if(to){
+   const short=to.replace(/^TEG \(Tirana East Gate\)$/,'TEG');
+   ctx.font='bold '+Math.min(15,h*.59)+'px Arial, sans-serif';
+   ctx.fillText(short,left+3,y+h*.5,w-left-10);
+  }
+ }
+ ctx.restore();
 }

@@ -117,10 +117,11 @@ import {
 } from '../../utils/poolRoyaleTrainingProgress.js';
 import { markCareerStageCompleted } from '../../utils/poolRoyaleCareerProgress.js';
 import { applyRendererSRGB, applySRGBColorSpace } from '../../utils/colorSpace.js';
+import { paintRoyalSpinDot, bindRoyalSpinDial, trackCuePointer } from './royalCuePointer.js';
+import { projectPointerToSnookerTable as projectPointerToBallPlane } from '../../games/snooker/ballInHand';
 import {
   MAX_SPIN_OFFSET,
   MAX_CUE_TIP_OFFSET_RATIO,
-  spinFromScreenPoint,
   resolvePoolRoyalCueStrike,
   stepPoolRoyalClothSpin,
   hasPoolRoyalPlanarSlip,
@@ -128,7 +129,6 @@ import {
   resolvePoolRoyalCushionSpin,
   mapSpinForPhysics,
   normalizeSpinInput,
-  smoothDamp,
   SPIN_STUN_RADIUS
 } from './poolRoyaleSpinUtils.js';
 import {
@@ -16270,17 +16270,8 @@ function PoolRoyaleGame({
   );
   const inHandPlacementModeRef = useRef(inHandPlacementMode);
   const inHandIconRef = useRef(null);
-  const inHandDragRef = useRef({
-    active: false,
-    pointerId: null,
-    lastPos: null,
-    smoothedPos: null,
-    lastScreen: null,
-    deferred: false,
-    source: null
-  });
-  const inHandIconDragActiveRef = useRef(false);
-  const inHandPlacementApiRef = useRef({ begin: null, move: null, end: null });
+  const inHandDragRef = useRef({ active: false, lastPos: null });
+  const inHandPlacementApiRef = useRef(null);
   const pendingInHandResetRef = useRef(false);
   const gameOverHandledRef = useRef(false);
   const userSuggestionRef = useRef(null);
@@ -16991,13 +16982,10 @@ const shotPowerRef = useRef(0);
     const largest = Math.max(maxSide, maxVertical);
     const scaledX = (x * maxSide) / largest;
     const scaledY = (displayY * maxVertical) / largest;
-    dot.style.left = `${50 + scaledX * 50}%`;
-    dot.style.top = `${50 + scaledY * 50}%`;
     const applied = spinRef.current || { x, y };
     const magnitude = Math.hypot(applied.x ?? x, applied.y ?? y);
     const showBlocked = blocked ?? spinLegalityRef.current?.blocked;
-    dot.style.backgroundColor = magnitude > 0.01 ? '#facc15' : '#dc2626';
-    dot.dataset.blocked = showBlocked ? '1' : '0';
+    paintRoyalSpinDot(dot, scaledX, scaledY, magnitude > 0.01, Boolean(showBlocked));
   }, []);
   const captureCueStickAnchor = useCallback(() => {
     const cueBall = cueRef.current;
@@ -19131,6 +19119,8 @@ const shotPowerRef = useRef(0);
       const setShootingState = (value) => {
         if (shooting === value) return;
         shooting = value;
+        // Pointer and camera callbacks can run before React publishes shotActive.
+        shootingRef.current = value;
         shotStartedAt = shooting ? getNow() : 0;
         if (!shooting) {
           maxPowerLiftTriggered = false;
@@ -24209,40 +24199,14 @@ const shotPowerRef = useRef(0);
       // Pointer → XZ plane
       const pointer = new THREE.Vector2();
       const ray = new THREE.Raycaster();
-      const plane = new THREE.Plane(
-        new THREE.Vector3(0, 1, 0),
-        -TABLE_Y * worldScaleFactor
+      // The balls can sit under a lifted root and the active view may be the
+      // overhead camera. Project through the same transform as the rendered cue.
+      project = (event) => projectPointerToBallPlane(
+        { clientX: event.clientX ?? event.touches?.[0]?.clientX,
+          clientY: event.clientY ?? event.touches?.[0]?.clientY },
+        dom.getBoundingClientRect(), activeRenderCameraRef.current ?? camera,
+        cue?.mesh?.parent ?? table, BALL_CENTER_Y
       );
-      const getPointerClient = (ev) => {
-        const clientX =
-          ev?.clientX ?? ev?.touches?.[0]?.clientX ?? ev?.changedTouches?.[0]?.clientX;
-        const clientY =
-          ev?.clientY ?? ev?.touches?.[0]?.clientY ?? ev?.changedTouches?.[0]?.clientY;
-        if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return null;
-        return { x: clientX, y: clientY };
-      };
-      const projectFromClient = (clientX, clientY) => {
-        const r = dom.getBoundingClientRect();
-        const cx = (((clientX - r.left) / r.width) * 2 - 1);
-        const cy = -(((clientY - r.top) / r.height) * 2 - 1);
-        pointer.set(cx, cy);
-        const inHandActive = Boolean(hudRef.current?.inHand);
-        const activeCamera = inHandActive
-          ? (cameraRef.current ?? camera)
-          : (activeRenderCameraRef.current ?? camera);
-        ray.setFromCamera(pointer, activeCamera);
-        const pt = new THREE.Vector3();
-        ray.ray.intersectPlane(plane, pt);
-        return new THREE.Vector2(
-          pt.x / worldScaleFactor,
-          pt.z / worldScaleFactor
-        );
-      };
-      project = (ev) => {
-        const client = getPointerClient(ev);
-        if (!client) return null;
-        return projectFromClient(client.x, client.y);
-      };
 
       const updateTopViewAimFromPointer = (ev) => {
         const cueBall = cueRef.current || cue;
@@ -24400,6 +24364,7 @@ const shotPowerRef = useRef(0);
         cue.vel.set(0, 0);
         cue.spin?.set(0, 0);
         cue.pendingSpin?.set(0, 0);
+        cue.omega?.set(0, 0, 0);
         cue.spinMode = 'standard';
         cue.swerveStrength = 0;
         cue.swervePowerStrength = 0;
@@ -24444,45 +24409,12 @@ const shotPowerRef = useRef(0);
         inHandDrag.lastPos = next;
         if (commit) {
           inHandDrag.lastPos = null;
-          inHandDrag.smoothedPos = null;
+          pendingInHandResetRef.current = false;
           cueBallPlacedFromHandRef.current = true;
           inHandPlacementModeRef.current = false;
           setInHandPlacementMode(false);
         }
         return true;
-      };
-      const resolveInHandDragPosition = (e) => {
-        const client = getPointerClient(e);
-        if (!client) return null;
-        const currentProjected = projectFromClient(client.x, client.y);
-        if (!currentProjected) return null;
-        const previousScreen = inHandDrag.lastScreen;
-        const previousPos = inHandDrag.lastPos?.clone?.() ?? null;
-        inHandDrag.lastScreen = client;
-        if (!inHandDrag.smoothedPos) {
-          inHandDrag.smoothedPos = currentProjected.clone();
-          return currentProjected;
-        }
-        if (previousScreen && previousPos) {
-          const previousProjected = projectFromClient(previousScreen.x, previousScreen.y);
-          if (!previousProjected) {
-            inHandDrag.smoothedPos.copy(currentProjected);
-            return currentProjected;
-          }
-          const dragDelta = currentProjected.clone().sub(previousProjected);
-          const dragTarget = previousPos.clone().add(dragDelta);
-          const blend = inHandDrag.source === 'icon' ? 0.88 : 0.92;
-          inHandDrag.smoothedPos.lerp(dragTarget, blend);
-          return inHandDrag.smoothedPos.clone();
-        }
-        const delta = inHandDrag.smoothedPos.distanceTo(currentProjected);
-        if (delta <= BALL_R * 0.03) {
-          inHandDrag.smoothedPos.copy(currentProjected);
-          return currentProjected;
-        }
-        const blend = inHandDrag.source === 'icon' ? 0.8 : 0.86;
-        inHandDrag.smoothedPos.lerp(currentProjected, blend);
-        return inHandDrag.smoothedPos.clone();
       };
       const findAiInHandPlacement = () => {
         const radius = Math.max(D_RADIUS - BALL_R * 0.25, BALL_R);
@@ -24668,135 +24600,66 @@ const shotPowerRef = useRef(0);
         setHud((prev) => ({ ...prev, inHand: false }));
         return true;
       };
-      const handleInHandDown = (e) => {
-        const currentHud = hudRef.current;
-        if (!(currentHud?.inHand)) return;
-        if (!inHandPlacementModeRef.current) return;
-        if (shooting) return;
-        if (e.button != null && e.button !== 0) return;
-        const p = project(e);
-        if (!p) return;
-        if (!tryUpdatePlacement(p, false)) return;
+      const canPlaceCue = () => {
+        const hud = hudRef.current;
+        return hud?.inHand && hud.turn === 0 && !hud.over && !shooting &&
+          !cueStrokeStateRef.current && !replayPlaybackRef.current && allStopped(balls);
+      };
+      let detachPlacement;
+      const beginInHandDrag = (event, fromIcon = false) => {
+        if (inHandDrag.active || !canPlaceCue() || !cue?.mesh) return;
+        if (!fromIcon && !inHandPlacementModeRef.current) return;
+        if (event.isPrimary === false || event.button !== 0) return;
+        const { clientX, clientY } = event;
+        const rect = dom.getBoundingClientRect();
+        const centre = cue.mesh.getWorldPosition(new THREE.Vector3())
+          .project(activeRenderCameraRef.current ?? camera);
+        const dx = rect.left + (centre.x + 1) * rect.width / 2 - clientX;
+        const dy = rect.top + (1 - centre.y) * rect.height / 2 - clientY;
+        // Keep the icon beside the ball. Tapping elsewhere on the cloth puts
+        // the centre under the finger. Never drag the ball toward the icon.
+        const grabbed = fromIcon || Math.hypot(dx, dy) <= 16;
+        const pointAt = (e) => {
+          if (!e || !canPlaceCue()) return null;
+          if (e.clientX < rect.left || e.clientX > rect.left + rect.width ||
+              e.clientY < rect.top || e.clientY > rect.top + rect.height) return null;
+          return project(grabbed
+            ? { clientX: e.clientX + dx, clientY: e.clientY + dy }
+            : e);
+        };
+        const origin = cue.pos.clone();
+        const wasPlaced = cueBallPlacedFromHandRef.current;
+        const wasPlacing = inHandPlacementModeRef.current;
+        const start = pointAt(event);
+        if (!start) return;
+        event.preventDefault();
         inHandDrag.active = true;
-        inHandDrag.pointerId = e.pointerId ?? 'mouse';
-        inHandDrag.deferred = false;
-        inHandDrag.source = 'table';
-        inHandDrag.lastScreen = getPointerClient(e);
-        inHandDrag.smoothedPos = null;
-        if (e.pointerId != null && dom.setPointerCapture) {
-          try {
-            dom.setPointerCapture(e.pointerId);
-          } catch {}
-        }
-        e.preventDefault?.();
-      };
-      const handleInHandMove = (e) => {
-        if (!inHandDrag.active) return;
-        if (
-          inHandDrag.pointerId != null &&
-          e.pointerId != null &&
-          e.pointerId !== inHandDrag.pointerId
-        ) {
-          return;
-        }
-        const p = resolveInHandDragPosition(e);
-        if (p) tryUpdatePlacement(p, false);
-        e.preventDefault?.();
-      };
-      const endInHandDrag = (e) => {
-        if (!inHandDrag.active) return;
-        if (
-          inHandDrag.pointerId != null &&
-          e.pointerId != null &&
-          e.pointerId !== inHandDrag.pointerId
-        ) {
-          return;
-        }
-        if (e.pointerId != null && dom.releasePointerCapture) {
-          try {
-            dom.releasePointerCapture(e.pointerId);
-          } catch {}
-        }
-        inHandDrag.active = false;
-        inHandDrag.deferred = false;
-        inHandDrag.source = null;
-        inHandDrag.lastScreen = null;
-        inHandDrag.smoothedPos = null;
-        const pos = inHandDrag.lastPos;
-        if (pos) {
-          tryUpdatePlacement(pos, true);
-          setInHandPlacementMode(false);
-          autoAimRequestRef.current = true;
-        }
-        e.preventDefault?.();
-      };
-      inHandPlacementApiRef.current = {
-        begin: (e, options = {}) => {
-          const currentHud = hudRef.current;
-          if (!(currentHud?.inHand)) return false;
-          if (!inHandPlacementModeRef.current) return false;
-          if (shooting) return false;
-          const p = project(e);
-          if (!p) return false;
-          const deferredPlacement = Boolean(options?.deferPlacement);
-          if (!deferredPlacement && !tryUpdatePlacement(p, false)) return false;
-          inHandDrag.active = true;
-          inHandDrag.pointerId = e.pointerId ?? 'icon';
-          inHandDrag.deferred = deferredPlacement;
-          inHandDrag.source = 'icon';
-          inHandDrag.lastScreen = getPointerClient(e);
-          inHandDrag.smoothedPos = null;
-          if (deferredPlacement) {
-            inHandDrag.lastPos = p;
-          }
-          return true;
-        },
-        move: (e) => {
-          if (!inHandDrag.active) return false;
-          if (
-            inHandDrag.pointerId != null &&
-            e.pointerId != null &&
-            e.pointerId !== inHandDrag.pointerId
-          ) {
-            return false;
-          }
-          const p = resolveInHandDragPosition(e);
-          if (p) {
-            if (inHandDrag.deferred) {
-              inHandDrag.lastPos = p;
-              tryUpdatePlacement(p, false);
-            } else {
-              tryUpdatePlacement(p, false);
-            }
-          }
-          return true;
-        },
-        end: (e) => {
-          if (!inHandDrag.active) return false;
-          if (
-            inHandDrag.pointerId != null &&
-            e.pointerId != null &&
-            e.pointerId !== inHandDrag.pointerId
-          ) {
-            return false;
-          }
+        inHandDrag.lastPos = origin;
+        cueBallPlacedFromHandRef.current = false;
+        inHandPlacementModeRef.current = true;
+        setInHandPlacementMode(true);
+        if (!grabbed) tryUpdatePlacement(start, false);
+        detachPlacement = trackCuePointer(event.currentTarget, event.pointerId, (move) => {
+          const point = pointAt(move);
+          if (point) tryUpdatePlacement(point, false);
+        }, (release) => {
+          detachPlacement = null;
           inHandDrag.active = false;
-          inHandDrag.deferred = false;
-          inHandDrag.source = null;
-          inHandDrag.lastScreen = null;
-          inHandDrag.smoothedPos = null;
-          const pos = inHandDrag.lastPos;
-          if (pos) {
-            tryUpdatePlacement(pos, true);
-            setInHandPlacementMode(false);
+          const finalPoint = pointAt(release);
+          if (finalPoint && tryUpdatePlacement(finalPoint, true)) {
             autoAimRequestRef.current = true;
+          } else if (canPlaceCue()) {
+            updateCuePlacement(origin);
+            inHandDrag.lastPos = origin;
+            cueBallPlacedFromHandRef.current = wasPlaced;
+            inHandPlacementModeRef.current = wasPlacing;
+            setInHandPlacementMode(wasPlacing);
           }
-          return true;
-        }
+        });
       };
-      window.addEventListener('pointerup', endInHandDrag);
-      dom.addEventListener('pointercancel', endInHandDrag);
-      window.addEventListener('pointercancel', endInHandDrag);
+      const handleInHandDown = (event) => beginInHandDrag(event);
+      dom.addEventListener('pointerdown', handleInHandDown);
+      inHandPlacementApiRef.current = (event) => beginInHandDrag(event, true);
       if (hudRef.current?.inHand) {
         if (allowFullTableInHand()) {
           const focusStore = ensureOrbitFocus();
@@ -25249,6 +25112,7 @@ const shotPowerRef = useRef(0);
         if (clampedPower === null) return;
         const currentHud = hudRef.current;
         const frameSnapshot = frameRef.current ?? frameState;
+        if (currentHud?.inHand && inHandDrag.active) return;
         if (frameSnapshot?.meta?.state?.pushOutPending) return;
         const fullTableHandPlacement =
           allowFullTableInHand() && Boolean(frameSnapshot?.meta?.state?.ballInHand);
@@ -25271,8 +25135,8 @@ const shotPowerRef = useRef(0);
         )
           return;
         // Full-table ball-in-hand permits accepting the current spot on release.
-        // Commit placement before waiting for the address pose; keeping placement
-        // active here leaves the character idle and the queued shot waiting forever.
+        // Commit before starting the stroke so the aiming and placement controls
+        // agree even when the player accepts the default position.
         if (fullTableHandPlacement && currentHud?.inHand) {
           cueBallPlacedFromHandRef.current = true;
           inHandPlacementModeRef.current = false;
@@ -25292,6 +25156,13 @@ const shotPowerRef = useRef(0);
           toggleChalkAssist(null);
         }
         const shotStartTime = performance.now();
+        // Alignment below changes the orbit, lens and look target. Freeze the
+        // selected view first so releasing power cannot stand the player up.
+        characterShotShooterRef.current = frameSnapshot?.activePlayer === 'B' ? 'B' : 'A';
+        const selectedShotView = characterShotShooterRef.current === localSeatRef.current &&
+          !topViewRef.current && !lookModeRef.current
+          ? captureRoyalPlayerView(activeRenderCameraRef.current, lastCameraTargetRef.current, world, null)
+          : null;
         const forcedCueView = aiShotCueViewRef.current;
         setAiShotCueViewActive(false);
         setAiShotPreviewActive(false);
@@ -25311,7 +25182,8 @@ const shotPowerRef = useRef(0);
             placedFromHand = Boolean(meta.state.ballInHand || meta.state.mustPlayFromBaulk);
           }
         }
-        const appliedSpinSnapshot = spinAppliedRef.current || { x: 0, y: 0 };
+        // A spin release and the power release can arrive in the same frame.
+        const appliedSpinSnapshot = normalizeSpinInput(spinRequestRef.current || spinRef.current);
         shotContextRef.current = {
           placedFromHand,
           contactMade: false,
@@ -25342,11 +25214,7 @@ const shotPowerRef = useRef(0);
         focusStoreAtShot.target.copy(
           lockedShotTargetWorld.clone().divideScalar(shotFocusScale)
         );
-        characterShotShooterRef.current = frameSnapshot?.activePlayer === 'B' ? 'B' : 'A';
-        humanShotCamera.beginShot(characterShotShooterRef.current === localSeatRef.current
-          && !topViewRef.current && !lookModeRef.current
-          ? captureRoyalPlayerView(activeRenderCameraRef.current, lastCameraTargetRef.current, world, null)
-          : null);
+        humanShotCamera.beginShot(selectedShotView);
         setShootingState(true);
         powerImpactHoldRef.current = Math.max(
           powerImpactHoldRef.current || 0,
@@ -25368,7 +25236,6 @@ const shotPowerRef = useRef(0);
         shotPowerRef.current = clampedPower;
         powerRef.current = clampedPower;
         characterShotStartedAtRef.current = shotStartTime;
-        characterShotShooterRef.current = frameSnapshot?.activePlayer === 'B' ? 'B' : 'A';
         const strokeStyle = cueStrokeAnimationStyleRef.current ?? DEFAULT_CUE_STROKE_STYLE;
         const strokeProfile = resolveCueStrokeProfile(strokeStyle, clampedPower);
         const rawSpin = applySpinConstraints(aimDir, true);
@@ -28815,8 +28682,8 @@ const shotPowerRef = useRef(0);
           allStopped(balls) &&
           cue?.active &&
           !(currentHud?.over) &&
-          !(inHandPlacementModeRef.current) &&
-          (!(currentHud?.inHand) || cueBallPlacedFromHandRef.current) &&
+          !inHandPlacementModeRef.current && !inHandDrag.active &&
+          (!currentHud?.inHand || cueBallPlacedFromHandRef.current) &&
           !remoteShotActive &&
           (isPlayerTurn || previewingAiShot || aiCueViewActive);
         if (
@@ -30957,9 +30824,11 @@ const shotPowerRef = useRef(0);
         window.removeEventListener('touchcancel', cancelCameraDrag);
         window.removeEventListener('blur', cancelCameraDrag);
         window.removeEventListener('keydown', keyRot);
-        window.removeEventListener('pointerup', endInHandDrag);
-        dom.removeEventListener('pointercancel', endInHandDrag);
-        window.removeEventListener('pointercancel', endInHandDrag);
+        dom.removeEventListener('pointerdown', handleInHandDown);
+        detachPlacement?.();
+        inHandPlacementApiRef.current = null;
+        inHandDrag.active = false;
+        inHandDrag.lastPos = null;
         applyBaseRef.current = () => {};
         applyFinishRef.current = () => {};
         applyRailMarkerStyleRef.current = () => {};
@@ -31106,47 +30975,11 @@ const shotPowerRef = useRef(0);
     setHud((prev) => ({ ...prev, inHand: true }));
     setInHandPlacementMode(true);
   }, [canRepositionCueBall]);
-  const showInHandIcon = hud.inHand && !replayActive;
-  const canDragInHandIcon = showPlayerControls && hud.inHand;
-  const handleInHandIconPointerMove = useCallback((event) => {
-    inHandPlacementApiRef.current?.move?.(event);
-    event.preventDefault?.();
-  }, []);
-  const handleInHandIconPointerUp = useCallback((event) => {
-    inHandPlacementApiRef.current?.end?.(event);
-    if (event.pointerId != null) {
-      try {
-        event.currentTarget?.releasePointerCapture?.(event.pointerId);
-      } catch {}
-    }
-    if (inHandIconDragActiveRef.current) {
-      inHandIconDragActiveRef.current = false;
-      window.removeEventListener('pointermove', handleInHandIconPointerMove);
-      window.removeEventListener('pointerup', handleInHandIconPointerUp);
-      window.removeEventListener('pointercancel', handleInHandIconPointerUp);
-    }
-    event.preventDefault?.();
-  }, []);
-  const handleInHandIconPointerDown = useCallback(
-    (event) => {
-      if (!canDragInHandIcon || shootingRef.current) return;
-      cueBallPlacedFromHandRef.current = false;
-      inHandPlacementModeRef.current = true;
-      setInHandPlacementMode(true);
-      inHandPlacementApiRef.current?.begin?.(event, { deferPlacement: false });
-      if (event.pointerId != null) {
-        try {
-          event.currentTarget?.setPointerCapture?.(event.pointerId);
-        } catch {}
-      }
-      inHandIconDragActiveRef.current = true;
-      window.addEventListener('pointermove', handleInHandIconPointerMove);
-      window.addEventListener('pointerup', handleInHandIconPointerUp);
-      window.addEventListener('pointercancel', handleInHandIconPointerUp);
-      event.preventDefault?.();
-    },
-    [canDragInHandIcon, handleInHandIconPointerMove, handleInHandIconPointerUp]
-  );
+  const showInHandIcon = showPlayerControls && hud.inHand && !shotBroadcastActive;
+  const canDragInHandIcon = showInHandIcon && !shotActive;
+  const handleInHandIconPointerDown = useCallback((event) => {
+    if (canDragInHandIcon) inHandPlacementApiRef.current?.(event);
+  }, [canDragInHandIcon]);
   const spinRingLabels = useMemo(
     () => {
       const radius = 72;
@@ -31190,163 +31023,26 @@ const shotPowerRef = useRef(0);
 
     box.style.touchAction = 'none';
 
-    let activePointer = null;
-    let rafId = null;
-    let lastTime = null;
-    const spinState = {
-      current: { x: 0, y: 0 },
-      target: { x: 0, y: 0 },
-      velocity: { x: 0, y: 0 }
-    };
-
-    const SMOOTH_TIME = 0.085;
-    const MAX_SPEED = 6;
-    const MAX_STEP_SECONDS = 0.04;
-    const SETTLE_EPS = 0.0015;
-
-    const applySpin = (nx, ny, { updateRequest = true } = {}) => {
-      const normalized = normalizeSpinInput({ x: nx, y: ny });
-      if (updateRequest) spinRequestRef.current = { ...normalized };
-      spinRef.current = normalized;
+    // The guide and the shot consume the requested offset every frame. Do
+    // not drive the same dot and spinRef with a second, lagging animation.
+    const applySpin = (offset) => {
+      spinRequestRef.current = { ...offset };
+      spinRef.current = offset;
       spinLegalityRef.current = { blocked: false, reason: '' };
-      updateSpinDotPosition(normalized, false);
+      updateSpinDotPosition(offset, false);
     };
+    resetSpinRef.current = () => applySpin({ x: 0, y: 0 });
+    resetSpinRef.current();
 
-    const commitTarget = () => {
-      // Releasing a finger keeps the exact selected point, without ring snapping.
-      spinState.target = normalizeSpinInput(spinState.target);
-      spinRequestRef.current = { ...spinState.target };
-      startSpring();
-    };
-
-    const resetSpin = () => {
-      spinState.current = { x: 0, y: 0 };
-      spinState.target = { x: 0, y: 0 };
-      spinState.velocity = { x: 0, y: 0 };
-      applySpin(0, 0);
-    };
-    resetSpin();
-    resetSpinRef.current = resetSpin;
-
-    const updateSpin = (clientX, clientY) => {
-      spinState.target = spinFromScreenPoint(clientX, clientY, box.getBoundingClientRect());
-      spinRequestRef.current = { ...spinState.target };
-      startSpring();
-    };
-
-    const releasePointer = () => {
-      if (activePointer !== null) {
-        try {
-          box.releasePointerCapture(activePointer);
-        } catch {}
-        activePointer = null;
-      }
-    };
-
-    const startSpring = () => {
-      if (rafId) return;
-      rafId = requestAnimationFrame(stepSpring);
-    };
-
-    const stepSpring = (timestamp) => {
-      if (!showSpinController) {
-        rafId = null;
-        return;
-      }
-      if (!lastTime) lastTime = timestamp;
-      const dt = Math.min((timestamp - lastTime) / 1000, MAX_STEP_SECONDS);
-      lastTime = timestamp;
-      const { current, target, velocity } = spinState;
-      const nextX = smoothDamp(
-        current.x,
-        target.x,
-        velocity.x,
-        SMOOTH_TIME,
-        MAX_SPEED,
-        dt
-      );
-      const nextY = smoothDamp(
-        current.y,
-        target.y,
-        velocity.y,
-        SMOOTH_TIME,
-        MAX_SPEED,
-        dt
-      );
-      current.x = nextX.value;
-      current.y = nextY.value;
-      velocity.x = nextX.velocity;
-      velocity.y = nextY.velocity;
-      applySpin(current.x, current.y, { updateRequest: false });
-      const dx = target.x - current.x;
-      const dy = target.y - current.y;
-      const settled =
-        Math.abs(dx) < SETTLE_EPS &&
-        Math.abs(dy) < SETTLE_EPS &&
-        Math.hypot(velocity.x, velocity.y) < SETTLE_EPS;
-      if (settled) {
-        spinState.current = { ...target };
-        spinState.velocity = { x: 0, y: 0 };
-      }
-      const shouldContinue = activePointer !== null || !settled;
-      if (shouldContinue) {
-        rafId = requestAnimationFrame(stepSpring);
-      } else {
-        rafId = null;
-        lastTime = null;
-      }
-    };
-
-    const handlePointerDown = (e) => {
-      if (activePointer !== null || shootingRef.current || cueStrokeStateRef.current) return;
-      e.preventDefault();
-      e.stopPropagation();
-      activePointer = e.pointerId;
-      // Keep the dial's bounds fixed while dragging: enlarging it here both
-      // overlapped the avatars and changed the screen-to-spin mapping mid-drag.
-      updateSpin(e.clientX, e.clientY);
-      box.setPointerCapture(activePointer);
-    };
-
-    const handlePointerMove = (e) => {
-      if (activePointer !== e.pointerId) return;
-      if (e.pointerType === 'mouse' && e.buttons === 0) return;
-      updateSpin(e.clientX, e.clientY);
-    };
-
-    const handlePointerUp = (e) => {
-      if (activePointer !== e.pointerId) return;
-      releasePointer();
-      commitTarget();
-    };
-
-    const handlePointerCancel = (e) => {
-      if (activePointer !== e.pointerId) return;
-      releasePointer();
-      commitTarget();
-    };
-
-    if (showPlayerControls) {
-      box.addEventListener('pointerdown', handlePointerDown);
-      box.addEventListener('pointermove', handlePointerMove);
-      box.addEventListener('pointerup', handlePointerUp);
-      box.addEventListener('pointercancel', handlePointerCancel);
-    }
-
+    const detach = showPlayerControls
+      ? bindRoyalSpinDial(box, () => shootingRef.current || cueStrokeStateRef.current, applySpin)
+      : null;
     return () => {
+      detach?.();
       spinDotElRef.current = null;
-      releasePointer();
-      if (rafId) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
-      }
       resetSpinRef.current = () => {};
       spinRequestRef.current = { x: 0, y: 0 };
       spinLegalityRef.current = { blocked: false, reason: '' };
-      box.removeEventListener('pointerdown', handlePointerDown);
-      box.removeEventListener('pointermove', handlePointerMove);
-      box.removeEventListener('pointerup', handlePointerUp);
-      box.removeEventListener('pointercancel', handlePointerCancel);
     };
   }, [showPlayerControls, showSpinController, updateSpinDotPosition]);
 
@@ -33315,10 +33011,7 @@ const shotPowerRef = useRef(0);
           title="Hold and drag, release to place the cue ball"
           disabled={!canDragInHandIcon}
           onPointerDown={handleInHandIconPointerDown}
-          onPointerMove={handleInHandIconPointerMove}
-          onPointerUp={handleInHandIconPointerUp}
-          onPointerCancel={handleInHandIconPointerUp}
-          className={`fixed z-40 flex h-8 w-8 items-center justify-center rounded-full border border-white/70 bg-emerald-500/90 text-base text-white shadow-[0_12px_24px_rgba(0,0,0,0.45)] backdrop-blur transition relative ${
+          className={`fixed left-0 top-0 z-40 flex h-8 w-8 touch-none items-center justify-center rounded-full border border-white/70 bg-emerald-500/90 text-base text-white shadow-[0_12px_24px_rgba(0,0,0,0.45)] backdrop-blur ${
             canDragInHandIcon ? '' : 'opacity-70'
           }`}
           style={{ opacity: 0, pointerEvents: 'none', transform: 'translate(-9999px, -9999px)' }}

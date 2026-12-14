@@ -1,3 +1,5 @@
+import {nearestAccess} from '../../tiranastreets/map/routeAccess.mjs';
+
 /** Screen coordinates are north-up: map x goes visually right; map z goes down.
  * No camera rotation is applied to map gestures. Geography is never mutated. */
 export const FAVORITES_KEY = 'tpg:tirana:places:v1';
@@ -55,11 +57,6 @@ export function writeFavorites(storage,places,world) {
   }).slice(0,MAX_FAVORITES).map(p=>({id:p.id,name:p.name.trim().slice(0,80),...toGeo(world,p)}));
   try { if(!storage) throw Error('unavailable'); storage.setItem(FAVORITES_KEY,JSON.stringify({version:1,places:safe})); return true; } catch { return false; }
 }
-function nearestOnSegment(p,a,b) {
-  const dx=b.x-a.x,dz=b.z-a.z,l=dx*dx+dz*dz,t=l?clamp(((p.x-a.x)*dx+(p.z-a.z)*dz)/l,0,1):0;
-  const point={x:a.x+dx*t,z:a.z+dz*t};
-  return {...point,t,distance:Math.hypot(point.x-p.x,point.z-p.z)};
-}
 export function buildMapGraph(world,mode='walk') {
   if(!['walk','drive'].includes(mode)) throw Error('Unknown routing mode');
   const nodes=[],edges=[],adj=[],lookup=new Map();
@@ -99,9 +96,9 @@ export function findMapRoute(graph,start,target) {
   const fail=message=>({points:[],distance:0,message,reachable:false,accessDistance:0});
   if(!validPoint(start)||!validPoint(target)||!inBounds(target,graph.bounds))return fail('This place is outside the playable map.');
   if(!graph.edges.length)return fail('No mapped route is available.');
-  const snap=p=>{let best;for(let i=0;i<graph.edges.length;i++){const e=graph.edges[i],s=nearestOnSegment(p,graph.nodes[e.a],graph.nodes[e.b]);if(!best||s.distance<best.distance)best={...s,edge:i};}return best;};
-  const s=snap(start),t=snap(target),limit=graph.mode==='drive'?90:55;
-  if(s.distance>limit||t.distance>limit)return fail('No nearby mapped access. Pick a road or path beside this place.');
+  const limit=graph.mode==='drive'?90:55;
+  const s=nearestAccess(graph,start,limit),t=s&&nearestAccess(graph,target,limit);
+  if(!s||!t)return fail('No nearby mapped access. Pick a road or path beside this place.');
   const se=graph.edges[s.edge],te=graph.edges[t.edge],n=graph.nodes.length,dist=new Float64Array(n).fill(Infinity),prev=new Int32Array(n).fill(-1),heap=new Heap();
   const seed=(i,c)=>{if(c<dist[i]){dist[i]=c;prev[i]=-2;heap.push({i,cost:c});}};
   if(se.oneway!==1)seed(se.a,s.t*se.length);

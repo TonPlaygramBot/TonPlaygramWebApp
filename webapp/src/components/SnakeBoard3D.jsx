@@ -1,3 +1,4 @@
+import { bindDiceBoardGestures, zoomDiceBoard, recenterDiceBoardYaw } from '../utils/diceBoardGestures.mjs';
 import { colorChessTokenMaterial, loadChessBattleRoyalTokenPieces } from '../utils/ludoChessPieces.ts';
 import { resolveLudoDiceCameraTarget, LUDO_CAMERA_PRESENTATION } from '../utils/ludoCameraPresentation';
 import { ludoParkedWeaponLength } from '../utils/ludoParkedWeaponScale.js';
@@ -297,10 +298,6 @@ const STAIR_CONNECTIONS = LEVEL_START_INDICES.slice(0, -1).map((start, index) =>
 }));
 const COIN_SPIN_SPEED = Math.PI / 7;
 const TEXTURE_REPEAT_SCALE = 0.85;
-const CAMERA_TOPDOWN_ZOOM_WHEEL_FACTOR = 0.0014;
-const CAMERA_TOPDOWN_ZOOM_PINCH_FACTOR = 0.01;
-const CAMERA_3D_ZOOM_WHEEL_FACTOR = 0.0012;
-const CAMERA_3D_ZOOM_PINCH_FACTOR = 0.0042;
 const CAMERA_TOPDOWN_MIN_POLAR = THREE.MathUtils.degToRad(2);
 const CAMERA_TOPDOWN_MAX_POLAR = THREE.MathUtils.degToRad(18);
 const CAMERA_TOPDOWN_RADIUS_FACTOR = 2.56;
@@ -309,8 +306,6 @@ const CAMERA_TOPDOWN_MAX_RADIUS_FACTOR = 4.7;
 const CAMERA_EXTRA_LIFT = 0.2;
 const PORTRAIT_INITIAL_CAMERA_DISTANCE_FACTOR = 0.62;
 const LANDSCAPE_INITIAL_CAMERA_DISTANCE_FACTOR = 0.68;
-const POINTER_TAP_MAX_DISTANCE = 14;
-const POINTER_TAP_MAX_DURATION_MS = 420;
 const PORTRAIT_CAMERA_TUNING = Object.freeze({
   backOffset: 1.18,
   forwardOffset: 0.96,
@@ -2651,6 +2646,9 @@ function buildArena(
   camera.lookAt(boardLookTarget);
 
   const controls = new OrbitControls(camera, renderer.domElement);
+  // The custom board gestures own pointer capture. OrbitControls still
+  // applies the camera constraints during explicit update() calls.
+  controls.enabled = false;
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.enablePan = false;
@@ -4917,102 +4915,6 @@ export default function SnakeBoard3D({
     };
     const motionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 
-    const getCameraConstraints = () => {
-      if (cameraViewModeRef.current === '2d') {
-        return {
-          minPolar: CAMERA_TOPDOWN_MIN_POLAR,
-          maxPolar: CAMERA_TOPDOWN_MAX_POLAR,
-          minRadius: CAMERA_BASE_RADIUS * CAMERA_TOPDOWN_MIN_RADIUS_FACTOR,
-          maxRadius: CAMERA_BASE_RADIUS * CAMERA_TOPDOWN_MAX_RADIUS_FACTOR
-        };
-      }
-      return {
-        minPolar: CAM.phiMin,
-        maxPolar: CAM.phiMax,
-        minRadius: CAM.minR,
-        maxRadius: CAM.maxR
-      };
-    };
-    const clampCameraPosition = (position, target) => {
-      const { minPolar, maxPolar, minRadius, maxRadius } = getCameraConstraints();
-      const offset = position.clone().sub(target);
-      const spherical = new THREE.Spherical().setFromVector3(offset);
-      if (!Number.isFinite(spherical.radius) || spherical.radius <= 0) {
-        spherical.radius = minRadius;
-        spherical.theta = Math.PI / 2;
-        spherical.phi = THREE.MathUtils.clamp(
-          THREE.MathUtils.lerp(CAM.phiMin, CAM.phiMax, PORTRAIT_INITIAL_CAMERA_DISTANCE_FACTOR),
-          minPolar,
-          maxPolar
-        );
-      }
-      spherical.radius = THREE.MathUtils.clamp(spherical.radius, minRadius, maxRadius);
-      spherical.phi = THREE.MathUtils.clamp(spherical.phi, minPolar, maxPolar);
-      const clampedOffset = new THREE.Vector3().setFromSpherical(spherical);
-      return target.clone().add(clampedOffset);
-    };
-    const applyCameraZoomScale = (zoomScale = 1) => {
-      if (!Number.isFinite(zoomScale) || zoomScale <= 0) return;
-      const camera = cameraRef.current;
-      const controls = boardRef.current?.controls;
-      const target = boardRef.current?.boardLookTarget;
-      if (!camera || !controls || !target) return;
-      const nextPosition = target
-        .clone()
-        .add(camera.position.clone().sub(target).multiplyScalar(zoomScale));
-      camera.position.copy(clampCameraPosition(nextPosition, target));
-      controls.target.copy(target);
-      controls.update();
-    };
-
-    const dragState = {
-      pointerId: null,
-      lastX: 0,
-      lastY: 0,
-      startX: 0,
-      startY: 0,
-      startTime: 0
-    };
-    const pinchState = {
-      mode: null,
-      distance: null,
-      pointers: new Map()
-    };
-    const onPointerDown = (event) => {
-      if (event.button !== 0 && event.pointerType !== 'touch') return;
-      if (dragState.pointerId != null) { dragState.hadMultiplePointers = true; return; }
-      dragState.hadMultiplePointers = pinchState.pointers.size > 0;
-      dragState.pointerId = event.pointerId;
-      dragState.lastX = event.clientX;
-      dragState.lastY = event.clientY;
-      dragState.startX = event.clientX;
-      dragState.startY = event.clientY;
-      dragState.startTime = performance.now();
-      dragState.manualCamera = false;
-      renderer.domElement.setPointerCapture?.(event.pointerId);
-    };
-    const onPointerMove = (event) => {
-      if (pinchState.pointers.has(event.pointerId)) {
-        pinchState.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, pointerType: event.pointerType });
-      }
-      if (dragState.pointerId !== event.pointerId || pinchState.pointers.size > 1) return;
-      const deltaX = event.clientX - dragState.lastX;
-      const deltaY = event.clientY - dragState.lastY;
-      dragState.lastX = event.clientX;
-      dragState.lastY = event.clientY;
-
-      if (cameraViewModeRef.current === '2d') {
-        return;
-      }
-
-      if (Math.hypot(event.clientX - dragState.startX, event.clientY - dragState.startY) <= POINTER_TAP_MAX_DISTANCE) return;
-      if (!dragState.manualCamera) {
-        boardRef.current?.cameraDirector?.cancel();
-        dragState.manualCamera = true;
-        manualCameraActiveRef.current = true;
-      }
-      updateSeatedPlayerLook(headLookRef.current, deltaX, deltaY);
-    };
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
     const tryHandleBoardTap = (event) => {
@@ -5037,97 +4939,20 @@ export default function SnakeBoard3D({
       const index = tile?.userData.index ?? null;
       setInspected(previous => previous === index ? null : index);
     };
-    const onPointerEnd = (event) => {
-      const isTrackedPointer = dragState.pointerId === event.pointerId;
-      if (isTrackedPointer) {
-        const moved = Math.hypot(event.clientX - dragState.startX, event.clientY - dragState.startY);
-        const elapsed = performance.now() - dragState.startTime;
-        if (event.type === 'pointerup' && !dragState.manualCamera && !dragState.hadMultiplePointers && moved <= POINTER_TAP_MAX_DISTANCE && elapsed <= POINTER_TAP_MAX_DURATION_MS) {
-          tryHandleBoardTap(event);
-        }
-      }
-      if (dragState.pointerId !== event.pointerId) return;
-      if (renderer.domElement.hasPointerCapture?.(event.pointerId)) renderer.domElement.releasePointerCapture(event.pointerId);
-      dragState.pointerId = null;
-      manualCameraActiveRef.current = false;
-      pinchState.pointers.delete(event.pointerId);
-      pinchState.distance = null;
-      pinchState.mode = null;
-    };
-    const onWheel = (event) => {
-      const isTopDown = cameraViewModeRef.current === '2d';
-      if (!isTopDown) return;
-      event.preventDefault();
-      const factor = isTopDown ? CAMERA_TOPDOWN_ZOOM_WHEEL_FACTOR : CAMERA_3D_ZOOM_WHEEL_FACTOR;
-      const bounds = isTopDown ? [0.86, 1.24] : [0.88, 1.14];
-      const zoomScale = 1 + event.deltaY * factor;
-      applyCameraZoomScale(clamp(zoomScale, bounds[0], bounds[1]));
-    };
-    const tryApplyPinchZoom = () => {
-      if (pinchState.pointers.size < 2) {
-        pinchState.distance = null;
-        pinchState.mode = null;
-        return;
-      }
-      const [a, b] = Array.from(pinchState.pointers.values());
-      if (a.pointerType !== 'touch' || b.pointerType !== 'touch') return;
-      const distance = Math.hypot(a.x - b.x, a.y - b.y);
-      if (!Number.isFinite(distance)) return;
-      if (Number.isFinite(pinchState.distance)) {
-        const deltaDistance = distance - pinchState.distance;
-        const isTopDown = cameraViewModeRef.current === '2d';
-        if (!isTopDown) {
-          pinchState.distance = distance;
-          pinchState.mode = cameraViewModeRef.current;
-          return;
-        }
-        const factor = isTopDown ? CAMERA_TOPDOWN_ZOOM_PINCH_FACTOR : CAMERA_3D_ZOOM_PINCH_FACTOR;
-        const bounds = isTopDown ? [0.82, 1.28] : [0.9, 1.12];
-        const zoomScale = 1 - deltaDistance * factor;
-        applyCameraZoomScale(clamp(zoomScale, bounds[0], bounds[1]));
-      }
-      pinchState.distance = distance;
-      pinchState.mode = cameraViewModeRef.current;
-    };
-    const onTouchPointerDown = (event) => {
-      pinchState.pointers.set(event.pointerId, {
-        x: event.clientX,
-        y: event.clientY,
-        pointerType: event.pointerType
-      });
-      tryApplyPinchZoom();
-    };
-    const onTouchPointerMove = () => {
-      tryApplyPinchZoom();
-    };
-    const onTouchPointerUp = (event) => {
-      pinchState.pointers.delete(event.pointerId);
-      if (pinchState.pointers.size < 2) {
-        pinchState.distance = null;
-        pinchState.mode = null;
-      }
-    };
-    renderer.domElement.style.touchAction = 'none';
-    renderer.domElement.addEventListener('pointerdown', onPointerDown);
-    renderer.domElement.addEventListener('pointerdown', onTouchPointerDown);
-    renderer.domElement.addEventListener('pointermove', onPointerMove);
-    renderer.domElement.addEventListener('pointermove', onTouchPointerMove);
-    renderer.domElement.addEventListener('pointerup', onPointerEnd);
-    renderer.domElement.addEventListener('pointerup', onTouchPointerUp);
-    renderer.domElement.addEventListener('pointercancel', onPointerEnd);
-    renderer.domElement.addEventListener('pointercancel', onTouchPointerUp);
-    renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
-    handlers.push(() => {
-      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
-      renderer.domElement.removeEventListener('pointerdown', onTouchPointerDown);
-      renderer.domElement.removeEventListener('pointermove', onPointerMove);
-      renderer.domElement.removeEventListener('pointermove', onTouchPointerMove);
-      renderer.domElement.removeEventListener('pointerup', onPointerEnd);
-      renderer.domElement.removeEventListener('pointerup', onTouchPointerUp);
-      renderer.domElement.removeEventListener('pointercancel', onPointerEnd);
-      renderer.domElement.removeEventListener('pointercancel', onTouchPointerUp);
-      renderer.domElement.removeEventListener('wheel', onWheel);
+    const gestures = bindDiceBoardGestures(renderer.domElement, {
+      overhead: () => cameraViewModeRef.current === '2d',
+      tapContext: () => currentTurnRef.current,
+      tap: tryHandleBoardTap,
+      look(dx, dy) {
+        if (!manualCameraActiveRef.current) boardRef.current?.cameraDirector?.cancel();
+        manualCameraActiveRef.current = true;
+        updateSeatedPlayerLook(headLookRef.current, dx, dy);
+      },
+      endLook() { manualCameraActiveRef.current = false; },
+      zoom(scale) { zoomDiceBoard(cameraRef.current, arena.controls, scale); }
     });
+    boardRef.current.cancelGesture = gestures.cancel;
+    handlers.push(gestures.dispose);
 
     railTextureRef.current?.dispose?.();
     snakeTextureRef.current?.dispose?.();
@@ -5230,8 +5055,7 @@ export default function SnakeBoard3D({
         if (cameraViewModeRef.current !== '2d' && !followingAction) {
           const look = headLookRef.current;
           if (!manualCameraActiveRef.current) {
-            look.yaw *= 1 - 0.055;
-            if (Math.abs(look.yaw) < 1e-4) look.yaw = 0;
+            look.yaw = recenterDiceBoardYaw(look.yaw, deltaSeconds);
           }
           const baseTarget = board?.cameraHomeTarget || arena.boardLookTarget;
           if (baseTarget) {
@@ -5353,6 +5177,7 @@ export default function SnakeBoard3D({
     const boardLookTarget = board?.boardLookTarget;
     if (!board || !camera || !controls || !boardLookTarget) return;
 
+    board.cancelGesture();
     board.cameraDirector?.cancel();
     headLookRef.current = { yaw: 0, pitch: 0 };
     manualCameraActiveRef.current = false;

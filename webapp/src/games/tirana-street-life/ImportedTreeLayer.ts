@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {updateActiveTreeInstances} from './DistantBroadleafLayer';
 import {disposeWeaponResources} from '../tiranastreets/weaponModelResources';
 
 export type ImportedTree = {x:number; y?:number; z:number; height:number; crown:number; seed:number; shape:string};
@@ -77,7 +78,7 @@ export class ImportedTreeLayer {
   this.meshes.forEach((mesh,i)=>{this.matrix.multiplyMatrices(this.dummy.matrix,this.transforms[i]);mesh.setMatrixAt(this.count,this.matrix);mesh.count=this.count+1;mesh.castShadow=!battery;});
   this.count++;return true;
  }
- end(){for(const mesh of this.meshes)mesh.instanceMatrix.needsUpdate=true;this.group.userData.visibleTrees=this.count;}
+ end(){for(const mesh of this.meshes)updateActiveTreeInstances(mesh);this.group.userData.visibleTrees=this.count;}
  dispose(){
   if(this.dead)return;this.dead=true;
   // Instanced attributes are owned here; prototype geometry/textures only once.

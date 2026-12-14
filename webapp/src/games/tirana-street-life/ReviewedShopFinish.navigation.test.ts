@@ -109,10 +109,24 @@ it('emits each observed sign once across street, kit, district and regional mark
   }
   expect(observedShops.filter(r=>!found.has(r.id)).map(r=>r.name)).toEqual([]);
   expect(observedShops.slice(0,43).every(s=>found.has(s.id))).toBe(true);
-  expect(observedShops.slice(43)).toHaveLength(18);
-  expect(found.size).toBe(61);
+  expect(observedShops.slice(43,61).every(s=>found.has(s.id))).toBe(true);
+  expect(observedShops.slice(61)).toHaveLength(17);
+  expect(found.size).toBe(78);
  }finally{
   for(const layer of layers)layer.dispose();
   images.mockRestore();canvas.mockRestore();vi.unstubAllGlobals();
  }
 },90000);
+
+it('gives each recovered market one facade while retaining standalone produce and supermarket stalls',async()=>{
+ const {marketStallSites}=await import('../tirana-east/EasternDistricts');
+ const {EAST}=await import('../tirana-east/data.mjs');
+ const markets=reviewedRetailSites([...NEIGHBOURHOOD.storefronts,...EAST.storefronts])
+  .filter(s=>['supermarket','convenience','greengrocer','marketplace'].includes(s.shop||s.kind));
+ const stalls=marketStallSites();
+ const ids=new Set(stalls.map(s=>s.id));
+ expect(ids.has('node/10860326973')).toBe(false);
+ expect(stalls.length).toBeGreaterThan(0);
+ expect(markets.filter(s=>MARKET_FRONTAGE_WIDTHS.has(s.id)).length).toBeGreaterThan(280);
+ for(const site of markets)expect(ids.has(site.id),site.id).toBe(!MARKET_FRONTAGE_WIDTHS.has(site.id));
+},60000);

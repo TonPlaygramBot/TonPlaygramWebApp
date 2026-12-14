@@ -11,13 +11,19 @@ export function formatRouteDistance(metres) {
  * buildings. Map x increases to the right and z increases down the screen. */
 export function navigationGuidance(route, player, destination, mode = 'walk') {
   if (!valid(player) || !valid(destination)) return null;
-  const driving = mode === 'drive', arrivalRadius = driving ? 10 : 6;
+  const driving = mode === 'drive', walkingRadius = 6;
   const directDistance = distance(player, destination);
+  const points = Array.isArray(route) ? route.filter(valid).filter((p, i, all) => !i || distance(p, all[i - 1]) > .01) : [];
+  const end = points.at(-1);
+  const accessDistance = end ? distance(end, destination) : directDistance;
+  // A driver stopping beside a recessed shop still has the same last walk
+  // after leaving the car. Do not announce arrival and take it back on exit.
+  const needsWalk = accessDistance > walkingRadius;
+  const arrivalRadius = driving && !needsWalk ? 10 : walkingRadius;
   if (directDistance <= arrivalRadius) return {
     instruction: 'You have arrived', direction: 'arrive', remaining: directDistance,
     nextDistance: 0, etaSeconds: 0, offRoute: false, arrived: true, accessDistance: 0
   };
-  const points = Array.isArray(route) ? route.filter(valid).filter((p, i, all) => !i || distance(p, all[i - 1]) > .01) : [];
   if (!points.length) return {
     instruction: 'Choose a nearby road or path', direction: 'unavailable',
     remaining: directDistance, nextDistance: 0, etaSeconds: null,
@@ -32,16 +38,27 @@ export function navigationGuidance(route, player, destination, mode = 'walk') {
     const gap = Math.hypot(player.x - a.x - dx * t, player.z - a.z - dz * t);
     if (gap < nearest.distance - .001 || i === 0) nearest = { index: i, t, distance: gap, remaining: tail[i + 1] + length * (1 - t) };
   }
-  const accessDistance = distance(points.at(-1), destination);
-  const remaining = nearest.remaining + accessDistance + nearest.distance;
+  // A route can collapse to one snapped point during a street refresh.
+  // Count progress from that curb toward the pin only in its final approach.
+  // A sideways detour or walking away must still trigger route recovery.
+  const approaching = !driving && needsWalk && nearest.remaining < 7 &&
+    directDistance <= accessDistance &&
+    distance(player, end) + directDistance <= accessDistance + Math.max(4, accessDistance * .2);
+  if (approaching) return {
+    instruction: 'Continue to the entrance', direction: 'destination',
+    remaining: directDistance, nextDistance: directDistance, etaSeconds: Math.ceil(directDistance / 4),
+    offRoute: false, arrived: false, accessDistance
+  };
+  const mapped = nearest.remaining + nearest.distance;
+  const remaining = mapped + accessDistance;
   const offRoute = nearest.distance > (driving ? 30 : 15);
   const pace = driving ? clamp(Math.abs(Number.isFinite(player.speed) ? player.speed : 8), 5, 15) : 4;
   const result = { instruction: 'Continue ahead', direction: 'straight', remaining,
-    nextDistance: nearest.remaining, etaSeconds: Math.ceil(remaining / pace), offRoute,
+    nextDistance: nearest.remaining, etaSeconds: Math.ceil(mapped / pace + accessDistance / (needsWalk ? 4 : pace)), offRoute,
     arrived: false, accessDistance };
   if (offRoute) return { ...result, instruction: 'Return to the highlighted route', direction: 'rejoin', nextDistance: nearest.distance };
   if (nearest.remaining < (driving ? 14 : 7)) return { ...result,
-    instruction: accessDistance > arrivalRadius ? (driving ? 'Park, then walk to the entrance' : 'Continue to the entrance') : 'Destination ahead',
+    instruction: needsWalk ? (driving ? 'Park, then walk to the entrance' : 'Continue to the entrance') : 'Destination ahead',
     direction: 'destination', nextDistance: directDistance };
   let travelled = distance(points[nearest.index], points[nearest.index + 1] || points[nearest.index]) * (1 - nearest.t);
   for (let i = nearest.index + 1; i + 1 < points.length; i++) {
