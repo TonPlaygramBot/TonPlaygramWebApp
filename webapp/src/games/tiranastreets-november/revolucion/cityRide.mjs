@@ -89,7 +89,7 @@ export function rideHUD(s) {
     j!==origin && (best<0 || gap(d,p)<gap(districts[best],p)) ? j : best,-1);
   const course=t.walking && (driving || t.destination<0) && target>=0 ? directionsTo(i,s.player,target,true) : null;
   return {
-    driving, joinOnPark:destination>=0 && (t.destination<0 || t.destination===destination),
+    driving, joinOnPark:destination>=0 && (t.destination<0 || (t.destination===destination && t.report?.district!==destination)),
     bend:driving && t.destination>=0 && t.nearby!==t.destination ? t.bend : null,
     available:!driving && canBoard(s,k,p), distance:k?Math.ceil(gap(k,p)):-1,
     angle:k?bearing(k):0, speed:Math.round(r.speed*3.6), brake:r.braking,
@@ -165,7 +165,9 @@ function park(s) {
   t.leftLane=true;
   // Keep an explicit walk through a short ride and a mid-route stop.
   // Parking in the selected gathering still resumes the local scene.
-  if (gatheringAt(i,p)===t.destination) t.destination=-1;
+  // A photo assignment needs the walking camera and the crew at this
+  // location. Keep the marked walk until Turi explicitly joins or leaves.
+  if (gatheringAt(i,p)===t.destination && t.report?.district!==t.destination) t.destination=-1;
   refreshGuide(t,p);
   r.active=-1;
   r.rear=false;

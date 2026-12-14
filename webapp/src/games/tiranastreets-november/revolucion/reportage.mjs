@@ -1,4 +1,5 @@
-import { districts, toLocal, toWorld } from './cityWalk.mjs';
+import { districts, toLocal, toWorld, refreshGuide } from './cityWalk.mjs';
+import { planWalk } from './photoWalks.mjs';
 import { mediaBay } from './newsroom.mjs';
 
 // A two-frame dispatch. Subjects are the existing crew, their van and the
@@ -27,6 +28,7 @@ export function createReportage() {
   return {
     district:-1, index:0, lens:false, progress:0, quality:0, flash:0, bonus:0,
     published:false, rewarded:new Set(), best:false,
+    walk:/** @type {null|{index:number, stops:number[], meters:number, pages:Story[], wait:number}} */(null),
     previous:/** @type {null|{kind:string,pitch:number,zoom:number}} */(null),
     shots:/** @type {Print[]} */([]),
     album:/** @type {(Story|null)[]} */(stories.map(()=>null)),
@@ -49,6 +51,7 @@ export function stopReport(s) {
   const r=s.tour?.report;
   if (!r) return;
   closeLens(s);
+  r.walk=null;
   r.district=-1;
   r.index=0;
   r.shots=[];
@@ -62,6 +65,7 @@ export function assignReport(s,id,depart) {
     s.contact.risk || s.tour.ride.active>=0 || !depart(s,id)) return false;
   closeLens(s);
   if (id!==r.district || r.published) {
+    r.walk=null;
     r.index=0;
     r.shots=[];
     r.bonus=r.flash=0;
@@ -69,6 +73,34 @@ export function assignReport(s,id,depart) {
   }
   r.district=id;
   return true;
+}
+
+// Start fresh, including at an already photographed stop. The roll records
+// this walk only. High scores and rewards stay in their original owners.
+export function startPhotoWalk(s,index,distances,depart) {
+  const plan=planWalk(index,distances);
+  if(!plan || !assignReport(s,plan.stops[0],depart))return false;
+  const r=s.tour.report;
+  r.shots=[];
+  r.index=r.bonus=r.flash=0;
+  r.walk={...plan,pages:[],wait:0};
+  return true;
+}
+
+function advancePhotoWalk(s,r,dt) {
+  const w=r.walk;
+  if (!w || w.pages.length>=w.stops.length || !inStreet(s,r)) return;
+  w.wait=Math.max(0,w.wait-dt);
+  if (w.wait>0)return;
+  // The marching frame, camera yaw and player never move at a handoff.
+  // Restore the previous camera before publishing the next compass bearing.
+  closeLens(s);
+  r.district=s.tour.destination=w.stops[w.pages.length];
+  r.index=r.bonus=r.flash=0;
+  r.shots=[];
+  r.published=r.best=false;
+  refreshGuide(s.tour,s.player);
+  s.tour.time=0;
 }
 
 function inStreet(s,r) {
@@ -138,8 +170,13 @@ function expose(s,r) {
   const score=r.shots[0].score+print.score;
   const old=r.album[r.district];
   r.best=!old || old.score<score || (old.score===score && old.prints.some(p=>!p.image));
+  const page={score,prints:r.shots.slice(),hour:s.session.hour,weather:s.session.weather};
+  if(r.walk){
+    r.walk.pages.push(page);
+    r.walk.wait=2.15;
+  }
   if (r.best) {
-    r.album[r.district]={score,prints:r.shots.slice(),hour:s.session.hour,weather:s.session.weather};
+    r.album[r.district]=page;
     r.stored=false;
   }
   r.published=true;
@@ -158,6 +195,7 @@ export function stepReport(s,dt) {
   const r=s.tour?.report;
   if (!r || r.district<0 || !(dt>0)) return;
   r.flash=Math.max(0,r.flash-dt);
+  if (r.published && r.walk) advancePhotoWalk(s,r,dt);
   if (!r.lens) return;
   if (!inStreet(s,r)) { closeLens(s); return; }
   if (r.published) {
@@ -180,6 +218,7 @@ export function stepReport(s,dt) {
 }
 
 export function reportReadings(s) {
+  /** @type {ReturnType<typeof createReportage>|null} */
   const r=s.tour?.report;
   if (!r) return null;
   const count=r.album.filter(Boolean).length;
@@ -189,6 +228,9 @@ export function reportReadings(s) {
     published:r.published,flash:r.flash>0,bonus:r.bonus,best:r.best,
     score:r.shots.reduce((sum,a)=>sum+a.score,0),
     count,total,album:r.album,storeFailed:r.storeFailed,
+    walk:r.walk ? { ...r.walk,pages:r.walk.pages.slice(),
+      score:r.walk.pages.reduce((n,p)=>n+p.score,0),
+      done:r.walk.pages.length===r.walk.stops.length } : null,
     frame:framing(s)
   };
 }
