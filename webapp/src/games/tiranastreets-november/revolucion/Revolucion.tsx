@@ -321,7 +321,9 @@ export default function Revolucion({ onExit }: { onExit: () => void }) {
         }
         tick(dt, (slice: number) => {
           const driving = (march.tour?.ride?.active ?? -1) >= 0;
+          const walking = march.tour?.walking;
           step(march, liveInput ?? input, slice);
+          if (march.tour?.walking !== walking) updated = -Infinity;
           if (driving !== ((march.tour?.ride?.active ?? -1) >= 0)) {
             // The touch surfaces unmount on a seat change. Do not let
             // their last values spill into the next fixed substep.

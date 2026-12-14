@@ -8,11 +8,12 @@ export const minimumBoom = 2.45;
 
 export function createCameraBoom() {
   const pivot={x:0,y:1.605,z:0}, probe={x:0,y:0,z:0};
-  let length=Infinity, previous, lastView='', lastTime=-1;
+  let compressed=false, length=Infinity, previous, lastView='', lastTime=-1;
   function reset() {
     previous=undefined;
     lastView='';
     length=Infinity;
+    compressed=false;
     lastTime=-1;
   }
 
@@ -63,7 +64,10 @@ export function createCameraBoom() {
       scale=lo;
     }
     const available=wanted*scale;
-    const requested=calm || !Number.isFinite(length) ? available :
+    // Spring only after a real obstruction. Applying this to a longer
+    // framing preset would add a second lag and could rotate the sightline
+    // during a drag, even with a fully clear street.
+    const requested=calm || !compressed || length>=available-.0001 ? available :
       Math.min(available, length+(available-length)*(1-Math.exp(-9*Math.max(0,dt))));
     // Skip a second probe in the common, unobstructed case. If a moving
     // object crossed the return arc this frame, use the clear end instead.
@@ -71,6 +75,7 @@ export function createCameraBoom() {
       fits(scale);
       length=available;
     } else length=requested;
+    compressed=scale<1 || length<available;
     eye.x=probe.x;
     eye.y=probe.y;
     eye.z=probe.z;

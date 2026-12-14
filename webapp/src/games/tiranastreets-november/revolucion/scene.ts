@@ -21,6 +21,7 @@ import { createInteractionProps } from './interactionProps';
 import { propFrame } from './session.mjs';
 import { positionCamera } from './sessionCamera.mjs';
 import { createCameraBoom } from './cameraBoom.mjs';
+import { createCityGait, createCityFraming } from './cityContinuity.mjs';
 import { createWaterFleet } from './waterFleet';
 import { createPatrolScene } from './patrolScene';
 import { createRainStreet } from './rainStreet';
@@ -339,6 +340,7 @@ function buildMarch(
 
   const focus = new THREE.Vector3();
   const boom = createCameraBoom();
+  const gait = createCityGait(), framing = createCityFraming();
   const closeup = new THREE.Vector3();
   const tile = { x: 0, z: 0 };
   const paving = new THREE.Vector3();
@@ -465,6 +467,8 @@ function buildMarch(
     if (gallery) {
       pavement.reset();
       boom.reset();
+      gait.reset();
+      framing.reset();
       galleryTime += dt;
       if (gallery === 'patrol') patrol.update(reduceMotion.matches ? 4 : galleryTime % 14 - .85, reduceMotion.matches, true);
       else if (gallery === 'leak') previewBreakdown(displayTrucks, galleryTime, reduceMotion.matches);
@@ -528,6 +532,8 @@ function buildMarch(
     const tall = camera.aspect < .9;
     const p = march.player, friend = march.companion;
     const driving = (march.tour?.ride?.active ?? -1) >= 0;
+    const travel = gait.sample(march,reduceMotion.matches);
+    turi.group.rotation.y += travel.rebase;
     // Both the open streets and each gathering use local metres. Sample
     // once in city space, then apply the same rise to Turi and his view.
     feet.set(p.x, march.tour?.walking ? march.tour.y : 0, p.z).applyMatrix4(street.matrixWorld);
@@ -575,8 +581,8 @@ function buildMarch(
       const last = bag?.marks.at(-1);
       const markAge = last && !driving && !stamp && !march.contact.risk ? march.elapsed-last.time : Infinity;
       const cheer = last?.kind==='cheer';
-      turi.animate(dt,Math.min(1,Math.hypot(p.vx,p.vz)/7.6),!cheer && markAge<.65,false,
-        stamp ? .2+(.52-t.traffic.hit)*1.4 : -1,cheer && markAge<1.5 ? markAge : -1,-1,calm,-1,first,march.contact.risk,-1,false,0,march.feedback,t.care);
+      turi.animate(dt,travel.stride,!cheer && markAge<.65,false,
+        stamp ? .2+(.52-t.traffic.hit)*1.4 : -1,cheer && markAge<1.5 ? markAge : -1,-1,calm,-1,first,march.contact.risk,-1,false,0,march.feedback,t.care,carrying ? 0 : travel.lean);
       if (carrying) {
         // Pose the existing rig, without mutating the inactive encounter.
         carried ??= { ...march.duel.player };
@@ -592,6 +598,7 @@ function buildMarch(
       markers.update(t, p, time, calm);
       const eye = driving && t.ride?.rear ? {...session.camera,yaw:session.camera.yaw+Math.PI} : session.camera;
       positionCamera(eye, camera, focus, p, car ? [car] : []);
+      framing.apply(march,camera,focus,false,calm);
       boom.place(march,camera.position,focus,dt,false,calm);
       const lift = t.y + viewRise - (driving && first ? .52 : 0);
       camera.position.y += lift;
@@ -683,10 +690,10 @@ function buildMarch(
     const brace = session?.guard || session && session.pushTime > .25;
     const hit = session && session.impact > 1.18;
     turi.wear(march.equipped);
-    turi.animate(dt, Math.min(1, speed / 7.6), cheer && showAge < 0, intro, tossAge, cheerAge, showAge, reduceMotion.matches,
+    turi.animate(dt, march.tour ? travel.stride : Math.min(1, speed / 7.6), cheer && showAge < 0, intro, tossAge, cheerAge, showAge, reduceMotion.matches,
       first ? -1 : march.slip.age, first || !!eyeView, brace ? .56 : hit ? .52 : contact.risk,
       -1,false,0, play && !equipped && !star && !duel.player.fall && !duel.player.reaction && !session?.item.carried
-        ? march.feedback : undefined, march.tour?.care);
+        ? march.feedback : undefined, march.tour?.care, equipped || brace || star ? 0 : travel.lean);
     if (play) turi.arcade(duel.player, reduceMotion.matches, star, march.contact);
     if (tossAge >= 0 || session?.item.carried) scene.worldToLocal(turi.handPosition(palm));
     if (session) {
@@ -927,6 +934,7 @@ function buildMarch(
         if (eyeView) focus.set(eye.x+lens.x,eye.y+lens.y+floor,eye.z+lens.z);
         else focus.set(center.x,center.y+floor,center.z);
       } else if (session) positionCamera(session.camera, camera, focus, p, march.trucks);
+      framing.apply(march,camera,focus,equipped,calm);
       boom.place(march,camera.position,focus,dt,equipped,calm);
       if (session) {
         camera.position.y += viewRise;

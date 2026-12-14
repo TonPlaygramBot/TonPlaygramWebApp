@@ -955,3 +955,51 @@ test('the newspaper uses local game frames only and still renders a damaged pair
   await expect(edition('Reportazh',[1],[row])).rejects.toThrow('Missing pictures');
   expect(decoded).toEqual([url]);
 });
+
+test('a held stick, drag and pinch survive automatic street entry and cancel on pause', async () => {
+  change(host.querySelector('.rv-setup select'), '30');
+  const s=await launchFree();
+  const surface=host.querySelector('.rv-view-drag'), pad=host.querySelector('.rv-stick');
+  surface.getBoundingClientRect=()=>({width:390,height:844});
+  pad.getBoundingClientRect=()=>({left:15,top:640,width:100,height:100});
+  for (const el of [surface,pad]) {
+    el.setPointerCapture=vi.fn();
+    el.releasePointerCapture=vi.fn();
+    el.hasPointerCapture=()=>true;
+  }
+  let stamp=1;
+  const send=(el,type,id,x,y)=>{
+    const e=new MouseEvent(type,{bubbles:true,cancelable:true,clientX:x,clientY:y});
+    Object.defineProperties(e,{pointerId:{value:id},timeStamp:{value:stamp++}});
+    act(()=>{ el.dispatchEvent(e); });
+  };
+  Object.assign(s.player,{x:0,z:2.98,vz:4.2});
+  send(pad,'pointerdown',10,65,730);
+  send(surface,'pointerdown',20,200,340);
+  await frame(24);
+  expect(s.tour.walking).toBe(true);
+  expect(host.querySelector('.rv-live').dataset.walking).toBe('true');
+  send(surface,'pointermove',20,213,340);
+  send(surface,'pointerdown',21,313,340);
+  send(pad,'pointermove',10,65,650);
+  const session=s.session;
+  for(let n=0;n<18 && s.tour.walking;n++) await frame(32);
+  expect(s.tour.walking).toBe(false);
+  expect(s.tour.joinSerial).toBe(1);
+  expect(s.session).not.toBe(session);
+  expect(host.querySelector('.rv-live').dataset.walking).toBe('false');
+  expect(s.player.vz).toBeLessThan(-2);
+  expect(surface.releasePointerCapture).not.toHaveBeenCalled();
+  send(surface,'pointermove',21,343,340);
+  expect(s.session.camera.zoom).toBeCloseTo(1.3);
+  send(surface,'pointerup',21,343,340);
+  const yaw=s.session.camera.yaw;
+  send(surface,'pointermove',20,243,340);
+  expect(s.session.camera.yaw-yaw).toBeCloseTo(30*2.5/390/1.3);
+  expect(pad.setPointerCapture).toHaveBeenCalledTimes(1);
+  click('[aria-label="Pause"]');
+  expect(surface.releasePointerCapture).toHaveBeenCalledWith(20);
+  const stopped={...s.session.camera};
+  send(surface,'pointermove',20,60,240);
+  expect(s.session.camera).toEqual(stopped);
+});

@@ -1,4 +1,5 @@
 import {equipCarriedItem,holsterCarriedItem} from './carriedLoadout.mjs';
+import {placeGreeter,greetingIntent} from './streetTransit.mjs';
 import {placeCafeConversation} from './cafeConversations.mjs';
 import {armorCapacity} from './equipment.mjs';
 import {ammunitionQuote, reserveCapacity} from './ammunition.mjs';
@@ -80,6 +81,7 @@ export function initCityLife(state, env, mission) {
         dist({ x: a.a[0], z: a.a[1] }, env.spawn) -
         dist({ x: b.a[0], z: b.a[1] }, env.spawn),
     );
+  const calls=state.traffic.filter(car=>car.model==='tirana-bus'&&car.stopTarget);
   // Populate the full city; the renderer selects only nearby pedestrians.
   for (let i = 0; i < CITY_POPULATION.pedestrians && paths.length; i++) {
     const r = paths[i < 144 ? (i * 2) % paths.length : (i * 59) % paths.length];
@@ -102,6 +104,14 @@ export function initCityLife(state, env, mission) {
       panicUntil: 0,
       downUntil: 0,
     };
+    if(calls.length&&n.motion==='walk'&&i>=144){
+      const bus=calls.pop();
+      placeGreeter(n,bus,paths,(p,end)=>{
+        const probe={...p};env.collide(probe,.4);
+        return dist(probe,p)<.01&&clearPavement(p,end)&&env.clear(p,end)&&env.clear(p,bus)
+          &&!state.npcs.some(other=>dist(p,other)<1);
+      });
+    }
     env.collide(n, 0.4);
     state.npcs.push(n);
   }
@@ -545,7 +555,8 @@ export function updateCityLife(state, dt, env, mission) {
         continue;
       }
       const nearbyPeople=peopleGrid.near(n.x,n.z,10),neighbors=crowdNeighbors(n,nearbyPeople);
-      const intent=pedestrianIntent(n,state,nearVehicles,nearbyPeople,env.world,neighbors,players,env.clear);
+      const intent=greetingIntent(n,state.elapsed,nearVehicles,env.clear)??
+        pedestrianIntent(n,state,nearVehicles,nearbyPeople,env.world,neighbors,players,env.clear);
       n.speed=0;
       if(intent.speed>0)walkTo(intent.goal,intent.speed,.4);
       else if(Number.isFinite(intent.glance)){

@@ -342,7 +342,7 @@ function player(gltf: GLTF, original: boolean) {
   }
   let lift = 0;
   function animate(dt: number, stride: number, rally: boolean, briefing = false, tossAge = -1, cheerAge = -1, showAge = -1, reduced = false, slipAge = -1, firstPerson = false, risk = 0, slingAge = -1, tall = false, lookPitch = 0, feedback?: ReturnType<typeof createResponse>,
-    care?: ReturnType<typeof import('./recovery.mjs').createCondition> | null) {
+    care?: ReturnType<typeof import('./recovery.mjs').createCondition> | null, turnLean = 0) {
     extra.restore();
     seatPose.restore();
     // Keep both gaits on the same foot when crossing the sprint threshold.
@@ -463,6 +463,14 @@ function player(gltf: GLTF, original: boolean) {
         reach('right', .02,-.14,.32);
       }
       for (const {bone,base} of upperBody) bone.quaternion.slerp(base,1-weight);
+    }
+    // Turn from the waist, leaving hips, knees and planted feet on the
+    // authored gait. Upper-body rest transforms are restored next frame.
+    if (responding && !risk && !flinch && !care?.remaining && raised<.001 && turnLean) {
+      const bend=turnLean*moving;
+      bones.get('spine1')!.rotateZ(.086*bend);
+      bones.get('spine2')!.rotateZ(.052*bend).rotateY(-.092*bend);
+      bones.get('neck')!.rotateZ(-.053*bend).rotateY(-.15*bend);
     }
     if (flinch > 0 && raised < .001) {
       reaction(flinch, THREE.MathUtils.smoothstep(risk, .75, .96), cough * (1 - Math.max(guard, sting)));

@@ -27,7 +27,7 @@ export class HumanoidAnimation {
     this.motion='';this.action=undefined;this.gait=0;this.locomotion=locomotionClips(clips);this.running=false;
     this.royaleGait=undefined;
     this.ambientSeed=ambientSeed>>>0;this.ambientPhase=ambientIdlePhase(ambientSeed);
-    this.glanceYaw=0;this.nodPitch=0;this.glanceRotation=new T.Quaternion();
+    this.wave=0;this.glanceYaw=0;this.nodPitch=0;this.glanceRotation=new T.Quaternion();
     this.rests=new Map();
     model.traverse(bone=>{if(bone.isBone)this.rests.set(bone,{q:bone.quaternion.clone(),p:bone.position.clone(),s:bone.scale.clone()});});
     root.updateMatrixWorld(true);
@@ -81,6 +81,7 @@ export class HumanoidAnimation {
     const presence=royaleCrouch!==undefined?this.presence:undefined;
     presence?.step(n,speed,time,dt,royaleCrouch);
     const ambient=plainCivilianIdle(n);
+    this.wave=ambient?T.MathUtils.damp(this.wave,!moving&&n.behavior==='greet-bus'?1:0,10,dt):0;
     this.glanceYaw=ambient?T.MathUtils.damp(this.glanceYaw,moving?0:ambientGlance(this.ambientSeed,time),10,dt):0;
     this.nodPitch=ambient&&!moving?T.MathUtils.damp(this.nodPitch,cafeNod(n,time),12,dt):0;
     // Aim, reload and hit are upper-body layers; locomotion continues underneath.
@@ -161,8 +162,9 @@ export class HumanoidAnimation {
       }
       // Native walk clips retain their authored arm swing unless a deliberate
       // gameplay action owns the hands. Procedural rigs keep relaxed elbows.
-      if(clip&&!grips&&!cycle&&!['fight','punch','hit'].includes(n.anim))continue;
+      if(clip&&!grips&&!cycle&&this.wave<.002&&!['fight','punch','hit'].includes(n.anim))continue;
       for(const side of ['left','right']){
+        if(clip&&this.wave>=.002&&side==='left')continue;
         const arm=rig.hands.get(side);if(!arm)continue;
         const swing=this.gait+(side==='left'?Math.PI:0),hand=rig.handTarget.copy(arm.shoulder);
         hand.y-=arm.length*.92;hand.z+=.06+Math.sin(swing)*stride*.7;
@@ -178,6 +180,12 @@ export class HumanoidAnimation {
           const attack=Math.max(0,time-(n.defenseStartedAt??0))%1.8;
           sampleHumanoidMotion(attack<.9?'jab':'cross',(attack%.9)/.9,side+'hand',hand);
         }else if(n.anim==='hit')sampleHumanoidMotion('hit',clamp((time-((n.hitUntil??time+.38)-.38))/.38,0,.999),side+'hand',hand);
+        if(this.wave>=.002&&side==='right'){
+          const w=this.wave;
+          hand.x+=(arm.shoulder.x+arm.length*(-.16+.19*Math.sin(time*10))-hand.x)*w;
+          hand.y+=(arm.shoulder.y+arm.length*.62-hand.y)*w;
+          hand.z+=(arm.shoulder.z+arm.length*.44-hand.z)*w;
+        }
         const previous=rig.handTargets.get(side);
         if(previous){previous.lerp(hand,dt?1-Math.exp(-dt*22):1);hand.copy(previous);}
         else rig.handTargets.set(side,hand.clone());
