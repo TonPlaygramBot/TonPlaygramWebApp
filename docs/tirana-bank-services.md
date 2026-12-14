@@ -17,19 +17,6 @@ The shared sign and relief registries move 114 signs closer to their point on th
 
 A total of 157 banking sites have exterior identities. Five remain map-only because the existing city does not identify a unique supporting wall. Of the 128 individual machines, 35 receive new wall models and one retains its existing dedicated model. The other 92 remain map-only. Each new model uses a point inside or on a single footprint, within 1.2 m of the selected wall. The compiler checks nearby shops, entrances, buildings, roads and walkways. A race ribbon can hide a machine. The one shared instance batch and its 256 × 256 local texture are built on approach. No photographs, third-party art downloads, new colliders or financial interactions are added.
 
-## Shared terminal appearance
-
-The original wall terminal now has a shallow metal hood, a separate fascia
-and dark display recess, a tray lip and a lower apron. The neutral metal
-sample is outside the screen colours in the 256 px texture; previously the
-casing unintentionally sampled the coloured header. The visual reference is
-the exterior photo on [Tirana Bank's 2021 report, PDF page 119](https://www.tiranabank.al/media/636bd0231f656.pdf#page=119).
-That dated photo supports the trim and recessed housing, not the current
-condition or operator styling of any one mapped machine. No photo or logo
-is copied: the common cabinet stays original and unbranded. Its 35 mounts,
-.82 m footprint, approach limits, eight-instance maximum at full quality
-and single draw batch are unchanged. There are no new network assets.
-
 ## Reproduction
 
 Run from the repository root. Only the first step uses pyosmium. The compiler compares by default. Its optional `--write` regenerates the checked-in file for review.

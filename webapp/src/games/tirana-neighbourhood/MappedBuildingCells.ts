@@ -20,7 +20,6 @@ import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {surfaceGeometry} from '../tirana-environment/riverGeometry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {facadeEdges,type FacadeEdge} from '../tirana-city-source/sourceCore.mjs';
-import {DELIJORGJI_BRICK,delijorgjiBrickTexture,delijorgjiFrontage,isDelijorgjiStreetFace} from '../tirana-city-source/DelijorgjiFrontage';
 import {reviewedBuildingHeight} from '../tirana-city-source/reviewedBuildingHeights.mjs';
 import {OBSERVED_HEIGHTS} from '../tirana-city-source/neighbourhoodProfiles.mjs';
 import {AGED_HOUSING_IDS} from '../tirana-city-source/housingRegistry.mjs';
@@ -110,7 +109,6 @@ export class MappedBuildingCells {
  private finish:EnvironmentMaterials;
  private roof:T.MeshStandardMaterial;
  private facadeAtlas?: ReturnType<typeof installFacadePhotomaterials>;
- private delijorgjiBrick?: T.MeshStandardMaterial;
  constructor(buildings:any[],private wall:T.MeshStandardMaterial,private glass:T.MeshStandardMaterial,private aged:boolean,loadTextures=true,private photoFacades=true){
   if(photoFacades)installUpperGlass(this.glass);
   if(photoFacades)this.facadeAtlas=installFacadePhotomaterials(this.wall,undefined,loadTextures);
@@ -191,7 +189,7 @@ export class MappedBuildingCells {
  private releaseDistrict(d:District){if(d.root)this.release(d.root);d.root=undefined;d.ready=false;this.districtCache.delete(d);}
  build(buildings:any[],detailOnly=false,indexGlass=false){
   const group=new T.Group(),shells:T.BufferGeometry[]=[],windows:T.BufferGeometry[]=[],roofs:T.BufferGeometry[]=[],balconyTrim:T.BufferGeometry[]=[];
-  const siteParts:T.BufferGeometry[]=[], brick:T.BufferGeometry[]=[];
+  const siteParts:T.BufferGeometry[]=[];
   const copingPositions:number[]=[],copingNormals:number[]=[],copingUvs:number[]=[];
   const indices:number[]=[],pane=indexGlass?indexedPane:expandedPane;
   const windowPositions:number[]=[],windowNormals:number[]=[],windowUvs:number[]=[],bayCodes:number[]=[];
@@ -249,24 +247,6 @@ export class MappedBuildingCells {
    const finish=this.photoFacades ? facadeFinish(original,character,storeys[0]) || lowRiseFinish(original,storeys) : 0;
    const street=coping && storeys.length>1 && (finish&16) && streetLevelFit(original);
    for(const edge of edges){
-    if(isDelijorgjiStreetFace(String(b.id),edge)){
-     const add=(color:number,geometry:T.BufferGeometry)=>{
-      const flat=geometry.index?geometry.toNonIndexed():geometry;
-      if(flat!==geometry)geometry.dispose();
-      flat.translate(0,base,0);
-      if(color===DELIJORGJI_BRICK){brick.push(flat);return;}
-      const tint=new T.Color(color),rgb=new Float32Array(flat.getAttribute('position').count*3);
-      for(let i=0;i<rgb.length;i+=3){rgb[i]=tint.r;rgb[i+1]=tint.g;rgb[i+2]=tint.b;}
-      flat.setAttribute('color',new T.BufferAttribute(rgb,3));balconyTrim.push(flat);
-     };
-     delijorgjiFrontage(edge,original.h,0xf1eee2,add,(e,color,u,y,w,h,d,offset=.04)=>{
-      const geometry=d<=.2
-       ?new T.PlaneGeometry(w,h).rotateY(e.yaw).translate(e.a[0]+e.ux*u+e.nx*(offset+d/2),y,e.a[1]+e.uz*u+e.nz*(offset+d/2))
-       :new T.BoxGeometry(w,h,d).rotateY(-Math.atan2(e.uz,e.ux)).translate(e.a[0]+e.ux*u+e.nx*offset,y,e.a[1]+e.uz*u+e.nz*offset);
-      add(color,geometry);
-     });
-     continue; // Do not generate the stock window grid over the observed frontage.
-    }
     for(const part of gorenjeBalconyParts(original,edge,storeys)){
      const box=new T.BoxGeometry(part.w,part.h,part.d);
      const trim=box.toNonIndexed();box.dispose();
@@ -306,11 +286,6 @@ export class MappedBuildingCells {
   if(siteParts.length){
    const geo=combine(siteParts);
    const mesh=new T.Mesh(geo,this.balconyMaterial);mesh.receiveShadow=true;mesh.name='Tirana construction formwork';group.add(mesh);
-  }
-  if(brick.length){
-   this.delijorgjiBrick??=new T.MeshStandardMaterial({map:delijorgjiBrickTexture(),roughness:.88});
-   const mesh=new T.Mesh(combine(brick),this.delijorgjiBrick);
-   mesh.receiveShadow=true;mesh.name='Delijorgji brick frontage';group.add(mesh);
   }
   if(balconyTrim.length){
    const geo=combine(balconyTrim);
@@ -372,7 +347,6 @@ export class MappedBuildingCells {
   if(this.dead)return;
   this.dead=true;
   this.facadeAtlas?.dispose();this.balconyMaterial.dispose();
-  this.delijorgjiBrick?.map?.dispose();this.delijorgjiBrick?.dispose();
   this.districtJobs.dispose();this.jobs.dispose();this.finish.dispose();
   for(const d of this.districtCache)this.releaseDistrict(d);
   this.districts=[];this.selectedDistricts.clear();
