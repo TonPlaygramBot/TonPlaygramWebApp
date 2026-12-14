@@ -1,6 +1,7 @@
 import {cityFleet} from '../../tirana-city-source/trafficFleet.mjs';
 import {roundaboutGap} from './junctionControl.mjs';
 import {scheduledActorStep} from './actorSchedule.mjs';
+import {transitStarts,noticeBusArrival} from './streetTransit.mjs';
 import {mappedBusDwell} from './mappedBusDwell.mjs';
 import {BUS_STOPS} from '../../tirana-street-life/transitData.mjs';
 import {bikeFor,BIKE_TYPES} from './bikeCatalog.mjs';
@@ -10,7 +11,7 @@ import { WORLD } from './world.mjs';
 import { VEHICLE_COLLECTION, roadVehicleFor } from './vehicleCollection.mjs';
 import { FORCE_VEHICLE_BOUNDS } from './albanianForces.mjs';
 import { CITY_POPULATION } from './cityPopulation.mjs';
-import { signalsNear, signalPhase, amberSecondsRemaining } from './streetLayout.mjs';
+import { signalsNear, signalPhase, amberSecondsRemaining, onCarriageway } from './streetLayout.mjs';
 import {actorVelocity, crossingConflict, followingSpeed} from './trafficAwareness.mjs';
 const turn=a=>Math.atan2(Math.sin(a),Math.cos(a));
 const cellKey=(x,z)=>x>=-32768&&x<32768&&z>=-32768&&z<32768?x*65536+z:`${x},${z}`;
@@ -137,18 +138,22 @@ export function populateTraffic(state,spawn){
   const g=roadGraph(),occupied=new TrafficGrid([...state.cars,...state.traffic]);
   const local=[...g.edges].sort((a,b)=>Math.hypot(g.nodes[a.from][0]-spawn.x,g.nodes[a.from][1]-spawn.z)-Math.hypot(g.nodes[b.from][0]-spawn.x,g.nodes[b.from][1]-spawn.z));
   const ids=new Set([...state.traffic,...state.cars].map(c=>c.id));
+  const busRoads=local.filter(e=>e.w>=7&&e.len>=28);
+  const free=p=>!occupied.near(p.x,p.z,25).some(c=>Math.hypot(c.x-p.x,c.z-p.z)<vehicleSize(c).length*.5+11);
+  const calls=transitStarts(busRoads,lanePoint,BUS_STOPS,free);
   const make=(i,bus)=>{
     const id=bus?`tirana-bus-${i}`:`traffic-${i}`;
     if(ids.has(id))return;
-    const pool=bus?local.filter(e=>e.w>=7&&e.len>=28):local;
+    const pool=bus?busRoads:local;
     if(!pool.length)throw Error(`No eligible traffic roads for ${id}`);
-    let edge,p;
-    for(let attempt=0;attempt<Math.max(600,bus?pool.length*3:0);attempt++){
+    const call=bus&&calls[i];
+    let edge=call?.edge,p=call?.origin;
+    for(let attempt=0;!p&&attempt<Math.max(600,bus?pool.length*3:0);attempt++){
       p=null;
       const n=i<96&&!bus?(i*9+attempt*17)%Math.min(pool.length,500):bus?(i*37+attempt)%pool.length:(i*7919+attempt*193)%pool.length;
       edge=pool[n];
       p=lanePoint(edge,.2+((i*37+attempt*13)%60)/100);
-      if(occupied.near(p.x,p.z,22).some(c=>Math.hypot(c.x-p.x,c.z-p.z)<(vehicleSize(c).length+(bus?18:4.5))*.5+2)){p=null;continue;}break;
+      if(calls.some(s=>Math.hypot(s.berth.x-p.x,s.berth.z-p.z)<(bus?20:13.25))||occupied.near(p.x,p.z,22).some(c=>Math.hypot(c.x-p.x,c.z-p.z)<(vehicleSize(c).length+(bus?18:4.5))*.5+2)){p=null;continue;}break;
     }
     if(!p)throw Error(`No safe traffic spawn for ${id}`);
     const heading=Math.atan2(g.nodes[edge.from][0]-g.nodes[edge.to][0],g.nodes[edge.from][1]-g.nodes[edge.to][1]);
@@ -158,6 +163,7 @@ export function populateTraffic(state,spawn){
     if(['sedan','sedan-sports','taxi'].includes(model)&&i%10===1)c.collectionVehicle=VEHICLE_COLLECTION[Math.floor(i/10)%VEHICLE_COLLECTION.length].id;
     if(model==='police'){c.forceVehicle=i%2?'traffic_bike':'patrol_sedan';c.forceCharacter=i%2?'traffic_officer':'patrol_officer';}
     if(bus){c.passengers=Array.from({length:12+i%9},(_,seat)=>({seat,face:(i+seat*3)%8,shirt:(i+seat)%6}));c.routeName=['UNAZA','KOMBINAT – KINOSTUDIO','TIRANË – KAMËZ'][i%3];c.livery=i%3;c.busStopAt=20+i*3;c.trailerHeading=heading;}
+    if(call){c.stopTarget=call.stop;c.busStopAt=0;}
     state.traffic.push(c);ids.add(id);const k=key(c.x,c.z);if(!occupied.cells.has(k))occupied.cells.set(k,[]);occupied.cells.get(k).push(c);occupied.queries.clear();
   };
   // Reserve articulated-bus clearance before filling ordinary traffic lanes.
@@ -263,7 +269,12 @@ export function updateTraffic(state,dt,onImpact){
     // high-speed right-angle slides. Long buses need a gentler approach.
     if(d<12)target=Math.min(target,Math.sqrt(2.4*d+4));
     if(car.model==='tirana-bus'){
+      const previousStop=car.stopTarget;
       target=Math.min(target,mappedBusDwell(car,lanePoint(e,0),goal,e.w,BUS_STOPS,state.elapsed));
+      if(car.stopTarget&&!previousStop){
+        const stop=car.stopTarget;
+        noticeBusArrival(car,state.elapsed,people.near(stop.x,stop.z,7),n=>!onCarriageway(n.x,n.z,.4));
+      }
       car.trailerHeading=(car.trailerHeading??car.heading)+turn(car.heading-(car.trailerHeading??car.heading))*Math.min(1,step*Math.max(.35,car.speed/7));
     }
     const before=car.speed||0,deceleration=decision.gap<before*before/6+2?8:3;

@@ -1,3 +1,7 @@
+import {createElement} from 'react';
+import {createRoot} from 'react-dom/client';
+import {flushSync} from 'react-dom';
+import {ReviewDialog} from './LapReplay';
 import {expect,it} from 'vitest';
 import {defaultPair,replayPose,replayScene,replaySpan} from './replayCurves';
 import type {GhostLap} from './ghostLap.mjs';
@@ -35,4 +39,31 @@ it('interpolates independent of playback speed and bounds graph detail during lo
   expect(series[0].line.split(' ')).toHaveLength(1001);
   expect(series[0].speeds).not.toMatch(/NaN|Infinity/);
   expect(series[0].frame(237)).toMatchObject({x:152,y:92,speed:0});
+});
+
+it('recognizes a rounded browser slider maximum as the finish of a fractional lap',()=>{
+  const host=document.createElement('div');
+  document.body.appendChild(host);
+  const root=createRoot(host);
+  const dialog=HTMLDialogElement.prototype;
+  const show=dialog.showModal,close=dialog.close;
+  dialog.showModal=function(){this.open=true;};
+  dialog.close=function(){this.open=false;};
+  try {
+    flushSync(()=>root.render(createElement(ReviewDialog,{
+      mode:'CAREER',circuit:'Llagami',entries:[{lap:1,ghost:line(25.033333333333335)}],close:()=>{}
+    })));
+    const range=host.querySelector('input')!;
+    const scrub=(value:string)=>flushSync(()=>{
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(range,value);
+      range.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    scrub('25.0333333333333');
+    expect(host.querySelector('[aria-label="Replay from start"]')).toBeTruthy();
+    scrub('25.03');
+    expect(host.querySelector('[aria-label="Play replay"]')).toBeTruthy();
+  } finally {
+    root.unmount();host.remove();
+    dialog.showModal=show;dialog.close=close;
+  }
 });

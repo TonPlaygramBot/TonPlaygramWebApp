@@ -261,7 +261,11 @@ function enter(s, create, i, automatic) {
   // A manual entry should retain the same inventory selection as crossing
   // the ring on foot. Never carry over a pressed button or an action.
   const kit = automatic || t.streetKit ? t.kit : null;
-  Object.assign(live.camera, u.camera, {yaw:wrap(u.camera.yaw-angle), arcade:!!kit});
+  // SessionLook captures fingers for the life of this camera. An automatic
+  // crossing changes axes, but should not interrupt a held drag or pinch.
+  live.camera = u.camera;
+  live.camera.yaw = wrap(u.camera.yaw-angle);
+  live.camera.arcade = !!kit;
   if (kit && t.aim?.kind === u.camera.kind && t.aim.travelPitch === u.camera.pitch) {
     live.camera.pitch = t.aim.pitch;
   }

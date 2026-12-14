@@ -6,6 +6,7 @@ import {CityRelief} from '../tirana-east/CityRelief';
 import {LOCAL_RACING_DIFFICULTY} from './localRacingPolicy';
 import {firstBattleEvent,secondBattleEvent,createBattleDriftMeter,DRIFT_BATTLE_MISSION_ID,FIRST_BATTLE_COURSE_ID,FIRST_BATTLE_MISSION_ID} from './battleCareerClassic.mjs';
 import {makeCareerCourse} from './careerCourses.mjs';
+import {careerGhostKey,readCareerGhost} from './careerTiming.mjs';
 import {careerSupplies,equipCareerSupply} from './streetCareer.mjs';
 import { RaceItemEffects } from './RaceItemEffects';
 import { LudoImpactVisuals } from '../tiranastreets-november/LudoImpactVisuals';
@@ -1300,7 +1301,7 @@ export class KartRenderer {
   private drivingLine?:DrivingLineLayer;
   private lineMode:LineMode='off';
   setDrivingLine(mode:LineMode){
-    // Career uses the same arrows without recording solo pace, ghosts or highlights.
+    // Career uses the same arrows without updating VS AI pace or highlights.
     const career=this.streetSupplies&&!this.network&&!this.freeDriving&&!this.combat&&!this.practice;
     if((!career&&(!this.circuitPace||!this.canRecordLocalHighlights()))||
       (this.state!=='countdown'&&this.state!=='racing'))return;
@@ -1326,10 +1327,19 @@ export class KartRenderer {
     if(this.state!=='countdown'||!this.circuitPace||this.ghostRecorder||!this.canRecordLocalHighlights())return;
     this.installGhost(raceGhostKey(this.track,this.kartId,!!this.wetRoad));
   }
-  private installGhost(key:string){
+  enableCareerGhost(){
+    if(this.state!=='countdown'||this.ghostRecorder||!this.streetSupplies||this.network||
+       this.timeTrial||this.freeDriving||this.combat||this.actionCareer||this.practice)return;
+    this.installGhost(careerGhostKey(this.track,this.kartId),true);
+  }
+  private installGhost(key:string,career=false){
     let storage:Storage|undefined;
     try { storage=window.localStorage; } catch {}
-    this.ghostRecorder=new GhostRecorder(storage,key,this.ghostMemory.get(key),!this.timeTrial);
+    // Only Career's verified finish callback may persist its new record.
+    const prior=career?readCareerGhost(storage,key):null;
+    this.ghostRecorder=career
+      ? new GhostRecorder(undefined,key,prior?{ghost:prior,saved:true}:undefined,true)
+      : new GhostRecorder(storage,key,this.ghostMemory.get(key),!this.timeTrial);
     // One render-only low-detail clone. It never enters racers, physics or standings.
     const visual=this.cloneKart(0,true,this.kartId);
     visual.name='Personal best ghost · non-colliding';
@@ -1776,7 +1786,7 @@ export class KartRenderer {
             if(me)this.circuitPace?.sample(me,this.time);
             if(this.ghostRecorder&&me){
               const recorder=this.ghostRecorder;recorder.update(me,this.time);
-              if(recorder.best&&this.ghostMemory.get(recorder.key)?.ghost!==recorder.best){
+              if(!this.streetSupplies&&recorder.best&&this.ghostMemory.get(recorder.key)?.ghost!==recorder.best){
                 if(!this.ghostMemory.has(recorder.key)&&this.ghostMemory.size>=8)this.ghostMemory.delete(this.ghostMemory.keys().next().value!);
                 this.ghostMemory.set(recorder.key,{ghost:recorder.best,saved:recorder.saved});
               }
@@ -1994,7 +2004,7 @@ export class KartRenderer {
             personalBest:this.ghostRecorder?.best?.time,ghostSaved:this.ghostRecorder?.saved,
             lapGhost:!!this.ghostRecorder&&!this.timeTrial,
             // Circuit sectors still compare against the circuit book across karts.
-            splitDelta:this.timeTrial?this.ghostRecorder?.split(me):undefined,
+            splitDelta:(this.timeTrial||this.streetSupplies&&!this.practice)?this.ghostRecorder?.split(me):undefined,
             airborne:me.airborne,landingImpact:me.landingImpact,
             wetRoad:!!this.wetRoad,
             tireSlip:Math.abs(wrapAngle(me.yaw-me.velocityYaw)),

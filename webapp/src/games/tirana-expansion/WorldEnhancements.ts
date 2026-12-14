@@ -23,6 +23,10 @@ import {EasternDistricts} from '../tirana-east/EasternDistricts';
 import {NEIGHBOURHOOD} from '../tirana-neighbourhood/data.mjs';
 import {withVerifiedNeighbourhoodStorefront} from '../tirana-neighbourhood/verifiedStorefrontAnchors.mjs';
 import {STREET_LIFE} from '../tirana-street-life/registry.mjs';
+import {storefrontOpenings} from '../tirana-street-life/shopWindows.mjs';
+import {ADDITIONAL_COMMERCIAL_FRONTAGES} from '../tirana-street-life/additionalCommercialFrontages.mjs';
+import {ARTERIAL_FRONTAGES} from '../tirana-street-life/arterialFrontageData.mjs';
+import {LOCAL_SHOPS} from '../tirana-street-life/districtShops.mjs';
 import {LOCAL_FUEL} from '../tirana-environment/mappedAmenitiesCore.mjs';
 import {RegionalPanorama} from '../tirana-region/RegionalPanorama';
 import {RegionalHorizon} from '../tirana-region/RegionalHorizon';
@@ -64,7 +68,7 @@ export class WorldEnhancements extends ExistingEnhancements {
   readonly monuments=new UrbanMonumentLayer();
   readonly junctionDetails:UrbanJunctionDetails;
   readonly dimensionalSigns:DimensionalSigns;
-  readonly regionalArchitecture=new RegionalArchitecture();
+  readonly regionalArchitecture:RegionalArchitecture;
   readonly housing=new HousingDetails();
   readonly eastern=new EasternDistricts();
   readonly tradeDetails:StreetLifeLayer;
@@ -103,6 +107,12 @@ export class WorldEnhancements extends ExistingEnhancements {
   readonly tabakeve: TabakeveQuarterLayer;
   constructor(options: EnhancementOptions = {}, groundWorld: typeof WORLD = WORLD) {
     super(false);
+    // Both close-detail kits must agree on who owns a ground-floor bay.
+    // Do not reserve a window where the active race already excluded the shop.
+    const raceRibbon=options.track?ribbonExclusion(options.track):undefined;
+    const overlapsShop=storefrontOpenings([...STREET_LIFE.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES,
+      ...ARTERIAL_FRONTAGES,...LOCAL_SHOPS,...NEIGHBOURHOOD.storefronts],raceRibbon);
+    this.regionalArchitecture=new RegionalArchitecture(undefined,undefined,overlapsShop);
     this.tabakeve=new TabakeveQuarterLayer(options);
     this.cullFarTrees=!!options.cullFarTrees;
     this.buildingBrands=new BuildingBrandLayer(options);
@@ -118,8 +128,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.cityCompletion=new CityCompletionLayer(options, undefined, options.soloSignals, options.mapTree);
     this.junctionDetails=new UrbanJunctionDetails(options.track,WORLD);
     this.group.add(this.tabakeve.group,this.monuments.group,this.junctionDetails.group);
-    const raceRibbon=options.track?ribbonExclusion(options.track):undefined;
-    this.facadeCompletion=new FacadeCompletionLayer(undefined,groundWorld.buildings,raceRibbon);
+    this.facadeCompletion=new FacadeCompletionLayer(undefined,groundWorld.buildings,raceRibbon,overlapsShop);
     this.lanaBanks=new LanaBanks(raceRibbon);
     this.squareGardens=new SquareGardenLayer(raceRibbon);
     this.transit=new NorthernTransitLayer(raceRibbon);
@@ -167,6 +176,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.streets.bindBuildings(root, [this.group, ...excluded]);
   }
   setRetailTime(hour:number,weekday=2) {
+    this.transit.setTime(hour);
     this.streetLife.setRetailTime(hour,weekday);
     this.neighbourhood.setRetailTime(hour,weekday);
   }

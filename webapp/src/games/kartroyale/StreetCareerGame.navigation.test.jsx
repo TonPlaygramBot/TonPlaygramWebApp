@@ -15,6 +15,9 @@ vi.mock('./renderer', () => ({
     setColor = vi.fn();
     setCameraMode = vi.fn();
     startStreetCareer = vi.fn();
+    enableCareerGhost = vi.fn();
+    startSectorPractice = vi.fn(()=>true);
+    endSectorPractice = vi.fn();
     equipStreetSupply = vi.fn();
     clearInput = vi.fn(() => (this.input = {}));
     pause = vi.fn();
@@ -224,4 +227,54 @@ it('unlocks reverse starts per cleared street stage and displays the right map',
   expect(host.querySelector('.sc-cta').disabled).toBe(false);
   await press(host.querySelector('.sc-cta'));
   expect(harness.game.startStreetCareer).toHaveBeenLastCalledWith('return-'+TRACKS[0].id,'pro',expect.any(Object));
+});
+
+it('opts into a Career ghost, compares splits, practices a real entry and returns without awarding XP twice',async()=>{
+  const toggle=label('Career lap ghost');
+  expect(toggle.getAttribute('aria-pressed')).toBe('false');
+  await press(toggle);
+  expect(toggle.getAttribute('aria-pressed')).toBe('true');
+  await press(host.querySelectorAll('.sc-series button')[2]);
+  await press(host.querySelector('.sc-cta'));
+  expect(harness.game.enableCareerGhost).toHaveBeenCalledOnce();
+  await act(async()=>harness.frame({
+    lapGhost:true,lapTime:19.5,splitDelta:-.5,telemetry:{valid:true,sectors:[9.5,10]}
+  }));
+  expect(host.querySelector('.sc-live-lap').textContent).toContain('S2 · −0.50 s');
+  await act(async()=>harness.frame({
+    lapGhost:true,lapTime:20,splitDelta:-.5,telemetry:{valid:false,sectors:[9.5,10]}
+  }));
+  expect(host.querySelector('.sc-live-lap').textContent).toContain('Lap invalid');
+  const entries=[[7,7,7,7],[6,7.5,6,7]].map((sectors,i)=>{
+    const time=sectors.reduce((a,b)=>a+b,0);
+    return {lap:i+1,ghost:{version:1,time,sectors,samples:[[0,0,0,0,0],[time,0,0,0,0]]}};
+  });
+  const result={
+    playerId:'you',trackId:'cup-llagami',lapGhost:true,recordedLaps:entries,
+    racers:[{id:'you',kartId:'apex',finished:true,finishTime:85,health:100,
+      telemetry:{laps:entries.map(e=>({...e.ghost,valid:true}))}}]
+  };
+  await act(async()=>harness.finish(result));
+  expect(host.querySelector('.sc-timing').textContent).toContain('Most time lost in S2');
+  const progress=JSON.stringify({...localStorage});
+  await press(label('Practise sector 2'));
+  expect(harness.game.startSectorPractice).toHaveBeenCalledWith(entries[1],2,expect.any(Function));
+  expect(label('Race supplies')).toBeNull();
+  expect(label('Recover kart')).toBeNull();
+  expect(host.querySelector('.sc-hud').textContent).toContain('S2 · RUN 1');
+  await act(async()=>harness.game.startSectorPractice.mock.lastCall[2]({
+    outcome:'finished',target:7.5,elapsed:7,delta:-.5,clean:true
+  }));
+  expect(host.querySelector('.rr-practice-report').textContent).toContain('Ghost beaten');
+  await press(host.querySelector('.rr-practice-report .kr-start'));
+  expect(host.querySelector('.sc-hud').textContent).toContain('S2 · RUN 2');
+  await press(label('Pause race'));
+  expect(button('RESTART RACE')).toBeUndefined();
+  await press(button('BACK TO RESULTS'));
+  expect(harness.game.endSectorPractice).toHaveBeenCalledOnce();
+  expect(host.querySelector('.sc-timing')).not.toBeNull();
+  expect(host.querySelector('.sc-selected').textContent).toContain('Babë Rexha');
+  await press(button('Retry'));
+  expect(harness.game.startStreetCareer).toHaveBeenLastCalledWith('cup-llagami','pro',expect.any(Object));
+  expect(JSON.stringify({...localStorage})).toBe(progress);
 });

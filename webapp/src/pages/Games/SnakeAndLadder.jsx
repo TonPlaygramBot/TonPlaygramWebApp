@@ -2,6 +2,7 @@ import { currencyLabel } from '../../utils/currencyDisplay.js';
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import coinConfetti from "../../utils/coinConfetti";
 import { snakeDiceReceiver } from '../../utils/snakeDiceReceiver';
+import { balanceLocalRoutes } from '../../utils/snakeRoutes.mjs';
 import { LUDO_DICE_PRESENTATION_MS, LUDO_DICE_TIMING } from '../../utils/ludoDiceMotion';
 import { SNAKE_DICE_PASS_MS } from '../../utils/snakeDicePass';
 import { SNAKE_DICE_READ_MS } from '../../utils/snakeDiceInteraction';
@@ -977,6 +978,7 @@ function generateBoardLocal() {
     acceptJump(ladders, start, end);
   }
 
+  balanceLocalRoutes(snakes, ladders);
   const diceCells = generateDiceCellsLocal(snakes, ladders);
   return { snakes, ladders, diceCells };
 }
@@ -1177,6 +1179,9 @@ export default function SnakeAndLadder() {
   const [offsetPopup, setOffsetPopup] = useState(null); // { cell, type, amount }
   const [rollResult, setRollResult] = useState(null);
   const [diceCells, setDiceCells] = useState({});
+  // Socket snapshots can precede the initial HTTP response. Track routes
+  // and rewards separately because spent rewards also arrive on their own.
+  const liveBoardRef = useRef({ routes: false, rewards: false });
   const [bonusDice, setBonusDice] = useState(0);
   const [rewardDice, setRewardDice] = useState(0);
   const [diceCount, setDiceCount] = useState(1);
@@ -1692,21 +1697,24 @@ export default function SnakeAndLadder() {
         const { snakes: snakesLim, ladders: laddersLim } = tableParam && !aiParam
           ? { snakes: snakesObj, ladders: laddersObj }
           : sanitizeJumpMaps(snakesObj, laddersObj);
-        setSnakes(snakesLim);
-        setLadders(laddersLim);
-        const snk = {};
-        Object.entries(snakesLim).forEach(([s, e]) => {
-          snk[s] = s - e;
-        });
-        const lad = {};
-        Object.entries(laddersLim).forEach(([s, e]) => {
-          const end = typeof e === "object" ? e.end : e;
-          lad[s] = end - s;
-        });
-        setSnakeOffsets(snk);
-        setLadderOffsets(lad);
+        if (!liveBoardRef.current.routes) {
+          setSnakes(snakesLim);
+          setLadders(laddersLim);
+          const snk = {};
+          Object.entries(snakesLim).forEach(([s, e]) => {
+            snk[s] = s - e;
+          });
+          const lad = {};
+          Object.entries(laddersLim).forEach(([s, e]) => {
+            const end = typeof e === "object" ? e.end : e;
+            lad[s] = end - s;
+          });
+          setSnakeOffsets(snk);
+          setLadderOffsets(lad);
+        }
+        if (liveBoardRef.current.rewards) return;
         const normalizedDice = normalizeDiceCells(diceCellsObj);
-        const diceSource = Object.keys(normalizedDice).length
+        const diceSource = (tableParam && !aiParam) || Object.keys(normalizedDice).length
           ? normalizedDice
           : generateDiceCellsLocal(snakesLim, laddersLim);
         setDiceCells(diceSource);
@@ -2028,15 +2036,20 @@ export default function SnakeAndLadder() {
       updateMpPlayers(arr, capValue);
     };
 
+    const updateLiveBonuses = (cells) => {
+      liveBoardRef.current.rewards = true;
+      setDiceCells(normalizeDiceCells(cells || {}));
+    };
     const onSnakeState = (state = {}) => {
       if (state.roomId && String(state.roomId) !== String(tableId)) return;
       handleCapacity(state.maxPlayers);
       if (state.snakes && state.ladders) {
+        liveBoardRef.current.routes = true;
         const board = { snakes: state.snakes, ladders: state.ladders };
         setSnakes(board.snakes);
         setLadders(board.ladders);
       }
-      if (state.diceCells) setDiceCells(normalizeDiceCells(state.diceCells));
+      if (state.diceCells) updateLiveBonuses(state.diceCells);
       if (Array.isArray(state.players)) {
         const roster = state.players.map((player) => ({
           id: player.playerId ?? player.id,
@@ -2139,6 +2152,7 @@ export default function SnakeAndLadder() {
     listen('snakeState', onSnakeState);
     listen('connect', restoreSession);
     listen('boardData', ({ snakes: sn, ladders: lad, diceCells: diceObj }) => {
+      liveBoardRef.current.routes = true;
       const snakesLim = sn || {};
       const laddersLim = lad || {};
       setSnakes(snakesLim);
@@ -2154,12 +2168,10 @@ export default function SnakeAndLadder() {
       });
       setSnakeOffsets(snk);
       setLadderOffsets(ladOff);
-      if (diceObj) {
-        setDiceCells(normalizeDiceCells(diceObj));
-      }
+      if (diceObj) updateLiveBonuses(diceObj);
     });
     listen('diceCellsUpdate', ({ diceCells: updated }) => {
-      setDiceCells(normalizeDiceCells(updated || {}));
+      updateLiveBonuses(updated);
     });
 
     if (watchOnly) {
@@ -2882,6 +2894,7 @@ export default function SnakeAndLadder() {
   const players = isMultiplayer
     ? mpPlayers.map((p, i) => ({
         id: p.id,
+        name: p.id === accountId ? 'You' : getPlayerName(i),
         position: p.position,
         photoUrl: p.photoUrl || '/assets/icons/profile.svg',
         type: 'normal',
@@ -2890,6 +2903,7 @@ export default function SnakeAndLadder() {
       }))
     : [
         {
+          name: 'You',
           position: pos,
           photoUrl,
           type: tokenType,
@@ -2900,6 +2914,7 @@ export default function SnakeAndLadder() {
           headPresetId: playerHeadPresetId
         },
         ...aiPositions.map((p, i) => ({
+          name: getPlayerName(i + 1),
           position: p,
           photoUrl: aiAvatars[i] || '/assets/icons/profile.svg',
           type: 'normal',
@@ -3156,6 +3171,7 @@ export default function SnakeAndLadder() {
           pot={pot}
           snakes={snakes}
           ladders={ladders}
+          diceCells={diceCells}
           snakeOffsets={snakeOffsets}
           ladderOffsets={ladderOffsets}
           offsetPopup={offsetPopup}
@@ -3522,9 +3538,9 @@ export default function SnakeAndLadder() {
           >
             <ol className="snake-rules">
               <li><strong>Enter with a six.</strong> Roll a 6 to move from start onto tile 1. A six also earns another turn.</li>
-              <li><strong>Find a ladder.</strong> Ladders take you higher; snakes slide you down.</li>
+              <li><strong>Tap a tile.</strong> Green arrows lead up ladders. Red arrows lead down snakes. Tap either to see the destination.</li>
               <li><strong>Capture a rival.</strong> Land on an occupied tile to send the other token back to start.</li>
-              <li><strong>Collect a bonus.</strong> Landing on a bonus die tile earns another roll.</li>
+              <li><strong>Collect a bonus.</strong> The gold die marks a bonus tile. Land on it for another roll.</li>
               <li><strong>Finish exactly.</strong> If your roll goes past tile {FINAL_TILE}, stay in place and try again.</li>
               <li><strong>Keep playing.</strong> You have 15 seconds to roll. The game rolls for you when time runs out.</li>
             </ol>

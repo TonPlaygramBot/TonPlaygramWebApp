@@ -136,7 +136,7 @@ test('retail plan uses stable palettes, respects one-off displays and never give
   assert.deepEqual([...palettes].sort(),[0,1,2,3]);
 });
 
-for (const page of [0,1]) test('procedural atlas '+page+' renders stock and a counter per trade, with transparent borders',async()=>{
+for (const page of [0,1,2]) test('procedural atlas '+page+' renders stock and a counter per trade, with transparent borders',async()=>{
   const {shopDisplaySVG}=await import('../webapp/src/games/tirana-street-life/shopDisplayArt.mjs');
   const {createRequire}=await import('node:module');
   const sharp=createRequire(new URL('../webapp/package.json',import.meta.url))('sharp');
@@ -155,4 +155,29 @@ for (const page of [0,1]) test('procedural atlas '+page+' renders stock and a co
     counts[(y>>8)*4+(x>>8)]++;
   }
   for(const [index,pixels] of counts.entries())assert.ok(pixels>3000,'missing display cell '+index);
+});
+
+test('trade windows are driven by the recorded use and share an unbranded fallback',()=>{
+  for(const [slot,shop] of ['bicycle','hardware','appliance','laundry','paint','lighting','houseware','sports'].entries()){
+    const site={...cafe,shop};
+    const plan=windowPlan(site,buildStreetModel(site,'storefront').parts);
+    assert.equal(plan.workshop,slot);
+    assert.equal(plan.showcase,undefined);
+    assert.equal(plan.tile,11);
+    assert.equal(plan.etching,undefined);
+    assert.equal(plan.palette,windowPlan({...site,name:'Other name'}).palette);
+    assert.equal(shopRoom({...site,facadeEntrance:true}),null);
+    assert.equal(shopRoom({...site,visualStyle:'custom'}),null);
+    assert.equal(shopRoom({...site,placementMatch:'estimated-adjacent-footprint'}),null);
+    assert.equal(windowPlan(site,undefined,{tile:7,flip:false}).workshop,undefined);
+  }
+  const mounted=STREET_LIFE.storefronts.find(site=>site.id==='node/4464782049');
+  assert.equal(windowPlan(mounted).shelvesOnly,true);
+  assert.equal(windowPlan({...mounted,id:'another-bike'}).shelvesOnly,undefined);
+  const generic=windowPlan({...cafe,shop:'retail',name:'Bicycle'});
+  assert.equal(generic.workshop,undefined);
+  assert.equal(generic.showcase,undefined);
+  assert.equal(generic.tile,11);
+  const sites=[...STREET_LIFE.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES,...ARTERIAL_FRONTAGES];
+  assert.ok(sites.filter(site=>shopRoom(site)?.workshop!==undefined).length>70);
 });

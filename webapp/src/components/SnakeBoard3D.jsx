@@ -20,6 +20,8 @@ import { createSnakeCameraDirector } from '../utils/snakeCameraDirector';
 import { createSnakeDiceVisibility } from '../utils/snakeDiceVisibility';
 import { createSnakeFrameClock } from '../utils/snakeRenderTiming';
 import { createSnakeDicePass, SNAKE_DICE_PASS_MS } from '../utils/snakeDicePass';
+import { paintSnakeBadge, snakeGuideColors, snakeSquareGuides } from '../utils/snakeBoardGuide';
+import { sampleSnakePawn } from '../utils/snakePawnMotion';
 import { SNAKE_DICE_READ_MS } from '../utils/snakeDiceInteraction';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -1753,7 +1755,6 @@ function createProceduralChair(theme) {
   });
 }
 
-const easeInOut = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
 const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
 
 function remapTakeoffLandingProgress(progress, takeoff = 0.2, landing = 0.24) {
@@ -2155,11 +2156,8 @@ function createDiceSettleAnimation(diceArray, { basePositions, baseY, startState
 }
 
 
-function createTileLabel(number) {
-  const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
+function drawTileLabel(canvas, number, kind) {
+  const size = canvas.width;
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, size, size);
 
@@ -2172,19 +2170,25 @@ function createTileLabel(number) {
   ring.addColorStop(1, 'rgba(56,189,248,0.72)');
   ctx.beginPath();
   ctx.arc(size / 2, size / 2, radius, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(15,23,42,0.28)';
+  ctx.fillStyle = 'rgba(10,26,44,0.79)';
   ctx.fill();
   ctx.lineWidth = size * 0.035;
   ctx.strokeStyle = ring;
   ctx.stroke();
 
-  ctx.font = `800 ${size * 0.5}px 'Inter', 'Segoe UI', sans-serif`;
+  ctx.font = `800 ${size * 0.54}px 'Inter', 'Segoe UI', sans-serif`;
   ctx.lineWidth = size * 0.075;
   ctx.strokeStyle = 'rgba(2,6,23,0.9)';
   ctx.strokeText(text, size / 2, size / 2);
   ctx.fillStyle = '#ffffff';
   ctx.fillText(text, size / 2, size / 2);
+  paintSnakeBadge(ctx, size, kind);
+}
 
+function createTileLabel(number) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 256;
+  drawTileLabel(canvas, number, 'tile');
   const texture = new THREE.CanvasTexture(canvas);
   texture.anisotropy = 8;
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -2201,8 +2205,19 @@ function createTileLabel(number) {
   const mesh = new THREE.Mesh(geometry, material);
   mesh.renderOrder = 10;
   mesh.rotation.x = -Math.PI / 2;
-  mesh.userData = { texture, geometry };
+  mesh.userData = { texture, geometry, number, kind: 'tile' };
   return mesh;
+}
+
+export function updateSnakeBoardLabels(labelGroup, guides) {
+  for (const { userData } of labelGroup.children) {
+    const { number, texture } = userData;
+    const kind = guides.get(number)?.kind ?? 'tile';
+    if (kind === userData.kind) continue;
+    drawTileLabel(texture.image, number, kind);
+    texture.needsUpdate = true;
+    userData.kind = kind;
+  }
 }
 
 function createTileMaterialSet(baseColor, palette = {}) {
@@ -4648,6 +4663,7 @@ export default function SnakeBoard3D({
   pot,
   snakes,
   ladders,
+  diceCells,
   snakeOffsets,
   ladderOffsets,
   offsetPopup,
@@ -4673,6 +4689,25 @@ export default function SnakeBoard3D({
 }) {
   const [graphicsError, setGraphicsError] = useState(null);
   const [graphicsRevision, setGraphicsRevision] = useState(0);
+  const [inspected, setInspected] = useState(null);
+  const guides = useMemo(() => snakeSquareGuides(
+    TOTAL_BOARD_TILES, parseJumpMap(snakes), parseJumpMap(ladders), diceCells
+  ), [snakes, ladders, diceCells]);
+  const inTransit = slide?.type === 'snake' || slide?.type === 'ladder';
+  const preview = inTransit
+    ? { kind: slide.type, from: slide.from, to: slide.to, bonus: diceCells?.[slide.to] > 0 }
+    : guides.get(inspected);
+  const previewPlayers = !inTransit && preview
+    ? players.filter(player => player.position === inspected).map(player => player.name).filter(Boolean)
+    : [];
+  useEffect(() => {
+    if (inspected == null) return;
+    const timeout = window.setTimeout(() => setInspected(null), 3600);
+    return () => window.clearTimeout(timeout);
+  }, [inspected]);
+  useEffect(() => {
+    setInspected(null);
+  }, [slide?.id, diceEvent?.id, currentTurn, cameraViewMode, graphicsRevision]);
   const mountRef = useRef(null);
   const cameraRef = useRef(null);
   const boardRef = useRef(null);
@@ -4973,9 +5008,7 @@ export default function SnakeBoard3D({
     };
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
-    const tryHandleDiceTap = (event) => {
-      if (!diceTapCallbackRef.current) return;
-      if (cameraViewModeRef.current === '2d') return;
+    const tryHandleBoardTap = (event) => {
       const board = boardRef.current;
       const camera = cameraRef.current;
       const diceSet = Array.isArray(board?.diceSet) ? board.diceSet : [];
@@ -4987,16 +5020,23 @@ export default function SnakeBoard3D({
       raycaster.setFromCamera(pointerNdc, camera);
       const hits = raycaster.intersectObjects(diceSet, true);
       if (hits.length) {
-        diceTapCallbackRef.current();
+        setInspected(null);
+        diceTapCallbackRef.current?.();
+        return;
       }
+      // Hit-test the visible treads in both camera modes. Decorations and
+      // pawns shouldn't intercept an attempt to inspect the square below.
+      const tile = raycaster.intersectObjects([...board.tileMeshes.values()], false)[0]?.object;
+      const index = tile?.userData.index ?? null;
+      setInspected(previous => previous === index ? null : index);
     };
     const onPointerEnd = (event) => {
       const isTrackedPointer = dragState.pointerId === event.pointerId;
       if (isTrackedPointer) {
         const moved = Math.hypot(event.clientX - dragState.startX, event.clientY - dragState.startY);
         const elapsed = performance.now() - dragState.startTime;
-        if (event.type === 'pointerup' && !dragState.hadMultiplePointers && moved <= POINTER_TAP_MAX_DISTANCE && elapsed <= POINTER_TAP_MAX_DURATION_MS) {
-          tryHandleDiceTap(event);
+        if (event.type === 'pointerup' && !dragState.manualCamera && !dragState.hadMultiplePointers && moved <= POINTER_TAP_MAX_DISTANCE && elapsed <= POINTER_TAP_MAX_DURATION_MS) {
+          tryHandleBoardTap(event);
         }
       }
       if (dragState.pointerId !== event.pointerId) return;
@@ -5398,6 +5438,11 @@ export default function SnakeBoard3D({
   }, [cameraViewMode, cameraResetKey, keyForEffect, activePlayerCount]);
 
   useEffect(() => {
+    const board = boardRef.current;
+    if (board) updateSnakeBoardLabels(board.labelGroup, guides);
+  }, [guides, keyForEffect, activePlayerCount]);
+
+  useEffect(() => {
     if (!boardRef.current) return;
     const board = boardRef.current;
     const colors = board.highlightColors || DEFAULT_HIGHLIGHT_COLORS;
@@ -5409,7 +5454,14 @@ export default function SnakeBoard3D({
         applyTileHighlight(tile, color);
       }
     }
-  }, [highlight, trail, offsetPopup, keyForEffect, activePlayerCount]);
+    if (preview) {
+      const tint = new THREE.Color(snakeGuideColors[preview.kind]);
+      const from = board.tileMeshes.get(preview.from);
+      const to = board.tileMeshes.get(preview.to);
+      if (from) applyTileHighlight(from, tint, .68);
+      if (to && to !== from) applyTileHighlight(to, tint, .44);
+    }
+  }, [highlight, trail, offsetPopup, preview, keyForEffect, activePlayerCount]);
 
   useEffect(() => {
     if (!boardRef.current) return;
@@ -5501,7 +5553,6 @@ export default function SnakeBoard3D({
     const isStep = !['snake', 'ladder'].includes(slide.type);
     const originalScale = token.scale.clone();
     const startTime = performance.now();
-    const lift = TOKEN_HEIGHT * 0.6;
     const cameraShotId = `slide:${slide.id}`;
     const tokenWorld = new THREE.Vector3();
     const goalWorld = new THREE.Vector3();
@@ -5521,28 +5572,12 @@ export default function SnakeBoard3D({
     });
     animationsRef.current.push({
       update: (now) => {
-        const t = Math.min((now - startTime) / duration, 1);
-        let pos;
-        if (isStep || reducedMotion) {
-          pos = startBase.clone().lerp(endBase, easeInOut(t));
-          if (!reducedMotion) {
-            const hop = Math.sin(Math.PI * t);
-            pos.y += hop * TOKEN_HEIGHT * 0.55;
-            token.scale.set(originalScale.x * (1 - hop * 0.055), originalScale.y * (1 + hop * 0.09), originalScale.z * (1 - hop * 0.055));
-          }
-        } else if (t < 0.18) {
-          const local = easeInOut(t / 0.18);
-          const target = curve.getPoint(0).clone().add(new THREE.Vector3(0, lift, 0));
-          pos = startBase.clone().lerp(target, local);
-        } else if (t < 0.9) {
-          const local = easeInOut((t - 0.18) / 0.72);
-          pos = curve.getPoint(local).clone().add(new THREE.Vector3(0, lift * 0.4, 0));
-        } else {
-          const local = easeOutCubic((t - 0.9) / 0.1);
-          const from = curve.getPoint(1).clone().add(new THREE.Vector3(0, lift * 0.25, 0));
-          pos = from.lerp(endBase, Math.min(1, local));
+        const t = clamp((now - startTime) / duration, 0, 1);
+        sampleSnakePawn(token.position, startBase, endBase, curve, slide.type, t, TOKEN_HEIGHT, reducedMotion);
+        if (isStep && !reducedMotion) {
+          const hop = Math.sin(Math.PI * t);
+          token.scale.set(originalScale.x * (1 - hop * 0.055), originalScale.y * (1 + hop * 0.09), originalScale.z * (1 - hop * 0.055));
         }
-        token.position.copy(pos);
         if (t >= 1) {
           token.userData.isSliding = false;
           token.scale.copy(originalScale);
@@ -5735,6 +5770,17 @@ export default function SnakeBoard3D({
   return (
     <div className="relative w-full h-full" data-snake-board-root>
       <div ref={mountRef} className="w-full h-full" />
+      {preview && !graphicsError && (
+        <div className="snake-tile-guide" role="status" style={{ '--cue-color': snakeGuideColors[preview.kind] }}>
+          <span>
+            {preview.kind === 'ladder' ? 'Ladder' : preview.kind === 'snake' ? 'Snake'
+              : preview.kind === 'finish' ? 'Finish' : preview.kind === 'bonus' ? 'Bonus' : 'Tile'}
+          </span>
+          <strong>{preview.from}{preview.to !== preview.from && ` → ${preview.to}`}</strong>
+          {preview.bonus && <small>Extra roll</small>}
+          {previewPlayers.length > 0 && <small>{previewPlayers.join(', ')}</small>}
+        </div>
+      )}
       {graphicsError && (
         <div role="alert" className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-4 bg-slate-950/95 p-6 text-center text-white">
           <p>{graphicsError}</p>

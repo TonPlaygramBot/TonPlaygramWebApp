@@ -1,5 +1,6 @@
 // Rules for computer entrants inside Tirana 27's local 3D arcade match.
 // Uses virtual game distances, the existing character controller and pickup state.
+import {DuoLink} from './royaleDuoLink.mjs';
 import {FootTraffic} from './royaleFootTraffic.mjs';
 import {RoyaleTrail} from './royaleTrail.mjs';
 import {RoyaleRelays} from './royaleRelay.mjs';
@@ -367,6 +368,7 @@ export class RoyaleMatch3D{
   this.routes=new EntrantRoutes();
   this.entries=new RingEntries();
   this.footTraffic=new FootTraffic();
+  this.link=mode==='duo'?new DuoLink():null;
   this.buddyTrail=mode==='duo'?new BuddyTrail():null;
   this.sim=sim;this.mode=mode==='duo'?'duo':'solo';this.ally=null;this.center={x:anchor.x,z:anchor.z};this.avatars=avatars;
   const seed=Number.isFinite(zoneSeed)?zoneSeed:Math.floor(Math.random()*0x100000000);
@@ -429,6 +431,10 @@ export class RoyaleMatch3D{
   for(let i=0;i<bots.length;i++){
    const b=bots[i],isAlly=b===this.ally,profile=isAlly?DUO_PROFILE:profiles[i%profiles.length];
    b.royaleGlance=0;b.royaleNavigation=null;
+   if(isAlly){
+    b.royaleAid=null;
+    b.royalePulse=Math.max(0,(b.royalePulse??0)-elapsed);
+   }
    if(b.health<=0){b.speed=0;b.motion='idle';b.royaleExertion='rest';b.anim='idle';continue;}
    startRunnerTick(b,elapsed);
    b.speed=0;b.motion='idle';b.anim='idle';
@@ -456,9 +462,14 @@ export class RoyaleMatch3D{
    }
    const called=isAlly&&p.health>0&&this.time<this.allyCueUntil&&goal.type!=='zone';
    if(isAlly&&p.health>0&&goal.type!=='zone'){
-    const checkpoint=this.buddyTrail.follow(b,p,arena,this.relays.view,called);
+    const traffic=()=>cars??=sim.cars();
+    const rendezvous=this.link.relayGoal(b,localMotion,this.relays.view,arena,floor,traffic,this.time);
+    const checkpoint=this.buddyTrail.follow(b,p,arena,rendezvous,called);
     if(goal.type==='roam'||b.runner.regroup){
-     const follow=buddyGoal(b,p,arena,floor,checkpoint,localMotion,()=>cars??=sim.cars());
+     const acknowledge=b.royalePulse>.3&&!called&&localMotion.active&&Math.hypot(localMotion.vx,localMotion.vz)<.8&&
+      gap(b,p)<9&&Math.abs(localMotion.y-b.y)<1.2&&floor.clear(raised(b),raised(localMotion),traffic());
+     const follow=rendezvous??this.link.insideGoal(b,localMotion,arena,floor,traffic,this.time)??
+      (acknowledge?{type:'buddy',point:{x:b.x,z:b.z},wait:true}:buddyGoal(b,p,arena,floor,checkpoint,localMotion,traffic));
      if(follow){goal=follow;if(called)b.retreat=null;}
     }
    }
@@ -489,6 +500,7 @@ export class RoyaleMatch3D{
    if(b.retreat)goal={type:'retreat',point:b.retreat};
    b.goal=goal;
    b.royaleNavigation=goal.navigation??null;
+   if(isAlly)b.royaleAid=goal.aid??null;
    const {point,type}=goal,d=gap(b,point);
    b.royaleIntent=goal.resting||resetting&&type==='roam'?'recover':type==='buddy'&&b.runner.regroup?'regroup':type;
    if(goal.resting)b.royaleExertion='recover';
@@ -610,7 +622,9 @@ export class RoyaleMatch3D{
   }else if(this.time>=ROUND_LIMIT){this.result='Time limit · draw';}
   if(!this.result&&p.health>0){
    const ringAt=at=>zoneProgress(this.center,this.finale,at);
+   const previousShares=this.relays.shared;
    this.relays.step(sim,this.ally,this.time,elapsed,ringAt);
+   if(this.ally&&this.relays.shared>previousShares)this.ally.royalePulse=1;
    const future=ringAt(Math.min(ROUND_LIMIT,this.time+EDGE_LOOKAHEAD));
    // Use the live ring for re-entry and the approaching ring while safe.
    this.compass.step(sim,gap(p,center)>radius?{x,z,radius}:gap(p,future)>future.radius?future:null,this.time);
@@ -664,6 +678,7 @@ export class RoyaleMatch3D{
    mode:this.mode,remaining:opponentsRemaining+Number(p.health>0)+Number(!!ally&&ally.health>0),
    opponentsRemaining,ally:ally?{id:ally.id,health:ally.health,x:ally.x,z:ally.z,y:ally.y,
     intent:ally.royaleIntent,effort:ally.royaleExertion,stamina:ally.royaleStamina,navigation:ally.royaleNavigation,
+    aid:ally.royaleAid??null,pulse:ally.royalePulse??0,
     blocked:ally.blocked>=2||!!ally.goal?.resting&&ally.goal.type==='buddy'}:null,allyCue:this.allyCueState(),
    result:this.result,winnerId:this.winnerId,playerEliminated:p.health<=0,playerExit:this.playerExit,elapsed:this.time};
  }

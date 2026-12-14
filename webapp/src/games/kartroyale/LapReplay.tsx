@@ -5,7 +5,7 @@ import type {RecordedLap} from './ghostLap.mjs';
 import {defaultPair,replayScene} from './replayCurves';
 import './lapReplay.css';
 
-type Props={entries:readonly RecordedLap[];circuit:string;onPractice?:(entry:RecordedLap,sector:number)=>boolean};
+type Props={mode?:'VS AI'|'CAREER';entries:readonly RecordedLap[];circuit:string;onPractice?:(entry:RecordedLap,sector:number)=>boolean};
 const label=(lap:number)=>lap?'Lap '+lap:'Prior best';
 const colours=['#baff68','#64dffc'];
 const rates=[.5,1,2,4];
@@ -24,7 +24,7 @@ export function LapReplay(props:Props) {
   </>;
 }
 
-export function ReviewDialog({entries,circuit,close,onPractice}:Props & {close:()=>void}) {
+export function ReviewDialog({entries,circuit,close,onPractice,mode='VS AI'}:Props & {close:()=>void}) {
   const modal=useRef<HTMLDialogElement>(null);
   const [a,b]=defaultPair(entries);
   const [first,setFirst]=useState(a);
@@ -41,7 +41,12 @@ export function ReviewDialog({entries,circuit,close,onPractice}:Props & {close:(
   const drill=sector||(second&&Math.max(...focus)>0?1+focus.indexOf(Math.max(...focus)):1);
   const gap=second?series[0].duration-series[1].duration:0;
   const frames=series.map(s=>s.frame(elapsed));
-  const seek=(time:number)=>{setPlaying(false);setElapsed(time);};
+  const seek=(time:number)=>{
+    setPlaying(false);
+    // Chromium rounds fractional range maxima. A scrub to the end must
+    // reach the final recorded pose and present the replay action.
+    setElapsed(duration-time<1e-6 ? duration : time);
+  };
   function changeLap(index:number,lap:number) {
     const selected=entries.find(e=>e.lap===lap)!;
     if(index===0) {
@@ -83,7 +88,7 @@ export function ReviewDialog({entries,circuit,close,onPractice}:Props & {close:(
 
   return <dialog ref={modal} className="rr-trace" aria-label="Lap replay" onCancel={close}>
     <div className="rr-trace-head">
-      <div><small>VS AI &nbsp; / &nbsp; LAP REPLAY</small><strong>{circuit}</strong></div>
+      <div><small>{mode} &nbsp; / &nbsp; LAP REPLAY</small><strong>{circuit}</strong></div>
       <button type="button" aria-label="Close lap replay" onClick={close}><X size={20}/></button>
     </div>
     <div className="rr-trace-drivers">

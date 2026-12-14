@@ -109,6 +109,26 @@ for(const asset of ROYALE_HUMANS) test(asset.label+' keeps its bind pose, stable
   }
   assert.ok(maxBrake>.8&&maxPivot>.9&&animation.presence.yield>.95);
   assert.ok(footClearance>.02,'turning transfers support to the other foot');
+  // Animate a short relay hold and a single acknowledgement on all rigs,
+  // including imported idle clips with independent foot controls.
+  Object.assign(bot,{anim:'idle',royaleNavigation:null,royaleGlance:0,royaleAid:'sharing',royalePulse:0});
+  let braced,maxNod=0,delta=0;
+  for(let i=0;i<52;i++){
+    if(i>=18){bot.royaleAid=null;bot.royalePulse=Math.max(0,1-(i-18)/30);}
+    animation.royaleTravel(0,0,1.8,1/30,false);
+    animation.update(bot,4+i/30,1/30,0,0);
+    if(i===17){
+      braced=bones.get('head').quaternion.clone();
+      assert.ok(animation.presence.brace>.96);
+    }
+    if(i>17)delta=Math.max(delta,bones.get('head').quaternion.angleTo(braced));
+    maxNod=Math.max(maxNod,animation.presence.nod);
+    for(const k of ['leftfoot','rightfoot','hips','head','lefthand','righthand'])
+      assert.ok(loc(k).toArray().every(Number.isFinite),k);
+    assert.deepEqual(root.position.toArray(),[0,0,0]);
+  }
+  assert.ok(maxNod>.8&&delta>.1,'acknowledge the completed hold');
+  assert.ok(animation.presence.brace<.005&&animation.presence.nod<.05);
   animation.dispose();
   assert.equal(root.getObjectByName('Royale · ankle endpoint'),undefined);
   restore();restore();

@@ -1,10 +1,10 @@
-.kr-app button.rr-open-replay {
+:is(.kr-app,.street-career) button.rr-open-replay {
   display:flex;align-items:center;gap:10px;width:100%;min-height:46px;
   padding:8px 14px;margin:10px 0;border:1px solid #74d8f486;border-radius:12px;
   background:#103347;color:#9aeafe;font:750 14px system-ui;
 }
 .rr-open-replay svg:last-child{margin-left:auto}
-.kr-app .rr-trace {
+:is(.kr-app,.street-career) .rr-trace {
   box-sizing:border-box;width:min(440px,calc(100vw - 18px));max-width:none;
   max-height:calc(100dvh - 20px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));
   margin:auto;padding:clamp(12px,4vw,20px);border-radius:22px;
@@ -18,13 +18,13 @@
 }
 .rr-trace .rr-trace-head small{font-size:10px;letter-spacing:.14em;color:#a4c3db}
 .rr-trace .rr-trace-head strong{display:block;font-size:19px;letter-spacing:-.03em}
-.kr-app .rr-trace button {
+:is(.kr-app,.street-career) .rr-trace button {
   display:grid;place-items:center;min-width:44px;min-height:44px;
   background:#1d3648;color:white;border-radius:12px;font-weight:800;
 }
 .rr-trace-drivers{display:flex;gap:8px;margin:12px 0}
 .rr-trace-drivers>div{flex:1;min-width:0;background:#142b3a;border-top:2px solid;border-radius:9px;padding:0 8px 8px}
-.kr-app .rr-trace select,.rr-trace-drivers strong{
+:is(.kr-app,.street-career) .rr-trace select,.rr-trace-drivers strong{
   display:block;width:100%;height:42px;line-height:42px;color:inherit;
   border:none;background:#142b3a;font-weight:800;cursor:pointer;
 }
@@ -37,7 +37,7 @@
 .rr-trace-axis b{color:#f1f7fd}
 .rr-trace-speed{position:relative;padding:0 9px}
 .rr-trace-speed svg{width:100%;height:52px;display:block}
-.kr-app .rr-trace-speed input{
+:is(.kr-app,.street-career) .rr-trace-speed input{
   position:absolute;inset:0;opacity:0;width:100%;height:100%;padding:0;margin:0;
   cursor:ew-resize;touch-action:none;
 }
@@ -45,11 +45,11 @@
 .rr-trace-player{margin:10px 0 12px}
 .rr-trace-player time{font-size:16px}
 .rr-trace-player span{color:#a2bed1;font-size:13px}
-.kr-app .rr-trace-player button:first-child{color:#061a23;background:#baff68;min-width:58px}
+:is(.kr-app,.street-career) .rr-trace-player button:first-child{color:#061a23;background:#baff68;min-width:58px}
 .rr-trace-splits{display:grid;grid-template-columns:repeat(5,1fr);gap:5px}
-.kr-app .rr-trace-splits button{padding:7px 0;border-radius:8px;font-size:13px}
+:is(.kr-app,.street-career) .rr-trace-splits button{padding:7px 0;border-radius:8px;font-size:13px}
 .rr-trace-splits span{font-size:clamp(9px,2.8vw,11px);font-weight:600;margin-top:3px}
-.kr-app .rr-trace-splits button[aria-pressed=true]{background:#94e6ff;color:#122636}
+:is(.kr-app,.street-career) .rr-trace-splits button[aria-pressed=true]{background:#94e6ff;color:#122636}
 .rr-trace footer{font:500 12px/1.45 system-ui;margin-top:12px;color:#a6bfd0}
 @media(max-width:350px){
   .rr-trace-drivers>div{padding:0 5px 6px}

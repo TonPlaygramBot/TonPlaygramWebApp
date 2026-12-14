@@ -159,3 +159,58 @@ node --test --test-isolation=none --test-concurrency=1 \
   test/tirana27-royale-entrants.test.mjs
 npm run test:navigation --prefix webapp -- RoyaleDuo RoyaleRelay RoyaleTrail --minWorkers=1 --maxWorkers=1
 ```
+
+## Duo recovery and moving rendezvous
+
+A companion below 100 HP can recognize a visible approach to an active
+street relay from up to 15 m away. The approach has to be on foot and on
+the same level. Turning away, getting into a vehicle or losing the clear
+path cancels the early plan. A brief slowdown allows up to 0.58 seconds
+of continuity. The companion checks up to four positions around the
+marker and stops when the same distance, height and visibility checks
+used for sharing succeed. The simulation still checks the actual award
+after Turi's uninterrupted hold. The approach cannot trigger the reward.
+
+The Duo panel distinguishes **Joining relay**, **Ready at relay**,
+**Sharing relay** and **Recovered HP**. During the hold, the teammate shifts
+weight, bends slightly and settles into a wider stance. A real shared
+award triggers a single nod and release. Starting to move, calling the
+companion or needing to return to the ring takes priority over waiting.
+The gesture does not change player control, healing amounts or cooldowns.
+
+When Turi is near the closing edge, the teammate looks for a meeting
+point inside the eight-second forecast. Up to three checked positions
+are considered. A short cache and release margin keep the meeting point
+stable. **Meet inside ring** reports this state. The companion can then
+resume following as Turi moves inside. A teammate's own return to safety
+still takes priority over meeting. Retracing a loop now follows the
+latest pass through a corner in the recent walking history. Disconnected
+streets can still prevent a successful meeting.
+
+Run the local AI and skeleton checks together, then check the Duo panel.
+
+```sh
+node --test --test-isolation=none --test-concurrency=1 \
+  webapp/src/games/tiranastreets-november/battle-royale/royaleDuoLink.test.mjs \
+  test/tirana27-royale-presence.test.mjs
+npm run test:navigation --prefix webapp -- RoyaleDuo --minWorkers=1 --maxWorkers=1
+```
+
+### Reproducing the local relay comparison
+
+Start the local 3D free-roam simulation at its default Tirana spawn with
+civic walking off, the body grounded, Duo mode, 30 seats and zone seed 27.
+Start the match clock at 6 s with Turi at 77 HP and his companion at 62 HP.
+Step the match in 0.1 s increments. Once the first relay appears, each step
+moves a copy of Turi's position 0.61 m toward its centre through the city
+collision world's `move` function, with height 1.78 and step 0.28. Apply the
+returned coordinates to the player and body. Stop walking within 0.52 m,
+then keep stepping until the claimed marker disappears.
+
+This scripted walk measured the companion crossing into the 7 m sharing
+radius at 13.2 s in the updated simulation and 14.2 s on the previous
+revision. Turi started the hold at 13.6 s. Both runs awarded 15 HP to
+each participant at 15 s. These times are from one terrain fixture and
+seed. Other routes and terrain may have different results. The comparison
+viewer replays the two recordings using the updated rigs, a neutral floor
+and interpolated positions. It does not measure mobile frame rate.

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { ShelterClock } from './shelterClock';
 import { DESTINATIONS, ONWARD, PLATFORMS, STOP_NAMES } from './transitBoards.mjs';
 import { drawDiagram } from './transitDiagram';
 import { TaxiRankLayer } from './TaxiRankLayer';
@@ -45,7 +46,7 @@ function drawPanel(ctx: CanvasRenderingContext2D, row: SiteRow, i: number) {
   ctx.fillRect(13, 17, 38, 23); ctx.fillRect(22, 9, 20, 4);
   for (const x of [16, 48]) { ctx.beginPath(); ctx.arc(x, 49, 3.6, 0, Math.PI * 2); ctx.fill(); }
   ctx.restore();
-  const left = icon + 12, available = width - left - 9;
+  const left = icon + 12, available = width - left - (post ? 9 : 130);
   ctx.textBaseline = 'middle';
   ctx.font = 'bold ' + (post ? 24 : 39) + 'px Arial, sans-serif';
   ctx.fillStyle = '#fff9e8';
@@ -162,12 +163,30 @@ export class NorthernTransitLayer {
     const rect = new T.InstancedBufferAttribute(new Float32Array(signLimit*4*4),4);
     rect.setUsage(T.DynamicDrawUsage);
     this.panels.geometry.setAttribute('panelRect',rect);
-    this.print.onBeforeCompile = shader => {
-      shader.vertexShader = 'attribute vec4 panelRect;\n' + shader.vertexShader.replace('#include <uv_vertex>',
-        '#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv = panelRect.xy + panelRect.zw * vMapUv;\n#endif\n#ifdef USE_EMISSIVEMAP\nvEmissiveMapUv = panelRect.xy + panelRect.zw * vEmissiveMapUv;\n#endif');
+    this.clock.bind(this.print,(TRANSIT_INK['shelter-name'][1]-4)/atlasWidth);
+    // A pair of ceramic frit bands on each pane, tied to its own UVs. Their
+    // physical height matches across both the return glass and the back.
+    this.glazing.onBeforeCompile=shader=>{
+      shader.vertexShader='varying vec2 vGlazing;\n'+shader.vertexShader.replace('#include <uv_vertex>',
+        '#include <uv_vertex>\nvGlazing=uv;');
+      shader.fragmentShader='varying vec2 vGlazing;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+        #include <color_fragment>
+        vec2 p=vGlazing*vec2(24.,43.);
+        float fade=1.-smoothstep(.36,1.,fwidth(p.x));
+        float band=min(abs(p.y-10.5),abs(p.y-22.5));
+        float dotInk=(1.-smoothstep(.22,.33,length(fract(p)-.5)))*(1.-step(1.,band));
+        float edge=min(vGlazing.x,1.-vGlazing.x);
+        float border=1.-smoothstep(.005,.011,edge);
+        float ink=max(dotInk,border)*fade;
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.765,.895,.844),ink);
+        diffuseColor.a+=.47*ink;
+      `);
     };
-    this.print.customProgramCacheKey = () => 'tirana-transit-panel-v3';
+    this.glazing.customProgramCacheKey=()=> 'tirana-bus-shelter-glass';
   }
+
+  private clock=new ShelterClock();
+  setTime(hour:number){this.clock.setTime(hour);}
 
   setNightRetail() { this.print.emissiveIntensity = this.print.userData.nightIntensity; }
 

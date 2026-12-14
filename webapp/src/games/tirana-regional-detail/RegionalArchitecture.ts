@@ -7,7 +7,7 @@ import { AGED_HOUSING } from '../tirana-city-source/housingRegistry.mjs';
 import { nearbyIndex } from '../tirana-street-life/streetModels.mjs';
 import { facadeEdges } from '../tirana-city-source/sourceCore.mjs';
 import { groundHeight } from '../tirana-east/terrainCore.mjs';
-import { buildingDetails, regionAt, type Detail } from './layout';
+import { buildingDetails, regionAt, type Detail, type ShopOpening } from './layout';
 type Kit = typeof import('./kitData').KIT;
 const CAPS:Record<string,number>={window:320,balcony:80,ac:96,plinth:96,gutter:96,downpipe:96,tank:24,porch:24,coping:64};
 /** Lazy Blender detail, nine draw calls, strict extra triangle/instance budgets. */
@@ -20,7 +20,7 @@ export class RegionalArchitecture {
   private near:(p:{x:number;z:number},radius:number,count:number)=>{x:number;z:number;b:any}[];
   private pending=false;private dead=false;private last=-Infinity;private retryAt=0;
   private loadKit:()=>Promise<{KIT:Kit}>;
-  constructor(buildings:any[]=WORLD.buildings,loadKit=()=>import('./kitData')){
+  constructor(buildings:any[]=WORLD.buildings,loadKit=()=>import('./kitData'),private readonly overlapsShop?:ShopOpening){
     this.loadKit=loadKit;this.group.name='Tirana:regional-Blender-details';this.group.userData.assetErrors=[];
     const skip=new Set([...HERO_IDS,...COMPLETED_BUILDING_IDS,...AGED_HOUSING.map(b=>b.id)]);
     const sites=buildings.filter(b=>!skip.has(b.id)&&!b.part&&b.h>2&&b.p?.length>=3).map(b=>{
@@ -55,7 +55,7 @@ export class RegionalArchitecture {
       const p=this.meshes.get(d.model);if(!p||p.mesh.count>=CAPS[d.model]||triangles+p.triangles>budget)return;
       this.dummy.position.set(d.x,d.y,d.z);this.dummy.rotation.set(0,d.yaw,0);this.dummy.scale.set(d.sx,d.sy,1);this.dummy.updateMatrix();p.mesh.setMatrixAt(p.mesh.count++,this.dummy.matrix);triangles+=p.triangles;
     };
-    for(const s of sites)for(const d of buildingDetails(s.b))place(d);
+    for(const s of sites)for(const d of buildingDetails(s.b,this.overlapsShop))place(d);
     for(const e of reservoirEdges){
       place({model:'coping',x:e.x,y:groundHeight(e.x,e.z),z:e.z,yaw:e.yaw,sx:e.length,sy:1});
     }

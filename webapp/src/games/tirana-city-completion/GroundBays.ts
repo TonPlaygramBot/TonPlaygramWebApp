@@ -1,4 +1,5 @@
 import * as T from 'three';
+import type {ShopOpening} from '../tirana-regional-detail/layout';
 import {buildingGround} from '../tirana-east/terrainCore.mjs';
 import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
 import {windowRows} from '../tirana-neighbourhood/buildingAppearance';
@@ -13,7 +14,7 @@ export type Ribbon=(x:number,z:number,pad:number)=>boolean;
 
 /** Fixtures fit the existing merged panes. No new opening, even on a
  * narrow face with a paint-only window. Leave the actual entrance clear. */
-export function streetOpenings(b:any,door?:Point,blocked?:Ribbon) {
+export function streetOpenings(b:any,door?:Point,blocked?:Ribbon,overlapsShop?:ShopOpening) {
   const result:Opening[]=[];
   if(!upperWallEligible(b)||!streetLevelFit(b))return result;
   const rows=windowRows(b),profile=cityFacadeCharacter(b);
@@ -31,7 +32,7 @@ export function streetOpenings(b:any,door?:Point,blocked?:Ribbon) {
       const style=(finish+index+(code%4===0?1:0))%3;
       const half=(style===0?1.055:.625)*width;
       if(Math.min(u,e.length-u)<half+.08 || (door && Math.hypot(x-door.x,z-door.z)<1.53+half)
-        || blocked?.(x,z,half+.27))continue;
+        || overlapsShop?.(b.id,x,z,e.nx,e.nz,2*half) || blocked?.(x,z,half+.27))continue;
       result.push({x,y,z,yaw:Math.atan2(e.nx,e.nz),style,width,height});
     }
   }

@@ -28,6 +28,7 @@ export type Car = Point & {
   steerAngle?:number;yawRate?:number;slip?:number;acceleration?:number;gear?:number;rpm?:number;handbraking?:boolean;
   model: string;
   passengers?:{seat:number;face:number;shirt:number}[];
+  stopTarget?:{id:string;name?:string}|null;
   routeName?:string;livery?:number;trailerHeading?:number;doorsUntil?:number;braking?:boolean;
   bikeType?:string;
   collectionVehicle?: string;

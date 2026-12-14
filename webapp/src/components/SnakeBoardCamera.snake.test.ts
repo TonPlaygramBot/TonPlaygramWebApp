@@ -1,7 +1,9 @@
 import { expect, it, vi } from 'vitest';
 import { SNAKE_FINAL_TILE } from '../../../lib/snakeRules.js';
 import * as THREE from 'three';
-import { computeDiceThrowLayout, getSnakeOverheadDistance, createSnakeBoardScene, SNAKE_SCENE_DIMENSIONS as sizes, updateSnakeBoardTokens, resolveSnakeFirearmAnimationId } from './SnakeBoard3D';
+import { updateSnakeBoardLabels, computeDiceThrowLayout, getSnakeOverheadDistance, createSnakeBoardScene, SNAKE_SCENE_DIMENSIONS as sizes, updateSnakeBoardTokens, resolveSnakeFirearmAnimationId } from './SnakeBoard3D';
+import { snakeSquareGuides } from '../utils/snakeBoardGuide';
+import { sampleSnakePawn } from '../utils/snakePawnMotion';
 import { createSnakeCameraDirector } from '../utils/snakeCameraDirector';
 import { createMurlanStyleTable } from '../utils/murlanTable';
 
@@ -198,4 +200,69 @@ it.each([2,3,4])('rolls into the active lane and passes the settled die clear of
     expect(die.position.equals(receiver)).toBe(true);
     motion.dispose();
   }
+});
+
+it('marks only real routes, shows rewards at the landing, and rejects invalid destinations', () => {
+  const guides = snakeSquareGuides(50, [[17, 5], [23, 30], [12, 0]], [[8, 15], [49, 51], [6, 3]], { 15: 2, 16: 0, 50: 1 });
+  expect(guides.size).toBe(50);
+  expect(guides.get(8)).toEqual({ kind: 'ladder', from: 8, to: 15, bonus: true });
+  expect(guides.get(15)?.kind).toBe('bonus');
+  expect(guides.get(17)).toEqual({ kind: 'snake', from: 17, to: 5, bonus: false });
+  expect(guides.get(50)).toEqual({ kind: 'finish', from: 50, to: 50, bonus: false });
+  for (const index of [6, 12, 16, 23, 49]) expect(guides.get(index)?.kind).toBe('tile');
+});
+
+it('clears only the spent bonus stamp without replacing labels or redrawing unchanged textures', () => {
+  const { board } = scene();
+  const labels = board.labelGroup;
+  const before = [...labels.children];
+  const bonus = before.find(mesh => mesh.userData.number === 8)!.userData;
+  const ladder = before.find(mesh => mesh.userData.number === 3)!.userData;
+  const diceTexture = bonus.texture;
+  const guides = snakeSquareGuides(50, [[18, 12]], [[3, 8]], { 8: 1 });
+  updateSnakeBoardLabels(labels, guides);
+  const version = bonus.texture.version;
+  const otherVersion = ladder.texture.version;
+  expect(bonus.kind).toBe('bonus');
+  updateSnakeBoardLabels(labels, guides);
+  expect(bonus.texture.version).toBe(version);
+  updateSnakeBoardLabels(labels, snakeSquareGuides(50, [[18, 12]], [[3, 8]], {}));
+  expect(bonus.kind).toBe('tile');
+  expect(bonus.texture).toBe(diceTexture);
+  expect(bonus.texture.version).toBe(version + 1);
+  expect(ladder.texture.version).toBe(otherVersion);
+  expect(labels.children.every((label, index) => label === before[index])).toBe(true);
+});
+
+it.each(['ladder', 'snake'])('keeps the %s ride continuous at pickup, at both curve joints and at landing', kind => {
+  const from = new THREE.Vector3(.4, .1, -.3);
+  const to = new THREE.Vector3(.1, .3, .2);
+  if (kind === 'snake') [from.y, to.y] = [to.y, from.y];
+  const curve = new THREE.CatmullRomCurve3([
+    from.clone().addScalar(.03), new THREE.Vector3(.3, .5, .04), to.clone().addScalar(.03)
+  ]);
+  const sample = (t: number, reduced = false) =>
+    sampleSnakePawn(new THREE.Vector3(), from, to, curve, kind, t, .1, reduced);
+  expect(sample(-1).equals(from)).toBe(true);
+  expect(sample(2).equals(to)).toBe(true);
+  for (const t of [0, .13, .18, .87, .9, 1]) {
+    expect(sample(t - 1e-5).distanceTo(sample(t + 1e-5))).toBeLessThan(.0001);
+  }
+  expect(sample(.5).y).toBeGreaterThan(curve.getPointAt(.5).y);
+  expect(sample(.5, true).distanceTo(from.clone().lerp(to, .5))).toBeLessThan(1e-6);
+  const midway = sample(.5);
+  for (let i = 0; i < 30; i++) sample(i / 60);
+  expect(sample(.5).equals(midway)).toBe(true);
+});
+
+it('lifts a far-seat reserve pawn above the pyramid when it enters the game', () => {
+  const { board } = scene();
+  const from = new THREE.Vector3(.2, -.06, -1.15);
+  const to = board.indexToPosition.get(1)!;
+  const upper = board.indexToPosition.get(50)!;
+  const curve = new THREE.LineCurve3(from, to);
+  const sample = (t: number) => sampleSnakePawn(new THREE.Vector3(), from, to, curve, 'normal', t, .125);
+  expect(sample(0).equals(from)).toBe(true);
+  expect(sample(.5).y).toBeGreaterThan(upper.y);
+  expect(sample(1).equals(to)).toBe(true);
 });

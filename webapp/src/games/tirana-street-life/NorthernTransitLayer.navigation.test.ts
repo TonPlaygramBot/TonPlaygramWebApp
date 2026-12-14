@@ -282,3 +282,30 @@ test('central plates print all and only the assigned refs, including crowded int
     expect(text.mock.calls.every(c=>c[3]>0)).toBe(true);
   }
 });
+
+test('shelter headers carry simulated time across midnight without uploading the print again',()=>{
+  const text=canvas(),layer=new NorthernTransitLayer();
+  const [,x,z]=TRANSIT_SITES.find(r=>r[4]==='shelter')!;
+  try{
+    layer.setTime(23+59/60);
+    layer.update(0,{x,z});
+    const panels=layer.group.getObjectByName('Mapped stops and line references') as T.InstancedMesh<T.BufferGeometry,T.MeshStandardMaterial>;
+    const texture=panels.material.map!,revision=texture.version;
+    const shader={...T.ShaderLib.standard,uniforms:{}} as T.WebGLProgramParametersWithUniforms;
+    panels.material.onBeforeCompile(shader,{} as T.WebGLRenderer);
+    const {cityDigits,headerUV}=shader.uniforms;
+    expect(cityDigits.value.toArray()).toEqual([91,79,109,111]);
+    expect(headerUV.value).toBeCloseTo(panels.geometry.getAttribute('panelRect').getZ(0));
+    for(const face of ['shelter-card','shelter-map','post-name','post-card'] as const)
+      expect(headerUV.value).not.toBeCloseTo((TRANSIT_INK[face][1]-4)/704);
+    text.mockClear();
+    layer.setTime(24);
+    layer.update(1,{x,z});
+    expect(cityDigits.value.toArray()).toEqual([63,63,63,63]);
+    layer.setTime(8.5);
+    expect(cityDigits.value.toArray()).toEqual([63,127,79,63]);
+    expect(panels.material.map).toBe(texture);
+    expect(texture.version).toBe(revision);
+    expect(text).not.toHaveBeenCalled();
+  }finally{layer.dispose();}
+});

@@ -30,6 +30,10 @@ function advanceProbe(sim,probe,zone){
  return inside(q,zone,RELAY_RADIUS)&&!cars.some(c=>distance(c,q)<2.6);
 }
 
+export function canShareRelay(ally,site,world,cars){
+ return distance(ally,site)<=7&&Math.abs(ally.y-site.y)<1.2&&world.clear(raise(ally),raise(site),cars);
+}
+
 function recover(actor,amount){
  const before=actor.health;
  actor.health=Math.min(100,before+amount);
@@ -79,8 +83,7 @@ export class RoyaleRelays {
   // Show eligibility only while the player is charging. Use exactly the
   // same level and clear-path result at award time, without a second ray.
   const sharing=inRange&&ally?.health>0&&ally.health<100;
-  if(sharing)view.shareReady=distance(ally,site)<=7&&Math.abs(ally.y-site.y)<1.2&&
-   sim.world.clear(raise(ally),raise(site),sim.cars());
+  if(sharing)view.shareReady=canShareRelay(ally,site,sim.world,sim.cars());
   this.view=view;
   if(this.charge<DURATION)return;
   this.claimed=true;this.count++;this.dismissAt=now+2.5;

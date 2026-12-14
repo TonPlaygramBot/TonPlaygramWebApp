@@ -17,7 +17,7 @@ const kinds = new Map([
   [['clothes','fashion','boutique','shoes','baby_goods','fashion_accessories'], [9]],
   [['hairdresser','barber','beauty'], [10]],
   [['florist'], [11]],
-  [['office','bank','bureau_de_change','clinic','dentist','doctors','optician','travel_agency',
+  [['retail','office','bank','bureau_de_change','clinic','dentist','doctors','optician','travel_agency',
     'office_insurance','office_lawyer','office_estate_agent','office_notary','office_travel_agent',
     'post_office','money_transfer','car_rental','driving_school','office_company','office_telecommunication',
     'office_it','office_accountant','office_courier','office_graphic_design','office_water_utility',
@@ -27,8 +27,8 @@ const kinds = new Map([
 // Reuse the lit back room, then add the correct merchandise in a second
 // depth plane. Keep all fittings behind the glazing and clear of the door.
 const displays=new Map([
-  [['mobile_phone','computer','electronics','telecommunication','camera','video_games'],11,1],
-  [['books','stationery','gift','variety_store','copyshop'],7,2],
+  [['craft_electronics_repair','mobile_phone','computer','electronics','telecommunication','camera','video_games'],11,1],
+  [['library','books','stationery','gift','variety_store','copyshop'],7,2],
   [['jewelry','watches','perfumery','cosmetics'],9,3],
   // Reuse the western streets' fitted cases behind ordinary shop glass.
   [['dry_cleaning','tailor'],11,4],
@@ -60,7 +60,14 @@ const showcases=new Map([
   ['clothes','fashion','boutique'], ['shoes'],
   ['mobile_phone','telecommunication'], ['computer','electronics','video_games'],
   ['florist'], ['beauty','perfumery','cosmetics'],
-  ['books','stationery','copyshop'], ['jewelry','watches']
+  ['books','library','stationery','copyshop'], ['jewelry','watches']
+].flatMap((uses,i)=>uses.map(use=>[use,i])));
+
+// Separate page so a workshop never inherits a food or fashion trade sign.
+// Its positions match shopDisplayParts(2), including the second depth plane.
+const workshops=new Map([
+  ['bicycle'], ['hardware','doityourself'], ['appliance'], ['laundry'],
+  ['paint'], ['lighting','electrical'], ['houseware'], ['sports','fitness_centre','sports_centre']
 ].flatMap((uses,i)=>uses.map(use=>[use,i])));
 
 // The drawing behind the glass may be shared by related businesses.
@@ -81,9 +88,10 @@ export function shopRoom(site) {
   if (!site.buildingId || site.visualStyle || site.facadeEntrance ||
       site.placementMatch === 'estimated-adjacent-footprint') return null;
   const use=site.shop||site.kind;
-  const display=displays.get(use),options=kinds.get(use);
-  if (!options&&!display) return null;
+  const display=displays.get(use),options=kinds.get(use),workshop=workshops.get(use);
+  if (!options&&!display&&workshop===undefined) return null;
   const seed=shopSeed(site.id),flip=(seed&32)!==0;
+  if (workshop!==undefined) return {tile:11,flip,workshop};
   return display ? {...display,flip} : {tile:options[(seed >>> 8) % options.length],flip};
 }
 
@@ -125,6 +133,7 @@ export function windowPlan(site, parts, customRoom) {
     const use=site.shop||site.kind;
     const finish=finishes.get(use)??(use?.startsWith('office_')?3:0);
     if (finish) plan.finish=finish;
+    if (room.workshop!==undefined) plan.palette=shopSeed(site.id)>>>30;
     const showcase=showcases.get(use);
     if (showcase!==undefined) {
       plan.showcase=showcase;
@@ -132,7 +141,10 @@ export function windowPlan(site, parts, customRoom) {
       // High bits are independent of the existing left/right flip.
       if (showcase>=8) plan.palette=shopSeed(site.id)>>>30;
     }
-    if ((site.shop||site.kind)==='chemist') plan.shelvesOnly=true;
+    // The orange bicycle outside Pilot.al belongs to DibraTrade. Leave
+    // that silhouette clear and hang only the wheel rack behind it.
+    if (use==='chemist' || (use==='bicycle' && site.id==='node/4464782049' &&
+        site.buildingId==='1197088779')) plan.shelvesOnly=true;
   }
   return plan;
 }

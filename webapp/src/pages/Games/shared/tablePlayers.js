@@ -147,6 +147,10 @@ function poseActor(entry, tile) {
       const touch = step(phase, 0, grip) * (1 - step(phase, 0.55, 1));
       point.y -= (tile ? 0.018 : 0.046) * touch;
       point.z -= (tile ? 0.037 : 0.018) * touch;
+    } else if (move?.catchPoint && !still) {
+      const intercept = step(phase, .36, .75) * (1 - step(phase, .92, 1));
+      point.lerp(move.catchPoint, intercept);
+      point.y += .063 * intercept * (1 - step(phase, .74, .94));
     } else if (move && !still) {
       point.y += (pass ? -0.057 : 0.087) * reach;
       point.z += (pass ? 0.09 : 0.128) * reach;
@@ -295,6 +299,15 @@ export function createTablePlayers({
       scale: unit * (tile ? Math.min(0.71, 4.72 / Math.max(1, count - 1)) : 0.41)
     };
   }
+  function receive(index, end, at, duration) {
+    const seat = seats[index];
+    if (!seat || seat.isLocal || closed || motion?.matches) return;
+    const catchPoint = end.clone().applyMatrix4(seat.inverse);
+    catchPoint.x = T.MathUtils.clamp(catchPoint.x, -.25, .18);
+    catchPoint.z -= .07;
+    seat.action = { type: 'DRAW', at, duration, catchPoint };
+  }
+
   function gesture(index, type, at) {
     const seat = seats[index];
     if (seat && type !== 'PLAY') seat.action = { type, at, duration: type === 'PASS' ? 680 : 810 };
@@ -340,6 +353,7 @@ export function createTablePlayers({
     update,
     slot,
     gesture,
+    receive,
     begin,
     dispose,
     ready: Promise.all(seats.map((s) => s.ready)),

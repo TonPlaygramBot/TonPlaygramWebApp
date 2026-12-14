@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {expect,it,vi,afterEach} from 'vitest';
 import * as T from 'three';
-import {shopOpen,weeklyIntervals,weekMinute} from './retailClock';
+import {shopOpen,weeklyIntervals,weekMinute,shutterTravel} from './retailClock';
 import {doorHours,schedules} from './shopHours';
 import {ShopLettering} from './ShopLettering';
 import {ProjectingSigns,projectingSign} from './ProjectingSigns';
@@ -90,4 +90,20 @@ it('reserves bespoke facades, barber poles and pharmacy crosses and fits the two
  const clean=vi.spyOn(mesh.material.map!,'dispose');
  signs.dispose();
  expect(clean).toHaveBeenCalledTimes(1);
+});
+
+it('moves shutters only in the minute before an actual change, including overnight and split shifts',()=>{
+ const roll=(id:string,m:number,fraction=.5)=>shutterTravel(id,m,shopOpen(id,m),fraction);
+ const one=idFor('Mo-Sa 07:45-21:15; Su 07:45-13:15,15:15-21:15');
+ expect(roll(one,weekMinute(13.25,6)-1)).toBe(.5);
+ expect(roll(one,weekMinute(13.25,6))).toBe(0);
+ expect(roll(one,weekMinute(15.25,6)-1,.75)).toBeGreaterThan(.5);
+ const night=idFor('Mo-Su 10:00-03:00');
+ expect(roll(night,10079)).toBe(0);
+ expect(roll(night,179)).toBe(.5);
+ expect(roll('absent',179)).toBe(0);
+ expect(roll(idFor('24/7'),10079)).toBe(0);
+ const bike={...cafe,kind:'shop',shop:'bicycle'};
+ expect(projectingSign(bike,windowPlan(bike),false)?.slot).toBe(16);
+ expect(projectingSign({...bike,shallowMount:true},windowPlan(bike),false)).toBeUndefined();
 });

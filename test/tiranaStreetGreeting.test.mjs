@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {readFile} from 'node:fs/promises';
+import * as T from '../webapp/node_modules/three/build/three.module.js';
+import {GLTFLoader} from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
+import {HumanoidAnimation} from '../webapp/src/games/tiranastreets-november/street-career/humanoidAnimation.mjs';
+
+test('the actual citizen rig raises one hand and blends back to the walking pose',async()=>{
+  const data=await readFile(new URL('../webapp/public/assets/tirana-streets/population/citizen-2.glb',import.meta.url));
+  const loader=new GLTFLoader();
+  loader.register(()=>({name:'HEADLESS_TEXTURES',loadTexture:async()=>new T.Texture()}));
+  const gltf=await loader.parseAsync(Uint8Array.from(data).buffer,'');
+  const root=new T.Group(),offset=new T.Group();
+  const box=new T.Box3().setFromObject(gltf.scene),scale=1.76/(box.max.y-box.min.y);
+  offset.position.y=-box.min.y*scale;offset.scale.setScalar(scale);
+  root.add(offset);offset.add(gltf.scene);
+  const pose=new HumanoidAnimation(root,gltf.scene,gltf.animations);
+  const n={health:100,kind:'civilian',motion:'walk',speed:0,anim:'idle'};
+  const hand=side=>root.getObjectByName(side+'Hand').getWorldPosition(new T.Vector3());
+  const advance=(count,from)=>{for(let i=1;i<=count;i++)pose.update(n,from+i/60,1/60);};
+  advance(60,0);
+  const idle=hand('Right');
+  n.behavior='greet-bus';advance(60,1);
+  const high=hand('Right');
+  assert.ok(high.y>idle.y+.5&&high.y>hand('Left').y+.5);
+  advance(18,2);
+  assert.ok(hand('Right').distanceTo(high)>.025);
+  Object.assign(n,{anim:'walk',speed:1.2,behavior:'walk'});
+  const last=hand('Right');advance(1,2.3);
+  assert.ok(hand('Right').distanceTo(last)<.18);
+  advance(60,2.32);
+  assert.ok(hand('Right').y<high.y-.4);
+  pose.dispose();
+});

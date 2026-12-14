@@ -8,8 +8,13 @@ type Position={x:number;z:number;y:number};
 
 function activity(ally:RoyaleAlly,signal:Signal){
  if(ally.intent==='zone')return 'Returning to zone';
+ if(ally.pulse)return 'Recovered HP';
+ if(ally.aid==='sharing')return 'Sharing relay';
+ if(ally.aid==='ready')return 'Ready at relay';
  if(ally.blocked||ally.navigation==='route')return 'Finding a route';
  if(ally.navigation==='yield'||ally.navigation==='pass')return 'Making room';
+ if(ally.aid==='joining')return 'Joining relay';
+ if(ally.aid==='inside')return 'Meet inside ring';
  if(ally.navigation==='trail')return 'Following trail';
  if(ally.navigation==='pace')return 'Keeping pace';
  if(ally.intent==='recover'||ally.effort==='recover')return 'Catching breath';

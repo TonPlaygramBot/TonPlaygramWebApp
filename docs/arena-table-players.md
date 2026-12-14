@@ -17,3 +17,11 @@ For visual QA, watch a deal, a multi-card play, a pass and the next trick in Mur
 Domino maps the local seat to the front without changing network indices. A two-player match places the other player opposite. Badges, tile coordinates, the active seat focus and the winner marker use that same rotation. Changing chair finishes leaves loaded players and active poses in place. The seated camera now keeps the local rack below the board, widens the shot for narrow displays, and restores the framing on rotation. Pinch and wheel changes update the locked eye position.
 
 Run `node --test --test-isolation=none test/dominoSeatCamera.node.mjs test/tablePlayers.node.mjs` to check the projected local hand and far seat at 360×800, 390×844, 430×932 and 844×390 in addition to the rig checks.
+
+## Hand and draw interactions
+
+Murlan projects the local 3D cards into a fan that follows the camera. The fan leaves space for the action buttons and safe area. The first card in a stroke determines whether the stroke adds or removes cards. The hit test uses the projected corners of each card. Only cards a player can see have their printed faces rasterised. The cards travel from their actual poses to the felt when played.
+
+Domino draws reference the tile object through the opening shuffle. The current mesh is rebound on each rack layout so a camera or chair change doesn't duplicate a tile. The starting tile has no hand animation. During a draw the opponent's wrist moves to receive the tile, which stays private. The placement markers resolve taps on their child meshes to the parent carrying the side. The controls lock while a play, draw or pass is settling. The player can deselect a tile by tapping it again.
+
+Run `node --test --test-isolation=none test/tableHand.node.mjs test/tablePlayers.node.mjs` to exercise the rigs, touch gestures, drawing and projection. The checks include 360×800, 390×844, 430×932 and 844×390 views, two camera rotations and hand sizes from one to eighteen.

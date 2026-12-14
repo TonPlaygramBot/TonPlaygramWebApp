@@ -24,3 +24,18 @@ node --test --test-concurrency=1 test/tirana27-revolucion-camera-boom.test.mjs t
 ```
 
 For a visual check, back up to the edge of a gathering in shoulder view, rotate and change zoom, then walk alongside a building and turn away. Verify the head never fills the view, the camera clears the wall and the reach recovers. Switch to first person and back. Watch two approaching walkers, a queue and a companion recovering from a stumble, then repeat with reduced motion.
+
+## Walking between gatherings
+
+The city tour owns one camera for the duration of the walk. Joining a gathering replaces district data while retaining the input target. This keeps an active drag or two-finger pinch alive across a change of axes. A deliberate switch of camera mode still releases the gesture. The walking HUD updates on the crossing frame.
+
+The renderer tracks the outgoing composition relative to Turi and the camera's heading. A change between street and gathering views blends the framing difference over 320 ms on the simulation clock. The current yaw, position and focus point remain live. Camera clearance runs after blending, so physical obstructions take priority. Manual view changes, vehicle travel, the photo lens and reduced motion skip the transition.
+
+Turi's displayed heading changes coordinates once on district entry. The animation samples horizontal displacement in city space to estimate the real gait, allowing the stride to settle when a wall prevents motion. A short spine and neck turn follows changes of running direction. Upper body reactions, the seated pose and first person retain the existing rig poses. The animation sample does not affect movement speed, stamina, camera input or saved data.
+
+To verify this handoff, walk out while dragging the view and return without lifting the fingers. Try pinching across the automatic entry. Facing should remain stable while entering the next district at an angle. Try a sprint against a closed edge and then a running turn. A pause freezes the frame and releases active touches.
+
+```sh
+node --test --test-isolation=none test/tirana27-revolucion-{city-continuity,camera-boom,session-camera,city-tour,city-ride,reportage,street-kit}.test.mjs
+npm run test:navigation --prefix webapp -- Revolucion.navigation SessionLook.navigation --maxWorkers=1 --minWorkers=1
+```

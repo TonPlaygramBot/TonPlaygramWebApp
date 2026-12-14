@@ -1,4 +1,5 @@
 import * as T from 'three';
+import type {ShopOpening} from '../tirana-regional-detail/layout';
 import {CivicExteriorLayer} from '../tirana-city-source/CivicExteriorLayer';
 import {CIVIC_EXTERIORS} from '../tirana-city-source/CivicExteriorSites';
 import {buildingGround} from '../tirana-east/terrainCore.mjs';
@@ -52,7 +53,7 @@ export class FacadeCompletionLayer {
  private kitRequested=false;
  private form=new T.Matrix4();
  private dummy=new T.Object3D();private last=-Infinity;private dead=false;
- constructor(buildings:any[]=NEIGHBOURHOOD.buildings,activeBuildings?:readonly any[],private raceRibbon?:Ribbon){
+ constructor(buildings:any[]=NEIGHBOURHOOD.buildings,activeBuildings?:readonly any[],private raceRibbon?:Ribbon,private readonly overlapsShop?:ShopOpening){
   // World overlays can replace a fallback height without replacing its source
   // polygon. Read those resolved heights, but do not mount new feature IDs.
   this.civic=new CivicExteriorLayer(this.group,activeBuildings??buildings,raceRibbon);
@@ -121,7 +122,7 @@ export class FacadeCompletionLayer {
   for(const b of buildings){
     let bays=this.cache.get(b.id);
     if(!bays){
-      bays=facadeModules(b,{allowEstimatedHeight:true});
+      bays=facadeModules(b,{allowEstimatedHeight:true,overlapsShop:this.overlapsShop});
       this.cache.set(b.id,bays);
       this.apartmentTrim.register(b,bays,this.shades.register);
       const door=bays.find(p=>p.model==='entrance_bay');
@@ -132,7 +133,7 @@ export class FacadeCompletionLayer {
         for(const bay of bays)bay.y+=base;
       }else{
         this.roofCache.set(bays,rooflineLayout(b,door,this.raceRibbon));
-        this.streetCache.set(bays,streetOpenings(b,door,this.raceRibbon));
+        this.streetCache.set(bays,streetOpenings(b,door,this.raceRibbon,this.overlapsShop));
       }
       if(door&&!publicShell){
         const seed=doorSeed(b,door);

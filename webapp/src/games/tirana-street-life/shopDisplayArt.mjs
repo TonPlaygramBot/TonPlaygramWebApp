@@ -372,12 +372,112 @@ function jewelry(){
 
 // Yield one pair at a time so slower phones can share the work between
 // frames. Build each trade only once, placing its counter two rows below.
+// Local trades. A metre-wide foreground on a different depth plane from
+// the stock means the window contents shift as the viewer walks past.
+const glow=gradient('glow'),glass=gradient('glass');
+const ring=(x,y,r,c,w)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="none" stroke="'+c+'" stroke-width="'+w+'"/>';
+const radial=(n,art)=>series(n,i=>at(0,0,art,1,i*360/n));
+function cycles(){
+ const wheel=ring(0,0,36,ink,6)+ring(0,0,33,steel,2)+
+   radial(20,stroke('M-2 -1L4 -33','#adb8b8',.86))+oval(0,0,4,4,steel);
+ const rim=ring(0,0,25,ink,7)+ring(0,0,25,steel,1)+stroke('M-13 23L-4 26',cream,3);
+ const frame='M48 181L90 123L111 183L48 181M90 123L169 115L111 183M167 109L190 181';
+ const drive=ring(112,183,10,steel,4)+ring(48,181,7,ink,2)+
+   stroke('M49 174L112 172M49 188L112 194M112 183L98 166',steel,2)+stroke('M91 166H104',ink,4);
+ const bike=shadow(118,220,113,8)+at(48,181,wheel)+at(190,181,wheel)+
+   stroke('M171 118L165 96L183 93M96 142L83 102',steel,5)+
+   stroke(frame,ink,7)+stroke(frame,'#e64f2d',4)+stroke('M109 125L152 120',warm,2)+
+   path('M68 101Q68 94 78 96L105 101Q103 105 80 108Z',ink)+
+   stroke('M181 93Q203 99 185 109',ink,5)+stroke('M172 96Q143 80 148 116',ink,1.2)+drive;
+ return [lightBox(gradient('denim'))+series(4,i=>rect(15,36+i*46,207,2,ink))+
+   series(3,i=>at(50+i*69,61,rim)+rect(47+i*69,26,6,14,gold))+
+   plinth(12,156,216,80,oak),plinth(5,221,230,17)+bike];
+}
+function hardware(){
+ const rack=lightBox(oak)+rect(14,23,212,149,shade)+
+   series(12,j=>stroke('M22 '+(30+11*j)+'h196','#686f68',1));
+ const wrench=oval(0,11,10,10,steel)+rect(-4,0,8,12,ink)+rect(-4,16,8,48,steel,3)+
+   ring(0,65,5,steel,3)+rect(-2,24,4,30,'#676762',1);
+ const kit=t=>rect(12,18,86,48,t,6)+rect(12,40,86,5,ink)+
+   stroke('M38 18V7H71V18',ink,7)+series(2,j=>rect(24+48*j,36,12,12,steel,2))+
+   rect(44,24,21,8,cream);
+ return [rack+series(5,i=>at(34+26*i,36,wrench,1-.1*i))+
+   series(3,i=>rect(164+i*20,33,6,43,steel)+rect(160+i*20,71,14,38,colours[i],4))+
+   plinth(8,119,224,116,steel),shadow(120,227,120,9)+at(7,155,kit('#d98215'))+
+   at(108,156,kit('#157278'))+at(62,90,kit('#ad2e19'))+plinth(7,222,226,15,shade)];
+}
+function washer(tone){
+ return rect(0,2,96,110,ink,4)+rect(2,0,92,107,tone,5)+
+   rect(6,7,84,16,shade,1)+oval(46,15,7,7,steel)+rect(58,10,26,9,glass)+
+   series(4,i=>rect(61+6*i,12,3,4,'#85ddeb'))+rect(10,10,22,6,ceramic,2)+
+   oval(48,63,35,35,steel)+ring(48,63,29,ink,5)+oval(48,63,27,27,glass)+
+   path('M26 63Q42 70 68 56Q72 75 50 84Q34 84 26 63Z','#34494e')+
+   stroke('M28 59Q31 44 47 42','#bdcfcc',4)+rect(78,54,6,18,ceramic,3);
+}
+function appliances(){
+ const fridge=t=>rect(0,0,86,202,t,5)+rect(0,124,86,5,shade)+rect(5,0,2,202,steel)+
+   rect(12,32,19,41,glass,2)+rect(14,40,15,1,glint)+rect(60,10,18,6,glint)+
+   rect(11,81,7,35,steel,3)+rect(11,138,7,33,steel,3)+rect(0,198,86,6,ink);
+ return [lightBox()+at(19,27,fridge(steel))+at(127,27,fridge(ceramic)),
+   plinth(15,220,210,18,shade)+at(25,107,washer(ceramic))+
+   rect(130,166,72,54,steel,3)+rect(133,170,52,44,shade)+rect(135,173,45,38,glass)+
+   series(2,i=>oval(193,180+i*20,6,6,ceramic))+rect(177,176,5,32,steel)];
+}
+function laundry(){
+ const stack=i=>series(5,j=>rect(2+j%2*3,-8*j,56,8,cloth((i+j)%4),4)+
+   stroke('M7 '+(3-j*8)+'h41',cream,.85));
+ const row=series(2,i=>at(23+102*i,0,washer(i?ceramic:steel),.96));
+ return [lightBox(gradient('denim'))+at(0,20,row)+at(0,127,row),
+   plinth(9,199,222,39,oak)+series(3,i=>at(21+i*68,192,stack(i)))];
+}
+function paint(){
+ const can=i=>rect(0,0,49,50,ceramic,2)+oval(24,0,24,4,steel)+oval(24,-1,21,2,shade)+
+   rect(2,7,45,34,colours[i%8])+path('M2 8H47V23Q19 18 2 38Z',cream)+
+   stroke('M0 8Q24 43 48 8',ink,1)+rect(1,46,47,4,steel,1);
+ return [lightBox()+series(12,i=>at(23+(i%4)*50,29+54*Math.floor(i/4),can(i+2),.94))+
+   series(3,i=>rect(12,76+i*54,216,5,steel)),plinth(7,212,226,25,oak)+
+   series(3,i=>at(27+i*63,149,can([0,2,6][i]),1.24))+at(88,84,can(1),1.24)];
+}
+function lighting(){
+ const shadeLamp=(x,y,r,tone)=>rect(x-1,0,2,y,ink)+oval(x,y,2*r,2*r,glow)+
+   rect(x-4,y-r,8,r,gold)+at(x,y,path('M-21 0L-12 -15H12L21 0Z',tone)+
+   oval(0,0,21,4,warm)+oval(0,2,6,5,'#fffbe2'),r/21);
+ const lamp=tone=>shadow(0,0,37,7)+oval(0,-3,27,6,gold)+rect(-3,-68,6,65,gold)+
+   oval(0,-37,18,26,tone)+oval(0,-61,55,58,glow)+
+   path('M-31 -59L-21 -98H21L31 -59Z',gradient('linen'))+
+   oval(0,-59,31,4,warm)+oval(0,-59,28,2,'#fffbe2');
+ return [lightBox(gradient('velvet'))+shadeLamp(46,69,30,gold)+shadeLamp(119,102,38,ceramic)+
+   shadeLamp(196,63,24,gold),plinth(7,213,226,24,shade)+at(64,211,lamp(gradient('rose')),1.22)+at(163,211,lamp(gold),.94)];
+}
+function homewares(){
+ const jug=t=>path('M-9 -64H9V-44Q35 -20 13 0H-13Q-35 -20 -9 -44Z',t)+
+   oval(0,-64,10,3,gold)+stroke('M-16 -12H16',gold,3);
+ const pan=t=>stroke('M10 -23L45 -37',ink,7)+
+   path('M-30 -29H30Q29 0 20 0H-20Q-29 0 -30 -29Z',t)+oval(0,-29,30,6,steel)+
+   oval(0,-34,7,5,ink);
+ return [lightBox(oak)+series(2,j=>rect(10,100+82*j,220,6,steel)+
+   series(4,i=>at(40+i*52,99+82*j,jug(i%2?ceramic:gradient('denim')),i%2?1.12:.82))),
+   plinth(7,205,226,32)+at(60,204,pan(steel),1.41)+at(162,204,pan(gradient('rose')),1.1)+at(161,162,pan(steel),.83)];
+}
+function sports(){
+ const rack=series(3,j=>rect(13,72+47*j,214,6,steel)+series(4,i=>at(40+i*52,52+47*j,
+   rect(-21,-4,42,8,steel)+series(2,k=>rect(-22+k*33,-14,11,29,ink,2)+rect(-19+k*34,-13,3,27,colours[j])))));
+ const ball=oval(0,0,32,32,gradient('fruit1'))+ring(0,0,31,ink,1)+
+   stroke('M-32 0H32M0 -32V32M-22 -22Q-5 0 -22 22M22 -22Q5 0 22 22',ink,2);
+ return [lightBox()+rack,plinth(6,220,228,16,shade)+at(48,185,ball,1.08,28)+
+   series(3,i=>rect(99+37*i,113-i%2*17,33,107+i%2*17,cloth(i),8)+
+   oval(115+37*i,114-i%2*17,16,6,colours[i])+oval(115+37*i,114-i%2*17,8,4,ink)+
+   rect(99+37*i,164,33,13,ink)+rect(104+37*i,167,22,3,cream))];
+}
+
 export function* shopDisplayParts(page=0){
- const trades=page===1
+ const trades=page===2
+   ? [cycles,hardware,appliances,laundry,paint,lighting,homewares,sports]
+   : page===1
    ? [fashion,footwear,phones,electronics,florist,beauty,bookshop,jewelry]
    : [coffee,dining,bread,produce,()=>stock(false),()=>stock(true),salon,bar];
  yield '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><defs>'+
-   definitions+(page===1?retailDefs:'')+'</defs>';
+   definitions+(page?retailDefs:'')+'</defs>';
  for(const [i,draw] of trades.entries()){
    const pair=draw();
    yield series(2,j=>at(8+(i%4)*256,8+Math.floor(i/4)*256+j*512,
