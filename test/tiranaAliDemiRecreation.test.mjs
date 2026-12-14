@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import clipping from 'polygon-clipping';
+import {createRequire} from 'node:module';
 import {aliDemiPlaces,aliDemiSurfaces,ALI_DEMI_SOURCE} from '../webapp/src/games/tiranastreets-november/shared/aliDemiRecreation.mjs';
 import {WORLD} from '../webapp/src/games/tiranastreets-november/shared/world.mjs';
 import {findMapRoute,buildMapGraph,inBounds} from '../webapp/src/games/tiranastreets-november/map/mapCore.mjs';
 import {insideRing} from '../webapp/src/games/tirana-environment/surfaceCore.mjs';
+const clipping=createRequire(new URL('../webapp/package.json',import.meta.url))('polygon-clipping');
 
 const {park, sportsCentre, skate, pitches} = aliDemiSurfaces(WORLD.origin);
 const close = r => [...r, r[0]];

@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import clipping from 'polygon-clipping';
+import {createRequire} from 'node:module';
 import {WORLD} from '../webapp/src/games/tiranastreets/shared/world.mjs';
 import {NEIGHBOURHOOD} from '../webapp/src/games/tirana-neighbourhood/data.mjs';
 import {MARKET_ID,NINE_STOREY_IDS} from '../webapp/src/games/tirana-city-source/oldTownExterior.mjs';
 import {URBAN_MONUMENTS} from '../webapp/src/games/tirana-landmarks/urbanMonuments.mjs';
 import {roadRing} from '../webapp/src/games/tirana-environment/roadSurfaceCore.mjs';
 import {oldTownRacks,marketSettPolygons,MARKET_SETT_ID,MARKET_ACTIVE_APPROACH_LIMIT} from '../webapp/src/games/tirana-neighbourhood/oldTownPublicRealm.mjs';
+const clipping=createRequire(new URL('../webapp/package.json',import.meta.url))('polygon-clipping');
 const area=r=>Math.abs(r.reduce((s,p,i)=>{const q=r[(i+1)%r.length];return s+p[0]*q[1]-p[1]*q[0];},0))*.5;
 const total=polygons=>polygons.reduce((s,p)=>s+area(p[0])-p.slice(1).reduce((s,h)=>s+area(h),0),0);
 
