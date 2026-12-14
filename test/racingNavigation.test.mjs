@@ -90,3 +90,18 @@ test('every live mapped circuit has turn guidance and no wrong-way prompts while
  }
  console.log('Route guidance checked',TRACKS.length,'circuits and',total,'positions');
 });
+
+test('rejoin cue points towards the route from both sides relative to the driver',()=>{
+ const track=box();
+ for(const side of [-1,1]){
+  const off=routeCue(frame(track,43,{x:9*side}));
+  assert.equal(off.kind,'off');
+  assert.equal(off.rotation,45*side);
+  const turned=routeCue(frame(track,43,{x:9*side,yaw:Math.PI/2}));
+  assert.equal(turned.rotation,90+45*side);
+ }
+ const reversed=routeCue(frame(track,43,{velocityYaw:Math.PI,yaw:Math.PI}));
+ assert.equal(reversed.kind,'wrong');
+ assert.equal(Math.abs(reversed.rotation),180);
+ assert.equal(routeCue(frame(track,43,{speed:-7})).rotation,0);
+});

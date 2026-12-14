@@ -76,3 +76,37 @@ test('hard off-axis contact moves lighter chassis farther; a paint rub does not 
   assert.equal(fresh.hop,0);
   assert.equal(fresh.health,100);
 });
+
+test('six pro rivals round the Riza Abazi opening hairpin without a forced retreat',()=>{
+  const route=makeTrack('tirana-riza-abazi');
+  const pack=Array.from({length:6},(_,i)=>createRacer(route,'ai-'+i,'AI '+i,i,true));
+  const options={localTrackRivals:true,localSteeringPolish:true};
+  for(let i=1;i<=15/STEP;i++)stepRace(pack,route,STEP,i*STEP,'pro',options);
+  for(const r of pack){
+    assert.ok(r.recoveryAt<0,r.id+' requested recovery at '+r.recoveryAt);
+    assert.ok(r.progress*route.length>145,r.id+' stalled at '+r.progress*route.length);
+  }
+});
+
+test('ranking stays continuous when reversing past the start and halfway point',()=>{
+  const r=player(),n=track.points.length;
+  Object.assign(r,{index:1,lap:1,gates:1,nextGate:1,progress:0});
+  for(let i=n;i>=Math.floor(n*.42);i--){
+    const p=track.points[i%n],before=r.progress;
+    Object.assign(r,{x:p.x,z:p.z,yaw:p.yaw,velocityYaw:p.yaw});
+    stepRacer(r,{},track,STEP,10+(n-i)*STEP);
+    assert.ok(Math.abs(r.progress-before)<.05,'projection jumped at '+i);
+  }
+  assert.ok(r.progress<-.45);
+  assert.equal(r.gates,1);
+  assert.equal(r.lap,1);
+});
+
+test('the finish line is exactly three laps from the starting line',()=>{
+  const r=player(),n=track.points.length,p=track.points[1];
+  Object.assign(r,{index:n-2,lap:3,gates:12,nextGate:0,progress:2.99,x:p.x,z:p.z,yaw:p.yaw,velocityYaw:p.yaw});
+  stepRacer(r,{},track,STEP,180);
+  assert.ok(r.finished);
+  assert.equal(r.progress,3);
+  assert.equal(r.gates,13);
+});

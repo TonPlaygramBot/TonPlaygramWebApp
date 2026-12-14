@@ -72,3 +72,18 @@ is preserved.
 On a phone, check a time trial, a six-kart race, driver/chase camera switching,
 two-thumb gas/steering/drift input, sound mute/pause/resume, and replay against
 the saved ghost before merging to the deployment branch.
+
+## Recovery and race positions
+
+The route arrow points back onto the current road when the kart leaves the track.
+When reversing, it shows the legal heading relative to the driver. Street Career
+shows the distance to the closest active rival ahead or behind. A long reversal
+across the line now keeps the timing tower on the same continuous distance
+scale, with the finish exactly three laps from the start. A recovery checks
+track hazards at the destination and clears stale AI passing intentions.
+
+Run `node test/racingPackPace.benchmark.mjs` to replay the opening lap on every
+live circuit with six pro drivers and local steering enabled. Append circuit IDs
+to restrict the run. Each line reports lap times, forced recoveries, the longest
+time between two-metre advances and total kart ticks in wall contact. All
+times use the simulation clock. This replay measures race behaviour. FPS requires a separate rendering test.

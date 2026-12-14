@@ -7,6 +7,7 @@ import {RouteReadout} from './RouteReadout';
 import {formatTime} from './raceClock';
 import {boostPads} from './arcadeRules.mjs';
 import type {Frame} from './renderer';
+import type {RivalInterval} from './raceTelemetry.mjs';
 import type {Track} from './simulation.mjs';
 
 export const stages=careerStages(CAREER_COURSES);
@@ -87,7 +88,10 @@ export function CareerLeague({selected:s,profile,ready,select,start}:Props){
 }
 
 export function CareerInRace({stage,frame}: {stage:StreetStage;frame:Frame|null}){
-  const opponent=frame?.rivals?.find(r=>!r.player&&!r.finished);
+  let opponent:RivalInterval|undefined;
+  for(const rival of frame?.rivals??[]){
+    if(!rival.player&&!rival.finished&&(!opponent||rival.meters<opponent.meters))opponent=rival;
+  }
   const {met,amount}=challengeProgress(stage,frame?.telemetry);
   const {goal,unit,label}=stage.challenge;
   const value=met?'✓':goal>1?Math.floor(amount)+' / '+goal:unit==='s'?amount.toFixed(1)+' s':'';
@@ -103,7 +107,7 @@ export function CareerInRace({stage,frame}: {stage:StreetStage;frame:Frame|null}
 export function RecoverButton({frame,recover}:{frame:Frame|null;recover:()=>void}){
   const me=frame?.racers?.find(r=>r.id===frame?.playerId);
   const wait=me&&frame?recoveryWait(me,frame.time):0;
-  return <button className="sc-recover" aria-label="Recover kart" disabled={!me||!!frame?.countdown||wait>0||me.retired} onClick={recover}>
+  return <button className="sc-recover" aria-label="Recover kart" disabled={!me||!!frame?.countdown||wait>0||me.retired||me.disconnected||me.finished||!!me.waterRecovery} onClick={recover}>
     {wait>0?Math.ceil(wait)+'s':'Recover'}
   </button>;
 }

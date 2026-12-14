@@ -12,7 +12,7 @@ export function aiRecoveryPose(r,near,track,racers){
   for(const lane of [(r.slot%2?1:-1)*room,0,(r.slot%2?-1:1)*room]){
    const x=point.x-Math.cos(point.yaw)*lane,z=point.z+Math.sin(point.yaw)*lane;
    if(racers.some(o=>o!==r&&!o.finished&&!o.disconnected&&Math.hypot(o.x-x,o.z-z)<((r.bodyLength||KART_LENGTH)+(o.bodyLength||KART_LENGTH))*.5+1))continue;
-   return {x,z,yaw:point.yaw,index:point.index};
+   return {x,z,yaw:point.yaw,index:point.index,lane};
   }
  }
  return null;
@@ -104,6 +104,19 @@ export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=tr
   // Prediction reserves nitro; only an occupied lane can command a full stop.
   // Treating a possible cut-in as a stopped obstacle deadlocks tight hairpins.
   if(Math.abs(o.lane-current)>=o.width)continue;
+  // In a tight hairpin the road tangent can already point back along the
+  // entry queue. A stationary kart behind the rear bumper may then project
+  // just ahead into our *intended* lane. Keep its lane reserved, but let the
+  // front kart creep through the clear exit instead of deadlocking the pack.
+  if(Math.abs(r.speed)<5&&Math.abs(o.other.speed)<3&&free<1.1&&Math.abs(o.lane-near.lane)>o.width){
+   const alongBody=(o.other.x-r.x)*Math.sin(r.yaw)+(o.other.z-r.z)*Math.cos(r.yaw);
+   if(alongBody < -o.gap-.25 && !traffic.some(front=>front.ahead>0&&front.ahead<front.gap+2&&
+       Math.abs(front.lane-near.lane)<front.width)){
+    speedLimit=Math.min(speedLimit,4);
+    lane=clamp(near.lane,-room,room);commit=time;
+    continue;
+   }
+  }
   if(free<closing*.5+closing*closing/48+1.5){
    speedLimit=Math.min(speedLimit,Math.max(0,o.other.speed)+Math.max(0,free-1)*.65);
    if(free<1.1)blocked=true;

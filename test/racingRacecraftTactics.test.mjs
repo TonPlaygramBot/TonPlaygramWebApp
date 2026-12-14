@@ -57,3 +57,22 @@ test('holds the clear lane until a slower rival on the preferred line is safely 
  assert.equal(planRacecraft(me,road,[me,slower],2).lane,1.6);
  assert.equal(planRacecraft(me,road,[me,{...slower,z:-8}],3).lane,-.65);
 });
+
+test('hairpin queue releases the leading kart only if its actual path is clear',()=>{
+ const me={...racer('me',0,0,0),yaw:1.4,aiLane:1.75,aiPassUntil:9,aiPassLane:1.75};
+ const road={...near,lane:-.79};
+ const queue=racer('rear',-4.2,.11,0);
+ const plan=planRacecraft(me,road,[me,queue],1);
+ assert.equal(plan.blocked,false);
+ assert.equal(plan.boostSafe,false);
+ assert.equal(plan.lane,road.lane);
+ assert.equal(plan.aiPassUntil,1);
+ assert.ok(plan.speedLimit>0&&plan.speedLimit<=4);
+ const facingQueue=planRacecraft({...me,yaw:-1.4},road,[queue],1);
+ assert.ok(facingQueue.blocked);
+ const occupied=planRacecraft(me,road,[queue,racer('block',-1.45,2,0)],1);
+ assert.ok(occupied.blocked);
+ assert.equal(occupied.speedLimit,0);
+ const inFront=planRacecraft(me,road,[queue,racer('front',0,2,0)],1);
+ assert.ok(inFront.blocked);
+});
