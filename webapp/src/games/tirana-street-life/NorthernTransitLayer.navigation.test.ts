@@ -358,3 +358,19 @@ test('shelter headers carry simulated time across midnight without uploading the
     expect(text).not.toHaveBeenCalled();
   }finally{layer.dispose();}
 });
+
+test('one raised platform spans partial pavement at the pharmacy and at three road bends',()=>{
+  canvas();
+  const layer=new NorthernTransitLayer();
+  for(const [time,id] of [2619377176,5295609242,5340962800,7798115485].entries()){
+    const row=TRANSIT_SITES.find(r=>r[0]===id)!;
+    const [,x,z]=row;
+    expect(row[10]).toBe(.23);
+    layer.update(time,{x,z},false);
+    if(row[7]){
+      const seat=layer.seats.find(s=>s.id===id)!;
+      expect(seat.y-groundHeight(x,z)).toBeCloseTo(.23+.486);
+    }
+  }
+  layer.dispose();
+});
