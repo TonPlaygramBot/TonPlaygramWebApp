@@ -80,6 +80,20 @@ export function courtTexture(surface: Surface, surround = false) {
 
 /** An original, continuous foothill panorama behind the open stands.
  * Keep it local and unlit, without a reflection panorama or external fetch. */
+// A tall phone can see above the cylindrical skyline in POV. Close the
+// zenith in the same draw, sampling the solid top row instead of wrapping
+// the city onto the ceiling. Keep the side UVs and horizon height intact.
+export function stadiumSkyGeometry() {
+  const geometry=new THREE.CylinderGeometry(72,72,66,80,1,false);
+  const uv=geometry.getAttribute('uv'), normal=geometry.getAttribute('normal');
+  for(let i=0;i<uv.count;i++){
+    if(normal.getY(i)>.99)uv.setXY(i,.5,1);
+  }
+  const bottom=geometry.groups.find(group=>group.materialIndex===2)!;
+  geometry.setDrawRange(0,bottom.start);
+  return geometry;
+}
+
 function horizon() {
   const canvas=document.createElement('canvas');
   canvas.width=2048;canvas.height=512;
@@ -125,7 +139,7 @@ function horizon() {
   }
   const map=new THREE.CanvasTexture(canvas);
   map.colorSpace=THREE.SRGBColorSpace;
-  const hills=new THREE.Mesh(new THREE.CylinderGeometry(72,72,66,80,1,true),
+  const hills=new THREE.Mesh(stadiumSkyGeometry(),
     new THREE.MeshBasicMaterial({map,side:THREE.BackSide,depthWrite:false,toneMapped:false,fog:false}));
   hills.position.y=17;hills.renderOrder=-200;hills.name='Distant foothills';
   return hills;
