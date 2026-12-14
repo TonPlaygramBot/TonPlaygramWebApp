@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {STEP,aiInput,createRacer,stepRace} from './legacySimulation.mjs';
+import {sampleCircuitDistance,cornerSpeedLimit} from './circuitMetrics.mjs';
+
+const options={localTrackRivals:true,localSteeringPolish:true};
+const points=[];
+for(let i=0;i<100;i++)points.push({x:0,z:i,yaw:0});
+for(let i=0;i<100;i++)points.push({x:i,z:100,yaw:Math.PI/2});
+for(let i=0;i<100;i++)points.push({x:100,z:100-i,yaw:Math.PI});
+for(let i=0;i<100;i++)points.push({x:100-i,z:0,yaw:-Math.PI/2});
+const course={id:'test-circuit',width:6.2,length:400,points};
+function driver(id,z,speed=0,x=0){
+ const ai=id==='ai-1';
+ const r=createRacer(course,id,id,ai?1:0,ai,{index:z,x,z,yaw:0});
+ return Object.assign(r,{speed,lap:1,nextGate:1,gates:1,progress:z/400});
+}
+function advance(pack,tick,track=course){
+ stepRace(pack,track,STEP,5+tick*STEP,'pro',options);
+}
+
+test('a committed aim lane is not clearance to boost into the kart ahead',()=>{
+ const me=driver('ai-1',25,12),player=driver('you',35);
+ Object.assign(me,{aiLane:1.9,aiPassLane:1.9,aiPassUntil:6});
+ const control=aiInput(me,course,5,'pro',[me,player],options);
+ assert.equal(control.boost,false);
+ assert.equal(control.brake,true);
+ assert.equal(control.throttle,false);
+ assert.ok(control.steer>0);
+ // The new line is local to circuit rivals. Existing remote policies stay unchanged.
+ const remote={...me,id:'online-bot'};
+ assert.deepEqual(aiInput(remote,course,5,'pro',[remote,player],options),
+   aiInput(remote,course,5,'pro',[remote,player]));
+});
+
+test('a boxed-in driver makes a run-up using the pedals and passes without teleporting or moving the player',()=>{
+ const me=driver('ai-1',25),player=driver('you',29);
+ let lowest=me.z;
+ for(let tick=1;tick<=240;tick++){
+  const {x,z}=me;
+  advance([me,player],tick);
+  assert.ok(Math.hypot(me.x-x,me.z-z)<.65);
+  assert.ok(me.recoveryAt<0);
+  assert.deepEqual([me.gates,me.nextGate,me.lap],[1,1,1]);
+  lowest=Math.min(lowest,me.z);
+ }
+ assert.ok(lowest<22&&lowest>18);
+ assert.ok(me.z>player.z+4);
+ assert.deepEqual([player.x,player.z,player.speed,me.impactId,player.impactId],[0,29,0,0,0]);
+});
+
+test('rear traffic prevents reverse and a new arrival interrupts it before contact',()=>{
+ const me=driver('ai-1',25),player=driver('you',29);
+ const rear=driver('closing',5,24);
+ me.aiStuckTime=1;
+ const choose=()=>aiInput(me,course,5,'pro',[me,player,rear],options);
+ assert.notEqual(choose().reverse,true);
+ advance([me,player],1);
+ assert.ok(me.speed<0);
+ assert.equal(choose().brake,true);
+ advance([me,player,rear],2);
+ assert.equal(me.speed,0);
+ assert.equal(me.reversing,false);
+});
+
+test('the passing side switches for occupied space and stays clear of the closing driver',()=>{
+ const me=driver('ai-1',25,12),player=driver('you',35);
+ const rear=driver('rear',17,24,-2.1);
+ const control=aiInput(me,course,5,'pro',[me,player,rear],options);
+ assert.ok(control.aiPassLane< -1.7);
+ assert.ok(control.steer<0);
+ assert.equal(control.boost,false);
+});
+
+test('when both sides close the driver waits, then passes once the lane opens',()=>{
+ // This section is clear of pickups so that only chassis contacts count.
+ const me=driver('ai-1',50,10),player=driver('you',60);
+ const left=driver('left',60,0,2),right=driver('right',60,0,-2);
+ Object.assign(me,{aiLane:1.9,aiPassLane:1.9,aiPassUntil:6});
+ for(let tick=1;tick<=120;tick++)advance([me,player,left,right],tick);
+ assert.ok(me.speed<1&&me.z<56&&Math.abs(me.x)<.05);
+ assert.ok(me.impactId===0&&player.impactId===0);
+ for(let tick=121;tick<=390;tick++)advance([me,player],tick);
+ assert.ok(me.z>player.z+3&&me.recoveryAt<0);
+ assert.equal(player.z,60);
+});
+
+test('a clear lane on a parallel section, the launch grid and ordinary traffic keep standard planning',()=>{
+ const me=driver('ai-1',25,12),player=driver('you',35);
+ const control=(lead,time=5)=>aiInput(me,course,time,'pro',[me,lead],options);
+ const atLaunch=control(player,0);
+ assert.ok(Math.abs(atLaunch.aiLane)<.3);
+ for(const lead of [{...player,index:212},{...player,groundY:6}]){
+  const ordinary=control(lead);
+  assert.equal(ordinary.aiPassUntil,atLaunch.aiPassUntil+5);
+  assert.equal(ordinary.aiLane,atLaunch.aiLane);
+  assert.equal(ordinary.steer,atLaunch.steer);
+ }
+ assert.deepEqual(control({...player,speed:16}),control({...player,speed:16},0));
+});
+
+// Pick a straight from the actual route geometry for each event. Include
+// ramps, road undulations and boost pads exactly as the race runs them.
+function approach(track){
+ let best=-Infinity,at;
+ for(let i=0;i<track.length;i+=2){
+  const p=sampleCircuitDistance(track,i),width=track.points[p.index].width??track.width;
+  const turn=sampleCircuitDistance(track,i+30).yaw-p.yaw;
+  const score=cornerSpeedLimit(track,p,40)*.25+Math.min(8,width)-Math.abs(Math.sin(turn))*4;
+  if(score>best){at=i;best=score;}
+ }
+ return at;
+}
+
+test('each local rival can clear a stopped driver on every mapped circuit',async()=>{
+ const {TRACKS,makeTrack}=await import('./simulation.mjs');
+ for(const {id} of TRACKS){
+  const track=makeTrack(id),at=approach(track);
+  const start=sampleCircuitDistance(track,at),ahead=sampleCircuitDistance(track,at+10);
+  for(let slot=1;slot<=5;slot++){
+   const me=createRacer(track,'ai-'+slot,'AI',slot,true,start);
+   const player=createRacer(track,'you','Driver',0,false,ahead);
+   me.speed=10;
+   let distance=0;
+   for(let tick=1;tick<180&&distance<=3;tick++){
+    advance([me,player],tick,track);
+    distance=(me.x-ahead.x)*Math.sin(ahead.yaw)+(me.z-ahead.z)*Math.cos(ahead.yaw);
+   }
+   const msg=id+' slot '+slot;
+   assert.ok(distance>3,msg);
+   assert.ok(me.recoveryAt<0,msg);
+   assert.ok(Math.hypot(player.x-ahead.x,player.z-ahead.z)<.02,msg);
+   assert.equal(me.impactId+player.impactId,0,msg);
+  }
+ }
+});
