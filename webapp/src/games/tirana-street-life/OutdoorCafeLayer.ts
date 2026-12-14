@@ -126,7 +126,7 @@ export class OutdoorCafeLayer {
    const pair=close||mid?this.local(site,close):this.distant;
    if(!pair)continue;
    if(close)detailed.add(site);else if(mid)medium.add(site);
-   this.dummy.position.set(site.x,groundHeight(site.x,site.z)+.125,site.z);
+   this.dummy.position.set(site.x,groundHeight(site.x,site.z)+(site.deckLevel??.125),site.z);
    this.dummy.rotation.set(0,site.yaw,0);
    if(!this.decks){
     this.decks=new T.InstancedMesh(cafeDeckGeometry(),this.material,CAP);

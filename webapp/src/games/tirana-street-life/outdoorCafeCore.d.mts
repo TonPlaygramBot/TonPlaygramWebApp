@@ -1,4 +1,4 @@
-export type CafeTerraceSite={id:string;buildingId:string;x:number;z:number;yaw:number;scale:number;radius:number};
+export type CafeTerraceSite={id:string;buildingId:string;x:number;z:number;yaw:number;scale:number;radius:number;deckLevel?:number};
 type Point={x:number;z:number};
 export function sourceTerrace(site:unknown):boolean;
 export function cafeFabric(id:string):number;

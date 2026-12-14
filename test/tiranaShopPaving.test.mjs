@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {SHOP_PAVING} from '../webapp/src/games/tirana-street-life/shopPavingData.mjs';
+import {SHOP_PAVING,SHOP_LANDINGS,SHOP_PLANTERS} from '../webapp/src/games/tirana-street-life/shopPavingData.mjs';
 import {WORLD} from '../webapp/src/games/tiranastreets/shared/world.mjs';
 import {bounds,inside,spatialIndex,distance} from '../webapp/src/games/tirana-city-completion/placementCore.mjs';
 import {CITY_COMPLETION} from '../webapp/src/games/tirana-city-completion/data.mjs';
@@ -41,7 +41,7 @@ test('paving triangles face upward and remain outside roads, parks, water and pa
  ].map(p=>({p}));
  rings.push(...CITY_COMPLETION.greenAreas,...CITY_COMPLETION.parking);
  const masks=spatialIndex(rings,v=>bounds(v.p),32);
- for(const [x,z,,,,,patches] of SHOP_PAVING){
+ for(const [x,z,,,,,patches] of [...SHOP_PAVING,...SHOP_LANDINGS]){
   const near=masks(x,z,15);
   for(const [p,,tris] of patches){
    for(let i=0;i<tris.length;i+=3){
@@ -55,5 +55,50 @@ test('paving triangles face upward and remain outside roads, parks, water and pa
     }
    }
   }
+ }
+});
+
+test('new door landings touch the sill, retain a clear threshold and never duplicate a road joint',()=>{
+ assert.equal(SHOP_PAVING.length,1806);
+ assert.equal(SHOP_LANDINGS.length,898);
+ const keys=new Set(SHOP_PAVING.map(([x,z])=>[x,z].join(',')));
+ for(const [x,z,yaw,depth,slope,raised,patches] of SHOP_LANDINGS){
+  const key=[x,z].join(',');
+  assert.ok(!keys.has(key),key);
+  keys.add(key);
+  assert.ok(depth<=6.2&&depth>=.95&&slope===0&&raised===0);
+  assert.equal(patches.length,1);
+  const [p,holes,tris]=patches[0];
+  assert.ok(p.length>=6&&p.length<=64&&p.length%2===0&&tris.length%3===0&&tris.length>0);
+  assert.ok(tris.every(i=>Number.isInteger(i)&&i>=0&&i<p.length/2));
+  const pts=[];
+  for(let i=0;i<p.length;i+=2){
+   const u=(p[i]*Math.cos(yaw)-p[i+1]*Math.sin(yaw))*.001;
+   const v=(p[i]*Math.sin(yaw)+p[i+1]*Math.cos(yaw))*.001;
+   assert.ok(v>=-.163&&v<=depth+.005&&Number.isFinite(u),key);
+   pts.push([u,v]);
+  }
+  const rings=[0,...holes].map((i,k)=>pts.slice(i,holes[k]));
+  for(const u of [-.32,0,.32])for(const v of [.19,.48,.77])
+   assert.ok(inside(u,v,rings[0],rings.slice(1)),key);
+ }
+});
+
+test('terracotta pots leave the door clear and their support square remains on the assigned landing',()=>{
+ assert.equal(SHOP_PLANTERS.length,330);
+ const seen=new Set();
+ for(const [i,[x,z,yaw,index]] of SHOP_PLANTERS.entries()){
+  assert.ok(!seen.has(index));seen.add(index);
+  const [fx,fz,face,,,,[[p,holes]]]=SHOP_LANDINGS[index];
+  assert.equal(yaw,face);
+  const c=Math.cos(face),s=Math.sin(face),dx=x-fx,dz=z-fz;
+  assert.ok(Math.abs(dx*c-dz*s)>1.61);
+  assert.ok(Math.abs(dx*s+dz*c-.685)<.001);
+  const pts=[];
+  for(let j=0;j<p.length;j+=2)pts.push([p[j]*.001,p[j+1]*.001]);
+  const rings=[0,...holes].map((v,j)=>pts.slice(v,holes[j]));
+  for(const u of [-.285,0,.285])for(const v of [-.285,0,.285])
+   assert.ok(inside(dx+u*c+v*s,dz-u*s+v*c,rings[0],rings.slice(1)));
+  assert.ok(SHOP_PLANTERS.slice(i+1).every(([a,b])=>Math.hypot(a-x,b-z)>.798));
  }
 });
