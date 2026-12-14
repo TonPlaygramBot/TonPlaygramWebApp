@@ -93,3 +93,20 @@ test('a narrow road is labelled once, closed or unnamed ways cannot lend it a na
   assert.deepEqual(place(),place());
   assert.deepEqual(planStreetNames(rows,[],[],()=>false),[]);
 });
+
+test('all street-name sockets clear the bench seats and existing transit kits',async()=>{
+ const {BENCHES}=await import('../webapp/src/games/tirana-neighbourhood/benchSites.mjs');
+ const {TRANSIT_SITES}=await import('../webapp/src/games/tirana-street-life/transitSites.ts');
+ const hardware=spatialIndex([
+  ...BENCHES.map(([id,x,z,,width])=>({id,x,z,r:Math.hypot(width/200,.42)})),
+  ...TRANSIT_SITES.map(([id,x,z,,kind])=>({id,x,z,r:({post:.67,shelter:1.96,rack:1.34})[kind]}))
+ ],p=>[p.x,p.z,p.x,p.z],16);
+ for(const [key,x,z] of posts)for(const p of hardware(x,z,3)){
+  assert.ok(Math.hypot(x-p.x,z-p.z)>p.r+.126,key+' vs '+p.id);
+ }
+ const [,u,v]=posts.find(p=>p[0]==='osm:15461424');
+ const [,x,z]=BENCHES.find(p=>p[0]===11084362200);
+ // The old Mihal Popi / Mustafa Qosja sign was right on the seat.
+ assert.ok(Math.hypot(x+1016.91,z-813.61)<.5);
+ assert.ok(Math.hypot(x-u,z-v)>1.1);
+});

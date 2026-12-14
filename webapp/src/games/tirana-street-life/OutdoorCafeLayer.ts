@@ -2,7 +2,7 @@ import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {cafeFabric,type CafeTerraceSite} from './outdoorCafeCore.mjs';
-import {alignCafeFurniture,cafeCloseGeometry,cafeDeckGeometry,cafeMidGeometry} from './outdoorCafeGeometry';
+import {alignCafeFurniture,coveredCafeGeometry,cafeCloseGeometry,cafeDeckGeometry,cafeMidGeometry} from './outdoorCafeGeometry';
 import {nearbyIndex} from './streetModels.mjs';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import {hash} from '../tirana-city-completion/placementCore.mjs';
@@ -100,6 +100,16 @@ export class OutdoorCafeLayer {
   }).catch(()=>{if(!this.dead)this.group.userData.assetUnavailable=true;});
  }
  time(seconds:number){this.guests?.time(seconds);}
+ // One shared compact set for the few tables tucked under an existing
+ // awning. The same geometry at distance keeps the parasol from popping in.
+ private covered(){
+  let pair=this.detailed.get(6);
+  if(!pair){
+   pair=this.batches(coveredCafeGeometry(),CAP,'sheltered');
+   this.detailed.set(6,pair);
+  }
+  return pair;
+ }
  private local(site:CafeTerraceSite,close:boolean){
   const variant=burgundyShade(site)?1:hash(site.id)%3,key=variant+(close?0:3);
   let pair=this.detailed.get(key);
@@ -126,7 +136,7 @@ export class OutdoorCafeLayer {
    const close=d<closeRange**2&&detailed.size<(battery?2:CLOSE_CAP);
    const mid=d<midRange**2&&medium.size+detailed.size<(battery?5:MID_CAP);
    // Procedural seats remain available during the asynchronous GLB load.
-   const pair=close||mid?this.local(site,close):this.distant;
+   const pair=site.underAwning?this.covered():close||mid?this.local(site,close):this.distant;
    if(!pair)continue;
    if(close)detailed.add(site);else if(mid)medium.add(site);
    this.dummy.position.set(site.x,groundHeight(site.x,site.z)+(site.deckLevel??.125),site.z);

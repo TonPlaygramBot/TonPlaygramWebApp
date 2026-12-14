@@ -1,9 +1,9 @@
 import {WORLD} from '../tiranastreets/shared/world.mjs';
-import {roadSurfaceIndex, generatedPavingRing, clipRingToBounds, type Polygon, type Road} from './roadSurfaceCore.mjs';
+import {roadSurfaceIndex, generatedPavingRing, clipRingToBounds, type BendCaps, type Polygon, type Road} from './roadSurfaceCore.mjs';
 import {PavingMasks, PavingPartition} from './pavingPartition';
 import {cutChannels} from './riverGeometry';
 import {pavementFrame} from './pavementFinish.mjs';
-import {streetSurfaceStyle, streetProjection} from '../tirana-neighbourhood/streetCorridorMaterial.mjs';
+import {streetSurfaceStyle, streetProjection, reviewedSurface} from '../tirana-neighbourhood/streetCorridorMaterial.mjs';
 import {attachedSide} from '../tirana-neighbourhood/sidewalkLevels';
 let index:ReturnType<typeof roadSurfaceIndex>|undefined;
 export function prepareRoadSurfaceIndex(){return index??=roadSurfaceIndex(WORLD.roads);}
@@ -17,13 +17,14 @@ type Surface={
 
 // Preserve both stages of the original road/channel mask before resolving
 // ownership. Order within a level is the same across adjacent cells.
-export function* pavingDonors(cell:Cell,bends:WeakMap<Road,[number,number]>):Generator<Surface|undefined>{
+export function* pavingDonors(cell:Cell,bends:BendCaps):Generator<Surface|undefined>{
   const paths:Surface[]=[],aprons:Surface[]=[];
-  for(const r of cell.roads){
-    const ring=generatedPavingRing(r,bends);
+  for(const road of cell.roads){
+    const ring=generatedPavingRing(road,bends);
     if(ring){
       const clipped=clipRingToBounds(ring,cell.bounds);
       if(clipped.length>=3){
+        const r=reviewedSurface(road);
         const frame=pavementFrame(r),base=streetSurfaceStyle(r,true),projection=streetProjection(r,base);
         for(const dry of cutChannels(clipped))for(const polygon of cutRoads(dry)){
           const first=polygon[0][0];
@@ -43,7 +44,7 @@ export function* pavingDonors(cell:Cell,bends:WeakMap<Road,[number,number]>):Gen
 
 const buildings=new PavingMasks();
 let nextBuilding=0;
-export function* pavingCell(cell:Cell,bends:WeakMap<Road,[number,number]>){
+export function* pavingCell(cell:Cell,bends:BendCaps){
   // Share the static broad phase across both renderers, populate only on
   // demand and leave cancellation-safe checkpoints for the city work queue.
   while(nextBuilding<WORLD.buildings.length){

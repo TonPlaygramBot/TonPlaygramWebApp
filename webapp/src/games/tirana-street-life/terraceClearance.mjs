@@ -25,7 +25,7 @@ export function curbConflict(x,z,radius){
 // inserts centre their door between two fixed display windows.
 export function terraceClearance(stores,arterial,regional){
  const entries=[];
- const fronts=new Map();
+ const fronts=new Map(),awnings=new Map();
  function add(site,offset){
   if(site.kind==='building-sign'||site.kind==='fuel-sign')return;
   const {x,z,yaw}=site;
@@ -35,9 +35,26 @@ export function terraceClearance(stores,arterial,regional){
   entries.push({a:at(.22),b:at(2.65)});
   fronts.set(site.id,site);
  }
- for(const s of regional)add(s,s.width*1.04/4);
+ for(const s of regional){
+  add(s,s.width*1.04/4);
+  if(s.model==='cafe')awnings.set(s.id,1.535); // cafeKitCover, including the rear mount
+ }
  for(const s of arterial)add(s,0);
- for(const s of stores)add(s,s.visualStyle||s.facadeEntrance?0:retailDoor(s).doorX);
+ for(const s of stores){
+  add(s,s.visualStyle||s.facadeEntrance?0:retailDoor(s).doorX);
+  if(!s.shallowMount&&!s.visualStyle&&['cafe','restaurant','bar','pub','fast_food','bakery'].includes(s.kind))
+   awnings.set(s.id,1.175);
+ }
+ // At the wall canopy's 2.58 m lower edge the wider parasol ribs span
+ // about 54 cm from the support. Include clearance for the deck and slope.
+ // A table can keep both of its seats even without a second roof.
+ function underAwning({id,x,z}){
+  const depth=awnings.get(id),f=fronts.get(id);
+  if(!depth||!f)return false;
+  const c=Math.cos(f.yaw),s=Math.sin(f.yaw);
+  const u=Math.abs((x-f.x)*c-(z-f.z)*s),v=(x-f.x)*s+(z-f.z)*c;
+  return v>=0&&Math.hypot(Math.max(0,u-f.width/2),Math.max(0,v-depth))<.75;
+ }
  const nearby=spatialIndex(entries,({a,b})=>[
   Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])
  ],12);
@@ -48,5 +65,5 @@ export function terraceClearance(stores,arterial,regional){
   const f=fronts.get(id);
   return !!f&&f.buildingId===host&&f.x===x&&f.z===z&&f.yaw===yaw;
  }
- return {blocked,matches};
+ return {blocked,matches,underAwning};
 }

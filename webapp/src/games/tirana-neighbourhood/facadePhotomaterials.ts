@@ -11,6 +11,22 @@ export const CITY_FACADE_HILLSIDE_PLASTER = 7;
 export const CITY_FACADE_TODI_STUCCO = 8;
 
 type Tags = Record<string, string | undefined>;
+// Each class fits the spare low nibble of the existing facade byte.
+// The opaque PBR response is a renderer preset, not measured reflectance.
+export const SOURCE_TONE=9,SOURCE_GLASS=10,SOURCE_METAL=11,SOURCE_STONE=12,SOURCE_SHEET=13;
+export function sourceSurfaceClass(b:{neighbourhood?:boolean;tags?:Tags},roof=false){
+ if(!b.neighbourhood||!b.tags)return 0;
+ const material=b.tags[roof?'roof:material':'building:material'];
+ switch(material){
+  case 'glass':return SOURCE_GLASS;
+  case 'metal':case 'steel':return SOURCE_METAL;
+  case 'stone':return SOURCE_STONE;
+  case 'plastic_sheeting':return SOURCE_SHEET;
+ }
+ const colour=b.tags[roof?'roof:colour':'building:colour']?.trim().toLowerCase();
+ return colour&&(/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/.test(colour)||Object.hasOwn(T.Color.NAMES,colour))?SOURCE_TONE:0;
+}
+
 const homes = new Set(['apartments', 'residential', 'house', 'detached', 'terrace', 'semidetached_house', 'villa', 'dormitory']);
 const shops = new Set(['retail', 'commercial', 'office', 'hotel']);
 const nonFinished = new Set(['construction', 'ruins', 'roof', 'shed', 'garage', 'greenhouse']);
@@ -33,7 +49,9 @@ export function cityFacadeClass(tags: Tags = {}): number {
 // exterior style, not a measurement or an OSM building:material assertion.
 const TODI_STUCCO_WAYS=new Set(['548010392','548611500']);
 export function cityBuildingFacadeClass(building:{id?:string|number;tags?:Tags}):number{
- const tags=building.tags??{},base=cityFacadeClass(tags);
+ const tags=building.tags??{};
+ if(tags['building:levels']==='0')return 0;
+ const base=cityFacadeClass(tags);
  return base===6&&TODI_STUCCO_WAYS.has(String(building.id))&&
    tags['addr:street']==='Rruga Todi Shkurti'&&tags['building:levels']==='2'
    ? CITY_FACADE_TODI_STUCCO : base;
@@ -53,7 +71,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   const responseReady = {value: 0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v9';
+  material.customProgramCacheKey = () => oldKey.call(material) + ':civilian-facade-response-bays-v10';
   material.onBeforeCompile = (shader, renderer) => {
     oldCompile.call(material, shader, renderer);
     shader.uniforms.cityFacadeAtlas = atlas;
@@ -66,10 +84,16 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform sampler2D cityFacadeAtlas;\nuniform float cityFacadeAtlasReady;\nuniform sampler2D cityFacadeResponse;\nuniform float cityFacadeResponseReady;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;\n' + upperPaneGLSL + lowRiseReliefGLSL + upperWallReliefGLSL)
       .replace('#include <map_fragment>', `
+        // Keep the standard texture sample and its derivatives coherent.
+        // Only recorded surfaces bypass the shared warm plaster and grain.
+        float sourceFinish = vCityFacade.z;
+        bool taggedExterior = sourceFinish > 8.5;
+        vec3 beforePlaster = diffuseColor.rgb;
         #include <map_fragment>
+        if (taggedExterior) diffuseColor.rgb = beforePlaster;
         // Physical microdetail is independent of the photographic tint atlas.
         // Exclude protected/unclassified surfaces and brick (different source).
-        float responseWeight = vCityFacade.z > 1.5
+        float responseWeight = !taggedExterior && vCityFacade.z > 1.5
           ? cityFacadeResponseReady * (1.0 - smoothstep(30.0, 130.0, length(vViewPosition)))
           : 0.0;
         float concreteResponse = (vCityFacade.z > 2.5 && vCityFacade.z < 3.5) ||
@@ -86,7 +110,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
             (vec2(8.5) + mirroredTile * 239.0) / vec2(512.0,256.0);
           responseTexel = textureGrad(cityFacadeResponse, uvAtlas, atlasDx, atlasDy).rgb;
         }
-        if (vCityFacade.z > 0.5 && cityFacadeAtlasReady > 0.5) {
+        if (!taggedExterior && vCityFacade.z > 0.5 && cityFacadeAtlasReady > 0.5) {
           float c = vCityFacade.z;
           vec2 slot = c < 1.5 ? vec2(0.,1.) : c < 2.5 || c > 5.5 ? vec2(1.,1.) :
             c < 3.5 || c > 4.5 ? vec2(0.,0.) : vec2(1.,0.);
@@ -167,9 +191,19 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
       .replace('#include <roughnessmap_fragment>', `
         #include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, clamp(responseTexel.b, .59, 1.0), responseWeight * .45);
+        if (taggedExterior) {
+          roughnessFactor = abs(sourceFinish-10.)<.5 ? .17 : abs(sourceFinish-11.)<.5 ? .39 :
+                            abs(sourceFinish-12.)<.5 ? .82 : abs(sourceFinish-13.)<.5 ? .57 : .78;
+        }
+      `)
+      .replace('#include <metalnessmap_fragment>', `
+        #include <metalnessmap_fragment>
+        if (taggedExterior) metalnessFactor = abs(sourceFinish-11.)<.5 ? .63 : 0.;
       `)
       .replace('#include <normal_fragment_maps>', `
+        vec3 surfaceNormal = normal;
         #include <normal_fragment_maps>
+        if (taggedExterior) normal = surfaceNormal;
         vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition);
         vec2 uvDx = dFdx(detailUv), uvDy = dFdy(detailUv);
         if (responseWeight > 0.0) {

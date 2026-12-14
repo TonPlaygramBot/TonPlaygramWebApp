@@ -1,3 +1,4 @@
+import {indexPartyWalls,coveredTo,firstExposedRow,type PartyWalls} from './partyWalls.mjs';
 import {buildingSurfaceUV} from '../tirana-environment/buildingSurfaceUV.mjs';
 import {siteFormwork} from './siteFormwork';
 import {upperWallEligible,streetLevelFit,parapetTrim} from './upperWallFinish';
@@ -9,9 +10,9 @@ import {housingProfile} from '../tirana-east/housingCore.mjs';
 import {buildingGround} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
 import {CellWorkQueue} from './cellWorkQueue.mjs';
-import {installFacadePhotomaterials} from './facadePhotomaterials';
+import {sourceSurfaceClass,installFacadePhotomaterials} from './facadePhotomaterials';
 import {appendBuildingShell,shellGeometry} from './buildingShell';
-import {resolveExterior,sourceBuildingColour,windowRows,taggedRoofColour} from './buildingAppearance';
+import {allRoof,resolveExterior,sourceBuildingColour,windowRows,taggedRoofColour} from './buildingAppearance';
 import {gorenjeBalconyParts} from './gorenjeBalconyParts.mjs';
 import {regionalWindowBayDimensions,regionalWindowHeight} from './wallWindows.mjs';
 import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
@@ -34,6 +35,7 @@ export class MappedBuildingCells {
  readonly group=new T.Group();
  private balconyMaterial=new T.MeshStandardMaterial({vertexColors:true,roughness:.82});
  private buckets:Bucket[]=[];
+ private partyWalls:PartyWalls;
  private dedicatedRoots:T.Group[]=[];
  private frame=0;
  private districts:District[]=[];private districtJobs=new CellWorkQueue();
@@ -56,6 +58,7 @@ export class MappedBuildingCells {
    return estimate?{...b,h:estimate.height,visualHeightSource:estimate.source,heightBasis:estimate.basis}:reviewedBuildingHeight(b);
   });
   const mapped=buildings.filter(b=>!DEDICATED_ACCESS_BUILDING_IDS.has(String(b.id)));
+  this.partyWalls=indexPartyWalls(mapped);
   for(const b of buildings)if(DEDICATED_ACCESS_BUILDING_IDS.has(String(b.id))){const accessShell=this.build([b]);accessShell.userData.osmWay=String(b.id);accessShell.name='Accessible mapped shell: '+b.id;this.dedicatedRoots.push(accessShell);this.group.add(accessShell);}
   const map=new Map<string,Bucket>();
   for(const b of mapped){
@@ -93,7 +96,7 @@ export class MappedBuildingCells {
    for(let start=0;start<footprints.length;start+=128){
     const positions:number[]=[],colors:number[]=[],facades=this.photoFacades?[]:undefined,windows=this.photoFacades?[]:undefined;
     for(let i=start;i<Math.min(start+128,footprints.length);i++){
-     appendBuildingShell(footprints[i].building,positions,colors,facades,windows);if((i-start)%8===7)yield;
+     appendBuildingShell(footprints[i].building,positions,colors,facades,windows,this.partyWalls);if((i-start)%8===7)yield;
     }
     const mesh=new T.Mesh(shellGeometry(positions,colors,facades,windows),this.wall);mesh.receiveShadow=true;root.add(mesh);
     if(!d.root){d.root=root;root.visible=this.selectedDistricts.has(d);this.group.add(root);this.districtCache.add(d);}
@@ -141,7 +144,10 @@ export class MappedBuildingCells {
     colors[i*3]=color.r*shade;colors[i*3+1]=color.g*shade;colors[i*3+2]=color.b*shade;
    }
    if(this.photoFacades){
-    geo.setAttribute('cityFacadeClass',new T.Uint8BufferAttribute(new Uint8Array(pos.count),1));
+    const classes=new Uint8Array(pos.count);
+    const side=sourceSurfaceClass(original),top=sourceSurfaceClass(original,true);
+    if(side||top)for(let i=0;i<pos.count;i++)classes[i]=Math.abs(normal.getY(i))>.5?top:side;
+    geo.setAttribute('cityFacadeClass',new T.Uint8BufferAttribute(classes,1));
     geo.setAttribute('cityWindow',new T.Uint16BufferAttribute(new Uint16Array(pos.count*4),4,true));
    }
    geo.setAttribute('color',new T.BufferAttribute(colors,3));shells.push(geo);
@@ -152,7 +158,7 @@ export class MappedBuildingCells {
     const work=siteFormwork(b);if(work)siteParts.push(work);
     continue;
    }
-   if(b.tags?.building==='construction'||b.tags?.construction||
+   if(allRoof(original)||b.tags?.['building:levels']==='0'||b.tags?.building==='construction'||b.tags?.construction||
       b.tags?.building==='roof'||b.tags?.building==='ruins'||b.tags?.building==='bridge')continue;
    // A generic concrete overlay used to hide the source-coloured cap at
    // close range. Keep the cap itself visible for explicitly tagged roofs.
@@ -163,7 +169,7 @@ export class MappedBuildingCells {
    const coping=this.photoFacades && upperWallEligible(original);
    const shapeTag=b.tags?.['roof:shape']||b.roofShape;
    if(!shapeTag||shapeTag==='flat')for(const edge of facadeEdges(b.p)){
-     if(edge.length<1)continue;
+     if(edge.length<1||coveredTo(this.partyWalls.get(edge.a),base)>=original.h-.02)continue;
      if(coping){roofs.push(parapetTrim(edge,b.h));continue;}
      const trim=new T.BoxGeometry(edge.length,.32,.18).rotateY(-Math.atan2(edge.uz,edge.ux)).translate((edge.a[0]+edge.b[0])/2,b.h+.16,(edge.a[1]+edge.b[1])/2).toNonIndexed();
      roofs.push(trim);
@@ -183,7 +189,9 @@ export class MappedBuildingCells {
      trim.setAttribute('color',new T.BufferAttribute(rgb,3));balconyTrim.push(trim);
     }
     const {columns,glassWidth}=regionalWindowBayDimensions(edge.length,character);if(!columns)continue;
-    for(const [floor,row] of storeys.entries())for(let j=0;j<columns;j++){
+    const first=firstExposedRow(storeys,coveredTo(this.partyWalls.get(edge.a),base));
+    for(let floor=first;floor<storeys.length;floor++)for(let j=0;j<columns;j++){
+     const row=storeys[floor];
      const code=street && floor===0 ? streetPaneCode(finish,j) : paneCode(finish,j,floor);
      const u=(j+.5)*edge.length/columns;
      const x=edge.a[0]+edge.ux*u+edge.nx*.055,z=edge.a[1]+edge.uz*u+edge.nz*.055,y=base+row.y,halfW=glassWidth/2,halfH=regionalWindowHeight(row.height,character)/2;
@@ -259,5 +267,17 @@ export class MappedBuildingCells {
    ready:loadedDistricts===this.selectedDistricts.size,radius:SHELL_RADIUS};
  }
  private release(root:T.Group){root.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});root.clear();root.removeFromParent();}
- dispose(){if(this.dead)return;this.dead=true;this.facadeAtlas?.dispose();this.balconyMaterial.dispose();this.districtJobs.dispose();this.jobs.dispose();this.finish.dispose();for(const d of this.districtCache)this.releaseDistrict(d);this.districts=[];this.selectedDistricts.clear();for(const b of this.buckets)if(b.root)this.release(b.root);this.buckets=[];for(const root of this.dedicatedRoots)this.release(root);this.dedicatedRoots=[];this.group.removeFromParent();}
+ dispose(){
+  if(this.dead)return;
+  this.dead=true;
+  this.facadeAtlas?.dispose();this.balconyMaterial.dispose();
+  this.districtJobs.dispose();this.jobs.dispose();this.finish.dispose();
+  for(const d of this.districtCache)this.releaseDistrict(d);
+  this.districts=[];this.selectedDistricts.clear();
+  for(const b of this.buckets)if(b.root)this.release(b.root);
+  this.buckets=[];this.cached.clear();this.selected.clear();this.lookup.clear();
+  this.partyWalls=new WeakMap();
+  for(const root of this.dedicatedRoots)this.release(root);
+  this.dedicatedRoots=[];this.group.removeFromParent();
+ }
 }

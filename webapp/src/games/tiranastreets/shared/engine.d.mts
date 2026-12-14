@@ -172,8 +172,9 @@ export const WORLD: {
   origin: number[];
   bounds: number[];
   roads: {
-    a: number[];
-    b: number[];
+    a: [number,number];
+    b: [number,number];
+    way?: string;
     w: number;
     walk: boolean;
     name: string;
@@ -183,7 +184,8 @@ export const WORLD: {
   }[];
   buildings: {
     id: string;
-    p: number[][];
+    p: [number,number][];
+    tags?: Record<string,string>;
     h: number;
     name: string;
     special: string;

@@ -21,7 +21,7 @@ function taggedFinish(surface,base){
 export function pavementFinish(road,base,right){
  const tags=road.tags;
  if(!tags||road.bridge||road.tunnel||road.cycle||Number(road.layer??tags.layer??0)!==0||
-    tags.covered==='yes'||(base>0&&base<19))return base;
+    tags.covered==='yes'||(base>0&&base<19&&(!road.reviewedSurface||base===18)))return base;
  if(road.walk){
   // A marked crossing, a bicycle lane and a flight of steps each have
   // separate owners. Never reclassify them from the sidewalk underneath.
@@ -36,7 +36,7 @@ export function pavementFinish(road,base,right){
  if(status==='no'||status===(right?'left':'right')){
   return tags.surface==='asphalt'?29:base;
  }
- return taggedFinish(tags['sidewalk:'+side+':surface']??tags['sidewalk:both:surface'],base);
+ return taggedFinish(tags['sidewalk:'+side+':surface']??tags['sidewalk:both:surface']??tags['sidewalk:surface'],base);
 }
 
 export function pavementFrame(road) {

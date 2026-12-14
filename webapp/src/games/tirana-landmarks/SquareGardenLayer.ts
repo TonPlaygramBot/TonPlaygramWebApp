@@ -1,7 +1,8 @@
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { GARDENS } from './squareGarden.mjs';
+import { SquareFlags } from './SquareFlags';
+import { GARDENS, SQUARE_FLAGS } from './squareGarden.mjs';
 
 type Exclusion = (x: number, z: number, radius: number) => boolean;
 type Garden = typeof GARDENS[number];
@@ -92,6 +93,8 @@ export class SquareGardenLayer {
   private readonly zones = new Map<Garden, T.Group>();
   private readonly blocked?: Exclusion;
   private dead = false;
+  private flags?: SquareFlags;
+  private flagsChecked = false;
   private vein?: T.DataTexture;
   private stone?: T.MeshStandardMaterial;
   private trim?: T.MeshStandardMaterial;
@@ -161,12 +164,25 @@ export class SquareGardenLayer {
       const zone = this.zones.get(garden) ?? (near ? this.build(garden) : undefined);
       if (zone) zone.visible = near;
     }
+    // Taller than the garden furniture, the two masts remain visible across the square.
+    const near = Math.hypot(viewer.x, viewer.z + 105) < (battery ? 315 : 490);
+    if (near && !this.flagsChecked) {
+      this.flagsChecked = true;
+      const sites = SQUARE_FLAGS.filter(({x,z}) => !this.blocked?.(x, z, .34));
+      if (sites.length) {
+        this.flags = new SquareFlags(sites);
+        this.group.add(this.flags.group);
+      }
+    }
+    if (this.flags) this.flags.group.visible = near;
   }
 
-  retire() { this.dead = true; this.group.visible = false; }
+  retire() { this.dead = true; this.group.visible = false; this.flags?.retire(); }
 
   dispose() {
     this.retire();
+    this.flags?.dispose();
+    this.flags = undefined;
     this.group.traverse(obj => {
       if (obj instanceof T.InstancedMesh) { obj.geometry.dispose(); obj.dispose(); }
     });

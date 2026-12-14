@@ -2,7 +2,8 @@
 // docs/tirana-central-cycleways.md. Keep the traffic graph and source snapshot intact.
 import {bounds,inside} from '../tirana-city-completion/placementCore.mjs';
 import {pavementFrame} from '../tirana-environment/pavementFinish.mjs';
-import {generatedPavingRing,roadRing} from '../tirana-environment/roadSurfaceCore.mjs';
+import {reviewedSurface} from '../tirana-environment/reviewedSurface.mjs';
+import {generatedPavingRing,roadBendSteps,roadRing} from '../tirana-environment/roadSurfaceCore.mjs';
 import {segmentDistance} from './roadDetailCore.mjs';
 import {BUS_STOPS} from '../tirana-street-life/transitData.mjs';
 import {CITY_COMPLETION} from '../tirana-city-completion/data.mjs';
@@ -28,8 +29,10 @@ const detailed=new Set([way,'way/670005929','way/733619423','way/670005947',
  'way/674375224','way/674375220','way/1056181380','way/459034659','way/727041327']);
 export const detailedPath=s=>(s.district||detailed.has(s.way))&&s.kind==='path'&&s.surface==='asphalt';
 
-const boundsOfRoad=r=>[Math.min(r.a[0],r.b[0])-r.w/2-2,Math.min(r.a[1],r.b[1])-r.w/2-2,
- Math.max(r.a[0],r.b[0])+r.w/2+2,Math.max(r.a[1],r.b[1])+r.w/2+2];
+// A skewed apron corner can project 1.9 m in both directions.
+const apronReach=Math.SQRT2*1.9;
+const boundsOfRoad=r=>[Math.min(r.a[0],r.b[0])-r.w/2-apronReach,Math.min(r.a[1],r.b[1])-r.w/2-apronReach,
+ Math.max(r.a[0],r.b[0])+r.w/2+apronReach,Math.max(r.a[1],r.b[1])+r.w/2+apronReach];
 const area=p=>p.reduce((a,[x,z],i)=>{const b=p[(i+1)%p.length];return a+x*b[1]-z*b[0];},0);
 const visible=p=>p.length>=3&&Math.abs(area(p))>1e-6;
 const lerp=(a,b,t)=>a.map((v,i)=>v+t*(b[i]-v));
@@ -123,13 +126,25 @@ function* cycleIndex(items,box){
  };
 }
 
+// Match the actual raised side even if the way is reversed. Positive
+// normal (first two vertices) is right. The asphalt mask wins at the
+// centre, so a shared midpoint also works on a skewed cap.
+function raisedMask(r,bends){
+ const f=pavementFrame(reviewedSurface(r));
+ if(f?.profile!==1)return null;
+ const ring=generatedPavingRing(r,bends);
+ if(!ring||f.left&&f.right)return ring;
+ const [a,b,c,d]=ring,start=lerp(a,d,.5),end=lerp(b,c,.5);
+ return f.right?[a,b,end,start]:[start,end,c,d];
+}
+
 export function* cycleContext(world,paths,paint,transit=[],cycles=[]){
  const [x0,z0,x1,z1]=bounds(paths.flatMap(p=>p.sections.flatMap(s=>[s.a,s.b])));
  const local=([a,b,c,d])=>c>x0-8&&d>z0-8&&a<x1+8&&b<z1+8;
  const roads=[],buildings=[],crossings=[];
  // Tighten the prefilter to the individual path bounds before allocating
  // apron masks. Work in batches under the common city streaming allowance.
- const near=corridorCells(paths);
+ const near=corridorCells(paths),bends=yield* roadBendSteps(world.roads);
  for(let i=0;i<world.roads.length;i++){
   if(i%512===0)yield;
   const r=world.roads[i];
@@ -139,9 +154,8 @@ export function* cycleContext(world,paths,paint,transit=[],cycles=[]){
     Math.max(r.a[1],r.b[1])<z0-reach||Math.min(r.a[1],r.b[1])>z1+reach)continue;
   const box=boundsOfRoad(r);
   if(!local(box)||!near(box))continue;
-  const f=pavementFrame(r);
-  roads.push({a:r.a,b:r.b,w:r.w,walk:r.walk,tags:r.tags,asphalt:r.walk?null:roadRing(r,r.w+.04,.1),
-   apron:f?.profile===1&&f.left&&f.right?generatedPavingRing(r):null});
+  roads.push({a:r.a,b:r.b,w:r.w,walk:r.walk,tags:r.tags,
+   asphalt:r.walk?null:roadRing(r,r.w+.04,.1,bends),apron:raisedMask(r,bends)});
  }
  for(let i=0;i<world.buildings.length;i++){
   if(i%256===0)yield;
@@ -217,8 +231,16 @@ export function* buildCyclePath(path,context,blocked=()=>false,roadY=.09){
  }
  function emit(p,y){
   if(!visible(p))return;
-  for(let i=2;i<p.length;i++)for(const [x,z,u,v] of [p[0],p[i-1],p[i]]){
-   positions.push(x,y,z);uv.push(u,v/20);
+  for(let i=2;i<p.length;i++){
+   // Coincident cap intersections can duplicate a vertex. A whole clipped
+   // polygon can have area while one triangle of its fan has none.
+   const a=p[0],b=p[i-1],c=p[i];
+   if((b[0]-a[0])*(c[1]-a[1])-(c[0]-a[0])*(b[1]-a[1])>=-1e-9)continue;
+   const f=Math.fround,x0=f(a[0]),z0=f(a[1]);
+   if((f(b[0])-x0)*(f(c[1])-z0)-(f(c[0])-x0)*(f(b[1])-z0)>=0)continue;
+   for(const [x,z,u,v] of [a,b,c]){
+    positions.push(x,y,z);uv.push(u,v/20);
+   }
   }
  }
  for(const [index,s] of path.sections.entries()){
@@ -253,7 +275,7 @@ export function* buildCyclePath(path,context,blocked=()=>false,roadY=.09){
    // cover a crossing. Road masks take precedence over front pavements.
    let pending=[tile];
    for(const key of ['asphalt','apron'])for(const r of roads){
-    if(!pending.length||!r[key]||segmentDistance(x,z,r.a,r.b)>r.w/2+pad+2)continue;
+    if(!pending.length||!r[key]||segmentDistance(x,z,r.a,r.b)>r.w/2+pad+apronReach)continue;
     const outside=[];
     for(const p of pending)emit(claim(p,r[key],outside),key==='asphalt'?roadY+.021:.235);
     pending=outside;

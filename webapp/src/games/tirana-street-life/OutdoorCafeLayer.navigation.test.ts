@@ -217,3 +217,23 @@ it('guests take turns speaking, change wardrobe by venue and respect motion pref
   expect(guests.children[0]).toBe(left);
  }finally{layer.dispose();vi.unstubAllGlobals();}
 });
+
+it('keeps the paired seats under a wall awning without reintroducing a parasol at distance',async()=>{
+ const glb=await originalFurniture();
+ vi.spyOn(GLTFLoader.prototype,'loadAsync').mockResolvedValue(glb);
+ const layer=new OutdoorCafeLayer([{...sites[0],underAwning:true}]);
+ try{
+  layer.update(viewer,false);
+  await Promise.resolve();
+  for(const x of [0,45,80]){
+   layer.update({x,z:0},false);
+   const seats=get(layer,'sheltered · furniture');
+   expect(seats.count).toBe(1);
+   seats.geometry.computeBoundingBox();
+   const box=seats.geometry.boundingBox!;
+   expect(box.max.y).toBeLessThan(1.6);
+   expect(box.max.x-box.min.x).toBeGreaterThan(1.4);
+   expect(total(layer,'close')+total(layer,'mid')+total(layer,'distant')).toBe(0);
+  }
+ }finally{layer.dispose();}
+});

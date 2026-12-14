@@ -1,6 +1,6 @@
 import {reviewedRetailSites} from './reviewedRetailSites.mjs';
 import {finishNineShop,paintNineSign,signSlots} from './NineShopFinish';
-import {nineShops} from './nineShops';
+import {kavajeShops,nineShops} from './nineShops';
 import {ShopAwnings} from './ShopAwnings';
 import {awningPlan,type Cover} from './awningPlan';
 import {ProjectingSigns,projectingSign} from './ProjectingSigns';
@@ -92,7 +92,7 @@ export class StreetLifeLayer {
   // Keep the source registry immutable; only the one shared full renderer
   // mounts the reviewed public façade/terrace interpretations.
   const baseStores=data===STREET_LIFE?reviewedRetailSites(boulevardStorefronts(tradesOnly||labelsOnly?data.storefronts:[...data.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES])):data.storefronts;
-  const stores=data===STREET_LIFE&&!labelsOnly&&!tradesOnly?[...baseStores,...reviewedPetroFrontage(WORLD,baseStores),...nineShops()]:baseStores;
+  const stores=data===STREET_LIFE&&!labelsOnly&&!tradesOnly?[...baseStores,...reviewedPetroFrontage(WORLD,baseStores),...nineShops(),...kavajeShops()]:baseStores;
   if(!labelsOnly&&!tradesOnly&&data===STREET_LIFE){
    const clearCafe=(point:Point,pad:number)=>pointInUrbanBounds(point,pad)&&clearStreetPoint(point,pad);
    const avoidCafe=(x:number,z:number,pad:number)=>data.stops.some(site=>Math.hypot(x-site.x,z-site.z)<pad+1.3)||MAPPED_TREES.some(tree=>Math.hypot(x-tree.x,z-tree.z)<pad+.45);
@@ -132,7 +132,7 @@ export class StreetLifeLayer {
    const paving=this.shopPaving=new ShopPavingLayer(blocked,(x,z)=>
     seating.some(t=>Math.hypot(x-t.x,z-t.z)<t.radius+.32)||
     queue.some(t=>Math.hypot(x-t.x,z-t.z)<1.78));
-   this.outdoorCafes=new OutdoorCafeLayer(seating.map(t=>({...t,deckLevel:paving.support(t)})),true);
+   this.outdoorCafes=new OutdoorCafeLayer(seating.map(t=>({...t,deckLevel:paving.support(t),underAwning:clearance.underAwning(t)})),true);
    this.group.add(this.outdoorCafes.group,this.shopPaving.mesh);
   }
   for(const [key,type] of [['storefronts','storefront'],['stops','stop'],['fuel','fuel'],['advertising','advertising']] as const)

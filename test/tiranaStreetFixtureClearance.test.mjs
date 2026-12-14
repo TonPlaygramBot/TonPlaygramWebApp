@@ -8,6 +8,10 @@ import {CANOPY_CANDIDATES,CANOPY_TREES} from '../webapp/src/games/tirana-street-
 import {keepInferredTree,keepStreetObject} from '../webapp/src/games/tirana-environment/fixturePlacement.mjs';
 import {LAMPS,LAMP_CANDIDATES,LIT_LAMP_IDS,keepStaticFixture} from '../webapp/src/games/tirana-environment/urbanLampRegistry.mjs';
 import {streetPropCandidates,STREET_SOLIDS,STREET_PROPS} from '../webapp/src/games/tiranastreets/shared/streetDressing.mjs';
+import {PUBLIC_RACK_NODES} from '../webapp/scripts/tirana/publicRackNodes.mjs';
+import {walkingClearance} from '../webapp/scripts/tirana/publicRackClearance.mjs';
+import {rackFootprint,KAVAJA_RACK_POINTS} from '../webapp/src/games/tirana-environment/kavajaRacks.mjs';
+import {TRANSIT_SITES} from '../webapp/src/games/tirana-street-life/transitSites.ts';
 import {drivingWorldData} from '../webapp/src/games/kartroyale/roamObstacles.mjs';
 
 const detail={
@@ -40,7 +44,7 @@ test('the light and static kits cannot own the same source post, and estimates y
 });
 
 test('both city layers match the regenerated pedestrian masks, without displacing mapped nodes',t=>{
-  const {code,summary,conflict,visible}=compileStreetClearance();
+  const {code,summary,conflict,visible,racks,walking}=compileStreetClearance();
   t.diagnostic(JSON.stringify(summary));
   assert.equal(code,readFileSync(output,'utf8'),'Run node webapp/scripts/tirana/compileStreetClearance.mjs');
   assert.ok(summary.duplicateNodes>700);
@@ -61,7 +65,23 @@ test('both city layers match the regenerated pedestrian masks, without displacin
   assert.ok(rejected.every(p=>['mapped-tree-row','estimated-area-canopy'].includes(p.zone)));
   assert.ok(CANOPY_TREES.every(keepInferredTree));
   assert.ok(STREET_PROPS.every(keepStreetObject));
-  for(const p of streetPropCandidates().filter(keepStreetObject))assert.equal(conflict(p,p.radius),undefined);
+  for(const p of streetPropCandidates().filter(keepStreetObject)){
+    assert.equal(conflict(p,p.radius),undefined);
+    assert.equal(walking.blocked(p),false);
+  }
+  const originals=new Map(PUBLIC_RACK_NODES.map(r=>[r[0],r]));
+  const owners=new Set([6847572247,...KAVAJA_RACK_POINTS.map(r=>+r[0]),...TRANSIT_SITES.map(r=>r[0])]);
+  assert.ok(racks.length>=40);
+  for(const row of racks){
+    const p=rackFootprint(row);
+    assert.deepEqual(row.slice(0,5),originals.get(row[0]));
+    assert.ok(!owners.has(row[0]));
+    owners.add(row[0]);
+    assert.equal(p.count,Math.ceil(p.capacity/(p.kind==='stands'?2:1)));
+    assert.equal(walking.blocked(p),false);
+    assert.equal(conflict(p,p.radius+.15),undefined);
+    assert.ok(visible.every(lamp=>Math.hypot(p.x-lamp.x,p.z-lamp.z)>p.radius+.3));
+  }
   const blocked=new Set(rejected.map(p=>p.id));
   for (const p of STREET_SOLIDS) assert.ok(!blocked.has(p.id));
   const statuses={};
@@ -85,4 +105,15 @@ test('Racing keeps one physical volume per lit node and no rejected pole or infe
   }
   assert.ok(data.trees.every(keepInferredTree));
   assert.ok(STREET_SOLIDS.filter(p=>p.name==='street_lamp').every(p=>LIT_LAMP_IDS.has(p.id)||keepStaticFixture(p)));
+});
+
+
+test('the 1.2 m path guard uses the rotated box and ignores elevated roads',()=>{
+  const road={a:[-10,0],b:[10,0],w:6};
+  const prop={x:0,z:4.72,halfWidth:1,halfDepth:.37,radius:1.08,yaw:0};
+  const check=walkingClearance([road]).blocked;
+  assert.equal(check(prop),false);
+  assert.equal(check({...prop,yaw:Math.PI/2}),true);
+  assert.equal(check({...prop,halfDepth:.62}),true);
+  assert.equal(walkingClearance([{...road,bridge:true}]).blocked({...prop,halfDepth:.62}),false);
 });

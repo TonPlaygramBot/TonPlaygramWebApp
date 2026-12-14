@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GARDENS, SQUARE_GARDEN_BENCH_IDS, SQUARE_GARDEN_TREES } from '../webapp/src/games/tirana-landmarks/squareGarden.mjs';
+import { projectLocation } from '../webapp/src/games/tirana-landmarks/nativeLocations.mjs';
+import { GARDENS, SQUARE_GARDEN_BENCH_IDS, SQUARE_GARDEN_TREES, SQUARE_FLAGS } from '../webapp/src/games/tirana-landmarks/squareGarden.mjs';
 import { SKENDERBEJ_GREEN_RINGS } from '../webapp/src/games/tirana-environment/skenderbejGardenData.mjs';
 import { keepSquareTree } from '../webapp/src/games/tirana-environment/publicRealmCore.mjs';
 import { insideRing } from '../webapp/src/games/tirana-environment/surfaceCore.mjs';
@@ -64,5 +65,22 @@ test('both gardens follow lawn boundaries without crossing the plaza, paths or O
         }
       }
     }
+  }
+});
+
+test('both national flagpoles retain the mapped anchors clear of paths, buildings, trees and seats', () => {
+  const fixtures = [
+    [10039390126, 41.3290913, 19.8188614, 30],
+    [13137818893, 41.3278078, 19.8187211, 17]
+  ];
+  assert.equal(SQUARE_FLAGS.length, fixtures.length);
+  for (const [id, lat, lon, height] of fixtures) {
+    const site = SQUARE_FLAGS.find(s => s.id === id);
+    assert.equal(site.height, height);
+    const {x,z} = projectLocation(WORLD, lat, lon);
+    assert.ok(Math.hypot(site.x - x, site.z - z) < .01);
+    safe(site.x, site.z, .34);
+    assert.ok(!trees.some(t => Math.hypot(t.x-x,t.z-z) < 1.55));
+    assert.ok(!GARDENS.some(g => g.seats.some(([,px,pz]) => Math.hypot(px-x,pz-z) < 1.66)));
   }
 });

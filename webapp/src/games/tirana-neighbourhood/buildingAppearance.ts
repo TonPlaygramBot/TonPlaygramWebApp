@@ -49,10 +49,15 @@ export function firstWindowHeight(b:any){
 }
 /** Mapped storey counts determine spacing; terrain elevation never eats floors. */
 const noGenericWindows=new Set(['roof','ruins','bridge','shed','greenhouse','garage','construction']);
+export function allRoof(b:any){
+ const rise=Number(b.tags?.['roof:height']??b.roofHeight);
+ return rise>0&&rise>=b.h-(b.minHeight||0);
+}
 export function windowRows(b:any){
  // Keep the entrance tier on the reviewed shop relations clear for street
  // furniture. Never assume a greenhouse or outdoor canopy is a house.
- if(noGenericWindows.has(b.tags?.building)||b.tags?.construction||
+ if(noGenericWindows.has(b.tags?.building)||b.tags?.construction||allRoof(b)||
+    b.tags?.['building:levels']==='0'||b.tags?.['building:material']==='glass'||
     b.tags?.['building:material']==='plastic_sheeting')return [];
  const rows=wallRows(b);
  return b.reviewedCentralRelation ? rows.slice(1) : rows;

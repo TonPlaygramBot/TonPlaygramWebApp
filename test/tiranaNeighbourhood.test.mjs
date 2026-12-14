@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {readSourceArchive} from '../webapp/scripts/tirana/sourceArchive.mjs';
 import {createHash} from 'node:crypto';
 import {gunzipSync} from 'node:zlib';
+import {FOOTPRINTS} from '../webapp/src/games/tirana-city-source/reviewedFootprintData.mjs';
 import {WORLD as core} from '../webapp/src/games/tiranastreets/shared/centralWorld.mjs';
 import {WORLD,collide,lineOfSight,createState,advanceState} from '../webapp/src/games/tiranastreets/shared/engine.mjs';
 import {EAST} from '../webapp/src/games/tirana-east/data.mjs';
@@ -13,12 +14,17 @@ import {buildMapGraph,findMapRoute} from '../webapp/src/games/tiranastreets/map/
 import {facadeEdges} from '../webapp/src/games/tirana-city-source/sourceCore.mjs';
 import {ORIGIN,buildings as fpsBuildings} from '../webapp/src/games/blackwater/shared/layout.mjs';
 
-test('frozen source checksum, complete records and unchanged central metre geometry',()=>{
+test('frozen source checksum, complete records and audited central metre geometry',()=>{
  const archive=readSourceArchive(new URL('../assets-source/tirana-urban/source.osm.json.gz',import.meta.url));
  assert.equal(createHash('sha256').update(archive).digest('hex'),n.source.sha256);
  const raw=JSON.parse(gunzipSync(archive));assert.equal(raw.receipts.length,35);assert.equal(raw.elements.length,580579);
  const ids=new Set(raw.elements.map(e=>`${e.type}/${e.id}`));assert.equal(ids.size,raw.elements.length);
- assert.deepEqual(WORLD.origin,core.origin);assert.deepEqual(WORLD.roads.slice(0,core.roads.length),core.roads);assert.deepEqual(WORLD.buildings.slice(0,core.buildings.length).map(({id,p,holes})=>({id,p,holes})),core.buildings.map(({id,p,holes})=>({id,p,holes}))); // Reviewed façade heights on main can differ from the old central snapshot.
+ assert.deepEqual(WORLD.origin,core.origin);assert.deepEqual(WORLD.roads.slice(0,core.roads.length),core.roads);
+ const reviewed=core.buildings.filter(b=>FOOTPRINTS[b.id]);
+ assert.deepEqual(reviewed.map(b=>b.id),['397522195','519143463','551279504','568911997','576999927','1210631465']);
+ for(const b of reviewed)assert.deepEqual(b.p,FOOTPRINTS[b.id].from,b.id);
+ assert.deepEqual(WORLD.buildings.slice(0,core.buildings.length).map(({id,p,holes})=>({id,p,holes})),
+  core.buildings.map(({id,p,holes})=>({id,p:FOOTPRINTS[id]?.to??p,holes})));
  assert.deepEqual(WORLD.graph.nodes.slice(0,core.graph.nodes.length),core.graph.nodes);assert.deepEqual(WORLD.graph.edges.slice(0,core.graph.edges.length),core.graph.edges);
  assert.equal(n.buildings.length,32568);assert.equal(WORLD.roads.length,99544);assert.equal(WORLD.regionalCoverage.addedBuildings,EAST.buildings.length);
  assert.ok(WORLD.regionalCoverage.provenSeamNodes>100);

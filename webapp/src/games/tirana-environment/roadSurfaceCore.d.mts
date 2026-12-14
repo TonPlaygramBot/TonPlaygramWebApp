@@ -1,7 +1,8 @@
 export type Road = {a:number[];b:number[];w:number;walk?:boolean;bridge?:boolean;tunnel?:boolean;[key:string]:any};
 export type Polygon = number[][][];
-type BendCaps = WeakMap<Road, [number,number]>;
-export function roadBendCaps(roads:Road[]):BendCaps;
+export type BendCaps = WeakMap<Road, [number,number,number?]>;
+export function roadBendSteps(roads:Road[],exclusions?:ReadonlySet<string>):Generator<undefined,BendCaps>;
+export function roadBendCaps(roads:Road[],exclusions?:ReadonlySet<string>):BendCaps;
 export function roadRing(road:Road,width?:number,extension?:number,caps?:BendCaps):number[][]|null;
 export function roadSurfaceIndex(roads:Road[],size?:number,options?:{groundOnly?:boolean;includePaving?:boolean}):(polygon:Polygon)=>Polygon[];
 export function bounds(ring:number[][]):number[];

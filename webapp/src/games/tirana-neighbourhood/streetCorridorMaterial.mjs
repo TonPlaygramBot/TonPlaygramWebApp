@@ -1,3 +1,4 @@
+export {reviewedSurface} from '../tirana-environment/reviewedSurface.mjs';
 // These are authored visual treatments anchored to exact road names in WORLD,
 // not surveyed material claims. See docs/tirana-corridor-appearance.md.
 import {kodraRoadFinish,KODRA_COMPACTED} from './kodraPriftit.mjs';
@@ -77,6 +78,16 @@ export const STREET_FINISH=Object.freeze({
 });
 export function streetSurfaceStyle(road,sidewalk=false) {
  const authored=corridorRoadMaterialId(road,sidewalk);
+ // The compact centre's name-based tint predates the mapped finishes.
+ // A positive material at the exact edge wins on that surface alone.
+ if(road?.reviewedSurface&&(!sidewalk||road.walk)&&authored!==KALAJA_PAVING_ID){
+  if(road.walk&&road.tags.highway==='steps')return STREET_FINISH.steps;
+  const material=road.tags.surface;
+  if(!road.walk&&road.tags.bond==='herringbone')return 22;
+  if(material==='paving_stones'||material==='sett'||material==='cobblestone')return STREET_FINISH.paving;
+  if(material==='concrete'||material==='concrete:plates')return STREET_FINISH.concrete;
+  if(['compacted','gravel','fine_gravel','unpaved','ground','dirt'].includes(material))return STREET_FINISH.compacted;
+ }
  // A generated apron is not evidence of the adjacent carriageway's surface.
  if(authored||!road||road.bridge||road.tunnel||(sidewalk&&!road.walk))return authored;
  const tags=road.tags,highway=road.highway??tags?.highway;
@@ -103,7 +114,7 @@ export function streetSurfaceStyle(road,sidewalk=false) {
  * pedestrian steps it instead counts visual treads along the segment.
  * Nothing changes the heightfield, collisions or the source way. */
 export function streetProjection(r,style) {
- const steps=style===STREET_FINISH.steps;
+ const steps=!!r.walk&&style===STREET_FINISH.steps;
  if(r.bridge||r.walk&&!steps)return;
  const dx=r.b[0]-r.a[0],dz=r.b[1]-r.a[1],length=Math.hypot(dx,dz);
  if(!(length>=.01&&r.w>0))return;
