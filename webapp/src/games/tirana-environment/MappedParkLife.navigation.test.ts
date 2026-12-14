@@ -1,3 +1,4 @@
+import {TRANSIT_SITES} from '../tirana-street-life/transitSites';
 import {expect,it} from 'vitest';
 import * as T from 'three';
 import {MappedParkLife} from './MappedParkLife';
@@ -62,4 +63,18 @@ it('does not let a crossing race ribbon cut through the edge of a playground',()
   expect(layer.sites.some(s=>s.x===x&&s.z===z)).toBe(false);
   expect(layer.sites.length).toBeGreaterThan(0);
   layer.dispose();
+});
+
+it('keeps rotating grass off the fixing beds at Rinia and across mapped transit sites',()=>{
+  let racks=0;
+  for(const [,x,z,yaw,kind] of TRANSIT_SITES){
+    if(kind==='post')continue;
+    if(kind==='rack')racks++;
+    const dx=kind==='rack'?.94:1.768, dz=kind==='rack'?.902:.75;
+    for(const a of [-dx,dx])for(const b of [-dz,dz]){
+      expect(overParkApron(x+a*Math.cos(yaw)+b*Math.sin(yaw),
+        z+b*Math.cos(yaw)-a*Math.sin(yaw),.33)).toBe(true);
+    }
+  }
+  expect(racks).toBe(131);
 });

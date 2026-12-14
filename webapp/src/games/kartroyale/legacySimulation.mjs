@@ -259,10 +259,18 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
   const localCircuit=options?.localTrackRivals===true&&!options?.localBattleRivals;
   const pace=role&&localCircuit&&difficulty==='pro'?rivalPace(track,n,r,role):null;
   const tactics=planRacecraft(r,{...n,width:n.width??track.width},racers,time,rivalDefensiveSide(role,track,n,r.speed),
-    !localCircuit||rivalMayStartPass(role,track,n,r.speed),localCircuit&&role==='sprinter',pace?.lane);
+    !localCircuit||rivalMayStartPass(role,track,n,r.speed),localCircuit&&role==='sprinter',pace?.lane,
+    role&&localCircuit?track:undefined);
   const {lane,blocked}=tactics;
-  const aiLane = (r.aiLane ?? n.lane) + (lane - (r.aiLane ?? n.lane)) * .055;
-  const turn = wrapAngle(
+  // Check again each tick. A new arrival or the lead driver pulling away
+  // cancels backing up and brakes to a stop before steering resumes.
+  if(localCircuit&&role&&(tactics.reverse||r.speed<0)){
+    return {aiLane:n.lane,aiPassLane:tactics.aiPassLane,aiPassUntil:tactics.aiPassUntil,
+      throttle:false,brake:!tactics.reverse,reverse:!!tactics.reverse,steer:0,drift:false,boost:false};
+  }
+  // Shorter look-ahead and yaw damping line the wheels up on a narrow pass.
+  const aiLane = tactics.slowPass?lane:(r.aiLane ?? n.lane) + (lane - (r.aiLane ?? n.lane)) * .055;
+  const turn = tactics.slowPass?wrapAngle(n.yaw-r.yaw-Math.atan2(lane-n.lane,2.1+r.speed*.24)-r.yawRate*.16):wrapAngle(
     Math.atan2(
       p.x - Math.cos(p.yaw) * aiLane - r.x,
       p.z + Math.sin(p.yaw) * aiLane - r.z
@@ -289,7 +297,7 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
     aiLane, aiPassLane:tactics.aiPassLane, aiPassUntil:tactics.aiPassUntil,
     recover:!!recovery, aiRecovery:recovery,
     throttle: accelerating,
-    steer: clamp(-turn * (cornerCorrection?2.75:3.6), -1, 1),
+    steer: clamp(-turn * (tactics.slowPass?5:cornerCorrection?2.75:3.6), -1, 1),
     brake: braking,
     drift: difficulty === 'pro' && !braking && safeSpeed > 28 && (n.width ?? track.width) > 12 &&
       r.speed > 12 && r.speed < 27 && Math.abs(turn) > .06 && Math.abs(turn) < .16,

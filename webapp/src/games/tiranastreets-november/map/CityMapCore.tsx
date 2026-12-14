@@ -1,3 +1,4 @@
+import {BusOptions} from '../../tiranastreets/map/BusOptions';
 import {MapRoute} from '../../tiranastreets/map/MapRoute';
 import {useMapViewport} from '../../tiranastreets/map/useMapViewport';
 import {retiredShopPlace} from '../../tirana-street-life/reviewedRetailSites.mjs';
@@ -198,6 +199,8 @@ function ExplorerMap(props:Props) {
       <div><strong>{activeStreet.name}</strong><small>Tap the blue line to move your pin.</small></div>
       {onDestination&&player&&selected.available!==false&&<button disabled={!selected.name.trim()} onClick={()=>onDestination(selected)}>Route</button>}
     </div>}
+    {selected&&player&&<BusOptions key={selected.id+'@'+selected.x+','+selected.z}
+      player={player} target={selected} select={select} routeTo={onDestination}/>}
     {layer==='relief'&&<TerrainCredit/>}
     {layer==='satellite'&&<SatelliteCredit failed={imageryError}/>}
     {tab==='nearby'&&<section className="ts-map-nearby" aria-label="Nearby services">

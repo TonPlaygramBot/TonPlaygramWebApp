@@ -1,9 +1,12 @@
+import { finish, transitFinish } from './TransitFinish';
 import type {PublicSeat} from './SeatedResidents';
 import * as T from 'three';
+import { bicycleFinish, cityBicycleGeometry } from './CityBicycle';
 import { ShelterClock } from './shelterClock';
 import { ACCESSIBLE_PLATFORMS, DESTINATIONS, ONWARD, PLATFORMS, STOP_NAMES } from './transitBoards.mjs';
 import { drawDiagram } from './transitDiagram';
 import { TaxiRankLayer } from './TaxiRankLayer';
+import { topAt, type PavingSource } from '../tirana-neighbourhood/raisedPaving';
 import { groundHeight } from '../tirana-east/terrainCore.mjs';
 import { nearbyIndex } from './streetModels.mjs';
 import { LINE_COLOURS, TRANSIT_SITES, type SiteRow } from './transitSites';
@@ -146,15 +149,20 @@ export class NorthernTransitLayer {
     depthWrite: false, roughness: .25, metalness: .17 });
   private print = new T.MeshStandardMaterial({ roughness: .65, emissive: 0xffffff, emissiveIntensity: .08 });
   private boxes = this.batch('Frames, seats and posts', new T.BoxGeometry(), this.matte, signLimit*96);
+  private surfaces = transitFinish(this.boxes,this.matte);
   private panes = this.batch('Shelter glazing', new T.BoxGeometry(), this.glazing, signLimit * 4);
   private rods = this.batch('Cycle stands and frames', new T.CylinderGeometry(1, 1, 1, 6), this.matte, 512);
-  private tyres = this.batch('Bicycle wheels', new T.TorusGeometry(.328, .025, 6, 24), this.matte, rackLimit * 2);
+  private enamel = bicycleFinish();
+  private bikes = this.batch('Parked city bicycles', cityBicycleGeometry(), this.enamel, rackLimit * 2);
   private panels = this.batch('Mapped stops and line references', new T.PlaneGeometry(), this.print, signLimit*4);
-  private batches = [this.boxes, this.panes, this.rods, this.tyres, this.panels];
+  private batches = [this.boxes, this.panes, this.rods, this.bikes, this.panels];
   private texture?: T.CanvasTexture;
   private labels: number[] = [];
   readonly seats:PublicSeat[]=[];
   private last = -Infinity;
+  private lastX = 0;
+  private lastZ = 0;
+  private lastBattery = false;
   private dead = false;
   private frame = new T.Matrix4();
   private dummy = new T.Object3D();
@@ -162,7 +170,7 @@ export class NorthernTransitLayer {
   private axis = new T.Vector3(0, 1, 0);
   private dir = new T.Vector3();
 
-  constructor(blocked?: Blocked) {
+  constructor(blocked?: Blocked, private readonly paving?:PavingSource) {
     this.taxis = new TaxiRankLayer(blocked);
     this.group.add(this.taxis.group);
     const bus: Site[] = [], racks: Site[] = [];
@@ -254,7 +262,8 @@ export class NorthernTransitLayer {
     if (color !== undefined) mesh.setColorAt(mesh.count, this.color.setHex(color));
     mesh.count++;
   }
-  private box(color: number, x: number, y: number, z: number, w: number, h: number, d: number, mesh = this.boxes) {
+  private box(color: number, x: number, y: number, z: number, w: number, h: number, d: number, mesh = this.boxes, surface:number=finish.plain) {
+    if(mesh===this.boxes)this.surfaces.tags.setX(mesh.count,surface);
     this.dummy.position.set(x,y,z); this.dummy.quaternion.identity(); this.dummy.scale.set(w,h,d);
     this.put(mesh, mesh === this.boxes ? color : undefined);
   }
@@ -309,7 +318,7 @@ export class NorthernTransitLayer {
     // A narrow verge can end between the shelter and the separate footway.
     // Keep the seat and feet on one plinth, inside the existing roof envelope.
     const floor=row[10]-.045, top=floor+.012;
-    this.box(0x77736b,0,(top-.055)/2,0,3.536,top+.055,1.50);
+    this.box(0x77736b,0,(top-.055)/2,0,3.536,top+.055,1.50,this.boxes,finish.deck);
     if(detail)for(const seam of [-1,0,1])
       this.box(0x4e5050,.884*seam,top+.001,0,.009,.002,1.49);
     for (const side of [-1,1]) {
@@ -376,12 +385,12 @@ export class NorthernTransitLayer {
           this.rod(ink,.019,x,y+.228,-.19,x,y+.228,-.55);
         }
       }
-      for (let i=0;i<4;i++) this.box(i%2?0x996240:0xb47b50,0,y,-.52+i*.113,2.24,.052,.098);
-      for (const offset of [.19,.322]) this.box(0xa9744c,0,y+offset,-.57,2.24,.11,.045);
+      for (let i=0;i<4;i++) this.box(i%2?0x996240:0xb47b50,0,y,-.52+i*.113,2.24,.052,.098,this.boxes,finish.slat);
+      for (const offset of [.19,.322]) this.box(0xa9744c,0,y+offset,-.57,2.24,.11,.045,this.boxes,finish.slat);
     }
     if(data?.[2]){
       // Keep the receptacle inside the surveyed shelter envelope.
-      this.box(ink,1.401,floor+.385,-.036,.356,.768,.401);
+      this.box(ink,1.401,floor+.385,-.036,.356,.768,.401,this.boxes,finish.bin);
       this.box(trim,1.401,floor+.731,-.036,.378,.07,.424);
       this.box(0x131c22,1.401,floor+.772,-.036,.286,.018,.304);
       if(detail)for(let i=-2;i<=2;i++)this.box(0x5f7479,1.401+i*.061,floor+.38,.169,.028,.54,.012);
@@ -394,45 +403,64 @@ export class NorthernTransitLayer {
     this.dummy.quaternion.setFromUnitVectors(this.axis, this.dir.normalize());
     this.put(this.rods,color);
   }
-  private rack(row: SiteRow, detailed: boolean) {
+  private rack(row: SiteRow, distance: number, battery: boolean) {
     const count = Math.min(3,Math.ceil(Number(row[6])/2));
-    for (let i=0;i<count;i++) {
-      const z = (i - Math.floor(count/2)) * .61;
-      for (const x of [-.366,.366]) this.rod(stainless,.025,x,-.22,z,x,.78,z);
-      this.rod(stainless,.025,-.381,.775,z,.381,.775,z);
-    }
-    if (!detailed) return;
-    const z=.14, frame=[0x236982,0xbb5733,0x387263,0xc19234][row[0]%4];
-    for (const x of [-.53,.53]) {
-      this.dummy.position.set(x,.353,z); this.dummy.quaternion.identity(); this.dummy.scale.setScalar(1);
-      this.put(this.tyres,0x202426);
-      for (let i=0;i<6;i++) {
-        const a=i*Math.PI/6,dx=.314*Math.cos(a),dy=.314*Math.sin(a);
-        this.rod(stainless,.005,x-dx,.353-dy,z,x+dx,.353+dy,z);
+    const detailed = distance < (battery ? 34 : 62);
+    if (count<1) return;
+    // The two wheel contacts can straddle a clipped walk, even if the OSM
+    // centre is on the lower path. Sample the attached paving shared with
+    // the walking camera, including the neighbouring cell at tile edges.
+    const frame=this.frame.elements, fallback=frame[13];
+    let floor=fallback;
+    if (this.paving) for (let i=0;i<count;i++) {
+      const offset=(i-Math.floor(count/2))*.61+.18;
+      for (const dx of [-.53,.53]) {
+        const u=frame[12]+frame[0]*dx+frame[8]*offset;
+        const v=frame[14]+frame[2]*dx+frame[10]*offset;
+        const g=this.paving.raisedPavingAt(u,v);
+        if(g) floor=Math.max(floor,Math.min(fallback+.16,topAt(g,u,v)));
       }
     }
-    this.rod(frame,.021,-.53,.353,z,-.18,.793,z);
-    this.rod(frame,.018,-.53,.353,z,-.054,.326,z);
-    this.rod(frame,.021,-.18,.793,z,-.054,.326,z);
-    this.rod(frame,.022,-.18,.793,z,.381,.779,z);
-    this.rod(frame,.025,-.054,.326,z,.381,.779,z);
-    this.rod(frame,.019,.53,.353,z,.38,.814,z);
-    this.rod(stainless,.018,.38,.814,z,.331,.997,z);
-    this.rod(ink,.019,.331,.997,z-.236,.331,.997,z+.236);
-    this.rod(stainless,.018,-.18,.793,z,-.222,.934,z);
-    this.rod(ink,.065,-.054,.326,z-.05,-.054,.326,z+.05);
-    for (const k of [-1,1]) {
-      this.rod(stainless,.012,-.054,.326,z+.054*k,-.054+.14*k,.326-.057*k,z+.054*k);
-      this.box(ink,-.054+.14*k,.326-.057*k,z+.097*k,.067,.021,.096);
+    frame[13]=floor+.008;
+    // One level fixing bed. Recess its bottom below the lower path so
+    // neither the tyres nor the steel anchors float across the level change.
+    this.box(0x89877f,0,-.14,count===2?-.305:0,1.88,.28,count*.61-.026,this.boxes,finish.bed);
+
+    for (let i=0;i<count;i++) {
+      const z = (i - Math.floor(count/2)) * .61;
+      if (!detailed) {
+        for (const x of [-.366,.366]) this.rod(stainless,.025,x,-.22,z,x,.78,z);
+        this.rod(stainless,.025,-.381,.775,z,.381,.775,z);
+        continue;
+      }
+      for (const k of [-1,1]) {
+        const x=k*.366;
+        this.rod(stainless,.025,x,-.22,z,x,.707,z);
+        this.rod(stainless,.025,x,.692,z,.341*k,.759,z);
+        this.rod(stainless,.025,.351*k,.748,z,.283*k,.775,z);
+        this.rod(0x373f46,.068,x,-.01,z,x,.021,z);
+        this.rod(0xf4eddb,.026,x,.54,z,x,.603,z);
+      }
+      this.rod(stainless,.025,-.296,.775,z,.296,.775,z);
     }
-    this.rod(ink,.009,-.53,.39,z+.037,-.054,.381,z+.037);
-    this.rod(ink,.009,-.53,.323,z+.037,-.054,.269,z+.037);
-    this.box(0x402e24,-.222,.934,z,.228,.051,.138);
-    this.box(0xb03329,-.57,.69,z,.044,.064,.053);
+    if (!detailed) return;
+    // These are scenery, not live occupancy. Leave space for the handlebars
+    // and pedal travel on either side of the post, inside the surveyed slot.
+    const palette=[0x177589,0xd24e32,0x276752,0xd49724,0x4566ae,0x96364b];
+    const occupied = count===3 && !battery && distance<36 ? 2 : 1;
+    for(let i=0;i<occupied;i++) {
+      this.dummy.position.set(0,0,.18-i*.61);
+      this.dummy.rotation.set(0, (row[0]+i)%2 ? Math.PI : 0,0);
+      this.dummy.scale.setScalar(1);
+      this.put(this.bikes,palette[(row[0]+i*5)%palette.length]);
+    }
   }
 
   update(seconds: number, viewer?: Point | null, battery = false) {
-    if (this.dead || !viewer || (seconds >= this.last && seconds - this.last < .2)) return;
+    if (this.dead || !viewer) return;
+    if (battery===this.lastBattery && seconds>=this.last && seconds-this.last<.2 &&
+        Math.hypot(viewer.x-this.lastX,viewer.z-this.lastZ)<8) return;
+    this.lastX=viewer.x; this.lastZ=viewer.z; this.lastBattery=battery;
     this.last = seconds;
     this.taxis.update(viewer, battery);
     for (const mesh of this.batches) mesh.count = 0;
@@ -450,10 +478,15 @@ export class NorthernTransitLayer {
         this.seats.push({id:row[0],x:x-.35*Math.sin(yaw),y:this.frame.elements[13]+row[10]-.045+.486,
           z:z-.35*Math.cos(yaw),yaw,shelter:true});
       }
-      if (rack) this.rack(row,Math.hypot(viewer.x-x,viewer.z-z)<(battery?34:62));
+      if (rack) this.rack(row,Math.hypot(viewer.x-x,viewer.z-z),battery);
       else this.stop(row,slots[slot++],Math.hypot(viewer.x-x,viewer.z-z)<(battery?34:62));
     }
     this.panels.geometry.getAttribute('panelRect').needsUpdate=true;
+    this.surfaces.tags.clearUpdateRanges();
+    if(this.boxes.count){
+      this.surfaces.tags.addUpdateRange(0,this.boxes.count);
+      this.surfaces.tags.needsUpdate=true;
+    }
     this.boxes.castShadow=!battery;
     for (const mesh of this.batches) {
       mesh.visible = !!mesh.count;
@@ -467,7 +500,7 @@ export class NorthernTransitLayer {
     if(!this.group.children.length)return;
     this.retire(); this.taxis.dispose(); this.group.removeFromParent();
     for (const mesh of this.batches) { mesh.geometry.dispose(); mesh.dispose(); }
-    this.glazing.dispose(); this.print.dispose(); this.matte.dispose(); this.texture?.dispose();
+    this.surfaces.material.dispose(); this.enamel.dispose(); this.glazing.dispose(); this.print.dispose(); this.matte.dispose(); this.texture?.dispose();
     this.group.clear();
   }
 }

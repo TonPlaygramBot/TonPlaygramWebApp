@@ -117,3 +117,5 @@
 @media(max-width:360px){.rr-remake .kr-lobby-layout{padding-left:10px;padding-right:10px}.rr-stats{gap:6px}.rr-remake .kr-swatches button{width:32px}.rr-touch-controls{left:10px;right:10px}.rr-steering button{width:56px}.rr-drift{width:96px}.rr-speed{left:53%;font-size:25px}.rr-feedback{left:65px;right:65px}.rr-remake .kr-header{padding-left:12px;padding-right:12px}.rr-remake .kr-brand>span:nth-child(2){font-size:10px}.rr-kart-title h2{font-size:21px}}
 @media(prefers-reduced-motion:reduce){.rr-remake *{animation:none!important;transition:none!important}}
 .rr-recover{position:absolute;right:16px;top:168px;width:44px;height:44px;display:grid;place-items:center;border-radius:50%;background:#14202cba}
+.rr-lap .rr-drift-hint{white-space:nowrap;color:#ffe4a8;letter-spacing:.3px}
+.rr-lap .rr-drift-hint[data-gain="true"]{color:#c6ff7e}

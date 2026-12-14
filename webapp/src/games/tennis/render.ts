@@ -19,7 +19,7 @@ import {
   CONTACT_RADIUS
 } from './engine';
 import { reviewBall, CENTRE_LINE_HALF } from '../../../../shared/tennis/court';
-import { playerCamera, fingerDirection, tapPlacement, type CameraView } from './camera';
+import { BallProjection, playerCamera, fingerDirection, tapPlacement, type CameraView } from './camera';
 import { drillTarget } from './career';
 
 export const decode = (data: string) =>
@@ -67,6 +67,9 @@ export class TennisRenderer {
   private readonly landing = this.guide('Incoming bounce',0x73faff);
   private readonly aim = this.guide('Your placement',0xe8ff56);
   private readonly renderPosition = new THREE.Vector3();
+  private readonly viewport = new THREE.Vector2(1, 1);
+  private readonly ballProjection = new BallProjection();
+  private readonly ballEdge = document.createElement('span');
   private practiceBull?: THREE.Mesh;
   private placeServeTarget(run:ServeChallenge) {
     if (!this.practiceBull) {
@@ -217,6 +220,10 @@ export class TennisRenderer {
     this.renderer.domElement.style.cssText =
       'display:block;width:100%;height:100%;touch-action:none';
     mount.appendChild(this.renderer.domElement);
+    this.ballEdge.className = 'tr-ball-edge';
+    this.ballEdge.setAttribute('aria-hidden', 'true');
+    this.ballEdge.hidden = true;
+    mount.appendChild(this.ballEdge);
     this.scene.background = new THREE.Color(0x43578c);
     this.scene.fog = new THREE.Fog(0x43578c, 58, 120);
     this.scene.add(this.root);
@@ -431,6 +438,7 @@ export class TennisRenderer {
     const w = this.mount.clientWidth,
       h = this.mount.clientHeight;
     if (!w || !h) return;
+    this.viewport.set(w, h);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -649,6 +657,7 @@ export class TennisRenderer {
     else if (this.practiceBull) this.practiceBull.visible = false;
     this.stadium.group.visible = !review;
     if (review) {
+      this.ballEdge.hidden = true;
       const elapsed = s.time - review.startedAt;
       const points: number[] = [];
       if (!this.reviewing) {
@@ -789,6 +798,7 @@ export class TennisRenderer {
     this.ballShadow.scale.setScalar((0.7 + s.ball.y * 0.17)*this.ball.scale.x);
     (this.ballShadow.material as THREE.MeshBasicMaterial).opacity =
       0.48 / (1 + s.ball.y * 0.18);
+    this.trackRallyBall(s, !replay && !practice);
     this.trail.forEach((t, i) => {
       const lag = (i + 1) * 0.012;
       t.position.set(
@@ -800,8 +810,27 @@ export class TennisRenderer {
     });
     this.renderer.render(this.scene, this.camera);
   }
+  private trackRallyBall(s: MatchState, live: boolean) {
+    const marker = this.ballEdge;
+    if (s.phase !== 'rally') {
+      if (!marker.hidden) marker.hidden = true;
+      return;
+    }
+    const point = this.ballProjection;
+    const outside = point.outside(
+      this.camera, this.ball.position, this.viewport.x, this.viewport.y
+    );
+    this.ball.scale.setScalar(point.scale);
+    const show = outside && live && this.guides && s.ball.last !== this.seat;
+    if (show) {
+      marker.style.transform =
+        `translate3d(${point.x}px,${point.y}px,0) rotate(${point.angle}rad)`;
+    }
+    if (marker.hidden === show) marker.hidden = !show;
+  }
   dispose() {
     this.disposed = true;
+    this.ballEdge.remove();
     this.resize.disconnect();
     this.stadium.fans?.dispose();
     this.surfaceMaps.forEach((maps) => maps.forEach((map) => map?.dispose()));

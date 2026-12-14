@@ -25,6 +25,8 @@ vi.mock('../../tiranastreets-november/soloCivilianLandmarks.mjs',()=>({balletSch
 vi.mock('../../tirana-east/TerrainMap',()=>({TerrainReading:()=>null,TerrainMap:()=>null,TerrainCredit:()=>null,TerrainKey:()=>null}));
 vi.mock('../street-career/cityEconomyCatalog.mjs',()=>({cityEconomySites:()=>[]}));
 vi.mock('../../tiranastreets-november/street-career/cityEconomyCatalog.mjs',()=>({cityEconomySites:()=>[]}));
+// Load the same published stop rows without the unrelated tree registry.
+vi.mock('../../tirana-street-life/registry.mjs',()=>import('../../tirana-street-life/streetLifeData.mjs'));
 vi.mock('../../tirana-city-source/ShopAtlas',()=>({
   ShopFilters:()=>null,ShopDetails:()=>null,
   useShopAtlas:()=>({pins:[],byId:new Map(),search:[]})
@@ -221,6 +223,57 @@ describe.each([['original',Original],['Career',Career]])('%s map',(_,MapComponen
     expect(button('Preview route steps')).toBeNull();
     mount({route,destination,player:{...walker,aircraftId:'aircraft'}});
     expect(button('Preview route steps')).toBeNull();
+  });
+  it('finds the forward platform to the selected pin, including from a task, and only reroutes on demand',()=>{
+    const onDestination=vi.fn();
+    const pin={id:'bus:5295459711',name:'9 Katëshet',x:226.51,z:-214.458};
+    const from={x:55,z:520,heading:0};
+    const task={name:'Delivery',point:pin,followStopId:'market-task'};
+    const trip={player:from,destination:pin,task,onDestination};
+    mount(trip);
+    clickText('Tasks');clickText('Show task');
+    const before=frame();
+    expect(button('Bus options').getAttribute('aria-expanded')).toBe('false');
+    press('Bus options');
+    expect(frame()).toEqual(before);
+    const panel=node.querySelector('section[aria-label="Bus connections"]');
+    expect(panel.textContent).toContain('Direct lines to Delivery');
+    expect(panel.textContent).toContain('Board at Piramida · 54 m from you');
+    expect(panel.textContent).toContain('Get off at 9 Katëshet');
+    expect(panel.textContent).not.toContain('TEG');
+    expect(onDestination).not.toHaveBeenCalled();
+    press('Route to Piramida on L2 toward Barrikadat');
+    expect(onDestination.mock.calls).toHaveLength(1);
+    expect(onDestination.mock.calls[0]).toEqual([
+      expect.objectContaining({id:'bus:3983790103',name:'Piramida',x:108.515,z:519.308})
+    ]);
+    expect(selected().value).toBe('Delivery');
+    press('Show Piramida on L2 toward Barrikadat');
+    expect(selected().value).toBe('Piramida');
+    const [x,z,w,h]=frame();
+    expect(x+w/2).toBeCloseTo(108.515);
+    expect(z+h/2).toBeCloseTo(519.308);
+    expect(onDestination.mock.calls).toHaveLength(1);
+    clickText('Set destination');
+    expect(onDestination.mock.calls[1][0].id).toBe('bus:3983790103');
+    expect(onDestination.mock.calls[1][1]).toBeUndefined();
+  });
+  it('supports read-only stop browsing and explicitly separates nearby alternatives from a direct line',()=>{
+    const pin={id:'bus:5295459711',name:'9 Katëshet',x:226.51,z:-214.458};
+    mount({player:{x:55,z:520,heading:0},destination:pin});
+    press('Bus options');
+    expect(button('Route to Piramida on L2 toward Barrikadat')).toBeNull();
+    expect(button('Show Piramida on L2 toward Barrikadat')).toBeTruthy();
+    mount({player:{...pin,heading:0},destination:pin});
+    const panel=node.querySelector('section[aria-label="Bus connections"]');
+    expect(panel.textContent).toContain('No direct connection found');
+    const nearby=panel.querySelector('.ts-stop-near-pin');
+    expect(nearby.textContent).toContain('from pin');
+    act(()=>nearby.click());
+    expect(selected().value).not.toBe(pin.name);
+    expect(node.querySelector('section[aria-label="Bus connections"]')).toBeNull();
+    mount({destination:pin,player:undefined});
+    expect(button('Bus options')).toBeNull();
   });
   it('consumes a fast swipe on release without placing a pin and still supports tap-to-route',()=>{
     const onDestination=vi.fn();

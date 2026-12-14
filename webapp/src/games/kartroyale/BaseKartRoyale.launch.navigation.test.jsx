@@ -217,6 +217,18 @@ it('locks Kthesa te ura until Vija e parë, persists drift XP once, and replays 
   await act(async()=>drift.click());
   expect(harness.game.startDriftBattleCareer).toHaveBeenCalledWith('pro');
   expect(host.querySelector('.rr-place small').textContent).toContain('DRIFT 0/200');
+  const track={id:'tirana-brryli',name:'Brryli',width:10,length:400,x:50,z:50,center:{x:50,z:50},
+    points:[{x:0,z:0},{x:0,z:100},{x:100,z:100},{x:100,z:0}]};
+  const player={id:'you',x:0,z:81,index:0,lap:1,nextGate:1,speed:7,yaw:0,velocityYaw:0};
+  const frame={track,playerId:'you',racers:[player],time:1,speed:7,lap:1,position:1,lapTime:1,boost:0,slipstream:0,driftCharge:0};
+  await act(async()=>harness.game.onFrame({...frame,countdown:3}));
+  expect(host.querySelector('.rr-countdown').textContent).toContain('29+ km/h');
+  for(const [points,hint,expected] of [[0,'29+ KM/H','29+ KM/H'],[182,'SCORING','SCORING'],[200,'SCORING','FINISH LAPS']]){
+    await act(async()=>harness.game.onFrame({...frame,time:points+2,battleDriftPoints:points,battleDriftHint:hint}));
+    expect(host.querySelector('.rr-drift-hint').textContent).toBe(expected);
+    expect(host.querySelector('.rr-place small').textContent).toContain(`DRIFT ${points}/200`);
+  }
+  expect({...localStorage}).toEqual(snapshot);
   const result={battleCareerMission:'ali-demi-02',battleDriftPoints:240,online:false,elapsed:157,trackId:'tirana-brryli',playerId:'you',
     racers:[{id:'you',name:'You',finished:true,finishTime:156.9,lap:4,lapTimes:[54,52,50.9]}]};
   await act(async()=>harness.game.onFinish({...result,battleDriftPoints:199}));

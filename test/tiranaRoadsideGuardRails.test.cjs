@@ -107,3 +107,68 @@ test('pedestrian metalwork follows source endpoints and switches detail without 
  for(const asset of [near,far,near.geometry,far.geometry,near.material])asset.addEventListener('dispose',()=>destroyed++);
  layer.dispose();layer.dispose();blocked.dispose();assert.equal(destroyed,5);
 });
+test('a stationary view completes every nearby bridge without repeatedly uploading the square railings',()=>{
+ const layer=infrastructureLayer();
+ const [,,ax,az,bx,bz]=pedestrian.PEDESTRIAN_RAILS.find(r=>r[0]===1208147217);
+ const viewer={x:(ax+bx)/2,z:(az+bz)/2};
+ const bridges=()=>layer.group.children.filter(c=>c.isGroup&&c.visible).length;
+ const required=Math.min(36,layer.cells.filter(c=>Math.hypot(c.x-viewer.x,c.z-viewer.z)<1100).length);
+ assert.ok(required>3,'the test site spans multiple bridge batches');
+ layer.update(viewer,0);
+ assert.equal(bridges(),3);
+ const rails=layer.group.children.filter(c=>c.isInstancedMesh);
+ assert.equal(rails.length,4);
+ assert.ok(rails.some(m=>m.visible));
+ for(const m of rails){
+  const attr=m.instanceMatrix;
+  assert.equal(attr.usage,T.DynamicDrawUsage);
+  assert.equal(m.visible,m.count>0);
+  assert.equal(attr.updateRanges.reduce((total,r)=>total+r.count,0),m.count*16);
+  attr.clearUpdateRanges();
+ }
+ const versions=rails.map(m=>m.instanceMatrix.version);
+ layer.update(viewer,.01,false,.5);
+ assert.equal(layer.marker.emissiveIntensity,.85);
+ assert.equal(bridges(),3,'night lighting is independent of the build budget');
+ for(let tick=1;tick<=12;tick++){
+  layer.update(viewer,tick/4);
+  assert.equal(bridges(),Math.min(required,3*(tick+1)));
+ }
+ assert.deepEqual(rails.map(m=>m.instanceMatrix.version),versions);
+ layer.dispose();
+ assert.equal(layer.railRows.size,0);
+});
+test('camera cuts and power changes show exactly the mapped banks and guardrails even within one frame',()=>{
+ const layer=infrastructureLayer();
+ const bank=layer.group.getObjectByName('Lana bank safety railings');
+ const guard=layer.group.getObjectByName('OSM mapped steel guardrails');
+ const start=landscape.RAILINGS.find(r=>Math.abs(r.x)<3);
+ const finish=landscape.MAPPED_ROADSIDE_GUARD_RAILS.find(r=>r.id==='way/1349096664');
+ const xz=({x,z})=>[Math.fround(x),Math.fround(z)].join(':');
+ const matrix=new T.Matrix4();
+ const check=(viewer,seconds,battery)=>{
+  layer.update(viewer,seconds,battery);
+  for(const [mesh,rows] of [[bank,landscape.RAILINGS],[guard,landscape.MAPPED_ROADSIDE_GUARD_RAILS]]){
+   const expected=rows.filter(r=>Math.hypot(r.x-viewer.x,r.z-viewer.z)<(battery?80:160));
+   const seen=[];
+   for(let i=0;i<mesh.count;i++){
+    mesh.getMatrixAt(i,matrix);
+    seen.push(xz({x:matrix.elements[12],z:matrix.elements[14]}));
+   }
+   assert.deepEqual(seen.sort(),expected.map(xz).sort());
+   assert.equal(mesh.visible,expected.length>0);
+   assert.equal(mesh.castShadow,!battery);
+   for(const range of mesh.instanceMatrix.updateRanges)assert.ok(range.start+range.count<=mesh.count*16);
+   mesh.instanceMatrix.clearUpdateRanges();
+  }
+ };
+ check(start,0,false);
+ assert.ok(bank.visible&&!guard.visible);
+ check(finish,.01,false);
+ assert.ok(!bank.visible&&guard.visible);
+ check(finish,.01,true);
+ check(start,.02,true);
+ check(start,.02,false);
+ for(let i=1;i<=12;i++)check({x:start.x-i*4,z:start.z},i*.3,false);
+ layer.dispose();
+});

@@ -109,7 +109,7 @@ export function paintShopFace(c:CanvasRenderingContext2D,x:number,y:number,s:Sho
   const weight=p?.style==='light'?'500 ':p?.style==='italic'?'italic bold ':'bold ';
   c.font=p?.style==='script'?'italic bold '+size+'px Georgia, serif':weight+size+'px Arial, sans-serif';
   const text=p?.caps?s.text.toLocaleUpperCase('sq'):s.text;
-  const emblem=p?.style==='cross'||p?.style==='clock'||p?.style==='flower'||p?.style==='roundel';
+  const emblem=p?.style==='cross'||p?.style==='clock'||p?.style==='flower'||p?.style==='roundel'||p?.style==='crown'||p?.style==='medallion';
   const room=2*half-(emblem?40:0);
   const label=Math.min(room,c.measureText(text).width);
   const centre=emblem?19:0;
@@ -122,6 +122,15 @@ export function paintShopFace(c:CanvasRenderingContext2D,x:number,y:number,s:Sho
       c.fillStyle=s.fg;c.beginPath();c.arc(u,0,14,0,Math.PI*2);c.fill();
       c.fillStyle=s.bg;c.beginPath();c.arc(u,2,8,0,Math.PI*2);
       c.quadraticCurveTo(u-7,-6,u+6,-12);c.quadraticCurveTo(u,-6,u+8,2);c.fill();
+    }else if(p.style==='crown'){
+      c.fillStyle=s.fg;
+      c.beginPath();
+      c.moveTo(u-14,-9);c.lineTo(u-6,-2);c.lineTo(u,-12);
+      c.lineTo(u+6,-2);c.lineTo(u+14,-9);c.lineTo(u+10,6);
+      c.lineTo(u-10,6);c.closePath();c.fill();c.fillRect(u-10,8,20,3);
+    }else if(p.style==='medallion'){
+      c.lineWidth=2;c.beginPath();c.arc(u,0,14,0,Math.PI*2);c.stroke();
+      c.beginPath();c.arc(u,0,9,-.8,Math.PI+.8);c.stroke();
     }else if(p.style==='flower'){
       for(let i=0;i<8;i++){
         const a=i*Math.PI/4;

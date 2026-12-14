@@ -136,8 +136,8 @@ export function buildStreetModel(site,type){
  const sign=(text,x,y,z,w,h,bg='#263b39',fg='#fff6dd',yaw=0)=>signs.push({text,p:[x,y,z],s:[w,h,1],bg,fg,yaw});
  const bench=(x,z,width=1.7)=>{
   const lift=site.shelter?.07:0;
-  for(let i=0;i<4;i++)box(C.wood,x,.49+lift,z+i*.105,width,.065,.075);
-  for(let i=0;i<3;i++)box(C.wood,x,.74+lift+i*.13,z-.065,width,.085,.055);
+  for(let i=0;i<4;i++){box(C.wood,x,.49+lift,z+i*.105,width,.065,.075);parts.at(-1).transitFinish='slat';}
+  for(let i=0;i<3;i++){box(C.wood,x,.74+lift+i*.13,z-.065,width,.085,.055);parts.at(-1).transitFinish='slat';}
   for(const side of [-1,1]){pole(x+side*width*.36,.05,z+.18,.41+lift,.045);pole(x+side*width*.36,.1,z-.06,.99+lift,.035);}
  };
  if(type==='storefront'&&site.visualStyle==='petro-one-reviewed'){
@@ -478,6 +478,7 @@ export function buildStreetModel(site,type){
    // Keep the support slab inside the existing canopy. Model origins
    // are 12 cm above local terrain. Meet the 23 cm pavement at the lip.
    box(0x938e82,0,-.005,-.71,3.68,.248,1.68);
+   parts.at(-1).transitFinish='deck';
    for(const x of [-.92,0,.92])box(0x585750,x,.12,-.71,.009,.002,1.67);
    for(const x of [-1.75,1.75]){pole(x,.05,-1.23,2.42,.045);pole(x,.05,-.15,2.39,.045);}
    box(C.metal,0,2.43,-.71,3.72,.13,1.7);
