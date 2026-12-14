@@ -282,6 +282,15 @@ export function createArcadePose(
       (-.11*swing-.081*warning+.14*retreat+.095*paired)*motion, .15*x*recoil-.8*balance);
     // The chest follows the impact after the first head turn. Move the
     // shoulders before solving the wrists, keeping the panel hand attached.
+    if (cue && !calm && (cue.glance || cue.nod || cue.lean)) {
+      // The gaze leads. Rotate shoulders away from the crossing walker,
+      // preserving the planted gait and the authored arm swing.
+      tilt(head,-cue.nod,.74*cue.glance,-.053*cue.lean);
+      tilt(chest,.032*Math.abs(cue.lean),.26*cue.glance-.19*cue.lean,.082*cue.lean);
+      for (const {shoulder,sign} of limbs) {
+        if (shoulder) tilt(shoulder,0,.085*cue.lean,.14*sign*Math.max(0,-sign*cue.lean));
+      }
+    }
     if (pain.hand || contest.press || twist) {
       tilt(chest,-.073*pain.fold-.046*contest.press,.18*twist,.052*x*pain.fold);
       if (neck) tilt(neck,-.083*pain.fold,-.082*x*pain.shrug,.051*twist);

@@ -515,3 +515,28 @@ test('a travelling camera sees two independent casts without rebaking or changin
   cast.dispose();
   assert.equal(scene.children.length,0);
 });
+
+test('officer and marcher glance around a passing neighbour, then release their borrowed pose',async()=>{
+  for (const [file,kind,seed,rigType,foot] of [
+    ['albanian-forces/glb/fnsh_officer.glb','fnsh',undefined,'police','footL'],
+    ['living/operator.glb','civilian',3,'marcher','FootL']
+  ]) {
+    const rig=(await source(file))(kind,seed);
+    const read=attachRig(rig,rigType);
+    rig.animate(.2);
+    const {a,p,agents,c}=livePair();
+    const actor=kind==='fnsh'?a:p;
+    actor.passing={glance:.63,nod:.17,lean:.91};
+    const cue=streetPose();
+    const head=rig.group.getObjectByName(kind==='fnsh'?'head':'Head');
+    const idle=head.quaternion.clone();
+    const shoe=read(foot);
+    sampleStreetPose(cue,actor,agents,c,1,1/60,false);
+    rig.arcade(actor.duel,false,c,actor.id,cue);
+    assert.ok(head.quaternion.angleTo(idle)>.18);
+    assert.ok(shoe.distanceTo(read(foot))<1e-6);
+    sampleStreetPose(cue,actor,agents,c,1,1/60,true);
+    rig.arcade(actor.duel,true,c,actor.id,cue);
+    assert.deepEqual(head.quaternion.toArray(),idle.toArray());
+  }
+});

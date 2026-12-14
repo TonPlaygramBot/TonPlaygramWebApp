@@ -20,6 +20,7 @@ import { createSessionEffects } from './sessionEffects';
 import { createInteractionProps } from './interactionProps';
 import { propFrame } from './session.mjs';
 import { positionCamera } from './sessionCamera.mjs';
+import { createCameraBoom } from './cameraBoom.mjs';
 import { createWaterFleet } from './waterFleet';
 import { createPatrolScene } from './patrolScene';
 import { createRainStreet } from './rainStreet';
@@ -337,6 +338,7 @@ function buildMarch(
   scene.add(breeze);
 
   const focus = new THREE.Vector3();
+  const boom = createCameraBoom();
   const closeup = new THREE.Vector3();
   const tile = { x: 0, z: 0 };
   const paving = new THREE.Vector3();
@@ -462,6 +464,7 @@ function buildMarch(
     scene.visible = !gallery && !walking;
     if (gallery) {
       pavement.reset();
+      boom.reset();
       galleryTime += dt;
       if (gallery === 'patrol') patrol.update(reduceMotion.matches ? 4 : galleryTime % 14 - .85, reduceMotion.matches, true);
       else if (gallery === 'leak') previewBreakdown(displayTrucks, galleryTime, reduceMotion.matches);
@@ -589,6 +592,7 @@ function buildMarch(
       markers.update(t, p, time, calm);
       const eye = driving && t.ride?.rear ? {...session.camera,yaw:session.camera.yaw+Math.PI} : session.camera;
       positionCamera(eye, camera, focus, p, car ? [car] : []);
+      boom.place(march,camera.position,focus,dt,false,calm);
       const lift = t.y + viewRise - (driving && first ? .52 : 0);
       camera.position.y += lift;
       focus.y += lift;
@@ -911,7 +915,7 @@ function buildMarch(
     if (equipped || session) {
       if (equipped) {
         const lens = arcadeCamera(march);
-        const {eye, back, center, ratio} = lens;
+        const {eye, back, center} = lens;
         const shake = !calm && duel.shake ? Math.sin(march.elapsed*49)*.038*duel.player.reaction : 0;
         const bob = !calm && duel.bob ? Math.sin(march.elapsed*11)*.022*stride : 0;
         const zoom = session?.camera.zoom ?? 1;
@@ -919,11 +923,11 @@ function buildMarch(
         camera.fov = THREE.MathUtils.radToDeg(2*Math.atan(Math.tan(THREE.MathUtils.degToRad(fov/2))/(eyeView ? zoom : 1)));
         // A raised shoulder view keeps the centre clear of Turi's head.
         // Focus remains on the same line as the actual tag in either view.
-        camera.position.set(eye.x+(back.x-eye.x)*ratio+shake,
-          eye.y+(back.y-eye.y)*ratio + bob + floor, eye.z+(back.z-eye.z)*ratio);
+        camera.position.set(back.x+shake,back.y+bob+floor,back.z);
         if (eyeView) focus.set(eye.x+lens.x,eye.y+lens.y+floor,eye.z+lens.z);
         else focus.set(center.x,center.y+floor,center.z);
       } else if (session) positionCamera(session.camera, camera, focus, p, march.trucks);
+      boom.place(march,camera.position,focus,dt,equipped,calm);
       if (session) {
         camera.position.y += viewRise;
         focus.y += viewRise;

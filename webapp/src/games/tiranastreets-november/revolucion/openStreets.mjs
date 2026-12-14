@@ -58,7 +58,7 @@ function clearance() {
   for (const b of WORLD.buildings) add(b.p);
   for (const w of WORLD.water) add(w.line || w, w.width || 0);
   let serial = 0;
-  return ({ a: [ax, az], b: [bx, bz], bridge }, radius) => {
+  const safe = ({ a: [ax, az], b: [bx, bz], bridge }, radius) => {
     serial++;
     // Keep body clearance even on the narrowest passable lane.
     // Segment ends in the source can extend into a neighbouring tile
@@ -87,6 +87,28 @@ function clearance() {
       }
     return gap - body;
   };
+
+  // The same footprint grid can test the camera boom. Water, map limits
+  // and road boundaries are not walls. Include the near plane in the
+  // clearance and check whole edges, including thin facade corners.
+  function cameraClear(ax,az,bx,bz,pad) {
+    serial++;
+    const x0=Math.min(ax,bx)-pad, x1=Math.max(ax,bx)+pad;
+    const z0=Math.min(az,bz)-pad, z1=Math.max(az,bz)+pad;
+    for (let x=tile(x0);x<=tile(x1);x++) for (let z=tile(z0);z<=tile(z1);z++) {
+      for (const o of grid.at(x*cellSize,z*cellSize)) {
+        if (o.mark===serial || o.water) continue;
+        o.mark=serial;
+        if (o.x0>x1 || o.x1<x0 || o.z0>z1 || o.z1<z0) continue;
+        const p=o.p;
+        for (let i=0,j=p.length-1;i<p.length;j=i++) {
+          if (segments(ax,az,bx,bz,p[j][0],p[j][1],p[i][0],p[i][1])<pad*pad) return false;
+        }
+      }
+    }
+    return true;
+  }
+  return {safe,cameraClear};
 }
 
 const contains = (segment, p) => gapSq(p.x, p.z, segment.a.x, segment.a.z, segment.b.x, segment.b.z) <= segment.radius ** 2 + 1e-6;
@@ -111,7 +133,7 @@ function parking(roads, lanes) {
 // A shared endpoint makes a turn. Link the network to the authored paths
 // only where a player can actually step from one surface onto the other.
 export function createStreets(corridors, lanes) {
-  const safe = clearance(), nodes = new Map(), roads = [], grid = index();
+  const {safe,cameraClear} = clearance(), nodes = new Map(), roads = [], grid = index();
   function node([x, z]) {
     const id = Math.round(x * 100) * 1e6 + Math.round(z * 100);
     if (!nodes.has(id)) nodes.set(id, { x, z, edges: [], cost: Infinity });
@@ -295,5 +317,5 @@ export function createStreets(corridors, lanes) {
     }
     return lanes;
   }
-  return { nearest, route, crosses, lanesAt, parking: parking(active, lanes) };
+  return { nearest, route, crosses, lanesAt, cameraClear, parking: parking(active, lanes) };
 }
