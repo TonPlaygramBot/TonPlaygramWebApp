@@ -1,10 +1,11 @@
 import { circuitDistance, sampleCircuitDistance, cornerSpeedLimit } from './circuitMetrics.mjs';
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+export const DRIFT_MIN_SPEED = 8; // m/s, exclusive
 export const DRIFT_TIERS = Object.freeze([.55, 1.15, 1.9]);
 export const driftTier = charge => DRIFT_TIERS.filter(t => charge >= t).length;
 /** Charge is earned through a moving turn; braking/reversing cancels the reward. */
 export function stepDrift(r, input, dt) {
-  const active = input.drift === true && !input.brake && !input.reverse && r.speed > 8 && Math.abs(r.steering) > .16;
+  const active = input.drift === true && !input.brake && !input.reverse && r.speed > DRIFT_MIN_SPEED && Math.abs(r.steering) > .16;
   r.turbo = Math.max(0, r.turbo - dt);
   r.hop = Math.max(0, (r.hop || 0) - dt);
   if (active) {

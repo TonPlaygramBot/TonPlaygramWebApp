@@ -146,6 +146,7 @@ export interface Frame {
   countdown: number;
   drifting: boolean;
   battleDriftPoints?: number;
+  battleDriftHint?: string;
   driftCharge: number;
   fps: number;
   racers: Racer[];
@@ -2059,6 +2060,7 @@ export class KartRenderer {
               this.state === 'countdown' ? Math.ceil(this.countdown) : 0,
             drifting: me.drifting,
             battleDriftPoints:this.battleDriftMeter?.points,
+            battleDriftHint:this.battleDriftMeter?.hint,
             driftCharge: me.driftCharge,
             fps: Math.round(this.fps),
             racers: this.racers.map((r) => ({ ...r })),

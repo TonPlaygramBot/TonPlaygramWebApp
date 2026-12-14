@@ -1,4 +1,5 @@
 import {getBattleMission,recordBattleCareerResult} from './kartBattleCareer.mjs';
+import {DRIFT_MIN_SPEED} from './arcadeRules.mjs';
 import {LAPS} from './simulation.mjs';
 
 export const FIRST_BATTLE_MISSION_ID = 'ali-demi-01';
@@ -41,17 +42,33 @@ export function secondBattleEvent(missionId,courseId) {
 
 /** Read stock physics after each fixed tick. Only new forward track distance can score. */
 export function createBattleDriftMeter(track) {
-  let highWater=0, points=0;
+  let highWater=0, points=0, hint='';
+  const speedHint=Math.ceil(DRIFT_MIN_SPEED*3.6)+'+ KM/H';
   return {
     get points(){return Math.floor(points);},
+    get hint(){return hint;},
     step(racer) {
+      // During a drift request the lap display explains why the meter
+      // paused. A repeated section or a recovery cannot flash a score.
+      hint='';
       const progress=racer?.progress;
-      if (!Number.isFinite(progress)||racer.finished||racer.retired||racer.disconnected||progress<=highWater) return;
+      if (!Number.isFinite(progress)||racer.finished||racer.retired||racer.disconnected) return;
+      if(racer.input?.drift){
+        if(racer.airborne)hint='AIRBORNE';
+        else if(racer.reversing||racer.input.reverse)hint='FORWARD';
+        else if(racer.input.brake)hint='RELEASE BRAKE';
+        else if(racer.speed<=DRIFT_MIN_SPEED)hint=speedHint;
+        else if(!racer.drifting)hint='TURN';
+        else hint='MOVE AHEAD';
+      }
+      if(progress<=highWater)return;
       const distance=(progress-highWater)*track.length;
       highWater=progress;
       // Large jumps (e.g. recovery) consume the distance without scoring it.
-      if (racer.drifting && !racer.airborne && !racer.reversing && racer.speed>8 && distance<=track.length*.012)
+      if (racer.drifting && !racer.airborne && !racer.reversing && racer.speed>DRIFT_MIN_SPEED && distance<=track.length*.012){
         points+=distance*2;
+        hint='SCORING';
+      }
     }
   };
 }

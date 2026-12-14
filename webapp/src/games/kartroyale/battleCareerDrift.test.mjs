@@ -1,6 +1,7 @@
 import {it,expect} from 'vitest';
 import {createBattleDriftMeter,recordSecondBattleFinish,secondBattleEvent} from './battleCareerClassic.mjs';
-import {makeTrack,stepRace,createRacer,equipKart,aiInput} from './simulation.mjs';
+import {makeTrack,stepRace,createRacer,equipKart,aiInput,STEP} from './simulation.mjs';
+import {LOCAL_RACING_DIFFICULTY} from './localRacingPolicy';
 
 const course='tirana-brryli',event='ali-demi-02';
 const unlocked={version:1,completedMissionIds:['ali-demi-01'],xp:350};
@@ -27,23 +28,63 @@ it('only counts new forward course distance with post-physics active steered dri
    score.step({...kart,...variation});
  expect(score.points).toBe(10);
 });
-it('drift target and all three laps can be achieved on the actual six-kart Brryli engine',()=>{
+// Match KartRenderer.startDriftBattleCareer. Solo races use Pro, only the
+// human picks a kart, and the renderer's private LOCAL_BATTLE_RIVALS policy
+// enables both the local handling and the five Battle Career rivals.
+const localBattleRivals=Object.freeze({localBattleRivals:true,localSteeringPolish:true});
+function driveBrryli({difficulty,policy,driftAt}){
  const track=makeTrack(course);
- for(const deliberate of [false,true]){
-  const meter=createBattleDriftMeter(track);
-  const racers=Array.from({length:6},(_,i)=>createRacer(track,i?`ai-${i}`:'you','test',i,i>0));
-  racers.forEach(r=>equipKart(r,'apex'));
-  const player=racers[0];
-  let elapsed=0;
-  while(!player.finished&&elapsed<240){
-   elapsed+=1/60;
-   const input=aiInput(player,track,elapsed,'rookie',racers);
-   player.input=deliberate?{...input,drift:Math.abs(input.steer)>.25&&!input.brake}:input;
-   stepRace(racers,track,1/60,elapsed,'rookie');
-   meter.step(player);
-  }
-  expect(player.finished).toBe(true);
-  expect(player.lapTimes).toHaveLength(3);
-  expect(recordSecondBattleFinish(unlocked,{...result,elapsed,racers,battleDriftPoints:meter.points}).accepted).toBe(deliberate);
+ const meter=createBattleDriftMeter(track);
+ const racers=Array.from({length:6},(_,i)=>createRacer(track,i?`ai-${i}`:'you','test',i,i>0));
+ const player=racers[0];
+ if(policy)equipKart(player,'apex');
+ else racers.forEach(r=>equipKart(r,'apex'));
+ let elapsed=0;
+ while(!player.finished&&elapsed<240){
+  elapsed+=STEP;
+  const input=aiInput(player,track,elapsed,difficulty,racers,policy);
+  player.input={...input,drift:driftAt!==null&&Math.abs(input.steer)>driftAt&&!input.brake};
+  stepRace(racers,track,STEP,elapsed,difficulty,policy);
+  meter.step(player);
+ }
+ expect(player.finished).toBe(true);
+ expect(player.lapTimes).toHaveLength(3);
+ return {...result,elapsed,racers,battleDriftPoints:meter.points};
+}
+
+it.each([false,true])('drift target and all three laps on the live six-kart Brryli grid (drift %s)',deliberate=>{
+ const finish=driveBrryli({difficulty:LOCAL_RACING_DIFFICULTY,policy:localBattleRivals,driftAt:deliberate?.25:null});
+ if(deliberate)expect(finish.battleDriftPoints).toBeGreaterThanOrEqual(200);
+ else expect(finish.battleDriftPoints).toBe(0);
+ expect(recordSecondBattleFinish(unlocked,finish).accepted).toBe(deliberate);
+});
+
+// Retain the original equal-kart Rookie replay. Much of its late steering
+// occurs below drift speed. Starting the slide earlier passes the same gate.
+it.each([[.25,false],[.16,true]])('checks the three-lap Rookie drift result with steering above %s', (driftAt,qualified)=>{
+ const finish=driveBrryli({difficulty:'rookie',driftAt});
+ if(qualified)expect(finish.battleDriftPoints).toBeGreaterThanOrEqual(200);
+ else expect(finish.battleDriftPoints).toBe(182);
+ expect(recordSecondBattleFinish(unlocked,finish).accepted).toBe(qualified);
+});
+
+it('explains rejected drift requests without modifying points or keeping a stale scoring cue',()=>{
+ const meter=createBattleDriftMeter({length:1000});
+ const kart={speed:14,drifting:true,input:{drift:true}};
+ meter.step({...kart,progress:.005});
+ expect([meter.hint,meter.points]).toEqual(['SCORING',10]);
+ for(const [change,hint] of [
+  [{progress:.004},'MOVE AHEAD'],
+  [{progress:.006,speed:8},'29+ KM/H'],
+  [{progress:.007,drifting:false},'TURN'],
+  [{progress:.008,drifting:false,input:{drift:true,brake:true}},'RELEASE BRAKE'],
+  [{progress:.009,airborne:true},'AIRBORNE'],
+  [{progress:.01,reversing:true},'FORWARD'],
+  [{progress:.05},'MOVE AHEAD'],
+  [{progress:.051,drifting:false,input:{drift:false}},''],
+  [{progress:4,finished:true},'']
+ ]){
+  meter.step({...kart,...change});
+  expect([meter.hint,meter.points]).toEqual([hint,10]);
  }
 });
