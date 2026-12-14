@@ -4,6 +4,7 @@ import type { Point } from './engine.mjs';
 // number[] endpoints exposed by the shared road and bridge registries.
 type Endpoint = readonly number[];
 
+export function insideBuildingEnvelope(point: Point): boolean;
 export function clearStreetPoint(point: Point, radius?: number): boolean;
 export function segmentsDistance(
   a: Endpoint,

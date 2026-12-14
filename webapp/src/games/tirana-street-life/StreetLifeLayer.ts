@@ -43,7 +43,7 @@ import {loadBrandArtwork} from './brandArtworkCache';
 import {STREET_LIFE,type StreetLifeData,type Storefront} from './registry.mjs';
 import {buildStreetModel,nearbyIndex,type StreetPart} from './streetModels.mjs';
 import {reviewedPetroFrontage} from './reviewedPetroFrontage.mjs';
-import {drawCentralLines,drawPlatformBoard} from './transitDiagram';
+import {drawCentralLines,drawPlatformBoard,drawShelterPair} from './transitDiagram';
 import {platformDirectory} from './platformDirectory';
 import {centralTrim,drawBusMark} from './centralShopfronts.mjs';
 import {BAR_WEST_ID,LAGUNA_BOULEVARD_ID,TOWER_SUSHI,boulevardStorefronts} from './boulevardBusinesses.mjs';
@@ -284,7 +284,8 @@ export class StreetLifeLayer {
     const stop=s.platform&&platformDirectory().byNode.get(s.platform);
     const ratio=s.s[0]/s.s[1];
     ctx.save();ctx.translate(x,y);
-    if(stop)drawPlatformBoard(ctx,stop,ratio);
+    if(stop&&s.diagramX!==undefined)drawShelterPair(ctx,stop,ratio);
+    else if(stop)drawPlatformBoard(ctx,stop,ratio);
     else {ctx.scale(span,span);drawCentralLines(ctx,0,0,s.text,ratio);}
     ctx.restore();return;
    }
@@ -533,7 +534,16 @@ export class StreetLifeLayer {
     else {
      const u=this.posters.u/this.columns,v=this.posters.v/this.rows;
      const {slot,span}=this.cells[a];
-     uv.setXYZW(n,(slot%this.columns+.025*span)*u,1-(Math.floor(slot/this.columns)+.97*span)*v,.95*span*u,.94*span*v);
+     const left=slot%this.columns,bottom=1-(Math.floor(slot/this.columns)+.97*span)*v;
+     const width=s.diagramX===undefined?span:span/2;
+     uv.setXYZW(n,(left+.025*width)*u,bottom,.95*width*u,.94*span*v);
+     if(s.diagramX!==undefined&&this.labels.count<this.labels.instanceMatrix.count){
+      const map=this.labels.count++;
+      this.dummy.position.x=s.diagramX;this.dummy.updateMatrix();
+      this.labels.setMatrixAt(map,this.dummy.matrix.premultiply(this.parent.matrix));
+      power.setX(map,1);
+      uv.setXYZW(map,(left+1.025*width)*u,bottom,.95*width*u,.94*span*v);
+     }
     }
    }
   }

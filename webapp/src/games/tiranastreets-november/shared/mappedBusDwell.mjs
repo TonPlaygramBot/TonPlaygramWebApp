@@ -36,6 +36,7 @@ export function findMappedBusStop(bus,start,end,laneWidth,stops) {
 export function mappedBusDwell(bus,start,end,laneWidth,stops,time) {
   if(time<(bus.doorsUntil||0))return 0;
   bus.doorsUntil=0;
+  if(bus.berthedAt)bus.berthedAt=null;
   if(!bus.stopTarget&&time>=bus.busStopAt)
     bus.stopTarget=findMappedBusStop(bus,start,end,laneWidth,stops);
   if(!bus.stopTarget)return Infinity;
@@ -46,6 +47,7 @@ export function mappedBusDwell(bus,start,end,laneWidth,stops,time) {
     return Infinity;
   }
   if(ahead<=1.1&&Math.abs(bus.speed)<.01){
+    bus.berthedAt=bus.stopTarget.name||null;
     bus.doorsUntil=time+5;
     bus.busStopAt=bus.doorsUntil+40;
     bus.stopTarget=null;

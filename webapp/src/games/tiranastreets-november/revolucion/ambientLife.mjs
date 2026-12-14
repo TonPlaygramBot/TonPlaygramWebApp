@@ -1,10 +1,9 @@
 // The city backdrop follows the Free Protest clock. Keep a small number of
 // actors on their actual mapped routes, with the same obstacle and signal
 // decisions, vehicle sizes, steering and stop logic as Career.
-import { trafficDecision } from '../shared/trafficSimulation.mjs';
+import { trafficDecision, busPlatformsNear } from '../shared/trafficSimulation.mjs';
 import { updateTrafficPose } from '../shared/trafficPose.mjs';
 import { mappedBusDwell } from '../shared/mappedBusDwell.mjs';
-import { BUS_STOPS } from '../../tirana-street-life/transitData.mjs';
 import { ambientRoutes, streetPosition } from './ambientRoutes.mjs';
 import { districts, toWorld } from './cityWalk.mjs';
 
@@ -179,7 +178,7 @@ function move(life,car,viewer,now) {
       // Career stop finder enough continuous curb to see the whole vehicle.
       const start=streetPosition(car.route,Math.max(0,car.at-12));
       const end=streetPosition(car.route,Math.min(car.route.length,car.at+36));
-      target=Math.min(target,mappedBusDwell(car,start,end,start.leg.width,BUS_STOPS,now));
+      target=Math.min(target,mappedBusDwell(car,start,end,start.leg.width,busPlatformsNear(car.x,car.z),now));
     }
   }
   // Let a nearby viewer see the end of the queue rather than have a car

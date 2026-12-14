@@ -511,10 +511,14 @@ export function buildStreetModel(site,type){
   if(refs){
    const [x,y,z,w,h]=site.shelter?[1.117,1.6,-1.178,1.032,.68]:[0,1.484,.158,.568,.444];
    box(0x203e52,x,y,z,w,h,.037);
-   for(const side of [-1,1])box(0xb2bdbd,x,y+side*(h*.5-.009),z,w,.018,.046);
+   // At a shelter use the spare glazing bay for a local diagram. Both
+   // prints share the existing line board slot and fit between the mullions.
+   if(site.shelter)box(0x203e52,-x,y,z,w,h,.037);
+   else for(const side of [-1,1])box(0xb2bdbd,x,y+side*(h*.5-.009),z,w,.018,.046);
    sign(refs,x,y,z+.021,w-.032,h-.032,'#eef3ed','#173b51');
    signs.at(-1).caption='LINJAT';
    signs.at(-1).platform=Number(site.id.slice(5));
+   if(site.shelter)signs.at(-1).diagramX=-x;
   }
   if(site.bench)bench(0,-1.02);
  }else if(type==='fuel'){

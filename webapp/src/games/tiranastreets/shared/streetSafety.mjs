@@ -5,6 +5,11 @@ const buildingsNear=footprintIndex(WORLD.buildings,80,2);
 const inside=(p,ring)=>{let hit=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){
   const a=ring[i],b=ring[j];if((a[1]>p.z)!==(b[1]>p.z)&&p.x<(b[0]-a[0])*(p.z-a[1])/(b[1]-a[1])+a[0])hit=!hit;
 }return hit;};
+/** Street furniture excludes the whole footprint, including courtyards.
+ * Reuse the existing broad phase without applying road or edge margins. */
+export function insideBuildingEnvelope(p) {
+  return buildingsNear(p.x,p.z).some(b=>inside(p,b.p));
+}
 export function clearStreetPoint(p,radius=.45) {
   if(onCarriageway(p.x,p.z,radius))return false;
   return !buildingsNear(p.x,p.z).some(b=>{

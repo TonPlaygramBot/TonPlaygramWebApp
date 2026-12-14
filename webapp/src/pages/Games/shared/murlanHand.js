@@ -110,50 +110,105 @@ export function createMurlanHand(
 // A stroke adds or removes a contiguous range. Crossing the same card again
 // cannot undo it, and a skipped input frame still selects intermediate cards.
 export function bindHandStroke(node, read, pick, select) {
-  let stroke;
+  const doc = node.ownerDocument;
+  const win = doc?.defaultView;
+  const capture = { capture: true };
+  let stroke = null;
+
+  function cancel() {
+    if (!stroke) return;
+    const { pointer } = stroke;
+    stroke = null;
+    if (node.hasPointerCapture?.(pointer)) node.releasePointerCapture(pointer);
+  }
+
   function down(e) {
-    if (stroke || e.button !== 0) return;
-    const { targets, selected } = read();
-    const id = pick(e, targets);
-    if (!id) return;
-    e.stopImmediatePropagation();
-    node.setPointerCapture(e.pointerId);
+    if (stroke) {
+      // Keep a second finger from starting an orbit during a card swipe.
+      e.stopImmediatePropagation();
+      return;
+    }
+    if (e.button !== 0 || e.isPrimary === false) return;
+    const { targets, selected, turn } = read();
+    const frame = {};
+    const id = pick(e, targets, frame);
+    if (id == null) return;
     const ids = targets.map((m) => m.userData.cardId);
-    stroke = { pointer: e.pointerId, ids, index: ids.indexOf(id), add: !selected.includes(id) };
+    const index = ids.indexOf(id);
+    if (index < 0) return;
+    e.stopImmediatePropagation();
+    try {
+      node.setPointerCapture?.(e.pointerId);
+    } catch {
+      // A WebView changing focus may have lost the native touch.
+      return;
+    }
+    stroke = {
+      pointer: e.pointerId, ids, first: index, last: index, add: !selected.includes(id),
+      frame, turn, x: e.clientX, y: e.clientY, touch: e.pointerType === 'touch'
+    };
     select([id], stroke.add);
   }
+
   function move(e) {
     if (!stroke || stroke.pointer !== e.pointerId) return;
     e.stopImmediatePropagation();
-    const { targets } = read();
-    const index = stroke.ids.indexOf(pick(e, targets));
-    if (index < 0 || index === stroke.index) return;
-    select(
-      stroke.ids.slice(Math.min(index, stroke.index), Math.max(index, stroke.index) + 1),
-      stroke.add
-    );
-    stroke.index = index;
+    const { targets, turn } = read();
+    const { ids, first, last, add, frame } = stroke;
+    if (turn !== stroke.turn || targets.length !== ids.length ||
+        targets.some((card, i) => card.userData.cardId !== ids[i])) {
+      cancel();
+      return;
+    }
+    // A slight finger wobble near an exposed edge is still a single tap.
+    if (stroke.touch && first === last && Math.hypot(e.clientX - stroke.x, e.clientY - stroke.y) < 5) return;
+    const index = ids.indexOf(pick(e, targets, frame));
+    if (index < 0 || (index >= first && index <= last)) return;
+    // Only update the newly crossed cards, even after reversing direction.
+    if (index < first) {
+      stroke.first = index;
+      select(ids.slice(index, first), add);
+    } else {
+      stroke.last = index;
+      select(ids.slice(last + 1, index + 1), add);
+    }
   }
+
   function end(e) {
     if (!stroke || stroke.pointer !== e.pointerId) return;
     // Coalesced touches may arrive at the last card without a move event.
     if (e.type === 'pointerup') move(e);
     e.stopImmediatePropagation();
-    stroke = null;
-    if (node.hasPointerCapture(e.pointerId)) node.releasePointerCapture(e.pointerId);
+    cancel();
   }
+  const visibility = () => { if (doc.hidden) cancel(); };
+  const outside = e => {
+    if (e.target !== node && e.pointerId === stroke?.pointer) cancel();
+  };
   const handlers = {
     pointerdown: down,
     pointermove: move,
     pointerup: end,
     pointercancel: end,
-    lostpointercapture: end
+    lostpointercapture: end,
+    webglcontextlost: cancel
   };
-  for (const [event, fn] of Object.entries(handlers)) node.addEventListener(event, fn, true);
-  return () => {
-    for (const [event, fn] of Object.entries(handlers)) node.removeEventListener(event, fn, true);
-    if (stroke && node.hasPointerCapture(stroke.pointer))
-      node.releasePointerCapture(stroke.pointer);
-    stroke = null;
-  };
+  for (const [event, fn] of Object.entries(handlers)) node.addEventListener(event, fn, capture);
+  win?.addEventListener('pointerup', outside, capture);
+  win?.addEventListener('pointercancel', outside, capture);
+  win?.addEventListener('blur', cancel);
+  win?.addEventListener('pagehide', cancel);
+  doc?.addEventListener('visibilitychange', visibility);
+
+  function dispose() {
+    cancel();
+    for (const [event, fn] of Object.entries(handlers)) node.removeEventListener(event, fn, capture);
+    win?.removeEventListener('pointerup', outside, capture);
+    win?.removeEventListener('pointercancel', outside, capture);
+    win?.removeEventListener('blur', cancel);
+    win?.removeEventListener('pagehide', cancel);
+    doc?.removeEventListener('visibilitychange', visibility);
+  }
+  dispose.cancel = cancel;
+  return dispose;
 }

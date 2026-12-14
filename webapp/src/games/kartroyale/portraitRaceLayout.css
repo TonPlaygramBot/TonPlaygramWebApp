@@ -7,7 +7,7 @@
     --rr-safe-bottom: max(10px, env(safe-area-inset-bottom));
     --rr-portrait-left: max(10px, env(safe-area-inset-left));
     --rr-portrait-right: max(10px, env(safe-area-inset-right));
-    --rr-pad-bottom: calc(var(--rr-safe-bottom) + 10px);
+    --rr-pad-bottom: calc(var(--rr-safe-bottom) + 14px);
   }
 
   .rr-remake.kr-lobby { touch-action: pan-y; }

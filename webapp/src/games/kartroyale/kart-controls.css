@@ -52,7 +52,7 @@
 .kart-controls svg { pointer-events:none; }
 @media (orientation:landscape) and (max-height:540px) {
   .kart-controls {
-    bottom:max(12px,calc(env(safe-area-inset-bottom) + 6px));
+    bottom:max(16px,calc(env(safe-area-inset-bottom) + 14px));
     left:max(18px,calc(env(safe-area-inset-left) + 8px));
     right:max(18px,calc(env(safe-area-inset-right) + 8px));
     grid-template-columns:minmax(0,1fr) 60px 134px;
@@ -66,3 +66,47 @@
 }
 .kart-right-controls{position:relative}
 .kart-item-warning{position:absolute;right:0;bottom:calc(100% + 8px);max-width:100%;box-sizing:border-box;background:#3f2119f2;border:1px solid #f4a579;border-radius:8px;padding:5px 7px;color:#fff3e9;text-align:center;font:800 10px/1.25 Arial,sans-serif;pointer-events:none}
+
+/* Pointer capture stays on the original button. The marker follows the
+   currently selected pedal, independently of the browser's :active state. */
+.kart-controls .kart-pedal-track {
+  position:absolute;
+  grid-column:2 / -1;
+  inset:auto 15% -9px;
+  height:4px;
+  border-radius:99px;
+  background:#08131ee6;
+  box-shadow:0 0 0 1px #ebf8ff59;
+  z-index:2;
+  pointer-events:none;
+}
+.kart-pedal-track i {
+  position:absolute;
+  top:50%;
+  left:50%;
+  width:15px;
+  height:6px;
+  transform:translate(-50%,-50%);
+  border-radius:99px;
+  background:#fff;
+  box-shadow:0 1px 3px #071219;
+}
+.kart-controls[data-pedal=gas] .kart-pedal-track i {left:100%;background:#baff78}
+.kart-controls[data-pedal=brake] .kart-pedal-track i {left:0;background:#ff9b89}
+.kart-controls[data-pedal=coast] .kart-pedal-track::after {
+  content:'COAST';
+  position:absolute;
+  top:50%;
+  left:50%;
+  transform:translate(-50%,-50%);
+  padding:1px 5px;
+  border-radius:7px;
+  background:#e7f5ff;
+  color:#092236;
+  font:900 9px/1.15 Arial,sans-serif;
+  letter-spacing:.06em;
+}
+.kart-controls :is(.kart-gas,.kart-brake):active:not(.is-active) {transform:none}
+@media (prefers-reduced-motion:no-preference) {
+  .kart-pedal-track i {transition:left .08s ease-out}
+}

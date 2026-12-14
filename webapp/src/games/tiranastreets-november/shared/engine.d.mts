@@ -29,7 +29,7 @@ export type Car = Point & {
   model: string;
   passengers?:{seat:number;face:number;shirt:number}[];
   stopTarget?:{id:string;name?:string}|null;
-  routeName?:string;livery?:number;trailerHeading?:number;doorsUntil?:number;braking?:boolean;
+  berthedAt?:string|null;routeName?:string;livery?:number;trailerHeading?:number;doorsUntil?:number;braking?:boolean;
   bikeType?:string;
   collectionVehicle?: string;
   npcDriver?: boolean;

@@ -3,8 +3,8 @@
 export type ShopPaint = {
   id:string;host:string;name:string;x:number;z:number;yaw:number;width:number;
   bg:string;fg:string;edge:string;canvas?:string;mark?:string;
-  style?:'cross'|'clock'|'outline'|'script'|'light'|'italic';
-  label?:string;subtitle?:string;caps?:boolean;stripe?:boolean;underline?:boolean;accent?:boolean;split?:number;
+  style?:'cross'|'clock'|'outline'|'script'|'light'|'italic'|'optics'|'flower';
+  label?:string;subtitle?:string;caps?:boolean;stripe?:boolean;underline?:boolean;accent?:boolean;split?:number;accentAt?:number;
 };
 
 export const observedShops:readonly ShopPaint[] = [
@@ -248,4 +248,44 @@ export const observedShops:readonly ShopPaint[] = [
   {id:"node/5922575589",host:"405907499",name:"Orange Farmaci",
     x:-138.322979,z:-520.339815,yaw:1.771761,width:5,
     bg:"#39373b",fg:"#ff9a80",edge:"#8c625b",caps:true},
+  // Don Bosko, Wilson, Kavajës and Dibrës.
+  {id:"node/11541727690",host:"465228108",name:"Big Market",
+    x:-1200.134132,z:-1069.968479,yaw:-1.09607,width:5,
+    bg:"#c4c3bf",fg:"#aa3040",edge:"#347a93",label:"BIG market",split:3},
+  {id:"commercial-frontage/node/4603856736",host:"448517787",name:"Big Gjiro",
+    x:-1226.684,z:-1057.304,yaw:2.015,width:4.8,
+    bg:"#342c21",fg:"#ff9463",edge:"#4acb75",label:"BIG GJIRO",split:3},
+  {id:"node/4477201915",host:"401110991",name:"Sophie caffe & snacks",
+    x:-346.219,z:1023.555,yaw:-1.354,width:4.8,
+    bg:"#24232a",fg:"#fff4ef",edge:"#4d4640",label:"SOPHIE CAFFE",canvas:"#24232a"},
+  {id:"commercial-frontage/node/11107198647",host:"475694865",name:"Idea Farm",
+    x:-463.607,z:-352.641,yaw:2.488,width:4.8,
+    bg:"#303237",fg:"#f8f3eb",edge:"#41ab56",style:"cross",subtitle:"FARMACI",underline:true},
+  {id:"node/4742866723",host:"331543902",name:"Max Optika",
+    x:-634.052,z:321.95,yaw:-2.936,width:4.8,
+    bg:"#232428",fg:"#f7f5ef",edge:"#bc3851",label:"max optika",style:"optics"},
+  {id:"arterial/node/11418593422",host:"889954218",name:"Conad",
+    x:-1066.166,z:87.505,yaw:0.384,width:4.15,
+    bg:"#f4ebe2",fg:"#bd313d",edge:"#f3c539",caps:true,style:"flower"},
+  {id:"node/13972050928",host:"415810108",name:"Delibros",
+    x:-828.197696,z:-10.818735,yaw:0.371512,width:5,
+    bg:"#13745a",fg:"#f2eefb",edge:"#0d4e3b",caps:true},
+  {id:"node/11745271980",host:"1264125166",name:"Bosco Restaurant",
+    x:-1192.853231,z:-1055.692496,yaw:-1.093661,width:5,
+    bg:"#65635b",fg:"#efd296",edge:"#d83d54",label:"BOSCO",subtitle:"RESTAURANT",accentAt:1,canvas:"#242424"},
+  {id:"node/12992137266",host:"1215772199",name:"Safeti",
+    x:433.514173,z:-895.03896,yaw:2.179714,width:5,
+    bg:"#327aba",fg:"#f7fbff",edge:"#265986",label:"MARKET SAFETI"},
+  {id:"node/9128751930",host:"1185063310",name:"Klarisa Market",
+    x:-1236.916664,z:-1084.518261,yaw:1.59875,width:5,
+    bg:"#90802e",fg:"#fff4d5",edge:"#cfb54a",label:"Market",subtitle:"Klarisa"},
+  {id:"node/9128749831",host:"839895819",name:"Neranxi",
+    x:-1210.922648,z:462.400918,yaw:1.880051,width:5,
+    bg:"#e3dbcc",fg:"#203b88",edge:"#a63336",caps:true},
+  {id:"node/13004788916",host:"1110743891",name:"Mon cheri",
+    x:873.171756,z:-1424.282858,yaw:-0.234442,width:5,
+    bg:"#e9e8e4",fg:"#992f45",edge:"#302c31",label:"Mon Chéri",style:"script"},
+  {id:"arterial/node/6841113815",host:"685128636",name:"Chlò",
+    x:358.73,z:-662.949,yaw:-1.938,width:4.15,
+    bg:"#e2dcd0",fg:"#463834",edge:"#bbb099",style:"light"},
 ];

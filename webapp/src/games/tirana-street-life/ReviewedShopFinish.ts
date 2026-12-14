@@ -109,7 +109,7 @@ export function paintShopFace(c:CanvasRenderingContext2D,x:number,y:number,s:Sho
   const weight=p?.style==='light'?'500 ':p?.style==='italic'?'italic bold ':'bold ';
   c.font=p?.style==='script'?'italic bold '+size+'px Georgia, serif':weight+size+'px Arial, sans-serif';
   const text=p?.caps?s.text.toLocaleUpperCase('sq'):s.text;
-  const emblem=p?.style==='cross'||p?.style==='clock';
+  const emblem=p?.style==='cross'||p?.style==='clock'||p?.style==='flower';
   const room=2*half-(emblem?40:0);
   const label=Math.min(room,c.measureText(text).width);
   const centre=emblem?19:0;
@@ -118,6 +118,11 @@ export function paintShopFace(c:CanvasRenderingContext2D,x:number,y:number,s:Sho
     c.fillStyle=c.strokeStyle=p.mark??edge;
     if(p.style==='cross'){
       c.fillRect(u-12,-4,24,8);c.fillRect(u-4,-12,8,24);
+    }else if(p.style==='flower'){
+      for(let i=0;i<8;i++){
+        const a=i*Math.PI/4;
+        c.beginPath();c.arc(u+Math.sin(a)*9,Math.cos(a)*9,4,0,Math.PI*2);c.fill();
+      }
     }else{
       c.lineWidth=2.6;c.beginPath();c.arc(u,0,13,0,Math.PI*2);c.stroke();
       c.beginPath();c.moveTo(u,-9);c.lineTo(u,0);c.lineTo(u+7,4);c.stroke();
@@ -127,7 +132,28 @@ export function paintShopFace(c:CanvasRenderingContext2D,x:number,y:number,s:Sho
     c.lineJoin='round';c.lineWidth=3;c.strokeStyle=edge;c.strokeText(text,centre,0,room);
   }
   c.fillStyle=(!emblem&&p?.mark)||s.fg;
-  if(p?.split){
+  if(p?.style==='optics'){
+    const [left,right]=text.split(' ');
+    const a=c.measureText(left).width,b=c.measureText(right).width;
+    // Keep the symbol between the measured words, including on narrow panels.
+    c.save();c.scale(Math.min(1,room/(a+b+44)),1);
+    c.fillText(left,-(b+44)/2,0);c.fillText(right,(a+44)/2,0);
+    c.translate((a-b)/2,0);c.lineWidth=3;c.strokeStyle=edge;
+    for(const x of [-8,8]){
+      c.beginPath();c.arc(x,1,8,0,Math.PI*2);c.stroke();
+    }
+    c.restore();
+  }else if(p?.accentAt!=null){
+    const runs=[text.slice(0,p.accentAt),text[p.accentAt],text.slice(p.accentAt+1)];
+    const widths=runs.map(t=>c.measureText(t).width);
+    const width=widths.reduce((sum,w)=>sum+w,0);
+    c.save();c.scale(Math.min(1,room/width),1);c.textAlign='left';
+    let at=-width/2;
+    for(const [i,run] of runs.entries()){
+      c.fillStyle=i===1?edge:s.fg;c.fillText(run,at,subtitle?-6:0);at+=widths[i];
+    }
+    c.restore();
+  }else if(p?.split){
     // Both runs share one measured baseline, also on narrow shop bays.
     const a=text.slice(0,p.split),b=text.slice(p.split);
     const aw=c.measureText(a).width,bw=c.measureText(b).width;
