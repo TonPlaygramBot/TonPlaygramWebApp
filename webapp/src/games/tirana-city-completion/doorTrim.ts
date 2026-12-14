@@ -101,6 +101,7 @@ export class DoorTrim{
   private material=new T.MeshStandardMaterial({vertexColors:true,roughness:.49,metalness:.33});
   private batches:T.InstancedMesh[]=[];
   private used=0;
+  private poses=Array.from({length:18},()=>new T.Matrix4());
   private halls:EntranceHalls;
   constructor(root:T.Group){
     this.halls=new EntranceHalls(root);
@@ -123,6 +124,10 @@ export class DoorTrim{
     if(seed==null||this.used>=(battery?6:18))return;
     const pos=transform.elements;
     if(Math.hypot(viewer.x-pos[12],viewer.z-pos[14])>(battery?27:58))return;
+    // Overlapping source shells can submit the same doorway with two
+    // incompatible panel patterns. Keep opposite faces of party walls.
+    for(let i=0;i<this.used;i++)if(this.poses[i].equals(transform))return;
+    this.poses[this.used].copy(transform);
     const mesh=this.batches[seed&1];
     mesh.setMatrixAt(mesh.count,transform);
     mesh.setColorAt(mesh.count++,paint[(seed>>>1)%paint.length]);

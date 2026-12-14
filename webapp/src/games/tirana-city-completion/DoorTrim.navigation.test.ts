@@ -168,3 +168,24 @@ it('projects the same lobby through both panes and keeps the dusk light mask out
     expect(shader.fragmentShader).toContain('smoothstep(18.,42.');
   }finally{trim.dispose();}
 });
+
+it('avoids superimposing different door leaves at a duplicate footprint but keeps opposite faces',()=>{
+  const root=new T.Group(),trim=new DoorTrim(root);
+  const pose=new T.Matrix4();
+  try{
+    for(const id of ['1110752433','1183048126']){
+      const b=address(id),door=entrance(b);
+      pose.makeRotationY(door.yaw).setPosition(door.x,door.y,door.z);
+      const seed=doorSeed(b,door);
+      expect(seed).toBeDefined();
+      trim.include(seed,pose,door,false);
+    }
+    trim.flush();
+    expect(halls(root).count).toBe(1);
+    expect(active(root).map(m=>m.count)).toEqual([1,0]);
+    const viewer=new T.Vector3().setFromMatrixPosition(pose);
+    trim.include(1,pose.multiply(new T.Matrix4().makeRotationY(Math.PI)),viewer,false);
+    trim.flush();
+    expect(halls(root).count).toBe(2);
+  }finally{trim.dispose();}
+});
