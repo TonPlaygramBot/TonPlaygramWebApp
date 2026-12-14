@@ -3,8 +3,8 @@
 export type ShopPaint = {
   id:string;host:string;name:string;x:number;z:number;yaw:number;width:number;
   bg:string;fg:string;edge:string;canvas?:string;mark?:string;
-  style?:'cross'|'clock'|'outline'|'script'|'light';
-  label?:string;subtitle?:string;caps?:boolean;stripe?:boolean;
+  style?:'cross'|'clock'|'outline'|'script'|'light'|'italic';
+  label?:string;subtitle?:string;caps?:boolean;stripe?:boolean;underline?:boolean;
 };
 
 export const observedShops:readonly ShopPaint[] = [
@@ -141,4 +141,59 @@ export const observedShops:readonly ShopPaint[] = [
   {id:"commercial-frontage/node/11194375456",host:"576872659",name:"dilvin",
     x:-994.326,z:-655.721,yaw:2.765,width:4.8,
     bg:"#1f1d20",fg:"#f1eeee",edge:"#474447",style:"light"},
+  // Don Bosko, Barrikadave, Xhanfize Keko, Elbasanit and connecting streets.
+  {id:"node/4603925344",host:"1185063311",name:"Someg",
+    x:-1266.776478,z:-1127.295313,yaw:-2.674793,width:5,
+    bg:"#34343c",fg:"#fff4dc",edge:"#8e7665",caps:true,subtitle:"BAKERY"},
+  {id:"arterial/node/4602213930",host:"465228108",name:"Golden Day",
+    x:-1210.043,z:-1094.449,yaw:-2.68,width:4.15,
+    bg:"#231823",fg:"#ffd68c",edge:"#bd7441",underline:true},
+  {id:"node/5527361816",host:"465228108",name:"Fish Time",
+    x:-1203.550183,z:-1076.61545,yaw:-1.09607,width:5,
+    bg:"#20212b",fg:"#a5faff",edge:"#802bee",caps:true,style:"italic",underline:true},
+  {id:"node/13938507205",host:"465228108",name:"Porkito",
+    x:-1208.252429,z:-1085.765104,yaw:-1.09607,width:5,
+    bg:"#c3b9b2",fg:"#c62141",edge:"#661e30"},
+  {id:"node/6905101625",host:"737521703",name:"Trinity",
+    x:-106.010762,z:-981.354594,yaw:0.340282,width:5,
+    bg:"#222224",fg:"#faf2df",edge:"#822f3c",style:"script"},
+  {id:"node/7783418506",host:"487456590",name:"Intermedica",
+    x:-127.917181,z:-929.839735,yaw:1.826753,width:5,
+    bg:"#28555b",fg:"#91d5d6",edge:"#778d99",caps:true},
+  {id:"commercial-frontage/node/7791420184",host:"818024144",name:"The corner",
+    x:-86.441,z:-952.981,yaw:-1.114,width:4.8,
+    bg:"#352c2d",fg:"#e1d3b7",edge:"#864d59",label:"Corner",canvas:"#823840"},
+  {id:"arterial/node/4928682124",host:"472076378",name:"Neptun",
+    x:1818.781,z:-1077.132,yaw:-2.301,width:4.15,
+    bg:"#263964",fg:"#faf8f1",edge:"#bc3840",caps:true,underline:true},
+  {id:"arterial/node/6806537476",host:"725979311",name:"Vodafone",
+    x:1834.828,z:-1148.696,yaw:1.458,width:4.15,
+    bg:"#c81a31",fg:"#fcf6f4",edge:"#e16d75",label:"vodafone",canvas:"#dc3747"},
+  {id:"arterial/node/6812457394",host:"726891366",name:"Rossmann & Lala",
+    x:1755.427,z:-1050.69,yaw:0.77,width:4.15,
+    bg:"#ebe3da",fg:"#a52e3f",edge:"#af273a",caps:true},
+  {id:"node/5243428553",host:"551280683",name:"Sibuej",
+    x:521.867,z:453.932,yaw:-1.625,width:4.8,
+    bg:"#222327",fg:"#f4f2e8",edge:"#9d4b43",caps:true,subtitle:"FAST FOOD",underline:true},
+  {id:"node/5419136500",host:"562090453",name:"Digitalb",
+    x:499.603,z:518.792,yaw:1.798,width:4.077,
+    bg:"#a32b35",fg:"#fff6e8",edge:"#59262a"},
+  {id:"commercial-frontage/node/5419136498",host:"562090453",name:"Exchange",
+    x:497.679,z:514.151,yaw:1.773,width:4.8,
+    bg:"#2f3439",fg:"#f0bd89",edge:"#777b7c",caps:true},
+  {id:"commercial-frontage/node/5419157098",host:"551280683",name:"Daja",
+    x:522.194,z:447.747,yaw:-1.626,width:4.8,
+    bg:"#343939",fg:"#fffef4",edge:"#478365",style:"cross",caps:true,subtitle:"FARMACI"},
+  {id:"node/5323958538",host:"551282000",name:"Deutsch Color",
+    x:519.835,z:415.586,yaw:-1.765,width:4.8,
+    bg:"#e1bc34",fg:"#262328",edge:"#483e39",caps:true},
+  {id:"node/9164480826",host:"551280683",name:"Mulliri",
+    x:522.518,z:442.01,yaw:-1.626,width:4.8,
+    bg:"#d5bf9d",fg:"#543328",edge:"#a67849",style:"script"},
+  {id:"arterial/node/12497087163",host:"889954218",name:"Past'el",
+    x:-1085.113,z:95.169,yaw:0.384,width:4.15,
+    bg:"#242226",fg:"#f5ead7",edge:"#71615b",style:"light"},
+  {id:"commercial-frontage/node/7788408029",host:"818024144",name:"Argjendari",
+    x:-65.614,z:-966.283,yaw:-2.685,width:4.8,
+    bg:"#292830",fg:"#efc274",edge:"#e3d6c4",caps:true},
 ];

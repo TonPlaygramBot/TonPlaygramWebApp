@@ -8,6 +8,7 @@ import {firstShiftPrompt} from './firstShiftPrompt.mjs';
 import {MissionReadout} from '../MissionReadout';
 import {GraphicsControl} from '../GraphicsControl';
 import {MovementStick} from '../MovementStick';
+import {StreetLook} from '../CameraSurface';
 import {DEFAULT_SETTINGS} from './settings';
 import {CityStatusHud} from './CityStatusHud';
 import {ArrowDown, ArrowUp, Crosshair, Hand, Map as MapIcon, Menu as MenuIcon, RotateCw, Shield, Zap} from 'lucide-react';
@@ -284,12 +285,11 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
       <div ref={root} className="tsc-world" />
       {view?.ready&&!view.paused&&!panel&&!failure&&view.arcadeCue&&
         <span key={view.arcadeCue.id} className={`tsc-arcade-cue tsc-arcade-cue-${view.arcadeCue.kind}`} aria-hidden="true"/>}
-      <div
-        className="tsc-look"
-        aria-label="Drag to look"
-        {...pointer('look')}
-        onContextMenu={(e) => e.preventDefault()}
-      />
+      {view?.ready&&!view.paused&&!panel&&!failure&&runtime.current&&<StreetLook
+        input={runtime.current.input}
+        mode={flying?'aircraft-'+runtime.current.simulation.flight.view:riding?'ski':
+          driving?'drive-'+view.settings.drivingView:view.settings.walkingView}
+        reset={()=>runtime.current?.levelCamera()}/>}
       <header className="tsc-header">
         <strong>TIRANA 27<small>{storyPreview?'STORY PREVIEW':mission?.operation?'CITY OPERATION':'CITY CAMPAIGN'}</small></strong>
         <nav className="tsc-header-actions" aria-label="City controls">
@@ -418,7 +418,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
             onSelect={id => runtime.current?.action(`equip:${id}`) ?? false}
             onAssign={(index,id)=>runtime.current?.carryWeapon(index,id)??false}
           />}
-          <MovementStick className="tsc-stick"
+          <MovementStick fastInput className="tsc-stick"
             label={riding ? 'Drejto jet ski: përpara ose mbrapa me levën' : flying ? 'Aircraft steering and throttle' : driving ? 'Steer left or right' : 'Movement joystick'}
             disabled={view.paused || !view.ready || !!failure}
             deadzone={view.settings.joystickDeadzone}
@@ -684,6 +684,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                     </details>}
                     {journalPage === 'settings' && <section aria-label="Controls and comfort">
                       <h3>Controls & comfort</h3>
+                      <p>Drag the view to look around. Double-tap the scenery to level the camera without changing direction.</p>
                       <p>Explore urban Tirana, from the center to Blloku, Ali Demi, Kinostudio and the western neighborhoods. Jobs, traffic and combat share this city.</p>
                       <p>
                         WASD / arrows · Mouse drag to look · F fire · Space jump

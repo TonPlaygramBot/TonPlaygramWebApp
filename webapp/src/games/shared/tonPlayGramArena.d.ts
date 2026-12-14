@@ -4,6 +4,8 @@ export type ArenaReadout = (left:string, leftValue:string|number, right:string, 
 export interface ArenaOptions {
   /** Pass the current public match state to the physical LED ribbons. */
   readout?: (display:ArenaReadout)=>void;
+  /** Public object in the rendered scene for the seated spectators to follow. */
+  focusObject?: () => THREE.Object3D | null | undefined;
   game?: string;
   layout?: 'bowl' | 'gallery';
   /** Minimum horizontal distance from the play centre to the first row. */

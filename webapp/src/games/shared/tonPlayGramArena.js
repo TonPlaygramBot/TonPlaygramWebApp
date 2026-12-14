@@ -151,6 +151,24 @@ export function installTonPlayGramArena(scene,renderer,options={}) {
   canvas?.addEventListener?.('webglcontextlost',contextLost);
   canvas?.addEventListener?.('webglcontextrestored',contextRestored);
   const inverse=new T.Matrix4();
+  // The renderer has already updated matrixWorld. Convert one public object
+  // from its actual presentation pose, including moving table/replay parents.
+  // Never retain a mesh when the host replaces a board or changes seats.
+  const {focusObject}=options;
+  const point=new T.Vector3();
+  function sampleFocus(){
+    const object=focusObject();
+    if(!object?.isObject3D)return null;
+    let owner=object;
+    while(owner && owner!==scene){
+      if(!owner.visible)return null;
+      owner=owner.parent;
+    }
+    if(!owner)return null;
+    point.setFromMatrixPosition(object.matrixWorld).applyMatrix4(inverse);
+    return Number.isFinite(point.lengthSq())?point:null;
+  }
+  const watch=typeof focusObject==='function'?sampleFocus:undefined;
   const before=function(...args) {
     previous?.apply(this,args);
     if(disposed||lost||!group.visible)return;
@@ -164,7 +182,7 @@ export function installTonPlayGramArena(scene,renderer,options={}) {
     const showScore=bowl.view(crowd.eye,reduced?.matches ? 0 : age,camera);
     if(showScore)readout(bowl.readout);
     const cheer=Math.max(0,Math.min(1,age*3,(2.9-age)*1.35));
-    crowd.update(seconds,cheer,!!reduced?.matches,camera,group.matrixWorld);
+    crowd.update(seconds,cheer,!!reduced?.matches,camera,group.matrixWorld,watch);
   };
   scene.onBeforeRender=before;
   return {group,cheer(){

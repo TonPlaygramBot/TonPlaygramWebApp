@@ -65,3 +65,9 @@ it('preserves visible services, projects a label tap and never magnetizes distan
  expect(host.querySelector('text').getAttribute('data-street')).toBe(street.name);
  expect(host.querySelector('path').getAttribute('d')).toBe('M14,130L274,130');
 });
+
+it('accepts the outer edge of a rendered storefront pin without snapping to a hidden one',()=>{
+ const shop={name:'Bakery',x:0,z:0,retail:'node/1'};
+ expect(mapPick({x:22,z:0},2,[shop],[])).toBe(shop);
+ expect(mapPick({x:22,z:0},2,[],[]).name).toBe('Dropped pin');
+});

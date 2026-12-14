@@ -343,3 +343,59 @@ test('failed lighting bake preserves host GL state and a later host override', (
   expect(dispose).toHaveBeenCalledTimes(1);
   expect(scene.environment).toBe(replacement);
 });
+
+test('spectators track a visible object under transformed parents and release hidden or stale targets',()=>{
+  let now=100;
+  vi.spyOn(performance,'now').mockImplementation(()=>now);
+  const scene=new T.Scene(),stage=new T.Group(),board=new T.Group(),piece=new T.Object3D();
+  const focusObject=vi.fn(()=>piece);
+  const venue=installTonPlayGramArena(scene,null,{radius:12,x:2,z:-4,floorY:3,focusObject});
+  const reference=new T.Scene(),base=installTonPlayGramArena(reference,null);
+  const camera=new T.ArrayCamera();
+  scene.add(stage);
+  stage.add(venue.group,board);
+  stage.position.set(91,2,-42);
+  stage.rotation.y=-1.7;
+  stage.scale.setScalar(2.6);
+  board.add(piece);
+  board.position.set(2,3,-4);
+  board.rotation.y=Math.PI/2;
+  piece.position.set(0,1.56,4);
+  const gaze=scene.getObjectByName('Audience · seated fans').geometry.attributes.gesture;
+  const neutral=reference.getObjectByName('Audience · seated fans').geometry.attributes.gesture;
+  const frames=(n)=>{
+    for(let tick=0;tick<n;tick++){
+      now+=50;
+      for(const s of [scene,reference]){
+        s.updateMatrixWorld(true);
+        s.onBeforeRender(null,s,camera);
+      }
+    }
+  };
+  try{
+    frames(28);
+    // The first terrace faces +Z. In its coordinates this piece is
+    // two metres to the right despite both rotated and translated parents.
+    expect(gaze.getY(0)-neutral.getY(0)).toBeGreaterThan(.17);
+    board.visible=false;
+    frames(45);
+    expect(gaze.data.array).toEqual(neutral.data.array);
+    board.visible=true;
+    piece.position.z=-4;
+    frames(28);
+    expect(gaze.getY(0)-neutral.getY(0)).toBeLessThan(-.17);
+    piece.removeFromParent();
+    frames(45);
+    expect(gaze.data.array).toEqual(neutral.data.array);
+    board.add(piece);
+    piece.position.y=NaN;
+    frames(3);
+    expect(gaze.data.array).toEqual(neutral.data.array);
+    const samples=focusObject.mock.calls.length;
+    venue.group.visible=false;
+    frames(10);
+    venue.dispose();
+    frames(10);
+    expect(focusObject).toHaveBeenCalledTimes(samples);
+  }finally{venue.dispose();base.dispose();}
+});

@@ -13,20 +13,21 @@ const withBase = (path) => {
 export const gameThumbnails = {
 
   tabletennisroyal: '/assets/icons/table-tennis-royal.svg',
+  tiranastreets: '/assets/tirana-city-game/tirana-27-cover.svg',
   kartroyale: '/assets/kart-royale/cover.webp',
   tennisroyal: '/assets/icons/tennis-royal.svg',
-  texasholdem: '/assets/icons/Texas%20holdem%20poker%20game%20logo.png',
-  'domino-royal': '/assets/icons/Domino%20battle%20Royal%20logo.png',
-  poolroyale: '/assets/icons/Pool%20Royal%20game%20logo.png',
-  snookerroyale: '/assets/icons/file_00000000123071f4a91766ac58320bce.png',
-  airhockey: '/assets/icons/Air%20hockey%20game%20logo.png',
-  snake: '/assets/icons/Snake%20and%20ladder%20game%20logo.png',
-  murlanroyale: '/assets/icons/Murlan%20Royal%20logo.png',
-  chessbattleroyal: '/assets/icons/Chess%20battle%20Royal%20logo.png',
-  checkersbattleroyal: '/assets/icons/Checkersbattleroyallogo.png',
+  texasholdem: '/assets/icons/game-covers/texasholdem.webp',
+  'domino-royal': '/assets/icons/game-covers/domino-royal.webp',
+  poolroyale: '/assets/icons/game-covers/poolroyale.webp',
+  snookerroyale: '/assets/icons/game-covers/snookerroyale.webp',
+  airhockey: '/assets/icons/game-covers/airhockey.webp',
+  snake: '/assets/icons/game-covers/snake.webp',
+  murlanroyale: '/assets/icons/game-covers/murlanroyale.webp',
+  chessbattleroyal: '/assets/icons/game-covers/chessbattleroyal.webp',
+  checkersbattleroyal: '/assets/icons/game-covers/checkersbattleroyal.webp',
   fourinrowroyale: '/assets/icons/four-in-row-royale.svg',
 
-  ludobattleroyal: '/assets/icons/Ludo%20battle%20Royal%20game%20logo.png',
+  ludobattleroyal: '/assets/icons/game-covers/ludobattleroyal.webp',
   shootingrange: '/assets/icons/shooting-range.svg',
 };
 

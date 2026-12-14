@@ -108,27 +108,16 @@ function normalizedProgress(plan,route,distance){
   ?plan.fork.distance+(distance-plan.fork.distance)/(endAt-plan.fork.distance)*(maxLength-plan.tailLength-plan.fork.distance)
   :maxLength-(plan.samplers[route].length-distance))/maxLength;
 }
-function captureRoadSegments(course){
- let at=0;
- return course.path.map(edge=>{const distance=at;at+=edge.length;return {...edge,distance};});
+export function lastBranchGateDistance(plan,state){
+ const i=state.nextGate-1;
+ if(i<0)return 0;
+ return i<plan.commonGates.length?plan.commonGates[i].distance:
+   plan.variant[state.route].gates[i-plan.commonGates.length].distance;
 }
-function liveProgress(plan,roads,racer,state){
- const route=state.route??'direct';
- const lower=state.nextGate
-  ?(state.nextGate<=plan.commonGates.length?plan.commonGates[state.nextGate-1]:plan.variant[route].gates[state.nextGate-plan.commonGates.length-1]).distance:0;
- const upper=state.route?cityBranchUpcoming(plan,state)[0]?.distance??lower
-  :cityBranchUpcoming(plan,state).length>1?plan.fork.distance:cityBranchUpcoming(plan,state)[0]?.distance??lower;
- const spans=roads[route];
- let lo=0,hi=spans.length;
- while(lo+1<hi){const mid=(lo+hi)>>1;if(spans[mid].distance<=lower)lo=mid;else hi=mid;}
- let best=Infinity,metres=lower;
- for(let i=lo;i<spans.length&&spans[i].distance<=upper;i++){
-  const {a,b,width,length,distance}=spans[i],ux=(b[0]-a[0])/length,uz=(b[1]-a[1])/length;
-  const d=clamp((racer.x-a[0])*ux+(racer.z-a[1])*uz,Math.max(0,lower-distance),Math.min(length,upper-distance));
-  const sideways=Math.hypot(racer.x-a[0]-ux*d,racer.z-a[1]-uz*d);
-  if(sideways>width/2+1.5||sideways>=best)continue;
-  best=sideways;metres=distance+d;
- }
+function liveProgress(plan,racer,state){
+ const lower=lastBranchGateDistance(plan,state),next=cityBranchUpcoming(plan,state);
+ const upper=next.length>1?plan.fork.distance:next[0]?.distance??lower;
+ const metres=plan.samplers[state.route??'direct'].project(racer.x,racer.z,lower,upper,true);
  return normalizedProgress(plan,state.route,metres);
 }
 export function stepCityBranchTiming(plan,state,before,after,clock){
@@ -150,9 +139,9 @@ export function createCityBranchDriver(plan,drivingWorld,{id='local',name='Playe
    {x:course.path.at(-1).b[0],z:course.path.at(-1).b[1],width:course.path.at(-1).width}]};
  const racer=createRacer(track,id,name,slot,false,start);
  racer.roamRecovery={...start};
- const roads={direct:captureRoadSegments(plan.courses.direct),alternate:captureRoadSegments(plan.courses.alternate)};
+ let checkpoint=racer.roamRecovery;
  let state={...initialCityBranchTiming()},time=0;
- state.progress=liveProgress(plan,roads,racer,state);
+ state.progress=liveProgress(plan,racer,state);
  return {
   racer,
   sampler:plan.samplers.direct,
@@ -172,9 +161,12 @@ export function createCityBranchDriver(plan,drivingWorld,{id='local',name='Playe
    });
    if(next!==state){
     const crossed=cityBranchUpcoming(plan,state).find(gate=>!gate.route||gate.route===next.route);
-    if(crossed)racer.roamRecovery={x:crossed.x,z:crossed.z,yaw:Math.atan2(crossed.dx,crossed.dz)};
+    if(crossed)checkpoint={x:crossed.x,z:crossed.z,yaw:Math.atan2(crossed.dx,crossed.dz)};
    }
-   state=next.finished?next:{...next,progress:liveProgress(plan,roads,racer,next)};racer.nextGate=state.nextGate;racer.gates=state.nextGate;racer.progress=state.progress;
+   // Free drive saves the nearest road on every move, even beyond a
+   // missed gate. The sprint must recover to the last *crossed* gate.
+   racer.roamRecovery=checkpoint;
+   state=next.finished?next:{...next,progress:liveProgress(plan,racer,next)};racer.nextGate=state.nextGate;racer.gates=state.nextGate;racer.progress=state.progress;
    if(state.finished){racer.finished=true;racer.finishTime=state.finishTime;racer.speed=0;}
    return {...state};
   }

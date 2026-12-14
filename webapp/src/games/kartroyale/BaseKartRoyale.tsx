@@ -222,7 +222,7 @@ export default function KartRoyale({
   const [lineMode,setLineMode]=useState(readDrivingLine);
   const selectLine=(choice:LineMode)=>{
     setLineMode(choice);
-    if(screen==='race'&&regular.current&&!session)engine.current?.setDrivingLine(choice);
+    if(screen==='race'&&(regular.current||sprintActive)&&!session)engine.current?.setDrivingLine(choice);
     try { localStorage.setItem(drivingLineKey,choice); } catch {}
   };
   const [lapGhost, setLapGhost] = useState(() => {
@@ -818,6 +818,7 @@ export default function KartRoyale({
       heldInput.current.clear();combatHeld.current.clear();
       audio.current?.unlock();
       view.startBranchSprint(event.routes);
+      view.setDrivingLine(lineMode);
       done.current=false;raceCup.current=null;pendingBattle.current=undefined;
       setReward(0);setResult(null);setHud(null);setModal(null);
       setCaptainDuel(false);setBattleEvent(undefined);setBattleXp(0);setBattlePassed(false);
@@ -1350,7 +1351,7 @@ export default function KartRoyale({
           </aside>}
           <button className="rr-camera" aria-label={`Switch to ${cameraMode==='driver'?'chase':'driver'} camera`} onClick={()=>setCameraMode(v=>v==='driver'?'chase':'driver')}><Camera size={18}/></button>
           <button type="button" className="rr-recover" aria-label={practice?'End sector attempt':'Recover kart on track'} aria-keyshortcuts="T"
-            disabled={!canRecover} title={practice?'End sector attempt':sprintActive?'Return to the road':'Recover kart · invalidates the current lap'}
+            disabled={!canRecover} title={practice?'End sector attempt':sprintActive?'Return to the last checkpoint':'Recover kart · invalidates the current lap'}
             onClick={()=>{audio.current?.unlock();engine.current?.queueRecovery();}}>
             {cooldown>0?<span>{(Math.ceil(cooldown*10)/10).toFixed(1)}</span>:<RotateCcw size={18}/>}
           </button>
@@ -1670,7 +1671,7 @@ export default function KartRoyale({
                     Hold GAS to accelerate; release it to coast. Use left and right to
                     steer. Brake before tight corners.
                   </p>
-                  <p>In a regular VS AI race, select Corners for turn guidance or Full to follow the entire lap. Blue arrows show the line, yellow suggests lifting and double red suggests braking. You still steer and brake. Change the guide from pause.</p>
+                  <p>In VS AI races and City Sprint, select Corners for turn guidance or Full for the whole route. Blue arrows show the line, yellow suggests lifting and double red suggests braking. You still steer and brake. Change the guide from pause. In City Sprint the line stops at Karl Topia until you choose a branch. If you miss a gate, Recover returns you to the last checkpoint.</p>
                   <b>02 · Turn a drift into speed.</b>
                   <p>
                     Hold DRIFT while steering. Charge the meter, then release
@@ -1703,7 +1704,7 @@ export default function KartRoyale({
                 <button className="kr-start" onClick={() => setModal(null)}>
                   <Play size={20} /> BACK TO RACING
                 </button>
-                {!session&&regular.current&&!practice&&<DrivingLineControl mode={lineMode} select={selectLine}/>}
+                {!session&&(regular.current||sprintActive)&&!practice&&<DrivingLineControl mode={lineMode} select={selectLine}/>}
                 {practice&&<>
                   <button className="kr-secondary kr-full" onClick={()=>practiceSector(practice.entry,practice.sector)}>Restart sector</button>
                   <button className="kr-secondary kr-full" onClick={exitPractice}>Back to race results</button>

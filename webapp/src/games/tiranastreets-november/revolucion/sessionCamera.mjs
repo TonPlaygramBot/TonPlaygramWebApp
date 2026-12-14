@@ -21,6 +21,14 @@ export function startCamera() {
 
 /** @typedef {ReturnType<typeof startCamera>} SessionCamera */
 
+// Preserve direction, camera mode and the spectator's position.
+/** @param {SessionCamera} view */
+export function resetCameraFraming(view) {
+  const level = view.arcade && !['overview', 'spectator'].includes(view.kind);
+  view.pitch = level ? -.045 : pitchRange[view.kind][0];
+  view.zoom = 1;
+}
+
 /** @param {SessionCamera} view */
 export function nextCamera(view) {
   view.kind = views[(views.indexOf(view.kind) + 1) % views.length];

@@ -19548,6 +19548,7 @@ const shotPowerRef = useRef(0);
       // the table, tripod cameras and players. The table owns the direct lights.
       const roomDepth = TABLE.H * 3.05;
       arena = installTonPlayGramArena(scene, renderer, {
+        focusObject: () => cueRef.current?.mesh,
         readout: show => cueReadout(show, frameRef.current, localSeatRef.current,
           activeVariantRef.current?.id === 'albanian61', replayPlaybackRef.current,
           isTraining && trainingModeRef.current === 'solo'),

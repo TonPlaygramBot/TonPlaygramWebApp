@@ -12,6 +12,10 @@ Portrait React / TypeScript / Three.js game at `/games/tabletennisroyal`, with i
 - Tap Pause or use a two-finger tap to open settings. Explicit Resume and Return to lobby controls are available. Tap empty space to resume; swipe down with two fingers while in settings to return to the lobby (online, this retires from the staked match). Sound, automatic hitting and owned appearance choices are available there. After an exhibition match, tap to rematch or two-finger tap for the lobby. Space plays a soft shot; Escape opens/resumes settings. Normal lobby/setup menus retain their controls.
 - A two-row broadcast scoreboard shows account usernames, avatars with initials as a fallback, points, games and the serving indicator. Identity stays attached to the seat when ends change. Long usernames truncate without moving score columns. The camera uses the local player’s eye-height perspective; the opponent and net remain visible, with the local character’s actual skinned forearms and hands in the foreground.
 
+## Solo opponent
+
+The AI varies the placement of short and deep serves, using the same two-bounce solver as a tapped target. Career defence feeds keep their prescribed locations. Reaction time applies to movement and paddle contact. After a legal bounce the opponent may let a reachable ball rise for a smash, cushion a stretch with backspin or drive a descending ball. From the fourth stroke onward, a wide return near the net can open a short diagonal. The shot uses the execution error drawn for that exchange, including after the players change ends.
+
 ## Portrait view
 
 The camera sits 0.21 m behind the player at the existing eye height. The first-person geometry includes the elbow transition so the ready pose reaches the screen edges without the upper sleeves covering the paddle. The renderer classifies bone names and vertex weights once as the model loads, then filters complete triangles for the local view. The opponent retains the complete model. Touch picking still uses the same camera and stage as the displayed table.

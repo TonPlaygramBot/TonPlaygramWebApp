@@ -1,3 +1,5 @@
+import {retiredShopPlace} from '../../tirana-street-life/reviewedRetailSites.mjs';
+import {ShopFilters,ShopPins,ShopDetails,useShopAtlas} from '../../tirana-city-source/ShopAtlas';
 import {AtlasSearch,AtlasStreets,mapPick} from '../../tirana-city-source/AtlasStreets';
 import {selectedStreet,streetIndex} from '../../tirana-city-source/streetAtlas.mjs';
 import {createMapGeometryIndex,featureBounds,mapCellWindow} from '../../tirana-city-source/viewportGeometry.mjs';
@@ -100,7 +102,7 @@ function ExplorerMap(props:Props) {
     }
     const ids=new Set(list.map(p=>p.id));
     for(const p of [...NEIGHBOURHOOD.districts,...EAST.districts,...NEIGHBOURHOOD.places,...EAST.places])if(p.name?.trim()&&!ids.has(p.id)){list.push({id:p.id,name:p.name,x:p.point[0],z:p.point[1]});ids.add(p.id);}
-    return list.filter(p=>!replacesOldPlace(p.id)&&inBounds(p,WORLD.bounds));
+    return list.filter(p=>!replacesOldPlace(p.id)&&!retiredShopPlace(p)&&inBounds(p,WORLD.bounds));
   },[]);
   const services=useMemo<Place[]>(()=>{
     const shops=props.state?.shops||(props.state?.shop?[props.state.shop]:[]);
@@ -110,8 +112,13 @@ function ExplorerMap(props:Props) {
   const nearest=nearbyServices<Place>([...services,...mappedBankPlaces].filter(p=>serviceFilter==='all'||p.category===serviceFilter||
     (serviceFilter==='atm'&&p.atm)),player,6);
   const pinFilter=tab==='nearby'?serviceFilter:'all';
-  const pins=useMemo(()=>bankPins(view,view.w/width,pinFilter),[view,width,pinFilter]);
-  const found=tab==='favorites'?favorites:places.slice(0,40);
+  const retail=useShopAtlas(WORLD,places,favorites,tab,view,width,WORLD.landmarks,player,selected);
+  const cashPins=useMemo(()=>bankPins(view,view.w/width,pinFilter),[view,width,pinFilter]);
+  const pins=useMemo(()=>{
+    const visible=retail.group?retail.pins:cashPins;
+    return retail.selected?[retail.selected,...visible]:visible;
+  },[retail.group,retail.pins,retail.selected,cashPins]);
+  const found=tab==='favorites'?favorites:retail.group?retail.visible.slice(0,40):places.slice(0,40);
   const streets=useMemo(()=>streetIndex(WORLD),[]);
   const activeStreet=selectedStreet(streets,selected);
   const region=mapCellWindow(view).join(',');
@@ -141,7 +148,7 @@ function ExplorerMap(props:Props) {
       const p=screenPoint(liveView.current,{x:e.clientX,y:e.clientY},e.currentTarget.getBoundingClientRect());
       if(inBounds(p,ATLAS_BOUNDS)){
         const label=g.label?streets.keys.get(g.label):undefined;
-        setSelected(atlasPin(mapPick(p,liveView.current.w/width,pins,places,activeStreet,label),WORLD.bounds));
+        setSelected(atlasPin(mapPick(p,liveView.current.w/width,pins,retail.group?[...WORLD.landmarks,...services]:places,activeStreet,label),WORLD.bounds));
       }
     }
     pointers.current.delete(e.pointerId);resetGesture();if(gesture.current){gesture.current.moved=true;gesture.current.multi=true;}
@@ -159,10 +166,12 @@ function ExplorerMap(props:Props) {
   const fit=(bounds:readonly number[])=>{pointers.current.clear();gesture.current=null;change(fitView(bounds,view.w/view.h));};
   return <div className="ts-explorer-map">
     <NavigationGuidance route={props.route} player={player} destination={destination} onClear={()=>onDestination?.(null)}/>
-    <AtlasSearch key={tab} index={tab==='favorites'?null:streets} list={tab==='favorites'?favorites:places}
+    <AtlasSearch key={tab+retail.group} group={retail.group} index={tab==='favorites'||retail.group?null:streets}
+      list={tab==='favorites'?retail.saved:retail.search}
       anchor={player??{x:view.x+view.w/2,z:view.z+view.h/2}} select={select}/>
     <div className="ts-map-tabs ts-map-layers" role="group" aria-label="Map view"><button aria-pressed={layer==='map'} onClick={()=>setLayer('map')}>Map</button><button aria-pressed={layer==='satellite'} onClick={()=>{setImageryError(false);setLayer('satellite');}}>Satellite</button><button aria-pressed={layer==='relief'} onClick={()=>setLayer('relief')}>Relief</button><button onClick={()=>fit(ATLAS_BOUNDS)}>Whole map</button></div>
     <div className="ts-map-tabs" role="tablist" aria-label="Map activities">{['places','nearby','favorites','jobs','tasks'].map(t=><button key={t} role="tab" aria-selected={tab===t} onClick={()=>setTab(t)}>{t==='favorites'?`Favorites (${favorites.length})`:t[0].toUpperCase()+t.slice(1)}</button>)}</div>
+    {tab==='places'&&<ShopFilters group={retail.group} choose={retail.choose}/>}
     <div className="ts-map-viewport">
       <svg ref={svg} viewBox={`${view.x} ${view.z} ${view.w} ${view.h}`} preserveAspectRatio="none" role="application" aria-label="Interactive Tirana map. Drag to pan, pinch or use plus and minus to zoom. Tap to drop a pin." tabIndex={0}
         onPointerDown={down} onPointerMove={move} onPointerUp={e=>up(e)} onPointerCancel={e=>up(e,true)} onLostPointerCapture={e=>up(e,true)}
@@ -174,7 +183,8 @@ function ExplorerMap(props:Props) {
           landmarks={WORLD.landmarks} pins={pins} player={player} marker={selected}/>
         {WORLD.landmarks.map(p=><g key={p.id}><circle cx={p.x} cy={p.z} r={4*scale} fill="#f49268"/>{view.w<1100&&<text x={p.x+8*scale} y={p.z-7*scale} fontSize={11*scale} fill="#fff">{p.name}</text>}</g>)}
         {favorites.filter(p=>inBounds(p,ATLAS_BOUNDS)).map(p=><text key={p.id} x={p.x} y={p.z} textAnchor="middle" fontSize={17*scale} fill="#ffe19b">★</text>)}
-        <BankPins pins={pins} scale={scale} filter={pinFilter}/>
+        {!retail.group&&<BankPins pins={cashPins} scale={scale} filter={pinFilter}/>}
+        {(retail.group||retail.selected)&&<ShopPins pins={retail.pins} selected={retail.selected} scale={scale}/>}
         <Markers {...props} scale={scale}/>
         {selected&&inBounds(selected,ATLAS_BOUNDS)&&<circle cx={selected.x} cy={selected.z} r={11*scale} fill="none" stroke="#fff" strokeWidth={2*scale}/>}
       </svg>
@@ -197,6 +207,7 @@ function ExplorerMap(props:Props) {
     {tab==='jobs'&&<div className="ts-map-jobs" role="tabpanel" aria-label="Jobs">{props.jobs?.map(job=><article key={job.id}><strong>{job.name}</strong><small>{job.active?'In progress':job.completed?'Completed · replay available':job.available?'Available':'Complete earlier jobs to unlock'}</small><p>{job.detail}</p><div><button disabled={!job.point} onClick={()=>job.point&&select({...job.point,name:job.name,id:job.id})}>Show location</button><button disabled={!job.available||job.active||!props.onStartJob||props.jobs?.some(j=>j.active)} onClick={()=>props.onStartJob?.(job.id)}>{job.active?'Active':job.completed?'Replay':'Start job'}</button></div></article>)}{!props.jobs?.length&&<p>Jobs are available in Street Career.</p>}</div>}
     {tab==='tasks'&&<div className="ts-map-jobs" role="tabpanel" aria-label="Tasks">{props.task?<article><strong>{props.task.name}</strong><p>{props.task.detail}</p><button disabled={!props.task.point} onClick={()=>props.task?.point&&select({...props.task.point,name:props.task.name})}>Show task</button></article>:<p>No active task. Choose a job to get started.</p>}</div>}
     {selected&&<section className="ts-map-selection" aria-label="Selected place">
+      <ShopDetails shop={retail.byId.get(selected.id||'')}/>
       <input value={selected.name} maxLength={80} aria-label="Place name" onChange={e=>setSelected({...selected,name:e.target.value})}/>
       <div className={activeStreet?'tr-street-save':undefined}>{!activeStreet&&<button disabled={!onDestination||!selected.name.trim()||selected.available===false||selected.id===TOPTANI_PARKING_ID||!player} onClick={()=>onDestination?.(selected)}>Set destination</button>}<button disabled={!selected.name.trim()} onClick={save}>★ Save favourite</button></div>
       {selected.id===TOPTANI_PARKING_ID&&<small>Parkim nëntokësor. Pika tregon qendrën Toptani, jo hyrjen për makina.</small>}
@@ -208,6 +219,6 @@ function ExplorerMap(props:Props) {
     </section>}
     {destination&&<div className="ts-map-route-status"><span>To {destination.name}<small>{props.routeNotice}</small></span><button onClick={()=>onDestination?.(null)}>Clear route</button></div>}
     <p className="ts-map-save-status" role="status">{saveMessage||'Drag to pan · Pinch to zoom · Tap a place or drop a pin'}</p>
-    <div className="ts-map-place-list" hidden={tab!=='places'&&tab!=='favorites'} role="tabpanel">{found.map(p=><div key={p.id}><button onClick={()=>select(p)}>{p.name}{p.available===false&&' · Outside district'}</button>{tab==='favorites'&&<button aria-label={`Remove ${p.name} from favourites`} onClick={()=>remove(p)}>×</button>}</div>)}{!found.length&&<p>No places found.</p>}</div>
+    <div className="ts-map-place-list" hidden={tab!=='places'&&tab!=='favorites'} role="tabpanel">{found.map(p=><div key={p.id}><button onClick={()=>select(p)}>{p.name}{retail.group&&<small className="tr-shop-address">{retail.byId.get(p.id||'')?.street}</small>}{p.available===false&&' · Outside district'}</button>{tab==='favorites'&&<button aria-label={`Remove ${p.name} from favourites`} onClick={()=>remove(p)}>×</button>}</div>)}{!found.length&&<p>{retail.group?'No matches in view. Move the map or zoom out.':'No places found.'}</p>}</div>
   </div>;
 }

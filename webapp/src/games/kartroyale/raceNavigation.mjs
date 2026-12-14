@@ -69,6 +69,7 @@ export function routeCue(frame){
     // both legitimate route choices rather than pointing at only one.
     if(sprint.forkDistance!==undefined||!sprint.target)return null;
     if(sprint.targetAlternates?.length)return {kind:'fork',label:'Choose route'};
+    if(sprint.guide)return sprint.guide;
     const dx=sprint.target.x-x,dz=sprint.target.z-z;
     const metres=Math.hypot(dx,dz);
     if(!Number.isFinite(metres)||sprint.current>=sprint.total)return null;

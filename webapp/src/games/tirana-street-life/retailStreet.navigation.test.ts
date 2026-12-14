@@ -18,6 +18,9 @@ it('updates the same doorway, window and projecting sign at closing time while t
   expect(doorHours.has('node/4406511693')).toBe(true);
   layer.update(0,site,true);
   expect(windows.count).toBe(0);
+  const labels=layer.group.children.find(m=>m instanceof InstancedMesh&&m.geometry.hasAttribute('instanceAtlas')) as InstancedMesh;
+  const power=labels.geometry.getAttribute('instanceShopPower');
+  expect(power.getX(0)).toBe(1);
   const atlas=images.mock.calls.find(([url])=>url.endsWith('shop-interiors.webp'));
   expect(atlas).toBeDefined();
   atlas![1]!(new Image());
@@ -26,6 +29,7 @@ it('updates the same doorway, window and projecting sign at closing time while t
    const open=i===0||i===3;
    layer.setRetailTime(hour);
    layer.update(i+1,site,true);
+   expect(power.getX(0)).toBeCloseTo([.66912,.06,.39088,1][i],4);
    expect(windows.count).toBeGreaterThan(1);
    expect(plaques.count).toBeGreaterThan(1);
    expect(enamel.count).toBeGreaterThan(0);

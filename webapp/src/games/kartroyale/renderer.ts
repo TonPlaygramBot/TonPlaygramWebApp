@@ -1,5 +1,6 @@
 import type {LineCue,LineMode} from './drivingLine.mjs';
 import {DrivingLineLayer} from './DrivingLineLayer';
+import {sprintGuidance,type SprintGuide} from './sprintGuidance.mjs';
 import {createCircuitPace,type PaceTrace,type PaceGap,type RecordEntry} from './circuitBook.mjs';
 import {recoveryWait} from './raceNavigation.mjs';
 import {CityRelief} from '../tirana-east/CityRelief';
@@ -98,6 +99,7 @@ export interface OpenSprintStatus {
   branches?:readonly (readonly {x:number;z:number}[])[];
   targetAlternates?:readonly {x:number;z:number}[];
   forkDistance?:number;
+  guide?:SprintGuide['cue'];
   current:number;
   total:number;
   target:{x:number;z:number}|null;
@@ -856,13 +858,14 @@ export class KartRenderer {
     left.position.x=-gate.halfWidth;right.position.x=gate.halfWidth;
     beam.scale.x=gate.halfWidth*2;
   }
-  private sprintStatus():OpenSprintStatus|undefined{
+  private sprintStatus(guide?:SprintGuide['cue']):OpenSprintStatus|undefined{
     if(this.branchSprint){
       const event=this.branchSprint,driver=event.drivers[0],t=driver.timing;
       const [target,...others]=driver.gates;
       const me=driver.racer, distance=Math.hypot(me.x-event.plan.fork.x,me.z-event.plan.fork.z);
-      const forkDistance=!t.route&&distance<155?distance:undefined;
-      return {route:t.route,branched:true,branches:event.lines,forkDistance,
+      const warning=guide?.kind==='off'||guide?.kind==='wrong';
+      const forkDistance=!t.route&&!warning&&distance<155?distance:undefined;
+      return {route:t.route,branched:true,branches:event.lines,forkDistance,guide,
         current:t.nextGate,total:driver.total,target:target?{x:target.x,z:target.z}:null,
         targetAlternates:others.map(g=>({x:g.x,z:g.z}))};
     }
@@ -1316,7 +1319,8 @@ export class KartRenderer {
   setDrivingLine(mode:LineMode){
     // Career uses the same arrows without updating VS AI pace or highlights.
     const career=this.streetSupplies&&!this.network&&!this.freeDriving&&!this.combat&&!this.practice;
-    if((!career&&(!this.circuitPace||!this.canRecordLocalHighlights()))||
+    const sprint=this.branchSprint&&!this.network&&!this.localReplay;
+    if((!career&&!sprint&&(!this.circuitPace||!this.canRecordLocalHighlights()))||
       (this.state!=='countdown'&&this.state!=='racing'))return;
     this.lineMode=mode;
     if(mode==='off')this.releaseDrivingLine();
@@ -1886,7 +1890,9 @@ export class KartRenderer {
       if (me) {
         const lineActive=!this.rearView&&!this.localReplay&&!this.practice&&
           (this.state==='racing'||this.state==='countdown');
-        const drivingCue=this.drivingLine?.update(me,lineActive?this.lineMode:'off');
+        const guide=this.branchSprint&&lineActive
+          ?sprintGuidance(this.branchSprint.plan,this.branchSprint.drivers[0]):undefined;
+        const drivingCue=this.drivingLine?.update(me,lineActive?this.lineMode:'off',guide);
         this.updateSprintMarker(me);this.updateBranchGuide(me);
         if(this.ghostVisual&&this.ghostMaterial){
           const pose=this.state==='racing'&&me.lap>0&&!me.finished&&!me.retired
@@ -2015,7 +2021,7 @@ export class KartRenderer {
         if (now - this.uiAt > 90) {
           this.uiAt = now;
           this.onFrame({
-            drivingCue,openSprint:this.sprintStatus(),
+            drivingCue,openSprint:this.sprintStatus(guide?.cue),
             online:this.network,
             playerId:this.me,timeTrial:this.timeTrial,
             practice:this.practice?.run.status(this.time),

@@ -2,6 +2,7 @@ import * as T from 'three';
 import type {Track,Racer} from './simulation.mjs';
 import {surfaceHeight} from './racingSurface.mjs';
 import {ROAD_SURFACE_Y} from './roadFeel.mjs';
+import {visitSprintLine,type SprintGuide} from './sprintGuidance.mjs';
 import {MAX_LINE_MARKERS,visitDrivingLine,type LineMode,type LineCue,type LineStation} from './drivingLine.mjs';
 
 // One instance per chevron. The dark border and additional crossbar on
@@ -40,7 +41,7 @@ export class DrivingLineLayer {
   // The visibility window follows the kart, independently of geometry bounds.
   this.mesh.frustumCulled=false;
  }
- private draw=(station:LineStation,ahead:number,action:LineCue,range:number)=>{
+ private draw=(station:Pick<LineStation,'x'|'z'|'yaw'>,ahead:number,action:LineCue,range:number)=>{
   const {x,z,yaw}=station;
   const o=this.helper;
   o.position.set(x,surfaceHeight(this.track,x,z)+ROAD_SURFACE_Y+.038,z);
@@ -62,9 +63,12 @@ export class DrivingLineLayer {
   this.mesh.setMatrixAt(index,this.helper.matrix);
   this.mesh.setColorAt(index,this.tint);
  }
- update(racer:Racer,mode:LineMode){
+ update(racer:Racer,mode:LineMode,sprint?:SprintGuide|null){
   this.mesh.count=0;
-  const cue=visitDrivingLine(this.track,racer,mode,this.draw);
+  // A null sprint guide means both branches are open, or the driver
+  // needs to rejoin. Never fall back to closing the course at that point.
+  const cue=sprint===undefined?visitDrivingLine(this.track,racer,mode,this.draw):
+    visitSprintLine(sprint,racer,mode,this.draw);
   this.mesh.visible=this.mesh.count>0;
   if(this.mesh.visible){
    this.mesh.instanceMatrix.needsUpdate=true;

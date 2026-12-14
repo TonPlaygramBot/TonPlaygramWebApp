@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Search, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import useTelegramBackButton from '../hooks/useTelegramBackButton.js';
 import GameTransactionsCard from '../components/GameTransactionsCard.jsx';
@@ -14,6 +15,9 @@ import {
 
 const REQUIRE_GAME_PACKS = import.meta.env.VITE_REQUIRE_GAME_PACKS === 'true';
 
+// Keep dense card labels legible without the global display font and neon text outlines.
+const catalogText = { fontFamily: 'system-ui, sans-serif', WebkitTextStroke: 0, textShadow: 'none' };
+
 const BADGE_STYLES = {
   'Online Ready': 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40',
   'Single Player': 'bg-cyan-500/20 text-cyan-200 border-cyan-300/40',
@@ -22,8 +26,22 @@ const BADGE_STYLES = {
   'Coming Soon': 'bg-slate-500/20 text-slate-200 border-slate-300/30'
 };
 
+function searchText(value) {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+    .replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+const searchIndex = gamesCatalog.map((game) => searchText(
+  [game.name, game.slug, ...(game.modes || []), game.description].join(' ')
+));
+
 export default function Games() {
   useTelegramBackButton();
+  const [query, setQuery] = useState('');
+  const input = useRef(null);
+  const grid = useRef(null);
+  const terms = searchText(query).split(' ');
+  const results = gamesCatalog.filter((_, i) => terms.every((term) => searchIndex[i].includes(term)));
   const [readinessMap, setReadinessMap] = useState(ONLINE_READINESS_BY_GAME);
   const { status: downloadStatus } = useAppDownload();
   const appReady = ['installed', 'update-available'].includes(downloadStatus);
@@ -41,15 +59,52 @@ export default function Games() {
   return (
     <div className="games-page app-theme-page relative space-y-4 text-text">
       <h2 className="text-2xl font-bold text-center mt-4">Games Lobby</h2>
-      <p className="text-center text-sm text-subtext">
-        Jump straight into a lobby. Tap any game to start your next match.
-      </p>
-      <Link to="/#app-download" className="block rounded-2xl border border-primary/30 bg-primary/10 p-4 text-sm leading-5 text-subtext">
-        <span className="block font-semibold text-primary">{appReady ? 'TonPlayGram downloaded · Manage on Home' : 'Download TonPlayGram on Home'}</span>
+      <Link to="/#app-download" style={catalogText} className="block rounded-2xl border border-primary/30 bg-primary/10 p-4 text-sm font-normal leading-5 text-subtext">
+        <span style={catalogText} className="block font-semibold text-primary">{appReady ? 'TonPlayGram downloaded · Manage on Home' : 'Download TonPlayGram on Home'}</span>
         <span>One download includes all bundled games and app assets.</span>
       </Link>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        {gamesCatalog.map((game) => {
+      <form
+        role="search"
+        className="mx-auto flex max-w-xl items-center gap-3 rounded-2xl border border-slate-600 bg-slate-950/70 pl-4 pr-2 text-slate-100 focus-within:ring-2 focus-within:ring-cyan-300"
+        style={catalogText}
+        onSubmit={(event) => {
+          event.preventDefault();
+          grid.current.querySelector('a')?.focus();
+        }}
+      >
+        <Search aria-hidden="true" size={19} className="shrink-0 text-cyan-300" />
+        <input
+          ref={input}
+          className="h-12 min-w-0 flex-1 bg-transparent text-base font-normal text-slate-50 placeholder:text-slate-400 !shadow-none [&::-webkit-search-cancel-button]:hidden"
+          type="search"
+          placeholder="Search games or modes"
+          aria-label="Search games or modes"
+          autoComplete="off"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        <span role="status" className="text-xs font-semibold tabular-nums text-slate-300">
+          {results.length}<span className="sr-only"> games found</span>
+        </span>
+        {query && (
+          <button
+            type="button"
+            aria-label="Clear search"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-transparent text-slate-100 hover:bg-slate-800"
+            onClick={() => {
+              setQuery('');
+              input.current.focus();
+            }}
+          >
+            <X aria-hidden="true" size={20} />
+          </button>
+        )}
+      </form>
+      {!results.length && (
+        <p style={catalogText} className="py-5 text-center font-normal text-subtext">No games found. Try a different name or mode.</p>
+      )}
+      <div ref={grid} style={catalogText} className="grid grid-cols-2 gap-3 font-normal sm:grid-cols-3">
+        {results.map((game) => {
           const thumbnail = getGameThumbnail(game.slug);
           const readiness = game.badge
             ? { label: game.badge }
@@ -65,7 +120,8 @@ export default function Games() {
               >
                 <img
                   src={thumbnail || game.image}
-                  alt={game.name}
+                  alt=""
+                  decoding="async"
                   loading={game.featured ? 'eager' : 'lazy'}
                   className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                   onError={(event) => {
@@ -79,14 +135,14 @@ export default function Games() {
                     }
                   }}
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/20 to-transparent" />
                 {game.attribution && <span className="absolute top-1 right-1 rounded bg-black/60 px-1 text-[9px] text-white">{game.attribution}</span>}
-                <span className="absolute bottom-1 left-1 right-1 text-center text-xs font-semibold text-white">
+                <span style={catalogText} className="absolute bottom-1.5 left-1 right-1 text-center text-sm font-semibold leading-4 text-white">
                   {game.name}
                 </span>
               </div>
-              <div className="flex flex-1 flex-col items-center px-2 py-2 text-center">
-                <p className="text-[10px] text-subtext line-clamp-2">
+              <div className="flex flex-1 flex-col items-center px-2 py-3 text-center">
+                <p className="text-xs text-subtext line-clamp-2">
                   {game.description}
                 </p>
                 {game.modes && (
@@ -102,11 +158,11 @@ export default function Games() {
                   </div>
                 )}
                 <span
-                  className={`mt-1 inline-flex items-center rounded-full border px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.14em] ${badgeTone}`}
+                  className={`mt-2 mb-2 inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${badgeTone}`}
                 >
                   {readiness.label}
                 </span>
-                <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                <span style={catalogText} className="mt-auto inline-flex items-center rounded-full bg-primary/15 px-2 py-1 text-xs font-semibold text-primary">
                   {packRequired ? 'Download app on Home' : game.launchLabel || 'Enter Lobby'}
                 </span>
               </div>
@@ -115,7 +171,7 @@ export default function Games() {
 
           return (
             <Link
-              key={game.name}
+              key={game.slug}
               to={packRequired ? `/?returnTo=${encodeURIComponent(game.route)}#app-download` : game.route}
               reloadDocument={!packRequired && Boolean(game.standalone)}
               className={cardClass}

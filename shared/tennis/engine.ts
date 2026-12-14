@@ -11,7 +11,13 @@ import {
   type CloseCall,
   type Review
 } from './court.js';
-import { aiSpeed, predictIntercept, planAiShot } from './ai.js';
+import {
+  aiSpeed,
+  leaveWideBall,
+  predictIntercept,
+  planAiShot,
+  recoverAfterShot
+} from './ai.js';
 import { advanceBall, ballAtRest } from './physics.js';
 import { hitsDrillTarget, type ArcadeDrill } from '../racketDrills.js';
 export {
@@ -517,6 +523,7 @@ function trajectory(s: MatchState, seat: Seat, input: Input, isServe: boolean) {
   s.players[seat].queuedInput = null;
   s.aiThink = s.time + [0.28, 0.16, 0.085][s.config.difficulty];
   s.players[seat].stamina = Math.max(0.25, s.players[seat].stamina - 0.07);
+  if (ai) recoverAfterShot(s);
   s.phase = 'rally';
   s.phaseAt = s.time;
   s.message = isServe
@@ -607,20 +614,22 @@ function movePlayers(s: MatchState, dt: number) {
       ? aiSpeed(s.config.difficulty)
       : 7.2 + (s.config.upgrades[0] || 0) * 0.35;
     if (incoming && assisted && (!ai || s.time >= s.aiThink)) {
-      const intercept = predictIntercept(
-        s,
-        seat,
-        speed * (0.78 + p.stamina * 0.22)
-      );
-      p.targetX = intercept.x;
-      p.targetZ = intercept.z;
-      if (ai) {
-        s.aiThink = s.time + [0.28, 0.16, 0.085][s.config.difficulty];
-        p.queued = s.time + 0.5;
+      if (ai) s.aiThink = s.time + [0.28, 0.16, 0.085][s.config.difficulty];
+      if (ai && leaveWideBall(s)) {
+        p.queued = 0;
+      } else {
+        const intercept = predictIntercept(
+          s,
+          seat,
+          speed * (0.78 + p.stamina * 0.22)
+        );
+        p.targetX = intercept.x;
+        p.targetZ = intercept.z;
+        if (ai) p.queued = s.time + 0.5;
       }
-    } else if (!incoming && assisted) {
-      p.targetX = ai ? clamp(s.ball.x * 0.35, -1.65, 1.65) : 0;
-      p.targetZ = sign * (ai && s.ball.spin < 0 ? 8.2 : 10.5);
+    } else if (!incoming && !ai && assisted) {
+      p.targetX = 0;
+      p.targetZ = sign * 10.5;
     }
     if (!ai && !inp.assist && inp.moveX !== null && s.time - p.lastInput < 0.22)
       p.targetX = inp.moveX;
