@@ -8,6 +8,9 @@ import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import {hash} from '../tirana-city-completion/placementCore.mjs';
 import {TerraceGuests} from './TerraceGuests';
 
+// The charcoal Mon Cheri frontage has plain wine-coloured shades in
+// KartaView 1289948969. This applies to the Barrikadave site alone.
+const burgundyShade=(site:CafeTerraceSite)=>site.id==='node/7791466843'&&site.buildingId==='682795211';
 const ASSET='/assets/tirana-streets/completion/cafe-terrace.glb';
 const CAP=22,CLOSE_CAP=4,MID_CAP=10;
 type Geometry={body:T.BufferGeometry;trim:T.BufferGeometry};
@@ -98,7 +101,7 @@ export class OutdoorCafeLayer {
  }
  time(seconds:number){this.guests?.time(seconds);}
  private local(site:CafeTerraceSite,close:boolean){
-  const variant=hash(site.id)%3,key=variant+(close?0:3);
+  const variant=burgundyShade(site)?1:hash(site.id)%3,key=variant+(close?0:3);
   let pair=this.detailed.get(key);
   if(!pair){
    pair=close?this.batches(cafeCloseGeometry(variant),CLOSE_CAP,'close'):
@@ -143,7 +146,7 @@ export class OutdoorCafeLayer {
    this.dummy.scale.set(scale,1,scale);
    this.dummy.updateMatrix();
    pair.body.setMatrixAt(pair.body.count++,this.dummy.matrix);
-   pair.trim.setColorAt(pair.trim.count,this.color.setHex(cafeFabric(site.id)));
+   pair.trim.setColorAt(pair.trim.count,this.color.setHex(burgundyShade(site)?0x682133:cafeFabric(site.id)));
    pair.trim.setMatrixAt(pair.trim.count++,this.dummy.matrix);
   }
   if(this.decks){

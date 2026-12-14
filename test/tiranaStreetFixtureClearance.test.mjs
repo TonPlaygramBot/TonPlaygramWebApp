@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {compileStreetClearance,output} from '../webapp/scripts/tirana/compileStreetClearance.mjs';
+import {resolveLampOwners,streetFixtureClearance} from '../webapp/scripts/tirana/streetFixtureClearance.mjs';
+import {CITY_COMPLETION} from '../webapp/src/games/tirana-city-completion/data.mjs';
+import {CANOPY_CANDIDATES,CANOPY_TREES} from '../webapp/src/games/tirana-street-life/canopyRegistry.mjs';
+import {keepInferredTree,keepStreetObject} from '../webapp/src/games/tirana-environment/fixturePlacement.mjs';
+import {LAMPS,LAMP_CANDIDATES,LIT_LAMP_IDS,keepStaticFixture} from '../webapp/src/games/tirana-environment/urbanLampRegistry.mjs';
+import {streetPropCandidates,STREET_SOLIDS,STREET_PROPS} from '../webapp/src/games/tiranastreets/shared/streetDressing.mjs';
+import {drivingWorldData} from '../webapp/src/games/kartroyale/roamObstacles.mjs';
+
+const detail={
+  cycles:[{a:[-10,12],b:[20,12],width:1.5}],
+  crossingZones:[{x:31,z:31,dx:.6,dz:.8,length:4,half:1.4}],
+  junctionNames:[],streetNames:[],urbanSigns:[],guideSigns:[]
+};
+
+test('full hardware, capped paths, nearby grid cells and rotated crossing lips are reserved only at grade',()=>{
+  const line={a:[0,0],b:[31.9,0],walk:true,w:2};
+  const check=streetFixtureClearance([line,{...line,bridge:true,a:[-5,4],b:[10,4]},
+    {...line,layer:-1,a:[-5,7],b:[10,7]}],detail,[],[],[{x:48,z:12,shelter:true}],[]);
+  assert.equal(check({x:32.1,z:1.1},.2),'path');
+  assert.equal(check({x:32.1,z:1.3},.2),undefined);
+  assert.equal(check({x:2,z:4},.2),undefined);
+  assert.equal(check({x:2,z:7},.2),undefined);
+  assert.equal(check({x:1,z:12.92},.2),'path');
+  assert.equal(check({x:34.3,z:35.4},.2),'crossing');
+  assert.equal(check({x:36.7,z:33.6},.2),undefined);
+  assert.equal(check({x:50,z:12},.2),'fixture');
+});
+
+test('the light and static kits cannot own the same source post, and estimates yield to static poles',()=>{
+  const live={sourceNodeId:7,x:0,z:0},far={x:38,z:0};
+  const fixtures=[7,8,9].map((n,i)=>({kind:'street_lamp',x:i*20,z:0,id:'node/'+n}));
+  const result=resolveLampOwners([live,{x:26,z:0},far],fixtures,p=>p.id==='node/9');
+  assert.deepEqual(result.lamps,[live,far]);
+  assert.deepEqual([...result.litIds],['node/7']);
+  assert.deepEqual([...result.decorativeIds],['node/8']);
+});
+
+test('both city layers match the regenerated pedestrian masks, without displacing mapped nodes',t=>{
+  const {code,summary,conflict,visible}=compileStreetClearance();
+  t.diagnostic(JSON.stringify(summary));
+  assert.equal(code,readFileSync(output,'utf8'),'Run node webapp/scripts/tirana/compileStreetClearance.mjs');
+  assert.ok(summary.duplicateNodes>700);
+  const staticLights=CITY_COMPLETION.fixtures.filter(p=>p.kind==='street_lamp'&&keepStaticFixture(p));
+  assert.deepEqual([...LAMPS,...staticLights],visible);
+  assert.ok(LAMPS.length>12000&&staticLights.length>200&&LIT_LAMP_IDS.size>600);
+  const ids=new Set(staticLights.map(p=>p.id));
+  for (const id of LIT_LAMP_IDS) assert.ok(!ids.has(id),id);
+  for (const lamp of visible) assert.equal(conflict(lamp,lamp.style==='lana-boulevard-crown'?.23:.19),undefined);
+  const old=LAMP_CANDIDATES.find(p=>Math.hypot(p.x-18.28,p.z-160.52)<.01);
+  assert.equal(old.road,'Bulevardi Dëshmorët e Kombit');
+  assert.equal(conflict(old,.19),'path');
+  assert.ok(!LAMPS.includes(old));
+  const residents=[...CANOPY_CANDIDATES,...CITY_COMPLETION.trees];
+  assert.ok(residents.filter(p=>p.id.startsWith('node/')).every(keepInferredTree));
+  const rejected=residents.filter(p=>!keepInferredTree(p));
+  assert.ok(rejected.length>0);
+  assert.ok(rejected.every(p=>['mapped-tree-row','estimated-area-canopy'].includes(p.zone)));
+  assert.ok(CANOPY_TREES.every(keepInferredTree));
+  assert.ok(STREET_PROPS.every(keepStreetObject));
+  for(const p of streetPropCandidates().filter(keepStreetObject))assert.equal(conflict(p,p.radius),undefined);
+  const blocked=new Set(rejected.map(p=>p.id));
+  for (const p of STREET_SOLIDS) assert.ok(!blocked.has(p.id));
+  const statuses={};
+  for(const p of LAMP_CANDIDATES) {
+    const reason=conflict(p,p.style==='lana-boulevard-crown'?.23:.19);
+    if(reason)statuses[reason]=(statuses[reason]||0)+1;
+  }
+  t.diagnostic('Candidate lamp conflicts '+JSON.stringify(statuses));
+});
+
+test('Racing keeps one physical volume per lit node and no rejected pole or inferred trunk',()=>{
+  const data=drivingWorldData();
+  const cylinders=data.obstacles.filter(p=>p.radius===.095&&p.material==='metal');
+  const key=(x,z)=>x.toFixed(2)+','+z.toFixed(2);
+  const active=new Set(cylinders.map(p=>key(p.x,p.z)));
+  assert.equal(active.size,LAMPS.length);
+  for(const p of data.obstacles) {
+    if(!p.outer||p.material!=='metal')continue;
+    const [[x,z],,[u,v]]=p.outer;
+    assert.ok(!active.has(key((x+u)/2,(z+v)/2)));
+  }
+  assert.ok(data.trees.every(keepInferredTree));
+  assert.ok(STREET_SOLIDS.filter(p=>p.name==='street_lamp').every(p=>LIT_LAMP_IDS.has(p.id)||keepStaticFixture(p)));
+});

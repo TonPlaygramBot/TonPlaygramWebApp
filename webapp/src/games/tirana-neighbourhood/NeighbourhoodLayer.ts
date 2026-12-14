@@ -1,3 +1,4 @@
+import {reviewedRetailSites} from '../tirana-street-life/reviewedRetailSites.mjs';
 import {ShopAwnings,cafeFascia,finishCafeArms} from '../tirana-street-life/ShopAwnings';
 import {cafeKitCover} from '../tirana-street-life/awningPlan';
 import {buildDistrictTwo, districtTwoSites, TOWN_HALL_2} from './DistrictTwo';
@@ -49,7 +50,7 @@ export class NeighbourhoodLayer {
   this.group.name='Tirana:Blender-neighbourhood';this.group.userData.assetErrors=[];
   const blocked=options.track?ribbonExclusion(options.track):null;
   this.districtSites=districtTwoSites(blocked);
-  const sites=NEIGHBOURHOOD.storefronts.filter(s=>(!this.districtSites.hall||s.id!==TOWN_HALL_2)&&(!options.lejLajOwned||s.id!==LEJ_LAJ_ID)&&(!options.todiSparOwned||s.id!=='node/6824084783')&&(!options.bigLondonOwned||s.id!==BIG_LONDON_TENANT)&&(!options.lamceOwned||s.id!==LAMCE_ID)&&(!options.vjosaOwned||s.id!==PETRO_VJOSA_ID)).map(withVerifiedNeighbourhoodStorefront).filter(s=>!blocked||!blocked(s.x,s.z,Math.max(4,s.width)));
+  const sites=reviewedRetailSites(NEIGHBOURHOOD.storefronts).filter(s=>(!this.districtSites.hall||s.id!==TOWN_HALL_2)&&(!options.lejLajOwned||s.id!==LEJ_LAJ_ID)&&(!options.todiSparOwned||s.id!=='node/6824084783')&&(!options.bigLondonOwned||s.id!==BIG_LONDON_TENANT)&&(!options.lamceOwned||s.id!==LAMCE_ID)&&(!options.vjosaOwned||s.id!==PETRO_VJOSA_ID)).map(withVerifiedNeighbourhoodStorefront).filter(s=>!blocked||!blocked(s.x,s.z,Math.max(4,s.width)));
   this.near=nearbyIndex(sites);
   this.labels=new StreetLifeLayer({storefronts:sites,stops:[],fuel:[],advertising:[]},options,true,false,MARKET_FRONTAGE_WIDTHS);
   this.group.add(this.mapped.group,this.labels.group,this.parkFurniture.group,this.oldTown.group);

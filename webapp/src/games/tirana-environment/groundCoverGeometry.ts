@@ -9,11 +9,15 @@ type Cover = 'grass' | 'plaza';
 let grassMask:ReturnType<typeof roadSurfaceIndex>|undefined;
 let plazaMask:ReturnType<typeof roadSurfaceIndex>|undefined;
 
+export function groundPavingMask(){
+  return grassMask??=roadSurfaceIndex(WORLD.roads,64,{groundOnly:true,includePaving:true});
+}
+
 /** Grass yields to pavement; plazas yield to asphalt. Elevated bridge
  * geometry and underground tunnels do not cut holes in the ground cover. */
 export function groundCoverGeometry(outline:number[][],kind:Cover){
   const cut=kind==='grass'
-    ? (grassMask??=roadSurfaceIndex(WORLD.roads,64,{groundOnly:true,includePaving:true}))
+    ? groundPavingMask()
     : (plazaMask??=roadSurfaceIndex(WORLD.roads,64,{groundOnly:true}));
   const pieces=cutChannels(outline).flatMap(rings=>cut(rings));
   const geometries=pieces

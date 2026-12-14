@@ -70,14 +70,16 @@ export function streetLampPlacements(world) {
 export function largeBuildingAprons(world,pad=3) {
   const rings=[];
   for(const b of world.buildings||[]){
-    if(b.minHeight>1||b.tags?.building==='construction')continue;
-    const area=Math.abs(b.p.reduce((s,p,i)=>{const q=b.p[(i+1)%b.p.length];return s+p[0]*q[1]-q[0]*p[1];},0))/2;
-    if(b.h<18&&area<350)continue;
-    // Each edge creates a bounded paving strip, including concave footprints.
+    if(b.minHeight>0||b.minY>0||b.tags?.building==='construction')continue;
+    const area=b.p.reduce((s,p,i)=>{const q=b.p[(i+1)%b.p.length];return s+p[0]*q[1]-q[0]*p[1];},0)/2;
+    if(!area||b.h<18&&Math.abs(area)<350)continue;
+    // Offset toward the outside only. At re-entrant corners the paving
+    // partition also subtracts the footprint and any earlier strips.
+    const outward=area>0?-pad:pad;
     for(let i=0;i<b.p.length;i++){
       const a=b.p[i],c=b.p[(i+1)%b.p.length],dx=c[0]-a[0],dz=c[1]-a[1],length=Math.hypot(dx,dz);if(length<.1)continue;
-      const nx=-dz/length*pad,nz=dx/length*pad;
-      rings.push([[a[0]+nx,a[1]+nz],[c[0]+nx,c[1]+nz],[c[0]-nx,c[1]-nz],[a[0]-nx,a[1]-nz]]);
+      const nx=-dz/length*outward,nz=dx/length*outward;
+      rings.push([[a[0]+nx,a[1]+nz],[c[0]+nx,c[1]+nz],c,a]);
     }
   }
   return rings;

@@ -32,3 +32,23 @@ test('actual Blender batches remain bounded, finite and disposable across city/q
  for(const layer of [streets,facades]){const resources=new Set();layer.group.traverse(o=>{if(o instanceof T.Mesh){resources.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:[o.material]){resources.add(m);for(const v of Object.values(m))if(v instanceof T.Texture)resources.add(v);}}});let disposed=0;resources.forEach(r=>r.addEventListener('dispose',()=>disposed++));layer.dispose();layer.dispose();assert.equal(disposed,resources.size);assert.equal(layer.group.children.length,0);}
 });
 test('late updates cannot resurrect retired layers',()=>{const layer=new CityCompletionLayer();layer.dispose();layer.update(100,C.fixtures[0]);assert.equal(layer.group.children.length,0);});
+
+test('the city draws a single pole on Luigj Gurakuqi and the standalone catalogue keeps its static kit',()=>{
+ const position=C.fixtures.find(p=>p.kind==='street_lamp'&&p.x===160.67&&p.z===-106.71);
+ assert.ok(position);
+ const route=new CityCompletionLayer(),catalogue=new CityCompletionLayer({standalone:true});
+ try {
+  for(const layer of [route,catalogue])layer.update(1,position);
+  const count=layer=>{
+   const mesh=layer.batches.get('street_lamp').meshes[0];
+   let atSite=0;
+   for(let i=0;i<mesh.count;i++){
+    const m=new T.Matrix4();mesh.getMatrixAt(i,m);
+    if(Math.hypot(m.elements[12]-position.x,m.elements[14]-position.z)<.01)atSite++;
+   }
+   return atSite;
+  };
+  assert.equal(count(route),0);
+  assert.equal(count(catalogue),1);
+ } finally {route.dispose();catalogue.dispose();}
+});

@@ -1,3 +1,4 @@
+import {reviewedRetailSites} from './reviewedRetailSites.mjs';
 import {finishNineShop,paintNineSign,signSlots} from './NineShopFinish';
 import {nineShops} from './nineShops';
 import {ShopAwnings} from './ShopAwnings';
@@ -21,6 +22,7 @@ import {artistiTerraceModel,isArtistiTerraceSite} from './artistiTerrace.mjs';
 import {mottaGardenModels} from './mottaGarden.mjs';
 import {ShopPavingLayer} from './ShopPavingLayer';
 import {OutdoorCafeLayer} from './OutdoorCafeLayer';
+import {terraceClearance,curbConflict} from './terraceClearance.mjs';
 import {courtyardTerraces,districtTerraces} from './districtTerraces.mjs';
 import {cafeTerraceSites,reviewedCafeAwning,sourceTerrace} from './outdoorCafeCore.mjs';
 import {clearStreetPoint} from '../tiranastreets/shared/streetSafety.mjs';
@@ -89,15 +91,18 @@ export class StreetLifeLayer {
   let counters:Map<string,Counter>|undefined;
   // Keep the source registry immutable; only the one shared full renderer
   // mounts the reviewed public façade/terrace interpretations.
-  const baseStores=data===STREET_LIFE?boulevardStorefronts(tradesOnly||labelsOnly?data.storefronts:[...data.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES]):data.storefronts;
+  const baseStores=data===STREET_LIFE?reviewedRetailSites(boulevardStorefronts(tradesOnly||labelsOnly?data.storefronts:[...data.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES])):data.storefronts;
   const stores=data===STREET_LIFE&&!labelsOnly&&!tradesOnly?[...baseStores,...reviewedPetroFrontage(WORLD,baseStores),...nineShops()]:baseStores;
   if(!labelsOnly&&!tradesOnly&&data===STREET_LIFE){
    const clearCafe=(point:Point,pad:number)=>pointInUrbanBounds(point,pad)&&clearStreetPoint(point,pad);
    const avoidCafe=(x:number,z:number,pad:number)=>data.stops.some(site=>Math.hypot(x-site.x,z-site.z)<pad+1.3)||MAPPED_TREES.some(tree=>Math.hypot(x-tree.x,z-tree.z)<pad+.45);
    const candidates=stores.filter(s=>pointInUrbanBounds(s,4)&&(!blocked||!blocked(s.x,s.z,Math.max(4,s.width))));
+   const clearance=terraceClearance(candidates,reviewedRetailSites([...ARTERIAL_FRONTAGES,...LOCAL_SHOPS]),
+    reviewedRetailSites(NEIGHBOURHOOD.storefronts));
+   const avoidTable=(x:number,z:number,r:number)=>avoidCafe(x,z,r)||clearance.blocked(x,z,r);
    const artisti=candidates.find(isArtistiTerraceSite);
    const generic=(useArtisti:boolean)=>cafeTerraceSites(useArtisti?candidates.filter(s=>s!==artisti):candidates,{
-    clear:clearCafe,blocked:blocked??undefined,avoid:avoidCafe,walks:WORLD.roads
+    clear:clearCafe,blocked:blocked??undefined,avoid:avoidTable,walks:WORLD.roads
    });
    let terraces=generic(Boolean(artisti));
    const authored=artistiTerraceModel(WORLD,artisti,{clear:clearCafe,blocked:blocked??undefined,
@@ -111,16 +116,19 @@ export class StreetLifeLayer {
    }).filter(m=>pointInUrbanBounds(m,5)));
    counters=coffeeCounters(candidates,{
     clear:clearCafe,blocked,walks:WORLD.roads,
-    avoid:(x,z,pad)=>avoidCafe(x,z,pad)||terraces.some(t=>Math.hypot(x-t.x,z-t.z)<pad+t.radius)
+    avoid:(x,z,pad)=>avoidCafe(x,z,pad)||curbConflict(x,z,pad)||terraces.some(t=>Math.hypot(x-t.x,z-t.z)<pad+t.radius)
    });
    if(counters.size){
     this.counters=new CoffeeCounterLayer();
     this.group.add(this.counters.group);
    }
    const queue=[...counters.values()];
-   const extra=districtTerraces(blocked,terraces,queue);
+   // Baked rows predate some courtyard shells and moved shop entrances.
+   // Check the active world again when the shared scene is created.
+   const usable=(t:{x:number;z:number;radius:number})=>clearCafe(t,t.radius)&&!avoidTable(t.x,t.z,t.radius);
+   const extra=districtTerraces(blocked,terraces,queue,clearance.matches).filter(usable);
    const seating=[...terraces,...extra];
-   seating.push(...courtyardTerraces(blocked,seating,queue));
+   seating.push(...courtyardTerraces(blocked,seating,queue).filter(usable));
    const paving=this.shopPaving=new ShopPavingLayer(blocked,(x,z)=>
     seating.some(t=>Math.hypot(x-t.x,z-t.z)<t.radius+.32)||
     queue.some(t=>Math.hypot(x-t.x,z-t.z)<1.78));
@@ -152,7 +160,7 @@ export class StreetLifeLayer {
           model.display=windowPlan(store,model.parts,{tile:5,flip:false});
         }else model.display=windowPlan(store,model.parts);
         if(model.display&&store.id!==LAGUNA_BOULEVARD_ID) {
-          model.trim=shopTrim(store,model.display,model.parts);
+          model.trim=store.lowGallery?[]:shopTrim(store,model.display,model.parts);
           if(model.display.tile<=5){
             foodWindows++;
             model.counter=counters?.get(store.id);
@@ -160,7 +168,7 @@ export class StreetLifeLayer {
           }
         }
       }
-      if(this.tradeSigns&&store.street){
+      if(this.tradeSigns&&store.street&&!store.lowGallery){
         const detail=centralTrim(store,model.parts);
         if(detail.length)(model.trim??=[]).push(...detail);
       }
@@ -184,14 +192,14 @@ export class StreetLifeLayer {
       id:store.id,buildingId:store.buildingId,kind:'cafe',width:store.width
      },model.parts);
     }else if(type==='storefront'&&!tradesOnly&&!isEntrance){
-     if(this.tradeSigns)model.tradeSign=tradeSignFor(s,model.signs[0])??undefined;
+     if(this.tradeSigns&&!store?.lowGallery)model.tradeSign=tradeSignFor(s,model.signs[0])??undefined;
      for(const face of model.signs)if(!face.todiMark)Object.assign(face,localFoodSign(s,face)??mappedBusinessFascia(s,face));
      const board=storefrontBoard(s);
      if(board){model.parts.push(...board.parts);model.signs.push(...board.signs);}
     }
     if(store&&!this.labelsOnly&&!tradesOnly)model.cover=awningPlan(model,store);
     if(this.tradeSigns&&store&&!isEntrance)finishNineShop(store,model);
-    if(this.projecting&&store&&!model.tradeSign&&store.id!==LAGUNA_BOULEVARD_ID&&store.id!==BAR_WEST_ID)
+    if(this.projecting&&store&&!store.lowGallery&&!model.tradeSign&&store.id!==LAGUNA_BOULEVARD_ID&&store.id!==BAR_WEST_ID)
       model.projecting=projectingSign(store,model.display,!!model.cover);
     models.push(model);
    }
@@ -208,7 +216,7 @@ export class StreetLifeLayer {
   }
   // These verified-host slots use the same batches, but a small independent
   // nearby allowance means a busy junction cannot hide original stores.
-  const arterial=(data===STREET_LIFE&&!tradesOnly&&!this.labelsOnly?ARTERIAL_FRONTAGES.concat(LOCAL_SHOPS):[])
+  const arterial=(data===STREET_LIFE&&!tradesOnly&&!this.labelsOnly?reviewedRetailSites(ARTERIAL_FRONTAGES.concat(LOCAL_SHOPS)):[])
    .filter(s=>pointInUrbanBounds(s,4)&&(!blocked||!blocked(s.x,s.z,Math.max(4,s.width))))
    .map(s=>{
      const model:Model=arterialFrontageModel(s);

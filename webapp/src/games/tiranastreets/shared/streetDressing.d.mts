@@ -5,6 +5,7 @@ export type StreetProp = {
   yaw: number;
   scale: number;
 };
+export function streetPropCandidates(): (StreetProp & {radius:number})[];
 export const STREET_PROPS: StreetProp[];
 export const STREET_SOLIDS: (StreetProp & { box: number[] })[];
 export function collideStreetProps(

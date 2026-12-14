@@ -8,7 +8,7 @@ function load(file,deps){
 }
 class Finish{create(){return new T.MeshStandardMaterial();}apply(){}dispose(){}}
 const terrain={buildingGround:()=>0,groundHeight:()=>0,urbanDistance:()=>0};
-const appearance={sourceBuildingColour:()=>new T.Color(.7,.7,.7),windowRows:()=>[]};
+const appearance={resolveExterior:b=>b,sourceBuildingColour:()=>new T.Color(.7,.7,.7),windowRows:()=>[]};
 let shell, wallWindows, facadeDeps, urbanDaylight;
 const upper = load('tirana-neighbourhood/upperFacade.ts', {});
 const drape=load('tirana-east/drapeGeometry.ts',{three:T,'./terrainCore.mjs':terrain});
@@ -23,6 +23,9 @@ test.before(async()=>{
  wallWindows=await import('../webapp/src/games/tirana-neighbourhood/wallWindows.mjs');
  urbanDaylight=await import('../webapp/src/games/tirana-environment/urbanDaylight.mjs');
  facadeDeps={
+  '../tirana-environment/buildingSurfaceUV.mjs':await import('../webapp/src/games/tirana-environment/buildingSurfaceUV.mjs'),
+  '../tirana-city-source/reviewedBuildingHeights.mjs':await import('../webapp/src/games/tirana-city-source/reviewedBuildingHeights.mjs'),
+  './siteFormwork':load('tirana-neighbourhood/siteFormwork.ts',{three:T,'../tirana-city-source/sourceCore.mjs':{}}),
   './upperFacade':upper,
   // These synthetic shells have no tags and no window rows. Keep the
   // release/streaming fixture independent from the full map registries.

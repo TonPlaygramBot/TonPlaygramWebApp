@@ -37,10 +37,22 @@ export class ImportedTreeLayer {
    const bounds=new T.Box3().setFromObject(source),size=bounds.getSize(new T.Vector3()),center=bounds.getCenter(new T.Vector3());
    if(!Number.isFinite(size.length())||size.y<=0||Math.max(size.x,size.z)<=0)throw Error('Invalid tree bounds');
    const diameter=Math.max(size.x,size.z);
-   this.normalizer.makeScale(1/diameter,1/size.y,1/diameter).multiply(new T.Matrix4().makeTranslation(-center.x,-bounds.min.y,-center.z));
    const parts:T.Mesh[]=[];
    source.traverseVisible(o=>{if(o instanceof T.Mesh)parts.push(o);});
    if(!parts.length||parts.some(o=>o instanceof T.SkinnedMesh||(o.morphTargetInfluences?.length??0)>0))throw Error('Tree must contain rigid meshes');
+   // The broadleaf crown is asymmetric. Rotating about its bounding box
+   // can swing the trunk over a metre away from its mapped planting pit.
+   // Fit the lowest section once per prototype in the root coordinate system.
+   const foot=new T.Box3(),v=new T.Vector3(),cut=bounds.min.y+size.y*.025;
+   for(const part of parts){
+    const position=part.geometry.getAttribute('position');
+    for(let i=0;i<position.count;i++){
+     v.fromBufferAttribute(position,i).applyMatrix4(part.matrixWorld);
+     if(v.y<=cut)foot.expandByPoint(v);
+    }
+   }
+   if(!foot.isEmpty())foot.getCenter(center);
+   this.normalizer.makeScale(1/diameter,1/size.y,1/diameter).multiply(new T.Matrix4().makeTranslation(-center.x,-bounds.min.y,-center.z));
    for(const part of parts){
     const mesh=new T.InstancedMesh(part.geometry,part.material,this.capacity);
     mesh.name=part.name;mesh.count=0;mesh.frustumCulled=false;mesh.castShadow=true;mesh.receiveShadow=true;

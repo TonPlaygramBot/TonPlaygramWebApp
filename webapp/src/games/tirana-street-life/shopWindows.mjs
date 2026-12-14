@@ -1,3 +1,4 @@
+import {reviewedRetailSites} from './reviewedRetailSites.mjs';
 import {BAR_WEST_ID} from './boulevardBusinesses.mjs';
 
 // Art direction by mapped use. No tenant identity, coordinates or guessed
@@ -196,7 +197,7 @@ export function shopTrim(site, plan, parts) {
 // This runs once when baking the city's static batches, never per frame.
 export function storefrontOpenings(sites, blocked) {
   const byHost = new Map();
-  for (const site of sites) {
+  for (const site of reviewedRetailSites(sites)) {
     if (!site.buildingId || blocked?.(site.x,site.z,Math.max(4,site.width))) continue;
     const id=String(site.buildingId);
     if (!byHost.has(id)) byHost.set(id,[]);

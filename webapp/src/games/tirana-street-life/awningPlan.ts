@@ -2,7 +2,7 @@ import {hash} from '../tirana-city-completion/placementCore.mjs';
 import {reviewedCafeAwning} from './outdoorCafeCore.mjs';
 import type {StreetPart} from './streetModels.mjs';
 
-type Source={id:string;kind?:string;shop?:string|null;food?:boolean;width:number;shallowMount?:boolean;visualStyle?:string;facadeEntrance?:boolean};
+type Source={id:string;kind?:string;shop?:string|null;food?:boolean;width:number;shallowMount?:boolean;lowGallery?:boolean;visualStyle?:string;facadeEntrance?:boolean};
 type Host={id:string;type:string;parts:StreetPart[];trim?:StreetPart[]};
 export type Cloth={width:number;back:number;depth:number;top:number;drop:number;color:number;pattern:number;reverse?:boolean;mount?:number};
 export type Cover={spans:Cloth[];replace:Set<StreetPart>};
@@ -41,6 +41,14 @@ export function awningPlan(host:Host,site?:Source):Cover|undefined{
     if(i>=0){
       const panel=parts[i],front=parts[i+1];
       if(!front||front.s[0]!==panel.s[0]||parts.length<i+4)return;
+      // The single-storey gallery places its fascia lower. Anchor the
+      // near fabric to the same rail and hem as the distant cloth.
+      if(site.lowGallery){
+        const top=panel.p[1]+Math.sin(panel.pitch??0)*panel.s[2]/2;
+        return {replace:new Set(parts.slice(i,i+4)),spans:[{width:panel.s[0],
+          back:panel.p[2]-panel.s[2]/2,depth:panel.s[2],top,
+          drop:top-front.p[1]+front.s[1]/2,color:panel.color,pattern:0}]};
+      }
       const reviewed=reviewedCafeAwning(site);
       const replace=new Set(parts.slice(i,i+4));
       // Legacy seam bars and the central market's applied stripes are
@@ -56,6 +64,7 @@ export function awningPlan(host:Host,site?:Source):Cover|undefined{
   }
   // Narrow inserts stay rolled up against the existing frame. They have no
   // new street projection, seating, ground posts or inferred tenant copy.
+  if(site.lowGallery)return;
   if(!(site.food||food.has(site.shop||site.kind||'')))return;
   const arterial=type==='arterial-storefront';
   if(!arterial&&!(type==='storefront'&&site.shallowMount))return;

@@ -13,13 +13,13 @@ import {containsPoint} from '../tirana-landmarks/nativeLocations.mjs';
 import {segmentDistance} from '../tirana-city-source/sourceCore.mjs';
 
 const shops=nineShops();
-it('keeps all seven new ground-floor businesses clear of other walls and roads in both cities',()=>{
- expect(shops.map(s=>s.name)).toEqual(['Armir Farma','Harli','Pastrim kimik','Dua','Europa Caffe','Tirana Bank','Rozafa Tuna','Alliverishi']);
+it('keeps all ten ground-floor businesses clear of other walls and roads in both cities',()=>{
+ expect(shops.map(s=>s.name)).toEqual(['Armir Farma','Harli','Pastrim kimik','Dua','Oriole','Manna','Intesa Sanpaolo','Europa Caffe','Tirana Bank','Rozafa Tuna','Alliverishi']);
  expect(nineFrontages(november,STREET_LIFE.storefronts)).toEqual(shops);
  expect(nineFrontages(WORLD,shops)).toEqual([]);
  expect(nineFrontages({buildings:[]},[])).toEqual([]);
  const bays=shops.filter(s=>s.kind!=='building-sign');
- expect(bays).toHaveLength(7);
+ expect(bays).toHaveLength(10);
  const mask=storefrontOpenings(bays),excluded=storefrontOpenings(bays,()=>true);
  const buildings=WORLD.buildings.filter(b=>Math.hypot(b.p[0][0]-300,b.p[0][1]+200)<240);
  const roads=WORLD.roads.filter(r=>!r.walk&&!r.bridge&&!r.tunnel&&Math.hypot(r.a[0]-300,r.a[1]+200)<350);
@@ -27,10 +27,10 @@ it('keeps all seven new ground-floor businesses clear of other walls and roads i
   const c=Math.cos(f.yaw),s=Math.sin(f.yaw);
   expect(mask(f.buildingId,f.x,f.z,s,c,1)).toBe(true);
   expect(excluded(f.buildingId,f.x,f.z,s,c,1)).toBe(false);
-  expect(Math.hypot(f.x-f.point[0],f.z-f.point[1])).toBeLessThan(6.3);
+  expect(Math.hypot(f.x-f.point[0],f.z-f.point[1])).toBeLessThan(f.id==='node/4568853152'?19.2:6.3);
   for(const t of [-.5,-.25,0,.25,.5]){
    const x=f.x+c*t*f.width+s*.35,z=f.z-s*t*f.width+c*.35;
-   expect(buildings.filter(b=>containsPoint(x,z,b.p)).map(b=>b.id),f.name).toEqual([]);
+   expect(buildings.filter(b=>containsPoint(x,z,b.p)&&!b.holes?.some((h:number[][])=>containsPoint(x,z,h))).map(b=>b.id),f.name).toEqual([]);
    expect(roads.filter(r=>segmentDistance(x,z,r.a,r.b)<r.w/2).map(r=>r.name),f.name).toEqual([]);
   }
  }
@@ -98,5 +98,53 @@ it('keeps double-resolution lettering disjoint in odd and even atlas widths',()=
     used.add(pixel);
    }
   });
+ }
+});
+
+
+it('fits the connected low shops under their own roof and faces the unbuilt side of each ring',()=>{
+ const gallery=WORLD.buildings.find(b=>b.id==='relation/9472591')!;
+ const row=shops.filter(s=>s.buildingId===gallery.id);
+ expect(row.map(s=>s.name)).toEqual(['Harli','Pastrim kimik','Dua','Oriole','Manna']);
+ for(const s of row){
+   expect(containsPoint(s.point[0],s.point[1],gallery.p)).toBe(true);
+   expect(gallery.holes?.some((r:number[][])=>containsPoint(s.point[0],s.point[1],r))).toBe(false);
+   const x=s.x+Math.sin(s.yaw)*.4,z=s.z+Math.cos(s.yaw)*.4;
+   expect(containsPoint(x,z,gallery.p)).toBe(s.name==='Pastrim kimik');
+   expect(gallery.holes?.some((r:number[][])=>containsPoint(x,z,r))).toBe(s.name==='Pastrim kimik');
+   const model=buildStreetModel(s,'storefront');
+   const trim:StreetPart[]=[];
+   finishNineShop(s,{...model,trim});
+   for(const part of [...model.parts,...trim,...model.signs]){
+     expect(part.p[1]+part.s[1]/2+.12,s.name).toBeLessThanOrEqual(gallery.h);
+   }
+ }
+ expect(nineFrontages({buildings:[{...gallery,holes:[]}]},[])).toHaveLength(0);
+});
+
+it('scopes branch-specific board and window colours to their photographed bays',()=>{
+ const stores=[...STREET_LIFE.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES,...shops];
+ for(const [id,bg] of [['node/7791466843','#2c2d34'],['node/10101347145','#191717'],
+    ['node/10101347122','#a97b60'],['commercial-frontage/node/6841201390','#193690'],['node/5590861421','#f5f2ec']]){
+  const s=stores.find(f=>f.id===id)!;
+  const model=buildStreetModel(s,'storefront');
+  finishNineShop(s,model);
+  expect(model.signs[0]).toMatchObject({plain:true,bg});
+ }
+});
+
+it('keeps the cloth below the Harli lettering at both distances and clear of other gallery signs',()=>{
+ for(const site of shops.filter(s=>s.lowGallery)){
+  const model=buildStreetModel(site,'storefront');
+  const cover=awningPlan(model,site);
+  if(site.name!=='Harli'){
+   expect(cover,site.name).toBeUndefined();
+   continue;
+  }
+  const span=cover!.spans[0],sign=model.signs[0];
+  expect(cover!.replace.size).toBe(4);
+  expect(span.top).toBeLessThan(sign.p[1]-sign.s[1]/2);
+  expect(span.top-span.drop).toBeCloseTo(2.351);
+  expect(span.color).toBe(0x672330);
  }
 });

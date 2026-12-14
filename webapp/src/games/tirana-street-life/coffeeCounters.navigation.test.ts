@@ -7,6 +7,9 @@ import {CoffeeCounterLayer,coffeeGeometry} from './CoffeeCounterLayer';
 import {buildStreetModel} from './streetModels.mjs';
 import {windowPlan} from './shopWindows.mjs';
 import {StreetLifeLayer} from './StreetLifeLayer';
+import {curbConflict} from './terraceClearance.mjs';
+import {clearStreetPoint} from '../tiranastreets/shared/streetSafety.mjs';
+import type {CafeTerraceSite} from './outdoorCafeCore.mjs';
 import {makeTrack,TRACKS} from '../kartroyale/simulation.mjs';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 
@@ -32,7 +35,7 @@ it('preserves doors, previously dressed terraces and pedestrian clearance',()=>{
   }
 });
 
-it('encloses both furniture variants within the five checked disks, away from doors',()=>{
+it('keeps display shelves within the five checked disks, off the ground and away from doors',()=>{
   for(const bakery of [false,true]){
     const geometry=coffeeGeometry(bakery);
     try{
@@ -48,6 +51,8 @@ it('encloses both furniture variants within the five checked disks, away from do
         max=Math.max(max,gap);
       }
       expect(max).toBeLessThan(.56);
+      expect(geometry.boundingBox!.min.y).toBeGreaterThan(.52);
+      expect(geometry.boundingBox!.max.z).toBeLessThan(.85);
       expect(geometry.boundingBox!.max.x-4.2*.17).toBeLessThan(4.2*.165);
     }finally{geometry.dispose();}
   }
@@ -90,7 +95,22 @@ it('serves the full renderer only, excludes track incursions and retains the com
     (()=>new Proxy({}, {get:(o,key)=>key==='measureText'?()=>({width:80}):Reflect.has(o,key)?Reflect.get(o,key):()=>{}})) as unknown as typeof HTMLCanvasElement.prototype.getContext);
   const layer=new StreetLifeLayer();
   try{
-    expect(layer.group.userData).toMatchObject({coffeeCounters:102,foodWindows:366});
+    const {sites}=(layer as unknown as {outdoorCafes:{sites:CafeTerraceSite[]}}).outdoorCafes;
+    expect(sites.every(t=>clearStreetPoint(t,t.radius)&&!curbConflict(t.x,t.z,t.radius))).toBe(true);
+    expect(sites.some(t=>t.id==='node/10101347145')).toBe(false); // restored 9472591
+    for(const id of ['node/7791466843','node/10101347147']){
+      // Check the window geometry itself. The old tables missed the centre
+      // of the facade, yet blocked Mon Cheri and Dorgen's right-hand doors.
+      const f=STREET_LIFE.storefronts.find(row=>row.id===id)!;
+      const door=buildStreetModel(f,'storefront').parts.filter(p=>p.shape==='glass').at(-1)!;
+      const table=sites.find(t=>t.id===id)!;
+      const lateral=(table.x-f.x)*Math.cos(f.yaw)-(table.z-f.z)*Math.sin(f.yaw);
+      expect(Math.abs(lateral-door.p[0])-table.radius).toBeGreaterThan(door.s[0]/2);
+    }
+    expect(sites).toHaveLength(185);
+    expect(new Set(sites.map(t=>t.id)).size).toBe(117);
+    // 363 reviewed base windows and 6 in the updated nine-storey block, including Manna.
+    expect(layer.group.userData).toMatchObject({coffeeCounters:102,foodWindows:369});
     layer.update(0,store);
     const counter=layer.group.getObjectByName('Espresso counter') as T.InstancedMesh;
     expect(counter.count).toBeGreaterThan(0);

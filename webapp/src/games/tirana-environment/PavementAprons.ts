@@ -4,36 +4,86 @@ import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {largeBuildingAprons} from './urbanLightingCore.mjs';
 import {cutChannels,surfaceGeometry} from './riverGeometry';
 import {cutRoads} from './roadSurfaceRegistry';
-type Cell={x:number;z:number;buildings:any[];mesh?:T.Mesh;used:number};
-/** Paving is streamed with the city rather than triangulating the full district
- * at startup. The height stays below road asphalt and above decorative grass. */
+import {bounds,clipRingToBounds,type Polygon,type Road} from './roadSurfaceCore.mjs';
+import {PavingMasks,PavingPartition} from './pavingPartition';
+import {groundPavingMask} from './groundCoverGeometry';
+import {shopPavingMasks} from '../tirana-street-life/barrikadaPaving.mjs';
+import {CellWorkQueue} from '../tirana-neighbourhood/cellWorkQueue.mjs';
+
+type Building=NonNullable<Parameters<typeof largeBuildingAprons>[0]['buildings']>[number];
+type Cell={key:string;x:number;z:number;box:number[];buildings:Building[];mesh?:T.Mesh;used:number};
+const SIZE=160,PAD=3;
+const bin=(p:number)=>Math.floor(p/SIZE+.5);
+let shopIndex:PavingMasks|undefined;
+function shopMask(){
+ if(!shopIndex){
+  shopIndex=new PavingMasks();
+  for(const mask of shopPavingMasks())shopIndex.add(mask);
+ }
+ return shopIndex;
+}
+
+/** A façade strip is the last paving layer. Leave all road and path donors
+ * available to UrbanRoadCells regardless of which cell streams first. */
 export class PavementAprons {
  readonly group=new T.Group();
  private cells:Cell[]=[];private tick=0;private last=-Infinity;private dead=false;
- constructor(world:any,private material:T.Material){
+ private jobs=new CellWorkQueue();
+ private readonly hasStreets:boolean;
+ constructor(world:{buildings?:Building[];roads?:Road[]},private material:T.Material){
+  this.hasStreets=!!world.roads?.length;
   this.group.name='Paved large-building frontages';const bins=new Map<string,Cell>();
   for(const b of world.buildings||[]){
-   const x=Math.floor(b.p.reduce((sum:number,p:number[])=>sum+p[0]/b.p.length,0)/160)*160+80;
-   const z=Math.floor(b.p.reduce((sum:number,p:number[])=>sum+p[1]/b.p.length,0)/160)*160+80,key=`${x}:${z}`;
-   if(!bins.has(key))bins.set(key,{x,z,buildings:[],used:0});bins.get(key)!.buildings.push(b);
+   // Centroid-only indexing left identical surfaces in neighbouring cells.
+   // Cut strips at cell edges and include all potential blocking footprints.
+   const [x,z,X,Z]=bounds(b.p);
+   for(let i=bin(x-PAD);i<=bin(X+PAD);i++)
+    for(let j=bin(z-PAD);j<=bin(Z+PAD);j++){
+     const key=i+':'+j;
+     if(!bins.has(key))bins.set(key,{key,x:i*SIZE,z:j*SIZE,box:[(i-.5)*SIZE,(j-.5)*SIZE,(i+.5)*SIZE,(j+.5)*SIZE],buildings:[],used:0});
+     bins.get(key)!.buildings.push(b);
+    }
   }
   this.cells=[...bins.values()];
  }
- update(viewer:{x:number;z:number},seconds:number,battery=false){
-  if(this.dead||seconds>=this.last&&seconds-this.last<.25)return;this.last=seconds;this.tick++;
-  const distance=(cell:Cell)=>Math.hypot(cell.x-viewer.x,cell.z-viewer.z);
-  const near=this.cells.filter(cell=>distance(cell)<(battery?360:600)).sort((a,b)=>distance(a)-distance(b)).slice(0,battery?12:28),keep=new Set(near);let budget=2;
-  for(const cell of near){
-   cell.used=this.tick;
-   if(!cell.mesh&&budget-->0){
-    const parts=largeBuildingAprons({buildings:cell.buildings}).flatMap(ring=>cutChannels(ring).flatMap(p=>cutRoads(p).map(dry=>surfaceGeometry(dry,.074))));
-    const geometry=parts.length?mergeGeometries(parts,false):new T.BufferGeometry();parts.forEach(g=>g.dispose());
-    if(geometry){cell.mesh=new T.Mesh(refineSurface(geometry),this.material);cell.mesh.name='Pavement apron cell';cell.mesh.receiveShadow=true;this.group.add(cell.mesh);}
+ private offStreets(polygon:Polygon){
+  // Standalone building previews have no street network. Importing the live
+  // city masks there would punch unrelated holes through their local ground.
+  if(!this.hasStreets)return [polygon];
+  return groundPavingMask()(polygon).flatMap(cutRoads).flatMap(area=>shopMask().cut(area));
+ }
+ private *build(cell:Cell){
+  const parts:T.BufferGeometry[]=[],solids=new PavingMasks();
+  const partition=new PavingPartition(solids);
+  for(const b of cell.buildings)solids.addBuilding(b);
+  try{
+   let count=0;
+   for(const ring of largeBuildingAprons({buildings:cell.buildings},PAD)){
+    if(count>0&&count%4===0)yield;
+    count++;
+    const strip=clipRingToBounds(ring,cell.box);
+    if(strip.length<3)continue;
+    for(const dry of cutChannels(strip))for(const candidate of this.offStreets(dry))
+     for(const patch of partition.claim(candidate,false))parts.push(surfaceGeometry(patch,.074));
    }
+   const geometry=parts.length?mergeGeometries(parts,false):new T.BufferGeometry();
+   if(geometry){cell.mesh=new T.Mesh(refineSurface(geometry),this.material);cell.mesh.name='Pavement apron cell';cell.mesh.receiveShadow=true;this.group.add(cell.mesh);}
+  }finally{for(const g of parts)g.dispose();}
+ }
+ update(viewer:{x:number;z:number},seconds:number,battery=false){
+  if(this.dead)return;
+  if(seconds<this.last||seconds-this.last>=.25){
+   this.last=seconds;this.tick++;
+   const distance=(cell:Cell)=>Math.hypot(cell.x-viewer.x,cell.z-viewer.z);
+   const near=this.cells.filter(cell=>distance(cell)<(battery?360:600)).sort((a,b)=>distance(a)-distance(b)).slice(0,battery?12:28),keep=new Set(near);
+   for(const cell of near)cell.used=this.tick;
+   this.jobs.sync(near.filter(c=>!c.mesh).map(c=>({key:c.key,create:()=>this.build(c)})));
+   for(const cell of this.cells)if(cell.mesh)cell.mesh.visible=keep.has(cell);
+   const cached=this.cells.filter(c=>c.mesh).sort((a,b)=>a.used-b.used);
+   while(cached.length>36)this.release(cached.shift()!);
   }
-  for(const cell of this.cells)if(cell.mesh)cell.mesh.visible=keep.has(cell);
-  const cached=this.cells.filter(c=>c.mesh).sort((a,b)=>a.used-b.used);while(cached.length>36)this.release(cached.shift()!);
+  if(this.jobs.length)this.jobs.run(battery?.65:1,24);
  }
  private release(cell:Cell){cell.mesh?.geometry.dispose();cell.mesh?.removeFromParent();cell.mesh=undefined;}
- dispose(){if(this.dead)return;this.dead=true;this.cells.forEach(c=>this.release(c));this.group.removeFromParent();this.group.clear();}
+ dispose(){if(this.dead)return;this.dead=true;this.jobs.dispose();this.cells.forEach(c=>this.release(c));this.group.removeFromParent();this.group.clear();}
 }

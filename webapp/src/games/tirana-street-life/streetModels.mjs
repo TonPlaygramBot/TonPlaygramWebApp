@@ -118,6 +118,16 @@ export function districtFrontageStyle(site){
  }
 }
 
+// Share the actual game opening with outdoor furniture clearance. The
+// source point identifies the business, not the middle of a doorway.
+export function retailDoor(site){
+  const w=site.width,use=site.shop||site.kind;
+  const civic=['bank','bureau_de_change','townhall','office_government','post_office','library','office_insurance'].includes(use);
+  const medical=['pharmacy','chemist','optician','clinic','doctors','dentist','veterinary'].includes(use),grocery=['supermarket','convenience','greengrocer','marketplace'].includes(use);
+  const centerDoor=(medical||grocery||civic)&&w>=3.25,doorX=centerDoor?0:w*.30,doorW=w*(centerDoor?.35:.27);
+  return {civic,medical,grocery,centerDoor,doorX,doorW};
+}
+
 export function buildStreetModel(site,type){
  const parts=[],signs=[];
  const box=(color,x,y,z,w,h,d)=>parts.push({shape:color===C.glass?'glass':'box',color,p:[x,y,z],s:[w,h,d]});
@@ -201,6 +211,35 @@ export function buildStreetModel(site,type){
    box(0x52643a,planterX,.482,2.04,.402,.344,1.74);
   }
   for(let i=start;i<parts.length;i++)parts[i].westFurniture=true;
+ }else if(type==='storefront'&&site.lowGallery&&site.hostHeight===3.2){
+  // Ground-floor link below the towers. The standard 3.49 m cornice would
+  // float above its roof. Keep the whole insert inside the storey.
+  const w=site.width,harli=site.id==='node/10101347122';
+  const bank=site.id==='node/4568853152',manna=site.id==='node/10738839805';
+  const frame=harli?0x463735:manna?0x962329:0x292b2c;
+  const {doorX,doorW}=retailDoor(site);
+  box(frame,0,1.48,.019,w,2.86,.034);
+  if(bank){
+   for(const side of [-1,1]){
+    box(C.glass,side*(w+doorW)*.25,1.34,.147,(w-doorW)*.5-.1,2.34,.018);
+    box(frame,side*(w+doorW)*.25,1.34,.178,.038,2.34,.039);
+   }
+   box(frame,0,1.34,.172,.048,2.35,.034);
+   box(0xe0dfd9,0,2.53,.4,w,.12,.7);
+  }else box(C.glass,-w*.17,1.34,.147,w*.56,2.34,.018);
+  box(C.glass,doorX,1.33,.115,doorW,2.37,.018);
+  for(const x of [-w/2+.036,doorX-doorW/2,doorX+doorW/2,w/2-.036])
+   box(frame,x,1.34,.176,.056,2.4,.041);
+  box(frame,0,.11,.108,w,.09,.17);
+  box(frame,0,2.51,.112,w,.08,.15);
+  box(harli?0xb28468:bank?0xf7f5ee:frame,0,2.795,.103,w,.504,.164);
+  sign(site.name,0,2.826,.19,w-.14,.394,'#383d3f','#ede9df');
+  if(harli){
+   box(0x672330,0,2.52,.55,w-.12,.08,.84);
+   parts.at(-1).pitch=.12;
+   box(0x58222e,0,2.416,.953,w-.12,.13,.04);
+   for(const x of [-1,1])box(0x352c2b,x*(w/2-.22),2.462,.52,.04,.045,.79);
+  }
  }else if(type==='storefront'&&site.facadeEntrance){
   const bank=site.category==='bank',mall=site.category==='mall',w=site.width;
   const frame=bank?0x586167:mall?0x383c40:0x675647;
@@ -268,8 +307,7 @@ export function buildStreetModel(site,type){
  }else if(type==='storefront'||type==='store-detail'){
   const w=site.width,food=['cafe','restaurant','bar','pub','fast_food'].includes(site.kind),mulliri=/mulliri/i.test(site.name),sophie=/sophie/i.test(site.name);
   const use=site.shop||site.kind;
-  const civic=['bank','bureau_de_change','townhall','office_government','post_office','library','office_insurance'].includes(use);
-  const medical=['pharmacy','chemist','optician','clinic','doctors','dentist','veterinary'].includes(use),grocery=['supermarket','convenience','greengrocer','marketplace'].includes(use);
+  const {civic,medical,grocery,centerDoor,doorX,doorW}=retailDoor(site);
   const specialty=['clothes','shoes','jewelry','books','gift','florist','bakery','pastry'].includes(use);
   const phone=['mobile_phone','telecommunication'].includes(use);
   const style=type==='storefront'&&districtFrontageStyle(site);
@@ -277,7 +315,6 @@ export function buildStreetModel(site,type){
   const accent=district?.accent??(mulliri?C.red:food?0x4d4d3b:civic?0x42505c:medical?0x607a71:grocery?0x38534c:phone?0x354651:specialty?0x5b493e:0x566365);
   // Vary the doorway/window proportions without changing footprint or
   // implying interactive access. Storefronts already own these positions.
-  const centerDoor=(medical||grocery||civic)&&w>=3.25,doorX=centerDoor?0:w*.30,doorW=w*(centerDoor?.35:.27);
   const frame=district?.frame??(civic?0x95969a:medical?0xa9bab3:phone?0x8d9ba0:specialty?0xa39480:C.light);
   const surface=retailSurfaceEligible(site,type);
   box(district?.metal??C.metal,0,1.5,.015,w,2.9,.075);

@@ -24,13 +24,32 @@ test('automatic graphics reacts to sustained load, recovers slowly and respects 
 test('a 120 FPS cap on a healthy 60 Hz display does not downgrade quality',()=>{
  const q=new quality.AutomaticGraphics('high');for(let i=0;i<20;i++)q.sample(60,120);assert.equal(q.preset,'high');
 });
-const shell=load('tirana-neighbourhood/buildingShell.ts',{three:T,'../tirana-east/terrainCore.mjs':{buildingGround:()=>0},'./buildingAppearance':{sourceBuildingColour:()=>new T.Color(.7,.7,.7)}});
+// These streaming fixtures have no mapped tags, finish or window pass.
+const upper=load('tirana-neighbourhood/upperFacade.ts');
+const wallWindows=require('../webapp/src/games/tirana-neighbourhood/wallWindows.mjs');
+const surfaces={
+ '../tirana-environment/buildingSurfaceUV.mjs':require('../webapp/src/games/tirana-environment/buildingSurfaceUV.mjs'),
+ '../tirana-city-source/reviewedBuildingHeights.mjs':require('../webapp/src/games/tirana-city-source/reviewedBuildingHeights.mjs'),
+ './buildingAppearance':{resolveExterior:b=>b,sourceBuildingColour:()=>new T.Color(.7,.7,.7),windowRows:()=>[]},
+ './lowRiseFacade':{lowRiseFinish:()=>0},'./upperWallFinish':{},'./upperFacade':upper,
+ './facadePhotomaterials':load('tirana-neighbourhood/facadePhotomaterials.ts',{
+  three:T,'./upperFacade':upper,'./wallWindows.mjs':wallWindows,
+  './upperWallRelief':load('tirana-neighbourhood/upperWallRelief.ts'),
+  './lowRiseRelief':load('tirana-neighbourhood/lowRiseRelief.ts')
+ }),
+ './kodraPriftit.mjs':require('../webapp/src/games/tirana-neighbourhood/kodraPriftit.mjs'),
+ './districtFacadeCharacter.mjs':{},'./wallWindows.mjs':wallWindows,
+ './siteFormwork':{},'./gorenjeBalconyParts.mjs':{},
+ '../tirana-city-source/neighbourhoodProfiles.mjs':{OBSERVED_HEIGHTS:{}},
+ '../tiranastreets/shared/rooftopSiteConfig.mjs':{DEDICATED_ACCESS_BUILDING_IDS:new Set(),ROOFTOP_HEIGHT_ESTIMATES:{}}
+};
+const shell=load('tirana-neighbourhood/buildingShell.ts',{three:T,'../tirana-east/terrainCore.mjs':{buildingGround:()=>0},'../tirana-east/housingCore.mjs':{housingProfile:()=>null},...surfaces});
 class Finish{create(){return new T.MeshStandardMaterial();}dispose(){}}
 const {CellWorkQueue:Queue}=load('tirana-neighbourhood/cellWorkQueue.mjs');
 const {MappedBuildingCells}=load('tirana-neighbourhood/MappedBuildingCells.ts',{
  three:T,'../tiranastreets/renderSettings':{CITY_RADIUS:{battery:2200,high:3200},CITY_CACHE:{battery:320,high:700},runCityWork(q){q.run(1000,600);}},
  '../tirana-east/housingCore.mjs':{housingProfile:()=>null},'../tirana-east/terrainCore.mjs':{buildingGround:()=>0},
- './cellWorkQueue.mjs':{CellWorkQueue:Queue},'./buildingShell':shell,'./buildingAppearance':{sourceBuildingColour:()=>new T.Color(),windowRows:()=>[]},
+ './cellWorkQueue.mjs':{CellWorkQueue:Queue},'./buildingShell':shell,...surfaces,
  '../tirana-environment/EnvironmentMaterials':{EnvironmentMaterials:Finish},'../tirana-environment/riverGeometry':{surfaceGeometry(){}},
  'three/examples/jsm/utils/BufferGeometryUtils.js':{},'../tirana-city-source/sourceCore.mjs':{},'../tirana-city-source/housingRegistry.mjs':{AGED_HOUSING_IDS:new Set()}
 });

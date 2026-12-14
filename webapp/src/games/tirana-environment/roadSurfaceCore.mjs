@@ -1,4 +1,18 @@
 import clipping from 'polygon-clipping';
+import {drives} from '../tirana-city-source/centralRelationData.mjs';
+
+// The archived central lanes have a uniform visual width, including two
+// service drives where that template crossed a restored building. Coordinates
+// must match both archived endpoints. Keep the source width for navigation.
+const wallLimits=new Map();
+for(const {points,limits} of drives)limits.forEach((limit,i)=>{
+  if(limit!=null)wallLimits.set(points[i][0],{a:points[i],b:points[i+1],limit});
+});
+function serviceWallLimit(road) {
+  if(road.w!==6.2||road.walk||road.bridge||road.tunnel||road.name)return 0;
+  const item=wallLimits.get(road.a[0]);
+  return item&&item.a[1]===road.a[1]&&item.b[0]===road.b[0]&&item.b[1]===road.b[1]?item.limit:0;
+}
 
 /** Consecutive segments of a mapped local street share an outer corner.
  * Keep the source centreline and existing inner overlap. A signed tangent
@@ -40,8 +54,16 @@ export function roadRing(road, width = road.w, extension = .06, caps) {
   const start=bend ? bend[0]*width/2 : 0, end=bend ? bend[1]*width/2 : 0;
   const al=Math.max(extension,-start), ar=Math.max(extension,start);
   const bl=Math.max(extension,-end), br=Math.max(extension,end);
-  return [[ax-ux*al+nx,az-uz*al+nz], [bx+ux*bl+nx,bz+uz*bl+nz],
+  const ring=[[ax-ux*al+nx,az-uz*al+nz], [bx+ux*bl+nx,bz+uz*bl+nz],
     [bx+ux*br-nx,bz+uz*br-nz], [ax-ux*ar-nx,az-uz*ar-nz]];
+  // Restrict only asphalt and its 2 cm mask, never the wider footway donor.
+  const limit=(width===road.w||width===road.w+.04)?serviceWallLimit(road):0;
+  if(limit){
+    const trim=Math.sign(limit)*(road.w/2-Math.abs(limit));
+    const start=limit>0?0:2;
+    for(let i=start;i<start+2;i++){ring[i][0]+=uz*trim;ring[i][1]-=ux*trim;}
+  }
+  return ring;
 }
 
 /** Index the complete carriageway, including neighbouring cells and bridges.
@@ -129,8 +151,8 @@ export function clipRingToBounds(ring,box){
  return out;
 }
 
-function signedArea(ring){return ring.reduce((n,a,i)=>{const b=ring[(i+1)%ring.length];return n+a[0]*b[1]-b[0]*a[1];},0)/2;}
-function isConvex(ring){
+export function signedArea(ring){return ring.reduce((n,a,i)=>{const b=ring[(i+1)%ring.length];return n+a[0]*b[1]-b[0]*a[1];},0)/2;}
+export function isConvex(ring){
  let sign=0;for(let i=0;i<ring.length;i++){const a=ring[i],b=ring[(i+1)%ring.length],c=ring[(i+2)%ring.length],cross=(b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0]);if(Math.abs(cross)<1e-7)continue;if(sign&&Math.sign(cross)!==sign)return false;sign=Math.sign(cross);}return true;
 }
 function halfPlane(ring,a,b,sign){
@@ -138,10 +160,14 @@ function halfPlane(ring,a,b,sign){
  for(let i=0;i<ring.length;i++){const p=ring[i],q=ring[(i+1)%ring.length],d=distance(p),e=distance(q);if(d>=0)out.push(p);if((d>=0)!==(e>=0)){const t=d/(d-e);out.push([p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t]);}}
  return out;
 }
-function subtractConvex(subject,mask){
+export function subtractConvex(subject,mask){
  const outside=[],sign=signedArea(mask)>0?1:-1;let remaining=subject;
  for(let i=0;i<mask.length&&remaining.length>=3;i++){
-  const a=mask[i],b=mask[(i+1)%mask.length],part=halfPlane(remaining,a,b,-sign);
+  const a=mask[i],b=mask[(i+1)%mask.length];
+  // A closed input ring repeats its first vertex. A zero-length half-plane
+  // would otherwise emit the remaining intersection as an outside piece.
+  if(Math.abs(a[0]-b[0])+Math.abs(a[1]-b[1])<1e-9)continue;
+  const part=halfPlane(remaining,a,b,-sign);
   if(part.length>=3&&Math.abs(signedArea(part))>1e-8)outside.push(part);
   remaining=halfPlane(remaining,a,b,sign);
  }

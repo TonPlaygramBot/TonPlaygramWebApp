@@ -32,6 +32,7 @@ test('a single bounded atlas batch preserves fitted canopy height and base',asyn
   const trunkBase=new T.Vector3(0,-.5+profile.basePad/profile.height,0).applyMatrix4(corners);
   expect(trunkBase.distanceTo(new T.Vector3(tree.x,tree.y,tree.z))).toBeLessThan(.0001);
   const attribute=layer.mesh.geometry.getAttribute('treeTile');
+  if(!(attribute instanceof T.BufferAttribute))throw Error('Expected a packed tile buffer');
   expect([attribute.getX(0),attribute.getY(0)]).toEqual([0,.5]);
   expect(attribute.updateRanges).toEqual([{start:0,count:2}]);
   layer.dispose();
@@ -57,4 +58,29 @@ test('shipped model and matching atlas match publisher/derivative content record
   expect(manifest.mesh.bytes).toBeLessThan(165000);
   expect(manifest.derivedAtlas.bytes).toBeLessThan(115000);
   expect(manifest.license).toBe('CC0-1.0');
+});
+
+test('a lopsided crown rotates around the foot of the transformed trunk at the mapped pavement opening',async()=>{
+ const scene=new T.Group(),parent=new T.Group();
+ parent.position.set(-1,0,3);
+ parent.rotation.y=.37;
+ const trunk=new T.Mesh(new T.CylinderGeometry(.15,.25,3,12),new T.MeshBasicMaterial());
+ trunk.position.set(1,1.5,-2);
+ const canopy=new T.Mesh(new T.SphereGeometry(3),new T.MeshBasicMaterial());
+ canopy.position.set(2,5,.75);
+ parent.add(trunk,canopy);
+ scene.add(parent);
+ const layer=new ImportedTreeLayer(async()=>scene,'/tree.glb',['upright']);
+ layer.request();await settle();
+ layer.begin();
+ for(const seed of [0,2,17])expect(layer.add({...tree,seed})).toBe(true);
+ layer.end();
+ const matrix=new T.Matrix4();
+ const batch=layer.group.children[0] as T.InstancedMesh;
+ for(let i=0;i<3;i++){
+  batch.getMatrixAt(i,matrix);
+  const base=new T.Vector3(0,-1.5,0).applyMatrix4(matrix);
+  expect(base.distanceTo(new T.Vector3(tree.x,tree.y,tree.z))).toBeLessThan(.0001);
+ }
+ layer.dispose();
 });
