@@ -1,7 +1,7 @@
 import { schedules } from './shopHours';
 
 // One atlas. The upper half follows windowPlan.showcase. The lower half holds
-// the weekly plates, with eight spare pixels below the last row.
+// the weekly plates and two hanging plaques reserved in the last row.
 export const glassAtlasSize = 1536;
 export const words = [
   'KAFE','RESTORANT','FURRË','FRUTA • PERIME',
@@ -25,7 +25,7 @@ export function weeklyLines(raw:string){
 
 // Original etchings, one per mapped trade. No guessed brand wordmarks or prices.
 // Coordinates are in a 384 x 192 cell with a 96 x 82 pictogram over the type.
-const emblems=[
+export const emblems=[
   'M-32 -6 H27 V2 Q26 24 0 24 H-5 Q-32 24 -32 -6Z M27 -4 C53 -11 47 15 24 13 M-38 29 H39 M-14 -14 C-25 -22 -6 -25 -16 -33 M3 -14 C-9 -21 13 -24 2 -34',
   'M-38 16 C-35 -26 35 -26 38 16 Z M-45 23 H45 M0 -16 V-26 M-6 -26 H6 M-26 6 Q-22 -2 -16 -4',
   'M-44 14 Q-29 -33 22 -24 Q58 -18 38 9 C16 33 -50 37 -44 14 Z M-26 -7 Q-14 -6 -15 6 M-6 -19 Q8 -17 8 -1 M18 -22 Q29 -17 30 -8',
@@ -91,5 +91,15 @@ export function drawGlassAtlas(){
   if(!c)return;
   words.forEach((_,i)=>etching(c,i));
   schedules.forEach((raw,i)=>plate(c,raw,i));
+  // The final row starts after the first 144 timetable cells.
+  if(schedules.length<=144)for(const [i,text] of ['HAPUR','MBYLLUR'].entries()){
+    c.save();
+    c.translate(i*208,1452);
+    c.fillStyle='#f2dcc0';c.fillRect(5,5,198,66);
+    c.fillStyle=i?'#7e2b25':'#125248';c.fillRect(8,8,192,60);
+    c.font='bold 32px sans-serif';c.textAlign='center';c.textBaseline='middle';
+    c.fillStyle='#fff6df';c.fillText(text,104,39,177);
+    c.restore();
+  }
   return atlas;
 }

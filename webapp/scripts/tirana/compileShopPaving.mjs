@@ -1,6 +1,8 @@
 import {STREET_LIFE} from '../../src/games/tirana-street-life/registry.mjs';
 import {ADDITIONAL_COMMERCIAL_FRONTAGES} from '../../src/games/tirana-street-life/additionalCommercialFrontages.mjs';
 import {ARTERIAL_FRONTAGES} from '../../src/games/tirana-street-life/arterialFrontageData.mjs';
+import {buildStreetModel} from '../../src/games/tirana-street-life/streetModels.mjs';
+import {windowPlan} from '../../src/games/tirana-street-life/shopWindows.mjs';
 import {OUTDOOR_ROWS} from '../../src/games/tirana-street-life/outdoorRows.mjs';
 import {LOCAL_SHOPS} from '../../src/games/tirana-street-life/districtShops.mjs';
 import {NEIGHBOURHOOD} from '../../src/games/tirana-neighbourhood/data.mjs';
@@ -65,7 +67,7 @@ const walls=[...CLIPPED_WALL_PANELS,...ORDINARY_BOUNDARY_PANELS,...RESIDENTIAL_F
 for(const [ax,az,bx,bz] of RESIDENTIAL_YARD_ROWS)walls.push([[ax,az],[bx,bz]]);
 const boundaries=spatialIndex(walls,bounds,24);
 const radius=10;
-function candidate(f,local){
+function candidate(f,local,short=false){
  const sin=Math.sin(f.yaw),cos=Math.cos(f.yaw);
  let best;
  for(const {road:r,ring} of local){
@@ -79,7 +81,7 @@ function candidate(f,local){
    if(den<Math.hypot(dx,dz)*.79||den<.05)continue;
    const d=((ax-f.x)*dz-(az-f.z)*dx)/den;
    const t=((ax-f.x)*cos-(az-f.z)*sin)/den;
-   if(t<0||t>1||d<.28||d>radius-1)continue;
+   if(t<0||t>1||d<(short ? .15 : .28)||d>(short ? 1.02 : radius-1))continue;
    const frame=pavementFrame(r),high=frame?.profile===1&&(i===0?frame.right:frame.left);
    // A separate path beside a building is subtracted below. Prefer the
    // through street over this path to catch the strip beyond it as well.
@@ -108,10 +110,10 @@ function landingDepth(f){
  const minimum=open?2.25:Math.min(1.82,.7+f.width*.18);
  return Math.min(6.2,Math.max(minimum,seating.get(f.id)??(f.terrace?3.45:0)));
 }
-function apron(f,landing=false){
+function apron(f,landing=false,inset){
  const {x,z,yaw,width}=f,s=Math.sin(yaw),c=Math.cos(yaw);
  const local=nearby(x,z,14).filter(({box:[a,b,h,k]})=>x+14>a&&z+14>b&&x-14<h&&z-14<k);
- const target=landing?{d:landingDepth(f),slope:0,high:false}:candidate(f,local);
+ const target=inset?.joint??(inset?{d:inset.depth,slope:0,high:false}:landing?{d:landingDepth(f),slope:0,high:false}:candidate(f,local));
  if(!target)return;
  const {d,slope,high}=target;
  const world=(u,v)=>[x+c*u+s*v,z-s*u+c*v];
@@ -126,7 +128,8 @@ function apron(f,landing=false){
   }
   return sign*(Number.isFinite(half)?Math.min(half,width/2+2.1):width/2+.55);
  }
- const a=extent(-1),b=extent(1);
+ const a=Math.max(extent(-1),inset?.left??-Infinity),b=Math.min(extent(1),inset?.right??Infinity);
+ if(b-a<.76)return;
  if(Math.min(at(a),at(b))<.06||Math.max(at(a),at(b))>11)return;
  const outline=[world(a,-.16),world(b,-.16),world(b,at(b)),world(a,at(a))];
  if(boundaries(x,z,15).some(([a,b])=>inside(...a,outline)||inside(...b,outline)||
@@ -150,9 +153,18 @@ function apron(f,landing=false){
    // The apron must actually start at this door. Discard islands beyond
    // another path, well or garden and require room to pass through.
    const connects=(u,v)=>inside(...world(u,v),poly[0],poly.slice(1));
-   if(![-.34,0,.34].every(u=>[.18,.48,.78].every(v=>connects(u,v))))continue;
+   const centre=inset?.centre??0;
+   if(![-.34,0,.34].every(u=>[.18,.48,.78].every(v=>connects(centre+u,v))))continue;
    if(!coords.some(([,v])=>v>=.95))continue;
   }else{
+   if(inset?.joint){
+    // For a narrow kerb gap the entire width at the actual entrance
+    // must connect, not just an adjacent sliver of the clipped strip.
+    if(![-.33,0,.33].every(offset=>{
+      const u=inset.centre+offset;
+      return [.13,.5,.9].every(t=>inside(...world(u,t*at(u)),poly[0],poly.slice(1)));
+    }))continue;
+   }
    const ends=coords.filter(([u,v])=>Math.abs(v-at(u))<.002).map(p=>p[0]);
    if(Math.max(...ends)-Math.min(...ends)<.7)continue;
    const mid=(Math.max(...ends)+Math.min(...ends))/2;
@@ -172,7 +184,7 @@ function apron(f,landing=false){
    const h=indices[i]*2,k=indices[i+1]*2,l=indices[i+2]*2;
    area+=(points[k]-points[h])*(points[l+1]-points[h+1])-(points[l]-points[h])*(points[k+1]-points[h+1]);
   }
-  if(area<1.6e6||points.length>64)continue;
+  if(area<(inset?.joint ? 260000 : 1600000)||points.length>64)continue;
   reserve(poly,x,z);
   result.push([points,holes,indices]);
  }
@@ -230,14 +242,58 @@ function greenery(f,row){
   break;
  }
 }
+const unserved=[];
 for(const f of pending){
  const row=apron(f,true);
- if(row){landings.push(row);greenery(f,row);}
+ if(row){landings.push(row);greenery(f,row);}else unserved.push(f);
+}
+// The entrance of a terrace, traditional storefront or neighbourhood kit
+// is often off centre. Recover only the clear shoulder of its actual door,
+// after all pre-existing polygons have been reserved. The rest may already
+// be covered by a path, another threshold, planted ground or a yard wall.
+const axial=new Set([...ARTERIAL_FRONTAGES,...LOCAL_SHOPS]);
+const kits=new Set(NEIGHBOURHOOD.storefronts);
+const shoulders=[],shortApproaches=[];
+for(const f of unserved){
+ let centre;
+ if(axial.has(f))centre=0;
+ else if(kits.has(f))centre=.26*f.width;
+ else {
+  const plan=windowPlan(f,buildStreetModel(f,'storefront').parts);
+  if(!plan||plan.panes.length<2)continue;
+  centre=plan.panes.at(-1).x;
+ }
+ const half=f.width*.5+.16;
+ shortApproaches.push({f,centre,half});
+ for(const [pad,depth] of [[1.45,1.48],[.83,1.18],[.54,1.01]]){
+  const left=Math.max(-half,centre-pad),right=Math.min(half,centre+pad);
+  const row=apron(f,true,{left,right,depth,centre});
+  if(row){
+   shoulders.push(row);
+   break;
+  }
+ }
+}
+// Reproject the remaining gaps from the door centre. Unlike a landing
+// these pieces must meet an existing pavement on the far side.
+const filled=new Set(shoulders.map(([x,z])=>x+','+z));
+for(const {f,centre,half} of shortApproaches){
+ if(filled.has([+f.x.toFixed(3),+f.z.toFixed(3)].join(',')))continue;
+ const x=f.x+centre*Math.cos(f.yaw),z=f.z-centre*Math.sin(f.yaw);
+ const hit=candidate({x,z,yaw:f.yaw},nearby(x,z,12),true);
+ if(!hit)continue;
+ const joint={...hit,d:hit.d+centre*hit.slope};
+ for(const pad of [1.6,.78,.45]){
+  const left=Math.max(-half,centre-pad),right=Math.min(half,centre+pad);
+  const row=apron(f,false,{left,right,centre,joint});
+  if(row){shoulders.push(row);break;}
+ }
 }
 const data='// © OpenStreetMap contributors, ODbL 1.0. Inferred joints, not surveyed pavement.\n'+
  '// Generated by webapp/scripts/tirana/compileShopPaving.mjs. Offsets are millimetres.\n'+
  'export const SHOP_PAVING=[\n'+rows.map(row=>JSON.stringify(row)).join(',\n')+'\n];\n'+
  'export const SHOP_LANDINGS=[\n'+landings.map(row=>JSON.stringify(row)).join(',\n')+'\n];\n'+
+ 'export const SHOP_SHOULDERS=[\n'+shoulders.map(row=>JSON.stringify(row)).join(',\n')+'\n];\n'+
  'export const SHOP_PLANTERS=[\n'+planted.map(row=>JSON.stringify(row)).join(',\n')+'\n];\n';
 writeFileSync(new URL('../../src/games/tirana-street-life/shopPavingData.mjs',import.meta.url),data);
-console.log(valid.length,'eligible entrances,',rows.length,'connections,',landings.length,'door landings,',planted.length,'planters,',data.length,'bytes');
+console.log(valid.length,'eligible entrances,',rows.length,'connections,',landings.length,'door landings,',shoulders.length,'door shoulders,',planted.length,'planters,',data.length,'bytes');

@@ -155,7 +155,7 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms) {
       vec3 unfurnished=interior;
       // A case at the front has its own parallax. Use actual metres for
       // shelf spacing. The panel is clipped by both the room and the door.
-      float finish=floor(flags/32.);
+      float finish=floor(mod(flags,128.)/32.);
       float fitting=floor(mod(flags,32.)*.5);
       vec2 panel=(vShopUV+.24*slope)*vRoom.zw-vec2(.09,.43);
       float footprint=max(fwidth(panel.x),fwidth(panel.y));
@@ -327,6 +327,23 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms) {
           detail=displayRail(detail,vec2(rail.x,extent.y-rail.y),extent.x,lit,finish>.5||roomID==8.||fitting>=10.);
         interior=mix(interior,detail,closeUp);
       }
+      // A ribbed blind sits inside the glass. The same metre grid
+      // spans all panes, so slats meet across a central door.
+      if(flags>=128.){
+        vec2 shutter=(vShopUV+.038*slope)*vRoom.zw;
+        float row=shutter.y/.073;
+        float rib=fract(row);
+        float fade=1.-smoothstep(.24,.85,fwidth(row));
+        float seam=smoothstep(.02,.13,rib)*(1.-smoothstep(.90,1.,rib));
+        float slat=mix(.84,.42+.53*seam+.26*(1.-rib),fade);
+        float foot=smoothstep(.098,.114,shutter.y);
+        vec3 metal=mix(vec3(.118,.134,.141),vec3(.202,.166,.125),mod(roomID,2.));
+        vec2 vent=abs(fract(vec2(shutter.x/.095,row))-.5);
+        float holes=(1.-smoothstep(.11,.21,vent.y))*(1.-smoothstep(.20,.31,vent.x));
+        float slots=step(1.55,shutter.y)*holes*fade;
+        interior=mix(metal*slat*(.48+.52*foot),.076*interior,slots);
+        interior*=mix(.95,.22,lit);
+      }
       vec2 seal = min(vMapUv,1.-vMapUv);
       float shade = .72+.28*smoothstep(.0,.045,min(seal.x,seal.y));
       float fresnel = pow(1.-clamp(eye.z,0.,1.),3.);
@@ -396,7 +413,7 @@ export class ShopWindowLayer {
 
   begin() {this.mesh.count=0;}
 
-  add(plan:WindowPlan, parent:T.Matrix4, distance:number, battery:boolean) {
+  add(plan:WindowPlan, parent:T.Matrix4, distance:number, battery:boolean, open?:boolean) {
     const mesh=this.mesh;
     if (this.dead || distance > (battery ? 42 : 78) ||
         mesh.count+plan.panes.length > Math.min(battery?30:96,mesh.instanceMatrix.count)) return;
@@ -410,7 +427,7 @@ export class ShopWindowLayer {
     const use=plan.showcase;
     let show=0;
     const retail=use!==undefined && use>=8;
-    if (use!==undefined && (!plan.fitting || (retail && plan.fitting<=3)) && distance<range &&
+    if (open!==false && use!==undefined && (!plan.fitting || (retail && plan.fitting<=3)) && distance<range &&
         typeof Image!=='undefined' && typeof URL.createObjectURL==='function') {
       const goods=retail?(this.atlas.retail??=new ShopGoods(1)):(this.atlas.goods??=new ShopGoods(0));
       if (goods.map) {
@@ -443,7 +460,7 @@ export class ShopWindowLayer {
       else if(fitting>=4 && fixed) this.display.setXYZW(i,0,p.du*plan.width,p.h,0);
       else this.display.setXYZW(i,0,0,0,0);
       const paneFixture=fitting<4 || (chilled ? fixed : j===0) ? fitting : 0;
-      const flags=Number(plan.flip)+2*paneFixture+32*finish;
+      const flags=Number(plan.flip)+2*paneFixture+32*finish+(open===false?128:0);
       this.room.setXYZW(i,backing,flags,plan.width,plan.height);
     }
   }

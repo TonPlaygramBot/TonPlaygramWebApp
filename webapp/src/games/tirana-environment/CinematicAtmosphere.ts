@@ -14,6 +14,7 @@ import {environmentAt, environmentRandom, environmentSeed} from './weatherCore.m
 export class CinematicAtmosphere {
   readonly group=new T.Group();
   readonly seed:number;
+  weekday=2;
   readonly puddles=new RainPuddles();
   current:ReturnType<typeof environmentAt>;
   private presentation?: (base:ReturnType<typeof environmentAt>)=>ReturnType<typeof environmentAt>;
@@ -75,6 +76,9 @@ export class CinematicAtmosphere {
   update(seconds:number,camera:T.PerspectiveCamera,battery=false){
     if(this.dead)return;
     const base=environmentAt(this.seed,seconds);
+    // Start the city on Wednesday. Advance on local simulation midnights,
+    // never according to the device date or render cadence.
+    this.weekday=(2+Math.floor((environmentRandom(this.seed,0)*24+Math.max(0,seconds)/180)/24))%7;
     const p=this.current=this.presentation?.(base)??base;
     this.group.userData.environment=p;
     const twilight=streetTwilight(p);
