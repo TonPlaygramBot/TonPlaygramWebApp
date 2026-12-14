@@ -5,7 +5,7 @@ import type {RecordedLap} from './ghostLap.mjs';
 import {defaultPair,replayScene} from './replayCurves';
 import './lapReplay.css';
 
-type Props={mode?:'VS AI'|'CAREER';entries:readonly RecordedLap[];circuit:string;onPractice?:(entry:RecordedLap,sector:number)=>boolean};
+type Props={mode?:'VS AI'|'CAREER';entries:readonly RecordedLap[];initialComparison?:RecordedLap;circuit:string;onPractice?:(entry:RecordedLap,sector:number)=>boolean};
 const label=(lap:number)=>lap?'Lap '+lap:'Prior best';
 const colours=['#baff68','#64dffc'];
 const rates=[.5,1,2,4];
@@ -24,11 +24,13 @@ export function LapReplay(props:Props) {
   </>;
 }
 
-export function ReviewDialog({entries,circuit,close,onPractice,mode='VS AI'}:Props & {close:()=>void}) {
+export function ReviewDialog({entries,initialComparison,circuit,close,onPractice,mode='VS AI'}:Props & {close:()=>void}) {
   const modal=useRef<HTMLDialogElement>(null);
   const [a,b]=defaultPair(entries);
   const [first,setFirst]=useState(a);
-  const [second,setSecond]=useState<RecordedLap|undefined>(b);
+  // Career compares with the incoming record or the next fastest lap.
+  // Preserve the chronological picker order and the existing VS AI default.
+  const [second,setSecond]=useState<RecordedLap|undefined>(initialComparison ?? b);
   const [practiceError,setPracticeError]=useState(false);
   const [sector,setSector]=useState(0);
   const [elapsed,setElapsed]=useState(0);
@@ -38,7 +40,8 @@ export function ReviewDialog({entries,circuit,close,onPractice,mode='VS AI'}:Pro
   const {duration,series}=scene;
   const ended=elapsed>=duration;
   const focus=first.ghost.sectors.map((s,i)=>s-(second?.ghost.sectors[i]??0));
-  const drill=sector||(second&&Math.max(...focus)>0?1+focus.indexOf(Math.max(...focus)):1);
+  const loss=Math.max(...focus);
+  const drill=sector||(second&&loss>=.005?1+focus.indexOf(loss):1);
   const gap=second?series[0].duration-series[1].duration:0;
   const frames=series.map(s=>s.frame(elapsed));
   const seek=(time:number)=>{
@@ -48,6 +51,7 @@ export function ReviewDialog({entries,circuit,close,onPractice,mode='VS AI'}:Pro
     setElapsed(duration-time<1e-6 ? duration : time);
   };
   function changeLap(index:number,lap:number) {
+    setPracticeError(false);
     const selected=entries.find(e=>e.lap===lap)!;
     if(index===0) {
       if(second===selected)setSecond(first);
@@ -141,7 +145,7 @@ export function ReviewDialog({entries,circuit,close,onPractice,mode='VS AI'}:Pro
     </div>
     <div className="rr-trace-splits" role="group" aria-label="Choose lap or sector">
       {['Full','S1','S2','S3','S4'].map((name,i)=><button type="button" key={i}
-        aria-pressed={i===sector} onClick={()=>{setSector(i);seek(0);}}>
+        aria-pressed={i===sector} onClick={()=>{setPracticeError(false);setSector(i);seek(0);}}>
         {name}
         {second&&<span>{delta(i?focus[i-1]:first.ghost.time-second.ghost.time)}</span>}
       </button>)}

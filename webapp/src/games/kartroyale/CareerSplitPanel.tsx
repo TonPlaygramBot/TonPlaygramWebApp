@@ -33,15 +33,18 @@ export function TimingOption({enabled, toggle, id, kart}: {
 
 export function CareerSplit({frame}:{frame:Frame|null}) {
   if (!frame?.lapGhost || frame.countdown) return null;
+  // The displayed race lap starts at 1 on the grid. The raw player lap
+  // stays at 0 until the same crossing which starts the recorder.
+  const waiting=frame.racers?.find(r=>r.id===frame.playerId)?.lap===0;
   const n=frame.telemetry?.sectors.length ?? 0;
   const valid=frame.telemetry?.valid!==false;
   const delta=valid ? frame.splitDelta : null;
   return <div className="sc-live-lap" aria-label="Career lap clock">
-    <Timer size={12}/>{formatTime(frame.lapTime)}
-    {!valid ? <b data-tone="loss">Lap invalid</b>
+    <Timer size={12}/>{formatTime(waiting ? 0 : frame.lapTime)}
+    {waiting ? <span>Cross start line</span> : !valid ? <b data-tone="loss">Lap invalid</b>
       : delta!=null && n>0 ? <b data-tone={tone(delta)}>S{n} · {gap(delta)} s</b>
       : <span>{frame.personalBest?'Ghost '+formatTime(frame.personalBest):'Recording'}</span>}
-    <div>{[0,1,2,3].map(i=><i key={i} data-passed={i<n&&valid}/>)}</div>
+    <div>{[0,1,2,3].map(i=><i key={i} data-passed={!waiting&&i<n&&valid}/>)}</div>
   </div>;
 }
 
@@ -69,6 +72,6 @@ export function TimingDebrief({report,circuit,practice}:{
     <p>{focus ? 'Most time lost in S'+focus+'. ' : ''}Tap a sector to drive it against your fastest lap this race.</p>
     {!report.saved&&<p role="status">Ghost available for this review only. Device storage unavailable.</p>}
     {error&&<p role="alert">This sector has no matching line. Try another lap in replay.</p>}
-    <LapReplay mode="CAREER" entries={entries} circuit={circuit} onPractice={practice}/>
+    <LapReplay mode="CAREER" entries={entries} initialComparison={other} circuit={circuit} onPractice={practice}/>
   </section>;
 }

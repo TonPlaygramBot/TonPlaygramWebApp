@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {RoyaleMatch3D} from './royaleMatch3D.mjs';
 import {RoyaleRelays} from './royaleRelay.mjs';
+import {projectDuoMarker,projectRoyaleMiniMap,royaleMapFrame} from './royaleMiniMap.mjs';
 import {RoyaleTrail} from './royaleTrail.mjs';
 
 const zone={x:0,z:0,radius:115};
@@ -80,4 +81,41 @@ test('Duo review samples same-level on-foot time, breaks corrections and freezes
  const solo=new RoyaleTrail(sim,zone);
  solo.step(sim,zone,1,0,true);
  assert.ok(solo.view.frames.every(f=>!('partner' in f)));
+});
+
+test('a lost teammate position breaks the route even between rendered samples',()=>{
+ const sim=simulated(),ally={x:1,z:0,y:.08,health:74};
+ const trail=new RoyaleTrail(sim,zone,ally);
+ trail.step(sim,zone,.2,0,false,ally);
+ trail.step(sim,zone,NaN,0,false,ally);
+ ally.x=NaN;
+ trail.step(sim,zone,.4,0,false,ally);
+ ally.x=65;
+ trail.step(sim,zone,.6,0,false,ally);
+ trail.step(sim,zone,.8,0,true,ally);
+ const {frames}=trail.view;
+ assert.equal(frames.length,4);
+ assert.ok(frames.every(f=>Number.isFinite(f.time)&&(!f.partner||Number.isFinite(f.partner.x))));
+ assert.equal(frames[1].partner,undefined);
+ assert.equal(frames[2].partner.x,65);
+ assert.equal(frames.at(-1).togetherSeconds,0);
+ assert.ok(!frames.some(f=>f.event==='Ally out'||f.event==='Together'));
+});
+
+
+test('shared border pixels never turn a distant teammate into a nearby marker',()=>{
+ for(const [x,z] of [[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]]){
+  const player={x:x*180,z:z*180,heading:0};
+  const frame=royaleMapFrame(zone,player),marker=projectRoyaleMiniMap(player,zone,frame);
+  const locate=(distance,height)=>projectDuoMarker(player,0,
+   {x:player.x+x*distance,z:player.z+z*distance,y:height,health:70},zone,frame,marker);
+  const far=locate(35,0);
+  assert.equal(far.kind,'bearing');
+  assert.ok(far.x>=6&&far.x<=114&&far.y>=6&&far.y<=114);
+  assert.ok(Math.hypot(marker.x-far.x,marker.y-far.y)>=11.99);
+  assert.equal(far.angle,Math.atan2(x,-z)*180/Math.PI);
+  assert.equal(locate(4,0).kind,'near');
+  assert.equal(locate(1,1.2).kind,'above');
+  assert.equal(locate(1,-1.2).kind,'below');
+ }
 });

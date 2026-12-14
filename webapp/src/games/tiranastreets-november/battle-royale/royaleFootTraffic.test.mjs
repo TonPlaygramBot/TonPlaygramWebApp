@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {ROYALE_FOOT_MOTION} from '../street-career/playerCore.mjs';
 import {FootTraffic} from './royaleFootTraffic.mjs';
 import {RingEntries} from './royaleTravel.mjs';
 import {RoyalePresence} from './royalePresence.mjs';
@@ -146,4 +147,43 @@ test('the moving-edge forecast commits through a small gain and releases after a
  assert.equal(decide(-33,false,true),'zone','tired runners leave earlier');
  assert.equal(decide(-28,true),'roam');
  assert.equal(decide(35),'roam','approaching edge is still safe');
+});
+
+test('Duo pace uses each completed movement interval under uneven frame times',()=>{
+ const sim=scene(),flow=new FootTraffic(),ally=person(5,0);
+ sim.player.z=-1;
+ flow.sample([ally],sim,.12);
+ // The previous .12s AI step and current .20s human step end together.
+ ally.x+=.36;
+ sim.player.z+=1.6;
+ const local=flow.sample([ally],sim,.20);
+ assert.ok(Math.abs(local.vz-8)<1e-7);
+ assert.ok(Math.abs(flow.seats[0].vx-3)<1e-7);
+ sim.player.z+=.96;
+ ally.x+=.60;
+ flow.sample([ally],sim,.12);
+ assert.ok(Math.abs(local.vz-8)<1e-7);
+ assert.ok(Math.abs(flow.seats[0].vx-3)<1e-7);
+ sim.player.z=NaN;
+ flow.sample([ally],sim,.15);
+ assert.equal(local.active,false);
+ assert.deepEqual(flow.plan(0,{x:15,z:0},.6,sim.world,sim.cars),{heading:0,stride:.6});
+ sim.player.z=0;
+ flow.sample([ally],sim,.15);
+ assert.equal(local.vz,0);
+});
+
+
+test('the Royale sprint speed is real motion, while a correction still resets the sample',()=>{
+ const sim=scene(),flow=new FootTraffic();
+ const sprint=ROYALE_FOOT_MOTION.sprint;
+ const local=flow.sample([],sim,.15);
+ for(const dt of [.2,.12,.17,.13]){
+  sim.player.x+=sprint*dt;
+  flow.sample([],sim,dt);
+  assert.ok(Math.abs(local.vx-sprint)<1e-7);
+ }
+ sim.player.x+=9;
+ flow.sample([],sim,.2);
+ assert.equal(local.vx,0);
 });

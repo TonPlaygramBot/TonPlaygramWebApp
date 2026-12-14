@@ -80,6 +80,29 @@ describe('Battle Royale Duo and pause map',()=>{
   click('Resume');
   expect(resume).toHaveBeenCalledTimes(1);
  });
+ it('uses actual Duo separation and floors on both paused map scales',()=>{
+  const show=(x,partner)=>render(<RoyaleMapBreak map={{zone,player:{...player,x},ally:partner,roads:[]}}
+   y={0} ally={partner} signal={signal} resume={vi.fn()}/>);
+  const badge=()=>node.querySelector('[data-ally]')?.getAttribute('data-ally');
+  // Both are projected to the east border of the round map.
+  show(240,{...ally,x:170,y:0});
+  expect(badge()).toBe('bearing');
+  expect(node.querySelector('[data-ally] g').getAttribute('transform')).toBe('rotate(-90)');
+  click('Street');
+  expect(badge()).toBe('bearing');
+  show(0,{...ally,x:0});
+  expect(badge()).toBe('above');
+  expect(node.textContent).toContain('3 m Above');
+  show(0,{...ally,x:0,y:-2});
+  expect(badge()).toBe('below');
+  show(0,{...ally,x:2,y:0});
+  expect(badge()).toBe('near');
+  show(0,{...ally,x:NaN});
+  expect(badge()).toBeUndefined();
+  expect(node.innerHTML).not.toContain('NaN');
+  show(0,{...ally,health:0});
+  expect(badge()).toBeUndefined();
+ });
  it('pairs the two paths and restores historical teammate state on seek',()=>{
   const sim={player,body:{grounded:true,y:0}},partner={...ally,y:0};
   const trail=new RoyaleTrail(sim,zone,partner);

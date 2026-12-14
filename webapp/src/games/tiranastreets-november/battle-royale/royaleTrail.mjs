@@ -6,6 +6,7 @@ const outside=(p,zone)=>Math.hypot(p.x-zone.x,p.z-zone.z)>zone.radius;
 const partnerFrame=(sim,ally,prior,dt)=>{
  if(!ally)return null;
  const {x,y,z,health}=ally;
+ if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(z)||!Number.isFinite(health))return null;
  const together=health>0&&sim.player.health>0&&sim.body?.grounded&&!vehicle(sim.player)&&
   Math.hypot(x-sim.player.x,z-sim.player.z)<=7&&Math.abs(y-sim.body.y)<1.2;
  return Object.freeze({x,z,health:Math.max(0,Math.ceil(health)),together:!!together,
@@ -45,7 +46,7 @@ export class RoyaleTrail{
  step(sim,zone,time,relays,finished=false,ally=null){
   const {player:p,body={}}=sim,prev=this.#last;
   const dt=time-prev.time;
-  if(Object.isFrozen(this.#frames)||dt<0||(!finished&&dt===0))return;
+  if(Object.isFrozen(this.#frames)||!Number.isFinite(dt)||dt<0||(!finished&&dt===0))return;
   this.#view=undefined;
   const away=outside(p,zone),riding=vehicle(p),changed=riding!==prev.vehicle;
   const distance=Math.hypot(p.x-prev.x,p.z-prev.z);
@@ -68,6 +69,10 @@ export class RoyaleTrail{
    }
   }
   const partner=partnerFrame(sim,ally,prev.partner,dt);
+  // Save both ends of a missing sample interval. Otherwise the decimated
+  // replay draws a straight line through the gap and credits a reunion.
+  const linkChanged=!!partner!==!!prev.partner;
+  if(linkChanged)this.#separatedAt=null;
   if(partner&&prev.partner){
    if(partner.health===0&&prev.partner.health>0)event||='Ally out';
    if(!partner.together)this.#separatedAt??=time;
@@ -78,7 +83,7 @@ export class RoyaleTrail{
    }
   }
   this.#last={x:p.x,z:p.z,time,outside:away,vehicle:riding,grounded:body.grounded,relays,partner};
-  if(finished||event||discontinuity||partner?.breakBefore||time-this.#frames.at(-1).time>=SAMPLE_SECONDS){
+  if(finished||event||discontinuity||linkChanged||partner?.breakBefore||time-this.#frames.at(-1).time>=SAMPLE_SECONDS){
    this.#record(p,zone,finished?'Finish':event,discontinuity);
   }
   if(finished)Object.freeze(this.#frames);

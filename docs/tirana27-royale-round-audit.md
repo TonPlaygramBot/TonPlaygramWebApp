@@ -92,14 +92,20 @@ are excluded. **Resume** continues the same match.
   activity and stamina. A call can be acknowledged while the teammate
   is returning to the zone. When a preferred meetup point is blocked,
   the teammate now tests alternate positions. Movement still runs through
-  the city collision solver. A cyan halo keeps nearby allies visible.
+  the city collision solver. The cyan halo now requires a teammate within
+  seven metres on a similar floor and overlapping map markers. Two distant
+  players clipped onto the same map edge see a cyan bearing arrow instead.
+  Double chevrons indicate an overlapping teammate above or below Turi.
+  Both the live and paused maps use the same world-space comparison.
 - During a relay charge, **ALLY LINKED** indicates an injured teammate
   is currently eligible for recovery. The game checks distance, floor,
   line of sight and health again on completion.
 - **Review route** after a Duo round adds a cyan teammate path and a
   cumulative time together. This counts simultaneous on-foot proximity
   within seven metres at a similar height, regardless of intervening
-  walls. It grants no rewards. Position corrections break the trail.
+  walls. It grants no rewards. Position corrections and missing teammate
+  samples break the trail. Bad positions cannot stretch the replay scale
+  or join two disconnected route segments.
   Rewinding shows health at the selected sample. The local replay omits
   rival paths and is cleared with the match.
 
@@ -138,7 +144,11 @@ clear destination alone does not guarantee a continuous path to it.
 **Duo** can keep pace at one shoulder of a walking player. If that slot
 becomes unsuitable, the companion checks the other side, then single
 file. On arrival the companion can turn to face Turi. A wall prevents
-successful arrival purely from horizontal proximity. The Duo panel can
+successful arrival purely from horizontal proximity. Local velocity is
+sampled over the current movement interval, since the player motor has
+already advanced. Other runners use their last completed interval. The
+movement check accepts Turi’s full 11.4 m/s Royale sprint and still resets
+on large position corrections. The Duo panel can
 report **Keeping pace**, **Making room**, **Following trail** or **Finding
 a route**. The existing cooldown, recovery relay rules and ring limits
 still apply.

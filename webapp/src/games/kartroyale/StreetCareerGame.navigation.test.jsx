@@ -278,3 +278,57 @@ it('opts into a Career ghost, compares splits, practices a real entry and return
   expect(harness.game.startStreetCareer).toHaveBeenLastCalledWith('cup-llagami','pro',expect.any(Object));
   expect(JSON.stringify({...localStorage})).toBe(progress);
 });
+
+it('waits for the player, not the race leader, to cross the first timing line',async()=>{
+  await press(label('Career lap ghost'));
+  await press(host.querySelector('.sc-cta'));
+  const frame={lapGhost:true,lap:1,playerId:'you',time:3.4,lapTime:3.4,
+    racers:[{id:'leader',lap:1},{id:'you',lap:0}]};
+  await act(async()=>harness.frame(frame));
+  const clock=()=>host.querySelector('.sc-live-lap').textContent;
+  expect(clock()).toContain('Cross start line');
+  expect(clock()).not.toContain('0:03.40');
+  await act(async()=>harness.frame({...frame,lapTime:.07,racers:[{id:'you',lap:1}]}));
+  expect(clock()).toContain('0:00.07');
+  expect(clock()).toContain('Recording');
+});
+
+it('opens Career replay on the comparison and sector shown in the debrief',async()=>{
+  await press(label('Career lap ghost'));
+  await press(host.querySelector('.sc-cta'));
+  // Lap 1 is slowest, but quicker through S1. The real runner-up is lap 3
+  // and on that lap the only dropped time is in S2.
+  const entries=[[5,9,9,9],[6,7,6,7],[7,6,7,7]].map((sectors,i)=>{
+    const time=sectors.reduce((a,b)=>a+b,0);
+    return {lap:i+1,ghost:{version:1,time,sectors,samples:[[0,0,0,0,0],[time,5,3,0,0]]}};
+  });
+  await act(async()=>harness.finish({
+    playerId:'you',trackId:TRACKS[0].id,lapGhost:true,recordedLaps:entries,
+    racers:[{id:'you',kartId:'apex',finished:true,finishTime:88,health:100,
+      telemetry:{laps:entries.map(e=>({...e.ghost,valid:true}))}}]
+  }));
+  expect(host.querySelector('.sc-timing').textContent).toContain('VS LAP 3');
+  expect(host.querySelector('.sc-timing').textContent).toContain('Most time lost in S2');
+  const dialog=HTMLDialogElement.prototype;
+  const {showModal,close}=dialog;
+  dialog.showModal=function(){this.open=true;};
+  dialog.close=function(){this.open=false;};
+  try{
+    await press(host.querySelector('.rr-open-replay'));
+    expect(host.querySelector('select[aria-label="Selected lap"]').value).toBe('2');
+    expect(host.querySelector('select[aria-label="Comparison lap"]').value).toBe('3');
+    const drive=host.querySelector('.rr-practice-start');
+    expect(drive.textContent).toContain('Drive S2');
+    harness.game.startSectorPractice.mockReturnValueOnce(false);
+    await press(drive);
+    expect(host.querySelector('dialog [role=alert]')).toBeTruthy();
+    await press(host.querySelectorAll('.rr-trace-splits button')[4]);
+    expect(host.querySelector('dialog [role=alert]')).toBeNull();
+    await press(drive);
+    expect(harness.game.startSectorPractice).toHaveBeenLastCalledWith(entries[1],4,expect.any(Function));
+    expect(host.querySelector('.sc-hud').textContent).toContain('S4 · RUN 1');
+  }finally{
+    if(host.querySelector('dialog'))await press(label('Close lap replay'));
+    dialog.showModal=showModal;dialog.close=close;
+  }
+});
