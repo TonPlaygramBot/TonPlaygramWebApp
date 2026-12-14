@@ -4,7 +4,7 @@ import {shopDisplayParts} from './shopDisplayArt.mjs';
 import type { WindowPlan } from './shopWindows.mjs';
 
 const asset = '/assets/tirana-streets/materials/shop-interiors.webp';
-type Atlas = {map:T.Texture; users:number; ready:boolean; goods?:ShopGoods; retail?:ShopGoods};
+type Atlas = {map:T.Texture; users:number; ready:boolean; goods?:ShopGoods; retail?:ShopGoods; workshop?:ShopGoods};
 
 // Start work outside the street draw and only for nearby eligible windows.
 // An unloaded, cancelled or failed image leaves the original room untouched.
@@ -12,7 +12,7 @@ class ShopGoods {
   private source:Generator<string,void,unknown>;
   private pieces:string[]=[];
   private timer:ReturnType<typeof setTimeout>;
-  constructor(private readonly page:0|1) {
+  constructor(private readonly page:0|1|2) {
     this.source=shopDisplayParts(page);
     this.timer=setTimeout(()=>this.prepare(),0);
   }
@@ -42,7 +42,7 @@ class ShopGoods {
     image.onload=()=>{
       if (image!==this.image) return;
       const map=this.map=new T.Texture(image);
-      map.name=this.page?'Tirana · retail displays':'Tirana · shop counters and shelves';
+      map.name=this.page===2?'Tirana · workshops':this.page?'Tirana · retail displays':'Tirana · shop counters and shelves';
       map.colorSpace=T.SRGBColorSpace;
       map.anisotropy=2;
       map.needsUpdate=true;
@@ -116,12 +116,14 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms) {
   shader.fragmentShader = varying + shopFixtures + `
     uniform sampler2D shopGoods;
     uniform sampler2D shopRetail;
-    vec3 counterLayer(vec3 behind, vec2 cell, vec2 uv, float amount, bool retail, float palette) {
+    uniform sampler2D shopWorkshop;
+    vec3 counterLayer(vec3 behind, vec2 cell, vec2 uv, float amount, float page, float palette) {
       // Each 240 px cell has an 8 px transparent gutter. Fade out before
       // the mip footprint can reach merchandise from another business.
       vec2 edge=min(uv,1.-uv);
       vec2 texel=cell+vec2(.03125)+.9375*clamp(uv,0.,1.);
-      vec4 goods=retail?texture2D(shopRetail,.25*texel):texture2D(shopGoods,.25*texel);
+      vec4 goods=page>1.5?texture2D(shopWorkshop,.25*texel):
+        page>.5?texture2D(shopRetail,.25*texel):texture2D(shopGoods,.25*texel);
       // Vary saturated fabrics, covers and displays. Protect whites, metals
       // and dark neutrals from the palette shift.
       if(palette>.5) {
@@ -278,10 +280,10 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms) {
       // The counter and stock project independently through this pane.
       // A ray must reach the fitting before the room's side wall or floor.
       if(abs(vDisplay.x)>.5 && footprint<.064 && depth>.15) {
-        // Absolute slot packs 2 atlas pages of 8 trades and 4 palettes.
+        // Slots 0-63 retain the first two pages. 64-95 carry the workshop page.
         float slot=floor(abs(vDisplay.x)+.5)-1.;
-        float palette=floor(slot/16.);
-        bool retail=mod(slot,16.)>=8.;
+        float page=slot>=64.?2.:floor(mod(slot,16.)/8.);
+        float palette=slot>=64.?floor((slot-64.)/8.):floor(slot/16.);
         float index=mod(slot,8.);
         vec2 cell=vec2(mod(index,4.),3.-floor(index*.25));
         vec2 extent=vDisplay.yz;
@@ -291,14 +293,14 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms) {
         float amount=abs(vDisplay.w)*(1.-smoothstep(.024,.064,footprint));
         // Keep the original phone, book or jewelry case until the new
         // artwork resolves, then fade between them instead of stacking both.
-        if(retail && fitting>.5) interior=mix(interior,unfurnished,amount);
+        if(page>.5 && fitting>.5) interior=mix(interior,unfurnished,amount);
         if(depth>.53) {
           vec2 shelfUV=(local+.53*ray)*scale+vec2(.5,0.);
-          interior=counterLayer(interior,cell,shelfUV,amount,retail,palette);
+          interior=counterLayer(interior,cell,shelfUV,amount,page,palette);
         }
         if(vDisplay.x>0.) {
           vec2 frontUV=(local+.15*ray)*scale+vec2(.5,0.);
-          interior=counterLayer(interior,cell-vec2(0.,2.),frontUV,amount,retail,palette);
+          interior=counterLayer(interior,cell-vec2(0.,2.),frontUV,amount,page,palette);
         }
       }
       float lit = smoothstep(0.,.48,totalEmissiveRadiance.r);
@@ -329,11 +331,15 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms) {
       }
       // A ribbed blind sits inside the glass. The same metre grid
       // spans all panes, so slats meet across a central door.
-      if(flags>=128.){
-        vec2 shutter=(vShopUV+.038*slope)*vRoom.zw;
+      float travel=clamp(4.*(vRoom.y-flags),0.,1.);
+      float uncovered=flags>=128.?travel:1.-travel;
+      vec2 shutter=(vShopUV+.038*slope)*vRoom.zw;
+      shutter.y-=uncovered*vRoom.w;
+      float ribWidth=fwidth(shutter.y)/.073;
+      if(uncovered<1. && (shutter.y>=0. || uncovered==0.)){
         float row=shutter.y/.073;
         float rib=fract(row);
-        float fade=1.-smoothstep(.24,.85,fwidth(row));
+        float fade=1.-smoothstep(.24,.85,ribWidth);
         float seam=smoothstep(.02,.13,rib)*(1.-smoothstep(.90,1.,rib));
         float slat=mix(.84,.42+.53*seam+.26*(1.-rib),fade);
         float foot=smoothstep(.098,.114,shutter.y);
@@ -343,6 +349,8 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms) {
         float slots=step(1.55,shutter.y)*holes*fade;
         interior=mix(metal*slat*(.48+.52*foot),.076*interior,slots);
         interior*=mix(.95,.22,lit);
+      }else if(uncovered<1.){
+        interior*=.62+.38*smoothstep(.0,.082,-shutter.y);
       }
       vec2 seal = min(vMapUv,1.-vMapUv);
       float shade = .72+.28*smoothstep(.0,.045,min(seal.x,seal.y));
@@ -378,6 +386,7 @@ export class ShopWindowLayer {
   private readonly room:T.InstancedBufferAttribute;
   private readonly display:T.InstancedBufferAttribute;
   private readonly goods:T.IUniform<T.Texture|null>={value:null};
+  private readonly workshop:T.IUniform<T.Texture|null>={value:null};
   private readonly retail:T.IUniform<T.Texture|null>={value:null};
   private readonly transform = new T.Matrix4();
   private atlas?:Atlas;
@@ -396,9 +405,10 @@ export class ShopWindowLayer {
     material.onBeforeCompile=shader=>{
       shader.uniforms.shopGoods=this.goods;
       shader.uniforms.shopRetail=this.retail;
+      shader.uniforms.shopWorkshop=this.workshop;
       glassShader(shader);
     };
-    material.customProgramCacheKey=()=> 'tirana-shop-room-v9';
+    material.customProgramCacheKey=()=> 'tirana-shop-room-v10';
     this.mesh=new T.InstancedMesh(geometry,material,capacity);
     this.mesh.name='Tirana · street window displays';
     this.mesh.frustumCulled=false;
@@ -413,7 +423,7 @@ export class ShopWindowLayer {
 
   begin() {this.mesh.count=0;}
 
-  add(plan:WindowPlan, parent:T.Matrix4, distance:number, battery:boolean, open?:boolean) {
+  add(plan:WindowPlan, parent:T.Matrix4, distance:number, battery:boolean, open?:boolean, travel=0) {
     const mesh=this.mesh;
     if (this.dead || distance > (battery ? 42 : 78) ||
         mesh.count+plan.panes.length > Math.min(battery?30:96,mesh.instanceMatrix.count)) return;
@@ -424,21 +434,23 @@ export class ShopWindowLayer {
     }
     if (!this.atlas.ready) return;
     const range=battery?21:42;
-    const use=plan.showcase;
+    const use=plan.workshop??plan.showcase;
+    const workshop=plan.workshop!==undefined;
     let show=0;
     const retail=use!==undefined && use>=8;
-    if (open!==false && use!==undefined && (!plan.fitting || (retail && plan.fitting<=3)) && distance<range &&
+    if ((open!==false || travel>0) && plan.panes.length>1 && use!==undefined && (!plan.fitting || (retail && plan.fitting<=3)) && distance<range &&
         typeof Image!=='undefined' && typeof URL.createObjectURL==='function') {
-      const goods=retail?(this.atlas.retail??=new ShopGoods(1)):(this.atlas.goods??=new ShopGoods(0));
+      const goods=workshop?(this.atlas.workshop??=new ShopGoods(2)):
+        retail?(this.atlas.retail??=new ShopGoods(1)):(this.atlas.goods??=new ShopGoods(0));
       if (goods.map) {
-        (retail?this.retail:this.goods).value=goods.map;
-        show=use+1+16*(plan.palette??0);
+        (workshop?this.workshop:retail?this.retail:this.goods).value=goods.map;
+        show=use+1+(workshop?64+8*(plan.palette??0):16*(plan.palette??0));
       }
     }
     // Signed cell selects the complete bay or just a mirrored rear shelf.
     // The final pane is the door. Explicit zeros are important on slot reuse.
     const fade=(plan.flip?-1:1)*T.MathUtils.clamp((range-distance)/8,0,1);
-    const primary=retail && plan.flip && plan.panes.length===3 ? 1 : 0;
+    const primary=(workshop||retail) && plan.flip && plan.panes.length===3 ? 1 : 0;
     // A neutral timber wall keeps supermarket stock and unrelated dress
     // forms out of the new book, watch and cosmetics cases at all distances.
     const backing=use===14||use===15||(use===13&&plan.tile===9)?11:plan.tile;
@@ -461,7 +473,9 @@ export class ShopWindowLayer {
       else this.display.setXYZW(i,0,0,0,0);
       const paneFixture=fitting<4 || (chilled ? fixed : j===0) ? fitting : 0;
       const flags=Number(plan.flip)+2*paneFixture+32*finish+(open===false?128:0);
-      this.room.setXYZW(i,backing,flags,plan.width,plan.height);
+      // The fractional quarter carries motion without changing the packed
+      // bits under rounding, or consuming another vertex attribute.
+      this.room.setXYZW(i,backing,flags+.25*travel,plan.width,plan.height);
     }
   }
 
@@ -480,12 +494,13 @@ export class ShopWindowLayer {
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();
     if (this.atlas && --this.atlas.users===0) {
+      this.atlas.workshop?.dispose();
       this.atlas.retail?.dispose();
       this.atlas.goods?.dispose();
       this.atlas.map.dispose();
       atlas=undefined;
     }
-    this.retail.value=this.goods.value=null;
+    this.workshop.value=this.retail.value=this.goods.value=null;
     this.atlas=undefined;
   }
 }

@@ -66,6 +66,6 @@ test('the regional renderer shares lobbies and keeps track culling before mounti
  assert.match(neighbourhood,/options,true,false,MARKET_FRONTAGE_WIDTHS/);
  assert.match(neighbourhood,/!options\.todiSparOwned\|\|s\.id!=='node\/6824084783'/);
  const layer=read('tirana-street-life/StreetLifeLayer.ts');
- assert.match(layer,/blocked\(s\.x,s\.z[^\n]+continue;\s+const regionalMarketWidth/);
+ assert.match(layer,/blocked\(s\.x,s\.z[^\n]+continue;\s+if\(type==='storefront'&&s\.id===BAR_WEST_ID&&\(this\.labelsOnly\|\|tradesOnly\)\)continue;\s+const regionalMarketWidth/);
  assert.match(layer,/this\.labelsOnly\?'?\(?\(?.*48\*24/);
 });

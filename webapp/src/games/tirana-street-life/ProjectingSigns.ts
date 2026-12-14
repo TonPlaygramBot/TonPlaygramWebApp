@@ -2,13 +2,27 @@ import * as T from 'three';
 import {emblems,words} from './shopGlassArt';
 import type {WindowPlan} from './shopWindows.mjs';
 
-type Site={width:number;buildingId?:string;shallowMount?:boolean;facadeEntrance?:boolean;visualStyle?:string;placementMatch?:string};
+type Site={shop?:string|null;width:number;buildingId?:string;shallowMount?:boolean;facadeEntrance?:boolean;visualStyle?:string;placementMatch?:string};
 type Mount={slot:number;x:number;shaded:boolean};
 const colours=['#582e23','#284439','#7c4227','#395632','#233c4d','#215948','#5c3044','#6f2d38',
- '#362d46','#53362c','#1e4654','#2d3a5c','#3e5132','#743f59','#6a3526','#362e25'];
+ '#362d46','#53362c','#1e4654','#2d3a5c','#3e5132','#743f59','#6a3526','#362e25',
+ '#16535a','#553c2b','#2d4a60','#196068','#743034','#3c2b42','#804727','#1d433c'];
+const labels=[...words,'BIÇIKLETA','VEGLA','ELEKTROSHTËPIAKE','LAVANDERI','BOJËRA','NDRIÇIM','SHTËPI','SPORT'];
+// Painted in the same coordinates as the existing etched trade symbols.
+const icons=[...emblems,
+ 'M-25 27a15 15 0 1 1 .1 0M25 27a15 15 0 1 1 .1 0M-25 12L-9 -11L2 12H-25M-9 -11H16L2 12M25 12L13 -21H24M-10 -11L-14 -20H-20M-14 -20H-6',
+ 'M-27 22L1 -6Q-4 -28 17 -26L8 -16L17 -7L29 -18Q32 4 10 3L-18 31Z M-19 20L-18 19',
+ 'M-20 -31H20V31H-20Z M-20 -5H20M-11 -20V-13M-11 3V14',
+ 'M-25 -31H25V31H-25Z M-25 -15H25M-15 -23H-8M16 -23H17 M0 -8A16 16 0 1 1 -.1 -8M-14 7Q-8 0 1 7T14 7',
+ 'M-25 -29H23V-11H-25Z M23 -20H33V-1L0 5V12 M-4 12H4V30H-4Z',
+ 'M-8 12C-8 0 -21 0 -21 -14A21 19 0 0 1 21 -14C21 0 8 0 8 12Z M-8 20H8M-4 28H4',
+ 'M-32 -5H32Q30 17 17 24H-17Q-30 17 -32 -5Z M-40 -5H40M-26 -14Q0 -33 26 -14ZM0 -23V-30',
+ 'M-42 0H42M-31 -13V13H-20V-13ZM20 -13V13H31V-13Z M-34 -6H-40V6H-34M34 -6H40V6H34'];
 
 export function projectingSign(site:Site,plan:WindowPlan|undefined,shaded:boolean):Mount|undefined{
- const slot=plan?.showcase;
+ const slot=plan?.workshop===undefined?plan?.showcase:16+plan.workshop;
+ // Only a lighting shop should receive a dedicated lighting sign.
+ if(plan?.workshop===5 && site.shop==='electrical')return;
  if(slot===undefined||!site.buildingId||site.width<3.1||site.shallowMount||site.facadeEntrance||
     site.visualStyle||site.placementMatch==='estimated-adjacent-footprint'||slot===5||slot===6)return;
  // Opposite the door, fixed to the existing outer jamb. Keep pharmacy
@@ -19,11 +33,11 @@ export function projectingSign(site:Site,plan:WindowPlan|undefined,shaded:boolea
 function enamel(){
  if(typeof document==='undefined'||typeof Path2D==='undefined')return;
  const atlas=document.createElement('canvas');
- atlas.width=atlas.height=768;
+ atlas.width=768;atlas.height=1152;
  const ctx=atlas.getContext('2d');
  if(!ctx)return;
  const c=ctx;
- for(const [i,word] of words.entries()){
+ for(const [i,word] of labels.entries()){
   c.save();
   c.translate(i%4*192+96,Math.floor(i/4)*192+96);
   c.fillStyle=colours[i];c.fillRect(-96,-96,192,192);
@@ -31,7 +45,7 @@ function enamel(){
   for(const r of [79,84]){c.beginPath();c.arc(0,0,r,0,2*Math.PI);c.stroke();}
   c.save();c.translate(0,-16);
   c.lineCap=c.lineJoin='round';c.lineWidth=4.4;
-  c.strokeStyle='#fff3d2';c.stroke(new Path2D(emblems[i]));c.restore();
+  c.strokeStyle='#fff3d2';c.stroke(new Path2D(icons[i]));c.restore();
   c.fillStyle='#fff1d1';c.textAlign='center';c.font='bold 23px Arial,sans-serif';
   c.fillText(word,0,42,125);
   c.restore();
@@ -105,7 +119,7 @@ export class ProjectingSigns{
    shader.vertexShader='attribute vec2 enamel; varying vec2 vBlade;\n'+shader.vertexShader.replace('#include <uv_vertex>',`
     #include <uv_vertex>
     vBlade=vec2(step(0.,uv.x),enamel.y);
-    vMapUv=(vec2(mod(enamel.x,4.),3.-floor(enamel.x/4.))+uv)*.25;
+    vMapUv=(vec2(mod(enamel.x,4.),5.-floor(enamel.x/4.))+uv)/vec2(4.,6.);
    `);
    shader.fragmentShader='varying vec2 vBlade;\n'+shader.fragmentShader
     .replace('#include <map_fragment>',`
@@ -116,7 +130,7 @@ export class ProjectingSigns{
       totalEmissiveRadiance*=vBlade.x*vBlade.y*printColour;
     `);
   };
-  mat.customProgramCacheKey=()=> 'tirana-enamel-trade-v1';
+  mat.customProgramCacheKey=()=> 'tirana-enamel-trade-v2';
   this.mesh=new T.InstancedMesh(geometry,mat,18);
   this.mesh.name='Tirana · two-sided shop signs';
   this.mesh.count=0;this.mesh.visible=false;

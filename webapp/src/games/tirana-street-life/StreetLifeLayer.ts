@@ -7,7 +7,7 @@ import {todiVenues,kingsTrim} from './todiVenues.mjs';
 import {drawTodiSign} from './todiSigns';
 import {CoffeeCounterLayer} from './CoffeeCounterLayer';
 import {coffeeCounters,counterTrim,type Counter} from './coffeeCounters.mjs';
-import {shopOpen,weekMinute} from './retailClock';
+import {shopOpen,weekMinute,shutterTravel} from './retailClock';
 import {ShopWindowLayer} from './ShopWindowLayer';
 import {shopTrim,windowPlan, type WindowPlan} from './shopWindows.mjs';
 import {reviewedMyslymModels} from './reviewedMyslymFronts.mjs';
@@ -369,8 +369,10 @@ export class StreetLifeLayer {
   },undefined,()=>{if(!this.dead)this.group.userData.surfaceFallback=true;});
  }
  private retailMinute?:number;
+ private minuteFraction=0;
  setRetailTime(hour:number,weekday=2){
   this.retailMinute=weekMinute(hour,weekday);
+  this.minuteFraction=hour*60-Math.floor(hour*60);
  }
  setNightRetail(){
   if(this.projecting)this.projecting.mesh.material.emissiveIntensity=.92;
@@ -417,7 +419,8 @@ export class StreetLifeLayer {
     }
     const distance=Math.hypot(model.x-viewer.x,model.z-viewer.z);
     if(model.projecting)this.projecting?.add(model.projecting,this.parent.matrix,distance,battery,open);
-    this.windows?.add(model.display,this.parent.matrix,distance,battery,open);
+    this.windows?.add(model.display,this.parent.matrix,distance,battery,open,
+     shutterTravel(model.id,this.retailMinute,open,this.minuteFraction));
     this.lettering?.add(model.id,model.display,this.parent.matrix,distance,battery,open);
     if(model.kit){
      this.parent.position.y=groundHeight(model.x,model.z)+.12;

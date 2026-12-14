@@ -167,6 +167,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.streets.bindBuildings(root, [this.group, ...excluded]);
   }
   setRetailTime(hour:number,weekday=2) {
+    this.transit.setTime(hour);
     this.streetLife.setRetailTime(hour,weekday);
     this.neighbourhood.setRetailTime(hour,weekday);
   }

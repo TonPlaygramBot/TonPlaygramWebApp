@@ -57,10 +57,17 @@ test('fixed service panes preserve special inserts and never choose a style for 
 
 test('candidate inventory covers usable service panes on all five existing shop datasets',()=>{
   const cases=[0,0,0],finish=[0,0,0],rails=new Set(),streets=new Set();
+  const workshops=Array(8).fill(0),workshopStreets=new Set();
   for(const [site,p] of storefronts()){
     if(!p||p.tile<6) continue;
     assert.ok(!rails.has(site.id));
     rails.add(site.id);
+    if (p.workshop!==undefined) {
+      assert.ok(p.panes.length>=2);
+      assert.equal(p.fitting,undefined);
+      workshops[p.workshop]++;
+      if (site.street) workshopStreets.add(site.street);
+    }
     if(site.street) streets.add(site.street);
     if(p.fitting>=10)cases[p.fitting-10]++;
     if(p.finish)finish[p.finish-1]++;
@@ -73,6 +80,10 @@ test('candidate inventory covers usable service panes on all five existing shop 
   }
   assert.deepEqual(cases,[67,30,10]);
   assert.deepEqual(finish,[106,80,137]);
-  assert.equal(rails.size,1756);
-  assert.equal(streets.size,307);
+  // Three of the newly mapped generic retail windows already had
+  // district-specific fittings. Do not count them twice.
+  assert.deepEqual(workshops,[22,18,12,9,7,12,7,16]);
+  assert.equal(workshopStreets.size,61);
+  assert.equal(rails.size,1756+158);
+  assert.equal(streets.size,307+14);
 });

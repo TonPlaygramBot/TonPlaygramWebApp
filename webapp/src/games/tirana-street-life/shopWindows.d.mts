@@ -2,7 +2,7 @@ export type ShopSite = {
   id:string; width:number; buildingId?:string; shop?:string|null; kind:string;
   visualStyle?:string; facadeEntrance?:boolean; placementMatch?:string;
 };
-type Room = {tile:number; flip:boolean; fitting?:number};
+type Room = {tile:number; flip:boolean; workshop?:number; fitting?:number};
 export type WindowPlan = Room & {
   width:number; height:number; finish?:1|2|3; showcase?:number; etching?:number; palette?:number; shelvesOnly?:boolean;
   panes:{split?:boolean;x:number;y:number;z:number;w:number;h:number;u:number;v:number;du:number;dv:number}[];

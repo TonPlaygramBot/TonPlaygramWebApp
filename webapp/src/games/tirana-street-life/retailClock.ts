@@ -40,3 +40,13 @@ export function shopOpen(id:string,minute:number|undefined){
  for(let i=0;i<shifts.length;i+=2)if(minute>=shifts[i]&&minute<shifts[i+1])return true;
  return false;
 }
+
+// Only the last minute before a status change animates (three seconds on
+// the city clock). Look ahead through midnight and Sunday, including split
+// shifts. No clock or no schedule means no motion, even when the viewer moves.
+export function shutterTravel(id:string,minute:number|undefined,open:boolean|undefined,fraction:number) {
+ if (minute===undefined || open===undefined || !(fraction>0) ||
+     shopOpen(id,(minute+1)%week)===open) return 0;
+ const t=Math.min(fraction,1);
+ return t*t*(3-2*t);
+}

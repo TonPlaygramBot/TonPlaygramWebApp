@@ -307,3 +307,45 @@ it('centres relief on one fixed bay, leaving the paired pane and the entrance cl
   const flags=storefront.mesh.geometry.attributes.room;
   expect([0,1,2].map(i=>flags.getY(i))).toEqual([12,0,0].map(f=>f+Number(room.flip)));
 });
+
+it('defers workshop stock until a nearby shop is visible, separates its page and clears it on slot reuse',()=>{
+  vi.useFakeTimers();
+  const create=vi.fn(()=>'blob:workshop'),revoke=vi.fn();
+  const img=new Image(),request=vi.spyOn(T.ImageLoader.prototype,'load').mockImplementation(()=>new Image());
+  const street=layer();
+  const bike=windowPlan({id:'bike',buildingId:'1',kind:'bicycle',width:4})!;
+  const show=(open:boolean,distance=3,travel=0)=>{
+    street.begin();
+    street.add({...bike,palette:3},origin,distance,true,open,travel);
+    street.end();
+  };
+  show(true);
+  request.mock.calls[0][1]!(new Image());
+  vi.stubGlobal('URL',class extends URL {static createObjectURL=create;static revokeObjectURL=revoke;});
+  vi.stubGlobal('Image',class {constructor(){return img;}});
+  try{
+    show(false);show(true,28);vi.runAllTimers();
+    expect(create).not.toHaveBeenCalled();
+    show(false,3,.5);vi.runAllTimers();
+    expect(create).toHaveBeenCalledTimes(1);
+    const attrs=street.mesh.geometry.attributes;
+    expect(attrs.room.getY(0)).toBe(128+Number(bike.flip)+.125);
+    expect(attrs.windowDisplay.getX(0)).toBe(0);
+    img.onload!(new Event('load'));
+    show(true);
+    expect(attrs.windowDisplay.getX(0)).toBe(89);
+    expect(attrs.windowDisplay.getX(1)).toBe(0);
+    const shader={...T.ShaderLib.standard,uniforms:{}} as T.WebGLProgramParametersWithUniforms;
+    street.mesh.material.onBeforeCompile(shader,{} as T.WebGLRenderer);
+    expect(shader.uniforms.shopWorkshop.value.image).toBe(img);
+    expect(shader.uniforms.shopGoods.value).toBeNull();
+    expect(shader.uniforms.shopRetail.value).toBeNull();
+    const dispose=vi.spyOn(shader.uniforms.shopWorkshop.value,'dispose');
+    show(false);
+    expect(attrs.windowDisplay.getX(0)).toBe(0);
+    expect(attrs.room.getY(0)).toBe(128+Number(bike.flip));
+    street.dispose();
+    expect(dispose).toHaveBeenCalledTimes(1);
+    expect(revoke).toHaveBeenCalledTimes(1);
+  }finally{vi.useRealTimers();vi.unstubAllGlobals();}
+});
