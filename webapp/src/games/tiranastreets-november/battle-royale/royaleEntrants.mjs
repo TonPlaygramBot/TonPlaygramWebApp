@@ -125,21 +125,15 @@ export class BuddyTrail{
   while(this.#steps.length&&(this.#steps.length>18||this.#steps[0].until<now))this.#steps.shift();
  }
 
- follow(ally,player,arena,relay,called){
+ follow(ally,player,arena,rendezvous,called){
   const r=ally.runner;
   const d=gap(ally,player);
-  const sharing=!!relay?.near&&!relay.claimed&&ally.health<100&&Math.abs(ally.y-relay.y)<1.15;
   const available=gap(player,arena.center)<=arena.radius-Math.min(6,arena.radius*.25);
-  r.regroup=available&&(called||sharing||d>(r.regroup?6:player.health<40?10:17));
-  if(!r.regroup||d<1.25)return null;
-  if(sharing&&gap(relay,arena.center)<arena.radius-2){
-   // Keep the station available to Turi. Only the existing relay hold can heal.
-   const dist=gap(ally,relay);
-   const scale=dist>4?4/dist:1;
-   return {x:relay.x+(ally.x-relay.x)*scale,z:relay.z+(ally.z-relay.z)*scale};
-  }
+  r.regroup=!!rendezvous||available&&(called||d>(r.regroup?6:player.health<40?10:17));
+  if(rendezvous||!r.regroup||d<1.25)return null;
   if(d<=7||this.#steps.length<3)return null;
-  const i=this.#steps.findIndex(step=>gap(ally,step)<3.1&&Math.abs(ally.y-step.y)<1.2);
+  // A second pass through the same corner must use the newest exit.
+  const i=this.#steps.findLastIndex(step=>gap(ally,step)<3.1&&Math.abs(ally.y-step.y)<1.2);
   if(i<0)return null;
   for(let j=i+1;j<this.#steps.length;j++){
    const step=this.#steps[j];

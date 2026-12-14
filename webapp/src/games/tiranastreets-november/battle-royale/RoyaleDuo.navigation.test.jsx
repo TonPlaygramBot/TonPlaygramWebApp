@@ -55,6 +55,17 @@ describe('Battle Royale Duo and pause map',()=>{
   show({...ally,health:0},signal);
   expect(node.textContent).toBe('');
  });
+ it('shows the approach, ready hold, actual recovery and ring meeting separately',()=>{
+   const status=(aid,pulse=0)=>render(<RoyaleDuo ally={{...ally,y:0,intent:'buddy',aid,pulse}} signal={signal} player={player}/>);
+   for(const [aid,label] of [['joining','Joining relay'],['ready','Ready at relay'],['sharing','Sharing relay'],['inside','Meet inside ring']]){
+     status(aid);
+     expect(node.textContent).toContain(label);
+     expect(node.textContent).not.toContain('Recovered HP');
+   }
+   status('sharing',1);
+   expect(node.textContent).toContain('Recovered HP');
+   expect(node.querySelector('meter').value).toBe(50);
+ });
  it('switches scale without resuming, and keeps solo maps free of teammate controls',()=>{
   const resume=vi.fn();
   render(<RoyaleMapBreak map={{zone,player,roads:[street]}} resume={resume} y={0}/>);

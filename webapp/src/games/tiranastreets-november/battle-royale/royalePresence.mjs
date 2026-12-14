@@ -14,6 +14,7 @@ export class RoyalePresence {
     this.breath=this.phase;this.turn=0;
     this.pivot=0;this.shift=0;this.previousSpeed=undefined;
     this.brake=0;this.push=0;this.yield=0;this.pivotPhase=this.phase;
+    this.brace=0;this.nod=0;this.relief=0;
   }
 
   travel(dx,dz,heading,dt,snap) {
@@ -22,6 +23,7 @@ export class RoyalePresence {
     if(snap) {
       this.side=0;this.forward=1;this.turn=0;
       this.previousSpeed=undefined;this.pivot=0;this.shift=0;
+      this.brace=0;this.nod=0;this.relief=0;
       this.brake=0;this.push=0;this.yield=0;this.strength=0;this.gaze=0;
     } else if(length>.0001) {
       const x=dx/length,z=dz/length;
@@ -42,6 +44,16 @@ export class RoyalePresence {
     this.previousSpeed=speed;
     this.brake=clamp(this.brake*Math.exp(-dt*7)-change*.23,0,1);
     this.push=clamp(this.push*Math.exp(-dt*6)+change*.19,0,1);
+    // Brace while waiting for the shared hold. On the single reward,
+    // release the shoulders and acknowledge the partner with a short nod.
+    // Use the match countdown so a paused round cannot repeat the gesture.
+    const available=n.health!==0&&n.anim!=='aim'&&n.anim!=='hit';
+    const still=available?(1-low)*clamp(1-speed/1.6,0,1):0;
+    const remaining=available?clamp(n.royalePulse??0,0,1):0;
+    const ready=n.royaleAid==='sharing'?1:n.royaleAid==='ready'?.5:0;
+    this.brace=MathUtils.damp(this.brace,remaining?0:ready*still,11,dt);
+    this.nod=MathUtils.damp(this.nod,Math.sin(Math.PI*clamp((1-remaining)*1.58,0,1))*still,14,dt);
+    this.relief=MathUtils.damp(this.relief,Math.sin(Math.PI*remaining)*still,8,dt);
     const navigating=n.royaleNavigation;
     this.yield=MathUtils.damp(this.yield,navigating==='yield'?1:navigating==='pass'?.6:0,10,dt);
     const pivoting=navigating==='pivot'?1:clamp((Math.abs(this.turn)-.7)*.38,0,1);
@@ -113,17 +125,17 @@ export class RoyalePose {
   upper(m,native) {
     const drive=m.strength*(native ? .37 : 1),stride=Math.cos(m.phase)*drive;
     const heave=m.inhale*(.013+m.fatigue*.035);
-    const lean=.23*m.fatigue+.14*m.low+.09*m.pace-.10*m.brake+.09*m.push+.08*m.yield;
+    const lean=.23*m.fatigue+.14*m.low+.09*m.pace-.10*m.brake+.09*m.push+.08*m.yield+.19*m.brace-.085*m.relief;
     const swivel=m.pivot*clamp(m.turn*.057,-.18,.18);
-    this.twist(this.hips,0,-.117*stride-swivel,.034*stride+.04*m.shift);
-    this.twist(this.spine,lean+heave,.275*stride+m.gaze*.28+swivel*.65,-.052*stride-.022*m.turn-.055*m.shift);
-    this.twist(this.head,-lean*.55-heave*.73+.12*m.fatigue,m.gaze-.126*stride,.009*m.turn);
+    this.twist(this.hips,0,-.117*stride-swivel,.034*stride+.04*m.shift+.046*m.brace);
+    this.twist(this.spine,lean+heave,.275*stride+m.gaze*.28+swivel*.65,-.052*stride-.022*m.turn-.055*m.shift-.09*m.brace);
+    this.twist(this.head,-lean*.55-heave*.73+.12*m.fatigue+.18*m.brace+.28*m.nod,m.gaze-.126*stride,.009*m.turn);
     if(this.hips&&!native) {
       const hip=this.hips.bone;
       const p=this.root.worldToLocal(hip.getWorldPosition(this.position));
-      p.x+=.018*stride-.032*m.shift;
+      p.x+=.018*stride-.032*m.shift+.038*m.brace;
       p.z-=.048*m.brake;
-      p.y-=.067*m.brake+.033*m.push+.044*m.pivot+.042*m.yield;
+      p.y-=.067*m.brake+.033*m.push+.044*m.pivot+.042*m.yield+.074*m.brace;
       p.y+=.006*m.inhale-.035*m.fatigue-(.036+.029*Math.cos(m.phase*2))*drive;
       hip.position.copy(hip.parent.worldToLocal(this.root.localToWorld(p)));
     }
@@ -142,8 +154,8 @@ export class RoyalePose {
     foot.z+=swing*length*m.forward+.125*m.low*sign;
     // An in-place turn alternates support between the shoes. Only the
     // free foot lifts, then aligns with the body before the next stride.
-    foot.x+=sign*(.045*m.yield+.03*step+.025*m.brake);
-    foot.z+=sign*(.102*m.brake-.078*m.pivot*clamp(m.turn*.35,-1,1));
+    foot.x+=sign*(.045*m.yield+.03*step+.025*m.brake+.061*m.brace);
+    foot.z+=sign*(.102*m.brake+.091*m.brace-.078*m.pivot*clamp(m.turn*.35,-1,1));
     foot.y+=clearance+lift*(.115+m.pace*.183)+.092*step;
     const {bone,chain,rest:neutral,axis}=ankle;
     solveHumanoidLimb(this.root,chain,side,this.root.localToWorld(foot),true);
@@ -159,9 +171,9 @@ export class RoyalePose {
     const drive=m.strength*(1-m.low*.38);
     const swing=sign*Math.cos(m.phase)*drive;
     out.copy(arm.shoulder);
-    out.x+=sign*(.041+.023*m.low-.044*m.fatigue+.105*m.brake+.061*m.pivot);
-    out.y+=.145*m.yield+.092*m.brake+.06*m.push;
-    out.z+=.1*m.brake+.11*m.yield-.083*sign*m.shift;
+    out.x+=sign*(.041+.023*m.low-.044*m.fatigue+.105*m.brake+.061*m.pivot+.09*m.relief);
+    out.y+=.145*m.yield+.092*m.brake+.06*m.push+.11*m.brace;
+    out.z+=.1*m.brake+.11*m.yield-.083*sign*m.shift+.16*m.brace;
     out.y-=arm.length*(.89-.47*m.pace-.125*m.low+.145*swing);
     out.z+=.062+.115*m.pace+.14*m.fatigue+.11*m.low-swing*(.15+.14*m.pace)+.015*m.inhale;
   }
