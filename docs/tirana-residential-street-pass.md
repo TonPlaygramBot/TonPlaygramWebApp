@@ -1,20 +1,22 @@
 # Tirana 27 and Racing streets and yards
 
-## Coverage
+## Base coverage
+
+See [the citywide infill audit](tirana-residential-infill.md) for additional walls, returns, gates and combined coverage. The figures below describe the base layer alone.
 
 Both games use the same visual layer in `WorldEnhancements`. Existing road coordinates, navigation, collision, gameplay, reference buildings, city cameras and racing lines are unchanged. The new walls and ornamental gate leaves are scenery. The open passages have no door interaction or locking logic.
 
 | Layer | Shared coverage before local streaming |
 | --- | ---: |
 | Existing mapped wall and fence panels with updated finishes | 978 |
-| Complete modeled yards | 3,318 |
+| Complete modeled yards | 3,320 |
 | Additional frontage-only walls where return walls do not fit | 2,416 |
-| Total gated fronts | 5,734 |
+| Total gated fronts | 5,736 |
 | Distinct mapped street names for those fronts | 835 |
-| Paved approaches toward the street | 4,825 |
+| Paved approaches toward the street | 4,827 |
 | Modeled house entrances matching a façade bay | 4,769 |
-| Planted frontages, including 2,254 with flowers | 3,974 |
-| Gate canopies with climbing plants | 2,243 |
+| Planted frontages, including 2,254 with flowers | 3,975 |
+| Gate canopies with climbing plants | 2,244 |
 | Hipped tile roofs on ordinary shells with no recorded roof or height | 3,312 |
 | Apartment entrances and ground-level grilles | 223 and 313 |
 | Road and walking segments receiving a new fallback finish | 40,013 and 14,680 |
@@ -23,7 +25,7 @@ Map geometry © [OpenStreetMap contributors](https://www.openstreetmap.org/copyr
 
 ## Where the model makes assumptions
 
-The 978 mapped panels remain on their source lines. The additional yards are a separate artistic approximation. No property survey, real gate design or private address is claimed. Of the 5,734 hosts, 294 have a residential building tag. The remaining 5,440 are compact generic low-rise buildings beside mapped residential streets. Some generic buildings may serve other purposes. The 15,688 new segments represent about 221 km of modeled boundary after subtracting the openings. This figure excludes existing barriers and does not measure kilometres of road.
+The 978 mapped panels remain on their source lines. The additional yards are a separate artistic approximation. No property survey, real gate design or private address is claimed. Of the 5,736 hosts, 294 have a residential building tag. The remaining 5,442 are compact generic low-rise buildings beside mapped residential streets. Some generic buildings may serve other purposes. The 15,696 new segments represent about 222 km of modeled boundary after subtracting the openings. This figure excludes existing barriers and does not measure kilometres of road.
 
 The planner tries a complete enclosure first. It keeps just the street wall where there is a clear frontage but insufficient room on other sides. It rejects ambiguous hosts, trade frontages, authored sites, overlaps, blocked approaches and unsuitable terrain. The offline pass checks both worlds, walking routes, actual track triangles and all 20 race routes. A custom ribbon is rechecked locally before drawing. Some properties and streets intentionally remain undecorated.
 
@@ -31,7 +33,7 @@ Original house detail uses four families of finishes, with limewash, masonry, ir
 
 ## Courtyard gates
 
-The two worlds share 1,128 timber pergolas and 1,115 metal arches over existing gateposts. The climbing plants include 767 grapevines, 718 bougainvilleas and 758 jasmines. There are 24 canopies within 1 km of the map origin, 1,029 from 1 to 3 km and 1,190 farther out. They span 1,600 residential cells. The plant species, colours and supports are artistic variations seeded by the existing home ID. Individual properties have not been surveyed.
+The two worlds share 1,128 timber pergolas and 1,116 metal arches over existing gateposts. The climbing plants include 767 grapevines, 718 bougainvilleas and 759 jasmines. There are 24 canopies within 1 km of the map origin, 1,030 from 1 to 3 km and 1,190 farther out. They span 1,601 residential cells. The plant species, colours and supports are artistic variations seeded by the existing home ID. Individual properties have not been surveyed.
 
 `gateArbour.ts` uses the two post heights to seat the uprights. It skips narrow gates and steep thresholds, keeps the pedestrian opening clear and contributes at most 1,000 triangles per gate to the nearby garden mesh. There is at most one such mesh per cell, with no new textures, lights or per-frame plant updates. The 52 m near range drops to 26 m on battery, measured from the cell boundary. The garden buffer is freed on downgrade. A custom course which excludes a yard also excludes its canopy.
 
@@ -51,6 +53,7 @@ Run from the repository root with the existing webapp dependencies.
 
 ```sh
 node webapp/scripts/compile-tirana-residential-yards.mjs
+node webapp/scripts/tirana/compileYardInfill.mjs
 node --test test/tiranaResidentialYard*.test.*js test/tiranaYardEntrance.test.mjs test/tiranaNeighbourhoodRoofs.test.cjs
 node --test test/tiranaBoundaryFinishes.test.mjs test/tiranaOrdinaryBoundaryRendering.test.cjs test/tiranaMappedPerimeterWalls*.test.mjs
 node --test test/tiranaStreetFinishes.test.mjs test/tiranaResidentialBends.test.mjs test/tiranaDistrictStartup.test.cjs test/tiranaStreetDetail*.test.mjs

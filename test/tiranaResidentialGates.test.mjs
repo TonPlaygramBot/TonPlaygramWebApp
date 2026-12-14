@@ -28,7 +28,9 @@ test('wickets stay on the unplanted side of a wide driveway and leave an outer w
       paired++;
     }
   }
-  assert.deepEqual([count,gardens,paired],[4530,3974,3148]);
+  // acca560 brought the base pack to 5,736 entrances. Its two new
+  // driveways both have wickets and one has a planted corner.
+  assert.deepEqual([count,gardens,paired],[4532,3975,3149]);
   assert.equal(styles.size,4);assert.equal(sides.size,2);assert.equal(widths.size,3);
   for(const args of [[NaN,3,17],[12,Infinity,17],[10,3,NaN],[7.35,3.3,152],[12,0,1]]){
     assert.equal(yardGatePlan(...args)?.wicket,undefined);

@@ -19,7 +19,7 @@ const lines = p => p.map((a,i)=>[a,p[(i+1)%p.length]]);
 
 // Fit the minimum-area rectangle in the shell's local axes, so a small
 // roof projection or an extra collinear vertex cannot rotate the lot.
-function envelope(p) {
+export function envelope(p) {
   let best;
   for (const [a,b] of lines(p)) {
     const len = length(a,b);
@@ -34,7 +34,7 @@ function envelope(p) {
   return best;
 }
 
-function yardCandidate(b,excludedIds) {
+export function yardCandidate(b,excludedIds) {
   const tags = b.tags || {};
   const generic = tags.building === 'yes';
   if ((!generic && !homes.has(tags.building)) || b.name || b.special || b.part ||

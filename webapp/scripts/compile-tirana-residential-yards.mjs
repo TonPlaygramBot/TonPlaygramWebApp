@@ -38,7 +38,7 @@ const target = fileURLToPath(new URL('../src/games/tirana-environment/residentia
 const point = ({x,z})=>[x,z];
 const cm = v=>Math.round(v*100);
 
-export function compileYards() {
+export function yardConstraints() {
   const mapped = [...CLIPPED_WALL_PANELS,...ORDINARY_BOUNDARY_PANELS,...RESIDENTIAL_AREA_BOUNDARY_PANELS];
   const segments = [...mapped,...WALL_PANELS].map(r=>({a:r.slice(2,4),b:r.slice(4,6),pad:r[7]/2+.75}));
   for (const {a,b} of [...CITY_GROUND_RAILINGS,...CATHEDRAL_RAIL_RUNS]) segments.push({a,b,pad:1});
@@ -84,9 +84,11 @@ export function compileYards() {
     return p.every(q=>pointInUrbanBounds(q,.18)) && Math.max(...heights)-Math.min(...heights)<=.22 &&
       p.every((a,i)=>checks.every(check=>check(a,p[(i+1)%4],.36)));
   };
-  const {plots,candidates,frontages} = planResidentialYards(streets,{
-    segments,areas,clear,excludedIds:new Set(ids.map(String))
-  });
+  return {segments,areas,clear,excludedIds:new Set(ids.map(String)),mappedCount:mapped.length};
+}
+
+export function compileYards(constraints=yardConstraints()) {
+  const {plots,candidates,frontages} = planResidentialYards(streets,constraints);
   const cells=new Set(),km=new Set();
   let metres=0;
   for (const {p,gateWidth,partial} of plots) {
@@ -101,7 +103,7 @@ export function compileYards() {
   const stats={candidates,frontages,yards:plots.length,residentialTags:plots.filter(p=>!p.generic).length,
     genericShells:plots.filter(p=>p.generic).length,rows:fullYards*4+frontOnly,metres:Math.round(metres),
     fullYards,frontOnly,streetNames,approaches:plots.filter(({path})=>path.some(Boolean)).length,
-    gateCells:cells.size,kmCells:km.size,routes:TRACKS.length,mappedPanels:mapped.length};
+    gateCells:cells.size,kmCells:km.size,routes:TRACKS.length,mappedPanels:constraints.mappedCount};
   return {plots,stats};
 }
 
