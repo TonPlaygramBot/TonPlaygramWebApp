@@ -15,11 +15,14 @@ test('ordinary wall and fence cells stream both map variants with separate mater
  for(const [name,world] of [['streets',streets],['racing',racing]]){
   const layer=new MappedPerimeterWalls(world,name==='racing'?{track:makeTrack(TRACKS[0].id)}:{});
   const {RESIDENTIAL_FRONTAGE_PANELS}=await import('../webapp/src/games/tirana-environment/mappedResidentialFrontageData.mjs');
-  const members=new Set(RESIDENTIAL_FRONTAGE_PANELS.map(([id,edge,x,z,u,v])=>[id,edge,x,z,u,v].join(':')));
+  const {RESIDENTIAL_RETURN_PANELS}=await import('../webapp/src/games/tirana-environment/mappedResidentialReturnData.mjs');
+  assert.equal(RESIDENTIAL_FRONTAGE_PANELS.length,467);
+  assert.equal(RESIDENTIAL_RETURN_PANELS.length,150);
+  const members=new Set([...RESIDENTIAL_FRONTAGE_PANELS,...RESIDENTIAL_RETURN_PANELS].map(([id,edge,x,z,u,v])=>[id,edge,x,z,u,v].join(':')));
   const panels=[...layer.cells.values()].flat();
   const fresh=panels.filter(p=>members.has([p.id,p.edgeIndex,...p.a,...p.b].join(':')));
   assert.equal(panels.length-fresh.length,978,'pre-existing inventory');
-  assert.equal(fresh.length,RESIDENTIAL_FRONTAGE_PANELS.length,'frontage supplement retained');
+  assert.equal(fresh.length,RESIDENTIAL_FRONTAGE_PANELS.length+RESIDENTIAL_RETURN_PANELS.length,'frontage supplement retained');
   const seen=new Set();
   for(const [key,panels] of layer.cells){
    const p=panels.find(r=>r.style==='metal-rail'||r.style==='wire-mesh'||r.style==='wood-rail');
@@ -56,6 +59,9 @@ test('each new source panel has visible cell geometry in both maps',async()=>{
  const {RESIDENTIAL_FRONTAGE_PANELS}=await import('../webapp/src/games/tirana-environment/mappedResidentialFrontageData.mjs');
  for(const [id,_edge,ax,az,bx,bz] of RESIDENTIAL_FRONTAGE_PANELS)expected.add(edgeKey(id,[ax,az],[bx,bz]));
  assert.equal(expected.size,74+RESIDENTIAL_FRONTAGE_PANELS.length);
+ const {RESIDENTIAL_RETURN_PANELS}=await import('../webapp/src/games/tirana-environment/mappedResidentialReturnData.mjs');
+ for(const [id,_edge,ax,az,bx,bz] of RESIDENTIAL_RETURN_PANELS)expected.add(edgeKey(id,[ax,az],[bx,bz]));
+ assert.equal(expected.size,74+RESIDENTIAL_FRONTAGE_PANELS.length+RESIDENTIAL_RETURN_PANELS.length);
  for(const [name,world] of [['streets',streets],['racing',racing]]){
   const layer=new MappedPerimeterWalls(world,name==='racing'?{track:makeTrack(TRACKS[0].id)}:{});
   const seen=new Set();

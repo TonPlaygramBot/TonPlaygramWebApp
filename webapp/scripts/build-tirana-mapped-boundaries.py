@@ -19,6 +19,7 @@ PIN = 'dca70c5d585b90c6c042b033bb4bfb001da8b297d7767b2cd927bb1875611602'
 HOME_CONTEXT = 24
 PARK_CONTEXT = 3
 STREET_CONTEXT = 24
+RETURN_CONTEXT = 55
 SENSITIVE_BUFFER = 75
 MIN_SPAN = .55
 STYLES = {
@@ -96,7 +97,8 @@ def strictly_inside_strip(a,b,area):
             return False
     return True
 
-def prepare(raw,digest,already_mapped=(),*,residential_areas_only=False, residential_frontage=False):
+def prepare(raw,digest,already_mapped=(),*,residential_areas_only=False, residential_frontage=False, residential_returns=False):
+    residential_frontage = residential_frontage or residential_returns
     if residential_areas_only and residential_frontage:
         raise ValueError("Choose only one residential context")
     elements=raw.get('elements',())
@@ -149,7 +151,7 @@ def prepare(raw,digest,already_mapped=(),*,residential_areas_only=False, residen
                 and t.get('access') not in RESTRICTED and t.get('layer','0')=='0'
                 and t.get('bridge') in (None,'no') and t.get('tunnel') in (None,'no')):
             for a,b in zip(pts,pts[1:]):
-                for cell in W.grid_bins(a,b,STREET_CONTEXT):
+                for cell in W.grid_bins(a,b,RETURN_CONTEXT if residential_returns else STREET_CONTEXT):
                     streets[cell].append((a,b))
         if ((residential_areas_only or residential_frontage) and t.get('landuse')=='residential' and t.get('access') not in RESTRICTED
                 and len(ns)>=4 and ns[0]==ns[-1] and len(set(ns[:-1]))==len(ns)-1):
@@ -244,13 +246,18 @@ def prepare(raw,digest,already_mapped=(),*,residential_areas_only=False, residen
                     # entire ways if one edge had already been emitted. Here
                     # the JS clearance pass rejects overlaps per span instead.
                     if residential_frontage:
-                        near_street=any(W.distance(centre,m,n)<=STREET_CONTEXT for m,n in streets.get(cell,()))
-                        if near_street:
+                        street_distance=min((W.distance(centre,m,n) for m,n in streets.get(cell,())), default=math.inf)
+                        if street_distance<=STREET_CONTEXT:
                             context='residential street'
                         elif any(strictly_inside_strip(p,q,area) for area in residential_areas.get(cell,())):
                             context='residential polygon'
+                        elif residential_returns and street_distance<=RETURN_CONTEXT:
+                            context='residential street 24–55 m'
                         else:
                             omitted_segments['outside residential area and street context']+=1
+                            continue
+                        if residential_returns and context!='residential street 24–55 m':
+                            omitted_segments['previous frontage context']+=1
                             continue
                     else:
                         in_home=any(W.distance(centre,m,n)<=HOME_CONTEXT for m,n in homes.get(cell,()))
@@ -302,11 +309,12 @@ def read_pin(source):
 if __name__=='__main__':
     supplement='--residential-areas-only' in sys.argv[1:]
     frontage='--residential-frontage' in sys.argv[1:]
-    args=[a for a in sys.argv[1:] if a not in ('--residential-areas-only','--residential-frontage')]
-    if len(args)!=1:
-        raise SystemExit('Usage: python webapp/scripts/build-tirana-mapped-boundaries.py [--residential-areas-only | --residential-frontage] INTERMEDIATE.json')
+    returns='--residential-returns' in sys.argv[1:]
+    args=[a for a in sys.argv[1:] if a not in ('--residential-areas-only','--residential-frontage','--residential-returns')]
+    if len(args)!=1 or sum((supplement,frontage,returns))>1:
+        raise SystemExit('Usage: python webapp/scripts/build-tirana-mapped-boundaries.py [--residential-areas-only | --residential-frontage | --residential-returns] INTERMEDIATE.json')
     raw=read_pin(ROOT/'assets-source/tirana-urban')
-    prior=set() if frontage else {row[0] for row in W.build(raw,PIN)[0]}
-    compiled=prepare(raw,PIN,prior,residential_areas_only=supplement,residential_frontage=frontage)
+    prior=set() if frontage or returns else {row[0] for row in W.build(raw,PIN)[0]}
+    compiled=prepare(raw,PIN,prior,residential_areas_only=supplement,residential_frontage=frontage,residential_returns=returns)
     pathlib.Path(args[0]).write_text(json.dumps(compiled,separators=(',',':'))+'\n')
     print(json.dumps(compiled['provenance'],ensure_ascii=False))

@@ -233,6 +233,18 @@ export function paintYard(row:readonly number[], near:boolean, box:Box):void {
       for(let i=-2;i<=2;i++) put(x+i*w/6,mid,0,.03,rise,.035,iron);
       if (!wall) put(x,high-rise*.21,0,w-.08,.037,.044,iron);
     }
+    // Folded diamond or lozenge in relief on the lower iron panel.
+    // Eight connected facets share the panel depth, even on short doors.
+    const cy=(band+floor)/2, radiusX=(w-.201)*.4, radiusY=(band-floor)*.25;
+    const bevel=hash&4 ? .42 : .71;
+    for (const sx of [-1,1]) for (const sy of [-1,1]) {
+      const cornerX=radiusX*sx*bevel, cornerY=radiusY*sy*bevel;
+      for (const [ex,ey] of [[sx*radiusX,0],[0,sy*radiusY]])
+        put(x+(ex+cornerX)/2,cy+(ey+cornerY)/2,-.034,
+          Math.hypot(ex-cornerX,ey-cornerY)+.009,.018,.018,enamel,
+          Math.atan2(ey-cornerY,ex-cornerX));
+    }
+    put(x,cy,-.034,.064,.064,.021,brass,Math.PI/4);
     const lock=x-side*(w/2-.064), grip=high*.68;
     put(lock,grip,-.04,.099,.19,.049,shade);
     put(lock+side*.047,grip+.022,-.083,.137,.032,.051,brass);
@@ -252,6 +264,15 @@ export function paintYard(row:readonly number[], near:boolean, box:Box):void {
   leaf(a,1);
   leaf(b,-1);
   if (!near) return;
+
+  // Flush channel drain in the existing threshold. No paving is extended
+  // onto a public path and no upright crosses the opening.
+  const grille=gate-.18;
+  put(length/2,.058,-.061,grille,.012,.122,shade);
+  for (const edge of [-1,1])
+    put(length/2,.064,-.061+edge*.051,grille,.012,.018,iron);
+  for (let i=1;i<8;i++)
+    put(length/2+grille*(i/8-.5),.064,-.061,.035,.011,.101,iron);
 
   const postA = a-.151, postB = b+.151;
   const boxX = hash&1 ? postA : postB;

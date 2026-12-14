@@ -60,3 +60,14 @@ test('a capped shortlist preserves different cells and not a reversed duplicate'
  assert.deepEqual(C.rows.map(r=>r[0]),[3,4]);
  assert.equal(C.stats.cutoff.existingOrParallel,1);
 });
+
+test('supplements fit remaining slots without evicting earlier mapped edges',()=>{
+ const input={provenance:{sha256:S.sha256},rows:[
+  stub(2,[1,5],[7,5]),stub(3,[90,1],[95,1]),stub(4,[150,1],[155,1])
+ ]};
+ const result=compile(input,{streets:empty,racing:empty,tracks:[],
+  established:[stub(1,[1,1],[7,1])],limits:{perCell:1,cityTotal:2},reserveEstablished:true});
+ assert.deepEqual(result.rows.map(r=>r[0]),[3]);
+ assert.equal(result.stats.cutoff.perCell,1);
+ assert.equal(result.stats.cutoff.cityTotal,1);
+});

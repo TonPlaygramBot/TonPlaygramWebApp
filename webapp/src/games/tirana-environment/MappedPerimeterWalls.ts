@@ -7,13 +7,14 @@ import {CLIPPED_WALL_PANELS} from './clippedPerimeterWallData.mjs';
 import {fenceUnitGeometry,fenceVisualBays,isFenceStyle,type FenceStyle} from './fenceVisualArt';
 import {boundaryTint,fenceCloseUp,stoneTones,wallFinish,wallUnit,type StoneStyle} from './perimeterFinishes';
 import {RESIDENTIAL_AREA_BOUNDARY_PANELS} from './mappedResidentialAreaBoundaryData.mjs';
+import {RESIDENTIAL_RETURN_PANELS} from './mappedResidentialReturnData.mjs';
 import {RESIDENTIAL_FRONTAGE_PANELS} from './mappedResidentialFrontageData.mjs';
 import {ORDINARY_BOUNDARY_PANELS} from './mappedOrdinaryBoundaryData.mjs';
 import {buildWallCells,wallVisibleKeys,WALL_CELL,type WallPanel} from './perimeterWallCore.mjs';
 
 const FRAME_STREAM_LIMIT=3;
 const RETIRE_BUFFER=60;
-type Cell={root:T.Group; near:T.InstancedMesh[]; far:T.InstancedMesh[];gx:number;gz:number;};
+type Cell={root:T.Group; near:T.InstancedMesh[]; far:T.InstancedMesh[];gx:number;gz:number;detailed?:boolean;};
 
 /** A map-sourced visual layer only: no changes to collision, track or navigation. */
 export class MappedPerimeterWalls {
@@ -35,7 +36,7 @@ export class MappedPerimeterWalls {
   constructor(world:Pick<typeof WORLD,'roads'|'buildings'|'water'>, options:StreetDetailOptions={}){
     const panels=[
       ...CLIPPED_WALL_PANELS,...ORDINARY_BOUNDARY_PANELS,
-      ...RESIDENTIAL_AREA_BOUNDARY_PANELS,...RESIDENTIAL_FRONTAGE_PANELS
+      ...RESIDENTIAL_AREA_BOUNDARY_PANELS,...RESIDENTIAL_FRONTAGE_PANELS,...RESIDENTIAL_RETURN_PANELS
     ];
     this.cells=buildWallCells(panels,world,options.track?ribbonExclusion(options.track):undefined,{preclipped:true});
     this.group.name='Tirana:mapped-residential-perimeter-walls';
@@ -145,7 +146,9 @@ export class MappedPerimeterWalls {
   private selectDetail(cell:Cell,x:number,z:number,battery:boolean){
     const x0=cell.gx*WALL_CELL,z0=cell.gz*WALL_CELL;
     const distance=Math.hypot(Math.max(x0-x,0,x-x0-WALL_CELL),Math.max(z0-z,0,z-z0-WALL_CELL));
-    const detail=distance<(battery?21:62);
+    // Turning back across a cell edge should not make the ironwork flicker.
+    const detail=distance<(battery?21:62)+(cell.detailed?5:0);
+    cell.detailed=detail;
     for(const mesh of cell.near)mesh.visible=detail;
     for(const mesh of cell.far)mesh.visible=!detail;
   }
