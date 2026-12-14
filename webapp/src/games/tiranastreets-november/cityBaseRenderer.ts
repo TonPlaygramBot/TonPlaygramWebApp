@@ -1,3 +1,4 @@
+import {upperWindowCentres} from '../tirana-city-source/centralStoreys.mjs';
 import {coversCrossing} from '../tirana-street-detail/sharedRoadDetails.mjs';
 import {CityRelief} from '../tirana-east/CityRelief';
 import {facadeFinish,installUpperGlass,paneCode} from '../tirana-neighbourhood/upperFacade';
@@ -376,22 +377,24 @@ export class CityRenderer {
       if (DETAIL_IDS.has(b.id)) continue;
       if (AGED_HOUSING_IDS.has(String(b.id))) continue;
       const frontage = archetype;
+      const halfH=frontage?.halfHeight??(frontage?.id==='blloku'?.85:.64);
+      const centres=upperWindowCentres(b,4,b.h-Math.max(1,halfH+.2),3.3);
       if (frontage) {
         // Replace painted-looking continuous ribbons on these walls, using the
         // same existing glass batch. Only two triangles per outward-facing bay.
         const pos:number[]=[],normal:number[]=[],uv:number[]=[],index:number[]=[],codes:number[]=[];
         const finish=facadeFinish(b,frontage);
-        const halfH=frontage.halfHeight??(frontage.id==='blloku'?.85:.64);
         for (const edge of facadeEdges(b.p)) {
           if (edge.length < 6 || edge.length > 120) continue;
           const {columns,glassWidth} = windowBayDimensions(edge.length, frontage);
           const halfW=glassWidth/2;
-          for (let y = 4; y < b.h - Math.max(1,halfH+.2); y += 3.3) for (let j = 0; j < columns; j++) {
+          for (let row = 0; row < centres.length; row++) for (let j = 0; j < columns; j++) {
+            const y=centres[row];
             const u=(j+.5)*edge.length/columns;
             const x=edge.a[0]+edge.ux*u+edge.nx*.047,z=edge.a[1]+edge.uz*u+edge.nz*.047;
             const i=pos.length/3,dx=edge.nz*halfW,dz=-edge.nx*halfW;
             pos.push(x-dx,y+halfH,z-dz,x-dx,y-halfH,z-dz,x+dx,y+halfH,z+dz,x+dx,y-halfH,z+dz);
-            const code=paneCode(finish,j,Math.round((y-4)/3.3));
+            const code=paneCode(finish,j,row);
             for(let k=0;k<4;k++){normal.push(edge.nx,0,edge.nz);codes.push(code);}
             uv.push(0,1,0,0,1,1,1,0);index.push(i,i+1,i+2,i+1,i+3,i+2);
           }
@@ -414,7 +417,7 @@ export class CityRenderer {
           dz = c[1] - a[1],
           length = Math.hypot(dx, dz);
         if (length < 6 || length > 120) continue;
-        for (let y = 4; y < b.h - 1; y += 3.3) {
+        for (const y of centres) {
           const g = new THREE.BoxGeometry(Math.max(1, length - 2), 1.25, 0.16);
           g.setAttribute('uv',new THREE.Uint8BufferAttribute(g.getAttribute('uv').array,2));
           g.setAttribute('cityBay',new THREE.Uint8BufferAttribute(new Uint8Array(g.getAttribute('position').count),1));

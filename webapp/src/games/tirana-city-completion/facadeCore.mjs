@@ -1,3 +1,4 @@
+import {upperWindowCentres} from '../tirana-city-source/centralStoreys.mjs';
 import {cityFacadeCharacter} from '../tirana-neighbourhood/districtFacadeCharacter.mjs';
 import {regionalWindowBayDimensions,regionalWindowHeight,windowBayDimensions,windowGlassWidth} from '../tirana-neighbourhood/wallWindows.mjs';
 import {mappedApartmentWindowRows} from '../tirana-neighbourhood/mappedApartmentWindowRows.mjs';
@@ -30,7 +31,7 @@ export function facadeModules(b,{allowEstimatedHeight=false,overlapsShop}={}){
   !b.tags.shop&&!b.tags.tourism&&!b.tags.office&&!b.tags.craft;
  const datum=apartmentRows?buildingGround(b):0;
  const rows=apartmentRows?apartmentRows.filter(row=>row.ornament):[];
- if(!apartmentRows) for(let y=Math.max((b.minHeight||0)+1.7,4.7);y<b.h-1;y+=3.2)rows.push({y,height:1.51});
+ if(!apartmentRows) for(const y of upperWindowCentres(b,Math.max((b.minHeight||0)+1.7,4.7),b.h-1,3.2))rows.push({y,height:1.51});
  for(const [i,e] of edges.entries()){
   const dedicated=eastOwnsWall(b,e);
   const fallback=(apartmentRows?regionalWindowBayDimensions:windowBayDimensions)(e.length,style);

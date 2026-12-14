@@ -40,7 +40,7 @@ function isRaised(x,z,r){
 }
 const rows=readFileSync(process.argv[2],'utf8').trim().split('\n').map(s=>JSON.parse(s));
 const routes=new Map(),colours={},relations={};
-for(const [rid,t,members] of rows)if(t.network==='Tirana Bus'&&t.ref){
+for(const [rid,t,members] of rows)if(t.route==='bus'&&t.ref){
  for(const id of members){
   if(!routes.has(id))routes.set(id,new Set());
   routes.get(id).add(t.ref);

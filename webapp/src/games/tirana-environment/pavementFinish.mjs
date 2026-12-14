@@ -1,3 +1,4 @@
+import {margins} from './marginEvidence.mjs';
 // Preserve the mapped surface, direction and sidewalk exclusions. Original
 // central-map strips carry names and widths, without later archive tags.
 const streets=new Set(['residential','living_street','primary','secondary','tertiary','unclassified']);
@@ -7,6 +8,47 @@ const hard=new Set(['asphalt','concrete','concrete:plates','paved','paving_stone
 // The projected positive normal is the way's right side in map coordinates
 // (east is +X, south is +Z). Keep the original way direction throughout.
 const sideTag=(tags,side)=>tags['sidewalk:'+side]??tags['sidewalk:both']??tags.sidewalk;
+const loose=new Set(['dirt','ground','gravel','fine_gravel','compacted','unpaved']);
+export function margin(t,side){
+ const status=sideTag(t,side);
+ if(status==='no'||status===(side==='right'?'left':'right')){
+  if(t.surface==='asphalt'||loose.has(t.surface))return 'no:'+t.surface;
+ }else if([side,'yes','both'].includes(status)){
+  const value=t['sidewalk:'+side+':surface']??t['sidewalk:both:surface']??t['sidewalk:surface'];
+  if(['paving_stones','concrete','sett'].includes(value))return value;
+ }
+}
+
+// Preserve the authored palette when an endpoint, direction or tag changes.
+// The spatial bucket avoids searching all audited ways while clipping cells.
+const atX=new Map();
+for(const row of margins){
+ if(!atX.has(row[1]))atX.set(row[1],[]);
+ atX.get(row[1]).push(row);
+}
+function checkedMargin(road,base,right){
+ const rows=atX.get(road.a?.[0]);
+ if(!rows||['private','no'].includes(road.access??road.tags.access))return;
+ for(const row of rows){
+  const expected=row[right?7:6];
+  if(!expected||row[5]!==base||row[0]!==Number(road.way)||row[2]!==road.a[1]||
+     row[3]!==road.b?.[0]||row[4]!==road.b[1])continue;
+  if(margin(road.tags,right?'right':'left')===expected)
+   return expected.startsWith('no:')?29:taggedFinish(expected,base);
+ }
+}
+
+// The spare second byte on footpaths (style 20 only) distinguishes mapped
+// aggregates. Keep the neutral centre value on compacted/unspecified earth.
+const soil={x:0,z:0,bias:-1},gravel={x:0,z:0,bias:.5},fine={x:0,z:0,bias:1};
+export function pathAggregate(road){
+ switch(road.tags?.surface??road.surface){
+  case 'dirt':case 'ground':return soil;
+  case 'gravel':return gravel;
+  case 'fine_gravel':return fine;
+ }
+}
+
 function taggedFinish(surface,base){
  switch(surface){
   case 'asphalt':return 26;
@@ -36,6 +78,10 @@ export function pavementFinish(road,base,right){
  const tags=road.tags;
  if(!tags||road.bridge||road.tunnel||road.cycle||Number(road.layer??tags.layer??0)!==0||
     tags.covered==='yes')return base;
+ if(right!=null&&road.way&&!road.walk&&!road.reviewedSurface&&base<18){
+  const checked=checkedMargin(road,base,right);
+  if(checked!=null)return checked;
+ }
  if(base>0&&base<19&&(!road.reviewedSurface||base===18)&&
     !(base===5&&!road.walk&&road.name==='Rruga Ali Demi'&&aliDemiPavers.has(road.way)))return base;
  if(road.walk){

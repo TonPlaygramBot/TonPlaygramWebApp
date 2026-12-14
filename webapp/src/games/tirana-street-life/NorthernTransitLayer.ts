@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { ShelterClock } from './shelterClock';
-import { DESTINATIONS, ONWARD, PLATFORMS, STOP_NAMES } from './transitBoards.mjs';
+import { ACCESSIBLE_PLATFORMS, DESTINATIONS, ONWARD, PLATFORMS, STOP_NAMES } from './transitBoards.mjs';
 import { drawDiagram } from './transitDiagram';
 import { TaxiRankLayer } from './TaxiRankLayer';
 import { groundHeight } from '../tirana-east/terrainCore.mjs';
@@ -50,7 +50,21 @@ function drawPanel(ctx: CanvasRenderingContext2D, row: SiteRow, i: number) {
   ctx.textBaseline = 'middle';
   ctx.font = 'bold ' + (post ? 24 : 39) + 'px Arial, sans-serif';
   ctx.fillStyle = '#fff9e8';
-  ctx.fillText(name, left, lines.length ? 30 : 46, available);
+  const accessible=ACCESSIBLE_PLATFORMS.has(row[0]);
+  const nameY=lines.length ? 30 : 46;
+  ctx.fillText(name, left, nameY, available - (accessible ? 40 : 0));
+  if (accessible) {
+    // Draw this in the available name strip, away from the clock and chips.
+    ctx.save(); ctx.translate(left + available - 34, nameY - 17);
+    ctx.fillStyle='#1863aa'; ctx.fillRect(0,0,34,34);
+    ctx.fillStyle=ctx.strokeStyle='#ffffff';
+    ctx.beginPath(); ctx.arc(13,6,3.5,0,Math.PI*2); ctx.fill();
+    ctx.lineCap='round'; ctx.lineWidth=3;
+    ctx.beginPath(); ctx.arc(13,21.5,8.5,.18,Math.PI*1.36); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(13,11); ctx.lineTo(14,19); ctx.lineTo(23,19);
+    ctx.lineTo(27,27); ctx.lineTo(30,26); ctx.moveTo(14,13); ctx.lineTo(21,13); ctx.stroke();
+    ctx.restore();
+  }
   const space = Math.min(post ? 44 : 60, available / Math.max(1,lines.length));
   ctx.textAlign = 'center';
   ctx.font = 'bold 19px Arial, sans-serif';
@@ -82,7 +96,10 @@ function drawPanel(ctx: CanvasRenderingContext2D, row: SiteRow, i: number) {
   ctx.fillStyle='#ffffff';
   ctx.fillText('LINJAT',6,10);
   ctx.fillText('DREJTIMI',56,10);
-  const step=Math.min(26,104/routes.length);
+  // Without a reliable onward sequence give the destination the full
+  // card, instead of leaving an empty three-stop strip underneath it.
+  const direct = routes.length===1 && !ONWARD[row[0]]?.length;
+  const step=direct ? 81 : Math.min(26,104/routes.length);
   routes.forEach((rid,j)=>{
     const [ref,to]=DESTINATIONS[rid], y=21+j*step;
     ctx.fillStyle=j%2?'#deebe8':'#f8f5e9';
@@ -90,7 +107,7 @@ function drawPanel(ctx: CanvasRenderingContext2D, row: SiteRow, i: number) {
     ctx.fillStyle=LINE_COLOURS[ref]??'#619aaa';
     ctx.fillRect(3,y,5,step-1);
     ctx.fillStyle='#153441';
-    ctx.font='bold '+Math.min(14,step-2)+'px Arial, sans-serif';
+    ctx.font='bold '+(direct ? 24 : Math.min(14,step-2))+'px Arial, sans-serif';
     ctx.fillText(ref,12,y+step*.52,36);
     ctx.fillText(to,56,y+step*.52,131);
   });
@@ -199,7 +216,16 @@ export class NorthernTransitLayer {
     return m;
   }
   private refresh(stops: Site[]) {
-    if (!stops.length || stops.every((s, i) => s.row[0] === this.labels[i])) return;
+    // Preserve each visible stop's UVs as its distance rank changes. Reserve
+    // all cache hits before assigning a slot to any newly visible platform.
+    const slots = stops.map(s => this.labels.indexOf(s.row[0]));
+    if (!slots.includes(-1)) return slots;
+    let free = 0;
+    for (let i = 0; i < slots.length; i++) {
+      if (slots[i] !== -1) continue;
+      while (slots.includes(free)) free++;
+      slots[i] = free++;
+    }
     if (!this.texture) {
       const canvas = document.createElement('canvas');
       canvas.width = atlasWidth; canvas.height = atlasHeight;
@@ -211,12 +237,14 @@ export class NorthernTransitLayer {
       this.print.needsUpdate = true;
     }
     const ctx = (this.texture.image as HTMLCanvasElement).getContext('2d');
-    if (!ctx) return;
-    stops.forEach(({row}, i) => {
+    if (!ctx) return slots;
+    stops.forEach(({row}, rank) => {
+      const i = slots[rank];
       if (this.labels[i] === row[0]) return;
       drawPanel(ctx, row, i); this.labels[i] = row[0];
     });
     this.texture.needsUpdate = true;
+    return slots;
   }
   private put(mesh: T.InstancedMesh, color?: number) {
     this.dummy.updateMatrix();
@@ -408,14 +436,14 @@ export class NorthernTransitLayer {
     for (const mesh of this.batches) mesh.count = 0;
     const bus = this.stops(viewer,battery?95:185,battery?8:signLimit);
     const racks = this.stands(viewer,battery?53:95,battery?4:rackLimit);
-    this.refresh(bus);
+    const slots = this.refresh(bus);
     let slot=0;
     for (const {x,z,row} of [...bus,...racks]) {
       const rack = row[4] === 'rack';
       this.frame.makeRotationY(row[3]);
       this.frame.setPosition(x,groundHeight(x,z)+(rack ? row[10] : .045),z);
       if (rack) this.rack(row,Math.hypot(viewer.x-x,viewer.z-z)<(battery?34:62));
-      else this.stop(row,slot++,Math.hypot(viewer.x-x,viewer.z-z)<(battery?34:62));
+      else this.stop(row,slots[slot++],Math.hypot(viewer.x-x,viewer.z-z)<(battery?34:62));
     }
     this.panels.geometry.getAttribute('panelRect').needsUpdate=true;
     this.boxes.castShadow=!battery;

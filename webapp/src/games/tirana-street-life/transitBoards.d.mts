@@ -1,3 +1,4 @@
+export const ACCESSIBLE_PLATFORMS: ReadonlySet<number>;
 export const DESTINATIONS: Readonly<Record<number,[ref:string,destination:string]>>;
 export const PLATFORMS: Readonly<Partial<Record<number,[directions:number[],lit:number,bin:number]>>>;
 export const CENTRAL_LINES: Readonly<Partial<Record<number,string>>>;

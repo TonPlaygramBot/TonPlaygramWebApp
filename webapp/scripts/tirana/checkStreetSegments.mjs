@@ -21,10 +21,10 @@ export function finishSignature(road) {
   frame?.left??false,frame?.right??false];
 }
 
-const asKey=(a,b)=>a[0]<b[0]||a[0]===b[0]&&a[1]<b[1]
+export const asKey=(a,b)=>a[0]<b[0]||a[0]===b[0]&&a[1]<b[1]
  ? [a[0],a[1],b[0],b[1]].join(',') : [b[0],b[1],a[0],a[1]].join(',');
 const active=v=>v!=null&&!['no','0',false,0,''].includes(v);
-const restricted=t=>['no','private'].includes(t?.access)||
+export const restricted=t=>['no','private'].includes(t?.access)||
  ['layer','bridge','tunnel','covered','ford','indoor','level','construction','area'].some(k=>active(t?.[k]));
 const drives=new Set(['primary','primary_link','secondary','secondary_link','tertiary','tertiary_link','residential','living_street','service','unclassified','road','trunk','trunk_link']);
 const walks=new Set(['footway','pedestrian','steps','path']);
@@ -82,12 +82,10 @@ function surfaceDelta(road,{way,a,tags}){
  if(Object.keys(after).length)return [before,after];
 }
 
-export function checkStreetSegments(path,reportPath){
+export function readStreetIndex(path){
  const [header,...lines]=gunzipSync(readFileSync(path)).toString().trim().split('\n');
  const {sha256,date}=JSON.parse(header);
- const index=new Map(),mapped=new Set();
- const [l,t,r,b]=WORLD.bounds;
- const inBounds=([x,z])=>l<=x&&x<=r&&t<=z&&z<=b;
+ const index=new Map();
  for(const line of lines){
   const [way,version,tags,points]=JSON.parse(line);
   for(let i=1;i<points.length;i++){
@@ -99,6 +97,14 @@ export function checkStreetSegments(path,reportPath){
   }
  }
  if(index.size<90000)throw Error('Incomplete source extract for Tirana');
+ return {index,sha256,date};
+}
+
+export function checkStreetSegments(path,reportPath){
+ const {index,sha256,date}=readStreetIndex(path);
+ const mapped=new Set();
+ const [l,t,r,b]=WORLD.bounds;
+ const inBounds=([x,z])=>l<=x&&x<=r&&t<=z&&z<=b;
  const changedNames=new Set(),cells=new Set();
  let changed=0;
  const profiles=[],lookup=new Map(),rows=[],counts={},report=[];

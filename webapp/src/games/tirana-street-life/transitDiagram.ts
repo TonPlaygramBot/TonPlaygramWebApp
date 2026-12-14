@@ -1,4 +1,4 @@
-import { DIAGRAM_LINES, DIAGRAM_STOPS } from './transitDiagramData';
+import { DIAGRAM_LINES, DIAGRAM_PLATFORM_SETS, DIAGRAM_STOPS } from './transitDiagramData';
 import { LINE_COLOURS, type SiteRow } from './transitSites';
 
 // These are schematic links between boarding points. The network includes
@@ -26,6 +26,23 @@ export function diagramLinks(row: SiteRow) {
   return links;
 }
 
+// Some route relations include exact platform IDs but list them out of
+// travel order. Show only their mapped positions on the served platform.
+export function diagramMarkers(row: SiteRow) {
+  const x = Math.round(row[8]), z = Math.round(row[9]);
+  const points: {x:number,y:number,colour:string,relation:number}[] = [];
+  for(const [relation,ref,ids] of DIAGRAM_PLATFORM_SETS) {
+    if(!ids.includes(row[0]))continue;
+    for(const id of ids){
+      const [sx,sz]=DIAGRAM_STOPS[id];
+      const px=96+(sx-x)*viewScale, py=65+(sz-z)*viewScale;
+      if(px<0 || px>192 || py<19 || py>106)continue;
+      points.push({x:px,y:py,relation,colour:LINE_COLOURS[ref]??'#90bcbc'});
+    }
+  }
+  return points;
+}
+
 // Called only when a different shelter occupies a label slot. Printed on the
 // backboard, entirely inside the existing texture and within the shelter frame.
 export function drawDiagram(ctx:CanvasRenderingContext2D,row:SiteRow){
@@ -50,6 +67,11 @@ export function drawDiagram(ctx:CanvasRenderingContext2D,row:SiteRow){
   };
   for(const link of links)if(link.serves){
     dot(link.x1,link.y1,1.5,'#fffef0');dot(link.x2,link.y2,1.5,'#fffef0');
+  }
+  for(const point of diagramMarkers(row)){
+    dot(point.x,point.y,3.1,'#0b2235');
+    dot(point.x,point.y,2.4,point.colour);
+    dot(point.x,point.y,1.3,'#fffef0');
   }
   dot(96,65,8,'#101c2d');dot(96,65,6.4,'#fff8e7');dot(96,65,4.2,'#ff513a');
   ctx.fillStyle='#8bd8c7';ctx.fillRect(0,0,192,19);

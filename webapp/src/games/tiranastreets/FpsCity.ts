@@ -1,3 +1,4 @@
+import {upperWindowCentres} from '../tirana-city-source/centralStoreys.mjs';
 import {coversCrossing} from '../tirana-street-detail/sharedRoadDetails.mjs';
 import {facadeFinish,installUpperGlass,paneCode} from '../tirana-neighbourhood/upperFacade';
 import {cityFacadeCharacter} from '../tirana-neighbourhood/districtFacadeCharacter.mjs';
@@ -238,6 +239,7 @@ export class FpsCity {
       if(AGED_HOUSING_IDS.has(String(b.id)))continue;
       this.facadeId=this.realisticFacades.eligibleIds.has(String(b.id))?String(b.id):undefined;
       const trim = this.material(p.trim);
+      const centres = upperWindowCentres(b,p.floor,height-.8,p.floor);
       for (let i = 0; i < b.p.length; i++) {
         const a = b.p[i], c = b.p[(i + 1) % b.p.length], dx = c[0] - a[0], dz = c[1] - a[1], length = Math.hypot(dx, dz);
         if (length < 2.5) continue;
@@ -247,7 +249,8 @@ export class FpsCity {
         if (polygonContains(mx + nx * .3, mz + nz * .3, b.p)) { nx *= -1; nz *= -1; }
         this.instance(mx + nx * .05, height + .12, mz + nz * .05, length, .24, .35, trim, yaw, false);
         const ribbon = p.style === 'hotel' || p.style === 'tower';
-        for (let y = p.floor; y < height - .8; y += p.floor) {
+        for (let row = 0; row < centres.length; row++) {
+          const y = centres[row];
           if (ribbon) {
             this.instance(mx + nx * .1, y, mz + nz * .1, length - .6, 1.45, .14, glass, yaw);
             for (let d = 1.2; d < length; d += 2) this.instance(a[0] + ux * d + nx * .2, y, a[1] + uz * d + nz * .2, .09, 1.6, .14, trim, yaw);
@@ -260,7 +263,7 @@ export class FpsCity {
             const w = bays ? bays.glassWidth : Math.min(p.window, length / columns - .7), h = p.style === 'bank' ? 2.7 : 1.55;
             if (y - h / 2 - .21 < 3.65 && overlapsShop(b.id,x,z,nx,nz,w+.6)) continue;
             this.instance(x + nx * .08, y, z + nz * .08, w + .25, h + .3, .17, trim, yaw);
-            this.instance(x + nx * .18, y, z + nz * .18, w, h, .12, glass, yaw, true, paneCode(finish,j,Math.round(y/p.floor)-1));
+            this.instance(x + nx * .18, y, z + nz * .18, w, h, .12, glass, yaw, true, paneCode(finish,j,row));
             this.instance(x + nx * .28, y - h / 2 - .15, z + nz * .28, w + .4, .12, .52, trim, yaw);
             if (p.style === 'residential' && j % 3 === 1 && y < 23) {
               // Open metal balcony rails and localized air conditioners.

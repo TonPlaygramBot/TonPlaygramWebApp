@@ -19,7 +19,8 @@ class Heights(osmium.SimpleHandler):
 
     def add(self, key, feature, nodes=None):
         tags = {k: feature.tags[k] for k in
-                ('height', 'building:levels', 'building', 'building:part', 'name')
+                ('height', 'building:levels', 'building', 'building:part', 'name',
+                 'building:min_level', 'min_height', 'roof:levels', 'roof:height', 'roof:shape')
                 if k in feature.tags}
         outline = []
         if nodes and ('building:levels' in tags or 'height' in tags):
