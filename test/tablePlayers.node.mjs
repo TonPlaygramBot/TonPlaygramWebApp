@@ -238,3 +238,25 @@ test('a remote play animates one departing tile, ignoring initial sync, local ec
   assert.equal(receive([next[1], next[1]]), undefined);
   assert.deepEqual(receive(next), { sourceSeat: 1, mesh });
 });
+
+test('Domino receives a draw with the right wrist, returns to the rack and honours reduced motion', async () => {
+  const { controller, parent, motion } = table({ kind: 'domino', deferLocal: true, count: 2 });
+  const [, actor] = await controller.ready;
+  const hand = actor.bones.get('righthandmiddle1');
+  const point = () => actor.root.parent.worldToLocal(hand.getWorldPosition(vector()));
+  const target = vector();
+  controller.slot(1, 5, 6, target);
+  controller.update(0, null, 1);
+  const initial = point();
+  controller.receive(1, target, 0, 1000);
+  controller.update(780, null, 1);
+  const catchPosition = point();
+  assert.ok(initial.distanceTo(catchPosition) > 0.16);
+  controller.update(1030, null, 1);
+  assert.ok(point().distanceTo(initial) < 0.02);
+  motion.matches = true;
+  controller.receive(1, target, 1100, 1000);
+  controller.update(1880, null, 1);
+  assert.ok(point().distanceTo(initial) < 0.02);
+  controller.dispose();
+});

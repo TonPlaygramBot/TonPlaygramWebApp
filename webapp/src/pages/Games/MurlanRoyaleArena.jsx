@@ -6,6 +6,7 @@ import React, {
   useState
 } from 'react';
 import * as THREE from 'three';
+import { bindHandStroke, createMurlanHand } from './shared/murlanHand.js';
 import { createTablePlayers, fitSeatModel } from './shared/tablePlayers.js';
 import { applyTuriSeatedPose } from '../../games/shared/turiSeatedPose.js';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -422,7 +423,7 @@ const MURLAN_CHARACTER_CLOTH_COMBOS = Object.freeze({
 });
 const TOP_SEAT_AVATAR_UP_LIFT = 4.9;
 const NON_HUMAN_SEAT_AVATAR_UP_LIFT = 1.0;
-const HUMAN_AVATAR_BOTTOM_OFFSET = 'calc(2.85rem + env(safe-area-inset-bottom, 0px))';
+const HUMAN_AVATAR_BOTTOM_OFFSET = 'calc(0.5rem + env(safe-area-inset-bottom, 0px))';
 // Keep Murlan table/chairs at the exact shared Battle Royale baseline scale.
 const TABLE_AND_CHAIR_VISUAL_SHRINK = 1;
 const CARD_VISUAL_TRIM = TABLE_AND_CHAIR_VISUAL_SHRINK;
@@ -2919,44 +2920,15 @@ const HUMAN_HAND_CARD_SCALE = 1.04;
 // stronger yaw below preserves the open top spread shown in the reference photos.
 const HUMAN_HAND_CARD_SPACING = CARD_W * HUMAN_HAND_CARD_SCALE * 0.16;
 const HUMAN_HAND_CARD_MAX_SPREAD = HUMAN_HAND_CARD_SPACING * 10;
-const HUMAN_HAND_EXTRA_LIFT = 0.068 * MODEL_SCALE;
-const HUMAN_HAND_FAN_MAX_YAW = THREE.MathUtils.degToRad(29);
-const HUMAN_HAND_FAN_ARC_LIFT = 0.036 * MODEL_SCALE;
-const HUMAN_HAND_FAN_DIRECTION = 1;
-const HUMAN_HAND_UNIFORM_YAW_FROM_LEFT = false;
 const HUMAN_HAND_CLOSER_OFFSET = 0.042 * MODEL_SCALE;
-const HUMAN_HAND_BOTTOM_SHIFT_Y = 0;
 const AI_HAND_CLOSER_OFFSET = 0.02 * MODEL_SCALE;
-const HUMAN_HAND_LEFT_SHIFT = 0;
-const AI_HAND_LEFT_SHIFT = 0;
-const HUMAN_HAND_UP_SHIFT_Y = 0.128 * MODEL_SCALE;
-const HUMAN_HAND_DIRECTIONAL_LIFT = 0;
-const HUMAN_HAND_BOTTOM_INWARD_TILT_X = THREE.MathUtils.degToRad(4);
 const AI_HAND_CARD_SPACING = HUMAN_HAND_CARD_SPACING;
 const AI_HAND_CARD_MAX_SPREAD = HUMAN_HAND_CARD_MAX_SPREAD;
 const TOP_AI_HAND_CARD_SPACING_MULTIPLIER = 1.1;
 const TOP_AI_HAND_CARD_MAX_SPREAD_MULTIPLIER = 1.08;
 const SIDE_AI_HAND_CARD_SPACING_MULTIPLIER = 0.92;
 const SIDE_AI_HAND_CARD_MAX_SPREAD_MULTIPLIER = 0.88;
-const AI_HAND_FAN_MAX_YAW = HUMAN_HAND_FAN_MAX_YAW;
-const AI_TOP_HAND_FAN_MAX_YAW = THREE.MathUtils.degToRad(22);
-const AI_SIDE_HAND_FAN_MAX_YAW = THREE.MathUtils.degToRad(19);
-const AI_HAND_FAN_ARC_LIFT = 0.052 * MODEL_SCALE;
-const AI_HAND_CARD_SCALE = 0.84;
-const AI_SIDE_HAND_EXTRA_INWARD_PULL = 0.16 * MODEL_SCALE;
-const AI_TOP_HAND_EXTRA_INWARD_PULL = 0.07 * MODEL_SCALE;
-const AI_SIDE_HAND_EXTRA_OUTWARD_PUSH = 1.58 * MODEL_SCALE;
-const AI_TOP_HAND_EXTRA_OUTWARD_PUSH = 2.72 * MODEL_SCALE;
-const AI_SIDE_HAND_UP_SHIFT_Y = -0.42 * MODEL_SCALE;
-const AI_TOP_HAND_UP_SHIFT_Y = -0.18 * MODEL_SCALE;
-const AI_SIDE_HAND_LATERAL_PALM_SHIFT = 0.12 * MODEL_SCALE;
-const AI_SIDE_HAND_TOPWARD_SHIFT = 2.18 * MODEL_SCALE;
-const AI_TOP_HAND_LATERAL_PALM_SHIFT = 0;
-const AI_SIDE_HAND_GRIP_PITCH_X = THREE.MathUtils.degToRad(-6);
-const AI_TOP_HAND_GRIP_PITCH_X = THREE.MathUtils.degToRad(-3);
-const AI_SIDE_HAND_GRIP_ROLL_Z = THREE.MathUtils.degToRad(4);
 const HUMAN_HAND_TABLE_EDGE_MARGIN = CARD_H * 0.04;
-const HUMAN_HAND_EXTRA_INWARD_PULL = 0.2 * MODEL_SCALE;
 const AI_HAND_TABLE_EDGE_MARGIN = CARD_H * 0.2;
 const HAND_CARDS_INWARD_BIAS = 0.18 * MODEL_SCALE;
 const COMMUNITY_CARD_TOP_TILT = 0;
@@ -2984,15 +2956,7 @@ const TABLE_SIDE_TRIM_SCALE = 1;
 const TABLE_MODEL_TARGET_DIAMETER = TABLE_RADIUS * 2.04;
 const TABLE_MODEL_TARGET_HEIGHT = TABLE_HEIGHT;
 const TABLE_HEIGHT_RAISE = TABLE_HEIGHT - BASE_TABLE_HEIGHT;
-const HUMAN_SELECTION_OFFSET = 0.14 * MODEL_SCALE;
-const AI_CARD_LIFT = 0.076 * MODEL_SCALE;
 const PLAYER_HAND_TABLE_OUTWARD_PUSH = 0.4 * MODEL_SCALE;
-const PLAYER_HAND_SUBTLE_OUTWARD_NUDGE = 0.034 * MODEL_SCALE;
-const PLAYER_HAND_OUTWARD_PUSH_ONE_CARD = CARD_H;
-const PLAYER_HAND_UP_LIFT_ONE_CARD = CARD_H;
-const PLAYER_HAND_LOWER_OFFSET = 0.064 * MODEL_SCALE;
-const PLAYER_HAND_SCREEN_TOP_NUDGE = 0.045 * MODEL_SCALE;
-const PLAYER_HAND_SCREEN_TOP_SHIFT = 0.032 * MODEL_SCALE;
 
 function resolveSeatHandRadius(tableRadius, isHumanSeat) {
   const safeTableRadius = Number.isFinite(tableRadius) ? tableRadius : TABLE_RADIUS;
@@ -4130,7 +4094,11 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       return { index, x, y, depth };
     });
 
-    setSeatAnchors(anchors);
+    // A static camera should not trigger an entire React HUD render every frame.
+    setSeatAnchors(previous => previous.length === anchors.length &&
+      previous.every((p, i) => Math.abs(p.x - anchors[i].x) < .15 &&
+        Math.abs(p.y - anchors[i].y) < .15 && Math.abs(p.depth - anchors[i].depth) < .025)
+      ? previous : anchors);
 
     if (discardAnchor) {
       const projected = discardAnchor.clone().project(camera);
@@ -4371,152 +4339,52 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     const humanTurn = state.status === 'PLAYING' && state.players[state.activePlayer]?.isHuman;
     const isInitialDealAnimation = !previous && (state.lastActionId ?? 0) === 0;
     humanTurnRef.current = humanTurn;
+    three.selectionTargets.length = 0;
+    three.fan.reset();
+    const handTime = performance.now();
     state.players.forEach((player, idx) => {
       const seat = seatConfigs[idx];
       if (!seat) return;
       const cards = player.hand;
 
-      const baseHeight = TABLE_HEIGHT + CARD_H / 2 + AI_CARD_LIFT + HUMAN_HAND_EXTRA_LIFT;
-      const forward = seat.forward;
-      const right = seat.right;
-      const radius = seat.radius;
-      const focus = seat.focus;
-      const spacing = seat.spacing;
-      const maxSpread = seat.maxSpread;
-      const spread = cards.length > 1 ? Math.min((cards.length - 1) * spacing, maxSpread) : 0;
       cards.forEach((card, cardIdx) => {
-        const entry = cardMap.get(card.id);
-        if (!entry) return;
-        const mesh = entry.mesh;
+        const mesh = cardMap.get(card.id)?.mesh;
+        if (!mesh) return;
         const isHumanCard = player.isHuman;
-        const layerIndex = isHumanCard ? cards.length - 1 - cardIdx : cardIdx;
-        applyHandCardLayering(mesh, isHumanCard, layerIndex);
-        const isSideSeat = seat?.handVariant === 'side';
-        // The new fans face each seated actor. The visible back is always
-        // the geometry's -Z face, with the same upright UVs on every seat.
+        updateCardFace(mesh, isHumanCard ? 'front' : 'back');
+        applyHandCardLayering(mesh, isHumanCard, cardIdx);
         setBackLogoOrientation(mesh, isHumanCard ? 'default' : 'top');
         mesh.visible = true;
-        updateCardFace(mesh, isHumanCard ? 'front' : 'back');
         handsVisible.add(card.id);
-        const { normalizedOffset, centerWeight, leftWeight } = calcFanCardPose(cards.length, cardIdx);
-        const aiHandVariant = isHumanCard ? 'human' : seat?.handVariant;
-        const humanLineOffset = cards.length > 1
-          ? -spread / 2 + (cardIdx / Math.max(cards.length - 1, 1)) * spread
-          : 0;
-        const lateral = humanLineOffset;
-        const radial = radius + PLAYER_HAND_OUTWARD_PUSH_ONE_CARD;
-        const fanArcLift = isHumanCard ? HUMAN_HAND_FAN_ARC_LIFT : AI_HAND_FAN_ARC_LIFT;
-        const fanDirection = isHumanCard
-          ? HUMAN_HAND_FAN_DIRECTION
-          : isSideSeat
-            ? -HUMAN_HAND_FAN_DIRECTION
-            : (forward?.x ?? 0) < -0.45
-              ? -HUMAN_HAND_FAN_DIRECTION
-              : HUMAN_HAND_FAN_DIRECTION;
-        const aiFanMaxYaw = aiHandVariant === 'side'
-          ? AI_SIDE_HAND_FAN_MAX_YAW
-          : aiHandVariant === 'top'
-            ? AI_TOP_HAND_FAN_MAX_YAW
-            : AI_HAND_FAN_MAX_YAW;
-        const fanYaw = HUMAN_HAND_UNIFORM_YAW_FROM_LEFT
-          ? HUMAN_HAND_FAN_MAX_YAW
-          : normalizedOffset * (isHumanCard ? HUMAN_HAND_FAN_MAX_YAW : aiFanMaxYaw) * fanDirection;
-        const layoutAxis = right?.clone?.() ?? new THREE.Vector3(1, 0, 0);
-        if (layoutAxis.lengthSq() > 1e-6) {
-          layoutAxis.normalize();
-        } else {
-          layoutAxis.set(1, 0, 0);
-        }
-        const target = forward.clone().multiplyScalar(radial).addScaledVector(layoutAxis, lateral);
-        const aiExtraInwardPull = aiHandVariant === 'side'
-          ? AI_SIDE_HAND_EXTRA_INWARD_PULL
-          : aiHandVariant === 'top'
-            ? AI_TOP_HAND_EXTRA_INWARD_PULL
-            : 0;
-        const aiExtraUpShift = aiHandVariant === 'side'
-          ? AI_SIDE_HAND_UP_SHIFT_Y
-          : aiHandVariant === 'top'
-            ? AI_TOP_HAND_UP_SHIFT_Y
-            : 0;
-        const aiPalmLateralShift = aiHandVariant === 'side'
-          ? (forward?.x ?? 0) < 0
-            ? AI_SIDE_HAND_LATERAL_PALM_SHIFT
-            : -AI_SIDE_HAND_LATERAL_PALM_SHIFT
-          : aiHandVariant === 'top'
-            ? AI_TOP_HAND_LATERAL_PALM_SHIFT
-            : 0;
-        const aiSideTopwardShift = aiHandVariant === 'side'
-          ? (forward?.x ?? 0) < 0
-            ? AI_SIDE_HAND_TOPWARD_SHIFT
-            : -AI_SIDE_HAND_TOPWARD_SHIFT
-          : 0;
-        const aiExtraOutwardPush = aiHandVariant === 'side'
-          ? AI_SIDE_HAND_EXTRA_OUTWARD_PUSH
-          : aiHandVariant === 'top'
-            ? AI_TOP_HAND_EXTRA_OUTWARD_PUSH
-            : 0;
-        target.addScaledVector(forward, isHumanCard ? HUMAN_HAND_CLOSER_OFFSET : AI_HAND_CLOSER_OFFSET);
-        target.addScaledVector(
-          forward,
-          PLAYER_HAND_SUBTLE_OUTWARD_NUDGE +
-            aiExtraOutwardPush -
-            (HUMAN_HAND_EXTRA_INWARD_PULL + aiExtraInwardPull + PLAYER_HAND_SCREEN_TOP_NUDGE)
-        );
-        target.z -= PLAYER_HAND_SCREEN_TOP_SHIFT;
-        target.addScaledVector(layoutAxis, (isHumanCard ? HUMAN_HAND_LEFT_SHIFT : AI_HAND_LEFT_SHIFT) + aiPalmLateralShift + aiSideTopwardShift);
-        target.y =
-          baseHeight +
-          centerWeight * fanArcLift +
-          HUMAN_HAND_BOTTOM_SHIFT_Y +
-          HUMAN_HAND_UP_SHIFT_Y +
-          aiExtraUpShift +
-          leftWeight * HUMAN_HAND_DIRECTIONAL_LIFT +
-          PLAYER_HAND_UP_LIFT_ONE_CARD -
-          PLAYER_HAND_LOWER_OFFSET;
-        if (isHumanCard && selectionSet.has(card.id)) target.y += HUMAN_SELECTION_OFFSET;
-        const grip = three.people?.slot(idx, cardIdx, cards.length, target);
-        mesh.scale.setScalar(grip?.scale ?? (isHumanCard ? HUMAN_HAND_CARD_SCALE : AI_HAND_CARD_SCALE));
-        const handLookTarget = target.clone().addScaledVector(forward, 2.4 * MODEL_SCALE);
         setCommunityCardLegibility(mesh, false);
-        const previousPlayer = previous?.players?.[idx];
-        const isNewHandCard = Boolean(card && !previousPlayer?.hand?.some((prevCard) => prevCard.id === card.id));
-        let handDealDelay = isNewHandCard ? (cardIdx * state.players.length + idx) * DEAL_CARD_STEP_DELAY_MS : 0;
-        if (isNewHandCard && !immediate && three.deckAnchor) {
-          const shuffleSpreadX = (cardIdNoise(card.id, 11) - 0.5) * CARD_W * 0.22;
-          const shuffleSpreadZ = (cardIdNoise(card.id, 29) - 0.5) * CARD_H * 0.22;
-          mesh.position.copy(three.deckAnchor).add(new THREE.Vector3(shuffleSpreadX, 0, shuffleSpreadZ));
-          if (isInitialDealAnimation) {
-            handDealDelay += DEAL_SHUFFLE_LEAD_IN_MS;
+
+        const isNew = !previous?.players?.[idx]?.hand?.some((prevCard) => prevCard.id === card.id);
+        const deal = isNew && !immediate && three.deckAnchor;
+        let delay = 0;
+        if (deal) {
+          delay = (cardIdx * state.players.length + idx) * DEAL_CARD_STEP_DELAY_MS;
+          if (isInitialDealAnimation) delay += DEAL_SHUFFLE_LEAD_IN_MS;
+          const x = (cardIdNoise(card.id, 11) - 0.5) * CARD_W * 0.22;
+          const z = (cardIdNoise(card.id, 29) - 0.5) * CARD_H * 0.22;
+          mesh.position.copy(three.deckAnchor).add(new THREE.Vector3(x, 0, z));
+        }
+        if (isHumanCard) {
+          // The fan owns these meshes until a play transfers them back to the table.
+          if (mesh.userData.animation) {
+            mesh.userData.animation.cancelled = true;
+            mesh.userData.animation = null;
           }
+          three.fan.add(mesh, selectionSet.has(card.id), deal, delay, handTime);
+          if (humanTurn) three.selectionTargets.push(mesh);
+          return;
         }
-        setMeshPosition(
-          mesh,
-          target,
-          handLookTarget,
-          {
-            // Grip points the hidden face toward its owner until the wrist turns.
-            face: grip || isHumanCard ? 'front' : 'back',
-            yawY: grip ? 0 : fanYaw,
-            pitchX: grip ? -0.08 :
-              centerWeight * HUMAN_HAND_BOTTOM_INWARD_TILT_X +
-              (aiHandVariant === 'side'
-                ? AI_SIDE_HAND_GRIP_PITCH_X
-                : aiHandVariant === 'top'
-                  ? AI_TOP_HAND_GRIP_PITCH_X
-                  : 0),
-            rollZ: grip ? grip.roll :
-              !isHumanCard && aiHandVariant === 'side'
-                ? AI_SIDE_HAND_GRIP_ROLL_Z * Math.sign(forward?.x || 1)
-                : 0
-          },
-          immediate,
-          three.animations,
-          handDealDelay
-        );
-        mesh.userData.cardId = card.id;
-        if (isHumanCard && humanTurn) {
-          three.selectionTargets.push(mesh);
-        }
+        const target = new THREE.Vector3();
+        const grip = three.people.slot(idx, cardIdx, cards.length, target);
+        if (!grip) return;
+        mesh.scale.setScalar(grip.scale);
+        const look = target.clone().addScaledVector(seat.forward, 2.4 * MODEL_SCALE);
+        setMeshPosition(mesh, target, look, { face: 'front', pitchX: -0.08, rollZ: grip.roll },
+          immediate, three.animations, delay);
       });
     });
 
@@ -4549,7 +4417,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       const mesh = entry.mesh;
       mesh.visible = true;
       // A selection-only React render must not restart a flight that is in progress.
-      if (!immediate && mesh.userData.animation?.move && previous?.lastActionId === state.lastActionId) return;
+      if (!immediate && mesh.userData.animation?.played && previous?.lastActionId === state.lastActionId) return;
       const tableLayerIndex = tableCount - 1 - idx;
       updateCardFace(mesh, 'front');
       applyTableCardLayering(mesh, tableLayerIndex, 8);
@@ -4593,7 +4461,8 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         }
       );
       const animation = mesh.userData.animation;
-      if (move && animation) {
+      if (shouldPrecisionPlacePlayedCard && animation) {
+        animation.played = true;
         animation.move = move;
         animation.start = playStart;
         animation.handScale = handScale;
@@ -5508,7 +5377,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
 
   useEffect(() => {
     if (!threeReady) return;
-    updateSceneAppearance(appearanceRef.current, { refreshCards: true });
+    updateSceneAppearance(appearanceRef.current);
   }, [threeReady, updateSceneAppearance]);
 
   useEffect(() => {
@@ -5516,16 +5385,14 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     updateScoreboardDisplay(uiState.scoreboard);
   }, [threeReady, uiState.scoreboard, updateScoreboardDisplay]);
 
-  const toggleSelection = useCallback((cardId) => {
-    setSelectedIds((prev) => {
-      if (!humanTurnRef.current) return prev;
-      const human = gameStateRef.current.players.find((p) => p.isHuman);
-      if (!human || !human.hand.some((card) => card.id === cardId)) return prev;
-      if (prev.includes(cardId)) {
-        return prev.filter((id) => id !== cardId);
-      }
-      return [...prev, cardId];
-    });
+  const changeSelection = useCallback((ids, add) => {
+    if (!humanTurnRef.current) return;
+    const hand = gameStateRef.current.players.find(p => p.isHuman)?.hand || [];
+    const valid = ids.filter(id => hand.some(card => card.id === id));
+    setActionError('');
+    setSelectedIds(previous => add
+      ? [...new Set([...previous, ...valid])]
+      : previous.filter(id => !valid.includes(id)));
   }, []);
 
   useEffect(() => {
@@ -5542,7 +5409,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
     let cardGeometry = null;
     let arenaGroup = null;
     let venue = null;
-    let handlePointerDown = null;
+    let removeHandStroke = null;
     let disposed = false;
     let lastRenderTime = performance.now();
 
@@ -5977,10 +5844,13 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         targetDistance
       };
 
+      const fan = createMurlanHand(CARD_W, CARD_H, 1.08);
+      threeStateRef.current.fan = fan;
       const resize = () => {
         applyRendererQuality();
         const { clientWidth, clientHeight } = mount;
         const aspect = clientHeight > 0 ? clientWidth / clientHeight : 1;
+        fan.resize(clientWidth, clientHeight, parseFloat(getComputedStyle(mount).scrollPaddingBottom) || 0);
         camera.aspect = aspect;
         camera.updateProjectionMatrix();
         updateSeatAnchors();
@@ -5997,10 +5867,16 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
           store.animations = list.filter((anim) => {
             if (anim.cancelled) return false;
             const progress = (time - anim.start) / anim.duration;
-            if (anim.move) {
+            if (anim.played) {
               const t = THREE.MathUtils.clamp(progress, 0, 1);
-              store.people.place(anim.move, t, anim.mesh.position);
-              const turn = THREE.MathUtils.smoothstep(t, .31, .89);
+              if (anim.move) {
+                store.people.place(anim.move, t, anim.mesh.position);
+              } else {
+                const flight = THREE.MathUtils.smoothstep(t, 0, 1);
+                anim.mesh.position.lerpVectors(anim.from, anim.to, flight);
+                anim.mesh.position.y += Math.sin(flight * Math.PI) * anim.liftArc;
+              }
+              const turn = THREE.MathUtils.smoothstep(t, anim.move ? .31 : 0, .89);
               anim.mesh.quaternion.slerpQuaternions(anim.gripRotation, anim.landingRotation, turn);
               anim.mesh.scale.setScalar(THREE.MathUtils.lerp(anim.handScale, COMMUNITY_CARD_SCALE, turn));
               if (t < 1) return true;
@@ -6073,6 +5949,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
           stepAnimations(time);
           controls.update();
           enforceRotationOnlyCamera();
+          fan.update(camera, arenaGroup, time);
           threeStateRef.current.people?.update(time, camera, gameStateRef.current.activePlayer);
           updateSeatAnchors();
           renderer.render(scene, camera);
@@ -6095,19 +5972,14 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       updateSeatAnchors();
       setThreeReady(true);
 
-      handlePointerDown = (event) => {
-        if (!humanTurnRef.current) return;
-        const rect = dom.getBoundingClientRect();
-        const cardId = pickMostPreciseCardAtPointer({
-          event,
-          rect,
-          camera,
-          selectionTargets: threeStateRef.current.selectionTargets,
-          raycaster: threeStateRef.current.raycaster
-        });
-        if (cardId) toggleSelection(cardId);
-      };
-      dom.addEventListener('pointerdown', handlePointerDown);
+      removeHandStroke = bindHandStroke(
+        dom,
+        () => ({ targets: threeStateRef.current.selectionTargets, selected: selectedRef.current }),
+        (event, selectionTargets) => pickMostPreciseCardAtPointer({
+          event, rect: dom.getBoundingClientRect(), camera, selectionTargets
+        }),
+        changeSelection
+      );
     };
 
     setup().catch((error) => {
@@ -6130,9 +6002,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       observer?.disconnect?.();
       controls?.dispose?.();
       venue?.dispose();
-      if (dom && handlePointerDown) {
-        dom.removeEventListener('pointerdown', handlePointerDown);
-      }
+      removeHandStroke?.();
       if (mount && dom && dom.parentElement === mount) {
         mount.removeChild(dom);
       }
@@ -6281,7 +6151,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       setThreeReady(false);
       setSeatAnchors([]);
     };
-  }, [activeTextureResolutionOrder, applyRendererQuality, applyStateToScene, clearCameraPlayCardFocusTimeout, clearCameraPlayFollowTimeout, enforceRotationOnlyCamera, ensureCardMeshes, getVisualSeatIndex, players, rebuildTable, stopCameraPlayTrackAnimation, stopCameraTurnAnimation, toggleSelection, updateScoreboardDisplay, updateSeatAnchors]);
+  }, [activeTextureResolutionOrder, applyRendererQuality, applyStateToScene, clearCameraPlayCardFocusTimeout, clearCameraPlayFollowTimeout, enforceRotationOnlyCamera, ensureCardMeshes, getVisualSeatIndex, players, rebuildTable, stopCameraPlayTrackAnimation, stopCameraTurnAnimation, changeSelection, updateScoreboardDisplay, updateSeatAnchors]);
 
   useEffect(() => {
     if (!threeReady) return;
@@ -6400,8 +6270,8 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
   }, [humanPlayerIndex, players, seatAnchorMap]);
 
   return (
-    <div className="absolute inset-0">
-      <div ref={mountRef} className="absolute inset-0" />
+    <div className="absolute inset-0 overflow-hidden" style={{ contain: 'paint' }}>
+      <div ref={mountRef} className="absolute inset-0" style={{ scrollPaddingBottom: 'env(safe-area-inset-bottom, 0px)' }} />
       <div className="absolute inset-0 pointer-events-none flex h-full flex-col">
         {uiState.scoreboard?.length ? (
           <div className="sr-only" aria-live="polite">
@@ -6427,16 +6297,15 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
             const topSeatLift = idx === topSeatIndex ? TOP_SEAT_AVATAR_UP_LIFT : 0;
             const positionStyle = idx === humanPlayerIndex
               ? {
-                  position: 'fixed',
-                  left: '50%',
+                  position: 'absolute',
+                  left: 'calc(0.65rem + env(safe-area-inset-left, 0px))',
                   bottom: HUMAN_AVATAR_BOTTOM_OFFSET,
-                  transform: 'translateX(-50%)',
                   zIndex: 24
                 }
               : anchor
                 ? {
                     position: 'absolute',
-                    left: `${anchor.x}%`,
+                    left: `clamp(30px, calc(${anchor.x}% ${anchor.x > 50 ? "+" : "-"} clamp(62px, 9vw, 86px)), calc(100% - 30px))`,
                     top: `${clampValue(anchor.y - sideSeatTopLift - topSeatLift, -10, 110)}%`,
                     transform: 'translate(-50%, -50%)'
                   }
@@ -6459,14 +6328,15 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
               >
                 <AvatarTimer
                   index={idx}
-                  photoUrl={activePlayer?.avatar}
+                  photoUrl={activePlayer?.avatar || '🃏'}
+                  selfPlayer={idx === humanPlayerIndex}
                   active={isTurn && idx !== humanPlayerIndex}
                   isTurn={isTurn}
                   timerPct={1}
                   name={activePlayer?.name}
                   color={color}
-                  size={avatarSize}
-                  frameScale={(idx === humanPlayerIndex ? 2 : 1) * AVATAR_VISUAL_SCALE}
+                  size={idx === humanPlayerIndex ? 0.78 : avatarSize}
+                  frameScale={AVATAR_VISUAL_SCALE}
                   onClick={idx === humanPlayerIndex ? triggerLiveAvatarVideo : undefined}
                 />
               </div>
@@ -6511,7 +6381,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         <div
           className="absolute z-30 pointer-events-auto"
           style={{
-            top: 'calc(5.9rem + env(safe-area-inset-top, 0px))',
+            top: 'calc(0.7rem + env(safe-area-inset-top, 0px))',
             left: 'calc(0.35rem + env(safe-area-inset-left, 0px))'
           }}
         >
@@ -6635,14 +6505,14 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         </div>
         <div className="pointer-events-auto">
           <BottomLeftIcons
-            className="fixed right-4 top-[4.9rem] z-20"
+            className="absolute right-3 top-[calc(0.5rem+env(safe-area-inset-top,0px))] z-20"
             buttonClassName="flex flex-col items-center bg-transparent p-1 text-white hover:bg-transparent focus-visible:ring-2 focus-visible:ring-sky-300"
             order={['mute']}
             showGift={false}
             showInfo={false}
           />
           <BottomLeftIcons
-            className="fixed right-4 bottom-[4.8rem] z-20"
+            className="absolute right-2 bottom-[calc(0.5rem+env(safe-area-inset-bottom,0px))] z-20"
             buttonClassName="flex flex-col items-center bg-transparent p-1 text-white hover:bg-transparent focus-visible:ring-2 focus-visible:ring-sky-300"
             iconClassName="text-2xl"
             order={['gift']}
@@ -6653,11 +6523,22 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
         </div>
         <div className="mt-auto px-3 pb-2 pointer-events-none">
           <div className="mx-auto w-full max-w-2xl pointer-events-auto">
-            <div className="fixed bottom-[8.8rem] left-1/2 z-20 flex -translate-x-1/2 flex-nowrap items-center justify-center gap-2 pointer-events-auto">
+            {uiState.humanTurn && (
+              <div role="status" className="pointer-events-none absolute inset-x-0 z-10 flex justify-center"
+                style={{ bottom: 'calc(clamp(187px, 34vh, 237px) + env(safe-area-inset-bottom, 0px))' }}>
+                <span className={`max-w-[92vw] rounded-full px-3 py-1 text-center text-xs font-bold shadow-lg ${actionError ? 'bg-red-950 text-red-100' : 'bg-slate-950/90 text-amber-100'}`}>
+                  {actionError || (selectedIds.length
+                    ? extractSelectedCards(humanPlayer.hand, selectedIds).map(cardLabel).join('  ')
+                    : gameState.firstMove ? `Open with ${cardLabel(gameState.openingCard)}` : 'Tap or slide to select')}
+                </span>
+              </div>
+            )}
+            <div className="absolute left-1/2 z-20 flex -translate-x-1/2 items-center justify-center gap-1 rounded-xl border border-white/20 bg-slate-950/90 p-1 pointer-events-auto"
+              style={{ bottom: 'calc(5px + env(safe-area-inset-bottom, 0px))' }}>
               <button
                 type="button"
                 onClick={handlePass}
-                className="rounded-lg bg-gradient-to-r from-red-600 to-red-500 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-white shadow-lg transition hover:shadow-xl disabled:cursor-not-allowed disabled:from-red-900/70 disabled:to-red-800/70 disabled:opacity-60 disabled:shadow-none"
+                className="rounded-lg bg-gradient-to-r from-red-600 to-red-500 min-h-10 px-3 text-xs font-semibold uppercase tracking-wide text-white shadow-lg transition hover:shadow-xl disabled:cursor-not-allowed disabled:from-red-900/70 disabled:to-red-800/70 disabled:opacity-60 disabled:shadow-none"
                 disabled={!uiState.humanTurn || !gameState.tableCombo}
               >
                 Pass
@@ -6665,7 +6546,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
               <button
                 type="button"
                 onClick={handleClear}
-                className="rounded-lg bg-gradient-to-r from-amber-300 to-amber-400 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-black shadow-lg transition hover:shadow-xl disabled:cursor-not-allowed disabled:from-amber-300/60 disabled:to-amber-400/60 disabled:text-black/60 disabled:shadow-none"
+                className="rounded-lg bg-gradient-to-r from-amber-300 to-amber-400 min-h-10 px-3 text-xs font-semibold uppercase tracking-wide text-black shadow-lg transition hover:shadow-xl disabled:cursor-not-allowed disabled:from-amber-300/60 disabled:to-amber-400/60 disabled:text-black/60 disabled:shadow-none"
                 disabled={!selectedIds.length}
               >
                 Undo
@@ -6673,7 +6554,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
               <button
                 type="button"
                 onClick={handlePlay}
-                className="rounded-lg bg-gradient-to-r from-green-500 to-green-600 px-5 py-2 text-xs font-bold uppercase tracking-wide text-white shadow-lg transition hover:shadow-xl disabled:cursor-not-allowed disabled:from-green-800/60 disabled:to-green-700/60 disabled:opacity-60 disabled:shadow-none"
+                className="rounded-lg bg-gradient-to-r from-green-500 to-green-600 min-h-10 px-4 text-xs font-bold uppercase tracking-wide text-white shadow-lg transition hover:shadow-xl disabled:cursor-not-allowed disabled:from-green-800/60 disabled:to-green-700/60 disabled:opacity-60 disabled:shadow-none"
                 disabled={!uiState.humanTurn || !selectedIds.length}
               >
                 Play
@@ -7342,7 +7223,7 @@ function pickMostPreciseCardAtPointer({
   const meshWorldPosition = new THREE.Vector3();
 
   selectionTargets.forEach((mesh) => {
-    if (!mesh) return;
+    if (!mesh?.visible || mesh.userData.fan?.source) return;
     const cardId = mesh.userData.cardId || mesh.parent?.userData.cardId;
     if (!cardId) return;
     mesh.updateWorldMatrix(true, false);
@@ -7470,6 +7351,10 @@ function updateCardFace(mesh, mode) {
   if (!mesh?.material) return;
   const { frontMaterial, backMaterial, cardFace } = mesh.userData ?? {};
   if (!frontMaterial || !backMaterial) return;
+  if (mode === 'front' && !frontMaterial.map) {
+    frontMaterial.map = mesh.userData.resolveFace();
+    frontMaterial.needsUpdate = true;
+  }
   if (mode === cardFace) return;
   if (mode === 'back') {
     mesh.material[4] = backMaterial;
@@ -7483,41 +7368,9 @@ function updateCardFace(mesh, mode) {
 }
 
 function setCommunityCardLegibility(mesh, highlighted) {
-  const frontMaterial = mesh?.userData?.frontMaterial;
-  if (!frontMaterial) return;
-  if (!mesh.userData.frontMaterialDefaults) {
-    mesh.userData.frontMaterialDefaults = {
-      roughness: frontMaterial.roughness,
-      metalness: frontMaterial.metalness,
-      emissiveIntensity: frontMaterial.emissiveIntensity ?? 0,
-      envMapIntensity: frontMaterial.envMapIntensity ?? 1,
-      toneMapped: frontMaterial.toneMapped ?? true,
-      color: frontMaterial.color?.clone?.() ?? new THREE.Color('#ffffff'),
-      emissive: frontMaterial.emissive?.clone?.() ?? new THREE.Color('#000000')
-    };
-  }
-  const defaults = mesh.userData.frontMaterialDefaults;
-  if (!frontMaterial.emissive) {
-    frontMaterial.emissive = new THREE.Color('#000000');
-  }
-  if (highlighted) {
-    frontMaterial.roughness = 1;
-    frontMaterial.metalness = 0;
-    frontMaterial.envMapIntensity = 0;
-    frontMaterial.toneMapped = false;
-    frontMaterial.color?.set?.('#f2f5f9');
-    frontMaterial.emissive.set('#0b1220');
-    frontMaterial.emissiveIntensity = 0.028;
-  } else {
-    frontMaterial.roughness = defaults.roughness;
-    frontMaterial.metalness = defaults.metalness;
-    frontMaterial.envMapIntensity = defaults.envMapIntensity;
-    frontMaterial.toneMapped = defaults.toneMapped;
-    frontMaterial.color?.copy?.(defaults.color);
-    frontMaterial.emissive.copy(defaults.emissive);
-    frontMaterial.emissiveIntensity = defaults.emissiveIntensity;
-  }
-  frontMaterial.needsUpdate = true;
+  // The 3D card edges receive venue lighting. Printed artwork should never
+  // clip to white under the arena spotlights.
+  mesh.userData.frontMaterial?.color.set(highlighted ? '#ffffff' : CARD_FRONT_BASE_COLOR);
 }
 
 function easeOutCubic(t) {
@@ -7533,7 +7386,9 @@ function easeInOutCubic(t) {
 const CARD_FRONT_BASE_COLOR = '#e9eef5';
 const CARD_BACK_BASE_COLOR = '#ffffff';
 
-function createCardMesh(card, geometry, cache, theme, textureQuality = null) {
+// Opponents and stock share one back. Rasterise each private face only when
+// it is actually shown, instead of decoding all 54 SVGs for every new game.
+function resolveFaceTexture(card, cache, theme, textureQuality) {
   const textureKey = textureQuality?.id || 'default';
   const faceKey = `${theme.id}-${card.rank}-${card.suit}-${textureKey}`;
   let faceTexture = cache.get(faceKey);
@@ -7541,6 +7396,10 @@ function createCardMesh(card, geometry, cache, theme, textureQuality = null) {
     faceTexture = makeCardFace(card.rank, card.suit, theme, textureQuality?.w, textureQuality?.h);
     cache.set(faceKey, faceTexture);
   }
+  return faceTexture;
+}
+
+function createCardMesh(card, geometry, cache, theme, textureQuality = null) {
   const edgeMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(theme.edgeColor || '#f5f7fb'),
     roughness: 0.98,
@@ -7548,11 +7407,8 @@ function createCardMesh(card, geometry, cache, theme, textureQuality = null) {
     envMapIntensity: 0
   });
   const edgeMats = [edgeMat, edgeMat.clone(), edgeMat.clone(), edgeMat.clone()];
-  const frontMat = new THREE.MeshStandardMaterial({
-    map: faceTexture,
-    roughness: 1,
-    metalness: 0,
-    envMapIntensity: 0,
+  const frontMat = new THREE.MeshBasicMaterial({
+    toneMapped: false,
     color: new THREE.Color(CARD_FRONT_BASE_COLOR)
   });
   const backTexture = makeCardBackTexture(theme, textureQuality);
@@ -7575,6 +7431,7 @@ function createCardMesh(card, geometry, cache, theme, textureQuality = null) {
   mesh.userData.cardId = card.id;
   mesh.userData.card = card;
   mesh.userData.frontMaterial = frontMat;
+  mesh.userData.resolveFace = () => resolveFaceTexture(card, cache, theme, textureQuality);
   mesh.userData.backMaterial = backMat;
   mesh.userData.hiddenMaterial = hiddenMat;
   mesh.userData.edgeMaterials = edgeMats;
@@ -7968,22 +7825,20 @@ function makeCardFace(rank, suit, theme, w = 768, h = 1080) {
       recolorBlackJokerFigure(ctx, canvas.width, canvas.height);
     }
 
-    // Slightly thicken rank/suit glyph edges for better mobile readability.
-    ctx.globalCompositeOperation = 'multiply';
-    ctx.globalAlpha = 0.2;
-    ctx.drawImage(canvas, -0.9, 0, canvas.width, canvas.height);
-    ctx.drawImage(canvas, 0.9, 0, canvas.width, canvas.height);
-    ctx.drawImage(canvas, 0, -0.9, canvas.width, canvas.height);
-    ctx.drawImage(canvas, 0, 0.9, canvas.width, canvas.height);
-    ctx.drawImage(canvas, -0.65, -0.65, canvas.width, canvas.height);
-    ctx.drawImage(canvas, 0.65, 0.65, canvas.width, canvas.height);
-    ctx.drawImage(canvas, -0.65, 0.65, canvas.width, canvas.height);
-    ctx.drawImage(canvas, 0.65, -0.65, canvas.width, canvas.height);
-
-    // Darker front-face matte layer for less glare and reduced overall brightness on mobile screens.
     ctx.globalAlpha = 1;
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.26)';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.globalCompositeOperation = 'source-over';
+    // Keep the index visible in an 18-card fan on a narrow portrait screen.
+    ctx.scale(canvas.width / 1000, canvas.height / 1400);
+    const joker = rank === 'JR' || rank === 'JB';
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, 188, 435);
+    ctx.fillStyle = rank === 'JR' || /[♥♦]/.test(suit) ? '#bc1236' : '#101a2b';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 210px Arial, sans-serif';
+    ctx.fillText(joker ? 'J' : rank, 98, 128, 171);
+    ctx.font = 'bold 215px Georgia, serif';
+    ctx.fillText(joker ? '★' : suit, 98, 324, 168);
     ctx.restore();
 
     tex.needsUpdate = true;
@@ -8081,28 +7936,19 @@ function applyOutfitThemeMaterials(three, theme) {
 function applyCardThemeMaterials(three, theme, force = false, textureQuality = null) {
   if (!three?.cardMap) return;
   if (!force && three.cardThemeId === theme.id) return;
-  const frontTextures = new Set();
   const backTextures = new Set();
   three.cardMap.forEach(({ mesh }) => {
-    const { frontMaterial, backTexture } = mesh.userData ?? {};
-    if (frontMaterial?.map) frontTextures.add(frontMaterial.map);
+    const { backTexture } = mesh.userData ?? {};
     if (backTexture) backTextures.add(backTexture);
   });
-  frontTextures.forEach((tex) => tex?.dispose?.());
   backTextures.forEach((tex) => tex?.dispose?.());
   three.faceTextureCache.forEach((tex) => tex.dispose());
   three.faceTextureCache.clear();
   three.cardMap.forEach(({ mesh }) => {
     const { frontMaterial, backMaterial, hiddenMaterial, edgeMaterials, card } = mesh.userData ?? {};
     if (!frontMaterial || !backMaterial || !edgeMaterials || !card) return;
-    const textureKey = textureQuality?.id || 'default';
-    const faceKey = `${theme.id}-${card.rank}-${card.suit}-${textureKey}`;
-    let faceTexture = three.faceTextureCache.get(faceKey);
-    if (!faceTexture) {
-      faceTexture = makeCardFace(card.rank, card.suit, theme, textureQuality?.w, textureQuality?.h);
-      three.faceTextureCache.set(faceKey, faceTexture);
-    }
-    frontMaterial.map = faceTexture;
+    mesh.userData.resolveFace = () => resolveFaceTexture(card, three.faceTextureCache, theme, textureQuality);
+    frontMaterial.map = mesh.userData.cardFace === 'front' ? mesh.userData.resolveFace() : null;
     frontMaterial.color?.set?.(CARD_FRONT_BASE_COLOR);
     frontMaterial.needsUpdate = true;
     const backTexture = makeCardBackTexture(theme, textureQuality);
@@ -8113,9 +7959,6 @@ function applyCardThemeMaterials(three, theme, force = false, textureQuality = n
     backMaterial.metalness = 0;
     backMaterial.envMapIntensity = 0;
     backMaterial.needsUpdate = true;
-    frontMaterial.roughness = 1;
-    frontMaterial.metalness = 0;
-    frontMaterial.envMapIntensity = 0;
     if (hiddenMaterial?.color) {
       hiddenMaterial.color.set(theme.hiddenColor || theme.backColor);
       hiddenMaterial.roughness = 1;

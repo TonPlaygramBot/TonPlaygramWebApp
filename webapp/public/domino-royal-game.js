@@ -5770,6 +5770,14 @@ function anchorSelfVideoToBottomSeat() {
   }
 }
 
+// Keep opponent names beside their faces and inside a narrow phone viewport.
+// Seat 2 faces the camera, including when the network match has two players.
+function seatedBadgeX(projectedX, rect, slot) {
+  const radius = Math.min(50, rect.width * 0.15);
+  const offset = slot === 3 ? 76 : -76;
+  return Math.max(rect.left + radius, Math.min(rect.left + rect.width - radius, projectedX + offset));
+}
+
 function updateSeatBadgePositions() {
   if (!seatBadges.length || !chairs.length || !renderer?.domElement) return;
   const rect = renderer.domElement.getBoundingClientRect();
@@ -5800,6 +5808,8 @@ function updateSeatBadgePositions() {
       humanSeatBadgeAnchor.y = anchorY;
       x = humanSeatBadgeAnchor.x;
       y = humanSeatBadgeAnchor.y;
+    } else if (cameraViewMode === VIEW_MODES.threeD && seatedPlayers) {
+      x = seatedBadgeX(projectedX, rect, visualSeat(idx));
     }
     badge.style.left = `${x}px`;
     badge.style.top = `${y}px`;
@@ -6615,10 +6625,10 @@ const CPU_PLAY_DELAY = 2600;
 
 function disposeDominoMesh(mesh) {
   if (!mesh) return;
-  piecesG.remove(mesh);
+  mesh.removeFromParent();
   try {
     mesh.traverse((child) => {
-      if (!child.isMesh) return;
+      if (!child.isMesh && !child.isLine) return;
       if (child.geometry?.dispose && !sharedDominoGeometry.has(child.geometry)) {
         try {
           child.geometry.dispose();
@@ -6666,12 +6676,14 @@ function clearExistingDominoMeshes() {
   });
   drawAnimations.length = 0;
   placementAnimations.forEach((anim) => {
+    // A theme change rebuilds the chain immediately, even mid-throw.
+    if (anim?.segment) anim.segment.animating = false;
     if (anim?.mesh) {
       disposeDominoMesh(anim.mesh);
     }
   });
   placementAnimations.length = 0;
-  boneyardStackG.clear();
+  while (boneyardStackG.children.length) disposeDominoMesh(boneyardStackG.children.at(-1));
   boneyardStackVisible = 0;
   boneyardStackTopLocal = 0;
 }
@@ -8699,7 +8711,7 @@ function handleWebglContextRestored() {
     source: 'context-recovery'
   });
   setStatus('Graphics restored.');
-  setControlEnabled(false);
+  refreshTurnControls();
 }
 
 renderer.domElement.addEventListener(
@@ -8907,6 +8919,7 @@ function renderHands() {
         m.rotation.z += Math.random() * 0.006 - 0.003;
       }
       h.mesh = m;
+      bindDrawDestination(h, m);
       activeHandMeshes.add(m);
       m.userData = { tile: h, owner: pi };
       piecesG.add(m);
@@ -8977,16 +8990,12 @@ function renderChain() {
 }
 
 function renderBoneyardStack() {
-  boneyardStackG.clear();
   const available = Array.isArray(boneyard) ? boneyard.length : 0;
   const visible = Math.min(available, MAX_BONEYARD_DISPLAY);
   boneyardStackVisible = visible;
   boneyardStackTopLocal = visible > 0 ? (visible - 1) * BONEYARD_STACK_STEP : 0;
-  if (visible === 0) {
-    return;
-  }
-
-  for (let i = 0; i < visible; i++) {
+  while (boneyardStackG.children.length > visible) disposeDominoMesh(boneyardStackG.children.at(-1));
+  for (let i = boneyardStackG.children.length; i < visible; i++) {
     const domino = makeDomino(0, 0, { flat: true, faceUp: false });
     orientDominoFlat(domino, Math.PI / 2);
     domino.rotation.z = Math.PI;
@@ -9008,48 +9017,51 @@ function getBoneyardTopWorld() {
   return boneyardStackG.localToWorld(localTop);
 }
 
-function spawnDrawAnimation(startWorld, seatIndex = human) {
-  if (!startWorld) {
-    return;
-  }
-  const start = startWorld.clone
-    ? startWorld.clone()
-    : new THREE.Vector3().copy(startWorld);
-  piecesG.worldToLocal(start);
-  const domino = makeDomino(0, 0, { flat: true, faceUp: false });
-  const drawEndScale = domino.scale.clone().multiplyScalar(PLAYER_HAND_TILE_SCALE);
-  orientDominoFlat(domino, Math.PI / 2);
-  domino.rotation.z = Math.PI;
-  domino.userData = { stockAnim: true };
-  domino.position.copy(start);
-  piecesG.add(domino);
-
-  const targetHand = players[seatIndex]?.hand;
-  const handCount = Math.max(1, Array.isArray(targetHand) ? targetHand.length : 1);
-  const slotIndex = handCount - 1;
-  const end = computeHandSlotPosition(seatIndex, slotIndex, handCount, {
-    isTopDown: cameraViewMode === VIEW_MODES.twoD
-  });
-  if (cameraViewMode === VIEW_MODES.threeD) {
-    const grip = seatedPlayers?.slot(seatIndex, slotIndex, handCount, end);
-    if (grip) drawEndScale.copy(domino.scale).multiplyScalar(grip.scale);
-  }
+// Bind by tile identity, not the deal index. The rack is shuffled after the
+// opening draw and can be rebuilt when a chair arrives or the camera changes.
+const drawMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+function spawnDrawAnimation(startWorld, seatIndex = human, opening = false) {
+  const tile = players[seatIndex]?.hand.at(-1);
+  if (!startWorld || !tile || drawMotion?.matches) return;
+  const flat = new THREE.Object3D();
+  orientDominoFlat(flat, Math.PI / 2);
+  flat.rotateY(Math.PI);
+  const pending = drawAnimations.filter(a => a.tile && !a.opening).length;
   drawAnimations.push({
-    mesh: domino,
-    start,
-    end,
+    tile, seatIndex, opening,
+    start: piecesG.worldToLocal(startWorld.clone()),
+    startQuat: flat.quaternion,
     startTime: performance.now(),
-    duration: DRAW_ANIM_DURATION,
-    delay: 0,
-    arc: 0.05,
-    startScale: domino.scale.clone(),
-    endScale: drawEndScale
+    duration: opening ? OPENING_DEAL_ANIM_DURATION : DRAW_ANIM_DURATION,
+    delay: opening ? 0 : pending * 82,
+    arc: opening ? .08 : .125
   });
 }
 
+function bindDrawDestination(tile, mesh) {
+  const anim = drawAnimations.find(a => a.tile === tile);
+  if (!anim) return;
+  anim.end = mesh.position.clone();
+  anim.endScale = mesh.scale.clone();
+  anim.endQuat = mesh.quaternion.clone();
+  mesh.visible = false;
+}
+
+function hasPendingDominoAction() {
+  return Boolean(pendingTurnAdvanceTimeout || placementAnimations.length || drawAnimations.length);
+}
+
+function refreshTurnControls() {
+  setControlEnabled(!gameFinished && !contextLost && current === human && !hasPendingDominoAction());
+  if (btnDraw && !boneyard.length) {
+    btnDraw.disabled = true;
+    btnDraw.setAttribute('aria-disabled', 'true');
+  }
+}
 
 function spawnOpeningShuffleAnimation() {
-  const center = getBoneyardTopWorld() || boneyardStackG.getWorldPosition(new THREE.Vector3());
+  if (drawMotion?.matches) return;
+  const center = piecesG.worldToLocal(getBoneyardTopWorld() || boneyardStackG.getWorldPosition(new THREE.Vector3()));
   const swirlCount = Math.min(14, Math.max(8, Math.floor((Array.isArray(boneyard) ? boneyard.length : 0) / 2)));
   for (let i = 0; i < swirlCount; i++) {
     const angle = (i / swirlCount) * Math.PI * 2;
@@ -9095,7 +9107,7 @@ function dealOpeningHands() {
       }
       p.hand.push(dealt);
       if (drawStart) {
-        spawnDrawAnimation(drawStart, pi);
+        spawnDrawAnimation(drawStart, pi, true);
       }
     });
   }
@@ -9469,9 +9481,11 @@ function scoreMove(player, move) {
 function cpuDrawUntilPlayable(player) {
   let drew = false;
   while (boneyard.length) {
+    const start = getBoneyardTopWorld();
     const tile = drawTileFromStock();
     if (!tile) break;
     player.hand.push(tile);
+    spawnDrawAnimation(start, current);
     drew = true;
     if (!ends) break;
     const { L, R } = validSidesFor(tile);
@@ -9525,14 +9539,6 @@ function startGame({ resetRace = true } = {}) {
   spawnOpeningShuffleAnimation();
   dealOpeningHands();
   players.forEach((p) => shuffle(p.hand)); // random order every game
-  drawAnimations.forEach((anim, index) => {
-    if (anim?.mesh?.userData?.openingShuffle) {
-      return;
-    }
-    anim.delay = OPENING_SHUFFLE_ANIM_DURATION * 0.45 + index * OPENING_DEAL_STEP_DELAY;
-    anim.duration = OPENING_DEAL_ANIM_DURATION;
-  });
-  renderHands();
   let starter = 0,
     idx = -1,
     bestD = -1;
@@ -9548,6 +9554,14 @@ function startGame({ resetRace = true } = {}) {
     idx = 0;
   }
   const t = players[starter]?.hand?.splice(idx, 1)?.[0];
+  // The opening tile is already on the board. Exclude it from the deal so
+  // it never appears in the starter's hand or on a second trajectory.
+  const openingDraw = drawAnimations.findIndex(anim => anim.tile === t);
+  if (openingDraw >= 0) drawAnimations.splice(openingDraw, 1);
+  let dealt = 0;
+  for (const anim of drawAnimations) {
+    if (anim.opening) anim.delay = OPENING_SHUFFLE_ANIM_DURATION * .45 + dealt++ * OPENING_DEAL_STEP_DELAY;
+  }
   const firstTile = canonTile(t) || t;
   if (!firstTile || typeof firstTile.a !== 'number' || typeof firstTile.b !== 'number') {
     console.warn('Domino start hand invalid, rebuilding round.');
@@ -10027,11 +10041,11 @@ function applySelectedHighlight(mesh) {
 
 function clearMarkers() {
   if (markers.L) {
-    piecesG.remove(markers.L);
+    disposeDominoMesh(markers.L);
     markers.L = null;
   }
   if (markers.R) {
-    piecesG.remove(markers.R);
+    disposeDominoMesh(markers.R);
     markers.R = null;
   }
 }
@@ -10148,14 +10162,38 @@ function assignCameraLookPointerFromActivePointers(excludedPointerId = null) {
 function findPickRoot(o) {
   let n = o;
   while (n) {
-    if (n.userData && (n.userData.owner !== undefined || n.userData.marker))
+    if (n.userData && (n.userData.owner !== undefined || n.userData.side === -1 || n.userData.side === 1))
       return n;
     n = n.parent;
   }
   return o;
 }
+// A tap can occur in the same frame as a fresh rack or marker. Update
+// those transforms before hit testing, without tracing every pip on the board.
+function pickDominoTarget(ray, camera, pointer, handMeshes, markers, seat) {
+  const targets = [];
+  for (const mesh of handMeshes) {
+    if (mesh.visible && mesh.userData.owner === seat) targets.push(mesh);
+  }
+  if (markers.L?.visible) targets.push(markers.L);
+  if (markers.R?.visible) targets.push(markers.R);
+  for (const mesh of targets) mesh.updateWorldMatrix(true, true);
+  camera.updateWorldMatrix(true, false);
+  ray.setFromCamera(pointer, camera);
+  const hit = ray.intersectObjects(targets, true)[0];
+  return hit ? findPickRoot(hit.object) : null;
+}
+
 function humanPickTile(obj) {
   const tile = obj.userData.tile;
+  const { L, R } = validSidesFor(tile);
+  if (selectedTile === tile || (!L && !R)) {
+    selectedTile = null;
+    clearSelectedHighlight();
+    clearMarkers();
+    setStatus(L || R ? 'Select a tile' : 'Match either end of the chain');
+    return;
+  }
   selectedTile = tile;
   applySelectedHighlight(obj);
   showMarkersFor(tile);
@@ -10178,9 +10216,7 @@ renderer.domElement.addEventListener('pointerdown', (ev) => {
     cameraLookPointerState.lastX = ev.clientX;
     cameraLookPointerState.lastY = ev.clientY;
   }
-  if (gameFinished) {
-    return;
-  }
+  if (gameFinished || current !== human || hasPendingDominoAction()) return;
   updateRaycasterThreshold();
   if (ev.pointerType === 'touch' && activePointers.size > 1) {
     return;
@@ -10190,13 +10226,8 @@ renderer.domElement.addEventListener('pointerdown', (ev) => {
   const x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
   const y = -(((ev.clientY - rect.top) / rect.height) * 2 - 1);
   pointer.set(x, y);
-  raycaster.setFromCamera(pointer, camera);
-  const hits = raycaster.intersectObjects(piecesG.children, true);
-  if (!hits.length) return;
-  const hit = hits[0];
-  const obj = findPickRoot(hit.object);
-  const isHumanTurn = current === human;
-  if (!isHumanTurn) return;
+  const obj = pickDominoTarget(raycaster, camera, pointer, activeHandMeshes, markers, human);
+  if (!obj) return;
   if (obj.userData && obj.userData.owner === human) {
     humanPickTile(obj);
     return;
@@ -10334,7 +10365,7 @@ renderer.domElement.addEventListener('pointerleave', (ev) => {
 
 if (btnDraw) {
   btnDraw.addEventListener('click', () => {
-  if (current !== human || gameFinished) return;
+  if (current !== human || gameFinished || hasPendingDominoAction()) return;
   let drewTile = false;
   while (boneyard.length) {
     const startWorld = getBoneyardTopWorld();
@@ -10342,7 +10373,6 @@ if (btnDraw) {
     if (!t) break;
     players[human].hand.push(t);
     spawnDrawAnimation(startWorld, human);
-    runDominoCharacterAction(human, 'DRAW');
     drewTile = true;
     const canL = t.a === ends?.L?.v || t.b === ends?.L?.v;
     const canR = t.a === ends?.R?.v || t.b === ends?.R?.v;
@@ -10353,13 +10383,14 @@ if (btnDraw) {
   renderHands();
   if (drewTile) {
     SFX.drawTile();
+    refreshTurnControls();
     emitDominoOnlineState('draw');
   }
   });
 }
 if (btnPass) {
   btnPass.addEventListener('click', () => {
-  if (current === human && !gameFinished) {
+  if (current === human && !gameFinished && !hasPendingDominoAction()) {
     clearMarkers();
     selectedTile = null;
     SFX.pass();
@@ -10524,7 +10555,7 @@ async function bootstrapDominoRoyal() {
       connectDominoOnlineTable();
       if (human === 0) {
         startGame();
-        setControlEnabled(true);
+        refreshTurnControls();
       } else {
         players = Array.from({ length: N }, (_, i) => ({ id: i, hand: [] }));
         refreshSeatAvatars();
@@ -10532,11 +10563,11 @@ async function bootstrapDominoRoyal() {
         renderHands();
         renderChain();
         setStatus('Waiting for host sync…');
-        setControlEnabled(true);
+        refreshTurnControls();
       }
     } else {
       startGame();
-      setControlEnabled(true);
+      refreshTurnControls();
     }
   } catch (error) {
     console.error('Domino Royal failed to start', error);
@@ -10595,6 +10626,7 @@ function scheduleCpuPlay(delay = CPU_PLAY_DELAY) {
 }
 
 function scheduleTurnAdvanceAfterPlacement(segment, delayMs = TURN_ADVANCE_AFTER_PLACEMENT_MS) {
+  setControlEnabled(false);
   queueDominoCameraFocus(segment);
   if (pendingTurnAdvanceTimeout) {
     clearTimeout(pendingTurnAdvanceTimeout);
@@ -10731,6 +10763,7 @@ function checkForBlockedGame() {
 }
 
 function updateInteractivity() {
+  refreshTurnControls();
   if (gameFinished) {
     renderHands();
     renderChain();
@@ -10770,6 +10803,10 @@ function nextTurn() {
   }
 }
 function cpuPlay() {
+  if (drawAnimations.length || placementAnimations.length) {
+    scheduleCpuPlay(90);
+    return;
+  }
   if (gameFinished) {
     return;
   }
@@ -11041,6 +11078,7 @@ function schedulePassTurnAdvance(
   playerIndex = current,
   delayMs = PASS_TURN_ADVANCE_DELAY_MS
 ) {
+  setControlEnabled(false);
   runDominoCharacterAction(playerIndex, 'PASS');
   showPassBubble(playerIndex);
   if (pendingTurnAdvanceTimeout) {
@@ -11268,43 +11306,53 @@ console.assert(
 })();
 (() => {
   const m = makeDomino(6, 6, { flat: true, faceUp: true });
-  const anyRing = m.children.some((ch) => ch.geometry?.type === 'RingGeometry');
-  console.assert(anyRing, 'perimeter/pip rings exist (flat)');
+  let rings = 0;
+  m.traverse(child => { if (child.geometry?.type === 'RingGeometry') rings++; });
+  console.assert(rings === 12, 'double six has twelve pip rings');
+  disposeDominoMesh(m);
 })();
 (() => {
   const m = makeDomino(3, 4, { flat: false, faceUp: true });
-  const pipCount = m.children.reduce(
-    (n, ch) => n + (ch.geometry?.type === 'SphereGeometry' ? 1 : 0),
-    0
-  );
-  console.assert(pipCount > 0, 'pips exist');
+  let pipCount = 0;
+  m.traverse(child => { if (child.geometry?.type === 'SphereGeometry') pipCount++; });
+  console.assert(pipCount === 7, 'three-four has seven pips');
+  disposeDominoMesh(m);
 })();
 
 function updateDrawAnimations(now) {
+  if (!drawAnimations.length) return;
   const timestamp = Number.isFinite(now) ? now : performance.now();
   for (let i = drawAnimations.length - 1; i >= 0; i--) {
     const anim = drawAnimations[i];
-    const delay = anim.delay || 0;
-    const elapsed = timestamp - anim.startTime - delay;
-    if (elapsed < 0) {
+    const elapsed = timestamp - anim.startTime - (anim.delay || 0);
+    if (elapsed < 0) continue;
+    const t = Math.min(1, elapsed / anim.duration);
+    const mesh = anim.tile ? anim.tile.mesh : anim.mesh;
+    if (!mesh || !anim.end) {
+      drawAnimations.splice(i, 1);
       continue;
     }
-    const t = Math.min(1, elapsed / (anim.duration || DRAW_ANIM_DURATION));
-    const ease = 1 - Math.pow(1 - t, 3);
-    const pos = anim.start.clone();
-    pos.lerp(anim.end, ease);
-    if (anim.arc) {
-      pos.y += Math.sin(Math.PI * ease) * anim.arc;
-    }
-    anim.mesh.position.copy(pos);
-    if (anim.endScale && anim.startScale) {
-      anim.mesh.scale.copy(anim.startScale.clone().lerp(anim.endScale, ease));
+    mesh.visible = true;
+    const ease = THREE.MathUtils.smoothstep(t, 0, 1);
+    mesh.position.lerpVectors(anim.start, anim.end, ease);
+    mesh.position.y += Math.sin(ease * Math.PI) * anim.arc;
+    if (anim.tile) {
+      // One physical tile travels all the way into its final hand slot.
+      // Opponent racks are still built without pips, even during the turn.
+      const turn = THREE.MathUtils.smoothstep(t, .28, .93);
+      mesh.quaternion.slerpQuaternions(anim.startQuat, anim.endQuat, turn);
+      mesh.scale.set(DOMINO_WIDTH, DOMINO_LENGTH / 2, DOMINO_WIDTH).lerp(anim.endScale, ease);
+      if (!anim.opening && !anim.received && t >= .36 && t < 1 && seatedPlayers) {
+        anim.received = true;
+        seatedPlayers.receive(anim.seatIndex, anim.end, anim.startTime + anim.delay, anim.duration);
+      }
     }
     if (t >= 1) {
-      disposeDominoMesh(anim.mesh);
+      if (!anim.tile) disposeDominoMesh(anim.mesh);
       drawAnimations.splice(i, 1);
     }
   }
+  if (!drawAnimations.length) refreshTurnControls();
 }
 
 function smoothPlacementStep(edge0, edge1, value) {
@@ -11382,6 +11430,7 @@ function updatePlacementAnimations(now) {
       disposeDominoMesh(anim.mesh);
       placementAnimations.splice(i, 1);
       renderChain();
+      refreshTurnControls();
     }
   }
 }
