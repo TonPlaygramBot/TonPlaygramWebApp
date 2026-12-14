@@ -1,7 +1,7 @@
 import type { Car, Player, Point } from '../shared/engine.mjs';
 export type Stop = Point & { id:string; name:string };
 export type DispatchKind='local'|'priority';
-export type CircuitId='avenue'|'market'|'crosscity';
+export type CircuitId='avenue'|'market'|'crosscity'|'eastside'|'northwest'|'south';
 type Job={stops:string[];stage:number;time:number;condition:number};
 export type CircuitJob=Job&{kind:'circuit';circuit:CircuitId;splits:number[]};
 export type StandardJob=Job&{kind:DispatchKind;reversed:boolean;network?:boolean};
@@ -50,4 +50,4 @@ export class DistrictDispatch {
   tick(dt:number,player:Player,car?:Car):void;
   visit(id:string,player:Player,elapsed?:number):string;
 }
-export type DispatchCommand=DispatchKind|'cancel'|'swap'|'track'|`circuit:${CircuitId}`|`next:${string}`;
+export type DispatchCommand=DispatchKind|'cancel'|'swap'|'track'|`express:${CircuitId}`|`circuit:${CircuitId}`|`next:${string}`;

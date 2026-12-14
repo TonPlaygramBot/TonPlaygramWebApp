@@ -33,10 +33,10 @@ function faceStop(sim) {
   assert.fail('No clear handoff at '+point.name);
 }
 
-test('13 stops have a clear standing spot, a walking route and a nearby collection',()=>{
+test('27 stops have a clear standing spot, a walking route and a nearby collection',()=>{
   const sim=new StreetSimulation(simState());
   const walk=buildMapGraph(WORLD,'walk');
-  assert.equal(DISPATCH_STOPS.length,13);
+  assert.equal(DISPATCH_STOPS.length,27);
   for (const stop of DISPATCH_STOPS) {
     const y=sim.world.surface(stop.x,stop.z)+.08;
     assert.ok(Math.abs(y-groundHeight(stop.x,stop.z))<.5,stop.name+" must be at street level");

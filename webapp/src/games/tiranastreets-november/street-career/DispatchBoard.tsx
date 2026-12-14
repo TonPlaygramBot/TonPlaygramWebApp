@@ -6,6 +6,7 @@ import {
 } from './districtDispatch.mjs';
 import {formatRouteDistance as metres, navigationGuidance} from '../map/navigationGuidance.mjs';
 import './dispatch.css';
+import { DISTRICT_CIRCUITS } from './districtCircuits.mjs';
 
 import {CircuitItinerary,CircuitOffers,CircuitProgress,CircuitReceipt,clock,medal} from './CircuitJournal';
 
@@ -86,7 +87,7 @@ export function DispatchBoard({board,player,onSelect}:{
       </details>}
       <div className="tsc-courier-jobs" role="group" aria-label="Courier jobs">
         <button type="button" aria-pressed={!circuits} onClick={()=>setCircuits(false)}>Nearby</button>
-        <button type="button" aria-pressed={circuits} onClick={()=>setCircuits(true)}>City circuits <b>{Object.keys(data.records).length}/3</b></button>
+        <button type="button" aria-pressed={circuits} onClick={()=>setCircuits(true)}>City circuits <b>{Object.keys(data.records).length}/{DISTRICT_CIRCUITS.length}</b></button>
       </div>
       {circuits?<CircuitOffers data={data} select={select}/>:<div className="tsc-shift-offers">{dispatchOffers(data,player).map(offer=>
         <button type="button" key={offer.kind} onClick={()=>select(offer.kind)}>

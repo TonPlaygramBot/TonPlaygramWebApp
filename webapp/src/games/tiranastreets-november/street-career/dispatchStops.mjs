@@ -13,5 +13,20 @@ export const DISPATCH_STOPS = Object.freeze([
   stop('east','Lana Lindore',812.99,715.82),
   stop('kavaja','Rruga e Kavajës',-670.22,128.47),
   stop('zogu','Zogu I',-98.25,-622.86),
-  stop('center','Qendër',7.36,177.09)
+  stop('center','Qendër',7.36,177.09),
+  // Street-level game handoffs near the mapped shopping frontages.
+  stop('todi','Todi Shkurti',1507.85,425.94),
+  stop('petro','Petro Nini Luarasi',796.14,230),
+  stop('ali','Ali Demi',1583.98,-192.97),
+  stop('xhani','Fatos Xhani',2103.13,-404.6),
+  stop('bosko','Don Bosko',-1299.79,-1358.83),
+  stop('durres','Rruga e Durrësit',-470.31,-275.17),
+  stop('vokshi','Asim Vokshi',-327.75,-918.59),
+  stop('komuna','Komuna e Parisit',-776.44,790.5),
+  stop('medar','Medar Shtylla',-1043.61,1323.65),
+  stop('kristo','Kristo Luarasi',-535.16,1713.47),
+  stop('sami','Sami Frashëri',-366.78,1021.5),
+  stop('myslym','Myslym Shyri',-727.65,331.97),
+  stop('kavajaW','Kavaja · perëndim',-1363.44,268.81),
+  stop('agon','Agon Caffe',-1111.21,-850.1)
 ]);

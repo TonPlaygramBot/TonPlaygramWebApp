@@ -210,3 +210,34 @@ test('City circuits turn the selected address into the new active route and reta
     expect(container.querySelectorAll('.tsc-shift-offers button')).toHaveLength(2);
   } finally {act(()=>root.unmount());}
 });
+
+test('previews the express street order, resets the choice when changing district and starts that route',()=>{
+  const container=document.createElement('div'),root=createRoot(container);
+  const board=new DistrictDispatch(),player={x:0,z:0,cash:0,health:100};
+  const draw=()=>act(()=>root.render(<DispatchBoard board={board} player={player}
+    onSelect={choice=>board.start(choice,player)}/>));
+  const click=text=>act(()=>[...container.querySelectorAll('button')].find(b=>b.textContent.includes(text)).click());
+  const path=()=>container.querySelector('svg[role=img] polyline').getAttribute('points');
+  try {
+    draw();click('City circuits');
+    expect(container.querySelectorAll('[aria-label="Choose a district circuit"] button')).toHaveLength(6);
+    click('Don Bosko');
+    const shortest=path();
+    expect(container.textContent).toContain('At risk');
+    click('Express first');
+    expect(path()).not.toBe(shortest);
+    expect(container.textContent).toContain('Return at risk');
+    expect(container.textContent).toContain('spare');
+    expect(container.querySelector('.tsc-circuit-line').textContent).toContain('Agon Caffe → Asim Vokshi');
+    click('Njësia 2');
+    expect(container.textContent).not.toContain('Return at risk');
+    expect(container.textContent).toContain('4,114 m');
+    expect(container.textContent).toContain('4,137 m');
+    expect(container.querySelector('[aria-label="Delivery order"] [aria-pressed="true"]').textContent).toContain('Shortest trip');
+    expect(board.active).toBeNull();
+    click('Express first');click('Start circuit');draw();
+    expect(board.active.stops[1]).toBe('xhani');
+    expect(board.target.id).toBe('todi');
+    expect(container.textContent).toContain('from Todi Shkurti');
+  } finally {act(()=>root.unmount());}
+});
