@@ -9,6 +9,7 @@ import {appendWindowFront} from './yardScreens';
 import {createYardGarden} from './yardGarden';
 import {appendGateArbour} from './gateArbour';
 import {paintYard} from './YardArt';
+import {yardGateGeometry} from './yardGateArt';
 import {RESIDENTIAL_YARD_ROWS} from './residentialYardData.mjs';
 
 type YardHouse = HouseShell & YardBuilding;
@@ -18,13 +19,37 @@ type Block = {x:number;z:number;rows:Row[]};
 type Loaded = {block:Block; near:boolean; mesh:T.InstancedMesh|null};
 const streamLimit = 2;
 const stride = 9;
+const leafWidth = 1.05;
+type Box = Parameters<typeof paintYard>[2];
+
+// Linear multipliers on the original dark iron. Both leaves use one seeded
+// grey, weathered teal or oxblood enamel in the near and distant meshes.
+const gatePaint = [
+  new T.Color(1.25,.93,.86),
+  new T.Color(.68,1.17,1.32),
+  new T.Color(2.25,.54,.47)
+];
+
+function gateMaterial(){
+  const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.68,metalness:.14});
+  material.customProgramCacheKey=()=>'tirana-folded-gate-v1';
+  material.onBeforeCompile=shader=>{
+    // Three has already multiplied by instanceColor. Restore the original
+    // vertex colours on the stone pier, rain cap and brass hardware.
+    shader.vertexShader='attribute float enamel;\n'+shader.vertexShader.replace(
+      '#include <color_vertex>',
+      '#include <color_vertex>\n vColor.xyz=mix(color.xyz,vColor.xyz,enamel);'
+    );
+  };
+  return material;
+}
 
 // Treat all sides as one object. Streaming by each edge's midpoint made
 // the front gate change detail before the adjoining return walls.
-function indexYards(rows: readonly Row[]) {
+function indexYards(rows: readonly Row[], extraRows:readonly Row[]) {
   const blocks = new Map<string,Block>();
   const homes = new Map<number,Block>();
-  for (const row of rows) {
+  for (const source of [rows,extraRows]) for (const row of source) {
     const [ax,az,bx,bz,,,,seed] = row;
     let block = homes.get(seed);
     if (!block) {
@@ -57,6 +82,50 @@ function cutsTrack([ax,az,bx,bz,,,gate,,dx=0,dz=0]:Row, excluded:Exclusion) {
   return false;
 }
 
+// CityRelief lifts each vertex after instancing. Subdivide long horizontal
+// plinths and rails so their ends follow the same grade as the intervening
+// uprights without adding duplicate decorative posts at artificial seams.
+function onGrade(box:Box):Box {
+  return (x,y,z,w,h,d,yaw,color,roll=0)=>{
+    if (w<=3 || roll) return box(x,y,z,w,h,d,yaw,color,roll);
+    const n=Math.ceil(w/3), step=w/n;
+    const ux=Math.cos(yaw), uz=-Math.sin(yaw);
+    for(let i=0;i<n;i++){
+      const along=(i+.5)*step-w*.5;
+      box(x+ux*along,y,z+uz*along,step,h,d,yaw,color);
+    }
+  };
+}
+
+// Compact entrances have no inward swing room. Each folded leaf sits
+// entirely on its own flank, with the pier facing the clear opening.
+function paintBoundary(row:Row, near:boolean, box:Box, gates:Row[]) {
+  const [ax,az,bx,bz,height,style,gap,seed]=row;
+  if (!gap) return paintYard(row,near,box);
+  const length=Math.hypot(bx-ax,bz-az);
+  const flank=(length-gap)/2;
+  if (!(gap>0 && flank>=leafWidth && height>=.8 && Number.isFinite(length+height+seed))) return;
+  gates.push(row);
+  // Let the end post of the painted wall meet the iron stile. The short
+  // gate-only rows reserve the full span for the folded panels.
+  const run=flank-leafWidth+.027;
+  if(run<.7){
+    // The masonry between the existing corner and the folded leaf can
+    // be too narrow for a regular panel. Keep the cut stone on its flank.
+    if(run<.08)return;
+    const t=run*.5/length,yaw=Math.atan2(az-bz,bx-ax);
+    for(const u of [t,1-t]){
+      const x=ax+u*(bx-ax),z=az+u*(bz-az);
+      box(x,(height-.07)/2,z,run,height-.07,.23,yaw,0xe5d3b8);
+      box(x,height-.035,z,run,.07,.261,yaw,0xbfa989);
+    }
+    return;
+  }
+  const dx=(bx-ax)*run/length, dz=(bz-az)*run/length;
+  paintYard([ax,az,ax+dx,az+dz,height,style,0,seed],near,box);
+  paintYard([bx-dx,bz-dz,bx,bz,height,style,0,seed],near,box);
+}
+
 function distance(block:Block,x:number,z:number) {
   return Math.hypot(Math.max(block.x-x,0,x-block.x-WALL_CELL), Math.max(block.z-z,0,z-block.z-WALL_CELL));
 }
@@ -68,6 +137,8 @@ export class ResidentialYards {
   private readonly material = yardMaterial();
   private readonly roof = terracotta();
   private readonly shrubs = new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.94});
+  private readonly gateUnits=new Map<boolean,T.BufferGeometry>();
+  private readonly gateFinish=gateMaterial();
   private readonly homes = new Map<number,YardHouse>();
   private readonly loaded = new Map<string,Loaded>();
   private readonly cells:ReturnType<typeof indexYards>;
@@ -81,14 +152,45 @@ export class ResidentialYards {
   private battery = false;
 
   constructor(private readonly excluded?:Exclusion, rows:readonly Row[]=RESIDENTIAL_YARD_ROWS,
-    buildings:readonly YardHouse[]=[]) {
-    this.cells = indexYards(rows);
+    buildings:readonly YardHouse[]=[], extraRows:readonly Row[]=[]) {
+    this.cells = indexYards(rows,extraRows);
     const wanted=new Set(rows.filter(r=>r[6]).map(r=>r[7]));
     for (const house of buildings) {
       const seed=hash(house.id);
       if (wanted.has(seed)) this.homes.set(seed,house);
     }
     this.group.name = 'Tirana:residential-yards';
+  }
+
+  private gateBatch(gates:Row[],block:Block,near:boolean) {
+    let unit=this.gateUnits.get(near);
+    if(!unit){
+      unit=yardGateGeometry(near);
+      this.gateUnits.set(near,unit);
+    }
+    const mesh=new T.InstancedMesh(unit,this.gateFinish,gates.length*2);
+    const probe=this.probe;
+    let index=0;
+    for(const [ax,az,bx,bz,height,,gap,seed] of gates){
+      const colour=gatePaint[seed%gatePaint.length];
+      const length=Math.hypot(bx-ax,bz-az);
+      const factor=(gap+leafWidth)*.5/length;
+      const yaw=Math.atan2(az-bz,bx-ax);
+      probe.scale.set(leafWidth,height+.15,.30);
+      for(const sign of [-1,1]){
+        const x=(ax+bx)*.5+sign*(bx-ax)*factor;
+        const z=(az+bz)*.5+sign*(bz-az)*factor;
+        probe.position.set(x-block.x,groundHeight(x,z),z-block.z);
+        probe.rotation.set(0,sign<0?yaw:yaw+Math.PI,0);
+        probe.updateMatrix();
+        mesh.setColorAt(index,colour);
+        mesh.setMatrixAt(index++,probe.matrix);
+      }
+    }
+    mesh.name=near?'Oborret:gates:near':'Oborret:gates:far';
+    mesh.receiveShadow=true;
+    mesh.computeBoundingSphere();
+    return mesh;
   }
 
   private load(block:Block,near:boolean) {
@@ -98,10 +200,16 @@ export class ResidentialYards {
       parts.push(x,y,z,w,h,d,yaw,color,roll);
     };
     const sites:RoofSite[]=[];
+    const gates:Row[]=[];
+    const boundaryBox=onGrade(box);
     // The fabric and shutters share the near garden's double-sided vertex
     // colour batch. One material, even when the plot has no shrubs.
     const detail:number[]=[], colours:number[]=[];
     for (const row of block.rows) {
+      if (row[10]===1) {
+        paintBoundary(row,near,boundaryBox,gates);
+        continue;
+      }
       paintYard(row,near,box);
       if (!row[6]) continue;
       const house=this.homes.get(row[7]);
@@ -122,7 +230,14 @@ export class ResidentialYards {
         box((ax+bx)*.5+dx*t,.018,(az+bz)*.5+dz*t,1.04,.052,run/n-.012,yaw,tint);
       }
     }
-    if (!parts.length) return null;
+    const entrances=gates.length?this.gateBatch(gates,block,near):null;
+    if (!parts.length) {
+      if (entrances) {
+        entrances.position.set(block.x,0,block.z);
+        this.group.add(entrances);
+      }
+      return entrances;
+    }
     const mesh = new T.InstancedMesh(this.geometry,this.material,parts.length/stride);
     const probe = this.probe;
     for (let i=0;i<parts.length;i+=stride) {
@@ -134,6 +249,7 @@ export class ResidentialYards {
       mesh.setMatrixAt(i/stride,probe.matrix);
       mesh.setColorAt(i/stride,this.tint.setHex(parts[i+7]));
     }
+    if(entrances)mesh.add(entrances);
     mesh.name = near ? 'Oborret:near' : 'Oborret:far';
     mesh.position.set(block.x,0,block.z);
     mesh.receiveShadow = true;
@@ -148,7 +264,7 @@ export class ResidentialYards {
       mesh.add(tiles);
     }
     if (near && sites.length) {
-      const plants=createYardGarden(block.rows,block.x,block.z,detail,colours);
+      const plants=createYardGarden(block.rows.filter(r=>r[10]!==1),block.x,block.z,detail,colours);
       if (plants) {
         const garden=new T.Mesh(plants,this.shrubs);
         garden.name='Tirana:yard-garden';
@@ -171,7 +287,11 @@ export class ResidentialYards {
   private release(cell:Loaded) {
     if (!cell.mesh) return;
     cell.mesh.removeFromParent();
-    for (const child of cell.mesh.children) if (child instanceof T.Mesh) child.geometry.dispose();
+    for (const child of cell.mesh.children) {
+      // Gate geometry is shared by every cell at this level of detail.
+      if (child instanceof T.InstancedMesh) child.dispose();
+      else if (child instanceof T.Mesh) child.geometry.dispose();
+    }
     cell.mesh.clear();
     cell.mesh.dispose();
     cell.mesh = null;
@@ -228,6 +348,9 @@ export class ResidentialYards {
     this.roof.map?.dispose();
     this.roof.dispose();
     this.shrubs.dispose();
+    for(const unit of this.gateUnits.values())unit.dispose();
+    this.gateUnits.clear();
+    this.gateFinish.dispose();
     this.group.removeFromParent();
   }
 
