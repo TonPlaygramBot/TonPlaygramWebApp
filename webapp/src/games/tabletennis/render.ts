@@ -6,7 +6,7 @@ import { loadCharacter } from './assetLoader';
 import { buildArena, FRONT_ROW_RADIUS } from './arena';
 import { installTonPlayGramArena } from '../shared/tonPlayGramArena.js';
 import { CHARACTERS } from './options';
-import { MatchState, Seat, side, clamp, HALF_LENGTH, HALF_WIDTH } from './engine';
+import { MatchState, Seat, side, clamp, HALF_LENGTH, HALF_WIDTH, queuedReturn } from './engine';
 import { RADIUS, type ReturnLab } from './returnLab';
 import { drillTarget } from './career';
 import {
@@ -439,7 +439,9 @@ export class TableTennisRenderer {
     this.target.visible = Boolean(
       playing && practice?.drill.kind === 'target' && s.phase !== 'over'
     );
-    const landing = lab?.landing;
+    // Use the existing court-space dot for a placed return; it follows
+    // the local end change and disappears at contact. Preserve lab grading.
+    const landing = lab ? lab.landing : playing && queuedReturn(s, seat)?.target;
     this.landing.visible = Boolean(landing);
     if (landing) this.landing.position.set(landing.x, .768, landing.z);
     if (playing && lab && !lab.menu) {

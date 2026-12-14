@@ -135,9 +135,10 @@ export function buildStreetModel(site,type){
  const pole=(x,y,z,h,r=.035,color=C.metal)=>parts.push({shape:'cylinder',color,p:[x,y+h/2,z],s:[r,h,r]});
  const sign=(text,x,y,z,w,h,bg='#263b39',fg='#fff6dd',yaw=0)=>signs.push({text,p:[x,y,z],s:[w,h,1],bg,fg,yaw});
  const bench=(x,z,width=1.7)=>{
-  for(let i=0;i<4;i++)box(C.wood,x,.49,z+i*.105,width,.065,.075);
-  for(let i=0;i<3;i++)box(C.wood,x,.74+i*.13,z-.065,width,.085,.055);
-  for(const side of [-1,1]){pole(x+side*width*.36,.05,z+.18,.4,.045);pole(x+side*width*.36,.1,z-.06,.99,.035);}
+  const lift=site.shelter?.07:0;
+  for(let i=0;i<4;i++)box(C.wood,x,.49+lift,z+i*.105,width,.065,.075);
+  for(let i=0;i<3;i++)box(C.wood,x,.74+lift+i*.13,z-.065,width,.085,.055);
+  for(const side of [-1,1]){pole(x+side*width*.36,.05,z+.18,.41+lift,.045);pole(x+side*width*.36,.1,z-.06,.99+lift,.035);}
  };
  if(type==='storefront'&&site.visualStyle==='petro-one-reviewed'){
   // Photo-informed glass and a plum fascia only; no awning, interior or sidewalk props.
@@ -408,8 +409,11 @@ export function buildStreetModel(site,type){
    for(let i=tradeStart;i<parts.length;i++)parts[i].barberFallback=true;
   }
   if(site.kind==='bakery'||site.shop==='bakery'){
-   box(C.wood,0,.70,.15,w*.7,.08,.20);
-   for(let j=0;j<5;j++)box(0xb88b4c,-w*.29+j*w*.14,.85,.19,.19,.14,.08);
+   // The neighbourhood kit has four counter units in the left bay.
+   // Keep its shelf on their rim, out of the adjoining glass door.
+   const kit=type==='store-detail',x=kit?-w*.18:-w*.17,y=kit?1.10:.70,z=kit?.31:.15;
+   box(C.wood,x,y,z,w*.48,.08,kit?.32:.20);
+   for(let j=-2;j<=2;j++)box(0xb88b4c,x+j*w*.094,y+.11,z+.04,Math.min(.19,w*.08),.14,.08);
   }
   if(site.kind==='fast_food'){
    box(0x272e2d,w*.29,1.8,.27,Math.min(.75,w*.23),.90,.09);

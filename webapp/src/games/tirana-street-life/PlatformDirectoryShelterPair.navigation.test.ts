@@ -98,6 +98,16 @@ it('binds both physical panels to their own half of one shared atlas, including 
       const inverse=new Matrix4().makeRotationY(site.yaw).setPosition(site.x,groundHeight(site.x,site.z)+.12,site.z).invert();
       for(const battery of [false,true]){
         layer.update(++seconds,site,battery,true);
+        const seat=layer.seats.find(a=>site.id==='node/'+a.id);
+        expect(Boolean(seat)).toBe(Boolean(site.bench));
+        if(seat){
+          // Seat origin must match the slat tops, inside the rear glazing.
+          const centre=new Matrix4().makeTranslation(seat.x,seat.y,seat.z).premultiply(inverse);
+          expect(centre.elements[12]).toBeCloseTo(0);
+          expect(centre.elements[13]).toBeCloseTo(.5925);
+          expect(centre.elements[14]).toBeCloseTo(-.84);
+          expect(seat.yaw).toBe(site.yaw);
+        }
         const [x,y,z]=board!.p;
         let left=-1,right=-1;
         for(let i=0;i<mesh.count;i++){

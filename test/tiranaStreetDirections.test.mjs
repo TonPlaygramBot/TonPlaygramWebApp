@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as career from '../webapp/src/games/tiranastreets-november/map/mapCore.mjs';
 import * as city from '../webapp/src/games/tiranastreets/map/mapCore.mjs';
 import {navigationGuidance as guide} from '../webapp/src/games/tiranastreets-november/map/navigationGuidance.mjs';
-import {navigationGuidance as cityGuide} from '../webapp/src/games/tiranastreets/map/navigationGuidance.mjs';
+import {navigationGuidance as cityGuide, mapDirections} from '../webapp/src/games/tiranastreets/map/navigationGuidance.mjs';
 import {nearestAccess} from '../webapp/src/games/tiranastreets/map/routeAccess.mjs';
 
 const road = (a,b,extra={})=>({a,b,...extra});
@@ -83,4 +83,49 @@ test('the index is reused and only nearby segments are inspected on repeated wal
   counts.length=0;
   assert.equal(nearestAccess(graph,point(202,50),55).edge,5);
   assert.ok(counts.length>0 && counts.length<10);
+});
+
+
+test('preview and live directions share the route projection, including the gap before the first turn',()=>{
+  const route=[point(0,0),point(0,100),point(70,100),point(70,50)];
+  const pin=point(82,50);
+  for(const mode of ['walk','drive']){
+    for(const player of [point(10,20),point(50,30),point(10,100),point(70,50)]){
+      const {steps,guidance}=mapDirections(route,player,pin,mode);
+      assert.deepEqual(guidance,guide(route,player,pin,mode));
+      assert.equal(steps.at(-1).distance,guidance.remaining);
+      assert.deepEqual(steps.at(-1).point,pin);
+      for(let i=1;i<steps.length;i++)assert.ok(steps[i].distance>steps[i-1].distance);
+      if(guidance.direction!=='destination'){
+        assert.equal(steps[0].direction,guidance.direction);
+        assert.equal(steps[0].distance,guidance.nextDistance);
+      }
+    }
+  }
+  const {steps}=mapDirections(route,point(10,20),pin,'drive');
+  assert.deepEqual(steps.map(s=>s.distance),[90,160,210,222]);
+  assert.deepEqual(steps.map(s=>s.point),[...route.slice(1),pin]);
+  assert.deepEqual(steps.map(s=>s.instruction),['Turn left','Turn left','Park, then walk','Destination']);
+});
+
+test('skip short bends after arrival while still warning about turns on a nearby parallel street',()=>{
+  const end=point(50,0),player=point(0,0);
+  const route=[player,point(48,0),point(48,2),point(50,2),end];
+  const {steps,guidance}=mapDirections(route,player,end);
+  assert.equal(guidance.direction,'straight');
+  assert.deepEqual(steps.map(s=>s.point),[end]);
+  const loop=[player,point(48,0),point(48,100),point(50,100),end];
+  const preview=mapDirections(loop,player,end);
+  assert.equal(preview.guidance.direction,'right');
+  assert.equal(preview.steps.length,4);
+  assert.deepEqual(preview.steps[0].point,loop[1]);
+});
+
+test('single-point access, arrival and invalid routes produce no phantom turns',()=>{
+  const pin=point(12,0),origin=point(0,0);
+  const approach=mapDirections([origin],point(4,0),pin);
+  assert.deepEqual(approach.steps,[{point:pin,direction:'destination',instruction:'Destination',distance:8}]);
+  assert.deepEqual(mapDirections([origin],point(10,0),pin).steps,[]);
+  assert.deepEqual(mapDirections([point(NaN,0)],origin,pin).steps,[]);
+  assert.deepEqual(mapDirections([],origin,null),{guidance:null,steps:[]});
 });

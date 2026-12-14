@@ -16,7 +16,7 @@ import {NEIGHBOURHOOD} from '../../tirana-neighbourhood/data.mjs';
 import type {State,Point} from '../shared/engine.mjs';
 import {inBounds, readFavorites, writeFavorites, MAX_FAVORITES} from './mapCore.mjs';
 import './map.css';
-import {NavigationGuidance} from './NavigationGuidance';
+import {NavigationGuidance,PreviewMarker} from './NavigationGuidance';
 import {cityEconomySites} from '../street-career/cityEconomyCatalog.mjs';
 import {nearbyServices,formatRouteDistance} from './navigationGuidance.mjs';
 import {SatelliteLayer, SatelliteCredit} from './SatelliteLayer';
@@ -79,7 +79,7 @@ function ExplorerMap(props:Props) {
   const {player,destination,onDestination}=props;
   const [layer,setLayer]=useState<'map'|'satellite'|'relief'>('map'),[imageryError,setImageryError]=useState(false);
   const [serviceFilter,setServiceFilter]=useState('all');
-  const {view,width,svg,zoom,fit,showRoute,returnToPlayer,selectPoint,centrePlayer,finish,events}=useMapViewport(ATLAS_BOUNDS,props);
+  const {preview,view,width,svg,zoom,fit,showRoute,returnToPlayer,selectPoint,centrePlayer,finish,events}=useMapViewport(ATLAS_BOUNDS,props);
   const [selected,setSelected]=useState<Place|null>(destination||null),[tab,setTab]=useState('places');
   const [favorites,setFavorites]=useState<Place[]>(()=>readFavorites(storage(),WORLD)),[saveMessage,setSaveMessage]=useState('');
   const basePlaces=useMemo<Place[]>(()=>{
@@ -105,7 +105,7 @@ function ExplorerMap(props:Props) {
   const pinFilter=tab==='nearby'?serviceFilter:'all';
   const retail=useShopAtlas(WORLD,places,favorites,tab,view,width,WORLD.landmarks,player,selected);
   // A fitted trip prioritises the route. The Nearby tab always restores services.
-  const focusRoute=returnToPlayer&&tab!=='nearby';
+  const focusRoute=(returnToPlayer||!!preview.step)&&tab!=='nearby';
   const cashPins=useMemo(()=>focusRoute?[]:bankPins(view,view.w/width,pinFilter),[view,width,pinFilter,focusRoute]);
   const pins=useMemo(()=>{
     const visible=retail.group?retail.pins:cashPins;
@@ -144,7 +144,7 @@ function ExplorerMap(props:Props) {
   const scale=view.w/width;
   const clearRoute=()=>onDestination?.(null);
   return <div className="ts-explorer-map">
-    <NavigationGuidance route={props.route} player={player} destination={destination} onClear={onDestination?clearRoute:undefined}/>
+    <NavigationGuidance preview={preview} roads={visibleRoads} route={props.route} player={player} destination={destination} onClear={onDestination?clearRoute:undefined}/>
     <AtlasSearch key={tab+retail.group+(retail.group==='Buses'?retail.line:'')} group={retail.group} index={tab==='favorites'||retail.group?null:streets}
       list={tab==='favorites'?retail.saved:retail.search}
       anchor={player??{x:view.x+view.w/2,z:view.z+view.h/2}} select={select}/>
@@ -165,13 +165,14 @@ function ExplorerMap(props:Props) {
         {layer==='relief'&&<TerrainMap/>}
         {layer==='satellite'&&!imageryError&&<SatelliteLayer view={view} width={width} onError={()=>setImageryError(true)}/>}
         <AtlasStreets index={streets} roads={visibleRoads} view={view} width={width} selected={activeStreet}
-          landmarks={WORLD.landmarks} pins={obstacles} player={player} marker={selected} route={props.route}/>
+          landmarks={WORLD.landmarks} pins={obstacles} player={player} marker={preview.step?.point??selected} route={props.route}/>
         {WORLD.landmarks.map(p=><g key={p.id}><circle cx={p.x} cy={p.z} r={4*scale} fill="#f49268"/><title>{p.name}</title></g>)}
         {favorites.filter(p=>inBounds(p,ATLAS_BOUNDS)).map(p=><text key={p.id} x={p.x} y={p.z} textAnchor="middle" fontSize={17*scale} fill="#ffe19b">★</text>)}
         {!retail.group&&<BankPins pins={cashPins} scale={scale} filter={pinFilter}/>}
         {(retail.group||retail.activePin)&&<ShopPins pins={retail.pins} selected={retail.activePin} scale={scale}/>}
         <Markers {...props} scale={scale}/>
         {selected&&inBounds(selected,ATLAS_BOUNDS)&&<circle cx={selected.x} cy={selected.z} r={11*scale} fill="none" stroke="#fff" strokeWidth={2*scale}/>}
+        {preview.step&&<PreviewMarker step={preview.step} scale={scale}/>}
       </svg>
       <span className="ts-map-compass" aria-label="North is up">↑ N</span>
       <div className="ts-map-zoom"><button onClick={()=>zoom(1.5)} aria-label="Zoom in">+</button><button onClick={()=>zoom(1/1.5)} aria-label="Zoom out">−</button><button onClick={centrePlayer} disabled={!player} aria-label="Centre on player" title="Return to street scale">◎</button><button onClick={()=>fit(WORLD.bounds)} aria-label="Show whole city">▣</button></div>

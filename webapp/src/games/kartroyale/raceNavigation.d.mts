@@ -1,7 +1,7 @@
 import type {Frame} from './renderer';
 import type {Racer,Track} from './simulation.mjs';
 export type RouteCue={
-  kind:'corner'|'wrong'|'off'|'gate'|'sector'|'fork'|'finish';
+  kind:'corner'|'wrong'|'off'|'gate'|'sector'|'fork'|'finish'|'rejoin';
   label:string;metres?:number;direction?:'left'|'right';lift?:boolean;rotation?:number;
 };
 export function circuitNotes(track:Track):{turns:{at:number;change:number}[];gates:number[]};

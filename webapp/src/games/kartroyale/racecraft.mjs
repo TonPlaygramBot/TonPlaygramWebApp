@@ -1,5 +1,6 @@
 import {kartPassingRoom,KART_WIDTH,KART_LENGTH} from './racingDimensions.mjs';
 import {circuitDistance,sampleCircuitDistance} from './circuitMetrics.mjs';
+import {footprintRadius} from './collisions.mjs';
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 /** Recover a jammed AI behind its current position into unoccupied road space.
  * Never move it forward or award a checkpoint. Staggered distances avoid a pack
@@ -17,6 +18,66 @@ export function aiRecoveryPose(r,near,track,racers){
  }
  return null;
 }
+// A stationary kart needs a clear landing and a short window to pull away.
+// Test the whole approach segment. A fast kart can pass through the slot
+// between its current and predicted positions.
+function occupied(slot,traffic){
+ for(const other of traffic){
+  const heading=other.velocityYaw??other.yaw;
+  const travel=(other.speed||0)*.6;
+  const vx=Math.sin(heading)*travel,vz=Math.cos(heading)*travel;
+  const dx=other.x-slot.x,dz=other.z-slot.z;
+  const t=travel?clamp(-(dx*vx+dz*vz)/(travel*travel),0,1):0;
+  const x=dx+t*vx,z=dz+t*vz,d=Math.hypot(x,z);
+  if(d<.01)return true;
+  const clearance=footprintRadius(slot,x/d,z/d)+footprintRadius(other,x/d,z/d)+.3;
+  if(d<clearance)return true;
+ }
+ return false;
+}
+
+/** Local circuit recovery. Prefer the usual centre reset and try both sides
+ * at the same station before sacrificing any distance. Never search ahead. */
+export function playerRecoveryPose(r,track,traffic){
+ const anchor=track.points[r.index];
+ const at=circuitDistance(track,{index:r.index,x:anchor.x,z:anchor.z});
+ const side=(r.z-anchor.z)*Math.sin(anchor.yaw)-(r.x-anchor.x)*Math.cos(anchor.yaw)>=0?1:-1;
+ for(const back of [0,4,8,12,18,24]){
+  if(back>track.length/4)break;
+  const point=back?sampleCircuitDistance(track,at-back):anchor;
+  const index=back?point.index:r.index;
+  const width=Math.min(track.points[index].width??track.width,
+    track.points[(index+1)%track.points.length].width??track.width);
+  const room=kartPassingRoom(width,r.bodyWidth);
+  for(const lane of [0,side*room,-side*room]){
+   const x=point.x-Math.cos(point.yaw)*lane,z=point.z+Math.sin(point.yaw)*lane;
+   const slot={x,z,yaw:point.yaw,index,lane,back,bodyWidth:r.bodyWidth,bodyLength:r.bodyLength};
+   if(!occupied(slot,traffic))return slot;
+  }
+ }
+ return null;
+}
+
+// Plan from one pre-step snapshot, including the already chosen AI retreats.
+// A second simultaneous request must also respect the first reservation.
+export function planLocalRecoveries(racers,inputs,track,time){
+ let slots;
+ for(let i=0;i<racers.length;i++){
+  const r=racers[i];
+  if(r.ai||r.finished||r.retired||r.disconnected||inputs[i]?.recover!==true||time-(r.recoveryAt??-10)<3)continue;
+  slots??=new Map();
+  const traffic=[];
+  for(let j=0;j<racers.length;j++){
+   const other=racers[j];
+   if(r===other||other.finished||other.retired||other.disconnected)continue;
+   const reserved=other.ai&&inputs[j]?.recover?inputs[j].aiRecovery:slots.get(other);
+   traffic.push(reserved||other);
+  }
+  slots.set(r,playerRecoveryPose(r,track,traffic));
+ }
+ return slots;
+}
+
 /** Evaluate both passing lanes before committing. Every rival sees the same
  * pre-step field; no player-distance speed boost or teleporting catch-up. */
 export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=true,seekTow=false,preferredLane){

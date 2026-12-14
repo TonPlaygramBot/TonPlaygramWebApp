@@ -1,7 +1,7 @@
 import React,{act} from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { awardPoint, createMatch } from './engine';
+import { advance, awardPoint, createMatch, setInput } from './engine';
 import { pointContext, matchTotals } from './matchReadout';
 import { BroadcastScoreboard, MatchReport } from './BroadcastScoreboard';
 import TableTennisGame from './Game';
@@ -10,6 +10,8 @@ const display = vi.hoisted(() => ({ state:null }));
 vi.mock('./render', () => ({ TableTennisRenderer:class {
   draw(state) { display.state = state; }
   appearance() {} cheer() {} dispose() {}
+  tapPoint() { return { x: 0.25, z: 0.6 }; }
+  shotDirection() { return null; }
 } }));
 vi.mock('./audio', () => ({ TableTennisAudio:class {
   unlock() {} play() {} dispose() {}
@@ -160,4 +162,61 @@ it('plays a manual return in the local lab, pauses on hide and exits without a c
   act(()=>button('Return to lobby').click());
   expect(onLobby).toHaveBeenCalledOnce();
   for(const spy of Object.values(services))expect(spy).not.toHaveBeenCalled();
+});
+
+it('rejoins seat two, queues a touch during the toss and consumes it exactly once', async () => {
+  const state = createMatch({ ai: false });
+  state.inputs.forEach(i => { i.autoHit = false; });
+  setInput(state, 1, { swing: 18 });
+  setInput(state, 0, { swing: 8, power: 0.1 });
+  advance(state, 1 / 240);
+  const room = { state, seat: 1, code: 'test', joined: true, peerSeen: Date.now() };
+  const services = {
+    joinRoom: async () => room,
+    syncRoom: async (_, input) => {
+      setInput(state, 1, input);
+      return room;
+    }
+  };
+  await render(<TableTennisGame launch={{ mode: 'online' }} services={services} />);
+  await frame(160);
+  const court = host.querySelector('.tt-game');
+  const call = () => host.querySelector('.tt-call').textContent;
+  expect(call()).toContain('Tap or swipe to return');
+  court.setPointerCapture = vi.fn();
+  court.hasPointerCapture = () => true;
+  court.releasePointerCapture = vi.fn();
+  const pointer = (type) => act(() => {
+    const event = new MouseEvent(type, { clientX: 175, clientY: 268, bubbles: true });
+    Object.defineProperty(event, 'pointerId', { value: 11 });
+    court.dispatchEvent(event);
+  });
+  pointer('pointerdown');
+  pointer('pointercancel');
+  await frame(310);
+  expect(state.players[1].queuedInput).toBeNull();
+  pointer('pointerdown');
+  pointer('pointerup');
+  await frame(470);
+  expect(state.players[1].queuedInput).toMatchObject({
+    swing: 19, target: { x: 0.25, z: 0.6 }
+  });
+  expect(call()).toContain('Return queued');
+  expect(court.releasePointerCapture).toHaveBeenCalledWith(11);
+  // Do not turn a tap spanning two exchanges into another return.
+  pointer('pointerdown');
+  for (let i = 0; i < 14; i++) advance(state, 0.1);
+  await frame(620);
+  expect(call()).not.toContain('Return queued');
+  expect(state.rally).toBe(2);
+  setInput(state, 0, { swing: 9 });
+  for (let i = 0; i < 480 && state.rally === 2; i++) advance(state, 1 / 240);
+  expect(state.rally).toBe(3);
+  pointer('pointerup');
+  await frame(790);
+  expect(state.players[1].queuedInput).toBeNull();
+  expect(state.inputs[1].swing).toBe(19);
+  act(() => { court.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true })); });
+  await frame(930);
+  expect(state.players[1].queuedInput.swing).toBe(20);
 });

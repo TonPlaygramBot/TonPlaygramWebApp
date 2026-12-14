@@ -25,6 +25,8 @@ export type Input = {
   power: number;
   shot: Shot;
   swing: number;
+  /** Identifies the ball this gesture was made for. Older clients omit it. */
+  turnId?: number;
   assist: boolean;
   autoHit: boolean;
   /** Unit heading projected from the actual finger vector, in court coordinates. */
@@ -47,6 +49,7 @@ export type MatchState = {
   time: number;
   remainder: number;
   phaseAt: number;
+  turnId: number;
   endsSwapped: boolean;
   players: {
     x: number;
@@ -55,6 +58,7 @@ export type MatchState = {
     swingId: number;
     queued: number;
     queuedInput: Input | null;
+    hitShot: Shot;
     hitX: number;
     hitY: number;
     hitZ: number;
@@ -134,6 +138,7 @@ export function createMatch(
     time: 0,
     remainder: 0,
     phaseAt: 0,
+    turnId: 0,
     endsSwapped: false,
     players: [0, 1].map((n) => ({
       x: 0,
@@ -142,6 +147,7 @@ export function createMatch(
       swingId: 0,
       queued: -10,
       queuedInput: null,
+      hitShot: 'drive',
       hitX: 0,
       hitY: 1.1,
       hitZ: 0
@@ -196,6 +202,26 @@ function clearSwings(s: MatchState) {
     p.queuedInput = null;
   });
 }
+// One gesture window per incoming ball. The serve toss and the ensuing
+// flight share a window, even across a network round trip or a slow serve.
+export function canQueueSwing(s: MatchState, seat: Seat) {
+  if (s.phase === 'serve') return s.score.server === seat;
+  if (s.phase === 'toss') return s.score.server !== seat;
+  return s.phase === 'rally' && s.ball.last !== seat;
+}
+
+export function queuedReturn(s: MatchState, seat: Seat) {
+  return s.phase !== 'serve' && canQueueSwing(s, seat)
+    ? s.players[seat].queuedInput
+    : null;
+}
+
+/** Stamp both keyboard and touch commands, including after rejoining a room. */
+export function stampSwing(s: MatchState, seat: Seat, input: Input) {
+  input.swing = Math.max(input.swing, s.inputs[seat].swing) + 1;
+  input.turnId = s.turnId;
+}
+
 export function setInput(s: MatchState, seat: Seat, p: Partial<Input>) {
   if (seat !== 0 && seat !== 1) return;
   const old = s.inputs[seat],
@@ -256,7 +282,10 @@ export function setInput(s: MatchState, seat: Seat, p: Partial<Input>) {
   };
   if (swing > old.swing) {
     s.players[seat].swingId = swing;
-    if (s.phase === 'serve' || s.phase === 'rally') {
+    if (
+      canQueueSwing(s, seat) &&
+      (p.turnId === undefined || p.turnId === s.turnId)
+    ) {
       s.players[seat].queued = s.time;
       s.players[seat].queuedInput = structuredClone(s.inputs[seat]);
     }
@@ -345,6 +374,7 @@ function resetPoint(s: MatchState) {
   const seat = s.score.server;
   s.phase = 'serve';
   s.phaseAt = s.time;
+  s.turnId = s.eventId;
   s.rally = 0;
   s.receiverReturns = 0;
   s.serveInput = null;
@@ -402,6 +432,7 @@ function toss(s: MatchState) {
   s.ball.vy = 2.15;
   clearSwings(s);
   event(s, 'serve', seat, 'Serve');
+  s.turnId = s.eventId;
 }
 function recordHit(s: MatchState, seat: Seat, input: Input, serve: boolean) {
   const b = s.ball;
@@ -409,6 +440,7 @@ function recordHit(s: MatchState, seat: Seat, input: Input, serve: boolean) {
     swingAt: s.time,
     queued: -10,
     queuedInput: null,
+    hitShot: input.shot,
     hitX: b.x,
     hitY: b.y,
     hitZ: b.z
@@ -429,6 +461,7 @@ function recordHit(s: MatchState, seat: Seat, input: Input, serve: boolean) {
     s.aiError += (rand(s) > 0.5 ? 1 : -1) * 0.7;
   s.message = serve ? 'Serve' : 'Rally';
   event(s, 'hit', seat, serve ? 'Serve' : input.shot);
+  if (!serve) s.turnId = s.eventId;
 }
 function serve(s: MatchState) {
   const seat = s.score.server,
@@ -496,10 +529,8 @@ function shot(s: MatchState, seat: Seat) {
   const b = s.ball,
     p = s.players[seat],
     ai = seat === 1 && s.config.ai;
-  const i =
-    ai || s.inputs[seat].autoHit
-      ? s.inputs[seat]
-      : p.queuedInput || s.inputs[seat];
+  // An explicit stroke also takes priority over automatic hitting.
+  const i = ai ? s.inputs[seat] : p.queuedInput ?? s.inputs[seat];
   if (b.bounces !== 1 || b.last === seat || (b.serve && b.serveStage !== 2))
     return;
   const power = clamp(
@@ -722,7 +753,9 @@ function movePlayers(s: MatchState, dt: number) {
         ? sign * (incoming ? clamp(b.z * sign + 0.48, 1.55, 2.27) : 1.7)
         : (input.moveZ ?? p.z);
     p.z += clamp(targetZ - p.z, -speed * dt, speed * dt);
-    const queued = s.time - p.queued < 0.7;
+    // A slow legal serve can take longer than a second. Consume the
+    // latest command at contact; let, point and fault discard it.
+    const queued = p.queuedInput != null;
     if (
       incoming &&
       b.z * sign > 0.78 &&
@@ -757,7 +790,7 @@ function step(s: MatchState, dt: number) {
     s.ball.x = clamp(s.players[server].x, -0.55, 0.55);
     if (
       (server === 1 && s.config.ai && s.time - s.phaseAt > 0.9) ||
-      s.time - s.players[server].queued < 0.7
+      s.players[server].queuedInput != null
     )
       toss(s);
     return;

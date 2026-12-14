@@ -566,11 +566,14 @@ export function humanPose(s: MatchState, seat: Seat, yaw: number) {
     recent ? p.hitZ : s.ball.z
   );
   const right = new THREE.Vector3(-Math.cos(yaw), 0, Math.sin(yaw));
+  // Keep the prepared stroke through follow-through, even if a live
+  // input packet updates the player's shot selection mid-animation.
+  const stroke = recent ? p.hitShot : (p.queuedInput?.shot ?? s.inputs[seat].shot);
   const backhand =
     contact
       .clone()
       .sub(new THREE.Vector3(p.x, 0, p.z))
-      .dot(right) < -0.025 || s.inputs[seat].shot === 'backspin';
+      .dot(right) < -0.025 || stroke === 'backspin';
   let action = 'ready',
     progress = 0;
   if (serving) {

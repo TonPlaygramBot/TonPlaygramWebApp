@@ -1,3 +1,4 @@
+import type {PublicSeat} from './SeatedResidents';
 import * as T from 'three';
 import { ShelterClock } from './shelterClock';
 import { ACCESSIBLE_PLATFORMS, DESTINATIONS, ONWARD, PLATFORMS, STOP_NAMES } from './transitBoards.mjs';
@@ -152,6 +153,7 @@ export class NorthernTransitLayer {
   private batches = [this.boxes, this.panes, this.rods, this.tyres, this.panels];
   private texture?: T.CanvasTexture;
   private labels: number[] = [];
+  readonly seats:PublicSeat[]=[];
   private last = -Infinity;
   private dead = false;
   private frame = new T.Matrix4();
@@ -438,10 +440,16 @@ export class NorthernTransitLayer {
     const racks = this.stands(viewer,battery?53:95,battery?4:rackLimit);
     const slots = this.refresh(bus);
     let slot=0;
+    this.seats.length=0;
     for (const {x,z,row} of [...bus,...racks]) {
       const rack = row[4] === 'rack';
       this.frame.makeRotationY(row[3]);
       this.frame.setPosition(x,groundHeight(x,z)+(rack ? row[10] : .045),z);
+      if(row[4]==='shelter'&&row[7]){
+        const yaw=row[3];
+        this.seats.push({id:row[0],x:x-.35*Math.sin(yaw),y:this.frame.elements[13]+row[10]-.045+.486,
+          z:z-.35*Math.cos(yaw),yaw,shelter:true});
+      }
       if (rack) this.rack(row,Math.hypot(viewer.x-x,viewer.z-z)<(battery?34:62));
       else this.stop(row,slots[slot++],Math.hypot(viewer.x-x,viewer.z-z)<(battery?34:62));
     }
