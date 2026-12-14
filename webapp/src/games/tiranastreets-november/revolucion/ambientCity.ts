@@ -72,8 +72,8 @@ export function createAmbientCity(createPerson: Factory, shade: THREE.Mesh) {
       group.add(buses.group);
     }
     if (buses) {
-      // Career's visual adapter reads only these two vehicle lists.
-      buses.update({ cars: [], traffic: bus ? [bus] : [] } as unknown as State,viewer,dt,true);
+      // Keep the door and destination display on the same fixed tick as the traffic.
+      buses.update({ cars: [], traffic: bus ? [bus] : [], elapsed: time - life.remainder } as unknown as State,viewer,dt,true);
       const root = buses.group.children[0];
       if (root && bus) {
         root.position.set(bus.x + bus.vx * life.remainder,bus.y,bus.z + bus.vz * life.remainder);

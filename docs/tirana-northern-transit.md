@@ -1,6 +1,6 @@
 # Northern corridors and city transit
 
-Tirana 27 and Racing share the same additional 367 bus stops and 131 bicycle parking sites. They supplement the existing central 44 stops, the Kavaja rack layer and the dedicated 9-Katëshi bicycle display. These are scenery placements. Traffic, passenger boarding, routes, collision and the road network retain their existing behaviour.
+Tirana 27 and Racing share the same additional 367 bus stops and 131 bicycle parking sites. They supplement the existing central 44 stops, the Kavaja rack layer and the dedicated 9-Katëshi bicycle display. The street fixtures are shared scenery. Tirana 27 also uses the bus markers to check for stops on the existing road graph.
 
 | Featured location | Source node | Game X, Z | Added detail |
 | --- | --- | --- | --- |
@@ -78,3 +78,71 @@ node webapp/scripts/tirana/compileTransitDiagram.mjs /tmp/tirana-transit.jsonl -
 npm run test:navigation --prefix webapp -- NorthernTransitLayer --maxWorkers=1 --minWorkers=1
 node --test --test-isolation=none test/tiranaStreetLife.test.mjs test/tiranaMappedBusDwell.test.mjs test/tiranaCentralShopping.test.mjs
 ```
+
+## Bus stops on the Tirana 27 and Racing maps
+
+Open the large map, choose **Places** and tap **Buses**. Use the line
+selector or search for a name or destination. The main search also
+understands `stacion`, `autobus` and line references. Try `Piramida`
+on L2. One side serves Barrikadat, the other serves TEG. Selecting a
+stop shows its own directions. Expand a direction to pick a later
+mapped stop. A saved stop retains its platform ID and custom name.
+Career can route to the selected point on foot or by road.
+
+The directory covers the existing 44 central and 367 additional stops.
+It indexes their in-game positions, including the reviewed offsets. It
+uses the same OpenStreetMap snapshot and source IDs documented above.
+Racing can still omit scenery near the race ribbon. Some stops are
+too close together for separate icons at a given zoom. Both remain in
+the search results.
+
+| Coverage | Count |
+| --- | ---: |
+| Distinct bus platforms | 411 |
+| Line references | 28 |
+| Platforms with one or more line badges | 394 |
+| Platforms with a direction | 365 |
+| Platforms with a later selectable stop | 338 |
+| Shelters | 87 |
+
+The directory drops unmapped intermediate stops from the interactive
+list. For that reason the list says “Later stops on this map”. Each link
+requires an ordered relation and the exact boarding node. The four
+unordered relations retain their previously verified labels. They
+provide no onward links. The interface offers map destinations only.
+Bus boarding, timetables and live arrival predictions remain outside
+the simulation.
+
+The 29 central shelters now have a seamed support slab within the
+canopy footprint, at the nominal height of the raised pavement plus
+9 mm. This cosmetic floor uses the current draw batch. The 40 central
+line boards now use paired atlas rows. At 23 stops there is room to
+print a direction alongside the badges. Larger interchanges keep the
+complete line list and provide details on the map. Plate dimensions,
+stone finish and lettering are original game artwork.
+
+
+## Shelter diagrams and the articulated fleet
+
+The 29 central shelters share a pair of prints in their existing atlas
+allocation. The left print places the current stop on a north-up diagram
+of mapped stops. The right print keeps the local line information.
+The diagram and plate are game artwork. Photographs of these particular
+shelters have not been used to infer sign layouts.
+
+The traffic simulation queries the 44 central and 367 additional platforms
+through a 40 m grid search. A vehicle still needs a compatible road segment,
+marker orientation, sufficient approach distance and a matching curb.
+The original two central approaches remain. Up to four buses from the
+same 24-vehicle fleet can start on eligible approaches in the wider city.
+Roads narrower than the original 6.5 m cutoff require a mapped primary,
+secondary or tertiary through road of at least 6.2 m, outside tunnels
+and bridges. The new starts require 28 m of road and an eligible exit.
+The game's routes are simulated. Many platforms lack a suitable approach.
+
+When stopped, the bus keeps the station name through the five-second door
+cycle. The driver glances at the doors and nearby seated passengers turn
+individually. The rear rows belong to the articulated section. Meshes and
+materials are shared across vehicles and the distant passenger rows are
+hidden at 90 m, or 50 m in battery mode. The source and rebuild instructions
+are in [the population credits](../webapp/public/assets/tirana-streets/population/ATTRIBUTION.md).

@@ -135,9 +135,10 @@ export function buildStreetModel(site,type){
  const pole=(x,y,z,h,r=.035,color=C.metal)=>parts.push({shape:'cylinder',color,p:[x,y+h/2,z],s:[r,h,r]});
  const sign=(text,x,y,z,w,h,bg='#263b39',fg='#fff6dd',yaw=0)=>signs.push({text,p:[x,y,z],s:[w,h,1],bg,fg,yaw});
  const bench=(x,z,width=1.7)=>{
-  for(let i=0;i<4;i++)box(C.wood,x,.49,z+i*.105,width,.065,.075);
-  for(let i=0;i<3;i++)box(C.wood,x,.74+i*.13,z-.065,width,.085,.055);
-  for(const side of [-1,1]){pole(x+side*width*.36,.05,z+.18,.4,.045);pole(x+side*width*.36,.1,z-.06,.99,.035);}
+  const lift=site.shelter?.07:0;
+  for(let i=0;i<4;i++){box(C.wood,x,.49+lift,z+i*.105,width,.065,.075);parts.at(-1).transitFinish='slat';}
+  for(let i=0;i<3;i++){box(C.wood,x,.74+lift+i*.13,z-.065,width,.085,.055);parts.at(-1).transitFinish='slat';}
+  for(const side of [-1,1]){pole(x+side*width*.36,.05,z+.18,.41+lift,.045);pole(x+side*width*.36,.1,z-.06,.99+lift,.035);}
  };
  if(type==='storefront'&&site.visualStyle==='petro-one-reviewed'){
   // Photo-informed glass and a plum fascia only; no awning, interior or sidewalk props.
@@ -408,8 +409,11 @@ export function buildStreetModel(site,type){
    for(let i=tradeStart;i<parts.length;i++)parts[i].barberFallback=true;
   }
   if(site.kind==='bakery'||site.shop==='bakery'){
-   box(C.wood,0,.70,.15,w*.7,.08,.20);
-   for(let j=0;j<5;j++)box(0xb88b4c,-w*.29+j*w*.14,.85,.19,.19,.14,.08);
+   // The neighbourhood kit has four counter units in the left bay.
+   // Keep its shelf on their rim, out of the adjoining glass door.
+   const kit=type==='store-detail',x=kit?-w*.18:-w*.17,y=kit?1.10:.70,z=kit?.31:.15;
+   box(C.wood,x,y,z,w*.48,.08,kit?.32:.20);
+   for(let j=-2;j<=2;j++)box(0xb88b4c,x+j*w*.094,y+.11,z+.04,Math.min(.19,w*.08),.14,.08);
   }
   if(site.kind==='fast_food'){
    box(0x272e2d,w*.29,1.8,.27,Math.min(.75,w*.23),.90,.09);
@@ -471,6 +475,11 @@ export function buildStreetModel(site,type){
   box(0x334f66,0,2.744,.128,.606,.028,.096);
   for(const side of [-1,1])box(0xc8d5d2,.282*side,2.344,.159,.014,.737,.029);
   if(site.shelter){
+   // Keep the support slab inside the existing canopy. Model origins
+   // are 12 cm above local terrain. Meet the 23 cm pavement at the lip.
+   box(0x938e82,0,-.005,-.71,3.68,.248,1.68);
+   parts.at(-1).transitFinish='deck';
+   for(const x of [-.92,0,.92])box(0x585750,x,.12,-.71,.009,.002,1.67);
    for(const x of [-1.75,1.75]){pole(x,.05,-1.23,2.42,.045);pole(x,.05,-.15,2.39,.045);}
    box(C.metal,0,2.43,-.71,3.72,.13,1.7);
    box(C.light,0,2.51,-.71,3.52,.055,1.6);
@@ -505,11 +514,16 @@ export function buildStreetModel(site,type){
   // The placard clips to the original pole or the right rear glazing bay.
   const refs=CENTRAL_LINES[Number(site.id?.split('/')[1])];
   if(refs){
-   const [x,y,z,w,h]=site.shelter?[1.117,1.46,-1.178,1.032,.404]:[0,1.484,.158,.568,.444];
+   const [x,y,z,w,h]=site.shelter?[1.117,1.6,-1.178,1.032,.68]:[0,1.484,.158,.568,.444];
    box(0x203e52,x,y,z,w,h,.037);
-   for(const side of [-1,1])box(0xb2bdbd,x,y+side*(h*.5-.009),z,w,.018,.046);
+   // At a shelter use the spare glazing bay for a local diagram. Both
+   // prints share the existing line board slot and fit between the mullions.
+   if(site.shelter)box(0x203e52,-x,y,z,w,h,.037);
+   else for(const side of [-1,1])box(0xb2bdbd,x,y+side*(h*.5-.009),z,w,.018,.046);
    sign(refs,x,y,z+.021,w-.032,h-.032,'#eef3ed','#173b51');
    signs.at(-1).caption='LINJAT';
+   signs.at(-1).platform=Number(site.id.slice(5));
+   if(site.shelter)signs.at(-1).diagramX=-x;
   }
   if(site.bench)bench(0,-1.02);
  }else if(type==='fuel'){

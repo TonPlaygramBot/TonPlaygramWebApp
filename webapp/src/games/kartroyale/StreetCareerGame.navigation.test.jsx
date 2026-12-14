@@ -252,6 +252,7 @@ it('opts into a Career ghost, compares splits, practices a real entry and return
   await press(host.querySelectorAll('.sc-series button')[2]);
   await press(host.querySelector('.sc-cta'));
   expect(harness.game.enableCareerGhost).toHaveBeenCalledOnce();
+  expect(host.querySelector('.kart-item')).not.toBeNull();
   await act(async()=>harness.frame({
     lapGhost:true,lapTime:19.5,splitDelta:-.5,telemetry:{valid:true,sectors:[9.5,10]}
   }));
@@ -274,6 +275,8 @@ it('opts into a Career ghost, compares splits, practices a real entry and return
   const progress=JSON.stringify({...localStorage});
   await press(label('Practise sector 2'));
   expect(harness.game.startSectorPractice).toHaveBeenCalledWith(entries[1],2,expect.any(Function));
+  expect(host.querySelector('.kart-item')).toBeNull();
+  expect(host.querySelector('.kart-gas')).not.toBeNull();
   expect(label('Race supplies')).toBeNull();
   expect(label('Recover kart')).toBeNull();
   expect(host.querySelector('.sc-hud').textContent).toContain('S2 · RUN 1');

@@ -1,14 +1,16 @@
+import type {Platform} from './platformDirectory';
 import { DIAGRAM_LINES, DIAGRAM_PLATFORM_SETS, DIAGRAM_STOPS } from './transitDiagramData';
 import { LINE_COLOURS, type SiteRow } from './transitSites';
 
 // These are schematic links between boarding points. The network includes
 // odd gaps at the extract boundary. Do not join distant stops across a gap.
+type Station = Pick<SiteRow,0|5|8|9>;
 const viewScale = 1/20;
 // At Ekonomiku L9A has gaps of 1,378 m and 1,630 m in the boarding
 // records. Preserve those direct schematic links. Omit spans larger
 // than the radius of the printed diagram along the wider axis.
 const maxLinkSquared = (96 / viewScale) ** 2;
-export function diagramLinks(row: SiteRow) {
+export function diagramLinks(row: Station) {
   const x = Math.round(row[8]), z = Math.round(row[9]);
   const links: {x1:number,y1:number,x2:number,y2:number,colour:string,relation:number,serves:boolean}[] = [];
   for(const [relation,ref,ids] of DIAGRAM_LINES) {
@@ -28,7 +30,7 @@ export function diagramLinks(row: SiteRow) {
 
 // Some route relations include exact platform IDs but list them out of
 // travel order. Show only their mapped positions on the served platform.
-export function diagramMarkers(row: SiteRow) {
+export function diagramMarkers(row: Station) {
   const x = Math.round(row[8]), z = Math.round(row[9]);
   const points: {x:number,y:number,colour:string,relation:number}[] = [];
   for(const [relation,ref,ids] of DIAGRAM_PLATFORM_SETS) {
@@ -45,7 +47,7 @@ export function diagramMarkers(row: SiteRow) {
 
 // Called only when a different shelter occupies a label slot. Printed on the
 // backboard, entirely inside the existing texture and within the shelter frame.
-export function drawDiagram(ctx:CanvasRenderingContext2D,row:SiteRow){
+export function drawDiagram(ctx:CanvasRenderingContext2D,row:Station){
   const links = diagramLinks(row);
   ctx.save();
   ctx.beginPath();ctx.rect(0,0,192,128);ctx.clip();
@@ -109,4 +111,56 @@ export function drawCentralLines(ctx:CanvasRenderingContext2D,x:number,y:number,
     ctx.fillText(lines[i],0,0,(w-10)/fit);ctx.restore();
   }
   ctx.restore();
+}
+
+
+// 96 logical pixels in height. Work in the physical aspect of the printed
+// panel so round lettering remains round on narrow roadside plates.
+export function drawPlatformBoard(ctx:CanvasRenderingContext2D,platform:Platform,ratio:number){
+ const {lines}=platform;
+ if(lines.length>4||!lines.some(l=>l.to)){
+  ctx.save();ctx.scale(2,2);
+  drawCentralLines(ctx,0,0,lines.map(l=>l.ref).join(' '),ratio);
+  ctx.restore();return;
+ }
+ const w=96*ratio;
+ ctx.save();
+ ctx.scale(512/w,1);
+ ctx.fillStyle='#15334a';ctx.fillRect(0,0,w,96);
+ ctx.textBaseline='middle';ctx.textAlign='left';
+ const left=w*.29;
+ ctx.fillStyle='#beeae9';ctx.font='bold 10px Arial, sans-serif';
+ ctx.fillText('LINJAT',5,10,left-7);
+ ctx.fillText('DREJTIMI',left+3,10,w-left-8);
+ const h=74/lines.length;
+ for(const [i,{ref,to}] of lines.entries()){
+  const y=19+i*h;
+  ctx.fillStyle=i%2?'#d8e9e7':'#faf7ec';
+  ctx.fillRect(3,y,w-6,h-1);
+  ctx.fillStyle=LINE_COLOURS[ref]??'#78bbb5';ctx.fillRect(3,y,5,h-1);
+  ctx.fillStyle='#102d43';ctx.font='bold '+Math.min(19,h*.64)+'px Arial, sans-serif';
+  ctx.fillText(ref,11,y+h*.5,left-14);
+  if(to){
+   const short=to.replace(/^TEG \(Tirana East Gate\)$/,'TEG');
+   ctx.font='bold '+Math.min(15,h*.59)+'px Arial, sans-serif';
+   ctx.fillText(short,left+3,y+h*.5,w-left-10);
+  }
+ }
+ ctx.restore();
+}
+
+
+// The 512 × 96 logical cell occupies two rows in the existing atlas.
+// Avoid stretching the road map or compressing the lettering on the plate.
+export function drawShelterPair(ctx:CanvasRenderingContext2D,stop:Platform,ratio:number){
+ const [x,z]=DIAGRAM_STOPS[stop.node]??[stop.x,stop.z];
+ ctx.save();
+ ctx.scale(.5,1);
+ drawPlatformBoard(ctx,stop,ratio);
+ ctx.restore();
+ ctx.save();
+ ctx.translate(256,0);
+ ctx.scale(256/192,96/128);
+ drawDiagram(ctx,{0:stop.node,5:stop.name,8:x,9:z});
+ ctx.restore();
 }

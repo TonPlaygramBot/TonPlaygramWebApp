@@ -396,6 +396,13 @@
   font-weight: 700;
   text-shadow: 0 1px 5px #000;
 }
+.tt-game .tt-queued {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 16px;
+  background: #0b2935eb;
+  color: #d5ff89;
+}
 .tt-game .tt-call small {
   display: block;
   color: #d5ff89;

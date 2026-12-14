@@ -97,13 +97,13 @@ export function withShopSearch(places:AtlasPlace[],directory:ReturnType<typeof s
 
 type Point={x:number;z:number};
 type View=Point & {w:number;h:number};
-export function shopsInView(shops:Shop[],view:View,width:number,avoid:Point[]){
+export function shopsInView<P extends Point>(shops:P[],view:View,width:number,avoid:Point[]){
  const scale=view.w/width;
  const midX=view.x+view.w/2,midZ=view.z+view.h/2;
  const distance=(p:Point)=>(p.x-midX)**2+(p.z-midZ)**2;
  const visible=shops.filter(p=>p.x>=view.x&&p.z>=view.z&&p.x<=view.x+view.w&&p.z<=view.z+view.h);
  visible.sort((a,b)=>distance(a)-distance(b));
- const pins:Shop[]=[];
+ const pins:P[]=[];
  for(const p of visible){
   const x=(p.x-view.x)/scale,y=(p.z-view.z)/scale;
   if(x<14||y<14||x>width-14||y>view.h/scale-14||x>width-67&&y<222||

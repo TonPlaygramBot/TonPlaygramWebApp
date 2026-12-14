@@ -1,7 +1,7 @@
 import React,{act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {beforeEach,afterEach,it,expect,vi} from 'vitest';
-import {AtlasSearch,AtlasStreets,mapPick} from './AtlasStreets';
+import {AtlasSearch,AtlasStreets,landmarkLabels,mapPick} from './AtlasStreets';
 import {streetIndex} from './streetAtlas.mjs';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT=true;
@@ -70,4 +70,62 @@ it('accepts the outer edge of a rendered storefront pin without snapping to a hi
  const shop={name:'Bakery',x:0,z:0,retail:'node/1'};
  expect(mapPick({x:22,z:0},2,[shop],[])).toBe(shop);
  expect(mapPick({x:22,z:0},2,[],[]).name).toBe('Dropped pin');
+});
+
+it('separates both sides of Piramida in the bus filter and hands an onward stop to the map',async()=>{
+ const {ShopFilters,ShopPins,PlatformDetails,useShopAtlas}=await import('./ShopAtlas');
+ const {WORLD}=await import('../tiranastreets-november/shared/world.mjs');
+ const {platformDirectory}=await import('../tirana-street-life/platformDirectory');
+ const stop=platformDirectory().byNode.get(3983790103);
+ const saved=[{id:stop.id,name:'My bus',x:stop.x,z:stop.z}];
+ const view={x:stop.x-180,z:stop.z-180,w:360,h:360};
+ function Panel(){
+  const atlas=useShopAtlas(WORLD,list,saved,'places',view,360,[],stop,stop);
+  return <>
+   <ShopFilters {...atlas}/>
+   <AtlasSearch list={atlas.search} index={null} anchor={stop} select={select} group={atlas.group}/>
+   <svg><ShopPins pins={atlas.pins} selected={atlas.activePin} scale={1}/></svg>
+   <PlatformDetails stop={atlas.selected} select={select}/>
+   <output>{atlas.saved[0].name} · {atlas.saved[0].lines[0].ref}</output>
+  </>;
+ }
+ await act(async()=>root.render(<Panel/>));
+ expect(host.querySelector('output').textContent).toBe('My bus · L2');
+ await act(async()=>host.querySelector('.tr-shop-types button').click());
+ const field=host.querySelector('select');
+ const choose=ref=>act(async()=>{
+  field.value=ref;
+  field.dispatchEvent(new Event('change',{bubbles:true}));
+ });
+ await choose('L2');
+ await search('Piramida');
+ const hits=host.querySelectorAll('.tr-street-results button');
+ expect(hits).toHaveLength(2);
+ expect(hits[0].textContent).toContain('L2 → Barrikadat');
+ expect(hits[1].textContent).toContain('L2 → TEG');
+ await act(async()=>hits[0].click());
+ expect(select).toHaveBeenCalledWith(expect.objectContaining({id:stop.id}));
+ const details=host.querySelector('details');
+ await act(async()=>details.querySelector('summary').click());
+ await act(async()=>details.querySelector('button').click());
+ expect(select).toHaveBeenLastCalledWith(platformDirectory().byNode.get(stop.lines[0].onward[0]));
+ const pins=()=>Array.from(host.querySelectorAll('svg title'),t=>t.textContent);
+ expect(pins()).toContain('Piramida');
+ await choose('L11');
+ expect(pins()).not.toContain('Piramida');
+},60000);
+
+it('keeps dense landmark names clear of each other, route legs, marker pins and the zoom column',()=>{
+ const view={x:0,z:0,w:360,h:360}, centre={name:'Qendra',x:140,z:120};
+ const place=(list,pins=[],route=[])=>landmarkLabels(list,view,360,pins,route);
+ const labels=place([centre,{...centre,x:141,name:'Opera'},{...centre,x:142,name:'Banka'}]);
+ expect(labels).toHaveLength(2);
+ expect(labels[0].x).toBeGreaterThan(centre.x);
+ expect(labels[1].x).toBeLessThan(centre.x-40);
+ expect(place([centre],[{x:180,z:109}])[0].x).toBeLessThan(centre.x);
+ expect(place([centre],[],[{x:0,z:110},{x:359,z:110}])).toEqual([]);
+ expect(place([centre],[],[{x:190,z:200},{x:160,z:45}])[0].x).toBeLessThan(centre.x);
+ expect(place([{...centre,x:282}])[0].x).toBeLessThan(282);
+ expect(place([{...centre,x:8,z:35}])).toEqual([]);
+ expect(place([centre],[],[{x:0,z:300},{x:240,z:300}])).toHaveLength(1);
 });

@@ -11,15 +11,15 @@ import {
 
 const bundle = await build({
   stdin: {
-    contents: `export * from './courtRead'; export {holdOffset} from './athlete';
-      export {TennisAudio,courtMix} from './audio'; export {buildStadium} from './stadium';
-      export {Group,Mesh} from 'three'; export {TennisRenderer} from './render'; export {athleteUrl} from './assetLoader';`,
+    contents: `export * from './courtRead'; export { BallProjection, playerCamera } from './camera'; export {holdOffset} from './athlete';
+      export {TennisAudio,courtMix} from './audio'; export {buildStadium,stadiumSkyGeometry} from './stadium';
+      export {Group,Mesh,PerspectiveCamera,MeshBasicMaterial,BackSide,Raycaster} from 'three'; export {TennisRenderer} from './render'; export {athleteUrl} from './assetLoader';`,
     resolveDir: fileURLToPath(new URL('../webapp/src/games/tennis', import.meta.url))
   },
   bundle: true, platform: 'node', format: 'esm', write: false
 });
 const { incomingBounce, placementGuide, launchSpeed, nextSwingId, holdOffset, TennisAudio, courtMix,
-  buildStadium, Group, Mesh, TennisRenderer, athleteUrl } = await import('data:text/javascript;base64,' +
+  buildStadium, stadiumSkyGeometry, Group, Mesh, MeshBasicMaterial, BackSide, Raycaster, PerspectiveCamera, BallProjection, playerCamera, TennisRenderer, athleteUrl } = await import('data:text/javascript;base64,' +
     Buffer.from(bundle.outputFiles[0].text).toString('base64'));
 
 test('generated JavaScript and the shared Tennis TypeScript engine agree',()=>{
@@ -184,4 +184,65 @@ test('positional court audio follows the local end and only plays one sound per 
   audio.events(events,'grass',state);
   audio.events(events,'grass',state);
   assert.deepEqual(contacts,[['hit',state.players[0]],['bounce',state.ball]]);
+});
+
+test('only live incoming shots request edge hints and disabling guides clears them', () => {
+  const camera = new PerspectiveCamera(64, 360 / 576, 0.1, 160);
+  const state = incoming(0);
+  const ball = new Mesh();
+  ball.position.set(4, 1, -0.75);
+  playerCamera(camera, 0, { x: 0, z: 1.8 }, 10, 'eyes');
+  const marker = { hidden: true, style: {} };
+  const view = {
+    camera, ball, ballEdge: marker, seat: 0, guides: true,
+    viewport: { x: 360, y: 576 },
+    ballProjection: new BallProjection()
+  };
+  const track = (live = true) => TennisRenderer.prototype.trackRallyBall.call(view, state, live);
+  track();
+  assert.equal(marker.hidden, false);
+  assert.match(marker.style.transform, /^translate3d\(339px,/);
+  track(false);
+  assert.equal(marker.hidden, true);
+  track();
+  view.guides = false;
+  track();
+  assert.equal(marker.hidden, true);
+  view.guides = true;
+  state.ball.last = 0;
+  track();
+  assert.equal(marker.hidden, true);
+  state.ball.last = 1;
+  track();
+  assert.equal(marker.hidden, false);
+  ball.position.set(0, 1, -6);
+  track();
+  assert.equal(marker.hidden, true);
+  ball.position.set(4, 1, -0.75);
+  track();
+  state.phase = 'point';
+  track();
+  assert.equal(marker.hidden, true);
+});
+
+test('portrait POV has uninterrupted sky above the skyline in both directions',()=>{
+  const sky=new Mesh(stadiumSkyGeometry(),new MeshBasicMaterial({side:BackSide}));
+  sky.position.y=17;
+  sky.updateMatrixWorld();
+  const ray=new Raycaster();
+  for(const aspect of [360/800,390/844,430/932])for(const seat of [0,1]){
+    const camera=new PerspectiveCamera(39,aspect,.1,160);
+    playerCamera(camera,seat,{x:3.8,z:seat?-5.4:5.4},1,'eyes');
+    for(const x of [-.98,0,.98]){
+      ray.setFromCamera({x,y:.99},camera);
+      const [cap]=ray.intersectObject(sky);
+      assert.ok(cap && cap.distance<camera.far);
+      assert.ok(Math.abs(cap.uv.y-1)<1e-5);
+      ray.setFromCamera({x,y:.1},camera);
+      const [horizon]=ray.intersectObject(sky);
+      assert.ok(horizon && horizon.uv.y>.1 && horizon.uv.y<.9);
+    }
+  }
+  sky.geometry.dispose();
+  sky.material.dispose();
 });

@@ -5,7 +5,7 @@ import { stepDrift, stepBoostPads, stepSlipstream } from './arcadeRules.mjs';
 import {KARTS,defaultKartForSlot} from './vehicleCatalog.mjs';
 import {localBattleRival,localTrackRival,rivalDefensiveSide,rivalAllowsBoost,rivalMayStartPass,rivalCornerCorrection} from './localRaceRivals.mjs';
 import {rivalPace} from './rivalPace.mjs';
-import {planRacecraft,aiRecoveryPose} from './racecraft.mjs';
+import {planRacecraft,aiRecoveryPose,planLocalRecoveries} from './racecraft.mjs';
 import {createRaceTelemetry,recordTimingGate,stepRaceTelemetry} from './raceTelemetry.mjs';
 export {KARTS};
 import { TIRANA_ROUTES } from './tirana-routes.mjs';
@@ -259,10 +259,18 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
   const localCircuit=options?.localTrackRivals===true&&!options?.localBattleRivals;
   const pace=role&&localCircuit&&difficulty==='pro'?rivalPace(track,n,r,role):null;
   const tactics=planRacecraft(r,{...n,width:n.width??track.width},racers,time,rivalDefensiveSide(role,track,n,r.speed),
-    !localCircuit||rivalMayStartPass(role,track,n,r.speed),localCircuit&&role==='sprinter',pace?.lane);
+    !localCircuit||rivalMayStartPass(role,track,n,r.speed),localCircuit&&role==='sprinter',pace?.lane,
+    role&&localCircuit?track:undefined);
   const {lane,blocked}=tactics;
-  const aiLane = (r.aiLane ?? n.lane) + (lane - (r.aiLane ?? n.lane)) * .055;
-  const turn = wrapAngle(
+  // Check again each tick. A new arrival or the lead driver pulling away
+  // cancels backing up and brakes to a stop before steering resumes.
+  if(localCircuit&&role&&(tactics.reverse||r.speed<0)){
+    return {aiLane:n.lane,aiPassLane:tactics.aiPassLane,aiPassUntil:tactics.aiPassUntil,
+      throttle:false,brake:!tactics.reverse,reverse:!!tactics.reverse,steer:0,drift:false,boost:false};
+  }
+  // Shorter look-ahead and yaw damping line the wheels up on a narrow pass.
+  const aiLane = tactics.slowPass?lane:(r.aiLane ?? n.lane) + (lane - (r.aiLane ?? n.lane)) * .055;
+  const turn = tactics.slowPass?wrapAngle(n.yaw-r.yaw-Math.atan2(lane-n.lane,2.1+r.speed*.24)-r.yawRate*.16):wrapAngle(
     Math.atan2(
       p.x - Math.cos(p.yaw) * aiLane - r.x,
       p.z + Math.sin(p.yaw) * aiLane - r.z
@@ -289,7 +297,7 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
     aiLane, aiPassLane:tactics.aiPassLane, aiPassUntil:tactics.aiPassUntil,
     recover:!!recovery, aiRecovery:recovery,
     throttle: accelerating,
-    steer: clamp(-turn * (cornerCorrection?2.75:3.6), -1, 1),
+    steer: clamp(-turn * (tactics.slowPass?5:cornerCorrection?2.75:3.6), -1, 1),
     brake: braking,
     drift: difficulty === 'pro' && !braking && safeSpeed > 28 && (n.width ?? track.width) > 12 &&
       r.speed > 12 && r.speed < 27 && Math.abs(turn) > .06 && Math.abs(turn) < .16,
@@ -303,7 +311,7 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
 }
 // Positive input steers visually RIGHT in a chase camera looking along +Z.
 // Both clients and server use this fixed-step simulation; scores are never accepted.
-export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivingWorld = null, localSteeringPolish = false) {
+export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivingWorld = null, localSteeringPolish = false, landing = undefined) {
   if (r.finished || r.retired || r.disconnected) return;
   if (!Number.isFinite(dt) || dt <= 0) return;
   dt = Math.min(dt, STEP * 3);
@@ -320,12 +328,20 @@ export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivin
     r.aiLane=input.aiLane;r.aiPassLane=input.aiPassLane;r.aiPassUntil=input.aiPassUntil;
     r.aiStuckTime=Math.abs(r.speed)<1.2?(r.aiStuckTime||0)+dt:0;
   }
-  if (input.recover === true && time - (r.recoveryAt ?? -10) >= 3) {
+  // Only stepRace supplies a landing. Never accept a pose from player input.
+  if(landing===null)r.rejoin={until:time+1.6,blocked:true};
+  if (input.recover === true && landing!==null && time - (r.recoveryAt ?? -10) >= 3) {
     if(r.telemetry){r.telemetry.valid=false;r.telemetry.clean=false;}
     if(drivingWorld)drivingWorld.recover(r);
     else {
-      const point=r.ai&&input.aiRecovery?input.aiRecovery:track.points[r.index];
+      const point=r.ai&&input.aiRecovery?input.aiRecovery:landing??track.points[r.index];
       r.x=point.x;r.z=point.z;r.yaw=r.velocityYaw=point.yaw;
+      if(landing){
+        r.index=landing.index;
+        r.progress-=landing.back/track.length;
+        r.rejoin={until:time+1.4,lane:landing.lane,back:landing.back};
+        r.throttle=0;r.braking=false;r.acceleration=0;r.wallContact=false;r.collision=0;r.hop=0;
+      }
       if(r.ai&&input.aiRecovery){
         r.index=point.index;
         // A retreat invalidates the passing line committed at the old position.
@@ -338,7 +354,7 @@ export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivin
     if (r.telemetry) r.telemetry.draftActive = false;
     r.collisionSpin = 0; r.boosting = false; resetSuspension(r);
     r.brakeHold=0;r.reversing=false;r.aiStuckTime=0;resetJump(r,track);
-    // Player index stays fixed; AI may retreat. Gates/laps never advance on recovery.
+    // A retreat can change the index. Gates and laps never advance on recovery.
     return;
   }
   const previousSpeed = r.speed, previousX = r.x, previousZ = r.z;
@@ -474,6 +490,7 @@ export function stepRace(racers, track, dt, time, difficulty = 'street', options
   const previousPositions = racers.map(r => ({x:r.x,z:r.z}));
   // Decide from one shared frame before any racer advances.
   const inputs = racers.map(r => r.ai ? aiInput(r, track, time, difficulty, racers, options) : r.input);
+  const landings=localSteeringPolish?planLocalRecoveries(racers,inputs,track,time):undefined;
   for (let i = 0; i < racers.length; i++) {
     const r = racers[i];
     if (r.ai) r.input = inputs[i];
@@ -485,7 +502,8 @@ export function stepRace(racers, track, dt, time, difficulty = 'street', options
       time,
       difficulty,
       null,
-      localSteeringPolish
+      localSteeringPolish,
+      landings?.get(r)
     );
     // Recovery is a discontinuity. Only the landing pose can touch
     // a track hazard, never the space between the two poses.

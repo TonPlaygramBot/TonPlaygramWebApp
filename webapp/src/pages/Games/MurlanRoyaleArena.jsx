@@ -5854,6 +5854,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       const fan = createMurlanHand(CARD_W, CARD_H, 1.08);
       threeStateRef.current.fan = fan;
       const resize = () => {
+        removeHandStroke?.cancel();
         applyRendererQuality();
         const { clientWidth, clientHeight } = mount;
         const aspect = clientHeight > 0 ? clientWidth / clientHeight : 1;
@@ -5979,10 +5980,15 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
 
       removeHandStroke = bindHandStroke(
         dom,
-        () => ({ targets: threeStateRef.current.dealing ? [] : threeStateRef.current.selectionTargets, selected: selectedRef.current }),
-        (event, selectionTargets) => pickMostPreciseCardAtPointer({
-          event, rect: dom.getBoundingClientRect(), camera, selectionTargets
+        () => ({
+          targets: threeStateRef.current.dealing ? [] : threeStateRef.current.selectionTargets,
+          selected: selectedRef.current,
+          turn: gameStateRef.current.lastActionId
         }),
+        (event, selectionTargets, frame) => {
+          frame.rect ??= dom.getBoundingClientRect();
+          return pickMostPreciseCardAtPointer({ event, rect: frame.rect, camera, selectionTargets, frame });
+        },
         changeSelection
       );
     };
@@ -7194,99 +7200,69 @@ function roundRect(ctx, x, y, width, height, radius) {
   ctx.closePath();
 }
 
-function pickMostPreciseCardAtPointer({
-  event,
-  rect,
-  camera,
-  selectionTargets
-}) {
-  if (!event || !rect || !camera || !Array.isArray(selectionTargets) || !selectionTargets.length) {
-    return null;
-  }
-  const pointerX = event.clientX - rect.left;
-  const pointerY = event.clientY - rect.top;
+function pickMostPreciseCardAtPointer({ event, rect, camera, selectionTargets, frame = {} }) {
+  if (!event || !camera || !selectionTargets?.length || !rect?.width || !rect.height) return null;
+  const px = event.clientX - rect.left;
+  const py = event.clientY - rect.top;
+  if (!(px >= 0 && px < rect.width && py >= 0 && py < rect.height)) return null;
 
-  const screenCorners = [];
-  const cardPlaneZ = CARD_D * 0.5;
-  const localCorners = [
-    new THREE.Vector3(-CARD_W / 2, -CARD_H / 2, cardPlaneZ),
-    new THREE.Vector3(CARD_W / 2, -CARD_H / 2, cardPlaneZ),
-    new THREE.Vector3(CARD_W / 2, CARD_H / 2, cardPlaneZ),
-    new THREE.Vector3(-CARD_W / 2, CARD_H / 2, cardPlaneZ)
-  ];
-  const cross2d = (ax, ay, bx, by, px, py) => (bx - ax) * (py - ay) - (by - ay) * (px - ax);
-  const isPointInsideQuad = (px, py, quad) => {
-    let sign = 0;
-    for (let i = 0; i < quad.length; i++) {
-      const a = quad[i];
-      const b = quad[(i + 1) % quad.length];
-      const cross = cross2d(a.x, a.y, b.x, b.y, px, py);
-      if (Math.abs(cross) < 0.0001) continue;
-      const nextSign = cross > 0 ? 1 : -1;
-      if (sign === 0) {
-        sign = nextSign;
-      } else if (sign !== nextSign) {
-        return false;
+  // Freeze the visible fan at contact. Selecting a card animates it upwards,
+  // exposing its neighbour underneath a stationary finger before pointerup.
+  // Reuse these projected faces for the entire stroke, including its final sample.
+  if (!frame.faces) {
+    frame.faces = [];
+    camera.updateWorldMatrix(true, false);
+    const cameraPosition = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+    const point = new THREE.Vector3();
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+    for (const mesh of selectionTargets) {
+      if (!mesh?.visible || mesh.userData.fan?.source) continue;
+      const id = mesh.userData.cardId ?? mesh.parent?.userData.cardId;
+      if (id == null) continue;
+      mesh.updateWorldMatrix(true, false);
+      const quad = [];
+      let cx = 0, cy = 0;
+      for (const [sx, sy] of corners) {
+        point.set(sx * CARD_W / 2, sy * CARD_H / 2, CARD_D / 2)
+          .applyMatrix4(mesh.matrixWorld).project(camera);
+        if (!(point.z >= -1 && point.z <= 1)) break;
+        const x = (point.x + 1) * 0.5 * rect.width;
+        const y = (1 - point.y) * 0.5 * rect.height;
+        quad.push({ x, y });
+        cx += x / 4;
+        cy += y / 4;
       }
+      if (quad.length !== 4) continue;
+      const depth = point.setFromMatrixPosition(mesh.matrixWorld).distanceTo(cameraPosition);
+      frame.faces.push({ id, quad, cx, cy, depth, order: mesh.renderOrder || 0 });
     }
-    return true;
-  };
-  const pointDistanceToQuadCentroid = (px, py, quad) => {
-    if (!quad?.length) return Number.POSITIVE_INFINITY;
-    const cx = quad.reduce((sum, point) => sum + point.x, 0) / quad.length;
-    const cy = quad.reduce((sum, point) => sum + point.y, 0) / quad.length;
-    return Math.hypot(px - cx, py - cy);
-  };
+  }
 
-  let bestCardId = null;
-  let bestRenderOrder = Number.NEGATIVE_INFINITY;
-  let bestDistanceToCamera = Number.POSITIVE_INFINITY;
-  let bestCentroidDistance = Number.POSITIVE_INFINITY;
-  const meshWorldPosition = new THREE.Vector3();
-
-  selectionTargets.forEach((mesh) => {
-    if (!mesh?.visible || mesh.userData.fan?.source) return;
-    const cardId = mesh.userData.cardId || mesh.parent?.userData.cardId;
-    if (!cardId) return;
-    mesh.updateWorldMatrix(true, false);
-    screenCorners.length = 0;
-    for (const local of localCorners) {
-      const world = local.clone().applyMatrix4(mesh.matrixWorld);
-      const projected = world.project(camera);
-      screenCorners.push({
-        x: ((projected.x + 1) * 0.5) * rect.width,
-        y: ((1 - projected.y) * 0.5) * rect.height
-      });
+  let best = null;
+  let bestDistance = Infinity;
+  for (const face of frame.faces) {
+    let sign = 0;
+    for (let i = 0; i < 4; i++) {
+      const a = face.quad[i], b = face.quad[(i + 1) % 4];
+      const cross = (b.x - a.x) * (py - a.y) - (b.y - a.y) * (px - a.x);
+      if (Math.abs(cross) < 1e-4) continue;
+      const side = Math.sign(cross);
+      if (sign && sign !== side) {
+        sign = 0;
+        break;
+      }
+      sign = side;
     }
-    const inside = isPointInsideQuad(pointerX, pointerY, screenCorners);
-    if (!inside) {
-      return;
+    if (!sign) continue;
+    const distance = Math.hypot(px - face.cx, py - face.cy);
+    if (!best || face.order > best.order || (face.order === best.order &&
+        (face.depth < best.depth - 1e-4 ||
+          (Math.abs(face.depth - best.depth) <= 1e-4 && distance < bestDistance)))) {
+      best = face;
+      bestDistance = distance;
     }
-
-    const meshRenderOrder = Number.isFinite(mesh.renderOrder) ? mesh.renderOrder : 0;
-    mesh.getWorldPosition(meshWorldPosition);
-    const distanceToCamera = meshWorldPosition.distanceTo(camera.position);
-    const centroidDistance = pointDistanceToQuadCentroid(pointerX, pointerY, screenCorners);
-
-    const isBetterRenderOrder = meshRenderOrder > bestRenderOrder;
-    const isTieRenderOrder = meshRenderOrder === bestRenderOrder;
-    const isBetterDepth = distanceToCamera < bestDistanceToCamera - 1e-4;
-    const isTieDepth = Math.abs(distanceToCamera - bestDistanceToCamera) <= 1e-4;
-    const isBetterCentroid = centroidDistance < bestCentroidDistance;
-
-    if (
-      isBetterRenderOrder ||
-      (isTieRenderOrder && isBetterDepth) ||
-      (isTieRenderOrder && isTieDepth && isBetterCentroid)
-    ) {
-      bestRenderOrder = meshRenderOrder;
-      bestDistanceToCamera = distanceToCamera;
-      bestCentroidDistance = centroidDistance;
-      bestCardId = cardId;
-    }
-  });
-
-  return bestCardId;
+  }
+  return best?.id ?? null;
 }
 
 function setMeshPosition(mesh, target, lookTarget, orientation, immediate, animations, delayMs = 0, motion = {}) {

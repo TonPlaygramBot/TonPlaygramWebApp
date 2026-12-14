@@ -3,6 +3,7 @@ import {roundaboutGap} from './junctionControl.mjs';
 import {scheduledActorStep} from './actorSchedule.mjs';
 import {transitStarts,noticeBusArrival} from './streetTransit.mjs';
 import {mappedBusDwell} from './mappedBusDwell.mjs';
+import {TRANSIT_SITES} from '../../tirana-street-life/transitRows.mjs';
 import {BUS_STOPS} from '../../tirana-street-life/transitData.mjs';
 import {bikeFor,BIKE_TYPES} from './bikeCatalog.mjs';
 import {cornerSpeed} from './drivingScale.mjs';
@@ -45,6 +46,20 @@ export class TrafficGrid {
     const result=this.queryPool.pop()||[];for(let ix=minX;ix<=maxX;ix++)for(let iz=minZ;iz<=maxZ;iz++){const c=this.cells.get(cellKey(ix,iz));if(c)for(const a of c)result.push(a);}
     this.queries.set(query,result);return result;
   }
+}
+// Keep initial calls at the two original central berths. On subsequent
+// visits consider all mapped bus fixtures, using the sign's pavement offset.
+// The 23 m acquisition window plus the 7.5 m door offset fits a 40 m query.
+const outerStops=TRANSIT_SITES.filter(row=>row[4]!=='rack').map(([node,x,z,yaw,,name])=>
+  ({id:'node/'+node,x,z,yaw,name}));
+let platforms;
+export function busPlatformsNear(x,z){
+  if(!Number.isSafeInteger(Math.floor(x))||!Number.isSafeInteger(Math.floor(z)))return [];
+  if(!platforms){
+    platforms=new TrafficGrid([...BUS_STOPS,...outerStops]);
+  }
+  if(platforms.queries.size>256)platforms.queries.clear();
+  return platforms.near(x,z,40).filter(p=>(p.x-x)**2+(p.z-z)**2<=40*40);
 }
 const trafficGrids=new WeakMap();
 /** Broad phase is refreshed at 20 Hz. Three metres of extra cell coverage
@@ -92,13 +107,18 @@ let graph;
 function roadGraph(){
   if(graph)return graph;
   const nodes=WORLD.graph.nodes,at=new Map(nodes.map((p,i)=>[`${p[0].toFixed(2)},${p[1].toFixed(2)}`,i]));
-  const widths=new Map();
-  for(const r of WORLD.roads){if(r.walk)continue;const a=at.get(`${r.a[0].toFixed(2)},${r.a[1].toFixed(2)}`),b=at.get(`${r.b[0].toFixed(2)},${r.b[1].toFixed(2)}`);if(a!=null&&b!=null)widths.set(a<b?`${a}:${b}`:`${b}:${a}`,r.w);}
+  const widths=new Map(),corridors=new Set();
+  for(const r of WORLD.roads){if(r.walk)continue;const a=at.get(`${r.a[0].toFixed(2)},${r.a[1].toFixed(2)}`),b=at.get(`${r.b[0].toFixed(2)},${r.b[1].toFixed(2)}`);if(a!=null&&b!=null){
+    const key=a<b?`${a}:${b}`:`${b}:${a}`;
+    widths.set(key,r.w);
+    if(r.w>=6.2&&r.w<6.5&&!r.bridge&&!r.tunnel&&/^(primary|secondary|tertiary)$/.test(r.highway))corridors.add(key);
+  }}
   const links=nodes.map(()=>[]),edges=[];
   WORLD.graph.edges.forEach(([a,b],i)=>{
     const w=widths.get(a<b?`${a}:${b}`:`${b}:${a}`)||5.5,len=Math.hypot(nodes[b][0]-nodes[a][0],nodes[b][1]-nodes[a][1]),direction=WORLD.graph.directions?.[i]||0;
     if(len<.01)return;
-    const add=(from,to)=>{const e={from,to,w,len,lane:direction?0:Math.min(1.65,Math.max(.5,w*.24))};links[from].push(e);if(len>18&&w>=5.5)edges.push(e);};
+    const add=(from,to)=>{const busLane=w>=6.5||(w>=6.2&&corridors.has(a<b?`${a}:${b}`:`${b}:${a}`));
+      const e={from,to,w,len,busLane,lane:direction?0:Math.min(1.65,Math.max(.5,w*.24))};links[from].push(e);if(len>18&&w>=5.5)edges.push(e);};
     if(direction!==-1)add(a,b);if(direction!==1)add(b,a);
   });
   return graph={nodes,links,edges,at};
@@ -141,19 +161,27 @@ export function populateTraffic(state,spawn){
   const busRoads=local.filter(e=>e.w>=7&&e.len>=28);
   const free=p=>!occupied.near(p.x,p.z,25).some(c=>Math.hypot(c.x-p.x,c.z-p.z)<vehicleSize(c).length*.5+11);
   const calls=transitStarts(busRoads,lanePoint,BUS_STOPS,free);
+  // The extension records main roads at 6.2 m. Keep the original central
+  // departures, then spread up to four fleet slots across through roads.
+  // Start them in normal traffic so an occupied or missed berth can be skipped.
+  const outerRoads=local.filter(e=>e.busLane&&e.w<6.5&&e.len>=28&&
+    g.links[e.to].some(exit=>exit.to!==e.from&&exit.busLane));
+  const space=p=>free(p)&&calls.every(c=>Math.hypot(c.origin.x-p.x,c.origin.z-p.z)>38);
+  const regional=transitStarts(outerRoads,lanePoint,outerStops,space,4);
+  const reserved=[...calls,...regional];
   const make=(i,bus)=>{
     const id=bus?`tirana-bus-${i}`:`traffic-${i}`;
     if(ids.has(id))return;
     const pool=bus?busRoads:local;
     if(!pool.length)throw Error(`No eligible traffic roads for ${id}`);
-    const call=bus&&calls[i];
-    let edge=call?.edge,p=call?.origin;
+    const start=bus&&reserved[i];
+    let edge=start?.edge,p=start?.origin;
     for(let attempt=0;!p&&attempt<Math.max(600,bus?pool.length*3:0);attempt++){
       p=null;
       const n=i<96&&!bus?(i*9+attempt*17)%Math.min(pool.length,500):bus?(i*37+attempt)%pool.length:(i*7919+attempt*193)%pool.length;
       edge=pool[n];
       p=lanePoint(edge,.2+((i*37+attempt*13)%60)/100);
-      if(calls.some(s=>Math.hypot(s.berth.x-p.x,s.berth.z-p.z)<(bus?20:13.25))||occupied.near(p.x,p.z,22).some(c=>Math.hypot(c.x-p.x,c.z-p.z)<(vehicleSize(c).length+(bus?18:4.5))*.5+2)){p=null;continue;}break;
+      if(reserved.some(s=>Math.hypot(s.berth.x-p.x,s.berth.z-p.z)<(bus?20:13.25))||occupied.near(p.x,p.z,22).some(c=>Math.hypot(c.x-p.x,c.z-p.z)<(vehicleSize(c).length+(bus?18:4.5))*.5+2)){p=null;continue;}break;
     }
     if(!p)throw Error(`No safe traffic spawn for ${id}`);
     const heading=Math.atan2(g.nodes[edge.from][0]-g.nodes[edge.to][0],g.nodes[edge.from][1]-g.nodes[edge.to][1]);
@@ -163,7 +191,7 @@ export function populateTraffic(state,spawn){
     if(['sedan','sedan-sports','taxi'].includes(model)&&i%10===1)c.collectionVehicle=VEHICLE_COLLECTION[Math.floor(i/10)%VEHICLE_COLLECTION.length].id;
     if(model==='police'){c.forceVehicle=i%2?'traffic_bike':'patrol_sedan';c.forceCharacter=i%2?'traffic_officer':'patrol_officer';}
     if(bus){c.passengers=Array.from({length:12+i%9},(_,seat)=>({seat,face:(i+seat*3)%8,shirt:(i+seat)%6}));c.routeName=['UNAZA','KOMBINAT – KINOSTUDIO','TIRANË – KAMËZ'][i%3];c.livery=i%3;c.busStopAt=20+i*3;c.trailerHeading=heading;}
-    if(call){c.stopTarget=call.stop;c.busStopAt=0;}
+    if(start){c.busStopAt=0;if(calls[i])c.stopTarget=start.stop;}
     state.traffic.push(c);ids.add(id);const k=key(c.x,c.z);if(!occupied.cells.has(k))occupied.cells.set(k,[]);occupied.cells.get(k).push(c);occupied.queries.clear();
   };
   // Reserve articulated-bus clearance before filling ordinary traffic lanes.
@@ -242,8 +270,8 @@ export function updateTraffic(state,dt,onImpact){
     if(d<.35){
       const reserved=state.junctionReservations[car.next];if(reserved?.id===car.id)delete state.junctionReservations[car.next];
       const old=car.node;car.node=car.next;
-      let options=g.links[car.node].filter(e=>e.to!==old&&(car.model!=='tirana-bus'||e.w>=6.5));
-      if(!options.length)options=g.links[car.node].filter(e=>car.model!=='tirana-bus'||e.w>=6.5);
+      let options=g.links[car.node].filter(e=>e.to!==old&&(car.model!=='tirana-bus'||e.busLane));
+      if(!options.length)options=g.links[car.node].filter(e=>car.model!=='tirana-bus'||e.busLane);
       const offset=nextRandom(car)%Math.max(1,options.length),local=vehicles.near(car.x,car.z,36);
       let next,cost=Infinity;
       for(let i=0;i<options.length;i++){
@@ -270,7 +298,8 @@ export function updateTraffic(state,dt,onImpact){
     if(d<12)target=Math.min(target,Math.sqrt(2.4*d+4));
     if(car.model==='tirana-bus'){
       const previousStop=car.stopTarget;
-      target=Math.min(target,mappedBusDwell(car,lanePoint(e,0),goal,e.w,BUS_STOPS,state.elapsed));
+      const candidates=!car.stopTarget&&state.elapsed>=car.busStopAt?busPlatformsNear(car.x,car.z):BUS_STOPS;
+      target=Math.min(target,mappedBusDwell(car,lanePoint(e,0),goal,e.w,candidates,state.elapsed));
       if(car.stopTarget&&!previousStop){
         const stop=car.stopTarget;
         noticeBusArrival(car,state.elapsed,people.near(stop.x,stop.z,7),n=>!onCarriageway(n.x,n.z,.4));

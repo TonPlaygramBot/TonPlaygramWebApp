@@ -5,6 +5,7 @@ import {NEIGHBOURHOOD} from '../tirana-neighbourhood/data.mjs';
 import {MARKET_FRONTAGE_WIDTHS} from '../tirana-neighbourhood/marketFrontagesData.mjs';
 import {withVerifiedNeighbourhoodStorefront} from '../tirana-neighbourhood/verifiedStorefrontAnchors.mjs';
 import {pointInUrbanBounds} from '../tiranastreets/shared/urbanBounds.mjs';
+import {DimensionalSigns} from './DimensionalSigns';
 import {StreetLifeLayer} from './StreetLifeLayer';
 import {ARTERIAL_FRONTAGES} from './arterialFrontageData.mjs';
 import {LOCAL_SHOPS} from './districtShops.mjs';
@@ -109,10 +110,40 @@ it('emits each observed sign once across street, kit, district and regional mark
   }
   expect(observedShops.filter(r=>!found.has(r.id)).map(r=>r.name)).toEqual([]);
   expect(observedShops.slice(0,43).every(s=>found.has(s.id))).toBe(true);
-  expect(observedShops.slice(43)).toHaveLength(18);
-  expect(found.size).toBe(61);
+  expect(observedShops.slice(43,61).every(s=>found.has(s.id))).toBe(true);
+  expect(observedShops.slice(61,78)).toHaveLength(17);
+  expect(observedShops.slice(78,91)).toHaveLength(13);
+  expect(observedShops.slice(91,106)).toHaveLength(15);
+  expect(observedShops.slice(106)).toHaveLength(10);
+  expect(found.size).toBe(116);
  }finally{
   for(const layer of layers)layer.dispose();
   images.mockRestore();canvas.mockRestore();vi.unstubAllGlobals();
  }
 },90000);
+
+it('gives each recovered market one facade while retaining standalone produce and supermarket stalls',async()=>{
+ const {marketStallSites}=await import('../tirana-east/EasternDistricts');
+ const {EAST}=await import('../tirana-east/data.mjs');
+ const markets=reviewedRetailSites([...NEIGHBOURHOOD.storefronts,...EAST.storefronts])
+  .filter(s=>['supermarket','convenience','greengrocer','marketplace'].includes(s.shop||s.kind));
+ const stalls=marketStallSites();
+ const ids=new Set(stalls.map(s=>s.id));
+ expect(ids.has('node/10860326973')).toBe(false);
+ expect(stalls.length).toBeGreaterThan(0);
+ expect(markets.filter(s=>MARKET_FRONTAGE_WIDTHS.has(s.id)).length).toBeGreaterThan(280);
+ for(const site of markets)expect(ids.has(site.id),site.id).toBe(!MARKET_FRONTAGE_WIDTHS.has(site.id));
+},60000);
+
+
+it('leaves the verified branch lettering unobscured and keeps raised signs on other branches',()=>{
+ const relief=new DimensionalSigns();
+ try{
+  const sites=(relief as unknown as {sites:{id:string;brand:string}[]}).sites;
+  const ids=new Set(sites.map(site=>site.id));
+  expect(ids.has('node/11541727690')).toBe(false);
+  expect(ids.has('node/4477201915')).toBe(false);
+  expect(sites.some(site=>site.brand==='big-market')).toBe(true);
+  expect(sites.some(site=>site.brand==='sophie')).toBe(true);
+ }finally{relief.dispose();}
+});

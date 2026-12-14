@@ -1,4 +1,5 @@
 import type { Racer, Track, Input } from './simulation.mjs';
+export const DRIFT_MIN_SPEED: number;
 export const DRIFT_TIERS: readonly number[];
 export function driftTier(charge: number): number;
 export function stepDrift(r: Racer, input: Input, dt: number): boolean;

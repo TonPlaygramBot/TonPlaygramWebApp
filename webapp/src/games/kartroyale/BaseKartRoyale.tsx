@@ -46,6 +46,7 @@ import {
 } from './simulation.mjs';
 import { loadCareer, recordRace, formatTime } from './career';
 import {CAPTAIN_ID,CAPTAIN_NAME,captainDuelOutcome} from './captainDuel.mjs';
+import {DRIFT_MIN_SPEED} from './arcadeRules.mjs';
 import {firstBattleEvent,secondBattleEvent,recordFirstBattleFinish,recordSecondBattleFinish,DRIFT_BATTLE_MISSION_ID,FIRST_BATTLE_COURSE_ID,FIRST_BATTLE_MISSION_ID} from './battleCareerClassic.mjs';
 import {readBattleCareer,saveBattleCareer} from './kartBattleCareer.mjs';
 
@@ -857,6 +858,7 @@ export default function KartRoyale({
     );
   };
   const selectedFormat = room?.raceFormat || raceFormat;
+  const showPickups = !sprintActive&&!practice&&!hud?.freeRoam;
   const me = room?.players.find((p) => p.id === session?.playerId),
     host = room?.hostId === session?.playerId,
     finishedMe = result?.racers.find((r) => r.id === result.playerId),
@@ -867,6 +869,9 @@ export default function KartRoyale({
   const driftMission=secondBattleEvent(DRIFT_BATTLE_MISSION_ID,FIRST_BATTLE_COURSE_ID);
   const driftTarget=driftMission?.criteria.minDriftPoints??0;
   const driftEvent=battleEvent===DRIFT_BATTLE_MISSION_ID;
+  const driftHint=driftEvent&&hud&&!hud.countdown
+    ? (hud.battleDriftPoints??0)>=driftTarget?'FINISH LAPS':hud.battleDriftHint
+    : '';
   const driftComplete=battleProgress.completedMissionIds.includes(DRIFT_BATTLE_MISSION_ID);
   const currentBattleComplete=driftEvent?driftComplete:battleProgress.completedMissionIds.includes(FIRST_BATTLE_MISSION_ID);
   const battleComplete=battleProgress.completedMissionIds.includes(FIRST_BATTLE_MISSION_ID);
@@ -1337,7 +1342,8 @@ export default function KartRoyale({
             </div></>:<>
             {sprintActive?<div className="rr-place"><b>{hud?.position||1}</b><span>/{hud?.racers.length||6}<small>POSITION</small></span></div>:<div className="rr-place"><b>{hud?.position || 1}</b><span>/{hud?.racers.length || (captainDuel?2:6)}<small>{driftEvent?`DRIFT ${hud?.battleDriftPoints??0}/${driftTarget}`:battleEvent?'BATTLE CAREER':captainDuel?'CAPTAIN DUEL':hud?.timeTrial?'TIME TRIAL':'POSITION'}</small></span></div>}
             <div className="rr-lap"><span>{sprintActive?'TO ASTIR':<>LAP <b>{hud?.lap || 1}</b> / 3</>}</span><time aria-label="Current lap time">{formatTime(hud?.lapTime || 0)}</time>
-              {hud?.lapGhost?<small className="rr-lap-ghost">
+              {driftHint?<small className="rr-drift-hint" data-gain={driftHint==='SCORING'}>{driftHint}</small>
+                :hud?.lapGhost?<small className="rr-lap-ghost">
                 <Ghost size={11} aria-hidden/> {hud.personalBest?'GHOST '+formatTime(hud.personalBest)
                   :hud.telemetry?.valid===false?'NO RECORD':hud.lap===1&&hud.countdown?'LAP GHOST':'RECORDING'}
               </small>:!!hud?.bestLap && <small>BEST {formatTime(hud.bestLap)}</small>}
@@ -1358,7 +1364,9 @@ export default function KartRoyale({
           {!modal&&!session&&!hud?.combat&&<RearView onLook={active=>engine.current?.setRearView(active)}/>}
           {sprintActive&&<RouteReadout frame={hud}/>}
           {hud?.nightShowdown==='ahead'&&<p className="rr-showdown-call" role="status">FINAL LAP · BOOST GATE AHEAD</p>}
-          {(hud?.countdown || 0)>0 && <div className="rr-countdown" role="status"><div className="rr-start-lights" aria-hidden="true">{[3,2,1].map(n=><i key={n} className={hud!.countdown<=n?'on':''}/>)}</div><span>READY TO RACE</span><b>{hud!.countdown}</b>{practice?<p>Follow the cyan arrows. Amber marks a slower section.<br/>Beat your ghost to the gate.</p>:<p>Hold GAS to accelerate.<br/>Drag the left joystick to steer; slide it up to drift. {sprintActive?'Follow the checkpoints. Choose a route at Karl Topia.':'Collect rockets, shields and boosts on track.'}</p>}</div>}
+          {(hud?.countdown || 0)>0 && <div className="rr-countdown" role="status"><div className="rr-start-lights" aria-hidden="true">{[3,2,1].map(n=><i key={n} className={hud!.countdown<=n?'on':''}/>)}</div><span>READY TO RACE</span><b>{hud!.countdown}</b>{practice?<p>Follow the cyan arrows. Amber marks a slower section.<br/>Beat your ghost to the gate.</p>
+            :driftEvent?<p>Hold DRIFT as you turn at {Math.ceil(DRIFT_MIN_SPEED*3.6)}+ km/h.<br/>Earn {driftTarget} points over 3 laps.</p>
+            :<p>Slide from GAS to BRAKE. Coast in the middle.<br/>Slide the stick up to drift or GAS up to boost. {sprintActive?'Choose a route at Karl Topia.':''}</p>}</div>}
           {notice && <div className="rr-notice" role="status"><WifiOff size={16}/>{notice}</div>}
           <div className="rr-speed"><b>{hud?.reversing&&<small>R </small>}{Math.round(Math.abs(hud?.speed||0)*3.6)}</b><span>KM/H</span><RaceRevBar frame={hud}/></div>
           {practice&&hud?.practice&&!hud.countdown&&<SectorHud live={hud.practice}/>}
@@ -1370,10 +1378,10 @@ export default function KartRoyale({
               hold={(id,key,value)=>{if(modalRef.current)return;audio.current?.unlock();if(key==='pulse'){if(value===true)engine.current?.queueCombatPulse();return;}if(key==='reload'){combatHeld.current.hold(id,'reload',value);if(value===true)engine.current?.queueCombatReload();}else heldInput.current.hold(id,key,value);if(engine.current){Object.assign(engine.current.input,heldInput.current.read());engine.current.combatInput.reload=combatHeld.current.read().reload;}}}
               release={id=>{heldInput.current.release(id);combatHeld.current.release(id);if(engine.current){Object.assign(engine.current.input,heldInput.current.read());engine.current.combatInput.reload=combatHeld.current.read().reload;}}}/>
           </>}
-          <KartControls raceItem={hud?.raceItem} itemShield={hud?.itemShield} tireDamage={hud?.tireDamage} raceItemCues={hud?.raceItemCues} boost={hud?.boost||0} drifting={hud?.drifting} driftCharge={hud?.driftCharge} turbo={hud?.turbo} boostEvent={hud?.boostEvent} reversing={hud?.reversing} disabled={!!modal}
+          <KartControls showPickups={showPickups} raceItem={hud?.raceItem} itemShield={hud?.itemShield} tireDamage={hud?.tireDamage} raceItemCues={hud?.raceItemCues} boost={hud?.boost||0} drifting={hud?.drifting} driftCharge={hud?.driftCharge} turbo={hud?.turbo} boostEvent={hud?.boostEvent} reversing={hud?.reversing} disabled={!!modal}
             hold={(id,key,value)=>{audio.current?.unlock();heldInput.current.hold(id,key,value);if(engine.current)Object.assign(engine.current.input,heldInput.current.read());}}
             release={id=>{heldInput.current.release(id);if(engine.current)Object.assign(engine.current.input,heldInput.current.read());}}/>
-          <div className="rr-key-hint">{practice?'↑ GAS · ← → STEER · SPACE DRIFT · SHIFT BOOST · ↓ BRAKE · T END RUN':hud?.combat?'F FIRE · Q SHIELD · R RELOAD · E EMP · ↑ GAS · ← → STEER':'↑ GAS · ← → STEER · SPACE DRIFT · SHIFT BOOST · E USE PICKUP · HOLD ↓ BRAKE / REVERSE'}</div>
+          <div className="rr-key-hint">{practice?'↑ GAS · ← → STEER · SPACE DRIFT · SHIFT BOOST · ↓ BRAKE · T END RUN':hud?.combat?'F FIRE · Q SHIELD · R RELOAD · E EMP · ↑ GAS · ← → STEER':!showPickups?'↑ GAS · ← → STEER · SPACE DRIFT · SHIFT BOOST · ↓ BRAKE · T RECOVER':'↑ GAS · ← → STEER · SPACE DRIFT · SHIFT BOOST · E USE PICKUP · HOLD ↓ BRAKE / REVERSE'}</div>
         </div>
       )}
       {screen==='results'&&watchingReplay&&<aside className="rr-branch-replay" aria-label="Finish replay">
@@ -1414,7 +1422,7 @@ export default function KartRoyale({
             {result.nightBoulevard&&<p className="kr-notice">Watch for rivals taking the inside or saving boost for the straight. No credits or records saved.</p>}
             {duelResult&&<p className="kr-notice">Solo practice against {CAPTAIN_NAME}. No credits, stakes or career record.</p>}
             {battleEvent&&<p className="kr-notice" role="status">
-              {driftEvent&&`Drift points: ${result.battleDriftPoints??0}/${driftTarget}. `}{battleXp>0?`+${battleXp} Battle XP saved on this device.`:!saved?'Battle XP could not be saved.':currentBattleComplete?'Already completed. Replays do not award extra XP.':driftEvent?`Finish all 3 laps and earn ${driftTarget} drift points at Brryli.`:'Finish in the top three at Brryli to earn Battle XP.'}
+              {driftEvent&&`Drift points: ${result.battleDriftPoints??0}/${driftTarget}. `}{battleXp>0?`+${battleXp} Battle XP saved on this device.`:!saved?'Battle XP could not be saved.':currentBattleComplete?'Already completed. Replays do not award extra XP.':driftEvent?`Finish all 3 laps. Start drifting before you slow down for the turn.`:'Finish in the top three at Brryli to earn Battle XP.'}
             </p>}
             {result.openSprint
               ? <p>{result.openSprint.current} / {result.openSprint.total} checkpoints · Local race</p>
@@ -1668,8 +1676,9 @@ export default function KartRoyale({
                 <div className="kr-howto">
                   <b>01 · Hit the racing line.</b>
                   <p>
-                    Hold GAS to accelerate; release it to coast. Use left and right to
-                    steer. Brake before tight corners.
+                    Hold GAS to accelerate. Slide your thumb across to BRAKE and back without
+                    lifting. The middle lets you coast. Slide up from GAS to boost.
+                    Press DRIFT directly to start a drift or use the steering stick.
                   </p>
                   <p>In VS AI races and City Sprint, select Corners for turn guidance or Full for the whole route. Blue arrows show the line, yellow suggests lifting and double red suggests braking. You still steer and brake. Change the guide from pause. In City Sprint the line stops at Karl Topia until you choose a branch. If you miss a gate, Recover returns you to the last checkpoint.</p>
                   <b>02 · Turn a drift into speed.</b>

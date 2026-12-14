@@ -122,6 +122,7 @@ type Cell = {x:number;z:number;roads:Road[];object?:T.Group;used:number};
 /** All mapped bridge segments are represented. Street simulation still uses its
  * flat datum: no unverified flyover elevation is applied to a driveable lane. */
 type RailPiece=(typeof RAILINGS)[number]&{y?:number};
+type RailRow=RailPiece|T.Matrix4;
 export class InfrastructureLayer {
   readonly group=new T.Group();
   private surfaces:EnvironmentMaterials;
@@ -142,7 +143,10 @@ export class InfrastructureLayer {
   private pedestrianBays:T.Matrix4[]=[];
   private pedestrianMeshes:T.InstancedMesh[]=[];
   private dead=false;private last=-Infinity;private tick=0;
+  private lastX=Infinity;private lastZ=Infinity;private lastBattery?:boolean;
+  private pendingBridges=false;
   private railBins=new Map<string,RailPiece[]>();
+  private railRows=new Map<T.InstancedMesh,readonly RailRow[]>();
   constructor(private loadAssets=true, private blocked?: (x:number,z:number,pad:number)=>boolean){
     this.group.name='Tirana:mapped-bridges-and-roadside-ironwork';
     this.surfaces=new EnvironmentMaterials(loadAssets);
@@ -181,6 +185,10 @@ export class InfrastructureLayer {
     this.mappedGuards.count=0;this.mappedGuards.frustumCulled=false;this.mappedGuards.receiveShadow=true;
     this.mappedGuards.name='OSM mapped steel guardrails';this.group.add(this.mappedGuards);
     this.rails.name='Lana bank safety railings';
+    for(const mesh of [this.rails,this.mappedGuards]){
+      mesh.visible=false;
+      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    }
     this.group.userData.mappedGuardRailPieces=MAPPED_ROADSIDE_GUARD_RAILS.length;
     // Standalone visual fixtures. Keep them out of the ground collision
     // inventory and the instance limits used by Lana and the steel beams.
@@ -346,12 +354,56 @@ export class InfrastructureLayer {
     }
     return root;
   }
+  // Source pieces and bay transforms are immutable. Reuse unchanged slots and
+  // upload just the live rows, including any still waiting for a render pass.
+  private streamRails(mesh:T.InstancedMesh,rows:readonly RailRow[]){
+    const previous=this.railRows.get(mesh);
+    let dirty=false;
+    for(let i=0;i<rows.length;i++){
+      const row=rows[i];
+      if(previous?.[i]===row)continue;
+      if(row instanceof T.Matrix4)mesh.setMatrixAt(i,row);
+      else{
+        this.dummy.position.set(row.x,row.y??.03,row.z);
+        this.dummy.rotation.set(0,row.yaw-Math.PI/2,0);
+        this.dummy.scale.set(row.length/2.6,1,1);
+        this.dummy.updateMatrix();
+        mesh.setMatrixAt(i,this.dummy.matrix);
+      }
+      dirty=true;
+    }
+    this.railRows.set(mesh,rows);
+    mesh.count=rows.length;
+    mesh.visible=rows.length>0;
+    if(dirty){
+      const attr=mesh.instanceMatrix;
+      attr.clearUpdateRanges();
+      attr.addUpdateRange(0,mesh.count*attr.itemSize);
+      attr.needsUpdate=true;
+    }
+  }
   update(viewer:{x:number;z:number},seconds:number,battery=false,night=0){
-    if(this.dead||seconds>=this.last&&seconds-this.last<.25)return;this.last=seconds;this.tick++;
+    if(this.dead||!Number.isFinite(viewer.x)||!Number.isFinite(viewer.z))return;
     this.marker.emissiveIntensity=1.7*T.MathUtils.clamp(night,0,1);
+    const moved2=(viewer.x-this.lastX)**2+(viewer.z-this.lastZ)**2;
+    const steady=this.lastBattery===battery&&moved2===0;
+    // Camera cuts and quality changes must not leave old railings on screen.
+    // At rest the bridge queue still drains three cells at a time.
+    if(seconds>=this.last&&this.lastBattery===battery){
+      if(steady&&!this.pendingBridges)return;
+      if(moved2<12*12&&seconds-this.last<.25)return;
+    }
+    this.last=seconds;this.lastX=viewer.x;this.lastZ=viewer.z;this.lastBattery=battery;this.tick++;
     const distance=(c:Cell)=>Math.hypot(c.x-viewer.x,c.z-viewer.z);
     const selected=this.cells.filter(c=>distance(c)<(battery?650:1100)).sort((a,b)=>distance(a)-distance(b)).slice(0,battery?18:36),keep=new Set(selected);let budget=3;
-    for(const c of selected){if(!c.object&&budget-->0){c.object=this.build(c);this.group.add(c.object);}c.used=this.tick;}
+    this.pendingBridges=false;
+    for(const c of selected){
+      if(!c.object){
+        if(budget>0){budget--;c.object=this.build(c);this.group.add(c.object);}
+        else this.pendingBridges=true;
+      }
+      c.used=this.tick;
+    }
     for(const c of this.cells)if(c.object){
       c.object.visible=keep.has(c);
       const d=distance(c);
@@ -362,32 +414,41 @@ export class InfrastructureLayer {
       });
     }
     const cached=this.cells.filter(c=>c.object).sort((a,b)=>a.used-b.used);while(cached.length>48){const c=cached.shift()!;this.release(c);}
-    const near:RailPiece[]=[];const radius=battery?80:160;
-    for(let x=Math.floor((viewer.x-radius)/64);x<=Math.floor((viewer.x+radius)/64);x++)for(let z=Math.floor((viewer.z-radius)/64);z<=Math.floor((viewer.z+radius)/64);z++)for(const r of this.railBins.get(`${x}:${z}`)||[])if(Math.hypot(r.x-viewer.x,r.z-viewer.z)<radius)near.push(r);
-    near.sort((a,b)=>Math.hypot(a.x-viewer.x,a.z-viewer.z)-Math.hypot(b.x-viewer.x,b.z-viewer.z));
-    this.rails.count=this.mappedGuards.count=0;
-    for(const r of near.slice(0,battery?320:900)){
-      const target=r.river?this.rails:this.mappedGuards;
-      if(target.count>=target.instanceMatrix.count)continue;
-      this.dummy.position.set(r.x,r.y??.03,r.z);this.dummy.rotation.set(0,r.yaw-Math.PI/2,0);this.dummy.scale.set(r.length/2.6,1,1);this.dummy.updateMatrix();target.setMatrixAt(target.count++,this.dummy.matrix);
+    if(steady)return;
+    const near:RailPiece[]=[],radius=battery?80:160,limit=battery?320:900;
+    const distance2=(r:RailPiece)=>(r.x-viewer.x)**2+(r.z-viewer.z)**2;
+    for(let x=Math.floor((viewer.x-radius)/64);x<=Math.floor((viewer.x+radius)/64);x++){
+      for(let z=Math.floor((viewer.z-radius)/64);z<=Math.floor((viewer.z+radius)/64);z++){
+        const bin=this.railBins.get(`${x}:${z}`);
+        if(bin)for(const r of bin)if(distance2(r)<radius*radius)near.push(r);
+      }
     }
-    for(const target of [this.rails,this.mappedGuards]){target.instanceMatrix.needsUpdate=true;target.castShadow=!battery;}
+    // Keep stable bin order unless the instance budget actually requires ranking.
+    if(near.length>limit){
+      near.sort((a,b)=>distance2(a)-distance2(b));
+      near.length=limit;
+    }
+    const banks:RailPiece[]=[],guards:RailPiece[]=[];
+    for(const r of near){
+      if(r.river)banks.push(r);
+      else if(guards.length<this.mappedGuards.instanceMatrix.count)guards.push(r);
+    }
+    this.rails.castShadow=this.mappedGuards.castShadow=!battery;
+    this.streamRails(this.rails,banks);
+    this.streamRails(this.mappedGuards,guards);
     const detail=battery?22:47;
-    const [close,far]=this.pedestrianMeshes;
-    close.count=far.count=0;
+    const close:T.Matrix4[]=[],far:T.Matrix4[]=[];
     for(const matrix of this.pedestrianBays){
       const e=matrix.elements,d2=(e[12]-viewer.x)**2+(e[14]-viewer.z)**2;
       if(d2>=radius*radius)continue;
-      const target=d2<detail*detail?close:far;
-      target.setMatrixAt(target.count++,matrix);
+      (d2<detail*detail?close:far).push(matrix);
     }
-    for(const mesh of this.pedestrianMeshes){
-      mesh.visible=mesh.count>0;
-      if(mesh.visible)mesh.instanceMatrix.needsUpdate=true;
-    }
+    this.streamRails(this.pedestrianMeshes[0],close);
+    this.streamRails(this.pedestrianMeshes[1],far);
   }
   private release(cell:Cell){cell.object?.traverse(o=>{if(o instanceof T.InstancedMesh)o.dispose();});cell.object?.removeFromParent();cell.object?.clear();cell.object=undefined;}
   dispose(){if(this.dead)return;this.dead=true;
+    this.railRows.clear();
     for(const mesh of this.pedestrianMeshes){mesh.geometry.dispose();mesh.dispose();}
     this.pedestrianSteel.dispose();this.pedestrianBays=[];this.pedestrianMeshes=[];
     this.cells.forEach(c=>this.release(c));this.rails.dispose();this.mappedGuards.dispose();this.guardGeometry.dispose();this.guardSteel.dispose();this.group.clear();this.group.removeFromParent();this.railGeometry.dispose();this.unit.dispose();this.marker.dispose();this.bridgeFinish.dispose();this.steel.dispose();this.reflectors.dispose();this.surfaces.dispose();this.finishes=undefined;this.cells=[];this.railBins.clear();}

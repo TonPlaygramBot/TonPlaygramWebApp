@@ -4,7 +4,7 @@
 
 A follow-up to the [Nëntëkatëshet review](tirana-nine-storey-shopfronts.md).
 The shared Tirana 27 and Racing renderer now uses local colours, lettering,
-trim and selected cloth finishes for 61 existing bays. The game keeps the
+trim and selected cloth finishes for 116 existing bays. The game keeps the
 original tenant, road, facade orientation, door, collision and opening hours.
 The shopfronts and text are drawn procedurally. No photos, new image
 requests, imported logos or new map points are involved.
@@ -144,7 +144,7 @@ name and coordinates when the directory is reloaded.
 The current directory has 3,001 named locations. Of those, 2,097 carry a
 street name, covering 398 distinct street labels. The other 904 can still
 be found by name or type. These counts reflect the game data. Only the
-61 shopfront finishes listed here have this specific photo review.
+116 shopfront finishes listed here have this specific photo review.
 
 | Category | Locations |
 | --- | ---: |
@@ -165,3 +165,146 @@ Where a shop has a display and recorded hours, the sign backlight follows
 its simulated shutter. Unknown hours and posters retain their normal light.
 Only the emissive term varies. The signs use one extra float per instance
 in their existing batch. The game clock and its schedules are for gameplay.
+
+## Laprakë, Fresk, Wilson and the western and northern streets
+
+These 17 shopfronts use 12 photographs by **IrdiIs** on
+[Panoramax](https://panoramax.xyz/) under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+The colours are estimates. The game keeps its horizontal fascia for Emili
+where the photograph shows vertical panels. Pet Shop and Boom Boom use
+the readable text on the boards while the map keeps the full source names.
+The Le Bon corner keeps the existing bay orientation. Its branch name
+does not establish which street the door faces.
+
+| Street in game | Shop | Map record | Street photograph | Reference cues |
+| --- | --- | --- | --- | --- |
+| Rruga Gjergj Legisi | Esseal | [10860326973](https://www.openstreetmap.org/node/10860326973) | [2026-03-02](https://panoramax.xyz/#pic=1e8bf498-9ac2-46a1-a6c0-20f26da11a0d) | Red stylised Esseal and smaller green supermarket lettering on a black panel. The white bay behind has green and red stripes, beside Théros and under Fitbulls. |
+| Rruga Gjergj Legisi | Théros | [10860326974](https://www.openstreetmap.org/node/10860326974) | [2026-03-02](https://panoramax.xyz/#pic=1e8bf498-9ac2-46a1-a6c0-20f26da11a0d) | Gold THÉROS lettering on dark glass immediately to the left of Esseal, with a red strip running above both bays. |
+| — | Salon Fabiano | [11194357897](https://www.openstreetmap.org/node/11194357897) | [2026-02-13](https://panoramax.xyz/#pic=010d5bbf-fa09-4ba2-bf0a-94be302a4ad1) | Thin pale SALOON with much smaller FABIANO and scissors on a black sign. The name is repeated on the frosted door beside a barber pole. |
+| Rruga Muhamed Deliu | Emili | [6806133925](https://www.openstreetmap.org/node/6806133925) | [2026-02-20](https://panoramax.xyz/#pic=0ed89525-6c5a-4f5d-a8e1-2af976e29681) | Vertical EMILI lettering on twin black panels on each side of a glazed entrance below the Premium dental balcony. Small amber lettering below. |
+| — | Valerio Shop | [11511437380](https://www.openstreetmap.org/node/11511437380) | [2026-02-24](https://panoramax.xyz/#pic=1adf9a7d-165a-4d91-a001-40298f0b99f6) | Pale lettering on a wine-red Valerio Shop projecting panel above a red decorated entrance between a dark exchange booth and the yellow pet shop. |
+| — | Pet Shop Kristi | [11511437381](https://www.openstreetmap.org/node/11511437381) | [2026-02-24](https://panoramax.xyz/#pic=1adf9a7d-165a-4d91-a001-40298f0b99f6) | Dark red PET SHOP on a yellow panel directly between Valerio and Boom Boom. The suffix is indistinct, so the position in that row is part of the match. |
+| — | Boom Boom 600L | [11511437382](https://www.openstreetmap.org/node/11511437382) | [2026-02-24](https://panoramax.xyz/#pic=1adf9a7d-165a-4d91-a001-40298f0b99f6) | Boom Boom in cream script on a black panel with a small gold edge and lettering below, immediately to the right of the yellow pet shop. Price suffix not confirmed. |
+| Rruga Myslym Shyri | Farma Net Albania | [6886477077](https://www.openstreetmap.org/node/6886477077) | [2026-02-13](https://panoramax.xyz/#pic=4c9ea809-ffaa-4f8e-97fd-2f7cce68feec) | Lit pale blue FarmaNet and smaller green ALBANIA on dark glazing next to Smell Time and an illuminated cross. Part of the name is behind a tree. |
+| Rruga Myslym Shyri | Luara | [11987175338](https://www.openstreetmap.org/node/11987175338) | [2026-02-13](https://panoramax.xyz/#pic=4c9ea809-ffaa-4f8e-97fd-2f7cce68feec) | Narrow gold LUARA letters with a wheat detail on charcoal, accompanied by a yellow line. Smell Time and FarmaNet are visible to the left. |
+| Rruga Myslym Shyri | Intersport | [6841226786](https://www.openstreetmap.org/node/6841226786) | [2026-02-13](https://panoramax.xyz/#pic=c626eabe-8136-49ff-a552-37130ffb512d) | Red INTER and blue SPORT on a white sign over a deep red portal below tall reflective glazing. The wording also appears on the poster alongside. |
+| — | Wow Juice | [9951308543](https://www.openstreetmap.org/node/9951308543) | [2026-02-13](https://panoramax.xyz/#pic=61e5231e-da54-4a19-adbc-53067489a6d2) | Green WOW lettering with a fruit motif and red fresh juice wording on an off-white panel beside a green script sign. |
+| Rruga Abdyl Frashëri | Mr. Chicken | [4631490290](https://www.openstreetmap.org/node/4631490290) | [2026-02-27](https://panoramax.xyz/#pic=6e3a8c37-3ade-4135-954f-e811ee18083e) | Red script Mr. Chicken on a dark fascia to the left of the red entrance with TUMI on the glass. A road sign stands on the pavement in front. |
+| Rruga Myslym Shyri | Imi Farma | [4539916532](https://www.openstreetmap.org/node/4539916532) | [2026-02-13](https://panoramax.xyz/#pic=d447e164-eef3-4044-ba61-3d83928e72f3) | Raised green Imi Farma lettering on white with a lime strip, next to an illuminated green cross and the grey Someg bakery awning. |
+| Rruga Mine Peza | Le Bon Tirana "Mine Peza" | [6369831134](https://www.openstreetmap.org/node/6369831134) | [2026-02-13](https://panoramax.xyz/#pic=a869eb0d-7bc1-49b2-a38c-c29ef838197d) | Amber LÉ BON lettering repeated on black above full-height glazing at the Mine Peza corner, with black pavement railings. No branch suffix on the board. |
+| — | SmartMobile | [10977224205](https://www.openstreetmap.org/node/10977224205) | [2026-02-13](https://panoramax.xyz/#pic=4adfed41-63d5-4465-8c5b-2ffb33b20f65) | Yellow SM logo with stacked SMART MOBILE text on black immediately before the diamond sign for Deni. |
+| Rruga e Durrësit | Argjendari Deni | [7238449897](https://www.openstreetmap.org/node/7238449897) | [2026-02-13](https://panoramax.xyz/#pic=4adfed41-63d5-4465-8c5b-2ffb33b20f65) | Light copper DENI and a diamond outline on a black fascia beside the yellow SmartMobile board. A pale scalloped awning runs below. |
+| Bulevardi Zogu i Parë | Orange Farmaci | [5922575589](https://www.openstreetmap.org/node/5922575589) | [2026-02-13](https://panoramax.xyz/#pic=b3126e9e-36c7-4859-bf08-7d233624a28c) | Raised coral ORANGE FARMA lettering and flower emblem on the dark band next to Conad. Seen at the right edge of the frame, final letters cropped. |
+
+## One market facade per site
+
+The eastern stall batch previously placed a second full-height Blender
+facade over the shallow neighbourhood model. Its red panel obscured
+the Esseal sign in Laprakë. Of the 362 reviewed market stall candidates,
+291 share a source ID with a recovered supermarket, convenience store or
+produce frontage. These sites now use their neighbourhood windows, sign
+and entrance alone. The 71 remaining sites keep their standalone Blender
+stalls. This uses exact site IDs so neighbouring shops on a single block
+can still have different models. The count refers to mapped game records.
+The visual check at Esseal used the same 3D camera before and after.
+
+## Don Bosko, Wilson, Kavajës and Dibrës
+
+The 13 signs below use [Panoramax](https://panoramax.xyz/) street photographs by
+**IrdiIs** (February 2026) and **Robot8A** (Neranxi, October 2023),
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+The colours, lettering and small marks are estimates for the existing panels.
+The source notes include surrounding objects for identification. The model
+keeps its existing openings, canopy spans and flat sign faces, even where the
+photo shows a curved corner. Upper storey signs and ambiguous orientations
+were excluded. The photographs establish the appearance at capture time.
+
+| Street in game | Shop | Map record | Street photograph | Reference cues |
+| --- | --- | --- | --- | --- |
+| Rruga Don Bosko | Big Market | [11541727690](https://www.openstreetmap.org/node/11541727690) | [2026-02-22](https://panoramax.xyz/#pic=63e7cc73-73fc-47fb-8098-405bd6189300) | Red BIG and blue market on a pale sign directly to the right of Fish Time with a red glow over the door. The latter part is less sharp. |
+| Rruga Don Bosko | Big Gjiro | [4603856736](https://www.openstreetmap.org/node/4603856736) | [2026-02-22](https://panoramax.xyz/#pic=70631e92-291e-4c34-875b-0d2562ef8ee6) | Luminous red-orange BIG and green GJIRO above a white line of text, on the brick frontage next to the bend. A tree stands to its left. |
+| Rruga Sami Frashëri | Sophie caffe & snacks | [4477201915](https://www.openstreetmap.org/node/4477201915) | [2026-02-27](https://panoramax.xyz/#pic=25de8292-655d-4756-8e63-01263c4c4f64) | White SOPHIE CAFFE capitals on a black canopy with a tree obscuring the beginning, beside the crossing at Wilson. The snacks suffix is not visible. |
+| Rruga Mine Peza | Idea Farm | [11107198647](https://www.openstreetmap.org/node/11107198647) | [2026-02-13](https://panoramax.xyz/#pic=5f05fb8a-a26f-418b-b196-be0bb89a11e0) | White Idea Farm over FARMACI and a fine green rule on black, with a green pharmacy cross. Sky Tour is immediately next door. |
+| Rruga Myslym Shyri | Max Optika | [4742866723](https://www.openstreetmap.org/node/4742866723) | [2026-02-13](https://panoramax.xyz/#pic=3cf6f44c-ed42-494f-804e-3e79960f5e0f) | Lowercase white max optika lettering with a red loop between words on a dark curved fascia, repeated on the side. Green ALBA cross alongside. |
+| Rruga e Kavajës | Conad | [11418593422](https://www.openstreetmap.org/node/11418593422) | [2026-02-13](https://panoramax.xyz/#pic=6bb9c78d-7a13-40ce-bd40-24dfecc1a3f5) | Raised red CONAD with a yellow flower on a white panel beside the green shopping centre sign on the terracotta building. A tree partly obscures the lettering. |
+| — | Delibros | [13972050928](https://www.openstreetmap.org/node/13972050928) | [2026-02-13](https://panoramax.xyz/#pic=9c7ca529-7736-4b69-8db7-6bec320ace9e) | Raised pale DELIBROS caps over a ribbed green band, wood-coloured flanking panels and a red Vodafone sign to the left. |
+| — | Bosco Restaurant | [11745271980](https://www.openstreetmap.org/node/11745271980) | [2026-02-17](https://panoramax.xyz/#pic=b9f88b13-67c6-4728-bed1-1795576e621b) | Raised gold BOSCO with a red circle at the first O and small black RESTAURANT below on a muted olive-grey wall. Three black awnings span the frontage immediately beyond Big Market. |
+| — | Safeti | [12992137266](https://www.openstreetmap.org/node/12992137266) | [2026-02-15](https://panoramax.xyz/#pic=6ebe5ba0-49a1-4121-bc8e-912a53aae058) | White MARKET SAFETI on the blue corner panel and long strip over the glazed door between a blue doorway and Autoservis Erditi. Small lettering, both faces visible. |
+| Rruga Don Bosko | Klarisa Market | [9128751930](https://www.openstreetmap.org/node/9128751930) | [2026-02-18](https://panoramax.xyz/#pic=c8b304dc-6b10-4ee0-bc57-e05284e0ba3e) | Pale Market, smaller name ending in risa and red-yellow symbol on an olive yellow band below VIZION PLUS. The start of the name is behind a post. Also seen from the opposite side in don149. |
+| — | Neranxi | [9128749831](https://www.openstreetmap.org/node/9128749831) | [2023-10-29](https://panoramax.xyz/#pic=e15c815c-d148-420b-91c3-d90f21598079) | Deep blue NERANXI with a red initial emblem on cream slats above green ORGANIC MARKET. Earlier photo by Robot8A in October 2023. |
+| — | Mon cheri | [13004788916](https://www.openstreetmap.org/node/13004788916) | [2026-02-11](https://panoramax.xyz/#pic=97b64ba1-2038-4f9f-96ee-bd2153ae6030) | Deep red raised Mon Chéri script repeated around the white tiled corner above black framing at a pedestrian crossing. |
+| Rruga e Dibrës | Chlò | [6841113815](https://www.openstreetmap.org/node/6841113815) | [2026-02-13](https://panoramax.xyz/#pic=6c75ac83-dfbe-41d1-bcdb-e1baf92dcb66) | Dark narrow Chlò on a small cream moulded portal in the older low row, beside a brick doorway. An air-conditioner projects over the left edge. |
+
+## Fresku, Qyteti Studenti, Blloku, Elbasanit and the ring road
+
+The 15 ground-floor faces below follow [Panoramax](https://panoramax.xyz/)
+street photographs by **IrdiIs** from February and March 2026, licensed
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+Lettering, marks and colours are hand-drawn approximations from the street.
+The references establish the appearance on the dates linked. They do not
+verify exact entrance coordinates or the full width of the facade. The
+existing map anchors, curb clearance and window openings remain in use.
+The upper-floor salon above a separate pet shop was excluded.
+
+| Street in game | Shop | Map record | Street photograph | Reference cues |
+| --- | --- | --- | --- | --- |
+| Rruga Sotir Caci | Alna | [6806581242](https://www.openstreetmap.org/node/6806581242) | [2026-02-20](https://panoramax.xyz/#pic=5026cc41-e1d4-46bb-9fbd-3ce8431d1539) | Red Alna script with a dark outline above sand-coloured awnings next door to Barber Class. Vertical white ALN lettering also visible below. |
+| Rruga Pjetër Budi | Sushi Dragon | [8039908385](https://www.openstreetmap.org/node/8039908385) | [2026-02-24](https://panoramax.xyz/#pic=7ddd92b0-d6c3-4240-bff2-cf78e2fde3e5) | Large salmon SUSHI DRAGON on a black board over a recessed entrance in the brick corner building. A light curled mark separates the words. |
+| Rruga Brigada VIII | Cotonella | [12122764210](https://www.openstreetmap.org/node/12122764210) | [2026-02-27](https://panoramax.xyz/#pic=95653598-80ac-4db7-a337-452d2bf6f5f4) | Raised white COTONELLA on black above striped fabric just to the left of the wood-tone Senso Unico sign. |
+| Rruga Brigada VIII | Sensation | [12122764207](https://www.openstreetmap.org/node/12122764207) | [2026-02-27](https://panoramax.xyz/#pic=98af3051-9003-4fa6-839a-33cc3518b697) | White handwritten Sensation with horizontal rules and small pale type on a deep charcoal projecting awning next to a yellow frame. |
+| Rruga e Elbasanit | Vodafone | [6810072931](https://www.openstreetmap.org/node/6810072931) | [2026-02-16](https://panoramax.xyz/#pic=58833763-ba99-4f52-ae85-2d0950463de8) | White lowercase vodafone with the white circular mark on a red fascia, directly adjacent to the purple One shop. The red board continues beyond frame. |
+| Rruga e Elbasanit | One | [9128749737](https://www.openstreetmap.org/node/9128749737) | [2026-02-16](https://panoramax.xyz/#pic=58833763-ba99-4f52-ae85-2d0950463de8) | Purple panel with white one and orange accent, plus a square projecting mark. Sits immediately between Vodafone and the black storefront with a green sign. |
+| Bulevardi Bajram Curri | coco | [12071372066](https://www.openstreetmap.org/node/12071372066) | [2026-02-12](https://panoramax.xyz/#pic=d8952e65-9de2-4c7b-acba-ace062ab070a) | Raised black lowercase coco on a cream stone frontage above narrow black framing, immediately beside a faded brown awning. |
+| Rruga Brigada VIII | Senso Unico | [12122764209](https://www.openstreetmap.org/node/12122764209) | [2026-02-27](https://panoramax.xyz/#pic=95653598-80ac-4db7-a337-452d2bf6f5f4) | Dark raised SENSO UNICO lettering on a warm wood-coloured panel, next to Cotonella. A tree trunk partly obscures the first word. |
+| Rruga Brigada VIII | Jardin | [12122764214](https://www.openstreetmap.org/node/12122764214) | [2026-02-27](https://panoramax.xyz/#pic=48993c3b-10f9-41ef-bdcd-44caf704c544) | Thin dark capitals spelling JARDIN repeated along the valance of the pale canopy above warm lights. A white car partly covers the nearest bay. |
+| Bulevardi Bajram Curri | Beautyline | [4790114623](https://www.openstreetmap.org/node/4790114623) | [2026-02-27](https://panoramax.xyz/#pic=9004c965-7e4f-41a9-b3f7-b914550a043d) | White lowercase beautyline on a narrow red fascia beside Credins Bank and a deep brown awning. The right edge is partly covered. |
+| Bulevardi Bajram Curri | Aurora | [5327509547](https://www.openstreetmap.org/node/5327509547) | [2026-02-27](https://panoramax.xyz/#pic=fb7f1c7a-03f0-4440-9c19-32af7a7cd1a4) | Gold script Aurora over smaller outlined Fast Food on a very dark sign with a light chef graphic to the left, just past the spice shop. Branches partially obscure the sign. |
+| Rruga Brigada VIII | Dou Dou | [12122764215](https://www.openstreetmap.org/node/12122764215) | [2026-02-27](https://panoramax.xyz/#pic=151ec15c-7bbf-489a-a188-c278e7199d28) | Pale handwritten dou over dou on an oval taupe panel against a pale horizontal band, directly to the right of DELIRIUM. |
+| Rruga Vaso Pasha | Delirium | [12122764216](https://www.openstreetmap.org/node/12122764216) | [2026-02-27](https://panoramax.xyz/#pic=151ec15c-7bbf-489a-a188-c278e7199d28) | Tall dark raised DELIRIUM on pale cladding with small shadows, beside the pale oval dou dou sign near the end of the Brigada VIII block. |
+| — | Infiniti Office | [10905557190](https://www.openstreetmap.org/node/10905557190) | [2026-03-02](https://panoramax.xyz/#pic=4a3bcf6b-3ecd-46cc-b4fd-a19777a858cf) | Tall white KANCELARI and smaller Infiniti on a blue panel. White dots continue down the blue side pillars, next to dark glazing under a tall ribbon of windows. |
+| Rruga Asim Vokshi | One | [5807155979](https://www.openstreetmap.org/node/5807155979) | [2026-02-22](https://panoramax.xyz/#pic=0fe27a57-ca38-46ab-b74e-ee6994c41adf) | Illuminated purple One fascia over an orange and violet window graphic next to a dark green board on a rounded corner block. The white and orange mark is clearer in daylight. |
+
+### Keeping the bakery entrance clear
+
+The Alna view in Fresku exposed a second issue shared by stores using the
+Blender market kit. The four timber trays and their stock now occupy the left
+display bay. Their bases reach the bottom of the kit. A separate detail
+layer draws the bread shelf and products above the trays, within the same
+bay. The right pane, door pull and sign keep their original positions.
+The display is generic game scenery. The photographs document the signs.
+
+### Waiting passengers and park readers
+
+The street, transit and neighbourhood layers pass the seats they actually
+draw to one population layer in both games. Their source coordinates,
+pavement offsets, race exclusions and selection limits remain authoritative.
+People are ambient game details. Observations of real individuals are not
+used. Nearby people share six instanced body parts and one contact shadow
+batch. The daytime limit is eight people within 48 metres, or three within
+26 metres on battery. The evening selection is smaller. Benches are empty
+from 23:00 until 05:00 game time. Reduced motion disables the glances.
+See the population attribution file for the two character sources and bake
+command. No external requests are needed for the book or its pages.
+
+## Wilson, Barrikadave, Vaso Pasha, Durrësit and Elbasanit
+
+These ten street-level signs use [Panoramax](https://panoramax.xyz/) images
+by **IrdiIs**, February 2026, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+The lettering, colours and shapes are original approximations. The signs reuse
+the existing building, opening and sidewalk clearance. Neither an exact survey
+of the entrances nor the current tenancy can be inferred from these images.
+Where neighbouring openings appeared in a different order, only one sign in
+the pair was used. Parking plates alone were excluded.
+
+| Street in game | Shop | Map record | Street photograph | Reference cues |
+| --- | --- | --- | --- | --- |
+| Rruga Sami Frashëri | Comodita Home | [10887539101](https://www.openstreetmap.org/node/10887539101) | [2026-02-24](https://panoramax.xyz/#pic=14dfecfc-0ec8-4da4-bfbc-3f44acdce5c3) | White Comodita script and smaller HOME lettering repeated on dark glazing beneath the projecting upper storey. |
+| — | Vodafone | [4479412790](https://www.openstreetmap.org/node/4479412790) | [2026-02-24](https://panoramax.xyz/#pic=b99a87a9-1af7-45dd-8c2e-3051819d92d4) | White Vodafone lettering and roundel on a scarlet band beneath a yellow sale banner, with a matching red awning. |
+| Rruga Sulejman Delvina | Klisenko | [11511437391](https://www.openstreetmap.org/node/11511437391) | [2026-02-24](https://panoramax.xyz/#pic=9e7cf866-3a9a-4c82-a2ae-8691e4496b43) | Raised blue Klisenko letters and a light circular emblem on charcoal above a grey shutter beside the exchange. |
+| Rruga e Barrikadave | MFM Barbershop | [13975199320](https://www.openstreetmap.org/node/13975199320) | [2026-02-13](https://panoramax.xyz/#pic=669ea98f-ef5b-44e0-9a58-80e4a37a9179) | Tall pale MFM lettering and small BARBERSHOP line on black, with a striped barber pole beside the glazing. |
+| Rruga Vaso Pasha | A Royal Brand | [13938507257](https://www.openstreetmap.org/node/13938507257) | [2026-02-27](https://panoramax.xyz/#pic=89a41ce9-7818-42d1-82d5-2cc35b101246) | Gold crown over A ROYAL BRAND lettering on a flat charcoal panel immediately beside Mastercutz. |
+| Rruga Vaso Pasha | Mastercutz | [13938507258](https://www.openstreetmap.org/node/13938507258) | [2026-02-27](https://panoramax.xyz/#pic=071abd0f-8c64-4502-801c-fb791cdfff72) | Narrow silver MASTERCUTZ capitals raised on a projecting dark rectangular panel above a striped barber pole. |
+| Rruga Vaso Pasha | Billionaire Turkish Salon | [13938485798](https://www.openstreetmap.org/node/13938485798) | [2026-02-27](https://panoramax.xyz/#pic=73e553de-75ff-4850-89cd-1b6ba81f1cc4) | Black decorative Billionaire script and small TURKISH SALON on gold beside a yellow exchange sign, partly screened by a taxi sign. |
+| Rruga e Elbasanit | Mon Cheri coffee shop | [4557811617](https://www.openstreetmap.org/node/4557811617) | [2026-02-27](https://panoramax.xyz/#pic=fbc9d4b7-c90c-496f-b119-b17876a7d343) | Pale Mon Cheri Coffee Shop script with a dark red outline along the burgundy awning above a raised terrace and amber lamps. |
+| Rruga e Durrësit | Zen diamond | [9128749469](https://www.openstreetmap.org/node/9128749469) | [2026-02-13](https://panoramax.xyz/#pic=d7ea4994-3877-4b49-b4f7-8a4f72abcabe) | Angular white ZEN letters above a small red diamond strip on both faces of a charcoal corner fascia under a yellow apartment block. |
+| Rruga Vaso Pasha | Pure Perfume | [13938485799](https://www.openstreetmap.org/node/13938485799) | [2026-02-27](https://panoramax.xyz/#pic=f1ce0f4e-4e64-4fea-8ef8-5fac0313878e) | Illuminated warm gold Pure Perfume script on a dark fascia beside helma blloku, with recessed warm lights underneath. |

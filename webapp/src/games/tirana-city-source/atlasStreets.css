@@ -39,3 +39,27 @@
 .ts-explorer-map .tr-shop-address{display:block;color:#c3d2d6;font-size:11px;margin-top:3px}
 .ts-explorer-map .ts-map-selection .tr-shop-details{display:grid;gap:3px;overflow-wrap:anywhere}
 .ts-explorer-map .tr-shop-details strong{font-size:13px;color:#ffcb89}
+.ts-explorer-map .tr-shop-types select{
+  flex:0 0 auto;min-height:42px;border-radius:12px;background:#102831;
+  color:#aff1ff;padding:0 8px;border:1px solid #598793;font:600 14px system-ui;
+}
+.ts-explorer-map .ts-map-selection>.tr-platform{display:grid;grid-template-columns:minmax(0,1fr);gap:0;color:#abebfa;font:13px/1.4 system-ui;min-width:0}
+.ts-explorer-map .tr-platform-routes{
+  max-height:min(26vh,185px);overflow-y:auto;overscroll-behavior:contain;
+  background:#0c232e;border-radius:10px;margin-top:6px;
+}
+.ts-explorer-map .tr-platform summary,
+.ts-explorer-map .tr-platform-routes>div{
+  padding:10px 8px;color:white;border-top:1px solid #354c57;overflow-wrap:anywhere;
+}
+.ts-explorer-map .tr-platform summary{cursor:pointer;min-height:44px}
+.ts-explorer-map .tr-platform b{
+  display:inline-block;border-left:5px solid;padding:2px 7px;
+  background:#f2fafb;color:#113041;border-radius:4px;
+}
+.ts-explorer-map .tr-platform details[open]{background:#173946}
+.ts-explorer-map .tr-platform small{padding:4px 12px}
+.ts-explorer-map .tr-platform details button{
+  display:block;text-align:left;width:100%;min-height:44px;color:white;
+  font:14px system-ui;border-radius:0;background:#173946;border-top:1px solid #2c4b56;
+}

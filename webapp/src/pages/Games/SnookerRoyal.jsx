@@ -107,8 +107,8 @@ import { applyRendererSRGB, applySRGBColorSpace } from '../../utils/colorSpace.j
 import BottomLeftIcons from '../../components/BottomLeftIcons.jsx';
 import GiftPopup from '../../components/GiftPopup.jsx';
 import InfoPopup from '../../components/InfoPopup.jsx';
+import { paintRoyalSpinDot, bindRoyalSpinDial } from './royalCuePointer.js';
 import {
-  spinFromScreenPoint,
   MAX_CUE_TIP_OFFSET_RATIO,
   MAX_SPIN_OFFSET,
   resolvePoolRoyalCueStrike,
@@ -118,7 +118,6 @@ import {
   resolvePoolRoyalCushionSpin,
   mapSpinForPhysics,
   normalizeSpinInput,
-  smoothDamp,
   SPIN_STUN_RADIUS
 } from './snookerRoyalSpinUtils.js';
 import { resolveCueBallContact, sampleCueStrokeTimeline } from './poolRoyaleCueStrokeTimeline.js';
@@ -14037,13 +14036,10 @@ const shotPowerRef = useRef(0);
     const largest = Math.max(maxSide, maxVertical);
     const scaledX = (x * maxSide) / largest;
     const scaledY = (displayY * maxVertical) / largest;
-    dot.style.left = `${50 + scaledX * 50}%`;
-    dot.style.top = `${50 + scaledY * 50}%`;
     const applied = spinRef.current || { x, y };
     const magnitude = Math.hypot(applied.x ?? x, applied.y ?? y);
     const showBlocked = blocked ?? spinLegalityRef.current?.blocked;
-    dot.style.backgroundColor = magnitude > 0.01 ? '#facc15' : '#dc2626';
-    dot.dataset.blocked = showBlocked ? '1' : '0';
+    paintRoyalSpinDot(dot, scaledX, scaledY, magnitude > 0.01, Boolean(showBlocked));
   }, []);
   const captureCueStickAnchor = useCallback(() => {
     const cueBall = cueRef.current;
@@ -25867,163 +25863,26 @@ const shotPowerRef = useRef(0);
 
     box.style.touchAction = 'none';
 
-    let activePointer = null;
-    let rafId = null;
-    let lastTime = null;
-    const spinState = {
-      current: { x: 0, y: 0 },
-      target: { x: 0, y: 0 },
-      velocity: { x: 0, y: 0 }
-    };
-
-    const SMOOTH_TIME = 0.085;
-    const MAX_SPEED = 6;
-    const MAX_STEP_SECONDS = 0.04;
-    const SETTLE_EPS = 0.0015;
-
-    const applySpin = (nx, ny, { updateRequest = true } = {}) => {
-      const normalized = normalizeSpinInput({ x: nx, y: ny });
-      if (updateRequest) spinRequestRef.current = { ...normalized };
-      spinRef.current = normalized;
+    // The guide and the shot consume the requested offset every frame. Do
+    // not drive the same dot and spinRef with a second, lagging animation.
+    const applySpin = (offset) => {
+      spinRequestRef.current = { ...offset };
+      spinRef.current = offset;
       spinLegalityRef.current = { blocked: false, reason: '' };
-      updateSpinDotPosition(normalized, false);
+      updateSpinDotPosition(offset, false);
     };
+    resetSpinRef.current = () => applySpin({ x: 0, y: 0 });
+    resetSpinRef.current();
 
-    const commitTarget = () => {
-      // Releasing a finger keeps the exact selected point, without ring snapping.
-      spinState.target = normalizeSpinInput(spinState.target);
-      spinRequestRef.current = { ...spinState.target };
-      startSpring();
-    };
-
-    const resetSpin = () => {
-      spinState.current = { x: 0, y: 0 };
-      spinState.target = { x: 0, y: 0 };
-      spinState.velocity = { x: 0, y: 0 };
-      applySpin(0, 0);
-    };
-    resetSpin();
-    resetSpinRef.current = resetSpin;
-
-    const updateSpin = (clientX, clientY) => {
-      spinState.target = spinFromScreenPoint(clientX, clientY, box.getBoundingClientRect());
-      spinRequestRef.current = { ...spinState.target };
-      startSpring();
-    };
-
-    const releasePointer = () => {
-      if (activePointer !== null) {
-        try {
-          box.releasePointerCapture(activePointer);
-        } catch {}
-        activePointer = null;
-      }
-    };
-
-    const startSpring = () => {
-      if (rafId) return;
-      rafId = requestAnimationFrame(stepSpring);
-    };
-
-    const stepSpring = (timestamp) => {
-      if (!showSpinController) {
-        rafId = null;
-        return;
-      }
-      if (!lastTime) lastTime = timestamp;
-      const dt = Math.min((timestamp - lastTime) / 1000, MAX_STEP_SECONDS);
-      lastTime = timestamp;
-      const { current, target, velocity } = spinState;
-      const nextX = smoothDamp(
-        current.x,
-        target.x,
-        velocity.x,
-        SMOOTH_TIME,
-        MAX_SPEED,
-        dt
-      );
-      const nextY = smoothDamp(
-        current.y,
-        target.y,
-        velocity.y,
-        SMOOTH_TIME,
-        MAX_SPEED,
-        dt
-      );
-      current.x = nextX.value;
-      current.y = nextY.value;
-      velocity.x = nextX.velocity;
-      velocity.y = nextY.velocity;
-      applySpin(current.x, current.y, { updateRequest: false });
-      const dx = target.x - current.x;
-      const dy = target.y - current.y;
-      const settled =
-        Math.abs(dx) < SETTLE_EPS &&
-        Math.abs(dy) < SETTLE_EPS &&
-        Math.hypot(velocity.x, velocity.y) < SETTLE_EPS;
-      if (settled) {
-        spinState.current = { ...target };
-        spinState.velocity = { x: 0, y: 0 };
-      }
-      const shouldContinue = activePointer !== null || !settled;
-      if (shouldContinue) {
-        rafId = requestAnimationFrame(stepSpring);
-      } else {
-        rafId = null;
-        lastTime = null;
-      }
-    };
-
-    const handlePointerDown = (e) => {
-      if (activePointer !== null || shootingRef.current) return;
-      e.preventDefault();
-      e.stopPropagation();
-      activePointer = e.pointerId;
-      // Keep the dial's bounds fixed while dragging: enlarging it here both
-      // overlapped the avatars and changed the screen-to-spin mapping mid-drag.
-      updateSpin(e.clientX, e.clientY);
-      box.setPointerCapture(activePointer);
-    };
-
-    const handlePointerMove = (e) => {
-      if (activePointer !== e.pointerId) return;
-      if (e.pointerType === 'mouse' && e.buttons === 0) return;
-      updateSpin(e.clientX, e.clientY);
-    };
-
-    const handlePointerUp = (e) => {
-      if (activePointer !== e.pointerId) return;
-      releasePointer();
-      commitTarget();
-    };
-
-    const handlePointerCancel = (e) => {
-      if (activePointer !== e.pointerId) return;
-      releasePointer();
-      commitTarget();
-    };
-
-    if (showPlayerControls) {
-      box.addEventListener('pointerdown', handlePointerDown);
-      box.addEventListener('pointermove', handlePointerMove);
-      box.addEventListener('pointerup', handlePointerUp);
-      box.addEventListener('pointercancel', handlePointerCancel);
-    }
-
+    const detach = showPlayerControls
+      ? bindRoyalSpinDial(box, () => shootingRef.current, applySpin)
+      : null;
     return () => {
+      detach?.();
       spinDotElRef.current = null;
-      releasePointer();
-      if (rafId) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
-      }
       resetSpinRef.current = () => {};
       spinRequestRef.current = { x: 0, y: 0 };
       spinLegalityRef.current = { blocked: false, reason: '' };
-      box.removeEventListener('pointerdown', handlePointerDown);
-      box.removeEventListener('pointermove', handlePointerMove);
-      box.removeEventListener('pointerup', handlePointerUp);
-      box.removeEventListener('pointercancel', handlePointerCancel);
     };
   }, [showPlayerControls, showSpinController, updateSpinDotPosition]);
 

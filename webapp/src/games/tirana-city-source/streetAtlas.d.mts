@@ -1,5 +1,5 @@
 type Point={x:number;z:number};
-export type AtlasPlace=Point & {name:string;id?:string;available?:boolean;retail?:string;keywords?:string;street?:string;group?:string};
+export type AtlasPlace=Point & {name:string;id?:string;available?:boolean;retail?:string;bus?:boolean;keywords?:string;street?:string;group?:string};
 export type Road={a:readonly number[];b:readonly number[];w:number;walk:boolean;name:string};
 export type AtlasWorld={roads:readonly Road[];bounds:readonly number[]};
 export type Street={name:string;key:string;segments:Road[]};

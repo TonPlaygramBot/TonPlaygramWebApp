@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { side, type Seat } from './engine';
-import { courtPlacement } from '../../../../shared/tennis/court';
+import { BALL_RADIUS, side, type Seat } from './engine';
+import { courtPlacement, SERVICE } from '../../../../shared/tennis/court';
 
 export const CAMERA_VIEWS = {
   close: 'Close',
@@ -33,27 +33,84 @@ export function playerCamera(
 ) {
   camera.up.set(0, 1, 0);
   const sign = side(seat);
-  const fov = view === 'eyes' ? 72 : view === 'wide' ? 55 : 60;
-  const blend = 1 - Math.exp(-dt * 5.5);
+  // A fixed vertical field narrows the playable width as phones get taller.
+  // Set a horizontal floor per view. Keep the lens fixed throughout a rally,
+  // so a sidestep or an approaching ball never zooms under a moving finger.
+  const vertical = view === 'eyes' ? 72 : view === 'wide' ? 55 : 60;
+  const horizontal = view === 'eyes' ? 64 : view === 'wide' ? 41 : 46;
+  const fov = Math.max(vertical, THREE.MathUtils.radToDeg(
+    2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(horizontal / 2)) / camera.aspect)
+  ));
   if (view === 'eyes') {
     // Follow the rendered player's position at eye height, without head bob.
     camera.position.set(player.x, 1.66, player.z - sign * 0.16);
-    camera.lookAt(player.x, 0.95, camera.position.z - sign * 12);
+    // Follow the court centre at the opposite service line. Maintain the
+    // same pitch when the player approaches the net or changes lanes.
+    const distance = Math.hypot(player.x, camera.position.z + sign * SERVICE);
+    camera.lookAt(0, 1.66 - distance * (0.71 / 12), -sign * SERVICE);
   } else if (view === 'wide') {
     camera.position.set(0, 14, sign * (camera.aspect < 0.85 ? 25 : 22));
     camera.lookAt(0, 0, 0);
   } else {
+    // Limit follow lag when sprinting diagonally or resetting after a point.
+    const blend = 1 - Math.exp(-dt * 9);
     const depth = Math.max(7, Math.abs(player.z)) + 6.1;
-    camera.position.x += (player.x * 0.68 - camera.position.x) * blend;
-    camera.position.y += (4.45 - camera.position.y) * blend;
-    camera.position.z += (sign * depth - camera.position.z) * blend;
-    camera.lookAt(camera.position.x, 0.06, camera.position.z - sign * 15);
+    const x = THREE.MathUtils.clamp(
+      THREE.MathUtils.lerp(camera.position.x, player.x, blend),
+      player.x - 0.45, player.x + 0.45
+    );
+    const z = THREE.MathUtils.clamp(
+      THREE.MathUtils.lerp(camera.position.z * sign, depth, blend),
+      depth - 0.55, depth + 0.55
+    );
+    camera.position.set(x, 4.45, z * sign);
+    const focus = 4.5;
+    const distance = Math.hypot(x, z + focus);
+    camera.lookAt(0, 4.45 - distance * (4.39 / 15), -sign * focus);
   }
   if (camera.fov !== fov) {
     camera.fov = fov;
     camera.updateProjectionMatrix();
   }
   camera.updateMatrixWorld();
+}
+
+/**
+ * Screen-space bounds for the rendered ball, in CSS pixels. Reuse one
+ * sample so the marker follows the same interpolated position as the mesh.
+ */
+export class BallProjection {
+  private readonly local = new THREE.Vector3();
+  scale = 1;
+  x = 0;
+  y = 0;
+  angle = 0;
+
+  outside(
+    camera: THREE.PerspectiveCamera,
+    ball: THREE.Vector3,
+    width: number,
+    height: number
+  ) {
+    const local = this.local.copy(ball).applyMatrix4(camera.matrixWorldInverse);
+    const lens = camera.projectionMatrix.elements;
+    const depth = -local.z;
+    // Keep a distant rally ball legible on phones without changing its
+    // physical radius, the shadow, or the line-review representation.
+    const diameter = BALL_RADIUS * lens[5] * height;
+    this.scale = THREE.MathUtils.clamp(5 * depth / Math.max(1, diameter), 1, 2);
+    const x = local.x * lens[0];
+    // A perspective divide would reverse left and right behind the player.
+    // Point back down the screen instead, preserving the actual side.
+    const y = (depth < camera.near ? Math.min(-camera.near, depth) : local.y) * lens[5];
+    const span = Math.max(Math.abs(x), Math.abs(y));
+    if (depth >= camera.near && span <= depth) return false;
+    this.x = width / 2 + (width / 2 - 21) * (x / span);
+    // Clear the score call at the top and the thumb controls at the bottom.
+    this.y = height / 2 - (height / 2 - (y > 0 ? 54 : 28)) * (y / span);
+    this.angle = Math.atan2(-y, x * camera.aspect);
+    return true;
+  }
 }
 
 /** Invert the projection's local Jacobian, preserving all four screen directions

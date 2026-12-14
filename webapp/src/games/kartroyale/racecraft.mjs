@@ -1,5 +1,6 @@
 import {kartPassingRoom,KART_WIDTH,KART_LENGTH} from './racingDimensions.mjs';
-import {circuitDistance,sampleCircuitDistance} from './circuitMetrics.mjs';
+import {circuitDistance,sampleCircuitDistance,pointAhead} from './circuitMetrics.mjs';
+import {footprintRadius} from './collisions.mjs';
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 /** Recover a jammed AI behind its current position into unoccupied road space.
  * Never move it forward or award a checkpoint. Staggered distances avoid a pack
@@ -17,9 +18,144 @@ export function aiRecoveryPose(r,near,track,racers){
  }
  return null;
 }
+// A stationary kart needs a clear landing and a short window to pull away.
+// Test the whole approach segment. A fast kart can pass through the slot
+// between its current and predicted positions.
+function occupied(slot,traffic){
+ for(const other of traffic){
+  const heading=other.velocityYaw??other.yaw;
+  const travel=(other.speed||0)*.6;
+  const vx=Math.sin(heading)*travel,vz=Math.cos(heading)*travel;
+  const dx=other.x-slot.x,dz=other.z-slot.z;
+  const t=travel?clamp(-(dx*vx+dz*vz)/(travel*travel),0,1):0;
+  const x=dx+t*vx,z=dz+t*vz,d=Math.hypot(x,z);
+  if(d<.01)return true;
+  const clearance=footprintRadius(slot,x/d,z/d)+footprintRadius(other,x/d,z/d)+.3;
+  if(d<clearance)return true;
+ }
+ return false;
+}
+
+/** Local circuit recovery. Prefer the usual centre reset and try both sides
+ * at the same station before sacrificing any distance. Never search ahead. */
+export function playerRecoveryPose(r,track,traffic){
+ const anchor=track.points[r.index];
+ const at=circuitDistance(track,{index:r.index,x:anchor.x,z:anchor.z});
+ const side=(r.z-anchor.z)*Math.sin(anchor.yaw)-(r.x-anchor.x)*Math.cos(anchor.yaw)>=0?1:-1;
+ for(const back of [0,4,8,12,18,24]){
+  if(back>track.length/4)break;
+  const point=back?sampleCircuitDistance(track,at-back):anchor;
+  const index=back?point.index:r.index;
+  const width=Math.min(track.points[index].width??track.width,
+    track.points[(index+1)%track.points.length].width??track.width);
+  const room=kartPassingRoom(width,r.bodyWidth);
+  for(const lane of [0,side*room,-side*room]){
+   const x=point.x-Math.cos(point.yaw)*lane,z=point.z+Math.sin(point.yaw)*lane;
+   const slot={x,z,yaw:point.yaw,index,lane,back,bodyWidth:r.bodyWidth,bodyLength:r.bodyLength};
+   if(!occupied(slot,traffic))return slot;
+  }
+ }
+ return null;
+}
+
+// Plan from one pre-step snapshot, including the already chosen AI retreats.
+// A second simultaneous request must also respect the first reservation.
+export function planLocalRecoveries(racers,inputs,track,time){
+ let slots;
+ for(let i=0;i<racers.length;i++){
+  const r=racers[i];
+  if(r.ai||r.finished||r.retired||r.disconnected||inputs[i]?.recover!==true||time-(r.recoveryAt??-10)<3)continue;
+  slots??=new Map();
+  const traffic=[];
+  for(let j=0;j<racers.length;j++){
+   const other=racers[j];
+   if(r===other||other.finished||other.retired||other.disconnected)continue;
+   const reserved=other.ai&&inputs[j]?.recover?inputs[j].aiRecovery:slots.get(other);
+   traffic.push(reserved||other);
+  }
+  slots.set(r,playerRecoveryPose(r,track,traffic));
+ }
+ return slots;
+}
+
+// If already nose-to-tail, the kart cannot turn far enough before contact.
+// Make a short run-up using the regular reverse pedal, only on empty road.
+function canBackUp(r,near,track,racers,lead){
+ if(r.airborne||Math.abs(lead.other.speed)>.35||lead.ahead>=9||lead.ahead<=0||
+    !(r.reversing||r.aiStuckTime>.4)||r.speed>.3||Math.cos(r.yaw-near.yaw)<.993)return false;
+ const back=pointAhead(track,near,-(10-lead.ahead));
+ if(Math.cos(back.yaw-near.yaw)<.993||
+    Math.abs(near.lane)+1.35>(track.points[back.index].width??track.width)*.5)return false;
+ for(const o of racers){
+  if(o===r||o===lead.other||o.finished||o.retired||o.disconnected)continue;
+  const dx=o.x-r.x,dz=o.z-r.z;
+  const ahead=dx*Math.sin(r.yaw)+dz*Math.cos(r.yaw);
+  if(ahead<2&&ahead>lead.ahead-13-Math.abs(o.speed)*1.6&&
+     Math.abs(dx*Math.cos(r.yaw)-dz*Math.sin(r.yaw))<3)return false;
+ }
+ return true;
+}
+
+// A stopped driver needs a complete, low-speed pass. The smoothed aim lane
+// can clear the obstacle several metres before the actual front wheels do.
+function slowPass(r,near,track,racers,traffic,time,room){
+ // Allow the standing grid to launch before treating slow karts as stopped.
+ if(time<1||Math.cos(r.yaw-near.yaw)<.78)return;
+ const passing=r.aiPassUntil>time;
+ let obstacle;
+ for(const car of traffic){
+  if(car.ahead<=(passing?-4:0)||car.ahead>=26||Math.abs(car.other.speed)>=3||car.other.airborne||
+     Math.abs(car.lane-near.lane)>car.width+(passing?1:0))continue;
+  // Parallel streets, overpasses and hairpin exits aren't the same lane.
+  if(!track.points[car.other.index]||Math.abs((car.other.groundY||0)-(r.groundY||0))>2.5)continue;
+  const gap=circuitDistance(track,car.other)-circuitDistance(track,near)-car.ahead;
+  if(Math.abs(gap-Math.round(gap/track.length)*track.length)>2)continue;
+  if(!obstacle||Math.abs(car.ahead)<Math.abs(obstacle.ahead))obstacle=car;
+ }
+ if(!obstacle)return;
+ const distance=Math.max(6,obstacle.ahead+4);
+ for(const ahead of [distance/2,distance]){
+  const p=pointAhead(track,near,ahead);
+  if(Math.cos(p.yaw-near.yaw)<.994)return;
+  room=Math.min(room,kartPassingRoom(track.points[p.index].width??track.width,r.bodyWidth));
+ }
+ const clearance=footprintRadius(obstacle.other,Math.cos(near.yaw),-Math.sin(near.yaw))+
+   (r.bodyWidth||KART_WIDTH)*.5+.18;
+ const preferred=passing?r.aiPassLane:near.lane;
+ const side=preferred>=obstacle.lane?1:-1;
+ for(const sign of [side,-side]){
+  const lane=clamp(obstacle.lane+sign*(clearance+.25),-room,room);
+  if((lane-obstacle.lane)*sign<clearance)continue;
+  // Don't cross a side-by-side driver or cut off a faster kart from behind.
+  if(traffic.some(o=>o!==obstacle&&o.ahead<distance+3&&
+    o.ahead+Math.max(0,o.other.speed-r.speed)*.8> -o.gap-2.5&&
+    Math.min(o.lane,o.predictedLane)<Math.max(near.lane,lane)+o.width&&
+    Math.max(o.lane,o.predictedLane)>Math.min(near.lane,lane)-o.width))continue;
+  const gap=(near.lane-obstacle.lane)*sign;
+  if(gap<-.1&&obstacle.ahead<7)continue;
+  // Leave turning room instead of accelerating through a stopped kart.
+  // Hold the brakes on a tight landing, then steer once the tyres grip.
+  const tight=obstacle.ahead>0&&obstacle.ahead<7&&gap<.1&&r.yawRate*sign>-.15;
+  if(tight||r.airborne||r.speed<0){
+   const reverse=canBackUp(r,near,track,racers,obstacle);
+   return {lane:near.lane,aiPassLane:lane,aiPassUntil:time+.4,speedLimit:0,
+     blocked:true,boostSafe:false,slowPass:true,reverse};
+  }
+  const speedLimit=gap>=clearance?13:Math.max(6,obstacle.ahead-.5);
+  return {lane,aiPassLane:lane,aiPassUntil:time+.4,speedLimit,blocked:false,boostSafe:false,slowPass:true};
+ }
+ // No exit this frame. Abandon the old pass commitment and queue on
+ // the physical lane until a fresh sweep finds enough room.
+ if(obstacle.ahead>0&&Math.abs(near.lane-obstacle.lane)<clearance){
+  const speedLimit=Math.max(0,obstacle.other.speed)+Math.max(0,obstacle.ahead-5);
+  return {lane:near.lane,aiPassLane:near.lane,aiPassUntil:time,speedLimit,
+    blocked:speedLimit<.5,boostSafe:false,slowPass:true};
+ }
+}
+
 /** Evaluate both passing lanes before committing. Every rival sees the same
  * pre-step field; no player-distance speed boost or teleporting catch-up. */
-export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=true,seekTow=false,preferredLane){
+export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=true,seekTow=false,preferredLane,circuit){
  const room=kartPassingRoom(near.width,r.bodyWidth),s=Math.sin(near.yaw),c=Math.cos(near.yaw);
  const traffic=racers.filter(o=>o!==r&&!o.finished&&!o.retired&&!o.disconnected).map(o=>{
   const dx=o.x-r.x,dz=o.z-r.z;
@@ -31,6 +167,10 @@ export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=tr
    gap:((r.bodyLength||KART_LENGTH)+(o.bodyLength||KART_LENGTH))*.5,
    width:((r.bodyWidth||KART_WIDTH)+(o.bodyWidth||KART_WIDTH))*.5+.35};
  }).filter(o=>o.ahead> -Math.max(10,o.gap + 2.5 + (o.other.speed-r.speed)*.7) && o.ahead<55);
+ if(circuit){
+  const pass=slowPass(r,near,circuit,racers,traffic,time,room);
+  if(pass)return pass;
+ }
  const current=clamp(r.aiLane??near.lane,-room,room);
  const leader=traffic.filter(o=>o.ahead>0&&Math.abs(o.lane-current)<o.width).sort((a,b)=>a.ahead-b.ahead)[0];
  // Evaluate the swept lane-change corridor, not only the destination lane.

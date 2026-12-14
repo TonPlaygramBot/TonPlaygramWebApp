@@ -5,15 +5,108 @@ const path = require('node:path');
 const vm = require('node:vm');
 const web = require('node:module').createRequire(path.resolve(__dirname,'../webapp/package.json'));
 const ts = web('typescript'), T = web('three');
-function load(file,deps={}){
+function load(file,deps={},globals={}){
  const module={exports:{}};
  const source=fs.readFileSync(path.resolve(__dirname,'../webapp/src/games/tirana-street-life',file),'utf8');
  vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,{
-  module,exports:module.exports,require:id=>id==='three'?T:deps[id],
+  module,exports:module.exports,require:id=>id==='three'?T:deps[id],...globals,
  });
  return module.exports;
 }
 const distant=load('DistantBroadleafLayer.ts');
+const imported=load('ImportedTreeLayer.ts',{
+ './DistantBroadleafLayer':distant,'../tiranastreets/weaponModelResources':{disposeWeaponResources(){}}
+});
+
+async function makeCanopy(trees){
+ const {MatureTreeLayer}=load('MatureTreeLayer.ts',{
+  './DistantBroadleafLayer':distant,
+  './treeLodPolicy.mjs':await import('../webapp/src/games/tirana-street-life/treeLodPolicy.mjs'),
+  './ImportedTreeLayer':imported,
+  './kavajeCanopy.mjs':{withKavajeCanopy:t=>t},
+  '../tirana-environment/publicRealmCore.mjs':{keepSquareTree:t=>t.id!=='excluded'},
+  '../tiranastreets/shared/urbanBounds.mjs':{pointInUrbanBounds:()=>true},
+  '../tirana-east/terrainCore.mjs':{groundHeight:()=>4},
+  'three/examples/jsm/utils/BufferGeometryUtils.js':await import(require('node:url').pathToFileURL(web.resolve('three/examples/jsm/utils/BufferGeometryUtils.js')))
+ },{document:{createElement:()=>({getContext:()=>({beginPath(){},ellipse(){},fill(){}})})}});
+ return new MatureTreeLayer(trees);
+}
+const trunk=(id,x,shape='upright')=>Object.freeze({id,x,z:0,height:12,crown:8,shape,seed:1,zone:'test'});
+
+test('fallback buffers reserve only eligible silhouettes and retain the upright default for unknown profiles',async()=>{
+ const layer=await makeCanopy([trunk('a',12),trunk('b',95,'other'),trunk('c',270,'column'),trunk('excluded',10,'umbrella')]);
+ try{
+  assert.equal(layer.batches.length,6);
+  for(const {shape,wood,leaves} of layer.batches){
+   assert.equal(wood.instanceMatrix.count,shape==='upright'?2:1);
+   assert.equal(leaves.instanceMatrix.count,wood.instanceMatrix.count);
+  }
+  for(const [x,battery] of [[0,false],[0,true],[600,false]]){
+   layer.update(0,{x,z:0},battery,true);
+   assert.equal(layer.batches.reduce((sum,b)=>sum+b.wood.count,0),3);
+   for(const {wood,leaves} of layer.batches){
+    assert.ok(wood.count<=wood.instanceMatrix.count);
+    assert.equal(wood.count,leaves.count);
+    for(let i=0;i<wood.count;i++)assert.equal(wood.instanceMatrix.array[i*16+13],Math.fround(4.12));
+   }
+  }
+ }finally{layer.dispose();}
+});
+
+test('cache preserves strict radius, stable ties and closest 6000 as the same viewer object moves',async()=>{
+ const trees=[trunk('boundary',2200),trunk('a',-1),trunk('b',1),...Array.from({length:6005},(_,i)=>trunk('t'+i,1500-i*.2))];
+ const layer=await makeCanopy(trees);
+ try{
+  const viewer={x:0,z:0};
+  for(const x of [0,1600,-2200,0]){
+   viewer.x=x;
+   const expected=trees.filter(t=>Math.abs(t.x-x)<2200).sort((a,b)=>Math.abs(a.x-x)-Math.abs(b.x-x)).slice(0,6000);
+   const active=layer.near(viewer);
+   assert.deepEqual(Array.from(active,t=>t.id),expected.map(t=>t.id));
+   assert.equal(layer.near({...viewer}),active,'stationary pans reuse distance order');
+   layer.update(0,viewer,false,true);
+   assert.equal(layer.batches.reduce((sum,b)=>sum+b.wood.count,0),expected.length);
+  }
+  assert.deepEqual(Array.from(layer.batches,b=>b.wood.instanceMatrix.count),[64,384,6000]);
+ }finally{layer.dispose();}
+});
+
+test('same-position cache still swaps visible imported geometry after decode and during a pan',async()=>{
+ const layer=await makeCanopy([trunk('left',-18,'garden'),trunk('right',18,'garden')]);
+ const part=new T.Mesh(new T.BoxGeometry(),new T.MeshBasicMaterial());
+ layer.imported.loadSource=async()=>new T.Group().add(part);
+ const camera=new T.PerspectiveCamera(55,390/844,.1,2300);
+ const viewer={x:0,z:0};
+ try{
+  camera.position.set(0,6,0);camera.lookAt(18,6,0);
+  layer.update(0,viewer,false,false,camera);
+  assert.equal(layer.group.userData.importedTrunks,0);
+  await new Promise(resolve=>setImmediate(resolve));
+  for(const [time,x] of [[.01,18],[.3,-18]]){
+   camera.lookAt(x,6,0);layer.update(time,viewer,false,false,camera);
+   assert.equal(layer.group.userData.importedTrunks,1);
+   assert.equal(layer.imported.group.children[0].instanceMatrix.array[12],x);
+   assert.equal(layer.batches.reduce((sum,b)=>sum+b.wood.count,0),1);
+  }
+ }finally{layer.dispose();part.geometry.dispose();part.material.dispose();}
+});
+
+test('imported tree buffers only mark active matrices dirty and skip empty passes',async()=>{
+ const part=new T.Mesh(new T.BoxGeometry(),new T.MeshBasicMaterial());
+ const layer=new imported.ImportedTreeLayer(async()=>new T.Group().add(part));
+ try{
+  layer.request();await new Promise(resolve=>setImmediate(resolve));
+  assert.ok(layer.ready);
+  const mesh=layer.group.children[0];
+  layer.begin();
+  assert.ok(layer.add(trunk('a',1,'garden')));
+  layer.end();
+  assert.equal(mesh.instanceMatrix.updateRanges.at(-1).count,16);
+  const version=mesh.instanceMatrix.version;
+  layer.begin();layer.end();
+  assert.equal(mesh.count,0);assert.equal(mesh.instanceMatrix.version,version);
+ }finally{layer.dispose();part.geometry.dispose();part.material.dispose();}
+});
 
 test('outbound tree threshold adds six metres, inbound shadow distances remain unchanged',()=>{
  for(const [shape,battery,at] of [['garden',false,65],['upright',true,36],['column',true,36],['umbrella',true,50]]){

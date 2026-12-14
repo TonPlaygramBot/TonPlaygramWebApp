@@ -6,7 +6,10 @@ import { TableTennisRenderer } from './render';
 import { TableTennisAudio } from './audio';
 import {
   advance,
+  canQueueSwing,
   createMatch,
+  queuedReturn,
+  stampSwing,
   neutralInput,
   setInput,
   Input,
@@ -111,7 +114,7 @@ export default function TableTennisGame({
     y: number;
     playerX: number;
     playerZ: number;
-    canPlay: boolean;
+    turnId: number | null;
   } | null>(null);
   const previousPhase = useRef(frame.current.phase);
   const waitingForSave = saveStatus === 'idle' || saveStatus === 'saving';
@@ -145,8 +148,8 @@ export default function TableTennisGame({
     return (
       active.current &&
       !pauseRef.current &&
-      ((s.phase === 'rally' && s.ball.last !== n) ||
-        (s.phase === 'serve' && s.score.server === n))
+      (!room.current || room.current.joined) &&
+      canQueueSwing(s, n)
     );
   }
   function pause() {
@@ -238,9 +241,10 @@ export default function TableTennisGame({
       saveStarted.current = false;
       setSaveStatus('idle');
       modeRef.current = mode;
-      lastEvent.current = 0;
+      lastEvent.current = frame.current.eventId;
       input.current = {
         ...neutralInput(),
+        swing: frame.current.inputs[room.current?.seat ?? 0].swing,
         shot,
         aim: 0,
         power,
@@ -298,7 +302,7 @@ export default function TableTennisGame({
     setShot('drive');
     setPower(TAP_POWER);
     setFeedbackUntil(frame.current.time + 0.8);
-    input.current.swing++;
+    stampSwing(frame.current, room.current?.seat ?? 0, input.current);
   }
   useEffect(() => {
     mounted.current = true;
@@ -513,7 +517,7 @@ export default function TableTennisGame({
       pause();
       return;
     }
-    if (!gesture?.canPlay || !canSwing()) return;
+    if (!gesture || gesture.turnId !== frame.current.turnId || !canSwing()) return;
     const selected = touchShot(
       stroke,
       frame.current.phase === 'rally' && frame.current.ball.y > 1.12
@@ -528,7 +532,7 @@ export default function TableTennisGame({
     input.current.direction =
       renderer.current?.shotDirection(stroke.dx, stroke.dy, frame.current) ??
       null;
-    input.current.swing++;
+    stampSwing(frame.current, room.current?.seat ?? 0, input.current);
     setPower(stroke.power);
     setShot(selected);
     setFeedbackUntil(frame.current.time + 0.8);
@@ -548,7 +552,7 @@ export default function TableTennisGame({
         y: e.clientY,
         playerX: p.x,
         playerZ: p.z,
-        canPlay: !paused && canSwing()
+        turnId: !paused && canSwing() ? frame.current.turnId : null
       };
     }
     touches.current.down(
@@ -597,7 +601,7 @@ export default function TableTennisGame({
       e.pointerId === touches.current.primary &&
       frame.current.phase === 'rally' &&
       frame.current.ball.last === n &&
-      !d.canPlay &&
+      d.turnId === null &&
       !paused
     ) {
       const s = frame.current;
@@ -656,6 +660,8 @@ export default function TableTennisGame({
     }
   };
   const r = score,
+    incoming = r.phase !== 'serve' && canQueueSwing(r, seat),
+    queued = queuedReturn(r, seat),
     online = modeRef.current === 'online' && view === 'match';
   return (
     <div
@@ -813,11 +819,17 @@ export default function TableTennisGame({
           )}
           {!lab.current && <>
             <div className="tt-call" role="status">
-              {r.phase === 'serve'
-                ? r.score.server === seat
+              {queued ? (
+                <span className="tt-queued">Return queued · {queued.shot}</span>
+              ) : incoming && !r.inputs[seat].autoHit ? (
+                'Tap or swipe to return'
+              ) : r.phase === 'serve' ? (
+                r.score.server === seat
                   ? 'Your serve · tap softly or swipe'
                   : 'Opponent serves'
-                : r.message}
+              ) : (
+                r.message
+              )}
               {r.phase === 'rally' && <small>{r.rally} shot rally</small>}
             </div>
             <p
@@ -989,8 +1001,9 @@ export default function TableTennisGame({
             <p>
               Footwork is assisted while you aim and hit. Drag between your
               shots to reposition. Fast swipes add topspin, a fast swipe on a
-              high ball smashes, and a two-finger swipe adds backspin. Slightly
-              early swipes wait for the legal bounce.
+              high ball smashes, and a two-finger swipe adds backspin. Queue a
+              return from the toss onward. Swipe again to replace it before
+              contact. Your paddle still has to reach the ball after it bounces.
             </p>
             <p>
               Tap with two fingers for settings. Tap empty space to resume;

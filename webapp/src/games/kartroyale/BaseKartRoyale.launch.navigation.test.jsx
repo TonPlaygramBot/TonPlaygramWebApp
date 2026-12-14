@@ -37,6 +37,7 @@ it('opens the real garage, prepares only the shown circuit and starts an AI race
   await act(async()=>launch.click());
   expect(harness.game.startLocal).toHaveBeenCalledWith(firstTrack,'pro',false);
   expect(harness.game.enableLapGhost).not.toHaveBeenCalled();
+  expect(host.querySelector('.kart-item')).not.toBeNull();
  }finally{await act(async()=>root.unmount());host.remove();}
  expect(harness.game.destroy).toHaveBeenCalledOnce();
 });
@@ -216,6 +217,18 @@ it('locks Kthesa te ura until Vija e parë, persists drift XP once, and replays 
   await act(async()=>drift.click());
   expect(harness.game.startDriftBattleCareer).toHaveBeenCalledWith('pro');
   expect(host.querySelector('.rr-place small').textContent).toContain('DRIFT 0/200');
+  const track={id:'tirana-brryli',name:'Brryli',width:10,length:400,x:50,z:50,center:{x:50,z:50},
+    points:[{x:0,z:0},{x:0,z:100},{x:100,z:100},{x:100,z:0}]};
+  const player={id:'you',x:0,z:81,index:0,lap:1,nextGate:1,speed:7,yaw:0,velocityYaw:0};
+  const frame={track,playerId:'you',racers:[player],time:1,speed:7,lap:1,position:1,lapTime:1,boost:0,slipstream:0,driftCharge:0};
+  await act(async()=>harness.game.onFrame({...frame,countdown:3}));
+  expect(host.querySelector('.rr-countdown').textContent).toContain('29+ km/h');
+  for(const [points,hint,expected] of [[0,'29+ KM/H','29+ KM/H'],[182,'SCORING','SCORING'],[200,'SCORING','FINISH LAPS']]){
+    await act(async()=>harness.game.onFrame({...frame,time:points+2,battleDriftPoints:points,battleDriftHint:hint}));
+    expect(host.querySelector('.rr-drift-hint').textContent).toBe(expected);
+    expect(host.querySelector('.rr-place small').textContent).toContain(`DRIFT ${points}/200`);
+  }
+  expect({...localStorage}).toEqual(snapshot);
   const result={battleCareerMission:'ali-demi-02',battleDriftPoints:240,online:false,elapsed:157,trackId:'tirana-brryli',playerId:'you',
     racers:[{id:'you',name:'You',finished:true,finishTime:156.9,lap:4,lapTimes:[54,52,50.9]}]};
   await act(async()=>harness.game.onFinish({...result,battleDriftPoints:199}));
@@ -295,6 +308,14 @@ it('shows the current kart above rivals, a turn cue and a one-shot recovery cont
   await act(async()=>harness.game.onFrame({...frame,time:13,racers:[{...me,recoveryAt:10,velocityYaw:Math.PI}]}));
   expect(recover.disabled).toBe(false);
   expect(cue.textContent).toContain('Wrong way');
+  await act(async()=>harness.game.onFrame({...frame,time:14,drivingCue:'brake',
+    racers:[{...me,rejoin:{until:15.6,blocked:true}}]}));
+  expect(recover.disabled).toBe(false);
+  expect(cue.textContent).toBe('Traffic · retry');
+  await act(async()=>harness.game.onFrame({...frame,time:14.2,drivingCue:'lift',
+    racers:[{...me,recoveryAt:14.1,speed:0,rejoin:{until:15.5,lane:2,back:0}}]}));
+  expect(recover.disabled).toBe(true);
+  expect(cue.textContent).toBe('Rejoined right');
  }finally{await act(async()=>root.unmount());host.remove();}
 });
 
@@ -428,6 +449,8 @@ it('opens the recorded local lap comparison, resets both clocks and closes witho
   expect(host.querySelector('dialog [role=alert]').textContent).toContain('another lap');
   await click('.rr-practice-start');
   expect(harness.game.startSectorPractice).toHaveBeenLastCalledWith(recordedLaps[1],2,expect.any(Function));
+  expect(host.querySelector('.kart-item')).toBeNull();
+  expect(host.querySelector('.kart-gas')).not.toBeNull();
   expect(host.querySelector('dialog')).toBeNull();
   const practice={sector:2,target:2,elapsed:1,delta:-.25,remaining:30,progress:.5,targetSpeed:20,limit:30,lift:true};
   await act(async()=>harness.game.onFrame({playerId:'me',racers:[{id:'me',x:0,z:0,yaw:0,nextGate:2}],
@@ -510,4 +533,27 @@ it('persists the local racing line and allows changing it during a paused AI rac
   expect(harness.game.setDrivingLine).toHaveBeenLastCalledWith('off');
   expect(localStorage.getItem('racingRoyal.drivingLine')).toBe('off');
  }finally{await act(async()=>root.unmount());host.remove();localStorage.clear();}
+});
+
+it('launches City Sprint with a driving-only touch panel and checkpoint controls',async()=>{
+ localStorage.clear();
+ const host=document.createElement('div');document.body.append(host);
+ const root=createRoot(host),routes={direct:{},alternate:{}};
+ // This checks the live launch and HUD. Geometry is covered by racingCityBranchSprint.
+ vi.doMock('./aliDemiAstirSprint.mjs',()=>({loadAliDemiAstirSprint:()=>({routes})}));
+ try{
+  await act(async()=>root.render(<BaseKartRoyale/>));
+  harness.game.startBranchSprint=vi.fn();
+  const start=[...host.querySelectorAll('button')].find(button=>button.textContent.includes('START CITY SPRINT'));
+  await act(async()=>{start.click();await import('./aliDemiAstirSprint.mjs');});
+  expect(harness.game.startBranchSprint).toHaveBeenCalledWith(routes);
+  expect(host.querySelector('.kart-item')).toBeNull();
+  expect(host.querySelector('.kart-gas')).not.toBeNull();
+  expect(host.querySelector('.kart-brake')).not.toBeNull();
+  expect(host.querySelector('.rr-key-hint').textContent).not.toContain('PICKUP');
+  expect(host.querySelector('.rr-recover').title).toContain('last checkpoint');
+ }finally{
+  vi.doUnmock('./aliDemiAstirSprint.mjs');
+  await act(async()=>root.unmount());host.remove();localStorage.clear();
+ }
 });

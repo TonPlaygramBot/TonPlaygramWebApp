@@ -1326,6 +1326,9 @@ function fitCamera() {
 fitCamera();
 
 const controls = new OrbitControls(camera, renderer.domElement);
+// Our gesture handler owns capture. Keep OrbitControls for its camera
+// constraints without having a second listener capture the same finger.
+controls.enabled = false;
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
 controls.enableZoom = false;
@@ -1699,11 +1702,11 @@ function setCameraViewMode(mode = VIEW_MODES.threeD) {
   if (!Object.values(VIEW_MODES).includes(mode)) return;
   if (mode === cameraViewMode) return;
 
+  resetDominoGesture();
   cameraViewMode = mode;
   cameraHasUserControl = false;
   cameraLookYaw = 0;
   cameraLookPitch = 0;
-  updateRaycasterThreshold();
   applyCameraConstraints();
   positionCameraForViewport({ force: true });
   updateViewToggleLabel();
@@ -5111,7 +5114,6 @@ function updateEntrySequence(now) {
 
   if (progress >= 1) {
     entrySequenceActive = false;
-    controls.enabled = true;
     controls.target.copy(CAMERA_TARGET);
     if (shouldRunHallwayEntry && seatLabelShouldDisplay) {
       disposeSeatLabel();
@@ -8442,6 +8444,7 @@ function makeDomino(
   const bodyMaterial = porcelainMat.clone();
   bodyMaterial.envMapIntensity = porcelainMat.envMapIntensity;
   const body = new THREE.Mesh(bodyGeo, bodyMaterial);
+  body.name = 'dominoBody';
   body.castShadow = true;
   body.receiveShadow = true;
 
@@ -8504,11 +8507,9 @@ function makeDomino(
   );
   group.scale.copy(scaleVec);
 
-  collider.scale.set(
-    DOMINO_LENGTH / scaleVec.x,
-    (flat ? DOMINO_WIDTH * 0.38 : TILE_UP_H * 0.92) / scaleVec.y,
-    DOMINO_WIDTH / scaleVec.z
-  );
+  // The body is 1 × 2 × 0.22 in local space. The parent already applies
+  // the correct physical dimensions and orientation for each view.
+  collider.scale.set(1.1, 2.1, 0.26);
 
   group.userData.val = [a, b];
   return group;
@@ -10209,15 +10210,6 @@ function showMarkersFor(tile) {
 /* ---------- Interactivity ---------- */
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
-raycaster.params.Mesh = raycaster.params.Mesh || {};
-const RAYCAST_THRESHOLD = { normal: 0.14, topdown: 0.18 };
-const updateRaycasterThreshold = () => {
-  raycaster.params.Mesh.threshold =
-    cameraViewMode === VIEW_MODES.twoD
-      ? RAYCAST_THRESHOLD.topdown
-      : RAYCAST_THRESHOLD.normal;
-};
-updateRaycasterThreshold();
 function findPickRoot(o) {
   let n = o;
   while (n) {
@@ -10227,19 +10219,35 @@ function findPickRoot(o) {
   }
   return o;
 }
-// A tap can occur in the same frame as a fresh rack or marker. Update
-// those transforms before hit testing, without tracing every pip on the board.
+// Raycast only the playable surfaces. Three.js gives decorative lines a
+// world-space tolerance of 1, which can reach across the entire phone screen.
+// Rack padding is a fallback and must never mask an actual tile or end plate.
 function pickDominoTarget(ray, camera, pointer, handMeshes, markers, seat) {
-  const targets = [];
-  for (const mesh of handMeshes) {
-    if (mesh.visible && mesh.userData.owner === seat) targets.push(mesh);
+  const faces = [];
+  const padding = [];
+  function collect(root) {
+    if (!root?.visible) return;
+    const face = root.isMesh ? root : root.children.find(child =>
+      child.isMesh && (child.name === 'dominoBody' || child.userData.marker)
+    );
+    if (!face?.visible) return;
+    face.updateWorldMatrix(true, false);
+    faces.push(face);
+    const collider = root.children.find(child => child.name === 'touchCollider');
+    if (collider?.visible) padding.push(collider);
   }
-  if (markers.L?.visible) targets.push(markers.L);
-  if (markers.R?.visible) targets.push(markers.R);
-  for (const mesh of targets) mesh.updateWorldMatrix(true, true);
+  for (const mesh of handMeshes) {
+    if (mesh.userData.owner === seat) collect(mesh);
+  }
+  collect(markers.L);
+  collect(markers.R);
   camera.updateWorldMatrix(true, false);
   ray.setFromCamera(pointer, camera);
-  const hit = ray.intersectObjects(targets, true)[0];
+  let hit = ray.intersectObjects(faces, false)[0];
+  if (!hit && padding.length) {
+    for (const mesh of padding) mesh.updateWorldMatrix(false, false);
+    hit = ray.intersectObjects(padding, false)[0];
+  }
   return hit ? findPickRoot(hit.object) : null;
 }
 
@@ -10307,6 +10315,7 @@ for (const button of endButtons) {
 function getDominoPointerTarget(event) {
   if (dominoTurnAction() !== 'play') return null;
   const rect = renderer.domElement.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
   const x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
   const y = 1 - ((event.clientY - rect.top) / rect.height) * 2;
   if (Math.abs(x) > 1 || Math.abs(y) > 1) return null;
@@ -10317,14 +10326,23 @@ function getDominoPointerTarget(event) {
 // Never commit a move on pointerdown. A contact may turn into a camera
 // drag, a pinch or a cancelled gesture. Check the object again on release.
 function bindDominoGestures(canvas, pick, commit, look, zoom, signal) {
+  const win = canvas.ownerDocument?.defaultView;
   const contacts = new Map();
   let tap = null;
+  let pinching = false;
   function down(e) {
-    if (e.button !== 0) return;
-    canvas.setPointerCapture?.(e.pointerId);
+    if (e.button !== 0 || contacts.has(e.pointerId)) return;
+    if (!contacts.size && e.isPrimary === false) return;
+    try {
+      canvas.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Detached WebViews cannot acquire capture. Ignore the orphaned touch.
+      return;
+    }
     const point = { x: e.clientX, y: e.clientY };
     contacts.set(e.pointerId, point);
-    tap = contacts.size === 1 ? { ...point, id: e.pointerId, target: pick(e) } : null;
+    pinching = contacts.size > 1;
+    tap = pinching ? null : { ...point, id: e.pointerId, target: pick(e) };
   }
   function near(e) {
     return tap?.id === e.pointerId && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) <= 9;
@@ -10336,7 +10354,7 @@ function bindDominoGestures(canvas, pick, commit, look, zoom, signal) {
     const dx = e.clientX - point.x, dy = e.clientY - point.y;
     point.x = e.clientX;
     point.y = e.clientY;
-    if (contacts.size === 1) look(dx, dy);
+    if (!pinching && contacts.size === 1) look(dx, dy);
     if (contacts.size === 2) {
       const [a, b] = contacts.values();
       const other = point === a ? b : a;
@@ -10344,23 +10362,34 @@ function bindDominoGestures(canvas, pick, commit, look, zoom, signal) {
       zoom(Math.hypot(x, y) - Math.hypot(x - dx, y - dy));
     }
   }
-  function end(e) {
-    if (!contacts.delete(e.pointerId)) return;
-    const target = e.type === 'pointerup' && near(e) && tap.target;
-    tap = null;
-    if (canvas.hasPointerCapture?.(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
-    if (target && pick(e) === target) commit(target);
+  function release(id) {
+    contacts.delete(id);
+    if (canvas.hasPointerCapture?.(id)) canvas.releasePointerCapture(id);
   }
   function reset() {
     tap = null;
-    for (const id of contacts.keys()) {
-      if (canvas.hasPointerCapture?.(id)) canvas.releasePointerCapture(id);
-    }
-    contacts.clear();
+    pinching = false;
+    for (const id of contacts.keys()) release(id);
+  }
+  function end(e) {
+    if (!contacts.has(e.pointerId)) return;
+    if (e.type !== 'pointerup') return reset();
+    const target = near(e) && tap.target;
+    tap = null;
+    release(e.pointerId);
+    if (target && pick(e) === target) commit(target);
   }
   for (const [type, handler] of Object.entries({
-    pointerdown: down, pointermove: move, pointerup: end, pointercancel: end, lostpointercapture: end
+    pointerdown: down, pointermove: move, pointerup: end, pointercancel: end,
+    lostpointercapture: end, webglcontextlost: reset
   })) canvas.addEventListener(type, handler, { signal });
+  // A release outside the canvas can still reach the window without capture.
+  const outside = e => {
+    if (e.target !== canvas && contacts.has(e.pointerId)) reset();
+  };
+  win?.addEventListener('pointerup', outside, { capture: true, signal });
+  win?.addEventListener('pointercancel', outside, { capture: true, signal });
+  win?.addEventListener('blur', reset, { signal });
   signal.addEventListener('abort', reset, { once: true });
   return reset;
 }
@@ -10378,7 +10407,6 @@ const resetDominoGesture = bindDominoGestures(
   },
   listenerSignal
 );
-window.addEventListener('blur', resetDominoGesture, { signal: listenerSignal });
 
 function drawDominoHand() {
   if (dominoTurnAction() !== 'draw') return;
@@ -11636,6 +11664,7 @@ function tick(now) {
 
 function onResize() {
   if (isGameShuttingDown) return;
+  resetDominoGesture();
   applyRendererQuality(frameQuality);
   if (entrySequenceActive) {
     fitCamera();

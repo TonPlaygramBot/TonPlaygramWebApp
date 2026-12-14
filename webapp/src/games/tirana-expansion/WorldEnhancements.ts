@@ -3,6 +3,7 @@ import {LanaBanks,LANA_TREES,seatBankTrees} from '../tirana-environment/LanaBank
 import {SquareGardenLayer} from '../tirana-landmarks/SquareGardenLayer';
 import {keepRiniaTree} from '../tirana-environment/riniaGardens.mjs';
 import {SQUARE_GARDEN_TREES} from '../tirana-landmarks/squareGarden.mjs';
+import {SeatedResidents} from '../tirana-street-life/SeatedResidents';
 import {NorthernTransitLayer} from '../tirana-street-life/NorthernTransitLayer';
 import {LEJ_LAJ_ID} from '../tirana-tabakeve/lejLajFrontage.mjs';
 import {LAMCE_ID} from '../tirana-tabakeve/lamceFrontage';
@@ -64,7 +65,9 @@ export {
 } from './BaseWorldEnhancements';
 /** One shared street-detail integration, using the unchanged city metre frame. */
 type MatureTreeFoliageOptions = Pick<TreeLayerOptions, 'cullFarTrees' | 'bridgeCloseTreeDetail' | 'compactTreeTransfer' | 'sourceDistantBroadleaf'>;
-type EnhancementOptions = TreeLayerOptions & { matureTreeFoliage?: MatureTreeFoliageOptions; supplementalTrees?: readonly CanopyTree[]; photoFacades?: boolean; soloSignals?:SoloSignalPresentation; mapTree?:(tree:CanopyTree)=>CanopyTree };
+type EnhancementOptions = TreeLayerOptions & {
+  paving?: import('../tirana-neighbourhood/raisedPaving').PavingSource;
+  matureTreeFoliage?: MatureTreeFoliageOptions; supplementalTrees?: readonly CanopyTree[]; photoFacades?: boolean; soloSignals?:SoloSignalPresentation; mapTree?:(tree:CanopyTree)=>CanopyTree };
 
 export class WorldEnhancements extends ExistingEnhancements {
   private readonly cullFarTrees:boolean;
@@ -90,6 +93,7 @@ export class WorldEnhancements extends ExistingEnhancements {
   readonly boulevardLights=new BoulevardLights();
   readonly lanaBanks:LanaBanks;
   readonly squareGardens:SquareGardenLayer;
+  readonly residents=new SeatedResidents();
   readonly transit:NorthernTransitLayer;
   readonly boulevardPlanters:BoulevardPlanterLayer;
   readonly perimeterWalls:MappedPerimeterWalls;
@@ -134,8 +138,8 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.facadeCompletion=new FacadeCompletionLayer(undefined,groundWorld.buildings,raceRibbon,overlapsShop);
     this.lanaBanks=new LanaBanks(raceRibbon);
     this.squareGardens=new SquareGardenLayer(raceRibbon);
-    this.transit=new NorthernTransitLayer(raceRibbon);
-    this.group.add(this.lanaBanks.group,this.squareGardens.group,this.transit.group);
+    this.transit=new NorthernTransitLayer(raceRibbon,options.paving);
+    this.group.add(this.lanaBanks.group,this.squareGardens.group,this.transit.group,this.residents.group);
     this.yards=new ResidentialYards(raceRibbon,undefined,groundWorld.buildings,YARD_INFILL_ROWS);
     this.publicWaterPoints=new PublicWaterPointLayer(raceRibbon);
     this.streetKioskPilot=new StreetKioskPilotLayer(groundWorld,NEIGHBOURHOOD.places,raceRibbon);
@@ -179,6 +183,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.streets.bindBuildings(root, [this.group, ...excluded]);
   }
   setRetailTime(hour:number,weekday=2) {
+    this.residents.hour=hour;
     this.transit.setTime(hour);
     this.streetLife.setRetailTime(hour,weekday);
     this.neighbourhood.setRetailTime(hour,weekday);
@@ -186,6 +191,7 @@ export class WorldEnhancements extends ExistingEnhancements {
   setNightRetail() {
     this.boulevardLights.setNight(1);
     this.streetLife.setNightRetail();
+    this.residents.hour=22;
     this.transit.setNightRetail();
     this.neighbourhood.setNightRetail();
     this.dimensionalSigns.setNightRetail();
@@ -243,6 +249,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.streetLife.update(seconds,viewer,battery);
     this.matureTrees.update(seconds,viewer,battery,false,camera);
     this.neighbourhood.update(seconds,viewer,battery);
+    if(viewer)this.residents.update(seconds,viewer,battery,this.streetLife.seats,this.transit.seats,this.neighbourhood.publicSeats);
     this.cityCompletion.update(seconds,viewer,battery,this.cullFarTrees?camera:undefined);
     this.facadeCompletion.update(seconds,viewer,battery);
     this.tabakeve.update(seconds,viewer,battery);
@@ -262,6 +269,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.boulevardLights.retire();
     this.lanaBanks.retire();
     this.squareGardens.retire();
+    this.residents.retire();
     this.transit.retire();
     this.boulevardPlanters.retire();
     this.perimeterWalls.retire();
@@ -292,6 +300,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.boulevardLights.dispose();
     this.lanaBanks.dispose();
     this.squareGardens.dispose();
+    this.residents.dispose();
     this.transit.dispose();
     this.boulevardPlanters.dispose();
     this.perimeterWalls.dispose();

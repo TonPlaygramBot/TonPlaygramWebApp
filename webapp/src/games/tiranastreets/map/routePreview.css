@@ -1,0 +1,28 @@
+.ts-explorer-map .ts-navigation-guidance .ts-open-steps {
+  min-width: 48px;
+  font-size: 12px;
+  font-weight: 650;
+  color: #d8fa69;
+}
+.ts-explorer-map .ts-route-preview {
+  border-color: #4fbdb6;
+  color: #c8fff7;
+  background: #103334;
+  gap: 5px;
+  padding-inline: 8px;
+}
+.ts-explorer-map .ts-route-preview button {
+  background: #205153;
+  color: #c8fff7;
+}
+.ts-explorer-map .ts-route-preview button:last-child {
+  background: transparent;
+}
+.ts-explorer-map .ts-route-preview small {
+  color: #b2dcd8;
+}
+.ts-explorer-map .ts-route-preview span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}

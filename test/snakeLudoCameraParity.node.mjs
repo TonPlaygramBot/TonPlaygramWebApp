@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import {parse} from '@babel/parser';
 import * as THREE from '../webapp/node_modules/three/build/three.module.js';
+import {OrbitControls} from '../webapp/node_modules/three/examples/jsm/controls/OrbitControls.js';
 import {ARENA_CAMERA_DEFAULTS} from '../webapp/src/utils/arenaCameraConfig.js';
 import {SEATED_PLAYER_VIEW} from '../webapp/src/utils/seatedPlayerView.ts';
 
@@ -41,4 +42,64 @@ test('camera reset participates in the view effect and tracks the live seated he
   assert.match(snake.source,/\[cameraViewMode, cameraResetKey, keyForEffect, activePlayerCount\]/);
   assert.match(snake.source,/return SEATED_PLAYER_VIEW\.fov/);
   assert.doesNotMatch(snake.source,/Math\.atan\(slope \/ 0\.94\)/);
+});
+
+test('Ludo fits every corner of the board in the overhead portrait and landscape views', () => {
+  const distance = ludo.get('getLudoOverheadDistance');
+  const radius = ludo.get('BOARD_RADIUS');
+  const polar = ludo.get('CAMERA_2D_TOPDOWN_MIN_POLAR');
+  for (const [w, h] of [[360, 800], [390, 844], [430, 932], [844, 390]]) {
+    const camera = new THREE.PerspectiveCamera(ludo.get('CAMERA_FOV'), w / h, 0.01, 100);
+    camera.position.setFromSphericalCoords(distance(camera.aspect), polar, 0);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+    for (const x of [radius, -radius]) for (const z of [radius, -radius]) {
+      const corner = new THREE.Vector3(x, ludo.get('PLAYFIELD_HEIGHT') * ludo.get('BOARD_SCALE'), z).project(camera);
+      assert.ok(Math.abs(corner.x) < 1 && Math.abs(corner.y) < 1, `cropped at ${w}×${h}`);
+    }
+  }
+  assert.ok(distance(360/800) > distance(844/390));
+});
+
+test('switching Ludo views during a turn cancels touch, restores the seat and retains camera limits', () => {
+  // Exercise the callbacks used by the actual HUD without loading the entire GLB scene.
+  const camera = new THREE.PerspectiveCamera(ludo.get('CAMERA_FOV'), 390/844, 0.01, 200);
+  camera.position.set(0, 1.3, 1.5);
+  const canvas = Object.assign(new EventTarget(), { style: {}, getRootNode: () => canvas });
+  const controls = new OrbitControls(camera, canvas);
+  controls.enabled = false;
+  controls.target.set(0, 0.6, 0);
+  controls.minDistance = 0.6;
+  controls.maxDistance = 3;
+  controls.update();
+  const position = camera.position.clone();
+  const target = controls.target.clone();
+  const overheadRef = {current: false};
+  const ui = [];
+  let releases = 0;
+  const constants = ['CAMERA_BASE_RADIUS', 'CAMERA_2D_MIN_DISTANCE_FACTOR', 'CAMERA_2D_MAX_DISTANCE_FACTOR',
+    'CAMERA_2D_TOPDOWN_MIN_POLAR', 'CAMERA_2D_TOPDOWN_MAX_POLAR', 'getLudoOverheadDistance', 'clamp',
+    'CAM', 'LUDO_CAMERA_SEAT_LOCK_ENABLED'];
+  const source = ludo.source.slice(ludo.source.indexOf('  const applyCameraViewMode ='),
+    ludo.source.indexOf('  const players = useMemo', ludo.source.indexOf('  const applyCameraViewMode =')));
+  const toggle = vm.runInNewContext(source + '\nhandleToggleCamera2d', {
+    ...Object.fromEntries(constants.map(key => [key, ludo.get(key)])),
+    THREE, useCallback: fn => fn, overheadRef, setIsCamera2d: value => ui.push(value),
+    cameraRef: {current: camera}, controlsRef: {current: controls}, boardLookTargetRef: {current: target},
+    cameraSeatLockPositionRef: {}, arenaRef: {current: {tableInfo: {surfaceY: 0.58}}},
+    boardGesturesRef: {current: {cancel: () => releases++}}, saved3dCameraStateRef: {},
+    cameraTurnStateRef: {current: {}}, cancelCameraFocusAnimation() {}, cancelCameraViewAnimation() {}
+  });
+  toggle();
+  assert.equal(overheadRef.current, true);
+  assert.ok(camera.position.y > position.y);
+  assert.ok(controls.getPolarAngle() < 0.1);
+  toggle();
+  assert.equal(overheadRef.current, false);
+  assert.equal(releases, 2);
+  assert.deepEqual(ui, [true, false]);
+  assert.ok(camera.position.distanceTo(position) < 1e-7);
+  assert.ok(controls.target.equals(target));
+  assert.deepEqual([controls.minDistance, controls.maxDistance], [0.6, 3]);
+  controls.dispose();
 });

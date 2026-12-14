@@ -79,6 +79,15 @@ export function routeCue(frame){
   const {track}=frame;
   if(frame.freeRoam||!(track?.length>0)||track.points?.length<4||
     !Number.isInteger(index)||!track.points?.[index])return null;
+  const rejoin=racer.rejoin;
+  if(!frame.online&&rejoin?.until>frame.time){
+    if(rejoin.blocked)return {kind:'rejoin',label:'Traffic · retry'};
+    if(Math.abs(speed)<8){
+      const label=rejoin.back?'Rejoined · '+rejoin.back+' m back':
+        rejoin.lane>0?'Rejoined right':rejoin.lane<0?'Rejoined left':'Back on track';
+      return {kind:'rejoin',label};
+    }
+  }
   const near={index,x,z},distance=circuitDistance(track,near),length=track.length;
   const sample=sampleCircuitDistance(track,distance);
   const width=track.points[index].width??track.width;

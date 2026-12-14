@@ -109,7 +109,7 @@ export function paintShopFace(c:CanvasRenderingContext2D,x:number,y:number,s:Sho
   const weight=p?.style==='light'?'500 ':p?.style==='italic'?'italic bold ':'bold ';
   c.font=p?.style==='script'?'italic bold '+size+'px Georgia, serif':weight+size+'px Arial, sans-serif';
   const text=p?.caps?s.text.toLocaleUpperCase('sq'):s.text;
-  const emblem=p?.style==='cross'||p?.style==='clock';
+  const emblem=p?.style==='cross'||p?.style==='clock'||p?.style==='flower'||p?.style==='roundel'||p?.style==='crown'||p?.style==='medallion';
   const room=2*half-(emblem?40:0);
   const label=Math.min(room,c.measureText(text).width);
   const centre=emblem?19:0;
@@ -118,17 +118,75 @@ export function paintShopFace(c:CanvasRenderingContext2D,x:number,y:number,s:Sho
     c.fillStyle=c.strokeStyle=p.mark??edge;
     if(p.style==='cross'){
       c.fillRect(u-12,-4,24,8);c.fillRect(u-4,-12,8,24);
+    }else if(p.style==='roundel'){
+      c.fillStyle=s.fg;c.beginPath();c.arc(u,0,14,0,Math.PI*2);c.fill();
+      c.fillStyle=s.bg;c.beginPath();c.arc(u,2,8,0,Math.PI*2);
+      c.quadraticCurveTo(u-7,-6,u+6,-12);c.quadraticCurveTo(u,-6,u+8,2);c.fill();
+    }else if(p.style==='crown'){
+      c.fillStyle=s.fg;
+      c.beginPath();
+      c.moveTo(u-14,-9);c.lineTo(u-6,-2);c.lineTo(u,-12);
+      c.lineTo(u+6,-2);c.lineTo(u+14,-9);c.lineTo(u+10,6);
+      c.lineTo(u-10,6);c.closePath();c.fill();c.fillRect(u-10,8,20,3);
+    }else if(p.style==='medallion'){
+      c.lineWidth=2;c.beginPath();c.arc(u,0,14,0,Math.PI*2);c.stroke();
+      c.beginPath();c.arc(u,0,9,-.8,Math.PI+.8);c.stroke();
+    }else if(p.style==='flower'){
+      for(let i=0;i<8;i++){
+        const a=i*Math.PI/4;
+        c.beginPath();c.arc(u+Math.sin(a)*9,Math.cos(a)*9,4,0,Math.PI*2);c.fill();
+      }
     }else{
       c.lineWidth=2.6;c.beginPath();c.arc(u,0,13,0,Math.PI*2);c.stroke();
       c.beginPath();c.moveTo(u,-9);c.lineTo(u,0);c.lineTo(u+7,4);c.stroke();
     }
   }
-  if(p?.style==='outline'){
+  if(p?.style==='outline'||p?.outline){
     c.lineJoin='round';c.lineWidth=3;c.strokeStyle=edge;c.strokeText(text,centre,0,room);
   }
-  c.fillStyle=(!emblem&&p?.mark)||s.fg;c.fillText(text,centre,subtitle?-6:0,room);
+  c.fillStyle=(!emblem&&p?.mark)||s.fg;
+  if(p?.style==='one'){
+    c.fillText(text,0,0,room-14);
+    c.fillStyle=edge;c.beginPath();c.arc(Math.min(label/2,half-7)+3,-11,4,0,2*Math.PI);c.fill();
+  }else if(p?.style==='oval'){
+    c.fillStyle=edge;c.beginPath();c.ellipse(0,0,35,22,0,0,Math.PI*2);c.fill();
+    c.fillStyle=s.fg;c.font='italic bold 21px Georgia, serif';
+    c.fillText(text,0,-9,48);c.fillText(text,0,8,48);
+  }else if(p?.style==='optics'||p?.style==='curl'){
+    const [left,right]=text.split(' ');
+    const a=c.measureText(left).width,b=c.measureText(right).width;
+    // Keep the symbol between the measured words, including on narrow panels.
+    c.save();c.scale(Math.min(1,room/(a+b+44)),1);
+    c.fillText(left,-(b+44)/2,0);c.fillText(right,(a+44)/2,0);
+    c.translate((a-b)/2,0);c.lineWidth=3;c.strokeStyle=edge;
+    if(p.style==='curl'){
+      c.beginPath();c.arc(0,0,12,.23,Math.PI*1.83);
+      c.quadraticCurveTo(-5,-6,1,4);c.stroke();
+    }else for(const x of [-8,8]){
+      c.beginPath();c.arc(x,1,8,0,Math.PI*2);c.stroke();
+    }
+    c.restore();
+  }else if(p?.accentAt!=null){
+    const runs=[text.slice(0,p.accentAt),text[p.accentAt],text.slice(p.accentAt+1)];
+    const widths=runs.map(t=>c.measureText(t).width);
+    const width=widths.reduce((sum,w)=>sum+w,0);
+    c.save();c.scale(Math.min(1,room/width),1);c.textAlign='left';
+    let at=-width/2;
+    for(const [i,run] of runs.entries()){
+      c.fillStyle=i===1?edge:s.fg;c.fillText(run,at,subtitle?-6:0);at+=widths[i];
+    }
+    c.restore();
+  }else if(p?.split){
+    // Both runs share one measured baseline, also on narrow shop bays.
+    const a=text.slice(0,p.split),b=text.slice(p.split);
+    const aw=c.measureText(a).width,bw=c.measureText(b).width;
+    const stretch=Math.min(1,room/Math.max(1,aw+bw));
+    c.save();c.translate(centre,subtitle?-6:0);c.scale(stretch,1);
+    c.fillText(a,-bw/2,0);
+    c.fillStyle=edge;c.fillText(b,aw/2,0);c.restore();
+  }else c.fillText(text,centre,subtitle?-6:0,room);
   if(subtitle){
-    c.fillStyle=s.fg;c.font='bold 11px Arial, sans-serif';c.fillText(subtitle,centre,12,room);
+    c.fillStyle=p?.accent?edge:s.fg;c.font='bold 11px Arial, sans-serif';c.fillText(subtitle,centre,12,room);
   }
   c.restore();
 }

@@ -81,14 +81,17 @@ test('actual sites stay within five draws and fixed batch allocations, including
   const meshes = layer.group.children.filter(m=>m instanceof T.InstancedMesh);
   expect(meshes).toHaveLength(5);
   const maxima = [0,0,0,0,0];
+  const seats=new Set<number>();
   let seconds=0;
   for(const battery of [false,true]) for(const [,x,z] of TRANSIT_SITES) {
     layer.update(seconds++,{x,z},battery);
+    for(const seat of layer.seats)seats.add(seat.id);
     meshes.forEach((m,i)=>{
       expect(m.count).toBeLessThanOrEqual(m.instanceMatrix.count);
       maxima[i]=Math.max(maxima[i],m.count);
     });
   }
+  expect(seats).toEqual(new Set(TRANSIT_SITES.filter(row=>row[4]==='shelter'&&row[7]).map(row=>row[0])));
   expect(maxima.every(n=>n>0)).toBe(true);
   const spy=vi.fn();
   for(const m of meshes)m.geometry.addEventListener('dispose',spy);
@@ -354,4 +357,87 @@ test('shelter headers carry simulated time across midnight without uploading the
     expect(texture.version).toBe(revision);
     expect(text).not.toHaveBeenCalled();
   }finally{layer.dispose();}
+});
+
+test('one raised platform spans partial pavement at the pharmacy and at three road bends',()=>{
+  canvas();
+  const layer=new NorthernTransitLayer();
+  for(const [time,id] of [2619377176,5295609242,5340962800,7798115485].entries()){
+    const row=TRANSIT_SITES.find(r=>r[0]===id)!;
+    const [,x,z]=row;
+    expect(row[10]).toBe(.23);
+    layer.update(time,{x,z},false);
+    if(row[7]){
+      const seat=layer.seats.find(s=>s.id===id)!;
+      expect(seat.y-groundHeight(x,z)).toBeCloseTo(.23+.486);
+    }
+  }
+  layer.dispose();
+});
+
+test('parked city bikes sit on streamed paving, retain tyre colour, and reuse one indexed draw',()=>{
+  const [,x,z,yaw]=TRANSIT_SITES.find(r=>r[0]===6442424404)!;
+  const y=groundHeight(x,z);
+  const walk=new T.BufferGeometry();
+  walk.setAttribute('position',new T.Float32BufferAttribute([
+    x-3,y+.23,z-3, x+3,y+.23,z-3, x,y+.23,z+3
+  ],3));
+  walk.setAttribute('corridorMaterial',new T.Float32BufferAttribute([32,32,32],1));
+  let visible=false;
+  const layer=new NorthernTransitLayer((u,v)=>x!==u||z!==v,{raisedPavingAt:()=>visible?walk:undefined});
+  const bikes=layer.group.getObjectByName('Parked city bicycles') as T.InstancedMesh;
+  const anchors=layer.group.getObjectByName('Frames, seats and posts') as T.InstancedMesh;
+  const tag=anchors.geometry.getAttribute('transitFinish');
+  const material=bikes.material as T.MeshStandardMaterial;
+  const retired=vi.fn();
+  material.addEventListener('dispose',retired);
+  (anchors.material as T.Material).addEventListener('dispose',retired);
+  const geometry=bikes.geometry;
+  expect(geometry.index!.count/3).toBeLessThan(5000);
+  geometry.computeBoundingBox();
+  const bounds=geometry.boundingBox!;
+  expect(bounds.min.y).toBeCloseTo(0,4);
+  expect(bounds.max.y).toBeGreaterThan(1);
+  const paint=geometry.getAttribute('enamel');
+  expect(new Set(paint.array)).toEqual(new Set([0,1]));
+  expect(paint.count).toBe(geometry.getAttribute('position').count);
+  layer.update(0,{x,z});
+  expect(bikes.count).toBe(2);
+  expect(tag.getX(0)).toBe(2);
+  const m=new T.Matrix4();
+  bikes.getMatrixAt(0,m);
+  expect(m.elements[13]).toBeCloseTo(y+.088,4);
+  visible=true;
+  layer.update(.25,{x,z});
+  const frame=new T.Matrix4().makeRotationY(yaw).setPosition(x,y,z).invert();
+  const footprints=[];
+  for(let i=0;i<bikes.count;i++){
+    bikes.getMatrixAt(i,m);m.premultiply(frame);
+    expect(m.elements[13]).toBeCloseTo(.238,4);
+    const box=bounds.clone().applyMatrix4(m);
+    for(const corner of [box.min,box.max])expect(Math.hypot(corner.x,corner.z)).toBeLessThan(1.34);
+    footprints.push(box);
+  }
+  expect(footprints[0].intersectsBox(footprints[1])).toBe(false);
+  // A change of quality or a camera cut inside the 200 ms budget must not
+  // leave the previous set of bikes on screen.
+  layer.update(.26,{x,z},true);
+  expect(bikes.count).toBe(1);
+  layer.update(.27,{x:x+41,z},true);
+  expect(bikes.visible).toBe(false);
+  expect(anchors.visible).toBe(true);
+  layer.update(.28,{x:x+140,z},true);
+  expect(anchors.visible).toBe(false);
+  layer.dispose();layer.dispose();walk.dispose();
+  expect(retired).toHaveBeenCalledTimes(2);
+});
+
+test('only platform beds and seat slats opt into central stop finishes',()=>{
+  const stop=STREET_LIFE.stops.find(s=>s.shelter&&s.bench)!;
+  const parts=buildStreetModel(stop,'stop').parts;
+  expect(parts.filter(p=>p.transitFinish==='deck')).toHaveLength(1);
+  expect(parts.filter(p=>p.transitFinish==='slat')).toHaveLength(7);
+  expect(parts.every(p=>!p.transitFinish||p.shape==='box')).toBe(true);
+  const plain=buildStreetModel({...stop,shelter:false,bench:false},'stop');
+  expect(plain.parts.some(p=>p.transitFinish)).toBe(false);
 });
