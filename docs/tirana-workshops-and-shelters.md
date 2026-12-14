@@ -17,6 +17,7 @@ These are available sites before a race excludes scenery or the view budget cull
 
 ## How it works
 
+* The regional and completion layers share a per-building storefront index. A matching ground-floor shop takes precedence over generic windows, pipes, porches and entrance bays on that wall. The Racing ribbon filters the index before any openings are reserved. The regression case uses the Mira frontage on Pjetër Budi and checks that every window upstairs survives.
 * ShopWindowLayer prepares a third 1024 × 1024 texture on demand. Each of eight trades has a rear and front image in the same draw. The foreground stops at the fixed pane. Doors stay clear. Generic retail uses a neutral backing. Special entrances and estimated adjacent plots keep their original rules.
 * The new page shares the existing asynchronous generator, fallback and last-owner release. It costs approximately 5.33 MiB with RGBA8 mipmaps after the first qualifying close view. It does not load on a street with only food or fashion. Enamel blade signs reuse the earlier draw and occupy two more rows of the shared texture.
 * Stores with a supported weekly schedule roll their blind over the final simulated minute before a change, equivalent to three seconds on the moving city clock. This uses a fraction of the existing instance value and requires no dedicated timer. A fixed racing hour stays fixed. Midnight, split shifts and overnight periods use the same weekly schedule as the door plaque.
@@ -29,7 +30,7 @@ Run the following from the repository root.
 
 ```sh
 node --test --test-isolation=none test/tiranaShop*.test.mjs test/tirana*rontage*.test.mjs
-npm run test:navigation --prefix webapp -- NorthernTransitLayer retailClock retailStreet ShopPavingLayer ShopWindowLayer ShopLettering OutdoorCafeLayer coffeeCounters barWest retailNight --maxWorkers=1 --minWorkers=1
+npm run test:navigation --prefix webapp -- ShopClearance DoorTrim AddressPlaques HomeWindows BalconyLife NorthernTransitLayer retailClock retailStreet ShopPavingLayer ShopWindowLayer ShopLettering OutdoorCafeLayer coffeeCounters barWest retailNight --maxWorkers=1 --minWorkers=1
 ```
 
 The inventory test exercises the five production model paths, including district overrides. Two older source assertions expected consecutive statements that have since gained an awning pass and the Bar West ownership guard. They now check those paths as well as the original track exclusions.

@@ -16,7 +16,7 @@ function lowHomeGroundBays(b){
 
 /** Match the streamed shell's window rhythm; never add floors or replace a
  * photo-specific landmark. Bay detail is architectural interpretation. */
-export function facadeModules(b,{allowEstimatedHeight=false}={}){
+export function facadeModules(b,{allowEstimatedHeight=false,overlapsShop}={}){
  if(!b.p?.length||!Number.isFinite(b.h)||b.h<3||b.heightSource==='unknown'&&!b.levels&&!allowEstimatedHeight||b.tags?.building==='construction'||b.tags?.construction)return [];
  const modules=[],seed=hash(b.id),residential=['apartments','residential'].includes(b.tags?.building);
  const style=cityFacadeCharacter(b);
@@ -66,6 +66,7 @@ export function facadeModules(b,{allowEstimatedHeight=false}={}){
     const bay=e.length/slots,scaleX=Math.min(1,bay/3.1);
     for(let slot=0;slot<slots;slot++){
       const d=(slot+.5)*bay;
+      if(overlapsShop?.(b.id,e.a[0]+e.ux*d,e.a[1]+e.uz*d,e.nx,e.nz,1.76*scaleX))continue;
       if(e===front&&e.length>5&&Math.abs(d-e.length/2)<1.375+.88*scaleX+.18)continue;
       modules.push({x:e.a[0]+e.ux*d+e.nx*.03,z:e.a[1]+e.uz*d+e.nz*.03,y:1.53,
         yaw:Math.atan2(e.nx,e.nz),buildingId:b.id,model:'window_bay',scaleX});
@@ -74,7 +75,8 @@ export function facadeModules(b,{allowEstimatedHeight=false}={}){
   // The generic longest-edge door falls in the Vjosa restaurant frontage.
   // Its threshold, glass doors and signage are owned by TabakeveQuarterLayer.
   const vjosa=String(b.id)==='651919189'&&Math.hypot(e.x-937.11,e.z-215.525)<.001;
-  if(!vjosa&&(b.minHeight||0)<.2&&e===front&&e.length>5)modules.push({x:e.a[0]+e.ux*e.length/2,z:e.a[1]+e.uz*e.length/2,y:datum+1.25,yaw:Math.atan2(e.nx,e.nz),buildingId:b.id,model:'entrance_bay'});
+  if(!vjosa&&(b.minHeight||0)<.2&&e===front&&e.length>5&&
+     !overlapsShop?.(b.id,e.x,e.z,e.nx,e.nz,2.75))modules.push({x:e.a[0]+e.ux*e.length/2,z:e.a[1]+e.uz*e.length/2,y:datum+1.25,yaw:Math.atan2(e.nx,e.nz),buildingId:b.id,model:'entrance_bay'});
  }
  return modules;
 }

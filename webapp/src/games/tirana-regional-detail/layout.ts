@@ -4,6 +4,7 @@ import { facadeEdges } from '../tirana-city-source/sourceCore.mjs';
 import { containsPoint } from '../tirana-landmarks/nativeLocations.mjs';
 import { buildingGround } from '../tirana-east/terrainCore.mjs';
 import { housingProfile } from '../tirana-east/housingCore.mjs';
+export type ShopOpening = ReturnType<typeof import('../tirana-street-life/shopWindows.mjs').storefrontOpenings>;
 export type Detail = { model: string; x: number; y: number; z: number; yaw: number; sx: number; sy: number };
 // Source-frame focus areas. Radii select visual detail, never move mapped geometry.
 export const REGIONS = [
@@ -18,7 +19,7 @@ export function regionAt(x: number, z: number) {
   return REGIONS.map(r => ({ r, d: Math.hypot(x-r.x,z-r.z)/r.radius })).filter(v => v.d < 1).sort((a,b) => a.d-b.d)[0]?.r.id;
 }
 /** Finite facade operations. Roof items require a genuinely interior flat roof point. */
-export function buildingDetails(b: any): Detail[] {
+export function buildingDetails(b: any, overlapsShop?: ShopOpening): Detail[] {
   const result: Detail[] = [], base = buildingGround(b);
   const edges = facadeEdges(b.p).filter((e: any) => e.length > 3).sort((a: any,b: any) => b.length-a.length).slice(0,4);
   const add = (model:string,x:number,y:number,z:number,yaw=0,sx=1,sy=1) => result.push({model,x,y:y+base,z,yaw,sx,sy});
@@ -29,9 +30,10 @@ export function buildingDetails(b: any): Detail[] {
     // downpipes. Keep the roof and neighbouring faces on the original kit.
     if (eastOwnsWall(b,e)) continue;
     const place = (model:string,u:number,y:number,offset=.06,sx=1,sy=1) => add(model,e.a[0]+e.ux*u+e.nx*offset,y,e.a[1]+e.uz*u+e.nz*offset,e.yaw,sx,sy);
+    const reserved=(u:number,w:number)=>overlapsShop?.(b.id,e.a[0]+e.ux*u,e.a[1]+e.uz*u,e.nx,e.nz,w);
     place('plinth',e.length/2,0,.1,e.length);
     place('gutter',e.length/2,b.h-.08,.17,e.length);
-    place('downpipe',.22,0,.15,1,b.h);
+    if(!reserved(.22,.13))place('downpipe',.22,0,.15,1,b.h);
     // The apartment layer already matches the storey tags. A second grid
     // capped at eight floors clips its windows, AC boxes and balcony rails.
     if (apartments) continue;
@@ -40,11 +42,13 @@ export function buildingDetails(b: any): Detail[] {
     for(let floor=0;floor<floors;floor++)for(let col=0;col<bays;col++){
       const u=(col+.5)*e.length/bays,y=step*floor+Math.min(1.65,step*.52);
       if(y+.95>b.h)continue;
-      if(!dressed)place('window',u,y);
+      // Include the projecting 1.80 m sill. The same column upstairs
+      // still owns its full window, balcony and air conditioner.
+      if(!dressed&&(floor>0||!reserved(u,1.8)))place('window',u,y);
       if(floor>0&&col%3===1&&!dressed)place('balcony',u,y-.93,.1);
       if(floor>0&&col%3===0)place('ac',u+.95,y-.45,.08);
     }
-    if(index===0&&!dressed&&b.h<14)place('porch',e.length/2,0);
+    if(index===0&&!dressed&&b.h<14&&!reserved(e.length/2,2.75))place('porch',e.length/2,0);
   }
   const x=b.p.reduce((s:number,p:number[])=>s+p[0]/b.p.length,0),z=b.p.reduce((s:number,p:number[])=>s+p[1]/b.p.length,0);
   if(b.roofShape==='flat' && !b.holes?.length && containsPoint(x,z,b.p))add('tank',x,b.h+.04,z);
